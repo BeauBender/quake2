@@ -64,6 +64,7 @@
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/proc_info.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -485,6 +486,42 @@ sv_scan(void)
 	return live;
 }
 
+/*
+ * sv_zombies: every member of the group, the leader included, is a zombie
+ * or gone, as the kernel's process table says. A process it cannot read,
+ * or a listing it cannot make, is taken to run. proc_pidinfo cannot tell:
+ * it fails alike for a zombie and for a process of another user.
+ */
+static int
+sv_zombies(void)
+{
+	static pid_t list[SV_MAXPIDS];
+	int n, i, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	struct kinfo_proc kp;
+	size_t len;
+
+	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
+	if (n < 0 || n >= SV_MAXPIDS)
+	{
+		return 0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		mib[3] = list[i];
+		len = sizeof(kp);
+		memset(&kp, 0, sizeof(kp));
+		if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
+		{
+			return 0;
+		}
+		if (len != 0 && kp.kp_proc.p_stat != SZOMB)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
 /* sv_group: sig to the group, with the event that says so */
 static void
 sv_group(int sig, const char *event)
@@ -493,8 +530,12 @@ sv_group(int sig, const char *event)
 	{
 		int e = errno;
 
-		/* the group holding the unreaped leader alone answers EPERM */
-		if (sv_scan() > 0 || !sv_exited)
+		/*
+		 * macOS answers EPERM for a group whose members are all zombies
+		 * (the unreaped leader alone, or a stop's TERM that ended every
+		 * member before its CONT): nothing of it runs, so nothing is said
+		 */
+		if (e != EPERM || !sv_zombies())
 		{
 			sv_say("cannot signal the group %d: %s", (int)sv_leader, strerror(e));
 		}

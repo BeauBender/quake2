@@ -22,7 +22,7 @@
 #             caller shell, the cases that need no test clock against the
 #             release build, and every case against the table of 8.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   eleven one-line changes to a copy of supervise.c, each built
+#   mutants   twelve one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget with the table of 8): each must
 #             fail its own case, for its own reason (the runner's FAIL line
 #             names both).
@@ -302,6 +302,11 @@ mutant orphan-runs orphan "a supervisor whose caller is gone ran its command" \
 	's/^	if (sv_parent <= 1)$/	if (sv_parent < 1)/'
 mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its command" \
 	'/the caller %d is gone, or cannot be watched/{n;s/return 125;/;/;}'
+# TASK221 slice 3 round 7: a zombie taken to run, so the EPERM of a group
+# whose stop's TERM ended every member before its CONT is said (the CI
+# runner's t_lock_stop line)
+mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
+	's/if (len != 0 \&\& kp.kp_proc.p_stat != SZOMB)/if (len != 0)/'
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.
