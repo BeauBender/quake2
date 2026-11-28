@@ -1257,6 +1257,65 @@ On `6e97c266` (the round's last code commit; the commit after it changes this ru
 
 The first `check-bench` run was started under `nohup`, which leaves HUP ignored, so the lock shell could not trap it. `t_lock_tokens` then failed with `release: wanted exit 129 on HUP, got 0`. That was the launch, not the change: the run above was started with HUP at its default, and it passed.
 
+**Round 10: the runner's EPERM again.** On `270bdc5f` the CI job `invariants_macos (harness)` failed `t_lock_stop` once more:
+
+```
+check-bench:   term.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench:   left.err: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench: stop: the lock shell printed a line that is not its own (a job notice), above
+```
+
+Round 7's `sv_zombies` excuses an EPERM only when every listed member is a zombie or gone, so on the runner the group kill was refused while at least one member read as neither. This never happens on this host, and the line said nothing about the members, so the cause is not proven. Review round 7's correctness pass named the likely one: a member that is exiting but not yet a zombie, whose `kinfo_proc` shows `p_stat` `SRUN` or `SSTOP` with `P_WEXIT` set in `p_flag` (or a process in the middle of an exec).
+
+The fix has three parts, all in `sv_group`'s error path, so a stop whose signal is not refused takes no longer and the lock's timing is unchanged:
+
+- `sv_zombies` takes a member with `P_WEXIT` as exiting, like a zombie (`sv_exiting`).
+- On an EPERM, the new `sv_recheck` reads the group again every 5 ms for at most 100 ms. It excuses the refusal as soon as every member is a zombie, exiting or gone. If one still runs at the end of the bound, the line is said. The time comes from `sv_now` and the wait from `sv_pause`; with the test clock, the 100 ms pass at once, a poll at a time, so no case waits on time.
+- A line that is said names each member as last read, for example `(members: 38122 stat=2 wexit=0 flag=0x4 38121 stat=2 wexit=0 flag=0x4004)`. That is the pid, `p_stat`, whether `P_WEXIT` is set and the whole `p_flag`, or `gone` or `unread`. If CI fails again, the line says why.
+
+The test build has one more clock byte, R. It makes the next re-check say `held-recheck` after its first read and wait there for L. `unifdef -USUPERVISE_TEST scripts/lib/supervise.c` again leaves only the comment that names the byte. The new case `eperm-exiting` runs a leader with a member that ignores TERM. It sends E, R and G, then a probe, and sends the supervisor TERM. The TERM ends the leader, and the re-check's first read finds the member running. In the hold the member exits. After L the next read finds a zombie leader and a gone member, so nothing may be said, and the status is 143. Against `acdff262` (round 9's `supervise.c`) it is red:
+
+```
+FAIL eperm-exiting (/bin/bash): no held-recheck event: the refusal was not read again (events: ...; stderr: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+`eperm-live` now also checks that the line names both running members, each with `stat=` and `wexit=0`. Against round 9's `supervise.c` it is red:
+
+```
+FAIL eperm-live (/bin/bash): the refusal's line does not name the running members: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+Both pass on `a68156a5`, with the whole runner.
+
+`tests/check-supervise.sh` now has sixteen mutants. Three round 7 and round 8 patterns no longer fit and were retargeted. `zombie-runs` makes `sv_exiting` return 0. `eperm-excused` drops the `sv_recheck` call. `zombies-true` keeps its sed, now limited to `sv_zombies(char *desc, size_t size)`. Two are new:
+
+- `wexit-live` makes `sv_exiting` return 1, so every member is taken as exiting.
+- `recheck-once` cuts the bound to the first read (`end = sv_now()`).
+
+`zombie-runs` and `wexit-live` leave `kp` unused, so they are built with `-Wno-unused-parameter`. Each is refused by its own line:
+
+```
+check-supervise: mutant zombie-runs fails term-race: the supervisor said something of a group whose members had all exited
+check-supervise: mutant eperm-excused fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant zombies-true fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant wexit-live fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant recheck-once fails eperm-exiting: a refused signal to a group whose members had exited within the bound was said
+```
+
+Seven checks build or mutate `supervise.c`. Only `check-gate-parallel` mutates it. Its four `cmutant` targets (`kill(-sv_leader, sig) :`, `sv_group(SIGKILL, "kill-sent");` twice and `sv_group(SIGCONT, NULL);`) are lines this round did not change, and each still occurs once. On `bc474f60` (the round's last code commit; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`, each run in the foreground with HUP at its default:
+
+| Check | Bound | Final line |
+|---|---|---|
+| `tests/check-supervise.sh` | 10 min | `check-supervise: ok (6 s)`, with `eperm-exiting` and the sixteen mutants |
+| `tests/check-bench.sh` | 40 min | `check-bench: ok`, `t_lock_stop` and the mutant `gc-notice` included |
+| `tests/check-bounded-run.sh` | 40 min | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
+| `tests/check-gate-parallel.sh` | 40 min | `check-gate-parallel: ok (37 cases, 104 mutants caught)`, 638 s |
+| `tests/check-bench-entry.sh` | 40 min | `check-bench-entry: ok`, 123 s |
+| `tests/check-metalfx-report.sh` | 40 min | `check-metalfx-report: ok (123 mutants killed)`, 1725 s |
+| `tests/check-ci-map.sh` | none | `check-ci-map: ok (60 checks in the map, 32 mutants refused)`, 46 s |
+
+The first runs of `check-gate-parallel` and `check-metalfx-report` were given a 590-second bound, too short for either, and were ended by it before their last line. That was the bound, not the change: the runs above had the 40-minute bound.
+
 ### Files outside the card's list
 
 - **`scripts/lib/supervise.c`, `tests/supervise/supervise_test.c`,
