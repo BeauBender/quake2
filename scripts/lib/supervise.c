@@ -53,7 +53,9 @@
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. H makes the next listing of
  * the group say "held" and wait for the byte L; S makes the next stop say
- * "held-stop" between its signal and its CONT and wait for L there. With
+ * "held-stop" between its signal and its CONT and wait for L there; E
+ * makes the next signal to the group sent as ever but taken as refused
+ * with EPERM (the case eperm-live). With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
@@ -118,6 +120,7 @@ static int sv_pending[T_COUNT];
 static int sv_probes;
 static int sv_holds;
 static int sv_stops;
+static int sv_eperms;
 static void sv_byte(char c);
 static void sv_hold(int *count, const char *event);
 #endif
@@ -526,7 +529,18 @@ sv_zombies(void)
 static void
 sv_group(int sig, const char *event)
 {
-	if (sig != 0 && kill(-sv_leader, sig) < 0 && errno != ESRCH)
+	int r = sig != 0 ? kill(-sv_leader, sig) : 0;
+
+#ifdef SUPERVISE_TEST
+	if (sig != 0 && sv_eperms > 0)
+	{
+		/* the byte E: the signal is sent, and its result taken as a refusal */
+		sv_eperms--;
+		r = -1;
+		errno = EPERM;
+	}
+#endif
+	if (r < 0 && errno != ESRCH)
 	{
 		int e = errno;
 
@@ -805,6 +819,10 @@ sv_byte(char c)
 	else if (c == 'S')
 	{
 		sv_stops++;
+	}
+	else if (c == 'E')
+	{
+		sv_eperms++;
 	}
 	else if (t >= 0 && sv_armed[t])
 	{

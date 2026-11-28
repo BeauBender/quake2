@@ -930,6 +930,73 @@ c_term_race(struct run *r)
 }
 
 /*
+ * TASK221 slice 3 round 8: the other side of term-race. A refusal of a
+ * signal to a group that still runs is said. The clock's E makes the
+ * stop's TERM sent as ever but taken as refused with EPERM; the leader and
+ * its member ignore TERM, so both run when the refusal is read, and the
+ * line must be on standard error before term-sent.
+ */
+static int
+c_eperm_live(struct run *r)
+{
+	struct chan *l, *m;
+	struct pollfd pf;
+	const char *a, *b;
+	ssize_t n;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ignore-term")) == NULL || strcmp(a, "ok") != 0 ||
+		(b = ask(m, "ignore-term")) == NULL || strcmp(b, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the leader and the member");
+	}
+	tick(r, 'E');
+	if (!probe(r))
+	{
+		return fail(r, "the refusal was not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "term-sent") == NULL)
+	{
+		return fail(r, "no term-sent event: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM ignored", "the leader") || expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ping")) == NULL || (b = ask(m, "ping")) == NULL)
+	{
+		return fail(r, "the leader or the member was gone after term-sent");
+	}
+	/* written before term-sent, so in the pipe now: a read that cannot block */
+	pf.fd = r->err;
+	pf.events = POLLIN;
+	pf.revents = 0;
+	if (r->err >= 0 && poll(&pf, 1, 0) == 1 && (pf.revents & POLLIN) != 0 &&
+		(n = rd(r->err, r->errtxt + r->errlen, sizeof(r->errtxt) - 1 - r->errlen)) > 0)
+	{
+		r->errlen += (size_t)n;
+	}
+	r->errtxt[r->errlen] = '\0';
+	if (strstr(r->errtxt, ": cannot signal the group ") == NULL ||
+		strstr(r->errtxt, "Operation not permitted") == NULL)
+	{
+		return fail(r, "a refused signal to a group that runs was not said: %s", r->errtxt);
+	}
+	tick(r, 'G');
+	if (ev_wait(r, "grace-end") == NULL || ev_wait(r, "kill-sent") == NULL ||
+		ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no grace-end, kill-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 128 + SIGTERM);
+}
+
+/*
  * a TERM pending at entry, before the supervisor watches for it: it is
  * forwarded. The leader may get it before its hello, so only the events
  * and the status are read.
@@ -1602,6 +1669,7 @@ static const struct
 	{ "signal-term", c_signal_term, 0 },
 	{ "signal-hup", c_signal_hup, 0 },
 	{ "term-race", c_term_race, 1 },
+	{ "eperm-live", c_eperm_live, 1 },
 	{ "pending-term", c_pending_term, 1 },
 	{ "int-ignored", c_int_ignored, 0 },
 	{ "leader-first", c_leader_first, 0 },
