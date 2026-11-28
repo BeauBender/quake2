@@ -1,15 +1,22 @@
 #!/bin/sh
 # Invariant: no runbook under docs/runbook/ holds the same "## " heading twice.
 #
-# A heading line is compared exactly after trailing spaces and tabs are
-# trimmed. Lines between ``` fences do not count, and "### " and deeper
-# headings are not covered. A failure line names the file and the heading.
+# A heading line is compared after trailing spaces, tabs and carriage
+# returns are trimmed and a closing run of hashes ("## A ##") is dropped.
+# A fence opens on a line of 3 or more backticks or 3 or more tildes with up
+# to 3 spaces of indent, and closes on a line of the same character with at
+# least the same length; lines inside do not count. A fence still open at the
+# end of a file is a failure. "### " and deeper headings are not covered. A
+# failure line names the file and the heading (or the unclosed fence).
 #
 # Self-cases, in a scratch directory: a file with a repeated heading is
 # refused (named by file and heading); a heading that repeats only inside a
-# fenced block, a repeated "### " heading and distinct headings are accepted.
-# Two mutants of this script are made by text replacement: one drops the
-# duplicate test and one stops ignoring fenced blocks. Each target must be
+# fenced block, a repeated "### " heading and distinct headings are accepted;
+# a carriage-return repeat, a repeat after a 4-backtick block, an unclosed
+# fence and a closing-hashes repeat are refused.
+# Mutants of this script are made by text replacement: the duplicate test,
+# the fence, the carriage-return trim, the fence length and the
+# unclosed-fence report each dropped. Each target must be
 # found exactly once, and each mutant must be refused by its own self-case
 # line.
 #
@@ -44,13 +51,29 @@ fail=0
 for f in "$dir"/*.md; do
 	[ -f "$f" ] || continue
 	awk -v f="$f" '
-		/^```/ { fence = !fence; next }
-		fence { next }
-		/^## / {
-			h = $0
-			sub(/[ \t]+$/, "", h)
+		{
+			line = $0
+			sub(/[ \t\r]+$/, "", line)
+			match(line, /^ */)
+			rest = substr(line, RLENGTH + 1)
+			mk = ""
+			if (RLENGTH <= 3 && (rest ~ /^```/ || rest ~ /^~~~/)) {
+				mk = substr(rest, 1, 1)
+				n = 0
+				while (substr(rest, n + 1, 1) == mk) n++
+			}
+		}
+		fence {
+			if (mk == fc && n >= fl && length(rest) == n) fence = 0
+			next
+		}
+		mk != "" { fence = 1; fc = mk; fl = n; next }
+		line ~ /^## / {
+			h = line
+			sub(/[ \t]+#+$/, "", h)
 			if (seen[h]++) print f ": duplicated heading: " h
 		}
+		END { if (fence) print f ": unclosed fence" }
 	' "$f" > "${tmp:?}/scan"
 	if [ -s "${tmp:?}/scan" ]; then
 		sed "s/^/$me: /" "${tmp:?}/scan"
@@ -67,7 +90,7 @@ if [ "$selftest" -eq 1 ]; then
 	printf '# B\n\n## One\n\n```\n## One\n## One\n```\n\n### Two\n\n### Two\n\n## Other\n' > "$fx/ok.md"
 	# Fenced with tildes, with 4 backticks around a 3-backtick line, and
 	# with 3 spaces of indent: none of them counts.
-	printf '~~~\n## One\n## One\n~~~\n\n````\n```\n## One\n## One\n````\n\n   ```\n## One\n   ```\n\n## One\n' >> "$fx/ok.md"
+	printf '~~~\n## One\n## One\n~~~\n\n````\n```\n## One\n## One\n````\n\n   ```\n## One\n   ```\n\n## Three\n' >> "$fx/ok.md"
 	# One real repeat after a 4-backtick block holding a 3-backtick line.
 	printf '## A\n\n````\n```\n````\n\n## A\n' > "$fx/longfence.md"
 	# A repeat that differs only by a carriage return.
@@ -134,10 +157,19 @@ if [ "$selftest" -eq 1 ]; then
 	# in this script's own text.
 	t1='if (seen[h]'
 	t1="$t1++)"
-	t2='/^'
-	t2="$t2\`\`\`/ { fence = !fence; next }"
+	t2='mk != "" { fence'
+	t2="$t2 = 1;"
+	t3='"", line'
+	t3="$t3)"
+	t4='n >='
+	t4="$t4 fl"
+	t5='END { if'
+	t5="$t5 (fence)"
 	mutant no-dup-test "$t1" 'if (0)' dup-refused
-	mutant no-fence "$t2" '/^NOFENCE/ { next }' ok-accepted
+	mutant no-fence "$t2" 'mk != "" { fence = 0;' ok-accepted
+	mutant no-cr-trim "$t3" '"", dline)' crlf-refused
+	mutant no-fence-length "$t4" '1' longfence-refused
+	mutant no-unclosed "$t5" 'END { if (0)' unclosed-refused
 fi
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
