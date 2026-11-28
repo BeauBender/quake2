@@ -409,9 +409,11 @@ frames in common, every count equal). Three of its own checks failed:
   and the AIR of the position's arithmetic is the same in the resolve's unit and in
   `rm_rtshadow_temporal.metal`'s, so the difference is made below the AIR, by the GPU compiler's code
   for each function. Naming the value needs a scratch per-pixel dump on a render-stage device, not committed.
-  So the hold's scale-1 requirement is a stated bound: the pixels equal and each count within 0.01 %
-  of the frame's pixels (30 at 640 x 480; the largest seen is 5), with the 1/2 pass still held to equal
-  counts.
+  So the hold's scale-1 requirement is a fixed cap: the pixels equal and each count's difference at
+  most 8 per frame at scale 1 (the hold's frame is 640 x 480; the cap does not scale with the frame, so
+  a larger frame does not loosen it; the largest seen is 5), and no frame where all four render counts
+  fall below the compute path's together, which is where a lost group add would show. The 1/2 pass
+  keeps exact equality of every count.
 - **Round 2.** The review's two notes and the hold's failures, each in its own commit: the resolve's
   slot is marked done by the handler of the command buffer that holds its draw (`rmb_frame_cmd`, new in
   `rmb_encode.m`), with the wiring pin rtsrsdone and its mutant (Correctness N1, 169b3e82); the lane's
