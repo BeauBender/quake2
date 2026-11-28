@@ -1315,7 +1315,9 @@ static int
 rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const rm_viewport_t *vp, int cull)
 {
 	id<MTLRenderPipelineState> ps = rmb_gbuf_pipe3d(pipe);   /* the stock one outside rmb_gbuf.m's passes */
-	id<MTLDepthStencilState> dss = rmb_depth_state(ds);
+	unsigned rref = 0;
+	/* TASK110 slice 3a: the stock state, but a forward draw's marking one in the region view */
+	id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);
 	rmb_uniforms3d_t u;
 
 	/* only inside the 3D pass, whose depth the draws test */
@@ -1334,6 +1336,12 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	}
 
 	[frame_enc setDepthStencilState:dss];
+
+	if (rref)
+	{
+		[frame_enc setStencilReferenceValue:rref];
+	}
+
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
 	[frame_enc setCullMode:(cull == RMB_CULL_BACK) ? MTLCullModeBack : (cull ? MTLCullModeFront : MTLCullModeNone)];
 	[frame_enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];
@@ -1749,6 +1757,12 @@ void
 rmb_frame_close_pass(void)
 {
 	rmb_end_encoder();
+}
+
+void
+rmb_frame_close_pass_keep(void)
+{
+	rmb_end_encoder_keep(1);
 }
 
 /* the frame's colour target (rmb_gbuf.m), nil before the first frame */

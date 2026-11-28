@@ -60,6 +60,14 @@ void rmb_encode_release(void);
 void rmb_encode_split(void);
 id<MTLRenderCommandEncoder> rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, int keep);
 void rmb_frame_close_pass(void);
+/* TASK110 slice 3a: the same, the depth and stencil stored (the region view reads the forward pass's stencil) */
+void rmb_frame_close_pass_keep(void);
+/*
+ * TASK110 slice 3a (rmb_gbuf.m): the depth-stencil state of a 3D draw whose
+ * stock state is ds (stock): the region view's marking one, with *ref its
+ * stencil reference (rm_gb_region_ref), or stock with *ref 0.
+ */
+id<MTLDepthStencilState> rmb_gbuf_region_ds(int ds, id<MTLDepthStencilState> stock, unsigned *ref);
 id<MTLTexture> rmb_frame_color(void);
 /* TASK185 (PM3): the Retro pass (rmb_retro_pass's) over the rectangle of a view's render-size target t, with a copy of its own */
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve);

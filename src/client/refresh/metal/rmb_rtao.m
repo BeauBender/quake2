@@ -83,6 +83,7 @@ static rm_rtt_hist_t thist;             /* the last view encoded into it (slice 
 static int tmp_refused;                 /* the pipeline could not be made: not tried again until the AO is closed */
 static id<MTLComputePipelineState> dn_pipe;  /* the denoiser (TASK59 slice 2), made with the accumulation */
 static int dn_refused;                  /* the denoiser's pipeline could not be made: the frames are accumulated alone */
+static int dn_allowed = 1;              /* TASK110 slice 3a: rmb_rtt_set_denoise, 0 under r_rt_temporal_reference */
 static unsigned long tmp_bad_w, tmp_bad_h;  /* a render size whose histories could not be made: not tried again */
 static rm_rtt_view_t tview;
 static int tview_set;
@@ -440,7 +441,19 @@ rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 int
 rmb_rtao_denoises(void)
 {
-	return (tview_set && dn_pipe) ? 1 : 0;
+	return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;
+}
+
+void
+rmb_rtt_set_denoise(int on)
+{
+	dn_allowed = (on != 0);
+}
+
+int
+rmb_rtt_denoise_on(void)
+{
+	return dn_allowed;
 }
 
 /* TASK61 slice 2: a render-stage resolve's pipeline over fn, or nil (said once on stderr; *refused latched) */
@@ -819,7 +832,7 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 				 * written (now t_hist[hist_cur]), the light written again from it;
 				 * the history itself keeps the accumulation alone.
 				 */
-				if (dn_pipe)
+				if (dn_pipe && dn_allowed)
 				{
 					mtl_rtd_view_t dv;
 

@@ -59,6 +59,14 @@ int rm_rtt_reference(float ref);
 float rm_rtt_alpha_ref(float v, float ref);
 int rm_rtt_denoise(float ref);
 
+/*
+ * The back end's switch of every RT7 denoiser (rmb_rtao.m): the AO's and
+ * the sun's 5 x 5 filter, RT-primary's and the water reflections' blur. On
+ * (1) until a world view sets it from rm_rtt_denoise (RM_RTT_BeginView).
+ */
+void rmb_rtt_set_denoise(int on);
+int rmb_rtt_denoise_on(void);
+
 /* the client's teleport distance, the scaler's cut (RM_FX_CUT_DIST, rm_metalfx.h): 256 units on an axis */
 #define RM_RTT_CUT_DIST 256.0f
 

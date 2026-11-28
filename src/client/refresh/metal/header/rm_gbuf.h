@@ -338,6 +338,14 @@ void rmb_gbuf_set_motion(const rm_gb_uniforms_t *u);
 /* r_rt_gbuffer_show: the attachment drawn over the view when it ends (0 none, 1 albedo, 2 normal, 3 material, 4 motion, 5 light, 6 depth) */
 void rmb_gbuf_set_show(int what);
 
+/*
+ * TASK110 slice 3a: the forward pass's code (MTL_IQ_FWD_*) of the next
+ * draws, which the region view marks; and the projection's depth row
+ * (m[10], m[14]) the linear depth view decodes the depth with
+ */
+void rmb_gbuf_set_forward(unsigned code);
+void rmb_gbuf_set_show_proj(float a, float b);
+
 /* the material id of the next draws, the rest of the motion uniforms kept */
 void rmb_gbuf_set_material(unsigned material);
 

@@ -66,6 +66,7 @@ static unsigned long ao_count;  /* the views traced, the noise's frame without a
  * through RM_Effect, the A/B harness's B side included (slice 2b).
  */
 static cvar_t *r_rt_temporal;
+static cvar_t *r_rt_temporal_reference;   /* TASK110 slice 3a: the converged reference, a running mean, no denoiser */
 static rm_rtt_state_t rtt_state;
 static int rtt_stepped;         /* this world view's step is taken: every effect gets rtt_view */
 static int rtt_on;              /* r_rt_temporal was above 0 at it */
@@ -94,16 +95,23 @@ RM_RTT_EndFrame(void)
 	rm_rtt_frame_end(&rtt_state);
 }
 
+static float
+RM_RTT_Ref(void)
+{
+	return r_rt_temporal_reference ? r_rt_temporal_reference->value : 0.0f;
+}
+
 void
 RM_RTT_BeginView(void)
 {
 	rtt_stepped = 0;
+	rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));
 }
 
 int
 RM_RTT_On(void)
 {
-	return rm_rtt_alpha(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f) > 0.0f;
+	return rm_rtt_alpha_ref(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f, RM_RTT_Ref()) > 0.0f;
 }
 
 const rm_rtt_view_t *
@@ -120,8 +128,8 @@ RM_RTT_ViewFor(const rm_view_t *view)
 	}
 
 	rtt_stepped = 1;
-	alpha = rm_rtt_alpha(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f);
-	rtt_on = alpha > 0.0f;
+	alpha = r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f;
+	rtt_on = rm_rtt_alpha_ref(alpha, RM_RTT_Ref()) > 0.0f;
 
 	/* off: the state forgotten, so the next view with it on resets; the effects release their histories */
 	if (!rtt_on)
@@ -140,7 +148,7 @@ RM_RTT_ViewFor(const rm_view_t *view)
 	VectorCopy(r_newrefdef.vieworg, k.org);
 	reasons = rm_rtt_step(&rtt_state, &k, &move);
 	rtt_said = reasons;
-	rtt_view = rm_rtt_view(alpha, reasons, move);
+	rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);
 	rtt_view.seq = rtt_state.seq;
 	return &rtt_view;
 }
@@ -157,6 +165,7 @@ RM_RTAO_Init(const rmb_caps_t *caps)
 	r_rt_ao_rays = ri.Cvar_Get("r_rt_ao_rays", "2", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_temporal = ri.Cvar_Get("r_rt_temporal", "0.9", CVAR_ARCHIVE);
+	r_rt_temporal_reference = ri.Cvar_Get("r_rt_temporal_reference", "0", 0);
 	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rm_rtt_state_reset(&rtt_state);
 	ao_device = caps->raytracing != 0;
