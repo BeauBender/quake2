@@ -1040,7 +1040,11 @@ seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 # mutants: the old condition (scaleold), its lower bound (scalezero), the AO's sun and shadows conditions
 # held at every divisor (sundiv, rtsdiv), the pass's own reason (passwhy), the pass's render line
 # (passline), rm_rtg_stage_in_resolve's divisor and stage (inresdiv, inresstage) and the line's key
-# (keydrop, keydiv: rm_rtg_stage_key).
+# (keydrop, keydiv: rm_rtg_stage_key). Slice 4: RT7 is no condition of the shadows' rule (accdrop's target
+# is gone with it); on the render stage the shadows read r_rt_temporal 0 (design section 4), and five more
+# mutants: the history kept on the render stage (histdrop) or without RT7 (histacc), the line's note dropped
+# (rt7note), and its key's 512 dropped (rt7key) or given to every line, so the default would speak at
+# start-up (rt7keyall), 31 in all.
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1057,22 +1061,22 @@ else
 fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
-	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop closedwhy \
+	for rsm in askdrop pathdrop scaledrop showdrop readydrop pipewhy askeddrop closedwhy \
 		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop \
-		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv; do
+		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv \
+		histdrop histacc rt7note rt7key rt7keyall; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
 			scaledrop) rst_from='else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))'; rst_to='else if (div == 0)' ;;
-			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
 			readydrop) rst_from='if (ready != RM_RTG_STAGE_READY_YES)'; rst_to='if (ready == RM_RTG_STAGE_READY_CLOSED)' ;;
 			pipewhy) rst_from=': RM_RTG_STAGE_WHY_PIPE;'; rst_to=': RM_RTG_STAGE_WHY_OK;' ;;
 			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
 			closedwhy) rst_from='? RM_RTG_STAGE_WHY_CLOSED :'; rst_to='? RM_RTG_STAGE_WHY_PIPE :' ;;
-			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked + 1.0f, path, div, 0, 0, &w)' ;;
-			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path ? RM_RTG_RENDER : path, div, 0, 0, &w)' ;;
-			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path, div ? 1u : div, 0, 0, &w)' ;;
+			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked + 1.0f, path, div, 0, &w)' ;;
+			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked, path ? RM_RTG_RENDER : path, div, 0, &w)' ;;
+			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked, path, div ? 1u : div, 0, &w)' ;;
 			dndrop) rst_from='if (ao_dn)'; rst_to='if (ao_dn && 0)' ;;
 			aoaccdrop) rst_from='else if (ao_acc)'; rst_to='else if (ao_acc && 0)' ;;
 			aoshowdrop) rst_from='else if (ao_show)'; rst_to='else if (ao_show && 0)' ;;
@@ -1099,6 +1103,14 @@ if [ -n "$rst" ]; then
 			keydrop) rst_from='(stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)'
 				rst_to='(div > 1)' ;;
 			keydiv) rst_from='&& (div > 1)) ? 256 : 0);'; rst_to='&& (div > 99)) ? 256 : 0);' ;;
+			# slice 4: RT7 on the render stage (rm_rtg_stage_hist, rm_rtg_stage_rt7_format, rm_rtg_stage_rt7_key)
+			histdrop) rst_from='return acc && (stage != RM_RTG_STAGE_RENDER);'; rst_to='return acc && (stage != RM_RTG_STAGE_RENDER + 99);' ;;
+			histacc) rst_from='return acc && (stage != RM_RTG_STAGE_RENDER);'; rst_to='return (acc || 1) && (stage != RM_RTG_STAGE_RENDER);' ;;
+			rt7note) rst_from='rt7 ? RTG_STAGE_RT7_NOTE : ""'; rst_to='(rt7 && 0) ? RTG_STAGE_RT7_NOTE : ""' ;;
+			rt7key) rst_from='((rt7 && (stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK)) ? 512 : 0)'
+				rst_to='((rt7 && 0) ? 512 : 0)' ;;
+			rt7keyall) rst_from='((rt7 && (stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK)) ? 512 : 0)'
+				rst_to='(rt7 ? 512 : 0)' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1126,7 +1138,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 27 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 27 stage mutants"
+	[ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
 fi
 # Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
 # rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
@@ -1492,7 +1504,7 @@ mkdir "${tmp:?}/wire"
 # set_stage's own answer for the pass's pipeline (rtslopass, aolopass: the pipeline's test followed by
 # the PASS return, PASS made NO, a wrong edit as rtsclosed's).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
-	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass; do
+	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1526,6 +1538,13 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 			w_next='return RM_RTG_STAGE_READY_PASS;' w_from='return RM_RTG_STAGE_READY_PASS;'; w_to='return RM_RTG_STAGE_READY_NO;' ;;
 		aolopass) w_f=rmb_rtao.m; w_fn=rmb_rtao_set_stage; w_line='if (!rmb_rtao_rs_lo_ready())'
 			w_next='return RM_RTG_STAGE_READY_PASS;' w_from='return RM_RTG_STAGE_READY_PASS;'; w_to='return RM_RTG_STAGE_READY_NO;' ;;
+		# slice 4: the shadows' RT7 view given to the back end only where rm_rtg_stage_hist says so (rtshist:
+		# the view given on the render stage too), and the line's key with RT7 in it (rtsrt7key)
+		rtshist) w_f=rm_rtshadowscene.c
+			w_line='rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),'
+			w_to='rmb_rts_temporal(tv, (unsigned long)mtl_rtup_size((unsigned)w, div),' ;;
+		rtsrt7key) w_f=rm_rtshadowscene.c; w_line='if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)'
+			w_to='if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
@@ -1552,7 +1571,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 17 ] && [ "$wire_mut" -eq 17 ] || bad "the stage's wiring: $wire_pins of 17 lines pinned, $wire_mut of 17 mutants refused"
+[ "$wire_pins" -eq 19 ] && [ "$wire_mut" -eq 19 ] || bad "the stage's wiring: $wire_pins of 19 lines pinned, $wire_mut of 19 mutants refused"
 seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
