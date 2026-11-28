@@ -214,17 +214,26 @@ round 2's head, and that run also requires the render stage's engine.log to hold
 
 ## Slice 2: results
 
-The hold runs on <head> (the slice's head), on main <base> as its base, with no timing taken:
+The hold ran on 172271b9 (the slice's head), on main 123e5944 as its base, with no timing taken. An
+earlier run of the same hold on b671e405 gave the same numbers:
 
-- **Builds and checks.** `make ref_metal` and `make`: <exit codes>. `tests/check-ref-metal.sh`: <its
-  segment line>; `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and
-  `tests/check-doc-links.sh`: <results>.
-- **The default.** <n> of 58 records byte-identical to main's: <n> of 37 scenarios outside
-  RT-primary and <n> of 21 RT-primary records.
+- **Builds and checks.** `make ref_metal` and `make` exit 0, with 0 build warnings.
+  `tests/check-ref-metal.sh` passed (13162 checks, 0 failed), its segment 10.15 reading "shadows' and
+  AO's stage 1323 checks, 0 failed, 17 mutants refused, 3 fragment term pins and 17 AO line pins with
+  12 mutants refused, 11 wiring pins with 11 mutants refused"; `tests/check-ios.sh`,
+  `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and `tests/check-doc-links.sh` passed.
+- **The default.** All 58 records byte-identical to main's: 37 of 37 scenarios outside RT-primary
+  (stock 20 of 20, the RT2 and Enhanced `rt-*` 15 of 15, Retro 2 of 2) and 21 of 21 RT-primary
+  records.
 - **The two paths.** `rt-ao` (`r_metalfx 0`, `r_rt_ao_scale 1`, `r_rt_temporal 0`, so no AO
-  denoiser): the render stage against the compute dispatch, <compare line>. The scenario with both
-  effects (`r_rt_shadows_scale 1` too): <compare line>. Each render-stage `engine.log` holds both
-  effects' render-stage lines and neither a fallback reason nor a `no render-stage resolve` line:
-  <result>.
-- **The validation layer.** The render stage recorded again under `MTL_DEBUG_LAYER=1`: <the layer's
-  banner>, <n> validation errors in its log.
+  denoiser): the run took the render stage (`ao`), and against the compute dispatch it compared at
+  `frames=23 failed=0 worst=1e-06 worst_bad=1e-05 threshold=0.005 bad_threshold=0.005`. The scenario
+  with both effects (`r_rt_shadows_scale 1` too): the run took the render stage (`ao shadows`),
+  `frames=23 failed=0 worst=9e-06 worst_bad=1e-05 threshold=0.005 bad_threshold=0.005`. The compute
+  runs' logs hold no render-stage line and one gate line, and each render-stage run holds neither a
+  fallback reason nor a `no render-stage resolve` line.
+- **The validation layer.** The render stage recorded again under `MTL_DEBUG_LAYER=1`: 0 validation
+  errors in the log for each of the two scenarios, and each compared against compute at the same
+  numbers as above (`worst=1e-06` for the AO, `worst=9e-06` for the AO with the shadows).
+- **The copy's compute run.** It differs from the default `rt-ao` record. That is expected: the copy
+  sets `r_rt_ao_scale 1` and `r_metalfx 0`, which the default record does not.
