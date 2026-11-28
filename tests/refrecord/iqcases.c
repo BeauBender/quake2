@@ -12,16 +12,30 @@
  * feeds the refdef at steps of 1/60 s (rate=60) and 1/120 s (rate=120)
  * from the first demo frame's time.
  *
- * The replay model, one for every case: replay frame k at rate R lies at
- * k / R s after the first demo frame and holds the last demo frame at or
- * before that time, unchanged. That is what the replayer gives
- * (RefRec_ReplayNextFrame in refrecord.c plays the recorded frames one by
- * one, each refdef as recorded, and never interpolates between two), so a
- * replay at a rate repeats a demo frame until the next one is due. A demo
- * frame no replay frame holds (two demo frames inside one step) is seen by
- * no replay frame. A case's frame at a rate is the first replay frame that
- * holds the case's demo frame: the replay frames before it still show the
- * demo frame before, and the ones after it repeat it.
+ * Replay frame k at rate R lies at k / R s after the first demo frame. The
+ * one path that feeds the refdef at cl.time steps of 1/R s is the client
+ * playing the demo, and it gives two models, one for the view and one for
+ * the events:
+ *
+ *   the view    the client interpolates the view between two demo frames
+ *               (CL_CalcViewValues in cl_entities.c: LerpAngle on the view
+ *               angles and the origin's lerp, both by cl.lerpfrac, which
+ *               CL_AddEntities sets from cl.time; in a demo pm_type is
+ *               PM_FREEZE, cl_parse.c), so a step from demo frame i - 1 to
+ *               i is seen in every replay frame strictly after i - 1's time
+ *               up to and including i's: the turn case; the still case
+ *               takes one replay frame, the first at or after the still
+ *               demo frame's time, which at a demo frame a whole number of
+ *               replay steps in shows that demo frame itself
+ *   an event    a parsed muzzle flash or a lightstyle step appears at the
+ *               first replay frame at or after its demo frame's time, and a
+ *               demo frame whose time no replay frame reaches before the
+ *               next demo frame's (two demo frames inside one step) is seen
+ *               by no replay frame: the flash and the lightstyle cases
+ *
+ * A replay ends at its last whole step, the last replay frame at or before
+ * the last demo frame's time, so an event on the last demo frame whose
+ * time falls between two replay frames is in no replay frame.
  *
  *   still       the demo frame with the smallest view change from the
  *               frame before (the origin's distance plus the three angles'
@@ -32,8 +46,8 @@
  *   turn        the frames whose view yaw turns by more than IQC_TURN_DEG
  *               degrees a 1/60 s, so a step of the demo of dt ms is fast
  *               when |yaw change| > IQC_TURN_DEG * 60 * dt / 1000; at a
- *               rate, the first replay frame that holds the turned frame,
- *               which shows the whole step at once
+ *               rate, the replay frames inside a fast step (the step per
+ *               replay frame is then over IQC_TURN_DEG * 60 / R degrees)
  *   flash       the frames with a dlight within IQC_FLASH_UNITS of the
  *               view origin (at that distance too) that the frame before
  *               did not have, a dlight being the same one only at the same
@@ -54,7 +68,7 @@
  *     iqcases: <trace>: <n> demo frames, <first>..<last> ms
  *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
  *     then per rate, trace, 60 and 120: for 60 and 120 first
- *     iqcases rate=<R> replay-frames=<n>
+ *     iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
  *     and one line per case
  *     iqcases rate=<rate> case=<case> count=<n> frames=<a,b..c,...|empty>
  *     (disocclusion: count=pending frames=slice3). A case with no frame
@@ -280,7 +294,8 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 			}
 
 			last = n ? off[n - 1] / 1000 : -1;
-			fprintf(out, "iqcases rate=%d replay-frames=%lld\n", rt, (long long)(last + 1));
+			fprintf(out, "iqcases rate=%d replay-frames=%lld turn-deg-per-frame=%.3f\n",
+					rt, (long long)(last + 1), IQC_TURN_DEG * 60.0 / rt);
 		}
 		else
 		{
@@ -303,10 +318,28 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 				IQC_Add(&l, 0, rt ? last : (int64_t)n - 1);
 			}
 
-			/* the events: at a rate, the first replay frame that holds each */
-			for (i = 1; c >= 2 && i < n; i++)
+			/* the turns: at a rate, the replay frames inside the step */
+			for (i = 1; c == 2 && i < n; i++)
 			{
-				if (!(c == 2 ? fr[i].turn : c == 3 ? fr[i].flash : fr[i].style))
+				if (!fr[i].turn)
+				{
+					continue;
+				}
+
+				if (!rt)
+				{
+					IQC_Add(&l, (int64_t)i, (int64_t)i);
+				}
+				else if (off[i - 1] / 1000 + 1 <= off[i] / 1000)
+				{
+					IQC_Add(&l, off[i - 1] / 1000 + 1, off[i] / 1000);
+				}
+			}
+
+			/* the events: at a rate, the first replay frame that holds each */
+			for (i = 1; c >= 3 && i < n; i++)
+			{
+				if (!(c == 3 ? fr[i].flash : fr[i].style))
 				{
 					continue;
 				}

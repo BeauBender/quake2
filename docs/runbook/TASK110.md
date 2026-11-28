@@ -257,24 +257,36 @@ iqcases <trace>
     iqcases: <trace>: <n> demo frames, <first>..<last> ms
     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
     then per rate (trace, 60, 120); for 60 and 120 first
-    iqcases rate=<R> replay-frames=<n>
+    iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
     and one line per case (still, moving, turn, flash, lightstyle, disocclusion)
     iqcases rate=<rate> case=<case> count=<n> frames=<a,b..c,...|empty>
     exit 0; 1 on a refused trace, with one line on stderr; 2 on usage
 ```
 
-**The replay model.** One model holds for every case. Replay frame k at rate R lies k / R s after
-the first demo frame and holds the last demo frame at or before that time, unchanged. That is
-what the replayer gives: `RefRec_ReplayNextFrame` in `src/client/vid/refrecord.c` plays the
-recorded frames one by one, each refdef as recorded, and never interpolates between two. A replay
-that feeds the refdef at `cl.time` steps of 1/R s therefore repeats a demo frame until the next
-one is due (a timedemo pin run records one demo frame per server frame, 100 ms). A demo frame no
-replay frame holds, two demo frames inside one step, is seen by no replay frame. A case's frame
-at a rate is the first replay frame that holds the case's demo frame: the replay frames before it
-still show the demo frame before, and the ones after it repeat it. At 100 ms a demo frame, that
-is 6 i at 60 Hz and 12 i at 120 Hz. An event is therefore listed once at every rate, not for the
-span it stays on screen: slice 3 captures a flash once. The arithmetic is in integer milliseconds
-times the rate, so a boundary is exact.
+**The replay models.** Replay frame k at rate R lies k / R s after the first demo frame. The one
+path in the tree that feeds the refdef at `cl.time` steps of 1/R s is the client playing the demo
+(`RefRec_ReplayNextFrame` plays each recorded frame once and takes no rate). That client gives two
+models:
+
+- **The view** (fast turns, the still camera). The client interpolates the view between two demo
+  frames: `CL_CalcViewValues` in `src/client/cl_entities.c` lerps the origin and takes
+  `LerpAngle` on the view angles, both by `cl.lerpfrac`, which `CL_AddEntities` sets from
+  `cl.time` (in a demo `pm_type` is `PM_FREEZE`, `src/client/cl_parse.c`). A step from demo frame
+  i - 1 to i is therefore seen in every replay frame strictly after i - 1's time up to and
+  including i's. The still case takes one replay frame, the first at or after the still demo
+  frame's time; at a demo frame a whole number of replay steps in, that one shows the demo frame
+  itself.
+- **The events** (muzzle flashes, lightstyle changes). A parsed muzzle flash and a 100 ms style
+  step appear at the first replay frame at or after their demo frame's time. A demo frame whose
+  time no replay frame reaches before the next demo frame's, two demo frames inside one step, is
+  seen by no replay frame. An event is listed once at a rate, not for the span it stays on screen:
+  slice 3 captures a flash once.
+
+At 100 ms a demo frame, demo frame i's time is replay frame 6 i at 60 Hz and 12 i at 120 Hz. A
+replay ends at its last whole step, the last replay frame at or before the last demo frame's time,
+so an event on the last demo frame whose time falls between two replay frames is in no replay
+frame: it is dropped at that rate. The arithmetic is in integer milliseconds times the rate, so a
+boundary is exact.
 
 **The readings.** The rules of "Slice 2: the cases, picked from the traces" above leave these open; each is the smallest one that names the
 frames the rule describes.
@@ -285,8 +297,9 @@ frames the rule describes.
 - **Moving camera.** Every frame: demo frames 0 to n - 1, replay frames 0 to the last.
 - **Fast turns.** A step of the demo of dt ms is fast when its yaw change, across 180 / -180, is
   more than 5 x 60 x dt / 1000 degrees, that is more than 5 degrees a 1/60 s; exactly 5 is not
-  fast. At a rate, the first replay frame that holds the turned demo frame, which shows the whole
-  step at once. No per-replay-frame step is printed: under the model none is true.
+  fast. At a rate, every replay frame inside the fast step, as the view model above has it; the
+  step per replay frame is then more than 5 x 60 / R degrees, printed as `turn-deg-per-frame`
+  (5.000 at 60 Hz, 2.500 at 120 Hz).
 - **Muzzle flashes.** A dlight within 64 units of the view origin, 64 included, that the frame
   before did not have. A dlight is the same one only at the same origin in the same colour at the
   same radius: the refdef carries no kind or id. A muzzle flash keeps its radius for the two
@@ -314,8 +327,8 @@ rate and at 60 and 120 Hz:
 - `still-origin`: a frame that moves the view without turning is not still.
 - `moving`: 35 frames over 3400 ms are 205 replay frames at 60 Hz and 409 at 120 Hz.
 - `turn-boundary`: yaw 0, 30, 61, 31, 0: steps of exactly 30 degrees in 100 ms are not fast, the
-  steps of 31 and -31 are (replay frames 12 and 24 at 60 Hz, 24 and 48 at 120 Hz; 7 to 11 still
-  hold demo frame 1).
+  steps of 31 and -31 are (replay frames 7 to 12 and 19 to 24 at 60 Hz, 13 to 24 and 37 to 48
+  at 120 Hz).
 - `turn-wrap`: 170 to -160 and back are 30 degrees, 170 to -159 is 31.
 - `flash-boundary`: a new light exactly 64 units away is a flash, at 65 or 100 (above) it is
   not; the same light in the next frame is not new, the same light in another colour is, and so
