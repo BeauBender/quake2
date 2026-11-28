@@ -1056,7 +1056,7 @@ if [ -n "$rst" ]; then
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
 			readydrop) rst_from='if (!ready)'; rst_to='if (!ready && 0)' ;;
 			pipewhy) rst_from='*why = RM_RTG_STAGE_WHY_PIPE;'; rst_to='*why = RM_RTG_STAGE_WHY_OK;' ;;
-			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (0)' ;;
+			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
