@@ -1122,7 +1122,7 @@ rs_alike() { # <rm_rtshadow_rs.metal> <rm_rtshadow.metal>: 0 when the fragment's
 	rs_term "$1" rm_fragment_resolve_rts_rs "${tmp:?}/rs-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs-fin" &&
 		cmp -s "${tmp:?}/rs-frag" "${tmp:?}/rs-fin"
 }
-rs_pins=0 rs_mut=0
+rs_pins=0 rs_mut=0 ao_lines=0
 rs_f=$rm_dir/rm_rtshadow_rs.metal
 if ! rs_alike "$rs_f" "$rm_dir/rm_rtshadow.metal"; then
 	[ -f "${tmp:?}/rs-frag" ] && [ -f "${tmp:?}/rs-fin" ] && diff "${tmp:?}/rs-fin" "${tmp:?}/rs-frag" || :
@@ -1174,6 +1174,55 @@ rs2_alike() { # <rm_rtao_rs.metal> <rm_rtshadow.metal>: 0 when the joint resolve
 	rs_term "$1" rm_fragment_resolve_rts_ao_rs "${tmp:?}/rs2-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs2-fin" &&
 		cmp -s "${tmp:?}/rs2-frag" "${tmp:?}/rs2-fin"
 }
+# Round 2 (review I1): every other line of rm_rtao_rs_light (and rm_rtao_rs_u16) that has a
+# counterpart in the compute path, each once in its function on both sides (leading whitespace dropped,
+# whitespace squeezed): the world test, the depth and normal reads, the below1/above_half test, the n, p
+# and o lines (rm_rtao_trace); the one ray (rm_rtao_trace1); the 8-bit rounding (both kernels); the light
+# made from the factor and each channel's RGBA16Unorm rounding (rm_rtao_store's light and its write); the
+# rounding itself (rmb_rtao_prepare's RGBA16Unorm light texture); and the rays' choice, at 2, against the
+# back end's pipeline (rmb_rtao_trace's one_pipe below 2). The review's six mutants of the fragment's
+# copy join the loop below, each on its own line: the 8-bit rounding dropped (round8), a channel's 16-bit
+# rounding dropped (u16), the bias dropped (bias), the rays' choice at 1 (rays), the factor dropped
+# (factor) and the below1 test dropped (below1).
+ao_fn_lines() { # <file> <function> <out>: the function's body lines, leading whitespace dropped, squeezed
+	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { exit } b' "$1" |
+		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' > "$3"
+}
+ao_line_pins=0
+ao_lines_alike() { # <rm_rtao_rs.metal> <rm_rtao.metal> <rmb_rtao.m>: 0 when every pin holds; the first that fails in ao_line_bad
+	ao_line_bad= ao_line_pins=0
+	for al in world depth normal below1 n p o one round8 round8one light u16r u16g u16b u16a u16 rays; do
+		a_ff=rm_rtao_rs_light a_rf=$2 a_rn=rm_rtao_trace a_rl=
+		case $al in
+			world) a_fl='if (m == MTL_GB_MAT_WORLD)'; a_rl='if (inside && (m == MTL_GB_MAT_WORLD))' ;;
+			depth) a_fl='const float d = depth.read(px);' ;;
+			normal) a_fl='const float4 nn = normal.read(px);' ;;
+			below1) a_fl='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))' ;;
+			n) a_fl='const float3 n = normalize(nn.xyz * 2.0f - 1.0f);' ;;
+			p) a_fl='const float3 p = rm_rtao_position(v, px, d);' ;;
+			o) a_fl='const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);' ;;
+			one) a_fl='ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);'; a_rn=rm_rtao_trace1 ;;
+			round8) a_fl='ao = rint(ao * 255.0f) / 255.0f;' ;;
+			round8one) a_fl='ao = rint(ao * 255.0f) / 255.0f;'; a_rn=rm_rtao_trace1 ;;
+			light) a_fl='l = mtl_rtao_light(l, m, mtl_rtao_factor(ao, v.floor_));'; a_rn=rm_rtao_store
+				a_rl='c = mtl_rtao_light(c, m, mtl_rtao_factor(ao, v.floor_));' ;;
+			u16r|u16g|u16b|u16a) a_c=${al#u16}; a_fl="l.$a_c = rm_rtao_rs_u16(l.$a_c);"; a_rn=rm_rtao_store
+				a_rl='light_out.write(float4(c.r, c.g, c.b, c.a), px);' ;;
+			u16) a_ff=rm_rtao_rs_u16; a_fl='return rint(saturate(x) * 65535.0f) / 65535.0f;'; a_rf=$3; a_rn=rmb_rtao_prepare
+				a_rl='d.pixelFormat = MTLPixelFormatRGBA16Unorm;' ;;
+			rays) a_fl='if (v.rays >= 2u)'; a_rf=$3; a_rn=rmb_rtao_trace
+				a_rl='[ce setComputePipelineState:(view.div > 1) ? lo_pipe : (view.rays < 2) ? one_pipe : trace_pipe];' ;;
+		esac
+		[ -n "$a_rl" ] || a_rl=$a_fl
+		ao_fn_lines "$1" "$a_ff" "${tmp:?}/al-frag"
+		ao_fn_lines "$a_rf" "$a_rn" "${tmp:?}/al-ref"
+		if [ "$(grep -cxF "$a_fl" "${tmp:?}/al-frag")" != 1 ] || [ "$(grep -cxF "$a_rl" "${tmp:?}/al-ref")" != 1 ]; then
+			ao_line_bad=$al
+			return 1
+		fi
+		ao_line_pins=$((ao_line_pins + 1))
+	done
+}
 ao_f=$rm_dir/rm_rtao_rs.metal
 if ! rs2_alike "$ao_f" "$rm_dir/rm_rtshadow.metal"; then
 	[ -f "${tmp:?}/rs2-frag" ] && [ -f "${tmp:?}/rs2-fin" ] && diff "${tmp:?}/rs2-fin" "${tmp:?}/rs2-frag" || :
@@ -1181,8 +1230,11 @@ if ! rs2_alike "$ao_f" "$rm_dir/rm_rtshadow.metal"; then
 elif ! ao_alike "$ao_f" "$rm_dir/rm_rtao.metal"; then
 	[ -f "${tmp:?}/ao-frag" ] && [ -f "${tmp:?}/ao-trace" ] && diff "${tmp:?}/ao-trace" "${tmp:?}/ao-frag" || :
 	bad "rm_rtao_rs.metal: rm_rtao_rs_light's rays are not rm_rtao_trace's, line for line (or not there once)"
+elif ! ao_lines_alike "$ao_f" "$rm_dir/rm_rtao.metal" "$rm_dir/rmb_rtao.m"; then
+	bad "rm_rtao_rs.metal: the AO's line pin ($ao_line_bad) is not there once on both sides: $a_fl / $a_rl"
 else
 	rs_pins=$((rs_pins + 2))
+	ao_lines=$ao_line_pins
 	for rsk in rsadds rsvis aoocc aodir round8 u16 bias rays factor below1; do
 		case $rsk in
 			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
@@ -1210,10 +1262,13 @@ else
 		if cmp -s "$ao_f" "${tmp:?}/ao-mut.metal"; then
 			bad "the fragment term mutant ($rsk) changed nothing"
 		elif rs2_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtshadow.metal" &&
-			ao_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal"; then
+			ao_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal" &&
+			ao_lines_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal" "$rm_dir/rmb_rtao.m"; then
 			bad "the fragment term pins pass the mutant ($rsk)"
 		else
 			rs_mut=$((rs_mut + 1))
+			# round 2: which pin refused it, for the record (empty: the term or the rays loop)
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  fragment mutant %s: refused (line pin %s)\n' "$rsk" "${ao_line_bad:-none}"
 		fi
 	done
 	[ "$rs_mut" -eq 12 ] || bad "the fragment term pins refused $rs_mut of their 12 mutants"
@@ -1264,7 +1319,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join; do
 	rm -f "${tmp:?}/wire/$w_f"
 done
 [ "$wire_pins" -eq 8 ] && [ "$wire_mut" -eq 8 ] || bad "the stage's wiring: $wire_pins of 8 lines pinned, $wire_mut of 8 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins with $rs_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
