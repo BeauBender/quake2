@@ -93,7 +93,9 @@ host-tested, no runs) and 3b (the runs).
   `rt-all-h.cfg` and `rt-all-metalfx2.cfg`, in the configurations of the table above. A driver
   replays each case at 60 and 120 frames a second, captures the frames at the output with the 2D
   layer apart (TASK117's `r_hudscale 0`, `scr_centertime 0`, `con_notifytime -1`), and runs
-  `imgq` and `framediff` on them. Everything it writes goes to the artifacts folder.
+  `imgq` and `framediff` on them. Everything it writes goes to the artifacts folder. The mask
+  captures (`r_rt_gbuffer_show 3`) are taken at native scale, `r_metalfx 0`, since an upscaled
+  id capture would resample the id edges into values that are no multiple of 40.
 - **The candidates.**
   - **A**: `r_metalfx 2`, `r_metalfx_scale 0`.
   - **A at 0.5**: `r_metalfx 2`, `r_metalfx_scale 0.5`. 0.5 is the other scale. It matches H's
@@ -132,8 +134,11 @@ host-tested, no runs) and 3b (the runs).
 ## Slice 1: the metric tool
 
 `scripts/pins/imgq.c` sits beside `framediff.c` and reads the same frames: uncompressed 24- and
-32-bit TGA, the pin capture's format. Like `framediff`, it never writes through a symbolic
-link. Its metrics are section 9's (TASK117), so slice 4's numbers compare with TASK117's:
+32-bit TGA, the pin capture's format. The output file itself is never a symbolic link (a link in
+a directory above it is followed), and is never anything but a regular file; the tool truncates
+it. A file it cannot read exactly is a format error, exit 3: another type, a colour map, a depth
+other than 24 or 32, no pixels, fewer bytes than its header promises, or another row origin
+between two inputs. Its metrics are section 9's (TASK117), so slice 4's numbers compare with TASK117's:
 
 - the luma Y = round(0.299 R + 0.587 G + 0.114 B) of the 8-bit frames;
 - PSNR = 10 log10(255² / MSE) over a region's pixels;
@@ -147,7 +152,8 @@ consecutive frames of one candidate, that is the program's still-camera stabilit
 ```
 imgq REF.tga CAND.tga [--mask NAME=M.tga]...
     imgq region=NAME pixels=<n> mse=<f> psnr=<dB|inf|none> ssim=<f|none> windows=<n> mad=<f> w=<n> h=<n>
-    one line for "all", then one per mask in order; exit 0, 3 on a format or size mismatch, 1 on usage
+    one line for "all", then one per mask in order; "all" is reserved and no mask takes it as its name;
+    exit 0, 3 on a format or size mismatch, 1 on usage
 imgq --matmask MAT.tga OUT.tga ID[,ID]...   an r_rt_gbuffer_show 3 capture to the mask of those ids
 imgq --edge MAT.tga OUT.tga                 the pixels within one pixel of a material-id change
 imgq --minus A.tga B.tga OUT.tga            A's pixels less B's
@@ -156,7 +162,8 @@ imgq --minus A.tga B.tga OUT.tga            A's pixels less B's
 A mask marks a pixel when any of its channels is above 0, as `framediff --mask` does. `none`
 means a region has no pixel (PSNR) or no window centre (SSIM). For `--matmask` and `--edge`, a
 pixel whose channels differ, or are more than 4 levels from a multiple of 40, is no material id:
-the mode then writes no mask and exits 2.
+the mode then writes no mask and exits 2. It does not open OUT in that case, so an OUT that
+exists is left as it was: the caller checks the exit status.
 
 **The host test.** `tests/imgq/imgq_test.c` builds the frames itself:
 
@@ -172,11 +179,15 @@ the mode then writes no mask and exits 2.
   - a frame narrower than the window, which has no SSIM;
   - the luma's B, G, R order and its rounding;
   - the material view's decoding;
-  - the three mask modes.
+  - the three mask modes, and `--matmask` with two ids marking every pixel of both.
 
 **The check.** `tests/check-imgq.sh` builds the tool and the test with `cc` alone, runs every
-case, and runs the command line on frames that `framediff --gen` and `--block` make. It then
-builds 23 mutants of `imgq.c`. Each mutant's target text occurs exactly once in the file. Each
+case, and runs the command line on frames that `framediff --gen` and `--block` make. The command
+line cases include hostile inputs made from those frames: a read that ends early, another type, no
+pixels, a colour map, a depth of 25, a header that promises 17 GB in an 18-byte file, another row
+origin and a bad `--matmask` list, each a format or usage error with the message of its own
+guard; an image ID field that is skipped; and the output guards, which are a device, a FIFO, a
+directory and a shorter image over a longer file. It then builds 36 mutants of `imgq.c`. Each mutant's target text occurs exactly once in the file. Each
 mutant must still build and must be refused by the case named on its own line. The targets:
 
 - the luma's channel order and rounding;
@@ -190,9 +201,12 @@ mutant must still build and must be refused by the case named on its own line. T
 - the edge's two sides;
 - `--minus`;
 - the no-mask-on-unknown rule;
-- `O_NOFOLLOW`;
-- the size check;
-- the region-name check;
+- `O_NOFOLLOW`, the regular-file test and the truncation of the output;
+- the size check and the row-origin check;
+- the region-name check and the reserved name `all`;
+- the reader's guards: the short read, the type, no pixels, the colour map, the depth, the size
+  against the file and the image ID skip;
+- the `--matmask` id list: the loop over several ids and the range of a digit;
 - the regions' output order.
 
 Every program runs under the process supervisor with a 60 s bound. The check takes about 6 s.

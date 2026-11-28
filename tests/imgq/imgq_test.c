@@ -210,6 +210,13 @@ int main(int argc, char **argv)
 			check("matmask", ok, "the sky mask is not the right three columns");
 		}
 		{
+			/* both ids of a list are marked: the 1 columns and the 4 columns, every pixel */
+			char *av[] = { "imgq", "--matmask", mat, c, "1,4", NULL };
+			int rc = iq_matmask_main(5, av, 0), ok = rc == 0 && iq_read_tga(c, &o);
+			for (int y = 0; ok && y < 4; y++) for (int x = 0; x < 6; x++) if (get(&o, x, y) != 255) ok = 0;
+			check("matmask-ids", ok, "a list of two ids did not mark every pixel of both");
+		}
+		{
 			char *av[] = { "imgq", "--edge", mat, b, NULL };
 			int rc = iq_matmask_main(4, av, 1), ok = rc == 0 && iq_read_tga(b, &o);
 			/* within one pixel of the change between columns 2 and 3: columns 2 and 3 */

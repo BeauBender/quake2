@@ -12,9 +12,21 @@
 # (b) The command line, on frames made by scripts/pins/framediff.c: a frame
 #     against itself prints "region=all" and each region with psnr=inf and
 #     ssim=1 (cli-identical); a size mismatch exits 3 (cli-size); an unknown
-#     option, a bad region name and a name given twice exit 1 (cli-usage);
-#     an output that is a symbolic link is refused and its target left as
-#     it was (cli-link).
+#     option, a bad region name, a name given twice and the reserved name
+#     all exit 1 (cli-usage); an output that is a symbolic link is refused
+#     and its target left as it was (cli-link), one that is a device is
+#     refused as no regular file (cli-nonreg), one that is a FIFO or a
+#     directory is not opened and never hangs (cli-noopen), and a shorter
+#     image over a longer file leaves no tail (cli-shrink).
+# (b2) Hostile inputs, made here from a frame of framediff --gen with printf,
+#     dd and tail, are each a format error, exit 3, with the message that
+#     names the guard that refused it: a read that ends early, from a pipe
+#     (cli-short), another type (cli-type), no pixels (cli-zero), a colour
+#     map (cli-cmap), a depth of 25 (cli-depth), a header that promises
+#     17 GB in an 18-byte file (cli-bigsize) and another row origin
+#     (cli-origin); an image ID field is skipped and the same pixels score
+#     psnr=inf (cli-idlen); a bad --matmask list, 7, 1,,2, 1, and the
+#     empty one, exits 1 (cli-badlist).
 # (c) Each mutant below, a copy of imgq.c with one decision broken, must be
 #     refused by the case its line names, and still build (so it is the
 #     case that refuses it, not the compiler). Each mutant's target text
@@ -88,7 +100,7 @@ suite() {
 	if [ "$rc" = 3 ]; then echo "ok cli-size"; else echo "FAIL cli-size"; fi
 
 	u=0
-	for args in "--bogus x" "--mask Bad/Name=${tmp:?}/m64.tga" "--mask a=${tmp:?}/m64.tga --mask a=${tmp:?}/m64.tga" "--mask =${tmp:?}/m64.tga" "--mask"; do
+	for args in "--bogus x" "--mask all=${tmp:?}/m64.tga" "--mask Bad/Name=${tmp:?}/m64.tga" "--mask a=${tmp:?}/m64.tga --mask a=${tmp:?}/m64.tga" "--mask =${tmp:?}/m64.tga" "--mask"; do
 		rc=0
 		# shellcheck disable=SC2086
 		bounded "$q" "${tmp:?}/f64.tga" "${tmp:?}/f64.tga" $args > /dev/null 2>&1 || rc=$?
@@ -106,6 +118,70 @@ suite() {
 	else
 		echo "FAIL cli-link"
 	fi
+
+	# an output that is a device passes the open and is refused as no regular file
+	rc=0
+	bounded "$q" --minus "${tmp:?}/m64.tga" "${tmp:?}/m64.tga" /dev/null > /dev/null 2> "${d:?}/err" || rc=$?
+	if [ "$rc" = 1 ] && grep -q 'is not a regular file' "${d:?}/err"; then echo "ok cli-nonreg"; else echo "FAIL cli-nonreg"; fi
+
+	# a FIFO nobody reads and a directory are refused at the open, with no hang
+	mkfifo "${d:?}/fifo" 2> /dev/null
+	mkdir -p "${d:?}/dir"
+	u=0
+	for o in "${d:?}/fifo" "${d:?}/dir"; do
+		rc=0
+		bounded "$q" --minus "${tmp:?}/m64.tga" "${tmp:?}/m64.tga" "$o" > /dev/null 2> "${d:?}/err" || rc=$?
+		{ [ "$rc" = 1 ] && grep -q 'cannot open' "${d:?}/err"; } || u=1
+	done
+	if [ "$u" = 0 ]; then echo "ok cli-noopen"; else echo "FAIL cli-noopen"; fi
+
+	# a shorter image over a longer file: the file is the image and no more (18 + 64 * 48 * 3)
+	head -c 100000 /dev/zero > "${d:?}/long.tga"
+	rc=0
+	bounded "$q" --minus "${tmp:?}/m64.tga" "${tmp:?}/m64.tga" "${d:?}/long.tga" > /dev/null 2>&1 || rc=$?
+	if [ "$rc" = 0 ] && [ "$(($(wc -c < "${d:?}/long.tga")))" = 9234 ]; then echo "ok cli-shrink"; else echo "FAIL cli-shrink"; fi
+
+	# hostile inputs: refused with exit 3 and the message of the guard
+	f=${tmp:?}/f64.tga
+	# refuses <case> <message> <frame>: the frame as the candidate is a format error with that message
+	refuses() {
+		rc=0
+		bounded "$q" "$f" "$3" > /dev/null 2> "${d:?}/err" || rc=$?
+		if [ "$rc" = 3 ] && grep -q "$2" "${d:?}/err"; then echo "ok $1"; else echo "FAIL $1"; fi
+	}
+	rc=0
+	head -c 100 "$f" | bounded "$q" "$f" /dev/stdin > /dev/null 2> "${d:?}/err" || rc=$?
+	if [ "$rc" = 3 ] && grep -q 'short read' "${d:?}/err"; then echo "ok cli-short"; else echo "FAIL cli-short"; fi
+	{ printf '\000\000\012'; tail -c +4 "$f"; } > "${d:?}/h-type.tga"
+	refuses cli-type 'not an uncompressed truecolor' "${d:?}/h-type.tga"
+	{ head -c 12 "$f"; printf '\000\000\000\000'; tail -c +17 "$f"; } > "${d:?}/h-zero.tga"
+	refuses cli-zero 'has no pixels' "${d:?}/h-zero.tga"
+	{ printf '\000\001'; tail -c +3 "$f"; } > "${d:?}/h-cmap.tga"
+	refuses cli-cmap 'has a colour map' "${d:?}/h-cmap.tga"
+	{ head -c 16 "$f"; printf '\031'; tail -c +18 "$f"; } > "${d:?}/h-depth.tga"
+	refuses cli-depth 'unsupported depth' "${d:?}/h-depth.tga"
+	printf '\000\000\002\000\000\000\000\000\000\000\000\000\377\377\377\377\040\000' > "${d:?}/h-big.tga"
+	refuses cli-bigsize 'shorter than its header says' "${d:?}/h-big.tga"
+	{ head -c 17 "$f"; printf '\040'; tail -c +19 "$f"; } > "${d:?}/h-origin.tga"
+	refuses cli-origin 'differ in row origin' "${d:?}/h-origin.tga"
+
+	# an image ID field is skipped: the same pixels, 5 ID bytes ahead of them
+	{ printf '\005'; dd if="$f" bs=1 skip=1 count=17 2> /dev/null; printf 'abcde'; tail -c +19 "$f"; } > "${d:?}/h-id.tga"
+	rc=0
+	bounded "$q" "$f" "${d:?}/h-id.tga" > "${d:?}/out" 2> /dev/null || rc=$?
+	if [ "$rc" = 0 ] && grep -q '^imgq region=all .* psnr=inf ssim=1\.000000000 ' "${d:?}/out"; then echo "ok cli-idlen"; else echo "FAIL cli-idlen"; fi
+
+	# a bad --matmask list is a usage error, before any file is read
+	u=0
+	for l in 7 1,,2 1, 1,7 a; do
+		rc=0
+		bounded "$q" --matmask "$f" "${d:?}/ml.tga" "$l" > /dev/null 2>&1 || rc=$?
+		[ "$rc" = 1 ] || u=1
+	done
+	rc=0
+	bounded "$q" --matmask "$f" "${d:?}/ml.tga" "" > /dev/null 2>&1 || rc=$?
+	[ "$rc" = 1 ] || u=1
+	if [ "$u" = 0 ]; then echo "ok cli-badlist"; else echo "FAIL cli-badlist"; fi
 }
 
 # (a) and (b) on the tree's own source
@@ -115,7 +191,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the tool or its host test fails on the tree's own source"
 fi
-[ "$cases" = 18 ] || bad "$cases cases passed, not the 18 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 31 ] || bad "$cases cases passed, not the 18 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: imgq.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -172,7 +248,20 @@ mutant edge-sides edge 'n >= 0 && n != id' 'n >= 0 && n > id'
 mutant minus minus 'iq_marked(&a, i) && !iq_marked(&b, i)' 'iq_marked(&a, i)'
 mutant unknown-mask matmask-unknown 'if (unknown) {' 'if (0) {'
 mutant nofollow cli-link 'O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK' 'O_WRONLY | O_CREAT | O_NONBLOCK'
-mutant size-check cli-size 'if (a->w == b->w && a->h == b->h) return 1;' 'return 1;'
+mutant size-check cli-size 'if (a->w != b->w || a->h != b->h) {' 'if (0) {'
+mutant origin cli-origin 'if ((a->desc ^ b->desc) & 0x20) {' 'if (0) {'
+mutant short-read cli-short 'fread(f->px, 1, n, fp) != n' '(fread(f->px, 1, n, fp), 0)'
+mutant tga-type cli-type ' || hdr[2] != 2' ''
+mutant no-pixels cli-zero 'if (f->w < 1 || f->h < 1) {' 'if (0) {'
+mutant colour-map cli-cmap 'if (hdr[1] != 0) {' 'if (0) {'
+mutant depth cli-depth 'if (hdr[16] != 24 && hdr[16] != 32) {' 'if (hdr[16] / 8 != 3 && hdr[16] / 8 != 4) {'
+mutant file-size cli-bigsize '(unsigned long long)st.st_size < 18ull + hdr[0] + n' '0'
+mutant id-skip cli-idlen 'fseek(fp, hdr[0], SEEK_CUR)' 'fseek(fp, 0, SEEK_CUR)'
+mutant regular-file cli-nonreg '!S_ISREG(st.st_mode)' '0'
+mutant truncate cli-shrink 'if (ftruncate(fd, 0) != 0) {' 'if (0) {'
+mutant id-list matmask-ids 'if (!*s) return bits;' 'return bits;'
+mutant list-digit cli-badlist "if (*s < '0' || *s > '6') return 0;" "if (*s < '0') return 0;"
+mutant all-name cli-usage 'if (!strcmp(names[nm], "all")) {' 'if (0) {'
 mutant name-check cli-usage '!iq_valid_name(argv[i], (size_t)(eq - argv[i])) || ' ''
 mutant region-order cli-identical 'iq_print(names[k], &r[k + 1], a.w, a.h);' 'iq_print(names[k], &r[nm - k], a.w, a.h);'
 

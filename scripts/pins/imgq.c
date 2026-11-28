@@ -1,9 +1,12 @@
 /*
  * scripts/pins/imgq.c -- image-quality metrics per region (TASK110 slice 1),
  * beside framediff.c and on its frame format: uncompressed 24/32-bit TGA
- * (type 2), the format the engine's pin capture writes; a frame with no
- * pixels is refused, and an image it writes is never written through a
- * symbolic link or over anything but a regular file.
+ * (type 2), the format the engine's pin capture writes. A file it cannot read
+ * exactly is a format error (exit 3): another type, a colour map, a depth
+ * other than 24 or 32, no pixels, fewer bytes than its header promises, or,
+ * between two inputs, another row origin. The image file it writes is itself
+ * never a symbolic link (a link in a directory above it is followed) and is
+ * never anything but a regular file, which it truncates.
  *
  * The metrics are those of section 9 of docs/plans/metal-raytracing-design.md
  * (TASK117), so the two sets of numbers compare: on the luma
@@ -22,7 +25,8 @@
  *
  *   imgq REF.tga CAND.tga [--mask NAME=M.tga]...
  *       one line per region, "all" first (every pixel), then each --mask in
- *       order (NAME: 1 to 31 of a-z, 0-9, _ and -; at most 16 masks):
+ *       order (NAME: 1 to 31 of a-z, 0-9, _ and -, and not "all", which is
+ *       reserved for the first line; at most 16 masks):
  *       "imgq region=NAME pixels=<n> mse=<f> psnr=<dB|inf|none>
  *       ssim=<f|none> windows=<n> mad=<f> w=<n> h=<n>". none: the region
  *       has no pixel (psnr) or no window centre (ssim). Exits 0, 3 on a
@@ -33,8 +37,9 @@
  *       the pixels whose id is in the list (0 to 6). Prints "matmask
  *       marked=<n> unknown=<n> w=<n> h=<n>": unknown counts the pixels whose
  *       channels differ or are more than 4 levels from a multiple of 40.
- *       Exits 2 when unknown is not 0 (no mask is written), 3 on a format
- *       error, 1 on a usage error.
+ *       Exits 2 when unknown is not 0: then OUT is not opened, so an OUT that
+ *       exists is left as it was, and the caller checks the exit status.
+ *       Exits 3 on a format error, 1 on a usage error.
  *   imgq --edge MAT.tga OUT.tga
  *       from the same capture, marks every pixel whose 3 x 3 neighbourhood
  *       (clipped to the frame) holds more than one material id: the
@@ -74,25 +79,31 @@ static int iq_read_tga(const char *path, iq_frame_t *f)
 	f->px = NULL;
 	if (!fp) { fprintf(stderr, "imgq: cannot open %s\n", path); return 0; }
 	if (fread(hdr, 1, 18, fp) != 18 || hdr[2] != 2) { fprintf(stderr, "imgq: %s is not an uncompressed truecolor TGA\n", path); fclose(fp); return 0; }
-	f->w = hdr[12] | (hdr[13] << 8); f->h = hdr[14] | (hdr[15] << 8); f->bpp = hdr[16] / 8; f->desc = hdr[17];
+	if (hdr[1] != 0) { fprintf(stderr, "imgq: %s has a colour map\n", path); fclose(fp); return 0; }
+	f->w = hdr[12] | (hdr[13] << 8); f->h = hdr[14] | (hdr[15] << 8); f->desc = hdr[17];
 	if (f->w < 1 || f->h < 1) { fprintf(stderr, "imgq: %s has no pixels (%dx%d)\n", path, f->w, f->h); fclose(fp); return 0; }
-	if (f->bpp != 3 && f->bpp != 4) { fprintf(stderr, "imgq: %s: unsupported depth %d\n", path, hdr[16]); fclose(fp); return 0; }
-	if (fseek(fp, hdr[0], SEEK_CUR) != 0) { fprintf(stderr, "imgq: %s: short read\n", path); fclose(fp); return 0; }
+	if (hdr[16] != 24 && hdr[16] != 32) { fprintf(stderr, "imgq: %s: unsupported depth %d\n", path, hdr[16]); fclose(fp); return 0; }
+	f->bpp = hdr[16] / 8;
 	size_t n = (size_t)f->w * f->h * f->bpp;
+	/* a regular file shorter than its header says is refused before the pixels are allocated */
+	struct stat st;
+	if (fstat(fileno(fp), &st) == 0 && S_ISREG(st.st_mode) && (unsigned long long)st.st_size < 18ull + hdr[0] + n) { fprintf(stderr, "imgq: %s is shorter than its header says\n", path); fclose(fp); return 0; }
+	if (hdr[0] && fseek(fp, hdr[0], SEEK_CUR) != 0) { fprintf(stderr, "imgq: %s: short read\n", path); fclose(fp); return 0; }
 	f->px = malloc(n);
 	if (!f->px || fread(f->px, 1, n, fp) != n) { fprintf(stderr, "imgq: %s: short read\n", path); free(f->px); f->px = NULL; fclose(fp); return 0; }
 	fclose(fp);
 	return 1;
 }
 
-/* an output file, never through a symbolic link nor over anything but a regular file */
+/* an output file: itself never a symbolic link, and nothing but a regular file, truncated */
 static FILE *iq_open_out(const char *path)
 {
 	struct stat st;
 	FILE *fp;
 	int fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0666);
-	if (fd < 0) { fprintf(stderr, "imgq: cannot write %s (a symbolic link is never written through): %s\n", path, strerror(errno)); return NULL; }
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || ftruncate(fd, 0) != 0) { fprintf(stderr, "imgq: %s is not a regular file\n", path); close(fd); return NULL; }
+	if (fd < 0) { fprintf(stderr, "imgq: cannot open %s for writing (a symbolic link is refused): %s\n", path, strerror(errno)); return NULL; }
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { fprintf(stderr, "imgq: %s is not a regular file\n", path); close(fd); return NULL; }
+	if (ftruncate(fd, 0) != 0) { fprintf(stderr, "imgq: cannot truncate %s: %s\n", path, strerror(errno)); close(fd); return NULL; }
 	fp = fdopen(fd, "wb");
 	if (!fp) close(fd);
 	return fp;
@@ -243,9 +254,15 @@ static int iq_valid_name(const char *s, size_t n)
 
 static int iq_same_size(const iq_frame_t *a, const iq_frame_t *b, const char *what)
 {
-	if (a->w == b->w && a->h == b->h) return 1;
-	fprintf(stderr, "imgq: %s size mismatch %dx%d vs %dx%d\n", what, b->w, b->h, a->w, a->h);
-	return 0;
+	if (a->w != b->w || a->h != b->h) {
+		fprintf(stderr, "imgq: %s size mismatch %dx%d vs %dx%d\n", what, b->w, b->h, a->w, a->h);
+		return 0;
+	}
+	if ((a->desc ^ b->desc) & 0x20) {
+		fprintf(stderr, "imgq: %s and the frame differ in row origin\n", what);
+		return 0;
+	}
+	return 1;
 }
 
 static int iq_compare_main(int argc, char **argv)
@@ -262,6 +279,7 @@ static int iq_compare_main(int argc, char **argv)
 		if (!eq || !iq_valid_name(argv[i], (size_t)(eq - argv[i])) || !eq[1]) { fprintf(stderr, "imgq: --mask needs NAME=M.tga (NAME 1 to 31 of a-z, 0-9, _ and -), got %s\n", argv[i]); return 1; }
 		if (nm >= IQ_MAXMASKS) { fprintf(stderr, "imgq: at most %d masks\n", IQ_MAXMASKS); return 1; }
 		memcpy(names[nm], argv[i], (size_t)(eq - argv[i])); names[nm][eq - argv[i]] = 0;
+		if (!strcmp(names[nm], "all")) { fprintf(stderr, "imgq: the region name all is reserved\n"); return 1; }
 		for (int k = 0; k < nm; k++) if (!strcmp(names[k], names[nm])) { fprintf(stderr, "imgq: the region %s is named twice\n", names[nm]); return 1; }
 		paths[nm++] = eq + 1;
 	}
