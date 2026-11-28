@@ -61,21 +61,59 @@
 #define MTL_IQ_REGION_WEAPON 6u
 #define MTL_IQ_LEVEL_STEP 40u
 
+/*
+ * The region of a pixel from its material id and its stencil: a forward
+ * mark wins (the view weapon, a translucent warped surface as water, any
+ * other forward draw); without one, the raster's material id 1 to 4 is
+ * its region, and anything else (no draw, an unknown id or code) none.
+ */
 static inline unsigned
 mtl_iq_region(unsigned material, unsigned stencil)
 {
-	(void)material;
-	(void)stencil;
-	return 0u;
+	const unsigned f = (stencil & MTL_IQ_FWD_MASK) >> MTL_IQ_FWD_SHIFT;
+
+	if (f == MTL_IQ_FWD_WEAPON)
+	{
+		return MTL_IQ_REGION_WEAPON;
+	}
+
+	if (f == MTL_IQ_FWD_WATER)
+	{
+		return MTL_IQ_REGION_WATER;
+	}
+
+	if (f == MTL_IQ_FWD_OTHER)
+	{
+		return MTL_IQ_REGION_FORWARD;
+	}
+
+	if ((material >= MTL_GB_MAT_WORLD) && (material <= MTL_GB_MAT_SKY))
+	{
+		return material;
+	}
+
+	return MTL_IQ_REGION_NONE;
 }
 
+/* a region's level in every channel: its id times 40 (0 to 240), as the material view's; 0 for no region */
 static inline unsigned
 mtl_iq_level(unsigned region)
 {
-	(void)region;
-	return 0u;
+	return (region <= MTL_IQ_REGION_WEAPON) ? region * MTL_IQ_LEVEL_STEP : 0u;
 }
 
+/*
+ * The linear depth view's code: the distance in front of the eye of a
+ * window depth d (the depth attachment, glDepthRange 0 to 1 as the main
+ * view's draws have it) through the projection's depth row, a = m[10]
+ * and b = m[14] of the column-major matrix (glFrustum's -(f + n) / (f - n)
+ * and -2 f n / (f - n)): GL's z = 2 d - 1 (mtl_gl_clip_z) and the distance
+ * b / (z + a), in steps of 1 / MTL_IQ_DEPTH_UNIT unit, rounded. NONE
+ * (0xffffff) where nothing was drawn (d 1, the clear), for a d that is
+ * negative, not below 1 or no number, and where the distance is negative
+ * or not finite; MAX for a finite distance beyond the code's range
+ * (about a million units).
+ */
 #define MTL_IQ_DEPTH_UNIT 16.0f
 #define MTL_IQ_DEPTH_NONE 0xffffffu
 #define MTL_IQ_DEPTH_MAX 0xfffffeu
@@ -83,25 +121,39 @@ mtl_iq_level(unsigned region)
 static inline unsigned
 mtl_iq_depth_code(float d, float a, float b)
 {
-	(void)d;
-	(void)a;
-	(void)b;
-	return 0u;
+	float q;
+
+	if (!mtl_rtt_nonneg(d) || !mtl_rtp_below1(d))
+	{
+		return MTL_IQ_DEPTH_NONE;
+	}
+
+	q = b / (2.0f * d - 1.0f + a) * MTL_IQ_DEPTH_UNIT;
+
+	/* a negative, infinite or NaN distance: no code (an integer test of the pattern) */
+	if (!mtl_rtt_nonneg(q) || ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF))
+	{
+		return MTL_IQ_DEPTH_NONE;
+	}
+
+	q += 0.5f;
+	return mtl_rtt_below(q, (float)MTL_IQ_DEPTH_MAX) ? (unsigned)q : MTL_IQ_DEPTH_MAX;
 }
 
+/* byte k of a code: 0 the high byte (red), 1 the middle (green), 2 the low (blue) */
 static inline unsigned
 mtl_iq_depth_byte(unsigned code, int k)
 {
-	(void)code;
-	(void)k;
-	return 0u;
+	return (code >> (unsigned)(8 * (2 - k))) & 0xffu;
 }
 
+#ifndef __METAL_VERSION__
+/* a code back to units, for a reader of the capture (its red, green, blue are the code's bytes) */
 static inline double
 mtl_iq_depth_units(unsigned code)
 {
-	(void)code;
-	return 0.0;
+	return (double)code / (double)MTL_IQ_DEPTH_UNIT;
 }
+#endif
 
 #endif /* MTL_IQ_MATH_H */

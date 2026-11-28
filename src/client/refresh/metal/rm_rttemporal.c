@@ -44,22 +44,20 @@ rm_rtt_alpha(float v)
 int
 rm_rtt_reference(float ref)
 {
-	(void)ref;
-	return 0;
+	/* written so that a NaN is off */
+	return (ref > 0.0f) && isfinite(ref);
 }
 
 float
 rm_rtt_alpha_ref(float v, float ref)
 {
-	(void)ref;
-	return rm_rtt_alpha(v);
+	return rm_rtt_reference(ref) ? RM_RTT_ALPHA_REF : rm_rtt_alpha(v);
 }
 
 int
 rm_rtt_denoise(float ref)
 {
-	(void)ref;
-	return 1;
+	return !rm_rtt_reference(ref);
 }
 
 void
@@ -149,8 +147,10 @@ rm_rtt_view(float alpha, unsigned reasons, float move)
 rm_rtt_view_t
 rm_rtt_view_ref(float v, float ref, unsigned reasons, float move)
 {
-	(void)ref;
-	return rm_rtt_view(v, reasons, move);
+	rm_rtt_view_t t = rm_rtt_view(v, reasons, move);
+
+	t.alpha = rm_rtt_alpha_ref(v, ref);
+	return t;
 }
 
 void
