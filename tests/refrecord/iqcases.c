@@ -51,7 +51,8 @@
  * read, has a bad header or layout (an unfinished trace), has
  * REFREC_FLAG_TRUNCATED set (the recorder stopped at its limit, as replay
  * refuses it), holds a record the format's reader refuses, holds a view,
- * time or dlight that is not finite, or a demo frame whose time is before
+ * time, dlight or lightstyle that is not finite (a time also when it lies
+ * outside 0 .. REFREC_REPLAY_MAX_TIME), or a demo frame whose time is before
  * the frame's before it. Exit 2 on usage.
  */
 
@@ -433,6 +434,15 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 			if (!IQC_Finite3(frame.dlights[j].origin) || !IQC_Finite3(frame.dlights[j].color))
 			{
 				fprintf(err, "iqcases: %s: a dlight is not finite at demo frame %zu\n", path, n);
+				goto done;
+			}
+		}
+
+		for (j = 0; j < MAX_LIGHTSTYLES; j++)
+		{
+			if (!IQC_Finite3(rd->lightstyles[j].rgb) || !isfinite(rd->lightstyles[j].white))
+			{
+				fprintf(err, "iqcases: %s: a lightstyle is not finite at demo frame %zu\n", path, n);
 				goto done;
 			}
 		}

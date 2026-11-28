@@ -16,7 +16,8 @@
 #     replay frame that holds a demo frame at 60 and 120 Hz, an empty case
 #     printed as empty, the thresholds, a trace with no demo frame, and the
 #     refusals: a truncated trace, junk, half a trace, a clock that runs
-#     backwards, a view that is not a number and no file.
+#     backwards, a view that is not a number, a lightstyle that is not a
+#     number and no file.
 # (b) The command line: a trace prints its cases and exits 0 (cli-ok), a
 #     trace it refuses exits 1 with its message (cli-refused), and a wrong
 #     argument count exits 2 (cli-usage).
@@ -117,7 +118,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 20 ] || bad "$cases cases passed, not the 20 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 21 ] || bad "$cases cases passed, not the 21 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -197,6 +198,7 @@ mutant truncated refuse-truncated 'if (h.flags & REFREC_FLAG_TRUNCATED)' 'if (0)
 mutant layout refuse-half ' || !RefRec_CheckLayout(&h, len, NULL)' ''
 mutant backwards refuse-backwards 'if (dt < 0)' 'if (0)'
 mutant finite refuse-nonfinite '!IQC_Finite3(rd->vieworg) ||' ''
+mutant style-finite refuse-nonfinite-style '!IQC_Finite3(rd->lightstyles[j].rgb) || !isfinite(rd->lightstyles[j].white)' '0'
 mutant usage cli-usage 'if (argc != 2)' 'if (argc < 2)'
 
 [ "$fail" = 0 ] || exit 1
