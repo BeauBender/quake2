@@ -571,6 +571,42 @@ C_Held(void)
 	check("replay-held", all(want), why);
 }
 
+/*
+ * an event on the last demo frame, between two replay frames: frames 0 to
+ * 3 at 1000 .. 1300 ms, frame 4 at 1405. A replay ends at its last whole
+ * step, 24 at 60 Hz (24.3 steps in) and 48 at 120 Hz (48.6), which holds
+ * frame 3; frame 4 is first reached at 25 and 49, past the end, so its
+ * flash is in no replay frame. Frame 3's flash is at 18 and 36.
+ */
+static void
+C_HeldLast(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=flash count=2 frames=3..4",
+		"iqcases rate=60 case=flash count=1 frames=18",
+		"iqcases rate=120 case=flash count=1 frames=36",
+		"iqcases rate=60 case=moving count=25 frames=0..24",
+		"iqcases rate=120 case=moving count=49 frames=0..48",
+		NULL
+	};
+	int i;
+
+	T_Reset(5);
+	tf[4].ms = 1405;
+
+	for (i = 3; i <= 4; i++)
+	{
+		tf[i].ndl = 1;
+		tf[i].dl[0].origin[0] = 110;
+		tf[i].dl[0].origin[1] = 50;
+		tf[i].dl[0].color[0] = 1;
+		tf[i].dl[0].intensity = 200 + i;
+	}
+
+	T_Scan(T_Write("held-last", 5));
+	check("replay-last", all(want), why);
+}
+
 /* a short still trace: no frame after the first 30, no turn, flash or style */
 static void
 C_Empty(void)
@@ -791,6 +827,7 @@ main(int argc, char **argv)
 	C_LightstyleHeld();
 	C_LightstyleHeldMs();
 	C_Held();
+	C_HeldLast();
 	C_Empty();
 	C_Thresholds();
 	C_EmptyTrace();

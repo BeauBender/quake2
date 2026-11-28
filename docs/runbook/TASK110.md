@@ -343,6 +343,8 @@ rate and at 60 and 120 Hz:
   a single demo frame 1000 ms long.
 - `replay-held`: a flash in a demo frame no replay frame holds is in no replay frame, and a
   demo frame 66.12 replay frames in is first held by replay frame 67.
+- `replay-last`: a flash on the last demo frame, 24.3 replay frames in at 60 Hz, is in no
+  replay frame: the replay ends at 24, which still holds the demo frame before.
 - `empty-case`, `thresholds`, `empty-trace` (a finished trace with no demo frame: every case
   empty), and the refusals: `refuse-truncated`, `refuse-junk`, `refuse-half`,
   `refuse-backwards`, `refuse-nonfinite` (the view origin), `refuse-nonfinite-angle`,

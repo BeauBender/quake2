@@ -131,7 +131,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 29 ] || bad "$cases cases passed, not the 29 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 30 ] || bad "$cases cases passed, not the 30 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -191,6 +191,7 @@ mutant rate-origin moving '(fr[i].ms - fr[0].ms) * rt' 'fr[i].ms * rt'
 mutant replay-last moving 'last = n ? off[n - 1] / 1000 : -1;' 'last = n ? off[n - 1] / 1000 + 1 : -1;'
 mutant held-next replay-held '(i + 1 == n || k * 1000 < off[i + 1])' '1'
 mutant held-ceil replay-held '(off[i] + 999) / 1000' 'off[i] / 1000'
+mutant held-last replay-last 'k <= last && ' ''
 mutant demo-frames moving 'if (type != REC_RENDERFRAME)' 'if (0)'
 # muzzle flashes
 mutant flash-distance flash-boundary '<= IQC_FLASH_UNITS * IQC_FLASH_UNITS' '< IQC_FLASH_UNITS * IQC_FLASH_UNITS'
