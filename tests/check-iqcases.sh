@@ -14,14 +14,16 @@
 #     across 180 / -180, a dlight exactly 64 units from the view (a flash)
 #     and 65 (none), the same light at another radius (a new one), a
 #     lightstyle change in any channel of any style after the style held its
-#     value 10 demo frames (9 is not enough, and a style that changes on
-#     every frame never counts), the replay frame that holds a demo frame at
-#     60 and 120 Hz, an empty case
-#     printed as empty, the thresholds, a trace with no demo frame, and the
-#     refusals: a truncated trace, junk, half a trace, a clock that runs
-#     backwards, a view origin, a view angle, a dlight origin, a dlight
-#     colour, a lightstyle's white or its green that is not a number, a time before 0 or after
-#     REFREC_REPLAY_MAX_TIME, and no file.
+#     value 1000 ms of demo time (999 is not enough, twelve demo frames
+#     inside 999 ms are not either, one demo frame of 1000 ms is, and a style
+#     that changes on every frame never counts), the replay frames inside a
+#     fast turn and the replay frame that holds an event at 60 and 120 Hz, an
+#     event on the last demo frame between two replay frames (in no replay
+#     frame), an empty case printed as empty, the thresholds, a trace with no
+#     demo frame, and the refusals: a truncated trace, junk, half a trace, a
+#     clock that runs backwards, a view origin, a view angle, a dlight
+#     origin, a dlight colour, a lightstyle's white or its green that is not
+#     a number, a time before 0 or after REFREC_REPLAY_MAX_TIME, and no file.
 # (b) The command line: a trace prints its cases and exits 0 (cli-ok), a
 #     trace it refuses exits 1 with its message (cli-refused), and a wrong
 #     argument count exits 2 (cli-usage).
@@ -129,7 +131,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 28 ] || bad "$cases cases passed, not the 28 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 29 ] || bad "$cases cases passed, not the 29 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -203,11 +205,12 @@ mutant flash-held flash-boundary 'k = rt ? IQC_Held(off, n, i, last) : (int64_t)
 mutant style-rgb lightstyle 'if (a->rgb[k] != b->rgb[k])' 'if (0)'
 mutant style-green lightstyle 'k < 3; k++)' 'k < 3; k += 2)'
 mutant style-white lightstyle 'return a->white != b->white;' 'return 0;'
-mutant style-held lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (run[s] > IQC_STYLE_HELD)'
-mutant style-held-short lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (run[s] >= IQC_STYLE_HELD - 1)'
-mutant style-any lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (1)'
-mutant style-reset lightstyle-held '			run[s] = 1;' '			run[s]++;'
-mutant style-count lightstyle '				run[s]++;' ''
+mutant style-held lightstyle-held 'f->ms - from[s] >= IQC_STYLE_HELD_MS' 'f->ms - from[s] > IQC_STYLE_HELD_MS'
+mutant style-held-short lightstyle-held-ms 'f->ms - from[s] >= IQC_STYLE_HELD_MS' 'f->ms - from[s] >= IQC_STYLE_HELD_MS - 1'
+mutant style-any lightstyle-held 'if (f->ms - from[s] >= IQC_STYLE_HELD_MS)' 'if (1)'
+mutant style-reset lightstyle-held 'from[s] = f->ms;' ''
+mutant style-since lightstyle-held 'f->ms - from[s] >=' 'f->ms - fr[n - 1].ms >='
+mutant style-from-first lightstyle-held 'from[j] = f->ms;' 'from[j] = 0;'
 mutant style-all lightstyle 's < MAX_LIGHTSTYLES;' 's < MAX_LIGHTSTYLES - 1;'
 # an empty case
 mutant empty-word empty-case 'fprintf(out, "empty");' 'fprintf(out, "0");'

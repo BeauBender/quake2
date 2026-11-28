@@ -57,8 +57,9 @@
  *               takes a new random one)
  *   lightstyle  the frames where a lightstyle's red, green, blue or white
  *               differs from the frame before after it held one value for
- *               at least IQC_STYLE_HELD demo frames (1 s at a server frame
- *               each): a switched light, not one of the animated styles
+ *               at least IQC_STYLE_HELD_MS ms of demo time, from the first
+ *               demo frame that showed the value to the one that changes
+ *               it: a switched light, not one of the animated styles
  *               (flicker, pulse), which change on nearly every frame
  *   disocclusion  named only: the frames whose r_rt_stats 1 line shows
  *               RT7 rejecting more than IQC_DISOCC_PCT % of the pixels
@@ -66,7 +67,7 @@
  *
  *   iqcases <trace>   prints, for a trace read to its end,
  *     iqcases: <trace>: <n> demo frames, <first>..<last> ms
- *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
+ *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held-ms=1000 disocclusion-reject-pct=10
  *     then per rate, trace, 60 and 120: for 60 and 120 first
  *     iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
  *     and one line per case
@@ -94,7 +95,7 @@
 #define IQC_STILL_FROM	30	/* the first demo frame the still case may take: section 8's start level */
 #define IQC_TURN_DEG	5	/* a fast turn: more than this many degrees of yaw a 1/60 s */
 #define IQC_FLASH_UNITS	64	/* a muzzle flash: a new dlight this near the view */
-#define IQC_STYLE_HELD	10	/* a lightstyle change: after the style held its value this many demo frames */
+#define IQC_STYLE_HELD_MS	1000	/* a lightstyle change: after the style held its value this many ms */
 #define IQC_DISOCC_PCT	10	/* slice 3: RT7 rejecting more than this share of the pixels */
 
 typedef struct
@@ -271,8 +272,8 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 	int r, c;
 	char rate[16];
 
-	fprintf(out, "iqcases thresholds still-from=%d turn-deg-per-60th=%d flash-units=%d style-held=%d disocclusion-reject-pct=%d\n",
-			IQC_STILL_FROM, IQC_TURN_DEG, IQC_FLASH_UNITS, IQC_STYLE_HELD, IQC_DISOCC_PCT);
+	fprintf(out, "iqcases thresholds still-from=%d turn-deg-per-60th=%d flash-units=%d style-held-ms=%d disocclusion-reject-pct=%d\n",
+			IQC_STILL_FROM, IQC_TURN_DEG, IQC_FLASH_UNITS, IQC_STYLE_HELD_MS, IQC_DISOCC_PCT);
 
 	if (n && !(off = malloc(n * sizeof(*off))))
 	{
@@ -372,7 +373,7 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 	static refrec_call_t call;
 	static dlight_t prevdl[MAX_DLIGHTS];
 	static lightstyle_t prevls[MAX_LIGHTSTYLES];
-	static int run[MAX_LIGHTSTYLES];	/* the demo frames, to the one before, that held each style's value */
+	static int64_t from[MAX_LIGHTSTYLES];	/* the time of the first demo frame that showed each style's value */
 	refrec_reader_t r, rec, cvars;
 	refrec_header_t h;
 	refrec_type_t type;
@@ -427,11 +428,6 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 
 	RefRec_ReaderInit(&rec, buf, h.string_table_offset);
 	rec.pos = REFREC_HEADER_SIZE;
-
-	for (j = 0; j < MAX_LIGHTSTYLES; j++)
-	{
-		run[j] = 1;
-	}
 
 	while (rec.pos < rec.size)
 	{
@@ -533,21 +529,17 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 			}
 
 			/* a switched light, not a flicker: the style held one value
-			   for IQC_STYLE_HELD demo frames and then changes */
+			   for IQC_STYLE_HELD_MS of demo time and then changes */
 			for (s = 0; s < MAX_LIGHTSTYLES; s++)
 			{
-				if (!IQC_StyleDiffers(&rd->lightstyles[s], &prevls[s]))
+				if (IQC_StyleDiffers(&rd->lightstyles[s], &prevls[s]))
 				{
-					run[s]++;
-				}
-				else
-				{
-					if (run[s] >= IQC_STYLE_HELD)
+					if (f->ms - from[s] >= IQC_STYLE_HELD_MS)
 					{
 						f->style = 1;
 					}
 
-					run[s] = 1;
+					from[s] = f->ms;
 				}
 			}
 
@@ -555,6 +547,13 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 			{
 				still = (int64_t)n;
 				best = f->change;
+			}
+		}
+		else
+		{
+			for (j = 0; j < MAX_LIGHTSTYLES; j++)
+			{
+				from[j] = f->ms;
 			}
 		}
 

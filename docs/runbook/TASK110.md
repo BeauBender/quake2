@@ -255,7 +255,7 @@ frame is a `REC_RENDERFRAME`, numbered from 0 in file order; the loading console
 ```
 iqcases <trace>
     iqcases: <trace>: <n> demo frames, <first>..<last> ms
-    iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
+    iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held-ms=1000 disocclusion-reject-pct=10
     then per rate (trace, 60, 120); for 60 and 120 first
     iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
     and one line per case (still, moving, turn, flash, lightstyle, disocclusion)
@@ -307,9 +307,11 @@ frames the rule describes.
   moves, or whose radius changes (an explosion's light fading), is therefore new in each frame it
   does.
 - **Lightstyle changes.** One of the 256 lightstyles' red, green, blue or white differs from the
-  frame before after the style held one value for at least 10 demo frames (1 s at a server frame
-  each), printed as `style-held=10`: a switched light, not an animated style (flicker, pulse),
-  which changes on nearly every server frame. A trace with no such change has an empty case.
+  frame before after the style held one value for at least 1000 ms of demo time, from the first
+  demo frame that showed the value to the one that changes it, printed as `style-held-ms=1000`: a
+  switched light, not an animated style (flicker, pulse), which changes on nearly every server
+  frame. The hold is counted in time, not in demo frames, so two demo frames closer than a server
+  frame apart do not shorten it. A trace with no such change has an empty case.
 - **Disocclusion.** Printed as `count=pending frames=slice3`: slice 3 takes the frames from the
   reference run's `r_rt_stats 1` lines.
 
@@ -335,8 +337,10 @@ rate and at 60 and 120 Hz:
   is a light at the last one's origin and colour with another radius.
 - `lightstyle`: after a hold, a change of one style's red alone, of another's white alone, of the
   last style's blue alone and of another's green alone.
-- `lightstyle-held`: a style held 9 frames then changed is no change, one held 10 is; a style that
-  changes on every frame never counts, and one that holds 10 frames after such a run does.
+- `lightstyle-held`: a style held 900 ms then changed is no change, one held 1000 ms is; a style
+  that changes on every frame never counts, and one that holds 1000 ms after such a run does.
+- `lightstyle-held-ms`: twelve demo frames inside 999 ms are no hold, 1000 ms is one, and so is
+  a single demo frame 1000 ms long.
 - `replay-held`: a flash in a demo frame no replay frame holds is in no replay frame, and a
   demo frame 66.12 replay frames in is first held by replay frame 67.
 - `empty-case`, `thresholds`, `empty-trace` (a finished trace with no demo frame: every case
