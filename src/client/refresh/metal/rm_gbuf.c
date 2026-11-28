@@ -236,6 +236,31 @@ rm_gb_show(float v)
 	return (v < (float)RM_GB_SHOW_MAX) ? (int)v : RM_GB_SHOW_MAX;
 }
 
+unsigned
+rm_gb_region_ref(int show, int path, int pass, int shadow, unsigned code)
+{
+	(void)show;
+	(void)path;
+	(void)pass;
+	(void)shadow;
+	(void)code;
+	return 0u;
+}
+
+unsigned
+rm_gb_fwd_entity(int flags)
+{
+	(void)flags;
+	return 0u;
+}
+
+unsigned
+rm_gb_fwd_surface(int warp)
+{
+	(void)warp;
+	return 0u;
+}
+
 float
 rm_gb_flatlight(float v)
 {

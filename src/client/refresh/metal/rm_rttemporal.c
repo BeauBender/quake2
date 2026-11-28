@@ -41,6 +41,27 @@ rm_rtt_alpha(float v)
 	return (v < RM_RTT_ALPHA_MAX) ? v : RM_RTT_ALPHA_MAX;
 }
 
+int
+rm_rtt_reference(float ref)
+{
+	(void)ref;
+	return 0;
+}
+
+float
+rm_rtt_alpha_ref(float v, float ref)
+{
+	(void)ref;
+	return rm_rtt_alpha(v);
+}
+
+int
+rm_rtt_denoise(float ref)
+{
+	(void)ref;
+	return 1;
+}
+
 void
 rm_rtt_state_reset(rm_rtt_state_t *st)
 {
@@ -123,6 +144,13 @@ rm_rtt_view(float alpha, unsigned reasons, float move)
 	v.reset = reasons;
 	v.seq = 0;
 	return v;
+}
+
+rm_rtt_view_t
+rm_rtt_view_ref(float v, float ref, unsigned reasons, float move)
+{
+	(void)ref;
+	return rm_rtt_view(v, reasons, move);
 }
 
 void
