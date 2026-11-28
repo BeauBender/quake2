@@ -178,7 +178,7 @@ rm_rtg_scales_format(const rm_rtg_t *g, char *buf, size_t len)
 }
 
 int
-rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
+rm_rtg_stage(float asked, int path, unsigned div, int show, int *why)
 {
 	int w = RM_RTG_STAGE_WHY_OK;
 
@@ -195,10 +195,6 @@ rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
 	else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))
 	{
 		w = RM_RTG_STAGE_WHY_SCALE;
-	}
-	else if (acc)
-	{
-		w = RM_RTG_STAGE_WHY_TEMPORAL;
 	}
 	else if (show)
 	{
@@ -219,7 +215,7 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 	int w = RM_RTG_STAGE_WHY_OK;
 
 	/* the shadows' rule for the request, the device and the scale; then the AO's own, in their order */
-	if (rm_rtg_stage(asked, path, div, 0, 0, &w) == RM_RTG_STAGE_RENDER)
+	if (rm_rtg_stage(asked, path, div, 0, &w) == RM_RTG_STAGE_RENDER)
 	{
 		if (ao_dn)
 		{
@@ -356,6 +352,28 @@ int
 rm_rtg_stage_key(int stage, int why, unsigned div)
 {
 	return stage * 16 + why + (((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)) ? 256 : 0);
+}
+
+/* scaffolding: slice 4's reading is not made yet */
+int
+rm_rtg_stage_hist(int stage, int acc)
+{
+	(void)stage;
+	return acc;
+}
+
+int
+rm_rtg_stage_rt7_format(int stage, int why, unsigned div, int rt7, char *buf, size_t len)
+{
+	(void)rt7;
+	return rm_rtg_stage_format(stage, why, div, buf, len);
+}
+
+int
+rm_rtg_stage_rt7_key(int stage, int why, unsigned div, int rt7)
+{
+	(void)rt7;
+	return rm_rtg_stage_key(stage, why, div);
 }
 
 int

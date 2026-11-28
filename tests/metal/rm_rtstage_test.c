@@ -10,7 +10,8 @@
  *
  * The render stage runs only where it is asked for (r_rt_stage 1 or more),
  * the device's path is render-stage, the shadows trace at the render size,
- * RT7 does not accumulate the view and no development view is shown; the
+ * and no development view is shown (slice 4: with RT7 on, the shadows read
+ * r_rt_temporal 0 there, rm_rtg_stage_hist); the
  * default (r_rt_stage 0) is the compute dispatch on every device, so the
  * default frame is the compute path's. The AO's rule adds its denoiser,
  * RT7, its view, the sun and the shadows' compute resolve to the request,
@@ -52,10 +53,10 @@ static int fmt_is(int stage, int why, const char *want);
 
 /* the stage and reason of one call */
 static int
-is(float asked, int path, unsigned div, int acc, int show, int stage, int why)
+is(float asked, int path, unsigned div, int show, int stage, int why)
 {
 	int w = -1;
-	const int s = rm_rtg_stage(asked, path, div, acc, show, &w);
+	const int s = rm_rtg_stage(asked, path, div, show, &w);
 
 	return (s == stage) && (w == why);
 }
@@ -69,18 +70,18 @@ test_default(void)
 
 	for (i = 0; i < 3; i++)
 	{
-		CHECK(is(0.0f, paths[i], 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
-		CHECK(is(0.0f, paths[i], 2, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		CHECK(is(0.0f, paths[i], 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		CHECK(is(0.0f, paths[i], 2, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
 	}
 
 	/* below 1 is not asked: 0.99, a negative value, -0 */
-	CHECK(is(0.99f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
-	CHECK(is(-1.0f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
-	CHECK(is(-0.0f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(0.99f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(-1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(-0.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
 	/* a value that is not finite is 0 */
-	CHECK(is(NAN, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
-	CHECK(is(INFINITY, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
-	CHECK(is(-INFINITY, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(NAN, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(INFINITY, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(is(-INFINITY, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
 }
 
 /* asked, on a render-stage device, configuration C (scale 1, no accumulation, no view): the render stage */
@@ -89,18 +90,18 @@ test_render(void)
 {
 	int w = -1;
 
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 	/* any value from 1 up asks for it */
-	CHECK(is(2.0f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
-	CHECK(is(1.5f, RM_RTG_RENDER, 1, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(2.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.5f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 	/* why may be NULL */
-	CHECK(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, 0, NULL) == RM_RTG_STAGE_RENDER);
-	CHECK(rm_rtg_stage(0.0f, RM_RTG_RENDER, 1, 0, 0, NULL) == RM_RTG_STAGE_COMPUTE);
+	CHECK(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, NULL) == RM_RTG_STAGE_RENDER);
+	CHECK(rm_rtg_stage(0.0f, RM_RTG_RENDER, 1, 0, NULL) == RM_RTG_STAGE_COMPUTE);
 	/* the gate's own decision for an apple9 device with both flags */
 	{
 		const rm_rtg_t g = rm_rtg_decide((1u << 9) - 1u, 1, 1);
 
-		CHECK(rm_rtg_stage(1.0f, g.path, 1, 0, 0, &w) == RM_RTG_STAGE_RENDER);
+		CHECK(rm_rtg_stage(1.0f, g.path, 1, 0, &w) == RM_RTG_STAGE_RENDER);
 		CHECK(w == RM_RTG_STAGE_WHY_OK);
 	}
 }
@@ -110,43 +111,39 @@ static void
 test_fallbacks(void)
 {
 	/* the device: apple6 to apple8 (and apple9 without supportsRaytracingFromRender), and none */
-	CHECK(is(1.0f, RM_RTG_COMPUTE, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
-	CHECK(is(1.0f, RM_RTG_NONE, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
-	CHECK(is(1.0f, 99, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(is(1.0f, RM_RTG_COMPUTE, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(is(1.0f, RM_RTG_NONE, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(is(1.0f, 99, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
 	{
 		const rm_rtg_t g = rm_rtg_decide((1u << 9) - 1u, 1, 0);
 
-		CHECK(is(1.0f, g.path, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+		CHECK(is(1.0f, g.path, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
 	}
 	{
 		const rm_rtg_t g = rm_rtg_decide((1u << 7) - 1u, 1, 0);
 
-		CHECK(is(1.0f, g.path, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+		CHECK(is(1.0f, g.path, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
 	}
 	/*
 	 * the scale (slice 3): option E's 1/2 and 1/3 are the render stage's pass at the effect size (scaleold's
 	 * line); a divisor outside 1 to 3 is refused, above (scaledrop's) and 0 (scalezero's)
 	 */
-	CHECK(is(1.0f, RM_RTG_RENDER, 2, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
-	CHECK(is(1.0f, RM_RTG_RENDER, 3, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
-	CHECK(is(1.0f, RM_RTG_RENDER, 4, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
-	CHECK(is(1.0f, RM_RTG_RENDER, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
-	CHECK(is(1.0f, RM_RTG_RENDER, 0xffffffffu, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
-	/* RT7's accumulation, any value but 0 */
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, -1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
+	CHECK(is(1.0f, RM_RTG_RENDER, 2, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, 3, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, 4, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is(1.0f, RM_RTG_RENDER, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is(1.0f, RM_RTG_RENDER, 0xffffffffu, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
 	/* a development view, any value but 0 */
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, 0, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, 0, 2, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	CHECK(is(1.0f, RM_RTG_RENDER, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	CHECK(is(1.0f, RM_RTG_RENDER, 1, 2, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
 
-	/* the order: the device before the scale, the scale before RT7, RT7 before the view */
-	CHECK(is(1.0f, RM_RTG_COMPUTE, 2, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
-	CHECK(is(1.0f, RM_RTG_RENDER, 4, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
-	CHECK(is(1.0f, RM_RTG_RENDER, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
-	/* slice 3: below scale 1, RT7 and the view still go to the compute pass */
-	CHECK(is(1.0f, RM_RTG_RENDER, 2, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
-	CHECK(is(1.0f, RM_RTG_RENDER, 2, 0, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
-	CHECK(is(1.0f, RM_RTG_RENDER, 3, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
+	/* the order: the device before the scale, the scale before the view (slice 4: RT7 is no condition of the shadows') */
+	CHECK(is(1.0f, RM_RTG_COMPUTE, 2, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(is(1.0f, RM_RTG_RENDER, 4, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is(1.0f, RM_RTG_RENDER, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	/* slice 3: below scale 1, the view still goes to the compute pass */
+	CHECK(is(1.0f, RM_RTG_RENDER, 2, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	CHECK(is(1.0f, RM_RTG_RENDER, 3, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 }
 
 /* the back end's answer: the render stage only when it took it; a refusal is the compute dispatch, why PIPE */
@@ -184,7 +181,7 @@ test_taken(void)
 	{
 		char line[256];
 		int w = RM_RTG_STAGE_WHY_OK;
-		const int s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, 0, &w), 0, &w);
+		const int s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, &w), 0, &w);
 
 		CHECK(rm_rtg_stage_format(s, w, 1, line, sizeof(line)) &&
 			!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; "
@@ -222,7 +219,7 @@ test_closed(void)
 	CHECK(taken_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_READY_CLOSED, RM_RTG_STAGE_COMPUTE,
 		RM_RTG_STAGE_WHY_OFF));
 
-	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w);
+	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w);
 	CHECK(rm_rtg_stage_format(s, w, 1, line, sizeof(line)) &&
 		!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the pass is not open)"));
 	w = RM_RTG_STAGE_WHY_OK;
@@ -231,7 +228,7 @@ test_closed(void)
 		!strcmp(line, "ref_metal: rt ao: compute dispatch (r_rt_stage 1: the pass is not open)"));
 	/* slice 3: the pass at the effect size refused, each effect's line with its reason */
 	w = RM_RTG_STAGE_WHY_OK;
-	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 2, 0, 0, &w), RM_RTG_STAGE_READY_PASS, &w);
+	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_PASS, &w);
 	CHECK(rm_rtg_stage_format(s, w, 2, line, sizeof(line)) &&
 		!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size "
 			"could not be made; the reason is on stderr)"));
@@ -450,9 +447,9 @@ test_format(void)
 						{
 							char line[256];
 							int w = -1;
-							const int s = rm_rtg_stage(asks[a], p, (unsigned)d, acc, sh, &w);
+							const int s = rm_rtg_stage(asks[a], p, (unsigned)d, sh, &w);
 
-							CHECK(rm_rtg_stage_format(s, w, (unsigned)d, line, sizeof(line)) &&
+							CHECK(rm_rtg_stage_rt7_format(s, w, (unsigned)d, acc, line, sizeof(line)) &&
 								!strncmp(line, "ref_metal: rt shadows: ", 23) && !strstr(line, ": )"));
 						}
 	}
@@ -585,8 +582,142 @@ test_scale_text(void)
 		(strstr(buf, tail) != NULL) && (strlen(strstr(buf, tail)) == strlen(tail)));
 	CHECK(rm_rtg_stage_ao_format(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE, 1, buf, sizeof(buf)) &&
 		(strstr(buf, tail) != NULL) && (strlen(strstr(buf, tail)) == strlen(tail)));
-	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
-	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX + 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX + 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+}
+
+/*
+ * Slice 4: RT7 on the render stage, the design's reading (section 4: no
+ * history reprojection for the shadows there). With r_rt_temporal above 0
+ * the rule still takes the render stage (the old condition, accdrop's, is
+ * gone), and the shadows keep RT7's history only off it (histdrop's and
+ * histacc's lines); the line says the history is not used (rt7note's) and
+ * is said again when that changes (rt7key's).
+ */
+static void
+test_rt7(void)
+{
+	static const char *const resolve =
+		"ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve; "
+		"r_rt_temporal reads 0 for the shadows (no history on the render stage)";
+	static const char *const pass =
+		"ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in a fragment pass at the effect size; "
+		"r_rt_temporal reads 0 for the shadows (no history on the render stage)";
+	char line[256];
+	unsigned d;
+	int st;
+
+	/* the rule takes the render stage whatever r_rt_temporal is: it has no RT7 input now */
+	CHECK(is(1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, 2, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+
+	/* the history: kept on the compute path while RT7 is on (histacc's line), never on the render stage (histdrop's) */
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_RENDER, 1) == 0);
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_RENDER, 0) == 0);
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_COMPUTE, 1) == 1);
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_COMPUTE, 0) == 0);
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_NONE, 0) == 0);
+	CHECK(rm_rtg_stage_hist(RM_RTG_STAGE_COMPUTE, -1) == 1);
+	/* the default (r_rt_stage 0, r_rt_temporal 0.9): the compute path keeps the history, as before this slice */
+	{
+		int w = -1;
+
+		st = rm_rtg_stage_taken(rm_rtg_stage(0.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_NO, &w);
+		CHECK((st == RM_RTG_STAGE_COMPUTE) && (rm_rtg_stage_hist(st, 1) == 1));
+		/* a refused render stage is the compute path, with its history */
+		w = -1;
+		st = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_NO, &w);
+		CHECK((st == RM_RTG_STAGE_COMPUTE) && (rm_rtg_stage_hist(st, 1) == 1));
+		w = -1;
+		st = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_YES, &w);
+		CHECK((st == RM_RTG_STAGE_RENDER) && (rm_rtg_stage_hist(st, 1) == 0));
+	}
+
+	/* the line: on the render stage with RT7 on, the history it does not use (rt7note's line) */
+	CHECK(rm_rtg_stage_rt7_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, 1, line, sizeof(line)) &&
+		!strcmp(line, resolve));
+	CHECK(rm_rtg_stage_rt7_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 2, 1, line, sizeof(line)) &&
+		!strcmp(line, pass));
+	/* with RT7 off, and on the compute path, the line is rm_rtg_stage_format's */
+	for (d = 0; d <= 4; d++)
+	{
+		static const int whys[] = { RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_WHY_DEVICE, RM_RTG_STAGE_WHY_SCALE,
+			RM_RTG_STAGE_WHY_SHOW, RM_RTG_STAGE_WHY_PIPE, RM_RTG_STAGE_WHY_CLOSED, RM_RTG_STAGE_WHY_PASS };
+		char want[256];
+		int i, r;
+
+		CHECK(rm_rtg_stage_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d, want, sizeof(want)) &&
+			rm_rtg_stage_rt7_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d, 0, line, sizeof(line)) && !strcmp(line, want));
+
+		for (i = 0; i < (int)(sizeof(whys) / sizeof(whys[0])); i++)
+			for (r = 0; r <= 1; r++)
+			{
+				CHECK(rm_rtg_stage_format(RM_RTG_STAGE_COMPUTE, whys[i], d, want, sizeof(want)) &&
+					rm_rtg_stage_rt7_format(RM_RTG_STAGE_COMPUTE, whys[i], d, r, line, sizeof(line)) && !strcmp(line, want));
+				/* the key: the compute path's is rm_rtg_stage_key's, RT7 on or off, so the default says nothing at start-up */
+				CHECK(rm_rtg_stage_rt7_key(RM_RTG_STAGE_COMPUTE, whys[i], d, r) ==
+					rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, whys[i], d));
+			}
+
+		/* on the render stage the key changes with RT7 (rt7key's line), and RT7 off is rm_rtg_stage_key's */
+		CHECK(rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d, 1) !=
+			rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d, 0));
+		CHECK(rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d, 0) ==
+			rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, d));
+	}
+	/* RT7's key is not the divisor's: the four render lines have four keys */
+	CHECK(rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, 1) !=
+		rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 2, 0));
+	CHECK(rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, 1) !=
+		rm_rtg_stage_rt7_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 2, 1));
+	/* the longer line does not fit a short buffer: 0 and buf empty */
+	line[0] = 'x';
+	CHECK(!rm_rtg_stage_rt7_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, 1, line, strlen(resolve)) &&
+		(line[0] == '\0'));
+	CHECK(rm_rtg_stage_rt7_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, 1, line, strlen(resolve) + 1));
+}
+
+/*
+ * Slice 4: the T1 line. On apple7 and apple8 (and apple9 without
+ * supportsRaytracingFromRender) the gate's path is the compute path, and
+ * r_rt_stage 1 says so for each effect: the compute dispatch with the
+ * device's reason, whatever the scale or RT7, and the shadows keep RT7's
+ * history there.
+ */
+static void
+test_t1(void)
+{
+	static const char *const want =
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device "
+		"(apple9 and supportsRaytracingFromRender))";
+	static const char *const want_ao =
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device "
+		"(apple9 and supportsRaytracingFromRender))";
+	const unsigned fams[] = { (1u << 7) - 1u, (1u << 8) - 1u, (1u << 9) - 1u };
+	int f, d, r;
+
+	for (f = 0; f < 3; f++)
+	{
+		/* apple7 and apple8 with both flags; apple9 without the render flag */
+		const rm_rtg_t g = rm_rtg_decide(fams[f], 1, (f < 2) ? 1 : 0);
+
+		CHECK(g.path == RM_RTG_COMPUTE);
+
+		for (d = 1; d <= 3; d++)
+			for (r = 0; r <= 1; r++)
+			{
+				char line[256];
+				int w = -1, s;
+
+				s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, g.path, (unsigned)d, 0, &w), RM_RTG_STAGE_READY_NO, &w);
+				CHECK((s == RM_RTG_STAGE_COMPUTE) && (w == RM_RTG_STAGE_WHY_DEVICE) && (rm_rtg_stage_hist(s, r) == r));
+				CHECK(rm_rtg_stage_rt7_format(s, w, (unsigned)d, r, line, sizeof(line)) && !strcmp(line, want));
+				w = -1;
+				s = rm_rtg_stage_taken(rm_rtg_stage_ao(1.0f, g.path, (unsigned)d, 0, r, 0, 0, 0, &w), RM_RTG_STAGE_READY_NO, &w);
+				CHECK((s == RM_RTG_STAGE_COMPUTE) && (w == RM_RTG_STAGE_WHY_DEVICE));
+				CHECK(rm_rtg_stage_ao_format(s, w, (unsigned)d, line, sizeof(line)) && !strcmp(line, want_ao));
+			}
+	}
 }
 
 int
@@ -608,6 +739,8 @@ main(void)
 	test_key();
 	test_in_resolve();
 	test_table();
+	test_rt7();
+	test_t1();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
