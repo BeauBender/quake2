@@ -52,7 +52,8 @@
  * is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. H makes the next listing of
- * the group say "held" and wait for the byte L. With
+ * the group say "held" and wait for the byte L; S makes the next stop say
+ * "held-stop" between its signal and its CONT and wait for L there. With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
@@ -115,8 +116,9 @@ static int sv_armed[T_COUNT];
 static int sv_pending[T_COUNT];
 static int sv_probes;
 static int sv_holds;
+static int sv_stops;
 static void sv_byte(char c);
-static void sv_hold(void);
+static void sv_hold(int *count, const char *event);
 #endif
 
 static int
@@ -438,7 +440,7 @@ sv_scan(void)
 		return 1;
 	}
 #ifdef SUPERVISE_TEST
-	sv_hold();
+	sv_hold(&sv_holds, "held");
 #endif
 	for (i = 0; i < n && i < SV_MAXPIDS; i++)
 	{
@@ -591,6 +593,9 @@ sv_stop(int sig)
 {
 	sv_phase = PH_GRACE;
 	sv_group(sig, NULL);
+#ifdef SUPERVISE_TEST
+	sv_hold(&sv_stops, "held-stop");
+#endif
 	sv_group(SIGCONT, NULL);
 	sv_emit("term-sent name=%s", sv_signame(sig));
 	sv_arm(T_GRACE);
@@ -756,6 +761,10 @@ sv_byte(char c)
 	{
 		sv_holds++;
 	}
+	else if (c == 'S')
+	{
+		sv_stops++;
+	}
 	else if (t >= 0 && sv_armed[t])
 	{
 		sv_armed[t] = 0;
@@ -770,20 +779,21 @@ sv_byte(char c)
 /*
  * sv_hold: after an H, the next listing of the group says "held" and waits
  * for the byte L, so a test can change the group between the listing and
- * the count; the other bytes that come first are taken as they come
+ * the count (after an S, the next stop says "held-stop" between its signal
+ * and its CONT); the other bytes that come first are taken as they come
  */
 static void
-sv_hold(void)
+sv_hold(int *count, const char *event)
 {
 	char c;
 	ssize_t n;
 
-	if (sv_holds == 0 || sv_clock < 0)
+	if (*count == 0 || sv_clock < 0)
 	{
 		return;
 	}
-	sv_holds--;
-	sv_emit("held");
+	(*count)--;
+	sv_emit("%s", event);
 	for (;;)
 	{
 		n = read(sv_clock, &c, 1);

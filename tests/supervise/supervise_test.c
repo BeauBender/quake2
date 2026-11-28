@@ -881,6 +881,55 @@ c_signal_hup(struct run *r)
 }
 
 /*
+ * TASK221 slice 3 round 7: a stop whose TERM ends every member before its
+ * CONT is sent (a slow runner, or a stopped group: on macOS a TERM ends a
+ * stopped process at once). The CONT then finds a group of zombies, which
+ * macOS answers with EPERM; the supervisor says nothing of it. The clock's
+ * S holds the stop between its TERM and its CONT until both have exited.
+ */
+static int
+c_term_race(struct run *r)
+{
+	struct chan *l, *m;
+	int kl, km;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	tick(r, 'S');
+	if (!probe(r) || (kl = watch_exit(r, l->pid)) < 0 || (km = watch_exit(r, m->pid)) < 0)
+	{
+		return fail(r, "the stop's hold was not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "held-stop") == NULL)
+	{
+		return fail(r, "no held-stop event: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_line(r, m, "sig=TERM", "the member") ||
+		wait_exit(r, kl, "the leader") || wait_exit(r, km, "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'L');
+	if (ev_wait(r, "term-sent") == NULL || ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no term-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	if (want_status(r, 128 + SIGTERM) || stderr_only_own(r))
+	{
+		return 1;
+	}
+	if (r->errlen != 0)
+	{
+		return fail(r, "the supervisor said something of a group whose members had all exited: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
  * a TERM pending at entry, before the supervisor watches for it: it is
  * forwarded. The leader may get it before its hello, so only the events
  * and the status are read.
@@ -1552,6 +1601,7 @@ static const struct
 	{ "signal-int", c_signal_int, 0 },
 	{ "signal-term", c_signal_term, 0 },
 	{ "signal-hup", c_signal_hup, 0 },
+	{ "term-race", c_term_race, 1 },
 	{ "pending-term", c_pending_term, 1 },
 	{ "int-ignored", c_int_ignored, 0 },
 	{ "leader-first", c_leader_first, 0 },
