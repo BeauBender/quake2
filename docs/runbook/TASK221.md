@@ -1180,11 +1180,65 @@ On `6e7207a9` (the two fixes; the commit after it changes this runbook alone), f
 | `tests/check-bounded-run.sh` | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
 | `tests/check-supervise.sh` | `check-supervise: ok (8 s)` |
 
+### Round 7: the CI runner's EPERM
+
+The merge gate passed on this host, but on PR #849 the CI job `invariants_macos (harness)`, which runs on a GitHub-hosted macOS runner, failed `tests/check-bench.sh`'s `t_lock_stop`:
+
+```
+check-bench:   stopped.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench:   term.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench: stop: the lock shell printed a line that is not its own (a job notice), above
+```
+
+**The cause, traced.** Both lines come from `sv_group` in `scripts/lib/supervise.c`, which is the only place that says "cannot signal the group". When a TERM reaches the lock shell's supervisor, `sv_stop` sends the group TERM and then, at once, CONT. `t_lock_stop` hits this twice. In `term.out` the members are `gc.sh`, its `sh -c` and that shell's `sleep`. In `stopped.out` the test first stops the whole group with STOP. `man 2 kill` says EPERM is returned for a group "if any members of the group could not be signaled". A probe on this host (macOS 27.2.1, a throwaway C program, not committed) shows what that means for zombies:
+
+| Group at the `kill(-pgid, sig)` | Answer |
+|---|---|
+| the unreaped leader alone, a zombie | `EPERM` (CONT and TERM alike) |
+| a zombie leader and a running member | 0 |
+| the zombie leader, its member reaped by launchd | `EPERM` |
+| the leader reaped, nothing left | `ESRCH` |
+| TERM then CONT at once to a running group, 300 runs | 297 ok, 3 `EPERM` |
+| the same to a stopped group, 300 runs | 298 ok, 2 `EPERM` |
+| a stopped process sent TERM, 200 ms later | it has exited, with no CONT |
+
+So the CONT of a stop gets EPERM whenever the TERM has ended every member before the CONT is sent. A stopped group does not prevent that, since on macOS a TERM with its default action ends a stopped process at once. At that moment the supervisor has not yet read the leader's exit from its kqueue, so `sv_exited` is 0. The old test, `sv_scan() > 0 || !sv_exited`, therefore said the line: `sv_scan` counts a watched member whose exit is unread even after it has exited. The leader-alone case its comment named was only one form of the zombie group. The other two candidates do not fit. A member that is setuid or belongs to another user would make every run fail, not about 1 run in 100. And the members are the check's own `sh` and `sleep`. The runner's session setup is the same for every check in the job, and `check-supervise` and `check-bounded-run` passed there. This host is fast enough that the CONT usually lands before the members finish exiting, so the race is rare here. The hosted runner is a small virtual machine, and there the signalled members more often run before the supervisor's next system call.
+
+**The red, made deterministic.** The test build has a new clock byte, S. It makes the next stop say `held-stop` between its signal and its CONT and wait there for L. The new case `term-race` in `tests/supervise/supervise_test.c` runs a leader with one member. It sends S and a probe, sends the supervisor TERM, waits for `held-stop`, and reads both processes' `sig=TERM`. It then waits on its own kqueue until both have exited, so the group holds only zombies, and only then lets the CONT go. On `7109f966` it fails 50 runs out of 50:
+
+```
+FAIL term-race (/bin/bash): the supervisor said something of a group whose members had all exited: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+**The fix.** `sv_group` excuses an EPERM only when the new `sv_zombies` finds every listed member of the group, the leader included, a zombie or gone. It reads their state from the process table: `sysctl` `KERN_PROC_PID`, with `p_stat` `SZOMB`, or an entry of length 0 once the member is reaped. Any other answer, a process it cannot read, or a listing it cannot make counts as running, so a member that truly cannot be signalled is still said. `proc_pidinfo`, which `sv_alive` uses, would not do here: on this host it fails with EPERM for a running process of another user (pid 1) exactly as it fails for a zombie, so a check built on it would hide a real refusal. Only the message changed. The counting that decides when the group is empty and the lock is free (`sv_count`, `sv_finish`) is the same, so a member that may still run still holds the lock. No signal disposition or process group changed. On `fe47ec97` it passes 50 runs out of 50 (`ok term-race (/bin/bash)`), and the whole runner passes.
+
+**The mutant.** `zombie-runs` in `tests/check-supervise.sh` takes a zombie to run (`if (len != 0 && kp.kp_proc.p_stat != SZOMB)` becomes `if (len != 0)`). Its pattern occurs once in `supervise.c`, and the mutant helper checks that it changes exactly one line. It is refused by its own line:
+
+```
+check-supervise: mutant zombie-runs fails term-race: the supervisor said something of a group whose members had all exited
+```
+
+The other eleven mutants are refused as before, each changing one line.
+
+On `fe47ec97` (the fix; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`, each check with a 40-minute bound:
+
+| Check | Final line |
+|---|---|
+| `tests/check-supervise.sh` | `check-supervise: ok (8 s)`, with `term-race` and the twelve mutants |
+| `tests/check-bounded-run.sh` | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
+| `tests/check-bench.sh` | `check-bench: ok`, `t_lock_stop` and the mutant `gc-notice` included |
+| `tests/check-metalfx-report.sh` | `check-metalfx-report: ok (123 mutants killed)`, status 0, 1733 s |
+| `tests/check-image-decoder-selftest.sh` | `check-image-decoder-selftest: ok (12 cases: ... a TERM to the check's pid ending its run through the supervisor's parent watch)` |
+
+The runner's own verdict comes when the CI job runs again. On this host the race is rare, but `term-race` produces it on every run.
+
 ### Files outside the card's list
 
 - **`scripts/lib/supervise.c`, `tests/supervise/supervise_test.c`,
   `tests/check-supervise.sh`**: the parent-death watch the card's "What remains" names,
-  its cases (`parent-gone`; round 1's `orphan` and `parent-race`) and its four mutants.
+  its cases (`parent-gone`; round 1's `orphan` and `parent-race`) and its four mutants;
+  round 7's `sv_zombies`, the test clock's byte S, the case `term-race` and the mutant
+  `zombie-runs`.
 - **`scripts/ios-sim.sh`**: the slice 3 caller "What remains" named (only the launch call sites,
   their helpers and a dead `bench_on_signal`).
 - **`scripts/pins.sh`**: its dead `bench_on_signal` and the comment naming
