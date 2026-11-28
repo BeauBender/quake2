@@ -1601,8 +1601,9 @@ is.
   draws both. Otherwise each effect's compute pass runs as before. Both
   paths draw the same picture (the card's pins compare them
   within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
-  comparison). A view on the render stage takes no counts or times, so
-  `r_rt_stats 2` prints no line for that effect. The renderer says which
+  comparison). A view on the render stage takes no ray counts and no
+  GPU time, so `r_rt_stats` shows nothing for it (`r_rt_stats 2` prints no
+  line for that effect). The renderer says which
   path each effect takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
