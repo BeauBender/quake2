@@ -16,8 +16,9 @@
 #     replay frame that holds a demo frame at 60 and 120 Hz, an empty case
 #     printed as empty, the thresholds, a trace with no demo frame, and the
 #     refusals: a truncated trace, junk, half a trace, a clock that runs
-#     backwards, a view that is not a number, a lightstyle that is not a
-#     number and no file.
+#     backwards, a view origin, a view angle, a dlight origin, a dlight
+#     colour or a lightstyle that is not a number, a time before 0 or after
+#     REFREC_REPLAY_MAX_TIME, and no file.
 # (b) The command line: a trace prints its cases and exits 0 (cli-ok), a
 #     trace it refuses exits 1 with its message (cli-refused), and a wrong
 #     argument count exits 2 (cli-usage).
@@ -118,7 +119,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 21 ] || bad "$cases cases passed, not the 21 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 26 ] || bad "$cases cases passed, not the 26 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -189,6 +190,7 @@ mutant flash-origin flash-boundary '!memcmp(prev[j].origin, d->origin, sizeof(d-
 mutant flash-held flash-boundary 'k = rt ? IQC_Held(off, n, i, last) : (int64_t)i;' 'k = (int64_t)i;'
 # lightstyles
 mutant style-rgb lightstyle 'if (a[s].rgb[k] != b[s].rgb[k])' 'if (0)'
+mutant style-green lightstyle 'k < 3; k++)' 'k < 3; k += 2)'
 mutant style-white lightstyle 'if (a[s].white != b[s].white)' 'if (0)'
 mutant style-all lightstyle 's < MAX_LIGHTSTYLES;' 's < MAX_LIGHTSTYLES - 1;'
 # an empty case
@@ -198,6 +200,11 @@ mutant truncated refuse-truncated 'if (h.flags & REFREC_FLAG_TRUNCATED)' 'if (0)
 mutant layout refuse-half ' || !RefRec_CheckLayout(&h, len, NULL)' ''
 mutant backwards refuse-backwards 'if (dt < 0)' 'if (0)'
 mutant finite refuse-nonfinite '!IQC_Finite3(rd->vieworg) ||' ''
+mutant angles-finite refuse-nonfinite-angle '!IQC_Finite3(rd->viewangles) ||' ''
+mutant dlight-origin-finite refuse-nonfinite-dlight-origin '!IQC_Finite3(frame.dlights[j].origin) ||' ''
+mutant dlight-colour-finite refuse-nonfinite-dlight-colour ' || !IQC_Finite3(frame.dlights[j].color)' ''
+mutant time-low refuse-negative-time 't >= 0 && t <=' 't <='
+mutant time-high refuse-late-time ' && t <= REFREC_REPLAY_MAX_TIME)' ')'
 mutant style-finite refuse-nonfinite-style '!IQC_Finite3(rd->lightstyles[j].rgb) || !isfinite(rd->lightstyles[j].white)' '0'
 mutant usage cli-usage 'if (argc != 2)' 'if (argc < 2)'
 

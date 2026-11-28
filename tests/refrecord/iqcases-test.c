@@ -31,7 +31,7 @@ static const char *dir;
 
 typedef struct
 {
-	int ms;
+	double ms;
 	float org[3], ang[3];
 	int ndl;
 	dlight_t dl[4];
@@ -394,15 +394,16 @@ C_Flash(void)
 
 /*
  * lightstyles: frame 1 changes style 5's red alone, frame 3 style 0's
- * white alone, frame 4 the last style's blue alone.
+ * white alone, frame 4 the last style's blue alone, frame 5 style 9's
+ * green alone.
  */
 static void
 C_Lightstyle(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=trace case=lightstyle count=3 frames=1,3..4",
-		"iqcases rate=60 case=lightstyle count=3 frames=6,18,24",
-		"iqcases rate=120 case=lightstyle count=3 frames=12,36,48",
+		"iqcases rate=trace case=lightstyle count=4 frames=1,3..5",
+		"iqcases rate=60 case=lightstyle count=4 frames=6,18,24,30",
+		"iqcases rate=120 case=lightstyle count=4 frames=12,36,48,60",
 		NULL
 	};
 	int i, s;
@@ -430,6 +431,11 @@ C_Lightstyle(void)
 		if (i >= 4)
 		{
 			tf[i].ls[MAX_LIGHTSTYLES - 1].rgb[2] = 0.5f;
+		}
+
+		if (i >= 5)
+		{
+			tf[i].ls[9].rgb[1] = 0.25f;
 		}
 	}
 
@@ -599,6 +605,39 @@ C_Refused(void)
 	tf[2].org[1] = NAN;
 	T_ScanErr(T_Write("nan", 5));
 	refused("refuse-nonfinite", "not finite");
+
+	/* a view angle that is not a number */
+	T_Reset(5);
+	tf[2].ang[0] = NAN;
+	T_ScanErr(T_Write("nan-angle", 5));
+	refused("refuse-nonfinite-angle", "a view or time value is not finite");
+
+	/* a dlight whose origin is not a number, then one whose colour is not */
+	T_Reset(5);
+	tf[2].ndl = 1;
+	tf[2].dl[0].origin[0] = NAN;
+	tf[2].dl[0].color[0] = 1;
+	T_ScanErr(T_Write("nan-dlight-origin", 5));
+	refused("refuse-nonfinite-dlight-origin", "a dlight is not finite");
+
+	T_Reset(5);
+	tf[2].ndl = 1;
+	tf[2].dl[0].origin[0] = 120;
+	tf[2].dl[0].color[1] = NAN;
+	T_ScanErr(T_Write("nan-dlight-colour", 5));
+	refused("refuse-nonfinite-dlight-colour", "a dlight is not finite");
+
+	/* a time before 0, in the first frame so no later frame runs backwards */
+	T_Reset(5);
+	tf[0].ms = -100;
+	T_ScanErr(T_Write("negative-time", 5));
+	refused("refuse-negative-time", "out of range");
+
+	/* a time after REFREC_REPLAY_MAX_TIME, in the last frame */
+	T_Reset(5);
+	tf[4].ms = 2.0 * REFREC_REPLAY_MAX_TIME * 1000.0;
+	T_ScanErr(T_Write("late-time", 5));
+	refused("refuse-late-time", "out of range");
 
 	/* a lightstyle that is not a number, in frames 2 to 4: each such frame
 	   would compare unequal to the one before */
