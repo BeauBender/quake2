@@ -343,7 +343,8 @@ rate and at 60 and 120 Hz:
   empty), and the refusals: `refuse-truncated`, `refuse-junk`, `refuse-half`,
   `refuse-backwards`, `refuse-nonfinite` (the view origin), `refuse-nonfinite-angle`,
   `refuse-nonfinite-dlight-origin`, `refuse-nonfinite-dlight-colour`, `refuse-negative-time`,
-  `refuse-late-time`, `refuse-nonfinite-style`, `refuse-absent`.
+  `refuse-late-time`, `refuse-nonfinite-style` (a white), `refuse-nonfinite-style-rgb` (a green,
+  the white finite), `refuse-absent`.
 
 **The check.** `tests/check-iqcases.sh` builds the reader and the test with `cc` alone, runs the
 24 cases and 3 command-line cases (`cli-ok`, `cli-refused`, `cli-usage`), then builds 45 mutants

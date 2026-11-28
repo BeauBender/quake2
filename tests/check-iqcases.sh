@@ -20,7 +20,7 @@
 #     printed as empty, the thresholds, a trace with no demo frame, and the
 #     refusals: a truncated trace, junk, half a trace, a clock that runs
 #     backwards, a view origin, a view angle, a dlight origin, a dlight
-#     colour or a lightstyle that is not a number, a time before 0 or after
+#     colour, a lightstyle's white or its green that is not a number, a time before 0 or after
 #     REFREC_REPLAY_MAX_TIME, and no file.
 # (b) The command line: a trace prints its cases and exits 0 (cli-ok), a
 #     trace it refuses exits 1 with its message (cli-refused), and a wrong
@@ -129,7 +129,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 27 ] || bad "$cases cases passed, not the 27 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 28 ] || bad "$cases cases passed, not the 28 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -221,7 +221,8 @@ mutant dlight-origin-finite refuse-nonfinite-dlight-origin '!IQC_Finite3(frame.d
 mutant dlight-colour-finite refuse-nonfinite-dlight-colour ' || !IQC_Finite3(frame.dlights[j].color)' ''
 mutant time-low refuse-negative-time 't >= 0 && t <=' 't <='
 mutant time-high refuse-late-time ' && t <= REFREC_REPLAY_MAX_TIME)' ')'
-mutant style-finite refuse-nonfinite-style '!IQC_Finite3(rd->lightstyles[j].rgb) || !isfinite(rd->lightstyles[j].white)' '0'
+mutant style-white-finite refuse-nonfinite-style ' || !isfinite(rd->lightstyles[j].white)' ''
+mutant style-rgb-finite refuse-nonfinite-style-rgb '!IQC_Finite3(rd->lightstyles[j].rgb) || ' ''
 mutant usage cli-usage 'if (argc != 2)' 'if (argc < 2)'
 
 [ "$fail" = 0 ] || exit 1

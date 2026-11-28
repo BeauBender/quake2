@@ -710,6 +710,17 @@ C_Refused(void)
 	T_ScanErr(T_Write("nan-style", 5));
 	refused("refuse-nonfinite-style", "a lightstyle is not finite");
 
+	/* a lightstyle whose green is not a number, its white a number */
+	T_Reset(5);
+
+	for (i = 2; i <= 4; i++)
+	{
+		tf[i].ls[3].rgb[1] = NAN;
+	}
+
+	T_ScanErr(T_Write("nan-style-rgb", 5));
+	refused("refuse-nonfinite-style-rgb", "a lightstyle is not finite");
+
 	/* no such file */
 	snprintf(path, sizeof(path), "%s/absent.q2r", dir);
 	remove(path);
