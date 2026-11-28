@@ -30,6 +30,8 @@
 
 #include "header/rm_rtgate.h"
 #include "header/rm_rtfx.h"
+#include "common/mtl_shader_math.h"
+#include "common/mtl_rtao_math.h"   /* MTL_RTAO_DIV_MAX: the effect scales' largest divisor */
 
 #define RTG_FAMILY_FIRST 1
 #define RTG_FAMILY_LAST 9   /* rmb_caps_t.families: apple1 to apple9 */
@@ -189,7 +191,8 @@ rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
 	{
 		w = RM_RTG_STAGE_WHY_DEVICE;
 	}
-	else if (div != 1)
+	/* slice 3: below scale 1 the render stage's pass at the effect size; a divisor outside 1 to 3 has none */
+	else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))
 	{
 		w = RM_RTG_STAGE_WHY_SCALE;
 	}
@@ -230,11 +233,12 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 		{
 			w = RM_RTG_STAGE_WHY_SHOW;
 		}
-		else if (sun)
+		/* slice 3: below divisor 1 the pass's upsample writes the light texture before the sun or the shadows read it */
+		else if (sun && (div == 1))
 		{
 			w = RM_RTG_STAGE_WHY_SUN;
 		}
-		else if (rts)
+		else if (rts && (div == 1))
 		{
 			w = RM_RTG_STAGE_WHY_SHADOWS;
 		}
@@ -265,7 +269,8 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 	{
 		if (why)
 		{
-			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED : RM_RTG_STAGE_WHY_PIPE;
+			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED :
+				(ready == RM_RTG_STAGE_READY_PASS) ? RM_RTG_STAGE_WHY_PASS : RM_RTG_STAGE_WHY_PIPE;
 		}
 
 		return RM_RTG_STAGE_COMPUTE;
@@ -283,8 +288,7 @@ rtg_stage_why_text(int ao, int why)
 		case RM_RTG_STAGE_WHY_DEVICE:
 			return "no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender)";
 		case RM_RTG_STAGE_WHY_SCALE:
-			return ao ? "r_rt_ao_scale below 1 traces in the compute pass" :
-				"r_rt_shadows_scale below 1 traces in the compute pass";
+			return ao ? "r_rt_ao_scale's divisor is not 1, 2 or 3" : "r_rt_shadows_scale's divisor is not 1, 2 or 3";
 		case RM_RTG_STAGE_WHY_TEMPORAL:
 			return "r_rt_temporal accumulates in the compute pass";
 		case RM_RTG_STAGE_WHY_SHOW:
@@ -299,6 +303,8 @@ rtg_stage_why_text(int ao, int why)
 			return "r_rt_sun adds its term to the AO's light in its compute pass";
 		case RM_RTG_STAGE_WHY_SHADOWS:
 			return "the shadows' compute resolve reads the AO's light";
+		case RM_RTG_STAGE_WHY_PASS:
+			return "the render-stage pass at the effect size could not be made; the reason is on stderr";
 		default:
 			return "";
 	}
@@ -313,9 +319,11 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *b
 		return 0;
 	}
 
+	/* slice 3: below divisor 1 the queries run in a fragment pass of their own at the effect size */
 	if ((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK))
 	{
-		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: render stage (r_rt_stage 1): the queries in the lighting resolve", fx),
+		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: render stage (r_rt_stage 1): %s", fx,
+				(div > 1) ? "the queries in a fragment pass at the effect size" : "the queries in the lighting resolve"),
 				buf, len);
 	}
 
@@ -324,7 +332,6 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *b
 		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 0)", fx), buf, len);
 	}
 
-	(void)div;
 	return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)", fx,
 			rtg_stage_why_text(ao, why)), buf, len);
 }
@@ -344,8 +351,7 @@ rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 int
 rm_rtg_stage_in_resolve(int stage, unsigned div)
 {
-	(void)div;
-	return stage == RM_RTG_STAGE_RENDER;
+	return (stage == RM_RTG_STAGE_RENDER) && (div == 1);
 }
 
 /*

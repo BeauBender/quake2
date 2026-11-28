@@ -85,7 +85,7 @@
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
 #     tests/metal/rm_rtstage_test.c, where the dlight shadows' and the AO's
 #     queries run (rm_rtg_stage, rm_rtg_stage_ao and rm_rtg_stage_taken of
-#     rm_rtgate.c, TASK61 slices 1 and 2; seventeen scratch mutants it must
+#     rm_rtgate.c, TASK61 slices 1 to 3; twenty-five scratch mutants it must
 #     fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
@@ -1035,7 +1035,11 @@ seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 # given the pipeline's reason (closedwhy); the AO's rule (rm_rtg_stage_ao), one mutant per condition: the
 # request (aoaskdrop), the device (aopathdrop), the scale (aoscaledrop) in its call of the shadows' rule;
 # the AO's denoiser (dndrop), RT7 (aoaccdrop), r_rt_ao_show (aoshowdrop), the sun (sundrop) and the
-# shadows' compute resolve (rtsdrop).
+# shadows' compute resolve (rtsdrop). Slice 3 (option E): below scale 1 the render stage is the stage's own
+# pass at the effect size, so the scale condition refuses only a divisor outside 1 to 3, and eight more
+# mutants: the old condition (scaleold), its lower bound (scalezero), the AO's sun and shadows conditions
+# held at every divisor (sundiv, rtsdiv), the pass's own reason (passwhy), the pass's render line
+# (passline) and rm_rtg_stage_in_resolve's divisor and stage (inresdiv, inresstage).
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1053,11 +1057,12 @@ fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
 	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop closedwhy \
-		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop; do
+		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop \
+		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
-			scaledrop) rst_from='else if (div != 1)'; rst_to='else if (div == 0)' ;;
+			scaledrop) rst_from='else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))'; rst_to='else if (div == 0)' ;;
 			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
 			readydrop) rst_from='if (ready != RM_RTG_STAGE_READY_YES)'; rst_to='if (ready == RM_RTG_STAGE_READY_CLOSED)' ;;
@@ -1070,8 +1075,24 @@ if [ -n "$rst" ]; then
 			dndrop) rst_from='if (ao_dn)'; rst_to='if (ao_dn && 0)' ;;
 			aoaccdrop) rst_from='else if (ao_acc)'; rst_to='else if (ao_acc && 0)' ;;
 			aoshowdrop) rst_from='else if (ao_show)'; rst_to='else if (ao_show && 0)' ;;
-			sundrop) rst_from='else if (sun)'; rst_to='else if (sun && 0)' ;;
-			rtsdrop) rst_from='else if (rts)'; rst_to='else if (rts && 0)' ;;
+			sundrop) rst_from='else if (sun && (div == 1))'; rst_to='else if (sun && 0)' ;;
+			rtsdrop) rst_from='else if (rts && (div == 1))'; rst_to='else if (rts && 0)' ;;
+			# slice 3 (option E): the scale condition as it was (scaleold) and without its lower bound
+			# (scalezero); the AO's sun and shadows conditions at every divisor (sundiv, rtsdiv); the pass's
+			# refusal given the pipeline's reason (passwhy); the render line at every divisor the lighting
+			# resolve's (passline); the shadows in the resolve below divisor 1 (inresdiv) or on the compute
+			# path (inresstage)
+			scaleold) rst_from='else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))'; rst_to='else if (div != 1)' ;;
+			scalezero) rst_from='else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))'; rst_to='else if (div > MTL_RTAO_DIV_MAX)' ;;
+			sundiv) rst_from='else if (sun && (div == 1))'; rst_to='else if (sun)' ;;
+			rtsdiv) rst_from='else if (rts && (div == 1))'; rst_to='else if (rts)' ;;
+			passwhy) rst_from='? RM_RTG_STAGE_WHY_PASS :'; rst_to='? RM_RTG_STAGE_WHY_PIPE :' ;;
+			passline) rst_from='(div > 1) ? "the queries in a fragment pass at the effect size"'
+				rst_to='(div > 99) ? "the queries in a fragment pass at the effect size"' ;;
+			inresdiv) rst_from='return (stage == RM_RTG_STAGE_RENDER) && (div == 1);'
+				rst_to='return (stage == RM_RTG_STAGE_RENDER) && (div >= 1);' ;;
+			inresstage) rst_from='return (stage == RM_RTG_STAGE_RENDER) && (div == 1);'
+				rst_to='return (stage != RM_RTG_STAGE_NONE) && (div == 1);' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1099,7 +1120,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 17 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 17 stage mutants"
+	[ "$rst_mutants" -eq 25 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 25 stage mutants"
 fi
 # Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
 # rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
