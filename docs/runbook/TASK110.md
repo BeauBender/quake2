@@ -413,9 +413,10 @@ come from it.
   case `lightstyle-held-ms` (correctness N2). Re-measured on the five traces, every lightstyle case
   is unchanged.
 - `21b1c233`: an event on the last demo frame between two replay frames is dropped at that rate,
-  as the runbook now says, with the case `replay-last` (correctness N3). `rt-water`'s lightstyle
-  change at demo frame 94 is one: listed at the trace's rate, at neither replay rate.
-- This commit: the radius line under "Muzzle flashes" (correctness N1) and the table below.
+  as "The replay models" above now says, with the case `replay-last` (correctness N3).
+  `rt-water`'s lightstyle change at demo frame 94 is one: listed at the trace's rate, at neither
+  replay rate.
+- `3cffacdf`: the radius line under "Muzzle flashes" (correctness N1) and the table below.
 
 ### The cases' frames
 
