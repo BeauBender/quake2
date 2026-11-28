@@ -201,11 +201,38 @@ void rmb_rtao_set_view(const rm_rtao_view_t *v);
  */
 int rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
 
+/*
+ * TASK61 slice 2: 1 when the view rmb_rtao_temporal just set accumulates
+ * and its denoiser's pipeline is made (the denoiser then runs on the
+ * accumulated AO), else 0.
+ */
+int rmb_rtao_denoises(void);
+
+/*
+ * TASK61 slice 2: render not 0 asks the next traced view to run its AO
+ * queries in the lighting resolve (rm_rtao_rs.metal) in place of the
+ * compute dispatch: RM_RTAO_View calls it with rm_rtg_stage_ao's answer
+ * after rmb_rtao_set_view and rmb_rtao_temporal, each view; with_rts not
+ * 0 when the shadows took the render stage for the view, whose resolve
+ * then draws both (rmb_rtao_rs_join). It takes the render stage only with
+ * the pass open and the resolve's pipelines made (the AO's alone, and
+ * with with_rts the one with the shadows; made at the first view that
+ * asks, a failure said once on stderr and latched until the pass is
+ * closed): RM_RTG_STAGE_READY_YES; else RM_RTG_STAGE_READY_CLOSED for a
+ * closed pass and RM_RTG_STAGE_READY_NO otherwise, and the compute
+ * dispatch runs. Such a view takes no counts and no time.
+ */
+int rmb_rtao_set_stage(int render, int with_rts);
+
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtao_stats(rm_rtao_stats_t *s, int cap);
 
-/* TASK179: the effect table's backend rows (rm_rtfx.c): rmb_rtao_trace, its light in io's place, and rmb_rtao_show */
+/*
+ * TASK179: the effect table's backend rows (rm_rtfx.c): rmb_rtao_trace, its light in io's place, and rmb_rtao_show;
+ * TASK61 slice 2: the resolve of a view whose AO is on the render stage without the shadows' (1 when it drew)
+ */
 void rmb_rtao_fx_trace(rmb_rtfx_io_t *io);
+int rmb_rtao_fx_resolve(rmb_rtfx_io_t *io);
 void rmb_rtao_fx_show(rmb_rtfx_io_t *io);
 
 #ifdef __OBJC__
@@ -223,6 +250,18 @@ void rmb_rtao_fx_show(rmb_rtfx_io_t *io);
 id<MTLTexture> rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material,
 		id<MTLTexture> light);
 int rmb_rtao_show(id<MTLRenderCommandEncoder> enc, id<MTLTexture> material);
+
+/*
+ * TASK61 slice 2, for the shadows' render-stage resolve (rmb_rtshadow.m):
+ * when this view's AO is on the render stage, binds the AO's view, tile,
+ * material ids and their count for enc's fragment stage at at to at + 3,
+ * takes the AO's resolve as drawn and returns the pipeline of the resolve
+ * with both (rm_fragment_resolve_rts_ao_rs); nil, with nothing bound,
+ * otherwise. Round 2: fno is the frame the shadows traced (and bound the
+ * scene for); nil, the AO not drawn, when the AO's view was traced for
+ * another frame, as rmb_rt_bind_scene_fragment refuses the standalone's.
+ */
+id<MTLRenderPipelineState> rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at, unsigned long fno);
 #endif
 
 #endif /* RM_RTAO_H */
