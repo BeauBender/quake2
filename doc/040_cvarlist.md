@@ -1496,13 +1496,20 @@ is.
   material number and, for what is drawn over the picture, a mark in the
   stencil), not from the picture; a model's shadow and the screen blend
   mark nothing. In this view each translucent surface is drawn on its
-  own. `8` is the linear depth: each pixel's distance in front of the eye
+  own. Where forward draws overlap, the last one to pass the depth test
+  sets the level; particles and translucent entities write no depth, so
+  translucent water drawn after a particle in front of it reads `120`,
+  not `200`. `8` is the linear depth: each pixel's distance in front of the eye
   in sixteenths of a unit, a 24-bit number whose high byte is red, middle
   byte green and low byte blue (distance = (red x 65536 + green x 256 +
   blue) / 16), with every channel `255` where nothing was drawn or no
   distance is known and `255, 255, 254` beyond about a million units; it
   uses the view's projection, so the view weapon's pixels, drawn with a
-  range of their own, do not give its true distance. Both are exact only
+  range of their own, do not give its true distance. The code is made
+  from the 32-bit float depth attachment; its rounding is exact below
+  2^23 sixteenths (524,288 units), beyond any far plane the views use,
+  but the GPU divides with Metal's default fast math, so at a rounding
+  boundary the code can differ by one from the host function. Both are exact only
   where the view is drawn at the output (`r_metalfx 0`,
   `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
   scaling resamples the levels and the bytes. `0` (the default) shows the
@@ -1894,7 +1901,10 @@ is.
   takes effect only where `r_rt_temporal` is above `0` (at `0` no history
   is made, so the denoisers alone are off). Every rejection and reset
   of `r_rt_temporal` still applies, so the mean converges only while the
-  same view is drawn again and again. `0` (the default) changes nothing;
+  same view is drawn again and again. The water reflections keep no
+  history, so with the reference on the water is a single frame's trace,
+  not converged. It does not change `r_metalfx`: a run that uses the
+  reference sets `r_metalfx 0`. `0` (the default) changes nothing;
   a negative value or one that is not a finite number counts as `0`.
   Applies from the next frame. Not saved.
 

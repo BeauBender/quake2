@@ -494,6 +494,14 @@ known); `255, 255, 254` is beyond the code's range, about a million units. The c
 channel, so the code survives it losslessly. The view weapon's pixels are drawn with a depth range of
 their own and do not give its true distance; the region view separates them.
 
+In the region view, where forward draws overlap, the last forward draw to pass the depth test sets the
+level. Particles and translucent entities write no depth, so translucent water drawn after a particle
+in front of it reads 120, not 200.
+
+The depth code comes from the float32 depth attachment. The rounding is exact below 2^23 sixteenths
+(524,288 units), beyond any far plane the views use. The GPU divides with Metal's default fast math, so
+at a rounding boundary the code can differ by one from the host function.
+
 Both views are exact only at the output size and without a curve on the readback (`r_metalfx 0`,
 `r_rt_gbuffer_scale 1`, `r_hdr 0`): scaling resamples the levels and the bytes.
 
@@ -503,6 +511,8 @@ running mean of a history's samples, up to 255 (`MTL_RTT_COUNT_MAX`); and no den
 and the sun's 5 x 5 filter, RT-primary's, the water reflections' blur), through one switch of the back
 end set at each world view. Every rejection and reset still applies, so 3b's driver feeds the same
 refdef again for each frame it converges. `r_rt_temporal 0` keeps its meaning: no history is made.
+The water reflections keep no history, so with the reference on the water is a single frame's trace, not
+converged. The reference does not change `r_metalfx`: runs that use it set `r_metalfx 0`.
 
 **The host test.** `tests/metal/rm_iqout_test.c`, each failed check printing `FAIL <case>` first:
 `region-material`, `region-low-bits`, `region-forward`, `region-weapon`, `region-water`,
@@ -515,9 +525,11 @@ they are not). On the stubs it printed `rm_iqout_test: 109 checks, 61 failed`.
 **The check.** `tests/check-ref-metal.sh` part (k) builds the test over a copy of the tree, then 31
 mutants of `common/mtl_iq_math.h`, `rm_gbuf.c`, `header/rm_gbuf.h`, `rm_rttemporal.c` and
 `header/rm_rttemporal.h`, each target found exactly once in its file, each of which must build and be
-refused by its own case's `FAIL` line; then 14 wiring pins: the 3D draw's depth-stencil state through
+refused by its own case's `FAIL` line; then 30 wiring pins: the 3D draw's depth-stencil state through
 `rmb_gbuf_region_ds`, its rule, the readable stencil, the reference's view, the denoisers' switch and
-its four gates, and the scene's codes.
+its four gates, and the scene's codes (the reset of the reference after a marked draw, the forward bracket
+around the flash blobs, particles and alpha surfaces, the flush before a surface's code, the view's region
+and its stored stencil, and the show calls), and the check asserts the pin total.
 
 **The hold.** Not run here. The builds; `check-ref-metal`, `check-ios`, `check-cvar-docs`,
 `check-runbook-index`, `check-runbook-headings` and `check-doc-links`; every default pin
