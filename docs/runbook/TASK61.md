@@ -118,8 +118,37 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
 - **Acceptance subset.** Criterion 1 for the AO (`rt-ao` at `r_rt_ao_scale 1`) and the two together;
   the AO's half of criterion 2 under A.
 - **Hold.** As slice 1's, over `rt-ao` and a scenario with both effects; `tests/check-ref-metal.sh`'s
-  line holds "shadows' and AO's stage ... 17 mutants refused, 3 fragment term pins with 6 mutants
-  refused, 8 wiring pins with 8 mutants refused".
+  line holds "shadows' and AO's stage ... 17 mutants refused, 3 fragment term pins and 17 AO line pins
+  with 12 mutants refused, 11 wiring pins with 11 mutants refused".
+- **Round 2.** The review's findings, each in its own commit:
+  - Correctness I1 (39413716, red in 24197aa5): the fragment pins covered only the rays loop.
+    `ao_lines_alike` now pins 17 more lines of `rm_rtao_rs_light` and `rm_rtao_rs_u16`, each once
+    in its function on both sides: the world, depth and normal lines, the below1/above_half test and
+    the `n`, `p` and `o` lines against `rm_rtao_trace`; the one ray against `rm_rtao_trace1`; the
+    8-bit rounding against both kernels; the light from `mtl_rtao_factor` and each channel's
+    RGBA16Unorm rounding against `rm_rtao_store`; the rounding itself against `rmb_rtao_prepare`'s
+    RGBA16Unorm light texture; and `if (v.rays >= 2u)` against the back end's
+    `(view.rays < 2) ? one_pipe : trace_pipe`. The review's six mutants (round8, u16, bias, rays,
+    factor, below1) passed the old pins and are now refused, 12 of 12.
+  - Correctness N2 and spec N1 (22f9a4fe): the eight wiring mutants replace the line their pin greps
+    for, so the check now says those are presence pins only. Three pins have mutants that a wrong edit
+    makes: the first line of the AO's `rm_rtg_stage_ao` call (`rmb_rtao_denoises(), acc,`, the
+    denoiser's input made 0), and each back end's open test followed by its
+    `RM_RTG_STAGE_READY_CLOSED` return (`rmb_rtao_set_stage`, `rmb_rts_set_stage`; CLOSED made NO).
+  - Correctness N1 and spec N2 (9e64b6a7): the guard in `rmb_rtao_fx_trace` that dropped the render
+    stage when `io->light != io->lightmap` is unreachable while the AO traces, so it is replaced by a
+    comment with the proof (the smaller of the two fixes, with no change to the rule). The one row
+    before the AO that replaces the light is RT-primary's direct light (the models run only under it).
+    That row runs only under RT-primary (`rm_rtdir_on`), and RT-primary reads `r_rt_ao` as 0. A host
+    case, `test_ao_light_unreplaced` in `tests/metal/rm_rtstage_test.c`, holds the second half.
+  - Security N1 (70a93d67): `rmb_rtao_rs_join` takes the shadows' traced frame and returns nil, so
+    the AO is not drawn, when the AO's view was traced for another frame. This is the check that
+    `rmb_rt_bind_scene_fragment` makes for the standalone resolve.
+  - Spec N3, a known gap and not fixed: when the shadows' view said render stage but their trace
+    returns early (no output texture, a size mismatch), the AO, which took the render stage too, has
+    no compute light. The frame is then lit without the AO. The same happens if the join returns nil
+    with the AO's `rs_traced` set. Both are rare, no reachable path was found for the second, and a
+    fallback to the AO's own resolve is left to slice 4's review of the failure paths.
 
 ### Slice 3: option E, a fragment pass at each effect's size
 
