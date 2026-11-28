@@ -289,11 +289,17 @@ test_walks(void)
 
 	said("");
 	CHECK(rm_rtfx_resolve(NULL) == 0);
-	CALLED("shadows:resolve");
+	CALLED("shadows:resolve ao:resolve");
 
+	/* the shadows' resolve draws first (with the AO's render stage in it when both are there, TASK61 slice 2) */
 	said("shadows:resolve");
 	CHECK(rm_rtfx_resolve(NULL) == 1);
 	CALLED("shadows:resolve");
+
+	/* the AO's render-stage resolve where the shadows draw none */
+	said("ao:resolve");
+	CHECK(rm_rtfx_resolve(NULL) == 1);
+	CALLED("shadows:resolve ao:resolve");
 
 	said("");
 	rm_rtfx_show(NULL);

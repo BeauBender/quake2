@@ -74,12 +74,17 @@ struct rm_rtao_view
 	uint pad[1];
 };
 
+/* TASK61 slice 2: rm_rtao_rs.metal's unit takes rm_rtshadow.metal's copy of this, and none of the kernels below */
+#ifndef RM_RTAO_RS_TU
+
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
 {
 	float4 position [[position]];
 	float2 uv;
 };
+
+#endif /* RM_RTAO_RS_TU */
 
 /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
 static float3
@@ -172,6 +177,8 @@ rm_rtao_rays(constant rm_rtao_view &v, uint2 px, float3 o, float3 n, device cons
 
 	return (nr == 2u) ? mtl_rtao_ao(occ[0], occ[1]) : mtl_rtao_ao1(occ[0]);
 }
+
+#ifndef RM_RTAO_RS_TU
 
 /* the frame's counts (rmb_rtao.m's RMB_RTAO_COUNTS) */
 #define RM_RTAO_C_TRACED 0
@@ -662,3 +669,5 @@ rm_fragment_rtao_show(rm_fs_varying in [[stage_in]],
 
 	return (a < v.floor_) ? float4(1.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f, 0.0f, 1.0f, 1.0f);
 }
+
+#endif /* RM_RTAO_RS_TU */

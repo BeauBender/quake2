@@ -343,9 +343,10 @@ void rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *lights, int 
  * rmb_rts_set_view and rmb_rts_temporal, each view. It takes the render
  * stage only with the pass open and the resolve's pipeline made (made
  * here at the first view that asks; a failure is said once on stderr and
- * latched until the pass is closed), and returns 1 then, else 0: the
- * compute dispatch runs, and RM_RTS_View's line says so
- * (rm_rtg_stage_taken). The trace takes it only at divisor 1 without RT7,
+ * latched until the pass is closed), and returns RM_RTG_STAGE_READY_YES
+ * then; else RM_RTG_STAGE_READY_CLOSED for a closed pass and
+ * RM_RTG_STAGE_READY_NO otherwise (slice 2): the compute dispatch runs,
+ * and RM_RTS_View's line says so (rm_rtg_stage_taken). The trace takes it only at divisor 1 without RT7,
  * which rm_rtg_stage asked for. Such a view takes no counts and no time.
  */
 int rmb_rts_set_stage(int render);

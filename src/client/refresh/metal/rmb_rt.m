@@ -1239,6 +1239,23 @@ rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
 }
 
 int
+rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int n_at)
+{
+	uint32_t nt;
+
+	if (!enc || !rt_open || !map_mat || !map_ntris || (map_ntris > 0xffffffffUL))
+	{
+		return 0;
+	}
+
+	/* as rmb_rt_bind_materials, for a fragment function (the AO's render-stage resolve, TASK61 slice 2) */
+	nt = (uint32_t)map_ntris;
+	[enc setFragmentBuffer:map_mat offset:0 atIndex:(NSUInteger)mat_at];
+	[enc setFragmentBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)n_at];
+	return 1;
+}
+
+int
 rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, int geom_at)
 {
 	id<MTLBuffer> vb = map_vbuf ? rmb_static_buffer(map_vbuf) : nil, ib = map_ibuf ? rmb_static_buffer(map_ibuf) : nil;
