@@ -411,6 +411,23 @@ test_format(void)
 	CHECK(!rm_rtg_stage_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, buf, 0) && (buf[0] == 'x'));
 }
 
+/*
+ * Round 2 (review N1): no effect replaces the light before the AO while the
+ * AO runs, so the AO's view line and its dispatch agree. The direct light
+ * (with the models, which run only under it) is the one row before the AO
+ * that replaces io->light, and it runs only under RT-primary (rm_rtdir_on,
+ * tests/metal/rm_rtdir_test.c); RT-primary reads r_rt_ao as 0 whatever the
+ * user set (here), so the AO is off (rm_rtao_on of 0, rm_rtao_test.c).
+ */
+static void
+test_ao_light_unreplaced(void)
+{
+	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_ao", 1.0f) == 0.0f);
+	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_ao", 2.0f) == 0.0f);
+	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_ao", -1.0f) == 0.0f);
+	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_direct", 0.0f) == 1.0f);
+}
+
 /* the cvar is in the gate's table, a setting: the gate never forces it to 0 */
 static void
 test_table(void)
@@ -435,6 +452,7 @@ main(void)
 	test_ao_render();
 	test_ao_fallbacks();
 	test_ao_format();
+	test_ao_light_unreplaced();
 	test_table();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);

@@ -890,15 +890,14 @@ rmb_rtao_fx_trace(rmb_rtfx_io_t *io)
 	id<MTLTexture> lt;
 
 	/*
-	 * TASK61 slice 2: the render-stage resolve reads the lightmap; an
-	 * effect that replaced the light before the AO (RT-primary's direct
-	 * light, which reads r_rt_ao as 0) keeps the compute dispatch
+	 * TASK61 slice 2: the render-stage resolve reads the lightmap. Here
+	 * io->light is io->lightmap whenever the AO traces (round 2): the one
+	 * row before it that replaces the light is RT-primary's direct light
+	 * (the models run only under it), which runs only under RT-primary
+	 * (rm_rtdir_on), and RT-primary reads r_rt_ao as 0, so the AO is off
+	 * there (tests/metal/rm_rtstage_test.c's test_ao_light_unreplaced). No
+	 * guard here, so the view's line and the dispatch cannot disagree.
 	 */
-	if (io->light != io->lightmap)
-	{
-		stage_want = 0;
-	}
-
 	lt = rmb_rtao_trace(io->depth, io->normal, io->material, io->lightmap);
 
 	if (lt)
