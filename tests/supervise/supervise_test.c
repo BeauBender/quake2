@@ -942,6 +942,7 @@ c_eperm_live(struct run *r)
 	struct chan *l, *m;
 	struct pollfd pf;
 	const char *a, *b;
+	char want[32], want2[32];
 	ssize_t n;
 
 	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
@@ -985,6 +986,14 @@ c_eperm_live(struct run *r)
 		strstr(r->errtxt, "Operation not permitted") == NULL)
 	{
 		return fail(r, "a refused signal to a group that runs was not said: %s", r->errtxt);
+	}
+	/* round 10: the line names each member as read, the leader first among them or not */
+	snprintf(want, sizeof(want), " %d stat=", (int)l->pid);
+	snprintf(want2, sizeof(want2), " %d stat=", (int)m->pid);
+	if (strstr(r->errtxt, "(members: ") == NULL || strstr(r->errtxt, want) == NULL ||
+		strstr(r->errtxt, want2) == NULL || strstr(r->errtxt, " wexit=0 ") == NULL)
+	{
+		return fail(r, "the refusal's line does not name the running members: %s", r->errtxt);
 	}
 	tick(r, 'G');
 	if (ev_wait(r, "grace-end") == NULL || ev_wait(r, "kill-sent") == NULL ||

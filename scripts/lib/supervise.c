@@ -55,7 +55,10 @@
  * the group say "held" and wait for the byte L; S makes the next stop say
  * "held-stop" between its signal and its CONT and wait for L there; E
  * makes the next signal to the group sent as ever but taken as refused
- * with EPERM (the case eperm-live). With
+ * with EPERM (the case eperm-live). R makes the next re-check of a refused
+ * group say "held-recheck" after its first read and wait for L there (the
+ * case eperm-exiting). With the test clock the re-check's 100 ms pass at
+ * once, a poll at a time, so no case waits on time. With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
@@ -77,6 +80,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -121,6 +125,7 @@ static int sv_probes;
 static int sv_holds;
 static int sv_stops;
 static int sv_eperms;
+static int sv_rechecks;
 static void sv_byte(char c);
 static void sv_hold(int *count, const char *event);
 #endif
@@ -489,23 +494,64 @@ sv_scan(void)
 	return live;
 }
 
+/* sv_exiting: the process kp describes runs no more of its program: a zombie, or past the start of its exit */
+static int
+sv_exiting(const struct kinfo_proc *kp)
+{
+	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag & P_WEXIT) != 0;
+}
+
+/* sv_note: text appended to desc, while it fits; "..." once it does not */
+static void __attribute__((format(printf, 4, 5)))
+sv_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
+{
+	va_list ap;
+	int m;
+
+	if (*used + 4 >= size)
+	{
+		return;
+	}
+	va_start(ap, fmt);
+	m = vsnprintf(desc + *used, size - *used, fmt, ap);
+	va_end(ap);
+	if (m < 0 || *used + (size_t)m + 4 >= size)
+	{
+		(void)snprintf(desc + *used, size - *used, " ...");
+		*used = size;
+		return;
+	}
+	*used += (size_t)m;
+}
+
 /*
- * sv_zombies: every member of the group, the leader included, is a zombie
- * or gone, as the kernel's process table says. A process it cannot read,
- * or a listing it cannot make, is taken to run. proc_pidinfo cannot tell:
- * it fails alike for a zombie and for a process of another user.
+ * sv_zombies: every member of the group, the leader included, is a zombie,
+ * exiting (P_WEXIT) or gone, as the kernel's process table says. A process
+ * it cannot read, or a listing it cannot make, is taken to run.
+ * proc_pidinfo cannot tell: it fails alike for a zombie and for a process
+ * of another user. desc gets each member as read: its pid and its p_stat,
+ * P_WEXIT and p_flag, or "gone" or "unread".
  */
 static int
-sv_zombies(void)
+sv_zombies(char *desc, size_t size)
 {
 	static pid_t list[SV_MAXPIDS];
-	int n, i, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	int n, i, all = 1, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
 	struct kinfo_proc kp;
-	size_t len;
+	size_t len, used = 0;
 
+	desc[0] = '\0';
 	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
 	if (n < 0 || n >= SV_MAXPIDS)
 	{
+		if (n < 0)
+		{
+			sv_note(desc, size, &used, " no listing: %s", strerror(errno));
+		}
+		else
+		{
+			sv_note(desc, size, &used, " too many to list");
+		}
 		return 0;
 	}
 	for (i = 0; i < n; i++)
@@ -515,14 +561,96 @@ sv_zombies(void)
 		memset(&kp, 0, sizeof(kp));
 		if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
 		{
-			return 0;
+			sv_note(desc, size, &used, " %d unread", (int)list[i]);
+			all = 0;
+			continue;
 		}
-		if (len != 0 && kp.kp_proc.p_stat != SZOMB)
+		if (len == 0)
+		{
+			sv_note(desc, size, &used, " %d gone", (int)list[i]);
+			continue;
+		}
+		sv_note(desc, size, &used, " %d stat=%d wexit=%d flag=%#x", (int)list[i], (int)kp.kp_proc.p_stat,
+			(kp.kp_proc.p_flag & P_WEXIT) != 0, (unsigned)kp.kp_proc.p_flag);
+		if (!sv_exiting(&kp))
+		{
+			all = 0;
+		}
+	}
+	return all;
+}
+
+/* sv_now: a monotonic time in ms; in the test build with the test clock, the time sv_pause has passed */
+#ifdef SUPERVISE_TEST
+static long long sv_vnow;
+#endif
+
+static long long
+sv_now(void)
+{
+	struct timespec ts;
+
+#ifdef SUPERVISE_TEST
+	if (sv_clock != -1)
+	{
+		return sv_vnow;
+	}
+#endif
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+	{
+		return 0;
+	}
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* sv_pause: ms to pass; with the test clock, passed at once */
+static void
+sv_pause(long long ms)
+{
+	struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000 };
+
+#ifdef SUPERVISE_TEST
+	if (sv_clock != -1)
+	{
+		sv_vnow += ms;
+		return;
+	}
+#endif
+	while (nanosleep(&ts, &ts) < 0 && errno == EINTR)
+	{
+	}
+}
+
+/*
+ * sv_recheck: after a group signal refused with EPERM, the group read again
+ * every SV_POLL_MS for at most SV_RECHECK_MS: 1 as soon as every member is
+ * a zombie, exiting or gone; 0 when one still runs at the end, desc holding
+ * the members as last read. Only this error path waits, so a stop that is
+ * not refused takes no longer.
+ */
+#define SV_RECHECK_MS 100
+#define SV_POLL_MS 5
+
+static int
+sv_recheck(char *desc, size_t size)
+{
+	long long end = sv_now() + SV_RECHECK_MS;
+
+	for (;;)
+	{
+		if (sv_zombies(desc, size))
+		{
+			return 1;
+		}
+#ifdef SUPERVISE_TEST
+		sv_hold(&sv_rechecks, "held-recheck");
+#endif
+		if (sv_now() >= end)
 		{
 			return 0;
 		}
+		sv_pause(SV_POLL_MS);
 	}
-	return 1;
 }
 
 /* sv_group: sig to the group, with the event that says so */
@@ -542,16 +670,24 @@ sv_group(int sig, const char *event)
 #endif
 	if (r < 0 && errno != ESRCH)
 	{
+		char desc[320];
 		int e = errno;
 
 		/*
 		 * macOS answers EPERM for a group whose members are all zombies
 		 * (the unreaped leader alone, or a stop's TERM that ended every
-		 * member before its CONT): nothing of it runs, so nothing is said
+		 * member before its CONT), and, seen on a CI runner, for one whose
+		 * members are still being torn down: once nothing of it runs,
+		 * within the re-check's bound, nothing is said. Else the line
+		 * names each member as last read.
 		 */
-		if (e != EPERM || !sv_zombies())
+		if (e != EPERM || !sv_recheck(desc, sizeof(desc)))
 		{
-			sv_say("cannot signal the group %d: %s", (int)sv_leader, strerror(e));
+			if (e != EPERM)
+			{
+				(void)sv_zombies(desc, sizeof(desc));
+			}
+			sv_say("cannot signal the group %d: %s (members:%s)", (int)sv_leader, strerror(e), desc);
 		}
 	}
 	if (event != NULL)
@@ -823,6 +959,10 @@ sv_byte(char c)
 	else if (c == 'E')
 	{
 		sv_eperms++;
+	}
+	else if (c == 'R')
+	{
+		sv_rechecks++;
 	}
 	else if (t >= 0 && sv_armed[t])
 	{
