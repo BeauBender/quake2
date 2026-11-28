@@ -1,0 +1,570 @@
+/*
+ * tests/refrecord/iqcases-test.c -- host test of tests/refrecord/iqcases.c
+ * (TASK110 slice 2), on traces written here through the real recorder,
+ * src/client/vid/refrecord.c, with known answers worked out by hand below.
+ * Built by tests/check-iqcases.sh as
+ *
+ *   cc -c -o refrecord.o src/client/vid/refrecord.c
+ *   cc -DIQCASES_NO_MAIN -include tests/refrecord/iqcases.c \
+ *       tests/refrecord/iqcases-test.c refrecord.o -lm
+ *
+ * (both with -std=gnu99 -DYQ2OSTYPE='"test"' -DYQ2ARCH='"test"')
+ *
+ * and run as "iqcases-test DIR" (DIR a scratch directory for the traces).
+ * Prints "ok <case>" or "FAIL <case>: <why>" per case and exits 1 when any
+ * case fails. The check's mutants each name the case that must refuse them.
+ *
+ * Every trace starts with two console frames (no 3D view, so no demo
+ * frame) and then has its demo frames 100 ms apart from 1000 ms, a server
+ * frame each, as a pin run's timedemo records them. So trace frame i is at
+ * 1000 + 100 i ms, and its first replay frame is 6 i at 60 Hz and 12 i at
+ * 120 Hz; a step from trace frame i - 1 to i covers the replay frames
+ * 6 (i - 1) + 1 .. 6 i and 12 (i - 1) + 1 .. 12 i.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+static int failures;
+static const char *dir;
+
+typedef struct
+{
+	int ms;
+	float org[3], ang[3];
+	int ndl;
+	dlight_t dl[4];
+	lightstyle_t ls[MAX_LIGHTSTYLES];
+} tf_t;
+
+static tf_t tf[64];
+
+static void
+check(const char *name, int ok, const char *why)
+{
+	if (ok)
+	{
+		printf("ok %s\n", name);
+	}
+	else
+	{
+		printf("FAIL %s: %s\n", name, why);
+		failures++;
+	}
+}
+
+/* n frames 100 ms apart from 1000 ms, the view still at (100, 50, 0) */
+static void
+T_Reset(int n)
+{
+	int i;
+
+	memset(tf, 0, sizeof(tf));
+
+	for (i = 0; i < n; i++)
+	{
+		tf[i].ms = 1000 + 100 * i;
+		tf[i].org[0] = 100;
+		tf[i].org[1] = 50;
+	}
+}
+
+static void
+T_Console(void)
+{
+	int a[3] = { 0, 0, 'a' };
+	float scale = 1;
+
+	RefRec_Control(REC_BEGINFRAME, 0);
+	RefRec_Draw(REC_CHARSCALED, a, 3, &scale, 1, NULL, NULL, 0);
+	RefRec_Control(REC_ENDFRAME, 0);
+}
+
+static void
+T_Frame(const tf_t *f)
+{
+	static refdef_t fd;
+
+	memset(&fd, 0, sizeof(fd));
+	fd.width = 640;
+	fd.height = 480;
+	fd.fov_x = 90;
+	fd.fov_y = 73.74f;
+	memcpy(fd.vieworg, f->org, sizeof(fd.vieworg));
+	memcpy(fd.viewangles, f->ang, sizeof(fd.viewangles));
+	fd.time = (float)(f->ms / 1000.0);
+	fd.lightstyles = (lightstyle_t *)f->ls;
+	fd.num_dlights = f->ndl;
+	fd.dlights = (dlight_t *)f->dl;
+
+	RefRec_Control(REC_BEGINFRAME, 0);
+	RefRec_RenderFrame(&fd);
+	RefRec_Control(REC_ENDFRAME, 0);
+}
+
+/* writes DIR/<name>.q2r with the first n frames of tf and returns its path */
+static const char *
+T_Write(const char *name, int n)
+{
+	static char path[1024];
+	int i;
+
+	snprintf(path, sizeof(path), "%s/%s.q2r", dir, name);
+	remove(path);
+	RefRec_StartRecord(path, 640, 480, 30);
+	T_Console();
+	T_Console();
+
+	for (i = 0; i < n; i++)
+	{
+		T_Frame(&tf[i]);
+	}
+
+	RefRec_StopRecord();
+
+	return path;
+}
+
+static char out[1 << 16];
+static int status;
+
+/* runs the reader on path; out holds what it printed, status its result */
+static void
+T_Scan(const char *path)
+{
+	FILE *o = tmpfile(), *e = tmpfile();
+	size_t n;
+
+	if (!o || !e)
+	{
+		fprintf(stderr, "iqcases-test: no temporary file\n");
+		exit(2);
+	}
+
+	status = IQC_Scan(path, o, e);
+	rewind(o);
+	out[0] = '\n';
+	n = fread(out + 1, 1, sizeof(out) - 2, o);
+	out[n + 1] = '\0';
+	fclose(o);
+	fclose(e);
+}
+
+/* the refusal message of a scan, from its error stream */
+static char err[4096];
+
+static void
+T_ScanErr(const char *path)
+{
+	FILE *o = tmpfile(), *e = tmpfile();
+	size_t n;
+
+	if (!o || !e)
+	{
+		exit(2);
+	}
+
+	status = IQC_Scan(path, o, e);
+	rewind(e);
+	n = fread(err, 1, sizeof(err) - 1, e);
+	err[n] = '\0';
+	fclose(o);
+	fclose(e);
+}
+
+/* true when out holds the whole line l */
+static int
+has(const char *l)
+{
+	char want[512];
+
+	snprintf(want, sizeof(want), "\n%s\n", l);
+
+	return strstr(out, want) != NULL;
+}
+
+static char why[1024];
+
+/* every line of a NULL-ended list in out, and a status of 0 */
+static int
+all(const char *const *lines)
+{
+	int i;
+
+	if (status != 0)
+	{
+		snprintf(why, sizeof(why), "the scan was refused (status %d)", status);
+		return 0;
+	}
+
+	for (i = 0; lines[i]; i++)
+	{
+		if (!has(lines[i]))
+		{
+			snprintf(why, sizeof(why), "no line \"%s\" in:%s", lines[i], out);
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * still: trace frames 29, 30 and 31 do not move the view, every other one
+ * turns it by 1 degree. Frame 29 is inside the first 30 frames, so the
+ * still frame is 30, the first of the two after it with no change.
+ */
+static void
+C_Still(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=still count=1 frames=30",
+		"iqcases rate=60 case=still count=1 frames=180",
+		"iqcases rate=120 case=still count=1 frames=360",
+		NULL
+	};
+	int i;
+
+	T_Reset(35);
+
+	for (i = 1; i < 35; i++)
+	{
+		tf[i].ang[1] = tf[i - 1].ang[1] + ((i >= 29 && i <= 31) ? 0 : 1);
+	}
+
+	T_Scan(T_Write("still", 35));
+	check("still-frame30", all(want), why);
+}
+
+/*
+ * moving: 35 frames from 1000 to 4400 ms are 3400 ms, 204 steps of 1/60 s
+ * and 408 of 1/120 s, so 205 and 409 replay frames.
+ */
+static void
+C_Moving(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=moving count=35 frames=0..34",
+		"iqcases rate=60 case=moving count=205 frames=0..204",
+		"iqcases rate=120 case=moving count=409 frames=0..408",
+		NULL
+	};
+
+	T_Reset(35);
+	T_Scan(T_Write("moving", 35));
+	check("moving", all(want), why);
+}
+
+/*
+ * turns: yaw 0, 30, 61, 31, 0, 0. A step of exactly 30 degrees in 100 ms
+ * is 5 degrees per 1/60 s, not more, so only steps 2 (+31) and 4 (-31) are
+ * fast turns.
+ */
+static void
+C_Turn(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=turn count=2 frames=2,4",
+		"iqcases rate=60 case=turn count=12 frames=7..12,19..24",
+		"iqcases rate=120 case=turn count=24 frames=13..24,37..48",
+		NULL
+	};
+	static const float yaw[] = { 0, 30, 61, 31, 0, 0 };
+	int i;
+
+	T_Reset(6);
+
+	for (i = 0; i < 6; i++)
+	{
+		tf[i].ang[1] = yaw[i];
+	}
+
+	T_Scan(T_Write("turn", 6));
+	check("turn-boundary", all(want), why);
+}
+
+/* the yaw across 180 / -180: 170 to -160 and back are 30 degrees, -159 is 31 */
+static void
+C_Wrap(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=turn count=1 frames=3",
+		"iqcases rate=60 case=turn count=6 frames=13..18",
+		"iqcases rate=120 case=turn count=12 frames=25..36",
+		NULL
+	};
+	static const float yaw[] = { 170, -160, 170, -159 };
+	int i;
+
+	T_Reset(4);
+
+	for (i = 0; i < 4; i++)
+	{
+		tf[i].ang[1] = yaw[i];
+	}
+
+	T_Scan(T_Write("wrap", 4));
+	check("turn-wrap", all(want), why);
+}
+
+/*
+ * muzzle flashes, the view at (100, 50, 0): frame 1 a new light exactly
+ * 64 units away along x; frame 2 the same light, not new; frame 4 a new
+ * light 65 units away, too far; frame 5 a new light exactly 64 units below;
+ * frame 6 that light in another colour, so a new one.
+ */
+static void
+C_Flash(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=flash count=3 frames=1,5,6",
+		"iqcases rate=60 case=flash count=3 frames=6,30,36",
+		"iqcases rate=120 case=flash count=3 frames=12,60,72",
+		NULL
+	};
+	int i;
+
+	T_Reset(7);
+
+	for (i = 1; i <= 2; i++)
+	{
+		tf[i].ndl = 1;
+		tf[i].dl[0].origin[0] = 164;
+		tf[i].dl[0].origin[1] = 50;
+		tf[i].dl[0].color[0] = 1;
+		tf[i].dl[0].intensity = 200;
+	}
+
+	tf[4].ndl = 1;
+	tf[4].dl[0].origin[0] = 165;
+	tf[4].dl[0].origin[1] = 50;
+	tf[4].dl[0].color[0] = 1;
+	tf[4].dl[0].intensity = 200;
+
+	for (i = 5; i <= 6; i++)
+	{
+		tf[i].ndl = 1;
+		tf[i].dl[0].origin[0] = 100;
+		tf[i].dl[0].origin[1] = 50;
+		tf[i].dl[0].origin[2] = -64;
+		tf[i].dl[0].color[0] = 1;
+		tf[i].dl[0].color[1] = i == 6 ? 1 : 0;
+		tf[i].dl[0].intensity = 200;
+	}
+
+	T_Scan(T_Write("flash", 7));
+	check("flash-boundary", all(want), why);
+}
+
+/*
+ * lightstyles: frame 1 changes style 5's red alone, frame 3 style 0's
+ * white alone, frame 4 the last style's blue alone.
+ */
+static void
+C_Lightstyle(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=lightstyle count=3 frames=1,3,4",
+		"iqcases rate=60 case=lightstyle count=3 frames=6,18,24",
+		"iqcases rate=120 case=lightstyle count=3 frames=12,36,48",
+		NULL
+	};
+	int i, s;
+
+	T_Reset(6);
+
+	for (i = 0; i < 6; i++)
+	{
+		for (s = 0; s < MAX_LIGHTSTYLES; s++)
+		{
+			tf[i].ls[s].rgb[0] = tf[i].ls[s].rgb[1] = tf[i].ls[s].rgb[2] = 1;
+			tf[i].ls[s].white = 3;
+		}
+
+		if (i >= 1)
+		{
+			tf[i].ls[5].rgb[0] = 1.5f;
+		}
+
+		if (i >= 3)
+		{
+			tf[i].ls[0].white = 2;
+		}
+
+		if (i >= 4)
+		{
+			tf[i].ls[MAX_LIGHTSTYLES - 1].rgb[2] = 0.5f;
+		}
+	}
+
+	T_Scan(T_Write("lightstyle", 6));
+	check("lightstyle", all(want), why);
+}
+
+/* a short still trace: no frame after the first 30, no turn, flash or style */
+static void
+C_Empty(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=still count=0 frames=empty",
+		"iqcases rate=60 case=still count=0 frames=empty",
+		"iqcases rate=120 case=turn count=0 frames=empty",
+		"iqcases rate=60 case=flash count=0 frames=empty",
+		"iqcases rate=120 case=lightstyle count=0 frames=empty",
+		"iqcases rate=60 case=moving count=55 frames=0..54",
+		NULL
+	};
+
+	T_Reset(10);
+	T_Scan(T_Write("empty-cases", 10));
+	check("empty-case", all(want), why);
+}
+
+/* the thresholds, and the turn step at each rate: 5 degrees a 1/60 s */
+static void
+C_Thresholds(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=60 replay-frames=55 turn-deg-per-frame=5.000",
+		"iqcases rate=120 replay-frames=109 turn-deg-per-frame=2.500",
+		"iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 disocclusion-reject-pct=10",
+		"iqcases rate=60 case=disocclusion count=pending frames=slice3",
+		"iqcases rate=120 case=disocclusion count=pending frames=slice3",
+		NULL
+	};
+
+	T_Reset(10);
+	T_Scan(T_Write("thresholds", 10));
+	check("thresholds", all(want), why);
+}
+
+/* a finished trace with no demo frame: every case empty, at every rate */
+static void
+C_EmptyTrace(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=moving count=0 frames=empty",
+		"iqcases rate=60 case=moving count=0 frames=empty",
+		"iqcases rate=120 case=moving count=0 frames=empty",
+		"iqcases rate=120 case=still count=0 frames=empty",
+		"iqcases rate=60 case=turn count=0 frames=empty",
+		NULL
+	};
+
+	T_Reset(0);
+	T_Scan(T_Write("empty-trace", 0));
+	check("empty-trace", all(want), why);
+}
+
+/* refused <case> <message>: the last scan was refused with that message */
+static void
+refused(const char *name, const char *msg)
+{
+	char w[4200];
+
+	snprintf(w, sizeof(w), "status %d, message: %s", status, err);
+	check(name, status == 1 && strstr(err, msg) != NULL, w);
+}
+
+static void
+C_Refused(void)
+{
+	char path[1024], half[1024];
+	FILE *f;
+	long len;
+	char *buf;
+	int i;
+
+	/* the recorder stopped at its limit */
+	T_Reset(10);
+	RefRec_SetFrameLimit(4);
+	T_ScanErr(T_Write("truncated", 10));
+	RefRec_SetFrameLimit(0);
+	refused("refuse-truncated", "REFREC_FLAG_TRUNCATED");
+
+	/* no trace at all */
+	snprintf(path, sizeof(path), "%s/junk.q2r", dir);
+	f = fopen(path, "wb");
+
+	for (i = 0; f && i < 200; i++)
+	{
+		fputc('j', f);
+	}
+
+	if (f)
+	{
+		fclose(f);
+	}
+
+	T_ScanErr(path);
+	refused("refuse-junk", "bad header");
+
+	/* the first half of a whole trace */
+	T_Reset(10);
+	snprintf(path, sizeof(path), "%s", T_Write("whole", 10));
+	snprintf(half, sizeof(half), "%s/half.q2r", dir);
+	f = fopen(path, "rb");
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	buf = malloc(len);
+	fread(buf, 1, len, f);
+	fclose(f);
+	f = fopen(half, "wb");
+	fwrite(buf, 1, len / 2, f);
+	fclose(f);
+	free(buf);
+	T_ScanErr(half);
+	refused("refuse-half", "bad header");
+
+	/* the demo's clock runs backwards */
+	T_Reset(5);
+	tf[3].ms = 1150;
+	T_ScanErr(T_Write("backwards", 5));
+	refused("refuse-backwards", "runs backwards");
+
+	/* a view that is not a number */
+	T_Reset(5);
+	tf[2].org[1] = NAN;
+	T_ScanErr(T_Write("nan", 5));
+	refused("refuse-nonfinite", "not finite");
+
+	/* no such file */
+	snprintf(path, sizeof(path), "%s/absent.q2r", dir);
+	remove(path);
+	T_ScanErr(path);
+	refused("refuse-absent", "cannot open");
+}
+
+/* the recorder's notes (the truncation) are expected here, not printed */
+static void
+T_Quiet(const char *fmt, ...)
+{
+	(void)fmt;
+}
+
+int
+main(int argc, char **argv)
+{
+	if (argc != 2)
+	{
+		fprintf(stderr, "usage: iqcases-test DIR\n");
+		return 2;
+	}
+
+	dir = argv[1];
+	RefRec_SetPrint(T_Quiet);
+	C_Still();
+	C_Moving();
+	C_Turn();
+	C_Wrap();
+	C_Flash();
+	C_Lightstyle();
+	C_Empty();
+	C_Thresholds();
+	C_EmptyTrace();
+	C_Refused();
+
+	return failures ? 1 : 0;
+}
