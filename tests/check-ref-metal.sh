@@ -1277,13 +1277,26 @@ fi
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
 # back end takes the render stage only with its pipeline made (ready), the AO's rule reads the sun and the
 # shadows' stage (aorule), and the shadows' resolve takes the AO into it (join). One mutant of each, which
-# the pin must refuse, each on its own line.
+# the pin must refuse, each on its own line. These eight are presence pins only: each mutant replaces
+# the very line its pin greps for, so it is refused by construction; it shows the grep finds the line,
+# not that the line is reached. Round 2 (review N2): three pins whose mutants are wrong edits that keep a
+# line with the pin's target: the first line of the AO's rule call (aocall, the denoiser's input made 0,
+# the call's start kept), and each back end's closed answer, its pass's open test followed by the CLOSED
+# return in its set_stage (aoclosed, rtsclosed: CLOSED made NO, the test kept).
 wire_n() { # <file> <line>: how many lines of file are line, leading whitespace dropped
 	sed -E 's/^[[:space:]]+//' "$1" | grep -cxF "$2"
 }
+wire_pair_n() { # <file> <function> <line> <next>: how many times line is followed by next in the function, "{" skipped
+	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
+	awk -v a="$3" -v b="$4" '$0 == "{" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
+}
+wire_count() { # <file>: the current pin's count in file (wire_n, or wire_pair_n with w_fn and w_next)
+	if [ -n "$w_next" ]; then wire_pair_n "$1" "$w_fn" "$w_line" "$w_next"; else wire_n "$1" "$w_line"; fi
+}
 wire_pins=0 wire_mut=0
 mkdir "${tmp:?}/wire"
-for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join; do
+for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed; do
+	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
 			w_to='const int stage = asked;' ;;
@@ -1300,25 +1313,40 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join; do
 			w_to='(int)v.show, 0, 0, &why);' ;;
 		join) w_f=rmb_rtshadow.m; w_line='id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12);'
 			w_to='id<MTLRenderPipelineState> ao_pipe = nil;' ;;
+		aocall) w_f=rm_rtaoscene.c
+			w_line='const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,'
+			w_to='const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, 0, acc,' ;;
+		aoclosed) w_f=rmb_rtao.m; w_fn=rmb_rtao_set_stage; w_line='if (!ao_open)'; w_next='return RM_RTG_STAGE_READY_CLOSED;'
+			w_from=$w_next; w_to='return RM_RTG_STAGE_READY_NO;' ;;
+		rtsclosed) w_f=rmb_rtshadow.m; w_fn=rmb_rts_set_stage; w_line='if (!rts_open)'; w_next='return RM_RTG_STAGE_READY_CLOSED;'
+			w_from=$w_next; w_to='return RM_RTG_STAGE_READY_NO;' ;;
 	esac
-	w_n=$(wire_n "$rm_dir/$w_f" "$w_line")
+	[ -n "$w_from" ] || w_from=$w_line
+	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
+	if [ -n "$w_next" ] && [ "$w_fc" != 1 ]; then
+		bad "$w_f: the wiring mutant ($wk)'s target is there $w_fc times, not once: $w_from"
+		continue
+	fi
+	w_n=$(wire_count "$rm_dir/$w_f")
 	if [ "$w_n" != 1 ]; then
 		bad "$w_f: the stage's wiring line ($wk) is there $w_n times, not once: $w_line"
 		continue
 	fi
 	wire_pins=$((wire_pins + 1))
-	awk -v f="$w_line" -v t="$w_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+	awk -v f="$w_from" -v t="$w_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
 		"$rm_dir/$w_f" > "${tmp:?}/wire/$w_f"
 	if cmp -s "$rm_dir/$w_f" "${tmp:?}/wire/$w_f"; then
 		bad "the wiring mutant ($wk) changed nothing"
-	elif [ "$(wire_n "${tmp:?}/wire/$w_f" "$w_line")" = 1 ]; then
+	elif [ "$(wire_count "${tmp:?}/wire/$w_f")" = 1 ]; then
 		bad "the wiring pin passes the mutant ($wk)"
 	else
 		wire_mut=$((wire_mut + 1))
+		# round 2: the refusal, for the record
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  wiring mutant %s: refused (%s)\n' "$wk" "$w_f"
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 8 ] && [ "$wire_mut" -eq 8 ] || bad "the stage's wiring: $wire_pins of 8 lines pinned, $wire_mut of 8 mutants refused"
+[ "$wire_pins" -eq 11 ] && [ "$wire_mut" -eq 11 ] || bad "the stage's wiring: $wire_pins of 11 lines pinned, $wire_mut of 11 mutants refused"
 seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
