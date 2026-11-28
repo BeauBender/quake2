@@ -1306,6 +1306,20 @@ typedef struct
 	float color[4];
 } rmb_uniforms3d_t;
 
+/* TASK110 slice 3a: set while a marked draw's non-zero stencil reference is the encoder's */
+static int rmb_ref_marked;
+
+/* after a marked draw the reference goes back to 0, so no later state inherits the mark; nothing at default */
+static void
+rmb_draw_3d_unmark(void)
+{
+	if (rmb_ref_marked)
+	{
+		rmb_ref_marked = 0;
+		[frame_enc setStencilReferenceValue:0];
+	}
+}
+
 /*
  * The state of a 3D draw: the shim's mgl_layer_draw sets the depth state,
  * GL's counter-clockwise front faces and the cull mode, and the viewport
@@ -1316,6 +1330,8 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 {
 	id<MTLRenderPipelineState> ps = rmb_gbuf_pipe3d(pipe);   /* the stock one outside rmb_gbuf.m's passes */
 	unsigned rref = 0;
+
+	rmb_draw_3d_unmark();   /* a draw that returned before drawing */
 	/* TASK110 slice 3a: the stock state, but a forward draw's marking one in the region view */
 	id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);
 	rmb_uniforms3d_t u;
@@ -1340,6 +1356,7 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	if (rref)
 	{
 		[frame_enc setStencilReferenceValue:rref];
+		rmb_ref_marked = 1;
 	}
 
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
@@ -1395,6 +1412,7 @@ rmb_draw_world(int vbuf, const unsigned *idx, unsigned long count, int tex, int 
 				indexBufferOffset:(NSUInteger)iat];
 	}
 
+	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
 }
@@ -1470,6 +1488,7 @@ rmb_draw_world_lm(int vbuf, const unsigned *idx, unsigned long count, const rmb_
 				indexBufferOffset:(NSUInteger)iat];
 	}
 
+	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
 }
@@ -1554,6 +1573,7 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 				indexBufferOffset:(NSUInteger)iat];
 	}
 
+	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
 }
@@ -1610,6 +1630,7 @@ rmb_draw_color(const float *xyz, int n, const float *rgba, const float *mvp,
 				indexBufferOffset:(NSUInteger)iat];
 	}
 
+	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
 }
@@ -1710,6 +1731,7 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 				indexBufferOffset:(NSUInteger)r.ioff];
 	}
 
+	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
 }

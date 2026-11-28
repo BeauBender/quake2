@@ -5216,7 +5216,9 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rmb_rtwater.m|blur_on = (on != 0) && rmb_rtt_denoise_on();" \
 	"rm_surf.c|rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));" \
 	"rm_main.c|rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));" \
-	"rm_main.c|rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));"; do
+	"rm_main.c|rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));" \
+	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
+	"rmb_encode.m|rmb_draw_3d_unmark();|6"; do
 	pf=${pin%%|*} rest=${pin#*|}
 	pl=${rest%%|*} pn=1
 	[ "$pl" != "$rest" ] && pn=${rest#*|}
@@ -5226,6 +5228,7 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 		iq_pins=$((iq_pins + 1))
 	fi
 done
+[ "$iq_pins" = 17 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 17 pins"
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
