@@ -397,11 +397,10 @@ frames in common, every count equal). Three of its own checks failed:
   the compute path's, the first frame 103 (compute `307200 106765 94707 0 94707`, render
   `307200 106765 94705 0 94705`). Across the 143 frames the differences go both ways (render above the
   compute path in 30 frames by one pixel in range alone, below it in 19), and often in one count alone:
-  at most 5 in range, 4 traced, 3 shadowed and 4 rays in a frame, never in the pixels. This is not a
-  lost add: the one lane that adds a SIMD group's sums adds all four together, so a lost add, a
-  discarded or unshaded fragment, or a live lane taken for a helper would only lower the counts, and
-  all four of a group's at once. The render stage counting more than the compute path, and one count
-  moving alone, leave a per-pixel difference: a pixel whose in-range, traced or shadowed outcome
+  at most 5 in range, 4 traced, 3 shadowed and 4 rays in a frame, never in the pixels. A missed group
+  add lowers all four counts together (the one lane that adds a SIMD group's sums adds all four); a
+  discarded fragment lowers only that pixel's counts. Neither explains render counts above the compute
+  path's, or one count moving alone, which leave a per-pixel difference: a pixel whose in-range, traced or shadowed outcome
   differs between the fragment's `rm_rts_shade` and the kernel's, both from the same G-buffer texels
   and the same pinned source. At 1/2 the fragment pass's and the kernel's copies agree in every count
   of every frame. Which value differs (the reconstructed position, a light's add at its threshold, or
