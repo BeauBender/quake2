@@ -5218,7 +5218,12 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rm_main.c|rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));" \
 	"rm_main.c|rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));" \
 	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
-	"rmb_encode.m|rmb_draw_3d_unmark();|6"; do
+	"rmb_encode.m|rmb_draw_3d_unmark();|6" \
+	"rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);" "rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);|2" \
+	"rm_surf.c|RM_DynFlush();|6" \
+	"rmb_gbuf.m|view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();" \
+	"rmb_gbuf.m|rmb_frame_close_pass_keep();" \
+	"rm_gbufscene.c|rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);" "rm_gbufscene.c|rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));|2"; do
 	pf=${pin%%|*} rest=${pin#*|}
 	pl=${rest%%|*} pn=1
 	[ "$pl" != "$rest" ] && pn=${rest#*|}
@@ -5228,7 +5233,21 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 		iq_pins=$((iq_pins + 1))
 	fi
 done
-[ "$iq_pins" = 17 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 17 pins"
+# a line that must sit a given number of lines after another (the pairs a count cannot tell apart)
+iq_near() { # <file> <anchor line> <lines before> <the line it must hold>
+	if [ "$(awk -v a="$2" -v b="$3" -v w="$4" 'index($0, a) { if (index(h[NR - b], w)) n++ } { h[NR] = $0 } END { print n + 0 }' "$rm_dir/$1")" != 1 ]; then
+		bad "the image-quality outputs' wiring: $1 does not hold '$4' $3 line(s) before '$2'"
+	else
+		iq_pins=$((iq_pins + 1))
+	fi
+}
+iq_near rm_main.c "R_AliasPassMode(RM_ALIAS_SHADOW);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);"
+iq_near rm_main.c "R_RenderDlights(&r_view);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);"
+iq_near rm_main.c "R_PolyBlend();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);" 
+iq_near rm_surf.c "rmb_gbuf_set_forward(rm_gb_fwd_surface(" 1 "RM_DynFlush();"
+iq_near rmb_gbuf.m "rmb_frame_close_pass_keep();" 2 "if (view_region)"
+iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));"
+[ "$iq_pins" = 30 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 30 pins"
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
