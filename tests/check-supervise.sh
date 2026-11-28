@@ -27,7 +27,7 @@
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   twelve one-line changes to a copy of supervise.c, each built
+#   mutants   fourteen one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -316,6 +316,13 @@ mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its c
 # runner's t_lock_stop line)
 mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
 	's/if (len != 0 \&\& kp.kp_proc.p_stat != SZOMB)/if (len != 0)/'
+# Round 8 (review round 7, I1): the other side, a refusal from a group
+# that still runs excused. eperm-live refuses both: every EPERM excused,
+# and sv_zombies taken as true at once.
+mutant eperm-excused eperm-live "a refused signal to a group that runs was not said" \
+	's/if (e != EPERM || !sv_zombies())/if (e != EPERM)/'
+mutant zombies-true eperm-live "a refused signal to a group that runs was not said" \
+	'/^sv_zombies(void)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
