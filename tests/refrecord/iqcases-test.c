@@ -238,6 +238,33 @@ C_Still(void)
 }
 
 /*
+ * still, the origin: every frame turns by 1 degree but frame 31, which
+ * moves the view 2 units without turning (a change of 2), and frame 33,
+ * which turns by 0.5 (a change of 0.5, the smallest).
+ */
+static void
+C_StillOrigin(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=still count=1 frames=33",
+		"iqcases rate=60 case=still count=1 frames=198",
+		NULL
+	};
+	int i;
+
+	T_Reset(35);
+
+	for (i = 1; i < 35; i++)
+	{
+		tf[i].ang[1] = tf[i - 1].ang[1] + (i == 31 ? 0 : i == 33 ? 0.5f : 1);
+		tf[i].org[1] = tf[i - 1].org[1] + (i == 31 ? 2 : 0);
+	}
+
+	T_Scan(T_Write("still-origin", 35));
+	check("still-origin", all(want), why);
+}
+
+/*
  * moving: 35 frames from 1000 to 4400 ms are 3400 ms, 204 steps of 1/60 s
  * and 408 of 1/120 s, so 205 and 409 replay frames.
  */
@@ -311,14 +338,15 @@ C_Wrap(void)
 /*
  * muzzle flashes, the view at (100, 50, 0): frame 1 a new light exactly
  * 64 units away along x; frame 2 the same light, not new; frame 4 a new
- * light 65 units away, too far; frame 5 a new light exactly 64 units below;
+ * light 65 units away, too far (frame 3 has one 100 units above, too
+ * far); frame 5 a new light exactly 64 units below;
  * frame 6 that light in another colour, so a new one.
  */
 static void
 C_Flash(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=trace case=flash count=3 frames=1,5,6",
+		"iqcases rate=trace case=flash count=3 frames=1,5..6",
 		"iqcases rate=60 case=flash count=3 frames=6,30,36",
 		"iqcases rate=120 case=flash count=3 frames=12,60,72",
 		NULL
@@ -335,6 +363,13 @@ C_Flash(void)
 		tf[i].dl[0].color[0] = 1;
 		tf[i].dl[0].intensity = 200;
 	}
+
+	tf[3].ndl = 1;
+	tf[3].dl[0].origin[0] = 100;
+	tf[3].dl[0].origin[1] = 50;
+	tf[3].dl[0].origin[2] = 100;
+	tf[3].dl[0].color[0] = 1;
+	tf[3].dl[0].intensity = 200;
 
 	tf[4].ndl = 1;
 	tf[4].dl[0].origin[0] = 165;
@@ -365,7 +400,7 @@ static void
 C_Lightstyle(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=trace case=lightstyle count=3 frames=1,3,4",
+		"iqcases rate=trace case=lightstyle count=3 frames=1,3..4",
 		"iqcases rate=60 case=lightstyle count=3 frames=6,18,24",
 		"iqcases rate=120 case=lightstyle count=3 frames=12,36,48",
 		NULL
@@ -400,6 +435,41 @@ C_Lightstyle(void)
 
 	T_Scan(T_Write("lightstyle", 6));
 	check("lightstyle", all(want), why);
+}
+
+/*
+ * which replay frame holds a demo frame: frames at 1000, 1101, 1102 and
+ * 1200 ms. Frame 1 (a flash) lies 6.06 replay frames after frame 0 at
+ * 60 Hz and 12.12 at 120 Hz, and frame 2 already holds replay frame 7 and
+ * 13, so no replay frame shows frame 1's flash. Frame 2 (a lightstyle
+ * change) is first held at replay frame 7 (6.12 rounded up) and 13
+ * (12.24 rounded up).
+ */
+static void
+C_Held(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=flash count=1 frames=1",
+		"iqcases rate=60 case=flash count=0 frames=empty",
+		"iqcases rate=120 case=flash count=0 frames=empty",
+		"iqcases rate=trace case=lightstyle count=1 frames=2",
+		"iqcases rate=60 case=lightstyle count=1 frames=7",
+		"iqcases rate=120 case=lightstyle count=1 frames=13",
+		NULL
+	};
+
+	T_Reset(4);
+	tf[1].ms = 1101;
+	tf[2].ms = 1102;
+	tf[3].ms = 1200;
+	tf[1].ndl = 1;
+	tf[1].dl[0].origin[0] = 110;
+	tf[1].dl[0].origin[1] = 50;
+	tf[1].dl[0].color[0] = 1;
+	tf[2].ls[7].white = 1;
+	tf[3].ls[7].white = 1;
+	T_Scan(T_Write("held", 4));
+	check("replay-held", all(want), why);
 }
 
 /* a short still trace: no frame after the first 30, no turn, flash or style */
@@ -556,11 +626,13 @@ main(int argc, char **argv)
 	dir = argv[1];
 	RefRec_SetPrint(T_Quiet);
 	C_Still();
+	C_StillOrigin();
 	C_Moving();
 	C_Turn();
 	C_Wrap();
 	C_Flash();
 	C_Lightstyle();
+	C_Held();
 	C_Empty();
 	C_Thresholds();
 	C_EmptyTrace();
