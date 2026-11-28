@@ -211,6 +211,19 @@ rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
 }
 
 int
+rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int *why)
+{
+	(void)asked; (void)path; (void)div; (void)dn; (void)acc; (void)show; (void)sun; (void)rts;
+
+	if (why)
+	{
+		*why = RM_RTG_STAGE_WHY_OFF;
+	}
+
+	return RM_RTG_STAGE_COMPUTE;
+}
+
+int
 rm_rtg_stage_taken(int stage, int ready, int *why)
 {
 	if (stage != RM_RTG_STAGE_RENDER)
@@ -273,6 +286,13 @@ rm_rtg_stage_format(int stage, int why, char *buf, size_t len)
 
 	return rtg_put(snprintf(buf, len, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: %s)", rtg_stage_why_text(why)),
 			buf, len);
+}
+
+int
+rm_rtg_stage_ao_format(int stage, int why, char *buf, size_t len)
+{
+	(void)stage; (void)why; (void)buf; (void)len;
+	return 0;
 }
 
 /*

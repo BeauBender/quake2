@@ -1,7 +1,8 @@
 /*
- * The host test of where the dlight shadows' queries run (TASK61 slice 1):
- * rm_rtg_stage, rm_rtg_stage_taken and rm_rtg_stage_format of rm_rtgate.c
- * (header/rm_rtgate.h).
+ * The host test of where the dlight shadows' queries run (TASK61 slice 1)
+ * and the AO's (slice 2): rm_rtg_stage, rm_rtg_stage_ao,
+ * rm_rtg_stage_taken, rm_rtg_stage_format and rm_rtg_stage_ao_format of
+ * rm_rtgate.c (header/rm_rtgate.h).
  * Built and run by tests/check-ref-metal.sh with the system compiler, ASAN
  * and UBSAN where they exist, with rm_rtfx.c for the gate's table; no
  * Metal, no SDL, no game data. The check also builds it over scratch
@@ -11,7 +12,9 @@
  * the device's path is render-stage, the shadows trace at the render size,
  * RT7 does not accumulate the view and no development view is shown; the
  * default (r_rt_stage 0) is the compute dispatch on every device, so the
- * default frame is the compute path's.
+ * default frame is the compute path's. The AO's rule adds its denoiser,
+ * RT7, its view, the sun and the shadows' compute resolve to the request,
+ * the device and the scale.
  */
 
 #include <math.h>
@@ -31,6 +34,8 @@ static int checks, failures;
 			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
 		} \
 	} while (0)
+
+static int fmt_is(int stage, int why, const char *want);
 
 /* the stage and reason of one call */
 static int
@@ -164,6 +169,191 @@ test_taken(void)
 	}
 }
 
+/*
+ * Slice 2 (review note 2b): a closed pass is its own reason, not the
+ * pipeline's (whose reason goes to stderr, where a closed pass says nothing)
+ */
+static void
+test_closed(void)
+{
+	char line[256];
+	int w = RM_RTG_STAGE_WHY_OK;
+	int s;
+
+	/* closedwhy's line */
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_CLOSED, RM_RTG_STAGE_COMPUTE,
+		RM_RTG_STAGE_WHY_CLOSED));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_NO, RM_RTG_STAGE_COMPUTE,
+		RM_RTG_STAGE_WHY_PIPE));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_YES, RM_RTG_STAGE_RENDER,
+		RM_RTG_STAGE_WHY_OK));
+	/* an answer the back end never gives is not the render stage */
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 3, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, -1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
+	/* not asked: the rule's reason stays, closed or not */
+	CHECK(taken_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_READY_CLOSED, RM_RTG_STAGE_COMPUTE,
+		RM_RTG_STAGE_WHY_OFF));
+
+	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w);
+	CHECK(rm_rtg_stage_format(s, w, line, sizeof(line)) &&
+		!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the pass is not open)"));
+	w = RM_RTG_STAGE_WHY_OK;
+	s = rm_rtg_stage_taken(rm_rtg_stage_ao(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w);
+	CHECK(rm_rtg_stage_ao_format(s, w, line, sizeof(line)) &&
+		!strcmp(line, "ref_metal: rt ao: compute dispatch (r_rt_stage 1: the pass is not open)"));
+}
+
+/* the AO's stage and reason of one call */
+static int
+ao_is(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int stage, int why)
+{
+	int w = -1;
+	const int s = rm_rtg_stage_ao(asked, path, div, dn, acc, show, sun, rts, &w);
+
+	return (s == stage) && (w == why);
+}
+
+/* the AO's default: r_rt_stage 0 is the compute dispatch on every path, whatever else holds */
+static void
+test_ao_default(void)
+{
+	const int paths[] = { RM_RTG_NONE, RM_RTG_COMPUTE, RM_RTG_RENDER };
+	int i;
+
+	/* the request (aoaskdrop's line) */
+	CHECK(ao_is(0.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+
+	for (i = 0; i < 3; i++)
+	{
+		CHECK(ao_is(0.0f, paths[i], 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		CHECK(ao_is(0.0f, paths[i], 2, 1, 1, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	}
+
+	CHECK(ao_is(0.99f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(ao_is(NAN, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+	CHECK(ao_is(INFINITY, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+}
+
+/* asked, on a render-stage device, at scale 1 with none of the AO's conditions: the render stage */
+static void
+test_ao_render(void)
+{
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(ao_is(2.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(rm_rtg_stage_ao(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, NULL) == RM_RTG_STAGE_RENDER);
+	CHECK(rm_rtg_stage_ao(0.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, NULL) == RM_RTG_STAGE_COMPUTE);
+	{
+		const rm_rtg_t g = rm_rtg_decide((1u << 9) - 1u, 1, 1);
+
+		CHECK(ao_is(1.0f, g.path, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	}
+}
+
+/* asked, but one of the AO's conditions fails: the compute dispatch, each condition on a line of its own */
+static void
+test_ao_fallbacks(void)
+{
+	/* the device (aopathdrop) */
+	CHECK(ao_is(1.0f, RM_RTG_COMPUTE, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	/* the scale: r_rt_ao_scale's divisor above 1 (aoscaledrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	/* the AO's denoiser (dndrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 1, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DENOISE));
+	/* RT7's accumulation of the AO (aoaccdrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 1, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
+	/* r_rt_ao_show (aoshowdrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	/* the sun's compute pass adds to the AO's light (sundrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN));
+	/* the shadows' compute resolve reads the AO's light (rtsdrop) */
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHADOWS));
+
+	/* more values of each */
+	CHECK(ao_is(1.0f, RM_RTG_NONE, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 3, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 0, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 2, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	{
+		const rm_rtg_t g = rm_rtg_decide((1u << 9) - 1u, 1, 0);
+
+		CHECK(ao_is(1.0f, g.path, 1, 0, 0, 0, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	}
+
+	/* the order: device, scale, denoiser, RT7, view, sun, shadows */
+	CHECK(ao_is(1.0f, RM_RTG_COMPUTE, 2, 1, 1, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 2, 1, 1, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 1, 1, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DENOISE));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 1, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW));
+	CHECK(ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN));
+}
+
+static int
+ao_fmt_is(int stage, int why, const char *want)
+{
+	char buf[256];
+
+	return rm_rtg_stage_ao_format(stage, why, buf, sizeof(buf)) && !strcmp(buf, want);
+}
+
+static void
+test_ao_format(void)
+{
+	char buf[16];
+
+	CHECK(ao_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK,
+		"ref_metal: rt ao: render stage (r_rt_stage 1): the queries in the lighting resolve"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, "ref_metal: rt ao: compute dispatch (r_rt_stage 0)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender))"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_ao_scale below 1 traces in the compute pass)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DENOISE,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the AO's denoiser runs in the compute pass)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_temporal accumulates in the compute pass)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_ao_show is drawn from the compute pass)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_sun adds its term to the AO's light in its compute pass)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHADOWS,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the shadows' compute resolve reads the AO's light)"));
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; the reason is on stderr)"));
+	CHECK(!ao_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_PIPE,
+		"ref_metal: rt ao: render stage (r_rt_stage 1): the queries in the lighting resolve"));
+	/* the shadows' line keeps its own scale and view */
+	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_scale below 1 traces in the compute pass)"));
+	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_show is drawn from the compute pass)"));
+
+	/* every pair the rule and the back end return has its line, with a reason where it is not the render stage */
+	{
+		int a, p, d, c, r;
+
+		for (a = 0; a < 2; a++)
+			for (p = RM_RTG_NONE; p <= RM_RTG_RENDER; p++)
+				for (d = 1; d <= 2; d++)
+					for (c = 0; c < 32; c++)
+						for (r = RM_RTG_STAGE_READY_NO; r <= RM_RTG_STAGE_READY_CLOSED; r++)
+						{
+							char line[256];
+							int w = -1;
+							const int s = rm_rtg_stage_taken(rm_rtg_stage_ao((float)a, p, (unsigned)d, c & 1, (c >> 1) & 1,
+								(c >> 2) & 1, (c >> 3) & 1, (c >> 4) & 1, &w), r, &w);
+
+							CHECK(rm_rtg_stage_ao_format(s, w, line, sizeof(line)) && !strncmp(line, "ref_metal: rt ao: ", 18) &&
+								!strstr(line, ": )"));
+						}
+	}
+
+	buf[0] = 'x';
+	CHECK(!rm_rtg_stage_ao_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, buf, sizeof(buf)) && (buf[0] == '\0'));
+	buf[0] = 'x';
+	CHECK(!rm_rtg_stage_ao_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, buf, 0) && (buf[0] == 'x'));
+}
+
 static int
 fmt_is(int stage, int why, const char *want)
 {
@@ -238,7 +428,12 @@ main(void)
 	test_render();
 	test_fallbacks();
 	test_taken();
+	test_closed();
 	test_format();
+	test_ao_default();
+	test_ao_render();
+	test_ao_fallbacks();
+	test_ao_format();
 	test_table();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
