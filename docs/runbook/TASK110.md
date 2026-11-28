@@ -244,3 +244,117 @@ at all.
 **Checks run on this slice:** `tests/check-imgq.sh`, `tests/check-ci-map.sh`,
 `tests/check-ci-parity.sh`, `tests/check-runbook-index.sh` and `tests/check-doc-links.sh`. The
 full gate, `scripts/test.sh`, is the parent's to run.
+
+## Slice 2: the cases
+
+`tests/refrecord/iqcases.c` sits beside `charscan.c` and is built, as it is, against the real
+`src/client/vid/refrecord.c`, so it reads a trace exactly as the replayer's reader does. A demo
+frame is a `REC_RENDERFRAME`, numbered from 0 in file order; the loading console's frames draw no
+3D view and are not demo frames.
+
+```
+iqcases <trace>
+    iqcases: <trace>: <n> demo frames, <first>..<last> ms
+    iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 disocclusion-reject-pct=10
+    then per rate (trace, 60, 120); for 60 and 120 first
+    iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
+    and one line per case (still, moving, turn, flash, lightstyle, disocclusion)
+    iqcases rate=<rate> case=<case> count=<n> frames=<a,b..c,...|empty>
+    exit 0; 1 on a refused trace, with one line on stderr; 2 on usage
+```
+
+**The replay frames.** Replay frame k at rate R lies k / R s after the first demo frame and holds
+the last demo frame at or before that time, which is how a replay that feeds the refdef at
+`cl.time` steps of 1/R s sees a trace recorded at the demo's rate (a timedemo pin run records one
+demo frame per server frame, 100 ms). A demo frame no replay frame holds, two demo frames inside
+one step, is seen by no replay frame. An event's frame at a rate is the first replay frame that
+holds its demo frame; at 100 ms a demo frame, that is 6 i at 60 Hz and 12 i at 120 Hz. The
+arithmetic is in integer milliseconds times the rate, so a boundary is exact.
+
+**The readings.** The rules of "Slice 2: the cases, picked from the traces" above leave these open; each is the smallest one that names the
+frames the rule describes.
+
+- **Still camera.** The view change is the origin's distance plus the three angles' changes, each
+  taken across 180 / -180. The still frame is the first demo frame from 30 (frames 0 to 29 are the
+  first 30) whose change is the smallest; at a rate, its first replay frame, repeated.
+- **Moving camera.** Every frame: demo frames 0 to n - 1, replay frames 0 to the last.
+- **Fast turns.** A step of the demo of dt ms is fast when its yaw change, across 180 / -180, is
+  more than 5 x 60 x dt / 1000 degrees, that is more than 5 degrees a 1/60 s; exactly 5 is not
+  fast. At a rate, every replay frame inside a fast step is listed; the step per replay frame is
+  then more than 5 x 60 / R degrees (5 at 60 Hz, 2.5 at 120 Hz), printed as `turn-deg-per-frame`.
+- **Muzzle flashes.** A dlight within 64 units of the view origin, 64 included, that the frame
+  before did not have. A dlight is the same one only at the same origin in the same colour: the
+  refdef carries no kind or id. A light that moves is therefore new in each frame it moves.
+- **Lightstyle changes.** Any of the 256 lightstyles' red, green, blue or white differs from the
+  frame before.
+- **Disocclusion.** Printed as `count=pending frames=slice3`: slice 3 takes the frames from the
+  reference run's `r_rt_stats 1` lines.
+
+Lists are ascending, adjacent frames folded into `a..b`. A case with no frame is
+`count=0 frames=empty`, never padded. A trace is refused when it cannot be read, has a bad header
+or layout (an unfinished trace), has `REFREC_FLAG_TRUNCATED` set, holds a record the format's
+reader refuses, holds a view, time or dlight that is not finite, or has a demo frame whose time
+is before the one's before it.
+
+**The host test.** `tests/refrecord/iqcases-test.c` writes its traces through the real recorder:
+two console frames, then demo frames 100 ms apart from 1000 ms. Its cases, each at the trace's
+rate and at 60 and 120 Hz:
+
+- `still-frame30`: frames 29, 30 and 31 do not move the view; the still frame is 30 (180, 360).
+- `still-origin`: a frame that moves the view without turning is not still.
+- `moving`: 35 frames over 3400 ms are 205 replay frames at 60 Hz and 409 at 120 Hz.
+- `turn-boundary`: yaw 0, 30, 61, 31, 0: steps of exactly 30 degrees in 100 ms are not fast, the
+  steps of 31 and -31 are (replay frames 7..12 and 19..24 at 60 Hz, 13..24 and 37..48 at 120 Hz).
+- `turn-wrap`: 170 to -160 and back are 30 degrees, 170 to -159 is 31.
+- `flash-boundary`: a new light exactly 64 units away is a flash, at 65 or 100 (above) it is
+  not; the same light in the next frame is not new, the same light in another colour is.
+- `lightstyle`: a change of one style's red alone, of another's white alone, and of the last
+  style's blue alone.
+- `replay-held`: a flash in a demo frame no replay frame holds is in no replay frame, and a
+  demo frame 6.12 replay frames in is first held by replay frame 7.
+- `empty-case`, `thresholds`, `empty-trace` (a finished trace with no demo frame: every case
+  empty), and the refusals: `refuse-truncated`, `refuse-junk`, `refuse-half`,
+  `refuse-backwards`, `refuse-nonfinite`, `refuse-absent`.
+
+**The check.** `tests/check-iqcases.sh` builds the reader and the test with `cc` alone, runs the
+17 cases and 3 command-line cases (`cli-ok`, `cli-refused`, `cli-usage`), then builds 33 mutants
+of `iqcases.c`, each target found exactly once, each refused by the case on its own line: the
+still frame's start, its first-such rule, its origin term and its replay frame; the turn's
+threshold, absolute value, yaw, both sides of the wrap, its replay frames and its step per frame;
+the rate, the first frame's time, the last replay frame, the held rule and its rounding up, the
+demo frames; the flash's distance, its z term, its view origin, the absent rule, its colour and
+origin identity and its replay frame; the lightstyle's channels, its white and its last style; the
+empty word; and the guards: the truncation, the layout, the backward clock, the finite view and
+the argument count. Every program runs under the process supervisor with a 60 s bound. It runs in
+the invariants job's fast group.
+
+**The hold.** A local run with the game data and no timing lock: for `rt-shadows`, `rt-sun`,
+`rt-ao`, `rt-water` (on `water.dm2`) and `world`, `scripts/pins.sh record metal <scenario>` with
+`PINS_SEED=1` writes the trace, and `iqcases` reads it. Only the frame numbers and counts below
+come from it.
+
+### The cases' frames
+
+Filled from the hold's output. `n` is the count, then the frames.
+
+| Scenario | Demo frames | Rate | Still | Moving | Fast turns | Muzzle flashes | Lightstyle changes | Disocclusion |
+|---|---|---|---|---|---|---|---|---|
+| `rt-shadows` | (to fill) | trace | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 60 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 120 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| `rt-sun` | (to fill) | trace | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 60 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 120 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| `rt-ao` | (to fill) | trace | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 60 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 120 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| `rt-water` | (to fill) | trace | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 60 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 120 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| `world` | (to fill) | trace | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 60 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+| | | 120 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | slice 3 |
+
+**Checks run on this slice:** `tests/check-iqcases.sh`, `tests/check-imgq.sh`,
+`tests/check-ci-map.sh`, `tests/check-runbook-index.sh` and `tests/check-doc-links.sh`. The full
+gate, `scripts/test.sh`, is the parent's to run.

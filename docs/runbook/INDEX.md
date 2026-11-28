@@ -48,7 +48,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK97](../runbook/TASK97.md): Frame rates on a physical GPU
 - [TASK98](../runbook/TASK98.md): Screenshot and capture readback on a physical GPU
 - [TASK108](../runbook/TASK108.md): Re-measurement
-- [TASK110](../runbook/TASK110.md): RT12, image quality of options A, E and the hybrids on ray-traced frames: the slice plan; slice 1, `scripts/pins/imgq.c` (PSNR, SSIM and stability per region mask) host-tested with 23 mutants
+- [TASK110](../runbook/TASK110.md): RT12, image quality of options A, E and the hybrids on ray-traced frames: the slice plan; slice 1, `scripts/pins/imgq.c` (PSNR, SSIM and stability per region mask) host-tested with 23 mutants; slice 2, `tests/refrecord/iqcases.c` (each case's frames from a trace, at 60 and 120 Hz) host-tested with 33 mutants
 - [TASK111](../runbook/TASK111.md): MetalFX scalers for the 3D view in `ref_metal`
 - [TASK114](../runbook/TASK114.md): A local HTML report comparing the MetalFX options on each Mac
 - [TASK118](../runbook/TASK118.md): HighDPI windows on the bare-metal host
