@@ -6,8 +6,9 @@
 # The parts, in order:
 #
 #   builds    supervise.c, its test build (-DSUPERVISE_TEST, the test clock),
-#             the test build with a watch table of 8 (-DSV_MAXPIDS=8) and the
-#             two test programs build clean with -Wall -Wextra -Werror.
+#             the test build with a watch table of 8 (-DSV_MAXPIDS=8), the
+#             two test programs and the held fake (-DFAKE_HOLD) build clean
+#             with -Wall -Wextra -Werror.
 #   helper    sv_path builds the binary on first use into the tool cache
 #             (SUPERVISE_CACHE here, a scratch directory), keyed by the
 #             source's hash; a second call builds nothing, and a source that
@@ -20,12 +21,18 @@
 #   cases     tests/supervise/supervise_test.c runs every case against the
 #             test build, with /bin/bash (3.2) and then /bin/sh as the
 #             caller shell, the cases that need no test clock against the
-#             release build, and every case against the table of 8.
+#             release build, every case against the table of 8, and every
+#             case against the held fake (FIX225), which stops just after
+#             each hello until the runner writes to it or closes it, so a
+#             signal sent in that window finds the fake as a loaded host
+#             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
 #   mutants   twelve one-line changes to a copy of supervise.c, each built
-#             as the test build (no-forget with the table of 8): each must
-#             fail its own case, for its own reason (the runner's FAIL line
-#             names both).
+#             as the test build (no-forget and no-relist with the table of
+#             8): each must fail its own case, for its own reason (the
+#             runner's FAIL line names both). Then one line of a copy of
+#             fake.c moved, built as the held fake: late-arm, which sets
+#             the handlers after the hello, must fail int-ignored.
 #   shape     no case waits on time: the test programs and this file hold
 #             no sleep call or sleep command and no ps.
 #
@@ -66,6 +73,7 @@ SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recov
 		cc -O1 $W -DSUPERVISE_TEST -o "$tmp/supervise-test" "$src" &&
 		cc -O1 $W -DSUPERVISE_TEST -DSV_MAXPIDS=8 -o "$tmp/supervise-cap" "$src" &&
 		cc -O1 $W -o "$tmp/fake" "$tdir/fake.c" &&
+		cc -O1 $W -DFAKE_HOLD -o "$tmp/fake-hold" "$tdir/fake.c" &&
 		cc -O1 $W -o "$tmp/runner" "$tdir/supervise_test.c"
 } > "$tmp/cc.log" 2>&1 || {
 	cat "$tmp/cc.log" >&2
@@ -239,6 +247,7 @@ for sh in /bin/bash /bin/sh; do
 done
 "$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
 "$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
+"$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
 
 # sanitizer
 # shellcheck disable=SC2086
@@ -307,6 +316,25 @@ mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its c
 # runner's t_lock_stop line)
 mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
 	's/if (len != 0 \&\& kp.kp_proc.p_stat != SZOMB)/if (len != 0)/'
+# The fake's mutant (FIX225): the handlers and the channel set after the
+# hello, not before. It moves one line of a copy of fake.c, built as the
+# held fake, and int-ignored must refuse it with the line the merge gate
+# saw: the leader, signalled once its hello was read, said nothing.
+_fr="the leader said nothing (it exited), want sig=TERM"
+sed '/^	arm(sp\[0\]);$/{h;d;};/^	tell(\&mh, sp);$/G' "$tdir/fake.c" > "$tmp/fm-late-arm.c" || fail "fake mutant late-arm: sed failed"
+_fa=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^>') || _fa=0
+_fd=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^<') || _fd=0
+[ "$_fa" -eq 1 ] && [ "$_fd" -eq 1 ] ||
+	fail "fake mutant late-arm moves $_fa/$_fd lines, not 1: its pattern no longer fits fake.c"
+# shellcheck disable=SC2086
+cc -O1 $W -DFAKE_HOLD -o "$tmp/fm-late-arm" "$tmp/fm-late-arm.c" > "$tmp/fm-late-arm.cc" 2>&1 ||
+	{ cat "$tmp/fm-late-arm.cc" >&2; fail "fake mutant late-arm does not build"; }
+_fst=0
+"$tmp/runner" "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
+[ "$_fst" -ne 0 ] || { cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm survived case int-ignored"; }
+grep -F "FAIL int-ignored (/bin/bash): $_fr" "$tmp/fm-late-arm.out" > /dev/null ||
+	{ cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm failed case int-ignored, but not for its reason ($_fr)"; }
+echo "check-supervise: fake mutant late-arm fails int-ignored: $_fr"
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.
