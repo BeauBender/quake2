@@ -127,9 +127,9 @@ static int scale_reset;
 
 /*
  * TASK61 slice 1: the render stage (rm_rtshadow_rs.metal). What the next
- * view asks for (rmb_rts_set_stage, read and cleared by rmb_rts_trace);
+ * view takes (rmb_rts_set_stage, read and cleared by rmb_rts_trace);
  * the resolve's pipeline with the queries, made at the first view that
- * runs it, a failure latched until the pass is closed; and, for the view
+ * asks for it, a failure latched until the pass is closed; and, for the view
  * whose trace chose it, its frame and slot (the scene and the entity
  * table's ring slot the resolve binds) and its surface attachment (nil
  * without one).
@@ -580,12 +580,6 @@ rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *l, int n)
 	view_set = 1;
 }
 
-void
-rmb_rts_set_stage(int render)
-{
-	stage_want = (rts_open && render) ? 1 : 0;
-}
-
 /* TASK61 slice 1: the render stage's resolve pipeline, made once; 0 when it cannot be (latched, said once) */
 static int
 rmb_rts_rs_ready(void)
@@ -629,6 +623,19 @@ rmb_rts_rs_ready(void)
 	}
 
 	return 1;
+}
+
+/*
+ * TASK61 slice 1: what the back end takes, not only what the rule asked:
+ * the render stage only with the pass open and its resolve's pipeline
+ * made (a refusal said once on stderr, latched); its answer is the
+ * view's line (rm_rtg_stage_taken).
+ */
+int
+rmb_rts_set_stage(int render)
+{
+	stage_want = (rts_open && render && rmb_rts_rs_ready()) ? 1 : 0;
+	return stage_want;
 }
 
 /*
@@ -814,8 +821,9 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 
 	/*
 	 * TASK61 slice 1: the render stage, at the render size and without RT7
-	 * (rm_rtg_stage asked for it only then; checked again here), when its
-	 * pipeline is there; otherwise the compute dispatch below.
+	 * (rm_rtg_stage asked for it only then; checked again here), when
+	 * rmb_rts_set_stage took it with its pipeline made; otherwise the
+	 * compute dispatch below.
 	 */
 	if (rs_want && !lo && !acc_set && rmb_rts_rs_ready())
 	{

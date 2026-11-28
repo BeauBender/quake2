@@ -501,12 +501,15 @@ RM_RTS_View(const rm_view_t *view)
 	acc = rmb_rts_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, div),
 			(unsigned long)mtl_rtup_size((unsigned)h, div));
 
-	/* TASK61 slice 1: the queries in the resolve, or the compute dispatch (rm_rtg_stage), and a line when that changes */
+	/*
+	 * TASK61 slice 1: the queries in the resolve, or the compute dispatch
+	 * (rm_rtg_stage), as the back end took it (rm_rtg_stage_taken), and a
+	 * line when that changes
+	 */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
-		const int stage = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, acc, (int)v.show, &why);
-
-		rmb_rts_set_stage(stage == RM_RTG_STAGE_RENDER);
+		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, acc, (int)v.show, &why);
+		const int stage = rm_rtg_stage_taken(asked, rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER), &why);
 
 		if (stage * 16 + why != rts_stage_said)
 		{

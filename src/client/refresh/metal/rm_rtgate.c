@@ -210,6 +210,28 @@ rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
 	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
 }
 
+int
+rm_rtg_stage_taken(int stage, int ready, int *why)
+{
+	if (stage != RM_RTG_STAGE_RENDER)
+	{
+		return RM_RTG_STAGE_COMPUTE;
+	}
+
+	/* the rule asked for it and the back end did not take it: the compute dispatch ran, and the line says why */
+	if (!ready)
+	{
+		if (why)
+		{
+			*why = RM_RTG_STAGE_WHY_PIPE;
+		}
+
+		return RM_RTG_STAGE_COMPUTE;
+	}
+
+	return RM_RTG_STAGE_RENDER;
+}
+
 static const char *
 rtg_stage_why_text(int why)
 {
@@ -223,6 +245,8 @@ rtg_stage_why_text(int why)
 			return "r_rt_temporal accumulates in the compute pass";
 		case RM_RTG_STAGE_WHY_SHOW:
 			return "r_rt_shadows_show is drawn from the compute pass";
+		case RM_RTG_STAGE_WHY_PIPE:
+			return "the render-stage resolve could not be made; the reason is on stderr";
 		default:
 			return "";
 	}

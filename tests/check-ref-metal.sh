@@ -84,8 +84,8 @@
 #     internal size over the gate's presentation rules (rm_metalfx.c with
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
 #     tests/metal/rm_rtstage_test.c, where the dlight shadows' queries run
-#     (rm_rtg_stage of rm_rtgate.c, TASK61 slice 1; five scratch mutants it
-#     must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
+#     (rm_rtg_stage and rm_rtg_stage_taken of rm_rtgate.c, TASK61 slice 1;
+#     eight scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
@@ -1027,7 +1027,10 @@ seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 # accumulation and without a development view; the compute dispatch otherwise, and always at the default.
 # Scratch mutants it must refuse, each compiled and each on its own line, each target once in the source:
 # the default asking for it (askdrop); the device's test dropped, so a compute-path device takes it
-# (pathdrop); the scale's (scaledrop); RT7's (accdrop); the development view's (showdrop).
+# (pathdrop); the scale's (scaledrop); RT7's (accdrop); the development view's (showdrop). Round 2 (I1):
+# the line says what the back end took (rm_rtg_stage_taken), so a refused render stage is a compute line;
+# its mutants: the back end's refusal ignored (readydrop), the refusal's reason dropped (pipewhy), a
+# compute answer taken as the render stage when the back end is ready (askeddrop).
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1044,13 +1047,16 @@ else
 fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
-	for rsm in askdrop pathdrop scaledrop accdrop showdrop; do
+	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
 			scaledrop) rst_from='else if (div != 1)'; rst_to='else if (div == 0)' ;;
 			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
+			readydrop) rst_from='if (!ready)'; rst_to='if (!ready && 0)' ;;
+			pipewhy) rst_from='*why = RM_RTG_STAGE_WHY_PIPE;'; rst_to='*why = RM_RTG_STAGE_WHY_OK;' ;;
+			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (0)' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1076,7 +1082,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 5 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 5 stage mutants"
+	[ "$rst_mutants" -eq 8 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 8 stage mutants"
 fi
 seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused"
 
