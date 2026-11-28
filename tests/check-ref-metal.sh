@@ -83,9 +83,10 @@
 #     tests/metal/rm_fxgate_test.c, the world view's scaler decision and
 #     internal size over the gate's presentation rules (rm_metalfx.c with
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
-#     tests/metal/rm_rtstage_test.c, where the dlight shadows' queries run
-#     (rm_rtg_stage and rm_rtg_stage_taken of rm_rtgate.c, TASK61 slice 1;
-#     eight scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
+#     tests/metal/rm_rtstage_test.c, where the dlight shadows' and the AO's
+#     queries run (rm_rtg_stage, rm_rtg_stage_ao and rm_rtg_stage_taken of
+#     rm_rtgate.c, TASK61 slices 1 and 2; seventeen scratch mutants it must
+#     fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
@@ -1030,7 +1031,11 @@ seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 # (pathdrop); the scale's (scaledrop); RT7's (accdrop); the development view's (showdrop). Round 2 (I1):
 # the line says what the back end took (rm_rtg_stage_taken), so a refused render stage is a compute line;
 # its mutants: the back end's refusal ignored (readydrop), the refusal's reason dropped (pipewhy), a
-# compute answer taken as the render stage when the back end is ready (askeddrop).
+# compute answer taken as the render stage when the back end is ready (askeddrop). Slice 2: a closed pass
+# given the pipeline's reason (closedwhy); the AO's rule (rm_rtg_stage_ao), one mutant per condition: the
+# request (aoaskdrop), the device (aopathdrop), the scale (aoscaledrop) in its call of the shadows' rule;
+# the AO's denoiser (dndrop), RT7 (aoaccdrop), r_rt_ao_show (aoshowdrop), the sun (sundrop) and the
+# shadows' compute resolve (rtsdrop).
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1047,16 +1052,26 @@ else
 fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
-	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop; do
+	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop closedwhy \
+		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
 			scaledrop) rst_from='else if (div != 1)'; rst_to='else if (div == 0)' ;;
 			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
-			readydrop) rst_from='if (!ready)'; rst_to='if (!ready && 0)' ;;
-			pipewhy) rst_from='*why = RM_RTG_STAGE_WHY_PIPE;'; rst_to='*why = RM_RTG_STAGE_WHY_OK;' ;;
+			readydrop) rst_from='if (ready != RM_RTG_STAGE_READY_YES)'; rst_to='if (ready == RM_RTG_STAGE_READY_CLOSED)' ;;
+			pipewhy) rst_from=': RM_RTG_STAGE_WHY_PIPE;'; rst_to=': RM_RTG_STAGE_WHY_OK;' ;;
 			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
+			closedwhy) rst_from='? RM_RTG_STAGE_WHY_CLOSED :'; rst_to='? RM_RTG_STAGE_WHY_PIPE :' ;;
+			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(1.0f, path, div, 0, 0, &w)' ;;
+			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, RM_RTG_RENDER, div, 0, 0, &w)' ;;
+			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path, 1u, 0, 0, &w)' ;;
+			dndrop) rst_from='if (ao_dn)'; rst_to='if (ao_dn && 0)' ;;
+			aoaccdrop) rst_from='else if (ao_acc)'; rst_to='else if (ao_acc && 0)' ;;
+			aoshowdrop) rst_from='else if (ao_show)'; rst_to='else if (ao_show && 0)' ;;
+			sundrop) rst_from='else if (sun)'; rst_to='else if (sun && 0)' ;;
+			rtsdrop) rst_from='else if (rts)'; rst_to='else if (rts && 0)' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1079,10 +1094,12 @@ if [ -n "$rst" ]; then
 			bad "tests/metal/rm_rtstage_test.c errors on the stage mutant ($rsm) without a FAIL line, so it is not refused"
 		else
 			rst_mutants=$((rst_mutants + 1))
+			# slice 2: the line that refused it, for the record (the first FAIL)
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  stage mutant %s: %s\n' "$rsm" "$(grep -m 1 '^FAIL ' "${tmp:?}/rst.out")"
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 8 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 8 stage mutants"
+	[ "$rst_mutants" -eq 17 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 17 stage mutants"
 fi
 # Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
 # rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
@@ -1135,7 +1152,112 @@ else
 	done
 	[ "$rs_mut" -eq 2 ] || bad "the fragment term pin refused $rs_mut of its 2 mutants"
 fi
-seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pin with $rs_mut mutants refused"
+# Slice 2: the resolve with both effects (rm_fragment_resolve_rts_ao_rs, rm_rtao_rs.metal) takes the
+# shadows' term the same way, pinned to rm_rts_finish's with the same two mutants of its copy; and the
+# AO's rays (rm_rtao_rs_light) are rm_rtao_trace's (rm_rtao.metal) line for line, from the rays loop to
+# the AO made from them, whitespace squeezed and comments dropped, once in each function. Mutants of the
+# fragment's copy it must refuse, each on its own line, each target once in its file: the occlusion's
+# test (aoocc) and the direction's two numbers swapped (aodir).
+ao_term() { # <file> <function> <out>: the AO's rays' lines of the function into out; 0 when there is exactly one
+	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { b = 0 }
+		b && !t && index($0, "for (uint k = 0; k < MTL_RTAO_RAYS; k++)") { t = 1; n++ }
+		t { print; if (index($0, "ao = mtl_rtao_ao(occ[0], occ[1]);")) t = 0 }
+		END { exit !((n == 1) && !t) }' "$1" > "$3.raw" || return 1
+	sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' "$3.raw" | grep -vE '^$|^/?\*' > "$3"
+	[ -s "$3" ] && grep -qxF 'ao = mtl_rtao_ao(occ[0], occ[1]);' "$3"
+}
+ao_alike() { # <rm_rtao_rs.metal> <rm_rtao.metal>: 0 when the fragment's rays are rm_rtao_trace's
+	ao_term "$1" rm_rtao_rs_light "${tmp:?}/ao-frag" && ao_term "$2" rm_rtao_trace "${tmp:?}/ao-trace" &&
+		cmp -s "${tmp:?}/ao-frag" "${tmp:?}/ao-trace"
+}
+rs2_alike() { # <rm_rtao_rs.metal> <rm_rtshadow.metal>: 0 when the joint resolve's term is rm_rts_finish's
+	rs_term "$1" rm_fragment_resolve_rts_ao_rs "${tmp:?}/rs2-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs2-fin" &&
+		cmp -s "${tmp:?}/rs2-frag" "${tmp:?}/rs2-fin"
+}
+ao_f=$rm_dir/rm_rtao_rs.metal
+if ! rs2_alike "$ao_f" "$rm_dir/rm_rtshadow.metal"; then
+	[ -f "${tmp:?}/rs2-frag" ] && [ -f "${tmp:?}/rs2-fin" ] && diff "${tmp:?}/rs2-fin" "${tmp:?}/rs2-frag" || :
+	bad "rm_rtao_rs.metal: rm_fragment_resolve_rts_ao_rs's term is not rm_rts_finish's, line for line (or not there once)"
+elif ! ao_alike "$ao_f" "$rm_dir/rm_rtao.metal"; then
+	[ -f "${tmp:?}/ao-frag" ] && [ -f "${tmp:?}/ao-trace" ] && diff "${tmp:?}/ao-trace" "${tmp:?}/ao-frag" || :
+	bad "rm_rtao_rs.metal: rm_rtao_rs_light's rays are not rm_rtao_trace's, line for line (or not there once)"
+else
+	rs_pins=$((rs_pins + 2))
+	for rsk in rsadds rsvis aoocc aodir; do
+		case $rsk in
+			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
+			rsvis) rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
+				rs_to='t += s.adds[i] * lights[i].color.rgb;' ;;
+			aoocc) rs_from='occ[k] = mtl_rtao_occlusion(t >= 0.0f, t, v.range);'
+				rs_to='occ[k] = mtl_rtao_occlusion(t > 0.0f, t, v.range);' ;;
+			aodir) rs_from='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, u, w);'
+				rs_to='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, w, u);' ;;
+		esac
+		rs_n=$(grep -cF "$rs_from" "$ao_f")
+		if [ "$rs_n" != 1 ]; then
+			bad "the fragment term mutant ($rsk)'s target is in rm_rtao_rs.metal $rs_n times, not once"
+			continue
+		fi
+		awk -v f="$rs_from" -v t="$rs_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+			"$ao_f" > "${tmp:?}/ao-mut.metal"
+		if cmp -s "$ao_f" "${tmp:?}/ao-mut.metal"; then
+			bad "the fragment term mutant ($rsk) changed nothing"
+		elif rs2_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtshadow.metal" &&
+			ao_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal"; then
+			bad "the fragment term pins pass the mutant ($rsk)"
+		else
+			rs_mut=$((rs_mut + 1))
+		fi
+	done
+	[ "$rs_mut" -eq 6 ] || bad "the fragment term pins refused $rs_mut of their 6 mutants"
+fi
+# Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
+# whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
+# back end takes the render stage only with its pipeline made (ready), the AO's rule reads the sun and the
+# shadows' stage (aorule), and the shadows' resolve takes the AO into it (join). One mutant of each, which
+# the pin must refuse, each on its own line.
+wire_n() { # <file> <line>: how many lines of file are line, leading whitespace dropped
+	sed -E 's/^[[:space:]]+//' "$1" | grep -cxF "$2"
+}
+wire_pins=0 wire_mut=0
+mkdir "${tmp:?}/wire"
+for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join; do
+	case $wk in
+		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
+			w_to='const int stage = asked;' ;;
+		rtsset) w_f=rm_rtshadowscene.c; w_line='const int ready = rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER);'
+			w_to='const int ready = RM_RTG_STAGE_READY_YES;' ;;
+		rtsready) w_f=rmb_rtshadow.m; w_line='if (!rmb_rts_rs_ready())'; w_to='if (0)' ;;
+		aotaken) w_f=rm_rtaoscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
+			w_to='const int stage = asked;' ;;
+		aoset) w_f=rm_rtaoscene.c
+			w_line='const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts == RM_RTG_STAGE_RENDER);'
+			w_to='const int ready = RM_RTG_STAGE_READY_YES;' ;;
+		aoready) w_f=rmb_rtao.m; w_line='if (!rmb_rtao_rs_ready(with_rts))'; w_to='if (0)' ;;
+		aorule) w_f=rm_rtaoscene.c; w_line='(int)v.show, RM_RTSun_Active(), rts == RM_RTG_STAGE_COMPUTE, &why);'
+			w_to='(int)v.show, 0, 0, &why);' ;;
+		join) w_f=rmb_rtshadow.m; w_line='id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12);'
+			w_to='id<MTLRenderPipelineState> ao_pipe = nil;' ;;
+	esac
+	w_n=$(wire_n "$rm_dir/$w_f" "$w_line")
+	if [ "$w_n" != 1 ]; then
+		bad "$w_f: the stage's wiring line ($wk) is there $w_n times, not once: $w_line"
+		continue
+	fi
+	wire_pins=$((wire_pins + 1))
+	awk -v f="$w_line" -v t="$w_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+		"$rm_dir/$w_f" > "${tmp:?}/wire/$w_f"
+	if cmp -s "$rm_dir/$w_f" "${tmp:?}/wire/$w_f"; then
+		bad "the wiring mutant ($wk) changed nothing"
+	elif [ "$(wire_n "${tmp:?}/wire/$w_f" "$w_line")" = 1 ]; then
+		bad "the wiring pin passes the mutant ($wk)"
+	else
+		wire_mut=$((wire_mut + 1))
+	fi
+	rm -f "${tmp:?}/wire/$w_f"
+done
+[ "$wire_pins" -eq 8 ] && [ "$wire_mut" -eq 8 ] || bad "the stage's wiring: $wire_pins of 8 lines pinned, $wire_mut of 8 mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins with $rs_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
