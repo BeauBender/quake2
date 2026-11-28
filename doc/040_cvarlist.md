@@ -1151,9 +1151,9 @@ which ray-tracing path it takes, and says so in one line: the compute path
 the apple6 family on with `supportsRaytracing`; from apple9 on with
 `supportsRaytracingFromRender` as well the render-stage path is available,
 but by default the compute path runs there too, and `r_rt_stage 1` moves
-the shadows' queries into the lighting resolve (`ref_metal: ray
-tracing: compute path (apple9, supportsRaytracing; render-stage available:
-r_rt_stage 1 for the shadows)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
+the shadows' and the ambient occlusion's queries into the lighting resolve
+(`ref_metal: ray tracing: compute path (apple9, supportsRaytracing;
+render-stage available: r_rt_stage 1 for the shadows and the AO)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
 ray-tracing effects read 0` on the build VM). With none, the effect
 switches `r_rt_ao`, `r_rt_shadows`, `r_rt_sun` and `r_rt_water` read `0`, even when the
 configuration or the command line set them, and one set at the console
@@ -1577,27 +1577,36 @@ is.
   reset to `0` in multiplayer. Applies from the next frame.
 
 * **r_rt_stage**: Development (TASK61): where the Metal renderer's
-  ray-traced shadows (`r_rt_shadows`) query their rays. `0` (the
-  default) is the compute pass between the G-buffer raster and the
-  lighting resolve, on every device. `1` (any value from `1` up) moves
-  the queries into the lighting resolve's fragment shader, at the
-  resolve's size, on a device whose ray-tracing path is render-stage
-  (apple9 with `supportsRaytracingFromRender`, M3 and later), only while
-  `r_rt_shadows_scale` is `1`, `r_rt_temporal` does not accumulate the
-  shadows (`0`) and `r_rt_shadows_show` is `0`; otherwise the compute
-  pass runs as before. Both paths draw the same picture (the card's pins
-  compare them within 0.005; TASK61's runbook,
-  `docs/runbook/TASK61.md`, records the comparison). A view on the render stage takes no counts
-  or times, so `r_rt_stats 2` prints no shadow line for it. The renderer
-  says which path a view takes whenever that changes:
+  ray-traced shadows (`r_rt_shadows`) and ambient occlusion (`r_rt_ao`)
+  query their rays. `0` (the default) is each effect's compute pass
+  between the G-buffer raster and the lighting resolve, on every device.
+  `1` (any value from `1` up) moves the queries into the lighting
+  resolve's fragment shader, at the resolve's size, on a device whose
+  ray-tracing path is render-stage (apple9 with
+  `supportsRaytracingFromRender`, M3 and later). The shadows go there
+  only while `r_rt_shadows_scale` is `1`, `r_rt_temporal` does not
+  accumulate the shadows (`0`) and `r_rt_shadows_show` is `0`. The
+  ambient occlusion goes there only while `r_rt_ao_scale` is `1`,
+  `r_rt_temporal` is `0` (so neither its accumulation nor its denoiser
+  runs), `r_rt_ao_show` is `0`, the sun (`r_rt_sun`) does not trace
+  (its pass adds its term to the light the AO makes) and the shadows are
+  either not traced in the view or on the render stage too (their
+  compute resolve reads the AO's light); with both on the render stage
+  one resolve draws both. Otherwise each effect's compute pass runs as
+  before. Both paths draw the same picture (the card's pins compare them
+  within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
+  comparison). A view on the render stage takes no counts or times, so
+  `r_rt_stats 2` prints no line for that effect. The renderer says which
+  path each effect takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`,
   or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`
   with the condition that sent it there (or that the render-stage
-  resolve could not be made, whose reason goes to stderr), and
+  resolve could not be made, whose reason goes to stderr, or that the
+  pass is not open), and
   `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
-  back. A value that is not a finite number counts as `0`. Not saved;
-  applies from the next frame. The ambient occlusion and option E's
-  reduced-size passes keep the compute path for now.
+  back; the same three for the AO with `rt ao`. A value that is not a
+  finite number counts as `0`. Not saved; applies from the next frame.
+  Option E's reduced-size passes keep the compute path for now.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its
   ray-tracing acceleration structures and prints what they hold: when a

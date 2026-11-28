@@ -96,17 +96,51 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the view: its history is the compute pass's */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
 #define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
+#define RM_RTG_STAGE_WHY_CLOSED   7   /* slice 2: the back end's pass is not open */
+#define RM_RTG_STAGE_WHY_DENOISE  8   /* slice 2, the AO: its denoiser runs on the compute pass's whole image */
+#define RM_RTG_STAGE_WHY_SUN      9   /* slice 2, the AO: r_rt_sun's compute pass adds to the AO's light */
+#define RM_RTG_STAGE_WHY_SHADOWS 10   /* slice 2, the AO: the shadows' compute resolve reads the AO's light */
 
 int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why);
 
 /*
- * The stage the back end took: stage is rm_rtg_stage's answer and ready
- * the back end's (rmb_rts_set_stage: 1 when it runs the render stage, its
- * resolve's pipeline made). RM_RTG_STAGE_RENDER only when both say so;
- * when the rule asked for it and the back end did not take it, the
- * compute dispatch with *why (which may be NULL) RM_RTG_STAGE_WHY_PIPE;
- * else stage, with *why left as it is. The view's line is made from this
- * answer, so it says what ran, not what was asked.
+ * TASK61 slice 2: where a view's AO queries run, the shadows' rule for the
+ * request, the device and the scale (div, rm_rtao_div of r_rt_ao_scale),
+ * then the AO's own conditions: its denoiser does not run (dn 0), RT7
+ * does not accumulate it (acc 0), r_rt_ao_show is 0 (show), the sun does
+ * not trace this frame (sun 0: its compute pass adds its term to the
+ * light the AO makes) and the shadows' queries are not on the compute
+ * path this view (rts 0: their compute resolve reads the AO's light);
+ * the shadows on the render stage take the AO into their own resolve. The
+ * first that fails in *why (which may be NULL), in that order.
+ */
+int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int *why);
+
+/*
+ * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage): it took
+ * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
+ * not be made (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when
+ * the render stage was not asked for); its pass is not open
+ * (RM_RTG_STAGE_READY_CLOSED).
+ */
+#define RM_RTG_STAGE_READY_NO     0
+#define RM_RTG_STAGE_READY_YES    1
+#define RM_RTG_STAGE_READY_CLOSED 2
+
+/*
+ * RM_RTS_Stage's answer for a view that traces no shadows (the shadows
+ * off, no dynamic light in it, or a view that cannot be traced).
+ */
+#define RM_RTG_STAGE_NONE (-1)
+
+/*
+ * The stage the back end took: stage is the rule's answer and ready the
+ * back end's. RM_RTG_STAGE_RENDER only when both say so; when the rule
+ * asked for it and the back end did not take it, the compute dispatch
+ * with *why (which may be NULL) RM_RTG_STAGE_WHY_CLOSED for a closed pass
+ * and RM_RTG_STAGE_WHY_PIPE for any other answer; else stage, with *why
+ * left as it is. The view's line is made from this answer, so it says
+ * what ran, not what was asked.
  */
 int rm_rtg_stage_taken(int stage, int ready, int *why);
 
@@ -121,18 +155,24 @@ int rm_rtg_stage_taken(int stage, int ready, int *why);
  */
 int rm_rtg_stage_format(int stage, int why, char *buf, size_t len);
 
+/*
+ * TASK61 slice 2: the AO's line, as rm_rtg_stage_format's with "rt ao" for
+ * "rt shadows" and the AO's reasons (r_rt_ao_scale, r_rt_ao_show).
+ */
+int rm_rtg_stage_ao_format(int stage, int why, char *buf, size_t len);
+
 /* The text of a reason, "" for RM_RTG_WHY_OK and for an unknown one. */
 const char *rm_rtg_why_text(int why);
 
 /*
  * The report line, printed at start-up and at vid_restart:
  *   ref_metal: ray tracing: compute path (apple7, supportsRaytracing)
- *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows)
+ *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)
  *   ref_metal: ray tracing: none (apple5: <reason>); the ray-tracing effects read 0
  *   ref_metal: ray tracing: none (<reason>); the ray-tracing effects read 0
  * the second for RM_RTG_RENDER, where the compute passes run by default too and the
- * development cvar r_rt_stage 1 moves the dlight shadows' queries into the lighting resolve
- * (TASK61 slice 1, rm_rtg_stage); the last for no family. 1 when it fits, else 0 and buf
+ * development cvar r_rt_stage 1 moves the dlight shadows' and the AO's queries into the lighting
+ * resolve (TASK61 slices 1 and 2, rm_rtg_stage and rm_rtg_stage_ao); the last for no family. 1 when it fits, else 0 and buf
  * empty (len 0: 0).
  */
 int rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len);

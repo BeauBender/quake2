@@ -35,6 +35,8 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_rtgate.h"
+#include "header/rm_rtsunscene.h"
 
 _Static_assert(RM_RT_RF_VIEWERMODEL == RF_VIEWERMODEL, "rm_rt.h's viewer-model flag is shared.h's");
 
@@ -46,8 +48,11 @@ static cvar_t *r_rt_ao_show;
 static cvar_t *r_rt_ao_scale;   /* TASK157: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_ao_rays;    /* TASK157: the rays a traced pixel */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_stage;      /* TASK61 slice 2: 1 asks for the render stage (development; default 0) */
 
 static int ao_device;           /* rmb_caps_t.raytracing */
+static int ao_path;             /* TASK61: the gate's path for this device (rm_rtg_decide) */
+static int ao_stage_said;       /* the last view's stage and reason, as stage * 16 + why: a line when it changes */
 static int ao_opened;           /* rmb_rtao_open succeeded */
 static int ao_refused;          /* it failed in this context: not tried again */
 static int ao_active;           /* this frame traces the AO */
@@ -152,8 +157,11 @@ RM_RTAO_Init(const rmb_caps_t *caps)
 	r_rt_ao_rays = ri.Cvar_Get("r_rt_ao_rays", "2", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_temporal = ri.Cvar_Get("r_rt_temporal", "0.9", CVAR_ARCHIVE);
+	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rm_rtt_state_reset(&rtt_state);
 	ao_device = caps->raytracing != 0;
+	ao_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
+	ao_stage_said = RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF;   /* the default says nothing */
 	ao_opened = ao_refused = ao_active = ao_viewed = 0;
 	ao_count = 0;
 }
@@ -268,7 +276,7 @@ void
 RM_RTAO_View(const rm_view_t *view)
 {
 	rm_rtao_view_t v;
-	int w, h, div;
+	int w, h, div, acc;
 
 	ao_viewed = 0;
 
@@ -292,7 +300,34 @@ RM_RTAO_View(const rm_view_t *view)
 	}
 
 	rmb_rtao_set_view(&v);
-	rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+	acc = rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+
+	/*
+	 * TASK61 slice 2: the queries in the resolve, or the compute dispatch
+	 * (rm_rtg_stage_ao, after the shadows' View chose theirs), as the back
+	 * end took it (rm_rtg_stage_taken), and a line when that changes
+	 */
+	{
+		int why = RM_RTG_STAGE_WHY_OFF;
+		const int rts = RM_RTS_Stage();
+		const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
+				(int)v.show, RM_RTSun_Active(), rts == RM_RTG_STAGE_COMPUTE, &why);
+		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+
+		if (stage * 16 + why != ao_stage_said)
+		{
+			char line[RM_STATS_LINE];
+
+			ao_stage_said = stage * 16 + why;
+
+			if (rm_rtg_stage_ao_format(stage, why, line, sizeof(line)))
+			{
+				R_Printf(PRINT_ALL, "%s\n", line);
+			}
+		}
+	}
+
 	ao_viewed = 1;
 	ao_count++;
 }
