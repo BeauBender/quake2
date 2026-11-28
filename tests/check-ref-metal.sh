@@ -83,7 +83,9 @@
 #     tests/metal/rm_fxgate_test.c, the world view's scaler decision and
 #     internal size over the gate's presentation rules (rm_metalfx.c with
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
-#     tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
+#     tests/metal/rm_rtstage_test.c, where the dlight shadows' queries run
+#     (rm_rtg_stage and rm_rtg_stage_taken of rm_rtgate.c, TASK61 slice 1;
+#     eight scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
@@ -1019,6 +1021,121 @@ if [ -n "$fxg" ]; then
 	[ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
 fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
+
+# TASK61 slice 1: where the dlight shadows' queries run (rm_rtg_stage, rm_rtgate.c): the render stage only
+# with r_rt_stage 1 or more, on the gate's render-stage path, at r_rt_shadows_scale 1, without RT7's
+# accumulation and without a development view; the compute dispatch otherwise, and always at the default.
+# Scratch mutants it must refuse, each compiled and each on its own line, each target once in the source:
+# the default asking for it (askdrop); the device's test dropped, so a compute-path device takes it
+# (pathdrop); the scale's (scaledrop); RT7's (accdrop); the development view's (showdrop). Round 2 (I1):
+# the line says what the back end took (rm_rtg_stage_taken), so a refused render stage is a compute line;
+# its mutants: the back end's refusal ignored (readydrop), the refusal's reason dropped (pipewhy), a
+# compute answer taken as the render stage when the back end is ready (askeddrop).
+rst=""
+rst_mutants=0
+# shellcheck disable=SC2086 # flags and fxhost are word lists
+if ! $cc $flags $fxhost -o "${tmp:?}/rm_rtstage_test" tests/metal/rm_rtstage_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
+	> "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtstage_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_rtstage_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtstage_test.c failed"
+else
+	rst=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtstage_test: //')
+	case $rst in *", 0 failed") ;; *) bad "tests/metal/rm_rtstage_test.c printed no result line"; rst="";; esac
+fi
+if [ -n "$rst" ]; then
+	mkdir "${tmp:?}/rst"
+	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop; do
+		case $rsm in
+			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
+			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
+			scaledrop) rst_from='else if (div != 1)'; rst_to='else if (div == 0)' ;;
+			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
+			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
+			readydrop) rst_from='if (!ready)'; rst_to='if (!ready && 0)' ;;
+			pipewhy) rst_from='*why = RM_RTG_STAGE_WHY_PIPE;'; rst_to='*why = RM_RTG_STAGE_WHY_OK;' ;;
+			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
+		esac
+		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
+		if [ "$rst_n" != 1 ]; then
+			bad "the stage mutant ($rsm)'s target is in rm_rtgate.c $rst_n times, not once"
+			continue
+		fi
+		awk -v f="$rst_from" -v t="$rst_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+			"$rm_dir/rm_rtgate.c" > "${tmp:?}/rst/rm_rtgate.c"
+		if cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/rst/rm_rtgate.c"; then
+			bad "the stage mutant ($rsm) changed nothing"
+		# shellcheck disable=SC2086 # flags and fxhost are word lists
+		elif ! $cc $flags $fxhost -I"$rm_dir" -o "${tmp:?}/rst/t" tests/metal/rm_rtstage_test.c "${tmp:?}/rst/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/rst.out" 2>&1; then
+			cat "${tmp:?}/rst.out"
+			bad "the stage mutant ($rsm) does not compile, so it tests nothing"
+		elif "${tmp:?}/rst/t" > "${tmp:?}/rst.out" 2>&1; then
+			bad "tests/metal/rm_rtstage_test.c passes the stage mutant ($rsm)"
+		elif ! grep -q '^FAIL ' "${tmp:?}/rst.out"; then
+			cat "${tmp:?}/rst.out"
+			bad "tests/metal/rm_rtstage_test.c errors on the stage mutant ($rsm) without a FAIL line, so it is not refused"
+		else
+			rst_mutants=$((rst_mutants + 1))
+		fi
+		rm -f "${tmp:?}/rst/t"
+	done
+	[ "$rst_mutants" -eq 8 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 8 stage mutants"
+fi
+# Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
+# rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
+# from the packed words to the end of the lights' loop, whitespace squeezed and comments dropped, once in
+# each function. Mutants of the fragment's copy it must refuse, each on its own line, each target once in
+# its file: the add's test (rsadds) and the visibility dropped from the add (rsvis).
+rs_term() { # <file> <function> <out>: the term's lines of the function into out; 0 when there is exactly one
+	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { b = 0 }
+		b && !t && index($0, "const uint pidx = mtl_rts_pack_idx(") { t = 1; n++; f = 0; d = 0; o = 0 }
+		t {
+			print
+			if (index($0, "for (")) f = 1
+			if (f) { d += gsub(/\{/, "{"); d -= gsub(/\}/, "}"); if (d > 0) o = 1; if (o && (d == 0)) t = 0 }
+		}
+		END { exit !((n == 1) && !t) }' "$1" > "$3.raw" || return 1
+	sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' "$3.raw" | grep -vE '^$|^/?\*' > "$3"
+	[ -s "$3" ] && grep -qxF 'for (uint i = 0; i < s.nl; i++)' "$3"
+}
+rs_alike() { # <rm_rtshadow_rs.metal> <rm_rtshadow.metal>: 0 when the fragment's term is rm_rts_finish's
+	rs_term "$1" rm_fragment_resolve_rts_rs "${tmp:?}/rs-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs-fin" &&
+		cmp -s "${tmp:?}/rs-frag" "${tmp:?}/rs-fin"
+}
+rs_pins=0 rs_mut=0
+rs_f=$rm_dir/rm_rtshadow_rs.metal
+if ! rs_alike "$rs_f" "$rm_dir/rm_rtshadow.metal"; then
+	[ -f "${tmp:?}/rs-frag" ] && [ -f "${tmp:?}/rs-fin" ] && diff "${tmp:?}/rs-fin" "${tmp:?}/rs-frag" || :
+	bad "rm_rtshadow_rs.metal: rm_fragment_resolve_rts_rs's term is not rm_rts_finish's, line for line (or not there once)"
+else
+	rs_pins=1
+	for rsk in rsadds rsvis; do
+		case $rsk in
+			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
+			rsvis) rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
+				rs_to='t += s.adds[i] * lights[i].color.rgb;' ;;
+		esac
+		rs_n=$(grep -cF "$rs_from" "$rs_f")
+		if [ "$rs_n" != 1 ]; then
+			bad "the fragment term mutant ($rsk)'s target is in rm_rtshadow_rs.metal $rs_n times, not once"
+			continue
+		fi
+		awk -v f="$rs_from" -v t="$rs_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+			"$rs_f" > "${tmp:?}/rs-mut.metal"
+		if cmp -s "$rs_f" "${tmp:?}/rs-mut.metal"; then
+			bad "the fragment term mutant ($rsk) changed nothing"
+		elif rs_alike "${tmp:?}/rs-mut.metal" "$rm_dir/rm_rtshadow.metal"; then
+			bad "the fragment term pin passes the mutant ($rsk)"
+		else
+			rs_mut=$((rs_mut + 1))
+		fi
+	done
+	[ "$rs_mut" -eq 2 ] || bad "the fragment term pin refused $rs_mut of its 2 mutants"
+fi
+seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pin with $rs_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
