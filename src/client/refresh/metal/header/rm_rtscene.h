@@ -101,4 +101,11 @@ void RM_RTS_View(const rm_view_t *view);
  */
 int RM_RTS_Stage(void);
 
+/*
+ * TASK61 slice 3: the divisor of r_rt_shadows_scale (mtl_rtup_div) that
+ * stage was taken at, 1 when the view traces none; the AO's View reads
+ * both through rm_rtg_stage_in_resolve.
+ */
+unsigned RM_RTS_StageDiv(void);
+
 #endif /* RM_RTSCENE_H */

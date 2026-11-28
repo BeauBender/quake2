@@ -310,16 +310,24 @@ RM_RTAO_View(const rm_view_t *view)
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
 		const int rts = RM_RTS_Stage();
+		/*
+		 * slice 3: the shadows' queries are in the lighting resolve only on
+		 * the render stage at divisor 1; below it their pass feeds the stock
+		 * upsample and the compute path's resolve draws them (it reads the
+		 * AO's light), so the AO joins only a resolve that holds them
+		 */
+		const int rts_rs = rm_rtg_stage_in_resolve(rts, RM_RTS_StageDiv());
 		const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
-				(int)v.show, RM_RTSun_Active(), rts == RM_RTG_STAGE_COMPUTE, &why);
-		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts == RM_RTG_STAGE_RENDER);
+				(int)v.show, RM_RTSun_Active(), (rts != RM_RTG_STAGE_NONE) && !rts_rs, &why);
+		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts_rs);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 
-		if (stage * 16 + why != ao_stage_said)
+		/* slice 3: and when the view's divisor goes above 1 or back: the render line says where the queries ran */
+		if (stage * 16 + why + ((div > 1) ? 256 : 0) != ao_stage_said)
 		{
 			char line[RM_STATS_LINE];
 
-			ao_stage_said = stage * 16 + why;
+			ao_stage_said = stage * 16 + why + ((div > 1) ? 256 : 0);
 
 			if (rm_rtg_stage_ao_format(stage, why, (unsigned)div, line, sizeof(line)))
 			{

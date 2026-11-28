@@ -243,3 +243,56 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 		return float4(c.r, c.g, c.b, c.a);
 	}
 }
+
+/*
+ * TASK61 slice 3 (option E): below r_rt_ao_scale 1 the AO's queries go to
+ * a fragment pass of their own at the reduced size, a full-screen
+ * triangle over the reduced-size AO (an R8Unorm colour attachment,
+ * rmb_rtao.m's t_ao_lo), which writes what rm_rtao_trace_lo writes: the
+ * 8-bit AO of each traced pixel's rays, from the G-buffer sample of its
+ * source pixel (mtl_rtao_lo_src), 1 where that is not a world pixel that
+ * traces. rm_rtao_upsample then writes the render-size AO and light
+ * unchanged. No counts are taken. tests/check-ref-metal.sh pins its lines
+ * to rm_rtao_trace_lo's. The bindings are that kernel's without the
+ * counts (buffer 6) and the reduced-size AO (texture 6, the colour
+ * attachment here).
+ */
+fragment float4
+rm_fragment_rtao_lo_rs(rm_fs_varying in [[stage_in]],
+		constant rm_rtao_view &v [[buffer(0)]],
+		device const ushort *tile [[buffer(1)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *tmat [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]])
+{
+	const uint2 px = uint2(in.position.xy);
+	uint rays = 0, hits = 0;
+	float ao = 1.0f;
+
+	/* every pixel of the target is a traced pixel: the compute kernel's inside */
+	{
+		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),
+				mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
+
+		if (mat.read(sp).r == MTL_GB_MAT_WORLD)
+		{
+			const float d = depth.read(sp);
+			const float4 nn = normal.read(sp);
+
+			if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
+			{
+				const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
+				const float3 p = rm_rtao_position(v, sp, d);
+				const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
+
+				ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);
+			}
+		}
+	}
+
+	return float4(rint(ao * 255.0f) / 255.0f, 0.0f, 0.0f, 1.0f);
+}
