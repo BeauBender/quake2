@@ -281,14 +281,16 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 
 /* a reason's text; ao picks the AO's cvars for the scale and the view */
 static const char *
-rtg_stage_why_text(int ao, int why)
+rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 {
 	switch (why)
 	{
 		case RM_RTG_STAGE_WHY_DEVICE:
 			return "no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender)";
 		case RM_RTG_STAGE_WHY_SCALE:
-			return ao ? "r_rt_ao_scale's divisor is not 1, 2 or 3" : "r_rt_shadows_scale's divisor is not 1, 2 or 3";
+			/* the range is the rule's: 1 to MTL_RTAO_DIV_MAX */
+			snprintf(scale, slen, "r_rt_%s_scale's divisor is not 1 to %d", ao ? "ao" : "shadows", MTL_RTAO_DIV_MAX);
+			return scale;
 		case RM_RTG_STAGE_WHY_TEMPORAL:
 			return "r_rt_temporal accumulates in the compute pass";
 		case RM_RTG_STAGE_WHY_SHOW:
@@ -314,6 +316,8 @@ rtg_stage_why_text(int ao, int why)
 static int
 rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *buf, size_t len)
 {
+	char scale[64];
+
 	if (len == 0)
 	{
 		return 0;
@@ -333,7 +337,7 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *b
 	}
 
 	return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)", fx,
-			rtg_stage_why_text(ao, why)), buf, len);
+			rtg_stage_why_text(ao, why, scale, sizeof(scale))), buf, len);
 }
 
 int

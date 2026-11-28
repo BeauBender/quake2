@@ -28,6 +28,13 @@
 #include <string.h>
 
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
+#include "../../src/client/refresh/metal/common/mtl_shader_math.h"
+#include "../../src/client/refresh/metal/common/mtl_rtao_math.h"
+
+/* the effect scales' largest divisor as text: the scale reason's range must name it (review N3) */
+#define DIV_STR1(x) #x
+#define DIV_STR2(x) DIV_STR1(x)
+#define DIV_MAX_STR DIV_STR2(MTL_RTAO_DIV_MAX)
 
 static int checks, failures;
 
@@ -353,7 +360,7 @@ test_ao_format(void)
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE,
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender))"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
-		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_ao_scale's divisor is not 1, 2 or 3)"));
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_ao_scale's divisor is not 1 to " DIV_MAX_STR ")"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DENOISE,
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the AO's denoiser runs in the compute pass)"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL,
@@ -370,7 +377,7 @@ test_ao_format(void)
 		"ref_metal: rt ao: render stage (r_rt_stage 1): the queries in the lighting resolve"));
 	/* the shadows' line keeps its own scale and view */
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
-		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_scale's divisor is not 1, 2 or 3)"));
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_scale's divisor is not 1 to " DIV_MAX_STR ")"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_show is drawn from the compute pass)"));
 
@@ -419,7 +426,7 @@ test_format(void)
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE,
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender))"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
-		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_scale's divisor is not 1, 2 or 3)"));
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_scale's divisor is not 1 to " DIV_MAX_STR ")"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL,
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_temporal accumulates in the compute pass)"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
@@ -566,6 +573,22 @@ test_table(void)
 	CHECK(rm_rtg_cvar(i, &effect) && !strcmp(rm_rtg_cvar(i, &effect), "r_rt_stage") && (effect == 0));
 }
 
+/* review N3: the scale reason ends with the rule's range, 1 to MTL_RTAO_DIV_MAX, for both effects, and the
+ * divisor just past it is refused for that reason (so the text and the condition move together) */
+static void
+test_scale_text(void)
+{
+	char buf[256];
+	const char *tail = "divisor is not 1 to " DIV_MAX_STR ")";
+
+	CHECK(rm_rtg_stage_format(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE, 1, buf, sizeof(buf)) &&
+		(strstr(buf, tail) != NULL) && (strlen(strstr(buf, tail)) == strlen(tail)));
+	CHECK(rm_rtg_stage_ao_format(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE, 1, buf, sizeof(buf)) &&
+		(strstr(buf, tail) != NULL) && (strlen(strstr(buf, tail)) == strlen(tail)));
+	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX, 0, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	CHECK(is(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX + 1, 0, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+}
+
 int
 main(void)
 {
@@ -575,6 +598,7 @@ main(void)
 	test_taken();
 	test_closed();
 	test_format();
+	test_scale_text();
 	test_ao_default();
 	test_ao_render();
 	test_ao_fallbacks();
