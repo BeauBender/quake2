@@ -900,9 +900,9 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
  * ended here as the compute path ends it, and the frame's entity table
  * goes into its slot of the ring as rmb_rts_trace puts it; no dispatch.
  * Slice 4: the slot's counts zeroed as rmb_rts_trace zeroes them, for the
- * resolve's fragments to add to, and the frame's handler marks it done
- * (one command buffer a frame holds the resolve too); the resolve takes
- * the slot when it draws (rmb_rts_resolve_rs).
+ * resolve's fragments to add to; the resolve takes the slot when it
+ * draws, and the handler of the command buffer holding that draw marks it
+ * done (rmb_rts_resolve_rs, round 2).
  */
 static int
 rmb_rts_trace_rs(NSUInteger w, NSUInteger h, id<MTLTexture> surface)
@@ -919,7 +919,6 @@ rmb_rts_trace_rs(NSUInteger w, NSUInteger h, id<MTLTexture> surface)
 	rs_slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
 	memset((uint32_t *)counts.contents + rs_slot * RMB_RTS_COUNTS, 0, RMB_RTS_COUNTS * sizeof(uint32_t));
 	slot_pending[rs_slot] = 0;
-	rmb_rts_slot_done(cmd, rs_slot, fno);
 	view.gsurf = (surface && (surface.width == w) && (surface.height == h) &&
 		(surface.pixelFormat == MTLPixelFormatR32Uint)) ? 1u : 0u;
 	view.nents = (unsigned)nents;
@@ -978,10 +977,21 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 	/*
 	 * slice 4: the counts the fragments add, read as the compute path's; no
 	 * time: the resolve's encoder is the G-buffer back end's and draws the
-	 * stock product too, so a stage-boundary sample cannot bracket the queries
+	 * stock product too, so a stage-boundary sample cannot bracket the queries.
+	 * Round 2 (review N1): the frame's handler goes on the command buffer
+	 * that holds this draw, whose fragments make the adds, not on the one
+	 * the trace took at the raster's end (rmb_frame_cut may change it).
 	 */
-	rmb_rts_slot_take(rs_slot, rs_fno, 0, (unsigned long)depth.width, (unsigned long)depth.height, 1u,
-			(unsigned long)depth.width, (unsigned long)depth.height);
+	{
+		id<MTLCommandBuffer> rcmd = rmb_frame_cmd();
+
+		if (rcmd)
+		{
+			rmb_rts_slot_take(rs_slot, rs_fno, 0, (unsigned long)depth.width, (unsigned long)depth.height, 1u,
+					(unsigned long)depth.width, (unsigned long)depth.height);
+			rmb_rts_slot_done(rcmd, rs_slot, rs_fno);
+		}
+	}
 	return 1;
 }
 

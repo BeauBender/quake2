@@ -65,6 +65,8 @@ id<MTLTexture> rmb_frame_color(void);
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve);
 int rmb_frame_cut(void);
 id<MTLCommandBuffer> rmb_frame_compute(unsigned long *frame);
+/* TASK61 slice 4, round 2: the frame's command buffer now, the open pass kept (a draw's, for its completed handler) */
+id<MTLCommandBuffer> rmb_frame_cmd(void);
 /* __strong is part of the type: a caller's "__strong id<MTLBuffer> buf" passes &buf as is */
 void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 
