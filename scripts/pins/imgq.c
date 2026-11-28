@@ -196,9 +196,9 @@ static int iq_measure(const iq_frame_t *a, const iq_frame_t *b, const iq_frame_t
 				for (int c = 0; c < 5; c++) m[c] += g[k] * p[c];
 			}
 			double s = iq_ssim_px(m[0], m[1], m[2], m[3], m[4]);
-			size_t i = yc * w + x;
+			size_t ic = yc * w + x;
 			for (int k = 0; k <= nm; k++) {
-				if (k && !iq_marked(&masks[k - 1], i)) continue;
+				if (k && !iq_marked(&masks[k - 1], ic)) continue;
 				r[k].windows++; r[k].ssim += s;
 			}
 		}
@@ -350,7 +350,10 @@ static int iq_minus_main(int argc, char **argv)
 	return iq_write_tga(argv[4], &o) ? 0 : 1;
 }
 
-#ifndef IMGQ_NO_MAIN
+#ifdef IMGQ_NO_MAIN
+/* the test calls the modes directly; this keeps the compare mode referenced */
+int (*const iq_compare_entry)(int, char **) = iq_compare_main;
+#else
 int main(int argc, char **argv)
 {
 	if (argc >= 2 && !strcmp(argv[1], "--matmask")) return iq_matmask_main(argc, argv, 0);
