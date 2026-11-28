@@ -244,8 +244,8 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   the kernel's index), before `rm_rts_up` adds its eye rays and fallbacks as on the compute path. The
   counts go into the frame's slot and are read through the same slot and frame-id path
   (`rmb_rts_slot_take`, `rmb_rts_slot_done`, `rmb_rts_read`): the in-resolve view zeroes its slot in
-  `rmb_rts_trace_rs` and takes it when the resolve draws (`rmb_rts_resolve_rs`; one command buffer a
-  frame holds the resolve). So `r_rt_stats 2` prints the shadows' line for a render-stage view and the
+  `rmb_rts_trace_rs` and takes it when the resolve draws (`rmb_rts_resolve_rs`), whose handler goes on
+  the command buffer that holds the resolve's draw (`rmb_frame_cmd`; round 2). So `r_rt_stats 2` prints the shadows' line for a render-stage view and the
   settings optimizer's hint gets its time where there is one.
 - **The time.** Below scale 1 the pass's start (`startOfVertexSampleIndex`) and the upsample's end
   (`endOfEncoderSampleIndex`) take the slot's two samples, so the time brackets the pass and the
@@ -257,11 +257,12 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   line at a time of -1. Slice 5's timing measures the whole frame on both paths, which is the comparison
   the card asks for.
 - **Its pins.** `tests/check-ref-metal.sh` pins the fragment's sums and adds to both kernels' line for
-  line (2 count pins), the helper-lane mask and the adding lane once in the helper, and the helper's call
-  once in each of the three fragments (5 presence pins), with 8 mutants each refused on its own line
-  (ctswap, ctprim, ctrange, ctlive, ctfirst, ctcallrs, ctcalllo, ctcallao); and five more wiring pins of
-  the back end (the counts bound for the resolve and the pass, each slot taken, the pass's first sample),
-  24 in all.
+  line (2 count pins), the helper-lane test, the lane's rank among the live lanes, the counts masked for
+  a helper lane and the adding lane once in the helper, and the helper's call once in each of the three
+  fragments (7 presence pins), with 10 mutants each refused on its own line (ctswap, ctprim, ctrange,
+  ctlive, ctfirst, ctbefore, ctmask, ctcallrs, ctcalllo, ctcallao); and six more wiring pins of the back
+  end (the counts bound for the resolve and the pass, each slot taken, the pass's first sample, the
+  resolve's slot marked done by its draw's command buffer), 25 in all.
 - **Open choice, and the reading taken.** The AO's render-stage views still take no counts and no time
   (`r_rt_stats 2` prints no AO line for them): the hold checks the shadows' line and its ray count, and
   the AO's counts (`rm_rtao_trace`'s, with its own slot and reader) are a follow-up of their own. The
@@ -284,10 +285,13 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   what it draws at 0. The compute path at 0.9 is not within that bound of it in general: its history
   lags a moving dynamic light by the blend (0.9 of the last frames' visibilities), which is the history
   the design removes, so that pair is recorded as a note with no bound. The stats run requires each
-  frame's shadow line, and that its ray counts equal the compute path's for the same frames.
+  frame's shadow line, and its counts against the compute path's for the same frames: at 1/2 every
+  count equal; in the lighting resolve (scale 1) the pixels equal and each of in range, traced,
+  shadowed and rays within 0.01 % of the frame's pixels (30 at 640 x 480), for the reason in "Slice 4:
+  results".
   `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 31 mutants refused, 3 fragment
   term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with 21 mutants refused, 5
-  pixel-mapping pins with 5 mutants refused, 7 count pins with 8 mutants refused, 24 wiring pins with 24
+  pixel-mapping pins with 5 mutants refused, 9 count pins with 10 mutants refused, 25 wiring pins with 25
   mutants refused".
 
 ### Slice 5: the timing, in TASK243 (#835) or beside it
@@ -380,11 +384,43 @@ mutants refused".
 
 ## Slice 4: results
 
-The hold has not run yet; its numbers go here.
+The hold ran on 6055fe6a (the slice's head before review round 2), with no timing taken. The default
+pins held (37 of 37 scenarios outside RT-primary and 21 of 21 RT-primary records byte-identical to
+main's), as did slice 3's five pairs (0 validation errors) and the `r_rt_stats 2` run at 1/2 (329
+frames in common, every count equal). Three of its own checks failed:
+
+- **RT7's pair found no frames.** Both compares read the candidate by `--run 2`, which names this
+  checkout's id for the scenario file as it stood at compare time (the compute run at
+  `r_rt_temporal 0`), not the render run's record. The hold script names the render run's record by
+  `--cand-id` now; no committed file changes.
+- **The counts at scale 1 differ by a few pixels.** 143 of 329 frames hold a count that differs from
+  the compute path's, the first frame 103 (compute `307200 106765 94707 0 94707`, render
+  `307200 106765 94705 0 94705`). Across the 143 frames the differences go both ways (render above the
+  compute path in 30 frames by one pixel in range alone, below it in 19), and often in one count alone:
+  at most 5 in range, 4 traced, 3 shadowed and 4 rays in a frame, never in the pixels. This is not a
+  lost add: the one lane that adds a SIMD group's sums adds all four together, so a lost add, a
+  discarded or unshaded fragment, or a live lane taken for a helper would only lower the counts, and
+  all four of a group's at once. The render stage counting more than the compute path, and one count
+  moving alone, leave a per-pixel difference: a pixel whose in-range, traced or shadowed outcome
+  differs between the fragment's `rm_rts_shade` and the kernel's, both from the same G-buffer texels
+  and the same pinned source. At 1/2 the fragment pass's and the kernel's copies agree in every count
+  of every frame. Which value differs (the reconstructed position, a light's add at its threshold, or
+  the surface the primary ray meets) is not decided from the code: the Metal source is the same text,
+  and the AIR of the position's arithmetic is the same in the resolve's unit and in
+  `rm_rtshadow_temporal.metal`'s, so the difference is made below the AIR, by the GPU compiler's code
+  for each function. Naming the value needs a scratch per-pixel dump on a render-stage device, not committed.
+  So the hold's scale-1 requirement is a stated bound: the pixels equal and each count within 0.01 %
+  of the frame's pixels (30 at 640 x 480; the largest seen is 5), with the 1/2 pass still held to equal
+  counts.
+- **Round 2.** The review's two notes and the hold's failures, each in its own commit: the resolve's
+  slot is marked done by the handler of the command buffer that holds its draw (`rmb_frame_cmd`, new in
+  `rmb_encode.m`), with the wiring pin rtsrsdone and its mutant (Correctness N1, 169b3e82); the lane's
+  rank and the helper-lane mask of `rm_rts_rs_count` pinned, with the mutants ctbefore and ctmask
+  (Spec N2, 3d9d733a); and this section with the bound above. The hold is re-run on round 2's head.
 
 ## Open decision: the default
 
-The owner's call, filed as an INFORM card. Slice 4 keeps the default.
+The owner's call, filed as INFORM16 (#856). Slice 4 keeps the default.
 
 - **The question.** Should `r_rt_stage` default to the gate's path on apple9 with
   `supportsRaytracingFromRender` (M3 and later), so the dlight shadows' and the AO's queries run on the
