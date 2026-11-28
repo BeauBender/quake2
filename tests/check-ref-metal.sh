@@ -1183,7 +1183,7 @@ elif ! ao_alike "$ao_f" "$rm_dir/rm_rtao.metal"; then
 	bad "rm_rtao_rs.metal: rm_rtao_rs_light's rays are not rm_rtao_trace's, line for line (or not there once)"
 else
 	rs_pins=$((rs_pins + 2))
-	for rsk in rsadds rsvis aoocc aodir; do
+	for rsk in rsadds rsvis aoocc aodir round8 u16 bias rays factor below1; do
 		case $rsk in
 			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
 			rsvis) rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
@@ -1192,6 +1192,13 @@ else
 				rs_to='occ[k] = mtl_rtao_occlusion(t > 0.0f, t, v.range);' ;;
 			aodir) rs_from='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, u, w);'
 				rs_to='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, w, u);' ;;
+			round8) rs_from='ao = rint(ao * 255.0f) / 255.0f;'; rs_to='ao = ao;' ;;
+			u16) rs_from='l.r = rm_rtao_rs_u16(l.r);'; rs_to='l.r = l.r;' ;;
+			bias) rs_from='const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);'
+				rs_to='const float3 o = p;' ;;
+			rays) rs_from='if (v.rays >= 2u)'; rs_to='if (v.rays >= 1u)' ;;
+			factor) rs_from='mtl_rtao_factor(ao, v.floor_)'; rs_to='ao' ;;
+			below1) rs_from='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))'; rs_to='if (mtl_rtp_above_half(nn.a))' ;;
 		esac
 		rs_n=$(grep -cF "$rs_from" "$ao_f")
 		if [ "$rs_n" != 1 ]; then
@@ -1209,7 +1216,7 @@ else
 			rs_mut=$((rs_mut + 1))
 		fi
 	done
-	[ "$rs_mut" -eq 6 ] || bad "the fragment term pins refused $rs_mut of their 6 mutants"
+	[ "$rs_mut" -eq 12 ] || bad "the fragment term pins refused $rs_mut of their 12 mutants"
 fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
