@@ -24,6 +24,7 @@
  * =======================================================================
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -119,12 +120,12 @@ rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len)
 		return 0;
 	}
 
-	/* the decision stays three-way for TASK25, whose render-stage code is not built yet: until it
-	   lands the scenes run the compute passes there too, so the line names that path */
+	/* the decision stays three-way for TASK25 (TASK61): the compute passes run there too by default, and
+	   r_rt_stage 1 moves the shadows' queries into the resolve, so the line names the default's path */
 	if (g->path == RM_RTG_RENDER)
 	{
 		return rtg_put(snprintf(buf, len,
-				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available, not yet built)",
+				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows)",
 				g->family), buf, len);
 	}
 
@@ -171,6 +172,82 @@ rm_rtg_scales_format(const rm_rtg_t *g, char *buf, size_t len)
 	}
 
 	return rtg_put(snprintf(buf, len, "ref_metal: ray tracing: none on this device: the effect scales do nothing"),
+			buf, len);
+}
+
+int
+rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
+{
+	int w = RM_RTG_STAGE_WHY_OK;
+
+	/* a value that is not finite is 0 (a NaN compares false): not asked */
+	if (!(asked >= 1.0f) || !isfinite(asked))
+	{
+		w = RM_RTG_STAGE_WHY_OFF;
+	}
+	else if (path != RM_RTG_RENDER)
+	{
+		w = RM_RTG_STAGE_WHY_DEVICE;
+	}
+	else if (div != 1)
+	{
+		w = RM_RTG_STAGE_WHY_SCALE;
+	}
+	else if (acc)
+	{
+		w = RM_RTG_STAGE_WHY_TEMPORAL;
+	}
+	else if (show)
+	{
+		w = RM_RTG_STAGE_WHY_SHOW;
+	}
+
+	if (why)
+	{
+		*why = w;
+	}
+
+	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
+}
+
+static const char *
+rtg_stage_why_text(int why)
+{
+	switch (why)
+	{
+		case RM_RTG_STAGE_WHY_DEVICE:
+			return "no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender)";
+		case RM_RTG_STAGE_WHY_SCALE:
+			return "r_rt_shadows_scale below 1 traces in the compute pass";
+		case RM_RTG_STAGE_WHY_TEMPORAL:
+			return "r_rt_temporal accumulates in the compute pass";
+		case RM_RTG_STAGE_WHY_SHOW:
+			return "r_rt_shadows_show is drawn from the compute pass";
+		default:
+			return "";
+	}
+}
+
+int
+rm_rtg_stage_format(int stage, int why, char *buf, size_t len)
+{
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	if ((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK))
+	{
+		return rtg_put(snprintf(buf, len, "ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve"),
+				buf, len);
+	}
+
+	if (why == RM_RTG_STAGE_WHY_OFF)
+	{
+		return rtg_put(snprintf(buf, len, "ref_metal: rt shadows: compute dispatch (r_rt_stage 0)"), buf, len);
+	}
+
+	return rtg_put(snprintf(buf, len, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: %s)", rtg_stage_why_text(why)),
 			buf, len);
 }
 
@@ -235,6 +312,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_shadows_scale",
 	/* the shadows' development view: drawn only while the shadow pass runs (RM_RTS_Show) */
 	"r_rt_shadows_show",
+	/* TASK61 slice 1: where the shadows' queries run (the compute dispatch, or the resolve on a render-stage
+	   device), a setting: it traces no ray of its own, and does nothing while the shadows are off */
+	"r_rt_stage",
 	/* the structures' report: draws nothing, and without ray tracing builds nothing and says so once */
 	"r_rt_stats",
 	/* RT4's sun and sky shadow (TASK56): a ray each pixel toward the sun */

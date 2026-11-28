@@ -73,6 +73,41 @@ rm_rtg_t rm_rtg_decide(unsigned families, int raytracing, int raytracing_render)
 /* 1 when the path traces rays (the scenes' device flag), 0 for none. */
 int rm_rtg_traces(const rm_rtg_t *g);
 
+/*
+ * TASK61 slice 1: where a view's dlight-shadow queries run. The
+ * development cvar r_rt_stage (asked; default 0) asks for the render
+ * stage: the queries in the lighting resolve's fragment shader, at the
+ * resolve's size, in place of the compute dispatch before it. They run
+ * there (RM_RTG_STAGE_RENDER, why RM_RTG_STAGE_WHY_OK) only when asked is
+ * 1 or more, the gate's path is RM_RTG_RENDER, the shadows trace at the
+ * render size (div, mtl_rtup_div of r_rt_shadows_scale, is 1), RT7 does
+ * not accumulate the view (acc 0) and no development view is shown (show
+ * 0); else in the compute dispatch (RM_RTG_STAGE_COMPUTE), the first of
+ * those that fails in *why (which may be NULL), in that order. A value of
+ * asked that is not finite is 0.
+ */
+#define RM_RTG_STAGE_COMPUTE 0
+#define RM_RTG_STAGE_RENDER  1
+
+#define RM_RTG_STAGE_WHY_OK       0
+#define RM_RTG_STAGE_WHY_OFF      1   /* r_rt_stage below 1 (the default) */
+#define RM_RTG_STAGE_WHY_DEVICE   2   /* the gate's path is not render-stage */
+#define RM_RTG_STAGE_WHY_SCALE    3   /* r_rt_shadows_scale below 1: the compute pass's traced size */
+#define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the view: its history is the compute pass's */
+#define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
+
+int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why);
+
+/*
+ * The line printed when a view's stage or its reason changes from the
+ * last view's (never at start-up with r_rt_stage 0):
+ *   ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve
+ *   ref_metal: rt shadows: compute dispatch (r_rt_stage 0)
+ *   ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)
+ * 1 when it fits, else 0 and buf empty (len 0: 0).
+ */
+int rm_rtg_stage_format(int stage, int why, char *buf, size_t len);
+
 /* The text of a reason, "" for RM_RTG_WHY_OK and for an unknown one. */
 const char *rm_rtg_why_text(int why);
 
