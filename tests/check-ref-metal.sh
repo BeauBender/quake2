@@ -1084,7 +1084,58 @@ if [ -n "$rst" ]; then
 	done
 	[ "$rst_mutants" -eq 8 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 8 stage mutants"
 fi
-seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused"
+# Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
+# rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
+# from the packed words to the end of the lights' loop, whitespace squeezed and comments dropped, once in
+# each function. Mutants of the fragment's copy it must refuse, each on its own line, each target once in
+# its file: the add's test (rsadds) and the visibility dropped from the add (rsvis).
+rs_term() { # <file> <function> <out>: the term's lines of the function into out; 0 when there is exactly one
+	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { b = 0 }
+		b && !t && index($0, "const uint pidx = mtl_rts_pack_idx(") { t = 1; n++; f = 0; d = 0; o = 0 }
+		t {
+			print
+			if (index($0, "for (")) f = 1
+			if (f) { d += gsub(/\{/, "{"); d -= gsub(/\}/, "}"); if (d > 0) o = 1; if (o && (d == 0)) t = 0 }
+		}
+		END { exit !((n == 1) && !t) }' "$1" > "$3.raw" || return 1
+	sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' "$3.raw" | grep -vE '^$|^/?\*' > "$3"
+	[ -s "$3" ] && grep -qxF 'for (uint i = 0; i < s.nl; i++)' "$3"
+}
+rs_alike() { # <rm_rtshadow_rs.metal> <rm_rtshadow.metal>: 0 when the fragment's term is rm_rts_finish's
+	rs_term "$1" rm_fragment_resolve_rts_rs "${tmp:?}/rs-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs-fin" &&
+		cmp -s "${tmp:?}/rs-frag" "${tmp:?}/rs-fin"
+}
+rs_pins=0 rs_mut=0
+rs_f=$rm_dir/rm_rtshadow_rs.metal
+if ! rs_alike "$rs_f" "$rm_dir/rm_rtshadow.metal"; then
+	[ -f "${tmp:?}/rs-frag" ] && [ -f "${tmp:?}/rs-fin" ] && diff "${tmp:?}/rs-fin" "${tmp:?}/rs-frag" || :
+	bad "rm_rtshadow_rs.metal: rm_fragment_resolve_rts_rs's term is not rm_rts_finish's, line for line (or not there once)"
+else
+	rs_pins=1
+	for rsk in rsadds rsvis; do
+		case $rsk in
+			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
+			rsvis) rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
+				rs_to='t += s.adds[i] * lights[i].color.rgb;' ;;
+		esac
+		rs_n=$(grep -cF "$rs_from" "$rs_f")
+		if [ "$rs_n" != 1 ]; then
+			bad "the fragment term mutant ($rsk)'s target is in rm_rtshadow_rs.metal $rs_n times, not once"
+			continue
+		fi
+		awk -v f="$rs_from" -v t="$rs_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+			"$rs_f" > "${tmp:?}/rs-mut.metal"
+		if cmp -s "$rs_f" "${tmp:?}/rs-mut.metal"; then
+			bad "the fragment term mutant ($rsk) changed nothing"
+		elif rs_alike "${tmp:?}/rs-mut.metal" "$rm_dir/rm_rtshadow.metal"; then
+			bad "the fragment term pin passes the mutant ($rsk)"
+		else
+			rs_mut=$((rs_mut + 1))
+		fi
+	done
+	[ "$rs_mut" -eq 2 ] || bad "the fragment term pin refused $rs_mut of its 2 mutants"
+fi
+seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pin with $rs_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
