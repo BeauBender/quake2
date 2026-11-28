@@ -27,7 +27,7 @@
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   fourteen one-line changes to a copy of supervise.c, each built
+#   mutants   sixteen one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -315,15 +315,23 @@ mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its c
 # whose stop's TERM ended every member before its CONT is said (the CI
 # runner's t_lock_stop line)
 mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
-	's/if (len != 0 \&\& kp.kp_proc.p_stat != SZOMB)/if (len != 0)/'
+	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
 # Round 8 (review round 7, I1): the other side, a refusal from a group
 # that still runs excused. eperm-live refuses both: every EPERM excused,
-# and sv_zombies taken as true at once. The first leaves sv_zombies
+# and sv_zombies taken as true at once. The first leaves sv_recheck
 # uncalled, so it is built with -Wno-unused-function.
 mutant eperm-excused eperm-live "a refused signal to a group that runs was not said" \
-	's/if (e != EPERM || !sv_zombies())/if (e != EPERM)/' -Wno-unused-function
+	's/if (e != EPERM || !sv_recheck(desc, sizeof(desc)))/if (e != EPERM)/' -Wno-unused-function
 mutant zombies-true eperm-live "a refused signal to a group that runs was not said" \
-	'/^sv_zombies(void)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
+	'/^sv_zombies(char \*desc, size_t size)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
+# Round 10 (the CI runner's t_lock_stop again): every member taken as
+# exiting (P_WEXIT), which eperm-live refuses as it does the two above;
+# and the re-check's bound cut to its first read, which eperm-exiting
+# refuses: the member that exits in the hold is read too late.
+mutant wexit-live eperm-live "a refused signal to a group that runs was not said" \
+	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 1;/' -Wno-unused-parameter
+mutant recheck-once eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
+	's/^	long long end = sv_now() + SV_RECHECK_MS;$/	long long end = sv_now();/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
