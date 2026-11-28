@@ -882,6 +882,9 @@ struct rm_rtt_view
 	uint seq;
 };
 
+/* TASK61 slice 1: rm_rtshadow_rs.metal's unit takes the trace's copy above and none of the kernels below */
+#ifndef RM_RTS_RS_TU
+
 #ifndef RM_RTS_LO_TU
 
 /*
@@ -1451,5 +1454,7 @@ rm_rts_up(depth2d<float, access::read> depth [[texture(0)]],
 }
 
 #endif /* RM_RTS_LO_TU */
+
+#endif /* RM_RTS_RS_TU */
 
 #endif /* RM_RTS_TEMPORAL_TU */

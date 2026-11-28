@@ -336,6 +336,17 @@ int rmb_rts_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
  */
 void rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *lights, int n);
 
+/*
+ * TASK61 slice 1: render not 0 asks the next traced view to run its
+ * queries in the lighting resolve (rm_rtshadow_rs.metal) in place of the
+ * compute dispatch: RM_RTS_View calls it with rm_rtg_stage's answer after
+ * rmb_rts_set_view and rmb_rts_temporal, each view. The trace takes it
+ * only at divisor 1 without RT7 and where the resolve's pipeline can be
+ * made (a failure is said once and latched until the pass is closed); else
+ * the compute dispatch runs. Such a view takes no counts and no time.
+ */
+void rmb_rts_set_stage(int render);
+
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rts_stats(rm_rts_stats_t *s, int cap);
 
