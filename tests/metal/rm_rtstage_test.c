@@ -1,6 +1,7 @@
 /*
  * The host test of where the dlight shadows' queries run (TASK61 slice 1):
- * rm_rtg_stage and rm_rtg_stage_format of rm_rtgate.c (header/rm_rtgate.h).
+ * rm_rtg_stage, rm_rtg_stage_taken and rm_rtg_stage_format of rm_rtgate.c
+ * (header/rm_rtgate.h).
  * Built and run by tests/check-ref-metal.sh with the system compiler, ASAN
  * and UBSAN where they exist, with rm_rtfx.c for the gate's table; no
  * Metal, no SDL, no game data. The check also builds it over scratch
@@ -121,6 +122,48 @@ test_fallbacks(void)
 	CHECK(is(1.0f, RM_RTG_RENDER, 1, 1, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
 }
 
+/* the back end's answer: the render stage only when it took it; a refusal is the compute dispatch, why PIPE */
+static int
+taken_is(int stage, int why_in, int ready, int want, int why_want)
+{
+	int w = why_in;
+
+	return (rm_rtg_stage_taken(stage, ready, &w) == want) && (w == why_want);
+}
+
+static void
+test_taken(void)
+{
+	static const int whys[] = { RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_WHY_DEVICE, RM_RTG_STAGE_WHY_SCALE,
+		RM_RTG_STAGE_WHY_TEMPORAL, RM_RTG_STAGE_WHY_SHOW };
+	int i, r;
+
+	/* asked and taken */
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+	/* asked and not taken: the compute dispatch, with the back end's reason */
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
+	/* not asked: the compute dispatch with the rule's reason, whatever the back end says */
+	for (i = 0; i < 5; i++)
+		for (r = 0; r <= 1; r++)
+		{
+			CHECK(taken_is(RM_RTG_STAGE_COMPUTE, whys[i], r, RM_RTG_STAGE_COMPUTE, whys[i]));
+		}
+	/* why may be NULL */
+	CHECK(rm_rtg_stage_taken(RM_RTG_STAGE_RENDER, 1, NULL) == RM_RTG_STAGE_RENDER);
+	CHECK(rm_rtg_stage_taken(RM_RTG_STAGE_RENDER, 0, NULL) == RM_RTG_STAGE_COMPUTE);
+	CHECK(rm_rtg_stage_taken(RM_RTG_STAGE_COMPUTE, 1, NULL) == RM_RTG_STAGE_COMPUTE);
+	/* a refused render stage prints a compute line with the back end's reason, never the render line */
+	{
+		char line[256];
+		int w = RM_RTG_STAGE_WHY_OK;
+		const int s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, 0, &w), 0, &w);
+
+		CHECK(rm_rtg_stage_format(s, w, line, sizeof(line)) &&
+			!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; "
+				"the reason is on stderr)"));
+	}
+}
+
 static int
 fmt_is(int stage, int why, const char *want)
 {
@@ -145,6 +188,11 @@ test_format(void)
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_temporal accumulates in the compute pass)"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_show is drawn from the compute pass)"));
+	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE,
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; the reason is on stderr)"));
+	/* the render line only for the render stage: a render answer with a reason is not one */
+	CHECK(!fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_PIPE,
+		"ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve"));
 
 	/* every pair the rule returns has its line */
 	{
@@ -189,6 +237,7 @@ main(void)
 	test_default();
 	test_render();
 	test_fallbacks();
+	test_taken();
 	test_format();
 	test_table();
 

@@ -95,12 +95,25 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_SCALE    3   /* r_rt_shadows_scale below 1: the compute pass's traced size */
 #define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the view: its history is the compute pass's */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
+#define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
 
 int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why);
 
 /*
+ * The stage the back end took: stage is rm_rtg_stage's answer and ready
+ * the back end's (rmb_rts_set_stage: 1 when it runs the render stage, its
+ * resolve's pipeline made). RM_RTG_STAGE_RENDER only when both say so;
+ * when the rule asked for it and the back end did not take it, the
+ * compute dispatch with *why (which may be NULL) RM_RTG_STAGE_WHY_PIPE;
+ * else stage, with *why left as it is. The view's line is made from this
+ * answer, so it says what ran, not what was asked.
+ */
+int rm_rtg_stage_taken(int stage, int ready, int *why);
+
+/*
  * The line printed when a view's stage or its reason changes from the
- * last view's (never at start-up with r_rt_stage 0):
+ * last view's (never at start-up with r_rt_stage 0), from
+ * rm_rtg_stage_taken's answer:
  *   ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve
  *   ref_metal: rt shadows: compute dispatch (r_rt_stage 0)
  *   ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)
