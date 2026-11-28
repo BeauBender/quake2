@@ -1586,12 +1586,14 @@ is.
   `r_rt_shadows_scale` is `1`, `r_rt_temporal` does not accumulate the
   shadows (`0`) and `r_rt_shadows_show` is `0`; otherwise the compute
   pass runs as before. Both paths draw the same picture (the card's pins
-  compare them within 0.005). A view on the render stage takes no counts
+  compare them within 0.005; TASK61's runbook,
+  `docs/runbook/TASK61.md`, records the comparison). A view on the render stage takes no counts
   or times, so `r_rt_stats 2` prints no shadow line for it. The renderer
   says which path a view takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`,
   or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`
-  with the condition that sent it there, and
+  with the condition that sent it there (or that the render-stage
+  resolve could not be made, whose reason goes to stderr), and
   `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
   back. A value that is not a finite number counts as `0`. Not saved;
   applies from the next frame. The ambient occlusion and option E's

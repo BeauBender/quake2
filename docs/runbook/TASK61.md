@@ -38,8 +38,10 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
 - **What.** `rm_rtg_stage` (`rm_rtgate.c`): the render stage only with `r_rt_stage` 1 or more, the
   gate's `RM_RTG_RENDER`, `r_rt_shadows_scale` 1 (divisor 1), no RT7 accumulation of the view and no
   `r_rt_shadows_show`; the compute dispatch otherwise, and always at the default. `RM_RTS_View` asks
-  it after `rmb_rts_temporal` (whose answer is the accumulation) and says the path in one line when
-  it changes. `rmb_rts_trace` then ends the raster and dispatches nothing; `rmb_rts_resolve` binds
+  it after `rmb_rts_temporal` (whose answer is the accumulation), gives its answer to
+  `rmb_rts_set_stage`, which takes the render stage only with the resolve's pipeline made, and says
+  the path the back end took in one line when it changes (`rm_rtg_stage_taken`: a refusal is a
+  compute line with the back end's reason, `RM_RTG_STAGE_WHY_PIPE`, never the render-stage line). `rmb_rts_trace` then ends the raster and dispatches nothing; `rmb_rts_resolve` binds
   `rm_fragment_resolve_rts_rs` (`rm_rtshadow_rs.metal`, a unit of its own: `rm_rts_shade` in the
   fragment, the term made as `rm_rts_finish` makes it and rounded to half precision as the compute
   path's RGBA16Float term is) with the frame's scene bound for the fragment stage
@@ -54,12 +56,16 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   `tests/check-ref-metal.sh`, `doc/040_cvarlist.md`.
 - **Acceptance subset.** Criterion 1 for the dlight shadows (`rt-shadows`, `rt-shadows-entities`, both
   `r_rt_temporal 0`) at scale 1; the shadows' half of criterion 2 under A. The rule is host-tested
-  (`tests/metal/rm_rtstage_test.c`) with five mutants in `tests/check-ref-metal.sh`, each refused on
-  its own line, each target once in `rm_rtgate.c`.
-- **Hold.** Build; `tests/check-ref-metal.sh` (its line holds "shadows' stage ... 5 mutants refused");
+  (`tests/metal/rm_rtstage_test.c`) with eight mutants in `tests/check-ref-metal.sh` (five of the
+  rule, three of the back end's answer), each refused on its own line, each target once in
+  `rm_rtgate.c`. The fragment's term loop is pinned line for line to `rm_rts_finish`'s, with two
+  mutants of the fragment's copy, each refused on its own line.
+- **Hold.** Build; `tests/check-ref-metal.sh` (its line holds "shadows' stage ... 8 mutants refused,
+  1 fragment term pin with 2 mutants refused");
   every pin byte-identical to main at the default (37 outside RT-primary, 21 RT-primary); the two
   shadow scenarios recorded with `r_metalfx 0`, `r_rt_shadows_scale 1`, `r_rt_temporal 0`, once at
-  `r_rt_stage 0` and once at `r_rt_stage 1`, the second's `engine.log` holding the render-stage line,
+  `r_rt_stage 0` and once at `r_rt_stage 1`, the second's `engine.log` holding the render-stage line
+  and neither a `no render-stage resolve` line nor a fallback reason,
   compared with `scripts/pins.sh compare --threshold 0.005`; a third record of the render stage under
   the Metal validation layer (`MTL_DEBUG_LAYER=1`) with no validation error in its log.
 - **Choices left open by the design, and the reading taken.** A view on the render stage takes no
@@ -120,4 +126,27 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
 
 ## Slice 1: results
 
-The hold's results are recorded here when it has run.
+The hold ran on d3168db9 (the slice's head before review round 2), on main ecbb4ad0 as its base, with
+no timing taken:
+
+- **Builds and checks.** `make ref_metal` and `make` exit 0. `tests/check-ref-metal.sh` passed, its
+  segment reading "shadows' stage 92 checks, 0 failed, 5 mutants refused"; `tests/check-ios.sh`,
+  `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and `tests/check-doc-links.sh` passed.
+- **The default.** All 58 records byte-identical to main's: 37 of 37 scenarios outside RT-primary
+  (stock 20 of 20, the RT2 and Enhanced `rt-*` 15 of 15, Retro 2 of 2) and 21 of 21 RT-primary
+  records. `r_rt_stage` 0 changes no frame.
+- **The two paths.** `rt-shadows` and `rt-shadows-entities` at configuration C (`r_metalfx 0`,
+  `r_rt_shadows_scale 1`, `r_rt_temporal 0`): the render stage against the compute dispatch,
+  `frames=23 failed=0 worst=8e-06` for each, against the 0.005 threshold. Each `r_rt_stage 0` record
+  was byte-identical to the branch's default record of its scenario.
+- **The validation layer.** Each scenario's render stage recorded again under `MTL_DEBUG_LAYER=1`:
+  the layer was on (its engine.log says "Metal API Validation Enabled"), the record completed with no
+  validation error, and it compared at `worst=8e-06` again.
+
+Review round 2 found that on d3168db9 the render-stage line came from the rule, not the back end, so
+that run's render-stage line alone did not prove the fragment path ran (a refused pipeline would have
+compared compute against compute). Its nonzero worst difference fits the render stage having run,
+since the compute path's records repeat byte for byte. Round 2 makes the line say what the back end
+took, pins the fragment's term to `rm_rts_finish`'s and adds the mutants above. The hold is re-run on
+round 2's head, and that run also requires the render stage's engine.log to hold no
+`no render-stage resolve` line and no fallback reason; it covers the new commits.
