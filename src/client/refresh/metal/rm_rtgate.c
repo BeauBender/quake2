@@ -349,6 +349,12 @@ rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 }
 
 int
+rm_rtg_stage_key(int stage, int why, unsigned div)
+{
+	return stage * 16 + why + (((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)) ? 256 : 0);
+}
+
+int
 rm_rtg_stage_in_resolve(int stage, unsigned div)
 {
 	return (stage == RM_RTG_STAGE_RENDER) && (div == 1);

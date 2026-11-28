@@ -168,10 +168,12 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   rule "the shadows' compute resolve" unless the shadows are in the lighting resolve
   (`rm_rtg_stage_in_resolve`: the render stage at divisor 1, from `RM_RTS_Stage` and the new
   `RM_RTS_StageDiv`), and joins only such a resolve. The render line says where the queries ran
-  (`... the queries in a fragment pass at the effect size` above divisor 1) and is said again when a
-  view's divisor goes above 1 or back. Host cases first (red: 25 of 4122 checks failed on the
-  scaffolding, 8c1d22e1), then green; eight more mutants of the rule (scaleold, scalezero, sundiv,
-  rtsdiv, passwhy, passline, inresdiv, inresstage), 25 in all, each refused on its own line.
+  (`... the queries in a fragment pass at the effect size` above divisor 1) and is said again when the
+  render line's divisor goes above 1 or back (`rm_rtg_stage_key`, whose default key is the same at
+  every divisor, so `r_rt_stage 0` still says nothing at start-up with `r_rt_ao_scale` at its default
+  0.5). Host cases first (red: 25 of 4122 checks failed on the scaffolding, 8c1d22e1), then green;
+  ten more mutants of the rule (scaleold, scalezero, sundiv, rtsdiv, passwhy, passline, inresdiv,
+  inresstage, keydrop, keydiv), 27 in all, each refused on its own line.
 - **The passes.** `rm_fragment_rts_lo_rs` (`rm_rtshadow_rs.metal`) returns the packed words
   `rm_rts_trace_lo` writes into an RG32Uint colour attachment over `t_out_lo`;
   `rm_fragment_rtao_lo_rs` (`rm_rtao_rs.metal`) returns the 8-bit AO `rm_rtao_trace_lo` writes into an
@@ -198,7 +200,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
 - **Hold.** As slice 2's, with slice 2's two scale-1 pairs kept, and three pairs at E (`r_metalfx 0`,
   `r_rt_temporal 0`): `rt-shadows-half` (`r_rt_shadows_scale 0.5`), the AO at `r_rt_ao_scale 0.5`, and
   both effects at 1/2; each render-stage run's engine.log holds the fragment-pass line of each effect
-  it traces and no fallback; `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 25
+  it traces and no fallback; `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 27
   mutants refused, 3 fragment term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with
   21 mutants refused, 17 wiring pins with 17 mutants refused".
 

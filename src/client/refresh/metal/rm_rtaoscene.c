@@ -322,12 +322,12 @@ RM_RTAO_View(const rm_view_t *view)
 		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts_rs);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 
-		/* slice 3: and when the view's divisor goes above 1 or back: the render line says where the queries ran */
-		if (stage * 16 + why + ((div > 1) ? 256 : 0) != ao_stage_said)
+		/* slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the queries ran */
+		if (rm_rtg_stage_key(stage, why, (unsigned)div) != ao_stage_said)
 		{
 			char line[RM_STATS_LINE];
 
-			ao_stage_said = stage * 16 + why + ((div > 1) ? 256 : 0);
+			ao_stage_said = rm_rtg_stage_key(stage, why, (unsigned)div);
 
 			if (rm_rtg_stage_ao_format(stage, why, (unsigned)div, line, sizeof(line)))
 			{

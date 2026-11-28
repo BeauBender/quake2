@@ -85,7 +85,7 @@
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
 #     tests/metal/rm_rtstage_test.c, where the dlight shadows' and the AO's
 #     queries run (rm_rtg_stage, rm_rtg_stage_ao and rm_rtg_stage_taken of
-#     rm_rtgate.c, TASK61 slices 1 to 3; twenty-five scratch mutants it must
+#     rm_rtgate.c, TASK61 slices 1 to 3; twenty-seven scratch mutants it must
 #     fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
@@ -1036,10 +1036,11 @@ seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 # request (aoaskdrop), the device (aopathdrop), the scale (aoscaledrop) in its call of the shadows' rule;
 # the AO's denoiser (dndrop), RT7 (aoaccdrop), r_rt_ao_show (aoshowdrop), the sun (sundrop) and the
 # shadows' compute resolve (rtsdrop). Slice 3 (option E): below scale 1 the render stage is the stage's own
-# pass at the effect size, so the scale condition refuses only a divisor outside 1 to 3, and eight more
+# pass at the effect size, so the scale condition refuses only a divisor outside 1 to 3, and ten more
 # mutants: the old condition (scaleold), its lower bound (scalezero), the AO's sun and shadows conditions
 # held at every divisor (sundiv, rtsdiv), the pass's own reason (passwhy), the pass's render line
-# (passline) and rm_rtg_stage_in_resolve's divisor and stage (inresdiv, inresstage).
+# (passline), rm_rtg_stage_in_resolve's divisor and stage (inresdiv, inresstage) and the line's key
+# (keydrop, keydiv: rm_rtg_stage_key).
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1058,7 +1059,7 @@ if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
 	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop closedwhy \
 		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop \
-		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage; do
+		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
@@ -1093,6 +1094,11 @@ if [ -n "$rst" ]; then
 				rst_to='return (stage == RM_RTG_STAGE_RENDER) && (div >= 1);' ;;
 			inresstage) rst_from='return (stage == RM_RTG_STAGE_RENDER) && (div == 1);'
 				rst_to='return (stage != RM_RTG_STAGE_NONE) && (div == 1);' ;;
+			# the line's key counting the divisor on every line, so the default speaks at start-up
+			# (keydrop), or on none (keydiv)
+			keydrop) rst_from='(stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)'
+				rst_to='(div > 1)' ;;
+			keydiv) rst_from='&& (div > 1)) ? 256 : 0);'; rst_to='&& (div > 99)) ? 256 : 0);' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1120,7 +1126,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 25 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 25 stage mutants"
+	[ "$rst_mutants" -eq 27 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 27 stage mutants"
 fi
 # Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
 # rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:

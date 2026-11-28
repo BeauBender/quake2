@@ -534,12 +534,12 @@ RM_RTS_View(const rm_view_t *view)
 		rts_stage_view = stage;
 		rts_stage_div = div;
 
-		/* slice 3: and when the view's divisor goes above 1 or back: the render line says where the queries ran */
-		if (stage * 16 + why + ((div > 1) ? 256 : 0) != rts_stage_said)
+		/* slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the queries ran */
+		if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)
 		{
 			char line[RM_STATS_LINE];
 
-			rts_stage_said = stage * 16 + why + ((div > 1) ? 256 : 0);
+			rts_stage_said = rm_rtg_stage_key(stage, why, (unsigned)div);
 
 			if (rm_rtg_stage_format(stage, why, div, line, sizeof(line)))
 			{

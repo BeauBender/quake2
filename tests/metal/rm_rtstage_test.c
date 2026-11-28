@@ -489,6 +489,37 @@ test_pass_line(void)
 }
 
 /*
+ * Slice 3: a view's line is said again when its key changes. The default's
+ * key is the same at every divisor, so r_rt_stage 0 says nothing at
+ * start-up whatever the scales (keydrop's line: r_rt_ao_scale defaults to
+ * 0.5); the render line's key changes with the divisor above 1 (keydiv's),
+ * and each reason's is the same at every divisor.
+ */
+static void
+test_key(void)
+{
+	const int dflt = RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF;
+	unsigned d;
+
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 2) == dflt);
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 3) == dflt);
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1) == dflt);
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 2) !=
+		rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1));
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 2) ==
+		rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 3));
+	CHECK(rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1) != dflt);
+
+	for (d = 0; d <= 4; d++)
+	{
+		CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PASS, d) ==
+			rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PASS, 1));
+		CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL, d) !=
+			rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW, d));
+	}
+}
+
+/*
  * Slice 3: the shadows' queries are in the lighting resolve only on the
  * render stage at divisor 1 (rm_rtg_stage_in_resolve): below it their pass
  * feeds the stock upsample and the compute path's resolve draws them,
@@ -550,6 +581,7 @@ main(void)
 	test_ao_format();
 	test_ao_light_unreplaced();
 	test_pass_line();
+	test_key();
 	test_in_resolve();
 	test_table();
 

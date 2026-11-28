@@ -174,6 +174,15 @@ int rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len)
 int rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len);
 
 /*
+ * TASK61 slice 3: the key a view's line is said again by when it changes
+ * (each scene keeps the last view's): stage * 16 + why, and 256 more for
+ * the render line at a divisor above 1, the one line the divisor changes.
+ * The default's key, RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF, is
+ * the same at every divisor, so the default says nothing at start-up.
+ */
+int rm_rtg_stage_key(int stage, int why, unsigned div);
+
+/*
  * TASK61 slice 3: 1 when a view's shadows, at stage (RM_RTS_Stage) and
  * divisor div, run their queries in the lighting resolve: the render stage
  * at divisor 1. Below it their pass at the effect size feeds the stock
