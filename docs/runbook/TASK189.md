@@ -193,7 +193,7 @@ Plan: section 4.1 ("One bounce of indirect light"), the data table of section 4.
 the hit; the exposure fit"), section 6 and row PM7. The owner's call of 2026-11-18: the bounce reads the stock
 lightmap at its hit. Stacked on slice 1 (`origin/task189s1`).
 
-## What it is
+## What it is (slice 2)
 
 Under `r_presentation 3` each traced world pixel now takes a third term beside the sky light and the sun, computed
 in `rm_rtdir_bounce` (`rm_rtdir.metal`) and added in the world's write with them
@@ -332,7 +332,7 @@ For the owner's look, not in the repository: `base2`'s `demo1.dm2` captures 21 a
 (slice 1 has no view 7: `r_rt_direct_show 7` reads its maximum, 6, there). The shaded frames scored against slice
 1: 21 0.008723, 22 0.009646, 12 0.007054. No frame was looked at by the agent. The frames went to the owner directly and were not committed.
 
-## Before and after (`r_rt_stats 2`, M6, apple9, 640 x 480, in the hold)
+## Before and after (`r_rt_stats 2`, M6, apple9, 640 x 480, in the hold) (slice 2)
 
 The before is slice 1 (`0b8880dda497`), built in a scratch copy and run by `PINS_BIN`; the after is `7fe879bd9763`.
 Information only (decision 0014), not a gate. The times are milliseconds as the hold's summary states them, measured
