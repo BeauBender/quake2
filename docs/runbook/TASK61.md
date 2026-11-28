@@ -287,11 +287,11 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   the design removes, so that pair is recorded as a note with no bound. The stats run requires each
   frame's shadow line, and its counts against the compute path's for the same frames: at 1/2 every
   count equal; in the lighting resolve (scale 1) the pixels equal and each of in range, traced,
-  shadowed and rays within 0.01 % of the frame's pixels (30 at 640 x 480), for the reason in "Slice 4:
+  shadowed and rays within a fixed cap of 8 (no one-sided rule), for the reason in "Slice 4:
   results".
   `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 31 mutants refused, 3 fragment
   term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with 21 mutants refused, 5
-  pixel-mapping pins with 5 mutants refused, 9 count pins with 10 mutants refused, 25 wiring pins with 25
+  pixel-mapping pins with 5 mutants refused, 9 count pins with 10 mutants refused, 27 wiring pins with 27
   mutants refused".
 
 ### Slice 5: the timing, in TASK243 (#835) or beside it
