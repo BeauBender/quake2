@@ -1480,12 +1480,14 @@ fi
 # Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
 # kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
 # (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
-# whitespace squeezed, each set once in its function (ct pins: 2, the two kernels). Two more lines are
-# pinned once in the helper (the helper-lane mask and the lane that adds) and the helper's call once in each
-# of the three fragments that trace the shadows (5 presence pins). Mutants it must refuse, each on its own
-# line, each target once in its file: two adds' slots swapped (ctswap), the primary rays dropped from the
-# rays (ctprim), the in-range count made the shadowed one (ctrange), the mask and the adding lane made the
-# kernel's (ctlive, ctfirst), and the call dropped from each fragment (ctcallrs, ctcalllo, ctcallao).
+# whitespace squeezed, each set once in its function (ct pins: 2, the two kernels). Four more lines are
+# pinned once in the helper (the helper-lane test, the lane's rank among the live lanes, the counts masked
+# for helper lanes, and the lane that adds; round 2, review N2, added the rank and the mask) and the
+# helper's call once in each of the three fragments that trace the shadows (7 presence pins). Mutants it
+# must refuse, each on its own line, each target once in its file: two adds' slots swapped (ctswap), the
+# primary rays dropped from the rays (ctprim), the in-range count made the shadowed one (ctrange), the test
+# and the adding lane made the kernel's (ctlive, ctfirst), the rank taken over every lane (ctbefore), the
+# flags left unmasked (ctmask), and the call dropped from each fragment (ctcallrs, ctcalllo, ctcallao).
 ct_lines() { # <file> <function> <out>: the function's sums and adds, "s." dropped; 0 when there are 8
 	ao_fn_lines "$1" "$2" "$3.fn"
 	grep -E '^(const uint c_(in|tr|sh|ry) = simd_sum\(|atomic_fetch_add_explicit\(&counts\[[0-3]\], c_)' "$3.fn" |
@@ -1500,6 +1502,9 @@ ct_ok() { # <rm_rtshadow_rs_count.h> <rm_rtshadow_rs.metal> <rm_rtao_rs.metal>: 
 	ao_fn_lines "$1" rm_rts_rs_count "${tmp:?}/ct-h"
 	[ "$(grep -cxF 'const bool live = !simd_is_helper_thread();' "${tmp:?}/ct-h")" = 1 ] || return 1
 	[ "$(grep -cxF 'if (live && (before == 0u))' "${tmp:?}/ct-h")" = 1 ] || return 1
+	# round 2 (review N2): the lane's rank among the live lanes, and the helper lanes' counts masked to 0
+	[ "$(grep -cxF 'const uint before = simd_prefix_exclusive_sum(live ? 1u : 0u);' "${tmp:?}/ct-h")" = 1 ] || return 1
+	[ "$(grep -cxF 'const uint flags = live ? s.flags : 0u, rays = live ? s.rays : 0u, primary = live ? s.primary : 0u;' "${tmp:?}/ct-h")" = 1 ] || return 1
 	for ct_fe in "$2:rm_fragment_resolve_rts_rs" "$2:rm_fragment_rts_lo_rs" "$3:rm_fragment_resolve_rts_ao_rs"; do
 		ao_fn_lines "${ct_fe%%:*}" "${ct_fe#*:}" "${tmp:?}/ct-call"
 		[ "$(grep -cxF 'rm_rts_rs_count(s, counts);' "${tmp:?}/ct-call")" = 1 ] || return 1
@@ -1511,9 +1516,9 @@ if ! ct_ok "$ct_h" "$ct_rs" "$ct_ao"; then
 	[ -f "${tmp:?}/ct-frag" ] && [ -f "${tmp:?}/ct-fin" ] && diff "${tmp:?}/ct-fin" "${tmp:?}/ct-frag" || :
 	bad "the shadows' fragment counts are not the kernels' line for line, or a pinned line is not there once"
 else
-	ct_pins=7
+	ct_pins=9
 	mkdir "${tmp:?}/ct"
-	for ctk in ctswap ctprim ctrange ctlive ctfirst ctcallrs ctcalllo ctcallao; do
+	for ctk in ctswap ctprim ctrange ctlive ctfirst ctbefore ctmask ctcallrs ctcalllo ctcallao; do
 		ct_fn=
 		case $ctk in
 			ctswap) ct_f=h; ct_from='atomic_fetch_add_explicit(&counts[1], c_tr'; ct_to='atomic_fetch_add_explicit(&counts[2], c_tr' ;;
@@ -1521,6 +1526,9 @@ else
 			ctrange) ct_f=h; ct_from='simd_sum((flags & MTL_RTS_IN_RANGE) ? 1u : 0u)'; ct_to='simd_sum((flags & MTL_RTS_SHADOWED) ? 1u : 0u)' ;;
 			ctlive) ct_f=h; ct_from='const bool live = !simd_is_helper_thread();'; ct_to='const bool live = true;' ;;
 			ctfirst) ct_f=h; ct_from='if (live && (before == 0u))'; ct_to='if (simd_is_first())' ;;
+			# round 2 (review N2): every lane's rank counted, helper lanes too; a helper lane's flags left unmasked
+			ctbefore) ct_f=h; ct_from='simd_prefix_exclusive_sum(live ? 1u : 0u)'; ct_to='simd_prefix_exclusive_sum(1u)' ;;
+			ctmask) ct_f=h; ct_from='const uint flags = live ? s.flags : 0u'; ct_to='const uint flags = s.flags' ;;
 			ctcallrs) ct_f=rs; ct_fn=rm_fragment_resolve_rts_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
 			ctcalllo) ct_f=rs; ct_fn=rm_fragment_rts_lo_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
 			ctcallao) ct_f=ao; ct_fn=rm_fragment_resolve_rts_ao_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
@@ -1548,7 +1556,7 @@ else
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  count mutant %s: refused\n' "$ctk"
 		fi
 	done
-	[ "$ct_mut" -eq 8 ] || bad "the fragment count pins refused $ct_mut of their 8 mutants"
+	[ "$ct_mut" -eq 10 ] || bad "the fragment count pins refused $ct_mut of their 10 mutants"
 fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
