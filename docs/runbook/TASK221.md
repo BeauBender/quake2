@@ -1232,13 +1232,39 @@ On `fe47ec97` (the fix; the commit after it changes this runbook alone), from th
 
 The runner's own verdict comes when the CI job runs again. On this host the race is rare, but `term-race` produces it on every run.
 
+**Round 8: the fail-closed side.** Review round 7 (I1) found that nothing tested the other direction: a mutant that excuses every EPERM passed all 24 cases. The test build has a new clock byte, E. It makes the next signal `sv_group` sends go out as ever, but its result is taken as -1 with `errno` EPERM. The seam is under `#ifdef SUPERVISE_TEST` only; `unifdef -USUPERVISE_TEST scripts/lib/supervise.c` leaves just the comment that names the byte. The new case `eperm-live` starts `exec` with a forked member, and both ignore TERM. It sends E and a probe, then sends the supervisor TERM. Once `term-sent` arrives, both processes have said `sig=TERM ignored` and still answer a ping. Standard error must then already hold `cannot signal the group ... Operation not permitted`, because the line is written before `term-sent`, so a read that cannot block finds it. G then ends the grace, and KILL empties the group with status 143. It needs the clock, like `term-race`, and it passes against the test build with both caller shells, the table of 8, the held fake and the sanitizer build. With the seam in place, against the mutant that excuses every EPERM, it is red:
+
+```
+FAIL eperm-live (/bin/bash): a refused signal to a group that runs was not said:
+```
+
+Two mutants in `tests/check-supervise.sh` now pin it. `eperm-excused` uses the card's sed, `if (e != EPERM || !sv_zombies())` becomes `if (e != EPERM)`. It leaves `sv_zombies` uncalled, so it is built with `-Wno-unused-function`. `zombies-true` makes `sv_zombies` return 1 at once. Its sed is limited to the body of `sv_zombies`, because `sv_scan` makes the same `proc_listpgrppids` call. Each pattern changes exactly one line, and each mutant is refused by its own line:
+
+```
+check-supervise: mutant eperm-excused fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant zombies-true fails eperm-live: a refused signal to a group that runs was not said
+```
+
+The header now counts fourteen mutants, as many as there are `^mutant ` lines. The review's optional N1 was not taken: it is a leader that leaves its group for another group in the session while every member left behind is a zombie. The change to `sv_zombies` would be small, but a case for it needs a fake that moves itself into its caller's group, and only the diagnostic is at stake: `sv_step` still reports `group-left` and returns 126.
+
+On `6e97c266` (the round's last code commit; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`:
+
+| Check | Bound | Final line |
+|---|---|---|
+| `tests/check-supervise.sh` | 10 min | `check-supervise: ok (5 s)`, with `eperm-live` and the fourteen mutants |
+| `tests/check-bounded-run.sh` | 40 min | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)`, 490 s |
+| `tests/check-bench.sh` | 40 min | `check-bench: ok`, 592 s |
+
+The first `check-bench` run was started under `nohup`, which leaves HUP ignored, so the lock shell could not trap it. `t_lock_tokens` then failed with `release: wanted exit 129 on HUP, got 0`. That was the launch, not the change: the run above was started with HUP at its default, and it passed.
+
 ### Files outside the card's list
 
 - **`scripts/lib/supervise.c`, `tests/supervise/supervise_test.c`,
   `tests/check-supervise.sh`**: the parent-death watch the card's "What remains" names,
   its cases (`parent-gone`; round 1's `orphan` and `parent-race`) and its four mutants;
   round 7's `sv_zombies`, the test clock's byte S, the case `term-race` and the mutant
-  `zombie-runs`.
+  `zombie-runs`; round 8's byte E, the case `eperm-live` and the mutants `eperm-excused`
+  and `zombies-true`.
 - **`scripts/ios-sim.sh`**: the slice 3 caller "What remains" named (only the launch call sites,
   their helpers and a dead `bench_on_signal`).
 - **`scripts/pins.sh`**: its dead `bench_on_signal` and the comment naming
