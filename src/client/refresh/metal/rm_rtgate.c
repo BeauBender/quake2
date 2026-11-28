@@ -306,7 +306,7 @@ rtg_stage_why_text(int ao, int why)
 
 /* the line of an effect (fx, "shadows" or "ao") */
 static int
-rtg_stage_line(const char *fx, int ao, int stage, int why, char *buf, size_t len)
+rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *buf, size_t len)
 {
 	if (len == 0)
 	{
@@ -324,20 +324,28 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, char *buf, size_t len
 		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 0)", fx), buf, len);
 	}
 
+	(void)div;
 	return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)", fx,
 			rtg_stage_why_text(ao, why)), buf, len);
 }
 
 int
-rm_rtg_stage_format(int stage, int why, char *buf, size_t len)
+rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("shadows", 0, stage, why, buf, len);
+	return rtg_stage_line("shadows", 0, stage, why, div, buf, len);
 }
 
 int
-rm_rtg_stage_ao_format(int stage, int why, char *buf, size_t len)
+rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("ao", 1, stage, why, buf, len);
+	return rtg_stage_line("ao", 1, stage, why, div, buf, len);
+}
+
+int
+rm_rtg_stage_in_resolve(int stage, unsigned div)
+{
+	(void)div;
+	return stage == RM_RTG_STAGE_RENDER;
 }
 
 /*

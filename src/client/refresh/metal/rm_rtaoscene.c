@@ -321,7 +321,7 @@ RM_RTAO_View(const rm_view_t *view)
 
 			ao_stage_said = stage * 16 + why;
 
-			if (rm_rtg_stage_ao_format(stage, why, line, sizeof(line)))
+			if (rm_rtg_stage_ao_format(stage, why, (unsigned)div, line, sizeof(line)))
 			{
 				R_Printf(PRINT_ALL, "%s\n", line);
 			}
