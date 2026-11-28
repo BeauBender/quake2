@@ -85,7 +85,7 @@ if [ "$selftest" -eq 1 ]; then
 	self=$0
 	fx=${tmp:?}/fx
 	run=${tmp:?}/run
-	mkdir -p "$fx" "$run"
+	mkdir -p "$fx" "$run" "$fx/empty"
 	printf '# A\n\n## One\n\ntext\n\n## One  \n' > "$fx/dup.md"
 	printf '# B\n\n## One\n\n```\n## One\n## One\n```\n\n### Two\n\n### Two\n\n## Other\n' > "$fx/ok.md"
 	# Fenced with tildes, with 4 backticks around a 3-backtick line, and
@@ -121,6 +121,16 @@ if [ "$selftest" -eq 1 ]; then
 		refused crlf crlf-refused "crlf.md: duplicated heading: ## A"
 		refused unclosed unclosed-refused "unclosed.md: unclosed fence"
 		refused hashes hashes-refused "hashes.md: duplicated heading: ## A"
+		_o=$(sh "$script" --no-selftest --dir "$fx/empty" 2>&1) || true
+		case $_o in
+		*"no runbooks found in $fx/empty"*) ;;
+		*) echo "case empty-refused: a directory with no runbook was not refused" ;;
+		esac
+		_o=$(sh "$script" --no-selftest --dir "$fx/missing" 2>&1) || true
+		case $_o in
+		*"no runbooks found in $fx/missing"*) ;;
+		*) echo "case missing-refused: a missing directory was not refused" ;;
+		esac
 		rm -f "${run:?}"/*.md
 		cp "$fx/ok.md" "${run:?}/"
 		if ! _o=$(sh "$script" --no-selftest --dir "${run:?}" 2>&1); then
