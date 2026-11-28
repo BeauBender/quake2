@@ -13,10 +13,11 @@
 # refused (named by file and heading); a heading that repeats only inside a
 # fenced block, a repeated "### " heading and distinct headings are accepted;
 # a carriage-return repeat, a repeat after a 4-backtick block, an unclosed
-# fence and a closing-hashes repeat are refused.
+# fence and a closing-hashes repeat are refused, and so is a directory with
+# no runbook in it (or no directory): "no runbooks found in DIR".
 # Mutants of this script are made by text replacement: the duplicate test,
-# the fence, the carriage-return trim, the fence length and the
-# unclosed-fence report each dropped. Each target must be
+# the fence, the carriage-return trim, the fence length, the
+# unclosed-fence report and the empty-directory test each dropped. Each target must be
 # found exactly once, and each mutant must be refused by its own self-case
 # line.
 #
@@ -48,8 +49,10 @@ tmp=$(CDPATH='' cd "${tmp:?}" && pwd -P)
 trap 'rm -rf "${tmp:?}"' EXIT
 
 fail=0
+count=0
 for f in "$dir"/*.md; do
 	[ -f "$f" ] || continue
+	count=$((count + 1))
 	awk -v f="$f" '
 		{
 			line = $0
@@ -80,6 +83,10 @@ for f in "$dir"/*.md; do
 		fail=1
 	fi
 done
+if [ "$count" -eq 0 ]; then
+	echo "$me: no runbooks found in $dir"
+	fail=1
+fi
 
 if [ "$selftest" -eq 1 ]; then
 	self=$0
@@ -175,6 +182,9 @@ if [ "$selftest" -eq 1 ]; then
 	t4="$t4 fl"
 	t5='END { if'
 	t5="$t5 (fence)"
+	t6='if [ "$count"'
+	t6="$t6 -eq 0 ]"
+	mutant no-empty-check "$t6" 'if false' empty-refused
 	mutant no-dup-test "$t1" 'if (0)' dup-refused
 	mutant no-fence "$t2" 'mk != "" { fence = 0;' ok-accepted
 	mutant no-cr-trim "$t3" '"", dline)' crlf-refused
