@@ -1294,7 +1294,7 @@ seg 11 ", effect table ${rtfx:-host test}"
 # table but not in the gate, then in the gate but not in the table; the raster's surface choice inverted;
 # the forward pipeline asked for every pipe but the blended world face's; the AO row's show and post
 # entries swapped; the water's frame entry NULL; the post walk emptied; the resolve walk going on past
-# the first yes (with one resolve row: losing it); the wanted walk going on past the first yes
+# the first yes (the AO's resolve called after the shadows' drew); the wanted walk going on past the first yes
 fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
@@ -1309,7 +1309,7 @@ if [ -n "$rtfx" ]; then
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			forward) sed 's/if ((pipe == RM_PIPE_WORLD_TEXC_BLEND) \&\& forward/if ((pipe != RM_PIPE_WORLD_TEXC_BLEND) \&\& forward/' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
-			aoswap) sed 's/FX(rmb_rtao_fx_trace), NULL, FX(rmb_rtao_fx_show), NULL,/FX(rmb_rtao_fx_trace), NULL, NULL, FX(rmb_rtao_fx_show),/' \
+			aoswap) sed 's/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL,/FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), NULL, FX(rmb_rtao_fx_show),/' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wframe) sed 's/FX(RM_RTW_Frame)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			postempty) awk '/^rm_rtfx_post\(/ { f = 1 } { print } f && /^\tint k;$/ { print "\n\treturn;"; f = 0 }' \

@@ -39,6 +39,8 @@
 #include "header/rm_gbuf.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtshadow.h"
+#include "header/rm_rtgate.h"
+#include "header/rm_rtao.h"
 #include "common/mtl_rtup_math.h"
 #include "header/rmb_internal.h"
 
@@ -629,13 +631,31 @@ rmb_rts_rs_ready(void)
  * TASK61 slice 1: what the back end takes, not only what the rule asked:
  * the render stage only with the pass open and its resolve's pipeline
  * made (a refusal said once on stderr, latched); its answer is the
- * view's line (rm_rtg_stage_taken).
+ * view's line (rm_rtg_stage_taken). Slice 2: a closed pass is its own
+ * answer (RM_RTG_STAGE_READY_CLOSED), not the pipeline's.
  */
 int
 rmb_rts_set_stage(int render)
 {
-	stage_want = (rts_open && render && rmb_rts_rs_ready()) ? 1 : 0;
-	return stage_want;
+	stage_want = 0;
+
+	if (!render)
+	{
+		return RM_RTG_STAGE_READY_NO;
+	}
+
+	if (!rts_open)
+	{
+		return RM_RTG_STAGE_READY_CLOSED;
+	}
+
+	if (!rmb_rts_rs_ready())
+	{
+		return RM_RTG_STAGE_READY_NO;
+	}
+
+	stage_want = 1;
+	return RM_RTG_STAGE_READY_YES;
 }
 
 /*
@@ -679,9 +699,18 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 		return 0;
 	}
 
-	if (!rmb_fmt_bind(enc, rs_pipe))
+	/*
+	 * TASK61 slice 2: with the AO on the render stage too, one resolve
+	 * draws both (rm_rtao_rs.metal's rm_fragment_resolve_rts_ao_rs, the
+	 * AO's view, tile and materials bound by the AO at 12 to 15)
+	 */
 	{
-		return 1;   /* its float16 variant was not built: no resolve, the frame is not presented */
+		id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12);
+
+		if (!rmb_fmt_bind(enc, ao_pipe ? ao_pipe : rs_pipe))
+		{
+			return 1;   /* its float16 variant was not built: no resolve, the frame is not presented */
+		}
 	}
 
 	[enc setFragmentBytes:resolve length:resolve_len atIndex:0];

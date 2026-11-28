@@ -390,6 +390,13 @@ int rmb_rt_bind_scene_fragment(id<MTLRenderCommandEncoder> enc, unsigned long fn
 		int trans_at, int ntris_at);
 
 /*
+ * TASK61 slice 2: rmb_rt_bind_materials's bindings for a fragment function
+ * on the render encoder enc (the AO's render-stage resolve); 0, with
+ * nothing bound, when there are none or enc is nil.
+ */
+int rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int n_at);
+
+/*
  * RT5 (TASK57): binds the map's per-triangle material ids (rm_rt_materials,
  * one byte a triangle of the map's buffers, indexed as the scene's first
  * triangle plus the primitive) at buffer index mat_at and their number at
