@@ -12,7 +12,9 @@
 #     the origin's part of the view change, a turn of exactly 5 degrees a
 #     1/60 s (not fast) and one of 31 degrees a server frame (fast), the yaw
 #     across 180 / -180, a dlight exactly 64 units from the view (a flash)
-#     and 65 (none), a lightstyle change in any channel of any style, the
+#     and 65 (none), a lightstyle change in any channel of any style after
+#     the style held its value 10 demo frames (9 is not enough, and a style
+#     that changes on every frame never counts), the
 #     replay frame that holds a demo frame at 60 and 120 Hz, an empty case
 #     printed as empty, the thresholds, a trace with no demo frame, and the
 #     refusals: a truncated trace, junk, half a trace, a clock that runs
@@ -119,7 +121,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	grep -v '^ok ' "${tmp:?}/clean.out" | sed "s/^/$me: /"
 	bad "the reader or its host test fails, or warns, on the tree's own source"
 fi
-[ "$cases" = 26 ] || bad "$cases cases passed, not the 26 of the test and the command line (one did not run, or a case was added without this count)"
+[ "$cases" = 27 ] || bad "$cases cases passed, not the 27 of the test and the command line (one did not run, or a case was added without this count)"
 
 # (c) mutant <name> <case> <target> <replacement>: iqcases.c with the one
 # occurrence of <target> replaced, refused by <case>
@@ -189,9 +191,14 @@ mutant flash-colour flash-boundary '!memcmp(prev[j].color, d->color, sizeof(d->c
 mutant flash-origin flash-boundary '!memcmp(prev[j].origin, d->origin, sizeof(d->origin))' '1'
 mutant flash-held flash-boundary 'k = rt ? IQC_Held(off, n, i, last) : (int64_t)i;' 'k = (int64_t)i;'
 # lightstyles
-mutant style-rgb lightstyle 'if (a[s].rgb[k] != b[s].rgb[k])' 'if (0)'
+mutant style-rgb lightstyle 'if (a->rgb[k] != b->rgb[k])' 'if (0)'
 mutant style-green lightstyle 'k < 3; k++)' 'k < 3; k += 2)'
-mutant style-white lightstyle 'if (a[s].white != b[s].white)' 'if (0)'
+mutant style-white lightstyle 'return a->white != b->white;' 'return 0;'
+mutant style-held lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (run[s] > IQC_STYLE_HELD)'
+mutant style-held-short lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (run[s] >= IQC_STYLE_HELD - 1)'
+mutant style-any lightstyle-held 'if (run[s] >= IQC_STYLE_HELD)' 'if (1)'
+mutant style-reset lightstyle-held '			run[s] = 1;' '			run[s]++;'
+mutant style-count lightstyle '				run[s]++;' ''
 mutant style-all lightstyle 's < MAX_LIGHTSTYLES;' 's < MAX_LIGHTSTYLES - 1;'
 # an empty case
 mutant empty-word empty-case 'fprintf(out, "empty");' 'fprintf(out, "0");'

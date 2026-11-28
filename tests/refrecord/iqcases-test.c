@@ -392,89 +392,138 @@ C_Flash(void)
 	check("flash-boundary", all(want), why);
 }
 
-/*
- * lightstyles: frame 1 changes style 5's red alone, frame 3 style 0's
- * white alone, frame 4 the last style's blue alone, frame 5 style 9's
- * green alone.
- */
+/* every lightstyle of frames 0 .. n - 1 at one value */
 static void
-C_Lightstyle(void)
+T_Styles(int n)
 {
-	static const char *const want[] = {
-		"iqcases rate=trace case=lightstyle count=4 frames=1,3..5",
-		"iqcases rate=60 case=lightstyle count=4 frames=6,18,24,30",
-		"iqcases rate=120 case=lightstyle count=4 frames=12,36,48,60",
-		NULL
-	};
 	int i, s;
 
-	T_Reset(6);
-
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < n; i++)
 	{
 		for (s = 0; s < MAX_LIGHTSTYLES; s++)
 		{
 			tf[i].ls[s].rgb[0] = tf[i].ls[s].rgb[1] = tf[i].ls[s].rgb[2] = 1;
 			tf[i].ls[s].white = 3;
 		}
+	}
+}
 
-		if (i >= 1)
+/*
+ * lightstyles, each channel: every style holds one value from frame 0, and
+ * one channel of one style changes, after at least 10 frames of it: style
+ * 5's red alone at frame 10, style 0's white alone at 22, the last style's
+ * blue alone at 30 and style 9's green alone at 35.
+ */
+static void
+C_Lightstyle(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=lightstyle count=4 frames=10,22,30,35",
+		"iqcases rate=60 case=lightstyle count=4 frames=60,132,180,210",
+		"iqcases rate=120 case=lightstyle count=4 frames=120,264,360,420",
+		NULL
+	};
+	int i;
+
+	T_Reset(40);
+	T_Styles(40);
+
+	for (i = 0; i < 40; i++)
+	{
+		if (i >= 10)
 		{
 			tf[i].ls[5].rgb[0] = 1.5f;
 		}
 
-		if (i >= 3)
+		if (i >= 22)
 		{
 			tf[i].ls[0].white = 2;
 		}
 
-		if (i >= 4)
+		if (i >= 30)
 		{
 			tf[i].ls[MAX_LIGHTSTYLES - 1].rgb[2] = 0.5f;
 		}
 
-		if (i >= 5)
+		if (i >= 35)
 		{
 			tf[i].ls[9].rgb[1] = 0.25f;
 		}
 	}
 
-	T_Scan(T_Write("lightstyle", 6));
+	T_Scan(T_Write("lightstyle", 40));
 	check("lightstyle", all(want), why);
 }
 
 /*
- * which replay frame holds a demo frame: frames at 1000, 1101, 1102 and
- * 1200 ms. Frame 1 (a flash) lies 6.06 replay frames after frame 0 at
- * 60 Hz and 12.12 at 120 Hz, and frame 2 already holds replay frame 7 and
- * 13, so no replay frame shows frame 1's flash. Frame 2 (a lightstyle
- * change) is first held at replay frame 7 (6.12 rounded up) and 13
- * (12.24 rounded up).
+ * lightstyles, the hold: a change counts only after the style held its
+ * value for IQC_STYLE_HELD (10) demo frames. Style 20 holds frames 0..8
+ * (9) and changes at 9: no. Style 21 holds 0..9 (10) and changes at 10:
+ * yes. Style 22 changes on every frame, as a flicker does: never. Style 23
+ * changes on every frame to 10, holds 10..19 (10) and changes at 20: yes.
+ * Style 24 changes on every frame to 14, holds 14..22 (9) and changes at
+ * 23: no.
+ */
+static void
+C_LightstyleHeld(void)
+{
+	static const char *const want[] = {
+		"iqcases rate=trace case=lightstyle count=2 frames=10,20",
+		"iqcases rate=60 case=lightstyle count=2 frames=60,120",
+		"iqcases rate=120 case=lightstyle count=2 frames=120,240",
+		NULL
+	};
+	int i;
+
+	T_Reset(30);
+	T_Styles(30);
+
+	for (i = 0; i < 30; i++)
+	{
+		tf[i].ls[20].white = i >= 9 ? 1 : 3;
+		tf[i].ls[21].white = i >= 10 ? 1 : 3;
+		tf[i].ls[22].white = i % 2 ? 1 : 3;
+		tf[i].ls[23].white = i >= 20 ? 2 : (i < 10 ? i : 10) % 2 ? 1 : 3;
+		tf[i].ls[24].white = i >= 23 ? 2 : (i < 14 ? i : 14) % 2 ? 1 : 3;
+	}
+
+	T_Scan(T_Write("lightstyle-held", 30));
+	check("lightstyle-held", all(want), why);
+}
+
+/*
+ * which replay frame holds a demo frame: frames 0 to 10 at 1000 .. 2000 ms,
+ * then 2101, 2102 and 2200 ms. Frame 11 (a flash) lies 66.06 replay
+ * frames after frame 0 at 60 Hz and 132.12 at 120 Hz, and frame 12 already
+ * holds replay frame 67 and 133, so no replay frame shows frame 11's
+ * flash. Frame 12 (a lightstyle change, after frames 0 to 11 held the
+ * style) is first held at replay frame 67 (66.12 rounded up) and 133
+ * (132.24 rounded up).
  */
 static void
 C_Held(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=trace case=flash count=1 frames=1",
+		"iqcases rate=trace case=flash count=1 frames=11",
 		"iqcases rate=60 case=flash count=0 frames=empty",
 		"iqcases rate=120 case=flash count=0 frames=empty",
-		"iqcases rate=trace case=lightstyle count=1 frames=2",
-		"iqcases rate=60 case=lightstyle count=1 frames=7",
-		"iqcases rate=120 case=lightstyle count=1 frames=13",
+		"iqcases rate=trace case=lightstyle count=1 frames=12",
+		"iqcases rate=60 case=lightstyle count=1 frames=67",
+		"iqcases rate=120 case=lightstyle count=1 frames=133",
 		NULL
 	};
 
-	T_Reset(4);
-	tf[1].ms = 1101;
-	tf[2].ms = 1102;
-	tf[3].ms = 1200;
-	tf[1].ndl = 1;
-	tf[1].dl[0].origin[0] = 110;
-	tf[1].dl[0].origin[1] = 50;
-	tf[1].dl[0].color[0] = 1;
-	tf[2].ls[7].white = 1;
-	tf[3].ls[7].white = 1;
-	T_Scan(T_Write("held", 4));
+	T_Reset(14);
+	tf[11].ms = 2101;
+	tf[12].ms = 2102;
+	tf[13].ms = 2200;
+	tf[11].ndl = 1;
+	tf[11].dl[0].origin[0] = 110;
+	tf[11].dl[0].origin[1] = 50;
+	tf[11].dl[0].color[0] = 1;
+	tf[12].ls[7].white = 1;
+	tf[13].ls[7].white = 1;
+	T_Scan(T_Write("held", 14));
 	check("replay-held", all(want), why);
 }
 
@@ -504,7 +553,7 @@ C_Thresholds(void)
 	static const char *const want[] = {
 		"iqcases rate=60 replay-frames=55 turn-deg-per-frame=5.000",
 		"iqcases rate=120 replay-frames=109 turn-deg-per-frame=2.500",
-		"iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 disocclusion-reject-pct=10",
+		"iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10",
 		"iqcases rate=60 case=disocclusion count=pending frames=slice3",
 		"iqcases rate=120 case=disocclusion count=pending frames=slice3",
 		NULL
@@ -683,6 +732,7 @@ main(int argc, char **argv)
 	C_Wrap();
 	C_Flash();
 	C_Lightstyle();
+	C_LightstyleHeld();
 	C_Held();
 	C_Empty();
 	C_Thresholds();

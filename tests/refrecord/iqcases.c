@@ -31,15 +31,19 @@
  *               did not have, a dlight being the same one only at the same
  *               origin in the same colour (the refdef carries no kind); at
  *               a rate, the first replay frame that holds the frame
- *   lightstyle  the frames where any lightstyle's red, green, blue or
- *               white differs from the frame before; at a rate, as flash
+ *   lightstyle  the frames where a lightstyle's red, green, blue or white
+ *               differs from the frame before after it held one value for
+ *               at least IQC_STYLE_HELD demo frames (1 s at a server frame
+ *               each): a switched light, not one of the animated styles
+ *               (flicker, pulse), which change on nearly every frame; at a
+ *               rate, as flash
  *   disocclusion  named only: the frames whose r_rt_stats 1 line shows
  *               RT7 rejecting more than IQC_DISOCC_PCT % of the pixels
  *               need an engine run, which slice 3 makes
  *
  *   iqcases <trace>   prints, for a trace read to its end,
  *     iqcases: <trace>: <n> demo frames, <first>..<last> ms
- *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 disocclusion-reject-pct=10
+ *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
  *     then per rate, trace, 60 and 120: for 60 and 120 first
  *     iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
  *     and one line per case
@@ -67,6 +71,7 @@
 #define IQC_STILL_FROM	30	/* the first demo frame the still case may take: section 8's start level */
 #define IQC_TURN_DEG	5	/* a fast turn: more than this many degrees of yaw a 1/60 s */
 #define IQC_FLASH_UNITS	64	/* a muzzle flash: a new dlight this near the view */
+#define IQC_STYLE_HELD	10	/* a lightstyle change: after the style held its value this many demo frames */
 #define IQC_DISOCC_PCT	10	/* slice 3: RT7 rejecting more than this share of the pixels */
 
 typedef struct
@@ -198,28 +203,21 @@ IQC_Present(const dlight_t *prev, int nprev, const dlight_t *d)
 	return 0;
 }
 
+/* one lightstyle's red, green, blue or white differs */
 static int
-IQC_StyleChanged(const lightstyle_t *a, const lightstyle_t *b)
+IQC_StyleDiffers(const lightstyle_t *a, const lightstyle_t *b)
 {
-	int s, k;
+	int k;
 
-	for (s = 0; s < MAX_LIGHTSTYLES; s++)
+	for (k = 0; k < 3; k++)
 	{
-		for (k = 0; k < 3; k++)
-		{
-			if (a[s].rgb[k] != b[s].rgb[k])
-			{
-				return 1;
-			}
-		}
-
-		if (a[s].white != b[s].white)
+		if (a->rgb[k] != b->rgb[k])
 		{
 			return 1;
 		}
 	}
 
-	return 0;
+	return a->white != b->white;
 }
 
 /* the first replay frame at offset unit 1000 that holds demo frame i, or -1 */
@@ -249,8 +247,8 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 	int r, c;
 	char rate[16];
 
-	fprintf(out, "iqcases thresholds still-from=%d turn-deg-per-60th=%d flash-units=%d disocclusion-reject-pct=%d\n",
-			IQC_STILL_FROM, IQC_TURN_DEG, IQC_FLASH_UNITS, IQC_DISOCC_PCT);
+	fprintf(out, "iqcases thresholds still-from=%d turn-deg-per-60th=%d flash-units=%d style-held=%d disocclusion-reject-pct=%d\n",
+			IQC_STILL_FROM, IQC_TURN_DEG, IQC_FLASH_UNITS, IQC_STYLE_HELD, IQC_DISOCC_PCT);
 
 	if (n && !(off = malloc(n * sizeof(*off))))
 	{
@@ -348,6 +346,7 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 	static refrec_call_t call;
 	static dlight_t prevdl[MAX_DLIGHTS];
 	static lightstyle_t prevls[MAX_LIGHTSTYLES];
+	static int run[MAX_LIGHTSTYLES];	/* the demo frames, to the one before, that held each style's value */
 	refrec_reader_t r, rec, cvars;
 	refrec_header_t h;
 	refrec_type_t type;
@@ -357,7 +356,7 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 	int64_t still = -1;
 	double best = 0;
 	float prevorg[3] = { 0 }, prevang[3] = { 0 };
-	int nprevdl = 0, j, status = 1;
+	int nprevdl = 0, j, s, status = 1;
 	uint8_t *buf = NULL;
 	long len;
 	FILE *fp = fopen(path, "rb");
@@ -402,6 +401,11 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 
 	RefRec_ReaderInit(&rec, buf, h.string_table_offset);
 	rec.pos = REFREC_HEADER_SIZE;
+
+	for (j = 0; j < MAX_LIGHTSTYLES; j++)
+	{
+		run[j] = 1;
+	}
 
 	while (rec.pos < rec.size)
 	{
@@ -502,7 +506,24 @@ IQC_Scan(const char *path, FILE *out, FILE *err)
 				}
 			}
 
-			f->style = IQC_StyleChanged(rd->lightstyles, prevls);
+			/* a switched light, not a flicker: the style held one value
+			   for IQC_STYLE_HELD demo frames and then changes */
+			for (s = 0; s < MAX_LIGHTSTYLES; s++)
+			{
+				if (!IQC_StyleDiffers(&rd->lightstyles[s], &prevls[s]))
+				{
+					run[s]++;
+				}
+				else
+				{
+					if (run[s] >= IQC_STYLE_HELD)
+					{
+						f->style = 1;
+					}
+
+					run[s] = 1;
+				}
+			}
 
 			if (n >= IQC_STILL_FROM && (still < 0 || f->change < best))
 			{
