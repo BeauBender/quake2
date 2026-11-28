@@ -543,9 +543,10 @@ rmb_rtao_rs_bind(id<MTLRenderCommandEncoder> enc, int at)
 }
 
 id<MTLRenderPipelineState>
-rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at)
+rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at, unsigned long fno)
 {
-	if (!rs_traced || !ao_open || !rs_rts_pipe || !enc || !tile)
+	/* round 2: the AO's view only for the frame the shadows bound the scene for */
+	if (!rs_traced || (rs_fno != fno) || !ao_open || !rs_rts_pipe || !enc || !tile)
 	{
 		return nil;
 	}

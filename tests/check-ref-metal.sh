@@ -1311,7 +1311,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 		aoready) w_f=rmb_rtao.m; w_line='if (!rmb_rtao_rs_ready(with_rts))'; w_to='if (0)' ;;
 		aorule) w_f=rm_rtaoscene.c; w_line='(int)v.show, RM_RTSun_Active(), rts == RM_RTG_STAGE_COMPUTE, &why);'
 			w_to='(int)v.show, 0, 0, &why);' ;;
-		join) w_f=rmb_rtshadow.m; w_line='id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12);'
+		join) w_f=rmb_rtshadow.m; w_line='id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12, rs_fno);'
 			w_to='id<MTLRenderPipelineState> ao_pipe = nil;' ;;
 		aocall) w_f=rm_rtaoscene.c
 			w_line='const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,'

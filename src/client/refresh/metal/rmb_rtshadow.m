@@ -705,7 +705,7 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 	 * AO's view, tile and materials bound by the AO at 12 to 15)
 	 */
 	{
-		id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12);
+		id<MTLRenderPipelineState> ao_pipe = rmb_rtao_rs_join(enc, 12, rs_fno);
 
 		if (!rmb_fmt_bind(enc, ao_pipe ? ao_pipe : rs_pipe))
 		{

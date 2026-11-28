@@ -257,9 +257,11 @@ int rmb_rtao_show(id<MTLRenderCommandEncoder> enc, id<MTLTexture> material);
  * material ids and their count for enc's fragment stage at at to at + 3,
  * takes the AO's resolve as drawn and returns the pipeline of the resolve
  * with both (rm_fragment_resolve_rts_ao_rs); nil, with nothing bound,
- * otherwise.
+ * otherwise. Round 2: fno is the frame the shadows traced (and bound the
+ * scene for); nil, the AO not drawn, when the AO's view was traced for
+ * another frame, as rmb_rt_bind_scene_fragment refuses the standalone's.
  */
-id<MTLRenderPipelineState> rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at);
+id<MTLRenderPipelineState> rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at, unsigned long fno);
 #endif
 
 #endif /* RM_RTAO_H */
