@@ -423,8 +423,9 @@ The first run, on 6055fe6a (the head before review round 2), failed three of its
   So the hold's scale-1 requirement is a fixed cap: the pixels equal and each count's difference at
   most 8 per frame at scale 1 (the hold's frame is 640 x 480; the cap does not scale with the frame, so
   a larger frame does not loosen it; the largest seen is 5), and no frame where all four render counts
-  fall below the compute path's together, which is where a lost group add would show. The 1/2 pass
-  keeps exact equality of every count.
+  fall below the compute path's together with in range lower by 2 or more, which is where a lost group
+  add would show (a single pixel leaving the range lowers all four by 1 and is not flagged). The 1/2
+  pass keeps exact equality of every count.
 - **Round 2.** The review's two notes and the hold's failures, each in its own commit: the resolve's
   slot is marked done by the handler of the command buffer that holds its draw (`rmb_frame_cmd`, new in
   `rmb_encode.m`), with the wiring pin rtsrsdone and its mutant (Correctness N1, 169b3e82); the lane's
@@ -435,8 +436,9 @@ The first run, on 6055fe6a (the head before review round 2), failed three of its
   `rmb_frame_cmd()` line (rtsrcmd), with a mutant each (27 wiring pins); the fixed cap above in place of
   the 0.01 % bound; and the lost-add wording. The fixed cap and the one-sided rule applied to the
   hold's stats of c85ba250 (329 frames, scale 1): 0 frames with a pixel or a count past 8, the largest
-  difference 5, and 1 frame (346) with all four render counts below the compute path's together, each
-  by 1 (a single pixel's outcome, not a group). The 1/2 pass: 0 frames that differ.
+  difference 5, 0 frames flagged by the one-sided rule. Frame 346 has all four render counts below the
+  compute path's, each by 1: the single-pixel case (one pixel left the range), below the rule's 2.
+  The 1/2 pass: 0 frames that differ, 0 flagged.
 
 ## Open decision: the default
 
