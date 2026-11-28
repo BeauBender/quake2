@@ -1385,14 +1385,13 @@ lo_path() { # <file key>: its path, or the mutant's when the key is the one muta
 }
 lo_keys="rssrc rssp rsshade rsshade2 rsdiv rspack rsfmt aorh aoone aospx aospy aoworld aodepth aonormal aobelow1 aon aop aoo aorays aoout aofmt"
 lo_alike() { # 0 when every pass pin holds over lo_path's files; the first that fails in lo_bad
-	local k
 	lo_bad=
-	for k in $lo_keys; do
-		lo_pin "$k"
+	for lo_k in $lo_keys; do
+		lo_pin "$lo_k"
 		ao_fn_lines "$(lo_path "$lo_ff")" "$lo_fn" "${tmp:?}/lo-frag"
 		ao_fn_lines "$(lo_path "$lo_rf")" "$lo_rn" "${tmp:?}/lo-ref"
 		if [ "$(grep -cxF "$lo_fl" "${tmp:?}/lo-frag")" != 1 ] || [ "$(grep -cxF "$lo_rl" "${tmp:?}/lo-ref")" != 1 ]; then
-			lo_bad=$k
+			lo_bad=$lo_k
 			return 1
 		fi
 	done
