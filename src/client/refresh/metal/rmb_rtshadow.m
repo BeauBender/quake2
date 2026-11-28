@@ -595,9 +595,17 @@ rmb_rts_rs_ready(void)
 		return 1;
 	}
 
-	if (rs_refused || !rmb_device || !rmb_device.supportsRaytracingFromRender || !rmb_library())
+	if (rs_refused)
+	{
+		return 0;
+	}
+
+	if (!rmb_device || !rmb_device.supportsRaytracingFromRender || !rmb_library())
 	{
 		rs_refused = 1;
+		fprintf(stderr, "ref_metal: rt shadows: no render-stage resolve: %s; the compute dispatch runs\n",
+				!rmb_device ? "no Metal device" : !rmb_library() ? "no shader library" :
+				"the device has no supportsRaytracingFromRender");
 		return 0;
 	}
 
