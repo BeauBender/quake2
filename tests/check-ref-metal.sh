@@ -1676,7 +1676,31 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 25 ] && [ "$wire_mut" -eq 25 ] || bad "the stage's wiring: $wire_pins of 25 lines pinned, $wire_mut of 25 mutants refused"
+# Round 3 (review N1), a negative pin: the trace at the raster's end marks no slot done (the resolve's own
+# command buffer does, rtsrsdone), so the body of rmb_rts_trace_rs holds rmb_rts_slot_done( 0 times. Its mutant
+# puts the round-1 call back after the slot is cleared, in that function alone.
+wire_none() { # <file>: how many lines of rmb_rts_trace_rs call rmb_rts_slot_done(
+	ao_fn_lines "$1" rmb_rts_trace_rs "${tmp:?}/wire-fn"
+	grep -cF 'rmb_rts_slot_done(' "${tmp:?}/wire-fn" || true
+}
+wire_pins=$((wire_pins + 1))
+w_n=$(wire_none "$rm_dir/rmb_rtshadow.m")
+if [ "$w_n" != 0 ]; then
+	bad "rmb_rtshadow.m: rmb_rts_trace_rs calls rmb_rts_slot_done( $w_n times, not 0 (rtstracenone): the resolve's buffer marks the slot done"
+else
+	awk '/^rmb_rts_trace_rs\(/ { b = 1 } { print } b && /^[[:space:]]+slot_pending\[rs_slot\] = 0;$/ { print "\trmb_rts_slot_done(cmd, rs_slot, fno);"; b = 0 }' \
+		"$rm_dir/rmb_rtshadow.m" > "${tmp:?}/wire/rmb_rtshadow.m"
+	if cmp -s "$rm_dir/rmb_rtshadow.m" "${tmp:?}/wire/rmb_rtshadow.m"; then
+		bad "the wiring mutant (rtstracenone) changed nothing"
+	elif [ "$(wire_none "${tmp:?}/wire/rmb_rtshadow.m")" = 0 ]; then
+		bad "the wiring pin passes the mutant (rtstracenone)"
+	else
+		wire_mut=$((wire_mut + 1))
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  wiring mutant rtstracenone: refused (rmb_rtshadow.m)\n'
+	fi
+	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
+fi
+[ "$wire_pins" -eq 26 ] && [ "$wire_mut" -eq 26 ] || bad "the stage's wiring: $wire_pins of 26 lines pinned, $wire_mut of 26 mutants refused"
 seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
