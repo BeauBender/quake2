@@ -114,6 +114,7 @@ fast check-evidence.sh
 fast check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
+fast check-iqcases.sh
 fast check-keyboard-sites.sh
 fast check-input-gate.sh
 fast check-ios-screen.sh
