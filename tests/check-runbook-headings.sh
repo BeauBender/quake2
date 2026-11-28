@@ -65,20 +65,42 @@ if [ "$selftest" -eq 1 ]; then
 	mkdir -p "$fx" "$run"
 	printf '# A\n\n## One\n\ntext\n\n## One  \n' > "$fx/dup.md"
 	printf '# B\n\n## One\n\n```\n## One\n## One\n```\n\n### Two\n\n### Two\n\n## Other\n' > "$fx/ok.md"
+	# Fenced with tildes, with 4 backticks around a 3-backtick line, and
+	# with 3 spaces of indent: none of them counts.
+	printf '~~~\n## One\n## One\n~~~\n\n````\n```\n## One\n## One\n````\n\n   ```\n## One\n   ```\n\n## One\n' >> "$fx/ok.md"
+	# One real repeat after a 4-backtick block holding a 3-backtick line.
+	printf '## A\n\n````\n```\n````\n\n## A\n' > "$fx/longfence.md"
+	# A repeat that differs only by a carriage return.
+	printf '## A\r\n\ntext\n\n## A\n' > "$fx/crlf.md"
+	# A fence that never closes.
+	printf '## A\n\n```\ntext\n' > "$fx/unclosed.md"
+	# Closing hashes are not part of the heading.
+	printf '## A\n\n## A ##\n' > "$fx/hashes.md"
+
+	# refused FIXTURE CASE PATTERN: the fixture must be refused, with PATTERN in the output.
+	refused()
+	{
+		rm -f "${run:?}"/*.md
+		cp "$fx/$1.md" "${run:?}/"
+		_o=$(sh "$script" --no-selftest --dir "${run:?}" 2>&1) || true
+		case $_o in
+		*"$3"*) ;;
+		*) echo "case $2: $1.md was not refused as expected" ;;
+		esac
+	}
 
 	# suite SCRIPT: the self-case failures of SCRIPT, one line each.
 	suite()
 	{
-		rm -f "${run:?}"/*.md
-		cp "$fx/dup.md" "${run:?}/"
-		_o=$(sh "$1" --no-selftest --dir "${run:?}" 2>&1) || true
-		case $_o in
-		*"dup.md: duplicated heading: ## One"*) ;;
-		*) echo "case dup-refused: a repeated heading was not refused by file and heading" ;;
-		esac
+		script=$1
+		refused dup dup-refused "dup.md: duplicated heading: ## One"
+		refused longfence longfence-refused "longfence.md: duplicated heading: ## A"
+		refused crlf crlf-refused "crlf.md: duplicated heading: ## A"
+		refused unclosed unclosed-refused "unclosed.md: unclosed fence"
+		refused hashes hashes-refused "hashes.md: duplicated heading: ## A"
 		rm -f "${run:?}"/*.md
 		cp "$fx/ok.md" "${run:?}/"
-		if ! _o=$(sh "$1" --no-selftest --dir "${run:?}" 2>&1); then
+		if ! _o=$(sh "$script" --no-selftest --dir "${run:?}" 2>&1); then
 			echo "case ok-accepted: fenced, ### and distinct headings were refused"
 		fi
 	}
