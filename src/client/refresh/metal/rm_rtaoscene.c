@@ -111,7 +111,7 @@ RM_RTT_BeginView(void)
 int
 RM_RTT_On(void)
 {
-	return rm_rtt_alpha_ref(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f, RM_RTT_Ref()) > 0.0f;
+	return rm_rtt_alpha(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f) > 0.0f;
 }
 
 const rm_rtt_view_t *
@@ -128,8 +128,8 @@ RM_RTT_ViewFor(const rm_view_t *view)
 	}
 
 	rtt_stepped = 1;
-	alpha = r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f;
-	rtt_on = rm_rtt_alpha_ref(alpha, RM_RTT_Ref()) > 0.0f;
+	alpha = rm_rtt_alpha(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0.0f);
+	rtt_on = alpha > 0.0f;
 
 	/* off: the state forgotten, so the next view with it on resets; the effects release their histories */
 	if (!rtt_on)
@@ -148,6 +148,7 @@ RM_RTT_ViewFor(const rm_view_t *view)
 	VectorCopy(r_newrefdef.vieworg, k.org);
 	reasons = rm_rtt_step(&rtt_state, &k, &move);
 	rtt_said = reasons;
+	/* TASK110 slice 3a: r_rt_temporal_reference's weight of 1, the running mean, where it is on */
 	rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);
 	rtt_view.seq = rtt_state.seq;
 	return &rtt_view;

@@ -51,7 +51,10 @@ rm_rtt_reference(float ref)
 float
 rm_rtt_alpha_ref(float v, float ref)
 {
-	return rm_rtt_reference(ref) ? RM_RTT_ALPHA_REF : rm_rtt_alpha(v);
+	const float a = rm_rtt_alpha(v);
+
+	/* only where r_rt_temporal accumulates: at 0 no history is made, the reference's either */
+	return (rm_rtt_reference(ref) && (a > 0.0f)) ? RM_RTT_ALPHA_REF : a;
 }
 
 int

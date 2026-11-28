@@ -223,6 +223,10 @@ test_depth(void)
 	CHECK(near_code(mtl_iq_depth_code(window_depth(1000.0, a, b), a, b), 1000.0));
 	CHECK(near_code(mtl_iq_depth_code(0.0f, a, b), 4.0));               /* the near plane */
 	CHECK(mtl_iq_depth_code(window_depth(100.0, a, b), a, b) != mtl_iq_depth_code(window_depth(101.0, a, b), a, b));
+	/* d 0.5 is GL's z 0, so the distance is b / a exactly: 1600 sixteenths, and 1600.5 rounded up */
+	CHECK(mtl_iq_depth_code(0.5f, -1.0f, -100.0f) == 1600u);
+	CHECK(mtl_iq_depth_code(0.5f, -1.0f, -100.03125f) == 1601u);
+	CHECK(mtl_iq_depth_code(0.5f, -1.0f, -100.0234375f) == 1600u);
 
 	case_name = "depth-ratio";
 	{
@@ -274,7 +278,9 @@ test_reference(void)
 	CHECK(rm_rtt_alpha_ref(0.0f, 0.0f) == 0.0f);
 	CHECK(rm_rtt_alpha_ref(0.9f, NAN) == 0.9f);
 	CHECK(rm_rtt_alpha_ref(0.9f, 1.0f) == RM_RTT_ALPHA_REF);
-	CHECK(rm_rtt_alpha_ref(0.0f, 1.0f) == RM_RTT_ALPHA_REF);   /* on even where r_rt_temporal is 0 */
+	CHECK(rm_rtt_alpha_ref(0.0f, 1.0f) == 0.0f);   /* r_rt_temporal 0 stays off */
+	CHECK(rm_rtt_alpha_ref(-1.0f, 1.0f) == 0.0f);
+	CHECK(rm_rtt_alpha_ref(0.01f, 1.0f) == RM_RTT_ALPHA_REF);
 	CHECK(RM_RTT_ALPHA_REF == 1.0f);
 
 	case_name = "ref-view";

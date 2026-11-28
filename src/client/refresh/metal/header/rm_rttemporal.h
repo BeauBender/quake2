@@ -48,11 +48,12 @@ float rm_rtt_alpha(float v);
 /*
  * TASK110 slice 3a: RT7's converged reference (r_rt_temporal_reference,
  * the image-quality program's, design section 2). rm_rtt_reference is 1
- * for ref a finite value above 0. Then the history's weight is
- * RM_RTT_ALPHA_REF (rm_rtt_alpha_ref) whatever r_rt_temporal is, which
- * mtl_rtt_blend's cap of hcount / (hcount + 1) makes the plain mean of
- * the history's samples (up to MTL_RTT_COUNT_MAX of them), and no
- * denoiser runs (rm_rtt_denoise 0). Off, alpha is rm_rtt_alpha(v).
+ * for ref a finite value above 0. Then, where r_rt_temporal v
+ * accumulates (rm_rtt_alpha(v) above 0), the history's weight is
+ * RM_RTT_ALPHA_REF (rm_rtt_alpha_ref), which mtl_rtt_blend's cap of
+ * hcount / (hcount + 1) makes the plain mean of the history's samples (up
+ * to MTL_RTT_COUNT_MAX of them), and no denoiser runs (rm_rtt_denoise 0).
+ * Otherwise alpha is rm_rtt_alpha(v): 0 stays off.
  */
 #define RM_RTT_ALPHA_REF 1.0f
 int rm_rtt_reference(float ref);

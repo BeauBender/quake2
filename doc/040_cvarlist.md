@@ -1482,11 +1482,34 @@ is.
   view: `1` the texture colour, `2` the surface direction, `3` the
   material number, `4` the motion (red and green are half plus the motion
   in pixels over 16, blue is set where something was drawn), `5` the
-  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. `0`
-  (the default) shows the picture; a value above `6` counts as `6`, a
-  value that is not a finite number counts as `0`, and a fraction is cut
-  to the whole number below it. Cheat-protected: reset to `0` in
-  multiplayer. Applies from the next frame.
+  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. Two
+  more are the image-quality program's (TASK110 slice 3a,
+  `docs/runbook/TASK110.md`). `7`, only with `r_rt_gbuffer` (or an
+  effect that takes the G-buffer), is the region view: each pixel is grey
+  at a fixed level, its region's number times 40, as `3`'s material
+  numbers are: `0` nothing drawn, `40` the world, `80` a model, `120`
+  water (an opaque warped surface, or a translucent one drawn over the
+  picture: water, slime, lava), `160` the sky, `200` anything else drawn
+  over the lit picture (particles, sprites, beams, flash blobs,
+  translucent models and the translucent surfaces that are not warped),
+  `240` the view weapon. The levels come from what the passes wrote (the
+  material number and, for what is drawn over the picture, a mark in the
+  stencil), not from the picture; a model's shadow and the screen blend
+  mark nothing. In this view each translucent surface is drawn on its
+  own. `8` is the linear depth: each pixel's distance in front of the eye
+  in sixteenths of a unit, a 24-bit number whose high byte is red, middle
+  byte green and low byte blue (distance = (red x 65536 + green x 256 +
+  blue) / 16), with every channel `255` where nothing was drawn or no
+  distance is known and `255, 255, 254` beyond about a million units; it
+  uses the view's projection, so the view weapon's pixels, drawn with a
+  range of their own, do not give its true distance. Both are exact only
+  where the view is drawn at the output (`r_metalfx 0`,
+  `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
+  scaling resamples the levels and the bytes. `0` (the default) shows the
+  picture; a value above `8` counts as `8`, a value that is not a finite
+  number counts as `0`, and a fraction is cut to the whole number below
+  it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
+  frame.
 
 * **r_rt_gunshadow**: When set to `1`, the view weapon is part of the
   ray-traced scene, so that later ray-traced effects shade it and let it
@@ -1860,6 +1883,20 @@ is.
   class: the row and its default are the same on every device (whether a
   default may differ by device class is decision 0014's open question).
   The settings optimizer does not search it.
+
+* **r_rt_temporal_reference**: A development setting of the Metal
+  renderer, the image-quality program's converged reference (TASK110
+  slice 3a, `docs/runbook/TASK110.md`). When set to a number above `0`,
+  RT7's history (`r_rt_temporal`) is the plain running mean of its
+  samples instead of the blend, up to 255 samples, after which each new
+  one weighs 1/256, and no denoiser runs: neither the AO's and the sun's
+  5 x 5 filter, nor RT-primary's, nor the water reflections' blur. It
+  takes effect only where `r_rt_temporal` is above `0` (at `0` no history
+  is made, so the denoisers alone are off). Every rejection and reset
+  of `r_rt_temporal` still applies, so the mean converges only while the
+  same view is drawn again and again. `0` (the default) changes nothing;
+  a negative value or one that is not a finite number counts as `0`.
+  Applies from the next frame. Not saved.
 
 * **r_rt_water**: When set to `1`, the Metal renderer gives water a
   ray-traced reflection, one bounce: from each pixel of water (the
