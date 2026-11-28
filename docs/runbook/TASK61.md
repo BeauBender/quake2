@@ -281,14 +281,26 @@ earlier run of the same hold on b671e405 gave the same numbers:
 
 ## Slice 3: results
 
-Placeholders until the hold runs on the slice's head; no timing is taken.
+The hold ran on d57bf960 (the slice's head), on main 4fd86ffe as its base, with no timing taken:
 
-- **Builds and checks.** `make ref_metal` and `make`: (exit, warnings). `tests/check-ref-metal.sh`:
-  (its segment 10.15); `tests/check-ios.sh`, `tests/check-cvar-docs.sh`,
-  `tests/check-runbook-index.sh` and `tests/check-doc-links.sh`: (results).
-- **The default.** (Records byte-identical to main's: of 37 outside RT-primary, of 21 RT-primary.)
-- **The two paths at E.** `rt-shadows-half`: (the path taken, the compare line). The AO at 1/2: (the
-  path taken, the compare line). Both effects at 1/2: (the path taken, the compare line).
-- **Slice 2's pairs at scale 1.** `rt-ao` and the AO with the shadows: (the compare lines).
-- **The validation layer.** (The count of validation errors in each render-stage record under
-  `MTL_DEBUG_LAYER=1`, and its compare line.)
+- **Builds and checks.** `make ref_metal` exit 0 with 0 build warnings; `make` exit 0.
+  `tests/check-ref-metal.sh` passed (13162 checks, 0 failed), its segment 10.15 reading "shadows' and
+  AO's stage 4138 checks, 0 failed, 27 mutants refused, 3 fragment term pins and 17 AO line pins with
+  12 mutants refused, 21 pass pins with 21 mutants refused, 17 wiring pins with 17 mutants refused";
+  `tests/check-ios.sh`, `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and
+  `tests/check-doc-links.sh` passed.
+- **The pins.** 37 of 37 scenarios outside RT-primary (stock 20 of 20, the RT2 and Enhanced `rt-*`
+  15 of 15, Retro 2 of 2) and 21 of 21 RT-primary records are byte-identical to main's.
+- **The stage pairs.** Five scenarios, each with the render stage taken and each within the 0.005
+  threshold against the compute dispatch, 23 frames and 0 failed in each. At scale 1: the AO, worst
+  1e-06; the AO with the shadows, worst 9e-06. At 1/2 (option E): the shadows, the AO and both,
+  each worst exactly 0. The compute runs' logs hold no render-stage line.
+- **The validation layer.** The render stage recorded again under `MTL_DEBUG_LAYER=1`: 0 validation
+  errors in all five, each compared against compute at the same numbers.
+
+Review round 2 changes only the check (a pin on each render-stage fragment's pixel mapping, with five
+half-pixel mutants refused, and a plain variable in `lo_alike`), the rule's reason text (the scale
+reason names its range from `MTL_RTAO_DIV_MAX`, with a host case) and the docs (`r_rt_stage`'s
+entry on `r_rt_stats`, this section). No frame changes, so the hold's numbers stand. The check passed
+again on the round's head, its segment 10.15 reading 4142 checks and "5 pixel-mapping pins with 5
+mutants refused".
