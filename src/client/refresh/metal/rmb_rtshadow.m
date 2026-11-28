@@ -125,6 +125,23 @@ static id<MTLComputePipelineState> lo_pipe, tlo_pipe, up_pipe;
 static int lo_refused;
 static int scale_reset;
 
+/*
+ * TASK61 slice 1: the render stage (rm_rtshadow_rs.metal). What the next
+ * view takes (rmb_rts_set_stage, read and cleared by rmb_rts_trace);
+ * the resolve's pipeline with the queries, made at the first view that
+ * asks for it, a failure latched until the pass is closed; and, for the view
+ * whose trace chose it, its frame and slot (the scene and the entity
+ * table's ring slot the resolve binds) and its surface attachment (nil
+ * without one).
+ */
+static int stage_want;
+static id<MTLRenderPipelineState> rs_pipe;
+static int rs_refused;
+static int rs_traced;
+static unsigned long rs_fno;
+static int rs_slot;
+static id<MTLTexture> rs_surface;
+
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTS_SET(slot, obj) \
 	do \
@@ -245,8 +262,13 @@ rmb_rts_close(void)
 		RMB_RTS_SET(lo_pipe, nil);
 		RMB_RTS_SET(tlo_pipe, nil);
 		RMB_RTS_SET(up_pipe, nil);
+		RMB_RTS_SET(rs_pipe, nil);
+		rs_surface = nil;
 	}
 
+	stage_want = rs_refused = rs_traced = 0;
+	rs_fno = 0;
+	rs_slot = 0;
 	lo_refused = scale_reset = 0;
 	prep_div = 1;
 	tview_set = hist_cur = tmp_refused = 0;
@@ -558,6 +580,129 @@ rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *l, int n)
 	view_set = 1;
 }
 
+/* TASK61 slice 1: the render stage's resolve pipeline, made once; 0 when it cannot be (latched, said once) */
+static int
+rmb_rts_rs_ready(void)
+{
+	if (rs_pipe)
+	{
+		return 1;
+	}
+
+	if (rs_refused)
+	{
+		return 0;
+	}
+
+	if (!rmb_device || !rmb_device.supportsRaytracingFromRender || !rmb_library())
+	{
+		rs_refused = 1;
+		fprintf(stderr, "ref_metal: rt shadows: no render-stage resolve: %s; the compute dispatch runs\n",
+				!rmb_device ? "no Metal device" : !rmb_library() ? "no shader library" :
+				"the device has no supportsRaytracingFromRender");
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		NSError *e = nil;
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+		d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_fullscreen"];
+		d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_resolve_rts_rs"];
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+		RMB_RTS_SET(rs_pipe, (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, &e) : nil);
+
+		if (!rs_pipe)
+		{
+			rs_refused = 1;
+			fprintf(stderr, "ref_metal: rt shadows: no render-stage resolve%s%s; the compute dispatch runs\n",
+					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * TASK61 slice 1: what the back end takes, not only what the rule asked:
+ * the render stage only with the pass open and its resolve's pipeline
+ * made (a refusal said once on stderr, latched); its answer is the
+ * view's line (rm_rtg_stage_taken).
+ */
+int
+rmb_rts_set_stage(int render)
+{
+	stage_want = (rts_open && render && rmb_rts_rs_ready()) ? 1 : 0;
+	return stage_want;
+}
+
+/*
+ * TASK61 slice 1: the view's queries go to the resolve. The raster is
+ * ended here as the compute path ends it, and the frame's entity table
+ * goes into its slot of the ring as rmb_rts_trace puts it; no dispatch.
+ */
+static int
+rmb_rts_trace_rs(NSUInteger w, NSUInteger h, id<MTLTexture> surface)
+{
+	unsigned long fno = 0;
+
+	if (!rmb_frame_compute(&fno))
+	{
+		return 0;
+	}
+
+	rs_fno = fno;
+	rs_slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+	view.gsurf = (surface && (surface.width == w) && (surface.height == h) &&
+		(surface.pixelFormat == MTLPixelFormatR32Uint)) ? 1u : 0u;
+	view.nents = (unsigned)nents;
+	memcpy((unsigned char *)m_ents.contents + (size_t)rs_slot * sizeof(ents), ents,
+			(size_t)nents * RM_RTS_ROW_FLOATS * sizeof(float));
+	rs_surface = view.gsurf ? surface : nil;
+	rs_traced = 1;
+	return 1;
+}
+
+/* TASK61 slice 1: rm_fragment_resolve_rts_rs with its bindings; 0 when the frame has no scene (the stock resolve then) */
+static int
+rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t resolve_len, id<MTLTexture> albedo,
+		id<MTLTexture> light, id<MTLTexture> material, id<MTLTexture> depth, id<MTLTexture> normal)
+{
+	id<MTLTexture> surface = rs_surface;
+
+	rs_surface = nil;
+
+	if (!rs_pipe || !enc || !depth || !normal || !rmb_rt_bind_scene_fragment(enc, rs_fno, 3, 4, 5, 6))
+	{
+		return 0;
+	}
+
+	if (!rmb_fmt_bind(enc, rs_pipe))
+	{
+		return 1;   /* its float16 variant was not built: no resolve, the frame is not presented */
+	}
+
+	[enc setFragmentBytes:resolve length:resolve_len atIndex:0];
+	[enc setFragmentBytes:&view length:sizeof(view) atIndex:1];
+	[enc setFragmentBytes:lights length:sizeof(lights) atIndex:2];
+	[enc setFragmentBuffer:(m_tri ? m_tri : counts) offset:0 atIndex:7];
+	[enc setFragmentBuffer:(m_vecs ? m_vecs : counts) offset:0 atIndex:8];
+	[enc setFragmentBytes:m_n length:sizeof(m_n) atIndex:9];
+	[enc setFragmentBuffer:(m_vert ? m_vert : counts) offset:0 atIndex:10];
+	[enc setFragmentBuffer:m_ents offset:(NSUInteger)rs_slot * sizeof(ents) atIndex:11];
+	[enc setFragmentTexture:albedo atIndex:0];
+	[enc setFragmentTexture:light atIndex:1];
+	[enc setFragmentTexture:material atIndex:2];
+	[enc setFragmentTexture:depth atIndex:3];
+	[enc setFragmentTexture:normal atIndex:4];
+	[enc setFragmentTexture:(surface ? surface : material) atIndex:5];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	rmb_counts.draws++;
+	return 1;
+}
+
 /* the counts and times of the slots whose frames completed since the last read */
 static void
 rmb_rts_read(void)
@@ -642,10 +787,14 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 	id<MTLComputeCommandEncoder> ce;
 	const NSUInteger w = depth.width, h = depth.height;
 	const int acc_set = tview_set;  /* RT7: this view accumulates, when everything it needs is at this size */
+	const int rs_want = stage_want; /* TASK61: the view asked for the render stage (rm_rtg_stage) */
 	int slot, timed, acc, lo;
 
 	traced = 0;
 	tview_set = 0;
+	stage_want = 0;
+	rs_traced = 0;
+	rs_surface = nil;
 
 	if (!rts_open || !view_set || !depth || !normal || !material)
 	{
@@ -668,6 +817,17 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 		(t_out_lo.width != mtl_rtup_size((unsigned)w, prep_div)) || (t_out_lo.height != mtl_rtup_size((unsigned)h, prep_div))))
 	{
 		return 0;
+	}
+
+	/*
+	 * TASK61 slice 1: the render stage, at the render size and without RT7
+	 * (rm_rtg_stage asked for it only then; checked again here), when
+	 * rmb_rts_set_stage took it with its pipeline made; otherwise the
+	 * compute dispatch below.
+	 */
+	if (rs_want && !lo && !acc_set && rmb_rts_rs_ready())
+	{
+		return rmb_rts_trace_rs(w, h, surface);
 	}
 
 	@autoreleasepool
@@ -857,13 +1017,19 @@ rmb_rts_resolve(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t res
 		id<MTLTexture> normal)
 {
 	const int did = traced && t_out && t_term;
+	const int rs = rs_traced;
 	const unsigned show = view_show;
 	rm_rts_view_t none;
 
-	(void)depth;
-	(void)normal;
 	traced = 0;
+	rs_traced = 0;
 	view_show = 0;
+
+	/* TASK61 slice 1: the view's queries run here, in the resolve (rm_rtshadow_rs.metal) */
+	if (rs)
+	{
+		return rts_open && rmb_rts_resolve_rs(enc, resolve, resolve_len, albedo, light, material, depth, normal);
+	}
 
 	/* nothing traced and no development view asked for: the stock resolve */
 	if (!rts_open || !enc || !resolve_pipe || (!did && !show))
