@@ -41,7 +41,7 @@
  *               frame before (the origin's distance plus the three angles'
  *               changes, each across 180 / -180), the first such one from
  *               demo frame IQC_STILL_FROM; at a rate, the first replay
- *               frame that holds it (the case repeats that one frame)
+ *               frame at or after its time (the case repeats that frame)
  *   moving      every frame: the demo as recorded
  *   turn        the frames whose view yaw turns by more than IQC_TURN_DEG
  *               degrees a 1/60 s, so a step of the demo of dt ms is fast
@@ -245,7 +245,8 @@ IQC_StyleDiffers(const lightstyle_t *a, const lightstyle_t *b)
 	return a->white != b->white;
 }
 
-/* the first replay frame at offset unit 1000 that holds demo frame i, or -1 */
+/* the first replay frame at or after demo frame i's offset (unit 1000), or
+   -1 when the next demo frame comes first or the replay has ended */
 static int64_t
 IQC_Held(const int64_t *off, size_t n, size_t i, int64_t last)
 {
@@ -337,7 +338,7 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 				}
 			}
 
-			/* the events: at a rate, the first replay frame that holds each */
+			/* the events: at a rate, the first replay frame at or after each */
 			for (i = 1; c >= 3 && i < n; i++)
 			{
 				if (!(c == 3 ? fr[i].flash : fr[i].style))

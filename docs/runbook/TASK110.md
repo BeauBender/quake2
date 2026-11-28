@@ -305,7 +305,8 @@ frames the rule describes.
   same radius: the refdef carries no kind or id. A muzzle flash keeps its radius for the two
   frames it lasts, and the next shot from the same place takes a new random one. A light that
   moves, or whose radius changes (an explosion's light fading), is therefore new in each frame it
-  does.
+  does. The radius is 200 plus a random 0 to 31 (`CL_AddMuzzleFlash`), so two shots from a still
+  view draw the same radius 1 time in 32, and are then read as one.
 - **Lightstyle changes.** One of the 256 lightstyles' red, green, blue or white differs from the
   frame before after the style held one value for at least 1000 ms of demo time, from the first
   demo frame that showed the value to the one that changes it, printed as `style-held-ms=1000`: a
@@ -353,16 +354,18 @@ rate and at 60 and 120 Hz:
   the white finite), `refuse-absent`.
 
 **The check.** `tests/check-iqcases.sh` builds the reader and the test with `cc` alone, runs the
-24 cases and 3 command-line cases (`cli-ok`, `cli-refused`, `cli-usage`), then builds 45 mutants
+27 cases and 3 command-line cases (`cli-ok`, `cli-refused`, `cli-usage`), then builds 50 mutants
 of `iqcases.c`, each target found exactly once, each refused by the case on its own line: the
 still frame's start, its first-such rule, its origin term and its replay frame; the turn's
-threshold, absolute value, yaw, both sides of the wrap and its case flag; the rate, the first
-frame's time, the last replay frame, the held rule and its rounding up, the demo frames; the
+threshold, absolute value, yaw, both sides of the wrap, its case flag, its replay frames and its
+step per replay frame; the rate, the first frame's time, the last replay frame, the held rule, its
+rounding up and its end at the last replay frame, the demo frames; the
 flash's distance, its z term, its view origin, the absent rule, its colour, origin and radius
 identity and its replay frame; the lightstyle's channels, green alone, its white, its last style,
-its hold (at 10, not 9, not always), its reset and its count; the empty word; and the guards: the
-truncation, the layout, the backward clock, the finite view origin and angles, the finite dlight
-origin and colour, both ends of the time range, the finite lightstyle and the argument count. A
+its hold (at 1000 ms, not 999, not always; from the value's first frame, not the frame before),
+its start and its reset; the empty word; and the guards: the truncation, the layout, the backward
+clock, the finite view origin and angles, the finite dlight origin and colour, both ends of the
+time range, the finite lightstyle white and rgb, each alone, and the argument count. A
 mutant counts as refused only when its own case prints FAIL; one whose test crashes or reaches
 the bound first fails the check, and on the tree's own source such a test prints `STOPPED
 <status>`, which fails it too. Every program runs under the process supervisor with a 60 s bound.
@@ -393,33 +396,51 @@ come from it.
   puts each next flash at the origin and colour of the one before, and the rule matched it as
   present. With the radius, `rt-shadows` has 162 flash frames, not 131; 3 of them (625 to 627)
   are one fading light, not yellow, 43 to 63 units away, whose radius shrinks from 175 to 131.
-- `a7b2f3ef`: the turn case follows the replay model above (correctness N1, spec N2). It listed
-  every replay frame inside a fast step, which is true only of a replay that interpolates the view.
+- `a7b2f3ef`: the turn case took the first replay frame that holds the turned demo frame
+  (correctness N1, spec N2), on the premise that the replayer holds frames. Round 3 undoes it.
 - `ea199947`: a mutant counts as refused only by its own case's FAIL (correctness N4, spec N3).
+
+**Round 3.** The review of round 2 led to these commits:
+
+- `a9563e60`: the view cases follow the interpolating client (correctness I1). The replayer
+  holds no frame: `RefRec_ReplayNextFrame` plays each recorded frame once and takes no rate. The
+  turn case at a rate is again every replay frame inside a fast step, and `turn-deg-per-frame` is
+  printed again; the two replay models are stated above.
+- `b70607cf`: the lightstyle's rgb guard gets its own case, `refuse-nonfinite-style-rgb`, and its
+  own mutant, `style-rgb-finite`; `style-white-finite` removes only the white half (correctness
+  I2).
+- `a388c350`: the lightstyle hold is counted in demo time, 1000 ms, not in demo frames, with the
+  case `lightstyle-held-ms` (correctness N2). Re-measured on the five traces, every lightstyle case
+  is unchanged.
+- `21b1c233`: an event on the last demo frame between two replay frames is dropped at that rate,
+  as the runbook now says, with the case `replay-last` (correctness N3). `rt-water`'s lightstyle
+  change at demo frame 94 is one: listed at the trace's rate, at neither replay rate.
+- This commit: the radius line under "Muzzle flashes" (correctness N1) and the table below.
 
 ### The cases' frames
 
-Filled from a re-run of the round-2 reader on the hold's traces. `n` is the count, then the
+Filled from a re-run of the round-3 reader on the hold's traces. `n` is the count, then the
 frames. The four demo1 scenarios play the same demo, so they share every case but the flash;
-`rt-shadows`' last demo frame lies 2 ms later, so its 120 Hz replay has one frame more.
+`rt-shadows`' last demo frame lies 2 ms later, so its 120 Hz replay has one frame more. From round
+2, only the fast turns at 60 and 120 Hz changed (the view model); every other cell is the same.
 
 | Scenario | Demo frames | Rate | Still | Moving | Fast turns | Muzzle flashes | Lightstyle changes | Disocclusion |
 |---|---|---|---|---|---|---|---|---|
 | `rt-shadows` | 689 | trace | 1: 34 | 689: 0..688 | 17: 134,148..150,193,201,254,327,329,401..402,463..464,519,521,545,645 | 162, listed below | 0: empty | slice 3 |
-| | | 60 | 1: 204 | 4123: 0..4122 | 17: 804,888,894,900,1158,1206,1524,1962,1974,2406,2412,2778,2784,3114,3126,3270,3870 | 162, listed below | 0: empty | slice 3 |
-| | | 120 | 1: 408 | 8246: 0..8245 | 17: 1608,1776,1788,1800,2316,2412,3048,3924,3948,4812,4824,5556,5568,6228,6252,6540,7740 | 162, listed below | 0: empty | slice 3 |
+| | | 60 | 1: 204 | 4123: 0..4122 | 102: 799..804,883..900,1153..1158,1201..1206,1519..1524,1957..1962,1969..1974,2401..2412,2773..2784,3109..3114,3121..3126,3265..3270,3865..3870 | 162, listed below | 0: empty | slice 3 |
+| | | 120 | 1: 408 | 8246: 0..8245 | 204: 1597..1608,1765..1800,2305..2316,2401..2412,3037..3048,3913..3924,3937..3948,4801..4824,5545..5568,6217..6228,6241..6252,6529..6540,7729..7740 | 162, listed below | 0: empty | slice 3 |
 | `rt-sun` | 689 | trace | 1: 34 | 689: 0..688 | 17: 134,148..150,193,201,254,327,329,401..402,463..464,519,521,545,645 | 0: empty | 0: empty | slice 3 |
-| | | 60 | 1: 204 | 4123: 0..4122 | 17: 804,888,894,900,1158,1206,1524,1962,1974,2406,2412,2778,2784,3114,3126,3270,3870 | 0: empty | 0: empty | slice 3 |
-| | | 120 | 1: 408 | 8245: 0..8244 | 17: 1608,1776,1788,1800,2316,2412,3048,3924,3948,4812,4824,5556,5568,6228,6252,6540,7740 | 0: empty | 0: empty | slice 3 |
+| | | 60 | 1: 204 | 4123: 0..4122 | 102: 799..804,883..900,1153..1158,1201..1206,1519..1524,1957..1962,1969..1974,2401..2412,2773..2784,3109..3114,3121..3126,3265..3270,3865..3870 | 0: empty | 0: empty | slice 3 |
+| | | 120 | 1: 408 | 8245: 0..8244 | 204: 1597..1608,1765..1800,2305..2316,2401..2412,3037..3048,3913..3924,3937..3948,4801..4824,5545..5568,6217..6228,6241..6252,6529..6540,7729..7740 | 0: empty | 0: empty | slice 3 |
 | `rt-ao` | 689 | trace | 1: 34 | 689: 0..688 | 17: 134,148..150,193,201,254,327,329,401..402,463..464,519,521,545,645 | 0: empty | 0: empty | slice 3 |
-| | | 60 | 1: 204 | 4123: 0..4122 | 17: 804,888,894,900,1158,1206,1524,1962,1974,2406,2412,2778,2784,3114,3126,3270,3870 | 0: empty | 0: empty | slice 3 |
-| | | 120 | 1: 408 | 8245: 0..8244 | 17: 1608,1776,1788,1800,2316,2412,3048,3924,3948,4812,4824,5556,5568,6228,6252,6540,7740 | 0: empty | 0: empty | slice 3 |
+| | | 60 | 1: 204 | 4123: 0..4122 | 102: 799..804,883..900,1153..1158,1201..1206,1519..1524,1957..1962,1969..1974,2401..2412,2773..2784,3109..3114,3121..3126,3265..3270,3865..3870 | 0: empty | 0: empty | slice 3 |
+| | | 120 | 1: 408 | 8245: 0..8244 | 204: 1597..1608,1765..1800,2305..2316,2401..2412,3037..3048,3913..3924,3937..3948,4801..4824,5545..5568,6217..6228,6241..6252,6529..6540,7729..7740 | 0: empty | 0: empty | slice 3 |
 | `rt-water` | 95 | trace | 1: 30 | 95: 0..94 | 0: empty | 0: empty | 10: 22,28,32,37,40,45,71,84,86,94 | slice 3 |
 | | | 60 | 1: 180 | 559: 0..558 | 0: empty | 0: empty | 9: 132,168,192,222,240,270,426,504,516 | slice 3 |
 | | | 120 | 1: 360 | 1118: 0..1117 | 0: empty | 0: empty | 9: 264,336,384,444,480,540,852,1008,1032 | slice 3 |
 | `world` | 689 | trace | 1: 34 | 689: 0..688 | 17: 134,148..150,193,201,254,327,329,401..402,463..464,519,521,545,645 | 0: empty | 0: empty | slice 3 |
-| | | 60 | 1: 204 | 4123: 0..4122 | 17: 804,888,894,900,1158,1206,1524,1962,1974,2406,2412,2778,2784,3114,3126,3270,3870 | 0: empty | 0: empty | slice 3 |
-| | | 120 | 1: 408 | 8245: 0..8244 | 17: 1608,1776,1788,1800,2316,2412,3048,3924,3948,4812,4824,5556,5568,6228,6252,6540,7740 | 0: empty | 0: empty | slice 3 |
+| | | 60 | 1: 204 | 4123: 0..4122 | 102: 799..804,883..900,1153..1158,1201..1206,1519..1524,1957..1962,1969..1974,2401..2412,2773..2784,3109..3114,3121..3126,3265..3270,3865..3870 | 0: empty | 0: empty | slice 3 |
+| | | 120 | 1: 408 | 8245: 0..8244 | 204: 1597..1608,1765..1800,2305..2316,2401..2412,3037..3048,3913..3924,3937..3948,4801..4824,5545..5568,6217..6228,6241..6252,6529..6540,7729..7740 | 0: empty | 0: empty | slice 3 |
 
 `rt-shadows`' muzzle flashes, 162 at each rate:
 

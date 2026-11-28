@@ -17,10 +17,10 @@
  * Every trace starts with two console frames (no 3D view, so no demo
  * frame) and then has its demo frames 100 ms apart from 1000 ms, a server
  * frame each, as a pin run's timedemo records them. So trace frame i is at
- * 1000 + 100 i ms, and the first replay frame that holds it is 6 i at
- * 60 Hz and 12 i at 120 Hz (a replay frame holds the last demo frame at or
- * before its time, so replay frames 6 (i - 1) .. 6 i - 1 still show trace
- * frame i - 1).
+ * 1000 + 100 i ms, which is replay frame 6 i at 60 Hz and 12 i at 120 Hz:
+ * an event there is listed at that replay frame, and a fast step from
+ * trace frame i - 1 to i covers replay frames 6 (i - 1) + 1 .. 6 i (the
+ * replay models are in iqcases.c's header).
  */
 #include <stdio.h>
 #include <stdlib.h>
