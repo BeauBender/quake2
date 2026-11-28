@@ -340,20 +340,24 @@ C_Wrap(void)
  * 64 units away along x; frame 2 the same light, not new; frame 4 a new
  * light 65 units away, too far (frame 3 has one 100 units above, too
  * far); frame 5 a new light exactly 64 units below;
- * frame 6 that light in another colour, so a new one.
+ * frame 6 that light in another colour, so a new one; frame 7 a light at
+ * frame 6's origin in its colour with another radius, so a new one too:
+ * the next shot of a weapon that fires every server frame from a view that
+ * stands still (the same light keeps its radius, as a muzzle flash does
+ * for the two frames it lasts).
  */
 static void
 C_Flash(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=trace case=flash count=3 frames=1,5..6",
-		"iqcases rate=60 case=flash count=3 frames=6,30,36",
-		"iqcases rate=120 case=flash count=3 frames=12,60,72",
+		"iqcases rate=trace case=flash count=4 frames=1,5..7",
+		"iqcases rate=60 case=flash count=4 frames=6,30,36,42",
+		"iqcases rate=120 case=flash count=4 frames=12,60,72,84",
 		NULL
 	};
 	int i;
 
-	T_Reset(7);
+	T_Reset(8);
 
 	for (i = 1; i <= 2; i++)
 	{
@@ -377,18 +381,18 @@ C_Flash(void)
 	tf[4].dl[0].color[0] = 1;
 	tf[4].dl[0].intensity = 200;
 
-	for (i = 5; i <= 6; i++)
+	for (i = 5; i <= 7; i++)
 	{
 		tf[i].ndl = 1;
 		tf[i].dl[0].origin[0] = 100;
 		tf[i].dl[0].origin[1] = 50;
 		tf[i].dl[0].origin[2] = -64;
 		tf[i].dl[0].color[0] = 1;
-		tf[i].dl[0].color[1] = i == 6 ? 1 : 0;
-		tf[i].dl[0].intensity = 200;
+		tf[i].dl[0].color[1] = i >= 6 ? 1 : 0;
+		tf[i].dl[0].intensity = i == 7 ? 217 : 200;
 	}
 
-	T_Scan(T_Write("flash", 7));
+	T_Scan(T_Write("flash", 8));
 	check("flash-boundary", all(want), why);
 }
 

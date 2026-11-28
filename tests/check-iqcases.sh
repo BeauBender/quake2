@@ -12,10 +12,11 @@
 #     the origin's part of the view change, a turn of exactly 5 degrees a
 #     1/60 s (not fast) and one of 31 degrees a server frame (fast), the yaw
 #     across 180 / -180, a dlight exactly 64 units from the view (a flash)
-#     and 65 (none), a lightstyle change in any channel of any style after
-#     the style held its value 10 demo frames (9 is not enough, and a style
-#     that changes on every frame never counts), the
-#     replay frame that holds a demo frame at 60 and 120 Hz, an empty case
+#     and 65 (none), the same light at another radius (a new one), a
+#     lightstyle change in any channel of any style after the style held its
+#     value 10 demo frames (9 is not enough, and a style that changes on
+#     every frame never counts), the replay frame that holds a demo frame at
+#     60 and 120 Hz, an empty case
 #     printed as empty, the thresholds, a trace with no demo frame, and the
 #     refusals: a truncated trace, junk, half a trace, a clock that runs
 #     backwards, a view origin, a view angle, a dlight origin, a dlight
@@ -189,6 +190,7 @@ mutant flash-view flash-boundary '(double)d->origin[0] - rd->vieworg[0]' '(doubl
 mutant flash-absent flash-boundary '!IQC_Present(prevdl, nprevdl, d)' '1'
 mutant flash-colour flash-boundary '!memcmp(prev[j].color, d->color, sizeof(d->color))' '1'
 mutant flash-origin flash-boundary '!memcmp(prev[j].origin, d->origin, sizeof(d->origin))' '1'
+mutant flash-radius flash-boundary 'prev[j].intensity == d->intensity' '1'
 mutant flash-held flash-boundary 'k = rt ? IQC_Held(off, n, i, last) : (int64_t)i;' 'k = (int64_t)i;'
 # lightstyles
 mutant style-rgb lightstyle 'if (a->rgb[k] != b->rgb[k])' 'if (0)'

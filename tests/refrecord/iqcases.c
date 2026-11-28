@@ -29,8 +29,11 @@
  *   flash       the frames with a dlight within IQC_FLASH_UNITS of the
  *               view origin (at that distance too) that the frame before
  *               did not have, a dlight being the same one only at the same
- *               origin in the same colour (the refdef carries no kind); at
- *               a rate, the first replay frame that holds the frame
+ *               origin in the same colour at the same radius (the refdef
+ *               carries no kind; a muzzle flash keeps its radius for the
+ *               frames it lasts, and the next shot from the same place
+ *               takes a new random one); at a rate, the first replay frame
+ *               that holds the frame
  *   lightstyle  the frames where a lightstyle's red, green, blue or white
  *               differs from the frame before after it held one value for
  *               at least IQC_STYLE_HELD demo frames (1 s at a server frame
@@ -185,7 +188,7 @@ IQC_Finite3(const float *v)
 	return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
 }
 
-/* the same dlight: the same origin in the same colour */
+/* the same dlight: the same origin in the same colour at the same radius */
 static int
 IQC_Present(const dlight_t *prev, int nprev, const dlight_t *d)
 {
@@ -194,7 +197,8 @@ IQC_Present(const dlight_t *prev, int nprev, const dlight_t *d)
 	for (j = 0; j < nprev; j++)
 	{
 		if (!memcmp(prev[j].origin, d->origin, sizeof(d->origin)) &&
-				!memcmp(prev[j].color, d->color, sizeof(d->color)))
+				!memcmp(prev[j].color, d->color, sizeof(d->color)) &&
+				prev[j].intensity == d->intensity)
 		{
 			return 1;
 		}
