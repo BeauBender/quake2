@@ -83,7 +83,9 @@
 #     tests/metal/rm_fxgate_test.c, the world view's scaler decision and
 #     internal size over the gate's presentation rules (rm_metalfx.c with
 #     rm_rtgate.c, TASK109 slice 4; four scratch mutants it must fail), and
-#     tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
+#     tests/metal/rm_rtstage_test.c, where the dlight shadows' queries run
+#     (rm_rtg_stage of rm_rtgate.c, TASK61 slice 1; five scratch mutants it
+#     must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
@@ -1019,6 +1021,64 @@ if [ -n "$fxg" ]; then
 	[ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
 fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
+
+# TASK61 slice 1: where the dlight shadows' queries run (rm_rtg_stage, rm_rtgate.c): the render stage only
+# with r_rt_stage 1 or more, on the gate's render-stage path, at r_rt_shadows_scale 1, without RT7's
+# accumulation and without a development view; the compute dispatch otherwise, and always at the default.
+# Scratch mutants it must refuse, each compiled and each on its own line, each target once in the source:
+# the default asking for it (askdrop); the device's test dropped, so a compute-path device takes it
+# (pathdrop); the scale's (scaledrop); RT7's (accdrop); the development view's (showdrop).
+rst=""
+rst_mutants=0
+# shellcheck disable=SC2086 # flags and fxhost are word lists
+if ! $cc $flags $fxhost -o "${tmp:?}/rm_rtstage_test" tests/metal/rm_rtstage_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
+	> "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtstage_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_rtstage_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtstage_test.c failed"
+else
+	rst=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtstage_test: //')
+	case $rst in *", 0 failed") ;; *) bad "tests/metal/rm_rtstage_test.c printed no result line"; rst="";; esac
+fi
+if [ -n "$rst" ]; then
+	mkdir "${tmp:?}/rst"
+	for rsm in askdrop pathdrop scaledrop accdrop showdrop; do
+		case $rsm in
+			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
+			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
+			scaledrop) rst_from='else if (div != 1)'; rst_to='else if (div == 0)' ;;
+			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
+			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
+		esac
+		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
+		if [ "$rst_n" != 1 ]; then
+			bad "the stage mutant ($rsm)'s target is in rm_rtgate.c $rst_n times, not once"
+			continue
+		fi
+		awk -v f="$rst_from" -v t="$rst_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+			"$rm_dir/rm_rtgate.c" > "${tmp:?}/rst/rm_rtgate.c"
+		if cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/rst/rm_rtgate.c"; then
+			bad "the stage mutant ($rsm) changed nothing"
+		# shellcheck disable=SC2086 # flags and fxhost are word lists
+		elif ! $cc $flags $fxhost -I"$rm_dir" -o "${tmp:?}/rst/t" tests/metal/rm_rtstage_test.c "${tmp:?}/rst/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/rst.out" 2>&1; then
+			cat "${tmp:?}/rst.out"
+			bad "the stage mutant ($rsm) does not compile, so it tests nothing"
+		elif "${tmp:?}/rst/t" > "${tmp:?}/rst.out" 2>&1; then
+			bad "tests/metal/rm_rtstage_test.c passes the stage mutant ($rsm)"
+		elif ! grep -q '^FAIL ' "${tmp:?}/rst.out"; then
+			cat "${tmp:?}/rst.out"
+			bad "tests/metal/rm_rtstage_test.c errors on the stage mutant ($rsm) without a FAIL line, so it is not refused"
+		else
+			rst_mutants=$((rst_mutants + 1))
+		fi
+		rm -f "${tmp:?}/rst/t"
+	done
+	[ "$rst_mutants" -eq 5 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 5 stage mutants"
+fi
+seg 10.15 "; shadows' stage ${rst:-host test}, $rst_mutants mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
