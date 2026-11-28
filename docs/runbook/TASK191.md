@@ -224,7 +224,7 @@ model stock-lit.
   (`nself` left as the trace's), and `bind`, with an extra texture binding.
 - Green: `model pass 7 kernel pins with 8 kernel mutants compiled and refused, 2 back-end pins with 2 mutants refused`.
 
-## The hold
+## The hold (slice 2)
 
 The checks that need no lock:
 
@@ -367,7 +367,7 @@ presentation changes.
     is made of it.
   - With `r_rt_direct_models 0`, `r_rt_gunshadow` is as before.
 
-## Choices and where the plan differs
+## Choices and where the plan differs (slice 3)
 
 - **Only flagged models are tagged.** The plan tags weapon and flagged pixels. Tagging
   every traced model would change the alpha where a later row reads the raster light
@@ -389,7 +389,7 @@ presentation changes.
   slice 2. The arithmetic of the weapon point is held by the host test against the
   weapon's round trip.
 
-## The tests, red then green
+## The tests, red then green (slice 3)
 
 - **Host.** `rm_rtmodel_test.c`: `model light 4182 checks, 0 failed, 18 of 18 mutants
   refused` (check-ref-metal segment 7.9, run here by the segment's own lines; before the
@@ -445,7 +445,7 @@ presentation changes.
   The scenario `rtprimary-weapon-gunshadow` (`rtprimary-weapon` with `r_rt_gunshadow 1`)
   holds the same rule on the GPU: its frames must equal `rtprimary-weapon`'s.
 
-## The hold
+## The hold (slice 3)
 
 The checks that need no lock:
 
@@ -499,7 +499,7 @@ The hold ran at 389df5e3 against main a9414f84.
 - `r_rt_stats 2`, frame 18: 26576 model pixels, 264687 shadow rays, and 70786 sky, sun
   and bounce rays, in 1.167 ms.
 
-## Left to the next slices
+## Left to the next slices (slice 3)
 
 - Slice 4: model pixels, the weapon's among them, join TASK190's accumulation.
 - Slice 5: timing, in the owner's quiet window.
@@ -624,7 +624,7 @@ The trade-offs:
 - **No new cvar.** `doc/040_cvarlist.md`'s entries for `r_rt_temporal`, `r_rt_direct_models`
   and `r_rt_stats` say what changed.
 
-## The tests, red then green
+## The tests, red then green (slice 4)
 
 - **Host.** `tests/metal/rm_rtmtemporal_test.c` was committed before the header, and it did
   not build (red). Its checks:
@@ -679,7 +679,7 @@ The trade-offs:
   pins and 2 wiring pins. Segments 7.5 and 7.6 (the direct light's binding rules) and 20
   (the kernel calls) pass.
 
-## The hold
+## The hold (slice 4)
 
 The checks that need no lock:
 
@@ -719,7 +719,7 @@ Results, from #808's body (the hold ran on fb77ec7 against main 9a81cce):
 - **`r_rt_stats 2`.** 76.5% of model pixels kept their history over the run (17951575 of
   23470302). The model pass took 0.301 to 1.112 ms.
 
-## Left to the next slices
+## Left to the next slices (slice 4)
 
 - Slice 5: timing, in the owner's quiet window.
 - A 5 x 5 filter on model pixels (the trade-off above), if the owner's frames show the need.
