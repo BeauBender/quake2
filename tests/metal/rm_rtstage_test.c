@@ -145,7 +145,8 @@ test_taken(void)
 
 	/* asked and taken */
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
-	/* asked and not taken: the compute dispatch, with the back end's reason */
+	/* asked and not taken: the compute dispatch (readydrop's line), with the back end's reason (pipewhy's) */
+	CHECK(rm_rtg_stage_taken(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_READY_NO, NULL) == RM_RTG_STAGE_COMPUTE);
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
 	/* not asked: the compute dispatch with the rule's reason, whatever the back end says */
 	for (i = 0; i < 5; i++)

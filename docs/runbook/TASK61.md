@@ -33,7 +33,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
 
 ## The slices
 
-### Slice 1: the dlight shadows in the resolve (this change)
+### Slice 1: the dlight shadows in the resolve (merged, #852)
 
 - **What.** `rm_rtg_stage` (`rm_rtgate.c`): the render stage only with `r_rt_stage` 1 or more, the
   gate's `RM_RTG_RENDER`, `r_rt_shadows_scale` 1 (divisor 1), no RT7 accumulation of the view and no
@@ -74,20 +74,52 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   one's. A frame whose scene cannot be bound in the resolve draws the stock resolve, as a compute
   trace that cannot bind it does.
 
-### Slice 2: the AO in the resolve
+### Slice 2: the AO in the resolve (this change)
 
 - **What.** The AO's queries in the same resolve fragment at `r_rt_ao_scale` 1 (divisor 1), alone or
-  with the shadows' (one resolve draws; the shadows' unit gains the AO's rays, or a combined unit
-  includes both copies), the lightmap x AO product made in the fragment in place of `io->light`.
-  `rm_rtg_stage` gains an effect argument, or a second rule beside it, with its own mutants.
+  with the shadows' (one resolve draws), the lightmap x AO product made in the fragment in place of
+  `io->light`. A second rule beside the shadows', `rm_rtg_stage_ao` (`rm_rtgate.c`): the shadows'
+  rule for the request, the device and the scale, then the AO's own conditions in this order: no AO
+  denoiser (`rmb_rtao_denoises`), no RT7 accumulation of the AO, no `r_rt_ao_show`, no sun
+  (`RM_RTSun_Active`: the sun's compute pass adds its term to the light the AO makes, so the product
+  cannot move after it) and the shadows not on the compute path this view (`RM_RTS_Stage`, which
+  `RM_RTS_View` sets before the AO's view: their compute resolve reads the AO's light texture). The
+  last two are conditions the plan did not name; they are what keeps each frame the compute path's.
+  `RM_RTAO_View` asks the rule, gives its answer to `rmb_rtao_set_stage`, which takes the render
+  stage only with the pass open and the resolve's pipelines made, and says the path the back end
+  took in one line when it changes (`ref_metal: rt ao: ...`, `rm_rtg_stage_ao_format`).
+- **The fragment.** `rm_rtao_rs.metal`, a unit of its own: it takes `rm_rtshadow.metal` as
+  `rm_rtshadow_rs.metal` does and `rm_rtao.metal`'s helpers without its kernels
+  (`#ifndef RM_RTAO_RS_TU`, the stock unit's only change). `rm_rtao_rs_light` makes the AO's light
+  as `rm_rtao_trace` writes it (its rays loop line for line, or `rm_rtao_rays` at `r_rt_ao_rays 1`
+  as `rm_rtao_trace1`; the 8-bit AO; the factor; the RGBA16Unorm light texture's rounding). Its two
+  callers: `rm_fragment_resolve_ao_rs`, the stock resolve with that light, drawn by the AO's new
+  resolve row (`rmb_rtao_fx_resolve`) where the shadows' resolve draws none; and
+  `rm_fragment_resolve_rts_ao_rs`, the shadows' render-stage resolve with that light under their
+  term, drawn by the shadows' back end when the AO joins it (`rmb_rtao_rs_join`, which binds the
+  AO's view, tile and material ids at buffers 12 to 15).
+- **Slice 1's review, done here for both effects.** (a) The wiring lines (the scene's
+  `rmb_*_set_stage` call and its `rm_rtg_stage_taken` of the answer, the back end's `rs_ready` call,
+  the AO's rule inputs, the join) are pinned in `tests/check-ref-metal.sh`, each with a mutant
+  refused on its own line. (b) A closed pass is its own answer (`RM_RTG_STAGE_READY_CLOSED`) and
+  reason (`the pass is not open`), not the pipeline's; a host case holds it. (c) The hold counts the
+  validation layer's errors.
 - **Open choice.** The AO's denoiser and RT7 run on its whole image after its trace; a per-pixel
   fragment cannot run them. Smallest safe reading: the render stage takes the AO only where neither
-  runs, the compute path otherwise, and the plan's later slice decides whether that is enough.
-- **Files.** `rm_rtao.metal` (a guard), a new `rm_rtao_rs.metal` or the shadows' unit,
-  `rmb_rtao.m`, `rm_rtaoscene.c`, `rm_rtgate.c`, the tests and the check.
+  runs, the compute path otherwise, and the plan's later slice decides whether that is enough. As
+  for the shadows, a render-stage view takes no counts and no GPU time (`r_rt_stats 2` prints no AO
+  line for it).
+- **Files.** `rm_rtao.metal` (a guard), `rm_rtao_rs.metal` (new), `rmb_rtao.m`, `rm_rtaoscene.c`,
+  `header/rm_rtao.h`, `rmb_rtshadow.m`, `rm_rtshadowscene.c`, `header/rm_rtscene.h`,
+  `header/rm_rtshadow.h`, `rmb_rt.m`, `header/rm_rt.h`, `rm_rtfx.c`, `rm_rtgate.c`,
+  `header/rm_rtgate.h`, `Makefile`, `tests/metal/rm_rtstage_test.c`, `tests/metal/rm_rtgate_test.c`,
+  `tests/metal/rm_rtfx_test.c`, `tests/metal/rm_rtfx_host.h`, `tests/check-ref-metal.sh`,
+  `doc/040_cvarlist.md`.
 - **Acceptance subset.** Criterion 1 for the AO (`rt-ao` at `r_rt_ao_scale 1`) and the two together;
   the AO's half of criterion 2 under A.
-- **Hold.** As slice 1's, over the AO's scenarios and one with both effects.
+- **Hold.** As slice 1's, over `rt-ao` and a scenario with both effects; `tests/check-ref-metal.sh`'s
+  line holds "shadows' and AO's stage ... 17 mutants refused, 3 fragment term pins with 6 mutants
+  refused, 8 wiring pins with 8 mutants refused".
 
 ### Slice 3: option E, a fragment pass at each effect's size
 
@@ -150,3 +182,20 @@ since the compute path's records repeat byte for byte. Round 2 makes the line sa
 took, pins the fragment's term to `rm_rts_finish`'s and adds the mutants above. The hold is re-run on
 round 2's head, and that run also requires the render stage's engine.log to hold no
 `no render-stage resolve` line and no fallback reason; it covers the new commits.
+
+## Slice 2: results
+
+The hold runs on <head> (the slice's head), on main <base> as its base, with no timing taken:
+
+- **Builds and checks.** `make ref_metal` and `make`: <exit codes>. `tests/check-ref-metal.sh`: <its
+  segment line>; `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and
+  `tests/check-doc-links.sh`: <results>.
+- **The default.** <n> of 58 records byte-identical to main's: <n> of 37 scenarios outside
+  RT-primary and <n> of 21 RT-primary records.
+- **The two paths.** `rt-ao` (`r_metalfx 0`, `r_rt_ao_scale 1`, `r_rt_temporal 0`, so no AO
+  denoiser): the render stage against the compute dispatch, <compare line>. The scenario with both
+  effects (`r_rt_shadows_scale 1` too): <compare line>. Each render-stage `engine.log` holds both
+  effects' render-stage lines and neither a fallback reason nor a `no render-stage resolve` line:
+  <result>.
+- **The validation layer.** The render stage recorded again under `MTL_DEBUG_LAYER=1`: <the layer's
+  banner>, <n> validation errors in its log.

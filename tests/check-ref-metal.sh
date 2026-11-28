@@ -1064,9 +1064,9 @@ if [ -n "$rst" ]; then
 			pipewhy) rst_from=': RM_RTG_STAGE_WHY_PIPE;'; rst_to=': RM_RTG_STAGE_WHY_OK;' ;;
 			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
 			closedwhy) rst_from='? RM_RTG_STAGE_WHY_CLOSED :'; rst_to='? RM_RTG_STAGE_WHY_PIPE :' ;;
-			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(1.0f, path, div, 0, 0, &w)' ;;
-			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, RM_RTG_RENDER, div, 0, 0, &w)' ;;
-			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path, 1u, 0, 0, &w)' ;;
+			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked + 1.0f, path, div, 0, 0, &w)' ;;
+			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path ? RM_RTG_RENDER : path, div, 0, 0, &w)' ;;
+			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path, div ? 1u : div, 0, 0, &w)' ;;
 			dndrop) rst_from='if (ao_dn)'; rst_to='if (ao_dn && 0)' ;;
 			aoaccdrop) rst_from='else if (ao_acc)'; rst_to='else if (ao_acc && 0)' ;;
 			aoshowdrop) rst_from='else if (ao_show)'; rst_to='else if (ao_show && 0)' ;;
