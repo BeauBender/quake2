@@ -192,7 +192,8 @@ prefix to tell it from a second one.
     error;
   - 124 with `HOW=until`;
   - 2 for an until test that is missing or gone;
-  - 127 for a command that cannot be run (the supervisor's 125).
+  - 127 for a command that cannot be run (the supervisor's 125). A supervisor that cannot
+    be run (`sv_wait` gives 127 with no events) leaves a hand record and returns 125.
 - **126 keeps the lock and says so.** The supervisor's 126 (a group it cannot empty) becomes
   125 with `HOW=untold`. The command's group (its `spawned` event) is recorded in the lock
   state as a group record: `untold.<pgid>` with `group=<pgid>`. `bench_lock_untold_live`
@@ -202,8 +203,10 @@ prefix to tell it from a second one.
   after `written=` (`bench_lock_untold_reused`, the pid records' rule; review round 1,
   security I2). A ps that gives no answer keeps the lock. The lock shell's release then
   keeps the lock and says so.
-  - **A 126 with no group named** (no `spawned` event: a failed events write, or the
-    supervisor's "cannot watch the command") writes a hand record instead:
+  - **A 126 that has a `spawned` line** (the supervisor's "cannot watch the command"
+    included: `supervise.c` writes `spawned` before `sv_peek` can fail) is a group record.
+  - **A 126 with no group named** (no `spawned` event: a failed events write) writes a hand
+    record instead:
     `untold.<id>` with `hand=<id>`, under the supervisor's pid (the bounding shell's when
     there is none). It holds the lock until a person removes it, with
     `rm -f '<state>/lock/untold.<id>'` (review round 2, security I1). Every line that shows
@@ -826,21 +829,513 @@ so each is this slice's:
   was not run here, since it builds with make; its failing part is ios-sim's selftest
   above.
 
+## Slice 3: the lock run, the deletions, and the last callers
+
+### The lock run (scripts/bench/core/lock.sh)
+
+- **`bench_lock_run` runs its command through `bench_bounded_run`**, the run that
+  `bench_bounded` now calls too (`bench_bounded <s>` is the uint check and
+  `bench_bounded_run <s> BENCH_STOP_GRACE /dev/null`). For the lock run: no wall time
+  (no `--timeout`), the lock's grace (`bench_lock_grace`, twice `BENCH_STOP_GRACE` and
+  at least `BENCH_STOP_GRACE` + 5, clamped to 999999999 s), and the caller's standard input unless it is a
+  terminal. An asynchronous list without job control reads `/dev/null`, so `sv_start`
+  takes `SV_STDIN3`: the supervisor reads fd 3, which `bench_bounded_run` opens on its
+  standard input (a closed one is `/dev/null`).
+- **The holder names the supervisor** as `child=`, through `BENCH_BOUNDED_STARTED`
+  (`bench_lock_started`), once it has started. The supervisor shares the lock shell's
+  process group, so neither pid stands for the command's group (review round 1,
+  security B1, correctness I2, spec I4). The command's group is named in the lock
+  directory instead: the lock run keeps the supervisor's events file there
+  (`BENCH_BOUNDED_EVDIR`, `<state>/lock/bench-sv.<pid>.<random>`), and the waiters read
+  the group from its `spawned ... pgid=<pgid>` line (`bench_lock_group_live`), which
+  the supervisor writes just after the spawn, before it watches the group (review
+  round 2). The window left is from `posix_spawnp`'s return to that write: a KILL of
+  the lock shell's whole group that lands there leaves the command running with no
+  group named, and the lock reclaimable. A KILL of the supervisor alone has the same
+  window: 137 with no `spawned` and no `reaped`, the events file removed and the lock
+  freed while the command runs. A holder an older harness wrote
+  (`child=` the command, its group's leader) is still read as before, through
+  `kill -0 -- -<child>`.
+- **The status contract.** The command's own status; 75 for the wait; 127 for a command
+  that cannot be run; on the supervisor's 126 ("could not stop") the group is recorded
+  (`bench_bounded_untold`), the lock is kept while it has a member (the release waits,
+  and says so), and `lock run` exits 125 and says "a command, or what it left running,
+  could not be stopped: it may still run". A supervisor that ends after its `spawned`
+  event with no `reaped` one (KILLed alone), or with a 127, is read the same way
+  (`bench_bounded_lost`, review round 2), and the line is "the process supervisor ended
+  with status <s> before the command's group was empty: it may still run".
+  The lock's grace is clamped to 999999999 s, the supervisor's largest `--grace` (9
+  digits; round 5): every `BENCH_STOP_GRACE` that `bench_is_uint` accepts runs the
+  command, where from 500000000 s on twice it was 10 digits and `lock run` exited 127
+  on the supervisor's usage refusal. The other values a shell passes to the supervisor
+  are each one accepted setting with no sum or product: `bench_bounded`'s wall time
+  (`bench_is_uint`, or `0.001` for 0) and its grace (`BENCH_STOP_GRACE`, or 5 from
+  pins.sh, ios-sim.sh and ios-device.sh), ios-sim.sh's `--grace 5` launch and the gate
+  runner's `--grace 10`. No caller passes `--after-kill`.
+- **Decided from the events, never from a `wait` alone:** the run's status goes through
+  `bench_bounded_ours`, and a trap's stop through `bench_bounded_stop`, as slice 2's
+  `bench_bounded` does, the `/bin/sh` re-wait's 127 included.
+- **bench.sh's `bench_on_signal`** is `trap '' INT TERM HUP`, `bench_stop_group
+  "$BENCH_BOUNDED_PID"` (the shim: TERM to the supervisor and a wait for it), and the
+  exit. The EXIT trap's release comes after that wait, so the lock is never freed
+  before the supervisor's `reaped` event. `bench_poll_end`, `bench_lock_stop_child`,
+  the fd 8 hand-back and the `BENCH_DEFER` window are gone.
+
+### The parent-death watch (scripts/lib/supervise.c)
+
+`supervise.c` had none: a KILLed lock shell left the supervisor running its command.
+The smallest change that works, outside the card's file list because the card's
+"What remains" names the watch: the supervisor reads `getppid()` before the spawn
+and watches that pid's exit on its kqueue (`EVFILT_PROC`, `NOTE_EXIT`). A caller
+gone before the supervisor reads it (re-parented: `getppid()` is 1) runs nothing
+(125, "the caller is gone already"; review round 1, security I1, correctness I1,
+spec I5: the first form skipped the watch for a ppid of 1 and ran the command
+unwatched). A caller gone between that read and the watch (`getppid()` no longer
+that pid, or the `kevent` fails) runs nothing too (125, "the caller <pid> is gone,
+or cannot be watched"). The
+parent's exit emits `parent-gone pid=<pid>` and starts a stop as a TERM does
+(status 143). Case `parent-gone` in `tests/supervise/supervise_test.c` (a caller
+shell that runs the supervisor in the background, KILLed; a probe on the test
+clock after the shell is reaped): red on main ("the caller's death stopped
+nothing (events: spawned ... probe)"), ok on the branch. Mutants
+`no-parent-watch` (the watch set disabled) and `parent-no-stop` (the event seen, no
+stop) each fail it with a line of its own since round 1 ("the caller's death was
+not seen", "the caller's death sent the group no TERM"; security N4). Round 1's
+cases: `orphan` (the caller shell exits and is reaped, then its subshell execs the
+supervisor, re-parented) and `parent-race` (the test build holds between its read of
+the caller and the watch, `SUPERVISE_TEST_PARENT_HOLD`, while the case KILLs and
+reaps the caller; correctness N1). Each wants no `spawned` event, end of file on the
+events and the 125 line; on `0d5ae74c` orphan ran its command ("a supervisor whose
+caller is gone ran its command"), and parent-race had no hold. Mutants
+`orphan-runs` (`sv_parent < 1`: a ppid of 1 is watched as launchd and run, as the
+round's `> 1` ran it) and `parent-race-runs` (that `return 125` dropped) each fail
+their case with "a supervisor whose caller is gone ran its command". The watch covers every supervisor caller: the
+gate's checks (slice 1), `bench_bounded`, the lock run and ios-sim's launch client.
+
+### ios-sim.sh's launch client
+
+The simulator launch (`launch_app`) and the smoke's launch run under the supervisor
+in the background (`spawn_launch <log> <command>...`, `--grace 5`): `lpid` is the
+supervisor's pid, which lives while anything of the client's group runs.
+`bench_spawn_running` became `bench_pid_alive` on that pid, `bench_await` became
+`await_launch <seconds>` (a 1 s poll by the clock, then a `wait`), and
+`stop_spawned` sets `SV_PID` and calls `sv_stop` (TERM to the supervisor and a wait
+for it; its 126 is said). A signal before `lpid` is stored leaves the supervisor to
+its parent watch. Only those call sites changed; the selftest passes
+(see "Checks run").
+
+### The shims (scripts/bench/core/common.sh)
+
+- `bench_stop_group <pid>`: two lines; the bounded pid (`BENCH_BOUNDED_PID`, also
+  `starting` in the fork window) is stopped by `bench_bounded_stop`, any other pid
+  gets nothing, and it returns 0.
+- `bench_deferred <status>`: false (`return 1`). Nothing is deferred: the fork window
+  is `sv_pid`'s. `BENCH_BOUNDED_PID=starting` and an empty `SV_STATUS` now come before
+  the events file is made, so a trap there removes that file through the shim.
+- `bench_nap` and `bench_now` stay, for `snap.sh` and the release's wait: the nap
+  backgrounds its `sleep` and waits for it with the `wait` builtin; `bench_now` is
+  `date +%s`.
+
+### Deleted
+
+From `common.sh`: `bench_poll`, `bench_poll_done`, `bench_poll_line`,
+`bench_poll_to`, `bench_poll_end`, `BENCH_POLL_PID`, `BENCH_POLL_DIR`,
+`BENCH_POLL_LINE`, `BENCH_POLL_SEQ`, `bench_sleep_quiet`, `bench_past`,
+`bench_proc_read`, `bench_proc_same`, `bench_spawn_id`, `bench_spawn_read`,
+`bench_spawn_forget`, `bench_spawned`, `bench_spawn`, `bench_undefer`,
+`bench_group_alive`, `bench_signal_group`, `bench_untold`, `bench_stop_groups`,
+`bench_groups_alive`, `bench_watch`, `bench_watch_read`, `bench_end_group`,
+`bench_spawn_running`, `bench_await`, `BENCH_AWAIT_STATUS`, `BENCH_SPAWNED`,
+`BENCH_SPAWN_PID`, `BENCH_SPAWN_SAID`, `BENCH_SPAWN_START`, `BENCH_SPAWN_GROUP`,
+`BENCH_DEFER`, `BENCH_DEFERRED` and `bench_record_untold`
+(`bench_bounded_untold` calls `bench_lock_record` when lock.sh is there). From
+`lock.sh`: `bench_lock_stop_child`, `bench_lock_hold_untold`, `BENCH_LOCK_CHILD`,
+`BENCH_LOCK_REAPED`, and the start-time half of `bench_lock_untold_*` (a pid record's
+`bench_proc_same`; `bench_lock_untold_reused` reads its one `ps -o lstart=` itself,
+in UTC and the C locale). `bench_lock_record` writes group and hand records only. The
+dash and no-job-control paths went with `bench_spawn` (its `set -m` and its "no job
+control" note) and with `t_poll_end_reaped`'s dash run. The dead `bench_on_signal`
+functions of `pins.sh`, `ios-device.sh` and `ios-sim.sh` (only `bench_undefer` called
+them) went too.
+
+Kept, against the card's list (review round 1, spec I2): `bench_lock_untold_live` and
+`bench_lock_untold_reused` stay. They hold the group and hand records slice 2 added
+(a 126's group, held while it has a member and no later group has its id; a record
+with no group, held until it is removed by hand), which the lock still needs; only
+their start-time half went. The rest of the stale-reclaim and holder-identity code
+(the reclaim's holder checks, the queue's pid tests) is #760's, which is parked.
+
+`git grep -n -w <name>` for each deleted name, on the branch, prints nothing outside
+`docs/runbook/` (the card files' history), `docs/decisions/0016-harness-supervision.md`
+and `docs/reviews/` (dated records), and this list. The exceptions: comments in
+`scripts/test.sh` (lines 25 and 110, "as bench_spawn does" and "after bench_spawn's
+fork"), left because `scripts/test.sh` is not this card's to touch (#761);
+`scripts/lib/bounded.py`'s comments naming `bench_stop_groups` (TASK225's file); and
+`CLAUDE.md`'s freeze rule (line 70), which names `bench_poll`, `bench_spawn`,
+`bench_watch` and `bench_stop_groups` as the primitives being replaced, an
+instructions file outside this card, for the owner to retire.
+
+### Behaviour that changed
+
+- **74 is gone.** A stopped command (a stop signal, or the terminal) is not told apart:
+  it holds the lock until a signal stops the lock shell, whose supervisor sends the
+  group TERM and CONT.
+- **What a command leaves in its group gets TERM at once** at the leader's exit, not
+  after 1 to 2 s, then KILL after the lock's grace.
+- **The command's signals are at their defaults.** Under a caller that ignores INT (the
+  merge gate), the command used to inherit the ignore; the supervisor resets it. Probed
+  under `/bin/bash` 3.2.57, `/bin/bash -c "trap '' INT; exec sh bench.sh lock run probe
+  -- /bin/bash -c 'kill -INT \$\$; echo survived'"`: on main "command survived its INT",
+  exit 0; on the branch exit 130. With INT at its default in the caller both give 130.
+  No other `trap`, `set -m` or process-group line changed: bench.sh's `trap '' INT
+  TERM HUP` is unchanged, and `set -m` went with `bench_spawn`.
+- **A KILLed lock shell** leaves no command running when its supervisor lives: the
+  parent watch stops the group. A supervisor KILLed alone, the lock shell alive, is
+  read as its 126 (round 2): the group is recorded, the release waits while it has a
+  member, and `lock run` exits 125 (case `lock kill sv`, mutant `lost-unread`).
+  Whatever kills the lock shell or the supervisor after the `spawned` line (a KILL of
+  the lock shell's whole process group takes both; a supervisor that then cannot empty
+  the group exits 126 with no shell left to record it), the waiters take the lock as
+  alive while the group the supervisor named in the lock directory has a member, and
+  reclaim it once the group is empty (round 1; cases `lock kill group` and `lock kill
+  sv126` in check-bounded-run, mutant `group-unread`). Only the window from
+  `posix_spawnp`'s return to that line is left. A pid that leads a new group under the
+  same id before the reclaim keeps the lock until it ends, as `child=` did on main.
+- **An older harness's pid record** (no `group=` or `hand=`) holds the lock while its
+  pid answers `kill -0`: the start time no longer decides (fail closed).
+
+### The cases
+
+| Case | What it shows | On main (c687c5cc) | On this branch |
+|---|---|---|---|
+| `lock run term` (check-bounded-run) | a TERM to the lock shell while its command ignores TERM (set before it says `ready`): `signal name=TERM` and `term-sent` reach the tap, lock status shows the lock held at `term-sent` (the group ignores TERM and is KILLed only after the 10 s grace, so held by construction), then `reaped`, end of file, exit 143, the lock free | FAIL: "no spawned event from the lock run's supervisor within 60 s" | ok, 10 s |
+| `lock run int` (check-bounded-run) | an INT to the lock shell at `spawned`: exit 130, the lock free, the command's group gone, TMPDIR empty | FAIL: "no spawned event from the lock run's supervisor within 60 s" | ok, 0 s |
+| `parent-gone` (check-supervise) | above | FAIL | ok |
+| `orphan`, `parent-race` (check-supervise, round 1) | a caller gone before the supervisor reads it (ppid 1), or between that read and the watch: no `spawned`, end of file on the events, the 125 line | on `0d5ae74c`: FAIL, "a supervisor whose caller is gone ran its command"; parent-race "no parent-hold event" | ok |
+| `lock kill group`, `lock kill sv126` (check-bounded-run, round 1) | a KILL of the lock shell's whole group (the lock shell, the supervisor and its tee), or a KILLed lock shell whose supervisor (a stand-in) then exits 126 with the group left: while the command runs, lock status `alive=yes` and a second lock run with `BENCH_LOCK_WAIT=1` exits 75; once it ends, a lock run reclaims the lock (0) and the lock is free | on `0d5ae74c`: FAIL, "the lock was taken as gone while the command's group ran: ... alive=no; a second lock run exited 0 while the command ran, not 75" (both) | ok |
+| `lock kill sv` (check-bounded-run, round 2) | the real supervisor alone (the holder's `child=`, the command's parent) is KILLed while the lock shell lives: the lock shell says "it may still run", while the command runs lock status `alive=yes` with that `child=` and a second lock run exits 75; once it ends, the lock shell exits 125, a lock run gets the lock (0) and the lock is free | on `88654c79`: FAIL, "the lock shell exited 137 at its supervisor's KILL with no untold note, the command's group running" | ok |
+| `lock zero ids` (check-bounded-run, round 2) | an events file, a group record and a holder's `child=` naming `00`, `01`, `007`, `-1`, `0`, `1` or `x`: none is alive, and no `kill` names a group or sends a signal | on `88654c79`: FAIL, `00` and `01` alive, and `00`, `01` and `007` asked about as groups | ok |
+| `probe <caller> kill` (check-bounded-run, its verdict changed) | after a KILL of pins.sh, ios-sim.sh or ios-device.sh, the stand-ins are gone within 10 s while the flag that would end them is still there: the parent watch stopped them | "child runs; grandchild runs" (the old wanted line) | "child gone; grandchild gone" |
+| `stop shim` (check-bounded-run, replaces `poll-end`) | `bench_stop_group` on another pid sends nothing and returns 0; in the window before the start it removes its own events file and leaves a sibling's | ok (as today) | ok (as today) |
+| `t_lock_defer` (check-bench) | a TERM in `sv_start`'s fork window (a `sleep 1` before `SV_PID=$!` in a copy of scripts/lib) stops the command; exit 143, the lock free | (the stall applied to `bench_spawn`) | ok (as today) |
+| `t_spawn_stderr` (check-bench) | adds: with standard input closed the command reads `/dev/null` | ok | ok |
+| `t_lock_tokens` (check-bench) | unchanged: the command gets the caller's standard input | ok | ok (failed before `SV_STDIN3`) |
+| `t_core_id` (check-bench, rewritten) | the lock state's records: pid records held by `kill -0` (same, unknown, unwritten, ps silent, another start, a written time before it), a live group record, lock status, stale records (pid gone, group gone, a later group under the id) reclaimed, group records across three TZ pairs, the release over a stale record, `bench_bounded_untold`'s `written=` | (the old identity cases) | ok |
+
+Both new lock run cases wait on the supervisor's events through `BENCH_BOUNDED_TAP` and
+`tests/lib/proc.sh`, with a 60 s failure bound; neither has a `sleep N` wait or a
+`ps` poll.
+
+| Mutant | File and rule | Refused by its line |
+|---|---|---|
+| `lock-freed-before-reaped` | bench.sh: the trap releases the lock before its stop | lock run term: "the lock was freed before reaped: at term-sent, lock=free" |
+| `lock-freed-on-126` | common.sh: no group record on a 126 (`*) return 0 ;;`) | sv 126: "the lock was not kept for the group the supervisor could not empty" |
+| `sv-run-no-term` | supervise.sh: `sv_term` sends no TERM | lock run term: "sv_run did not forward TERM: no signal name=TERM within 60 s" |
+| `no-parent-watch` | supervise.c | parent-gone: "the caller's death was not seen" (round 1) |
+| `parent-no-stop` | supervise.c | parent-gone: "the caller's death sent the group no TERM" (round 1) |
+| `orphan-runs` | supervise.c | orphan: "a supervisor whose caller is gone ran its command" (round 1) |
+| `parent-race-runs` | supervise.c | parent-race: "a supervisor whose caller is gone ran its command" (round 1) |
+| `group-unread` | lock.sh | check-bounded-run lock kill group: "the lock was taken as gone while the command's group ran" (round 1) |
+| `lost-unread` | common.sh: `bench_bounded_run` drops the lost rule after `sv_wait` | check-bounded-run lock kill sv: "the lock shell exited 137 at its supervisor's KILL with no untold note" (round 2) |
+| `start-read-local` (moved) | lock.sh: `bench_lock_untold_reused` reads ps in the local zone | t_core_id: "record: TZ UTC then Asia/Tokyo: a live group record did not keep the lock alive" |
+| `nap-quiet-wait` (moved) | common.sh: a group around the nap's `wait` with standard error on /dev/null (on the `wait` alone the mutant passed: bash runs the trap after the builtin's redirection is undone) | nap trap: "nap trap: exit 143; stderr []" |
+| `hand-not-recorded` (retargeted) | common.sh: `_bu_k=hand` made `return 0` | sv 126 nospawn: "the lock was not kept" |
+| `ios-sim-kill9`, `sim-pkill-9` (retargeted) | ios-sim.sh: a KILL before `SV_PID=$1` in `stop_spawned` | the guard: "a KILL outside" |
+
+The 126 case's stand-in supervisor now stands in for the bounded call's supervisor
+only (`SUPERVISE_CACHE` on the inner command): the lock run's own is the real one.
+
+**Removed with the deleted code** (case: its mutants):
+
+- check-bench `t_poll_end_reaped` (dash, bash and sh): `poll-end-kill-fails`.
+- check-bench `t_core_id`'s identity cases (the spawn record, the watch, the stops, the
+  end of a group, the lock's stop and hold, the ps-silent and dash lock runs):
+  `spawn-no-id`, `watch-no-id`, `signal-no-id`, `stop-term-untold`,
+  `stop-kill-untold`, `alive-slot-taken`, `end-group-any`, `spawn-gone-group`,
+  `signal-leader-untold`, `forget-none`, `lock-no-hold`, `hold-ends-early`,
+  `trap-no-fd8`. Its record mutants stay (`alive-no-record`,
+  `record-ignores-written`, `record-no-written`, `written-local`,
+  `status-unwritten-no-record`, `start-read-local` moved).
+- check-bench `t_spawn_stderr`'s xtrace part: `fork-stderr`, `fork-stderr-nostdin`,
+  `fork-stderr-closed`.
+- check-bench `t_lock_defer`'s `BENCH_DEFER` window: `defer-signal-lost`, `defer-off`.
+- check-bench `t_lock_stop`'s process-group check of the spawn: `spawn-no-group`; its
+  74 parts (a STOP, the terminal) now end by a TERM (exit 143).
+- check-bounded-run `lock note`: `watch-leader-note`; `poll-end` (replaced by `stop
+  shim`); `stage_root` (the ps-read stage); the until case's `bench_watch` half.
+
+check-bench now runs 76 mutants, its 75 mutant lines and the `gc-notice` fixture
+mutant: 96 before, less the 20 above (`start-read-local` moved, not removed). Its
+header names the count. `t_cant_tell` stays: it tests the check's own helpers, not
+the core.
+
+### Checks run
+
+On `34b13b2c` unless said:
+
+| Check | Result |
+|---|---|
+| `tests/check-supervise.sh` | ok (5 s), 9 supervise.c mutants (on `459ac197`; supervise.c unchanged since) |
+| `tests/check-bench.sh t_lock_stop t_lock_tokens t_spawn_stderr t_lock_defer t_core_id t_cant_tell` | ok (on `6dbc96d6`) |
+| check-bench's six `t_core_id` mutants, alone on a scratch copy | each caught, by the lines above |
+| `tests/check-bench-entry.sh` | ok |
+| `tests/check-ci-map.sh`, `tests/check-runbook-index.sh` | ok |
+| `scripts/ios-device.sh --selftest` | ok (65 cases) |
+| the lock run cases and their two mutants, extracted | ok; on main both cases fail as above |
+| `tests/check-bounded-run.sh`, `scripts/ios-sim.sh selftest`, `tests/check-ci-parity.sh` | see the report |
+| `tests/check-gate-parallel.sh`, `tests/check-require-guards.sh`, the whole `tests/check-bench.sh` (with its time on main and on the branch, `uptime` each) | the hold script, `hold-TASK221s3.sh` |
+
+Review round 1, from the worktree:
+
+| Check | Result |
+|---|---|
+| check-bounded-run's `lock kill group` and `lock kill sv126`, extracted, private state | FAIL on `78d0f74b` (the cases on `0d5ae74c`'s code, lines above); ok on `791ab865`; `group-unread` refused there |
+| check-bounded-run's `sv pollint` and `events-kept`, extracted | ok, and refused, on `60dbb0c3` |
+| `tests/check-bounded-run.sh guard <root>` | ok on `60dbb0c3` (the new marker listed) |
+| supervise_test `orphan`, `parent-race` (both shells) | FAIL on `8dd195f3` (lines above); ok on `4c0b63d2` |
+| `tests/check-supervise.sh` | ok (6 s), 11 supervise.c mutants, each by its own line, on `649a2a71` |
+| `tests/check-ci-parity.sh`, `tests/check-runbook-index.sh` | ok on `649a2a71` |
+| the whole `tests/check-bounded-run.sh` and `tests/check-bench.sh` (branch only), `check-bench-entry`, the lock's single `check-bench` cases, `check-gate-parallel`, `check-require-guards`, `check-doc-links` and both iOS selftests | the hold script `hold-TASK221s3r1.sh`, on the final commit |
+
+Review round 2, from the worktree:
+
+| Check | Result |
+|---|---|
+| check-bounded-run's `lock kill group`, `lock kill sv`, `lock kill sv126`, `lock zero ids`, extracted, private state | `lock kill sv` and `lock zero ids` FAIL on `9a39b939` (the cases on `88654c79`'s code, lines above); all ok on `b49cc5c2`, its supervisor built into a private cache; `group-unread` and `lost-unread` refused there |
+| `tests/check-bounded-run.sh guard <root>` | ok on `b49cc5c2` |
+| `supervise.c`, `cc -fsyntax-only -O2 -Wall -Wextra -Werror`, with and without `-DSUPERVISE_TEST` | ok on `b49cc5c2` |
+| `tests/check-supervise.sh`, the whole `tests/check-bounded-run.sh`, `tests/check-bench.sh t_lock_stop t_lock_tokens t_lock_defer t_core_id` and the round 1 hold's other checks | the hold script `hold-TASK221s3r2.sh`, on the final commit |
+| round 4: `tests/check-bench.sh t_quiet_marker`, whose stopped command now holds the lock until a TERM to its lock shell (the whole check-bench hung on its old wait for 74); `doc/085_unittests.md` no longer promises 74 | `check-doc-links` and `check-runbook-index` ok from the worktree; the case itself, with the round 3 hold's checks, in the hold script `hold-TASK221s3r4.sh`, on the final commit |
+| round 5: `tests/check-bench.sh t_digit_cap`, which now runs `lock run` with `BENCH_STOP_GRACE` 999999999 and 999999995 and wants the command run (both exited 127 on `e68e4944`), and the `lock-grace-unclamped` mutant | ok, in about 2 s, from the worktree; the whole `check-bench`, with the round 4 hold's checks, in the hold script `hold-TASK221s3r5.sh`, on the final commit |
+
+### Review round 1: #726 and #741
+
+- **#741** (the `bench-poll` scratch directory left in TMPDIR) goes with `bench_poll`,
+  which this slice deletes; what is left of the class is the supervisor's events file.
+  Its cleanup is now held by a committed mutant: `events-kept` (check-bounded-run)
+  drops the events file's `rm -f` from `bench_bounded_end`, which `bench_bounded_stop`
+  ends with, and `sv pollint` refuses it by its line "scratch files:
+  bench-sv.<pid>.<random> bench-sv.<pid>.<random>.tap".
+- **#726** (a failed clock read in the shell stop loop must lead to KILL): the shell stop
+  loop, `bench_stop_groups`, is deleted, and the supervisor times its grace itself on its
+  kqueue (`EVFILT_TIMER`, `T_GRACE`, then `kill-sent`). The case that shows KILL after
+  the grace to a member that ignores TERM is check-supervise's `term-ignored` (a member
+  set to ignore TERM is alive at `term-sent`, gets KILL at `grace-end` and `kill-sent`,
+  and is gone: "a member that ignores TERM was alive after kill-sent" otherwise), held by
+  the mutant `drop-kill`; check-bounded-run's `sv endgroup` shows the same through
+  `bench_bounded` (a member that ignores TERM, KILLed at the grace's end, nothing left).
+  No shell code left in the bounded or the lock path reads a clock for the stop: `git
+  grep -n -w -e date -e bench_now -e bench_past -e BENCH_NOW` over `common.sh`,
+  `lock.sh`, `bench.sh` and `supervise.sh` finds only the bounded run's quit-time poll
+  (`_bb_t0`, `BENCH_BOUNDED_QUIT`, which sends TERM and leaves the grace to the
+  supervisor), the lock's wait for the lock (`bench_lock_acquire`), the queue's key, the
+  quiet marker's time, `bench_lock_now` (a record's `written=`), `bench_utc`, and
+  `bench_now`, which nothing calls. `bench_stop_group`, `bench_bounded_stop`, `sv_term`,
+  `sv_stop` and `sv_wait` read no clock.
+
+### The one-time measurement (review round 1, spec I1)
+
+One run of the whole `sh tests/check-bench.sh` on each tree, each inside the bench lock (the orchestrator's holds, through `heavy.sh`), right after an `uptime`. Other lanes' agents were working on the host, so this is not a quiet-window timing; the load averages are given for that reason.
+
+| Tree | `check-bench` wall time | `uptime` load averages (1, 5, 15 min) |
+|---|---|---|
+| main `c687c5cc` | 664 s, `check-bench: ok` | 3.76 3.97 3.83 |
+| branch `4eb90562` (review round 5) | 561 s, `check-bench: ok`, 77 mutants caught | 3.36 3.60 4.22 |
+
+The round 0 hold's branch run, on `0d5ae74c`, never finished. `t_quiet_marker` still expected the removed exit 74, and the orchestrator stopped the run after 46 minutes. Round 4 fixed that case.
+
+### Round 6: the gate's two checks
+
+The merge gate on `01a1214f` failed two checks that no hold had run. Both failed the same way with the lock on and with `BENCH_LOCK=0`, and both checks pass on main.
+
+**`tests/check-metalfx-report.sh`, `e2e-lock`, `e2e-lock-wait` and `e2e-lock-off`.** Each case builds a throwaway tree with `mktree` and copies `scripts/bench` into it alone. Since this slice the lock runs its command under the process supervisor, and `common.sh` looks for `scripts/lib/supervise.sh` beside the core, then beside `BENCH_ROOT`, then in `BENCH_SV_LIB`. The tree had none of these, so every `bench.sh lock run` in it exited 2 before running anything. A tree holding `scripts/bench` alone, with a private `BENCH_STATE`, reproduces it:
+
+```
+$ BENCH_STATE=<scratch> sh <tree>/scripts/bench/bench.sh lock run gate -- echo ran
+bench: cannot find the process supervisor, scripts/lib/supervise.sh
+(status 2)
+```
+
+With `scripts/lib` copied beside the core, the same call prints `ran` and exits 0. The stub `pins.sh` never started under the lock (`e2e-lock`), the holder never took it (`e2e-lock-wait`), and the last `e2e-lock-off` run, which has the lock on and expects the generator's own 3, got the lock's 2. The four off reasons passed, since none of them calls `bench.sh`. The dependency is deliberate. Decision 0016 withdrew moving the core to other repositories, and the core now needs `scripts/lib`, as every real tree has it. So the check was wrong, not the code. Its two lock trees now get `scripts/lib/supervise.sh` and `supervise.c` beside the core (the trees already had `scripts/lib/bounded.py`), and a comment says why.
+
+**`tests/check-image-decoder-selftest.sh`, case (l).** Case (l) pinned FIX201's accepted behaviour: a TERM to the check's pid ends the check, and the supervised run goes on until its 4 s deadline. This slice's parent watch changed that. The check's supervisor is the check's child, so when the check dies the supervisor sees `parent-gone`, sends the group TERM and the run ends at once, which is the "0 s after it started" in the gate. The supervisor's events for the run, linked out of the check's scratch directory before the TERM, prove it:
+
+```
+spawned pid=<P> pgid=<P>
+parent-gone pid=<check>
+term-sent name=TERM
+exited status=0
+group-empty
+reaped status=0
+```
+
+The events show `parent-gone` and then `term-sent`, with no `deadline`. Case (l) now requires the run to end at the check's TERM: the stub sees the stop less than 3 s after it starts, and the events, which the stub hard-links to the self-test's scratch before it says `start` (the check's EXIT trap removes the check's own directory), show `parent-gone` and no `deadline`. Its other guarantees stay: the check exits 143, and the fifo every member holds reaches end of file, so nothing outlives the run. `docs/runbook/FIX201.md` describes the new behaviour.
+
+On `6e7207a9` (the two fixes; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`:
+
+| Check | Final line |
+|---|---|
+| `tests/check-metalfx-report.sh` (40-minute bound) | `check-metalfx-report: ok (123 mutants killed)`, status 0, 1749 s |
+| `tests/check-image-decoder-selftest.sh` | `check-image-decoder-selftest: ok (12 cases: ... a TERM to the check's pid ending its run through the supervisor's parent watch)`, 62 s |
+| `tests/check-bounded-run.sh` | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
+| `tests/check-supervise.sh` | `check-supervise: ok (8 s)` |
+
+### Round 7: the CI runner's EPERM
+
+The merge gate passed on this host, but on PR #849 the CI job `invariants_macos (harness)`, which runs on a GitHub-hosted macOS runner, failed `tests/check-bench.sh`'s `t_lock_stop`:
+
+```
+check-bench:   stopped.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench:   term.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench: stop: the lock shell printed a line that is not its own (a job notice), above
+```
+
+**The cause, traced.** Both lines come from `sv_group` in `scripts/lib/supervise.c`, which is the only place that says "cannot signal the group". When a TERM reaches the lock shell's supervisor, `sv_stop` sends the group TERM and then, at once, CONT. `t_lock_stop` hits this twice. In `term.out` the members are `gc.sh`, its `sh -c` and that shell's `sleep`. In `stopped.out` the test first stops the whole group with STOP. `man 2 kill` says EPERM is returned for a group "if any members of the group could not be signaled". A probe on this host (macOS 27.2.1, a throwaway C program, not committed) shows what that means for zombies:
+
+| Group at the `kill(-pgid, sig)` | Answer |
+|---|---|
+| the unreaped leader alone, a zombie | `EPERM` (CONT and TERM alike) |
+| a zombie leader and a running member | 0 |
+| the zombie leader, its member reaped by launchd | `EPERM` |
+| the leader reaped, nothing left | `ESRCH` |
+| TERM then CONT at once to a running group, 300 runs | 297 ok, 3 `EPERM` |
+| the same to a stopped group, 300 runs | 298 ok, 2 `EPERM` |
+| a stopped process sent TERM, 200 ms later | it has exited, with no CONT |
+
+So the CONT of a stop gets EPERM whenever the TERM has ended every member before the CONT is sent. A stopped group does not prevent that, since on macOS a TERM with its default action ends a stopped process at once. At that moment the supervisor has not yet read the leader's exit from its kqueue, so `sv_exited` is 0. The old test, `sv_scan() > 0 || !sv_exited`, therefore said the line: `sv_scan` counts a watched member whose exit is unread even after it has exited. The leader-alone case its comment named was only one form of the zombie group. The other two candidates do not fit. A member that is setuid or belongs to another user would make every run fail, not about 1 run in 100. And the members are the check's own `sh` and `sleep`. The runner's session setup is the same for every check in the job, and `check-supervise` and `check-bounded-run` passed there. This host is fast enough that the CONT usually lands before the members finish exiting, so the race is rare here. The hosted runner is a small virtual machine, and there the signalled members more often run before the supervisor's next system call.
+
+**The red, made deterministic.** The test build has a new clock byte, S. It makes the next stop say `held-stop` between its signal and its CONT and wait there for L. The new case `term-race` in `tests/supervise/supervise_test.c` runs a leader with one member. It sends S and a probe, sends the supervisor TERM, waits for `held-stop`, and reads both processes' `sig=TERM`. It then waits on its own kqueue until both have exited, so the group holds only zombies, and only then lets the CONT go. On `7109f966` it fails 50 runs out of 50:
+
+```
+FAIL term-race (/bin/bash): the supervisor said something of a group whose members had all exited: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+**The fix.** `sv_group` excuses an EPERM only when the new `sv_zombies` finds every listed member of the group, the leader included, a zombie or gone. It reads their state from the process table: `sysctl` `KERN_PROC_PID`, with `p_stat` `SZOMB`, or an entry of length 0 once the member is reaped. Any other answer, a process it cannot read, or a listing it cannot make counts as running, so a member that truly cannot be signalled is still said. `proc_pidinfo`, which `sv_alive` uses, would not do here: on this host it fails with EPERM for a running process of another user (pid 1) exactly as it fails for a zombie, so a check built on it would hide a real refusal. Only the message changed. The counting that decides when the group is empty and the lock is free (`sv_count`, `sv_finish`) is the same, so a member that may still run still holds the lock. No signal disposition or process group changed. On `fe47ec97` it passes 50 runs out of 50 (`ok term-race (/bin/bash)`), and the whole runner passes.
+
+**The mutant.** `zombie-runs` in `tests/check-supervise.sh` takes a zombie to run (`if (len != 0 && kp.kp_proc.p_stat != SZOMB)` becomes `if (len != 0)`). Its pattern occurs once in `supervise.c`, and the mutant helper checks that it changes exactly one line. It is refused by its own line:
+
+```
+check-supervise: mutant zombie-runs fails term-race: the supervisor said something of a group whose members had all exited
+```
+
+The other eleven mutants are refused as before, each changing one line.
+
+On `fe47ec97` (the fix; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`, each check with a 40-minute bound:
+
+| Check | Final line |
+|---|---|
+| `tests/check-supervise.sh` | `check-supervise: ok (8 s)`, with `term-race` and the twelve mutants |
+| `tests/check-bounded-run.sh` | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
+| `tests/check-bench.sh` | `check-bench: ok`, `t_lock_stop` and the mutant `gc-notice` included |
+| `tests/check-metalfx-report.sh` | `check-metalfx-report: ok (123 mutants killed)`, status 0, 1733 s |
+| `tests/check-image-decoder-selftest.sh` | `check-image-decoder-selftest: ok (12 cases: ... a TERM to the check's pid ending its run through the supervisor's parent watch)` |
+
+The runner's own verdict comes when the CI job runs again. On this host the race is rare, but `term-race` produces it on every run.
+
+**Round 8: the fail-closed side.** Review round 7 (I1) found that nothing tested the other direction: a mutant that excuses every EPERM passed all 24 cases. The test build has a new clock byte, E. It makes the next signal `sv_group` sends go out as ever, but its result is taken as -1 with `errno` EPERM. The seam is under `#ifdef SUPERVISE_TEST` only; `unifdef -USUPERVISE_TEST scripts/lib/supervise.c` leaves just the comment that names the byte. The new case `eperm-live` starts `exec` with a forked member, and both ignore TERM. It sends E and a probe, then sends the supervisor TERM. Once `term-sent` arrives, both processes have said `sig=TERM ignored` and still answer a ping. Standard error must then already hold `cannot signal the group ... Operation not permitted`, because the line is written before `term-sent`, so a read that cannot block finds it. G then ends the grace, and KILL empties the group with status 143. It needs the clock, like `term-race`, and it passes against the test build with both caller shells, the table of 8, the held fake and the sanitizer build. With the seam in place, against the mutant that excuses every EPERM, it is red:
+
+```
+FAIL eperm-live (/bin/bash): a refused signal to a group that runs was not said:
+```
+
+Two mutants in `tests/check-supervise.sh` now pin it. `eperm-excused` uses the card's sed, `if (e != EPERM || !sv_zombies())` becomes `if (e != EPERM)`. It leaves `sv_zombies` uncalled, so it is built with `-Wno-unused-function`. `zombies-true` makes `sv_zombies` return 1 at once. Its sed is limited to the body of `sv_zombies`, because `sv_scan` makes the same `proc_listpgrppids` call. Each pattern changes exactly one line, and each mutant is refused by its own line:
+
+```
+check-supervise: mutant eperm-excused fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant zombies-true fails eperm-live: a refused signal to a group that runs was not said
+```
+
+The header now counts fourteen mutants, as many as there are `^mutant ` lines. The review's optional N1 was not taken: it is a leader that leaves its group for another group in the session while every member left behind is a zombie. The change to `sv_zombies` would be small, but a case for it needs a fake that moves itself into its caller's group, and only the diagnostic is at stake: `sv_step` still reports `group-left` and returns 126.
+
+On `6e97c266` (the round's last code commit; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`:
+
+| Check | Bound | Final line |
+|---|---|---|
+| `tests/check-supervise.sh` | 10 min | `check-supervise: ok (5 s)`, with `eperm-live` and the fourteen mutants |
+| `tests/check-bounded-run.sh` | 40 min | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)`, 490 s |
+| `tests/check-bench.sh` | 40 min | `check-bench: ok`, 592 s |
+
+The first `check-bench` run was started under `nohup`, which leaves HUP ignored, so the lock shell could not trap it. `t_lock_tokens` then failed with `release: wanted exit 129 on HUP, got 0`. That was the launch, not the change: the run above was started with HUP at its default, and it passed.
+
+**Round 10: the runner's EPERM again.** On `270bdc5f` the CI job `invariants_macos (harness)` failed `t_lock_stop` once more:
+
+```
+check-bench:   term.out: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench:   left.err: supervise: sh: cannot signal the group <G>: Operation not permitted
+check-bench: stop: the lock shell printed a line that is not its own (a job notice), above
+```
+
+Round 7's `sv_zombies` excuses an EPERM only when every listed member is a zombie or gone, so on the runner the group kill was refused while at least one member read as neither. This never happens on this host, and the line said nothing about the members, so the cause is not proven. Review round 7's correctness pass named the likely one: a member that is exiting but not yet a zombie, whose `kinfo_proc` shows `p_stat` `SRUN` or `SSTOP` with `P_WEXIT` set in `p_flag` (or a process in the middle of an exec).
+
+The fix has three parts, all in `sv_group`'s error path, so a stop whose signal is not refused takes no longer and the lock's timing is unchanged:
+
+- `sv_zombies` takes a member with `P_WEXIT` as exiting, like a zombie (`sv_exiting`).
+- On an EPERM, the new `sv_recheck` reads the group again every 5 ms for at most 100 ms. It excuses the refusal as soon as every member is a zombie, exiting or gone. If one still runs at the end of the bound, the line is said. The time comes from `sv_now` and the wait from `sv_pause`; with the test clock, the 100 ms pass at once, a poll at a time, so no case waits on time.
+- A line that is said names each member as last read, for example `(members: 38122 stat=2 wexit=0 flag=0x4 38121 stat=2 wexit=0 flag=0x4004)`. That is the pid, `p_stat`, whether `P_WEXIT` is set and the whole `p_flag`, or `gone` or `unread`. If CI fails again, the line says why.
+
+The test build has one more clock byte, R. It makes the next re-check say `held-recheck` after its first read and wait there for L. `unifdef -USUPERVISE_TEST scripts/lib/supervise.c` again leaves only the comment that names the byte. The new case `eperm-exiting` runs a leader with a member that ignores TERM. It sends E, R and G, then a probe, and sends the supervisor TERM. The TERM ends the leader, and the re-check's first read finds the member running. In the hold the member exits. After L the next read finds a zombie leader and a gone member, so nothing may be said, and the status is 143. Against `acdff262` (round 9's `supervise.c`) it is red:
+
+```
+FAIL eperm-exiting (/bin/bash): no held-recheck event: the refusal was not read again (events: ...; stderr: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+`eperm-live` now also checks that the line names both running members, each with `stat=` and `wexit=0`. Against round 9's `supervise.c` it is red:
+
+```
+FAIL eperm-live (/bin/bash): the refusal's line does not name the running members: supervise: fake: cannot signal the group <G>: Operation not permitted
+```
+
+Both pass on `a68156a5`, with the whole runner.
+
+`tests/check-supervise.sh` now has sixteen mutants. Three round 7 and round 8 patterns no longer fit and were retargeted. `zombie-runs` makes `sv_exiting` return 0. `eperm-excused` drops the `sv_recheck` call. `zombies-true` keeps its sed, now limited to `sv_zombies(char *desc, size_t size)`. Two are new:
+
+- `wexit-live` makes `sv_exiting` return 1, so every member is taken as exiting.
+- `recheck-once` cuts the bound to the first read (`end = sv_now()`).
+
+`zombie-runs` and `wexit-live` leave `kp` unused, so they are built with `-Wno-unused-parameter`. Each is refused by its own line:
+
+```
+check-supervise: mutant zombie-runs fails term-race: the supervisor said something of a group whose members had all exited
+check-supervise: mutant eperm-excused fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant zombies-true fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant wexit-live fails eperm-live: a refused signal to a group that runs was not said
+check-supervise: mutant recheck-once fails eperm-exiting: a refused signal to a group whose members had exited within the bound was said
+```
+
+Seven checks build or mutate `supervise.c`. Only `check-gate-parallel` mutates it. Its four `cmutant` targets (`kill(-sv_leader, sig) :`, `sv_group(SIGKILL, "kill-sent");` twice and `sv_group(SIGCONT, NULL);`) are lines this round did not change, and each still occurs once. On `bc474f60` (the round's last code commit; the commit after it changes this runbook alone), from the worktree, `BENCH_LOCK=0`, each run in the foreground with HUP at its default:
+
+| Check | Bound | Final line |
+|---|---|---|
+| `tests/check-supervise.sh` | 10 min | `check-supervise: ok (6 s)`, with `eperm-exiting` and the sixteen mutants |
+| `tests/check-bench.sh` | 40 min | `check-bench: ok`, `t_lock_stop` and the mutant `gc-notice` included |
+| `tests/check-bounded-run.sh` | 40 min | `check-bounded-run: ok (guard, 66 mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)` |
+| `tests/check-gate-parallel.sh` | 40 min | `check-gate-parallel: ok (37 cases, 104 mutants caught)`, 638 s |
+| `tests/check-bench-entry.sh` | 40 min | `check-bench-entry: ok`, 123 s |
+| `tests/check-metalfx-report.sh` | 40 min | `check-metalfx-report: ok (123 mutants killed)`, 1725 s |
+| `tests/check-ci-map.sh` | none | `check-ci-map: ok (60 checks in the map, 32 mutants refused)`, 46 s |
+
+The first runs of `check-gate-parallel` and `check-metalfx-report` were given a 590-second bound, too short for either, and were ended by it before their last line. That was the bound, not the change: the runs above had the 40-minute bound.
+
+### Files outside the card's list
+
+- **`scripts/lib/supervise.c`, `tests/supervise/supervise_test.c`,
+  `tests/check-supervise.sh`**: the parent-death watch the card's "What remains" names,
+  its cases (`parent-gone`; round 1's `orphan` and `parent-race`) and its four mutants;
+  round 7's `sv_zombies`, the test clock's byte S, the case `term-race` and the mutant
+  `zombie-runs`; round 8's byte E, the case `eperm-live` and the mutants `eperm-excused`
+  and `zombies-true`.
+- **`scripts/ios-sim.sh`**: the slice 3 caller "What remains" named (only the launch call sites,
+  their helpers and a dead `bench_on_signal`).
+- **`scripts/pins.sh`**: its dead `bench_on_signal` and the comment naming
+  `bench_undefer` (two lines), so no deleted name is left in `scripts/`.
+- **`tests/check-metalfx-report.sh`, `tests/check-image-decoder-selftest.sh`,
+  `docs/runbook/FIX201.md`**: round 6, the two gate checks above.
+
 ## What remains
 
-- **Slice 3: the lock run and the deletions.** `bench_lock_run` through `sv_run`, and the
-  supervisor's parent-death watch. Today's callers of what slice 3 deletes, outside
-  `common.sh` and `lock.sh`, as `git grep` shows them:
-  - **`bench_spawn`, `bench_spawn_running`, `bench_await`:** `scripts/ios-sim.sh` (the
-    simulator launch and its log stream, lines 1638 to 1809). `ios-sim.sh` moves in slice 3.
-  - **`bench_poll_end`, `bench_lock_stop_child`:** `scripts/bench/bench.sh`'s
-    `bench_on_signal`.
-  - **`bench_stop_groups`:** named in comments in `scripts/lib/bounded.py`.
-  - **The rest** (`bench_poll*`, `bench_spawn_id`, `bench_spawn_read`,
-    `bench_spawn_forget`, `bench_spawned`, `bench_watch*`, `bench_group(s)_alive`,
-    `bench_signal_group`, `bench_end_group`, `bench_proc_read`, `bench_proc_same`,
-    `bench_untold`, `BENCH_SPAWNED`, and in `lock.sh` `bench_lock_hold_untold` and the
-    start-time half of `bench_lock_untold_*`): only `common.sh`, `lock.sh` and the tests that
-    exercise them (`check-bench`'s `t_core_id`, `t_cant_tell`, `t_poll_end_reaped`, and
-    `check-bounded-run`'s nap case).
-  - **Kept:** `bench_nap` and `bench_now`, for `snap.sh`.
+- **The stale comments in `scripts/test.sh`** (lines 25 and 110 name `bench_spawn`),
+  for the card that may touch it (#761), and `CLAUDE.md`'s freeze rule, whose
+  primitives are now deleted.
+- **The once-only measurement** of `check-bench` (before and after) and the whole
+  `check-bench`, `check-gate-parallel` and `check-require-guards` runs: the hold
+  script `hold-TASK221s3.sh`; their results are recorded here from its log.
