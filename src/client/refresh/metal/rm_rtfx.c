@@ -89,7 +89,7 @@ static const rm_rtfx_t rm_rtfx[RM_RTFX_COUNT] = {
 		"ao", "r_rt_ao",
 		FX(RM_RTAO_Init), FX(RM_RTAO_Shutdown), FX(RM_RTAO_Wanted), FX(RM_RTAO_Frame), FX(RM_RTAO_Active),
 		FX(RM_RTAO_ShowOnly), FX(RM_RTAO_ShowAsked), FX(RM_RTAO_View),
-		NULL, FX(rmb_rtao_fx_trace), NULL, FX(rmb_rtao_fx_show), NULL, NULL, NULL, NULL
+		NULL, FX(rmb_rtao_fx_trace), FX(rmb_rtao_fx_resolve), FX(rmb_rtao_fx_show), NULL, NULL, NULL, NULL
 	},
 	[RM_RTFX_SUN] = {
 		"sun", "r_rt_sun",

@@ -54,13 +54,14 @@ mtl_rtpd_acc(void)
 
 /*
  * 1 when the filter writes the pixel: a world pixel (mtl_rtp_world) whose
- * history count n leaves the blur a strength above 0 (mtl_rtd_strength:
- * 1 to under 16 samples). Every other pixel keeps the accumulation's.
+ * history count n leaves the blur a strength above 0 (mtl_rtd_counted,
+ * an integer test: 1 to under 16 samples, never a NaN). Every other pixel
+ * keeps the accumulation's.
  */
 static inline int
 mtl_rtpd_on(int world, float n)
 {
-	return world && (mtl_rtd_strength(n) > 0.0f);
+	return world && mtl_rtd_counted(n);
 }
 
 /*
@@ -73,8 +74,8 @@ static inline float
 mtl_rtpd_weight(int dx, int dy, float d, float dn, mtl_rtao_v3_t n, mtl_rtao_v3_t nn, unsigned m, unsigned mn,
 		float cn, float nn_a)
 {
-	/* written so that a NaN fails */
-	if (!(nn_a > 0.5f))
+	/* FIX219: an integer test of the pattern (mtl_rtp_math.h), so a NaN fails under the shaders' fast math too */
+	if (!mtl_rtp_above_half(nn_a))
 	{
 		return 0.0f;
 	}

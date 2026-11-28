@@ -54,6 +54,7 @@ using namespace metal::raytracing;
 
 #include "common/mtl_shader_math.h"
 #include "common/mtl_gbuf_math.h"
+#include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rtt_math.h"
 
@@ -73,12 +74,17 @@ struct rm_rtao_view
 	uint pad[1];
 };
 
+/* TASK61 slice 2: rm_rtao_rs.metal's unit takes rm_rtshadow.metal's copy of this, and none of the kernels below */
+#ifndef RM_RTAO_RS_TU
+
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
 {
 	float4 position [[position]];
 	float2 uv;
 };
+
+#endif /* RM_RTAO_RS_TU */
 
 /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
 static float3
@@ -172,6 +178,8 @@ rm_rtao_rays(constant rm_rtao_view &v, uint2 px, float3 o, float3 n, device cons
 	return (nr == 2u) ? mtl_rtao_ao(occ[0], occ[1]) : mtl_rtao_ao1(occ[0]);
 }
 
+#ifndef RM_RTAO_RS_TU
+
 /* the frame's counts (rmb_rtao.m's RMB_RTAO_COUNTS) */
 #define RM_RTAO_C_TRACED 0
 #define RM_RTAO_C_OCCLUDED 1
@@ -264,7 +272,7 @@ rm_rtao_trace(depth2d<float, access::read> depth [[texture(0)]],
 		const float d = depth.read(px);
 		const float4 nn = normal.read(px);
 
-		if ((d < 1.0f) && (nn.a > 0.5f))
+		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 		{
 			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 			const float3 p = rm_rtao_position(v, px, d);
@@ -362,7 +370,7 @@ rm_rtao_trace1(depth2d<float, access::read> depth [[texture(0)]],
 		const float d = depth.read(px);
 		const float4 nn = normal.read(px);
 
-		if ((d < 1.0f) && (nn.a > 0.5f))
+		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 		{
 			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 			const float3 p = rm_rtao_position(v, px, d);
@@ -420,7 +428,7 @@ rm_rtao_trace_lo(depth2d<float, access::read> depth [[texture(0)]],
 			const float d = depth.read(sp);
 			const float4 nn = normal.read(sp);
 
-			if ((d < 1.0f) && (nn.a > 0.5f))
+			if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 			{
 				const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 				const float3 p = rm_rtao_position(v, sp, d);
@@ -475,7 +483,7 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
 		const float d = depth.read(px);
 		const float4 nn = normal.read(px);
 
-		if ((d < 1.0f) && (nn.a > 0.5f))
+		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 		{
 			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 			const float3 p = rm_rtao_position(v, px, d);
@@ -510,7 +518,7 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
 					const float4 ns = normal.read(sp);
 
 					u.w[i] = fx * fy;
-					u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && (ds < 1.0f) && (ns.a > 0.5f);
+					u.world[i] = (mat.read(sp).r == MTL_GB_MAT_WORLD) && mtl_rtp_below1(ds) && mtl_rtp_above_half(ns.a);
 					u.same[i] = 0;
 
 					if (u.world[i])
@@ -592,7 +600,7 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		const uint hm = (uint)h.z;
 		float dist = 0.0f;
 
-		if (d < 1.0f)
+		if (mtl_rtp_below1(d))
 		{
 			dist = distance(rm_rtao_position(v, px, d), v.eye.xyz);
 		}
@@ -661,3 +669,5 @@ rm_fragment_rtao_show(rm_fs_varying in [[stage_in]],
 
 	return (a < v.floor_) ? float4(1.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f, 0.0f, 1.0f, 1.0f);
 }
+
+#endif /* RM_RTAO_RS_TU */

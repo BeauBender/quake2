@@ -22,11 +22,15 @@
  * into another session or group is named (escaped) and never signalled; a
  * process that does so before this program sees it is not seen at all.
  * A signal ignored when this program starts stays ignored: it is named
- * (ignored) and not forwarded.
+ * (ignored) and not forwarded. The caller (the parent) is watched too: its
+ * exit starts a stop as a TERM does (parent-gone, TASK221), so a caller
+ * that is KILLed leaves nothing of the group running.
  *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
- * signal n stopped it; 125 when it cannot be run (or the usage is wrong);
+ * signal n stopped it; 125 when it cannot be run (or the usage is wrong,
+ * or its caller is gone before the command starts: re-parented, or gone
+ * before its exit is watched; nothing is run then);
  * 126 when the group is not empty --after-kill seconds after the KILL, or
  * this program cannot go on watching: the command may still run, and the
  * caller must not free what it holds.
@@ -34,7 +38,8 @@
  * Events, with --events FD, one line each: "spawned pid=P pgid=P",
  * "exited status=S" (the leader's exit, seen), "deadline",
  * "signal name=N", "ignored name=N", "term-sent name=N", "grace-end",
- * "kill-sent", "escaped pid=Q", "group-empty", "group-left count=K" and
+ * "kill-sent", "escaped pid=Q", "parent-gone pid=Q", "group-empty",
+ * "group-left count=K" and
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
  * written as \ooo), and never a job notice: it exits with a status
@@ -47,7 +52,16 @@
  * is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. H makes the next listing of
- * the group say "held" and wait for the byte L. SV_MAXPIDS, the size of the
+ * the group say "held" and wait for the byte L; S makes the next stop say
+ * "held-stop" between its signal and its CONT and wait for L there; E
+ * makes the next signal to the group sent as ever but taken as refused
+ * with EPERM (the case eperm-live). R makes the next re-check of a refused
+ * group say "held-recheck" after its first read and wait for L there (the
+ * case eperm-exiting). With the test clock the re-check's 100 ms pass at
+ * once, a poll at a time, so no case waits on time. With
+ * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
+ * between its read of the caller's pid and the watch, and waits there for
+ * a byte (the case parent-race). SV_MAXPIDS, the size of the
  * watch table (4096), can be set smaller for a test. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
@@ -55,6 +69,7 @@
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/proc_info.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -65,6 +80,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -93,6 +109,7 @@ static int sv_exited;      /* the leader's exit has been seen */
 static int sv_status;      /* and its status: the exit code, or 128+n */
 static int sv_lost;        /* the errno of a failed peek at the leader's exit */
 static int sv_woke = 1;    /* the last batch held more than probes: the state is looked at again */
+static pid_t sv_parent;    /* the caller, watched for its exit; 0 once gone (TASK221) */
 
 /* the processes watched: the leader and the members seen; gone once their exit is seen */
 static pid_t sv_known[SV_MAXPIDS];
@@ -106,8 +123,11 @@ static int sv_armed[T_COUNT];
 static int sv_pending[T_COUNT];
 static int sv_probes;
 static int sv_holds;
+static int sv_stops;
+static int sv_eperms;
+static int sv_rechecks;
 static void sv_byte(char c);
-static void sv_hold(void);
+static void sv_hold(int *count, const char *event);
 #endif
 
 static int
@@ -429,7 +449,7 @@ sv_scan(void)
 		return 1;
 	}
 #ifdef SUPERVISE_TEST
-	sv_hold();
+	sv_hold(&sv_holds, "held");
 #endif
 	for (i = 0; i < n && i < SV_MAXPIDS; i++)
 	{
@@ -474,18 +494,200 @@ sv_scan(void)
 	return live;
 }
 
+/* sv_exiting: the process kp describes runs no more of its program: a zombie, or past the start of its exit */
+static int
+sv_exiting(const struct kinfo_proc *kp)
+{
+	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag & P_WEXIT) != 0;
+}
+
+/* sv_note: text appended to desc, while it fits; "..." once it does not */
+static void __attribute__((format(printf, 4, 5)))
+sv_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
+{
+	va_list ap;
+	int m;
+
+	if (*used + 4 >= size)
+	{
+		return;
+	}
+	va_start(ap, fmt);
+	m = vsnprintf(desc + *used, size - *used, fmt, ap);
+	va_end(ap);
+	if (m < 0 || *used + (size_t)m + 4 >= size)
+	{
+		(void)snprintf(desc + *used, size - *used, " ...");
+		*used = size;
+		return;
+	}
+	*used += (size_t)m;
+}
+
+/*
+ * sv_zombies: every member of the group, the leader included, is a zombie,
+ * exiting (P_WEXIT) or gone, as the kernel's process table says. A process
+ * it cannot read, or a listing it cannot make, is taken to run.
+ * proc_pidinfo cannot tell: it fails alike for a zombie and for a process
+ * of another user. desc gets each member as read: its pid and its p_stat,
+ * P_WEXIT and p_flag, or "gone" or "unread".
+ */
+static int
+sv_zombies(char *desc, size_t size)
+{
+	static pid_t list[SV_MAXPIDS];
+	int n, i, all = 1, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	struct kinfo_proc kp;
+	size_t len, used = 0;
+
+	desc[0] = '\0';
+	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
+	if (n < 0 || n >= SV_MAXPIDS)
+	{
+		if (n < 0)
+		{
+			sv_note(desc, size, &used, " no listing: %s", strerror(errno));
+		}
+		else
+		{
+			sv_note(desc, size, &used, " too many to list");
+		}
+		return 0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		mib[3] = list[i];
+		len = sizeof(kp);
+		memset(&kp, 0, sizeof(kp));
+		if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
+		{
+			sv_note(desc, size, &used, " %d unread", (int)list[i]);
+			all = 0;
+			continue;
+		}
+		if (len == 0)
+		{
+			sv_note(desc, size, &used, " %d gone", (int)list[i]);
+			continue;
+		}
+		sv_note(desc, size, &used, " %d stat=%d wexit=%d flag=%#x", (int)list[i], (int)kp.kp_proc.p_stat,
+			(kp.kp_proc.p_flag & P_WEXIT) != 0, (unsigned)kp.kp_proc.p_flag);
+		if (!sv_exiting(&kp))
+		{
+			all = 0;
+		}
+	}
+	return all;
+}
+
+/* sv_now: a monotonic time in ms; in the test build with the test clock, the time sv_pause has passed */
+#ifdef SUPERVISE_TEST
+static long long sv_vnow;
+#endif
+
+static long long
+sv_now(void)
+{
+	struct timespec ts;
+
+#ifdef SUPERVISE_TEST
+	if (sv_clock != -1)
+	{
+		return sv_vnow;
+	}
+#endif
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+	{
+		return 0;
+	}
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* sv_pause: ms to pass; with the test clock, passed at once */
+static void
+sv_pause(long long ms)
+{
+	struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000 };
+
+#ifdef SUPERVISE_TEST
+	if (sv_clock != -1)
+	{
+		sv_vnow += ms;
+		return;
+	}
+#endif
+	while (nanosleep(&ts, &ts) < 0 && errno == EINTR)
+	{
+	}
+}
+
+/*
+ * sv_recheck: after a group signal refused with EPERM, the group read again
+ * every SV_POLL_MS for at most SV_RECHECK_MS: 1 as soon as every member is
+ * a zombie, exiting or gone; 0 when one still runs at the end, desc holding
+ * the members as last read. Only this error path waits, so a stop that is
+ * not refused takes no longer.
+ */
+#define SV_RECHECK_MS 100
+#define SV_POLL_MS 5
+
+static int
+sv_recheck(char *desc, size_t size)
+{
+	long long end = sv_now() + SV_RECHECK_MS;
+
+	for (;;)
+	{
+		if (sv_zombies(desc, size))
+		{
+			return 1;
+		}
+#ifdef SUPERVISE_TEST
+		sv_hold(&sv_rechecks, "held-recheck");
+#endif
+		if (sv_now() >= end)
+		{
+			return 0;
+		}
+		sv_pause(SV_POLL_MS);
+	}
+}
+
 /* sv_group: sig to the group, with the event that says so */
 static void
 sv_group(int sig, const char *event)
 {
-	if (sig != 0 && kill(-sv_leader, sig) < 0 && errno != ESRCH)
+	int r = sig != 0 ? kill(-sv_leader, sig) : 0;
+
+#ifdef SUPERVISE_TEST
+	if (sig != 0 && sv_eperms > 0)
 	{
+		/* the byte E: the signal is sent, and its result taken as a refusal */
+		sv_eperms--;
+		r = -1;
+		errno = EPERM;
+	}
+#endif
+	if (r < 0 && errno != ESRCH)
+	{
+		char desc[320];
 		int e = errno;
 
-		/* the group holding the unreaped leader alone answers EPERM */
-		if (sv_scan() > 0 || !sv_exited)
+		/*
+		 * macOS answers EPERM for a group whose members are all zombies
+		 * (the unreaped leader alone, or a stop's TERM that ended every
+		 * member before its CONT), and, seen on a CI runner, for one whose
+		 * members are still being torn down: once nothing of it runs,
+		 * within the re-check's bound, nothing is said. Else the line
+		 * names each member as last read.
+		 */
+		if (e != EPERM || !sv_recheck(desc, sizeof(desc)))
 		{
-			sv_say("cannot signal the group %d: %s", (int)sv_leader, strerror(e));
+			if (e != EPERM)
+			{
+				(void)sv_zombies(desc, sizeof(desc));
+			}
+			sv_say("cannot signal the group %d: %s (members:%s)", (int)sv_leader, strerror(e), desc);
 		}
 	}
 	if (event != NULL)
@@ -582,6 +784,9 @@ sv_stop(int sig)
 {
 	sv_phase = PH_GRACE;
 	sv_group(sig, NULL);
+#ifdef SUPERVISE_TEST
+	sv_hold(&sv_stops, "held-stop");
+#endif
 	sv_group(SIGCONT, NULL);
 	sv_emit("term-sent name=%s", sv_signame(sig));
 	sv_arm(T_GRACE);
@@ -747,6 +952,18 @@ sv_byte(char c)
 	{
 		sv_holds++;
 	}
+	else if (c == 'S')
+	{
+		sv_stops++;
+	}
+	else if (c == 'E')
+	{
+		sv_eperms++;
+	}
+	else if (c == 'R')
+	{
+		sv_rechecks++;
+	}
 	else if (t >= 0 && sv_armed[t])
 	{
 		sv_armed[t] = 0;
@@ -761,20 +978,21 @@ sv_byte(char c)
 /*
  * sv_hold: after an H, the next listing of the group says "held" and waits
  * for the byte L, so a test can change the group between the listing and
- * the count; the other bytes that come first are taken as they come
+ * the count (after an S, the next stop says "held-stop" between its signal
+ * and its CONT); the other bytes that come first are taken as they come
  */
 static void
-sv_hold(void)
+sv_hold(int *count, const char *event)
 {
 	char c;
 	ssize_t n;
 
-	if (sv_holds == 0 || sv_clock < 0)
+	if (*count == 0 || sv_clock < 0)
 	{
 		return;
 	}
-	sv_holds--;
-	sv_emit("held");
+	(*count)--;
+	sv_emit("%s", event);
 	for (;;)
 	{
 		n = read(sv_clock, &c, 1);
@@ -828,6 +1046,17 @@ sv_batch(const struct kevent *evs, int n)
 				pid_t p = (pid_t)e->ident;
 				int k = sv_index(p);
 
+				if (p == sv_parent && sv_parent > 0)
+				{
+					/* the caller is gone: the group is stopped as on a TERM */
+					sv_emit("parent-gone pid=%d", (int)p);
+					sv_parent = 0;
+					if (sv_phase == PH_RUN && !sv_exited && sv_why == 0)
+					{
+						sv_why = 128 + SIGTERM;
+					}
+					continue;
+				}
 				if ((e->fflags & NOTE_FORK) && !(e->fflags & NOTE_EXIT))
 				{
 					static pid_t kids[SV_MAXPIDS];
@@ -1029,6 +1258,41 @@ main(int argc, char **argv)
 			return 125;
 		}
 	}
+	/*
+	 * the caller's exit: watched before the spawn, so a caller that dies at
+	 * any point after this stops the group; one gone already (re-parented
+	 * to launchd, pid 1: macOS has no other reaper) or that cannot be
+	 * watched runs nothing (review round 1, security I1)
+	 */
+	sv_parent = getppid();
+	if (sv_parent <= 1)
+	{
+		sv_say("the caller is gone already");
+		return 125;
+	}
+#ifdef SUPERVISE_TEST
+	if (getenv("SUPERVISE_TEST_PARENT_HOLD") != NULL)
+	{
+		/* the case parent-race: a hold here, until a byte comes */
+		char b;
+		int hfd = sv_fd(getenv("SUPERVISE_TEST_PARENT_HOLD"));
+
+		if (hfd < 0)
+		{
+			return sv_usage("SUPERVISE_TEST_PARENT_HOLD is no open descriptor above 2");
+		}
+		sv_emit("parent-hold pid=%d", (int)sv_parent);
+		while (read(hfd, &b, 1) < 0 && errno == EINTR)
+		{
+		}
+	}
+#endif
+	EV_SET(&ev, sv_parent, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
+	if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0 || getppid() != sv_parent)
+	{
+		sv_say("the caller %d is gone, or cannot be watched", (int)sv_parent);
+		return 125;
+	}
 	if (sigprocmask(SIG_BLOCK, &block, NULL) < 0 || sigpending(&pend) < 0)
 	{
 		sv_say("cannot block the stop signals: %s", strerror(errno));
@@ -1097,7 +1361,13 @@ main(int argc, char **argv)
 		return 125;
 	}
 
-	/* the leader watched before anything is said; one that is already gone is seen by the peek */
+	/*
+	 * the group named just after the spawn, before the watch (TASK221 slice
+	 * 3, review round 2), so a caller's lock is held by it from here on; the
+	 * window left is from posix_spawnp's return to this write
+	 */
+	sv_emit("spawned pid=%d pgid=%d", (int)sv_leader, (int)sv_leader);
+	/* the leader watched before anything else is said; one that is already gone is seen by the peek */
 	sv_track(sv_leader);
 	if (sv_peek(sv_index(sv_leader) < 0 ? 0 : WNOHANG) < 0)
 	{
@@ -1109,7 +1379,6 @@ main(int argc, char **argv)
 	{
 		sv_arm(T_DEADLINE);
 	}
-	sv_emit("spawned pid=%d pgid=%d", (int)sv_leader, (int)sv_leader);
 	/* a stop signal pending at entry was never posted to the kqueue */
 	for (i = 0; i < (int)(sizeof(sv_watch) / sizeof(sv_watch[0])); i++)
 	{

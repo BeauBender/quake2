@@ -6,8 +6,9 @@
 # The parts, in order:
 #
 #   builds    supervise.c, its test build (-DSUPERVISE_TEST, the test clock),
-#             the test build with a watch table of 8 (-DSV_MAXPIDS=8) and the
-#             two test programs build clean with -Wall -Wextra -Werror.
+#             the test build with a watch table of 8 (-DSV_MAXPIDS=8), the
+#             two test programs and the held fake (-DFAKE_HOLD) build clean
+#             with -Wall -Wextra -Werror.
 #   helper    sv_path builds the binary on first use into the tool cache
 #             (SUPERVISE_CACHE here, a scratch directory), keyed by the
 #             source's hash; a second call builds nothing, and a source that
@@ -20,12 +21,18 @@
 #   cases     tests/supervise/supervise_test.c runs every case against the
 #             test build, with /bin/bash (3.2) and then /bin/sh as the
 #             caller shell, the cases that need no test clock against the
-#             release build, and every case against the table of 8.
+#             release build, every case against the table of 8, and every
+#             case against the held fake (FIX225), which stops just after
+#             each hello until the runner writes to it or closes it, so a
+#             signal sent in that window finds the fake as a loaded host
+#             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   six one-line changes to a copy of supervise.c, each built
-#             as the test build (no-forget with the table of 8): each must
-#             fail its own case, for its own reason (the runner's FAIL line
-#             names both).
+#   mutants   sixteen one-line changes to a copy of supervise.c, each built
+#             as the test build (no-forget and no-relist with the table of
+#             8): each must fail its own case, for its own reason (the
+#             runner's FAIL line names both). Then one line of a copy of
+#             fake.c moved, built as the held fake: late-arm, which sets
+#             the handlers after the hello, must fail int-ignored.
 #   shape     no case waits on time: the test programs and this file hold
 #             no sleep call or sleep command and no ps.
 #
@@ -66,6 +73,7 @@ SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recov
 		cc -O1 $W -DSUPERVISE_TEST -o "$tmp/supervise-test" "$src" &&
 		cc -O1 $W -DSUPERVISE_TEST -DSV_MAXPIDS=8 -o "$tmp/supervise-cap" "$src" &&
 		cc -O1 $W -o "$tmp/fake" "$tdir/fake.c" &&
+		cc -O1 $W -DFAKE_HOLD -o "$tmp/fake-hold" "$tdir/fake.c" &&
 		cc -O1 $W -o "$tmp/runner" "$tdir/supervise_test.c"
 } > "$tmp/cc.log" 2>&1 || {
 	cat "$tmp/cc.log" >&2
@@ -239,6 +247,7 @@ for sh in /bin/bash /bin/sh; do
 done
 "$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
 "$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
+"$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
 
 # sanitizer
 # shellcheck disable=SC2086
@@ -289,6 +298,59 @@ mutant no-forget cap "the last member's exit woke nothing" \
 	's/^	return sv_known\[k\] != sv_leader \&\& sv_gone\[k\]/	return 0 \&\& sv_gone[k]/' -DSV_MAXPIDS=8
 mutant no-relist untracked "group-empty came while the child of an unwatched member ran" \
 	's/more |= j == nseen;/more |= 0;/' -DSV_MAXPIDS=8
+# TASK221 slice 3: the caller's exit not watched, and seen but not acted
+# on, each refused by its own line (review round 1, security N4); a caller
+# gone already (re-parented, ppid 1) watched as launchd and run again (the
+# round's "> 1"), and a caller gone between the read of its pid and the
+# watch run anyway (correctness N1)
+mutant no-parent-watch parent-gone "the caller's death was not seen" \
+	's/EV_SET(&ev, sv_parent, EVFILT_PROC, EV_ADD,/EV_SET(\&ev, sv_parent, EVFILT_PROC, EV_ADD | EV_DISABLE,/'
+mutant parent-no-stop parent-gone "the caller's death sent the group no TERM" \
+	's/^\(						\)sv_why = 128 + SIGTERM;$/\1;/'
+mutant orphan-runs orphan "a supervisor whose caller is gone ran its command" \
+	's/^	if (sv_parent <= 1)$/	if (sv_parent < 1)/'
+mutant parent-race-runs parent-race "a supervisor whose caller is gone ran its command" \
+	'/the caller %d is gone, or cannot be watched/{n;s/return 125;/;/;}'
+# TASK221 slice 3 round 7: a zombie taken to run, so the EPERM of a group
+# whose stop's TERM ended every member before its CONT is said (the CI
+# runner's t_lock_stop line)
+mutant zombie-runs term-race "the supervisor said something of a group whose members had all exited" \
+	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 0;/' -Wno-unused-parameter
+# Round 8 (review round 7, I1): the other side, a refusal from a group
+# that still runs excused. eperm-live refuses both: every EPERM excused,
+# and sv_zombies taken as true at once. The first leaves sv_recheck
+# uncalled, so it is built with -Wno-unused-function.
+mutant eperm-excused eperm-live "a refused signal to a group that runs was not said" \
+	's/if (e != EPERM || !sv_recheck(desc, sizeof(desc)))/if (e != EPERM)/' -Wno-unused-function
+mutant zombies-true eperm-live "a refused signal to a group that runs was not said" \
+	'/^sv_zombies(char \*desc, size_t size)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
+# Round 10 (the CI runner's t_lock_stop again): every member taken as
+# exiting (P_WEXIT), which eperm-live refuses as it does the two above;
+# and the re-check's bound cut to its first read, which eperm-exiting
+# refuses: the member that exits in the hold is read too late.
+mutant wexit-live eperm-live "a refused signal to a group that runs was not said" \
+	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 1;/' -Wno-unused-parameter
+mutant recheck-once eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
+	's/^	long long end = sv_now() + SV_RECHECK_MS;$/	long long end = sv_now();/'
+# The fake's mutant (FIX225): the handlers and the channel set after the
+# hello, not before. It moves one line of a copy of fake.c, built as the
+# held fake, and int-ignored must refuse it with the line the merge gate
+# saw: the leader, signalled once its hello was read, said nothing.
+_fr="the leader said nothing (it exited), want sig=TERM"
+sed '/^	arm(sp\[0\]);$/{h;d;};/^	tell(\&mh, sp);$/G' "$tdir/fake.c" > "$tmp/fm-late-arm.c" || fail "fake mutant late-arm: sed failed"
+_fa=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^>') || _fa=0
+_fd=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^<') || _fd=0
+[ "$_fa" -eq 1 ] && [ "$_fd" -eq 1 ] ||
+	fail "fake mutant late-arm moves $_fa/$_fd lines, not 1: its pattern no longer fits fake.c"
+# shellcheck disable=SC2086
+cc -O1 $W -DFAKE_HOLD -o "$tmp/fm-late-arm" "$tmp/fm-late-arm.c" > "$tmp/fm-late-arm.cc" 2>&1 ||
+	{ cat "$tmp/fm-late-arm.cc" >&2; fail "fake mutant late-arm does not build"; }
+_fst=0
+"$tmp/runner" "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
+[ "$_fst" -ne 0 ] || { cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm survived case int-ignored"; }
+grep -F "FAIL int-ignored (/bin/bash): $_fr" "$tmp/fm-late-arm.out" > /dev/null ||
+	{ cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm failed case int-ignored, but not for its reason ($_fr)"; }
+echo "check-supervise: fake mutant late-arm fails int-ignored: $_fr"
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.

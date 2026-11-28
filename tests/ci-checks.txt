@@ -23,6 +23,8 @@ check-evidence.sh
 check-gate-parallel.sh
 check-image-decoder-selftest.sh
 check-image-decoder.sh
+check-imgq.sh
+check-iqcases.sh
 check-keyboard-sites.sh
 check-input-gate.sh
 check-ios-screen.sh
@@ -37,12 +39,14 @@ check-pins-latch.sh
 check-pins.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
+check-prune-branches.sh
 check-ref-metal.sh
 check-refrecord.sh
 check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh
 check-runbook-dedupe.sh
+check-runbook-headings.sh
 check-runbook-index.sh
 check-safe-names.sh
 check-savegame-tables.sh

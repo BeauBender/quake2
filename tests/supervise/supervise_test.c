@@ -110,7 +110,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	const char *script = "exec \"$@\"";
 	/* the forms that set up a signal state a shell might change run the supervisor with no shell */
 	int chldign = strcmp(form, "chldign") == 0, pendterm = strcmp(form, "pendterm") == 0;
-	int direct = chldign || pendterm;
+	int direct = chldign || pendterm, hold = strcmp(form, "bghold") == 0;
 
 	memset(r, 0, sizeof(*r));
 	r->ev = r->clk = r->hel = r->err = -1;
@@ -121,6 +121,20 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	else if (strcmp(form, "closed") == 0)
 	{
 		script = "exec \"$@\" <&- >&- 2>&-";
+	}
+	else if (strcmp(form, "bg") == 0 || hold)
+	{
+		/* the supervisor a child of the caller shell, which the case can kill (parent-gone) */
+		script = "\"$@\" & wait \"$!\"";
+	}
+	else if (strcmp(form, "orphan") == 0)
+	{
+		/*
+		 * the caller gone before the supervisor starts: the shell exits at
+		 * once and is reaped, its subshell waits for a line on the clock
+		 * pipe (4), then execs the supervisor, re-parented (orphan)
+		 */
+		script = "(read x <&4; exec \"$@\") & exit 0";
 	}
 	else if (strcmp(form, "sandbox") == 0)
 	{
@@ -184,6 +198,15 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 			unsetenv("SUPERVISE_TEST_CLOCK_FD");
 		}
 		setenv("FAKE_HELLO_FD", "5", 1);
+		if (hold)
+		{
+			/* the test build holds between its read of the caller's pid and the watch */
+			setenv("SUPERVISE_TEST_PARENT_HOLD", "4", 1);
+		}
+		else
+		{
+			unsetenv("SUPERVISE_TEST_PARENT_HOLD");
+		}
 		/* no case depends on how the gate was started: dispositions and mask are set here */
 		{
 			sigset_t none;
@@ -858,6 +881,196 @@ c_signal_hup(struct run *r)
 }
 
 /*
+ * TASK221 slice 3 round 7: a stop whose TERM ends every member before its
+ * CONT is sent (a slow runner, or a stopped group: on macOS a TERM ends a
+ * stopped process at once). The CONT then finds a group of zombies, which
+ * macOS answers with EPERM; the supervisor says nothing of it. The clock's
+ * S holds the stop between its TERM and its CONT until both have exited.
+ */
+static int
+c_term_race(struct run *r)
+{
+	struct chan *l, *m;
+	int kl, km;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	tick(r, 'S');
+	if (!probe(r) || (kl = watch_exit(r, l->pid)) < 0 || (km = watch_exit(r, m->pid)) < 0)
+	{
+		return fail(r, "the stop's hold was not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "held-stop") == NULL)
+	{
+		return fail(r, "no held-stop event: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_line(r, m, "sig=TERM", "the member") ||
+		wait_exit(r, kl, "the leader") || wait_exit(r, km, "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'L');
+	if (ev_wait(r, "term-sent") == NULL || ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no term-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	if (want_status(r, 128 + SIGTERM) || stderr_only_own(r))
+	{
+		return 1;
+	}
+	if (r->errlen != 0)
+	{
+		return fail(r, "the supervisor said something of a group whose members had all exited: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
+ * TASK221 slice 3 round 8: the other side of term-race. A refusal of a
+ * signal to a group that still runs is said. The clock's E makes the
+ * stop's TERM sent as ever but taken as refused with EPERM; the leader and
+ * its member ignore TERM, so both run when the refusal is read, and the
+ * line must be on standard error before term-sent.
+ */
+static int
+c_eperm_live(struct run *r)
+{
+	struct chan *l, *m;
+	struct pollfd pf;
+	const char *a, *b;
+	char want[32], want2[32];
+	ssize_t n;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ignore-term")) == NULL || strcmp(a, "ok") != 0 ||
+		(b = ask(m, "ignore-term")) == NULL || strcmp(b, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the leader and the member");
+	}
+	tick(r, 'E');
+	if (!probe(r))
+	{
+		return fail(r, "the refusal was not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "term-sent") == NULL)
+	{
+		return fail(r, "no term-sent event: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM ignored", "the leader") || expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	if ((a = ask(l, "ping")) == NULL || (b = ask(m, "ping")) == NULL)
+	{
+		return fail(r, "the leader or the member was gone after term-sent");
+	}
+	/* written before term-sent, so in the pipe now: a read that cannot block */
+	pf.fd = r->err;
+	pf.events = POLLIN;
+	pf.revents = 0;
+	if (r->err >= 0 && poll(&pf, 1, 0) == 1 && (pf.revents & POLLIN) != 0 &&
+		(n = rd(r->err, r->errtxt + r->errlen, sizeof(r->errtxt) - 1 - r->errlen)) > 0)
+	{
+		r->errlen += (size_t)n;
+	}
+	r->errtxt[r->errlen] = '\0';
+	if (strstr(r->errtxt, ": cannot signal the group ") == NULL ||
+		strstr(r->errtxt, "Operation not permitted") == NULL)
+	{
+		return fail(r, "a refused signal to a group that runs was not said: %s", r->errtxt);
+	}
+	/* round 10: the line names each member as read, the leader first among them or not */
+	snprintf(want, sizeof(want), " %d stat=", (int)l->pid);
+	snprintf(want2, sizeof(want2), " %d stat=", (int)m->pid);
+	if (strstr(r->errtxt, "(members: ") == NULL || strstr(r->errtxt, want) == NULL ||
+		strstr(r->errtxt, want2) == NULL || strstr(r->errtxt, " wexit=0 ") == NULL)
+	{
+		return fail(r, "the refusal's line does not name the running members: %s", r->errtxt);
+	}
+	tick(r, 'G');
+	if (ev_wait(r, "grace-end") == NULL || ev_wait(r, "kill-sent") == NULL ||
+		ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no grace-end, kill-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 128 + SIGTERM);
+}
+
+/*
+ * TASK221 slice 3 round 10: between the two, a refusal from a group whose
+ * last running member exits within the re-check's bound is not said. The
+ * clock's E makes the stop's TERM sent as ever but taken as refused with
+ * EPERM, and R holds the re-check after its first read. The member ignores
+ * TERM, so that read finds it running; the leader ends at the TERM. In the
+ * hold the member exits, and the re-check's next read finds every member
+ * a zombie or gone. The G sent first is kept for the grace.
+ */
+static int
+c_eperm_exiting(struct run *r)
+{
+	struct chan *l, *m;
+	const char *b;
+	int kl, km;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if ((b = ask(m, "ignore-term")) == NULL || strcmp(b, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the member");
+	}
+	tick(r, 'E');
+	tick(r, 'R');
+	tick(r, 'G');
+	if (!probe(r) || (kl = watch_exit(r, l->pid)) < 0 || (km = watch_exit(r, m->pid)) < 0)
+	{
+		return fail(r, "the refusal and the re-check's hold were not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "held-recheck") == NULL)
+	{
+		finish(r);
+		return fail(r, "no held-recheck event: the refusal was not read again (events: %s; stderr: %s)",
+			r->log, r->errtxt);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_line(r, m, "sig=TERM ignored", "the member") ||
+		wait_exit(r, kl, "the leader"))
+	{
+		return 1;
+	}
+	send_line(m, "exit 0\n");
+	if (wait_exit(r, km, "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'L');
+	if (ev_wait(r, "term-sent") == NULL || ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no term-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	if (want_status(r, 128 + SIGTERM) || stderr_only_own(r))
+	{
+		return 1;
+	}
+	if (r->errlen != 0)
+	{
+		return fail(r, "a refused signal to a group whose members had exited within the bound was said: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
  * a TERM pending at entry, before the supervisor watches for it: it is
  * forwarded. The leader may get it before its hello, so only the events
  * and the status are read.
@@ -1380,6 +1593,141 @@ c_events_twice(struct run *r)
 	return 0;
 }
 
+/*
+ * the caller is KILLed while the command runs (TASK221 slice 3): the
+ * supervisor sees its parent's exit, says so and stops the group as on a
+ * TERM, so nothing of the group outlives the shell that started it
+ */
+static int
+c_parent_gone(struct run *r)
+{
+	struct chan *l;
+	int st = 0;
+
+	if (start(r, "bg", NULL, NULL, NULL) || (l = leader(r)) == NULL)
+	{
+		return 1;
+	}
+	if (l->ppid == r->shell)
+	{
+		return fail(r, "the command's parent is the caller shell, not the supervisor");
+	}
+	kill(r->shell, SIGKILL);
+	/* once the shell is reaped its exit is posted: the probe comes after it is handled */
+	while (waitpid(r->shell, &st, 0) < 0 && errno == EINTR)
+	{
+	}
+	r->shell = 0;
+	if (!probe(r))
+	{
+		return fail(r, "the supervisor ended before the probe (events: %s)", r->log);
+	}
+	/* each of the two for its own reason (review round 1, security N4) */
+	if (at(r, "parent-gone") < 0)
+	{
+		return fail(r, "the caller's death was not seen (events: %s)", r->log);
+	}
+	if (at(r, "term-sent") < 0)
+	{
+		return fail(r, "the caller's death sent the group no TERM (events: %s)", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_gone(r, l, "the leader"))
+	{
+		return 1;
+	}
+	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	if (!WIFSIGNALED(st) || WTERMSIG(st) != SIGKILL)
+	{
+		return fail(r, "the caller shell was not ended by the KILL");
+	}
+	if (kill(-r->pgid, 0) == 0 || (errno != ESRCH && errno != EPERM))
+	{
+		return fail(r, "something of the group %d is left", (int)r->pgid);
+	}
+	return 0;
+}
+
+/*
+ * no_run: the supervisor, whose caller is gone, ran nothing: no spawned
+ * event before its events closed (end of file), and its line <said> on
+ * standard error. The supervisor is no child of the runner then, so its
+ * status cannot be read: the line stands for it, since it is said only
+ * with the status 125. The command (a fake told to exit 0) ends by itself
+ * if it was run.
+ */
+static int
+no_run(struct run *r, const char *said)
+{
+	if (ev_wait(r, "spawned") != NULL)
+	{
+		return fail(r, "a supervisor whose caller is gone ran its command (events: %s)", r->log);
+	}
+	finish(r);
+	if (strstr(r->errtxt, said) == NULL)
+	{
+		return fail(r, "no line \"%s\" (125): %s", said, r->errtxt);
+	}
+	return 0;
+}
+
+/*
+ * the caller is gone before the supervisor starts (review round 1:
+ * security I1, correctness I1, spec I5): the shell that started its
+ * subshell has exited and been reaped, so the subshell, and the supervisor
+ * it execs, is re-parented (getppid() is 1). It runs nothing (125)
+ */
+static int
+c_orphan(struct run *r)
+{
+	const char *args[] = { "exit", "0", NULL };
+	int st;
+
+	if (start(r, "orphan", NULL, NULL, args))
+	{
+		return 1;
+	}
+	while (waitpid(r->shell, &st, 0) < 0 && errno == EINTR)
+	{
+	}
+	r->shell = 0;
+	tick(r, '\n');
+	return no_run(r, ": the caller is gone already\n");
+}
+
+/*
+ * the caller goes between the supervisor's read of its pid and the watch
+ * (review round 1, correctness N1): the test build holds there
+ * (SUPERVISE_TEST_PARENT_HOLD, a byte on the clock), the case KILLs the
+ * caller and reaps it, then lets the supervisor go on. The watch is
+ * refused, or getppid() is no longer the caller: it runs nothing (125)
+ */
+static int
+c_parent_race(struct run *r)
+{
+	const char *args[] = { "exit", "0", NULL };
+	int st;
+
+	if (start(r, "bghold", NULL, NULL, args))
+	{
+		return 1;
+	}
+	if (ev_wait(r, "parent-hold") == NULL)
+	{
+		return fail(r, "no parent-hold event: the test build did not hold before the watch (events: %s)", r->log);
+	}
+	kill(r->shell, SIGKILL);
+	while (waitpid(r->shell, &st, 0) < 0 && errno == EINTR)
+	{
+	}
+	r->shell = 0;
+	tick(r, 'W');
+	return no_run(r, " is gone, or cannot be watched\n");
+}
+
 static const struct
 {
 	const char *name;
@@ -1394,6 +1742,9 @@ static const struct
 	{ "signal-int", c_signal_int, 0 },
 	{ "signal-term", c_signal_term, 0 },
 	{ "signal-hup", c_signal_hup, 0 },
+	{ "term-race", c_term_race, 1 },
+	{ "eperm-live", c_eperm_live, 1 },
+	{ "eperm-exiting", c_eperm_exiting, 1 },
 	{ "pending-term", c_pending_term, 1 },
 	{ "int-ignored", c_int_ignored, 0 },
 	{ "leader-first", c_leader_first, 0 },
@@ -1406,6 +1757,9 @@ static const struct
 	{ "stderr", c_stderr, 0 },
 	{ "stderr-escape", c_stderr_escape, 0 },
 	{ "events-twice", c_events_twice, 0 },
+	{ "parent-gone", c_parent_gone, 1 },
+	{ "orphan", c_orphan, 0 },
+	{ "parent-race", c_parent_race, 1 },
 };
 
 int

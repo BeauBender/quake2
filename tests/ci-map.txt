@@ -113,6 +113,8 @@ fast check-doc-links.sh
 fast check-evidence.sh
 fast check-image-decoder-selftest.sh
 fast check-image-decoder.sh
+fast check-imgq.sh
+fast check-iqcases.sh
 fast check-keyboard-sites.sh
 fast check-input-gate.sh
 fast check-ios-screen.sh
@@ -125,11 +127,13 @@ fast check-pins-latch.sh
 fast check-pins.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
+fast check-prune-branches.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh
+fast check-runbook-headings.sh
 fast check-runbook-index.sh
 fast check-safe-names.sh
 fast check-savegame-tables.sh

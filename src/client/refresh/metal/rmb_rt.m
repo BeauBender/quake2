@@ -1196,6 +1196,33 @@ rmb_rt_bind_scene(id<MTLComputeCommandEncoder> ce, unsigned long fno, int ias_at
 }
 
 int
+rmb_rt_bind_scene_fragment(id<MTLRenderCommandEncoder> enc, unsigned long fno, int ias_at, int base_at, int trans_at,
+		int ntris_at)
+{
+	uint32_t nt;
+
+	if (!enc || !rt_open || !scene_ok || (scene_frame != fno) || !ias || !scene_base || !scene_structs.count)
+	{
+		return 0;
+	}
+
+	/* as rmb_rt_bind_scene, for a fragment function: the structures it reads through the instance one marked used there */
+	[enc setFragmentAccelerationStructure:ias atBufferIndex:(NSUInteger)ias_at];
+
+	for (id<MTLAccelerationStructure> as in scene_structs)
+	{
+		[enc useResource:as usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+	}
+
+	[enc setFragmentBuffer:scene_base offset:scene_base_ofs atIndex:(NSUInteger)base_at];
+	nt = map_trans ? (uint32_t)map_ntris : 0;
+	[enc setFragmentBuffer:(map_trans ? map_trans : scene_base) offset:(map_trans ? 0 : scene_base_ofs)
+			atIndex:(NSUInteger)trans_at];
+	[enc setFragmentBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)ntris_at];
+	return 1;
+}
+
+int
 rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
 {
 	uint32_t nt;
@@ -1208,6 +1235,23 @@ rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
 	nt = (uint32_t)map_ntris;
 	[ce setBuffer:map_mat offset:0 atIndex:(NSUInteger)mat_at];
 	[ce setBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)n_at];
+	return 1;
+}
+
+int
+rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int n_at)
+{
+	uint32_t nt;
+
+	if (!enc || !rt_open || !map_mat || !map_ntris || (map_ntris > 0xffffffffUL))
+	{
+		return 0;
+	}
+
+	/* as rmb_rt_bind_materials, for a fragment function (the AO's render-stage resolve, TASK61 slice 2) */
+	nt = (uint32_t)map_ntris;
+	[enc setFragmentBuffer:map_mat offset:0 atIndex:(NSUInteger)mat_at];
+	[enc setFragmentBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)n_at];
 	return 1;
 }
 
