@@ -407,11 +407,13 @@ The first run, on 6055fe6a (the head before review round 2), failed three of its
   `--cand-id` now; no committed file changes.
 - **The counts at scale 1 differ by a few pixels.** 143 of 329 frames hold a count that differs from
   the compute path's, the first frame 103 (compute `307200 106765 94707 0 94707`, render
-  `307200 106765 94705 0 94705`). Across the 143 frames the differences go both ways (render above the
-  compute path in 30 frames by one pixel in range alone, below it in 19), and often in one count alone:
+  `307200 106765 94705 0 94705`). Across the 143 frames the differences go both ways (read from the d hold's two engine logs, not from the hold's own output: render above the
+  compute path in range in 48 frames and below it in 42, by up to 5; compute minus render, frames per
+  value: -2 in 8, -1 in 40, 0 in 239, +1 in 32, +2 in 6, +3 in 2, +4 in 1, +5 in 1), and often in one count alone:
   at most 5 in range, 4 traced, 3 shadowed and 4 rays in a frame, never in the pixels. A missed group
-  add lowers all four counts together (the one lane that adds a SIMD group's sums adds all four); a
-  discarded fragment lowers only that pixel's counts. Neither explains render counts above the compute
+  add lowers each count by that group's own sum (the one lane that adds a SIMD group's sums adds each of
+  the four, and each is its own `simd_sum`), and any of the sums can be 0: a group with no shadowed
+  pixel lowers no shadowed count. A discarded fragment lowers only that pixel's counts. Neither explains render counts above the compute
   path's, or one count moving alone, which leave a per-pixel difference: a pixel whose in-range, traced or shadowed outcome
   differs between the fragment's `rm_rts_shade` and the kernel's, both from the same G-buffer texels
   and the same pinned source. At 1/2 the fragment pass's and the kernel's copies agree in every count
@@ -422,10 +424,14 @@ The first run, on 6055fe6a (the head before review round 2), failed three of its
   for each function. Naming the value needs a scratch per-pixel dump on a render-stage device, not committed.
   So the hold's scale-1 requirement is a fixed cap: the pixels equal and each count's difference at
   most 8 per frame at scale 1 (the hold's frame is 640 x 480; the cap does not scale with the frame, so
-  a larger frame does not loosen it; the largest seen is 5), and no frame where all four render counts
-  fall below the compute path's together with in range lower by 2 or more, which is where a lost group
-  add would show (a single pixel leaving the range lowers all four by 1 and is not flagged). The 1/2
-  pass keeps exact equality of every count.
+  a larger frame does not loosen it; the largest seen is 5). There is no one-sided rule: no lower-only
+  limit sits above the noise and still catches a small lost group (a pixel leaving the range lowers only
+  the counts that pixel held). At scale 1 the count check is a smoke check. Per-pixel float noise moves
+  in range by up to 5 either way, so a lost add of 8 or fewer in a count is not detected there; the cap
+  catches a systematic loss, or a lost group whose sum in any count is above 8. The 1/2 pass keeps
+  exact equality of every count, and it counts through the same `rm_rts_rs_count` (the pass at the
+  effect size calls it for every pixel, the resolve for every world pixel), so its equality of every
+  count in 329 frames is the check that would catch a lost add in that shared counting code.
 - **Round 2.** The review's two notes and the hold's failures, each in its own commit: the resolve's
   slot is marked done by the handler of the command buffer that holds its draw (`rmb_frame_cmd`, new in
   `rmb_encode.m`), with the wiring pin rtsrsdone and its mutant (Correctness N1, 169b3e82); the lane's
@@ -434,11 +440,11 @@ The first run, on 6055fe6a (the head before review round 2), failed three of its
 - **Round 3.** The round 2 reviews were clean, with notes, each in its own commit: a negative wiring pin
   that `rmb_rts_trace_rs` calls `rmb_rts_slot_done(` 0 times (rtstracenone) and a pin on the resolve's
   `rmb_frame_cmd()` line (rtsrcmd), with a mutant each (27 wiring pins); the fixed cap above in place of
-  the 0.01 % bound; and the lost-add wording. The fixed cap and the one-sided rule applied to the
-  hold's stats of c85ba250 (329 frames, scale 1): 0 frames with a pixel or a count past 8, the largest
-  difference 5, 0 frames flagged by the one-sided rule. Frame 346 has all four render counts below the
-  compute path's, each by 1: the single-pixel case (one pixel left the range), below the rule's 2.
-  The 1/2 pass: 0 frames that differ, 0 flagged.
+  the 0.01 % bound; and the lost-add wording. Round 4 drops the one-sided rule the round added (it
+  cannot fire where a lost group held no shadowed pixel) and corrects the lost-add wording to the
+  trace above. The cap applied to the hold's stats of c85ba250 (329 frames, scale 1): 0 frames with a
+  pixel or a count past 8, the largest difference 5 (read from the engine logs). Frame 346, with
+  every count lower by 1, is an example of that noise. The 1/2 pass: 0 frames that differ.
 
 ## Open decision: the default
 
