@@ -50,6 +50,7 @@ static cvar_t *r_rt_stage;          /* TASK61 slice 1: 1 asks for the render sta
 static int rts_device;          /* rmb_caps_t.raytracing */
 static int rts_path;            /* TASK61: the gate's path for this device (rm_rtg_decide) */
 static int rts_stage_said;      /* the last view's stage and reason, as stage * 16 + why: a line when it changes */
+static int rts_stage_view;      /* slice 2: this view's stage (RM_RTS_Stage), RM_RTG_STAGE_NONE until it traces */
 static int rts_opened;          /* rmb_rts_open succeeded */
 static int rts_refused;         /* it failed in this context: not tried again */
 static int rts_active;          /* this frame traces the shadows */
@@ -106,6 +107,7 @@ RM_RTS_Init(const rmb_caps_t *caps)
 	rts_device = caps->raytracing != 0;
 	rts_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	rts_stage_said = RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF;   /* the default says nothing */
+	rts_stage_view = RM_RTG_STAGE_NONE;
 	rts_opened = rts_refused = rts_active = 0;
 	rts_ntrans = 0;
 	r_dlight_term = true;
@@ -358,6 +360,13 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 	}
 }
 
+/* TASK61 slice 2: the stage this view's shadows took (the AO's rule reads it after RM_RTS_View) */
+int
+RM_RTS_Stage(void)
+{
+	return rts_stage_view;
+}
+
 int
 RM_RTS_Active(void)
 {
@@ -442,6 +451,7 @@ RM_RTS_View(const rm_view_t *view)
 	int i, n, w, h, acc;
 
 	r_dlight_term = true;
+	rts_stage_view = RM_RTG_STAGE_NONE;
 
 	if (!rts_active)
 	{
@@ -509,7 +519,10 @@ RM_RTS_View(const rm_view_t *view)
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
 		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, acc, (int)v.show, &why);
-		const int stage = rm_rtg_stage_taken(asked, rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER), &why);
+		const int ready = rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+
+		rts_stage_view = stage;
 
 		if (stage * 16 + why != rts_stage_said)
 		{
