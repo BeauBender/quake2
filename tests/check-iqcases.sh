@@ -27,13 +27,16 @@
 #     argument count exits 2 (cli-usage).
 # (c) Each mutant below, a copy of iqcases.c with one rule or guard broken,
 #     must still build and be refused by the case its line names: that case
-#     prints FAIL, or, when the mutant makes the test crash, never prints
-#     ok. Each mutant's target text occurs exactly once in iqcases.c, so a
-#     mutant never lands on another line than the one it means, and a
-#     target edited away fails here.
+#     prints FAIL. A mutant whose test crashes or reaches the bound before
+#     its case prints FAIL is not refused, and fails the check. Each
+#     mutant's target text occurs exactly once in iqcases.c, so a mutant
+#     never lands on another line than the one it means, and a target
+#     edited away fails here.
 #
 # Every program runs under the process supervisor (scripts/lib/supervise.sh)
-# with a bound of 60 s; one that reaches it fails the check.
+# with a bound of 60 s. On the tree's own source a host test that crashes
+# or reaches the bound (any exit status but 0 or 1) prints "STOPPED
+# <status>", which fails the check, as its cases that never ran do.
 #
 # Usage: tests/check-iqcases.sh
 set -u
@@ -77,7 +80,8 @@ cc_ -c -o "${tmp:?}/refrecord.o" "$root/src/client/vid/refrecord.c" ||
 
 # suite <source> <dir>: builds the reader and the test from <source> in
 # <dir> and runs (a) and (b); prints "ok <case>" or "FAIL <case>" lines,
-# "warning" when the build warns, and "BUILD-FAIL" when either does not build
+# "warning" when the build warns, "STOPPED <status>" when the host test
+# crashes or reaches the bound, and "BUILD-FAIL" when either does not build
 suite() {
 	s=$1
 	d=$2
@@ -88,7 +92,10 @@ suite() {
 		return 0
 	fi
 	grep -q 'warning:' "${d:?}/build.log" && echo "warning"
-	bounded "${d:?}/iqcases-test" "${d:?}/run" 2> /dev/null | grep -E '^(ok|FAIL) '
+	trc=0
+	bounded "${d:?}/iqcases-test" "${d:?}/run" > "${d:?}/test.out" 2> /dev/null || trc=$?
+	grep -E '^(ok|FAIL) ' "${d:?}/test.out"
+	case $trc in 0 | 1) ;; *) echo "STOPPED $trc" ;; esac
 	q="${d:?}/iqcases"
 
 	# the test leaves its traces in run/: one read, one refused
@@ -156,8 +163,7 @@ mutant() {
 		mutants=$((mutants + 1))
 		printf '%s: mutant %s refused: %s\n' "$me" "$name" "$(grep -m 1 -E "^FAIL $want(:|\$)" "${tmp:?}/m-$name.out" | cut -c 1-160)"
 	elif ! grep -q "^ok $want\$" "${tmp:?}/m-$name.out"; then
-		mutants=$((mutants + 1))
-		printf '%s: mutant %s refused: no "ok %s" (the test stopped before it)\n' "$me" "$name" "$want"
+		bad "the mutant $name stopped the test before its case $want printed FAIL ($(grep -m 1 '^STOPPED' "${tmp:?}/m-$name.out" || echo 'no ok and no FAIL')), so no case refused it"
 	else
 		bad "the mutant $name is not refused by the case $want"
 	fi
