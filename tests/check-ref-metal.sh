@@ -181,6 +181,13 @@
 #     over &r_view.vp, and R_SetupGL and R_HdrToneMap build their rectangle with
 #     rm_view_rect from the same refdef fields (x y width height); four scratch mutants
 #     (the clear removed, another rectangle, each rectangle's fields changed) must fail it.
+# (k) Always: the image-quality program's renderer outputs (TASK110 slice 3a):
+#     tests/metal/rm_iqout_test.c over common/mtl_iq_math.h, rm_gbuf.c and
+#     rm_rttemporal.c (the region view's class and marks, the linear depth
+#     view's code, RT7's converged reference); 31 mutants, each target once
+#     in its file, each refused by its own case's FAIL line; and fourteen
+#     wiring pins (the marking depth-stencil state, the reference's view and
+#     the denoisers' switch).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -5089,6 +5096,138 @@ done
 rm -rf "${tmp:?}/hwm"
 [ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
 seg 7.98 "; no history weight float compare in $hw_files files, $hw_mutants mutants refused by their own lines"
+
+# TASK110 slice 3a: the image-quality program's renderer outputs (docs/runbook/TASK110.md). The
+# decisions are host-tested by tests/metal/rm_iqout_test.c: the region view's class of a pixel and the
+# levels (common/mtl_iq_math.h), which draws mark the stencil and the forward codes (rm_gbuf.c,
+# r_rt_gbuffer_show 7 and 8), the linear depth view's code (common/mtl_iq_math.h) and RT7's converged
+# reference (rm_rttemporal.c). Then mutants of those files, each target found exactly once in its file,
+# each must build and be refused by the test's own case ("FAIL <case>" on its own line). Then the
+# wiring, pinned as text (each line once): the 3D draw's depth-stencil state through rmb_gbuf_region_ds,
+# the reference's view and the denoisers' switch in the scene, and every denoiser gated on it.
+iq_cp() { # <dir>: a copy of the test and the files it builds from, laid out as the test includes them
+	rm -rf "${1:?}"
+	mkdir -p "$1/src/client/refresh" "$1/src/common" "$1/tests/metal"
+	cp -R "$rm_dir" "$1/src/client/refresh/"
+	cp -R src/client/refresh/constants "$1/src/client/refresh/"
+	cp -R src/common/shared src/common/header "$1/src/common/"
+	cp tests/metal/rm_iqout_test.c "$1/tests/metal/"
+}
+iq_run() { # <tree>: 0 when the tree's test builds and passes; its output in iq.out
+	# shellcheck disable=SC2086 # flags is a word list
+	$cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_iqout_test.c" \
+		"$1/$rm_dir/rm_gbuf.c" "$1/$rm_dir/rm_pure.c" "$1/$rm_dir/common/mtl_matrix.c" "$1/$rm_dir/common/mtl_ring.c" \
+		"$1/$rm_dir/rm_rttemporal.c" "$1/src/common/shared/shared.c" -lm > "${tmp:?}/cc.out" 2>&1 || return 2
+	UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/iq.out" 2>&1
+}
+iq="" iq_mutants=0
+iq_cp "${tmp:?}/iq"
+if iq_run "${tmp:?}/iq"; then
+	iq=$(tail -n 1 "${tmp:?}/iq.out" | sed 's/^rm_iqout_test: //')
+	case $iq in *", 0 failed") ;; *) bad "tests/metal/rm_iqout_test.c printed no result line"; iq="";; esac
+else
+	cat "${tmp:?}/cc.out" "${tmp:?}/iq.out"
+	bad "tests/metal/rm_iqout_test.c fails on the real files"
+fi
+for m in weapon water forward lowbits matrange level levelrange refshow refpath refpass refshadow refcode refshift \
+	fwdentity fwdsurface showmax dnone dneg dfinite dnegq dformula dunit dround dmax dbytes refon refalpha refa0 \
+	refview refdenoise refdef; do
+	case $m in
+		weapon) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_WEAPON)' n='if (f == MTL_IQ_FWD_WEAPON + 9u)' want=region-weapon ;;
+		water) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_WATER)' n='if (f == MTL_IQ_FWD_WATER + 9u)' want=region-water ;;
+		forward) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_OTHER)' n='if (f == MTL_IQ_FWD_OTHER + 9u)' want=region-forward ;;
+		lowbits) f=common/mtl_iq_math.h o='const unsigned f = (stencil & MTL_IQ_FWD_MASK) >> MTL_IQ_FWD_SHIFT;'
+			n='const unsigned f = stencil & 0x0fu;' want=region-low-bits ;;
+		matrange) f=common/mtl_iq_math.h o='(material <= MTL_GB_MAT_SKY)' n='(material <= MTL_GB_MAT_TRANS)' want=region-material ;;
+		level) f=common/mtl_iq_math.h o='region * MTL_IQ_LEVEL_STEP' n='region * 32u' want=region-level ;;
+		levelrange) f=common/mtl_iq_math.h o='(region <= MTL_IQ_REGION_WEAPON) ?' n='(region <= 7u) ?' want=region-level ;;
+		refshow) f=rm_gbuf.c o='(show != RM_GB_SHOW_REGION) ||' n='(show == 0) ||' want=region-ref-show ;;
+		refpath) f=rm_gbuf.c o='(path != RM_GB_PATH_GBUFFER) ||' n='(path == RM_GB_PATH_FORWARD) ||' want=region-ref-path ;;
+		refpass) f=rm_gbuf.c o='(pass != RMB_GB_PASS_MOTION) ||' n='(pass == RMB_GB_PASS_RASTER) ||' want=region-ref-pass ;;
+		refshadow) f=rm_gbuf.c o='(pass != RMB_GB_PASS_MOTION) || shadow)' n='(pass != RMB_GB_PASS_MOTION) || (shadow && 0))'
+			want=region-ref-shadow ;;
+		refcode) f=rm_gbuf.c o='if ((code != MTL_IQ_FWD_OTHER) && (code != MTL_IQ_FWD_WEAPON) && (code != MTL_IQ_FWD_WATER))'
+			n='if (code == MTL_IQ_FWD_NONE)' want=region-ref-code ;;
+		refshift) f=rm_gbuf.c o='return code << MTL_IQ_FWD_SHIFT;' n='return code;' want=region-ref ;;
+		fwdentity) f=rm_gbuf.c o='(flags & RM_RF_WEAPONMODEL) ?' n='(flags & RM_RF_TRANSLUCENT) ?' want=fwd-entity ;;
+		fwdsurface) f=rm_gbuf.c o='return warp ? MTL_IQ_FWD_WATER : MTL_IQ_FWD_OTHER;'
+			n='return warp ? MTL_IQ_FWD_OTHER : MTL_IQ_FWD_OTHER;' want=fwd-surface ;;
+		showmax) f=header/rm_gbuf.h o='#define RM_GB_SHOW_MAX 8' n='#define RM_GB_SHOW_MAX 6' want=show ;;
+		dnone) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(d) || !mtl_rtp_below1(d))' n='if (!mtl_rtt_nonneg(d))'
+			want=depth-none ;;
+		dneg) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(d) || !mtl_rtp_below1(d))' n='if (!mtl_rtp_below1(d))'
+			want=depth-none ;;
+		dfinite) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(q) || ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF))'
+			n='if (!mtl_rtt_nonneg(q))' want=depth-max ;;
+		dnegq) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(q) || ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF))'
+			n='if ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF)' want=depth-max ;;
+		dformula) f=common/mtl_iq_math.h o='q = b / (2.0f * d - 1.0f + a) * MTL_IQ_DEPTH_UNIT;' n='q = b / (d + a) * MTL_IQ_DEPTH_UNIT;'
+			want=depth-linear ;;
+		dunit) f=common/mtl_iq_math.h o='q = b / (2.0f * d - 1.0f + a) * MTL_IQ_DEPTH_UNIT;' n='q = b / (2.0f * d - 1.0f + a);'
+			want=depth-linear ;;
+		dround) f=common/mtl_iq_math.h o='q += 0.5f;' n='q += 0.0f;' want=depth-linear ;;
+		dmax) f=common/mtl_iq_math.h o='? (unsigned)q : MTL_IQ_DEPTH_MAX;' n='? (unsigned)q : MTL_IQ_DEPTH_NONE;' want=depth-max ;;
+		dbytes) f=common/mtl_iq_math.h o='(code >> (unsigned)(8 * (2 - k))) & 0xffu' n='(code >> (unsigned)(8 * k)) & 0xffu'
+			want=depth-bytes ;;
+		refon) f=rm_rttemporal.c o='return (ref > 0.0f) && isfinite(ref);' n='return (ref > 0.0f);' want=ref-on ;;
+		refalpha) f=rm_rttemporal.c o='? RM_RTT_ALPHA_REF : a;' n='? RM_RTT_ALPHA_MAX : a;' want=ref-alpha ;;
+		refa0) f=rm_rttemporal.c o='(rm_rtt_reference(ref) && (a > 0.0f))' n='(rm_rtt_reference(ref))' want=ref-alpha ;;
+		refview) f=rm_rttemporal.c o='t.alpha = rm_rtt_alpha_ref(v, ref);' n='t.alpha = rm_rtt_alpha_ref(v, ref * 0.0f);'
+			want=ref-view ;;
+		refdenoise) f=rm_rttemporal.c o='return !rm_rtt_reference(ref);' n='return !rm_rtt_reference(ref * 0.0f);'
+			want=ref-denoise ;;
+		refdef) f=header/rm_rttemporal.h o='#define RM_RTT_ALPHA_REF 1.0f' n='#define RM_RTT_ALPHA_REF 0.98f' want=ref-mean ;;
+	esac
+	if [ "$(grep -cF -- "$o" "$rm_dir/$f")" != 1 ]; then
+		bad "the image-quality output mutant ($m): its target is not in $f exactly once"
+		continue
+	fi
+	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/iq/$rm_dir/$f"
+	if cmp -s "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"; then
+		bad "the image-quality output mutant ($m) changed nothing"
+	else
+		st=0
+		iq_run "${tmp:?}/iq" || st=$?
+		if [ "$st" = 2 ]; then
+			cat "${tmp:?}/cc.out"
+			bad "the image-quality output mutant ($m) does not build, so it tests nothing"
+		elif [ "$st" = 0 ]; then
+			bad "tests/metal/rm_iqout_test.c passes the image-quality output mutant ($m)"
+		elif ! grep -qxF "FAIL $want" "${tmp:?}/iq.out"; then
+			cat "${tmp:?}/iq.out"
+			bad "tests/metal/rm_iqout_test.c does not refuse the mutant ($m) by its own case ($want)"
+		else
+			iq_mutants=$((iq_mutants + 1))
+		fi
+	fi
+	cp "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"
+done
+[ "$iq_mutants" = 31 ] || bad "tests/metal/rm_iqout_test.c refused $iq_mutants of its 31 mutants by their own cases"
+# the wiring, each line once in its file (twice where it says so)
+iq_pins=0
+for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);" \
+	"rmb_gbuf.m|*ref = view_region ? rm_gb_region_ref(show_what, view_path, pass_kind, ds == RMB_DS_STENCIL_SHADOW, fwd_code) : 0u;" \
+	"rmb_gbuf.m|rmb_gbuf_tex(&t_stencil, rmb_gbuf_new(MTLPixelFormatStencil8, w, h, region ? rd : rt));" \
+	"rm_rtaoscene.c|rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);" \
+	"rm_rtaoscene.c|rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));" \
+	"rm_rtaoscene.c|r_rt_temporal_reference = ri.Cvar_Get(\"r_rt_temporal_reference\", \"0\", 0);" \
+	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;" \
+	"rmb_rtsun.m|if (dn_pipe && rmb_rtt_denoise_on())|2" "rmb_rtdir.m|if (dn_pipe && rmb_rtt_denoise_on())" \
+	"rmb_rtwater.m|blur_on = (on != 0) && rmb_rtt_denoise_on();" \
+	"rm_surf.c|rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));" \
+	"rm_main.c|rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));" \
+	"rm_main.c|rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));"; do
+	pf=${pin%%|*} rest=${pin#*|}
+	pl=${rest%%|*} pn=1
+	[ "$pl" != "$rest" ] && pn=${rest#*|}
+	if [ "$(grep -cF -- "$pl" "$rm_dir/$pf")" != "$pn" ]; then
+		bad "the image-quality outputs' wiring: $pf does not hold '$pl' $pn time(s)"
+	else
+		iq_pins=$((iq_pins + 1))
+	fi
+done
+rm -rf "${tmp:?}/iq"
+seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
 if [ "$fail" = 0 ]; then
 	echo "check-ref-metal: ok ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
