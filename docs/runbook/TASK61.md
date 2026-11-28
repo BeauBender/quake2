@@ -150,7 +150,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
     with the AO's `rs_traced` set. Both are rare, no reachable path was found for the second, and a
     fallback to the AO's own resolve is left to slice 4's review of the failure paths.
 
-### Slice 3: option E, a fragment pass at each effect's size (this change)
+### Slice 3: option E, a fragment pass at each effect's size (reviewed; slice 4 builds on it)
 
 - **What.** Below scale 1 the resolve runs at the output size, so its pixels would be option C's
   cost; the queries go to a fragment pass of their own at the traced size (a full-screen triangle over
@@ -204,18 +204,91 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   mutants refused, 3 fragment term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with
   21 mutants refused, 17 wiring pins with 17 mutants refused".
 
-### Slice 4: RT7, the counts and the default
+### Slice 4: RT7, the counts and the default (this change)
 
-- **What.** The design removes the shadows' history reprojection on the render stage: whether
-  `r_rt_temporal` reads 0 for the shadows there (the design's reading) or the view falls back to the
-  compute path (slice 1's) is decided here, with its pins. The counts and time of a render-stage view
-  (`r_rt_stats 2`, the settings optimizer's hint) from the fragment stage. And whether the render
-  stage becomes the default on apple9 (`r_rt_stage` defaulting to the gate's path): that changes this
-  host's default frames within 0.005, not byte for byte, so it is the owner's call, filed as an
-  INFORM with the default "stay on the compute path" until the timing in slice 5 says otherwise.
-- **Also.** A T1 host (apple7 or apple8) confirms the compute path is chosen there (the line says
-  `r_rt_stage 1: no render-stage ray tracing on this device`); the host test holds the rule.
-- **Acceptance subset.** Criterion 1 with the default settings' temporal reading, the T1 line.
+- **RT7 on the render stage: the design's reading.** Section 4 of the design removes the shadows'
+  history reprojection on the render stage, so there `r_rt_temporal` reads 0 for the shadows; slice 1's
+  reading (the compute path whenever RT7 accumulates) is gone, and with it today's default
+  `r_rt_temporal 0.9` reaches the render stage. `rm_rtg_stage` loses its RT7 input (the request, the
+  device, the scale and `r_rt_shadows_show` remain); `rm_rtg_stage_hist` says whether the shadows keep
+  RT7's history: only with `r_rt_temporal` above 0 and off the render stage. `RM_RTS_View` steps RT7's
+  view for every effect as before (`RM_RTT_ViewFor`), asks the rule and the back end first, and then gives
+  `rmb_rts_temporal` the view only where `rm_rtg_stage_hist` says so; on the render stage it gives none,
+  which releases the shadows' histories, so a view that goes back to the compute path starts a fresh
+  history. The back end's own check in `rmb_rts_trace` (no RT7 view on the render stage) stays. The line
+  says so: `rm_rtg_stage_rt7_format` ends the render line with `; r_rt_temporal reads 0 for the shadows
+  (no history on the render stage)` while `r_rt_temporal` is above 0, and `rm_rtg_stage_rt7_key` says the
+  line again when that changes (512 more on the render line alone, so the default's key is the same and
+  `r_rt_stage 0` still says nothing at start-up). The AO keeps slice 2's reading: the design removes the
+  history reprojection for the shadows only, and the AO's denoiser runs on RT7's accumulation of its
+  whole image, so with RT7 on the AO stays on the compute path (`RM_RTG_STAGE_WHY_TEMPORAL` is now the
+  AO's reason alone).
+- **Its tests.** Host cases first, red on the scaffolding (b1354123: 11 of 4386 checks failed, the
+  stubs keeping the old reading), then green (4386 checks, 0 failed): `test_rt7` (the rule takes the
+  render stage with RT7 on, the history kept only off it, the line's ending and its key) and `test_t1`.
+  The old RT7 mutant (accdrop) goes with its target; five new ones, each refused on its own line:
+  histdrop (the history kept on the render stage), histacc (kept without RT7), rt7note (the line's ending
+  dropped), rt7key (its key dropped) and rt7keyall (the key given to every line, so the default would
+  speak at start-up): 31 stage mutants in all. Two wiring pins of the scene with their mutants: the view
+  given to the back end only where `rm_rtg_stage_hist` says so (rtshist) and the line's key with RT7 in it
+  (rtsrt7key).
+- **The counts and time of a render-stage view.** The shadows take their counts from the fragment stage
+  with the compute path's own scheme, per-SIMD-group atomics (`rm_rts_rs_count`,
+  `rm_rtshadow_rs_count.h`, included by both render-stage units after `rm_rtshadow.metal`): its four
+  sums and four adds are `rm_rts_finish`'s and `rm_rts_lo_finish`'s with the kernels' `s.` dropped. A
+  fragment's SIMD group can hold helper lanes (a quad's pixels past the target's edge, at an odd traced
+  size such as 1/3's), whose device writes are dropped, so a helper lane counts 0 and the group's sums
+  are added by its first lane that is not one (`simd_prefix_exclusive_sum`), not by `simd_is_first`. It
+  is called where the kernel counts a pixel: in the world branch of `rm_fragment_resolve_rts_rs` and of
+  `rm_fragment_resolve_rts_ao_rs` (buffer 16), and for every pixel of `rm_fragment_rts_lo_rs` (buffer 6,
+  the kernel's index), before `rm_rts_up` adds its eye rays and fallbacks as on the compute path. The
+  counts go into the frame's slot and are read through the same slot and frame-id path
+  (`rmb_rts_slot_take`, `rmb_rts_slot_done`, `rmb_rts_read`): the in-resolve view zeroes its slot in
+  `rmb_rts_trace_rs` and takes it when the resolve draws (`rmb_rts_resolve_rs`; one command buffer a
+  frame holds the resolve). So `r_rt_stats 2` prints the shadows' line for a render-stage view and the
+  settings optimizer's hint gets its time where there is one.
+- **The time.** Below scale 1 the pass's start (`startOfVertexSampleIndex`) and the upsample's end
+  (`endOfEncoderSampleIndex`) take the slot's two samples, so the time brackets the pass and the
+  upsample as the compute path's encoder brackets its trace and upsample. In the lighting resolve there
+  is no time of the shadows' own: the resolve's encoder is the G-buffer back end's and draws the stock
+  product (and any other effect's resolve row) too, and timestamps sample only at stage boundaries, so a
+  sample cannot bracket the queries alone. The line then prints `-` for the time and the optimizer's hint
+  takes none (`RM_OptCost_Add` skips a negative time); `tests/metal/rm_rtshadow_test.c` already holds the
+  line at a time of -1. Slice 5's timing measures the whole frame on both paths, which is the comparison
+  the card asks for.
+- **Its pins.** `tests/check-ref-metal.sh` pins the fragment's sums and adds to both kernels' line for
+  line (2 count pins), the helper-lane mask and the adding lane once in the helper, and the helper's call
+  once in each of the three fragments (5 presence pins), with 8 mutants each refused on its own line
+  (ctswap, ctprim, ctrange, ctlive, ctfirst, ctcallrs, ctcalllo, ctcallao); and five more wiring pins of
+  the back end (the counts bound for the resolve and the pass, each slot taken, the pass's first sample),
+  24 in all.
+- **Open choice, and the reading taken.** The AO's render-stage views still take no counts and no time
+  (`r_rt_stats 2` prints no AO line for them): the hold checks the shadows' line and its ray count, and
+  the AO's counts (`rm_rtao_trace`'s, with its own slot and reader) are a follow-up of their own. The
+  Spec N3 gap of slice 2 (an AO without its compute light when the shadows' trace returns early) is not
+  touched here.
+- **The default.** Unchanged: `r_rt_stage` stays 0, the compute path, on every device; see "Open
+  decision: the default" below. The T1 line (`r_rt_stage 1: no render-stage ray tracing on this device`
+  on apple7, apple8, or apple9 without `supportsRaytracingFromRender`) is held by `test_t1` for both
+  effects, at every divisor and with RT7 on or off.
+- **Files.** `rm_rtgate.c`, `header/rm_rtgate.h`, `rm_rtshadowscene.c`, `rmb_rtshadow.m`,
+  `rm_rtshadow_rs.metal`, `rm_rtao_rs.metal`, `rm_rtshadow_rs_count.h` (new), `Makefile`,
+  `tests/metal/rm_rtstage_test.c`, `tests/check-ref-metal.sh`, `doc/040_cvarlist.md`.
+- **Acceptance subset.** Criterion 1 with the default settings' temporal reading (`r_rt_temporal 0.9`
+  on both paths), the T1 line by its host test.
+- **Hold.** Slice 3's, every pair kept, and two more on the branch: the shadows at the default
+  `r_rt_temporal 0.9` (`r_metalfx 0`, `r_rt_shadows_scale 1`) on both paths, and an `r_rt_stats 2` run
+  of the render stage. The render stage keeps no history for the shadows, so it is compared against the
+  compute path at `r_rt_temporal 0` within 0.005, the bound of slice 1's pair: with only the shadows on
+  and `r_metalfx 0`, nothing else in the frame reads `r_rt_temporal`, so the render stage at 0.9 draws
+  what it draws at 0. The compute path at 0.9 is not within that bound of it in general: its history
+  lags a moving dynamic light by the blend (0.9 of the last frames' visibilities), which is the history
+  the design removes, so that pair is recorded as a note with no bound. The stats run requires each
+  frame's shadow line, and that its ray counts equal the compute path's for the same frames.
+  `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 31 mutants refused, 3 fragment
+  term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with 21 mutants refused, 5
+  pixel-mapping pins with 5 mutants refused, 7 count pins with 8 mutants refused, 24 wiring pins with 24
+  mutants refused".
 
 ### Slice 5: the timing, in TASK243 (#835) or beside it
 
@@ -304,3 +377,34 @@ reason names its range from `MTL_RTAO_DIV_MAX`, with a host case) and the docs (
 entry on `r_rt_stats`, this section). No frame changes, so the hold's numbers stand. The check passed
 again on the round's head, its segment 10.15 reading 4142 checks and "5 pixel-mapping pins with 5
 mutants refused".
+
+## Slice 4: results
+
+The hold has not run yet; its numbers go here.
+
+## Open decision: the default
+
+The owner's call, filed as an INFORM card. Slice 4 keeps the default.
+
+- **The question.** Should `r_rt_stage` default to the gate's path on apple9 with
+  `supportsRaytracingFromRender` (M3 and later), so the dlight shadows' and the AO's queries run on the
+  render stage by default, or stay at 0 (the compute path on every device)?
+- **The options.**
+  1. Stay on the compute path (`r_rt_stage 0` on every device). Every pin stays byte-identical, and the
+     render stage stays a development cvar.
+  2. Default to the render stage on apple9 (`r_rt_stage` defaulting to 1 where the gate says
+     `RM_RTG_RENDER`). This host's default frames change within 0.005, not byte for byte (slices 1 to 3
+     measured 0 to 9e-06 against the compute path at `r_rt_temporal 0`). With slice 4's reading the
+     shadows also lose RT7's history at the default `r_rt_temporal 0.9`, which changes their look while
+     a dynamic light moves. Every apple9 pin would need new records, and T1 hosts (apple7, apple8) stay
+     on the compute path.
+  3. Default to the render stage on apple9 only for the cases slice 5 measures as faster, effect by
+     effect or option by option.
+- **The default kept.** Option 1: stay on the compute path until slice 5's timing says otherwise.
+- **The reason.** The render stage's only purpose is speed (design section 4, RT9), and no timing has
+  been taken on either path yet: slice 5 measures both paths' GPU time per presented frame in the T2
+  host's cell, in the owner's quiet window. The project keeps the look and the pins unchanged unless
+  there is a reason, and a change of every apple9 default frame, small as it is, needs that
+  measurement first. Option 1 is reversible at any time by setting `r_rt_stage 1`, and changing the
+  default later is one line in `rm_rtshadowscene.c` and `rm_rtaoscene.c` plus new pins.
+- **Reversibility.** Fully reversible: no format, protocol or API changes either way.

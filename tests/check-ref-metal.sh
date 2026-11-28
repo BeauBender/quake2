@@ -1477,6 +1477,79 @@ else
 	done
 	[ "$px_mut" -eq "$px_pins" ] || bad "the pixel pins refused $px_mut of their $px_pins mutants"
 fi
+# Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
+# kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
+# (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
+# whitespace squeezed, each set once in its function (ct pins: 2, the two kernels). Two more lines are
+# pinned once in the helper (the helper-lane mask and the lane that adds) and the helper's call once in each
+# of the three fragments that trace the shadows (5 presence pins). Mutants it must refuse, each on its own
+# line, each target once in its file: two adds' slots swapped (ctswap), the primary rays dropped from the
+# rays (ctprim), the in-range count made the shadowed one (ctrange), the mask and the adding lane made the
+# kernel's (ctlive, ctfirst), and the call dropped from each fragment (ctcallrs, ctcalllo, ctcallao).
+ct_lines() { # <file> <function> <out>: the function's sums and adds, "s." dropped; 0 when there are 8
+	ao_fn_lines "$1" "$2" "$3.fn"
+	grep -E '^(const uint c_(in|tr|sh|ry) = simd_sum\(|atomic_fetch_add_explicit\(&counts\[[0-3]\], c_)' "$3.fn" |
+		sed 's/s\.//g' > "$3"
+	[ "$(wc -l < "$3" | tr -d ' ')" = 8 ]
+}
+ct_ok() { # <rm_rtshadow_rs_count.h> <rm_rtshadow_rs.metal> <rm_rtao_rs.metal>: 0 when every count pin holds
+	ct_lines "$1" rm_rts_rs_count "${tmp:?}/ct-frag" || return 1
+	ct_lines "$rm_dir/rm_rtshadow.metal" rm_rts_finish "${tmp:?}/ct-fin" || return 1
+	ct_lines "$rm_dir/rm_rtshadow.metal" rm_rts_lo_finish "${tmp:?}/ct-lofin" || return 1
+	cmp -s "${tmp:?}/ct-frag" "${tmp:?}/ct-fin" && cmp -s "${tmp:?}/ct-frag" "${tmp:?}/ct-lofin" || return 1
+	ao_fn_lines "$1" rm_rts_rs_count "${tmp:?}/ct-h"
+	[ "$(grep -cxF 'const bool live = !simd_is_helper_thread();' "${tmp:?}/ct-h")" = 1 ] || return 1
+	[ "$(grep -cxF 'if (live && (before == 0u))' "${tmp:?}/ct-h")" = 1 ] || return 1
+	for ct_fe in "$2:rm_fragment_resolve_rts_rs" "$2:rm_fragment_rts_lo_rs" "$3:rm_fragment_resolve_rts_ao_rs"; do
+		ao_fn_lines "${ct_fe%%:*}" "${ct_fe#*:}" "${tmp:?}/ct-call"
+		[ "$(grep -cxF 'rm_rts_rs_count(s, counts);' "${tmp:?}/ct-call")" = 1 ] || return 1
+	done
+}
+ct_pins=0 ct_mut=0
+ct_h=$rm_dir/rm_rtshadow_rs_count.h ct_rs=$rm_dir/rm_rtshadow_rs.metal ct_ao=$rm_dir/rm_rtao_rs.metal
+if ! ct_ok "$ct_h" "$ct_rs" "$ct_ao"; then
+	[ -f "${tmp:?}/ct-frag" ] && [ -f "${tmp:?}/ct-fin" ] && diff "${tmp:?}/ct-fin" "${tmp:?}/ct-frag" || :
+	bad "the shadows' fragment counts are not the kernels' line for line, or a pinned line is not there once"
+else
+	ct_pins=7
+	mkdir "${tmp:?}/ct"
+	for ctk in ctswap ctprim ctrange ctlive ctfirst ctcallrs ctcalllo ctcallao; do
+		ct_fn=
+		case $ctk in
+			ctswap) ct_f=h; ct_from='atomic_fetch_add_explicit(&counts[1], c_tr'; ct_to='atomic_fetch_add_explicit(&counts[2], c_tr' ;;
+			ctprim) ct_f=h; ct_from='simd_sum(rays + primary)'; ct_to='simd_sum(rays)' ;;
+			ctrange) ct_f=h; ct_from='simd_sum((flags & MTL_RTS_IN_RANGE) ? 1u : 0u)'; ct_to='simd_sum((flags & MTL_RTS_SHADOWED) ? 1u : 0u)' ;;
+			ctlive) ct_f=h; ct_from='const bool live = !simd_is_helper_thread();'; ct_to='const bool live = true;' ;;
+			ctfirst) ct_f=h; ct_from='if (live && (before == 0u))'; ct_to='if (simd_is_first())' ;;
+			ctcallrs) ct_f=rs; ct_fn=rm_fragment_resolve_rts_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+			ctcalllo) ct_f=rs; ct_fn=rm_fragment_rts_lo_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+			ctcallao) ct_f=ao; ct_fn=rm_fragment_resolve_rts_ao_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+		esac
+		case $ct_f in h) ct_src=$ct_h ;; rs) ct_src=$ct_rs ;; ao) ct_src=$ct_ao ;; esac
+		cp "$ct_h" "${tmp:?}/ct/h"
+		cp "$ct_rs" "${tmp:?}/ct/rs"
+		cp "$ct_ao" "${tmp:?}/ct/ao"
+		if [ -n "$ct_fn" ]; then
+			# the call is in two functions of rm_rtshadow_rs.metal: the mutant is made in its own alone
+			ct_n=$(fn_sub "$ct_src" "$ct_fn" "$ct_from" "$ct_to" "${tmp:?}/ct/$ct_f")
+		else
+			ct_n=$(grep -cF "$ct_from" "$ct_src")
+			awk -v f="$ct_from" -v t="$ct_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+				"$ct_src" > "${tmp:?}/ct/$ct_f"
+		fi
+		if [ "$ct_n" != 1 ]; then
+			bad "the fragment count mutant ($ctk)'s target is there $ct_n times, not once"
+		elif cmp -s "$ct_src" "${tmp:?}/ct/$ct_f"; then
+			bad "the fragment count mutant ($ctk) changed nothing"
+		elif ct_ok "${tmp:?}/ct/h" "${tmp:?}/ct/rs" "${tmp:?}/ct/ao"; then
+			bad "the fragment count pins pass the mutant ($ctk)"
+		else
+			ct_mut=$((ct_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  count mutant %s: refused\n' "$ctk"
+		fi
+	done
+	[ "$ct_mut" -eq 8 ] || bad "the fragment count pins refused $ct_mut of their 8 mutants"
+fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
 # back end takes the render stage only with its pipeline made (ready), the AO's rule reads the sun and the
@@ -1504,7 +1577,8 @@ mkdir "${tmp:?}/wire"
 # set_stage's own answer for the pass's pipeline (rtslopass, aolopass: the pipeline's test followed by
 # the PASS return, PASS made NO, a wrong edit as rtsclosed's).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
-	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key; do
+	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key \
+	rtsrscnt rtslocnt rtsrstake rtslotake rtslotime; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1545,6 +1619,23 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 			w_to='rmb_rts_temporal(tv, (unsigned long)mtl_rtup_size((unsigned)w, div),' ;;
 		rtsrt7key) w_f=rm_rtshadowscene.c; w_line='if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)'
 			w_to='if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)' ;;
+		# slice 4: the shadows' render-stage counts bound for the resolve (rtsrscnt, buffer 16) and the pass
+		# (rtslocnt, buffer 6), each view's slot taken to be read (rtsrstake, rtslotake), and the pass's start
+		# sampled into the slot's first timestamp (rtslotime)
+		rtsrscnt) w_f=rmb_rtshadow.m
+			w_line='[enc setFragmentBuffer:counts offset:(NSUInteger)rs_slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:16];'
+			w_to='(void)0;' ;;
+		rtslocnt) w_f=rmb_rtshadow.m
+			w_line='[re setFragmentBuffer:counts offset:(NSUInteger)slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:6];'
+			w_to='(void)0;' ;;
+		rtsrstake) w_f=rmb_rtshadow.m
+			w_line='rmb_rts_slot_take(rs_slot, rs_fno, 0, (unsigned long)depth.width, (unsigned long)depth.height, 1u,'
+			w_to='(void)(0,' ;;
+		rtslotake) w_f=rmb_rtshadow.m
+			w_line='rmb_rts_slot_take(slot, fno, timed, (unsigned long)w, (unsigned long)h, prep_div, (unsigned long)t_out_lo.width,'
+			w_to='(void)(0,' ;;
+		rtslotime) w_f=rmb_rtshadow.m; w_line='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;'
+			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
@@ -1571,8 +1662,8 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 19 ] && [ "$wire_mut" -eq 19 ] || bad "the stage's wiring: $wire_pins of 19 lines pinned, $wire_mut of 19 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+[ "$wire_pins" -eq 24 ] && [ "$wire_mut" -eq 24 ] || bad "the stage's wiring: $wire_pins of 24 lines pinned, $wire_mut of 24 mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
@@ -4507,7 +4598,7 @@ shlo_scene() { # <rm_rtshadowscene.c>: 0 when the scene reads r_rt_shadows_scale
 	grep -qF 'r_rt_shadows_scale = ri.Cvar_Get("r_rt_shadows_scale", "1", CVAR_ARCHIVE);' "$1" &&
 		grep -qF 'div = mtl_rtup_div(RM_Effect(r_rt_shadows_scale));' "$1" &&
 		grep -qF '!rmb_rts_prepare((unsigned long)w, (unsigned long)h, div))' "$1" &&
-		grep -qF 'rmb_rts_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, div),' "$1" &&
+		grep -qF 'rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),' "$1" &&
 		grep -qF 'rm_rtt_scale_line_format("shadows", line, sizeof(line))' "$1"
 }
 if ! shlo_back "$shlo_b"; then
