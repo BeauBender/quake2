@@ -1425,6 +1425,47 @@ else
 	done
 	[ "$lo_mut" -eq "$lo_pins" ] || bad "the pass pins refused $lo_mut of their $lo_pins mutants"
 fi
+# Review N1: the pixel of each render-stage fragment is the kernel's thread_position_in_grid only because the
+# fragment position is the pixel centre, truncated: `const uint2 px = uint2(in.position.xy);`, once in each
+# of the five resolve and pass functions of rm_rtshadow_rs.metal and rm_rtao_rs.metal. One mutant each, a
+# half pixel added, made in its function alone and refused by its own pin (the others still hold).
+px_line='const uint2 px = uint2(in.position.xy);'
+px_fns="rs:rm_fragment_resolve_rts_rs rs:rm_fragment_rts_lo_rs ao:rm_fragment_resolve_ao_rs ao:rm_fragment_resolve_rts_ao_rs ao:rm_fragment_rtao_lo_rs"
+px_count() { # <file key> <function>: how many body lines of the function (in the mutant's file when it is the one mutated) are the pixel line
+	ao_fn_lines "$(lo_path "$1")" "$2" "${tmp:?}/px-fn"
+	grep -cxF "$px_line" "${tmp:?}/px-fn"
+}
+px_alike() { # 0 when every function holds the line once; the first that does not in px_bad
+	px_bad=
+	for pe in $px_fns; do
+		if [ "$(px_count "${pe%%:*}" "${pe#*:}")" != 1 ]; then px_bad=${pe#*:}; return 1; fi
+	done
+}
+px_pins=0 px_mut=0
+lo_mf=
+if ! px_alike; then
+	bad "the pixel line is not there once in $px_bad: $px_line"
+else
+	for pe in $px_fns; do
+		px_pins=$((px_pins + 1))
+		lo_mf=
+		px_orig=$(lo_path "${pe%%:*}")
+		px_n=$(fn_sub "$px_orig" "${pe#*:}" 'uint2(in.position.xy);' 'uint2(in.position.xy + 0.5f);' "${tmp:?}/lo-mut")
+		lo_mf=${pe%%:*}
+		if [ "$px_n" != 1 ]; then
+			bad "the pixel mutant of ${pe#*:}'s target is in the function $px_n times, not once"
+		elif px_alike; then
+			bad "the pixel pins pass the mutant of ${pe#*:}"
+		elif [ "$px_bad" != "${pe#*:}" ]; then
+			bad "the pixel mutant of ${pe#*:} is refused by the pin of $px_bad, not its own"
+		else
+			px_mut=$((px_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  pixel mutant %s: refused (its own line)\n' "$px_bad"
+		fi
+		lo_mf=
+	done
+	[ "$px_mut" -eq "$px_pins" ] || bad "the pixel pins refused $px_mut of their $px_pins mutants"
+fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
 # back end takes the render stage only with its pipeline made (ready), the AO's rule reads the sun and the
@@ -1513,7 +1554,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	rm -f "${tmp:?}/wire/$w_f"
 done
 [ "$wire_pins" -eq 17 ] && [ "$wire_mut" -eq 17 ] || bad "the stage's wiring: $wire_pins of 17 lines pinned, $wire_mut of 17 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
