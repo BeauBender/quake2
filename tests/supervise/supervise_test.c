@@ -997,6 +997,71 @@ c_eperm_live(struct run *r)
 }
 
 /*
+ * TASK221 slice 3 round 10: between the two, a refusal from a group whose
+ * last running member exits within the re-check's bound is not said. The
+ * clock's E makes the stop's TERM sent as ever but taken as refused with
+ * EPERM, and R holds the re-check after its first read. The member ignores
+ * TERM, so that read finds it running; the leader ends at the TERM. In the
+ * hold the member exits, and the re-check's next read finds every member
+ * a zombie or gone. The G sent first is kept for the grace.
+ */
+static int
+c_eperm_exiting(struct run *r)
+{
+	struct chan *l, *m;
+	const char *b;
+	int kl, km;
+
+	if (start(r, "exec", NULL, NULL, NULL) || (l = leader(r)) == NULL || (m = fork_fake(r, l, "member")) == NULL)
+	{
+		return 1;
+	}
+	if ((b = ask(m, "ignore-term")) == NULL || strcmp(b, "ok") != 0)
+	{
+		return fail(r, "ignore-term was not answered ok by the member");
+	}
+	tick(r, 'E');
+	tick(r, 'R');
+	tick(r, 'G');
+	if (!probe(r) || (kl = watch_exit(r, l->pid)) < 0 || (km = watch_exit(r, m->pid)) < 0)
+	{
+		return fail(r, "the refusal and the re-check's hold were not set (events: %s)", r->log);
+	}
+	kill(l->ppid, SIGTERM);
+	if (ev_wait(r, "held-recheck") == NULL)
+	{
+		finish(r);
+		return fail(r, "no held-recheck event: the refusal was not read again (events: %s; stderr: %s)",
+			r->log, r->errtxt);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_line(r, m, "sig=TERM ignored", "the member") ||
+		wait_exit(r, kl, "the leader"))
+	{
+		return 1;
+	}
+	send_line(m, "exit 0\n");
+	if (wait_exit(r, km, "the member"))
+	{
+		return 1;
+	}
+	tick(r, 'L');
+	if (ev_wait(r, "term-sent") == NULL || ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no term-sent, group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	if (want_status(r, 128 + SIGTERM) || stderr_only_own(r))
+	{
+		return 1;
+	}
+	if (r->errlen != 0)
+	{
+		return fail(r, "a refused signal to a group whose members had exited within the bound was said: %s", r->errtxt);
+	}
+	return 0;
+}
+
+/*
  * a TERM pending at entry, before the supervisor watches for it: it is
  * forwarded. The leader may get it before its hello, so only the events
  * and the status are read.
@@ -1670,6 +1735,7 @@ static const struct
 	{ "signal-hup", c_signal_hup, 0 },
 	{ "term-race", c_term_race, 1 },
 	{ "eperm-live", c_eperm_live, 1 },
+	{ "eperm-exiting", c_eperm_exiting, 1 },
 	{ "pending-term", c_pending_term, 1 },
 	{ "int-ignored", c_int_ignored, 0 },
 	{ "leader-first", c_leader_first, 0 },
