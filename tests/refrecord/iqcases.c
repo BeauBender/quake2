@@ -10,10 +10,18 @@
  * are not demo frames. Each case is listed three times: at the trace's own
  * demo frames (rate=trace), and at the replay frames of a replay that
  * feeds the refdef at steps of 1/60 s (rate=60) and 1/120 s (rate=120)
- * from the first demo frame's time. Replay frame k at rate R lies at
- * k / R s after it and holds the last demo frame at or before that time;
- * a demo frame no replay frame holds (two demo frames inside one step) is
- * seen by no replay frame.
+ * from the first demo frame's time.
+ *
+ * The replay model, one for every case: replay frame k at rate R lies at
+ * k / R s after the first demo frame and holds the last demo frame at or
+ * before that time, unchanged. That is what the replayer gives
+ * (RefRec_ReplayNextFrame in refrecord.c plays the recorded frames one by
+ * one, each refdef as recorded, and never interpolates between two), so a
+ * replay at a rate repeats a demo frame until the next one is due. A demo
+ * frame no replay frame holds (two demo frames inside one step) is seen by
+ * no replay frame. A case's frame at a rate is the first replay frame that
+ * holds the case's demo frame: the replay frames before it still show the
+ * demo frame before, and the ones after it repeat it.
  *
  *   still       the demo frame with the smallest view change from the
  *               frame before (the origin's distance plus the three angles'
@@ -24,22 +32,20 @@
  *   turn        the frames whose view yaw turns by more than IQC_TURN_DEG
  *               degrees a 1/60 s, so a step of the demo of dt ms is fast
  *               when |yaw change| > IQC_TURN_DEG * 60 * dt / 1000; at a
- *               rate, the replay frames inside a fast step (the step per
- *               replay frame is then over IQC_TURN_DEG * 60 / R degrees)
+ *               rate, the first replay frame that holds the turned frame,
+ *               which shows the whole step at once
  *   flash       the frames with a dlight within IQC_FLASH_UNITS of the
  *               view origin (at that distance too) that the frame before
  *               did not have, a dlight being the same one only at the same
  *               origin in the same colour at the same radius (the refdef
  *               carries no kind; a muzzle flash keeps its radius for the
  *               frames it lasts, and the next shot from the same place
- *               takes a new random one); at a rate, the first replay frame
- *               that holds the frame
+ *               takes a new random one)
  *   lightstyle  the frames where a lightstyle's red, green, blue or white
  *               differs from the frame before after it held one value for
  *               at least IQC_STYLE_HELD demo frames (1 s at a server frame
  *               each): a switched light, not one of the animated styles
- *               (flicker, pulse), which change on nearly every frame; at a
- *               rate, as flash
+ *               (flicker, pulse), which change on nearly every frame
  *   disocclusion  named only: the frames whose r_rt_stats 1 line shows
  *               RT7 rejecting more than IQC_DISOCC_PCT % of the pixels
  *               need an engine run, which slice 3 makes
@@ -48,7 +54,7 @@
  *     iqcases: <trace>: <n> demo frames, <first>..<last> ms
  *     iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10
  *     then per rate, trace, 60 and 120: for 60 and 120 first
- *     iqcases rate=<R> replay-frames=<n> turn-deg-per-frame=<deg>
+ *     iqcases rate=<R> replay-frames=<n>
  *     and one line per case
  *     iqcases rate=<rate> case=<case> count=<n> frames=<a,b..c,...|empty>
  *     (disocclusion: count=pending frames=slice3). A case with no frame
@@ -274,8 +280,7 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 			}
 
 			last = n ? off[n - 1] / 1000 : -1;
-			fprintf(out, "iqcases rate=%d replay-frames=%lld turn-deg-per-frame=%.3f\n",
-					rt, (long long)(last + 1), IQC_TURN_DEG * 60.0 / rt);
+			fprintf(out, "iqcases rate=%d replay-frames=%lld\n", rt, (long long)(last + 1));
 		}
 		else
 		{
@@ -298,26 +303,10 @@ IQC_Report(FILE *out, const iqc_frame_t *fr, size_t n, int64_t still)
 				IQC_Add(&l, 0, rt ? last : (int64_t)n - 1);
 			}
 
-			for (i = 1; c == 2 && i < n; i++)
+			/* the events: at a rate, the first replay frame that holds each */
+			for (i = 1; c >= 2 && i < n; i++)
 			{
-				if (!fr[i].turn)
-				{
-					continue;
-				}
-
-				if (!rt)
-				{
-					IQC_Add(&l, (int64_t)i, (int64_t)i);
-				}
-				else if (off[i - 1] / 1000 + 1 <= off[i] / 1000)
-				{
-					IQC_Add(&l, off[i - 1] / 1000 + 1, off[i] / 1000);
-				}
-			}
-
-			for (i = 1; c >= 3 && i < n; i++)
-			{
-				if (!(c == 3 ? fr[i].flash : fr[i].style))
+				if (!(c == 2 ? fr[i].turn : c == 3 ? fr[i].flash : fr[i].style))
 				{
 					continue;
 				}

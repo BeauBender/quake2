@@ -17,9 +17,10 @@
  * Every trace starts with two console frames (no 3D view, so no demo
  * frame) and then has its demo frames 100 ms apart from 1000 ms, a server
  * frame each, as a pin run's timedemo records them. So trace frame i is at
- * 1000 + 100 i ms, and its first replay frame is 6 i at 60 Hz and 12 i at
- * 120 Hz; a step from trace frame i - 1 to i covers the replay frames
- * 6 (i - 1) + 1 .. 6 i and 12 (i - 1) + 1 .. 12 i.
+ * 1000 + 100 i ms, and the first replay frame that holds it is 6 i at
+ * 60 Hz and 12 i at 120 Hz (a replay frame holds the last demo frame at or
+ * before its time, so replay frames 6 (i - 1) .. 6 i - 1 still show trace
+ * frame i - 1).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,15 +287,17 @@ C_Moving(void)
 /*
  * turns: yaw 0, 30, 61, 31, 0, 0. A step of exactly 30 degrees in 100 ms
  * is 5 degrees per 1/60 s, not more, so only steps 2 (+31) and 4 (-31) are
- * fast turns.
+ * fast turns. At a rate the turn is the first replay frame that holds the
+ * turned frame, 12 and 24 at 60 Hz: replay frames 7 to 11 still hold
+ * trace frame 1, so they do not turn.
  */
 static void
 C_Turn(void)
 {
 	static const char *const want[] = {
 		"iqcases rate=trace case=turn count=2 frames=2,4",
-		"iqcases rate=60 case=turn count=12 frames=7..12,19..24",
-		"iqcases rate=120 case=turn count=24 frames=13..24,37..48",
+		"iqcases rate=60 case=turn count=2 frames=12,24",
+		"iqcases rate=120 case=turn count=2 frames=24,48",
 		NULL
 	};
 	static const float yaw[] = { 0, 30, 61, 31, 0, 0 };
@@ -317,8 +320,8 @@ C_Wrap(void)
 {
 	static const char *const want[] = {
 		"iqcases rate=trace case=turn count=1 frames=3",
-		"iqcases rate=60 case=turn count=6 frames=13..18",
-		"iqcases rate=120 case=turn count=12 frames=25..36",
+		"iqcases rate=60 case=turn count=1 frames=18",
+		"iqcases rate=120 case=turn count=1 frames=36",
 		NULL
 	};
 	static const float yaw[] = { 170, -160, 170, -159 };
@@ -550,13 +553,13 @@ C_Empty(void)
 	check("empty-case", all(want), why);
 }
 
-/* the thresholds, and the turn step at each rate: 5 degrees a 1/60 s */
+/* the thresholds, and the replay frames at each rate */
 static void
 C_Thresholds(void)
 {
 	static const char *const want[] = {
-		"iqcases rate=60 replay-frames=55 turn-deg-per-frame=5.000",
-		"iqcases rate=120 replay-frames=109 turn-deg-per-frame=2.500",
+		"iqcases rate=60 replay-frames=55",
+		"iqcases rate=120 replay-frames=109",
 		"iqcases thresholds still-from=30 turn-deg-per-60th=5 flash-units=64 style-held=10 disocclusion-reject-pct=10",
 		"iqcases rate=60 case=disocclusion count=pending frames=slice3",
 		"iqcases rate=120 case=disocclusion count=pending frames=slice3",

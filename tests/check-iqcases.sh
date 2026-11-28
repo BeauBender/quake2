@@ -94,7 +94,7 @@ suite() {
 	# the test leaves its traces in run/: one read, one refused
 	rc=0
 	bounded "$q" "${d:?}/run/turn.q2r" > "${d:?}/cli.out" 2> /dev/null || rc=$?
-	if [ "$rc" = 0 ] && grep -q '^iqcases rate=60 case=turn count=12 frames=7\.\.12,19\.\.24$' "${d:?}/cli.out" &&
+	if [ "$rc" = 0 ] && grep -q '^iqcases rate=60 case=turn count=2 frames=12,24$' "${d:?}/cli.out" &&
 		[ "$(grep -c '^iqcases rate=[a-z0-9]* case=' "${d:?}/cli.out")" = 18 ]; then
 		echo "ok cli-ok"
 	else
@@ -174,8 +174,7 @@ mutant turn-abs turn-boundary 'f->turn = fabs(dyaw) * 1000' 'f->turn = dyaw * 10
 mutant turn-yaw turn-boundary 'rd->viewangles[1] - prevang[1]' 'rd->viewangles[0] - prevang[0]'
 mutant wrap-high turn-wrap 'if (d > 180)' 'if (0)'
 mutant wrap-low turn-wrap 'else if (d < -180)' 'else if (0)'
-mutant turn-replay turn-boundary 'IQC_Add(&l, off[i - 1] / 1000 + 1,' 'IQC_Add(&l, off[i - 1] / 1000,'
-mutant turn-step thresholds 'IQC_TURN_DEG * 60.0 / rt' 'IQC_TURN_DEG * 1.0'
+mutant turn-case turn-boundary 'c == 2 ? fr[i].turn :' 'c == 2 ? fr[i].flash :'
 # the replay rates
 mutant rate moving '(fr[i].ms - fr[0].ms) * rt' '(fr[i].ms - fr[0].ms) * 60'
 mutant rate-origin moving '(fr[i].ms - fr[0].ms) * rt' 'fr[i].ms * rt'
