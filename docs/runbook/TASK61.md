@@ -384,10 +384,22 @@ mutants refused".
 
 ## Slice 4: results
 
-The hold ran on 6055fe6a (the slice's head before review round 2), with no timing taken. The default
-pins held (37 of 37 scenarios outside RT-primary and 21 of 21 RT-primary records byte-identical to
-main's), as did slice 3's five pairs (0 validation errors) and the `r_rt_stats 2` run at 1/2 (329
-frames in common, every count equal). Three of its own checks failed:
+The hold's last run is on c85ba250 (the slice's head after review round 2), with no timing taken, and
+passed with 0 failed:
+
+- **The pins.** 37 of 37 scenarios outside RT-primary and 21 of 21 RT-primary records byte-identical to
+  main's.
+- **Slice 3's five pairs.** All five (the AO, the AO with the shadows, and at 1/2 the shadows, the AO
+  and both) within 0.005 of the compute path, with 0 validation errors.
+- **RT7.** The render stage at `r_rt_temporal` 0.9 against the compute path at 0: worst 8e-06. The
+  noted pair, against the compute path at 0.9 (no bound): worst 1.4e-05.
+- **The counts at scale 1.** 329 frames in common, 143 with a count that differs, the largest
+  difference 5, 0 past the bound the round-1 hold set (0.01 % of the frame's pixels, which round 3
+  replaced by the cap below).
+- **The counts at 1/2.** 329 frames in common, every count equal.
+- **Validation.** 0 validation errors.
+
+The first run, on 6055fe6a (the head before review round 2), failed three of its own checks:
 
 - **RT7's pair found no frames.** Both compares read the candidate by `--run 2`, which names this
   checkout's id for the scenario file as it stood at compare time (the compute run at
@@ -418,6 +430,13 @@ frames in common, every count equal). Three of its own checks failed:
   `rmb_encode.m`), with the wiring pin rtsrsdone and its mutant (Correctness N1, 169b3e82); the lane's
   rank and the helper-lane mask of `rm_rts_rs_count` pinned, with the mutants ctbefore and ctmask
   (Spec N2, 3d9d733a); and this section with the bound above. The hold is re-run on round 2's head.
+- **Round 3.** The round 2 reviews were clean, with notes, each in its own commit: a negative wiring pin
+  that `rmb_rts_trace_rs` calls `rmb_rts_slot_done(` 0 times (rtstracenone) and a pin on the resolve's
+  `rmb_frame_cmd()` line (rtsrcmd), with a mutant each (27 wiring pins); the fixed cap above in place of
+  the 0.01 % bound; and the lost-add wording. The fixed cap and the one-sided rule applied to the
+  hold's stats of c85ba250 (329 frames, scale 1): 0 frames with a pixel or a count past 8, the largest
+  difference 5, and 1 frame (346) with all four render counts below the compute path's together, each
+  by 1 (a single pixel's outcome, not a group). The 1/2 pass: 0 frames that differ.
 
 ## Open decision: the default
 
