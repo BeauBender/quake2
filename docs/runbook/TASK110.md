@@ -545,9 +545,9 @@ full gate, `scripts/test.sh`, is the parent's to run.
 
 ## Slice 3a: results
 
-Filled from the hold.
+Filled from the hold run on commit e5cc5e01; the stencil reference's reset came after it, and the next hold covers it.
 
-- **Default pins.** _pending_: of 37 outside RT-primary and of 21 RT-primary records byte-identical to main.
-- **Region view.** _pending_: frames, pixels per level, pixels outside the levels (`rt-shadows`, `rt-water`).
-- **Linear depth view.** _pending_: frames, pixels with no distance, the nearest and farthest distance, pixels outside the range (`world`).
-- **Converged reference.** _pending_: frames, and whether they differ from `r_rt_temporal 0.9` alone.
+- **Default pins.** 37 of 37 records outside RT-primary and 21 of 21 RT-primary records byte-identical to main.
+- **Region view.** `rt-shadows`: 23 frames, 7,065,600 pixels, level 0: 1, 40: 6,070,790, 80: 98,532, 120: 24,529, 160: 58,303, 200: 129,011, 240: 684,434, pixels outside the levels: 0. The water record (`rt-water`) failed on the hold's own command line (too many arguments, `argc > MAX_NUM_ARGVS`), so it is re-run pending, on `rt-shadows`'s settings over `water.dm2`.
+- **Linear depth view.** `world`: 23 frames, 7,065,600 pixels, 1 with no distance, 7,065,599 coded, nearest 19.0000 units, farthest 2350.8125 units, pixels outside the range: 0.
+- **Converged reference.** `rt-ao`: 23 frames complete with no engine errors; they differ from the 23 frames of `r_rt_temporal 0.9` alone.
