@@ -318,9 +318,10 @@ mutant zombie-runs term-race "the supervisor said something of a group whose mem
 	's/if (len != 0 \&\& kp.kp_proc.p_stat != SZOMB)/if (len != 0)/'
 # Round 8 (review round 7, I1): the other side, a refusal from a group
 # that still runs excused. eperm-live refuses both: every EPERM excused,
-# and sv_zombies taken as true at once.
+# and sv_zombies taken as true at once. The first leaves sv_zombies
+# uncalled, so it is built with -Wno-unused-function.
 mutant eperm-excused eperm-live "a refused signal to a group that runs was not said" \
-	's/if (e != EPERM || !sv_zombies())/if (e != EPERM)/'
+	's/if (e != EPERM || !sv_zombies())/if (e != EPERM)/' -Wno-unused-function
 mutant zombies-true eperm-live "a refused signal to a group that runs was not said" \
 	'/^sv_zombies(void)$/,/^}$/s/^	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));$/	return 1;/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
