@@ -101,7 +101,8 @@ The disocclusion case is the frames whose RT7 rejection share is above 10 % ([TA
   read once its command buffer completed, with the slot's flag that the view was counted.
 - **The line.** The field is the line's last, after every other field (and after `, traced at WxH, F upsample
   fallbacks` below a scale of 1), so a parser of the old fields still reads them: `, rejected N of M (S %)`, N the
-  pixels rejected, M those the accumulation judged (the pass's pixels, its traced size below a scale of 1, the world
+  pixels rejected, M those the accumulation judged (the shadows' pixels, their traced size below a scale of 1; the AO's pixels,
+  always the render size, since its temporal kernel runs over the drawn size after the upsample; the world
   pixels for `rt direct temporal`, the model pixels for `rt models`), S N's share of M to three places, none when M
   is 0. A view that accumulated nothing prints no field. `doc/040_cvarlist.md` documents it under `r_rt_stats`.
 - **No pixel changes.** The count is a side channel: no output texture is written differently. The hold below holds

@@ -1727,8 +1727,9 @@ is.
   pass that keeps a history ends with them, after every other field,
   `, rejected N of M (S %)`: N the pixels rejected, M the pixels the
   accumulation judged and S N's share of M to three places (no share when
-  M is `0`). M is the shadows' and the occlusion's pixels (their traced
-  size below a scale of `1`), the world pixels for the direct light's
+  M is `0`). M is the shadows' pixels (their traced size below a
+  scale of `1`), the occlusion's pixels (the render size: its temporal
+  kernel runs over the drawn size after the upsample), the world pixels for the direct light's
   `rt direct temporal` line and the model pixels for the model pass's;
   a frame that accumulated nothing, and the reflections and the sun, print
   no such field. Below `2` nothing is counted. At
