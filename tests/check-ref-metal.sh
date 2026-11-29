@@ -922,9 +922,9 @@ if [ -n "$fx" ]; then
 			dnnonfinite) sed '/^rm_dn_of(/,/^}/s/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnfallbackdrop) sed 's/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)))/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)) \&\& !has)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnoverlay) sed 's/return (dn == RM_DN_BILATERAL) ? v : 0.0f;/return (dn != RM_DN_OFF) ? v : 0.0f;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
-			vmeffectdrop) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), 0, has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			vmeffectdrop) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), (rt_effect \& 0), has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			vmeffectinvert) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), !rt_effect, has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
-			vmrunalways) sed 's/if ((m == RM_FX_DENOISED) \&\& !rt_effect)/if (m == RM_FX_DENOISED)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			vmrunalways) sed 's/if ((m == RM_FX_DENOISED) \&\& !rt_effect)/if ((m == RM_FX_DENOISED) \&\& (!rt_effect || 1))/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnwanted) sed 's/return ((dn == RM_DN_METALFX) \&\& wanted) ? /return ((dn == RM_DN_METALFX) \&\& (wanted || (dn == RM_DN_METALFX))) ? /' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 		esac
 		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c"; then
@@ -1032,6 +1032,84 @@ if [ -n "$fxg" ]; then
 	[ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
 fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
+
+# TASK113 slice 2: the denoised scaler's wiring, pinned as text (the Objective-C has no host test): the
+# mode choice reads whether an effect is wanted, a view without an effect traced runs the temporal scaler,
+# rmb_fx_make makes the scaler with its inputs' formats, the kernel turns the G-buffer's normal and
+# albedo into its inputs, the view's camera and G-buffer reach the back end, the scaler is fed every input
+# and the inputs are the render size's, and the video menu writes the item. dn_wiring_ok <dir> reads a
+# tree of the files by name; the real tree must pass it and each scratch mutant (one needle replaced by
+# a word that is not there) must fail it.
+dn_needles() {
+	cat <<'NEEDLES'
+rm_fxscene.c|fx_mode = rm_fx_view_mode(asked_v, fx_has, fx_rt);
+rm_fxscene.c|run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
+rm_fxscene.c|rmb_fx_prepare(run, &s, jitter[0]
+rm_fxscene.c|(RM_FX_EffectOn() != fx_rt)
+rmb_metalfx.m|newTemporalDenoisedScalerWithDevice:rmb_device
+rmb_metalfx.m|d.normalTextureFormat = RMB_FX_DN_RGBA;
+rmb_metalfx.m|d.roughnessTextureFormat = RMB_FX_DN_ROUGH;
+rmb_metalfx.m|d.diffuseAlbedoTextureFormat = RMB_FX_DN_RGBA;
+rmb_metalfx.m|d.specularAlbedoTextureFormat = RMB_FX_DN_RGBA;
+rmb_metalfx.m|fx_denoised.normalTexture = fx_dn_normal;
+rmb_metalfx.m|fx_denoised.roughnessTexture = fx_dn_rough;
+rmb_metalfx.m|fx_denoised.diffuseAlbedoTexture = fx_dn_albedo;
+rmb_metalfx.m|fx_denoised.specularAlbedoTexture = fx_dn_spec;
+rmb_metalfx.m|fx_denoised.worldToViewMatrix = w;
+rmb_metalfx.m|fx_denoised.viewToClipMatrix = p;
+rmb_metalfx.m|fx_denoised.depthReversed = NO;
+rmb_metalfx.m|rmb_fx_exact(depth, fx_denoised.depthTextureUsage
+rmb_metalfx.m|(mode != RM_FX_DENOISED)
+rmb_metalfx.m|fx_proj[c * 4 + 2] = 0.5f * (fx_proj[c * 4 + 2] + fx_proj[c * 4 + 3]);
+rmb_metalfx.m|[ce setTexture:fx_gb_normal atIndex:0];
+rm_gbuf.metal|rm_fx_dn_inputs(
+rm_gbuf.metal|mtl_gb_unnormal(n.r, n.g, n.b, n.a)
+rm_gbuf.metal|o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+rm_gbuf.metal|o_spec.write(float4(0.0f), gid);
+rmb_gbuf.m|rmb_fx_set_gbuffer(t_normal, t_albedo);
+rm_gbufscene.c|rmb_fx_set_camera(view->world, proj_u);
+NEEDLES
+}
+dn_wiring_ok() { # <dir>: 0 when every needle is in its file under dir
+	dn_ok=0
+	while IFS='|' read -r f n; do
+		grep -qF -- "$n" "$1/$f" 2> /dev/null || { dn_ok=1; echo "missing in $f: $n" >&2; }
+	done < "${tmp:?}/needles.txt"
+	return $dn_ok
+}
+dn_menu_ok() { # <dir>: the video menu writes r_rt_denoiser from its item, and the rule reads the denoised bit
+	grep -qF 'Cvar_SetValue("r_rt_denoiser", s_denoiser_list.curvalue);' "$1/videomenu.c" &&
+		grep -qF 'if (!(modemask & VIDMFX_DENOISED))' "$1/vidrules.c"
+}
+dnw=0
+dn_needles > "${tmp:?}/needles.txt"
+mkdir "${tmp:?}/dnw"
+for f in rm_fxscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
+cp src/client/menu/videomenu.c src/client/menu/vidrules.c "${tmp:?}/dnw/"
+if ! dn_wiring_ok "${tmp:?}/dnw" 2> "${tmp:?}/dnw.out"; then
+	cat "${tmp:?}/dnw.out"
+	bad "the denoised scaler's wiring is not as the pins say"
+elif ! dn_menu_ok "${tmp:?}/dnw"; then
+	bad "the video menu's denoiser item is not wired to r_rt_denoiser and the denoised bit"
+else
+	dnw_total=$(wc -l < "${tmp:?}/needles.txt" | tr -d ' ')
+	while IFS='|' read -r f n; do
+		rm -rf "${tmp:?}/dnwm"
+		mkdir "${tmp:?}/dnwm"
+		cp "${tmp:?}/dnw/"* "${tmp:?}/dnwm/"
+		awk -v n="$n" '{ i = index($0, n); if (i > 0) { $0 = substr($0, 1, i - 1) "@@GONE@@" substr($0, i + length(n)) } print }' \
+			"${tmp:?}/dnw/$f" > "${tmp:?}/dnwm/$f"
+		if cmp -s "${tmp:?}/dnw/$f" "${tmp:?}/dnwm/$f"; then
+			bad "the wiring mutant of $f ($n) changed nothing"
+		elif dn_wiring_ok "${tmp:?}/dnwm" 2> /dev/null; then
+			bad "the wiring pins pass a mutant of $f without: $n"
+		else
+			dnw=$((dnw + 1))
+		fi
+	done < "${tmp:?}/needles.txt"
+	[ "$dnw" -eq "$dnw_total" ] || bad "the wiring pins refused $dnw of the $dnw_total mutants"
+fi
+seg 10.15 "; denoised scaler wiring, $dnw mutants refused"
 
 # TASK61 slice 1: where the dlight shadows' queries run (rm_rtg_stage, rm_rtgate.c): the render stage only
 # with r_rt_stage 1 or more, on the gate's render-stage path, at r_rt_shadows_scale 1, without RT7's
