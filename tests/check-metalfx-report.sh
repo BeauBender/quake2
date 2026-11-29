@@ -334,6 +334,12 @@ assertions() {
 
     # which rows run: the engine's own cvar list decides
     if has plan; then
+    # the default capture cadence has a pin text file: scripts/pins.sh refuses a record whose demo frames draw text that
+    # scripts/pins/text/<demo>-every<N>.txt does not declare, and no file declares none, so a cadence without one fails
+    # every record. The run parser takes its default from the one constant.
+    ev=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx; print(mfx.DEFAULT_EVERY)' "$d" 2>&1)
+    [ -f "$root/scripts/pins/text/demo1.dm2-every$ev.txt" ] || ko plan-every "the default cadence '$ev' has no scripts/pins/text/demo1.dm2-every$ev.txt"
+    grep -q 'add_argument("--every", type=int, default=DEFAULT_EVERY)' "$d/mfx.py" || ko plan-every "the --every default is not DEFAULT_EVERY"
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-absent" --scenarios-dir "$tmp/scen" --scenarios world,rt-shadows 2>&1)
     want_not plan-absent "den1" "$(printf '%s\n' "$out" | grep '^run')"
     want_has plan-noise "skip	den1	*	absent: the engine reports no cvar r_rt_denoiser" "$out"
@@ -1128,6 +1134,8 @@ mutant link-allowed-last link-last py 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_
 mutant unwritable-allowed unwritable py 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
 mutant relative-allowed relative py 'if not path or "\0" in path or not os.path.isabs(path):' 'if not path:' 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
 mutant write-follows-link write-link py 'os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW' 'os.O_WRONLY | os.O_CREAT'
+mutant every-default-60 plan-every py 'DEFAULT_EVERY = 30' 'DEFAULT_EVERY = 60'
+mutant every-default-literal plan-every py 'default=DEFAULT_EVERY)' 'default=60)'
 mutant absent-runs plan-absent py 'gone = [k for k, _ in o["set"] if k not in cvars]' 'gone = []'
 mutant scenario-absent-runs plan-absent py 'gone = sorted(c for c in scenarios[sc] if c not in cvars and c.startswith(GATING_PREFIXES))' 'gone = []'
 mutant present-skipped plan-present py 'gone = [k for k, _ in o["set"] if k not in cvars]' 'gone = [k for k, _ in o["set"]]'

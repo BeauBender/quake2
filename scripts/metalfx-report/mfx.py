@@ -51,6 +51,10 @@ VALUE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PATH_OK_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 LOAD_QUIET = 8.0  # a 1-minute load above this at a run start marks its timings "measured under load"
 GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scenario from running
+# The capture cadence (every Nth rendered frame) of a run's records. scripts/pins.sh refuses a record whose captured demo
+# frame draws characters that scripts/pins/text/<demo>-every<N>.txt does not declare, and no such file declares none, so
+# a cadence with no text file for the demo fails every record: the default is one that has it (demo1.dm2: 1 and 30).
+DEFAULT_EVERY = 30
 MAX_ENGINE_ARGS = 127  # the engine refuses an argc over 128 (argproc.c MAX_NUM_ARGVS), its own name being the first
 MAX_MODE = 30  # r_metalfx_modes is a bit set, one bit per mode
 
@@ -1696,7 +1700,7 @@ def main(argv):
     r.add_argument("--size", default="1280x720")
     r.add_argument("--runs", type=int, default=5)
     r.add_argument("--gpu-runs", type=int, default=3)
-    r.add_argument("--every", type=int, default=60)
+    r.add_argument("--every", type=int, default=DEFAULT_EVERY)
     r.add_argument("--timeout", type=int, default=180, help="seconds a timedemo run may take")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--scenarios", default="")
