@@ -8,15 +8,20 @@ is an acceptance criterion.
 
 - **An error inside the play call** (`Optimize_TickAt`): a tick that still sees `opt_in_play` set fails the run with
   "an error inside the play (the console has it), so no demo started", B, the A/B state and `timedemo` put back.
-- **The old game's frames** (`Optimize_FrameAt(us, servercount)`, `Optimize_Frame(cl.servercount)`): the count starts
-  again when the servercount changes, so frames drawn before the demo's own serverdata are dropped.
+- **The old game's frames** (`Optimize_FrameAt(us, serverdata_count)`, `Optimize_Frame(cl_serverdata_count)`): the
+  count starts again when `cl_serverdata_count` changes (it counts the `svc_serverdata` messages `cl_parse.c` has
+  parsed), so frames drawn before the demo's own serverdata are dropped.
 - **A cut-short demo** (`Optimize_DemoEnd`): a trial counts only when `SV_DemoEnd()` says `DEMOEND_MARKER`;
   `DEMOEND_CUT` fails with "the demo file ended before its end marker", `DEMOEND_NONE` (a player `disconnect`, the
   demo's own text) with "a disconnect came before the demo's end". `SV_DemoEndReset()` (new, `sv_send.c`) runs before
   each play so an earlier trial's marker is not read. The 90 % band stays as a backstop.
-- **Found by the real run, fixed**: a trial that finished the demo in less than `optimize_warmup` (689 frames in 1.0 s
-  against 2 s) failed the run with "no frame was left after the warm-up". The warm-up now leaves out at most the first
-  half of the trial.
+- **Found by the real run, fixed**: a trial that finished the demo in less than `optimize_warmup` (run 1, trial 4:
+  689 frames in 1.0 s against 2 s) failed the run with "no frame was left after the warm-up". The warm-up now leaves
+  out at most the first half of the trial. The review found the cap reached the frame statistics only: the present
+  rate still waited for the full, uncapped warm-up, so a trial shorter than `optimize_warmup` reported `presented 0.0
+  fps` (run 2, trial 2: 689 frames in 0.1 s) and one between 1x and 2x measured it over a later window than the frame
+  times. Now `metal_presented` is kept with each counted frame and the present rate runs from the frame before the
+  first one the statistics keep, to the last: one warm-up for both.
 - The probe prints `optimize: the probe's cost hints: <metal_rt_cost>` (or "gave no cost hints").
 - `doc/050_commands.md` says a local multiplayer game fails the run at once.
 
@@ -30,8 +35,13 @@ is an acceptance criterion.
 - **Where frames are counted**: `V_RenderView` (`cl_view.c`) calls `Optimize_Frame` in the `cl_timedemo` block, once
   `cls.state == ca_active` and `cl.refresh_prepped`. A frame of the game the run began in passes both while the demo
   loads when `SCR_BeginLoadingPlaque` returns early (console open or `developer` set), so it is counted before the
-  demo's serverdata. `svc_serverdata` sets `cl.servercount` (`cl_parse.c`), and each `SV_SpawnServer` bumps
-  `svs.spawncount`, so the demo's frames carry another value.
+  demo's serverdata. `cl.servercount` is not the signal: a demo carries the serverdata it was recorded with (`SV_New_f`
+  sends the demo file, and `cl_parse.c` reads `cl.servercount` from it), so it is not bumped by `SV_SpawnServer` and
+  can equal the old game's, as when the run starts during the attract loop's `demo1.dm2`, the default
+  `optimize_demo`. `cl_serverdata_count` (new, `cl_parse.c`) goes up at every `svc_serverdata` parsed, so the demo's
+  own first frame always differs from the old game's. A demo recorded across a level change holds more than one
+  serverdata: the count starts again at each, and the probe and every trial time only the last segment, the same for
+  all of them.
 - **A demo that ended and one cut short**: `SV_SendClientMessages` calls `SV_DemoCompleted(DEMOEND_MARKER)` on the
   end marker and `DEMOEND_CUT` on a file that ends early; it sets `sv_demoend` before `SV_Nextserver`, hence before the
   client's `CL_Disconnect`. A player `disconnect` or the demo's text goes through `CL_Disconnect` alone and leaves it
@@ -74,5 +84,7 @@ Run 2 used `optimize_rank rt` and `optimize_rounds 4`. What it shows: `metal_rt_
 the probe and read (hints order the switches dearest first: ao, shadows, sun, water); trial 1 is RT at its top;
 trials 2 to 4 turn RT effects. The hint cost of a switch matches the trials: AO and shadows off took 8.9 ms to 4.1 ms.
 
-Not explained here, for a later card: trial 2 (every RT switch off) drew its 689 frames in 0.1 s with 0.0 presented
-fps, a timing no real render gives. It is reported, not fixed; no frame rate is an acceptance criterion.
+Trial 2 (every RT switch off) drew its 689 frames in 0.1 s and reported 0.0 presented fps. That is the warm-up cap
+above, now fixed: the present rate waited for the full 2 s warm-up and the trial was over before it. The run's output
+is as it was before the fix (no new engine run was made); a trial that short now reports a rate over the frames the
+statistics keep.

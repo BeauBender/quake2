@@ -185,6 +185,7 @@ typedef struct
 } client_state_t;
 
 extern	client_state_t	cl;
+extern int cl_serverdata_count;   /* svc_serverdata messages parsed: each is a new game for the settings optimizer */
 
 /* the client_static_t structure is persistant through
    an arbitrary number of server connections */

@@ -489,7 +489,7 @@ V_RenderView(float stereo_separation)
 		}
 
 		cl.timedemo_frames++;
-		Optimize_Frame(cl.servercount);   /* the settings optimizer's frame time, only while a run is on (TASK203) */
+		Optimize_Frame(cl_serverdata_count);   /* the settings optimizer's frame time, only while a run is on (TASK203) */
 	}
 
 	/* an invalid frame will just use the exact previous refdef

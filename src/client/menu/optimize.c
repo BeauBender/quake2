@@ -90,8 +90,7 @@ static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
 static int opt_probe_frames;
 static int opt_servercount;      /* cl.servercount of the frames counted; a change is a new game */
-static float opt_pres_warm;      /* metal_presented after the warm-up, and when */
-static long long opt_t_warm;
+static float opt_pres[OPT_FRAMES];   /* metal_presented at each counted frame */
 static float opt_pres_last;      /* metal_presented when last read: it only goes back when the renderer restarts */
 static rtpreset_state_t opt_saved;   /* the B side and A/B state before the run */
 static int opt_have_saved;
@@ -346,8 +345,6 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		return;
 	}
 	opt_nframes = 0;
-	opt_pres_warm = 0;
-	opt_t_warm = 0;
 	opt_servercount = -1;   /* no game's frames yet: cl.servercount is never negative */
 	Opt_SetState(state);
 	opt_pending = 1;
@@ -445,23 +442,18 @@ Optimize_FrameAt(long long us, int servercount)
 	{
 		return;
 	}
-	/* a frame of the game the run began in comes before the demo's serverdata; the demo has its own
-	   servercount, so the count starts again when it changes */
+	/* a frame of the game the run began in comes before the demo's serverdata; the count of serverdata
+	   messages parsed (cl_serverdata_count, not cl.servercount, which a demo takes from its file and
+	   which the attract loop's demo may share) starts the count again when it changes */
 	if (servercount != opt_servercount)
 	{
 		opt_servercount = servercount;
 		opt_nframes = 0;
-		opt_t_warm = 0;
-		opt_pres_warm = 0;
 	}
 	if (opt_nframes < OPT_FRAMES)
 	{
+		opt_pres[opt_nframes] = Cvar_VariableValue("metal_presented");
 		opt_frames[opt_nframes++] = us;
-	}
-	if (!opt_t_warm && us - opt_frames[0] > (long long)(opt_warmup * 1000000.0f))
-	{
-		opt_t_warm = us;
-		opt_pres_warm = Cvar_VariableValue("metal_presented");
 	}
 }
 
@@ -566,7 +558,7 @@ Optimize_DemoEnd(void)
 		Opt_Fail("a disconnect came before the demo's end");
 		return;
 	}
-	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 1.0 s
+	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 0.1 s
 	   against 2 s): the warm-up leaves out at most the first half of the trial */
 	{
 		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
@@ -578,14 +570,25 @@ Optimize_DemoEnd(void)
 		Opt_Fail("no frame was left after the warm-up");
 		return;
 	}
+	/* the present rate covers the frame times OptSearch_Stats kept: from the frame before the first one
+	   past the same warm-up to the last */
 	m.presented_fps = 0;
-	if (opt_t_warm && t_end > opt_t_warm)
 	{
-		const float pres = Cvar_VariableValue("metal_presented") - opt_pres_warm;
+		const long long skip = (long long)(warm * 1000000.0f);
+		int j = 1;
 
-		if (pres > 0)
+		while (j < opt_nframes && opt_frames[j] - opt_frames[0] <= skip)
 		{
-			m.presented_fps = pres / ((float)(t_end - opt_t_warm) / 1000000.0f);
+			j++;
+		}
+		if (j < opt_nframes && opt_frames[opt_nframes - 1] > opt_frames[j - 1])
+		{
+			const float pres = opt_pres[opt_nframes - 1] - opt_pres[j - 1];
+
+			if (pres > 0)
+			{
+				m.presented_fps = pres / ((float)(opt_frames[opt_nframes - 1] - opt_frames[j - 1]) / 1000000.0f);
+			}
 		}
 	}
 	OptSearch_Record(&opt_s, &m);

@@ -24,7 +24,8 @@ static int drop_in_play;       /* Play ends the old game first, as SV_InitGame's
 static const char *fast_when = "r_rt_ao=0;";
 static long long now_us = 1000000;
 static char before[32][64];
-static int servercount;        /* the server's spawn count: each Play is a new one, as SV_SpawnServer's is */
+static int servercount;        /* cl_serverdata_count: each Play parses the demo's serverdata, so it counts up even when the
+                                  demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
 static int demo_end;           /* what SV_DemoEnd says of the demo that just ended */
 static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP does */
 static jmp_buf err_jump;
@@ -352,6 +353,53 @@ TEST(optimize_old_game_frames_not_counted)
 	Demo(100);   /* the probe: 100 frames of the demo */
 	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
 	T_EQ_INT(Optimize_Running(), 1);
+	Restore();
+}
+
+/* a trial shorter than optimize_warmup still reports a present rate: both measurements use the capped warm-up (TASK207) */
+TEST(optimize_short_trial_reports_presented)
+{
+	Fresh();
+	fast_when = "";   /* every frame 10 ms: 100 frames are 1 s, inside the 2 s warm-up */
+	Cvar_Get("metal_presented", "0", 0);
+	Cvar_Set("metal_presented", "0");
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	for (int i = 1; i <= 100; i++)
+	{
+		Cvar_Set("metal_presented", va("%d", i));
+		Frames(1);
+	}
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	Cbuf_Execute();
+	T_CONSOLE_HAS("trial 1:");
+	T_EQ_INT(strstr(t_console(), "presented 0.0 fps") != NULL, 0);
+	Restore();
+}
+
+/* a trial between 1x and 2x the warm-up: the present rate's window starts at the frame the statistics' does (TASK207) */
+TEST(optimize_present_window_matches_stats)
+{
+	Fresh();
+	fast_when = "";   /* every frame 10 ms: 250 frames are 2.5 s, warm-up 2 s capped to 1.25 s */
+	Cvar_Get("metal_presented", "0", 0);
+	Cvar_Set("metal_presented", "0");
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	/* frames 0..249. The capped window starts at frame 124 (the first past 1.25 s is 125) and ends at 249.
+	   metal_presented rises by 3 a frame over frames 125 to 200 and by 1 a frame elsewhere: the capped window
+	   reads (76 * 3 + 49) / 1.25 s = 221.6 fps; one that began at the uncapped 2 s (frame 201) would read 100.0 */
+	for (int i = 0, p = 0; i < 250; i++)
+	{
+		p += (i >= 125 && i <= 200) ? 3 : 1;
+		Cvar_Set("metal_presented", va("%d", p));
+		Frames(1);
+	}
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	Cbuf_Execute();
+	T_CONSOLE_HAS("presented 221.6 fps");
 	Restore();
 }
 
