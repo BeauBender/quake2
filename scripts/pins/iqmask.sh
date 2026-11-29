@@ -4,7 +4,8 @@
 #   scripts/pins/iqmask.sh <imgq> <material frame> <region frame> <prefix> <error file>
 #
 # Makes <prefix>-textured.tga, -silhouettes.tga, -water.tga, -sky.tga, -particles.tga and -weapon.tga from the
-# frame of the material capture (iq-mask-mat) and the frame of the region capture (iq-mask-region) with imgq
+# frame of the material capture (iq-mask-mat: textured, silhouettes, sky) and the frame of the region capture
+# (iq-mask-region: water, particles, weapon) with imgq
 # --matmask, --edge and --minus. imgq's standard error goes to <error file>. Fails closed: when any imgq call exits
 # non-zero (imgq exits 2 when a pixel is no material id), the mask it should have made is removed, the region and
 # imgq's first line are named on standard error, and the exit status is 1 after every region was tried.
@@ -24,7 +25,10 @@ one() {
 	fi
 }
 one solid --matmask "$mat" "$p-solid.tga" 1,2
-one water --matmask "$mat" "$p-water.tga" 3
+# the water is region 3 of the region view, not material id 3 of the material view: the material view marks only an opaque
+# warped surface (its raster's id), and the translucent water of the game (base1's pool) is a forward draw there, so the
+# material view holds the surface behind it (TASK246, docs/runbook/TASK246.md)
+one water --matmask "$reg" "$p-water.tga" 3
 one sky --matmask "$mat" "$p-sky.tga" 4
 one silhouettes --edge "$mat" "$p-silhouettes.tga"
 if [ -f "$p-solid.tga" ] && [ -f "$p-silhouettes.tga" ]; then

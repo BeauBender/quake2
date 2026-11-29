@@ -15,6 +15,15 @@
 #       The first line of iqcases ("<N> demo frames, <t0>..<t1> ms"), when it is on stdin, bounds the demo frame: a
 #       replay frame after the last demo frame (the rounded step can put it there) is captured as the last, which is
 #       the frame the engine shows. Several replay frames of one case may name one demo frame; it is captured once, under the first.
+#   iqplan.sh runs <rate> <k> [<step-ms>]
+#       stdin as for frames. stdout: "<case> <replay-frame> <demo-frame>", the short runs of consecutive demo frames that
+#       still-camera stability and event response are measured on (TASK246): "still-run", the <k> demo frames from the
+#       still case's frame on; "flash-run" and "lightstyle-run", for the first event of the case (its first listed frame
+#       whose demo frame is 1 or later), the demo frame before it through the <k> demo frames after it, so <k> + 2 frames,
+#       the event's own the second. A run is consecutive demo frames, the engine's consecutive captured frames (the replay
+#       rates are finer than the demo's steps, so consecutive replay frames name one demo frame); a frame after the last
+#       demo frame is dropped, not repeated. A case with no frame at the rate holds no run. The replay frame is the
+#       event's own for its frame and floor(i * <rate> * <step-ms> / 1000) for the others. <k> is 2 to 16.
 #   iqplan.sh candidates <modes>
 #       <modes> is the r_metalfx_modes the engine printed: the sum of 1 (off), 2 (r_metalfx 1), 4 (r_metalfx 2),
 #       8 (r_metalfx 3), 16 (the frame interpolator). stdout: "run <scenario>" for each candidate the GPU can run and
@@ -83,6 +92,46 @@ cmd_frames() {
 		END { exit bad }'
 }
 
+cmd_runs() {
+	[ $# -ge 2 ] && [ $# -le 3 ] || die "usage: iqplan.sh runs <rate> <k> [<step-ms>]"
+	local rate=$1 k=$2 step=100
+	[ $# -lt 3 ] || step=$3
+	[ "$rate" = 60 ] || [ "$rate" = 120 ] || die "the rate is 60 or 120, not '$rate'"
+	is_uint "$k" && [ "$k" -ge 2 ] && [ "$k" -le 16 ] || die "the run length is 2 to 16 frames, not '$k'"
+	is_uint "$step" && [ "$step" -gt 0 ] || die "the step is a number of milliseconds, 1 or more, not '$step'"
+	awk -v rate="$rate" -v len="$k" -v step="$step" '
+		function demo(k,   d) { d = rate * step; return int((1000 * k + d - 1) / d) }
+		function emit(c, i, own,   k) {
+			if (nd > 0 && i >= nd) return
+			k = (i == own) ? ownk : int(i * rate * step / 1000)
+			print c, k, i
+		}
+		BEGIN { bad = 0; nd = 0 }
+		$1 == "iqcases:" && $0 ~ /: [0-9]+ demo frames/ { match($0, /: [0-9]+ demo frames/); nd = substr($0, RSTART + 2, RLENGTH - 14) + 0; next }
+		$1 != "iqcases" || $2 !~ /^rate=/ || $3 !~ /^case=/ { next }
+		{
+			r = substr($2, 6); c = substr($3, 6)
+			if (r + 0 != rate + 0) next
+			if (c != "still" && c != "flash" && c != "lightstyle") next
+			if ($4 !~ /^count=/ || $5 !~ /^frames=/) { print "iqplan: not an iqcases case line: " $0 > "/dev/stderr"; bad = 1; exit }
+			f = substr($5, 8)
+			if (f !~ /^[0-9]/) next
+			m = split(f, part, ",")
+			first = -1
+			for (j = 1; j <= m && first < 0; j++) {
+				if (part[j] ~ /^[0-9]+$/) cand = part[j] + 0
+				else if (part[j] ~ /^[0-9]+\.\.[0-9]+$/) { split(part[j], ab, /\.\./); cand = ab[1] + 0 }
+				else { print "iqplan: not a list of frames: " f > "/dev/stderr"; bad = 1; exit }
+				if (c == "still" || demo(cand) >= 1) first = cand
+			}
+			if (first < 0) next
+			e = demo(first); ownk = first
+			if (c == "still") { for (i = e; i < e + len; i++) emit("still-run", i, e) }
+			else { for (i = e - 1; i <= e + len; i++) emit(c "-run", i, e) }
+		}
+		END { exit bad }'
+}
+
 cmd_candidates() {
 	[ $# -eq 1 ] || die "usage: iqplan.sh candidates <modes>"
 	is_uint "$1" && [ "$1" -le 31 ] || die "r_metalfx_modes is a number from 0 to 31, not '$1'"
@@ -108,11 +157,12 @@ cmd_mask() {
 	printf '%s\n' "r_metalfx 0" "r_rt_gbuffer 1" "r_rt_gbuffer_scale 1" "r_hdr 0" "r_rt_gbuffer_show $show"
 }
 
-[ $# -ge 1 ] || die "usage: iqplan.sh frames|candidates|mask ..."
+[ $# -ge 1 ] || die "usage: iqplan.sh frames|runs|candidates|mask ..."
 c=$1
 shift
 case $c in
 	frames) cmd_frames "$@" ;;
+	runs) cmd_runs "$@" ;;
 	candidates) cmd_candidates "$@" ;;
 	mask) cmd_mask "$@" ;;
 	*) die "unknown command '$c'" ;;

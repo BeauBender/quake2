@@ -25,14 +25,16 @@
 #      particles and the view weapon) and runs imgq and framediff of each candidate's frame against the reference's;
 #   5. records what ran, from the metal_stats lines of each candidate's engine.log.
 #
-# Environment: PINS_BASEDIR (required); IQ_CAP, the most frames a case captures at a rate (default 8); IQ_SEED, the
+# Environment: PINS_BASEDIR (required); IQ_CAP, the most frames a case captures at a rate (default 8); IQ_RUN, the
+# length of the runs of consecutive demo frames after the still frame and around one flash and one lightstyle event
+# (default 6, cases still-run, flash-run and lightstyle-run; iqplan.sh runs); IQ_SEED, the
 # pins seed (default 1); IQ_TIMEOUT, seconds a record may take (default 1800). Every external program runs under the
 # process supervisor with a bound: a record at IQ_TIMEOUT + 300 s, imgq, framediff and the readers at 120 s.
 #
 # Output, under <output directory>:
 #   run.txt                      what ran: the commit, the modes, the candidates run, skipped and absent, the settings
 #   cases/<set>.txt              iqcases's output for the set's trace
-#   plan/<set>-<rate>.txt        "<case> <replay frame> <demo frame>", iqplan's captured frames at the rate
+#   plan/<set>-<rate>.txt        "<case> <replay frame> <demo frame>", iqplan's captured frames at the rate, then its runs
 #   frames/<set>/<config>/<demo frame>.tga   the planned frames of each configuration
 #   masks/<set>/<demo frame>-<region>.tga    the region masks of each planned frame
 #   scores/<set>-<rate>-<candidate>.txt      per planned frame: the imgq lines and the framediff line
@@ -65,6 +67,9 @@ case $OUT in "$here" | "$here"/*) die "the output directory must be outside this
 cap=${IQ_CAP:-8}
 seed=${IQ_SEED:-1}
 timeout=${IQ_TIMEOUT:-1800}
+runlen=${IQ_RUN:-6}
+case $runlen in '' | *[!0-9]*) die "IQ_RUN is a number" ;; esac
+[ "$runlen" -ge 2 ] && [ "$runlen" -le 16 ] || die "IQ_RUN is from 2 to 16"
 case $cap in '' | *[!0-9]*) die "IQ_CAP is a number" ;; esac
 [ "$cap" -ge 2 ] && [ "$cap" -le 64 ] || die "IQ_CAP is from 2 to 64"
 case $seed in '' | *[!0-9]*) die "IQ_SEED is a number" ;; esac
@@ -164,7 +169,7 @@ rm_record() {
 
 {
 	echo "commit $(git rev-parse --short=12 HEAD)"
-	echo "seed $seed cap $cap timeout $timeout"
+	echo "seed $seed cap $cap run $runlen timeout $timeout"
 	echo "scenarios iq-ref iq-c iq-a iq-a-half iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth"
 } > "${OUT:?}/run.txt"
 
@@ -220,6 +225,9 @@ for set in demo water; do
 	for rate in 60 120; do
 		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" frames "$rate" "$cap" "$step" > "${OUT:?}/plan/$set-$rate.txt" ||
 			{ fail "iqplan refused the cases of $set at $rate"; continue 2; }
+		# the runs of consecutive demo frames, for stability and event response (TASK246), scored like the other cases
+		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" runs "$rate" "$runlen" "$step" >> "${OUT:?}/plan/$set-$rate.txt" ||
+			{ fail "iqplan refused the runs of $set at $rate"; continue 2; }
 	done
 	awk '{ print $3 }' "${OUT:?}/plan/$set-60.txt" "${OUT:?}/plan/$set-120.txt" | sort -n -u > "${OUT:?}/plan/$set-frames.txt"
 	if [ ! -s "${OUT:?}/plan/$set-frames.txt" ]; then

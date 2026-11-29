@@ -230,6 +230,7 @@ EOR
 	cat > "${t:?}/imgq" << 'EOF'
 #!/bin/sh
 mode=$1
+echo "$*" >> "${IQ_CALLS:-/dev/null}"
 case $mode in --matmask | --edge) out=$3 ;; --minus) out=$4 ;; esac
 : > "$out"
 if [ "$mode" = "${FAIL_MODE:-}" ] && { [ "$mode" != --matmask ] || [ "$4" = "${FAIL_IDS:-}" ]; }; then
@@ -261,6 +262,55 @@ EOF
 	maskcase q-matmask --matmask 3 water
 	maskcase q-edge --edge "" silhouettes
 	maskcase q-minus --minus "" textured
+	# the sources (TASK246): the water is region 3 of the region capture (the material capture's id 3 is an opaque warped
+	# surface alone, and the game's water is translucent), the sky material id 4 of the material capture, the particles and
+	# the weapon regions 5 and 6 of the region capture
+	rm -rf "${t:?}/mk"
+	mkdir "${t:?}/mk"
+	: > "${t:?}/mk/mat.tga"
+	: > "${t:?}/mk/reg.tga"
+	: > "${t:?}/mk/calls"
+	IQ_CALLS=${t:?}/mk/calls bash "$iqmask" "${t:?}/imgq" "${t:?}/mk/mat.tga" "${t:?}/mk/reg.tga" "${t:?}/mk/p" "${t:?}/mk/err" > /dev/null 2>&1
+	if grep -q -x -e "--matmask ${t:?}/mk/reg.tga ${t:?}/mk/p-water.tga 3" "${t:?}/mk/calls" &&
+		grep -q -x -e "--matmask ${t:?}/mk/mat.tga ${t:?}/mk/p-sky.tga 4" "${t:?}/mk/calls" &&
+		grep -q -x -e "--matmask ${t:?}/mk/reg.tga ${t:?}/mk/p-particles.tga 5" "${t:?}/mk/calls" &&
+		grep -q -x -e "--matmask ${t:?}/mk/reg.tga ${t:?}/mk/p-weapon.tga 6" "${t:?}/mk/calls"; then
+		echo "ok q-sources"
+	else
+		echo "FAIL q-sources"
+	fi
+
+	# the runs (TASK246), iqplan.sh runs: consecutive demo frames, K = 6 here. The sample's still frame is demo frame 34
+	# (replay frame 204 at 60, 408 at 120), its lightstyle event demo frame 22 (replay 132 at 60, 264 at 120), no flash
+	P runs 60 6 < "${t:?}/in" > "${t:?}/ru60" 2> /dev/null
+	printf '%s\n' "still-run 204 34" "still-run 210 35" "still-run 216 36" "still-run 222 37" "still-run 228 38" "still-run 234 39" \
+		"lightstyle-run 126 21" "lightstyle-run 132 22" "lightstyle-run 138 23" "lightstyle-run 144 24" "lightstyle-run 150 25" \
+		"lightstyle-run 156 26" "lightstyle-run 162 27" "lightstyle-run 168 28" > "${t:?}/eru60"
+	check r-60 "${t:?}/eru60" "${t:?}/ru60"
+	# 120: a replay frame is 1/120 s and a demo frame 100 ms, so consecutive demo frames are 12 replay frames apart
+	P runs 120 3 < "${t:?}/in" > "${t:?}/ru120" 2> /dev/null
+	printf '%s\n' "still-run 408 34" "still-run 420 35" "still-run 432 36" \
+		"lightstyle-run 252 21" "lightstyle-run 264 22" "lightstyle-run 276 23" "lightstyle-run 288 24" "lightstyle-run 300 25" > "${t:?}/eru120"
+	check r-120 "${t:?}/eru120" "${t:?}/ru120"
+	# the event is the first listed frame whose demo frame is 1 or later (frame 0 has no frame before it), the flash's own
+	# replay frame is kept (7 is demo frame 2, between replay frames 6 and 12), and a run is cut at the last demo frame
+	printf '%s\n' "iqcases: x.q2r: 5 demo frames, 0..400 ms" "iqcases rate=60 case=still count=1 frames=204" \
+		"iqcases rate=60 case=flash count=3 frames=0,7,9" > "${t:?}/rs"
+	P runs 60 6 100 < "${t:?}/rs" > "${t:?}/ars" 2> /dev/null
+	printf '%s\n' "flash-run 6 1" "flash-run 7 2" "flash-run 18 3" "flash-run 24 4" > "${t:?}/ers"
+	grep '^flash-run ' "${t:?}/ars" > "${t:?}/ars2"
+	check r-event "${t:?}/ers" "${t:?}/ars2"
+	if [ "$(grep -c '^still-run ' "${t:?}/ars")" = 0 ]; then echo "ok r-cut"; else echo "FAIL r-cut"; fi
+	# an empty or pending case holds no run; the rate's own lines only; the run is bounded: at most K + K + 2 + K + 2 frames
+	rc=0
+	P runs 60 6 < "${t:?}/in" > "${t:?}/ru60e" 2> /dev/null || rc=$?
+	if [ "$rc" = 0 ] && ! grep -q '^flash-run ' "${t:?}/ru60e" && [ "$(wc -l < "${t:?}/ru60e" | tr -d ' ')" -le 22 ]; then echo "ok r-empty"; else echo "FAIL r-empty"; fi
+	refused r-refuse-len "run length is 2 to 16" P runs 60 1 < "${t:?}/in"
+	refused r-refuse-long "run length is 2 to 16" P runs 60 17 < "${t:?}/in"
+	refused r-refuse-rate "rate is 60 or 120" P runs 90 6 < "${t:?}/in"
+	printf '%s\n' "iqcases rate=60 case=flash count=2 frames=0,x" > "${t:?}/rl"
+	refused r-refuse-list "not a list of frames" P runs 60 6 < "${t:?}/rl"
+	refused r-refuse-step "step is" P runs 60 6 0 < "${t:?}/in"
 	exit 0
 fi
 
@@ -296,7 +346,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 38 ] || bad "$cases cases passed, not the 38 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 49 ] || bad "$cases cases passed, not the 49 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -357,6 +407,21 @@ mutant list-guard f-refuse-list 'else { print "iqplan: not a frame list: "' 'els
 mutant rate-refuse f-refuse-rate '60 | 120) ;;' '60 | 90 | 120) ;;'
 mutant cap-refuse f-refuse-cap '[ "$cap" -ge 2 ]' '[ "$cap" -ge 1 ]'
 mutant step-refuse f-refuse-step '[ "$step" -ge 1 ]' '[ "$step" -ge 0 ]'
+# the runs (TASK246)
+mutant run-spacing r-120 'int(i * rate * step / 1000)' 'int(i * 60 * step / 1000)'
+mutant run-before r-60 'for (i = e - 1; i <= e + len; i++)' 'for (i = e; i <= e + len; i++)'
+mutant run-after r-60 'i <= e + len' 'i < e + len'
+mutant run-still r-60 'i < e + len; i++) emit("still-run"' 'i <= e + len; i++) emit("still-run"'
+mutant run-own r-event 'k = (i == own) ? ownk :' 'k ='
+mutant run-cut r-cut 'if (nd > 0 && i >= nd) return' 'if (0) return'
+mutant run-first r-event 'demo(cand) >= 1' 'demo(cand) >= 0'
+mutant run-rate r-60 'if (r + 0 != rate + 0) next' 'if (0) next'
+mutant run-len-low r-refuse-len '[ "$k" -ge 2 ]' '[ "$k" -ge 1 ]'
+mutant run-len-high r-refuse-long '[ "$k" -le 16 ]' '[ "$k" -le 17 ]'
+mutant run-rate-refuse r-refuse-rate '[ "$rate" = 120 ]' '[ "$rate" = 90 ] || [ "$rate" = 120 ]'
+mutant run-list r-refuse-list 'else { print "iqplan: not a list of frames: "' 'else if (0) { print "iqplan: not a list of frames: "'
+mutant run-step-refuse r-refuse-step '[ "$step" -gt 0 ]' '[ "$step" -ge 0 ]'
+mutant run-empty r-empty 'if (f !~ /^[0-9]/) next' 'if (0) next'
 # the candidates
 mutant mode-a c-no2 '$((m & 4))' '$((m & 2))'
 mutant mode-b c-no3 '$((m & 8))' '$((m & 4))'
@@ -382,6 +447,9 @@ mutant mask-rm-only q-matmask 'if ! "$imgq" "$@" 2> "$err"; then' '"$imgq" "$@" 
 mutant mask-status q-edge 'rc=1' 'rc=0'
 mutant mask-exit q-minus 'exit "$rc"' 'exit 0'
 mutant mask-stderr q-matmask '2> "$err"; then' '2> /dev/null; then'
+mutant water-source q-sources 'one water --matmask "$reg"' 'one water --matmask "$mat"'
+mutant sky-source q-sources 'one sky --matmask "$mat"' 'one sky --matmask "$reg"'
+mutant weapon-source q-sources 'one weapon --matmask "$reg"' 'one weapon --matmask "$mat"'
 mutant mask-keep q-edge 'rm -f "$p-$r.tga"' ':'
 
 [ "$fail" = 0 ] || exit 1
