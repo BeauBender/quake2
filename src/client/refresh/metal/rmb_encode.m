@@ -478,7 +478,7 @@ static double
 rmb_retro_ticks_ms(uint64_t ticks)
 {
 	static mach_timebase_info_data_t tb;
-	MTLTimestamp cpu, gpu;
+	MTLTimestamp cpu = 0, gpu = 0;
 	double ns_per_tick = 1.0;
 
 	if (tb.denom == 0)
@@ -487,6 +487,12 @@ rmb_retro_ticks_ms(uint64_t ticks)
 	}
 
 	[rmb_device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+
+	/* no device by now (nil messages leave both at 0): no line for this pass */
+	if (!cpu && !gpu)
+	{
+		return -1.0;
+	}
 
 	if ((gpu > retro_cal_gpu) && (cpu > retro_cal_cpu))
 	{
@@ -543,7 +549,12 @@ rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
 		if (t && (d.length >= 2 * sizeof(*t)) && (t[0].timestamp != MTLCounterErrorValue) &&
 			(t[1].timestamp != MTLCounterErrorValue) && (t[1].timestamp >= t[0].timestamp))
 		{
-			fprintf(stderr, "ref_metal: retro_ms %.4f\n", rmb_retro_ticks_ms(t[1].timestamp - t[0].timestamp));
+			const double ms = rmb_retro_ticks_ms(t[1].timestamp - t[0].timestamp);
+
+			if (ms >= 0.0)
+			{
+				fprintf(stderr, "ref_metal: retro_ms %.4f\n", ms);
+			}
 		}
 	}];
 }
@@ -720,7 +731,9 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 		MTLScissorRect sc = { (NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h };
 
 		if (!one && (!*scratch || ((*scratch).width != tgt.width) || ((*scratch).height != tgt.height)
-			|| ((*scratch).pixelFormat != tgt.pixelFormat)))
+			|| ((*scratch).pixelFormat != tgt.pixelFormat)
+			|| ((*scratch).usage & (MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead))
+			!= (MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead)))
 		{
 			rmb_set_texture(scratch, rmb_new_target(tgt.pixelFormat, tw, th,
 					MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));

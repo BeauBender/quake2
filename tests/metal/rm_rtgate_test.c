@@ -859,6 +859,12 @@ test_retro_two_pass(void)
 
 		bytes &= mtl_retro_byte((float)k / 255.0f) == k;
 		bytes &= mtl_retro_byte(stored) == k;
+
+		/* a read of the unorm8 is not promised to be the exact float: a little either side still rounds to k */
+		bytes &= mtl_retro_byte(nextafterf((float)k / 255.0f, 0.0f)) == k;
+		bytes &= mtl_retro_byte(nextafterf((float)k / 255.0f, 2.0f)) == k;
+		bytes &= (k == 0) || (mtl_retro_byte((float)k / 255.0f - 0.4f / 255.0f) == k);
+		bytes &= (k == 255) || (mtl_retro_byte((float)k / 255.0f + 0.4f / 255.0f) == k);
 	}
 
 	CHECK(bytes);

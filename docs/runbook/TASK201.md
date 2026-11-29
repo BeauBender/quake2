@@ -89,6 +89,9 @@ Stock scenarios: the 42 committed scenarios that play `demo1.dm2` at `r_presenta
 - `iq-b` (`r_metalfx 3`, MetalFX's denoised scaler) differs: 19 of 23 frames. The branch alone recorded it three
   times and got three hashes (`cbbd484f35e8`, `c7518edebb75`, `04d349805a38`). So it changes from run to run on
   one build, and no Retro code runs under stock.
+- The base also varies (rework round 1). Seeded `iq-b` on the base, three runs, gave three hashes: `bcae92a13f47`,
+  `4ed8fa930b44` and `0d5e0bc5433e`. The base build was `git archive` of `0736745d` (`origin/main`, whose `src/`
+  is the branch's first commit's), built outside the repository and recorded at 640 x 480 as above.
 
 | Scenarios | Result |
 | --- | --- |
@@ -176,3 +179,19 @@ All times are in ms. The load column gives the load at each scenario's record, i
 `scripts/gate-checks.sh` with `tests/check-ref-metal.sh`, `tests/check-doc-links.sh`,
 `tests/check-runbook-headings.sh`, `tests/check-runbook-index.sh` and `tests/check-cvar-docs.sh`, all with
 `BENCH_LOCK=0`.
+
+## Rework round 1
+
+- **The round-trip test.** `test_retro_two_pass` passed only the exact float `k / 255`, so truncating in
+  `mtl_retro_byte` (`s * 255.0f` without the `+ 0.5f`) still passed. A GPU's unorm8 read is not promised to give
+  that float. The loop now also passes `nextafterf` of it down and up, and it minus and plus `0.4 / 255` (the
+  last two for `k > 0` and `k < 255`); each must give `k`. In a scratch copy, the truncating mutant fails:
+  `FAIL ...rm_rtgate_test.c:870: bytes`, `1315 checks, 1 failed`. The committed code passes, `1315 checks, 0 failed`.
+- **`MTL_RETRO_TIME`.** `rmb_retro_ticks_ms` starts `cpu` and `gpu` at 0. If `rmb_device` is nil by the time the
+  handler runs, both stay 0 and it returns a negative value, and no `retro_ms` line prints for that pass.
+- **The shared `retro_src` slot.** The two-pass path reuses the slot only if its usage holds RenderTarget and
+  ShaderRead as well as the size and format; otherwise it makes the texture again. The tone map makes it with
+  ShaderRead only, so this was unreachable, and is now safe.
+- **Pins.** No new `retro` or `retro-filter` run is needed. The test change is host-only, the timing change
+  prints nothing a frame shows, and the slot's reuse test changes no drawn pixel (the usage test is false only
+  when the tone map's texture is reused, which no scenario does).
