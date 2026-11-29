@@ -21,6 +21,12 @@
 #   BENCH_Q2_LOGS     a directory, outside any repository, that keeps a copy
 #                     of every run's engine log (text only: no frame, no
 #                     trace). Default: unset, the logs go with the run
+#   BENCH_Q2_DEMOS    a directory that holds the demos a case names with demo=
+#                     that the game data lacks (anything but demo1.dm2 to
+#                     demo3.dm2): the file is copied into the run's
+#                     release/baseq2/demos/, and its sha256 is a pre. line.
+#                     A demo that is named and not there refuses the case.
+#                     Local files, never committed. Default: unset
 #   BENCH_Q2_CAPS     a file of capability lines (physical-gpu=yes,
 #                     raytracing=no, metalfx=yes, metalfx-temporal=yes,
 #                     display-hz=60) read in place of the system probe, for
@@ -62,7 +68,13 @@
 #     hidpi=0|1                  vid_highdpiaware (0)
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
-#     demo=<name>.dm2            what +demomap plays (demo1.dm2)
+#     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
+#                                data lacks comes from BENCH_Q2_DEMOS
+#     env.MTL_GPU_TIME=1         the engine runs with MTL_GPU_TIME set (the
+#                                renderer prints each command buffer's GPU
+#                                time), so it is in the case hash; the only
+#                                environment variable a case may set, and
+#                                one the caller may not set (preflight)
 #     scenario=<name>            the set lines of a pin scenario,
 #                                scripts/pins/scenarios/<name>.cfg of the
 #                                measured commit (part of the inputs id),
@@ -107,6 +119,26 @@
 #                                the frames that traced a ray
 #   rtao_ms, rtao_ms_p90, rtao_ms_n
 #                                the AO pass's GPU time per frame
+#   gpu_frame_ms, _p90, _p95, _n the GPU time of a frame (env.MTL_GPU_TIME=1):
+#                                the sum of the "ref_metal: gpu_ms" lines up
+#                                to and including each one that ends in
+#                                "frame" (a frame split around the MetalFX
+#                                scaler under metal_stats 2 is several
+#                                lines), for the frames past skip= and
+#                                before the timedemo line: the engine keeps
+#                                drawing after the demo ends, and those
+#                                frames are not the demo's. p95 is nearest
+#                                rank, as p90 is
+#   rtdt_ms, rtmodels_ms, rtwater_ms (each with _p90, _p95, _n)
+#                                the GPU time per frame of RT7's temporal
+#                                pass ("rt direct temporal"), of the
+#                                RT-primary model pass ("rt models") and of
+#                                the water pass ("rt water"), past skip=
+#                                lines and after_frame= frames (r_rt_stats 2)
+#   stage_shadows, stage_ao      1 when the last path line of the effect
+#                                says the render stage ("rt shadows: render
+#                                stage"), 0 for the compute dispatch; none
+#                                without such a line (r_rt_stage)
 # The engine prints no time per frame, so the counting window of the pass
 # times is in frames (skip, after_frame); the presented rate has its window
 # of seconds in the engine (metal_rate_start).
@@ -195,6 +227,7 @@ q2_check_settings() {
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
 		seconds) q2_uint_in "$_qs_v" 1 3600 || _qs_ok=0 ;;
 		maxfps) q2_uint_in "$_qs_v" 1 100000 || _qs_ok=0 ;;
+		env.MTL_GPU_TIME) [ "$_qs_v" = 1 ] || _qs_ok=0 ;;
 		skip | after_frame) q2_uint_in "$_qs_v" 0 1000000 || _qs_ok=0 ;;
 		seed) printf '%s\n' "$_qs_v" | grep -E -q '^(0|[1-9][0-9]{0,8})$' || _qs_ok=0 ;;
 		demo) printf '%s\n' "$_qs_v" | grep -E -q '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.dm2$' && q2_safe "$_qs_v" || _qs_ok=0 ;;
@@ -421,6 +454,33 @@ q2_quiet() {
 	return "$_qz_bad"
 }
 
+# q2_demo_src: the file a case's demo= names in BENCH_Q2_DEMOS; prints its
+# path. Nothing for a demo the game data has (none named, or demo1.dm2 to
+# demo3.dm2). Says why and fails for a demo that is named and not there:
+# a missing demo is a refusal, never a quiet fall back to another demo.
+q2_demo_src() {
+	_qy=$(q2_word demo)
+	case $_qy in
+	'' | demo1.dm2 | demo2.dm2 | demo3.dm2) return 0 ;;
+	esac
+	if [ -z "${BENCH_Q2_DEMOS:-}" ]; then
+		q2_say "the case plays $_qy, which the game data lacks, and BENCH_Q2_DEMOS names no directory"
+		return 1
+	fi
+	case $BENCH_Q2_DEMOS in
+	/*) ;;
+	*)
+		q2_say "BENCH_Q2_DEMOS must be an absolute path"
+		return 1
+		;;
+	esac
+	if [ ! -f "$BENCH_Q2_DEMOS/$_qy" ]; then
+		q2_say "the case plays $_qy, and BENCH_Q2_DEMOS holds no such file"
+		return 1
+	fi
+	printf '%s/%s\n' "$BENCH_Q2_DEMOS" "$_qy"
+}
+
 adapter_inputs_paths() {
 	printf '%s\n' Makefile src third_party
 	git ls-tree --name-only "$1" 2> /dev/null | grep -E '^[A-Za-z0-9._-]+\.make$' || true
@@ -443,7 +503,28 @@ adapter_preflight() {
 		_qp_bad=1
 	fi
 	echo pre.metal_debug_layer=off
+	# the engine prints a line for each command buffer when MTL_GPU_TIME is
+	# set at all (whatever its value), and the aid idles the GPU between
+	# frames: a case asks for it with env.MTL_GPU_TIME=1, so it is in the
+	# case's hash, and a caller's own is refused
+	if [ -n "${MTL_GPU_TIME+x}" ]; then
+		q2_say "MTL_GPU_TIME is set: a case asks for it with env.MTL_GPU_TIME=1, so that it is in the case's hash"
+		_qp_bad=1
+	fi
+	if [ "$(q2_word env.MTL_GPU_TIME)" = 1 ]; then echo pre.mtl_gpu_time=on; else echo pre.mtl_gpu_time=off; fi
 	if q2_basedir > /dev/null; then echo pre.basedir=ok; else _qp_bad=1; fi
+	_qp_demo=$(q2_demo_src) || _qp_bad=1
+	if [ -n "$_qp_demo" ]; then
+		_qp_h=$(shasum -a 256 < "$_qp_demo" 2> /dev/null | awk '{ print $1 }')
+		case $_qp_h in
+		*[!0-9a-f]* | '') _qp_h=unknown ;;
+		esac
+		printf 'pre.demo=%s\npre.demo_sha256=%s\n' "$(q2_word demo)" "$_qp_h"
+		[ "$_qp_h" != unknown ] || {
+			q2_say "cannot hash the demo"
+			_qp_bad=1
+		}
+	fi
 	[ "$_qp_bad" -eq 0 ] || return 1
 	q2_quiet || return 1
 	printf 'pre.renderer=%s\n' "$(q2_word renderer)"
@@ -704,6 +785,13 @@ adapter_run() {
 	# every run starts without a saved configuration: -portable keeps it
 	# beside the binary, and the previous run's would carry its cvars over
 	rm -f "${_qr_d:?}/release/baseq2/config.cfg"
+	_qr_demosrc=$(q2_demo_src) || return 1
+	if [ -n "$_qr_demosrc" ]; then
+		mkdir -p "$_qr_d/release/baseq2/demos" && cp "$_qr_demosrc" "$_qr_d/release/baseq2/demos/$(q2_word demo)" || {
+			q2_say "cannot copy the demo into the run"
+			return 1
+		}
+	fi
 	_qr_run=$_qr_d/run-$BENCH_RUN_KIND-$BENCH_RUN_INDEX
 	rm -rf "${_qr_run:?}"
 	mkdir -p "$_qr_run"
@@ -752,7 +840,14 @@ adapter_run() {
 	_qr_st=0
 	BENCH_BOUNDED_QUIT=$(q2_word seconds)
 	BENCH_BOUNDED_TAG='quake2: '
+	# the engine's environment: MTL_GPU_TIME only when the case sets it
+	unset MTL_GPU_TIME
+	if [ "$(q2_word env.MTL_GPU_TIME)" = 1 ]; then
+		MTL_GPU_TIME=1
+		export MTL_GPU_TIME
+	fi
 	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?
+	unset MTL_GPU_TIME
 	BENCH_BOUNDED_QUIT=
 	BENCH_BOUNDED_TAG=
 	rm -rf "${_qr_run:?}"
@@ -865,7 +960,49 @@ adapter_metrics() {
 			n = split(s, f, " ")
 			if (++ra > skip + 0 && f[5] + 0 > after + 0 && fits(n, 25) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
+		# the GPU time of a frame (MTL_GPU_TIME): the gpu_ms lines to the one that ends "frame", the frames past
+		# skip and before the timedemo line (the engine draws on after the demo; those frames are not the demo)
+		{ s = from("ref_metal: gpu_ms ") }
+		!td && s ~ /^ref_metal: gpu_ms [0-9]+(\.[0-9]+)?( frame)?$/ {
+			split(s, f, " ")
+			g += f[3]
+			if (f[4] == "frame") {
+				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
+				g = 0
+			}
+		}
+		# the temporal, model and water passes (r_rt_stats 2): a "-" is a pass that was not timed
+		{ s = from("ref_metal: rt direct temporal: frame ") }
+		s ~ /^ref_metal: rt direct temporal: frame [0-9]+: / {
+			split(s, f, " ")
+			if (++rd > skip + 0 && f[6] + 0 > after + 0 && f[8] ~ /^ms,?$/ && num(f[7])) print f[7] > (d "/rtdt_ms")
+		}
+		{ s = from("ref_metal: rt models: frame ") }
+		s ~ /^ref_metal: rt models: frame [0-9]+: / {
+			split(s, h, " ")
+			if (++rm > skip + 0 && h[6] + 0 > after + 0 && match(s, /sky, sun and bounce rays, [0-9]+(\.[0-9]+)? ms/)) {
+				split(substr(s, RSTART, RLENGTH), f, " ")
+				print f[6] > (d "/rtmodels_ms")
+			}
+		}
+		{ s = from("ref_metal: rt water: frame ") }
+		s ~ /^ref_metal: rt water: frame [0-9]+: / {
+			split(s, h, " ")
+			if (++rw > skip + 0 && h[6] + 0 > after + 0 && match(s, /[0-9]+ none, [0-9]+(\.[0-9]+)? ms/)) {
+				split(substr(s, RSTART, RLENGTH), f, " ")
+				print f[3] > (d "/rtwater_ms")
+			}
+		}
+		# the path each effect took (r_rt_stage): the last path line says
+		{ s = from("ref_metal: rt shadows: ") }
+		s ~ /^ref_metal: rt shadows: render stage / { sts = 1 }
+		s ~ /^ref_metal: rt shadows: compute dispatch / { sts = 0 }
+		{ s = from("ref_metal: rt ao: ") }
+		s ~ /^ref_metal: rt ao: render stage / { sta = 1 }
+		s ~ /^ref_metal: rt ao: compute dispatch / { sta = 0 }
 		END {
+			if (sts != "") printf "metric.stage_shadows=%d\n", sts
+			if (sta != "") printf "metric.stage_ao=%d\n", sta
 			if (td && num(tdf) && num(tds) && num(tdfps))
 				printf "metric.fps=%s\nmetric.td_frames=%s\nmetric.td_seconds=%s\n", tdfps, tdf, tds
 			if (st && num(fr) && num(nd) && num(sk)) {
@@ -881,6 +1018,21 @@ adapter_metrics() {
 		printf '%s\n' "$_qm_s" | awk -v m="$_qm_n" '{
 			for (i = 1; i <= NF; i++) { e = index($i, "="); f[substr($i, 1, e - 1)] = substr($i, e + 1) }
 			printf "metric.%s=%s\nmetric.%s_p90=%s\nmetric.%s_n=%s\n", m, f["median"], m, f["p90"], m, f["n"]
+		}'
+	done
+	# the new metrics also give p95 (nearest rank, ceil(0.95 n), as bench_stats' p90)
+	for _qm_n in gpu_frame_ms rtdt_ms rtmodels_ms rtwater_ms; do
+		[ -s "$_qm_d/$_qm_n" ] || continue
+		_qm_s=$(bench_stats < "$_qm_d/$_qm_n") || return 1
+		_qm_p=$(awk "$BENCH_AWK_LIB"'
+			END {
+				if (bad || n == 0) exit 2
+				sortv(n)
+				printf "%s\n", fmt(v[int((19 * n + 19) / 20)])
+			}' "$_qm_d/$_qm_n") || return 1
+		printf '%s\n' "$_qm_s" | awk -v m="$_qm_n" -v p95="$_qm_p" '{
+			for (i = 1; i <= NF; i++) { e = index($i, "="); f[substr($i, 1, e - 1)] = substr($i, e + 1) }
+			printf "metric.%s=%s\nmetric.%s_p90=%s\nmetric.%s_p95=%s\nmetric.%s_n=%s\n", m, f["median"], m, f["p90"], m, p95, m, f["n"]
 		}'
 	done
 }
