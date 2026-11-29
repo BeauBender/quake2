@@ -556,7 +556,7 @@ Filled from the hold run on commit e5cc5e01; the stencil reference's reset came 
 
 The runs of the program: each candidate and the reference replay the same demo, and `imgq` and `framediff` score
 the candidates' frames against the reference's, by case and by region. Nothing here runs an engine in the checks;
-the run is the hold's. The files: `scripts/pins/scenarios/iq-*.cfg` (nine scenarios), `scripts/pins/iqplan.sh`
+the run is the hold's. The files: `scripts/pins/scenarios/iq-*.cfg` (nine scenarios, ten with slice 4's `iq-c`), `scripts/pins/iqplan.sh`
 (the decisions), `tests/check-iqplan.sh` (its check) and `scripts/iqdrive.sh` (the driver).
 
 **The scenarios.** Each is a `.cfg` that `tests/check-cvar-docs.sh` and the scenario checks accept. Each draws the
@@ -586,6 +586,7 @@ frames (150: 11 characters, 420, 540 and 630: 7). It is declared in
 | `iq-ref` | the reference | 0 | 1 (native, no scaler) | 1 | `r_rt_temporal_reference 1`: RT7's history the running mean, no denoiser |
 | `iq-a` | A | 2 | 0 | 1 | |
 | `iq-a-half` | A at 0.5 | 2 | 0.5 | 1 | H's internal size, so it and `iq-h` differ only in the effect scales |
+| `iq-c` | C (slice 4) | 0 | 1 (native, no scaler) | 1 | the floor's configuration: `iq-e`'s scene at every effect scale 1, with RT7 as a player has it (`r_rt_temporal 0.9`) |
 | `iq-e` | E | 0 | 1 (native, no scaler) | 0.5 | |
 | `iq-h` | H | 2 | 0.5 | 0.5 | |
 | `iq-b` | B | 3 | 0 | 1 | only where `r_metalfx_modes` has 8 |
@@ -722,3 +723,40 @@ second is the first plus only a merge of main (TASK113 slice 1).
 - **Scores.** 20 score files, one per candidate, set and rate: 200 lines each for the demo set and 128 each for the
   water set. Each holds one `framediff` and one `imgq` line per planned frame, none missing. The tables are slice 4's.
 - **Disocclusion.** The case cannot be named: `r_rt_stats` prints no per-frame RT7 rejection count (the gap above); `disocclusion.txt` holds the lines of `engine.log` that name a rejection.
+
+## Slice 4: results
+
+The scores and the quality floor, from one driver run on commit 3f64fc9fa7e6 (origin/main at affeeccec, which has TASK113 slice 2,
+the denoised scaler, plus this slice's `iq-c`). The slice adds candidate C
+(`scripts/pins/scenarios/iq-c.cfg`: `r_metalfx 0`, every effect scale at 1, the other settings of `iq-e`); `iqplan.sh candidates`
+prints `run iq-c` first on every GPU, the driver records and scores it like the others, and `tests/check-iqplan.sh` holds it with
+case `c-c0` and the mutant `c-always` (38 cases, 39 mutants). C is the configuration the floor is defined from.
+
+- **Run.** `r_metalfx_modes` 31; candidates run: `iq-c`, `iq-e`, `iq-a`, `iq-a-half`, `iq-h`, `iq-b`; D absent. Frames kept
+  420, failures 0: 26 for the demo set and 16 for the water set in each of the 10 configurations (the reference, the six
+  candidates and the three masks). `run.txt` ends `frames kept 420, failures 0`.
+- **What ran.** `iq-b` printed `metalfx temporal denoised` (12 lines for the demo set and 2 for the water set, input
+  640x480, output 640x480, a first-frame reset, then no reset, the scaler 1.8 to 7.0 ms in the demo set and 4.15 ms in the water
+  set): B ran as the denoised scaler, not the temporal one it ran as in slice 3b. `iq-a`, `iq-a-half` and `iq-h` printed
+  `metalfx temporal` as before (scaler 0.23 to 0.50 ms in the demo set). `iq-c` printed no MetalFX line in either set
+  (C, E and the reference run no scaler), and the driver does not require one of it.
+- **Disocclusion.** As in slice 3b: `disocclusion.txt` names no frame (no engine log line names a rejection), so
+  that case has no score.
+- **The aggregator.** An awk script kept outside the repository, which reads the run's `scores/`, `plan/` and `cases/` and
+  prints Markdown. For each set, rate, candidate, case and region it takes the `imgq` lines of the case's planned
+  frames and reports the median (the mean of the two middle values for an even count) and the minimum of PSNR and of
+  SSIM, a region with no pixel or no window centre having none; `inf` PSNR is above every number. `framediff`'s score
+  and bad fraction are per frame, not per region, and are reported as the median and the maximum. The floor is, per region,
+  the 5th percentile (nearest rank) of C's SSIM over the frames at 60 Hz of both sets, less 0.01; an option is below it in
+  a cell when the cell's median SSIM is below the floor, and the frames below it are counted beside. Still-camera stability
+  and event response are not measured: no two captured frames of one candidate are consecutive (the still case is one frame,
+  the moving case's are 14 to 99 demo frames apart, the flash frames 23 or more and the lightstyle frames 4 or more
+  apart), and a `mad` or an error between distant frames is not those quantities. A run that keeps the consecutive frames
+  around an event is a later slice's.
+- **Findings.** The water region has no pixel in either set, so no water score or floor exists (no pixel carries material id 3
+  in any planned frame of either set; the cause is not examined here). The 60 and 120 Hz plans
+  differ in one demo frame of the moving case, so the two rates' tables are identical but for it.
+- **Where the numbers are.** The tables, the proposed floor and the options below it are in
+  `docs/plans/metal-raytracing-design.md`, section 2, "Image-quality scores per option, case and region (TASK110)". The
+  floor is a proposal: the owner may change it on INFORM12. A default that should change is a finding for RT10 (TASK62), a
+  comment there, not a change here.

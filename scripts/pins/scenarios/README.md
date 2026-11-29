@@ -71,6 +71,7 @@ scenario through it. The cases each of them is held to are in
 | `iq-ref` | the image-quality program's converged reference: every effect of `ref_metal` on at the output (`r_metalfx 0`, every effect scale at 1) with the player's scene (view weapon, entities, particles, dynamic lights), the 2D layer set apart (`r_hudscale 0`, `scr_centertime 0`, `con_notifytime -1`, `crosshair 0`), and `r_rt_temporal_reference 1`: RT7's history a plain running mean and no denoiser; recorded by `scripts/iqdrive.sh` with `PINS_SEED`; the other renderers ignore the cvars (TASK110 slice 3b) |
 | `iq-a` | option A of the image-quality program on `iq-ref`'s scene: `r_metalfx 2`, `r_metalfx_scale 0`, every effect scale at 1, `r_rt_temporal 0.9`; recorded by `scripts/iqdrive.sh` with `PINS_SEED` (TASK110 slice 3b) |
 | `iq-a-half` | `iq-a` at the other scale, `r_metalfx_scale 0.5`: H's internal size, so it and `iq-h` differ only in the effect scales (TASK110 slice 3b) |
+| `iq-c` | configuration C of the image-quality program on `iq-ref`'s scene: native, `r_metalfx 0`, every effect scale at 1, `r_rt_temporal 0.9`; the frames the quality floor is defined from (TASK110 slice 4) |
 | `iq-e` | option E on `iq-ref`'s scene: `r_metalfx 0`, every effect scale at 1/2 (TASK110 slice 3b) |
 | `iq-h` | the hybrid H on `iq-ref`'s scene: `r_metalfx 2` at `r_metalfx_scale 0.5` and every effect scale at 1/2 (TASK110 slice 3b) |
 | `iq-b` | option B on `iq-ref`'s scene: `r_metalfx 3`, the denoised scaler, at `r_metalfx_scale 0`, every effect scale at 1; recorded only where `r_metalfx_modes` holds 8; what ran is read from the `metal_stats` line (TASK110 slice 3b) |
@@ -228,6 +229,7 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `iq-ref` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `iq-a` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `iq-a-half` | world,entities,alias-models,particles,dynamic-lights | `-` |
+| `iq-c` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `iq-e` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `iq-h` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `iq-b` | world,entities,alias-models,particles,dynamic-lights | `-` |

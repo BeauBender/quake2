@@ -9,13 +9,13 @@
 #       the thinning of a long case to the cap (first and last kept, evenly spaced), the demo frame captured
 #       once, an empty or pending case holding none, and the refusals (a count that does not match its list, a
 #       range that does not rise, a rate, a cap, a list that is no list);
-#     - which candidates run on this GPU, from r_metalfx_modes (c-*): E on every GPU, A, A at 0.5 and H on the
+#     - which candidates run on this GPU, from r_metalfx_modes (c-*): C and E on every GPU, A, A at 0.5 and H on the
 #       mode 4 alone, B on the mode 8 alone, D absent, and the refusals;
 #     - which settings a mask capture forces (m-*): native scale, no curve, the G-buffer on and the view, for
 #       each of the three masks;
 #     - the scenarios (s-*): every scenario of the program sets the 2D layer apart, the three mask scenarios set
 #       exactly what iqplan.sh says a mask forces, the reference sets the converged mode with no scaler (r_metalfx 0, r_metalfx_scale 1; the masks too), and each
-#       candidate its own scaler mode, scale and effect scale (A: 2, 0, 1; A at 0.5: 2, 0.5, 1; E: 0, 1, 0.5;
+#       candidate its own scaler mode, scale and effect scale (A: 2, 0, 1; A at 0.5: 2, 0.5, 1; C: 0, 1, 1; E: 0, 1, 0.5;
 #       H: 2, 0.5, 0.5; B: 3, 0, 1).
 #     - the mask step (q-*), scripts/pins/iqmask.sh, against a stand-in imgq: a clean run makes the six masks, and an imgq
 #       that exits 2 on a --matmask, an --edge or a --minus makes the step exit 1, name the region and imgq's line and
@@ -149,22 +149,23 @@ EOF
 	refused f-refuse-step "step is" P frames 60 100 0 < "${t:?}/in"
 
 	# the candidates
-	printf '%s\n' "run iq-e" "run iq-a" "run iq-a-half" "run iq-h" "run iq-b" "absent d r_metalfx_interp 1 reads 0" > "${t:?}/ca"
+	printf '%s\n' "run iq-c" "run iq-e" "run iq-a" "run iq-a-half" "run iq-h" "run iq-b" "absent d r_metalfx_interp 1 reads 0" > "${t:?}/ca"
 	P candidates 29 > "${t:?}/aca" 2> /dev/null
 	check c-all "${t:?}/ca" "${t:?}/aca"
-	printf '%s\n' "run iq-e" "run iq-a" "run iq-a-half" "run iq-h" "skip iq-b r_metalfx 3 is not supported" \
+	printf '%s\n' "run iq-c" "run iq-e" "run iq-a" "run iq-a-half" "run iq-h" "skip iq-b r_metalfx 3 is not supported" \
 		"absent d r_metalfx_interp 1 reads 0" > "${t:?}/c5"
 	P candidates 5 > "${t:?}/ac5" 2> /dev/null
 	check c-no3 "${t:?}/c5" "${t:?}/ac5"
-	printf '%s\n' "run iq-e" "skip iq-a r_metalfx 2 is not supported" "skip iq-a-half r_metalfx 2 is not supported" \
+	printf '%s\n' "run iq-c" "run iq-e" "skip iq-a r_metalfx 2 is not supported" "skip iq-a-half r_metalfx 2 is not supported" \
 		"skip iq-h r_metalfx 2 is not supported" "skip iq-b r_metalfx 3 is not supported" \
 		"absent d r_metalfx_interp 1 reads 0" > "${t:?}/c1"
 	P candidates 3 > "${t:?}/ac1" 2> /dev/null
 	check c-no2 "${t:?}/c1" "${t:?}/ac1"
-	printf '%s\n' "run iq-e" "skip iq-a r_metalfx 2 is not supported" "skip iq-a-half r_metalfx 2 is not supported" \
+	printf '%s\n' "run iq-c" "run iq-e" "skip iq-a r_metalfx 2 is not supported" "skip iq-a-half r_metalfx 2 is not supported" \
 		"skip iq-h r_metalfx 2 is not supported" "run iq-b" "absent d r_metalfx_interp 1 reads 0" > "${t:?}/c9"
 	P candidates 9 > "${t:?}/ac9" 2> /dev/null
 	check c-only3 "${t:?}/c9" "${t:?}/ac9"
+	if [ "$(P candidates 0 2> /dev/null | head -n 1)" = "run iq-c" ]; then echo "ok c-c0"; else echo "FAIL c-c0"; fi
 	if [ "$(P candidates 0 2> /dev/null | tail -n 1)" = "absent d r_metalfx_interp 1 reads 0" ]; then echo "ok c-d"; else echo "FAIL c-d"; fi
 	refused c-refuse-high "0 to 31" P candidates 32
 	refused c-refuse-word "0 to 31" P candidates x
@@ -180,7 +181,7 @@ EOF
 	# the scenarios: the last set of a cvar in a file is the one that counts
 	val() { awk -v c="$2" '$1 == "set" && $2 == c { v = $3 } END { print v }' "$1"; }
 	ok=1
-	for s in iq-ref iq-a iq-a-half iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth; do
+	for s in iq-ref iq-a iq-a-half iq-c iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth; do
 		[ -f "$scen/$s.cfg" ] || { ok=0; continue; }
 		[ "$(val "$scen/$s.cfg" r_hudscale)" = 0 ] && [ "$(val "$scen/$s.cfg" scr_centertime)" = 0 ] &&
 			[ "$(val "$scen/$s.cfg" con_notifytime)" = -1 ] && [ "$(val "$scen/$s.cfg" crosshair)" = 0 ] || ok=0
@@ -213,7 +214,7 @@ EOF
 
 	ok=1
 	# scenario:r_metalfx:r_metalfx_scale:effect scale
-	for row in iq-a:2:0:1 iq-a-half:2:0.5:1 iq-e:0:1:0.5 iq-h:2:0.5:0.5 iq-b:3:0:1; do
+	for row in iq-a:2:0:1 iq-a-half:2:0.5:1 iq-c:0:1:1 iq-e:0:1:0.5 iq-h:2:0.5:0.5 iq-b:3:0:1; do
 		IFS=: read -r s mf sc es << EOR
 $row
 EOR
@@ -295,7 +296,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 37 ] || bad "$cases cases passed, not the 37 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 38 ] || bad "$cases cases passed, not the 38 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -361,6 +362,7 @@ mutant mode-a c-no2 '$((m & 4))' '$((m & 2))'
 mutant mode-b c-no3 '$((m & 8))' '$((m & 4))'
 mutant mode-a-bits c-only3 '$((m & 4))' '$((m & 12))'
 mutant e-always c-all 'echo "run iq-e"' ':'
+mutant c-always c-c0 'echo "run iq-c"' ':'
 mutant d-absent c-d 'echo "absent d r_metalfx_interp 1 reads 0"' ':'
 mutant modes-high c-refuse-high '-le 31 ]' '-le 63 ]'
 # the masks

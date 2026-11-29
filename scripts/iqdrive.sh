@@ -16,9 +16,9 @@
 #   1. records the set's probe scenario through scripts/pins.sh, reads its trace with tests/refrecord/iqcases and
 #      the GPU's r_metalfx_modes from its engine.log;
 #   2. asks scripts/pins/iqplan.sh which frames each case captures at 60 and at 120 replay frames a second, and
-#      which candidates this GPU runs (E on every GPU, A, A at 0.5 and H where it has r_metalfx 2, B where it has 3,
+#      which candidates this GPU runs (C and E on every GPU, A, A at 0.5 and H where it has r_metalfx 2, B where it has 3,
 #      D recorded as absent);
-#   3. records the reference (iq-ref), each candidate that runs (iq-a, iq-a-half, iq-e, iq-h, iq-b) and the three
+#   3. records the reference (iq-ref), each candidate that runs (iq-c, iq-a, iq-a-half, iq-e, iq-h, iq-b) and the three
 #      masks (iq-mask-mat, iq-mask-region, iq-mask-depth) through scripts/pins.sh on the same demo, seeded, with
 #      every frame captured (PINS_EVERY=1), keeps only the planned frames and removes the rest;
 #   4. makes the regions from the masks (imgq --matmask and --edge: textured surfaces, silhouettes, water, sky,
@@ -165,7 +165,7 @@ rm_record() {
 {
 	echo "commit $(git rev-parse --short=12 HEAD)"
 	echo "seed $seed cap $cap timeout $timeout"
-	echo "scenarios iq-ref iq-a iq-a-half iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth"
+	echo "scenarios iq-ref iq-c iq-a iq-a-half iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth"
 } > "${OUT:?}/run.txt"
 
 modes=
@@ -254,7 +254,7 @@ for set in demo water; do
 		# 5. what ran
 		grep 'metal_stats: metalfx' "$d/engine.log" 2> /dev/null | sed 's/^[^:]*: //' | sort | uniq -c > "${OUT:?}/stats/$set-$cfg.txt"
 		# a candidate under a scaler prints its metal_stats line on a view that resets and on every few; none means the scaler
-		# did not run under that name. E and the reference run no scaler (r_metalfx 0) and print none.
+		# did not run under that name. C, E and the reference run no scaler (r_metalfx 0) and print none.
 		case $cfg in
 			iq-a | iq-a-half | iq-h | iq-b)
 				[ -s "${OUT:?}/stats/$set-$cfg.txt" ] || fail "$cfg on $set: engine.log has no metal_stats: metalfx line, so what ran is unknown (logs/rec-$cfg-$set.log)"
