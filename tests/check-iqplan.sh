@@ -107,6 +107,17 @@ EOF
 	P frames 60 100 < "${t:?}/dd" > "${t:?}/add" 2> /dev/null
 	check f-dedupe "${t:?}/edd" "${t:?}/add"
 
+	# a replay frame after the last demo frame is captured as the last one: the water trace (95 demo frames, 4300..13609
+	# ms, step 99 rounded) at 120 Hz lists replay frame 1117, which ceil(1117 * 1000 / (120 * 99)) = 95 would name
+	printf '%s\n' "iqcases: water.q2r: 95 demo frames, 4300..13609 ms" "iqcases rate=120 case=moving count=1118 frames=0..1117" > "${t:?}/wi"
+	P frames 120 8 99 < "${t:?}/wi" > "${t:?}/aw" 2> /dev/null
+	if [ "$(awk 'BEGIN { m = -1 } { if ($3 > m) m = $3 } END { print m }' "${t:?}/aw")" = 94 ] && [ "$(tail -n 1 "${t:?}/aw")" = "moving 1117 94" ]; then
+		echo "ok f-last-demo"
+	else
+		echo "FAIL f-last-demo"
+		echo "  actual: $(tr '\n' '|' < "${t:?}/aw" | cut -c1-300)" >&2
+	fi
+
 	# the cap: five of 41, the first and the last kept, evenly spaced (frames 0, 10, 20, 30, 40 of the list)
 	printf '%s\n' "moving 0 0" "moving 10 2" "moving 20 4" "moving 30 5" "moving 40 7" > "${t:?}/ec"
 	P frames 60 5 < "${t:?}/in" 2> /dev/null | grep '^moving ' > "${t:?}/ac"
@@ -284,7 +295,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 36 ] || bad "$cases cases passed, not the 36 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 37 ] || bad "$cases cases passed, not the 37 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -332,6 +343,7 @@ mutant demo-time f-demo 'int((k * 1000 +' 'int((k * 100 +'
 mutant demo-rate f-demo120 '/ (rate * step))' '/ (60 * step))'
 mutant step-use f-step '/ (rate * step))' '/ (rate * 100))'
 mutant step-default f-demo 'step=${3:-100}' 'step=${3:-50}'
+mutant last-demo f-last-demo 'if (nd > 0 && i >= nd) i = nd - 1' ':'
 mutant dedupe f-dedupe 'if (i in seen) continue' 'if (0) continue'
 mutant cap-edge f-cap-edge 'if (total > cap) take = cap' 'if (total > cap + 1) take = cap'
 mutant cap-last f-cap '1 + int(j * (total - 1) / (take - 1))' '1 + int(j * total / take)'

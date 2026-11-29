@@ -12,7 +12,9 @@
 #       (RefRec_ReplayNextFrame plays each frame once, and a timedemo renders one frame for each demo frame), so a
 #       replay frame is captured as the demo frame it lies up to: its time k * 1000 / <rate> ms, the demo frame i
 #       (spaced <step-ms>, default 100) that is the first at or after it, i = ceil(k * 1000 / (<rate> * <step-ms>)).
-#       Several replay frames of one case may name one demo frame; it is captured once, under the first.
+#       The first line of iqcases ("<N> demo frames, <t0>..<t1> ms"), when it is on stdin, bounds the demo frame: a
+#       replay frame after the last demo frame (the rounded step can put it there) is captured as the last, which is
+#       the frame the engine shows. Several replay frames of one case may name one demo frame; it is captured once, under the first.
 #   iqplan.sh candidates <modes>
 #       <modes> is the r_metalfx_modes the engine printed: the sum of 1 (off), 2 (r_metalfx 1), 4 (r_metalfx 2),
 #       8 (r_metalfx 3), 16 (the frame interpolator). stdout: "run <scenario>" for each candidate the GPU can run and
@@ -46,7 +48,8 @@ cmd_frames() {
 	is_uint "$step" && [ "$step" -ge 1 ] || die "the step is a number of milliseconds, 1 or more, not '$step'"
 	awk -v rate="$rate" -v cap="$cap" -v step="$step" '
 		function demo(k) { return int((k * 1000 + rate * step - 1) / (rate * step)) }
-		BEGIN { bad = 0 }
+		BEGIN { bad = 0; nd = 0 }
+		$1 == "iqcases:" && $0 ~ /: [0-9]+ demo frames/ { match($0, /: [0-9]+ demo frames/); nd = substr($0, RSTART + 2, RLENGTH - 14) + 0; next }
 		$1 != "iqcases" || $2 !~ /^rate=/ || $3 !~ /^case=/ { next }
 		{
 			r = substr($2, 6); c = substr($3, 6)
@@ -71,6 +74,7 @@ cmd_frames() {
 			for (j = 0; j < take; j++) {
 				pos = (take == 1) ? 1 : 1 + int(j * (total - 1) / (take - 1))
 				k = fr[pos]; i = demo(k)
+				if (nd > 0 && i >= nd) i = nd - 1
 				if (i in seen) continue
 				seen[i] = 1
 				print c, k, i

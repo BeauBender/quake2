@@ -622,8 +622,18 @@ engine:
 - `mask <name>`: the settings a mask capture forces: `r_metalfx 0`, `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`,
   `r_hdr 0` and the view (3, 7 or 8). The three mask scenarios set exactly these, which the check compares.
 
-**The check.** `tests/check-iqplan.sh`: 36 cases (17 of the frames, 7 of the candidates, 4 of the masks, 4 of the
-scenarios, 4 of the mask step) and 37 mutants (32 of `iqplan.sh`, 5 of `iqmask.sh`), each target found exactly once, each refused by its own case. It was
+**A demo frame past the last (round 5).** The driver passes the demo's step as the rounded mean, 99 ms for the `water`
+trace (95 demo frames, 4300..13609 ms), and at 120 Hz replay frame 1117 then mapped to ceil(1117 * 1000 / (120 * 99)) =
+95, a frame that does not exist (0..94): the driver failed on every scenario and score of that frame. The fix clamps:
+`iqplan.sh frames` reads the first line of `iqcases` on stdin (`<N> demo frames, ...`) and names no demo frame at or
+past N; a replay frame after the last demo frame is captured as the last, which is the frame the engine shows at that
+time, and the dedupe keeps one capture. Clamping was chosen over deriving the mapping from the first and last times
+because the planner and the driver then keep one rule (the rounded step) and no other plan changes: the `demo` plans
+and the 60 Hz `water` plan are byte-identical before and after. Input without that line (the check's short samples)
+is not bounded. Case `f-last-demo` and the mutant `last-demo` hold it.
+
+**The check.** `tests/check-iqplan.sh`: 37 cases (18 of the frames, 7 of the candidates, 4 of the masks, 4 of the
+scenarios, 4 of the mask step) and 38 mutants (33 of `iqplan.sh`, 5 of `iqmask.sh`), each target found exactly once, each refused by its own case. It was
 written first and run against a stand-in that prints nothing: every case of the decisions failed and the
 scenario cases that need no output passed. It needs the toolchain alone and runs in the invariants job's fast group
 (`tests/ci-checks.txt`, `tests/ci-map.txt`).
