@@ -117,6 +117,17 @@ plan=scripts/pins/iqplan.sh
 # record <scenario> <demo or ""> <every> <log name>: sets REC_DIR
 REC_DIR=
 record() {
+	local s=$1 d
+	record_run "$@" && return 0
+	# a failed record leaves its incomplete directory (up to about 635 MB): removed, inside the store only
+	REC_DIR=
+	for d in "${OUT:?}/store/$s/metal"/*/; do
+		[ -d "$d" ] || continue
+		[ -f "${d}complete" ] || rm_record "${d%/}"
+	done
+	return 1
+}
+record_run() {
 	local s=$1 demo=$2 every=$3 log="${OUT:?}/logs/rec-$4.log"
 	REC_DIR=
 	(
@@ -126,7 +137,26 @@ record() {
 		bound $((timeout + 300)) scripts/pins.sh record metal "$s" --replace
 	) > "$log" 2>&1 || return 1
 	REC_DIR=$(sed -n 's/^recorded [0-9]* frames: //p' "$log" | tail -n 1)
-	[ -n "$REC_DIR" ] && [ -d "$REC_DIR" ]
+	[ -n "$REC_DIR" ] && [ -d "$REC_DIR" ] || return 1
+	# the directory comes from a log line: it must be inside the store before anything is removed in it
+	under_store "$REC_DIR" || return 1
+}
+
+# under_store <path>: the path is inside this run's store (no '..'), the check before any rm of a record's directory
+under_store() {
+	case $1 in
+		*..*) return 1 ;;
+		"${OUT:?}"/store/?*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+# rm_record <directory>: remove a record's directory, only inside the store
+rm_record() {
+	if under_store "$1"; then
+		rm -rf "${1:?}"
+	else
+		fail "refusing to remove $1: it is not inside $OUT/store"
+	fi
 }
 
 # the water demo is made by the operator, not here: pins.sh writes it beside the binary, outside the output directory
@@ -161,6 +191,18 @@ for set in demo water; do
 	fi
 	ndemo=$(sed -n 's/^iqcases: .*: \([0-9][0-9]*\) demo frames.*/\1/p' "${OUT:?}/cases/$set.txt" | head -n 1)
 	[ -n "$ndemo" ] || { fail "iqcases printed no demo frame count for $set"; continue; }
+	# the demo's step, from the first and last times and the frame count in cases/<set>.txt: the mean step, rounded,
+	# is what iqplan.sh frames maps replay frames to demo frames with (it is 100 ms for the demos of this program)
+	read -r t0 t1 < <(sed -n 's/^iqcases: .*: [0-9][0-9]* demo frames, \([0-9][0-9]*\)\.\.\([0-9][0-9]*\) ms.*/\1 \2/p' "${OUT:?}/cases/$set.txt" | head -n 1)
+	if [ -z "${t0:-}" ] || [ -z "${t1:-}" ] || [ "$ndemo" -lt 2 ] || [ "$t1" -le "$t0" ]; then
+		fail "cases/$set.txt has no first and last time for $ndemo demo frames"
+		continue
+	fi
+	step=$(((t1 - t0 + (ndemo - 1) / 2) / (ndemo - 1)))
+	if [ "$step" -lt 1 ] || [ "$step" -gt 1000 ]; then
+		fail "the demo step of $set is $step ms (first $t0, last $t1, $ndemo frames): not between 1 and 1000"
+		continue
+	fi
 	if [ -z "$modes" ]; then
 		modes=$(sed -n 's/.*r_metalfx_modes \([0-9][0-9]*\)).*/\1/p' "$probedir/engine.log" | head -n 1)
 		[ -n "$modes" ] || die "the probe's engine.log has no r_metalfx_modes line: the renderer was not ref_metal, or it did not start"
@@ -171,28 +213,32 @@ for set in demo water; do
 			sed 's/^/candidate /' "${OUT:?}/plan/candidates.txt"
 		} >> "${OUT:?}/run.txt"
 	fi
+	under_store "$probedir" || die "the probe record $probedir is not inside $OUT/store"
 	rm -f "${probedir:?}"/*.tga
 
 	# 2. the frames
 	for rate in 60 120; do
-		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" frames "$rate" "$cap" > "${OUT:?}/plan/$set-$rate.txt" ||
+		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" frames "$rate" "$cap" "$step" > "${OUT:?}/plan/$set-$rate.txt" ||
 			{ fail "iqplan refused the cases of $set at $rate"; continue 2; }
 	done
 	awk '{ print $3 }' "${OUT:?}/plan/$set-60.txt" "${OUT:?}/plan/$set-120.txt" | sort -n -u > "${OUT:?}/plan/$set-frames.txt"
-	echo "set $set: $ndemo demo frames, $(wc -l < "${OUT:?}/plan/$set-frames.txt" | tr -d ' ') captured" >> "${OUT:?}/run.txt"
+	if [ ! -s "${OUT:?}/plan/$set-frames.txt" ]; then
+		fail "the frame plan of $set is empty (no case lists a frame): nothing is recorded for it"
+		continue
+	fi
+	echo "set $set: $ndemo demo frames, step $step ms, $(wc -l < "${OUT:?}/plan/$set-frames.txt" | tr -d ' ') captured" >> "${OUT:?}/run.txt"
 
 	# 3. the records: the reference, each candidate that runs, the three masks
 	for cfg in iq-ref $cands iq-mask-mat iq-mask-region iq-mask-depth; do
 		if ! record "$cfg" "$demo" 1 "$cfg-$set"; then
 			fail "the record of $cfg on $set failed (logs/rec-$cfg-$set.log)"
-			[ -z "$REC_DIR" ] || rm -rf "${REC_DIR:?}"
 			continue
 		fi
 		d=$REC_DIR
 		n=$(ls "$d" | grep -c "^$cfg-[0-9]*\.tga$")
 		if [ "$n" != "$ndemo" ]; then
 			fail "$cfg on $set captured $n frames, the trace has $ndemo demo frames"
-			rm -rf "${d:?}"
+			rm_record "$d"
 			continue
 		fi
 		mkdir -p "${OUT:?}/frames/$set/$cfg"
@@ -207,13 +253,20 @@ for set in demo water; do
 		done < "${OUT:?}/plan/$set-frames.txt"
 		# 5. what ran
 		grep 'metal_stats: metalfx' "$d/engine.log" 2> /dev/null | sed 's/^[^:]*: //' | sort | uniq -c > "${OUT:?}/stats/$set-$cfg.txt"
+		# a candidate under a scaler prints its metal_stats line on a view that resets and on every few; none means the scaler
+		# did not run under that name. E and the reference run no scaler (r_metalfx 0) and print none.
+		case $cfg in
+			iq-a | iq-a-half | iq-h | iq-b)
+				[ -s "${OUT:?}/stats/$set-$cfg.txt" ] || fail "$cfg on $set: engine.log has no metal_stats: metalfx line, so what ran is unknown (logs/rec-$cfg-$set.log)"
+				;;
+		esac
 		if [ "$cfg" = iq-ref ]; then
 			{
 				echo "set $set: engine.log lines naming RT7's rejections: $(grep -ci 'reject' "$d/engine.log" 2> /dev/null || true)"
 				echo "r_rt_stats prints resets and upsample fallbacks, no per-frame rejection count: the disocclusion frames are not named here"
 			} >> "${OUT:?}/disocclusion.txt"
 		fi
-		rm -rf "${d:?}"
+		rm_record "$d"
 	done
 
 	# 4. the regions of each planned frame, from the masks (scripts/pins/iqmask.sh: a mask imgq refuses fails the run)

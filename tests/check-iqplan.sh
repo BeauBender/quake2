@@ -14,10 +14,13 @@
 #     - which settings a mask capture forces (m-*): native scale, no curve, the G-buffer on and the view, for
 #       each of the three masks;
 #     - the scenarios (s-*): every scenario of the program sets the 2D layer apart, the three mask scenarios set
-#       exactly what iqplan.sh says a mask forces, the reference sets the converged mode with no scaler, and each
+#       exactly what iqplan.sh says a mask forces, the reference sets the converged mode with no scaler (r_metalfx 0, r_metalfx_scale 1; the masks too), and each
 #       candidate its own scaler mode, scale and effect scale (A: 2, 0, 1; A at 0.5: 2, 0.5, 1; E: 0, 1, 0.5;
 #       H: 2, 0.5, 0.5; B: 3, 0, 1).
-# (b) Each mutant below, a copy of iqplan.sh with one rule broken, must still run and be refused by the case its
+#     - the mask step (q-*), scripts/pins/iqmask.sh, against a stand-in imgq: a clean run makes the six masks, and an imgq
+#       that exits 2 on a --matmask, an --edge or a --minus makes the step exit 1, name the region and imgq's line and
+#       leave no mask of that region (it fails closed: a region never goes missing from the scores unseen).
+# (b) Each mutant below, a copy of iqplan.sh (or of iqmask.sh) with one rule broken, must still run and be refused by the case its
 #     line names: that case prints FAIL. Each mutant's target text occurs exactly once in iqplan.sh, so a mutant
 #     never lands on another line than the one it means, and a target edited away fails here.
 #
@@ -181,6 +184,8 @@ EOF
 		while read -r c v; do
 			[ "$(val "$f" "$c")" = "$v" ] || ok=0
 		done < "${t:?}/fm"
+		# native scale stated, not left to the default
+		[ "$(val "$f" r_metalfx_scale)" = 1 ] || ok=0
 		# no effect on, so the mask is the G-buffer's alone
 		for c in r_rt_shadows r_rt_ao r_rt_sun r_rt_water; do
 			[ -z "$(val "$f" "$c")" ] || [ "$(val "$f" "$c")" = 0 ] || ok=0
@@ -190,7 +195,8 @@ EOF
 
 	ok=1
 	f=$scen/iq-ref.cfg
-	[ "$(val "$f" r_metalfx)" = 0 ] && [ "$(val "$f" r_rt_temporal_reference)" = 1 ] && [ "$(val "$f" r_rt_temporal)" != 0 ] || ok=0
+	[ "$(val "$f" r_metalfx)" = 0 ] && [ "$(val "$f" r_metalfx_scale)" = 1 ] && [ "$(val "$f" r_rt_temporal_reference)" = 1 ] &&
+		[ "$(val "$f" r_rt_temporal)" != 0 ] || ok=0
 	for c in r_rt_shadows_scale r_rt_sun_scale r_rt_water_scale r_rt_ao_scale; do [ "$(val "$f" "$c")" = 1 ] || ok=0; done
 	if [ "$ok" = 1 ]; then echo "ok s-ref"; else echo "FAIL s-ref"; fi
 

@@ -570,15 +570,15 @@ candidate and the reference set `metal_stats 1`, so the run records what ran.
 
 | Scenario | Configuration | `r_metalfx` | `r_metalfx_scale` | Effect scales | Other |
 |---|---|---|---|---|---|
-| `iq-ref` | the reference | 0 | (default, no scaler) | 1 | `r_rt_temporal_reference 1`: RT7's history the running mean, no denoiser |
+| `iq-ref` | the reference | 0 | 1 (native, no scaler) | 1 | `r_rt_temporal_reference 1`: RT7's history the running mean, no denoiser |
 | `iq-a` | A | 2 | 0 | 1 | |
 | `iq-a-half` | A at 0.5 | 2 | 0.5 | 1 | H's internal size, so it and `iq-h` differ only in the effect scales |
-| `iq-e` | E | 0 | (default, no scaler) | 0.5 | |
+| `iq-e` | E | 0 | 1 (native, no scaler) | 0.5 | |
 | `iq-h` | H | 2 | 0.5 | 0.5 | |
 | `iq-b` | B | 3 | 0 | 1 | only where `r_metalfx_modes` has 8 |
-| `iq-mask-mat` | masks | 0 | | | `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`, `r_hdr 0`, `r_rt_gbuffer_show 3`; every effect off |
-| `iq-mask-region` | masks | 0 | | | as `iq-mask-mat`, `r_rt_gbuffer_show 7` |
-| `iq-mask-depth` | masks | 0 | | | as `iq-mask-mat`, `r_rt_gbuffer_show 8` |
+| `iq-mask-mat` | masks | 0 | 1 | | `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`, `r_hdr 0`, `r_rt_gbuffer_show 3`; every effect off. The mask scenarios and `iq-ref` state `r_metalfx_scale 1` (native), as `iq-e` does |
+| `iq-mask-region` | masks | 0 | 1 | | as `iq-mask-mat`, `r_rt_gbuffer_show 7` |
+| `iq-mask-depth` | masks | 0 | 1 | | as `iq-mask-mat`, `r_rt_gbuffer_show 8` |
 
 D is not a scenario: `r_metalfx_interp 1` is set back to `0` on every GPU (doc/040), so the run records D as
 absent (`iqplan.sh candidates` prints `absent d`). B is `r_metalfx 3` alone, at A's scale. With an effect on
@@ -596,7 +596,10 @@ engine:
   (4,123 at 60, 8,246 at 120) and is not captured whole. An empty or pending case holds none (disocclusion, below).
   The engine has no replay rate: `RefRec_ReplayNextFrame` plays each frame once and a timedemo renders one frame for
   each demo frame. A replay frame is therefore captured as the demo frame it lies up to, the first at or after its
-  time: i = ceil(k x 1000 / (rate x step)), the step 100 ms in a demo. Several replay frames of a case that name
+  time: i = ceil(k x 1000 / (rate x step)). The step is 100 ms by default; the driver reads each set's first and last
+  times and frame count from `cases/<set>.txt`, takes their mean step (rounded) and passes it as `<step-ms>`, so a
+  demo that is not 100 ms apart is mapped by its own step (a step outside 1 to 1000 ms fails the set; it is recorded
+  in `run.txt`). Several replay frames of a case that name
   one demo frame are captured once. So a rate selects demo frames; it does not interpolate a view between two of
   them, and an event frame (a flash, a style change) is the demo frame itself at either rate.
 - `candidates <modes>`: from `r_metalfx_modes` (1 off, 2 `r_metalfx 1`, 4 `r_metalfx 2`, 8 `r_metalfx 3`, 16 the
@@ -606,8 +609,8 @@ engine:
 - `mask <name>`: the settings a mask capture forces: `r_metalfx 0`, `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`,
   `r_hdr 0` and the view (3, 7 or 8). The three mask scenarios set exactly these, which the check compares.
 
-**The check.** `tests/check-iqplan.sh`: 32 cases (17 of the frames, 7 of the candidates, 4 of the masks, 4 of the
-scenarios) and 32 mutants of `iqplan.sh`, each target found exactly once, each refused by its own case. It was
+**The check.** `tests/check-iqplan.sh`: 36 cases (17 of the frames, 7 of the candidates, 4 of the masks, 4 of the
+scenarios, 4 of the mask step) and 37 mutants (32 of `iqplan.sh`, 5 of `iqmask.sh`), each target found exactly once, each refused by its own case. It was
 written first and run against a stand-in that prints nothing: every case of the decisions failed and the
 scenario cases that need no output passed. It needs the toolchain alone and runs in the invariants job's fast group
 (`tests/ci-checks.txt`, `tests/ci-map.txt`).
@@ -622,11 +625,18 @@ scenario cases that need no output passed. It needs the toolchain alone and runs
    (`PINS_SEED`, 1), with every frame captured (`PINS_EVERY=1`), keeps only the planned frames and removes the
    rest of each record. The captured frame k is demo frame k (the engine's capture index); a record that
    captured another number of frames than the trace has demo frames is a failure.
-4. Makes the regions from the masks: `imgq --matmask` on the material capture (textured surfaces, ids 1 and 2
+4. Makes the regions from the masks (`scripts/pins/iqmask.sh`, which fails closed: an `imgq` call that exits
+   non-zero, or is killed by its bound, fails the run and names the set, the frame and the region, and so does a
+   planned frame with no mask source frame; `imgq` exits 2 when a pixel is no id): `imgq --matmask` on the material capture (textured surfaces, ids 1 and 2
    less the silhouettes; water, 3; sky, 4), `imgq --edge` (silhouettes) and `imgq --matmask` on the region capture
    (particles, sprites and beams, 5, that is level 200; the view weapon, 6, level 240). Then `imgq` and
    `framediff` of each candidate's frame against the reference's at each case's frames.
 5. Records what ran: the counted `metal_stats` lines of each configuration's `engine.log`.
+
+A set whose frame plan is empty fails before any record. Every record's directory is checked to lie under
+`<output>/store/` before any `rm`, a record that fails has its incomplete directory removed, and a candidate under a
+scaler (A, A at 0.5, H, B) whose `engine.log` has no `metal_stats: metalfx` line fails (E and the reference run no
+scaler and print none).
 
 Everything goes under the output directory, outside this repository. The only other write is the process
 supervisor's build in the tool cache, as every bounded script of the repo has. The driver does not make
@@ -642,9 +652,10 @@ is guarded with `${VAR:?}`, and the scratch directory is removed by an EXIT trap
   record is `r_rt_temporal_reference 1` along the demo: a running mean over the frames RT7 does not reject,
   not the 64 frames a reference frame is defined to take. Its results state that. Convergence on a still
   camera is a finding for the slice that adds the path.
-- The disocclusion case needs RT7's rejected share from an `r_rt_stats 1` line. The renderer prints no such
-  line (`r_rt_stats` prints resets and the upsample's fallbacks), so the driver writes `disocclusion.txt` saying
-  how many `engine.log` lines name a rejection (none are expected) and the case stays unnamed.
+- The disocclusion case needs RT7's rejected share from an `r_rt_stats 1` line. `r_rt_stats` prints no per-frame
+  RT7 rejection count (it prints resets and the upsample's fallbacks), so the case cannot be named yet. That is the
+  stated gap; the driver writes `disocclusion.txt` saying how many `engine.log` lines name a rejection (none are
+  expected).
 - The silhouettes' depth-step half needs a tool that reads the linear depth view (`r_rt_gbuffer_show 8`);
   `imgq` has none. The driver captures the depth view and keeps it; the silhouettes are the material-id half.
 - The still camera's stability needs consecutive frames of one candidate (`imgq`'s `mad`); the still case is one
@@ -659,8 +670,10 @@ the demo), which is removed after its planned frames are kept. So the run needs 
 
 **The hold.** The T2 host with the owner's game data, a free GPU and no timing lock. The builds and the new check; every default pin byte-identical to main
 (37 outside RT-primary, 21 RT-primary; the nine `iq-*` scenarios are new and are not default pins); and one full
-driver run of every case into an output directory in the artifacts folder. The hold refuses to start with less than
-twice the run's size free.
+driver run of every case into an output directory in the artifacts folder. The hold makes
+`release/baseq2/demos/water.dm2` with `scripts/pins.sh make-demo water` when it is missing (the driver refuses
+without it), and refuses to start with less than twice the run's size free (the hold's own step; the driver has
+no such check).
 
 **Checks run on this slice:** `tests/check-iqplan.sh`, `tests/check-cvar-docs.sh`, `tests/check-scenario-parsers.sh`,
 `tests/check-runbook-index.sh`, `tests/check-runbook-headings.sh` and `tests/check-doc-links.sh`. The full gate,
@@ -675,4 +688,4 @@ Filled from the hold run on commit TBD.
 - **What ran.** The `metal_stats` lines of each configuration: TBD.
 - **Frames.** TBD frames kept for the demo set and TBD for the water set, at 60 and at 120; failures TBD.
 - **Scores.** PSNR, SSIM and `framediff` per candidate, case and region: TBD (the tables are slice 4's).
-- **Disocclusion.** TBD lines of `engine.log` name a rejection; the case is TBD.
+- **Disocclusion.** The case cannot be named: `r_rt_stats` prints no per-frame RT7 rejection count (the gap above); `disocclusion.txt` holds the lines of `engine.log` that name a rejection.
