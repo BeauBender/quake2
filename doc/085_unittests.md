@@ -51,7 +51,11 @@ The suite also runs as part of `scripts/test.sh`, the check every commit
 must pass. The gate calls `make test UPDATE_PINS= TEST_ARGS=`, so
 neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
-rewrites them. `scripts/coverage.sh` does the same.
+rewrites them. `scripts/coverage.sh` does the same. A change whose
+every path is in the docs set of `tests/ci-map.txt` (Markdown under
+`doc/` and `docs/`, and the top-level Markdown files) runs no build and
+no `make test` in the gate (`docs/runbook/TASK248.md`); `GATE_ALL=1`
+runs them.
 
 ## Pins
 
