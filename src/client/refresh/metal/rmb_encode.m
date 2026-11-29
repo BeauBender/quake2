@@ -37,10 +37,13 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include <mach/mach_time.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "header/rmb.h"
 #include "header/rm_gbuf.h"
@@ -408,6 +411,144 @@ rmb_pass_2d(void)
 }
 
 /*
+ * MTL_RETRO_TIME set in the environment (a measuring aid, TASK201): one
+ * line on stderr for each Retro pass, "ref_metal: retro_ms <ms>", its GPU
+ * time from the start of its first encoder to the end of its last, read
+ * from timestamps sampled at the encoders' stage boundaries; nothing on a
+ * device that samples none there. A pass's two samples are a slot of a
+ * ring that the frames in flight never wrap.
+ */
+#define RMB_RETRO_TIME_SLOTS 32
+
+static int retro_timing = -1;   /* -1 not asked yet, 0 off, 1 on */
+static id<MTLCounterSampleBuffer> retro_samples;
+static MTLTimestamp retro_cal_cpu, retro_cal_gpu;
+static uint64_t retro_cal_ns, retro_cal_mach;
+static unsigned retro_slot;
+
+/* the slot of this pass's samples (indices 2 slot and 2 slot + 1), -1 when not timing */
+static int
+rmb_retro_time_slot(void)
+{
+	if (retro_timing < 0)
+	{
+		id<MTLCounterSet> ts = nil;
+
+		retro_timing = 0;
+
+		if (!getenv("MTL_RETRO_TIME") || !rmb_device)
+		{
+			return -1;
+		}
+
+		for (id<MTLCounterSet> cs in rmb_device.counterSets)
+		{
+			if ([cs.name isEqualToString:MTLCommonCounterSetTimestamp])
+			{
+				ts = cs;
+			}
+		}
+
+		if (ts && [rmb_device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary])
+		{
+			MTLCounterSampleBufferDescriptor *d = [MTLCounterSampleBufferDescriptor new];
+
+			d.counterSet = ts;
+			d.storageMode = MTLStorageModeShared;
+			d.sampleCount = RMB_RETRO_TIME_SLOTS * 2;
+			retro_samples = [rmb_device newCounterSampleBufferWithDescriptor:d error:NULL];
+			[rmb_device sampleTimestamps:&retro_cal_cpu gpuTimestamp:&retro_cal_gpu];
+			retro_cal_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+			retro_cal_mach = mach_absolute_time();
+		}
+
+		retro_timing = retro_samples ? 1 : 0;
+
+		if (!retro_timing)
+		{
+			fprintf(stderr, "ref_metal: MTL_RETRO_TIME: this device samples no timestamps at the stage boundaries\n");
+		}
+	}
+
+	return retro_timing ? (int)(retro_slot++ % RMB_RETRO_TIME_SLOTS) : -1;
+}
+
+/* GPU ticks in milliseconds, against the correlation taken at the first slot (rmb_rt.m's rmb_rt_ticks_ms) */
+static double
+rmb_retro_ticks_ms(uint64_t ticks)
+{
+	static mach_timebase_info_data_t tb;
+	MTLTimestamp cpu, gpu;
+	double ns_per_tick = 1.0;
+
+	if (tb.denom == 0)
+	{
+		mach_timebase_info(&tb);
+	}
+
+	[rmb_device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+
+	if ((gpu > retro_cal_gpu) && (cpu > retro_cal_cpu))
+	{
+		const double dcpu = (double)(cpu - retro_cal_cpu);
+		const double dns = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - retro_cal_ns);
+		const double dmach = (double)(mach_absolute_time() - retro_cal_mach);
+		const double cpu_ns = (fabs(dcpu - dns) <= fabs(dcpu - dmach)) ? dcpu : dcpu * tb.numer / tb.denom;
+
+		ns_per_tick = cpu_ns / (double)(gpu - retro_cal_gpu);
+	}
+
+	return (double)ticks * ns_per_tick / 1.0e6;
+}
+
+/* a render pass of the slot: its first encoder samples at the start of its vertex stage, its last at the end of its fragment stage */
+static void
+rmb_retro_time_render(MTLRenderPassDescriptor *rp, int slot, int first, int last)
+{
+	if (slot < 0)
+	{
+		return;
+	}
+
+	rp.sampleBufferAttachments[0].sampleBuffer = retro_samples;
+	rp.sampleBufferAttachments[0].startOfVertexSampleIndex = first ? (NSUInteger)slot * 2 : MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = last ? (NSUInteger)slot * 2 + 1 : MTLCounterDontSample;
+}
+
+/* the line of the slot, once the command buffer cmd that holds its encoders has completed */
+static void
+rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
+{
+	id<MTLCounterSampleBuffer> sb = retro_samples;
+
+	if ((slot < 0) || !sb)
+	{
+		return;
+	}
+
+	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		NSData *d;
+		const MTLCounterResultTimestamp *t;
+
+		if (b.status != MTLCommandBufferStatusCompleted)
+		{
+			return;
+		}
+
+		d = [sb resolveCounterRange:NSMakeRange((NSUInteger)slot * 2, 2)];
+		t = d ? (const MTLCounterResultTimestamp *)d.bytes : NULL;
+
+		if (t && (d.length >= 2 * sizeof(*t)) && (t[0].timestamp != MTLCounterErrorValue) &&
+			(t[1].timestamp != MTLCounterErrorValue) && (t[1].timestamp >= t[0].timestamp))
+		{
+			fprintf(stderr, "ref_metal: retro_ms %.4f\n", rmb_retro_ticks_ms(t[1].timestamp - t[0].timestamp));
+		}
+	}];
+}
+
+/*
  * The post-process seat (TASK184's Retro pass, TASK196's tone map): the
  * open pass ends, the rectangle (clipped to the target) is copied, and
  * one pass of the pipeline pipe() gives writes it back, with bytes at the
@@ -421,7 +562,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		int x, int y, int w, int h, const void *bytes, size_t len)
 {
 	id<MTLRenderPipelineState> pso;
-	int tw, th;
+	int tw, th, slot;
 
 	if (!frame_open || frame_skipped || !frame_cmd || !tgt)
 	{
@@ -472,7 +613,22 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		}
 
 		rmb_end_encoder();
-		blit = [frame_cmd blitCommandEncoder];
+		slot = (pipe == rmb_retro_pipe) ? rmb_retro_time_slot() : -1;
+
+		if (slot >= 0)
+		{
+			MTLBlitPassDescriptor *bp = [MTLBlitPassDescriptor blitPassDescriptor];
+
+			bp.sampleBufferAttachments[0].sampleBuffer = retro_samples;
+			bp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
+			bp.sampleBufferAttachments[0].endOfEncoderSampleIndex = MTLCounterDontSample;
+			blit = [frame_cmd blitCommandEncoderWithDescriptor:bp];
+		}
+		else
+		{
+			blit = [frame_cmd blitCommandEncoder];
+		}
+
 		[blit copyFromTexture:tgt sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
 				sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1) toTexture:*scratch destinationSlice:0
 				destinationLevel:0 destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
@@ -482,12 +638,15 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		rp.colorAttachments[0].texture = tgt;
 		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+		rmb_retro_time_render(rp, slot, 0, 1);
 		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
 
 		if (!enc)
 		{
 			return 0;
 		}
+
+		rmb_retro_time_done(frame_cmd, slot);
 
 		if (!rmb_fmt_bind(enc, pso))
 		{
@@ -1136,6 +1295,8 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_src, nil);
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
+		retro_samples = nil;   /* MTL_RETRO_TIME's, asked again on the next device */
+		retro_timing = -1;
 
 		/* metal_hdr_probe: its buffer, and the word idle in the next generation, so no completion still in flight matches a later probe */
 		probe_buf = nil;

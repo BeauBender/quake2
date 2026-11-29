@@ -2504,6 +2504,14 @@ are not cvars. They belong to the Metal renderers.
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
 
+* **MTL_RETRO_TIME**: When set (to anything, even empty) before the
+  native Metal renderer draws its first Retro frame (`r_presentation
+  2`), it prints one line to standard error for each Retro
+  post-process pass, `ref_metal: retro_ms <ms>`, the pass's GPU time in
+  milliseconds from timestamps sampled at its encoders' stage
+  boundaries; on a device that samples none there it says so once and
+  prints nothing more. A measuring aid. Read once per renderer start.
+
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
   `0-9`, `_`, `.`, `/` and `-` without `..`, it writes every
