@@ -1139,12 +1139,14 @@ is the decision, and nothing is recorded in `docs/decisions/`.
 
 ### Image-quality scores per option, case and region (TASK110)
 
-RT12's scores, from two driver runs of `scripts/iqdrive.sh`:
+RT12's scores, from three driver runs of `scripts/iqdrive.sh`:
 - TASK110 slice 4's run, on commit 3f64fc9fa7e6, gives the per-case tables below;
 - TASK246 slice 1's run, on commit d1cb1c639a7d, gives the water rows, the floor tables, the below-floor table, and the
   stability and event-response sections. It builds the water mask from the region view.
+- TASK246 slice 2's run, on commit 83b2a18308a9, gives the disocclusion section, from the per-frame RT7 rejection
+  count that slice adds to `r_rt_stats 2`.
 
-Both runs were on `ref_metal` at 640 x 480 on the T2
+All three runs were on `ref_metal` at 640 x 480 on the T2
 host (`r_metalfx_modes` 31), seeded, on `demo1.dm2` (the cases still, moving, fast turns, muzzle flashes) and the
 water demo (still, moving, lightstyle changes). Each candidate's frames are scored against the reference
 (`iq-ref`: `r_metalfx 0`, every effect scale at 1, `r_rt_temporal_reference 1`, so RT7's history is a running mean
@@ -1174,7 +1176,8 @@ What the numbers cannot say:
   the table "Still-camera stability and event response (TASK246)" below.
 - **Event response** (the frames until a region's error returns to its level before a muzzle flash or a lightstyle
   change): measured by TASK246 slice 1, the same section.
-- **Disocclusion**: not measured, as the slice 3b results state (`r_rt_stats` prints no per-frame rejection count).
+- **Disocclusion**: measured by TASK246 slice 2, the section "The disocclusion case (TASK246)" below, on `demo` only:
+  the water set's effect, the water reflections, keeps no RT7 history, so it has no rejection to count.
 - **The reference** is a running mean, not 64 frames, and C is not identical to it (C's still frame is 0.9956 SSIM)
   because C blends at 0.9.
 
@@ -1450,6 +1453,68 @@ every option is within 10 % of it on the event frame except B after the flash (2
 error by at most 10 % in the water and textured regions. The `demo` run has no particles or water pixels before the
 event, so those regions have no cell. This is one flash and one lightstyle change at one scene, and the demo's own motion
 is in the error between the event and the frame before it, so the figures are evidence of order, not a measure.
+
+#### The disocclusion case (TASK246)
+
+From TASK246 slice 2's run (`docs/runbook/TASK246.md`), on commit 83b2a18308a9, with the same settings as the runs
+above (`r_metalfx_modes` 31, seed 1, cap 8, run 6; 720 frames kept, 0 failures). The case is the frames whose RT7
+rejection share is above 10 % (`IQC_DISOCC_PCT`, `tests/refrecord/iqcases.c`) in the effect the set's probe scenario
+traces, read from the reference's `r_rt_stats 2` lines:
+
+- **`demo`, the shadows.** The shadow pass ran on 329 of the 689 frames (only where a dynamic light is in range); 209
+  of them are above 10 %: 34 reject every pixel (the first frame of the pass after frames without it, whose history
+  restarts), 8 others more than half, and 167 between 10 and 50 %. The cap keeps 8, evenly along the list: demo
+  frames 20, 141, 240, 314, 430, 504, 589 and 644, the same at 60 and 120 Hz. Their shadows' shares are 100 (frame 20,
+  the pass's first frame, which is also slice 1's muzzle-flash event), 24.3, 15.5, 14.8, 12.8, 12.8, 22.1 and 39.0 %.
+  The AO, which runs on every frame, rejects more than 10 % on 254 of 688 counted frames, and 3.1 to 24.3 % on these 8.
+- **`water`, the water reflections.** No line carries a count (the reflections keep no history), so the set has no
+  disocclusion frame. For comparison only, the reference on `water.dm2` ran no shadow pass (no dynamic light) and its
+  AO is above 10 % on 2 of 94 frames (0, the first, and 35).
+
+The scores, at 60 Hz (the 120 Hz table is identical: the plans name the same frames), as the tables above:
+
+**demo:disocclusion (8 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9951/0.9919 | 0.9897/0.9796 | 0.9719/0.9619 | 0.9431/0.9166 | 0.9427/0.9152 | 0.9450/0.9199 |
+| | PSNR dB med/min | 51.8/47.7 | 47.5/43.8 | 39.2/37.9 | 36.3/35.0 | 36.3/34.9 | 32.4/30.7 |
+| textured | SSIM med/min | 0.9951/0.9918 | 0.9897/0.9795 | 0.9726/0.9595 | 0.9443/0.9108 | 0.9438/0.9093 | 0.9463/0.9206 |
+| | PSNR dB med/min | 51.8/47.7 | 47.6/43.7 | 39.7/38.1 | 36.6/34.8 | 36.6/34.7 | 32.5/30.9 |
+| silhouettes | SSIM med/min | 0.9982/0.9910 | 0.9929/0.9799 | 0.8929/0.8387 | 0.8128/0.7319 | 0.8111/0.7291 | 0.7922/0.7568 |
+| | PSNR dB med/min | 54.4/44.9 | 47.3/39.0 | 28.5/22.4 | 26.5/20.6 | 26.5/20.6 | 26.9/20.0 |
+| water | SSIM med/min | 0.9756/0.9756 | 0.9452/0.9452 | 0.9462/0.9462 | 0.9137/0.9137 | 0.8964/0.8964 | 0.9215/0.9215 |
+| | PSNR dB med/min | 44.9/44.9 | 41.0/41.0 | 41.1/41.1 | 38.9/38.9 | 37.4/37.4 | 38.9/38.9 |
+| sky | SSIM med/min | 0.9999/0.9999 | 0.9998/0.9998 | 0.9945/0.9945 | 0.9919/0.9919 | 0.9919/0.9919 | 0.9935/0.9935 |
+| | PSNR dB med/min | inf/inf | inf/inf | 52.1/52.1 | 49.7/49.7 | 49.6/49.6 | 49.4/49.4 |
+| particles | SSIM med/min | 0.9991/0.9922 | 0.9974/0.9770 | 0.8532/0.7700 | 0.7674/0.6046 | 0.7657/0.6072 | 0.6390/0.3368 |
+| | PSNR dB med/min | 56.2/48.6 | 53.4/43.7 | 30.5/28.1 | 29.4/26.5 | 29.4/26.6 | 27.0/23.3 |
+| weapon | SSIM med/min | 1.0000/1.0000 | 1.0000/0.9998 | 0.9693/0.9583 | 0.9349/0.9022 | 0.9350/0.9021 | 0.7883/0.7001 |
+| | PSNR dB med/min | inf/inf | inf/inf | 33.7/31.0 | 30.7/28.0 | 30.7/28.0 | 25.7/21.1 |
+| whole frame | framediff score med/max | 0.00079/0.00119 | 0.00136/0.00223 | 0.00416/0.00549 | 0.00638/0.00857 | 0.00642/0.00878 | 0.00776/0.01506 |
+| whole frame | framediff bad med/max | 0.00122/0.00490 | 0.00448/0.01591 | 0.02295/0.04090 | 0.04906/0.09550 | 0.04931/0.10018 | 0.06675/0.20765 |
+
+Frames below the proposed floor above (TASK246 slice 1's, unchanged: the case's frames are not added to its pool), per
+region, frames below / frames:
+
+| Option | textured | silhouettes | water | sky | particles | weapon |
+|---|---|---|---|---|---|---|
+| C | 0/8 | 0/8 | 0/1 | 0/1 | 0/7 | 0/8 |
+| E | 0/8 | 0/8 | 1/1 | 0/1 | 1/7 | 0/8 |
+| A | 0/8 | 8/8 | 1/1 | 0/1 | 7/7 | 8/8 |
+| A at 0.5 | 6/8 | 8/8 | 1/1 | 0/1 | 7/7 | 8/8 |
+| H | 6/8 | 8/8 | 1/1 | 0/1 | 7/7 | 8/8 |
+| B | 7/8 | 8/8 | 1/1 | 0/1 | 7/7 | 8/8 |
+
+The water and sky cells are frame 20 alone, the flash frame that sets the water floor (C's 0.9756 there is that floor's
+pool minimum). On these frames the options rank as in the other cases: C and E stay above the floor but for E's one
+water and one particle frame; every scaler option is below it in silhouettes, particles and the weapon on every frame,
+and A at 0.5, H and B also on most textured frames (6, 6 and 7 of 8), where A stays above. The case's medians are close
+to the moving case's (whole-frame SSIM 0.9951 for C against 0.9930), so at this sampling the frames RT7 rejects most
+are not harder for an option than the demo's other frames. The shadows' reject rule also rejects a pixel whose light set
+changed, and a pass that did not run on the frame before restarts its history, so the case is not the camera's
+disocclusion alone; the AO's share, whose rule has no light set and which runs on every frame, would name other frames
+(254 above 10 %).
 
 ### The water reflections' measured cost (RT6: TASK58, TASK158, TASK162)
 

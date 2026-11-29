@@ -168,9 +168,22 @@ typedef struct
 	unsigned long tw, th;       /* the traced size (the render size at divisor 1) */
 	unsigned long fallbacks;    /* 0 at divisor 1 */
 	unsigned long w, h;         /* the drawn size, pixels = w x h */
+
+	/*
+	 * TASK246 slice 2: RT7's rejections (rm_rtao_temporal), counted only
+	 * under r_rt_stats 2 on a view that accumulated (rmb_rtt_count_on):
+	 * the pixels whose history mtl_rtt_reject threw away, of the pixels it
+	 * judged (the render size). Printed at the end of the line when counted.
+	 */
+	int counted;
+	unsigned long rejected;
+	unsigned long judged;
 } rm_rtao_stats_t;
 
-/* the r_rt_stats 2 line of a frame's pass, without a newline: 1 when it fits in len; 0 with buf empty otherwise */
+/*
+ * the r_rt_stats 2 line of a frame's pass, without a newline: 1 when it fits in len; 0 with buf empty otherwise. When
+ * counted (TASK246 slice 2) it ends with ", rejected N of M (S %)", S the share to three places (none when M is 0).
+ */
 int rm_rtao_stats_format(const rm_rtao_stats_t *s, char *buf, size_t len);
 
 /* ---- rmb_rtao.m: the Metal back end ---------------------------------------------------- */

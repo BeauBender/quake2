@@ -633,7 +633,7 @@ rm_rts_show(float v)
 int
 rm_rts_stats_format(const rm_rts_stats_t *s, char *buf, size_t len)
 {
-	char ms[32], up[96] = "";
+	char ms[32], up[96] = "", rej[96] = "";
 	int n;
 
 	if (!len)
@@ -660,8 +660,19 @@ rm_rts_stats_format(const rm_rts_stats_t *s, char *buf, size_t len)
 		snprintf(up, sizeof(up), ", traced at %lux%lu, %lu upsample fallbacks", s->tw, s->th, s->fallbacks);
 	}
 
+	/* TASK246 slice 2: RT7's rejections under r_rt_stats 2, after every other field, and their share of the judged */
+	if (s->counted && s->judged)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of %lu (%.3f %%)", s->rejected, s->judged,
+				100.0 * (double)s->rejected / (double)s->judged);
+	}
+	else if (s->counted)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of 0", s->rejected);
+	}
+
 	n = snprintf(buf, len, "ref_metal: rt shadows: frame %lu: %lu pixels, %lu in range, %lu traced, %lu shadowed, "
-			"%lu rays, %s ms" "%s", s->frame, s->pixels, s->inrange, s->traced, s->shadowed, s->rays, ms, up);
+			"%lu rays, %s ms" "%s" "%s", s->frame, s->pixels, s->inrange, s->traced, s->shadowed, s->rays, ms, up, rej);
 
 	if ((n < 0) || ((size_t)n >= len))
 	{

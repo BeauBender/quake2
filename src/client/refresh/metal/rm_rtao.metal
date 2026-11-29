@@ -214,6 +214,9 @@ rm_rtao_count(device atomic_uint *counts, uint traced, uint occluded, uint floor
  */
 #define RM_RTAO_C_FALLBACKS 7
 
+/* TASK246 slice 2: the word after the fallbacks, the pixels whose history rm_rtao_temporal rejected (r_rt_stats 2 only) */
+#define RM_RTAO_C_REJECTED 8
+
 static void
 rm_rtao_count_fallbacks(device atomic_uint *counts, uint fell)
 {
@@ -568,7 +571,10 @@ struct rm_rtt_view
  * mtl_rtt_reject, then the light written again from the accumulated AO.
  * The history (RGBA32Float): the accumulated AO, the distance from the
  * eye, the material id and the sample count. The AO reaches no dynamic
- * light, so its light set is 0 on both sides.
+ * light, so its light set is 0 on both sides. TASK246 slice 2: with count
+ * not 0 (r_rt_stats 2, rmb_rtt_count_on) the pixels whose history was
+ * rejected are added to the frame's counts, one atomic per SIMD group; a
+ * side channel that changes no output.
  */
 kernel void
 rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
@@ -580,7 +586,9 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> hist_in [[texture(8)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtao_view &v [[buffer(0)]],
+		device atomic_uint *counts [[buffer(6)]],
 		constant rm_rtt_view &t [[buffer(9)]],
+		constant uint &count [[buffer(11)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
@@ -610,6 +618,16 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
 
 			hist_out.write(float4(acc, dist, (float)m, mtl_rtt_count(rej, h.w)), px);
+
+			if (count != 0u)
+			{
+				const uint c_rj = simd_sum((rej != 0u) ? 1u : 0u);
+
+				if (simd_is_first())
+				{
+					atomic_fetch_add_explicit(&counts[RM_RTAO_C_REJECTED], c_rj, memory_order_relaxed);
+				}
+			}
 
 			if (m == MTL_GB_MAT_WORLD)
 			{

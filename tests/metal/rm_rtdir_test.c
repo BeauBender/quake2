@@ -2055,6 +2055,31 @@ test_view_lines(void)
 	CHECK(rm_rtdir_stats_format(&s, 256, 1, line, sizeof(line)) == 1 && strstr(line, "(r_rt_direct_exposure), 1.500 ms"));
 	CHECK(rm_rtdir_stats_format(&s, 256, 1, line, 20) == 0 && line[0] == 0);
 
+	/*
+	 * TASK190 slice 1's accumulation line (rm_rtp_temporal's own GPU time), and TASK246 slice 2's rejections at its end
+	 * under r_rt_stats 2: the world pixels whose history RT7 rejected and their share of the world pixels it judged
+	 */
+	s.tms = 0.125;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 && !strcmp(line, "ref_metal: rt direct temporal: frame 9: 0.125 ms"));
+	s.tms = -1;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 && !strcmp(line, "ref_metal: rt direct temporal: frame 9: - ms"));
+	s.counted = 1;
+	s.rejected = 0;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 &&
+			!strcmp(line, "ref_metal: rt direct temporal: frame 9: - ms, rejected 0 of 50 (0.000 %)"));
+	s.rejected = 5;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 && strstr(line, "- ms, rejected 5 of 50 (10.000 %)"));
+	s.rejected = 6;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 && strstr(line, "- ms, rejected 6 of 50 (12.000 %)"));
+	s.world = 0;
+	s.rejected = 0;
+	CHECK(rm_rtdir_temporal_format(&s, line, sizeof(line)) == 1 && strstr(line, "- ms, rejected 0 of 0") && !strchr(line, '%'));
+	CHECK(rm_rtdir_temporal_format(&s, line, 40) == 0 && line[0] == 0);
+	CHECK(rm_rtdir_temporal_format(&s, line, 0) == 0);
+	s.world = 50;
+	s.counted = 0;
+	s.rejected = 0;
+
 	memset(&p, 0, sizeof(p));
 	p.kept = 250;
 	p.dark = 6;

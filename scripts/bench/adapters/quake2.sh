@@ -815,6 +815,11 @@ adapter_metrics() {
 	_qm_after=$(q2_word after_frame)
 	awk -v skip="${_qm_skip:-0}" -v after="${_qm_after:-0}" -v d="$_qm_d" '
 		function num(s) { return s ~ /^[0-9]+(\.[0-9]+)?$/ }
+		# a pass line of b fields, then the traced size (6 more) and the RT7 rejections of TASK246 (6, or 4 with no share)
+		function fits(n, b,   e) {
+			e = (n >= b + 6 && f[b + 1] == "traced") ? b + 6 : b
+			return n == e || (f[e + 1] == "rejected" && (n == e + 6 || n == e + 4))
+		}
 		function from(p,  i) { i = index($0, p); return i ? substr($0, i) : "" }
 		!td && match($0, /(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$/) {
 			s = substr($0, RSTART, RLENGTH)
@@ -850,7 +855,7 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt shadows: frame ") }
 		s ~ /^ref_metal: rt shadows: frame [0-9]+: / {
 			n = split(s, f, " ")
-			if (++rs > skip + 0 && f[5] + 0 > after + 0 && (n == 18 || (n == 24 && f[19] == "traced")) && num(f[17])) {
+			if (++rs > skip + 0 && f[5] + 0 > after + 0 && fits(n, 18) && num(f[17])) {
 				print f[17] > (d "/rts_ms")
 				if (f[11] + 0 > 0) print f[17] > (d "/rts_traced_ms")
 			}
@@ -858,7 +863,7 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt ao: frame ") }
 		s ~ /^ref_metal: rt ao: frame [0-9]+: / {
 			n = split(s, f, " ")
-			if (++ra > skip + 0 && f[5] + 0 > after + 0 && (n == 25 || (n == 31 && f[26] == "traced")) && num(f[24])) print f[24] > (d "/rtao_ms")
+			if (++ra > skip + 0 && f[5] + 0 > after + 0 && fits(n, 25) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
 		END {
 			if (td && num(tdf) && num(tds) && num(tdfps))

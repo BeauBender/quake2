@@ -106,6 +106,8 @@ RM_RTT_BeginView(void)
 {
 	rtt_stepped = 0;
 	rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));
+	/* TASK246 slice 2: RT7's rejections counted for the r_rt_stats 2 lines, and only then */
+	rmb_rtt_set_count(rm_rtt_count(r_rt_stats_ref ? r_rt_stats_ref->value : 0.0f));
 }
 
 int

@@ -62,9 +62,11 @@ extern rmb_stats_t rmb_counts;
 #define RMB_RTDIR_GROUP 8       /* the kernel's threadgroup side */
 /*
  * world, in range, rays, lit (their low words), the fit's lightmap and raw sums and samples, the three high words,
- * capped; TASK189's sky rays, sky hits, sun rays and sun hits; slice 2's bounce rays and shaded hits
+ * capped; TASK189's sky rays, sky hits, sun rays and sun hits; slice 2's bounce rays and shaded hits; TASK246 slice 2's
+ * world pixels whose history rm_rtp_temporal rejected (r_rt_stats 2 only, rm_rtptemporal.metal)
  */
-#define RMB_RTDIR_COUNTS 17
+#define RMB_RTDIR_COUNTS 18
+#define RMB_RTDIR_C_REJECTED 17
 
 _Static_assert(sizeof(rm_rtdir_view_t) == 192, "the view is rm_rtdir.metal's 192 bytes");
 _Static_assert(sizeof(rm_rtdir_light_t) == 48, "a light is rm_rtdir.metal's 48 bytes");
@@ -132,6 +134,7 @@ static int acc_view;                    /* this view's light was accumulated int
 static unsigned tshow;                  /* the r_rt_direct_show of the last view accumulated */
 static unsigned long slot_acc[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame that accumulated in it */
 static int slot_ttimed[RMB_FRAMES_IN_FLIGHT];
+static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: the frame whose RT7 rejections were counted */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTDIR_SET(slot, obj) \
@@ -675,6 +678,8 @@ rmb_rtdir_read(void)
 		s->ms = -1;
 		s->accumulated = (slot_acc[k] == slot_frame[k]);
 		s->tms = -1;
+		s->counted = s->accumulated && (slot_counted[k] == slot_frame[k]);
+		s->rejected = s->counted ? c[RMB_RTDIR_C_REJECTED] : 0;
 
 		/* TASK190 slice 1: the accumulation's own encoder, timed apart */
 		if (s->accumulated && slot_ttimed[k] && tsamples)
@@ -993,6 +998,16 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		/* the whole view: the kernel reads its start (the inverse, the rectangle, the eye) */
 		[ce setBytes:&view length:sizeof(view) atIndex:0];
 		[ce setBytes:&tv length:sizeof(tv) atIndex:1];
+
+		/* TASK246 slice 2: RT7's rejections into the trace's slot of the counts, under r_rt_stats 2 only */
+		{
+			const uint32_t on = rmb_rtt_count_on() ? 1u : 0u;
+
+			[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTDIR_COUNTS * sizeof(uint32_t) atIndex:2];
+			[ce setBytes:&on length:sizeof(on) atIndex:3];
+			slot_counted[slot] = on ? fno : 0;
+		}
+
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
 
 		/*

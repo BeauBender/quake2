@@ -28,7 +28,11 @@
  * light, and no lightmap; it writes the light the resolve reads, the
  * history's light with its count (RGBA16Float) and the history's key
  * (the distance from the eye's bits and the material id, RG32Uint). Every
- * pixel that is not a traced world pixel is copied bit for bit.
+ * pixel that is not a traced world pixel is copied bit for bit. TASK246
+ * slice 2: with count not 0 (r_rt_stats 2, rmb_rtt_count_on) the world
+ * pixels whose history was rejected are added to the trace's counts
+ * (rmb_rtdir.m's RMB_RTDIR_C_REJECTED), one atomic per SIMD group; a side
+ * channel that changes no output.
  *
  * =======================================================================
  */
@@ -60,6 +64,9 @@ struct rm_rtt_view
 	uint seq;
 };
 
+/* TASK246 slice 2: the word of the trace's counts that takes the rejected world pixels (rmb_rtdir.m's RMB_RTDIR_C_REJECTED) */
+#define RM_RTP_C_REJECTED 17
+
 /* the world position of a pixel's centre at its depth, as rm_rtdir_position */
 static float3
 rm_rtp_position(constant rm_rtp_dirview &v, uint2 px, float depth)
@@ -84,6 +91,8 @@ rm_rtp_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<uint, access::write> key_out [[texture(9)]],
 		constant rm_rtp_dirview &v [[buffer(0)]],
 		constant rm_rtt_view &t [[buffer(1)]],
+		device atomic_uint *counts [[buffer(2)]],
+		constant uint &count [[buffer(3)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = light_out.get_width(), hh = light_out.get_height();
@@ -122,5 +131,15 @@ rm_rtp_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		light_out.write(float4(p.out.r, p.out.g, p.out.b, p.out.a), px);
 		hist_out.write(float4(p.hist.r, p.hist.g, p.hist.b, p.hist.a), px);
 		key_out.write(uint4(as_type<uint>(dist), m, 0u, 0u), px);
+	}
+
+	if (count != 0u)
+	{
+		const uint c_rj = simd_sum((world && (rej != 0u)) ? 1u : 0u);
+
+		if (simd_is_first())
+		{
+			atomic_fetch_add_explicit(&counts[RM_RTP_C_REJECTED], c_rj, memory_order_relaxed);
+		}
 	}
 }

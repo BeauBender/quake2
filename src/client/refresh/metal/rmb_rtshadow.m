@@ -54,7 +54,7 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 #define RMB_RTS_GROUP 8         /* the kernel's threadgroup side */
-#define RMB_RTS_COUNTS 5        /* in range, traced, shadowed, rays, the upsample's fallbacks (rm_rtshadow.metal) */
+#define RMB_RTS_COUNTS 6        /* in range, traced, shadowed, rays, the upsample's fallbacks, RT7's rejected (rm_rtshadow.metal) */
 
 /* rm_rtshadow.metal's rm_rts_lo (TASK126 slice 4): the view's divisor, beside the view, which keeps its 128 bytes */
 typedef struct
@@ -89,6 +89,7 @@ static unsigned long slot_frame[RMB_FRAMES_IN_FLIGHT], slot_pixels[RMB_FRAMES_IN
 static unsigned slot_div[RMB_FRAMES_IN_FLIGHT];                 /* TASK126: the view's divisor */
 static unsigned long slot_tw[RMB_FRAMES_IN_FLIGHT], slot_th[RMB_FRAMES_IN_FLIGHT];  /* its traced size */
 static unsigned long slot_w[RMB_FRAMES_IN_FLIGHT], slot_h[RMB_FRAMES_IN_FLIGHT];    /* TASK126 slice 6: the drawn size */
+static int slot_counted[RMB_FRAMES_IN_FLIGHT];  /* TASK246 slice 2: the view's RT7 rejections were counted (r_rt_stats 2) */
 static rm_rts_stats_t done[RMB_FRAMES_IN_FLIGHT];
 static int ndone;
 
@@ -746,6 +747,7 @@ rmb_rts_slot_take(int slot, unsigned long fno, int timed, unsigned long w, unsig
 	slot_th[slot] = th;
 	slot_w[slot] = w;
 	slot_h[slot] = h;
+	slot_counted[slot] = 0;
 }
 
 static void
@@ -1028,6 +1030,9 @@ rmb_rts_read(void)
 		s->shadowed = c[2];
 		s->rays = c[3];
 		s->fallbacks = c[4];
+		s->counted = slot_counted[k];
+		s->rejected = slot_counted[k] ? c[5] : 0;
+		s->judged = slot_counted[k] ? slot_tw[k] * slot_th[k] : 0;
 		s->div = slot_div[k];
 		s->tw = slot_tw[k];
 		s->th = slot_th[k];
@@ -1080,7 +1085,7 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 	const NSUInteger w = depth.width, h = depth.height;
 	const int acc_set = tview_set;  /* RT7: this view accumulates, when everything it needs is at this size */
 	const int rs_want = stage_want; /* TASK61: the view asked for the render stage (rm_rtg_stage) */
-	int slot, timed, acc, lo;
+	int slot, timed, acc, lo, count = 0;
 
 	traced = 0;
 	tview_set = 0;
@@ -1252,6 +1257,15 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 			}
 
 			scale_reset |= (tv.reset & RM_RTT_RESET_SCALE) != 0;
+
+			/* TASK246 slice 2: RT7's rejections into the slot's counts (bound at 6), under r_rt_stats 2 only */
+			{
+				const uint32_t on = rmb_rtt_count_on() ? 1u : 0u;
+
+				[ce setBytes:&on length:sizeof(on) atIndex:14];
+				count = (int)on;
+			}
+
 			[ce setTexture:t_rec[hist_cur] atIndex:7];
 			[ce setTexture:t_vis[hist_cur] atIndex:8];
 			[ce setTexture:t_rec[1 - hist_cur] atIndex:9];
@@ -1299,6 +1313,7 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 		slot_th[slot] = lo ? (unsigned long)t_out_lo.height : (unsigned long)h;
 		slot_w[slot] = (unsigned long)w;
 		slot_h[slot] = (unsigned long)h;
+		slot_counted[slot] = count;
 		[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 			(void)b;
 			atomic_store(&slot_done[slot], fno);

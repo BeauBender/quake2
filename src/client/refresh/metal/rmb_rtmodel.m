@@ -64,6 +64,7 @@ static atomic_ulong slot_done[RMB_FRAMES_IN_FLIGHT];
 static int slot_pending[RMB_FRAMES_IN_FLIGHT];
 static int slot_timed[RMB_FRAMES_IN_FLIGHT];
 static int slot_acc[RMB_FRAMES_IN_FLIGHT];      /* slice 4: the slot's frame accumulated its model pixels */
+static int slot_counted[RMB_FRAMES_IN_FLIGHT];  /* TASK246 slice 2: and r_rt_stats 2 asked for RT7's rejections (kept is always counted) */
 static unsigned long slot_frame[RMB_FRAMES_IN_FLIGHT];
 static rm_rtm_stats_t done[RMB_FRAMES_IN_FLIGHT];
 static int ndone;
@@ -164,6 +165,7 @@ rmb_rtmodel_open(char *err, unsigned long errlen)
 		slot_pending[i] = 0;
 		slot_frame[i] = 0;
 		slot_acc[i] = 0;
+		slot_counted[i] = 0;
 	}
 
 	ndone = 0;
@@ -236,6 +238,7 @@ rmb_rtmodel_read(void)
 		s->open = c[2];
 		s->accumulated = slot_acc[k];
 		s->kept = slot_acc[k] ? c[3] : 0;
+		s->counted = slot_acc[k] && slot_counted[k];
 		s->ms = -1;
 
 		if (slot_timed[k] && samples)
@@ -437,6 +440,7 @@ rmb_rtmodel_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> ma
 		slot_pending[slot] = 1;
 		slot_timed[slot] = timed;
 		slot_acc[slot] = acc;
+		slot_counted[slot] = rmb_rtt_count_on();
 		slot_frame[slot] = fno;
 		[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 			(void)b;

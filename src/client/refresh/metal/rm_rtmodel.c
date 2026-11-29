@@ -249,6 +249,20 @@ rm_rtm_stats_format(const rm_rtm_stats_t *s, char *buf, int len)
 		n = (k < 0) ? k : n + k;
 	}
 
+	/*
+	 * TASK246 slice 2: under r_rt_stats 2, the accumulated model pixels whose
+	 * history RT7 rejected: every one that did not keep it (rm_rtm_temporal
+	 * judges each model pixel), and their share of the model pixels
+	 */
+	if ((n >= 0) && (n < len) && s->accumulated && s->counted)
+	{
+		const unsigned long r = (s->pixels > s->kept) ? s->pixels - s->kept : 0;
+		const int k = s->pixels ? snprintf(buf + n, (size_t)(len - n), ", rejected %lu of %lu (%.3f %%)", r, s->pixels,
+				100.0 * (double)r / (double)s->pixels) : snprintf(buf + n, (size_t)(len - n), ", rejected 0 of 0");
+
+		n = (k < 0) ? k : n + k;
+	}
+
 	if ((n < 0) || (n >= len))
 	{
 		buf[0] = '\0';

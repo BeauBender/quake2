@@ -217,6 +217,16 @@ test_alpha(void)
 	}
 
 	CHECK(sizeof(rm_rtt_view_t) == 16);
+
+	/* TASK246 slice 2: RT7's rejections are counted at r_rt_stats 2 and above (the per-frame level) only */
+	CHECK(rm_rtt_count(0.0f) == 0);
+	CHECK(rm_rtt_count(1.0f) == 0);
+	CHECK(rm_rtt_count(1.99f) == 0);
+	CHECK(rm_rtt_count(2.0f) == 1);
+	CHECK(rm_rtt_count(3.0f) == 1);
+	CHECK(rm_rtt_count(-2.0f) == 0);
+	CHECK(rm_rtt_count(NAN) == 0);
+	CHECK(rm_rtt_count(INFINITY) == 0);
 }
 
 static rm_rtt_key_t
