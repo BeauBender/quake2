@@ -828,6 +828,79 @@ test_retro_math(void)
 	CHECK(MTL_RETRO_CURVES == 3);
 }
 
+/* TASK201: the one-pass reference, the byte's channel quantized at (x, y) with its own rank */
+static unsigned
+retro_q(const unsigned char *img, int w, unsigned x, unsigned y, unsigned bits)
+{
+	return mtl_retro_quant(img[y * (unsigned)w + x], bits, mtl_retro_bayer(x, y));
+}
+
+/*
+ * TASK201: the filter's two passes (rm_fragment_retro_quant, then
+ * rm_fragment_retro_box) against TASK184's one pass, which quantized the
+ * pixel and its right, lower and diagonal neighbours (clamped to the
+ * rectangle) for every output pixel. The quantize pass stores each level's
+ * byte as a 0 to 1 value in a target of the frame's format and the box
+ * pass reads it back with mtl_retro_byte: every byte survives that round
+ * trip, so the two give the same bytes over a rectangle of a test image.
+ */
+static void
+test_retro_two_pass(void)
+{
+	enum { W = 37, H = 23, X0 = 3, Y0 = 2, RW = 29, RH = 17 };
+	static unsigned char img[W * H], plane[W * H];
+	unsigned x, y, k, bits, seed = 12345u;
+	int bytes = 1, same = 1;
+
+	/* each byte through the scratch target, as the GPU writes (round to nearest) and reads (k / 255) a unorm8 channel */
+	for (k = 0; k < 256; k++)
+	{
+		float stored = (float)(unsigned)((float)k / 255.0f * 255.0f + 0.5f) / 255.0f;
+
+		bytes &= mtl_retro_byte((float)k / 255.0f) == k;
+		bytes &= mtl_retro_byte(stored) == k;
+	}
+
+	CHECK(bytes);
+	CHECK(mtl_retro_byte(-0.5f) == 0 && mtl_retro_byte(1.5f) == 255);
+
+	for (k = 0; k < W * H; k++)
+	{
+		seed = seed * 1103515245u + 12345u;
+		img[k] = (unsigned char)(seed >> 16);
+	}
+
+	for (bits = 5; bits <= 6; bits++)
+	{
+		/* the quantize pass: each pixel of the rectangle once */
+		for (y = Y0; y < Y0 + RH; y++)
+		{
+			for (x = X0; x < X0 + RW; x++)
+			{
+				plane[y * W + x] = (unsigned char)mtl_retro_byte((float)retro_q(img, W, x, y, bits) / 255.0f);
+			}
+		}
+
+		/* the box pass from the plane against the one pass's four quantizes */
+		for (y = Y0; y < Y0 + RH; y++)
+		{
+			for (x = X0; x < X0 + RW; x++)
+			{
+				const unsigned hx = X0 + RW - 1, hy = Y0 + RH - 1;
+				const unsigned nx = (x + 1 > hx) ? hx : x + 1, ny = (y + 1 > hy) ? hy : y + 1;
+				const unsigned one = mtl_retro_box(retro_q(img, W, x, y, bits), retro_q(img, W, nx, y, bits),
+						retro_q(img, W, x, ny, bits), retro_q(img, W, nx, ny, bits));
+				const unsigned two = mtl_retro_box(plane[y * W + x], plane[y * W + nx], plane[ny * W + x],
+						plane[ny * W + nx]);
+
+				same &= one == two;
+			}
+		}
+	}
+
+	CHECK(same);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -845,6 +918,7 @@ main(int argc, char **argv)
 	test_ab_overlay();
 	test_effect_overlaid();
 	test_retro_math();
+	test_retro_two_pass();
 
 	test_decide();
 	test_traces();
