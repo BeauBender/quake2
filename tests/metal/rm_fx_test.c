@@ -906,6 +906,32 @@ test_denoiser(void)
 	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, 0) == 0);
 }
 
+/* TASK113 slice 2: the world view's mode with a ray-traced effect wanted (denoised as itself) and without (as temporal) */
+static void
+test_view_mode(void)
+{
+	char buf[256];
+
+	CHECK(rm_fx_view_mode(0, RM_FX_HAS_ALL, 0) == RM_FX_OFF);
+	CHECK(rm_fx_view_mode(0, RM_FX_HAS_ALL, 1) == RM_FX_OFF);
+	CHECK(rm_fx_view_mode(1, RM_FX_HAS_ALL, 0) == RM_FX_SPATIAL);
+	CHECK(rm_fx_view_mode(1, RM_FX_HAS_ALL, 1) == RM_FX_SPATIAL);
+	CHECK(rm_fx_view_mode(2, RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(2, RM_FX_HAS_ALL, 1) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(3, RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(3, RM_FX_HAS_ALL, 1) == RM_FX_DENOISED);
+	CHECK(rm_fx_view_mode(9, RM_FX_HAS_ALL, 1) == RM_FX_DENOISED);
+
+	/* a device without the denoised scaler never runs it, with an effect or not */
+	CHECK(rm_fx_view_mode(3, VM_HAS, 1) == RM_FX_SPATIAL);
+	CHECK(rm_fx_view_mode(3, RM_FX_HAS(RM_FX_SPATIAL) | RM_FX_HAS(RM_FX_TEMPORAL), 1) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(3, RM_FX_HAS(RM_FX_OFF), 1) == RM_FX_OFF);
+
+	/* the stats line names the denoised scaler when it runs */
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_DENOISED, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "the scaler runs as temporal denoised") != NULL);
+}
+
 int
 main(void)
 {
@@ -930,6 +956,7 @@ main(void)
 	test_refusal();
 	test_format();
 	test_denoiser();
+	test_view_mode();
 
 	printf("rm_fx_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

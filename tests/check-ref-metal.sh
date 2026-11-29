@@ -905,11 +905,12 @@ fi
 # Scratch mutants of rm_metalfx.c the test must fail (TASK109 slice 2): the effect reason dropped; its
 # comparison inverted (an effect turned off resets, one turned on does not); the reset line's two
 # fields swapped (the scaler's reasons named as RT7's and the other way); TASK113 adds four for
-# r_rt_denoiser. Each must compile and fail, and all seven must be refused.
+# r_rt_denoiser and TASK113 slice 2 three for the mode choice of rm_fx_view_mode (the effect
+# dropped, inverted, and the denoised scaler run with no effect). Each must compile and fail, and all ten must be refused.
 fx_mutants=0
 if [ -n "$fx" ]; then
 	mkdir "${tmp:?}/fxr"
-	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted; do
+	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted vmeffectdrop vmeffectinvert vmrunalways; do
 		case $fxr in
 			effectdrop) sed 's/return RM_FX_RESET_EFFECT;/return 0;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			effectinvert) sed 's/if (last->valid \&\& !last->rt \&\& rt)/if (last->valid \&\& last->rt \&\& !rt)/' \
@@ -921,6 +922,9 @@ if [ -n "$fx" ]; then
 			dnnonfinite) sed '/^rm_dn_of(/,/^}/s/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnfallbackdrop) sed 's/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)))/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)) \&\& !has)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnoverlay) sed 's/return (dn == RM_DN_BILATERAL) ? v : 0.0f;/return (dn != RM_DN_OFF) ? v : 0.0f;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			vmeffectdrop) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), 0, has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			vmeffectinvert) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), !rt_effect, has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			vmrunalways) sed 's/if ((m == RM_FX_DENOISED) \&\& !rt_effect)/if (m == RM_FX_DENOISED)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnwanted) sed 's/return ((dn == RM_DN_METALFX) \&\& wanted) ? /return ((dn == RM_DN_METALFX) \&\& (wanted || (dn == RM_DN_METALFX))) ? /' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 		esac
 		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c"; then
@@ -936,7 +940,7 @@ if [ -n "$fx" ]; then
 			fx_mutants=$((fx_mutants + 1))
 		fi
 	done
-	[ "$fx_mutants" -eq 7 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 7 MetalFX mutants"
+	[ "$fx_mutants" -eq 10 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 10 MetalFX mutants"
 fi
 seg 9 "; MetalFX ${fx:-host test}, $fx_mutants reset mutants refused"
 
@@ -1003,7 +1007,7 @@ if [ -n "$fxg" ]; then
 		cp "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c"
 		cp "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c"
 		case $fgm in
-			forceon) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), 0, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v) | RM_FX_TEMPORAL, has), 0, has);/' \
+			forceon) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v) | RM_FX_TEMPORAL, has), rt_effect, has);/' \
 				"$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
 			fallbackdrop) sed 's/if (has & RM_FX_HAS(m))/if (has || 1)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxg/rm_metalfx.c" ;;
 			rtpclampdrop) sed 's/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal || show))/if ((mode == RM_PRES_RTPRIMARY) \&\& (!temporal \&\& show))/' \
