@@ -45,6 +45,29 @@ typedef mtl_rtt_view_t rm_rtt_view_t;
  */
 float rm_rtt_alpha(float v);
 
+/*
+ * TASK110 slice 3a: RT7's converged reference (r_rt_temporal_reference,
+ * the image-quality program's, design section 2). rm_rtt_reference is 1
+ * for ref a finite value above 0. Then, where r_rt_temporal v
+ * accumulates (rm_rtt_alpha(v) above 0), the history's weight is
+ * RM_RTT_ALPHA_REF (rm_rtt_alpha_ref), which mtl_rtt_blend's cap of
+ * hcount / (hcount + 1) makes the plain mean of the history's samples (up
+ * to MTL_RTT_COUNT_MAX of them), and no denoiser runs (rm_rtt_denoise 0).
+ * Otherwise alpha is rm_rtt_alpha(v): 0 stays off.
+ */
+#define RM_RTT_ALPHA_REF 1.0f
+int rm_rtt_reference(float ref);
+float rm_rtt_alpha_ref(float v, float ref);
+int rm_rtt_denoise(float ref);
+
+/*
+ * The back end's switch of every RT7 denoiser (rmb_rtao.m): the AO's and
+ * the sun's 5 x 5 filter, RT-primary's and the water reflections' blur. On
+ * (1) until a world view sets it from rm_rtt_denoise (RM_RTT_BeginView).
+ */
+void rmb_rtt_set_denoise(int on);
+int rmb_rtt_denoise_on(void);
+
 /* the client's teleport distance, the scaler's cut (RM_FX_CUT_DIST, rm_metalfx.h): 256 units on an axis */
 #define RM_RTT_CUT_DIST 256.0f
 
@@ -102,6 +125,9 @@ void rm_rtt_frame_end(rm_rtt_state_t *st);
  * reasons and move as rm_rtt_step gave them.
  */
 rm_rtt_view_t rm_rtt_view(float alpha, unsigned reasons, float move);
+
+/* the same with r_rt_temporal v and r_rt_temporal_reference ref: rm_rtt_alpha_ref's weight */
+rm_rtt_view_t rm_rtt_view_ref(float v, float ref, unsigned reasons, float move);
 
 /*
  * One effect's history (TASK59 slice 1b): the shadows', the sun's and the
