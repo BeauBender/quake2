@@ -33,6 +33,7 @@
 #include "../../client/menu/header/qmenu.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
+#include "header/optsearch.h"
 
 extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
@@ -1261,6 +1262,325 @@ OpenTuning(void *unused)
 	M_PushMenu(&s_tune_menu);
 }
 
+/*
+ * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md,
+ * vidrules.h's vidopt_t), reached from the ray-tracing screen. It drives
+ * the commands of optimize.c and rtpreset.c, and writes only optimize_rank
+ * and optimize_target: the player's own settings (A) stay as they are
+ * until accept, which is rt_preset load of the result. Every item shown,
+ * greyed with its reason where it does not apply.
+ */
+_Static_assert(VIDOPT_NPRI == OPT_NPRI, "the screen's priorities are optsearch.h's");
+_Static_assert(VIDOPT_RESOLUTION == OPT_RESOLUTION && VIDOPT_RT == OPT_RT && VIDOPT_HDR == OPT_HDR &&
+	VIDOPT_UPSCALE == OPT_UPSCALE && VIDOPT_DENOISE == OPT_DENOISE && VIDOPT_PRESENTATION == OPT_PRESENTATION,
+	"the screen's priorities are numbered as optsearch.h's");
+
+static menuframework_s s_opt_menu;
+static menuaction_s s_rt_opt_action;   /* the entry on the ray-tracing screen */
+static menulist_s s_opt_pri[VIDOPT_NPRI];
+static menufield_s s_opt_target, s_opt_name;
+static menuaction_s s_opt_run, s_opt_cancel, s_opt_review, s_opt_flip, s_opt_save, s_opt_accept;
+static char s_opt_run_text[48], s_opt_hdr_why[64], s_opt_target_err[64], s_opt_name_err[64];
+static char s_opt_note[96];   /* what the last save said */
+static int s_opt_armed;   /* run was selected once: the warning is shown, the next select runs */
+static const char *const s_opt_places[VIDOPT_NPRI + 2] = { "1st", "2nd", "3rd", "4th", "5th", "6th", "off", NULL };
+
+/* the ranked priorities of optimize_rank, the default order where it does not parse */
+static void
+OptReadRank(int rank[VIDOPT_NPRI], int *n)
+{
+	char err[64];
+
+	if (!OptSearch_ParseRank(Cvar_VariableString("optimize_rank"), rank, n, err, sizeof(err)))
+	{
+		for (int i = 0; i < VIDOPT_NPRI; i++)
+		{
+			rank[i] = (i == 0) ? OPT_RT : (i == 1) ? OPT_RESOLUTION : i;
+		}
+		*n = VIDOPT_NPRI;
+	}
+}
+
+static void
+OptWriteRank(const int rank[VIDOPT_NPRI], int n)
+{
+	char text[128] = "";
+
+	for (int i = 0; i < n; i++)
+	{
+		Q_strlcpy(text + strlen(text), OptSearch_Word(rank[i]), (int)sizeof(text) - (int)strlen(text));
+		if (i + 1 < n)
+		{
+			Q_strlcpy(text + strlen(text), " ", (int)sizeof(text) - (int)strlen(text));
+		}
+	}
+	Cvar_Set("optimize_rank", text);
+}
+
+static void
+OptMenu_Values(void)
+{
+	int rank[VIDOPT_NPRI], n;
+
+	OptReadRank(rank, &n);
+	for (int p = 0; p < VIDOPT_NPRI; p++)
+	{
+		s_opt_pri[p].curvalue = VIDOPT_NPRI;
+		for (int i = 0; i < n; i++)
+		{
+			if (rank[i] == p)
+			{
+				s_opt_pri[p].curvalue = i;
+			}
+		}
+	}
+}
+
+/* B holds a preset: what a run leaves, and what review, flip, save and accept act on */
+static int
+OptResult(char *name, size_t len)
+{
+	rtpreset_state_t st;
+
+	RTPreset_GetState(&st);
+	if (name)
+	{
+		Q_strlcpy(name, st.bname, (int)len);
+	}
+	return st.bname[0] != '\0';
+}
+
+static void
+OptMenu_Rules(void)
+{
+	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
+	const vidrule_t hdr = HdrRule(VIDHDR_ITEM_ON, s_built_renderer, s_opt_hdr_why, sizeof(s_opt_hdr_why));
+	const vidrule_t pres = VidRules_PresentationMode(
+		VidRules_PresentationIndex(Cvar_VariableValue("r_presentation")), s_built_renderer, avail);
+	const char *nameerr = VidRules_PresetNameError(s_opt_name.buffer);
+	float ms;
+	vidopt_in_t in;
+	const vidopt_t items[VIDOPT_COUNT] = { VIDOPT_RESOLUTION, VIDOPT_RT, VIDOPT_HDR, VIDOPT_UPSCALE,
+		VIDOPT_DENOISE, VIDOPT_PRESENTATION, VIDOPT_TARGET, VIDOPT_NAME, VIDOPT_RUN, VIDOPT_CANCEL,
+		VIDOPT_REVIEW, VIDOPT_FLIP, VIDOPT_SAVE, VIDOPT_ACCEPT };
+	menucommon_s *const gen[VIDOPT_COUNT] = { &s_opt_pri[0].generic, &s_opt_pri[1].generic,
+		&s_opt_pri[2].generic, &s_opt_pri[3].generic, &s_opt_pri[4].generic, &s_opt_pri[5].generic,
+		&s_opt_target.generic, &s_opt_name.generic, &s_opt_run.generic, &s_opt_cancel.generic,
+		&s_opt_review.generic, &s_opt_flip.generic, &s_opt_save.generic, &s_opt_accept.generic };
+
+	memset(&in, 0, sizeof(in));
+	in.rt_available = avail;
+	in.modemask = VidRules_ModeMask(Cvar_VariableValue("r_metalfx_modes"));
+	in.hdr_why = hdr.enabled ? NULL : hdr.text;
+	in.pres_why = pres.enabled ? NULL : pres.text;
+	if (!OptSearch_ParseTarget(s_opt_target.buffer, &ms))
+	{
+		snprintf(s_opt_target_err, sizeof(s_opt_target_err), "the target is a frame rate (60) or a frame time (12ms)");
+		in.target_err = s_opt_target_err;
+	}
+	if (nameerr)
+	{
+		snprintf(s_opt_name_err, sizeof(s_opt_name_err), "%s", nameerr);
+		in.name_err = s_opt_name_err;
+	}
+	in.running = (Cvar_VariableValue("optimize_state") != 0);
+	in.have_result = OptResult(NULL, 0);
+
+	for (int i = 0; i < VIDOPT_COUNT; i++)
+	{
+		RTSetRule(gen[i], VidRules_Optimize(items[i], s_built_renderer, &in));
+	}
+
+	/* the warning, before anything is run: the benchmark ends the current game */
+	if (s_opt_armed && !(s_opt_run.generic.flags & QMF_GRAYED))
+	{
+		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run: ends the game");
+		s_opt_run.generic.statusbar = "the benchmark ENDS the current game: select run again to start, Esc to stay";
+	}
+	else
+	{
+		s_opt_armed = 0;
+		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run");
+	}
+
+	Menu_SetStatusBar(&s_opt_menu, s_opt_note[0] ? s_opt_note : "A is unchanged until accept");
+}
+
+static void
+OptRankChanged(void *self)
+{
+	const menulist_s *l = (const menulist_s *)self;
+	int rank[VIDOPT_NPRI], n;
+
+	OptReadRank(rank, &n);
+	if (VidRules_OptimizeMove(rank, &n, l->generic.localdata[0], l->curvalue))
+	{
+		OptWriteRank(rank, n);
+	}
+	OptMenu_Values();
+	OptMenu_Rules();
+}
+
+static void
+OptRun(void *unused)
+{
+	char cmd[96];
+	float ms;
+
+	if ((s_opt_run.generic.flags & QMF_GRAYED) || !OptSearch_ParseTarget(s_opt_target.buffer, &ms) ||
+		VidRules_PresetNameError(s_opt_name.buffer))
+	{
+		return;
+	}
+	if (!s_opt_armed)
+	{
+		/* told first: nothing runs on this select */
+		s_opt_armed = 1;
+		OptMenu_Rules();
+		return;
+	}
+	s_opt_armed = 0;
+	Cvar_Set("optimize_target", s_opt_target.buffer);
+	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
+	Cbuf_AddText(cmd);
+	M_ForceMenuOff();
+}
+
+static void OptCancel(void *unused) { if (!(s_opt_cancel.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize cancel\n"); } }
+static void OptReview(void *unused) { if (!(s_opt_review.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize report\n"); } }
+static void OptFlip(void *unused) { if (!(s_opt_flip.generic.flags & QMF_GRAYED)) { Cbuf_AddText("rt_ab\n"); } }
+
+/* the result, B, saved under the name in the field: the rows of B as they are, written to no setting */
+static void
+OptSave(void *unused)
+{
+	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
+	rtpreset_state_t st;
+	int n = 0;
+
+	if ((s_opt_save.generic.flags & QMF_GRAYED) || VidRules_PresetNameError(s_opt_name.buffer))
+	{
+		return;
+	}
+	RTPreset_GetState(&st);
+	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
+	{
+		names[n] = VidRules_PresetCvar(i, NULL);
+		vals[n++] = st.bvals[i];
+	}
+	snprintf(s_opt_note, sizeof(s_opt_note), RTPreset_SaveSet(s_opt_name.buffer, names, vals, n) ?
+		"saved the result as %s" : "the result was not saved", s_opt_name.buffer);
+}
+
+/* accept: the player's own rt_preset load of the result; nothing before it writes a setting */
+static void
+OptAccept(void *unused)
+{
+	char name[VIDPRESET_MAXNAME + 1], cmd[96];
+
+	if ((s_opt_accept.generic.flags & QMF_GRAYED) || !OptResult(name, sizeof(name)) || VidRules_PresetNameError(name))
+	{
+		return;
+	}
+	Com_sprintf(cmd, sizeof(cmd), "rt_preset load %s\n", name);
+	Cbuf_AddText(cmd);
+}
+
+static void
+OptDraw(menuframework_s *m)
+{
+	/* the cursor off run takes the warning back */
+	if (s_opt_armed && Menu_ItemAtCursor(m) != (void *)&s_opt_run)
+	{
+		s_opt_armed = 0;
+	}
+	OptMenu_Values();
+	OptMenu_Rules();
+	Default_MenuDraw(m);
+}
+
+static void
+OptAddAction(menuaction_s *a, const char *name, int y, void (*fn)(void *))
+{
+	memset(a, 0, sizeof(*a));
+	a->generic.type = MTYPE_ACTION;
+	a->generic.name = name;
+	a->generic.x = 0;
+	a->generic.y = y;
+	a->generic.callback = fn;
+	Menu_AddItem(&s_opt_menu, (void *)a);
+}
+
+static void
+OptAddField(menufield_s *f, const char *label, const char *text, int len, int y)
+{
+	memset(f, 0, sizeof(*f));
+	f->generic.type = MTYPE_FIELD;
+	f->generic.name = label;
+	f->generic.flags = QMF_LEFT_JUSTIFY;
+	f->generic.x = 0;
+	f->generic.y = y;
+	Field_InitState(f, text, len, 16);
+	Menu_AddItem(&s_opt_menu, (void *)f);
+}
+
+static void
+OptMenu_Init(void)
+{
+	int y = 0;
+
+	memset(&s_opt_menu, 0, sizeof(s_opt_menu));
+	s_opt_menu.banner = "m_banner_video";
+	s_opt_menu.keepview = 1;
+	s_opt_armed = 0;
+	s_opt_note[0] = '\0';
+
+	/* registered as optimize.c does: saved with the configuration */
+	Cvar_Get("optimize_rank", "rt resolution hdr upscale denoise presentation", CVAR_ARCHIVE);
+	Cvar_Get("optimize_target", "60", CVAR_ARCHIVE);
+	Cvar_Get("optimize_state", "0", CVAR_NOSET);
+
+	for (int p = 0; p < VIDOPT_NPRI; p++)
+	{
+		menulist_s *l = &s_opt_pri[p];
+
+		memset(l, 0, sizeof(*l));
+		l->generic.type = MTYPE_SPINCONTROL;
+		l->generic.name = VidRules_OptimizeLabel(p);
+		l->generic.x = 0;
+		l->generic.y = (y += 10);
+		l->generic.localdata[0] = p;
+		l->generic.callback = OptRankChanged;
+		l->itemnames = s_opt_places;
+		Menu_AddItem(&s_opt_menu, (void *)l);
+	}
+
+	OptAddField(&s_opt_target, VidRules_OptimizeLabel(VIDOPT_TARGET), Cvar_VariableString("optimize_target"), 12,
+		(y += 20));
+	OptAddField(&s_opt_name, VidRules_OptimizeLabel(VIDOPT_NAME), "optimized", VIDPRESET_MAXNAME, (y += 10));
+	OptAddAction(&s_opt_run, s_opt_run_text, (y += 20), OptRun);
+	OptAddAction(&s_opt_cancel, VidRules_OptimizeLabel(VIDOPT_CANCEL), (y += 10), OptCancel);
+	OptAddAction(&s_opt_review, VidRules_OptimizeLabel(VIDOPT_REVIEW), (y += 20), OptReview);
+	OptAddAction(&s_opt_flip, VidRules_OptimizeLabel(VIDOPT_FLIP), (y += 10), OptFlip);
+	OptAddAction(&s_opt_save, VidRules_OptimizeLabel(VIDOPT_SAVE), (y += 10), OptSave);
+	OptAddAction(&s_opt_accept, VidRules_OptimizeLabel(VIDOPT_ACCEPT), (y += 10), OptAccept);
+
+	OptMenu_Values();
+	OptMenu_Rules();
+	Menu_Center(&s_opt_menu);
+	s_opt_menu.x = (int)(viddef.width * 0.30f);
+}
+
+static void
+OpenOptimizer(void *unused)
+{
+	OptMenu_Init();
+	s_opt_menu.draw = OptDraw;
+	s_opt_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_opt_menu);
+}
+
 /* each row's greying, from the cvars as they are now */
 static void
 RTMenu_Rules(void)
@@ -1443,6 +1763,16 @@ RTMenu_Init(void)
 	s_rt_tune_action.generic.y = (y += 10);
 	s_rt_tune_action.generic.callback = OpenTuning;
 	Menu_AddItem(&s_rt_menu, (void *)&s_rt_tune_action);
+
+	/* TASK204: the settings optimizer's screen; every item of it is shown, greyed where it does not apply */
+	memset(&s_rt_opt_action, 0, sizeof(s_rt_opt_action));
+	s_rt_opt_action.generic.type = MTYPE_ACTION;
+	s_rt_opt_action.generic.name = "optimizer...";
+	s_rt_opt_action.generic.x = 0;
+	s_rt_opt_action.generic.y = (y += 10);
+	s_rt_opt_action.generic.callback = OpenOptimizer;
+	s_rt_opt_action.generic.statusbar = "ranks what to give up for a target; nothing is applied without accept";
+	Menu_AddItem(&s_rt_menu, (void *)&s_rt_opt_action);
 
 	RTMenu_Values();
 	RTMenu_Rules();
