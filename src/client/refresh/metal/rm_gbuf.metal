@@ -459,3 +459,35 @@ rm_fragment_show_gbuf(rm_fs_varying in [[stage_in]],
 			return float4(light.read(px).rgb, 1.0f);
 	}
 }
+
+/*
+ * TASK113 slice 2: the inputs of MTLFXTemporalDenoisedScaler that the
+ * G-buffer holds in other forms, one thread to a pixel at the render size:
+ * the normal as a unit vector (rgb10a2's 0 to 1 back to -1 to 1; a pixel
+ * with no normal, alpha 0, faces +z), the diffuse albedo (the albedo
+ * attachment's texel), the roughness (1: the world, the alias models and
+ * the water are diffuse surfaces) and the specular albedo (0: no specular
+ * term). The decode is mtl_gb_unnormal's (common/mtl_gbuf_math.h).
+ */
+kernel void
+rm_fx_dn_inputs(texture2d<float, access::read> nrm [[texture(0)]],
+		texture2d<float, access::read> alb [[texture(1)]],
+		texture2d<float, access::write> o_nrm [[texture(2)]],
+		texture2d<float, access::write> o_alb [[texture(3)]],
+		texture2d<float, access::write> o_rough [[texture(4)]],
+		texture2d<float, access::write> o_spec [[texture(5)]],
+		uint2 gid [[thread_position_in_grid]])
+{
+	if ((gid.x >= o_nrm.get_width()) || (gid.y >= o_nrm.get_height()))
+	{
+		return;
+	}
+
+	const float4 n = nrm.read(gid);
+	const mtl_rgba_t u = mtl_gb_unnormal(n.r, n.g, n.b, n.a);
+
+	o_nrm.write(float4(u.r, u.g, u.b, 0.0f), gid);
+	o_alb.write(float4(alb.read(gid).rgb, 1.0f), gid);
+	o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+	o_spec.write(float4(0.0f), gid);
+}

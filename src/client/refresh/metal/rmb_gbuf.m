@@ -868,6 +868,7 @@ void
 rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 {
 	id<MTLTexture> color = rmb_frame_color();
+	int upscaled;
 
 	/* the effects' view ended (RT6: the next forward pass's translucent draws are stock), on every path out (a pass that failed to open too) */
 	rm_rtfx_view_end();
@@ -922,7 +923,11 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 	}
 
 	/* the seam of the G-buffer contract: a prepared MetalFX scaler (TASK111) writes the frame's rectangle */
-	if (rmb_fx_upscale(t_rcolor, t_depth, t_motion, color))
+	rmb_fx_set_gbuffer(t_normal, t_albedo);   /* TASK113: the denoised scaler's normals and diffuse albedo */
+	upscaled = rmb_fx_upscale(t_rcolor, t_depth, t_motion, color);
+	rmb_fx_set_gbuffer(nil, nil);
+
+	if (upscaled)
 	{
 		rmb_counts.draws++;
 		return;

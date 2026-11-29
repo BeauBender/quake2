@@ -387,6 +387,15 @@ void rmb_fx_set_timing(int on);
 /* the GPU time of the last timed scaler pass in ms, below 0 when none completed */
 double rmb_fx_gpu_ms(void);
 
+/*
+ * TASK113 slice 2: the view's camera for the denoised scaler, set by
+ * RM_GB_Begin each world view: world is the modelview (rm_view_matrix) and
+ * proj the unjittered projection (GL's 16 floats, column-major, clip z in
+ * -1 to 1). The scaler's matrices are made from them (world to view; view to
+ * clip with z in 0 to 1, as the depth attachment holds it).
+ */
+void rmb_fx_set_camera(const float *world, const float *proj);
+
 /* frees every MetalFX object (rmb_encode_release, a mode turned off) */
 void rmb_fx_release(void);
 
@@ -398,6 +407,14 @@ void rmb_fx_release(void);
  * prepared or it could not run: the caller stretches as before.
  */
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame);
+
+/*
+ * TASK113 slice 2: the G-buffer's normal (rgb10a2, 0 to 1 for -1 to 1,
+ * alpha 0 where none was written) and albedo (rgba8) of the view being
+ * ended, read by the denoised scaler only. Set before rmb_fx_upscale; nil
+ * on a path without a G-buffer, where the denoised scaler does not run.
+ */
+void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo);
 #endif
 
 #endif

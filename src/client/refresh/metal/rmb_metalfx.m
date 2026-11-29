@@ -66,10 +66,21 @@ extern id<MTLCommandQueue> rmb_queue;
 #define RMB_FX_COLOR MTLPixelFormatBGRA8Unorm
 #define RMB_FX_DEPTH MTLPixelFormatDepth32Float
 #define RMB_FX_MOTION MTLPixelFormatRG16Float
+/* TASK113 slice 2: the denoised scaler's normal, diffuse and specular albedo and roughness, made from the G-buffer's each view */
+#define RMB_FX_DN_RGBA MTLPixelFormatRGBA16Float
+#define RMB_FX_DN_ROUGH MTLPixelFormatR16Float
 
 static id<MTLFXSpatialScaler> fx_spatial;
 static id<MTLFXTemporalScaler> fx_temporal;
+static id<MTLFXTemporalDenoisedScaler> fx_denoised;
 static id<MTLTexture> fx_out;       /* the output, the world view's rectangle */
+/* the denoised scaler's inputs at the render size, written by rm_fx_dn_inputs (rm_gbuf.metal) before each encode */
+static id<MTLTexture> fx_dn_normal, fx_dn_albedo, fx_dn_rough, fx_dn_spec;
+static id<MTLComputePipelineState> fx_dn_pipe;
+static int fx_dn_pipe_bad;          /* the kernel could not be made: not tried again until rmb_fx_release */
+static float fx_world[16], fx_proj[16];   /* the view's modelview and unjittered projection (rmb_fx_set_camera) */
+static int fx_cam;
+static id<MTLTexture> fx_gb_normal, fx_gb_albedo;   /* the view's G-buffer (rmb_fx_set_gbuffer), dropped after the encode */
 static int fx_mode;                 /* the mode of the scaler made, 0 for none */
 static MTLPixelFormat fx_fmt;       /* its colour and output format, the view's and the frame's (rmb_fx_color) */
 static MTLPixelFormat fx_asked_fmt; /* the format of the last rmb_fx_prepare: a change forgets the refusals */
@@ -186,6 +197,43 @@ rmb_fx_note(int *mode, rm_fx_size_t *s)
 	return note;
 }
 
+/* the denoised scaler's four input targets */
+static void
+rmb_fx_dn_free(void)
+{
+	__strong id<MTLTexture> *slots[4] = { &fx_dn_normal, &fx_dn_albedo, &fx_dn_rough, &fx_dn_spec };
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		if (*slots[i])
+		{
+			*slots[i] = nil;
+			rmb_ledger_note(RM_OBJ_FX, 0);
+		}
+	}
+}
+
+/* a render-size input target of the denoised scaler: private, with the usage the scaler asks and the kernel's write */
+static id<MTLTexture>
+rmb_fx_dn_tex(MTLPixelFormat f, MTLTextureUsage usage, const rm_fx_size_t *s)
+{
+	MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f
+			width:(NSUInteger)s->iw height:(NSUInteger)s->ih mipmapped:NO];
+	id<MTLTexture> tex;
+
+	t.storageMode = MTLStorageModePrivate;
+	t.usage = usage | MTLTextureUsageShaderWrite;
+	tex = [rmb_device newTextureWithDescriptor:t];
+
+	if (tex)
+	{
+		rmb_ledger_note(RM_OBJ_FX, 1);
+	}
+
+	return tex;
+}
+
 /* frees the scaler and its output target; the refusal memo is kept */
 static void
 rmb_fx_free(void)
@@ -204,6 +252,14 @@ rmb_fx_free(void)
 			rmb_ledger_note(RM_OBJ_FX, 0);
 		}
 
+		if (fx_denoised)
+		{
+			fx_denoised = nil;
+			rmb_ledger_note(RM_OBJ_FX, 0);
+		}
+
+		rmb_fx_dn_free();
+
 		if (fx_out)
 		{
 			fx_out = nil;
@@ -218,9 +274,36 @@ rmb_fx_free(void)
 }
 
 void
+rmb_fx_set_camera(const float *world, const float *proj)
+{
+	int c;
+
+	memcpy(fx_world, world, sizeof(fx_world));
+	memcpy(fx_proj, proj, sizeof(fx_proj));
+
+	/* the depth attachment holds clip z in 0 to 1 (mtl_gl_clip_z): row 2 of the projection becomes (row 2 + row 3) / 2 */
+	for (c = 0; c < 4; c++)
+	{
+		fx_proj[c * 4 + 2] = 0.5f * (fx_proj[c * 4 + 2] + fx_proj[c * 4 + 3]);
+	}
+
+	fx_cam = 1;
+}
+
+void
+rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
+{
+	fx_gb_normal = normal;
+	fx_gb_albedo = albedo;
+}
+
+void
 rmb_fx_release(void)
 {
 	rmb_fx_free();
+	fx_dn_pipe = nil;
+	fx_dn_pipe_bad = 0;
+	fx_gb_normal = fx_gb_albedo = nil;
 	rm_fx_refusal_clear(&fx_refusal);
 	fx_note = RM_FX_NOTE_NONE;
 }
@@ -281,7 +364,46 @@ rmb_fx_make(int mode, const rm_fx_size_t *s, MTLPixelFormat f)
 		}
 	}
 
-	if (!fx_spatial && !fx_temporal)
+	else if (mode == RM_FX_DENOISED)
+	{
+		if (@available(macOS 26.0, iOS 26.0, tvOS 27.1, *))
+		{
+			MTLFXTemporalDenoisedScalerDescriptor *d = [MTLFXTemporalDenoisedScalerDescriptor new];
+
+			d.colorTextureFormat = f;
+			d.depthTextureFormat = RMB_FX_DEPTH;
+			d.motionTextureFormat = RMB_FX_MOTION;
+			d.diffuseAlbedoTextureFormat = RMB_FX_DN_RGBA;
+			d.specularAlbedoTextureFormat = RMB_FX_DN_RGBA;
+			d.normalTextureFormat = RMB_FX_DN_RGBA;
+			d.roughnessTextureFormat = RMB_FX_DN_ROUGH;
+			d.outputTextureFormat = f;
+			d.inputWidth = (NSUInteger)s->iw;
+			d.inputHeight = (NSUInteger)s->ih;
+			d.outputWidth = (NSUInteger)s->ow;
+			d.outputHeight = (NSUInteger)s->oh;
+			d.autoExposureEnabled = NO;   /* fixed exposure, as the temporal scaler */
+			fx_denoised = fx_refuse ? nil : [d newTemporalDenoisedScalerWithDevice:rmb_device];
+
+			if (fx_denoised)
+			{
+				rmb_ledger_note(RM_OBJ_FX, 1);
+				out_usage |= fx_denoised.outputTextureUsage;
+				fx_dn_normal = rmb_fx_dn_tex(RMB_FX_DN_RGBA, fx_denoised.normalTextureUsage, s);
+				fx_dn_albedo = rmb_fx_dn_tex(RMB_FX_DN_RGBA, fx_denoised.diffuseAlbedoTextureUsage, s);
+				fx_dn_rough = rmb_fx_dn_tex(RMB_FX_DN_ROUGH, fx_denoised.roughnessTextureUsage, s);
+				fx_dn_spec = rmb_fx_dn_tex(RMB_FX_DN_RGBA, fx_denoised.specularAlbedoTextureUsage, s);
+
+				if (!fx_dn_normal || !fx_dn_albedo || !fx_dn_rough || !fx_dn_spec)
+				{
+					rmb_fx_free();
+					return 0;
+				}
+			}
+		}
+	}
+
+	if (!fx_spatial && !fx_temporal && !fx_denoised)
 	{
 		return 0;
 	}
@@ -322,7 +444,7 @@ rmb_fx_prepare(int mode, const rm_fx_size_t *s, float jx, float jy, int reset)
 		rm_fx_refusal_clear(&fx_refusal);
 	}
 
-	if ((mode != RM_FX_SPATIAL) && (mode != RM_FX_TEMPORAL))
+	if ((mode != RM_FX_SPATIAL) && (mode != RM_FX_TEMPORAL) && (mode != RM_FX_DENOISED))
 	{
 		if (fx_mode)
 		{
@@ -401,6 +523,62 @@ rmb_fx_fits(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, int
 		(t.height >= (NSUInteger)h);
 }
 
+/* the denoised scaler's kernel (rm_fx_dn_inputs, rm_gbuf.metal), made once; 0 when it cannot be */
+static int
+rmb_fx_dn_kernel(void)
+{
+	if (fx_dn_pipe)
+	{
+		return 1;
+	}
+
+	if (fx_dn_pipe_bad || !rmb_library())
+	{
+		return 0;
+	}
+
+	{
+		NSError *e = nil;
+		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_fx_dn_inputs"];
+
+		fx_dn_pipe = k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil;
+	}
+
+	if (!fx_dn_pipe)
+	{
+		fx_dn_pipe_bad = 1;
+		fprintf(stderr, "ref_metal: metalfx: no denoised scaler input kernel\n");
+	}
+
+	return fx_dn_pipe != nil;
+}
+
+/* the texture is exactly w x h (the denoised scaler has no content size: its inputs are the render size) */
+static int
+rmb_fx_exact(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, int h)
+{
+	return rmb_fx_fits(t, need, f, w, h) && (t.width == (NSUInteger)w) && (t.height == (NSUInteger)h);
+}
+
+/* the kernel: the G-buffer's normal and albedo into the scaler's four inputs, with the constant roughness and specular albedo */
+static void
+rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s)
+{
+	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+	const NSUInteger tw = fx_dn_pipe.threadExecutionWidth;
+	const NSUInteger th = fx_dn_pipe.maxTotalThreadsPerThreadgroup / tw;
+
+	[ce setComputePipelineState:fx_dn_pipe];
+	[ce setTexture:fx_gb_normal atIndex:0];
+	[ce setTexture:fx_gb_albedo atIndex:1];
+	[ce setTexture:fx_dn_normal atIndex:2];
+	[ce setTexture:fx_dn_albedo atIndex:3];
+	[ce setTexture:fx_dn_rough atIndex:4];
+	[ce setTexture:fx_dn_spec atIndex:5];
+	[ce dispatchThreads:MTLSizeMake((NSUInteger)s->iw, (NSUInteger)s->ih, 1) threadsPerThreadgroup:MTLSizeMake(tw, th, 1)];
+	[ce endEncoding];
+}
+
 int
 rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
 {
@@ -435,6 +613,16 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 				rmb_fx_fits(depth, fx_temporal.depthTextureUsage, RMB_FX_DEPTH, s->iw, s->ih) &&
 				rmb_fx_fits(motion, fx_temporal.motionTextureUsage, RMB_FX_MOTION, s->iw, s->ih);
 		}
+		else if (fx_denoised)
+		{
+			/* the G-buffer's normal (rgb10a2) and albedo (rgba8) are of the render size: a view without them is refused */
+			ok = rmb_fx_exact(color, fx_denoised.colorTextureUsage, fx_fmt, s->iw, s->ih) &&
+				rmb_fx_exact(depth, fx_denoised.depthTextureUsage, RMB_FX_DEPTH, s->iw, s->ih) &&
+				rmb_fx_exact(motion, fx_denoised.motionTextureUsage, RMB_FX_MOTION, s->iw, s->ih) &&
+				rmb_fx_exact(fx_gb_normal, MTLTextureUsageShaderRead, MTLPixelFormatRGB10A2Unorm, s->iw, s->ih) &&
+				rmb_fx_exact(fx_gb_albedo, MTLTextureUsageShaderRead, MTLPixelFormatRGBA8Unorm, s->iw, s->ih) &&
+				fx_cam && rmb_fx_dn_kernel();
+		}
 
 		if (!ok)
 		{
@@ -465,6 +653,11 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			cmd = fcmd;
 		}
 
+		if (fx_denoised)
+		{
+			rmb_fx_dn_encode(cmd, s);
+		}
+
 		if (fx_spatial)
 		{
 			fx_spatial.colorTexture = color;
@@ -472,6 +665,40 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			fx_spatial.inputContentWidth = (NSUInteger)s->iw;
 			fx_spatial.inputContentHeight = (NSUInteger)s->ih;
 			[fx_spatial encodeToCommandBuffer:cmd];
+		}
+		else if (fx_denoised)
+		{
+			simd_float4x4 w, p;
+			int c, r;
+
+			for (c = 0; c < 4; c++)
+			{
+				for (r = 0; r < 4; r++)
+				{
+					w.columns[c][r] = fx_world[c * 4 + r];
+					p.columns[c][r] = fx_proj[c * 4 + r];
+				}
+			}
+
+			fx_denoised.colorTexture = color;
+			fx_denoised.depthTexture = depth;
+			fx_denoised.motionTexture = motion;
+			fx_denoised.normalTexture = fx_dn_normal;
+			fx_denoised.diffuseAlbedoTexture = fx_dn_albedo;
+			fx_denoised.specularAlbedoTexture = fx_dn_spec;
+			fx_denoised.roughnessTexture = fx_dn_rough;
+			fx_denoised.outputTexture = fx_out;
+			fx_denoised.jitterOffsetX = fx_jx;
+			fx_denoised.jitterOffsetY = fx_jy;
+			/* the G-buffer contract: render-size pixels, previous minus current, +y down; depth not reversed */
+			fx_denoised.motionVectorScaleX = 1.0f;
+			fx_denoised.motionVectorScaleY = 1.0f;
+			fx_denoised.depthReversed = NO;
+			fx_denoised.preExposure = 1.0f;
+			fx_denoised.worldToViewMatrix = w;
+			fx_denoised.viewToClipMatrix = p;
+			fx_denoised.shouldResetHistory = fx_reset ? YES : NO;
+			[fx_denoised encodeToCommandBuffer:cmd];
 		}
 		else
 		{
@@ -585,6 +812,20 @@ rmb_fx_gpu_ms(void)
 void
 rmb_fx_release(void)
 {
+}
+
+void
+rmb_fx_set_camera(const float *world, const float *proj)
+{
+	(void)world;
+	(void)proj;
+}
+
+void
+rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
+{
+	(void)normal;
+	(void)albedo;
 }
 
 int
