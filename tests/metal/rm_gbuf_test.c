@@ -242,7 +242,7 @@ test_show(void)
 	CHECK(rm_gb_show(1) == 1);
 	CHECK(rm_gb_show(4.75f) == 4);
 	CHECK(rm_gb_show(6) == 6);
-	CHECK(rm_gb_show(7) == RM_GB_SHOW_MAX);
+	CHECK(rm_gb_show(9) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(1e10f) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(FLT_MAX) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(-1) == 0);

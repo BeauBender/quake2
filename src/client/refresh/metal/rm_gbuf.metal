@@ -50,6 +50,7 @@ using namespace metal;
 #include "common/mtl_shader_math.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
+#include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
@@ -408,14 +409,16 @@ rm_fragment_blit(rm_fs_varying in [[stage_in]], texture2d<float> src [[texture(0
  * r_rt_gbuffer_show (a development view, TASK54): an attachment drawn over
  * the view instead of the image. Motion (what 4): red 0.5 + x / scale,
  * green 0.5 + y / scale (pixels, clamped), blue 1 where a draw wrote depth;
- * depth (6): its value in all three channels.
+ * depth (6): its value in all three channels; the linear depth (8, TASK110
+ * slice 3a): mtl_iq_depth_code's bytes in red, green and blue, through the
+ * projection's depth row a and b.
  */
 struct rm_uniforms_show
 {
 	int what;
 	float scale;
-	uint pad0;
-	uint pad1;
+	float a;
+	float b;
 };
 
 fragment float4
@@ -433,7 +436,31 @@ rm_fragment_show_motion(rm_fs_varying in [[stage_in]],
 		return float4(d, d, d, 1.0f);
 	}
 
+	if (s.what == 8)
+	{
+		const uint c = mtl_iq_depth_code(d, s.a, s.b);
+
+		return float4(float(mtl_iq_depth_byte(c, 0)) / 255.0f, float(mtl_iq_depth_byte(c, 1)) / 255.0f,
+				float(mtl_iq_depth_byte(c, 2)) / 255.0f, 1.0f);
+	}
+
 	return float4(saturate(0.5f + m.x / s.scale), saturate(0.5f + m.y / s.scale), mtl_rtp_below1(d) ? 1.0f : 0.0f, 1.0f);
+}
+
+/*
+ * The region view (7, TASK110 slice 3a): each pixel's region from its
+ * material id and the forward pass's mark in the stencil's high bits
+ * (mtl_iq_region), drawn as its level (the id times 40) in every channel.
+ */
+fragment float4
+rm_fragment_show_region(rm_fs_varying in [[stage_in]],
+		texture2d<uint> mat [[texture(0)]],
+		texture2d<uint> stencil [[texture(1)]])
+{
+	uint2 px = uint2(in.position.xy);
+	const float l = float(mtl_iq_level(mtl_iq_region(mat.read(px).r, stencil.read(px).r))) / 255.0f;
+
+	return float4(l, l, l, 1.0f);
 }
 
 /* the G-buffer's own: albedo (1), normal (2), material id (3, times 40), light (5) */

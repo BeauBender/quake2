@@ -1002,7 +1002,7 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		 * the accumulation alone. Same bindings, in this encoder and its
 		 * timestamp pair.
 		 */
-		if (dn_pipe)
+		if (dn_pipe && rmb_rtt_denoise_on())
 		{
 			[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
 			[ce setComputePipelineState:dn_pipe];

@@ -181,6 +181,13 @@
 #     over &r_view.vp, and R_SetupGL and R_HdrToneMap build their rectangle with
 #     rm_view_rect from the same refdef fields (x y width height); four scratch mutants
 #     (the clear removed, another rectangle, each rectangle's fields changed) must fail it.
+# (k) Always: the image-quality program's renderer outputs (TASK110 slice 3a):
+#     tests/metal/rm_iqout_test.c over common/mtl_iq_math.h, rm_gbuf.c and
+#     rm_rttemporal.c (the region view's class and marks, the linear depth
+#     view's code, RT7's converged reference); 31 mutants, each target once
+#     in its file, each refused by its own case's FAIL line; and fourteen
+#     wiring pins (the marking depth-stencil state, the reference's view and
+#     the denoisers' switch).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -1128,7 +1135,11 @@ seg 10.15 "; denoised scaler wiring, $dnw mutants refused"
 # mutants: the old condition (scaleold), its lower bound (scalezero), the AO's sun and shadows conditions
 # held at every divisor (sundiv, rtsdiv), the pass's own reason (passwhy), the pass's render line
 # (passline), rm_rtg_stage_in_resolve's divisor and stage (inresdiv, inresstage) and the line's key
-# (keydrop, keydiv: rm_rtg_stage_key).
+# (keydrop, keydiv: rm_rtg_stage_key). Slice 4: RT7 is no condition of the shadows' rule (accdrop's target
+# is gone with it); on the render stage the shadows read r_rt_temporal 0 (design section 4), and five more
+# mutants: the history kept on the render stage (histdrop) or without RT7 (histacc), the line's note dropped
+# (rt7note), and its key's 512 dropped (rt7key) or given to every line, so the default would speak at
+# start-up (rt7keyall), 31 in all.
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
@@ -1145,22 +1156,22 @@ else
 fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
-	for rsm in askdrop pathdrop scaledrop accdrop showdrop readydrop pipewhy askeddrop closedwhy \
+	for rsm in askdrop pathdrop scaledrop showdrop readydrop pipewhy askeddrop closedwhy \
 		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop \
-		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv; do
+		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv \
+		histdrop histacc rt7note rt7key rt7keyall; do
 		case $rsm in
 			askdrop) rst_from='if (!(asked >= 1.0f) || !isfinite(asked))'; rst_to='if (!(asked >= 0.0f) || !isfinite(asked))' ;;
 			pathdrop) rst_from='else if (path != RM_RTG_RENDER)'; rst_to='else if (path == RM_RTG_NONE)' ;;
 			scaledrop) rst_from='else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))'; rst_to='else if (div == 0)' ;;
-			accdrop) rst_from='else if (acc)'; rst_to='else if (acc && 0)' ;;
 			showdrop) rst_from='else if (show)'; rst_to='else if (show && 0)' ;;
 			readydrop) rst_from='if (ready != RM_RTG_STAGE_READY_YES)'; rst_to='if (ready == RM_RTG_STAGE_READY_CLOSED)' ;;
 			pipewhy) rst_from=': RM_RTG_STAGE_WHY_PIPE;'; rst_to=': RM_RTG_STAGE_WHY_OK;' ;;
 			askeddrop) rst_from='if (stage != RM_RTG_STAGE_RENDER)'; rst_to='if (stage < RM_RTG_STAGE_COMPUTE)' ;;
 			closedwhy) rst_from='? RM_RTG_STAGE_WHY_CLOSED :'; rst_to='? RM_RTG_STAGE_WHY_PIPE :' ;;
-			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked + 1.0f, path, div, 0, 0, &w)' ;;
-			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path ? RM_RTG_RENDER : path, div, 0, 0, &w)' ;;
-			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, 0, &w)'; rst_to='rm_rtg_stage(asked, path, div ? 1u : div, 0, 0, &w)' ;;
+			aoaskdrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked + 1.0f, path, div, 0, &w)' ;;
+			aopathdrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked, path ? RM_RTG_RENDER : path, div, 0, &w)' ;;
+			aoscaledrop) rst_from='rm_rtg_stage(asked, path, div, 0, &w)'; rst_to='rm_rtg_stage(asked, path, div ? 1u : div, 0, &w)' ;;
 			dndrop) rst_from='if (ao_dn)'; rst_to='if (ao_dn && 0)' ;;
 			aoaccdrop) rst_from='else if (ao_acc)'; rst_to='else if (ao_acc && 0)' ;;
 			aoshowdrop) rst_from='else if (ao_show)'; rst_to='else if (ao_show && 0)' ;;
@@ -1187,6 +1198,14 @@ if [ -n "$rst" ]; then
 			keydrop) rst_from='(stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)'
 				rst_to='(div > 1)' ;;
 			keydiv) rst_from='&& (div > 1)) ? 256 : 0);'; rst_to='&& (div > 99)) ? 256 : 0);' ;;
+			# slice 4: RT7 on the render stage (rm_rtg_stage_hist, rm_rtg_stage_rt7_format, rm_rtg_stage_rt7_key)
+			histdrop) rst_from='return acc && (stage != RM_RTG_STAGE_RENDER);'; rst_to='return acc && (stage != RM_RTG_STAGE_RENDER + 99);' ;;
+			histacc) rst_from='return acc && (stage != RM_RTG_STAGE_RENDER);'; rst_to='return (acc || 1) && (stage != RM_RTG_STAGE_RENDER);' ;;
+			rt7note) rst_from='rt7 ? RTG_STAGE_RT7_NOTE : ""'; rst_to='(rt7 && 0) ? RTG_STAGE_RT7_NOTE : ""' ;;
+			rt7key) rst_from='((rt7 && (stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK)) ? 512 : 0)'
+				rst_to='((rt7 && 0) ? 512 : 0)' ;;
+			rt7keyall) rst_from='((rt7 && (stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK)) ? 512 : 0)'
+				rst_to='(rt7 ? 512 : 0)' ;;
 		esac
 		rst_n=$(grep -cF "$rst_from" "$rm_dir/rm_rtgate.c")
 		if [ "$rst_n" != 1 ]; then
@@ -1214,7 +1233,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
-	[ "$rst_mutants" -eq 27 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 27 stage mutants"
+	[ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
 fi
 # Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
 # rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
@@ -1553,6 +1572,87 @@ else
 	done
 	[ "$px_mut" -eq "$px_pins" ] || bad "the pixel pins refused $px_mut of their $px_pins mutants"
 fi
+# Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
+# kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
+# (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
+# whitespace squeezed, each set once in its function (ct pins: 2, the two kernels). Four more lines are
+# pinned once in the helper (the helper-lane test, the lane's rank among the live lanes, the counts masked
+# for helper lanes, and the lane that adds; round 2, review N2, added the rank and the mask) and the
+# helper's call once in each of the three fragments that trace the shadows (7 presence pins). Mutants it
+# must refuse, each on its own line, each target once in its file: two adds' slots swapped (ctswap), the
+# primary rays dropped from the rays (ctprim), the in-range count made the shadowed one (ctrange), the test
+# and the adding lane made the kernel's (ctlive, ctfirst), the rank taken over every lane (ctbefore), the
+# flags left unmasked (ctmask), and the call dropped from each fragment (ctcallrs, ctcalllo, ctcallao).
+ct_lines() { # <file> <function> <out>: the function's sums and adds, "s." dropped; 0 when there are 8
+	ao_fn_lines "$1" "$2" "$3.fn"
+	grep -E '^(const uint c_(in|tr|sh|ry) = simd_sum\(|atomic_fetch_add_explicit\(&counts\[[0-3]\], c_)' "$3.fn" |
+		sed 's/s\.//g' > "$3"
+	[ "$(wc -l < "$3" | tr -d ' ')" = 8 ]
+}
+ct_ok() { # <rm_rtshadow_rs_count.h> <rm_rtshadow_rs.metal> <rm_rtao_rs.metal>: 0 when every count pin holds
+	ct_lines "$1" rm_rts_rs_count "${tmp:?}/ct-frag" || return 1
+	ct_lines "$rm_dir/rm_rtshadow.metal" rm_rts_finish "${tmp:?}/ct-fin" || return 1
+	ct_lines "$rm_dir/rm_rtshadow.metal" rm_rts_lo_finish "${tmp:?}/ct-lofin" || return 1
+	cmp -s "${tmp:?}/ct-frag" "${tmp:?}/ct-fin" && cmp -s "${tmp:?}/ct-frag" "${tmp:?}/ct-lofin" || return 1
+	ao_fn_lines "$1" rm_rts_rs_count "${tmp:?}/ct-h"
+	[ "$(grep -cxF 'const bool live = !simd_is_helper_thread();' "${tmp:?}/ct-h")" = 1 ] || return 1
+	[ "$(grep -cxF 'if (live && (before == 0u))' "${tmp:?}/ct-h")" = 1 ] || return 1
+	# round 2 (review N2): the lane's rank among the live lanes, and the helper lanes' counts masked to 0
+	[ "$(grep -cxF 'const uint before = simd_prefix_exclusive_sum(live ? 1u : 0u);' "${tmp:?}/ct-h")" = 1 ] || return 1
+	[ "$(grep -cxF 'const uint flags = live ? s.flags : 0u, rays = live ? s.rays : 0u, primary = live ? s.primary : 0u;' "${tmp:?}/ct-h")" = 1 ] || return 1
+	for ct_fe in "$2:rm_fragment_resolve_rts_rs" "$2:rm_fragment_rts_lo_rs" "$3:rm_fragment_resolve_rts_ao_rs"; do
+		ao_fn_lines "${ct_fe%%:*}" "${ct_fe#*:}" "${tmp:?}/ct-call"
+		[ "$(grep -cxF 'rm_rts_rs_count(s, counts);' "${tmp:?}/ct-call")" = 1 ] || return 1
+	done
+}
+ct_pins=0 ct_mut=0
+ct_h=$rm_dir/rm_rtshadow_rs_count.h ct_rs=$rm_dir/rm_rtshadow_rs.metal ct_ao=$rm_dir/rm_rtao_rs.metal
+if ! ct_ok "$ct_h" "$ct_rs" "$ct_ao"; then
+	[ -f "${tmp:?}/ct-frag" ] && [ -f "${tmp:?}/ct-fin" ] && diff "${tmp:?}/ct-fin" "${tmp:?}/ct-frag" || :
+	bad "the shadows' fragment counts are not the kernels' line for line, or a pinned line is not there once"
+else
+	ct_pins=9
+	mkdir "${tmp:?}/ct"
+	for ctk in ctswap ctprim ctrange ctlive ctfirst ctbefore ctmask ctcallrs ctcalllo ctcallao; do
+		ct_fn=
+		case $ctk in
+			ctswap) ct_f=h; ct_from='atomic_fetch_add_explicit(&counts[1], c_tr'; ct_to='atomic_fetch_add_explicit(&counts[2], c_tr' ;;
+			ctprim) ct_f=h; ct_from='simd_sum(rays + primary)'; ct_to='simd_sum(rays)' ;;
+			ctrange) ct_f=h; ct_from='simd_sum((flags & MTL_RTS_IN_RANGE) ? 1u : 0u)'; ct_to='simd_sum((flags & MTL_RTS_SHADOWED) ? 1u : 0u)' ;;
+			ctlive) ct_f=h; ct_from='const bool live = !simd_is_helper_thread();'; ct_to='const bool live = true;' ;;
+			ctfirst) ct_f=h; ct_from='if (live && (before == 0u))'; ct_to='if (simd_is_first())' ;;
+			# round 2 (review N2): every lane's rank counted, helper lanes too; a helper lane's flags left unmasked
+			ctbefore) ct_f=h; ct_from='simd_prefix_exclusive_sum(live ? 1u : 0u)'; ct_to='simd_prefix_exclusive_sum(1u)' ;;
+			ctmask) ct_f=h; ct_from='const uint flags = live ? s.flags : 0u'; ct_to='const uint flags = s.flags' ;;
+			ctcallrs) ct_f=rs; ct_fn=rm_fragment_resolve_rts_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+			ctcalllo) ct_f=rs; ct_fn=rm_fragment_rts_lo_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+			ctcallao) ct_f=ao; ct_fn=rm_fragment_resolve_rts_ao_rs; ct_from='rm_rts_rs_count(s, counts);'; ct_to='(void)counts;' ;;
+		esac
+		case $ct_f in h) ct_src=$ct_h ;; rs) ct_src=$ct_rs ;; ao) ct_src=$ct_ao ;; esac
+		cp "$ct_h" "${tmp:?}/ct/h"
+		cp "$ct_rs" "${tmp:?}/ct/rs"
+		cp "$ct_ao" "${tmp:?}/ct/ao"
+		if [ -n "$ct_fn" ]; then
+			# the call is in two functions of rm_rtshadow_rs.metal: the mutant is made in its own alone
+			ct_n=$(fn_sub "$ct_src" "$ct_fn" "$ct_from" "$ct_to" "${tmp:?}/ct/$ct_f")
+		else
+			ct_n=$(grep -cF "$ct_from" "$ct_src")
+			awk -v f="$ct_from" -v t="$ct_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
+				"$ct_src" > "${tmp:?}/ct/$ct_f"
+		fi
+		if [ "$ct_n" != 1 ]; then
+			bad "the fragment count mutant ($ctk)'s target is there $ct_n times, not once"
+		elif cmp -s "$ct_src" "${tmp:?}/ct/$ct_f"; then
+			bad "the fragment count mutant ($ctk) changed nothing"
+		elif ct_ok "${tmp:?}/ct/h" "${tmp:?}/ct/rs" "${tmp:?}/ct/ao"; then
+			bad "the fragment count pins pass the mutant ($ctk)"
+		else
+			ct_mut=$((ct_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  count mutant %s: refused\n' "$ctk"
+		fi
+	done
+	[ "$ct_mut" -eq 10 ] || bad "the fragment count pins refused $ct_mut of their 10 mutants"
+fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
 # back end takes the render stage only with its pipeline made (ready), the AO's rule reads the sun and the
@@ -1580,7 +1680,8 @@ mkdir "${tmp:?}/wire"
 # set_stage's own answer for the pass's pipeline (rtslopass, aolopass: the pipeline's test followed by
 # the PASS return, PASS made NO, a wrong edit as rtsclosed's).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
-	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass; do
+	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key \
+	rtsrscnt rtslocnt rtsrstake rtslotake rtslotime rtsrsdone rtsrcmd; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1614,6 +1715,40 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 			w_next='return RM_RTG_STAGE_READY_PASS;' w_from='return RM_RTG_STAGE_READY_PASS;'; w_to='return RM_RTG_STAGE_READY_NO;' ;;
 		aolopass) w_f=rmb_rtao.m; w_fn=rmb_rtao_set_stage; w_line='if (!rmb_rtao_rs_lo_ready())'
 			w_next='return RM_RTG_STAGE_READY_PASS;' w_from='return RM_RTG_STAGE_READY_PASS;'; w_to='return RM_RTG_STAGE_READY_NO;' ;;
+		# slice 4: the shadows' RT7 view given to the back end only where rm_rtg_stage_hist says so (rtshist:
+		# the view given on the render stage too), and the line's key with RT7 in it (rtsrt7key)
+		rtshist) w_f=rm_rtshadowscene.c
+			w_line='rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),'
+			w_to='rmb_rts_temporal(tv, (unsigned long)mtl_rtup_size((unsigned)w, div),' ;;
+		rtsrt7key) w_f=rm_rtshadowscene.c; w_line='if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)'
+			w_to='if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)' ;;
+		# slice 4: the shadows' render-stage counts bound for the resolve (rtsrscnt, buffer 16) and the pass
+		# (rtslocnt, buffer 6), each view's slot taken to be read (rtsrstake, rtslotake), and the pass's start
+		# sampled into the slot's first timestamp (rtslotime)
+		rtsrscnt) w_f=rmb_rtshadow.m
+			w_line='[enc setFragmentBuffer:counts offset:(NSUInteger)rs_slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:16];'
+			w_to='(void)0;' ;;
+		rtslocnt) w_f=rmb_rtshadow.m
+			w_line='[re setFragmentBuffer:counts offset:(NSUInteger)slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:6];'
+			w_to='(void)0;' ;;
+		rtsrstake) w_f=rmb_rtshadow.m
+			w_line='rmb_rts_slot_take(rs_slot, rs_fno, 0, (unsigned long)depth.width, (unsigned long)depth.height, 1u,'
+			w_to='(void)(0,' ;;
+		rtslotake) w_f=rmb_rtshadow.m
+			w_line='rmb_rts_slot_take(slot, fno, timed, (unsigned long)w, (unsigned long)h, prep_div, (unsigned long)t_out_lo.width,'
+			w_to='(void)(0,' ;;
+		rtslotime) w_f=rmb_rtshadow.m; w_line='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;'
+			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;' ;;
+		# slice 4 round 2 (review N1): the resolve's slot marked done by the handler of the command buffer that holds
+		# its draw (rmb_frame_cmd), right after the slot is taken in rmb_rts_resolve_rs; the mutant, a wrong edit that
+		# keeps a call there, puts it on the buffer the raster's end hands out instead
+		rtsrsdone) w_f=rmb_rtshadow.m; w_fn=rmb_rts_resolve_rs; w_line='(unsigned long)depth.width, (unsigned long)depth.height);'
+			w_next='rmb_rts_slot_done(rcmd, rs_slot, rs_fno);'
+			w_from='rmb_rts_slot_done(rcmd, rs_slot, rs_fno);'; w_to='rmb_rts_slot_done(rmb_frame_compute(&rs_fno), rs_slot, rs_fno);' ;;
+		# round 3 (review N3): the line that picks that buffer, the one holding the draw; the mutant takes the
+		# compute path's buffer, a wrong source that keeps the pinned done call
+		rtsrcmd) w_f=rmb_rtshadow.m; w_line='id<MTLCommandBuffer> rcmd = rmb_frame_cmd();'
+			w_to='id<MTLCommandBuffer> rcmd = rmb_frame_compute(&rs_fno);' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
@@ -1640,8 +1775,32 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 17 ] && [ "$wire_mut" -eq 17 ] || bad "the stage's wiring: $wire_pins of 17 lines pinned, $wire_mut of 17 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+# Round 3 (review N1), a negative pin: the trace at the raster's end marks no slot done (the resolve's own
+# command buffer does, rtsrsdone), so the body of rmb_rts_trace_rs holds rmb_rts_slot_done( 0 times. Its mutant
+# puts the round-1 call back after the slot is cleared, in that function alone.
+wire_none() { # <file>: how many lines of rmb_rts_trace_rs call rmb_rts_slot_done(
+	ao_fn_lines "$1" rmb_rts_trace_rs "${tmp:?}/wire-fn"
+	grep -cF 'rmb_rts_slot_done(' "${tmp:?}/wire-fn" || true
+}
+wire_pins=$((wire_pins + 1))
+w_n=$(wire_none "$rm_dir/rmb_rtshadow.m")
+if [ "$w_n" != 0 ]; then
+	bad "rmb_rtshadow.m: rmb_rts_trace_rs calls rmb_rts_slot_done( $w_n times, not 0 (rtstracenone): the resolve's buffer marks the slot done"
+else
+	awk '/^rmb_rts_trace_rs\(/ { b = 1 } { print } b && /^[[:space:]]+slot_pending\[rs_slot\] = 0;$/ { print "\trmb_rts_slot_done(cmd, rs_slot, fno);"; b = 0 }' \
+		"$rm_dir/rmb_rtshadow.m" > "${tmp:?}/wire/rmb_rtshadow.m"
+	if cmp -s "$rm_dir/rmb_rtshadow.m" "${tmp:?}/wire/rmb_rtshadow.m"; then
+		bad "the wiring mutant (rtstracenone) changed nothing"
+	elif [ "$(wire_none "${tmp:?}/wire/rmb_rtshadow.m")" = 0 ]; then
+		bad "the wiring pin passes the mutant (rtstracenone)"
+	else
+		wire_mut=$((wire_mut + 1))
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  wiring mutant rtstracenone: refused (rmb_rtshadow.m)\n'
+	fi
+	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
+fi
+[ "$wire_pins" -eq 27 ] && [ "$wire_mut" -eq 27 ] || bad "the stage's wiring: $wire_pins of 27 lines pinned, $wire_mut of 27 mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
@@ -4576,7 +4735,7 @@ shlo_scene() { # <rm_rtshadowscene.c>: 0 when the scene reads r_rt_shadows_scale
 	grep -qF 'r_rt_shadows_scale = ri.Cvar_Get("r_rt_shadows_scale", "1", CVAR_ARCHIVE);' "$1" &&
 		grep -qF 'div = mtl_rtup_div(RM_Effect(r_rt_shadows_scale));' "$1" &&
 		grep -qF '!rmb_rts_prepare((unsigned long)w, (unsigned long)h, div))' "$1" &&
-		grep -qF 'rmb_rts_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, div),' "$1" &&
+		grep -qF 'rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),' "$1" &&
 		grep -qF 'rm_rtt_scale_line_format("shadows", line, sizeof(line))' "$1"
 }
 if ! shlo_back "$shlo_b"; then
@@ -5383,6 +5542,160 @@ done
 rm -rf "${tmp:?}/hwm"
 [ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
 seg 7.98 "; no history weight float compare in $hw_files files, $hw_mutants mutants refused by their own lines"
+
+# TASK110 slice 3a: the image-quality program's renderer outputs (docs/runbook/TASK110.md). The
+# decisions are host-tested by tests/metal/rm_iqout_test.c: the region view's class of a pixel and the
+# levels (common/mtl_iq_math.h), which draws mark the stencil and the forward codes (rm_gbuf.c,
+# r_rt_gbuffer_show 7 and 8), the linear depth view's code (common/mtl_iq_math.h) and RT7's converged
+# reference (rm_rttemporal.c). Then mutants of those files, each target found exactly once in its file,
+# each must build and be refused by the test's own case ("FAIL <case>" on its own line). Then the
+# wiring, pinned as text (each line once): the 3D draw's depth-stencil state through rmb_gbuf_region_ds,
+# the reference's view and the denoisers' switch in the scene, and every denoiser gated on it.
+iq_cp() { # <dir>: a copy of the test and the files it builds from, laid out as the test includes them
+	rm -rf "${1:?}"
+	mkdir -p "$1/src/client/refresh" "$1/src/common" "$1/tests/metal"
+	cp -R "$rm_dir" "$1/src/client/refresh/"
+	cp -R src/client/refresh/constants "$1/src/client/refresh/"
+	cp -R src/common/shared src/common/header "$1/src/common/"
+	cp tests/metal/rm_iqout_test.c "$1/tests/metal/"
+}
+iq_run() { # <tree>: 0 when the tree's test builds and passes; its output in iq.out
+	# shellcheck disable=SC2086 # flags is a word list
+	$cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_iqout_test.c" \
+		"$1/$rm_dir/rm_gbuf.c" "$1/$rm_dir/rm_pure.c" "$1/$rm_dir/common/mtl_matrix.c" "$1/$rm_dir/common/mtl_ring.c" \
+		"$1/$rm_dir/rm_rttemporal.c" "$1/src/common/shared/shared.c" -lm > "${tmp:?}/cc.out" 2>&1 || return 2
+	UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/iq.out" 2>&1
+}
+iq="" iq_mutants=0
+iq_cp "${tmp:?}/iq"
+if iq_run "${tmp:?}/iq"; then
+	iq=$(tail -n 1 "${tmp:?}/iq.out" | sed 's/^rm_iqout_test: //')
+	case $iq in *", 0 failed") ;; *) bad "tests/metal/rm_iqout_test.c printed no result line"; iq="";; esac
+else
+	cat "${tmp:?}/cc.out" "${tmp:?}/iq.out"
+	bad "tests/metal/rm_iqout_test.c fails on the real files"
+fi
+for m in weapon water forward lowbits matrange level levelrange refshow refpath refpass refshadow refcode refshift \
+	fwdentity fwdsurface showmax dnone dneg dfinite dnegq dformula dunit dround dmax dbytes refon refalpha refa0 \
+	refview refdenoise refdef; do
+	case $m in
+		weapon) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_WEAPON)' n='if (f == MTL_IQ_FWD_WEAPON + 9u)' want=region-weapon ;;
+		water) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_WATER)' n='if (f == MTL_IQ_FWD_WATER + 9u)' want=region-water ;;
+		forward) f=common/mtl_iq_math.h o='if (f == MTL_IQ_FWD_OTHER)' n='if (f == MTL_IQ_FWD_OTHER + 9u)' want=region-forward ;;
+		lowbits) f=common/mtl_iq_math.h o='const unsigned f = (stencil & MTL_IQ_FWD_MASK) >> MTL_IQ_FWD_SHIFT;'
+			n='const unsigned f = stencil & 0x0fu;' want=region-low-bits ;;
+		matrange) f=common/mtl_iq_math.h o='(material <= MTL_GB_MAT_SKY)' n='(material <= MTL_GB_MAT_TRANS)' want=region-material ;;
+		level) f=common/mtl_iq_math.h o='region * MTL_IQ_LEVEL_STEP' n='region * 32u' want=region-level ;;
+		levelrange) f=common/mtl_iq_math.h o='(region <= MTL_IQ_REGION_WEAPON) ?' n='(region <= 7u) ?' want=region-level ;;
+		refshow) f=rm_gbuf.c o='(show != RM_GB_SHOW_REGION) ||' n='(show == 0) ||' want=region-ref-show ;;
+		refpath) f=rm_gbuf.c o='(path != RM_GB_PATH_GBUFFER) ||' n='(path == RM_GB_PATH_FORWARD) ||' want=region-ref-path ;;
+		refpass) f=rm_gbuf.c o='(pass != RMB_GB_PASS_MOTION) ||' n='(pass == RMB_GB_PASS_RASTER) ||' want=region-ref-pass ;;
+		refshadow) f=rm_gbuf.c o='(pass != RMB_GB_PASS_MOTION) || shadow)' n='(pass != RMB_GB_PASS_MOTION) || (shadow && 0))'
+			want=region-ref-shadow ;;
+		refcode) f=rm_gbuf.c o='if ((code != MTL_IQ_FWD_OTHER) && (code != MTL_IQ_FWD_WEAPON) && (code != MTL_IQ_FWD_WATER))'
+			n='if (code == MTL_IQ_FWD_NONE)' want=region-ref-code ;;
+		refshift) f=rm_gbuf.c o='return code << MTL_IQ_FWD_SHIFT;' n='return code;' want=region-ref ;;
+		fwdentity) f=rm_gbuf.c o='(flags & RM_RF_WEAPONMODEL) ?' n='(flags & RM_RF_TRANSLUCENT) ?' want=fwd-entity ;;
+		fwdsurface) f=rm_gbuf.c o='return warp ? MTL_IQ_FWD_WATER : MTL_IQ_FWD_OTHER;'
+			n='return warp ? MTL_IQ_FWD_OTHER : MTL_IQ_FWD_OTHER;' want=fwd-surface ;;
+		showmax) f=header/rm_gbuf.h o='#define RM_GB_SHOW_MAX 8' n='#define RM_GB_SHOW_MAX 6' want=show ;;
+		dnone) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(d) || !mtl_rtp_below1(d))' n='if (!mtl_rtt_nonneg(d))'
+			want=depth-none ;;
+		dneg) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(d) || !mtl_rtp_below1(d))' n='if (!mtl_rtp_below1(d))'
+			want=depth-none ;;
+		dfinite) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(q) || ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF))'
+			n='if (!mtl_rtt_nonneg(q))' want=depth-max ;;
+		dnegq) f=common/mtl_iq_math.h o='if (!mtl_rtt_nonneg(q) || ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF))'
+			n='if ((MTL_RTT_BITS(q) & ~MTL_RTT_SIGN) >= MTL_RTT_BITS_INF)' want=depth-max ;;
+		dformula) f=common/mtl_iq_math.h o='q = b / (2.0f * d - 1.0f + a) * MTL_IQ_DEPTH_UNIT;' n='q = b / (d + a) * MTL_IQ_DEPTH_UNIT;'
+			want=depth-linear ;;
+		dunit) f=common/mtl_iq_math.h o='q = b / (2.0f * d - 1.0f + a) * MTL_IQ_DEPTH_UNIT;' n='q = b / (2.0f * d - 1.0f + a);'
+			want=depth-linear ;;
+		dround) f=common/mtl_iq_math.h o='q += 0.5f;' n='q += 0.0f;' want=depth-linear ;;
+		dmax) f=common/mtl_iq_math.h o='? (unsigned)q : MTL_IQ_DEPTH_MAX;' n='? (unsigned)q : MTL_IQ_DEPTH_NONE;' want=depth-max ;;
+		dbytes) f=common/mtl_iq_math.h o='(code >> (unsigned)(8 * (2 - k))) & 0xffu' n='(code >> (unsigned)(8 * k)) & 0xffu'
+			want=depth-bytes ;;
+		refon) f=rm_rttemporal.c o='return (ref > 0.0f) && isfinite(ref);' n='return (ref > 0.0f);' want=ref-on ;;
+		refalpha) f=rm_rttemporal.c o='? RM_RTT_ALPHA_REF : a;' n='? RM_RTT_ALPHA_MAX : a;' want=ref-alpha ;;
+		refa0) f=rm_rttemporal.c o='(rm_rtt_reference(ref) && (a > 0.0f))' n='(rm_rtt_reference(ref))' want=ref-alpha ;;
+		refview) f=rm_rttemporal.c o='t.alpha = rm_rtt_alpha_ref(v, ref);' n='t.alpha = rm_rtt_alpha_ref(v, ref * 0.0f);'
+			want=ref-view ;;
+		refdenoise) f=rm_rttemporal.c o='return !rm_rtt_reference(ref);' n='return !rm_rtt_reference(ref * 0.0f);'
+			want=ref-denoise ;;
+		refdef) f=header/rm_rttemporal.h o='#define RM_RTT_ALPHA_REF 1.0f' n='#define RM_RTT_ALPHA_REF 0.98f' want=ref-mean ;;
+	esac
+	if [ "$(grep -cF -- "$o" "$rm_dir/$f")" != 1 ]; then
+		bad "the image-quality output mutant ($m): its target is not in $f exactly once"
+		continue
+	fi
+	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/iq/$rm_dir/$f"
+	if cmp -s "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"; then
+		bad "the image-quality output mutant ($m) changed nothing"
+	else
+		st=0
+		iq_run "${tmp:?}/iq" || st=$?
+		if [ "$st" = 2 ]; then
+			cat "${tmp:?}/cc.out"
+			bad "the image-quality output mutant ($m) does not build, so it tests nothing"
+		elif [ "$st" = 0 ]; then
+			bad "tests/metal/rm_iqout_test.c passes the image-quality output mutant ($m)"
+		elif ! grep -qxF "FAIL $want" "${tmp:?}/iq.out"; then
+			cat "${tmp:?}/iq.out"
+			bad "tests/metal/rm_iqout_test.c does not refuse the mutant ($m) by its own case ($want)"
+		else
+			iq_mutants=$((iq_mutants + 1))
+		fi
+	fi
+	cp "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"
+done
+[ "$iq_mutants" = 31 ] || bad "tests/metal/rm_iqout_test.c refused $iq_mutants of its 31 mutants by their own cases"
+# the wiring, each line once in its file (twice where it says so)
+iq_pins=0
+for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);" \
+	"rmb_gbuf.m|*ref = view_region ? rm_gb_region_ref(show_what, view_path, pass_kind, ds == RMB_DS_STENCIL_SHADOW, fwd_code) : 0u;" \
+	"rmb_gbuf.m|rmb_gbuf_tex(&t_stencil, rmb_gbuf_new(MTLPixelFormatStencil8, w, h, region ? rd : rt));" \
+	"rm_rtaoscene.c|rtt_view = rm_rtt_view_ref(alpha, RM_RTT_Ref(), reasons, move);" \
+	"rm_rtaoscene.c|rmb_rtt_set_denoise(rm_rtt_denoise(RM_RTT_Ref()));" \
+	"rm_rtaoscene.c|r_rt_temporal_reference = ri.Cvar_Get(\"r_rt_temporal_reference\", \"0\", 0);" \
+	"rmb_rtao.m|if (dn_pipe && dn_allowed)" "rmb_rtao.m|return (tview_set && dn_pipe && dn_allowed) ? 1 : 0;" \
+	"rmb_rtsun.m|if (dn_pipe && rmb_rtt_denoise_on())|2" "rmb_rtdir.m|if (dn_pipe && rmb_rtt_denoise_on())" \
+	"rmb_rtwater.m|blur_on = (on != 0) && rmb_rtt_denoise_on();" \
+	"rm_surf.c|rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));" \
+	"rm_main.c|rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));" \
+	"rm_main.c|rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));" \
+	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
+	"rmb_encode.m|rmb_draw_3d_unmark();|6" \
+	"rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);" "rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);|2" \
+	"rm_surf.c|RM_DynFlush();|6" \
+	"rmb_gbuf.m|view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();" \
+	"rmb_gbuf.m|rmb_frame_close_pass_keep();" \
+	"rm_gbufscene.c|rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);" "rm_gbufscene.c|rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));|2"; do
+	pf=${pin%%|*} rest=${pin#*|}
+	pl=${rest%%|*} pn=1
+	[ "$pl" != "$rest" ] && pn=${rest#*|}
+	if [ "$(grep -cF -- "$pl" "$rm_dir/$pf")" != "$pn" ]; then
+		bad "the image-quality outputs' wiring: $pf does not hold '$pl' $pn time(s)"
+	else
+		iq_pins=$((iq_pins + 1))
+	fi
+done
+# a line that must sit a given number of lines after another (the pairs a count cannot tell apart)
+iq_near() { # <file> <anchor line> <lines before> <the line it must hold>
+	if [ "$(awk -v a="$2" -v b="$3" -v w="$4" 'index($0, a) { if (index(h[NR - b], w)) n++ } { h[NR] = $0 } END { print n + 0 }' "$rm_dir/$1")" != 1 ]; then
+		bad "the image-quality outputs' wiring: $1 does not hold '$4' $3 line(s) before '$2'"
+	else
+		iq_pins=$((iq_pins + 1))
+	fi
+}
+iq_near rm_main.c "R_AliasPassMode(RM_ALIAS_SHADOW);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);"
+iq_near rm_main.c "R_RenderDlights(&r_view);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);"
+iq_near rm_main.c "R_PolyBlend();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);" 
+iq_near rm_surf.c "rmb_gbuf_set_forward(rm_gb_fwd_surface(" 1 "RM_DynFlush();"
+iq_near rmb_gbuf.m "rmb_frame_close_pass_keep();" 2 "if (view_region)"
+iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));"
+[ "$iq_pins" = 30 ] || bad "the image-quality outputs' wiring holds $iq_pins of its 30 pins"
+rm -rf "${tmp:?}/iq"
+seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
 if [ "$fail" = 0 ]; then
 	echo "check-ref-metal: ok ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"

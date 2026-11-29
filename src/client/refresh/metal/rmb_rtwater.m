@@ -51,6 +51,7 @@
 #include "header/rm_gbuf.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtwater.h"
+#include "header/rm_rttemporal.h"   /* TASK110 slice 3a: rmb_rtt_denoise_on */
 #include "header/rmb_internal.h"
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_rtd_math.h"
@@ -1196,7 +1197,7 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 void
 rmb_rtw_set_blur(int on)
 {
-	blur_on = (on != 0);
+	blur_on = (on != 0) && rmb_rtt_denoise_on();   /* TASK110 slice 3a: no blur under r_rt_temporal_reference */
 
 	if (!blur_on && (blur_pipe || t_rblur || t_rblur_lo))
 	{

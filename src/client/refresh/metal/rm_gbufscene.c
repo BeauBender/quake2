@@ -250,6 +250,10 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 	/* TASK173: r_rt_flatlight, the preview's flat light in place of the lightmap; only the raster writes it */
 	rmb_gbuf_set_flatlight((path == RM_GB_PATH_GBUFFER) ? rm_gb_flatlight(RM_Effect(r_rt_flatlight)) : 0.0f);
 
+	/* TASK110 slice 3a: the view is known at the begin, so the region view's stencil is made readable */
+	rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));
+	rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);
+
 	if (!rmb_gbuf_view_begin(path, rw, rh, stencil, clear_rgba))
 	{
 		view->vp = keep_vp;
@@ -271,6 +275,12 @@ int
 RM_GB_Path(void)
 {
 	return path;
+}
+
+int
+RM_GB_RegionView(void)
+{
+	return (path == RM_GB_PATH_GBUFFER) && (rm_gb_show(r_rt_gbuffer_show->value) == RM_GB_SHOW_REGION);
 }
 
 float

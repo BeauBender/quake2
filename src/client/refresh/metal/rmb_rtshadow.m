@@ -728,14 +728,47 @@ rmb_rts_set_stage(int render)
 }
 
 /*
+ * TASK61 slice 4: a render-stage view's slot, read as the compute path's
+ * (rmb_rts_read): the frame whose counts are awaited, whether its two
+ * timestamps were taken, and the sizes, as rmb_rts_trace sets them after
+ * its dispatch. Its command buffer's handler marks the frame done.
+ */
+static void
+rmb_rts_slot_take(int slot, unsigned long fno, int timed, unsigned long w, unsigned long h, unsigned div,
+		unsigned long tw, unsigned long th)
+{
+	slot_pending[slot] = 1;
+	slot_timed[slot] = timed;
+	slot_frame[slot] = fno;
+	slot_pixels[slot] = w * h;
+	slot_div[slot] = div;
+	slot_tw[slot] = tw;
+	slot_th[slot] = th;
+	slot_w[slot] = w;
+	slot_h[slot] = h;
+}
+
+static void
+rmb_rts_slot_done(id<MTLCommandBuffer> cmd, int slot, unsigned long fno)
+{
+	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		(void)b;
+		atomic_store(&slot_done[slot], fno);
+	}];
+}
+
+/*
  * TASK61 slice 3 (option E): the view's queries in the render stage's pass
  * at the traced size: the raster ended as the compute path ends it, the
  * frame's entity table put in its slot as rmb_rts_trace puts it, a
  * full-screen triangle over t_out_lo (rm_fragment_rts_lo_rs, the packed
  * words rm_rts_trace_lo writes), then rm_rts_up at the render size as
  * the compute path dispatches it, behind the pass: the two outputs the
- * stock resolve reads. The view takes no counts (the slot's are zeroed
- * for rm_rts_up's fallbacks and not read) and no time.
+ * stock resolve reads. Slice 4: the pass and rm_rts_up add their counts to
+ * the frame's slot as the kernels do, and where the device samples
+ * timestamps the pass's start and the upsample's end bracket the two, as
+ * the compute path's encoder brackets its trace and upsample; the slot is
+ * then read as the compute path's.
  */
 static int
 rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> surface)
@@ -744,11 +777,12 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 	const NSUInteger w = depth.width, h = depth.height;
 	const rmb_rts_lo_t lov = { prep_div, { 0, 0, 0 } };
 	id<MTLCommandBuffer> cmd;
-	int slot;
+	int slot, timed;
 
 	@autoreleasepool
 	{
 		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		MTLComputePassDescriptor *cp = [MTLComputePassDescriptor computePassDescriptor];
 		id<MTLRenderCommandEncoder> re;
 		id<MTLComputeCommandEncoder> ce;
 
@@ -772,6 +806,21 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		rp.colorAttachments[0].texture = t_out_lo;
 		rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+		timed = (samples != nil);
+
+		/* slice 4: the pass's start and, below, the upsample's end, in the slot's two samples */
+		if (timed)
+		{
+			rp.sampleBufferAttachments[0].sampleBuffer = samples;
+			rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;
+			rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+			rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+			rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = MTLCounterDontSample;
+			cp.sampleBufferAttachments[0].sampleBuffer = samples;
+			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample;
+			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = (NSUInteger)slot * 2 + 1;
+		}
+
 		re = [cmd renderCommandEncoderWithDescriptor:rp];
 
 		if (!re)
@@ -787,6 +836,7 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 
 		[re setFragmentBytes:&view length:sizeof(view) atIndex:0];
 		[re setFragmentBytes:lights length:sizeof(lights) atIndex:1];
+		[re setFragmentBuffer:counts offset:(NSUInteger)slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:6];
 		[re setFragmentBuffer:(m_tri ? m_tri : counts) offset:0 atIndex:7];
 		[re setFragmentBuffer:(m_vecs ? m_vecs : counts) offset:0 atIndex:8];
 		[re setFragmentBytes:m_n length:sizeof(m_n) atIndex:9];
@@ -802,7 +852,7 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		[re endEncoding];
 
 		/* rm_rts_up, bound as rmb_rts_trace binds it below scale 1 */
-		ce = [cmd computeCommandEncoder];
+		ce = timed ? [cmd computeCommandEncoderWithDescriptor:cp] : [cmd computeCommandEncoder];
 
 		if (!ce)
 		{
@@ -835,6 +885,10 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		[ce setBytes:&lov length:sizeof(lov) atIndex:13];
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTS_GROUP, RMB_RTS_GROUP, 1)];
 		[ce endEncoding];
+		/* slice 4: the slot read as the compute path's below scale 1 */
+		rmb_rts_slot_take(slot, fno, timed, (unsigned long)w, (unsigned long)h, prep_div, (unsigned long)t_out_lo.width,
+				(unsigned long)t_out_lo.height);
+		rmb_rts_slot_done(cmd, slot, fno);
 	}
 
 	traced = 1;
@@ -845,19 +899,26 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
  * TASK61 slice 1: the view's queries go to the resolve. The raster is
  * ended here as the compute path ends it, and the frame's entity table
  * goes into its slot of the ring as rmb_rts_trace puts it; no dispatch.
+ * Slice 4: the slot's counts zeroed as rmb_rts_trace zeroes them, for the
+ * resolve's fragments to add to; the resolve takes the slot when it
+ * draws, and the handler of the command buffer holding that draw marks it
+ * done (rmb_rts_resolve_rs, round 2).
  */
 static int
 rmb_rts_trace_rs(NSUInteger w, NSUInteger h, id<MTLTexture> surface)
 {
 	unsigned long fno = 0;
+	id<MTLCommandBuffer> cmd = rmb_frame_compute(&fno);
 
-	if (!rmb_frame_compute(&fno))
+	if (!cmd)
 	{
 		return 0;
 	}
 
 	rs_fno = fno;
 	rs_slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+	memset((uint32_t *)counts.contents + rs_slot * RMB_RTS_COUNTS, 0, RMB_RTS_COUNTS * sizeof(uint32_t));
+	slot_pending[rs_slot] = 0;
 	view.gsurf = (surface && (surface.width == w) && (surface.height == h) &&
 		(surface.pixelFormat == MTLPixelFormatR32Uint)) ? 1u : 0u;
 	view.nents = (unsigned)nents;
@@ -904,6 +965,7 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 	[enc setFragmentBytes:m_n length:sizeof(m_n) atIndex:9];
 	[enc setFragmentBuffer:(m_vert ? m_vert : counts) offset:0 atIndex:10];
 	[enc setFragmentBuffer:m_ents offset:(NSUInteger)rs_slot * sizeof(ents) atIndex:11];
+	[enc setFragmentBuffer:counts offset:(NSUInteger)rs_slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:16];
 	[enc setFragmentTexture:albedo atIndex:0];
 	[enc setFragmentTexture:light atIndex:1];
 	[enc setFragmentTexture:material atIndex:2];
@@ -912,6 +974,24 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 	[enc setFragmentTexture:(surface ? surface : material) atIndex:5];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
+	/*
+	 * slice 4: the counts the fragments add, read as the compute path's; no
+	 * time: the resolve's encoder is the G-buffer back end's and draws the
+	 * stock product too, so a stage-boundary sample cannot bracket the queries.
+	 * Round 2 (review N1): the frame's handler goes on the command buffer
+	 * that holds this draw, whose fragments make the adds, not on the one
+	 * the trace took at the raster's end (rmb_frame_cut may change it).
+	 */
+	{
+		id<MTLCommandBuffer> rcmd = rmb_frame_cmd();
+
+		if (rcmd)
+		{
+			rmb_rts_slot_take(rs_slot, rs_fno, 0, (unsigned long)depth.width, (unsigned long)depth.height, 1u,
+					(unsigned long)depth.width, (unsigned long)depth.height);
+			rmb_rts_slot_done(rcmd, rs_slot, rs_fno);
+		}
+	}
 	return 1;
 }
 
@@ -1033,7 +1113,7 @@ rmb_rts_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> materi
 
 	/*
 	 * TASK61 slice 1: the render stage, at the render size and without RT7
-	 * (rm_rtg_stage asked for it only then; checked again here), when
+	 * (slice 4: the scene gives no RT7 view on it, rm_rtg_stage_hist; checked again here), when
 	 * rmb_rts_set_stage took it with its pipeline made; otherwise the
 	 * compute dispatch below.
 	 */

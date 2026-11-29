@@ -60,11 +60,21 @@ void rmb_encode_release(void);
 void rmb_encode_split(void);
 id<MTLRenderCommandEncoder> rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, int keep);
 void rmb_frame_close_pass(void);
+/* TASK110 slice 3a: the same, the depth and stencil stored (the region view reads the forward pass's stencil) */
+void rmb_frame_close_pass_keep(void);
+/*
+ * TASK110 slice 3a (rmb_gbuf.m): the depth-stencil state of a 3D draw whose
+ * stock state is ds (stock): the region view's marking one, with *ref its
+ * stencil reference (rm_gb_region_ref), or stock with *ref 0.
+ */
+id<MTLDepthStencilState> rmb_gbuf_region_ds(int ds, id<MTLDepthStencilState> stock, unsigned *ref);
 id<MTLTexture> rmb_frame_color(void);
 /* TASK185 (PM3): the Retro pass (rmb_retro_pass's) over the rectangle of a view's render-size target t, with a copy of its own */
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve);
 int rmb_frame_cut(void);
 id<MTLCommandBuffer> rmb_frame_compute(unsigned long *frame);
+/* TASK61 slice 4, round 2: the frame's command buffer now, the open pass kept (a draw's, for its completed handler) */
+id<MTLCommandBuffer> rmb_frame_cmd(void);
 /* __strong is part of the type: a caller's "__strong id<MTLBuffer> buf" passes &buf as is */
 void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 

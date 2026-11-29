@@ -140,10 +140,29 @@ int rm_gb_entity_split(int flags, int kind, float shadows);
  * The development view of v (r_rt_gbuffer_show, rmb_gbuf_set_show):
  * v clamped to 0 to RM_GB_SHOW_MAX before it is truncated, so no value
  * reaches the conversion outside an int's range; 0 for a value that is
- * not finite.
+ * not finite. 7 and 8 are the image-quality program's (TASK110 slice 3a,
+ * common/mtl_iq_math.h): the region view and the linear depth view.
  */
-#define RM_GB_SHOW_MAX 6
+#define RM_GB_SHOW_REGION 7
+#define RM_GB_SHOW_LINDEPTH 8
+#define RM_GB_SHOW_MAX 8
 int rm_gb_show(float v);
+
+/*
+ * TASK110 slice 3a, the region view: the stencil reference a 3D draw
+ * marks its pixels with (code, MTL_IQ_FWD_*, in the stencil's high bits),
+ * 0 when it marks none. Only in the region view (show), on the GBUFFER
+ * path, in its forward pass (pass, RMB_GB_PASS_MOTION), and never for a
+ * stencil shadow (shadow 1) or a code that is not one of
+ * MTL_IQ_FWD_OTHER, WEAPON or WATER.
+ */
+unsigned rm_gb_region_ref(int show, int path, int pass, int shadow, unsigned code);
+
+/* the forward pass's code of an entity by its flags (RM_RF_*): the view weapon's, else MTL_IQ_FWD_OTHER */
+unsigned rm_gb_fwd_entity(int flags);
+
+/* the code of a translucent surface: warp non-zero (SURF_DRAWTURB) is water's, else MTL_IQ_FWD_OTHER */
+unsigned rm_gb_fwd_surface(int warp);
 
 /*
  * The flat light of v (r_rt_flatlight, TASK173, a preview and debug
@@ -318,6 +337,14 @@ void rmb_gbuf_set_motion(const rm_gb_uniforms_t *u);
 
 /* r_rt_gbuffer_show: the attachment drawn over the view when it ends (0 none, 1 albedo, 2 normal, 3 material, 4 motion, 5 light, 6 depth) */
 void rmb_gbuf_set_show(int what);
+
+/*
+ * TASK110 slice 3a: the forward pass's code (MTL_IQ_FWD_*) of the next
+ * draws, which the region view marks; and the projection's depth row
+ * (m[10], m[14]) the linear depth view decodes the depth with
+ */
+void rmb_gbuf_set_forward(unsigned code);
+void rmb_gbuf_set_show_proj(float a, float b);
 
 /* the material id of the next draws, the rest of the motion uniforms kept */
 void rmb_gbuf_set_material(unsigned material);
