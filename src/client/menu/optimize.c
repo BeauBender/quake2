@@ -493,6 +493,11 @@ Opt_ReadHints(void)
 			opt_in.hint_ms[i] = h[i];
 		}
 		opt_in.have_hints = 1;
+		Com_Printf("optimize: the probe's cost hints: %s\n", Cvar_VariableString("metal_rt_cost"));
+	}
+	else
+	{
+		Com_Printf("optimize: the probe gave no cost hints\n");
 	}
 }
 
@@ -501,6 +506,7 @@ Optimize_DemoEnd(void)
 {
 	optmeasure_t m;
 	optcand_t next;
+	float warm;
 	const long long t_end = opt_nframes ? opt_frames[opt_nframes - 1] : 0;
 
 	if (!Optimize_Running() || opt_pending)
@@ -560,7 +566,14 @@ Optimize_DemoEnd(void)
 		Opt_Fail("a disconnect came before the demo's end");
 		return;
 	}
-	if (!OptSearch_Stats(opt_frames, opt_nframes, opt_warmup, opt_in.stat, &m))
+	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 1.0 s
+	   against 2 s): the warm-up leaves out at most the first half of the trial */
+	{
+		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
+
+		warm = (opt_warmup < half) ? opt_warmup : half;
+	}
+	if (!OptSearch_Stats(opt_frames, opt_nframes, warm, opt_in.stat, &m))
 	{
 		Opt_Fail("no frame was left after the warm-up");
 		return;

@@ -156,7 +156,12 @@ original clients (Vanilla Quake II) commands are still in place.
   report again; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
-  not a finite number.
+  not a finite number. Run it from the console with no local multiplayer
+  game on: the cheat check resets `timedemo` while the old game's
+  `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
+  and puts everything back. A demo that did not reach its end marker, or
+  an error while the demo starts, fails the run the same way, with its
+  own reason.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at

@@ -378,6 +378,19 @@ TEST(optimize_cut_short_demo_fails)
 	Restore();
 }
 
+/* a trial shorter than the warm-up (a fast configuration: found by the real run, TASK207) is measured, not failed */
+TEST(optimize_trial_shorter_than_warmup)
+{
+	Fresh();
+	fast_when = "";   /* every candidate is fast: 100 frames of 10 ms, 1 s, against the default 2 s warm-up */
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Demo(100);   /* trial 1 */
+	T_CONSOLE_HAS("trial 1:");
+	T_EQ_INT(strstr(t_console(), "no frame was left") != NULL, 0);
+	Restore();
+}
+
 /* a failure after a trial reports the best so far: its line, its limit and what it gave up */
 TEST(optimize_failure_reports_best_so_far)
 {
@@ -517,6 +530,7 @@ TEST(optimize_reads_cost_hints)
 	}
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("result:");
+	T_CONSOLE_HAS("the probe's cost hints: shadows=0.100 sun=5.000 ao=0.200 water=0.300");
 	/* sun, the dearest by the hints, is given up first; without them ao goes first */
 	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_sun=0;") != NULL);
 	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=1;") != NULL);
