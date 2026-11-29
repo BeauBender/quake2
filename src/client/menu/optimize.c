@@ -89,6 +89,7 @@ static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
 static int opt_probe_frames;
+static int opt_servercount;      /* cl.servercount of the frames counted; a change is a new game */
 static float opt_pres_warm;      /* metal_presented after the warm-up, and when */
 static long long opt_t_warm;
 static float opt_pres_last;      /* metal_presented when last read: it only goes back when the renderer restarts */
@@ -347,6 +348,7 @@ Opt_Begin(int state, const optcand_t *c, int now)
 	opt_nframes = 0;
 	opt_pres_warm = 0;
 	opt_t_warm = 0;
+	opt_servercount = -1;   /* no game's frames yet: cl.servercount is never negative */
 	Opt_SetState(state);
 	opt_pending = 1;
 	if (now)
@@ -375,6 +377,7 @@ Opt_PlayQueued(void)
 	/* a disconnect inside this call is the game the benchmark ends (SV_InitGame's CL_Drop). An
 	   ERR_DROP here jumps out of the call; the next Optimize_TickAt clears the flag then. */
 	opt_in_play = 1;
+	SV_DemoEndReset();
 	(opt_play ? opt_play : Opt_EnginePlay)(opt_demo);
 	opt_in_play = 0;
 }
@@ -415,7 +418,14 @@ Optimize_TickAt(long long us)
 	{
 		return;
 	}
-	opt_in_play = 0;   /* CL_Frame never runs inside the play call */
+	/* CL_Frame never runs inside the play call: a flag still set is an error that jumped out of it
+	   (SV_Map's ERR_DROP), and no demo is coming */
+	if (opt_in_play)
+	{
+		opt_in_play = 0;
+		Opt_Fail("an error inside the play (the console has it), so no demo started");
+		return;
+	}
 	Opt_Check(us);
 }
 
@@ -431,10 +441,18 @@ Optimize_Tick(void)
 void
 Optimize_FrameAt(long long us, int servercount)
 {
-	(void)servercount;
 	if (!Optimize_Running() || !Opt_Check(us))
 	{
 		return;
+	}
+	/* a frame of the game the run began in comes before the demo's serverdata; the demo has its own
+	   servercount, so the count starts again when it changes */
+	if (servercount != opt_servercount)
+	{
+		opt_servercount = servercount;
+		opt_nframes = 0;
+		opt_t_warm = 0;
+		opt_pres_warm = 0;
 	}
 	if (opt_nframes < OPT_FRAMES)
 	{
@@ -520,6 +538,22 @@ Optimize_DemoEnd(void)
 		return;
 	}
 
+	/* only a demo that reached its end marker is a trial (SV_DemoCompleted sets it, SV_DemoEnd tells);
+	   a disconnect or the demo's own text leaves none, and a file that ended early says so */
+	{
+		const int end = (opt_demoend ? opt_demoend : SV_DemoEnd)();
+
+		if (end == DEMOEND_CUT)
+		{
+			Opt_Fail("the demo file ended before its end marker");
+			return;
+		}
+		if (end != DEMOEND_MARKER)
+		{
+			Opt_Fail("a disconnect came before the demo's end");
+			return;
+		}
+	}
 	/* a timedemo of the same demo draws about the probe's count; well short of it is a disconnect */
 	if ((long long)opt_nframes * 10 < (long long)opt_probe_frames * 9)
 	{

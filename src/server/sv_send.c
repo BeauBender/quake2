@@ -498,6 +498,13 @@ SV_DemoEnd(void)
 	return sv_demoend;
 }
 
+/* A new demo is about to play: what the last one left is not its end (the optimizer's trials). */
+void
+SV_DemoEndReset(void)
+{
+	sv_demoend = DEMOEND_NONE;
+}
+
 static void
 SV_DemoCompleted(int how)
 {
