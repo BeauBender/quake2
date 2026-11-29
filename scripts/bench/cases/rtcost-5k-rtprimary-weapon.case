@@ -5,8 +5,8 @@
 # between frames, so the figures compare only within one window.
 adapter=quake2
 description=TASK243: RT-primary with the weapon and models, RT7's accumulation 0.9
-targets=client game ref_metal
-settings=renderer=metal size=2560x1440 fullscreen=1 hidpi=1 vsync=1 seed=1 pace=timedemo seconds=30 skip=60 env.MTL_GPU_TIME=1 cvar.r_rt_stats=2 cvar.metal_stats=2 scenario=rtprimary-weapon cvar.r_rt_temporal=0.9
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 hidpi=1 vsync=1 seed=1 pace=timedemo seconds=30 skip=60 env.MTL_GPU_TIME=1 cvar.r_rt_stats=2 cvar.metal_stats=2 scenario=rtprimary-weapon cvar.r_rt_temporal=0.9
 requires=physical-gpu raytracing metalfx
 runs=3
 warmup=0

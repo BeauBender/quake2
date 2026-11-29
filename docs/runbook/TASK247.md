@@ -57,12 +57,12 @@ Recording: after the run the adapter reads `log show --start <launch> --end <exi
 
 ## The window's full-screen cases
 
-The `rtcost-5k-*` and Retro cases of `scripts/bench/cases/` are windowed (`size=2560x1440 hidpi=1`, no `fullscreen`), so Game Mode cannot engage in them, and this card does not change them: a full-screen run is another measurement (the mode, the compositor's path and the display's size differ), and their numbers are compared only within one window. A case for the window that wants Game Mode takes `fullscreen=1 bundle=1` in its settings and `macos-app` in its targets:
+The 30 `rtcost-5k-*` cases of `scripts/bench/cases/` (the Retro ones included) are full screen (`fullscreen=1`, since the TASK243 branch this one is stacked on) and now also carry `bundle=1`, with `macos-app` added to their targets:
 
     targets=client game ref_metal macos-app
-    settings=renderer=metal size=... fullscreen=1 bundle=1 ...
+    settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 ...
 
-and its record then has a `pre.game_mode` line. The window plan names no full-screen case; which ones get the two words is the window's decision.
+So the window runs them from `Quake2.app`, and each run record has a `pre.game_mode` line. Nothing else in them changed; their numbers are compared only within one window, as before. Dry runs of these cases against the engine were not repeated here (the screen was needed for the one real run).
 
 ## A real run
 
