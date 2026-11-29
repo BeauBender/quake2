@@ -50,6 +50,13 @@
 #   (p) scripts/ios-device.sh --selftest: the signing seam's refusals and
 #       its codesign and devicectl calls against a fake security, codesign
 #       and xcrun (no keychain, no device, no real codesign).
+#   (r) TASK247, the macOS bundle: stuff/macos/Info.plist.in, filled as the
+#       Makefile does, carries the three game keys, NSHighResolutionCapable
+#       and a minimum of 14.0, and "make -n macos-app" (also with DEBUG=1)
+#       lays Quake2.app out under build/<release|debug>/ with quake2,
+#       baseq2/game.dylib and the ref_* libraries in Contents/MacOS/ and
+#       never in release/; the default make names no Quake2.app. The tvOS
+#       and visionOS templates carry the game keys too (the iOS one, in (d)).
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
 # signature; METAL_SHADERS from the environment, default yes) and:
@@ -496,6 +503,91 @@ refused "Info.plist without CADisableMinimumFrameDurationOnPhone" "CADisableMini
 cp "${m:?}/good.app/Info.plist" "${m:?}/fr0.plist"
 plutil -replace CADisableMinimumFrameDurationOnPhone -bool NO "${m:?}/fr0.plist"
 refused "Info.plist with CADisableMinimumFrameDurationOnPhone false" "CADisableMinimumFrameDurationOnPhone is false" assert_plist "${m:?}/fr0.plist"
+# (r) TASK247, the macOS bundle (make macos-app): its Info.plist, made from
+# stuff/macos/Info.plist.in as the Makefile does, names the game and says
+# the system may turn Game Mode on, and the Makefile lays the bundle out
+# as the loaders expect (Contents/MacOS/ is the binary's directory:
+# quake2, baseq2/game.dylib, ref_*.dylib and .metallib), under
+# build/<release|debug>/, never in release/
+assert_mac_plist() # <Info.plist>
+{
+	if ! plutil -lint -s "$1" > "${tmp:?}/lint" 2>&1; then
+		echo "$1 fails plutil -lint: $(head -n 1 "${tmp:?}/lint")"
+		return 1
+	fi
+	rc=0
+	exe=$(plutil -extract CFBundleExecutable raw -o - "$1" 2>/dev/null) || exe="(none)"
+	[ "$exe" = quake2 ] || { echo "$1: CFBundleExecutable is $exe, not quake2"; rc=1; }
+	plat=$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$1" 2>/dev/null) || plat="(none)"
+	[ "$plat" = MacOSX ] || { echo "$1: CFBundleSupportedPlatforms is $plat, not MacOSX"; rc=1; }
+	min=$(plutil -extract LSMinimumSystemVersion raw -o - "$1" 2>/dev/null) || min="(none)"
+	[ "$min" = 14.0 ] || { echo "$1: LSMinimumSystemVersion is $min, not 14.0 (Game Mode needs macOS 14)"; rc=1; }
+	for key in GCSupportsGameMode LSSupportsGameMode NSHighResolutionCapable; do
+		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || { echo "$1: $key is $v, not true"; rc=1; }
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "$1" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || { echo "$1: LSApplicationCategoryType is $cat, not public.app-category.action-games"; rc=1; }
+	if grep -E '@[A-Z_]+@' "$1" >/dev/null; then
+		echo "$1 holds a template key: $(grep -E -o '@[A-Z_]+@' "$1" | sort -u | tr '\n' ' ')"
+		rc=1
+	fi
+	return $rc
+}
+assert_mac_layout() # <make -n macos-app output> <root: release|debug>
+{
+	rc=0
+	app=build/$2/Quake2.app
+	grep -F "cp '$2/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
+	grep -F "cp '$2/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
+	grep -F "$app/Contents/Info.plist" "$1" >/dev/null || { echo "no $app/Contents/Info.plist"; rc=1; }
+	grep -F "ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
+	grep -F "ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
+	grep -E "(^|[^/a-z])(release|debug)/Quake2\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
+	return $rc
+}
+sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@MIN_OS@/14.0/g' stuff/macos/Info.plist.in > "${m:?}/mac.plist"
+accepted "macOS Info.plist" assert_mac_plist "${m:?}/mac.plist"
+for key in GCSupportsGameMode LSSupportsGameMode LSApplicationCategoryType NSHighResolutionCapable; do
+	cp "${m:?}/mac.plist" "${m:?}/mac-no.plist"
+	plutil -remove "$key" "${m:?}/mac-no.plist"
+	refused "macOS Info.plist without $key" "$key is (none)" assert_mac_plist "${m:?}/mac-no.plist"
+done
+cp "${m:?}/mac.plist" "${m:?}/mac-off.plist"
+plutil -replace LSSupportsGameMode -bool NO "${m:?}/mac-off.plist"
+refused "macOS Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_mac_plist "${m:?}/mac-off.plist"
+refused "macOS Info.plist template unfilled" "template key: @BUNDLE_ID@" assert_mac_plist stuff/macos/Info.plist.in
+cp "${m:?}/mac.plist" "${m:?}/mac-min.plist"
+plutil -remove LSMinimumSystemVersion "${m:?}/mac-min.plist"
+refused "macOS Info.plist without LSMinimumSystemVersion" "LSMinimumSystemVersion is (none)" assert_mac_plist "${m:?}/mac-min.plist"
+for root in release debug; do
+	dbg=
+	[ "$root" = debug ] && dbg=DEBUG=1
+	if ! make -n $dbg macos-app > "${m:?}/mac-$root.make" 2>&1; then
+		bad "make -n macos-app $dbg failed: $(tail -n 1 "${m:?}/mac-$root.make")"
+		continue
+	fi
+	accepted "make -n $dbg macos-app" assert_mac_layout "${m:?}/mac-$root.make" "$root"
+done
+sed -e "s|'build/release/Quake2.app/Contents/MacOS/quake2'|'release/Quake2.app/Contents/MacOS/quake2'|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle written into release/" "the bundle's executable is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+sed -e "s|baseq2/game.dylib' 'build|baseq2/other.dylib' 'build|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without game.dylib" "baseq2/game.dylib is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+sed -e 's|ref_\*\.metallib|ref_x.metallib|' "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without the shader library" "the shader library is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+for t in Info-tvos Info-visionos; do
+	sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@PLATFORM@/x/g' -e 's/@MIN_OS@/1.0/g' "stuff/ios/$t.plist.in" > "${m:?}/$t.plist"
+	for key in GCSupportsGameMode LSSupportsGameMode; do
+		v=$(plutil -extract "$key" raw -o - "${m:?}/$t.plist" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || bad "$t.plist.in: $key is $v, not true"
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "${m:?}/$t.plist" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || bad "$t.plist.in: LSApplicationCategoryType is $cat"
+done
+make -n > "${m:?}/default.make" 2>&1 || bad "make -n failed: $(tail -n 1 "${m:?}/default.make")"
+if grep -F Quake2.app "${m:?}/default.make" >/dev/null; then
+	bad "the default make mentions Quake2.app"
+fi
 cp "${m:?}/good.app/Info.plist" "${m:?}/portrait.plist"
 plutil -insert UISupportedInterfaceOrientations.2 -string UIInterfaceOrientationPortrait "${m:?}/portrait.plist"
 refused "Info.plist offering portrait" "not landscape left and right only" assert_plist "${m:?}/portrait.plist"

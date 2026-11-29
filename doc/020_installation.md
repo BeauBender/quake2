@@ -295,6 +295,29 @@ objects of the mode and checks that each module exports only its entry
 point; `tests/check-static-modules.sh --full` also links the executable and
 checks it with `otool` and `nm` (CI's macOS job runs it).
 
+### A macOS app bundle, and Game Mode
+
+`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` from
+the default build into `build/release/` (`build/debug/` with `DEBUG=1`).
+`Contents/MacOS/` holds *quake2*, the *ref_\*.dylib* and *ref_\*.metallib*
+files that were built and *baseq2/game.dylib*, where the engine looks for
+them (the directory of the executable); *Contents/Info.plist* comes from
+*stuff/macos/Info.plist.in*. It declares the app a game
+(`LSApplicationCategoryType` `public.app-category.action-games`,
+`GCSupportsGameMode`, `LSSupportsGameMode`), which macOS needs before it
+turns Game Mode on for a full screen, frontmost app on Apple silicon with
+macOS 14 or later. The bundle has only the linker's ad hoc signature and is
+meant to be run where it was built, with `-datadir` and `-portable`:
+
+    build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
+
+`MACOS_BUNDLE_ID` and `MACOS_MIN` (default 14.0) set the bundle identifier
+and the minimum system version. There is no public call that reads Game
+Mode's state; `log show --last 2m --predicate 'process == "gamepolicyd"'`
+shows "Game mode status is now on". The iOS, tvOS and visionOS Info.plists
+carry the same three keys. The bench adapter's `bundle=1` case setting runs
+a case from the bundle and records the verdict (`docs/runbook/TASK247.md`).
+
 ### iPhone and iPad (simulator)
 
 On a Mac with Xcode and its iOS platform, `make ios` builds an app for
