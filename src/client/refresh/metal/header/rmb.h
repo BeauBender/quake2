@@ -1859,9 +1859,27 @@ int rm_hdr_fx_note(int fmt);
  * (fmt, an RM_FMT_* or another MTLPixelFormat by number), its colour
  * space's name (cs, NULL for none), the EDR property, and the display's
  * headroom now and its potential, each "unavailable" when below 0 or not
- * finite. 1 when it fits; 0, with buf empty, when it does not.
+ * finite, then its reference headroom (HD1), "unavailable" as those and
+ * "none" below 1.0 (no reference mode). 1 when it fits; 0, with buf
+ * empty, when it does not.
  */
-int rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len);
+int rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, float reference,
+		char *buf, size_t len);
+
+/*
+ * TASK196 (HD1): the screen's headroom readings as rmb_hdr_headroom takes
+ * them from NSScreen or UIScreen (screen 0 when the window's screen was
+ * not found; the values as the screen gave them otherwise). Each is -1,
+ * unavailable, when there is no screen or the value is not finite or is
+ * below 0. The headroom now and its potential are at least 1.0 (SDR
+ * white: below it is 1.0, and a potential of 1.0 is no extended range);
+ * the reference is 0, none, below 1.0 (the screen has no reference mode).
+ * Each is held to RM_HDR_HEADROOM_MAX, and the headroom now to the
+ * potential when the potential is read.
+ */
+#define RM_HDR_HEADROOM_MAX 1024.0f
+void rm_hdr_headroom_take(int screen, double now, double potential, double reference,
+		float *out_now, float *out_potential, float *out_reference);
 
 /*
  * TASK196 (HD3): the report line printed on a live change of r_hdr or

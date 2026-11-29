@@ -722,9 +722,10 @@ rm_hdr_reading(float v, char *buf, size_t len)
 }
 
 int
-rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len)
+rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, float reference,
+		char *buf, size_t len)
 {
-	char tmp[32], a[16], b[16];
+	char tmp[32], a[16], b[16], c[16];
 	int n;
 
 	if (len == 0)
@@ -734,9 +735,19 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 
 	rm_hdr_reading(now, a, sizeof(a));
 	rm_hdr_reading(potential, b, sizeof(b));
+
+	if ((reference >= 0.0f) && (reference < 1.0f))
+	{
+		snprintf(c, sizeof(c), "none");
+	}
+	else
+	{
+		rm_hdr_reading(reference, c, sizeof(c));
+	}
+
 	n = snprintf(buf, len, "ref_metal: hdr: layer %s, colour space %s, extended dynamic range %s; "
-			"headroom %s now, %s potential", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
-			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b);
+			"headroom %s now, %s potential, reference %s", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
+			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b, c);
 
 	if ((n < 0) || ((size_t)n >= len))
 	{
@@ -745,6 +756,46 @@ rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential,
 	}
 
 	return 1;
+}
+
+/*
+ * one reading (HD1): -1 with no screen, not finite or below 0; below 1.0
+ * it is low (1.0 for a headroom, SDR white; 0 for the reference, none);
+ * past RM_HDR_HEADROOM_MAX it is that, so the float is finite and the
+ * line's "%.2f" fits its field
+ */
+static float
+rm_hdr_take_one(int screen, double v, float low)
+{
+	if (!screen || !isfinite(v) || !(v >= 0.0))
+	{
+		return -1.0f;
+	}
+
+	if (v < 1.0)
+	{
+		return low;
+	}
+
+	return (v < (double)RM_HDR_HEADROOM_MAX) ? (float)v : RM_HDR_HEADROOM_MAX;
+}
+
+void
+rm_hdr_headroom_take(int screen, double now, double potential, double reference,
+		float *out_now, float *out_potential, float *out_reference)
+{
+	float n = rm_hdr_take_one(screen, now, 1.0f);
+	const float p = rm_hdr_take_one(screen, potential, 1.0f);
+
+	/* the headroom now is never above the potential: a potential of 1.0 is no extended range */
+	if ((p >= 0.0f) && (n > p))
+	{
+		n = p;
+	}
+
+	*out_now = n;
+	*out_potential = p;
+	*out_reference = rm_hdr_take_one(screen, reference, 0.0f);
 }
 
 /* snprintf into buf, 1 when it fits; 0 with buf empty when it does not (len 0: nothing written) */

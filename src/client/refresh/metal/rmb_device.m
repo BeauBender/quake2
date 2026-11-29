@@ -41,6 +41,7 @@
 #include <CoreGraphics/CGColorSpace.h>
 #include <TargetConditionals.h>
 
+#include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -972,24 +973,109 @@ rmb_hdr_on(void)
 	return rmb_hdr_layer;
 }
 
+/* the value of a key the object has, nil when it has none (so a key the OS lacks reads unavailable, never throws) */
+static id
+rmb_hdr_key(id obj, NSString *key)
+{
+	if (!obj || ![obj respondsToSelector:NSSelectorFromString(key)])
+	{
+		return nil;
+	}
+
+	return [obj valueForKey:key];
+}
+
+/* a number-valued key (CGFloat, boxed by KVC), NAN when it is not there */
+static double
+rmb_hdr_number(id obj, NSString *key)
+{
+	id v = rmb_hdr_key(obj, key);
+
+	return [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : NAN;
+}
+
 /*
- * The display's headroom now and its potential (the plan's section 2.4):
- * below 0, unavailable, until HD1 reads them (NSScreen on macOS, UIScreen
- * on iOS and iPadOS). The peak in force is then 1.0 (mtl_hdr_peak), and
- * r_hdr 1 is shown at SDR white.
+ * The display's headroom now, its potential and its reference (the plan's
+ * section 2.4; TASK196, HD1), read from the screen the game's window is
+ * on, on the main thread, where ref_metal runs. The path, from the layer:
+ * SDL_Metal_CreateView makes a view (SDL3_cocoametalview, a subview of the
+ * window's content view, on macOS; SDL_uikitmetalview on iOS) whose own
+ * backing layer is the CAMetalLayer rmb_attach takes (makeBackingLayer
+ * with wantsLayer; layerClass), so the layer's delegate is that view, and
+ * the view's window gives the screen: NSWindow's screen, or UIWindow's
+ * windowScene's screen. AppKit and UIKit are reached by key, so ref_metal
+ * links neither (it links Foundation, Metal and QuartzCore; the
+ * executable has them loaded). macOS: NSScreen's
+ * maximumExtendedDynamicRangeColorComponentValue (now),
+ * maximumPotentialExtendedDynamicRangeColorComponentValue (potential) and
+ * maximumReferenceExtendedDynamicRangeColorComponentValue (reference);
+ * iOS and iPadOS 16: UIScreen's currentEDRHeadroom and
+ * potentialEDRHeadroom, no reference. tvOS and visionOS read nothing (the
+ * plan's section 3). rm_hdr_headroom_take holds the values: -1,
+ * unavailable, with no window, no screen or no such key.
+ */
+static void
+rmb_hdr_read(float *now, float *potential, float *reference)
+{
+	double n = NAN, p = NAN, r = NAN;
+	int screen = 0;
+
+#if TARGET_OS_OSX || (TARGET_OS_IPHONE && !TARGET_OS_TV && !(defined(TARGET_OS_VISION) && TARGET_OS_VISION))
+	@autoreleasepool
+	{
+		id view = rmb_layer ? rmb_layer.delegate : nil;
+#if TARGET_OS_OSX
+		Class cls = NSClassFromString(@"NSView");
+#else
+		Class cls = NSClassFromString(@"UIView");
+#endif
+		id s = nil;
+
+		if (view && cls && [view isKindOfClass:cls])
+		{
+#if TARGET_OS_OSX
+			s = rmb_hdr_key(rmb_hdr_key(view, @"window"), @"screen");
+#else
+			s = rmb_hdr_key(rmb_hdr_key(rmb_hdr_key(view, @"window"), @"windowScene"), @"screen");
+#endif
+		}
+
+		if (s)
+		{
+			screen = 1;
+#if TARGET_OS_OSX
+			n = rmb_hdr_number(s, @"maximumExtendedDynamicRangeColorComponentValue");
+			p = rmb_hdr_number(s, @"maximumPotentialExtendedDynamicRangeColorComponentValue");
+			r = rmb_hdr_number(s, @"maximumReferenceExtendedDynamicRangeColorComponentValue");
+#else
+			n = rmb_hdr_number(s, @"currentEDRHeadroom");
+			p = rmb_hdr_number(s, @"potentialEDRHeadroom");
+#endif
+		}
+	}
+#endif
+
+	rm_hdr_headroom_take(screen, n, p, r, now, potential, reference);
+}
+
+/*
+ * The display's headroom now and its potential (rmb_hdr_read), below 0
+ * when unavailable. The peak in force is then 1.0 (mtl_hdr_peak), as it
+ * is at a headroom of 1.0, and r_hdr 1 is shown at SDR white.
  */
 void
 rmb_hdr_headroom(float *now, float *potential)
 {
-	*now = -1.0f;
-	*potential = -1.0f;
+	float reference;
+
+	rmb_hdr_read(now, potential, &reference);
 }
 
-/* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_headroom) */
+/* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_read) */
 int
 rmb_hdr_info(char *buf, size_t len)
 {
-	float now, potential;
+	float now, potential, reference;
 	char name[96] = "";
 	int edr = 0, fmt = 0;
 
@@ -1023,8 +1109,8 @@ rmb_hdr_info(char *buf, size_t len)
 #endif
 	}
 
-	rmb_hdr_headroom(&now, &potential);
-	return rm_hdr_info_format(fmt, name, edr, now, potential, buf, len);
+	rmb_hdr_read(&now, &potential, &reference);
+	return rm_hdr_info_format(fmt, name, edr, now, potential, reference, buf, len);
 }
 
 int
