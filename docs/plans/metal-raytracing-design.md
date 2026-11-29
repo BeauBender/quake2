@@ -1346,8 +1346,10 @@ sets (at 120 Hz the counts are the same but for E's silhouettes, 3 of 25 frames)
   frames). They differ little from each other (textured median 0.9364 and 0.9355 in the moving case): the effect
   scale at 1/2 costs little next to the internal size.
 - **B** is below it in the same regions and in textured surfaces in 2 of 7 cases (16 of 41 frames). It is the worst
-  option in particles (0.5308 on the still frame, 0.4405 the minimum of the moving case) and in the weapon (0.8962 on
-  the still frame, 0.7000 the minimum of the moving case); its whole-frame SSIM is above A at 0.5 and H.
+  option in particles (0.5308 on the still frame, 0.4405 the minimum of the moving case, 0.2819 that of the flash case)
+  and in the weapon (0.8962 on the still frame, 0.7000 the minimum of the moving case). Its median whole-frame SSIM is
+  above that of A at 0.5 and H in 3 of 7 cases (the still, moving and turn cases of `demo`), and below it in the
+  other 4.
 - No scaler option (A, A at 0.5, H, B) is above the floor in silhouettes, particles or the weapon in any case, so the
   policy's item 2 (an option below the floor in any region of any case is not a default there) applies to each of them
   on this data. This is image quality alone, at one size (640 x 480) and one scene; the cost side is RT10's.
