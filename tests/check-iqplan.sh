@@ -172,7 +172,7 @@ EOF
 	for s in iq-ref iq-a iq-a-half iq-e iq-h iq-b iq-mask-mat iq-mask-region iq-mask-depth; do
 		[ -f "$scen/$s.cfg" ] || { ok=0; continue; }
 		[ "$(val "$scen/$s.cfg" r_hudscale)" = 0 ] && [ "$(val "$scen/$s.cfg" scr_centertime)" = 0 ] &&
-			[ "$(val "$scen/$s.cfg" con_notifytime)" = -1 ] || ok=0
+			[ "$(val "$scen/$s.cfg" con_notifytime)" = -1 ] && [ "$(val "$scen/$s.cfg" crosshair)" = 0 ] || ok=0
 	done
 	if [ "$ok" = 1 ]; then echo "ok s-2d"; else echo "FAIL s-2d"; fi
 
