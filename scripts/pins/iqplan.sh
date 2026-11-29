@@ -166,6 +166,8 @@ cmd_disocclusion() {
 		/^ref_metal: metal_stats: [0-9]+ frames, .* [0-9]+ readbacks, / {
 			n = $3 + 0; k = 0
 			for (j = 4; j < NF; j++) if ($(j + 1) == "readbacks,") { k = $j + 0; break }
+			# a skipped or abandoned frame breaks the one-to-one map of renderer frames to demo frames
+			for (j = 4; j < NF; j++) if ($(j + 1) == "skipped,") { if ($j + 0 > 0) skipped = $j + 0; break }
 			if (!(k in seen) && k >= 1) { seen[k] = 1; cap[n + 1] = k - 1 }
 			next
 		}
@@ -180,6 +182,7 @@ cmd_disocclusion() {
 		}
 		END {
 			if (pct < 0) { print "iqplan: no iqcases thresholds line with disocclusion-reject-pct on stdin" > "/dev/stderr"; exit 1 }
+			if (skipped > 0) { print "iqplan: the reference log reports " skipped " skipped frames, so a renderer frame is not its demo frame plus one; the reference must run with none" > "/dev/stderr"; exit 1 }
 			list = ""; dl = ""
 			for (i = 0; i <= maxi; i++) {
 				if (!(i in above)) continue

@@ -387,6 +387,10 @@ EOF
 	refused d-refuse-step "step is" P disocclusion 60 shadows 0 < "${t:?}/din"
 	# a step at which a demo frame has no replay frame of its own (1 ms: demo frame 2 is replay frame 0) is refused
 	refused d-refuse-fold "has no replay frame" P disocclusion 60 shadows 1 < "${t:?}/din"
+	# a reference log whose metal_stats line reports skipped frames is refused (a renderer frame is no longer a demo frame plus one)
+	sed 's/^\(ref_metal: metal_stats: 20 frames, 0 without a drawable, \)0 skipped/\12 skipped/' "${t:?}/din" > "${t:?}/dsk"
+	cmp -s "${t:?}/din" "${t:?}/dsk" && echo "FAIL d-refuse-skipped (the fixture did not change)"
+	refused d-refuse-skipped "skipped frames" P disocclusion 60 shadows < "${t:?}/dsk"
 	exit 0
 fi
 
@@ -422,7 +426,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 60 ] || bad "$cases cases passed, not the 60 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 61 ] || bad "$cases cases passed, not the 61 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -513,6 +517,8 @@ mutant dis-refuse-pct d-refuse-pct 'if (pct < 0) {' 'if (0) {'
 mutant dis-rate-refuse d-refuse-rate '120 | 60) ;;' '120 | 90 | 60) ;;'
 mutant dis-effect-refuse d-refuse-effect 'shadows | ao | sun | water | models | "direct temporal") ;;' '*) ;;'
 mutant dis-step-refuse d-refuse-step '[ "$step" -ne 0 ]' '[ "$step" -ge 0 ]'
+mutant dis-skipped d-refuse-skipped 'if (skipped > 0) {' 'if (0) {'
+mutant dis-skipped-read d-refuse-skipped 'if ($j + 0 > 0) skipped = $j + 0; break' 'break'
 mutant dis-fold d-refuse-fold 'if (back(k) != i)' 'if (0)'
 # the candidates
 mutant mode-a c-no2 '$((m & 4))' '$((m & 2))'
