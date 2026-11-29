@@ -1269,12 +1269,23 @@ is.
   last value, and the menu ignores it because the renderer is checked
   first. Not saved with the configuration.
 
-* **r_rt_denoiser**: The denoiser item of the Metal renderer's video
-  menu reads this cvar; no code creates it yet (the ray-tracing denoiser,
-  TASK113, will). Until then it does not exist unless set by hand, and
-  the menu shows `off`. The menu reads it as `off` below `1`,
-  `bilateral` from `1` and `MetalFX` from `2`; a value that is not a
-  finite number counts as `0`.
+* **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
+  effects (TASK113), saved with the configuration, `1` by default. Read
+  as `off` below `1`, `bilateral` from `1` and `MetalFX` from `2`; a
+  value that is not a finite number counts as `0` (the video menu's item
+  reads it the same way). `0` draws the raw traced terms: no temporal
+  accumulation and no bilateral pass. `1` is `r_rt_temporal`'s
+  accumulation and 5 x 5 bilateral denoiser, as before. `2` is the
+  denoised scaler in place of the accumulation, the bilateral pass and
+  the upscale: while a ray-traced effect is on, `r_metalfx` reads `3` and
+  `r_rt_temporal` reads `0`. A mode overlays the values the renderer
+  reads and writes no other cvar, so `r_metalfx` and `r_rt_temporal` keep
+  what was set and return to it when the mode is left. Where the device
+  lacks the denoised scaler, `2` reads as `1` and one line says so. The
+  denoised scaler's own object is not built yet: `r_metalfx 3` runs the
+  temporal scaler until it is (`r_metalfx`), so the `2` of this build
+  differs from `1` by the accumulation being off. With `metal_stats` on,
+  a `metal_stats: denoiser` line names the denoiser that ran.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
   the *Ray traced* presentation (`r_presentation 3`, TASK188), which reads

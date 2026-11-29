@@ -911,18 +911,24 @@ else
 fi
 # Scratch mutants of rm_metalfx.c the test must fail (TASK109 slice 2): the effect reason dropped; its
 # comparison inverted (an effect turned off resets, one turned on does not); the reset line's two
-# fields swapped (the scaler's reasons named as RT7's and the other way). Each must compile and fail,
-# and all three must be refused.
+# fields swapped (the scaler's reasons named as RT7's and the other way); TASK113 adds four for
+# r_rt_denoiser. Each must compile and fail, and all seven must be refused.
 fx_mutants=0
 if [ -n "$fx" ]; then
 	mkdir "${tmp:?}/fxr"
-	for fxr in effectdrop effectinvert lineswap; do
+	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted; do
 		case $fxr in
 			effectdrop) sed 's/return RM_FX_RESET_EFFECT;/return 0;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			effectinvert) sed 's/if (last->valid \&\& !last->rt \&\& rt)/if (last->valid \&\& last->rt \&\& !rt)/' \
 				"$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			lineswap) sed -e 's/^			scaler);$/			@SWAP@);/' -e 's/^			temporal);$/			scaler);/' \
 				-e 's/^			@SWAP@);$/			temporal);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			# TASK113: r_rt_denoiser's reading without its finite test; MetalFX never falling back; the accumulation
+			# left on under MetalFX; the scaler read as 3 with no effect wanted
+			dnnonfinite) sed '/^rm_dn_of(/,/^}/s/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			dnfallbackdrop) sed 's/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)))/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)) \&\& !has)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			dnoverlay) sed 's/return (dn == RM_DN_BILATERAL) ? v : 0.0f;/return (dn != RM_DN_OFF) ? v : 0.0f;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			dnwanted) sed 's/return ((dn == RM_DN_METALFX) \&\& wanted) ? /return ((dn == RM_DN_METALFX) \&\& (wanted || (dn == RM_DN_METALFX))) ? /' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 		esac
 		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c"; then
 			bad "the MetalFX mutant ($fxr) changed nothing"
@@ -937,7 +943,7 @@ if [ -n "$fx" ]; then
 			fx_mutants=$((fx_mutants + 1))
 		fi
 	done
-	[ "$fx_mutants" -eq 3 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 3 MetalFX mutants"
+	[ "$fx_mutants" -eq 7 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 7 MetalFX mutants"
 fi
 seg 9 "; MetalFX ${fx:-host test}, $fx_mutants reset mutants refused"
 
