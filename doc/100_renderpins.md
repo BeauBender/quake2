@@ -794,6 +794,11 @@ temporal, RT-primary model and water passes' times (`r_rt_stats 2`), and
 `stage_shadows` and `stage_ao` are 1 when the effect ran on the render
 stage (`r_rt_stage 1`) and 0 on the compute dispatch. The aid idles the
 GPU between frames, so these figures compare only inside one window.
+The cases run full screen (`fullscreen=1`, `vid_fullscreen 1`: an exclusive
+mode of 2560x1440 points, 5120x2880 pixels with `hidpi=1`); `fullscreen`,
+`drawable_w` and `drawable_h` are the window the engine made, read from its
+own `Setting mode` and `Drawable size` lines, and a run that asked for full
+screen and got a window fails.
 
 The ray-traced cases' 5120x2880 is a 2560x1440 window with
 `vid_highdpiaware 1`, as in TASK131. A case is one measurement, so each

@@ -391,6 +391,7 @@ trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 
 [ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
+[ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
 [ ! -f "$(dirname "$0")/baseq2/demos/water.dm2" ] || echo "demo water.dm2: $(cat "$(dirname "$0")/baseq2/demos/water.dm2")"
 [ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
 echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
@@ -456,6 +457,14 @@ grep -qx 'env MTL_GPU_TIME=unset' "${T:?}/run.log" || bad "the engine of a case 
 mkcase envrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own demo=water.dm2'
 run_fake "${T:?}/envrun.case" > /dev/null && bad "a run of a demo that BENCH_Q2_DEMOS lacks was accepted"
 grep -q 'BENCH_Q2_DEMOS names no directory' "${T:?}/run.err" || bad "the missing demo is not said: $(cat "${T:?}/run.err")"
+# fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
+mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
+run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null && bad "a full screen case that ran in a window was accepted"
+grep -q 'asks for full screen (vid_fullscreen 1) and the engine.s window was not: its last mode line says vid_fullscreen 0' "${T:?}/run.err" || bad "the window that was not full screen is not said: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/fsrun.case" > /dev/null && bad "a full screen case whose engine printed no mode line was accepted"
+mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
+run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null || bad "a windowed case in a window failed: $(cat "${T:?}/run.err")"
 # a temporal case on an engine without the temporal scaler (which would
 # fall back to the spatial one) is refused; a spatial case runs there
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=2' 'metalfx'
@@ -656,6 +665,14 @@ done
 grep -v '^689 frames' "${T:?}/gpu.log" > "${T:?}/gpu-notd.log"
 q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/gpu-notd.log" > "${T:?}/g1.out" 2> "${T:?}/g.err" || bad "the frame metrics failed: $(cat "${T:?}/g.err")"
 grep -qx metric.gpu_frame_ms_n=22 "${T:?}/g1.out" || bad "a log without the timedemo line: $(tr '\n' ' ' < "${T:?}/g1.out")"
+# the window the engine made: the last mode line's vid_fullscreen (a fall back to a window is a later line
+# with 0) and the last drawable size (the live one, with a suffix, is not one)
+printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nDrawable size: 5120x2880\nDrawable size: 640x480 (live)\n' > "${T:?}/win.log"
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/win.log" > "${T:?}/w.out" 2> /dev/null || true
+printf 'metric.fullscreen=1\nmetric.drawable_w=5120\nmetric.drawable_h=2880\n' | cmp -s - "${T:?}/w.out" || bad "the window metrics: $(tr '\n' ' ' < "${T:?}/w.out")"
+printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nSetting mode 4: 640x480 (vid_fullscreen 0)\nDrawable size: 640x480\n' > "${T:?}/win.log"
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/win.log" > "${T:?}/w.out" 2> /dev/null || true
+printf 'metric.fullscreen=0\nmetric.drawable_w=640\nmetric.drawable_h=480\n' | cmp -s - "${T:?}/w.out" || bad "the window metrics after a fall back to a window: $(tr '\n' ' ' < "${T:?}/w.out")"
 # no gpu_ms line, no metric
 q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/metrics.log" > "${T:?}/g2.out" 2> /dev/null || true
 ! grep -q 'gpu_frame_ms\|rtdt_ms\|rtmodels_ms\|rtwater_ms\|stage_' "${T:?}/g2.out" || bad "a log without them gave a frame metric: $(tr '\n' ' ' < "${T:?}/g2.out")"
@@ -684,6 +701,9 @@ fmt src/client/refresh/metal/rm_rtshadow.c '"ref_metal: rt shadows: frame %lu: %
 fmt src/client/refresh/metal/rm_rtshadow.c '"%lu rays, %s ms"'
 fmt src/client/refresh/metal/rm_rtao.c '"ref_metal: rt ao: frame %lu: %lu pixels, %lu traced, %lu occluded, %lu at the floor, "'
 fmt src/client/refresh/metal/rm_rtao.c '"%lu up (%lu occluded), %lu rays, %lu hits, %s ms"'
+fmt src/client/refresh/metal/rm_main.c 'R_Printf(PRINT_ALL, " %dx%d (vid_fullscreen %i)\n", *pwidth, *pheight, fullscreen);'
+fmt src/client/refresh/metal/rm_main.c 'R_Printf(PRINT_ALL, "Setting mode %d:", mode);'
+fmt src/client/vid/glimp_sdl3.c 'Com_Printf("Drawable size: %ix%i\n", viddef.width, viddef.height);'
 fmt src/client/refresh/metal/rmb_device.m '"ref_metal: gpu_ms %.4f%s\n"'
 fmt src/client/refresh/metal/rmb_device.m '[b.label isEqualToString:@"ref_metal frame"] ? " frame" : ""'
 fmt src/client/refresh/metal/rmb_device.m 'getenv("MTL_GPU_TIME") != NULL'
