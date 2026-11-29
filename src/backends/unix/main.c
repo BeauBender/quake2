@@ -55,6 +55,9 @@ void setCustomCfgDir(const char* dir);
 int
 main(int argc, char **argv)
 {
+	setvbuf(stdout, (char *)NULL, _IOLBF, BUFSIZ);
+	setvbuf(stderr, (char *)NULL, _IOLBF, BUFSIZ);
+
 	// register signal handler
 	registerHandler();
 
