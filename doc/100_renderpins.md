@@ -739,6 +739,7 @@ scripts/bench/bench.sh compare rt-ao-gpu-1920x1080 --before HEAD~1 --after HEAD
 | `BENCH_Q2_BUILDS` | the build cache, one export and build per inputs id, outside any repository, owned by you and writable by no one else; default `<cache home>/<repository>-bench-builds` (below) |
 | `BENCH_Q2_JOBS` | `make -j` of a build; default the number of CPUs |
 | `BENCH_Q2_LOGS` | a directory, outside any repository, that keeps each run's engine log (text only); default unset |
+| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into the run's `release/baseq2/demos/` and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
 | `BENCH_Q2_CAPS` | a file of capability lines (`physical-gpu=yes`, `raytracing=no`, `metalfx=yes`, `metalfx-temporal=yes`, `display-hz=60`) read in place of the system probe; `physical-gpu` is still checked against `kern.hv_vmm_present`, and a `display-hz` requirement is refused with a file |
 
 Before a measurement the adapter checks the case's settings and its
@@ -779,6 +780,20 @@ that inputs id exports and builds it again.
 | `rt-shadows-gpu-<size>[-entities]`: 4 | TASK131 | `rts_ms`, the shadow pass's GPU time, median of the frames numbered past 100 | scenario `rt-shadows` or `rt-shadows-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `rt-ao-gpu-<size>[-entities]`: 4 | TASK57 | `rtao_ms`, the AO pass's GPU time, past the first 100 lines | scenario `rt-ao` or `rt-ao-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `metalfx-scaler-<size>-<spatial or temporal>-<scale>`: 12, 1920x1080 windowed and 5120x2880 fullscreen, scales 0.75, 0.5 and 0.34 | TASK111 | `scaler_ms`, the scaler pass's GPU time per view, past the first 60 lines | scenario `world`, the engine's own pace, display sync off, `vid_maxfps 300`, `metal_stats 2` |
+
+The `rtcost-5k-*` cases (30, TASK243, `docs/runbook/TASK243.md`) measure
+`gpu_frame_ms`, the GPU time of a whole frame, at 5120x2880 for the
+ray-traced configurations and the Retro pass. A case asks for it with
+`env.MTL_GPU_TIME=1`, the one environment variable a case may set (so it
+is in the case's hash); the renderer then prints each command buffer's
+GPU time, and a frame is the sum of those lines up to the one that ends
+`frame`, for the frames past `skip=` and before the timedemo line.
+`MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
+the median and p90. `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
+temporal, RT-primary model and water passes' times (`r_rt_stats 2`), and
+`stage_shadows` and `stage_ao` are 1 when the effect ran on the render
+stage (`r_rt_stage 1`) and 0 on the compute dispatch. The aid idles the
+GPU between frames, so these figures compare only inside one window.
 
 The ray-traced cases' 5120x2880 is a 2560x1440 window with
 `vid_highdpiaware 1`, as in TASK131. A case is one measurement, so each
