@@ -51,6 +51,7 @@ static int rts_device;          /* rmb_caps_t.raytracing */
 static int rts_path;            /* TASK61: the gate's path for this device (rm_rtg_decide) */
 static int rts_stage_said;      /* the last view's stage and reason, as stage * 16 + why: a line when it changes */
 static int rts_stage_view;      /* slice 2: this view's stage (RM_RTS_Stage), RM_RTG_STAGE_NONE until it traces */
+static unsigned rts_stage_div = 1;  /* slice 3: its divisor (RM_RTS_StageDiv), 1 until it traces */
 static int rts_opened;          /* rmb_rts_open succeeded */
 static int rts_refused;         /* it failed in this context: not tried again */
 static int rts_active;          /* this frame traces the shadows */
@@ -367,6 +368,13 @@ RM_RTS_Stage(void)
 	return rts_stage_view;
 }
 
+/* TASK61 slice 3: the divisor they took it at */
+unsigned
+RM_RTS_StageDiv(void)
+{
+	return rts_stage_div;
+}
+
 int
 RM_RTS_Active(void)
 {
@@ -452,6 +460,7 @@ RM_RTS_View(const rm_view_t *view)
 
 	r_dlight_term = true;
 	rts_stage_view = RM_RTG_STAGE_NONE;
+	rts_stage_div = 1;
 
 	if (!rts_active)
 	{
@@ -523,14 +532,16 @@ RM_RTS_View(const rm_view_t *view)
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 
 		rts_stage_view = stage;
+		rts_stage_div = div;
 
-		if (stage * 16 + why != rts_stage_said)
+		/* slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the queries ran */
+		if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)
 		{
 			char line[RM_STATS_LINE];
 
-			rts_stage_said = stage * 16 + why;
+			rts_stage_said = rm_rtg_stage_key(stage, why, (unsigned)div);
 
-			if (rm_rtg_stage_format(stage, why, line, sizeof(line)))
+			if (rm_rtg_stage_format(stage, why, div, line, sizeof(line)))
 			{
 				R_Printf(PRINT_ALL, "%s\n", line);
 			}
