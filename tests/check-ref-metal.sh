@@ -5186,9 +5186,10 @@ else
 		fi
 	done
 fi
-aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size
-	grep -qxF '#define RMB_RTAO_COUNTS 8       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks (rm_rtao.metal) */' "$1" &&
+aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size (and TASK246's ninth, RT7's rejected, when counted)
+	grep -qxF '#define RMB_RTAO_COUNTS 9       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks, RT7'"'"'s rejected (rm_rtao.metal) */' "$1" &&
 		grep -qxF '		s->fallbacks = c[7];' "$1" &&
+		grep -qxF '		s->rejected = slot_counted[k] ? c[8] : 0;' "$1" &&
 		grep -qxF '		slot_div[slot] = (view.div > 1) ? view.div : 1u;' "$1" &&
 		grep -qxF '		slot_tw[slot] = (view.div > 1) ? (unsigned long)t_ao_lo.width : (unsigned long)w;' "$1"
 }
@@ -5196,9 +5197,10 @@ if ! aofb_back "$rm_dir/rmb_rtao.m"; then
 	bad "rmb_rtao.m does not read the AO's fallbacks with its divisor and traced size"
 else
 	aofb_pins=$((aofb_pins + 1))
-	for m in counts7 word6 div1; do
+	for m in counts8 word6 rej7 div1; do
 		case $m in
-			counts7) sed 's/^#define RMB_RTAO_COUNTS 8 /#define RMB_RTAO_COUNTS 7 /' ;;
+			counts8) sed 's/^#define RMB_RTAO_COUNTS 9 /#define RMB_RTAO_COUNTS 8 /' ;;
+			rej7) sed 's/s->rejected = slot_counted\[k\] ? c\[8\] : 0;/s->rejected = slot_counted[k] ? c[7] : 0;/' ;;
 			word6) sed 's/s->fallbacks = c\[7\];/s->fallbacks = c[6];/' ;;
 			div1) sed 's/slot_div\[slot\] = (view\.div > 1) ? view\.div : 1u;/slot_div[slot] = 1u;/' ;;
 		esac < "$rm_dir/rmb_rtao.m" > "${tmp:?}/aofb.m"

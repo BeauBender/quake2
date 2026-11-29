@@ -814,6 +814,45 @@ test_stats(void)
 	s.div = 0;
 	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
 	CHECK(strstr(buf, "traced at") == NULL);
+
+	/*
+	 * TASK246 slice 2: a view whose RT7 rejections were counted (r_rt_stats 2) ends with them and their share of the
+	 * pixels the accumulation judged, after every other field; a view that counted none prints the line above
+	 */
+	CHECK(strstr(buf, "rejected") == NULL);
+	s.counted = 1;
+	s.rejected = 0;
+	s.judged = 2073600;
+	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strcmp(buf, "ref_metal: rt ao: frame 12: 2073600 pixels, 1500000 traced, 400000 occluded, 3000 at the floor, "
+			"600000 up (90000 occluded), 3000000 rays, 500000 hits, 1.250 ms, rejected 0 of 2073600 (0.000 %)") == 0);
+	/* exactly 10 %, and above it */
+	s.rejected = 207360;
+	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "1.250 ms, rejected 207360 of 2073600 (10.000 %)") != NULL);
+	s.rejected = 207576;
+	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, ", rejected 207576 of 2073600 (10.010 %)") != NULL);
+	/* below divisor 1 it follows the traced size, the end of the line */
+	s.div = 2;
+	s.judged = 518400;
+	s.rejected = 51840;
+	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "1.250 ms, traced at 960x540, 4321 upsample fallbacks, rejected 51840 of 518400 (10.000 %)") != NULL);
+	/* no pixel judged: no share */
+	s.div = 1;
+	s.judged = 0;
+	s.rejected = 0;
+	CHECK(rm_rtao_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "1.250 ms, rejected 0 of 0") != NULL && strstr(buf, "%") == NULL);
+	/* the suffix that does not fit refuses the whole line */
+	s.judged = 2073600;
+	{
+		const size_t l = strlen("ref_metal: rt ao: frame 12: 2073600 pixels, 1500000 traced, 400000 occluded, 3000 at the floor, "
+				"600000 up (90000 occluded), 3000000 rays, 500000 hits, 1.250 ms");
+
+		CHECK(rm_rtao_stats_format(&s, buf, l + 4) == 0 && buf[0] == 0);
+	}
 }
 
 /* TASK157: r_rt_ao_scale and r_rt_ao_rays as the pass takes them, and their defaults */

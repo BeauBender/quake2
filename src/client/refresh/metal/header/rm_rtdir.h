@@ -417,6 +417,15 @@ typedef struct
 	double ms;                  /* the pass's GPU time; below 0 when not measured */
 	int accumulated;            /* TASK190 slice 1: the frame's light was accumulated (rm_rtp_temporal ran) */
 	double tms;                 /* the accumulation's GPU time, its own encoder's; below 0 when not measured or not run */
+
+	/*
+	 * TASK246 slice 2: RT7's rejections in rm_rtp_temporal, counted only
+	 * under r_rt_stats 2 on a frame that accumulated (rmb_rtt_count_on): the
+	 * world pixels whose history mtl_rtp_reject threw away, of the world
+	 * pixels (world above, the pixels the accumulation judges).
+	 */
+	int counted;
+	unsigned long rejected;
 } rm_rtdir_stats_t;
 
 /*
@@ -569,6 +578,15 @@ int rm_rtdir_stats_format(const rm_rtdir_stats_t *s, int nlights, int fixed, cha
  * a newline: 1 when it fits in len; 0 with buf empty otherwise
  */
 int rm_rtdir_open_format(const rm_rtdir_stats_t *s, char *buf, size_t len);
+
+/*
+ * TASK190 slice 1: the r_rt_stats 2 line of a frame that accumulated, the
+ * accumulation's own GPU time ("-" when not measured), without a newline;
+ * TASK246 slice 2: when counted, it ends with ", rejected N of W (S %)",
+ * W the world pixels, S the share to three places (none when W is 0). 1
+ * when it fits in len; 0 with buf empty otherwise.
+ */
+int rm_rtdir_temporal_format(const rm_rtdir_stats_t *s, char *buf, size_t len);
 
 /* the map's line, once the lights are uploaded: 1 when it fits in len; 0 with buf empty otherwise */
 int rm_rtdir_map_format(const char *map, const rm_rtdir_pack_t *p, char *buf, size_t len);

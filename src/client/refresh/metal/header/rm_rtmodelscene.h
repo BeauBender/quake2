@@ -57,9 +57,14 @@ typedef struct
 	double ms;              /* the pass's GPU time, -1 when the device gave none */
 	int accumulated;        /* slice 4: the frame's model pixels were accumulated (rm_rtm_temporal) */
 	unsigned long kept;     /* slice 4: of those, the ones whose history was kept */
+	int counted;            /* TASK246 slice 2: r_rt_stats 2: the line ends with the rejected ones (pixels less kept) */
 } rm_rtm_stats_t;
 
-/* the r_rt_stats 2 line of a frame into buf, with ", accumulated: K kept their history" when it accumulated; 0 when it does not fit */
+/*
+ * the r_rt_stats 2 line of a frame into buf, with ", accumulated: K kept their history" when it accumulated, and then
+ * when counted (TASK246 slice 2) ", rejected N of M (S %)", the accumulated model pixels that did not keep their history
+ * of the model pixels; 0 when it does not fit
+ */
 int rm_rtm_stats_format(const rm_rtm_stats_t *s, char *buf, int len);
 
 /*

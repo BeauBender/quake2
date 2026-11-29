@@ -54,7 +54,7 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 #define RMB_RTAO_GROUP 8        /* the kernel's threadgroup side */
-#define RMB_RTAO_COUNTS 8       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks (rm_rtao.metal) */
+#define RMB_RTAO_COUNTS 9       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks, RT7's rejected (rm_rtao.metal) */
 
 _Static_assert(sizeof(rm_rtao_view_t) == 128, "the view is rm_rtao.metal's 128 bytes");
 
@@ -84,6 +84,7 @@ static int tmp_refused;                 /* the pipeline could not be made: not t
 static id<MTLComputePipelineState> dn_pipe;  /* the denoiser (TASK59 slice 2), made with the accumulation */
 static int dn_refused;                  /* the denoiser's pipeline could not be made: the frames are accumulated alone */
 static int dn_allowed = 1;              /* TASK110 slice 3a: rmb_rtt_set_denoise, 0 under r_rt_temporal_reference */
+static int rej_count;                   /* TASK246 slice 2: rmb_rtt_set_count, 1 under r_rt_stats 2: RT7's rejections counted */
 static unsigned long tmp_bad_w, tmp_bad_h;  /* a render size whose histories could not be made: not tried again */
 static rm_rtt_view_t tview;
 static int tview_set;
@@ -96,6 +97,7 @@ static unsigned long slot_frame[RMB_FRAMES_IN_FLIGHT], slot_pixels[RMB_FRAMES_IN
 static unsigned slot_div[RMB_FRAMES_IN_FLIGHT];                 /* TASK126 slice 6: the view's divisor */
 static unsigned long slot_tw[RMB_FRAMES_IN_FLIGHT], slot_th[RMB_FRAMES_IN_FLIGHT];  /* its traced size */
 static unsigned long slot_w[RMB_FRAMES_IN_FLIGHT], slot_h[RMB_FRAMES_IN_FLIGHT];    /* the drawn size */
+static int slot_counted[RMB_FRAMES_IN_FLIGHT];  /* TASK246 slice 2: the view's RT7 rejections were counted */
 static rm_rtao_stats_t done[RMB_FRAMES_IN_FLIGHT];
 static int ndone;
 
@@ -467,6 +469,18 @@ rmb_rtt_denoise_on(void)
 	return dn_allowed;
 }
 
+void
+rmb_rtt_set_count(int on)
+{
+	rej_count = (on != 0);
+}
+
+int
+rmb_rtt_count_on(void)
+{
+	return rej_count;
+}
+
 /* TASK61 slice 2: a render-stage resolve's pipeline over fn, or nil (said once on stderr; *refused latched) */
 static id<MTLRenderPipelineState>
 rmb_rtao_rs_make(NSString *fn, int *refused)
@@ -691,6 +705,9 @@ rmb_rtao_read(void)
 		s->rays = c[5];
 		s->hits = c[6];
 		s->fallbacks = c[7];
+		s->counted = slot_counted[k];
+		s->rejected = slot_counted[k] ? c[8] : 0;
+		s->judged = slot_counted[k] ? slot_pixels[k] : 0;
 		s->div = slot_div[k];
 		s->tw = slot_tw[k];
 		s->th = slot_th[k];
@@ -768,6 +785,7 @@ rmb_rtao_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
 		memset((uint32_t *)counts.contents + slot * RMB_RTAO_COUNTS, 0, RMB_RTAO_COUNTS * sizeof(uint32_t));
 		slot_pending[slot] = 0;
+		slot_counted[slot] = 0;
 
 		rp.colorAttachments[0].texture = t_ao_lo;
 		rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -973,6 +991,7 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 		}
 
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1)];
+		slot_counted[slot] = 0;
 
 		/*
 		 * RT7 (TASK59 slice 1): the AO accumulated over the views, the light
@@ -987,11 +1006,15 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 			if (mv && (mv.width == w) && (mv.height == h))
 			{
 				rm_rtt_view_t tv = tview;
+				/* TASK246 slice 2: RT7's rejections into the slot's counts (bound at 6 above), under r_rt_stats 2 only */
+				const uint32_t count = rej_count ? 1u : 0u;
 
 				/* the view is encoded into the history here, and only here (slice 1b) */
 				tv.reset = rm_rtt_hist_take(&thist, &tview);
 				[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
 				[ce setComputePipelineState:tmp_pipe];
+				[ce setBytes:&count length:sizeof(count) atIndex:11];
+				slot_counted[slot] = (int)count;
 				[ce setTexture:t_ao atIndex:4];
 				[ce setTexture:mv atIndex:7];
 				[ce setTexture:t_hist[hist_cur] atIndex:8];

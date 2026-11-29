@@ -895,6 +895,39 @@ rm_rtdir_stats_format(const rm_rtdir_stats_t *s, int nlights, int fixed, char *b
 }
 
 int
+rm_rtdir_temporal_format(const rm_rtdir_stats_t *s, char *buf, size_t len)
+{
+	char ms[32], rej[96] = "";
+
+	if (!len)
+	{
+		return 0;
+	}
+
+	if (s->tms >= 0)
+	{
+		snprintf(ms, sizeof(ms), "%.3f", s->tms);
+	}
+	else
+	{
+		snprintf(ms, sizeof(ms), "-");
+	}
+
+	/* TASK246 slice 2: RT7's rejections under r_rt_stats 2, of the world pixels rm_rtp_temporal judges */
+	if (s->counted && s->world)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of %lu (%.3f %%)", s->rejected, s->world,
+				100.0 * (double)s->rejected / (double)s->world);
+	}
+	else if (s->counted)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of 0", s->rejected);
+	}
+
+	return rtdir_put(snprintf(buf, len, "ref_metal: rt direct temporal: frame %lu: %s ms" "%s", s->frame, ms, rej), buf, len);
+}
+
+int
 rm_rtdir_open_format(const rm_rtdir_stats_t *s, char *buf, size_t len)
 {
 	if (!len)

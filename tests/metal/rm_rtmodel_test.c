@@ -967,6 +967,25 @@ test_stats_line(void)
 			"0.250 ms, accumulated: 3000 kept their history"));
 	/* the suffix that does not fit refuses the whole line */
 	CHECK(rm_rtm_stats_format(&s, buf, 110) == 0 && buf[0] == '\0');
+
+	/*
+	 * TASK246 slice 2: under r_rt_stats 2 (counted), the model pixels whose history RT7 rejected, every accumulated model
+	 * pixel that did not keep it, and their share of the model pixels, at the end of the line
+	 */
+	s.counted = 1;
+	CHECK(rm_rtm_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: rt models: frame 12: 3456 model pixels, 789 shadow rays, 10 sky, sun and bounce rays, "
+			"0.250 ms, accumulated: 3000 kept their history, rejected 456 of 3456 (13.194 %)"));
+	s.pixels = 3000;
+	CHECK(rm_rtm_stats_format(&s, buf, sizeof(buf)) == 1 && strstr(buf, "kept their history, rejected 0 of 3000 (0.000 %)"));
+	s.pixels = 3000;
+	s.kept = 2700;
+	CHECK(rm_rtm_stats_format(&s, buf, sizeof(buf)) == 1 && strstr(buf, "kept their history, rejected 300 of 3000 (10.000 %)"));
+	s.kept = 2699;
+	CHECK(rm_rtm_stats_format(&s, buf, sizeof(buf)) == 1 && strstr(buf, "kept their history, rejected 301 of 3000 (10.033 %)"));
+	/* a frame that did not accumulate judged nothing: no field */
+	s.accumulated = 0;
+	CHECK(rm_rtm_stats_format(&s, buf, sizeof(buf)) == 1 && !strstr(buf, "rejected"));
 }
 
 int

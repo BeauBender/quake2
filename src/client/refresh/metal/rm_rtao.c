@@ -304,7 +304,7 @@ rm_rtao_view(const float *proj, const float *world, const rm_viewport_t *vp, con
 int
 rm_rtao_stats_format(const rm_rtao_stats_t *s, char *buf, size_t len)
 {
-	char ms[32], up[96] = "";
+	char ms[32], up[96] = "", rej[96] = "";
 	int n;
 
 	if (!len)
@@ -332,9 +332,20 @@ rm_rtao_stats_format(const rm_rtao_stats_t *s, char *buf, size_t len)
 		snprintf(up, sizeof(up), ", traced at %lux%lu, %lu upsample fallbacks", s->tw, s->th, s->fallbacks);
 	}
 
+	/* TASK246 slice 2: RT7's rejections under r_rt_stats 2, after every other field, and their share of the judged */
+	if (s->counted && s->judged)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of %lu (%.3f %%)", s->rejected, s->judged,
+				100.0 * (double)s->rejected / (double)s->judged);
+	}
+	else if (s->counted)
+	{
+		snprintf(rej, sizeof(rej), ", rejected %lu of 0", s->rejected);
+	}
+
 	n = snprintf(buf, len, "ref_metal: rt ao: frame %lu: %lu pixels, %lu traced, %lu occluded, %lu at the floor, "
-			"%lu up (%lu occluded), %lu rays, %lu hits, %s ms" "%s", s->frame, s->pixels, s->traced, s->occluded,
-			s->floored, s->up, s->up_occluded, s->rays, s->hits, ms, up);
+			"%lu up (%lu occluded), %lu rays, %lu hits, %s ms" "%s" "%s", s->frame, s->pixels, s->traced, s->occluded,
+			s->floored, s->up, s->up_occluded, s->rays, s->hits, ms, up, rej);
 
 	if ((n < 0) || ((size_t)n >= len))
 	{

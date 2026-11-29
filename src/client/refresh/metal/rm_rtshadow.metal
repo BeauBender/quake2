@@ -885,6 +885,15 @@ struct rm_rtt_view
 /* TASK61 slice 1: rm_rtshadow_rs.metal's unit takes the trace's copy above and none of the kernels below */
 #ifndef RM_RTS_RS_TU
 
+/*
+ * TASK246 slice 2: the counts' slot after the fallbacks (rmb_rtshadow.m's
+ * RMB_RTS_COUNTS): the pixels whose history rm_rts_temporal or
+ * rm_rts_temporal_lo rejected, added only when the view's count (buffer
+ * 14) is not 0 (r_rt_stats 2, rmb_rtt_count_on), one atomic per SIMD
+ * group; a side channel that changes no output.
+ */
+#define RM_RTS_C_REJECTED 5
+
 #ifndef RM_RTS_LO_TU
 
 /*
@@ -922,12 +931,14 @@ rm_rts_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<uint, access::write> rec_out [[texture(9)]],
 		texture2d<float, access::write> vis_out [[texture(10)]],
 		constant rm_rtt_view &t [[buffer(12)]],
+		constant uint &count [[buffer(14)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = out.get_width(), hh = out.get_height();
 	const bool inside = (px.x < w) && (px.y < hh);
 	rm_rts_px s = rm_rts_shade(inside, px, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,
 			mapn, gsurf, vert_surf, ents);
+	uint rejected = 0u;
 
 	if (inside)
 	{
@@ -956,10 +967,21 @@ rm_rts_temporal(depth2d<float, access::read> depth [[texture(0)]],
 
 			rec_out.write(uint4(set, as_type<uint>(dist), m, as_type<uint>(mtl_rtt_count(rej, hc))), px);
 			vis_out.write(float4(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), px);
+			rejected = (rej != 0u) ? 1u : 0u;
 		}
 	}
 
 	rm_rts_finish(s, inside, px, lights, out, term, counts);
+
+	if (count != 0u)
+	{
+		const uint c_rj = simd_sum(rejected);
+
+		if (simd_is_first())
+		{
+			atomic_fetch_add_explicit(&counts[RM_RTS_C_REJECTED], c_rj, memory_order_relaxed);
+		}
+	}
 }
 
 #else /* RM_RTS_LO_TU */
@@ -1104,6 +1126,7 @@ rm_rts_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> vis_out [[texture(10)]],
 		constant rm_rtt_view &t [[buffer(12)]],
 		constant rm_rts_lo &lo [[buffer(13)]],
+		constant uint &count [[buffer(14)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = out_lo.get_width(), hh = out_lo.get_height();
@@ -1111,6 +1134,7 @@ rm_rts_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 	const uint2 sp = rm_rts_lo_src(px, lo.div, depth.get_width(), depth.get_height());
 	rm_rts_px s = rm_rts_shade(inside, sp, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,
 			mapn, gsurf, vert_surf, ents);
+	uint rejected = 0u;
 
 	if (inside)
 	{
@@ -1139,10 +1163,21 @@ rm_rts_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 
 			rec_out.write(uint4(set, as_type<uint>(dist), m, as_type<uint>(mtl_rtt_count(rej, hc))), px);
 			vis_out.write(float4(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), px);
+			rejected = (rej != 0u) ? 1u : 0u;
 		}
 	}
 
 	rm_rts_lo_finish(s, inside, px, out_lo, counts);
+
+	if (count != 0u)
+	{
+		const uint c_rj = simd_sum(rejected);
+
+		if (simd_is_first())
+		{
+			atomic_fetch_add_explicit(&counts[RM_RTS_C_REJECTED], c_rj, memory_order_relaxed);
+		}
+	}
 }
 
 /*

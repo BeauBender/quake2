@@ -261,12 +261,25 @@ typedef struct
 	unsigned long tw, th;       /* the traced size (the render size at divisor 1) */
 	unsigned long fallbacks;    /* the upsample's fallbacks, in drawn pixels (rm_rts_up), 0 at divisor 1 */
 	unsigned long w, h;         /* TASK126 slice 6: the drawn size, pixels = w x h */
+
+	/*
+	 * TASK246 slice 2: RT7's rejections (rm_rts_temporal, rm_rts_temporal_lo),
+	 * counted only under r_rt_stats 2 on a view that accumulated
+	 * (rmb_rtt_count_on): the pixels whose history mtl_rtt_reject threw
+	 * away, of the pixels it judged (the traced size: the render size at
+	 * divisor 1). Printed at the end of the line when counted.
+	 */
+	int counted;
+	unsigned long rejected;
+	unsigned long judged;
 } rm_rts_stats_t;
 
 /*
  * The r_rt_stats 2 line of a frame's pass, without a newline: 1 when it
  * fits in len; 0 with buf empty otherwise. Above divisor 1 it ends with
- * the traced size and the fallbacks, as rm_rtt_traced_format writes them.
+ * the traced size and the fallbacks, as rm_rtt_traced_format writes them;
+ * then, when counted (TASK246 slice 2), ", rejected N of M (S %)" (S the
+ * share to three places; without it when M is 0).
  */
 int rm_rts_stats_format(const rm_rts_stats_t *s, char *buf, size_t len);
 

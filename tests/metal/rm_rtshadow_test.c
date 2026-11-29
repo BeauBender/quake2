@@ -1957,6 +1957,36 @@ test_stats_format(void)
 	CHECK(strcmp(buf, "ref_metal: rt shadows: frame 12: 307200 pixels, 1000 in range, 900 traced, "
 				"300 shadowed, 1200 rays, 0.250 ms, traced at 320x240, 9 upsample fallbacks") == 0);
 	CHECK(!rm_rts_stats_format(&s, buf, 110) && buf[0] == 0);
+
+	/*
+	 * TASK246 slice 2: RT7's rejections, counted under r_rt_stats 2, at the end of the line with their share of the
+	 * pixels the accumulation judged (the traced size below divisor 1); none counted, no field
+	 */
+	CHECK(rm_rts_stats_format(&s, buf, sizeof(buf)) && !strstr(buf, "rejected"));
+	s.counted = 1;
+	s.judged = 76800;
+	s.rejected = 0;
+	CHECK(rm_rts_stats_format(&s, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: rt shadows: frame 12: 307200 pixels, 1000 in range, 900 traced, "
+				"300 shadowed, 1200 rays, 0.250 ms, traced at 320x240, 9 upsample fallbacks, rejected 0 of 76800 (0.000 %)") == 0);
+	s.div = 1;
+	s.judged = 307200;
+	s.rejected = 30720;
+	CHECK(rm_rts_stats_format(&s, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: rt shadows: frame 12: 307200 pixels, 1000 in range, 900 traced, "
+				"300 shadowed, 1200 rays, 0.250 ms, rejected 30720 of 307200 (10.000 %)") == 0);
+	s.rejected = 30751;
+	CHECK(rm_rts_stats_format(&s, buf, sizeof(buf)) && strstr(buf, "0.250 ms, rejected 30751 of 307200 (10.010 %)"));
+	s.judged = 0;
+	s.rejected = 0;
+	CHECK(rm_rts_stats_format(&s, buf, sizeof(buf)) && strstr(buf, "0.250 ms, rejected 0 of 0") && !strchr(buf, '%'));
+	{
+		const size_t len = strlen("ref_metal: rt shadows: frame 12: 307200 pixels, 1000 in range, 900 traced, "
+				"300 shadowed, 1200 rays, 0.250 ms, rejected 0 of 0");
+
+		CHECK(!rm_rts_stats_format(&s, buf, len) && buf[0] == 0);
+		CHECK(rm_rts_stats_format(&s, buf, len + 1) && strlen(buf) == len);
+	}
 }
 
 /* TASK126 slice 4: whether a traced pixel's packed light set holds a light, for the upsample's weights */
