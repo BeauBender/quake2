@@ -342,6 +342,8 @@ int RM_KeepMapped(void);
  * is 1 when either overlay supplies the value, 0 when it is the user's own.
  */
 float RM_Effect(const cvar_t *cv);
+/* TASK113: the denoiser that runs (RM_DN_*), r_rt_denoiser as the device allows (rm_fxscene.c) */
+int RM_FX_Denoiser(void);
 /* the presentation mode this device runs (RM_PRES_*, rm_rtgate.h), as RI_Init read it: the image uploads and the 3D view's size follow it (TASK185) */
 int RM_PresentationMode(void);
 const char *RM_EffectString(const cvar_t *cv);

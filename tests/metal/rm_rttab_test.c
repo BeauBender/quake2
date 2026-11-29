@@ -114,6 +114,15 @@ rmb_fx_max_ratio(int mode)
 	return RM_FX_RATIO_MAX;
 }
 
+int rm_rtfx_wanted(void);   /* rm_rtfx.c; its prototype needs local.h */
+
+/* rm_fxscene.c: the denoiser that runs; the bilateral one here, so RM_Effect overlays nothing */
+int
+RM_FX_Denoiser(void)
+{
+	return RM_DN_BILATERAL;
+}
+
 float RM_Effect(const cvar_t *cv);
 int RM_RTT_On(void);
 
