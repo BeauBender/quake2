@@ -17,6 +17,12 @@
 #       exactly what iqplan.sh says a mask forces, the reference sets the converged mode with no scaler (r_metalfx 0, r_metalfx_scale 1; the masks too), and each
 #       candidate its own scaler mode, scale and effect scale (A: 2, 0, 1; A at 0.5: 2, 0.5, 1; C: 0, 1, 1; E: 0, 1, 0.5;
 #       H: 2, 0.5, 0.5; B: 3, 0, 1).
+#     - the disocclusion case (d-*, TASK246 slice 2): the frames whose RT7 rejection share in the effect's r_rt_stats 2
+#       lines is above the share iqcases's thresholds line states (exactly it is not), each line's renderer frame mapped
+#       to its captured frame by the capture's metal_stats line (the first for a readback count), the effect's own lines,
+#       a count of 0 pixels never above, the replay frame at each rate, the case as "frames" takes and caps it, an effect
+#       with no count naming none, and the refusals (no share, a rate, an effect, a step, a step that folds frames);
+#       the reference scenario prints those lines (s-ref);
 #     - the mask step (q-*), scripts/pins/iqmask.sh, against a stand-in imgq: a clean run makes the six masks, and an imgq
 #       that exits 2 on a --matmask, an --edge or a --minus makes the step exit 1, name the region and imgq's line and
 #       leave no mask of that region (it fails closed: a region never goes missing from the scores unseen).
@@ -209,6 +215,9 @@ EOF
 	f=$scen/iq-ref.cfg
 	[ "$(val "$f" r_metalfx)" = 0 ] && [ "$(val "$f" r_metalfx_scale)" = 1 ] && [ "$(val "$f" r_rt_temporal_reference)" = 1 ] &&
 		[ "$(val "$f" r_rt_temporal)" != 0 ] || ok=0
+	# TASK246 slice 2: the reference prints each frame's RT7 rejections and a metal_stats line at each capture, which the
+	# disocclusion case is named from
+	[ "$(val "$f" r_rt_stats)" = 2 ] && [ "$(val "$f" metal_stats)" = 1 ] || ok=0
 	for c in r_rt_shadows_scale r_rt_sun_scale r_rt_water_scale r_rt_ao_scale; do [ "$(val "$f" "$c")" = 1 ] || ok=0; done
 	if [ "$ok" = 1 ]; then echo "ok s-ref"; else echo "FAIL s-ref"; fi
 
@@ -311,6 +320,73 @@ EOF
 	printf '%s\n' "iqcases rate=60 case=flash count=2 frames=0,x" > "${t:?}/rl"
 	refused r-refuse-list "not a list of frames" P runs 60 6 < "${t:?}/rl"
 	refused r-refuse-step "step is" P runs 60 6 0 < "${t:?}/in"
+
+	# the disocclusion case (TASK246 slice 2), iqplan.sh disocclusion: the reference record's engine.log after iqcases's
+	# lines. Each capture's metal_stats line maps a renderer frame (the N it had ended, plus 1) to the captured frame (its
+	# readback count less 1); the shadows' lines give the rejected share: frame 18 (demo 0) 100 %, 19 (demo 1) exactly
+	# 10 %, 20 (demo 2) 10.1 %, 21 (demo 3) a count of 0 pixels, 25 (demo 4) 5 %, 7 (demo 5, with the traced suffix)
+	# 20 %; 40 and 31 have no capture (31 is the frame of the second line for readback 5, the shutdown's, which the
+	# first names), 22 carries no count; the AO's frame 20 90 %
+	ms() { echo "ref_metal: metal_stats: $1 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, $2 readbacks, 0 no-op calls, 9 draws"; }
+	sh_() { echo "ref_metal: rt shadows: frame $1: 1000 pixels, 1 in range, 1 traced, 0 shadowed, 1 rays, - ms$2"; }
+	{
+		head -n 2 "${t:?}/in"
+		ms 17 1
+		sh_ 18 ", rejected 1000 of 1000 (100.000 %)"
+		ms 18 2
+		sh_ 19 ", rejected 100 of 1000 (10.000 %)"
+		ms 19 3
+		sh_ 20 ", rejected 101 of 1000 (10.100 %)"
+		echo "ref_metal: rt ao: frame 20: 1000 pixels, 9 traced, 1 occluded, 0 at the floor, 1 up (0 occluded), 9 rays, 1 hits, - ms, rejected 900 of 1000 (90.000 %)"
+		ms 20 4
+		sh_ 21 ", rejected 5 of 0"
+		sh_ 22 ""
+		sh_ 40 ", rejected 500 of 1000 (50.000 %)"
+		ms 24 5
+		sh_ 25 ", rejected 50 of 1000 (5.000 %)"
+		ms 30 5
+		sh_ 31 ", rejected 300 of 1000 (30.000 %)"
+		ms 6 6
+		sh_ 7 ", traced at 320x240, 0 upsample fallbacks, rejected 200 of 1000 (20.000 %)"
+	} > "${t:?}/din"
+	printf '%s\n' "iqplan disocclusion effect=shadows rate=60 pct=10 lines=8 captured=6 above=3 demo-frames=0,2,5" \
+		"iqcases rate=60 case=disocclusion count=3 frames=0,12,30" > "${t:?}/ed60"
+	P disocclusion 60 shadows < "${t:?}/din" > "${t:?}/ad60" 2> /dev/null
+	check d-60 "${t:?}/ed60" "${t:?}/ad60"
+	# 120: the replay frame of demo frame i is floor(i * 120 * 100 / 1000)
+	printf '%s\n' "iqcases rate=120 case=disocclusion count=3 frames=0,24,60" > "${t:?}/ed120"
+	P disocclusion 120 shadows < "${t:?}/din" 2> /dev/null | grep '^iqcases ' > "${t:?}/ad120"
+	check d-120 "${t:?}/ed120" "${t:?}/ad120"
+	# the share is the thresholds line's: at 20 % demo frame 5 (exactly 20 %) and 2 drop out
+	sed 's/disocclusion-reject-pct=10/disocclusion-reject-pct=20/' "${t:?}/din" > "${t:?}/dp"
+	printf '%s\n' "iqcases rate=60 case=disocclusion count=1 frames=0" > "${t:?}/edp"
+	P disocclusion 60 shadows < "${t:?}/dp" 2> /dev/null | grep '^iqcases ' > "${t:?}/adp"
+	check d-pct "${t:?}/edp" "${t:?}/adp"
+	# the effect's own lines only: the AO's frame 20 is demo frame 2
+	printf '%s\n' "iqplan disocclusion effect=ao rate=60 pct=10 lines=1 captured=1 above=1 demo-frames=2" \
+		"iqcases rate=60 case=disocclusion count=1 frames=12" > "${t:?}/ede"
+	P disocclusion 60 ao < "${t:?}/din" > "${t:?}/ade" 2> /dev/null
+	check d-effect "${t:?}/ede" "${t:?}/ade"
+	# an effect whose lines carry no count names none, an empty case
+	printf '%s\n' "iqplan disocclusion effect=water rate=60 pct=10 lines=0 captured=0 above=0 demo-frames=empty" \
+		"iqcases rate=60 case=disocclusion count=0 frames=empty" > "${t:?}/edn"
+	P disocclusion 60 water < "${t:?}/din" > "${t:?}/adn" 2> /dev/null
+	check d-none "${t:?}/edn" "${t:?}/adn"
+	# the frames command takes the case after iqcases's pending one and caps it like the others (first and last kept)
+	{
+		cat "${t:?}/in"
+		P disocclusion 60 shadows < "${t:?}/din" 2> /dev/null
+	} > "${t:?}/dpl"
+	printf '%s\n' "disocclusion 0 0" "disocclusion 30 5" > "${t:?}/edpl"
+	P frames 60 2 < "${t:?}/dpl" 2> /dev/null | grep '^disocclusion ' > "${t:?}/adpl"
+	check d-plan "${t:?}/edpl" "${t:?}/adpl"
+	grep -v '^iqcases thresholds' "${t:?}/din" > "${t:?}/dnp"
+	refused d-refuse-pct "disocclusion-reject-pct" P disocclusion 60 shadows < "${t:?}/dnp"
+	refused d-refuse-rate "rate is 60 or 120" P disocclusion 90 shadows < "${t:?}/din"
+	refused d-refuse-effect "the effect is" P disocclusion 60 sky < "${t:?}/din"
+	refused d-refuse-step "step is" P disocclusion 60 shadows 0 < "${t:?}/din"
+	# a step at which a demo frame has no replay frame of its own (1 ms: demo frame 2 is replay frame 0) is refused
+	refused d-refuse-fold "has no replay frame" P disocclusion 60 shadows 1 < "${t:?}/din"
 	exit 0
 fi
 
@@ -346,7 +422,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 49 ] || bad "$cases cases passed, not the 49 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 60 ] || bad "$cases cases passed, not the 60 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -422,6 +498,22 @@ mutant run-rate-refuse r-refuse-rate '[ "$rate" = 120 ]' '[ "$rate" = 90 ] || [ 
 mutant run-list r-refuse-list 'else { print "iqplan: not a list of frames: "' 'else if (0) { print "iqplan: not a list of frames: "'
 mutant run-step-refuse r-refuse-step '[ "$step" -gt 0 ]' '[ "$step" -ge 0 ]'
 mutant run-empty r-empty 'if (f !~ /^[0-9]/) next' 'if (0) next'
+# the disocclusion case (TASK246 slice 2)
+mutant dis-above d-60 '(p[1] + 0) * 100 > (p[2] + 0) * pct' '(p[1] + 0) * 100 >= (p[2] + 0) * pct'
+mutant dis-pct d-pct 'pct = substr($j, 25) + 0' 'pct = 10'
+mutant dis-map d-60 'cap[n + 1] = k - 1' 'cap[n] = k - 1'
+mutant dis-index d-60 '{ seen[k] = 1; cap[n + 1] = k - 1 }' '{ seen[k] = 1; cap[n + 1] = k }'
+mutant dis-first d-60 'if (!(k in seen) && k >= 1)' 'if (k >= 1)'
+mutant dis-unmapped d-60 'if (!(f in cap)) next' 'if (0) next'
+mutant dis-zero d-60 'if (p[2] + 0 > 0 && ' 'if ('
+mutant dis-effect d-effect 'index($0, head) == 1 && ' ''
+mutant dis-rate d-120 'k = int(i * step * rate / 1000)' 'k = int(i * step * 60 / 1000)'
+mutant dis-empty d-none 'else printf "iqcases rate=%d case=disocclusion count=0 frames=empty\n", rate' 'else printf ""'
+mutant dis-refuse-pct d-refuse-pct 'if (pct < 0) {' 'if (0) {'
+mutant dis-rate-refuse d-refuse-rate '120 | 60) ;;' '120 | 90 | 60) ;;'
+mutant dis-effect-refuse d-refuse-effect 'shadows | ao | sun | water | models | "direct temporal") ;;' '*) ;;'
+mutant dis-step-refuse d-refuse-step '[ "$step" -ne 0 ]' '[ "$step" -ge 0 ]'
+mutant dis-fold d-refuse-fold 'if (back(k) != i)' 'if (0)'
 # the candidates
 mutant mode-a c-no2 '$((m & 4))' '$((m & 2))'
 mutant mode-b c-no3 '$((m & 8))' '$((m & 4))'

@@ -24,6 +24,21 @@
 #       rates are finer than the demo's steps, so consecutive replay frames name one demo frame); a frame after the last
 #       demo frame is dropped, not repeated. A case with no frame at the rate holds no run. The replay frame is the
 #       event's own for its frame and floor(i * <rate> * <step-ms> / 1000) for the others. <k> is 2 to 16.
+#   iqplan.sh disocclusion <rate> <effect> [<step-ms>]
+#       stdin: the output of tests/refrecord/iqcases, then the engine.log of the reference's record (iq-ref, r_rt_stats 2,
+#       every frame captured). stdout: one line "iqplan disocclusion effect=<e> rate=<R> pct=<P> lines=<L> captured=<C>
+#       above=<A> demo-frames=<list|empty>", then the disocclusion case as iqcases prints a case at <rate>,
+#       "iqcases rate=<R> case=disocclusion count=<A> frames=<replay frames|empty>", which "frames" takes and caps like
+#       the others (TASK246 slice 2). The case is the frames whose RT7 rejection share is above P %: P is the
+#       disocclusion-reject-pct of iqcases's thresholds line, the rule's one place (IQC_DISOCC_PCT in
+#       tests/refrecord/iqcases.c); none on stdin is refused. The share is the effect's r_rt_stats 2 line's
+#       ", rejected N of M": a frame is in the case when M > 0 and N x 100 > M x P (exactly P % is not above it). Each
+#       capture prints a metal_stats line (metal_stats 1) naming the frames the renderer had ended and its readbacks:
+#       the K-th readback is captured frame K - 1, the demo frame, drawn as renderer frame N + 1, the number the effect's
+#       lines carry; a line for a frame with no capture is counted (lines) but not mapped (captured). A demo frame i is
+#       named by the replay frame floor(i x <rate> x <step-ms> / 1000), which "frames" maps back to i; a step that does
+#       not is refused. <effect> is shadows, ao, sun, water, models or "direct temporal" (the lines' own word); an effect
+#       whose lines carry no count names none (the water keeps no history; the sun's is not counted).
 #   iqplan.sh candidates <modes>
 #       <modes> is the r_metalfx_modes the engine printed: the sum of 1 (off), 2 (r_metalfx 1), 4 (r_metalfx 2),
 #       8 (r_metalfx 3), 16 (the frame interpolator). stdout: "run <scenario>" for each candidate the GPU can run and
@@ -132,6 +147,52 @@ cmd_runs() {
 		END { exit bad }'
 }
 
+cmd_disocclusion() {
+	[ $# -ge 2 ] && [ $# -le 3 ] || die "usage: iqplan.sh disocclusion <rate> <effect> [<step-ms>]"
+	local rate=$1 eff=$2 step=100
+	[ $# -lt 3 ] || step=$3
+	case $rate in 120 | 60) ;; *) die "the rate is 60 or 120, not '$rate'" ;; esac
+	case $eff in shadows | ao | sun | water | models | "direct temporal") ;; *) die "the effect is shadows, ao, sun, water, models or 'direct temporal', not '$eff'" ;; esac
+	is_uint "$step" && [ "$step" -ne 0 ] || die "the step is a number of milliseconds, 1 or more, not '$step'"
+	awk -v rate="$rate" -v eff="$eff" -v step="$step" '
+		function back(r,   q) { q = step * rate; return int((r * 1000 + q - 1) / q) }
+		BEGIN { pct = -1; nl = 0; nm = 0; na = 0; maxi = -1; head = "ref_metal: rt " eff ": frame " }
+		$1 == "iqcases" && $2 == "thresholds" {
+			for (j = 3; j <= NF; j++) if ($j ~ /^disocclusion-reject-pct=[0-9]+$/) pct = substr($j, 25) + 0
+			next
+		}
+		# a capture: the K-th readback of the run is captured frame K - 1 (the demo frame), drawn as the renderer frame
+		# after the N it had ended; a line repeated for one K (the summary at the shutdown) names the first
+		/^ref_metal: metal_stats: [0-9]+ frames, .* [0-9]+ readbacks, / {
+			n = $3 + 0; k = 0
+			for (j = 4; j < NF; j++) if ($(j + 1) == "readbacks,") { k = $j + 0; break }
+			if (!(k in seen) && k >= 1) { seen[k] = 1; cap[n + 1] = k - 1 }
+			next
+		}
+		index($0, head) == 1 && / rejected [0-9]+ of [0-9]+( \([0-9.]+ %\))?$/ {
+			f = substr($0, length(head) + 1) + 0
+			match($0, / rejected [0-9]+ of [0-9]+/)
+			split(substr($0, RSTART + 10, RLENGTH - 10), p, " of ")
+			nl++
+			if (!(f in cap)) next
+			nm++
+			if (p[2] + 0 > 0 && (p[1] + 0) * 100 > (p[2] + 0) * pct) { above[cap[f]] = 1; if (cap[f] > maxi) maxi = cap[f] }
+		}
+		END {
+			if (pct < 0) { print "iqplan: no iqcases thresholds line with disocclusion-reject-pct on stdin" > "/dev/stderr"; exit 1 }
+			list = ""; dl = ""
+			for (i = 0; i <= maxi; i++) {
+				if (!(i in above)) continue
+				k = int(i * step * rate / 1000)
+				if (back(k) != i) { print "iqplan: demo frame " i " has no replay frame at " rate " Hz and a step of " step " ms" > "/dev/stderr"; exit 1 }
+				na++; dl = dl (dl == "" ? "" : ",") i; list = list (list == "" ? "" : ",") k
+			}
+			printf "iqplan disocclusion effect=%s rate=%d pct=%d lines=%d captured=%d above=%d demo-frames=%s\n", eff, rate, pct, nl, nm, na, (na ? dl : "empty")
+			if (na) printf "iqcases rate=%d case=disocclusion count=%d frames=%s\n", rate, na, list
+			else printf "iqcases rate=%d case=disocclusion count=0 frames=empty\n", rate
+		}'
+}
+
 cmd_candidates() {
 	[ $# -eq 1 ] || die "usage: iqplan.sh candidates <modes>"
 	is_uint "$1" && [ "$1" -le 31 ] || die "r_metalfx_modes is a number from 0 to 31, not '$1'"
@@ -157,12 +218,13 @@ cmd_mask() {
 	printf '%s\n' "r_metalfx 0" "r_rt_gbuffer 1" "r_rt_gbuffer_scale 1" "r_hdr 0" "r_rt_gbuffer_show $show"
 }
 
-[ $# -ge 1 ] || die "usage: iqplan.sh frames|runs|candidates|mask ..."
+[ $# -ge 1 ] || die "usage: iqplan.sh frames|runs|disocclusion|candidates|mask ..."
 c=$1
 shift
 case $c in
 	frames) cmd_frames "$@" ;;
 	runs) cmd_runs "$@" ;;
+	disocclusion) cmd_disocclusion "$@" ;;
 	candidates) cmd_candidates "$@" ;;
 	mask) cmd_mask "$@" ;;
 	*) die "unknown command '$c'" ;;

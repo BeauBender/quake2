@@ -1720,7 +1720,18 @@ is.
   rays, and the pass's GPU time (`- ms` when no time was measured),
   followed, on a frame whose model pixels were accumulated
   (`r_rt_temporal` above `0`), by `, accumulated: K kept their history`,
-  the model pixels whose history was kept. At
+  the model pixels whose history was kept. With `r_rt_temporal` above `0`,
+  `2` and above also counts the pixels whose history the accumulation
+  threw away (its reject rule: a reset, a pixel that comes into view, a
+  change of distance, material or light set), and each of those lines of a
+  pass that keeps a history ends with them, after every other field,
+  `, rejected N of M (S %)`: N the pixels rejected, M the pixels the
+  accumulation judged and S N's share of M to three places (no share when
+  M is `0`). M is the shadows' and the occlusion's pixels (their traced
+  size below a scale of `1`), the world pixels for the direct light's
+  `rt direct temporal` line and the model pixels for the model pass's;
+  a frame that accumulated nothing, and the reflections and the sun, print
+  no such field. Below `2` nothing is counted. At
   `1` and above, with a MetalFX scaler on
   (`r_metalfx`), a 3D view that drops the scaler's history or that of
   `r_rt_temporal` (the history RT-primary's accumulation shares with the

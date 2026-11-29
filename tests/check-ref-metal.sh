@@ -5186,9 +5186,10 @@ else
 		fi
 	done
 fi
-aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size
-	grep -qxF '#define RMB_RTAO_COUNTS 8       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks (rm_rtao.metal) */' "$1" &&
+aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size (and TASK246's ninth, RT7's rejected, when counted)
+	grep -qxF '#define RMB_RTAO_COUNTS 9       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks, RT7'"'"'s rejected (rm_rtao.metal) */' "$1" &&
 		grep -qxF '		s->fallbacks = c[7];' "$1" &&
+		grep -qxF '		s->rejected = slot_counted[k] ? c[8] : 0;' "$1" &&
 		grep -qxF '		slot_div[slot] = (view.div > 1) ? view.div : 1u;' "$1" &&
 		grep -qxF '		slot_tw[slot] = (view.div > 1) ? (unsigned long)t_ao_lo.width : (unsigned long)w;' "$1"
 }
