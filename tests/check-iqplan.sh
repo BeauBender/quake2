@@ -35,6 +35,7 @@ export LC_ALL=C
 # ---- the cases: tests/check-iqplan.sh --cases <iqplan.sh> ----------------------------------------------------
 if [ "${1:-}" = --cases ]; then
 	plan=${2:?}
+	iqmask=${IQMASK:-$root/scripts/pins/iqmask.sh}
 	t=$(mktemp -d "${TMPDIR:-/tmp}/iqplan-cases.XXXXXX") || exit 1
 	trap 'rm -rf "${t:?}"' EXIT
 	scen=$root/scripts/pins/scenarios
@@ -205,6 +206,43 @@ EOR
 		for c in r_rt_shadows_scale r_rt_sun_scale r_rt_water_scale r_rt_ao_scale; do [ "$(val "$f" "$c")" = "$es" ] || ok=0; done
 	done
 	if [ "$ok" = 1 ]; then echo "ok s-candidates"; else echo "FAIL s-candidates"; fi
+
+	# the mask step (scripts/pins/iqmask.sh) fails closed: a stand-in imgq exits 2 on one kind of call, and the step must
+	# exit 1, name the region and imgq's line, and leave no mask of that region
+	cat > "${t:?}/imgq" << 'EOF'
+#!/bin/sh
+mode=$1
+case $mode in --matmask | --edge) out=$3 ;; --minus) out=$4 ;; esac
+: > "$out"
+if [ "$mode" = "${FAIL_MODE:-}" ] && { [ "$mode" != --matmask ] || [ "$4" = "${FAIL_IDS:-}" ]; }; then
+	echo "imgq: boom" >&2
+	exit 2
+fi
+EOF
+	chmod +x "${t:?}/imgq"
+	# maskcase <name> <FAIL_MODE> <FAIL_IDS> <region that must be named, or "" for a run that succeeds>
+	maskcase() {
+		rm -rf "${t:?}/mk"
+		mkdir "${t:?}/mk"
+		: > "${t:?}/mk/mat.tga"
+		: > "${t:?}/mk/reg.tga"
+		rc=0
+		FAIL_MODE=$2 FAIL_IDS=$3 bash "$iqmask" "${t:?}/imgq" "${t:?}/mk/mat.tga" "${t:?}/mk/reg.tga" "${t:?}/mk/p" "${t:?}/mk/err" \
+			> /dev/null 2> "${t:?}/mk.err" || rc=$?
+		if [ -z "$4" ]; then
+			if [ "$rc" = 0 ] && [ -f "${t:?}/mk/p-textured.tga" ] && [ -f "${t:?}/mk/p-silhouettes.tga" ] && [ -f "${t:?}/mk/p-water.tga" ] &&
+				[ -f "${t:?}/mk/p-sky.tga" ] && [ -f "${t:?}/mk/p-particles.tga" ] && [ -f "${t:?}/mk/p-weapon.tga" ] &&
+				[ ! -f "${t:?}/mk/p-solid.tga" ]; then echo "ok $1"; else echo "FAIL $1"; fi
+		elif [ "$rc" = 1 ] && grep -q "the $4 mask failed: imgq: boom" "${t:?}/mk.err" && [ ! -f "${t:?}/mk/p-$4.tga" ]; then
+			echo "ok $1"
+		else
+			echo "FAIL $1"
+		fi
+	}
+	maskcase q-ok "" "" ""
+	maskcase q-matmask --matmask 3 water
+	maskcase q-edge --edge "" silhouettes
+	maskcase q-minus --minus "" textured
 	exit 0
 fi
 
@@ -222,6 +260,8 @@ trap 'rm -rf "${tmp:?}"' EXIT
 sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
 
 SRC=$root/scripts/pins/iqplan.sh
+# the file the mutants below are made from: iqplan.sh, and from the mutants of the mask step on, iqmask.sh
+msrc=$SRC mfile=iqplan.sh mrel=scripts/pins/iqplan.sh
 [ -f "$SRC" ] || { bad "no scripts/pins/iqplan.sh"; exit 1; }
 
 # suite <iqplan.sh> <out>: the cases of (a) on it, in <out>
@@ -238,7 +278,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 32 ] || bad "$cases cases passed, not the 32 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 36 ] || bad "$cases cases passed, not the 36 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
@@ -259,12 +299,16 @@ mutant() {
 			}
 			print out line
 		}
-		END { exit n == 1 ? 0 : 4 }' "$SRC" > "${tmp:?}/m-$name/iqplan.sh" || n=$?
+		END { exit n == 1 ? 0 : 4 }' "$msrc" > "${tmp:?}/m-$name/$mfile" || n=$?
 	if [ "$n" != 0 ]; then
-		bad "the target of the mutant $name does not occur exactly once in scripts/pins/iqplan.sh: $3"
+		bad "the target of the mutant $name does not occur exactly once in $mrel: $3"
 		return
 	fi
-	suite "${tmp:?}/m-$name/iqplan.sh" "${tmp:?}/m-$name.out"
+	if [ "$mfile" = iqmask.sh ]; then
+		IQMASK=${tmp:?}/m-$name/iqmask.sh suite "$SRC" "${tmp:?}/m-$name.out"
+	else
+		suite "${tmp:?}/m-$name/iqplan.sh" "${tmp:?}/m-$name.out"
+	fi
 	if grep -q -E "^FAIL $want\$" "${tmp:?}/m-$name.out"; then
 		mutants=$((mutants + 1))
 		printf '%s: mutant %s refused: FAIL %s\n' "$me" "$name" "$want"
@@ -310,6 +354,15 @@ mutant force-gbuffer m-region '"r_rt_gbuffer 1"' '"r_rt_gbuffer 0"'
 mutant force-scale m-depth '"r_rt_gbuffer_scale 1"' '"r_rt_gbuffer_scale 0.5"'
 mutant force-hdr m-mat '"r_hdr 0"' '"r_hdr 1"'
 mutant mask-name m-refuse '*) die "the mask is mat, region or depth' 'sky) show=3 ;; *) die "the mask is mat, region or depth'
+
+# the mask step: each rule that makes it fail closed
+msrc=$root/scripts/pins/iqmask.sh mfile=iqmask.sh mrel=scripts/pins/iqmask.sh
+[ -f "$msrc" ] || { bad "no scripts/pins/iqmask.sh"; exit 1; }
+mutant mask-rm-only q-matmask 'if ! "$imgq" "$@" 2> "$err"; then' '"$imgq" "$@" 2> "$err" || rm -f "$p-$r.tga"; if false; then'
+mutant mask-status q-edge 'rc=1' 'rc=0'
+mutant mask-exit q-minus 'exit "$rc"' 'exit 0'
+mutant mask-stderr q-matmask '2> "$err"; then' '2> /dev/null; then'
+mutant mask-keep q-edge 'rm -f "$p-$r.tga"' ':'
 
 [ "$fail" = 0 ] || exit 1
 echo "$me: OK ($cases cases pass; $mutants mutants, each refused by its own case)"

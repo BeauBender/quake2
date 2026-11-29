@@ -216,27 +216,19 @@ for set in demo water; do
 		rm -rf "${d:?}"
 	done
 
-	# 4. the regions of each planned frame, from the masks
+	# 4. the regions of each planned frame, from the masks (scripts/pins/iqmask.sh: a mask imgq refuses fails the run)
 	mdir=${OUT:?}/masks/$set
 	mkdir -p "${mdir:?}"
 	while read -r i; do
 		mat=${OUT:?}/frames/$set/iq-mask-mat/$i.tga
 		reg=${OUT:?}/frames/$set/iq-mask-region/$i.tga
 		p=$mdir/$i
-		if [ -f "$mat" ]; then
-			bound 120 "$imgq" --matmask "$mat" "$p-solid.tga" 1,2 2> /dev/null || rm -f "$p-solid.tga"
-			bound 120 "$imgq" --matmask "$mat" "$p-water.tga" 3 2> /dev/null || rm -f "$p-water.tga"
-			bound 120 "$imgq" --matmask "$mat" "$p-sky.tga" 4 2> /dev/null || rm -f "$p-sky.tga"
-			bound 120 "$imgq" --edge "$mat" "$p-silhouettes.tga" 2> /dev/null || rm -f "$p-silhouettes.tga"
-			if [ -f "$p-solid.tga" ] && [ -f "$p-silhouettes.tga" ]; then
-				bound 120 "$imgq" --minus "$p-solid.tga" "$p-silhouettes.tga" "$p-textured.tga" 2> /dev/null || rm -f "$p-textured.tga"
-			fi
+		if [ ! -f "$mat" ] || [ ! -f "$reg" ]; then
+			fail "$set frame $i: no mask source frame (iq-mask-mat or iq-mask-region)"
+			continue
 		fi
-		if [ -f "$reg" ]; then
-			bound 120 "$imgq" --matmask "$reg" "$p-particles.tga" 5 2> /dev/null || rm -f "$p-particles.tga"
-			bound 120 "$imgq" --matmask "$reg" "$p-weapon.tga" 6 2> /dev/null || rm -f "$p-weapon.tga"
-		fi
-		rm -f "$p-solid.tga"
+		bound 900 bash scripts/pins/iqmask.sh "$imgq" "$mat" "$reg" "$p" "${scratch:?}/mask.err" 2> "${scratch:?}/iqmask.err" ||
+			fail "the masks of $set frame $i failed (a region is missing from its scores): $(tr '\n' ' ' < "${scratch:?}/iqmask.err" | cut -c1-300)"
 	done < "${OUT:?}/plan/$set-frames.txt"
 
 	for rate in 60 120; do
