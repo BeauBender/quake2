@@ -1139,7 +1139,12 @@ is the decision, and nothing is recorded in `docs/decisions/`.
 
 ### Image-quality scores per option, case and region (TASK110)
 
-RT12's scores (TASK110 slice 4), from one driver run of `scripts/iqdrive.sh` on `ref_metal` at 640 x 480 on the T2
+RT12's scores, from two driver runs of `scripts/iqdrive.sh`:
+- TASK110 slice 4's run, on commit 3f64fc9fa7e6, gives the per-case tables below;
+- TASK246 slice 1's run, on commit d1cb1c639a7d, gives the water rows, the floor tables, the below-floor table, and the
+  stability and event-response sections. It builds the water mask from the region view.
+
+Both runs were on `ref_metal` at 640 x 480 on the T2
 host (`r_metalfx_modes` 31), seeded, on `demo1.dm2` (the cases still, moving, fast turns, muzzle flashes) and the
 water demo (still, moving, lightstyle changes). Each candidate's frames are scored against the reference
 (`iq-ref`: `r_metalfx 0`, every effect scale at 1, `r_rt_temporal_reference 1`, so RT7's history is a running mean
@@ -1314,7 +1319,8 @@ What the numbers cannot say:
 frames against the reference, less 0.01. The pool is C's 42 frames at 60 Hz of both sets (a region with no pixel in a
 frame has no SSIM there; this is TASK246 slice 1's run, whose water set has a different lightstyle plan from the first
 run's, so the pool is 42, not 41, and the stability runs' frames are left out of it). Its "worst-region SSIM" is read as
-each region's own SSIM. The water row is new; every other row equals the first run's.
+each region's own SSIM. The water row is new. Every other row's floor equals the first run's, and its frame count is one
+higher where the extra frame has a pixel in that region.
 
 | Region | C frames | 5th percentile of C SSIM | Floor (less 0.01) |
 |---|---|---|---|
