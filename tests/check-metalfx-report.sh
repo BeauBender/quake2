@@ -359,6 +359,18 @@ assertions() {
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -gt 128 ] || ko plan-args "the count is '$n': $out"
     want_has plan-args "limit 128	record of rt-wide with " "$out"
     was=$(printf '%s\n' "$out" | sed -n 's/^args	.*would be \([0-9]*\)$/\1/p'); [ -n "$was" ] && [ "$was" -gt 128 ] || ko plan-args "the +set count is '$was': $out"
+    # an option that only changes cvars its scenario already sets costs no argument (the later set wins, and a record puts every
+    # set line on the engine's command line): a scenario of 28 lines with the three scaler cvars, with an option setting them,
+    # is 28 lines of record, not 31, and what the option sets last is what the record sets
+    { echo 'set timedemo 1'; echo 'set r_metalfx 2'; echo 'set r_metalfx_scale 0.5'; echo 'set r_metalfx_interp 0'
+      for i in $(seq 1 24); do echo "set r_rt_d$i 1"; done; } > "$tmp/scen/rt-dup.cfg"
+    out=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx
+b = mfx.scenario_body(sys.argv[2], "rt-dup", [("r_metalfx", "3"), ("r_metalfx_scale", "0.75"), ("r_metalfx_interp", "1")])
+print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l in b.splitlines() if l.startswith("set r_metalfx ")])' "$d" "$tmp/scen" 2>&1)
+    want_has plan-dupset "126" "$(printf '%s\n' "$out" | sed -n 1p)"
+    want_has plan-dupset "1" "$(printf '%s\n' "$out" | sed -n 2p)"
+    want_has plan-dupset "['set r_metalfx 3']" "$out"
+    rm -f "$tmp/scen/rt-dup.cfg"
     # a scenario of the real size: its largest is a record or a timed run, under the limit
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 128 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
@@ -1136,6 +1148,8 @@ mutant relative-allowed relative py 'if not path or "\0" in path or not os.path.
 mutant write-follows-link write-link py 'os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW' 'os.O_WRONLY | os.O_CREAT'
 mutant every-default-60 plan-every py 'DEFAULT_EVERY = 30' 'DEFAULT_EVERY = 60'
 mutant every-default-literal plan-every py 'default=DEFAULT_EVERY)' 'default=60)'
+mutant dupset-all-kept plan-dupset py 'if not (SET_LINE_RE.fullmatch(l) and last[SET_LINE_RE.fullmatch(l).group(1)] != i)' 'if True'
+mutant dupset-first plan-dupset py 'last[m.group(1)] = i' 'last.setdefault(m.group(1), i)'
 mutant absent-runs plan-absent py 'gone = [k for k, _ in o["set"] if k not in cvars]' 'gone = []'
 mutant scenario-absent-runs plan-absent py 'gone = sorted(c for c in scenarios[sc] if c not in cvars and c.startswith(GATING_PREFIXES))' 'gone = []'
 mutant present-skipped plan-present py 'gone = [k for k, _ in o["set"] if k not in cvars]' 'gone = [k for k, _ in o["set"]]'

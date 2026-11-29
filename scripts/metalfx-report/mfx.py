@@ -945,7 +945,24 @@ def scenario_body(scen_dir, scen_name, sets):
         body += "\n"
     for k, v in sets:
         body += "set %s %s\n" % (k, v)
-    return body
+    return drop_overridden_sets(body)
+
+
+SET_LINE_RE = re.compile(r"set\s+(\S+)\s+(\S+)\s*")
+
+
+def drop_overridden_sets(body):
+    """body with each `set <cvar> <value>` line kept only where it is the cvar's last: a later set of the same cvar
+    wins anyway, and scripts/pins.sh puts every set line on the engine command line as three arguments, of which the
+    engine takes 128, so an option that only changes a cvar the scenario already sets must not cost three more."""
+    lines = body.splitlines()
+    last = {}
+    for i, l in enumerate(lines):
+        m = SET_LINE_RE.fullmatch(l)
+        if m:
+            last[m.group(1)] = i
+    keep = [l for i, l in enumerate(lines) if not (SET_LINE_RE.fullmatch(l) and last[SET_LINE_RE.fullmatch(l).group(1)] != i)]
+    return "\n".join(keep) + "\n"
 
 
 def record_argc(body):
