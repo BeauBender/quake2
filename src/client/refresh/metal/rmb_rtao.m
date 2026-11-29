@@ -117,6 +117,15 @@ static int rs_refused, rs_rts_refused;
 static int rs_traced;
 static unsigned long rs_fno;
 
+/*
+ * TASK61 slice 3 (option E): below r_rt_ao_scale 1, the render stage's
+ * pass at the reduced size (rm_rtao_rs.metal's rm_fragment_rtao_lo_rs into
+ * t_ao_lo), its pipeline made at the first view that asks for it, a
+ * failure latched until the pass is closed.
+ */
+static id<MTLRenderPipelineState> rs_lo_pipe;
+static int rs_lo_refused;
+
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTAO_SET(slot, obj) \
 	do \
@@ -252,11 +261,12 @@ rmb_rtao_close(void)
 		RMB_RTAO_SET(t_hist[1], nil);
 		RMB_RTAO_SET(rs_pipe, nil);
 		RMB_RTAO_SET(rs_rts_pipe, nil);
+		RMB_RTAO_SET(rs_lo_pipe, nil);
 	}
 
 	ao_open = 0;
 	view_set = traced = 0;
-	stage_want = rs_refused = rs_rts_refused = rs_traced = 0;
+	stage_want = rs_refused = rs_rts_refused = rs_traced = rs_lo_refused = 0;
 	rs_fno = 0;
 	tview_set = hist_cur = tmp_refused = dn_refused = 0;
 	tmp_bad_w = tmp_bad_h = 0;
@@ -286,8 +296,9 @@ rmb_rtao_prepare_lo(unsigned long w, unsigned long h, unsigned div)
 		MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
 				width:lw height:lh mipmapped:NO];
 
+		/* TASK61 slice 3: and the render stage's pass at this size draws into it */
 		d.storageMode = MTLStorageModePrivate;
-		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+		d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
 		RMB_RTAO_SET(t_ao_lo, [rmb_device newTextureWithDescriptor:d]);
 
 		if (!t_ao_lo)
@@ -501,6 +512,57 @@ rmb_rtao_rs_ready(int with_rts)
 	return rs_pipe && (!with_rts || rs_rts_pipe);
 }
 
+/* TASK61 slice 3: the render stage's pass at the reduced size, made once; 0 when it cannot be (latched, said once) */
+static int
+rmb_rtao_rs_lo_ready(void)
+{
+	if (rs_lo_pipe)
+	{
+		return 1;
+	}
+
+	if (rs_lo_refused)
+	{
+		return 0;
+	}
+
+	if (!rmb_device || !rmb_device.supportsRaytracingFromRender || !rmb_library() || !up_pipe)
+	{
+		rs_lo_refused = 1;
+		fprintf(stderr, "ref_metal: rt ao: no render-stage pass at the effect size: %s; the compute dispatch runs\n",
+				!rmb_device ? "no Metal device" : !rmb_library() ? "no shader library" :
+				!up_pipe ? "no upsample pipeline" : "the device has no supportsRaytracingFromRender");
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		NSError *e = nil;
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+		d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_fullscreen"];
+		d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_rtao_lo_rs"];
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatR8Unorm;
+		RMB_RTAO_SET(rs_lo_pipe, (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, &e) : nil);
+
+		if (!rs_lo_pipe)
+		{
+			rs_lo_refused = 1;
+			fprintf(stderr, "ref_metal: rt ao: no render-stage pass at the effect size%s%s; the compute dispatch runs\n",
+					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/*
+ * TASK61 slice 3: below scale 1 (the view's divisor, set before) the pass
+ * at the reduced size's pipeline instead of the resolve's, its own answer
+ * when it is not made (RM_RTG_STAGE_READY_PASS); with_rts is then unread:
+ * the AO's light is in its texture before any resolve, so none joins it.
+ */
 int
 rmb_rtao_set_stage(int render, int with_rts)
 {
@@ -516,9 +578,19 @@ rmb_rtao_set_stage(int render, int with_rts)
 		return RM_RTG_STAGE_READY_CLOSED;
 	}
 
-	if (!rmb_rtao_rs_ready(with_rts))
+	if (view.div > 1)
 	{
-		return RM_RTG_STAGE_READY_NO;
+		if (!rmb_rtao_rs_lo_ready())
+		{
+			return RM_RTG_STAGE_READY_PASS;
+		}
+	}
+	else
+	{
+		if (!rmb_rtao_rs_ready(with_rts))
+		{
+			return RM_RTG_STAGE_READY_NO;
+		}
 	}
 
 	stage_want = 1;
@@ -649,6 +721,102 @@ rmb_rtao_stats(rm_rtao_stats_t *s, int cap)
 	return n;
 }
 
+/*
+ * TASK61 slice 3 (option E): the view's AO queries in the render stage's
+ * pass at the reduced size: the raster ended as the compute path ends it,
+ * a full-screen triangle over t_ao_lo (rm_fragment_rtao_lo_rs, the AO
+ * rm_rtao_trace_lo writes), then rm_rtao_upsample at the render size as
+ * the compute path dispatches it, behind the pass: the AO and the light
+ * the resolve reads. The view takes no counts (the slot's are zeroed for
+ * the upsample and not read) and no time.
+ */
+static id<MTLTexture>
+rmb_rtao_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> light)
+{
+	unsigned long fno = 0;
+	const NSUInteger w = depth.width, h = depth.height;
+	id<MTLCommandBuffer> cmd;
+	int slot;
+
+	@autoreleasepool
+	{
+		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		id<MTLRenderCommandEncoder> re;
+		id<MTLComputeCommandEncoder> ce;
+
+		/* ends the raster: the pass reads what it wrote */
+		cmd = rmb_frame_compute(&fno);
+
+		if (!cmd)
+		{
+			return nil;
+		}
+
+		slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+		memset((uint32_t *)counts.contents + slot * RMB_RTAO_COUNTS, 0, RMB_RTAO_COUNTS * sizeof(uint32_t));
+		slot_pending[slot] = 0;
+
+		rp.colorAttachments[0].texture = t_ao_lo;
+		rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+		re = [cmd renderCommandEncoderWithDescriptor:rp];
+
+		if (!re)
+		{
+			return nil;
+		}
+
+		/* the scene; its transmission and count go to slots 7 and 8, which the pass does not read */
+		if (!rmb_fmt_bind(re, rs_lo_pipe) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, 7, 8))
+		{
+			[re endEncoding];
+			return nil;
+		}
+
+		/* the map's material ids; without them (0 triangles) every map triangle occludes */
+		if (!rmb_rt_bind_materials_fragment(re, 4, 5))
+		{
+			const uint32_t none = 0;
+
+			[re setFragmentBuffer:tile offset:0 atIndex:4];
+			[re setFragmentBytes:&none length:sizeof(none) atIndex:5];
+		}
+
+		[re setFragmentBytes:&view length:sizeof(view) atIndex:0];
+		[re setFragmentBuffer:tile offset:0 atIndex:1];
+		[re setFragmentTexture:depth atIndex:0];
+		[re setFragmentTexture:normal atIndex:1];
+		[re setFragmentTexture:material atIndex:2];
+		[re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+		rmb_counts.draws++;
+		[re endEncoding];
+
+		/* rm_rtao_upsample, bound as rmb_rtao_trace binds it below scale 1 */
+		ce = [cmd computeCommandEncoder];
+
+		if (!ce)
+		{
+			return nil;
+		}
+
+		[ce setComputePipelineState:up_pipe];
+		[ce setTexture:depth atIndex:0];
+		[ce setTexture:normal atIndex:1];
+		[ce setTexture:material atIndex:2];
+		[ce setTexture:light atIndex:3];
+		[ce setTexture:t_ao atIndex:4];
+		[ce setTexture:t_light atIndex:5];
+		[ce setTexture:t_ao_lo atIndex:6];
+		[ce setBytes:&view length:sizeof(view) atIndex:0];
+		[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTAO_COUNTS * sizeof(uint32_t) atIndex:6];
+		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTAO_GROUP, RMB_RTAO_GROUP, 1)];
+		[ce endEncoding];
+	}
+
+	traced = 1;
+	return t_light;
+}
+
 id<MTLTexture>
 rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> light)
 {
@@ -700,6 +868,12 @@ rmb_rtao_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 		rs_fno = fno;
 		rs_traced = 1;
 		return nil;
+	}
+
+	/* slice 3: below the render size, the render stage's pass at the reduced size, then the stock upsample */
+	if (rs_want && (view.div > 1) && !tview_set && rs_lo_pipe)
+	{
+		return rmb_rtao_trace_rs_lo(depth, normal, material, light);
 	}
 
 	@autoreleasepool
