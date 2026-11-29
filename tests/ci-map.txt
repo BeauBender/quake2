@@ -13,6 +13,15 @@
 #                           tests/ci-local-only.txt, scripts/ci-checks.sh,
 #                           scripts/ci-select.sh and .github/ always do)
 #   product <glob>          a path no harness check reads
+#   docs <glob>             a path in the docs set (TASK248)
+#   reads <check> <glob>    on a docs-only change, a fast or ios check that
+#                           runs when a changed path matches <glob>
+# A change is docs-only when every changed path matches a docs glob and
+# none is one of the fixed paths above or matches an all glob. Then the
+# fast and ios jobs run only the checks with a reads glob that matches a
+# changed path (and a check the map does not name); any other change runs
+# every fast and ios check. The harness job is chosen by its own globs
+# either way.
 # A changed path that matches no harness, all or product glob runs every
 # harness check. A glob is a case pattern over the whole path: "*" matches
 # "/" too, and letter case is ignored. Every check of tests/ci-checks.txt
@@ -87,6 +96,7 @@ harness check-require-guards.sh docs/*
 product README.md
 product CLAUDE.md
 product AGENTS.md
+product FORK.md
 product CHANGELOG
 product LICENSE
 product .claude/*
@@ -153,3 +163,56 @@ fast check-vendored.sh
 fast check-video-menu.sh
 fast check-visionos.sh
 fast check-workflow-pins.sh
+
+# The docs set (TASK248): the Markdown files under doc/ and docs/ and the
+# Markdown files at the top. A file of another kind there (an action.yml
+# under docs/, say, which a workflow can use) is not in it, and a new
+# Markdown file at the top is not either until it is named here.
+docs doc/*.md
+docs docs/*.md
+docs README.md
+docs CLAUDE.md
+docs AGENTS.md
+docs FORK.md
+
+# The fast checks that read a path of the docs set, each found by reading
+# the check and what it runs (docs/runbook/TASK248.md lists the others and
+# why they read none). A check that compares a doc against the code runs
+# when that doc changes.
+# every tracked *.md
+reads check-doc-links.sh doc/*
+reads check-doc-links.sh docs/*
+reads check-doc-links.sh README.md
+reads check-doc-links.sh CLAUDE.md
+reads check-doc-links.sh AGENTS.md
+reads check-doc-links.sh FORK.md
+# docs/runbook/*.md
+reads check-runbook-headings.sh docs/runbook/*
+# docs/runbook/ and its INDEX.md, and the method of
+# docs/plans/metal-port-harness.md
+reads check-runbook-index.sh docs/runbook/*
+reads check-runbook-index.sh docs/plans/metal-port-harness.md
+# doc/040_cvarlist.md and doc/050_commands.md against the source
+reads check-cvar-docs.sh doc/040_cvarlist.md
+reads check-cvar-docs.sh doc/050_commands.md
+# scripts/pins/rtvar.py selftest: every preset cvar is in doc/040_cvarlist.md
+reads check-rt-variations.sh doc/040_cvarlist.md
+# the memory rule of CLAUDE.md against .claude/settings.json and the hook
+reads check-memory-rules.sh CLAUDE.md
+# a scan of the whole tree (doc/**/*.md, docs/**/*.md and CLAUDE.md are
+# left out of one of its patterns only)
+reads check-removed-deps.sh doc/*
+reads check-removed-deps.sh docs/*
+reads check-removed-deps.sh README.md
+reads check-removed-deps.sh CLAUDE.md
+reads check-removed-deps.sh AGENTS.md
+reads check-removed-deps.sh FORK.md
+# every tracked path: a .claude/memory directory at any depth, or a
+# submodule entry, under doc/ or docs/
+reads check-no-tracked-memory.sh doc/*
+reads check-no-tracked-memory.sh docs/*
+# the SDL3 manifest's pin in docs/DEPENDENCIES.md (scripts/check-vendored.sh)
+reads check-vendored.sh docs/DEPENDENCIES.md
+# the coverage table of docs/plans/metal-shim-design.md
+# (tests/metal/shim-coverage.sh)
+reads check-metal-shim.sh docs/plans/metal-shim-design.md

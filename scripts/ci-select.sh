@@ -5,7 +5,8 @@
 #
 # Usage: scripts/ci-select.sh <map> <group> <changed> <check>...
 #   <map>      tests/ci-map.txt, or a copy of it
-#   <group>    fast, harness or ios
+#   <group>    fast, harness or ios; or docs, which prints one word, docs-only
+#              or every (below), and no check
 #   <changed>  a file of the paths a pull request changes, each one ended by
 #              a NUL (git diff -z --name-only), or - for every path (a push,
 #              the nightly run, or a change that could not be read)
@@ -29,6 +30,19 @@
 #     them), or matches an "all" glob, or matches neither a "harness" glob
 #     nor a "product" glob (a path no harness check reads): fail closed;
 #   - otherwise the harness checks whose globs match a path.
+# A docs-only change (TASK248) narrows fast and ios too. A change is
+# docs-only when the list holds a path, is ended by a NUL, and every path
+# in it matches a "docs" glob, is none of the fixed paths above (the map,
+# the two lists, scripts/ci-checks.sh, this script, .github/) and matches
+# no "all" glob; with <changed> - it is not. Any doubt is not docs-only.
+# For a docs-only change, fast and ios run only the checks named by a
+# "reads" line whose glob matches a changed path (the checks that read a
+# doc), and fast also every candidate the map does not name at all (a
+# check only the build host's gate runs, or a new one): fail closed. For
+# any other change, fast and ios run every check of their group, as
+# before; harness is chosen as above either way. Group docs prints
+# docs-only or every, so scripts/test.sh and scripts/ci-checks.sh can tell
+# a docs-only change from a selector that printed nothing.
 # A glob is a shell case pattern over the whole path ("*" matches "/" too),
 # compared without regard to letter case: the macOS runner's file system
 # folds case, so scripts/PINS.sh would be checked out over scripts/pins.sh.
@@ -40,8 +54,11 @@
 # is refused:
 #   fast <check>            ios <check>
 #   harness <check> <glob>  all <glob>  product <glob>
+#   docs <glob>             reads <check> <glob>
 # A <check> is a tests/check-*.sh name (no "/"); a check is in one group
-# only, and a harness check may have many lines. A <glob> starts with a
+# only, and a harness check may have many lines. A "reads" line names a
+# check of the fast or ios group (it puts the check in no group), and a
+# check may have many. A <glob> starts with a
 # letter, a digit, "." or "_", so no glob matches every path.
 #
 # Exits 2 on a usage error, an unreadable map or changes file, or a map that
@@ -63,8 +80,8 @@ group=$2
 changed=$3
 shift 3
 case $group in
-	fast | harness | ios) ;;
-	*) die "unknown group (fast, harness or ios)" ;;
+	fast | harness | ios | docs) ;;
+	*) die "unknown group (fast, harness, ios or docs)" ;;
 esac
 [ -f "$map" ] && [ -r "$map" ] || die "cannot read the map"
 cr=$(printf '\r')
@@ -84,14 +101,14 @@ while IFS= read -r line || [ -n "$line" ]; do
 	[ ${#f[@]} -gt 0 ] || continue
 	case ${f[0]} in
 		fast | ios) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <check>'" ;;
-		harness) [ ${#f[@]} -eq 3 ] || die "map line $ln: 'harness <check> <glob>'" ;;
-		all | product) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <glob>'" ;;
-		*) die "map line $ln: an unknown kind (fast, ios, harness, all, product)" ;;
+		harness | reads) [ ${#f[@]} -eq 3 ] || die "map line $ln: '${f[0]} <check> <glob>'" ;;
+		all | product | docs) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <glob>'" ;;
+		*) die "map line $ln: an unknown kind (fast, ios, harness, all, product, docs, reads)" ;;
 	esac
 	n="" p=""
 	case ${f[0]} in
 		fast | ios) n=${f[1]} ;;
-		harness) n=${f[1]} p=${f[2]} ;;
+		harness | reads) n=${f[1]} p=${f[2]} ;;
 		*) p=${f[1]} ;;
 	esac
 	if [ -n "$n" ]; then
@@ -117,6 +134,7 @@ group_of() {
 	_r=""
 	for ((i = 0; i < ${#k[@]}; i++)); do
 		[ "${c[i]}" = "$1" ] || continue
+		[ "${k[i]}" != reads ] || continue
 		case ${k[i]} in
 			harness) _w=harness ;;
 			*) _w=${k[i]} ;;
@@ -133,6 +151,12 @@ group_of() {
 # is an error whatever the candidates)
 for ((j = 0; j < ${#c[@]}; j++)); do
 	[ -z "${c[j]}" ] || group_of "${c[j]}" > /dev/null || exit 2
+	if [ "${k[j]}" = reads ]; then
+		case $(group_of "${c[j]}") in
+			fast | ios) ;;
+			*) die "the map has a reads line for ${c[j]}, which is not in the fast or ios group" ;;
+		esac
+	fi
 done
 cand=()
 cgrp=()
@@ -157,6 +181,10 @@ emit() {
 		[ "$_w" = "$1" ] || continue
 		if [ "$1" = harness ] && [ "$every" != 1 ]; then
 			case $sel in *" ${cand[j]} "*) ;; *) continue ;; esac
+		elif [ "$1" != harness ] && [ "$docsonly" = 1 ]; then
+			# a docs-only change: the checks that read a changed path, and
+			# (fast) a candidate the map does not name
+			case $rsel in *" ${cand[j]} "*) ;; *) [ -z "${cgrp[j]}" ] || continue ;; esac
 		fi
 		printf '%s\n' "${cand[j]}"
 		_o=$((_o + 1))
@@ -164,12 +192,84 @@ emit() {
 	count=$_o
 }
 
+# docs_pass: reads the changed paths; sets docsonly=1, dnp to their count
+# and rsel to the checks of the "reads" lines a path matches when the
+# change is docs-only, and dwhy to the reason when it is not
+docs_pass() {
+	local p="" hit i
+	dnp=0
+	while IFS= read -r -d '' p; do
+		dnp=$((dnp + 1))
+		case $p in
+			tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)
+				dwhy="path $dnp changes the selector, its lists or .github/"
+				return
+				;;
+		esac
+		hit=0
+		for ((i = 0; i < ${#k[@]}; i++)); do
+			case $p in
+				${g[i]}) ;;
+				*) continue ;;
+			esac
+			case ${k[i]} in
+				all)
+					dwhy="path $dnp matches an \"all\" glob of the map"
+					return
+					;;
+				docs) hit=1 ;;
+				reads)
+					case $rsel in *" ${c[i]} "*) ;; *) rsel="$rsel${c[i]} " ;; esac
+					;;
+			esac
+		done
+		if [ "$hit" != 1 ]; then
+			dwhy="path $dnp is in no docs glob of the map"
+			return
+		fi
+		p=""
+	done < "$changed"
+	if [ -n "$p" ]; then
+		dwhy="the list of changed paths is not ended by a NUL"
+		return
+	fi
+	if [ "$dnp" -eq 0 ]; then
+		dwhy="the change holds no path"
+		return
+	fi
+	docsonly=1
+}
+
 every=1
 sel=" "
+rsel=" "
+docsonly=0
+dwhy=""
+dnp=0
 count=0
 if [ "$group" != harness ]; then
+	if [ "$changed" = - ]; then
+		dwhy="no list of changed paths"
+	else
+		[ -f "$changed" ] && [ -r "$changed" ] || die "cannot read the changed paths"
+		docs_pass
+	fi
+	if [ "$group" = docs ]; then
+		if [ "$docsonly" = 1 ]; then
+			echo docs-only
+			printf '%s: docs: docs-only: each of the %d changed paths is in the docs set of the map\n' "$me" "$dnp" >&2
+		else
+			echo every
+			printf '%s: docs: not docs-only: %s\n' "$me" "$dwhy" >&2
+		fi
+		exit 0
+	fi
 	emit "$group"
-	printf '%s: %s: %d checks\n' "$me" "$group" "$count" >&2
+	if [ "$docsonly" = 1 ]; then
+		printf '%s: %s: %d checks: a docs-only change (%d paths): the checks that read a changed path\n' "$me" "$group" "$count" "$dnp" >&2
+	else
+		printf '%s: %s: %d checks\n' "$me" "$group" "$count" >&2
+	fi
 	exit 0
 fi
 if [ "$changed" = - ]; then
