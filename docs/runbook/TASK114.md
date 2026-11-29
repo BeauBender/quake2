@@ -139,7 +139,7 @@ mutant of the line it covers.
 
 ## The M6 report
 
-One run on the M6 (Apple M6, family apple5, `r_metalfx_modes` 31), 2026-11-29. The engine is
+One run on the M6 (Apple M6, family apple9, `r_metalfx_modes` 31; a report made before FIX230 records the lowest family the device supports, so it reads apple5 for this GPU), 2026-11-29. The engine is
 `c2cd6e97` (the report's `commit`, a clean tree, build checked: the `task114-m6` branch with the main and
 TASK113 slice 2 merges, which builds `r_rt_denoiser 2`), at 1280x720, 5 `timedemo` rounds and 3 GPU
 rounds, seed 1, `--every 30`, run in 29 chunks of at most three scenarios (two from the sixth chunk on,

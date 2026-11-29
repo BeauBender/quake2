@@ -381,6 +381,23 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     out=$(python3 -I "$HELP" "$d" accepted 1 0 2>&1); want_has accepted-no "no: r_metalfx_interp 1 reads 0" "$out"
     out=$(python3 -I "$HELP" "$d" accepted 0.5 0.50 2>&1); want_has accepted-yes "ok" "$out"; want_not accepted-yes "no:" "$out"
     out=$(python3 -I "$HELP" "$d" accepted-missing 2>&1); want_has accepted-missing "no: the engine does not report r_rt_denoiser" "$out"
+    # FIX230: the family is the highest of the engine's list, not its first token
+    out=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx
+for t in ("Metal supportsFamily (apple5 to apple9): apple5 apple6 apple7 apple8 apple9\n",
+          "Metal supportsFamily (apple5 to apple9): apple9 apple5 apple7\n",
+          "Metal supportsFamily (apple5 to apple9): apple10 apple9\n",
+          "Metal supportsFamily (apple5 to apple9): apple5\n",
+          "Metal supportsFamily (apple5 to apple9): none\n",
+          "Metal supportsFamily (apple5 to apple9): \n",
+          "no such line\n"):
+    print(mfx.gpu_family(t))' "$d" 2>&1)
+    want_has plan-family-top "apple9" "$(printf '%s\n' "$out" | sed -n 1p)"
+    want_has plan-family-order "apple9" "$(printf '%s\n' "$out" | sed -n 2p)"
+    want_has plan-family-order "apple10" "$(printf '%s\n' "$out" | sed -n 3p)"
+    want_has plan-family-one "apple5" "$(printf '%s\n' "$out" | sed -n 4p)"
+    want_has plan-family-none "unknown" "$(printf '%s\n' "$out" | sed -n 5p)"
+    want_has plan-family-none "unknown" "$(printf '%s\n' "$out" | sed -n 6p)"
+    want_has plan-family-none "unknown" "$(printf '%s\n' "$out" | sed -n 7p)"
 
     fi
 
@@ -1173,6 +1190,9 @@ mutant cvarlist-by-mention plan-noise py "CVARLIST_RE = re.compile(r'^[ *][ U][ 
 mutant readback-any accepted-no py 'return abs(float(asked) - float(got)) < 1e-6' 'return True'
 mutant readback-none accepted-yes py 'return abs(float(asked) - float(got)) < 1e-6' 'return False'
 mutant readback-missing accepted-missing py 'if k not in readback:' 'if False:'
+mutant family-first-token plan-family-top py 'return max(fams, key=lambda f: int(f[5:]))' 'return fams[0]'
+mutant family-by-position plan-family-order py 'return max(fams, key=lambda f: int(f[5:]))' 'return fams[-1]'
+mutant family-none-kept plan-family-none py 'if not fams:' 'if False:'
 mutant probe-status-ignored probe-status py 'if st != 0:
         raise RuntimeError("the probe run exited' 'if False:
         raise RuntimeError("the probe run exited'

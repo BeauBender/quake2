@@ -362,6 +362,18 @@ def same_value(asked, got):
         return asked == got
 
 
+def gpu_family(text):
+    """The GPU family the engine reports: the highest of the list on its `Metal supportsFamily` line, which
+    names every family the device supports (an apple9 GPU prints apple5 to apple9). The highest is the one
+    with the largest number after `apple`, not the first or last token, so the order of the list does not
+    matter. No such line, an empty list or `none` gives "unknown"."""
+    fm = re.search(r"Metal supportsFamily \([^)]*\):([^\n]*)", text)
+    fams = re.findall(r"\bapple[0-9]+\b", fm.group(1)) if fm else []
+    if not fams:
+        return "unknown"
+    return max(fams, key=lambda f: int(f[5:]))
+
+
 def accepted(sets, readback):
     """(True, '') when every cvar reads back as asked, else (False, why)."""
     for k, v in sets:
@@ -1275,9 +1287,8 @@ def _run(a, ctx, rdir, work, host, date, errors):
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
     dm = re.search(r"Metal device: (.+)", text)
-    fm = re.search(r"Metal supportsFamily \([^)]*\): (\S+)", text)
     device = dm.group(1).strip() if dm else "unknown"
-    family = fm.group(1).strip() if fm else "unknown"
+    family = gpu_family(text)
     load_start, uptime_start = load1()
 
     ctx.defaults = default_cvars(base_cv, parse_noset(text), load_options(os.path.join(HERE, "options.tsv")), scen, parse_archived(text))
