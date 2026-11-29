@@ -548,6 +548,128 @@ full gate, `scripts/test.sh`, is the parent's to run.
 Filled from the hold run on commit e5cc5e01; the stencil reference's reset came after it, and the next hold covers it.
 
 - **Default pins.** 37 of 37 records outside RT-primary and 21 of 21 RT-primary records byte-identical to main.
-- **Region view.** `rt-shadows`: 23 frames, 7,065,600 pixels, level 0: 1, 40: 6,070,790, 80: 98,532, 120: 24,529, 160: 58,303, 200: 129,011, 240: 684,434, pixels outside the levels: 0. The water record (`rt-water`) failed on the hold's own command line (too many arguments, `argc > MAX_NUM_ARGVS`), so it is re-run pending, on `rt-shadows`'s settings over `water.dm2`.
+- **Region view.** `rt-shadows`: 23 frames, 7,065,600 pixels, level 0: 1, 40: 6,070,790, 80: 98,532, 120: 24,529, 160: 58,303, 200: 129,011, 240: 684,434, pixels outside the levels: 0. The water record (`rt-water`) failed on the hold's own command line (too many arguments, `argc > MAX_NUM_ARGVS`), so it was re-run on 563d8db11a55, on `rt-shadows`'s settings over `water.dm2`: 4 frames (the demo's full length, as every `water.dm2` record has), 1,228,800 pixels, `l0=0 l40=676920 l80=0 l120=462246 l160=0 l200=0 l240=89634 bad=0` (level 120, the water, is present; no pixel outside the levels), and 0 engine-log errors.
 - **Linear depth view.** `world`: 23 frames, 7,065,600 pixels, 1 with no distance, 7,065,599 coded, nearest 19.0000 units, farthest 2350.8125 units, pixels outside the range: 0.
 - **Converged reference.** `rt-ao`: 23 frames complete with no engine errors; they differ from the 23 frames of `r_rt_temporal 0.9` alone.
+
+## Slice 3b: the candidate runs
+
+The runs of the program: each candidate and the reference replay the same demo, and `imgq` and `framediff` score
+the candidates' frames against the reference's, by case and by region. Nothing here runs an engine in the checks;
+the run is the hold's. The files: `scripts/pins/scenarios/iq-*.cfg` (nine scenarios), `scripts/pins/iqplan.sh`
+(the decisions), `tests/check-iqplan.sh` (its check) and `scripts/iqdrive.sh` (the driver).
+
+**The scenarios.** Each is a `.cfg` that `tests/check-cvar-docs.sh` and the scenario checks accept. Each draws the
+player's scene (the view weapon, the entities, the particles and the dynamic lights; `rt-all-*` draw none of them,
+so the particle and weapon regions would be empty) and sets the 2D layer apart (`r_hudscale 0`,
+`scr_centertime 0`, `con_notifytime -1`). The lines that restate a default are left out: a record's command
+line may hold 128 words, and each of these scenarios has 24 `set` lines at most (the most any record holds is
+126 words, `rt-all-h`). The effects are `r_rt_shadows`, `r_rt_ao` (`r_rt_ao_seed 1`), `r_rt_sun` and
+`r_rt_water`, each at 1, and `r_rt_temporal 0.9`, so the candidates run RT7 as a player has it. Every
+candidate and the reference set `metal_stats 1`, so the run records what ran.
+
+| Scenario | Configuration | `r_metalfx` | `r_metalfx_scale` | Effect scales | Other |
+|---|---|---|---|---|---|
+| `iq-ref` | the reference | 0 | (default, no scaler) | 1 | `r_rt_temporal_reference 1`: RT7's history the running mean, no denoiser |
+| `iq-a` | A | 2 | 0 | 1 | |
+| `iq-a-half` | A at 0.5 | 2 | 0.5 | 1 | H's internal size, so it and `iq-h` differ only in the effect scales |
+| `iq-e` | E | 0 | (default, no scaler) | 0.5 | |
+| `iq-h` | H | 2 | 0.5 | 0.5 | |
+| `iq-b` | B | 3 | 0 | 1 | only where `r_metalfx_modes` has 8 |
+| `iq-mask-mat` | masks | 0 | | | `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`, `r_hdr 0`, `r_rt_gbuffer_show 3`; every effect off |
+| `iq-mask-region` | masks | 0 | | | as `iq-mask-mat`, `r_rt_gbuffer_show 7` |
+| `iq-mask-depth` | masks | 0 | | | as `iq-mask-mat`, `r_rt_gbuffer_show 8` |
+
+D is not a scenario: `r_metalfx_interp 1` is set back to `0` on every GPU (doc/040), so the run records D as
+absent (`iqplan.sh candidates` prints `absent d`). B is `r_metalfx 3` alone, at A's scale. With an effect on
+`rm_fx_run` runs the denoised scaler, otherwise it falls back to `2`; whether it replaces RT7, as option B is
+defined, is TASK113's (#267, open), so the run records what ran from the `metal_stats` line, not what B
+should be. The masks are taken at the output size with `r_metalfx 0`: an upscaled id capture would resample the
+id edges into values that are no multiple of 40.
+
+**The decisions, `iqplan.sh`.** Three, each a function of its input alone, so the check holds them without an
+engine:
+
+- `frames <rate> <cap> [<step-ms>]`: from `iqcases`'s output, the frames each case captures at 60 or 120. A case
+  lists the frames `iqcases` names for the rate. A case longer than the cap (`IQ_CAP`, default 8) is thinned to the
+  cap, evenly spaced along its list with the first and the last kept: the moving camera lists every replay frame
+  (4,123 at 60, 8,246 at 120) and is not captured whole. An empty or pending case holds none (disocclusion, below).
+  The engine has no replay rate: `RefRec_ReplayNextFrame` plays each frame once and a timedemo renders one frame for
+  each demo frame. A replay frame is therefore captured as the demo frame it lies up to, the first at or after its
+  time: i = ceil(k x 1000 / (rate x step)), the step 100 ms in a demo. Several replay frames of a case that name
+  one demo frame are captured once. So a rate selects demo frames; it does not interpolate a view between two of
+  them, and an event frame (a flash, a style change) is the demo frame itself at either rate.
+- `candidates <modes>`: from `r_metalfx_modes` (1 off, 2 `r_metalfx 1`, 4 `r_metalfx 2`, 8 `r_metalfx 3`, 16 the
+  interpolator), E on every GPU, A, A at 0.5 and H where it holds 4, B where it holds 8. A and H are gated on 4
+  as well, not only B on 8: a mode the GPU lacks reads as a lower one, so the frames would be another
+  candidate's under the name.
+- `mask <name>`: the settings a mask capture forces: `r_metalfx 0`, `r_rt_gbuffer 1`, `r_rt_gbuffer_scale 1`,
+  `r_hdr 0` and the view (3, 7 or 8). The three mask scenarios set exactly these, which the check compares.
+
+**The check.** `tests/check-iqplan.sh`: 32 cases (17 of the frames, 7 of the candidates, 4 of the masks, 4 of the
+scenarios) and 32 mutants of `iqplan.sh`, each target found exactly once, each refused by its own case. It was
+written first and run against a stand-in that prints nothing: every case of the decisions failed and the
+scenario cases that need no output passed. It needs the toolchain alone and runs in the invariants job's fast group
+(`tests/ci-checks.txt`, `tests/ci-map.txt`).
+
+**The driver, `scripts/iqdrive.sh <output directory>`.** For two sets of cases, the demo (`rt-shadows`' trace on
+`demo1.dm2`: every case but the water's) and the water (`rt-water`'s trace on `water.dm2`):
+
+1. Records the set's probe scenario through `scripts/pins.sh` and reads its trace with `iqcases`, and the GPU's
+   modes from its `engine.log`.
+2. Takes the frames of each case at 60 and 120 and the candidates that run, from `iqplan.sh`.
+3. Records the reference, each candidate that runs and the three masks through `scripts/pins.sh`, seeded
+   (`PINS_SEED`, 1), with every frame captured (`PINS_EVERY=1`), keeps only the planned frames and removes the
+   rest of each record. The captured frame k is demo frame k (the engine's capture index); a record that
+   captured another number of frames than the trace has demo frames is a failure.
+4. Makes the regions from the masks: `imgq --matmask` on the material capture (textured surfaces, ids 1 and 2
+   less the silhouettes; water, 3; sky, 4), `imgq --edge` (silhouettes) and `imgq --matmask` on the region capture
+   (particles, sprites and beams, 5, that is level 200; the view weapon, 6, level 240). Then `imgq` and
+   `framediff` of each candidate's frame against the reference's at each case's frames.
+5. Records what ran: the counted `metal_stats` lines of each configuration's `engine.log`.
+
+Everything goes under the output directory, outside this repository. Every wait has a bound (a record at
+`IQ_TIMEOUT` + 300 s, 1,800 s + 300 s by default; `imgq`, `framediff` and the readers 120 s), every path built from a variable
+is guarded with `${VAR:?}`, and the scratch directory is removed by an EXIT trap.
+
+**What this slice does not do.**
+
+- The converged reference needs the same refdef fed again for each frame it converges. The engine has no path
+  that feeds a frame again (a client's pause does, `V_RenderView`, and no pin scenario pauses), so the reference
+  record is `r_rt_temporal_reference 1` along the demo: a running mean over the frames RT7 does not reject,
+  not the 64 frames a reference frame is defined to take. Its results state that. Convergence on a still
+  camera is a finding for the slice that adds the path.
+- The disocclusion case needs RT7's rejected share from an `r_rt_stats 1` line. The renderer prints no such
+  line (`r_rt_stats` prints resets and the upsample's fallbacks), so the driver writes `disocclusion.txt` saying
+  how many `engine.log` lines name a rejection (none are expected) and the case stays unnamed.
+- The silhouettes' depth-step half needs a tool that reads the linear depth view (`r_rt_gbuffer_show 8`);
+  `imgq` has none. The driver captures the depth view and keeps it; the silhouettes are the material-id half.
+- The still camera's stability needs consecutive frames of one candidate (`imgq`'s `mad`); the still case is one
+  frame, so slice 4 reads the stability from the moving case's consecutive captures where they are.
+
+**The size of the run.** A frame is a 640 x 480 24-bit TGA, 921,618 bytes. At the default cap of 8, a set captures at
+most 49 demo frames (the still frame once, the moving camera 16, the fast turns 16, the flashes 16, no lightstyle
+change on `rt-shadows`) and the water at most 33 (the still frame, the moving camera 16, the lightstyle changes
+16). That is 82 frames of each of 9 configurations, 738 frames, 680 MB; the region masks add at most 6 a frame,
+492 files, 453 MB. The output is at most 1.13 GB. A record holds every frame while it runs (689 frames, 635 MB for
+the demo), which is removed after its planned frames are kept. So the run needs at most 1.8 GB.
+
+**The hold.** The T2 host with the owner's game data, a free GPU and no timing lock. The builds and the new check; every default pin byte-identical to main
+(37 outside RT-primary, 21 RT-primary; the nine `iq-*` scenarios are new and are not default pins); and one full
+driver run of every case into an output directory in the artifacts folder. The hold refuses to start with less than
+twice the run's size free.
+
+**Checks run on this slice:** `tests/check-iqplan.sh`, `tests/check-cvar-docs.sh`, `tests/check-scenario-parsers.sh`,
+`tests/check-runbook-index.sh`, `tests/check-runbook-headings.sh` and `tests/check-doc-links.sh`. The full gate,
+`scripts/test.sh`, is the parent's to run.
+
+## Slice 3b: results
+
+Filled from the hold run on commit TBD.
+
+- **Default pins.** TBD of 37 records outside RT-primary and TBD of 21 RT-primary records byte-identical to main.
+- **Candidates run.** `r_metalfx_modes` TBD; run: TBD; skipped: TBD; D absent.
+- **What ran.** The `metal_stats` lines of each configuration: TBD.
+- **Frames.** TBD frames kept for the demo set and TBD for the water set, at 60 and at 120; failures TBD.
+- **Scores.** PSNR, SSIM and `framediff` per candidate, case and region: TBD (the tables are slice 4's).
+- **Disocclusion.** TBD lines of `engine.log` name a rejection; the case is TBD.
