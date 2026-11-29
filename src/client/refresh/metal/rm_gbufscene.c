@@ -191,6 +191,7 @@ RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba)
 	memcpy(proj_u, view->proj, sizeof(proj_u));
 	rm_gb_jitter(proj_u, jitter[0], jitter[1], vp_render.w, vp_render.h, view->proj);
 	mtl_mat_mul(view->mvp, view->proj, view->world);
+	rmb_fx_set_camera(view->world, proj_u);   /* TASK113: the denoised scaler's matrices */
 
 	/* this frame's history, matched to the previous one */
 	memset(&hist.cur, 0, sizeof(hist.cur));

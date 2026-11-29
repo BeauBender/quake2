@@ -984,8 +984,13 @@ marked `(n/a)` and skipped.
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
   `2` is `MTLFXTemporalScaler`, which also takes the depth, how far each
   pixel moved and a sub-pixel jitter of the view, and keeps a history
-  across frames. `3` is `MTLFXTemporalDenoisedScaler`, which needs a
-  ray-traced effect; until one exists it runs as `2` and says so. A mode
+  across frames. `3` is `MTLFXTemporalDenoisedScaler`, which also takes
+  the G-buffer's normals, a roughness and the diffuse and specular albedo
+  (the world, the models and the water are diffuse: roughness `1`,
+  specular albedo `0`) and replaces the accumulation and the bilateral
+  pass of `r_rt_temporal`; it runs while a ray-traced effect is on, and
+  with none it runs as `2` and says so (`r_rt_denoiser 2` reads `3`).
+  A mode
   the GPU lacks is set back to the best mode below it that the GPU has,
   with a line in the console (`r_metalfx_modes` says which it has). A
   fraction is cut to the whole number below it, a value above `3` counts
@@ -1281,11 +1286,11 @@ is.
   `r_rt_temporal` reads `0`. A mode overlays the values the renderer
   reads and writes no other cvar, so `r_metalfx` and `r_rt_temporal` keep
   what was set and return to it when the mode is left. Where the device
-  lacks the denoised scaler, `2` reads as `1` and one line says so. The
-  denoised scaler's own object is not built yet: `r_metalfx 3` runs the
-  temporal scaler until it is (`r_metalfx`), so the `2` of this build
-  differs from `1` by the accumulation being off. With `metal_stats` on,
-  a `metal_stats: denoiser` line names the denoiser that ran.
+  lacks the denoised scaler, `2` reads as `1` and one line says so, and
+  the video menu's item is greyed with that reason (it is also greyed
+  without ray tracing). With `metal_stats` on, a `metal_stats: denoiser`
+  line names the denoiser that ran, and at `2` the `metalfx` line names
+  the `temporal denoised` scaler.
 
 * **r_rt_direct**: The switch of the Metal renderer's direct light under
   the *Ray traced* presentation (`r_presentation 3`, TASK188), which reads
@@ -1838,7 +1843,8 @@ is.
 * **r_rt_temporal**: The Metal renderer's temporal accumulation of the
   ray-traced effects (RT7): the weight of a pixel's history in the
   exponential blend with the frame's own value, so that the effects are
-  steady at low ray counts, `0.9` by default. `0` turns it off: no
+  steady at low ray counts, `0.9` by default. `r_rt_denoiser` `0` and `2`
+  read it as `0` (the denoised scaler does the accumulating). `0` turns it off: no
   history is made, written or read, no denoiser runs, and every frame is
   the same as without it. A value above `0` blends; one above `0.98`
   counts as `0.98`, and a

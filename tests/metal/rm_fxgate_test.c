@@ -97,7 +97,7 @@ test_no_scaler(void)
 
 				/* stock overlays no r_rt_* effect and leaves r_metalfx the user's */
 				const float v = rm_pres_fx(RM_PRES_STOCK, offs[i], temporal, show, below);
-				const int mode = rm_fx_view_mode(v, has | HAS_NONE);
+				const int mode = rm_fx_view_mode(v, has | HAS_NONE, 0);
 
 				for (k = 0; k < sizeof(scales) / sizeof(scales[0]); k++)
 				{
@@ -113,18 +113,18 @@ test_no_scaler(void)
 	CHECK(made == 0);
 
 	/* and the rule is not "never": each mode the device has is made when asked for */
-	CHECK(rm_fx_view_mode(1, VM_HAS) == RM_FX_SPATIAL);
-	CHECK(rm_fx_view_mode(2, RM_FX_HAS_ALL) == RM_FX_TEMPORAL);
-	CHECK(rm_fx_view_mode(2, VM_HAS) == RM_FX_SPATIAL);
-	CHECK(rm_fx_view_mode(2, HAS_NONE) == RM_FX_OFF);
+	CHECK(rm_fx_view_mode(1, VM_HAS, 0) == RM_FX_SPATIAL);
+	CHECK(rm_fx_view_mode(2, RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(2, VM_HAS, 0) == RM_FX_SPATIAL);
+	CHECK(rm_fx_view_mode(2, HAS_NONE, 0) == RM_FX_OFF);
 	/* the denoised scaler runs as the temporal one with no ray-traced effect counted */
-	CHECK(rm_fx_view_mode(3, RM_FX_HAS_ALL) == RM_FX_TEMPORAL);
-	CHECK(rm_fx_view_mode(9, RM_FX_HAS_ALL) == RM_FX_TEMPORAL);
-	CHECK(view_size(rm_fx_view_mode(2, RM_FX_HAS_ALL), 0.5f, UPTO(9), &out1080, &s) == 1);
+	CHECK(rm_fx_view_mode(3, RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(9, RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
+	CHECK(view_size(rm_fx_view_mode(2, RM_FX_HAS_ALL, 0), 0.5f, UPTO(9), &out1080, &s) == 1);
 	CHECK((s.iw == 960) && (s.ih == 540) && (s.ow == 1920) && (s.oh == 1080));
 
 	/* Retro reads r_metalfx 0 whatever the user's value (and RM_FX_Begin returns before it) */
-	CHECK(rm_fx_view_mode(rm_pres_fx(RM_PRES_RETRO, 2, 1, 0, 1), RM_FX_HAS_ALL) == RM_FX_OFF);
+	CHECK(rm_fx_view_mode(rm_pres_fx(RM_PRES_RETRO, 2, 1, 0, 1), RM_FX_HAS_ALL, 0) == RM_FX_OFF);
 }
 
 /*
@@ -159,7 +159,7 @@ test_no_temporal(void)
 			for (below = 0; below < 2; below++)
 			{
 				const float v = rm_pres_fx(RM_PRES_RTPRIMARY, users[u], temporal, 0, below);
-				const int mode = rm_fx_view_mode(v, hass[h]);
+				const int mode = rm_fx_view_mode(v, hass[h], 0);
 
 				CHECK(v == 0.0f);
 				CHECK(mode == RM_FX_OFF);
@@ -179,7 +179,7 @@ test_no_temporal(void)
 			"on this device"));
 
 	/* with the temporal scaler, below the output, RT-primary's row is the temporal scaler (the rule is not "never") */
-	CHECK(rm_fx_view_mode(rm_pres_fx(RM_PRES_RTPRIMARY, 0, 1, 0, 1), RM_FX_HAS_ALL) == RM_FX_TEMPORAL);
+	CHECK(rm_fx_view_mode(rm_pres_fx(RM_PRES_RTPRIMARY, 0, 1, 0, 1), RM_FX_HAS_ALL, 0) == RM_FX_TEMPORAL);
 }
 
 /*
@@ -197,7 +197,7 @@ test_unsupported(void)
 	for (asked = RM_FX_SPATIAL; asked <= RM_FX_MAX; asked++)
 	{
 		const int got = rm_fx_supported(asked, HAS_NONE);
-		const int mode = rm_fx_view_mode((float)asked, HAS_NONE);
+		const int mode = rm_fx_view_mode((float)asked, HAS_NONE, 0);
 
 		CHECK(got == RM_FX_OFF);
 		CHECK(mode == RM_FX_OFF);
@@ -261,7 +261,7 @@ test_no_rt(void)
 		for (below = 0; below < 2; below++)
 		{
 			const float v = rm_pres_fx(mode, 0.0f, 0, 0, below);
-			const int fx = rm_fx_view_mode(v, VM_HAS);
+			const int fx = rm_fx_view_mode(v, VM_HAS, 0);
 
 			CHECK(v == 0.0f);
 			CHECK(fx == RM_FX_OFF);

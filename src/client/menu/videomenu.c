@@ -647,6 +647,13 @@ ApplyChanges(void *unused)
 		Cvar_SetValue("r_rt_water_hits", s_rtw_hits_list.curvalue);
 	}
 
+	/* the denoiser of the ray-traced effects (TASK113): its index, written when it changed */
+	if (!(s_denoiser_list.generic.flags & QMF_GRAYED) &&
+		(VidRules_DenoiserIndex(Cvar_VariableValue("r_rt_denoiser")) != s_denoiser_list.curvalue))
+	{
+		Cvar_SetValue("r_rt_denoiser", s_denoiser_list.curvalue);
+	}
+
 	if (!(s_mfx_scale_list.generic.flags & QMF_GRAYED) &&
 		s_mfx_scale_list.curvalue < VidRules_NumScales())
 	{

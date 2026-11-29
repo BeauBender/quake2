@@ -82,12 +82,14 @@ int rm_fx_run(int m, int rt_effect, unsigned has);
  * TASK109 slice 4: the mode the world views run for r_metalfx read as
  * asked_v (RM_Effect's value: after the presentation's row and the A/B
  * side) on a device with has: rm_fx_run of rm_fx_supported of
- * rm_fx_mode_of, with no ray-traced effect counted, as before RT3. No
- * scaler is made for RM_FX_OFF (RM_FX_Begin frees one and draws the view
- * at its output's size), so with every effect off and r_metalfx asking
- * for none, none is made, on any device.
+ * rm_fx_mode_of. rt_effect is 1 when a ray-traced effect is wanted
+ * (rm_rtfx_wanted; TASK113 slice 2): the denoised scaler then runs as
+ * itself, and with none it runs as the temporal one. No scaler is made for
+ * RM_FX_OFF (RM_FX_Begin frees one and draws the view at its output's
+ * size), so with every effect off and r_metalfx asking for none, none is
+ * made, on any device.
  */
-int rm_fx_view_mode(float asked_v, unsigned has);
+int rm_fx_view_mode(float asked_v, unsigned has, int rt_effect);
 
 /* r_metalfx_interp's v: 1 when it is finite and not 0 and has holds the interpolator, else 0 */
 int rm_fx_interp(float v, unsigned has);
@@ -385,6 +387,15 @@ void rmb_fx_set_timing(int on);
 /* the GPU time of the last timed scaler pass in ms, below 0 when none completed */
 double rmb_fx_gpu_ms(void);
 
+/*
+ * TASK113 slice 2: the view's camera for the denoised scaler, set by
+ * RM_GB_Begin each world view: world is the modelview (rm_view_matrix) and
+ * proj the unjittered projection (GL's 16 floats, column-major, clip z in
+ * -1 to 1). The scaler's matrices are made from them (world to view; view to
+ * clip with z in 0 to 1, as the depth attachment holds it).
+ */
+void rmb_fx_set_camera(const float *world, const float *proj);
+
 /* frees every MetalFX object (rmb_encode_release, a mode turned off) */
 void rmb_fx_release(void);
 
@@ -396,6 +407,14 @@ void rmb_fx_release(void);
  * prepared or it could not run: the caller stretches as before.
  */
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame);
+
+/*
+ * TASK113 slice 2: the G-buffer's normal (rgb10a2, 0 to 1 for -1 to 1,
+ * alpha 0 where none was written) and albedo (rgba8) of the view being
+ * ended, read by the denoised scaler only. Set before rmb_fx_upscale; nil
+ * on a path without a G-buffer, where the denoised scaler does not run.
+ */
+void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo);
 #endif
 
 #endif

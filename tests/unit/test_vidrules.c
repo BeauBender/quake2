@@ -195,28 +195,26 @@ TEST(vidrules_metal_frame_generation_is_greyed_whatever_bit_16_says)
 	}
 }
 
-TEST(vidrules_denoiser_is_always_greyed_today)
+TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
 {
 	static const int masks[] = { 1, 3, 7, 15, 31 };
 
-	for (int r = 0; r < NREFS; r++)
-	{
-		for (int m = 0; m < 5; m++)
-		{
-			for (int s = 0; s < 4; s++)
-			{
-				T_EQ_INT(on(VIDITEM_DENOISER, refs[r], masks[m], s), 0);
-			}
-		}
-	}
-
-	/* the reason is the true one: scaler is r_rt_available here */
 	for (int m = 0; m < 5; m++)
 	{
+		const int denoised = (masks[m] & VIDMFX_DENOISED) != 0;
+
+		/* the Metal renderer on a device with ray tracing (scaler is r_rt_available here) and the denoised scaler */
+		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 1), denoised);
+		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1),
+				denoised ? "applies on apply" : "needs the MetalFX denoised scaler");
+
+		/* without ray tracing the reason is the true one, whatever the scaler */
+		T_EQ_INT(on(VIDITEM_DENOISER, "metal", masks[m], 0), 0);
 		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 0), "needs ray tracing");
-		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1), "not built yet");
+
 		for (int r = 1; r < NREFS; r++)
 		{
+			T_EQ_INT(on(VIDITEM_DENOISER, refs[r], masks[m], 1), 0);
 			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 0), "Metal renderer only");
 			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 1), "Metal renderer only");
 		}

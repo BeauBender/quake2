@@ -292,14 +292,19 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 				return (vidrule_t){ 0, "Metal renderer only" };
 			}
 			/* scaler: whether the device traces rays (r_rt_available).
-			   Without it the denoiser has nothing to clean; with it, the
-			   denoiser itself is not built yet (no code creates
-			   r_rt_denoiser), so that is the reason. */
+			   Without it the denoiser has nothing to clean. With it, the
+			   item is on where the device has the MetalFX denoised scaler
+			   (TASK113: r_rt_denoiser 2); elsewhere it is greyed, as the
+			   renderer would read 2 as 1. */
 			if (!scaler)
 			{
 				return (vidrule_t){ 0, "needs ray tracing" };
 			}
-			return (vidrule_t){ 0, "not built yet" };
+			if (!(modemask & VIDMFX_DENOISED))
+			{
+				return (vidrule_t){ 0, "needs the MetalFX denoised scaler" };
+			}
+			return (vidrule_t){ 1, "applies on apply" };
 
 		case VIDITEM_RTW_HITS:
 			if (ref != VIDREF_METAL)
