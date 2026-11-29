@@ -1157,14 +1157,15 @@ What the numbers cannot say:
 - **Rates.** The engine has no replay rate: a replay frame is captured as the demo frame it lies up to. The plans at 60
   and 120 name the same demo frames except one of the moving case of `demo` (98 against 99), so the tables are the
   60 Hz ones, and the 120 Hz moving case of `demo` follows them. Every other cell is identical at the two rates.
-- **Water and sky.** The water region has no pixel in either set (`pixels=0` in every frame of both): no water score
-  exists, and no floor. The sky has pixels in 3 frames of `demo` only. Rows whose cells are all empty are left out.
-- **Still-camera stability** (`imgq`'s `mad` between consecutive frames of one candidate): not measured. The still
-  case is one frame, and the moving case's frames are 14 to 99 demo frames apart (the cap thins 689 and 95 frames to 8),
-  so no two captures are consecutive; a `mad` between them would measure the camera's motion, not the candidate's noise.
+- **Water and sky.** The tables below, from the first run, hold no water row: the region mask took the water from
+  the material view's id 3, which marks only an opaque warped surface, and the game's water is translucent. TASK246
+  slice 1 makes it from the region view (`docs/runbook/TASK246.md`); its run (the water rows below, the floor and the
+  table of options below it) has water in 18 of the 42 frames at 60 Hz: all 17 of the water set's and 1 of `demo`'s
+  (a flash frame). The sky has pixels in 3 frames of `demo` only. Rows whose cells are all empty are left out.
+- **Still-camera stability** (`imgq`'s `mad` between consecutive frames of one candidate): measured by TASK246 slice 1,
+  the table "Still-camera stability and event response (TASK246)" below.
 - **Event response** (the frames until a region's error returns to its level before a muzzle flash or a lightstyle
-  change): not measured. The captured flash frames (8 of 162) lie 23 or more demo frames apart and the lightstyle frames
-  (7) 4 or more, so no run of consecutive frames shows an error returning to its prior level.
+  change): measured by TASK246 slice 1, the same section.
 - **Disocclusion**: not measured, as the slice 3b results state (`r_rt_stats` prints no per-frame rejection count).
 - **The reference** is a running mean, not 64 frames, and C is not identical to it (C's still frame is 0.9956 SSIM)
   because C blends at 0.9.
@@ -1310,42 +1311,64 @@ What the numbers cannot say:
 | whole frame | framediff bad med/max | 0.00187/0.01987 | 0.01312/0.08066 | 0.02139/0.04186 | 0.05342/0.13312 | 0.05408/0.13323 | 0.05960/0.09458 |
 
 **The proposed floor.** As `docs/runbook/TASK110.md` defines it: per region, the 5th percentile (nearest rank) of the SSIM of C's
-frames against the reference, less 0.01. The pool is C's 41 frames at 60 Hz of both sets (a region with no pixel in a
-frame has no SSIM there). Its "worst-region SSIM" is read as each region's own SSIM.
+frames against the reference, less 0.01. The pool is C's 42 frames at 60 Hz of both sets (a region with no pixel in a
+frame has no SSIM there; this is TASK246 slice 1's run, whose water set has a different lightstyle plan from the first
+run's, so the pool is 42, not 41, and the stability runs' frames are left out of it). Its "worst-region SSIM" is read as
+each region's own SSIM. The water row is new; every other row equals the first run's.
 
 | Region | C frames | 5th percentile of C SSIM | Floor (less 0.01) |
 |---|---|---|---|
-| all | 41 | 0.9650 | 0.9550 |
-| textured | 41 | 0.9650 | 0.9550 |
+| all | 42 | 0.9650 | 0.9550 |
+| textured | 42 | 0.9650 | 0.9550 |
 | silhouettes | 25 | 0.9822 | 0.9722 |
-| water | 0 | - | - |
+| water | 18 | 0.9756 | 0.9656 |
 | sky | 3 | 0.9994 | 0.9894 |
 | particles | 15 | 0.9897 | 0.9797 |
-| weapon | 40 | 0.9997 | 0.9897 |
+| weapon | 41 | 0.9997 | 0.9897 |
 
 The owner may change the floor on INFORM12; the tables above hold the numbers to judge another statistic by. C itself
-has no frame below its floor in any region, nearly by construction (the 5th percentile less 0.01).
+has no frame below its floor in any region, nearly by construction (the 5th percentile less 0.01). The water floor
+rests on one frame of `demo` (a flash frame at 0.9756, the pool's lowest) and the 17 of the water set (0.9965 and
+above), so it is the flash frame that sets it: 0.9756 is the pool's 1st of 18 and the 5th percentile is the lowest.
+
+**The water region** (SSIM and PSNR on the luma, median and minimum over the case's frames, at 60 Hz; the region is
+about 35 % of the water set's frames):
+
+| Case | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| demo:flash (1 frame) | SSIM | 0.9756 | 0.9452 | 0.9462 | 0.9137 | 0.8964 | 0.9216 |
+| | PSNR dB | 44.9 | 41.0 | 41.1 | 38.9 | 37.4 | 38.9 |
+| water:still (1 frame) | SSIM | 0.9965 | 0.9850 | 0.9885 | 0.9788 | 0.9729 | 0.9665 |
+| | PSNR dB | 54.5 | 47.3 | 47.9 | 45.0 | 43.4 | 41.1 |
+| water:moving (8 frames) | SSIM med/min | 0.9970/0.9931 | 0.9950/0.9855 | 0.9944/0.9890 | 0.9909/0.9792 | 0.9904/0.9727 | 0.9785/0.9662 |
+| | PSNR dB med/min | 55.5/51.7 | 52.9/47.4 | 52.4/48.4 | 49.9/45.5 | 49.6/43.3 | 44.8/41.0 |
+| water:lightstyle (8 frames) | SSIM med/min | 0.9968/0.9963 | 0.9907/0.9851 | 0.9916/0.9886 | 0.9853/0.9790 | 0.9825/0.9727 | 0.9721/0.9661 |
+| | PSNR dB med/min | 55.1/54.2 | 50.3/47.4 | 50.3/47.4 | 47.8/45.1 | 46.8/43.4 | 42.9/40.7 |
+
+The water set's frames are all above the water floor for every option; the only water frame below it is the `demo`
+flash frame, for E, A, A at 0.5, H and B (1 of 18 frames, 1 of 4 cases). The reference's water is a single frame's
+trace (the water reflections keep no history), so these scores are of one trace against another.
 
 **Which options fall below it.** Frames below the floor and cases whose median SSIM is below it, at 60 Hz, over both
-sets (at 120 Hz the counts are the same but for E's silhouettes, 3 of 25 frames):
+sets (the cell is frames below / frames, then cases below / cases):
 
 | Option | textured | silhouettes | water | sky | particles | weapon |
 |---|---|---|---|---|---|---|
-| C | 0/41 frames, 0/7 cases | 0/25 frames, 0/4 cases | no floor | 0/3 frames, 0/3 cases | 0/15 frames, 0/4 cases | 0/40 frames, 0/7 cases |
-| E | 4/41 frames, 0/7 cases | 2/25 frames, 0/4 cases | no floor | 0/3 frames, 0/3 cases | 1/15 frames, 0/4 cases | 0/40 frames, 0/7 cases |
-| A | 5/41 frames, 0/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
-| A at 0.5 | 17/41 frames, 4/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
-| H | 18/41 frames, 4/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
-| B | 16/41 frames, 2/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 40/40 frames, 7/7 cases |
+| C | 0/42 frames, 0/7 cases | 0/25 frames, 0/4 cases | 0/18 frames, 0/4 cases | 0/3 frames, 0/3 cases | 0/15 frames, 0/4 cases | 0/41 frames, 0/7 cases |
+| E | 4/42 frames, 0/7 cases | 2/25 frames, 0/4 cases | 1/18 frames, 1/4 cases | 0/3 frames, 0/3 cases | 1/15 frames, 0/4 cases | 0/41 frames, 0/7 cases |
+| A | 5/42 frames, 0/7 cases | 25/25 frames, 4/4 cases | 1/18 frames, 1/4 cases | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 40/41 frames, 7/7 cases |
+| A at 0.5 | 17/42 frames, 4/7 cases | 25/25 frames, 4/4 cases | 1/18 frames, 1/4 cases | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 40/41 frames, 7/7 cases |
+| H | 18/42 frames, 4/7 cases | 25/25 frames, 4/4 cases | 1/18 frames, 1/4 cases | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 40/41 frames, 7/7 cases |
+| B | 16/42 frames, 2/7 cases | 25/25 frames, 4/4 cases | 1/18 frames, 1/4 cases | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 41/41 frames, 7/7 cases |
 
-- **E** stays above the floor in the median of every case in every region (0 cases in each), with 4 of 41 textured
+- **E** stays above the floor in the median of every case in every region (0 cases in each), with 4 of 42 textured
   frames, 2 of 25 silhouette frames and 1 of 15 particle frames below it, all in `demo`.
 - **A** is below the floor in the median of silhouettes (4 of 4 cases), particles (4 of 4), the weapon (7 of 7) and
-  the sky (2 of 3), and above it in textured surfaces in the median of every case (5 of 41 frames below).
-- **A at 0.5 and H** are below it in the same regions and also in textured surfaces (4 of 7 cases, 17 and 18 of 41
+  the sky (2 of 3), and above it in textured surfaces in the median of every case (5 of 42 frames below).
+- **A at 0.5 and H** are below it in the same regions and also in textured surfaces (4 of 7 cases, 17 and 18 of 42
   frames). They differ little from each other (textured median 0.9364 and 0.9355 in the moving case): the effect
   scale at 1/2 costs little next to the internal size.
-- **B** is below it in the same regions and in textured surfaces in 2 of 7 cases (16 of 41 frames). It is the worst
+- **B** is below it in the same regions and in textured surfaces in 2 of 7 cases (16 of 42 frames). It is the worst
   option in particles (0.5308 on the still frame, 0.4405 the minimum of the moving case, 0.2819 that of the flash case)
   and in the weapon (0.8962 on the still frame, 0.7000 the minimum of the moving case). Its median whole-frame SSIM is
   above that of A at 0.5 and H in 3 of 7 cases (the still, moving and turn cases of `demo`), and below it in the
@@ -1353,6 +1376,71 @@ sets (at 120 Hz the counts are the same but for E's silhouettes, 3 of 25 frames)
 - No scaler option (A, A at 0.5, H, B) is above the floor in silhouettes, particles or the weapon in any case, so the
   policy's item 2 (an option below the floor in any region of any case is not a default there) applies to each of them
   on this data. This is image quality alone, at one size (640 x 480) and one scene; the cost side is RT10's.
+
+#### Still-camera stability and event response (TASK246)
+
+From TASK246 slice 1's run (`docs/runbook/TASK246.md`), whose plan adds runs of consecutive demo frames (the engine
+captures one frame for each demo frame, 100 ms apart, so the replay rates give the same runs): K = 6. The still case
+is 6 frames from its frame on (`still-run`); one muzzle flash (`demo`) and one lightstyle change (`water`) each have a run
+from the frame before the event to 6 frames after it (8 frames; `demo` has no lightstyle change to run on). The 60 and
+120 Hz plans name the same frames.
+
+**Stability.** `imgq`'s `mad` (the mean absolute luma difference, 0 to 255) between consecutive frames of one option,
+per region (the region's pixels in the earlier frame), the mean over the still runs' pairs of both sets (the number of
+pairs in the reference row's cells), and in brackets the option's mean over the reference's. These frames are 100 ms
+apart in a demo that is not frozen (entities, particles, water and the weapon move), so the reference's own `mad` is
+not 0; the question is whether an option's is larger. A ratio above 1 is more frame-to-frame change than the reference
+(flicker), below 1 less (smoothing or lost detail).
+
+| Option | textured | silhouettes | water | particles | weapon |
+|---|---|---|---|---|---|
+| reference | 4.0216 | 11.2997 | 1.7111 | 20.7667 | 19.6240 |
+| C | 4.0105 (1.00x) | 11.3371 (1.00x) | 1.6075 (0.94x) | 20.8412 (1.00x) | 19.6241 (1.00x) |
+| E | 3.9939 (0.99x) | 11.3340 (1.00x) | 1.5733 (0.92x) | 20.8196 (1.00x) | 19.6240 (1.00x) |
+| A | 3.9052 (0.97x) | 9.5389 (0.84x) | 1.5153 (0.89x) | 18.0826 (0.87x) | 19.1467 (0.98x) |
+| A at 0.5 | 3.8271 (0.95x) | 9.2984 (0.82x) | 1.4763 (0.86x) | 17.9988 (0.87x) | 18.9677 (0.97x) |
+| H | 3.8288 (0.95x) | 9.2668 (0.82x) | 1.5036 (0.88x) | 18.0401 (0.87x) | 18.9696 (0.97x) |
+| B | 3.7860 (0.94x) | 9.0346 (0.80x) | 1.5262 (0.89x) | 16.0958 (0.78x) | 18.2025 (0.93x) |
+
+The sky has no pixel in a still run. No option changes more between consecutive frames than the reference: C and E
+match it (0.99x to 1.00x) except in water (0.92x to 0.94x); the scaler options change less (0.80x to 0.98x), most in
+silhouettes (0.80x to 0.84x) and particles (0.78x to 0.87x). Each set's still run has 5 pairs: textured surfaces and the weapon are scored in both sets (10 pairs), silhouettes and particles in `demo` alone and water in `water` alone (5). So at this sampling no option adds flicker the reference lacks; the figures cannot separate
+noise from content, since the camera's and the entities' real motion is in all of them.
+
+**Event response.** The first number of a cell is the frames after the event until the option's error against the
+reference (the `mad` of its frame against the reference's, in the region) is within 10 % of its level on the frame before the
+event (0 is within 10 % on the event's own frame; ">6" is not within it in the 6 frames after), then the peak of the error
+over the run, as a multiple of the pre-event level. The 10 % is this card's reading of "returns to its level". A region
+with no pixel in the frame before is "-".
+
+`demo`, one muzzle flash (demo frames 19 to 26, the event at 20):
+
+| Option | textured | silhouettes | weapon |
+|---|---|---|---|
+| C | 0 (peak 1.38x) | 0 (peak 1.29x) | 0 (error 0 throughout) |
+| E | 0 (peak 1.00x) | 0 (peak 1.00x) | 0 (error 0 throughout) |
+| A | 0 (peak 1.04x) | 1 (peak 1.45x) | 0 (peak 1.00x) |
+| A at 0.5 | 0 (peak 1.04x) | >6 (peak 1.40x) | 0 (peak 1.00x) |
+| H | 0 (peak 1.04x) | 6 (peak 1.39x) | 0 (peak 1.00x) |
+| B | 2 (peak 1.13x) | 5 (peak 1.61x) | 0 (peak 1.10x) |
+
+`water`, one lightstyle change (demo frames 21 to 28, the event at 22):
+
+| Option | textured | water | weapon |
+|---|---|---|---|
+| C | 0 (peak 1.03x) | 0 (peak 1.03x) | 0 (error 0 throughout) |
+| E | 0 (peak 1.00x) | 0 (peak 1.00x) | 0 (error 0 throughout) |
+| A | 0 (peak 1.06x) | 0 (peak 1.10x) | 2 (peak 1.19x) |
+| A at 0.5 | 0 (peak 1.00x) | 0 (peak 1.00x) | 0 (peak 1.04x) |
+| H | 0 (peak 1.00x) | 0 (peak 1.00x) | 0 (peak 1.04x) |
+| B | 0 (peak 1.01x) | 0 (peak 1.01x) | 0 (peak 1.03x) |
+
+The error of no option rises more than 1.61x over its pre-event level in any region, and in textured surfaces and water
+every option is within 10 % of it on the event frame except B after the flash (2 frames, peak 1.13x). The silhouettes
+(edges) are slower after the flash: A in 1 frame, B in 5, H in 6, A at 0.5 not in 6. The lightstyle change moves the
+error by at most 10 % in the water and textured regions. The `demo` run has no particles or water pixels before the
+event, so those regions have no cell. This is one flash and one lightstyle change at one scene, and the demo's own motion
+is in the error between the event and the frame before it, so the figures are evidence of order, not a measure.
 
 ### The water reflections' measured cost (RT6: TASK58, TASK158, TASK162)
 
