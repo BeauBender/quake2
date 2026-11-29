@@ -562,11 +562,24 @@ the run is the hold's. The files: `scripts/pins/scenarios/iq-*.cfg` (nine scenar
 **The scenarios.** Each is a `.cfg` that `tests/check-cvar-docs.sh` and the scenario checks accept. Each draws the
 player's scene (the view weapon, the entities, the particles and the dynamic lights; `rt-all-*` draw none of them,
 so the particle and weapon regions would be empty) and sets the 2D layer apart (`r_hudscale 0`,
-`scr_centertime 0`, `con_notifytime -1`). The lines that restate a default are left out: a record's command
-line may hold 128 words, and each of these scenarios has 24 `set` lines at most (the most any record holds is
+`scr_centertime 0`, `con_notifytime -1`, `crosshair 0`). The lines that restate a default are left out: a record's command
+line may hold 128 words, and each of these scenarios has 26 `set` lines at most (the most any record holds is
 126 words, `rt-all-h`). The effects are `r_rt_shadows`, `r_rt_ao` (`r_rt_ao_seed 1`), `r_rt_sun` and
 `r_rt_water`, each at 1, and `r_rt_temporal 0.9`, so the candidates run RT7 as a player has it. Every
 candidate and the reference set `metal_stats 1`, so the run records what ran.
+
+**What the first real-data run found (round 3).** Two defects, both settled by data. (1) Every material
+capture held 8 white pixels, `(255,255,255)`, at 320,237-238, 317-318,240, 322-323,240 and 320,242-243 of
+the 640x480 frame: the crosshair plus at the view centre, drawn over the G-buffer view. The scenarios left
+`crosshair` to the config of the run (an archived cvar whose default is 0), so `imgq --matmask` counted
+`unknown=8` and failed closed on every water frame. All nine scenarios now set `crosshair 0` and `s-2d`
+of `tests/check-iqplan.sh` requires it; a record of `iq-mask-mat` on `demo1.dm2` at every frame then holds
+no pixel that is no material id in any of its 689 frames. (2) Every record on `demo1.dm2` at `PINS_EVERY=1`
+was refused by `check_trace_text`: the demo draws its own text in frames 146 to 177, 400 to 436, 513 to
+542 and 604 to 633, and only the every-30th table was declared. The counts are the demo's, not the
+wall clock's: two records gave the same 129-line table, and it agrees with the every-30th table at its
+frames (150: 11 characters, 420, 540 and 630: 7). It is declared in
+`scripts/pins/text/demo1.dm2-every1.txt`; the check is unchanged.
 
 | Scenario | Configuration | `r_metalfx` | `r_metalfx_scale` | Effect scales | Other |
 |---|---|---|---|---|---|
