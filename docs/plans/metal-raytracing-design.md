@@ -1167,6 +1167,9 @@ What the numbers cannot say:
   slice 1 makes it from the region view (`docs/runbook/TASK246.md`); its run (the water rows below, the floor and the
   table of options below it) has water in 18 of the 42 frames at 60 Hz: all 17 of the water set's and 1 of `demo`'s
   (a flash frame). The sky has pixels in 3 frames of `demo` only. Rows whose cells are all empty are left out.
+  The two runs' water sets differ in one place: the lightstyle case has 7 frames in the first run and 8 in the
+  second, because the traced lightstyle events differ between records. So the second run's pools for the whole
+  frame, textured surfaces and the weapon have one frame more (42, 42 and 41) than the per-case tables below add up to.
 - **Still-camera stability** (`imgq`'s `mad` between consecutive frames of one candidate): measured by TASK246 slice 1,
   the table "Still-camera stability and event response (TASK246)" below.
 - **Event response** (the frames until a region's error returns to its level before a muzzle flash or a lightstyle
@@ -1334,7 +1337,7 @@ higher where the extra frame has a pixel in that region.
 
 The owner may change the floor on INFORM12; the tables above hold the numbers to judge another statistic by. C itself
 has no frame below its floor in any region, nearly by construction (the 5th percentile less 0.01). The water floor
-rests on one frame of `demo` (a flash frame at 0.9756, the pool's lowest) and the 17 of the water set (0.9965 and
+rests on one frame of `demo` (a flash frame at 0.9756, the pool's lowest) and the 17 of the water set (0.9931 and
 above), so it is the flash frame that sets it: 0.9756 is the pool's 1st of 18 and the 5th percentile is the lowest.
 
 **The water region** (SSIM and PSNR on the luma, median and minimum over the case's frames, at 60 Hz; the region is
@@ -1408,8 +1411,8 @@ not 0; the question is whether an option's is larger. A ratio above 1 is more fr
 | H | 3.8288 (0.95x) | 9.2668 (0.82x) | 1.5036 (0.88x) | 18.0401 (0.87x) | 18.9696 (0.97x) |
 | B | 3.7860 (0.94x) | 9.0346 (0.80x) | 1.5262 (0.89x) | 16.0958 (0.78x) | 18.2025 (0.93x) |
 
-The sky has no pixel in a still run. No option changes more between consecutive frames than the reference: C and E
-match it (0.99x to 1.00x) except in water (0.92x to 0.94x); the scaler options change less (0.80x to 0.98x), most in
+The sky has no pixel in a still run. No option changes more between consecutive frames than the reference by more than 0.5 %: C and E
+match it (0.99x to 1.00x; C's silhouettes and particles are 1.003x and 1.004x) except in water (0.92x to 0.94x); the scaler options change less (0.80x to 0.98x), most in
 silhouettes (0.80x to 0.84x) and particles (0.78x to 0.87x). Each set's still run has 5 pairs: textured surfaces and the weapon are scored in both sets (10 pairs), silhouettes and particles in `demo` alone and water in `water` alone (5). So at this sampling no option adds flicker the reference lacks; the figures cannot separate
 noise from content, since the camera's and the entities' real motion is in all of them.
 
