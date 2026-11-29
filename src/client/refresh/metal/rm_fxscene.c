@@ -48,6 +48,10 @@ static cvar_t *r_metalfx_scale;
 static cvar_t *r_metalfx_interp;
 static cvar_t *r_metalfx_modes;
 static cvar_t *r_rt_stats_ref;  /* TASK109: the reset line of both histories */
+static cvar_t *r_rt_denoiser;   /* TASK113: the denoiser of the ray-traced effects */
+static int dn_said = -1;        /* the denoiser last said, as 1 + dn (the fallback line), -1 for none */
+static unsigned long dn_views;  /* the views that counted for the denoiser line */
+static int dn_last = -1;        /* the denoiser of the last line, a line whenever it changes */
 
 static unsigned fx_has;         /* RM_FX_HAS bits of the device */
 static unsigned fx_families;
@@ -83,6 +87,7 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx_interp = ri.Cvar_Get("r_metalfx_interp", "0", CVAR_ARCHIVE);
 	r_metalfx_modes = ri.Cvar_Get("r_metalfx_modes", "1", 0);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_denoiser = ri.Cvar_Get("r_rt_denoiser", "1", CVAR_ARCHIVE);
 
 	fx_has = rmb_fx_support();
 	fx_families = caps->families;
@@ -91,6 +96,8 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx_modes->modified = false;
 	RM_FX_Say(rm_fx_support_format(fx_has, line, sizeof(line)), line);
 
+	dn_said = dn_last = -1;
+	dn_views = 0;
 	fx_mode = RM_FX_OFF;
 	fx_interp = 0;
 	fx_view = 0;
@@ -101,6 +108,35 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx->modified = true;
 	r_metalfx_interp->modified = true;
 	RM_FX_Read();
+}
+
+/*
+ * TASK113: the denoiser that runs, r_rt_denoiser read through RM_Effect
+ * (the A/B harness's B side included) as the menu reads it, MetalFX as
+ * bilateral without the denoised scaler, with one line when it is. RM_Effect
+ * overlays r_rt_temporal and r_metalfx with it; no cvar is written.
+ */
+int
+RM_FX_Denoiser(void)
+{
+	const float v = r_rt_denoiser ? RM_Effect(r_rt_denoiser) : 1.0f;
+	const int asked = rm_dn_of(v), dn = rm_dn_run(v, fx_has);
+	char line[256];
+
+	if (asked != dn)
+	{
+		if (dn_said != 1 + asked)
+		{
+			dn_said = 1 + asked;
+			RM_FX_Say(rm_dn_fallback_format(line, sizeof(line)), line);
+		}
+	}
+	else
+	{
+		dn_said = -1;
+	}
+
+	return dn;
 }
 
 void
@@ -270,6 +306,20 @@ RM_FX_End(void)
 	if (rm_fx_reset_says(fx_view, r_rt_stats_ref ? r_rt_stats_ref->value : 0.0f, fx_view ? fx_resets : 0, rtt))
 	{
 		RM_FX_Say(rm_fx_reset_line_format(fx_resets, rtt, line, sizeof(line)), line);
+	}
+
+	/* TASK113, metal_stats: the denoiser that ran, while an effect is wanted, on the scaler's cadence */
+	if (metal_stats && metal_stats->value && rm_rtfx_wanted())
+	{
+		const int dn = RM_FX_Denoiser();
+
+		if ((dn != dn_last) || (metal_stats->value >= 2) || ((dn_views % RM_FX_STATS_EVERY) == 0))
+		{
+			RM_FX_Say(rm_dn_stats_format(dn, fx_view ? fx_mode : RM_FX_OFF, line, sizeof(line)), line);
+		}
+
+		dn_last = dn;
+		dn_views++;
 	}
 
 	if (!fx_view)

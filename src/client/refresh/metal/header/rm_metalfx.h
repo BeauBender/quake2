@@ -283,6 +283,45 @@ int rm_fx_note_format(int note, int mode, const rm_fx_size_t *s, char *buf, size
 int rm_fx_fallback_format(const char *what, int asked, int got, const char *why, char *buf, size_t len);
 
 /*
+ * TASK113: r_rt_denoiser, the denoiser of the ray-traced effects. The
+ * menu reads the value as below 1 off, from 1 bilateral, from 2 MetalFX,
+ * a value that is not finite as 0 (vidrules.c); the renderer reads it the
+ * same way. A mode overlays the effective values of other settings and
+ * writes none (plan call P2): off and MetalFX read r_rt_temporal as 0
+ * (no accumulation, no bilateral pass), MetalFX reads r_metalfx as 3 while
+ * an effect is wanted.
+ */
+#define RM_DN_OFF 0             /* the raw traced terms */
+#define RM_DN_BILATERAL 1       /* RT7's accumulation and 5 x 5 bilateral denoiser (the default) */
+#define RM_DN_METALFX 2         /* the denoised scaler in place of the accumulation, the bilateral pass and the upscale */
+#define RM_DN_MAX 2
+
+/* the denoiser v asks for, as the menu reads it */
+int rm_dn_of(float v);
+
+/* the denoiser that runs: v's, with MetalFX read as bilateral on a device without the denoised scaler (has) */
+int rm_dn_run(float v, unsigned has);
+
+/* r_rt_temporal's effective value under denoiser dn: 0 unless dn is bilateral, else v */
+float rm_dn_temporal(int dn, float v);
+
+/* r_metalfx's effective value under denoiser dn: RM_FX_DENOISED when dn is MetalFX and an effect is wanted, else v */
+float rm_dn_metalfx(int dn, int wanted, float v);
+
+/* "off", "bilateral", "MetalFX"; "unknown" out of range */
+const char *rm_dn_name(int dn);
+
+/* the line when MetalFX reads as bilateral (without a newline); 1 when it fits */
+int rm_dn_fallback_format(char *buf, size_t len);
+
+/*
+ * The metal_stats line naming the denoiser that ran (without a newline):
+ * dn, and for MetalFX the scaler mode the view ran (fx_mode, as
+ * rm_fx_name names it). 1 when it fits.
+ */
+int rm_dn_stats_format(int dn, int fx_mode, char *buf, size_t len);
+
+/*
  * The metal_stats line of a scaled view (without a newline): the mode,
  * the input and output sizes, the reset reasons of this frame and the
  * scaler pass's GPU time (ms, below 0 not measured yet). 1 when it fits.

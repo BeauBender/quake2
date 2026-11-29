@@ -429,6 +429,91 @@ rm_fx_fallback_format(const char *what, int asked, int got, const char *why, cha
 	return ok;
 }
 
+int
+rm_dn_of(float v)
+{
+	if (!isfinite(v) || (v < 1.0f))
+	{
+		return RM_DN_OFF;
+	}
+
+	return (v < 2.0f) ? RM_DN_BILATERAL : RM_DN_METALFX;
+}
+
+int
+rm_dn_run(float v, unsigned has)
+{
+	const int dn = rm_dn_of(v);
+
+	if ((dn == RM_DN_METALFX) && !(has & RM_FX_HAS(RM_FX_DENOISED)))
+	{
+		return RM_DN_BILATERAL;
+	}
+
+	return dn;
+}
+
+float
+rm_dn_temporal(int dn, float v)
+{
+	return (dn == RM_DN_BILATERAL) ? v : 0.0f;
+}
+
+float
+rm_dn_metalfx(int dn, int wanted, float v)
+{
+	return ((dn == RM_DN_METALFX) && wanted) ? (float)RM_FX_DENOISED : v;
+}
+
+const char *
+rm_dn_name(int dn)
+{
+	switch (dn)
+	{
+		case RM_DN_OFF:
+			return "off";
+		case RM_DN_BILATERAL:
+			return "bilateral";
+		case RM_DN_METALFX:
+			return "MetalFX";
+		default:
+			return "unknown";
+	}
+}
+
+int
+rm_dn_fallback_format(char *buf, size_t len)
+{
+	size_t used = 0;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	buf[0] = '\0';
+	return rm_fx_append(buf, len, &used,
+			"ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1 (bilateral)");
+}
+
+int
+rm_dn_stats_format(int dn, int fx_mode, char *buf, size_t len)
+{
+	size_t used = 0;
+	int ok;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	buf[0] = '\0';
+	ok = rm_fx_append(buf, len, &used, "ref_metal: metal_stats: denoiser %s (r_rt_denoiser %d)", rm_dn_name(dn), dn);
+	ok = ok && ((dn != RM_DN_METALFX) || rm_fx_append(buf, len, &used,
+			", in place of the accumulation and the bilateral pass, the scaler runs as %s", rm_fx_name(fx_mode)));
+	return ok;
+}
+
 /* the scaler's reasons, bit k of RM_FX_RESET_* named by entry k */
 static const char *const rm_fx_reasons[] = { "first", "mode", "size", "rect", "cut", "effect" };
 
