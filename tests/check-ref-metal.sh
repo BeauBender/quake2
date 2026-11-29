@@ -5197,9 +5197,10 @@ if ! aofb_back "$rm_dir/rmb_rtao.m"; then
 	bad "rmb_rtao.m does not read the AO's fallbacks with its divisor and traced size"
 else
 	aofb_pins=$((aofb_pins + 1))
-	for m in counts7 word6 div1; do
+	for m in counts8 word6 rej7 div1; do
 		case $m in
-			counts7) sed 's/^#define RMB_RTAO_COUNTS 8 /#define RMB_RTAO_COUNTS 7 /' ;;
+			counts8) sed 's/^#define RMB_RTAO_COUNTS 9 /#define RMB_RTAO_COUNTS 8 /' ;;
+			rej7) sed 's/s->rejected = slot_counted\[k\] ? c\[8\] : 0;/s->rejected = slot_counted[k] ? c[7] : 0;/' ;;
 			word6) sed 's/s->fallbacks = c\[7\];/s->fallbacks = c[6];/' ;;
 			div1) sed 's/slot_div\[slot\] = (view\.div > 1) ? view\.div : 1u;/slot_div[slot] = 1u;/' ;;
 		esac < "$rm_dir/rmb_rtao.m" > "${tmp:?}/aofb.m"

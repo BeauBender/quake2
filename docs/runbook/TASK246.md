@@ -1,10 +1,11 @@
-# The image-quality program's water region, stability and event response (TASK246 slice 1)
+# The image-quality program's water region, stability, event response and disocclusion (TASK246)
 
 TASK246 carries what TASK110's runs could not measure (the plan is in
 [TASK110](TASK110.md), "Slice 3b" and "Slice 4: results"; the scores are in
-[`docs/plans/metal-raytracing-design.md`](../plans/metal-raytracing-design.md), section 2). This slice is the card's
-parts 2 and 3: the water region, and still-camera stability with event response. The disocclusion count, which changes
-the renderer, is slice 2 and is not touched here.
+[`docs/plans/metal-raytracing-design.md`](../plans/metal-raytracing-design.md), section 2). Slice 1 is the card's
+parts 2 and 3: the water region, and still-camera stability with event response. Slice 2 is part 1, the disocclusion
+case from a per-frame RT7 rejection count, which changes the renderer (a side channel that writes no pixel); its
+sections are at the end.
 
 ## The water region: the diagnosis
 
@@ -79,3 +80,66 @@ lightstyle plan differs from slice 4's (the probe's trace is not identical betwe
 
 **Checks run on this slice:** `tests/check-iqplan.sh`, `tests/check-doc-links.sh`, `tests/check-runbook-headings.sh` and
 `tests/check-runbook-index.sh`. The full gate, `scripts/test.sh`, is the parent's to run.
+
+## Slice 2: the count
+
+The disocclusion case is the frames whose RT7 rejection share is above 10 % ([TASK110](TASK110.md), slice 2's rule).
+`r_rt_stats 2` now prints that share, counted on the GPU:
+
+- **Where.** In each pass that keeps an RT7 history, beside the reject rule's call: the shadows' `rm_rts_temporal` and
+  `rm_rts_temporal_lo` (`rm_rtshadow.metal`), the AO's `rm_rtao_temporal` (`rm_rtao.metal`) and RT-primary's world
+  light, `rm_rtp_temporal` (`rm_rtptemporal.metal`): a pixel whose `mtl_rtt_reject` or `mtl_rtp_reject` reason is not 0
+  is counted, one atomic per SIMD group, into a word after the pass's other counts (`RMB_RTS_COUNTS` 6,
+  `RMB_RTAO_COUNTS` 9, `RMB_RTDIR_COUNTS` 18). RT-primary's model pass already counts the model pixels that kept their
+  history, so its rejected pixels are the accumulated model pixels less those, and it adds no GPU work. The sun keeps a
+  history too but is not counted (the card names the shadows, the AO and RT-primary); the water reflections keep none.
+- **Only at `r_rt_stats 2`.** `rm_rtt_count` is 1 for a finite value of 2 or more; each world view sets the back end's
+  switch from it (`RM_RTT_BeginView`, `rmb_rtt_set_count`), and each pass binds it to its kernel as a constant (buffer
+  11 of the AO's, 14 of the shadows', 3 of RT-primary's, beside its counts at 6, 6 and 2). Below 2 the kernels take the
+  branch that adds nothing, and no slot reads a count.
+- **Read back** as `rm_rtao_stats_t` reads its counters: per frame-in-flight slot, zeroed when the frame is encoded,
+  read once its command buffer completed, with the slot's flag that the view was counted.
+- **The line.** The field is the line's last, after every other field (and after `, traced at WxH, F upsample
+  fallbacks` below a scale of 1), so a parser of the old fields still reads them: `, rejected N of M (S %)`, N the
+  pixels rejected, M those the accumulation judged (the pass's pixels, its traced size below a scale of 1, the world
+  pixels for `rt direct temporal`, the model pixels for `rt models`), S N's share of M to three places, none when M
+  is 0. A view that accumulated nothing prints no field. `doc/040_cvarlist.md` documents it under `r_rt_stats`.
+- **No pixel changes.** The count is a side channel: no output texture is written differently. The hold below holds
+  every default pin and every RT-primary pin byte-identical to main's.
+- **The parsers.** `scripts/bench/adapters/quake2.sh` counted the shadows' and the AO's lines by their exact number of
+  fields, so a line with the new field would have lost its time; it now takes the field (`fits`), and
+  `tests/check-bench-quake2.sh` holds it with the synthetic log's lines and one mutant more.
+- **Host tests** (`tests/metal/`, built by `tests/check-ref-metal.sh`): `rm_rtao_test.c`, `rm_rtshadow_test.c`,
+  `rm_rtdir_test.c` (the `rt direct temporal` line, now `rm_rtdir_temporal_format`) and `rm_rtmodel_test.c` hold the
+  format, a zero count, a share of exactly 10 % (`10.000 %`) and one above it, no share when nothing was judged, the
+  field after the traced size, no field when not counted, and a suffix that does not fit refusing the line;
+  `rm_rttemporal_test.c` holds `rm_rtt_count` (0, 1, 1.99, a negative, NaN and infinity count nothing; 2 and 3 count).
+
+## Slice 2: the case
+
+`scripts/pins/iqplan.sh disocclusion <rate> <effect> [<step-ms>]` names the case from the reference's log, after
+iqcases's lines on its stdin:
+
+- **The rule's one place.** The 10 % is `IQC_DISOCC_PCT` in `tests/refrecord/iqcases.c`, which prints it on its
+  thresholds line (`disocclusion-reject-pct=10`); the planner reads it from there and refuses input without it. A frame
+  is in the case when M > 0 and N x 100 > M x 10: exactly 10 % is not above it.
+- **The frame.** A pass line names the renderer's frame. The reference (`iq-ref`, now with `r_rt_stats 2`; `metal_stats 1`
+  as before) prints a `metal_stats` line at each capture, with the frames the renderer had ended (N) and its readbacks
+  (K): the K-th readback is captured frame K - 1, which is demo frame K - 1 at `PINS_EVERY=1`, drawn as renderer
+  frame N + 1. A line repeated for one K (the summary at the shutdown) names the first. A pass line of a frame with no
+  capture is counted but not mapped.
+- **The plan.** It prints the case as iqcases prints one, at the rate, `iqcases rate=R case=disocclusion count=A
+  frames=<replay frames>` (demo frame i as replay frame floor(i x R x step / 1000), refused where that does not map
+  back to i), and `scripts/pins/iqplan.sh frames` plans, caps (`IQ_CAP`) and dedupes it like every other case.
+- **The driver.** `scripts/iqdrive.sh` now records the reference first, with every frame captured, writes its
+  `r_rt_stats` and `metal_stats` lines to `logs/ref-<set>-stats.log`, asks the planner for the case at 60 and 120 in
+  the effect the set's probe scenario traces (`rt-shadows`: the shadows, on `demo`; `rt-water`: the water reflections,
+  on `water`) and appends it to the frames plan; the reference's planned frames are kept from that record. The case is
+  captured and scored like the others. `disocclusion.txt` holds, per set, the planner's lines at both rates and, for
+  comparison only, the AO's and the shadows' at 60.
+- **The check.** `tests/check-iqplan.sh` holds the planner with 11 more cases (60 in all) and 15 more mutants (71 in
+  all), each refused by its own case: `dis-above`, `dis-map`, `dis-index`, `dis-first`, `dis-unmapped` and `dis-zero`
+  (`d-60`), `dis-rate` (`d-120`), `dis-pct` (`d-pct`), `dis-effect` (`d-effect`), `dis-empty` (`d-none`), and
+  `dis-refuse-pct`, `dis-rate-refuse`, `dis-effect-refuse`, `dis-step-refuse` and `dis-fold` (the refusal cases); case
+  `d-plan` holds the case through `frames` with a cap of 2, and `s-ref` that the reference sets `r_rt_stats 2` and
+  `metal_stats 1`.
