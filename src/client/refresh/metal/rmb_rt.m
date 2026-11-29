@@ -47,6 +47,7 @@
 #include <string.h>
 
 #include "header/rm_rt.h"
+#include "header/rmb_internal.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"
 #include "common/mtl_rtao_math.h"
@@ -62,17 +63,6 @@ extern id<MTLDevice> rmb_device;
 extern id<MTLCommandQueue> rmb_queue;
 extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
-void rmb_watch(id<MTLCommandBuffer> cmd);
-int rmb_commit_wait(id<MTLCommandBuffer> cmd);
-
-/* rmb_resource.m */
-void rmb_upload_flush(void);
-id<MTLBuffer> rmb_static_buffer(int bid);
-id<MTLLibrary> rmb_library(void);
-
-/* rmb_encode.m */
-id<MTLCommandBuffer> rmb_frame_compute(unsigned long *frame);
-void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 
 #define RMB_RT_MAX_MAP (1 + 1024)      /* the world and MAX_MAP_MODELS inline models */
 #define RMB_RT_MAX_MODELS 512          /* MAX_MOD_KNOWN */
@@ -479,7 +469,7 @@ rmb_rt_build_map(int vbuf, int ibuf, const rmb_rt_range_t *ranges, int nranges, 
 		map_water += (mat[t] == RM_RT_MAT_WATER) ? 1 : 0;
 	}
 
-	/* TASK158: the water triangles' ids, which the reflections' candidates raster draws; none, no raster */
+	/* TASK158: the water triangles' ids, which the water's marks (TASK162, rmb_rtw_mark) draw; none, no marks */
 	if (map_water && (ntris_all <= 0xffffffffUL))
 	{
 		uint32_t *ids = malloc(map_water * sizeof(uint32_t));
@@ -1206,6 +1196,33 @@ rmb_rt_bind_scene(id<MTLComputeCommandEncoder> ce, unsigned long fno, int ias_at
 }
 
 int
+rmb_rt_bind_scene_fragment(id<MTLRenderCommandEncoder> enc, unsigned long fno, int ias_at, int base_at, int trans_at,
+		int ntris_at)
+{
+	uint32_t nt;
+
+	if (!enc || !rt_open || !scene_ok || (scene_frame != fno) || !ias || !scene_base || !scene_structs.count)
+	{
+		return 0;
+	}
+
+	/* as rmb_rt_bind_scene, for a fragment function: the structures it reads through the instance one marked used there */
+	[enc setFragmentAccelerationStructure:ias atBufferIndex:(NSUInteger)ias_at];
+
+	for (id<MTLAccelerationStructure> as in scene_structs)
+	{
+		[enc useResource:as usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+	}
+
+	[enc setFragmentBuffer:scene_base offset:scene_base_ofs atIndex:(NSUInteger)base_at];
+	nt = map_trans ? (uint32_t)map_ntris : 0;
+	[enc setFragmentBuffer:(map_trans ? map_trans : scene_base) offset:(map_trans ? 0 : scene_base_ofs)
+			atIndex:(NSUInteger)trans_at];
+	[enc setFragmentBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)ntris_at];
+	return 1;
+}
+
+int
 rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
 {
 	uint32_t nt;
@@ -1218,6 +1235,23 @@ rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
 	nt = (uint32_t)map_ntris;
 	[ce setBuffer:map_mat offset:0 atIndex:(NSUInteger)mat_at];
 	[ce setBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)n_at];
+	return 1;
+}
+
+int
+rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int n_at)
+{
+	uint32_t nt;
+
+	if (!enc || !rt_open || !map_mat || !map_ntris || (map_ntris > 0xffffffffUL))
+	{
+		return 0;
+	}
+
+	/* as rmb_rt_bind_materials, for a fragment function (the AO's render-stage resolve, TASK61 slice 2) */
+	nt = (uint32_t)map_ntris;
+	[enc setFragmentBuffer:map_mat offset:0 atIndex:(NSUInteger)mat_at];
+	[enc setFragmentBytes:&nt length:sizeof(nt) atIndex:(NSUInteger)n_at];
 	return 1;
 }
 
@@ -1236,7 +1270,8 @@ rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, i
 	g[0] = (uint32_t)(vb.length / RM_WVERT_STRIDE);
 	g[1] = (uint32_t)(ib.length / 12);
 	g[2] = RM_WVERT_STRIDE / 16;
-	g[3] = 0;
+	/* FIX92: the world's instance's first word (rmb_rt_frame's ibase), which no inline model's has: mtl_rtw_brush */
+	g[3] = (map_as[0] && (map_first[0] < 0xffffffffUL)) ? (uint32_t)map_first[0] : 0xffffffffu;
 	[ce setBuffer:vb offset:0 atIndex:(NSUInteger)vert_at];
 	[ce setBuffer:ib offset:0 atIndex:(NSUInteger)idx_at];
 	[ce setBytes:g length:sizeof(g) atIndex:(NSUInteger)geom_at];
@@ -1250,8 +1285,8 @@ rmb_rt_map_water(void)
 }
 
 /*
- * TASK158: the water triangles for a raster of them (rmb_rtwater.m's
- * candidates pass): their ids, the world's index and vertex buffers and
+ * TASK158: the water triangles for a draw of them (rmb_rtwater.m's
+ * marks, TASK162, in the G-buffer raster): their ids, the world's index and vertex buffers and
  * the counts rmb_rt_bind_geometry gives, as vertex buffers. The number of
  * triangles to draw, 0 when the map has none or its buffers are gone.
  */

@@ -50,6 +50,7 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 
 int r_framecount;     /* used for dlight push checking */
 int r_visframecount;  /* bumped when going to a new PVS */
@@ -583,6 +584,13 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 		d.tex = image->texnum;
 		d.smp = image->sampler;
 		rm_trans_color(rm_inverse_intensity_value, rm_trans_alpha(s->texinfo->flags), d.color);
+
+		/* TASK110 slice 3a: in the region view each surface is its own draw, marked water when it is warped */
+		if (RM_GB_RegionView())
+		{
+			RM_DynFlush();
+			rmb_gbuf_set_forward(rm_gb_fwd_surface((s->flags & SURF_DRAWTURB) != 0));
+		}
 
 		RM_DynState(&d);
 		RM_DynSurface();

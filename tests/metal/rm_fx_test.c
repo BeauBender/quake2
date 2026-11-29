@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../../src/client/refresh/metal/header/rm_metalfx.h"
+#include "../../src/client/refresh/metal/header/rm_rttemporal.h"   /* RT7's reasons, for the reset line (TASK109) */
 
 static int checks, failures;
 
@@ -51,6 +52,43 @@ test_mode_of(void)
 	CHECK(rm_fx_mode_of(NAN) == 0);
 	CHECK(rm_fx_mode_of(INFINITY) == 0);
 	CHECK(rm_fx_mode_of(-INFINITY) == 0);
+}
+
+/*
+ * TASK195: r_metalfx is written back to the supported mode only when the
+ * value read is the user's own (a NaN included); an overlaid value (the
+ * presentation, the tuning harness's B side) is read as got and never
+ * written, and the value kept for the next frame equals the one it will
+ * read, so an overlay is not read again every frame.
+ */
+static void
+test_writeback(void)
+{
+	const unsigned has = RM_FX_HAS(RM_FX_OFF) | RM_FX_HAS(RM_FX_SPATIAL);
+	float read = -1.0f;
+
+	/* NaN on the A side: written back to 0 */
+	CHECK(rm_fx_writeback(NAN, rm_fx_supported(rm_fx_mode_of(NAN), has), 0, &read) == 1);
+	CHECK(read == 0.0f);
+
+	/* an unsupported mode that is the user's own: written back to the best supported */
+	CHECK(rm_fx_writeback(3.0f, rm_fx_supported(3, has), 0, &read) == 1);
+	CHECK(read == (float)RM_FX_SPATIAL);
+	CHECK(rm_fx_same(read, (float)RM_FX_SPATIAL));   /* the cvar now holds got: no re-read */
+
+	/* an unsupported mode that is overlaid: not written, and the next frame's read matches */
+	CHECK(rm_fx_writeback(3.0f, rm_fx_supported(3, has), 1, &read) == 0);
+	CHECK(rm_fx_same(read, 3.0f));
+	CHECK(rm_fx_writeback(NAN, RM_FX_OFF, 1, &read) == 0);
+	CHECK(rm_fx_same(read, NAN));
+
+	/* a supported mode: nothing to write, overlaid or not */
+	CHECK(rm_fx_writeback(1.0f, RM_FX_SPATIAL, 0, &read) == 0 && read == 1.0f);
+	CHECK(rm_fx_writeback(1.0f, RM_FX_SPATIAL, 1, &read) == 0 && read == 1.0f);
+
+	CHECK(rm_fx_same(NAN, NAN));
+	CHECK(!rm_fx_same(NAN, 0.0f) && !rm_fx_same(0.0f, NAN) && !rm_fx_same(1.0f, 2.0f));
+	CHECK(rm_fx_writeback(3.0f, RM_FX_OFF, 0, NULL) == 1);
 }
 
 /* the fallback: the best supported mode at or below the one asked */
@@ -507,7 +545,7 @@ test_step(void)
 	CHECK(st.last.valid == 0 && st.n == 0 && st.drew == 0);
 
 	/* the first view: FIRST, the jitter at index 0, the index 1 after it */
-	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST);
 	rm_fx_jitter(RM_FX_TEMPORAL, 0, &ex, &ey);
 	CHECK(jx == ex && jy == ey && st.n == 1 && st.drew == 1 && st.last.valid == 1);
 	rm_fx_frame_end(&st);
@@ -516,49 +554,198 @@ test_step(void)
 	/* views that keep the history: the index goes on */
 	for (i = 1; i < 5; i++)
 	{
-		CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, RM_FX_CUT_DIST, &jx, &jy) == 0);
+		CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == 0);
 		rm_fx_jitter(RM_FX_TEMPORAL, i, &ex, &ey);
 		CHECK(jx == ex && jy == ey && st.n == i + 1);
 		rm_fx_frame_end(&st);
 	}
 
 	/* a move over 256: CUT, the index starts again */
-	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_CUT);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_CUT);
 	rm_fx_jitter(RM_FX_TEMPORAL, 0, &ex, &ey);
 	CHECK(jx == ex && jy == ey && st.n == 1);
 	rm_fx_frame_end(&st);
-	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 0, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
 	rm_fx_frame_end(&st);
 
 	/* a frame without a scaled view (a cinematic, the console, a mode turned off), then a view: FIRST */
 	rm_fx_frame_end(&st);
 	CHECK(st.last.valid == 0);
-	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST && st.n == 1);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST && st.n == 1);
 	rm_fx_frame_end(&st);
 
 	/* a mode change: MODE */
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &s, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_MODE && st.n == 1);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &s, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_MODE && st.n == 1);
 	CHECK(jx == 0 && jy == 0);
 	rm_fx_frame_end(&st);
 
 	/* the size, then the place of the rectangle */
 	t = s;
 	t.iw = 480;
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_SIZE);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_SIZE);
 	rm_fx_frame_end(&st);
 	t.ox = 64;
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_RECT);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_RECT);
 	rm_fx_frame_end(&st);
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, 0, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
 
 	/* two views in one frame (a second world view) keep it, and the frame ends with one drawn */
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 3);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, 0, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 3);
 	rm_fx_frame_end(&st);
 	CHECK(st.last.valid == 1);
 
 	/* a map load or vid_restart: the state forgotten, FIRST */
 	rm_fx_state_reset(&st);
-	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST && st.n == 1);
+	CHECK(rm_fx_step(&st, RM_FX_SPATIAL, &t, far, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST && st.n == 1);
+}
+
+/*
+ * TASK109: a ray-traced effect turned on under a running scaler resets it
+ * (EFFECT), only from none to on: kept on or turned off resets nothing
+ */
+static void
+test_effect(void)
+{
+	rm_fx_state_t st;
+	rm_fx_last_t last;
+	rm_fx_size_t s = { 320, 240, 640, 480, 0, 0 }, u;
+	const rm_viewport_t vp = { 0, 0, 640, 480, 0, 1 };
+	float org[3] = { 100, 200, 300 }, far[3] = { 100, 200, 300 + 257 }, jx, jy;
+
+	CHECK(RM_FX_RESET_EFFECT == 32 && RM_FX_RESET_ALL == 63);
+
+	/* the rule on its own: no last view, none to on, on to on, on to off, off to off */
+	memset(&last, 0, sizeof(last));
+	CHECK(rm_fx_reset_effect(&last, 1) == 0);
+	rm_fx_keep(&last, RM_FX_TEMPORAL, &s, org);
+	last.rt = 0;
+	CHECK(rm_fx_reset_effect(&last, 1) == RM_FX_RESET_EFFECT);
+	CHECK(rm_fx_reset_effect(&last, 0) == 0);
+	last.rt = 1;
+	CHECK(rm_fx_reset_effect(&last, 1) == 0);
+	CHECK(rm_fx_reset_effect(&last, 0) == 0);
+
+	/* the first view with an effect on is FIRST alone */
+	rm_fx_state_reset(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 1, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST);
+	CHECK(st.last.rt == 1);
+	rm_fx_frame_end(&st);
+
+	/* none, then on: EFFECT, the jitter's index started again */
+	rm_fx_state_reset(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 1, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_EFFECT && st.n == 1);
+	rm_fx_frame_end(&st);
+
+	/* steady on: nothing, over several frames */
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 1, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 2);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 1, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 3);
+	rm_fx_frame_end(&st);
+
+	/* off: nothing (the sizes are the same); then on again: EFFECT */
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == 0 && st.n == 4);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 1, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_EFFECT && st.n == 1);
+	rm_fx_frame_end(&st);
+
+	/* with another event in the same view, both */
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, org, 0, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 1, RM_FX_CUT_DIST, &jx, &jy) ==
+			(RM_FX_RESET_CUT | RM_FX_RESET_EFFECT));
+	rm_fx_frame_end(&st);
+
+	/*
+	 * The player-setup menu's model view (RDF_NOWORLDMODEL) takes the
+	 * forward path and never steps the scaler: a frame with it after the
+	 * world view keeps the history, and the next world view resets nothing
+	 */
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 1, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+	CHECK(st.last.valid == 1 && st.last.rt == 1);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 1, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+
+	/*
+	 * fov 90 to 30: the projection changes, and nothing the step takes (the
+	 * mode, the sizes of the same rectangle, the origin, the effect) does
+	 */
+	CHECK(rm_fx_sizes(&vp, 0.5f, &u) && rm_fx_same_size(&u, &s));
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &u, far, 1, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &u, far, 1, RM_FX_CUT_DIST, &jx, &jy) == 0);
+	rm_fx_frame_end(&st);
+
+	/* a frame with no scaled view, then a view with an effect: FIRST alone, not EFFECT as well */
+	rm_fx_frame_end(&st);
+	CHECK(rm_fx_step(&st, RM_FX_TEMPORAL, &s, far, 1, RM_FX_CUT_DIST, &jx, &jy) == RM_FX_RESET_FIRST);
+}
+
+/* TASK109: the r_rt_stats reset line, whether it prints and its text */
+static void
+test_reset_line(void)
+{
+	char buf[256];
+
+	/* only a scaled world view, under r_rt_stats 1 and above, that resets either history */
+	CHECK(rm_fx_reset_says(1, 1, RM_FX_RESET_EFFECT, 0));
+	CHECK(rm_fx_reset_says(1, 2, 0, RM_RTT_RESET_CUT));
+	CHECK(rm_fx_reset_says(1, 1, RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST));
+	CHECK(!rm_fx_reset_says(1, 1, 0, 0));
+	/* the effect on and the scaler off: no line, whatever RT7 reset */
+	CHECK(!rm_fx_reset_says(0, 1, 0, RM_RTT_RESET_FIRST));
+	CHECK(!rm_fx_reset_says(0, 1, RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST));
+	CHECK(!rm_fx_reset_says(1, 0, RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST));
+	CHECK(!rm_fx_reset_says(1, 0.5f, RM_FX_RESET_FIRST, 0));
+	CHECK(!rm_fx_reset_says(1, -1, RM_FX_RESET_FIRST, 0));
+	CHECK(!rm_fx_reset_says(1, NAN, RM_FX_RESET_FIRST, 0));
+	CHECK(!rm_fx_reset_says(1, INFINITY, RM_FX_RESET_FIRST, 0));
+
+	/* the names, the scaler's first and RT7's second */
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler first, temporal first") == 0);
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_EFFECT, 0, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler effect, temporal none") == 0);
+	CHECK(rm_fx_reset_line_format(0, RM_RTT_RESET_SIZE | RM_RTT_RESET_RECT, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler none, temporal size rect") == 0);
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_CUT | RM_FX_RESET_EFFECT, RM_RTT_RESET_CUT, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler cut effect, temporal cut") == 0);
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_ALL, RM_RTT_RESET_ALL, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler first mode size rect cut effect, "
+			"temporal first size rect cut scale") == 0);
+	/* TASK126 slice 2: an effect's history reset for its own scale */
+	CHECK(rm_fx_reset_line_format(0, RM_RTT_RESET_SCALE, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler none, temporal scale") == 0);
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_MODE | RM_FX_RESET_SIZE | RM_FX_RESET_RECT, 0, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler mode size rect, temporal none") == 0);
+
+	/* bits beyond the known reasons name nothing */
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_SIZE | 0x40u, RM_RTT_RESET_RECT | 0x20u, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler size, temporal rect") == 0);
+	CHECK(rm_fx_reset_line_format(0x40u, 0x20u, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: r_rt_stats: reset: scaler none, temporal none") == 0);
+
+	/* the empty set: nothing to print */
+	buf[0] = 'x';
+	CHECK(rm_fx_reset_line_format(0, 0, buf, sizeof(buf)) == 0 && buf[0] == '\0');
+
+	/* truncation: refused with buf empty; an exact fit leaves no room for the terminator, one byte more fits */
+	{
+		const char *want = "ref_metal: r_rt_stats: reset: scaler first, temporal first";
+
+		CHECK(rm_fx_reset_line_format(RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST, buf, 20) == 0 && buf[0] == '\0');
+		CHECK(rm_fx_reset_line_format(RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST, buf, strlen(want)) == 0 &&
+				buf[0] == '\0');
+		CHECK(rm_fx_reset_line_format(RM_FX_RESET_FIRST, RM_RTT_RESET_FIRST, buf, strlen(want) + 1) &&
+				strcmp(buf, want) == 0);
+	}
+	CHECK(rm_fx_reset_line_format(RM_FX_RESET_FIRST, 0, buf, 0) == 0);
 }
 
 /* the refusal memo: the same mode and sizes are not tried again, another mode or size is */
@@ -614,7 +801,7 @@ test_format(void)
 			"reset none, scaler not timed") == 0);
 	CHECK(rm_fx_stats_format(2, &s, RM_FX_RESET_ALL, 2, buf, sizeof(buf)));
 	CHECK(strcmp(buf, "ref_metal: metal_stats: metalfx temporal: input 320x240, output 640x480 at 64,48, "
-			"reset first mode size rect cut, scaler 2.000 ms") == 0);
+			"reset first mode size rect cut effect, scaler 2.000 ms") == 0);
 	CHECK(rm_fx_stats_format(2, &s, 0, 0, buf, sizeof(buf)) && strstr(buf, ", scaler 0.000 ms"));
 		CHECK(rm_fx_stats_format(2, &s, 0, 1, buf, 30) == 0 && buf[0] == '\0');
 	/* an exact fit leaves no room for the terminator: refused; one byte more fits */
@@ -650,10 +837,73 @@ test_format(void)
 	buf[0] = 'x';
 	CHECK(rm_fx_note_format(RM_FX_NOTE_NONE, 1, &s, buf, sizeof(buf)) == 0 && buf[0] == '\0');
 	buf[0] = 'x';
-	CHECK(rm_fx_note_format(3, 1, &s, buf, sizeof(buf)) == 0 && buf[0] == '\0');
+	CHECK(rm_fx_note_format(9, 1, &s, buf, sizeof(buf)) == 0 && buf[0] == '\0');
+	/* TASK196 HD4: a scaler the GPU will not make in r_hdr's float16 colour */
+	CHECK(rm_fx_note_format(RM_FX_NOTE_HDR, 2, &s, buf, sizeof(buf)));
+	CHECK(strcmp(buf, "ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made in float16 "
+			"colour; it is off under r_hdr 1 and the view is stretched") == 0);
 	CHECK(rm_fx_note_format(RM_FX_NOTE_UNMADE, 1, &s, buf, 20) == 0 && buf[0] == '\0');
 	CHECK(rm_fx_note_format(RM_FX_NOTE_UNMADE, 1, &s, buf, 0) == 0);
 	CHECK(rm_fx_support_format(0, buf, 0) == 0);
+}
+
+/* TASK113: r_rt_denoiser's reading, its fallback and the overlays a mode makes */
+static void
+test_denoiser(void)
+{
+	char buf[256];
+
+	/* the menu's reading: below 1 off, from 1 bilateral, from 2 MetalFX, not finite 0 */
+	CHECK(rm_dn_of(0) == RM_DN_OFF);
+	CHECK(rm_dn_of(0.99f) == RM_DN_OFF);
+	CHECK(rm_dn_of(-3) == RM_DN_OFF);
+	CHECK(rm_dn_of(1) == RM_DN_BILATERAL);
+	CHECK(rm_dn_of(1.99f) == RM_DN_BILATERAL);
+	CHECK(rm_dn_of(2) == RM_DN_METALFX);
+	CHECK(rm_dn_of(7) == RM_DN_METALFX);
+	CHECK(rm_dn_of(1e30f) == RM_DN_METALFX);
+	CHECK(rm_dn_of(NAN) == RM_DN_OFF);
+	CHECK(rm_dn_of(INFINITY) == RM_DN_OFF);
+	CHECK(rm_dn_of(-INFINITY) == RM_DN_OFF);
+
+	/* MetalFX reads as bilateral where the device lacks the denoised scaler, and only that value */
+	CHECK(rm_dn_run(2, RM_FX_HAS_ALL) == RM_DN_METALFX);
+	CHECK(rm_dn_run(2, RM_FX_HAS(2) | RM_FX_HAS(1)) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(2, 0) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(1, 0) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(0, 0) == RM_DN_OFF);
+	CHECK(rm_dn_run(NAN, RM_FX_HAS_ALL) == RM_DN_OFF);
+
+	/* the overlays: only bilateral accumulates; only MetalFX with an effect wanted reads the scaler as 3 */
+	CHECK(rm_dn_temporal(RM_DN_BILATERAL, 0.9f) == 0.9f);
+	CHECK(rm_dn_temporal(RM_DN_OFF, 0.9f) == 0.0f);
+	CHECK(rm_dn_temporal(RM_DN_METALFX, 0.9f) == 0.0f);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 1, 0.0f) == (float)RM_FX_DENOISED);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 1, 1.0f) == (float)RM_FX_DENOISED);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 0, 1.0f) == 1.0f);
+	CHECK(rm_dn_metalfx(RM_DN_BILATERAL, 1, 2.0f) == 2.0f);
+	CHECK(rm_dn_metalfx(RM_DN_OFF, 1, 0.0f) == 0.0f);
+
+	CHECK(!strcmp(rm_dn_name(RM_DN_OFF), "off"));
+	CHECK(!strcmp(rm_dn_name(RM_DN_BILATERAL), "bilateral"));
+	CHECK(!strcmp(rm_dn_name(RM_DN_METALFX), "MetalFX"));
+	CHECK(!strcmp(rm_dn_name(3), "unknown"));
+	CHECK(!strcmp(rm_dn_name(-1), "unknown"));
+
+	CHECK(rm_dn_fallback_format(buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1 (bilateral)"));
+	CHECK(rm_dn_fallback_format(buf, 10) == 0);
+	CHECK(buf[0] == '\0');
+	CHECK(rm_dn_fallback_format(buf, 0) == 0);
+
+	CHECK(rm_dn_stats_format(RM_DN_BILATERAL, RM_FX_OFF, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser bilateral (r_rt_denoiser 1)"));
+	CHECK(rm_dn_stats_format(RM_DN_OFF, RM_FX_TEMPORAL, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser off (r_rt_denoiser 0)"));
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser MetalFX (r_rt_denoiser 2), in place of the accumulation and the bilateral pass, the scaler runs as temporal"));
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, 20) == 0);
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, 0) == 0);
 }
 
 int
@@ -661,6 +911,7 @@ main(void)
 {
 	test_mode_of();
 	test_supported();
+	test_writeback();
 	test_run();
 	test_interp();
 	test_name();
@@ -674,8 +925,11 @@ main(void)
 	test_ratio_bound();
 	test_same_size();
 	test_step();
+	test_effect();
+	test_reset_line();
 	test_refusal();
 	test_format();
+	test_denoiser();
 
 	printf("rm_fx_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

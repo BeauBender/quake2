@@ -33,61 +33,92 @@
 #     "leaks --atExit", which must report 0 leaks. Without leaks(1) one
 #     line "check-image-decoder: leaks skipped: <reason>".
 #
-# Both runs have a wall bound of IMGDEC_CHECK_SECONDS (default 300). A
-# watchdog kills the run it started once the bound has passed, and the
-# check fails with "<run> outlived its <n> s bound". Under leaks(1) the
-# test also ends itself at the bound (--bound), because a killed leaks(1)
-# leaves the process it runs behind.
+# Before (b) runs, a probe runs "leaks --atExit" on a trivial program
+# with a wall bound of IMGDEC_LEAKS_PROBE_SECONDS (default 20). leaks(1)
+# that cannot inspect a process (Developer Mode off, DevToolsSecurity
+# -enable, and no unlocked session to answer the developer-tools
+# authorization) hangs; the probe then fails the check at once, with one
+# line naming that cause, instead of the leak run waiting out its bound
+# (FIX149).
+#
+# Every run has a wall bound of IMGDEC_CHECK_SECONDS (default 300), kept
+# by the process supervisor (scripts/lib/supervise.sh): at the bound it ends
+# the run's whole group, so the program leaks(1) started and holds stopped
+# goes too, and the check fails with "<run> outlived its <n> s bound". The
+# test ends itself at the bound (--bound) if it is not stopped. A process
+# the supervisor sees leave the group fails the check and is named
+# ("escaped pid"). tests/check-image-decoder-selftest.sh runs this check
+# against stub leaks(1).
 set -eu
 cd "$(dirname "$0")/.."
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/image-decoder.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 
-bound=${IMGDEC_CHECK_SECONDS:-300}
-case $bound in
-	'' | *[!0-9]*)
-		echo "check-image-decoder: IMGDEC_CHECK_SECONDS is not a whole number of seconds"
+# whole <name> <value>: refuses a bound that is not a whole number of
+# seconds, or is 0
+whole()
+{
+	case $2 in
+		'' | *[!0-9]*)
+			echo "check-image-decoder: $1 is not a whole number of seconds"
+			exit 1
+			;;
+	esac
+	if [ "$2" -lt 1 ]; then
+		echo "check-image-decoder: $1 is 0"
 		exit 1
-		;;
-esac
-if [ "$bound" -lt 1 ]; then
-	echo "check-image-decoder: IMGDEC_CHECK_SECONDS is 0"
-	exit 1
-fi
+	fi
+}
+bound=${IMGDEC_CHECK_SECONDS:-300}
+whole IMGDEC_CHECK_SECONDS "$bound"
+probe=${IMGDEC_LEAKS_PROBE_SECONDS:-20}
+whole IMGDEC_LEAKS_PROBE_SECONDS "$probe"
 
-# bounded <command...>: runs the command under a watchdog and returns its
-# status. Once the bound has passed, the watchdog writes ${tmp}/expired
-# and kills the command's PID, and nothing else. The watchdog sleeps in
-# one-second steps, so when it is killed early no sleep outlives it.
+# bounded <seconds> <command...>: runs the command in the foreground under
+# the process supervisor (scripts/lib/supervise.sh, TASK218) with a deadline
+# and returns its status. The supervisor ends the command's whole group at
+# the deadline (TERM, then KILL after 2 s), so a target leaks(1) leaves
+# stopped goes with it. Its status 124 (the deadline) is written to
+# ${tmp}/expired; 126 (a group it could not empty after the KILL, or could
+# not go on watching) fails the check; every process it saw leave the group
+# (an "escaped" event) fails the check and is named, whatever the status
+# (the supervisor reports an escape at the deadline, so the escape and
+# status 124 arrive together). The events go to ${tmp}/events, and are
+# appended to $IMGDEC_SELFTEST_EVENTS when the self-test sets it.
+. scripts/lib/supervise.sh
+sv=$(sv_path) || { echo "check-image-decoder: no process supervisor"; exit 1; }
+# fd 3 is the check's own standard output: bounded is called with its
+# standard output redirected to a file (the probe, the old build, leaks(1)),
+# and its verdict lines must not go there
+exec 3>&1
 bounded()
 {
-	"$@" &
-	run=$!
-	(
-		n=0
-		while [ "$n" -lt "$bound" ]; do
-			sleep 1
-			n=$((n + 1))
-		done
-		if kill -0 "$run" 2>/dev/null; then
-			: > "${tmp:?}/expired"
-			kill "$run" 2>/dev/null
-		fi
-	) < /dev/null > /dev/null 2>&1 &
-	dog=$!
+	limit=$1
+	shift
 	rc=0
-	wait "$run" || rc=$?
-	kill "$dog" 2>/dev/null || :
-	wait "$dog" 2>/dev/null || :
+	"$sv" --timeout "$limit" --grace 2 --name image-decoder --events 9 -- "$@" 9> "${tmp:?}/events" || rc=$?
+	[ -z "${IMGDEC_SELFTEST_EVENTS:-}" ] || cat "${tmp:?}/events" >> "$IMGDEC_SELFTEST_EVENTS"
+	if [ "$rc" -eq 124 ]; then
+		echo "$limit" > "${tmp:?}/expired"
+	fi
+	if grep -q '^escaped pid=' "${tmp:?}/events"; then
+		echo "check-image-decoder: a process left the run's group: escaped pid $(sed -n 's/^escaped pid=//p' "${tmp:?}/events" | tr '\n' ' ' | sed 's/ $//')" >&3
+		[ "$rc" -ne 124 ] || echo "check-image-decoder: the run outlived its $limit s bound and was killed" >&3
+		exit 1
+	fi
+	if [ "$rc" -eq 126 ]; then
+		echo "check-image-decoder: the supervisor could not empty the run's group after its KILL, or could not go on watching it (status 126): the run may still be running" >&3
+		exit 1
+	fi
 	return "$rc"
 }
 
-# expired <run>: fails the check when the watchdog killed the run
+# expired <run>: fails the check when the supervisor stopped the run at its bound
 expired()
 {
 	if [ -e "${tmp:?}/expired" ]; then
-		echo "check-image-decoder: $1 outlived its $bound s bound and was killed"
+		echo "check-image-decoder: $1 outlived its $(cat "${tmp:?}/expired") s bound and was killed"
 		exit 1
 	fi
 }
@@ -126,7 +157,7 @@ if ! $cc $sflags -o "${tmp:?}/skyorder_test" tests/image/skyorder_test.c > "${tm
 	exit 1
 fi
 status=0
-bounded "${tmp:?}/skyorder_test" || status=$?
+bounded "$bound" "${tmp:?}/skyorder_test" || status=$?
 expired "the sky order test"
 if [ "$status" -ne 0 ]; then
 	echo "check-image-decoder: the sky order test failed"
@@ -144,7 +175,7 @@ if ! $cc $sflags -Wno-sign-compare -DYQ2OSTYPE=\"test\" -DYQ2ARCH=\"test\" -I. \
 	exit 1
 fi
 status=0
-bounded "${tmp:?}/skyload_test" || status=$?
+bounded "$bound" "${tmp:?}/skyload_test" || status=$?
 expired "the sky load test"
 if [ "$status" -ne 0 ]; then
 	echo "check-image-decoder: the sky load test failed"
@@ -152,17 +183,44 @@ if [ "$status" -ne 0 ]; then
 fi
 
 status=0
-bounded "${tmp:?}/imgdecode_test" || status=$?
+bounded "$bound" "${tmp:?}/imgdecode_test" || status=$?
 expired "the host test"
 if [ "$status" -ne 0 ]; then
 	echo "check-image-decoder: the host test failed"
 	exit 1
 fi
 
+# the decoder as an SDK before 27.0 builds it, without
+# kCGImageSourceAllowableTypes (FIX138): the type check alone refuses a
+# PNG, JPEG or TGA named as another of the three (IMGDEC_ERR_MISMATCH)
+if [ "$(uname -s)" = Darwin ]; then
+	# shellcheck disable=SC2086 # flags, srcs and libs are word lists
+	if ! $cc $sflags -DIMGDEC_TEST_NO_ALLOWABLE_TYPES -o "${tmp:?}/imgdecode_old" $srcs $libs > "${tmp:?}/cc.out" 2>&1; then
+		cat "${tmp:?}/cc.out"
+		echo "check-image-decoder: the host test without kCGImageSourceAllowableTypes does not build"
+		exit 1
+	fi
+	if nm -u "${tmp:?}/imgdecode_old" | grep -q '_kCGImageSourceAllowableTypes$'; then
+		echo "check-image-decoder: IMGDEC_TEST_NO_ALLOWABLE_TYPES still builds kCGImageSourceAllowableTypes in"
+		exit 1
+	fi
+	status=0
+	bounded "$bound" "${tmp:?}/imgdecode_old" > "${tmp:?}/old.out" 2>&1 || status=$?
+	expired "the host test without kCGImageSourceAllowableTypes"
+	if [ "$status" -ne 0 ]; then
+		cat "${tmp:?}/old.out"
+		echo "check-image-decoder: the host test without kCGImageSourceAllowableTypes failed"
+		exit 1
+	fi
+	sed 's/^imgdecode_test:/imgdecode_test (no kCGImageSourceAllowableTypes):/' "${tmp:?}/old.out" | tail -n 1
+fi
+
 # (b) no leak on any path, refusals included
 if [ "$(uname -s)" != Darwin ]; then
+	[ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ] || { echo "check-image-decoder: CHECK_IMAGE_DECODER_REQUIRE=1 and the leak run cannot run: not Darwin"; exit 1; }
 	echo "check-image-decoder: leaks skipped: not Darwin"
 elif ! command -v leaks >/dev/null 2>&1; then
+	[ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ] || { echo "check-image-decoder: CHECK_IMAGE_DECODER_REQUIRE=1 and the leak run cannot run: no leaks(1)"; exit 1; }
 	echo "check-image-decoder: leaks skipped: no leaks(1)"
 else
 	# shellcheck disable=SC2086 # flags, srcs and libs are word lists
@@ -171,8 +229,21 @@ else
 		echo "check-image-decoder: the leak build does not build"
 		exit 1
 	fi
+	# the probe: leaks(1) on a program that only exits. Only a probe that
+	# outlives its bound fails here; any other failure of leaks(1) shows in
+	# the leak run below, with its output.
+	if ! $cc -o "${tmp:?}/leakprobe" "${tmp:?}/probe.c" > "${tmp:?}/cc.out" 2>&1; then
+		cat "${tmp:?}/cc.out"
+		echo "check-image-decoder: the leaks(1) probe does not build"
+		exit 1
+	fi
+	bounded "$probe" leaks --atExit -- "${tmp:?}/leakprobe" > "${tmp:?}/probe.out" 2>&1 || :
+	if [ -e "${tmp:?}/expired" ]; then
+		echo "check-image-decoder: leaks(1) could not inspect a process within $probe s: it needs Developer Mode (DevToolsSecurity -enable) or an unlocked session that answers the developer-tools authorization"
+		exit 1
+	fi
 	status=0
-	bounded env MallocStackLogging=1 leaks --atExit -- "${tmp:?}/imgdecode_plain" \
+	bounded "$bound" env MallocStackLogging=1 leaks --atExit -- "${tmp:?}/imgdecode_plain" \
 		--bound "$bound" --loop 20 > "${tmp:?}/leaks.out" 2>&1 || status=$?
 	if [ -e "${tmp:?}/expired" ]; then
 		cat "${tmp:?}/leaks.out"

@@ -35,6 +35,8 @@
 #ifndef MTL_RTW_MATH_H
 #define MTL_RTW_MATH_H
 
+#include "mtl_rtt_math.h"   /* FIX219: mtl_rtt_positive, the mark level's alpha test */
+
 #ifndef MTL_RTAO_MASK
 #error "mtl_rtw_math.h needs mtl_rtao_math.h first"
 #endif
@@ -115,11 +117,12 @@ mtl_rtw_inst_mask_ws(unsigned mask, unsigned norefl, unsigned alias)
 #define MTL_RTW_CLASS_WS MTL_RTW_WS   /* the choice was shaded in world space */
 
 /*
- * TASK158: the candidates' raster (rm_fragment_rtw_cand) writes this
- * class byte where a water triangle lies in front of the depth; the
- * compaction lists those pixels (and their neighbours) and the trace
- * writes every listed pixel's class over it. It has no water bit, so a
- * reader that met it would take the pixel as one without water.
+ * TASK158: the class byte its separate candidates' raster wrote where a
+ * water triangle lay in front of the depth, for the compaction to list.
+ * TASK162 marks those pixels in the G-buffer instead (mtl_rtw_marked), so
+ * no pass writes it now; it stays the reference the host test compares
+ * the marks with. It has no water bit, so a reader that met it would take
+ * the pixel as one without water.
  */
 #define MTL_RTW_CLASS_CAND 0x80u
 
@@ -449,8 +452,9 @@ mtl_rtw_choose_ws(int hit, int on_screen, unsigned mat, float off, float dist, i
  * reflection there shows what lies behind it (at 0, none). The step works
  * per face: a face of a model the view does not show at that pixel is
  * passed, so a shown model's unseen far side is passed too. Hidden brush models (doors, plats) are
- * map faces and are shaded. r_rt_water_hits 0 takes the same step
- * (mtl_rtw_ss_next, FIX81).
+ * map faces and are shaded. r_rt_water_hits 0 takes the same step for the
+ * alias models and passes hidden brush models too (mtl_rtw_ss_next, FIX81
+ * and FIX92).
  */
 static inline int
 mtl_rtw_ws_next(int hit, int alias, unsigned from, int layer, int map)
@@ -464,25 +468,48 @@ mtl_rtw_ws_next(int hit, int alias, unsigned from, int layer, int map)
 }
 
 /*
- * FIX81: the reflection ray's step at r_rt_water_hits 0 (rm_rtw_trace),
- * after TASK58's choice from (mtl_rtw_choose) at its layer'th hit: the
- * rule of r_rt_water_hits 1 (mtl_rtw_ws_next), so both settings pass over
- * exactly the same models. Before it every face stopped the ray, so an
- * alias model the picture does not show (behind a wall, in the PVS) ended
- * it with no reflection, and the water showed the model's outline as a
- * hole in front of a wall the picture shows. Now the ray goes on behind
- * such a model and ends where it would end without it: after
- * MTL_RTW_LAYERS of their faces with the map's instances alone
- * (MTL_RTW_MASK_MAP), so in at most MTL_RTW_LAYERS + 1 intersections. Past
- * that bound a model the picture shows behind them is passed too (no
- * reflection at 0, see mtl_rtw_ws_next). A
- * ray whose first hit is anything else is cast once, as before, and a map
- * face the picture does not show (a hidden door too) still gives none.
+ * FIX92: 1 when a face whose instance's first word is b (rmb_rt_frame's
+ * per-instance words: its first triangle of the world's index buffer, ~0
+ * for an alias model) is an inline brush model's (a door, a plat, a lift):
+ * not an alias model's and not the world's, whose first word is world
+ * (rmb_rt_bind_geometry's fourth word, ~0 when the world has no
+ * structure). A Metal intersection gives the instance, not its mask, so
+ * this word, not a mask bit, tells the two apart.
  */
 static inline int
-mtl_rtw_ss_next(int hit, int alias, unsigned from, int layer, int map)
+mtl_rtw_brush(unsigned b, unsigned world)
 {
-	return mtl_rtw_ws_next(hit, alias, from, layer, map);
+	return (b != 0xffffffffu) && (b != world);
+}
+
+/*
+ * FIX81: the reflection ray's step at r_rt_water_hits 0 (rm_rtw_trace),
+ * after TASK58's choice from (mtl_rtw_choose) at its layer'th hit: the
+ * rule of r_rt_water_hits 1 (mtl_rtw_ws_next) for the alias models, so
+ * both settings pass over exactly the same ones. Before it every face
+ * stopped the ray, so an alias model the picture does not show (behind a
+ * wall, in the PVS) ended it with no reflection, and the water showed the
+ * model's outline as a hole in front of a wall the picture shows. Now the
+ * ray goes on behind such a model and ends where it would end without it:
+ * after MTL_RTW_LAYERS of their faces with the map's instances alone
+ * (MTL_RTW_MASK_MAP), so in at most MTL_RTW_LAYERS + 1 intersections. Past
+ * that bound a model the picture shows behind them is passed too (no
+ * reflection at 0, see mtl_rtw_ws_next). A ray whose first hit is anything
+ * else is cast once, as before, and a world face the picture does not
+ * show still gives none.
+ *
+ * FIX92: brush 1 when the face is an inline brush model's (mtl_rtw_brush).
+ * At 0 a brush model the picture does not show (a door, a plat, a lift) is
+ * passed as an alias model is, and counts towards the same MTL_RTW_LAYERS
+ * faces, so the bound stays MTL_RTW_LAYERS + 1 intersections; at 1 it is
+ * shaded where it is instead (mtl_rtw_ws_next is unchanged). The last
+ * cast's mask, the map's, still holds the brush models: past the bound one
+ * the picture shows gives its reflection, a hidden one none.
+ */
+static inline int
+mtl_rtw_ss_next(int hit, int alias, int brush, unsigned from, int layer, int map)
+{
+	return mtl_rtw_ws_next(hit, alias || brush, from, layer, map);
 }
 
 /*
@@ -691,7 +718,8 @@ mtl_rtw_list_pack(unsigned x, unsigned y)
 
 /*
  * 1 when the compaction lists a pixel: opaque water the raster drew
- * (material 3), or the candidates' raster marked it or a pixel next to it
+ * (material 3), or the water's marks (TASK162, mtl_rtw_marked; TASK158's
+ * candidates' raster before) hold it or a pixel next to it
  * (any of the nine, so the eye ray of TASK58 is cast wherever it could
  * meet water: the raster and the ray agree on a pixel's centre but for
  * ties on an edge and the float error)
@@ -700,6 +728,79 @@ static inline int
 mtl_rtw_listed(unsigned mat, unsigned marks)
 {
 	return mtl_rtw_is_water(mat) || (marks != 0u);
+}
+
+/*
+ * TASK162: the water's mark in the G-buffer's normal attachment
+ * (RGB10A2Unorm), in place of TASK158's separate raster. The raster
+ * writes the two alpha bits 1 where the pixel has a normal and 0 where it
+ * has none, and every reader tests a > 0.5. At r_rt_water_hits 1 its last
+ * draw, the map's water triangles in front of its depth
+ * (rm_fragment_rtw_mark), blends that alpha to MTL_RTW_MARK_A +
+ * MTL_RTW_MARK_A x a (mtl_rtw_mark_blend): 1 to 2/3, 0 to 1/3, and a
+ * second layer keeps the level (4/9 stores as 1/3, 5/9 as 2/3). A pixel
+ * is marked at levels 1 and 2 (mtl_rtw_marked); it has a normal above 0.5
+ * at all four, as before. The pixels it marks are the ones the separate
+ * raster marked MTL_RTW_CLASS_CAND.
+ */
+#define MTL_RTW_MARK_A (1.0f / 3.0f)
+
+/*
+ * FIX98: the mark's blend factors, defined once. The pipeline (rmb_rtwater.m,
+ * rmb_rtw_mark_pipe) sets the normal attachment's alpha factors from these
+ * (rmb_rtw_factor maps each to its MTLBlendFactor), and mtl_rtw_mark_blend
+ * evaluates them, so the host test checks what the GPU blends.
+ * tests/check-ref-metal.sh refuses a pipeline that sets a factor itself.
+ */
+enum
+{
+	MTL_RTW_BF_ZERO,
+	MTL_RTW_BF_ONE,
+	MTL_RTW_BF_SRC_ALPHA,
+	MTL_RTW_BF_COUNT
+};
+
+#define MTL_RTW_MARK_SRC_FACTOR MTL_RTW_BF_ONE         /* the source alpha's factor */
+#define MTL_RTW_MARK_DST_FACTOR MTL_RTW_BF_SRC_ALPHA   /* the destination alpha's factor */
+
+/* a factor's value for a source alpha s */
+static inline float
+mtl_rtw_bf_value(int f, float s)
+{
+	return (f == MTL_RTW_BF_ONE) ? 1.0f : ((f == MTL_RTW_BF_SRC_ALPHA) ? s : 0.0f);
+}
+
+/* the mark's blend over a stored alpha a: the source alpha MTL_RTW_MARK_A and the destination a, each times its factor */
+static inline float
+mtl_rtw_mark_blend(float a)
+{
+	return MTL_RTW_MARK_A * mtl_rtw_bf_value(MTL_RTW_MARK_SRC_FACTOR, MTL_RTW_MARK_A)
+			+ a * mtl_rtw_bf_value(MTL_RTW_MARK_DST_FACTOR, MTL_RTW_MARK_A);
+}
+
+/*
+ * the two-bit level the normal attachment stores for alpha a, to the
+ * nearest (0 for NaN). FIX219: a > 0 is an integer test of the pattern
+ * (mtl_rtt_positive), so a NaN is level 0 under the shaders' fast math too.
+ */
+static inline unsigned
+mtl_rtw_alpha_level(float a)
+{
+	if (!mtl_rtt_positive(a))
+	{
+		return 0u;
+	}
+
+	return (unsigned)(mtl_clamp01(a) * 3.0f + 0.5f);
+}
+
+/* 1 when the normal attachment's alpha a, as a read gives it (its level over 3), carries the water's mark */
+static inline int
+mtl_rtw_marked(float a)
+{
+	const unsigned l = mtl_rtw_alpha_level(a);
+
+	return (l == 1u) || (l == 2u);
 }
 
 /* r_rt_water_reflect as the blend takes it: 0 to 1, 0 when not finite */

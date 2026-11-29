@@ -710,8 +710,44 @@ test_encode_png(void)
 					IMGDEC_ResultString(r));
 				CHECK(bw == (int)w && bh == (int)h, "encode %zux%zu kind %d: back as %dx%d",
 					w, h, kind, bw, bh);
-				CHECK(back && bw == (int)w && bh == (int)h && !memcmp(back, rgba, n),
-					"encode %zux%zu kind %d: not the same bytes back", w, h, kind);
+				if (back && bw == (int)w && bh == (int)h)
+				{
+					/* the first pixel that differs, to tell an encode from a decode change */
+					size_t d = 0;
+					int invisible = 1;
+
+					for (k = 3; k < n; k += 4)
+					{
+						if (rgba[k])
+						{
+							invisible = 0;
+						}
+					}
+
+					/* An image whose every pixel has alpha 0 is compared by alpha only:
+					   macOS 26's ImageIO does not keep the colour of a fully transparent
+					   image (it does when any pixel is visible, see the 2x1 control below),
+					   and no renderer draws the colour of such an image except the soft
+					   renderer on a wall texture, which keeps the RGB whatever the alpha
+					   (sw_image.c, R_Convert32To8bit, transparent false): that case needs
+					   a degenerate all-index-255 wall and is cosmetic. Every other image
+					   compares every byte. */
+					while (d < n && (invisible ? (d % 4 != 3 || back[d] == rgba[d])
+						: back[d] == rgba[d]))
+					{
+						d++;
+					}
+					d -= d % 4;
+					CHECK(d >= n, "encode %zux%zu kind %d: not the same bytes back: pixel %zu "
+						"is %u %u %u %u, wrote %u %u %u %u", w, h, kind, d / 4,
+						d < n ? back[d] : 0, d < n ? back[d + 1] : 0, d < n ? back[d + 2] : 0,
+						d < n ? back[d + 3] : 0, d < n ? rgba[d] : 0, d < n ? rgba[d + 1] : 0,
+						d < n ? rgba[d + 2] : 0, d < n ? rgba[d + 3] : 0);
+				}
+				else
+				{
+					CHECK(0, "encode %zux%zu kind %d: not the same bytes back", w, h, kind);
+				}
 			}
 #else
 			CHECK(r == IMGDEC_ERR_UNSUPPORTED, "encode: %s off Apple platforms", IMGDEC_ResultString(r));
@@ -722,6 +758,35 @@ test_encode_png(void)
 			free(rgba);
 		}
 	}
+
+#ifdef __APPLE__
+	/* control for the exemption above: one pixel is visible, so every byte must
+	   come back, the colour under alpha 0 included */
+	{
+		static const unsigned char two[8] = { 19, 37, 34, 0, 200, 100, 50, 255 };
+		unsigned char *png = NULL, *back = NULL;
+		size_t pnglen = 0;
+		int bw = -1, bh = -1;
+
+		if (IMGDEC_EncodePNG(two, 2, 1, &png, &pnglen) == IMGDEC_OK && png)
+		{
+			imgdec_result_t r = IMGDEC_Decode(png, pnglen, "png", &back, &bw, &bh);
+
+			CHECK(r == IMGDEC_OK && bw == 2 && bh == 1, "encode 2x1 mixed: decodes as %s %dx%d",
+				IMGDEC_ResultString(r), bw, bh);
+			CHECK(back && bw == 2 && bh == 1 && !memcmp(back, two, 8), "encode 2x1 mixed: not the same bytes back: "
+				"pixel 0 is %u %u %u %u", back ? back[0] : 0, back ? back[1] : 0,
+				back ? back[2] : 0, back ? back[3] : 0);
+		}
+		else
+		{
+			CHECK(0, "encode 2x1 mixed: no PNG");
+		}
+
+		free(back);
+		free(png);
+	}
+#endif
 
 	/* the decoder's bounds, before anything is made */
 	{
@@ -1170,12 +1235,15 @@ jpeg_scan_data(const buf_t *b, int n)
  * The refusal of a PNG, JPEG or TGA named as another of the three. From
  * the 27.0 SDK and system on, ImageIO is told the one type it may read
  * and refuses the file itself (IMGDEC_ERR_TYPE); before, the type check
- * behind it does (IMGDEC_ERR_MISMATCH).
+ * behind it does (IMGDEC_ERR_MISMATCH). IMGDEC_TEST_NO_ALLOWABLE_TYPES
+ * builds the decoder as an older SDK does, so the type check alone must
+ * refuse the file (FIX138).
  */
 static imgdec_result_t
 other_type_refusal(void)
 {
-#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+#if !defined(IMGDEC_TEST_NO_ALLOWABLE_TYPES) && \
+	defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
 	if (__builtin_available(macOS 27.0, *))
 	{
 		return IMGDEC_ERR_TYPE;

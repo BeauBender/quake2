@@ -31,12 +31,14 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "header/rmb.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
+#include "common/mtl_hdr_math.h"
 
 int
 rm_caps_floor_ok(unsigned families)
@@ -660,6 +662,257 @@ rm_colorspace_mode(float cvar)
 }
 
 int
+rm_hdr_mode(float cvar)
+{
+	return (cvar == 1.0f) ? 1 : 0;
+}
+
+int
+rm_hdr_active(int mode, int retro)
+{
+	return (mode && !retro) ? 1 : 0;
+}
+
+int
+rm_hdr_format(int active)
+{
+	return active ? RM_FMT_RGBA16F : RM_FMT_BGRA8;
+}
+
+int
+rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h)
+{
+	return (fmt == want_fmt) && (w == want_w) && (h == want_h);
+}
+
+int
+rm_hdr_fx_note(int fmt)
+{
+	return (fmt == RM_FMT_RGBA16F) ? 3 : 1;   /* RM_FX_NOTE_HDR, RM_FX_NOTE_UNMADE */
+}
+
+static const char *
+rm_hdr_fmt_name(int fmt, char *tmp, size_t len)
+{
+	if (fmt == RM_FMT_BGRA8)
+	{
+		return "BGRA8Unorm";
+	}
+
+	if (fmt == RM_FMT_RGBA16F)
+	{
+		return "RGBA16Float";
+	}
+
+	snprintf(tmp, len, "pixel format %d", fmt);
+	return tmp;
+}
+
+static void
+rm_hdr_reading(float v, char *buf, size_t len)
+{
+	if (!(v >= 0.0f) || !isfinite(v))
+	{
+		snprintf(buf, len, "unavailable");
+	}
+	else
+	{
+		snprintf(buf, len, "%.2f", (double)v);
+	}
+}
+
+int
+rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len)
+{
+	char tmp[32], a[16], b[16];
+	int n;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	rm_hdr_reading(now, a, sizeof(a));
+	rm_hdr_reading(potential, b, sizeof(b));
+	n = snprintf(buf, len, "ref_metal: hdr: layer %s, colour space %s, extended dynamic range %s; "
+			"headroom %s now, %s potential", rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)),
+			(cs && cs[0]) ? cs : "none", edr ? "on" : "off", a, b);
+
+	if ((n < 0) || ((size_t)n >= len))
+	{
+		buf[0] = '\0';
+		return 0;
+	}
+
+	return 1;
+}
+
+/* snprintf into buf, 1 when it fits; 0 with buf empty when it does not (len 0: nothing written) */
+static int
+rm_hdr_line(char *buf, size_t len, const char *fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	va_start(ap, fmt);
+	n = vsnprintf(buf, len, fmt, ap);
+	va_end(ap);
+
+	if ((n < 0) || ((size_t)n >= len))
+	{
+		buf[0] = '\0';
+		return 0;
+	}
+
+	return 1;
+}
+
+int
+rm_hdr_report(int active, float cvar, float now, float potential, char *buf, size_t len)
+{
+	char a[16], b[16];
+
+	if (!active)
+	{
+		return rm_hdr_line(buf, len, "ref_metal: hdr: off");
+	}
+
+	if (!(now >= 0.0f) || !isfinite(now))
+	{
+		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable");
+	}
+
+	if (!(now > 1.0f))
+	{
+		return rm_hdr_line(buf, len, "ref_metal: hdr: on, shown at SDR: this display reports no extended range");
+	}
+
+	rm_hdr_reading(now, a, sizeof(a));
+	rm_hdr_reading(potential, b, sizeof(b));
+
+	return rm_hdr_line(buf, len, "ref_metal: hdr: on (r_hdr 1), peak %.2f (r_hdr_peak %.2f, display %s now, %s potential)",
+			(double)mtl_hdr_peak(cvar, now), (double)cvar, a, b);
+}
+
+int
+rm_hdr_peak_line(float cvar, float now, char *buf, size_t len)
+{
+	char a[16];
+
+	rm_hdr_reading(now, a, sizeof(a));
+
+	return rm_hdr_line(buf, len, "ref_metal: hdr: peak %.2f in force (r_hdr_peak %.2f, headroom %s)",
+			(double)mtl_hdr_peak(cvar, now), (double)cvar, a);
+}
+
+float
+rm_hdr_half(unsigned short h)
+{
+	const int e = (h >> 10) & 0x1f;
+	const int m = h & 0x3ff;
+	float v;
+
+	if (e == 0)
+	{
+		v = ldexpf((float)m, -24);   /* zero and the subnormals */
+	}
+	else if (e == 31)
+	{
+		v = m ? NAN : INFINITY;
+	}
+	else
+	{
+		v = ldexpf((float)(m | 0x400), e - 25);
+	}
+
+	return (h & 0x8000) ? -v : v;
+}
+
+int
+rm_hdr_probe_format(int fmt, int x, int y, const unsigned char *px, char *buf, size_t len)
+{
+	char tmp[32];
+	float v[4];
+	int i;
+
+	if (fmt == RM_FMT_RGBA16F)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			v[i] = rm_hdr_half((unsigned short)(px[2 * i] | (px[2 * i + 1] << 8)));
+		}
+	}
+	else if (fmt == RM_FMT_BGRA8)
+	{
+		v[0] = px[2] / 255.0f;
+		v[1] = px[1] / 255.0f;
+		v[2] = px[0] / 255.0f;
+		v[3] = px[3] / 255.0f;
+	}
+	else
+	{
+		return rm_hdr_line(buf, len, "ref_metal: hdr: probe (%d, %d) of the drawable, %s: not read", x, y,
+				rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)));
+	}
+
+	return rm_hdr_line(buf, len, "ref_metal: hdr: probe (%d, %d) of the drawable, %s: r %.4f g %.4f b %.4f a %.4f, %s",
+			x, y, rm_hdr_fmt_name(fmt, tmp, sizeof(tmp)), (double)v[0], (double)v[1], (double)v[2], (double)v[3],
+			((v[0] > 1.0f) || (v[1] > 1.0f) || (v[2] > 1.0f)) ? "above SDR white" : "at or below SDR white");
+}
+
+/* one of metal_hdr_probe's coordinates: 1 with v the whole decimal number s held to [0, INT_MAX] */
+static int
+rm_hdr_probe_arg(const char *s, int *v)
+{
+	char *end;
+	long n;
+
+	if (!s || !*s)
+	{
+		return 0;
+	}
+
+	n = strtol(s, &end, 10);   /* out of range: LONG_MIN or LONG_MAX, held below as any other */
+
+	if ((end == s) || (*end != '\0'))
+	{
+		return 0;
+	}
+
+	*v = (n < 0) ? 0 : ((n > INT_MAX) ? INT_MAX : (int)n);
+	return 1;
+}
+
+int
+rm_hdr_probe_cancel(int *wait)
+{
+	int pending = (*wait != 0);
+
+	*wait = 0;
+	return pending;
+}
+
+int
+rm_hdr_probe_args(const char *xs, const char *ys, int *x, int *y)
+{
+	int a, b;
+
+	if (!rm_hdr_probe_arg(xs, &a) || !rm_hdr_probe_arg(ys, &b))
+	{
+		return 0;
+	}
+
+	*x = a;
+	*y = b;
+	return 1;
+}
+
+int
 rm_2d_sharp(float cvar, int smp, int flat_linear)
 {
 	if ((cvar != 1.0f) || !flat_linear)
@@ -1061,72 +1314,6 @@ rm_range_ok(long first, long count, long total)
 }
 
 int
-rm_lump_ok(long fileofs, long filelen, long len)
-{
-	/* the loaders read int and float fields of the records in place: aligned to 4 */
-	return ((fileofs & 3) == 0) && rm_range_ok(fileofs, filelen, len);
-}
-
-int
-rm_face_edges_ok(long firstedge, long numedges, long numsurfedges)
-{
-	return (numedges >= 3) && rm_range_ok(firstedge, numedges, numsurfedges);
-}
-
-int
-rm_surfedge_ok(long e, long numedges)
-{
-	return (e < numedges) && (e > -numedges);
-}
-
-/* Mod_LoadTexinfo's next: a positive nexttexinfo names a texinfo, anything else ends the chain (-1) */
-static long
-rm_texinfo_next(const int *next, long i)
-{
-	return next[i] > 0 ? next[i] : -1;
-}
-
-int
-rm_texinfo_chains_ok(const int *next, long count)
-{
-	long i, step, steps;
-
-	if (count < 0)
-	{
-		return 0;
-	}
-
-	for (i = 0; i < count; i++)
-	{
-		if (next[i] >= count)
-		{
-			return 0;
-		}
-	}
-
-	/* Mod_LoadTexinfo's count loop: from each texinfo until the chain ends or comes back */
-	for (i = 0; i < count; i++)
-	{
-		for (step = rm_texinfo_next(next, i), steps = 0; (step != -1) && (step != i);
-			step = rm_texinfo_next(next, step))
-		{
-			if (++steps > count)
-			{
-				return 0;
-			}
-		}
-	}
-
-	return 1;
-}
-
-int
-rm_vis_header_ok(long numclusters, long len)
-{
-	return (len >= 4) && (numclusters >= 0) && (numclusters <= RM_MAX_MAP_LEAFS) && (numclusters <= (len - 4) / 8);
-}
-
-int
 rm_leaf_ok(long cluster, long area, long numclusters, int has_vis)
 {
 	if ((area < 0) || (area >= RM_MAX_MAP_AREAS))
@@ -1141,73 +1328,6 @@ int
 rm_leaf_contents_ok(long contents)
 {
 	return contents != -1;   /* CONTENTS_NODE */
-}
-
-int
-rm_world_head_ok(long numnodes, long nummodels, long headnode)
-{
-	return (numnodes >= 1) && (nummodels >= 1) && (headnode >= 0) && (headnode < numnodes);
-}
-
-int
-rm_node_tree_ok(const int *children, long numnodes, long numleafs, unsigned char *seen)
-{
-	long i;
-
-	if ((numnodes < 1) || (numleafs < 0))
-	{
-		return 0;
-	}
-
-	memset(seen, 0, (size_t)numnodes);
-
-	for (i = 0; i < 2 * numnodes; i++)
-	{
-		long c = children[i];
-
-		if (c < 0)
-		{
-			/* a leaf, -1 - c; a leaf may have more than one parent (the last one is kept) */
-			if (-1 - c >= numleafs)
-			{
-				return 0;
-			}
-
-			continue;
-		}
-
-		/* node 0 is the root; any other node has one parent at most */
-		if ((c == 0) || (c >= numnodes) || seen[c])
-		{
-			return 0;
-		}
-
-		seen[c] = 1;
-	}
-
-	return 1;
-}
-
-int
-rm_mark_once(unsigned char *owner, long total, long first, long count)
-{
-	long i;
-
-	if (!rm_range_ok(first, count, total))
-	{
-		return 0;
-	}
-
-	for (i = first; i < first + count; i++)
-	{
-		if (owner[i])
-		{
-			return 0;
-		}
-	}
-
-	memset(owner + first, 1, (size_t)count);
-	return 1;
 }
 
 rm_slot_t

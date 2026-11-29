@@ -39,7 +39,12 @@
 #include "../input/header/gyro.h"
 #include "../input/header/touch.h"
 #include "../sound/header/local.h"
+#include "../header/upscale.h"
+#include "../header/upscale_metalfx.h"
+#include "../header/upscale_vt.h"
 #include "header/qmenu.h"
+#include "header/optsearch.h"
+#include "header/vidrules.h"
 
 /* Number of the frames of the spinning quake logo */
 #define NUM_CURSOR_FRAMES 15
@@ -870,7 +875,7 @@ M_UnbindCommand(char *command, int scope)
 
 		if (!strcmp(b, command))
 		{
-			Key_SetBinding(j, "");
+			Key_ClearForPlayer(j);
 		}
 	}
 }
@@ -2381,6 +2386,7 @@ static menulist_s s_options_oggshuffle_box;
 static menuslider_s s_options_oggvolume_slider;
 static menulist_s s_options_oggenable_box;
 static menulist_s s_options_console_action;
+static menuaction_s s_options_upscale_action;
 
 static void
 CrosshairFunc(void *unused)
@@ -2566,6 +2572,191 @@ ConsoleFunc(void *unused)
 	}
 }
 
+/*
+ * UPSCALE TEXTURES MENU (TASK124): upscale_textures from the menu. The
+ * factor, whether files already there are written again, and one item
+ * per backend, which runs the command in the console. A backend that
+ * is not available here is shown greyed with its reason, never hidden.
+ * Opening the page makes no Metal or MetalFX object (decision 0012): it
+ * asks CL_UpscaleMetalFXAvailable, and a run finds the rest out itself.
+ * The vt item (TASK167) likewise asks CL_UpscaleVTAvailable, at the
+ * selected factor, and CL_UpscaleVTFetchState, each frame; neither makes
+ * a VideoToolbox object. A press of the item, which stuffed text cannot
+ * make, is the one thing that starts the model's download (decision
+ * 0013): it runs on its own while the item shows that it is fetching.
+ */
+static menuframework_s s_upscale_menu;
+static menulist_s s_upscale_factor_list;
+static menulist_s s_upscale_force_box;
+static menuaction_s s_upscale_scale2x_action;
+static menuaction_s s_upscale_metalfx_action;
+static char s_upscale_metalfx_reason[160];
+static menuaction_s s_upscale_vt_action;
+static char s_upscale_vt_reason[192];
+
+static void
+UpscaleRun(upscale_backend_t backend)
+{
+	char cmd[64];
+
+	Com_sprintf(cmd, sizeof(cmd), "upscale_textures %d %s%s\n",
+		s_upscale_factor_list.curvalue ? 4 : 2,
+		CL_UpscaleBackendName(backend),
+		s_upscale_force_box.curvalue ? " force" : "");
+
+	/* the console shows the run's lines */
+	ConsoleFunc(NULL);
+	Cbuf_AddText(cmd);
+}
+
+static void
+UpscaleScale2xFunc(void *unused)
+{
+	UpscaleRun(UPSCALE_SCALE2X);
+}
+
+static void
+UpscaleMetalFXFunc(void *unused)
+{
+	UpscaleRun(UPSCALE_METALFX);
+}
+
+/* the vt item, greyed by the selected factor and while the model downloads */
+static void
+UpscaleVTUpdate(void)
+{
+	char why[160], fetchwhy[160];
+	const int factor = s_upscale_factor_list.curvalue ? 4 : 2;
+	const int available = CL_UpscaleVTAvailable(factor, why, sizeof(why));
+	const upscale_vt_fetch_t fetch = CL_UpscaleVTFetchState(fetchwhy, sizeof(fetchwhy));
+
+	if (CL_UpscaleVTItem(available, why, fetch, fetchwhy, s_upscale_vt_reason,
+		sizeof(s_upscale_vt_reason)))
+	{
+		s_upscale_vt_action.generic.flags &= ~QMF_GRAYED;
+	}
+	else
+	{
+		s_upscale_vt_action.generic.flags |= QMF_GRAYED;
+	}
+
+	s_upscale_vt_action.generic.statusbar = s_upscale_vt_reason;
+}
+
+static void
+UpscaleVTFunc(void *unused)
+{
+	const int factor = s_upscale_factor_list.curvalue ? 4 : 2;
+	upscale_vt_facts_t facts;
+	char reason[192];
+
+	/* the model is missing: this press, and nothing else, has it fetched */
+	CL_UpscaleVTFacts(factor, &facts);
+
+	if (CL_UpscaleVTState(&facts, factor, reason, sizeof(reason)) == UPSCALE_VT_FETCH)
+	{
+		Com_Printf("%s", UPSCALE_SAY_VT_FETCH);
+
+		if (!CL_UpscaleVTFetchStart(factor, reason, sizeof(reason)))
+		{
+			Com_Printf("upscale_textures: vt: %s\n", reason);
+		}
+
+		UpscaleVTUpdate();
+		return;
+	}
+
+	UpscaleRun(UPSCALE_VT);
+}
+
+static void
+Upscale_MenuDraw(menuframework_s *m)
+{
+	UpscaleVTUpdate();
+	Default_MenuDraw(m);
+}
+
+static void
+Upscale_MenuInit(void)
+{
+	static const char *factor_names[] = { "2x", "4x", NULL };
+	static const char *again_names[] = { "no", "yes", NULL };
+	char reason[128];
+	int y = 0;
+
+	s_upscale_menu.x = viddef.width / 2;
+	s_upscale_menu.nitems = 0;
+
+	s_upscale_factor_list.generic.type = MTYPE_SPINCONTROL;
+	s_upscale_factor_list.generic.x = 0;
+	s_upscale_factor_list.generic.y = y;
+	s_upscale_factor_list.generic.name = "factor";
+	s_upscale_factor_list.generic.statusbar = "the size of the copies";
+	s_upscale_factor_list.itemnames = factor_names;
+
+	s_upscale_force_box.generic.type = MTYPE_SPINCONTROL;
+	s_upscale_force_box.generic.x = 0;
+	s_upscale_force_box.generic.y = (y += 10);
+	s_upscale_force_box.generic.name = "write again";
+	s_upscale_force_box.generic.statusbar = "yes: files already there are written again";
+	s_upscale_force_box.itemnames = again_names;
+
+	y += 10;
+	s_upscale_scale2x_action.generic.type = MTYPE_ACTION;
+	s_upscale_scale2x_action.generic.x = 0;
+	s_upscale_scale2x_action.generic.y = (y += 10);
+	s_upscale_scale2x_action.generic.name = "scale2x";
+	s_upscale_scale2x_action.generic.callback = UpscaleScale2xFunc;
+	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
+
+	s_upscale_metalfx_action.generic.type = MTYPE_ACTION;
+	s_upscale_metalfx_action.generic.x = 0;
+	s_upscale_metalfx_action.generic.y = (y += 10);
+	s_upscale_metalfx_action.generic.name = "MetalFX spatial";
+	s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
+
+	if (CL_UpscaleMetalFXAvailable(reason, sizeof(reason)))
+	{
+		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
+		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
+	}
+	else
+	{
+		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
+		Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
+			"greyed: %s", reason);
+		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
+	}
+
+	s_upscale_vt_action.generic.type = MTYPE_ACTION;
+	s_upscale_vt_action.generic.x = 0;
+	s_upscale_vt_action.generic.y = (y += 10);
+	s_upscale_vt_action.generic.name = "VideoToolbox ML";
+	s_upscale_vt_action.generic.callback = UpscaleVTFunc;
+
+	/* greyed with its reason where it does not apply, never hidden */
+	UpscaleVTUpdate();
+
+	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_factor_list);
+	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_force_box);
+	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_scale2x_action);
+	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_metalfx_action);
+	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_vt_action);
+
+	Menu_SetStatusBar(&s_upscale_menu, NULL);
+	Menu_Center(&s_upscale_menu);
+}
+
+static void
+UpscaleTexturesFunc(void *unused)
+{
+	Upscale_MenuInit();
+	s_upscale_menu.draw = Upscale_MenuDraw;
+	s_upscale_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_upscale_menu);
+}
+
 static void
 Options_MenuInit(void)
 {
@@ -2734,6 +2925,13 @@ Options_MenuInit(void)
 	s_options_console_action.generic.name = "go to console";
 	s_options_console_action.generic.callback = ConsoleFunc;
 
+	s_options_upscale_action.generic.type = MTYPE_ACTION;
+	s_options_upscale_action.generic.x = 0;
+	s_options_upscale_action.generic.y = (y += 10);
+	s_options_upscale_action.generic.name = "upscale textures";
+	s_options_upscale_action.generic.callback = UpscaleTexturesFunc;
+	s_options_upscale_action.generic.statusbar = "2x or 4x PNG copies of the textures";
+
 	ControlsSetMenuItemValues();
 
 	Menu_AddItem(&s_options_menu, (void *)&s_options_sfxvolume_slider);
@@ -2753,6 +2951,7 @@ Options_MenuInit(void)
 	Menu_AddItem(&s_options_menu, (void *)&s_options_customize_options_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_defaults_action);
 	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
+	Menu_AddItem(&s_options_menu, (void *)&s_options_upscale_action);
 }
 
 static void
@@ -4302,6 +4501,14 @@ JoinServer_MenuInit(void)
 	s_joinserver_address_book_action.generic.x = 0;
 	s_joinserver_address_book_action.generic.y = 0;
 	s_joinserver_address_book_action.generic.callback = AddressBookFunc;
+
+#if defined(__APPLE__) && TARGET_OS_TV
+	/* tvOS has no keyboard to type a server address with (TASK23): the
+	   entry stays, greyed with its reason; a server found on the local
+	   network is still joined from the list below it */
+	s_joinserver_address_book_action.generic.flags |= QMF_GRAYED;
+	s_joinserver_address_book_action.generic.statusbar = "typing an address needs a keyboard, which tvOS does not have";
+#endif
 
 	s_joinserver_search_action.generic.type = MTYPE_ACTION;
 	s_joinserver_search_action.generic.name = "refresh server list";
@@ -6304,6 +6511,468 @@ M_Menu_Quit_f(void)
 	M_PushMenu(&s_quit_menu);
 }
 
+#ifdef YQ2_INPUT_PROBE
+/*
+ * Test builds only (TASK23, built with -DYQ2_INPUT_PROBE). "menu_probe
+ * state" prints where the menu is; "menu_probe walk" visits every screen
+ * reachable from the main menu with only the six inputs of the Siri Remote
+ * (up, down, left, right, select and back: K_UPARROW, K_DOWNARROW,
+ * K_LEFTARROW, K_RIGHTARROW, K_ENTER, K_ESCAPE, through M_Keydown as a key
+ * press reaches it). On each screen it requires every selectable item to
+ * be reached with down and with up, select on every action item (a screen
+ * it opens is walked the same way), and back to leave every screen it
+ * opened. On the four binding screens select must enter bind mode and
+ * back must leave it, binding nothing; any other greyed item must do
+ * nothing on select. Select changes settings and queues commands (a new game, a
+ * connect): the walk drops what was queued and ends the run with quit.
+ */
+extern sizebuf_t cmd_text; /* src/common/cmdparser.c: what select queued */
+
+static menuframework_s *walk_seen[128];
+static int walk_nseen, walk_fail, walk_presses, walk_bound, walk_greyset;
+static int walk_path[MAX_MENU_DEPTH];
+
+static void
+Walk_Key(int key)
+{
+	/* a popup (the server search's) ends with time, and no time passes
+	   inside the walk, which runs from the command line before the first
+	   frame, at the engine's first millisecond (cls.realtime 1). It is
+	   taken away as the time running out takes it away. Menu_ClosePopup
+	   cannot be used here: it sets the end to cls.realtime - 1, which is 0
+	   at that time, and an end of 0 means a popup without an end, so every
+	   key after it would only close it again (Default_MenuKey). A person
+	   never presses a key at cls.realtime 1: keys come in frames. */
+	if (Menu_PopupActive(&m_popup))
+	{
+		m_popup.string = NULL;
+	}
+
+	walk_presses++;
+	M_Keydown(key);
+}
+
+static const char *
+Walk_Name(const menuframework_s *m)
+{
+	if (m->banner)
+	{
+		return m->banner;
+	}
+
+	if (m->nitems > 0 && ((const menucommon_s *)m->items[0])->name)
+	{
+		return ((const menucommon_s *)m->items[0])->name;
+	}
+
+	return "(unnamed)";
+}
+
+static qboolean
+Walk_Selectable(const menuframework_s *m, int i)
+{
+	const menucommon_s *it = (const menucommon_s *)m->items[i];
+
+	return it->type != MTYPE_SEPARATOR && !(it->flags & QMF_INACTIVE);
+}
+
+/* a hash of every key's binding, to see one change */
+static unsigned
+Walk_Bindings(void)
+{
+	unsigned h = 2166136261u;
+	const char *s;
+	int k;
+
+	for (k = 0; k < K_LAST; k++)
+	{
+		for (s = keybindings[k] ? keybindings[k] : ""; *s; s++)
+		{
+			h = (h ^ (unsigned char)*s) * 16777619u;
+		}
+
+		h = (h ^ 0xff) * 16777619u;
+	}
+
+	return h;
+}
+
+/* one of the four key and controller binding screens, by its key function */
+static qboolean
+Walk_BindingScreen(const menuframework_s *m)
+{
+	return m->key == Keys_MenuKey || m->key == MultiplayerKeys_MenuKey ||
+		m->key == ControllerButtons_MenuKey || m->key == ControllerAltButtons_MenuKey;
+}
+
+/* the screen at <depth> is on top, as it was */
+static qboolean
+Walk_On(const menuframework_s *m, int depth)
+{
+	return m_menudepth == depth && m_layers[depth - 1] == m;
+}
+
+/* down until the cursor is on item <i>; false when it is never reached */
+static qboolean
+Walk_GoTo(menuframework_s *m, int depth, int i)
+{
+	int k;
+
+	for (k = 0; k <= m->nitems && m->cursor != i && Walk_On(m, depth); k++)
+	{
+		Walk_Key(K_DOWNARROW);
+	}
+
+	return Walk_On(m, depth) && m->cursor == i;
+}
+
+/* the main menu, then select along walk_path to <depth>; false when the path is gone */
+static qboolean
+Walk_Reopen(int depth)
+{
+	int l;
+
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+
+	for (l = 1; l < depth; l++)
+	{
+		if (!Walk_GoTo(m_layers[l - 1], l, walk_path[l - 1]))
+		{
+			return false;
+		}
+
+		Walk_Key(K_ENTER);
+
+		if (m_menudepth != l + 1)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static void
+Walk_Screen(int depth)
+{
+	menuframework_s *m = m_layers[depth - 1];
+	qboolean seen[64];
+	int i, k, n;
+
+	Com_Printf("menu_probe: screen %d '%s' at depth %d, %d items\n",
+			walk_nseen, Walk_Name(m), depth, m->nitems);
+
+	if (walk_nseen < (int)(sizeof(walk_seen) / sizeof(walk_seen[0])))
+	{
+		walk_seen[walk_nseen++] = m;
+	}
+
+	/* every selectable item is reached with down, and with up */
+	for (k = 0; k < 2 && m->nitems > 0; k++)
+	{
+		memset(seen, 0, sizeof(seen));
+
+		for (i = 0; i <= m->nitems && Walk_On(m, depth); i++)
+		{
+			if (m->cursor >= 0 && m->cursor < m->nitems)
+			{
+				seen[m->cursor] = true;
+			}
+
+			Walk_Key(k ? K_UPARROW : K_DOWNARROW);
+		}
+
+		if (!Walk_On(m, depth))
+		{
+			Com_Printf("menu_probe: FAIL: %s on '%s' left the screen\n", k ? "up" : "down", Walk_Name(m));
+			walk_fail++;
+
+			if (!Walk_Reopen(depth))
+			{
+				return;
+			}
+		}
+
+		for (i = 0; i < m->nitems; i++)
+		{
+			if (Walk_Selectable(m, i) && !seen[i])
+			{
+				Com_Printf("menu_probe: FAIL: item %d '%s' of '%s' is not reached with %s\n", i,
+						((menucommon_s *)m->items[i])->name ? ((menucommon_s *)m->items[i])->name : "",
+						Walk_Name(m), k ? "up" : "down");
+				walk_fail++;
+			}
+		}
+	}
+
+	/*
+	 * TASK196 (HD5): every greyed setting (a spin control or a slider; the
+	 * binding screens' dark labels are not greyed settings) is shown with
+	 * its reason, and select, left and right change nothing: not its value
+	 * (the slider's cvar, the list's choice), the screen, the cursor, the
+	 * status bar or the commands queued.
+	 */
+	for (i = 0; i < m->nitems && !Walk_BindingScreen(m); i++)
+	{
+		menucommon_s *it = (menucommon_s *)m->items[i];
+		const char *statusbar;
+		char value[64];
+		int cursor, queued, k;
+
+		if (!Walk_Selectable(m, i) || !(it->flags & QMF_GRAYED) ||
+			(it->type != MTYPE_SPINCONTROL && it->type != MTYPE_SLIDER))
+		{
+			continue;
+		}
+		if (!Walk_GoTo(m, depth, i))
+		{
+			Com_Printf("menu_probe: FAIL: item %d of '%s' is not reached\n", i, Walk_Name(m));
+			walk_fail++;
+			continue;
+		}
+
+		Com_Printf("menu_probe: item %d '%s' of '%s' is greyed: %s\n", i, it->name ? it->name : "",
+				Walk_Name(m), it->statusbar ? it->statusbar : "(no reason)");
+		if (!it->statusbar || !it->statusbar[0])
+		{
+			Com_Printf("menu_probe: FAIL: greyed item %d '%s' of '%s' has no reason\n", i,
+					it->name ? it->name : "", Walk_Name(m));
+			walk_fail++;
+		}
+
+		if (it->type == MTYPE_SLIDER)
+		{
+			Q_strlcpy(value, ((menuslider_s *)it)->cvar ? Cvar_VariableString(((menuslider_s *)it)->cvar) : "",
+					sizeof(value));
+		}
+		else
+		{
+			Com_sprintf(value, sizeof(value), "%d", ((menulist_s *)it)->curvalue);
+		}
+		cursor = m->cursor;
+		statusbar = m->statusbar;
+		queued = cmd_text.cursize;
+
+		for (k = 0; k < 3 && Walk_On(m, depth); k++)
+		{
+			Walk_Key((k == 0) ? K_ENTER : ((k == 1) ? K_LEFTARROW : K_RIGHTARROW));
+		}
+
+		if (!Walk_On(m, depth) || m->cursor != cursor || m->statusbar != statusbar || cmd_text.cursize != queued ||
+			strcmp(value, (it->type == MTYPE_SLIDER) ? (((menuslider_s *)it)->cvar ?
+				Cvar_VariableString(((menuslider_s *)it)->cvar) : "") :
+				va("%d", ((menulist_s *)it)->curvalue)))
+		{
+			Com_Printf("menu_probe: FAIL: greyed setting %d '%s' of '%s' changed on select, left or right\n", i,
+					it->name ? it->name : "", Walk_Name(m));
+			walk_fail++;
+			cmd_text.cursize = queued;
+
+			if (!Walk_On(m, depth) && !Walk_Reopen(depth))
+			{
+				return;
+			}
+			continue;
+		}
+		walk_greyset++;
+	}
+
+	/* select on every action item; a screen it opens is walked, then left with back */
+	for (i = 0; i < m->nitems; i++)
+	{
+		menucommon_s *it = (menucommon_s *)m->items[i];
+		menuframework_s *child;
+		const char *statusbar = NULL;
+		unsigned binds = 0;
+		qboolean binding, grayed;
+		int cursor = -1, queued = 0;
+
+		if (!Walk_Selectable(m, i) || (it->type != MTYPE_ACTION && it->type != MTYPE_BITMAP))
+		{
+			continue;
+		}
+
+		if (!Walk_GoTo(m, depth, i))
+		{
+			Com_Printf("menu_probe: FAIL: item %d of '%s' is not reached\n", i, Walk_Name(m));
+			walk_fail++;
+			continue;
+		}
+
+		/* an item of a binding screen is a binding item whatever its
+		   flags: those screens set QMF_GRAYED on every item (upstream's
+		   dark label), and their handlers do not read it */
+		binding = Walk_BindingScreen(m);
+
+		if (binding)
+		{
+			grayed = false;
+		}
+		else if (it->flags & QMF_GRAYED)
+		{
+			/* greyed, never hidden: reached, shown with its reason, and
+			   select does nothing on it (Menu_SelectItem) */
+			Com_Printf("menu_probe: item %d '%s' of '%s' is greyed: %s\n", i, it->name ? it->name : "",
+					Walk_Name(m), it->statusbar ? it->statusbar : "(no reason)");
+			/* TASK196 (HD5): a greyed item says why */
+			if (!it->statusbar || !it->statusbar[0])
+			{
+				Com_Printf("menu_probe: FAIL: greyed item %d '%s' of '%s' has no reason\n", i,
+						it->name ? it->name : "", Walk_Name(m));
+				walk_fail++;
+			}
+			grayed = true;
+			cursor = m->cursor;
+			statusbar = m->statusbar;
+			binds = Walk_Bindings();
+			queued = cmd_text.cursize;
+		}
+		else
+		{
+			grayed = false;
+		}
+
+		Walk_Key(K_ENTER);
+
+		/* select on a greyed item changes nothing: the screen, the cursor,
+		   the status bar, bind mode, a binding and the command buffer
+		   are as they were */
+		if (grayed && (!Walk_On(m, depth) || menukeyitem_bind || m->cursor != cursor ||
+				m->statusbar != statusbar || Walk_Bindings() != binds || cmd_text.cursize != queued))
+		{
+			Com_Printf("menu_probe: FAIL: greyed item %d '%s' of '%s' did something on select:%s%s%s%s%s%s\n",
+					i, it->name ? it->name : "", Walk_Name(m),
+					!Walk_On(m, depth) ? " left the screen" : "", menukeyitem_bind ? " bind mode" : "",
+					m->cursor != cursor ? " cursor" : "", m->statusbar != statusbar ? " status bar" : "",
+					Walk_Bindings() != binds ? " a binding" : "", cmd_text.cursize != queued ? " queued" : "");
+			walk_fail++;
+		}
+
+		if (binding)
+		{
+			/* select on a binding item enters bind mode (an item with two
+			   keys bound is cleared first, by design), and back leaves it
+			   binding nothing: no binding changes and nothing is queued */
+			if (!Walk_On(m, depth) || !menukeyitem_bind)
+			{
+				Com_Printf("menu_probe: FAIL: binding item %d '%s' of '%s' did not enter bind mode on select\n",
+						i, it->name ? it->name : "", Walk_Name(m));
+				walk_fail++;
+			}
+			else
+			{
+				binds = Walk_Bindings();
+				queued = cmd_text.cursize;
+				Walk_Key(K_ESCAPE);
+
+				if (!Walk_On(m, depth) || menukeyitem_bind || Walk_Bindings() != binds ||
+						cmd_text.cursize != queued)
+				{
+					Com_Printf("menu_probe: FAIL: binding item %d '%s' of '%s': back did not cancel bind mode:%s%s%s%s\n",
+							i, it->name ? it->name : "", Walk_Name(m),
+							!Walk_On(m, depth) ? " left the screen" : "", menukeyitem_bind ? " bind mode" : "",
+							Walk_Bindings() != binds ? " a binding" : "", cmd_text.cursize != queued ? " queued" : "");
+					walk_fail++;
+				}
+				else
+				{
+					walk_bound++;
+				}
+			}
+		}
+
+		if (menukeyitem_bind)
+		{
+			/* bind mode still on: back cancels it */
+			Walk_Key(K_ESCAPE);
+		}
+
+		if (m_menudepth == depth + 1 && m_layers[depth - 1] == m)
+		{
+			child = m_layers[depth];
+			walk_path[depth - 1] = i;
+
+			for (n = 0; n < walk_nseen && walk_seen[n] != child; n++)
+			{
+			}
+
+			if (n == walk_nseen)
+			{
+				Walk_Screen(depth + 1);
+			}
+
+			if (m_menudepth == depth + 1 && m_layers[depth] == child)
+			{
+				Walk_Key(K_ESCAPE);
+			}
+
+			if (!Walk_On(m, depth))
+			{
+				Com_Printf("menu_probe: FAIL: '%s' is not left with back\n", Walk_Name(child));
+				walk_fail++;
+			}
+		}
+
+		if (!Walk_On(m, depth) && !Walk_Reopen(depth))
+		{
+			Com_Printf("menu_probe: FAIL: '%s' cannot be reached again\n", Walk_Name(m));
+			walk_fail++;
+			return;
+		}
+	}
+}
+
+static void
+M_Probe_f(void)
+{
+	menuframework_s *m = M_GetActiveMenu();
+
+	if (!strcmp(Cmd_Argv(1), "state"))
+	{
+		const menucommon_s *it = m ? (const menucommon_s *)Menu_ItemAtCursor(m) : NULL;
+
+		Com_Printf("menu_probe: key_dest %d, depth %d, screen '%s', cursor %d '%s'%s%s\n",
+				cls.key_dest, m_menudepth, m ? Walk_Name(m) : "", m ? m->cursor : -1,
+				it && it->name ? it->name : "", it && (it->flags & QMF_GRAYED) ? " (greyed)" : "",
+				menukeyitem_bind ? ", bind mode" : "");
+		return;
+	}
+
+	if (strcmp(Cmd_Argv(1), "walk"))
+	{
+		Com_Printf("Usage: menu_probe state|walk\n");
+		return;
+	}
+
+	walk_nseen = walk_fail = walk_presses = walk_bound = walk_greyset = 0;
+	Com_Printf("menu_probe: walk at cls.realtime %d\n", cls.realtime);
+	M_ForceMenuOff();
+	M_Menu_Main_f();
+	Walk_Screen(1);
+
+	if (Walk_On(m_layers[0], 1))
+	{
+		Walk_Key(K_ESCAPE);
+	}
+
+	if (m_menudepth != 0)
+	{
+		Com_Printf("menu_probe: FAIL: the main menu is not left with back\n");
+		walk_fail++;
+	}
+
+	Com_Printf("menu_probe: %d binding items entered bind mode on select and left it with back\n", walk_bound);
+	Com_Printf("menu_probe: %d greyed settings changed nothing on select, left and right\n", walk_greyset);
+	Com_Printf("menu_probe: walk %s: %d screens, %d key presses, %d failures\n",
+			walk_fail ? "FAIL" : "ok", walk_nseen, walk_presses, walk_fail);
+
+	/* drop what the selects queued (a map, a connect), then end the run */
+	Cbuf_CopyToDefer();
+	Cbuf_AddText("quit\n");
+}
+#endif
+
 void
 M_Init(void)
 {
@@ -6311,7 +6980,13 @@ M_Init(void)
 	int w = 0;
 	int h = 0;
 
+#ifdef YQ2_INPUT_PROBE
+	Cmd_AddCommand("menu_probe", M_Probe_f);
+#endif
+
 	Cmd_AddCommand("playermodels", ListModels_f);
+	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
+	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);
@@ -6373,18 +7048,20 @@ M_Draw(void)
 	/* repaint everything next frame */
 	SCR_DirtyScreen();
 
-	/* dim everything behind it down */
+	menu = M_GetActiveMenu();
+
+	/* dim everything behind it down, but for a page that previews the
+	   3D view behind it (TASK194's ray-tracing screen) */
 	if (cl.cinematictime > 0)
 	{
 		Draw_Fill(0, 0, viddef.width, viddef.height, 0);
 	}
 
-	else
+	else if (!(menu && menu->keepview))
 	{
 		Draw_FadeScreen();
 	}
 
-	menu = M_GetActiveMenu();
 	if (menu && menu->draw)
 	{
 		menu->draw(menu);

@@ -29,6 +29,7 @@
 #include "header/client.h"
 #include "header/upscale.h"
 #include "input/header/input.h"
+#include "menu/header/optsearch.h"
 
 void CL_ForwardToServer_f(void);
 void CL_Changing_f(void);
@@ -233,6 +234,12 @@ CL_Record_f(void)
 	if (cls.state != ca_active)
 	{
 		Com_Printf("You must be in a level to record.\n");
+		return;
+	}
+
+	if (!FS_SafeRelativeName(Cmd_Argv(1)))
+	{
+		Com_Printf("record: refusing the demo name, it must not contain '..', ':' or '\\', or start with '/' or '.'.\n");
 		return;
 	}
 
@@ -749,7 +756,9 @@ cheatvar_t cheatvars[] = {
 	{"r_rt_gbuffer_show", "0"},
 	{"r_rt_shadows_show", "0"},
 	{"r_rt_ao_show", "0"},
+	{"r_rt_sun_show", "0"},
 	{"r_rt_water_show", "0"},
+	{"r_rt_flatlight", "0"},
 	{NULL, NULL}
 };
 
@@ -963,7 +972,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	cls.nframetime = packetdelta / 1000000.0f;
 	cls.rframetime = renderdelta / 1000000.0f;
 	cls.realtime = curtime;
-	cl.time += timedelta / 1000;
+	cl.time += CL_ClockStep(timedelta);
 
 	// Don't extrapolate too far ahead.
 	if (cls.nframetime > 0.5f)
@@ -1002,6 +1011,9 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 		IN_Update();
 		Cbuf_Execute();
 		CL_FixCvarCheats();
+		/* the settings optimizer: its time cap, timedemo and the renderer, checked in every
+		   connection state, after the cheat check that may reset timedemo (TASK203) */
+		Optimize_Tick();
 
 		if (cls.state > ca_connecting)
 		{

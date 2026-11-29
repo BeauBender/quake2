@@ -165,3 +165,234 @@ TEST(cl_entities_one_light_per_lit_effect_bit)
 		}
 	}
 }
+
+/* ---- the client time as an index (FIX39) ---- */
+
+/* One entity that animates by the client time; the lowest frame handed
+   to the renderer must not be negative, whatever the time. */
+static void
+check_anim_at_time(unsigned effect, int time)
+{
+	frame_t frame;
+
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	memset(&frame, 0, sizeof(frame));
+	CL_AllocEntity(ENT_NUM);
+	cl.time = time;
+
+	memset(&cl_parse_entities[0], 0, sizeof(cl_parse_entities[0]));
+	cl_parse_entities[0].number = ENT_NUM;
+	cl_parse_entities[0].modelindex = 1;
+	cl_parse_entities[0].effects = effect;
+	frame.num_entities = 1;
+
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	CL_AddPacketEntities(&frame);
+	T_EQ_INT(stub_calls.ents, 1);
+	T_CHECK(stub_calls.min_ent_frame >= 0);
+}
+
+TEST(cl_anim_all_time_zero)
+{
+	check_anim_at_time(EF_ANIM_ALL, 0);
+}
+
+TEST(cl_anim_all_time_minus_one)
+{
+	check_anim_at_time(EF_ANIM_ALL, -1);
+}
+
+TEST(cl_anim_all_time_int_min)
+{
+	check_anim_at_time(EF_ANIM_ALL, INT_MIN);
+}
+
+TEST(cl_anim_all_time_int_max)
+{
+	check_anim_at_time(EF_ANIM_ALL, INT_MAX);
+}
+
+TEST(cl_anim_allfast_time_minus_one)
+{
+	check_anim_at_time(EF_ANIM_ALLFAST, -1);
+}
+
+TEST(cl_anim_allfast_time_int_min)
+{
+	check_anim_at_time(EF_ANIM_ALLFAST, INT_MIN);
+}
+
+/* The client time is clamped next to the server time at every edge. */
+static void
+check_add_entities_clamp(int time, int servertime)
+{
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	cls.state = ca_active;
+	cl.frame.valid = true;
+	cl.frame.servertime = servertime;
+	cl.time = time;
+	CL_AddEntities();
+	T_CHECK((int)((unsigned)servertime - (unsigned)cl.time) >= 0);
+	T_CHECK((int)((unsigned)servertime - (unsigned)cl.time) <= 100);
+}
+
+TEST(cl_add_entities_clamp_ordinary)
+{
+	check_add_entities_clamp(5000, 4000);
+	T_EQ_INT(cl.time, 4000);
+	check_add_entities_clamp(100, 4000);
+	T_EQ_INT(cl.time, 3900);
+}
+
+TEST(cl_add_entities_clamp_int_min_server_time)
+{
+	check_add_entities_clamp(INT_MAX, INT_MIN);
+	check_add_entities_clamp(0, INT_MIN);
+	check_add_entities_clamp(INT_MIN, INT_MIN + 20);
+}
+
+TEST(cl_add_entities_clamp_int_max_server_time)
+{
+	check_add_entities_clamp(INT_MIN, INT_MAX);
+	check_add_entities_clamp(-1, INT_MAX);
+}
+
+/* Across the wrap the client time is 91 behind modulo 2^32: kept, and
+   interpolated near the old frame. A signed comparison would pull it to
+   the server time with a fraction of 1. */
+TEST(cl_add_entities_lerp_across_wrap)
+{
+	check_add_entities_clamp(INT_MAX - 40, INT_MIN + 50);
+	T_EQ_INT(cl.time, INT_MAX - 40);
+	T_CHECK(cl.lerpfrac < 0.1f);
+}
+
+/* The same window edges in CL_AddEntities, and the fraction inside it. */
+TEST(cl_add_entities_clamp_edges)
+{
+	check_add_entities_clamp(4000, 4000);
+	T_EQ_INT(cl.time, 4000);
+	T_CHECK(cl.lerpfrac == 1.0f);
+	check_add_entities_clamp(4001, 4000);
+	T_EQ_INT(cl.time, 4000);
+	T_CHECK(cl.lerpfrac == 1.0f);
+	check_add_entities_clamp(3900, 4000);
+	T_EQ_INT(cl.time, 3900);
+	T_CHECK(cl.lerpfrac < 0.001f);
+	check_add_entities_clamp(3899, 4000);
+	T_EQ_INT(cl.time, 3900);
+	T_CHECK(cl.lerpfrac == 0.0f);
+	check_add_entities_clamp(3950, 4000);
+	T_EQ_INT(cl.time, 3950);
+	T_CHECK(cl.lerpfrac > 0.49f && cl.lerpfrac < 0.51f);
+}
+
+/* The frame follows the client time as an unsigned number, so that a
+   time past 2^30 gives the large frame and not a wrapped negative one. */
+TEST(cl_anim_all_frame_past_two_pow_30)
+{
+	check_anim_at_time(EF_ANIM_ALL, 1500000000);
+	T_EQ_INT(stub_calls.min_ent_frame, 3000000);
+}
+
+TEST(cl_anim_allfast_frame_at_int_min)
+{
+	check_anim_at_time(EF_ANIM_ALLFAST, INT_MIN);
+	T_EQ_INT(stub_calls.min_ent_frame, 21474836);
+}
+
+TEST(cl_anim_allfast_frame_at_int_max)
+{
+	check_anim_at_time(EF_ANIM_ALLFAST, INT_MAX);
+	T_EQ_INT(stub_calls.min_ent_frame, 21474836);
+}
+
+/* The spinning light's angle is reduced before it is converted. The stub
+   does not record angles; the old conversion is out of range for an int
+   at these times, which the sanitizer build reports. */
+TEST(cl_spinning_light_at_time_edges)
+{
+	check_anim_at_time(EF_SPINNINGLIGHTS, INT_MAX);
+	check_anim_at_time(EF_SPINNINGLIGHTS, INT_MIN);
+	check_anim_at_time(EF_SPINNINGLIGHTS, -1);
+}
+
+/*
+ * The client clock's step (CL_ClockStep, FIX102). In a pin record's
+ * timedemo a host stall of a server frame or more (the capture of a large
+ * frame) is cut below a server frame, so the low clamp in CL_AddEntities
+ * still puts the time one server frame behind the server's, as on every
+ * other frame. Anywhere else the step is the host's time, as before.
+ */
+static int
+clock_step(int timedemo, int capture, int timedelta)
+{
+	int step;
+
+	stub_client_cvars();
+	cl_timedemo->value = (float)timedemo;
+	stub_pins_run = capture ? 1 : 0;
+	step = CL_ClockStep(timedelta);
+	cl_timedemo->value = 0;
+	stub_pins_run = 0;
+	return step;
+}
+
+TEST(cl_clock_step_outside_a_pin_record)
+{
+	/* no record: the host's time, stall or not, timedemo or not */
+	T_EQ_INT(clock_step(0, 0, 16999), 16);
+	T_EQ_INT(clock_step(0, 0, 250000), 250);
+	T_EQ_INT(clock_step(1, 0, 250000), 250);
+	/* a capture without timedemo: the host's time too */
+	T_EQ_INT(clock_step(0, 30, 250000), 250);
+	T_EQ_INT(clock_step(0, 30, 5000001), 5000);
+}
+
+TEST(cl_clock_step_pin_record_below_a_server_frame)
+{
+	T_EQ_INT(clock_step(1, 30, 0), 0);
+	T_EQ_INT(clock_step(1, 30, 16999), 16);
+	T_EQ_INT(clock_step(1, 30, 99999), 99);
+}
+
+TEST(cl_clock_step_pin_record_stall)
+{
+	T_EQ_INT(clock_step(1, 30, 100000), 99);
+	T_EQ_INT(clock_step(1, 1, 104999), 99);
+	T_EQ_INT(clock_step(1, 30, 500000), 99);
+}
+
+/* A stalled frame of a pin record gets the time of a frame that did not
+   stall: one server frame behind the server, whatever the stall. */
+static int
+pin_record_time_after(int timedelta)
+{
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	cls.state = ca_active;
+	cl.frame.valid = true;
+	/* the frame before was clamped one server frame behind 4000; the
+	   next server frame has come, then this frame's step */
+	cl.time = 3900;
+	cl.frame.servertime = 4100;
+	cl_timedemo->value = 1;
+	stub_pins_run = 1;
+	cl.time += CL_ClockStep(timedelta);
+	CL_AddEntities();
+	cl_timedemo->value = 0;
+	stub_pins_run = 0;
+	return cl.time;
+}
+
+TEST(cl_clock_pin_record_stall_keeps_trace_time)
+{
+	T_EQ_INT(pin_record_time_after(16000), 4000);
+	T_EQ_INT(pin_record_time_after(101000), 4000);
+	T_EQ_INT(pin_record_time_after(105000), 4000);
+	T_EQ_INT(pin_record_time_after(450000), 4000);
+}

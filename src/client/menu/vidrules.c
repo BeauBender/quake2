@@ -17,6 +17,7 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_pres_table.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -290,7 +291,15 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			{
 				return (vidrule_t){ 0, "Metal renderer only" };
 			}
-			return (vidrule_t){ 0, "needs ray tracing" };
+			/* scaler: whether the device traces rays (r_rt_available).
+			   Without it the denoiser has nothing to clean; with it, the
+			   denoiser itself is not built yet (no code creates
+			   r_rt_denoiser), so that is the reason. */
+			if (!scaler)
+			{
+				return (vidrule_t){ 0, "needs ray tracing" };
+			}
+			return (vidrule_t){ 0, "not built yet" };
 
 		case VIDITEM_RTW_HITS:
 			if (ref != VIDREF_METAL)
@@ -321,6 +330,11 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			if (ref != VIDREF_METAL)
 			{
 				return (vidrule_t){ 0, "Metal renderer only" };
+			}
+			/* scaler: whether r_hdr 1 is in force, which sets the layer's colour space (HD5) */
+			if (scaler)
+			{
+				return (vidrule_t){ 0, "set by HDR" };
 			}
 			return (vidrule_t){ 1, "applies on apply" };
 
@@ -465,4 +479,663 @@ VidRules_AORaysIndex(float value)
 	}
 
 	return (value < 1.5f) ? 0 : 1;
+}
+
+/*
+ * The ray-tracing screen's controls (TASK194). The defaults are ref_metal's
+ * (the scenes' Cvar_Get); the sliders cover the ranges doc/040_cvarlist.md
+ * gives, r_rt_ao_range only its useful part (the cvar takes 1 to 8192).
+ * r_rt_ao_scale takes three sizes the renderer tells apart (full, 1/2,
+ * 1/3), so it is a choice row (VidRules_AOScaleIndex and Value map it),
+ * not a slider; its min, max and step are only the range of the cvar.
+ */
+enum { RT_SHADOWS, RT_SUN, RT_AO, RT_WATER, RT_GUNSHADOW };
+
+static const char *const rt_ao_scale_names[] = { "full", "1/2", "1/3", NULL };
+
+/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name */
+static const vidrt_control_t rt_controls[] = {
+	{ "r_rt_shadows", "shadows", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
+	{ "r_rt_sun", "sun", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
+	{ "r_rt_ao", "ambient occlusion", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
+	{ "r_rt_water", "water reflections", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
+	{ "r_rt_gunshadow", "gun shadow", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL },
+	{ "r_rt_sunfloor", "sun floor", "0.5", CVAR_ARCHIVE, RT_SUN, 0.0f, 1.0f, 0.05f, "%.2f" },
+	{ "r_rt_sunscale", "sun scale", "0.35", CVAR_ARCHIVE, RT_SUN, 0.0f, 4.0f, 0.05f, "%.2f" },
+	{ "r_rt_ao_range", "AO range", "128", CVAR_ARCHIVE, RT_AO, 16.0f, 1024.0f, 16.0f, "%.0f" },
+	{ "r_rt_ao_min", "AO minimum", "0.4", CVAR_ARCHIVE, RT_AO, 0.0f, 1.0f, 0.05f, "%.2f" },
+	{ "r_rt_ao_scale", "AO scale", "0.5", CVAR_ARCHIVE, RT_AO, 0.25f, 1.0f, 0.25f, "%.2f", rt_ao_scale_names },
+	{ "r_rt_water_reflect", "water reflect", "0.5", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.05f, "%.2f" },
+	{ "r_rt_water_normal", "water ripple", "0.08", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 0.02f, "%.2f" },
+};
+
+int
+VidRules_RTNum(void)
+{
+	return ARRSIZE(rt_controls);
+}
+
+const vidrt_control_t *
+VidRules_RTControl(int i)
+{
+	if (i < 0 || i >= ARRSIZE(rt_controls))
+	{
+		return NULL;
+	}
+	return &rt_controls[i];
+}
+
+vidrule_t
+VidRules_RTEntry(const char *renderer)
+{
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "needs the Metal renderer" };
+	}
+	return (vidrule_t){ 1, "shadows, sun, AO, water; applies live" };
+}
+
+/* the switches' labels, for "turn on <effect> first" */
+static const char *const turn_on[] = {
+	"turn on shadows first",
+	"turn on sun first",
+	"turn on ambient occlusion first",
+	"turn on water reflections first",
+	"turn on gun shadow first"
+};
+
+vidrule_t
+VidRules_RTItem(int i, const char *renderer, int available, int effect_on)
+{
+	const vidrt_control_t *c = VidRules_RTControl(i);
+
+	if (!c && i != -1)
+	{
+		return (vidrule_t){ 0, "unknown item" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "needs the Metal renderer" };
+	}
+	if (!available)
+	{
+		return (vidrule_t){ 0, "ray tracing is not available on this device" };
+	}
+	if (!c)
+	{
+		return (vidrule_t){ 1, "every setting here back to its default" };
+	}
+	if (c->effect >= 0 && !effect_on)
+	{
+		return (vidrule_t){ 0, (c->effect < ARRSIZE(turn_on)) ? turn_on[c->effect] : "turn on its effect first" };
+	}
+	return (vidrule_t){ 1, "applies from the next frame" };
+}
+
+/*
+ * TASK237: whether the presentation pres (VidRules_PresentationIndex's,
+ * which is r_presentation's value) is the one the renderer runs, as its
+ * rm_pres_decide has it: on Metal, and for a mode that needs ray tracing
+ * (rm_pres_needs_rt: Enhanced and Ray traced) only where the device
+ * traces rays. Retro runs on every device. Ray traced's menu item is greyed
+ * "awaiting review" but the console sets it and the renderer runs it
+ * (decision 0014), so this is not VidRules_PresentationMode's rule.
+ */
+static int
+PresInForce(int pres, const char *renderer, int available)
+{
+	return (VidRules_Renderer(renderer) == VIDREF_METAL) && (available || !rm_pres_needs_rt(pres));
+}
+
+/* TASK188: whether Ray traced (RT-primary) is run */
+static int
+RTPrimaryInForce(const char *renderer, int available, float presentation)
+{
+	const int pres = VidRules_PresentationIndex(presentation);
+
+	return (pres == VIDPRES_RTPRIMARY) && PresInForce(pres, renderer, available);
+}
+
+/*
+ * TASK183, TASK237: whether the presentation in use decides row i, and
+ * the value it reads it as in *value: a row of the mode's table in
+ * common/rm_pres_table.h, the renderer's own (Enhanced: shadows, sun,
+ * ambient occlusion and water on; Retro, TASK197: those four and the gun
+ * shadow off; Ray traced: shadows, sun and AO off, the water on).
+ */
+static int
+PresDecides(int i, const char *renderer, int available, float presentation, float *value)
+{
+	const vidrt_control_t *c = VidRules_RTControl(i);
+	const int pres = VidRules_PresentationIndex(presentation);
+
+	return c && PresInForce(pres, renderer, available) && rm_pres_row(pres, c->cvar, value);
+}
+
+int
+VidRules_RTOverridden(int i, const char *renderer, int available, float presentation)
+{
+	return PresDecides(i, renderer, available, presentation, NULL);
+}
+
+/* The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's. */
+int
+VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user)
+{
+	float v;
+
+	if (PresDecides(i, renderer, available, presentation, &v))
+	{
+		return v != 0.0f;
+	}
+	return user != 0.0f;
+}
+
+/* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
+static int
+RTRetroInForce(const char *renderer, float presentation)
+{
+	const int pres = VidRules_PresentationIndex(presentation);
+
+	return (pres == VIDPRES_RETRO) && PresInForce(pres, renderer, 0);
+}
+
+vidrule_t
+VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user)
+{
+	const vidrt_control_t *c = VidRules_RTControl(i);
+	int on = 1;
+
+	if (c && c->effect >= 0)
+	{
+		on = VidRules_RTEffective(c->effect, renderer, available, presentation, effect_user);
+	}
+	if (VidRules_Renderer(renderer) == VIDREF_METAL && available &&
+		(VidRules_RTOverridden(i, renderer, available, presentation) ||
+		(c && (c->effect >= 0) && RTRetroInForce(renderer, presentation)) ||
+		(c && (c->effect >= 0) && RTPrimaryInForce(renderer, available, presentation) && !on)))
+	{
+		return (vidrule_t){ 0, "set by the presentation" };
+	}
+	return VidRules_RTItem(i, renderer, available, on);
+}
+
+/*
+ * TASK197: the tuning rows Retro decides: the scaler (r_metalfx, read as 0)
+ * and every row of an effect it reads off.
+ */
+int
+VidRules_TuneOverridden(int i, const char *renderer, float presentation)
+{
+	const vidrt_control_t *c = VidRules_TuneControl(i);
+
+	return c && RTRetroInForce(renderer, presentation) &&
+		(!strcmp(c->cvar, "r_metalfx") || !strcmp(c->cvar, "r_metalfx_scale") || (c->effect >= 0) ||
+		(c->effect == VIDTUNE_EFFECT_ACCUM));
+}
+
+/* TASK197: whether Retro reads r_metalfx as 0, so the MetalFX scaler and scale items are not the user's to set */
+int
+VidRules_MetalFXOverridden(const char *renderer, float presentation)
+{
+	return RTRetroInForce(renderer, presentation);
+}
+
+/*
+ * TASK190 slice 3: a copy of rm_rtgate.c's rm_pres_fx for the menu
+ * (tests/metal/rm_pres_menu_test.c holds the two in step). It stays a
+ * copy after TASK237: the rule reads the device's scalers and the view's
+ * size and debug view, which the menu sees otherwise than the renderer,
+ * not only the table both read.
+ * Ray traced's row is the temporal scaler where the view is scaled down;
+ * the menu does not see the window's height, so the default scale (0, or
+ * any value that is not a finite one from 1 up) counts as scaled down.
+ * A debug view of an effect the mode runs is drawn unscaled, as the
+ * renderer's rm_rtfx_show_asked has it, so the row reads off then.
+ */
+static int DebugViewEffect(int v);
+
+int
+VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, const char **why)
+{
+	const char *w = NULL;
+	int v = -1;
+
+	if (RTRetroInForce(renderer, presentation))
+	{
+		v = 0;
+		w = "set by the presentation";
+	}
+	else if (RTPrimaryInForce(renderer, available, presentation))
+	{
+		const int e = DebugViewEffect(debugview);
+
+		if (!(modemask & VIDMFX_TEMPORAL))
+		{
+			v = 0;
+			w = "off: no temporal scaler on this GPU";
+		}
+		else if ((e >= 0) && VidRules_RTEffective(e, renderer, available, presentation, 1.0f))
+		{
+			v = 0;
+			w = "off: the debug view is drawn unscaled";
+		}
+		else if (!(isfinite(scale) && (scale >= 1.0f)))
+		{
+			v = 2;
+			w = "set by the presentation: temporal";
+		}
+	}
+
+	if (why)
+	{
+		*why = w;
+	}
+	return v;
+}
+
+/* TASK183: the names in the order of r_presentation's values, never renumbered */
+static const char *const pres_names[VIDPRES_COUNT + 1] = { "Stock", "Enhanced", "Retro", "Ray traced", NULL };
+
+static const vidrt_control_t pres_control = {
+	"r_presentation", "presentation", "0", CVAR_ARCHIVE, -1, 0, 0, 0, NULL, pres_names
+};
+
+const vidrt_control_t *
+VidRules_Presentation(void)
+{
+	return &pres_control;
+}
+
+int
+VidRules_PresentationIndex(float value)
+{
+	if (!isfinite(value) || value < 0.0f || value >= (float)VIDPRES_COUNT)
+	{
+		return VIDPRES_STOCK;
+	}
+	return (int)value;
+}
+
+vidrule_t
+VidRules_PresentationMode(int mode, const char *renderer, int available)
+{
+	if (mode < -1 || mode >= VIDPRES_COUNT)
+	{
+		return (vidrule_t){ 0, "unknown mode" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "ref_metal only" };
+	}
+	if (mode == -1)
+	{
+		return (vidrule_t){ 1, "the look; applies at apply (vid_restart)" };
+	}
+	if (mode == VIDPRES_RETRO)
+	{
+		return (vidrule_t){ 0, "awaiting review" };
+	}
+	if ((mode == VIDPRES_ENHANCED || mode == VIDPRES_RTPRIMARY) && !available)
+	{
+		return (vidrule_t){ 0, "needs ray tracing" };
+	}
+	if (mode == VIDPRES_RTPRIMARY)
+	{
+		return (vidrule_t){ 0, "awaiting review" };
+	}
+	if (mode == VIDPRES_ENHANCED)
+	{
+		return (vidrule_t){ 1, "stock lighting with the ray-traced effects on" };
+	}
+	return (vidrule_t){ 1, "the original look; your own settings" };
+}
+
+const char *
+VidRules_RTStatus(const char *renderer, int available, float presentation)
+{
+	if (VidRules_PresentationIndex(presentation) == VIDPRES_ENHANCED &&
+		VidRules_PresentationMode(VIDPRES_ENHANCED, renderer, available).enabled)
+	{
+		return "Enhanced overrides the switches; your own values shown";
+	}
+	if (RTRetroInForce(renderer, presentation))
+	{
+		return "Retro reads the effects and the scaler as off";
+	}
+	if (RTPrimaryInForce(renderer, available, presentation))
+	{
+		return "Ray traced reads shadows, sun and AO as off, the water on";
+	}
+	return "Esc: back; each change shows on the next frame";
+}
+
+/*
+ * The tuning screen (TASK195). The defaults are ref_metal's (the scenes'
+ * Cvar_Get); the debug view's row names r_rt_shadows_show, the first of
+ * the views VidRules_DebugView lists.
+ */
+static const char *const tune_rays_names[] = { "1 ray", "2 rays", NULL };
+static const char *const tune_hits_names[] = { "picture only", "map surfaces", NULL };
+static const char *const tune_fx_names[] = { "none", "spatial", "temporal", "denoised", NULL };
+static const char *const hdr_names[] = { "off", "on", NULL };
+static const char *const tune_debug_names[] = { "none", "shadows", "sun", "AO", "water", "G-buffer", NULL };
+static const char *const tune_debug_cvars[] = {
+	NULL, "r_rt_shadows_show", "r_rt_sun_show", "r_rt_ao_show", "r_rt_water_show", "r_rt_gbuffer_show"
+};
+/* the effect (rt_controls' row) each debug view shows, -1 for none: the G-buffer's is no effect's */
+static const int tune_debug_effects[] = { -1, RT_SHADOWS, RT_SUN, RT_AO, RT_WATER, -1 };
+
+_Static_assert(ARRSIZE(tune_debug_effects) == ARRSIZE(tune_debug_cvars), "a debug view without its effect");
+
+static int
+DebugViewEffect(int v)
+{
+	return ((v > 0) && (v < ARRSIZE(tune_debug_effects))) ? tune_debug_effects[v] : -1;
+}
+
+/* the cvar first in each row: tests/check-cvar-docs.sh reads it as the row's name */
+static const vidrt_control_t rt_tune[] = {
+	{ "r_rt_sun_angles", "sun elevation", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 90.0f, 5.0f, "%.0f", NULL, 1, 0 },
+	{ "r_rt_sun_angles", "sun azimuth", "55 45", CVAR_ARCHIVE, RT_SUN, 0.0f, 355.0f, 5.0f, "%.0f", NULL, 2, 0 },
+	{ "r_rt_ao_rays", "AO rays", "2", CVAR_ARCHIVE, RT_AO, 1.0f, 2.0f, 1.0f, NULL, tune_rays_names, 0, 0 },
+	{ "r_rt_water_hits", "water hits", "1", CVAR_ARCHIVE, RT_WATER, 0.0f, 1.0f, 1.0f, NULL, tune_hits_names, 0, 0 },
+	/* TASK59 slice 2b: RT7's accumulation (and the denoise and the reflections' blur it runs), 0 off;
+	   up to the renderer's RM_RTT_ALPHA_MAX (0.98), in steps that hold the default 0.9 */
+	{ "r_rt_temporal", "accumulate", "0.9", CVAR_ARCHIVE, VIDTUNE_EFFECT_ACCUM, 0.0f, 0.98f, 0.02f, "%.2f", NULL, 0, 0 },
+	{ "r_rt_flatlight", "flat light", "0", 0, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
+	{ "r_metalfx", "scaler", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, tune_fx_names, 0, 0 },
+	{ "r_rt_shadows_show", "debug view", "0", 0, -1, 0.0f, 5.0f, 1.0f, NULL, tune_debug_names, VIDTUNE_PART_DEBUG, 0 },
+	{ "r_presentation", "presentation", "0", CVAR_ARCHIVE, -1, 0.0f, 3.0f, 1.0f, NULL, pres_names, 0, 1 },
+	/* TASK196 (HD5): live, held in the presets and the A/B; greyed by VidRules_Hdr */
+	{ "r_hdr", "HDR", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 1.0f, NULL, hdr_names, 0, 0 },
+	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f",
+		NULL, 0, 0 },
+	/* TASK203: the 3D view's size under a scaler, held in the presets and the A/B (the settings optimizer turns it) */
+	{ "r_metalfx_scale", "scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
+};
+
+_Static_assert(sizeof(rt_tune) / sizeof(rt_tune[0]) <= VIDTUNE_MAX_ROWS,
+	"the tuning screen holds VIDTUNE_MAX_ROWS rows: raise it with a new row");
+
+int
+VidRules_TuneNum(void)
+{
+	return ARRSIZE(rt_tune);
+}
+
+const vidrt_control_t *
+VidRules_TuneControl(int i)
+{
+	if (i < 0 || i >= ARRSIZE(rt_tune))
+	{
+		return NULL;
+	}
+	return &rt_tune[i];
+}
+
+vidrule_t
+VidRules_TuneItem(int i, const char *renderer, int available, int effect_on)
+{
+	const vidrt_control_t *c = VidRules_TuneControl(i);
+
+	if (!c)
+	{
+		return (vidrule_t){ 0, "unknown item" };
+	}
+	/* the HDR rows: the tuning rules have no headroom reading, so greyed; the menu calls VidRules_Hdr with it */
+	if (VidRules_HdrItem(c->cvar) >= 0)
+	{
+		return VidRules_Hdr(VidRules_HdrItem(c->cvar), renderer, VIDHDR_MAC, -1.0f, 0.0f, 0.0f);
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "needs the Metal renderer" };
+	}
+	/* the scaler and the presentation need no ray tracing of their own */
+	if (!strcmp(c->cvar, "r_metalfx"))
+	{
+		return (vidrule_t){ 1, "the scaler; denoised needs a traced effect; next frame" };
+	}
+	if (!strcmp(c->cvar, "r_metalfx_scale"))
+	{
+		return (vidrule_t){ 1, "the 3D view's size under a scaler; 0 is the device's default; next frame" };
+	}
+	if (c->restart)
+	{
+		return (vidrule_t){ 1, "the look; shows after apply (restart)" };
+	}
+	if (!available)
+	{
+		return (vidrule_t){ 0, "ray tracing is not available on this device" };
+	}
+	if (c->effect >= 0 && !effect_on)
+	{
+		return (vidrule_t){ 0, (c->effect < ARRSIZE(turn_on)) ? turn_on[c->effect] : "turn on its effect first" };
+	}
+	if (c->effect == VIDTUNE_EFFECT_ACCUM)
+	{
+		return effect_on ? (vidrule_t){ 1, "blends the last frames' rays; 0 off; next frame" } :
+			(vidrule_t){ 0, "turn on shadows, sun, AO or water first" };
+	}
+	if (c->part == VIDTUNE_PART_DEBUG)
+	{
+		return (vidrule_t){ 1, "one view at a time, shown while its effect is on" };
+	}
+	if (!strcmp(c->cvar, "r_rt_flatlight"))
+	{
+		return (vidrule_t){ 1, "grey for the lightmaps; G-buffer path only" };
+	}
+	return (vidrule_t){ 1, "applies from the next frame" };
+}
+
+vidrule_t
+VidRules_TuneRestart(const char *renderer, int changed)
+{
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "needs the Metal renderer" };
+	}
+	if (!changed)
+	{
+		return (vidrule_t){ 0, "nothing here waits for a restart" };
+	}
+	return (vidrule_t){ 1, "presentation changed: Enter runs vid_restart" };
+}
+
+int
+VidRules_NumDebugViews(void)
+{
+	return ARRSIZE(tune_debug_cvars);
+}
+
+const char *
+VidRules_DebugView(int v)
+{
+	if (v <= 0 || v >= ARRSIZE(tune_debug_cvars))
+	{
+		return NULL;
+	}
+	return tune_debug_cvars[v];
+}
+
+/* row i of the preset's cvars: the ray-tracing screen's rows, then the tuning rows that are values */
+static const vidrt_control_t *
+PresetRow(int i)
+{
+	int k = i - VidRules_RTNum();
+
+	if (i < 0)
+	{
+		return NULL;
+	}
+	if (k < 0)
+	{
+		return VidRules_RTControl(i);
+	}
+	for (int j = 0; j < ARRSIZE(rt_tune); j++)
+	{
+		if (rt_tune[j].part == 2 || rt_tune[j].part == VIDTUNE_PART_DEBUG || rt_tune[j].restart)
+		{
+			continue;
+		}
+		if (k-- == 0)
+		{
+			return &rt_tune[j];
+		}
+	}
+	return NULL;
+}
+
+int
+VidRules_PresetNum(void)
+{
+	int n = 0;
+
+	while (PresetRow(n))
+	{
+		n++;
+	}
+	return n;
+}
+
+const char *
+VidRules_PresetCvar(int i, const char **def)
+{
+	const vidrt_control_t *c = PresetRow(i);
+
+	if (!c)
+	{
+		return NULL;
+	}
+	if (def)
+	{
+		*def = c->def;
+	}
+	return c->cvar;
+}
+
+int
+VidRules_IsPresetCvar(const char *name)
+{
+	for (int i = 0; name && PresetRow(i); i++)
+	{
+		if (!strcmp(PresetRow(i)->cvar, name))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+const char *
+VidRules_PresetNameError(const char *name)
+{
+	size_t len;
+
+	if (!name || !name[0])
+	{
+		return "the name is empty";
+	}
+	len = strlen(name);
+	if (len > VIDPRESET_MAXNAME)
+	{
+		return "the name is longer than 32 characters";
+	}
+	if (strstr(name, ".."))
+	{
+		return "the name holds \"..\"";
+	}
+	if (strchr(name, '/') || strchr(name, '\\'))
+	{
+		return "the name holds a slash";
+	}
+	if (name[0] == '.')
+	{
+		return "the name starts with a dot";
+	}
+	for (size_t i = 0; i < len; i++)
+	{
+		const char ch = name[i];
+
+		if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+				ch == '_' || ch == '-'))
+		{
+			return "only letters, digits, '_' and '-'";
+		}
+	}
+	return NULL;
+}
+
+/* TASK196 (HD5): the HDR items (vidrules.h) */
+int
+VidRules_HdrItem(const char *cvar)
+{
+	if (!cvar)
+	{
+		return -1;
+	}
+	if (!strcmp(cvar, "r_hdr"))
+	{
+		return VIDHDR_ITEM_ON;
+	}
+	if (!strcmp(cvar, "r_hdr_peak"))
+	{
+		return VIDHDR_ITEM_PEAK;
+	}
+	return -1;
+}
+
+int
+VidRules_HdrInForce(float hdr, float presentation)
+{
+	/* as rm_hdr_mode reads r_hdr: 1 is on, anything else off; Retro holds it off */
+	return (hdr == 1.0f) && (VidRules_PresentationIndex(presentation) != VIDPRES_RETRO);
+}
+
+vidrule_t
+VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, float presentation, float hdr)
+{
+	if (item != VIDHDR_ITEM_ON && item != VIDHDR_ITEM_PEAK)
+	{
+		return (vidrule_t){ 0, "unknown item" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "HDR is a Metal renderer feature" };
+	}
+	if (plat == VIDHDR_TVOS)
+	{
+		return (vidrule_t){ 0, "not built for Apple TV yet" };
+	}
+	if (plat == VIDHDR_VISIONOS)
+	{
+		return (vidrule_t){ 0, "no headroom reading on visionOS" };
+	}
+	if (plat != VIDHDR_MAC && plat != VIDHDR_IOS)
+	{
+		return (vidrule_t){ 0, "unknown platform" };
+	}
+	if (VidRules_PresentationIndex(presentation) == VIDPRES_RETRO)
+	{
+		return (vidrule_t){ 0, "Retro is a 16-bit SDR look" };
+	}
+	if (!isfinite(headroom) || headroom < 0.0f)
+	{
+		return (vidrule_t){ 0, "the display's headroom is unavailable" };
+	}
+	if (!(headroom > 1.0f))
+	{
+		return (vidrule_t){ 0, "this display reports no extended range" };
+	}
+	if (item == VIDHDR_ITEM_PEAK)
+	{
+		if (hdr != 1.0f)
+		{
+			return (vidrule_t){ 0, "HDR is off" };
+		}
+		return (vidrule_t){ 1, "held to the display's headroom" };
+	}
+	return (vidrule_t){ 1, "the display's extended range; next frame" };
 }

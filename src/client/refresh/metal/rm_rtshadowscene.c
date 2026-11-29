@@ -18,8 +18,9 @@
  * =======================================================================
  *
  * The engine side of ref_metal's ray-traced dynamic-light shadows (RT3,
- * TASK55; header/rm_rtshadow.h): the r_rt_shadows cvar and its
- * development view r_rt_shadows_show, the frame's decision (rm_rts_on:
+ * TASK55; header/rm_rtshadow.h): the r_rt_shadows cvar, its
+ * development view r_rt_shadows_show and TASK126's r_rt_shadows_scale
+ * (the traced size), the frame's decision (rm_rts_on:
  * with it, gl1's dynamic-light term leaves the lightmaps, r_dlight_term,
  * and the view takes the G-buffer path), the map's per-triangle
  * transmission and surface tables (built when the shadows are first on
@@ -34,14 +35,23 @@
 #include "header/local.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtshadow.h"
+#include "header/rm_rtgate.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
+#include "common/mtl_rtup_math.h"
 
 static cvar_t *r_rt_shadows;
 static cvar_t *r_rt_shadows_show;
+static cvar_t *r_rt_shadows_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_stage;          /* TASK61 slice 1: 1 asks for the render stage (development; default 0) */
 
 static int rts_device;          /* rmb_caps_t.raytracing */
+static int rts_path;            /* TASK61: the gate's path for this device (rm_rtg_decide) */
+static int rts_stage_said;      /* the last view's stage and reason, as stage * 16 + why: a line when it changes */
+static int rts_stage_view;      /* slice 2: this view's stage (RM_RTS_Stage), RM_RTG_STAGE_NONE until it traces */
+static unsigned rts_stage_div = 1;  /* slice 3: its divisor (RM_RTS_StageDiv), 1 until it traces */
 static int rts_opened;          /* rmb_rts_open succeeded */
 static int rts_refused;         /* it failed in this context: not tried again */
 static int rts_active;          /* this frame traces the shadows */
@@ -92,8 +102,13 @@ RM_RTS_Init(const rmb_caps_t *caps)
 {
 	r_rt_shadows = ri.Cvar_Get("r_rt_shadows", "0", CVAR_ARCHIVE);
 	r_rt_shadows_show = ri.Cvar_Get("r_rt_shadows_show", "0", 0);
+	r_rt_shadows_scale = ri.Cvar_Get("r_rt_shadows_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rts_device = caps->raytracing != 0;
+	rts_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
+	rts_stage_said = RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF;   /* the default says nothing */
+	rts_stage_view = RM_RTG_STAGE_NONE;
 	rts_opened = rts_refused = rts_active = 0;
 	rts_ntrans = 0;
 	r_dlight_term = true;
@@ -117,7 +132,7 @@ RM_RTS_Shutdown(void)
 int
 RM_RTS_Wanted(void)
 {
-	return r_rt_shadows && rm_rt_wanted(r_rt_shadows->value, rts_device);
+	return r_rt_shadows && rm_rt_wanted(RM_Effect(r_rt_shadows), rts_device);
 }
 
 /* a new map's structures: the last map's tables go (its triangles are not the new map's); nothing is made here */
@@ -252,7 +267,7 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 
 	rts_active = 0;
 
-	if (r_rt_shadows && rm_rts_on(r_rt_shadows->value, rts_device, r_fullbright->value, gl1_dynamic->value,
+	if (r_rt_shadows && rm_rts_on(RM_Effect(r_rt_shadows), rts_device, r_fullbright->value, gl1_dynamic->value,
 			gl1_flashblend->value) && scene_ready && fd && !(fd->rdflags & RDF_NOWORLDMODEL))
 	{
 		if (!rts_opened && !rts_refused)
@@ -307,6 +322,34 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 
 	n = rmb_rts_stats(st, RMB_FRAMES_IN_FLIGHT);
 
+	/*
+	 * TASK126: a world view whose shadow histories reset for
+	 * r_rt_shadows_scale (the back end's take, rm_rtt_hist_take_at). The
+	 * model view and a change of fov never reach it: the one traces no
+	 * shadows (RDF_NOWORLDMODEL), the other is no divisor.
+	 */
+	if (rmb_rts_scale_reset() && r_rt_stats_ref && (r_rt_stats_ref->value >= 1))
+	{
+		char line[RM_STATS_LINE];
+
+		if (rm_rtt_scale_line_format("shadows", line, sizeof(line)))
+		{
+			R_Printf(PRINT_ALL, "%s\n", line);
+		}
+	}
+
+	/* the settings optimizer's cost hints (TASK203): kept only during its probe */
+	for (i = 0; i < n; i++)
+	{
+		RM_OptCost_Add(RM_COST_SHADOWS, st[i].ms);
+	}
+
+	/* TASK126 slice 6: the upsample's size-change line (r_rt_stats 1) and the map summary's totals */
+	for (i = 0; i < n; i++)
+	{
+		RM_RT_UpFrame(RM_RT_UP_SHADOWS, st[i].frame, st[i].div, st[i].tw, st[i].th, st[i].w, st[i].h, st[i].fallbacks);
+	}
+
 	for (i = 0; i < n && r_rt_stats_ref && (r_rt_stats_ref->value >= 2); i++)
 	{
 		char line[RM_STATS_LINE];
@@ -316,6 +359,20 @@ RM_RTS_Frame(const refdef_t *fd, int scene_ready)
 			R_Printf(PRINT_ALL, "%s\n", line);
 		}
 	}
+}
+
+/* TASK61 slice 2: the stage this view's shadows took (the AO's rule reads it after RM_RTS_View) */
+int
+RM_RTS_Stage(void)
+{
+	return rts_stage_view;
+}
+
+/* TASK61 slice 3: the divisor they took it at */
+unsigned
+RM_RTS_StageDiv(void)
+{
+	return rts_stage_div;
 }
 
 int
@@ -328,6 +385,13 @@ int
 RM_RTS_ShowOnly(void)
 {
 	return rts_active && r_rt_shadows_show && rm_rts_show(r_rt_shadows_show->value);
+}
+
+/* TASK190 slice 3: the view is asked for, whether or not this frame traces it yet (rm_main.c sizes the scaler before Frame) */
+int
+RM_RTS_ShowAsked(void)
+{
+	return RM_RTS_Wanted() && r_rt_shadows_show && rm_rts_show(r_rt_shadows_show->value);
 }
 
 /* 1 when a brush entity of the frame is moved or turned: its surfaces are lit in its model's space */
@@ -391,9 +455,13 @@ RM_RTS_View(const rm_view_t *view)
 {
 	static rm_rts_light_t lights[MTL_RTS_MAX_LIGHTS];
 	rm_rts_view_t v;
+	const rm_rtt_view_t *tv;
+	unsigned div;
 	int i, n, w, h;
 
 	r_dlight_term = true;
+	rts_stage_view = RM_RTG_STAGE_NONE;
+	rts_stage_div = 1;
 
 	if (!rts_active)
 	{
@@ -416,8 +484,11 @@ RM_RTS_View(const rm_view_t *view)
 	 */
 	RM_GB_TargetSize(&w, &h);
 
+	/* TASK126: the size the shadows trace at, a share of the render size; at 1 the stock trace */
+	div = mtl_rtup_div(RM_Effect(r_rt_shadows_scale));
+
 	if ((n <= 0) || !rm_rts_view(view->proj, view->world, &view->vp, r_newrefdef.vieworg, gl_znear->value, &v) ||
-		!rmb_rts_prepare((unsigned long)w, (unsigned long)h))
+		!rmb_rts_prepare((unsigned long)w, (unsigned long)h, div))
 	{
 		memset(&v, 0, sizeof(v));
 		v.show = (unsigned)rm_rts_show(r_rt_shadows_show->value);
@@ -446,6 +517,48 @@ RM_RTS_View(const rm_view_t *view)
 	v.carried = RM_RT_Carried();
 	RM_RTS_Ents();
 	rmb_rts_set_view(&v, lights, n);
+	/* RT7's view, stepped here for every effect of the view whatever the shadows take (RM_RTT_ViewFor) */
+	tv = RM_RTT_ViewFor(view);
+
+	/*
+	 * TASK61 slice 1: the queries in the resolve, or the compute dispatch
+	 * (rm_rtg_stage), as the back end took it (rm_rtg_stage_taken), and a
+	 * line when that changes
+	 */
+	{
+		int why = RM_RTG_STAGE_WHY_OFF;
+		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, (int)v.show, &why);
+		const int ready = rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+		const int rt7 = (tv != NULL);
+
+		rts_stage_view = stage;
+		rts_stage_div = div;
+
+		/*
+		 * slice 4: the histories at the traced size (the render size at
+		 * divisor 1) off the render stage alone; on it the shadows read
+		 * r_rt_temporal 0 (design section 4), and no view releases them
+		 */
+		rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),
+				(unsigned long)mtl_rtup_size((unsigned)h, div));
+
+		/*
+		 * slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the
+		 * queries ran; slice 4: and whether r_rt_temporal is above 0 on the render stage (rm_rtg_stage_rt7_key)
+		 */
+		if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)
+		{
+			char line[RM_STATS_LINE];
+
+			rts_stage_said = rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7);
+
+			if (rm_rtg_stage_rt7_format(stage, why, div, rt7, line, sizeof(line)))
+			{
+				R_Printf(PRINT_ALL, "%s\n", line);
+			}
+		}
+	}
 
 	/* the dynamic-light term leaves the lightmaps: the resolve adds it back */
 	r_dlight_term = false;

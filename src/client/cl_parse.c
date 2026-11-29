@@ -763,7 +763,18 @@ CL_ParseFrame(void)
 
 	cl.frame.serverframe = MSG_ReadLong(&net_message);
 	cl.frame.deltaframe = MSG_ReadLong(&net_message);
-	cl.frame.servertime = cl.frame.serverframe * 100;
+
+	/* A stock server counts frames up from 0. A negative number
+	   would give a negative client time. */
+	if (cl.frame.serverframe < 0)
+	{
+		Com_Error(ERR_DROP, "CL_ParseFrame: bad frame number %i",
+				cl.frame.serverframe);
+	}
+
+	/* Wraps modulo 2^32 where the product leaves an int (after
+	   about 24 days of server time) instead of overflowing. */
+	cl.frame.servertime = (int)((unsigned)cl.frame.serverframe * 100u);
 
 	/* BIG HACK to let old demos continue to work */
 	if (cls.serverProtocol != 26)
@@ -815,14 +826,20 @@ CL_ParseFrame(void)
 	}
 
 	/* clamp time */
-	if (cl.time > cl.frame.servertime)
 	{
-		cl.time = cl.frame.servertime;
-	}
+		/* The distance is taken modulo 2^32, so that the clamp
+		   keeps working across the wrap of the server time. */
+		int behind = (int)((unsigned)cl.frame.servertime - (unsigned)cl.time);
 
-	else if (cl.time < cl.frame.servertime - 100)
-	{
-		cl.time = cl.frame.servertime - 100;
+		if (behind < 0)
+		{
+			cl.time = cl.frame.servertime;
+		}
+
+		else if (behind > 100)
+		{
+			cl.time = (int)((unsigned)cl.frame.servertime - 100u);
+		}
 	}
 
 	/* read areabits */
@@ -869,6 +886,28 @@ CL_ParseFrame(void)
 		/* getting a valid frame message ends the connection process */
 		if (cls.state != ca_active)
 		{
+			/* CL_PrepRefresh, due now, looks up the map's inline
+			   models in the collision map. A demo server loads no
+			   map; the demo's own "precache" text loads it on the
+			   client, and that text can still wait in the command
+			   buffer behind a script's `wait`s while the demo's
+			   frames come in: load it now, as that precache does
+			   (FIX215). Only when no map is loaded, as a demo server
+			   leaves the collision map: a live connection's frames
+			   only come after "begin", with its map loaded, and a
+			   `gamemap` while a demo plays sends one more demo chunk
+			   before the new map spawns into the collision map a
+			   listen server shares with this client. That stale
+			   frame, with attractloop still set, must not load the
+			   demo's map over the new one. */
+			if (cl.configstrings[CS_MODELS + 1][0]
+				&& (CM_NumInlineModels() == 0))
+			{
+				unsigned map_checksum;
+
+				CM_LoadMap(cl.configstrings[CS_MODELS + 1], true, &map_checksum);
+			}
+
 			cls.state = ca_active;
 			cl.force_refdef = true;
 			cl.predicted_origin[0] = cl.frame.playerstate.pmove.origin[0] * 0.125f;
@@ -942,6 +981,13 @@ CL_ParseServerData(void)
 
 	/* game directory */
 	str = MSG_ReadString(&net_message);
+
+	if (!FS_GameDirValid(str))
+	{
+		Com_Error(ERR_DROP, "Server sent an invalid game directory");
+		return;
+	}
+
 	Q_strlcpy(cl.gamedir, str, sizeof(cl.gamedir));
 
 	/* set gamedir */
@@ -1413,6 +1459,9 @@ CL_ParseServerMessage(void)
 					cls.download = NULL;
 				}
 
+				/* the connection ends here without CL_Disconnect:
+				   the server's text must not outlive it (FIX113) */
+				Cbuf_DropServerText();
 				cls.state = ca_connecting;
 				cls.connect_time = -99999; /* CL_CheckForResend() will fire immediately */
 				break;
@@ -1442,7 +1491,15 @@ CL_ParseServerMessage(void)
 			case svc_stufftext:
 				s = MSG_ReadString(&net_message);
 				Com_DPrintf("stufftext: %s\n", s);
-				Cbuf_AddText(s);
+
+				/* below ca_connected only after an svc_reconnect
+				   earlier in this message: the connection the text
+				   came from has ended (FIX113) */
+				if (cls.state >= ca_connected)
+				{
+					Cbuf_AddServerText(s);
+				}
+
 				break;
 
 			case svc_serverdata:

@@ -13,7 +13,13 @@
 # one that lists the most types, and a runtime with no list counts as
 # general; a version or name in IOS_SIM_RUNTIME is picked the same way
 # among the runtimes it matches, a runtime that does not list the type is
-# skipped, and a candidate with no numeric version is refused by name),
+# skipped, and a candidate with no numeric version is refused by name;
+# IOS_SIM_SDK=appletvsimulator, TASK23, builds for the Apple TV simulator
+# and picks among the tvOS runtimes, the default type "Apple TV 4K (4th
+# generation)"; IOS_SIM_SDK=xrsimulator, TASK175, builds for the Apple
+# Vision Pro simulator and picks among the visionOS (xrOS) runtimes, the
+# default type "Apple Vision Pro"; any IOS_SIM_SDK but iphonesimulator or
+# those is refused),
 # boots it, installs the app and launches it with
 # --console-pty and Metal's validation layer (SIMCTL_CHILD_MTL_DEBUG_LAYER=1)
 # on "+set vid_renderer metal" and "+exec smoke.cfg" (written into the
@@ -42,7 +48,7 @@
 #     smoke data's console is its background alone, scripts/ios/smokepak.py);
 #   - the app ended through its own quit path (TASK147): engine.log has
 #     Com_Quit's "shutting down" line and after it the renderer's close
-#     (its metal_stats line); a kill or a crash leaves neither;
+#     (its metal_stats line); a signal or a crash leaves neither;
 #   - at most one vid_restart (each loads the renderer again, so its
 #     "refresher initialization" line is counted): a fresh window that is
 #     measured before UIKit's first layout gets its insets in one later
@@ -79,10 +85,20 @@
 # device and container (a setting or a save is read back by the next
 # one); ARGS are engine arguments, split at spaces. With none, one start
 # with no argument, the app until the person quits it. Each word of ARGS
-# is passed as it is (a * or ? matches no file). A start that ended on its
-# own must show Com_Quit's "shutting down" line in its engine log
-# (engine.<n>.log, the engine's own, not the launcher's output): without
-# it the app was killed or crashed, and the run fails. --shot SECONDS:
+# is passed as it is (a * or ? matches no file). Each start's log is its
+# own: Documents/baseq2/qconsole.log is removed before each start, so a
+# start that writes none fails rather than being judged by the last one's.
+# A start that ended on its own must show its own quit path, each line
+# whole: Com_Quit's "shutting down" line in its engine log (engine.<n>.log,
+# the engine's own, not the launcher's output), or, for a start with no
+# game data, the alert's whole text there (VID_CheckGameData, which quits
+# through Sys_Quit and never prints that line) and, in the app's own
+# output (console.<n>.log), the alert's text and then Sys_Quit's last line
+# ("------------------------------------") as the last line of the
+# engine's output (Com_Printf prints the same dashes at startup and in
+# the shutdown; empty lines and the launch client's pid line do not
+# count), which a crash in the shutdown after the alert never reaches.
+# Without either the app was killed or crashed, and the run fails. --shot SECONDS:
 # a simctl screenshot that long after each start (DIR/screen.<n>.png),
 # then simctl terminate (that start needs no quit path; an app that ended
 # before the shot says so and takes none). After each start DIR/engine.<n>.log is the
@@ -92,7 +108,8 @@
 # owner's data: DIR is the artifacts folder, never published.
 # --background SECONDS (TASK148): simctl has no Home button, so a start of
 # the app is sent to the background the way a person leaves it: another
-# app (com.apple.Preferences) is launched IOS_SIM_BACKGROUND_AFTER (15)
+# app (com.apple.Preferences; on tvOS com.apple.TVSettings; IOS_SIM_BACKGROUND_APP
+# names another) is launched IOS_SIM_BACKGROUND_AFTER (15)
 # seconds after the start, the script waits SECONDS of wall time, and
 # launches the app again, which brings the running process back to the
 # front. --shot then counts from that return. What the app saw is in its
@@ -126,7 +143,11 @@
 # --background launches the other app and the app again, in that order; a
 # --launch word is not glob-expanded; a start that ended on its own with no
 # quit path in its log fails, one the shot ended does not, and an app that
-# ended before the shot says so; the runtime pick follows one rule, in the
+# ended before the shot says so; the missing-data quit passes, with or
+# without the rename sentence, while that text's opening sentence alone or
+# inside a longer line fails, and so does a crash after the alert (no
+# Sys_Quit line, or a shutdown dash line followed by more output), and so does an alert whose text never reached the app's stdout; a second start that dies before it prints fails, not
+# judged by the first one's log; the runtime pick follows one rule, in the
 # default and within a version or name given; a bad version names its
 # runtime and a runtime that cannot be a candidate is skipped.
 # tests/check-ios.sh runs it.
@@ -135,6 +156,28 @@
 # IOS_SIM_BOOT_SECONDS (300), IOS_SIM_SMOKE_SECONDS (180, the app's run),
 # IOS_SIM_LIST_SECONDS (60, each "simctl list"), IOS_SIM_CREATE_SECONDS
 # (120), IOS_SIM_RUN_SECONDS (3600, each start of "run").
+#
+# The launcher (TASK180, both modes, every SDK): before the device is deleted
+# the script prints one line about the device's launcher process (SpringBoard
+# on iOS, PineBoard on tvOS, SurfBoard on visionOS), read from the device's own launchd
+# ("simctl spawn <udid> launchctl list", this run's UDID only): a baseline
+# after the boot against the same read at the end.
+#   launcher: no crash
+#   launcher: <n> crash(es): <process>, pid <old> -> <new>, last exit status <s>, seen at <time>
+#   launcher: 1 crash(es) before the run: <process>, pid <n>, last exit status <s>, seen at <time>
+#   launcher: unknown (<reason>)
+# A crash (a device this run created boots with last exit status 0, so any
+# other baseline is a crash before the run), and an unknown (the device did
+# not boot, cannot be queried, the baseline could
+# not be read, the launcher is not listed or not running at the start), fail
+# the run, as bad as a missing frame: an unknown is never a pass.
+# IOS_SIM_LAUNCHER_CRASH_OK=1 reports the line and lets every failing line pass. The count
+# is 1: launchd keeps the last exit only. A run that stops early prints the
+# line too, and the device is shut down and deleted on every path.
+# IOS_SIM_DISPLAY (TASK172): the display each "simctl io screenshot" takes,
+# passed as --display. A device with two integrated displays (the iPhone
+# Duo: "primary", the outer, and "primary-1", the inner) has no default one
+# and simctl refuses a screenshot without it. Unset, no --display is given.
 #
 # Rules: every wait is bounded; the app is watched by its PID; nothing is
 # killed but a PID this script started, and the app only through "simctl
@@ -159,12 +202,24 @@ usage()
 }
 uuid_re='[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}'
 
-# bounded <seconds> <log> [-e <err>] <command>...: runs it, kills it (our
-# PID) past the bound; its output goes to <log>, its errors there too or
-# to <err>
+# The one bounded-run primitive (FIX122): bench_bounded and
+# bench_stop_group, and the process supervisor under them (TASK221), run a
+# command in its own process group and stop that whole group, so a child
+# that simctl leaves behind is stopped too, and no pid this script did not
+# start is signalled.
+[ -r "$repo/scripts/bench/core/common.sh" ] || die "no bounded-run primitive at scripts/bench/core/common.sh"
+. "$repo/scripts/bench/core/common.sh"
+exec 8>&-
+
+# bounded <seconds> <log> [-e <err>] <command>...: runs it through
+# bench_bounded: past the bound its group gets TERM, 5 s of grace, then
+# SIGKILL, and it fails with 124; its output goes to <log>, its errors there
+# too or to <err>. The child's PID is BENCH_BOUNDED_PID while it runs, so
+# the trap's cleanup stops its group when a signal ends the script mid-call
+# (FIX131)
 bounded()
 {
-	local limit=$1 log=$2 err=$2 pid t=0 w status=0
+	local limit=$1 log=$2 err=$2 status=0 given=$1
 	shift 2
 	if [ "${1:-}" = -e ]; then
 		err=$2
@@ -173,42 +228,66 @@ bounded()
 	case $limit in
 	''|*[!0-9]*) echo "ios-sim: bounded: not a number of seconds: $limit" >&2; return 2 ;;
 	esac
-	if [ "$err" = "$log" ]; then
-		"$@" > "$log" 2>&1 &
-	else
-		"$@" > "$log" 2> "$err" &
-	fi
-	pid=$!
-	while kill -0 "$pid" 2>/dev/null; do
-		if [ "$t" -ge $((limit * 5)) ]; then
-			kill "$pid" 2>/dev/null
-			w=0; while kill -0 "$pid" 2>/dev/null && [ "$w" -lt 5 ]; do sleep 1; w=$((w + 1)); done
-			kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
-			wait "$pid" 2>/dev/null
-			echo "ios-sim: timed out after $limit s: $*" >&2
-			return 124
-		fi
-		sleep 0.2
-		t=$((t + 1))
-	done
-	wait "$pid" || status=$?
+	limit=${limit#"${limit%%[!0]*}"}
+	[ -n "$limit" ] || limit=0
+	bench_is_uint "$limit" || { echo "ios-sim: bounded: not a number of seconds of at most 9 digits: $given" >&2; return 2; }
+	BENCH_STOP_GRACE=5
+	bench_bounded "$limit" bench_to "$log" "$err" "$@" || status=$?
+	case $BENCH_BOUNDED_HOW in
+	wall|untold)
+		echo "ios-sim: timed out after $limit s: $*" >&2
+		return 124
+		;;
+	esac
 	return $status
 }
 
-# stop_pid <pid>: TERM, a few seconds of grace, then KILL and reap (our
-# PID only); returns 0 if it had to be killed hard, 1 if TERM was enough
-stop_pid()
+# spawn_launch <log> <command>...: the launch client under the process
+# supervisor (TASK221 slice 3), in the background, its output and the
+# supervisor's own lines to <log>; lpid is the supervisor's pid, which lives
+# while anything of the client's process group runs. A signal that comes
+# before lpid is stored leaves the supervisor to its parent watch: it stops
+# the group once this script has exited (parent-gone)
+spawn_launch()
 {
-	local w=0
-	kill "$1" 2>/dev/null
-	while kill -0 "$1" 2>/dev/null && [ "$w" -lt 5 ]; do sleep 1; w=$((w + 1)); done
-	if kill -0 "$1" 2>/dev/null; then
-		kill -9 "$1" 2>/dev/null
-		wait "$1" 2>/dev/null
-		return 0
-	fi
-	wait "$1" 2>/dev/null
-	return 1
+	local log=$1
+	shift
+	bench_sv
+	"$BENCH_SV" --grace 5 -- "$@" < /dev/null > "$log" 2>&1 &
+	lpid=$!
+}
+
+# await_launch <seconds>: waits that long at most (whole seconds) for the
+# launch client's supervisor to end, and collects it; false while it runs.
+# Once it is collected lpid is cleared at once, so the EXIT trap's cleanup
+# never signals a pid this script has reaped (review round 1, security N1)
+await_launch()
+{
+	local n=0
+	while bench_pid_alive "$lpid"; do
+		[ "$n" -lt "$1" ] || return 1
+		sleep 1
+		n=$((n + 1))
+	done
+	wait "$lpid" 2>/dev/null || :
+	lpid=
+}
+
+# stop_spawned <pid>: ends the launch client spawn_launch started as <pid>,
+# with its whole process group: TERM to its supervisor, which sends the
+# group TERM, 5 s of grace, then SIGKILL, and a wait for it (sv_stop)
+stop_spawned()
+{
+	SV_PID=$1
+	sv_stop || [ "$?" -ne 126 ] || echo "ios-sim: the launch client's process group could not be emptied; it may still run" >&2
+}
+
+# on_signal <status>: the INT, TERM and HUP trap; the EXIT trap's cleanup
+# stops what this script started
+on_signal()
+{
+	if bench_deferred "$1"; then return 0; fi
+	exit "$1"
 }
 
 # ---- selftest: the smoke against a fake xcrun and make -------------------
@@ -228,13 +307,51 @@ printf '%s\n' "$*" >> "$st/calls"
 [ "${1:-}" = simctl ] || { echo "fake xcrun: simctl only" >&2; exit 1; }
 shift
 drop() { awk -v u="$1" '$1 != u' "$st/devices" > "$st/devices.new" && mv "$st/devices.new" "$st/devices"; }
+# hang <seconds>: this call hangs: it becomes a sleep whose command line, unique to its pid, is in
+# hang.cmd, written before hang.pid, so that the selftest signals that pid only while it still runs it
+hang() { echo "sleep $1.$$" > "$st/hang.cmd"; echo $$ > "$st/hang.pid"; exec sleep "$1.$$"; }
+# decoy: fakedecoy, a stand-in the selftest starts that is not the hung call, alive until the case
+# releases it (FIX189). It is in a process group of its own from the fork on: with job control, bash
+# sets the child's group in the parent too, before $! is known, so a stop of the hung call's group can
+# never reach it (decoy.pgid holds the group read then). It is named only once its traps are set
+# (decoy.ready): its command line, unique to this call's pid, in decoy.cmd and its pid in decoy.pid; and
+# hang.pid names it next, so that the selftest's check of the hung call must leave it running (FIX171).
+# FAKE_DECOY=term, a mutant, then sends it a TERM
+decoy() {
+	local w=0 dpid
+	set -m
+	/bin/bash "${0%/*}/fakedecoy" "decoy.$$" < /dev/null > /dev/null 2>&1 &
+	dpid=$!
+	set +m
+	ps -o pgid= -p "$dpid" | tr -d ' ' > "$st/decoy.pgid"
+	while [ ! -e "$st/decoy.ready" ] && [ "$w" -lt 300 ]; do sleep 0.05; w=$((w + 1)); done
+	echo "/bin/bash ${0%/*}/fakedecoy decoy.$$" > "$st/decoy.cmd"; echo "$dpid" > "$st/decoy.pid"
+	[ "${FAKE_DECOY:-}" != term ] || kill -TERM "$dpid" # bounded-run: allowed: selftest: the term mutant signals the decoy the fake started
+}
 case ${1:-} in
 list)
 	case ${2:-} in
 	devices)
 		case $sc in
-		hang) echo $$ > "$st/hang.pid"; exec sleep 30 ;;
-		samename) grep -q '^55555555-' "$st/devices" || printf '%s\n' "55555555-5555-5555-5555-555555555555 yq2-ios-sim-$PPID" >> "$st/devices" ;;
+		hang) hang 30 ;;
+		hangdecoy) [ -e "$st/decoy.pid" ] || { decoy; echo "sleep 30.$$" > "$st/hang.cmd"; cat "$st/decoy.pid" > "$st/hang.pid"; } ;;
+		samename)
+			# the run's device is yq2-ios-sim-<the pid of the ios-sim.sh under test>: this call runs
+			# under bench_bounded's supervisor (TASK221), so that is the first ancestor whose command
+			# runs ios-sim.sh, not always the parent; none within five steps fails the call
+			if ! grep -q '^55555555-' "$st/devices"; then
+				p=$PPID i=0
+				until ps -o command= -p "$p" 2>/dev/null | grep -q 'ios-sim\.sh'; do
+					i=$((i + 1))
+					p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+					if [ "$i" -ge 5 ] || [ -z "$p" ] || [ "$p" -le 1 ]; then
+						echo "fake xcrun: samename: no ios-sim.sh among this call's ancestors" >&2
+						exit 1
+					fi
+				done
+				printf '%s\n' "55555555-5555-5555-5555-555555555555 yq2-ios-sim-$p" >> "$st/devices"
+			fi
+			;;
 		empty) exit 0 ;;
 		listfail) echo "fake xcrun: CoreSimulatorService is not running" >&2; exit 1 ;;
 		esac
@@ -244,7 +361,17 @@ for l in open(sys.argv[1]):
     u, n = l.rstrip("\n").split(" ", 1)
     devs.append({"udid": u, "name": n, "state": "Shutdown"})
 print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": devs}}))' "$st/devices" ;;
-	devicetypes) echo '{"devicetypes": [{"name": "iPhone 17", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}]}' ;;
+	devicetypes)
+		i='{"name": "iPhone 17", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}'
+		tv='{"name": "Apple TV 4K (4th generation)", "identifier": "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-4th-generation"}'
+		# simctl's two Apple Vision Pro types (TASK175): the name is matched whole, so the default
+		# "Apple Vision Pro" is the 4K one, which the visionOS runtime lists, not the 2732x2048 one first
+		xr='{"name": "Apple Vision Pro (at 2732x2048)", "identifier": "com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro"}, {"name": "Apple Vision Pro", "identifier": "com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K"}'
+		case $sc in
+		tvos|tvtypes) echo "{\"devicetypes\": [$i, $tv]}" ;;
+		xros|xrtypes) echo "{\"devicetypes\": [$i, $xr]}" ;;
+		*) echo "{\"devicetypes\": [$i]}" ;;
+		esac ;;
 	runtimes)
 		g='{"isAvailable": true, "platform": "iOS", "version": "27.2", "name": "iOS 27.2", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}, {"identifier": "com.apple.CoreSimulator.SimDeviceType.iPad-Pro"}]}'
 		b='{"isAvailable": true, "platform": "iOS", "version": "%s", "name": "iOS %s bound", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-bound-%s", "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone19-4"}]}'
@@ -258,6 +385,13 @@ print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": dev
 		rtempty) echo '{"runtimes": []}' ;;
 		rtbadnon) echo "{\"runtimes\": [$(printf "$b" x x x), $g]}" ;;
 		rtbadver) echo '{"runtimes": [{"isAvailable": true, "platform": "iOS", "version": "x", "name": "iOS x", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-x"}]}' ;;
+		# the Apple TV runtime next to the iOS one (TASK23); tvtypes: the Apple TV type, only iOS runtimes
+		tvos) echo "{\"runtimes\": [$g, {\"isAvailable\": true, \"platform\": \"tvOS\", \"version\": \"27.2\", \"name\": \"tvOS 27.2\", \"identifier\": \"com.apple.CoreSimulator.SimRuntime.tvOS-27-2\", \"supportedDeviceTypes\": [{\"identifier\": \"com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-4th-generation\"}]}]}" ;;
+		tvtypes) echo "{\"runtimes\": [$g]}" ;;
+		# the visionOS runtime next to the iOS one (TASK175; its platform is "xrOS"); xrtypes: the
+		# Apple Vision Pro type, only iOS runtimes
+		xros) echo "{\"runtimes\": [$g, {\"isAvailable\": true, \"platform\": \"xrOS\", \"version\": \"27.2\", \"name\": \"visionOS 27.2\", \"identifier\": \"com.apple.CoreSimulator.SimRuntime.xrOS-27-2\", \"supportedDeviceTypes\": [{\"identifier\": \"com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K\"}]}]}" ;;
+		xrtypes) echo "{\"runtimes\": [$g]}" ;;
 		*) echo '{"runtimes": [{"isAvailable": true, "platform": "iOS", "version": "27.2", "name": "iOS 27.2", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}]}]}' ;;
 		esac ;;
 	*) exit 1 ;;
@@ -280,19 +414,52 @@ create)
 			"44444444-4444-4444-4444-444444444444 Previews gone" >> "$st/devices"
 	fi
 	if [ "$sc" = createhang ] || [ "$sc" = samename ]; then
-		echo $$ > "$st/hang.pid"
-		exec sleep 30
+		hang 30
 	fi
 	echo "$u" ;;
 terminate)
 	# only the process this fake started: the PID in app.pid still runs the command recorded in app.cmd
 	# (a PID that is gone may belong to anyone by now)
 	if [ -f "$st/app.pid" ] && [ -f "$st/app.cmd" ] && [ "$(ps -o command= -p "$(cat "$st/app.pid")" 2>/dev/null)" = "$(cat "$st/app.cmd")" ]; then
-		kill "$(cat "$st/app.pid")" 2>/dev/null
+		kill "$(cat "$st/app.pid")" 2>/dev/null # bounded-run: allowed: selftest: the fake xcrun terminate, only the app it started
 	fi
 	echo "$*" >> "$st/terminates"; exit 0 ;;
-bootstatus|install|shutdown) ;;
-spawn) echo "fake log: quake2 line" ;;
+bootstatus) [ "$sc" = bootfail ] && exit 1; true ;;
+install|shutdown) ;;
+spawn)
+	# simctl spawn <udid> launchctl list (TASK180): the device's launchd, "PID Status Label" per job, of
+	# this run's device only; FAKE_LAUNCHER picks the outcome: the first call is the baseline, later
+	# ones are the check: crash (a new pid, last exit status -11), restart (a new pid, status 0), crashdead (no pid, -11), crashstatus
+	# (the same pid, a new status), qfail (the check cannot query), qfailbase (the baseline cannot),
+	# nolabel (the launcher is not listed), garbage (a line that cannot be read), norun (not running
+	# at the baseline), bootcrash (the baseline already reads a new pid and status -11: it crashed
+	# during the boot), hang1 (the baseline hangs), hang2 (the check hangs)
+	if [ "${3:-}" = launchctl ] && [ "${4:-}" = list ]; then
+		[ "${2:-}" = "$(cat "$st/created" 2>/dev/null)" ] || { echo "fake xcrun: not the device this run created" >&2; exit 1; }
+		n=$(cat "$st/lcalls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$st/lcalls"
+		lab=com.apple.SpringBoard
+		[ "${IOS_SIM_SDK:-}" = appletvsimulator ] && lab=com.apple.PineBoard
+		[ "${IOS_SIM_SDK:-}" = xrsimulator ] && lab=com.apple.SurfBoard
+		lp=100; ls=0
+		case ${FAKE_LAUNCHER:-ok} in
+		crash) [ "$n" -gt 1 ] && { lp=200; ls=-11; } ;;
+		crashdead) [ "$n" -gt 1 ] && { lp=-; ls=-11; } ;;
+		crashstatus) [ "$n" -gt 1 ] && ls=-11 ;;
+		restart) [ "$n" -gt 1 ] && lp=200 ;;
+		bootcrash) lp=200; ls=-11 ;;
+		hang1) [ "$n" -eq 1 ] && { hang 180; } ;;
+		hang1decoy) [ "$n" -eq 1 ] && { decoy; echo "sleep 180.$$" > "$st/hang.cmd"; cat "$st/decoy.pid" > "$st/hang.pid"; exec sleep "180.$$"; } ;;
+		hang2) [ "$n" -gt 1 ] && { hang 180; } ;;
+		qfail) [ "$n" -gt 1 ] && { echo "fake xcrun: the device is not booted" >&2; exit 1; } ;;
+		qfailbase) [ "$n" -eq 1 ] && { echo "fake xcrun: the device is not booted" >&2; exit 1; } ;;
+		nolabel) lab=com.apple.other ;;
+		garbage) lp=x ;;
+		norun) [ "$n" -eq 1 ] && lp=- ;;
+		esac
+		printf 'PID\tStatus\tLabel\n-\t0\tcom.apple.Board.other\n%s\t%s\t%s\n' "$lp" "$ls" "$lab"
+		exit 0
+	fi
+	echo "fake log: quake2 line" ;;
 io)
 		case $4 in
 		*/app.png)
@@ -307,11 +474,33 @@ launch)
 	if [ "${2:-}" != --console-pty ]; then
 		printf '%s\n' "$*" >> "$st/relaunches"
 		[ "$sc" = bgfail ] && [ "${3:-}" = com.apple.Preferences ] && exit 1
+		# bgdies: this launch of the other app ends the app (the flag file background), and returns only
+		# once its launch client has ended (gone, or a zombie not yet reaped), at most 20 s: the run's
+		# check after the return then finds it ended however slow the host is (FIX122 slice 2)
+		if [ "$sc" = bgdies ] && [ "${3:-}" = com.apple.Preferences ]; then
+			: > "$st/background"
+			w=0
+			while [ "$w" -lt 200 ]; do
+				c=$(cat "$st/client.pid" 2>/dev/null)
+				if [ -n "$c" ]; then
+					s=$(ps -o stat= -p "$c" 2>/dev/null) || break
+					case $s in Z*) break ;; esac
+				fi
+				sleep 0.1
+				w=$((w + 1))
+			done
+		fi
 		exit 0
 	fi
 	# launch --console-pty <udid> <bundle id> <args>...
 	printf '%s\n' "$*" >> "$st/launches"
 	c=$st/container/Documents/baseq2
+	# seconddies (FIX88): the second start dies before its first print, so it writes no log of its own;
+	# it ends on the count of starts in launches, not on a time
+	if [ "$sc" = seconddies ] && [ "$(wc -l < "$st/launches")" -ge 2 ]; then
+		echo "Received signal 11, exiting..."
+		exit 1
+	fi
 	mkdir -p "$c/scrnshot"
 	skip="ref_metal: the device floor (apple5) is not checked in the simulator"
 		drawable=12x7
@@ -338,9 +527,17 @@ launch)
 		esac
 	} > "$c/qconsole.log"
 	# no game data: the engine writes only the missing-data text, shows the alert and ends (VID_CheckGameData, Sys_Quit)
-	if [ "$sc" = nodata ]; then
-		printf '%s\n' "Quake II needs its game data. Copy pak0.pak from the baseq2 folder of Quake II into Files > On My iPhone (or iPad) > Quake II > baseq2, then start the game again." > "$c/qconsole.log"
-	fi
+	nodatatext="Quake II needs its game data. Copy pak0.pak from the baseq2 folder of Quake II into Files > On My iPhone (or iPad) > Quake II > baseq2, then start the game again."
+	case $sc in
+	nodata|alertcrash|alertdashmore|alertnoecho) printf '%s\n' "$nodatatext" > "$c/qconsole.log" ;;
+	# a pak named in the wrong case: the alert's text ends with the rename sentence
+	nodatarename) printf '%s\n' "$nodatatext The file PAK0.PAK must be renamed with lower case letters, for example pak0.pak." > "$c/qconsole.log" ;;
+	# the opening sentence on a line of its own (--launch "+echo Quake II needs its game data."), then a quit
+	# through Sys_Quit that is not Com_Quit's: not the alert's whole text (FIX88)
+	echodata) printf '%s\n' "Quake II needs its game data." > "$c/qconsole.log" ;;
+	# the alert's whole text inside a longer line: not a line of its own (FIX88)
+	inlinedata) printf '%s\n' "]say $nodatatext" > "$c/qconsole.log" ;;
+	esac
 	python3 -I "$(dirname "$0")/fakepix.py" tga "$c/scrnshot/q2_0000.tga" "$sc"
 	[ "$sc" = launchterm ] && trap "" TERM
 	# an app that stays at the console: appstays, and containerhang (the frame wait must end at its limit, not on the app's end);
@@ -351,29 +548,61 @@ launch)
 		echo "sleep 30.$$" > "$st/app.cmd"
 		exec sleep "30.$$"
 	fi
-	# a run with --background (IOS_SIM_BACKGROUND_AFTER is set) keeps the app alive through the background;
-	# bgdies is the app that ends during it
+	# bgdies: the app that ends during the background. It runs until the launch of the other app writes
+	# the flag file background (at most 30 s), not for a time of its own: a life of 1 s raced the run's
+	# 2 s background, and a slow host (the fake's own python3 above) let it outlive it (FIX122 slice 2)
+	if [ "$sc" = bgdies ]; then
+		echo $$ > "$st/client.pid"
+		echo "$4: $$"
+		echo "Metal API Validation Enabled"
+		w=0
+		while [ ! -f "$st/background" ] && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done
+		exit 0
+	fi
+	# a run with --background (IOS_SIM_BACKGROUND_AFTER is set) keeps the app alive through the background
 	life=1
 	[ -n "${IOS_SIM_BACKGROUND_AFTER-}" ] && life=4
 	[ "$sc" = bgshot ] && life=5
-	[ "$sc" = bgdies ] && life=1
 	sleep "$life.$$" &
 	p=$!
 	echo $p > "$st/app.pid"
 	echo "sleep $life.$$" > "$st/app.cmd"
-	echo "$4: $p"
+	# nodatarename's launch client prints its pid line only when the app ends (after Sys_Quit's line)
+	[ "$sc" = nodatarename ] || echo "$4: $p"
 	echo "Metal API Validation Enabled"
+	# no game data: the app's stdout as the engine's: Com_Printf's own 36-dash lines at startup
+	# (VID_Init, the sound and input init), then the alert's text (Com_Printf), before the alert ends
+	# it (FIX88). nodatarename ends its lines as a terminal does (\r\n, the --console-pty output)
+	dash="------------------------------------"
+	eol='\n'
+	[ "$sc" = nodatarename ] && eol='\r\n'
+	alert=
+	case $sc in
+	nodata|alertcrash|alertdashmore) alert=$nodatatext ;;
+	nodatarename) alert="$nodatatext The file PAK0.PAK must be renamed with lower case letters, for example pak0.pak." ;;
+	esac
+	# alertnoecho: the alert's text is in qconsole.log but never on the app's stdout
+	[ "$sc" = alertnoecho ] && printf '%s\n' "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash"
+	[ -z "$alert" ] || printf "%s$eol" "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash" "$alert"
 	wait "$p"
+	# Sys_Quit's last line, on the app's stdout, after the missing-data alert, and nothing of the engine's
+	# after it; alertcrash crashed in the shutdown before it; alertdashmore printed a Com_Printf dash line
+	# in the shutdown (the sound's) and more after it, then crashed
+	case $sc in
+	nodata|echodata|inlinedata|alertnoecho) printf '%s\n' "$dash" ;;
+	nodatarename) printf '%s\r\n' "$dash" "" "$4: $p" ;;
+	alertcrash) echo "Received signal 11, exiting..." ;;
+	alertdashmore) printf '%s\n' "$dash" "Shutting down the input." "Received signal 11, exiting..." ;;
+	esac
 	# a launch client that ignores TERM and outlives the app
-	[ "$sc" = launchterm ] && { echo $$ > "$st/hang.pid"; exec sleep 60; }
+	[ "$sc" = launchterm ] && { hang 60; }
 	exit 0 ;;
 get_app_container)
 	[ "$sc" = nocontainer ] && { echo "fake xcrun: no such container" >&2; exit 1; }
 	# containerhang: the first call hangs
 	if [ "$sc" = containerhang ] && [ ! -f "$st/hung" ]; then
 		: > "$st/hung"
-		echo $$ > "$st/hang.pid"
-		exec sleep 30
+		hang 30
 	fi
 	mkdir -p "$st/container"; echo "$st/container" ;;
 delete)
@@ -383,6 +612,32 @@ delete)
 	exit 0 ;;
 *) exit 1 ;;
 esac
+EOF
+	cat > "${sroot:?}/bin/fakedecoy" <<'EOF'
+#!/bin/bash
+# the decoy of "scripts/ios-sim.sh selftest" (FIX171, FIX189), "fakedecoy decoy.<pid>": not the hung
+# call. It lives until the case releases it (decoy.release in $FAKE_STATE) or its state directory goes,
+# never on a fixed lifetime; a TERM, HUP or INT that ends it is recorded in decoy.sig, and its own end
+# in decoy.end. FAKE_DECOY=early, a mutant, ends it on its own once the fake has named it
+st=${FAKE_STATE:?}
+for s in TERM HUP INT; do trap "echo $s > \"\$st/decoy.sig\"; exit 1" "$s"; done
+: > "$st/decoy.ready"
+n=0
+while [ ! -e "$st/decoy.release" ]; do
+	[ -d "$st" ] || exit 0
+	if [ "${FAKE_DECOY:-}" = early ] && [ -s "$st/decoy.pid" ]; then
+		echo "the early mutant ended it" > "$st/decoy.end"
+		exit 0
+	fi
+	# a selftest that was killed before its release removes no state directory: a cap far past any case
+	n=$((n + 1))
+	if [ "$n" -gt 6000 ]; then
+		echo "its cap of 6000 polls ran out" > "$st/decoy.end"
+		exit 0
+	fi
+	sleep 0.1
+done
+echo released > "$st/decoy.end"
 EOF
 	cat > "${sroot:?}/bin/make" <<'EOF'
 #!/bin/bash
@@ -474,7 +729,7 @@ EOF
 	# <name> <scenario> <ok|fail> <text the output must hold> <max seconds> [VAR=value]...
 	st_case()
 	{
-		local name=$1 sc=$2 want=$3 text=$4 max=$5 d rc=0 t0 why= other=
+		local name=$1 sc=$2 want=$3 text=$4 max=$5 d rc=0 t0 why= other= hpid hcmd
 		shift 5
 		ncase=$((ncase + 1))
 		d=$sroot/$name
@@ -484,12 +739,12 @@ EOF
 		t0=$(date +%s)
 		cmd=${ST_CMD:-smoke --out @D@/out}; cmd=${cmd//@D@/$d}
 		# ST_CWD: the directory the script runs in; no pathname expansion of the words of the command
-		( set -f; cd "${ST_CWD:-.}" && bounded 60 "${d:?}/run.log" env PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
+		( set -f; cd "${ST_CWD:-.}" && bounded "${ST_OUTER:-60}" "${d:?}/run.log" env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_LAUNCHER -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
 			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10 "$@" \
 			bash "$self" $cmd ) || rc=$?
 		t0=$(( $(date +%s) - t0 ))
 		if [ "$rc" = 124 ]; then
-			why="the smoke outlived 60 s"
+			why="the smoke outlived ${ST_OUTER:-60} s"
 		elif [ "$want" = ok ] && [ "$rc" != 0 ]; then
 			why="the smoke failed ($rc)"
 		elif [ "$want" = fail ] && [ "$rc" = 0 ]; then
@@ -509,9 +764,17 @@ EOF
 		if [ "$sc" = samename ] && ! grep '^55555555-' "${d:?}/state/devices" >/dev/null; then
 			why="${why:+$why; }a device named like this run's, listed before it, was deleted"
 		fi
-		if [ -f "${d:?}/state/hang.pid" ] && kill -0 "$(cat "${d:?}/state/hang.pid")" 2>/dev/null; then
-			kill -9 "$(cat "${d:?}/state/hang.pid")" 2>/dev/null
-			why="${why:+$why; }the hung simctl call was left running"
+		# only the fake's hung call: the PID in hang.pid still runs the command in hang.cmd (FIX171); a PID
+		# that runs but that ps gives no command line for is a failure of its own
+		if [ -f "${d:?}/state/hang.pid" ] && [ -s "${d:?}/state/hang.cmd" ]; then
+			hpid=$(cat "${d:?}/state/hang.pid")
+			hcmd=$(ps -o command= -p "$hpid" 2>/dev/null)
+			if [ "$hcmd" = "$(cat "${d:?}/state/hang.cmd")" ]; then
+				kill -9 "$hpid" 2>/dev/null # bounded-run: allowed: selftest: ends the fake hung call it checked
+				why="${why:+$why; }the hung simctl call was left running"
+			elif [ -z "$hcmd" ] && kill -0 "$hpid" 2>/dev/null; then # bounded-run: allowed: selftest: a hung call ps cannot name
+				why="${why:+$why; }ps gave no command line for the pid in hang.pid ($hpid), which runs"
+			fi
 		fi
 		if [ -n "$why" ]; then
 			echo "ios-sim: selftest: FAIL $name: $why"
@@ -519,6 +782,132 @@ EOF
 			nfail=$((nfail + 1))
 		else
 			echo "ios-sim: selftest: ok $name"
+		fi
+	}
+	# st_signal <name> <TERM|HUP|INT> (FIX131): the smoke, its first launcher read hung (FAKE_LAUNCHER=hang1),
+	# is sent the signal during that bounded read; it must exit, not 0, its device must be deleted, and the
+	# read's child must be gone 3 s after it exited. A non-interactive bash starts its async children with
+	# SIGINT ignored (docs/runbook/FIX131.md), so for INT the script is started through python3 with SIGINT
+	# reset to the default first, as a terminal's foreground job has it; the case is skipped, with its
+	# reason, only when that reset did not take, and fails when INT was deliverable but never sent. A third
+	# argument is the FAKE_LAUNCHER (hang1 when not given).
+	st_signal()
+	{
+		local name=$1 sig=$2 launcher=${3:-hang1} d spid hp hcmd w rc=0 why= sent= intdisp=default
+		local dfl='import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+open(sys.argv[1], "w").write("default\n" if signal.getsignal(signal.SIGINT) == signal.SIG_DFL else "ignored\n")
+os.execvp(sys.argv[2], sys.argv[2:])'
+		ncase=$((ncase + 1))
+		d=$sroot/$name
+		mkdir -p "${d:?}/state" || die "cannot create $d"
+		printf '%s\n' "11111111-1111-1111-1111-111111111111 Owner iPhone" \
+			"22222222-2222-2222-2222-222222222222 Owner iPad" > "${d:?}/state/devices"
+		set -- env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO=extra FAKE_LAUNCHER="$launcher" \
+			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10
+		if [ "$sig" = INT ]; then
+			"$@" python3 -I -c "$dfl" "${d:?}/intdisp" bash "$self" smoke --out "${d:?}/out" > "${d:?}/run.log" 2>&1 &
+		else
+			"$@" bash "$self" smoke --out "${d:?}/out" > "${d:?}/run.log" 2>&1 &
+		fi
+		spid=$!
+		w=0; while [ ! -s "${d:?}/state/hang.pid" ] && kill -0 "$spid" 2>/dev/null && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done # bounded-run: allowed: selftest: waits for the fake hung read
+		hp=$(cat "${d:?}/state/hang.pid" 2>/dev/null)
+		[ "$sig" != INT ] || intdisp=$(cat "${d:?}/intdisp" 2>/dev/null)
+		if [ -z "$hp" ]; then
+			why="the first launcher read did not start within 30 s"
+		elif [ "$intdisp" != default ]; then
+			:
+		else
+			kill -s "$sig" "$spid" 2>/dev/null && sent=1 # bounded-run: allowed: selftest: sends the signal under test
+			w=0; while kill -0 "$spid" 2>/dev/null && [ "$w" -lt 200 ]; do sleep 0.1; w=$((w + 1)); done # bounded-run: allowed: selftest: waits for the script under test
+		fi
+		if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the script under test outlived the signal
+			[ -n "$why" ] || [ "$intdisp" != default ] || why="the script did not exit within 20 s of $sig"
+			kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends the script under test that hung
+		fi
+		wait "$spid" 2>/dev/null || rc=$?
+		sleep 3
+		# only the fake's hung call: the PID in hang.pid still runs the command in hang.cmd (FIX171); a PID
+		# that runs but that ps gives no command line for is a failure of its own
+		if [ -n "$hp" ] && [ -s "${d:?}/state/hang.cmd" ]; then
+			hcmd=$(ps -o command= -p "$hp" 2>/dev/null)
+			if [ "$hcmd" = "$(cat "${d:?}/state/hang.cmd")" ]; then
+				kill -9 "$hp" 2>/dev/null # bounded-run: allowed: selftest: ends the fake hung launcher read it checked
+				[ "$intdisp" != default ] || why="${why:+$why; }the bounded launcher read (pid $hp) still ran 3 s after the script exited on $sig"
+			elif [ -z "$hcmd" ] && kill -0 "$hp" 2>/dev/null; then # bounded-run: allowed: selftest: a hung launcher read ps cannot name
+				why="${why:+$why; }ps gave no command line for the pid in hang.pid ($hp), which runs"
+			fi
+		fi
+		if [ -z "$why" ] && [ "$intdisp" = default ]; then
+			if [ -z "$sent" ]; then
+				why="$sig was deliverable but was not sent"
+			elif [ "$rc" = 0 ]; then
+				why="the script exited 0 on $sig"
+			elif grep '^AAAAAAAA-' "${d:?}/state/devices" >/dev/null; then
+				why="this run's device is left in the fake's device list"
+			fi
+		fi
+		if [ -n "$why" ]; then
+			echo "ios-sim: selftest: FAIL $name: $why"
+			tail -n 4 "${d:?}/run.log" | sed 's/^/    /'
+			nfail=$((nfail + 1))
+		elif [ "$intdisp" != default ]; then
+			echo "ios-sim: selftest: skip $name: SIGINT could not be reset to the default for the script (${intdisp:-no reading}), so INT cannot reach it"
+		else
+			echo "ios-sim: selftest: ok $name"
+		fi
+	}
+	# st_decoy <case dir name> [<reason>] (FIX171, FIX189): the decoy the fake started in that case, which
+	# is not the hung call although hang.pid names it, was in a group of its own when it was named, got no
+	# signal, and still runs its own command until the case releases it, so the check of the hung call
+	# left it alone. Three outcomes: it was signalled (decoy.sig names the signal), it ended before the
+	# release (its own record in decoy.end, or none), or it ran until it was released, which is the pass.
+	# With a reason (a mutant case), the check must fail with that reason
+	st_decoy()
+	{
+		local name=$1 want=${2:-} d=$sroot/$1 dp dc dg pc w why=
+		ncase=$((ncase + 1))
+		dp=$(cat "${d:?}/state/decoy.pid" 2>/dev/null)
+		dc=$(cat "${d:?}/state/decoy.cmd" 2>/dev/null)
+		dg=$(cat "${d:?}/state/decoy.pgid" 2>/dev/null)
+		if [ -z "$dp" ] || [ -z "$dc" ]; then
+			why="the fake started no decoy"
+		else
+			pc=$(ps -ww -o command= -p "$dp" 2>/dev/null)
+			if [ ! -s "${d:?}/state/decoy.sig" ] && [ "$pc" = "$dc" ]; then
+				: > "${d:?}/state/decoy.release"
+				w=0; while [ ! -s "${d:?}/state/decoy.end" ] && [ ! -s "${d:?}/state/decoy.sig" ] && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done
+				if [ ! -s "${d:?}/state/decoy.sig" ] && [ "$(cat "${d:?}/state/decoy.end" 2>/dev/null)" != released ]; then
+					why="the decoy (pid $dp) did not end within 30 s of its release"
+					[ "$(ps -ww -o command= -p "$dp" 2>/dev/null)" != "$dc" ] || kill -TERM "$dp" 2>/dev/null # bounded-run: allowed: selftest: ends the decoy it checked
+				fi
+			elif [ ! -s "${d:?}/state/decoy.sig" ] && [ -z "$pc" ] && kill -0 "$dp" 2>/dev/null; then # bounded-run: allowed: selftest: a decoy ps cannot name
+				why="ps gave no command line for the decoy (pid $dp), which runs"
+			elif [ ! -s "${d:?}/state/decoy.sig" ] && [ -s "${d:?}/state/decoy.end" ]; then
+				why="the decoy (pid $dp), which is not the hung call, ended on its own before the release ($(cat "${d:?}/state/decoy.end"))"
+			elif [ ! -s "${d:?}/state/decoy.sig" ]; then
+				why="the decoy (pid $dp), which is not the hung call, ended before the release and recorded neither a signal nor an end of its own (a SIGKILL, or a crash)"
+			fi
+			# read last: a signal its trap recorded while the case waited on the release
+			if [ -s "${d:?}/state/decoy.sig" ]; then
+				why="the decoy (pid $dp), which is not the hung call, was signalled ($(cat "${d:?}/state/decoy.sig"))"
+			fi
+			if [ "$dg" != "$dp" ]; then
+				why="${why:+$why; }the decoy (pid $dp) was not in a process group of its own when the fake named it (its group: ${dg:-none read})"
+			fi
+		fi
+		if [ -n "$want" ]; then
+			case $why in
+			*"$want"*) why= ;;
+			*) why="the mutant's decoy check gave \"${why:-no failure}\", not \"$want\"" ;;
+			esac
+		fi
+		if [ -n "$why" ]; then
+			echo "ios-sim: selftest: FAIL $name decoy: $why"
+			nfail=$((nfail + 1))
+		else
+			echo "ios-sim: selftest: ok $name decoy"
 		fi
 	}
 	# st_has <case dir name> <file|nofile|grep|nogrep> <path under the case dir> <text> <why>:
@@ -628,13 +1017,21 @@ EOF
 	# the shot is after the return, not before the background (the app lives 5 s here)
 	ST_CMD="run --out @D@/out --no-data --background 1 --shot 0" st_case run-background-before-shot bgshot ok "run ok, 1 start(s)" 30 IOS_SIM_BACKGROUND_AFTER=2
 	st_has run-background-before-shot grep state/relaunches "com.apple.Preferences"
-	ST_CMD="run --out @D@/out --no-data --background 1 --shot 0" st_case run-background-fails bgfail fail "simctl launch of the other app failed" 30 IOS_SIM_BACKGROUND_AFTER=0
+	ST_CMD="run --out @D@/out --no-data --background 1 --shot 0" st_case run-background-fails bgfail fail "simctl launch of the other app (com.apple.Preferences) failed" 30 IOS_SIM_BACKGROUND_AFTER=0
 	# the app ends during the background: the return is a restart, the run fails before any shot
 	ST_CMD="run --out @D@/out --no-data --background 2 --shot 0" st_case run-background-app-dies bgdies fail "the app did not survive the background" 30 IOS_SIM_BACKGROUND_AFTER=0
 	st_has run-background-app-dies nofile out/screen.1.png
 	ST_CMD="run --out @D@/out --no-data" st_case run-no-background extra ok "run ok, 1 start(s)" 30
 	st_has run-no-background nofile state/relaunches
 	ST_CMD="run --out @D@/out --background 3s" st_case run-background-not-digits extra fail "--background must be a number of seconds" 5
+	# the other app is the SDK's: tvOS has no com.apple.Preferences (TASK23 slice 3); IOS_SIM_BACKGROUND_APP overrides
+	ST_CMD="run --out @D@/out --no-data --background 1 --shot 0" st_case run-background-tvos tvos ok "run ok, 1 start(s)" 30 IOS_SIM_BACKGROUND_AFTER=0 IOS_SIM_SDK=appletvsimulator
+	st_has run-background-tvos line1 state/relaunches "com.apple.TVSettings"
+	ST_CMD="run --out @D@/out --no-data --background 1 --shot 0" st_case run-background-app-set extra ok "run ok, 1 start(s)" 30 IOS_SIM_BACKGROUND_AFTER=0 IOS_SIM_BACKGROUND_APP=org.example.other
+	st_has run-background-app-set line1 state/relaunches "org.example.other"
+	ST_CMD="run --out @D@/out --no-data --background 1" st_case run-background-app-bad extra fail "IOS_SIM_BACKGROUND_APP must be a bundle identifier" 5 IOS_SIM_BACKGROUND_AFTER=0 'IOS_SIM_BACKGROUND_APP=x;y'
+	# the value is judged only when --background uses it
+	ST_CMD="run --out @D@/out --no-data" st_case run-background-app-bad-unused extra ok "run ok, 1 start(s)" 30 'IOS_SIM_BACKGROUND_APP=x;y'
 	ST_CMD="run --out @D@/out --no-data --background 1" st_case run-background-after-not-digits extra fail "IOS_SIM_BACKGROUND_AFTER must be" 5 IOS_SIM_BACKGROUND_AFTER=x
 	ST_CMD="run --out @D@/out --shot 3s" st_case run-shot-not-digits extra fail "--shot must be a number of seconds" 5
 	ST_CMD="run --out @D@/out" st_case run-limit-not-digits extra fail "IOS_SIM_RUN_SECONDS must be" 5 IOS_SIM_RUN_SECONDS=1h
@@ -647,6 +1044,24 @@ EOF
 	ST_CMD="run --out @D@/out --no-data" st_case run-app-killed killed fail "does not show its own quit path" 30
 	# no game data: the app writes only the missing-data text and quits; that is its own quit path
 	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-quits nodata ok "run ok, 1 start(s)" 30
+	# FIX88: the alert's text with the rename sentence is its whole line too, and a \r\n output is read as lines
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-rename nodatarename ok "run ok, 1 start(s)" 30
+	# FIX88: the missing-data text is the alert's whole line: its opening sentence alone (an +echo), or the
+	# whole text inside a longer line, is not that quit path
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-echoed echodata fail "does not show its own quit path" 30
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-inline inlinedata fail "does not show its own quit path" 30
+	# FIX88: after the alert the app must reach Sys_Quit's last line: one that crashed in the shutdown fails
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-crash-after-alert alertcrash fail "does not show Sys_Quit's last line" 30
+	# FIX88: Sys_Quit's line is the last of the engine's output: a Com_Printf dash line after the alert
+	# (the shutdown's own) followed by more of the engine's output is not it
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-dash-then-more alertdashmore fail "does not show Sys_Quit's last line" 30
+	# FIX88: the alert's text must be on the app's stdout too: a final dash line alone is not enough
+	ST_CMD="run --out @D@/out --no-data" st_case run-missing-data-alert-not-echoed alertnoecho fail "does not show Sys_Quit's last line" 30
+	# FIX88: each start is judged by its own log: a second start that dies before it prints is not judged by
+	# the first one's log, which holds the shutdown line
+	ST_CMD="run --out @D@/out --no-data --launch +a --launch +b" st_case run-second-start-dies-unprinted seconddies fail "the engine wrote no qconsole.log in Documents/baseq2 after start 2" 30
+	st_has run-second-start-dies-unprinted file out/engine.1.log
+	st_has run-second-start-dies-unprinted nofile out/engine.2.log
 	ST_CMD="run --out @D@/out --no-data" st_case run-app-crashed crashed fail "does not show its own quit path" 30
 	ST_CMD="run --out @D@/out --no-data --launch +a --launch +b" st_case run-second-start-killed killed fail "start 1: the app ended and engine.1.log does not show" 30
 	# with --shot the script ends the app itself: no quit path is due; an app that ended before the shot is said so
@@ -663,19 +1078,19 @@ EOF
 	printf '%s\n' "$spid" > "$sroot/fake-terminate-stale/state/app.pid"
 	printf '%s\n' "sleep 31.1" > "$sroot/fake-terminate-stale/state/app.cmd"
 	FAKE_STATE="$sroot/fake-terminate-stale/state" "$sroot/bin/xcrun" simctl terminate AAAAAAAA-0000-0000-0000-000000000001 com.example
-	# a kill and its reap are asynchronous: give a wrongly sent signal up to 3 s to show before deciding
+	# a signal and its reap are asynchronous: give a wrongly sent signal up to 3 s to show before deciding
 	i=0
-	while kill -0 "$spid" 2>/dev/null && [ "$i" -lt 6 ]; do
+	while kill -0 "$spid" 2>/dev/null && [ "$i" -lt 6 ]; do # bounded-run: allowed: selftest: waits for a wrongly sent signal to show
 		sleep 0.5
 		i=$((i + 1))
 	done
-	if kill -0 "$spid" 2>/dev/null; then
+	if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the stale pid must still run
 		echo "ios-sim: selftest: ok fake-terminate-stale"
 	else
 		echo "ios-sim: selftest: FAIL fake-terminate-stale: the fake's terminate killed a PID that is not its app"
 		nfail=$((nfail + 1))
 	fi
-	kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
+	kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends its own sleep
 	# the runtime pick: the newest runtime that lists the device type, the general one on a tie
 	st_case runtime-tie-picks-general rttie ok "iOS 27.2)" 30
 	st_case runtime-newer-bound-picks-general rtnewer ok "iOS 27.2)" 30
@@ -691,11 +1106,99 @@ EOF
 	st_case runtime-set-version-tie-both-list-picks-most rttielist ok "iOS 27.2)" 30 IOS_SIM_RUNTIME=27.2
 	st_case runtime-set-bound-refused rttie fail "iPhone 17 is not supported by iOS 27.2 bound" 30 IOS_SIM_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-bound-27.2
 	st_case runtime-set-general rttie ok "iOS 27.2)" 30 IOS_SIM_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+	# the Apple TV build (TASK23): IOS_SIM_SDK=appletvsimulator builds for that SDK and picks the
+	# tvOS runtime and the Apple TV type; unset, the same lists give the iPhone on iOS
+	st_case tvos-picks-tvos-runtime tvos ok "(com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-4th-generation, tvOS 27.2)" 30 IOS_SIM_SDK=appletvsimulator
+	st_has tvos-picks-tvos-runtime grep state/calls "com.apple.CoreSimulator.SimRuntime.tvOS-27-2"
+	st_has tvos-picks-tvos-runtime grep out/build/make.args " IOS_SDK=appletvsimulator "
+	st_case tvos-lists-default-is-iphone tvos ok "(com.apple.CoreSimulator.SimDeviceType.iPhone-17, iOS 27.2)" 30
+	st_has tvos-lists-default-is-iphone grep out/build/make.args " IOS_SDK=iphonesimulator "
+	st_case tvos-without-tvos-runtime tvtypes fail "no available tvOS runtime" 30 IOS_SIM_SDK=appletvsimulator
+	# the Apple Vision Pro build (TASK175): IOS_SIM_SDK=xrsimulator builds for that SDK and picks
+	# the visionOS (xrOS) runtime and the Apple Vision Pro type; unset, the same lists give the
+	# iPhone on iOS; the tvOS build on them finds no Apple TV type
+	st_case xros-picks-xros-runtime xros ok "(com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K, visionOS 27.2)" 30 IOS_SIM_SDK=xrsimulator
+	st_has xros-picks-xros-runtime grep state/calls "com.apple.CoreSimulator.SimRuntime.xrOS-27-2"
+	st_has xros-picks-xros-runtime grep out/build/make.args " IOS_SDK=xrsimulator "
+	st_case xros-lists-default-is-iphone xros ok "(com.apple.CoreSimulator.SimDeviceType.iPhone-17, iOS 27.2)" 30
+	st_has xros-lists-default-is-iphone grep out/build/make.args " IOS_SDK=iphonesimulator "
+	st_case xros-lists-tvos-no-type xros fail "no device type Apple TV 4K (4th generation)" 30 IOS_SIM_SDK=appletvsimulator
+	st_case xros-without-xros-runtime xrtypes fail "no available visionOS runtime" 30 IOS_SIM_SDK=xrsimulator
+	st_case sdk-iphoneos-refused extra fail "IOS_SIM_SDK must be iphonesimulator (the default), appletvsimulator or xrsimulator" 5 IOS_SIM_SDK=iphoneos
+	st_has sdk-iphoneos-refused line1 run.log "IOS_SIM_SDK must be"
+	st_has sdk-iphoneos-refused nofile out/build/make.args
+	st_case sdk-xros-refused extra fail "IOS_SIM_SDK must be iphonesimulator (the default), appletvsimulator or xrsimulator" 5 IOS_SIM_SDK=xros
+	st_has sdk-xros-refused nofile out/build/make.args
+	st_case sdk-shell-text-refused extra fail "IOS_SIM_SDK must be iphonesimulator (the default), appletvsimulator or xrsimulator" 5 'IOS_SIM_SDK=$(touch sdk-ran)'
+	st_has sdk-shell-text-refused line1 run.log "IOS_SIM_SDK must be"
+	st_has sdk-shell-text-refused nofile out/build/make.args
 	st_case list-empty empty fail "simctl list devices: no device list" 30
 	st_case list-fails listfail fail "simctl list devices failed" 30
 	st_case list-hangs hang fail "timed out after 2 s: xcrun simctl list devices" 10 IOS_SIM_LIST_SECONDS=2
 	st_case device-from-before-gone vanish ok "not a failure): 22222222-2222-2222-2222-222222222222" 30
 	ST_CMD="run --out @D@/out" st_case run-device-from-before-gone vanish ok "not a failure): 22222222-2222-2222-2222-222222222222" 30
+	# the launcher of the device (TASK180): one line before the device is deleted, from the device's own
+	# launchd (simctl spawn on this run's UDID), for each SDK: no crash, a crash, a query that fails
+	for sdk in iphonesimulator:extra:SpringBoard appletvsimulator:tvos:PineBoard xrsimulator:xros:SurfBoard; do
+		l_sdk=${sdk%%:*}; l_rest=${sdk#*:}; l_sc=${l_rest%%:*}; l_lab=${l_rest#*:}; l_n=${l_sdk%simulator}
+		st_case launcher-no-crash-$l_n "$l_sc" ok "launcher: no crash" 30 IOS_SIM_SDK="$l_sdk"
+		st_case launcher-crash-$l_n "$l_sc" fail "launcher: 1 crash(es): com.apple.$l_lab, pid 100 -> 200, last exit status -11" 30 IOS_SIM_SDK="$l_sdk" FAKE_LAUNCHER=crash
+		st_has launcher-crash-$l_n grep state/calls "simctl delete AAAAAAAA-"
+		st_case launcher-unknown-$l_n "$l_sc" fail "launcher: unknown (launchctl list failed in the device)" 30 IOS_SIM_SDK="$l_sdk" FAKE_LAUNCHER=qfail
+	done
+	# the same in run, and the device is shut down and deleted after a crash, on each path
+	ST_CMD="run --out @D@/out" st_case launcher-run-no-crash extra ok "launcher: no crash" 30
+	ST_CMD="run --out @D@/out" st_case launcher-run-crash extra fail "launcher: 1 crash(es): com.apple.SpringBoard" 30 FAKE_LAUNCHER=crash
+	st_has launcher-run-crash grep state/calls "simctl shutdown AAAAAAAA-"
+	st_has launcher-run-crash grep state/calls "simctl delete AAAAAAAA-"
+	st_has launcher-run-crash nogrep out/devices.after.json "AAAAAAAA-"
+	ST_CMD="run --out @D@/out" st_case launcher-run-unknown extra fail "launcher: unknown (the device's launchd lists no com.apple.SpringBoard)" 30 FAKE_LAUNCHER=nolabel
+	# a crash by its other signs: no pid, or the same pid with a new status
+	st_case launcher-crash-no-pid extra fail "pid 100 -> -, last exit status -11" 30 FAKE_LAUNCHER=crashdead
+	st_case launcher-crash-new-pid-clean-exit extra fail "pid 100 -> 200, last exit status 0" 30 FAKE_LAUNCHER=restart
+	st_case launcher-crash-new-status extra fail "launcher: 1 crash(es)" 30 FAKE_LAUNCHER=crashstatus
+	# the baseline that cannot be read, a line that cannot be read, a launcher not running at the start
+	st_case launcher-unknown-baseline extra fail "launcher: unknown (launchctl list failed in the device)" 30 FAKE_LAUNCHER=qfailbase
+	st_case launcher-unknown-garbage extra fail "launcher: unknown (the device's launchd line for com.apple.SpringBoard cannot be read)" 30 FAKE_LAUNCHER=garbage
+	st_case launcher-unknown-not-running extra fail "launcher: unknown (com.apple.SpringBoard was not running at the start)" 30 FAKE_LAUNCHER=norun
+	# IOS_SIM_LAUNCHER_CRASH_OK=1 lets a crash pass (the line stays), and an unknown too; nothing else does
+	st_case launcher-crash-ok extra ok "launcher: 1 crash(es)" 30 FAKE_LAUNCHER=crash IOS_SIM_LAUNCHER_CRASH_OK=1
+	st_case launcher-unknown-ok extra ok "launcher: unknown (" 30 FAKE_LAUNCHER=qfail IOS_SIM_LAUNCHER_CRASH_OK=1
+	st_case launcher-crash-ok-not-one extra fail "launcher: 1 crash(es)" 30 FAKE_LAUNCHER=crash IOS_SIM_LAUNCHER_CRASH_OK=yes
+	# a run that dies on another failure after the boot still says what its launcher did and deletes its device
+	st_case launcher-line-on-early-failure nocontainer fail "launcher: no crash" 30
+	# a launcher that crashed during the boot: the baseline already reads a new pid and status -11; a boot that fails
+	# still prints the line; a check that hangs is killed at its 30 s bound (the generic check below finds a
+	# hung call left running) and is an unknown
+	st_case launcher-crash-before-run extra fail "launcher: 1 crash(es) before the run: com.apple.SpringBoard, pid 200, last exit status -11" 30 FAKE_LAUNCHER=bootcrash
+	ST_CMD="run --out @D@/out" st_case launcher-run-crash-before-run extra fail "launcher: 1 crash(es) before the run: com.apple.SpringBoard" 30 FAKE_LAUNCHER=bootcrash
+	st_case launcher-boot-fails bootfail fail "launcher: unknown (the device did not boot)" 30
+	st_has launcher-boot-fails grep state/calls "simctl delete AAAAAAAA-"
+	ST_OUTER=150 st_case launcher-check-hangs extra fail "timed out after 30 s: xcrun simctl spawn" 100 FAKE_LAUNCHER=hang2
+	st_has launcher-check-hangs grep run.log "launcher: unknown (launchctl list failed in the device)"
+	# the first read (the baseline) has its own hang case (FIX131), so a split of the call site keeps its bound
+	ST_OUTER=150 st_case launcher-baseline-hangs extra fail "timed out after 30 s: xcrun simctl spawn" 100 FAKE_LAUNCHER=hang1
+	st_has launcher-baseline-hangs grep run.log "launcher: unknown (launchctl list failed in the device)"
+	st_has launcher-baseline-hangs line1 state/lcalls 1
+	# a signal during a bounded call stops that call's child too (FIX131)
+	st_signal launcher-term-stops-read TERM
+	st_signal launcher-hup-stops-read HUP
+	st_signal launcher-int-stops-read INT
+	# each check of the hung call KILLs the pid in hang.pid only while it runs hang.cmd: a decoy the fake
+	# started, named in hang.pid but running another command, is left running (FIX171)
+	st_case hung-call-decoy hangdecoy ok "launcher: no crash" 30
+	st_decoy hung-call-decoy
+	st_signal launcher-term-decoy TERM hang1decoy
+	st_decoy launcher-term-decoy
+	# the decoy check tells a signal from an end of its own, and neither from a decoy left alone (FIX189):
+	# two mutants of the fake's decoy, each caught by its own reason
+	st_case hung-call-decoy-term hangdecoy ok "launcher: no crash" 30 FAKE_DECOY=term
+	st_decoy hung-call-decoy-term "which is not the hung call, was signalled (TERM)"
+	st_case hung-call-decoy-early hangdecoy ok "launcher: no crash" 30 FAKE_DECOY=early
+	st_decoy hung-call-decoy-early "ended on its own before the release (the early mutant ended it)"
+	# only this run's device is asked
+	st_has launcher-no-crash-iphone nogrep state/calls "spawn 11111111-"
+	st_has launcher-no-crash-iphone grep state/calls "simctl spawn AAAAAAAA-"
 	st_case own-device-left leftover fail "is still listed after its delete" 30
 	ST_CMD="run --out @D@/out" st_case run-own-device-left leftover fail "is still listed after its delete" 30
 	st_case create-times-out createhang fail "deleting AAAAAAAA-0000-0000-0000-" 30 IOS_SIM_CREATE_SECONDS=2
@@ -785,6 +1288,28 @@ digits IOS_SIM_RUN_SECONDS "$run_s"
 [ -z "$bg" ] || digits "--background" "$bg"
 bgafter=${IOS_SIM_BACKGROUND_AFTER-15}
 digits IOS_SIM_BACKGROUND_AFTER "$bgafter"
+# the SDK of the build (TASK23): the iOS simulator's, or the Apple TV simulator's; nothing else
+# reaches make or the runtime pick
+case ${IOS_SIM_SDK:-} in
+''|iphonesimulator) ;;
+appletvsimulator) ;;
+xrsimulator) ;;
+*) die "IOS_SIM_SDK must be iphonesimulator (the default), appletvsimulator or xrsimulator" ;;
+esac
+# TASK23 slice 3: the other app --background launches. com.apple.Preferences is the iPhone's and iPad's
+# (and visionOS's); the Apple TV simulator has its own settings app
+if [ -n "$bg" ]; then
+	bg_app=${IOS_SIM_BACKGROUND_APP-}
+	if [ -z "$bg_app" ]; then
+		case ${IOS_SIM_SDK:-} in
+		appletvsimulator) bg_app=com.apple.TVSettings ;;
+		*) bg_app=com.apple.Preferences ;;
+		esac
+	fi
+	case $bg_app in
+	''|[!A-Za-z0-9]*|*[!A-Za-z0-9.-]*) die "IOS_SIM_BACKGROUND_APP must be a bundle identifier (letters, digits, dots and hyphens), not \"$bg_app\"" ;;
+	esac
+fi
 
 # the owner's data: checked before anything is built or created
 if [ -n "$data" ]; then
@@ -812,12 +1337,47 @@ case "$out/" in "$repo/"*) die "--out must be outside the checkout ($repo), not 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ios-sim.XXXXXX") || die "no scratch directory"
 udid=
 lpid=
+late=
+# late_signal: the INT, TERM and HUP trap while cleanup's own bounded calls
+# run (a second signal): the bounded call it cut short is stopped with its
+# whole group, the scratch directory goes, and the script ends; the device
+# is left, and said
+late_signal()
+{
+	if bench_deferred 1; then return 0; fi
+	trap '' INT TERM HUP
+	if [ -n "${BENCH_BOUNDED_PID:-}" ]; then
+		bench_stop_group "$BENCH_BOUNDED_PID" 5 "${BENCH_BOUNDED_REAPED:-}" ||
+			echo "ios-sim: could not tell whether pid $BENCH_BOUNDED_PID is still the command this script started; it may still run" >&2
+		BENCH_BOUNDED_PID=
+	fi
+	[ -z "$udid" ] || echo "ios-sim: a second signal in cleanup: the device $udid is left; delete it with: xcrun simctl delete $udid" >&2
+	rm -rf "${tmp:?}"
+	exit 1
+}
 cleanup()
 {
-	if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null; then
-		stop_pid "$lpid" || true
+	# a second signal must not cut a group stop short (as pins.sh and ios-device.sh do)
+	trap '' INT TERM HUP
+	# a bounded call a signal cut short: its child's whole group, before cleanup's own bounded calls
+	if [ -n "${BENCH_BOUNDED_PID:-}" ]; then
+		bench_stop_group "$BENCH_BOUNDED_PID" 5 "${BENCH_BOUNDED_REAPED:-}" ||
+			echo "ios-sim: could not tell whether pid $BENCH_BOUNDED_PID is still the command this script started; it may still run" >&2
+		BENCH_BOUNDED_PID=
 	fi
+	if [ -n "$lpid" ]; then
+		stop_spawned "$lpid"
+		lpid=
+	fi
+	# those stops are done: INT, TERM and HUP caught again (late_signal),
+	# not ignored, since a command started while they are ignored inherits
+	# that, and the bounded calls below could then never stop it with TERM
+	# (only with SIGKILL); a caught one is the default in the command
+	late=1
+	trap late_signal INT TERM HUP
 	if [ -n "$udid" ]; then
+		# a run that stopped early still says what its launcher did (its exit status is already a failure)
+		[ -z "$launcher_booted" ] || launcher_report || true
 		bounded 60 "${tmp:?}/shutdown.out" xcrun simctl shutdown "$udid" || true
 		bounded 60 "${tmp:?}/delete.out" xcrun simctl delete "$udid" || echo "ios-sim: could not delete the device $udid" >&2
 		udid=
@@ -825,7 +1385,7 @@ cleanup()
 	rm -rf "${tmp:?}"
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'on_signal 1' INT TERM HUP
 
 # list_devices <file>: "simctl list devices -j" into <file>.json (bounded,
 # its status checked), then the default device set's devices, one
@@ -883,7 +1443,7 @@ lost_device()
 # ---- the data and the build --------------------------------------------
 
 build=$out/build
-makeargs=(-C "$repo" -j"${IOS_SIM_JOBS:-3}" QUIET=1 ios IOS_SDK=iphonesimulator IOS_ROOT="$build")
+makeargs=(-C "$repo" -j"${IOS_SIM_JOBS:-3}" QUIET=1 ios IOS_SDK="${IOS_SIM_SDK:-iphonesimulator}" IOS_ROOT="$build")
 # the bundle's data: the synthetic paks (smoke, run without --data); with
 # --data or --no-data the bundle holds none
 if [ -z "$data" ] && [ "$nodata" = 0 ]; then
@@ -917,19 +1477,26 @@ bounded "$list_s" "${tmp:?}/runtimes.json" -e "${tmp:?}/runtimes.err" xcrun simc
 # the runtime: the newest that lists the device type, on a version tie the one that lists the
 # most types (a runtime with no list counts as general); IOS_SIM_RUNTIME narrows the set, then
 # the same rule picks within it
-pick=$(python3 -I - "${tmp:?}/types.json" "${tmp:?}/runtimes.json" "${IOS_SIM_TYPE:-iPhone 17}" "${IOS_SIM_RUNTIME:-}" <<'EOF'
+# TASK23: IOS_SIM_SDK=appletvsimulator runs the tvOS build on a tvOS runtime and an Apple TV device type
+case ${IOS_SIM_SDK:-iphonesimulator} in
+appletvsimulator) sim_platform=tvOS; sim_osname=tvOS; sim_type_default="Apple TV 4K (4th generation)" ;;
+# TASK175: IOS_SIM_SDK=xrsimulator, a visionOS runtime (simctl's platform "xrOS") and the Apple Vision Pro type
+xrsimulator) sim_platform=xrOS; sim_osname=visionOS; sim_type_default="Apple Vision Pro" ;;
+*) sim_platform=iOS; sim_osname=iOS; sim_type_default="iPhone 17" ;;
+esac
+pick=$(python3 -I - "${tmp:?}/types.json" "${tmp:?}/runtimes.json" "${IOS_SIM_TYPE:-$sim_type_default}" "${IOS_SIM_RUNTIME:-}" "$sim_platform" "$sim_osname" <<'EOF'
 import json, sys
 types = json.load(open(sys.argv[1]))["devicetypes"]
 runtimes = json.load(open(sys.argv[2]))["runtimes"]
-want_type, want_rt = sys.argv[3], sys.argv[4]
+want_type, want_rt, want_platform, osname = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
 t = [d for d in types if want_type in (d["name"], d["identifier"])]
 if not t:
     sys.exit("no device type " + want_type)
-ios = [r for r in runtimes if r.get("isAvailable") and r.get("platform", "") == "iOS"]
+ios = [r for r in runtimes if r.get("isAvailable") and r.get("platform", "") == want_platform]
 if want_rt:
     ios = [r for r in ios if want_rt in (r.get("identifier"), r.get("version"), r.get("name"))]
 if not ios:
-    sys.exit("no available iOS runtime" + (" " + want_rt if want_rt else ""))
+    sys.exit("no available " + osname + " runtime" + (" " + want_rt if want_rt else ""))
 tid = t[0]["identifier"]
 def label(r):
     return str(r.get("name")) + " (" + str(r.get("identifier")) + ")"
@@ -941,7 +1508,7 @@ def ver(r):
     try:
         return [int(x) for x in r["version"].split(".")]
     except (KeyError, ValueError, AttributeError):
-        sys.exit("the iOS runtime " + label(r) + " has no numeric version")
+        sys.exit("the " + osname + " runtime " + label(r) + " has no numeric version")
 # the same rule for the default and for a version or name given: only a runtime that lists the
 # device type is a candidate (the others are skipped, whatever their version says); newest first;
 # on a version tie the runtime that lists the most device types (the general one)
@@ -949,12 +1516,95 @@ cand = [r for r in ios if lists(r)]
 if not cand:
     if want_rt:
         sys.exit(t[0]["name"] + " is not supported by " + ", ".join(r["name"] for r in ios))
-    sys.exit(t[0]["name"] + " is not supported by any available iOS runtime; tried " + ", ".join(label(r) for r in ios))
+    sys.exit(t[0]["name"] + " is not supported by any available " + osname + " runtime; tried " + ", ".join(label(r) for r in ios))
 rt = max(cand, key=lambda r: (ver(r), len(r["supportedDeviceTypes"]) if r.get("supportedDeviceTypes") else 1 << 30))
 print(t[0]["identifier"], rt["identifier"], rt["name"])
 EOF
 ) || die "no device for the run"
 read -r type_id rt_id rt_name <<< "$pick"
+# TASK180: did the launcher of this run's device crash or restart while the run was in progress?
+# The launcher is SpringBoard on iOS, PineBoard on tvOS and SurfBoard on visionOS (the label launchd of the
+# device knows it by, found from "simctl spawn <udid> launchctl list" on a throwaway device of each
+# platform, docs/runbook/TASK180.md). The device's own launchd keeps, per job, its pid and the last
+# exit status: a baseline taken once the device has booted and the same read before the device is
+# deleted differ if the launcher exited in between (a new pid, or a last exit status that is not
+# the baseline's: -11 is a SIGSEGV), whatever the engine's log says. One "simctl spawn" on this
+# run's UDID, bounded; nothing on the host is read. Any read that fails is "unknown", never a pass.
+case ${IOS_SIM_SDK:-iphonesimulator} in
+appletvsimulator) launcher_label=com.apple.PineBoard ;;
+xrsimulator) launcher_label=com.apple.SurfBoard ;;
+*) launcher_label=com.apple.SpringBoard ;;
+esac
+launcher_booted=
+launcher_base=
+launcher_base_why=
+launcher_done=
+launcher_early=
+launcher_bad=0
+# launcher_state: "<pid> <last exit status>" of the launcher into launcher_cur, or launcher_why
+launcher_state()
+{
+	launcher_cur=
+	launcher_why=
+	bounded 30 "${tmp:?}/launchctl.out" xcrun simctl spawn "$udid" launchctl list || { launcher_why="launchctl list failed in the device"; return 1; }
+	launcher_cur=$(awk -v l="$launcher_label" '$3 == l { print $1, $2; exit }' "${tmp:?}/launchctl.out")
+	[ -n "$launcher_cur" ] || { launcher_why="the device's launchd lists no $launcher_label"; return 1; }
+	printf '%s\n' "$launcher_cur" | grep -E -x '([0-9]+|-) -?[0-9]+' >/dev/null || { launcher_why="the device's launchd line for $launcher_label cannot be read"; launcher_cur=; return 1; }
+	return 0
+}
+# launcher_baseline: once the device has booted
+launcher_baseline()
+{
+	launcher_booted=1
+	if launcher_state; then
+		launcher_base=$launcher_cur
+		case $launcher_base in
+		# a device created by this run boots with its launcher's last exit status 0 (observed on iOS, tvOS
+		# and visionOS, docs/runbook/TASK180.md): any other status is an exit before the baseline
+		*\ 0) ;;
+		*) launcher_early=1 ;;
+		esac
+		case $launcher_base in
+		-\ 0) launcher_base=; launcher_base_why="$launcher_label was not running at the start" ;;
+		esac
+	else
+		launcher_base_why=$launcher_why
+	fi
+}
+# launcher_report: the one line, before the device is deleted (once); launcher_bad=1 when it
+# decides against the run: a crash, or unknown, unless IOS_SIM_LAUNCHER_CRASH_OK=1
+launcher_report()
+{
+	local bp bs cp cs line
+	[ -z "$launcher_done" ] || return 0
+	if [ -n "$launcher_early" ]; then
+		read -r bp bs <<< "$launcher_base"
+		line="launcher: 1 crash(es) before the run: $launcher_label, pid $bp, last exit status $bs, seen at $(date -u +%H:%M:%SZ)"
+		launcher_bad=1
+	elif [ -z "$launcher_base" ]; then
+		line="launcher: unknown (${launcher_base_why:-no baseline})"
+		launcher_bad=1
+	elif ! launcher_state; then
+		line="launcher: unknown ($launcher_why)"
+		launcher_bad=1
+	else
+		read -r bp bs <<< "$launcher_base"
+		read -r cp cs <<< "$launcher_cur"
+		if [ "$cp" = "$bp" ] && [ "$cs" = "$bs" ]; then
+			line="launcher: no crash"
+		else
+			line="launcher: 1 crash(es): $launcher_label, pid $bp -> $cp, last exit status $cs, seen at $(date -u +%H:%M:%SZ)"
+			launcher_bad=1
+		fi
+	fi
+	echo "ios-sim: $line"
+	launcher_done=1
+	if [ "${IOS_SIM_LAUNCHER_CRASH_OK-}" = 1 ] && [ "$launcher_bad" = 1 ]; then
+		echo "ios-sim: IOS_SIM_LAUNCHER_CRASH_OK=1: the launcher line does not fail the run"
+		launcher_bad=0
+	fi
+	return 0
+}
 name="yq2-ios-sim-$$"
 if ! bounded "$create_s" "${tmp:?}/create.out" xcrun simctl create "$name" "$type_id" "$rt_id"; then
 	cat "${tmp:?}/create.out" >&2
@@ -973,17 +1623,42 @@ fi
 list_devices "$out/devices.created" || die "no device list after simctl create"
 udids "$out/devices.created" > "${tmp:?}/udids.created"
 grep -F -x -e "$run_udid" "${tmp:?}/udids.created" >/dev/null || die "this run's device $run_udid is not in the device list taken after simctl create"
+launcher_booted=1
+launcher_base_why="the device did not boot"
 bounded "$boot_s" "$out/boot.log" xcrun simctl bootstatus "$udid" -b || die "the device did not boot (log: $out/boot.log)"
-bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot "$out/screen.png" || die "simctl io screenshot failed"
+launcher_baseline
+bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/screen.png" || die "simctl io screenshot failed"
 bounded 180 "${tmp:?}/install.out" xcrun simctl install "$udid" "$app" || { cat "${tmp:?}/install.out" >&2; die "simctl install failed"; }
 
 # ---- the run ---------------------------------------------------------------
 
 # Com_Quit's line in the engine's log: the app ended through its own quit path
 shutdown_line='----------- shutting down ----------'
-# a start with no game data ends through VID_CheckGameData: it prints this text, shows the alert and quits
-# (Sys_Quit, never Com_Quit), so this line is that quit path
-missing_data_line='Quake II needs its game data.'
+# a start with no game data ends through VID_CheckGameData: it prints the alert's text, shows the alert and
+# quits (Sys_Quit, never Com_Quit), so that whole line is its quit path in the log. The text is
+# Sys_MissingDataMessage's on every SDK (tvOS opens with a comma), with the rename sentence when a pak is
+# named in the wrong case; only the whole line counts, not its opening sentence alone (an +echo) (FIX88)
+missing_data_re='^Quake II needs its game data[.,] .*then start the game again\.( The file .* must be renamed with lower case letters, for example pak0\.pak\.)?$'
+# Sys_Quit's last line, printf to stdout just before exit(0): after the alert the app's own output
+# (--console-pty, console.<n>.log) must reach it, or it crashed in the shutdown (FIX88)
+sys_quit_line='------------------------------------'
+# sys_quit_last <console log>: the app's output, read with any \r of a terminal's line end removed, holds
+# the alert's whole text as a line of its own (Com_Printf echoes it to stdout), and its last line is
+# Sys_Quit's, leaving out empty lines and the launch client's own pid line ("<bundle id>: <pid>", which
+# it may print only when the app ends). Com_Printf prints the same 36 dashes at startup (VID_Init, the
+# sound and input init) and in the shutdown, so a dash line anywhere is not Sys_Quit's; Sys_Quit prints
+# its line just before exit(0), and the engine registers no atexit handler, so nothing of the engine's
+# comes after it. The last line is not the alert's, so the alert's line comes before it (FIX88)
+sys_quit_last()
+{
+	local f=${tmp:?}/console.lines
+	tr -d '\r' < "$1" | BID=$bid awk 'BEGIN { b = ENVIRON["BID"] ": " }
+		$0 == "" { next }
+		index($0, b) == 1 && substr($0, length(b) + 1) ~ /^[0-9]+$/ { next }
+		{ print }' > "$f" || return 1
+	grep -E -e "$missing_data_re" "$f" >/dev/null || return 1
+	[ "$(tail -n 1 "$f")" = "$sys_quit_line" ]
+}
 # data_container: the app's data container into $container (fail closed)
 data_container()
 {
@@ -1002,31 +1677,30 @@ launch_app()
 	shift 4
 	shot_taken=0
 	log=$out/console.$n.log
-	SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl launch --console-pty "$udid" "$bid" "$@" > "$log" 2>&1 &
-	lpid=$!
+	spawn_launch "$log" env SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl launch --console-pty "$udid" "$bid" "$@"
 	# the launch client lives as long as the app (--console-pty) and
 	# its pid line may come only when the app ends: watch the client
 	apid=$lpid
 	echo "ios-sim: app $bid pid $apid"
 	t=0
 	t0=$SECONDS
-	while kill -0 "$apid" 2>/dev/null; do
+	while bench_pid_alive "$apid"; do
 		if [ -n "$bg" ] && [ "$bgdone" = 0 ] && [ "$t" -ge "$bgafter" ]; then
 			# the app goes to the background as a person's Home does: another app takes the screen
-			bounded 30 "${tmp:?}/bg.out" xcrun simctl launch "$udid" com.apple.Preferences || die "simctl launch of the other app failed"
+			bounded 30 "${tmp:?}/bg.out" xcrun simctl launch "$udid" "$bg_app" || die "simctl launch of the other app ($bg_app) failed"
 			sleep "$bg"
 			t=$((t + bg))
 			bounded 30 "${tmp:?}/fg.out" xcrun simctl launch "$udid" "$bid" || die "simctl launch of the app (the return) failed"
 			bgdone=1
 			shotbase=$t
 			# the same process must have lived through the background: a launch of a dead app starts a new one, which is a restart, not a resume
-			kill -0 "$apid" 2>/dev/null || die "the app did not survive the background (the process $apid ended; the return started it again)"
+			bench_pid_alive "$apid" || die "the app did not survive the background (the process $apid ended; the return started it again)"
 			# the system's own log of the app (a command buffer submitted in the background is reported there)
 			[ -n "$shotat" ] || shotat=0
 		fi
 		# with --background the shot waits for the return
 		if [ -n "$shotat" ] && { [ -z "$bg" ] || [ "$bgdone" = 1 ]; } && [ "$t" -ge $((shotat + shotbase)) ]; then
-			bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot "$out/screen.$n.png" || die "simctl io screenshot failed"
+			bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/screen.$n.png" || die "simctl io screenshot failed"
 			if [ -n "$bg" ]; then
 				bounded 90 "$out/oslog.$n.txt" xcrun simctl spawn "$udid" log show --last 5m --predicate 'process == "quake2"' || die "simctl spawn log show failed"
 			fi
@@ -1046,12 +1720,9 @@ launch_app()
 	if [ -n "$shotat" ] && [ "$shot_taken" = 0 ]; then
 		echo "ios-sim: start $n: the app ended before the screenshot (due $shotat s after the start or the return): none was taken" >&2
 	fi
-	while kill -0 "$lpid" 2>/dev/null && [ "$w" -lt 10 ]; do sleep 1; w=$((w + 1)); done
-	if kill -0 "$lpid" 2>/dev/null; then
+	if ! await_launch 10; then
 		echo "ios-sim: the launch client did not exit after the app; stopping it" >&2
-		stop_pid "$lpid" || true
-	else
-		wait "$lpid" 2>/dev/null
+		stop_spawned "$lpid"
 	fi
 	lpid=
 }
@@ -1081,6 +1752,11 @@ if [ "$mode" = run ]; then
 		# split at spaces by read, not by an unquoted expansion: a * or ? is not a pattern here
 		words=()
 		read -r -a words <<< "$l"
+		# each start is judged by its own log: the last start's is removed first, so one that dies
+		# before its first print (the engine opens the log only then) leaves none (FIX88)
+		data_container
+		rm -f "$container/Documents/baseq2/qconsole.log"
+		[ ! -e "$container/Documents/baseq2/qconsole.log" ] || die "cannot remove the last start's qconsole.log before start $n"
 		launch_app "$run_s" "IOS_SIM_RUN_SECONDS" "$shot" "$n" +set vid_renderer metal +set logfile 2 ${words[@]+"${words[@]}"}
 		data_container
 		docs=$container/Documents/baseq2
@@ -1090,14 +1766,20 @@ if [ "$mode" = run ]; then
 		cp "$docs/qconsole.log" "$out/engine.$n.log"
 		# a start the script ended itself (the shot, then terminate) has no quit path to show; one that
 		# ended on its own did, or it was killed or it crashed (decided from the engine's own log)
-		if [ "$shot_taken" = 0 ] && ! grep -F -x -e "$shutdown_line" "$out/engine.$n.log" >/dev/null \
-			&& ! grep -F -e "$missing_data_line" "$out/engine.$n.log" >/dev/null; then
-			die "start $n: the app ended and engine.$n.log does not show its own quit path (\"$shutdown_line\", or the missing-data text): it was killed or it crashed"
+		if [ "$shot_taken" = 0 ] && ! grep -F -x -e "$shutdown_line" "$out/engine.$n.log" >/dev/null; then
+			if ! grep -E -e "$missing_data_re" "$out/engine.$n.log" >/dev/null; then
+				die "start $n: the app ended and engine.$n.log does not show its own quit path (\"$shutdown_line\", or the missing-data alert's whole text, each a line of its own): it was killed or it crashed"
+			fi
+			# Sys_Quit's line as the last of the engine's output, after the alert's text (sys_quit_last)
+			if ! sys_quit_last "$out/console.$n.log"; then
+				die "start $n: the app showed the missing-data alert and console.$n.log does not show Sys_Quit's last line (\"$sys_quit_line\") as the last of the engine's output after the alert's text: it crashed in the shutdown"
+			fi
 		fi
 		if [ -d "$docs/scrnshot" ]; then
 			mkdir -p "$out/frames.$n" && cp "$docs/scrnshot/"* "$out/frames.$n/" 2>/dev/null
 		fi
 	done
+	launcher_report
 	bounded 60 "${tmp:?}/shutdown.out" xcrun simctl shutdown "$udid" || true
 	bounded 60 "${tmp:?}/delete.out" xcrun simctl delete "$udid" || die "could not delete the device $udid"
 	udid=
@@ -1106,6 +1788,7 @@ if [ "$mode" = run ]; then
 	gone=$(comm -23 "${tmp:?}/udids.before" "${tmp:?}/udids.after" | tr '\n' ' ')
 	[ -z "$gone" ] || echo "ios-sim: warning: devices listed before the run are gone after it (not this run's, not a failure): $gone" >&2
 	grep -F -x -e "$run_udid" "${tmp:?}/udids.after" >/dev/null && die "this run's device $run_udid is still listed after its delete"
+	[ "$launcher_bad" = 0 ] || die "the launcher line above fails the run (IOS_SIM_LAUNCHER_CRASH_OK=1 accepts it)"
 	echo "ios-sim: run ok, $n start(s) (artifacts in $out)"
 	exit 0
 fi
@@ -1113,8 +1796,7 @@ fi
 # The engine finds Documents/baseq2 by itself: no write-directory option.
 # r_mode 4 and vid_fullscreen 1 are what the real data's default.cfg sets: the screen is its own size whatever they say (TASK147)
 args=(+set vid_renderer metal +set logfile 2 +set metal_stats 1 +set r_mode 4 +set vid_fullscreen 1 +exec smoke.cfg)
-SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl launch --console-pty "$udid" "$bid" "${args[@]}" > "$out/console.log" 2>&1 &
-lpid=$!
+spawn_launch "$out/console.log" env SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl launch --console-pty "$udid" "$bid" "${args[@]}"
 # TASK147: the app stays at the console for smoke.cfg's frames, then quits by itself (the launch
 # client prints the app's pid only when it ends, so the app is watched through the launch client).
 # Once the engine's log shows the frame written, the simulator's own screenshot of it; then the app
@@ -1137,41 +1819,39 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 		framed=1
 		break
 	fi
-	kill -0 "$lpid" 2>/dev/null || break
+	bench_pid_alive "$lpid" || break
 	sleep 1
 done
 if [ -n "$framed" ]; then
 	sleep "${IOS_SIM_SETTLE_SECONDS:-3}"   # the console is drawn and presented
-	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot "$out/app.png" || die "simctl io screenshot of the app failed"
+	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/app.png" || die "simctl io screenshot of the app failed"
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
-	while kill -0 "$lpid" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
 		if engine_log_has "$shutdown_line"; then
 			quit_seen=1
 			break
 		fi
 		sleep 1
 	done
-elif kill -0 "$lpid" 2>/dev/null; then
+elif bench_pid_alive "$lpid"; then
 	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 	die "the engine did not write its frame within $smoke_s s; terminated the app"
 fi
 # an app that has not quit by itself is terminated (this device only; engine.log then shows no quit
 # path, which fails below); the launch client ends with the app
-if [ -z "$quit_seen" ] && kill -0 "$lpid" 2>/dev/null; then
+if [ -z "$quit_seen" ] && bench_pid_alive "$lpid"; then
 	echo "ios-sim: the app did not quit by itself within $smoke_s s; terminating it" >&2
 	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 fi
-w=0
-while kill -0 "$lpid" 2>/dev/null && [ "$w" -lt 10 ]; do sleep 1; w=$((w + 1)); done
+lgone=
+if await_launch 10; then lgone=1; fi
 apid=$(sed -n "s/^$bid: \([0-9][0-9]*\).*/\1/p" "$out/console.log" | head -n 1)
 [ -n "$apid" ] || echo "ios-sim: no pid line from the launch client (log: $out/console.log)" >&2
 echo "ios-sim: app $bid pid ${apid:-?}"
-if kill -0 "$lpid" 2>/dev/null; then
+if [ -z "$lgone" ]; then
 	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 	echo "ios-sim: the launch client did not exit after the app; stopping it" >&2
-	stop_pid "$lpid" || true
-else
-	wait "$lpid" 2>/dev/null
+	stop_spawned "$lpid"
 fi
 lpid=
 
@@ -1186,6 +1866,7 @@ tga=$(find "$container" -name 'q2_0000.tga' -type f | head -n 1)
 
 cleanup_device()
 {
+	launcher_report
 	bounded 60 "${tmp:?}/shutdown.out" xcrun simctl shutdown "$udid" || true
 	bounded 60 "${tmp:?}/delete.out" xcrun simctl delete "$udid" || die "could not delete the device $udid"
 	udid=
@@ -1203,6 +1884,7 @@ has() { grep -F -e "$1" "$out/engine.log" >/dev/null; }
 gone=$(comm -23 "${tmp:?}/udids.before" "${tmp:?}/udids.after" | tr '\n' ' ')
 [ -z "$gone" ] || echo "ios-sim: warning: devices listed before the run are gone after it (not this run's, not a failure): $gone" >&2
 grep -F -x -e "$run_udid" "${tmp:?}/udids.after" >/dev/null && bad "this run's device $run_udid is still listed after its delete"
+[ "$launcher_bad" = 0 ] || bad "the launcher line above fails the run (IOS_SIM_LAUNCHER_CRASH_OK=1 accepts it)"
 
 has "Using the linked-in renderer: ref_metal (linked in)" || bad "engine.log does not show the linked-in ref_metal"
 dev=$(grep -E '^Metal device: ' "$out/engine.log" | head -n 1)
@@ -1383,7 +2065,7 @@ if grep -E -i 'failed assertion|MTLDebug|validation error' "$out/console.log" "$
 	bad "a Metal validation message: $(head -n 2 "${tmp:?}/val" | tr '\n' ' ')"
 fi
 # TASK147: the app ended through its own quit path (smoke.cfg's quit): Com_Quit's line, then the
-# renderer's close (its metal_stats line); a kill or a crash leaves neither
+# renderer's close (its metal_stats line); a signal or a crash leaves neither
 awk -v s="$shutdown_line" '$0 == s { q = 1; next } q && /^ref_metal: metal_stats: / { m = 1 } END { exit !(q && m) }' "$out/engine.log" \
 	|| bad "engine.log does not show the app's own quit path (\"$shutdown_line\", then the renderer's metal_stats line): it was killed or it crashed"
 # TASK147: every vid_restart loads the renderer again (VID_CheckChanges); one is allowed (the header says why)

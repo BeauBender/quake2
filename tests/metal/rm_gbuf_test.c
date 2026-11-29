@@ -242,7 +242,7 @@ test_show(void)
 	CHECK(rm_gb_show(1) == 1);
 	CHECK(rm_gb_show(4.75f) == 4);
 	CHECK(rm_gb_show(6) == 6);
-	CHECK(rm_gb_show(7) == RM_GB_SHOW_MAX);
+	CHECK(rm_gb_show(9) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(1e10f) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(FLT_MAX) == RM_GB_SHOW_MAX);
 	CHECK(rm_gb_show(-1) == 0);
@@ -251,6 +251,22 @@ test_show(void)
 	CHECK(rm_gb_show(NAN) == 0);
 	CHECK(rm_gb_show(INFINITY) == 0);
 	CHECK(rm_gb_show(-INFINITY) == 0);
+}
+
+/* r_rt_flatlight (TASK173): 0 off, else the level 0 to 1 every lightmap sample is replaced by */
+static void
+test_flatlight(void)
+{
+	CHECK(rm_gb_flatlight(0) == 0.0f);
+	CHECK(rm_gb_flatlight(0.4f) == 0.4f);
+	CHECK(rm_gb_flatlight(1) == 1.0f);
+	CHECK(rm_gb_flatlight(1.5f) == 1.0f);
+	CHECK(rm_gb_flatlight(FLT_MAX) == 1.0f);
+	CHECK(rm_gb_flatlight(-0.5f) == 0.0f);
+	CHECK(rm_gb_flatlight(-FLT_MAX) == 0.0f);
+	CHECK(rm_gb_flatlight(NAN) == 0.0f);
+	CHECK(rm_gb_flatlight(INFINITY) == 0.0f);
+	CHECK(rm_gb_flatlight(-INFINITY) == 0.0f);
 }
 
 static void
@@ -707,6 +723,7 @@ main(void)
 	test_render_rect();
 	test_jitter();
 	test_show();
+	test_flatlight();
 	test_entity_split();
 	test_pixel_scale();
 	test_motion();

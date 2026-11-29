@@ -16,15 +16,27 @@
 #
 # Usage: scripts/test.sh            (from anywhere; exits non-zero on failure)
 #
-# -B forces a full rebuild: the Makefile does not emit header dependencies
-# on Darwin (no -MMD), so an incremental build can leave stale objects and
-# report success for a commit that does not compile. The full build of these
+# -B forces a full rebuild: the gate must compile every file of the commit
+# under test, whatever objects an earlier build left (the .d files track
+# headers, not a changed compiler, flag or Makefile). The full build of these
 # two targets takes a few seconds; the suite builds and runs in a few more.
 set -eu
+
+# A closed standard error becomes /dev/null, as bench_spawn does (FIX83):
+# a write to it would end this script (set -e) with no word, and the
+# scheduler's start below (3>&2) would fail and leave $! the watcher's, so
+# the gate would wait on that (FIX176). The lock's re-entry (an exec) keeps
+# a closed one.
+{ :; } 3>&2 2> /dev/null || exec 2> /dev/null
 
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty run
 # into success; the command-line overrides below are kept.
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
+# GLOBIGNORE from the environment would drop checks from the glob below,
+# and would reach the scheduler and every check; only the selection of the
+# harness checks sets it (TASK227)
+# (this host's /bin/sh, bash 3.2, imports it but does not filter globs by it)
+unset GLOBIGNORE
 
 cd "$(dirname "$0")/.."
 
@@ -104,7 +116,7 @@ gate_lock_shell=
 gate_watch_sh='trap "exit 0" TERM
 pp() { ps -o "$1=" -p "$2" 2> /dev/null | tr -d " "; }
 on=1
-while kill -0 "$PPID" 2> /dev/null; do
+while kill -0 "$PPID" 2> /dev/null; do # bounded-run: allowed: the gate parent watch: it polls the caller, and sends TERM only
 	sleep 0.5 2> /dev/null || sleep 1
 	o=$(pp ppid $$)
 	[ -z "$o" ] || [ "$o" = "$PPID" ] || exit 0
@@ -135,7 +147,8 @@ if [ "$lock_entry" = gate ] && [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
 	# job control, in its long spelling: the scheduler's short one below
 	# must stay the one line that tests/check-gate-parallel.sh mutates
 	set -o monitor
-	sh -c "$gate_watch_sh" gate-watch "$gate_lock_shell" < /dev/null > /dev/null 2>&1 &
+	# (its standard error is /dev/null before its fork too: see gate_sched)
+	{ sh -c "$gate_watch_sh" gate-watch "$gate_lock_shell" < /dev/null > /dev/null 2>&1 & } 2> /dev/null
 	gate_watch=$!
 	set +o monitor
 fi
@@ -147,6 +160,17 @@ if [ "$(git config --get core.hooksPath || true)" != ".githooks" ]; then
 fi
 
 gate_t0=$(date +%s)
+
+# The build host's gate requires the Metal builds (FIX115): on macOS with
+# the Metal compiler (xcrun -f metal, the test both checks use),
+# tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
+# skip their builds. A host without it still runs them, each saying that its
+# build is skipped. A value already in the environment is kept.
+if [ "$(uname -s)" = Darwin ] && command -v xcrun > /dev/null 2>&1 && xcrun -f metal > /dev/null 2>&1; then
+	CHECK_REF_METAL_REQUIRE=${CHECK_REF_METAL_REQUIRE:-1}
+	CHECK_METAL_SHIM_REQUIRE=${CHECK_METAL_SHIM_REQUIRE:-1}
+	export CHECK_REF_METAL_REQUIRE CHECK_METAL_SHIM_REQUIRE
+fi
 
 # The checks run through scripts/gate-checks.sh (FIX72): GATE_JOBS at a
 # time (default half the CPUs, at least 1; GATE_JOBS=1 runs them one after
@@ -168,19 +192,153 @@ gate_serial=""
 # gate-parallel about 180 s (its own self-test, 2026-11-16), identity-env
 # 46 s, ref-metal 35 s; every other check 23 s or less.
 gate_first="check-metalfx-report.sh check-gate-parallel.sh check-pins.sh check-bench.sh check-identity-env.sh check-ref-metal.sh"
+
+# The harness checks a change cannot affect are left out (TASK227), as a
+# pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
+# changed paths are the commits since the merge base of HEAD and
+# refs/remotes/origin/main, and the staged, unstaged and untracked files,
+# each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
+# from them with tests/ci-map.txt. Only a harness check is ever left out,
+# and one that is chosen runs whole. Every check runs, with one line that
+# says why, on GATE_ALL=1, with no selector or an empty or unreadable map,
+# no origin/main, no merge base, a git that fails, and a selector that
+# fails, prints a name it was not given or one twice, or chooses none. The
+# checks left out are taken from the scheduler's glob below by GLOBIGNORE
+# (its line stays as it is) and from gate_first, since the scheduler
+# refuses a name it is not given; a shell that ignores GLOBIGNORE runs
+# every check. Paths are never printed, only check names.
+gate_why=
+gate_skip=
+gate_tmp=
+gate_hall=
+gate_hsel=
+gate_names=
+gate_odd=
+for gate_t in tests/check-*.sh; do
+	case ${gate_t#tests/} in *[!A-Za-z0-9._-]*) gate_odd=1 ;; esac
+	if [ -f "$gate_t" ]; then
+		gate_names="$gate_names${gate_names:+ }${gate_t#tests/}"
+	fi
+done
+# gate_list <file> <names>: the lines of <file> on one line, when each is
+# one of <names> and none is there twice; fails otherwise
+gate_list() {
+	_gl=
+	while IFS= read -r _gn || [ -n "$_gn" ]; do
+		case $_gn in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
+		case " $2 " in *" $_gn "*) ;; *) return 1 ;; esac
+		case " $_gl " in *" $_gn "*) return 1 ;; esac
+		_gl="$_gl${_gl:+ }$_gn"
+	done < "$1"
+	printf '%s' "$_gl"
+}
+# gate_paths <base>: every changed path, each ended by a NUL: the tree's
+# difference from <base>, every path a commit since it touched (with a
+# stale origin/main the lane can hold main commits after <base>, and a path
+# one of them changed and the lane set back is in CI's list, not in the
+# tree's difference; --cc adds what a merge changed beyond its parents),
+# the index, the work tree and the untracked files
+gate_paths() {
+	git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z "$1" HEAD -- &&
+		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&
+		git diff --cached --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
+		git diff --no-renames --no-relative --no-ext-diff --no-color --name-only -z -- &&
+		git ls-files -z --others --exclude-standard --full-name
+}
+# (the names go to the selector unquoted: each holds no blank and no glob
+# character, or every check runs)
+# shellcheck disable=SC2086
+if [ "${GATE_ALL:-}" = 1 ]; then
+	gate_why="GATE_ALL=1"
+elif [ ! -f scripts/ci-select.sh ] || [ ! -f tests/ci-map.txt ] || [ ! -r tests/ci-map.txt ] || [ ! -s tests/ci-map.txt ]; then
+	gate_why="no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)"
+elif [ -z "$gate_names" ] || [ -n "$gate_odd" ]; then
+	gate_why="no check, or a check name the selection does not take"
+elif ! gate_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-select.XXXXXX" 2> /dev/null); then
+	gate_tmp=
+	gate_why="no scratch directory"
+elif ! bash scripts/ci-select.sh tests/ci-map.txt harness - $gate_names > "$gate_tmp/all" 2> /dev/null ||
+	! gate_hall=$(gate_list "$gate_tmp/all" "$gate_names"); then
+	gate_why="the selector failed on the map, or printed a name it was not given"
+elif ! git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' > /dev/null 2>&1; then
+	gate_why="no origin/main (refs/remotes/origin/main)"
+elif ! gate_base=$(git merge-base HEAD refs/remotes/origin/main 2> /dev/null) || [ -z "$gate_base" ]; then
+	gate_why="no merge base of HEAD and origin/main"
+elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null; then
+	gate_why="git failed to list the changed paths"
+elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
+	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
+	gate_why="the selector failed on the changed paths, or printed a name it was not given"
+elif [ -z "$gate_hsel" ]; then
+	gate_why="the selector chose no harness check"
+fi
+if [ -n "$gate_tmp" ]; then
+	rm -rf "$gate_tmp"
+fi
+if [ -z "$gate_why" ]; then
+	for gate_t in $gate_hall; do
+		case " $gate_hsel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac
+	done
+fi
+if [ -n "$gate_skip" ]; then
+	# not exported (allexport from SHELLOPTS in the environment would): the
+	# scheduler's glob needs it, the scheduler and the checks must not see it
+	set +a
+	GLOBIGNORE=
+	for gate_t in $gate_skip; do
+		GLOBIGNORE="$GLOBIGNORE${GLOBIGNORE:+:}tests/$gate_t"
+	done
+	for gate_t in tests/check-*.sh; do
+		case " $gate_skip " in *" ${gate_t#tests/} "*) gate_why="this shell ignores GLOBIGNORE" ;; esac
+	done
+	if [ -n "$gate_why" ]; then
+		unset GLOBIGNORE
+		gate_skip=
+	fi
+fi
+# gate_serial and gate_first keep only the checks that run: the scheduler
+# refuses a name it is not given
+gate_keep=
+for gate_t in $gate_serial; do
+	case " $gate_skip " in *" $gate_t "*) ;; *) gate_keep="$gate_keep${gate_keep:+ }$gate_t" ;; esac
+done
+gate_serial=$gate_keep
+gate_keep=
+for gate_t in $gate_first; do
+	case " $gate_skip " in *" $gate_t "*) ;; *) gate_keep="$gate_keep${gate_keep:+ }$gate_t" ;; esac
+done
+gate_first=$gate_keep
+if [ -n "$gate_why" ]; then
+	echo "test.sh: every check runs: $gate_why" >&2
+elif [ -n "$gate_skip" ]; then
+	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
+else
+	echo "test.sh: no harness check is left out: the change reaches every one" >&2
+fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
 # foreground to end): gate_stop passes it on as SIGTERM, which ends the
 # scheduler and every check it runs, waits for that, and fails the gate.
-# Job control is on for that one command, as gate-checks.sh does for each
-# check: it leads a process group of its own, and keeps SIGINT and SIGQUIT
-# as this script got them (a command started in the background without job
-# control ignores both, and so would every check). GATE_PARENT=$$ names
+# Job control is on for that one command: it leads a process group of its
+# own, with the supervisor of each check it runs, so a SIGKILL to this
+# script's group leaves them to end every check (below), and it keeps
+# SIGINT and SIGQUIT as this script got them (a command started in the
+# background without job control ignores both; each check gets every
+# signal at its default from its supervisor either way). GATE_PARENT=$$ names
 # this script to it: when this script dies, by any signal (SIGKILL too,
 # which no trap sees), the scheduler sees it within one poll and ends every
 # check, as on SIGTERM. Under the lock a SIGKILL to the caller's process
 # group kills the lock shell, not this script: the watcher above sees that
 # and sends this script the SIGTERM, so the same holds there.
+#
+# The child forked for each background start here (the watcher above, the
+# scheduler below) is in a process group of its own with SIGTTOU at its
+# default before its exec, and a line the shell writes there (under load
+# bash's "child setpgid (<pid> to <pid>): Operation not permitted", the
+# side of that race the parent's call already won) goes to this script's
+# standard error: on a terminal set to tostop it would stop that child and
+# hang the gate (FIX176). So that standard error is /dev/null for the fork
+# alone; the scheduler gets this script's back on fd 3.
 gate_sched=
 gate_stop() {
 	gate_unwatch
@@ -202,7 +360,7 @@ trap 'gate_stop 129' HUP
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
 set -m
-GATE_PARENT=$$ scripts/gate-checks.sh "$gate_serial" "$gate_first" tests/check-*.sh &
+{ 2>&3 3>&- GATE_PARENT=$$ scripts/gate-checks.sh "$gate_serial" "$gate_first" tests/check-*.sh & } 3>&2 2> /dev/null
 gate_sched=$!
 set +m
 wait "$gate_sched"

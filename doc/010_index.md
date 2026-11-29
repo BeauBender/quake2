@@ -1,5 +1,7 @@
 # Portmanbeau Quake II Documentation
 
+This is the fork's copy of upstream's documentation; see [FORK.md](../FORK.md).
+
 Welcome to the Portmanbeau Quake II documentation. Here is documented how
 Portmanbeau Quake II is installed and configured. Please make sure to read
 through the whole guide before asking questions!
@@ -14,9 +16,13 @@ Some general hints:
   game is running, the console is always opened and closed by pressing
   **Left Shift + Escape**.
 * Portmanbeau Quake II saves its configuration, savegames and screenshots to
-  *~/.yq2* (unixoid platforms) or *My Documents\YamagiQ2* (Windows).
+  *~/.local/share/YamagiQ2* (or *$XDG_DATA_HOME/YamagiQ2*, if the
+  `XDG_DATA_HOME` environment variable is set, or *~/.yq2*, if that directory
+  already exists).
   If Portmanbeau Quake II is started with the `-portable` switch all data is
-  saved in the same directory as the executables.
+  saved in the same directory as the executables. On iOS, iPadOS, tvOS and
+  visionOS the app's *Documents* folder is used instead, see the
+  [Installation Guide](020_installation.md).
 
 The documentation is split into several documents:
 

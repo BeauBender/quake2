@@ -49,6 +49,7 @@
 
 #include "header/rmb.h"
 #include "header/rmb_drain.h"
+#include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_device.m is written for ARC: compile it with -fobjc-arc"
@@ -70,10 +71,13 @@ rmb_stats_t rmb_counts;
 static int rmb_cs_mode;
 static CGColorSpaceRef rmb_cs;
 static CGColorSpaceRef rmb_cs_own;   /* the layer's own colour space, kept while ours is on it (may be NULL) */
-
-/* rmb_encode.m */
-void rmb_encode_abandon(void);
-void rmb_encode_release(void);
+/*
+ * r_hdr (TASK196, HD2): the float16 path asked for, whether the layer is
+ * set for it (RGBA16Float, extended linear sRGB, EDR), and that colour
+ * space while it is on the layer
+ */
+static int rmb_hdr_want, rmb_hdr_layer, rmb_hdr_dead;
+static CGColorSpaceRef rmb_hdr_cs;
 
 static atomic_ulong rmb_failed;
 static int rmb_sync = 1;
@@ -157,7 +161,6 @@ static id<MTLTexture> rmb_present_target[RMB_PRESENTS];      /* the target the s
 static int rmb_present_slot = -1;              /* the slot the open frame holds, or -1 */
 static id<MTLCommandBuffer> rmb_present_cmd;   /* the present of the frame that ends, committed after it */
 
-void rmb_watch(id<MTLCommandBuffer> cmd);
 static void rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done);
 
 /* With display sync off the frames are presented apart (with the present queue and its order queue made). */
@@ -351,12 +354,13 @@ rmb_present_take(int w, int h)
 
 	if (slot < 0)
 	{
+		rmb_counts.present_held++;   /* every slot held (TASK161) */
 		return nil;
 	}
 
-	/* a new size: no target of the old one is drawn into again */
-	if (rmb_present_target[slot] && ((rmb_present_target[slot].width != (NSUInteger)w) ||
-			(rmb_present_target[slot].height != (NSUInteger)h)))
+	/* a new size or colour format (r_hdr, TASK196): no target of the old one is drawn into again */
+	if (rmb_present_target[slot] && !rm_hdr_slot_keep((int)rmb_present_target[slot].pixelFormat,
+			(int)rmb_present_target[slot].width, (int)rmb_present_target[slot].height, rm_hdr_format(rmb_hdr_on()), w, h))
 	{
 		for (i = 0; i < RMB_PRESENTS; i++)
 		{
@@ -369,7 +373,7 @@ rmb_present_take(int w, int h)
 		@autoreleasepool
 		{
 			/* as rmb_encode.m's own target */
-			d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+			d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(MTLPixelFormat)rm_hdr_format(rmb_hdr_on())
 					width:(NSUInteger)w height:(NSUInteger)h mipmapped:NO];
 			d.storageMode = MTLStorageModePrivate;
 			d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
@@ -406,6 +410,41 @@ rmb_present_take(int w, int h)
  * drawable is then left for the next frame). With display sync off the
  * next one is then acquired ahead.
  */
+/*
+ * FIX133: the region the present writes (rm_present_region_in's), or 0
+ * when it writes nothing: a drawable and a frame of different formats
+ * (same_format 0: r_hdr switched while it was held), or on the float16 path
+ * (hdr) without its present pipeline (have_pso 0) or after a pipeline of
+ * it was not built (rmb_hdr_fail: a draw of the frame was skipped).
+ */
+int
+rmb_present_region(int region, int same_format, int hdr, int have_pso)
+{
+	if (!same_format || (hdr && (!have_pso || rmb_hdr_dead)))
+	{
+		return 0;
+	}
+
+	return region;
+}
+
+/*
+ * FIX133: drawable presented through cmd when the present wrote it
+ * (rmb_present_region nonzero), 1; 0 with it dropped unpresented (it goes
+ * back to the layer), as a frame of the other format always was.
+ */
+int
+rmb_present_written(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable, int region)
+{
+	if (!cmd || !drawable || !region)
+	{
+		return 0;
+	}
+
+	[cmd presentDrawable:drawable];
+	return 1;
+}
+
 id<CAMetalDrawable>
 rmb_next_drawable(void)
 {
@@ -431,7 +470,9 @@ rmb_next_drawable(void)
 	d = rmb_ahead_take();
 	want = rmb_layer.drawableSize;
 
-	if (d && ((d.texture.width != (NSUInteger)want.width) || (d.texture.height != (NSUInteger)want.height)))
+	/* nor of the layer's pixel format (r_hdr switched after it was acquired, TASK196) */
+	if (d && ((d.texture.width != (NSUInteger)want.width) || (d.texture.height != (NSUInteger)want.height) ||
+			(d.texture.pixelFormat != rmb_layer.pixelFormat)))
 	{
 		d = nil;
 	}
@@ -757,12 +798,13 @@ rmb_open(rmb_caps_t *caps, char *err, size_t errlen)
 static void
 rmb_cs_release(void)
 {
-	if (rmb_layer)
+	/* under r_hdr the layer keeps the extended space, and the one it was found with stays kept (TASK196) */
+	if (rmb_layer && !rmb_hdr_layer)
 	{
 		rmb_layer.colorspace = rmb_cs_own;   /* as found, not untagged */
 	}
 
-	if (rmb_cs_own)
+	if (rmb_cs_own && !rmb_hdr_layer)
 	{
 		CGColorSpaceRelease(rmb_cs_own);
 		rmb_cs_own = NULL;
@@ -783,13 +825,18 @@ rmb_cs_apply(void)
 		if (rmb_cs)
 		{
 			rm_ledger_create(&rmb_ledger, RM_OBJ_STATE);
-			rmb_cs_own = rmb_layer.colorspace;
-			if (rmb_cs_own)
-			{
-				CGColorSpaceRetain(rmb_cs_own);
-			}
 
-			rmb_layer.colorspace = rmb_cs;
+			/* under r_hdr the one found is kept already, and the layer keeps the extended space (TASK196) */
+			if (!rmb_hdr_layer)
+			{
+				rmb_cs_own = rmb_layer.colorspace;
+				if (rmb_cs_own)
+				{
+					CGColorSpaceRetain(rmb_cs_own);
+				}
+
+				rmb_layer.colorspace = rmb_cs;
+			}
 		}
 	}
 	else if (rmb_cs && (!rmb_layer || !rmb_cs_mode))
@@ -805,6 +852,181 @@ rmb_colorspace_set(int mode)
 	rmb_cs_apply();
 }
 
+/*
+ * r_hdr (TASK196, HD2; docs/plans/hdr-output.md, section 2.2): the layer
+ * set for the float16 path, RGBA16Float in extended linear sRGB with
+ * wantsExtendedDynamicRangeContent, or back to the stock BGRA8Unorm with
+ * the colour space metal_colorspace gives it: ours, or the one the layer
+ * was found with, which is kept here when metal_colorspace 0 has not kept
+ * it. Between frames; the frame's targets follow at the next frame.
+ */
+static void
+rmb_hdr_apply(void)
+{
+	if (!rmb_layer || (rmb_hdr_want == rmb_hdr_layer))
+	{
+		return;
+	}
+
+	if (rmb_hdr_want)
+	{
+		CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
+
+		if (!cs)
+		{
+			return;
+		}
+
+		rm_ledger_create(&rmb_ledger, RM_OBJ_STATE);
+		rmb_hdr_cs = cs;
+
+		/* metal_colorspace 0: the layer's colour space as found, put back when r_hdr goes to 0 */
+		if (!rmb_cs)
+		{
+			rmb_cs_own = rmb_layer.colorspace;
+			if (rmb_cs_own)
+			{
+				CGColorSpaceRetain(rmb_cs_own);
+			}
+		}
+
+		rmb_layer.pixelFormat = MTLPixelFormatRGBA16Float;
+		rmb_layer.colorspace = rmb_hdr_cs;
+#if TARGET_OS_OSX
+		rmb_layer.wantsExtendedDynamicRangeContent = YES;
+#elif !TARGET_OS_TV /* not on tvOS (the plan, section 3) */
+		if (@available(iOS 16.0, *))
+		{
+			rmb_layer.wantsExtendedDynamicRangeContent = YES;
+		}
+#endif
+		rmb_hdr_layer = 1;
+		return;
+	}
+
+	rmb_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+#if TARGET_OS_OSX
+	rmb_layer.wantsExtendedDynamicRangeContent = NO;
+#elif !TARGET_OS_TV /* not on tvOS (the plan, section 3) */
+	if (@available(iOS 16.0, *))
+	{
+		rmb_layer.wantsExtendedDynamicRangeContent = NO;
+	}
+#endif
+	rmb_layer.colorspace = rmb_cs ? rmb_cs : rmb_cs_own;
+
+	if (!rmb_cs && rmb_cs_own)
+	{
+		CGColorSpaceRelease(rmb_cs_own);
+	}
+
+	if (!rmb_cs)
+	{
+		rmb_cs_own = NULL;
+	}
+
+	CGColorSpaceRelease(rmb_hdr_cs);
+	rmb_hdr_cs = NULL;
+	rm_ledger_destroy(&rmb_ledger, RM_OBJ_STATE);
+	rmb_hdr_layer = 0;
+}
+
+void
+rmb_hdr_set(int active)
+{
+	rmb_hdr_want = (active && !rmb_hdr_dead) ? 1 : 0;
+	rmb_hdr_apply();
+}
+
+/* a pipeline of the float16 path could not be built: off until the next renderer start (vid_restart, FIX133), applied by the next rmb_hdr_set (between frames) */
+void
+rmb_hdr_fail(void)
+{
+	rmb_hdr_dead = 1;
+	rmb_hdr_want = 0;
+}
+
+/*
+ * The float16 path may be tried again (FIX133). Called only by
+ * rmb_resources_close, once it has emptied the caches that remember the
+ * failure (fmt_variants' NSNull entries, the *_tried flags of the present,
+ * readback and tone-map pipelines): the dead flag and those caches always
+ * reset together. An rmb_attach without a close keeps both, so a cached
+ * failure never meets a path that is on again.
+ */
+void
+rmb_hdr_retry(void)
+{
+	rmb_hdr_dead = 0;
+}
+
+int
+rmb_hdr_failed(void)
+{
+	return rmb_hdr_dead;
+}
+
+int
+rmb_hdr_on(void)
+{
+	return rmb_hdr_layer;
+}
+
+/*
+ * The display's headroom now and its potential (the plan's section 2.4):
+ * below 0, unavailable, until HD1 reads them (NSScreen on macOS, UIScreen
+ * on iOS and iPadOS). The peak in force is then 1.0 (mtl_hdr_peak), and
+ * r_hdr 1 is shown at SDR white.
+ */
+void
+rmb_hdr_headroom(float *now, float *potential)
+{
+	*now = -1.0f;
+	*potential = -1.0f;
+}
+
+/* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_headroom) */
+int
+rmb_hdr_info(char *buf, size_t len)
+{
+	float now, potential;
+	char name[96] = "";
+	int edr = 0, fmt = 0;
+
+	if (rmb_layer)
+	{
+		CGColorSpaceRef cs = rmb_layer.colorspace;
+		CFStringRef n = cs ? CGColorSpaceCopyName(cs) : NULL;
+
+		if (n)
+		{
+			if (!CFStringGetCString(n, name, sizeof(name), kCFStringEncodingUTF8))
+			{
+				snprintf(name, sizeof(name), "unknown");
+			}
+
+			CFRelease(n);
+		}
+		else if (cs)
+		{
+			snprintf(name, sizeof(name), "unnamed");
+		}
+
+		fmt = (int)rmb_layer.pixelFormat;
+#if TARGET_OS_OSX
+		edr = rmb_layer.wantsExtendedDynamicRangeContent ? 1 : 0;
+#elif !TARGET_OS_TV /* not on tvOS (the plan, section 3) */
+		if (@available(iOS 16.0, *))
+		{
+			edr = rmb_layer.wantsExtendedDynamicRangeContent ? 1 : 0;
+		}
+#endif
+	}
+
+	rmb_hdr_headroom(&now, &potential);
+	return rm_hdr_info_format(fmt, name, edr, now, potential, buf, len);
+}
+
 int
 rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 {
@@ -814,7 +1036,7 @@ rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 		return 0;
 	}
 
-	rmb_detach();
+	rmb_detach();   /* a failed float16 path stays off: rmb_hdr_retry, at rmb_resources_close, clears it (FIX133) */
 	rmb_frames_reset(&rmb_frames);   /* frames begin on the new layer: a drain waits for every slot again (FIX84) */
 #if TARGET_OS_OSX
 	rmb_sync = vsync ? 1 : 0;
@@ -841,6 +1063,7 @@ rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 		/* an opaque layer of about 1720x700 points or more is shown once per refresh (FIX53) */
 		rmb_layer.opaque = rmb_sync ? YES : NO;
 		rmb_cs_apply();
+		rmb_hdr_apply();   /* r_hdr (TASK196) */
 	}
 
 	return 1;
@@ -896,6 +1119,15 @@ rmb_detach(void)
 		rmb_encode_abandon();   /* commits an open frame, presenting nothing */
 		rmb_drain();
 		rmb_ahead_drop();       /* nothing of this layer is left on the queue */
+		if (rmb_hdr_layer)
+		{
+			const int want = rmb_hdr_want;
+
+			/* the stock format and the colour space as found (TASK196); asked for again at the next attach */
+			rmb_hdr_want = 0;
+			rmb_hdr_apply();
+			rmb_hdr_want = want;
+		}
 		if (rmb_cs)
 		{
 			rmb_cs_release();   /* the view's layer is left as found */
@@ -969,6 +1201,13 @@ rmb_stats(rmb_stats_t *stats, rm_ledger_t *ledger)
 	*stats = rmb_counts;
 	stats->failed = atomic_load(&rmb_failed);
 	*ledger = rmb_ledger;
+}
+
+void
+rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable)
+{
+	*frames = rmb_counts.frames;
+	*no_drawable = rmb_counts.no_drawable;
 }
 
 void

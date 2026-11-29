@@ -17,15 +17,22 @@ This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
 dedicated server `q2ded`, built with the same flags, plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`,
-`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, the sound frontend `sound/sound.c` and the window
-code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (see "Client stubs" below),
+`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
+code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
 `tests/unit/test_imgscale.c`), and the
-software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; only
+software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
+`tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
+`wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the
-test runner. The last line says how many tests ran and how many failed; the
+test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
+the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
+home directory); no shipped binary holds them. `tests/unit/test_bspgraph.c` includes the renderers' shared
+BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`
+names that file as a prerequisite of the test object, since Darwin
+builds track no include dependencies. The last line says how many tests ran and how many failed; the
 exit status is 1 when a test failed and 2 when no test ran at all (a
 name filter that matches nothing, or a usage error), so a run that
 proved nothing never passes. `make clean` removes the build.
@@ -87,8 +94,12 @@ bad data, and `t_console()` returns what the engine printed.
 ends in a fatal error; it returns the child's exit status, and a child
 that runs longer than `t_child_timeout` seconds (10) is killed and
 reported as `T_EXIT_TIMEOUT`, so a hang cannot stall the gate. A check
-that fails inside the child fails the test. `t_pin(name, text)` compares against a pin.
+that fails inside the child fails the test, and so does a child killed
+by a signal (its output is printed; a sanitizer report is in it on a bare
+`make ASAN=1 UBSAN=1 test`, and in a log file under
+`tests/check-unit-sanitizers.sh`, which prints it). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
+`tests/unit/test_ipfilter.c` includes the game module's `src/game/g_svcmds.c` whole, with a fake `gi` and `filterban`, to test the IP filter.
 
 A test that crashes (a segfault, an abort) or a run that is
 interrupted prints the name of the running test to stderr, and the
@@ -104,7 +115,7 @@ state `cl_download.c` reads, and `tests/unit/stub_client_full.c` defines
 empty functions and the cvar pointers for the rest. A few stubs count
 what they were asked to draw (`V_AddLight`, `Draw_CharScaled`,
 `Draw_PicScaled`) so a test can see what the HUD or a light would have
-done; they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
+done, `Key_Event` and `Char_Event` record the keys and characters that reach them, and `CL_PinsRun` returns `stub_pins_run` (false unless a test sets it, as `test_ingate.c` does to stand in for a pin run), and `Key_KeynumToString` names a printable key by its character, for `keybind.c`'s config writer (`stub_client_full.c`); they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
 which a test calls first to give the cvars a value. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
@@ -113,7 +124,9 @@ UBSAN=1 test` after a change to this code: the bounds tests rely on the
 sanitizers to report an out-of-bounds access. The test objects are built
 with `-fno-sanitize-recover=undefined` in that build, so a report of
 undefined behaviour ends the run with a failure; the shipped binaries
-keep the default and only print it.
+keep the default and only print it. The gate and CI run that build on
+every run, in a scratch copy of the tree, through
+`tests/check-unit-sanitizers.sh`.
 
 ## Coverage
 
@@ -170,9 +183,9 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
   terminal (reads it, sets it with `stty`, or writes to it under
-  `stty tostop`) is stopped by it: `lock run` then says so, ends the
-  command and exits 74 with the lock free, so run anything that prompts
-  without the lock. A command run under the lock gets `BENCH_LOCK_TOKEN`, so a
+  `stty tostop`) is stopped by it and stays stopped, holding the lock,
+  until a signal (TERM or HUP) to `lock run` ends it and frees the lock,
+  so run anything that prompts without the lock. A command run under the lock gets `BENCH_LOCK_TOKEN`, so a
   `bench.sh` it starts runs straight through instead of waiting for
   itself.
 - `host` prints the host token (`h-` and 12 hex digits) and the class

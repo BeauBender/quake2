@@ -227,6 +227,7 @@ void SV_InitOperatorCommands(void);
 
 void SV_SendServerinfo(client_t *client);
 void SV_UserinfoChanged(client_t *cl);
+qboolean SV_SetConnectIP(char *userinfo, const char *ip);
 
 void Master_Heartbeat(void);
 void Master_Packet(void);
@@ -265,6 +266,7 @@ void SV_BuildClientFrame(client_t *client);
 extern game_export_t *ge;
 
 void SV_InitGameProgs(void);
+void SV_GameAddCommandString(const char *text);
 void SV_ShutdownGameProgs(void);
 void SV_InitEdict(edict_t *e);
 

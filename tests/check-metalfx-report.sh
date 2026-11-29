@@ -22,7 +22,8 @@
 #     the engine's 128, plan prints that count, a value that cannot be written into a console line is
 #     refused with its cvar name, and the script is removed with the held config;
 #   - a run split into chunks (one --out each) is combined by report --dir A --dir B: the same rows as
-#     one run, a row two chunks both hold, a chunk of another engine commit or setting refused;
+#     one run, a row two chunks both hold, a chunk of another engine commit or setting refused; the scenario
+#     tables compared with the load note left out, since it measures the host (FIX204);
 #   - the host lock (the real scripts/bench/bench.sh, a private BENCH_STATE, a stub pins.sh that takes it
 #     as scripts/pins.sh does): the generator holds it once for its whole run, so while another job holds
 #     it the generator waits, and no record times out on that wait, and each record and engine run passes
@@ -47,7 +48,8 @@ root=$(pwd -P)
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 tmp=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/mfxtest.XXXXXX")" && pwd -P) || exit 1
-trap 'chmod -R u+w "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
+# Test overrides of kill, ps and wait go first, should a signal end the check while one is defined (FIX171, round 2).
+trap 'unset -f kill ps wait 2>/dev/null || true; chmod -R u+w "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
 export HOME="$tmp/home"; mkdir "$HOME" || exit 1
 
 HELP="$root/tests/metalfx-report-helper.py"
@@ -55,16 +57,125 @@ SRC="$root/scripts/metalfx-report"
 fail=0
 FAILED=" "
 bad() { echo "check-metalfx-report: $*"; fail=1; }
-ko() { FAILED="$FAILED$1 "; [ "${VERBOSE:-0}" = 0 ] || echo "  failed: $1 ($(printf '%s' "$2" | tr '\n' ' ' | cut -c1-160))"; }
+# ko <id> <reason>: the case failed; the reason is kept in KO_WHY, which the summary of the real code
+# prints, so that a failure in CI says why (FIX186 slice 2, round 2), and with VERBOSE=1 shown at once
+ko() {
+    local why
+    why="  failed: $1 ($(printf '%s' "$2" | tr '\n' ' ' | cut -c1-160))"
+    FAILED="$FAILED$1 "; KO_WHY="$KO_WHY$why
+"
+    [ "${VERBOSE:-0}" = 0 ] || echo "$why"
+}
+KO_WHY=
+# stray_why: the ids of the cases KO_WHY gives a reason for that FAILED does not name (FIX186 slice 2, round 3)
+stray_why() {
+    local l id
+    while IFS= read -r l; do
+        case $l in
+            "  failed: "*) id=${l#  failed: }; id=${id%% *}; case $FAILED in *" $id "*) ;; *) printf '%s ' "$id";; esac;;
+        esac
+    done <<< "$KO_WHY"
+}
 want_rc() { [ "$3" -eq "$2" ] || ko "$1" "rc $3, want $2"; }
 want_has() { case $3 in *"$2"*) ;; *) ko "$1" "no '$2' in: $3";; esac; }
 want_not() { case $3 in *"$2"*) ko "$1" "'$2' found";; esac; }
+# term_twice <pid>: two SIGTERMs to <pid>, 1 s apart, then 1 s; the second only while <pid> still has the
+# start time and command line read before the first, since a pid that has ended may be given to another
+# process (FIX171). Status 0: both were sent; 1: ps gave no answer for <pid> before the first, so the
+# second was not sent; 2: <pid> had changed (it ended, or ran another program), so the second was not sent
+# (FIX171, round 1) term_twice <pid> <start>: the first SIGTERM, too, goes only while <pid> still has <start>, the
+# start time read along with it; status 3: it had not, or the check could not tell, so neither was sent
+term_twice() {
+    local id
+    judge "$1" "${2:-}" || return 3
+    id=$(tt_id "$1")
+    kill -TERM "$1" 2>/dev/null; sleep 1
+    if [ -z "$id" ]; then sleep 1; return 1; fi
+    if [ "$(tt_id "$1")" != "$id" ]; then sleep 1; return 2; fi
+    kill -TERM "$1" 2>/dev/null; sleep 1; return 0
+}
+# start_of <pid>: the start time ps prints for <pid>; empty when it is not a pid, does not run, or ps gives no answer
+start_of() { case $1 in ''|*[!0-9]*) return 0;; esac; ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
+# (FIX171, round 1) start_of prints the one form of a start time: its words with one blank between them and none
+# around them (ps pads it with blanks at the end). Every start time here comes from it, term_twice's too:
+# tt_id <pid>: the start time and the command line of <pid>; empty when ps gives no answer for either
+tt_id() { local s a; s=$(start_of "$1"); a=$(ps -o args= -p "$1" 2>/dev/null); [ -n "$s" ] && [ -n "$a" ] && printf '%s|%s' "$s" "$a"; }
+# judge <pid> <start>: 0 while <pid> still runs with <start>; 1 when it has gone or runs with another start time;
+# 2 when the check cannot tell: no pid or no start time was read, or the pid answers kill -0 but ps gives no start
+# time for it now
+judge() {
+    local s
+    case $1 in ''|*[!0-9]*) return 2;; esac
+    [ -n "$2" ] || return 2
+    s=$(start_of "$1")
+    if [ -z "$s" ]; then kill -0 "$1" 2>/dev/null && return 2; return 1; fi
+    [ "$s" = "$2" ] || return 1
+}
+# group_left <pid> <start>: e2e-group's end: the child of pins.sh (MFX_STUB_CHILD), still the process read, is KILLed
+# and fails the case; another process in its pid gets nothing
+group_left() {
+    local j=0; judge "$1" "$2" || j=$?
+    case $j in
+        0) kill -KILL "$1" 2>/dev/null; ko e2e-group "the child of pins.sh was left running after SIGTERM";;
+        2) ko e2e-group "cannot tell whether pid $1 is still the child of pins.sh read (no start time from ps), so it gets no KILL";;
+    esac
+}
+# lock_left <how> <pid> <start>: e2e-lock's end, for the stub's shell (MFX_STUB_SH) and its child (MFX_STUB_CHILD): the same
+lock_left() {
+    local j=0; judge "$2" "$3" || j=$?
+    case $j in
+        0) kill -KILL "$2" 2>/dev/null; ko e2e-lock "$1: the run under the lock was left running";;
+        2) ko e2e-lock "$1: cannot tell whether pid $2 is still the process read (no start time from ps), so it gets no KILL";;
+    esac
+}
+# standin <file>: starts a stand-in for a pid the system gave to another process (FIX171): a shell, a child of this
+# check, that ends by itself within 20 s, or within 0.1 s once <file>.stop exists; its pid is written to <file>. Sets
+# sp (the subshell to wait for), dp (the stand-in's pid) and ds (its start time)
+standin() {
+    local n=0
+    rm -f "$1" "$1.stop"
+    (bash -c 'n=0; while [ $n -lt 200 ] && [ ! -e "$0.stop" ]; do sleep 0.1; n=$((n+1)); done' "$1" & echo $! > "$1"; wait) > /dev/null 2>&1 &
+    sp=$!
+    while [ ! -s "$1" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+    dp=$(cat "$1" 2>/dev/null)
+    n=0; while [ -z "$(start_of "$dp")" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+    ds=$(start_of "$dp")
+}
+# standin_end <file>: the stand-in ends by its stop file, and is waited for
+standin_end() { : > "$1.stop"; wait $sp 2>/dev/null; }
+# standin_hit <case> <text>: fails <case> with <text> when the stand-in has ended: gone, or a zombie, which kill -0
+# still answers for. A signal sent to it has landed within 0.1 s
+standin_hit() { local s; sleep 0.1; s=$(ps -o stat= -p "$dp" 2>/dev/null); case $s in ''|Z*) ko "$1" "$2";; esac; }
+# The end-of-case sites (group_left, lock_left, the TERM2 term_twice) run first on the stand-in, once per word of
+# $decoys ("other none nops" on the real code, empty for a mutant), then on the pids read (own) (FIX171, round 1).
+decoys= din=
+# decoy_id <how> <pid> <start>: sets dq and dqs, the pid and start time one run of the site is given: the stand-in
+# (dp) read with another start time (other), with none (none), or with its own while ps gives no answer (nops); or
+# <pid> and <start> (own). For each but own, FAILED and KO_WHY are kept in df and dk first, and VERBOSE is 0 until decoy_end (the case
+# lines of a run on the stand-in are not the case's).
+decoy_id() {
+    if [ $1 != own ] && [ -z "$din" ]; then din=1; df=$FAILED; dk=$KO_WHY; dv=${VERBOSE:-0}; VERBOSE=0; fi
+    dq=$dp
+    case $1 in
+        other) dqs='Thu Jan  1 00:00:00 2026';;
+        none) dqs=;;
+        nops) dqs=$ds; ps() { return 1; };;
+        own) dq=$2; dqs=$3;;
+    esac
+}
+# decoy_end <how> <case>: after that run, ps is the system's again and FAILED, KO_WHY and VERBOSE are what they were (the run judged the
+# stand-in, not the case); a signal that ended the stand-in fails <case>
+decoy_end() {
+    [ $1 != own ] || return 0
+    unset -f ps; FAILED=$df; KO_WHY=$dk; VERBOSE=$dv; din=
+    standin_hit "$2" "$1: a signal went to a process that is not the one read (the stand-in)"
+}
 
 cc -O2 -o "$tmp/framediff" "$root/scripts/pins/framediff.c" -lm || { bad "cannot build framediff"; exit 1; }
 
 # fixtures
 mkdir "$tmp/repo" "$tmp/plain" "$tmp/fakegit" "$tmp/real" "$tmp/ro" "$tmp/stubfail" "$tmp/stubtrue" "$tmp/scen" "$tmp/out" \
-    "$tmp/makefail" "$tmp/maketrue" "$tmp/basedir" "$tmp/basedir/baseq2"
+    "$tmp/makefail" "$tmp/maketrue" "$tmp/quietup" "$tmp/basedir" "$tmp/basedir/baseq2"
 git -C "$tmp/repo" init -q || { bad "git init failed"; exit 1; }
 mkdir "$tmp/fakegit/.git"
 ln -s "$tmp/real" "$tmp/link"
@@ -74,6 +185,9 @@ printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$tmp/stubfail/git"
 printf '#!/bin/sh\necho true\nexit 0\n' > "$tmp/stubtrue/git"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/makefail/make"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/maketrue/make"
+# a quiet host for the chunk fixtures: load1() reads uptime, and the chunks and the full run must be read at one load
+printf '#!/bin/sh\necho "up 1 day, load averages: 1.00 1.00 1.00"\n' > "$tmp/quietup/uptime"
+chmod +x "$tmp/quietup/uptime"
 chmod +x "$tmp/stubfail/git" "$tmp/stubtrue/git" "$tmp/makefail/make" "$tmp/maketrue/make"
 printf 'set timedemo 1\nset r_drawworld 1\nset sw_waterwarp 1\n' > "$tmp/scen/world.cfg"
 printf 'set timedemo 1\nset r_rt_shadows 1\n' > "$tmp/scen/rt-shadows.cfg"
@@ -131,8 +245,11 @@ mkfake eng-noexec yes 0 yes noexec
 printf '#!/bin/sh\nexec sleep 60\n' > "$tmp/eng-slow"
 chmod +x "$tmp/eng-failopt" "$tmp/eng-cfg" "$tmp/eng-slow"
 # a stub scripts/pins.sh for a tree copy: what a complete record writes (the status, an engine.log with the
-# validation line) and three frames, 60, 120 and 180, that differ between the native record and an option
+# validation line) and three frames, 60, 120 and 180, that differ between the native record and an option.
+# scenario-args, the one reader of the scenario format that the generator calls (FIX122), is the real one
+stub_reader="[ \"\${1:-}\" != scenario-args ] || exec /bin/bash '$root/scripts/pins.sh' \"\$@\""
 { echo '#!/bin/sh'
+  echo "$stub_reader"
   echo '[ "$1" = record ] || exit 2'
   echo 'name=$3; d="$PINS_STORE/$name/metal/stub1"; mkdir -p "$d" || exit 1'
   # the real record puts every `set` line of the scratch scenario on the engine command line as three arguments,
@@ -150,6 +267,7 @@ chmod +x "$tmp/eng-failopt" "$tmp/eng-cfg" "$tmp/eng-slow"
 # lock it writes its pid (MFX_STUB_SH), its parent's (MFX_STUB_PARENT), the holder it sees (MFX_STUB_LABEL)
 # and, with MFX_STUB_DEAF, ignores TERM, HUP and INT (so does its child); then it records as the stub above
 { echo '#!/bin/sh'
+  echo "$stub_reader"
   echo 'if [ "${BENCH_LOCK_ENTRY:-}" != pins-record ] || [ -z "${BENCH_LOCK_TOKEN:-}" ]; then'
   echo '    exec sh "$(dirname "$0")/bench/bench.sh" lock run pins-record -- env BENCH_LOCK_ENTRY=pins-record /bin/sh "$0" "$@"'
   echo 'fi'
@@ -168,8 +286,10 @@ chmod +x "$tmp/pins-stub" "$tmp/pins-stub-locked" "$tmp/eng-lockseen"
 INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])'
 # a tree copy for the generator: its own scripts/pins/scenarios and a stub scripts/pins.sh, so that a run
 # writes and deletes nothing in the caller's checkout
-mktree() { # <tree> <mfx.py>
-    mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" || return 1
+mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
+    # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
+    mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
+    cp "$(dirname "$2")/../lib/bounded.py" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -439,7 +559,7 @@ limit" "$out"
         ( PATH="$tmp/maketrue:$PATH" EXEC=exec e2e "$eng" "$o" --timeout 3 > "$w/lock-$which.log" 2>&1 ) &
         p2=$!
         n=0; while kill -0 $p2 2>/dev/null && [ $n -lt 40 ]; do sleep 0.1; n=$((n+1)); done
-        if kill -0 $p2 2>/dev/null; then kill -TERM $p2 2>/dev/null; n=0; while kill -0 $p2 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; kill -KILL $p2 2>/dev/null; fi
+        if kill -0 $p2 2>/dev/null; then kill -TERM $p2 2>/dev/null; n=0; while kill -0 $p2 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; if kill -0 $p2 2>/dev/null; then kill -KILL $p2 2>/dev/null; fi; fi
         wait $p2 2>/dev/null; rc2=$?
         want_rc "run-lock-$which" 3 $rc2
         want_has "run-lock-$which" "another run holds" "$(cat "$w/lock-$which.log")"
@@ -457,22 +577,48 @@ limit" "$out"
     PATH="$tmp/maketrue:$PATH" MFX_STUB_CHILD="$w/childpid" python3 -I "$d/mfx.py" run --out "$w/of" --basedir "$tmp/basedir" --host-name t1 --runs 1 --gpu-runs 1 \
         --scenarios world --only fx1-s75 --timeout 20 --framediff "$tmp/framediff" --ssim "$w/ssim" --bin "$w/nt/quake2" > "$w/nt.log" 2>&1 &
     pid=$!
-    n=0; while [ ! -s "$w/childpid" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
-    cpid=$(cat "$w/childpid" 2>/dev/null)
-    if [ -z "$cpid" ]; then ko e2e-group "the stub pins.sh did not start"; else
+    # every kill and wait that names the run's pid is logged, so that a signal sent after the wait that
+    # collected it fails the check (FIX171)
+    : > "$w/nt-sig.log"
+    kill() { case " $* " in *" $pid "*) echo "kill $*" >> "$w/nt-sig.log";; esac; builtin kill "$@"; }
+    wait() { case " $* " in *" $pid "*) echo "wait $*" >> "$w/nt-sig.log";; esac; builtin wait "$@"; }
+    n=0; while [ ! -s "$w/childpid" ] && kill -0 $pid 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+    # the child's pid is read with its start time, and signalled only while it still has it (FIX171)
+    cpid=$(cat "$w/childpid" 2>/dev/null); cst=$(start_of "$cpid")
+    # $pid is signalled only before the wait that collects it: once collected, the system may give the
+    # pid to another process (FIX171)
+    if [ -z "$cpid" ]; then
+        ko e2e-group "the stub pins.sh did not start"
+        if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; fi
+        wait $pid 2>/dev/null
+    else
+        [ -n "$cst" ] || ko e2e-group "ps gave no start time for the child of pins.sh when its pid was read"
         kill -TERM $pid 2>/dev/null
         n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
         if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-group "the run did not end on SIGTERM during record"; fi
         wait $pid 2>/dev/null
         sleep 1
-        if kill -0 "$cpid" 2>/dev/null; then kill -KILL "$cpid" 2>/dev/null; ko e2e-group "the child of pins.sh was left running after SIGTERM"; fi
+        [ -z "$decoys" ] || standin "$w/sd-group"
+        rcpid=$cpid rcst=$cst
+        for dh in $decoys own; do
+            decoy_id $dh "$rcpid" "$rcst"; cpid=$dq cst=$dqs
+            group_left "$cpid" "$cst"
+            decoy_end $dh e2e-group
+        done
+        [ -z "$decoys" ] || standin_end "$w/sd-group"
     fi
-    kill -KILL $pid 2>/dev/null
+    unset -f kill wait
+    grep -q '^wait ' "$w/nt-sig.log" || ko e2e-group "the run was never waited for"
+    late=$(awk '$1 == "wait" { w = 1; next } w && $1 == "kill" && $2 != "-0"' "$w/nt-sig.log")
+    [ -z "$late" ] || ko e2e-group "a signal went to the run's pid after the wait that collected it: $late"
 
     fi
 
     # the host lock (a private BENCH_STATE, the bench harness copied into the tree): the generator takes it
-    # once for its whole run, pins.sh passes straight through, and every way out leaves the lock free
+    # once for its whole run, pins.sh passes straight through, and every way out leaves the lock free. The
+    # tree gets the process supervisor's library (scripts/lib/supervise.sh and supervise.c) beside the bench
+    # core, as the repository has it: since TASK221 slice 3 the lock runs its command under that supervisor,
+    # and a core with no scripts/lib beside it refuses every lock run with 2
     if has lock; then
     export MFX_NATIVE_TGA="$tmp/a.tga" MFX_OPT_TGA="$tmp/other.tga"
     # the seconds stop_group gives pins.sh between TERM and KILL: when pins.sh may be the lock shell of a
@@ -481,6 +627,7 @@ limit" "$out"
     # the generator (the lock's grace, at least BENCH_STOP_GRACE + 5)
     out=$(python3 -I "$HELP" "$d" stop-wait 2>&1); [ "$out" = "25 11 25 65 25 25 2000000003 25 25 / 10 1 10 30 10 10 999999999 10 10" ] || ko e2e-lock-grace "$out"
     lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lt/scripts/bench"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lt/scripts/lib/"
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
     #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold:
@@ -493,10 +640,37 @@ limit" "$out"
     #            there 1 s later, and its KILL ends the stub;
     #   deaf     SIGTERM to the lock shell, the stub ignoring TERM: the generator's KILL of pins.sh must
     #            land before the lock shell's KILL of the generator, or pins.sh outlives the lock
+    # First TERM2's term_twice on two processes this check starts (FIX171): one that runs another program
+    # on the first SIGTERM (as a pid given to another process would be) gets no second, and is still there;
+    # one that does not change gets both, and ends on the second. Each loop ends by itself within 20 s.
+    for how in exec same; do
+        rm -f "$w/tt-ready"
+        if [ $how = exec ]; then
+            # the exec is in the loop, not in the trap: a program exec'd from a trap keeps TERM blocked
+            bash -c 'x=; trap "x=1" TERM; : > "$0"; n=0; while [ $n -lt 200 ]; do [ -z "$x" ] || exec sleep 20; sleep 0.1; n=$((n+1)); done' "$w/tt-ready" &
+        else
+            bash -c 'c=0; trap "c=\$((c+1)); [ \$c -lt 2 ] || exit 0" TERM; : > "$0"; n=0; while [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done' "$w/tt-ready" &
+        fi
+        tp=$!
+        n=0; while [ ! -e "$w/tt-ready" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+        [ -e "$w/tt-ready" ] || ko e2e-lock-term2 "$how: the process did not start within 5 s"
+        tt=0; term_twice "$tp" "$(start_of "$tp")" || tt=$?
+        if [ $how = exec ]; then
+            [ $tt = 2 ] || ko e2e-lock-term2 "a process that ran another program on the first SIGTERM was not seen changed (status $tt)"
+            kill -0 $tp 2>/dev/null || ko e2e-lock-term2 "a second SIGTERM went to a process that had changed since it was read"
+            # PIPE, which the shell prints no job notice for; the sleep ends by itself within 20 s
+            if kill -0 $tp 2>/dev/null; then kill -PIPE $tp 2>/dev/null; fi
+        else
+            [ $tt = 0 ] || ko e2e-lock-term2 "a process that did not change did not get the second SIGTERM (status $tt)"
+            n=0; while kill -0 $tp 2>/dev/null && [ $n -lt 30 ]; do sleep 0.1; n=$((n+1)); done
+            if kill -0 $tp 2>/dev/null; then kill -TERM $tp 2>/dev/null; ko e2e-lock-term2 "a process that did not change was still there after the second SIGTERM"; fi
+        fi
+        wait $tp 2>/dev/null
+    done
     for how in timeout TERM INT TERM2 deaf; do
         st="$w/lt-state-$how"; rm -f "$w/lt-sh" "$w/lt-child" "$w/lt-parent"
         g=1; deaf=; case $how in TERM2) g=5; deaf=1;; deaf) deaf=1;; esac
-        lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_LOCK_WAIT -u BENCH_LOCK_POLL BENCH_STATE="$st"
+        lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_LOCK_WAIT -u BENCH_LOCK_POLL -u CI -u GITHUB_ACTIONS BENCH_STATE="$st"
               BENCH_STOP_GRACE=$g MFX_STUB_SH="$w/lt-sh" MFX_STUB_CHILD="$w/lt-child" MFX_STUB_PARENT="$w/lt-parent"
               MFX_STUB_DEAF=$deaf PINS_STORE="$w/lt-store-$how" PATH="$tmp/maketrue:$PATH")
         if [ $how = timeout ]; then
@@ -509,23 +683,49 @@ limit" "$out"
         fi
         pid=$!
         n=0; while [ ! -s "$w/lt-child" ] && kill -0 $pid 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
-        spid=$(cat "$w/lt-sh" 2>/dev/null); cpid=$(cat "$w/lt-child" 2>/dev/null); ppid=$(cat "$w/lt-parent" 2>/dev/null)
+        spid=$(cat "$w/lt-sh" 2>/dev/null); cpid=$(cat "$w/lt-child" 2>/dev/null); ppid=$(cat "$w/lt-parent" 2>/dev/null); pst=$(start_of "$ppid")
+        # the stub's two pids are read with their start times, and signalled only while they still have them (FIX171)
+        sst=$(start_of "$spid"); cst=$(start_of "$cpid")
         [ -n "$cpid" ] || ko e2e-lock "$how: the stub pins.sh did not start under the lock: $(tail -3 "$w/lt-$how.log")"
+        [ -z "$spid" ] || [ -n "$sst" ] || ko e2e-lock "$how: ps gave no start time for the stub's shell when its pid was read"
+        [ -z "$cpid" ] || [ -n "$cst" ] || ko e2e-lock "$how: ps gave no start time for the stub's child when its pid was read"
         case $how in
             TERM|INT) kill -$how $pid 2>/dev/null;;
             deaf) kill -TERM $pid 2>/dev/null;;
             TERM2)
                 [ "$ppid" != "$pid" ] || ko e2e-lock "TERM2: the generator holds no lock of its own (the stub's parent is its pid)"
-                kill -TERM "$ppid" 2>/dev/null; sleep 1; kill -TERM "$ppid" 2>/dev/null; sleep 1
+                # the second TERM only while $ppid is still the generator read from the file (FIX171); a
+                # generator that ps gives no answer for, or that has changed, is a failure of its own
+                [ -z "$decoys" ] || standin "$w/sd-tt"
+                rppid=$ppid rpst=$pst
+                for dh in $decoys own; do
+                    decoy_id $dh "$rppid" "$rpst"; ppid=$dq pst=$dqs
+                    tt=0; term_twice "$ppid" "$pst" || tt=$?
+                    decoy_end $dh e2e-lock
+                    [ $dh = own ] || [ $tt = 3 ] || ko e2e-lock "TERM2: $dh: term_twice on the stand-in gave $tt, not 3"
+                done
+                [ -z "$decoys" ] || standin_end "$w/sd-tt"
+                case $tt in
+                    1) ko e2e-lock "TERM2: ps gave no start time or command line for the generator, so no second SIGTERM was sent";;
+                    2) ko e2e-lock "TERM2: the generator had changed 1 s after the first SIGTERM, so no second SIGTERM was sent";;
+                    3) ko e2e-lock "TERM2: the generator read from the file was not the process read, or ps gave no start time for it, so no SIGTERM was sent";;
+                esac
                 kill -0 "$ppid" 2>/dev/null || ko e2e-lock "TERM2: a second SIGTERM cut the stop short (the generator was gone 1 s later)";;
         esac
         n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
         if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-lock "$how: the generator did not end within 20 s"; fi
         wait $pid 2>/dev/null
         [ $how != timeout ] || want_has e2e-lock "timed out" "$(cat "$w/lt-$how.log")"
-        for q in $spid $cpid; do
-            if kill -0 "$q" 2>/dev/null; then kill -KILL "$q" 2>/dev/null; ko e2e-lock "$how: the run under the lock was left running"; fi
+        [ -z "$decoys" ] || standin "$w/sd-lock"
+        rspid=$spid rsst=$sst rcpid=$cpid rcst=$cst
+        for dh in $decoys own; do
+            decoy_id $dh "$rspid" "$rsst"; spid=$dq sst=$dqs
+            decoy_id $dh "$rcpid" "$rcst"; cpid=$dq cst=$dqs
+            [ -z "$spid" ] || lock_left "$how" "$spid" "$sst"
+            [ -z "$cpid" ] || lock_left "$how" "$cpid" "$cst"
+            decoy_end $dh e2e-lock
         done
+        [ -z "$decoys" ] || standin_end "$w/sd-lock"
         ls=$(BENCH_STATE="$st" sh "$lt/scripts/bench/bench.sh" lock status 2>&1)
         [ "$ls" = lock=free ] || ko e2e-lock "$how: the lock is not free afterwards: $ls"
         case $FAILED in *" e2e-lock "*) break;; esac  # one way out failed: the others would wait their bound too
@@ -535,14 +735,15 @@ limit" "$out"
     # under the generator's hold each record and each timed engine run passes straight through (the holder
     # they see is metalfx-report)
     lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lk/scripts/bench"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lk/scripts/lib/"
     python3 -I "$HELP" mutate "$d/mfx.py" "$lk/scripts/metalfx-report/mfx.py" 'env=env, timeout=900)' 'env=env, timeout=4)' > "$w/lk-mut.log" ||
         ko e2e-lock-wait "cannot shorten the record's limit: $(cat "$w/lk-mut.log")"
     st="$w/lk-state"; bsh="$lk/scripts/bench/bench.sh"
-    lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_STOP_GRACE BENCH_LOCK_WAIT=60 BENCH_LOCK_POLL=0.2
+    lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_STOP_GRACE -u CI -u GITHUB_ACTIONS BENCH_LOCK_WAIT=60 BENCH_LOCK_POLL=0.2
           BENCH_STATE="$st" PATH="$tmp/maketrue:$PATH")
     "${lenv[@]}" sh "$bsh" lock run gate -- sleep 10 > "$w/lk-holder.log" 2>&1 &
     hp=$!
-    n=0; until BENCH_STATE="$st" sh "$bsh" lock status 2>/dev/null | grep -q 'label=gate'; do
+    n=0; until BENCH_STATE="$st" sh "$bsh" lock status 2>/dev/null | grep -q '^lock=held label=gate '; do
         [ $n -lt 50 ] || { ko e2e-lock-wait "the holder did not take the lock"; break; }; sleep 0.1; n=$((n+1)); done
     mkeng "$w/lk-eng" "$tmp/eng-lockseen"; mkdir -p "$w/lk-out"
     out=$("${lenv[@]}" LC_ALL=POSIX MFX_STUB_LABEL="$w/lk-labels" MFX_ENG_LABEL="$w/lk-eng-labels" MFX_BENCH="$bsh" python3 -I "$lk/scripts/metalfx-report/mfx.py" \
@@ -559,7 +760,10 @@ limit" "$out"
     want_not e2e-lock-wait "lock=free" "$labs"; want_not e2e-lock-wait "label=gate" "$labs"
     # the caller's LC_ALL comes back under the hold (bench.sh sets C for its command)
     want_has e2e-lock-wait "lc=POSIX " "$labs"; want_not e2e-lock-wait "lc=C " "$labs"
-    kill -TERM $hp 2>/dev/null; wait $hp 2>/dev/null
+    # the holder's sleep has ended by now (the records ran under the generator's own hold), so no signal is
+    # sent: bash has already collected its exit and the PID could belong to another process (FIX171); only
+    # the wait remains
+    wait $hp 2>/dev/null
     [ "$(BENCH_STATE="$st" sh "$bsh" lock status 2>&1)" = lock=free ] || ko e2e-lock-wait "the lock is not free afterwards"
     # the lock is off, with one line on stderr that names why, as for the entry points: BENCH_LOCK=0, GitHub
     # Actions, no bench core in the tree, no state directory (each run is then refused as out of date)
@@ -602,7 +806,8 @@ limit" "$out"
     printf 'set timedemo 1\nset r_drawworld 1;quit\n' > "$d/../pins/scenarios/unsafe.cfg"
     mkeng "$w/uns" "$tmp/eng-cfg"; mkdir -p "$w/ou"
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/uns/quake2" "$w/ou" --scenarios unsafe 2>&1); want_rc e2e-unsafe 3 $?
-    want_has e2e-unsafe "the value '1;quit' of the cvar r_drawworld" "$out"
+    # (refused by scripts/pins.sh scenario-args, the one reader of the scenario format, FIX122)
+    want_has e2e-unsafe "unsafe.cfg line 2: the value of r_drawworld must hold only" "$out"
     [ -f "$w/uns/baseq2/config.cfg" ] && [ ! -e "$w/uns/baseq2/config.cfg.mfx-saved" ] && grep -q owner_cvar "$w/uns/baseq2/config.cfg" \
         || ko e2e-unsafe-clean "the owner's config.cfg is not back: $(ls "$w/uns/baseq2")"
     [ ! -e "$w/uns/baseq2/mfx-run.cfg" ] || ko e2e-script "the console script is left after a refused run"
@@ -629,19 +834,30 @@ limit" "$out"
     # a run split into chunks, one --out each, is combined by report with one --dir each; the rows are those of
     # the one full run, and a row two chunks both hold, or a chunk of another commit or setting, is refused
     mkeng "$w/ck" "$tmp/eng-cfg"; mkdir -p "$w/c0" "$w/c1" "$w/c2"
-    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c0" --scenarios world,models 2>&1); want_rc chunk-full 0 $?
-    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c1" --scenarios world 2>&1); want_rc chunk-one 0 $?
-    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c2" --scenarios models 2>&1); want_rc chunk-two 0 $?
+    out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c0" --scenarios world,models 2>&1); want_rc chunk-full 0 $?
+    out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c1" --scenarios world 2>&1); want_rc chunk-one 0 $?
+    out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c2" --scenarios models 2>&1); want_rc chunk-two 0 $?
     r0=$(ls -d "$w"/c0/metalfx-t1-* 2>/dev/null | head -1); r1=$(ls -d "$w"/c1/metalfx-t1-* 2>/dev/null | head -1); r2=$(ls -d "$w"/c2/metalfx-t1-* 2>/dev/null | head -1)
     out=$($py report --dir "$r1" --dir "$r2" --html "$w/out/chunks.html" 2>&1); want_rc chunk-merge 0 $?
     full=$(cut -f1-5,7-17 "$r0/results.tsv" 2>/dev/null | sed 1d | sort)
     parts=$({ cut -f1-5,7-17 "$r1/results.tsv"; cut -f1-5,7-17 "$r2/results.tsv"; } 2>/dev/null | grep -v '^option	' | sort)
     [ -n "$full" ] && [ "$full" = "$parts" ] || ko chunk-merge "the chunks' rows are not the full run's"
-    # the report of the chunks shows what the full run's own report shows: the scenario tables and every crop
-    sec() { sed -e 's/\[measured under load[^]]*\]//g' "$1" 2>/dev/null | awk 'BEGIN { RS = "<h2>" } /^Scenario / { print }'; }
+    # the report of the chunks shows what the full run's own report shows: the scenario tables and every crop.
+    # The one field left out is the load note, a measurement of the host and not of the run: host_cell appends
+    # it to the fps cell as " [measured under load (...)]", and it goes with the blank before it (FIX204: with
+    # the blank left in, a full run and its chunks read at loads on either side of LOAD_QUIET differed)
+    sec() { sed -e 's/ \[measured under load[^]]*\]//g' "$1" 2>/dev/null | awk 'BEGIN { RS = "<h2>" } /^Scenario / { print }'; }
     [ -n "$(sec "$w/out/chunks.html")" ] && [ "$(sec "$w/out/chunks.html")" = "$(sec "$(ls "$w"/c0/metalfx-t1-*.html | head -1)")" ] || ko chunk-merge "the chunks' scenario tables differ from the full run's"
     nf=$(grep -o '<figure>' "$w/out/chunks.html" | wc -l | tr -d ' '); nf0=$(grep -o '<figure>' "$(ls "$w"/c0/metalfx-t1-*.html | head -1)" | wc -l | tr -d ' ')
     [ "$nf" -gt 0 ] && [ "$nf" = "$nf0" ] || ko chunk-merge "the crops of the chunks ($nf) are not the full run's ($nf0)"
+    # (FIX204) the load readings are the host's, not the run's: the same rows read under a 1-minute load over
+    # LOAD_QUIET (8.0) carry a load note that the same rows read on a quiet host do not, and the scenario tables
+    # of the two are the same once that note is left out. Forced here: the full run's rows with every load at 20
+    q0="$w/c0load"; cp -R "$r0" "$q0"
+    awk -F'\t' 'BEGIN { OFS = "\t" } NR > 1 && $3 == "ok" { $6 = "20.00" } { print }' "$r0/results.tsv" > "$q0/results.tsv"
+    out=$($py report --dir "$q0" --html "$w/out/c0load.html" 2>&1); want_rc chunk-load 0 $?
+    want_has chunk-load "[measured under load (1-minute load up to 20.0" "$(cat "$w/out/c0load.html" 2>/dev/null)"
+    [ -n "$(sec "$w/out/c0load.html")" ] && [ "$(sec "$w/out/chunks.html")" = "$(sec "$w/out/c0load.html")" ] || ko chunk-load "the chunks' scenario tables differ from those of the full run read under load"
     cp -R "$r1" "$w/c1dup"
     out=$($py report --dir "$r1" --dir "$w/c1dup" --html "$w/out/dup.html" 2>&1); want_rc chunk-dup 3 $?
     want_has chunk-dup "is in both" "$out"
@@ -655,6 +871,134 @@ limit" "$out"
         [ ! -e "$w/out/diff-$k.html" ] || ko chunk-$k "a report was written from chunks that differ in $k"
     done
 
+    fi
+
+    # FIX186 slice 2: run_engine's finally closes the pty and writes the log even when its stop
+    # raises a signal it held. The fake engine sends the generator a TERM once it has written its
+    # line, and another on the stop's TERM, which it ignores; ENGINE_GRACE is 1 s here. FIX186 slice 2,
+    # round 2: where that first TERM lands is the runner's speed, so the case runs twice: "hold" lands it
+    # in spawn's hold window, every time (spawn's proc_start waits until the engine says it has sent it),
+    # before run_engine has read anything, and "free" leaves it to the runner. Either way the status is
+    # the TERM's and the log has the engine's line, which the drain in run_engine's finally reads.
+    # FIX193: "read" lands it between run_engine's first read and the append of what it read, every time:
+    # the engine waits for the .go file the staged read makes, and that read returns only once the
+    # engine says it has sent the TERM. The log keeps the line only if run_engine holds the stop signals
+    # around its read and append
+    if has engine; then
+    for how in hold free read; do
+    rm -rf "$w/held"; mkdir -p "$w/held"
+    printf '%s\n' '#!/bin/sh' 'trap "kill -s TERM \$PPID" TERM' 'echo engine-ready' \
+        'while [ "$1" = read ] && [ ! -e "$0.go" ] && [ -e "$0.flag" ]; do sleep 0.05; done' 'kill -s TERM $PPID' ': > "$0.sent"' \
+        'while [ -e "$0.flag" ]; do sleep 0.1; done' > "$w/held/eng"
+    chmod +x "$w/held/eng"; : > "$w/held/eng.flag"
+    python3 -I -c 'import os, signal, sys, time, types
+sys.path.insert(0, sys.argv[1])
+import mfx
+def h(s, f):
+    raise SystemExit(143)
+signal.signal(signal.SIGTERM, h)
+class Ctx:
+    bin, cfg = sys.argv[2], None
+mfx.ENGINE_GRACE = 1
+real = mfx.bounded.proc_start
+first = [sys.argv[4] == "hold"]
+def held_start(pid):  # spawn calls it inside its hold window: there it waits for the engine TERM
+    if first[0]:
+        first[0] = False
+        end = time.monotonic() + 10
+        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
+            time.sleep(0.02)
+        if not os.path.exists(sys.argv[2] + ".sent"):
+            print("unsent")
+    return real(pid)
+mfx.bounded.proc_start = held_start
+staged = [sys.argv[4] == "read"]
+real_read = os.read
+def staged_read(fd, n):  # "read": the first read with data returns once the engine has sent its TERM
+    data = real_read(fd, n)
+    if data and staged[0]:
+        staged[0] = False
+        open(sys.argv[2] + ".go", "w").close()
+        end = time.monotonic() + 10
+        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
+            time.sleep(0.02)
+        if not os.path.exists(sys.argv[2] + ".sent"):
+            print("unsent")
+    return data
+shim = types.ModuleType("os")
+shim.__dict__.update(os.__dict__)
+shim.read = staged_read
+mfx.os = shim
+try:
+    mfx.run_engine(Ctx(), [sys.argv[4]], sys.argv[3], timeout=30, debug=False)
+    print("no exit")
+except SystemExit as e:
+    print("exit %s" % e.code)' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1 &
+    hp=$!
+    n=0; while kill -0 $hp 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+    rm -f "$w/held/eng.flag"
+    if kill -0 $hp 2>/dev/null; then ko engine-held-log "$how: the run outlived 30 s"; kill -s KILL $hp; fi
+    wait $hp 2>/dev/null
+    grep -qx 'exit 143' "$w/held/out" || ko engine-held-log "$how: the run did not end on its TERM: $(cat "$w/held/out")"
+    if [ "$how" != free ] && grep -qx unsent "$w/held/out"; then ko engine-held-log "$how: the TERM never landed in its window"; fi
+    grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a held TERM: $(cat "$w/held/out")"
+    done
+    # FIX186 slice 2, round 2: an engine that has exited before spawn returns (spawn's proc_start waits
+    # until it is a zombie, so its side of the pty is closed) still has its line in the log: run_engine
+    # keeps its copy of the slave open until it has read the pty, since the last close of a slave drops
+    # what the master has not read
+    rm -rf "$w/gone"; mkdir -p "$w/gone"
+    printf '%s\n' '#!/bin/sh' 'echo engine-done' > "$w/gone/eng"; chmod +x "$w/gone/eng"
+    out=$(python3 -I -c 'import subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+import mfx
+class Ctx:
+    bin, cfg = sys.argv[2], None
+real = mfx.bounded.proc_start
+first = [True]
+def gone_start(pid):  # spawn calls it before it returns: there it waits for the engine to have exited
+    if first[0]:
+        first[0] = False
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            if st.startswith("Z") or st == "":
+                break
+            time.sleep(0.02)
+        else:
+            print("not exited")
+    return real(pid)
+mfx.bounded.proc_start = gone_start
+print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False))' "$d" "$w/gone/eng" "$w/gone/log" < /dev/null 2>&1)
+    [ "$out" = "status 0" ] || ko engine-exit-log "the run of an engine that exited at once: $out"
+    grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before spawn returned: $out"
+    # FIX191: what run_engine reads after the engine exits ends within ENGINE_DRAIN however long a writer that left the
+    # engine's session (its own setsid) keeps writing to the pty. The writer ends on state: when its write fails
+    # (the master closed) or when the stop file appears; the check makes the file after 15 s at the latest, so it is
+    # never left running, and sends it no signal (FIX193: by then its pid may no longer be its). ENGINE_DRAIN is 1 s
+    # here: the two reads take 2 s at most, and the run must end within 10 s, with the engine's own line in the log
+    rm -rf "$w/esc"; mkdir -p "$w/esc"
+    printf '%s\n' 'import os, sys, time' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
+        'while not os.path.exists(sys.argv[1] + ".stop"):' '    try:' '        os.write(1, b"escaped-writer\n")' \
+        '    except OSError:' '        break' '    time.sleep(0.02)' > "$w/esc/writer.py"
+    printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' \
+        'while [ ! -e "$0.up" ] && [ ! -e "$0.stop" ]; do sleep 0.1; done' 'exit 0' > "$w/esc/eng"
+    mv "$w/esc/writer.py" "$w/esc/eng.py"; chmod +x "$w/esc/eng"
+    python3 -I -c 'import sys, time
+sys.path.insert(0, sys.argv[1])
+import mfx
+class Ctx:
+    bin, cfg = sys.argv[2], None
+mfx.ENGINE_DRAIN = 1
+t = time.monotonic()
+st = mfx.run_engine(Ctx(), [], sys.argv[3], timeout=60, debug=False)
+open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monotonic() - t))' "$d" "$w/esc/eng" "$w/esc/log" < /dev/null > "$w/esc/out" 2>&1 &
+    ep=$!
+    n=0; while [ ! -e "$w/esc/eng.done" ] && [ $n -lt 150 ]; do sleep 0.1; n=$((n+1)); done
+    : > "$w/esc/eng.stop"
+    wait $ep 2>/dev/null
+    awk -v s="$(sed -n 's/.* in \([0-9.]*\)$/\1/p' "$w/esc/eng.done" 2>/dev/null)" 'BEGIN { exit !(s != "" && s < 10.0) }' || ko engine-escaped-log "the run did not end within its bound with a writer outside the engine's session: $(cat "$w/esc/eng.done" 2>/dev/null) $(cat "$w/esc/out")"
+    grep -qx 'engine-ready' "$w/esc/log" 2>/dev/null || ko engine-escaped-log "no log, or not the engine's line, with an escaped writer"
     fi
 
     # the structural measure
@@ -673,19 +1017,69 @@ limit" "$out"
 }
 
 # the real code
-FAILED=" "
+FAILED=" "; KO_WHY=
 mkdir "$tmp/real-run"; mktree "$tmp/real-tree" "$SRC/mfx.py" || exit 1
+decoys="other none nops"
 assertions "$tmp/real-tree/scripts/metalfx-report" "$SRC/ssim.c" "$tmp/real-run" "${MFX_GROUPS:-}"  # MFX_GROUPS="lock": only these (while iterating)
-if [ "$FAILED" != " " ]; then bad "assertions failed on the real code:$FAILED"; fi
+decoys=
+# the KILLs at the end of e2e-group and e2e-lock (FIX171), each on a process this check starts that stands in for a
+# pid the system gave to another process (a shell that ends by itself within 20 s), once and not per mutant, since
+# they test this check and not the generator: read with another start time, or with none, or with ps giving no
+# answer, it gets no KILL and fails no case; read with its own start time, it is KILLed and fails the case
+for site in group lock; do
+    standin "$tmp/sd.pid"
+    [ -n "$ds" ] || ko e2e-$site-id "ps gave no start time for the stand-in"
+    left() { if [ $site = group ]; then group_left "$@"; else lock_left id "$@"; fi; }
+    for how in other none nops; do
+        case $how in
+            other) got=$(FAILED=" "; left $dp 'Thu Jan  1 00:00:00 2026' > /dev/null; printf '%s' "$FAILED");;
+            none) got=$(FAILED=" "; left $dp '' > /dev/null; printf '%s' "$FAILED");;
+            nops) got=$(ps() { return 1; }; FAILED=" "; left $dp "$ds" > /dev/null; printf '%s' "$FAILED");;
+        esac
+        # read with another start time it fails nothing; with none, or with ps giving no answer, the check cannot
+        # tell, and that fails the case (FIX171, round 1); none of the three gets a KILL
+        if [ $how = other ]; then want=" "; else want=" e2e-$site "; fi
+        [ "$got" = "$want" ] || ko e2e-$site-id "$how: the case's failures were '$got', not '$want'"
+        standin_hit e2e-$site-id "$how: a KILL went to a process that is not the one read"
+    done
+    got=$(FAILED=" "; left $dp "$ds" > /dev/null; printf '%s' "$FAILED")
+    [ "$got" = " e2e-$site " ] || ko e2e-$site-id "own: the process read, left running, did not fail the case:$got"
+    n=0; while kill -0 $dp 2>/dev/null && [ $n -lt 30 ]; do sleep 0.1; n=$((n+1)); done
+    kill -0 $dp 2>/dev/null && ko e2e-$site-id "own: the process read, left running, was not KILLed"
+    wait $sp 2>/dev/null
+done
+unset -f left
+stray=$(stray_why)
+[ -z "$stray" ] || bad "the reasons name cases that did not fail: $stray(a stand-in's reasons reached the summary)"
+if [ "$FAILED" != " " ]; then bad "assertions failed on the real code:$FAILED"; [ "${VERBOSE:-0}" != 0 ] || printf '%s' "$KO_WHY"; fi
 # the scratch scenarios the generator writes into scripts/pins/scenarios are ignored by git (and the check fails without the rule)
 ign() { grep -qxF '/scripts/pins/scenarios/mfxr-*.cfg' "$1"; }
 ign "$root/.gitignore" || bad "no .gitignore rule for the generator's scratch scenarios"
 printf '/release/\n' > "$tmp/noign"; if ign "$tmp/noign"; then bad "the ignore check passes without the rule"; fi
 [ "${MFX_REAL_ONLY:-0}" = 0 ] || { [ "$fail" -ne 0 ] || echo "check-metalfx-report: real code ok (mutants skipped)"; exit $fail; }
 
+# the check on itself (FIX186 slice 2, round 3): a copy of this file whose decoy_end does not restore KO_WHY must fail the
+# assertion that the reasons name only cases that failed (the decoys on the real code call ko on purpose); the copy runs
+# the groups "run" on the real code only
+if python3 -I "$HELP" mutate "$0" "$tmp/self-mutant.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" 'FAILED=$df; KO_WHY''=$dk; VERBOSE=$dv' 'FAILED=$df; VERBOSE=$dv' > "$tmp/self-mutant.log"; then
+    out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant.sh" 2>&1); rc=$?
+    { [ $rc -ne 0 ] && case $out in *"the reasons name cases that did not fail: e2e-"*) true;; *) false;; esac; } || bad "decoy-kowhy-kept: the copy that does not restore KO_WHY was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+else
+    bad "decoy-kowhy-kept: $(cat "$tmp/self-mutant.log")"
+fi
+# the same for FIX204: a copy whose sec() leaves the blank before the load note in must fail chunk-load, the full run's
+# rows read under load against the chunks read on this host (the copy runs the groups "run" on the real code only)
+if python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-load.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" "sed -e 's/ "'\[measured under'' load' "sed -e 's/"'\[measured under'' load' > "$tmp/self-mutant-load.log"; then
+    out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant-load.sh" 2>&1); rc=$?
+    { [ $rc -ne 0 ] && case $out in *"failed: chunk-load ("*) true;; *) false;; esac; } || bad "chunk-load-blank-kept: the copy that keeps the blank before the load note was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+else
+    bad "chunk-load-blank-kept: $(cat "$tmp/self-mutant-load.log")"
+fi
+
 # mutants: one change of the line each assertion covers; the covered assertion must fail
 nm=0
-mutant() { # name covered-id file(py|c) old new [old new]...: runs in the background, result in $tmp/res-<name>
+mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the background, result in $tmp/res-<name>
+    # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed)
     local name=$1 id=$2 kind=$3; shift 3
     case " ${MFX_MUTANTS:-} " in "  "|*" $name "*) ;; *) return;; esac  # MFX_MUTANTS="a b": only these (while iterating)
     nm=$((nm+1))
@@ -697,6 +1091,8 @@ mutant() { # name covered-id file(py|c) old new [old new]...: runs in the backgr
         mkdir -p "$mdir/w"; mktree "$mdir" "$SRC/mfx.py"
         if [ "$kind" = py ]; then
             python3 -I "$HELP" mutate "$SRC/mfx.py" "$sub/mfx.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
+        elif [ "$kind" = lib ]; then
+            python3 -I "$HELP" mutate "$root/scripts/lib/bounded.py" "$mdir/scripts/lib/bounded.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         else
             python3 -I "$HELP" mutate "$SRC/ssim.c" "$mdir/ssim.c" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
             ssrc="$mdir/ssim.c"
@@ -705,7 +1101,7 @@ mutant() { # name covered-id file(py|c) old new [old new]...: runs in the backgr
         case $id in
             git-*|link-*|unwritable|relative|write-link) g=path;;
             plan-*|accepted-*) g=plan;;
-            probe-*|timed-*) g=engine;;
+            probe-*|timed-*|engine-*) g=engine;;
             cfg-*) g=cfg;;
             frames-*|stats-*) g=frames;;
             name-*|crop-*|host-*|ext-*|report-*|load-*) g=report;;
@@ -862,17 +1258,31 @@ mutant lock-fails-open run-lock-bin py 'raise Refuse("another run holds %s (%s),
 mutant quality-vs-itself e2e-quality py 'diff_frames(ctx, nat[k], fr[k])' 'diff_frames(ctx, nat[k], nat[k])'
 mutant crop-is-native e2e-crop py 'img = nimg if oid == "native" else read_tga(frames_by_index(pins[oid])[mid])' 'img = nimg'
 mutant crop-frame-first e2e-index py 'mid = nkeys[len(nkeys) // 2]' 'mid = nkeys[0]'
-mutant pins-not-in-group e2e-group py 'os.killpg(p.pid, signal.SIGTERM)' 'p.terminate()' 'os.killpg(p.pid, signal.SIGKILL)' 'p.kill()'
-mutant pins-kill-first e2e-lock py 'os.killpg(p.pid, signal.SIGTERM)' 'os.killpg(p.pid, signal.SIGKILL)'
+mutant pins-not-in-group e2e-group lib '        os.killpg(c.pid, sig)' '        os.kill(c.pid, sig)'
+mutant engine-leftover-unbounded engine-escaped-log py 'while time.monotonic() < left_end and select.select(
+                            [master], [], [], max(0, min(0.2, left_end - time.monotonic())))[0]:' 'while select.select([master], [], [], 0.2)[0]:'
+mutant engine-read-unheld engine-held-log py "take()  # the engine's console, read and kept with the stop signals held (FIX193)" 'buf.extend(os.read(master, 65536))  # the read and append without the stop signals held'
+mutant engine-drain-dropped engine-held-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while False:'
+mutant engine-slave-closed-early engine-exit-log py '        p = c.popen
+' '        p = c.popen
+        os.close(slave)
+        slave = -1
+'
+mutant engine-log-unguarded engine-held-log py '        finally:  # a signal the stop held is raised as it ends' '        except KeyboardInterrupt:  # a signal the stop held is raised as it ends'
+mutant pins-kill-first e2e-lock lib '        if not signal_group(c, signal.SIGTERM):' '        if not signal_group(c, signal.SIGKILL):'
 mutant stop-wait-unfloored e2e-lock-grace py 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
-mutant stop-unheld e2e-lock py 'held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)' 'held = signal.pthread_sigmask(signal.SIG_BLOCK, [])'
+mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    try:
+        if not signal_group' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    try:
+        if not signal_group'
 mutant stop-wait-leading-zero e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
 mutant stop-wait-cap9 e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
 mutant stop-wait-outlives-lock e2e-lock py 'if LOCK_HELD:' 'if False:'
 mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"'
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
-mutant pins-no-group e2e-group py 'rc, out = sh_group([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env, timeout=900)' 'rc, out = sh([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env, timeout=900)'
+mutant pins-no-group e2e-group py 'rc, out = sh_group([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env, timeout=900)' 'rc, out = sh([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env)'
 
 wait
 for r in "$tmp"/res-*; do

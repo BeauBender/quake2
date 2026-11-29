@@ -36,11 +36,63 @@
 # longer being that process: it died, by any signal, SIGKILL included.
 # GATE_PARENT is not passed on to the checks. When a check ends, what it
 # left running is ended the same way before the check is counted done.
+#
+# Every check runs under a process supervisor of its own (lib/supervise.c in
+# this script's directory, TASK218; TASK221): the supervisor starts it as the
+# leader of a new process group, with every signal at its default, and owns
+# its reap. When the check exits and left members behind, and when this
+# script sends the supervisor SIGTERM, the supervisor sends the group TERM
+# and CONT, KILL after gate_grace s, and exits once the group is empty. So a
+# stop that has begun ends even when this script is killed during it. A
+# group that cannot be emptied makes the supervisor exit 126, and the check
+# fails. Without the supervisor, without bench/core/common.sh (its liveness
+# test), or with SIGTERM ignored when it starts (no stop could end a check),
+# the run fails before any check starts, with status 2.
 set -eu
 me=gate
 # the seconds from SIGTERM to SIGKILL, so that a check's own cleanup trap
 # can finish on a loaded host
 gate_grace=10
+# A standard error that is closed (scripts/ci-checks.sh execs this as it was
+# started) becomes /dev/null first, so that a line this script writes there
+# cannot fail under set -e: an error before any check starts keeps its
+# status 2 (it would be 1, set -e's, from the failed write).
+{ :; } 8>&2 2> /dev/null || exec 2> /dev/null
+# A SIGTERM ignored when this script starts cannot be trapped (POSIX), and
+# every supervisor would inherit it ignored and never begin a stop: a stop
+# would wait, with no bound, for each check to end by itself. So the run is
+# refused. The test is behavioural, before any TERM trap of this script: a
+# child shell, which inherits this script's disposition, sends itself TERM
+# and says whether it lived on. (The trap listing is no test: dash lists a
+# trap on a signal ignored at entry that it never runs.) Any answer but
+# "started" alone, none included (no sh), refuses the run as well.
+case $({ sh -c 'echo started; kill -s TERM $$; echo ignored'; } 2> /dev/null) in
+started) ;;
+*)
+	echo "$me: SIGTERM is ignored here (or a child shell could not show that it is not), so no stop could end a check; not starting" >&2
+	exit 2
+	;;
+esac
+gate_core=$(dirname "$0")/bench/core/common.sh
+if [ ! -r "$gate_core" ]; then
+	echo "$me: cannot read the bounded-run primitive, $gate_core" >&2
+	exit 2
+fi
+# shellcheck source=bench/core/common.sh
+. "$gate_core"
+gate_lib=$(cd "$(dirname "$0")/lib" 2> /dev/null && pwd -P) || gate_lib=
+if [ -z "$gate_lib" ] || [ ! -r "$gate_lib/supervise.sh" ]; then
+	echo "$me: cannot read the process supervisor, lib/supervise.sh" >&2
+	exit 2
+fi
+# shellcheck source=lib/supervise.sh
+. "$gate_lib/supervise.sh"
+# the source beside this script, whatever the shell says of the sourced file
+SV_SRC_DIR=$gate_lib
+gate_sv=$(sv_path) || {
+	echo "$me: cannot build the process supervisor" >&2
+	exit 2
+}
 
 # gate_jobs: GATE_JOBS, else half the CPUs, at least 1
 gate_jobs() {
@@ -62,26 +114,37 @@ gate_in() {
 	return 1
 }
 
-# gate_start <index>: starts check <index>, its output into its own log, as
-# the leader of a process group of its own (job control, set -m, is on for
-# that one command), so that gate_cleanup can end everything it started.
-# Job control also leaves its SIGINT as it was: a check started in the
-# background without it would ignore SIGINT, and so would all it runs.
+# gate_start <index>: starts check <index> under a supervisor of its own,
+# the check's output and the supervisor's own lines into the check's log.
+# The supervisor is a background job of this script, in its process group,
+# with SIGTTOU ignored as here, so no write of the fork can stop it; the
+# check gets every signal at its default, SIGINT and SIGTTOU included. Its
+# pid is in _grun from the statement after the fork; a signal that comes in
+# between finds it as $! (gate_cleanup, by _gss and _gsb).
 gate_start() {
 	_gsc=$(cat "$_gd/$1.path")
 	_gs0=$(date +%s)
-	trap - TTOU
-	set -m
-	"$_gsc" < /dev/null > "$_gd/$1.log" 2>&1 &
+	gate_last
+	_gsb=$_glast
+	_gss=1
+	"$gate_sv" --grace "$gate_grace" --name "${_gsc##*/}" -- "$_gsc" < /dev/null > "$_gd/$1.log" 2>&1 &
 	_gsp=$!
-	set +m
-	trap '' TTOU # the scheduler again, once the check has started
 	_grun="$_grun $1:$_gsp:$_gs0"
+	_gss=
 	_gnr=$((_gnr + 1))
 }
 
-# gate_reap: waits until at least one running check has ended, records the
-# status and wall time of each one that has, and prints what is printable
+# gate_last: _glast, the pid of the last background job ($!), empty before
+# the first (under set -u an unset $! would end the script)
+gate_last() {
+	set +u
+	_glast=$!
+	set -u
+}
+
+# gate_reap: waits until at least one running check's supervisor has ended
+# (so the check has, and its group is empty), records the status and wall
+# time of each one that has, and prints what is printable
 gate_reap() {
 	while :; do
 		if [ -n "$_gparent" ] && ! gate_parent "$_gparent"; then
@@ -97,14 +160,13 @@ gate_reap() {
 			_grr=${_grp#*:}
 			_grpid=${_grr%%:*}
 			_grt0=${_grr#*:}
-			if kill -0 "$_grpid" 2> /dev/null; then
+			if bench_pid_alive "$_grpid"; then
 				_grk="$_grk $_grp"
 				continue
 			fi
 			_grst=0
 			wait "$_grpid" || _grst=$?
-			# what it left running in its group
-			gate_end "$_grpid"
+			gate_drop "$_grp"
 			printf '%s %s\n' "$_grst" "$(($(date +%s) - _grt0))" > "$_gd/$_grk_i.end"
 			_grd=$((_grd + 1))
 		done
@@ -116,6 +178,14 @@ gate_reap() {
 		fi
 		sleep 0.2 2> /dev/null || sleep 1
 	done
+}
+
+# gate_drop <entry>: takes that entry (<index>:<pid>:<start>, unique) out of
+# the running list _grun; an entry that is not there leaves _grun as it is
+gate_drop() {
+	case " $_grun " in *" $1 "*) ;; *) return 0 ;; esac
+	_gdr=" $_grun "
+	_grun="${_gdr%% "$1" *} ${_gdr#* "$1" }"
 }
 
 # gate_flush: prints, in the order given, every ended check whose
@@ -151,49 +221,47 @@ gate_phase() {
 	while [ "$_gnr" -gt 0 ]; do gate_reap; done
 }
 
-# gate_kill <signal> <group>...: sends <signal> to each of those process
-# groups, every process in it
-gate_kill() {
-	_gks=$1
-	shift
-	for _gkg; do kill -s "$_gks" -- "-$_gkg" 2> /dev/null || :; done
-}
-
-# gate_alive <group>...: some process of one of those groups is still there
-gate_alive() {
-	for _gag; do
-		if kill -0 -- "-$_gag" 2> /dev/null; then return 0; fi
-	done
-	return 1
-}
-
 # gate_parent <pid>: this script's parent is still <pid> (ps fails: it is not)
 gate_parent() {
 	case " $(ps -o ppid= -p "$$" 2> /dev/null) " in *" $1 "*) return 0 ;; esac
 	return 1
 }
 
-# gate_end <group>...: ends those process groups, every process in them:
-# TERM, up to gate_grace s for them to end, then KILL
+# gate_end <supervisor>...: ends those checks and every process in their
+# groups: SIGTERM to each supervisor, which stops its group (TERM and CONT,
+# KILL after gate_grace s), then waits for each. The shell reaps a
+# background job as soon as it exits, before any wait: a supervisor that
+# ended after the reap's last poll still has its entry, but its pid is back
+# with the system, free for another process. A supervisor that
+# bench_pid_alive says is gone gets no TERM, which spares a kill that
+# would fail. The test does not narrow the window in which the pid could be
+# another process's: a pid given out again answers kill -0 too, and the
+# window is still from the supervisor's reap to the kill. What keeps it
+# small is that the system hands pids out in turn, so the pids would have
+# to wrap around within it. The wait stays: it gives a reaped job's
+# status, or fails at once for a pid that is no job.
 gate_end() {
-	gate_kill TERM "$@"
-	_gew=0
-	while [ "$_gew" -lt $((gate_grace * 5)) ] && gate_alive "$@"; do
-		sleep 0.2 2> /dev/null || sleep 1
-		_gew=$((_gew + 1))
+	for _gep; do
+		bench_pid_alive "$_gep" || continue
+		kill -s TERM "$_gep" 2> /dev/null || :
 	done
-	gate_kill KILL "$@"
+	for _gep; do wait "$_gep" 2> /dev/null || :; done
 }
 
 # gate_cleanup: on the way out (a signal, an error, the parent gone), ends
 # every check still running and everything it started (gate_end on each
-# check's process group); then removes the logs
+# check's supervisor, and on the one a signal kept from _grun); then removes
+# the logs
 gate_cleanup() {
 	_gcg=
 	for _gcp in $_grun; do
 		_gcr=${_gcp#*:}
 		_gcg="$_gcg ${_gcr%%:*}"
 	done
+	gate_last
+	if [ -n "${_gss:-}" ] && [ -n "$_glast" ] && [ "$_glast" != "${_gsb:-}" ]; then
+		case " $_gcg " in *" $_glast "*) ;; *) _gcg="$_gcg $_glast" ;; esac
+	fi
 	# shellcheck disable=SC2086 # a list of process groups
 	[ -z "$_gcg" ] || gate_end $_gcg
 	rm -rf "${_gd:?}"

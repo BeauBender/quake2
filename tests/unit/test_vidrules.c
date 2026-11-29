@@ -16,8 +16,11 @@
  */
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "../../src/common/header/common.h"
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
 
@@ -34,6 +37,22 @@ static const char *
 why(viditem_t item, const char *ref, int mask, int scaler)
 {
 	return VidRules_Item(item, ref, mask, scaler).text;
+}
+
+/* the tuning row of cvar, -1 when there is none: a check names its row, never an index a new row shifts */
+static int
+tune_row(const char *cvar)
+{
+	for (int i = 0; i < VidRules_TuneNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+
+		if (c && !strcmp(c->cvar, cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
 }
 
 TEST(vidrules_renderer_names)
@@ -190,7 +209,18 @@ TEST(vidrules_denoiser_is_always_greyed_today)
 			}
 		}
 	}
-	T_EQ_STR(why(VIDITEM_DENOISER, "metal", 31, 3), "needs ray tracing");
+
+	/* the reason is the true one: scaler is r_rt_available here */
+	for (int m = 0; m < 5; m++)
+	{
+		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 0), "needs ray tracing");
+		T_EQ_STR(why(VIDITEM_DENOISER, "metal", masks[m], 1), "not built yet");
+		for (int r = 1; r < NREFS; r++)
+		{
+			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 0), "Metal renderer only");
+			T_EQ_STR(why(VIDITEM_DENOISER, refs[r], masks[m], 1), "Metal renderer only");
+		}
+	}
 }
 
 /* TASK121: the Metal layer's colour space: Metal only, then always available */
@@ -209,7 +239,12 @@ TEST(vidrules_colorspace_is_metal_only)
 				T_CHECK(VidRules_Cvar(VIDITEM_COLORSPACE, refs[r]) == NULL);
 			}
 
-			T_EQ_INT(on(VIDITEM_COLORSPACE, "metal", masks[m], s), 1);
+			/* TASK196 (HD5): the argument is whether r_hdr 1 is in force, which sets the colour space */
+			T_EQ_INT(on(VIDITEM_COLORSPACE, "metal", masks[m], s), s == 0);
+			if (s)
+			{
+				T_EQ_STR(why(VIDITEM_COLORSPACE, "metal", masks[m], s), "set by HDR");
+			}
 		}
 	}
 
@@ -605,4 +640,471 @@ TEST(vidrules_screen_unknown_inputs_are_greyed)
 	v = VidRules_Screen((vidplat_t)99, VIDSCR_MODE);
 	T_EQ_INT(v.enabled, 0);
 	T_REQUIRE(v.text != NULL);
+}
+
+/* The ray-tracing screen (TASK194): its rows, their greying and reasons. */
+TEST(vidrules_rt_screen_rules)
+{
+	const int n = VidRules_RTNum();
+	int switches = 0;
+
+	T_EQ_INT(n, 12);
+	T_CHECK(VidRules_RTControl(-1) == NULL);
+	T_CHECK(VidRules_RTControl(n) == NULL);
+
+	T_CHECK(VidRules_RTEntry("metal").enabled);
+	T_CHECK(!VidRules_RTEntry("gl1").enabled);
+	T_EQ_STR(VidRules_RTEntry("gl3").text, "needs the Metal renderer");
+	T_CHECK(!VidRules_RTEntry(NULL).enabled);
+
+	for (int i = -1; i < n; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+
+		/* every row greyed, with the reason, off metal and without ray tracing */
+		T_EQ_STR(VidRules_RTItem(i, "soft", 1, 1).text, "needs the Metal renderer");
+		T_CHECK(!VidRules_RTItem(i, "metal", 0, 1).enabled);
+		T_EQ_STR(VidRules_RTItem(i, "metal", 0, 1).text, "ray tracing is not available on this device");
+		T_CHECK(VidRules_RTItem(i, "metal", 1, 1).enabled);
+
+		if (!c)
+		{
+			continue;
+		}
+
+		T_CHECK(c->cvar && !strncmp(c->cvar, "r_rt_", 5));
+		T_CHECK(c->label && c->def);
+
+		if (c->effect < 0)
+		{
+			switches++;
+			T_EQ_STR(c->def, "0");
+			T_CHECK(VidRules_RTItem(i, "metal", 1, 0).enabled);   /* a switch is never greyed for itself */
+		}
+		else
+		{
+			const vidrt_control_t *e = VidRules_RTControl(c->effect);
+			char want[64];
+
+			T_REQUIRE(e != NULL && e->effect == -1);
+			T_CHECK(c->min < c->max && c->step > 0 && c->format);
+			T_CHECK(atof(c->def) >= c->min && atof(c->def) <= c->max);
+			T_CHECK(!VidRules_RTItem(i, "metal", 1, 0).enabled);
+			snprintf(want, sizeof(want), "turn on %s first", e->label);
+			T_EQ_STR(VidRules_RTItem(i, "metal", 1, 0).text, want);
+		}
+	}
+
+	T_EQ_INT(switches, 5);
+	T_CHECK(!VidRules_RTItem(n, "metal", 1, 1).enabled);
+}
+
+static void
+free_cvars(cvar_t *var)
+{
+	while (var)
+	{
+		cvar_t *next = var->next;
+
+		Z_Free(var->name);
+		Z_Free(var->string);
+		Z_Free(var->default_string);
+		if (var->latched_string)
+		{
+			Z_Free(var->latched_string);
+		}
+		Z_Free(var);
+		var = next;
+	}
+}
+
+/*
+ * Every control's cvar survives a restart (TASK194): registered and set as
+ * the menu does, written as the engine writes config.cfg
+ * (Cvar_WriteVariables), and read back on a fresh cvar table as the engine
+ * reads it (the file's lines through the command buffer, then the menu's
+ * and the renderer's Cvar_Get). A row without CVAR_ARCHIVE is not written
+ * and reads back its default.
+ */
+TEST(vidrules_rt_controls_persist)
+{
+	cvar_t *const saved = cvar_vars;
+	char path[MAX_OSPATH], want[32][64], *text = NULL;
+	const int n = VidRules_RTNum();
+	FILE *f;
+	long len;
+
+	T_REQUIRE(n <= 32);
+	snprintf(path, sizeof(path), "%s/rt-config.cfg", t_tmpdir());
+	remove(path);
+
+	cvar_vars = NULL;   /* a fresh table: this start */
+
+	for (int i = 0; i < n; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+		cvar_t *v = Cvar_Get(c->cvar, c->def, c->flags);
+
+		T_CHECK(c->flags & CVAR_ARCHIVE);
+
+		if (c->effect < 0)
+		{
+			Cvar_SetValue(c->cvar, 1);   /* the switch's callback */
+		}
+		else
+		{
+			float x = v->value + c->step;   /* one step right, as Slider_DoSlide */
+
+			Cvar_SetValue(c->cvar, (x > c->max) ? c->max : x);
+		}
+
+		snprintf(want[i], sizeof(want[i]), "%s", v->string);
+		T_CHECK(strcmp(want[i], c->def) != 0);
+	}
+
+	Cvar_WriteVariables(path);
+	free_cvars(cvar_vars);
+	cvar_vars = NULL;   /* a fresh table: the next start */
+
+	f = fopen(path, "rb");
+	T_CHECK(f != NULL);
+	if (f)
+	{
+		fseek(f, 0, SEEK_END);
+		len = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		text = calloc(1, len + 2);
+		if (text && (len >= 0) && (fread(text, 1, len, f) == (size_t)len))
+		{
+			Cbuf_AddText(text);
+			Cbuf_Execute();
+		}
+		fclose(f);
+		free(text);
+	}
+
+	for (int i = 0; i < n; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+		cvar_t *v = Cvar_Get(c->cvar, c->def, c->flags);
+
+		T_CHECK(v != NULL);
+		if (v)
+		{
+			T_EQ_STR(v->string, want[i]);
+		}
+	}
+
+	free_cvars(cvar_vars);
+	cvar_vars = saved;
+}
+
+/* TASK183: every mode is shown, each greyed with its reason where it does not apply */
+TEST(vidrules_presentation_modes)
+{
+	const vidrt_control_t *p = VidRules_Presentation();
+	static const char *const names[VIDPRES_COUNT] = { "Stock", "Enhanced", "Retro", "Ray traced" };
+
+	T_REQUIRE(p != NULL);
+	T_EQ_STR(p->cvar, "r_presentation");
+	T_EQ_STR(p->def, "0");
+	T_CHECK(p->flags & CVAR_ARCHIVE);
+	for (int m = 0; m < VIDPRES_COUNT; m++)
+	{
+		T_REQUIRE(p->choices[m] != NULL);
+		T_EQ_STR(p->choices[m], names[m]);
+	}
+	T_CHECK(p->choices[VIDPRES_COUNT] == NULL);
+
+	for (int avail = 0; avail < 2; avail++)
+	{
+		/* stock always; the item itself on Metal */
+		T_CHECK(VidRules_PresentationMode(VIDPRES_STOCK, "metal", avail).enabled);
+		T_CHECK(VidRules_PresentationMode(-1, "metal", avail).enabled);
+		/* the later slices' modes wait for the owner's review, whatever the device */
+		T_CHECK(!VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail).enabled);
+		T_EQ_STR(VidRules_PresentationMode(VIDPRES_RETRO, "metal", avail).text, "awaiting review");
+		T_CHECK(!VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", avail).enabled);
+
+		/* off Metal every mode but stock, and the item, are greyed with the one reason */
+		for (int r = 1; r < NREFS; r++)
+		{
+			T_CHECK(!VidRules_PresentationMode(-1, refs[r], avail).enabled);
+			T_EQ_STR(VidRules_PresentationMode(-1, refs[r], avail).text, "ref_metal only");
+			for (int m = 0; m < VIDPRES_COUNT; m++)
+			{
+				T_CHECK(!VidRules_PresentationMode(m, refs[r], avail).enabled);
+				T_EQ_STR(VidRules_PresentationMode(m, refs[r], avail).text, "ref_metal only");
+			}
+		}
+	}
+
+	/* enhanced traces rays: live where the device does, greyed where it does not */
+	T_CHECK(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 1).enabled);
+	T_CHECK(!VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0).enabled);
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_ENHANCED, "metal", 0).text, "needs ray tracing");
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 0).text, "needs ray tracing");
+	T_EQ_STR(VidRules_PresentationMode(VIDPRES_RTPRIMARY, "metal", 1).text, "awaiting review");
+
+	/* every greyed rule has a reason, and an unknown mode is greyed */
+	for (int m = -1; m <= VIDPRES_COUNT; m++)
+	{
+		for (int r = 0; r < NREFS; r++)
+		{
+			vidrule_t v = VidRules_PresentationMode(m, refs[r], 1);
+
+			T_CHECK(v.enabled || (v.text && v.text[0]));
+		}
+	}
+	T_CHECK(!VidRules_PresentationMode(VIDPRES_COUNT, "metal", 1).enabled);
+	T_CHECK(!VidRules_PresentationMode(-2, "metal", 1).enabled);
+
+	T_EQ_INT(VidRules_PresentationIndex(0), 0);
+	T_EQ_INT(VidRules_PresentationIndex(1), 1);
+	T_EQ_INT(VidRules_PresentationIndex(1.9f), 1);
+	T_EQ_INT(VidRules_PresentationIndex(3), 3);
+	T_EQ_INT(VidRules_PresentationIndex(4), 0);
+	T_EQ_INT(VidRules_PresentationIndex(-1), 0);
+	T_EQ_INT(VidRules_PresentationIndex(NAN), 0);
+	T_EQ_INT(VidRules_PresentationIndex(INFINITY), 0);
+}
+
+/* TASK183: under a mode that decides the switches, the ray-tracing screen says so */
+TEST(vidrules_rt_status_names_the_presentation)
+{
+	const char *stock = VidRules_RTStatus("metal", 1, 0);
+	const char *enh = VidRules_RTStatus("metal", 1, 1);
+
+	T_REQUIRE(stock && enh);
+	T_CHECK(strstr(stock, "Enhanced") == NULL);
+	T_CHECK(strstr(enh, "Enhanced") != NULL && strstr(enh, "overrides") != NULL);
+	/* where enhanced does not run, it overrides nothing */
+	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 1), "overrides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 1), "overrides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("metal", 1, 2), "overrides") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("metal", 1, NAN), "overrides") == NULL);
+	/* TASK197: Retro says what it reads off, on any device, and only on Metal */
+	T_CHECK(strstr(VidRules_RTStatus("metal", 0, 2), "Retro") != NULL);
+	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, 2), "Retro") == NULL);
+	T_CHECK(VidRules_RTOverridden(4, "metal", 0, 2) && !VidRules_RTOverridden(4, "metal", 1, 1));
+	T_CHECK(!VidRules_RTOverridden(5, "metal", 1, 2) && !VidRules_RTOverridden(0, "gl1", 1, 2));
+	T_CHECK(!VidRules_RTEffective(0, "metal", 1, 2, 1.0f) && VidRules_RTEffective(0, "metal", 1, 1, 0.0f));
+	T_REQUIRE(tune_row("r_metalfx") >= 0 && tune_row("r_rt_flatlight") >= 0 && tune_row("r_rt_temporal") >= 0);
+	/* every row fits the screen (vidrules.c also asserts it at compile time) */
+	T_CHECK(VidRules_TuneNum() <= VIDTUNE_MAX_ROWS);
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 2) &&
+		!VidRules_TuneOverridden(tune_row("r_metalfx"), "metal", 1));
+	T_CHECK(!VidRules_TuneOverridden(tune_row("r_rt_flatlight"), "metal", 2));   /* flat light stays the user's */
+	/* TASK59 slice 2b: Retro reads the effects the accumulation acts on off, so its row is the mode's */
+	T_CHECK(VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 2) &&
+		!VidRules_TuneOverridden(tune_row("r_rt_temporal"), "metal", 1));
+}
+
+/*
+ * TASK188 slice 2: under Ray traced (RT-primary) the Ray tracing screen
+ * greys the four switches the mode's overlay decides (rm_rtgate.c's
+ * pres_rtprimary: shadows, sun and AO read 0, water 1) "set by the
+ * presentation", showing the value in use, and the sliders of the effects
+ * it reads off; the gun shadow and the water's sliders stay the user's.
+ * Only on Metal, and only where the device traces rays (the renderer runs
+ * the mode there although its menu item is greyed "awaiting review").
+ */
+TEST(vidrules_rt_screen_under_rtprimary)
+{
+	const float rtp = (float)VIDPRES_RTPRIMARY;
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		T_CHECK(VidRules_RTOverridden(i, "metal", 1, rtp));
+		T_CHECK(!VidRules_RTOverridden(i, "metal", 0, rtp));
+		T_CHECK(!VidRules_RTOverridden(i, "gl1", 1, rtp));
+		T_EQ_STR(VidRules_RTRow(i, "metal", 1, rtp, 0.0f).text, "set by the presentation");
+		T_CHECK(!VidRules_RTRow(i, "metal", 1, rtp, 0.0f).enabled);
+	}
+	T_CHECK(!VidRules_RTOverridden(4, "metal", 1, rtp));   /* the gun shadow stays the user's */
+	T_CHECK(VidRules_RTRow(4, "metal", 1, rtp, 0.0f).enabled);
+
+	/* the values in use: shadows, sun and AO off whatever the user set, the water on */
+	T_CHECK(!VidRules_RTEffective(0, "metal", 1, rtp, 1.0f));
+	T_CHECK(!VidRules_RTEffective(1, "metal", 1, rtp, 1.0f));
+	T_CHECK(!VidRules_RTEffective(2, "metal", 1, rtp, 1.0f));
+	T_CHECK(VidRules_RTEffective(3, "metal", 1, rtp, 0.0f));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, rtp, 1.0f) && !VidRules_RTEffective(4, "metal", 1, rtp, 0.0f));
+	/* no ray tracing: the mode is not run, the user's values stand */
+	T_CHECK(VidRules_RTEffective(0, "metal", 0, rtp, 1.0f));
+
+	/* the sliders: those of an effect read off are the mode's, the water's live */
+	for (i = 5; i < VidRules_RTNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+		const vidrule_t r = VidRules_RTRow(i, "metal", 1, rtp, 1.0f);
+
+		T_REQUIRE(c && (c->effect >= 0));
+		if (c->effect == 3)
+		{
+			T_CHECK(r.enabled);
+		}
+		else
+		{
+			T_CHECK(!r.enabled && r.text && !strcmp(r.text, "set by the presentation"));
+		}
+		T_CHECK(VidRules_RTRow(i, "metal", 1, 0.0f, 1.0f).enabled);
+	}
+
+	/* the status bar names the mode where it runs */
+	T_CHECK(strstr(VidRules_RTStatus("metal", 1, rtp), "Ray traced") != NULL);
+	T_CHECK(strstr(VidRules_RTStatus("metal", 0, rtp), "Ray traced") == NULL);
+	T_CHECK(strstr(VidRules_RTStatus("gl1", 1, rtp), "Ray traced") == NULL);
+}
+
+/* TASK183: r_presentation survives a restart, written and read back as config.cfg is */
+TEST(vidrules_presentation_persists)
+{
+	cvar_t *const saved = cvar_vars;
+	const vidrt_control_t *p = VidRules_Presentation();
+	char path[MAX_OSPATH], *text = NULL;
+	FILE *f;
+	long len;
+
+	snprintf(path, sizeof(path), "%s/pres-config.cfg", t_tmpdir());
+	remove(path);
+
+	cvar_vars = NULL;   /* a fresh table: this start */
+	Cvar_Get(p->cvar, p->def, p->flags);
+	Cvar_Get("r_rt_ao", "0", CVAR_ARCHIVE);
+	Cvar_SetValue("r_rt_ao", 0);        /* the user's own switch, off */
+	Cvar_SetValue(p->cvar, VIDPRES_ENHANCED);   /* the menu's Apply */
+	Cvar_WriteVariables(path);
+	free_cvars(cvar_vars);
+	cvar_vars = NULL;   /* a fresh table: the next start */
+
+	f = fopen(path, "rb");
+	T_REQUIRE(f != NULL);
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	text = calloc(1, len + 2);
+	if (text && (len >= 0) && (fread(text, 1, len, f) == (size_t)len))
+	{
+		Cbuf_AddText(text);
+		Cbuf_Execute();
+	}
+	fclose(f);
+	free(text);
+
+	T_EQ_STR(Cvar_Get(p->cvar, p->def, p->flags)->string, "1");
+	/* the mode wrote no other cvar: the user's switch reads back as the user left it */
+	T_EQ_STR(Cvar_Get("r_rt_ao", "0", CVAR_ARCHIVE)->string, "0");
+
+	free_cvars(cvar_vars);
+	cvar_vars = saved;
+}
+
+/* TASK196 (HD5): the HDR items, each reason in the plan's order (docs/plans/hdr-output.md, sections 3 and 4) */
+static vidrule_t
+hdr(int item, const char *ref, vidhdrplat_t plat, float headroom, float pres, float on)
+{
+	return VidRules_Hdr(item, ref, plat, headroom, pres, on);
+}
+
+TEST(vidrules_hdr_greying_and_reasons)
+{
+	const float nan_ = strtof("nan", NULL);
+
+	for (int item = VIDHDR_ITEM_ON; item <= VIDHDR_ITEM_PEAK; item++)
+	{
+		/* every other renderer, whatever the display */
+		for (int r = 1; r < NREFS; r++)
+		{
+			T_EQ_INT(hdr(item, refs[r], VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
+			T_EQ_STR(hdr(item, refs[r], VIDHDR_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
+		}
+		T_EQ_STR(hdr(item, NULL, VIDHDR_MAC, 16.0f, 0, 1).text, "HDR is a Metal renderer feature");
+
+		/* Apple TV and visionOS: greyed whatever they read (call H7) */
+		T_EQ_INT(hdr(item, "metal", VIDHDR_TVOS, 16.0f, 0, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDHDR_TVOS, 16.0f, 0, 1).text, "not built for Apple TV yet");
+		T_EQ_INT(hdr(item, "metal", VIDHDR_VISIONOS, 16.0f, 0, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDHDR_VISIONOS, 16.0f, 0, 1).text, "no headroom reading on visionOS");
+		T_EQ_INT(hdr(item, "metal", (vidhdrplat_t)99, 16.0f, 0, 1).enabled, 0);
+
+		/* Retro overrides HDR on a display with headroom (call H5) */
+		T_EQ_INT(hdr(item, "metal", VIDHDR_MAC, 16.0f, VIDPRES_RETRO, 1).enabled, 0);
+		T_EQ_STR(hdr(item, "metal", VIDHDR_MAC, 16.0f, VIDPRES_RETRO, 1).text, "Retro is a 16-bit SDR look");
+		T_EQ_STR(hdr(item, "metal", VIDHDR_IOS, 0.0f, 2.5f, 1).text, "Retro is a 16-bit SDR look");
+
+		/* no reading, and a display with no extended range */
+		for (int p = VIDHDR_MAC; p <= VIDHDR_IOS; p++)
+		{
+			T_EQ_INT(hdr(item, "metal", p, -1.0f, 0, 1).enabled, 0);
+			T_EQ_STR(hdr(item, "metal", p, -1.0f, 0, 1).text, "the display's headroom is unavailable");
+			T_EQ_STR(hdr(item, "metal", p, nan_, 0, 1).text, "the display's headroom is unavailable");
+			T_EQ_STR(hdr(item, "metal", p, INFINITY, 0, 1).text, "the display's headroom is unavailable");
+			T_EQ_INT(hdr(item, "metal", p, 1.0f, 0, 1).enabled, 0);
+			T_EQ_STR(hdr(item, "metal", p, 1.0f, 0, 1).text, "this display reports no extended range");
+			T_EQ_STR(hdr(item, "metal", p, 0.0f, 0, 1).text, "this display reports no extended range");
+			T_EQ_STR(hdr(item, "metal", p, 1.0f, VIDPRES_ENHANCED, 0).text, "this display reports no extended range");
+			/* live with headroom, under every presentation but Retro */
+			T_EQ_INT(hdr(item, "metal", p, 1.5f, 0, 1).enabled, 1);
+			T_EQ_INT(hdr(item, "metal", p, 16.0f, VIDPRES_ENHANCED, 1).enabled, 1);
+			T_EQ_INT(hdr(item, "metal", p, 16.0f, VIDPRES_RTPRIMARY, 1).enabled, 1);
+			T_CHECK(hdr(item, "metal", p, 16.0f, 0, 1).text != NULL);
+		}
+	}
+
+	/* the switch is live with headroom whatever r_hdr is; the peak only while r_hdr is 1 */
+	T_EQ_INT(hdr(VIDHDR_ITEM_ON, "metal", VIDHDR_MAC, 4.0f, 0, 0).enabled, 1);
+	T_EQ_INT(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 0).enabled, 0);
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 0).text, "HDR is off");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, 2).text, "HDR is off");
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 4.0f, 0, nan_).text, "HDR is off");
+	/* with r_hdr 0 on a display with no range, the display's reason, not "HDR is off" */
+	T_EQ_STR(hdr(VIDHDR_ITEM_PEAK, "metal", VIDHDR_MAC, 1.0f, 0, 0).text, "this display reports no extended range");
+
+	T_EQ_INT(hdr(2, "metal", VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
+	T_EQ_INT(hdr(-1, "metal", VIDHDR_MAC, 16.0f, 0, 1).enabled, 0);
+}
+
+TEST(vidrules_hdr_items_in_tuning_and_presets)
+{
+	int found = 0;
+
+	T_EQ_INT(VidRules_HdrItem("r_hdr"), VIDHDR_ITEM_ON);
+	T_EQ_INT(VidRules_HdrItem("r_hdr_peak"), VIDHDR_ITEM_PEAK);
+	T_EQ_INT(VidRules_HdrItem("r_hdr_headroom"), -1);
+	T_EQ_INT(VidRules_HdrItem(NULL), -1);
+
+	/* both rows on the tuning screen, live (no restart), with the renderer's defaults */
+	for (int i = 0; i < VidRules_TuneNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+
+		if (VidRules_HdrItem(c->cvar) < 0)
+		{
+			continue;
+		}
+		found++;
+		T_EQ_INT(c->restart, 0);
+		T_EQ_INT(c->flags, CVAR_ARCHIVE);
+		T_EQ_STR(c->def, (VidRules_HdrItem(c->cvar) == VIDHDR_ITEM_ON) ? "0" : "4");
+		/* the tuning rules alone have no headroom reading: greyed with the reason, off Metal the HDR one */
+		T_EQ_INT(VidRules_TuneItem(i, "metal", 1, 1).enabled, 0);
+		T_EQ_STR(VidRules_TuneItem(i, "metal", 1, 1).text, "the display's headroom is unavailable");
+		T_EQ_STR(VidRules_TuneItem(i, "soft", 1, 1).text, "HDR is a Metal renderer feature");
+	}
+	T_EQ_INT(found, 2);
+
+	/* in the presets and the A/B */
+	T_CHECK(VidRules_IsPresetCvar("r_hdr"));
+	T_CHECK(VidRules_IsPresetCvar("r_hdr_peak"));
+	T_CHECK(!VidRules_IsPresetCvar("r_hdr_headroom"));
+
+	/* in force as the renderer runs it */
+	T_EQ_INT(VidRules_HdrInForce(1, 0), 1);
+	T_EQ_INT(VidRules_HdrInForce(1, VIDPRES_ENHANCED), 1);
+	T_EQ_INT(VidRules_HdrInForce(1, VIDPRES_RETRO), 0);
+	T_EQ_INT(VidRules_HdrInForce(0, 0), 0);
+	T_EQ_INT(VidRules_HdrInForce(2, 0), 0);
+	T_EQ_INT(VidRules_HdrInForce(0.5f, 0), 0);
 }

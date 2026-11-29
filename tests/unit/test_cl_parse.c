@@ -23,6 +23,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/sound/header/local.h"
@@ -353,6 +355,119 @@ build_serverdata(int playernum)
 	MSG_BeginReading(&net_message);
 }
 
+/* ---- FIX169: the game directory in svc_serverdata ---- */
+
+static void
+build_serverdata_game(const char *game)
+{
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, game);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_BeginReading(&net_message);
+}
+
+static void
+refused_game(const char *game)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+
+	reset_client();
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+	build_serverdata_game(game);
+	T_EXPECT_DROP(CL_ParseServerMessage());
+	T_CONSOLE_HAS("invalid game directory");
+	T_EQ_STR(fs_gamedirvar->string, old);
+	T_EQ_STR(cl.gamedir, "");
+}
+
+TEST(cl_gamedir_control_byte_refused)
+{
+	refused_game("x\ny");
+}
+
+TEST(cl_gamedir_slash_refused)
+{
+	refused_game("a/b");
+}
+
+TEST(cl_gamedir_dotdot_refused)
+{
+	refused_game("..");
+}
+
+TEST(cl_gamedir_colon_refused)
+{
+	refused_game("a:b");
+}
+
+TEST(cl_gamedir_backslash_refused)
+{
+	refused_game("a\\b");
+}
+
+TEST(cl_gamedir_del_refused)
+{
+	refused_game("a\x7f" "b");
+}
+
+TEST(cl_gamedir_lone_dot_refused)
+{
+	refused_game(".");
+}
+
+TEST(cl_gamedir_empty_accepted)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+
+	reset_client();
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+	build_serverdata_game("");
+	CL_ParseServerMessage();
+	T_EQ_STR(fs_gamedirvar->string, "");
+	T_EQ_STR(cl.gamedir, "");
+	Cvar_Set("game", old);
+}
+
+TEST(fs_gamedirvalid_table)
+{
+	T_CHECK(FS_GameDirValid(""));
+	T_CHECK(FS_GameDirValid("ctf"));
+	T_CHECK(!FS_GameDirValid("a:b"));
+	T_CHECK(!FS_GameDirValid("a\\b"));
+	T_CHECK(!FS_GameDirValid("a\x7f" "b"));
+	T_CHECK(!FS_GameDirValid("."));
+	T_CHECK(!FS_GameDirValid(".."));
+	T_CHECK(!FS_GameDirValid("a/b"));
+	T_CHECK(!FS_GameDirValid("x\ny"));
+
+	/* the MAX_QPATH cap: 63 bytes are accepted, 64 refused */
+	T_CHECK(FS_GameDirValid(
+		"012345678901234567890123456789012345678901234567890123456789012"));
+	T_CHECK(!FS_GameDirValid(
+		"0123456789012345678901234567890123456789012345678901234567890123"));
+}
+
+TEST(cl_gamedir_plain_accepted)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+
+	reset_client();
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+	build_serverdata_game("ctf");
+	CL_ParseServerMessage();
+	T_EQ_STR(fs_gamedirvar->string, "ctf");
+	T_EQ_STR(cl.gamedir, "ctf");
+	Cvar_Set("game", old);
+}
+
 TEST(cl_playernum_minus_two_refused)
 {
 	reset_client();
@@ -394,4 +509,136 @@ TEST(cl_playernum_max_clients_refused)
 	build_serverdata(MAX_CLIENTS);
 	T_EXPECT_DROP(CL_ParseServerMessage());
 	T_CONSOLE_HAS("playernum");
+}
+
+/* ---- the client time (FIX39) ---- */
+
+/* One frame with the given number and nothing in it. */
+static void
+build_numbered_frame(int serverframe)
+{
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_frame);
+	MSG_WriteLong(&net_message, serverframe);
+	MSG_WriteLong(&net_message, -1);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_playerinfo);
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteLong(&net_message, 0);
+	MSG_WriteByte(&net_message, svc_packetentities);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteByte(&net_message, 0);
+	MSG_BeginReading(&net_message);
+}
+
+/* The distance from the client time up to the server time. */
+static int
+time_behind(void)
+{
+	return (int)((unsigned)cl.frame.servertime - (unsigned)cl.time);
+}
+
+/* The frame is taken, its time is the wrapped product, and the client
+   time sits in the window just behind it. */
+static void
+check_frame_number(int serverframe)
+{
+	reset_client();
+	build_numbered_frame(serverframe);
+	CL_ParseServerMessage();
+	T_EQ_INT(cl.frame.serverframe, serverframe);
+	T_EQ_INT(cl.frame.servertime, (int)((unsigned)serverframe * 100u));
+	T_CHECK(cl.frame.valid);
+	T_CHECK(time_behind() >= 0);
+	T_CHECK(time_behind() <= 100);
+}
+
+static void
+check_frame_number_refused(int serverframe)
+{
+	reset_client();
+	build_numbered_frame(serverframe);
+	T_EXPECT_DROP(CL_ParseServerMessage());
+	T_CONSOLE_HAS("bad frame number");
+}
+
+TEST(cl_frame_number_zero)
+{
+	check_frame_number(0);
+	T_EQ_INT(cl.frame.servertime, 0);
+}
+
+TEST(cl_frame_number_one)
+{
+	check_frame_number(1);
+	T_EQ_INT(cl.frame.servertime, 100);
+}
+
+TEST(cl_frame_number_minus_one_refused)
+{
+	check_frame_number_refused(-1);
+}
+
+TEST(cl_frame_number_int_min_refused)
+{
+	check_frame_number_refused(INT_MIN);
+}
+
+/* The largest number whose product with 100 fits an int. */
+TEST(cl_frame_number_last_without_overflow)
+{
+	check_frame_number(INT_MAX / 100);
+	T_EQ_INT(cl.frame.servertime, (INT_MAX / 100) * 100);
+	T_EQ_INT(cl.time, cl.frame.servertime - 100);
+}
+
+/* One more wraps: the time goes through the edge and the clamp follows. */
+TEST(cl_frame_number_first_with_wrap)
+{
+	check_frame_number(INT_MAX / 100 + 1);
+	T_CHECK(cl.frame.servertime < 0);
+}
+
+TEST(cl_frame_number_int_max)
+{
+	check_frame_number(INT_MAX);
+}
+
+/* A client time already near the top follows a wrapped server time: it
+   is 93 behind modulo 2^32, inside the window, so it is kept. A signed
+   comparison would see it far ahead and pull it to the server time. */
+TEST(cl_time_follows_server_time_across_wrap)
+{
+	reset_client();
+	cl.time = INT_MAX - 40;
+	build_numbered_frame(INT_MAX / 100 + 1);
+	CL_ParseServerMessage();
+	T_CHECK(cl.frame.servertime < 0);
+	T_CHECK(time_behind() >= 0);
+	T_CHECK(time_behind() <= 100);
+	T_EQ_INT(cl.time, INT_MAX - 40);
+}
+
+/* The client time after a frame numbered 10 (server time 1000), from
+   the given time before it. */
+static int
+time_after_frame_ten(int before)
+{
+	reset_client();
+	cl.time = before;
+	build_numbered_frame(10);
+	CL_ParseServerMessage();
+	return cl.time;
+}
+
+/* The window edges: 1000 and 900 stay, one step outside is pulled in. */
+TEST(cl_time_clamp_edges)
+{
+	T_EQ_INT(time_after_frame_ten(1000), 1000);
+	T_EQ_INT(time_after_frame_ten(1001), 1000);
+	T_EQ_INT(time_after_frame_ten(900), 900);
+	T_EQ_INT(time_after_frame_ten(899), 900);
+	T_EQ_INT(time_after_frame_ten(950), 950);
+	T_EQ_INT(time_after_frame_ten(-5), 900);
 }

@@ -33,8 +33,8 @@ viddef_t viddef;
 qboolean keydown[K_LAST];
 cvar_t *vid_fullscreen, *vid_renderer;
 
-static cvar_t pool[64];
-static int writes[64];
+static cvar_t pool[128];
+static int writes[128];
 static int npool;
 
 static int
@@ -148,7 +148,9 @@ Writes(const char *n)
 	return i < 0 ? 0 : writes[i];
 }
 
-void Cbuf_AddText(const char *t) { (void)t; }
+static int restarts;	/* the vid_restart commands queued */
+static char cbuf_last[128];	/* TASK195: the last command queued */
+void Cbuf_AddText(const char *t) { if (t && strstr(t, "vid_restart")) { restarts++; } if (t) { snprintf(cbuf_last, sizeof(cbuf_last), "%s", t); } }
 void Com_Printf(const char *f, ...) { (void)f; }
 
 void
@@ -942,6 +944,876 @@ test_screen_items(void)
 #endif
 }
 
+/* TASK194: the "ray tracing..." entry is in the video menu under every
+   renderer, never hidden: greyed with its reason off Metal, live on Metal. */
+static void
+test_ray_tracing_entry_is_always_present(void)
+{
+	Open("metal", "7");
+	CHECK(main_menu != NULL, "the video menu did not open");
+	menu = main_menu;
+	CHECK(!Greyed("ray tracing..."), "the ray tracing entry is greyed under Metal");
+
+	Open("soft", "7");
+	menu = main_menu;
+	CHECK(Greyed("ray tracing..."), "the ray tracing entry is not greyed off Metal");
+	CHECK(Item("ray tracing...")->statusbar &&
+		strstr(Item("ray tracing...")->statusbar, "needs the Metal renderer"),
+		"the ray tracing entry has no reason off Metal");
+}
+
+/* ---- TASK194: the ray-tracing screen itself ---- */
+
+static menuframework_s *rt_menu;
+
+static menucommon_s *
+RTItem(const char *name)
+{
+	for (int i = 0; i < rt_menu->nitems; i++)
+	{
+		const menucommon_s *c = rt_menu->items[i];
+
+		if (c->name && !strcmp(c->name, name))
+		{
+			rt_menu->cursor = i;
+
+			return rt_menu->items[i];
+		}
+	}
+
+	printf("FAIL: no ray tracing item named \"%s\"\n", name);
+	failed++;
+	exit(1);
+}
+
+static int
+RTGreyed(const char *name)
+{
+	return (RTItem(name)->flags & QMF_GRAYED) != 0;
+}
+
+/* Opens the video menu under metal and its ray tracing screen. */
+static void
+OpenRT(const char *avail)
+{
+	/* earlier cases leave values behind: a fresh start is every default */
+	for (int i = 0; i < VidRules_RTNum(); i++)
+	{
+		SetCv(VidRules_RTControl(i)->cvar, VidRules_RTControl(i)->def);
+	}
+	SetCv("r_rt_available", avail);
+	Open("metal", "7");
+	menu = main_menu;
+	Cursor("ray tracing...");
+	Menu_SelectItem(menu);
+	rt_menu = menu;
+}
+
+static void
+test_ray_tracing_screen(void)
+{
+	static const char *const sw[] = { "shadows", "sun", "ambient occlusion", "water reflections", "gun shadow" };
+	static const char *const sl[] = { "sun floor", "sun scale", "AO range", "AO minimum", "AO scale",
+		"water reflect", "water ripple" };
+
+	/* 1: the screen has its 13 items; the sliders wait for their effects */
+	OpenRT("1");
+	CHECK(rt_menu != main_menu && rt_menu->nitems == 14, "the screen has %d items", rt_menu->nitems);
+	for (size_t i = 0; i < sizeof(sw) / sizeof(sw[0]); i++)
+	{
+		CHECK(!RTGreyed(sw[i]), "%s greyed", sw[i]);
+	}
+	for (size_t i = 0; i < sizeof(sl) / sizeof(sl[0]); i++)
+	{
+		CHECK(RTGreyed(sl[i]), "%s live with its effect off", sl[i]);
+	}
+	CHECK(RTItem("sun floor")->statusbar && !strcmp(RTItem("sun floor")->statusbar, "turn on sun first"),
+		"sun floor says %s", RTItem("sun floor")->statusbar);
+	CHECK(!RTGreyed("reset to defaults"), "reset to defaults greyed");
+
+	/* 2: Right on sun writes 1 and frees sun floor */
+	RTItem("sun");
+	Menu_SlideItem(rt_menu, 1);
+	CHECK(!strcmp(Str("r_rt_sun"), "1"), "r_rt_sun %s", Str("r_rt_sun"));
+	CHECK(!RTGreyed("sun floor"), "sun floor still greyed after sun on");
+
+	/* 3: Right on sun floor is one step, 0.5 to 0.55 */
+	RTItem("sun floor");
+	Menu_SlideItem(rt_menu, 1);
+	CHECK(fabsf(Cvar_VariableValue("r_rt_sunfloor") - 0.55f) < 0.001f, "r_rt_sunfloor %s", Str("r_rt_sunfloor"));
+
+	/* AO scale is a three-choice list: full, 1/2, 1/3 */
+	RTItem("ambient occlusion");
+	Menu_SlideItem(rt_menu, 1);
+	CHECK(!RTGreyed("AO scale"), "AO scale greyed with AO on");
+	{
+		menulist_s *l = (menulist_s *)RTItem("AO scale");
+
+		CHECK(NumChoices(l) == 3 && !strcmp(l->itemnames[l->curvalue], "1/2"), "AO scale shows %s",
+			l->itemnames[l->curvalue]);
+		Menu_SlideItem(rt_menu, -1);
+		CHECK(Cvar_VariableValue("r_rt_ao_scale") == 1.0f, "r_rt_ao_scale %s", Str("r_rt_ao_scale"));
+	}
+
+	/* 4: reset to defaults, every row's cvar back */
+	RTItem("reset to defaults");
+	Menu_SelectItem(rt_menu);
+	for (int i = 0; i < VidRules_RTNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+
+		CHECK(!strcmp(Str(c->cvar), c->def), "%s is %s after reset, not %s", c->cvar, Str(c->cvar), c->def);
+	}
+	CHECK(RTGreyed("sun floor"), "sun floor live after the reset turned sun off");
+
+	/* 5: no ray tracing on the device, every item greyed with the reason */
+	OpenRT("0");
+	CHECK(rt_menu->nitems == 14, "unavailable screen has %d items", rt_menu->nitems);
+	for (int i = 0; i < rt_menu->nitems; i++)
+	{
+		const menucommon_s *c = rt_menu->items[i];
+
+		CHECK((c->flags & QMF_GRAYED) && c->statusbar &&
+			!strcmp(c->statusbar, "ray tracing is not available on this device"),
+			"item %d %s: greyed %d, %s", i, c->name ? c->name : "?", (c->flags & QMF_GRAYED) != 0,
+			c->statusbar ? c->statusbar : "(none)");
+	}
+}
+
+/* TASK197 (P8): under Retro the Ray tracing and Tuning screens grey every row the mode reads as off,
+   "set by the presentation", and write no cvar; stock and Enhanced leave the scaler's row live */
+static void
+test_screens_under_retro(void)
+{
+	static const char *const sw[] = { "shadows", "sun", "ambient occlusion", "water reflections", "gun shadow" };
+	static const char *const sl[] = { "sun floor", "sun scale", "AO range", "AO minimum", "AO scale",
+		"water reflect", "water ripple" };
+	static const char *const tu[] = { "scaler", "sun elevation", "sun azimuth", "AO rays", "water hits" };
+
+	SetCv("r_presentation", "2");
+	SetCv("r_metalfx", "2");
+	OpenRT("1");
+	SetCv("r_rt_ao", "1");
+	for (size_t i = 0; i < sizeof(sw) / sizeof(sw[0]); i++)
+	{
+		const menucommon_s *c = RTItem(sw[i]);
+
+		CHECK(RTGreyed(sw[i]) && c->statusbar && !strcmp(c->statusbar, "set by the presentation") &&
+			((menulist_s *)c)->curvalue == 0, "%s under Retro: greyed %d, %s", sw[i], RTGreyed(sw[i]),
+			c->statusbar ? c->statusbar : "(none)");
+	}
+	for (size_t i = 0; i < sizeof(sl) / sizeof(sl[0]); i++)
+	{
+		CHECK(RTGreyed(sl[i]) && !strcmp(RTItem(sl[i])->statusbar, "set by the presentation"),
+			"%s under Retro says %s", sl[i], RTItem(sl[i])->statusbar);
+	}
+	CHECK(!strcmp(Str("r_rt_ao"), "1") && !strcmp(Str("r_metalfx"), "2"), "Retro wrote a cvar: ao %s, fx %s",
+		Str("r_rt_ao"), Str("r_metalfx"));
+
+	/* the tuning screen: the scaler and the effects' rows greyed, the others live */
+	RTItem("tuning...");
+	Menu_SelectItem(rt_menu);
+	rt_menu = menu;
+	for (size_t i = 0; i < sizeof(tu) / sizeof(tu[0]); i++)
+	{
+		CHECK(RTGreyed(tu[i]) && !strcmp(RTItem(tu[i])->statusbar, "set by the presentation"),
+			"%s on the tuning screen under Retro: greyed %d", tu[i], RTGreyed(tu[i]));
+	}
+	CHECK(!RTGreyed("flat light"), "flat light greyed under Retro");
+	CHECK(((menulist_s *)RTItem("scaler"))->curvalue == 0, "I1: scaler row under Retro shows %d, the renderer reads 0",
+		((menulist_s *)RTItem("scaler"))->curvalue);
+
+	/* N3: reset to defaults under Retro writes no row greyed "set by the presentation" */
+	SetCv("r_presentation", "2");
+	OpenRT("1");
+	SetCv("r_rt_ao_range", "512");
+	SetCv("r_rt_sunfloor", "0.9");
+	RTItem("reset to defaults");
+	Menu_SelectItem(rt_menu);
+	CHECK(!strcmp(Str("r_rt_ao_range"), "512") && !strcmp(Str("r_rt_sunfloor"), "0.9"),
+		"N3: reset under Retro wrote a greyed row: range %s, floor %s", Str("r_rt_ao_range"), Str("r_rt_sunfloor"));
+
+	/* N2: the main menu's MetalFX items are greyed under Retro and Apply writes no r_metalfx */
+	SetCv("r_metalfx", "2");
+	Open("metal", "15");
+	menu = main_menu;
+	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
+		!strcmp(Item("MetalFX scaler")->statusbar, "set by the presentation") && Greyed("MetalFX scale"),
+		"N2: the MetalFX items under Retro: scaler greyed %d, scale greyed %d", Greyed("MetalFX scaler"),
+		Greyed("MetalFX scale"));
+	{
+		const int w = Writes("r_metalfx");
+
+		Apply();
+		CHECK(Writes("r_metalfx") == w && !strcmp(Str("r_metalfx"), "2"), "N2: Apply wrote r_metalfx under Retro: %s",
+			Str("r_metalfx"));
+	}
+
+	/* the mode before and after: stock leaves the scaler live */
+	SetCv("r_presentation", "0");
+	OpenRT("1");
+	RTItem("tuning...");
+	Menu_SelectItem(rt_menu);
+	rt_menu = menu;
+	CHECK(!RTGreyed("scaler"), "scaler greyed at mode 0");
+	SetCv("r_metalfx", "0");
+	SetCv("r_rt_ao", "0");
+}
+
+/* TASK188 slice 2: under Ray traced the Ray tracing screen greys the four switches its overlay decides, "set by the
+   presentation", showing the value in use (shadows, sun and AO off, the water on), and the sliders of the three it
+   reads off; the gun shadow and the water's sliders stay live, and no cvar is written. Without ray tracing the
+   mode is not run and the screen is the user's. */
+static void
+test_rt_screen_under_rtprimary(void)
+{
+	static const char *const sw[] = { "shadows", "sun", "ambient occlusion", "water reflections" };
+	static const int shown[] = { 0, 0, 0, 1 };
+	static const char *const off[] = { "sun floor", "sun scale", "AO range", "AO minimum", "AO scale" };
+	static const char *const live[] = { "water reflect", "water ripple", "gun shadow" };
+
+	SetCv("r_presentation", "3");
+	SetCv("r_metalfx_scale", "0.5");
+	OpenRT("1");
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_water", "0");
+	/* the screen again, with the values above (OpenRT would put them back to their defaults) */
+	Open("metal", "7");
+	menu = main_menu;
+	Cursor("ray tracing...");
+	Menu_SelectItem(menu);
+	rt_menu = menu;
+	for (size_t i = 0; i < sizeof(sw) / sizeof(sw[0]); i++)
+	{
+		const menucommon_s *c = RTItem(sw[i]);
+
+		CHECK(RTGreyed(sw[i]) && c->statusbar && !strcmp(c->statusbar, "set by the presentation") &&
+			((menulist_s *)c)->curvalue == shown[i], "%s under Ray traced: greyed %d, shows %d, %s", sw[i],
+			RTGreyed(sw[i]), ((menulist_s *)c)->curvalue, c->statusbar ? c->statusbar : "(none)");
+	}
+	for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); i++)
+	{
+		CHECK(RTGreyed(off[i]) && !strcmp(RTItem(off[i])->statusbar, "set by the presentation"),
+			"%s under Ray traced says %s", off[i], RTItem(off[i])->statusbar);
+	}
+	for (size_t i = 0; i < sizeof(live) / sizeof(live[0]); i++)
+	{
+		CHECK(!RTGreyed(live[i]), "%s greyed under Ray traced", live[i]);
+	}
+
+	/* the tuning screen: the sun's and AO's rows the mode's, the water's live */
+	RTItem("tuning...");
+	Menu_SelectItem(rt_menu);
+	rt_menu = menu;
+	{
+		static const char *const tu_off[] = { "sun elevation", "sun azimuth", "AO rays" };
+
+		for (size_t i = 0; i < sizeof(tu_off) / sizeof(tu_off[0]); i++)
+		{
+			CHECK(RTGreyed(tu_off[i]) && !strcmp(RTItem(tu_off[i])->statusbar, "set by the presentation"),
+				"%s on the tuning screen under Ray traced: greyed %d, %s", tu_off[i], RTGreyed(tu_off[i]),
+				RTItem(tu_off[i])->statusbar);
+		}
+		CHECK(!RTGreyed("water hits") && !RTGreyed("flat light"), "a tuning row Ray traced leaves alone is greyed");
+		/* TASK190 slice 3: the scaler is the mode's, the temporal one (modes 7 hold it), shown as in use */
+		CHECK(RTGreyed("scaler") && !strcmp(RTItem("scaler")->statusbar, "set by the presentation: temporal") &&
+			((menulist_s *)RTItem("scaler"))->curvalue == 2, "scaler on the tuning screen under Ray traced: greyed %d, "
+			"shows %d, %s", RTGreyed("scaler"), ((menulist_s *)RTItem("scaler"))->curvalue, RTItem("scaler")->statusbar);
+		CHECK(!RTGreyed("scale"), "scale greyed on the tuning screen under Ray traced");
+	}
+	Open("metal", "7");
+	menu = main_menu;
+	Cursor("ray tracing...");
+	Menu_SelectItem(menu);
+	rt_menu = menu;
+
+	/* reset to defaults writes no row the mode decides */
+	SetCv("r_rt_ao_range", "512");
+	RTItem("reset to defaults");
+	Menu_SelectItem(rt_menu);
+	CHECK(!strcmp(Str("r_rt_ao_range"), "512") && !strcmp(Str("r_rt_ao"), "1") && !strcmp(Str("r_rt_water"), "0") &&
+		Writes("r_rt_ao") == 0 && Writes("r_rt_water") == 0,
+		"reset under Ray traced wrote a greyed row: range %s, ao %s, water %s", Str("r_rt_ao_range"), Str("r_rt_ao"),
+		Str("r_rt_water"));
+
+	/* no ray tracing: the switches are the user's again (greyed for the device, not the mode) */
+	OpenRT("0");
+	CHECK(!RTItem("ambient occlusion")->statusbar ||
+		strcmp(RTItem("ambient occlusion")->statusbar, "set by the presentation"),
+		"AO says set by the presentation without ray tracing");
+
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_ao", "0");
+	SetCv("r_rt_ao_range", "128");
+	OpenRT("1");
+	CHECK(!RTGreyed("ambient occlusion") && strcmp(RTItem("AO range")->statusbar, "set by the presentation"),
+		"stock greys AO for the presentation after Ray traced");
+}
+
+/* TASK190 slice 3: under Ray traced the main menu's scaler is the mode's: the temporal scaler where the GPU has it,
+   else off with its reason; the scale stays the user's while a scaler runs, and Apply writes no r_metalfx */
+static void
+test_metalfx_under_rtprimary(void)
+{
+	SetCv("r_presentation", "3");
+	SetCv("r_rt_available", "1");
+	SetCv("r_metalfx", "0");
+	SetCv("r_metalfx_scale", "0.5");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
+		!strcmp(Item("MetalFX scaler")->statusbar, "set by the presentation: temporal") &&
+		((menulist_s *)Item("MetalFX scaler"))->curvalue == 2 && !Greyed("MetalFX scale"),
+		"the MetalFX items under Ray traced: scaler greyed %d shows %d (%s), scale greyed %d", Greyed("MetalFX scaler"),
+		((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar, Greyed("MetalFX scale"));
+	{
+		const int w = Writes("r_metalfx");
+
+		Apply();
+		CHECK(Writes("r_metalfx") == w && !strcmp(Str("r_metalfx"), "0"), "Apply wrote r_metalfx under Ray traced: %s",
+			Str("r_metalfx"));
+	}
+
+	/* round 2 (N2): the water's debug view, which the mode draws unscaled, turns its scaler off; AO's is not drawn */
+	SetCv("r_rt_water_show", "1");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
+		!strcmp(Item("MetalFX scaler")->statusbar, "off: the debug view is drawn unscaled") &&
+		((menulist_s *)Item("MetalFX scaler"))->curvalue == 0,
+		"the scaler under Ray traced with the water's debug view: greyed %d shows %d (%s)", Greyed("MetalFX scaler"),
+		((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar);
+	SetCv("r_rt_water_show", "0");
+	SetCv("r_rt_ao_show", "1");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(Greyed("MetalFX scaler") && ((menulist_s *)Item("MetalFX scaler"))->curvalue == 2,
+		"the scaler under Ray traced with AO's debug view: greyed %d shows %d", Greyed("MetalFX scaler"),
+		((menulist_s *)Item("MetalFX scaler"))->curvalue);
+	SetCv("r_rt_ao_show", "0");
+
+	/* no temporal scaler on the GPU (modes 3: off and spatial): the row reads off, with the reason */
+	Open("metal", "3");
+	menu = main_menu;
+	CHECK(Greyed("MetalFX scaler") && Item("MetalFX scaler")->statusbar &&
+		!strcmp(Item("MetalFX scaler")->statusbar, "off: no temporal scaler on this GPU") &&
+		((menulist_s *)Item("MetalFX scaler"))->curvalue == 0 && Greyed("MetalFX scale"),
+		"the MetalFX items under Ray traced without the temporal scaler: scaler greyed %d shows %d (%s), scale greyed %d",
+		Greyed("MetalFX scaler"), ((menulist_s *)Item("MetalFX scaler"))->curvalue, Item("MetalFX scaler")->statusbar,
+		Greyed("MetalFX scale"));
+
+	/* at a scale of 1 the view is not scaled down: the mode runs no scaler of its own, and the item is the user's */
+	SetCv("r_metalfx_scale", "1");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(!Greyed("MetalFX scaler") && ((menulist_s *)Item("MetalFX scaler"))->curvalue == 0,
+		"the scaler under Ray traced at scale 1: greyed %d, shows %d", Greyed("MetalFX scaler"),
+		((menulist_s *)Item("MetalFX scaler"))->curvalue);
+
+	/* no ray tracing: the mode is not run, and the scaler is the user's */
+	SetCv("r_metalfx_scale", "0.5");
+	SetCv("r_rt_available", "0");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(!Greyed("MetalFX scaler"), "the scaler greyed under Ray traced without ray tracing");
+
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_available", "1");
+}
+
+/* TASK183: the ray-tracing screen under a presentation: Enhanced runs the
+   effects, so their switches are greyed "set by the presentation" showing on
+   and their tuning rows stay live; r_rt_ao is never written. Mode 0 is as before. */
+static void
+test_rt_screen_under_presentation(void)
+{
+	/* Enhanced with the user's r_rt_ao 0 */
+	SetCv("r_presentation", "1");
+	OpenRT("1");
+	{
+		const char *const sw[] = { "shadows", "sun", "ambient occlusion", "water reflections" };
+		menulist_s *l = (menulist_s *)RTItem("ambient occlusion");
+		int w = Writes("r_rt_ao");
+
+		CHECK(RTGreyed("ambient occlusion") && RTItem("ambient occlusion")->statusbar &&
+			!strcmp(RTItem("ambient occlusion")->statusbar, "set by the presentation"),
+			"AO switch under Enhanced: greyed %d, %s", RTGreyed("ambient occlusion"),
+			RTItem("ambient occlusion")->statusbar ? RTItem("ambient occlusion")->statusbar : "(none)");
+		CHECK(l->curvalue == 1, "AO switch shows %d under Enhanced", l->curvalue);
+		for (int i = 0; i < 4; i++)
+		{
+			CHECK(RTGreyed(sw[i]) && ((menulist_s *)RTItem(sw[i]))->curvalue == 1, "%s under Enhanced", sw[i]);
+		}
+		CHECK(!RTGreyed("gun shadow"), "gun shadow greyed under Enhanced");
+		CHECK(!RTGreyed("AO range") && !RTGreyed("AO minimum") && !RTGreyed("AO scale"),
+			"AO tuning greyed under Enhanced");
+		CHECK(!RTGreyed("sun floor") && !RTGreyed("water reflect"), "sun or water tuning greyed under Enhanced");
+		RTItem("AO range");
+		Menu_SlideItem(rt_menu, 1);
+		CHECK(Cvar_VariableValue("r_rt_ao_range") > 128.0f, "r_rt_ao_range %s", Str("r_rt_ao_range"));
+		CHECK(Writes("r_rt_ao") == w && !strcmp(Str("r_rt_ao"), "0"), "r_rt_ao written under Enhanced: %s", Str("r_rt_ao"));
+	}
+
+	/* the same at mode 0: the switch is live and off, its tuning rows wait for it */
+	SetCv("r_presentation", "0");
+	OpenRT("1");
+	CHECK(!RTGreyed("ambient occlusion") && ((menulist_s *)RTItem("ambient occlusion"))->curvalue == 0,
+		"AO switch at mode 0 not live and off");
+	CHECK(RTGreyed("AO range") && !strcmp(RTItem("AO range")->statusbar, "turn on ambient occlusion first"),
+		"AO range at mode 0 says %s", RTItem("AO range")->statusbar);
+
+	/* FIX132: reset under Enhanced keeps the user's four switches, resets every tuning row */
+	SetCv("r_presentation", "1");
+	OpenRT("1");
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_shadows", "1");
+	SetCv("r_rt_ao_range", "512");
+	SetCv("r_rt_sunfloor", "0.9");
+	SetCv("r_rt_water_normal", "0.5");
+	RTItem("reset to defaults");
+	Menu_SelectItem(rt_menu);
+	CHECK(!strcmp(Str("r_rt_ao"), "1") && !strcmp(Str("r_rt_shadows"), "1"),
+		"reset under Enhanced wrote a switch: ao %s, shadows %s", Str("r_rt_ao"), Str("r_rt_shadows"));
+	for (int i = 0; i < VidRules_RTNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+
+		if (c->effect >= 0)
+		{
+			CHECK(!strcmp(Str(c->cvar), c->def), "%s is %s after reset under Enhanced", c->cvar, Str(c->cvar));
+		}
+	}
+	CHECK(RTItem("reset to defaults")->statusbar &&
+		!strcmp(RTItem("reset to defaults")->statusbar, "the presentation's switches are kept"),
+		"reset status says %s", RTItem("reset to defaults")->statusbar ? RTItem("reset to defaults")->statusbar : "(none)");
+	SetCv("r_presentation", "0");
+}
+
+/* TASK183: the "presentation" item: every mode shown, a mode that does not
+   apply carrying its reason and never written; a mode writes no other cvar */
+static void
+test_presentation_item(void)
+{
+	static const char *const rt[] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water" };
+	menulist_s *l;
+	int before[4];
+
+	/* 1: Metal with ray tracing: Stock, Enhanced, and the later slices' modes with their reason */
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_available", "1");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(!Greyed("presentation"), "presentation greyed under Metal");
+	l = List("presentation");
+	CHECK(NumChoices(l) == 4, "presentation has %d choices", NumChoices(l));
+	CHECK(!strcmp(l->itemnames[0], "Stock") && !strcmp(l->itemnames[1], "Enhanced") &&
+		!strcmp(l->itemnames[2], "Retro (awaiting review)") &&
+		!strcmp(l->itemnames[3], "Ray traced (awaiting review)"), "presentation names %s, %s, %s, %s",
+		l->itemnames[0], l->itemnames[1], l->itemnames[2], l->itemnames[3]);
+	CHECK(l->curvalue == 0, "presentation shows %d at r_presentation 0", l->curvalue);
+
+	/* 2: Enhanced, applied: r_presentation 1 and no r_rt_* written */
+	for (int i = 0; i < 4; i++)
+	{
+		before[i] = Writes(rt[i]);
+	}
+	restarts = 0;
+	Slide("presentation", 1);
+	Apply();
+	CHECK(restarts == 1, "Apply to Enhanced queued %d vid_restart", restarts);
+	CHECK(!strcmp(Str("r_presentation"), "1"), "r_presentation %s after Enhanced", Str("r_presentation"));
+	for (int i = 0; i < 4; i++)
+	{
+		CHECK(Writes(rt[i]) == before[i], "Enhanced wrote %s", rt[i]);
+	}
+
+	/* 3: the screen under Enhanced says it overrides the switches */
+	SetCv("r_presentation", "1");
+	OpenRT("1");
+	CHECK(rt_menu->statusbar && strstr(rt_menu->statusbar, "overrides"), "the screen under Enhanced says %s",
+		rt_menu->statusbar ? rt_menu->statusbar : "(none)");
+
+	/* 4: Retro is shown, its reason on the status bar, and Apply writes nothing */
+	SetCv("r_presentation", "0");
+	Open("metal", "7");
+	menu = main_menu;
+	Slide("presentation", 1);
+	Slide("presentation", 1);
+	CHECK(Item("presentation")->statusbar && !strcmp(Item("presentation")->statusbar, "awaiting review"),
+		"Retro's status %s", Item("presentation")->statusbar);
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s for Retro", Str("r_presentation"));
+
+	/* 5: no ray tracing on the device: Enhanced carries its reason, and is not written */
+	SetCv("r_rt_available", "0");
+	Open("metal", "7");
+	menu = main_menu;
+	l = List("presentation");
+	CHECK(!strcmp(l->itemnames[1], "Enhanced (needs ray tracing)"), "Enhanced without RT is %s", l->itemnames[1]);
+	Slide("presentation", 1);
+	Apply();
+	CHECK(!strcmp(Str("r_presentation"), "0"), "Apply wrote r_presentation %s without RT", Str("r_presentation"));
+
+	/* 6: off Metal the item is shown, greyed with its reason */
+	Open("soft", "7");
+	menu = main_menu;
+	CHECK(Greyed("presentation"), "presentation live off Metal");
+	CHECK(Item("presentation")->statusbar && !strcmp(Item("presentation")->statusbar, "ref_metal only"),
+		"presentation off Metal says %s", Item("presentation")->statusbar);
+	SetCv("r_rt_available", "1");
+}
+
+/* TASK195: the tuning screen: every row present and live or greyed with its reason, one debug view
+   at a time, the A/B and preset actions queue their commands, apply (restart) only after the
+   presentation changed */
+static void
+test_tuning_screen(void)
+{
+	static const char *const items[] = { "sun elevation", "sun azimuth", "AO rays", "water hits", "accumulate",
+		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "scale", "A/B: A: your settings", "B: stock", "preset name",
+		"save preset", "load preset", "preset as B", "apply (restart)" };
+	menuframework_s *tm;
+	int before;
+
+	for (int i = 0; i < VidRules_TuneNum(); i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+
+		SetCv(c->cvar, (c->part == VIDTUNE_PART_DEBUG) ? "0" : c->def);
+	}
+	for (int v = 1; v < VidRules_NumDebugViews(); v++)
+	{
+		SetCv(VidRules_DebugView(v), "0");
+	}
+	SetCv("r_rt_ab", "");
+	OpenRT("1");
+	CHECK(!RTGreyed("tuning..."), "tuning greyed: %s", RTItem("tuning...")->statusbar);
+	Menu_SelectItem(rt_menu);
+	tm = menu;
+	CHECK(tm != rt_menu && tm->keepview, "the tuning screen is not open, or dims the view");
+	rt_menu = tm;
+
+	/* 1: every item shown */
+	CHECK(tm->nitems == (int)(sizeof(items) / sizeof(items[0])), "the tuning screen has %d items", tm->nitems);
+	for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+	{
+		RTItem(items[i]);
+	}
+
+	/* 2: the greying and its reasons */
+	CHECK(RTGreyed("sun elevation") && !strcmp(RTItem("sun elevation")->statusbar, "turn on sun first"),
+		"sun elevation says %s", RTItem("sun elevation")->statusbar);
+	CHECK(RTGreyed("AO rays") && !strcmp(RTItem("AO rays")->statusbar, "turn on ambient occlusion first"),
+		"AO rays says %s", RTItem("AO rays")->statusbar);
+	CHECK(RTGreyed("water hits"), "water hits live with water off");
+	/* TASK59 slice 2b: the accumulation's row, shown and greyed while none of the effects it acts on runs */
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "turn on shadows, sun, AO or water first"),
+		"accumulate says %s", RTItem("accumulate")->statusbar);
+	CHECK(!RTGreyed("scaler") && !RTGreyed("scale") && !RTGreyed("flat light") && !RTGreyed("debug view"), "a live row greyed");
+	CHECK(RTGreyed("save preset") && !strcmp(RTItem("save preset")->statusbar, "the name is empty"),
+		"save preset says %s", RTItem("save preset")->statusbar);
+	CHECK(RTGreyed("apply (restart)") &&
+		!strcmp(RTItem("apply (restart)")->statusbar, "nothing here waits for a restart"),
+		"apply (restart) says %s", RTItem("apply (restart)")->statusbar);
+
+	/* 3: a row of the pair writes its word; it goes live with its effect */
+	SetCv("r_rt_sun", "1");
+	tm->draw(tm);
+	CHECK(!RTGreyed("sun elevation"), "sun elevation greyed with sun on");
+	RTItem("sun elevation");
+	Menu_SlideItem(tm, 1);
+	CHECK(!strcmp(Str("r_rt_sun_angles"), "60 45"), "sun elevation wrote %s", Str("r_rt_sun_angles"));
+	RTItem("sun azimuth");
+	Menu_SlideItem(tm, -1);
+	CHECK(!strcmp(Str("r_rt_sun_angles"), "60 40"), "sun azimuth wrote %s", Str("r_rt_sun_angles"));
+
+	/* TASK59 slice 2b: any one effect makes the accumulation's row live; a step writes the cvar */
+	CHECK(!RTGreyed("accumulate") &&
+		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off; next frame"),
+		"accumulate with sun on says %s", RTItem("accumulate")->statusbar);
+	CHECK(RTItem("accumulate")->type == MTYPE_SLIDER, "accumulate is not a slider");
+	Menu_SlideItem(tm, -1);
+	CHECK(fabsf(Cvar_VariableValue("r_rt_temporal") - 0.88f) < 0.001f, "accumulate wrote %s", Str("r_rt_temporal"));
+	/* round 2: the slider reaches the renderer's maximum, RM_RTT_ALPHA_MAX 0.98, and stops there */
+	SetCv("r_rt_temporal", "0.96");
+	Menu_SlideItem(tm, 1);
+	CHECK(fabsf(Cvar_VariableValue("r_rt_temporal") - 0.98f) < 0.001f, "accumulate up from 0.96 wrote %s",
+		Str("r_rt_temporal"));
+	Menu_SlideItem(tm, 1);
+	CHECK(fabsf(Cvar_VariableValue("r_rt_temporal") - 0.98f) < 0.001f, "accumulate past its top wrote %s",
+		Str("r_rt_temporal"));
+	SetCv("r_rt_sun", "0");
+	SetCv("r_rt_water", "1");
+	tm->draw(tm);
+	CHECK(!RTGreyed("accumulate"), "accumulate greyed with the water on");
+	SetCv("r_rt_water", "0");
+	tm->draw(tm);
+	CHECK(RTGreyed("accumulate"), "accumulate live with every effect off");
+	SetCv("r_rt_temporal", "0.9");
+	SetCv("r_rt_sun", "1");
+	tm->draw(tm);
+	/* TASK190 slice 2: under RT-primary it drives the mode's light and the water's blur, the water on by the
+	   mode whatever the user's switch says; Retro reads every effect off: greyed by the mode */
+	SetCv("r_rt_water", "0");
+	SetCv("r_rt_sun", "0");
+	SetCv("r_presentation", "3");
+	tm->draw(tm);
+	CHECK(!RTGreyed("accumulate") &&
+		!strcmp(RTItem("accumulate")->statusbar, "blends the last frames' rays; 0 off; next frame"),
+		"accumulate under RT-primary says %s", RTItem("accumulate")->statusbar);
+	SetCv("r_rt_sun", "1");
+	SetCv("r_rt_water", "1");
+	SetCv("r_presentation", "2");
+	tm->draw(tm);
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "set by the presentation"),
+		"accumulate under Retro says %s", RTItem("accumulate")->statusbar);
+	SetCv("r_presentation", "1");
+	tm->draw(tm);
+	CHECK(!RTGreyed("accumulate"), "accumulate greyed under Enhanced, where it blends");
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_water", "0");
+	tm->draw(tm);
+	CHECK(!RTGreyed("accumulate"), "accumulate greyed with the sun on after the modes");
+
+	/* 4: the debug view, one at a time */
+	CHECK(NumChoices((menulist_s *)RTItem("debug view")) == VidRules_NumDebugViews(), "debug views: %d",
+		NumChoices((menulist_s *)RTItem("debug view")));
+	Menu_SlideItem(tm, 1);
+	CHECK(Cvar_VariableValue("r_rt_shadows_show") == 1, "debug view 1 is not the shadows");
+	Menu_SlideItem(tm, 1);
+	CHECK(Cvar_VariableValue("r_rt_shadows_show") == 0 && Cvar_VariableValue("r_rt_sun_show") == 1,
+		"debug view 2: shadows %g, sun %g", Cvar_VariableValue("r_rt_shadows_show"),
+		Cvar_VariableValue("r_rt_sun_show"));
+
+	/* 5: A/B and the presets queue their commands; a bad name queues nothing */
+	RTItem("A/B: A: your settings");
+	Menu_SelectItem(tm);
+	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "A/B queued %s", cbuf_last);
+	SetCv("r_rt_ab", "B: stock|r_rt_ao=0;");
+	tm->draw(tm);
+	RTItem("A/B: B: stock");
+	snprintf(((menufield_s *)RTItem("preset name"))->buffer, 80, "%s", "x;quit");
+	tm->draw(tm);
+	cbuf_last[0] = '\0';
+	RTItem("save preset");
+	Menu_SelectItem(tm);
+	CHECK(RTGreyed("save preset") && !cbuf_last[0], "a bad name queued %s", cbuf_last);
+	snprintf(((menufield_s *)RTItem("preset name"))->buffer, 80, "%s", "mine");
+	tm->draw(tm);
+	RTItem("save preset");
+	Menu_SelectItem(tm);
+	CHECK(!strcmp(cbuf_last, "rt_preset save mine\n"), "save queued %s", cbuf_last);
+	SetCv("r_rt_ab", "");
+
+	/* 6: apply (restart) only after the presentation changed, and it restarts */
+	RTItem("presentation");
+	Menu_SlideItem(tm, 1);
+	CHECK(Cvar_VariableValue("r_presentation") == 1, "presentation wrote %g", Cvar_VariableValue("r_presentation"));
+	CHECK(!RTGreyed("apply (restart)"), "apply (restart) greyed after the presentation changed");
+	before = restarts;
+	RTItem("apply (restart)");
+	Menu_SelectItem(tm);
+	CHECK(restarts == before + 1, "apply (restart) queued %d", restarts - before);
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_sun", "0");
+
+	/* 7: off Metal (the screen drawn under a menu built for soft) every row is shown, greyed */
+	Open("soft", "7");
+	tm->draw(tm);
+	CHECK(tm->nitems == (int)(sizeof(items) / sizeof(items[0])), "off Metal the screen has %d items", tm->nitems);
+	for (int i = 0; i < VidRules_TuneNum(); i++)
+	{
+		const menucommon_s *c = tm->items[i];
+
+		/* TASK196 (HD5): the HDR rows with their own reason */
+		CHECK((c->flags & QMF_GRAYED) && !strcmp(c->statusbar, VidRules_HdrItem(VidRules_TuneControl(i)->cvar) >= 0 ?
+				"HDR is a Metal renderer feature" : "needs the Metal renderer"),
+			"%s off Metal: greyed %d, %s", c->name, (c->flags & QMF_GRAYED) != 0, c->statusbar);
+	}
+}
+
+/*
+ * TASK196 (HD5): the HDR items on the renderer's page, right after the colour space: always shown,
+ * greyed with each reason, select and a slide do nothing on a greyed one, a change is live (written at
+ * once, no apply, no restart), and r_hdr 1 greys the colour space with "set by HDR".
+ */
+static void
+HdrOpen(const char *renderer, const char *headroom, const char *hdr, const char *pres)
+{
+	Reset();
+	SetCv("r_hdr_headroom", headroom);
+	SetCv("r_hdr", hdr);
+	SetCv("r_hdr_peak", "4");
+	SetCv("r_presentation", pres);
+	SetCv("metal_colorspace", "0");
+	Open(renderer, "15");
+}
+
+static void
+HdrGreyed(const char *what, const char *reason)
+{
+	static const char *const names[] = { "HDR", "HDR peak" };
+	for (int i = 0; i < 2; i++)
+	{
+		const int w_hdr = Writes("r_hdr"), w_peak = Writes("r_hdr_peak");
+
+		CHECK(Greyed(names[i]) && Item(names[i])->statusbar && !strcmp(Item(names[i])->statusbar, reason),
+			"%s: %s greyed %d, says %s", what, names[i], Greyed(names[i]),
+			Item(names[i])->statusbar ? Item(names[i])->statusbar : "(no reason)");
+		Cursor(names[i]);
+		Menu_SelectItem(menu);
+		Slide(names[i], 1);
+		Slide(names[i], -1);
+		CHECK(Writes("r_hdr") == w_hdr && Writes("r_hdr_peak") == w_peak,
+			"%s: the greyed %s wrote a cvar", what, names[i]);
+	}
+	Apply();
+	CHECK(Writes("r_hdr") == 0 && Writes("r_hdr_peak") == 0, "%s: apply wrote the HDR cvars", what);
+}
+
+static void
+test_hdr_items(void)
+{
+	int before;
+
+	/* after the colour space, on the renderer's page */
+	HdrOpen("metal", "-1", "0", "0");
+	CHECK(Find("HDR") == Find("colour space") + 1 && menu == sub_menu, "HDR is not after the colour space");
+	CHECK(Find("HDR peak") == Find("HDR") + 1, "HDR peak is not after HDR");
+
+	HdrOpen("soft", "16", "1", "0");
+	HdrGreyed("soft", "HDR is a Metal renderer feature");
+	HdrOpen("gl3", "16", "0", "0");
+	HdrGreyed("gl3", "HDR is a Metal renderer feature");
+	HdrOpen("metal", "-1", "0", "0");
+	HdrGreyed("no reading", "the display's headroom is unavailable");
+	HdrOpen("metal", "", "1", "0");
+	HdrGreyed("no cvar", "the display's headroom is unavailable");
+	HdrOpen("metal", "1", "1", "0");
+	HdrGreyed("headroom 1", "this display reports no extended range");
+	HdrOpen("metal", "16", "1", "2");
+	HdrGreyed("Retro", "Retro is a 16-bit SDR look");
+	CHECK(!Greyed("colour space"), "the colour space greyed under Retro, which holds HDR off");
+
+	/* with headroom: the switch live, the peak greyed until it is on */
+	HdrOpen("metal", "3.2", "0", "0");
+	CHECK(!Greyed("HDR") && !strcmp(Shown("HDR"), "off"), "HDR greyed %d, shows %s", Greyed("HDR"), Shown("HDR"));
+	CHECK(Greyed("HDR peak") && !strcmp(Item("HDR peak")->statusbar, "HDR is off"),
+		"HDR peak says %s", Item("HDR peak")->statusbar);
+	CHECK(!Greyed("colour space"), "the colour space greyed with HDR off");
+	before = restarts;
+	CHECK(Slide("HDR", 1), "HDR Right");
+	CHECK(!strcmp(Str("r_hdr"), "1") && restarts == before, "r_hdr %s after Right, %d restarts: not live",
+		Str("r_hdr"), restarts - before);
+	CHECK(!Greyed("HDR peak"), "HDR peak greyed with HDR on: %s", Item("HDR peak")->statusbar);
+	CHECK(strstr(Item("HDR peak")->statusbar, "3.2") != NULL, "HDR peak does not show the headroom: %s",
+		Item("HDR peak")->statusbar);
+	CHECK(Greyed("colour space") && !strcmp(Item("colour space")->statusbar, "set by HDR"),
+		"colour space with HDR on: greyed %d, %s", Greyed("colour space"), Item("colour space")->statusbar);
+	CheckStatus("HDR peak at 3.2", Item("HDR peak")->statusbar);
+	HdrOpen("metal", "16", "1", "0");
+	CHECK(!Greyed("HDR peak"), "HDR peak greyed at headroom 16");
+	CheckStatus("HDR peak at 16", Item("HDR peak")->statusbar);
+	HdrOpen("metal", "3.2", "0", "0");
+	Slide("HDR", 1);
+	Slide("HDR peak", 1);
+	CHECK(Cvar_VariableValue("r_hdr_peak") == 4.5f, "r_hdr_peak %s after Right", Str("r_hdr_peak"));
+	Apply();
+	CHECK(Writes("r_hdr") == 1 && !strcmp(Str("r_hdr"), "1"), "apply wrote r_hdr again (%d writes)", Writes("r_hdr"));
+	CHECK(Writes("metal_colorspace") == 0, "apply wrote the colour space while HDR sets it");
+
+	/* opened with r_hdr 1: shows on; Left turns it off at once, and the peak greys again */
+	HdrOpen("metal", "3.2", "1", "0");
+	CHECK(!strcmp(Shown("HDR"), "on"), "HDR shows %s with r_hdr 1", Shown("HDR"));
+	CHECK(Slide("HDR", -1) && !strcmp(Str("r_hdr"), "0"), "r_hdr %s after Left", Str("r_hdr"));
+	CHECK(Greyed("HDR peak") && !strcmp(Item("HDR peak")->statusbar, "HDR is off"),
+		"HDR peak after Left says %s", Item("HDR peak")->statusbar);
+
+	SetCv("r_hdr", "0");
+	SetCv("r_hdr_headroom", "-1");
+	SetCv("r_presentation", "0");
+}
+
+/* TASK196 (HD5): a colour space choice not yet applied survives re-opening the page and an HDR toggle */
+static void
+test_colorspace_choice_is_pending(void)
+{
+	HdrOpen("metal", "3.2", "0", "0");
+	CHECK(Slide("colour space", 1) && !strcmp(Shown("colour space"), "sRGB"), "Right");
+
+	/* close and re-open the renderer options page */
+	menu = main_menu;
+	Cursor("renderer options...");
+	Menu_SelectItem(menu);
+	menu = sub_menu;
+	CHECK(!strcmp(Shown("colour space"), "sRGB"), "re-opened page lost the choice: %s", Shown("colour space"));
+
+	/* HDR on greys it, HDR off enables it again: the choice is back */
+	Slide("HDR", 1);
+	CHECK(Greyed("colour space"), "colour space not greyed with HDR on");
+	Slide("HDR", -1);
+	CHECK(!Greyed("colour space") && !strcmp(Shown("colour space"), "sRGB"),
+		"HDR toggle lost the choice: %s", Shown("colour space"));
+	Apply();
+	CHECK(!strcmp(Str("metal_colorspace"), "1"), "apply wrote metal_colorspace %s", Str("metal_colorspace"));
+
+	SetCv("metal_colorspace", "0");
+	SetCv("r_hdr", "0");
+}
+
+/* TASK196 (HD5): the tuning screen's HDR rows, greyed with the display's reason, live with headroom */
+static void
+test_hdr_tuning_rows(void)
+{
+	menuframework_s *tm;
+
+	SetCv("r_hdr", "0");
+	SetCv("r_hdr_peak", "4");
+	SetCv("r_presentation", "0");
+	SetCv("r_rt_ab", "");
+	SetCv("r_hdr_headroom", "1");
+	OpenRT("1");
+	RTItem("tuning...");
+	Menu_SelectItem(rt_menu);
+	tm = rt_menu = menu;
+	CHECK(RTGreyed("HDR") && !strcmp(RTItem("HDR")->statusbar, "this display reports no extended range"),
+		"tuning HDR says %s", RTItem("HDR")->statusbar);
+	CHECK(RTGreyed("HDR peak") && !strcmp(RTItem("HDR peak")->statusbar, "this display reports no extended range"),
+		"tuning HDR peak says %s", RTItem("HDR peak")->statusbar);
+	RTItem("HDR");
+	Menu_SlideItem(tm, 1);
+	CHECK(!strcmp(Str("r_hdr"), "0"), "the greyed tuning HDR wrote r_hdr %s", Str("r_hdr"));
+
+	SetCv("r_hdr_headroom", "4");
+	tm->draw(tm);
+	CHECK(!RTGreyed("HDR"), "tuning HDR greyed with headroom: %s", RTItem("HDR")->statusbar);
+	CHECK(RTGreyed("HDR peak") && !strcmp(RTItem("HDR peak")->statusbar, "HDR is off"),
+		"tuning HDR peak says %s", RTItem("HDR peak")->statusbar);
+	RTItem("HDR");
+	Menu_SlideItem(tm, 1);
+	CHECK(!strcmp(Str("r_hdr"), "1"), "tuning HDR wrote r_hdr %s", Str("r_hdr"));
+	CHECK(!RTGreyed("HDR peak"), "tuning HDR peak greyed with HDR on: %s", RTItem("HDR peak")->statusbar);
+	CheckStatus("tuning HDR peak at 4", RTItem("HDR peak")->statusbar);
+	SetCv("r_hdr_headroom", "16");
+	tm->draw(tm);
+	CheckStatus("tuning HDR peak at 16", RTItem("HDR peak")->statusbar);
+	SetCv("r_hdr_headroom", "4");
+	tm->draw(tm);
+	RTItem("HDR peak");
+	Menu_SlideItem(tm, -1);
+	CHECK(Cvar_VariableValue("r_hdr_peak") == 3.5f, "tuning HDR peak wrote %s", Str("r_hdr_peak"));
+
+	SetCv("r_presentation", "2");
+	tm->draw(tm);
+	CHECK(RTGreyed("HDR") && !strcmp(RTItem("HDR")->statusbar, "Retro is a 16-bit SDR look"),
+		"tuning HDR under Retro says %s", RTItem("HDR")->statusbar);
+
+	SetCv("r_hdr", "0");
+	SetCv("r_hdr_peak", "4");
+	SetCv("r_hdr_headroom", "-1");
+	SetCv("r_presentation", "0");
+}
+
 int
 main(void)
 {
@@ -962,6 +1834,17 @@ main(void)
 	test_ao_items_apply();
 	test_colorspace_item();
 	test_the_banner_is_clear_of_the_items();
+	test_ray_tracing_entry_is_always_present();
+	test_ray_tracing_screen();
+	test_presentation_item();
+	test_rt_screen_under_presentation();
+	test_screens_under_retro();
+	test_rt_screen_under_rtprimary();
+	test_metalfx_under_rtprimary();
+	test_tuning_screen();
+	test_hdr_items();
+	test_colorspace_choice_is_pending();
+	test_hdr_tuning_rows();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 

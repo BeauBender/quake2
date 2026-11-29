@@ -27,6 +27,94 @@
 #include "../ref_shared.h"
 
 /*
+ * The model load in progress (FIX135). Mod_ForName names a slot and loads
+ * the file, and a loader refuses a bad model with Com_Error, which longjmps:
+ * nothing after it runs, so the slot would stay named and empty (a
+ * reconnect would get it back from the cache) and the file buffer would
+ * leak. Mod_ForName records the load with Mod_LoadBegin and closes it with
+ * Mod_LoadEnd. A load still open when the next Mod_ForName or Mod_FreeAll
+ * runs was refused: Mod_LoadAbandon returns its slot, for the renderer to
+ * free and clear (Mod_Free), and the file buffer, for ri.FS_FreeFile.
+ * Keeping this here, not at each of the refusals, covers every loader
+ * (BSP, alias, sprite) and the ones added later. ref_metal frees its
+ * unfinished slots itself (RM_FreeUnfinished).
+ */
+static void *mod_loadslot;
+static void *mod_loadbuf;
+static void *mod_loadhunk;
+
+void
+Mod_LoadBegin(void *slot, void *buf)
+{
+	mod_loadslot = slot;
+	mod_loadbuf = buf;
+	mod_loadhunk = NULL;
+}
+
+void
+Mod_LoadEnd(void)
+{
+	mod_loadslot = NULL;
+	mod_loadbuf = NULL;
+	mod_loadhunk = NULL;
+}
+
+/*
+ * The alias and sprite loaders hold their hunk in a local until they
+ * return it, and the skin lookups between Hunk_Begin and the return can
+ * Com_Error (FIX140). They record it here for those calls (NULL after), so
+ * Mod_ReclaimUnfinished frees it. The slot's extradata is still NULL then,
+ * so the hunk is not freed twice.
+ */
+void
+Mod_LoadHunk(void *hunk)
+{
+	mod_loadhunk = hunk;
+}
+
+/* the unfinished load's slot (NULL when none) and, in *buf, its file buffer */
+void *
+Mod_LoadAbandon(void **buf)
+{
+	void *slot = mod_loadslot;
+
+	*buf = mod_loadbuf;
+	Mod_LoadEnd();
+
+	return slot;
+}
+
+/*
+ * What the renderers run at the start of Mod_ForName and Mod_FreeAll: an
+ * unfinished load's slot goes to mod_free (the renderer's Mod_Free, which
+ * unmaps the hunk the load may have begun and clears the slot) and its file
+ * buffer to free_file (ri.FS_FreeFile).
+ */
+void
+Mod_ReclaimUnfinished(void (*mod_free)(void *slot), void (*free_file)(void *buf))
+{
+	void *buf;
+	void *hunk = mod_loadhunk;
+	void *slot = Mod_LoadAbandon(&buf);
+
+	if (slot)
+	{
+		if (hunk)
+		{
+			Hunk_Free(hunk);
+		}
+
+		mod_free(slot);
+
+		/* NULL while the file was still being read */
+		if (buf)
+		{
+			free_file(buf);
+		}
+	}
+}
+
+/*
 =================
 Mod_LoadAliasModel/Mod_LoadMD2
 =================
@@ -70,6 +158,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 		return NULL;
 	}
 
+	/* a refusal below frees the hunk: the caller gets NULL, no hunk (FIX135) */
 	extradata = Hunk_Begin(modfilelen);
 	pheader = Hunk_Alloc(ofs_end);
 
@@ -81,6 +170,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has a skin taller than %d",
 				__func__, mod_name, MAX_LBM_HEIGHT);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -88,6 +178,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has no vertices",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -95,6 +186,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has too many vertices",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -102,6 +194,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has no st vertices",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -109,6 +202,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has no triangles",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -116,6 +210,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has no frames",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -135,6 +230,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has bad counts or frame size\n",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -149,6 +245,7 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s: model %s has offsets outside of the file\n",
 				__func__, mod_name);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 #undef MD2_RANGE_BAD
@@ -219,7 +316,8 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 			__func__, mod_name, poutcmd[pheader->num_glcmds-1]);
 	}
 
-	// register all skins
+	// register all skins; a refusal in find_image frees the hunk (FIX140)
+	Mod_LoadHunk(extradata);
 	memcpy ((char *)pheader + pheader->ofs_skins, (char *)pinmodel + pheader->ofs_skins,
 		pheader->num_skins*MAX_SKINNAME);
 	for (i=0 ; i<pheader->num_skins ; i++)
@@ -227,6 +325,8 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 		skins[i] = find_image((char *)pheader + pheader->ofs_skins + i*MAX_SKINNAME,
 			it_skin);
 	}
+
+	Mod_LoadHunk(NULL);
 
 	*type = mod_alias;
 
@@ -264,6 +364,7 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 	int i;
 
 	sprin = (dsprite_t *)buffer;
+	/* a refusal below frees the hunk: the caller gets NULL, no hunk (FIX135) */
 	extradata = Hunk_Begin(modfilelen);
 	sprout = Hunk_Alloc(modfilelen);
 
@@ -275,6 +376,7 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 	{
 		Com_Printf("%s has wrong version number (%i should be %i)",
 				mod_name, sprout->version, SPRITE_VERSION);
+		Hunk_Free(extradata);
 		return NULL;
 	}
 
@@ -287,6 +389,8 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 	}
 
 	/* byte swap everything */
+	Mod_LoadHunk(extradata);
+
 	for (i = 0; i < sprout->numframes; i++)
 	{
 		sprout->frames[i].width = LittleLong(sprin->frames[i].width);
@@ -297,6 +401,8 @@ Mod_LoadSP2 (const char *mod_name, const void *buffer, int modfilelen,
 
 		skins[i] = find_image((char *)sprout->frames[i].name, it_sprite);
 	}
+
+	Mod_LoadHunk(NULL);
 
 	*type = mod_sprite;
 
@@ -394,6 +500,149 @@ Mod_NumberLeafs(mleaf_t *leafs, mnode_t *node, int *r_leaftovis, int *r_vistolea
 }
 
 /*
+ * The deepest path from a root of the node graph to a leaf, counted in
+ * nodes, as in the collision model's check. The deepest stock map
+ * (strike.bsp) is 79 nodes deep. Mod_SetParent, Mod_NumberLeafs and each
+ * renderer's world walk recurse once per level, so this also bounds
+ * their stack.
+ */
+#define MAX_NODE_DEPTH 1024
+
+/*
+ * Checks that the node graph in the lump is a forest before anything
+ * walks it: no node or leaf is the child of two nodes (or twice of one),
+ * every node is reached from a node that is nobody's child (the world
+ * and the submodel head nodes; a node that is not lies on a cycle), and
+ * no path from such a root holds more than MAX_NODE_DEPTH nodes. The walk
+ * keeps its own stack. Returns NULL for a forest, else what is wrong,
+ * with the child, node or leaf number (as the lump writes a child) in
+ * *bad.
+ */
+/*
+ * The renderers' walks tell a leaf from a node by its contents, so a
+ * leaf whose contents read as CONTENTS_NODE would be walked as a node.
+ * Returns the first such leaf, or -1.
+ */
+static int
+Mod_LeafReadsAsNode(const mleaf_t *leafs, int numleafs)
+{
+	int i;
+
+	for (i = 0; i < numleafs; i++)
+	{
+		if (leafs[i].contents == CONTENTS_NODE)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+static const char *
+Mod_CheckNodeTree(const dnode_t *in, int count, int numleafs, int *bad)
+{
+	/* 0: nobody's child, 1: has a parent, 2: reached from a root */
+	static byte nodemark[MAX_MAP_NODES];
+	static byte leafmark[MAX_MAP_LEAFS];
+	/* node and depth; each level holds at most one waiting node, the
+	   deepest two */
+	static int stack[MAX_NODE_DEPTH + 1][2];
+	int i, j;
+
+	*bad = count;
+
+	if ((count < 1) || (count > MAX_MAP_NODES) ||
+		(numleafs < 0) || (numleafs > MAX_MAP_LEAFS))
+	{
+		return "node or leaf count";
+	}
+
+	memset(nodemark, 0, count);
+	memset(leafmark, 0, numleafs);
+
+	for (i = 0; i < count; i++)
+	{
+		for (j = 0; j < 2; j++)
+		{
+			int child = LittleLong(in[i].children[j]);
+			byte *mark;
+
+			*bad = child;
+
+			if ((child >= count) || (child < -numleafs))
+			{
+				return "child out of range";
+			}
+
+			mark = (child >= 0) ? &nodemark[child] : &leafmark[-1 - child];
+
+			if (*mark)
+			{
+				return "child with a second parent";
+			}
+
+			*mark = 1;
+		}
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		int sp = 0;
+
+		if (nodemark[i])
+		{
+			continue;
+		}
+
+		stack[sp][0] = i;
+		stack[sp][1] = 1;
+		sp++;
+
+		while (sp > 0)
+		{
+			int node, depth;
+
+			sp--;
+			node = stack[sp][0];
+			depth = stack[sp][1];
+			nodemark[node] = 2;
+
+			for (j = 0; j < 2; j++)
+			{
+				int child = LittleLong(in[node].children[j]);
+
+				if (child < 0)
+				{
+					continue;
+				}
+
+				if ((depth >= MAX_NODE_DEPTH) || (sp > MAX_NODE_DEPTH))
+				{
+					*bad = child;
+					return "path too deep at";
+				}
+
+				stack[sp][0] = child;
+				stack[sp][1] = depth + 1;
+				sp++;
+			}
+		}
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		if (nodemark[i] != 2)
+		{
+			*bad = i;
+			return "cycle through node";
+		}
+	}
+
+	return NULL;
+}
+
+/*
 =================
 Mod_LoadNodes
 =================
@@ -404,7 +653,8 @@ Mod_LoadNodes(const char *name, cplane_t *planes, int numplanes, mleaf_t *leafs,
 	const lump_t *l)
 {
 	int	r_leaftovis[MAX_MAP_LEAFS], r_vistoleaf[MAX_MAP_LEAFS];
-	int	i, count, numvisleafs;
+	int	i, count, numvisleafs, bad;
+	const char *why;
 	dnode_t	*in;
 	mnode_t	*out;
 
@@ -472,6 +722,23 @@ Mod_LoadNodes(const char *name, cplane_t *planes, int numplanes, mleaf_t *leafs,
 				out->children[j] = (mnode_t *)(leafs + leafnum);
 			}
 		}
+	}
+
+	why = Mod_CheckNodeTree((const dnode_t *)(mod_base + l->fileofs), count,
+		numleafs, &bad);
+
+	if (why)
+	{
+		Com_Error(ERR_DROP, "%s: node graph of %s is not a tree: %s %d",
+				__func__, name, why, bad);
+	}
+
+	bad = Mod_LeafReadsAsNode(leafs, numleafs);
+
+	if (bad >= 0)
+	{
+		Com_Error(ERR_DROP, "%s: leaf %d of %s has the node contents",
+				__func__, bad, name);
 	}
 
 	Mod_SetParent(*nodes, NULL); /* sets nodes and leafs */
@@ -835,4 +1102,387 @@ Mod_PointInLeaf(const vec3_t p, mnode_t *node)
 	}
 
 	return NULL; /* never reached */
+}
+
+/*
+ * The BSP checks every renderer's Mod_LoadBrushModel runs before it reads
+ * a lump (FIX118, from ref_metal's RM_Check*). They read the file in place
+ * (the header swapped, the lumps as stored) and change nothing. Each
+ * returns true when the map passes, or false with the reason in why, and
+ * the caller refuses the map (Com_Error, or ref_metal's RM_Refuse), as
+ * Mod_LoadNodes refuses on Mod_CheckNodeTree's reason. Mod_CheckLumps
+ * runs first: the other three rely on every lump being inside the file.
+ */
+
+/* [first, first + count) inside [0, total], with no overflow */
+static qboolean
+Mod_RangeOk(long first, long count, long total)
+{
+	return (first >= 0) && (count >= 0) && (total >= 0) && (first <= total) &&
+		(count <= total - first);
+}
+
+/* the lump's record count at most limit, or false with why */
+static qboolean
+Mod_LumpCountOk(const dheader_t *header, int lump, size_t size, long limit,
+	const char *what, char *why, size_t whysize)
+{
+	long count = (long)((size_t)header->lumps[lump].filelen / size);
+
+	if (count > limit)
+	{
+		snprintf(why, whysize, "%ld %s, more than %ld", count, what, limit);
+		return false;
+	}
+
+	return true;
+}
+
+/* the next texinfo of an animation chain, or -1 at its end */
+static long
+Mod_TexinfoNext(const int *next, long i)
+{
+	return next[i] > 0 ? next[i] : -1;
+}
+
+/*
+ * Every lump inside the file (its offset 4-aligned: the loaders read the
+ * records' int and float fields in place), the counts the loaders size
+ * their arrays by inside the limits, the lighting inside its limit, the
+ * texinfo names terminated and their animation chains bounded
+ * (Mod_LoadTexinfo prints the name with %s and walks nexttexinfo).
+ */
+qboolean
+Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
+	char *why, size_t whysize)
+{
+	static int next[MAX_MAP_TEXINFO];
+	const lump_t *l;
+	long i, step, steps, count;
+
+	if (len < (int)sizeof(dheader_t))
+	{
+		snprintf(why, whysize, "%d bytes, too short for a BSP header", len);
+		return false;
+	}
+
+	for (i = 0; i < HEADER_LUMPS; i++)
+	{
+		l = &header->lumps[i];
+
+		if ((l->fileofs & 3) || !Mod_RangeOk(l->fileofs, l->filelen, len))
+		{
+			snprintf(why, whysize, "lump %ld (%d bytes at %d) is not inside the %d bytes of the file",
+				i, l->filelen, l->fileofs, len);
+			return false;
+		}
+	}
+
+	if (!Mod_LumpCountOk(header, LUMP_NODES, sizeof(dnode_t), MAX_MAP_NODES, "nodes", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_PLANES, sizeof(dplane_t), MAX_MAP_PLANES, "planes", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_VERTEXES, sizeof(dvertex_t), MAX_MAP_VERTS, "vertices", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_EDGES, sizeof(dedge_t), MAX_MAP_EDGES, "edges", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_SURFEDGES, sizeof(int), MAX_MAP_SURFEDGES, "surfedges", why, whysize) ||
+		!Mod_LumpCountOk(header, LUMP_LEAFFACES, sizeof(short), MAX_MAP_LEAFFACES, "leaf faces", why, whysize))
+	{
+		return false;
+	}
+
+	if (header->lumps[LUMP_LIGHTING].filelen > MAX_MAP_LIGHTING)
+	{
+		snprintf(why, whysize, "%d bytes of lighting, more than %d",
+			header->lumps[LUMP_LIGHTING].filelen, MAX_MAP_LIGHTING);
+		return false;
+	}
+
+	l = &header->lumps[LUMP_TEXINFO];
+
+	if ((l->filelen % sizeof(texinfo_t)) == 0)
+	{
+		const texinfo_t *in = (const texinfo_t *)(mod_base + l->fileofs);
+
+		if (!Mod_LumpCountOk(header, LUMP_TEXINFO, sizeof(texinfo_t), MAX_MAP_TEXINFO,
+				"texinfos", why, whysize))
+		{
+			return false;
+		}
+
+		count = (long)((size_t)l->filelen / sizeof(texinfo_t));
+
+		for (i = 0; i < count; i++)
+		{
+			if (!memchr(in[i].texture, 0, sizeof(in[i].texture)))
+			{
+				snprintf(why, whysize, "texinfo %ld has an unterminated texture name", i);
+				return false;
+			}
+
+			next[i] = LittleLong(in[i].nexttexinfo);
+
+			if (next[i] >= count)
+			{
+				snprintf(why, whysize, "a texinfo animation chain leaves the lump or never ends");
+				return false;
+			}
+		}
+
+		/* Mod_LoadTexinfo's count loop: from each texinfo until the chain ends or comes back */
+		for (i = 0; i < count; i++)
+		{
+			for (step = Mod_TexinfoNext(next, i), steps = 0; (step != -1) && (step != i);
+				step = Mod_TexinfoNext(next, step))
+			{
+				if (++steps > count)
+				{
+					snprintf(why, whysize, "a texinfo animation chain leaves the lump or never ends");
+					return false;
+				}
+			}
+		}
+	}
+
+	return true;
+}
+
+/*
+ * The visibility lump: its size inside the limit, room in it for the
+ * numclusters (at most MAX_MAP_LEAFS) offset pairs, and each PVS and PHS
+ * offset inside it (Mod_LoadVisibility swaps them in place, the draw
+ * decompresses from them).
+ */
+qboolean
+Mod_CheckVis(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
+{
+	const lump_t *l = &header->lumps[LUMP_VISIBILITY];
+	const int *ofs;
+	long numclusters, i;
+
+	if (!l->filelen)
+	{
+		return true;
+	}
+
+	if ((l->filelen > MAX_MAP_VISIBILITY) || (l->filelen < 4))
+	{
+		snprintf(why, whysize, "%d bytes of visibility", l->filelen);
+		return false;
+	}
+
+	ofs = (const int *)(mod_base + l->fileofs);
+	numclusters = LittleLong(ofs[0]);
+
+	if ((numclusters < 0) || (numclusters > MAX_MAP_LEAFS) ||
+		(numclusters > (l->filelen - 4) / 8))
+	{
+		snprintf(why, whysize, "visibility of %ld clusters in %d bytes", numclusters, l->filelen);
+		return false;
+	}
+
+	for (i = 0; i < 2 * numclusters; i++)
+	{
+		long bitofs = LittleLong(ofs[1 + i]);
+
+		if (!Mod_RangeOk(bitofs, 0, l->filelen))
+		{
+			snprintf(why, whysize, "cluster %ld has its visibility at %ld, outside %d bytes",
+				i / 2, bitofs, l->filelen);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/*
+ * The nodes: at least one, model 0's head one of them, a tree from node 0
+ * (every child a leaf of the map, or a node other than 0 with one parent
+ * at most: Mod_SetParent and Mod_NumberLeafs recurse through them and the
+ * draw would chain a node's surfaces once per visit), and each node's
+ * faces inside the face lump and in that node only.
+ */
+qboolean
+Mod_CheckNodes(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
+{
+	static byte seen[MAX_MAP_NODES];
+	const lump_t *l = &header->lumps[LUMP_NODES];
+	const dnode_t *in = (const dnode_t *)(mod_base + l->fileofs);
+	long numnodes = (long)((size_t)l->filelen / sizeof(dnode_t));
+	long nummodels = (long)((size_t)header->lumps[LUMP_MODELS].filelen / sizeof(dmodel_t));
+	long numleafs = (long)((size_t)header->lumps[LUMP_LEAFS].filelen / sizeof(dleaf_t));
+	long numfaces = (long)((size_t)header->lumps[LUMP_FACES].filelen / sizeof(dface_t));
+	long headnode, i, k;
+	byte *owner;
+	int j;
+
+	headnode = nummodels ? LittleLong(((const dmodel_t *)(mod_base +
+		header->lumps[LUMP_MODELS].fileofs))->headnode) : -1;
+
+	if ((numnodes < 1) || (numnodes > MAX_MAP_NODES) || (nummodels < 1) ||
+		(headnode < 0) || (headnode >= numnodes))
+	{
+		snprintf(why, whysize, "%ld nodes and %ld models, model 0 at node %ld",
+			numnodes, nummodels, headnode);
+		return false;
+	}
+
+	memset(seen, 0, (size_t)numnodes);
+
+	for (i = 0; i < numnodes; i++)
+	{
+		for (j = 0; j < 2; j++)
+		{
+			long c = LittleLong(in[i].children[j]);
+
+			if (c < 0)
+			{
+				/* a leaf, -1 - c; a leaf may have more than one parent */
+				if (-1 - c >= numleafs)
+				{
+					snprintf(why, whysize, "node %ld names leaf %ld, the map has %ld",
+						i, -1 - c, numleafs);
+					return false;
+				}
+
+				continue;
+			}
+
+			/* node 0 is the root; any other node has one parent at most */
+			if ((c == 0) || (c >= numnodes) || seen[c])
+			{
+				snprintf(why, whysize, "the %ld nodes are not a tree from node 0: node %ld names node %ld",
+					numnodes, i, c);
+				return false;
+			}
+
+			seen[c] = 1;
+		}
+	}
+
+	owner = calloc(numfaces ? numfaces : 1, 1);
+
+	if (!owner)
+	{
+		snprintf(why, whysize, "out of memory");
+		return false;
+	}
+
+	for (i = 0; i < numnodes; i++)
+	{
+		/* unsigned short on disk, read as Mod_LoadNodes reads them */
+		long first = (unsigned short)LittleShort(in[i].firstface);
+		long count = (unsigned short)LittleShort(in[i].numfaces);
+		qboolean ok = Mod_RangeOk(first, count, numfaces);
+
+		for (k = first; ok && (k < first + count); k++)
+		{
+			ok = !owner[k];
+			owner[k] = 1;
+		}
+
+		if (!ok)
+		{
+			free(owner);
+			snprintf(why, whysize, "node %ld has surfaces %ld to %ld of %ld, or one of another node",
+				i, first, first + count, numfaces);
+			return false;
+		}
+	}
+
+	free(owner);
+	return true;
+}
+
+/*
+ * Every face's edges: at least 3, inside the surfedge lump; every
+ * surfedge names an edge, and both vertices of that edge exist (the
+ * extents and the polygon builders index them unchecked).
+ */
+qboolean
+Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
+{
+	const lump_t *fl = &header->lumps[LUMP_FACES];
+	const dface_t *in = (const dface_t *)(mod_base + fl->fileofs);
+	const int *surfedges = (const int *)(mod_base + header->lumps[LUMP_SURFEDGES].fileofs);
+	const dedge_t *edges = (const dedge_t *)(mod_base + header->lumps[LUMP_EDGES].fileofs);
+	long numfaces = (long)((size_t)fl->filelen / sizeof(dface_t));
+	long numsurfedges = (long)((size_t)header->lumps[LUMP_SURFEDGES].filelen / sizeof(int));
+	long numedges = (long)((size_t)header->lumps[LUMP_EDGES].filelen / sizeof(dedge_t));
+	long numvertexes = (long)((size_t)header->lumps[LUMP_VERTEXES].filelen / sizeof(dvertex_t));
+	long f, i;
+
+	for (f = 0; f < numfaces; f++)
+	{
+		/* read as the loaders read them */
+		long firstedge = LittleLong(in[f].firstedge);
+		long n = LittleShort(in[f].numedges);
+
+		if ((n < 3) || !Mod_RangeOk(firstedge, n, numsurfedges))
+		{
+			snprintf(why, whysize, "face %ld has %ld edges from %ld, the map has %ld",
+				f, n, firstedge, numsurfedges);
+			return false;
+		}
+
+		for (i = 0; i < n; i++)
+		{
+			long e = LittleLong(surfedges[firstedge + i]);
+			const dedge_t *edge;
+
+			if ((e >= numedges) || (e <= -numedges))
+			{
+				snprintf(why, whysize, "face %ld names edge %ld, the map has %ld", f, e, numedges);
+				return false;
+			}
+
+			edge = &edges[e >= 0 ? e : -e];
+
+			if (((unsigned short)LittleShort(edge->v[0]) >= numvertexes) ||
+				((unsigned short)LittleShort(edge->v[1]) >= numvertexes))
+			{
+				snprintf(why, whysize, "face %ld has an edge past the %ld vertices", f, numvertexes);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+/*
+ * Every leaf's cluster, when the map has visibility, -1 or one of its
+ * clusters (FIX134): the cluster is a signed short the loaders store as
+ * it is, and ClusterPVS (the offset table) and R_MarkLeaves (the row's
+ * bits) index by it. After Mod_CheckVis. Without visibility no cluster is
+ * read, but one below -1 is still refused, so the renderers and the
+ * collision model accept the same leaves (FIX137).
+ */
+qboolean
+Mod_CheckLeafs(const byte *mod_base, const dheader_t *header, char *why, size_t whysize)
+{
+	const lump_t *vl = &header->lumps[LUMP_VISIBILITY];
+	const lump_t *l = &header->lumps[LUMP_LEAFS];
+	const dleaf_t *in = (const dleaf_t *)(mod_base + l->fileofs);
+	long numleafs = (long)((size_t)l->filelen / sizeof(dleaf_t));
+	long numclusters = 0, i;
+
+	/* without visibility only a cluster below -1 is refused, as the
+	   collision model's CMod_CheckLeafClusters does (FIX137) */
+	if (vl->filelen)
+	{
+		numclusters = LittleLong(*(const int *)(mod_base + vl->fileofs));
+	}
+
+	for (i = 0; i < numleafs; i++)
+	{
+		long cluster = LittleShort(in[i].cluster);
+
+		if ((cluster < -1) || (vl->filelen && (cluster >= numclusters)))
+		{
+			snprintf(why, whysize, "leaf %ld has cluster %ld, the visibility has %ld clusters",
+				i, cluster, numclusters);
+			return false;
+		}
+	}
+
+	return true;
 }

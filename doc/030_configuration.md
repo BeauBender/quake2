@@ -31,6 +31,23 @@ Portmanbeau Quake II ships with 3 renderers:
   colored lighting. The software renderer may show some rendering errors
   on widescreen resolutions.
 
+### Ray tracing with the Metal renderer
+
+On a Mac or an Apple device whose GPU traces rays, the Metal renderer
+(`vid_renderer metal`) can add ray-traced effects, all off by default so
+the stock look is kept. Video options > Ray tracing turns each one on or
+off (shadows of the dynamic lights, sun, ambient occlusion, water
+reflections, gun shadow) and tunes them with sliders (sun floor and
+scale, AO range and minimum, water reflect and ripple, and AO scale as
+a choice of full, 1/2 or 1/3). A change
+shows on the next frame, with no `vid_restart`, and the 3D view behind
+the screen is not dimmed, so the effect can be judged while it is
+changed. Every value is saved with the configuration. The entry is
+greyed under other renderers, every item on a device without ray
+tracing, and a slider while its effect is off, each with its reason on
+the status bar. The cvars are described in `040_cvarlist.md`, under
+`r_rt_`.
+
 
 ## Choosing a Sound System
 
@@ -54,13 +71,13 @@ just try work around them.
 
 If your computer is **fast enough** to reach at least 60fps in Portmanbeau Quake II
 (this should be the case for most machines these days, including Laptops
- with integrated GPUs; a notable exception are Raspberry PIs),
+ with integrated GPUs),
 the following settings should give you the best results:
 
 * Make sure that `busywait` is set to `1`. That's the default. Setting
   it to `0` saves some CPU time (and thus increase battery life and
-  reduce heat), but can mess up the timings, especially on Windows,
-  which can lead to tearing- and / or micro stuttering.
+  reduce heat), but can mess up the timings, which can lead to tearing-
+  and / or micro stuttering.
 * Set `cl_async` to `1` (the default) to avoid glitches especially in
   physics/movement when rendering at high framerates (>90fps).
 * `cl_maxfps` should usually be set to `-1` (the **new** default) so
@@ -195,8 +212,8 @@ Portmanbeau Quake II has full support for retexturing packs. They just need
 to be installed and should be picked up automatically. To disable the
 retexturing pack at a later time set `r_retexturing` to `0`.
 
-* The most comprehensive build retexturing pack can be found here:
-  https://deponie.yamagi.org/quake2/assets/texturepack/
+* The most comprehensive build retexturing pack is hosted by upstream
+  Yamagi Quake II; this repository does not host it.
 * And there's an AI upscale of the original textures:
   https://github.com/Calinou/quake2-neural-upscale/releases
 
@@ -272,6 +289,32 @@ texture: index 255 stays transparent, skins are flood-filled first.
 World textures are scaled as repeating tiles, so they still tile
 without a visible seam; skins and skies keep their own edges. No new
 colour is made: the result is sharper pixel art, not new detail.
+
+That is the default backend, `scale2x`. On macOS a second one is
+there: `upscale_textures 2 metalfx` (or `4 metalfx`, with `force` after
+it to write every file again) scales with MetalFX's spatial scaler on
+the GPU, whichever renderer is loaded. The indices are converted with
+the palette first (skins flood-filled, index 255 taking a neighbour's
+colour), a world texture is padded with four texels of its own opposite
+edges (scale2x needs one), scaled in one pass, and cut back, so it still
+tiles, as MetalFX reads more than one texel around each one; the alpha
+is then set from index 255 of the source, by nearest neighbour,
+because MetalFX does not keep it. Unlike scale2x it filters the colours
+rather than copying texels. On the machine it was measured on it wrote
+the same bytes for the same tile every time. Where it is unsupported (not
+macOS, a macOS without MetalFX, no Metal device, or a device MetalFX
+does not support) the command says why in one line and uses `scale2x`.
+The output names are the same for both backends and a PNG does not
+record which one made it, so a run with the other backend skips the
+files already there unless `force` is given; the summary line names
+the backend when it is `metalfx`.
+
+The Options menu's "upscale textures" page runs the command: the
+factor, whether files already there are written again, and one item
+per backend. `MetalFX spatial` is greyed, with its reason, where it is
+not available; the menu finds that out without making a Metal or
+MetalFX object, so on a machine where a run then finds it unsupported,
+the item is greyed with that run's reason afterwards.
 
 * A file that exists is left alone; `upscale_textures 2 force` writes
   every file again. A link, or anything else that is not a regular

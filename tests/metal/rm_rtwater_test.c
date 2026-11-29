@@ -46,6 +46,20 @@
 #include "../../src/client/refresh/metal/header/rm_rtshadow.h"
 #include "../../src/client/refresh/metal/header/rm_rt.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
+#include "rm_gbuf_edges.h"
+
+/*
+ * FIX92's mutants, built by hand for its runbook (cc -DRTW_MUTANT=1 or 2):
+ * 1 drops the brush flag (mtl_rtw_brush finds no inline model), 2 drops it
+ * from the step (FIX81's rule, only alias models passed). Each must fail
+ * this test.
+ */
+#if defined(RTW_MUTANT) && (RTW_MUTANT == 1)
+#define mtl_rtw_brush(b, world) ((void)(b), (void)(world), 0)
+#elif defined(RTW_MUTANT) && (RTW_MUTANT == 2)
+#define mtl_rtw_ss_next(hit, alias, brush, from, layer, map) \
+	((void)(brush), mtl_rtw_ws_next((hit), (alias), (from), (layer), (map)))
+#endif
 
 /* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
 void
@@ -769,22 +783,47 @@ test_stats(void)
 	CHECK(strlen(buf) < RM_STATS_LINE);
 	CHECK(strchr(buf, '\n') == NULL);
 
-	/* TASK158: r_rt_water_hits 1 adds its passes' split and the span from the raster's start to the trace's end */
+	/* TASK158: r_rt_water_hits 1 adds its passes' split and the span from the compaction's start to the trace's end */
 	s.ws = 1;
-	s.raster_ms = 0.25;
 	s.compact_ms = 0.125;
 	s.trace_ms = 0.5;
 	s.span_ms = 1.5;
-	s.vert_ms = 0.061;
-	s.frag_ms = 0.125;
 	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
-	CHECK(strstr(buf, ", 0.875 ms, world space: raster 0.250 (vertex 0.061, fragment 0.125), compaction 0.125, trace 0.500, "
-			"span 1.500 ms") != NULL);
+	CHECK(strstr(buf, ", 0.875 ms, world space: compaction 0.125, trace 0.500, span 1.500 ms") != NULL);
+	CHECK(strstr(buf, "raster") == NULL);
 	CHECK(strlen(buf) < RM_STATS_LINE);
-	s.raster_ms = s.compact_ms = s.trace_ms = s.span_ms = s.vert_ms = s.frag_ms = -1;
+	s.compact_ms = s.trace_ms = s.span_ms = -1;
 	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
-	CHECK(strstr(buf, "world space: raster - (vertex -, fragment -), compaction -, trace -, span - ms") != NULL);
+	CHECK(strstr(buf, "world space: compaction -, trace -, span - ms") != NULL);
 	s.ws = 0;
+
+	/*
+	 * TASK126 slice 5: below divisor 1 the line ends with the traced size and
+	 * the upsample's fallbacks, after the world-space split; at 1 it is as
+	 * before, whatever the other fields hold.
+	 */
+	s.div = 1;
+	s.tw = 960;
+	s.th = 540;
+	s.fallbacks = 77;
+	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "traced at") == NULL);
+	CHECK(strstr(buf, "fallbacks") == NULL);
+	s.div = 2;
+	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, ", 200 none, 0.875 ms, traced at 960x540, 77 upsample fallbacks") != NULL);
+	CHECK(strchr(buf, '\n') == NULL);
+	s.ws = 1;
+	s.compact_ms = 0.125;
+	s.trace_ms = 0.5;
+	s.span_ms = 1.5;
+	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "span 1.500 ms, traced at 960x540, 77 upsample fallbacks") != NULL);
+	CHECK(strlen(buf) < RM_STATS_LINE);
+	s.ws = 0;
+	s.div = 0;
+	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
+	CHECK(strstr(buf, "traced at") == NULL);
 
 	s.ms = -1;
 	CHECK(rm_rtw_stats_format(&s, buf, sizeof(buf)) == 1);
@@ -839,13 +878,31 @@ test_choose_ws(void)
 
 /*
  * TASK158: a face along a scripted reflection ray, nearest first: an
- * alias model's or the map's (the world's, or an inline brush model's),
- * the sky brush or not, and whether the picture shows it at its point.
+ * alias model's or the map's (the world's, or an inline brush model's:
+ * FIX92's model, 0 the world, 1 to 3 an inline model), the sky brush or
+ * not, and whether the picture shows it at its point.
  */
 typedef struct
 {
-	int alias, sky, seen;
+	int alias, sky, seen, model;
 } rtw_face_t;
+
+/* FIX92: the world's instance's first word, as rmb_rt_bind_geometry gives it to the kernel */
+static unsigned rtw_world;
+
+/* FIX92: the first word rmb_rt_frame gives a face's instance: ~0 an alias model's, else its first triangle */
+static unsigned
+rtw_face_word(const rtw_face_t *f)
+{
+	static const unsigned first[4] = { 0u, 40u, 900u, 7u };
+
+	if (f->alias)
+	{
+		return 0xffffffffu;
+	}
+
+	return f->model ? first[f->model & 3] : rtw_world;
+}
 
 /* an instance's mask as rmb_rt_frame gives it (no light carried, not the gun nor the viewer's model) */
 static unsigned
@@ -924,10 +981,10 @@ rtw_trace_ws(const rtw_face_t *f, int n, int sky_ok, int *casts)
 static void
 test_ws_models(void)
 {
-	static const rtw_face_t hidden_model = { 1, 0, 0 }, seen_model = { 1, 0, 1 };
-	static const rtw_face_t hidden_wall = { 0, 0, 0 }, seen_wall = { 0, 0, 1 };
-	static const rtw_face_t seen_sky = { 0, 1, 1 }, hidden_sky = { 0, 1, 0 };
-	const rtw_face_t ends[5] = { hidden_wall, seen_wall, seen_sky, hidden_sky, { 0, 0, 0 } };
+	static const rtw_face_t hidden_model = { 1, 0, 0, 0 }, seen_model = { 1, 0, 1, 0 };
+	static const rtw_face_t hidden_wall = { 0, 0, 0, 0 }, seen_wall = { 0, 0, 1, 0 };
+	static const rtw_face_t seen_sky = { 0, 1, 1, 0 }, hidden_sky = { 0, 1, 0, 0 };
+	const rtw_face_t ends[5] = { hidden_wall, seen_wall, seen_sky, hidden_sky, { 0, 0, 0, 0 } };
 	rtw_face_t f[16];
 	int k, i, casts, ok = 1, ok_casts = 1;
 
@@ -975,11 +1032,22 @@ test_ws_models(void)
 	CHECK(rtw_trace_ws(&hidden_model, 1, 1, &casts) == (MTL_RTW_SKY | MTL_RTW_WS));
 	CHECK(rtw_trace_ws(&hidden_model, 1, 0, &casts) == MTL_RTW_MISS);
 
-	/* a hidden door is a map face: shaded where it is, the wall behind it not reached */
+	/* a hidden door is a map face: shaded where it is, the wall behind it not reached (FIX92 leaves 1 so) */
 	f[0] = hidden_wall;
 	f[1] = seen_wall;
 	CHECK(rtw_trace_ws(f, 2, 1, &casts) == (MTL_RTW_LIT | MTL_RTW_WS));
 	CHECK(casts == 1);
+
+	for (int model = 1; model <= 3; model++)
+	{
+		const rtw_face_t door = { 0, 0, 0, model };
+
+		f[0] = f[1] = door;
+		f[2] = seen_wall;
+		CHECK(rtw_trace_ws(f, 3, 1, &casts) == (MTL_RTW_LIT | MTL_RTW_WS));
+		CHECK(casts == 1);
+		CHECK(rtw_trace_ws(f, 3, 0, &casts) == (MTL_RTW_LIT | MTL_RTW_WS));
+	}
 
 	/* a hidden model, its two faces, in front of a hidden wall: the wall in world space */
 	f[0] = f[1] = hidden_model;
@@ -1052,7 +1120,8 @@ test_ws_models(void)
  * TASK58's choice at each hit (mtl_rtw_choose, no world-space shading: a
  * face the picture does not show is 50 units off at its pixel, the sky or
  * nothing met off the screen) and mtl_rtw_ss_next's step. casts counts the
- * intersections.
+ * intersections. FIX92: the alias and brush flags from the hit instance's
+ * first word, as the kernel reads them (0 when nothing is met).
  */
 static unsigned
 rtw_trace_ss(const rtw_face_t *f, int n, int *casts)
@@ -1065,7 +1134,9 @@ rtw_trace_ss(const rtw_face_t *f, int n, int *casts)
 	for (layer = 0; layer < 64; layer++)
 	{
 		const int kind = (at >= n) ? 0 : f[at].sky ? 1 : 2;
-		const int alias = (kind == 2) && f[at].alias;
+		const unsigned b = (at >= n) ? 0u : rtw_face_word(&f[at]);
+		const int alias = b == 0xffffffffu;
+		const int brush = mtl_rtw_brush(b, rtw_world);
 		const int seen = (kind != 0) && f[at].seen;
 		int step;
 
@@ -1078,7 +1149,7 @@ rtw_trace_ss(const rtw_face_t *f, int n, int *casts)
 			from = mtl_rtw_choose(kind, seen, seen ? MTL_GB_MAT_SKY : MTL_GB_MAT_NONE, -1.0f, 0.0f);
 		}
 
-		step = mtl_rtw_ss_next(kind, alias, from, layer, map);
+		step = mtl_rtw_ss_next(kind, alias, brush, from, layer, map);
 
 		if (step == MTL_RTW_NEXT_STOP)
 		{
@@ -1103,29 +1174,44 @@ rtw_trace_ss(const rtw_face_t *f, int n, int *casts)
 static void
 test_ss_models(void)
 {
-	static const rtw_face_t hidden_model = { 1, 0, 0 }, seen_model = { 1, 0, 1 };
-	static const rtw_face_t hidden_wall = { 0, 0, 0 }, seen_wall = { 0, 0, 1 };
-	static const rtw_face_t seen_sky = { 0, 1, 1 }, hidden_sky = { 0, 1, 0 };
-	const rtw_face_t ends[5] = { hidden_wall, seen_wall, seen_sky, hidden_sky, { 0, 0, 0 } };
+	static const rtw_face_t hidden_model = { 1, 0, 0, 0 }, seen_model = { 1, 0, 1, 0 };
+	static const rtw_face_t hidden_wall = { 0, 0, 0, 0 }, seen_wall = { 0, 0, 1, 0 };
+	static const rtw_face_t seen_sky = { 0, 1, 1, 0 }, hidden_sky = { 0, 1, 0, 0 };
+	const rtw_face_t ends[5] = { hidden_wall, seen_wall, seen_sky, hidden_sky, { 0, 0, 0, 0 } };
 	const unsigned froms[5] = { MTL_RTW_MISS, MTL_RTW_LIT, MTL_RTW_SKY, MTL_RTW_LIT | MTL_RTW_WS, MTL_RTW_SKY | MTL_RTW_WS };
 	rtw_face_t f[16];
 	int k, i, casts, ok = 1, ok_casts = 1, same = 1;
 
+	rtw_world = 0u;
+
 	/* the step: a hidden model is passed, after MTL_RTW_LAYERS of its faces with the map's mask alone */
-	CHECK(mtl_rtw_ss_next(2, 1, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_PASS);
-	CHECK(mtl_rtw_ss_next(2, 1, MTL_RTW_MISS, MTL_RTW_LAYERS - 2, 0) == MTL_RTW_NEXT_PASS);
-	CHECK(mtl_rtw_ss_next(2, 1, MTL_RTW_MISS, MTL_RTW_LAYERS - 1, 0) == MTL_RTW_NEXT_MAP);
+	CHECK(mtl_rtw_ss_next(2, 1, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_PASS);
+	CHECK(mtl_rtw_ss_next(2, 1, 0, MTL_RTW_MISS, MTL_RTW_LAYERS - 2, 0) == MTL_RTW_NEXT_PASS);
+	CHECK(mtl_rtw_ss_next(2, 1, 0, MTL_RTW_MISS, MTL_RTW_LAYERS - 1, 0) == MTL_RTW_NEXT_MAP);
 
-	/* every other choice stands: a model the picture shows, a map face (a hidden one too), the sky, nothing */
-	CHECK(mtl_rtw_ss_next(2, 1, MTL_RTW_LIT, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(2, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(2, 0, MTL_RTW_LIT, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(1, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(1, 0, MTL_RTW_SKY, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(0, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
-	CHECK(mtl_rtw_ss_next(2, 1, MTL_RTW_MISS, 0, 1) == MTL_RTW_NEXT_STOP);
+	/* FIX92: so is a hidden inline brush model (a door, a plat, a lift), counted towards the same bound */
+	CHECK(mtl_rtw_ss_next(2, 0, 1, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_PASS);
+	CHECK(mtl_rtw_ss_next(2, 0, 1, MTL_RTW_MISS, MTL_RTW_LAYERS - 2, 0) == MTL_RTW_NEXT_PASS);
+	CHECK(mtl_rtw_ss_next(2, 0, 1, MTL_RTW_MISS, MTL_RTW_LAYERS - 1, 0) == MTL_RTW_NEXT_MAP);
 
-	/* both settings pass over exactly the same models, at every layer */
+	/* every other choice stands: a model the picture shows, a world face (a hidden one too), the sky, nothing */
+	CHECK(mtl_rtw_ss_next(2, 1, 0, MTL_RTW_LIT, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(2, 0, 1, MTL_RTW_LIT, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(2, 0, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(2, 0, 0, MTL_RTW_LIT, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(1, 0, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(1, 0, 1, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(1, 0, 0, MTL_RTW_SKY, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(0, 0, 0, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(0, 0, 1, MTL_RTW_MISS, 0, 0) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(2, 1, 0, MTL_RTW_MISS, 0, 1) == MTL_RTW_NEXT_STOP);
+	CHECK(mtl_rtw_ss_next(2, 0, 1, MTL_RTW_MISS, 0, 1) == MTL_RTW_NEXT_STOP);
+
+	/*
+	 * Both settings pass over exactly the same alias models, at every
+	 * layer; FIX92: at 0 a brush model's face is passed as an alias model's
+	 * is, at 1 (mtl_rtw_ws_next, unchanged) it is a map face.
+	 */
 	for (int hit = 0; hit < 3; hit++)
 	{
 		for (int alias = 0; alias < 2; alias++)
@@ -1136,8 +1222,14 @@ test_ss_models(void)
 				{
 					for (int map = 0; map < 2; map++)
 					{
-						if (mtl_rtw_ss_next(hit, alias, froms[fi], layer, map) !=
+						if (mtl_rtw_ss_next(hit, alias, 0, froms[fi], layer, map) !=
 							mtl_rtw_ws_next(hit, alias, froms[fi], layer, map))
+						{
+							same = 0;
+						}
+
+						if (mtl_rtw_ss_next(hit, alias, 1, froms[fi], layer, map) !=
+							mtl_rtw_ws_next(hit, 1, froms[fi], layer, map))
 						{
 							same = 0;
 						}
@@ -1148,6 +1240,18 @@ test_ss_models(void)
 	}
 
 	CHECK(same);
+
+	/* FIX92: the brush flag from the instance's first word: not an alias model's (~0), not the world's */
+	CHECK(!mtl_rtw_brush(0xffffffffu, 0u));
+	CHECK(!mtl_rtw_brush(0u, 0u));
+	CHECK(mtl_rtw_brush(1u, 0u));
+	CHECK(mtl_rtw_brush(40u, 0u));
+	CHECK(!mtl_rtw_brush(500u, 500u));
+	CHECK(mtl_rtw_brush(0u, 500u));
+	CHECK(mtl_rtw_brush(900u, 500u));
+	CHECK(!mtl_rtw_brush(0xffffffffu, 500u));
+	CHECK(mtl_rtw_brush(0u, 0xffffffffu));
+	CHECK(!mtl_rtw_brush(0xffffffffu, 0xffffffffu));
 
 	/* what has nothing in front of it is TASK58's choice, in one cast */
 	CHECK(rtw_trace_ss(&seen_wall, 1, &casts) == MTL_RTW_LIT);
@@ -1161,11 +1265,70 @@ test_ss_models(void)
 	CHECK(rtw_trace_ss(f, 0, &casts) == MTL_RTW_MISS);
 	CHECK(casts == 1);
 
-	/* a hidden door is a map face: it stops the ray (no reflection, TASK58's), the wall behind it not reached */
+	/* a hidden world face stops the ray (no reflection, TASK58's), the wall behind it not reached */
 	f[0] = hidden_wall;
 	f[1] = seen_wall;
 	CHECK(rtw_trace_ss(f, 2, &casts) == MTL_RTW_MISS);
 	CHECK(casts == 1);
+
+	/*
+	 * FIX92: a hidden door is passed, so the wall behind it gives the
+	 * reflection, not a hole in the door's outline: one face, or its two
+	 * (the rays cull none). So are a plat and a lift (inline models of
+	 * their own), with the world's first triangle 0 or not.
+	 */
+	for (unsigned wi = 0; wi < 2; wi++)
+	{
+		rtw_world = wi ? 500u : 0u;
+
+		for (int model = 1; model <= 3; model++)
+		{
+			const rtw_face_t door = { 0, 0, 0, model }, seen_door = { 0, 0, 1, model };
+
+			f[0] = door;
+			f[1] = seen_wall;
+			CHECK(rtw_trace_ss(f, 2, &casts) == MTL_RTW_LIT);
+			CHECK(casts == 2);
+
+			f[0] = f[1] = door;
+			f[2] = seen_wall;
+			CHECK(rtw_trace_ss(f, 3, &casts) == MTL_RTW_LIT);
+			CHECK(casts == 3);
+
+			/* in front of the sky the picture shows: the sky; of a hidden wall: none, as the wall alone */
+			f[2] = seen_sky;
+			CHECK(rtw_trace_ss(f, 3, &casts) == MTL_RTW_SKY);
+			f[2] = hidden_wall;
+			CHECK(rtw_trace_ss(f, 3, &casts) == MTL_RTW_MISS);
+			CHECK(rtw_trace_ss(f, 2, &casts) == MTL_RTW_MISS);
+			CHECK(casts == 3);
+
+			/* a door the picture shows still stops the ray: its reflection, in one cast */
+			f[0] = seen_door;
+			f[1] = seen_wall;
+			CHECK(rtw_trace_ss(f, 2, &casts) == MTL_RTW_LIT);
+			CHECK(casts == 1);
+			f[1] = hidden_wall;
+			CHECK(rtw_trace_ss(f, 2, &casts) == MTL_RTW_LIT);
+			CHECK(casts == 1);
+
+			/* a hidden door in front of one the picture shows (a plat over a lift): the shown one */
+			f[0] = f[1] = door;
+			f[2] = (rtw_face_t){ 0, 0, 1, 1 + model % 3 };
+			f[3] = hidden_wall;
+			CHECK(rtw_trace_ss(f, 4, &casts) == MTL_RTW_LIT);
+			CHECK(casts == 3);
+
+			/* a hidden model behind a hidden door, before the wall: the wall */
+			f[0] = f[1] = door;
+			f[2] = f[3] = hidden_model;
+			f[4] = seen_wall;
+			CHECK(rtw_trace_ss(f, 5, &casts) == MTL_RTW_LIT);
+			CHECK(casts == MTL_RTW_LAYERS + 1);
+		}
+	}
+
+	rtw_world = 0u;
 
 	/* the card's case: a hidden model, its two faces, in front of a wall the picture shows: the wall, no hole */
 	f[0] = f[1] = hidden_model;
@@ -1256,6 +1419,104 @@ test_ss_models(void)
 	CHECK(rtw_trace_ss(f, 6, &casts) == MTL_RTW_MISS);
 	CHECK(casts == MTL_RTW_LAYERS + 1);
 	CHECK(rtw_trace_ws(f, 6, 1, &casts) == (MTL_RTW_LIT | MTL_RTW_WS));
+
+	/*
+	 * FIX92: the bound with brush models. Hidden doors, plats and lifts
+	 * count towards the same four faces, so a stack of them is passed in at
+	 * most MTL_RTW_LAYERS + 1 casts. The last cast's mask (the map's) still
+	 * holds the brush models, so one past the fourth face is met: shown,
+	 * its reflection (as behind four hidden alias faces before FIX92);
+	 * hidden, none. At 1 the first hidden door is shaded where it is.
+	 */
+	{
+		const rtw_face_t door = { 0, 0, 0, 1 }, plat = { 0, 0, 0, 2 }, lift = { 0, 0, 0, 3 };
+		const rtw_face_t seen_lift = { 0, 0, 1, 3 };
+		const rtw_face_t kinds[4] = { hidden_model, door, plat, lift };
+		int mixed = 1, mixed_casts = 1;
+
+		/* a hidden door and a hidden plat (four faces) before a wall the picture shows: the wall, in five casts */
+		f[0] = f[1] = door;
+		f[2] = f[3] = plat;
+		f[4] = seen_wall;
+		CHECK(rtw_trace_ss(f, 5, &casts) == MTL_RTW_LIT);
+		CHECK(casts == MTL_RTW_LAYERS + 1);
+
+		/* and a hidden lift past the bound: the last cast meets it, no reflection */
+		f[4] = f[5] = lift;
+		f[6] = seen_wall;
+		CHECK(rtw_trace_ss(f, 7, &casts) == MTL_RTW_MISS);
+		CHECK(casts == MTL_RTW_LAYERS + 1);
+
+		/* at 1 the first hidden door is a map face, shaded where it is */
+		CHECK(rtw_trace_ws(f, 7, 1, &casts) == (MTL_RTW_LIT | MTL_RTW_WS));
+		CHECK(casts == 1);
+
+		/* a lift the picture shows past the bound: its reflection, behind four hidden alias faces too */
+		f[4] = seen_lift;
+		f[5] = hidden_wall;
+		CHECK(rtw_trace_ss(f, 6, &casts) == MTL_RTW_LIT);
+		CHECK(casts == MTL_RTW_LAYERS + 1);
+
+		for (i = 0; i < 4; i++)
+		{
+			f[i] = hidden_model;
+		}
+
+		CHECK(rtw_trace_ss(f, 6, &casts) == MTL_RTW_LIT);
+		CHECK(casts == MTL_RTW_LAYERS + 1);
+
+		/* every mix of up to MTL_RTW_LAYERS hidden faces (alias, door, plat, lift) before any end: the end alone, k + 1 casts */
+		for (unsigned wi = 0; wi < 2; wi++)
+		{
+			rtw_world = wi ? 500u : 0u;
+
+			for (k = 0; k <= MTL_RTW_LAYERS; k++)
+			{
+				int combos = 1;
+
+				for (i = 0; i < k; i++)
+				{
+					combos *= 4;
+				}
+
+				for (int c = 0; c < combos; c++)
+				{
+					int code = c;
+
+					for (i = 0; i < k; i++)
+					{
+						f[i] = kinds[code % 4];
+						code /= 4;
+					}
+
+					for (unsigned e = 0; e < 5; e++)
+					{
+						const int n = (e == 4) ? k : k + 1;
+						int alone_casts;
+						unsigned with, alone;
+
+						f[k] = ends[e];
+						with = rtw_trace_ss(f, n, &casts);
+						alone = rtw_trace_ss(&f[k], n - k, &alone_casts);
+
+						if (with != alone)
+						{
+							mixed = 0;
+						}
+
+						if ((casts != k + 1) || (alone_casts != 1))
+						{
+							mixed_casts = 0;
+						}
+					}
+				}
+			}
+		}
+
+		rtw_world = 0u;
+		CHECK(mixed);
+		CHECK(mixed_casts);
+	}
 }
 
 /* TASK158: the shading record, the barycentrics, the mip level, the list */
@@ -1595,9 +1856,225 @@ test_shading(void)
 	CHECK(v.scale == 1);
 }
 
+/* TASK162: x rounded to the 11 significant bits of a half, as a blend unit working in half precision would hold it */
+static float
+to_half(float x)
+{
+	int e;
+	float m;
+
+	if (!(x > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	m = frexpf(x, &e);
+	return ldexpf(rintf(m * 2048.0f) / 2048.0f, e);
+}
+
+/* TASK162: what the normal attachment stores after the mark's blend over a (its level over 3), in float or in half */
+static float
+mark_store(float a, int half)
+{
+	const float s = half ? to_half(MTL_RTW_MARK_A) : MTL_RTW_MARK_A;
+	const float b = half ? to_half(s + to_half(s * to_half(a))) : mtl_rtw_mark_blend(a);
+
+	return (float)mtl_rtw_alpha_level(b) / 3.0f;
+}
+
+/*
+ * TASK162: the separate candidates' raster (TASK158) and the G-buffer's
+ * mark list the same pixels. A scripted G-buffer: each pixel's material,
+ * whether it has a normal, and how many water triangles lie in front of
+ * its depth (0 to 3, layers over layers). The old raster wrote
+ * MTL_RTW_CLASS_CAND into the cleared reflection target where any did;
+ * the new raster blends the normal's alpha once a triangle. The
+ * compaction's loop over the nine (rm_rtw_compact) then lists the same
+ * set, every reader's "has a normal" (a > 0.5) is the raster's, and no
+ * marked pixel is left out of the list (so the 0 the compaction writes at
+ * an unlisted pixel is what the old raster's clear left there).
+ */
+#define GM_W 37
+#define GM_H 23
+
+static void
+test_gbuf_mark(void)
+{
+	static const unsigned mats[6] = { MTL_GB_MAT_NONE, MTL_GB_MAT_WORLD, MTL_GB_MAT_ALIAS, MTL_GB_MAT_WATER,
+		MTL_GB_MAT_SKY, MTL_GB_MAT_TRANS };
+	static unsigned mat[GM_H][GM_W], cover[GM_H][GM_W], old_cls[GM_H][GM_W];
+	static float alpha[GM_H][GM_W];
+	static int has[GM_H][GM_W];
+	int lvl, k, half, round, x, y, same = 1, kept = 1, normals = 1, marked_listed = 1, any_mark = 0, any_list = 0;
+
+	/* the four levels: unmarked 0 and 1, marked 1/3 (no normal) and 2/3 (a normal) */
+	CHECK(fabsf(MTL_RTW_MARK_A * 3.0f - 1.0f) < 1e-6f);
+
+	/* FIX98: the blend's factors, which the pipeline sets from the same macros: source One, destination the source's alpha */
+	CHECK(MTL_RTW_MARK_SRC_FACTOR == MTL_RTW_BF_ONE);
+	CHECK(MTL_RTW_MARK_DST_FACTOR == MTL_RTW_BF_SRC_ALPHA);
+	CHECK(fabsf(mtl_rtw_mark_blend(0.0f) - MTL_RTW_MARK_A) < 1e-6f);
+	CHECK(fabsf(mtl_rtw_mark_blend(1.0f) - 2.0f * MTL_RTW_MARK_A) < 1e-6f);
+	CHECK(mtl_rtw_alpha_level(0.0f) == 0u);
+	CHECK(mtl_rtw_alpha_level(1.0f / 3.0f) == 1u);
+	CHECK(mtl_rtw_alpha_level(2.0f / 3.0f) == 2u);
+	CHECK(mtl_rtw_alpha_level(1.0f) == 3u);
+	CHECK(mtl_rtw_alpha_level(-1.0f) == 0u);
+	CHECK(mtl_rtw_alpha_level(2.0f) == 3u);
+	CHECK(mtl_rtw_alpha_level(NAN) == 0u);
+	CHECK(!mtl_rtw_marked(0.0f));
+	CHECK(!mtl_rtw_marked(1.0f));
+	CHECK(mtl_rtw_marked(1.0f / 3.0f));
+	CHECK(mtl_rtw_marked(2.0f / 3.0f));
+	CHECK(!mtl_rtw_marked(NAN));
+	CHECK(mtl_rtw_alpha_level(mtl_rtw_mark_blend(0.0f)) == 1u);
+	CHECK(mtl_rtw_alpha_level(mtl_rtw_mark_blend(1.0f)) == 2u);
+	CHECK(mtl_rtw_alpha_level(mtl_rtw_mark_blend(1.0f / 3.0f)) == 1u);
+	CHECK(mtl_rtw_alpha_level(mtl_rtw_mark_blend(2.0f / 3.0f)) == 2u);
+
+	/*
+	 * Every level, after 0 to 4 blends, in float and in half: marked from
+	 * the first blend on, the reader's "has a normal" kept, and the blend's
+	 * value at least a third of a level from a rounding boundary (so a
+	 * conversion within 0.6 of a level stores the same one)
+	 */
+	for (half = 0; half < 2; half++)
+	{
+		for (lvl = 0; lvl < 4; lvl++)
+		{
+			const float a0 = (float)lvl / 3.0f;
+			float a = a0;
+
+			for (k = 0; k < 5; k++)
+			{
+				const float s = half ? to_half(MTL_RTW_MARK_A) : MTL_RTW_MARK_A;
+				const float b = half ? to_half(s + to_half(s * to_half(a))) : mtl_rtw_mark_blend(a);
+				const float frac = b * 3.0f - floorf(b * 3.0f);
+
+				CHECK((a > 0.5f) == (a0 > 0.5f));
+				CHECK(mtl_rtw_marked(a) == ((k > 0) || (lvl == 1) || (lvl == 2)));
+				CHECK((frac <= 0.4f) || (frac >= 0.6f));
+				a = mark_store(a, half);
+			}
+		}
+	}
+
+	/* the old raster's list against the G-buffer's, over scripted frames */
+	for (round = 0; round < 40; round++)
+	{
+		const int vx = (int)frand(0.0f, 6.0f), vy = (int)frand(0.0f, 4.0f);
+		const int vw = GM_W - vx - (int)frand(0.0f, 6.0f), vh = GM_H - vy - (int)frand(0.0f, 4.0f);
+		const float density = frand(0.0f, 0.3f);
+
+		for (y = 0; y < GM_H; y++)
+		{
+			for (x = 0; x < GM_W; x++)
+			{
+				const int in = (x >= vx) && (x < vx + vw) && (y >= vy) && (y < vy + vh);
+
+				mat[y][x] = mats[(int)frand(0.0f, 5.999f)];
+				has[y][x] = frand(0.0f, 1.0f) < 0.85f;
+				/* the raster draws the water inside the view's viewport alone, as the old one did */
+				cover[y][x] = (in && (frand(0.0f, 1.0f) < density)) ? 1u + (unsigned)frand(0.0f, 2.999f) : 0u;
+				old_cls[y][x] = cover[y][x] ? MTL_RTW_CLASS_CAND : 0u;
+				alpha[y][x] = has[y][x] ? 1.0f : 0.0f;
+
+				for (k = 0; k < (int)cover[y][x]; k++)
+				{
+					alpha[y][x] = mark_store(alpha[y][x], round & 1);
+				}
+
+				normals &= (alpha[y][x] > 0.5f) == (has[y][x] != 0);
+			}
+		}
+
+		for (y = 0; y < GM_H; y++)
+		{
+			for (x = 0; x < GM_W; x++)
+			{
+				const int in = (x >= vx) && (x < vx + vw) && (y >= vy) && (y < vy + vh);
+				unsigned m_old = 0, m_new = 0;
+				int dx, dy, l_old, l_new;
+
+				for (dy = -1; dy <= 1; dy++)
+				{
+					for (dx = -1; dx <= 1; dx++)
+					{
+						const int qx = x + dx, qy = y + dy;
+
+						if ((qx >= 0) && (qy >= 0) && (qx < GM_W) && (qy < GM_H))
+						{
+							m_old += (old_cls[qy][qx] == MTL_RTW_CLASS_CAND) ? 1u : 0u;
+							m_new += mtl_rtw_marked(alpha[qy][qx]) ? 1u : 0u;
+						}
+					}
+				}
+
+				l_old = in && mtl_rtw_listed(mat[y][x], m_old);
+				l_new = in && mtl_rtw_listed(mat[y][x], m_new);
+				same &= l_old == l_new;
+				kept &= m_old == m_new;
+				marked_listed &= !mtl_rtw_marked(alpha[y][x]) || l_new;
+				any_mark |= cover[y][x] != 0;
+				any_list |= l_new && !mtl_rtw_is_water(mat[y][x]);
+			}
+		}
+	}
+
+	CHECK(same);
+	CHECK(kept);
+	CHECK(normals);
+	CHECK(marked_listed);
+	CHECK(any_mark);
+	CHECK(any_list);
+}
+
+/*
+ * FIX219: the water mark's level of the normal attachment's alpha over the
+ * shared edges and the 2^12-stride sweep, against the old rule (a float
+ * compare a > 0.0f, here without fast math, then the level): the same
+ * level on every input with no NaN, and level 0 (no mark) for a NaN.
+ */
+static unsigned
+ref_alpha_level(float a)
+{
+	return !(a > 0.0f) ? 0u : (unsigned)(mtl_clamp01(a) * 3.0f + 0.5f);
+}
+
+static int
+gbe_level_one(unsigned u)
+{
+	const float a = gbe_float(u);
+
+	return mtl_rtw_alpha_level(a) == (gbe_is_nan(u) ? 0u : ref_alpha_level(a));
+}
+
+static void
+test_alpha_level_edges(void)
+{
+	unsigned i;
+	int j, bad = 0;
+
+	for (j = 0; j < GBE_NEDGE; j++)
+	{
+		printf("gbe: mtl_rtw_alpha_level %-22s 0x%08x: %u\n", gbe_edges[j].name, gbe_edges[j].bits,
+			mtl_rtw_alpha_level(gbe_float(gbe_edges[j].bits)));
+		CHECK(gbe_level_one(gbe_edges[j].bits));
+	}
+
+	for (i = 0u; i < GBE_SWEEP_N; i++)
+	{
+		bad += !gbe_level_one(i << GBE_SWEEP_SHIFT);
+	}
+
+	printf("gbe: mtl_rtw_alpha_level sweep %u patterns, %d wrong\n", GBE_SWEEP_N, bad);
+	CHECK(bad == 0);
+}
+
 int
 main(void)
 {
+	test_alpha_level_edges();
 	test_mask();
 	test_turb();
 	test_axes();
@@ -1617,6 +2094,7 @@ main(void)
 	test_sky();
 	test_shade_build();
 	test_shading();
+	test_gbuf_mark();
 
 	printf("rm_rtwater_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

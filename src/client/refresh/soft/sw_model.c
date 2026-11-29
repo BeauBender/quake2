@@ -115,6 +115,13 @@ Mod_Init (void)
 	memset (mod_novis, 0xff, sizeof(mod_novis));
 }
 
+/* Mod_Free for Mod_ReclaimUnfinished (FIX135) */
+static void
+Mod_FreeSlot(void *slot)
+{
+	Mod_Free(slot);
+}
+
 /*
 ==================
 Mod_ForName
@@ -128,6 +135,9 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 	model_t	*mod;
 	void	*buf;
 	int	i, modfilelen;
+
+	/* a load a refusal cut short (FIX135): clear its slot, free its file */
+	Mod_ReclaimUnfinished(Mod_FreeSlot, ri.FS_FreeFile);
 
 	if (!name[0])
 	{
@@ -172,6 +182,10 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 	}
 	strcpy (mod->name, name);
 
+	/* no file yet: a refusal before the load is read (a missing file with
+	 * crash set) is reclaimed too, and leaves no named empty slot (FIX140) */
+	Mod_LoadBegin(mod, NULL);
+
 	//
 	// load the file
 	//
@@ -184,9 +198,12 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 					__func__, mod->name);
 		}
 
+		Mod_LoadEnd();
 		memset (mod->name, 0, sizeof(mod->name));
 		return NULL;
 	}
+
+	Mod_LoadBegin(mod, buf);
 
 	//
 	// fill it in
@@ -235,6 +252,7 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 
 	mod->extradatasize = Hunk_End();
 
+	Mod_LoadEnd();
 	ri.FS_FreeFile(buf);
 
 	return mod;
@@ -248,11 +266,8 @@ Mod_ClusterPVS
 const byte *
 Mod_ClusterPVS (int cluster, const model_t *model)
 {
-	if (cluster == -1 || !model->vis)
-		return mod_novis;
-	return Mod_DecompressVis ( (byte *)model->vis +
-		model->vis->bitofs[cluster][DVIS_PVS],
-		(model->vis->numclusters+7)>>3);
+	/* the no-vis row for -1 and for a cluster outside the offset table */
+	return Mod_ClusterPVSRow(model->vis, model->vislen, cluster, mod_novis);
 }
 
 /*
@@ -611,9 +626,16 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	int		i;
 	dheader_t	*header;
 	byte	*mod_base;
+	char	why[256];
 
 	if (mod != mod_known)
 		Com_Error(ERR_DROP, "%s: Loaded a brush model after the world", __func__);
+
+	if (modfilelen < (int)sizeof(dheader_t))
+	{
+		Com_Error(ERR_DROP, "%s: %s: %d bytes, too short for a BSP header",
+				__func__, mod->name, modfilelen);
+	}
 
 	header = (dheader_t *)buffer;
 
@@ -629,6 +651,16 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 
 	for (i=0 ; i<sizeof(dheader_t)/4 ; i++)
 		((int *)header)[i] = LittleLong ( ((int *)header)[i]);
+
+	/* the shared BSP checks, before any lump is read (FIX118) */
+	if (!Mod_CheckLumps(mod_base, header, modfilelen, why, sizeof(why)) ||
+		!Mod_CheckVis(mod_base, header, why, sizeof(why)) ||
+		!Mod_CheckNodes(mod_base, header, why, sizeof(why)) ||
+		!Mod_CheckFaceEdges(mod_base, header, why, sizeof(why)) ||
+		!Mod_CheckLeafs(mod_base, header, why, sizeof(why)))
+	{
+		Com_Error(ERR_DROP, "%s: %s: %s", __func__, mod->name, why);
+	}
 
 	// calculate the needed hunksize from the lumps
 	int hunkSize = 0;
@@ -678,6 +710,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 	Mod_LoadFaces (mod, mod_base, &header->lumps[LUMP_FACES]);
 	Mod_LoadMarksurfaces (mod, mod_base, &header->lumps[LUMP_LEAFFACES]);
 	Mod_LoadVisibility (&mod->vis, mod_base, &header->lumps[LUMP_VISIBILITY]);
+	mod->vislen = header->lumps[LUMP_VISIBILITY].filelen;
 	Mod_LoadLeafs (mod, mod_base, &header->lumps[LUMP_LEAFS]);
 	Mod_LoadNodes (mod->name, mod->planes, mod->numplanes, mod->leafs,
 		mod->numleafs, &mod->nodes, &mod->numnodes, mod_base,
@@ -807,6 +840,8 @@ void
 Mod_FreeAll (void)
 {
 	int		i;
+
+	Mod_ReclaimUnfinished(Mod_FreeSlot, ri.FS_FreeFile);
 
 	for (i=0 ; i<mod_numknown ; i++)
 	{

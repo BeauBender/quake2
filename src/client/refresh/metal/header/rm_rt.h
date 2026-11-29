@@ -269,6 +269,16 @@ int rm_rt_frame_format(const rm_rt_frame_stats_t *s, char *buf, size_t len);
 int rm_rt_summary_format(const char *map, unsigned long frames, const rm_rt_spread_t *alias,
 		const rm_rt_spread_t *ias, unsigned long busiest_aliases, unsigned long busiest_tris, char *buf, size_t len);
 
+/*
+ * The settings optimizer's cost hints (TASK203), metal_rt_cost: the mean
+ * GPU ms per timed frame of each effect, in the order shadows, sun, ao,
+ * water (sum[i] over n[i] frames, 0 where n[i] is 0), as
+ * "shadows=<ms> sun=<ms> ao=<ms> water=<ms>", which
+ * src/client/menu/optimize.c parses. 1 when it fits in len; 0, with buf
+ * empty, when it does not or no effect was timed.
+ */
+int rm_rt_cost_format(const double sum[4], const unsigned long n[4], char *buf, size_t len);
+
 /* ---- rmb_rt.m: the Metal back end ------------------------------------------------ */
 
 /* The lerp of one alias instance: gl1's R_LerpVerts without the shell offset, the factors of rm_alias_lerp_setup. */
@@ -371,6 +381,22 @@ int rmb_rt_bind_scene(id<MTLComputeCommandEncoder> ce, unsigned long fno, int ia
 		int ntris_at);
 
 /*
+ * TASK61 slice 1: rmb_rt_bind_scene's bindings for a fragment function on
+ * the render encoder enc (the shadows' render-stage resolve), each
+ * structure marked used by its fragment stage. 0, with nothing bound, when
+ * frame fno built no instance structure or enc is nil.
+ */
+int rmb_rt_bind_scene_fragment(id<MTLRenderCommandEncoder> enc, unsigned long fno, int ias_at, int base_at,
+		int trans_at, int ntris_at);
+
+/*
+ * TASK61 slice 2: rmb_rt_bind_materials's bindings for a fragment function
+ * on the render encoder enc (the AO's render-stage resolve); 0, with
+ * nothing bound, when there are none or enc is nil.
+ */
+int rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int n_at);
+
+/*
  * RT5 (TASK57): binds the map's per-triangle material ids (rm_rt_materials,
  * one byte a triangle of the map's buffers, indexed as the scene's first
  * triangle plus the primitive) at buffer index mat_at and their number at
@@ -384,7 +410,10 @@ int rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
  * vert_at, the uint32 index buffer (three a triangle, indexed as the
  * scene's first triangle plus the primitive) at idx_at, and at geom_at
  * four uint32s: their vertices, their triangles, the stride in float4s
- * and 0. 0, with nothing bound, when the map has none.
+ * and the world's first triangle, the first word rmb_rt_frame gives the
+ * world's instance (~0 when the world has no structure; FIX92: the water's
+ * reflection rays tell an inline brush model's face from the world's by
+ * it). 0, with nothing bound, when the map has none.
  */
 int rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, int geom_at);
 #endif

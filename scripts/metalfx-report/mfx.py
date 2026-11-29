@@ -33,6 +33,10 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+# the bounded-run primitive for Python (FIX186): every command with a time limit, and every stop of
+# one, goes through it
+sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
+import bounded  # noqa: E402
 
 RESULT_COLS = [
     "option", "scenario", "status", "cvars", "fps_runs", "load_runs", "gpu_frame_ms_runs",
@@ -264,16 +268,8 @@ def load_options(path):
 
 
 def scenario_cvars(path):
-    """The cvars a scenario file sets."""
-    names = set()
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if line.startswith("set "):
-                parts = line.split()
-                if len(parts) == 3:
-                    names.add(parts[1])
-    return names
+    """The cvars a scenario file sets (refused as parse_scenario refuses)."""
+    return set(k for k, _ in parse_scenario(path))
 
 
 def plan(options, cvars, scenarios):
@@ -342,7 +338,7 @@ def largest_run(options, cvarlist_text, cv, scen_dir, rows):
             scen[sc] = parse_scenario(os.path.join(scen_dir, sc + ".cfg"))
         c = Ctx()
         c.bin, c.basedir, c.width, c.height = "quake2", "-", 1280, 720
-        c.defaults = default_cvars(cv, parse_noset(cvarlist_text), options, dict((k, scenario_cvars(os.path.join(scen_dir, k + ".cfg"))) for k in scen),
+        c.defaults = default_cvars(cv, parse_noset(cvarlist_text), options, dict((k, set(x for x, _ in scen[k])) for k in scen),
                                    parse_archived(cvarlist_text))
         sets = by[oid] + [("metal_stats", "1")]
         a = engine_args(c, scen[sc], sets, ["+demomap", "demo1.dm2"])
@@ -475,7 +471,7 @@ class CfgGuard:
     file would end holding the last run's settings. hold() moves the owner's file aside (renamed to
     config.cfg.mfx-saved beside it), clear() removes what a run left before the next run starts,
     restore() puts the owner's file back, and the generator calls it in a finally and from a
-    SIGTERM/SIGHUP handler (SIGINT unwinds as KeyboardInterrupt). A SIGKILL or a power cut cannot be
+    SIGTERM/SIGHUP handler (SIGINT unwinds as KeyboardInterrupt). A KILL signal or a power cut cannot be
     caught: it leaves the owner's file at config.cfg.mfx-saved, and the next run puts it back before
     it does anything else (or rename it by hand). That reading is only right under the run locks
     (cmd_run): with one run per binary, a .mfx-saved is always a killed run's. When a config.cfg
@@ -537,9 +533,10 @@ class CfgGuard:
                 pass
 
 
-def sh(cmd, cwd=None, env=None, timeout=None):
+def sh(cmd, cwd=None, env=None):
+    """A short command with no time limit (one with a limit is sh_group)."""
     p = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       universal_newlines=True, timeout=timeout)
+                       universal_newlines=True)
     return p.returncode, p.stdout
 
 
@@ -601,56 +598,23 @@ def lock_stop_wait(env=None):
     return max(2 * g, g + 5) + 5
 
 
-STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-
-
-def stop_group(p, wait):
-    """Stops the process group p leads: TERM to the group, up to <wait> seconds for p to end (its
-    output read meanwhile), then KILL to the group. A second SIGINT, SIGTERM or SIGHUP meanwhile is held
-    until the stop is over, so it cannot cut the wait short."""
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
-    try:
-        try:
-            os.killpg(p.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        ended = False
-        try:
-            p.communicate(timeout=wait)
-            ended = True
-        except Exception:  # the wait ran out (or the pipe failed): KILL
-            pass
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        if not ended:
-            try:
-                p.communicate(timeout=5)  # bounded: a process that left the group may hold the pipe
-            except Exception:
-                pass
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
-
-
 def sh_group(cmd, cwd=None, env=None, timeout=None):
-    """Like sh(), with the command in a process group of its own, which is stopped (stop_group) on
-    any way out: a SIGTERM/SIGHUP (SystemExit from the handler), Ctrl-C or the timeout. TERM first,
-    KILL only after lock_stop_wait. Under this run's own hold of the host lock, scripts/pins.sh passes
+    """Like sh(), with the command in a process group of its own (bounded.run), which is stopped
+    (bounded.stop) on any way out: a SIGTERM/SIGHUP (SystemExit from the handler), Ctrl-C or the
+    timeout, which then raises subprocess.TimeoutExpired once the group is stopped. TERM to the group
+    first, KILL to what is left only after lock_stop_wait; a second SIGINT, SIGTERM or SIGHUP meanwhile
+    is held until the stop is over, so it cannot cut the wait short. Under this run's own hold of the host lock, scripts/pins.sh passes
     straight through and is the command itself. Without it, pins.sh runs itself under the lock
     (scripts/bench/bench.sh lock run), so the command's pid is the lock shell, and the run under it,
     the engine included, is in a process group of the lock's own, which only the lock shell's TERM trap
     stops before it frees the lock: a KILL first would end the lock shell alone and leave that run
     going, the lock held. So a command that starts the engine (scripts/pins.sh) leaves nothing
     running."""
-    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         universal_newlines=True, start_new_session=True)
-    try:
-        out, _ = p.communicate(timeout=timeout)
-    except BaseException:
-        stop_group(p, lock_stop_wait(env))
-        raise
-    return p.returncode, out
+    r = bounded.run(cmd, timeout=timeout, grace=lock_stop_wait(env), cwd=cwd, env=env, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, universal_newlines=True)
+    if r.how == "timeout":
+        raise subprocess.TimeoutExpired(cmd, timeout, output=r.stdout)
+    return r.returncode, r.stdout
 
 
 def load1():
@@ -717,11 +681,18 @@ def engine_args(ctx, scenario_sets, extra_sets, tail, write=False):
     return a
 
 
+ENGINE_GRACE = 5  # the seconds run_engine gives a stopped engine between TERM and KILL
+ENGINE_DRAIN = 2  # the most seconds run_engine reads what the pty still holds before it closes it: once after the
+# engine exits (a writer that left its session and keeps writing cannot hold that read open, FIX191) and once more
+# in the finally, so the two reads together take at most 2 * ENGINE_DRAIN: no select in them waits past its
+# deadline, and a read after a select that found data does not block (FIX193)
+
+
 def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=True):
     """Run the engine in the foreground, its console in log. With until (a regex),
     the engine, which does not quit after a demo, is ended once the log matches it
-    (only the process started here is signalled). Returns the exit status, or None
-    when ended by this function."""
+    (its process group, through bounded.stop: TERM first, KILL after 5 s). Returns the
+    exit status, or None when ended by this function."""
     env = dict(os.environ)
     env.pop("MTL_DEBUG_LAYER", None)
     if debug:
@@ -732,34 +703,56 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
     master, slave = pty.openpty()
     buf = bytearray()
     status, why = None, None
-    p = None
+    c = None
+
+    def pump(t):  # the console read while a stop waits, so that the engine never blocks on a full pty
+        try:
+            if select.select([master], [], [], t)[0]:
+                data = os.read(master, 65536)
+                if data:
+                    buf.extend(data)
+                    return
+        except OSError:
+            pass
+        time.sleep(t)
+
+    def take():  # one read of the console into buf, with the stop signals held (FIX193): one that comes meanwhile
+        # is raised once the bytes are in buf, since they have left the pty and no later read finds them
+        held = signal.pthread_sigmask(signal.SIG_BLOCK, bounded.STOP_SIGNALS)
+        try:
+            data = os.read(master, 65536)
+            if data:
+                buf.extend(data)
+            return data
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held)
     try:
         if ctx.cfg is not None:
             ctx.cfg.clear()  # the run starts from the engine's defaults, not from what the last run saved
-        p = subprocess.Popen([ctx.bin] + args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=slave,
-                             stderr=slave, close_fds=True)
-        os.close(slave)
-        slave = -1
+        # a session (and so a process group) of its own; the pty is not made its controlling terminal
+        c = bounded.spawn([ctx.bin] + args, ENGINE_GRACE, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                          stdout=slave, stderr=slave, close_fds=True)
+        p = c.popen
+        # the slave stays open here until the end: the last close of a pty's slave drops what the master
+        # has not read yet (FIX186), so an engine that exits before this point would lose its console
         t0 = time.time()
         matched_at = None
         while True:
             r, _, _ = select.select([master], [], [], 0.2)
             if r:
                 try:
-                    data = os.read(master, 65536)
+                    take()  # the engine's console, read and kept with the stop signals held (FIX193)
                 except OSError:
-                    data = b""  # the engine closed its side
-                if data:
-                    buf += data
+                    pass  # the engine closed its side
             rc = p.poll()
             if rc is not None:
                 status = rc
-                try:  # what is left in the pipe
-                    while select.select([master], [], [], 0.2)[0]:
-                        data = os.read(master, 65536)
-                        if not data:
+                try:  # what is left in the pipe, for at most ENGINE_DRAIN seconds (FIX191)
+                    left_end = time.monotonic() + ENGINE_DRAIN
+                    while time.monotonic() < left_end and select.select(
+                            [master], [], [], max(0, min(0.2, left_end - time.monotonic())))[0]:
+                        if not take():
                             break
-                        buf += data
                 except OSError:
                     pass
                 break
@@ -772,21 +765,26 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 why = "timeout"
                 break
         if why:
-            p.terminate()
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
+            bounded.stop(c, ENGINE_GRACE, pump)
     finally:
-        if p is not None and p.poll() is None:  # an interrupt must not leave the engine running
-            p.kill()
-            p.wait()
-        if slave >= 0:
-            os.close(slave)
-        os.close(master)
-        with open(log, "wb") as f:
-            f.write(bytes(buf).replace(b"\r\n", b"\n"))
+        try:
+            if c is not None and c.popen.poll() is None:  # an interrupt must not leave the engine running
+                bounded.stop(c, ENGINE_GRACE, pump)
+        finally:  # a signal the stop held is raised as it ends: the pty is closed and the log written still
+            try:  # what the pty still holds (a TERM in spawn's hold window comes before any read), read
+                # before the slave closes, non-blocking and for at most ENGINE_DRAIN seconds
+                end = time.monotonic() + ENGINE_DRAIN
+                while time.monotonic() < end and select.select([master], [], [], 0)[0]:
+                    if not take():
+                        break
+            except OSError:
+                pass
+            finally:
+                if slave >= 0:
+                    os.close(slave)
+                os.close(master)
+                with open(log, "wb") as f:
+                    f.write(bytes(buf).replace(b"\r\n", b"\n"))
     if why == "timeout":
         raise RuntimeError("engine run timed out after %ds (%s)" % (timeout, log))
     return status
@@ -844,15 +842,43 @@ def timed_run(ctx, sc_sets, sets, log, gpu):
     return float(m.group(3)), text
 
 
+SCENARIO_SET_RE = re.compile(r"([a-z0-9_]+) ([^ ]+)")
+
+
+# the seconds parse_scenario gives scripts/pins.sh scenario-args, a file read (FIX122)
+SCENARIO_READ_SECONDS = 30
+
+
 def parse_scenario(path):
+    """The (cvar, value) pairs of a pin scenario, in order. The file is read by `scripts/pins.sh
+    scenario-args`, the one reader of the format (FIX122; no list of refused names is kept here):
+    a scenario it refuses, a reader that cannot be run, and a line of its output that is not
+    `<cvar> <value>` are each refused, never skipped. CVAR_RE and VALUE_RE (no "/") restrict further."""
+    reader = os.path.join(ROOT, "scripts", "pins.sh")
+    try:
+        p = bounded.run(["/bin/bash", reader, "scenario-args", path], timeout=SCENARIO_READ_SECONDS,
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Refuse("the scenario %s cannot be read: scripts/pins.sh scenario-args did not run (%s)" % (path, e))
+    if p.how == "timeout":
+        raise Refuse("the scenario %s cannot be read: scripts/pins.sh scenario-args did not answer within %d s"
+                     % (path, SCENARIO_READ_SECONDS))
+    if p.returncode != 0:
+        why = p.stderr.decode("utf-8", "replace").strip().split("\n")
+        raise Refuse("the scenario %s is refused by scripts/pins.sh scenario-args: %s"
+                     % (path, why[-1][:300] if why[-1] else "status %d" % p.returncode))
+    text = p.stdout.decode("utf-8", "replace")
+    if text and not text.endswith("\n"):
+        raise Refuse("scripts/pins.sh scenario-args gave %s a last line with no newline (cut short)" % path)
     out = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if line.startswith("set "):
-                p = line.split()
-                if len(p) == 3:
-                    out.append((p[1], p[2]))
+    for line in text.split("\n")[:-1]:
+        m = SCENARIO_SET_RE.fullmatch(line)
+        if not m:
+            raise Refuse("scripts/pins.sh scenario-args gave a line that is not '<cvar> <value>' for %s: %r" % (path, line[:100]))
+        k, v = m.group(1), m.group(2)
+        if not CVAR_RE.fullmatch(k) or not VALUE_RE.fullmatch(v):
+            raise Refuse("the scenario %s sets %s to %r, which cannot be written safely into a console script" % (path, k, v[:100]))
+        out.append((k, v))
     return out
 
 

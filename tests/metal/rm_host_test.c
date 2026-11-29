@@ -42,8 +42,10 @@
 #include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rmb_drain.h"
 #include "../../src/client/refresh/metal/common/mtl_matrix.h"
+#include "../../src/client/refresh/metal/common/mtl_rate.h"
 #include "../../src/client/refresh/metal/common/mtl_ring.h"
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
+#include "../../src/client/refresh/metal/common/mtl_hdr_math.h"
 
 /* tests/metal/rm_host_shim.c: the shim's mgl_compute_raster for glViewport(vx, vy, vw, vh) */
 void rm_host_shim_raster(int vx, int vy, int vw, int vh, int tw, int th, double *out);
@@ -912,6 +914,63 @@ test_presents_format(void)
 }
 
 /*
+ * The presented rate over a window (TASK161, common/mtl_rate.h): the window
+ * begins at the first frame to end at least start seconds after the first
+ * frame; the rate is the frames presented from that sample to the last one
+ * over the time between them.
+ */
+static void
+test_rate(void)
+{
+	mtl_rate_t r;
+	char buf[256];
+	const char *want = "ref_metal: metal_rate: 50.0 presented a second over 2.00 s from 1.00 s, "
+		"100 presented, 7 with every present slot held, 9 without a drawable";
+	uint64_t t;
+	unsigned long presented = 0;
+	int i;
+
+	mtl_rate_reset(&r);
+	CHECK(mtl_rate_window_s(&r) == 0.0 && mtl_rate_per_second(&r) == 0.0);
+
+	/* a frame every 10 ms from t = 5 s, one presented for every two; start 1 s */
+	for (i = 0; i <= 300; i++)
+	{
+		t = 5000000000ull + (uint64_t)i * 10000000ull;
+		presented = (unsigned long)(i / 2);
+		mtl_rate_frame(&r, t, presented, 1.0);
+
+		if (i < 100)
+		{
+			CHECK(mtl_rate_window_s(&r) == 0.0);   /* no window before the start */
+		}
+	}
+
+	CHECK(fabs(mtl_rate_window_s(&r) - 2.0) < 1e-9);
+	CHECK(fabs(mtl_rate_per_second(&r) - 50.0) < 1e-9);
+	CHECK(mtl_rate_format("ref_metal: metal_rate:", &r, 1.0, 7, 9, buf, sizeof(buf)) && strcmp(buf, want) == 0);
+	CHECK(!mtl_rate_format("ref_metal: metal_rate:", &r, 1.0, 7, 9, buf, strlen(want)) && strlen(buf) == strlen(want) - 1);
+	CHECK(!mtl_rate_format("ref_metal: metal_rate:", &r, 1.0, 7, 9, buf, 0));
+
+	/* a run shorter than the start has no window */
+	mtl_rate_reset(&r);
+	mtl_rate_frame(&r, 1000, 0, 1.0);
+	mtl_rate_frame(&r, 500000000ull, 10, 1.0);
+	CHECK(mtl_rate_window_s(&r) == 0.0 && mtl_rate_per_second(&r) == 0.0);
+	CHECK(mtl_rate_format("mgl: rate:", &r, 1.0, 0, 0, buf, sizeof(buf)) &&
+		strcmp(buf, "mgl: rate: 0.0 presented a second over 0.00 s from 1.00 s, 0 presented, "
+			"0 with every present slot held, 0 without a drawable") == 0);
+
+	/* a start of 0 begins the window at the first frame; a clock that does not move has no rate */
+	mtl_rate_reset(&r);
+	mtl_rate_frame(&r, 100, 5, 0.0);
+	mtl_rate_frame(&r, 100, 9, 0.0);
+	CHECK(mtl_rate_per_second(&r) == 0.0);
+	mtl_rate_frame(&r, 100 + 500000000ull, 15, 0.0);
+	CHECK(fabs(mtl_rate_per_second(&r) - 20.0) < 1e-9 && fabs(mtl_rate_window_s(&r) - 0.5) < 1e-9);
+}
+
+/*
  * The present blit at gl1's place (FIX45): equal sizes copy the whole
  * frame; a smaller frame lands in the drawable's bottom-left corner; a
  * larger one gives its bottom-left part; no overlap copies nothing.
@@ -1016,6 +1075,42 @@ test_present_region_inset(void)
 
 			CHECK(a == b && p.w == q.w && p.h == q.h && p.src_y == q.src_y && p.dst_y == q.dst_y && p.dst_x == 0 && q.dst_x == 0);
 		}
+	}
+}
+
+/*
+ * TASK172: the iPhone Duo's two displays (the device type's sizes: outer
+ * 1398x2034 pixels, inner 2007x2853, at 3x), portrait and landscape, with
+ * insets that differ on each side (the inner display's status bar is at
+ * its right edge): each inset is taken on its own, and the view is the
+ * window less the four of them, the layer the whole window.
+ */
+static void
+test_duo_viewports(void)
+{
+	static const struct
+	{
+		float x, y, w, h;         /* the safe rectangle in points */
+		int pw, ph;               /* the window in pixels */
+		int l, t, r, b, vw, vh;   /* the insets and the view in pixels */
+	} c[] = {
+		{ 0, 59, 466, 585, 1398, 2034, 0, 177, 0, 102, 1398, 1755 },     /* outer, portrait */
+		{ 84, 0, 594, 432, 2034, 1398, 252, 0, 0, 102, 1782, 1296 },    /* outer, landscape, as the simulator gives it */
+		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
+		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
+		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		rm_inset_t in;
+		rm_sizes_t s;
+
+		CHECK(rm_safe_insets(c[i].x, c[i].y, c[i].w, c[i].h, 3.0f, c[i].pw, c[i].ph, &in));
+		CHECK(in.left == c[i].l && in.top == c[i].t && in.right == c[i].r && in.bottom == c[i].b);
+		CHECK(rm_window_sizes(c[i].pw, c[i].ph, &in, &s));
+		CHECK(s.vw == c[i].vw && s.vh == c[i].vh && s.lw == c[i].pw && s.lh == c[i].ph);
 	}
 }
 
@@ -1980,25 +2075,13 @@ test_world_sizes(void)
 	CHECK(!rm_world_bytes(&s, 100 * 48 - 1, &vb, &ib, &sb) && rm_world_bytes(&s, 100 * 48, &vb, &ib, &sb) && sb == 4800);
 }
 
-/* The BSP index checks: ranges, lumps, a face's edges, a surfedge, a leaf. */
+/* The BSP index checks ref_metal keeps of its own: a range, a leaf's area, a leaf's contents. The lump, face, visibility, node and cluster checks are the shared Mod_Check* ones, tested in tests/unit/test_bspgraph.c. */
 static void
 test_bsp_bounds(void)
 {
 	CHECK(rm_range_ok(0, 0, 0) && rm_range_ok(2, 3, 5) && !rm_range_ok(2, 4, 5));
 	CHECK(!rm_range_ok(-1, 1, 5) && !rm_range_ok(1, -1, 5) && !rm_range_ok(0x7fffffffffffffffL, 1, 5));
 	CHECK(!rm_range_ok(1, 0x7fffffffffffffffL, 0x7fffffffffffffffL));
-
-	CHECK(rm_lump_ok(160, 40, 200) && !rm_lump_ok(160, 41, 200) && !rm_lump_ok(-4, 4, 200));
-	CHECK(!rm_lump_ok(4, -4, 200) && !rm_lump_ok(0x7fffffff, 0x7fffffff, 200));
-	/* a lump's records are read as int and float fields: its offset is a multiple of 4 */
-	CHECK(!rm_lump_ok(161, 4, 200) && !rm_lump_ok(162, 0, 200) && !rm_lump_ok(3, 1, 200) && rm_lump_ok(196, 4, 200));
-
-	CHECK(rm_face_edges_ok(0, 3, 3) && rm_face_edges_ok(7, 5, 12) && !rm_face_edges_ok(8, 5, 12));
-	CHECK(!rm_face_edges_ok(0, 2, 12) && !rm_face_edges_ok(-1, 3, 12) && !rm_face_edges_ok(0, -3, 12));
-	CHECK(!rm_face_edges_ok(0x7fffffff, 0x7fff, 12));
-
-	CHECK(rm_surfedge_ok(0, 1) && rm_surfedge_ok(9, 10) && rm_surfedge_ok(-9, 10));
-	CHECK(!rm_surfedge_ok(10, 10) && !rm_surfedge_ok(-10, 10) && !rm_surfedge_ok(-2147483647L - 1, 10));
 
 	CHECK(rm_leaf_ok(-1, 0, 4, 1) && rm_leaf_ok(3, 255, 4, 1) && !rm_leaf_ok(4, 0, 4, 1));
 	CHECK(!rm_leaf_ok(-2, 0, 4, 1) && !rm_leaf_ok(0, 256, 4, 1) && !rm_leaf_ok(0, -1, 4, 1));
@@ -2007,32 +2090,9 @@ test_bsp_bounds(void)
 	/* a leaf's contents may be anything but CONTENTS_NODE, the mark of a node */
 	CHECK(rm_leaf_contents_ok(0) && rm_leaf_contents_ok(1) && rm_leaf_contents_ok(-2) && rm_leaf_contents_ok(0x7fffffff));
 	CHECK(!rm_leaf_contents_ok(-1));
-
-	/* the world has a node, and model 0 starts at one of them */
-	CHECK(rm_world_head_ok(1, 1, 0) && rm_world_head_ok(5, 3, 4));
-	CHECK(!rm_world_head_ok(0, 1, 0) && !rm_world_head_ok(0, 1, -1) && !rm_world_head_ok(2, 0, 0));
-	CHECK(!rm_world_head_ok(2, 1, -1) && !rm_world_head_ok(2, 1, 2) && !rm_world_head_ok(-1, 1, 0));
 }
 
-/* nexttexinfo chains: in range, and each one ends or returns to its start (Mod_LoadTexinfo's count loop). */
-static void
-test_texinfo_chains(void)
-{
-	const int plain[3] = { 0, 0, -1 };
-	const int ring[4] = { 1, 2, 0, 0 };     /* 0 -> 1 -> 2 -> end (0 is the end) */
-	const int cycle[4] = { 0, 2, 3, 1 };    /* 1 -> 2 -> 3 -> 1 */
-	const int lasso[4] = { 1, 2, 3, 2 };    /* 0 -> 1 -> 2 -> 3 -> 2: never back to 0, never ends */
-	const int out[3] = { 0, 3, 0 };
-	const int neg[3] = { -7, 0, 0 };
-
-	CHECK(rm_texinfo_chains_ok(plain, 3) && rm_texinfo_chains_ok(ring, 4) && rm_texinfo_chains_ok(cycle, 4));
-	CHECK(rm_texinfo_chains_ok(neg, 3) && rm_texinfo_chains_ok(plain, 0));
-	CHECK(!rm_texinfo_chains_ok(lasso, 4));
-	CHECK(!rm_texinfo_chains_ok(out, 3));
-	CHECK(!rm_texinfo_chains_ok(plain, -1));
-}
-
-/* The visibility header and the bounded decompression of a PVS row. */
+/* The bounded decompression of a PVS row. */
 static void
 test_vis(void)
 {
@@ -2040,10 +2100,6 @@ test_vis(void)
 	const unsigned char want[5] = { 0x81, 0, 0, 0, 0x7e };
 	const unsigned char longrun[] = { 0x01, 0x00, 0xff };     /* a run of 255 zeros in a row of 4 */
 	unsigned char out[8];
-
-	CHECK(rm_vis_header_ok(0, 4) && rm_vis_header_ok(2, 20) && !rm_vis_header_ok(2, 19));
-	CHECK(!rm_vis_header_ok(-1, 100) && !rm_vis_header_ok(RM_MAX_MAP_LEAFS + 1, 0x7fffffff));
-	CHECK(!rm_vis_header_ok(0x7fffffffffffffffL / 4, 0x7fffffffffffffffL) && !rm_vis_header_ok(0, 3));
 
 	memset(out, 0xee, sizeof(out));
 	CHECK(rm_decompress_vis(row, sizeof(row), 5, out, sizeof(out)) && memcmp(out, want, 5) == 0 && out[5] == 0xee);
@@ -2072,60 +2128,6 @@ test_vis(void)
 	/* a row longer than the output writes nothing */
 	memset(out, 0xee, sizeof(out));
 	CHECK(!rm_decompress_vis(row, sizeof(row), 9, out, sizeof(out)) && out[0] == 0xee && out[7] == 0xee);
-}
-
-/* Each surface in at most one node: a second claim, or a range outside the table, marks nothing. */
-static void
-test_mark_once(void)
-{
-	unsigned char owner[6];
-
-	memset(owner, 0, sizeof(owner));
-	CHECK(rm_mark_once(owner, 6, 0, 2) && rm_mark_once(owner, 6, 4, 2) && rm_mark_once(owner, 6, 2, 0));
-	CHECK(owner[0] && owner[1] && !owner[2] && !owner[3] && owner[4] && owner[5]);
-	CHECK(!rm_mark_once(owner, 6, 1, 2) && !owner[2]);
-	CHECK(!rm_mark_once(owner, 6, 3, 4) && !owner[3]);
-	CHECK(!rm_mark_once(owner, 6, -1, 1) && rm_mark_once(owner, 6, 2, 2));
-
-	/* only the last surface of the range is taken already */
-	memset(owner, 0, sizeof(owner));
-	CHECK(rm_mark_once(owner, 6, 4, 1) && !rm_mark_once(owner, 6, 3, 2) && !owner[3]);
-}
-
-/*
- * The node lump is a tree from node 0 before it is linked: a node named by
- * two parents, twice by one, a cycle back to node 0 or through another
- * node, and a child outside the nodes or the leafs are refused.
- */
-static void
-test_node_tree(void)
-{
-	unsigned char seen[4];
-	const int tree[8] = { 1, 2, -1, -2, 3, -3, -4, -1 };      /* 0 -> 1, 2; 2 -> 3; leaves 0 to 3 */
-	const int leaves[2] = { -1, -1 };                          /* one node, a leaf twice */
-	const int shared[8] = { 1, 2, 3, -1, 3, -2, -3, -4 };      /* 3 is a child of 1 and of 2 */
-	const int twice[4] = { 1, 1, -1, -2 };                     /* 1 is both children of 0 */
-	const int to_root[4] = { 1, -1, 0, -2 };                   /* 0 -> 1 -> 0 */
-	const int loop[6] = { 1, -1, 2, -2, 1, -3 };               /* 0 -> 1 -> 2 -> 1 */
-	const int self[4] = { 1, -1, 1, -2 };                      /* 1 -> 1 */
-	const int far_node[4] = { 2, -1, -1, -1 };
-	const int far_leaf[4] = { 1, -5, -1, -1 };
-	const int least[4] = { 1, -2147483647 - 1, -1, -1 };
-	const int last_root[4] = { 1, -1, -1, 0 };                 /* the last slot names the root */
-	const int last_again[4] = { 1, -1, -1, 1 };                /* the last slot names node 1 again */
-
-	CHECK(rm_node_tree_ok(tree, 4, 4, seen) && rm_node_tree_ok(leaves, 1, 1, seen));
-	CHECK(!rm_node_tree_ok(shared, 4, 4, seen));
-	CHECK(!rm_node_tree_ok(twice, 2, 2, seen));
-	CHECK(!rm_node_tree_ok(to_root, 2, 2, seen));
-	CHECK(!rm_node_tree_ok(loop, 3, 3, seen) && !rm_node_tree_ok(self, 2, 2, seen));
-	memset(seen, 0, sizeof(seen));   /* a child at the node count, not seen before */
-	CHECK(!rm_node_tree_ok(far_node, 2, 4, seen) && !rm_node_tree_ok(far_leaf, 2, 4, seen));
-	CHECK(rm_node_tree_ok(far_leaf, 2, 5, seen) && !rm_node_tree_ok(least, 2, 4, seen));
-	CHECK(!rm_node_tree_ok(tree, 0, 4, seen) && !rm_node_tree_ok(tree, 4, 3, seen));
-	CHECK(!rm_node_tree_ok(last_root, 2, 2, seen) && !rm_node_tree_ok(last_again, 2, 2, seen));
-	/* the scratch is cleared on each call: the same valid tree passes twice */
-	CHECK(rm_node_tree_ok(tree, 4, 4, seen) && rm_node_tree_ok(tree, 4, 4, seen));
 }
 
 /*
@@ -4276,6 +4278,13 @@ Hunk_Alloc(int size)
 	buf = hunk_mem + sizeof(size_t) + hunk_used;
 	hunk_used += size;
 	return buf;
+}
+
+/* the loader frees its hunk on a refusal (FIX135); the next Hunk_Begin frees the memory */
+void
+Hunk_Free(void *base)
+{
+	(void)base;
 }
 
 void
@@ -8588,10 +8597,409 @@ test_colorspace_mode(void)
 	CHECK(rm_colorspace_mode(INFINITY) == 0);
 }
 
+/*
+ * r_hdr (TASK196, HD2): the mode, the float16 path's gate (off under
+ * Retro), the format, the present slots dropped on a size or a format
+ * change, MetalFX off on the float16 path, metal_hdr_info's line, and the
+ * shaders' arithmetic (common/mtl_hdr_math.h): the extended sRGB decode
+ * and the SDR fallback's clamp and byte.
+ */
+static void
+test_hdr(void)
+{
+	char line[256], small[24];
+	float c;
+	unsigned v;
+	int mono = 1, exact = 1;
+
+	CHECK(rm_hdr_mode(0.0f) == 0);
+	CHECK(rm_hdr_mode(1.0f) == 1);
+	CHECK(rm_hdr_mode(2.0f) == 0);
+	CHECK(rm_hdr_mode(0.5f) == 0);
+	CHECK(rm_hdr_mode(-1.0f) == 0);
+	CHECK(rm_hdr_mode(NAN) == 0);
+	CHECK(rm_hdr_mode(INFINITY) == 0);
+
+	CHECK(rm_hdr_active(0, 0) == 0);
+	CHECK(rm_hdr_active(1, 0) == 1);
+	CHECK(rm_hdr_active(1, 1) == 0);
+	CHECK(rm_hdr_active(0, 1) == 0);
+
+	/* r_hdr 0 is the stock format, exactly */
+	CHECK(rm_hdr_format(0) == RM_FMT_BGRA8);
+	CHECK(rm_hdr_format(1) == RM_FMT_RGBA16F);
+	CHECK(RM_FMT_BGRA8 == 80 && RM_FMT_RGBA16F == 115);
+
+	/* a slot of the old format is dropped, as one of the old size is */
+	CHECK(rm_hdr_slot_keep(RM_FMT_BGRA8, 640, 480, RM_FMT_BGRA8, 640, 480));
+	CHECK(!rm_hdr_slot_keep(RM_FMT_BGRA8, 640, 480, RM_FMT_RGBA16F, 640, 480));
+	CHECK(!rm_hdr_slot_keep(RM_FMT_RGBA16F, 640, 480, RM_FMT_BGRA8, 640, 480));
+	CHECK(!rm_hdr_slot_keep(RM_FMT_BGRA8, 640, 480, RM_FMT_BGRA8, 641, 480));
+	CHECK(!rm_hdr_slot_keep(RM_FMT_BGRA8, 640, 480, RM_FMT_BGRA8, 640, 481));
+
+	/* MetalFX (HD4): a scaler refused in float16 gives r_hdr's note, one refused in 8 bits the stock note */
+	CHECK(rm_hdr_fx_note(RM_FMT_RGBA16F) == 3);   /* RM_FX_NOTE_HDR */
+	CHECK(rm_hdr_fx_note(RM_FMT_BGRA8) == 1);     /* RM_FX_NOTE_UNMADE */
+
+	CHECK(rm_hdr_info_format(RM_FMT_RGBA16F, "kCGColorSpaceExtendedLinearSRGB", 1, 2.5f, 16.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, "
+			"extended dynamic range on; headroom 2.50 now, 16.00 potential"));
+	CHECK(rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, -1.0f, NAN, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: layer BGRA8Unorm, colour space none, extended dynamic range off; "
+			"headroom unavailable now, unavailable potential"));
+	CHECK(rm_hdr_info_format(552, "", 0, INFINITY, 1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: layer pixel format 552, colour space none, extended dynamic range off; "
+			"headroom unavailable now, 1.00 potential"));
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, sizeof(small)) && small[0] == '\0');
+	CHECK(!rm_hdr_info_format(RM_FMT_BGRA8, NULL, 0, 1.0f, 1.0f, small, 0));
+
+	/* the decode: 0 and 1 fixed, the linear toe, the 2.4 segment, past 1.0, sign kept, monotonic */
+	CHECK(mtl_hdr_linear(0.0f) == 0.0f);
+	CHECK(fabsf(mtl_hdr_linear(1.0f) - 1.0f) < 1e-6f);
+	CHECK(fabsf(mtl_hdr_linear(0.04045f) - 0.04045f / 12.92f) < 1e-7f);
+	CHECK(fabsf(mtl_hdr_linear(0.5f) - 0.214041f) < 1e-5f);
+	CHECK(fabsf(mtl_hdr_linear(2.0f) - powf(2.055f / 1.055f, 2.4f)) < 1e-5f);
+	CHECK(mtl_hdr_linear(2.0f) > 4.0f);
+	CHECK(mtl_hdr_linear(-0.5f) == -mtl_hdr_linear(0.5f));
+
+	for (c = -2.0f; c < 4.0f; c += 1.0f / 512.0f)
+	{
+		mono &= mtl_hdr_linear(c + 1.0f / 512.0f) > mtl_hdr_linear(c);
+	}
+
+	CHECK(mono);
+
+	/* the SDR fallback: every byte value of the stock path read back as itself; the rest clamped */
+	for (v = 0; v < 256; v++)
+	{
+		exact &= mtl_hdr_byte((float)v / 255.0f) == v;
+	}
+
+	CHECK(exact);
+	CHECK(mtl_hdr_clamp(1.5f) == 1.0f && mtl_hdr_byte(1.5f) == 255);
+	CHECK(mtl_hdr_clamp(-0.25f) == 0.0f && mtl_hdr_byte(-0.25f) == 0);
+	CHECK(mtl_hdr_clamp(NAN) == 0.0f && mtl_hdr_byte(NAN) == 0);
+	CHECK(mtl_hdr_byte(INFINITY) == 255);
+	CHECK(mtl_hdr_byte(0.5f) == 128);
+
+	/* the present's clamp (HD2, until HD3's tone map): nothing above SDR white, NaN and negatives black */
+	CHECK(mtl_hdr_present(1.0f) == mtl_hdr_linear(1.0f));
+	CHECK(mtl_hdr_present(1.5f) == mtl_hdr_linear(1.0f));
+	CHECK(mtl_hdr_present(100.0f) <= 1.0f && mtl_hdr_present(INFINITY) <= 1.0f);
+	CHECK(mtl_hdr_present(-0.25f) == 0.0f && mtl_hdr_present(NAN) == 0.0f);
+	CHECK(mtl_hdr_present(0.5f) == mtl_hdr_linear(0.5f));
+}
+
+/* sRGB-encoded c of linear l, in double, for the sweeps below */
+static float
+hdr_enc(double l)
+{
+	return (float)((l <= 0.0031308) ? (l * 12.92) : (1.055 * pow(l, 1.0 / 2.4) - 0.055));
+}
+
+/* the pixel's encoded channels through the tone map and the present, at the peak p: linear out */
+static void
+hdr_pixel(const float c[3], float p, float out[3])
+{
+	const float m = mtl_hdr_max(c[0], c[1], c[2]);
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		out[i] = mtl_hdr_show(mtl_hdr_tone(c[i], m, p), p);
+	}
+}
+
+/*
+ * TASK196 (HD3): the tone map of common/mtl_hdr_math.h (the plan's
+ * section 2.3, H3) and the peak in force (section 2.4): identity at and
+ * below white, slope 1 there, monotonic, never above the peak, hue kept,
+ * not a number and below 0 to 0, the peak held to the headroom, and at a
+ * headroom of 1.0 the whole path equal to HD2's clamp, bit for bit.
+ */
+static void
+test_hdr_tonemap(void)
+{
+	static const float cvars[] = { 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f, 40.0f, 0.0f, -3.0f };
+	static const float peaks[] = { 1.0001f, 1.25f, 2.0f, 3.2f, 4.0f, 16.0f };
+	char line[256], small[16];
+	float x, prev, c[3], o[3];
+	unsigned i, j, k;
+	int ident = 1, mono = 1, below = 1, hue = 1, clampeq = 1, bytes = 1, tone_ident = 1;
+
+	/* the peak in force: r_hdr_peak to [1, 16], then to the headroom; unavailable or no headroom is 1.0 */
+	CHECK(mtl_hdr_peak(4.0f, 3.2f) == 3.2f);
+	CHECK(mtl_hdr_peak(4.0f, 16.0f) == 4.0f);
+	CHECK(mtl_hdr_peak(40.0f, 100.0f) == 16.0f);
+	CHECK(mtl_hdr_peak(0.5f, 16.0f) == 1.0f);
+	CHECK(mtl_hdr_peak(NAN, 16.0f) == 1.0f);
+	CHECK(mtl_hdr_peak(4.0f, -1.0f) == 1.0f);
+	CHECK(mtl_hdr_peak(4.0f, NAN) == 1.0f);
+	CHECK(mtl_hdr_peak(4.0f, 1.0f) == 1.0f);
+	CHECK(mtl_hdr_peak(4.0f, 0.5f) == 1.0f);
+	CHECK(mtl_hdr_peak(INFINITY, INFINITY) == 16.0f);
+
+	/* the peak above the headroom is the headroom: the shoulder tends to it, never past */
+	CHECK(mtl_hdr_shoulder(1000.0f, mtl_hdr_peak(8.0f, 2.0f)) <= 2.0f);
+	CHECK(mtl_hdr_shoulder(1000.0f, mtl_hdr_peak(8.0f, 2.0f)) > 1.99f);
+
+	for (k = 0; k < sizeof(peaks) / sizeof(peaks[0]); k++)
+	{
+		const float p = peaks[k];
+
+		prev = -1.0f;
+
+		for (i = 0; i <= 40000; i++)
+		{
+			x = (float)i / 1000.0f;   /* 0 to 40, past every peak */
+
+			if (x <= 1.0f)
+			{
+				ident &= (mtl_hdr_shoulder(x, p) == x);
+			}
+
+			mono &= (mtl_hdr_shoulder(x, p) >= prev);
+			below &= (mtl_hdr_shoulder(x, p) <= p);
+			prev = mtl_hdr_shoulder(x, p);
+		}
+
+		below &= (mtl_hdr_shoulder(65504.0f, p) <= p) && (mtl_hdr_shoulder(INFINITY, p) <= p);
+		/* slope 1 at white: the first step above it moves as far as the step */
+		CHECK(fabsf((mtl_hdr_shoulder(1.0f + 1e-3f, p) - 1.0f) / 1e-3f - 1.0f) < 1e-3f / (p - 1.0f) + 2e-3f);
+		/* not a number and below 0 to 0 */
+		CHECK(mtl_hdr_shoulder(NAN, p) == 0.0f && mtl_hdr_shoulder(-2.0f, p) == 0.0f);
+		CHECK(mtl_hdr_tone(NAN, 2.0f, p) == 0.0f && mtl_hdr_tone(-0.5f, 2.0f, p) == 0.0f);
+		CHECK(mtl_hdr_tone(-0.5f, 0.5f, p) == 0.0f && mtl_hdr_tone(NAN, NAN, p) == 0.0f);
+		CHECK(mtl_hdr_show(NAN, p) == 0.0f && mtl_hdr_show(-1.0f, p) == 0.0f);
+		CHECK(mtl_hdr_max(NAN, -1.0f, 0.0f) == 0.0f);
+		/* the present holds the drawable to the peak even past the tone map */
+		CHECK(mtl_hdr_show(100.0f, p) == p && mtl_hdr_show(INFINITY, p) == p);
+
+		/* a pixel at or below white is untouched, bit for bit, through the tone map */
+		for (i = 0; i <= 1000; i++)
+		{
+			c[0] = (float)i / 1000.0f;
+			c[1] = c[0] * 0.5f;
+			c[2] = 1.0f - c[0];
+			tone_ident &= (mtl_hdr_tone(c[0], mtl_hdr_max(c[0], c[1], c[2]), p) == c[0])
+				&& (mtl_hdr_tone(c[1], mtl_hdr_max(c[0], c[1], c[2]), p) == c[1])
+				&& (mtl_hdr_tone(c[2], mtl_hdr_max(c[0], c[1], c[2]), p) == c[2]);
+		}
+
+		/* above white: the pixel's largest component below the peak, the ratios of its components kept */
+		for (i = 1; i <= 400; i++)
+		{
+			const double big = 1.0 + (double)i / 10.0;   /* linear 1.1 to 41 */
+
+			c[0] = hdr_enc(big);
+			c[1] = hdr_enc(big * 0.5);
+			c[2] = hdr_enc(big * 0.125);
+			hdr_pixel(c, p, o);
+			below &= (o[0] <= p) && (o[1] <= p) && (o[2] <= p);
+			hue &= (fabsf(o[1] / o[0] - 0.5f) < 2e-3f) && (fabsf(o[2] / o[0] - 0.125f) < 2e-3f);
+			hue &= fabsf(o[0] - mtl_hdr_shoulder(mtl_hdr_max(c[0], c[1], c[2]), p)) < 2e-3f * p;
+		}
+	}
+
+	CHECK(ident);
+	CHECK(mono);
+	CHECK(below);
+	CHECK(hue);
+	CHECK(tone_ident);
+
+	/*
+	 * a headroom of 1.0 (or none read) reduces the whole path to HD2's
+	 * clamp, mtl_hdr_present, bit for bit and so byte for byte, over a
+	 * sweep of the encoded value from below 0 to past float16's largest,
+	 * at every r_hdr_peak
+	 */
+	for (k = 0; k < sizeof(cvars) / sizeof(cvars[0]); k++)
+	{
+		const float headrooms[] = { 1.0f, -1.0f, NAN, 0.25f };
+
+		for (j = 0; j < 4; j++)
+		{
+			const float p = mtl_hdr_peak(cvars[k], headrooms[j]);
+
+			clampeq &= (p == 1.0f);
+
+			for (i = 0; i <= 80000; i++)
+			{
+				const float v = -1.0f + (float)i / 10000.0f;   /* -1 to 7 */
+				const float t = mtl_hdr_show(mtl_hdr_tone(v, mtl_hdr_max(v, v * 0.5f, 3.0f), p), p);
+
+				clampeq &= (t == mtl_hdr_present(v));
+				bytes &= ((unsigned)(t * 255.0f + 0.5f) == (unsigned)(mtl_hdr_present(v) * 255.0f + 0.5f));
+				/* and the in-place tone map is the readback's clamp, so the SDR fallback is HD2's */
+				clampeq &= (mtl_hdr_byte(mtl_hdr_tone(v, 2.0f, p)) == mtl_hdr_byte(v));
+			}
+
+			clampeq &= (mtl_hdr_show(mtl_hdr_tone(NAN, NAN, p), p) == mtl_hdr_present(NAN));
+			clampeq &= (mtl_hdr_show(mtl_hdr_tone(INFINITY, INFINITY, p), p) == mtl_hdr_present(INFINITY));
+			clampeq &= (mtl_hdr_show(mtl_hdr_tone(65504.0f, 65504.0f, p), p) == mtl_hdr_present(65504.0f));
+		}
+	}
+
+	CHECK(clampeq);
+	CHECK(bytes);
+
+	/* the report line: on with a peak, on at SDR with no headroom or none read, off */
+	CHECK(rm_hdr_report(1, 4.0f, 3.2f, 16.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 3.20 (r_hdr_peak 4.00, display 3.20 now, 16.00 potential)"));
+	CHECK(rm_hdr_report(1, 2.0f, 3.2f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 2.00 (r_hdr_peak 2.00, display 3.20 now, unavailable potential)"));
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	CHECK(rm_hdr_report(1, 4.0f, -1.0f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable"));
+	CHECK(rm_hdr_report(1, 4.0f, NAN, 16.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable"));
+	CHECK(rm_hdr_report(0, 4.0f, 3.2f, 16.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: off"));
+	CHECK(!rm_hdr_report(1, 4.0f, 3.2f, 16.0f, small, sizeof(small)) && small[0] == '\0');
+	CHECK(!rm_hdr_report(1, 4.0f, 3.2f, 16.0f, small, 0));
+
+	/* metal_hdr_info's second line: the peak in force and what it is held to */
+	CHECK(rm_hdr_peak_line(4.0f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: peak 1.00 in force (r_hdr_peak 4.00, headroom unavailable)"));
+	CHECK(rm_hdr_peak_line(40.0f, 3.2f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
+	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
+
+	/* metal_hdr_probe: float16 from its bits, and its line */
+	CHECK(rm_hdr_half(0x3c00) == 1.0f);
+	CHECK(rm_hdr_half(0x4000) == 2.0f);
+	CHECK(rm_hdr_half(0xc000) == -2.0f);
+	CHECK(rm_hdr_half(0x3800) == 0.5f);
+	CHECK(rm_hdr_half(0x0000) == 0.0f);
+	CHECK(rm_hdr_half(0x7bff) == 65504.0f);
+	CHECK(rm_hdr_half(0x0001) == ldexpf(1.0f, -24));
+	CHECK(isinf(rm_hdr_half(0x7c00)) && isnan(rm_hdr_half(0x7e00)));
+	{
+		/* RGBA16Float, little-endian: r 2.0, g 1.0, b 0.5, a 1.0 */
+		const unsigned char h[8] = { 0x00, 0x40, 0x00, 0x3c, 0x00, 0x38, 0x00, 0x3c };
+		const unsigned char w[8] = { 0x00, 0x3c, 0x00, 0x38, 0x00, 0x00, 0x00, 0x3c };
+		const unsigned char b[4] = { 255, 128, 0, 255 };   /* BGRA8Unorm: b g r a */
+
+		CHECK(rm_hdr_probe_format(RM_FMT_RGBA16F, 10, 20, h, line, sizeof(line)));
+		CHECK(!strcmp(line, "ref_metal: hdr: probe (10, 20) of the drawable, RGBA16Float: "
+				"r 2.0000 g 1.0000 b 0.5000 a 1.0000, above SDR white"));
+		CHECK(rm_hdr_probe_format(RM_FMT_RGBA16F, 0, 0, w, line, sizeof(line)));
+		CHECK(!strcmp(line, "ref_metal: hdr: probe (0, 0) of the drawable, RGBA16Float: "
+				"r 1.0000 g 0.5000 b 0.0000 a 1.0000, at or below SDR white"));
+		CHECK(rm_hdr_probe_format(RM_FMT_BGRA8, 1, 2, b, line, sizeof(line)));
+		CHECK(!strcmp(line, "ref_metal: hdr: probe (1, 2) of the drawable, BGRA8Unorm: "
+				"r 0.0000 g 0.5020 b 1.0000 a 1.0000, at or below SDR white"));
+		CHECK(rm_hdr_probe_format(552, 1, 2, b, line, sizeof(line)));
+		CHECK(!strcmp(line, "ref_metal: hdr: probe (1, 2) of the drawable, pixel format 552: not read"));
+		CHECK(!rm_hdr_probe_format(RM_FMT_RGBA16F, 10, 20, h, small, sizeof(small)) && small[0] == '\0');
+	}
+	{
+		/* metal_hdr_probe's arguments: each held to [0, INT_MAX], so a negative or huge one never cancels */
+		int x = -7, y = -7;
+
+		CHECK(rm_hdr_probe_args("12", "34", &x, &y) && x == 12 && y == 34);
+		CHECK(rm_hdr_probe_args("-5", "10", &x, &y) && x == 0 && y == 10);
+		CHECK(rm_hdr_probe_args("10", "-2147483649", &x, &y) && x == 10 && y == 0);
+		CHECK(rm_hdr_probe_args("99999999999", "5", &x, &y) && x == INT_MAX && y == 5);
+		CHECK(rm_hdr_probe_args("2147483648", "2147483647", &x, &y) && x == INT_MAX && y == INT_MAX);
+		CHECK(rm_hdr_probe_args("999999999999999999999999", "0", &x, &y) && x == INT_MAX && y == 0);
+		CHECK(rm_hdr_probe_args("-999999999999999999999999", "0", &x, &y) && x == 0 && y == 0);
+		x = y = -7;
+		CHECK(!rm_hdr_probe_args("abc", "5", &x, &y) && x == -7 && y == -7);
+		CHECK(!rm_hdr_probe_args("5", "", &x, &y) && x == -7 && y == -7);
+		CHECK(!rm_hdr_probe_args("5x", "5", &x, &y) && x == -7 && y == -7);
+		CHECK(!rm_hdr_probe_args("5", "1.5", &x, &y) && x == -7 && y == -7);
+		CHECK(!rm_hdr_probe_args(NULL, "5", &x, &y) && x == -7 && y == -7);
+	}
+	{
+		/* a renderer restart (RI_ShutdownContext) cancels a pending probe: no timeout line 60 frames later */
+		int wait = 1;
+
+		CHECK(rm_hdr_probe_cancel(&wait) == 1 && wait == 0);
+		wait = 37;
+		CHECK(rm_hdr_probe_cancel(&wait) == 1 && wait == 0);
+		CHECK(rm_hdr_probe_cancel(&wait) == 0 && wait == 0);
+	}
+	{
+		/*
+		 * the probe's generation and state in one word: a re-ask and a new
+		 * copy between a copy and its completion leave a word the stale
+		 * completion's compare-and-swap does not match
+		 */
+		const unsigned w0 = rm_probe_word(5, RM_PROBE_IDLE);
+		const unsigned asked = rm_probe_ask_word(w0, 1);
+		const unsigned stale = rm_probe_word(rm_probe_gen(asked), RM_PROBE_COPYING);
+		const unsigned again = rm_probe_ask_word(stale, 1);
+		const unsigned fresh = rm_probe_word(rm_probe_gen(again), RM_PROBE_COPYING);
+		const unsigned wrap = rm_probe_word(0x3fffffffu, RM_PROBE_COPYING);
+
+		CHECK(rm_probe_state(asked) == RM_PROBE_ASKED && rm_probe_gen(asked) == 6);
+		CHECK(rm_probe_state(rm_probe_ask_word(w0, 0)) == RM_PROBE_IDLE && rm_probe_gen(rm_probe_ask_word(w0, 0)) == 6);
+		CHECK(rm_probe_state(stale) == RM_PROBE_COPYING && rm_probe_state(fresh) == RM_PROBE_COPYING);
+		CHECK(fresh != stale);   /* the stale handler's expected value: its swap to READ fails */
+		CHECK(rm_probe_state(rm_probe_word(rm_probe_gen(stale), RM_PROBE_READ)) == RM_PROBE_READ
+				&& rm_probe_gen(rm_probe_word(rm_probe_gen(stale), RM_PROBE_READ)) == rm_probe_gen(stale));
+		CHECK(rm_probe_gen(rm_probe_ask_word(wrap, 1)) == 0 && rm_probe_ask_word(wrap, 1) != wrap);
+	}
+	{
+		/*
+		 * The tone map once per pixel per frame (the runbook's HD3 rework
+		 * round 2): R_HdrToneMap maps each view's rectangle after the view.
+		 * The shoulder is not idempotent above white, so a pixel mapped by
+		 * the world view and again by the player model's view
+		 * (RDF_NOWORLDMODEL, menu.c) would roll off twice; it is not,
+		 * because that view first repaints its whole rectangle opaque
+		 * (R_ClearNoWorld, 0.3 grey over r_view.vp, the rectangle
+		 * rm_view_rect gives the tone map too). A strip of encoded grey
+		 * pixels walked through that order, at a peak of 4.
+		 */
+		const float p = 4.0f, hot = 1.6f, model = 1.4f;
+		float px[8], want[8];
+		int i;
+
+		/* the shoulder above white, twice, is not once: a second pass over a mapped pixel would show */
+		CHECK(mtl_hdr_tone(mtl_hdr_tone(hot, mtl_hdr_max(hot, hot, hot), p),
+				mtl_hdr_max(mtl_hdr_tone(hot, mtl_hdr_max(hot, hot, hot), p), 0.0f, 0.0f), p)
+				< mtl_hdr_tone(hot, mtl_hdr_max(hot, hot, hot), p) - 1e-3f);
+
+		for (i = 0; i < 8; i++)
+		{
+			px[i] = hot;   /* the world view, above white */
+		}
+
+		for (i = 0; i < 8; i++)
+		{
+			px[i] = mtl_hdr_tone(px[i], mtl_hdr_max(px[i], px[i], px[i]), p);   /* its tone map, the whole view */
+			want[i] = px[i];
+		}
+
+		for (i = 2; i < 6; i++)
+		{
+			px[i] = (i == 4) ? model : 0.3f;   /* the model view: its rectangle repainted, then the model */
+			want[i] = mtl_hdr_tone(px[i], mtl_hdr_max(px[i], px[i], px[i]), p);
+		}
+
+		for (i = 2; i < 6; i++)
+		{
+			px[i] = mtl_hdr_tone(px[i], mtl_hdr_max(px[i], px[i], px[i]), p);   /* its tone map, its rectangle */
+		}
+
+		for (i = 0; i < 8; i++)
+		{
+			CHECK(px[i] == want[i]);   /* each pixel mapped once: the world's outside, the model view's inside */
+		}
+
+		CHECK(want[2] == 0.3f && want[4] < model && want[0] < hot);
+	}
+}
+
 int
 main(void)
 {
 	test_colorspace_mode();
+	test_hdr();
+	test_hdr_tonemap();
 	test_frames_drain();
 	test_present_drain();
 	test_readback();
@@ -8605,11 +9013,13 @@ main(void)
 	test_frame_size();
 	test_frame_remake();
 	test_presents_format();
+	test_rate();
 	test_present_region();
 	test_present_region_inset();
 	test_present_chain();
 	test_display_sync();
 	test_safe_insets();
+	test_duo_viewports();
 	test_upload_bytes();
 	test_raw8();
 	test_fan();
@@ -8639,11 +9049,8 @@ main(void)
 	test_world_fan();
 	test_world_sizes();
 	test_bsp_bounds();
-	test_texinfo_chains();
 	test_vis();
-	test_mark_once();
 	test_slot_state();
-	test_node_tree();
 	test_view_rect();
 	test_view_matrix();
 	test_projection();

@@ -35,7 +35,12 @@
 #include "header/rm_rtscene.h"
 #include "header/rm_rtshadow.h"
 #include "header/rm_rtaoscene.h"
+#include "header/rm_rtsunscene.h"
 #include "header/rm_rtwaterscene.h"
+#include "header/rm_rtfx.h"
+#include "header/rm_rtdirscene.h"
+#include "header/rm_rtmodel.h"
+#include "header/rm_rttemporal.h"
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -72,6 +77,54 @@ static rt_amodel_t rt_amodels[RT_MAX_AMODELS];
 static double rt_alias_ms[RT_TIMES], rt_ias_ms[RT_TIMES];
 static unsigned long rt_ntimes, rt_frames, rt_busy_aliases, rt_busy_tris;
 
+/*
+ * TASK126 slice 6: each scaled effect's upsample (RM_RT_UP_*): its last
+ * traced size and its totals since the map's structures were built
+ */
+static rm_rtt_up_t rt_up[RM_RT_UP_N];
+static const char *const rt_up_name[RM_RT_UP_N] = { "shadows", "sun", "ao", "water" };
+
+/*
+ * the totals start again with the frames' (the traced sizes are kept);
+ * the frames still in flight for the map before are not this map's
+ * (review round 1, N2: each back end hands them over at this map's
+ * first frame, after RM_RT_BuildMap)
+ */
+static void
+RM_RT_UpMap(void)
+{
+	unsigned long from = rmb_frame_next();
+	int k;
+
+	for (k = 0; k < RM_RT_UP_N; k++)
+	{
+		rm_rtt_up_map(&rt_up[k], from);
+	}
+}
+
+void
+RM_RT_UpFrame(int effect, unsigned long frame, unsigned div, unsigned long tw, unsigned long th, unsigned long w,
+		unsigned long h, unsigned long fallbacks)
+{
+	char line[RM_STATS_LINE];
+
+	if ((effect < 0) || (effect >= RM_RT_UP_N))
+	{
+		return;
+	}
+
+	/*
+	 * the size-change line: only when the traced size is not the effect's
+	 * last frame's below divisor 1, judged in frame order (rm_rtt_up_frame)
+	 */
+	if (rm_rtt_up_frame(&rt_up[effect], frame, div, tw, th, w * h, fallbacks) && r_rt_stats &&
+		(r_rt_stats->value >= 1) &&
+		rm_rtt_up_line_format(rt_up_name[effect], tw, th, w, h, fallbacks, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+}
+
 void
 RM_RT_Init(const rmb_caps_t *caps)
 {
@@ -86,10 +139,9 @@ RM_RT_Init(const rmb_caps_t *caps)
 	rt_map_ok = 0;
 	memset(rt_amodels, 0, sizeof(rt_amodels));
 	rt_ntimes = rt_frames = rt_busy_aliases = rt_busy_tris = 0;
+	memset(rt_up, 0, sizeof(rt_up));
 	rt_scene_ready = 0;
-	RM_RTS_Init(caps);   /* r_rt_shadows (RT3, TASK55) */
-	RM_RTAO_Init(caps);  /* r_rt_ao (RT5, TASK57) */
-	RM_RTW_Init(caps);   /* r_rt_water (RT6, TASK58) */
+	rm_rtfx_init(caps);   /* each ray-traced effect's cvars, in the table's order (rm_rtfx.c, TASK179) */
 }
 
 /* the summary of the frames since the map's structures were built, when there were any; the counts start again */
@@ -98,6 +150,7 @@ RM_RT_Summary(void)
 {
 	char line[RM_STATS_LINE];
 	rm_rt_spread_t sa, si;
+	int k;
 
 	if (rt_world_mod && rt_frames)
 	{
@@ -108,9 +161,19 @@ RM_RT_Summary(void)
 		{
 			R_Printf(PRINT_ALL, "%s\n", line);
 		}
+
+		/* TASK126 slice 6, under r_rt_stats 1: each effect that upsampled, its fallbacks and their share */
+		for (k = 0; (k < RM_RT_UP_N) && r_rt_stats && (r_rt_stats->value >= 1); k++)
+		{
+			if (rm_rtt_up_total_format(rt_map, rt_up_name[k], &rt_up[k], line, sizeof(line)))
+			{
+				R_Printf(PRINT_ALL, "%s\n", line);
+			}
+		}
 	}
 
 	rt_ntimes = rt_frames = rt_busy_aliases = rt_busy_tris = 0;
+	RM_RT_UpMap();
 }
 
 /* releases every ray-tracing object; the ledger counts them destroyed */
@@ -118,9 +181,7 @@ static void
 RM_RT_FreeAll(void)
 {
 	RM_RT_Summary();
-	RM_RTS_Shutdown();   /* the shadows' objects first: they use the structures */
-	RM_RTAO_Shutdown();  /* and the AO's (RT5) */
-	RM_RTW_Shutdown();   /* and the water's (RT6) */
+	rm_rtfx_shutdown();   /* each effect's objects first, in the table's order: they use the structures */
 
 	if (rt_opened)
 	{
@@ -193,8 +254,7 @@ RM_RT_ModelFree(const model_t *mod)
 static int
 RM_RT_Wanted(void)
 {
-	return (r_rt_stats && rm_rt_wanted(r_rt_stats->value, rt_device)) || RM_RTS_Wanted() || RM_RTAO_Wanted() ||
-		RM_RTW_Wanted();
+	return (r_rt_stats && rm_rt_wanted(r_rt_stats->value, rt_device)) || rm_rtfx_wanted();
 }
 
 int
@@ -310,6 +370,7 @@ RM_RT_BuildMap(void)
 	rt_map_ok = 1;
 	RM_RTS_MapBuilt(wm);   /* the last map's shadow tables go; this map's are built when the shadows are on (RT3) */
 	rt_ntimes = rt_frames = rt_busy_aliases = rt_busy_tris = 0;
+	RM_RT_UpMap();
 
 	{
 		char line[RM_STATS_LINE];
@@ -495,7 +556,8 @@ RM_RT_Frame(const refdef_t *fd)
 		return;
 	}
 
-	gun = r_rt_gunshadow->value != 0;
+	/* TASK191 slice 3: the weapon casts no shadow while the models are traced, and no ray of its own pixels meets it */
+	gun = rm_rtm_gunshadow(RM_Effect(r_rt_gunshadow) != 0, RM_RTModel_Wants(fd));
 	ne = r_drawentities->value ? rm_entity_count(fd->num_entities) : 0;
 
 	for (i = 0; i < ne; i++)
@@ -542,8 +604,11 @@ RM_RT_Frame(const refdef_t *fd)
 
 	n = rm_rt_instances(ents, ne, 1, gun, gl_lefthand->value, inst, RM_RT_MAX_INSTANCES, &excl);
 
-	/* RT3's shadows: the lights each alias instance carries, which its shadow rays pass (rm_rts_carried) */
-	if (RM_RTS_Wanted())
+	/*
+	 * RT3's shadows: the lights each alias instance carries, which its shadow rays pass (rm_rts_carried);
+	 * and RT-primary's dynamic lights, whose rays pass them too (TASK188 slice 3b)
+	 */
+	if (RM_RTS_Wanted() || RM_RTDir_Wanted())
 	{
 		nlights = RM_RT_Lights(fd, lights);
 	}
@@ -564,8 +629,8 @@ RM_RT_Frame(const refdef_t *fd)
 	fs.excl = excl;
 	fs.alias_ms = fs.ias_ms = -1;
 
-	/* the frame's scene kept for the ray queries of RT3's shadows, RT5's AO and RT6's reflections */
-	if (!rmb_rt_frame(inst, n, lerps, nl, RM_RTS_Wanted() || RM_RTAO_Wanted() || RM_RTW_Wanted(), &fs))
+	/* the frame's scene kept for the ray queries of RT3's shadows, RT4's sun, RT5's AO and RT6's reflections */
+	if (!rmb_rt_frame(inst, n, lerps, nl, rm_rtfx_wanted(), &fs))
 	{
 		return;
 	}

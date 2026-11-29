@@ -103,7 +103,9 @@ vidref_t VidRules_Renderer(const char *name);
    scaler is the MetalFX scaler's index for the MetalFX items, and for the
    items that need a ray-traced effect on, whether it is: VIDITEM_RTW_HITS
    whether r_rt_water is on (VidRules_WaterOn), the ray-traced AO's items
-   (VIDITEM_AO_*) whether r_rt_ao is on. */
+   (VIDITEM_AO_*) whether r_rt_ao is on, VIDITEM_COLORSPACE whether r_hdr 1
+   is in force (VidRules_HdrInForce), VIDITEM_DENOISER whether the device
+   traces rays (r_rt_available). */
 vidrule_t VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler);
 
 /* the cvar an item sets under this renderer, NULL when it sets none */
@@ -147,5 +149,269 @@ int VidRules_NumAOScales(void);
 float VidRules_AOScaleValue(int index);
 int VidRules_AOScaleIndex(float value);
 int VidRules_AORaysIndex(float value);
+
+/*
+ * The ray-tracing screen (TASK194): its controls, one row each, in the
+ * order the screen shows them. A switch (effect -1) turns a pass on or
+ * off; a slider tunes one and needs the switch at row effect on. flags is
+ * what the menu registers the cvar with: CVAR_ARCHIVE, so a value set
+ * here is saved with the configuration (tests/unit/test_vidrules.c
+ * proves the round trip). def is the renderer's own default.
+ */
+typedef struct
+{
+	const char *cvar;
+	const char *label;
+	const char *def;
+	int flags;
+	int effect;         /* -1 for a switch, else the row of its switch */
+	float min, max, step;   /* a slider's range and step; 0 for a switch */
+	const char *format;     /* a slider's value as printed */
+	const char *const *choices;   /* NULL, or the names of a choice row's steps (a spin control, not a slider) */
+	int part;           /* TASK195: 0 the whole value, 1 or 2 its first or second word, 3 the debug view */
+	int restart;        /* TASK195: 1 when a change shows only after vid_restart */
+} vidrt_control_t;
+
+int VidRules_RTNum(void);
+/* row i, NULL out of range */
+const vidrt_control_t *VidRules_RTControl(int i);
+
+/* The "ray tracing" entry of the video menu: greyed unless the renderer is metal. */
+vidrule_t VidRules_RTEntry(const char *renderer);
+
+/*
+ * Row i of the screen, and its "reset to defaults" for i == -1:
+ * available is whether the device traces rays (r_rt_available, which
+ * ref_metal sets at start), effect_on whether the row's switch is on
+ * (ignored for a switch and the reset). Greyed with the reason when the
+ * renderer is not metal, when the device has no ray tracing, and for a
+ * slider while its effect is off.
+ */
+vidrule_t VidRules_RTItem(int i, const char *renderer, int available, int effect_on);
+
+/*
+ * The presentation item of the video menu (TASK183,
+ * docs/plans/presentation-modes.md): r_presentation, one archived
+ * integer whose values are never renumbered. VidRules_Presentation is the
+ * menu's row: cvar, label, default, flags and the names of the modes
+ * (Stock, Enhanced, Retro, Ray traced), in the order of their values.
+ */
+#define VIDPRES_STOCK 0
+#define VIDPRES_ENHANCED 1
+#define VIDPRES_RETRO 2
+#define VIDPRES_RTPRIMARY 3
+#define VIDPRES_COUNT 4
+
+const vidrt_control_t *VidRules_Presentation(void);
+
+/* r_presentation as the menu's index: a fraction truncated, 0 (stock) for one that is no mode or not finite */
+int VidRules_PresentationIndex(float value);
+
+/*
+ * Whether mode can be chosen, and the reason when not; mode -1 is the
+ * item itself. Every mode is shown; one that does not apply is greyed
+ * with its reason: off Metal "ref_metal only"; Retro and Ray traced
+ * "awaiting review" (the owner has not accepted their frames); Enhanced
+ * and Ray traced "needs ray tracing" where the device has none
+ * (available, r_rt_available 0). An unknown mode is greyed.
+ */
+vidrule_t VidRules_PresentationMode(int mode, const char *renderer, int available);
+
+/*
+ * The ray-tracing screen's switches under the presentation in use (the
+ * plan's section 2.3). VidRules_RTOverridden: whether the mode decides
+ * row i (Enhanced: shadows, sun, ambient occlusion, water), read from the
+ * renderer's own table (src/client/refresh/metal/common/rm_pres_table.h,
+ * TASK237) where the renderer runs the mode.
+ * VidRules_RTEffective: the switch as the renderer runs it, the mode's
+ * value not 0 when the mode decides it, else user (the cvar's value) not
+ * 0. tests/metal/rm_pres_parity_test.c holds both to the renderer's
+ * rm_pres_value. The VIDPRES_ values are the renderer's RM_PRES_ ones.
+ * VidRules_RTRow is
+ * VidRules_RTItem under the mode: a switch the mode decides is greyed
+ * "set by the presentation", a slider is live while its effect is on as
+ * run, effect_user being the cvar of its switch. Mode 0 is VidRules_RTItem.
+ * TASK188: Ray traced (RT-primary), wherever the device traces rays on
+ * Metal, decides the same four switches (shadows, sun and AO off, the
+ * water on); RTRow greys them and the sliders of the three it reads off
+ * "set by the presentation", and leaves the gun shadow and the water's
+ * sliders the user's.
+ */
+int VidRules_RTOverridden(int i, const char *renderer, int available, float presentation);
+/*
+ * Under Retro (TASK197, plan call P8) the mode reads the five switches
+ * (the four effects and the gun shadow) and r_metalfx as off, whatever
+ * the device: RTOverridden is true for the switches, RTEffective gives 0,
+ * RTRow greys the switches and their tuning rows "set by the presentation".
+ * VidRules_TuneOverridden is the same for the tuning screen's rows: the
+ * scaler and the rows of an effect (under modes 0 and 1: never).
+ */
+int VidRules_TuneOverridden(int i, const char *renderer, float presentation);
+
+/* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed "set by the presentation" */
+int VidRules_MetalFXOverridden(const char *renderer, float presentation);
+
+/*
+ * TASK190 slice 3: the r_metalfx the presentation reads in place of the
+ * user's, as ref_metal's overlay does (rm_pres_fx), or -1 when the user's
+ * value stands. Retro reads 0 on Metal, whatever the device. Ray traced,
+ * where it runs (Metal, ray tracing available), reads 0 on a GPU without
+ * the temporal scaler (modemask, VidRules_ModeMask's, lacks
+ * VIDMFX_TEMPORAL), else 2, the temporal scaler, while the view is scaled
+ * down (r_metalfx_scale, scale, not a finite value from 1 up: the menu
+ * counts the default as scaled down); at a scale of 1 or more the user's.
+ * Ray traced also reads 0 while the tuning screen's debug view debugview
+ * (VidRules_DebugView's numbering, 0 for none) is one the mode draws, the
+ * view of an effect it runs (the water's): the renderer draws a
+ * development view unscaled (rm_rtfx_show_asked).
+ * *why, when not NULL, gets the scaler item's reason line for a decided
+ * value, else NULL.
+ */
+int VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, const char **why);
+int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
+vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
+
+/*
+ * The ray-tracing screen's status bar under the presentation mode in use
+ * (r_presentation): the screen shows the user's own values, and under a
+ * mode that decides the switches it says the mode overrides them.
+ */
+const char *VidRules_RTStatus(const char *renderer, int available, float presentation);
+
+/*
+ * The tuning screen (TASK195), reached from the ray-tracing screen: every
+ * r_rt_* setting that changes the look and is not on that screen, the
+ * scaler (r_metalfx, whose mode 3 is the denoised one), the debug view
+ * and the presentation. A row with part 1 or 2 is one word of a pair
+ * (r_rt_sun_angles: pitch, yaw) as a choice of min to max by step; part 3
+ * is the debug view, one *_show cvar at 1 at a time (VidRules_DebugView);
+ * a row with restart applies only after vid_restart. A choice row's step
+ * i is the value min + i * step. Every row is always shown:
+ * VidRules_TuneItem greys it with its reason (effect_on as for
+ * VidRules_RTItem). VidRules_TuneRestart is the "apply (restart)" action:
+ * live only after a row with restart changed.
+ */
+#define VIDTUNE_PART_DEBUG 3
+
+/*
+ * TASK59 slice 2b: the effect of the r_rt_temporal row (accumulate), which
+ * acts on four effects, not one: it is on while any of shadows, sun,
+ * ambient occlusion and water (the first VIDTUNE_ACCUM_ROWS rows of
+ * rt_controls) runs, and greyed with its reason while none does.
+ */
+#define VIDTUNE_EFFECT_ACCUM -2
+#define VIDTUNE_ACCUM_ROWS 4
+
+/*
+ * The most rows the tuning screen holds (videomenu.c sizes its arrays by
+ * it): vidrules.c asserts at compile time that rt_tune fits, so a row past
+ * it fails the build instead of being left off the screen.
+ */
+#define VIDTUNE_MAX_ROWS 12
+
+int VidRules_TuneNum(void);
+const vidrt_control_t *VidRules_TuneControl(int i);
+vidrule_t VidRules_TuneItem(int i, const char *renderer, int available, int effect_on);
+vidrule_t VidRules_TuneRestart(const char *renderer, int changed);
+/* the cvar of debug view v (1 to VidRules_NumDebugViews() - 1), NULL for 0 (none) or out of range */
+int VidRules_NumDebugViews(void);
+const char *VidRules_DebugView(int v);
+
+/*
+ * The tuning cvars a preset holds and the A/B toggle swaps (TASK195):
+ * every row of the ray-tracing screen and every tuning row that is not
+ * the debug view or a restart, each cvar once, with its default.
+ */
+int VidRules_PresetNum(void);
+const char *VidRules_PresetCvar(int i, const char **def);
+/* 1 when name is one of them */
+int VidRules_IsPresetCvar(const char *name);
+
+/*
+ * A preset's name (rt_preset): NULL when it may name a file, else why
+ * not. Refused: empty, longer than VIDPRESET_MAXNAME, "..", '/', '\', a
+ * leading '.', and any character outside [A-Za-z0-9_-].
+ */
+#define VIDPRESET_MAXNAME 32
+const char *VidRules_PresetNameError(const char *name);
+
+/*
+ * rtpreset.c's commands (TASK195): rt_preset save|load|ab|list and rt_ab.
+ * Save and the loads check the name themselves (VidRules_PresetNameError)
+ * and return 0 when refused or when the file cannot be written or read.
+ * Load writes the tuning cvars and nothing else; LoadAB and AB write none
+ * of them, only r_rt_ab, the B side the renderer overlays. RTPreset_Side
+ * is the side showing: "A: your settings", "B: stock" or "B: preset <name>".
+ */
+/*
+ * The HDR items (TASK196, HD5; docs/plans/hdr-output.md, sections 3 and
+ * 4): "HDR" (r_hdr) and "HDR peak" (r_hdr_peak), on the renderer's page
+ * of the video menu after the colour space, and on the tuning screen,
+ * whose presets and A/B hold them. Always shown; VidRules_Hdr greys an
+ * item with its reason, in this order: another renderer ("HDR is a Metal
+ * renderer feature"), Apple TV ("not built for Apple TV yet"), visionOS
+ * ("no headroom reading on visionOS"), Retro ("Retro is a 16-bit SDR
+ * look"), no headroom reading ("the display's headroom is unavailable"),
+ * a potential headroom of 1.0 or less ("this display reports no extended
+ * range"), and for the peak, r_hdr not 1 ("HDR is off"). headroom is
+ * r_hdr_headroom, the display's potential headroom as ref_metal reads it,
+ * below 0 or not finite for no reading; hdr is r_hdr, presentation
+ * r_presentation. The console still takes either cvar where the item is
+ * greyed (plan section 3).
+ */
+typedef enum
+{
+	VIDHDR_MAC,
+	VIDHDR_IOS,       /* iPhone and iPad */
+	VIDHDR_TVOS,
+	VIDHDR_VISIONOS
+} vidhdrplat_t;
+
+#define VIDHDR_ITEM_ON 0
+#define VIDHDR_ITEM_PEAK 1
+#define VIDHDR_PEAK_MIN 1.0f
+#define VIDHDR_PEAK_MAX 16.0f
+#define VIDHDR_PEAK_STEP 0.5f
+
+vidrule_t VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom,
+	float presentation, float hdr);
+/* VIDHDR_ITEM_ON for "r_hdr", VIDHDR_ITEM_PEAK for "r_hdr_peak", -1 for any other name */
+int VidRules_HdrItem(const char *cvar);
+/* whether r_hdr 1 is in force as the renderer runs it: hdr exactly 1 and the presentation not Retro;
+   VIDITEM_COLORSPACE takes it as its scaler argument and is greyed "set by HDR" when it is */
+int VidRules_HdrInForce(float hdr, float presentation);
+
+void RTPreset_Init(void);
+int RTPreset_Save(const char *name);
+int RTPreset_Load(const char *name);
+int RTPreset_LoadAB(const char *name);
+void RTPreset_AB(void);
+const char *RTPreset_Side(void);
+void RTPreset_SetDir(const char *dir);   /* the tests: NULL is <writedir> */
+
+/*
+ * The settings optimizer's entry points (TASK203). PublishSet makes the
+ * given set (n cvars, each a preset row, with values a preset may hold)
+ * the B side, labelled as the preset label, every other row at its value
+ * now, and shows B; it writes no tuning cvar, only r_rt_ab. SaveSet saves
+ * the tuning cvars with the given set over them as preset name, through
+ * the checks of RTPreset_Save, and writes no cvar: 1 saved, 2 saved over
+ * a preset of that name, 0 refused. A refusal leaves everything as it
+ * was. GetState and SetState keep and put back the B side and A/B state.
+ */
+#define RTPRESET_MAXROWS 32
+#define RTPRESET_MAXVALUE 64
+typedef struct
+{
+	int side;
+	char bname[VIDPRESET_MAXNAME + 1];
+	char bvals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
+} rtpreset_state_t;
+
+int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
+int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
+void RTPreset_GetState(rtpreset_state_t *st);
+void RTPreset_SetState(const rtpreset_state_t *st);
 
 #endif

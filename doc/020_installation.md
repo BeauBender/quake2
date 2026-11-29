@@ -1,13 +1,10 @@
 # Installation
 
 This guide shows how to install Portmanbeau Quake II from scratch, for
-several platforms and for both the full and the demo version. Only Apple
-platforms are built and tested by this fork.
-
-Only Apple platforms are built and tested by this fork. The instructions for
-Windows, Linux and the BSDs below are kept as they were and those platforms
-are unmaintained: nothing tests them or runs them. Linux, BSD and Windows are
-compiled nowhere in CI; CodeQL analyses the code as built on macOS.
+both the full and the demo version. Only Apple platforms are built and
+tested by this fork: macOS, iOS, iPadOS, tvOS and visionOS. It publishes no
+binary packages, so the game is built from source (see below). The game
+data is the same on every platform.
 
 
 ## The Full Version
@@ -33,12 +30,11 @@ The easiest way to install Portmanbeau Quake II is to start with the patch.
 Please note that the patch is **required** for all full versions of the
 game. Without the patch the game will not work correctly!
 
-1. Download the patch from our mirror or somewhere else. The MD5
-   checksum is `490557d4a90ff346a175d865a2bade87`:
-   https://deponie.yamagi.org/quake2/idstuff/q2-3.20-x86-full-ctf.exe
+1. Download the patch `q2-3.20-x86-full-ctf.exe` from a source you
+   trust. Check its MD5 checksum against
+   `490557d4a90ff346a175d865a2bade87`.
 2. Extract the patch into an empty directory. The patch comes as a
-   self-extracting ZIP file. On Windows it can be extracted by double
-   clicking on it, on other systems an archiver or the *unzip* command
+   self-extracting ZIP file. On a Mac an archiver or the *unzip* command
    can be used.
 
 Now remove the following files from the extracted patch. They're the
@@ -113,27 +109,14 @@ may be supported in the future.
 	* *rogue/music* for Ground Zero.
 
 
-#### Using a Shell Script
-
-An easy way to extract the music on unixoid platforms (BSD, Linux and
-MacOS) is to use *stuff/cdripper.sh*, a simple shellscript. It needs
-*cdparanoia* and *oggenc* (from the *vorbis-tools* package) installed.
-Use the package manager (apt, dnf, homebrew, pacman, pkg, ...) to
-install them.  Just execute the script and copy the resulting *music/*
-directory to:
-  * *baseq2/* for Quake II.
-  * *xatrix/* for The Reckoning.
-  * *rogue/* for Ground Zero.
-
-
 #### The GOG.com Release
 
 The Quake II distributed by GOG.com contains the soundtrack, it just
 needs to be copied into the game data directory. The target directory is
 just *music/*, next to *baseq2/*. **Not** inside *baseq2/*.
 
-Unixoid systems are case sensitive. On them the files should be named
-*TrackXX.ogg* with a capital T. Otherwise the game won't find them.
+On a case sensitive volume, and on an iPhone or iPad, the files should be
+named *TrackXX.ogg* with a capital T. Otherwise the game won't find them.
 
 
 ### Alternate Startup Configuration
@@ -160,12 +143,11 @@ reading the comment section at the top (lines starting with "//").
 
 #### Download And Setup
 
-1. Download the .ent files from the yquake2 repositories on GitHub.
-   * **baseq2**: yquake2/yquake2/stuff/mapfixes/baseq2/
-   * **juggernaut**: yquake2/yquake2/stuff/mapfixes/juggernaut/
-   * **xatrix**: yquake2/xatrix/stuff/mapfixes/
-   * **rogue**: yquake2/rogue/stuff/mapfixes/
-   * **zaero**: yquake2/zaero/stuff/mapfixes/
+1. Take the .ent files from this repository's `stuff/mapfixes/`.
+   * **baseq2**: `stuff/mapfixes/baseq2/`
+   * **juggernaut**: `stuff/mapfixes/juggernaut/`
+   * The map fixes for the addons (**xatrix**, **rogue**) and for
+     **zaero** are kept in upstream's addon repositories, not here.
 2. Once you have the .ent files you want, put them in the respective
    *maps/* sub-folder. So *xatrix* .ent files should go into your local
    *xatrix/maps/* folder (create this folder if it does not exist).
@@ -184,14 +166,13 @@ repository at <https://github.com/BeauBender/quake2> is its home only.
 ### Monster Footstep Sounds
 
 Portmanbeau Quake II has optional support for monster footstep sounds. These
-require some custom audio files. Download the footsteps archive from
-https://deponie.yamagi.org/quake2/assets/footsteps.pkz and extract it.
-Copy the extracted sound directories into the *baseq2/* directory as
-loose files, or repack them as a `.pak` archive and copy that instead.
+require some custom audio files. Obtain the footsteps archive
+`footsteps.pkz` (upstream Yamagi Quake II hosts it; this repository does
+not) and extract it. Copy the extracted sound directories into the
+*baseq2/* directory as loose files, or repack them as a `.pak` archive
+and copy that instead.
 This fork does not load `.pkz`, `.pk3` or other ZIP based archives;
 only `.pak` archives and loose files are read.
-
-The footstep sounds are included with the Yamagi Quake II Windows release.
 
 
 ## The Demo Version
@@ -203,12 +184,10 @@ no soundtrack.
 
 ### Game Data Setup
 
-1. Download the demo from our mirror or somewhere else. Its MD5
-   checksum is `4d1cd4618e80a38db59304132ea0856c`:
-   https://deponie.yamagi.org/quake2/idstuff/q2-314-demo-x86.exe
+1. Download the demo `q2-314-demo-x86.exe` from a source you trust.
+   Check its MD5 checksum against `4d1cd4618e80a38db59304132ea0856c`.
 2. Extract the downloaded file. It's a self-extract ZIP archive.
-   On Windows it can be extracted by double clicking on it, on
-   other system an archiver or the *unzip* command can be used.
+   An archiver or the *unzip* command can be used.
 3. Create a new directory and a subdirectory *baseq2/* in it.
 4. Copy the *pak0.pak* and the *players/* subdirectory from the
    extracted archive into the newly created *baseq2/* subdirectory.
@@ -220,109 +199,63 @@ The MD5 checksums of the pakfiles are:
 * *baseq2/pak0.pak*: `27d77240466ec4f3253256832b54db8a`
 
 
-## Download and Extract the Executables
+## Executables
 
-How the Portmanbeau Quake II executables are installed depends on the
-platform:
+This fork publishes no binary packages. Compile it from source, see
+below. The build writes everything to the *release/* directory (*debug/*
+with `DEBUG=1`); the executable finds its renderer libraries and its
+game library next to itself, in the same directory, so copy everything from
+*release/* into one directory, for example the game data directory created
+above.
 
-- This fork publishes no binary packages. Compile it from source, see
-  below.
-- Most Linux distributions and BSD systems provide Yamagi Quake II
-  packages, which are not this fork. Theses packages may be outdated.
+**Please note:** The addons need their own game library, *game.dylib* in
+their own subdirectory (*xatrix/*, *rogue/*, *ctf/*). If you want to compile
+from source, have a look at the README files supplied with the addons.
 
-**Please note:** The addons needs their own game library. The libraries
-are included with the Yamagi Quake II Windows release. Linux distributions
-often package them in a distinced package. If you want to compile from
-source, have a look at the README files supplied with the addons.
+The game data is searched for, in this order, in:
 
-
-### Windows
-
-1. Get a Windows build of Portmanbeau Quake II. This fork publishes no
-   binary releases yet; build it from source (see below).
-2. Extract it into the gamedata directory created above. *quake2.exe*
-   must be placed next to the *baseq2/* subdirectory.
-
-On Windows the Portmanbeau Quake II installation is fully portable, the
-installation directory can be moved the installation directory wherever
-and whenever it's necessary. To update Portmanbeau Quake II just overwrite
-the old files with the new ones.
-
-There're two executables:
-
-* *yquake2.exe*: This is main executable and should be preferred.
-* *quake.exe*: This is just a wrapper to stay compatible with existing
-  setups. For technical reasons *quake.exe* may not start in foreground,
-  but in background!
-
-If Windows Defender is activated, that's the default on Windows 8 and
-Windows 10, it may complain that Portmanbeau Quake II is untrusted and should
-not be started. That's because Yamagi Quake II ships unsigned binaries, and so would any
-build of this fork. You can
-force Windows to start it anyways.
-
-
-### Binary Package from Linux distributions or BSD systems
-
-Most Linux distributions and BSD systems provide Yamagi Quake II
-packages, which are not this fork. Please refer to the documentation of the distribution or
-system. The gamedata is searched at:
-
-- A global directory specified by the package.
+- The user's home directory (see the [Index File](010_index.md)); not with
+  `-portable`.
 - The same directory as the quake2 executable.
 - A directory given with the *-datadir /path/to/quake2_installation/*
   commandline argument.
-- In *$HOME/.yq2*
+- A systemwide directory, if the build set one (`WITH_SYSTEMWIDE`, see the
+  [Packaging Guide](070_packaging.md)).
 
-If you're a package maintainer, please look at our packaging guide at
-the [Packaging Guide](070_packaging.md).
+Mods given with the `game` cvar are searched before *baseq2/*.
 
 
 ## Compiling from source
 
-To compile Portmanbeau Quake II from source the following dependencies
-(including development headers) are needed:
-
-* A GCC compatible compiler like *gcc*, *clang* or *MinGW-w64*.
-* A LibGL implementation with system headers.
-* SDL 3.0. On MacOS it is not needed: SDL 3 is built from the source
-  in *third_party/SDL3/* as part of the client build.
-
-
-### Prerequisites on Unixoid Platforms
-
-The build dependencies can be installed with:
-
-* On Arch Linux based distributions: `pacman -S base-devel mesa
-  sdl3`
-* On Debian based distributions: `apt install build-essential
-  libgl1-mesa-dev libsdl3-dev`
-* On FreeBSD: `pkg install gmake libGL sdl3`
-* On NetBSD: `pkgin install gmake sdl3`
-* On OpenBSD: `pkg_add gmake sdl3`
-* On Solaris/Illumos: `pkg install sdl3`
-* On Haiku: `pkgman libsdl3_devel`
-* On MacOS only the Xcode command line tools are needed (they provide
-  *clang* and *make*). SDL 3 is built from the copy in
-  *third_party/SDL3/*, so neither Homebrew nor a system SDL is used.
-
-Other distributions or platforms often have package named similar to the
-Debian or FreeBSD packages.
-
-
-### Compiling with GCC, Clang or MinGW
+The build is GNU Make with the toolchain that comes with Xcode (or the Xcode
+command line tools): *clang* and *make*. Nothing else is needed: no
+package manager and no *pkgconf*. SDL 3 is built from the source in
+*third_party/SDL3/* as part of the client build and linked statically; see
+*docs/DEPENDENCIES.md* for what the build links. The Metal shaders of
+`ref_metal` are compiled with `xcrun metal`, a separate Xcode component;
+`METAL_SHADERS=no` skips that step.
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
-into the *quake2/* source directory and type *make* (Linux, MacOS, Haiku and Windows)
-or *gmake* (FreeBSD, NetBSD, OpenBSD). Note on Solaris systems, *make*
- or *gmake* can be used, the latter provides in addition parallel build.
-After the build finished, copy everything from the *release/* directory
-to the Portmanbeau Quake II installation directory.
+into the *quake2/* source directory and type *make*. This builds the client,
+the dedicated server, the game library and the *ref_gl1*, *ref_gl3* and
+*ref_soft* renderers into *release/*. The Metal renderer is not part of
+that: `make ref_metal` builds *release/ref_metal.dylib* and
+*release/ref_metal.metallib*, and the `vid_renderer` cvar selects it
+(`vid_renderer metal`). A subset can be built by naming the targets, for
+example `make client game ref_soft`; `make config` prints what the build
+resolved. Run it against your game data with:
+
+```
+release/quake2 +set basedir /path/to/quake2 -portable
+```
+
+`-portable` keeps the configuration and the savegames next to the binary
+instead of in the user's home directory.
 
 For the addons download or clone their source, change into the source
-directory and type *make* (Linux, MacOS, Windows) or *gmake* (FreeBSD,
-NetBSD, OpenBSD). After the compilation finishes the *release/game.so*
-is copied to the corresponding directory in the Quake II installation.
+directory and type *make*. After the compilation finishes the
+*release/game.dylib* is copied to the corresponding directory in the
+Quake II installation.
 
 
 ### Compiling one executable with the modules linked in (MacOS)
@@ -394,7 +327,25 @@ Metal device reports no Apple GPU family; in the simulator only,
 `ref_metal` does not check its apple5 floor and logs a line that says
 so, while a device build still refuses a GPU below it.
 `scripts/ios-sim.sh selftest` checks the smoke's own rules (bounded
-`simctl` calls, the device lists) against a fake `xcrun`.
+`simctl` calls, the device lists, the launcher line) against a fake `xcrun`.
+
+Before it deletes its device, every run of `ios-sim.sh` (`smoke` and
+`run`) prints one line about the device's launcher process, SpringBoard
+(the home screen), read from the device's own launchd and from nothing on
+the host: `launcher: no crash` (the launcher kept its process and its last
+exit status since the device booted), `launcher: 1 crash(es): ...` (it
+exited meanwhile, with the process, the old and new pid, the last exit
+status, -11 being a SIGSEGV, and the time it was seen), `launcher: 1
+crash(es) before the run: <label>, pid <n>, last exit status <s>, seen at
+<time>` (the first read already showed a last exit status other than 0,
+so it crashed during the boot), or `launcher: unknown (...)` (the device
+did not boot, or could not be asked, or its launcher was not listed or
+not running at the start). A crash fails the run, and so does an
+unknown: it is never a pass. `IOS_SIM_LAUNCHER_CRASH_OK=1` prints the
+line and lets the run pass anyway (the count is 1: launchd keeps the last
+exit only). This tells a run apart from the error dialogs about the
+launcher that the simulator shows after many runs
+(*docs/runbook/TASK180.md*).
 
 `tests/check-ios.sh`, part of the gate, compiles the objects for the
 simulator and checks their platform, exports and AppKit references;
@@ -402,6 +353,72 @@ simulator and checks their platform, exports and AppKit references;
 where there is no iOS simulator SDK. With the device SDK they do the same
 for a device (`IOS_SDK=iphoneos`, below), and they run
 `scripts/ios-device.sh --selftest`.
+
+### Apple TV (simulator)
+
+`make ios IOS_SDK=appletvsimulator` builds the same app for the Apple TV
+simulator (`arm64-apple-tvos17.0-simulator`, Xcode's tvOS platform needed),
+with its own *Info.plist* (*stuff/ios/Info-tvos.plist.in*). It is the
+iPhone build with the touch overlay, the on-screen keyboard and the
+iPhone's window hints left out. Where the game data lives on a device is
+not decided yet (*docs/runbook/TASK23.md*).
+
+To play, pair a controller (an MFi, Xbox or PlayStation one) with the
+Apple TV. Shown in the simulator, with a test build's virtual controller:
+the left stick moves, the right stick turns and the menu button (options,
+start) opens and closes the game menu; the Siri Remote drives the menus
+(below). A fresh start also binds the rest of the controller from the
+default table, which is unit-tested: the right trigger to attack, A
+(cross) to jump, B (circle) to crouch, Y (triangle) and the right
+shoulder to the next weapon, the left shoulder to the previous one, X
+(square) to use the selected item and the view button to the inventory.
+In the simulator, with the test build's controller, each of those but X
+is shown firing (*docs/runbook/TASK23.md*). A binding that is already
+there, and every binding once a `config.cfg` exists, is kept. In the
+menus the d-pad or the left stick moves, A selects and B goes back. On
+the key and controller binding screens select waits for the new key, as
+on every platform: in the tvOS simulator the walk of the menus enters
+bind mode on every binding item, a controller button binds it, and back
+(Escape) leaves it without binding anything.
+
+The tvOS simulator adds a controller of its own, named `Gamepad`, about
+a second after the start. The engine opens it only when no other
+controller is connected, and turns to a controller connected later. The match
+is the name `Gamepad` (SDL gives every unidentified controller on tvOS 14 and
+later the same vendor and product), so a real third-party pad that reports
+that name would also be passed over while another gamepad is connected. A real
+Apple TV is not verified.
+
+The Siri Remote drives the menus as keys: a click on the up, down, left
+or right edge of its touch surface (the ring on the second generation)
+moves, a click in the middle selects, and the Back (Menu) button goes
+back, or opens the game menu during play. Every menu screen works with
+those six; the address book (typing a server address) is greyed with its
+reason, since tvOS has no keyboard to type it with, and a server found
+on the local network is still joined from the list.
+`IOS_SIM_SDK=appletvsimulator scripts/ios-sim.sh run --out DIR --data DATA`
+runs it on an Apple TV simulator device (DIR outside the checkout, as for
+the smoke); `tests/check-tvos.sh` builds its objects in the gate. The
+launcher line (above) is about PineBoard there, the Apple TV's launcher:
+`launcher: no crash`, a crash or `unknown`, with the same effect on the
+run.
+
+### Apple Vision Pro (simulator)
+
+`make ios IOS_SDK=xrsimulator` builds the same app for the Apple Vision Pro
+simulator (`arm64-apple-xros1.0-simulator`, Xcode's visionOS platform
+needed), with its own *Info.plist* (*stuff/ios/Info-visionos.plist.in*,
+the Apple Vision device family). It runs in a window, on `ref_metal`
+(visionOS has no OpenGL), and is the iPhone build with the touch overlay,
+the on-screen keyboard and the iPhone's window hints left out. Controller
+and look-and-pinch input, resizing and where the game data lives are not
+done yet (*docs/runbook/TASK175.md*).
+`IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --out DIR --data DATA`
+runs it on an Apple Vision Pro simulator device (DIR outside the
+checkout, as for the smoke); `tests/check-visionos.sh` builds its objects
+in the gate. The launcher line (above) is about SurfBoard there, the
+visionOS launcher: `launcher: no crash`, a crash or
+`unknown`, with the same effect on the run.
 
 ### Running on an iPhone or iPad
 
@@ -500,10 +517,15 @@ with no data at all, `--launch "ARGS"` (repeatable) is one start of the
 app with engine arguments, and `--shot SECONDS` takes a simulator
 screenshot and ends the app. Without either data option the synthetic
 data of the smoke is used. The words of a `--launch` argument are split at
-spaces and never expanded as file patterns. A start that ended on its own
-must show the engine's quit line in its own log (*engine.N.log*), or, for
-a start with no game data, the missing-data text, which is where that start
-ends; without either the app was killed or crashed and the run fails. A
+spaces and never expanded as file patterns. The engine's log is removed
+before each start, so each start is judged by its own. A start that ended
+on its own must show the engine's quit line, as a whole line, in its own
+log (*engine.N.log*), or, for a start with no game data, the whole
+missing-data text as a line there and, in the app's output
+(*console.N.log*), that text followed by the engine's last line on quitting
+as the last line of the engine's output there, which is where that start
+ends;
+without either the app was killed or crashed and the run fails. A
 start that `--shot` ended needs none, and an app that ended before the shot
 is reported. Without `--shot`, closing the app from the app switcher is
 reported as killed.

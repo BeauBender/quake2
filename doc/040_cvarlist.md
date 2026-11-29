@@ -52,13 +52,49 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   slightly inaccurate, bullets and the like have a little drift. When
   set to `1` they hit exactly were the crosshair is.
   
+* **coop**: Set to `1` to start a cooperative game on the next map
+  load. Latched, and advertised in the server info.
+
+* **crosshair**: The crosshair shape drawn at the center of the screen.
+  `0` (the default) draws none, `1` to `3` pick `ch1` to `ch3`, and a
+  higher value is clamped to `3`. Archived.
+
+* **dedicated**: Set to `1` by the dedicated server (`q2ded`), which has
+  no client, and by the client binary started with `+set dedicated 1`,
+  which then returns early from its client initialisation. Cannot be
+  changed at runtime.
+
+* **deathmatch**: Set to `1` to start a deathmatch game on the next map
+  load. Latched, and advertised in the server info.
+
+* **game**: The game (mod) directory to load, for example `rogue`. The
+  empty string (the default) is `baseq2`. It must be a single directory
+  name: a value with a path separator (`/` or `\`), `:`, `..`, a control
+  byte, or 64 or more characters is refused with a message and the old
+  value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
+  Latched, and advertised in the server info.
+
+* **maxclients**: The number of player slots of the server. `1` (the
+  default of the engine) is a single-player game. Latched, and advertised
+  in the server info.
+
+* **name**: The player name, sent to servers. Default `unnamed`. Archived.
+
+* **paused**: Set to `1` to pause the game in a single-player game,
+  `0` to resume.
+
+* **rate**: The network bandwidth in bytes per second that the client
+  asks the server to use. Default `8000`. Archived and sent to servers.
+
+* **sensitivity**: The mouse sensitivity. Default `3`. Archived.
+
 * **busywait**: By default this is set to `1`, causing Quake II to spin
   in a very tight loop until it's time to process the next frame. This
   is a very accurate way to determine the internal timing, but comes with
   a relatively high CPU usage. If set to `0` Quake II lays itself to
   sleep and tells the operating system to send a wakeup signal when it's
   time for the next frame. The latter is more CPU friendly but can be
-  rather inaccurate, especially on Windows. Use with care.
+  rather inaccurate. Use with care.
 
 * **sv_optimize_sp_loadtime** / **sv_optimize_mp_loadtime**: These cvars
   enable/disable optimizations that speed up level load times (or more
@@ -175,9 +211,19 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **cl_nodownload_list**: Whitespace separated list of substrings, files
   having one these strings in their name are never downloaded. Empty by
   default. Note that some substrings are always forbidden, for security
-  reasons these cannot be overridden: '.dll', '.dylib' and '.so' to
-  prevent downloading of libraries which could be injected into the
-  Portmanbeau Quake II process. '..' or ':' inside filenames and '/' or '.'
+  reasons these cannot be overridden: '.dll', '.dylib', '.lib', '.so' and
+  '.a' to prevent downloading of libraries which could be injected into
+  the Portmanbeau Quake II process. A name ending in '.cfg' is refused too
+  (any case), so that a downloaded script is never run as commands by
+  `exec`, at the next start or on every `game` change as `config.cfg` or
+  `autoexec.cfg`. A name ending in '.pak' is refused as well: the
+  filesystem mounts such a container ahead of the loose files of its
+  directory, so a `config.cfg` or `autoexec.cfg` inside it would be run
+  the same way. A name with no '/' (a file at the top of a game
+  directory) is refused as well: the filesystem mounts containers only
+  from there, and a case-folding volume resolves more than one spelling
+  to the same file (the KELVIN SIGN for the 'k' in 'pak0.pak'), which the
+  extension rules cannot see. '..' or ':' inside filenames and '/' or '.'
   at the beginning of filenames to prevent downloading files into
   arbitrary directories.
 
@@ -212,8 +258,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   both `coop` and `deathmatch` are forced to `0` and `maxclients` is
   forced to `1`. This can be used to run a dedicated server with an old
   single player mod, where the source code isn't available, inside a
-  Windows 98 or XP VM and connect over network from a non Windows
-  system.
+  virtual machine running an old operating system and connect over
+  network from another system.
 
 * **coop_pickup_weapons**: In coop a weapon can be picked up only once.
   For example, if the player already has the shotgun they cannot pickup
@@ -270,20 +316,20 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   By default this is set to `0`, this keeps the original machine gun 
   recoil in single player. When set to `1` the recoil is disabled in
   single player, the same way as in multiplayer.  
-  This cvar only works if the game.dll implements this behaviour.
+  This cvar only works if the game library implements this behaviour.
 
 * **g_quick_weap**: If set to `1`, both *weapprev* and *weapnext*
   commands will "count" how many times they have been called, making
   possible to skip weapons by quickly tapping one of these keys.
-  By default this cvar is set to `1`, and will only work if the
-  game.dll implements this behaviour.
+  By default this cvar is set to `1`, and will only work if
+  the game library implements this behaviour.
 
 * **g_swap_speed**: Sets the speed of the "changing weapon" animation.
   Default is `1`. If set to `2`, it will be double the speed, `3` is
   the triple... up until the max of `8`, since there are at least 2
   frames of animation that will be played compulsorily, on every weapon.
   Cheat-protected, has to be a positive integer. As with the last one,
-  will only work if the game.dll implements this behaviour.
+  will only work if the game library implements this behaviour.
 
 * **g_disruptor (Ground Zero only)**: This boolean cvar controls the
   availability of the Disruptor weapon to players. The Disruptor is
@@ -301,6 +347,15 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   `nextserver` list. By default this is set to the empty string.
 
 * **nextserver**: Used for looping the introduction demos.
+
+* **adr0**, **adr1**, **adr2**, **adr3**, **adr4**, **adr5**, **adr6**,
+  **adr7**, **adr8**: The nine entries of the server
+  address book in the multiplayer menu. Archived; the empty string
+  when an entry is unused.
+
+* **gl_drawflat**, **gl_saturatelighting**: Names in the client's
+  table of cheat-protected cvars that no renderer reads here. In
+  multiplayer the client creates them with the value `0`.
 
 
 ## Audio
@@ -405,6 +460,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 * **horplus**: If set to 1 (the default) the horplus algorithm is used
   to calculate an optimal horizontal and vertical field of view,
   independent of the window or screen aspect ratio or resolution.
+  On iPhone and iPad the horizontal field of view is never narrower
+  than `fov`: a view narrower than 4:3 (a portrait or near-square
+  window, as the inner display of a foldable iPhone gives) keeps the
+  whole 4:3 view and shows more above and below it. At 4:3 and wider
+  it is the same as elsewhere.
 
 * **r_consolescale** / **r_hudscale** / **r_menuscale** and
   **crosshair_scale**: Scale the console, the HUD, the menu and the
@@ -531,8 +591,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   When set to `0` the client leaves the decision if the window should
   be scaled to the underlying compositor. Scaling applied by the
   compositor may introduce blur and sluggishness.  
-  High dpi awareness is supported under Wayland and on Apple platforms
-  (macOS, iOS, iPadOS, tvOS and visionOS). On a Retina display of
+  High dpi awareness is supported on Apple platforms (macOS, iOS,
+  iPadOS, tvOS and visionOS). On a Retina display of
   scaling factor 2 a 640x480 window draws 1280x960 pixels and the
   default 2D scale is 2, so menus, console and HUD keep their size on
   the screen; with `0` it draws 640x480 pixels, which the system
@@ -702,6 +762,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   software renderer has). Set to `0` to disable this, in case you don't
   like the effect or it's too slow on your machine.
 
+* **gl4_intensity**, **gl4_overbrightbits**, **vk_intensity**,
+  **vk_overbrightbits**: The colour intensity and overbright bits of
+  the OpenGL 4 and Vulkan renderers of upstream Yamagi Quake II. This
+  fork builds neither renderer, so nothing creates them; the video
+  menu names them for those renderers, with the meaning of
+  `gl3_intensity` and `gl3_overbrightbits`.
+
 
 ## Graphics (Software only)
 
@@ -762,8 +829,22 @@ has) is not drawn.
   line on every 60th scaled view and on each view whose history is
   dropped: the mode, the input and output sizes, the reasons for the drop
   and the GPU time of the scaler's pass (the pass then runs in a command
-  buffer of its own); `2` prints that line on every scaled view. Defaults
-  to `0`.
+  buffer of its own); `2` prints that line on every scaled view. With any
+  value but `0` it also prints, at shutdown, one line on the frames
+  presented a second over a window (see `metal_rate_start`), the frames
+  that found every present slot held with display sync off, and the frames
+  without a drawable (the frames that found every slot held are among
+  these, so the two counts are not added); the OpenGL 1.4 renderer's Metal shim (`gl1-metal`)
+  reads this cvar once, when its context is made, for that line only.
+  Defaults to `0`.
+
+* **metal_rate_start**: The seconds after the first frame ended at which
+  the window of the presented-rate line of `metal_stats` begins, in the
+  Metal renderer and the OpenGL 1.4 renderer's Metal shim. The first
+  frame to end that long after the first frame is the window's first
+  sample and the last frame before shutdown its last. A run shorter than
+  this has no window. Read once, when the renderer starts. Does nothing
+  while `metal_stats` is `0`. Defaults to `1`.
 
 * **metal_lightmap_filter**: How the Metal renderer filters the lightmaps
   of the world. `0` (the default) is the bilinear filter every renderer
@@ -799,7 +880,9 @@ has) is not drawn.
   and `1` are values: any other value is `0`. Other renderers do not have
   it. Saved with the configuration; applies from the next frame. The
   readback of the frame (screenshots, the pins) is taken before the
-  layer's colour space comes into it and does not change.
+  layer's colour space comes into it and does not change. While `r_hdr 1`
+  is in force, which sets the layer's colour space, the video menu's
+  "colour space" item is greyed with "set by HDR".
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
   particle point (`gl1_particle_max_size`, 40 pixels by default). `0`
@@ -832,6 +915,71 @@ The items write their cvars with `apply`, which restarts the renderer, and
 show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
 marked `(n/a)` and skipped.
 
+* **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
+  default) draws as before, in 8 bits, byte for byte. `1` draws the
+  frame into a 16-bit floating-point target and shows it on a layer in
+  extended linear sRGB with extended dynamic range on, so the parts of
+  the picture the 8-bit target clipped above white (the sums of additive
+  effects) are kept; everything at or below white looks as it does at
+  `0`. What is above white is rolled off to the peak in force
+  (`r_hdr_peak`, held to the display's headroom) by a tone map at the
+  end of the 3D view, before the HUD and the console, which stay at SDR
+  white; the hue of a bright pixel is kept. On a display without
+  extended range, or while the renderer has no headroom reading, the
+  peak is `1.0` and the frame is shown clamped at SDR white. The
+  MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
+  the tone map; a scaler the GPU will not make in 16-bit colour is off
+  with one line, and the view is stretched as without one. A live change
+  prints one line: `off`; or, with a headroom above SDR white, `on` with
+  the peak in force, `r_hdr_peak` and the display's headroom; or, without
+  one, `on, shown at SDR` with the reason (no headroom reading, or no
+  extended range) and no peak. Under the *Retro*
+  presentation (`r_presentation 2`) it has no effect (the cvar keeps its
+  value, and the console says so once when it is set). The readback of the
+  frame (screenshots, the pins) is the picture clamped to white, in 8
+  bits. Only `0` and `1` are values: any other value is `0`. When the
+  device cannot build a pipeline of the 16-bit path it says so with one
+  line, the frame that needed it is not shown, and `1` draws as `0`
+  until the next renderer start (`vid_restart`), which tries the 16-bit
+  path again. Other
+  renderers do not have it. Saved with the configuration; applies from
+  the next frame. `metal_hdr_info` prints the layer's state.
+  The video menu has an item for it, "HDR", on the "renderer options..."
+  page after the colour space, and the tuning screen of the ray-tracing
+  screen has the same row; both write the cvar at once (no `apply`), and
+  a preset (`rt_preset`) and the A/B toggle (`rt_ab`) hold it with the
+  other tuning settings. The item is always shown, and greyed with its
+  reason where it does not apply: another renderer ("HDR is a Metal
+  renderer feature"), Apple TV ("not built for Apple TV yet"), visionOS
+  ("no headroom reading on visionOS"), the *Retro* presentation ("Retro
+  is a 16-bit SDR look"), no headroom reading (`r_hdr_headroom` below
+  `0`: "the display's headroom is unavailable") and a display whose
+  headroom is `1` or less ("this display reports no extended range").
+  The console takes `r_hdr 1` where the item is greyed.
+
+* **r_hdr_headroom**: The display's potential headroom as the Metal
+  renderer reads it, a multiple of SDR white, for the video menu's HDR
+  items; `-1` while the renderer has no reading. Set by the renderer
+  each frame its reading differs (the window may move to another
+  display), so a value set here lasts until the next frame; it changes
+  no picture, only which items the menu greys. Not saved.
+
+* **r_hdr_peak**: The peak brightness of `r_hdr 1`, as a multiple of SDR
+  white: `4` (the default) to show highlights up to four times as bright
+  as white. Held to `1` to `16` (a value outside is taken as the bound),
+  and each frame to the display's current headroom, so the peak in force
+  is never above what the display can show; with no headroom (or none
+  read) it is `1`, SDR white. A live change while `r_hdr 1` is in force
+  prints `r_hdr`'s line: the peak in force when the display has headroom
+  above SDR white, else that the frame is shown at SDR and why.
+  The Metal renderer only; no effect while `r_hdr` is `0` or under the
+  *Retro* presentation. Saved with the configuration; applies from the
+  next frame. `metal_hdr_info` prints the peak in force. The video menu's
+  "HDR peak" slider, after "HDR" and on the tuning screen, sets it live
+  from `1` to `16` in steps of `0.5` and shows the display's headroom in
+  the status bar; it is greyed with "HDR is off" while `r_hdr` is not
+  `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
+
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
   `2` is `MTLFXTemporalScaler`, which also takes the depth, how far each
@@ -846,11 +994,23 @@ marked `(n/a)` and skipped.
   drawn without the world, a change of the mode, of `r_metalfx_scale` or
   of the view's rectangle (the screen size, the window's size), and when the
   view moves more than 256 units at once (a teleport or a camera cut,
-  the distance the client itself does not smooth); a change of `fov` and
-  the player-setup menu's model do not drop it. With a scaled view the
+  the distance the client itself does not smooth), and when a ray-traced
+  effect becomes active (its `r_rt_*` switch is on and the effect can run) after a scaled
+  view with none; a
+  change of `fov`, the player-setup menu's model, an effect kept on and
+  an effect turned off do not drop it. `metal_stats` and `r_rt_stats`
+  name these reasons as `first`, `mode`, `size`, `rect`, `cut` and
+  `effect`. With a scaled view the
   limit of a smooth particle point (256 pixels) is in the smaller view's
   pixels, so a particle above 256 pixels of the window is drawn smaller
   than without a scaler; this needs `gl1_particle_max_size` above 256.
+  Under `r_hdr 1` the scaler takes and gives 16-bit floating-point
+  colour (the spatial scaler in its HDR mode), and a change of `r_hdr`
+  makes it anew in the new format, without its history; a GPU that will
+  not make it in that format leaves the scaler off with one line.
+  The Retro and Ray traced presentations read it in place of your value
+  without writing it (`r_presentation`): Retro as `0`, Ray traced as `2`
+  while the view is scaled down, `0` on a GPU without the temporal scaler.
   Other renderers do not have it. Saved with the configuration; applies
   from the next frame.
 
@@ -877,14 +1037,133 @@ marked `(n/a)` and skipped.
   each side is rounded up, so the view is never scaled by more than that
   ratio; at `1` the view is drawn at full size and the scaler still runs. A
   negative value or one that is not a finite number counts as `0`. Saved
-  with the configuration; applies from the next frame.
+  with the configuration; applies from the next frame. A preset
+  (`rt_preset`) and the A/B toggle (`rt_ab`) hold it, so the settings
+  optimizer can try a size without writing it; a preset saved before it
+  was held loads with the current value kept.
+
+* **r_presentation**: The Metal renderer's presentation, the look of the
+  whole picture, as one number; the video menu's "presentation" item,
+  whose Apply runs a `vid_restart`. `0` (the default) is *Stock*: the
+  renderer as it is, each `r_rt_*` effect switch doing what it is set to.
+  `1` is *Enhanced*: the stock lighting with the ray-traced effects on,
+  `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` read as `1`
+  while every other setting (`r_rt_ao_scale`, `vid_gamma` and the rest)
+  keeps its own value. A presentation is an overlay: it writes no other
+  cvar, so the configuration keeps your own `r_rt_*` values, and `0`
+  brings them back. `2` is *Retro*, the look of a 16-bit 3dfx
+  Voodoo-class board: after the world and the models, the 3D view is
+  quantized to RGB565 (5, 6 and 5 bits) with a 4 x 4 ordered dither,
+  optionally box-filtered (`r_retro_filter`), through one gamma curve
+  on top of `vid_gamma` (`r_retro_gamma`); the 2D layer stays stock and
+  no fog is drawn. The textures are uploaded as such a board stored
+  them: opaque ones in RGB565, ones with alpha in ARGB4444, both
+  dithered, in the usual 8-bit textures, and no texture is larger than
+  256 x 256 (a larger one is halved until it fits). The textures are
+  sampled with bilinear magnification and the nearest mip level, with no
+  anisotropy, in place of `gl_texturemode` and `r_anisotropic`, which keep
+  their values. In a window taller than 480 lines the frame's 3D layer
+  is drawn as if the window were 480 lines tall, at the window's
+  aspect (a view smaller than the window, at `viewsize` below 100, is
+  drawn at the same fraction of those 480 lines), quantized there, and
+  enlarged to its rectangle with a bilinear blit. Retro reads
+  `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, `r_rt_gunshadow`
+  and `r_metalfx` as `0` (no cvar is written, and the Ray tracing and
+  Tuning screens grey those rows "set by the presentation"), so no
+  ray-traced layer and no MetalFX scaler runs. The player model of the menu is quantized at the window's size. The pictures
+  of the 2D layer are not changed. It needs no ray tracing and runs on
+  every device. `3` is *Ray traced* (RT-primary), on a device that
+  traces rays: the lightmap is off at the visible world surface, and in
+  its place each lightmapped world pixel takes the direct light of the
+  map's own light entities (`r_rt_direct`), one shadow ray a light,
+  scaled by one exposure (`r_rt_direct_exposure`). It reads
+  `r_rt_direct` and `r_rt_water` as `1` and `r_rt_shadows`, `r_rt_sun`
+  and `r_rt_ao` as `0` (the AO pass does not run: the bounce takes its
+  place). Beside the map's lights it adds the sky light
+  (`r_rt_direct_sky`, one ray a pixel that returns the sky's colour where
+  it reaches a sky face) and the sun (one ray a pixel toward
+  `r_rt_sun_angles` or the map's line of `scripts/rt/sun-angles.txt`,
+  at `r_rt_sunscale`) and one bounce of indirect light
+  (`r_rt_direct_bounce`, one ray a pixel that reads the stock lightmap
+  where it lands); the denoiser is later work, so the sky light and the
+  bounce are noisy (one ray a pixel each, no denoiser yet). Ray traced
+  also reads `r_metalfx` as `2`, `MTLFXTemporalScaler`, while the 3D
+  view's internal size (`r_metalfx_scale`, whose value stays yours) is
+  below its own; at the view's own size (a scale of `1`, or the default
+  in a 3D view no taller than the GPU's default rows: a small window, or
+  `viewsize` below `100` shrinking the view to those rows or fewer) the
+  mode runs no scaler of its own and `r_metalfx` is yours. The player
+  model of the menu's player setup, drawn over the world, keeps the
+  world view's value. On a GPU without the
+  temporal scaler it reads `r_metalfx` as `0`, never as the spatial
+  scaler, and says so at start-up and at `vid_restart` (`ref_metal:
+  presentation: ray traced: r_metalfx reads 0 (off): no MetalFX temporal
+  scaler on this device`); while a development view of an effect it
+  runs (`r_rt_direct_show` or `r_rt_water_show`) is asked for it reads
+  `0` too, so the view is drawn unscaled. The video menu's "MetalFX
+  scaler" item and the Tuning screen's "scaler" row are then greyed with
+  the value in use ("set by the presentation: temporal", "off: no
+  temporal scaler on this GPU", or, with the Tuning screen's water debug
+  view chosen, "off: the debug view is drawn unscaled"). The menu does
+  not see the 3D view's height and counts the default scale as below
+  it, so in a small window or at a `viewsize` that shrinks the view to
+  the default rows or fewer it says "temporal" while `r_metalfx` is
+  yours; nor does it see `r_rt_direct_show`, which has no menu row.
+  Models, the sky,
+  water, particles and the 2D layer stay stock. Retro and Ray traced are greyed in
+  the menu "awaiting review" until their look is accepted, and work from
+  the console; the values are never renumbered. Read at start-up and at
+  `vid_restart`, which say which presentation runs in one line
+  (`ref_metal: presentation: stock (r_presentation 0)`); a value the
+  device cannot run, Enhanced or Ray traced without ray tracing or one
+  not in this build, runs stock and says why
+  (`ref_metal: presentation: stock; r_presentation 1 (enhanced) reads 0:
+  no ray tracing on this device`), and the cvar keeps its value. Other
+  renderers ignore it. The video menu and the Ray tracing screen show the
+  cvar's value, so after a console `set` without a `vid_restart` they can
+  differ from the mode that runs until the restart. Saved with the
+  configuration.
+
+* **r_retro_filter**: The output filter of the Metal renderer's *Retro*
+  presentation (`r_presentation 2`), which some boards of that era
+  applied to hide the dither. `0` (the default) shows the dithered
+  16-bit pixels as they are; any other value averages each pixel with
+  its right, lower and lower-right neighbours after the quantize (a 2 x
+  2 box, kept inside the 3D view). Read every frame; has no effect under
+  another presentation or another renderer. Saved with the configuration.
+
+* **r_retro_gamma**: The gamma curve of the Metal renderer's *Retro*
+  presentation (`r_presentation 2`), applied to the 3D view after the
+  quantize and the filter, on top of `vid_gamma`. `0` (the default) is
+  none; `1` raises each channel to the power `1 / 1.15` and `2` to `1 /
+  1.3`, brightening the dark tones. Any other value counts as `0` (a
+  fraction is truncated). Read every frame; has no effect under another
+  presentation or another renderer. Saved with the configuration.
 
 The `r_rt_*` cvars belong to the Metal renderer's ray tracing, which is
-being built: `r_rt_shadows` is its first effect, `r_rt_ao` its second and `r_rt_water` its third; with `r_rt_stats` set, the renderer
+being built: `r_rt_shadows` is its first effect, `r_rt_ao` its second, `r_rt_water` its third and `r_rt_sun` its fourth; with `r_rt_stats` set, the renderer
 builds acceleration structures for the world, the doors and platforms
 and every model the frame lists (not only those in view, since a model
-out of view can still cast into it), which nothing reads. On a GPU without ray
-tracing they do nothing (the renderer says so once). The development
+out of view can still cast into it), which nothing reads. At start-up and
+at each `vid_restart` the renderer decides, from what the GPU reports,
+which ray-tracing path it takes, and says so in one line: the compute path
+(`ref_metal: ray tracing: compute path (apple7, supportsRaytracing)`) from
+the apple6 family on with `supportsRaytracing`; from apple9 on with
+`supportsRaytracingFromRender` as well the render-stage path is available,
+but by default the compute path runs there too, and `r_rt_stage 1` moves
+the shadows' and the ambient occlusion's queries into the lighting resolve
+(below an effect scale of `1`, into a fragment pass at the effect's size)
+(`ref_metal: ray tracing: compute path (apple9, supportsRaytracing;
+render-stage available: r_rt_stage 1 for the shadows and the AO)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
+ray-tracing effects read 0` on the build VM). With none, the effect
+switches `r_rt_ao`, `r_rt_shadows`, `r_rt_sun` and `r_rt_water` read `0`, even when the
+configuration or the command line set them, and one set at the console
+reads `0` again before the next frame is drawn, with one line naming it
+(`ref_metal: r_rt_ao reads 0: no ray tracing on this device (no
+supportsRaytracing)`), so the configuration saves `0`; the picture is the
+one with every effect off. The other `r_rt_*` cvars are settings and keep
+their values; with no ray tracing they do nothing (`r_rt_stats` says so
+once). The development
 switches `r_rt_gbuffer` and `r_rt_motion` and the settings beside them
 choose how a view is drawn, on any Metal GPU, and leave the picture as it
 is.
@@ -904,16 +1183,19 @@ is.
   through. The rays' directions follow a blue-noise pattern that changes
   every frame, so without the accumulation over frames a later version
   adds the darkening is grainy. Needs a GPU with ray tracing and draws the
-  view through the G-buffer (see `r_rt_gbuffer`); with `r_fullbright 1`
-  there is no lightmap and it does nothing. With `0` (the default) nothing
+  view through the G-buffer (see `r_rt_gbuffer`); with `r_fullbright` set
+  (any value but `0`) there is no lightmap and it does nothing. With `0`
+  (the default) nothing
   is traced or allocated and the picture is as without ray tracing. Saved
   with the configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_ao_min**: The least of its lightmap's light a pixel keeps under
   `r_rt_ao`, from `0` to `1`: `0.4` (the default) keeps at least 40 % of
   it, `1` turns the darkening off. A value outside the range counts as
   the nearest end, one that is not a finite number as `0.4`. Saved with
   the configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_ao_range**: How far, in world units, the rays of `r_rt_ao` look
   for surfaces (`128` by default, about the height of two players): a
@@ -921,6 +1203,7 @@ is.
   more the nearer it is. A value below `1` counts as `1`, one above `8192`
   as `8192`, one that is not a finite number as `128`. Saved with the
   configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_ao_rays**: How many rays each traced pixel of `r_rt_ao` sends:
   `2` (the default) or `1`, which costs less and makes the darkening
@@ -940,8 +1223,11 @@ is.
   input. A value is taken as the nearest of the three (`1` for `0.67` and
   above, `0.33` below `0.4`); `0`, a negative value or one that is not a
   finite number counts as `0.5`. In the video menu's renderer options as
-  "AO trace size", greyed on other renderers and while `r_rt_ao` is `0`.
+  "AO trace size" and on the Ray tracing screen as "AO scale", a choice
+  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed on other renderers and while `r_rt_ao` is `0`.
   Saved with the configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
+  `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
 
 * **r_rt_ao_seed**: A development setting of the Metal renderer's
   `r_rt_ao`: with `0` (the default) the rays' blue-noise pattern moves on
@@ -962,6 +1248,224 @@ is.
   counts as `2`, one that is not a finite number as `0`, and a fraction is
   cut to the whole number below it. Cheat-protected: reset to `0` in
   multiplayer. Applies from the next frame.
+
+* **r_rt_ab**: The B side of the ray-tracing tuning harness's A/B
+  toggle, written by the `rt_ab` and `rt_preset ab` commands and not by
+  hand: empty (the default, and at every start) for A, the player's own
+  settings, else a label and the tuning settings of the B side (every
+  default, or a preset). The Metal renderer reads each tuning setting
+  through it, so B shows without any of those settings being written,
+  and prints a line each time it changes. Not saved with the
+  configuration. Other renderers do not have it.
+
+* **r_rt_available**: A status, set by the Metal renderer when it
+  starts: `1` where the device traces rays (its start-up line
+  `ref_metal: ray tracing:` names a path), `0` where it does not. The
+  video menu's Video options > Ray tracing screen reads it to grey every
+  item, with "ray tracing is not available on this device", where it is
+  `0`. The renderer puts the value back every frame, so a value written
+  to it lasts to the next frame only (it is not read only in the sense of
+  the cvar flag). Under other renderers nothing sets it: it keeps its
+  last value, and the menu ignores it because the renderer is checked
+  first. Not saved with the configuration.
+
+* **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
+  effects (TASK113), saved with the configuration, `1` by default. Read
+  as `off` below `1`, `bilateral` from `1` and `MetalFX` from `2`; a
+  value that is not a finite number counts as `0` (the video menu's item
+  reads it the same way). `0` draws the raw traced terms: no temporal
+  accumulation and no bilateral pass. `1` is `r_rt_temporal`'s
+  accumulation and 5 x 5 bilateral denoiser, as before. `2` is the
+  denoised scaler in place of the accumulation, the bilateral pass and
+  the upscale: while a ray-traced effect is on, `r_metalfx` reads `3` and
+  `r_rt_temporal` reads `0`. A mode overlays the values the renderer
+  reads and writes no other cvar, so `r_metalfx` and `r_rt_temporal` keep
+  what was set and return to it when the mode is left. Where the device
+  lacks the denoised scaler, `2` reads as `1` and one line says so. The
+  denoised scaler's own object is not built yet: `r_metalfx 3` runs the
+  temporal scaler until it is (`r_metalfx`), so the `2` of this build
+  differs from `1` by the accumulation being off. With `metal_stats` on,
+  a `metal_stats: denoiser` line names the denoiser that ran.
+
+* **r_rt_direct**: The switch of the Metal renderer's direct light under
+  the *Ray traced* presentation (`r_presentation 3`, TASK188), which reads
+  it as `1`: at each lightmapped world pixel the sum over the map's light
+  entities in range of qrad3's falloff, `(intensity - distance) x N.L`,
+  times the light's colour and lightstyle (and `r_modulate`), each light
+  with one shadow ray through the ray-tracing scene (water and glass let
+  it through, up to four of them), in the lightmap's units, in place of
+  the lightmap. A pixel sums at most 16 lights and traces at most 32
+  shadow rays (below), and a light's
+  intensity is held to `16384`, which already reaches every point of a
+  map. A spotlight lights only inside its cone; one whose target
+  is missing lights nothing, as in qrad3. The world's emissive faces
+  (`SURF_LIGHT`) are area lights in the same sum, each face as qrad3's
+  surface light: `intensity / distance^2` times both cosines, the
+  intensity the texinfo value times the texture's reflectivity (qrad3's,
+  its mean colour doubled when dim; an unread texture lights nothing)
+  times the face's area times `0.4`, out of range where that falls under
+  one lightmap step, at most 2048 faces (the first 2048 in the map's
+  face order when it has more). The 16 a pixel sums are chosen among the
+  visible lights: of the lights and the faces in range together, the 32
+  strongest are traced strongest first, and the first 16 whose shadow ray
+  reaches the pixel are summed, so an occluded light takes no place. A
+  pixel with more than 32 lights in range of which fewer than 16 are seen
+  is past the bound: the weaker lights are not tried, and the sum holds
+  the visible ones among the 32 strongest (of equal strengths the one kept is by position, not by index). The choice is made before the
+  lightstyle (a switched-off light can still take a place) and is the
+  same for the same view. Under every other presentation
+  it does nothing at any value. Forced to `0` on a device without ray
+  tracing. `r_rt_stats 1` prints the map's lines of lights and emissive
+  faces uploaded and of its exposure fit,
+  `r_rt_stats 2` a line a frame (world pixels, lights in range, shadow
+  rays, rays that reached their light, the pixels past the bound, the
+  view's sums of the lightmap and the traced light at every fourth pixel
+  a row and a column, which are information only, and the exposure) and
+  a second line a frame for the sky light and the sun (`ref_metal: rt
+  direct sky:`, their rays and the ones that reached the sky, and the
+  most rays a pixel traces, 67: 32 for the map's lights, 32 for the
+  dynamic lights, one for a light fixture's own light, one sky ray and
+  one sun ray).
+  Default `0`; not saved with the configuration.
+
+* **r_rt_direct_bounce**: The scale of the Metal renderer's one bounce
+  of indirect light under RT-primary (`r_presentation 3`, TASK189):
+  each lightmapped world pixel traces one ray, cosine-weighted about its
+  normal, to the nearest face (passing up to four water or translucent
+  faces, as the shadow rays do). Where it meets a lightmapped world face,
+  the pixel takes that face's stock lightmap at the hit (the one the
+  stock renderer draws it with, its lightstyles applied) times the
+  mean colour of the face's texture, times this value. No second shadow
+  ray is traced: the lightmap already holds the map compiler's light at
+  the hit. A ray that reaches the sky adds nothing (the sky light,
+  `r_rt_direct_sky`, counts that light), and neither does one that meets
+  a model or nothing. It is added after the exposure, in the units of
+  the light the resolve reads, as the sky light is. The pixel's own
+  lightmap is never read. A face the stock renderer has not drawn this
+  frame keeps the lightmap it was last drawn with, so a switched light
+  outside the view can still show in the bounce. The lightmap is read
+  bilinearly, like the water's and the stock default
+  `metal_lightmap_filter 0`; with the bicubic option on it reads slightly
+  differently from the stock draw. `1` (the default); `0`
+  traces no bounce ray; at most `4`; a negative value or one that is not
+  a finite number counts as `0`. The ray's noise moves each frame unless
+  `r_rt_direct_seed` fixes it. Read each frame. Saved with the
+  configuration.
+
+* **r_rt_direct_exposure**: The exposure of the Metal renderer's direct
+  light (`r_rt_direct`). `0` (the default) takes the map's fit, made once
+  a map, on its first frame under RT-primary, and kept while that map
+  stays loaded (switching `r_rt_direct` or the presentation away and back
+  does not fit it again): the sum of the stock lightmap at a sample of the
+  world's luxels (the centres of about 1024 faces and the points half
+  way to their corners, at most 8192, spread over the whole face list
+  when there are more, every lightstyle at full), divided
+  by the sum of the traced light at the same points (the same choice of
+  lights as a pixel's, each shadow ray a line test against the world's
+  solid brushes), held between `0.25` and `16`, so the traced map's mean
+  light is the stock map's (the lightmap enters this ratio only, never a
+  pixel's own light). A luxel enters only when its lightmap, its styles'
+  maps summed as the stock renderer sums them, is neither
+  near black (every channel under `16` of `255`) nor clipped (a channel of
+  the sum at `255` or more), and the faces of light fixtures (`SURF_LIGHT`), translucent
+  faces, sky and water take none, so a dark room lit by a bright fixture
+  does not darken the rest of the map. `1` when no luxel enters or no
+  traced light reaches one, and `1` (with a console line) when the line
+  tests pass 2^26 node visits in the map, so a crafted map cannot stall
+  the frame. Every development view (`r_rt_direct_show`)
+  is drawn at the same exposure. A value above `0` is a fixed exposure,
+  at most `64`. Saved with the configuration.
+
+* **r_rt_direct_models**: Whether the Metal renderer's direct light
+  (`r_rt_direct`, under the Ray traced presentation only) lights the
+  rastered alias models too. `1` (the default): each model pixel takes
+  the terms a world pixel takes at its own point and normal (the map's
+  lights with their shadow rays, the dynamic lights, the sky, the sun and
+  the bounce) under the world's exposure, in place of the stock light
+  point and shading table, through the stock model colour (overbright,
+  the minlight and gamma tables), with the glow pulse and the minlight
+  floor kept. The view weapon is drawn in the same pass, with its own
+  projection and depth range, and lit per pixel at its own point and
+  normal; where it pokes into a wall it is lit just in front of that
+  wall. It casts no shadow: while the models are lit this way it is left
+  out of the ray-traced scene whatever `r_rt_gunshadow` says. Fullbright
+  and translucent models, shells, models seen through the IR goggles and
+  the other depth-hacked models stay stock-lit. `0`: every model and the
+  view weapon stock-lit, as before. While `r_rt_temporal` is above `0`
+  the traced model pixels and the weapon's are accumulated over the
+  frames as the world's light is (see `r_rt_temporal`). With `r_rt_stats 2`
+  the model pass prints a line a frame (`ref_metal: rt models: ...`, see
+  `r_rt_stats`). It does nothing
+  outside the Ray traced presentation or on a device without ray
+  tracing. Saved with the configuration.
+
+* **r_rt_direct_seed**: The noise frame of the Metal renderer's sky
+  light ray and bounce ray under RT-primary (`r_rt_direct_sky`,
+  `r_rt_direct_bounce`), with the rule of
+  `r_rt_ao_seed`: `1` or more fixes the noise at that frame (cut to an
+  integer, at most `65535`), the same on every frame, so recorded frames
+  are repeatable; `0` (the default), a negative value or one that is not
+  a finite number moves it on every frame. Not saved with the
+  configuration.
+
+* **r_rt_direct_show**: A development view of the Metal renderer's
+  direct light, drawn over the 3D view while `r_rt_direct` runs. `0`
+  (the default) the picture; `1` the direct term alone (the light, as on
+  white walls); `2` the shadow visibility, grey from black (no light in
+  range reached) to white (every one reached), dark blue where no light
+  is in range; `3` the direct term with no ray traced (every light in
+  range counts as reached, and a light fixture's own light, which needs a
+  ray to find, is left out), to compare with `1`; `4` the dynamic
+  lights' term alone (the muzzle flashes, explosions and other lights of
+  the frame, each with its shadow ray), on white walls; `5` the sky
+  light's term alone (`r_rt_direct_sky`, with its ray), on white walls;
+  `6` the sun's term alone (with its ray), on white walls; `7` the
+  bounce's term alone (`r_rt_direct_bounce`, with its ray), on white
+  walls. Only the picture (`0`) adds the sky's, the sun's and the
+  bounce's terms to the direct term: views `1` to `4` trace none of their
+  rays, so `1` is the direct term alone and `3` differs from it by its
+  shadows only, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
+  the map's and the dynamic lights' shadow rays, and count them on the
+  `r_rt_stats 2` line, though they show none of that light, and so does
+  view `7`. Every view of the map's lights is at the map's
+  exposure (`r_rt_direct_exposure`); the sky's, the sun's and the
+  bounce's terms are added after it, as RT4's sun is. The `r_rt_stats 2` line's sums under
+  views `3` and `4` are of the term shown. Pixels that are not
+  lightmapped world are black. When `r_rt_temporal` is above `0` the
+  views show the accumulated term, except view `2` (the visibility),
+  which stays the trace's own; changing `r_rt_direct_show` starts the
+  history again. Ray traced (`r_presentation 3`) reads `r_metalfx` as
+  `0` while a view is asked for, so it is drawn unscaled. Not saved with
+  the configuration.
+
+* **r_rt_direct_sky**: The scale of the Metal renderer's sky light under
+  RT-primary (`r_presentation 3`, TASK189): each lightmapped world pixel
+  traces one ray, cosine-weighted about its normal, and where that ray
+  reaches a sky face (passing up to four water or translucent faces, as
+  RT4's sun ray does) the pixel takes the sky's colour, the mean of the
+  sky box's five faces above the horizon, times this value. It is added
+  after the exposure, in the units of the light the resolve reads, so a
+  value of `1` on a sky of mean grey `0.4` lights an open floor as a
+  lightmap of `0.4` would. `1` (the default); `0` traces no sky ray; at
+  most `4`; a negative value or one that is not a finite number counts
+  as `0`. The ray's noise moves each frame unless `r_rt_direct_seed`
+  fixes it. Read each frame. Saved with the configuration.
+
+* **r_rt_flatlight**: A preview and debug setting of the Metal renderer
+  (TASK173): with a level from `0` to `1`, every lightmap sample of the
+  world is replaced by that uniform grey, while every ray-traced term
+  (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`) still runs on it,
+  so a frame shows what the traced terms add without the baked light
+  that masks them. It is a preview, not a presentation: there is no
+  traced bounce light, so the picture looks harsh (the lightmap-free
+  mode is TASK174's). It applies only where the world is drawn through
+  the G-buffer (an `r_rt_*` effect on, or `r_rt_gbuffer 1`); the sun adds
+  its light only where the level is below `r_rt_sunfloor`. `0` (the
+  default) draws the lightmap; a negative value or one that is not a
+  finite number counts as `0`, one above `1` as `1`. Cheat-protected:
+  reset to `0` in multiplayer. Applies from the next frame. It is a setting
+  of the raster path, not a ray-tracing effect, so a device without ray
+  tracing leaves it as set.
 
 * **r_rt_gbuffer**: A development switch of the Metal renderer. When
   set to anything but `0`, a view with the world is drawn through the
@@ -990,18 +1494,55 @@ is.
   view: `1` the texture colour, `2` the surface direction, `3` the
   material number, `4` the motion (red and green are half plus the motion
   in pixels over 16, blue is set where something was drawn), `5` the
-  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. `0`
-  (the default) shows the picture; a value above `6` counts as `6`, a
-  value that is not a finite number counts as `0`, and a fraction is cut
-  to the whole number below it. Cheat-protected: reset to `0` in
-  multiplayer. Applies from the next frame.
+  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. Two
+  more are the image-quality program's (TASK110 slice 3a,
+  `docs/runbook/TASK110.md`). `7`, only with `r_rt_gbuffer` (or an
+  effect that takes the G-buffer), is the region view: each pixel is grey
+  at a fixed level, its region's number times 40, as `3`'s material
+  numbers are: `0` nothing drawn, `40` the world, `80` a model, `120`
+  water (an opaque warped surface, or a translucent one drawn over the
+  picture: water, slime, lava), `160` the sky, `200` anything else drawn
+  over the lit picture (particles, sprites, beams, flash blobs,
+  translucent models and the translucent surfaces that are not warped),
+  `240` the view weapon. The levels come from what the passes wrote (the
+  material number and, for what is drawn over the picture, a mark in the
+  stencil), not from the picture; a model's shadow and the screen blend
+  mark nothing. In this view each translucent surface is drawn on its
+  own. Where forward draws overlap, the last one to pass the depth test
+  sets the level; particles and translucent entities write no depth, so
+  translucent water drawn after a particle in front of it reads `120`,
+  not `200`. `8` is the linear depth: each pixel's distance in front of the eye
+  in sixteenths of a unit, a 24-bit number whose high byte is red, middle
+  byte green and low byte blue (distance = (red x 65536 + green x 256 +
+  blue) / 16), with every channel `255` where nothing was drawn or no
+  distance is known and `255, 255, 254` beyond about a million units; it
+  uses the view's projection, so the view weapon's pixels, drawn with a
+  range of their own, do not give its true distance. The code is made
+  from the 32-bit float depth attachment; its rounding is exact below
+  2^23 sixteenths (524,288 units), beyond any far plane the views use,
+  but the GPU divides with Metal's default fast math, so at a rounding
+  boundary the code can differ by one from the host function. Both are exact only
+  where the view is drawn at the output (`r_metalfx 0`,
+  `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
+  scaling resamples the levels and the bytes. `0` (the default) shows the
+  picture; a value above `8` counts as `8`, a value that is not a finite
+  number counts as `0`, and a fraction is cut to the whole number below
+  it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
+  frame.
 
 * **r_rt_gunshadow**: When set to `1`, the view weapon is part of the
   ray-traced scene, so that later ray-traced effects shade it and let it
   cast shadows; with `0` (the default) it is left out, since from the
   player's eye it would shadow most of the view. It is not part of the
-  scene either way when `hand` is `2` (the weapon is not drawn). Saved
-  with the configuration.
+  scene either way when `hand` is `2` (the weapon is not drawn), nor
+  under the Ray traced presentation while `r_rt_direct_models` lights the
+  models (the weapon is then lit by traced light and casts no shadow). The
+  weapon is left out only on the frames whose models are traced, so not
+  under `r_fullbright`, on a view without the world, or once the direct
+  light or the model pass failed to start, apart from the one frame on
+  which it first fails.
+  Saved with the configuration.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_jitter_x**, **r_rt_jitter_y**: A development setting of the
   Metal renderer: with `r_rt_gbuffer` or `r_rt_motion` on, the 3D view is
@@ -1042,6 +1583,27 @@ is.
   the lightmaps and it does nothing. With `0` (the default) nothing is
   traced or allocated and the picture is as without ray tracing. Saved
   with the configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
+
+* **r_rt_shadows_scale**: The share of the 3D view's width and height
+  that `r_rt_shadows` traces its rays at. `1` (the default) traces every
+  pixel, `0.5` one pixel of each 2 x 2 block, a quarter of the rays, and
+  `0.33` one of each 3 x 3 block. Below `1` each world pixel still works
+  out its own dynamic lights and how much each adds there; only whether a
+  light reaches it comes from the traced pixels next to it on its own
+  surface (the same distance, normal and material) that traced that
+  light, so an edge between two surfaces and the rim of a light's reach
+  stay where they are. A pixel no traced pixel next to it matches takes
+  the nearest in distance, and a light none of them traced is added
+  unshadowed, as with `r_rt_shadows 0`; `r_rt_stats 2` counts the pixels
+  where either happened. It is a share of the size the view is drawn at,
+  so with a MetalFX scaler (`r_metalfx`) it applies to the scaler's
+  input. A value is taken as the nearest of the three (`1` for `0.67` and
+  above, `0.33` below `0.4`); `0`, a negative value or one that is not a
+  finite number counts as `1`. A change resets the shadows' temporal
+  history (`r_rt_temporal`), which `r_rt_stats 1` reports. Saved with the
+  configuration; applies from the next frame. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
+  `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
 
 * **r_rt_shadows_show**: A development view of the Metal renderer's
   ray-traced shadows: with `r_rt_shadows` on, `1` replaces the 3D view by
@@ -1055,6 +1617,51 @@ is.
   value above `2` counts as `2`, one that is not a finite number as `0`,
   and a fraction is cut to the whole number below it. Cheat-protected:
   reset to `0` in multiplayer. Applies from the next frame.
+
+* **r_rt_stage**: Development (TASK61): where the Metal renderer's
+  ray-traced shadows (`r_rt_shadows`) and ambient occlusion (`r_rt_ao`)
+  query their rays. `0` (the default) is each effect's compute pass
+  between the G-buffer raster and the lighting resolve, on every device.
+  `1` (any value from `1` up) moves the queries into the lighting
+  resolve's fragment shader, at the resolve's size, on a device whose
+  ray-tracing path is render-stage (apple9 with
+  `supportsRaytracingFromRender`, M3 and later). Below an effect scale
+  of `1` (`r_rt_shadows_scale` or `r_rt_ao_scale` at `0.5` or `0.33`,
+  option E) the queries run instead in a fragment pass of their own at
+  the effect's size, and the effect's upsample builds the full-size
+  result from it as it does for the compute pass. The shadows go to the
+  render stage only while `r_rt_shadows_show` is `0`; there they keep no
+  history, so `r_rt_temporal` reads `0` for the shadows (the render line
+  then ends `; r_rt_temporal reads 0 for the shadows (no history on the
+  render stage)`), and they draw what the compute pass draws at
+  `r_rt_temporal 0`. The ambient occlusion
+  goes there only while `r_rt_temporal` is `0` (so neither its
+  accumulation nor its denoiser runs) and `r_rt_ao_show` is `0`; at
+  `r_rt_ao_scale 1` also only while the sun (`r_rt_sun`) does not trace
+  (its pass adds its term to the light the AO makes) and the shadows are
+  either not traced in the view or in the lighting resolve too (the
+  shadows' compute resolve, which also draws them at a scale below `1`,
+  reads the AO's light); with both in the lighting resolve one resolve
+  draws both. Otherwise each effect's compute pass runs as before. Both
+  paths draw the same picture (the card's pins compare them
+  within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
+  comparison). The shadows on the render stage take their ray counts
+  from the fragment shader, so `r_rt_stats 2` prints their line as for
+  the compute pass; its time is the pass at the effect size and its
+  upsample below a scale of `1`, and `-` in the lighting resolve, whose
+  time is not the shadows' alone. The ambient occlusion on the render
+  stage takes no ray counts and no GPU time (`r_rt_stats 2` prints no AO
+  line for it). The renderer says which
+  path each effect takes whenever that changes:
+  `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
+  (`... the queries in a fragment pass at the effect size` below a scale
+  of `1`), or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`
+  with the condition that sent it there (or that the render-stage
+  resolve or the pass at the effect size could not be made, whose reason
+  goes to stderr, or that the pass is not open), and
+  `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
+  back; the same three for the AO with `rt ao`. A value that is not a
+  finite number counts as `0`. Not saved; applies from the next frame.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its
   ray-tracing acceleration structures and prints what they hold: when a
@@ -1071,25 +1678,261 @@ is.
   model, sprites, the view weapon, shells, models it cannot build) and the
   bytes held, and with `r_rt_shadows` on a line for the shadow pass: the
   pixels it ran on, those with a dynamic light in range, those that traced
-  a ray and those shadowed, the rays and the pass's GPU time; with
+  a ray and those shadowed, the rays and the pass's GPU time (below
+  `r_rt_shadows_scale 1` those three counts are of the traced pixels, and
+  the line ends with the traced size and the drawn pixels the upsample
+  fell back on, `, traced at WxH, F upsample fallbacks`); with
   `r_rt_ao` on a line for the occlusion pass: the pixels it ran on, the
   world pixels that took a darkening, those darkened and those darkened to
   `r_rt_ao_min`, the pixels facing up (floors) and of them those darkened,
   the rays (at the size `r_rt_ao_scale` traces at), those that met a
-  surface and the pass's GPU time; with
+  surface and the pass's GPU time (below `r_rt_ao_scale 1`, its default
+  `0.5` among them, the line ends with the traced size and the drawn
+  pixels the upsample fell back to the world pixels' mean or to no
+  darkening on, `, traced at WxH, F upsample fallbacks`, counted only
+  where the four traced pixels about a pixel hold different values); with
   `r_rt_water` on a line for the reflections: the pixels of the view, those
-  it traced (every pixel, or with `r_rt_water_hits 1` the water and the
-  pixels next to it), those of opaque and of translucent water, the rays
+  it traced (with `r_rt_water_hits 1`, the default, the water and the
+  pixels next to it; at `0` every pixel), those of opaque and of translucent water, the rays
   from the eye that looked for translucent water, the water pixels whose
   reflection came from the picture, from a surface drawn on its own, from
   the sky in the picture, from the sky box and from nowhere, and the
-  pass's GPU time; with `r_rt_water_hits 1` also each of its three parts
-  (the raster of the water, the list of its pixels, the trace) and the
-  time from the first's start to the last's end. Nothing
+  pass's GPU time; at `r_rt_water_hits 1`, the default, also each of its two parts
+  (the list of its pixels, the trace) and the time from the first's start
+  to the last's end, the pass's time being their sum (the water's marks
+  are a draw of the G-buffer raster, timed with it, so there are no
+  raster figures; below `r_rt_water_scale 1` the counts from the pixels
+  traced to those from nowhere are of the traced pixels, and the line ends
+  with the traced size and the drawn pixels the upsample fell back on,
+  `, traced at WxH, F upsample fallbacks`); and under the Ray traced presentation with
+  `r_rt_temporal` above `0` a line for its accumulation and its 5 x 5
+  filter, timed together,
+  `ref_metal: rt direct temporal: frame N: X ms` (`- ms` when no time was
+  measured); and under the Ray traced presentation with
+  `r_rt_direct_models` on a line for the model pass,
+  `ref_metal: rt models: frame N: P model pixels, R shadow rays, O sky, sun and bounce rays, T ms`:
+  the model pixels it traced, their shadow rays, their sky, sun and bounce
+  rays, and the pass's GPU time (`- ms` when no time was measured),
+  followed, on a frame whose model pixels were accumulated
+  (`r_rt_temporal` above `0`), by `, accumulated: K kept their history`,
+  the model pixels whose history was kept. At
+  `1` and above, with a MetalFX scaler on
+  (`r_metalfx`), a 3D view that drops the scaler's history or that of
+  `r_rt_temporal` (the history RT-primary's accumulation shares with the
+  other effects) prints one line naming both sets of reasons,
+  `ref_metal: r_rt_stats: reset: scaler <reasons>, temporal <reasons>`:
+  the scaler's as `r_metalfx` lists them, the temporal history's as
+  `first` (a map load, a `vid_restart`, a frame that accumulated no view),
+  `size`, `rect` and `cut`, and `none` for a history that is kept; with no
+  scaler it prints nothing. At any `r_metalfx`, a 3D view that resets
+  the sun's history because `r_rt_sun_scale` changed prints the line
+  `ref_metal: r_rt_stats: reset: sun scale`, and one that resets the
+  shadows' because `r_rt_shadows_scale` changed
+  `ref_metal: r_rt_stats: reset: shadows scale` (the water keeps no
+  history and prints none). At any `r_metalfx`, a frame of an effect
+  traced below the size it is drawn at (`r_rt_shadows_scale`,
+  `r_rt_sun_scale`, `r_rt_ao_scale` or `r_rt_water_scale` below `1`)
+  whose traced size is not that effect's last one prints
+  `ref_metal: r_rt_stats: upsample: <effect> TWxTH of WxH, F fallbacks`:
+  the effect (`shadows`, `sun`, `ao` or `water`), its traced size, the
+  drawn size and that frame's fallbacks; and the map's summary is followed
+  by one line for each such effect,
+  `ref_metal: rt: <map>: upsample: <effect> F fallbacks of P upsampled pixels (S %)`:
+  P the pixels of the frames it drew below that size since the map
+  loaded, every drawn pixel of each such frame (the sky's and the pixels
+  the effect does not apply to among them, so the share is of the
+  frame), F the pixels the upsample fell back on, and S their share.
+  AO's F is a lower bound: it is counted only where the four traced
+  pixels about a pixel hold different values. Under `r_rt_stats 2`, P
+  and F are the sums of the pixels and the upsample fallbacks of that
+  effect's frame lines with a traced size: every frame counted has its
+  line, and the only such lines left out are those of the previous
+  map's last frames, still in flight when the map loaded. Nothing
   is drawn differently. The objects it makes are
   counted as `rt` in the teardown line. With `0` (the default) nothing is
   built and nothing is allocated for ray tracing. Applies from the next
   frame.
+
+* **r_rt_sun**: When set to `1`, the Metal renderer lights the world's
+  dim outdoor surfaces with a ray-traced sun: from each pixel of the
+  world whose lightmap is below `r_rt_sunfloor` and which faces the sun,
+  one ray goes toward the sun, and a pixel whose ray reaches the sky gets
+  new light, the sky's colour times `r_rt_sunscale` times how squarely it
+  faces the sun; a ray that meets anything else first (the world, a door
+  or platform, a model) or nothing at all leaves the pixel in shadow.
+  Water and translucent surfaces let the ray through, up to four of them
+  on one ray (a fifth shadows it); the view weapon and
+  the player's own model cast no sun shadow. The light is added after
+  `r_rt_ao`'s darkening and replaces none of the stock light, so nothing
+  is counted twice. The sky's colour is the mean of the sky box's five
+  upper faces, scaled so its brightest channel is full. The sun's
+  direction is the map's line of `scripts/rt/sun-angles.txt`, which the
+  renderer is built with, or else `r_rt_sun_angles`. A map whose sky
+  faces are under 2 % of its face area is drawn as with the setting off,
+  and nothing is traced, built or kept for the sun on it (the renderer
+  prints the map's share once). Needs a GPU with ray
+  tracing and draws the view through the G-buffer (see `r_rt_gbuffer`);
+  with `r_fullbright` set (any value but `0`) there is no lightmap and it
+  does nothing. With `0`
+  (the default) nothing is traced or allocated and the picture is as
+  without ray tracing. Saved with the configuration; applies from the
+  next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
+
+* **r_rt_sun_angles**: The direction of `r_rt_sun`'s sun on a map that
+  `scripts/rt/sun-angles.txt` does not list, as `pitch yaw` in degrees:
+  the pitch its height above the horizon, `0` to `90`, the yaw its compass
+  angle counter-clockwise from the map's x axis, `0` up to `360` (`55 45`
+  by default). A value that is not two such numbers counts as `55 45`
+  (the renderer says so once). Saved with the configuration; applies from
+  the next frame.
+
+* **r_rt_sun_scale**: The share of the 3D view's width and height that
+  `r_rt_sun` traces its rays at; not its strength, which is
+  `r_rt_sunscale`. `1` (the default) traces every pixel, `0.5` one pixel
+  of each 2 x 2 block, a quarter of the rays, and `0.33` one of each
+  3 x 3 block. Below `1` each lit world pixel takes whether the sun
+  reaches it from the traced pixels next to it on its own surface (the
+  same distance, normal and material), and its own angle to the sun, so
+  an edge between two surfaces and a shadow's outline on a wall stay
+  where they are; a pixel no traced pixel next to it matches takes the
+  nearest in distance, and `r_rt_stats 2` counts those. It is a share of
+  the size the view is drawn at, so with a MetalFX scaler (`r_metalfx`)
+  it applies to the scaler's input. A value is taken as the nearest of
+  the three (`1` for `0.67` and above, `0.33` below `0.4`); `0`, a
+  negative value or one that is not a finite number counts as `1`. A
+  change resets the sun's temporal history (`r_rt_temporal`), which
+  `r_rt_stats 1` reports. Saved with the configuration; applies from the
+  next frame. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
+  `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
+
+* **r_rt_sun_show**: A development view of the Metal renderer's
+  `r_rt_sun`: with it on, `1` replaces the 3D view by a mask, black where
+  the sun's light was added and white everywhere else, `2` by the pass's
+  classes: white lit, red in shadow, blue facing away from the sun, grey
+  with a lightmap at or above `r_rt_sunfloor`, black not a world pixel.
+  The view weapon, models drawn over the world, particles and translucent
+  surfaces are left out of these views. `0` (the default) shows the
+  picture; a value above `2` counts as `2`, one that is not a finite
+  number as `0`, and a fraction is cut to the whole number below it.
+  Cheat-protected: reset to `0` in multiplayer. Applies from the next
+  frame.
+
+* **r_rt_sunfloor**: The lightmap level under which `r_rt_sun` adds its
+  light, from `0` to `1` in the lightmap's brightest channel: `0.5` (the
+  default) lights the surfaces whose lightmap is below half, so bright
+  indoor lighting is not blown out; `0` adds nothing, `1` lights almost
+  every pixel the sun reaches. A value outside the range counts as the
+  nearest end, one that is not a finite number as `0.5`. Saved with the
+  configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
+
+* **r_rt_sunscale**: How strong `r_rt_sun`'s light is: the share of the
+  sky's colour a pixel facing the sun squarely gets, `0.35` by default. A
+  value below `0` counts as `0`, one above `4` as `4`, one that is not a
+  finite number as `0.35`. Not the size the sun is traced at, which is
+  `r_rt_sun_scale`. Saved with the configuration; applies from the next
+  frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
+
+* **r_rt_temporal**: The Metal renderer's temporal accumulation of the
+  ray-traced effects (RT7): the weight of a pixel's history in the
+  exponential blend with the frame's own value, so that the effects are
+  steady at low ray counts, `0.9` by default. `0` turns it off: no
+  history is made, written or read, no denoiser runs, and every frame is
+  the same as without it. A value above `0` blends; one above `0.98`
+  counts as `0.98`, and a
+  negative one or one that is not a finite number as `0`. A young history
+  is the plain mean of its samples. The history is read where the
+  G-buffer's motion vectors say the point was, and dropped where that is
+  off the screen, where the distance from the eye differs by more than the
+  eye's move plus 2 units plus 2 % of the distance, where the material id
+  differs, or where the set of dynamic lights reaching the pixel changed.
+  It starts again on a map load, a `vid_restart`, a camera cut or a
+  teleport (a move of more than 256 units on an axis), a change of the
+  render size or of the view's rectangle, and on the first frame after
+  one that accumulated nothing (every effect off); one effect's history
+  also starts again after a frame whose pass it skipped. It accumulates
+  `r_rt_shadows` (each light's visibility, before the light is added),
+  `r_rt_sun` and `r_rt_ao` (the shadows not on the render stage,
+  `r_rt_stage`, where they keep no history), each with its own history and one reset for
+  the three. While it is above `0`, the accumulated AO and sun are also
+  denoised before the resolve: a 5 x 5 blur guided by the distance from
+  the eye and the normal, full on a pixel with one sample in its history
+  and fading to none at 16, so a history that has just started again is
+  smoothed and a settled one is left sharp; the history keeps the
+  accumulation alone. Under the Ray traced presentation
+  (`r_presentation 3`) it also accumulates that presentation's light
+  (TASK190): the direct light, the sky light, the sun and the bounce,
+  summed and before the albedo, with a history of its own, made only under
+  that presentation and one reset shared with the others; the same
+  rejections apply but the dynamic-light set's, since that light sums every
+  light. That light is then denoised by the same 5 x 5 filter, the sum
+  rather than each term, each of red, green and blue with its own
+  neighbours, by the same guides and the same strength by the sample
+  count (TASK190 slice 2); the history keeps the accumulation alone. With
+  `r_rt_direct_models` on, the traced model pixels, the view weapon's
+  among them, are accumulated in the same history (TASK191 slice 4): each
+  model pixel's traced light, before the stock model colour, is read where
+  the G-buffer's motion vector says it was (the weapon's is its own
+  projection's), by the same rejections, under a key of its own, so a
+  model's history never blends with the world's, nor the weapon's with
+  another model's; the glow pulse, the minlight floor, overbright and
+  gamma are applied to each frame's blend, not averaged. The 5 x 5 filter
+  does not run on model pixels. The
+  presentation does not set `r_rt_temporal`: the value is the
+  user's, and at `0` the presentation's frames are the same as without it.
+  `r_rt_ao_show`, `r_rt_shadows_show` and `r_rt_sun_show` show the
+  frame's own trace, before the accumulation; `r_rt_direct_show`'s
+  terms are shown accumulated, as the picture reads them, except view 2,
+  its history starting again when `r_rt_direct_show` changes. The default
+  moved from `0` to the design's `0.9` (TASK59 slice 2) once the denoiser
+  landed: until then `0` kept every frame as before while the
+  accumulation was built; the committed `rt-*` pin scenarios set it to
+  `0` so that their frames stay those of the passes alone. While it is
+  above `0`, the water reflections of `r_rt_water`, which have no history
+  (the warp moves every frame), get a 3 x 3 blur guided by the distance
+  from the eye, over the neighbours that hold a reflection on the same
+  water (TASK59 slice 2b); at `0` they are the trace's alone, as before.
+  The blur runs under RT-primary (`r_presentation 3`) too, which turns
+  the water on (TASK190 slice 2). The AO's and the sun's denoiser do not
+  run there, since RT-primary reads `r_rt_ao` and `r_rt_sun` as `0`.
+  The accumulation's memory, per pixel of the render size, is 112 bytes
+  for the three effects (the AO 32, the sun 32, the shadows 48), made
+  only for an effect that is on: at 1920 x 1080 that is 232,243,200 bytes
+  with all three on, at 3840 x 2160 928,972,800 (about 0.9 GB); the
+  reflections' blur adds 4 bytes a pixel while the water is on. A failed
+  allocation is logged once and the frames are then the trace's alone;
+  for the reflections' blur, once per render size, since a new size tries
+  it again.
+  Saved with the configuration; applies from the next frame. The Ray
+  tracing menu's tuning screen has it as "accumulate" (0 to 0.98, the
+  renderer's own maximum, in steps of 0.02): live when shadows, sun, AO
+  or water runs, so also under RT-primary, whose water is on and whose
+  light it accumulates; greyed "turn on
+  shadows, sun, AO or water first" while none of them runs, and "set by
+  the presentation" under Retro; the
+  presets and the A/B hold it. The tuning screen has no rule by device
+  class: the row and its default are the same on every device (whether a
+  default may differ by device class is decision 0014's open question).
+  The settings optimizer does not search it.
+
+* **r_rt_temporal_reference**: A development setting of the Metal
+  renderer, the image-quality program's converged reference (TASK110
+  slice 3a, `docs/runbook/TASK110.md`). When set to a number above `0`,
+  RT7's history (`r_rt_temporal`) is the plain running mean of its
+  samples instead of the blend, up to 255 samples, after which each new
+  one weighs 1/256, and no denoiser runs: neither the AO's and the sun's
+  5 x 5 filter, nor RT-primary's, nor the water reflections' blur. It
+  takes effect only where `r_rt_temporal` is above `0` (at `0` no history
+  is made, so the denoisers alone are off). Every rejection and reset
+  of `r_rt_temporal` still applies, so the mean converges only while the
+  same view is drawn again and again. The water reflections keep no
+  history, so with the reference on the water is a single frame's trace,
+  not converged. It does not change `r_metalfx`: a run that uses the
+  reference sets `r_metalfx 0`. `0` (the default) changes nothing;
+  a negative value or one that is not a finite number counts as `0`.
+  Applies from the next frame. Not saved.
 
 * **r_rt_water**: When set to `1`, the Metal renderer gives water a
   ray-traced reflection, one bounce: from each pixel of water (the
@@ -1099,17 +1942,20 @@ is.
   `r_rt_water_normal`), so the reflection ripples as the texture does.
   What it meets is shown as the picture shows it, lightmaps, dynamic
   lights and the other ray-traced effects included; where it meets the
-  sky, the sky in that direction. A surface of the map the view does not
-  show (off the screen, or hidden behind something nearer, a door or a
-  platform included) gives no reflection, and the water there is drawn
-  as before; `r_rt_water_hits 1` draws it instead. A model (a player, a
-  monster, an item, a weapon) the view does not show is passed over: the
-  reflection shows what lies behind it, as without the model, so it
-  does not show the model's outline. This works per face, and up to four
-  hidden model faces: past four (one hidden player with its weapon is
-  four) the ray is traced against the map alone, so a model the view
-  shows behind them is passed too, and the reflection there shows what
-  lies behind it (at `0`, none). The reflection is mixed into
+  sky, the sky in that direction. A surface of the world the view does
+  not show (off the screen, or hidden behind something nearer) is drawn on
+  its own at the default, `r_rt_water_hits 1`; at `0` it gives no
+  reflection, and the water there is drawn as before. A model (a player, a monster, an item, a weapon),
+  and at `r_rt_water_hits 0` also a door, a platform or a lift, that the
+  view does not show is passed over: the reflection shows what lies
+  behind it, as without it, so it does not show its outline. This works
+  per face, and up to four hidden faces: past four (one hidden player
+  with its weapon is four, a closed door two) the ray is traced against
+  the map alone, so a model the view shows behind them is passed too,
+  and the reflection there shows what lies behind it (at `0`, nothing of a surface the
+  view does not show),
+  while a door or a platform there is met (at `0` it is passed over where
+  the view does not show it). The reflection is mixed into
   the water's colour by `r_rt_water_reflect`; translucent water keeps
   its transparency. The rays meet the world, the doors and platforms and
   the models, but not the view weapon or the player's own model. Needs a
@@ -1122,6 +1968,7 @@ is.
   (the default) nothing is traced or allocated and the picture is as
   without ray tracing. Saved with the configuration; applies from the
   next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_water_normal**: How far `r_rt_water`'s reflections ripple: the
   water's warp tilts the surface's direction by up to this much
@@ -1129,6 +1976,7 @@ is.
   water's surface itself stays flat. A value below `0` counts as `0`, one
   above `1` as `1`, one that is not a finite number as `0.08`. Saved with
   the configuration; applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_water_reflect**: How much of `r_rt_water`'s reflection is mixed
   into the water's colour, from `0` (none) to `1` (the reflection
@@ -1136,31 +1984,38 @@ is.
   either way. A value outside the range counts as the nearest end, one
   that is not a finite number as `0.5`. Saved with the configuration;
   applies from the next frame.
+  Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_water_hits**: How `r_rt_water` shades what a reflection meets.
-  `0` (the default): from the picture alone, as described under
-  `r_rt_water`; a surface of the map the view does not show gives no
-  reflection.
-  `1`: a surface of the map the view does not show (off the screen, or
+  `1` (the default since TASK168, the owner having approved its look
+  under decision 0014): a surface of the map the view does not show (off the screen, or
   hidden behind something nearer) is drawn on its own, its texture and
   lightmap, with the dynamic lights but without their shadows or the
   ambient occlusion; the sky the view does not show comes from the sky
-  box. At both settings what is passed over is exactly this: a model (a
-  player, a monster, an item, a weapon) the view does not show, so the
+  box.
+  `0`: from the picture alone, as described under `r_rt_water`; a
+  surface of the world the view does not show gives no reflection.
+  At both settings a model (a
+  player, a monster, an item, a weapon) the view does not show is passed over, so the
   reflection shows what lies behind it, and neither the model nor its
   outline. This works per face (a shown model's unseen far side is
   passed too) and up to four hidden model faces: past four the ray is
   traced against the map alone, so a model the view shows behind them is
   passed too, and the reflection there shows what lies behind it (at
-  `0`, none). A brush
+  `0`, nothing of a surface the view does not show). A brush
   model the view does not show (a door, a platform, a lift) is part of
   the map: at `1` it is drawn on its own like any other surface, so the
-  reflection can show where it stands, and at `0` it gives no
-  reflection. Over the
+  reflection can show where it stands; at `0` it is passed over as a
+  model is, within the same four faces (a closed door is two), so it
+  leaves no hole in its outline either. Over the
   pool of the test map that fills the 2 to 9 % of the water that had no
   reflection, and changes no pixel outside the water. It costs more GPU
-  time: a raster of the map's water and a list of its pixels before the
-  rays, which only those pixels trace. Measured on an Apple M6 over the
+  time: the water's marks, one more draw of the G-buffer raster, and a list
+  of the marked pixels before the rays, which only those pixels trace. The
+  marks are written into the alpha of the G-buffer's normal attachment, so
+  `1` finds the water pixels without a raster pass, depth reload or target
+  of its own. The figures below were measured with the separate raster
+  that setting used before, and are to be measured again. Measured on an Apple M6 over the
   test map's pool (about 41 % of the pixels water), the pass takes
   4.66 ms of GPU time at 1920 x 1080 against 3.40 ms at `0` with the
   frame rate held to a 60 Hz display, and 1.20 against 0.99 ms not held;
@@ -1176,6 +2031,26 @@ is.
   reflections" (greyed while `r_rt_water` is off). Saved with the
   configuration; applies from the next frame.
 
+* **r_rt_water_scale**: The share of the 3D view's width and height
+  that `r_rt_water` traces its reflections at. `1` (the default) traces
+  every pixel, `0.5` one pixel of each 2 x 2 block, a quarter of the
+  rays, and `0.33` one of each 3 x 3 block. Below `1` each water pixel
+  takes its reflection from the traced pixels next to it that found
+  water of its own kind (opaque water, or translucent water in front of
+  the surface behind) with a reflection and lie on the same surface (the
+  same distance, normal and material); one that none of them matches
+  takes the nearest in distance of those of its own material, and
+  `r_rt_stats 2` counts those; one with none of its own material is
+  given no reflection and is not counted. A pixel none of them gave a
+  reflection keeps the stock water. The blend over the water and the
+  translucent faces then read the reflection as at `1`. It is a share of
+  the size the view is drawn at, so with a MetalFX scaler (`r_metalfx`)
+  it applies to the scaler's input. A value is taken as the nearest of
+  the three (`1` above 2/3, `0.33` below `0.4`); `0`, a negative value
+  or one that is not a finite number counts as `1`. The reflections keep no history, so a change resets nothing.
+  Saved with the configuration; applies from the next frame. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
+  `ref_metal: ray tracing: none on this device: the effect scales do nothing`.
+
 * **r_rt_water_show**: A development view of the Metal renderer's
   `r_rt_water`: with it on, `1` replaces the picture by a mask, black
   on every pixel of water the pass found and white elsewhere (the pixels
@@ -1186,9 +2061,79 @@ is.
   and translucent surfaces are left out of these views. `0` (the
   default) shows the picture; a value above `2` counts as `2`, one that
   is not a finite number as `0`, and a fraction is cut to the whole
-  number below it. Cheat-protected: reset to `0` in multiplayer. Applies
+  number below it. Ray traced (`r_presentation 3`) reads `r_metalfx` as
+  `0` while a view is asked for, so it is drawn unscaled; it goes by the
+  value alone, so the scaler stays off on a map without water too, where
+  no view is drawn. Cheat-protected: reset to `0` in multiplayer. Applies
   from the next frame.
 
+
+### The settings optimizer
+
+* **metal_presented**: The frames the Metal renderer has presented since
+  it started (those without a drawable left out), written by the
+  renderer at the end of each frame only while `optimize_state` is not
+  `0`; the settings optimizer reads it after a trial's warm-up and at its
+  end for the presented rate. Not saved, and it means nothing outside a
+  run.
+
+* **metal_rt_cost**: The settings optimizer's cost hints, written by the
+  Metal renderer at the end of each frame only while `optimize_state` is
+  `2` (the probe): the mean GPU milliseconds per timed frame of each
+  traced effect since the probe began, as `shadows=<ms> sun=<ms> ao=<ms>
+  water=<ms>` (`0` for an effect that was not timed), or empty when no
+  effect was timed. At the probe's end the optimizer orders the
+  ray-traced effects dearest first by it, and uses its fixed order when
+  it is empty or does not parse. Not saved, and it means nothing outside
+  a run.
+
+* **optimize_demo**: The demo the settings optimizer (`optimize run`)
+  plays as its benchmark, a file under `demos/`. `demo1.dm2` (the
+  default) is the stock demo. The name is refused when it holds `..`, a
+  colon or a backslash, starts with a dot or a slash, holds a character
+  other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
+  `.dm2`; it is handed to the demo playback as a name, never put into a
+  console line. Saved with the configuration.
+
+* **optimize_rank**: The settings optimizer's priorities, highest first,
+  as words separated by spaces: `resolution` (`r_metalfx_scale`), `rt`
+  (the ray-traced effects and their costs), `hdr` (`r_hdr`), `upscale`
+  (`r_metalfx` 1 and 2), `denoise` (`r_metalfx 3`) and `presentation`
+  (reported only: `r_presentation` needs a `vid_restart` and is never
+  turned). A word left out is not turned. The default is `rt resolution
+  hdr upscale denoise presentation`. A word given twice, or one not in
+  the list, refuses the run. Saved with the configuration.
+
+* **optimize_rounds**: The most timed trials in one `optimize run`, held
+  to 1 to 64. Default `10`. Saved with the configuration.
+
+* **optimize_seconds**: The most seconds one `optimize run` takes from
+  the command, the probe and every map load included, held to 10 to
+  3600. It is checked on every client frame, whether or not a frame is
+  drawn. The search starts no trial past it, and a run still on at it
+  stops with the best result so far. Default `300`. Saved with the
+  configuration.
+
+* **optimize_stat**: The statistic of a trial's frame times compared with
+  `optimize_target`: `mean`, or `p` and a percentile from 50 to 99. The
+  default, `p95`, leaves out the slowest frame in twenty, so one slow
+  frame does not decide a trial while the hitches still count. Saved with
+  the configuration.
+
+* **optimize_state**: The settings optimizer's run, read only: `0` no
+  run, `1` a timed trial, `2` the probe (the first, untimed play). The
+  console cannot set it. The Metal renderer reads it and changes nothing
+  while it is `0`.
+
+* **optimize_target**: The settings optimizer's target, a frame rate
+  (`60`, the default) or a frame time with an `ms` suffix (`12ms`). A
+  trial meets it when its `optimize_stat` is at most that frame time.
+  Never a gate: the result is a suggestion (decision 0014). Saved with
+  the configuration.
+
+* **optimize_warmup**: The seconds at the start of each trial whose
+  frames are left out of its statistic, held to 0 to 30. Default `2`.
+  Saved with the configuration.
 
 ## Gamepad
 
@@ -1528,3 +2473,25 @@ them given the engine behaves exactly as before.
   directly. Must be 1 to 9 digits without a leading zero (`0` itself
   is accepted). Refused without `pins_record` or
   `pins_replay`. Default: not given.
+
+## Environment variables
+
+These are read from the process environment, not from the console, and
+are not cvars. They belong to the Metal renderers.
+
+* **MTL_GPU_TIME**: When set (to anything, even empty) before the
+  Metal renderer starts, it prints one line to standard error for each
+  command buffer it commits, `ref_metal: gpu_ms <ms>`, the buffer's GPU
+  time in milliseconds, with ` frame` appended for the frame's last
+  buffer; the frame's drawing is then committed on its own, so its time
+  leaves out the wait for a drawable. A measuring aid. Read once.
+
+* **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
+  runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
+  `0-9`, `_`, `.`, `/` and `-` without `..`, it writes every
+  `glReadPixels` read the renderer makes into that directory as
+  `mgl-readback-<n>.raw` plus a line each in `mgl-readback.txt` (position,
+  size, format, type, pack alignment, byte count), at most 1000 reads per
+  run. The directory must exist and `mgl-readback.txt` must not (nor be a
+  link) before the run, or nothing is written. Any other value is refused
+  with one line on standard error. Unset or empty: nothing is written.

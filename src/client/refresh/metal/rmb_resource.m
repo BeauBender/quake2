@@ -40,6 +40,7 @@
 #include <string.h>
 
 #include "header/rmb.h"
+#include "header/rmb_internal.h"
 #include "common/mtl_ring.h"
 
 #if !__has_feature(objc_arc)
@@ -51,18 +52,17 @@ extern id<MTLDevice> rmb_device;
 extern id<MTLCommandQueue> rmb_queue;
 extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
-void rmb_watch(id<MTLCommandBuffer> cmd);
-int rmb_commit_wait(id<MTLCommandBuffer> cmd);
 
 /* rmb_encode.m */
 extern unsigned long rmb_frame_serial;
-void rmb_encode_split(void);
 
 static id<MTLLibrary> library;
 static id<MTLRenderPipelineState> pipes[RM_PIPE_2D_COUNT];
 static id<MTLRenderPipelineState> pipes3d[RM_PIPE_3D_COUNT];
 static id<MTLRenderPipelineState> alpha_pipe;   /* FIX53: alpha 1 over a target, colour masked; nil if it did not build */
 static id<MTLRenderPipelineState> present_pipe; /* FIX51: the frame onto the drawable with alpha 1; nil if it did not build */
+static id<MTLRenderPipelineState> retro_pipe;   /* TASK184: the Retro post-process, built at its first use */
+static int retro_tried;                         /* its build was tried since the pipelines were made */
 static id<MTLDepthStencilState> depth_states[RMB_DS_COUNT];
 static id<MTLBuffer> buffers[RMB_MAX_BUFFERS];      /* the static (retained) buffers, private */
 static id<MTLSamplerState> samplers[RMB_SMP_CLASSES * 2];
@@ -95,6 +95,175 @@ static mtl_ring_t staging_ring;
 static id<MTLCommandBuffer> upload_cmd;
 static id<MTLBlitCommandEncoder> upload_blit;
 
+/*
+ * r_hdr (TASK196, HD2): every pipeline that draws into a BGRA8Unorm
+ * colour target keeps its descriptor (rmb_new_render_pipe), so its
+ * RGBA16Float variant is built at its first use on the float16 path
+ * (rmb_fmt_pipe), and a stock run builds nothing more. Both maps hold
+ * the pipeline weakly; rmb_resources_close empties them.
+ */
+static NSMapTable *fmt_descs;      /* pipeline -> a copy of its descriptor */
+static NSMapTable *fmt_variants;   /* pipeline -> its RGBA16Float variant, NSNull when it was not built */
+static id<MTLRenderPipelineState> present_hdr_pipe, hdr_read_pipe, tonemap_pipe;
+static int present_hdr_tried, hdr_read_tried, tonemap_tried;
+/* a test seam (FIX133): tests/metal/rmb_cs_probe.m, which includes this file, sets it to refuse every variant build */
+static int fmt_refuse;
+
+#define RMB_COLOR_ATTACHMENTS 8
+
+id<MTLRenderPipelineState>
+rmb_new_render_pipe(MTLRenderPipelineDescriptor *d, NSError **e)
+{
+	id<MTLRenderPipelineState> ps = [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+	int i;
+
+	for (i = 0; ps && (i < RMB_COLOR_ATTACHMENTS); i++)
+	{
+		if (d.colorAttachments[i].pixelFormat == MTLPixelFormatBGRA8Unorm)
+		{
+			if (!fmt_descs)
+			{
+				fmt_descs = [NSMapTable weakToStrongObjectsMapTable];
+			}
+
+			[fmt_descs setObject:[d copy] forKey:ps];
+			break;
+		}
+	}
+
+	return ps;
+}
+
+id<MTLRenderPipelineState>
+rmb_fmt_pipe(id<MTLRenderPipelineState> ps)
+{
+	static int told;
+	MTLRenderPipelineDescriptor *d;
+	id v;
+	NSError *e = nil;
+	int i;
+
+	if (!ps || !rmb_hdr_on())
+	{
+		return ps;
+	}
+
+	v = [fmt_variants objectForKey:ps];
+
+	if (v)
+	{
+		return (v == [NSNull null]) ? nil : v;
+	}
+
+	d = [[fmt_descs objectForKey:ps] copy];
+
+	if (!d)
+	{
+		return ps;   /* it draws into no BGRA8Unorm target */
+	}
+
+	for (i = 0; i < RMB_COLOR_ATTACHMENTS; i++)
+	{
+		if (d.colorAttachments[i].pixelFormat == MTLPixelFormatBGRA8Unorm)
+		{
+			d.colorAttachments[i].pixelFormat = MTLPixelFormatRGBA16Float;
+		}
+	}
+
+	v = fmt_refuse ? nil : [rmb_device newRenderPipelineStateWithDescriptor:d error:&e];
+
+	if (!fmt_variants)
+	{
+		fmt_variants = [NSMapTable weakToStrongObjectsMapTable];
+	}
+
+	[fmt_variants setObject:(v ? v : [NSNull null]) forKey:ps];
+
+	if (v)
+	{
+		rmb_counts.pipelines++;
+		return v;
+	}
+
+	if (!told)
+	{
+		told = 1;
+		fprintf(stderr, "ref_metal: hdr: a pipeline's RGBA16Float variant was not built%s%s; r_hdr is off\n",
+				e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+	}
+
+	rmb_hdr_fail();
+	return nil;
+}
+
+int
+rmb_fmt_bind(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps)
+{
+	id<MTLRenderPipelineState> p = rmb_fmt_pipe(ps);
+
+	if (!enc || !p)
+	{
+		return 0;
+	}
+
+	[enc setRenderPipelineState:p];
+	return 1;
+}
+
+/* rm_vertex_alpha's triangle with fragment fs into format, tried once until the pipelines are released */
+static id<MTLRenderPipelineState>
+rmb_hdr_simple_pipe(__strong id<MTLRenderPipelineState> *slot, int *tried, NSString *fs, MTLPixelFormat format)
+{
+	if (!*slot && !*tried && library && rmb_device)
+	{
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+		NSError *e = nil;
+
+		*tried = 1;
+		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
+		d.fragmentFunction = [library newFunctionWithName:fs];
+		d.colorAttachments[0].pixelFormat = format;
+
+		if (d.vertexFunction && d.fragmentFunction)
+		{
+			*slot = [rmb_device newRenderPipelineStateWithDescriptor:d error:&e];
+		}
+
+		if (*slot)
+		{
+			rmb_counts.pipelines++;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: hdr: the %s pipeline was not built%s%s; r_hdr is off\n", fs.UTF8String,
+					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			rmb_hdr_fail();
+		}
+	}
+
+	return *slot;
+}
+
+id<MTLRenderPipelineState>
+rmb_present_hdr_pipe(void)
+{
+	return rmb_hdr_simple_pipe(&present_hdr_pipe, &present_hdr_tried, @"rm_fragment_present_hdr",
+			MTLPixelFormatRGBA16Float);
+}
+
+id<MTLRenderPipelineState>
+rmb_hdr_read_pipe(void)
+{
+	return rmb_hdr_simple_pipe(&hdr_read_pipe, &hdr_read_tried, @"rm_fragment_hdr_read", MTLPixelFormatBGRA8Unorm);
+}
+
+/* the tone map (rm_fragment_tonemap, TASK196 HD3) into the float16 target, for rmb_tonemap_pass (rmb_encode.m) */
+id<MTLRenderPipelineState>
+rmb_tonemap_pipe(void)
+{
+	return rmb_hdr_simple_pipe(&tonemap_pipe, &tonemap_tried, @"rm_fragment_tonemap", MTLPixelFormatRGBA16Float);
+}
+
 static void
 rmb_err(char *err, size_t errlen, NSString *what, NSError *e)
 {
@@ -118,7 +287,7 @@ rmb_new_pipe_alpha(NSError **e)
 
 	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
 	d.colorAttachments[0].writeMask = MTLColorWriteMaskAlpha;
-	return [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+	return rmb_new_render_pipe(d, e);
 }
 
 /*
@@ -140,7 +309,7 @@ rmb_new_pipe_present(NSError **e)
 	}
 
 	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
-	return [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+	return rmb_new_render_pipe(d, e);
 }
 
 static id<MTLRenderPipelineState>
@@ -176,7 +345,7 @@ rmb_new_pipe_2d(rm_texenv_t env, int alpha_test, int blend, NSError **e)
 		d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
 	}
 
-	return [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+	return rmb_new_render_pipe(d, e);
 }
 
 /*
@@ -266,7 +435,7 @@ rmb_new_pipe_3d(rm_pipe3d_t which, NSError **e)
 		d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
 	}
 
-	return [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+	return rmb_new_render_pipe(d, e);
 }
 
 /*
@@ -511,6 +680,15 @@ rmb_resources_close(void)
 
 		RMB_SET_STATE(alpha_pipe, nil);
 		RMB_SET_STATE(present_pipe, nil);
+		RMB_SET_STATE(retro_pipe, nil);
+		retro_tried = 0;
+		fmt_descs = nil;
+		fmt_variants = nil;
+		present_hdr_pipe = nil;
+		hdr_read_pipe = nil;
+		tonemap_pipe = nil;
+		present_hdr_tried = hdr_read_tried = tonemap_tried = 0;
+		rmb_hdr_retry();   /* with the caches above, never apart from them (FIX133) */
 
 		for (i = 0; i < RMB_DS_COUNT; i++)
 		{
@@ -911,6 +1089,45 @@ id<MTLRenderPipelineState>
 rmb_present_pipe(void)
 {
 	return present_pipe;
+}
+
+/*
+ * TASK184 (PM2): the Retro post-process's pipeline (rm_fragment_retro over
+ * rm_vertex_alpha's triangle), for rmb_retro_pass (rmb_encode.m). Built at
+ * the first frame that runs the pass, so a stock run builds nothing more;
+ * tried once until the pipelines are released, nil (with one line) when
+ * it does not build.
+ */
+id<MTLRenderPipelineState>
+rmb_retro_pipe(void)
+{
+	if (!retro_pipe && !retro_tried && library && rmb_device)
+	{
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+		NSError *e = nil;
+
+		retro_tried = 1;
+		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
+		d.fragmentFunction = [library newFunctionWithName:@"rm_fragment_retro"];
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+
+		if (d.vertexFunction && d.fragmentFunction)
+		{
+			RMB_SET_STATE(retro_pipe, rmb_new_render_pipe(d, &e));
+		}
+
+		if (retro_pipe)
+		{
+			rmb_counts.pipelines++;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: the retro pass is off: its pipeline was not built%s%s\n",
+					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+		}
+	}
+
+	return retro_pipe;
 }
 
 id<MTLSamplerState>

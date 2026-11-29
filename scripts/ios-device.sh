@@ -51,7 +51,7 @@
 # (120); security cms and codesign --verify have 60. A command past its
 # limit is killed (by its PID, which this script started) and fails. An
 # INT (Ctrl-C), QUIT (Ctrl-\) or TERM to the script ends the running
-# command the same way (TERM, then KILL after 2 s; the command ignores INT
+# command the same way (TERM, then SIGKILL after 2 s; the command ignores INT
 # and QUIT, as every command a script starts in the background does) and
 # exits 1; a HUP does too through the exit cleanup, and the script then
 # ends by the HUP (status 129).
@@ -94,44 +94,55 @@ usage()
 	exit 2
 }
 
-# the PID of the command bounded runs, while it runs: the timeout and the
-# EXIT, INT, TERM and QUIT handling end it, so the script never leaves it running
-bpid=
+# The one bounded-run primitive (FIX122): bench_bounded and
+# bench_stop_group run a command in its own process group and stop that
+# whole group, by the identity recorded when it started. The command bounded
+# runs is BENCH_BOUNDED_PID while it runs: the timeout and the EXIT, INT,
+# TERM, QUIT and HUP handling end it, so the script never leaves it running.
+[ -r "$repo/scripts/bench/core/common.sh" ] || die "no bounded-run primitive at scripts/bench/core/common.sh"
+. "$repo/scripts/bench/core/common.sh"
+exec 8>&-
 
-# stop_child <grace>: ends bpid (our PID): TERM, then KILL when it outlives
-# <grace> seconds. Never INT: a command a shell without job control starts
-# in the background ignores it.
+# stop_child <grace>: ends the command bounded runs, with its whole process
+# group: TERM, then SIGKILL when it outlives <grace> seconds (bench_stop_group).
+# Never INT.
 stop_child()
 {
-	local w=0
-	[ -n "$bpid" ] || return 0
-	kill "$bpid" 2>/dev/null
-	while kill -0 "$bpid" 2>/dev/null && [ "$w" -lt $(($1 * 5)) ]; do sleep 0.2; w=$((w + 1)); done
-	kill -0 "$bpid" 2>/dev/null && kill -9 "$bpid" 2>/dev/null
-	wait "$bpid" 2>/dev/null
-	bpid=
+	[ -n "${BENCH_BOUNDED_PID:-}" ] || return 0
+	bench_stop_group "$BENCH_BOUNDED_PID" "$1" "${BENCH_BOUNDED_REAPED:-}" ||
+		echo "ios-device: could not tell whether the command (pid $BENCH_BOUNDED_PID) still runs; it may" >&2
+	BENCH_BOUNDED_PID=
 }
 
 # bounded <seconds> <log> <command>...: runs it, its output and errors to
-# <log>, and ends it (stop_child) past the bound
+# <log>, through bench_bounded: past the bound its group gets TERM, 5 s of
+# grace, then SIGKILL, and it fails with 124
 bounded()
 {
-	local limit=$1 log=$2 t=0 status=0
+	local limit=$1 log=$2 status=0 given=$1
 	shift 2
-	"$@" > "$log" 2>&1 &
-	bpid=$!
-	while kill -0 "$bpid" 2>/dev/null; do
-		if [ "$t" -ge $((limit * 5)) ]; then
-			stop_child 5
-			echo "ios-device: timed out after $limit s: $1 $2" >&2
-			return 124
-		fi
-		sleep 0.2
-		t=$((t + 1))
-	done
-	wait "$bpid" || status=$?
-	bpid=
+	limit=${limit#"${limit%%[!0]*}"}
+	[ -n "$limit" ] || limit=0
+	bench_is_uint "$limit" || { echo "ios-device: bounded: not a number of seconds of at most 9 digits: $given" >&2; return 2; }
+	BENCH_STOP_GRACE=5
+	bench_bounded "$limit" bench_to "$log" "$log" "$@" || status=$?
+	case $BENCH_BOUNDED_HOW in
+	wall|untold)
+		echo "ios-device: timed out after $limit s: $1 $2" >&2
+		return 124
+		;;
+	esac
 	return $status
+}
+
+# on_signal <status>: the INT, TERM, QUIT and HUP trap: the running
+# command's group is ended first (grace 2 s), then the script exits <status>
+on_signal()
+{
+	if bench_deferred "$1"; then return 0; fi
+	trap '' INT TERM QUIT HUP
+	stop_child 2
+	exit "$1"
 }
 
 # shown <path>: the path as messages print it: relative to the repository
@@ -190,6 +201,13 @@ selftest()
 	sroot=$(mktemp -d "${TMPDIR:-/tmp}/ios-device-selftest.XXXXXX") || die "no scratch directory"
 	trap 'rm -rf "${sroot:?}"' EXIT
 	mkdir -p "${sroot:?}/bin" || die "cannot create $sroot/bin"
+	# the bounded path's supervisor (TASK221): the scratch repository holds
+	# common.sh alone, so it finds scripts/lib here, and every case shares
+	# one tool cache, built once, before any fake is on PATH
+	BENCH_SV_LIB=$repo/scripts/lib
+	SUPERVISE_CACHE=$sroot/svcache
+	export BENCH_SV_LIB SUPERVISE_CACHE
+	( . "$BENCH_SV_LIB/supervise.sh" && SV_SRC_DIR=$BENCH_SV_LIB && sv_path > /dev/null ) || die "cannot build the process supervisor"
 	# every fake logs its arguments, "|" after each, to FAKE_STATE/calls
 	cat > "${sroot:?}/bin/security" <<'EOF'
 #!/bin/bash
@@ -324,8 +342,8 @@ EOF
 		&& : > "$sroot/signed.app/_CodeSignature/CodeResources" || die "cannot make the signed bundle"
 	mkapp "$sroot/platchars.app" "iPhone;OS" "$id"
 	# a copy of this script in a scratch repository, the signed bundle at its default path
-	mkdir -p "$sroot/repo/scripts" "$sroot/repo/build/ios-iphoneos/release" || die "cannot create the scratch repository"
-	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
+	mkdir -p "$sroot/repo/scripts/bench/core" "$sroot/repo/build/ios-iphoneos/release" || die "cannot create the scratch repository"
+	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp "$repo/scripts/bench/core/common.sh" "$sroot/repo/scripts/bench/core/common.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
 		|| die "cannot fill the scratch repository"
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
@@ -345,7 +363,7 @@ EOF
 		local name=$1 want=$2 text=$3 sc=$4 app=$5 d rc=0 why= a t0 script=$self
 		local -a envs=() args=() appenv=()
 		shift 5
-		while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("${1//@P@/$p}"); shift; done
+		while [ $# -gt 0 ] && [ "$1" != -- ]; do a=${1//@P@/"$p"}; envs+=("$a"); shift; done
 		[ $# -gt 0 ] && shift
 		ncase=$((ncase + 1))
 		d=$sroot/case/$name
@@ -354,7 +372,7 @@ EOF
 		if [ "$app" != - ]; then
 			cp -R "$sroot/$app" "${d:?}/Quake2.app" || die "cannot copy $app"
 		fi
-		for a in "$@"; do a=${a//@APP@/$d/Quake2.app}; args+=("${a//@P@/$p}"); done
+		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; args+=("$a"); done
 		if [ -n "${dt_default:-}" ]; then
 			script=$sroot/repo/scripts/ios-device.sh
 		else
@@ -416,11 +434,11 @@ EOF
 	# HUP, which the exit cleanup handles) within 10 s; the fake's recorded
 	# PID is gone; no scratch file is left; an interrupted sign leaves no
 	# profile and no signature in the bundle, an interrupted install or
-	# launch leaves the signed bundle as it was
+	# launch leaves the signed bundle as it was.
 	command -v perl > /dev/null 2>&1 || die "perl not found: the selftest's interrupt cases need it"
 	dt_signal()
 	{
-		local name=$1 sig=$2 sc=$3 app=$4 d why= a hp rc want=1
+		local name=$1 sig=$2 sc=$3 app=$4 d why= a hp rc want=1 left script=$self
 		local -a args=()
 		shift 4
 		[ "${1:-}" = -- ] && shift
@@ -430,7 +448,7 @@ EOF
 		mkdir -p "${d:?}/state" "${d:?}/tmp" || die "cannot create $d"
 		: > "${d:?}/state/calls"
 		cp -R "$sroot/$app" "${d:?}/Quake2.app" || die "cannot copy $app"
-		for a in "$@"; do a=${a//@APP@/$d/Quake2.app}; args+=("${a//@P@/$p}"); done
+		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; args+=("$a"); done
 		# a foreground subshell: the script inherits this shell's INT, and
 		# set -m starts it in its own process group
 		(
@@ -438,15 +456,19 @@ EOF
 			perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or exit 127' \
 				env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP \
 				PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" TMPDIR="$d/tmp" HOME="$d" \
-				IOS_APP="$d/Quake2.app" bash "$self" "${args[@]}" > "$d/out" 2>&1 &
+				IOS_APP="$d/Quake2.app" bash "$script" "${args[@]}" > "$d/out" 2>&1 &
 			spid=$!
 			n=0
 			while [ ! -s "$d/state/hang.pid" ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
-			if [ "$sig" = INT ]; then kill -INT -- "-$spid"; else kill -"$sig" "$spid"; fi
+			if [ "$sig" = INT ]; then
+				kill -INT -- "-$spid" # bounded-run: allowed: selftest: sends INT under test to the group of the script
+			else
+				kill -"$sig" "$spid" # bounded-run: allowed: selftest: sends the signal under test
+			fi
 			n=0
-			while kill -0 "$spid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
-			if kill -0 "$spid" 2>/dev/null; then
-				kill -9 "$spid" 2>/dev/null
+			while kill -0 "$spid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done # bounded-run: allowed: selftest: waits for the script under test
+			if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the script under test outlived the signal
+				kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends the script under test that hung
 				wait "$spid" 2>/dev/null
 				echo hung
 				exit 0
@@ -456,13 +478,19 @@ EOF
 		) > "${d:?}/rc" 2> "${d:?}/launcher.err"
 		rc=$(cat "${d:?}/rc")
 		hp=$(cat "${d:?}/state/hang.pid" 2>/dev/null) || hp=
+		# a hung script, killed above, leaves the fake running: the verdict
+		# names the hang first, so it is not read as a stop that missed (FIX192)
+		left=
+		if [ -n "$hp" ] && kill -0 "$hp" 2>/dev/null; then # bounded-run: allowed: selftest: the fake hanging step outlived the script
+			left=1
+			kill -9 "$hp" 2>/dev/null # bounded-run: allowed: selftest: ends the fake hanging step
+		fi
 		if [ -z "$hp" ]; then
 			why="the fake never started its hanging step"
-		elif kill -0 "$hp" 2>/dev/null; then
-			why="the fake (PID $hp) still runs after the script exited"
-			kill -9 "$hp" 2>/dev/null
 		elif [ "$rc" = hung ]; then
-			why="it outlived 10 s after the $sig"
+			why="it outlived 10 s after the $sig${left:+, and so did the fake (PID $hp)}"
+		elif [ -n "$left" ]; then
+			why="the fake (PID $hp) still runs after the script exited"
 		elif [ "$rc" != "$want" ]; then
 			why="it exited $rc, not $want"
 		elif [ -n "$(ls -A "${d:?}/tmp")" ]; then
@@ -675,7 +703,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/ios-device.XXXXXX") || die "no scratch director
 chmod 700 "${tmp:?}" || die "cannot make the scratch directory private"
 # on any exit: the running command ended first, then a sign that did not
 # finish undone, then the scratch directory removed; INT, TERM and QUIT
-# exit 1 (bash runs no EXIT trap for an untrapped QUIT)
+# exit 1 (bash runs no EXIT trap for an untrapped QUIT), HUP 129
 unsign=
 cleanup()
 {
@@ -687,7 +715,11 @@ cleanup()
 	rm -rf "${tmp:?}"
 }
 trap cleanup EXIT
-trap 'stop_child 2; exit 1' INT TERM QUIT
+trap 'on_signal 1' INT TERM QUIT
+# HUP is trapped too, so one that comes while a command starts stops it
+# (FIX192; the supervisor's fork window is sv_pid's since TASK221); it
+# exits 129, as an untrapped HUP did through the EXIT cleanup
+trap 'on_signal 129' HUP
 
 if [ "$mode" = sign ]; then
 	plat=$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$app/Info.plist" 2>/dev/null) || plat=

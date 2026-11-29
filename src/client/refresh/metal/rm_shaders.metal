@@ -34,6 +34,8 @@
 using namespace metal;
 
 #include "common/mtl_shader_math.h"
+#include "common/mtl_retro_math.h"
+#include "common/mtl_hdr_math.h"
 
 constant int rm_texenv [[function_constant(0)]];       /* rm_texenv_t */
 constant bool rm_alpha_test [[function_constant(1)]];
@@ -411,4 +413,102 @@ rm_fragment_present(float4 pos [[position]], texture2d<float, access::read> fram
 		constant int2 &ofs [[buffer(0)]])
 {
 	return float4(frame.read(uint2(int2(pos.xy) + ofs)).rgb, 1.0f);
+}
+
+/*
+ * TASK196 (HD2): the present under r_hdr 1, always this pass. The frame
+ * target (RGBA16Float) holds the stock, sRGB-encoded values; each pixel
+ * is decoded to linear light once (common/mtl_hdr_math.h, extended past
+ * 1.0) for the RGBA16Float drawable in extended linear sRGB, alpha 1.
+ * Each linear channel is held to [0, peak] (mtl_hdr_show; a NaN is 0),
+ * peak the one in force (min(r_hdr_peak, the display's headroom), 1.0
+ * without headroom, where this is HD2's clamp to SDR white). The tone map
+ * (rm_fragment_tonemap, HD3) rolled the 3D view off below the peak
+ * already; this holds what float16 rounding left above it.
+ */
+fragment float4
+rm_fragment_present_hdr(float4 pos [[position]], texture2d<float, access::read> frame [[texture(0)]],
+		constant int2 &ofs [[buffer(0)]], constant float &peak [[buffer(1)]])
+{
+	float3 c = frame.read(uint2(int2(pos.xy) + ofs)).rgb;
+
+	return float4(mtl_hdr_show(c.r, peak), mtl_hdr_show(c.g, peak), mtl_hdr_show(c.b, peak), 1.0f);
+}
+
+/*
+ * TASK196 (HD3): the tone map under r_hdr 1, in place over the 3D view's
+ * rectangle at the output size, at the Retro pass's seat (after the view
+ * and MetalFX, before the 2D layer; docs/plans/hdr-output.md, sections
+ * 2.3 and 2.6). src is the copy of the rectangle; each pixel's encoded
+ * channels are mapped by mtl_hdr_tone: as they are at or below white, the
+ * shoulder to the peak above it on the largest linear component (hue
+ * kept), and HD2's clamp at a peak of 1.0.
+ */
+fragment float4
+rm_fragment_tonemap(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]],
+		constant float &peak [[buffer(0)]])
+{
+	float4 c = src.read(uint2(pos.xy));
+	float m = mtl_hdr_max(c.r, c.g, c.b);
+
+	return float4(mtl_hdr_tone(c.r, m, peak), mtl_hdr_tone(c.g, m, peak), mtl_hdr_tone(c.b, m, peak), c.a);
+}
+
+/*
+ * TASK196 (HD2): the SDR fallback rmb_read takes of the RGBA16Float frame
+ * target, a plain clamp of each channel to [0, 1], which the BGRA8Unorm
+ * target it writes rounds to bytes.
+ */
+fragment float4
+rm_fragment_hdr_read(float4 pos [[position]], texture2d<float, access::read> frame [[texture(0)]])
+{
+	float4 c = frame.read(uint2(pos.xy));
+
+	return float4(mtl_hdr_clamp(c.r), mtl_hdr_clamp(c.g), mtl_hdr_clamp(c.b), mtl_hdr_clamp(c.a));
+}
+
+/*
+ * TASK184 (PM2): the Retro post-process over the 3D view's rectangle, as a
+ * 16-bit frame buffer of a 3dfx Voodoo-class board finished it
+ * (common/mtl_retro_math.h): each pixel of the copy of the frame quantized
+ * to RGB565 with the 4 x 4 ordered dither, with the filter on the 2 x 2
+ * box of the quantized pixels (the right and lower ones clamped to the
+ * rectangle), then the gamma curve. p: the rectangle's x, y, width and
+ * height in pixels, the filter (0 or 1) and the curve (r_retro_gamma).
+ */
+static uint3
+rm_retro_quant(texture2d<float, access::read> src, uint2 at)
+{
+	uint3 c = uint3(rint(saturate(src.read(at).rgb) * 255.0f));
+	unsigned r = mtl_retro_bayer(at.x, at.y);
+
+	return uint3(mtl_retro_quant(c.r, 5u, r), mtl_retro_quant(c.g, 6u, r), mtl_retro_quant(c.b, 5u, r));
+}
+
+fragment float4
+rm_fragment_retro(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]],
+		constant int *p [[buffer(0)]])
+{
+	uint2 at = uint2(pos.xy);
+	uint3 q = rm_retro_quant(src, at);
+	float3 v;
+
+	if (p[4])
+	{
+		uint2 hi = uint2(uint(p[0] + p[2] - 1), uint(p[1] + p[3] - 1));
+		uint2 nx = min(at + uint2(1u, 0u), hi), ny = min(at + uint2(0u, 1u), hi), nxy = min(at + 1u, hi);
+		uint3 a = rm_retro_quant(src, nx), b = rm_retro_quant(src, ny), c = rm_retro_quant(src, nxy);
+
+		q = uint3(mtl_retro_box(q.r, a.r, b.r, c.r), mtl_retro_box(q.g, a.g, b.g, c.g),
+				mtl_retro_box(q.b, a.b, b.b, c.b));
+	}
+
+	v = float3(q) / 255.0f;
+
+	if (p[5] > 0)
+	{
+		v = pow(v, float3(mtl_retro_gamma(p[5])));
+	}
+
+	return float4(v, src.read(at).a);
 }

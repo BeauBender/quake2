@@ -114,6 +114,10 @@ printf '#!/bin/sh\nif [ "$*" = -u ] && [ -n "${STUB_UID:-}" ]; then echo "$STUB_
 chmod +x "${T:?}/bin/ioreg" "${T:?}/bin/pgrep" "${T:?}/bin/system_profiler" "${T:?}/bin/make" "${T:?}/bin/id"
 PATH=${T:?}/bin:$PATH
 export PATH
+# the bounded path's process supervisor (TASK221): the mutants' copy of
+# scripts/bench alone finds scripts/lib here
+BENCH_SV_LIB=$(cd "$REAL/../lib" && pwd -P)
+export BENCH_SV_LIB
 printf 'physical-gpu=yes\nraytracing=yes\nmetalfx=yes\nmetalfx-temporal=yes\ndisplay-hz=60\n' > "${T:?}/caps-all"
 printf 'physical-gpu=yes\nraytracing=no\nmetalfx=yes\nmetalfx-temporal=yes\ndisplay-hz=60\n' > "${T:?}/caps-nort"
 printf 'physical-gpu=yes\nraytracing=yes\nmetalfx=yes\nmetalfx-temporal=no\ndisplay-hz=60\n' > "${T:?}/caps-spatial"
@@ -139,6 +143,7 @@ q2h() {
 		. "$BENCH_ROOT/core/case.sh"
 		. "$BENCH_ROOT/core/inputs.sh"
 		. "$BENCH_ROOT/core/stats.sh"
+		. "$BENCH_ROOT/core/snap.sh"
 		. "$BENCH_ROOT/core/measure.sh"
 		. "$BENCH_ROOT/adapters/quake2.sh"
 		bench_case_load "$_hc"
@@ -339,16 +344,22 @@ B=${T:?}/build
 mkdir -p "$B/release/baseq2"
 cat > "$B/release/quake2" << 'EOF'
 #!/bin/sh
+trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
+[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 for a; do printf 'arg %s\n' "$a"; done
 [ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
 echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
 echo "ref_metal: MetalFX supportsDevice: spatial yes, temporal ${FAKE_TEMPORAL:-yes}, temporal denoised no, frame interpolator no (r_metalfx_modes 7)"
 [ -z "${FAKE_EXIT:-}" ] || exit "$FAKE_EXIT"
-trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
 while :; do sleep 0.1; done
 EOF
 chmod +x "$B/release/quake2"
+# the guard: line 2 of a stand-in is its TERM trap; says why on stdout if not
+standin_trap_first() {
+	sed -n 2p "$1" | grep -q "^trap '.*' TERM$" || { echo "the stand-in engine's first command is not its TERM trap"; return 1; }
+}
+_sg=$(standin_trap_first "$B/release/quake2") || bad "$_sg"
 printf '// a comment\nset timedemo 1\nset cl_lights 1\n' > "$B/scenario.cfg"
 run_fake() { # <case> [NAME=value...]: adapter_run into T/run.log
 	_fc=$1
@@ -372,6 +383,11 @@ if run_fake "${T:?}/run.case"; then
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
+# the TERM trap is the stand-in's first command: an engine slow to start
+# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221)
+run_fake "${T:?}/run.case" FAKE_DELAY=2 > /dev/null 2>&1 || true
+grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
+! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_NORT=1 && bad "a run whose engine reports no ray tracing was accepted"
@@ -389,6 +405,32 @@ grep -q 'reports no temporal MetalFX scaler' "${T:?}/run.err" || bad "the missin
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=1' 'metalfx'
 run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine without the temporal scaler failed: $(cat "${T:?}/run.err")"
 
+# ---- the pre-warm's piece (TASK166) -------------------------------------------
+
+# prewarm_test <bench root>: a piece is the case's own run with display
+# sync off and seconds= cut to the time left; with more time left than
+# seconds=, it keeps seconds=.
+prewarm_test() {
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	mkcase pw 'renderer=metal size=640x480 vsync=1 seconds=9 pace=own'
+	_pt0=$(date +%s)
+	: > "$B/release/baseq2/config.cfg"
+	with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
+		q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" 1 2> "${T:?}/pw.err" ||
+		{ echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
+	[ $(($(date +%s) - _pt0)) -le 7 ] || { echo "a piece with 1 s left ran $(($(date +%s) - _pt0)) s"; return 1; }
+	grep -q '^bench: quake2: TERM after 1 s$' "${T:?}/pw.log" || { echo "a piece with 1 s left did not get TERM after 1 s"; return 1; }
+	sed -n 's/^arg //p' "${T:?}/pw.log" | tr '\n' ' ' | grep -q ' +set r_vsync 0 ' || { echo "a piece kept display sync on"; return 1; }
+	mkcase pw 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
+	with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX=2 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
+		q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" 100 2> "${T:?}/pw.err" ||
+		{ echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
+	grep -q '^bench: quake2: TERM after 1 s$' "${T:?}/pw.log" || { echo "a piece with 100 s left did not keep seconds=1"; return 1; }
+}
+prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
+unset Q2H_ROOT
+
 # ---- the metrics --------------------------------------------------------------
 
 L=${T:?}/metrics.log
@@ -405,13 +447,15 @@ L=${T:?}/metrics.log
 	echo 'ref_metal: rt shadows: frame 4: 2073600 pixels, 5 in range, 5 traced, 2 shadowed, 20 rays, 1.700 ms'
 	echo 'ref_metal: rt shadows: frame 5: 2073600 pixels, 7 in range, 7 traced, 3 shadowed, 28 rays, 2.100 ms'
 	echo 'ref_metal: rt shadows: frame 6: 2073600 pixels, 7 in range, 7 traced, 3 shadowed, 28 rays, - ms'
+	echo 'ref_metal: rt shadows: frame 7: 307200 pixels, 1000 in range, 900 traced, 300 shadowed, 1200 rays, 0.250 ms, traced at 320x240, 9 upsample fallbacks'
 	echo 'ref_metal: rt ao: frame 1: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 8.000 ms'
 	echo 'ref_metal: rt ao: frame 2: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 8.000 ms'
 	echo 'Map: base2ref_metal: rt ao: frame 3: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.600 ms'
-	echo 'ref_metal: rt ao: frame 4: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.700 ms'
+	echo 'ref_metal: rt ao: frame 4: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.700 ms, traced at 960x540, 3 upsample fallbacks'
 	echo '689 frames, 0.1 seconds: 6890.0 fps'
 	echo '12 frames, 9.0 seconds: 1.3 fps'
 	echo 'ref_metal: metal_stats: 1000 frames, 400 without a drawable, 3 skipped, 1 failed command buffers, 0 readbacks'
+	echo 'ref_metal: metal_rate: 407.3 presented a second over 7.02 s from 1.00 s, 2859 presented, 120 with every present slot held, 400 without a drawable'
 } > "$L"
 mkcase m "$ok_set skip=2"
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> "${T:?}/m.err" || bad "the metrics failed: $(cat "${T:?}/m.err")"
@@ -424,15 +468,19 @@ metric.no_drawable=400
 metric.presented=600
 metric.skipped=3
 metric.failed=1
+metric.presented_rate=407.3
+metric.rate_window_s=7.02
+metric.rate_presented=2859
+metric.held=120
 metric.scaler_ms=0.9
 metric.scaler_ms_p90=1
 metric.scaler_ms_n=3
-metric.rts_ms=1.7
+metric.rts_ms=1.5
 metric.rts_ms_p90=2.1
-metric.rts_ms_n=3
-metric.rts_traced_ms=1.9
+metric.rts_ms_n=4
+metric.rts_traced_ms=1.7
 metric.rts_traced_ms_p90=2.1
-metric.rts_traced_ms_n=2
+metric.rts_traced_ms_n=3
 metric.rtao_ms=3.65
 metric.rtao_ms_p90=3.7
 metric.rtao_ms_n=2
@@ -442,7 +490,7 @@ cmp -s "${T:?}/m.want" "${T:?}/m.out" || bad "the metrics of the synthetic log: 
 # scaler's lines have no frame number and are all counted
 mkcase m3 "$ok_set after_frame=3"
 q2h "${T:?}/m3.case" adapter_metrics "${T:?}/m3.case" "$L" > "${T:?}/m3.out" 2> "${T:?}/m.err" || bad "the metrics failed: $(cat "${T:?}/m.err")"
-for l in metric.rts_ms=1.9 metric.rts_ms_n=2 metric.rts_traced_ms_n=2 metric.rtao_ms=3.7 metric.rtao_ms_n=1 metric.scaler_ms=0.95 metric.scaler_ms_n=4; do
+for l in metric.rts_ms=1.7 metric.rts_ms_n=3 metric.rts_traced_ms_n=3 metric.rtao_ms=3.7 metric.rtao_ms_n=1 metric.scaler_ms=0.95 metric.scaler_ms_n=4; do
 	grep -qx "$l" "${T:?}/m3.out" || bad "after_frame=3: no $l in $(tr '\n' ' ' < "${T:?}/m3.out")"
 done
 L=${T:?}/mgl.log
@@ -450,6 +498,14 @@ printf 'mgl: 500 frames, 20 without a drawable, 0 skipped, 0 draws past the vert
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
 printf 'metric.frames=500\nmetric.no_drawable=20\nmetric.presented=480\nmetric.skipped=0\nmetric.failed=2\n' | cmp -s - "${T:?}/m.out" ||
 	bad "the shim's totals: $(tr '\n' ' ' < "${T:?}/m.out")"
+# the shim's rate line (TASK161); a window of 0 s has no rate
+printf 'mgl: 500 frames, 20 without a drawable, 0 skipped, 0 draws past the vertex ring\nmgl: rate: 3967.0 presented a second over 7.00 s from 1.00 s, 27769 presented, 4 with every present slot held, 20 without a drawable\n' > "$L"
+q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
+printf 'metric.frames=500\nmetric.no_drawable=20\nmetric.presented=480\nmetric.skipped=0\nmetric.failed=0\nmetric.presented_rate=3967.0\nmetric.rate_window_s=7.00\nmetric.rate_presented=27769\nmetric.held=4\n' | cmp -s - "${T:?}/m.out" ||
+	bad "the shim's rate line: $(tr '\n' ' ' < "${T:?}/m.out")"
+printf 'mgl: rate: 0.0 presented a second over 0.00 s from 1.00 s, 0 presented, 0 with every present slot held, 3 without a drawable\n' > "$L"
+q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
+! grep -q 'presented_rate\|rate_window_s\|held' "${T:?}/m.out" || bad "a rate line with no window gave a rate: $(tr '\n' ' ' < "${T:?}/m.out")"
 
 # The engine still prints the lines the adapter reads.
 fmt() { # <file> <fixed text>
@@ -462,6 +518,10 @@ fmt src/client/refresh/metal/rm_pure.c '"ref_metal: metal_stats: %lu frames, %lu
 fmt src/client/refresh/metal/rm_pure.c '"%lu skipped, %lu failed command buffers, "'
 fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: %lu frames, %lu without a drawable, %lu skipped, '
 fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: %lu command buffers failed\n"'
+fmt src/client/refresh/metal/common/mtl_rate.h '%s %.1f presented a second over %.2f s from %.2f s, %lu presented, '
+fmt src/client/refresh/metal/common/mtl_rate.h '%lu with every present slot held, %lu without a drawable'
+fmt src/client/refresh/metal/rm_main.c '"ref_metal: metal_rate:"'
+fmt src/client/refresh/gl1/metal/mgl_layer.m '"mgl: rate:"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: metal_stats: metalfx %s: input %dx%d, output %dx%d at %d,%d, reset"'
 fmt src/client/refresh/metal/rm_metalfx.c '", scaler %.3f ms"'
 fmt src/client/refresh/metal/rm_metalfx.c '"ref_metal: MetalFX supportsDevice: spatial %s, temporal %s, "'
@@ -603,7 +663,67 @@ for mu in 's/^adapter_build() {$/adapter_build() { return 0/|adapter_build retur
 		bad "the mutant (${mu#*|}) passed the build test"
 	fi
 done
+# the pre-warm mutants (TASK166): display sync left as the case has it, and
+# seconds= not cut to the time left
+for mu in 's/w\[i\] = "vsync=0"/w[i] = w[i]/|display sync kept' \
+	's/ _qw_s=\$4$/ :/|seconds= not cut'; do
+	sed "${mu%%|*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the pre-warm mutant (${mu#*|}) did not apply"
+	elif prewarm_test "$M" > /dev/null 2>&1; then
+		bad "the mutant (${mu#*|}) passed the pre-warm test"
+	else
+		echo "$me: mutant (${mu#*|}): caught by the pre-warm test"
+	fi
+done
+# the shadows-line mutant (TASK126): the parser back to the 18-field line only
+# must lose the divisor-2 line and so fail the metrics test
+sed 's/(n == 18 || (n == 24 \&\& f\[19\] == "traced"))/n == 18/' "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+	bad "the shadows-line mutant did not apply"
+else
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	L=${T:?}/metrics.log
+	q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/mut.out" 2> /dev/null || true
+	if cmp -s "${T:?}/m.want" "${T:?}/mut.out"; then
+		bad "the mutant (the divisor-2 shadows line dropped) passed the metrics test"
+	else
+		echo "$me: mutant (the divisor-2 shadows line dropped): caught by the metrics test"
+	fi
+fi
 unset Q2H_ROOT
+# the AO-line mutant (TASK126 slice 6): the parser back to the 25-field line only
+# must lose the divisor-2 AO line (r_rt_ao_scale's default) and so fail the metrics test
+sed 's/(n == 25 || (n == 31 \&\& f\[26\] == "traced"))/n == 25/' "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+	bad "the AO-line mutant did not apply"
+else
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	L=${T:?}/metrics.log
+	q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/mut.out" 2> /dev/null || true
+	if cmp -s "${T:?}/m.want" "${T:?}/mut.out"; then
+		bad "the mutant (the divisor-2 AO line dropped) passed the metrics test"
+	else
+		echo "$me: mutant (the divisor-2 AO line dropped): caught by the metrics test"
+	fi
+fi
+unset Q2H_ROOT
+# the stand-in mutant (FIX221): the trap moved down one line, below the
+# FAKE_DELAY line (the only line that matches it, so it occurs once), is
+# refused by the guard's own line and not by a non-zero exit alone
+sed '2{N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_DELAY:-}" \] .*\)$/\2\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
+if cmp -s "$B/release/quake2" "${T:?}/standin.mut"; then
+	bad "the stand-in mutant (the TERM trap below the FAKE_DELAY line) did not apply"
+else
+	_sm=$(standin_trap_first "${T:?}/standin.mut" 2> /dev/null) && _smrc=0 || _smrc=$?
+	if [ "$_smrc" -ne 0 ] && [ "$_sm" = "the stand-in engine's first command is not its TERM trap" ]; then
+		echo "$me: mutant (the TERM trap below the FAKE_DELAY line): refused by the stand-in guard"
+	else
+		bad "the mutant (the TERM trap below the FAKE_DELAY line) was not refused by the stand-in guard"
+	fi
+fi
 
 if [ "$fails" -ne 0 ]; then
 	printf '%s: %d failures\n' "$me" "$fails" >&2

@@ -60,6 +60,13 @@ bench_is_num() {
 	printf '%s\n' "$1" | awk '{ ok = ($0 ~ /^-?[0-9]+(\.[0-9]+)?$/) } END { exit !(NR == 1 && ok) }'
 }
 
+# bench_is_dec <text>: bench_is_num of at most 12 characters, for a reading or
+# a poll interval: a longer figure (a 400-digit "utilization") is not a
+# measurement, and awk would turn it into inf or a wrapped number.
+bench_is_dec() {
+	bench_is_num "$1" && [ "${#1}" -le 12 ]
+}
+
 # bench_tmp: makes this process's temporary directory once (BENCH_TMP); the
 # EXIT trap in bench.sh removes it. Call it in the main shell, not in $(...).
 bench_tmp() {
@@ -213,12 +220,13 @@ bench_outside_repo() {
 }
 
 # bench_pid_alive <pid>: kill -0 succeeds. An empty, zero or non-numeric
-# pid is not alive.
+# pid is not alive, nor one with a leading zero: kill -0 00 is kill(0, 0),
+# this shell's own group (TASK221 slice 3, review round 2, security N1).
 bench_pid_alive() {
 	case $1 in
-	'' | 0 | *[!0-9]*) return 1 ;;
+	'' | 0* | *[!0-9]*) return 1 ;;
 	esac
-	kill -0 "$1" 2> /dev/null
+	kill -0 "$1" 2> /dev/null # bounded-run: allowed: the primitive: bench_pid_alive
 }
 
 # bench_pid_running <pid>: alive and not a zombie (a child that exited and
@@ -232,224 +240,444 @@ bench_pid_running() {
 	return 0
 }
 
-# bench_nap: one poll interval, BENCH_LOCK_POLL seconds (a decimal is
-# allowed where sleep takes one; 1 second where it does not).
+# bench_nap [<seconds>]: one poll interval, 1 second by default (a decimal
+# is allowed where sleep takes one; 1 second where it does not). The sleep
+# runs in the background and is waited for with the wait builtin, never as
+# a foreground command (FIX192), so a signal runs the trap at once; a sleep
+# ended by a signal is not slept again. A trap that exits leaves that sleep
+# to end by itself, within the interval. snap.sh's gate and settle polls,
+# the bounded run's 1 s poll and the lock's release wait nap here.
 bench_nap() {
-	sleep "${1:-1}" 2> /dev/null || sleep 1
-}
-
-BENCH_DEFER=
-BENCH_DEFERRED=
-BENCH_SPAWN_PID=
-BENCH_SPAWN_SAID=
-
-# bench_spawn <command...>: starts the command in the background as the
-# leader of a new process group, and sets BENCH_SPAWN_PID (its pid, which
-# is also the group id). This relies on job control in a non-interactive
-# shell (set -m), which bash (3.2 and later, also as sh) and zsh have: the
-# command then starts with the signal dispositions of this shell (an
-# asynchronous list without job control starts with SIGINT and SIGQUIT
-# ignored), and bench_stop_group reaches its whole process group (not a
-# descendant that moves itself into another group or session, with
-# setsid or a job-control shell). A shell
-# without it (dash with no terminal) leaves the command in this shell's
-# group; it is said once, and the stop then reaches only the command's pid.
-# The command gets this shell's standard input (through fd 3), or /dev/null
-# when standard input is closed, and this shell's standard error (through
-# fd 9), or /dev/null when that is closed; it does not inherit fd 9, nor
-# fd 3 when standard input is open. The fork itself runs with standard
-# error on /dev/null: the forked
-# shell sets its own process group before it becomes the command, and when
-# that setpgid fails (EPERM, seen under load on macOS while this shell's
-# setpgid makes the same group, which it does) bash says "child setpgid
-# (<pid> to <pid>): Operation not permitted" on the standard error it has
-# then, a line that names an internal path (FIX83). It sets BENCH_DEFER:
-# bench_on_signal (in bench.sh) only notes a signal that arrives before the
-# caller has stored the pid, and the caller's bench_undefer acts on it, so
-# no signal falls between the "&" and "$!".
-bench_spawn() {
-	BENCH_DEFER=1
-	{ :; } 9>&2 2> /dev/null || exec 2> /dev/null
-	set -m
-	if { :; } 2> /dev/null 3<&0; then
-		{ "$@" <&3 3<&- 2>&9 9>&- & } 3<&0 9>&2 2> /dev/null
-	else
-		{ "$@" < /dev/null 2>&9 9>&- & } 9>&2 2> /dev/null
-	fi
-	BENCH_SPAWN_PID=$!
-	set +m
-	_sp_g=$(ps -o pgid= -p "$BENCH_SPAWN_PID" 2> /dev/null | tr -d ' ') || _sp_g=
-	if [ -n "$_sp_g" ] && [ "$_sp_g" != "$BENCH_SPAWN_PID" ] && [ -z "$BENCH_SPAWN_SAID" ]; then
-		BENCH_SPAWN_SAID=1
-		bench_note "this shell has no job control (set -m), so a stop reaches only the command's own pid"
+	_bn_st=0
+	sleep "${1:-1}" 2> /dev/null &
+	wait "$!" || _bn_st=$?
+	if [ "$_bn_st" -ne 0 ] && [ "$_bn_st" -le 128 ]; then
+		sleep 1 &
+		wait "$!" || :
 	fi
 }
 
-# bench_undefer: ends the window bench_spawn opened, and acts on a signal
-# that arrived in it.
-bench_undefer() {
-	BENCH_DEFER=
-	if [ -n "$BENCH_DEFERRED" ]; then
-		_ud_s=$BENCH_DEFERRED
-		BENCH_DEFERRED=
-		bench_on_signal "$_ud_s"
-	fi
-}
+BENCH_NOW=
 
-# bench_group_alive <pid> [group]: the process group that <pid> leads still
-# has a member (bash reaps an exited child at once, so a dead leader is not
-# one). With "group" (the leader is reaped, so its pid may be another
-# process's), the group alone.
-bench_group_alive() {
-	kill -0 -- "-$1" 2> /dev/null && return 0
-	[ "${2:-}" != group ] || return 1
-	bench_pid_running "$1"
+# bench_now: the clock (date +%s) in BENCH_NOW
+bench_now() {
+	BENCH_NOW=$(date +%s)
 }
-
-# bench_signal_group <signal> <pid> [group]: the signal to the process group
-# <pid> leads; to the pid alone when there is no such group (a shell
-# without job control), unless "group" is given.
-bench_signal_group() {
-	kill -s "$1" -- "-$2" 2> /dev/null && return 0
-	if [ "${3:-}" != group ]; then
-		kill -s "$1" "$2" 2> /dev/null || true
-	fi
-	return 0
-}
-
-# bench_stop_group <pid> [<grace>] [group]: stops the command bench_spawn
-# started as <pid>, and everything in its process group: TERM (and CONT, so
-# a stopped member gets it) to the group, up to <grace> seconds (default
-# BENCH_STOP_GRACE, else 10; whole seconds by the clock, so between <grace>
-# and one more) for the group to go, then KILL to the group, and up to 2 s
-# for it to go; then reaps the leader. A shell without job control falls
-# back to the pid alone. With "group" (the leader is reaped already), the
-# group only, and no reap. Its standard error is /dev/null: the shell's
-# notice of a job killed by a signal names an internal path.
+# bench_stop_group <pid>: a caller's trap stops the bounded command
+# (bench_bounded, or the command under the lock): <pid> is
+# BENCH_BOUNDED_PID, and the supervisor gets TERM and is waited for
+# (bench_bounded_stop). Any other pid gets nothing: since TASK221 the
+# supervisor is the only stop. Returns 0.
 bench_stop_group() {
-	_sg_p=$1
-	_sg_g=${2:-${BENCH_STOP_GRACE:-10}}
-	_sg_o=${3:-}
-	case $_sg_p in
-	'' | 0 | 1 | *[!0-9]*) return 0 ;;
-	esac
-	bench_signal_group TERM "$_sg_p" "$_sg_o"
-	bench_signal_group CONT "$_sg_p" "$_sg_o"
-	_sg_end=$(($(date +%s) + _sg_g))
-	while bench_group_alive "$_sg_p" "$_sg_o" && [ "$(date +%s)" -le "$_sg_end" ]; do
-		bench_nap 0.1
-	done
-	if bench_group_alive "$_sg_p" "$_sg_o"; then
-		bench_signal_group KILL "$_sg_p" "$_sg_o"
-		_sg_n=0
-		while bench_group_alive "$_sg_p" "$_sg_o" && [ "$_sg_n" -lt 20 ]; do
-			bench_nap 0.1
-			_sg_n=$((_sg_n + 1))
-		done
-	fi
-	[ "$_sg_o" = group ] || wait "$_sg_p" || true
-} 2> /dev/null
-
-# bench_watch <pid> <end> <cap>: polls the command bench_spawn started as
-# <pid> until it exits (0), it is stopped (2: state T, a stop signal, or
-# the terminal it touched from its background process group), or the clock
-# passes <end> (1; seconds since the epoch, empty for none). Only the
-# leader's state is read, so a stop of a single member of the group, or a
-# terminal stop of a member whose leader catches or ignores SIGTTOU, is not
-# detected. It polls after
-# 0.01 s, 0.02 s, then every 0.05 s up to the 40th poll (about 2 s), so a
-# short command is seen to end at once, every 0.2 s for the next 100
-# (about 20 s), then every
-# <cap> seconds, so a long one costs little. Its standard error is
-# /dev/null (the shell's job notices).
-bench_watch() {
-	_bw_p=$1
-	_bw_end=$2
-	_bw_cap=$3
-	_bw_n=0
-	while kill -0 "$_bw_p"; do
-		case $(ps -o stat= -p "$_bw_p") in
-		Z*) return 0 ;;
-		T*) return 2 ;;
-		esac
-		if [ -n "$_bw_end" ] && [ "$(date +%s)" -gt "$_bw_end" ]; then
-			return 1
-		fi
-		_bw_n=$((_bw_n + 1))
-		if [ "$_bw_n" -le 2 ]; then
-			bench_nap "0.0$_bw_n"
-		elif [ "$_bw_n" -le 40 ]; then
-			bench_nap 0.05
-		elif [ "$_bw_n" -le 140 ]; then
-			bench_nap 0.2
-		else
-			bench_nap "$_bw_cap"
-		fi
-	done
-	return 0
-} 2> /dev/null
-
-# bench_end_group <pid> <grace>: after the leader <pid> exited and was
-# reaped, gives what it left running in its process group 1 s (by the
-# clock, so 1 to 2 s) to end, then stops it (bench_stop_group with the
-# caller's <grace>, the group only). Returns 1 when it had to stop
-# something. Nothing to do without job control: the command then leads no
-# group.
-bench_end_group() {
-	kill -0 -- "-$1" 2> /dev/null || return 0
-	_eg_end=$(($(date +%s) + 1))
-	while kill -0 -- "-$1" 2> /dev/null; do
-		if [ "$(date +%s)" -gt "$_eg_end" ]; then
-			bench_stop_group "$1" "$2" group
-			return 1
-		fi
-		bench_nap 0.1
-	done
-	return 0
+	[ -n "${BENCH_BOUNDED_PID:-}" ] && [ "$1" = "$BENCH_BOUNDED_PID" ] || return 0
+	bench_bounded_stop
 }
 
 BENCH_BOUNDED_PID=
 BENCH_BOUNDED_REAPED=
+BENCH_BOUNDED_HOW=
+BENCH_BOUNDED_QUIT=
+BENCH_BOUNDED_TAG=
+BENCH_BOUNDED_UNTIL=
+BENCH_BOUNDED_EV=
+BENCH_BOUNDED_TEE=
+BENCH_BOUNDED_STARTED=
+BENCH_BOUNDED_EVDIR=
+BENCH_SV=
+
+# The process supervisor's library (scripts/lib, TASK221): beside this
+# file's directory (bash names a sourced file), else beside BENCH_ROOT,
+# else BENCH_SV_LIB, for a test that runs a copy of scripts/bench alone.
+BENCH_SV_DIR=
+if [ -n "${BASH_SOURCE:-}" ]; then BENCH_SV_DIR=$(cd "$(dirname "$BASH_SOURCE")/../../lib" 2> /dev/null && pwd -P) || BENCH_SV_DIR=; fi
+if [ ! -r "$BENCH_SV_DIR/supervise.sh" ] && [ -n "${BENCH_ROOT:-}" ]; then BENCH_SV_DIR=$(cd "$BENCH_ROOT/../lib" 2> /dev/null && pwd -P) || BENCH_SV_DIR=; fi
+if [ ! -r "$BENCH_SV_DIR/supervise.sh" ]; then BENCH_SV_DIR=${BENCH_SV_LIB:-}; fi
+
+# bench_sv: sources the supervisor's library and builds the supervisor
+# (sv_path), once per shell: BENCH_SV is its path. Exits 2 when it cannot,
+# with sv_path's reason and its own line on standard error. bench_bounded
+# calls it, so a caller that sends the bounded command's standard error
+# away (host.sh, snap.sh) calls it first, or the reason is lost (#758).
+bench_sv() {
+	[ -z "$BENCH_SV" ] || return 0
+	case $BENCH_SV_DIR in
+	/*) [ -r "$BENCH_SV_DIR/supervise.sh" ] || bench_die 2 "cannot read the process supervisor, scripts/lib/supervise.sh" ;;
+	*) bench_die 2 "cannot find the process supervisor, scripts/lib/supervise.sh" ;;
+	esac
+	# shellcheck source=../../lib/supervise.sh
+	. "$BENCH_SV_DIR/supervise.sh"
+	SV_SRC_DIR=$BENCH_SV_DIR
+	BENCH_SV=$(sv_path) || bench_die 2 "cannot build the process supervisor"
+	SV_BIN=$BENCH_SV
+}
 
 # bench_bounded <seconds> <command...>: runs the command, standard input
-# from /dev/null, in its own process group (bench_spawn), and stops the
-# group (bench_stop_group) once the command has run more than <seconds>
-# (whole seconds by the clock, so between <seconds> and one more), or when
-# it is stopped (bench_watch). Returns its status; 124 past the wall time,
-# 74 when it was stopped. Once the command has exited, what it left running
-# in its group is stopped too (bench_end_group, with the same
-# BENCH_STOP_GRACE) before the bound returns.
-# For adapters. The poll settles at every 0.5 s.
+# from /dev/null, under the process supervisor (sv_start, TASK221): the
+# command leads a process group of its own, with every signal at its
+# default, and the supervisor owns its reap. Past <seconds> (--timeout), and
+# when the command exits while members of its group are left, the
+# supervisor sends the group TERM and CONT, KILL after BENCH_STOP_GRACE
+# seconds (10), and returns once the group is empty. Returns the command's
+# status; 124 past the wall time; 125 when the supervisor could not empty
+# the group (its 126: the command may still run), or ended after the spawn
+# with no "reaped" event (a KILL of the supervisor alone: the command was
+# never reaped, bench_bounded_lost), with a note: its group is then
+# recorded in the lock state (bench_bounded_untold), so the lock it runs
+# under is kept while the group has a member, whatever this shell does next
+# (FIX184), and it is said; with no group named, the lock is kept until the
+# record is removed by hand (bench_bounded_untold). A 126 that has a
+# "spawned" line, the supervisor's "cannot watch the command" included
+# (supervise.c writes "spawned" before it can fail), is a group record. A trap's stop that comes
+# after the status is collected acts on it (bench_bounded_stop). A command
+# that cannot be run is 127; a supervisor that cannot be run (127 with no
+# events) leaves a hand record and returns 125. A first
+# word bench_to <out> <err> sends the command's output to those files (the
+# supervisor's own lines too). BENCH_BOUNDED_PID is the supervisor's pid
+# while it runs: a caller's trap stops it with bench_stop_group, which
+# sends it TERM and waits for it. The supervisor's events go to a file of
+# this shell's (BENCH_BOUNDED_EV, under TMPDIR, removed before the bound
+# returns and by a trap's stop, bench_bounded_stop); on a timeout they are
+# appended to standard error. With BENCH_BOUNDED_TAP, a path (a test's
+# FIFO), the events also go there, through tee (bench_bounded_tee).
+# It is the one bounded-run primitive (FIX122): the adapters,
+# scripts/pins.sh, scripts/ios-sim.sh and scripts/ios-device.sh run their
+# commands through it, and tests/check-bounded-run.sh refuses another
+# TERM, grace and KILL under scripts/. What ended the run is in
+# BENCH_BOUNDED_HOW, since a command may itself exit 124, 125 or 126,
+# which are told from the supervisor's own by its events
+# (bench_bounded_ours): "exit" (its own status), "wall", "until" or
+# "untold" (125). A stopped command
+# (a stop signal) is no longer told apart: the supervisor's CONT ends the
+# stop at the wall time. Two settings, each empty for none, read at a poll
+# of the supervisor every second (bench_nap 1) while it runs:
+# BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets TERM
+# once (the group's stop, with its grace), the line
+# "bench: <BENCH_BOUNDED_TAG>TERM after <n> s" goes to standard output, and
+# the status is the command's own (the supervisor's "reaped" event; a quit
+# time not under the wall time is never reached);
+# BENCH_BOUNDED_UNTIL, the name of a function: once it is true at a poll,
+# the group is stopped as past the wall time, the status is 124 and
+# BENCH_BOUNDED_HOW "until"; one that names no function is refused before
+# the command starts (status 2, as a bad wall time is), and one that is no
+# longer defined at a later poll is refused too: the group is stopped, then
+# the same status 2 and a line, never "wall".
 bench_bounded() {
-	_bb_s=$1
-	shift
-	bench_is_uint "$_bb_s" || bench_die 2 "a wall time is whole seconds"
-	_bb_end=$(($(date +%s) + _bb_s))
-	bench_spawn "$@" < /dev/null
-	BENCH_BOUNDED_PID=$BENCH_SPAWN_PID
-	BENCH_BOUNDED_REAPED=
-	bench_undefer
-	_bb_w=0
-	bench_watch "$BENCH_BOUNDED_PID" "$_bb_end" 0.5 || _bb_w=$?
-	if [ "$_bb_w" -ne 0 ]; then
-		bench_stop_group "$BENCH_BOUNDED_PID"
-		BENCH_BOUNDED_PID=
-		if [ "$_bb_w" -eq 2 ]; then
-			bench_note "the command stopped (a stop signal, or the terminal); stopped it"
-			return 74
+	bench_is_uint "$1" || bench_die 2 "a wall time is whole seconds"
+	bench_bounded_run "$1" "${BENCH_STOP_GRACE:-10}" /dev/null "$@"
+}
+
+# bench_bounded_run <seconds or empty> <grace> <input> <seconds> <command...>:
+# bench_bounded's run, also for the lock run (TASK221 slice 3): an empty
+# <seconds> is no wall time (no --timeout); <grace> is the supervisor's
+# --grace; <input> is /dev/null, or - for this shell's standard input. The
+# fourth word, the caller's own <seconds> or a placeholder, is dropped.
+# With BENCH_BOUNDED_STARTED, the name of a function, that function is
+# called with the supervisor's pid once it has started.
+bench_bounded_run() {
+	_bb_s=$1 _bb_g=$2 _bb_i=$3
+	shift 4
+	_bb_q=${BENCH_BOUNDED_QUIT:-}
+	if [ -n "$_bb_q" ]; then
+		bench_is_uint "$_bb_q" || bench_die 2 "a quit time is whole seconds"
+		[ -n "$_bb_s" ] && [ "$_bb_q" -lt "$_bb_s" ] || _bb_q=
+	fi
+	if [ -n "${BENCH_BOUNDED_UNTIL:-}" ] && ! command -v "$BENCH_BOUNDED_UNTIL" > /dev/null 2>&1; then
+		bench_die 2 "BENCH_BOUNDED_UNTIL names no function: $BENCH_BOUNDED_UNTIL"
+	fi
+	bench_sv
+	_bb_t0=$(date +%s)
+	BENCH_BOUNDED_HOW=
+	_bb_o= _bb_e=
+	if [ "${1:-}" = bench_to ]; then
+		_bb_o=$2 _bb_e=$3
+		shift 3
+	fi
+	# from here a caller's trap calls bench_stop_group, which finds the
+	# supervisor also in sv_start's fork window (sv_pid), and its status
+	# once sv_wait has collected it (SV_STATUS, empty until then); before
+	# the start it removes the events file (bench_bounded_end)
+	SV_STATUS=
+	BENCH_BOUNDED_PID=starting
+	bench_bounded_ev || bench_die 2 "cannot make a temporary file"
+	_bb_v=$BENCH_BOUNDED_EV
+	if [ -n "${BENCH_BOUNDED_TAP:-}" ]; then
+		# a test's FIFO: the events go to the file too, through tee, which
+		# opens its FIFO before the supervisor's start does (bench_bounded_tee)
+		_bb_v=$BENCH_BOUNDED_EV.tap
+		if ! mkfifo -m 600 "$_bb_v"; then
+			bench_bounded_end
+			bench_die 2 "cannot make a FIFO"
 		fi
-		bench_note "stopped a command that outlived its wall time of $_bb_s s"
-		return 124
+		tee -a "$BENCH_BOUNDED_EV" < "$_bb_v" >> "$BENCH_BOUNDED_TAP" 2> /dev/null &
+		BENCH_BOUNDED_TEE=$!
+	fi
+	# --timeout 0 is no deadline to the supervisor; a wall time of 0 is one
+	if [ -n "$_bb_s" ]; then
+		_bb_w=$_bb_s
+		[ "$_bb_w" -ne 0 ] || _bb_w=0.001
+		set -- --timeout "$_bb_w" --grace "$_bb_g" --events 9 -- "$@"
+	else
+		set -- --grace "$_bb_g" --events 9 -- "$@"
+	fi
+	if [ -z "$_bb_o" ] && [ "$_bb_i" = - ] && { :; } 2> /dev/null 3<&0; then
+		# this shell's standard input, through fd 3 (an asynchronous list
+		# reads /dev/null otherwise); a closed one is /dev/null below
+		SV_STDIN3=1
+		sv_start "$BENCH_SV" "$@" 3<&0 9>> "$_bb_v" || :
+		SV_STDIN3=
+	elif [ -z "$_bb_o" ]; then
+		sv_start "$BENCH_SV" "$@" < /dev/null 9>> "$_bb_v" || :
+	elif [ "$_bb_o" = "$_bb_e" ]; then
+		sv_start "$BENCH_SV" "$@" < /dev/null > "$_bb_o" 2>&1 9>> "$_bb_v" || :
+	else
+		sv_start "$BENCH_SV" "$@" < /dev/null > "$_bb_o" 2> "$_bb_e" 9>> "$_bb_v" || :
+	fi
+	BENCH_BOUNDED_PID=$SV_PID
+	if [ -z "$BENCH_BOUNDED_PID" ]; then
+		# a redirection failed: no supervisor started
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=exit
+		return 1
+	fi
+	if [ -n "${BENCH_BOUNDED_STARTED:-}" ]; then "$BENCH_BOUNDED_STARTED" "$BENCH_BOUNDED_PID" || :; fi
+	_bb_n=
+	if [ -n "$_bb_q" ] || [ -n "${BENCH_BOUNDED_UNTIL:-}" ]; then
+		while bench_pid_alive "$BENCH_BOUNDED_PID"; do
+			if [ -n "${BENCH_BOUNDED_UNTIL:-}" ]; then
+				# a test gone since the last poll is refused, not read as false
+				if ! command -v "$BENCH_BOUNDED_UNTIL" > /dev/null 2>&1; then
+					_bb_n=gone
+					break
+				fi
+				if "$BENCH_BOUNDED_UNTIL"; then
+					_bb_n=until
+					break
+				fi
+			fi
+			if [ -n "$_bb_q" ] && [ $(($(date +%s) - _bb_t0)) -ge "$_bb_q" ]; then
+				printf 'bench: %sTERM after %s s\n' "${BENCH_BOUNDED_TAG:-}" "$_bb_q"
+				_bb_n=quit
+				break
+			fi
+			bench_nap 1
+		done
+		[ -z "$_bb_n" ] || sv_term
 	fi
 	_bb_st=0
-	wait "$BENCH_BOUNDED_PID" 2> /dev/null || _bb_st=$?
-	BENCH_BOUNDED_REAPED=group
-	bench_end_group "$BENCH_BOUNDED_PID" "${BENCH_STOP_GRACE:-10}" || bench_note "stopped what the command left running in its process group"
-	BENCH_BOUNDED_PID=
-	BENCH_BOUNDED_REAPED=
+	sv_wait || _bb_st=$?
+	bench_bounded_tee
+	# the supervisor's own 124, 125 or 126, by its events; one that ended
+	# with no "reaped" after its "spawned" (KILLed), or with a 127, is its
+	# 126, as a trap's stop reads it (bench_bounded_lost); else the command's
+	_bb_w=exit _bb_l=
+	if bench_bounded_ours "$_bb_st"; then
+		_bb_w=$_bb_st
+	elif bench_bounded_lost "$_bb_st"; then
+		_bb_w=126 _bb_l=$_bb_st
+	fi
+	case $_bb_n:$_bb_w in
+	*:126)
+		BENCH_BOUNDED_HOW=untold
+		bench_bounded_untold
+		bench_bounded_end
+		if [ -n "$_bb_l" ]; then
+			bench_note "the process supervisor ended with status $_bb_l before the command's group was empty: it may still run"
+		elif [ -n "$_bb_s" ]; then
+			bench_note "a command outlived its wall time of $_bb_s s, or what it left running did, and it could not be stopped: it may still run"
+		else
+			bench_note "a command, or what it left running, could not be stopped: it may still run"
+		fi
+		return 125
+		;;
+	gone:*)
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=
+		bench_die 2 "BENCH_BOUNDED_UNTIL names no function at a poll: ${BENCH_BOUNDED_UNTIL:-}; stopped the command"
+		;;
+	until:*)
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=until
+		return 124
+		;;
+	quit:*) _bb_st=$(bench_bounded_event reaped status) || _bb_st=143 ;;
+	*:124)
+		cat "$BENCH_BOUNDED_EV" >&2 2> /dev/null || :
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=wall
+		bench_note "stopped a command that outlived its wall time of $_bb_s s"
+		return 124
+		;;
+	*:125) _bb_st=127 ;;
+	esac
+	# a stop that began after the command's own exit stopped what it left
+	if [ -f "$BENCH_BOUNDED_EV" ] && awk '$1 == "exited" { e = 1 } $1 == "term-sent" && e { f = 1 } END { exit !f }' "$BENCH_BOUNDED_EV"; then
+		bench_note "stopped what the command left running in its process group"
+	fi
+	bench_bounded_end
+	BENCH_BOUNDED_HOW=exit
 	return "$_bb_st"
 }
 
+# bench_bounded_event <event> <key>: the value of <key>= in the last line
+# of the supervisor's events (BENCH_BOUNDED_EV) that starts with <event>;
+# false when there is none
+bench_bounded_event() {
+	[ -f "${BENCH_BOUNDED_EV:-}" ] || return 1
+	awk -v e="$1" -v k="$2=" '$1 == e { for (i = 2; i <= NF; i++) if (index($i, k) == 1) v = substr($i, length(k) + 1) } END { if (v == "") exit 1; print v }' "$BENCH_BOUNDED_EV"
+}
+
+# bench_bounded_said <event>: the supervisor's events hold a line <event>
+bench_bounded_said() {
+	[ -f "${BENCH_BOUNDED_EV:-}" ] && awk -v e="$1" '$1 == e { f = 1 } END { exit !f }' "$BENCH_BOUNDED_EV"
+}
+
+# bench_bounded_ours <status>: the supervisor's status <status> is its own,
+# not the command's, which it passes through and which may be 124, 125 or
+# 126 too (correctness B1, round 1). By its events: 124 is the wall time
+# only with a "deadline" event; 125 (cannot run) only with no "spawned"
+# event; 126 (cannot empty the group) only with no "reaped" event, since
+# the group may then still have a member. Any other status is the command's.
+bench_bounded_ours() {
+	case $1 in
+	124) bench_bounded_said deadline ;;
+	125) ! bench_bounded_said spawned ;;
+	126) ! bench_bounded_said reaped ;;
+	*) return 1 ;;
+	esac
+}
+
+# bench_bounded_lost <status>: the supervisor's status <status>, which is
+# not its own (bench_bounded_ours), still leaves the command running as far
+# as its events tell: no "reaped" event, and a "spawned" one or a 127. A
+# command's own status always comes with "reaped", so this is a supervisor
+# that was KILLed or died after the spawn, or a shell's wait that collected
+# no status. Both of bench_bounded's paths take it as the supervisor's 126
+# (bench_bounded_run after sv_wait, and bench_bounded_stop): the group is
+# recorded (bench_bounded_untold), and bench_bounded returns 125 with
+# BENCH_BOUNDED_HOW "untold" (review round 2, security B1).
+bench_bounded_lost() {
+	! bench_bounded_said reaped && { [ "$1" -eq 127 ] || bench_bounded_said spawned; }
+}
+
+# bench_bounded_untold: after a supervisor's 126, records the command's
+# process group (its "spawned" event) in the lock state, so the lock is
+# kept while the group has a member (bench_lock_record <pgid> group).
+# When the supervisor named no group (a failed events write, or no events
+# at all), nothing tells when the command is gone: the
+# lock is kept until the record is removed by hand (bench_lock_record <id>
+# hand, under the supervisor's pid, else this shell's; security I1, review
+# round 2). A 126 that has a "spawned" line is never a hand record. A caller without the lock's code (core/lock.sh) runs under no
+# lock of this core's, and records nothing.
+bench_bounded_untold() {
+	_bu_g=$(bench_bounded_event spawned pgid) || _bu_g=
+	case $_bu_g in
+	'' | 0* | 1 | *[!0-9]*)
+		bench_note "the supervisor named no process group to watch"
+		_bu_g=${BENCH_BOUNDED_PID:-}
+		case $_bu_g in '' | 0* | 1 | *[!0-9]*) _bu_g=$$ ;; esac
+		_bu_k=hand
+		;;
+	*) _bu_k=group ;;
+	esac
+	if command -v bench_lock_record > /dev/null 2>&1; then bench_lock_record "$_bu_g" "$_bu_k"; fi
+}
+
+# bench_bounded_ev: makes the events file, BENCH_BOUNDED_EV: a name mktemp
+# gives (-u), set before the file is made (noclobber, mode 0600), so a
+# trap that runs at any point finds its own file by that name
+# (bench_bounded_end), and only that one (correctness N3, round 1). It is
+# made in TMPDIR, or in BENCH_BOUNDED_EVDIR when that is set: the lock run
+# keeps its events in the lock directory, where the waiters read the
+# command's group from them (bench_lock_group_live, TASK221 slice 3)
+bench_bounded_ev() {
+	_be_n=0
+	while [ "$_be_n" -lt 5 ]; do
+		BENCH_BOUNDED_EV=$(mktemp -u "${BENCH_BOUNDED_EVDIR:-${TMPDIR:-/tmp}}/bench-sv.$$.XXXXXX") || BENCH_BOUNDED_EV=
+		[ -n "$BENCH_BOUNDED_EV" ] || return 1
+		if (umask 077 && set -C && : > "$BENCH_BOUNDED_EV") 2> /dev/null; then return 0; fi
+		BENCH_BOUNDED_EV=
+		_be_n=$((_be_n + 1))
+	done
+	return 1
+}
+
+# bench_bounded_tee: waits for the tee of BENCH_BOUNDED_TAP, once the
+# supervisor is gone, so the events file is whole. A read-write open of
+# its FIFO first ends a tee whose FIFO no supervisor opened (a stop before
+# the start): it sees a writer come and go, and end of file.
+bench_bounded_tee() {
+	[ -n "$BENCH_BOUNDED_TEE" ] || return 0
+	{ :; } 9<> "$BENCH_BOUNDED_EV.tap" 2> /dev/null || :
+	wait "$BENCH_BOUNDED_TEE" 2> /dev/null || :
+	BENCH_BOUNDED_TEE=
+}
+
+# bench_bounded_end: the bounded command is over: no pid, no events file
+bench_bounded_end() {
+	bench_bounded_tee
+	BENCH_BOUNDED_PID=
+	if [ -n "$BENCH_BOUNDED_EV" ]; then rm -f "$BENCH_BOUNDED_EV" "$BENCH_BOUNDED_EV.tap"; fi
+	BENCH_BOUNDED_EV=
+}
+
+# bench_bounded_stop: bench_stop_group for the bounded command: TERM to its
+# supervisor, which stops the group, and a wait for it (sv_stop); its 126
+# is recorded as bench_bounded records it. When bench_bounded's sv_wait has
+# already collected the supervisor's status (SV_PID empty, SV_STATUS set),
+# that status is the one acted on, not sv_stop's 0 for no supervisor: a
+# trap that comes after a 126 is collected and before bench_bounded has
+# recorded it records it here (correctness I1, review round 2).
+# SV_STATUS is tested first: sv_wait sets it before it clears SV_PID, and
+# bench_bounded empties it before each run, so a set SV_STATUS is this
+# run's collected status at any point of sv_wait, and the supervisor it
+# belongs to is not signalled or waited for again.
+# A trap that lands after sv_wait's wait has reaped the supervisor and
+# before SV_STATUS is set waits again in sv_stop: bash gives the status
+# again, /bin/sh (bench.sh's shell) gives 127, which is the shell's, not
+# the supervisor's (it never returns 127 itself). So a status is decided
+# by the supervisor's events too, never by the wait alone: with no
+# "reaped" event, a 127, or any status after a "spawned" event, is taken
+# as its 126 (a group record when "spawned" names one, else a hand
+# record), since a command's own status always comes with "reaped"
+# (review round 3, correctness I1 and security I2).
+bench_bounded_stop() {
+	_bs_st=0
+	if [ -n "$SV_STATUS" ]; then
+		_bs_st=$SV_STATUS
+	else
+		sv_stop || _bs_st=$?
+	fi
+	bench_bounded_tee
+	if bench_bounded_ours "$_bs_st"; then
+		[ "$_bs_st" -ne 126 ] || bench_bounded_untold
+	elif bench_bounded_lost "$_bs_st"; then
+		bench_bounded_untold
+	fi
+	bench_bounded_end
+}
+
+# bench_to <out> <err> <command...>: becomes the command (exec) with
+# standard output to the file <out> and standard error to <err>; the same
+# path twice opens it once for both. For bench_bounded's callers, so
+# that a command's output goes to its log while the core's own lines stay
+# on the caller's standard error. A file that cannot be opened ends it
+# with a failure, and so does a command that cannot be run (127).
+bench_to() {
+	_bt_o=$1
+	_bt_e=$2
+	shift 2
+	if [ "$_bt_o" = "$_bt_e" ]; then exec "$@" > "$_bt_o" 2>&1; fi
+	exec "$@" > "$_bt_o" 2> "$_bt_e"
+}
+
+# bench_deferred <status>: the first call of the signal trap of a caller of
+# bench_bounded outside bench.sh (FIX122). Nothing is deferred since
+# TASK221 slice 3 (the supervisor's fork window is sv_pid's), so it is
+# false: the trap goes on to stop the bounded command (bench_stop_group)
+# and exit.
+bench_deferred() {
+	return 1
+}
 # bench_load: the one-minute load average, or "unknown".
 bench_load() {
 	_ld=$(sysctl -n vm.loadavg 2> /dev/null | awk '{ print $2 }') || _ld=

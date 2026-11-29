@@ -109,6 +109,7 @@ typedef struct
 	unsigned long sprite_skips, beam_skips, null_skips, bmodel_trans_skips, ent_skips;
 	unsigned long presents;              /* presents handed to the present queue, display sync off (FIX51) */
 	unsigned long present_drains_late;   /* waits for every present to be done that ended at their bound: must stay 0 (FIX69) */
+	unsigned long present_held;          /* frames, display sync off, that found every present slot held (TASK161) */
 } rmb_stats_t;
 
 /* A buffer of this size holds every metal_stats line (rm_stats_format, rm_world_format, host-tested). */
@@ -568,40 +569,12 @@ long rm_world_fan(unsigned long base, long n, unsigned *idx, unsigned long cap);
 int rm_range_ok(long first, long count, long total);
 
 /*
- * A lump of the BSP file: fileofs and filelen not negative, fileofs a
- * multiple of 4 (the loaders read the records' int and float fields in
- * place), the lump inside the file's len bytes.
- */
-int rm_lump_ok(long fileofs, long filelen, long len);
-
-/* A face's edges: at least 3, inside the surfedge lump. */
-int rm_face_edges_ok(long firstedge, long numedges, long numsurfedges);
-
-/* A surfedge names edge |e| of numedges: 1 when -numedges < e < numedges. */
-int rm_surfedge_ok(long e, long numedges);
-
-/*
- * The raw texinfo lump before files/models.c reads it (Mod_LoadTexinfo
- * follows nexttexinfo unchecked and counts each chain until it ends or
- * returns to its start): next[i] for each of count texinfos, already
- * swapped. 1 when every next is 0 or below (the end) or names a texinfo,
- * and the chain from every texinfo ends or returns to it within count
- * steps; 0 otherwise (the map is refused).
- */
-int rm_texinfo_chains_ok(const int *next, long count);
-
-/*
- * The header of a visibility lump of len bytes that says it holds
- * numclusters clusters: 0 to RM_MAX_MAP_LEAFS, and its 4 + 8 * numclusters
- * bytes of offsets inside the lump (files/models.c swaps them in place
- * unchecked).
- */
-int rm_vis_header_ok(long numclusters, long len);
-
-/*
  * A leaf's cluster and area: the cluster -1 or below numclusters when the
  * map has visibility (R_MarkLeaves indexes the PVS row by it), the area
- * inside the client's areabits (R_AreaVisible).
+ * inside the client's areabits (R_AreaVisible). The cluster half is a second
+ * line of defence behind Mod_CheckLeafs, which runs first in rm_model.c;
+ * without vis it accepts what Mod_CheckLeafs already refused, so the area
+ * bound is the only part unique to this check.
  */
 int rm_leaf_ok(long cluster, long area, long numclusters, int has_vis);
 
@@ -611,36 +584,6 @@ int rm_leaf_ok(long cluster, long area, long numclusters, int has_vis);
  * the leaf's marksurface fields as children.
  */
 int rm_leaf_contents_ok(long contents);
-
-/*
- * The world's head before files/models.c reads the nodes: at least one
- * node (Mod_LoadNodes sets the parents from node 0, and the draw starts
- * there) and a model 0 whose head node is one of them. A world without
- * nodes would leave its node array empty and aliased by the next hunk
- * allocation.
- */
-int rm_world_head_ok(long numnodes, long nummodels, long headnode);
-
-/*
- * The raw node lump before files/models.c links it: children holds the two
- * children of each of numnodes nodes, already swapped (a node index, or
- * -1 - leaf for a leaf); seen has numnodes bytes of scratch. 1 when node 0
- * is no node's child, every other node is a child at most once (of one
- * node, in one of its two slots), every node child is below numnodes and
- * every leaf child below numleafs; 0 otherwise. The nodes reachable from
- * node 0 are then a tree: Mod_SetParent, Mod_NumberLeafs and the draw
- * visit each node once, and a node's surfaces enter a texture chain once.
- */
-int rm_node_tree_ok(const int *children, long numnodes, long numleafs, unsigned char *seen);
-
-/*
- * Marks [first, first + count) of owner[total] as taken (a node's
- * surfaces): 0, and nothing marked, when the range leaves the table or a
- * surface is taken already. gl1 links a surface into its texture chain
- * once per node that holds it, so a surface in two nodes would make the
- * chain a loop.
- */
-int rm_mark_once(unsigned char *owner, long total, long first, long count);
 
 /*
  * What a model slot holds, from its name, its loaded flag and whether it
@@ -1612,6 +1555,103 @@ int rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen);
  */
 void rmb_colorspace_set(int mode);
 
+/*
+ * r_hdr (TASK196, HD2): the float16 path on (1) or off, applied to the
+ * layer between frames and at rmb_attach; the frame's colour targets,
+ * the present slots and the pipelines follow at the next frame. While
+ * it is on metal_colorspace leaves the layer's colour space alone.
+ */
+void rmb_hdr_set(int active);
+
+/*
+ * A pipeline of the float16 path could not be built (rmb_fmt_pipe, the
+ * present's): r_hdr is off until the next renderer start (vid_restart),
+ * which tries it again (FIX133), said once on stderr by the
+ * caller. It takes effect through the next rmb_hdr_set, between frames,
+ * the way a live r_hdr 0 does; the frame that failed is not presented.
+ */
+void rmb_hdr_fail(void);
+
+/* rmb_hdr_fail was called: rmb_hdr_set(1) then leaves the path off */
+int rmb_hdr_failed(void);
+
+/*
+ * Clears rmb_hdr_fail's flag. Only rmb_resources_close calls it, after it
+ * has emptied the caches that remember the failure, so the flag and the
+ * caches reset together (FIX133); a detach and an attach keep both.
+ */
+void rmb_hdr_retry(void);
+
+/* the float16 path is in force on the layer (the colour targets are RM_FMT_RGBA16F) */
+int rmb_hdr_on(void);
+
+/* metal_hdr_info's line (rm_hdr_info_format), from the layer's state now; 1 when it fits */
+int rmb_hdr_info(char *buf, size_t len);
+
+/*
+ * TASK196 (HD3): the display's headroom now and its potential, each below
+ * 0 when it is unavailable (no reading yet: HD1 reads them).
+ */
+void rmb_hdr_headroom(float *now, float *potential);
+
+/* the peak in force (mtl_hdr_peak; below 1.0 is 1.0) for the tone map and the present, from the next pass that uses it */
+void rmb_hdr_peak_set(float peak);
+
+/*
+ * The tone map (rm_fragment_tonemap, common/mtl_hdr_math.h) over the
+ * rectangle (x, y, w, h) of the float16 frame target, in pixels from its
+ * top left, in place at the Retro pass's seat (rmb_retro_pass): the end of
+ * the 3D view, before the 2D layer. 0, the frame untouched, off the
+ * float16 path, outside a frame, for an empty rectangle or when the
+ * pipeline did not build (rmb_hdr_fail).
+ */
+int rmb_tonemap_pass(int x, int y, int w, int h);
+
+/*
+ * metal_hdr_probe: asks for the pixel (x, y) of the next drawable that is
+ * presented (held to its size), read after the present wrote it; a
+ * negative x or y cancels. rmb_hdr_probe_take gives it once read: 1 with
+ * the drawable's pixel format (fmt), the pixel read and its 8 bytes (an
+ * RGBA16Float pixel; the first 4 of a BGRA8Unorm one), 0 while there is none.
+ */
+void rmb_hdr_probe_ask(int x, int y);
+int rmb_hdr_probe_take(int *fmt, int *x, int *y, unsigned char px[8]);
+
+#ifdef __OBJC__
+#import <Metal/Metal.h>
+
+/*
+ * The pipeline to draw with into a colour target of the format in force:
+ * ps itself on the stock path; on the float16 path its variant with every
+ * BGRA8Unorm colour attachment made RGBA16Float, built at its first use
+ * from the descriptor rmb_new_render_pipe kept (rmb_resource.m). When the
+ * variant cannot be built it says so once, turns the float16 path off
+ * (rmb_hdr_fail) and returns nil, never ps (a BGRA8Unorm pipeline is never
+ * bound to an RGBA16Float target, FIX133), for every later ask of that
+ * frame too: the draw is skipped, that frame is not presented, and the
+ * next frame is stock. nil for a nil ps.
+ */
+id<MTLRenderPipelineState> rmb_fmt_pipe(id<MTLRenderPipelineState> ps);
+
+/*
+ * rmb_fmt_pipe(ps) bound to enc: 1, or 0 with nothing bound (no enc, no
+ * ps, or its float16 variant was not built), when the caller skips the
+ * draw. Every draw of a rmb_new_render_pipe pipeline binds it through here
+ * (tests/check-ref-metal.sh).
+ */
+int rmb_fmt_bind(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps);
+
+/* newRenderPipelineStateWithDescriptor:error:, keeping a copy of d for rmb_fmt_pipe when it draws into BGRA8Unorm */
+id<MTLRenderPipelineState> rmb_new_render_pipe(MTLRenderPipelineDescriptor *d, NSError **e);
+
+/* the float16 path's present (rm_fragment_present_hdr) and SDR readback (rm_fragment_hdr_read), built at first use */
+id<MTLRenderPipelineState> rmb_present_hdr_pipe(void);
+id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
+
+/* the tone map's pipeline (rm_fragment_tonemap into RGBA16Float, HD3), built at first use */
+id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
+#endif
+
 /* Waits (bounded) for the frames on the GPU and releases the layer and the targets. */
 void rmb_detach(void);
 
@@ -1628,6 +1668,9 @@ int rmb_vsync(void);
 
 /* The counters so far. */
 void rmb_stats(rmb_stats_t *stats, rm_ledger_t *ledger);
+
+/* Only the frames ended and the frames among them without a drawable: the presented-rate sample (TASK161). */
+void rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable);
 
 /*
  * Takes a frame slot and a command buffer, sizes the targets to w by h
@@ -1661,6 +1704,18 @@ int rmb_pass_3d(int stencil);
 int rmb_pass_2d(void);
 
 /*
+ * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
+ * of the frame's colour target, in pixels from its top left: the open
+ * pass ends, the rectangle is copied, and one pass writes it back
+ * quantized to RGB565 with the 4 x 4 dither, box-filtered when filter is
+ * set, through the gamma curve (r_retro_gamma's 0 to 2;
+ * common/mtl_retro_math.h). The rectangle is clipped to the target. 0,
+ * the frame untouched, outside a frame, for an empty rectangle or when
+ * the pipeline did not build.
+ */
+int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
+
+/*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,
  * w and h from rmb_target_size); len is the size of bgra. Inside a frame
  * it reads what was drawn so far, outside one the last frame. Returns 0
@@ -1672,6 +1727,15 @@ int rmb_read(unsigned char *bgra, size_t len);
 
 /* The size of the colour target, 0 0 without one. */
 void rmb_target_size(int *w, int *h);
+
+/*
+ * TASK126 slice 6, review round 1: the smallest frame number a frame
+ * that hands out its compute command buffer from now on can carry
+ * (rmb_frame_compute's): the open frame's while it can still hand it
+ * out, else the next frame's. Every frame numbered below it was encoded
+ * before the call.
+ */
+unsigned long rmb_frame_next(void);
 
 /*
  * Blits the frame to the drawable when there is one (at rm_present_region,
@@ -1762,6 +1826,116 @@ int rm_2d_sharp(float cvar, int smp, int flat_linear);
  * is not finite included.
  */
 int rm_colorspace_mode(float cvar);
+
+/*
+ * r_hdr (TASK196, HD2; docs/plans/hdr-output.md): 1 when the cvar is
+ * exactly 1; 0 for every other value, a value that is not finite included.
+ */
+int rm_hdr_mode(float cvar);
+
+/* the float16 path is taken: r_hdr's mode on, and not under Retro, a 16-bit SDR look (the plan's H5) */
+int rm_hdr_active(int mode, int retro);
+
+/* the colour targets' pixel format: RM_FMT_RGBA16F on the float16 path, RM_FMT_BGRA8 (stock) otherwise */
+#define RM_FMT_BGRA8 80     /* MTLPixelFormatBGRA8Unorm */
+#define RM_FMT_RGBA16F 115  /* MTLPixelFormatRGBA16Float */
+int rm_hdr_format(int active);
+
+/*
+ * A present slot's target (FIX51) is kept for the next frame only at the
+ * frame's size and the colour format in force: a size or a format change
+ * drops every slot, so a live switch back to r_hdr 0 draws into BGRA8 again.
+ */
+int rm_hdr_slot_keep(int fmt, int w, int h, int want_fmt, int want_w, int want_h);
+
+/*
+ * the note of a MetalFX scaler the GPU will not make in colour format fmt (HD4):
+ * RM_FX_NOTE_HDR for RM_FMT_RGBA16F (MetalFX is off under r_hdr 1), RM_FX_NOTE_UNMADE otherwise
+ */
+int rm_hdr_fx_note(int fmt);
+
+/*
+ * metal_hdr_info's line (without a newline): the layer's pixel format
+ * (fmt, an RM_FMT_* or another MTLPixelFormat by number), its colour
+ * space's name (cs, NULL for none), the EDR property, and the display's
+ * headroom now and its potential, each "unavailable" when below 0 or not
+ * finite. 1 when it fits; 0, with buf empty, when it does not.
+ */
+int rm_hdr_info_format(int fmt, const char *cs, int edr, float now, float potential, char *buf, size_t len);
+
+/*
+ * TASK196 (HD3): the report line printed on a live change of r_hdr or
+ * r_hdr_peak (without a newline): "off"; "on, shown at SDR" with the
+ * reason when the headroom now is unavailable or not above 1.0; else
+ * "on" with the peak in force (mtl_hdr_peak of cvar and now), the cvar
+ * and the headroom now and its potential. 1 when it fits; 0, with buf
+ * empty, when it does not.
+ */
+int rm_hdr_report(int active, float cvar, float now, float potential, char *buf, size_t len);
+
+/* metal_hdr_info's second line: the peak in force, r_hdr_peak and the headroom now; as rm_hdr_report */
+int rm_hdr_peak_line(float cvar, float now, char *buf, size_t len);
+
+/* a float16 (IEEE 754 binary16) from its bits, the subnormals, infinities and NaN included */
+float rm_hdr_half(unsigned short h);
+
+/*
+ * metal_hdr_probe's line: the pixel (x, y) of the drawable, its format
+ * (RM_FMT_RGBA16F: px is 8 bytes, four little-endian float16; RM_FMT_BGRA8:
+ * 4 bytes, b g r a; any other: not read) and its four values, and whether
+ * a colour component is above SDR white (1.0). As rm_hdr_report.
+ */
+int rm_hdr_probe_format(int fmt, int x, int y, const unsigned char *px, char *buf, size_t len);
+
+/*
+ * metal_hdr_probe's two arguments: 1 with x and y each a whole decimal
+ * number held to [0, INT_MAX] (a negative one is 0, a huge one INT_MAX,
+ * which the probe then holds to the drawable's size); 0, x and y left
+ * as they are, when either is missing or not a whole number.
+ */
+int rm_hdr_probe_args(const char *xs, const char *ys, int *x, int *y);
+
+/*
+ * A pending metal_hdr_probe wait (a frame count, 0 for none) is ended, as the
+ * renderer is shut down: 1 when one was pending, 0 otherwise; *wait is 0 after.
+ */
+int rm_hdr_probe_cancel(int *wait);
+
+/*
+ * The probe's generation and state in one word (rmb_encode.m keeps it in
+ * one atomic and compares and swaps the whole word), so a completion
+ * from before a re-ask never matches the new probe's word: state in the
+ * low 2 bits, generation (30 bits, wrapping) above.
+ */
+#define RM_PROBE_IDLE 0      /* nothing asked */
+#define RM_PROBE_ASKED 1     /* asked, waiting for a present */
+#define RM_PROBE_COPYING 2   /* its copy on the GPU */
+#define RM_PROBE_READ 3      /* the copy's command buffer completed */
+
+static inline unsigned
+rm_probe_word(unsigned gen, int state)
+{
+	return ((gen & 0x3fffffffu) << 2) | ((unsigned)state & 3u);
+}
+
+static inline unsigned
+rm_probe_gen(unsigned w)
+{
+	return w >> 2;
+}
+
+static inline int
+rm_probe_state(unsigned w)
+{
+	return (int)(w & 3u);
+}
+
+/* a new ask (arm) or a cancel: the next generation, asked or idle */
+static inline unsigned
+rm_probe_ask_word(unsigned w, int arm)
+{
+	return rm_probe_word(rm_probe_gen(w) + 1u, arm ? RM_PROBE_ASKED : RM_PROBE_IDLE);
+}
 
 /*
  * Loads ref_metal.metallib from dir and builds the 2D pipeline table and

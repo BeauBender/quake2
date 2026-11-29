@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "header/rm_gbuf.h"
+#include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the forward marks (MTL_IQ_FWD_*) */
 
 /* the 162 light normals, as rm_pure.c's table of gl1's r_avertexnormals */
 static const float rm_gb_anorms[RM_NUMVERTEXNORMALS][3] = {
@@ -234,6 +235,45 @@ rm_gb_show(float v)
 	}
 
 	return (v < (float)RM_GB_SHOW_MAX) ? (int)v : RM_GB_SHOW_MAX;
+}
+
+unsigned
+rm_gb_region_ref(int show, int path, int pass, int shadow, unsigned code)
+{
+	if ((show != RM_GB_SHOW_REGION) || (path != RM_GB_PATH_GBUFFER) || (pass != RMB_GB_PASS_MOTION) || shadow)
+	{
+		return 0u;
+	}
+
+	if ((code != MTL_IQ_FWD_OTHER) && (code != MTL_IQ_FWD_WEAPON) && (code != MTL_IQ_FWD_WATER))
+	{
+		return 0u;
+	}
+
+	return code << MTL_IQ_FWD_SHIFT;
+}
+
+unsigned
+rm_gb_fwd_entity(int flags)
+{
+	return (flags & RM_RF_WEAPONMODEL) ? MTL_IQ_FWD_WEAPON : MTL_IQ_FWD_OTHER;
+}
+
+unsigned
+rm_gb_fwd_surface(int warp)
+{
+	return warp ? MTL_IQ_FWD_WATER : MTL_IQ_FWD_OTHER;
+}
+
+float
+rm_gb_flatlight(float v)
+{
+	if (!isfinite(v) || !(v > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	return (v < 1.0f) ? v : 1.0f;
 }
 
 void

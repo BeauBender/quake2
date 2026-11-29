@@ -64,6 +64,25 @@ rm_fx_supported(int m, unsigned has)
 }
 
 int
+rm_fx_writeback(float asked_v, int got, int overlaid, float *read)
+{
+	const int write = ((float)got != asked_v) && !overlaid;
+
+	if (read)
+	{
+		*read = write ? (float)got : asked_v;
+	}
+
+	return write;
+}
+
+int
+rm_fx_same(float a, float b)
+{
+	return (a == b) || (isnan(a) && isnan(b));
+}
+
+int
 rm_fx_run(int m, int rt_effect, unsigned has)
 {
 	m = rm_fx_supported(m, has);
@@ -74,6 +93,12 @@ rm_fx_run(int m, int rt_effect, unsigned has)
 	}
 
 	return m;
+}
+
+int
+rm_fx_view_mode(float asked_v, unsigned has)
+{
+	return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), 0, has);
 }
 
 int
@@ -280,6 +305,17 @@ rm_fx_reset(const rm_fx_last_t *last, int mode, const rm_fx_size_t *s, const flo
 	return r;
 }
 
+unsigned
+rm_fx_reset_effect(const rm_fx_last_t *last, int rt)
+{
+	if (last->valid && !last->rt && rt)
+	{
+		return RM_FX_RESET_EFFECT;
+	}
+
+	return 0;
+}
+
 void
 rm_fx_keep(rm_fx_last_t *last, int mode, const rm_fx_size_t *s, const float *org)
 {
@@ -303,9 +339,10 @@ rm_fx_state_reset(rm_fx_state_t *st)
 }
 
 unsigned
-rm_fx_step(rm_fx_state_t *st, int mode, const rm_fx_size_t *s, const float *org, float cut, float *jx, float *jy)
+rm_fx_step(rm_fx_state_t *st, int mode, const rm_fx_size_t *s, const float *org, int rt, float cut, float *jx,
+		float *jy)
 {
-	const unsigned reset = rm_fx_reset(&st->last, mode, s, org, cut);
+	const unsigned reset = rm_fx_reset(&st->last, mode, s, org, cut) | rm_fx_reset_effect(&st->last, rt);
 
 	if (reset)
 	{
@@ -315,6 +352,7 @@ rm_fx_step(rm_fx_state_t *st, int mode, const rm_fx_size_t *s, const float *org,
 	rm_fx_jitter(mode, st->n, jx, jy);
 	st->n++;
 	rm_fx_keep(&st->last, mode, s, org);
+	st->last.rt = rt != 0;
 	st->drew = 1;
 	return reset;
 }
@@ -392,10 +430,119 @@ rm_fx_fallback_format(const char *what, int asked, int got, const char *why, cha
 }
 
 int
+rm_dn_of(float v)
+{
+	if (!isfinite(v) || (v < 1.0f))
+	{
+		return RM_DN_OFF;
+	}
+
+	return (v < 2.0f) ? RM_DN_BILATERAL : RM_DN_METALFX;
+}
+
+int
+rm_dn_run(float v, unsigned has)
+{
+	const int dn = rm_dn_of(v);
+
+	if ((dn == RM_DN_METALFX) && !(has & RM_FX_HAS(RM_FX_DENOISED)))
+	{
+		return RM_DN_BILATERAL;
+	}
+
+	return dn;
+}
+
+float
+rm_dn_temporal(int dn, float v)
+{
+	return (dn == RM_DN_BILATERAL) ? v : 0.0f;
+}
+
+float
+rm_dn_metalfx(int dn, int wanted, float v)
+{
+	return ((dn == RM_DN_METALFX) && wanted) ? (float)RM_FX_DENOISED : v;
+}
+
+const char *
+rm_dn_name(int dn)
+{
+	switch (dn)
+	{
+		case RM_DN_OFF:
+			return "off";
+		case RM_DN_BILATERAL:
+			return "bilateral";
+		case RM_DN_METALFX:
+			return "MetalFX";
+		default:
+			return "unknown";
+	}
+}
+
+int
+rm_dn_fallback_format(char *buf, size_t len)
+{
+	size_t used = 0;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	buf[0] = '\0';
+	return rm_fx_append(buf, len, &used,
+			"ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1 (bilateral)");
+}
+
+int
+rm_dn_stats_format(int dn, int fx_mode, char *buf, size_t len)
+{
+	size_t used = 0;
+	int ok;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	buf[0] = '\0';
+	ok = rm_fx_append(buf, len, &used, "ref_metal: metal_stats: denoiser %s (r_rt_denoiser %d)", rm_dn_name(dn), dn);
+	ok = ok && ((dn != RM_DN_METALFX) || rm_fx_append(buf, len, &used,
+			", in place of the accumulation and the bilateral pass, the scaler runs as %s", rm_fx_name(fx_mode)));
+	return ok;
+}
+
+/* the scaler's reasons, bit k of RM_FX_RESET_* named by entry k */
+static const char *const rm_fx_reasons[] = { "first", "mode", "size", "rect", "cut", "effect" };
+
+/* RT7's reasons, bit k of RM_RTT_RESET_* (header/rm_rttemporal.h) named by entry k; the host test holds the two */
+static const char *const rm_rtt_reasons[] = { "first", "size", "rect", "cut", "scale" };
+
+/* appends " <name>" for each bit of set that names[] names, or " none" when no bit does */
+static int
+rm_fx_append_names(char *buf, size_t len, size_t *used, const char *const *names, size_t n, unsigned set)
+{
+	size_t k;
+	int ok = 1, any = 0;
+
+	for (k = 0; ok && (k < n); k++)
+	{
+		if (set & (1u << k))
+		{
+			ok = rm_fx_append(buf, len, used, " %s", names[k]);
+			any = 1;
+		}
+	}
+
+	return ok && (any || rm_fx_append(buf, len, used, " none"));
+}
+
+int
 rm_fx_stats_format(int mode, const rm_fx_size_t *s, unsigned resets, double gpu_ms, char *buf, size_t len)
 {
-	static const char *reasons[] = { "first", "mode", "size", "rect", "cut" };
-	size_t used = 0, k;
+	size_t used = 0;
 	int ok;
 
 	if (len == 0)
@@ -406,18 +553,44 @@ rm_fx_stats_format(int mode, const rm_fx_size_t *s, unsigned resets, double gpu_
 	buf[0] = '\0';
 	ok = rm_fx_append(buf, len, &used, "ref_metal: metal_stats: metalfx %s: input %dx%d, output %dx%d at %d,%d, reset",
 			rm_fx_name(mode), s->iw, s->ih, s->ow, s->oh, s->ox, s->oy);
-
-	for (k = 0; ok && (k < sizeof(reasons) / sizeof(reasons[0])); k++)
-	{
-		if (resets & (1u << k))
-		{
-			ok = rm_fx_append(buf, len, &used, " %s", reasons[k]);
-		}
-	}
-
-	ok = ok && (resets || rm_fx_append(buf, len, &used, " none"));
+	ok = ok && rm_fx_append_names(buf, len, &used, rm_fx_reasons, sizeof(rm_fx_reasons) / sizeof(rm_fx_reasons[0]),
+			resets);
 	ok = ok && ((gpu_ms >= 0.0) ? rm_fx_append(buf, len, &used, ", scaler %.3f ms", gpu_ms) :
 			rm_fx_append(buf, len, &used, ", scaler not timed"));
+	return ok;
+}
+
+int
+rm_fx_reset_says(int scaled, float stats, unsigned scaler, unsigned temporal)
+{
+	/* written so that a NaN says nothing */
+	return scaled && isfinite(stats) && (stats >= 1.0f) && (scaler || temporal);
+}
+
+int
+rm_fx_reset_line_format(unsigned scaler, unsigned temporal, char *buf, size_t len)
+{
+	size_t used = 0;
+	int ok;
+
+	if (len == 0)
+	{
+		return 0;
+	}
+
+	buf[0] = '\0';
+
+	if (!scaler && !temporal)
+	{
+		return 0;
+	}
+
+	ok = rm_fx_append(buf, len, &used, "ref_metal: r_rt_stats: reset: scaler");
+	ok = ok && rm_fx_append_names(buf, len, &used, rm_fx_reasons, sizeof(rm_fx_reasons) / sizeof(rm_fx_reasons[0]),
+			scaler);
+	ok = ok && rm_fx_append(buf, len, &used, ", temporal");
+	ok = ok && rm_fx_append_names(buf, len, &used, rm_rtt_reasons, sizeof(rm_rtt_reasons) / sizeof(rm_rtt_reasons[0]),
+			temporal);
 	return ok;
 }
 
@@ -461,6 +634,13 @@ rm_fx_note_format(int note, int mode, const rm_fx_size_t *s, char *buf, size_t l
 	{
 		return rm_fx_append(buf, len, &used, "ref_metal: the view's targets do not fit the MetalFX %s scaler from "
 				"%dx%d to %dx%d; the view is stretched", rm_fx_name(mode), s->iw, s->ih, s->ow, s->oh);
+	}
+
+	if (note == RM_FX_NOTE_HDR)
+	{
+		return rm_fx_append(buf, len, &used, "ref_metal: the MetalFX %s scaler from %dx%d to %dx%d cannot be made "
+				"in float16 colour; it is off under r_hdr 1 and the view is stretched", rm_fx_name(mode), s->iw, s->ih,
+				s->ow, s->oh);
 	}
 
 	return 0;

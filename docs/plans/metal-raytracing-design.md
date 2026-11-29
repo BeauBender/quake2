@@ -5,6 +5,11 @@ Q2RTXM import, rasterizer first, hybrid RT on real hardware); verification
 through the pin harness (`docs/plans/metal-port-harness.md`, TASK27).
 Prerequisite: TASK28's native `ref_metal` passes every gl1 pin with RT off.
 
+Every effect here is a layer on the stock lightmap. Selectable
+presentations beside it, an RT-primary mode that replaces the lightmap and
+a 3dfx Glide-style retro look, are planned in
+[the presentation modes plan](presentation-modes.md) (TASK174).
+
 Every number marked *assumed* is a design assumption to be replaced by a
 measurement in the first sub-card (RT1); the engine limits are from the tree.
 
@@ -246,6 +251,18 @@ builds so that both can be measured. The decision is INFORM12 (#262),
 open: the owner put it on hold on 2026-11-14 until image-quality data
 exists.
 
+**The switch and the scale (TASK109, reconciled).** No `r_rt_scale` is
+added. By the owner's direction of 2026-11-14 (on TASK109, #263, and
+INFORM12), the MetalFX scaler is a property of the 3D view, chosen with or
+without a ray-traced effect: TASK111 (#265) built `r_metalfx` (off,
+spatial, temporal, temporal denoised) and `r_metalfx_scale`, the internal
+size as a fraction of the world refdef's rectangle, and they are the
+internal scale for every path. Option A is `r_metalfx 2` with
+`r_metalfx_scale 0` (the family default) and a ray-traced effect on;
+options E and C have `r_metalfx 0`. Where this document wrote
+`r_rt_scale`, read `r_metalfx_scale` under `r_metalfx 2`, and read
+`r_rt_scale 1` ("no scaler") as `r_metalfx 0`.
+
 Every measured cost in this subsection is quoted from section 8: the M6,
 the compute-dispatch ray queries, the synthetic closed scene, synthetic scaler
 inputs, the later level of a process. Section 8 did not measure the
@@ -269,10 +286,11 @@ of that rectangle, and the internal size is a fraction of it. The scaler
 writes the rectangle at its place in the frame, either through its
 `outputOffsetX` and `outputOffsetY` (declared from macOS 27 in the SDK's
 `MTLFXTemporalScaler.h`) or into a texture of the rectangle's size that is
-copied there; RT11 picks one. 2D (HUD, console, menus, cinematics) draws
-after it at the window size, unscaled. With every `r_rt_*` effect off there
-is no internal resolution and no scaler: the frame renders at the refdef's
-rectangle, as before, so the gl1 pins are untouched.
+copied there; TASK111 picked the copy (`rmb_fx_upscale`). 2D (HUD,
+console, menus, cinematics) draws after it at the window size, unscaled.
+With `r_metalfx 0` (the default) there is no internal resolution and no
+scaler, with or without an effect: the frame renders at the refdef's
+rectangle, as before, so the gl1 pins and the effect pins are untouched.
 
 **A refdef without a world.** In the client, the refdef with
 `RDF_NOWORLDMODEL` is the player-setup menu's model view
@@ -329,44 +347,75 @@ image-quality card (RT12), not decided here.
 | Motion vectors | section 3's `rg16float` attachment, from the unjittered current and previous view, each with its own projection, so a change of the field of view is carried by them | `RG16Float` measured. The scaler's motion-vector scale matches section 3's units, which RT2 fixes. RT7 already needs them, so the scaler adds no attachment. Their raster cost is part of RT2's G-buffer and not measured; RT10's per-pass table records it |
 | Jitter | the Halton (2, 3) sequence minus 0.5, in internal pixels, added to the projection and passed to the scaler each frame | the sequence section 8 drove the scaler with |
 | Exposure | auto exposure off, fixed exposure | the resolve writes the stock display-referred product, not scene light; section 8 also ran with auto exposure off |
-| Reset | set for one frame on a map load, a `vid_restart`, a camera cut, a teleport, a change of `r_rt_scale` or of the world refdef's rectangle, and the first world refdef with an effect on after one with every effect off | the same frame resets RT7's history |
+| Reset | set for one frame on a map load, a `vid_restart`, a camera cut, a teleport, a change of `r_metalfx`, of `r_metalfx_scale` or of the world refdef's rectangle, and the first scaled world refdef with an effect on after one with every effect off | a map load and a `vid_restart` reset RT7's history with it; RT7 judges the other events itself, on the same view (its own reasons, `RM_RTT_RESET_*`) |
 
 The renderer detects these events from what it already receives; the
 renderer API (`ref.h`, `API_VERSION`) does not change. A map load is
-`BeginRegistration`. A `vid_restart`, a change of `r_rt_scale`, a
-change of the world refdef's rectangle and an effect turned back on
-after a world refdef with every effect off create the scaler anew (with
-every effect off nothing writes either history, so what they hold is
-stale); the rectangle changes with `viewsize` and with the window size. A camera cut
-or a teleport is a world refdef whose view origin moved further than a
-threshold from the last world refdef's, or the first world refdef after a
-frame that drew none (a cinematic, the console with no map). The last world
-refdef is the state the cut test compares; a refdef with `RDF_NOWORLDMODEL`
-does not replace it. RT11 sets the threshold and records it here. A change
-of the field of view is not a cut: the client interpolates `fov` across a
-server frame (`cl_entities.c`), so a zoom changes it a little on every
-rendered frame, and the motion vectors already carry it. While a loading
-plaque is up the renderer receives no frame at all; the map load that
-normally ends it is a reset event of its own.
+`BeginRegistration`. A `vid_restart`, a change of `r_metalfx` or of
+`r_metalfx_scale`, a change of the world refdef's rectangle and an effect
+turned back on after a scaled world refdef with every effect off reset the
+scaler's history (with every effect off nothing writes RT7's history, so
+what it holds is stale, and the scaler's history holds frames without the
+effect); the rectangle changes with `viewsize` and with the window size.
+Each reset is a reason of `rm_fx_reset` and `rm_fx_step`
+(`src/client/refresh/metal/rm_metalfx.c`): `first`, `mode`, `size`,
+`rect`, `cut` and, from TASK109, `effect`. Only the change from no effect
+to an effect resets: an effect kept on resets nothing, and an effect
+turned off does not reset (the next world refdef's sizes are the same). A
+camera cut or a teleport is a world refdef whose view origin moved further
+than a threshold from the last world refdef's, or the first world refdef
+after a frame that drew none (a cinematic, the console with no map). The
+last world refdef is the state the cut test compares; a refdef with
+`RDF_NOWORLDMODEL` does not replace it. The threshold is
+`RM_FX_CUT_DIST`, 256 units on any axis (`header/rm_metalfx.h`), the
+client's own teleport distance: `CL_CalcViewValues` (`cl_entities.c`) does
+not interpolate the view across a jump of more than 256 units on an axis.
+RT7 cuts at the same distance (`RM_RTT_CUT_DIST`). A change of the field
+of view is not a cut: the client interpolates `fov` across a server frame
+(`cl_entities.c`), so a zoom changes it a little on every rendered frame,
+and the motion vectors already carry it. While a loading plaque is up the
+renderer receives no frame at all; the map load that normally ends it is
+a reset event of its own. Under `r_rt_stats 1` a scaled world refdef that
+resets either history prints one line with both sets of reasons,
+`ref_metal: r_rt_stats: reset: scaler <reasons>, temporal <reasons>`.
 
-**The scale: `r_rt_scale`.** Named and described here only; no cvar is
-added to the code by TASK105. RT11 adds it, with its entry in
-`doc/040_cvarlist.md`, which every new cvar needs.
+Two clients' paths draw more than one world refdef in a frame, and
+`ref_metal` does nothing special for either. Stereo is ignored:
+`RI_BeginFrame` drops the camera separation, so with `gl1_stereo` set the
+two eyes' world refdefs, whose origins the client moves by half the
+separation each way (`V_RenderView`), are two views of one frame, the
+second drawn over the first; each steps both histories, and a separation
+above 256 units would make every view a cut. `timerefresh` with an
+argument draws 128 world refdefs in one frame, and without one 128 frames
+of one; either way each of its views steps the jitter (its index goes on
+per scaled view, not per frame), and none is a cut, since the origin
+stays.
+
+**The scale: `r_metalfx_scale`.** TASK105 named it `r_rt_scale`; TASK111
+(#265) added it as `r_metalfx_scale`, with its entry in
+`doc/040_cvarlist.md`, and TASK109 uses it for the ray-traced path rather
+than adding a second cvar.
 
 - Archived. Default 0, which picks the family default below.
 - Any other value is the internal width and height as a fraction of the
-  output's, applied only while a ray-traced effect is on. 1 renders at the
-  output size and creates no scaler, and the projection is not jittered.
+  output's, applied whenever `r_metalfx` runs a scaler, with or without a
+  ray-traced effect.
+- At 1 the view renders at the output size and the scaler still runs, at
+  1:1: the temporal scaler then works as temporal anti-aliasing, with the
+  jittered projection and its history. The view runs with no scaler and no
+  jitter only at `r_metalfx 0` (options E and C). TASK105's text said 1
+  meant no scaler; the code keeps the scaler, and this is the behaviour
+  recorded here.
 - The fraction is clamped so that the ratio of output to internal size
-  stays inside the input content scale the scaler reports (1.0 to 3.0 on
-  the M6, section 8, text before the MetalFX table). The aspect ratio is
-  kept.
-- A change takes effect on the next frame, through the path a window
-  resize takes, and resets both histories.
-- It reads 1, with a line in the `vid_restart` output, where the scaler is
-  unavailable or the device has no ray tracing (section 4, "neither"; table
-  below). Unlike the effect cvars, section 4 does not force it to 0,
-  because 0 here means the family default.
+  stays inside the input content scale the scaler reports
+  (`supportedInputContentMaxScale`, 1.0 to 3.0 on the M6, section 8, text
+  before the MetalFX table; `rm_fx_scale`). The aspect ratio is kept.
+- A change takes effect on the next frame and resets the scaler's history
+  (`size`) and RT7's (its own `size`, from the render size).
+- Where the scaler is unsupported, `r_metalfx` is set back to the best mode
+  the device has, with a line (`r_metalfx_modes` names the modes), or to
+  0 where MetalFX is missing; with no scaler the scale does nothing. Unlike the effect cvars, section 4 does not
+  force the scale to 0, because 0 here means the family default.
 
 **Default internal size per family (option A).** A height in rows, so that the
 default follows the output; the fraction is that height over the output's.
@@ -379,7 +428,7 @@ TASK106 (#249) measures apple7.
 |---|---|---|---|
 | apple9 and later (M3 and later; the M6 measured) | hardware intersection; render-stage path | 1080 rows | Measured on the M6 at a 5120 x 2880 output on the compute path, the only device and output measured: the 1080p trace with the temporal scaler is 7.3 ms as a sum and 9.3 ms as one measured frame, which leaves 7.4 to 9.3 ms of the 60 Hz frame for raster, shading and RT7 (section 8, verdicts table, row RT9 (2)). An internal 2560 x 1440 leaves 1.7 to 4.8 ms (same row), too little for work that is not measured yet. For other apple9 devices and outputs this is a default to be measured (RT10) |
 | apple6 to apple8 (M1 is apple7, M2 apple8) | compute path, Metal's software traverser | 720 rows, *assumed* | Not measured: section 8 is the M6 only. Section 2 assumes 8 to 14 ms for the 1080p trace on apple7, a large part of the 60 Hz frame before the scaler, so the default sits below apple9's. TASK106 (#249) measures apple7, the scalers included; RT10 sets the default from it |
-| a device without ray tracing (section 4, "neither"), or one where `MTLFXTemporalScalerDescriptor` `supportsDevice:` is NO | none, or as section 4 | output size; `r_rt_scale` reads 1 | reported in the `vid_restart` output |
+| a device without ray tracing (section 4, "neither"), or one where `MTLFXTemporalScalerDescriptor` `supportsDevice:` is NO | none, or as section 4 | output size; `r_metalfx` set back to the best supported mode (0 where MetalFX is missing) | reported in the console when the renderer starts and when `r_metalfx` is set |
 
 These are option A's design defaults, by family only. The target matrix
 (next subsection) gives each cell, a family and a display class, a
@@ -387,7 +436,7 @@ budget that does depend on the refresh rate: at 120 Hz (an 8.3 ms frame)
 the 1080p path on the M6 is met by the 7.3 ms sum and not by the 9.3 ms
 measured frame (row RT9 (2)). RT10 sets the default per cell by the
 default policy of the next subsection, replacing this table; until then
-a lower `r_rt_scale` is the player's choice. Section 8's host has a 60 Hz
+a lower `r_metalfx_scale` is the player's choice. Section 8's host has a 60 Hz
 display, so a 120 Hz class's presented rate is measured only on the T1
 host's built-in display, for apple7 (TASK106, #249, and RT10). For
 apple9 at the 120 Hz classes RT10 takes GPU times on T2 at those sizes
@@ -422,7 +471,7 @@ cost: with the trace it is
 over the 60 Hz frame at both measured inputs on the M6, before
 rasterization or shading (verdicts table, row RT9 (2): "With the denoised
 scaler, not met at either input"). Two further reasons hold without a
-number. Section 2's denoiser is needed anyway at `r_rt_scale 1` and on a
+number. Section 2's denoiser is needed anyway at `r_metalfx 0` and on a
 device without the scaler, so the denoised scaler would be a second
 denoising path, not a replacement. And it denoises the summed colour, where
 section 2 denoises each effect before it is composed. It was not measured
@@ -438,15 +487,21 @@ frame between two rendered frames, so
 each rendered frame reaches the screen later than without it, and the frames
 it adds do not respond to input. In a game that is added latency.
 
-**RT7 and RT9.** RT7's acceptance does not change. It lands before RT11,
+**RT7 and RT9.** ~~RT7's acceptance does not change. It lands before RT11,
 so its 60 fps at 1080p on apple7 is measured at a 1920 x 1080 output,
 which traces 1080 rows with no scaler. In the target matrix that is one
-cell: apple7, 1920 x 1080 at 60 Hz, every effect on, option C. RT9's
-target is the T2 host's cell (apple9, 5120 x 2880 at 60 Hz) in
-configuration A (the default `r_rt_scale`, every effect scale at 1) and
-in configuration E (every effect scale at 1/2, `r_rt_scale 1`), as the
-next subsection names them, held with the default policy's headroom,
-not tracing at native pixels (section 6).
+cell: apple7, 1920 x 1080 at 60 Hz, every effect on, option C.~~
+Superseded by record 0014: RT7 has no frame-rate target and needs no
+apple7 host. It lands before RT11, so the GPU time and `timedemo` rate it
+records with every effect on are taken with no scaler, on the host that
+runs it, as information. RT9's
+measurements are taken in the T2 host's cell (apple9, 5120 x 2880 at 60 Hz) in
+configuration A (`r_metalfx 2`, the default `r_metalfx_scale`, every effect scale at 1) and
+in configuration E (every effect scale at 1/2, `r_metalfx 0`), as the
+next subsection names them, ~~held with the default policy's headroom,
+not tracing at native pixels (section 6).~~ Superseded by record 0014:
+recorded against the default policy's headroom, not held to it, and not
+traced at native pixels (section 6).
 
 **Not measured here, and where it is measured.** Image quality of the
 upscaled frame on real frames is RT12, which measures A, E and the
@@ -469,6 +524,13 @@ table. The scaler's cost on apple7 is TASK106
 "Levels at the start of a process"), so a frame-time test excludes them.
 
 ### Targets per GPU family and display, and the options (TASK116)
+
+Record 0014 (2026-11-22): the budgets, targets and "holds a cell" of
+this subsection are information and a basis for choosing defaults, never
+a card's acceptance criterion and never a reason to grey, hide or remove
+a setting; a feature is unavailable only where the device lacks the
+capability (section 4). Whether defaults may differ by device class is
+open in record 0014.
 
 RT9's single criterion, every effect on at the native output at the
 display's refresh, is replaced by a matrix. A cell is a GPU family, a
@@ -566,9 +628,10 @@ million, the smallest, or above 14.75 million, the largest (only C on
 
 **The options as costed.**
 
-- **C**: every effect traced at the output; no scaler, no upsample. C is
-  A at `r_rt_scale 1` and E with every effect at scale 1: the three are
-  one frame at scale 1.
+- **C**: every effect traced at the output; no scaler, no upsample
+  (`r_metalfx 0`). C is E with every effect at scale 1. A at
+  `r_metalfx_scale 1` traces the same pixels but still runs the scaler at
+  1:1 (temporal anti-aliasing), so it is not the same frame.
 - **A** (TASK105): the whole 3D frame at an internal size, upscaled by
   `MTLFXTemporalScaler`, RT7 at the internal size (the subsection above).
   Costed at the family default of the table above, 1080 rows on apple9,
@@ -603,19 +666,26 @@ million, the smallest, or above 14.75 million, the largest (only C on
 configuration by the two scales, not by "the default", so that the
 hybrid is never left implicit:
 
-- **A**: `r_rt_scale` at its default, 0 (the family default, 1080 rows
-  on apple9 until RT10), and every effect scale at 1.
-- **E**: every effect scale at 1/2, the design point, and `r_rt_scale 1`
+- **A**: `r_metalfx 2` with `r_metalfx_scale` at its default, 0 (the
+  family default, 1080 rows on apple9 until RT10), and every effect scale
+  at 1.
+- **E**: every effect scale at 1/2, the design point, and `r_metalfx 0`
   (no scaler).
-- **H**: `r_rt_scale 0.5` and every effect scale at 1/2.
-- **C**: `r_rt_scale 1` and every effect scale at 1.
+- **H**: `r_metalfx 2`, `r_metalfx_scale 0.5` and every effect scale at
+  1/2.
+- **C**: `r_metalfx 0` and every effect scale at 1.
 
-Before RT13 there are no effect scales, and A is the default
-`r_rt_scale` alone. With both design defaults (`r_rt_scale` 0 and every
-effect scale 1, "The effect scales" below) a frame with an effect on is
-configuration A: the scaler runs wherever the default internal size is
-below the output, and no effect is traced below the internal size, so no
-hybrid is on by default.
+Before RT13 there are no effect scales, and A is `r_metalfx 2` at the
+default `r_metalfx_scale` alone. `r_metalfx` defaults to 0 on every
+device until RT10 sets defaults per cell, so with the design defaults
+(`r_metalfx 0`, `r_metalfx_scale 0` and every effect scale 1, "The effect
+scales" below) a frame with an effect on is configuration C; with
+`r_metalfx 2` it is configuration A, and no effect is traced below the
+internal size, so no hybrid is on by default. As shipped (TASK126), one
+scale is not at its design default: `r_rt_ao_scale` has defaulted to 0.5
+since TASK157, so a frame with the AO on traces the AO alone at 1/2,
+which is E (or, under `r_metalfx 2`, a hybrid) for that one effect; the
+other three scales default to 1.
 
 On model R the ray cost depends only on the traced pixel count, so A, E
 and H tracing the same count cost the same in rays. They differ in the
@@ -763,7 +833,7 @@ there and the traced pixels with it.
 | RT7's accumulation and the 5x5 and 3x3 blurs, at the internal or effect size | A, C, E, H | RT10's per-pass table |
 | The temporal scaler at outputs other than 5120 x 2880 | A, H | RT11 (the T1 and T2 outputs), TASK111 (#265, the scaler's GPU time per mode and scale) |
 | The interpolator | D | TASK111 (#265), as a development option |
-| Every cost on apple7 | all | TASK106 (#249), then RT10 on the T1 host |
+| Every cost on apple7 | all | optional since record 0014: ~~TASK106 (#249), then RT10 on the T1 host~~ (superseded by record 0014) |
 | Every cost on apple8 | all | none |
 | apple9 at the 120 Hz classes: the presented rate at 120 Hz (the default policy's `timedemo` condition, item 1) | all | none (no apple9 host with a 120 Hz display; a finding for the orchestrator, as apple8's row is). The GPU time at those two sizes is RT10's, as windows on T2, judged against the cell's own 7.5 ms target (policy item 4) |
 | The render-stage path | all | RT9 |
@@ -807,8 +877,13 @@ renders as with every effect off, as under A. RT7's histories reset on
 this section's events that do not concern the scaler (a map load, a
 `vid_restart`, a camera cut, a teleport, a change of the rectangle, an
 effect turned back on after a world refdef with every effect off), and
-an effect's history also on a change of that effect's scale. At every
-effect scale 1, E is C and A at `r_rt_scale 1`: one frame, so the four
+an effect's history also on a change of that effect's scale. As built
+(TASK126) that is a reason of its own, `scale`, which resets that
+effect's history alone and, under `r_rt_stats 1`, prints
+`ref_metal: r_rt_stats: reset: <effect> scale` at any `r_metalfx`; an
+effect that keeps no history (the water reflections) has nothing to reset
+and prints no reset line. At every
+effect scale 1, E is C (`r_metalfx 0`): one frame, so the four
 effect scenarios' pins at scale 1 cover E, and section 5's double-count
 invariant applies to E's output pixels. The render-stage path (section 4)
 puts the shadow and AO queries in the lighting-resolve fragment shader;
@@ -818,18 +893,28 @@ from a fragment pass at each effect's size instead (RT9).
 
 **The effect scales (RT13), and their design defaults.** RT13 adds one
 archived cvar per effect, names them, and gives each its entry in
-`doc/040_cvarlist.md`. A value is that effect's traced width and height
+`doc/040_cvarlist.md`: `r_rt_shadows_scale`, `r_rt_sun_scale` and
+`r_rt_water_scale` (TASK126), each defaulting to 1, beside TASK157's
+`r_rt_ao_scale`, which keeps its shipped default of 0.5 (the owner's
+default on TASK126: moving it to 1 would change the default frame and
+every `rt-ao*` pin). Each takes 1, 1/2 or 1/3 only, the nearest of the
+three, since one traced pixel stands for a whole d x d block.
+RT-primary and its bounce take no scale: their output is the whole lit
+term, and they lower their cost through `r_metalfx_scale`. A value is that effect's traced width and height
 as a fraction of the output's, or of the internal size while RT11's
 scaler is on (the hybrid). The design default of every effect scale is
-1: E is off, and each effect is traced at the size the 3D frame is
-rasterized at, so with `r_rt_scale` at its default the frame is
-configuration A (above). The 1/2 at which the matrix costs E is a
+1 (AO's shipped 0.5 aside, above): E is off, and each effect is traced at the size the 3D frame is
+rasterized at, so with `r_metalfx 2` and `r_metalfx_scale` at its
+default the frame is configuration A (above), and with `r_metalfx 0` it
+is C. The 1/2 at which the matrix costs E is a
 design point, not a default. RT10 sets the effect scales' defaults per
 cell by the default policy (below), replacing these, as it replaces
-option A's per-family design defaults of `r_rt_scale` (the subsection
+option A's per-family design defaults of `r_metalfx_scale` (the subsection
 above); until then a scale below 1 is the player's choice. Where the
 device has no ray tracing (the VM) the effect scales do nothing, with a
-report line (RT13).
+report line (RT13): `ref_metal: ray tracing: none on this device: the
+effect scales do nothing`, printed once at the renderer's start beside the
+gate's line (TASK126).
 
 **Hybrids.** In general a hybrid rasterizes at a fraction s_A of the
 output, upscales with the temporal scaler and traces each effect at a
@@ -837,8 +922,11 @@ fraction s_E of the internal size, so it traces (s_A x s_E) squared of
 the output's pixels and adds the scaler (from s_A) and the upsample (to
 the internal size). H is (1/2, 1/2). Another is A with only some effects
 below the internal size, for example AO. A hybrid is RT13's effect
-scales applied to RT11's internal size, so RT13 builds it once RT11 has
-landed.
+scales applied to RT11's internal size. As built (TASK126) it falls out
+with no code of its own: every effect runs at `RM_GB_TargetSize`, which
+is the output under `r_metalfx 0` and the scaler's input under
+`r_metalfx 2`, and an effect scale divides that size. The scenarios
+`rt-all-e` and `rt-all-h` pin E and H.
 
 **Dynamic resolution.** A controller sets the scale, A's internal height,
 E's effect scales or H's pair, for the next world refdef from the
@@ -871,7 +959,7 @@ client feeds the renderer:
   while `cl_paused` is set), so the GPU time is steady and the controller
   settles.
 - Histories: this section resets both histories on a change of
-  `r_rt_scale`. A controller's step is not a change of the cvar. Section
+  `r_metalfx_scale`. A controller's step is not a change of the cvar. Section
   8 reports a supported input content scale of 1.0 to 3.0 for the
   temporal scaler; whether a per-frame change of the input size inside
   that range keeps the scaler's history was neither measured nor read
@@ -879,7 +967,7 @@ client feeds the renderer:
   size would be resampled to the new size or reset. This subsection does
   not change any reset rule; a card that builds the controller would
   narrow them, in every place they are stated (the reset row and the
-  `r_rt_scale` bullets above, RT11's row and card).
+  `r_metalfx_scale` bullets above, RT11's row and card).
 - Pins and measurements run with the controller off, at a fixed scale:
   otherwise a `timedemo` rate measures the controller, not the option.
 
@@ -914,9 +1002,9 @@ frames of accumulation take 64 x 36.8 = 2.4 s per reference frame.
 
 *Candidates.* Each option the host supports, run through the same replay
 in sequence as in play, each in a named configuration ("Configurations a
-test names", above): A (the default `r_rt_scale`, every effect scale at
-1) and A at one other `r_rt_scale`, stated, with every effect scale at
-1; E (every effect scale at 1/2, `r_rt_scale 1`); H (`r_rt_scale 0.5`,
+test names", above): A (`r_metalfx 2`, the default `r_metalfx_scale`, every effect scale at
+1) and A at one other `r_metalfx_scale`, stated, with every effect scale at
+1; E (every effect scale at 1/2, `r_metalfx 0`); H (`r_metalfx 2`, `r_metalfx_scale 0.5`,
 every effect scale at 1/2); B and D where the host has them (TASK111
 and TASK113, #265 and #267, make them selectable), each with the scales
 it runs at stated; and the controller if it is built. Frames are captured at the output size, and the 2D layer
@@ -1049,7 +1137,7 @@ Until then the subsection above describes A as RT11 builds it, and RT13
 builds E, so that both can be measured; neither
 is the decision, and nothing is recorded in `docs/decisions/`.
 
-### The water reflections' measured cost (RT6: TASK58, TASK158)
+### The water reflections' measured cost (RT6: TASK58, TASK158, TASK162)
 
 Measured, `r_rt_water_hits 1` costs more than `0` and does not meet the reflections' share. At
 1920 x 1080 with the frame rate held to the display, the pass takes **4.66 ms** against TASK58's
@@ -1071,7 +1159,7 @@ its proportions is the 0.88 ms of one closest-hit ray a pixel at 1080p (of 5.14 
 about five; not held, at the GPU's full clock, `0` is near the bound and `1` at the top of the 0.68
 to 1.20 ms range.
 
-`r_rt_water_hits` (TASK158's rework) picks the hit shading; `0`, the default, is TASK58's pass, its
+`r_rt_water_hits` (TASK158's rework) picks the hit shading; `1`, the default since TASK168 (the owner approved the look on 2026-11-22 under decision 0014, the cost being information only), is the world-space path below; `0` is TASK58's pass, its
 kernel verbatim, with frames byte-identical to main's and the same cost (the first column, within
 0.12 ms of main measured beside it). `1` shades a hit the picture does not show in world space (the
 face's texture and lightmap, the dynamic lights the lightmaps left out, the sky box's texel), so the
@@ -1092,8 +1180,16 @@ the extra time sits, not what the frame pays: the timestamps do not show whether
 wait or runs other work then, and only the frame's own GPU time settles that. The per-pass split is
 in [TASK158](../runbook/TASK158.md).
 
-The follow-up is TASK162: mark the water pixels in the G-buffer raster itself, with no pass of its
-own, no reload of the depth and no wait, so that the trace on the list is what `1` adds.
+TASK162 removes that raster ([its runbook](../runbook/TASK162.md)): the G-buffer raster's last draw
+marks the pixels with water in front of its depth in the normal attachment's alpha (two bits: 1 to
+2/3 with a normal, 0 to 1/3 without, so every reader's "has a normal", above 0.5, is unchanged), the
+compaction reads the marks there and writes 0 where it lists nothing, and the world-space path keeps
+only its two compute encoders. The list is the one the separate raster gave: every frame of
+`rt-water`, `rt-water-entities` and the shadows' case at `1` is byte-identical to main's, and `0`'s
+are main's. The cost after the change, as the frame's own GPU time, is in
+[TASK162's runbook](../runbook/TASK162.md): setting `1` costs no more than `0` in any case measured,
+and stays within 0.12 ms of the separate raster's. The figures above are TASK158's, with the separate
+raster.
 
 ## 3. What the rasterizer must expose
 
@@ -1323,10 +1419,54 @@ they were taken are in `docs/runbook/TASK54.md`.
 | neither | the effect cvars (the `r_rt_*` cvars that switch an effect on, such as `r_rt_shadows`) are forced to 0 and reported as unavailable in `vid_restart` output; `r_rt_scale`, once RT11 adds it, reads 1 (section 2); the rasterizer path is byte-identical to RT off |
 
 The VM's paravirtual GPU reports no ray-tracing support: TASK24 builds
-there but validates on the M1 Max (T1); TASK25 validates on the M6 (T2).
+there but validates ~~on the M1 Max (T1)~~ on a Mac with ray tracing
+(superseded by record 0014: no card needs an M1-class Mac); TASK25
+validates on the M6 (T2).
 Hardware intersection (apple9) is used automatically when present for the
 compute path too; the apple6 to apple8 fallback is the software traverser
 Metal provides, no separate code path.
+
+### Adding an effect (TASK179)
+
+Every ray-traced effect is one row of the effect table,
+`src/client/refresh/metal/rm_rtfx.c`, and its own files (a pure part
+`rm_rt<x>.c` with its host test, a scene `rm_rt<x>scene.c`, a backend
+`rmb_rt<x>.m` and its kernels). A row names the effect, its switch (the
+cvar the gate above forces to 0: `rm_rtgate.c` classifies a name as an
+effect switch only when it is a row's, so the two cannot drift) and its
+entry points, `NULL` where the effect has none:
+
+| Entry | Called from | When |
+|---|---|---|
+| `init`, `shutdown` | `RM_RT_Init`, `RM_RT_FreeAll` (`rm_rtscene.c`) | the cvars at `RI_Init` (with the gate's `rtcaps`); the objects at shutdown |
+| `wanted` | `rm_rtscene.c` | whether the structures are built and the frame's scene kept |
+| `frame` | `RI_RenderFrame` (`rm_main.c`) | whether this frame traces the effect |
+| `active` | `RM_GB_Choose` (`rm_gbufscene.c`) | an effect on takes the G-buffer path |
+| `view`, `show_only` | `R_RenderViewGB` (`rm_main.c`) | the view handed over; a development view that drops the forward pass |
+| `show_asked` | `RM_Effect` (`rm_main.c`) | a development view asked for (the effect wanted, its `_show` cvar on), before `frame` and `view`: RT-primary's scaler reads off for it (TASK190) |
+| `mark` | `rmb_gbuf_resolve` (`rmb_gbuf.m`) | on the raster's last draw |
+| `trace` | the same | between the raster and the resolve; may replace the light the resolve reads |
+| `resolve`, `show` | the same | in the resolve's pass: the first effect that draws the resolve replaces the stock one; overlays after it |
+| `post` | the same | after the resolve, from its lit result, in a pass it opens through the walk's io |
+| `forward`, `bind` | `rmb_gbuf_pipe3d`, `rmb_gbuf_bind_motion` | a forward pipeline for the blended world face, and what it reads |
+| `view_end` | `rmb_gbuf_view_end`, `rmb_gbuf_frame_reset` | the view's passes ended |
+
+Every walk takes the rows in `rm_rtfx_order` (shadows, AO, sun, water: the
+sun adds its term to the AO's light, the water reads the resolve). The
+backend entries take one `rmb_rtfx_io_t` (defined in `rmb_internal.h`
+under `__OBJC__`, opaque to C), so each effect's `rmb_rt<x>.m` holds small
+wrappers over its own functions, declared in its header. The pipeline a 3D
+draw takes is `rm_rtfx_pipe`, pure C. `tests/metal/rm_rtfx_test.c` holds
+the order, the switches against the gate and that rule, and
+`tests/check-ref-metal.sh` refuses any effect's symbol (a prefix taken
+from the table's rows) named in `rm_main.c` or `rmb_gbuf.m`. Adding an
+effect is: its id in `header/rm_rtfx.h`, its row and its place in the
+order, its switch in the gate's sorted table, its files, and the Makefile
+lines for them. An effect that needs a hook the walks do not have also
+touches the scene files, as the shadows do: `RM_RTS_MapBuilt`,
+`RM_RTS_Wanted` and `rm_rts_carried` are called from `rm_rtscene.c` and
+`RM_RTS_Active` from `rm_gbufscene.c`, directly; the lint covers only
+`rm_main.c` and `rmb_gbuf.m`.
 
 ## 5. Verification with the pin harness
 
@@ -1375,21 +1515,28 @@ list below is the detailed scope behind its rows.
 Dependency order is the listed order unless stated. Each is one PR, gate
 green, pins as stated.
 
+Record 0014 (2026-11-22): no acceptance below is a performance target. A
+GPU time, `timedemo` rate or budget a row asks for is recorded as
+information on the hosts the card runs on, and no card needs a T1
+(apple7, M1-class) host: an apple7 column is taken when such a host is
+available, and its absence fails nothing. The superseded criteria are
+struck through in their rows.
+
 | Card | Scope | Acceptance |
 |---|---|---|
 | RT1 | Measure and build: world and alias triangle extraction, PAS per map and per model, IAS per frame, counts and memory logged by `r_rt_stats 1`; no visual change | all gl1 pins unchanged; `r_rt_stats` prints triangle and byte counts for base1 and the three demo maps, recorded in this document |
 | RT2 | G-buffer refactor in `ref_metal` (section 3) and the lighting-resolve shader that reproduces the stock product; `framediff --mask` | all gl1 pins unchanged at the accepted threshold (this is the risky card: byte-identical RT-off is the goal, 0.005 the cap) |
-| RT3 | Dlight shadows, replacing `R_AddDynamicLights` when on | RT off: pins unchanged; double-count invariant holds; `rt-shadows` scenario recorded after owner acceptance; fps at 1080p on apple7 stated |
-| RT4 | Sun/sky shadow with the direction table and the sky-area skip | same shape as RT3 with `rt-sun`; maps under the sky-area threshold render byte-identical to RT off |
+| RT3 | Dlight shadows, replacing `R_AddDynamicLights` when on | RT off: pins unchanged; double-count invariant holds; `rt-shadows` scenario recorded after owner acceptance; ~~fps at 1080p on apple7 stated~~ (superseded by record 0014: an fps figure is information, from the host that runs the card) |
+| RT4 | Sun/sky shadow with the direction table and the sky-area skip | same shape as RT3 with `rt-sun`; maps under the sky-area threshold render byte-identical to RT off. As built (TASK56): `r_rt_sun`, one ray a dim lightmapped world pixel facing the sun, after the AO; the sky colour is the mean of the sky box's upper faces at full brightness; the visibility is held in an 8-bit class; the table is built into the renderer; `docs/runbook/TASK56.md` |
 | RT5 | Ambient occlusion with blue noise and the lightmap-only multiply | same shape with `rt-ao`; AO never drops a pixel below `r_rt_ao_min × lightmap` |
 | RT6 | Water reflections, one bounce, warp-perturbed normal | same shape with `rt-water`; non-water pixels byte-identical to RT off |
-| RT7 | Temporal accumulation and denoiser (depends RT3 to RT5) | pins unchanged (pins run with temporal off); fps with everything on ≥ 60 at 1080p on apple7, number recorded |
+| RT7 | Temporal accumulation and denoiser (depends RT3 to RT5) | pins unchanged (pins run with temporal off); ~~fps with everything on ≥ 60 at 1080p on apple7, number recorded~~ (superseded by record 0014: with everything on, the GPU time and `timedemo` rate at 1080p are recorded as information, on the host that runs the card; no frame-rate target and no apple7 host) |
 | RT8 | Hardware gating and fallbacks, `vid_restart` reporting, VM build | every effect cvar forced 0 on the VM with the report line; pins unchanged there (`r_rt_scale` is not RT8's: RT11 adds it, and it reads 1 there, section 4) |
-| RT11 (TASK25) | Option A: internal resolution and `MTLFXTemporalScaler` (section 2, TASK105): the world refdef's 3D frame at `r_rt_scale` with a jittered projection, upscaled to that refdef's rectangle, 2D at the window size, a refdef with `RDF_NOWORLDMODEL` at its own size with no scaler; the cvar with its `doc/040_cvarlist.md` entry; the reset events for the scaler and RT7's history; option A's per-family design defaults of section 2 (depends RT7, RT8) | every effect off: all gl1 pins unchanged and no scaler created; the four effect scenarios carry `r_rt_scale 1` and their pins are unchanged; with an effect on and the scale below 1, each reset event (map load, `vid_restart`, camera cut, teleport, a change of the scale or of the world refdef's rectangle through `viewsize` or the window size, an effect turned back on after a frame with every effect off) resets the scaler and RT7's history on that frame, shown by a `r_rt_stats 1` line, and the player-setup menu's model view open in game and a `fov` change from 90 to 30 reset neither, shown by the same line; at `viewsize` below 100 the upscaled view fills the same centred rectangle as with every effect off; where `supportsDevice:` is NO or the device has no ray tracing (the VM), `r_rt_scale` reads 1 with a report line; for each effect alone and every effect on at the default scale on T1 and T2, the GPU time per presented frame and the `timedemo` rate, the scaler's GPU time at each host's output (cells section 2's target matrix leaves unmeasured) and the internal and output sizes, recorded in `docs/audits/rt-performance.md` |
+| RT11 (TASK25) | Option A: internal resolution and `MTLFXTemporalScaler` (section 2, TASK105) for the ray-traced path, on TASK111's `r_metalfx` and `r_metalfx_scale` (no `r_rt_scale`, the owner's direction of 2026-11-14): the world refdef's 3D frame at `r_metalfx_scale` with a jittered projection, upscaled to that refdef's rectangle, 2D at the window size, a refdef with `RDF_NOWORLDMODEL` at its own size with no scaler; the reset events for the scaler and RT7's history, with the scaler's new reason `effect`; option A's per-family design defaults of section 2 (depends RT7, RT8) | `r_metalfx 0`: all gl1 pins unchanged and no scaler created; the four effect scenarios run at `r_metalfx 0` and their pins are unchanged; at `r_metalfx 2`, with an effect on and the scale below 1, each reset event (map load, `vid_restart`, camera cut, teleport, a change of the scale or of the world refdef's rectangle through `viewsize` or the window size, an effect turned back on after a scaled view with every effect off) resets the scaler and RT7's history on that frame, shown by a `r_rt_stats 1` line naming both sets of reasons, and the player-setup menu's model view open in game and a `fov` change from 90 to 30 reset neither, shown by the absence of the line; at `viewsize` below 100 the upscaled view fills the same centred rectangle as with the scaler off; where `supportsDevice:` is NO, `r_metalfx` is set back to the best supported mode with a report line (TASK111); for each effect alone and every effect on at the default scale on T1 and T2, the GPU time per presented frame and the `timedemo` rate, the scaler's GPU time at each host's output (cells section 2's target matrix leaves unmeasured) and the internal and output sizes, recorded in `docs/audits/rt-performance.md` |
 | RT13 (TASK25) | Option E and the hybrids (section 2, "Targets per GPU family and display, and the options", TASK116): the world refdef's 3D frame rasterized at its rectangle; each effect traced, accumulated and denoised (RT7) at its own scale of that rectangle, one archived cvar per effect, its default as section 2 states ("The effect scales": 1 for every effect, E off, until RT10), with its `doc/040_cvarlist.md` entry; a joint bilateral upsample of each effect to the rectangle on depth, normal and material id, with a counted fallback where no sample matches; with RT11's scaler on, the effect scales apply to the internal size (the hybrid); a refdef with `RDF_NOWORLDMODEL` takes no effect (depends RT7, RT8, RT11) | each effect scale's default as section 2 states (1 for every effect), so that with `r_rt_scale` and every effect scale at their defaults the frame is configuration A; every effect off: all gl1 pins unchanged; every effect scale at 1: the four effect scenarios' pins unchanged, and the frame byte-identical to RT11's at `r_rt_scale 1`; with an effect scale below 1, section 5's double-count invariant holds at the output pixels; the upsample's weights are host-tested with mutants killed (a sample across a depth step or a material-id change gets no weight; the fallback is counted on the `r_rt_stats 1` line); each effect's history resets on section 2's events that do not concern the scaler and on a change of that effect's scale, shown by the same line, and the model view and a `fov` change from 90 to 30 reset nothing; where the device has no ray tracing (the VM) the effect scales do nothing and the report line says so; on T1 and T2 at each host's output, the GPU time of the raster, resolve and forward pass at the output size and of each effect's upsample, and for each effect alone and every effect on in section 2's configuration E (every effect scale at 1/2, `r_rt_scale 1`) and configuration H (`r_rt_scale 0.5`, every effect scale at 1/2), the GPU time per presented frame and the `timedemo` rate, recorded in `docs/audits/rt-performance.md` |
-| RT9 (TASK25) | Render-stage ray queries on apple9, compute path kept for apple6 to apple8, at the traced size of the option in use: under A and the hybrids, shadows and AO in the resolve shader at the internal size; under E, in a fragment pass at each effect's size, since E's resolve runs at the output size (section 4) (depends RT7, RT11, RT13) | identical pins on both paths at 0.005 (pins run at scale 1, `r_rt_scale 1` and every effect scale 1, temporal accumulation off); in the T2 host's cell of the target matrix (apple9, 5120 x 2880 at 60 Hz, section 2), for each effect alone and every effect on, in section 2's configuration A (the default `r_rt_scale`, every effect scale at 1) and configuration E (every effect scale at 1/2, `r_rt_scale 1`), both paths' GPU time per presented frame at the 95th percentile and `timedemo` rate with `r_vsync 1`, the first frames of a process excluded, recorded against the cell's 16.7 ms frame and the default policy's 15.0 ms target; the render-stage path holds the cell by the default policy (section 2) with every effect on in at least one of configurations A and E; the times, the option and the internal, effect and output sizes recorded in `docs/audits/rt-performance.md`, the compute path beside them. Tracing at native pixels (option C) is not the target: 36.8 ms on the M6 (section 8, verdicts table, row RT9 (1)) |
+| RT9 (TASK25) | Render-stage ray queries on apple9, compute path kept for apple6 to apple8, at the traced size of the option in use: under A and the hybrids, shadows and AO in the resolve shader at the internal size; under E, in a fragment pass at each effect's size, since E's resolve runs at the output size (section 4) (depends RT7, RT11, RT13) | identical pins on both paths at 0.005 (pins run at scale 1, `r_rt_scale 1` and every effect scale 1, temporal accumulation off); in the T2 host's cell of the target matrix (apple9, 5120 x 2880 at 60 Hz, section 2), for each effect alone and every effect on, in section 2's configuration A (the default `r_rt_scale`, every effect scale at 1) and configuration E (every effect scale at 1/2, `r_rt_scale 1`), both paths' GPU time per presented frame at the 95th percentile and `timedemo` rate with `r_vsync 1`, the first frames of a process excluded, recorded against the cell's 16.7 ms frame and the default policy's 15.0 ms target; ~~the render-stage path holds the cell by the default policy (section 2) with every effect on in at least one of configurations A and E;~~ (superseded by record 0014: whether the render-stage path holds the cell is recorded, not required) the times, the option and the internal, effect and output sizes recorded in `docs/audits/rt-performance.md`, the compute path beside them. Tracing at native pixels (option C) is not the target: 36.8 ms on the M6 (section 8, verdicts table, row RT9 (1)) |
 | RT12 (TASK25) | Image quality of options A, E and the hybrids on real ray-traced frames, by section 2's image-quality program (depends RT11, RT13 and the owner's acceptance of the RT look, section 5) | for the four effect scenarios and `world`, each case of the program (still and moving camera, fast turns, disocclusion, muzzle flashes, lightstyle changes) is named with its frames from the trace, replayed at 60 and at 120 frames a second; the candidates (each in a configuration section 2 names, "Configurations a test names", with its scales recorded: A (the default `r_rt_scale`, every effect scale at 1) and A at one other `r_rt_scale` with every effect scale at 1; E (every effect scale at 1/2, `r_rt_scale 1`); H (`r_rt_scale 0.5`, every effect scale at 1/2); and B and D where TASK111 and TASK113, #265 and #267, make them selectable) run at the T2 host's output and are compared with the converged reference at the same output from the same replay; PSNR, SSIM, the perceptual metric if it can be built with the toolchain alone (or its absence stated), still-camera stability and event response, per region (textured surfaces, silhouettes and thin geometry, particles, sprites and beams, water, sky, the view weapon, 2D and the HUD), recorded in this document per option, case and region (they include the cases option A's subsection lists); a quality floor proposed from the distributions and recorded here, which the owner may change on INFORM12; nothing derived from game data is committed; a default that should change is a finding for RT10 |
-| RT10 (TASK25) | Acceleration-structure refit vs rebuild tuning, GPU timestamps, and the default option and scale per cell of the target matrix (depends RT9, RT12 and TASK106, #249) | per-pass timings table in `docs/audits/rt-performance.md` for apple7 (T1) and apple9 (T2) at each host's output and at the 60 Hz classes it can show as a window, including the G-buffer raster with its motion vectors at the internal and at the output size, RT7's accumulation and denoiser, the scaler and the upsample; on T2 also at the two 120 Hz classes' sizes (3024 x 1964 and 3456 x 2234) as windows, the same table and the GPU time per presented frame at the 95th percentile, with the default policy's `timedemo` condition recorded as not measurable there (T2's display is 60 Hz; GPU time does not depend on the display) and those cells judged against their own 7.5 ms target by section 2's policy item 4; model R checked again on each family's own columns, as section 2 checks it on section 8's, before it fills a cell no host can output; the default option and scale per cell (family and display class, each effect configuration) set by section 2's default policy from those timings, RT12's scores and the quality floor recorded in section 2, replacing section 2's design defaults (option A's per-family `r_rt_scale` heights and every effect scale at 1); the frame-time spread at the fixed defaults over the scenarios, and whether it misses the target (a finding for a dynamic-resolution card if it does); no pin change |
+| RT10 (TASK25) | Acceleration-structure refit vs rebuild tuning, GPU timestamps, and the default option and scale per cell of the target matrix (depends RT9, RT12 and TASK106, #249) | per-pass timings table in `docs/audits/rt-performance.md` for apple7 (T1) and apple9 (T2) (superseded in part by record 0014: the apple7 (T1) columns are optional, taken when such a host is available, and TASK106 is not required) at each host's output and at the 60 Hz classes it can show as a window, including the G-buffer raster with its motion vectors at the internal and at the output size, RT7's accumulation and denoiser, the scaler and the upsample; on T2 also at the two 120 Hz classes' sizes (3024 x 1964 and 3456 x 2234) as windows, the same table and the GPU time per presented frame at the 95th percentile, with the default policy's `timedemo` condition recorded as not measurable there (T2's display is 60 Hz; GPU time does not depend on the display) and those cells judged against their own 7.5 ms target by section 2's policy item 4; model R checked again on each family's own columns, as section 2 checks it on section 8's, before it fills a cell no host can output; the default option and scale per cell (family and display class, each effect configuration) set by section 2's default policy from those timings, RT12's scores and the quality floor recorded in section 2, replacing section 2's design defaults (option A's per-family `r_rt_scale` heights and every effect scale at 1); the frame-time spread at the fixed defaults over the scenarios, and whether it misses the target (a finding for a dynamic-resolution card if it does); no pin change |
 
 Out of scope, decided after RT10 per the plan: path tracing (Phase G),
 global illumination beyond AO, RT for particles or beams. No RT row and
@@ -1472,7 +1619,9 @@ Per-decision verdicts, section 4 and section 6, for this device:
 1. **apple6 and `supportsRaytracing` gates the compute path (TASK24):**
    unchanged; true here. The M6 also satisfies the apple9 check, so this
    host cannot exercise "compute path selected, render-stage not" (an M1
-   Max, apple7, does that). TASK24's T1 validation still needs an M1 Max.
+   Max, apple7, does that). ~~TASK24's T1 validation still needs an M1 Max.~~
+   Superseded by record 0014: no card needs an M1-class Mac; that case is
+   exercised on one when one is available.
 2. **apple9 and `supportsRaytracingFromRender` gates render-stage
    intersection (TASK25):** unchanged; both true. This host is a valid
    T2 device for TASK25.
@@ -1824,7 +1973,7 @@ rebuild, 0.38 ms (1.31 ms at the start level).
 | Section 2: AO, 2 rays per pixel | closest hit 2 rpp from the camera, assumed (not shown) to bound the 128-unit hemisphere rays from above: 1.75 ms (1080p), 3.10 ms (2560 x 1440), 12.41 ms (native) | No time budget of its own; part of the totals below |
 | Section 2: water reflections, 1 closest-hit ray on water pixels only | at most 0.88 ms (1080p, every pixel), 1.56 ms (2560 x 1440), 6.22 ms (native), trace only; hit shading not measured | No time budget of its own; part of the totals below |
 | Section 2: "about 5 rays per pixel" everything on, assumed 8 to 14 ms at 1080p on apple7 | 4 shadow + 1 sun + 2 AO + 1 reflection: 1.95 + 0.56 + 1.75 + 0.88 = 5.14 ms at 1080p, 3.46 + 0.99 + 3.10 + 1.56 = 9.11 ms at 2560 x 1440, 13.86 + 3.92 + 12.41 + 6.22 at native, which is 36.39 ms as the sum of the unrounded values, plus 0.38 ms per-frame items; trace only, no G-buffer, shading, temporal accumulation or denoise. At the start level, 3.46 times 5.14 ms (the factor measured for the 1080p primary pass and at 640 x 480; the other 1080p passes were not measured at that level) is about 17.8 ms, plus 1.31 ms | Below the estimate on the M6 at the later level (5.5 ms with the per-frame items), above it at the start level (about 19.1 ms). The 8 to 14 ms range is an estimate for apple7, not a budget, so neither is a pass or a fail; apple7 not measured. The apple9 half of section 2's "Total budget" sentence (the render-stage path "is expected to halve it", 4 to 7 ms at 1080p): the render-stage path was not measured; the compute path is already about 5.5 ms, inside the expected 4 to 7 ms |
-| Section 6, RT7: everything on at least 60 fps at 1080p on apple7 | ray cost about 5.5 ms of the 16.7 ms frame on the M6 at the later level, about 19.1 ms at the start level (extrapolated as above) | Not decided by this device: apple7 not measured. On the M6 the ray cost alone fits a 60 Hz frame at the later level and not in the first frames of a process |
+| Section 6, RT7: everything on at least 60 fps at 1080p on apple7 (superseded by record 0014: RT7 has no frame-rate target) | ray cost about 5.5 ms of the 16.7 ms frame on the M6 at the later level, about 19.1 ms at the start level (extrapolated as above) | ~~Not decided by this device: apple7 not measured.~~ No verdict: the target is withdrawn (record 0014); the row stays as a measurement. On the M6 the ray cost alone fits a 60 Hz frame at the later level and not in the first frames of a process |
 | Section 6, RT9 (1): native resolution at least the display refresh, everything on, tracing at native pixels | 5120 x 2880 at 60 Hz (16.7 ms): 36.39 ms of rays plus 0.38 ms per-frame items = 36.8 ms | **Not met**: the ray cost alone is 2.2 times the frame; dlight shadows plus sun alone (17.8 ms) are over it. This is the compute-dispatch path; the render-stage path RT9 specifies (resolve-shader ray queries, apple9) was not measured. "Not met" still holds under the design's expected halving (section 2): halving the three passes RT9 moves into the resolve shader (dlight shadows, sun and AO) gives (13.86 + 3.92 + 12.41) / 2 + 6.22 + 0.38 = about 21.7 ms, and halving the whole trace gives 36.39 / 2 + 0.38 = about 18.6 ms, both over 16.7 ms. 120 Hz (8.3 ms frame): not met either, GPU time does not depend on the display. This host's display tops out at 60 Hz, so 60 Hz is RT9's target here. Finding 2 |
 | Section 6, RT9 (2): the same, tracing at a lower internal resolution and upscaling to 5120 x 2880 with MetalFX | Temporal scaler: 1080p internal 5.14 + 0.38 + 1.82 = 7.3 ms (9.3 ms as one measured frame, which also holds the 0.88 ms primary pass the design leaves to the rasterizer and the 1.00 ms gap); 2560 x 1440 internal 9.11 + 0.38 + 2.41 = 11.9 ms (15.0 ms measured). Temporal denoised scaler instead: 5.14 + 0.38 + 12.03 = 17.6 ms (18.9 measured) at 1080p, 9.11 + 0.38 + 19.50 = 29.0 ms (31.5 measured) at 2560 x 1440 | With the temporal scaler, met for the ray and upscale cost at 60 Hz: 7.4 to 9.3 ms left at 1080p internal and 1.7 to 4.8 ms at 2560 x 1440 internal for rasterization, shading, temporal accumulation and denoise. With the denoised scaler, not met at either input. The design does not use MetalFX, so this is a finding, not a decision. Compute-dispatch path, render-stage path not measured. At 120 Hz (8.3 ms frame) with the temporal scaler at 1080p internal: met for the ray and upscale cost only by the 7.3 ms sum, with 1.0 ms left for everything else, and not met by the 9.3 ms measured frame; 2560 x 1440 internal (11.9 ms) is not met at 120 Hz; GPU time does not depend on the display, and 60 Hz is the target on this host. Finding 2 |
 | Section 6, RT10: resolution-scale defaults per family | The design states no numeric resolution-scale default | Nothing to compare |
@@ -1853,7 +2002,8 @@ native pixels. Findings for cards (no edit to any decision):
    assess, is a later measurement on real frames.
 3. Repeat on an apple7 Mac, TASK106 (#249): repeat this program on an
    apple7 device (M1 family), including the MetalFX scalers, for RT7 and
-   RT10. The scene and order are stated above so it can be rebuilt in
+   RT10. Since record 0014 this repeat is optional and informational: no
+   card needs an M1-class Mac, and RT7 has no frame-rate target. The scene and order are stated above so it can be rebuilt in
    kind, not bit for bit (the seeds and hash constants are not given), and
    open-scene hit rates may differ by several points; the closed scene's
    100 % camera hit rate, which the verdicts use, is unaffected, though its

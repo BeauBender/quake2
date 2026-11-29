@@ -75,6 +75,9 @@ static menulist_s s_mfx_scale_list;
 static menulist_s s_mfx_interp_list;
 static menulist_s s_denoiser_list;
 static menulist_s s_colorspace_list;   /* TASK121: metal_colorspace */
+static int s_colorspace_pending = -1;  /* the choice held while HDR greys the item; -1 none */
+static menulist_s s_hdr_list;          /* TASK196 (HD5): r_hdr, live */
+static menuslider_s s_hdr_peak_slider; /* TASK196 (HD5): r_hdr_peak, live */
 static menulist_s s_rtw_hits_list;   /* TASK158: r_rt_water_hits */
 static menulist_s s_ao_scale_list;
 static menulist_s s_ao_rays_list;
@@ -346,12 +349,60 @@ MetalModeMask(void)
  */
 static char s_built_renderer[32];
 
+/* the tuning screen's debug view: the first of VidRules_DebugView's views whose cvar is set, 0 for none */
+static int
+DebugViewChosen(void)
+{
+	for (int v = 1; v < VidRules_NumDebugViews(); v++)
+	{
+		if (Cvar_VariableValue(VidRules_DebugView(v)) != 0)
+		{
+			return v;
+		}
+	}
+	return 0;
+}
+
+/*
+ * TASK190 slice 3: the r_metalfx the presentation reads in place of the
+ * player's (Retro off, Ray traced its temporal scaler, or off where the
+ * GPU has none), with the scaler item's reason; -1 when it is the player's.
+ */
+static int
+MetalFXDecided(const char **why)
+{
+	return VidRules_MetalFXDecided(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+			Cvar_VariableValue("r_presentation"), MetalModeMask(), Cvar_VariableValue("r_metalfx_scale"),
+			DebugViewChosen(), why);
+}
+
 /* Greys an item with its reason, or enables it with its note. */
 static void
 SetRule(menucommon_s *item, viditem_t id, int scaler)
 {
-	const vidrule_t rule = VidRules_Item(id, s_built_renderer,
+	vidrule_t rule = VidRules_Item(id, s_built_renderer,
 			MetalModeMask(), scaler);
+
+	/* TASK197: Retro reads r_metalfx as 0, so the MetalFX items are not the
+	   user's to set; Apply skips a greyed item */
+	if ((id == VIDITEM_MFX_SCALER || id == VIDITEM_MFX_SCALE) &&
+		VidRules_MetalFXOverridden(s_built_renderer, Cvar_VariableValue("r_presentation")))
+	{
+		rule.enabled = 0;
+		rule.text = "set by the presentation";
+	}
+
+	/* TASK190 slice 3: Ray traced decides the scaler too, and says which */
+	if (id == VIDITEM_MFX_SCALER)
+	{
+		const char *why = NULL;
+
+		if (MetalFXDecided(&why) >= 0)
+		{
+			rule.enabled = 0;
+			rule.text = why;
+		}
+	}
 
 	if (rule.enabled)
 	{
@@ -470,6 +521,8 @@ ApplyList(menulist_s *list, viditem_t id)
 		Cvar_SetValue(name, list->curvalue);
 	}
 }
+
+static qboolean PresentationApply(void);
 
 static void
 ApplyChanges(void *unused)
@@ -646,6 +699,12 @@ ApplyChanges(void *unused)
 		}
 	}
 
+	/* the presentation (TASK183): ref_metal reads it at vid_restart */
+	if (PresentationApply())
+	{
+		restart = true;
+	}
+
 	if (restart)
 	{
 		Cbuf_AddText("vid_restart\n");
@@ -678,13 +737,798 @@ RestartNeededForAllMsg(void *unused)
  * the banner and above the bottom edge down to that height;
  * tests/menu/videomenu_test.c asserts it.
  */
+static char s_hdr_peak_note[64];
+
+static void RTSetRule(menucommon_s *item, vidrule_t rule);
+static vidrule_t HdrRule(int item, const char *renderer, char *note, size_t len);
+
+/* the HDR items' greying and the colour space's, which r_hdr 1 sets, from the cvars as they are now */
+static void
+HdrMenu_Rules(void)
+{
+	static const char *cs_names[] = { "untagged", "sRGB", NULL };
+	static const char *cs_na_names[] = { "n/a", NULL };
+	const int metal = (VidRules_Renderer(s_built_renderer) == VIDREF_METAL);
+
+	RTSetRule(&s_hdr_list.generic, HdrRule(VIDHDR_ITEM_ON, s_built_renderer, NULL, 0));
+	RTSetRule(&s_hdr_peak_slider.generic, HdrRule(VIDHDR_ITEM_PEAK, s_built_renderer,
+			s_hdr_peak_note, sizeof(s_hdr_peak_note)));
+	s_hdr_list.curvalue = (Cvar_VariableValue("r_hdr") == 1.0f);
+
+	const int was_grayed = (s_colorspace_list.generic.flags & QMF_GRAYED) != 0;
+
+	SetRule(&s_colorspace_list.generic, VIDITEM_COLORSPACE,
+		metal && VidRules_HdrInForce(Cvar_VariableValue("r_hdr"), Cvar_VariableValue("r_presentation")));
+	if (s_colorspace_list.generic.flags & QMF_GRAYED)
+	{
+		/* keep a pending choice while the item shows n/a */
+		if (!was_grayed)
+		{
+			s_colorspace_pending = s_colorspace_list.curvalue;
+		}
+		s_colorspace_list.itemnames = cs_na_names;
+		s_colorspace_list.curvalue = 0;
+	}
+	else
+	{
+		s_colorspace_list.itemnames = cs_names;
+		if (was_grayed)
+		{
+			/* back from greyed: the choice held while it was, else the cvar */
+			s_colorspace_list.curvalue = (s_colorspace_pending >= 0) ? s_colorspace_pending :
+				(Cvar_VariableValue("metal_colorspace") == 1.0f);
+			s_colorspace_pending = -1;
+		}
+	}
+}
+
+/* r_hdr from the menu: written at once, so the renderer switches at the next frame */
+static void
+HdrChanged(void *unused)
+{
+	if (!(s_hdr_list.generic.flags & QMF_GRAYED))
+	{
+		Cvar_SetValue("r_hdr", (float)(s_hdr_list.curvalue == 1));
+	}
+	HdrMenu_Rules();
+}
+
+/* the slider writes r_hdr_peak itself; the note follows */
+static void
+HdrPeakChanged(void *unused)
+{
+	HdrMenu_Rules();
+}
+
 static void
 OpenRendererOptions(void *unused)
 {
+	HdrMenu_Rules();   /* a change on the tuning screen or the console shows here */
 	s_ropts_menu.draw = Default_MenuDraw;
 	s_ropts_menu.key = Default_MenuKey;
 
 	M_PushMenu(&s_ropts_menu);
+}
+
+/*
+ * The ray-tracing screen (TASK194): a switch for each pass and a slider for
+ * each of its settings, rows of vidrules.c's table. Every change is written
+ * to its cvar at once, so the renderer applies it from the next frame; the
+ * screen keeps the 3D view behind it undimmed (keepview) and its items on
+ * the left. Every item is always shown: greyed with its reason off metal,
+ * on a device without ray tracing (r_rt_available, which ref_metal sets at
+ * start), and for a slider while its effect is off.
+ */
+#define RT_MAX_ROWS 16
+
+static menuframework_s s_rt_menu;
+static menuaction_s s_rt_action;   /* the entry in the video menu */
+/* TASK183: r_presentation; a mode that does not apply is shown with its reason */
+static menulist_s s_pres_list;
+static char s_pres_text[VIDPRES_COUNT][48];
+static const char *s_pres_names[VIDPRES_COUNT + 1];
+static menulist_s s_rt_switches[RT_MAX_ROWS];
+static menuslider_s s_rt_sliders[RT_MAX_ROWS];
+static menuaction_s s_rt_defaults_action;
+static menucommon_s *s_rt_items[RT_MAX_ROWS];
+static int s_rt_rows;
+
+static void
+RTSetRule(menucommon_s *item, vidrule_t rule)
+{
+	if (rule.enabled)
+	{
+		item->flags &= ~QMF_GRAYED;
+	}
+	else
+	{
+		item->flags |= QMF_GRAYED;
+	}
+
+	item->statusbar = rule.text;
+}
+
+/*
+ * The HDR items (TASK196, HD5; vidrules.h): the platform the HDR rules
+ * take, the display's potential headroom as ref_metal publishes it
+ * (r_hdr_headroom; empty, below 0 or not finite is no reading), and the
+ * peak's note with that headroom beside it.
+ */
+#ifndef VID_HDRPLAT   /* the menu test builds this file for the Mac */
+#if defined(__APPLE__) && defined(TARGET_OS_TV) && TARGET_OS_TV
+#define VID_HDRPLAT VIDHDR_TVOS
+#elif defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+#define VID_HDRPLAT VIDHDR_VISIONOS
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define VID_HDRPLAT VIDHDR_IOS
+#else
+#define VID_HDRPLAT VIDHDR_MAC
+#endif
+#endif
+
+static float
+HdrHeadroom(void)
+{
+	const char *v = Cvar_VariableString("r_hdr_headroom");
+
+	return (v && v[0]) ? (float)atof(v) : -1.0f;
+}
+
+static vidrule_t
+HdrRule(int item, const char *renderer, char *note, size_t len)
+{
+	const vidrule_t rule = VidRules_Hdr(item, renderer, VID_HDRPLAT, HdrHeadroom(),
+			Cvar_VariableValue("r_presentation"), Cvar_VariableValue("r_hdr"));
+
+	if (rule.enabled && item == VIDHDR_ITEM_PEAK)
+	{
+		snprintf(note, len, "headroom %.1f; peak held to it", HdrHeadroom());
+		return (vidrule_t){ 1, note };
+	}
+	return rule;
+}
+
+/*
+ * The tuning screen (TASK195): vidrules.c's rt_tune rows, each written to
+ * its cvar at once (live), then the A/B toggle and the presets, which run
+ * the console commands of rtpreset.c (rt_ab, rt_preset), and "apply
+ * (restart)", live only after a row that needs vid_restart changed. As
+ * the ray-tracing screen, it keeps the view undimmed and every item shown.
+ */
+#define TUNE_MAX_ROWS VIDTUNE_MAX_ROWS
+#define TUNE_MAX_STEPS 80
+
+static menuframework_s s_tune_menu;
+static menuaction_s s_rt_tune_action;   /* the entry on the ray-tracing screen */
+static menulist_s s_tune_lists[TUNE_MAX_ROWS];
+static menuslider_s s_tune_sliders[TUNE_MAX_ROWS];
+static menucommon_s *s_tune_items[TUNE_MAX_ROWS];
+static char s_tune_steps[2][TUNE_MAX_STEPS][8];
+static const char *s_tune_step_names[2][TUNE_MAX_STEPS + 1];
+static menuaction_s s_tune_ab, s_tune_stock, s_tune_save, s_tune_load, s_tune_asb, s_tune_restart;
+static menufield_s s_tune_name;
+static char s_tune_ab_text[64], s_tune_status[96], s_tune_hdr_note[64];
+static float s_tune_pres_open;
+static int s_tune_rows;
+
+/* the pair r_rt_sun_angles as two numbers, its default when it is not two */
+static void
+TuneReadPair(const vidrt_control_t *c, float *a, float *b)
+{
+	if (sscanf(Cvar_VariableString(c->cvar), "%f %f", a, b) != 2 &&
+		sscanf(c->def, "%f %f", a, b) != 2)
+	{
+		*a = *b = 0.0f;
+	}
+}
+
+static int
+TuneIndex(const vidrt_control_t *c, float v)
+{
+	int n = (int)((c->max - c->min) / c->step + 0.5f), i;
+
+	if (!isfinite(v))
+	{
+		v = (float)atof(c->def);
+	}
+
+	/* clamped before the cast: a float out of int's range (r_metalfx 1e30) is undefined to convert */
+	if (!(v >= c->min))
+	{
+		return 0;
+	}
+	if (v > c->max)
+	{
+		return n;
+	}
+	i = (int)((v - c->min) / c->step + 0.5f);
+	return (i < 0) ? 0 : ((i > n) ? n : i);
+}
+
+static void
+TuneMenu_Values(void)
+{
+	for (int i = 0; i < s_tune_rows; i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+		menulist_s *l = (menulist_s *)s_tune_items[i];
+		float a, b;
+
+		if (c->part == 1 || c->part == 2)
+		{
+			TuneReadPair(c, &a, &b);
+			l->curvalue = TuneIndex(c, (c->part == 1) ? a : b);
+		}
+		else if (c->part == VIDTUNE_PART_DEBUG)
+		{
+			l->curvalue = DebugViewChosen();
+		}
+		else if (c->choices)
+		{
+			/* an overridden row shows the value in use: Retro reads r_metalfx as 0, Ray traced as its scaler */
+			const int fx = !strcmp(c->cvar, "r_metalfx") ? MetalFXDecided(NULL) : -1;
+
+			l->curvalue = TuneIndex(c, (fx >= 0) ? (float)fx : Cvar_VariableValue(c->cvar));
+		}
+	}
+}
+
+/* the side rt_ab shows: the label r_rt_ab carries up to its '|', A when empty */
+static const char *
+TuneSide(void)
+{
+	const char *spec = Cvar_VariableString("r_rt_ab");
+	const char *bar = strchr(spec, '|');
+
+	if (!spec[0] || !bar)
+	{
+		return "A: your settings";
+	}
+	snprintf(s_tune_status, sizeof(s_tune_status), "%.*s", (int)(bar - spec), spec);
+	return s_tune_status;
+}
+
+static void
+TuneMenu_Rules(void)
+{
+	const int available = (Cvar_VariableValue("r_rt_available") != 0);
+	const float pres = Cvar_VariableValue("r_presentation");
+	const int metal = VidRules_RTEntry(s_built_renderer).enabled;
+	const char *nameerr = VidRules_PresetNameError(s_tune_name.buffer);
+	const vidrule_t norule = { 0, "needs the Metal renderer" };
+
+	for (int i = 0; i < s_tune_rows; i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+		const vidrt_control_t *e = VidRules_RTControl(c->effect);
+		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
+				Cvar_VariableValue(e->cvar)) : 1;
+		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+
+		/*
+		 * TASK59 slice 2b: the accumulation's row is on while any effect it acts on runs.
+		 * Under RT-primary in force the mode runs the water, and since TASK190 slice 2 its
+		 * blur, so the row is live there (it also accumulates the mode's light).
+		 */
+		if (c->effect == VIDTUNE_EFFECT_ACCUM)
+		{
+			on = over = 0;
+			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+			{
+				const vidrt_control_t *s = VidRules_RTControl(k);
+				const int mode = VidRules_RTOverridden(k, s_built_renderer, available, pres);
+				const int sk = VidRules_RTEffective(k, s_built_renderer, available, pres, Cvar_VariableValue(s->cvar));
+
+				on = on || sk;
+				over = over || (!sk && mode);
+			}
+			over = over && !on;
+		}
+
+		if (VidRules_HdrItem(c->cvar) >= 0)
+		{
+			/* TASK196 (HD5): the HDR rows by the display's reading */
+			RTSetRule(s_tune_items[i], HdrRule(VidRules_HdrItem(c->cvar), s_built_renderer,
+					s_tune_hdr_note, sizeof(s_tune_hdr_note)));
+			continue;
+		}
+		/* TASK190 slice 3: the scaler's row, when the presentation decides it, says what it reads */
+		if (!strcmp(c->cvar, "r_metalfx"))
+		{
+			const char *why = NULL;
+
+			if (MetalFXDecided(&why) >= 0)
+			{
+				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });
+				continue;
+			}
+		}
+		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
+		RTSetRule(s_tune_items[i], (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+			(vidrule_t){ 0, "set by the presentation" } :
+			VidRules_TuneItem(i, s_built_renderer, available, on));
+	}
+
+	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %s", TuneSide());
+	RTSetRule(&s_tune_ab.generic, metal ? (vidrule_t){ 1, "Enter flips A and B; bind a key to rt_ab" } : norule);
+	RTSetRule(&s_tune_stock.generic, metal ? (vidrule_t){ 1, "B is every setting at its default" } : norule);
+	RTSetRule(&s_tune_name.generic, (vidrule_t){ 1, "a preset's name: letters, digits, '_' and '-'" });
+	RTSetRule(&s_tune_save.generic, nameerr ? (vidrule_t){ 0, nameerr } :
+		(vidrule_t){ 1, "saves to presets/rt-<name>.cfg" });
+	RTSetRule(&s_tune_load.generic, nameerr ? (vidrule_t){ 0, nameerr } :
+		(vidrule_t){ 1, "sets every tuning value from the preset" });
+	RTSetRule(&s_tune_asb.generic, !metal ? norule : nameerr ? (vidrule_t){ 0, nameerr } :
+		(vidrule_t){ 1, "the preset as B; writes no setting" });
+	RTSetRule(&s_tune_restart.generic, VidRules_TuneRestart(s_built_renderer, pres != s_tune_pres_open));
+
+	Menu_SetStatusBar(&s_tune_menu, (pres != s_tune_pres_open) ?
+		"the presentation waits for apply (restart)" : "Esc: back; each change shows on the next frame");
+}
+
+static void
+TuneChanged(void *self)
+{
+	menulist_s *l = (menulist_s *)self;
+	const vidrt_control_t *c = VidRules_TuneControl(l->generic.localdata[0]);
+	const float v = c ? c->min + c->step * (float)l->curvalue : 0.0f;
+	char buf[32];
+	float a, b;
+
+	if (!c)
+	{
+		return;
+	}
+	if (c->part == 1 || c->part == 2)
+	{
+		TuneReadPair(c, &a, &b);
+		Com_sprintf(buf, sizeof(buf), "%g %g", (c->part == 1) ? v : a, (c->part == 2) ? v : b);
+		Cvar_Set(c->cvar, buf);
+	}
+	else if (c->part == VIDTUNE_PART_DEBUG)
+	{
+		/* one view at a time */
+		for (int i = 1; i < VidRules_NumDebugViews(); i++)
+		{
+			Cvar_SetValue(VidRules_DebugView(i), (i == l->curvalue) ? 1.0f : 0.0f);
+		}
+		/* TASK190 slice 3: Ray traced's scaler row reads off while a view it draws is chosen, and shows it */
+		TuneMenu_Values();
+	}
+	else if (c->restart && !VidRules_PresentationMode(l->curvalue, s_built_renderer,
+				Cvar_VariableValue("r_rt_available") != 0).enabled)
+	{
+		/* a mode that does not apply is shown, never chosen */
+		l->curvalue = VidRules_PresentationIndex(Cvar_VariableValue(c->cvar));
+	}
+	else
+	{
+		Cvar_SetValue(c->cvar, v);
+	}
+
+	TuneMenu_Rules();
+}
+
+static void
+TuneCommand(const char *verb)
+{
+	char cmd[96];
+
+	/* the name is checked here too: it goes into a command line */
+	if (VidRules_PresetNameError(s_tune_name.buffer))
+	{
+		return;
+	}
+	Com_sprintf(cmd, sizeof(cmd), "rt_preset %s %s\n", verb, s_tune_name.buffer);
+	Cbuf_AddText(cmd);
+}
+
+static void TuneAB(void *unused) { Cbuf_AddText("rt_ab\n"); }
+static void TuneStock(void *unused) { Cbuf_AddText("rt_ab stock\n"); }
+static void TuneSave(void *unused) { TuneCommand("save"); }
+static void TuneLoad(void *unused) { TuneCommand("load"); }
+static void TuneAsB(void *unused) { TuneCommand("ab"); }
+
+static void
+TuneRestart(void *unused)
+{
+	if (!(s_tune_restart.generic.flags & QMF_GRAYED))
+	{
+		Cbuf_AddText("vid_restart\n");
+		s_tune_pres_open = Cvar_VariableValue("r_presentation");
+	}
+}
+
+static void
+TuneDraw(menuframework_s *m)
+{
+	TuneMenu_Values();   /* a load or an rt_ab from the console shows at once */
+	TuneMenu_Rules();
+	Default_MenuDraw(m);
+}
+
+static void
+TuneAddAction(menuaction_s *a, const char *name, int y, void (*fn)(void *))
+{
+	memset(a, 0, sizeof(*a));
+	a->generic.type = MTYPE_ACTION;
+	a->generic.name = name;
+	a->generic.x = 0;
+	a->generic.y = y;
+	a->generic.callback = fn;
+	Menu_AddItem(&s_tune_menu, (void *)a);
+}
+
+static void
+TuneMenu_Init(void)
+{
+	int y = 0, nl = 0, ns = 0;
+
+	memset(&s_tune_menu, 0, sizeof(s_tune_menu));
+	s_tune_menu.banner = "m_banner_video";
+	s_tune_menu.keepview = 1;
+	s_tune_rows = 0;
+	s_tune_pres_open = Cvar_VariableValue("r_presentation");
+
+	for (int i = 0; (i < VidRules_TuneNum()) && (i < TUNE_MAX_ROWS); i++)
+	{
+		const vidrt_control_t *c = VidRules_TuneControl(i);
+		menucommon_s *g;
+
+		/* registered as the renderer does: saved with the configuration where it saves them */
+		Cvar_Get(c->cvar, (c->part == VIDTUNE_PART_DEBUG) ? "0" : c->def, c->flags);
+
+		if (c->choices || c->part)
+		{
+			menulist_s *l = &s_tune_lists[nl++];
+
+			memset(l, 0, sizeof(*l));
+			l->generic.type = MTYPE_SPINCONTROL;
+			l->generic.callback = TuneChanged;
+			l->itemnames = (const char **)c->choices;
+			if (c->part == 1 || c->part == 2)
+			{
+				int k = 0;
+
+				for (float v = c->min; v <= c->max + 0.001f && k < TUNE_MAX_STEPS; v += c->step, k++)
+				{
+					snprintf(s_tune_steps[c->part - 1][k], sizeof(s_tune_steps[0][0]), c->format, v);
+					s_tune_step_names[c->part - 1][k] = s_tune_steps[c->part - 1][k];
+				}
+				s_tune_step_names[c->part - 1][k] = NULL;
+				l->itemnames = (const char **)s_tune_step_names[c->part - 1];
+			}
+			g = &l->generic;
+		}
+		else
+		{
+			menuslider_s *s = &s_tune_sliders[ns++];
+
+			memset(s, 0, sizeof(*s));
+			s->generic.type = MTYPE_SLIDER;
+			s->cvar = (char *)c->cvar;
+			s->minvalue = c->min;
+			s->maxvalue = c->max;
+			s->slidestep = c->step;
+			s->printformat = (char *)c->format;
+			g = &s->generic;
+		}
+
+		g->name = c->label;
+		g->x = 0;
+		g->y = (y += 10);
+		g->localdata[0] = i;
+		s_tune_items[s_tune_rows++] = g;
+		Menu_AddItem(&s_tune_menu, (void *)g);
+	}
+
+	TuneAddAction(&s_tune_ab, s_tune_ab_text, (y += 20), TuneAB);
+	TuneAddAction(&s_tune_stock, "B: stock", (y += 10), TuneStock);
+
+	memset(&s_tune_name, 0, sizeof(s_tune_name));
+	s_tune_name.generic.type = MTYPE_FIELD;
+	s_tune_name.generic.name = "preset name";
+	s_tune_name.generic.flags = QMF_LEFT_JUSTIFY;
+	s_tune_name.generic.x = 0;
+	s_tune_name.generic.y = (y += 20);
+	Field_InitState(&s_tune_name, "", VIDPRESET_MAXNAME, 16);
+	Menu_AddItem(&s_tune_menu, (void *)&s_tune_name);
+
+	TuneAddAction(&s_tune_save, "save preset", (y += 20), TuneSave);
+	TuneAddAction(&s_tune_load, "load preset", (y += 10), TuneLoad);
+	TuneAddAction(&s_tune_asb, "preset as B", (y += 10), TuneAsB);
+	TuneAddAction(&s_tune_restart, "apply (restart)", (y += 20), TuneRestart);
+
+	TuneMenu_Values();
+	TuneMenu_Rules();
+	Menu_Center(&s_tune_menu);
+	s_tune_menu.x = (int)(viddef.width * 0.30f);
+}
+
+static void
+OpenTuning(void *unused)
+{
+	TuneMenu_Init();
+	s_tune_menu.draw = TuneDraw;
+	s_tune_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_tune_menu);
+}
+
+/* each row's greying, from the cvars as they are now */
+static void
+RTMenu_Rules(void)
+{
+	const int available = (Cvar_VariableValue("r_rt_available") != 0);
+	const float pres = Cvar_VariableValue("r_presentation");
+
+	for (int i = 0; i < s_rt_rows; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+		const vidrt_control_t *e = VidRules_RTControl(c->effect);
+
+		RTSetRule(s_rt_items[i], VidRules_RTRow(i, s_built_renderer, available, pres,
+				e ? Cvar_VariableValue(e->cvar) : 0.0f));
+	}
+
+	RTSetRule(&s_rt_defaults_action.generic, VidRules_RTItem(-1, s_built_renderer, available, 1));
+
+	/* TASK195: the tuning screen, greyed for the reasons the reset is */
+	{
+		vidrule_t r = VidRules_RTItem(-1, s_built_renderer, available, 1);
+
+		RTSetRule(&s_rt_tune_action.generic,
+			r.enabled ? (vidrule_t){ 1, "every other setting, A/B and presets, live" } : r);
+	}
+}
+
+static void
+RTSwitchChanged(void *self)
+{
+	menulist_s *l = (menulist_s *)self;
+	const vidrt_control_t *c = VidRules_RTControl(l->generic.localdata[0]);
+
+	if (c)
+	{
+		Cvar_SetValue(c->cvar, (float)l->curvalue);
+	}
+
+	RTMenu_Rules();
+}
+
+static void
+RTChoiceChanged(void *self)
+{
+	menulist_s *l = (menulist_s *)self;
+	const vidrt_control_t *c = VidRules_RTControl(l->generic.localdata[0]);
+
+	if (c)
+	{
+		/* the only choice row is r_rt_ao_scale: full, 1/2, 1/3 */
+		Cvar_SetValue(c->cvar, VidRules_AOScaleValue(l->curvalue));
+	}
+}
+
+/* each switch and choice shows its cvar; a slider reads its own as it draws */
+static void
+RTMenu_Values(void)
+{
+	for (int i = 0; i < s_rt_rows; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+
+		if (c->choices)
+		{
+			((menulist_s *)s_rt_items[i])->curvalue = VidRules_AOScaleIndex(Cvar_VariableValue(c->cvar));
+		}
+		else if (c->effect < 0)
+		{
+			((menulist_s *)s_rt_items[i])->curvalue = VidRules_RTEffective(i, s_built_renderer,
+				(Cvar_VariableValue("r_rt_available") != 0), Cvar_VariableValue("r_presentation"),
+				Cvar_VariableValue(c->cvar));
+		}
+	}
+}
+
+static void
+RTResetDefaults(void *unused)
+{
+	const int available = (Cvar_VariableValue("r_rt_available") != 0);
+	const float pres = Cvar_VariableValue("r_presentation");
+	int kept = 0;
+
+	for (int i = 0; i < s_rt_rows; i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+
+		/* a switch the presentation decides is the user's own: not written */
+		const vidrt_control_t *e = (c->effect >= 0) ? VidRules_RTControl(c->effect) : NULL;
+		const vidrule_t row = VidRules_RTRow(i, s_built_renderer, available, pres,
+			e ? Cvar_VariableValue(e->cvar) : 0.0f);
+
+		/* a row greyed "set by the presentation" (a switch, or a tuning row of a
+		   switch Retro reads off) is not written (TASK197) */
+		if (VidRules_RTOverridden(i, s_built_renderer, available, pres) ||
+			(!row.enabled && row.text && !strcmp(row.text, "set by the presentation")))
+		{
+			kept = 1;
+			continue;
+		}
+
+		Cvar_Set(c->cvar, c->def);
+	}
+
+	RTMenu_Values();
+	RTMenu_Rules();
+
+	if (kept)
+	{
+		s_rt_defaults_action.generic.statusbar = "the presentation's switches are kept";
+	}
+}
+
+static void
+RTMenu_Init(void)
+{
+	static const char *onoff[] = { "off", "on", NULL };
+	int y = 0, nsw = 0, nsl = 0;
+
+	memset(&s_rt_menu, 0, sizeof(s_rt_menu));
+	s_rt_menu.banner = "m_banner_video";
+	s_rt_menu.keepview = 1;
+	s_rt_rows = 0;
+
+	for (int i = 0; (i < VidRules_RTNum()) && (i < RT_MAX_ROWS); i++)
+	{
+		const vidrt_control_t *c = VidRules_RTControl(i);
+		menucommon_s *g;
+
+		/* the menu registers each one saved with the configuration, as the renderer does */
+		Cvar_Get(c->cvar, c->def, c->flags);
+
+		if (c->effect < 0 || c->choices)
+		{
+			menulist_s *l = &s_rt_switches[nsw++];
+
+			memset(l, 0, sizeof(*l));
+			l->generic.type = MTYPE_SPINCONTROL;
+			l->generic.callback = c->choices ? RTChoiceChanged : RTSwitchChanged;
+			l->itemnames = c->choices ? c->choices : onoff;
+			g = &l->generic;
+		}
+		else
+		{
+			menuslider_s *s = &s_rt_sliders[nsl++];
+
+			memset(s, 0, sizeof(*s));
+			s->generic.type = MTYPE_SLIDER;
+			s->cvar = (char *)c->cvar;
+			s->minvalue = c->min;
+			s->maxvalue = c->max;
+			s->slidestep = c->step;
+			s->printformat = (char *)c->format;
+			g = &s->generic;
+			if (i > 0 && VidRules_RTControl(i - 1)->effect < 0)
+			{
+				y += 10;   /* a gap between the switches and the sliders */
+			}
+		}
+
+		g->name = c->label;
+		g->x = 0;
+		g->y = (y += 10);
+		g->localdata[0] = i;
+		s_rt_items[s_rt_rows++] = g;
+		Menu_AddItem(&s_rt_menu, (void *)g);
+	}
+
+	memset(&s_rt_defaults_action, 0, sizeof(s_rt_defaults_action));
+	s_rt_defaults_action.generic.type = MTYPE_ACTION;
+	s_rt_defaults_action.generic.name = "reset to defaults";
+	s_rt_defaults_action.generic.x = 0;
+	s_rt_defaults_action.generic.y = (y += 20);
+	s_rt_defaults_action.generic.callback = RTResetDefaults;
+	Menu_AddItem(&s_rt_menu, (void *)&s_rt_defaults_action);
+
+	memset(&s_rt_tune_action, 0, sizeof(s_rt_tune_action));
+	s_rt_tune_action.generic.type = MTYPE_ACTION;
+	s_rt_tune_action.generic.name = "tuning...";
+	s_rt_tune_action.generic.x = 0;
+	s_rt_tune_action.generic.y = (y += 10);
+	s_rt_tune_action.generic.callback = OpenTuning;
+	Menu_AddItem(&s_rt_menu, (void *)&s_rt_tune_action);
+
+	RTMenu_Values();
+	RTMenu_Rules();
+
+	Menu_SetStatusBar(&s_rt_menu, VidRules_RTStatus(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+			Cvar_VariableValue("r_presentation")));
+	Menu_Center(&s_rt_menu);
+	/* the items on the left, the view to their right left clear to judge */
+	s_rt_menu.x = (int)(viddef.width * 0.30f);
+}
+
+/* the presentation's status bar: the rule of the mode the list shows */
+static void
+PresentationRule(void)
+{
+	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
+	const vidrule_t item = VidRules_PresentationMode(-1, s_built_renderer, avail);
+
+	RTSetRule(&s_pres_list.generic, item);
+	if (item.enabled)
+	{
+		s_pres_list.generic.statusbar = VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).text;
+	}
+}
+
+static void
+PresentationChanged(void *unused)
+{
+	PresentationRule();
+}
+
+static void
+PresentationInit(int y)
+{
+	const vidrt_control_t *p = VidRules_Presentation();
+	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
+
+	Cvar_Get(p->cvar, p->def, p->flags);   /* saved with the configuration, as the renderer registers it */
+
+	for (int m = 0; m < VIDPRES_COUNT; m++)
+	{
+		const vidrule_t r = VidRules_PresentationMode(m, s_built_renderer, avail);
+
+		/* every mode shown; one that does not apply carries its reason */
+		if (r.enabled || VidRules_Renderer(s_built_renderer) != VIDREF_METAL)
+		{
+			snprintf(s_pres_text[m], sizeof(s_pres_text[m]), "%s", p->choices[m]);
+		}
+		else
+		{
+			snprintf(s_pres_text[m], sizeof(s_pres_text[m]), "%s (%s)", p->choices[m], r.text);
+		}
+		s_pres_names[m] = s_pres_text[m];
+	}
+	s_pres_names[VIDPRES_COUNT] = NULL;
+
+	memset(&s_pres_list, 0, sizeof(s_pres_list));
+	s_pres_list.generic.type = MTYPE_SPINCONTROL;
+	s_pres_list.generic.name = p->label;
+	s_pres_list.generic.x = 0;
+	s_pres_list.generic.y = y;
+	s_pres_list.generic.callback = PresentationChanged;
+	s_pres_list.itemnames = s_pres_names;
+	s_pres_list.curvalue = VidRules_PresentationIndex(Cvar_VariableValue(p->cvar));
+	PresentationRule();
+}
+
+/* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */
+static qboolean
+PresentationApply(void)
+{
+	const vidrt_control_t *p = VidRules_Presentation();
+	const int avail = (Cvar_VariableValue("r_rt_available") != 0);
+
+	if ((s_pres_list.generic.flags & QMF_GRAYED) ||
+		!VidRules_PresentationMode(s_pres_list.curvalue, s_built_renderer, avail).enabled ||
+		VidRules_PresentationIndex(Cvar_VariableValue(p->cvar)) == s_pres_list.curvalue)
+	{
+		return false;
+	}
+
+	Cvar_SetValue(p->cvar, s_pres_list.curvalue);
+	return true;
+}
+
+static void
+OpenRTOptions(void *unused)
+{
+	RTMenu_Init();
+	s_rt_menu.draw = Default_MenuDraw;
+	s_rt_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_rt_menu);
 }
 
 void
@@ -1219,13 +2063,21 @@ VID_MenuInit(void)
 		s_rtw_hits_list.curvalue = VidRules_WaterHitsIndex(hits);
 
 		SetRule(&s_mfx_scaler_list.generic, VIDITEM_MFX_SCALER, s_mfx_scaler_list.curvalue);
+
+		/* a scaler the presentation decides shows the value in use, and the scale item follows it */
+		if (MetalFXDecided(NULL) >= 0)
+		{
+			s_mfx_scaler_list.curvalue = MetalFXDecided(NULL);
+			s_mfx_scaler_prev = s_mfx_scaler_list.curvalue;
+		}
 		ScaleItemUpdate(s_mfx_scaler_list.curvalue);
 		SetRule(&s_mfx_interp_list.generic, VIDITEM_MFX_INTERP, s_mfx_scaler_list.curvalue);
-		SetRule(&s_denoiser_list.generic, VIDITEM_DENOISER, s_mfx_scaler_list.curvalue);
+		SetRule(&s_denoiser_list.generic, VIDITEM_DENOISER,
+				Cvar_VariableValue("r_rt_available") != 0);
 		SetRule(&s_rtw_hits_list.generic, VIDITEM_RTW_HITS, water);
 
-		/* A greyed list shows that it has no value here. */
-		if (s_mfx_scaler_list.generic.flags & QMF_GRAYED)
+		/* A greyed list shows that it has no value here, unless the presentation gives it one. */
+		if ((s_mfx_scaler_list.generic.flags & QMF_GRAYED) && (MetalFXDecided(NULL) < 0))
 		{
 			s_mfx_scaler_list.itemnames = na_names;
 			s_mfx_scaler_list.curvalue = 0;
@@ -1290,6 +2142,7 @@ VID_MenuInit(void)
 		static const char *cs_names[] = { "untagged", "sRGB", NULL };
 		static const char *cs_na_names[] = { "n/a", NULL };
 
+		s_colorspace_pending = -1;
 		s_colorspace_list.generic.type = MTYPE_SPINCONTROL;
 		s_colorspace_list.generic.name = "colour space";
 		s_colorspace_list.generic.x = 0;
@@ -1306,6 +2159,31 @@ VID_MenuInit(void)
 		}
 	}
 
+	/* HDR (TASK196, HD5): after the colour space, live, greyed with its reason (HdrMenu_Rules) */
+	{
+		static const char *hdr_names[] = { "off", "on", NULL };
+
+		s_hdr_list.generic.type = MTYPE_SPINCONTROL;
+		s_hdr_list.generic.name = "HDR";
+		s_hdr_list.generic.x = 0;
+		s_hdr_list.generic.y = (sy += 10);
+		s_hdr_list.generic.callback = HdrChanged;
+		s_hdr_list.itemnames = hdr_names;
+
+		s_hdr_peak_slider.generic.type = MTYPE_SLIDER;
+		s_hdr_peak_slider.generic.name = "HDR peak";
+		s_hdr_peak_slider.generic.x = 0;
+		s_hdr_peak_slider.generic.y = (sy += 10);
+		s_hdr_peak_slider.generic.callback = HdrPeakChanged;
+		s_hdr_peak_slider.cvar = "r_hdr_peak";
+		s_hdr_peak_slider.minvalue = VIDHDR_PEAK_MIN;
+		s_hdr_peak_slider.maxvalue = VIDHDR_PEAK_MAX;
+		s_hdr_peak_slider.slidestep = VIDHDR_PEAK_STEP;
+		s_hdr_peak_slider.printformat = "%.1f";
+
+		HdrMenu_Rules();
+	}
+
 	/* The renderer's own settings are a page of their own, with
 	   every item in it always shown. */
 	s_ropts_action.generic.type = MTYPE_ACTION;
@@ -1314,6 +2192,17 @@ VID_MenuInit(void)
 	s_ropts_action.generic.y = (y += 20);
 	s_ropts_action.generic.callback = OpenRendererOptions;
 	s_ropts_action.generic.statusbar = "lighting, MetalFX; greyed: n/a here";
+
+	/* The ray-tracing screen (TASK194): greyed unless the renderer is metal. */
+	s_rt_action.generic.type = MTYPE_ACTION;
+	s_rt_action.generic.name = "ray tracing...";
+	s_rt_action.generic.x = 0;
+	s_rt_action.generic.y = (y += 10);
+	s_rt_action.generic.callback = OpenRTOptions;
+	RTSetRule(&s_rt_action.generic, VidRules_RTEntry(s_built_renderer));
+
+	/* the presentation (TASK183): every mode shown, greyed with its reason */
+	PresentationInit(y += 10);
 
 	s_defaults_action.generic.type = MTYPE_ACTION;
 	s_defaults_action.generic.name = "reset to default";
@@ -1324,7 +2213,8 @@ VID_MenuInit(void)
 	s_ropts_apply_action.generic.type = MTYPE_ACTION;
 	s_ropts_apply_action.generic.name = "apply";
 	s_ropts_apply_action.generic.x = 0;
-	s_ropts_apply_action.generic.y = (sy += 20);
+	/* one line, not two, above apply: with the HDR items (HD5) the page fits below the banner at 240 lines */
+	s_ropts_apply_action.generic.y = (sy += 10);
 	s_ropts_apply_action.generic.callback = ApplyChanges;
 
 	s_apply_action.generic.type = MTYPE_ACTION;
@@ -1349,6 +2239,8 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_opengl_menu, (void *)&s_msaa_list);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_filter_list);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_ropts_action);
+	Menu_AddItem(&s_opengl_menu, (void *)&s_rt_action);
+	Menu_AddItem(&s_opengl_menu, (void *)&s_pres_list);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_defaults_action);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_apply_action);
 
@@ -1376,6 +2268,8 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_ao_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_ao_rays_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorspace_list);
+	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_list);
+	Menu_AddItem(&s_ropts_menu, (void *)&s_hdr_peak_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_ropts_apply_action);
 
 	Menu_SetStatusBar(&s_ropts_menu, "Esc: back to the video menu");

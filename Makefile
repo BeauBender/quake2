@@ -43,8 +43,11 @@
 #   STATIC_MODULES=1 STATIC_RENDERER=metal and builds the vendored
 #   SDL3, the client, the game and ref_metal for the SDK into
 #   IOS_ROOT/Quake2.app (doc/020_installation.md).
-#   IOS_SDK: iphonesimulator (default, signed ad hoc) or iphoneos
-#   (unsigned). IOS_MIN: the minimum iOS version (17.0).
+#   IOS_SDK: iphonesimulator (default, signed ad hoc), iphoneos
+#   (unsigned), appletvsimulator (tvOS, TASK23, signed ad hoc) or
+#   xrsimulator (visionOS, TASK175, signed ad hoc).
+#   IOS_MIN: the minimum iOS or tvOS version (17.0), or visionOS
+#   version (1.0, the visionOS of the iOS 17 year).
 #   IOS_BUNDLE_ID: CFBundleIdentifier (a neutral default).
 #   IOS_BUNDLE_DATA: optional, a directory whose baseq2/ is copied
 #   into the bundle; local builds only, never game data in a commit.
@@ -212,16 +215,39 @@ ifneq ($(filter-out ios ios_objects config clean cleanall,$(MAKECMDGOALS)),)
 $(error the iOS mode builds only the app: make ios (or ios_objects, config, clean), not "$(MAKECMDGOALS)")
 endif
 IOS_SDK ?= iphonesimulator
+ifeq ($(IOS_SDK), xrsimulator)
+IOS_MIN ?= 1.0
+endif
 IOS_MIN ?= 17.0
 IOS_BUNDLE_ID ?= org.yquake2.quake2
 ifeq ($(IOS_SDK), iphonesimulator)
 IOS_TARGET := arm64-apple-ios$(IOS_MIN)-simulator
 IOS_PLATFORM := iPhoneSimulator
+IOS_OSNAME := iOS
+IOS_PLIST_IN := stuff/ios/Info.plist.in
 else ifeq ($(IOS_SDK), iphoneos)
 IOS_TARGET := arm64-apple-ios$(IOS_MIN)
 IOS_PLATFORM := iPhoneOS
+IOS_OSNAME := iOS
+IOS_PLIST_IN := stuff/ios/Info.plist.in
+else ifeq ($(IOS_SDK), appletvsimulator)
+# tvOS (TASK23): the same code and bundle as the iOS simulator's, for
+# the Apple TV simulator; its own Info.plist (an Apple TV has one
+# orientation, no touch and no status bar)
+IOS_TARGET := arm64-apple-tvos$(IOS_MIN)-simulator
+IOS_PLATFORM := AppleTVSimulator
+IOS_OSNAME := tvOS
+IOS_PLIST_IN := stuff/ios/Info-tvos.plist.in
+else ifeq ($(IOS_SDK), xrsimulator)
+# visionOS (TASK175): the same code and bundle as the iOS simulator's,
+# for the Apple Vision Pro simulator, in a window; its own Info.plist
+# (the Apple Vision family, no orientations and no status bar)
+IOS_TARGET := arm64-apple-xros$(IOS_MIN)-simulator
+IOS_PLATFORM := XRSimulator
+IOS_OSNAME := visionOS
+IOS_PLIST_IN := stuff/ios/Info-visionos.plist.in
 else
-$(error IOS_SDK must be iphonesimulator or iphoneos, not "$(IOS_SDK)")
+$(error IOS_SDK must be iphonesimulator, iphoneos, appletvsimulator or xrsimulator, not "$(IOS_SDK)")
 endif
 ifneq ($(shell printf '%s' '$(subst ',,$(IOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(IOS_MIN))
 $(error IOS_MIN must be a version such as 17.0, not "$(IOS_MIN)")
@@ -231,7 +257,7 @@ $(error IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(IO
 endif
 IOS_SDK_PATH := $(shell xcrun --sdk $(IOS_SDK) --show-sdk-path 2>/dev/null)
 ifeq ($(wildcard $(IOS_SDK_PATH)/SDKSettings.plist),)
-$(error the $(IOS_SDK) SDK was not found (xcrun --sdk $(IOS_SDK) --show-sdk-path): Xcode with its iOS platform is needed)
+$(error the $(IOS_SDK) SDK was not found (xcrun --sdk $(IOS_SDK) --show-sdk-path): Xcode with its $(IOS_OSNAME) platform is needed)
 endif
 override YQ2_ARCH := arm64
 override CC := xcrun -sdk $(IOS_SDK) clang
@@ -353,11 +379,14 @@ endif
 #   mostly best practice and not really necessary.
 override CFLAGS += -fno-strict-aliasing -fwrapv -fvisibility=hidden
 
-# -MMD to generate header dependencies. Unsupported by
-#  the Clang shipped with OS X.
-ifneq ($(YQ2_OSTYPE), Darwin)
-override CFLAGS += -MMD
-endif
+# -MMD to generate header dependencies, -MP so that a deleted or
+#  renamed header (or a moved SDK, whose SDKSettings.json is in
+#  every .d) does not break the next make. It was once left out
+#  on Darwin ("unsupported by the Clang shipped with OS X", a
+#  2010 note); Apple clang has supported it for years, and
+#  without it an edited header rebuilt no client, server or
+#  game object (FIX217). tests/check-build-deps.sh keeps it.
+override CFLAGS += -MMD -MP
 
 # OS X architecture.
 ifeq ($(YQ2_OSTYPE), Darwin)
@@ -475,7 +504,7 @@ INCLUDE ?= -I/usr/local/include
 else ifeq ($(YQ2_OSTYPE),Windows)
 INCLUDE ?= -I/usr/include
 else ifeq ($(YQ2_OSTYPE),Darwin)
-# Nothing from /usr/local or Homebrew: SDL3 is vendored.
+# Nothing from /usr/local or a package manager: SDL3 is vendored.
 INCLUDE ?=
 endif
 
@@ -493,7 +522,7 @@ LDFLAGS ?= -L/usr/local/lib
 else ifeq ($(YQ2_OSTYPE),Windows)
 LDFLAGS ?= -L/usr/lib
 else ifeq ($(YQ2_OSTYPE),Darwin)
-# Nothing from /usr/local or Homebrew: SDL3 is vendored.
+# Nothing from /usr/local or a package manager: SDL3 is vendored.
 LDFLAGS ?=
 endif
 
@@ -719,6 +748,14 @@ $(BUILDDIR)/client/%.o : %.c
 	fi
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) -arch $(YQ2_ARCH) -x objective-c -c $(CFLAGS) $(SDLCFLAGS) $(INCLUDE)  $< -o $@
+
+# Objective-C proper (cl_upscale_metalfx.m, cl_upscale_vt.m), with ARC
+$(BUILDDIR)/client/%.o : %.m
+	@if [ -z $(QUIET) ]; then\
+		echo "===> CC $<";\
+	fi
+	${Q}mkdir -p $(@D)
+	${Q}$(CC) -arch $(YQ2_ARCH) -c -fobjc-arc $(CFLAGS) $(SDLCFLAGS) $(INCLUDE) $< -o $@
 else
 $(BUILDDIR)/client/%.o: %.c
 	@if [ -z $(QUIET) ]; then\
@@ -1031,13 +1068,40 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/rm_rt.metal \
 		src/client/refresh/metal/rm_gbuf.metal \
 		src/client/refresh/metal/rm_rtshadow.metal \
+		src/client/refresh/metal/rm_rtshadow_temporal.metal \
+		src/client/refresh/metal/rm_rtshadow_lo.metal \
+		src/client/refresh/metal/rm_rtshadow_rs.metal \
+		src/client/refresh/metal/rm_rtshadow_rs_count.h \
 		src/client/refresh/metal/rm_rtao.metal \
+		src/client/refresh/metal/rm_rtao_rs.metal \
+		src/client/refresh/metal/rm_rtsun.metal \
+		src/client/refresh/metal/rm_rtsun_lo.metal \
+		src/client/refresh/metal/rm_rtdenoise.metal \
+		src/client/refresh/metal/rm_rtwdenoise.metal \
 		src/client/refresh/metal/rm_rtwater.metal \
+		src/client/refresh/metal/rm_rtwater_lo.metal \
+		src/client/refresh/metal/rm_rtdir.metal \
+		src/client/refresh/metal/rm_rtptemporal.metal \
+		src/client/refresh/metal/rm_rtpdenoise.metal \
+		src/client/refresh/metal/rm_rtmodel.metal \
+		src/client/refresh/metal/rm_rtmtemporal.metal \
 		src/client/refresh/metal/common/mtl_shader_math.h \
 		src/client/refresh/metal/common/mtl_gbuf_math.h \
 		src/client/refresh/metal/common/mtl_rts_math.h \
 		src/client/refresh/metal/common/mtl_rtao_math.h \
-		src/client/refresh/metal/common/mtl_rtw_math.h
+		src/client/refresh/metal/common/mtl_rtt_math.h \
+		src/client/refresh/metal/common/mtl_rtd_math.h \
+		src/client/refresh/metal/common/mtl_rtp_math.h \
+		src/client/refresh/metal/common/mtl_rtpd_math.h \
+		src/client/refresh/metal/common/mtl_rtsun_math.h \
+		src/client/refresh/metal/common/mtl_rtup_math.h \
+		src/client/refresh/metal/common/mtl_rtw_math.h \
+		src/client/refresh/metal/common/mtl_rtdir_math.h \
+		src/client/refresh/metal/common/mtl_rtsky_math.h \
+		src/client/refresh/metal/common/mtl_rtm_math.h \
+		src/client/refresh/metal/common/mtl_rtmt_math.h \
+		src/client/refresh/metal/common/mtl_retro_math.h \
+		src/client/refresh/metal/common/mtl_hdr_math.h
 	@echo "===> METAL $<"
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
@@ -1046,16 +1110,41 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
 	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
 	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
 	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
 	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
+	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
 	${Q}xcrun -sdk $(METAL_SDK) metallib $(BUILDDIR)/ref_metal/rm_shaders.air $(BUILDDIR)/ref_metal/rm_rt.air \
 		$(BUILDDIR)/ref_metal/rm_gbuf.air $(BUILDDIR)/ref_metal/rm_rtshadow.air \
-		$(BUILDDIR)/ref_metal/rm_rtao.air $(BUILDDIR)/ref_metal/rm_rtwater.air -o $@
+		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \
+		$(BUILDDIR)/ref_metal/rm_rtshadow_rs.air $(BUILDDIR)/ref_metal/rm_rtao_rs.air \
+		$(BUILDDIR)/ref_metal/rm_rtao.air $(BUILDDIR)/ref_metal/rm_rtsun.air $(BUILDDIR)/ref_metal/rm_rtsun_lo.air \
+		$(BUILDDIR)/ref_metal/rm_rtdenoise.air \
+		$(BUILDDIR)/ref_metal/rm_rtwdenoise.air $(BUILDDIR)/ref_metal/rm_rtwater.air $(BUILDDIR)/ref_metal/rm_rtwater_lo.air \
+		$(BUILDDIR)/ref_metal/rm_rtdir.air $(BUILDDIR)/ref_metal/rm_rtptemporal.air \
+		$(BUILDDIR)/ref_metal/rm_rtpdenoise.air $(BUILDDIR)/ref_metal/rm_rtmodel.air \
+		$(BUILDDIR)/ref_metal/rm_rtmtemporal.air -o $@
 
-# Header dependencies: the Darwin CFLAGS carry no -MMD (see above), but
+# Header dependencies: CFLAGS carries -MMD (see above), and
 # the Apple clang this target needs writes them for C and Objective-C
 # alike; REFMETAL_DEPS includes the .d files.
 REFMETAL_DEPFLAGS = -MMD -MP -MF $(@:.o=.d)
+
+# FIX119: a function ref_metal's Objective-C files define without a prototype in a header they include
+# (header/rmb_internal.h) is an error; the C files and every other target keep their flags.
+REFMETAL_M_WARN = -Wmissing-prototypes -Werror=missing-prototypes
 
 $(BUILDDIR)/ref_metal/%.o: %.c
 	@if [ -z $(QUIET) ]; then\
@@ -1069,7 +1158,7 @@ $(BUILDDIR)/ref_metal/%.o: %.m
 		echo "===> CC $<";\
 	fi
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) -c -fobjc-arc $(CFLAGS) $(REFMETAL_DEPFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
+	${Q}$(CC) -c -fobjc-arc $(REFMETAL_M_WARN) $(CFLAGS) $(REFMETAL_DEPFLAGS) $(SDLCFLAGS) $(INCLUDE) -o $@ $<
 
 else
 
@@ -1200,6 +1289,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_input.o \
 	src/client/cl_inventory.o \
 	src/client/cl_keyboard.o \
+	src/client/keybind.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
 	src/client/cl_pins.o \
@@ -1213,9 +1303,13 @@ CLIENT_OBJS_ := \
 	src/client/cl_upscale_cmd.o \
 	src/client/cl_view.o \
 	src/client/input/gyro.o \
+	src/client/input/ingate.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
+	src/client/menu/optimize.o \
+	src/client/menu/optsearch.o \
 	src/client/menu/qmenu.o \
+	src/client/menu/rtpreset.o \
 	src/client/menu/vidrules.o \
 	src/client/menu/videomenu.o \
 	src/client/refresh/files/imgdecode.o \
@@ -1259,6 +1353,18 @@ CLIENT_OBJS_ := \
 CLIENT_OBJS_ += \
 	src/client/input/sdl3.o \
 	src/client/vid/glimp_sdl3.o
+
+# The metalfx backend of upscale_textures: the macOS client only, with
+# MetalFX weak-linked (decision 0012); elsewhere cl_upscale_cmd.c says
+# it is not built. The vt backend (TASK167) likewise, with VideoToolbox
+# weak-linked (macOS 26's super-resolution scaler; CoreMedia and
+# CoreVideo come with SDL3).
+ifeq ($(YQ2_OSTYPE)$(IOS_MODE), Darwin)
+CLIENT_OBJS_ += src/client/cl_upscale_metalfx.o src/client/cl_upscale_vt.o
+UPSCALE_METALFX_LDLIBS := -weak_framework MetalFX -weak_framework VideoToolbox
+else
+UPSCALE_METALFX_LDLIBS :=
+endif
 
 ifeq ($(YQ2_OSTYPE), Windows)
 CLIENT_OBJS_ += \
@@ -1411,11 +1517,22 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_model.o \
 	src/client/refresh/metal/rm_pure.o \
 	src/client/refresh/metal/rm_rt.o \
+	src/client/refresh/metal/rm_rtdata.o \
+	src/client/refresh/metal/rm_rtgate.o \
+	src/client/refresh/metal/rm_rtfx.o \
+	src/client/refresh/metal/rm_rtlights.o \
 	src/client/refresh/metal/rm_rtscene.o \
 	src/client/refresh/metal/rm_rtshadow.o \
 	src/client/refresh/metal/rm_rtshadowscene.o \
 	src/client/refresh/metal/rm_rtao.o \
 	src/client/refresh/metal/rm_rtaoscene.o \
+	src/client/refresh/metal/rm_rttemporal.o \
+	src/client/refresh/metal/rm_rtsun.o \
+	src/client/refresh/metal/rm_rtsunscene.o \
+	src/client/refresh/metal/rm_rtdir.o \
+	src/client/refresh/metal/rm_rtdirscene.o \
+	src/client/refresh/metal/rm_rtmodel.o \
+	src/client/refresh/metal/rm_rtmodelscene.o \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \
@@ -1430,6 +1547,9 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_rt.o \
 	src/client/refresh/metal/rmb_rtshadow.o \
 	src/client/refresh/metal/rmb_rtao.o \
+	src/client/refresh/metal/rmb_rtsun.o \
+	src/client/refresh/metal/rmb_rtdir.o \
+	src/client/refresh/metal/rmb_rtmodel.o \
 	src/client/refresh/metal/rmb_rtwater.o \
 	src/client/refresh/metal/common/mtl_matrix.o \
 	src/client/refresh/metal/common/mtl_ring.o \
@@ -1516,6 +1636,11 @@ REFGL3_OBJS = $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_))
 REFGL3_OBJS += $(patsubst %,$(BUILDDIR)/ref_gl3/%,$(REFGL3_OBJS_GLADE_))
 REFSOFT_OBJS = $(patsubst %,$(BUILDDIR)/ref_soft/%,$(REFSOFT_OBJS_))
 REFMETAL_OBJS = $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_OBJS_))
+
+# rm_rtsunscene.c builds in the sun's per-map table (.incbin, a path from the
+# top directory, where the compiler runs), so the table is its prerequisite (TASK56).
+$(BUILDDIR)/ref_metal/src/client/refresh/metal/rm_rtsunscene.o: scripts/rt/sun-angles.txt
+
 SERVER_OBJS = $(patsubst %,$(BUILDDIR)/server/%,$(SERVER_OBJS_))
 GAME_OBJS = $(patsubst %,$(BUILDDIR)/baseq2/%,$(GAME_OBJS_))
 
@@ -1536,6 +1661,7 @@ SERVER_DEPS= $(SERVER_OBJS:.o=.d)
 -include $(REFGL1_DEPS)
 -include $(REFGL3_DEPS)
 -include $(REFMETAL_DEPS)
+-include $(REFSOFT_DEPS)
 -include $(SERVER_DEPS)
 
 # ----------
@@ -1620,7 +1746,7 @@ ios_plist:
 	${Q}mkdir -p '$(dir $(IOS_PLIST))'
 	${Q}sed -e 's/@BUNDLE_ID@/$(IOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(IOS_VERSION)/g' \
 		-e 's/@PLATFORM@/$(IOS_PLATFORM)/g' -e 's/@MIN_OS@/$(IOS_MIN)/g' \
-		stuff/ios/Info.plist.in > '$(IOS_PLIST).tmp'
+		'$(IOS_PLIST_IN)' > '$(IOS_PLIST).tmp'
 	${Q}plutil -lint -s '$(IOS_PLIST).tmp'
 	${Q}mv '$(IOS_PLIST).tmp' '$(IOS_PLIST)'
 
@@ -1649,7 +1775,7 @@ ifneq ($(IOS_BUNDLE_DATA),)
 	${Q}test -d '$(IOS_BUNDLE_DATA)/baseq2' || { echo "IOS_BUNDLE_DATA has no baseq2 directory: $(IOS_BUNDLE_DATA)" >&2; exit 1; }
 	${Q}cp -R '$(IOS_BUNDLE_DATA)/baseq2' '$(IOS_APP)/baseq2'
 endif
-ifeq ($(IOS_SDK), iphonesimulator)
+ifneq ($(filter iphonesimulator appletvsimulator xrsimulator,$(IOS_SDK)),)
 	${Q}codesign --force --sign - --timestamp=none '$(IOS_APP)'
 endif
 endif
@@ -1669,7 +1795,7 @@ $(BINDIR)/quake2 : $(CLIENT_OBJS) $(SDL3_LIB)
 $(BINDIR)/quake2 : $(STATIC_LINK_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(LDFLAGS) $(CLIENT_OBJS) $(STATIC_LINK_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(STATIC_LDLIBS) $(SDLLDFLAGS) -o $@
+	${Q}$(CC) $(LDFLAGS) $(CLIENT_OBJS) $(STATIC_LINK_OBJS) $(LDLIBS) $(IMGDECODE_LDLIBS) $(UPSCALE_METALFX_LDLIBS) $(STATIC_LDLIBS) $(SDLLDFLAGS) -o $@
 else
 $(BINDIR)/quake2 : $(CLIENT_OBJS)
 	@echo "===> LD $@"
@@ -1775,8 +1901,10 @@ endif
 # The unit-test suite (tests/unit, see doc/085_unittests.md). The test
 # binary links the dedicated server's own objects (SERVER_OBJS_ below,
 # built with q2ded's flags into a tree of their own) except the unix
-# main.c; tests/unit/main.c supplies main(). Ten client objects
-# (cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_screen,
+# main.c; tests/unit/main.c supplies main(). The client objects
+# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse,
+# cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
+# the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, the sound
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
@@ -1803,7 +1931,9 @@ override TESTDIR := $(BUILDDIR)/test
 TEST_COVFLAGS :=
 endif
 
-TEST_CFLAGS := -DDEDICATED_ONLY -Wno-unused-result $(TEST_COVFLAGS)
+# YQ2_UNIT_TESTS builds the test-only hooks (Sys_ForgetHomeDir), which
+# no shipped binary holds.
+TEST_CFLAGS := -DDEDICATED_ONLY -DYQ2_UNIT_TESTS -Wno-unused-result $(TEST_COVFLAGS)
 # An undefined-behaviour report ends the test run instead of being printed
 # and passed over. Only the test objects get this, never a shipped binary.
 ifdef UBSAN
@@ -1823,9 +1953,15 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_parse.o \
 	$(TESTDIR)/src/client/cl_screen.o \
 	$(TESTDIR)/src/client/cl_upscale.o \
+	$(TESTDIR)/src/client/input/ingate.o \
 	$(TESTDIR)/src/client/input/touch.o \
+	$(TESTDIR)/src/client/keybind.o \
+	$(TESTDIR)/src/client/menu/optimize.o \
+	$(TESTDIR)/src/client/menu/optsearch.o \
+	$(TESTDIR)/src/client/menu/rtpreset.o \
 	$(TESTDIR)/src/client/menu/vidrules.o \
 	$(TESTDIR)/src/client/sound/sound.o \
+	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
@@ -1833,7 +1969,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
 TEST_BIN = $(TESTDIR)/yq2test
 
-# Header dependencies of the test objects (-MMD, not on Darwin), so that
+# Header dependencies of the test objects (-MMD from CFLAGS), so that
 # an incremental `make test` after a header edit rebuilds what uses it.
 -include $(TEST_OBJS:.o=.d)
 
@@ -1851,11 +1987,21 @@ $(TESTDIR)/%.o: %.c
 	${Q}$(CC) -c $(CFLAGS) $(TEST_CFLAGS) $(INCLUDE) -o $@ $<
 
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
+$(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
+$(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
+
+# test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
+# included headers, not the .c files that are included whole)
+$(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
+$(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
 
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
 	${Q}mkdir -p $(@D)
 	${Q}$(CC) $(LDFLAGS) $(TEST_COVFLAGS) $(TEST_OBJS) $(LDLIBS) -o $@
+
+# test_ipfilter.c includes the game's g_svcmds.c whole
+$(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 
 endif
 

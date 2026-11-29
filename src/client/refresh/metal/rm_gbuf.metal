@@ -27,7 +27,9 @@
  *   rm_vertex_world and rm_vertex_alias place them, with this frame's
  *   unjittered and the previous frame's clip position and the normal;
  *   one fragment function writes the albedo (the texel), the normal
- *   (rgb10a2), the material id (r8uint), the motion vector (rg16float)
+ *   (rgb10a2: alpha 1 with a normal, 0 without; at r_rt_water_hits 1 the
+ *   water's marks, rm_rtwater.metal's last draw of the raster, blend it to
+ *   2/3 and 1/3, TASK162), the material id (r8uint), the motion vector (rg16float)
  *   and the light the stock product multiplies by (rgba8: the lightmap
  *   sample, the vertex colour, the warp's colour, or white), and while
  *   the shadows trace (rm_gb_surf, TASK131) the surface (r32uint: a
@@ -47,6 +49,8 @@ using namespace metal;
 
 #include "common/mtl_shader_math.h"
 #include "common/mtl_gbuf_math.h"
+#include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
+#include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
@@ -91,6 +95,7 @@ struct rm_uniforms_lm
 	float scale;
 	uint slice;
 	uint filter;
+	float flat;   /* TASK173: r_rt_flatlight, the raster's light in place of the lightmap sample; 0 the sample */
 };
 
 struct rm_uniforms_mv
@@ -266,7 +271,8 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 
 	if (rm_gb_lm)
 	{
-		light = rm_gb_lm_sample(lm, lsmp, in.lmuv, l.slice, in.lmrect, l.filter);
+		light = (l.flat > 0.0f) ? float4(l.flat, l.flat, l.flat, 1.0f) :
+			rm_gb_lm_sample(lm, lsmp, in.lmuv, l.slice, in.lmrect, l.filter);
 	}
 	else if (rm_gb_kind == 2)
 	{
@@ -403,14 +409,16 @@ rm_fragment_blit(rm_fs_varying in [[stage_in]], texture2d<float> src [[texture(0
  * r_rt_gbuffer_show (a development view, TASK54): an attachment drawn over
  * the view instead of the image. Motion (what 4): red 0.5 + x / scale,
  * green 0.5 + y / scale (pixels, clamped), blue 1 where a draw wrote depth;
- * depth (6): its value in all three channels.
+ * depth (6): its value in all three channels; the linear depth (8, TASK110
+ * slice 3a): mtl_iq_depth_code's bytes in red, green and blue, through the
+ * projection's depth row a and b.
  */
 struct rm_uniforms_show
 {
 	int what;
 	float scale;
-	uint pad0;
-	uint pad1;
+	float a;
+	float b;
 };
 
 fragment float4
@@ -428,7 +436,31 @@ rm_fragment_show_motion(rm_fs_varying in [[stage_in]],
 		return float4(d, d, d, 1.0f);
 	}
 
-	return float4(saturate(0.5f + m.x / s.scale), saturate(0.5f + m.y / s.scale), (d < 1.0f) ? 1.0f : 0.0f, 1.0f);
+	if (s.what == 8)
+	{
+		const uint c = mtl_iq_depth_code(d, s.a, s.b);
+
+		return float4(float(mtl_iq_depth_byte(c, 0)) / 255.0f, float(mtl_iq_depth_byte(c, 1)) / 255.0f,
+				float(mtl_iq_depth_byte(c, 2)) / 255.0f, 1.0f);
+	}
+
+	return float4(saturate(0.5f + m.x / s.scale), saturate(0.5f + m.y / s.scale), mtl_rtp_below1(d) ? 1.0f : 0.0f, 1.0f);
+}
+
+/*
+ * The region view (7, TASK110 slice 3a): each pixel's region from its
+ * material id and the forward pass's mark in the stencil's high bits
+ * (mtl_iq_region), drawn as its level (the id times 40) in every channel.
+ */
+fragment float4
+rm_fragment_show_region(rm_fs_varying in [[stage_in]],
+		texture2d<uint> mat [[texture(0)]],
+		texture2d<uint> stencil [[texture(1)]])
+{
+	uint2 px = uint2(in.position.xy);
+	const float l = float(mtl_iq_level(mtl_iq_region(mat.read(px).r, stencil.read(px).r))) / 255.0f;
+
+	return float4(l, l, l, 1.0f);
 }
 
 /* the G-buffer's own: albedo (1), normal (2), material id (3, times 40), light (5) */

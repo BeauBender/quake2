@@ -99,7 +99,9 @@ extern void SmoothColorImage(unsigned *dst, size_t size, size_t rstep);
 extern void scale3x(const byte *src, byte *dst, int width, int height);
 
 extern float Mod_RadiusFromBounds(const vec3_t mins, const vec3_t maxs);
-extern const byte* Mod_DecompressVis(const byte *in, int row);
+extern const byte* Mod_DecompressVis(const byte *in, int inlen, int row);
+extern const byte *Mod_ClusterPVSRow(const dvis_t *vis, int vislen, int cluster,
+	const byte *novis);
 
 /* Shared models struct */
 
@@ -214,6 +216,25 @@ extern void Mod_LoadPlanes (const char *name, cplane_t **planes, int *numplanes,
 extern void Mod_LoadSurfedges (const char *name, int **surfedges, int *numsurfedges,
 	const byte *mod_base, const lump_t *l, int extra);
 extern int Mod_CalcLumpHunkSize(const lump_t *l, int inSize, int outSize, int extra);
+/* the BSP checks before any lump is read (FIX118): false with the reason in why */
+extern qboolean Mod_CheckLumps(const byte *mod_base, const dheader_t *header, int len,
+	char *why, size_t whysize);
+extern qboolean Mod_CheckVis(const byte *mod_base, const dheader_t *header,
+	char *why, size_t whysize);
+extern qboolean Mod_CheckNodes(const byte *mod_base, const dheader_t *header,
+	char *why, size_t whysize);
+extern qboolean Mod_CheckFaceEdges(const byte *mod_base, const dheader_t *header,
+	char *why, size_t whysize);
+extern qboolean Mod_CheckLeafs(const byte *mod_base, const dheader_t *header,
+	char *why, size_t whysize);
+
+/* The model load in progress (FIX135), see files/models.c */
+extern void Mod_LoadBegin(void *slot, void *buf);
+extern void Mod_LoadEnd(void);
+extern void Mod_LoadHunk(void *hunk);
+extern void *Mod_LoadAbandon(void **buf);
+extern void Mod_ReclaimUnfinished(void (*mod_free)(void *slot),
+	void (*free_file)(void *buf));
 extern mleaf_t *Mod_PointInLeaf(const vec3_t p, mnode_t *node);
 
 /* Surface logic */

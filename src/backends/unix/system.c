@@ -803,10 +803,26 @@ Sys_MissingDataMessage(const char *dir, char *out, size_t len)
 {
 	char wrong[MAX_OSPATH];
 
+#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+	/* The Files app of visionOS names the place after the device. */
+	Com_sprintf(out, len,
+		"Quake II needs its game data. Copy pak0.pak from the baseq2 "
+		"folder of Quake II into Files > On My Apple Vision Pro > "
+		"Quake II > baseq2, then start the game again.");
+#elif defined(__APPLE__) && defined(TARGET_OS_TV) && TARGET_OS_TV
+	/* An Apple TV has no Files app (docs/runbook/TASK23.md, game data on tvOS). */
+	Com_sprintf(out, len,
+		"Quake II needs its game data, and an Apple TV has no Files app. "
+		"The way to put the game data on an Apple TV is not settled "
+		"yet. On the tvOS simulator, copy pak0.pak from the baseq2 "
+		"folder of Quake II into the Documents/baseq2 folder of this "
+		"app with simctl, then start the game again.");
+#else
 	Com_sprintf(out, len,
 		"Quake II needs its game data. Copy pak0.pak from the baseq2 "
 		"folder of Quake II into Files > On My iPhone (or iPad) > "
 		"Quake II > baseq2, then start the game again.");
+#endif
 
 	if (Sys_PakCaseMismatch(dir, wrong, sizeof(wrong)))
 	{
@@ -819,15 +835,19 @@ Sys_MissingDataMessage(const char *dir, char *out, size_t len)
    at that first call only. */
 static char home_dir_cache[MAX_OSPATH];
 
+#ifdef YQ2_UNIT_TESTS
 /*
  * Clears the cache so the next Sys_GetHomeDir builds the directory
- * again. Only tests/unit calls this: the engine never does.
+ * again. Only tests/unit calls this: the engine never does, so it is
+ * built only into the unit-test objects (the Makefile's TEST_CFLAGS
+ * define YQ2_UNIT_TESTS), never into a shipped quake2 or q2ded.
  */
 void
 Sys_ForgetHomeDir(void)
 {
 	home_dir_cache[0] = '\0';
 }
+#endif
 
 char *
 Sys_GetHomeDir()

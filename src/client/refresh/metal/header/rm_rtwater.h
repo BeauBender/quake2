@@ -45,6 +45,7 @@
 #include <stddef.h>
 
 #include "rmb.h"
+#include "rm_rtfx.h"
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_gbuf_math.h"
 #include "../common/mtl_rtao_math.h"
@@ -86,11 +87,12 @@ float rm_rtw_reflect(float v);
 int rm_rtw_show(float v);
 
 /*
- * TASK158: r_rt_water_hits, how a reflection's hit is shaded: 0 (the
- * default) TASK58's screen-space path, the kernel over every pixel and a
- * hit's colour the picture's or none; 1 this card's world-space path, the
- * candidates' raster, the compaction and the trace over its list, a hit
- * the picture does not show shaded in world space. 1 from 1 up; 0 below
+ * TASK158: r_rt_water_hits, how a reflection's hit is shaded: 0
+ * TASK58's screen-space path, the kernel over every pixel and a
+ * hit's colour the picture's or none; 1 (the default, TASK168) this card's world-space path,
+ * the marks the G-buffer raster's last draw makes (TASK162), the compaction
+ * over them and the trace over its list, a hit the picture does not show
+ * shaded in world space. 1 from 1 up; 0 below
  * 1 and for a value that is not finite.
  */
 int rm_rtw_hits(float v);
@@ -221,19 +223,34 @@ typedef struct
 
 	/*
 	 * TASK158: 1 when the frame took the world-space path (r_rt_water_hits
-	 * 1): then ms is the sum of its three passes' spans, each below 0 when
-	 * not measured: the candidates' raster (the start of its vertex stage
-	 * to the end of its fragment stage), the compaction (its encoder, with
-	 * the arguments) and the trace (its encoder); span_ms is the whole,
-	 * the raster's start to the trace's end, which is below the sum where
-	 * the spans overlap; vert_ms and frag_ms the raster's vertex stage (its
-	 * start to its end) and its fragment stage, apart.
+	 * 1): then ms is the sum of the compaction's and the trace's spans,
+	 * each below 0 when not measured: the compaction (its encoder, with
+	 * the arguments) and the trace (its encoder). TASK162: the water's
+	 * marks are a draw of the G-buffer raster, timed with it, so the stats
+	 * carry no raster's figures (FIX98); span_ms is the whole, the
+	 * compaction's start to the trace's end, which is below the sum where
+	 * the spans overlap.
 	 */
 	int ws;
-	double raster_ms, compact_ms, trace_ms, span_ms, vert_ms, frag_ms;
+	double compact_ms, trace_ms, span_ms;
+
+	/*
+	 * TASK126 slice 5: the view's divisor (r_rt_water_scale); above 1 the
+	 * counts from listed to miss are the traced pixels', pixels stays the
+	 * render size, and the upsample (rm_rtw_up) counts its fallbacks in
+	 * drawn pixels.
+	 */
+	unsigned div;
+	unsigned long tw, th;       /* the traced size (the render size at divisor 1) */
+	unsigned long fallbacks;    /* 0 at divisor 1 */
+	unsigned long w, h;         /* TASK126 slice 6: the drawn size, pixels = w x h */
 } rm_rtw_stats_t;
 
-/* the r_rt_stats 2 line of a frame's pass, without a newline: 1 when it fits in len; 0 with buf empty otherwise */
+/*
+ * The r_rt_stats 2 line of a frame's pass, without a newline: 1 when it
+ * fits in len; 0 with buf empty otherwise. Above divisor 1 it ends with
+ * the traced size and the fallbacks, in rm_rtt_traced_format's words.
+ */
 int rm_rtw_stats_format(const rm_rtw_stats_t *s, char *buf, size_t len);
 
 /* ---- rmb_rtwater.m: the Metal back end ------------------------------------------------- */
@@ -241,7 +258,7 @@ int rm_rtw_stats_format(const rm_rtw_stats_t *s, char *buf, size_t len);
 /*
  * The kernel's, the blend's, the translucent draw's and the development
  * view's pipelines: 1, or 0 with err set. TASK158: the world-space path's
- * (its kernels, the candidates' raster, the texture table, the white
+ * (its kernels, the marks' pipelines, the texture table, the white
  * textures) are built too, but the pass opens without them: then only
  * rmb_rtw_ws_ok says 0, and r_rt_water_hits 1 draws as 0 (rm_rtw_path).
  */
@@ -258,14 +275,28 @@ void rmb_rtw_close(void);
  * h (the reflection and class, RGBA8Unorm; the translucent water's
  * distance, R32Float). 1 when the view can trace; 0 when the pass is not
  * open or they cannot be made. ws (TASK158, rm_rtw_hits): 1 the
- * world-space path, which also makes the compaction's list and the
- * reflection target a render target of the candidates' raster; 0
- * TASK58's path, whose outputs are TASK58's and which has no list.
+ * world-space path, which also makes the compaction's list (the marks are
+ * in the G-buffer's normal attachment, TASK162, so no render target is
+ * made); 0 TASK58's path, whose outputs are TASK58's and which has no list.
+ * TASK126 slice 5: div is r_rt_water_scale's divisor (mtl_rtup_div), kept
+ * for the view's trace. Above 1 the list holds the traced pixels, and the
+ * traced size's outputs (and the blurred one while the blur is on) and
+ * the pipelines of rm_rtwater_lo.metal are made too, a pipeline failure
+ * latched until the pass is closed; at 1 the traced size's textures are
+ * released and the stock kernels run.
  */
-int rmb_rtw_prepare(unsigned long w, unsigned long h, int ws);
+int rmb_rtw_prepare(unsigned long w, unsigned long h, int ws, unsigned div);
 
 /* the view the next G-buffer view traces with (copied); NULL turns the pass off for that view */
 void rmb_rtw_set_view(const rm_rtw_view_t *v);
+
+/*
+ * TASK59 slice 2b: 1 when the next view's reflection gets the 3 x 3
+ * depth-guided blur after its trace (rm_rtwdenoise.metal; r_rt_temporal
+ * above 0, under every presentation since TASK190 slice 2); 0 releases
+ * the blur's pipeline and output.
+ */
+void rmb_rtw_set_blur(int on);
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtw_stats(rm_rtw_stats_t *s, int cap);
@@ -289,6 +320,17 @@ void rmb_rtw_set_textures(const int *tids, int n, int lmtex, const int *sky);
 
 /* TASK158: the dynamic lights the lightmaps left out, 8 floats each (origin, intensity, colour, 0), at most MTL_RTS_MAX_LIGHTS */
 void rmb_rtw_set_lights(const float *l, int n);
+
+/*
+ * TASK179: the effect table's backend rows (rm_rtfx.c): rmb_rtw_mark on
+ * io's raster; rmb_rtw_trace, then rmb_rtw_blend in the pass io opens;
+ * rmb_rtw_forward_pipe put in io (1 when there is one); rmb_rtw_bind_forward
+ * on io's encoder. rmb_rtw_view_end is the row's view end as it is.
+ */
+void rmb_rtw_fx_mark(rmb_rtfx_io_t *io);
+void rmb_rtw_fx_post(rmb_rtfx_io_t *io);
+int rmb_rtw_fx_forward(rmb_rtfx_io_t *io);
+void rmb_rtw_fx_bind(rmb_rtfx_io_t *io);
 
 #ifdef __OBJC__
 /*

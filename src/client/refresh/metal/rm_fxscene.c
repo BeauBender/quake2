@@ -36,6 +36,9 @@
 
 #include "header/local.h"
 #include "header/rm_fxscene.h"
+#include "header/rm_rtgate.h"
+#include "header/rm_rtaoscene.h"
+#include "header/rm_rtfx.h"
 
 /* a metal_stats line every this many scaled views, and on each that resets */
 #define RM_FX_STATS_EVERY 60
@@ -44,10 +47,16 @@ static cvar_t *r_metalfx;
 static cvar_t *r_metalfx_scale;
 static cvar_t *r_metalfx_interp;
 static cvar_t *r_metalfx_modes;
+static cvar_t *r_rt_stats_ref;  /* TASK109: the reset line of both histories */
+static cvar_t *r_rt_denoiser;   /* TASK113: the denoiser of the ray-traced effects */
+static int dn_said = -1;        /* the denoiser last said, as 1 + dn (the fallback line), -1 for none */
+static unsigned long dn_views;  /* the views that counted for the denoiser line */
+static int dn_last = -1;        /* the denoiser of the last line, a line whenever it changes */
 
 static unsigned fx_has;         /* RM_FX_HAS bits of the device */
 static unsigned fx_families;
 static int fx_mode;             /* the mode the world views run */
+static float fx_read;           /* TASK195: r_metalfx as last read (RM_Effect), to see a flip of rt_ab */
 static int fx_interp;
 static rm_fx_state_t fx_state;  /* the history's last view, the jitter's index, this frame's view */
 
@@ -77,6 +86,8 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx_scale = ri.Cvar_Get("r_metalfx_scale", "0", CVAR_ARCHIVE);
 	r_metalfx_interp = ri.Cvar_Get("r_metalfx_interp", "0", CVAR_ARCHIVE);
 	r_metalfx_modes = ri.Cvar_Get("r_metalfx_modes", "1", 0);
+	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_denoiser = ri.Cvar_Get("r_rt_denoiser", "1", CVAR_ARCHIVE);
 
 	fx_has = rmb_fx_support();
 	fx_families = caps->families;
@@ -85,6 +96,8 @@ RM_FX_Init(const rmb_caps_t *caps)
 	r_metalfx_modes->modified = false;
 	RM_FX_Say(rm_fx_support_format(fx_has, line, sizeof(line)), line);
 
+	dn_said = dn_last = -1;
+	dn_views = 0;
 	fx_mode = RM_FX_OFF;
 	fx_interp = 0;
 	fx_view = 0;
@@ -97,10 +110,41 @@ RM_FX_Init(const rmb_caps_t *caps)
 	RM_FX_Read();
 }
 
+/*
+ * TASK113: the denoiser that runs, r_rt_denoiser read through RM_Effect
+ * (the A/B harness's B side included) as the menu reads it, MetalFX as
+ * bilateral without the denoised scaler, with one line when it is. RM_Effect
+ * overlays r_rt_temporal and r_metalfx with it; no cvar is written.
+ */
+int
+RM_FX_Denoiser(void)
+{
+	const float v = r_rt_denoiser ? RM_Effect(r_rt_denoiser) : 1.0f;
+	const int asked = rm_dn_of(v), dn = rm_dn_run(v, fx_has);
+	char line[256];
+
+	if (asked != dn)
+	{
+		if (dn_said != 1 + asked)
+		{
+			dn_said = 1 + asked;
+			RM_FX_Say(rm_dn_fallback_format(line, sizeof(line)), line);
+		}
+	}
+	else
+	{
+		dn_said = -1;
+	}
+
+	return dn;
+}
+
 void
 RM_FX_Reset(void)
 {
 	rm_fx_state_reset(&fx_state);
+	/* RT7's history resets on the same events as the scaler's (design section 2, the "Reset" row) */
+	RM_RTT_Reset();
 }
 
 /* the back end's note, when it has one (a scaler that cannot be made, targets that do not fit) */
@@ -134,23 +178,30 @@ RM_FX_Read(void)
 		r_metalfx_modes->modified = false;
 	}
 
-	if (r_metalfx->modified)
+	/* TASK195: the tuning harness's B side may change the value read without a write */
+	if (r_metalfx->modified || !rm_fx_same(RM_Effect(r_metalfx), fx_read))
 	{
-		const float asked_v = r_metalfx->value;
+		const float asked_v = RM_Effect(r_metalfx);
 		const int asked = rm_fx_mode_of(asked_v), got = rm_fx_supported(asked, fx_has);
+		const int overlaid = RM_EffectOverlaid(r_metalfx);
 
 		r_metalfx->modified = false;
+
+		/* the user's own value is set back (a NaN to 0); an overlaid one is only read as got */
+		if (rm_fx_writeback(asked_v, got, overlaid, &fx_read))
+		{
+			ri.Cvar_SetValue("r_metalfx", (float)got);
+			r_metalfx->modified = false;
+		}
 
 		if ((float)got != asked_v)
 		{
 			RM_FX_Say((got != asked) && rm_fx_fallback_format("r_metalfx", asked, got,
 					"is not supported on this device, it reads", line, sizeof(line)), line);
-			ri.Cvar_SetValue("r_metalfx", (float)got);
-			r_metalfx->modified = false;
 		}
 
-		/* no ray-traced effect exists before RT3: the denoised scaler runs as the temporal one */
-		fx_mode = rm_fx_run(got, 0, fx_has);
+		/* no ray-traced effect exists before RT3: the denoised scaler runs as the temporal one; none for off */
+		fx_mode = rm_fx_view_mode(asked_v, fx_has);
 
 		if (fx_mode == RM_FX_OFF)
 		{
@@ -198,6 +249,13 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 
 	fx_view = 0;
 	rmb_fx_unready();   /* nothing left prepared from an earlier view, whatever this one does */
+
+	/* Retro (TASK185): the 3D view's size is Retro's 480 lines and the blit enlarges it; no MetalFX */
+	if (RM_PresentationMode() == RM_PRES_RETRO)
+	{
+		return 0;
+	}
+
 	RM_FX_Read();
 	rmb_fx_set_timing(metal_stats && metal_stats->value);
 
@@ -207,7 +265,7 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 		return 0;
 	}
 
-	scale = rm_fx_scale(r_metalfx_scale->value, rm_fx_default_rows(fx_families), (int)out->h,
+	scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
 			rmb_fx_max_ratio(fx_mode));
 
 	if (!rm_fx_sizes(out, scale, &s))
@@ -216,7 +274,8 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 	}
 
 	VectorCopy(vieworg, org);
-	reset = rm_fx_step(&fx_state, fx_mode, &s, org, RM_FX_CUT_DIST, &jitter[0], &jitter[1]);
+	/* TASK109: an effect turned on under the scaler resets it (RM_FX_RESET_EFFECT) */
+	reset = rm_fx_step(&fx_state, fx_mode, &s, org, rm_rtfx_active(), RM_FX_CUT_DIST, &jitter[0], &jitter[1]);
 
 	if (!rmb_fx_prepare(fx_mode, &s, jitter[0], jitter[1], reset != 0))
 	{
@@ -238,8 +297,30 @@ void
 RM_FX_End(void)
 {
 	char line[256];
+	/* TASK109: taken on every view, so RT7's reasons never reach a later one */
+	const unsigned rtt = RM_RTT_TakeReasons();
 
 	RM_FX_Notes();   /* the seam may have refused the view's targets */
+
+	/* r_rt_stats 1: a scaled world view that resets either history names both sets of reasons */
+	if (rm_fx_reset_says(fx_view, r_rt_stats_ref ? r_rt_stats_ref->value : 0.0f, fx_view ? fx_resets : 0, rtt))
+	{
+		RM_FX_Say(rm_fx_reset_line_format(fx_resets, rtt, line, sizeof(line)), line);
+	}
+
+	/* TASK113, metal_stats: the denoiser that ran, while an effect is wanted, on the scaler's cadence */
+	if (metal_stats && metal_stats->value && rm_rtfx_wanted())
+	{
+		const int dn = RM_FX_Denoiser();
+
+		if ((dn != dn_last) || (metal_stats->value >= 2) || ((dn_views % RM_FX_STATS_EVERY) == 0))
+		{
+			RM_FX_Say(rm_dn_stats_format(dn, fx_view ? fx_mode : RM_FX_OFF, line, sizeof(line)), line);
+		}
+
+		dn_last = dn;
+		dn_views++;
+	}
 
 	if (!fx_view)
 	{
@@ -262,4 +343,5 @@ void
 RM_FX_EndFrame(void)
 {
 	rm_fx_frame_end(&fx_state);
+	RM_RTT_EndFrame();
 }

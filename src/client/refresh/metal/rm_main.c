@@ -35,12 +35,21 @@
 #include <TargetConditionals.h>
 
 #include "header/local.h"
+#include "header/rm_rt.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_rtfx.h"
 #include "header/rm_rtaoscene.h"
-#include "header/rm_rtwaterscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_fxscene.h"
+#include "header/rm_rtgate.h"
+#include "header/rm_rtmodel.h"
+#include "header/rm_rtmodelscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
+#include "common/mtl_rate.h"
+#include "common/mtl_retro_math.h"
+#include "common/mtl_hdr_math.h"
+#include <time.h>
 
 refimport_t ri;
 
@@ -52,6 +61,17 @@ cvar_t *r_norefresh;
 cvar_t *r_vsync;
 cvar_t *vid_fullscreen;
 cvar_t *metal_stats;
+/* TASK203: optimize_state (the client's, read only here) and metal_presented, the frames presented while a run is on */
+static cvar_t *rm_optimize_state, *metal_presented;
+/* TASK203: metal_rt_cost, the probe's cost hints: each effect's GPU ms summed over its timed frames, from the probe's start */
+static cvar_t *metal_rt_cost;
+static double rm_cost_sum[4];
+static unsigned long rm_cost_n[4];
+static int rm_cost_probe;   /* optimize_state was 2 at the last frame's end */
+static cvar_t *metal_rate_start;   /* seconds after the first frame ended at which the presented-rate window begins (TASK161) */
+static mtl_rate_t rm_rate;
+static double rm_rate_start;       /* metal_rate_start, read once in RI_Init, as the shim reads it (TASK161) */
+static unsigned long rm_rate_frames;   /* the frames count at the last sample: a frame skipped is not a sample */
 cvar_t *metal_lightmap_filter;
 cvar_t *gl_texturemode;
 cvar_t *gl_anisotropic;
@@ -109,6 +129,281 @@ static rm_view_t r_view;
 static qboolean rm_opened;
 static int rm_prev_mode = 4;
 
+/*
+ * The hardware gate of ray tracing (RT8, TASK60; header/rm_rtgate.h): the
+ * device's path, decided in RI_Init, and the effect switches of the table,
+ * which RM_RTG_Frame puts back to 0 before each frame on a device without
+ * ray tracing. The decisions are rm_rtgate.c's (host-tested); this glue
+ * reads the cvars and sets them.
+ */
+static rm_rtg_t rm_rtg;
+static rm_rtg_state_t rm_rtg_state;
+static cvar_t *rm_rtg_effects[RM_RTG_MAX_EFFECTS];
+static int rm_rtg_neffects;
+/* whether the gate has a path, for the menu's ray-tracing screen (TASK194); read only */
+static cvar_t *r_rt_available;
+/*
+ * The presentation mode (TASK183, docs/plans/presentation-modes.md):
+ * r_presentation read at RI_Init (start-up and vid_restart) into the mode
+ * this device runs. The mode is an overlay (RM_Effect): it writes no cvar.
+ */
+static cvar_t *r_presentation;
+static int rm_presentation = RM_PRES_STOCK;
+/* Retro's post-process (TASK184, PM2; the plan's section 5.1): its output filter and its gamma curve */
+static cvar_t *r_retro_filter;
+static cvar_t *r_retro_gamma;
+
+/* TASK195: the tuning harness's B side, "" for A (the client's rt_ab writes it) */
+static cvar_t *r_rt_ab;
+
+/*
+ * TASK190 slice 3: RT-primary's scaler row (rm_pres_fx). Whether the
+ * device has the MetalFX temporal scaler and its GPU families (for the
+ * default internal size), read with the presentation at start-up and at
+ * vid_restart; whether the view being drawn has its internal size below
+ * its output, set at the start of each view (RM_PresBelow). A development
+ * view (rm_rtfx_show_asked, the effect table's) is drawn unscaled (the
+ * card's default 2).
+ */
+static int rm_pres_temporal;
+static unsigned rm_pres_families;
+static int rm_pres_below;
+static cvar_t *r_metalfx_scale_ref;
+
+int
+RM_PresentationMode(void)
+{
+	return rm_presentation;
+}
+
+const char *
+RM_EffectString(const cvar_t *cv)
+{
+	static char b[RM_AB_MAXVALUE];
+
+	if (r_rt_ab && r_rt_ab->string[0] && rm_ab_value(r_rt_ab->string, cv->name, b, sizeof(b)))
+	{
+		return b;
+	}
+
+	return cv->string;
+}
+
+int
+RM_EffectOverlaid(const cvar_t *cv)
+{
+	return rm_effect_overlaid(rm_presentation, r_rt_ab ? r_rt_ab->string : NULL, cv->name);
+}
+
+float
+RM_Effect(const cvar_t *cv)
+{
+	char b[RM_AB_MAXVALUE];
+	float user = cv->value;
+
+	if (r_rt_ab && r_rt_ab->string[0] && rm_ab_value(r_rt_ab->string, cv->name, b, sizeof(b)))
+	{
+		user = (float)strtod(b, NULL);
+	}
+
+	if (!strcmp(cv->name, "r_metalfx"))
+	{
+		/* TASK113: r_rt_denoiser 2 reads it as the denoised scaler while an effect is wanted (a development view is unscaled) */
+		return rm_dn_metalfx(RM_FX_Denoiser(), rm_rtfx_wanted() && !rm_rtfx_show_asked(),
+				rm_pres_fx(rm_presentation, user, rm_pres_temporal, rm_rtfx_show_asked(), rm_pres_below));
+	}
+
+	/* TASK113: the accumulation and the bilateral pass are RT7's, which only r_rt_denoiser 1 runs */
+	if (!strcmp(cv->name, "r_rt_temporal"))
+	{
+		return rm_dn_temporal(RM_FX_Denoiser(), rm_pres_value(rm_presentation, cv->name, user));
+	}
+
+	return rm_pres_value(rm_presentation, cv->name, user);
+}
+
+/*
+ * r_hdr (TASK196, HD2 and HD3; docs/plans/hdr-output.md): the float16
+ * frame target, drawn as stock, tone-mapped to the peak in force at the
+ * end of the 3D view and decoded to extended linear sRGB at the present.
+ * Live: read each frame, applied between frames. -1 until the first
+ * frame applies it. r_hdr_peak: the peak, held to the display's headroom
+ * each frame (mtl_hdr_peak).
+ */
+static cvar_t *r_hdr, *r_hdr_peak;
+/* HD5: the display's potential headroom as read (rmb_hdr_headroom), for the menu's greying; -1 for no reading */
+static cvar_t *r_hdr_headroom;
+static int rm_hdr_applied = -1;
+
+/* metal_hdr_probe: frames since the ask, 0 when none is pending (a drawable is read within RM_HDR_PROBE_FRAMES) */
+#define RM_HDR_PROBE_FRAMES 60
+static int rm_hdr_probe_wait;
+
+/* metal_hdr_info: the layer's format, colour space and EDR property, the headroom and the peak in force (read only) */
+static void
+R_HdrInfo_f(void)
+{
+	char line[256];
+	float now, potential;
+
+	if (rmb_hdr_info(line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
+	rmb_hdr_headroom(&now, &potential);
+
+	if (rm_hdr_peak_line(r_hdr_peak->value, now, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+}
+
+/* metal_hdr_probe <x> <y>: one pixel of the next drawable presented, printed when it is read */
+static void
+R_HdrProbe_f(void)
+{
+	int x, y;
+
+	/* each coordinate held to [0, INT_MAX] (rm_hdr_probe_args), so an ask from here never cancels */
+	if ((ri.Cmd_Argc() != 3) || !rm_hdr_probe_args(ri.Cmd_Argv(1), ri.Cmd_Argv(2), &x, &y))
+	{
+		R_Printf(PRINT_ALL, "usage: metal_hdr_probe <x> <y>: one pixel of the drawable, from its top left "
+				"(whole numbers, held to the drawable's size)\n");
+		return;
+	}
+
+	rmb_hdr_probe_ask(x, y);
+	rm_hdr_probe_wait = 1;
+}
+
+/* the probe's answer, once its drawable is read, or that none was presented to read */
+static void
+R_HdrProbeFrame(void)
+{
+	unsigned char px[8];
+	char line[256];
+	int fmt, x, y;
+
+	if (!rm_hdr_probe_wait)
+	{
+		return;
+	}
+
+	if (rmb_hdr_probe_take(&fmt, &x, &y, px))
+	{
+		rm_hdr_probe_wait = 0;
+
+		if (rm_hdr_probe_format(fmt, x, y, px, line, sizeof(line)))
+		{
+			R_Printf(PRINT_ALL, "%s\n", line);
+		}
+	}
+	else if (++rm_hdr_probe_wait > RM_HDR_PROBE_FRAMES)
+	{
+		rm_hdr_probe_wait = 0;
+		rmb_hdr_probe_ask(-1, -1);
+		R_Printf(PRINT_ALL, "ref_metal: hdr: probe: no drawable was presented in %d frames "
+				"(the display may be off or asleep, or the window hidden); nothing read\n", RM_HDR_PROBE_FRAMES);
+	}
+}
+
+/* the renderer's shutdown: a probe still waiting for its drawable is cancelled, with one line, not timed out later */
+void
+RM_HdrProbeCancel(void)
+{
+	if (rm_hdr_probe_cancel(&rm_hdr_probe_wait))
+	{
+		R_Printf(PRINT_ALL, "ref_metal: hdr: probe cancelled (the renderer was shut down)\n");
+	}
+}
+
+/*
+ * r_hdr_headroom (HD5): the potential headroom, which decides the menu's
+ * greying of the HDR items, written when its value differs (Cvar_Set ignores
+ * an equal string; the window may move to another display); -1 while there
+ * is no reading.
+ */
+static void
+R_HdrHeadroomReport(float potential)
+{
+	const float v = (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+	char buf[32];
+
+	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]))
+	{
+		snprintf(buf, sizeof(buf), "%g", (double)v);
+		ri.Cvar_Set("r_hdr_headroom", buf);
+	}
+}
+
+/* r_hdr and the presentation (Retro runs the stock formats) into the layer, between frames */
+static void
+R_HdrFrame(void)
+{
+	/* Retro holds r_hdr 1 off; a failed float16 pipeline (rmb_hdr_fail) holds it off until the next renderer start (vid_restart) */
+	/* through the tuning harness's B side (RM_Effect, TASK195; HD5), which is empty outside an A/B */
+	const int asked = rm_hdr_mode(RM_Effect(r_hdr));
+	const float peak = RM_Effect(r_hdr_peak);
+	const int retro = asked && (rm_presentation == RM_PRES_RETRO);
+	const int active = rm_hdr_active(asked, rm_presentation == RM_PRES_RETRO) && !rmb_hdr_failed();
+	const int live = rm_hdr_applied >= 0;
+	/* r_hdr_peak's change, taken every frame, so a value set before the first frame is not reported */
+	const int peak_changed = r_hdr_peak->modified;
+	float now, potential;
+	char line[256];
+	static int retro_said;
+
+	r_hdr_peak->modified = false;
+	R_HdrProbeFrame();
+
+	/* the peak in force this frame: r_hdr_peak held to [1, 16] and to the headroom now */
+	rmb_hdr_headroom(&now, &potential);
+	rmb_hdr_peak_set(mtl_hdr_peak(peak, now));
+	R_HdrHeadroomReport(potential);
+
+	/*
+	 * said on a live change only: neither a stock run nor a start with
+	 * r_hdr 1 prints, so no notify line lands in a recorded frame. The
+	 * Retro line is said once per r_hdr 1 under Retro; it changes nothing
+	 * on the layer, so it sits before the early return.
+	 */
+	if (!retro)
+	{
+		retro_said = 0;
+	}
+	else if (!retro_said)
+	{
+		retro_said = 1;
+
+		if (live)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: hdr: off: Retro is a 16-bit SDR look\n");
+		}
+	}
+
+	if (active == rm_hdr_applied)
+	{
+		/* the report again on a live r_hdr_peak change while the float16 path is on */
+		if (active && live && peak_changed && rm_hdr_report(1, peak, now, potential, line, sizeof(line)))
+		{
+			R_Printf(PRINT_ALL, "%s\n", line);
+		}
+
+		return;
+	}
+
+	rmb_hdr_set(active);
+
+	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
+	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
+	rm_hdr_applied = active;
+}
+
 /* gl1's clear colour for r_clear 1 */
 static const float rm_clear_color[4] = { 1.0f, 0.0f, 0.5f, 0.5f };
 
@@ -123,6 +418,17 @@ R_Register(void)
 	r_vsync = ri.Cvar_Get("r_vsync", "1", CVAR_ARCHIVE);
 	vid_fullscreen = ri.Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 	metal_stats = ri.Cvar_Get("metal_stats", "0", 0);
+	/* the settings optimizer (TASK203): its run state, the client's; and the frames presented, written only during a run */
+	rm_optimize_state = ri.Cvar_Get("optimize_state", "0", 0);
+	metal_presented = ri.Cvar_Get("metal_presented", "0", 0);
+	metal_rt_cost = ri.Cvar_Get("metal_rt_cost", "", 0);
+	metal_rate_start = ri.Cvar_Get("metal_rate_start", "1", 0);
+	r_presentation = ri.Cvar_Get("r_presentation", "0", CVAR_ARCHIVE);
+	r_retro_filter = ri.Cvar_Get("r_retro_filter", "0", CVAR_ARCHIVE);
+	r_retro_gamma = ri.Cvar_Get("r_retro_gamma", "0", CVAR_ARCHIVE);
+	r_rt_ab = ri.Cvar_Get("r_rt_ab", "", 0);
+	r_metalfx_scale_ref = ri.Cvar_Get("r_metalfx_scale", "0", CVAR_ARCHIVE);
+	r_rt_ab->modified = false;   /* the report line is for a flip, not for the start */
 	metal_lightmap_filter = ri.Cvar_Get("metal_lightmap_filter", "0", CVAR_ARCHIVE);
 
 	/* gl1's, by gl1's names and defaults (gl1_main.c, R_Register) */
@@ -140,6 +446,9 @@ R_Register(void)
 	metal_colorspace = ri.Cvar_Get("metal_colorspace", "0", CVAR_ARCHIVE);
 	rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));   /* applied when the layer is attached */
 	metal_colorspace->modified = false;
+	r_hdr = ri.Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
+	r_hdr_peak = ri.Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
+	r_hdr_headroom = ri.Cvar_Get("r_hdr_headroom", "-1", 0);
 	r_farsee = ri.Cvar_Get("r_farsee", "0", CVAR_LATCH | CVAR_ARCHIVE);
 	r_fullbright = ri.Cvar_Get("r_fullbright", "0", 0);
 	r_drawworld = ri.Cvar_Get("r_drawworld", "1", 0);
@@ -176,6 +485,8 @@ R_Register(void)
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
 	ri.Cmd_AddCommand("modellist", Mod_Modellist_f);
+	ri.Cmd_AddCommand("metal_hdr_info", R_HdrInfo_f);
+	ri.Cmd_AddCommand("metal_hdr_probe", R_HdrProbe_f);
 }
 
 /* from gl1_main.c */
@@ -270,6 +581,14 @@ RM_Close(void)
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
 
+	/* the presented rate over a window (TASK161), beside the totals */
+	if (metal_stats && metal_stats->value && rm_rate.seen &&
+		mtl_rate_format("ref_metal: metal_rate:", &rm_rate, rm_rate_start, s.present_held,
+			s.no_drawable, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
 	rm_ledger_format(&l, line, sizeof(line));
 	R_Printf(PRINT_ALL, "%s\n", line);
 }
@@ -286,11 +605,69 @@ RM_ClearTextureModeFlags(void)
 	r_videos_unfiltered->modified = false;
 }
 
+/*
+ * The gate's step before a frame draws (and once at RI_Init): the effect
+ * switches it lists are named in a line, then set to 0. Without ray
+ * tracing a switch set at the console reads 0 again before the next frame.
+ */
+static void
+RM_RTG_Frame(void)
+{
+	float v[RM_RTG_MAX_EFFECTS];
+	rm_rtg_out_t o;
+	char line[256];
+	int k;
+
+	/* r_rt_available is the renderer's: a value written to it is put back */
+	if (r_rt_available && r_rt_available->modified)
+	{
+		ri.Cvar_Set("r_rt_available", rm_rtg_traces(&rm_rtg) ? "1" : "0");
+		r_rt_available->modified = false;
+	}
+
+	for (k = 0; k < rm_rtg_neffects; k++)
+	{
+		v[k] = rm_rtg_effects[k]->value;
+	}
+
+	rm_rtg_step(rm_rtg.path, v, rm_rtg_neffects, &rm_rtg_state, &o);
+
+	for (k = 0; k < o.nsay; k++)
+	{
+		rm_rtg_reset_format(rm_rtg_effects[o.say[k]]->name, &rm_rtg, line, sizeof(line));
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
+	for (k = 0; k < o.nreset; k++)
+	{
+		ri.Cvar_Set(rm_rtg_effects[o.reset[k]]->name, "0");
+	}
+}
+
+/* the table's effect switches, which the scenes' Init created; each reads 0 from here on where the path is none */
+static void
+RM_RTG_Init(void)
+{
+	const char *name;
+	int k;
+
+	for (k = 0; (k < RM_RTG_MAX_EFFECTS) && ((name = rm_rtg_effect(k)) != NULL); k++)
+	{
+		rm_rtg_effects[k] = ri.Cvar_Get(name, "0", 0);   /* an effect switch defaults to 0 (rm_rtgate_test --names) */
+	}
+
+	rm_rtg_neffects = k;
+	r_rt_available = ri.Cvar_Get("r_rt_available", "0", 0);
+	r_rt_available->modified = true;   /* set by the frame step below */
+	rm_rtg_state_reset(&rm_rtg_state);
+	RM_RTG_Frame();
+}
+
 static qboolean
 RI_Init(void)
 {
-	rmb_caps_t caps;
-	char err[256], families[64];
+	rmb_caps_t caps, rtcaps;
+	char err[256], families[64], line[256];
 
 	R_Printf(PRINT_ALL, "Refresh: " REF_VERSION "\n");
 	R_Printf(PRINT_ALL, "Client: " YQ2VERSION "\n\n");
@@ -312,6 +689,9 @@ RI_Init(void)
 	}
 
 	rm_opened = true;
+	mtl_rate_reset(&rm_rate);
+	rm_rate_start = metal_rate_start->value;
+	rm_rate_frames = 0;
 
 	/* the capability report, once per context */
 	rm_caps_family_list(caps.families, families, sizeof(families));
@@ -319,6 +699,39 @@ RI_Init(void)
 	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple9): %s\n", families);
 	R_Printf(PRINT_ALL, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			caps.raytracing ? "yes" : "no", caps.raytracing_render ? "yes" : "no");
+
+	/* the ray-tracing path (RT8, TASK60): one line, at start-up and at vid_restart */
+	rm_rtg = rm_rtg_decide(caps.families, caps.raytracing, caps.raytracing_render);
+	rm_rtg_format(&rm_rtg, line, sizeof(line));
+	R_Printf(PRINT_ALL, "%s\n", line);
+
+	/* TASK126 slice 6: where the device traces no rays, the effect scales do nothing, and the line says so */
+	if (rm_rtg_scales_format(&rm_rtg, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
+	/* the presentation mode (TASK183): one line beside the gate's, the mode in use */
+	{
+		int why;
+
+		rm_presentation = rm_pres_decide(r_presentation->value, rm_rtg.path, &why);
+		rm_pres_format(r_presentation->value, rm_presentation, why, line, sizeof(line));
+		R_Printf(PRINT_ALL, "%s\n", line);
+
+		/* TASK190 slice 3: RT-primary's scaler, the temporal one, or off where the device has none */
+		rm_pres_temporal = (rmb_fx_support() & RM_FX_HAS(RM_FX_TEMPORAL)) != 0;
+		rm_pres_families = caps.families;
+		rm_pres_below = 0;
+
+		if (rm_pres_fx_format(rm_presentation, rm_pres_temporal, line, sizeof(line)))
+		{
+			R_Printf(PRINT_ALL, "%s\n", line);
+		}
+
+		/* TASK185: no Retro view pass left from before a vid_restart (the image stays mapped); RI_RenderFrame sets it per frame */
+		rmb_gbuf_set_retro(0, 0, 0);
+	}
 
 	if (!rm_caps_floor_ok(caps.families))
 	{
@@ -350,9 +763,12 @@ RI_Init(void)
 	Mod_Init();
 	R_InitBuiltinTextures();
 	RM_InitDraw();
-	RM_RT_Init(&caps);   /* the r_rt_* cvars (TASK53); builds nothing */
+	rtcaps = caps;
+	rtcaps.raytracing = rm_rtg_traces(&rm_rtg);   /* the scenes trace only where the gate has a path (TASK60) */
+	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
+	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
 
 	ri.Vid_MenuInit();
 	return true;
@@ -365,6 +781,8 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("screenshot");
 	ri.Cmd_RemoveCommand("imagelist");
 	ri.Cmd_RemoveCommand("modellist");
+	ri.Cmd_RemoveCommand("metal_hdr_info");
+	ri.Cmd_RemoveCommand("metal_hdr_probe");
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	R_ShutdownImages();
@@ -378,6 +796,21 @@ RI_BeginFrame(float camera_separation)
 	int w = 0, h = 0, dw = 0, dh = 0;
 
 	(void)camera_separation;   /* no stereo in ref_metal */
+
+	/* without ray tracing an effect switch set since the last frame reads 0 before this one (TASK60) */
+	RM_RTG_Frame();
+
+	/* TASK195: a line each time rt_ab flips the side the scenes read */
+	if (r_rt_ab && r_rt_ab->modified)
+	{
+		char line[160];
+
+		r_rt_ab->modified = false;
+		if (rm_ab_format(r_rt_ab->string, line, sizeof(line)))
+		{
+			R_Printf(PRINT_ALL, "%s\n", line);
+		}
+	}
 
 	/* the layer's displaySyncEnabled, read back by IsVSyncActive (gl1 sets the swap interval) */
 	if (r_vsync->modified)
@@ -393,6 +826,9 @@ RI_BeginFrame(float camera_separation)
 		metal_colorspace->modified = false;
 		rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));
 	}
+
+	/* r_hdr (TASK196): the layer and, at this frame, the colour targets and pipelines */
+	R_HdrFrame();
 
 	/* gl1's RI_BeginFrame: vid_gamma takes effect in R_InitImages, so through vid_restart */
 	if (vid_gamma->modified)
@@ -435,6 +871,28 @@ RI_BeginFrame(float camera_separation)
 	 * on the shim (the reference), which clears its first pass of a
 	 * frame to black (TASK87: the cracks of the world show it).
 	 */
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	/*
+	 * TASK172: the window follows the screen (a rotation, a fold or an
+	 * unfold of an iPhone Duo) with no vid_restart. The frame is the safe
+	 * rectangle of the window now, the size the client's viddef took
+	 * from RI_GetDrawableSize too (GLimp_ScreenEvent), and
+	 * rmb_frame_begin remakes the targets and the drawable for it. A
+	 * window with no pixels keeps the last size.
+	 */
+	{
+		int sw, sh;
+
+		RI_GetDrawableSize(&sw, &sh);
+
+		if ((sw > 0) && (sh > 0) && ((sw != vid.width) || (sh != vid.height)))
+		{
+			vid.width = sw;
+			vid.height = sh;
+		}
+	}
+#endif
+
 	/* the mode's size, as gl1 draws and reads it; the window's pixels for the drawable (FIX45) */
 	rm_frame_size(vid.width, vid.height, &w, &h);
 	{
@@ -683,6 +1141,33 @@ R_SetupGL(void)
 	r_view.cull = r_cull->value != 0;
 }
 
+/*
+ * TASK190 slice 3: whether this view's internal size under the temporal
+ * scaler is below its output, as RM_FX_Begin sizes it (rm_fx_scale of the
+ * view's rectangle, R_SetupGL's), before anything reads r_metalfx for it:
+ * RT-primary runs its scaler only then (rm_pres_fx). The menu's player
+ * model (RDF_NOWORLDMODEL), a second view drawn over the world in the
+ * same frame, takes the forward path and is never scaled: it keeps the
+ * world view's value, since one that changed between the two views would
+ * free and remake the scaler every frame.
+ */
+static void
+RM_PresBelow(const refdef_t *fd)
+{
+	int tw = 0, th = 0;
+	rm_viewport_t vp;
+
+	if (fd->rdflags & RDF_NOWORLDMODEL)
+	{
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rm_pres_below = rm_fx_scale(RM_Effect(r_metalfx_scale_ref), rm_fx_default_rows(rm_pres_families), (int)vp.h,
+			rmb_fx_max_ratio(RM_FX_TEMPORAL)) < 1.0f;
+}
+
 /* from gl1_main.c: the screen blend, the 3D pass's last draw (design section 11) */
 static void
 R_PolyBlend(void)
@@ -778,6 +1263,12 @@ R_EntitySplit(const entity_t *e)
 		kind = (m->type == mod_alias) ? RM_GB_KIND_ALIAS : (m->type == mod_brush) ? RM_GB_KIND_BRUSH : RM_GB_KIND_OTHER;
 	}
 
+	/* TASK191 slice 2: under RT-primary's traced models, the models that keep gl1's light go forward */
+	if (RM_TracedModels())
+	{
+		return rm_rtm_entity_split(e->flags, kind, gl_shadows->value, r_newrefdef.rdflags, 1);
+	}
+
 	return rm_gb_entity_split(e->flags, kind, gl_shadows->value);
 }
 
@@ -817,11 +1308,13 @@ R_DrawEntitiesSplit(int raster)
 
 		if (raster ? (split & RM_GB_ENT_RASTER) : (split & RM_GB_ENT_FORWARD))
 		{
+			rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));   /* TASK110 slice 3a */
 			R_AliasPassMode(raster ? RM_ALIAS_MODEL : RM_ALIAS_ALL);
 			R_DrawEntity(e, &depth_write);
 		}
 		else if (!raster && (split & RM_GB_ENT_SHADOW))
 		{
+			rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 			R_AliasPassMode(RM_ALIAS_SHADOW);
 			R_DrawEntity(e, &depth_write);
 		}
@@ -840,6 +1333,7 @@ R_DrawEntitiesSplit(int raster)
 	{
 		if (r_newrefdef.entities[i].flags & RF_TRANSLUCENT)
 		{
+			rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));   /* TASK110 slice 3a */
 			R_DrawEntity(&r_newrefdef.entities[i], &depth_write);
 		}
 	}
@@ -874,27 +1368,88 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		return;
 	}
 
-	/* RT3: the view and lights of the shadow rays, traced at the resolve; with them the dynamic lights leave the lightmaps */
-	RM_RTS_View(&r_view);
-	RM_RTAO_View(&r_view);   /* RT5: the view of the AO rays, traced at the resolve */
-	RM_RTW_View(&r_view);    /* RT6: the view of the reflections, traced after the resolve */
+	/*
+	 * Each ray-traced effect's view, in the table's order (rm_rtfx.c,
+	 * TASK179): RT3's shadow rays and lights, traced at the resolve (with
+	 * them the dynamic lights leave the lightmaps), RT5's AO rays and RT4's
+	 * sun rays, traced there after them, RT6's reflections, after it;
+	 * RT7's one step for every effect's history, at the first that asks
+	 */
+	RM_RTT_BeginView();
+	rm_rtfx_view(&r_view);
 	R_MarkLeaves();
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_GB_Resolve();
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
 
-	/* r_rt_shadows_show, r_rt_ao_show and r_rt_water_show draw their pass's view alone, the forward pass left out */
-	if (!RM_RTS_ShowOnly() && !RM_RTAO_ShowOnly() && !RM_RTW_ShowOnly())
+	/* an effect's development view (r_rt_shadows_show, r_rt_ao_show, ...) draws its pass alone, the forward pass left out */
+	if (!rm_rtfx_show_only())
 	{
 		R_DrawEntitiesSplit(0);
+		/* TASK110 slice 3a: the region view's marks; the translucent surfaces set theirs, the screen blend none */
+		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
 		R_DrawAlphaSurfaces(&r_view);
+		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
 	}
 
 	RM_GB_End();
+}
+
+/*
+ * TASK184 (PM2): under Retro, the post-process over the rectangle of the
+ * view fd just drawn, after the world, the models and the blend and
+ * before the 2D layer, whose first draw opens a pass of its own
+ * (rmb_draw_2d). Stock never calls it.
+ */
+static void
+R_RetroFinish(const refdef_t *fd)
+{
+	const float curve = r_retro_gamma->value;
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	/* TASK185: a view drawn at 480 lines ran the pass at its own size, before its blit; the frame's copy would quantize it twice */
+	if (rmb_gbuf_retro_done())
+	{
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rmb_retro_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, r_retro_filter->value != 0,
+			((curve >= 0.0f) && (curve < (float)MTL_RETRO_CURVES)) ? (int)curve : 0);
+}
+
+/*
+ * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
+ * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
+ * view and its scaling, before the 2D layer, so the HUD and the console
+ * stay at SDR white. Retro and the float16 path never run together.
+ * Each pixel is mapped once a frame although a frame can hold two views
+ * (the player model of the menu, RDF_NOWORLDMODEL, over the world): that
+ * view repaints its whole rectangle opaque first (R_ClearNoWorld, over
+ * r_view.vp, which is this rectangle), so what the world's map wrote
+ * there is gone before the second map runs. The shoulder is not
+ * idempotent above white; a view that did not repaint its rectangle
+ * would need its own scheme (the host test walks the order; tests/
+ * check-ref-metal.sh holds the source order). timerefresh (cl_screen.c)
+ * renders up to 128 world views in one frame: a pixel no surface covers
+ * (noclip into the void) is mapped once per view there. It is a
+ * benchmark, not a frame to look at.
+ */
+static void
+R_HdrToneMap(const refdef_t *fd)
+{
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, th, &vp);
+	rmb_tonemap_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
 static void
@@ -907,17 +1462,32 @@ RI_RenderFrame(refdef_t *fd)
 		return;
 	}
 
+	RM_PresBelow(fd);
+
 	/* the acceleration structures of the view, before the raster (design section 3, step 1; TASK53) */
 	RM_RT_Frame(fd);
 
-	/* whether this frame traces RT3's shadows: gl1's dynamic-light term leaves the lightmaps when it does */
-	RM_RTS_Frame(fd, RM_RT_SceneReady());
+	/*
+	 * Whether this frame traces each ray-traced effect, in the table's
+	 * order (rm_rtfx.c, TASK179): RT3's shadows (gl1's dynamic-light term
+	 * leaves the lightmaps when it does), RT5's ambient occlusion, RT4's
+	 * sun and sky shadow (never on a map under 2 % sky), RT6's water
+	 * reflections
+	 */
+	rm_rtfx_frame(fd, RM_RT_SceneReady());
 
-	/* whether it traces RT5's ambient occlusion */
-	RM_RTAO_Frame(fd, RM_RT_SceneReady());
+	/*
+	 * Retro's pass is made at the view's own lines when it has them
+	 * (TASK185), with this frame's settings. Set on every frame, off in
+	 * every other mode: the renderer stays mapped across vid_restart, so
+	 * a Retro session's setting would otherwise outlive it.
+	 */
+	{
+		const float rc = r_retro_gamma->value;
 
-	/* whether it traces RT6's water reflections */
-	RM_RTW_Frame(fd, RM_RT_SceneReady());
+		rmb_gbuf_set_retro(rm_presentation == RM_PRES_RETRO, r_retro_filter->value != 0,
+				((rc >= 0.0f) && (rc < (float)MTL_RETRO_CURVES)) ? (int)rc : 0);
+	}
 
 	/*
 	 * Colour loaded, so 2D drawn before a view (the player-config menu)
@@ -931,12 +1501,22 @@ RI_RenderFrame(refdef_t *fd)
 	{
 		R_RenderViewGB(fd, (gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
 		R_SetLightLevel(NULL);
-		return;
+	}
+	else
+	{
+		rmb_pass_3d((gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
+		R_RenderView(fd);
+		R_SetLightLevel(NULL);
 	}
 
-	rmb_pass_3d((gl_shadows->value && gl1_stencilshadow->value) ? 1 : 0);
-	R_RenderView(fd);
-	R_SetLightLevel(NULL);
+	if (rm_presentation == RM_PRES_RETRO)
+	{
+		R_RetroFinish(fd);
+	}
+	else if (rmb_hdr_on())
+	{
+		R_HdrToneMap(fd);
+	}
 }
 
 static qboolean
@@ -952,6 +1532,65 @@ RI_EndFrame(void)
 	RM_Flush2D();   /* to draw buffered 2D text */
 	RM_FX_EndFrame();
 	rmb_frame_end();
+
+	/* with metal_stats on, each frame ended is a sample of the presented-rate window (TASK161) */
+	if (metal_stats && metal_stats->value)
+	{
+		unsigned long frames, no_drawable;
+
+		/* only the two counts the rate needs are read; a frame skipped did not count, and is not a sample */
+		rmb_rate_counts(&frames, &no_drawable);
+
+		if (frames != rm_rate_frames)
+		{
+			rm_rate_frames = frames;
+			mtl_rate_frame(&rm_rate, clock_gettime_nsec_np(CLOCK_UPTIME_RAW), frames - no_drawable,
+				rm_rate_start);
+		}
+	}
+
+	/* while the settings optimizer runs, the frames presented since the renderer started (TASK203); never otherwise */
+	if (rm_optimize_state && rm_optimize_state->value && metal_presented)
+	{
+		unsigned long frames, no_drawable;
+		char text[32];
+
+		rmb_rate_counts(&frames, &no_drawable);
+		snprintf(text, sizeof(text), "%lu", frames - no_drawable);
+		ri.Cvar_Set("metal_presented", text);
+	}
+
+	/* the probe's cost hints (TASK203): from the probe's first frame, written each frame while it runs; never otherwise */
+	if (rm_optimize_state && metal_rt_cost && (rm_optimize_state->value == 2))
+	{
+		char text[96];
+
+		if (!rm_cost_probe)
+		{
+			memset(rm_cost_sum, 0, sizeof(rm_cost_sum));
+			memset(rm_cost_n, 0, sizeof(rm_cost_n));
+			rm_cost_probe = 1;
+		}
+		rm_rt_cost_format(rm_cost_sum, rm_cost_n, text, sizeof(text));
+		if (strcmp(metal_rt_cost->string, text))
+		{
+			ri.Cvar_Set("metal_rt_cost", text);
+		}
+	}
+	else
+	{
+		rm_cost_probe = 0;
+	}
+}
+
+void
+RM_OptCost_Add(int effect, double ms)
+{
+	if (rm_cost_probe && (effect >= 0) && (effect < 4) && (ms >= 0) && isfinite(ms))
+	{
+		rm_cost_sum[effect] += ms;
+		rm_cost_n[effect]++;
+	}
 }
 
 /* from gl1_image.c */

@@ -148,6 +148,7 @@ typedef struct image_s
 	qboolean scrap;                     /* part of an atlas (rm_scrap.c), sl, tl, sh, th inside it */
 	int scrapnum;                       /* the atlas index of a scrap image, its texture looked up at each draw */
 	qboolean has_alpha;
+	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
 } image_t;
 
 /* the lightmap block of gl1 (BLOCK_WIDTH, BLOCK_HEIGHT), which the lightmap coordinates are relative to */
@@ -175,6 +176,8 @@ qboolean R_ImageHasFreeSpace(void);
 void R_BeginImageRegistration(void);
 void R_TextureMode(const char *string);
 int rm_image_flat_linear(void);
+/* TASK185: the Retro uploads since R_InitImages: textures kept as RGB565 and as ARGB4444, how many the 256 cap reduced, the largest side kept */
+void RM_RetroImageCounts(int *rgb565, int *argb4444, int *capped, int *maxside);
 void R_ImageList_f(void);
 void R_LightScaleTexture(unsigned *in, int inwidth, int inheight, qboolean only_gamma);
 image_t *R_FindImage(const char *name, imagetype_t type);
@@ -194,6 +197,8 @@ void RM_InitDraw(void);
 void RM_ShutdownDraw(void);
 /* draws the batched 2D quads, as gl1's R_ApplyGLBuffer does where it is called */
 void RM_Flush2D(void);
+/* rm_main.c: ends a pending metal_hdr_probe, as the context is shut down (a restart keeps the statics) */
+void RM_HdrProbeCancel(void);
 image_t *RDraw_FindPic(const char *name);
 void RDraw_GetPicSize(int *w, int *h, const char *name);
 void RDraw_PicScaled(int x, int y, const char *pic, float factor);
@@ -235,6 +240,7 @@ void RM_EntitySkips(rmb_stats_t *s);
 void RM_SetSky(const char *name, float rotate, vec3_t axis);
 void RM_SkyClear(void);
 int RM_SkyBox(int *texnums, float *rotate, float *axis);   /* TASK158: the water reflections' world-space sky */
+int RM_SkyMeans(float (*means)[3], int *have);   /* TASK56: each sky face's mean colour (image_t.mean), gl1's face order; 1 when every face has one */
 int RM_AddSkySurface(const rm_world_t *w, const msurface_t *fa);
 int RM_DrawSkyBox(const rm_view_t *view);
 int RM_SubdivideSurface(model_t *loadmodel, rm_world_t *w, msurface_t *fa);
@@ -324,5 +330,35 @@ void RM_PrintStats(void);
 int RM_ModuleDir(char *dir, size_t len);
 /* Keeps this image mapped after the engine's dlclose (RTLD_NODELETE): completion handlers run its code. */
 int RM_KeepMapped(void);
+
+/*
+ * rm_main.c: the value an effect cvar has under the presentation mode
+ * (TASK183, rm_pres_value): the mode's own for a cvar the mode decides,
+ * else the cvar's. The scenes read their switches through it; no cvar is
+ * written. TASK195: the user's value is first the tuning harness's B side
+ * when r_rt_ab shows it (rm_ab_value), so the scenes read their tuning
+ * cvars through it too; RM_EffectString is the same for a cvar read as a
+ * string (r_rt_sun_angles), valid until the next call. RM_EffectOverlaid
+ * is 1 when either overlay supplies the value, 0 when it is the user's own.
+ */
+float RM_Effect(const cvar_t *cv);
+/* TASK113: the denoiser that runs (RM_DN_*), r_rt_denoiser as the device allows (rm_fxscene.c) */
+int RM_FX_Denoiser(void);
+/* the presentation mode this device runs (RM_PRES_*, rm_rtgate.h), as RI_Init read it: the image uploads and the 3D view's size follow it (TASK185) */
+int RM_PresentationMode(void);
+const char *RM_EffectString(const cvar_t *cv);
+int RM_EffectOverlaid(const cvar_t *cv);
+
+/*
+ * TASK203: one completed frame's GPU time of a traced effect, from the
+ * pass's stats harvest, for the settings optimizer's cost hints
+ * (metal_rt_cost, written by RI_EndFrame while optimize_state is 2, the
+ * probe). Kept only then; ms below 0 (not measured) is not counted.
+ */
+#define RM_COST_SHADOWS 0
+#define RM_COST_SUN 1
+#define RM_COST_AO 2
+#define RM_COST_WATER 3
+void RM_OptCost_Add(int effect, double ms);
 
 #endif /* RM_LOCAL_H */

@@ -181,6 +181,24 @@ FS_FileLength(FILE *f)
 }
 
 /*
+ * Returns true if a console argument may be used as a name below the
+ * game directory: not empty, no "..", no leading '/' or '.', no ':' and
+ * no backslash. FS_CreatePath refuses "..", but Q_fopen does not, so
+ * commands that write a file named by an argument check it here first.
+ */
+qboolean
+FS_SafeRelativeName(const char *name)
+{
+	if (!name || !*name || *name == '/' || *name == '.' ||
+			strchr(name, ':') || strchr(name, '\\') || strstr(name, ".."))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+/*
  * Creates any directories needed to store the given filename.
  */
 void
@@ -195,6 +213,14 @@ FS_CreatePath(const char *path)
 	if (strstr(path, "..") != NULL)
 	{
 		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+		return;
+	}
+
+	/* Nothing to create for an empty path or a single character:
+	   the scan below looks at old + 1 and must not pass the
+	   terminator. */
+	if (path[0] == '\0' || path[1] == '\0')
+	{
 		return;
 	}
 
@@ -354,6 +380,56 @@ FS_PackQuickSearch(const fsPack_t *pak, const char *name)
 }
 
 /*
+ * Returns true if a track name from the server (CS_CDTRACK) is a bare
+ * file name that may be joined onto "<path>/music/". Anything with a
+ * path separator, and "." and "..", is refused.
+ */
+qboolean
+FS_TrackNameValid(const char *track)
+{
+	if (track == NULL || track[0] == '\0')
+	{
+		return false;
+	}
+
+	if (strchr(track, '/') != NULL || strchr(track, '\\') != NULL)
+	{
+		return false;
+	}
+
+	if (strcmp(track, ".") == 0 || strcmp(track, "..") == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+/*
+ * Returns true if a name has a ".." component, separated by '/' or '\\'.
+ * Such a name would leave the search paths when joined onto one. "a..b"
+ * and "..foo" are ordinary names, not escapes.
+ */
+static qboolean
+FS_NameEscapes(const char *name)
+{
+	const char *c = name;
+
+	while (*c)
+	{
+		if (c[0] == '.' && c[1] == '.' && (c == name || c[-1] == '/' || c[-1] == '\\')
+				&& (c[2] == '\0' || c[2] == '/' || c[2] == '\\'))
+		{
+			return true;
+		}
+
+		c++;
+	}
+
+	return false;
+}
+
+/*
  * Finds the file in the search path. Returns filesize and an open FILE *. Used
  * for streaming data out of either a pak file or a seperate file.
  */
@@ -424,6 +500,25 @@ FS_FOpenFile(const char *rawname, fileHandle_t *f, qboolean gamedir_only)
 
 		name[output] = rawname[input];
 		output++;
+	}
+
+	// Never leave the search paths: a ".." component is refused as if
+	// the file were missing. Checked after the clean-up above, so
+	// ".//../x" is caught too.
+	if (FS_NameEscapes(name))
+	{
+		Com_DPrintf("%s: refusing name with '..' component: %.64s\n",
+				__func__, name);
+		return -1;
+	}
+
+	// handle->name holds MAX_QPATH bytes and is what gets joined onto the
+	// search paths. A longer name is truncated there, after the check
+	// above, and could never match a pak entry or a real asset anyway.
+	if (strlen(name) >= MAX_QPATH)
+	{
+		Com_DPrintf("%s: refusing overlong name: %.64s\n", __func__, name);
+		return -1;
 	}
 
 	file_from_protected_pak = false;
@@ -762,16 +857,83 @@ FS_FreeSearchPaths(fsSearchPath_t *start, fsSearchPath_t *end)
 }
 
 /*
+ * The bounds of a pak, as pure functions of the size of the file.
+ * Each returns true when the values are acceptable.
+ */
+
+/*
+ * The directory (offset and length from the header) must lie inside
+ * the file and hold a whole number of entries. That bounds the entry
+ * count by the file size; a pak with more than MAX_FILES_IN_PACK entries
+ * still loads, with a warning, as before. Written without a sum that can
+ * wrap.
+ */
+qboolean
+FS_PakDirectoryInBounds(long long packSize, int dirofs, int dirlen)
+{
+	if ((packSize < 0) || (dirofs < 0) || (dirlen <= 0))
+	{
+		return false;
+	}
+
+	if ((dirlen % sizeof(dpackfile_t)) != 0)
+	{
+		return false;
+	}
+
+	if (dirofs > packSize)
+	{
+		return false;
+	}
+
+	return dirlen <= packSize - dirofs;
+}
+
+/*
+ * An entry (position and length) must lie inside the pack.
+ */
+qboolean
+FS_PakEntryInBounds(long long packSize, int offset, int size)
+{
+	if ((packSize < 0) || (offset < 0) || (size < 0))
+	{
+		return false;
+	}
+
+	if (offset > packSize)
+	{
+		return false;
+	}
+
+	return size <= packSize - offset;
+}
+
+/*
+ * The name of a directory entry must hold a terminator inside its field.
+ */
+qboolean
+FS_PakNameTerminated(const char *name, size_t fieldSize)
+{
+	return memchr(name, '\0', fieldSize) != NULL;
+}
+
+/*
  * Takes an explicit (not game tree related) path to a pak file.
  *
  * Loads the header and directory, adding the files at the beginning of the
  * list so they override previous pack files.
+ *
+ * A pak whose header is cut short or whose directory is empty is a fatal
+ * error. A pak whose directory or entries do not fit the file is
+ * reported on the console, its handle closed, and NULL returned so the
+ * caller skips it.
  */
 static fsPack_t *
 FS_LoadPAK(const char *packPath)
 {
 	int i; /* Loop counter. */
 	int numFiles; /* Number of files in PAK. */
+	long long packSize; /* Size of the PAK file. */
 	FILE *handle; /* File handle. */
 	fsPackFile_t *files; /* List of files in PAK. */
 	fsPack_t *pack; /* PAK file. */
@@ -785,7 +947,13 @@ FS_LoadPAK(const char *packPath)
 		return NULL;
 	}
 
-	fread(&header, 1, sizeof(dpackheader_t), handle);
+	if (fread(&header, 1, sizeof(dpackheader_t), handle) != sizeof(dpackheader_t))
+	{
+		fclose(handle);
+		Com_Error(ERR_FATAL, "%s: '%s' is too short.",
+			__func__, packPath);
+		return NULL;
+	}
 
 	if (LittleLong(header.ident) != IDPAKHEADER)
 	{
@@ -807,6 +975,22 @@ FS_LoadPAK(const char *packPath)
 		return NULL;
 	}
 
+	if ((fseek(handle, 0, SEEK_END) != 0) || ((packSize = ftell(handle)) < 0))
+	{
+		fclose(handle);
+		Com_Printf("%s: '%s' cannot be sized, skipped\n", __func__, packPath);
+		return NULL;
+	}
+
+	if (!FS_PakDirectoryInBounds(packSize, header.dirofs, header.dirlen))
+	{
+		fclose(handle);
+		Com_Printf("%s: '%s' has a bad directory (offset %i, length %i, "
+				"file size %lld), skipped\n",
+				__func__, packPath, header.dirofs, header.dirlen, packSize);
+		return NULL;
+	}
+
 	if (numFiles > MAX_FILES_IN_PACK)
 	{
 		Com_Printf("%s: '%s' has %i > %i files\n",
@@ -822,16 +1006,37 @@ FS_LoadPAK(const char *packPath)
 		return NULL;
 	}
 
-	files = Z_Malloc(numFiles * sizeof(fsPackFile_t));
+	if ((fseek(handle, header.dirofs, SEEK_SET) != 0) ||
+		(fread(info, 1, header.dirlen, handle) != (size_t)header.dirlen))
+	{
+		free(info);
+		fclose(handle);
+		Com_Printf("%s: '%s' directory cannot be read, skipped\n",
+			__func__, packPath);
+		return NULL;
+	}
 
-	fseek(handle, header.dirofs, SEEK_SET);
-	fread(info, 1, header.dirlen, handle);
+	/* Check every entry before anything is kept. */
+	for (i = 0; i < numFiles; i++)
+	{
+		if (!FS_PakNameTerminated(info[i].name, sizeof(info[i].name)) ||
+			!FS_PakEntryInBounds(packSize, LittleLong(info[i].filepos),
+				LittleLong(info[i].filelen)))
+		{
+			free(info);
+			fclose(handle);
+			Com_Printf("%s: '%s' entry %i is out of bounds, skipped\n",
+				__func__, packPath, i);
+			return NULL;
+		}
+	}
+
+	files = Z_Malloc(numFiles * sizeof(fsPackFile_t));
 
 	/* Parse the directory. */
 	for (i = 0; i < numFiles; i++)
 	{
-		Q_strlcpy(files[i].name, info[i].name,
-			Q_min(sizeof(files[i].name), sizeof(files[i].name)));
+		Q_strlcpy(files[i].name, info[i].name, sizeof(info[i].name));
 		files[i].offset = LittleLong(info[i].filepos);
 		files[i].size = LittleLong(info[i].filelen);
 	}
@@ -1641,6 +1846,35 @@ extern qboolean menu_startdemoloop;
 void CL_WriteConfiguration(void);
 #endif
 
+/*
+ * Returns true if name can be a game directory: a single file
+ * name, without path separators, ':', '..' or control bytes, and
+ * shorter than MAX_QPATH, the size of the buffers it is kept in
+ * (userGivenGame, cl.gamedir). The empty string is valid and means
+ * baseq2.
+ */
+qboolean
+FS_GameDirValid(const char *name)
+{
+	const unsigned char *c;
+
+	if (!strcmp(name, ".") || strstr(name, "..") ||
+		strlen(name) >= MAX_QPATH)
+	{
+		return false;
+	}
+
+	for (c = (const unsigned char *)name; *c; c++)
+	{
+		if (*c < ' ' || *c == 0x7f || *c == '/' || *c == '\\' || *c == ':')
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void
 FS_BuildGameSpecificSearchPath(const char *dir)
 {
@@ -1665,7 +1899,7 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 
 	// This is against PEBCAK. The user may give us paths like
 	// xatrix/ or even /home/stupid/quake2/xatrix.
-	if (!strcmp(dir, ".") || strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!FS_GameDirValid(dir))
 	{
 		Com_Printf("Gamedir should be a single filename, not a path.\n");
 		return;

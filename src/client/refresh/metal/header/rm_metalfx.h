@@ -59,11 +59,35 @@ int rm_fx_mode_of(float v);
 int rm_fx_supported(int m, unsigned has);
 
 /*
+ * TASK195: whether r_metalfx is written back to got, the supported mode
+ * for asked_v (the value the scenes read): 1 when got is not asked_v (a
+ * NaN never is) and no overlay supplied asked_v, so it is the user's own;
+ * an overlaid value is only read as got, never written. read, when not
+ * NULL, gets the value the next frame reads (got after a write-back, else
+ * asked_v), which rm_fx_same compares so an overlay is not read again.
+ */
+int rm_fx_writeback(float asked_v, int got, int overlaid, float *read);
+
+/* a and b read as the same value: equal, or both NaN */
+int rm_fx_same(float a, float b);
+
+/*
  * The mode a world view runs for r_metalfx's mode m: rm_fx_supported's,
  * with DENOISED run as TEMPORAL when no ray-traced effect is on (and then
  * the best supported at or below that).
  */
 int rm_fx_run(int m, int rt_effect, unsigned has);
+
+/*
+ * TASK109 slice 4: the mode the world views run for r_metalfx read as
+ * asked_v (RM_Effect's value: after the presentation's row and the A/B
+ * side) on a device with has: rm_fx_run of rm_fx_supported of
+ * rm_fx_mode_of, with no ray-traced effect counted, as before RT3. No
+ * scaler is made for RM_FX_OFF (RM_FX_Begin frees one and draws the view
+ * at its output's size), so with every effect off and r_metalfx asking
+ * for none, none is made, on any device.
+ */
+int rm_fx_view_mode(float asked_v, unsigned has);
 
 /* r_metalfx_interp's v: 1 when it is finite and not 0 and has holds the interpolator, else 0 */
 int rm_fx_interp(float v, unsigned has);
@@ -153,6 +177,7 @@ typedef struct
 	int mode;
 	rm_fx_size_t size;
 	float org[3];
+	int rt;                 /* TASK109: a ray-traced effect was on (rm_fx_step sets it; rm_fx_keep leaves it) */
 } rm_fx_last_t;
 
 #define RM_FX_RESET_FIRST 1     /* no last view: the first, a map, a vid_restart, a frame that drew no world view */
@@ -160,7 +185,8 @@ typedef struct
 #define RM_FX_RESET_SIZE 4      /* the input or output size: the scale, the rectangle's size, the window */
 #define RM_FX_RESET_RECT 8      /* the rectangle's place (viewsize) */
 #define RM_FX_RESET_CUT 16      /* the view moved further than cut: a camera cut, a teleport */
-#define RM_FX_RESET_ALL 31
+#define RM_FX_RESET_EFFECT 32   /* TASK109: a ray-traced effect on, the last scaled view had none */
+#define RM_FX_RESET_ALL 63
 
 /*
  * The client's own teleport distance: CL_CalcViewValues (cl_entities.c)
@@ -174,6 +200,15 @@ typedef struct
  * more than cut on any axis; a cut or an org that is not finite cuts.
  */
 unsigned rm_fx_reset(const rm_fx_last_t *last, int mode, const rm_fx_size_t *s, const float *org, float cut);
+
+/*
+ * TASK109: RM_FX_RESET_EFFECT when a view with a ray-traced effect on
+ * (rt) follows a last view with none, else 0: an effect kept on or
+ * turned off resets nothing, and with no last view the reset is FIRST's.
+ * With every effect off nothing writes RT7's history, and the scaler's
+ * holds frames without the effect.
+ */
+unsigned rm_fx_reset_effect(const rm_fx_last_t *last, int rt);
 
 /* this view becomes last */
 void rm_fx_keep(rm_fx_last_t *last, int mode, const rm_fx_size_t *s, const float *org);
@@ -193,14 +228,15 @@ typedef struct
 void rm_fx_state_reset(rm_fx_state_t *st);
 
 /*
- * One scaled world view of mode at sizes s from org: its reset reasons
- * against the last view (rm_fx_reset, cut), the jitter index started again
- * on a reset, this view's jitter (rm_fx_jitter at that index) into jx and
- * jy, the index advanced, the view kept as the last and the frame marked
- * as having drawn one. The reasons, 0 when the history is kept.
+ * One scaled world view of mode at sizes s from org, with a ray-traced
+ * effect on or not (rt): its reset reasons against the last view
+ * (rm_fx_reset, cut, and rm_fx_reset_effect), the jitter index started
+ * again on a reset, this view's jitter (rm_fx_jitter at that index) into
+ * jx and jy, the index advanced, the view kept as the last and the frame
+ * marked as having drawn one. The reasons, 0 when the history is kept.
  */
-unsigned rm_fx_step(rm_fx_state_t *st, int mode, const rm_fx_size_t *s, const float *org, float cut, float *jx,
-		float *jy);
+unsigned rm_fx_step(rm_fx_state_t *st, int mode, const rm_fx_size_t *s, const float *org, int rt, float cut,
+		float *jx, float *jy);
 
 /* the frame ended: one that drew no scaled view forgets the last, so the next view resets (FIRST) */
 void rm_fx_frame_end(rm_fx_state_t *st);
@@ -230,6 +266,7 @@ void rm_fx_refusal_clear(rm_fx_refusal_t *r);
 #define RM_FX_NOTE_NONE 0
 #define RM_FX_NOTE_UNMADE 1     /* the scaler cannot be made */
 #define RM_FX_NOTE_UNFIT 2      /* the view's targets do not fit the scaler */
+#define RM_FX_NOTE_HDR 3        /* the scaler cannot be made in r_hdr's float16 colour: MetalFX off (TASK196 HD4) */
 
 /*
  * The line of a back end's note (without a newline): the mode and the
@@ -246,11 +283,67 @@ int rm_fx_note_format(int note, int mode, const rm_fx_size_t *s, char *buf, size
 int rm_fx_fallback_format(const char *what, int asked, int got, const char *why, char *buf, size_t len);
 
 /*
+ * TASK113: r_rt_denoiser, the denoiser of the ray-traced effects. The
+ * menu reads the value as below 1 off, from 1 bilateral, from 2 MetalFX,
+ * a value that is not finite as 0 (vidrules.c); the renderer reads it the
+ * same way. A mode overlays the effective values of other settings and
+ * writes none (plan call P2): off and MetalFX read r_rt_temporal as 0
+ * (no accumulation, no bilateral pass), MetalFX reads r_metalfx as 3 while
+ * an effect is wanted.
+ */
+#define RM_DN_OFF 0             /* the raw traced terms */
+#define RM_DN_BILATERAL 1       /* RT7's accumulation and 5 x 5 bilateral denoiser (the default) */
+#define RM_DN_METALFX 2         /* the denoised scaler in place of the accumulation, the bilateral pass and the upscale */
+#define RM_DN_MAX 2
+
+/* the denoiser v asks for, as the menu reads it */
+int rm_dn_of(float v);
+
+/* the denoiser that runs: v's, with MetalFX read as bilateral on a device without the denoised scaler (has) */
+int rm_dn_run(float v, unsigned has);
+
+/* r_rt_temporal's effective value under denoiser dn: 0 unless dn is bilateral, else v */
+float rm_dn_temporal(int dn, float v);
+
+/* r_metalfx's effective value under denoiser dn: RM_FX_DENOISED when dn is MetalFX and an effect is wanted, else v */
+float rm_dn_metalfx(int dn, int wanted, float v);
+
+/* "off", "bilateral", "MetalFX"; "unknown" out of range */
+const char *rm_dn_name(int dn);
+
+/* the line when MetalFX reads as bilateral (without a newline); 1 when it fits */
+int rm_dn_fallback_format(char *buf, size_t len);
+
+/*
+ * The metal_stats line naming the denoiser that ran (without a newline):
+ * dn, and for MetalFX the scaler mode the view ran (fx_mode, as
+ * rm_fx_name names it). 1 when it fits.
+ */
+int rm_dn_stats_format(int dn, int fx_mode, char *buf, size_t len);
+
+/*
  * The metal_stats line of a scaled view (without a newline): the mode,
  * the input and output sizes, the reset reasons of this frame and the
  * scaler pass's GPU time (ms, below 0 not measured yet). 1 when it fits.
  */
 int rm_fx_stats_format(int mode, const rm_fx_size_t *s, unsigned resets, double gpu_ms, char *buf, size_t len);
+
+/*
+ * TASK109: the r_rt_stats reset line is printed for a view: a scaled world
+ * view (scaled), r_rt_stats (stats) finite and 1 or above, and either
+ * history reset (the scaler's RM_FX_RESET_* reasons or RT7's
+ * RM_RTT_RESET_*).
+ */
+int rm_fx_reset_says(int scaled, float stats, unsigned scaler, unsigned temporal);
+
+/*
+ * The r_rt_stats reset line (without a newline): "ref_metal: r_rt_stats:
+ * reset: scaler <names>, temporal <names>", the scaler's reasons (first
+ * mode size rect cut effect) and RT7's (RM_RTT_RESET_*: first size rect
+ * cut), "none" for a set with no known reason. 1 when it fits; 0, with
+ * buf empty, when it does not or neither set has a reason.
+ */
+int rm_fx_reset_line_format(unsigned scaler, unsigned temporal, char *buf, size_t len);
 
 /*
  * The line of what the device supports (without a newline): each

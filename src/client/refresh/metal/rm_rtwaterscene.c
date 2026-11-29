@@ -20,7 +20,7 @@
  * The engine side of ref_metal's ray-traced water reflections (RT6,
  * TASK58; header/rm_rtwater.h, header/rm_rtwaterscene.h): the r_rt_water
  * cvars (r_rt_water, r_rt_water_normal, r_rt_water_reflect, TASK158's
- * r_rt_water_hits) and the
+ * r_rt_water_hits, TASK126's r_rt_water_scale, the traced size) and the
  * development view r_rt_water_show, the frame's decision (rm_rtw_on: with
  * it the view takes the G-buffer path), the view handed to the back end
  * before the raster, and the pass's r_rt_stats 2 line. With r_rt_water 0
@@ -35,13 +35,16 @@
 #include "header/rm_rtwaterscene.h"
 #include "header/rm_rtscene.h"
 #include "header/rm_rtaoscene.h"
+#include "header/rm_rtgate.h"
 #include "header/rm_gbufscene.h"
+#include "common/mtl_rtup_math.h"
 
 static cvar_t *r_rt_water;
 static cvar_t *r_rt_water_normal;
 static cvar_t *r_rt_water_reflect;
 static cvar_t *r_rt_water_show;
 static cvar_t *r_rt_water_hits;   /* TASK158: 0 TASK58's screen-space hits, 1 world space (rm_rtw_hits) */
+static cvar_t *r_rt_water_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
 
 static int rtw_device;      /* rmb_caps_t.raytracing */
@@ -196,7 +199,8 @@ RM_RTW_Init(const rmb_caps_t *caps)
 	r_rt_water_normal = ri.Cvar_Get("r_rt_water_normal", "0.08", CVAR_ARCHIVE);
 	r_rt_water_reflect = ri.Cvar_Get("r_rt_water_reflect", "0.5", CVAR_ARCHIVE);
 	r_rt_water_show = ri.Cvar_Get("r_rt_water_show", "0", 0);
-	r_rt_water_hits = ri.Cvar_Get("r_rt_water_hits", "0", CVAR_ARCHIVE);   /* TASK158 */
+	r_rt_water_hits = ri.Cvar_Get("r_rt_water_hits", "1", CVAR_ARCHIVE);   /* TASK158 */
+	r_rt_water_scale = ri.Cvar_Get("r_rt_water_scale", "1", CVAR_ARCHIVE);   /* TASK126 slice 5 */
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	rtw_device = caps->raytracing != 0;
 	rtw_opened = rtw_refused = rtw_active = rtw_viewed = rtw_ws_told = 0;
@@ -217,7 +221,7 @@ RM_RTW_Shutdown(void)
 int
 RM_RTW_Wanted(void)
 {
-	return r_rt_water && rm_rt_wanted(r_rt_water->value, rtw_device);
+	return r_rt_water && rm_rt_wanted(RM_Effect(r_rt_water), rtw_device);
 }
 
 void
@@ -235,7 +239,7 @@ RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 	rtw_active = rtw_viewed = 0;
 	rmb_rtw_set_view(NULL);
 
-	if (r_rt_water && scene_ready && rm_rtw_on(r_rt_water->value, rtw_device, rmb_rt_map_water()) && fd &&
+	if (r_rt_water && scene_ready && rm_rtw_on(RM_Effect(r_rt_water), rtw_device, rmb_rt_map_water()) && fd &&
 		!(fd->rdflags & RDF_NOWORLDMODEL))
 	{
 		if (!rtw_opened && !rtw_refused)
@@ -270,6 +274,18 @@ RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 
 	n = rmb_rtw_stats(st, RMB_FRAMES_IN_FLIGHT);
 
+	/* the settings optimizer's cost hints (TASK203): kept only during its probe */
+	for (i = 0; i < n; i++)
+	{
+		RM_OptCost_Add(RM_COST_WATER, st[i].ms);
+	}
+
+	/* TASK126 slice 6: the upsample's size-change line (r_rt_stats 1) and the map summary's totals */
+	for (i = 0; i < n; i++)
+	{
+		RM_RT_UpFrame(RM_RT_UP_WATER, st[i].frame, st[i].div, st[i].tw, st[i].th, st[i].w, st[i].h, st[i].fallbacks);
+	}
+
 	for (i = 0; i < n && r_rt_stats_ref && (r_rt_stats_ref->value >= 2); i++)
 	{
 		char line[RM_STATS_LINE];
@@ -299,14 +315,31 @@ RM_RTW_ShowOnly(void)
 	return rtw_active && rtw_viewed && r_rt_water_show && rm_rtw_show(r_rt_water_show->value) && rmb_rtw_shown();
 }
 
+/* TASK190 slice 3: the view is asked for, whether or not this frame traces it yet (rm_main.c sizes the scaler before Frame) */
+int
+RM_RTW_ShowAsked(void)
+{
+	return RM_RTW_Wanted() && r_rt_water_show && rm_rtw_show(r_rt_water_show->value);
+}
+
 void
 RM_RTW_View(const rm_view_t *view)
 {
 	rm_rtw_view_t v;
 	char err[192];
 	int w, h, ws, say;
+	unsigned div;
 
 	rtw_viewed = 0;
+
+	/*
+	 * TASK59 slice 2b: the reflections' blur, with no history, while
+	 * r_rt_temporal is above 0; under RT-primary too since TASK190 slice 2
+	 * (PM8). Decided before any return below (round 2), so a view that
+	 * traces nothing still releases the blur's pipeline and output once it
+	 * is off.
+	 */
+	rmb_rtw_set_blur(RM_RTT_On());
 
 	/*
 	 * Not with r_rt_shadows_show's or r_rt_ao_show's view on (their
@@ -323,17 +356,20 @@ RM_RTW_View(const rm_view_t *view)
 	RM_GB_TargetSize(&w, &h);
 
 	/* TASK158: setting 1 where the pass built its resources; else TASK58's path, which needs none of them */
-	ws = rm_rtw_path(r_rt_water_hits ? r_rt_water_hits->value : 0, rmb_rtw_ws_ok(err, sizeof(err)), &rtw_ws_told, &say);
+	ws = rm_rtw_path(r_rt_water_hits ? RM_Effect(r_rt_water_hits) : 0, rmb_rtw_ws_ok(err, sizeof(err)), &rtw_ws_told, &say);
 
 	if (say)
 	{
 		R_Printf(PRINT_ALL, "ref_metal: rt water: %s; r_rt_water_hits 1 refused, its hits shaded as 0's\n", err);
 	}
 
+	/* TASK126 slice 5: the size the reflections trace at, a share of the render size; at 1 the stock trace */
+	div = mtl_rtup_div(RM_Effect(r_rt_water_scale));
+
 	if (!rm_rtw_view(view->proj, view->world, &view->vp, r_newrefdef.vieworg, gl_znear->value, r_newrefdef.time,
-			rm_rtw_amp(r_rt_water_normal->value), rm_rtw_reflect(r_rt_water_reflect->value),
+			rm_rtw_amp(RM_Effect(r_rt_water_normal)), rm_rtw_reflect(RM_Effect(r_rt_water_reflect)),
 			(unsigned)rm_rtw_show(r_rt_water_show->value), &v) ||
-		!rmb_rtw_prepare((unsigned long)w, (unsigned long)h, ws))
+		!rmb_rtw_prepare((unsigned long)w, (unsigned long)h, ws, div))
 	{
 		rmb_rtw_set_view(NULL);
 		return;

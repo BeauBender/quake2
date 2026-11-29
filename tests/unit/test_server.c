@@ -359,3 +359,256 @@ TEST(sv_rcon_log_line)
 	t_text_free(&junk);
 	Cvar_Set("rcon_password", "");
 }
+
+/*
+ * The engine's "ip" pair in the connecting client's userinfo
+ * (SV_SetConnectIP, sv_conless.c): the game reads the first "ip" pair,
+ * so the engine's must be the only one, or the connect refused.
+ */
+/* Number of pairs in an info string whose key is exactly key. */
+static int
+count_pairs(const char *info, const char *key)
+{
+	char copy[MAX_INFO_STRING * 2];
+	char *tok;
+	char *save = NULL;
+	int n = 0;
+	int is_key = 1;
+
+	Q_strlcpy(copy, info, sizeof(copy));
+
+	for (tok = strtok_r(copy, "\\", &save); tok; tok = strtok_r(NULL, "\\", &save))
+	{
+		if (is_key && !strcmp(tok, key))
+		{
+			n++;
+		}
+
+		is_key = !is_key;
+	}
+
+	return n;
+}
+
+/* Fills info with a "\pad\xxx" pair so the whole string is len long. */
+static void
+padded_userinfo(char *info, size_t len)
+{
+	memcpy(info, "\\pad\\", 5);
+	memset(info + 5, 'x', len - 5);
+	info[len] = '\0';
+}
+
+TEST(sv_connect_ip_pair)
+{
+	char info[MAX_INFO_STRING];
+
+	/* No ip key: exactly the source address. */
+	Q_strlcpy(info, "\\name\\bob\\skin\\male/grunt", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+	T_EQ_STR(Info_ValueForKey(info, "name"), "bob");
+
+	/* One forged pair: replaced. */
+	Q_strlcpy(info, "\\ip\\9.9.9.9\\name\\bob", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+	T_EQ_STR(Info_ValueForKey(info, "name"), "bob");
+
+	/* Two forged pairs: first and last. */
+	Q_strlcpy(info, "\\ip\\9.9.9.9\\name\\bob\\ip\\8.8.8.8", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+
+	/* Two forged pairs: first and middle of three. */
+	Q_strlcpy(info, "\\ip\\9.9.9.9\\ip\\7.7.7.7\\name\\bob\\ip\\8.8.8.8", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+
+	/* Three: the middle one is the last of several. */
+	Q_strlcpy(info, "\\name\\bob\\ip\\9.9.9.9\\ip\\7.7.7.7\\ip\\8.8.8.8\\skin\\x", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+	T_EQ_STR(Info_ValueForKey(info, "skin"), "x");
+
+	/* A key with no value, and one with an empty value. */
+	Q_strlcpy(info, "\\ip\\\\name\\bob\\ip", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+
+	/* Info_ValueForKey and Info_RemoveKey compare keys case-sensitively,
+	   so "IP" is another key: the game never reads it, and it stays. */
+	Q_strlcpy(info, "\\IP\\9.9.9.9\\name\\bob", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+	T_EQ_STR(Info_ValueForKey(info, "IP"), "9.9.9.9");
+
+	/* A userinfo the game would not read the engine's pair from is
+	   refused: a bare key at the end, a trailing backslash, an odd token
+	   count. */
+	Q_strlcpy(info, "\\name\\bob\\x", sizeof(info));
+	T_CHECK(!SV_SetConnectIP(info, "1.2.3.4"));
+	Q_strlcpy(info, "\\name\\bob\\", sizeof(info));
+	T_CHECK(!SV_SetConnectIP(info, "1.2.3.4"));
+	Q_strlcpy(info, "\\name\\bob\\skin", sizeof(info));
+	T_CHECK(!SV_SetConnectIP(info, "1.2.3.4"));
+
+	/* A longer key that starts with "ip" is not an ip pair. */
+	Q_strlcpy(info, "\\ipx\\keep\\name\\bob", sizeof(info));
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_STR(Info_ValueForKey(info, "ipx"), "keep");
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+}
+
+TEST(sv_connect_ip_length)
+{
+	char info[MAX_INFO_STRING];
+	size_t pair = strlen("\\ip\\1.2.3.4");
+
+	/* The engine's pair still fits: accepted, and the string is full. */
+	padded_userinfo(info, MAX_INFO_STRING - 1 - pair);
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT((int)strlen(info), MAX_INFO_STRING - 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+
+	/* One byte longer: refused, with no ip pair left in the string. */
+	padded_userinfo(info, MAX_INFO_STRING - pair);
+	T_CHECK(!SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 0);
+
+	/* A forged pair is removed first, which makes the room. */
+	padded_userinfo(info, MAX_INFO_STRING - 1 - pair - 1);
+	strcat(info, "\\ip\\9");
+	T_EQ_INT((int)strlen(info), MAX_INFO_STRING - 1 - pair + 4);
+	T_CHECK(SV_SetConnectIP(info, "1.2.3.4"));
+	T_EQ_INT(count_pairs(info, "ip"), 1);
+	T_EQ_STR(Info_ValueForKey(info, "ip"), "1.2.3.4");
+}
+
+/*
+ * The refusal in SVC_DirectConnect: a connect whose userinfo cannot carry
+ * the engine's "ip" pair gets one reply, the refusal, and no client slot.
+ * Reached through the loopback, which skips the challenge check.
+ */
+TEST(sv_connect_ip_refusal_reply)
+{
+	t_text_t pin = {0};
+	t_text_t junk = {0};
+	client_t *saved_clients = svs.clients;
+	static client_t clients[2];
+	int i;
+	int used = 0;
+
+	memset(clients, 0, sizeof(clients));
+	svs.clients = clients;
+	Cvar_FullSet("maxclients", "2", CVAR_SERVERINFO | CVAR_LATCH);
+	drain_replies(&junk);
+	t_text_free(&junk);
+
+	client_sends("connect 34 1 1 \"\\name\\bob\\x\"");
+	T_EQ_INT(drain_replies(&pin), 1);
+	T_CHECK(pin.data && strstr(pin.data, "print\\nBad userinfo string.\\n") != NULL);
+	t_text_free(&pin);
+
+	for (i = 0; i < 2; i++)
+	{
+		used += clients[i].state != cs_free;
+	}
+
+	T_EQ_INT(used, 0);
+	svs.clients = saved_clients;
+}
+
+/*
+ * The game module's AddCommandString: a level name from map data must
+ * only name a level. ExitLevel builds "gamemap \"<changemap>\"\n"; a
+ * newline, or a ';' outside quotes, inside the name would otherwise
+ * start a second command. SV_GameAddCommandString refuses such text
+ * whole, using Cbuf_Execute's own split rule.
+ */
+static void
+fix160_probe(void)
+{
+	Com_Printf("probe %s\n", Cmd_Argc() > 1 ? Cmd_Argv(1) : "");
+}
+
+static void
+fix160_gamemap(void)
+{
+	Com_Printf("mapname %s\n", Cmd_Argv(1));
+}
+
+static void
+fix160_run(const char *text)
+{
+	t_console_reset();
+	SV_GameAddCommandString(text);
+	Cbuf_Execute();
+}
+
+TEST(sv_game_command_text_never_adds_a_command)
+{
+	Cmd_AddCommand("t_probe", fix160_probe);
+	Cmd_AddCommand("t_gamemap", fix160_gamemap);
+
+	/* The stock shape still reaches the buffer as one line. */
+	fix160_run("t_gamemap \"base2\"\n");
+	T_CONSOLE_HAS("mapname base2");
+	T_CHECK(strstr(t_console(), "probe") == NULL);
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+
+	/* An embedded newline, as ED_NewString makes from "\n" in a map
+	   key, runs nothing at all. */
+	fix160_run("t_gamemap \"base2\nt_probe\n\"\n");
+	T_CHECK(strstr(t_console(), "probe ") == NULL);
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	/* A quote closed by map data, then ';' outside quotes. */
+	fix160_run("t_gamemap \"base2\";t_probe;\"\"\n");
+	T_CHECK(strstr(t_console(), "probe ") == NULL);
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	/* A bare ';'. */
+	fix160_run("t_gamemap base2;t_probe\n");
+	T_CHECK(strstr(t_console(), "probe ") == NULL);
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	/* A ';' inside quotes is an argument, not a split. */
+	fix160_run("t_gamemap \"a;b\"\n");
+	T_CONSOLE_HAS("mapname a;b");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+
+	/* CRLF is not a split point for Cbuf_Execute: it runs as on main. */
+	fix160_run("t_gamemap \"base2\"\r\n");
+	T_CONSOLE_HAS("mapname base2");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+
+	/* addon batch text, refused since FIX160: more than one command. */
+	fix160_run("t_gamemap a;t_gamemap b\n");
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	/* addon batch text, refused since FIX160: a newline before the end. */
+	fix160_run("t_gamemap a\nt_gamemap b\n");
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	/* addon batch text, refused since FIX160: a trailing ';'. */
+	fix160_run("t_gamemap a;\n");
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text");
+
+	Cmd_RemoveCommand("t_probe");
+	Cmd_RemoveCommand("t_gamemap");
+}

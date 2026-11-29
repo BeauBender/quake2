@@ -13,6 +13,8 @@
 #   pins.sh where   <scenario> --off <dir|id> --on <dir|id> --out <dir> [--renderer r]
 #                   [--mask-dir d] [--top N] [--delta n]
 #   pins.sh check-content                      the scenarios README's content tags, against the cfg files
+#   pins.sh check-text <trace> [demo [every]]  a captured frame with text the demo's table does not declare (FIX157)
+#   pins.sh scenario-args <file.cfg>           a scenario's cvars, "<cvar> <value>" a line, or its refusal (FIX122)
 #   pins.sh make-demo <name> [--replace]       make demos/<name>.dm2 beside the binary
 #   pins.sh list                               what the store holds
 #   pins.sh selftest [case...]                 no engine, no game data
@@ -142,7 +144,10 @@
 # or the game module (basedir, cddir, game, datadir, cfgdir), is refused, as
 # is a value holding ".." or starting with "-" that is not a number. The driver passes
 # each line to the engine as a "+set" argument, then its own settings, then
-# starts the demo with +demomap. Nothing is written into the game data: with
+# starts the demo with +demomap. scenario-args is that reader alone: it prints
+# the accepted lines of a file as "<cvar> <value>", one a line, or refuses the
+# file with status 1 and the reason. The bench harness's quake2 adapter and
+# the MetalFX report generator read every scenario through it (FIX122). Nothing is written into the game data: with
 # -portable the engine writes beside its binary (qconsole.log,
 # console_history.txt), and with pin capture on it neither reads nor writes
 # config.cfg or autoexec.cfg. A demo that cannot be opened, or whose file
@@ -185,8 +190,12 @@
 # when the engine times out (PINS_TIMEOUT) or exits non-zero, or when the
 # demo is missing, cut short, or holds a number of messages outside the
 # script's range (renamed <name>.dm2.failed). A wait is a lower bound on
-# time, so on a busy host each place is held longer, the demo holds more
-# messages and the run fails; make it again. The script copy and pins_make_<name>.log
+# time, so on a busy host each place is held longer and the demo holds more
+# messages. A script may also hold one "// pins: move <low> <high>" line: the
+# run then reads the demo (demo_move) and fails it, the same way, when the last
+# frame message that carries the pmove origin is not on rendered frames <low>
+# to <high> (message index less 5), so the move falls between the captures
+# whatever the host's pace; make it again. The script copy and pins_make_<name>.log
 # are written into that directory too; the run also reads and rewrites
 # config.cfg there, as any portable run without pin capture does. A demo
 # beside the binary adds its checksum to the pin id of every scenario
@@ -196,6 +205,8 @@ set -eu
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 scen_dir="$root/scripts/pins/scenarios"
+# the bounded-run primitive (FIX122), named once from this checkout: a selftest that points root at a toy tree still runs it
+pins_lib_file="$root/scripts/bench/core/common.sh"
 die() { echo "pins: $*" >&2; exit 1; }
 # usage: the header comment of this file, from line 2 to the first line that is not a comment
 usage() { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$root/scripts/pins.sh"; }
@@ -357,46 +368,125 @@ need_tools() {
 }
 # the external tools record and replay call (make and cc are optional: a
 # missing make skips the staleness check, compare alone builds framediff)
-pins_tools="awk basename cat cksum date dirname find git grep head ls mkdir rm sleep tr wc"
-difftool() {
-    if [ -n "${PINS_DIFF:-}" ]; then echo "$PINS_DIFF"; return; fi
-    local bin="$(store)/bin/framediff"
-    if [ ! -x "$bin" ] || [ "$root/scripts/pins/framediff.c" -nt "$bin" ]; then
-        mkdir -p "$(dirname "$bin")"; cc -O2 -o "$bin" "$root/scripts/pins/framediff.c" -lm || die "cannot build framediff"
+pins_tools="awk basename cat cksum date dirname find git grep head ls mkdir ps rm sleep tr wc"
+# build_tool <name> <what> <source>...: prints the path of <name> in the store's
+# bin/, built with cc when missing or older than any source (the first is the
+# program). It builds to a temporary name and moves it into place, so a
+# concurrent first build never runs a half-written binary. Dies if cc fails.
+build_tool() {
+    local name=$1 what=$2 bin tmp s stale=0; shift 2
+    bin="$(store)/bin/$name"
+    [ -x "$bin" ] || stale=1
+    for s in "$@"; do if [ "$s" -nt "$bin" ]; then stale=1; fi; done
+    if [ "$stale" = 1 ]; then
+        mkdir -p "$(dirname "$bin")"
+        tmp="$bin.$$.tmp"
+        if [ "$name" = charscan ]; then
+            cc -std=gnu99 -O1 -DYQ2OSTYPE='"pins"' -DYQ2ARCH='"pins"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||
+                { rm -f "$tmp"; die "cannot build $what"; }
+        else
+            cc -O2 -o "$tmp" "$1" -lm || { rm -f "$tmp"; die "cannot build $what"; }
+        fi
+        mv -f "$tmp" "$bin" || { rm -f "$tmp"; die "cannot move $what into place"; }
     fi
     echo "$bin"
 }
+difftool() {
+    if [ -n "${PINS_DIFF:-}" ]; then echo "$PINS_DIFF"; return; fi
+    build_tool framediff framediff "$root/scripts/pins/framediff.c"
+}
 
-# Fills the global array engine_args for <renderer> <scenario> <outdir>.
-build_args() {
-    local renderer=$1 scenario=$2 out=$3 line verb name value extra n=0
-    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable)
-    # every line is exactly "set <cvar> <value>". Refused: the cvars the driver
-    # sets itself and the ones that choose a data or config directory or the
-    # game module, a value holding "..", and a value starting with "-" unless
-    # it is a plain number. That is all the filter guarantees; the cvars that
-    # remain are the scenario author's to reason about.
+# textscan: the path of the trace's character-draw counter (FIX157),
+# tests/refrecord/charscan.c built against the real src/client/vid/refrecord.c
+textscan() {
+    build_tool charscan "the scanner (charscan)" "$root/tests/refrecord/charscan.c" \
+        "$root/src/client/vid/refrecord.c" "$root/src/client/vid/header/refrecord.h"
+}
+
+# check_trace_text <trace> <demo> <every>: a demo frame that the run captured
+# and that holds a character draw must be declared in
+# scripts/pins/text/<demo>-every<every>.txt ("pin <k> <count>", k the capture
+# number); no such file declares none. A character draw nobody declared is text
+# whose appearance can depend on the wall clock (console notify lines, FIX155),
+# so the pin would flip from run to run. Prints the difference and returns 1.
+check_trace_text() {
+    local trace=$1 demo=$2 every=$3 decl got want bin scan
+    decl="$root/scripts/pins/text/$demo-every$every.txt"
+    bin=$(textscan) || { echo "pins: $trace: could not build the scanner" >&2; return 1; }
+    scan=$("$bin" "$trace") || { echo "pins: $trace: charscan could not read the trace (bad header, unfinished or damaged), so no text check was made" >&2; return 1; }
+    got=$(printf '%s\n' "$scan" | grep '^pin ' || true)
+    want=""
+    if [ -f "$decl" ]; then want=$(grep '^pin ' "$decl" || true); fi
+    if [ "$got" != "$want" ]; then
+        echo "pins: $trace: a captured demo frame draws characters the scenario does not declare (found on the left, declared in $demo-every$every.txt on the right; \"pin <capture> <characters>\"):" >&2
+        diff <(if [ -n "$got" ]; then printf '%s\n' "$got"; fi) <(if [ -n "$want" ]; then printf '%s\n' "$want"; fi) >&2 || true
+        return 1
+    fi
+}
+
+cmd_check_text() {
+    need_tools check-text cc diff grep
+    local trace=${1:-} demo=${2:-demo1.dm2} every=${3:-30}
+    [ -f "$trace" ] || die "usage: pins.sh check-text <trace.q2r> [demo [every]]"
+    check_demo "$demo"; check_count every "$every"
+    check_trace_text "$trace" "$demo" "$every" || exit 1
+    echo "pins: $trace: no undeclared text in a captured frame"
+}
+
+# scenario_sets <file> <label>: the one reader of the scenario format (FIX122).
+# Every line is exactly "set <cvar> <value>"; an empty line and a "//" comment
+# are skipped. Refused, with "<label> line <n>: <why>" and status 1: a file it
+# cannot read, any other line, the cvars the driver sets itself and the ones
+# that choose a data or config directory or the game module, a value holding
+# "..", and a value starting with "-" unless it is a plain number. That is all
+# the filter guarantees; the cvars that remain are the scenario author's to
+# reason about. Prints "<cvar> <value>", a line for each set line in order,
+# and only once the whole file is accepted. build_args and "pins.sh
+# scenario-args" read here, and through scenario-args so do
+# scripts/bench/adapters/quake2.sh and scripts/metalfx-report/mfx.py; those
+# two add restrictions of their own, never an allowance
+# (tests/check-scenario-parsers.sh).
+scenario_sets() {
+    local file=$1 label=$2 line verb name value extra n=0 sets=""
+    [ -f "$file" ] && [ -r "$file" ] || die "$label: not a readable file"
     set -f
     while IFS= read -r line || [ -n "$line" ]; do
         n=$((n+1))
         case $line in ''|//*) continue ;; esac
-        [[ $line =~ ^set\ [^\ ]+\ [^\ ]+$ ]] || die "$scenario.cfg line $n: not 'set <cvar> <value>' with single spaces: $line"
+        case $line in *[[:cntrl:]]*) die "$label line $n: a tab or other control character in the line (FIX122): $line";; esac
+        [[ $line =~ ^set\ [^\ ]+\ [^\ ]+$ ]] || die "$label line $n: not 'set <cvar> <value>' with single spaces: $line"
         read -r verb name value extra <<< "$line"
-        [ "$verb" = set ] && [ -n "$value" ] && [ -z "$extra" ] || die "$scenario.cfg line $n: not 'set <cvar> <value>': $line"
-        case $name in ''|*[!a-z0-9_]*) die "$scenario.cfg line $n: the cvar must match [a-z0-9_]+, got '$name'";; esac
+        [ "$verb" = set ] && [ -n "$value" ] && [ -z "$extra" ] || die "$label line $n: not 'set <cvar> <value>': $line"
+        case $name in ''|*[!a-z0-9_]*) die "$label line $n: the cvar must match [a-z0-9_]+, got '$name'";; esac
         case $name in pins_*|vid_renderer|vid_fullscreen|r_mode|r_customwidth|r_customheight|s_initsound|vid_highdpiaware)
-            die "$scenario.cfg line $n: $name is set by the driver, a scenario may not set it";; esac
+            die "$label line $n: $name is set by the driver, a scenario may not set it";; esac
         case $name in basedir|cddir|game|datadir|cfgdir)
-            die "$scenario.cfg line $n: $name chooses a directory or the game module, a scenario may not set it";; esac
-        case $value in *..*) die "$scenario.cfg line $n: the value must not contain '..': $value";; esac
-        case $value in -*) [[ $value =~ ^-([0-9]+\.?[0-9]*|\.[0-9]+)$ ]] || die "$scenario.cfg line $n: a value starting with - must be a number: $value";; esac
-        check_arg "$scenario.cfg value" "$value" value
-        engine_args+=(+set "$name" "$value")
-    done < "$scen_dir/$scenario.cfg"
+            die "$label line $n: $name chooses a directory or the game module, a scenario may not set it";; esac
+        case $value in *..*) die "$label line $n: the value must not contain '..': $value";; esac
+        case $value in -*) [[ $value =~ ^-([0-9]+\.?[0-9]*|\.[0-9]+)$ ]] || die "$label line $n: a value starting with - must be a number: $value";; esac
+        check_arg "$label line $n: the value of $name" "$value" value
+        sets="$sets$name $value"$'\n'
+    done < "$file"
     set +f
+    printf '%s' "$sets"
+}
+
+# Fills the global array engine_args for <renderer> <scenario> <outdir>.
+build_args() {
+    local renderer=$1 scenario=$2 out=$3 sets name value
+    engine_args=(-datadir "${PINS_BASEDIR:-}" -portable)
+    sets=$(scenario_sets "$scen_dir/$scenario.cfg" "$scenario.cfg") || exit 1
+    if [ -n "$sets" ]; then
+        set -f
+        while read -r name value; do
+            engine_args+=(+set "$name" "$value")
+        done <<< "$sets"
+        set +f
+    fi
     local hd; hd=$(hidpi) || exit 1
     engine_args+=(+set vid_renderer "$(engine_renderer "$renderer")" +set vid_fullscreen 0 +set r_mode -1
         +set r_customwidth "${PINS_WIDTH:-640}" +set r_customheight "${PINS_HEIGHT:-480}"
+        +set con_notifytime -1
         +set s_initsound 0 +set vid_highdpiaware "$hd"
         +set pins_dir "$out" +set pins_scenario "$scenario" +set pins_capture "${PINS_EVERY:-30}")
     if [ "${PINS_TRACE:-1}" != 0 ]; then engine_args+=(+set pins_record trace.q2r); fi
@@ -404,28 +494,70 @@ build_args() {
     engine_args+=(+demomap "${PINS_DEMO:-demo1.dm2}")
 }
 
+# pins_bounded <limit> <log> <until> <bin>: runs <bin> with engine_args,
+# its output and errors in <log>, through the one bounded-run primitive
+# (bench_bounded, scripts/bench/core/common.sh; FIX122): in its own process
+# group, the whole group stopped past <limit> seconds (TERM, 5 s of grace,
+# then SIGKILL), or once the function <until> (empty for none) is true. Sets
+# pb_status (the engine's status, or the primitive's) and pb_how
+# (BENCH_BOUNDED_HOW: exit, wall, until or untold). An INT, TERM or
+# HUP to this script while it runs stops the group first, then exits 130,
+# 143 or 129 (pins_on_signal).
+pins_lib=
+pins_bounded() {
+    local limit=$1 log=$2 until=$3 bin=$4 l
+    if [ -z "$pins_lib" ]; then
+        [ -r "$pins_lib_file" ] || die "no bounded-run primitive at scripts/bench/core/common.sh"
+        . "$pins_lib_file"
+        exec 8>&-
+        pins_lib=1
+    fi
+    # leading zeros are dropped (the primitive reads 08 as no number); more than 9 digits is refused
+    l=${limit#"${limit%%[!0]*}"}; [ -n "$l" ] || l=0
+    bench_is_uint "$l" || die "PINS_TIMEOUT must be a number of seconds of at most 9 digits, got '$limit'"
+    pb_status=0
+    BENCH_STOP_GRACE=5
+    BENCH_BOUNDED_UNTIL=$until
+    trap 'pins_on_signal 129' HUP
+    trap 'pins_on_signal 130' INT
+    trap 'pins_on_signal 143' TERM
+    bench_bounded "$l" bench_to "$log" "$log" "$bin" "${engine_args[@]}" || pb_status=$?
+    trap - HUP INT TERM
+    BENCH_BOUNDED_UNTIL=
+    pb_how=$BENCH_BOUNDED_HOW
+}
+# pins_on_signal <status>: the trap while the engine runs: the engine's
+# whole process group is stopped (bench_stop_group), then this script exits
+# with <status> (its EXIT trap, when it has one, runs then)
+pins_on_signal() {
+    if bench_deferred "$1"; then return 0; fi
+    trap '' HUP INT TERM
+    if [ -n "${BENCH_BOUNDED_PID:-}" ]; then
+        bench_stop_group "$BENCH_BOUNDED_PID" "" "${BENCH_BOUNDED_REAPED:-}" ||
+            echo "pins: the engine (pid $BENCH_BOUNDED_PID) may still run" >&2
+    fi
+    exit "$1"
+}
+
 # run_engine <bin> <out> <limit>: runs the engine with engine_args, its
-# output in <out>/engine.log, killed after <limit> seconds; sets run_status
-# (its exit status) and run_timedout (1 when it was killed)
+# output in <out>/engine.log, stopped after <limit> seconds (pins_bounded);
+# sets run_status (its exit status) and run_timedout (1 when it was stopped
+# past the limit, or could not be told about then)
 run_engine() {
-    local bin=$1 out=$2 limit=$3 pid t=0 w
+    local bin=$1 out=$2 limit=$3
     run_status=0; run_timedout=0
-    "$bin" "${engine_args[@]}" > "$out/engine.log" 2>&1 &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        if [ "$t" -ge "$limit" ]; then
-            run_timedout=1
-            kill "$pid" 2>/dev/null || true
-            w=0; while kill -0 "$pid" 2>/dev/null && [ "$w" -lt 5 ]; do sleep 1; w=$((w+1)); done
-            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-            echo "pins: engine killed after ${limit}s (PINS_TIMEOUT)" >> "$out/engine.log"
-            break
-        fi
-        sleep 1; t=$((t+1))
-    done
-    wait "$pid" 2>/dev/null || run_status=$?
+    pins_bounded "$limit" "$out/engine.log" "" "$bin"
+    case $pb_how in
+    exit) run_status=$pb_status ;;
+    *)
+        run_timedout=1
+        echo "pins: engine killed after ${limit}s (PINS_TIMEOUT)" >> "$out/engine.log" ;;
+    esac
     grep -E 'frames,.*fps' "$out/engine.log" > "$out/timedemo.txt" || true
 }
+# pins_map_missing: make-demo's until test: the engine's log says a map is not in the game data
+pins_demo_log=
+pins_map_missing() { grep -q "^Can't find maps/" "$pins_demo_log" 2>/dev/null; }
 # judge_pin <out> <renderer> <limit>: after run_engine, sets reason to why
 # the pin in <out> is not complete (empty when it is) and n to its frames
 judge_pin() {
@@ -453,6 +585,64 @@ judge_pin() {
         reason="the frames came from the Metal shim build of ref_gl1; record them as gl1-metal"
     fi
 }
+# ---- the rendered-frame count (FIX48) ----
+# cfg_frames <cfg> <demo>: the number of frames the scenario expects the
+# engine to render when it plays <demo>, from the "// frames <demo> <count>"
+# line of its header comment; empty when it names none for <demo>. A line
+# that looks like one ("//", "frames", then a word ending in .dm2 or .cin,
+# in any case) and does not parse, one below the header (after the first
+# line that is not a comment), or a second one for the same demo, is an
+# error, never skipped. The callers take the value with
+# "|| exit 1", so a death inside $(...) stops them as well.
+cfg_frames() {
+    local line want="" fr d c body=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in
+            ''|//*) ;;
+            *) body=1;;
+        esac
+        if [[ $line =~ ^[[:space:]]*//[[:space:]]*[Ff][Rr][Aa][Mm][Ee][Ss][[:space:]]+[^[:space:]]+\.([Dd][Mm]2|[Cc][Ii][Nn]) ]]; then
+            [ "$body" -eq 0 ] ||
+                die "$1: a frames line belongs in the header comment, above the first line that is not a comment, got: $line"
+            [[ $line =~ ^//\ frames\ [a-z0-9_][a-z0-9_.-]*\.(dm2|cin)\ [1-9][0-9]{0,8}$ ]] && [[ $line != *..* ]] ||
+                die "$1: a frames line is '// frames <demo> <count>' in lower case with single spaces, got: $line"
+            read -r fr fr d c <<< "$line"
+            if [ "$d" = "$2" ]; then
+                [ -z "$want" ] || die "$1: two frames lines for $2"
+                want=$c
+            fi
+        fi
+    done < "$1"
+    echo "$want"
+}
+# rendered_frames <timedemo.txt>: the count of the one "<n> frames, <s>
+# seconds: <f> fps" line the engine printed when the demo ended (the
+# timedemo, cl_network.c); empty when there is not exactly one, or when its
+# count is not what the engine's %i prints for a frame count: 1 to 9 digits
+# without a leading zero, so [ can always compare it (a 20-digit count is
+# no count, never a pass)
+rendered_frames() {
+    [ -f "$1" ] || return 0
+    awk '/^[0-9]+ frames, [0-9.]+ seconds: [0-9.]+ fps$/ { n++; c = $1 }
+        END { if (n == 1 && c ~ /^[1-9][0-9]*$/ && length(c) <= 9) print c }' "$1"
+}
+# judge_frames <timedemo.txt> <scenario> <demo> <what>: sets reason when the
+# rendered-frame count in <timedemo.txt> is not the one the scenario expects
+# for <demo>; <what> names the run in the reason ("the engine", "the record
+# x"). With no "// frames" line for <demo> nothing is checked, and one line
+# on stderr says so.
+judge_frames() {
+    local want got
+    want=$(cfg_frames "$scen_dir/$2.cfg" "$3") || exit 1
+    got=$(rendered_frames "$1")
+    if [ -z "$want" ]; then
+        echo "pins: $2.cfg names no rendered-frame count for $3 ('// frames $3 <count>'); the ${got:-uncounted} rendered frames are not checked" >&2
+    elif [ -z "$got" ]; then
+        reason="$4 printed no rendered-frame count (exactly one 'N frames, ... fps' line), $2.cfg expects $want for $3"
+    elif [ "$got" -ne "$want" ]; then
+        reason="$4 rendered $got frames, $2.cfg expects $want for $3 (input reached the run, or the demo paused)"
+    fi
+}
 # check_seed: PINS_SEED, when set, is 1 to 9 digits without a leading zero
 # (but 0 itself): 01 and 1 are one engine seed and would be two pin ids
 check_seed() {
@@ -462,6 +652,7 @@ check_seed() {
 
 cmd_record() {
     need_tools record $pins_tools
+    if [ "${PINS_TRACE:-1}" != 0 ]; then need_tools record cc diff; fi
     local renderer=$1 scenario=$2 run=1 replace=0; shift 2
     local bin="${PINS_BIN:-$root/release/quake2}" limit="${PINS_TIMEOUT:-600}"
     check_name renderer "$renderer"; check_name scenario "$scenario"
@@ -483,6 +674,8 @@ cmd_record() {
     [ -f "$scen_dir/$scenario.cfg" ] || die "no scenario $scenario (see $scen_dir)"
     [ -z "${PINS_BIN:-}" ] || [ -f "$PINS_BIN" ] || die "no engine binary at $PINS_BIN (build the client, or set PINS_BIN)"
     check_store "$scenario" "$renderer"
+    # a frames line that does not parse stops the record before an engine runs (FIX48)
+    cfg_frames "$scen_dir/$scenario.cfg" "${PINS_DEMO:-demo1.dm2}" > /dev/null
     local rid; rid=$(run_id "$scenario" "$run") || exit 1
     local out; out=$(printf '%s' "$(store)/$scenario/$renderer/$rid" | tr -s /)
     check_arg "the pin store path" "$out" path
@@ -502,9 +695,19 @@ cmd_record() {
     rm -rf "$out"; mkdir -p "$out"
     # the settings the pin id does not spell out, written before the engine runs
     local hd; hd=$(hidpi) || exit 1
-    echo "hidpi $hd" > "$out/settings.txt"
+    { echo "hidpi $hd"; echo "demo ${PINS_DEMO:-demo1.dm2}"; } > "$out/settings.txt"
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
+    if [ -z "$reason" ]; then judge_frames "$out/timedemo.txt" "$scenario" "${PINS_DEMO:-demo1.dm2}" "the engine"; fi
+    if [ -z "$reason" ] && [ "${PINS_TRACE:-1}" != 0 ]; then
+        # the engine exits 0 when it cannot open the trace; a record without one was not text-checked
+        if [ ! -f "$out/trace.q2r" ]; then
+            reason="the engine wrote no trace.q2r, so no text check was made"
+        else
+            check_trace_text "$out/trace.q2r" "${PINS_DEMO:-demo1.dm2}" "${PINS_EVERY:-30}" 2> "$out/text.txt" ||
+                reason="a captured frame draws text the scenario does not declare, or the trace could not be read (see $out/text.txt)"
+        fi
+    fi
     if [ -n "$reason" ]; then
         echo "$reason" > "$out/incomplete"
         die "$reason; the pin in $out is incomplete (see $out/engine.log)"
@@ -684,6 +887,26 @@ cmd_replay() {
     [ "$th_w" -eq "${PINS_WIDTH:-640}" ] && [ "$th_h" -eq "${PINS_HEIGHT:-480}" ] ||
         die "the trace is ${th_w}x${th_h}, PINS_WIDTH x PINS_HEIGHT is ${PINS_WIDTH:-640}x${PINS_HEIGHT:-480}$pick"
     [ "$th_every" -eq "${PINS_EVERY:-30}" ] || die "the trace was captured every $th_every frames, PINS_EVERY is ${PINS_EVERY:-30}$pick"
+    # the record's rendered-frame count, judged as record judges it (FIX48), by
+    # the demo its settings.txt names; a record made before FIX48 names none
+    # (written into replay.txt as its frames-check line: checked, with the
+    # count, or unchecked, with why)
+    local reason="" rdemo rwant fcheck="unchecked: the record names no demo (made before FIX48)"
+    rdemo=$(sed -n 's/^demo \([A-Za-z0-9_][A-Za-z0-9_.-]*\)$/\1/p' "$tdir/settings.txt" 2>/dev/null | tail -n 1)
+    if [ -n "$rdemo" ]; then
+        rwant=$(cfg_frames "$scen_dir/$scenario.cfg" "$rdemo") || exit 1
+        if [ -n "$rwant" ]; then
+            fcheck="$rdemo against $scenario.cfg ($rwant)"
+        else
+            fcheck="unchecked: $scenario.cfg names no count for $rdemo"
+        fi
+        judge_frames "$tdir/timedemo.txt" "$scenario" "$rdemo" "the record $scenario/$from/$trace_id"
+        [ -z "$reason" ] || die "$reason; it is not replayed"
+    else
+        # said on stderr once the replay goes ahead, below
+        rwant=$(rendered_frames "$tdir/timedemo.txt")
+        rwant="pins: the record $scenario/$from/$trace_id names no demo (made before FIX48); its ${rwant:-uncounted} rendered frames are not checked"
+    fi
     # the replay's own pin: never a live record's directory, never through a link
     # the seed is part of the id, as it is of a record's: two seeds are two pins
     local rid; rid="$(engine_sha)-replay-$from-$trace_id"
@@ -720,12 +943,14 @@ cmd_replay() {
     nlive=$(frame_count "$tdir"); tbytes=$(wc -c < "$trace" | tr -d ' '); tsum=$(cksum < "$trace" | awk '{print $1}')
     is_count "$nlive" || die "the frames of the record $scenario/$from/$trace_id could not be counted (got '$nlive')"
     is_count "$tbytes" && is_count "$tsum" || die "the size and checksum of the trace could not be taken (got '$tbytes' and '$tsum')"
+    if [ -z "$rdemo" ]; then echo "$rwant" >&2; fi
     rm -rf "${out:?}"; mkdir -p "$out"
     # the replay manifest is written first, so even a failed replay is never taken for a record
     { echo "replay of $scenario/$from/$trace_id/trace.q2r"
       echo "trace-bytes $tbytes"; echo "trace-cksum $tsum"
       echo "trace-frames $th_frames"; echo "record-frames $nlive"
       echo "renderer $renderer"; echo "engine $(engine_sha)"; echo "seed ${PINS_SEED:-none}"; echo "hidpi 0"
+      echo "frames-check $fcheck"
       echo "game-module $(game_module "$bin")"; } > "$out/replay.txt"
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
@@ -1703,7 +1928,8 @@ check_demo_script() {
     local file=$1 name=$2 line n=0 cmd piece known aliases=" " records=0 maps=0 last="" prev="" aname body
     local re_alias='^alias ([a-z0-9_]+) "([a-z0-9_]+(;[a-z0-9_]+)*)"$'
     local re_range='^// pins: messages ([1-9][0-9]{0,8}) ([1-9][0-9]{0,8})$' ranges=0
-    demo_lo=""; demo_hi=""
+    local re_move='^// pins: move ([1-9][0-9]{0,8}) ([1-9][0-9]{0,8})$' moves=0
+    demo_lo=""; demo_hi=""; demo_mlo=""; demo_mhi=""
     known=$(demo_cmds)
     [ -n "$known" ] || die "cannot read the console commands from $root/src"
     while IFS= read -r line || [ -n "$line" ]; do
@@ -1711,9 +1937,15 @@ check_demo_script() {
         case $line in
             '') continue;;
             //*) case $line in *\;*|*\"*) die "$name.cfg line $n: a comment must not hold ; or a quote (the engine splits commands on them): $line";; esac
-                case $line in '// pins:'*)
+                case $line in '// pins: move'*)
+                    [[ $line =~ $re_move ]] ||
+                        die "$name.cfg line $n: a '// pins: move' line must be exactly '// pins: move <low> <high>', two positive integers without a leading zero, single spaces: $line"
+                    [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
+                        die "$name.cfg line $n: the move window must not end below its start: $line"
+                    moves=$((moves+1)); demo_mlo=${BASH_REMATCH[1]}; demo_mhi=${BASH_REMATCH[2]};;
+                '// pins:'*)
                     [[ $line =~ $re_range ]] ||
-                        die "$name.cfg line $n: a '// pins:' line must be exactly '// pins: messages <low> <high>', two positive integers without a leading zero, single spaces: $line"
+                        die "$name.cfg line $n: a '// pins:' line must be exactly '// pins: messages <low> <high>' or '// pins: move <low> <high>', two positive integers without a leading zero, single spaces: $line"
                     [ "${BASH_REMATCH[1]}" -ge 10 ] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
                         die "$name.cfg line $n: the message range must start at 10 or more and not end below its start: $line"
                     ranges=$((ranges+1)); demo_lo=${BASH_REMATCH[1]}; demo_hi=${BASH_REMATCH[2]};;
@@ -1745,6 +1977,7 @@ check_demo_script() {
     [ "$maps" -eq 1 ] || die "$name.cfg: needs exactly one 'map <map>' line, has $maps"
     [ "$records" -eq 1 ] || die "$name.cfg: needs exactly one 'record $name' line, has $records"
     [ "$ranges" -eq 1 ] || die "$name.cfg: needs exactly one '// pins: messages <low> <high>' line, has $ranges"
+    [ "$moves" -le 1 ] || die "$name.cfg: has $moves '// pins: move <low> <high>' lines, at most one"
     [ "$prev" = stop ] && [ "$last" = quit ] || die "$name.cfg: must end with 'stop', then 'quit'"
 }
 # demo_in_range <messages> <low> <high>: true only when all three are integers
@@ -1762,6 +1995,47 @@ demo_blocks() {
             }
             print "cut"}'
 }
+# demo_move <file>: "<frames> <last> <first z> <last z>" for the frame messages
+# (svc_frame, after any leading print, stufftext or configstring) whose
+# player state carries the pmove origin (PS_M_ORIGIN): how many there are, the
+# index of the last one among the message blocks (0 is the first), and the z
+# of the first and of the last, in 1/8 units. A camera that is teleported once
+# after the first frame gives two such frames, and the last is the move. The
+# demo is read, never the engine's clock, so the result is a property of the
+# demo whatever the pace it was made at. "cut" when the file ends first.
+demo_move() {
+    od -An -v -tu1 "$1" | awk '{for (i = 1; i <= NF; i++) b[nb++] = $i}
+        END {p = 0; c = 0; cnt = 0; last = -1; z1 = ""; z2 = ""
+            while (p + 4 <= nb) {
+                l = b[p] + 256 * b[p+1] + 65536 * b[p+2] + 16777216 * b[p+3]
+                if (l == 4294967295) {print cnt, last, z1, z2; exit}
+                q = p + 4; e = q + l; if (e > nb) break
+                while (q < e && (b[q] == 13 || b[q] == 10 || b[q] == 11)) {
+                    q += (b[q] == 13) ? 3 : ((b[q] == 10) ? 2 : 1)
+                    while (q < e && b[q] != 0) q++
+                    q++
+                }
+                if (q + 16 < e && b[q] == 20) {
+                    q += 10; q += 1 + b[q]
+                    if (q + 3 < e && b[q] == 17) {
+                        fl = b[q+1] + 256 * b[q+2]; r = q + 3
+                        if (fl % 2) r += 1
+                        if (int(fl / 2) % 2 && r + 5 < e) {
+                            z = b[r+4] + 256 * b[r+5]; if (z >= 32768) z -= 65536
+                            if (cnt == 0) z1 = z
+                            z2 = z; last = c; cnt++
+                        }
+                    }
+                }
+                p = e; c++
+            }
+            print "cut"}'
+}
+# demo_move_ok <frames> <last> <low> <high>: true when there are two origin
+# frames and the last, at message index <last>, falls on rendered frame
+# <last> - 5 (a demo of N messages renders N - 5 frames) within <low> to
+# <high>; a comparison that errors is false, never a pass
+demo_move_ok() { [ "$1" -ge 2 ] && [ $(($2 - 5)) -ge "$3" ] && [ $(($2 - 5)) -le "$4" ]; }
 # check_demo_place <physical dir> <file>: make-demo writes <file> into <dir>
 # (the write directory beside the binary, or its demos/, which a link may
 # send elsewhere); that is never inside PINS_BASEDIR, and inside this
@@ -1800,7 +2074,7 @@ cmd_make_demo() {
     local script="$demo_dir/$name.cfg"
     [ -f "$script" ] || die "no demo script $name (see $demo_dir)"
     check_demo_script "$script" "$name"
-    local map lo=$demo_lo hi=$demo_hi; map=$(sed -n 's/^map \([a-z0-9_]*\)$/\1/p' "$script")
+    local map lo=$demo_lo hi=$demo_hi mlo=${demo_mlo:-} mhi=${demo_mhi:-} mv="" mvf=""; map=$(sed -n 's/^map \([a-z0-9_]*\)$/\1/p' "$script")
     [[ $lo =~ ^[1-9][0-9]{0,8}$ ]] && [[ $hi =~ ^[1-9][0-9]{0,8}$ ]] && [ "$lo" -le "$hi" ] ||
         die "$name.cfg: the message range must be two positive integers, low first, got '$lo' and '$hi'"
     [ -z "${PINS_BIN:-}" ] || [ -f "$PINS_BIN" ] || die "no engine binary at $PINS_BIN (build the client, or set PINS_BIN)"
@@ -1829,21 +2103,15 @@ cmd_make_demo() {
         [ ! -L "$f" ] || die "$f is a symbolic link; make-demo writes only plain files there"
     done
     mkdir -p "$wdir"; rm -f "$demo"; cp "$script" "$wdir/$copy"
-    "$bin" "${engine_args[@]}" > "$log" 2>&1 &
-    local pid=$! t=0 w status=0 timedout=0 missing=0
-    while kill -0 "$pid" 2>/dev/null; do
-        # a map that is not in the game data: the engine stays up, so stop it now
-        if grep -q "^Can't find maps/" "$log" 2>/dev/null; then missing=1; fi
-        if [ "$missing" -ne 0 ] || [ "$t" -ge "$limit" ]; then
-            [ "$missing" -ne 0 ] || timedout=1
-            kill "$pid" 2>/dev/null || true
-            w=0; while kill -0 "$pid" 2>/dev/null && [ "$w" -lt 5 ]; do sleep 1; w=$((w+1)); done
-            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-            break
-        fi
-        sleep 1; t=$((t+1))
-    done
-    wait "$pid" 2>/dev/null || status=$?
+    # a map that is not in the game data: the engine stays up, so it is stopped at once (pins_map_missing)
+    local status=0 timedout=0 missing=0
+    pins_demo_log=$log
+    pins_bounded "$limit" "$log" pins_map_missing "$bin"
+    case $pb_how in
+    exit) status=$pb_status ;;
+    until) missing=1 ;;
+    *) timedout=1 ;;
+    esac
     rm -f "$wdir/$copy"
     if grep -q "^Can't find maps/" "$log" 2>/dev/null; then missing=1; fi
     local reason="" blocks=""
@@ -1856,24 +2124,37 @@ cmd_make_demo() {
     elif [ "$blocks" -lt 10 ]; then reason="the demo $demo holds only $blocks messages"
     elif ! demo_in_range "$blocks" "$lo" "$hi"; then
         reason="the demo holds $blocks messages, outside $lo to $hi ($name.cfg): its waits lasted longer than the script means, so a record of it would not capture the frames documented; make it again on a quieter host"
+    elif [ -n "$mlo" ]; then
+        # the move of the camera must fall on rendered frames mlo to mhi, so the captures split around it
+        mv=$(demo_move "$demo"); mvf=$(echo "$mv" | awk '{print $2 - 5}')
+        # shellcheck disable=SC2086
+        set -- $mv
+        if [ "$mv" = cut ] || ! demo_move_ok "${1:-}" "${2:-}" "$mlo" "$mhi" 2>/dev/null; then
+            reason="the move of the camera is not on rendered frames $mlo to $mhi ($name.cfg): ${1:-0} frames with an origin (two wanted), the last on message ${2:--1}, so rendered frame $mvf; the captures at PINS_EVERY 30 would not split around it; make it again"
+        fi
     fi
     if [ -n "$reason" ]; then
         if [ -f "$demo" ]; then mv -f "$demo" "$demo.failed"; fi
         die "$reason (see $log)"
     fi
-    echo "made $demo ($blocks messages, $lo to $hi wanted); record it with PINS_DEMO=$name.dm2"
+    [ -z "$mlo" ] || mvf=", the move on rendered frame $mvf, $mlo to $mhi wanted"
+    echo "made $demo ($blocks messages, $lo to $hi wanted$mvf); record it with PINS_DEMO=$name.dm2"
 }
 
 # ---- selftest -------------------------------------------------------------
 
 # fake_engine <path> <renderer to report or "-"> <final command>: copies a.tga
 # as one frame with its manifest line into the pins_dir it is given (reporting the
-# vid_renderer it was given, or the renderer named), then runs the command
+# vid_renderer it was given, or the renderer named), prints the
+# timedemo's rendered-frame line (FAKE_FRAMES frames, default 689, none for
+# no line), then runs the command
 fake_engine() {
     printf '%s\n' '#!/bin/bash' \
-        'while [ $# -gt 0 ]; do case $1 in pins_dir) d=$2;; vid_renderer) r=$2;; pins_scenario) s=$2;; esac; shift; done' \
+        'while [ $# -gt 0 ]; do case $1 in pins_dir) d=$2;; vid_renderer) r=$2;; pins_scenario) s=$2;; pins_record) rec=$2;; esac; shift; done' \
         "[ \"$2\" = - ] || r=$2" \
         "cp '$tmp/a.tga' \"\$d/\$s-000000.tga\"" 'echo "$s-000000.tga $r 64x48" >> "$d/manifest.txt"' \
+        '[ -z "${rec-}" ] || [ -n "${FAKE_NOTRACE-}" ] || cp "$FAKE_TRACE" "$d/$rec"' \
+        '[ "${FAKE_FRAMES-689}" = none ] || printf "%s frames, 0.3 seconds: 2296.7 fps\\n\\n" "${FAKE_FRAMES-689}"' \
         "$3" > "$1"
     chmod +x "$1"
 }
@@ -2397,10 +2678,84 @@ st_incomplete() { # C-I1
 }
 st_record_engine() {
     PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world >/dev/null || st_fail "record must pass with an engine that exits 0" || return 1
+    # FIX157: an engine that exits 0 but wrote no trace is refused (it was not text-checked), unless no trace was asked for
+    if (FAKE_NOTRACE=1 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace) >/dev/null 2>&1; then st_fail "record must fail when the engine wrote no trace.q2r"; return 1; fi
+    grep -q 'no trace.q2r' "$PINS_STORE/world/gl1/$cid/incomplete" || st_fail "the reason must say the engine wrote no trace.q2r" || return 1
+    [ ! -f "$PINS_STORE/world/gl1/$cid/complete" ] || st_fail "a record with no trace must not be complete" || return 1
+    FAKE_NOTRACE=1 PINS_TRACE=0 PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace >/dev/null || st_fail "PINS_TRACE=0 asks for no trace, so none is not a refusal" || return 1
+    cp "$tmp/ok.q2r" "$tmp/trunc.q2r"; printf '\001' | dd of="$tmp/trunc.q2r" bs=1 seek=16 count=1 conv=notrunc 2>/dev/null
+    if (FAKE_TRACE="$tmp/trunc.q2r" PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" cmd_record gl1 world --replace) >/dev/null 2>&1; then st_fail "record must fail on a truncated trace"; return 1; fi
     local rep; rep=$( (PINS_BIN="$tmp/no-such-engine" cmd_record gl1 world) 2>&1 ) && { st_fail "record must refuse without an engine binary"; return 1; }
     case $rep in "pins: no engine binary at $tmp/no-such-engine"*) ;; *) st_fail "a missing PINS_BIN must give the clean error, got: $rep"; return 1;; esac
     rep=$( (PINS_BIN="$tmp/no-such-engine" PINS_DRYRUN=1 cmd_record gl1 world) 2>&1 ) && { st_fail "a dry run must refuse a missing PINS_BIN too"; return 1; }
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-ok" PINS_TIMEOUT=abc cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a non-numeric PINS_TIMEOUT must be refused"; return 1; fi
+}
+st_frame_count() { # FIX48: a run whose rendered-frame count is not the scenario's fails, in one line
+    local rep id d line
+    id=$(run_id world 1); d="$PINS_STORE/world/gl1/$id"
+    # the count a key press gave (TASK83: 9560, 794, 1064 where demo1.dm2 renders 689)
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=9560 cmd_record gl1 world) 2>&1 ) && { st_fail "a record of 9560 rendered frames where world expects 689 must fail"; return 1; }
+    [ "$rep" = "pins: the engine rendered 9560 frames, world.cfg expects 689 for demo1.dm2 (input reached the run, or the demo paused); the pin in $d is incomplete (see $d/engine.log)" ] ||
+        st_fail "the mismatch must be one line naming both counts, got: $rep" || return 1
+    [ -f "$d/incomplete" ] && [ ! -f "$d/complete" ] || st_fail "a record of the wrong count must be left incomplete" || return 1
+    if (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=688 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "one frame short must fail too"; return 1; fi
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=none cmd_record gl1 world) 2>&1 ) && { st_fail "a record with no rendered-frame count must fail when the scenario expects one"; return 1; }
+    case $rep in *"printed no rendered-frame count"*"expects 689 for demo1.dm2"*) ;; *) st_fail "a missing count must be named, got: $rep"; return 1;; esac
+    # a count [ cannot compare, or one the engine's %i never prints, is no count (r1 security N1)
+    for line in 99999999999999999999 0689 1234567890; do
+        rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=$line cmd_record gl1 world) 2>&1 ) && { st_fail "a count of '$line' frames must fail, not pass"; return 1; }
+        case $rep in *"printed no rendered-frame count"*) ;; *) st_fail "a count of '$line' frames must be no count, got: $rep"; return 1;; esac
+    done
+    # two count lines are not one count
+    fake_engine "$tmp/fake-twice" - 'echo "689 frames, 0.3 seconds: 2296.7 fps"; exit 0'
+    if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-twice" cmd_record gl1 world) >/dev/null 2>&1; then st_fail "two rendered-frame counts must fail"; return 1; fi
+    # the expected count passes, and the demo played is written beside the frames
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=689 cmd_record gl1 world) 2>&1 ) || { st_fail "a record of 689 frames must pass: $rep"; return 1; }
+    [ -f "$d/complete" ] && grep -qx 'demo demo1.dm2' "$d/settings.txt" || st_fail "settings.txt must name the demo played" || return 1
+    # a replay checks the record it replays: one whose count is not the scenario's is not replayed
+    trace_fixture gl1 rec1
+    printf '%s\n' 'hidpi 0' 'demo demo1.dm2' > "$PINS_STORE/world/gl1/rec1/settings.txt"
+    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
+    replay_no "the record world/gl1/rec1 rendered 794 frames, world.cfg expects 689 for demo1.dm2" soft world --trace-of gl1 --ref-id rec1 || return 1
+    printf '%s\n\n' '689 frames, 0.4 seconds: 1722.5 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
+    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of gl1 --ref-id rec1 || return 1
+    # replay.txt says whether the count was checked, and against what (r1 I1)
+    local rp; rp="$PINS_STORE/world/soft/$(engine_sha)-replay-gl1-rec1/replay.txt"
+    grep -qx 'frames-check demo1.dm2 against world.cfg (689)' "$rp" ||
+        st_fail "a checked replay must say so with the count, got: $(grep frames-check "$rp")" || return 1
+    printf '%s\n' 'hidpi 0' 'demo water.dm2' > "$PINS_STORE/world/gl1/rec1/settings.txt"
+    PINS_BASEDIR="$tmp/gd" replay_ok soft world --trace-of gl1 --ref-id rec1 --replace || return 1
+    grep -qx 'frames-check unchecked: world.cfg names no count for water.dm2' "$rp" ||
+        st_fail "a replay of a demo world.cfg has no count for must say it was not checked, got: $(grep frames-check "$rp")" || return 1
+    # a record that names no demo: stderr gives its own count (r1 security N2)
+    printf '%s\n' 'hidpi 0' > "$PINS_STORE/world/gl1/rec1/settings.txt"
+    printf '%s\n\n' '794 frames, 0.4 seconds: 1985.0 fps' > "$PINS_STORE/world/gl1/rec1/timedemo.txt"
+    rep=$( (PINS_BASEDIR="$tmp/gd" cmd_replay soft world --trace-of gl1 --ref-id rec1 --replace) 2>&1 >/dev/null ) || { st_fail "a record that names no demo must replay: $rep"; return 1; }
+    case $rep in *"the record world/gl1/rec1 names no demo (made before FIX48); its 794 rendered frames are not checked"*) ;; *) st_fail "an unchecked record must give its count on stderr, got: $rep"; return 1;; esac
+    grep -qx 'frames-check unchecked: the record names no demo (made before FIX48)' "$rp" ||
+        st_fail "a replay of a record that names no demo must say it was not checked, got: $(grep frames-check "$rp")" || return 1
+    # a scenario with no count for the demo played: nothing checks it, and stderr says so
+    mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen"
+    grep -v '^// frames ' "$root/scripts/pins/scenarios/world.cfg" > "$tmp/scen/world.cfg"
+    rep=$( (PINS_BASEDIR="$tmp/gd" FAKE_FRAMES=1234 cmd_record gl1 world --run 2) 2>&1 >/dev/null ) || { st_fail "a scenario with no frames line must record: $rep"; return 1; }
+    case $rep in *"world.cfg names no rendered-frame count for demo1.dm2"*"1234 rendered frames are not checked"*) ;; *) st_fail "an unchecked count must be said on stderr, got: $rep"; return 1;; esac
+    # a frames line that does not parse is an error, never skipped
+    for line in '// frames demo1.dm2' '// frames demo1.dm2 0' '// frames demo1.dm2 68x' '//frames demo1.dm2 689' '// frames  demo1.dm2 689' '// frames ../x.dm2 689' \
+            '// Frames demo1.dm2 689' '// FRAMES demo1.dm2 689' '// frames DEMO1.dm2 689' '// frames demo1.DM2 689' '// frames demo1.Cin 689'; do
+        { printf '%s\n' '// a scenario' "$line"; cat "$tmp/scen/world.cfg"; } > "$tmp/scen/badx.cfg"
+        rep=$( (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' must be refused"; return 1; }
+        case $rep in *"a frames line is '// frames <demo> <count>'"*) ;; *) st_fail "'$line' must be refused by name, got: $rep"; return 1;; esac
+    done
+    { printf '%s\n' '// frames demo1.dm2 689' '// frames demo1.dm2 690'; cat "$tmp/scen/world.cfg"; } > "$tmp/scen/badx.cfg"
+    if (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) >/dev/null 2>&1; then st_fail "two frames lines for one demo must be refused"; return 1; fi
+    [ "$(cfg_frames "$tmp/scen/badx.cfg" water.dm2)" = "" ] || st_fail "a demo with no line has no count" || return 1
+    # a frames line below the header is refused, not skipped (r1 security N3, correctness N2)
+    for line in '// frames demo1.dm2 689' '  // frames demo2.dm2 100' '// Frames demo1.dm2 689'; do
+        { cat "$tmp/scen/world.cfg"; printf '%s\n' "$line"; } > "$tmp/scen/badx.cfg"
+        rep=$( (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' below the header must be refused"; return 1; }
+        case $rep in *"a frames line belongs in the header comment"*) ;; *) st_fail "'$line' below the header must be refused by name, got: $rep"; return 1;; esac
+    done
+    rm -f "$tmp/scen/badx.cfg" "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-hang" PINS_TIMEOUT=2 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the engine hangs until PINS_TIMEOUT"; return 1; fi
@@ -2522,13 +2877,27 @@ st_scenario_lines() { # TASK39 (b, c): only "set <cvar> <value>", never a driver
     case $line in *"+set cl_gun 0 "*"+set pins_dir "*"+set pins_capture 30 +set pins_record trace.q2r +demomap demo1.dm2") ;; *) st_fail "the driver's own arguments must follow the scenario's: $line"; return 1;; esac
     printf '%s\n' 'set timedemo 1' 'set cl_gun -1' 'set cl_gun -0.5' 'set cl_gun -.5' > "$tmp/scen/neg.cfg"
     PINS_DRYRUN=1 cmd_record gl1 neg >/dev/null || st_fail "negative numbers must be accepted" || return 1
-    for bad in 'set pins_capture 1' 'set pins_dir /tmp/x' 'set vid_renderer gl1' 'set r_customwidth 9' 'set s_initsound 1' 'set vid_highdpiaware 1' \
-        'set basedir /opt/x' 'set cddir /opt/x' 'set game mymod' 'set datadir /opt/x' 'set cfgdir /opt/x' \
-        'set timedemo ../x' 'set timedemo a..b' 'set timedemo -datadir' 'set timedemo -cfgdir' 'set timedemo -b' 'set timedemo -1x' 'set timedemo -' \
-        'exec evil.cfg' 'quit' '+set timedemo 1' 'set timedemo' 'set timedemo 1 2' 'set TimeDemo 1' 'set time-demo 1' ' set timedemo 1'; do
-        printf '%s\n' 'set timedemo 1' "$bad" > "$tmp/scen/bad.cfg"
-        if (PINS_DRYRUN=1 cmd_record gl1 bad) >/dev/null 2>&1; then st_fail "scenario line '$bad' must be refused"; return 1; fi
-    done
+    # the cases every reader of the format is held to (tests/check-scenario-parsers.sh)
+    local cases="$root/scripts/pins/scenario-cases.txt" c verdict nr=0 na=0
+    [ -f "$cases" ] || st_fail "no $cases" || return 1
+    while IFS= read -r c || [ -n "$c" ]; do
+        case $c in ''|'#'*) continue;; refuse$'\t'*) verdict=refuse;; accept$'\t'*) verdict=accept;; *) st_fail "scenario-cases.txt: not '<refuse|accept><tab><line>': $c"; return 1;; esac
+        printf '%s\n' 'set timedemo 1' "${c#*$'\t'}" > "$tmp/scen/case.cfg"
+        if [ "$verdict" = refuse ]; then
+            nr=$((nr+1))
+            if (PINS_DRYRUN=1 cmd_record gl1 case) >/dev/null 2>&1; then st_fail "scenario line '${c#*$'\t'}' must be refused"; return 1; fi
+        else
+            na=$((na+1))
+            (PINS_DRYRUN=1 cmd_record gl1 case) >/dev/null 2>&1 || st_fail "scenario line '${c#*$'\t'}' must be accepted" || return 1
+        fi
+    done < "$cases"
+    [ "$nr" -ge 30 ] && [ "$na" -ge 1 ] || st_fail "scenario-cases.txt holds $nr refuse and $na accept cases, too few" || return 1
+    # scenario-args, the reader the other harness scripts call, says the same
+    [ "$(PINS_DRYRUN=1 cmd_record gl1 good | sed 's/.* -portable //; s/ +set vid_renderer .*//')" = "+set timedemo 1 +set cl_gun 0" ] ||
+        st_fail "record must pass on the scenario's own lines" || return 1
+    [ "$(scenario_sets "$tmp/scen/good.cfg" good)" = "timedemo 1
+cl_gun 0" ] || st_fail "scenario_sets must print '<cvar> <value>' a line" || return 1
+    if (scenario_sets "$tmp/scen/no-such.cfg" x) >/dev/null 2>&1; then st_fail "a scenario that cannot be read must be refused"; return 1; fi
 }
 st_store_place() { # TASK39 (d): the store is never inside this repository or another work tree
     if (PINS_STORE="$root/pins-store" PINS_DRYRUN=1 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "a store inside the repository must be refused"; return 1; fi
@@ -2628,7 +2997,7 @@ st_engine_id() { # TASK39 (h): the id sees uncommitted source, untracked source 
     rep=$( (root="$m" PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) 2>&1 ) && { st_fail "record must refuse a binary older than a header"; return 1; }
     case $rep in *"the build is out of date"*"older than a header"*) ;; *) st_fail "record must report the stale build, got: $rep"; return 1;; esac
     touch -t 203601010000 "$m/release/quake2"
-    (root="$m" PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) >/dev/null 2>&1 || st_fail "record must pass with a build newer than every header" || return 1
+    (root="$m" PINS_TRACE=0 PINS_BIN= PINS_BASEDIR="$tmp/gd" cmd_record gl1 world) >/dev/null 2>&1 || st_fail "record must pass with a build newer than every header" || return 1
 }
 st_metal_shim() { # TASK47: gl1-metal is ref_gl1 built with WITH_METAL_SHIM=yes
     local rep id m="$tmp/mkm"
@@ -2968,7 +3337,8 @@ st_make_demo_script() { # TASK70: a demo script holds only commands of this tree
     for bad in 'nosuchcmd' 'record other' 'record bad' 'map base2' 'map ../x' 'exec x.cfg' '// a; quit' '// a "b' 'teleport ../x' ' wait' 'wait  ' 'echo "x"' \
         'alias w8 "w2;nosuchcmd"' 'alias w8 "w2; wait"' 'bind x "quit"' 'wait;quit' '// pins: messages 10 20' \
         '// pins: messages 0 999' '// pins: messages 097 124' '// pins: messages  97 124' '// pins: messages 97  124' '// pins: messages 97 124 ' \
-        '// pins: messages 97' '// pins: messages' '// pins: messages  ' '// pins:messages 97 124' '// pins: message 97 124' '// pins: messages 1234567890 1234567891'; do
+        '// pins: messages 97' '// pins: messages' '// pins: messages  ' '// pins:messages 97 124' '// pins: message 97 124' '// pins: messages 1234567890 1234567891' \
+        '// pins: move 40 30' '// pins: move 0 30' '// pins: move 033 57' '// pins: move 33  57' '// pins: move 33' '// pins: move' '// pins: moves 33 57' '// pins: move 33 57 '; do
         printf '%s\n' "$good" | sed 's/^record good$/record bad/' | awk -v b="$bad" '$0 == "teleport 1 -2 3.5" {print b; next} {print}' > "$tmp/ds/bad.cfg"
         if (check_demo_script "$tmp/ds/bad.cfg" bad) >/dev/null 2>&1; then st_fail "demo script line '$bad' must be refused"; return 1; fi
     done
@@ -2985,15 +3355,31 @@ st_make_demo_script() { # TASK70: a demo script holds only commands of this tree
         printf '%s\n' "$good" | sed 's/^record good$/record bad/' | sed "$s" > "$tmp/ds/bad.cfg"
         if (check_demo_script "$tmp/ds/bad.cfg" bad) >/dev/null 2>&1; then st_fail "a script whose message range is edited by '$s' must be refused"; return 1; fi
     done
+    # the move window: optional, at most one, and set by the check as the message range is
+    printf '%s\n' "$good" | sed 's/^record good$/record bad/' | awk '{print} $0 == "// pins: messages 10 20" {print "// pins: move 3 9"}' > "$tmp/ds/bad.cfg"
+    (check_demo_script "$tmp/ds/bad.cfg" bad; [ "$demo_mlo $demo_mhi" = "3 9" ]) || st_fail "a script with one move line must pass and set its window" || return 1
+    (check_demo_script "$tmp/ds/good.cfg" good; [ -z "$demo_mlo$demo_mhi" ]) || st_fail "a script without a move line has no window" || return 1
+    printf '%s\n' "$good" | sed 's/^record good$/record bad/' | awk '{print} $0 == "// pins: messages 10 20" {print "// pins: move 3 9"; print "// pins: move 3 9"}' > "$tmp/ds/bad.cfg"
+    if (check_demo_script "$tmp/ds/bad.cfg" bad) >/dev/null 2>&1; then st_fail "a script with two move lines must be refused"; return 1; fi
+    # demo_move_ok: the frame of the move is the index of its message less 5, inside the window, with two origin frames
+    demo_move_ok 2 38 33 57 && demo_move_ok 2 62 33 57 || st_fail "message 38 and 62 (frames 33 and 57) are inside 33 to 57" || return 1
+    for s in '2|37|33|57' '2|63|33|57' '1|40|33|57' '0|-1|33|57' 'x|40|33|57' '2||33|57' '2|40||57'; do
+        IFS='|' read -r m l a b <<< "$s"
+        if demo_move_ok "$m" "$l" "$a" "$b" 2>/dev/null; then st_fail "demo_move_ok must be false for '$s'"; return 1; fi
+    done
+    # the committed water.cfg carries exactly one move line: a script without it would switch the move check off (FIX47)
+    [ "$(grep -c '^// pins: move ' "$root/scripts/pins/demos/water.cfg")" = 1 ] || st_fail "the committed water.cfg must carry exactly one '// pins: move' line" || return 1
+    sed '/^\/\/ pins: move /d' "$root/scripts/pins/demos/water.cfg" > "$tmp/ds/water-nomove.cfg"
+    [ "$(grep -c '^// pins: move ' "$tmp/ds/water-nomove.cfg")" != 1 ] || st_fail "a water.cfg without its move line must fail the assertion" || return 1
     # the range make-demo compares with comes from the check, and is verified again before the engine starts
     (check_demo_script "$tmp/ds/good.cfg" good; [ "$demo_lo $demo_hi" = "10 20" ]) || st_fail "the script check must set the range it accepted" || return 1
-    for s in '97|124' 'x|124' '097|124' '124|97' '0|999' "97 124
+    for s in '96|147' 'x|124' '097|124' '124|97' '0|999' "97 124
 0|124" '|' '97|'; do
         if (demo_dir="$root/scripts/pins/demos"; check_demo_script() { demo_lo=${s%|*}; demo_hi=${s#*|}; }
             PINS_DRYRUN=1 PINS_BASEDIR="$tmp/gd" cmd_make_demo water) >/dev/null 2>&1; then
-            [ "$s" = '97|124' ] && continue
+            [ "$s" = '96|147' ] && continue
             st_fail "make-demo must refuse the message range '$s' before the engine starts"; return 1
-        elif [ "$s" = '97|124' ]; then st_fail "a dry run with the range 97 124 must pass"; return 1
+        elif [ "$s" = '96|147' ]; then st_fail "a dry run with the range 96 147 must pass"; return 1
         fi
     done
     # a comparison that errors is never in range
@@ -3005,14 +3391,38 @@ st_make_demo_script() { # TASK70: a demo script holds only commands of this tree
         if demo_in_range "$m" "$l" "${s##*|}" 2>/dev/null; then st_fail "demo_in_range must be false for '$s'"; return 1; fi
     done
 }
+# st_demo_file <out> <blocks> <first> <move> [prefix]: a demo of <blocks> message
+# blocks of one byte each, but the block at index <first> and the one at <move>
+# are frame messages carrying the pmove origin, z -250 and z -298 (what water
+# records); with a fifth argument the move's block starts with a configstring
+st_demo_file() {
+    local out=$1 n=$2 first=$3 mv=$4 i
+    { for ((i = 0; i < n; i++)); do
+        if [ "$i" = "$mv" ]; then
+            if [ "${5:-}" = print ]; then printf '\030\000\000\000\012\002\000'
+            elif [ -n "${5:-}" ]; then printf '\032\000\000\000\015\001\000a\000'; else printf '\025\000\000\000'; fi
+            printf '\024\000\000\000\000\000\000\000\000\000\001\002\021\002\000\040\015\050\030\260\366'
+        elif [ "$i" = "$first" ]; then
+            printf '\025\000\000\000\024\000\000\000\000\000\000\000\000\000\001\002\021\002\000\040\015\050\030\060\370'
+        else printf '\001\000\000\000x'; fi
+    done; printf '\377\377\377\377'; } > "$out"
+}
 st_make_demo_run() { # TASK70: make-demo passes only with a whole demo, and fails fast on a missing map
-    local ok='for i in $(seq 100); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0'
-    local rep t0 d="$tmp/baseq2/demos/water.dm2"
+    local rep t0 d="$tmp/baseq2/demos/water.dm2" ok mvr
+    st_demo_file "$tmp/demo-ok.bin" 100 6 41
+    ok='cp "'$tmp'/demo-ok.bin" "$f"; exit 0'
+    # the demo helper and demo_move agree: two origin frames, the last at message 41, z -250 then -298 (in 1/8 units)
+    [ "$(demo_move "$tmp/demo-ok.bin")" = "2 41 -2000 -2384" ] || st_fail "demo_move must read two origin frames, the last at 41: $(demo_move "$tmp/demo-ok.bin")" || return 1
+    st_demo_file "$tmp/demo-pre.bin" 100 6 41 prefix
+    [ "$(demo_move "$tmp/demo-pre.bin")" = "2 41 -2000 -2384" ] || st_fail "demo_move must read a frame behind a configstring: $(demo_move "$tmp/demo-pre.bin")" || return 1
+    # a print (svc_print, level, empty string) in front of the frame: the skip of 2 bytes then the NUL must land on the frame
+    st_demo_file "$tmp/demo-print.bin" 100 6 41 print
+    [ "$(demo_move "$tmp/demo-print.bin")" = "2 41 -2000 -2384" ] || st_fail "demo_move must read a frame behind a print: $(demo_move "$tmp/demo-print.bin")" || return 1
     rm -rf "$tmp/baseq2"
     fake_demo_engine "$tmp/fake-demo" "$ok"
     rep=$(PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-demo" cmd_make_demo water 2>&1) || st_fail "make-demo must pass with a whole demo: $rep" || return 1
     [ -f "$d" ] && [ ! -f "$tmp/baseq2/pins_make_water.cfg" ] || st_fail "the demo must be left and the script copy removed" || return 1
-    case $rep in *"(100 messages, 97 to 124 wanted)"*"PINS_DEMO=water.dm2"*) ;; *) st_fail "make-demo must report the demo and how to record it: $rep"; return 1;; esac
+    case $rep in *"(100 messages, 96 to 147 wanted, the move on rendered frame 36, 33 to 57 wanted)"*"PINS_DEMO=water.dm2"*) ;; *) st_fail "make-demo must report the demo and how to record it: $rep"; return 1;; esac
     echo keep >> "$d"
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-demo" cmd_make_demo water) >/dev/null 2>&1; then st_fail "an existing demo must not be replaced without --replace"; return 1; fi
     grep -q keep "$d" || st_fail "the refused make-demo must leave the demo untouched" || return 1
@@ -3026,17 +3436,29 @@ st_make_demo_run() { # TASK70: make-demo passes only with a whole demo, and fail
     [ $((SECONDS - t0)) -lt 10 ] || st_fail "a missing map must fail at once, not after PINS_TIMEOUT" || return 1
     case $rep in *"map base1 is missing"*) ;; *) st_fail "a missing map must be named: $rep"; return 1;; esac
     local body why
+    # the move on rendered frame 32 and 58 are one frame outside the window, 60 is the third capture; one origin frame is no move
+    st_demo_file "$tmp/demo-m37.bin" 100 6 37; st_demo_file "$tmp/demo-m63.bin" 100 6 63; st_demo_file "$tmp/demo-m65.bin" 120 6 65
+    st_demo_file "$tmp/demo-none.bin" 100 6 -1
     for body in 'exit 0|wrote no demo' \
         'printf "\001\000\000\000x\001\000\000" > "$f"; exit 0|ends before its end marker' \
         'printf "\001\000\000\000x\377\377\377\377" > "$f"; exit 0|holds only 1 messages' \
-        'for i in $(seq 96); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0|holds 96 messages, outside 97 to 124' \
-        'for i in $(seq 125); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0|holds 125 messages, outside 97 to 124' \
+        'for i in $(seq 95); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0|holds 95 messages, outside 96 to 147' \
+        'for i in $(seq 148); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0|holds 148 messages, outside 96 to 147' \
+        "cp \"$tmp/demo-m37.bin\" \"\$f\"; exit 0|the move of the camera is not on rendered frames 33 to 57 (water.cfg): 2 frames with an origin (two wanted), the last on message 37, so rendered frame 32" \
+        "cp \"$tmp/demo-m63.bin\" \"\$f\"; exit 0|so rendered frame 58" \
+        "cp \"$tmp/demo-m65.bin\" \"\$f\"; exit 0|so rendered frame 60" \
+        "cp \"$tmp/demo-none.bin\" \"\$f\"; exit 0|1 frames with an origin (two wanted), the last on message 6" \
         "${ok% exit 0} exit 139|status 139"; do
         why=${body##*|}; fake_demo_engine "$tmp/fake-demo-bad" "${body%|*}"
         rep=$( (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-demo-bad" cmd_make_demo water --replace) 2>&1 ) && { st_fail "make-demo must fail when it $why"; return 1; }
         case $rep in *"$why"*) ;; *) st_fail "make-demo must say it $why: $rep"; return 1;; esac
         [ ! -f "$d" ] || st_fail "a failed make-demo must not leave $d where PINS_DEMO finds it ($why)" || return 1
-        case $why in *outside*) [ -f "$d.failed" ] || st_fail "a demo outside its range must be kept as $d.failed" || return 1;; esac
+        case $why in *outside*|*"rendered frame"*) [ -f "$d.failed" ] || st_fail "a demo outside its range must be kept as $d.failed" || return 1;; esac
+    done
+    # the edges of the window, frames 33 and 57, are accepted
+    for mvr in 38 62; do
+        st_demo_file "$tmp/demo-edge.bin" 100 6 "$mvr"; fake_demo_engine "$tmp/fake-demo-edge" 'cp "'$tmp'/demo-edge.bin" "$f"; exit 0'
+        (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-demo-edge" cmd_make_demo water --replace) >/dev/null 2>&1 || st_fail "a move on rendered frame $((mvr - 5)) is inside 33 to 57 and must pass" || return 1
     done
     fake_demo_engine "$tmp/fake-demo-hang" 'trap "exit 0" TERM; while :; do sleep 1; done'
     rep=$( (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-demo-hang" PINS_TIMEOUT=2 cmd_make_demo water --replace) 2>&1 ) && { st_fail "make-demo must fail when the engine hangs"; return 1; }
@@ -3058,7 +3480,8 @@ st_make_demo_place() { # TASK70: the demo is never written into the game data or
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$p/quake2" PINS_DRYRUN=1 cmd_make_demo water) >/dev/null 2>&1; then st_fail "a dangling demos/ link must be refused"; return 1; fi
     # the demo, the script copy or the log as a link: nothing is written through it
     rm "$p/baseq2/demos"; mkdir -p "$p/baseq2/demos" "$tmp/elsewhere"
-    fake_demo_engine "$p/quake2" 'for i in $(seq 100); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0'
+    st_demo_file "$tmp/demo-ok.bin" 100 6 41
+    fake_demo_engine "$p/quake2" 'cp "'$tmp'/demo-ok.bin" "$f"; exit 0'
     (PINS_BASEDIR="$tmp/gd" PINS_BIN="$p/quake2" cmd_make_demo water --replace) >/dev/null 2>&1 || st_fail "make-demo must pass beside a plain demos/" || return 1
     for f in demos/water.dm2 demos/water.dm2.failed pins_make_water.cfg pins_make_water.log; do
         echo x > "$tmp/elsewhere/x"; rm -f "$p/baseq2/$f"; ln -s "$tmp/elsewhere/x" "$p/baseq2/$f"
@@ -3079,7 +3502,7 @@ st_make_demo_place() { # TASK70: the demo is never written into the game data or
     rm "$r/release/baseq2/demos"
 }
 st_make_demo_case() { # TASK70: a place spelled in another letter case is the same place
-    local rep c="$tmp/case" ok='for i in $(seq 100); do printf "\001\000\000\000x"; done > "$f"; printf "\377\377\377\377" >> "$f"; exit 0'
+    local rep c="$tmp/case" ok='cp "'$tmp'/demo-ok.bin" "$f"; exit 0'; st_demo_file "$tmp/demo-ok.bin" 100 6 41
     mkdir -p "$c/GDCASE/baseq2/demos" "$c/GDCASE/bin" "$c/e3/baseq2"
     if [ ! -d "$c/gdcase" ]; then echo "       make_demo_case: $c is on a case-sensitive volume, skipped"; return 0; fi
     # the reviewers' fixtures: demos/ linked into the game data under another spelling, then no link
@@ -3156,7 +3579,7 @@ st_hidpi() { # TASK118: vid_highdpiaware 0 unless PINS_HIDPI=1, which alone chan
     PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "record must pass" || return 1
     PINS_HIDPI=1 PINS_BASEDIR="$tmp/gd" cmd_record gl1 world >/dev/null || st_fail "record with PINS_HIDPI=1 must pass" || return 1
     d1="$PINS_STORE/world/gl1/$(PINS_HIDPI=1 run_id world 1)"
-    [ "$(cat "$PINS_STORE/world/gl1/$cid/settings.txt")" = "hidpi 0" ] && [ "$(cat "$d1/settings.txt")" = "hidpi 1" ] &&
+    grep -qx "hidpi 0" "$PINS_STORE/world/gl1/$cid/settings.txt" && grep -qx "hidpi 1" "$d1/settings.txt" &&
         [ -f "$PINS_STORE/world/gl1/$cid/complete" ] && [ -f "$d1/complete" ] ||
         st_fail "settings.txt must hold hidpi 0 and hidpi 1 in two complete pins" || return 1
     # compare finds the candidate of these settings, and refuses a value it cannot place
@@ -3194,6 +3617,10 @@ cmd_selftest() {
     "$diff" --gen "$tmp/big.tga" 640 480 1
     "$diff" --block "$tmp/big.tga" "$tmp/bigblock.tga" 100 100 77 77 255 2>/dev/null || cp "$tmp/big.tga" "$tmp/bigblock.tga"
     mkdir -p "$tmp/gd/baseq2"
+    # the trace a fake engine writes beside its frame (FAKE_NOTRACE=1: none), one that draws exactly what demo1's table declares
+    mkdir -p "$(store)/bin"
+    local ts; ts=$(textscan) && "$ts" --make-table "$tmp/ok.q2r" "$root/scripts/pins/text/demo1.dm2-every30.txt" >/dev/null 2>&1 || die "selftest: cannot make the stub trace"
+    export FAKE_TRACE="$tmp/ok.q2r"
     fake_engine "$tmp/fake-ok" - 'exit 0'
     fake_engine "$tmp/fake-crash" - 'exit 139'
     fake_engine "$tmp/fake-other" soft 'exit 0'
@@ -3207,7 +3634,7 @@ cmd_selftest() {
     tver=$(src_define src/client/vid/header/refrecord.h REFREC_VERSION); tapi=$(src_define src/client/vid/header/ref.h API_VERSION)
     [ -n "$tver" ] && [ -n "$tapi" ] || die "selftest: cannot read REFREC_VERSION and API_VERSION"
     local c failed="" cases="framediff framediff_block framediff_mask compare_basic compare_bad_threshold ref_mtime missing_frame self_compare
-        two_runs incomplete record_engine timeout fallback names cmdline thresholds scenarios argcount frame_failed list
+        two_runs incomplete record_engine frame_count timeout fallback names cmdline thresholds scenarios argcount frame_failed list
         scenario_lines store_place fast_fail demo_name replace engine_id metal_shim usage hidpi
         replay_args replay_pick replay_refused replay_header replay_place replay_run replay_keep replay_fail replay_compare
         replay_tools
@@ -3265,6 +3692,8 @@ case "${1:-}" in
     where)    [ $# -ge 4 ] || die "usage: pins.sh where <scenario> --off <dir|id> --on <dir|id> --out <dir> [--renderer r] [--mask-dir d] [--top N] [--delta n]"; lock_self pins-where "$@"; shift; cmd_where "$@";;
     check-content) check_content "$scen_dir/README.md" "$scen_dir" && echo "pins: content tags ok";;
     make-demo) [ $# -ge 2 ] || die "usage: pins.sh make-demo <name> [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-make-demo "$@"; shift; cmd_make_demo "$@";;
+    check-text) shift; cmd_check_text "$@";;
+    scenario-args) [ $# -eq 2 ] || die "usage: pins.sh scenario-args <scenario.cfg>"; scenario_sets "$2" "$2";;
     list)     cmd_list;;
     selftest) lock_self pins-selftest "$@"; shift; cmd_selftest "$@";;
     evidence) lock_self pins-evidence "$@"; shift; cmd_evidence "$@";;

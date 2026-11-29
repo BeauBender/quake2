@@ -73,6 +73,18 @@ t_register(t_case_t *tc)
 	t_ncases++;
 }
 
+int
+t_failures(void)
+{
+	return t_current_failures;
+}
+
+void
+t_set_failures(int n)
+{
+	t_current_failures = n;
+}
+
 void
 t_fail(const char *file, int line, const char *fmt, ...)
 {
@@ -402,6 +414,18 @@ t_expect_exit(void (*fn)(void *), void *arg, char *out, size_t outlen)
 		return T_EXIT_TIMEOUT;
 	}
 
+	if (WIFSIGNALED(status))
+	{
+		/* A child killed by a signal (SIGABRT from a sanitizer report, a
+		   crash) fails the test and its output is printed. A bare
+		   ASAN=1 UBSAN=1 run has the sanitizer report in that output;
+		   under tests/check-unit-sanitizers.sh log_path sends it to a
+		   log file, which the check prints. The return value stays -1. */
+		t_fail(__FILE__, __LINE__, "forked child killed by signal %d; its output:\n%s",
+			WTERMSIG(status), out);
+		return -1;
+	}
+
 	if (!WIFEXITED(status))
 	{
 		return -1;
@@ -637,18 +661,43 @@ t_case_cmp(const void *a, const void *b)
 	return r ? r : strcmp(x->name, y->name);
 }
 
+/* What the engine printed while Qcommon_Init's early commands ran, for
+   the tests that check a refusal at start-up (FIX173). */
+static char t_startup_text[1024];
+extern char userGivenGame[MAX_QPATH]; /* src/common/frame.c */
+
+const char *
+t_startup_console(void)
+{
+	return t_startup_text;
+}
+
 static void
 t_engine_init(void)
 {
-	static char *argv[] = { "yq2test" };
+	/* A bad game directory on the command line, as `+set game ../x`:
+	   the engine must refuse it before the filesystem starts (FIX173). */
+	static char *argv[] = { "yq2test", "+set", "game", "../x" };
 
 	/* The order of Qcommon_Init. */
 	Z_Init();
-	COM_InitArgv(1, argv);
+	COM_InitArgv(4, argv);
 	Swap_Init();
 	Cbuf_Init();
 	Cmd_Init();
 	Cvar_Init();
+
+	/* Qcommon_Init: the early commands, then the initial game name. */
+	Cbuf_AddEarlyCommands(false);
+	Cbuf_Execute();
+	Q_strlcpy(t_startup_text, t_console(), sizeof(t_startup_text));
+	t_console_reset();
+
+	{
+		cvar_t *gameCvar = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+
+		Q_strlcpy(userGivenGame, gameCvar->string, sizeof(userGivenGame));
+	}
 
 	/* Search path: <tmp>/data/baseq2 and the binary's own directory
 	   (FS_BuildRawPath always adds it), never the user's home: the
@@ -820,6 +869,14 @@ main(int argc, char **argv)
 			if (setjmp(t_test_jmp) == 0)
 			{
 				t_current->fn();
+			}
+			else
+			{
+				/* A failed assertion's longjmp (t_abort_test) can
+				   leave a server line mid-run with no Com_Error to
+				   reset the source: the next test's lines are not
+				   the server's (FIX153). */
+				Cbuf_ResetSource();
 			}
 		}
 

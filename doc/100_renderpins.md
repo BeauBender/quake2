@@ -94,7 +94,39 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `world-scale8` | `world` with `r_scale8bittextures 1`: the 8-bit world textures scaled up and smoothed |
 | `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
 | `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
+| `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
+| `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
+| `rt-shadows-half` | `dlights` with `r_rt_shadows 1` and `r_rt_shadows_scale 0.5`: the Metal renderer's dynamic-light shadows traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel adding its own lights and taking only their shadow from the traced pixels next to it (the others draw it as `dlights`); recorded with `PINS_SEED` like `dlights`, its frames differ from those at `r_rt_shadows_scale 1` and are the same on every seeded run (TASK126) |
+| `rt-water-half` | `rt-water` with `r_rt_water_scale 0.5`: the Metal renderer's water reflections traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each water pixel taking the reflection of the traced pixels next to it that found water of its own kind on its own surface (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
+| `rt-water-entities-half` | `rt-water-entities` with `r_rt_water_scale 0.5`, as `rt-water-half`, with the models and brush entities the reflections meet; recorded with `PINS_SEED` (TASK126) |
+| `rt-water-ss-third` | `rt-water` with `r_rt_water_hits 0`, `r_rt_water_scale 0.33` and `r_rt_temporal 0.9`: the Metal renderer's water reflections on the screen-space path, traced at a ninth of the pixels (one of each 3 x 3 block), blurred at that size and upsampled to every drawn pixel, as `rt-water-half` (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
 | `particles-cap` | `particles` with `metal_particle_cap 1`: the particle size limit of the Metal renderer scaled by `height / 480` (the others draw it as `particles`); recorded with `PINS_SEED` like `particles` |
+| `retro` | `world` with `r_presentation 2`: the Metal renderer's Retro post-process, the 3D view in RGB565 with the 4 x 4 ordered dither, no filter and no curve, and since TASK185 the 16-bit textures, the 256 cap and, above 480 lines, the 480-line view (the others draw it as `world`); judged against the Metal renderer itself once the owner accepts the look (TASK184) |
+| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184) |
+| `rtprimary-world` | `world` with `r_presentation 3`: the Metal renderer's Ray traced presentation, the lightmap off at the visible world surface and the direct light of the map's light entities in its place, the 16 visible lights a pixel, the exposure fitted once at the map's load from a sample of its luxels, with no temporal accumulation (`r_rt_temporal 0`, set by every RT-primary scenario, TASK190) (the others draw it as `world`); deterministic, so a pin of the Metal renderer itself, judged byte for byte against the run before, provisional until the owner accepts the look (PM11), when it is recorded again and compared at 0.02 (`pins.sh compare`'s default `--threshold`; a scenario file cannot carry one), also with `PINS_DEMO=demo2.dm2 PINS_EVERY=7` for the lightstyles (TASK188) |
+| `rtprimary-direct`, `rtprimary-vis`, `rtprimary-noshadow` | `rtprimary-world` with `r_rt_direct_show` 1, 2 or 3: the direct term alone, the shadow visibility, and the direct term with no shadow ray; none of the three traces or adds the sky light or the sun, which only the picture adds (TASK188, TASK189) |
+| `rtprimary-sky`, `rtprimary-sun`, `rtprimary-bounce` | `rtprimary-world` with `r_rt_direct_show` 5, 6 or 7: the sky light's term alone, the sun's term alone and the bounce alone (the stock lightmap read at its hit, TASK189 slice 2), one ray a pixel each; every RT-primary scenario sets `r_rt_direct_seed 1`, so the sky's and the bounce's noise is the same run to run (TASK189) |
+| `rtprimary-dlights` | `rtprimary-world` with `cl_lights 1`: the dynamic lights as a term of the Ray traced presentation, one shadow ray each (the others draw it as `dlights`); recorded with `PINS_SEED` like `dlights`, and with `PINS_DEMO=demo2.dm2 PINS_EVERY=7`; provisional as `rtprimary-world` (TASK188) |
+| `rtprimary-models`, `rtprimary-models-off`, `rtprimary-models-vis` | `rtprimary-world` with `cl_entities 1` and no view weapon: the rastered alias models lit by the Ray traced presentation's traced light at their own point and normal, in gl1's model colour (`r_rt_direct_models 1`); `-off` the same with `r_rt_direct_models 0`, every model stock-lit; `-vis` with `r_rt_direct_show 1`, the direct term alone on white albedo, where the model pixels are still shown in gl1's model colour (overbright, the minlight and gamma tables) while the world pixels show the linear term, so the two are not directly comparable; recorded with `PINS_SEED` like `models`; provisional as `rtprimary-world` (TASK191) |
+| `rtprimary-weapon` | `rtprimary-models` with the view weapon (`cl_gun 1`): the weapon drawn with its depth hack and lit per pixel by the Ray traced presentation's traced light at its own point and normal, in shadow and in light along the demo's walk, and just in front of a wall where it pokes into one (the pull-back point, held by the host test, since the walk may not frame it); the weapon casts no shadow; glowing and minlight models traced too; recorded with `PINS_SEED`; provisional as `rtprimary-world` (TASK191 slice 3) |
+| `rtprimary-models-temporal` | `rtprimary-weapon` with `r_rt_temporal 0.95`: the traced models and the view weapon accumulated over the frames with the world's light, each model pixel's traced light blended with its history where the G-buffer's motion vector says it was (the weapon's by its own projection), under a key that keeps model and world history apart, then put through the stock model colour, so the glow pulse and the minlight floor are each frame's; the model pixels are not filtered; recorded with `PINS_SEED`; provisional as `rtprimary-world` (TASK191 slice 4) |
+| `rtprimary-weapon-gunshadow` | `rtprimary-weapon` with `r_rt_gunshadow 1`: the view weapon is still left out of the ray-traced scene while the models are traced, so it casts no shadow and its own rays never meet it; its frames equal `rtprimary-weapon`'s byte for byte; recorded with `PINS_SEED` (TASK191 slice 3) |
+| `hdr` | `world` with `r_hdr 1`: the Metal renderer's float16 frame, read back as its SDR fallback (clamped to white, in 8 bits); its own reference, not compared with `world` (the others draw it as `world`) (TASK196) |
+| `hdr-metalfx2` | `hdr` with `r_metalfx 2` at `r_metalfx_scale 0.5`: the Metal renderer's float16 view upscaled by `MTLFXTemporalScaler`, before the tone map; its own reference, not compared with `hdr` or `world-metalfx2` (the others draw it as `world`) (TASK196, HD4) |
+| `rt-all-metalfx2` | `dlights` with every ray-traced effect of the Metal renderer on (`r_rt_shadows`, `r_rt_ao`, `r_rt_sun`, `r_rt_water`, at their `rt-*` values, `r_rt_temporal 0`, explicit so a later default cannot move this pin; the `rt-*` pins rely on the default of 0) and `r_metalfx 2` at the default `r_metalfx_scale 0`: the effects traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `dlights`); at the harness's 480 lines the default scale is the view's own size; recorded with `PINS_SEED` like `dlights`; `demo1.dm2` shows no warped water, so `r_rt_water` is exercised by recording it a second time on `skywater`'s camera path (`PINS_DEMO=water.dm2`), as `rt-water` (TASK109) |
+| `rt-all-e` | `rt-all-metalfx2` in configuration E: no scaler (`r_metalfx 0`) and every effect scale of the Metal renderer at 1/2 (`r_rt_shadows_scale`, `r_rt_sun_scale`, `r_rt_water_scale`, `r_rt_ao_scale`), each effect traced at a quarter of the pixels and upsampled to every drawn pixel (the others draw it as `dlights`); recorded with `PINS_SEED`, and a second time on `skywater`'s camera path (`PINS_DEMO=water.dm2`) (TASK126) |
+| `rt-all-h` | `rt-all-metalfx2` in configuration H: `r_metalfx 2` at `r_metalfx_scale 0.5` and every effect scale at 1/2 of that internal size, each effect tracing a sixteenth of the view's pixels before `MTLFXTemporalScaler` upscales the frame (the others draw it as `dlights`); recorded as `rt-all-e` (TASK126) |
+| `iq-ref` | the image-quality program's converged reference: every effect of `ref_metal` on at the output (`r_metalfx 0`, every effect scale at 1) with the player's scene (view weapon, entities, particles, dynamic lights), `r_metalfx_scale 1` (native), the 2D layer set apart (`r_hudscale 0`, `scr_centertime 0`, `con_notifytime -1`), and `r_rt_temporal_reference 1`: RT7's history a plain running mean and no denoiser; recorded by `scripts/iqdrive.sh` with `PINS_SEED`; the other renderers ignore the cvars (TASK110 slice 3b) |
+| `iq-a` | option A of the image-quality program on `iq-ref`'s scene: `r_metalfx 2`, `r_metalfx_scale 0`, every effect scale at 1, `r_rt_temporal 0.9`; recorded by `scripts/iqdrive.sh` with `PINS_SEED` (TASK110 slice 3b) |
+| `iq-a-half` | `iq-a` at the other scale, `r_metalfx_scale 0.5`: H's internal size, so it and `iq-h` differ only in the effect scales (TASK110 slice 3b) |
+| `iq-e` | option E on `iq-ref`'s scene: `r_metalfx 0` at `r_metalfx_scale 1` (no scaler), every effect scale at 1/2 (TASK110 slice 3b) |
+| `iq-h` | the hybrid H on `iq-ref`'s scene: `r_metalfx 2` at `r_metalfx_scale 0.5` and every effect scale at 1/2 (TASK110 slice 3b) |
+| `iq-b` | option B on `iq-ref`'s scene: `r_metalfx 3`, the denoised scaler, at `r_metalfx_scale 0`, every effect scale at 1; recorded only where `r_metalfx_modes` holds 8; what ran is read from the `metal_stats` line (TASK110 slice 3b) |
+| `iq-mask-mat` | the material mask of `iq-ref`'s scene: `r_rt_gbuffer_show 3` at the output size (`r_metalfx 0`, `r_metalfx_scale 1`, `r_rt_gbuffer_scale 1`, `r_hdr 0`), every effect off (TASK110 slice 3b) |
+| `iq-mask-region` | the region mask of `iq-ref`'s scene: `r_rt_gbuffer_show 7`, as `iq-mask-mat` (TASK110 slice 3b) |
+| `iq-mask-depth` | the linear depth view of `iq-ref`'s scene: `r_rt_gbuffer_show 8`, as `iq-mask-mat` (TASK110 slice 3b) |
+| `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: the Ray traced presentation traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK109) |
+| `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with `r_metalfx 0`: the Ray traced presentation's own scaler, the overlay reading `r_metalfx` as 2, traced at half the view's size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK190) |
 | `models` | the world plus entities: models, sprites, beams, the view weapon |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
@@ -177,7 +209,76 @@ only those renderer cvars, never the player's name, the server address
 book or any other client or server setting. `scripts/pins.sh replay`
 drives it (see *Replaying a trace* below).
 
+### Input and the rendered-frame count
+
+A record is made in a normal window, often on a desktop in use. Before
+FIX48 a key pressed in it opened the menu, which pauses the local server
+playing the demo while the client keeps rendering: the engine still
+exited 0 and logged nothing unusual, and the record held other frames
+(TASK83 saw 9560, 794 and 1064 rendered frames where `demo1.dm2` renders
+689). Two things now keep such a record out of the store:
+
+- **Input is ignored in a pin run.** While the command line holds a pin
+  run (`pins_capture` or `pins_replay`, the latch of *The pin arguments*,
+  never a cvar), no key, mouse button, wheel step, gamepad button or
+  typed character reaches the console, the menu or a key binding, so
+  `Esc`, the console key and a key bound to `quit` do nothing, and the
+  mouse, the sticks and the gyro do not move the view. A focus change
+  does not pause the game either, and a gamepad pulled out or plugged
+  in, a low gamepad battery, or on iOS a rotation does nothing: no pause,
+  no message on the screen, no `vid_restart` (a message printed during a
+  record is drawn into its frames). `tests/check-input-gate.sh` keeps
+  these cases gated. The window's close button still quits
+  the engine, so a run can be stopped. Without the pin arguments input
+  reaches the game exactly as before. A replay runs no input at all.
+- **The rendered-frame count is checked.** A scenario's header comment
+  holds `// frames <demo> <count>`: the number of frames the engine
+  renders when it plays that demo, as printed by the timedemo
+  (`timedemo.txt`, the line `689 frames, ... fps`). It does not depend on
+  the renderer or the scenario's other settings, so every scenario that
+  plays `demo1.dm2` has `// frames demo1.dm2 689`. `record` fails, with
+  one line naming both counts, when the engine printed another count, no
+  count or more than one; the pin is left incomplete. A count is 1 to 9
+  digits without a leading zero, as the engine prints it; any other
+  number is no count. `record` writes
+  `demo <PINS_DEMO>` into `settings.txt`, and `replay` checks the record
+  it replays the same way before it starts an engine. A demo without a
+  `// frames` line (a demo made with `make-demo`, whose count changes
+  each time it is made), and the cinematic, which prints
+  no count, are not checked: `record` says so in one line on stderr and
+  records. A record made before FIX48 has no `demo` line and is replayed
+  unchecked, with one line on stderr that gives the record's own count.
+  The `frames-check` line of `replay.txt` says which it was: `frames-check
+  demo1.dm2 against world.cfg (689)` when the count was checked, or
+  `frames-check unchecked: ...` with the reason. A frames line is
+  written in lower case, in the header comment; one in another case
+  (`// Frames`, `DEMO1.dm2`) or below the first line that is not a
+  comment is refused before an engine runs, never skipped.
+
+A new scenario gets its count from the scenario it is derived from: all
+of them play the same demo, so it copies the `// frames demo1.dm2 689`
+line. A new demo gets its line from a clean record of it: record any
+scenario with it, read the count from `timedemo.txt` in the pin, and add
+`// frames <demo> <count>` to each scenario that plays it.
+
 ### Determinism
+
+`record` starts the engine with `+set con_notifytime -1`, so no console
+notify line is drawn over a frame whatever the engine prints while the
+demo plays (FIX157; a line printed to the console is drawn for
+`con_notifytime` seconds of wall time, so a pin's frames would depend on
+the clock). The setting is not archived and a pin run writes no
+`config.cfg`, so it never reaches a player's configuration. After each
+record that writes a trace (not `PINS_TRACE=0`, which has no trace to read, so
+no text check), the trace is read to its end (`tests/refrecord/charscan.c`);
+a trace that cannot be read, or a scanner that cannot be built, makes the
+record incomplete, never a pass. A frame the run
+captured that holds a character draw must be listed in
+`scripts/pins/text/<demo>-every<PINS_EVERY>.txt`, as `pin <capture
+number> <characters>`, the text the demo itself draws; no such file
+declares none. Any other text makes the record incomplete and writes the
+difference to `text.txt` beside the frames. `pins.sh check-text <trace>
+[demo [every]]` runs the same check over one trace.
 
 A renderer replaying its own trace draws exactly the frames it drew
 live: everything it is handed is in the trace, `refdef_t.time` included
@@ -217,8 +318,46 @@ each. An earlier run
 in which `gl1` could not create an OpenGL context was an environment
 condition of that host at the time, not a property of the engine.
 A live record taken while the host stalls for more than 100 ms a frame
-can still differ from another live record (see `skywater` above); its
-replay matches it all the same.
+could differ from another live record (see `skywater` above) before
+FIX102, which keeps such a stall out of a pin record's clock (below,
+except for the frames with no new server frame, which it leaves);
+its replay matches it all the same.
+
+A temporal MetalFX scaler (`r_metalfx 2`) makes that caveat reach every
+frame. Measured (FIX96) on `ref_metal`, `water.dm2`, `PINS_EVERY=30`, at
+5120x2880 (`PINS_HIDPI=1` at 2560x1440): `refdef_t.time` differs by 1 to
+5 ms between two live records on the frames after a capture, and
+rounding it to 0.1 s in a scratch build makes every record repeat. That
+this is the capture's stall pushing the next frame past 100 ms, after
+which the timedemo clock follows the host, is read from the capture
+cadence and from the records at smaller sizes repeating; it is not
+measured (the stall was not timed). Also unexplained: in some runs the
+frames two before a capture differ too. The frame after a capture is not
+itself captured, so without the scaler, or with the spatial one, the
+records repeat; the temporal scaler's history carries it into every
+later frame. Five records a case for the four 5K cases (`r_rt_water_hits`
+1 and 0 with `r_metalfx 2`, 1 with `r_metalfx` 0 and 1), three for the
+others. With `r_metalfx 2`, `compare` of records 2 to 5 against record 1
+differs on 4 of 5 frames (up to 3.9 % of the pixels and 11 levels; worst
+score 4.6e-05, bad fraction 0), at `r_rt_water_hits` 0 and 1, with
+`r_rt_water 0`, and in `world-metalfx2`. At 1920x1080 and 640x480 the
+records of the hits-0 case repeat (hits 1 at those sizes is covered by
+TASK162's comparisons).
+
+FIX102 measured the stall (the frame after a 5K capture takes 67 to
+103 ms, the first capture 170 to 221 ms; at 1920x1080 the frames after
+the first capture take under 40 ms, the first capture itself 83.5 to
+89 ms) and
+keeps it out of the clock: in a pin record's timedemo the client clock's
+step is cut below a server frame (`CL_ClockStep`), so every frame that
+plays a demo frame gets its time from the demo alone. With it, five 5K
+records with `r_metalfx 2` repeat byte for byte at `r_rt_water_hits` 1
+and 0, and are compared byte for byte like any other record. Only the
+frames before the first capture and after the demo's end, which bring no
+new server frame, still follow the host; a scenario that captures the
+last frame (`PINS_EVERY=1`) can still differ there. Records made before
+FIX102 at 5K with a temporal scaler spread up to a worst score of
+4.6e-05 with bad fraction 0 live against live.
 
 A seeded record (`PINS_SEED`, the engine's `pins_seed`) is for making
 pins, not for hosting a server: a listen server started in that process
@@ -285,8 +424,14 @@ GPU), recorded with `MTL_DEBUG_LAYER=1` (Metal's validation layer) at
 `particles` seeded only. The values and the last sweep of every scenario
 are in `docs/plans/ref-metal-native.md` (section 11) and
 the card files in `docs/runbook/`, listed in `docs/plans/metal-port-harness.md`. At start it prints the Metal device,
-the Apple GPU families it supports and whether it supports ray tracing;
-it refuses a device older than the apple5 family. At each shutdown it
+the Apple GPU families it supports and whether it supports ray tracing,
+then the ray-tracing path it takes (`ref_metal: ray tracing: ...`, TASK60).
+On a GPU without ray tracing, such as the build VM, the effect cvars the
+`rt-*` scenarios set (`r_rt_ao`, `r_rt_shadows`, `r_rt_water`) read 0 with
+a line each, so each `rt-*` scenario draws the frames of the same scenario
+with its effects off, byte for byte on the VM
+([`docs/runbook/TASK60.md`](../docs/runbook/TASK60.md)); its pin there
+says nothing about the effect. It refuses a device older than the apple5 family. At each shutdown it
 prints its Metal objects created and destroyed, by kind, which must read
 `0 live objects`. Its frames have the size the mode asks for, as `gl1`'s
 do, also in fullscreen when the window has another size.
@@ -531,14 +676,26 @@ of the demo is not fixed; nothing in the engine holds a script for a
 number of server frames. Each script therefore states the number of demo
 messages it must give, in a `// pins: messages <low> <high>` line, and
 `make-demo` fails a demo outside that range and keeps it as
-`<name>.dm2.failed`. From a `water.dm2` in range, `skywater` at the
-default `PINS_EVERY` 30 shows the pool from just above its surface on the
-first half of its frames and from under it on the second half (4 frames,
-2 and 2, in every record so far). The range follows from the capture: a
-demo of N messages renders N-5 frames and a capture falls on every 30th
-rendered frame, so 96 to 125 messages give 4 captures; the stated range,
-97 to 124, keeps one message inside each edge. When a run fails for the range, make
-the demo again when the host is quieter.
+`<name>.dm2.failed`. A script may also state where its camera move must
+fall, in a `// pins: move <low> <high>` line: `make-demo` then reads the
+demo, finds the last frame message that carries the player's origin (the
+move) and fails the demo, the same way, when that is not on rendered
+frames `<low>` to `<high>` (the message's index less 5; a demo of N
+messages renders N-5 frames). That is a property of the demo and not of
+the clock. `water` holds 220 waits before the move and 370 after, so the
+move falls at 0.38 to 0.40 of the frames (measured, from 36 of 95 to
+61 of 154), and states frames 33 to 57 and 96 to 147 messages. A `skywater`
+capture falls on every 30th rendered frame from frame 0, so a move on those
+frames lies between the second capture (frame 30) and the third (frame 60),
+3 frames from each: the first 2 captures look from just above the pool's
+surface and the rest (2 or 3) from under it, in a demo of 4 captures (96 to
+125 messages) or of 5 (126 to 147). The count differs between demos, which
+is safe because the id of a record includes the demo's checksum. At the top
+of the range the move is at 142 * 0.40 = 56.8, and a demo of 148 messages
+may put it on frame 57.2, so it is refused. A pace that gives a demo outside
+96 to 147 messages (the range spans a factor of 1.5) still fails; make the demo again when the host is quieter, or lower
+`PINS_WIDTH` and `PINS_HEIGHT`.
+How it was checked is in [FIX47](../docs/runbook/FIX47.md).
 
 A script may use only console commands that exist in this tree, must
 record its own name once, must hold its message range, and must end with
@@ -632,6 +789,34 @@ engine prints no time per frame, so a rate over a window of seconds
 (FIX51's presented frames a second) is not measured; the totals over a
 run are. The reproductions of each family against its card are in
 `docs/runbook/TASK154.md`.
+
+Every measurement first warms the host up: the case's own run with
+display sync off, again and again, for the case's `prewarm` seconds
+(240 unless the case says otherwise; `prewarm=0` skips it), in the same
+hold of the lock as the measured runs. A run started from idle measures
+a GPU that has clocked down: the unchanged binary of
+`rt-shadows-gpu-1920x1080` read 2.79 ms cold and 1.67 ms after a
+4-minute pre-warm (`docs/runbook/TASK166.md`). A thermal or performance
+warning stops the pre-warm early, and the set says so. Before each
+counted run `bench.sh` waits, at most `gate_wait` seconds (120), until
+the GPU is at most `gate_gpu` percent busy (10) and the CPU at most
+`gate_cpu` percent (25) for `gate_hold` seconds (3). Each run file
+records the host just before and after the run (load, CPU and memory
+use, swap, the GPU's use and memory, thermal warnings, low-power mode,
+the five busiest processes by the name the kernel gave each at exec,
+never what a process wrote into its own arguments) and the CPU
+clusters' and the GPU's frequencies over the run, read without root,
+with which reader made each (`snap.source` and `freq.source`: `system`,
+or `stub` when a stand-in of the self-test did). A run that started when
+the wait ran out, or with another program using the GPU, is
+`quiet=no`; `baseline put` stores no set with such a run, and `drift`
+and `compare` print the flag and the readers. `BENCH_GATE_POLL` (the
+seconds between the gate's readings, 1, at least 0.01) and
+`BENCH_QUIET_TTL` (the seconds the quiet marker below lasts, 3600) are
+checked before the lock is taken. While it measures, `bench.sh` keeps a
+quiet marker beside its lock (`bench.sh lock run --quiet`), which the
+agent tooling reads to hold other sessions' work. The fields are listed
+in `docs/plans/bench-harness.md` ("Determinism").
 
 ## Other commands
 
@@ -757,6 +942,54 @@ frame numbers) with no game content, to try the publishing path.
 `scripts/pins.sh evidence-selftest` checks the encoders and every
 refusal with a stand-in uploader; it runs in `scripts/test.sh` as
 `tests/check-evidence.sh` and is skipped when `python3` is missing.
+
+## Ray-tracing variations for a look review
+
+The ray-traced effects of `ref_metal` layer conservatively on the stock lightmap, so their
+default frames barely differ from ray tracing off. `scripts/rt-variations.sh` (TASK173) records
+the same views under a set of named presets and lays them side by side, so the effects can be
+judged by eye:
+
+```sh
+PINS_BASEDIR=/path/to/quake2 scripts/rt-variations.sh run --out /path/outside/every/repo
+scripts/rt-variations.sh plan --views water     # the records a run would make
+scripts/rt-variations.sh selftest               # offline, no engine, no game data
+```
+
+The presets and views are in `scripts/pins/rt-variations.txt`, one line each. A preset is a list
+of `r_rt_*` cvars set on top of a view's base scenario: `off`; each effect alone (dynamic-light
+shadows, sun, ambient occlusion, water reflections) at its defaults and exaggerated; `all` and
+`all-x`; each `r_rt_*_show` debug view; the sun at `r_rt_sunfloor` 0.25, 0.5, 0.75 and 1.0; and
+`preview`, every effect on over a flat light in place of the lightmap (`r_rt_flatlight`, see
+`doc/040_cvarlist.md`), with `flat`, the flat light alone, beside it. The preview has no traced
+bounce light and looks harsh: it shows what the traced terms add without the baked light that
+masks them, and is not a presentation (the lightmap-free mode is TASK174's). A view is a base
+scenario, a demo and a capture cadence, and the capture it shows: a number, or `auto:<preset>`,
+the capture in which that preset differs most from `off`. Views of one base, demo and cadence
+share their records.
+
+`run` records each view's base under each preset with `scripts/pins.sh record metal`, from a
+scratch scenario `scripts/pins/scenarios/rtvar-<view>-<preset>.cfg` (the base's lines, then the
+preset's; git-ignored and removed after its record), with `PINS_SEED` (`--seed`, default `1`)
+and the Metal validation layer on; a record whose log holds a validation message fails the run.
+The records go to the pin store `<out>/store`, and a complete record already there is used again
+unless `--replace` is given, so a run can be split with `--views`. It then writes per view, in
+`<out>/<view>/`:
+
+- `sheet.png`, the contact sheet: every preset's frame of the view's capture, four to a row,
+  each under its name and caption;
+- `clip.png`, the difference clip, an animated PNG: `off`, then each preset, a second each
+  (`--clip-ms`);
+- `full/<NN>-<preset>.png`, the full-size frames;
+
+and `<out>/index-<views>.txt`, the capture each view shows, and per preset its cvars, its mean
+difference from `off` and its record. The `off` preset sets no cvar, so the tool changes no frame:
+its frames are the base scenario's own. The output holds frames made from game data, so `--out`
+is refused inside any git work tree (with `scripts/metalfx-report/mfx.py check-out`) before
+anything is built or run; keep it in a local artifacts folder, never committed or uploaded. The
+selftest runs the real `pins.sh record` with the harness's stub engine in a copy of the scripts;
+it runs in `scripts/test.sh` as `tests/check-rt-variations.sh`. The procedure and the first run
+are in [`docs/runbook/TASK173.md`](../docs/runbook/TASK173.md).
 
 ## The pin arguments
 

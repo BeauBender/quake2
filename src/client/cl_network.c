@@ -26,6 +26,7 @@
 
 #include "header/client.h"
 #include "../client/sound/header/local.h"
+#include "menu/header/optsearch.h"
 
 void CL_ParseStatusMessage(void);
 
@@ -153,6 +154,10 @@ CL_Drop(void)
 
 	if (cls.state == ca_disconnected)
 	{
+		/* drop the server's queued text; the command source is reset
+		   in Com_Error, before its teardown (Cbuf_ResetSource), not
+		   here; CL_Disconnect is not reached (FIX113) */
+		Cbuf_DropServerText();
 		return;
 	}
 
@@ -357,6 +362,9 @@ CL_Disconnect(void)
 {
 	byte final[32];
 
+	/* what the server queued does not outlive its connection (FIX113) */
+	Cbuf_DropServerText();
+
 	if (cls.state == ca_disconnected)
 	{
 		return;
@@ -375,6 +383,9 @@ CL_Disconnect(void)
 					cl.timedemo_frames * 1000.0 / time);
 		}
 	}
+
+	/* the settings optimizer's trial ends here, only while a run is on (TASK203) */
+	Optimize_DemoEnd();
 
 	VectorClear(cl.refdef.blend);
 

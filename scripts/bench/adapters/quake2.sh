@@ -34,6 +34,9 @@
 #                     display-hz requirement is refused with a file, since
 #                     nothing else reads the display
 #
+# Its pre-warm workload (adapter_prewarm, for the core's prewarm=) is the
+# case's own run with vsync=0 and seconds= cut to the time left.
+#
 # The case keys it reads:
 #   targets      make targets, for example "client game ref_metal"
 #   build_flags  make variables, NAME=value words, for example
@@ -85,6 +88,16 @@
 #                                the totals at the renderer's close (metal_stats
 #                                in ref_metal, the shim's "mgl:" line);
 #                                presented is frames less no_drawable
+#   presented_rate, rate_window_s, rate_presented, held
+#                                the presented frames a second over a window
+#                                (metal_stats, TASK161: ref_metal's
+#                                "metal_rate:" line, the shim's "mgl: rate:"
+#                                line), its length, the frames presented in
+#                                it, and the frames over the run that found
+#                                every present slot held; only with a window
+#                                longer than 0 s (cvar.metal_rate_start is
+#                                where it begins, seconds after the first
+#                                frame, default 1)
 #   scaler_ms, scaler_ms_p90, scaler_ms_n
 #                                the MetalFX scaler's GPU time per timed view
 #                                (metal_stats 2), past skip lines
@@ -94,9 +107,9 @@
 #                                the frames that traced a ray
 #   rtao_ms, rtao_ms_p90, rtao_ms_n
 #                                the AO pass's GPU time per frame
-# The engine prints no time per frame, so the counting window is in frames
-# (skip, after_frame), and a rate over a window of seconds, as FIX51's probe
-# counted, is not available.
+# The engine prints no time per frame, so the counting window of the pass
+# times is in frames (skip, after_frame); the presented rate has its window
+# of seconds in the engine (metal_rate_start).
 #
 # Every value handed to the engine holds only A-Z a-z 0-9 _ . / - (the
 # engine re-joins its command line unquoted), as scripts/pins.sh requires.
@@ -578,52 +591,51 @@ adapter_build() {
 	fi
 }
 
-# The run's wrapper: starts the engine, sends it TERM after $1 seconds (it
-# quits at its next frame, and its teardown prints the totals), and exits
-# with its status. bench_bounded bounds the whole by the case's wall time.
-Q2_RUNNER='s=$1
-shift
-"$@" &
-p=$!
-n=0
-while kill -0 "$p" 2> /dev/null; do
-	if [ "$n" -ge "$((s * 5))" ]; then
-		echo "bench: quake2: TERM after $s s"
-		kill -TERM "$p" 2> /dev/null
-		break
-	fi
-	sleep 0.2
-	n=$((n + 1))
-done
-st=0
-wait "$p" || st=$?
-exit "$st"'
+# The run goes through bench_bounded alone (FIX122): the engine leads its
+# process group, which gets TERM after the case's seconds= (it quits at its
+# next frame, and its teardown prints the totals; BENCH_BOUNDED_QUIT, which
+# says "bench: quake2: TERM after <n> s" in the log), and the whole group is
+# stopped past the case's wall time.
 
-# q2_scenario_args <file>: appends the "set <cvar> <value>" lines of a pin
-# scenario to the global Q2_ARGS list file, one argument a line; refuses
-# any other line, as scripts/pins.sh does.
+# q2_scenario_args <file>: appends the cvars of a pin scenario to the global
+# Q2_ARGS list file ("+set", the cvar, the value: one argument a line).
+# The scenario is read by "scripts/pins.sh scenario-args", the one reader
+# of the format (FIX122; this adapter keeps no list of its own): a scenario
+# it refuses, or one it cannot read because it cannot be run, is refused
+# here with its reason, and so is a line of its output that is not
+# "<cvar> <value>". The adapter adds one restriction: a value holds only
+# A-Z a-z 0-9 _ . - (pins.sh also takes "/").
 q2_scenario_args() {
-	_qa_n=0
-	while IFS= read -r _qa_l || [ -n "$_qa_l" ]; do
-		_qa_n=$((_qa_n + 1))
-		case $_qa_l in '' | //*) continue ;; esac
-		printf '%s\n' "$_qa_l" | grep -E -q '^set [^ ]+ [^ ]+$' || {
-			q2_say "scenario line $_qa_n is not 'set <cvar> <value>'"
+	_qa_out=${BENCH_TMP:?}/quake2-scenario-sets
+	_qa_err=${BENCH_TMP:?}/quake2-scenario-refusal
+	if ! /bin/bash "${BENCH_ROOT:?}/../pins.sh" scenario-args "$1" > "$_qa_out" 2> "$_qa_err"; then
+		q2_say "the scenario is refused by scripts/pins.sh scenario-args: $(sed -n '$p' "$_qa_err" 2> /dev/null)"
+		return 1
+	fi
+	if [ -s "$_qa_out" ] && [ -n "$(tail -c 1 "$_qa_out")" ]; then
+		q2_say "scripts/pins.sh scenario-args gave a last line with no newline (cut short)"
+		return 1
+	fi
+	while IFS= read -r _qa_l; do
+		case $_qa_l in
+		*' '*' '* | ' '* | *' ') _qa_k= ;;
+		*' '*) _qa_k=${_qa_l%% *} _qa_v=${_qa_l#* } ;;
+		*) _qa_k= ;;
+		esac
+		case $_qa_k in
+		'' | *[!a-z0-9_]*)
+			q2_say "scripts/pins.sh scenario-args gave a line that is not '<cvar> <value>': $_qa_l"
 			return 1
-		}
-		_qa_k=${_qa_l#set }
-		_qa_v=${_qa_k#* }
-		_qa_k=${_qa_k%% *}
-		if ! q2_cvar_ok "$_qa_k" && [ "$_qa_k" != timedemo ] && [ "$_qa_k" != r_vsync ] && [ "$_qa_k" != vid_maxfps ]; then
-			q2_say "scenario line $_qa_n sets $_qa_k, which a scenario may not set"
+			;;
+		esac
+		case $_qa_v in
+		'' | *[!A-Za-z0-9_.-]*)
+			q2_say "the scenario sets $_qa_k to a value the engine cannot take: $_qa_v"
 			return 1
-		fi
-		q2_value_ok "$_qa_v" || {
-			q2_say "scenario line $_qa_n has a value the engine cannot take: $_qa_v"
-			return 1
-		}
+			;;
+		esac
 		printf '+set\n%s\n%s\n' "$_qa_k" "$_qa_v" >> "${Q2_ARGS:?}"
-	done < "$1"
+	done < "$_qa_out"
 }
 
 # q2_check_log <log>: the run used the case's renderer, and the engine
@@ -738,8 +750,11 @@ adapter_run() {
 	IFS=$_qr_IFS
 	set +f
 	_qr_st=0
-	bench_bounded "$(bench_case_wall)" sh -c "$Q2_RUNNER" quake2-run "$(q2_word seconds)" "$_qr_bin" "$@" \
-		> "${_qr_log:?}" 2>&1 || _qr_st=$?
+	BENCH_BOUNDED_QUIT=$(q2_word seconds)
+	BENCH_BOUNDED_TAG='quake2: '
+	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?
+	BENCH_BOUNDED_QUIT=
+	BENCH_BOUNDED_TAG=
 	rm -rf "${_qr_run:?}"
 	if [ -n "${BENCH_Q2_LOGS:-}" ]; then
 		_qr_keep=$(
@@ -754,6 +769,38 @@ adapter_run() {
 		return 1
 	fi
 	q2_check_log "$_qr_log"
+}
+
+# adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
+# core's pre-warm (TASK166): the case's own run with display sync off
+# (vsync=0, so the GPU never waits for the display) and seconds= cut to
+# <seconds> when that is shorter, through adapter_run on a copy of the
+# case with those two words changed.
+adapter_prewarm() {
+	_qw_s=$(q2_word seconds)
+	bench_is_uint "$4" || {
+		q2_say "the pre-warm's length is not whole seconds"
+		return 1
+	}
+	[ "$4" -ge "${_qw_s:-0}" ] || _qw_s=$4
+	_qw_c=${BENCH_TMP:?}/quake2-prewarm.case
+	awk -v s="$_qw_s" 'index($0, "settings=") == 1 {
+		n = split(substr($0, 10), w, " ")
+		out = ""
+		for (i = 1; i <= n; i++) {
+			if (w[i] ~ /^vsync=/) w[i] = "vsync=0"
+			else if (w[i] ~ /^seconds=/) w[i] = "seconds=" s
+			out = out (i > 1 ? " " : "") w[i]
+		}
+		print "settings=" out
+		next
+	} { print }' "$1" > "$_qw_c" || return 1
+	_qw_keep=$BENCH_CASE_FILE
+	BENCH_CASE_FILE=$_qw_c
+	_qw_st=0
+	adapter_run "$_qw_c" "$2" "$3" || _qw_st=$?
+	BENCH_CASE_FILE=$_qw_keep
+	return "$_qw_st"
 }
 
 adapter_metrics() {
@@ -790,10 +837,20 @@ adapter_metrics() {
 			st = 1; fr = f[2]; nd = f[4]; sk = f[8]
 		}
 		s ~ /^mgl: [0-9]+ command buffers failed/ { split(s, f, " "); fl = f[2] }
+		{ s = from("ref_metal: metal_rate: ") }
+		s ~ /^ref_metal: metal_rate: [0-9]+(\.[0-9]+)? presented a second over [0-9]+(\.[0-9]+)? s from [0-9]+(\.[0-9]+)? s, [0-9]+ presented, [0-9]+ with every present slot held, [0-9]+ without a drawable/ {
+			split(s, f, " ")
+			rt = 1; rr = f[3]; rw = f[8]; rp = f[13]; rh = f[15]
+		}
+		{ s = from("mgl: rate: ") }
+		s ~ /^mgl: rate: [0-9]+(\.[0-9]+)? presented a second over [0-9]+(\.[0-9]+)? s from [0-9]+(\.[0-9]+)? s, [0-9]+ presented, [0-9]+ with every present slot held, [0-9]+ without a drawable/ {
+			split(s, f, " ")
+			rt = 1; rr = f[3]; rw = f[8]; rp = f[13]; rh = f[15]
+		}
 		{ s = from("ref_metal: rt shadows: frame ") }
 		s ~ /^ref_metal: rt shadows: frame [0-9]+: / {
 			n = split(s, f, " ")
-			if (++rs > skip + 0 && f[5] + 0 > after + 0 && n == 18 && num(f[17])) {
+			if (++rs > skip + 0 && f[5] + 0 > after + 0 && (n == 18 || (n == 24 && f[19] == "traced")) && num(f[17])) {
 				print f[17] > (d "/rts_ms")
 				if (f[11] + 0 > 0) print f[17] > (d "/rts_traced_ms")
 			}
@@ -801,7 +858,7 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt ao: frame ") }
 		s ~ /^ref_metal: rt ao: frame [0-9]+: / {
 			n = split(s, f, " ")
-			if (++ra > skip + 0 && f[5] + 0 > after + 0 && n == 25 && num(f[24])) print f[24] > (d "/rtao_ms")
+			if (++ra > skip + 0 && f[5] + 0 > after + 0 && (n == 25 || (n == 31 && f[26] == "traced")) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
 		END {
 			if (td && num(tdf) && num(tds) && num(tdfps))
@@ -810,6 +867,8 @@ adapter_metrics() {
 				printf "metric.frames=%s\nmetric.no_drawable=%s\nmetric.presented=%d\n", fr, nd, fr - nd
 				printf "metric.skipped=%s\nmetric.failed=%d\n", sk, fl + 0
 			}
+			if (rt && num(rr) && num(rw) && rw + 0 > 0)
+				printf "metric.presented_rate=%s\nmetric.rate_window_s=%s\nmetric.rate_presented=%s\nmetric.held=%s\n", rr, rw, rp, rh
 		}' "${_qm_log:?}" || return 1
 	for _qm_n in scaler_ms rts_ms rts_traced_ms rtao_ms; do
 		[ -s "$_qm_d/$_qm_n" ] || continue
