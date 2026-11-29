@@ -25,6 +25,7 @@ check-image-decoder-selftest.sh
 check-image-decoder.sh
 check-imgq.sh
 check-iqcases.sh
+check-iqplan.sh
 check-keyboard-sites.sh
 check-input-gate.sh
 check-ios-screen.sh
