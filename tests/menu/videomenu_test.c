@@ -204,6 +204,36 @@ const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; retur
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
 
+/* TASK204: the optimizer screen's view of the B side and its save (rtpreset.c), which the test sets and reads */
+static rtpreset_state_t opt_state_b;
+static char opt_saved_name[VIDPRESET_MAXNAME + 1];
+static char opt_saved_vals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
+static int opt_saves;
+void RTPreset_GetState(rtpreset_state_t *st) { *st = opt_state_b; }
+/* optimize.c's result: the name a finished run published, "" until one has */
+static char opt_result[VIDPRESET_MAXNAME + 1];
+int
+Optimize_Result(char *name, size_t len)
+{
+	if (name && len)
+	{
+		snprintf(name, len, "%s", opt_result);
+	}
+	return opt_result[0] != '\0';
+}
+int
+RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
+{
+	(void)names;
+	opt_saves++;
+	snprintf(opt_saved_name, sizeof(opt_saved_name), "%s", name);
+	for (int i = 0; i < n && i < RTPRESET_MAXROWS; i++)
+	{
+		snprintf(opt_saved_vals[i], sizeof(opt_saved_vals[i]), "%s", vals[i]);
+	}
+	return 1;
+}
+
 /* ---- helpers ---- */
 
 static int failed, checks;
@@ -1016,9 +1046,9 @@ test_ray_tracing_screen(void)
 	static const char *const sl[] = { "sun floor", "sun scale", "AO range", "AO minimum", "AO scale",
 		"water reflect", "water ripple" };
 
-	/* 1: the screen has its 13 items; the sliders wait for their effects */
+	/* 1: the screen has its 14 items and the optimizer entry; the sliders wait for their effects */
 	OpenRT("1");
-	CHECK(rt_menu != main_menu && rt_menu->nitems == 14, "the screen has %d items", rt_menu->nitems);
+	CHECK(rt_menu != main_menu && rt_menu->nitems == 15, "the screen has %d items", rt_menu->nitems);
 	for (size_t i = 0; i < sizeof(sw) / sizeof(sw[0]); i++)
 	{
 		CHECK(!RTGreyed(sw[i]), "%s greyed", sw[i]);
@@ -1068,11 +1098,17 @@ test_ray_tracing_screen(void)
 
 	/* 5: no ray tracing on the device, every item greyed with the reason */
 	OpenRT("0");
-	CHECK(rt_menu->nitems == 14, "unavailable screen has %d items", rt_menu->nitems);
+	CHECK(rt_menu->nitems == 15, "unavailable screen has %d items", rt_menu->nitems);
 	for (int i = 0; i < rt_menu->nitems; i++)
 	{
 		const menucommon_s *c = rt_menu->items[i];
 
+		/* TASK204: the optimizer's entry is live on Metal; its screen greys its own items */
+		if (c->name && !strcmp(c->name, "optimizer..."))
+		{
+			CHECK(!(c->flags & QMF_GRAYED), "the optimizer's entry is greyed without ray tracing");
+			continue;
+		}
 		CHECK((c->flags & QMF_GRAYED) && c->statusbar &&
 			!strcmp(c->statusbar, "ray tracing is not available on this device"),
 			"item %d %s: greyed %d, %s", i, c->name ? c->name : "?", (c->flags & QMF_GRAYED) != 0,
@@ -1814,6 +1850,241 @@ test_hdr_tuning_rows(void)
 	SetCv("r_presentation", "0");
 }
 
+/*
+ * TASK204: the settings optimizer's screen, reached from the ray-tracing screen. Fourteen items under every
+ * renderer; greyed with their reasons; ranking writes optimize_rank only; run says first that it ends the
+ * game and runs on the second select; flip, save and accept act on B and write no tuning setting.
+ */
+static menucommon_s *
+OptItem(menuframework_s *m, const char *name)
+{
+	for (int i = 0; i < m->nitems; i++)
+	{
+		const menucommon_s *c = m->items[i];
+
+		if (c->name && !strcmp(c->name, name))
+		{
+			m->cursor = i;
+			return m->items[i];
+		}
+	}
+
+	printf("FAIL: no optimizer item named \"%s\"\n", name);
+	failed++;
+	exit(1);
+}
+
+static menuframework_s *
+OpenOpt(const char *renderer, const char *avail, const char *modes)
+{
+	menucommon_s *e;
+
+	SetCv("r_rt_available", avail);
+	Open(renderer, modes);
+	menu = main_menu;
+	Cursor("ray tracing...");
+	Menu_SelectItem(menu);
+	if (menu == main_menu)
+	{
+		/* greyed off Metal: the screen is still built, so the test calls the entry's own callback */
+		menu = NULL;
+		M_Menu_Video_f();
+		main_menu = menu;
+		Cursor("ray tracing...");
+		((menucommon_s *)main_menu->items[main_menu->cursor])->flags &= ~QMF_GRAYED;
+		Menu_SelectItem(menu);
+	}
+	rt_menu = menu;
+	e = OptItem(rt_menu, "optimizer...");
+	CHECK(!(e->flags & QMF_GRAYED), "the optimizer's entry is greyed");
+	Menu_SelectItem(rt_menu);
+	CHECK(menu != rt_menu && menu->keepview, "the optimizer's screen did not open");
+	return menu;
+}
+
+static void
+test_optimizer_screen(void)
+{
+	static const char *const names[] = { "resolution", "ray tracing", "HDR", "AI upscaling", "denoising",
+		"presentation", "target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept" };
+	static const char *const refs[] = { "metal", "gl1", "gl3", "soft" };
+	menuframework_s *om;
+	menufield_s *name;
+
+	/* the same fourteen items under every renderer and capability; another renderer greys them all */
+	for (size_t r = 0; r < sizeof(refs) / sizeof(refs[0]); r++)
+	{
+		for (int a = 0; a < 2; a++)
+		{
+			opt_state_b.bname[0] = '\0';
+			om = OpenOpt(refs[r], a ? "1" : "0", r ? "1" : "15");
+			CHECK(om->nitems == 14, "%s ray tracing %d: the optimizer screen has %d items", refs[r], a, om->nitems);
+			for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+			{
+				const menucommon_s *c = OptItem(om, names[i]);
+
+				if (r)
+				{
+					CHECK((c->flags & QMF_GRAYED) && c->statusbar &&
+						!strcmp(c->statusbar, "the optimizer turns the Metal renderer's settings"),
+						"%s: %s greyed %d, %s", refs[r], names[i], (c->flags & QMF_GRAYED) != 0,
+						c->statusbar ? c->statusbar : "(none)");
+				}
+				/* every greyed item says why; a status bar on a live item does not stand in for it */
+				CHECK(!(c->flags & QMF_GRAYED) || (c->statusbar && c->statusbar[0]), "%s: %s greyed with no reason",
+					refs[r], names[i]);
+				CHECK((c->flags & QMF_GRAYED) || (c->statusbar && c->statusbar[0]), "%s: %s live with no note",
+					refs[r], names[i]);
+			}
+		}
+	}
+
+	/* Metal, everything the device has, no run and no result */
+	SetCv("optimize_rank", "rt resolution hdr upscale denoise presentation");
+	SetCv("optimize_target", "60");
+	SetCv("optimize_state", "0");
+	SetCv("r_hdr_headroom", "4");
+	opt_state_b.bname[0] = '\0';
+	om = OpenOpt("metal", "1", "15");
+	CHECK(!(OptItem(om, "resolution")->flags & QMF_GRAYED), "resolution greyed");
+	CHECK(!(OptItem(om, "run")->flags & QMF_GRAYED), "run greyed: %s", OptItem(om, "run")->statusbar);
+	CHECK((OptItem(om, "cancel")->flags & QMF_GRAYED) && !strcmp(OptItem(om, "cancel")->statusbar, "no run is on"),
+		"cancel is live with no run");
+	for (int i = 10; i < 14; i++)
+	{
+		CHECK(OptItem(om, names[i])->flags & QMF_GRAYED, "%s live with no result", names[i]);
+	}
+
+	/* a capability that is false greys its priority with the reason, and left and right change nothing */
+	SetCv("r_rt_available", "0");
+	om->draw(om);
+	CHECK((OptItem(om, "ray tracing")->flags & QMF_GRAYED) &&
+		!strcmp(OptItem(om, "ray tracing")->statusbar, "ray tracing is not available on this device"), "rt rule");
+	CHECK(OptItem(om, "denoising")->flags & QMF_GRAYED, "denoising live without ray tracing");
+	(void)OptItem(om, "ray tracing");
+	Menu_SlideItem(om, -1);
+	Menu_SlideItem(om, 1);
+	CHECK(!strcmp(Str("optimize_rank"), "rt resolution hdr upscale denoise presentation"), "a greyed priority moved: %s",
+		Str("optimize_rank"));
+	CHECK(Writes("optimize_rank") == 0, "a greyed priority wrote optimize_rank");
+	SetCv("r_rt_available", "1");
+	om->draw(om);
+
+	/* ranking: denoising up one place writes optimize_rank and only it */
+	(void)OptItem(om, "denoising");
+	Menu_SlideItem(om, -1);
+	CHECK(!strcmp(Str("optimize_rank"), "rt resolution hdr denoise upscale presentation"), "rank is %s",
+		Str("optimize_rank"));
+	CHECK(Writes("optimize_rank") == 1, "optimize_rank written %d times", Writes("optimize_rank"));
+
+	/* run: the first select tells, the second runs; the target is written at the run, never before */
+	cbuf_last[0] = '\0';
+	name = (menufield_s *)OptItem(om, "preset name");
+	CHECK(!strcmp(name->buffer, "optimized"), "the name field holds %s", name->buffer);
+	(void)OptItem(om, "run");
+	Menu_SelectItem(om);
+	CHECK(!cbuf_last[0], "the first select of run queued %s", cbuf_last);
+	CHECK(Writes("optimize_target") == 0, "the target was written before the run");
+	CHECK(!strcmp(((menucommon_s *)OptItem(om, "run: ends the game"))->statusbar,
+		"the benchmark ENDS the current game: select run again to start, Esc to stay"), "no warning");
+	Menu_SelectItem(om);
+	CHECK(!strcmp(cbuf_last, "optimize run optimized\n"), "the second select queued %s", cbuf_last);
+	CHECK(Writes("optimize_target") == 1, "the target was written %d times", Writes("optimize_target"));
+
+	/* a run on: run greyed, cancel live and queues the command */
+	SetCv("optimize_state", "1");
+	om = OpenOpt("metal", "1", "15");
+	CHECK(OptItem(om, "run")->flags & QMF_GRAYED, "run live during a run");
+	CHECK(!(OptItem(om, "cancel")->flags & QMF_GRAYED), "cancel greyed during a run");
+	cbuf_last[0] = '\0';
+	Menu_SelectItem(om);
+	CHECK(!strcmp(cbuf_last, "optimize cancel\n"), "cancel queued %s", cbuf_last);
+	SetCv("optimize_state", "0");
+
+	/* a result: review, flip, save and accept live; none writes a tuning setting */
+	int tune_writes = 0;
+
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		tune_writes += Writes(VidRules_PresetCvar(i, NULL));
+	}
+	opt_state_b.side = 1;
+	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimized");
+	for (int i = 0; i < RTPRESET_MAXROWS; i++)
+	{
+		snprintf(opt_state_b.bvals[i], sizeof(opt_state_b.bvals[i]), "v%d", i);
+	}
+	/* a preset the player loaded into B (rt_preset ab) is no result: no run has finished */
+	opt_result[0] = '\0';
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		const menucommon_s *c = OptItem(om, names[i]);
+
+		CHECK((c->flags & QMF_GRAYED) && c->statusbar && strstr(c->statusbar, "no result yet"),
+			"%s with a player's B: greyed %d, %s", names[i], (c->flags & QMF_GRAYED) != 0,
+			c->statusbar ? c->statusbar : "(none)");
+	}
+	/* a run is on and B holds its trial candidate: greyed with the run's reason */
+	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimize");
+	SetCv("optimize_state", "1");
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		const menucommon_s *c = OptItem(om, names[i]);
+
+		CHECK((c->flags & QMF_GRAYED) && c->statusbar && strstr(c->statusbar, "a run is on"),
+			"%s mid-run: greyed %d, %s", names[i], (c->flags & QMF_GRAYED) != 0,
+			c->statusbar ? c->statusbar : "(none)");
+	}
+	/* a result left by an earlier run, and a new run on: still greyed */
+	snprintf(opt_result, sizeof(opt_result), "optimized");
+	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimized");
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		CHECK(OptItem(om, names[i])->flags & QMF_GRAYED, "%s live mid-run with an old result", names[i]);
+	}
+	/* the run finished and published its result to B: live */
+	SetCv("optimize_state", "0");
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		CHECK(!(OptItem(om, names[i])->flags & QMF_GRAYED), "%s greyed with a result", names[i]);
+	}
+	cbuf_last[0] = '\0';
+	(void)OptItem(om, "review");
+	Menu_SelectItem(om);
+	CHECK(!strcmp(cbuf_last, "optimize report\n"), "review queued %s", cbuf_last);
+	(void)OptItem(om, "flip A and B");
+	Menu_SelectItem(om);
+	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "flip queued %s", cbuf_last);
+
+	name = (menufield_s *)OptItem(om, "preset name");
+	snprintf(name->buffer, sizeof(name->buffer), "mine");
+	(void)OptItem(om, "save result");
+	Menu_SelectItem(om);
+	CHECK(opt_saves == 1 && !strcmp(opt_saved_name, "mine") && !strcmp(opt_saved_vals[0], "v0"),
+		"save: %d saves, name %s, first value %s", opt_saves, opt_saved_name, opt_saved_vals[0]);
+
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		tune_writes -= Writes(VidRules_PresetCvar(i, NULL));
+	}
+	CHECK(tune_writes == 0, "the screen wrote a tuning setting before accept");
+	(void)OptItem(om, "accept");
+	Menu_SelectItem(om);
+	CHECK(!strcmp(cbuf_last, "rt_preset load optimized\n"), "accept queued %s", cbuf_last);
+
+	/* a name that is no name greys run and save, with the rule's reason */
+	snprintf(name->buffer, sizeof(name->buffer), "a/b");
+	om->draw(om);
+	(void)OptItem(om, "run");
+	CHECK(OptItem(om, "run")->flags & QMF_GRAYED && OptItem(om, "save result")->flags & QMF_GRAYED, "a bad name");
+	opt_state_b.bname[0] = '\0';
+	opt_state_b.side = 0;
+}
+
 int
 main(void)
 {
@@ -1845,6 +2116,7 @@ main(void)
 	test_hdr_items();
 	test_colorspace_choice_is_pending();
 	test_hdr_tuning_rows();
+	test_optimizer_screen();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 
