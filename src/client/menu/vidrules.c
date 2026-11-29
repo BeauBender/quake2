@@ -540,6 +540,141 @@ VidRules_RTEntry(const char *renderer)
 	return (vidrule_t){ 1, "shadows, sun, AO, water; applies live" };
 }
 
+/* TASK204: the settings optimizer's screen */
+static const char *const opt_labels[VIDOPT_COUNT] = {
+	"resolution", "ray tracing", "HDR", "AI upscaling", "denoising", "presentation",
+	"target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept"
+};
+
+int
+VidRules_OptimizeNum(void)
+{
+	return VIDOPT_COUNT;
+}
+
+const char *
+VidRules_OptimizeLabel(int item)
+{
+	return (item >= 0 && item < VIDOPT_COUNT) ? opt_labels[item] : NULL;
+}
+
+vidrule_t
+VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
+{
+	const vidrule_t none = { 0, "no result yet: run the optimizer first" };
+
+	if (item < 0 || item >= VIDOPT_COUNT || !in)
+	{
+		return (vidrule_t){ 0, "not an optimizer item" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "the optimizer turns the Metal renderer's settings" };
+	}
+
+	switch (item)
+	{
+		case VIDOPT_RESOLUTION:
+			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL | VIDMFX_DENOISED)) ?
+				(vidrule_t){ 1, "the 3D view's size under a scaler (r_metalfx_scale)" } :
+				(vidrule_t){ 0, "no MetalFX scaler on this device" };
+		case VIDOPT_RT:
+			return in->rt_available ? (vidrule_t){ 1, "the ray-traced effects and their costs" } :
+				(vidrule_t){ 0, "ray tracing is not available on this device" };
+		case VIDOPT_HDR:
+			return in->hdr_why ? (vidrule_t){ 0, in->hdr_why } : (vidrule_t){ 1, "HDR on or off (r_hdr)" };
+		case VIDOPT_UPSCALE:
+			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)) ?
+				(vidrule_t){ 1, "the MetalFX upscalers (r_metalfx 1 and 2)" } :
+				(vidrule_t){ 0, "no MetalFX upscaler on this device" };
+		case VIDOPT_DENOISE:
+			if (!in->rt_available)
+			{
+				return (vidrule_t){ 0, "ray tracing is not available on this device" };
+			}
+			return (in->modemask & VIDMFX_DENOISED) ?
+				(vidrule_t){ 1, "the MetalFX denoised scaler (r_metalfx 3)" } :
+				(vidrule_t){ 0, "no MetalFX denoised scaler on this device" };
+		case VIDOPT_PRESENTATION:
+			return in->pres_why ? (vidrule_t){ 0, in->pres_why } :
+				(vidrule_t){ 1, "reported only: the optimizer never turns the presentation" };
+		case VIDOPT_TARGET:
+			return (vidrule_t){ 1, "a frame rate (60) or a frame time (12ms)" };
+		case VIDOPT_NAME:
+			return (vidrule_t){ 1, "a preset's name: letters, digits, '_' and '-'" };
+		case VIDOPT_RUN:
+			if (in->running)
+			{
+				return (vidrule_t){ 0, "a run is on" };
+			}
+			if (in->target_err)
+			{
+				return (vidrule_t){ 0, in->target_err };
+			}
+			if (in->name_err)
+			{
+				return (vidrule_t){ 0, in->name_err };
+			}
+			return (vidrule_t){ 1, "plays the benchmark, which ends the current game" };
+		case VIDOPT_CANCEL:
+			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
+				(vidrule_t){ 0, "no run is on" };
+		case VIDOPT_REVIEW:
+			return in->have_result ? (vidrule_t){ 1, "prints the report in the console" } : none;
+		case VIDOPT_FLIP:
+			return in->have_result ? (vidrule_t){ 1, "shows your settings (A) or the result (B); writes none" } : none;
+		case VIDOPT_SAVE:
+			if (!in->have_result)
+			{
+				return none;
+			}
+			return in->name_err ? (vidrule_t){ 0, in->name_err } :
+				(vidrule_t){ 1, "saves the result as presets/rt-<name>.cfg; writes no setting" };
+		case VIDOPT_ACCEPT:
+			return in->have_result ? (vidrule_t){ 1, "makes the result your settings; the preset before-optimize undoes it" } :
+				none;
+		default:
+			break;
+	}
+	return (vidrule_t){ 0, "not an optimizer item" };
+}
+
+int
+VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to)
+{
+	int k = 0;
+
+	if (pri < 0 || pri >= VIDOPT_NPRI || to < 0 || to > VIDOPT_NPRI || *n < 0 || *n > VIDOPT_NPRI)
+	{
+		return 0;
+	}
+
+	/* out of the ranked ones, the others in order */
+	for (int i = 0; i < *n; i++)
+	{
+		if (rank[i] != pri)
+		{
+			rank[k++] = rank[i];
+		}
+	}
+	*n = k;
+	if (to == VIDOPT_NPRI)
+	{
+		return 1;
+	}
+	if (to > k)
+	{
+		to = k;
+	}
+	for (int i = k; i > to; i--)
+	{
+		rank[i] = rank[i - 1];
+	}
+	rank[to] = pri;
+	*n = k + 1;
+	return 1;
+}
+
 /* the switches' labels, for "turn on <effect> first" */
 static const char *const turn_on[] = {
 	"turn on shadows first",
