@@ -704,11 +704,21 @@ no such check).
 
 ## Slice 3b: results
 
-Filled from the hold run on commit TBD.
+Filled from the hold runs on commits bc1ccea (default pins, against main 37310db) and 6bfc2b3 (the driver run). The
+second is the first plus only a merge of main (TASK113 slice 1).
 
-- **Default pins.** TBD of 37 records outside RT-primary and TBD of 21 RT-primary records byte-identical to main.
-- **Candidates run.** `r_metalfx_modes` TBD; run: TBD; skipped: TBD; D absent.
-- **What ran.** The `metal_stats` lines of each configuration: TBD.
-- **Frames.** TBD frames kept for the demo set and TBD for the water set, at 60 and at 120; failures TBD.
-- **Scores.** PSNR, SSIM and `framediff` per candidate, case and region: TBD (the tables are slice 4's).
+- **Default pins.** 37 of 37 records outside RT-primary and 21 of 21 RT-primary records byte-identical to main.
+- **Candidates run.** `r_metalfx_modes` 31; run: `iq-e`, `iq-a`, `iq-a-half`, `iq-h` and `iq-b`; skipped: D, because
+  `r_metalfx_interp 1` reads 0; D absent. The three mask scenarios and `iq-ref` ran as the reference and the masks.
+- **What ran.** `iq-a`, `iq-a-half`, `iq-h` and `iq-b` each printed `metal_stats: metalfx temporal` (input 640x480 for
+  `iq-a` and `iq-b`, 320x240 for `iq-a-half` and `iq-h`, output 640x480, a first-frame reset, then no reset, the scaler
+  at 0.15 to 0.28 ms). `iq-e`, `iq-ref` and the mask scenarios printed no MetalFX line. `iq-b` (`r_metalfx 3`) ran as
+  the temporal scaler in this build: the denoised scaler is TASK113 slice 2, not yet on main, so its stats line says
+  `metalfx temporal` and its numbers are the temporal scaler's at that configuration.
+- **Frames.** 378 frames kept, 0 failures: 26 for the demo set and 16 for the water set in each of the 9
+  configurations, every one the number planned. `demo iq-b` now records whole: round 4 found a split timedemo line,
+  which FIX227 fixed. The water set plans 16 frames per configuration, after round 5's clamp folds frame 1117 into demo
+  frame 94. The mask scenarios hold 156 mask files for the demo set and 96 for the water set.
+- **Scores.** 20 score files, one per candidate, set and rate: 200 lines each for the demo set and 128 each for the
+  water set. Each holds one `framediff` and one `imgq` line per planned frame, none missing. The tables are slice 4's.
 - **Disocclusion.** The case cannot be named: `r_rt_stats` prints no per-frame RT7 rejection count (the gap above); `disocclusion.txt` holds the lines of `engine.log` that name a rejection.
