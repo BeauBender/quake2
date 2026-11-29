@@ -15,15 +15,19 @@
 # flashes, lightstyle changes) and the water (rt-water on water.dm2), it:
 #   1. records the set's probe scenario through scripts/pins.sh, reads its trace with tests/refrecord/iqcases and
 #      the GPU's r_metalfx_modes from its engine.log;
-#   2. asks scripts/pins/iqplan.sh which frames each case captures at 60 and at 120 replay frames a second, and
-#      which candidates this GPU runs (C and E on every GPU, A, A at 0.5 and H where it has r_metalfx 2, B where it has 3,
-#      D recorded as absent);
-#   3. records the reference (iq-ref), each candidate that runs (iq-c, iq-a, iq-a-half, iq-e, iq-h, iq-b) and the three
-#      masks (iq-mask-mat, iq-mask-region, iq-mask-depth) through scripts/pins.sh on the same demo, seeded, with
-#      every frame captured (PINS_EVERY=1), keeps only the planned frames and removes the rest;
-#   4. makes the regions from the masks (imgq --matmask and --edge: textured surfaces, silhouettes, water, sky,
+#   2. records the reference (iq-ref, r_rt_stats 2) with every frame captured, and asks scripts/pins/iqplan.sh
+#      disocclusion for the disocclusion case's frames from its log (TASK246 slice 2): the frames whose RT7 rejection
+#      share is above iqcases's disocclusion-reject-pct in the effect the set's probe scenario traces (the shadows on
+#      demo, the water reflections on water);
+#   3. asks scripts/pins/iqplan.sh which frames each case captures at 60 and at 120 replay frames a second, the
+#      disocclusion case's among them, and which candidates this GPU runs (C and E on every GPU, A, A at 0.5 and H where
+#      it has r_metalfx 2, B where it has 3, D recorded as absent);
+#   4. records each candidate that runs (iq-c, iq-a, iq-a-half, iq-e, iq-h, iq-b) and the three masks (iq-mask-mat,
+#      iq-mask-region, iq-mask-depth) through scripts/pins.sh on the same demo, seeded, with every frame captured
+#      (PINS_EVERY=1), keeps only the planned frames of each and of the reference and removes the rest;
+#   5. makes the regions from the masks (imgq --matmask and --edge: textured surfaces, silhouettes, water, sky,
 #      particles and the view weapon) and runs imgq and framediff of each candidate's frame against the reference's;
-#   5. records what ran, from the metal_stats lines of each candidate's engine.log.
+#   6. records what ran, from the metal_stats lines of each candidate's engine.log.
 #
 # Environment: PINS_BASEDIR (required); IQ_CAP, the most frames a case captures at a rate (default 8); IQ_RUN, the
 # length of the runs of consecutive demo frames after the still frame and around one flash and one lightstyle event
@@ -34,12 +38,15 @@
 # Output, under <output directory>:
 #   run.txt                      what ran: the commit, the modes, the candidates run, skipped and absent, the settings
 #   cases/<set>.txt              iqcases's output for the set's trace
+#   cases/<set>-<rate>-disocclusion.txt   iqplan disocclusion's lines for the set's effect at the rate (the case line)
 #   plan/<set>-<rate>.txt        "<case> <replay frame> <demo frame>", iqplan's captured frames at the rate, then its runs
 #   frames/<set>/<config>/<demo frame>.tga   the planned frames of each configuration
 #   masks/<set>/<demo frame>-<region>.tga    the region masks of each planned frame
 #   scores/<set>-<rate>-<candidate>.txt      per planned frame: the imgq lines and the framediff line
 #   stats/<set>-<config>.txt     the metal_stats lines of the configuration's run, counted
-#   disocclusion.txt             what the reference's log says about RT7's rejections
+#   disocclusion.txt             the disocclusion case per set and rate: the effect, its lines counted and mapped to
+#                                captured frames, the frames above the share; and the AO's and the shadows' for comparison
+#   logs/ref-<set>-stats.log     the reference's r_rt_stats and metal_stats lines (counts only, no picture)
 #   logs/                        each record's log
 # Exit 0 when every record, mask and score was made, 1 otherwise (each failure is a line on standard error).
 set -u
@@ -221,28 +228,75 @@ for set in demo water; do
 	under_store "$probedir" || die "the probe record $probedir is not inside $OUT/store"
 	rm -f "${probedir:?}"/*.tga
 
-	# 2. the frames
+	# 2. the reference, first: its r_rt_stats 2 lines name the disocclusion case (TASK246 slice 2), which the plan takes
+	if ! record iq-ref "$demo" 1 "iq-ref-$set"; then
+		fail "the record of iq-ref on $set failed (logs/rec-iq-ref-$set.log)"
+		continue
+	fi
+	refdir=$REC_DIR
+	n=$(ls "$refdir" | grep -c "^iq-ref-[0-9]*\.tga$")
+	if [ "$n" != "$ndemo" ]; then
+		fail "iq-ref on $set captured $n frames, the trace has $ndemo demo frames"
+		rm_record "$refdir"
+		continue
+	fi
+	grep -E '^ref_metal: (metal_stats: [0-9]+ frames, |rt [a-z ]+: frame [0-9]+: )' "$refdir/engine.log" > "${OUT:?}/logs/ref-$set-stats.log"
+	# the effect the set's probe scenario traces: rt-shadows the shadows, rt-water the water reflections
+	eff=shadows
+	[ "$set" = water ] && eff=water
+	cat "${OUT:?}/cases/$set.txt" "${OUT:?}/logs/ref-$set-stats.log" > "${scratch:?}/dis-in.txt"
+	dis_ok=1
 	for rate in 60 120; do
-		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" frames "$rate" "$cap" "$step" > "${OUT:?}/plan/$set-$rate.txt" ||
-			{ fail "iqplan refused the cases of $set at $rate"; continue 2; }
+		BOUND_IN="${scratch:?}/dis-in.txt" bound 60 bash "$plan" disocclusion "$rate" "$eff" "$step" \
+			> "${OUT:?}/cases/$set-$rate-disocclusion.txt" 2> "${scratch:?}/dis.err" || {
+			fail "iqplan refused the disocclusion case of $set at $rate: $(head -n 1 "${scratch:?}/dis.err")"
+			dis_ok=0
+		}
+	done
+	if [ "$dis_ok" != 1 ]; then
+		rm_record "$refdir"
+		continue
+	fi
+	{
+		echo "set $set: effect $eff (the effect $probe traces), the share above iqcases's disocclusion-reject-pct"
+		cat "${OUT:?}/cases/$set-60-disocclusion.txt" "${OUT:?}/cases/$set-120-disocclusion.txt"
+		grep -q '^iqplan disocclusion .* lines=0 ' "${OUT:?}/cases/$set-60-disocclusion.txt" &&
+			echo "set $set: no rt $eff line of the reference carries a rejected count, so the case names no frame"
+		# the other passes with a counted history, for comparison only: not the case
+		for e in shadows ao; do
+			[ "$e" = "$eff" ] && continue
+			BOUND_IN="${scratch:?}/dis-in.txt" bound 60 bash "$plan" disocclusion 60 "$e" "$step" 2> /dev/null |
+				sed -n "s/^iqplan disocclusion /set $set: for comparison, not the case: /p"
+		done
+	} >> "${OUT:?}/disocclusion.txt"
+
+	# 3. the frames
+	for rate in 60 120; do
+		cat "${OUT:?}/cases/$set.txt" "${OUT:?}/cases/$set-$rate-disocclusion.txt" > "${scratch:?}/plan-in.txt"
+		BOUND_IN="${scratch:?}/plan-in.txt" bound 60 bash "$plan" frames "$rate" "$cap" "$step" > "${OUT:?}/plan/$set-$rate.txt" ||
+			{ fail "iqplan refused the cases of $set at $rate"; rm_record "$refdir"; continue 2; }
 		# the runs of consecutive demo frames, for stability and event response (TASK246), scored like the other cases
 		BOUND_IN="${OUT:?}/cases/$set.txt" bound 60 bash "$plan" runs "$rate" "$runlen" "$step" >> "${OUT:?}/plan/$set-$rate.txt" ||
-			{ fail "iqplan refused the runs of $set at $rate"; continue 2; }
+			{ fail "iqplan refused the runs of $set at $rate"; rm_record "$refdir"; continue 2; }
 	done
 	awk '{ print $3 }' "${OUT:?}/plan/$set-60.txt" "${OUT:?}/plan/$set-120.txt" | sort -n -u > "${OUT:?}/plan/$set-frames.txt"
 	if [ ! -s "${OUT:?}/plan/$set-frames.txt" ]; then
 		fail "the frame plan of $set is empty (no case lists a frame): nothing is recorded for it"
+		rm_record "$refdir"
 		continue
 	fi
 	echo "set $set: $ndemo demo frames, step $step ms, $(wc -l < "${OUT:?}/plan/$set-frames.txt" | tr -d ' ') captured" >> "${OUT:?}/run.txt"
 
-	# 3. the records: the reference, each candidate that runs, the three masks
+	# 4. the records: the reference (made above), each candidate that runs, the three masks
 	for cfg in iq-ref $cands iq-mask-mat iq-mask-region iq-mask-depth; do
-		if ! record "$cfg" "$demo" 1 "$cfg-$set"; then
+		if [ "$cfg" = iq-ref ]; then
+			d=$refdir
+		elif ! record "$cfg" "$demo" 1 "$cfg-$set"; then
 			fail "the record of $cfg on $set failed (logs/rec-$cfg-$set.log)"
 			continue
+		else
+			d=$REC_DIR
 		fi
-		d=$REC_DIR
 		n=$(ls "$d" | grep -c "^$cfg-[0-9]*\.tga$")
 		if [ "$n" != "$ndemo" ]; then
 			fail "$cfg on $set captured $n frames, the trace has $ndemo demo frames"
@@ -259,7 +313,7 @@ for set in demo water; do
 				fail "$cfg on $set has no frame $i"
 			fi
 		done < "${OUT:?}/plan/$set-frames.txt"
-		# 5. what ran
+		# 6. what ran
 		grep 'metal_stats: metalfx' "$d/engine.log" 2> /dev/null | sed 's/^[^:]*: //' | sort | uniq -c > "${OUT:?}/stats/$set-$cfg.txt"
 		# a candidate under a scaler prints its metal_stats line on a view that resets and on every few; none means the scaler
 		# did not run under that name. C, E and the reference run no scaler (r_metalfx 0) and print none.
@@ -268,16 +322,10 @@ for set in demo water; do
 				[ -s "${OUT:?}/stats/$set-$cfg.txt" ] || fail "$cfg on $set: engine.log has no metal_stats: metalfx line, so what ran is unknown (logs/rec-$cfg-$set.log)"
 				;;
 		esac
-		if [ "$cfg" = iq-ref ]; then
-			{
-				echo "set $set: engine.log lines naming RT7's rejections: $(grep -ci 'reject' "$d/engine.log" 2> /dev/null || true)"
-				echo "r_rt_stats prints resets and upsample fallbacks, no per-frame rejection count: the disocclusion frames are not named here"
-			} >> "${OUT:?}/disocclusion.txt"
-		fi
 		rm_record "$d"
 	done
 
-	# 4. the regions of each planned frame, from the masks (scripts/pins/iqmask.sh: a mask imgq refuses fails the run)
+	# 5. the regions of each planned frame, from the masks (scripts/pins/iqmask.sh: a mask imgq refuses fails the run)
 	mdir=${OUT:?}/masks/$set
 	mkdir -p "${mdir:?}"
 	while read -r i; do
