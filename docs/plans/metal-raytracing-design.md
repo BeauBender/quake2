@@ -1137,6 +1137,221 @@ Until then the subsection above describes A as RT11 builds it, and RT13
 builds E, so that both can be measured; neither
 is the decision, and nothing is recorded in `docs/decisions/`.
 
+### Image-quality scores per option, case and region (TASK110)
+
+RT12's scores (TASK110 slice 4), from one driver run of `scripts/iqdrive.sh` on `ref_metal` at 640 x 480 on the T2
+host (`r_metalfx_modes` 31), seeded, on `demo1.dm2` (the cases still, moving, fast turns, muzzle flashes) and the
+water demo (still, moving, lightstyle changes). Each candidate's frames are scored against the reference
+(`iq-ref`: `r_metalfx 0`, every effect scale at 1, `r_rt_temporal_reference 1`, so RT7's history is a running mean
+over the frames it does not reject, not 64 accumulated frames). The options are those of the table above: C is
+`r_metalfx 0` with every effect scale at 1 (RT7 as a player has it, `r_rt_temporal 0.9`); E is `r_metalfx 0` with
+every effect scale at 1/2; A is `r_metalfx 2` at `r_metalfx_scale 0`; A at 0.5 is `r_metalfx 2` at
+`r_metalfx_scale 0.5`; H is that with every effect scale at 1/2; B is `r_metalfx 3`, the denoised scaler
+(`metal_stats` printed `metalfx temporal denoised` in both sets, so B ran as TASK113 slice 2 defines it). D is
+absent (`r_metalfx_interp 1` reads 0). Each cell is the median and the minimum over the case's frames; PSNR is in
+dB on the luma (`inf` where the region is identical); `framediff` is the whole frame's score and bad fraction
+(threshold 1), the median and the maximum. Up to 8 frames of a case are captured (`IQ_CAP`), evenly along the case.
+
+What the numbers cannot say:
+
+- **Rates.** The engine has no replay rate: a replay frame is captured as the demo frame it lies up to. The plans at 60
+  and 120 name the same demo frames except one of the moving case of `demo` (98 against 99), so the tables are the
+  60 Hz ones, and the 120 Hz moving case of `demo` follows them. Every other cell is identical at the two rates.
+- **Water and sky.** The water region has no pixel in either set (`pixels=0` in every frame of both): no water score
+  exists, and no floor. The sky has pixels in 3 frames of `demo` only. Rows whose cells are all empty are left out.
+- **Still-camera stability** (`imgq`'s `mad` between consecutive frames of one candidate): not measured. The still
+  case is one frame, and the moving case's frames are 14 to 99 demo frames apart (the cap thins 689 and 95 frames to 8),
+  so no two captures are consecutive; a `mad` between them would measure the camera's motion, not the candidate's noise.
+- **Event response** (the frames until a region's error returns to its level before a muzzle flash or a lightstyle
+  change): not measured. The captured flash frames (8 of 162) lie 23 or more demo frames apart and the lightstyle frames
+  (7) 4 or more, so no run of consecutive frames shows an error returning to its prior level.
+- **Disocclusion**: not measured, as the slice 3b results state (`r_rt_stats` prints no per-frame rejection count).
+- **The reference** is a running mean, not 64 frames, and C is not identical to it (C's still frame is 0.9956 SSIM)
+  because C blends at 0.9.
+
+**Rate 60**
+
+**demo:still (1 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9956/0.9956 | 0.9914/0.9914 | 0.9772/0.9772 | 0.9493/0.9493 | 0.9492/0.9492 | 0.9620/0.9620 |
+| | PSNR dB med/min | 52.0/52.0 | 48.9/48.9 | 41.6/41.6 | 38.5/38.5 | 38.5/38.5 | 37.5/37.5 |
+| textured | SSIM med/min | 0.9957/0.9957 | 0.9914/0.9914 | 0.9781/0.9781 | 0.9507/0.9507 | 0.9506/0.9506 | 0.9631/0.9631 |
+| | PSNR dB med/min | 52.0/52.0 | 49.0/49.0 | 42.2/42.2 | 39.0/39.0 | 39.0/39.0 | 37.8/37.8 |
+| silhouettes | SSIM med/min | 0.9934/0.9934 | 0.9832/0.9832 | 0.8507/0.8507 | 0.7384/0.7384 | 0.7388/0.7388 | 0.7967/0.7967 |
+| | PSNR dB med/min | 47.2/47.2 | 42.5/42.5 | 28.2/28.2 | 25.8/25.8 | 25.9/25.9 | 27.3/27.3 |
+| particles | SSIM med/min | 0.9951/0.9951 | 0.9898/0.9898 | 0.8323/0.8323 | 0.7234/0.7234 | 0.7284/0.7284 | 0.5308/0.5308 |
+| | PSNR dB med/min | 49.2/49.2 | 46.8/46.8 | 29.8/29.8 | 28.0/28.0 | 28.1/28.1 | 24.9/24.9 |
+| weapon | SSIM med/min | 1.0000/1.0000 | 1.0000/1.0000 | 0.9727/0.9727 | 0.9487/0.9487 | 0.9486/0.9486 | 0.8962/0.8962 |
+| | PSNR dB med/min | inf/inf | inf/inf | 37.8/37.8 | 35.0/35.0 | 35.0/35.0 | 31.9/31.9 |
+| whole frame | framediff score med/max | 0.00081/0.00081 | 0.00127/0.00127 | 0.00357/0.00357 | 0.00577/0.00577 | 0.00579/0.00579 | 0.00690/0.00690 |
+| whole frame | framediff bad med/max | 0.00042/0.00042 | 0.00197/0.00197 | 0.01638/0.01638 | 0.03903/0.03903 | 0.03935/0.03935 | 0.05801/0.05801 |
+
+**demo:moving (8 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9930/0.9564 | 0.9751/0.9172 | 0.9694/0.9344 | 0.9354/0.8656 | 0.9345/0.8713 | 0.9418/0.9139 |
+| | PSNR dB med/min | 49.4/41.5 | 44.2/37.2 | 40.0/38.6 | 36.4/35.3 | 36.3/35.4 | 37.4/32.1 |
+| textured | SSIM med/min | 0.9930/0.9562 | 0.9751/0.9169 | 0.9700/0.9346 | 0.9364/0.8656 | 0.9355/0.8713 | 0.9421/0.9143 |
+| | PSNR dB med/min | 49.4/41.5 | 44.2/37.2 | 40.3/39.1 | 36.7/35.4 | 36.7/35.5 | 37.6/32.2 |
+| silhouettes | SSIM med/min | 0.9929/0.9822 | 0.9788/0.9574 | 0.9029/0.8387 | 0.8032/0.7319 | 0.8010/0.7291 | 0.8515/0.7639 |
+| | PSNR dB med/min | 45.0/41.3 | 39.9/36.7 | 29.0/25.9 | 27.0/24.1 | 27.0/24.1 | 27.7/24.6 |
+| sky | SSIM med/min | 1.0000/1.0000 | 0.9985/0.9985 | 0.9670/0.9670 | 0.9529/0.9529 | 0.9525/0.9525 | 0.9635/0.9635 |
+| | PSNR dB med/min | inf/inf | inf/inf | 33.1/33.1 | 32.0/32.0 | 32.1/32.1 | 32.2/32.2 |
+| particles | SSIM med/min | 0.9966/0.9927 | 0.9930/0.9884 | 0.8650/0.6912 | 0.7822/0.6968 | 0.7809/0.6979 | 0.6717/0.4405 |
+| | PSNR dB med/min | 53.8/48.7 | 49.6/46.6 | 31.1/28.5 | 29.6/29.1 | 29.6/29.2 | 27.3/26.3 |
+| weapon | SSIM med/min | 1.0000/0.9997 | 1.0000/0.9996 | 0.9727/0.9610 | 0.9468/0.9118 | 0.9468/0.9119 | 0.9108/0.7000 |
+| | PSNR dB med/min | inf/inf | inf/inf | 35.1/31.5 | 33.8/28.0 | 33.7/28.0 | 30.9/22.6 |
+| whole frame | framediff score med/max | 0.00106/0.00422 | 0.00295/0.00547 | 0.00451/0.00650 | 0.00685/0.01017 | 0.00693/0.01029 | 0.00691/0.00852 |
+| whole frame | framediff bad med/max | 0.00242/0.01987 | 0.01312/0.08066 | 0.02438/0.04186 | 0.05773/0.13312 | 0.05865/0.13323 | 0.05397/0.09458 |
+
+**demo:turn (8 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9850/0.9650 | 0.9798/0.9549 | 0.9722/0.9357 | 0.9501/0.8810 | 0.9495/0.8796 | 0.9596/0.8907 |
+| | PSNR dB med/min | 47.4/42.1 | 45.5/40.8 | 41.5/36.9 | 39.0/34.0 | 38.9/33.9 | 39.3/32.6 |
+| textured | SSIM med/min | 0.9850/0.9650 | 0.9798/0.9548 | 0.9726/0.9357 | 0.9506/0.8810 | 0.9500/0.8796 | 0.9602/0.8909 |
+| | PSNR dB med/min | 47.4/42.1 | 45.5/40.8 | 41.5/37.0 | 39.0/34.1 | 38.9/34.0 | 39.3/32.6 |
+| silhouettes | SSIM med/min | 0.9954/0.9802 | 0.9904/0.9552 | 0.9108/0.8088 | 0.8395/0.7265 | 0.8384/0.7256 | 0.8679/0.7589 |
+| | PSNR dB med/min | 48.8/42.1 | 44.7/36.8 | 30.0/25.1 | 28.8/24.5 | 28.7/24.5 | 28.8/24.1 |
+| sky | SSIM med/min | 0.9994/0.9994 | 0.9991/0.9991 | 0.9537/0.9537 | 0.9430/0.9430 | 0.9437/0.9437 | 0.9207/0.9207 |
+| | PSNR dB med/min | inf/inf | inf/inf | 31.1/31.1 | 30.7/30.7 | 30.6/30.6 | 28.8/28.8 |
+| particles | SSIM med/min | 0.9950/0.9917 | 0.9928/0.9885 | 0.9462/0.9403 | 0.8950/0.8671 | 0.8945/0.8663 | 0.8353/0.7979 |
+| | PSNR dB med/min | 50.9/46.7 | 48.9/44.9 | 33.2/29.8 | 31.0/27.4 | 30.9/27.4 | 27.6/22.9 |
+| weapon | SSIM med/min | 0.9999/0.9995 | 0.9998/0.9993 | 0.9764/0.9668 | 0.9533/0.9302 | 0.9533/0.9303 | 0.9188/0.7491 |
+| | PSNR dB med/min | inf/inf | inf/inf | 38.4/33.2 | 36.3/30.5 | 36.3/30.5 | 34.4/26.5 |
+| whole frame | framediff score med/max | 0.00185/0.00373 | 0.00233/0.00432 | 0.00388/0.00700 | 0.00533/0.01050 | 0.00539/0.01062 | 0.00542/0.01192 |
+| whole frame | framediff bad med/max | 0.00328/0.03245 | 0.00605/0.04297 | 0.01860/0.07024 | 0.03683/0.13261 | 0.03787/0.13558 | 0.03230/0.15653 |
+
+**demo:flash (8 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9968/0.9867 | 0.9900/0.9762 | 0.9731/0.9619 | 0.9417/0.9166 | 0.9416/0.9152 | 0.9395/0.9145 |
+| | PSNR dB med/min | 53.2/45.3 | 48.0/42.9 | 39.6/38.2 | 36.5/35.0 | 36.5/34.9 | 32.6/31.4 |
+| textured | SSIM med/min | 0.9968/0.9866 | 0.9900/0.9761 | 0.9737/0.9595 | 0.9427/0.9108 | 0.9427/0.9093 | 0.9403/0.9150 |
+| | PSNR dB med/min | 53.2/45.3 | 48.0/42.9 | 40.0/38.1 | 36.9/34.8 | 36.9/34.7 | 32.6/31.1 |
+| silhouettes | SSIM med/min | 0.9982/0.9910 | 0.9920/0.9799 | 0.8772/0.8175 | 0.7929/0.7186 | 0.7913/0.7197 | 0.7983/0.7155 |
+| | PSNR dB med/min | 53.0/44.9 | 45.3/38.5 | 28.6/24.8 | 26.5/23.1 | 26.4/23.1 | 26.6/23.5 |
+| sky | SSIM med/min | 0.9999/0.9999 | 0.9998/0.9998 | 0.9945/0.9945 | 0.9919/0.9919 | 0.9919/0.9919 | 0.9934/0.9934 |
+| | PSNR dB med/min | inf/inf | inf/inf | 52.1/52.1 | 49.7/49.7 | 49.6/49.6 | 49.4/49.4 |
+| particles | SSIM med/min | 0.9980/0.9897 | 0.9955/0.9770 | 0.8548/0.7431 | 0.7722/0.6046 | 0.7706/0.6072 | 0.6209/0.2819 |
+| | PSNR dB med/min | 53.7/46.8 | 50.2/43.7 | 31.4/25.5 | 29.7/24.6 | 29.7/24.6 | 27.4/21.2 |
+| weapon | SSIM med/min | 1.0000/1.0000 | 1.0000/0.9999 | 0.9642/0.9577 | 0.9194/0.9022 | 0.9193/0.9021 | 0.7317/0.6722 |
+| | PSNR dB med/min | inf/inf | inf/inf | 32.0/30.4 | 28.6/27.9 | 28.6/27.9 | 22.8/22.3 |
+| whole frame | framediff score med/max | 0.00069/0.00164 | 0.00152/0.00254 | 0.00417/0.00529 | 0.00656/0.00857 | 0.00658/0.00878 | 0.00827/0.01319 |
+| whole frame | framediff bad med/max | 0.00069/0.01185 | 0.00318/0.02159 | 0.02146/0.04090 | 0.05460/0.09550 | 0.05501/0.10018 | 0.07889/0.20344 |
+
+**water:still (1 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9988/0.9988 | 0.9815/0.9815 | 0.9922/0.9922 | 0.9756/0.9756 | 0.9734/0.9734 | 0.9687/0.9687 |
+| | PSNR dB med/min | 59.1/59.1 | 46.9/46.9 | 46.6/46.6 | 43.2/43.2 | 42.8/42.8 | 40.3/40.3 |
+| textured | SSIM med/min | 0.9988/0.9988 | 0.9815/0.9815 | 0.9922/0.9922 | 0.9756/0.9756 | 0.9734/0.9734 | 0.9687/0.9687 |
+| | PSNR dB med/min | 59.1/59.1 | 46.9/46.9 | 46.6/46.6 | 43.2/43.2 | 42.8/42.8 | 40.3/40.3 |
+| silhouettes | SSIM med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| | PSNR dB med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| weapon | SSIM med/min | 1.0000/1.0000 | 0.9999/0.9999 | 0.9755/0.9755 | 0.9588/0.9588 | 0.9590/0.9590 | 0.8818/0.8818 |
+| | PSNR dB med/min | inf/inf | inf/inf | 37.2/37.2 | 35.5/35.5 | 35.6/35.6 | 31.3/31.3 |
+| whole frame | framediff score med/max | 0.00028/0.00028 | 0.00221/0.00221 | 0.00146/0.00146 | 0.00333/0.00333 | 0.00357/0.00357 | 0.00679/0.00679 |
+| whole frame | framediff bad med/max | 0.00000/0.00000 | 0.00758/0.00758 | 0.00396/0.00396 | 0.01259/0.01259 | 0.01332/0.01332 | 0.08163/0.08163 |
+
+**water:moving (8 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9983/0.9887 | 0.9963/0.9819 | 0.9944/0.9847 | 0.9898/0.9758 | 0.9895/0.9721 | 0.9825/0.9661 |
+| | PSNR dB med/min | 57.8/49.4 | 54.3/46.9 | 50.0/46.0 | 47.7/42.9 | 47.5/42.3 | 44.6/39.8 |
+| textured | SSIM med/min | 0.9983/0.9887 | 0.9963/0.9819 | 0.9944/0.9847 | 0.9898/0.9758 | 0.9895/0.9721 | 0.9825/0.9661 |
+| | PSNR dB med/min | 57.8/49.4 | 54.3/46.9 | 50.0/46.0 | 47.7/42.9 | 47.5/42.3 | 44.6/39.8 |
+| silhouettes | SSIM med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| | PSNR dB med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| weapon | SSIM med/min | 1.0000/1.0000 | 1.0000/0.9998 | 0.9835/0.9784 | 0.9686/0.9445 | 0.9686/0.9438 | 0.9278/0.8511 |
+| | PSNR dB med/min | inf/inf | inf/inf | 41.3/37.6 | 39.4/34.1 | 39.4/34.0 | 36.3/30.0 |
+| whole frame | framediff score med/max | 0.00038/0.00171 | 0.00070/0.00217 | 0.00111/0.00230 | 0.00190/0.00330 | 0.00197/0.00356 | 0.00385/0.00781 |
+| whole frame | framediff bad med/max | 0.00002/0.00303 | 0.00029/0.00752 | 0.00199/0.00706 | 0.00380/0.01292 | 0.00383/0.01439 | 0.02560/0.11713 |
+
+**water:lightstyle (7 frames)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9982/0.9980 | 0.9966/0.9816 | 0.9943/0.9907 | 0.9896/0.9756 | 0.9893/0.9733 | 0.9822/0.9685 |
+| | PSNR dB med/min | 57.6/57.2 | 54.6/46.9 | 50.3/46.4 | 47.7/43.4 | 47.6/42.9 | 44.4/40.3 |
+| textured | SSIM med/min | 0.9982/0.9980 | 0.9966/0.9816 | 0.9943/0.9907 | 0.9896/0.9756 | 0.9893/0.9733 | 0.9822/0.9685 |
+| | PSNR dB med/min | 57.6/57.2 | 54.6/46.9 | 50.3/46.4 | 47.7/43.4 | 47.6/42.9 | 44.4/40.3 |
+| silhouettes | SSIM med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| | PSNR dB med/min | -/- | -/- | -/- | -/- | -/- | -/- |
+| weapon | SSIM med/min | 1.0000/1.0000 | 1.0000/0.9999 | 0.9822/0.9763 | 0.9654/0.9565 | 0.9654/0.9563 | 0.9195/0.8812 |
+| | PSNR dB med/min | inf/inf | inf/inf | 41.4/37.6 | 39.4/35.7 | 39.4/35.7 | 35.9/31.6 |
+| whole frame | framediff score med/max | 0.00038/0.00041 | 0.00068/0.00221 | 0.00116/0.00174 | 0.00194/0.00333 | 0.00200/0.00356 | 0.00393/0.00689 |
+| whole frame | framediff bad med/max | 0.00001/0.00010 | 0.00022/0.00767 | 0.00186/0.00470 | 0.00386/0.01354 | 0.00393/0.01454 | 0.02572/0.08243 |
+
+**Rate 120, demo:moving (the only case that differs: the frame is 99, not 98)**
+
+| Region | metric | C | E | A | A at 0.5 | H | B |
+|---|---|---|---|---|---|---|---|
+| all | SSIM med/min | 0.9935/0.9564 | 0.9751/0.9172 | 0.9713/0.9344 | 0.9354/0.8656 | 0.9345/0.8713 | 0.9418/0.9139 |
+| | PSNR dB med/min | 50.0/41.5 | 44.2/37.2 | 40.0/38.6 | 36.4/35.3 | 36.3/35.4 | 37.4/32.1 |
+| textured | SSIM med/min | 0.9935/0.9562 | 0.9751/0.9169 | 0.9720/0.9346 | 0.9364/0.8656 | 0.9355/0.8713 | 0.9421/0.9143 |
+| | PSNR dB med/min | 50.1/41.5 | 44.2/37.2 | 40.4/39.1 | 36.7/35.4 | 36.7/35.5 | 37.6/32.2 |
+| silhouettes | SSIM med/min | 0.9929/0.9822 | 0.9781/0.9574 | 0.9029/0.8387 | 0.8032/0.7319 | 0.8010/0.7291 | 0.8492/0.7639 |
+| | PSNR dB med/min | 45.0/41.3 | 39.9/36.7 | 29.0/25.9 | 26.6/24.1 | 26.6/24.1 | 27.2/24.6 |
+| sky | SSIM med/min | 1.0000/1.0000 | 0.9985/0.9985 | 0.9670/0.9670 | 0.9529/0.9529 | 0.9525/0.9525 | 0.9635/0.9635 |
+| | PSNR dB med/min | inf/inf | inf/inf | 33.1/33.1 | 32.0/32.0 | 32.1/32.1 | 32.2/32.2 |
+| particles | SSIM med/min | 0.9956/0.9894 | 0.9919/0.9811 | 0.8650/0.6912 | 0.7822/0.6968 | 0.7809/0.6979 | 0.6717/0.4405 |
+| | PSNR dB med/min | 52.4/48.7 | 48.1/46.4 | 31.1/28.5 | 29.6/29.1 | 29.6/29.2 | 27.3/26.3 |
+| weapon | SSIM med/min | 1.0000/0.9997 | 1.0000/0.9996 | 0.9764/0.9610 | 0.9486/0.9118 | 0.9484/0.9119 | 0.9108/0.7000 |
+| | PSNR dB med/min | inf/inf | inf/inf | 37.1/31.5 | 34.1/28.0 | 34.1/28.0 | 30.9/22.6 |
+| whole frame | framediff score med/max | 0.00101/0.00422 | 0.00295/0.00547 | 0.00418/0.00650 | 0.00666/0.01017 | 0.00674/0.01029 | 0.00691/0.00852 |
+| whole frame | framediff bad med/max | 0.00187/0.01987 | 0.01312/0.08066 | 0.02139/0.04186 | 0.05342/0.13312 | 0.05408/0.13323 | 0.05960/0.09458 |
+
+**The proposed floor.** As `docs/runbook/TASK110.md` defines it: per region, the 5th percentile (nearest rank) of the SSIM of C's
+frames against the reference, less 0.01. The pool is C's 41 frames at 60 Hz of both sets (a region with no pixel in a
+frame has no SSIM there). Its "worst-region SSIM" is read as each region's own SSIM.
+
+| Region | C frames | 5th percentile of C SSIM | Floor (less 0.01) |
+|---|---|---|---|
+| all | 41 | 0.9650 | 0.9550 |
+| textured | 41 | 0.9650 | 0.9550 |
+| silhouettes | 25 | 0.9822 | 0.9722 |
+| water | 0 | - | - |
+| sky | 3 | 0.9994 | 0.9894 |
+| particles | 15 | 0.9897 | 0.9797 |
+| weapon | 40 | 0.9997 | 0.9897 |
+
+The owner may change the floor on INFORM12; the tables above hold the numbers to judge another statistic by. C itself
+has no frame below its floor in any region, nearly by construction (the 5th percentile less 0.01).
+
+**Which options fall below it.** Frames below the floor and cases whose median SSIM is below it, at 60 Hz, over both
+sets (at 120 Hz the counts are the same but for E's silhouettes, 3 of 25 frames):
+
+| Option | textured | silhouettes | water | sky | particles | weapon |
+|---|---|---|---|---|---|---|
+| C | 0/41 frames, 0/7 cases | 0/25 frames, 0/4 cases | no floor | 0/3 frames, 0/3 cases | 0/15 frames, 0/4 cases | 0/40 frames, 0/7 cases |
+| E | 4/41 frames, 0/7 cases | 2/25 frames, 0/4 cases | no floor | 0/3 frames, 0/3 cases | 1/15 frames, 0/4 cases | 0/40 frames, 0/7 cases |
+| A | 5/41 frames, 0/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
+| A at 0.5 | 17/41 frames, 4/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
+| H | 18/41 frames, 4/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 39/40 frames, 7/7 cases |
+| B | 16/41 frames, 2/7 cases | 25/25 frames, 4/4 cases | no floor | 2/3 frames, 2/3 cases | 15/15 frames, 4/4 cases | 40/40 frames, 7/7 cases |
+
+- **E** stays above the floor in the median of every case in every region (0 cases in each), with 4 of 41 textured
+  frames, 2 of 25 silhouette frames and 1 of 15 particle frames below it, all in `demo`.
+- **A** is below the floor in the median of silhouettes (4 of 4 cases), particles (4 of 4), the weapon (7 of 7) and
+  the sky (2 of 3), and above it in textured surfaces in the median of every case (5 of 41 frames below).
+- **A at 0.5 and H** are below it in the same regions and also in textured surfaces (4 of 7 cases, 17 and 18 of 41
+  frames). They differ little from each other (textured median 0.9364 and 0.9355 in the moving case): the effect
+  scale at 1/2 costs little next to the internal size.
+- **B** is below it in the same regions and in textured surfaces in 2 of 7 cases (16 of 41 frames). It is the worst
+  option in particles (0.5308 on the still frame, 0.4405 the minimum of the moving case) and in the weapon (0.8962 on
+  the still frame, 0.7000 the minimum of the moving case); its whole-frame SSIM is above A at 0.5 and H.
+- No scaler option (A, A at 0.5, H, B) is above the floor in silhouettes, particles or the weapon in any case, so the
+  policy's item 2 (an option below the floor in any region of any case is not a default there) applies to each of them
+  on this data. This is image quality alone, at one size (640 x 480) and one scene; the cost side is RT10's.
+
 ### The water reflections' measured cost (RT6: TASK58, TASK158, TASK162)
 
 Measured, `r_rt_water_hits 1` costs more than `0` and does not meet the reflections' share. At
