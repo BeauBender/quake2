@@ -32,14 +32,28 @@
 #     harness check; a Markdown file at the top runs none; a change under
 #     src/client/refresh/metal/ runs the harness checks whose globs match
 #     it; names with blanks, a newline, a leading "-" or glob characters
-#     are each one path; letter case does not hide a path.
+#     are each one path; letter case does not hide a path. The docs-only
+#     rule (TASK248), on a map with a known docs set: a docs-only list
+#     makes group docs print docs-only and fast and ios print only the
+#     checks whose reads globs match a path (fast also a check the map does
+#     not name); a path outside the set, a name with a newline, no list, an
+#     empty list, one not ended by a NUL, a fixed path or scripts/test.sh
+#     (even when the map calls it docs) and a path of an all glob print
+#     every and run every fast and ios check; a reads line for a harness
+#     check is refused. On the real map, each doc a check reads (the cvar
+#     and command docs that check-cvar-docs compares with the source among
+#     them) runs that check, and no docs-only change runs check-ref-metal.
 # (d) scripts/ci-checks.sh --select, in a scratch git repository with a
 #     merge commit as a pull request checkout is: the harness group reads
 #     HEAD^1..HEAD, a push or a HEAD that is not a merge commit runs every
 #     harness check, and a selector that fails or prints a name it was not
 #     given runs every check of tests/ci-checks.txt. Then two runs through
 #     scripts/gate-checks.sh on stub checks (a push, and the pull request)
-#     pass, with the long checks named first.
+#     pass, with the long checks named first. A docs-only pull request runs
+#     in fast the checks the selector chooses for its paths, in ios none
+#     (and that job passes), in harness the checks of its globs; a push runs
+#     every fast check; a selector that prints nothing, or fails for ios,
+#     runs every check of the list.
 # (e) scripts/test.sh (TASK227), in scratch repositories with a stub
 #     scheduler: a change under src/ alone, a staged, an unstaged and an
 #     untracked change each with a committed src/ change, and untracked
@@ -54,7 +68,13 @@
 #     GATE_ALL=1, no origin/main, no merge base, a git error, a change for
 #     which the selector chooses no harness check, a selector that fails or
 #     prints a name it was not given, a name twice or none, and an empty or
-#     missing map run every check, on one line that says why.
+#     missing map run every check, on one line that says why, and both
+#     makes. A docs-only change (a committed and an untracked doc) runs the
+#     checks the selector chooses for fast, ios and harness and those the
+#     map does not name, runs no make, and says so on one line that names
+#     each check left out; with GATE_ALL=1 or a source path beside it, or a
+#     selector that fails or prints a stranger, garbage or no check for it,
+#     every check and both makes run.
 # Then each mutant below must be refused by (a) to (e).
 #
 # Needs bash, awk, git and ruby (its yaml).
@@ -960,6 +980,9 @@ gt_cases() {
 		{
 			printf '#!/bin/bash\n'
 			[ "$s" = fails-map ] || printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n'
+			# (the docs group is the real one's, so each stub reaches the
+			# harness choice it is about: TASK248)
+			[ "$s" = fails-map ] || printf '[ "$2" != docs ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n'
 			case $s in
 				fails*) printf 'exit 2\n' ;;
 				stranger) printf 'echo check-nope.sh\n' ;;
@@ -1079,6 +1102,23 @@ mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
 refused fail-fast static "fail-fast is not false"
+# the docs-only rule (TASK248): any doubt must run everything
+mut "$SEL" '		if [ "$hit" != 1 ]; then' '		if false; then'
+refused docs-any-doubt sel "case docs-mixed"
+mut "$SEL" '			tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | scripts/ci-checks.sh | scripts/ci-select.sh | scripts/test.sh | .github/*)' '			__none__)'
+refused docs-fixed sel "case docs-fixed:tests/ci-map.txt"
+mut "$SEL" '				all)' '				__all__)'
+refused docs-all-glob sel "case docs-fixed:scripts/gate-checks.sh"
+mut "$SEL" '	if [ "$dnp" -eq 0 ]; then' '	if false; then'
+refused docs-empty sel "case docs-empty"
+mut "$SEL" '	if [ -n "$p" ]; then # a docs pass'"'"'s last path with no NUL' '	if false; then'
+refused docs-unterminated sel "case docs-unterminated"
+mut scripts/ci-checks.sh '	if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then' '	if [ "$group" = harness ] && [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then'
+refused docs-pr-harness-only e2e "case docs-pr:fast"
+mut scripts/ci-checks.sh '		[ $# -gt 0 ] || [ "$group" = harness ] || [ -n "$docsonly" ] || ok=0' '		[ $# -gt 0 ] || [ "$group" != fast ] || ok=0'
+refused docs-pr-ios-empty e2e "case docs-pr:sel-none-ios"
+mut scripts/ci-checks.sh '		[ "$(cat "$tmp/docs")" = docs-only ]; then' '		:; then'
+refused docs-pr-word-trusted e2e "case docs-pr:sel-none-ios"
 
 # scripts/test.sh (e): tmut <name> <case> <old line> <new line>: the gate
 # with that one line swapped must fail the case
@@ -1116,6 +1156,11 @@ if command -v git > /dev/null 2>&1; then
 	tmut env-globignore-kept env-globignore 'unset GLOBIGNORE' ':'
 	tmut serial-unfiltered serial-filtered 'gate_serial=$gate_keep' ':'
 	tmut allexport-kept allexport '	set +a' '	:'
+	# the docs-only gate (TASK248)
+	tmut docs-stranger-trusted dsel-fast-stranger '		! gate_fsel=$(gate_list "$gate_tmp/fast" "$gate_names") ||' '		! gate_fsel=$(cat "$gate_tmp/fast") ||'
+	tmut docs-none-trusted dsel-fast-none '		gate_why="the selector chose no check for a docs-only change"' '		:'
+	tmut docs-harness-dropped docs-only '		case " $gate_fsel $gate_isel $gate_hsel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac' '		case " $gate_fsel $gate_isel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac'
+	tmut make-always-skipped docs-mixed 'if [ -n "$gate_docsonly" ]; then' 'if true; then'
 fi
 
 if [ "$fail" -ne 0 ]; then

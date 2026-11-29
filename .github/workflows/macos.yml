@@ -103,6 +103,9 @@ jobs:
     #   ios      tests/check-ios.sh: the client, game and ref_metal objects
     #            for the iOS simulator and the device, no SDL, no game data,
     #            no signing, no simulator booted.
+    # A pull request whose every path is in the docs set of the map
+    # (TASK248) runs in fast and ios only the checks that read a changed
+    # doc, as scripts/test.sh does; ios may then run none and pass.
     # tests/check-ci-map.sh holds the matrix, the map and the selector.
     strategy:
       matrix:

@@ -19,13 +19,16 @@
 # The invariants job is a matrix of three (TASK211): CI_CHECKS_GROUP is
 # fast, harness or ios, and the job runs the checks of tests/ci-checks.txt
 # that scripts/ci-select.sh chooses for that group from tests/ci-map.txt.
-# For harness on a pull request (GITHUB_EVENT_NAME pull_request), it passes
+# On a pull request (GITHUB_EVENT_NAME pull_request), it passes every group
 # the paths the change touches, HEAD^1..HEAD of the merge commit the
 # checkout is, NUL-delimited; any other event, a HEAD that is not a merge
-# commit or a git that fails passes "every path", so every harness check
-# runs. Fails closed: a selector that fails, or prints a name it was not
-# given or none for fast or ios, makes the job run every check of the list.
-# Only the harness group may run none, and then the job passes. Unset, every
+# commit or a git that fails passes "every path", so every check of the
+# group runs. fast and ios are narrowed only for a docs-only change
+# (TASK248): the selector's docs group prints docs-only. Fails closed: a
+# selector that fails, or prints a name it was not given or none for fast
+# or ios, makes the job run every check of the list. Only the harness group
+# may run none, and fast or ios when the selector printed docs-only for the
+# change; then the job passes. Unset, every
 # check runs, as before. --select prints the names the group would run and
 # runs nothing, for tests/check-ci-map.sh.
 #
@@ -91,15 +94,23 @@ if [ -n "$group" ]; then
 	cands=" $* "
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-checks.XXXXXX")
 	changed=-
-	if [ "$group" = harness ] && [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
+	if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
 		# the checkout of a pull request is the merge of its head into its
 		# base: HEAD^1 is the base, and the change is HEAD^1..HEAD
 		if git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null 2>&1 &&
 			git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD > "$tmp/changed" 2> /dev/null; then
 			changed=$tmp/changed
 		else
-			echo "$me: harness: the change cannot be read (HEAD is not a merge commit, or git failed); every harness check runs" >&2
+			echo "$me: $group: the change cannot be read (HEAD is not a merge commit, or git failed); every check of the group runs" >&2
 		fi
+	fi
+	# a docs-only change (TASK248): the selector says so in one word, and
+	# only then may fast or ios choose no check
+	docsonly=
+	if [ "$group" != harness ] && [ "$changed" != - ] &&
+		bash scripts/ci-select.sh tests/ci-map.txt docs "$changed" "$@" > "$tmp/docs" &&
+		[ "$(cat "$tmp/docs")" = docs-only ]; then
+		docsonly=1
 	fi
 	ok=1
 	if bash scripts/ci-select.sh tests/ci-map.txt "$group" "$changed" "$@" > "$tmp/sel"; then
@@ -110,8 +121,8 @@ if [ -n "$group" ]; then
 			set -- "$@" "tests/$n"
 		done < "$tmp/sel"
 		# only the harness group may be empty (no harness check reads a
-		# path the change touches)
-		[ $# -gt 0 ] || [ "$group" = harness ] || ok=0
+		# path the change touches), and fast or ios on a docs-only change
+		[ $# -gt 0 ] || [ "$group" = harness ] || [ -n "$docsonly" ] || ok=0
 	else
 		ok=0
 	fi
@@ -129,7 +140,7 @@ if [ -n "$select" ]; then
 	exit 0
 fi
 if [ $# -eq 0 ]; then
-	echo "$me: harness: no harness check reads a path this change touches"
+	echo "$me: $group: no check of this group reads a path this change touches"
 	exit 0
 fi
 # The long checks start first, longest first by run 45683223193, so a group

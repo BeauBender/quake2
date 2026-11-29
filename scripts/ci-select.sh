@@ -33,8 +33,9 @@
 # A docs-only change (TASK248) narrows fast and ios too. A change is
 # docs-only when the list holds a path, is ended by a NUL, and every path
 # in it matches a "docs" glob, is none of the fixed paths above (the map,
-# the two lists, scripts/ci-checks.sh, this script, .github/) and matches
-# no "all" glob; with <changed> - it is not. Any doubt is not docs-only.
+# the two lists, scripts/ci-checks.sh, this script, .github/) nor
+# scripts/test.sh, and matches no "all" glob; with <changed> - it is not.
+# Any doubt is not docs-only.
 # For a docs-only change, fast and ios run only the checks named by a
 # "reads" line whose glob matches a changed path (the checks that read a
 # doc), and fast also every candidate the map does not name at all (a
@@ -201,8 +202,8 @@ docs_pass() {
 	while IFS= read -r -d '' p; do
 		dnp=$((dnp + 1))
 		case $p in
-			tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)
-				dwhy="path $dnp changes the selector, its lists or .github/"
+			tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | scripts/ci-checks.sh | scripts/ci-select.sh | scripts/test.sh | .github/*)
+				dwhy="path $dnp changes the selector, its lists, scripts/test.sh or .github/"
 				return
 				;;
 		esac
@@ -229,7 +230,7 @@ docs_pass() {
 		fi
 		p=""
 	done < "$changed"
-	if [ -n "$p" ]; then
+	if [ -n "$p" ]; then # a docs pass's last path with no NUL
 		dwhy="the list of changed paths is not ended by a NUL"
 		return
 	fi

@@ -207,6 +207,17 @@ gate_first="check-metalfx-report.sh check-gate-parallel.sh check-pins.sh check-b
 # (its line stays as it is) and from gate_first, since the scheduler
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
+#
+# A docs-only change (TASK248, docs/runbook/TASK248.md) narrows further:
+# when the selector's docs group prints docs-only (every changed path is in
+# the docs set of the map), the gate runs only the checks the selector
+# chooses for the fast, ios and harness groups, as CI's three jobs choose
+# them, plus every check the map does not name, and skips the builds and
+# make test. Every check and both builds run, with one line that says why,
+# when the selector fails on docs, fast or ios, prints anything but
+# docs-only or every for docs, prints a name it was not given, or chooses
+# no check at all for a docs-only change; GATE_ALL=1 and the cases above
+# still run everything.
 gate_why=
 gate_skip=
 gate_tmp=
@@ -214,6 +225,10 @@ gate_hall=
 gate_hsel=
 gate_names=
 gate_odd=
+gate_docs=
+gate_fsel=
+gate_isel=
+gate_docsonly=
 for gate_t in tests/check-*.sh; do
 	case ${gate_t#tests/} in *[!A-Za-z0-9._-]*) gate_odd=1 ;; esac
 	if [ -f "$gate_t" ]; then
@@ -269,13 +284,34 @@ elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null; then
 elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
 	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
 	gate_why="the selector failed on the changed paths, or printed a name it was not given"
+elif ! bash scripts/ci-select.sh tests/ci-map.txt docs "$gate_tmp/changed" $gate_names > "$gate_tmp/docs" 2> /dev/null ||
+	! gate_docs=$(cat "$gate_tmp/docs") || { [ "$gate_docs" != docs-only ] && [ "$gate_docs" != every ]; }; then
+	gate_why="the selector failed on the docs set, or printed neither docs-only nor every"
+elif [ "$gate_docs" = docs-only ]; then
+	if ! bash scripts/ci-select.sh tests/ci-map.txt fast "$gate_tmp/changed" $gate_names > "$gate_tmp/fast" 2> /dev/null ||
+		! gate_fsel=$(gate_list "$gate_tmp/fast" "$gate_names") ||
+		! bash scripts/ci-select.sh tests/ci-map.txt ios "$gate_tmp/changed" $gate_names > "$gate_tmp/ios" 2> /dev/null ||
+		! gate_isel=$(gate_list "$gate_tmp/ios" "$gate_names"); then
+		gate_why="the selector failed on a docs-only change, or printed a name it was not given"
+	elif [ -z "$gate_fsel$gate_isel$gate_hsel" ]; then
+		gate_why="the selector chose no check for a docs-only change"
+	else
+		gate_docsonly=1
+	fi
 elif [ -z "$gate_hsel" ]; then
 	gate_why="the selector chose no harness check"
 fi
 if [ -n "$gate_tmp" ]; then
 	rm -rf "$gate_tmp"
 fi
-if [ -z "$gate_why" ]; then
+if [ -n "$gate_why" ]; then
+	gate_docsonly=
+elif [ -n "$gate_docsonly" ]; then
+	# a docs-only change: every check that none of the three groups chose
+	for gate_t in $gate_names; do
+		case " $gate_fsel $gate_isel $gate_hsel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac
+	done
+else
 	for gate_t in $gate_hall; do
 		case " $gate_hsel " in *" $gate_t "*) ;; *) gate_skip="$gate_skip${gate_skip:+ }$gate_t" ;; esac
 	done
@@ -294,6 +330,7 @@ if [ -n "$gate_skip" ]; then
 	if [ -n "$gate_why" ]; then
 		unset GLOBIGNORE
 		gate_skip=
+		gate_docsonly=
 	fi
 fi
 # gate_serial and gate_first keep only the checks that run: the scheduler
@@ -310,6 +347,8 @@ done
 gate_first=$gate_keep
 if [ -n "$gate_why" ]; then
 	echo "test.sh: every check runs: $gate_why" >&2
+elif [ -n "$gate_docsonly" ]; then
+	echo "test.sh: a docs-only change: every path changed since the merge base with origin/main is in the docs set of tests/ci-map.txt, so only the checks that read a changed path run, as CI chooses them, and the builds and make test are skipped (GATE_ALL=1 runs everything): left out: $gate_skip" >&2
 elif [ -n "$gate_skip" ]; then
 	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
 else
@@ -366,6 +405,10 @@ set +m
 wait "$gate_sched"
 trap - HUP INT TERM
 
+if [ -n "$gate_docsonly" ]; then
+	echo "test.sh: the docs-only gate passed in $(($(date +%s) - gate_t0)) s (no build, no make test)"
+	exit 0
+fi
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" UPDATE_PINS= TEST_ARGS= test
 echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s"
