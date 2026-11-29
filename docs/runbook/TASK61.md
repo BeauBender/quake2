@@ -74,7 +74,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   one's. A frame whose scene cannot be bound in the resolve draws the stock resolve, as a compute
   trace that cannot bind it does.
 
-### Slice 2: the AO in the resolve (this change)
+### Slice 2: the AO in the resolve (reviewed; slice 3 builds on it)
 
 - **What.** The AO's queries in the same resolve fragment at `r_rt_ao_scale` 1 (divisor 1), alone or
   with the shadows' (one resolve draws), the lightmap x AO product made in the fragment in place of
@@ -150,18 +150,59 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
     with the AO's `rs_traced` set. Both are rare, no reachable path was found for the second, and a
     fallback to the AO's own resolve is left to slice 4's review of the failure paths.
 
-### Slice 3: option E, a fragment pass at each effect's size
+### Slice 3: option E, a fragment pass at each effect's size (this change)
 
 - **What.** Below scale 1 the resolve runs at the output size, so its pixels would be option C's
   cost; the queries go to a fragment pass of their own at the traced size (a full-screen triangle over
-  a target of `mtl_rtup_size`), writing the packed words the `_lo` kernels write (RG32Uint colour
-  attachment, or a texture written from the fragment), and the existing upsample (`rm_rts_up`, the
-  AO's) builds the render-size outputs unchanged. The rule's scale condition becomes "the render
-  stage's pass at the effect size".
-- **Files.** `rm_rtshadow_rs.metal`, `rmb_rtshadow.m`, the AO's counterparts, `rm_rtgate.c`, the tests.
+  a target of `mtl_rtup_size`), writing what the `_lo` kernels write, and the existing upsample
+  (`rm_rts_up`, `rm_rtao_upsample`) builds the render-size outputs unchanged, which the stock resolves
+  read as on the compute path.
+- **The rule.** Below scale 1 the render stage is the stage's own pass at the effect size, not a
+  refusal: `rm_rtg_stage` refuses for the scale only a divisor outside 1 to `MTL_RTAO_DIV_MAX` (3),
+  which `mtl_rtup_div` and `rm_rtao_div` never return. `rm_rtg_stage_ao` keeps its sun and shadows
+  conditions at divisor 1 alone: below it the AO's light texture is written by its upsample before the
+  sun adds to it or the shadows' compute resolve reads it, as on the compute path. Its denoiser, RT7 and
+  `r_rt_ao_show` keep the compute path at every divisor, as RT7 and `r_rt_shadows_show` do for the
+  shadows (slice 4 decides RT7). The shadows' resolve below scale 1 is the compute path's
+  (`rm_fragment_resolve_rts`, which reads the AO's light texture), so the AO's View now passes the
+  rule "the shadows' compute resolve" unless the shadows are in the lighting resolve
+  (`rm_rtg_stage_in_resolve`: the render stage at divisor 1, from `RM_RTS_Stage` and the new
+  `RM_RTS_StageDiv`), and joins only such a resolve. The render line says where the queries ran
+  (`... the queries in a fragment pass at the effect size` above divisor 1) and is said again when the
+  render line's divisor goes above 1 or back (`rm_rtg_stage_key`, whose default key is the same at
+  every divisor, so `r_rt_stage 0` still says nothing at start-up with `r_rt_ao_scale` at its default
+  0.5). Host cases first (red: 25 of 4122 checks failed on the scaffolding, 8c1d22e1), then green;
+  ten more mutants of the rule (scaleold, scalezero, sundiv, rtsdiv, passwhy, passline, inresdiv,
+  inresstage, keydrop, keydiv), 27 in all, each refused on its own line.
+- **The passes.** `rm_fragment_rts_lo_rs` (`rm_rtshadow_rs.metal`) returns the packed words
+  `rm_rts_trace_lo` writes into an RG32Uint colour attachment over `t_out_lo`;
+  `rm_fragment_rtao_lo_rs` (`rm_rtao_rs.metal`) returns the 8-bit AO `rm_rtao_trace_lo` writes into an
+  R8Unorm one over `t_ao_lo`. Both textures gain render-target usage, which changes no value the compute
+  path writes or reads. The back ends (`rmb_rts_trace_rs_lo`, `rmb_rtao_trace_rs_lo`) end the raster as
+  the compute path does, draw the pass, then bind and dispatch the stock upsample as the compute path
+  does. Each `set_stage` answers render below scale 1 only with its pass's pipeline made
+  (`rmb_rts_rs_lo_ready`, `rmb_rtao_rs_lo_ready`, latched, said once on stderr) and
+  `RM_RTG_STAGE_READY_PASS` otherwise, whose line reason is its own
+  (`the render-stage pass at the effect size could not be made; the reason is on stderr`). The stock
+  units are untouched. `tests/check-ref-metal.sh` pins the fragments line by line to the `_lo` kernels
+  (21 pass pins: every line with a counterpart, once in its function on both sides, and each back end's
+  colour attachment's format against its texture's), each with a mutant refused by its own pin, and six
+  more wiring pins (17 in all). Slice 2's fragment mutants are now made in their function alone, since
+  the AO's pass holds two of their targets too.
+- **Open choice, and the reading taken.** As in slices 1 and 2, a view on the render stage takes no
+  counts and no GPU time: the slot's counts are zeroed for the upsample's fallbacks and not read, so
+  `r_rt_stats 2` prints no line for that effect (slice 4).
+- **Files.** `rm_rtshadow_rs.metal`, `rm_rtao_rs.metal`, `rmb_rtshadow.m`, `rmb_rtao.m`,
+  `rm_rtshadowscene.c`, `rm_rtaoscene.c`, `header/rm_rtscene.h`, `rm_rtgate.c`, `header/rm_rtgate.h`,
+  `tests/metal/rm_rtstage_test.c`, `tests/check-ref-metal.sh`, `doc/040_cvarlist.md`.
 - **Acceptance subset.** Criterion 2 under E; `rt-shadows-half` and the AO at 1/2 on both paths within
   0.005 (beyond the card's scale-1 criterion, as a check that the pass feeds the same upsample).
-- **Hold.** As slice 1's, at E.
+- **Hold.** As slice 2's, with slice 2's two scale-1 pairs kept, and three pairs at E (`r_metalfx 0`,
+  `r_rt_temporal 0`): `rt-shadows-half` (`r_rt_shadows_scale 0.5`), the AO at `r_rt_ao_scale 0.5`, and
+  both effects at 1/2; each render-stage run's engine.log holds the fragment-pass line of each effect
+  it traces and no fallback; `tests/check-ref-metal.sh`'s line holds "shadows' and AO's stage ... 27
+  mutants refused, 3 fragment term pins and 17 AO line pins with 12 mutants refused, 21 pass pins with
+  21 mutants refused, 17 wiring pins with 17 mutants refused".
 
 ### Slice 4: RT7, the counts and the default
 
@@ -237,3 +278,29 @@ earlier run of the same hold on b671e405 gave the same numbers:
   numbers as above (`worst=1e-06` for the AO, `worst=9e-06` for the AO with the shadows).
 - **The copy's compute run.** It differs from the default `rt-ao` record. That is expected: the copy
   sets `r_rt_ao_scale 1` and `r_metalfx 0`, which the default record does not.
+
+## Slice 3: results
+
+The hold ran on d57bf960 (the slice's head), on main 4fd86ffe as its base, with no timing taken:
+
+- **Builds and checks.** `make ref_metal` exit 0 with 0 build warnings; `make` exit 0.
+  `tests/check-ref-metal.sh` passed (13162 checks, 0 failed), its segment 10.15 reading "shadows' and
+  AO's stage 4138 checks, 0 failed, 27 mutants refused, 3 fragment term pins and 17 AO line pins with
+  12 mutants refused, 21 pass pins with 21 mutants refused, 17 wiring pins with 17 mutants refused";
+  `tests/check-ios.sh`, `tests/check-cvar-docs.sh`, `tests/check-runbook-index.sh` and
+  `tests/check-doc-links.sh` passed.
+- **The pins.** 37 of 37 scenarios outside RT-primary (stock 20 of 20, the RT2 and Enhanced `rt-*`
+  15 of 15, Retro 2 of 2) and 21 of 21 RT-primary records are byte-identical to main's.
+- **The stage pairs.** Five scenarios, each with the render stage taken and each within the 0.005
+  threshold against the compute dispatch, 23 frames and 0 failed in each. At scale 1: the AO, worst
+  1e-06; the AO with the shadows, worst 9e-06. At 1/2 (option E): the shadows, the AO and both,
+  each worst exactly 0. The compute runs' logs hold no render-stage line.
+- **The validation layer.** The render stage recorded again under `MTL_DEBUG_LAYER=1`: 0 validation
+  errors in all five, each compared against compute at the same numbers.
+
+Review round 2 changes only the check (a pin on each render-stage fragment's pixel mapping, with five
+half-pixel mutants refused, and a plain variable in `lo_alike`), the rule's reason text (the scale
+reason names its range from `MTL_RTAO_DIV_MAX`, with a host case) and the docs (`r_rt_stage`'s
+entry on `r_rt_stats`, this section). No frame changes, so the hold's numbers stand. The check passed
+again on the round's head, its segment 10.15 reading 4142 checks and "5 pixel-mapping pins with 5
+mutants refused".

@@ -79,12 +79,14 @@ int rm_rtg_traces(const rm_rtg_t *g);
  * stage: the queries in the lighting resolve's fragment shader, at the
  * resolve's size, in place of the compute dispatch before it. They run
  * there (RM_RTG_STAGE_RENDER, why RM_RTG_STAGE_WHY_OK) only when asked is
- * 1 or more, the gate's path is RM_RTG_RENDER, the shadows trace at the
- * render size (div, mtl_rtup_div of r_rt_shadows_scale, is 1), RT7 does
- * not accumulate the view (acc 0) and no development view is shown (show
- * 0); else in the compute dispatch (RM_RTG_STAGE_COMPUTE), the first of
- * those that fails in *why (which may be NULL), in that order. A value of
- * asked that is not finite is 0.
+ * 1 or more, the gate's path is RM_RTG_RENDER, the shadows trace at a
+ * divisor the render stage has a pass for (div, mtl_rtup_div of
+ * r_rt_shadows_scale, is 1 to MTL_RTAO_DIV_MAX: slice 3, option E, where
+ * below 1 the queries run in a fragment pass of their own at the effect
+ * size, rm_rtg_stage_in_resolve), RT7 does not accumulate the view (acc 0)
+ * and no development view is shown (show 0); else in the compute dispatch
+ * (RM_RTG_STAGE_COMPUTE), the first of those that fails in *why (which may
+ * be NULL), in that order. A value of asked that is not finite is 0.
  */
 #define RM_RTG_STAGE_COMPUTE 0
 #define RM_RTG_STAGE_RENDER  1
@@ -92,7 +94,7 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_OK       0
 #define RM_RTG_STAGE_WHY_OFF      1   /* r_rt_stage below 1 (the default) */
 #define RM_RTG_STAGE_WHY_DEVICE   2   /* the gate's path is not render-stage */
-#define RM_RTG_STAGE_WHY_SCALE    3   /* r_rt_shadows_scale below 1: the compute pass's traced size */
+#define RM_RTG_STAGE_WHY_SCALE    3   /* a divisor outside 1 to MTL_RTAO_DIV_MAX (slice 3; before it, any but 1) */
 #define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the view: its history is the compute pass's */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
 #define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
@@ -100,6 +102,7 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_DENOISE  8   /* slice 2, the AO: its denoiser runs on the compute pass's whole image */
 #define RM_RTG_STAGE_WHY_SUN      9   /* slice 2, the AO: r_rt_sun's compute pass adds to the AO's light */
 #define RM_RTG_STAGE_WHY_SHADOWS 10   /* slice 2, the AO: the shadows' compute resolve reads the AO's light */
+#define RM_RTG_STAGE_WHY_PASS    11   /* slice 3: the back end could not make the pass at the effect size */
 
 int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why);
 
@@ -112,7 +115,10 @@ int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *wh
  * light the AO makes) and the shadows' queries are not on the compute
  * path this view (rts 0: their compute resolve reads the AO's light);
  * the shadows on the render stage take the AO into their own resolve. The
- * first that fails in *why (which may be NULL), in that order.
+ * first that fails in *why (which may be NULL), in that order. Slice 3:
+ * the sun and the shadows only at divisor 1, where the AO's light is made
+ * in the resolve; below it the AO's pass at the effect size feeds the
+ * stock upsample, which writes the light texture before either reads it.
  */
 int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int *why);
 
@@ -121,11 +127,14 @@ int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int sh
  * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
  * not be made (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when
  * the render stage was not asked for); its pass is not open
- * (RM_RTG_STAGE_READY_CLOSED).
+ * (RM_RTG_STAGE_READY_CLOSED); slice 3: below scale 1, the fragment pass
+ * at the effect size could not be made (RM_RTG_STAGE_READY_PASS, said on
+ * stderr).
  */
 #define RM_RTG_STAGE_READY_NO     0
 #define RM_RTG_STAGE_READY_YES    1
 #define RM_RTG_STAGE_READY_CLOSED 2
+#define RM_RTG_STAGE_READY_PASS   3
 
 /*
  * RM_RTS_Stage's answer for a view that traces no shadows (the shadows
@@ -137,29 +146,51 @@ int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int sh
  * The stage the back end took: stage is the rule's answer and ready the
  * back end's. RM_RTG_STAGE_RENDER only when both say so; when the rule
  * asked for it and the back end did not take it, the compute dispatch
- * with *why (which may be NULL) RM_RTG_STAGE_WHY_CLOSED for a closed pass
- * and RM_RTG_STAGE_WHY_PIPE for any other answer; else stage, with *why
+ * with *why (which may be NULL) RM_RTG_STAGE_WHY_CLOSED for a closed pass,
+ * RM_RTG_STAGE_WHY_PASS for the pass at the effect size (slice 3) and
+ * RM_RTG_STAGE_WHY_PIPE for any other answer; else stage, with *why
  * left as it is. The view's line is made from this answer, so it says
  * what ran, not what was asked.
  */
 int rm_rtg_stage_taken(int stage, int ready, int *why);
 
 /*
- * The line printed when a view's stage or its reason changes from the
- * last view's (never at start-up with r_rt_stage 0), from
- * rm_rtg_stage_taken's answer:
+ * The line printed when a view's stage, its reason or (slice 3) whether
+ * its divisor div is above 1 changes from the last view's (never at
+ * start-up with r_rt_stage 0), from rm_rtg_stage_taken's answer:
  *   ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve
+ *   ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in a fragment pass at the effect size
  *   ref_metal: rt shadows: compute dispatch (r_rt_stage 0)
  *   ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)
- * 1 when it fits, else 0 and buf empty (len 0: 0).
+ * the second for the render stage at a divisor above 1. 1 when it fits,
+ * else 0 and buf empty (len 0: 0).
  */
-int rm_rtg_stage_format(int stage, int why, char *buf, size_t len);
+int rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len);
 
 /*
  * TASK61 slice 2: the AO's line, as rm_rtg_stage_format's with "rt ao" for
  * "rt shadows" and the AO's reasons (r_rt_ao_scale, r_rt_ao_show).
  */
-int rm_rtg_stage_ao_format(int stage, int why, char *buf, size_t len);
+int rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len);
+
+/*
+ * TASK61 slice 3: the key a view's line is said again by when it changes
+ * (each scene keeps the last view's): stage * 16 + why, and 256 more for
+ * the render line at a divisor above 1, the one line the divisor changes.
+ * The default's key, RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF, is
+ * the same at every divisor, so the default says nothing at start-up.
+ */
+int rm_rtg_stage_key(int stage, int why, unsigned div);
+
+/*
+ * TASK61 slice 3: 1 when a view's shadows, at stage (RM_RTS_Stage) and
+ * divisor div, run their queries in the lighting resolve: the render stage
+ * at divisor 1. Below it their pass at the effect size feeds the stock
+ * upsample, and the compute path's resolve draws them, reading the AO's
+ * light texture; the AO's rule then takes them as the compute resolve,
+ * and the AO joins only a resolve this answers 1 for.
+ */
+int rm_rtg_stage_in_resolve(int stage, unsigned div);
 
 /* The text of a reason, "" for RM_RTG_WHY_OK and for an unknown one. */
 const char *rm_rtg_why_text(int why);

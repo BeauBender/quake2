@@ -121,3 +121,68 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
 		return float4(c.r, c.g, c.b, c.a);
 	}
 }
+
+/*
+ * TASK61 slice 3 (option E): below r_rt_shadows_scale 1 the queries go to
+ * a fragment pass of their own at the traced size, a full-screen triangle
+ * over the traced size's packed words (an RG32Uint colour attachment,
+ * rmb_rtshadow.m's t_out_lo), which writes what rm_rts_trace_lo writes:
+ * each traced pixel's packed words, from the G-buffer sample of its source
+ * pixel (TASK157's layout). rm_rts_up then builds the two render-size
+ * outputs the stock resolve reads, unchanged. No counts are taken.
+ * tests/check-ref-metal.sh pins the lines below to rm_rts_trace_lo's and
+ * rm_rts_lo_finish's, which RM_RTS_RS_TU leaves out of this unit with the
+ * kernels: so the struct and the source pixel's helper are copied here.
+ */
+
+#include "common/mtl_rtup_math.h"
+
+/* rm_rtshadow.metal's rm_rts_lo (rmb_rtshadow.m's rmb_rts_lo_t): the view's divisor */
+struct rm_rts_lo
+{
+	uint div;
+	uint pad[3];
+};
+
+/* the render-size pixel traced pixel px takes its G-buffer sample from, as rm_rtshadow.metal's */
+static uint2
+rm_rts_lo_src(uint2 px, uint div, uint fw, uint fh)
+{
+	return uint2(mtl_rtup_src(px.x, div, fw), mtl_rtup_src(px.y, div, fh));
+}
+
+/*
+ * The bindings are rm_rts_trace_lo's without the counts (buffer 6) and the
+ * packed words (texture 11, the colour attachment here): the view and
+ * lights at buffers 0 and 1, the frame's scene at 2 to 5
+ * (rmb_rt_bind_scene_fragment), the map's tables at 7 to 10, the frame's
+ * entity table at 11, the divisor at 13; the G-buffer's depth, normal,
+ * material and surface attachment at textures 0, 1, 2 and 5.
+ */
+fragment uint4
+rm_fragment_rts_lo_rs(rm_fs_varying in [[stage_in]],
+		constant rm_rts_view &v [[buffer(0)]],
+		constant rm_rts_light *lights [[buffer(1)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *transmit [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		device const uint *tri_surf [[buffer(7)]],
+		device const float4 *vecs [[buffer(8)]],
+		constant rm_rts_mapn &mapn [[buffer(9)]],
+		device const uint *vert_surf [[buffer(10)]],
+		device const float4 *ents [[buffer(11)]],
+		constant rm_rts_lo &lo [[buffer(13)]],
+		depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<uint, access::read> gsurf [[texture(5)]])
+{
+	const uint2 px = uint2(in.position.xy);
+	const uint2 sp = rm_rts_lo_src(px, lo.div, depth.get_width(), depth.get_height());
+	const rm_rts_px s = rm_rts_shade(true, sp, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,
+			mapn, gsurf, vert_surf, ents);
+
+	/* every pixel of the target is a traced pixel: the compute kernel's inside */
+	return uint4(mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), mtl_rts_pack_idx(s.top, s.flags), 0, 0);
+}
