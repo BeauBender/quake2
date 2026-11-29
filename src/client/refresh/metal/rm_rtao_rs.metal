@@ -59,6 +59,7 @@
 #define RM_RTS_TEMPORAL_TU 1
 #define RM_RTS_RS_TU 1
 #include "rm_rtshadow.metal"
+#include "rm_rtshadow_rs_count.h"
 
 #define RM_RTAO_RS_TU 1
 #include "rm_rtao.metal"
@@ -197,6 +198,7 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 		device const ushort *tile [[buffer(13)]],
 		device const uchar *tmat [[buffer(14)]],
 		constant uint &tn [[buffer(15)]],
+		device atomic_uint *counts [[buffer(16)]],
 		texture2d<float> albedo [[texture(0)]],
 		texture2d<float> light [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
@@ -235,6 +237,8 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 		/* the compute path's term passes through an RGBA16Float texture: the same rounding here */
 		t = float3(half3(t));
 		l = mtl_rts_light(l, t.r, t.g, t.b);
+		/* slice 4: the shadows' counts of the pixel, at buffer 16 as the shadows' own resolve takes them */
+		rm_rts_rs_count(s, counts);
 	}
 
 	{

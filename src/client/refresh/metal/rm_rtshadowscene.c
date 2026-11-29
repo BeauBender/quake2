@@ -455,8 +455,9 @@ RM_RTS_View(const rm_view_t *view)
 {
 	static rm_rts_light_t lights[MTL_RTS_MAX_LIGHTS];
 	rm_rts_view_t v;
+	const rm_rtt_view_t *tv;
 	unsigned div;
-	int i, n, w, h, acc;
+	int i, n, w, h;
 
 	r_dlight_term = true;
 	rts_stage_view = RM_RTG_STAGE_NONE;
@@ -516,9 +517,8 @@ RM_RTS_View(const rm_view_t *view)
 	v.carried = RM_RT_Carried();
 	RM_RTS_Ents();
 	rmb_rts_set_view(&v, lights, n);
-	/* the histories at the traced size: the render size at divisor 1 */
-	acc = rmb_rts_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, div),
-			(unsigned long)mtl_rtup_size((unsigned)h, div));
+	/* RT7's view, stepped here for every effect of the view whatever the shadows take (RM_RTT_ViewFor) */
+	tv = RM_RTT_ViewFor(view);
 
 	/*
 	 * TASK61 slice 1: the queries in the resolve, or the compute dispatch
@@ -527,21 +527,33 @@ RM_RTS_View(const rm_view_t *view)
 	 */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
-		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, acc, (int)v.show, &why);
+		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, (int)v.show, &why);
 		const int ready = rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+		const int rt7 = (tv != NULL);
 
 		rts_stage_view = stage;
 		rts_stage_div = div;
 
-		/* slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the queries ran */
-		if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)
+		/*
+		 * slice 4: the histories at the traced size (the render size at
+		 * divisor 1) off the render stage alone; on it the shadows read
+		 * r_rt_temporal 0 (design section 4), and no view releases them
+		 */
+		rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),
+				(unsigned long)mtl_rtup_size((unsigned)h, div));
+
+		/*
+		 * slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the
+		 * queries ran; slice 4: and whether r_rt_temporal is above 0 on the render stage (rm_rtg_stage_rt7_key)
+		 */
+		if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)
 		{
 			char line[RM_STATS_LINE];
 
-			rts_stage_said = rm_rtg_stage_key(stage, why, (unsigned)div);
+			rts_stage_said = rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7);
 
-			if (rm_rtg_stage_format(stage, why, div, line, sizeof(line)))
+			if (rm_rtg_stage_rt7_format(stage, why, div, rt7, line, sizeof(line)))
 			{
 				R_Printf(PRINT_ALL, "%s\n", line);
 			}
