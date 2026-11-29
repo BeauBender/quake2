@@ -447,11 +447,13 @@ L=${T:?}/metrics.log
 	echo 'ref_metal: rt shadows: frame 4: 2073600 pixels, 5 in range, 5 traced, 2 shadowed, 20 rays, 1.700 ms'
 	echo 'ref_metal: rt shadows: frame 5: 2073600 pixels, 7 in range, 7 traced, 3 shadowed, 28 rays, 2.100 ms, rejected 30 of 2073600 (0.001 %)'
 	echo 'ref_metal: rt shadows: frame 6: 2073600 pixels, 7 in range, 7 traced, 3 shadowed, 28 rays, - ms'
-	echo 'ref_metal: rt shadows: frame 7: 307200 pixels, 1000 in range, 900 traced, 300 shadowed, 1200 rays, 0.250 ms, traced at 320x240, 9 upsample fallbacks, rejected 0 of 0'
+	echo 'ref_metal: rt shadows: frame 7: 307200 pixels, 1000 in range, 900 traced, 300 shadowed, 1200 rays, 0.250 ms, traced at 320x240, 9 upsample fallbacks'
+	echo 'ref_metal: rt shadows: frame 8: 307200 pixels, 1000 in range, 900 traced, 300 shadowed, 1200 rays, 1.800 ms, traced at 320x240, 9 upsample fallbacks, rejected 12 of 76800 (0.016 %)'
 	echo 'ref_metal: rt ao: frame 1: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 8.000 ms'
 	echo 'ref_metal: rt ao: frame 2: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 8.000 ms'
 	echo 'Map: base2ref_metal: rt ao: frame 3: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.600 ms'
-	echo 'ref_metal: rt ao: frame 4: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.700 ms, traced at 960x540, 3 upsample fallbacks, rejected 51840 of 518400 (10.000 %)'
+	echo 'ref_metal: rt ao: frame 4: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.700 ms, traced at 960x540, 3 upsample fallbacks'
+	echo 'ref_metal: rt ao: frame 5: 2073600 pixels, 9 traced, 1 occluded, 0 at the floor, 2 up (0 occluded), 18 rays, 1 hits, 3.800 ms, traced at 960x540, 3 upsample fallbacks, rejected 51840 of 2073600 (2.500 %)'
 	echo '689 frames, 0.1 seconds: 6890.0 fps'
 	echo '12 frames, 9.0 seconds: 1.3 fps'
 	echo 'ref_metal: metal_stats: 1000 frames, 400 without a drawable, 3 skipped, 1 failed command buffers, 0 readbacks'
@@ -475,22 +477,22 @@ metric.held=120
 metric.scaler_ms=0.9
 metric.scaler_ms_p90=1
 metric.scaler_ms_n=3
-metric.rts_ms=1.5
+metric.rts_ms=1.7
 metric.rts_ms_p90=2.1
-metric.rts_ms_n=4
-metric.rts_traced_ms=1.7
+metric.rts_ms_n=5
+metric.rts_traced_ms=1.75
 metric.rts_traced_ms_p90=2.1
-metric.rts_traced_ms_n=3
-metric.rtao_ms=3.65
-metric.rtao_ms_p90=3.7
-metric.rtao_ms_n=2
+metric.rts_traced_ms_n=4
+metric.rtao_ms=3.7
+metric.rtao_ms_p90=3.8
+metric.rtao_ms_n=3
 EOF
 cmp -s "${T:?}/m.want" "${T:?}/m.out" || bad "the metrics of the synthetic log: $(diff "${T:?}/m.want" "${T:?}/m.out" | tr '\n' ' ')"
 # after_frame=3: the pass lines of frames 4 to 6 only ("-" not timed); the
 # scaler's lines have no frame number and are all counted
 mkcase m3 "$ok_set after_frame=3"
 q2h "${T:?}/m3.case" adapter_metrics "${T:?}/m3.case" "$L" > "${T:?}/m3.out" 2> "${T:?}/m.err" || bad "the metrics failed: $(cat "${T:?}/m.err")"
-for l in metric.rts_ms=1.7 metric.rts_ms_n=3 metric.rts_traced_ms_n=3 metric.rtao_ms=3.7 metric.rtao_ms_n=1 metric.scaler_ms=0.95 metric.scaler_ms_n=4; do
+for l in metric.rts_ms=1.75 metric.rts_ms_n=4 metric.rts_traced_ms_n=4 metric.rtao_ms=3.75 metric.rtao_ms_n=2 metric.scaler_ms=0.95 metric.scaler_ms_n=4; do
 	grep -qx "$l" "${T:?}/m3.out" || bad "after_frame=3: no $l in $(tr '\n' ' ' < "${T:?}/m3.out")"
 done
 L=${T:?}/mgl.log
@@ -681,7 +683,8 @@ done
 # a line of the synthetic log and so fail the metrics test
 for mu in 's/fits(n, 18)/n == 18/@the divisor-2 shadows line dropped' \
 	's/fits(n, 25)/n == 25/@the divisor-2 AO line dropped' \
-	's/return n == e || (f\[e + 1\] == "rejected" \&\& (n == e + 6 || n == e + 4))/return n == e/@the lines with RT7 rejections dropped'; do
+	's/return n == e || (f\[e + 1\] == "rejected" \&\& (n == e + 6 || n == e + 4))/return n == e/@the lines with RT7 rejections dropped' \
+	's/return n == e || (f\[e + 1\]/return n == b || (f[e + 1]/@the traced-only lines dropped'; do
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
 	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
 		bad "the pass-line mutant (${mu#*@}) did not apply"
