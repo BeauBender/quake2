@@ -111,10 +111,11 @@ chmod +x "${T:?}/bin/sysctl"
 {
 	printf '#!/bin/sh\n'
 	printf 'if [ -z "${MAKE_LOG:-}" ]; then echo "make is not run by this check" >&2; exit 99; fi\n'
-	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\n'
+	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\na=" $* "\n'
 	printf 'while [ $# -gt 0 ]; do [ "$1" != -C ] || d=$2; shift; done\n'
 	printf '[ -f "$d/Makefile" ] || { echo "make: no Makefile in -C" >&2; exit 2; }\n'
 	printf 'mkdir -p "$d/release" && echo built > "$d/release/quake2"\n'
+	printf 'case "$a" in *" macos-app "*) mkdir -p "$d/build/release/Quake2.app/Contents/MacOS" && echo bundled > "$d/build/release/Quake2.app/Contents/MacOS/quake2" ;; esac\n'
 } > "${T:?}/bin/make"
 # id -u is STUB_UID when it is set
 real_id=$(command -v id 2> /dev/null || echo /usr/bin/id)
@@ -465,6 +466,72 @@ grep -q 'reports no temporal MetalFX scaler' "${T:?}/run.err" || bad "the missin
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=1' 'metalfx'
 run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine without the temporal scaler failed: $(cat "${T:?}/run.err")"
 
+# ---- the bundle and Game Mode (TASK247) --------------------------------------
+
+# bundle=1 runs the engine from Quake2.app/Contents/MacOS/ of the build
+# directory (the saved configuration is removed there), and the run records
+# what gamepolicyd logged as pre.game_mode, from BENCH_Q2_GAMEPOLICYD
+BA=$B/Quake2.app/Contents/MacOS
+mkdir -p "$BA/baseq2"
+{
+	head -n 2 "$B/release/quake2"
+	echo 'echo "from the bundle"'
+	tail -n +3 "$B/release/quake2"
+} > "$BA/quake2"
+chmod +x "$BA/quake2"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now available.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now on.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-on"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is on, with 1 user game processes\n' > "${T:?}/gp-on-old"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-off"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now unavailable.\n' > "${T:?}/gp-none"
+: > "${T:?}/gp-empty"
+run_pre() { # <case>: adapter_run, then the run's preflight file
+	adapter_run "$1" "$B" "${T:?}/run.log" && cp "${BENCH_TMP:?}/pre" "${T:?}/run.pre"
+}
+bundle_run() { # <gamepolicyd file> [NAME=value...]
+	_bg=$1
+	shift
+	: > "$BA/baseq2/config.cfg"
+	rm -f "${T:?}/run.pre"
+	mkcase brun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1' '' 40
+	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_GAMEPOLICYD="$_bg" "$@" -- \
+		q2h "${T:?}/brun.case" run_pre "${T:?}/brun.case" 2> "${T:?}/run.err"
+}
+bundle_test() { # says the first fault; 1 when there is one
+	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'from the bundle' "${T:?}/run.log" || { echo "the engine was not the bundle's"; return 1; }
+	grep -q 'a saved configuration was read' "${T:?}/run.log" && { echo "the bundle's saved configuration was kept"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "no pre.game_mode=on from a log with the status on: $(cat "${T:?}/run.pre" 2> /dev/null)"; return 1; }
+	bundle_run "${T:?}/gp-on-old" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "the older 'Game mode is on' line is not on"; return 1; }
+	bundle_run "${T:?}/gp-off" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=off' "${T:?}/run.pre" || { echo "a log with the status off is not off"; return 1; }
+	bundle_run "${T:?}/gp-none" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "a log with no status line is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-empty" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an empty log is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-missing" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an unreadable log is not unknown"; return 1; }
+	# one line a run: the next run replaces the last one's
+	[ "$(grep -c '^pre.game_mode=' "${T:?}/run.pre")" = 1 ] || { echo "more than one pre.game_mode line"; return 1; }
+	# a case without bundle=1 runs release/quake2 and records no Game Mode line
+	run_fake "${T:?}/run.case" BENCH_Q2_GAMEPOLICYD="${T:?}/gp-on" > /dev/null || { echo "a run without the bundle failed"; return 1; }
+	! grep -qx 'from the bundle' "${T:?}/run.log" || { echo "a case without bundle=1 ran the bundle"; return 1; }
+	# bundle=1 with no bundle in the build is refused
+	rm -rf "${T:?}/nobundle"
+	mkdir -p "${T:?}/nobundle/release"
+	cp "$B/release/quake2" "${T:?}/nobundle/release/quake2"
+	if with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
+		q2h "${T:?}/brun.case" adapter_run "${T:?}/brun.case" "${T:?}/nobundle" "${T:?}/run.log" 2> "${T:?}/run.err"; then
+		echo "a bundle=1 run of a build without the bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build has no Quake2.app/Contents/MacOS/quake2' "${T:?}/run.err" || { echo "the missing bundle is not said: $(cat "${T:?}/run.err")"; return 1; }
+}
+bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
+refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
+mkcase bgood "$ok_set bundle=1 fullscreen=1" '' 40
+q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 is refused: $(cat "${T:?}/set.err")"
+
 # ---- the pre-warm's piece (TASK166) -------------------------------------------
 
 # prewarm_test <bench root>: a piece is the case's own run with display
@@ -803,6 +870,28 @@ build_test() {
 	qb i-0123456789ab "${T:?}/bd2" client 2> "${T:?}/bld.err" ||
 		{ echo "a private build cache was refused: $(cat "${T:?}/bld.err")"; return 1; }
 }
+bundle_build_test() { # <bench root>: says the first fault; 1 when there is one
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	rm -rf "${T:?}/bb1" "${T:?}/bb2" "${T:?}/builds/i-0123456789cd"
+	mkdir -p "${T:?}/bb1" "${T:?}/bb2"
+	{
+		printf 'adapter=quake2\ntargets=client game ref_metal macos-app\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
+		printf 'settings=%s bundle=1 fullscreen=1\n' "$ok_set"
+	} > "${T:?}/bbl.case"
+	(cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789cd adapter_build "$GC" "${T:?}/bb1" client game ref_metal macos-app) 2> "${T:?}/bld.err" ||
+		{ echo "the bundle build failed: $(cat "${T:?}/bld.err")"; return 1; }
+	[ "$(cat "${T:?}/bb1/Quake2.app/Contents/MacOS/quake2" 2> /dev/null)" = bundled ] || { echo "Quake2.app was not copied into the build directory"; return 1; }
+	# the targets without macos-app build no bundle, and bundle=1 is refused
+	rm -rf "${T:?}/builds/i-0123456789ce"
+	if (cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789ce adapter_build "$GC" "${T:?}/bb2" client game ref_metal) 2> "${T:?}/bld.err"; then
+		echo "bundle=1 with targets that build no bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build made no build/release/Quake2.app' "${T:?}/bld.err" || { echo "the missing bundle is not said: $(cat "${T:?}/bld.err")"; return 1; }
+}
+bundle_build_test "$REAL" > "${T:?}/bbuild.why" || bad "the bundle build: $(cat "${T:?}/bbuild.why")"
+unset Q2H_ROOT
 build_test "$REAL" > "${T:?}/build.why" || bad "the build: $(cat "${T:?}/build.why")"
 unset Q2H_ROOT
 
@@ -886,6 +975,28 @@ for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
 		bad "the mutant (${mu#*@}) passed the frame metrics test"
 	else
 		echo "$me: mutant (${mu#*@}): caught by the frame metrics test"
+	fi
+	unset Q2H_ROOT
+done
+# the bundle mutants (TASK247): the bundle's engine not run, Game Mode read
+# as on whatever the log says, the unreadable log not unknown, the bundle's
+# saved configuration kept, and the bundle not copied by the build
+for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/|the bundle engine not run' \
+	's/^[[:space:]]*echo off$/echo on/|an off log read as on' \
+	's/^[[:space:]]*echo unknown$/echo on/|an unknown log read as on' \
+	's/rm -f "\${_qr_home:?}\/baseq2\/config.cfg"/true/|the saved configuration kept' \
+	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/|the bundle not copied'; do
+	sed "${mu%%|*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the bundle mutant (${mu#*|}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	if bundle_test > /dev/null 2>&1 && bundle_build_test "$M" > /dev/null 2>&1; then
+		bad "the mutant (${mu#*|}) passed the bundle tests"
+	else
+		echo "$me: mutant (${mu#*|}): caught by the bundle tests"
 	fi
 	unset Q2H_ROOT
 done
