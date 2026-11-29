@@ -337,6 +337,114 @@ sel_cases() {
 	cp "$m" "$tmp/m.bad"
 	echo 'fast check-ios.sh' >> "$tmp/m.bad"
 	expect map-twice STATUS2 "$(sel "$s" "$tmp/m.bad" ios -)" || cf=1
+	docs_cases "$s" "$m" "${want# }" || cf=1
+	return $cf
+}
+
+# self <selector> <map> <group> <changed>: the selector's output on one
+# line, for the candidates of the list and check-zz-new.sh (a check the map
+# does not name)
+self() {
+	local o
+	# shellcheck disable=SC2086 # the names have no blank
+	o=$(bash "$1" "$2" "$3" "$4" $CI_NAMES check-zz-new.sh 2> /dev/null) || { printf 'STATUS%s' "$?"; return; }
+	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
+}
+# inorder <words>: the names of the list that are among <words>, in the
+# list's order
+inorder() {
+	local n o=""
+	for n in $CI_NAMES; do
+		case " $1 " in *" $n "*) o="$o $n" ;; esac
+	done
+	printf '%s' "${o# }"
+}
+
+# docs_cases <selector> <map> <every fast check>: the docs-only rule
+# (TASK248); prints the failures
+docs_cases() {
+	local s=$1 m=$2 fall=$3 cf=0 l=$tmp/l p o n
+	# a map whose docs set and reads lines are known here
+	grep -v -E '^[[:space:]]*(docs|reads)[[:space:]]' "$m" > "$tmp/m.docs"
+	printf '%s\n' 'docs doc/*.md' 'docs docs/*.md' 'docs README.md' \
+		'reads check-doc-links.sh doc/*' 'reads check-doc-links.sh docs/*' \
+		'reads check-doc-links.sh README.md' 'reads check-cvar-docs.sh doc/040_cvarlist.md' \
+		'reads check-ios.sh docs/ios.md' >> "$tmp/m.docs"
+	# the same with the fixed paths and an all glob in the docs set: the
+	# selector's own rule must refuse them whatever the map says
+	cp "$tmp/m.docs" "$tmp/m.wide"
+	printf '%s\n' 'docs tests/*' 'docs scripts/*' 'docs .github/*' >> "$tmp/m.wide"
+	# docs-only: only the checks that read a changed path, and the check
+	# the map does not name
+	paths "$l" README.md
+	expect docs-top docs-only "$(self "$s" "$tmp/m.docs" docs "$l")" || cf=1
+	expect docs-top:fast "$(inorder check-doc-links.sh) check-zz-new.sh" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	expect docs-top:ios "" "$(self "$s" "$tmp/m.docs" ios "$l")" || cf=1
+	expect docs-top:harness "" "$(self "$s" "$tmp/m.docs" harness "$l")" || cf=1
+	paths "$l" README.md doc/040_cvarlist.md
+	expect docs-cvar:fast "$(inorder 'check-doc-links.sh check-cvar-docs.sh') check-zz-new.sh" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	paths "$l" docs/ios.md
+	expect docs-ios:ios check-ios.sh "$(self "$s" "$tmp/m.docs" ios "$l")" || cf=1
+	expect docs-ios:fast "$(inorder check-doc-links.sh) check-zz-new.sh" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	# letter case does not take a path out of the docs set
+	paths "$l" ReadMe.MD
+	expect docs-case docs-only "$(self "$s" "$tmp/m.docs" docs "$l")" || cf=1
+	# any doubt runs every fast and ios check: one path outside the docs
+	# set (a source file, a file of another kind under docs/), a name with
+	# a newline whose second line alone would be docs, no list, an empty
+	# list and one not ended by a NUL
+	paths "$l" README.md src/a.c
+	expect docs-mixed every "$(self "$s" "$tmp/m.docs" docs "$l")" || cf=1
+	expect docs-mixed:fast "$fall" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	expect docs-mixed:ios check-ios.sh "$(self "$s" "$tmp/m.docs" ios "$l")" || cf=1
+	paths "$l" README.md docs/x.yml
+	expect docs-other-kind:fast "$fall" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	paths "$l" "src/x
+README.md"
+	expect docs-newline:fast "$fall" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	expect docs-none every "$(self "$s" "$tmp/m.docs" docs -)" || cf=1
+	expect docs-none:fast "$fall" "$(self "$s" "$tmp/m.docs" fast -)" || cf=1
+	paths "$l"
+	expect docs-empty every "$(self "$s" "$tmp/m.docs" docs "$l")" || cf=1
+	expect docs-empty:fast "$fall" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	printf 'README.md\0doc/a.md' > "$l"
+	expect docs-unterminated every "$(self "$s" "$tmp/m.docs" docs "$l")" || cf=1
+	expect docs-unterminated:fast "$fall" "$(self "$s" "$tmp/m.docs" fast "$l")" || cf=1
+	# the selector, the map, the two lists, scripts/test.sh and .github/
+	# are never docs, whatever the map says; nor is a path of an all glob
+	for p in tests/ci-map.txt tests/ci-checks.txt tests/ci-local-only.txt scripts/ci-checks.sh scripts/ci-select.sh scripts/test.sh .github/x.md .GitHub/x.md scripts/gate-checks.sh; do
+		paths "$l" README.md "$p"
+		expect "docs-fixed:$p" every "$(self "$s" "$tmp/m.wide" docs "$l")" || cf=1
+		expect "docs-fixed:$p:fast" "$fall" "$(self "$s" "$tmp/m.wide" fast "$l")" || cf=1
+	done
+	# a reads line must name a fast or ios check
+	cp "$tmp/m.docs" "$tmp/m.bad"
+	echo 'reads check-bench.sh doc/*' >> "$tmp/m.bad"
+	expect docs-reads-harness STATUS2 "$(self "$s" "$tmp/m.bad" fast -)" || cf=1
+	cp "$tmp/m.docs" "$tmp/m.bad"
+	echo 'docs *' >> "$tmp/m.bad"
+	expect docs-star STATUS2 "$(self "$s" "$tmp/m.bad" docs -)" || cf=1
+	# the real map: every check that reads a doc of the docs set runs when
+	# it changes, a check that compares a doc against the code among them
+	for p in 'doc/040_cvarlist.md check-cvar-docs.sh check-rt-variations.sh' \
+		'doc/050_commands.md check-cvar-docs.sh' 'CLAUDE.md check-memory-rules.sh' \
+		'docs/runbook/TASK1.md check-runbook-headings.sh check-runbook-index.sh' \
+		'docs/plans/metal-port-harness.md check-runbook-index.sh' \
+		'docs/DEPENDENCIES.md check-vendored.sh' 'docs/plans/metal-shim-design.md check-metal-shim.sh' \
+		'README.md check-removed-deps.sh' 'docs/plans/x.md check-no-tracked-memory.sh'; do
+		set -f
+		# shellcheck disable=SC2086 # a path and names, no blank in any
+		set -- $p
+		set +f
+		paths "$l" "$1"
+		shift
+		expect "docs-real:$1" docs-only "$(self "$s" "$m" docs "$l")" || cf=1
+		o=" $(self "$s" "$m" fast "$l") "
+		for n in check-doc-links.sh "$@"; do
+			case $o in *" $n "*) ;; *) echo "case docs-real: $n does not run when $(tr '\0' ' ' < "$l")changes"; cf=1 ;; esac
+		done
+		case $o in *" check-ref-metal.sh "*) echo "case docs-real: a docs-only change runs check-ref-metal.sh"; cf=1 ;; esac
+	done
 	return $cf
 }
 
@@ -441,6 +549,42 @@ e2e_cases() {
 		*"gate: checks: all 1 passed"*) ;;
 		*) echo "case run-pr: no 'all 1 passed' line"; cf=1 ;;
 	esac
+	# a docs-only pull request (TASK248): main merges a branch that changes
+	# README.md and adds docs/runbook/X.md. fast runs the checks the selector
+	# chooses for those paths, fewer than every fast check; ios runs none,
+	# and its job passes; harness is chosen by its globs; a push runs every
+	# fast check. A selector that prints nothing for docs and ios: every
+	# check of the list.
+	local dl=$tmp/e2e.dl fall fdoc
+	g "$d" checkout -q -b doc main && echo z >> "$d/README.md" && mkdir -p "$d/docs/runbook" &&
+		echo z > "$d/docs/runbook/X.md" && g "$d" add -A && g "$d" commit -q -m doc &&
+		g "$d" checkout -q -b docpr main && g "$d" merge -q --no-ff -m merge doc ||
+		{ echo "case docs-pr: cannot make the merge"; return 1; }
+	paths "$dl" README.md docs/runbook/X.md
+	# shellcheck disable=SC2086 # the names have no blank
+	fdoc=$(bash "$2" "$MAP" fast "$dl" $CI_NAMES 2> /dev/null | tr '\n' ' ' | sed 's/ $//')
+	# shellcheck disable=SC2086
+	fall=$(bash "$2" "$MAP" fast - $CI_NAMES 2> /dev/null | tr '\n' ' ' | sed 's/ $//')
+	if [ -z "$fdoc" ] || [ "$fdoc" = "$fall" ]; then
+		echo "case docs-pr: the selector chooses [$fdoc] for a docs-only change"
+		cf=1
+	fi
+	expect docs-pr:fast "$fdoc" "$(cs "$d" pull_request fast)" || cf=1
+	expect docs-pr:ios "" "$(cs "$d" pull_request ios)" || cf=1
+	expect docs-pr:harness check-require-guards.sh "$(cs "$d" pull_request harness)" || cf=1
+	expect docs-pr:push "$fall" "$(cs "$d" push fast)" || cf=1
+	o=$(cd "$d" && env GITHUB_EVENT_NAME=pull_request CI_CHECKS_GROUP=ios GATE_JOBS=2 sh scripts/ci-checks.sh 2>&1) ||
+		{ printf '%s\n' "$o" | tail -n 3; echo "case docs-pr-run: the ios job failed"; cf=1; }
+	case $o in
+		*"ios: no check of this group reads a path this change touches"*) ;;
+		*) echo "case docs-pr-run: no 'no check of this group' line: $(printf '%s' "$o" | tr '\n' ' ')"; cf=1 ;;
+	esac
+	printf '#!/bin/bash\nexit 0\n' > "$d/scripts/ci-select.sh"
+	expect docs-pr:sel-none-ios "$all" "$(cs "$d" pull_request ios)" || cf=1
+	printf '#!/bin/bash\n[ "$2" != docs ] || { echo docs-only; exit 0; }\nexit 2\n' > "$d/scripts/ci-select.sh"
+	expect docs-pr:sel-fails-ios "$all" "$(cs "$d" pull_request ios)" || cf=1
+	cp "$tmp/sel.keep" "$d/scripts/ci-select.sh"
+	g "$d" checkout -q main
 	return $cf
 }
 
@@ -465,7 +609,8 @@ GNAMES=$(printf '%s\n' $CI_NAMES $GFIRST check-zz-local.sh | sort -u | tr '\n' '
 GNAMES=${GNAMES% }
 REALGIT=$(command -v git)
 mkdir -p "$tmp/gbin" "$tmp/gitbad"
-printf '#!/bin/sh\nexit 0\n' > "$tmp/gbin/make"
+# a make that does nothing and records that it ran
+printf '#!/bin/sh\necho "$*" >> "$GATE_REC.make"\nexit 0\n' > "$tmp/gbin/make"
 # a git that fails to list the untracked files and works otherwise
 printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$REALGIT" > "$tmp/gitbad/git"
 cat > "$tmp/gstub" << 'EOF'
@@ -499,7 +644,7 @@ minus() {
 # gt_repo <dir> <test.sh>: the scratch repository of a case
 gt_repo() {
 	local d=$1 n
-	rm -rf "${d:?}" "$d.rec" "$d.out"
+	rm -rf "${d:?}" "$d.rec" "$d.rec.make" "$d.out"
 	mkdir -p "$d/scripts" "$d/tests" "$d/src"
 	cp "$2" "$d/scripts/test.sh"
 	cp "$SEL" "$d/scripts/ci-select.sh"
@@ -517,7 +662,8 @@ gt_repo() {
 # gt_run <dir> [<env>...]: runs that test.sh there; GR is what the scheduler
 # was given (the checks on one line), GF its long checks, GS its serial
 # checks, GI the
-# GLOBIGNORE of its environment, GO the output
+# GLOBIGNORE of its environment, GO the output, GM the make commands it ran
+# (on one line, "" for none)
 gt_run() {
 	local d=$1 st=0
 	shift
@@ -525,6 +671,8 @@ gt_run() {
 	(cd "$d" && env -u GATE_ALL -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN PATH="$tmp/gbin:$PATH" BENCH_LOCK=0 \
 		TMPDIR="$tmp/gtd" GATE_REC="$d.rec" "$@" sh scripts/test.sh) > "$d.out" 2>&1 || st=$?
 	GO=$(cat "$d.out")
+	GM=""
+	[ ! -f "$d.rec.make" ] || GM=$(tr '\n' ' ' < "$d.rec.make")
 	if [ "$st" -ne 0 ] || [ ! -f "$d.rec" ]; then
 		GR="STATUS$st" GF="" GS="" GI=""
 		return
@@ -551,6 +699,41 @@ gt_left() {
 		case " $line " in *" $n"[\ ,.]*) ;; *) echo "case $1: the line does not name $n: $line"; c=1 ;; esac
 	done
 	case $GO in *"$tmp"*) echo "case $1: the output holds a scratch path"; c=1 ;; esac
+	gt_made "$1" || c=1
+	gt_clean "$1" || c=1
+	return $c
+}
+
+# gt_made <label>: the run built the two targets and ran make test
+gt_made() {
+	case $GM in
+		*" server game "*" test "*) ;;
+		*) echo "case $1: the builds or make test did not run: [$GM]"; return 1 ;;
+	esac
+}
+
+# gt_docs <label> <dir> <left out>: a docs-only run (TASK248): it left out
+# those checks and no other, ran neither make, and said so on one line that
+# names the rule, each check left out, make test and GATE_ALL=1, and no
+# scratch path
+gt_docs() {
+	local c=0 n line
+	expect "$1" "$(minus "$GNAMES" "$3")" "$GR" || c=1
+	expect "$1:first" "$(minus "$GFIRST" "$3")" "$GF" || c=1
+	expect "$1:make" "" "$GM" || c=1
+	line=$(printf '%s\n' "$GO" | grep '^test\.sh: a docs-only change')
+	if [ "$(printf '%s\n' "$GO" | grep -c '^test\.sh: a docs-only change')" -ne 1 ]; then
+		echo "case $1: not one 'a docs-only change' line: $(printf '%s' "$GO" | tr '\n' ' ')"
+		c=1
+	fi
+	case $line in
+		*"make test"*"GATE_ALL=1"*) ;;
+		*) echo "case $1: the line names neither make test nor GATE_ALL=1: $line"; c=1 ;;
+	esac
+	for n in $3; do
+		case " $line " in *" $n"[\ ,.]*) ;; *) echo "case $1: the line does not name $n: $line"; c=1 ;; esac
+	done
+	case $GO in *"$tmp"*) echo "case $1: the output holds a scratch path"; c=1 ;; esac
 	gt_clean "$1" || c=1
 	return $c
 }
@@ -566,6 +749,7 @@ gt_all() {
 		c=1
 	fi
 	case $GO in *"$tmp"*) echo "case $1: the output holds a scratch path"; c=1 ;; esac
+	gt_made "$1" || c=1
 	gt_clean "$1" || c=1
 	return $c
 }
@@ -704,16 +888,71 @@ gt_cases() {
 		gt_run "$d" PATH="$tmp/gitbad:$tmp/gbin:$PATH"
 		gt_all git-error "$d" "git failed" || cf=1
 	fi
-	if want top-md; then
-		# the selector chooses no harness check: every check, as a selector
-		# that prints nothing never means none
-		mk top-md && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+	if want product-only; then
+		# the selector chooses no harness check for a path outside the docs
+		# set: every check, as a selector that prints nothing never means none
+		mk product-only && echo y > "$d/CHANGELOG" && g "$d" add CHANGELOG && g "$d" commit -q -m cl || return 1
 		gt_run "$d"
-		gt_all top-md "$d" "chose no harness check" || cf=1
+		gt_all product-only "$d" "chose no harness check" || cf=1
 	fi
+	# a docs-only change (TASK248): the checks the selector chooses for each
+	# group, as CI chooses them, every check the map does not name, and no
+	# build; a committed doc and an untracked one
+	local dl=$tmp/dl dkeep dskip grp
+	paths "$dl" README.md docs/runbook/X.md
+	# shellcheck disable=SC2086 # the names have no blank
+	dkeep=$(for grp in fast ios harness; do bash "$SEL" "$MAP" "$grp" "$dl" $GNAMES 2> /dev/null || echo FAILED; done | tr '\n' ' ')
+	dskip=$(minus "$GNAMES" "$dkeep")
+	case " $dkeep " in *" FAILED "*) echo "case docs-only: the selector failed"; return 1 ;; esac
+	case " $dkeep " in
+		*" check-doc-links.sh "*" check-zz-local.sh "*) ;;
+		*) echo "case docs-only: the selector keeps [$dkeep]"; return 1 ;;
+	esac
+	case " $dskip " in *" check-ref-metal.sh "*) ;; *) echo "case docs-only: the selector leaves out [$dskip]"; return 1 ;; esac
+	if want docs-only; then
+		mk docs-only && echo y > "$d/README.md" && g "$d" commit -q -am md && mkdir -p "$d/docs/runbook" &&
+			echo y > "$d/docs/runbook/X.md" || return 1
+		gt_run "$d"
+		gt_docs docs-only "$d" "$dskip" || cf=1
+	fi
+	if want docs-gate-all; then
+		mk docs-gate-all && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+		gt_run "$d" GATE_ALL=1
+		gt_all docs-gate-all "$d" "GATE_ALL=1" || cf=1
+	fi
+	# one source path beside the doc: the harness rule alone, and the builds
+	if want docs-mixed; then
+		mk docs-mixed && echo y > "$d/README.md" && echo y > "$d/src/a.c" && g "$d" commit -q -am mixed || return 1
+		gt_run "$d"
+		gt_left docs-mixed "$d" "$(minus "$HALL" $rg)" || cf=1
+	fi
+	# a selector that, on a docs-only change, fails or prints neither word
+	# for docs, or fails, prints a name it was not given or none for fast
+	# and ios: every check. The stub is in origin/main, so the change is
+	# README.md alone.
+	local s
+	for s in docs-fails docs-garbage fast-fails fast-stranger fast-none; do
+		want "dsel-$s" || continue
+		mk "dsel-$s" || return 1
+		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
+		{
+			printf '#!/bin/bash\n'
+			case $s in
+				docs-fails) printf '[ "$2" != docs ] || exit 2\n' ;;
+				docs-garbage) printf '[ "$2" != docs ] || { echo docs-only; echo every; exit 0; }\n' ;;
+				fast-fails) printf '[ "$2" != fast ] || exit 2\n' ;;
+				fast-stranger) printf '[ "$2" != fast ] || { echo check-nope.sh; exit 0; }\n' ;;
+				fast-none) printf 'case $2 in fast | ios) exit 0 ;; esac\n' ;;
+			esac
+			printf 'exec bash "${0%%/*}/ci-select-real.sh" "$@"\n'
+		} > "$d/scripts/ci-select.sh"
+		g "$d" add -A && g "$d" commit -q -m stub && g "$d" update-ref refs/remotes/origin/main HEAD &&
+			echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+		gt_run "$d"
+		gt_all "dsel-$s" "$d" "the selector" || cf=1
+	done
 	# a selector that fails on the map, and one that on the changed paths
 	# fails, prints a name it was not given, a name twice, or none
-	local s
 	for s in fails-map fails stranger twice none; do
 		want "sel-$s" || continue
 		mk "sel-$s" && echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
@@ -866,7 +1105,7 @@ if command -v git > /dev/null 2>&1; then
 	tmut no-base-open no-base '	gate_why="no merge base of HEAD and origin/main"' '	gate_skip=$gate_hall'
 	tmut gate-all-ignored gate-all 'if [ "${GATE_ALL:-}" = 1 ]; then' 'if false; then'
 	tmut git-error-ignored git-error '	gate_why="git failed to list the changed paths"' '	:'
-	tmut none-trusted top-md '	gate_why="the selector chose no harness check"' '	:'
+	tmut none-trusted product-only '	gate_why="the selector chose no harness check"' '	:'
 	tmut stranger-trusted sel-stranger '	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then' '	! gate_hsel=$(cat "$gate_tmp/sel"); then'
 	tmut no-log stale-base '		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&' '		: &&'
 	tmut no-untracked untracked '		git ls-files -z --others --exclude-standard --full-name' '		:'
