@@ -8854,6 +8854,15 @@ test_hdr_tonemap(void)
 	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 2.00 (r_hdr_peak 2.00, display 3.20 now, unavailable potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, -1.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: this display reports no extended range"));
+	/*
+	 * HD1: a display with potential headroom whose headroom now is still 1.0
+	 * (macOS raises it once an EDR layer is on screen, a frame or more after
+	 * the switch) has extended range: the line gives the peak in force now
+	 */
+	CHECK(rm_hdr_report(1, 4.0f, 1.0f, 2.0f, line, sizeof(line)));
+	CHECK(!strcmp(line, "ref_metal: hdr: on (r_hdr 1), peak 1.00 (r_hdr_peak 4.00, display 1.00 now, 2.00 potential)"));
 	CHECK(rm_hdr_report(1, 4.0f, -1.0f, -1.0f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: on, shown at SDR: the display's headroom is unavailable"));
 	CHECK(rm_hdr_report(1, 4.0f, NAN, 16.0f, line, sizeof(line)));

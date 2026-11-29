@@ -1884,7 +1884,9 @@ void rm_hdr_headroom_take(int screen, double now, double potential, double refer
 /*
  * TASK196 (HD3): the report line printed on a live change of r_hdr or
  * r_hdr_peak (without a newline): "off"; "on, shown at SDR" with the
- * reason when the headroom now is unavailable or not above 1.0; else
+ * reason when the headroom now is unavailable, or is not above 1.0 on a
+ * display whose potential is not read above 1.0 (HD1: macOS raises the
+ * headroom now only once an EDR layer is on screen); else
  * "on" with the peak in force (mtl_hdr_peak of cvar and now), the cvar
  * and the headroom now and its potential. 1 when it fits; 0, with buf
  * empty, when it does not.
