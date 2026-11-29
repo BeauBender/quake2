@@ -1,8 +1,9 @@
 # HDR output in `ref_metal` (TASK196)
 
 Card: TASK196 (#553). Plan: [docs/plans/hdr-output.md](../plans/hdr-output.md). This file holds one
-section per slice; HD1 (the headroom readings, display on) is not done yet, so the headroom reads
-`unavailable` below.
+section per slice. The sections before HD1's (the last one) were written while the renderer read no
+headroom, so their headroom reads `unavailable`; HD1 reads it, with the display asleep so far and the
+awake reading still to be taken.
 
 ## HD2: `r_hdr`, the float16 path
 
@@ -803,3 +804,140 @@ simulator, platform 8, the iOS simulator's list)`; `tests/check-visionos.sh`: `c
   the M6 (the host test covers the ungreyed path with a headroom of 3.2 and 4).
 - Apple TV and visionOS stay greyed with their reasons until a device slice (H7); iPhone and iPad
   on devices are HD7.
+
+## HD1: the display's headroom readings
+
+The code and the screen-locked reading. The awake reading is taken in the owner's unlocked window
+and goes below in place of its placeholder.
+
+### What it is
+
+- `rmb_hdr_read` (`rmb_device.m`) reads the screen the game's window is on. The path was traced
+  from the layer. `SDL_Metal_CreateView` makes a view whose own backing layer is the CAMetalLayer
+  that `rmb_attach` takes: on macOS `SDL3_cocoametalview`, through `makeBackingLayer` with
+  `wantsLayer`, a subview of the window's content view; on iOS `SDL_uikitmetalview`, through
+  `layerClass`. So the layer's delegate is that view. The view's window gives the screen:
+  `NSWindow.screen`, or `UIWindow.windowScene.screen`.
+- macOS reads three `NSScreen` values: `maximumExtendedDynamicRangeColorComponentValue` (now),
+  `maximumPotentialExtendedDynamicRangeColorComponentValue` (potential) and
+  `maximumReferenceExtendedDynamicRangeColorComponentValue` (reference). iOS and iPadOS 16 read
+  `UIScreen.currentEDRHeadroom` and `potentialEDRHeadroom`, with no reference. tvOS and visionOS
+  read nothing (the plan's section 3).
+- AppKit and UIKit are reached by key (KVC, each key checked with `respondsToSelector:` first), so
+  `ref_metal` links no new framework: the dylib, the static build and the colour-space probe of
+  `tests/check-ref-metal.sh` link Foundation, Metal and QuartzCore as before. A key the OS lacks
+  reads `unavailable` and never throws.
+- `rm_hdr_headroom_take` (`rm_pure.c`, host-tested) holds the values. No screen, or a value that is
+  not finite or is below 0, is `unavailable` (-1). A headroom below 1.0 is 1.0, which is SDR white
+  and no extended range. A reference below 1.0 is `none`. Each value is held to
+  `RM_HDR_HEADROOM_MAX` (1024), so the float stays finite and the line's field fits. The headroom
+  now is never above the potential.
+- `rmb_hdr_headroom` (now and potential) feeds the peak in force and `r_hdr_headroom` each frame,
+  as before. `r_hdr_headroom` carries the potential, so a display whose potential is 1.0 still
+  greys the HDR items with "this display reports no extended range" (`VidRules_Hdr`, unchanged).
+- `metal_hdr_info`'s first line now ends with the reference:
+  `headroom N now, M potential, reference R`, where R is `none` below 1.0.
+- `r_hdr`'s report line (`rm_hdr_report`) now decides "this display reports no extended range"
+  from the potential when the potential is read. macOS raises the headroom now from 1.00 only once
+  an EDR layer is on screen, a frame or more after the switch. So the live `r_hdr 1` on this
+  display used to print "no extended range". It now prints the peak in force at that frame
+  (1.00) with both readings.
+
+### Tests
+
+`tests/metal/rm_host_test.c`, `test_hdr_headroom`. It covers no screen; an SDR display (1, 1,
+0); EDR to spare with none in use (1, 2); 1.6 of 2; 16 of 16; now above a potential of 1.0, or
+above 4, held to it; NaN, infinity and negatives unavailable; 0.25 and 0 held to 1.0 and a
+reference of 0.5 to `none`; and 1e300 held to 1024. It also checks that a potential of 1.0 is
+written to `r_hdr_headroom` as `1` and leaves the peak in force at 1.0. `test_hdr` gains the
+reference in `metal_hdr_info`'s line, including the widest line (1024.00 three times). Its
+`rm_hdr_report` cases gain (1.0 now, 2.0 potential), which is the "on" line at peak 1.00, and
+(1.0 now, unavailable potential), which is still "no extended range".
+
+Both tests were written first. The take's test failed to build without `rm_hdr_headroom_take`.
+The report's case failed with `FAIL tests/metal/rm_host_test.c:8865` (`rm_host_test: 13183
+checks, 1 failed`) before the change, and the suite then printed `rm_host_test: 13183 checks, 0
+failed`.
+
+### The display
+
+A Studio Display: Retina LCD, 5120 x 2880, "Automatically Adjust Brightness: Yes" (from
+`system_profiler SPDisplaysDataType`).
+
+### The reading, screen locked
+
+Taken on the branch (`056041ab`) with the screen locked. The display was meant to be asleep, but
+`system_profiler` did not list "Display Asleep" at the time of the reading, and another process
+held a display-sleep assertion. So whether the panel was lit is not known; the screen was locked.
+The run was windowed at 1280 x 720, Metal, with no map (the console's frames). It used `-portable`
+and the game data from a local folder outside every repository, `r_hdr 0` and `r_hdr_peak 4` on
+the command line, then `+exec hd1.cfg`. The cfg was kept in that local folder as well and copied
+into `release/baseq2/` for the run. It takes readings at `r_hdr 0`, two and six seconds after a
+live `r_hdr 1`, and after `r_hdr 0` again. It also prints `r_hdr_headroom`, then quits. The run
+was bounded by `scripts/lib/supervise.sh`'s supervisor at 180 s and exited 0. Two runs gave the
+same lines; the second is below.
+
+```
+hd1: r_hdr 0
+ref_metal: hdr: layer BGRA8Unorm, colour space kCGColorSpaceSRGB, extended dynamic range off; headroom 1.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 1.00 in force (r_hdr_peak 4.00, headroom 1.00)
+ref_metal: hdr: on (r_hdr 1), peak 1.00 (r_hdr_peak 4.00, display 1.00 now, 2.00 potential)
+hd1: r_hdr 1, two seconds on
+ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, extended dynamic range on; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+hd1: r_hdr 1, six seconds on
+ref_metal: hdr: layer RGBA16Float, colour space kCGColorSpaceExtendedLinearSRGB, extended dynamic range on; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+hd1: r_hdr_headroom
+"r_hdr_headroom" is "2"
+ref_metal: hdr: off
+hd1: r_hdr 0 again
+ref_metal: hdr: layer BGRA8Unorm, colour space kCGColorSpaceSRGB, extended dynamic range off; headroom 2.00 now, 2.00 potential, reference none
+ref_metal: hdr: peak 2.00 in force (r_hdr_peak 4.00, headroom 2.00)
+```
+
+What the run shows:
+
+- This display offers extended range: the potential is 2.00 (the plan's section 3, "a standard
+  display with backlight to spare").
+- The headroom now is 1.00 until the EDR layer is on screen. It is 2.00 two seconds after the
+  switch, and still 2.00 one second after `r_hdr 0`.
+- The display has no reference mode.
+- `r_hdr_headroom` is `2`, so on this display the HDR menu items are no longer greyed for want of
+  a reading.
+- The first run, before the report line's change, printed `on, shown at SDR: this display reports
+  no extended range` at the switch. That is the reason for the change above.
+
+### The reading, display awake
+
+Placeholder: filled in the owner's unlocked window, with the same cfg, the brightness and the
+auto-brightness setting recorded beside the lines.
+
+### Pins at `r_hdr 0`
+
+The 61 committed scenarios whose header declares `demo1.dm2` frames were each recorded twice on
+Metal (apple9, this Mac, screen locked), at the default demo. One recording used the base build
+(main at `5baa3542`, from `git archive`) and the other the branch build (`056041ab`). Both used
+`PINS_SEED=1` with the trace, 640 x 480, `BENCH_LOCK=0`, into scratch stores. Each recording was
+reduced to the `shasum` of its frames' hashes taken in name order. That is not the form of the
+earlier tables, so the hashes are not comparable with theirs.
+
+- 61 of 61 recorded 23 frames on both builds and exited 0 (1403 frames each).
+- 60 of 61 are byte-identical. Every `r_hdr 0` scenario is among them, and so are `hdr` and
+  `hdr-metalfx2`, which set `r_hdr_peak 1` and so do not follow the headroom that is now read.
+- `iq-b` (`r_metalfx 3`, MetalFX's denoised scaler) differs, and it differs between runs of one
+  build too. Two runs of the base build gave `3c788de6b13b` and `44f7757f2413`, and two runs of
+  the branch gave `a6d061ea6004` and `a596616f8527`. That scaler is not byte-stable from run to
+  run here, so the difference is not the branch's.
+
+### Checks
+
+These ran on the branch with `BENCH_LOCK=0`.
+
+- `make test`: `yq2test: 600 tests, 0 failed`.
+- `scripts/gate-checks.sh` over five checks: `gate: checks: all 5 passed in 486 s`. They were
+  `tests/check-ref-metal.sh` (`check-ref-metal: ok (13183 checks, 0 failed; ...)`, which builds
+  `ref_metal`), `tests/check-video-menu.sh` (`check-video-menu: ok`), `tests/check-cvar-docs.sh`,
+  `tests/check-doc-links.sh` and `tests/check-runbook-headings.sh`, each `ok`.
+- The iOS simulator compile of `rmb_device.m` (`-Wall -Wextra -Werror`, iOS 16) is clean.
+- `scripts/test.sh` was not run here.
