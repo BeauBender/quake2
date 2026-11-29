@@ -296,7 +296,7 @@ if grep -v '^ok ' "${tmp:?}/clean.out" | grep -q .; then
 	sed "s/^/$me: /" "${tmp:?}/clean.out.err" | head -n 20
 	bad "a case fails on iqplan.sh"
 fi
-[ "$cases" = 37 ] || bad "$cases cases passed, not the 37 of this check (one did not run, or a case was added without this count)"
+[ "$cases" = 38 ] || bad "$cases cases passed, not the 38 of this check (one did not run, or a case was added without this count)"
 
 # (b) mutant <name> <case> <target> <replacement>: iqplan.sh with the one occurrence of <target> replaced
 mutants=0
