@@ -18,10 +18,10 @@
 #   iqplan.sh candidates <modes>
 #       <modes> is the r_metalfx_modes the engine printed: the sum of 1 (off), 2 (r_metalfx 1), 4 (r_metalfx 2),
 #       8 (r_metalfx 3), 16 (the frame interpolator). stdout: "run <scenario>" for each candidate the GPU can run and
-#       "skip <scenario> <reason>" for each it cannot, in the order iq-e, iq-a, iq-a-half, iq-h, iq-b, then
+#       "skip <scenario> <reason>" for each it cannot, in the order iq-c, iq-e, iq-a, iq-a-half, iq-h, iq-b, then
 #       "absent d r_metalfx_interp 1 reads 0": option D is not selectable. E needs no scaler; A, A at 0.5 and H need
 #       r_metalfx 2 (the mode 4), and B r_metalfx 3 (the mode 8): a mode the GPU lacks falls back to a lower one, which
-#       would record another candidate under the name.
+#       would record another candidate under the name. C (r_metalfx 0, every effect scale at 1) and E need no scaler.
 #   iqplan.sh mask <name>
 #       <name> is mat, region or depth. stdout: "<cvar> <value>", the settings a mask capture forces, which the
 #       scenarios iq-mask-<name> set: native scale and no curve, so the levels and the bytes are the renderer's own
@@ -87,6 +87,7 @@ cmd_candidates() {
 	[ $# -eq 1 ] || die "usage: iqplan.sh candidates <modes>"
 	is_uint "$1" && [ "$1" -le 31 ] || die "r_metalfx_modes is a number from 0 to 31, not '$1'"
 	local m=$1 s
+	echo "run iq-c"
 	echo "run iq-e"
 	for s in iq-a iq-a-half iq-h; do
 		if [ $((m & 4)) -ne 0 ]; then echo "run $s"; else echo "skip $s r_metalfx 2 is not supported"; fi
