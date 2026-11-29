@@ -214,6 +214,13 @@ assert_plist() # <Info.plist> [iPhoneOS]
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
 		[ "$v" = true ] || { echo "$1: $key is $v, not true (the Files app shows Documents only with it)"; rc=1; }
 	done
+	# TASK247: the keys that let the system know this is a game (Game Mode)
+	for key in GCSupportsGameMode LSSupportsGameMode; do
+		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || { echo "$1: $key is $v, not true (Game Mode)"; rc=1; }
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "$1" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || { echo "$1: LSApplicationCategoryType is $cat, not public.app-category.action-games"; rc=1; }
 	# TASK147: ProMotion phones present above 60 Hz, and the screen is held in landscape, either way up
 	fr=$(plutil -extract CADisableMinimumFrameDurationOnPhone raw -o - "$1" 2>/dev/null) || fr="(none)"
 	[ "$fr" = true ] || { echo "$1: CADisableMinimumFrameDurationOnPhone is $fr, not true"; rc=1; }
@@ -464,6 +471,15 @@ sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e "s/@PLATFOR
 cp "${m:?}/good.app/Info.plist" "${m:?}/noexe.plist"
 plutil -remove CFBundleExecutable "${m:?}/noexe.plist"
 refused "Info.plist without CFBundleExecutable" "CFBundleExecutable is (none)" assert_plist "${m:?}/noexe.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/nogm.plist"
+plutil -remove GCSupportsGameMode "${m:?}/nogm.plist"
+refused "Info.plist without GCSupportsGameMode" "GCSupportsGameMode is (none)" assert_plist "${m:?}/nogm.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/nolsgm.plist"
+plutil -replace LSSupportsGameMode -bool NO "${m:?}/nolsgm.plist"
+refused "Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_plist "${m:?}/nolsgm.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/nocat.plist"
+plutil -replace LSApplicationCategoryType -string public.app-category.utilities "${m:?}/nocat.plist"
+refused "Info.plist with a non-game category" "LSApplicationCategoryType is public.app-category.utilities" assert_plist "${m:?}/nocat.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/nosharing.plist"
 plutil -remove UIFileSharingEnabled "${m:?}/nosharing.plist"
 refused "Info.plist without UIFileSharingEnabled" "UIFileSharingEnabled is (none)" assert_plist "${m:?}/nosharing.plist"

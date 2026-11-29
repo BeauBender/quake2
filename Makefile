@@ -664,7 +664,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -1777,6 +1777,44 @@ ifneq ($(IOS_BUNDLE_DATA),)
 endif
 ifneq ($(filter iphonesimulator appletvsimulator xrsimulator,$(IOS_SDK)),)
 	${Q}codesign --force --sign - --timestamp=none '$(IOS_APP)'
+endif
+endif
+
+# ----------
+
+# The macOS app bundle (TASK247, docs/runbook/TASK247.md): Quake2.app,
+# so that the system knows the engine is a game (Info.plist from
+# stuff/macos/Info.plist.in: LSApplicationCategoryType, GCSupportsGameMode,
+# LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
+# Contents/MacOS/ holds what release/ holds, where the loaders look (the
+# binary's own directory): quake2, the ref_*.dylib and .metallib files
+# that were built, and baseq2/game.dylib. It is built from the dynamic
+# modules of the default build and written to
+# build/<release|debug>/Quake2.app, never to release/. The bundle is not
+# signed beyond the linker's ad hoc signature, so that -portable can
+# write beside the executable.
+# MACOS_BUNDLE_ID, MACOS_MIN: CFBundleIdentifier and LSMinimumSystemVersion.
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_MIN ?= 14.0
+MACOS_APP := $(BUILDDIR)/Quake2.app
+MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
+
+.PHONY : macos-app
+
+macos-app: client game ref_metal
+	@echo "===> APP $(MACOS_APP)"
+	${Q}rm -rf '$(MACOS_APP)'
+	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
+	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
+		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
+	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
+		if [ -f "$$f" ]; then cp "$$f" '$(MACOS_APP)/Contents/MacOS/'; fi; \
+	done
 endif
 endif
 
