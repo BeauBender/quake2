@@ -980,7 +980,7 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt models: frame ") }
 		s ~ /^ref_metal: rt models: frame [0-9]+: / {
 			split(s, h, " ")
-			if (++rm > skip + 0 && h[6] + 0 > after + 0 && match(s, /sky, sun and bounce rays, [0-9]+(\.[0-9]+)? ms/)) {
+			if (++rm > skip + 0 && h[5] + 0 > after + 0 && match(s, /sky, sun and bounce rays, [0-9]+(\.[0-9]+)? ms/)) {
 				split(substr(s, RSTART, RLENGTH), f, " ")
 				print f[6] > (d "/rtmodels_ms")
 			}
@@ -988,7 +988,7 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt water: frame ") }
 		s ~ /^ref_metal: rt water: frame [0-9]+: / {
 			split(s, h, " ")
-			if (++rw > skip + 0 && h[6] + 0 > after + 0 && match(s, /[0-9]+ none, [0-9]+(\.[0-9]+)? ms/)) {
+			if (++rw > skip + 0 && h[5] + 0 > after + 0 && match(s, /[0-9]+ none, [0-9]+(\.[0-9]+)? ms/)) {
 				split(substr(s, RSTART, RLENGTH), f, " ")
 				print f[3] > (d "/rtwater_ms")
 			}
