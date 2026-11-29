@@ -3363,6 +3363,7 @@ IN_MatchJoyPreset(void)
  *   in_probe key <name> <0|1>     pushes the key event of a scancode (Up,
  *                                 Down, Left, Right, Return, Escape: the
  *                                 Siri Remote as keys)
+ *   in_probe text <string>        types the characters as text input (a menu field)
  *   in_probe pads                 lists the joysticks SDL has, and which
  *                                 one is the engine's gamepad
  *   in_probe state                prints where input goes, the player's
@@ -3534,6 +3535,29 @@ IN_Probe_f(void)
 		ev.key.down = down;
 		SDL_PushEvent(&ev);
 		Com_Printf("in_probe: key %s %s\n", Cmd_Argv(2), down ? "down" : "up");
+	}
+	else if (!strcmp(what, "text"))
+	{
+		/* typed characters, as the text input of a keyboard (a menu field takes these, not key events); the
+		   text of an SDL text event is a pointer, which has to outlive the event: a ring of one character each */
+		static char ring[64][2];
+		static int next;
+		const char *s = Cmd_Argv(2);
+
+		for (; *s; s++)
+		{
+			SDL_Event ev;
+
+			ring[next][0] = *s;
+			ring[next][1] = '\0';
+			SDL_zero(ev);
+			ev.type = SDL_EVENT_TEXT_INPUT;
+			ev.text.timestamp = SDL_GetTicksNS();
+			ev.text.text = ring[next];
+			next = (next + 1) % 64;
+			SDL_PushEvent(&ev);
+		}
+		Com_Printf("in_probe: text %s\n", Cmd_Argv(2));
 	}
 	else if (!strcmp(what, "pads"))
 	{
