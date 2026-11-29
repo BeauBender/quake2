@@ -99,3 +99,12 @@ as `PINS_BIN`, the same scratch scenarios, `r_rt_temporal` 0.9, so the accumulat
 - The M1-family row: the four scenarios at each value with the validation layer, and the stats
   line, on an M1-family Mac. Not done.
 - The GPU time of each value on each host in a quiet window. Not done: nothing was timed here.
+
+## The pins at the default
+
+`r_rt_denoiser 1` is the default, and every committed scenario but `cinematic` (it needs a
+`.cin`) was recorded with the base engine and with this branch, `PINS_SEED=1`,
+`MTL_DEBUG_LAYER=1`, `BENCH_LOCK=0`, one engine at a time, and each frame compared with `cmp`:
+53 of 53 scenarios, 23 of 23 frames each, byte-identical (`rtprimary-bounce` differed once in a
+first pass that picked its pin directories wrongly; recorded again, base against base and base
+against the branch were each 23 of 23).
