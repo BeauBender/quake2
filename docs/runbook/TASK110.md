@@ -93,7 +93,7 @@ host-tested, no runs) and 3b (the runs).
   `rt-all-h.cfg` and `rt-all-metalfx2.cfg`, in the configurations of the table above. A driver
   replays each case at 60 and 120 frames a second, captures the frames at the output with the 2D
   layer apart (TASK117's `r_hudscale 0`, `scr_centertime 0`, `con_notifytime -1`), and runs
-  `imgq` and `framediff` on them. Everything it writes goes to the artifacts folder. The mask
+  `imgq` and `framediff` on them. It writes to the output directory (a folder outside the repository). The mask
   captures (`r_rt_gbuffer_show 3`) are taken at native scale, `r_metalfx 0`, since an upscaled
   id capture would resample the id edges into values that are no multiple of 40.
 - **The candidates.**
@@ -628,7 +628,10 @@ scenario cases that need no output passed. It needs the toolchain alone and runs
    `framediff` of each candidate's frame against the reference's at each case's frames.
 5. Records what ran: the counted `metal_stats` lines of each configuration's `engine.log`.
 
-Everything goes under the output directory, outside this repository. Every wait has a bound (a record at
+Everything goes under the output directory, outside this repository. The only other write is the process
+supervisor's build in the tool cache, as every bounded script of the repo has. The driver does not make
+`release/baseq2/demos/water.dm2`: when it is missing the driver refuses and prints the command to make it,
+`scripts/pins.sh make-demo water`, which writes beside the binary (the hold runs it first). Every wait has a bound (a record at
 `IQ_TIMEOUT` + 300 s, 1,800 s + 300 s by default; `imgq`, `framediff` and the readers 120 s), every path built from a variable
 is guarded with `${VAR:?}`, and the scratch directory is removed by an EXIT trap.
 

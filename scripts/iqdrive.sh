@@ -6,8 +6,10 @@
 #
 # Needs the client and ref_metal built (make), the game data (PINS_BASEDIR, a directory holding baseq2/), a GPU
 # and a free display. It is a local run: the frames come from the game data and stay in <output directory>, which
-# lies outside this repository (scripts/pins.sh refuses a store inside a git work tree). Nothing is written
-# anywhere else but the scratch directory inside it, removed on exit.
+# lies outside this repository (scripts/pins.sh refuses a store inside a git work tree). It writes nothing else but
+# the scratch directory inside it, removed on exit, and the process supervisor's build in the tool cache, as every
+# bounded script of the repo does. It needs release/baseq2/demos/water.dm2 and refuses to run without it; make it
+# first with "scripts/pins.sh make-demo water" (that writes beside the binary, which this driver never does).
 #
 # For each of two sets of cases, the demo (the traces of rt-shadows on demo1.dm2: still, moving, fast turns, muzzle
 # flashes, lightstyle changes) and the water (rt-water on water.dm2), it:
@@ -127,10 +129,8 @@ record() {
 	[ -n "$REC_DIR" ] && [ -d "$REC_DIR" ]
 }
 
-# the water demo, made once by pins.sh when the game directory has none
-if [ ! -f release/baseq2/demos/water.dm2 ]; then
-	(export BENCH_LOCK=0; bound 900 scripts/pins.sh make-demo water) > "${OUT:?}/logs/make-demo.log" 2>&1 || die "pins.sh make-demo water failed (see logs/make-demo.log)"
-fi
+# the water demo is made by the operator, not here: pins.sh writes it beside the binary, outside the output directory
+[ -f release/baseq2/demos/water.dm2 ] || die "release/baseq2/demos/water.dm2 is missing; make it first with: scripts/pins.sh make-demo water"
 
 {
 	echo "commit $(git rev-parse --short=12 HEAD)"
