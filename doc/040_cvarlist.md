@@ -2509,8 +2509,10 @@ are not cvars. They belong to the Metal renderers.
   2`), it prints one line to standard error for each Retro
   post-process pass, `ref_metal: retro_ms <ms>`, the pass's GPU time in
   milliseconds from timestamps sampled at its encoders' stage
-  boundaries; on a device that samples none there it says so once and
-  prints nothing more. A measuring aid. Read once per renderer start.
+  boundaries (the span from the start of its first encoder to the end
+  of its last, which can overlap the work before it); on a device that
+  samples none there it says so once and prints nothing more. A
+  measuring aid. Read once per renderer start.
 
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
