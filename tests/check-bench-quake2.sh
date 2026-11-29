@@ -502,7 +502,7 @@ bundle_run() { # <gamepolicyd file> [NAME=value...]
 	: > "$BA/baseq2/config.cfg"
 	rm -f "${T:?}/run.pre"
 	mkcase brun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1' '' 40
-	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_GAMEPOLICYD="$_bg" "$@" -- \
+	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_GAMEPOLICYD="$_bg" FAKE_FS=1 "$@" -- \
 		q2h "${T:?}/brun.case" run_pre "${T:?}/brun.case" 2> "${T:?}/run.err"
 }
 bundle_test() { # says the first fault; 1 when there is one
