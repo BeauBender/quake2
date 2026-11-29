@@ -53,7 +53,7 @@ LOAD_QUIET = 8.0  # a 1-minute load above this at a run start marks its timings 
 GATING_PREFIXES = ("r_rt_", "r_metalfx")  # the cvars whose absence stops a scenario from running
 # The capture cadence (every Nth rendered frame) of a run's records. scripts/pins.sh refuses a record whose captured demo
 # frame draws characters that scripts/pins/text/<demo>-every<N>.txt does not declare, and no such file declares none, so
-# a cadence with no text file for the demo fails every record: the default is one that has it (demo1.dm2: 1 and 30).
+# a cadence with no text file for the demo fails a record as soon as a captured frame holds any text: the default is one that has it (demo1.dm2: 1 and 30).
 DEFAULT_EVERY = 30
 MAX_ENGINE_ARGS = 127  # the engine refuses an argc over 128 (argproc.c MAX_NUM_ARGVS), its own name being the first
 MAX_MODE = 30  # r_metalfx_modes is a bit set, one bit per mode
@@ -931,9 +931,9 @@ def diff_frames(ctx, a, b):
 
 
 # The words of one `scripts/pins.sh record` engine command line besides the scenario's own: its name, -datadir
-# and -portable with the path (3), the ten driver `+set` pairs (30), pins_record trace.q2r (3), pins_seed (3)
+# and -portable with the path (3), the eleven driver `+set` pairs (33, con_notifytime among them), pins_record trace.q2r (3), pins_seed (3)
 # and +demomap with the demo (2). Each `set` line of the scratch scenario adds three more (build_args).
-PINS_FIXED_WORDS = 1 + 3 + 30 + 3 + 3 + 2
+PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
 
 
 def scenario_body(scen_dir, scen_name, sets):
@@ -974,16 +974,28 @@ def option_runs_on(o, sc):
     return not ((o["group"] == "rt" and not sc.startswith("rt-")) or (o["group"] == "std" and sc not in STD_SCENARIOS))
 
 
+RECORD_LIMIT = MAX_ENGINE_ARGS + 1  # the most words (the engine's own name included) of a record's command line
+
+
 def check_record_lengths(scen_dir, options, names):
-    """Refuse a run in which a record would put more than the engine's 128 arguments on its command line
-    (pins.sh passes every cvar of the scratch scenario as a +set pair), naming the scenario and option."""
+    """The record of a scenario with no option puts every cvar of the scratch scenario on the engine's command line
+    (pins.sh passes each as a +set pair, which this generator cannot change): when even that one is over the engine's 128
+    arguments the scenario cannot be measured and the run is refused, naming the scenario. An option's record that is over
+    it is not: that row alone is skipped, and the (option, scenario, reason) of each is returned."""
+    over = []
     for sc in names:
-        for oid, sets in [("native", [("r_metalfx", "0")])] + [(o["id"], o["set"]) for o in options if option_runs_on(o, sc)]:
-            n = record_argc(scenario_body(scen_dir, sc, sets))
-            if n > MAX_ENGINE_ARGS + 1:
-                raise Refuse("the record of scenario %s with option %s would put %d arguments on the engine's command line "
-                             "(the limit is %d): scripts/pins.sh passes each cvar as a +set pair; fewer cvars in the scenario or option"
-                             % (sc, oid, n, MAX_ENGINE_ARGS + 1))
+        n = record_argc(scenario_body(scen_dir, sc, [("r_metalfx", "0")]))
+        if n > RECORD_LIMIT:
+            raise Refuse("the record of scenario %s with option native would put %d arguments on the engine's command line "
+                         "(the limit is %d): scripts/pins.sh passes each cvar as a +set pair; fewer cvars in the scenario"
+                         % (sc, n, RECORD_LIMIT))
+        for o in options:
+            if option_runs_on(o, sc):
+                n = record_argc(scenario_body(scen_dir, sc, o["set"]))
+                if n > RECORD_LIMIT:
+                    over.append((o["id"], sc, "the record would put %d arguments on the engine's command line (the limit is %d): "
+                                 "scripts/pins.sh passes each cvar of the scenario and the option as a +set pair" % (n, RECORD_LIMIT)))
+    return over
 
 
 def record(ctx, scen_name, base_sets, sets, tag):
@@ -1258,7 +1270,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
     for o in options:
         for k, v in o["set"]:
             check_console_set(k, v)
-    check_record_lengths(ctx.scen_dir, options, scen)
+    too_long = check_record_lengths(ctx.scen_dir, options, scen)
 
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
@@ -1274,6 +1286,9 @@ def _run(a, ctx, rdir, work, host, date, errors):
     for o in options:
         run_cfg_text(ctx, [], o["set"])
     rows, skipped = plan(options, base_cv, scen)
+    long_rows = dict(((o, sc), why) for o, sc, why in too_long)  # an option whose record cannot be made: no row, with the reason
+    skipped += [(o, sc, why) for (o, sc), why in sorted(long_rows.items()) if (o, sc) in set((r[0], r[1]) for r in rows)]
+    rows = [r for r in rows if (r[0], r[1]) not in long_rows]
 
     # the read-back: an option runs only when the engine reports each value as asked
     ok_opts, more = probe_options(ctx, options, rows, work)
