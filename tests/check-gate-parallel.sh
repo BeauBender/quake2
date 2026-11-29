@@ -1868,7 +1868,7 @@ cmutant() {
 	if "c_$2"; then bad "mutant $1 was not caught by case $2"; else mutants=$((mutants + 1)); fi
 	SCHED=$real quiet=0 SUPERVISE_CACHE=$(dirname "$_gsv")
 }
-cmutant group-kill-dropped interrupt 'kill(-sv_leader, sig) < 0' 'kill(sv_leader, sig) < 0'
+cmutant group-kill-dropped interrupt 'kill(-sv_leader, sig) :' 'kill(sv_leader, sig) :'
 cmutant no-kill-after-grace interrupt '		sv_group(SIGKILL, "kill-sent");' '		sv_group(0, "kill-sent");'
 cmutant no-kill-after-grace-stop stop '		sv_group(SIGKILL, "kill-sent");' '		sv_group(0, "kill-sent");'
 cmutant no-cont stop '	sv_group(SIGCONT, NULL);' '	(void)0;'
