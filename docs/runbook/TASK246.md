@@ -143,3 +143,30 @@ iqcases's lines on its stdin:
   `dis-refuse-pct`, `dis-rate-refuse`, `dis-effect-refuse`, `dis-step-refuse` and `dis-fold` (the refusal cases); case
   `d-plan` holds the case through `frames` with a cap of 2, and `s-ref` that the reference sets `r_rt_stats 2` and
   `metal_stats 1`.
+
+## Slice 2: results
+
+- **Builds.** `scripts/bench/bench.sh lock run build -- make client game ref_metal` (`BENCH_LOCK=0`) exits 0, with no
+  warning from the shaders or the touched files.
+- **Pins**, by FIX222's hold method: each record by main's build (origin/main 239a72aa3610, built from its archive in
+  scratch) and by this branch's, seeded, from one water demo (the same file on both sides), each record's frames reduced
+  to one hash of every frame's sha256. **37 of 37 scenarios outside `rtprimary-*` (and outside the image-quality
+  program's `iq-*`, which are not default pins) are byte-identical to main's, 726 frames; RT-primary: 21 of 21 records,
+  577 frames, byte-identical.** The hold's first RT-primary pass stopped on a fault of the hold script (an empty
+  argument array under `set -u`, so no branch record ran); the RT-primary half was run again on its own, and that is
+  the result above.
+- **The run.** One driver run of `scripts/iqdrive.sh` on commit 83b2a18308a9, `r_metalfx_modes` 31, seed 1, cap 8,
+  run 6, all six candidates and the three masks: 43 demo frames and 29 water frames captured, `frames kept 720,
+  failures 0`. The frames stay in the owner's artifacts folder.
+- **The frames named.** Every count line was mapped to its captured frame (`captured` equals `lines`). On `demo` the
+  shadows have 329 lines (the pass runs only with a dynamic light in range), 209 above 10 %, of which the cap keeps
+  demo frames 20, 141, 240, 314, 430, 504, 589 and 644, at 60 and at 120 Hz. On `water` the water reflections carry
+  no count (they keep no history), so `disocclusion.txt` says the case names no frame there: `lines=0`. For
+  comparison, the AO has 688 lines on `demo` (689 demo frames; the last frame's line is not printed before the
+  engine stops), 254 above 10 %, and 94 on `water`, 2 above it; the reference on `water.dm2` ran no shadow pass. The
+  scores of the case and the frames below the floor are in the design's section "The disocclusion case (TASK246)".
+
+**Checks run on this slice:** `tests/check-iqplan.sh`, `tests/check-ref-metal.sh` (it builds and runs the host tests
+in `tests/metal/`), `tests/check-bench-quake2.sh`, `tests/check-cvar-docs.sh`, `tests/check-scenario-parsers.sh`,
+`tests/check-doc-links.sh`, `tests/check-runbook-headings.sh` and `tests/check-runbook-index.sh`. The full gate,
+`scripts/test.sh`, is the parent's to run.
