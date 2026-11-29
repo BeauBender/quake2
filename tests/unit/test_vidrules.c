@@ -1223,6 +1223,19 @@ TEST(vidrules_optimize_run_cancel_and_result_items)
 	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "a run is on");
 	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 1);
 
+	/* a run is on: the result's items act on a trial candidate, so they are greyed with the run's reason, never hidden */
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
+		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
+	}
+	in.have_result = 0;
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
+		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
+	}
+
 	/* a target or a name that does not parse greys what uses it, with its own reason */
 	in = opt_caps();
 	in.target_err = "the target is a frame rate (60) or a frame time (12ms)";

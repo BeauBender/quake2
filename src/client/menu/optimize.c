@@ -81,6 +81,7 @@ static int opt_in_play;          /* inside the play call: a disconnect there is 
 static int opt_have_report;
 static char opt_demo[OPT_MAXDEMO];
 static char opt_name[VIDPRESET_MAXNAME + 1];
+static char opt_result[VIDPRESET_MAXNAME + 1];   /* the preset a finished run published, "" until one has */
 static char opt_timedemo[16];
 static float opt_warmup;
 static long long opt_run_start;
@@ -181,6 +182,16 @@ int
 Optimize_Running(void)
 {
 	return opt_state != OPT_STATE_NONE;
+}
+
+int
+Optimize_Result(char *name, size_t len)
+{
+	if (name && len)
+	{
+		Q_strlcpy(name, opt_result, (int)len);
+	}
+	return opt_result[0] != '\0';
 }
 
 /* the candidate's cvars as a set for rtpreset.c */
@@ -304,6 +315,7 @@ Opt_Finish(void)
 	r = OptSearch_Result(&opt_s, &met);
 	if (r && Opt_SaveResult() && Opt_Publish(opt_name, r))
 	{
+		Q_strlcpy(opt_result, opt_name, sizeof(opt_result));
 		Com_Printf("optimize: B is preset %s; rt_ab flips; rt_preset load %s keeps it\n", opt_name, opt_name);
 	}
 	else
@@ -617,6 +629,7 @@ Opt_Run(const char *name)
 
 	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
 	Q_strlcpy(opt_name, name, sizeof(opt_name));
+	opt_result[0] = '\0';
 	Com_Printf("optimize: the benchmark plays demos/%s and ends the current game\n", opt_demo);
 
 	RTPreset_GetState(&opt_saved);
@@ -711,6 +724,7 @@ Optimize_Init(void)
 	Opt_SetState(OPT_STATE_NONE);
 	opt_pending = 0;
 	opt_have_saved = 0;
+	opt_result[0] = '\0';
 
 	if (!added)
 	{

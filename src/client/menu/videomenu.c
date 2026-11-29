@@ -1336,18 +1336,30 @@ OptMenu_Values(void)
 	}
 }
 
-/* B holds a preset: what a run leaves, and what review, flip, save and accept act on */
+/*
+ * A run has finished and its result is still on B: what review, flip, save and accept act on. A trial
+ * candidate (B labelled for the run) and a preset the player put on B are not a result.
+ */
 static int
 OptResult(char *name, size_t len)
 {
 	rtpreset_state_t st;
+	char res[VIDPRESET_MAXNAME + 1];
 
 	RTPreset_GetState(&st);
-	if (name)
+	if (!Optimize_Result(res, sizeof(res)) || strcmp(res, st.bname))
 	{
-		Q_strlcpy(name, st.bname, (int)len);
+		if (name && len)
+		{
+			name[0] = '\0';
+		}
+		return 0;
 	}
-	return st.bname[0] != '\0';
+	if (name && len)
+	{
+		Q_strlcpy(name, res, (int)len);
+	}
+	return 1;
 }
 
 static void

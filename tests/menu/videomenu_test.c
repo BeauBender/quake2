@@ -210,6 +210,17 @@ static char opt_saved_name[VIDPRESET_MAXNAME + 1];
 static char opt_saved_vals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 static int opt_saves;
 void RTPreset_GetState(rtpreset_state_t *st) { *st = opt_state_b; }
+/* optimize.c's result: the name a finished run published, "" until one has */
+static char opt_result[VIDPRESET_MAXNAME + 1];
+int
+Optimize_Result(char *name, size_t len)
+{
+	if (name && len)
+	{
+		snprintf(name, len, "%s", opt_result);
+	}
+	return opt_result[0] != '\0';
+}
 int
 RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
 {
@@ -1919,7 +1930,11 @@ test_optimizer_screen(void)
 						"%s: %s greyed %d, %s", refs[r], names[i], (c->flags & QMF_GRAYED) != 0,
 						c->statusbar ? c->statusbar : "(none)");
 				}
-				CHECK(c->flags & QMF_GRAYED || c->statusbar, "%s: %s has no note", refs[r], names[i]);
+				/* every greyed item says why; a status bar on a live item does not stand in for it */
+				CHECK(!(c->flags & QMF_GRAYED) || (c->statusbar && c->statusbar[0]), "%s: %s greyed with no reason",
+					refs[r], names[i]);
+				CHECK((c->flags & QMF_GRAYED) || (c->statusbar && c->statusbar[0]), "%s: %s live with no note",
+					refs[r], names[i]);
 			}
 		}
 	}
@@ -1999,6 +2014,39 @@ test_optimizer_screen(void)
 	{
 		snprintf(opt_state_b.bvals[i], sizeof(opt_state_b.bvals[i]), "v%d", i);
 	}
+	/* a preset the player loaded into B (rt_preset ab) is no result: no run has finished */
+	opt_result[0] = '\0';
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		const menucommon_s *c = OptItem(om, names[i]);
+
+		CHECK((c->flags & QMF_GRAYED) && c->statusbar && strstr(c->statusbar, "no result yet"),
+			"%s with a player's B: greyed %d, %s", names[i], (c->flags & QMF_GRAYED) != 0,
+			c->statusbar ? c->statusbar : "(none)");
+	}
+	/* a run is on and B holds its trial candidate: greyed with the run's reason */
+	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimize");
+	SetCv("optimize_state", "1");
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		const menucommon_s *c = OptItem(om, names[i]);
+
+		CHECK((c->flags & QMF_GRAYED) && c->statusbar && strstr(c->statusbar, "a run is on"),
+			"%s mid-run: greyed %d, %s", names[i], (c->flags & QMF_GRAYED) != 0,
+			c->statusbar ? c->statusbar : "(none)");
+	}
+	/* a result left by an earlier run, and a new run on: still greyed */
+	snprintf(opt_result, sizeof(opt_result), "optimized");
+	snprintf(opt_state_b.bname, sizeof(opt_state_b.bname), "optimized");
+	om = OpenOpt("metal", "1", "15");
+	for (int i = 10; i < 14; i++)
+	{
+		CHECK(OptItem(om, names[i])->flags & QMF_GRAYED, "%s live mid-run with an old result", names[i]);
+	}
+	/* the run finished and published its result to B: live */
+	SetCv("optimize_state", "0");
 	om = OpenOpt("metal", "1", "15");
 	for (int i = 10; i < 14; i++)
 	{

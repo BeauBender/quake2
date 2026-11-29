@@ -562,6 +562,7 @@ vidrule_t
 VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 {
 	const vidrule_t none = { 0, "no result yet: run the optimizer first" };
+	const vidrule_t busy = { 0, "a run is on: wait for its result, or cancel it" };
 
 	if (item < 0 || item >= VIDOPT_COUNT || !in)
 	{
@@ -620,10 +621,22 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
 				(vidrule_t){ 0, "no run is on" };
 		case VIDOPT_REVIEW:
+			if (in->running)
+			{
+				return busy;
+			}
 			return in->have_result ? (vidrule_t){ 1, "prints the report in the console" } : none;
 		case VIDOPT_FLIP:
+			if (in->running)
+			{
+				return busy;
+			}
 			return in->have_result ? (vidrule_t){ 1, "shows your settings (A) or the result (B); writes none" } : none;
 		case VIDOPT_SAVE:
+			if (in->running)
+			{
+				return busy;
+			}
 			if (!in->have_result)
 			{
 				return none;
@@ -631,6 +644,10 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			return in->name_err ? (vidrule_t){ 0, in->name_err } :
 				(vidrule_t){ 1, "saves the result as presets/rt-<name>.cfg; writes no setting" };
 		case VIDOPT_ACCEPT:
+			if (in->running)
+			{
+				return busy;
+			}
 			return in->have_result ? (vidrule_t){ 1, "makes the result your settings; the preset before-optimize undoes it" } :
 				none;
 		default:

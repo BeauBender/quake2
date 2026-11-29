@@ -163,3 +163,26 @@ Run with the host shared: only byte identity is claimed, no timing.
   `tests/check-runbook-index.sh`: see the report; the full gate (`scripts/test.sh`) was not run here.
 - The bare `make` for the release build ran without the build lock: `bench.sh lock run build` stayed queued for
   more than 19 minutes behind another lane's `gate-checks.sh`, so the build was run directly (a build, no timing).
+
+## Rework round 1: a result is a finished run's result
+
+Review found that review, flip, save and accept were live during a run and on any preset in B: the screen
+counted "a result exists" as B holding a name, and every trial publishes its candidate to B (label
+`optimize`), as does `rt_preset ab <name>`.
+
+- `Optimize_Result` (`optimize.c`, declared in `optsearch.h`) is a read-only accessor for the name a finished
+  run published with `Opt_Publish(opt_name, r)`. It is set only there, cleared when a run starts and on init, so
+  a refused, failed or cancelled run leaves none. The search and the command are unchanged.
+- The screen's "a result exists" is that name equal to B's name, so a result the player has since replaced on B
+  is no result either.
+- `VidRules_Optimize` greys review, flip, save and accept while `running`, with "a run is on: wait for its
+  result, or cancel it" before the no-result reason. They stay shown.
+- Tests: `vidrules_optimize_run_cancel_and_result_items` (unit) and `test_optimizer_screen` (host): a run greys
+  items 10 to 13 with the run reason, with and without an old result; a player's B with no finished run gives
+  "no result yet"; a published result makes them live. The host check now requires every greyed item to carry a
+  non-empty reason and every live one a non-empty note.
+- Not done: showing an `optimize run` refusal on the screen. The run item closes the screen as it queues the
+  command, and the refusal is only known when the command runs, so it needs plumbing from `optimize.c` into
+  the menu, more than a few lines.
+- The run path is unchanged (only a string copy at finish and a clear at start), so the walk and the pins were
+  not repeated: no file under `src/client/refresh/` changed.
