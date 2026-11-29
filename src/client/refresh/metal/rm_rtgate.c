@@ -464,6 +464,9 @@ static const char *const rtg_cvars[] = {
 	   read only while an effect it accumulates runs, RT-primary's light among them (TASK190), which no
 	   presentation overlays: the user's value, or the water, whose reflections it blurs (slice 2b) */
 	"r_rt_temporal",
+	/* TASK110 slice 3a: RT7's converged reference, a running mean with no denoiser; read only where the
+	   accumulation runs, and it traces no ray itself */
+	"r_rt_temporal_reference",
 	/* RT6's water reflections (TASK58): a ray each water pixel */
 	"r_rt_water",
 	/* the reflections' hit shading, tilt, blend and development view: read only while r_rt_water runs */
