@@ -96,9 +96,9 @@ rm_fx_run(int m, int rt_effect, unsigned has)
 }
 
 int
-rm_fx_view_mode(float asked_v, unsigned has)
+rm_fx_view_mode(float asked_v, unsigned has, int rt_effect)
 {
-	return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), 0, has);
+	return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);
 }
 
 int

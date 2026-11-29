@@ -86,6 +86,36 @@ mtl_gb_normal(float nx, float ny, float nz)
 }
 
 /*
+ * TASK113 slice 2: the unit normal mtl_gb_normal stored (r, g, b, a read
+ * back from rgb10a2): each axis from [0, 1] to [-1, 1] and normalized
+ * (the 10-bit store is not unit length); +z, with alpha 1, where alpha is
+ * not above 0.5 (no normal written). The denoised scaler's normal input.
+ */
+static inline mtl_rgba_t
+mtl_gb_unnormal(float r, float g, float b, float a)
+{
+	mtl_rgba_t c;
+	float x = r * 2.0f - 1.0f, y = g * 2.0f - 1.0f, z = b * 2.0f - 1.0f;
+	float len = x * x + y * y + z * z;
+
+	c.a = 1.0f;
+
+	if (!(a > 0.5f) || !(len > 0.0f))
+	{
+		c.r = 0.0f;
+		c.g = 0.0f;
+		c.b = 1.0f;
+		return c;
+	}
+
+	len = 1.0f / sqrt(len);
+	c.r = x * len;
+	c.g = y * len;
+	c.b = z * len;
+	return c;
+}
+
+/*
  * The lighting resolve with every ray-traced effect at 0 (design section
  * 3, step 5: albedo x (lightmap x AO + dlight x vis + sun x vis) with AO 1
  * and no dlight or sun term): the stock product of the albedo and the

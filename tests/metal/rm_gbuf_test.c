@@ -382,6 +382,27 @@ test_normal(void)
 	CHECK(c.r == 1.0f && c.g == 0.0f);
 }
 
+/* TASK113 slice 2: the denoised scaler's normal, from what mtl_gb_normal stored */
+static void
+test_unnormal(void)
+{
+	mtl_rgba_t s = mtl_gb_normal(0, 0, 1), c = mtl_gb_unnormal(s.r, s.g, s.b, s.a);
+	const float k = 0.57735027f;
+
+	CHECK(fabsf(c.r) < 1e-6f && fabsf(c.g) < 1e-6f && fabsf(c.b - 1.0f) < 1e-6f && c.a == 1.0f);
+	s = mtl_gb_normal(-k, k, k);
+	c = mtl_gb_unnormal(s.r, s.g, s.b, s.a);
+	CHECK(fabsf(c.r + k) < 1e-5f && fabsf(c.g - k) < 1e-5f && fabsf(c.b - k) < 1e-5f);
+	/* a 10-bit store is not unit length: the result is */
+	c = mtl_gb_unnormal(0.9f, 0.5f, 0.5f, 1.0f);
+	CHECK(fabsf(c.r * c.r + c.g * c.g + c.b * c.b - 1.0f) < 1e-5f && c.r > 0.99f);
+	/* no normal written (alpha 0), or a zero vector: +z */
+	c = mtl_gb_unnormal(0.0f, 1.0f, 1.0f, 0.0f);
+	CHECK(c.r == 0.0f && c.g == 0.0f && c.b == 1.0f && c.a == 1.0f);
+	c = mtl_gb_unnormal(0.5f, 0.5f, 0.5f, 1.0f);
+	CHECK(c.r == 0.0f && c.g == 0.0f && c.b == 1.0f);
+}
+
 /* on values an rgba8 attachment holds exactly, the resolve is the stock fragment's product to the bit */
 static void
 test_resolve(void)
@@ -729,6 +750,7 @@ main(void)
 	test_motion();
 	test_motion_camera();
 	test_normal();
+	test_unnormal();
 	test_resolve();
 	test_match();
 	test_hist();

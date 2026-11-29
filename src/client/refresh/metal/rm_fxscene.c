@@ -56,6 +56,8 @@ static int dn_last = -1;        /* the denoiser of the last line, a line wheneve
 static unsigned fx_has;         /* RM_FX_HAS bits of the device */
 static unsigned fx_families;
 static int fx_mode;             /* the mode the world views run */
+static int fx_rt = -1;          /* TASK113: whether an effect was wanted when fx_mode was read, -1 before the first */
+static int fx_ran;              /* the mode the last view ran: fx_mode, the temporal one when no effect traced */
 static float fx_read;           /* TASK195: r_metalfx as last read (RM_Effect), to see a flip of rt_ab */
 static int fx_interp;
 static rm_fx_state_t fx_state;  /* the history's last view, the jitter's index, this frame's view */
@@ -99,6 +101,8 @@ RM_FX_Init(const rmb_caps_t *caps)
 	dn_said = dn_last = -1;
 	dn_views = 0;
 	fx_mode = RM_FX_OFF;
+	fx_rt = -1;
+	fx_ran = RM_FX_OFF;
 	fx_interp = 0;
 	fx_view = 0;
 	fx_views = 0;
@@ -159,6 +163,13 @@ RM_FX_Notes(void)
 	RM_FX_Say(rm_fx_note_format(note, mode, &s, line, sizeof(line)), line);
 }
 
+/* TASK113: a ray-traced effect is wanted and no development view is on (RM_Effect's overlay of r_rt_denoiser 2 counts the same) */
+static int
+RM_FX_EffectOn(void)
+{
+	return rm_rtfx_wanted() && !rm_rtfx_show_asked();
+}
+
 /* r_metalfx and r_metalfx_interp as the device allows, written back with a line when they are not */
 static void
 RM_FX_Read(void)
@@ -178,8 +189,8 @@ RM_FX_Read(void)
 		r_metalfx_modes->modified = false;
 	}
 
-	/* TASK195: the tuning harness's B side may change the value read without a write */
-	if (r_metalfx->modified || !rm_fx_same(RM_Effect(r_metalfx), fx_read))
+	/* TASK195: the tuning harness's B side may change the value read without a write; TASK113: an effect turned on or off */
+	if (r_metalfx->modified || !rm_fx_same(RM_Effect(r_metalfx), fx_read) || (RM_FX_EffectOn() != fx_rt))
 	{
 		const float asked_v = RM_Effect(r_metalfx);
 		const int asked = rm_fx_mode_of(asked_v), got = rm_fx_supported(asked, fx_has);
@@ -200,8 +211,9 @@ RM_FX_Read(void)
 					"is not supported on this device, it reads", line, sizeof(line)), line);
 		}
 
-		/* no ray-traced effect exists before RT3: the denoised scaler runs as the temporal one; none for off */
-		fx_mode = rm_fx_view_mode(asked_v, fx_has);
+		/* TASK113: the denoised scaler runs while an effect is wanted, else as the temporal one; none for off */
+		fx_rt = RM_FX_EffectOn();
+		fx_mode = rm_fx_view_mode(asked_v, fx_has, fx_rt);
 
 		if (fx_mode == RM_FX_OFF)
 		{
@@ -246,6 +258,7 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 	rm_fx_size_t s;
 	unsigned reset;
 	float scale, org[3];
+	int run;
 
 	fx_view = 0;
 	rmb_fx_unready();   /* nothing left prepared from an earlier view, whatever this one does */
@@ -265,8 +278,11 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 		return 0;
 	}
 
+	/* TASK113: the denoised scaler needs the G-buffer's normals and albedo, which only a view with an effect traced has */
+	run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
+	fx_ran = run;
 	scale = rm_fx_scale(RM_Effect(r_metalfx_scale), rm_fx_default_rows(fx_families), (int)out->h,
-			rmb_fx_max_ratio(fx_mode));
+			rmb_fx_max_ratio(run));
 
 	if (!rm_fx_sizes(out, scale, &s))
 	{
@@ -275,9 +291,9 @@ RM_FX_Begin(const rm_viewport_t *out, const float *vieworg, int *rw, int *rh, rm
 
 	VectorCopy(vieworg, org);
 	/* TASK109: an effect turned on under the scaler resets it (RM_FX_RESET_EFFECT) */
-	reset = rm_fx_step(&fx_state, fx_mode, &s, org, rm_rtfx_active(), RM_FX_CUT_DIST, &jitter[0], &jitter[1]);
+	reset = rm_fx_step(&fx_state, run, &s, org, rm_rtfx_active(), RM_FX_CUT_DIST, &jitter[0], &jitter[1]);
 
-	if (!rmb_fx_prepare(fx_mode, &s, jitter[0], jitter[1], reset != 0))
+	if (!rmb_fx_prepare(run, &s, jitter[0], jitter[1], reset != 0))
 	{
 		RM_FX_Notes();
 		jitter[0] = jitter[1] = 0.0f;
@@ -315,7 +331,7 @@ RM_FX_End(void)
 
 		if ((dn != dn_last) || (metal_stats->value >= 2) || ((dn_views % RM_FX_STATS_EVERY) == 0))
 		{
-			RM_FX_Say(rm_dn_stats_format(dn, fx_view ? fx_mode : RM_FX_OFF, line, sizeof(line)), line);
+			RM_FX_Say(rm_dn_stats_format(dn, fx_view ? fx_ran : RM_FX_OFF, line, sizeof(line)), line);
 		}
 
 		dn_last = dn;
@@ -333,7 +349,7 @@ RM_FX_End(void)
 	if (metal_stats && metal_stats->value &&
 		(fx_resets || (metal_stats->value >= 2) || ((fx_views % RM_FX_STATS_EVERY) == 0)))
 	{
-		RM_FX_Say(rm_fx_stats_format(fx_mode, &fx_size, fx_resets, rmb_fx_gpu_ms(), line, sizeof(line)), line);
+		RM_FX_Say(rm_fx_stats_format(fx_ran, &fx_size, fx_resets, rmb_fx_gpu_ms(), line, sizeof(line)), line);
 	}
 
 	fx_views++;
