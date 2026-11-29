@@ -59,6 +59,9 @@ int RM_GB_Begin(rm_view_t *view, int stencil, const float *clear_rgba);
 /* the path of the view being drawn, FORWARD outside one */
 int RM_GB_Path(void);
 
+/* TASK110 slice 3a: the view being drawn is r_rt_gbuffer_show 7's region view, which marks the forward pass */
+int RM_GB_RegionView(void);
+
 /*
  * The pixels of the view being drawn per frame pixel (rm_gb_pixel_scale):
  * below 1 on a MOTION or GBUFFER view drawn below the frame's size, which

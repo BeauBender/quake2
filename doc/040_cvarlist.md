@@ -1494,11 +1494,41 @@ is.
   view: `1` the texture colour, `2` the surface direction, `3` the
   material number, `4` the motion (red and green are half plus the motion
   in pixels over 16, blue is set where something was drawn), `5` the
-  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. `0`
-  (the default) shows the picture; a value above `6` counts as `6`, a
-  value that is not a finite number counts as `0`, and a fraction is cut
-  to the whole number below it. Cheat-protected: reset to `0` in
-  multiplayer. Applies from the next frame.
+  light, `6` the depth; `1` to `3` and `5` only with `r_rt_gbuffer`. Two
+  more are the image-quality program's (TASK110 slice 3a,
+  `docs/runbook/TASK110.md`). `7`, only with `r_rt_gbuffer` (or an
+  effect that takes the G-buffer), is the region view: each pixel is grey
+  at a fixed level, its region's number times 40, as `3`'s material
+  numbers are: `0` nothing drawn, `40` the world, `80` a model, `120`
+  water (an opaque warped surface, or a translucent one drawn over the
+  picture: water, slime, lava), `160` the sky, `200` anything else drawn
+  over the lit picture (particles, sprites, beams, flash blobs,
+  translucent models and the translucent surfaces that are not warped),
+  `240` the view weapon. The levels come from what the passes wrote (the
+  material number and, for what is drawn over the picture, a mark in the
+  stencil), not from the picture; a model's shadow and the screen blend
+  mark nothing. In this view each translucent surface is drawn on its
+  own. Where forward draws overlap, the last one to pass the depth test
+  sets the level; particles and translucent entities write no depth, so
+  translucent water drawn after a particle in front of it reads `120`,
+  not `200`. `8` is the linear depth: each pixel's distance in front of the eye
+  in sixteenths of a unit, a 24-bit number whose high byte is red, middle
+  byte green and low byte blue (distance = (red x 65536 + green x 256 +
+  blue) / 16), with every channel `255` where nothing was drawn or no
+  distance is known and `255, 255, 254` beyond about a million units; it
+  uses the view's projection, so the view weapon's pixels, drawn with a
+  range of their own, do not give its true distance. The code is made
+  from the 32-bit float depth attachment; its rounding is exact below
+  2^23 sixteenths (524,288 units), beyond any far plane the views use,
+  but the GPU divides with Metal's default fast math, so at a rounding
+  boundary the code can differ by one from the host function. Both are exact only
+  where the view is drawn at the output (`r_metalfx 0`,
+  `r_rt_gbuffer_scale 1`) and read back without a curve (`r_hdr 0`):
+  scaling resamples the levels and the bytes. `0` (the default) shows the
+  picture; a value above `8` counts as `8`, a value that is not a finite
+  number counts as `0`, and a fraction is cut to the whole number below
+  it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
+  frame.
 
 * **r_rt_gunshadow**: When set to `1`, the view weapon is part of the
   ray-traced scene, so that later ray-traced effects shade it and let it
@@ -1600,8 +1630,11 @@ is.
   option E) the queries run instead in a fragment pass of their own at
   the effect's size, and the effect's upsample builds the full-size
   result from it as it does for the compute pass. The shadows go to the
-  render stage only while `r_rt_temporal` does not accumulate the
-  shadows (`0`) and `r_rt_shadows_show` is `0`. The ambient occlusion
+  render stage only while `r_rt_shadows_show` is `0`; there they keep no
+  history, so `r_rt_temporal` reads `0` for the shadows (the render line
+  then ends `; r_rt_temporal reads 0 for the shadows (no history on the
+  render stage)`), and they draw what the compute pass draws at
+  `r_rt_temporal 0`. The ambient occlusion
   goes there only while `r_rt_temporal` is `0` (so neither its
   accumulation nor its denoiser runs) and `r_rt_ao_show` is `0`; at
   `r_rt_ao_scale 1` also only while the sun (`r_rt_sun`) does not trace
@@ -1612,9 +1645,13 @@ is.
   draws both. Otherwise each effect's compute pass runs as before. Both
   paths draw the same picture (the card's pins compare them
   within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
-  comparison). A view on the render stage takes no ray counts and no
-  GPU time, so `r_rt_stats` shows nothing for it (`r_rt_stats 2` prints no
-  line for that effect). The renderer says which
+  comparison). The shadows on the render stage take their ray counts
+  from the fragment shader, so `r_rt_stats 2` prints their line as for
+  the compute pass; its time is the pass at the effect size and its
+  upsample below a scale of `1`, and `-` in the lighting resolve, whose
+  time is not the shadows' alone. The ambient occlusion on the render
+  stage takes no ray counts and no GPU time (`r_rt_stats 2` prints no AO
+  line for it). The renderer says which
   path each effect takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
@@ -1817,7 +1854,8 @@ is.
   one that accumulated nothing (every effect off); one effect's history
   also starts again after a frame whose pass it skipped. It accumulates
   `r_rt_shadows` (each light's visibility, before the light is added),
-  `r_rt_sun` and `r_rt_ao`, each with its own history and one reset for
+  `r_rt_sun` and `r_rt_ao` (the shadows not on the render stage,
+  `r_rt_stage`, where they keep no history), each with its own history and one reset for
   the three. While it is above `0`, the accumulated AO and sun are also
   denoised before the resolve: a 5 x 5 blur guided by the distance from
   the eye and the normal, full on a pixel with one sample in its history
@@ -1878,6 +1916,23 @@ is.
   class: the row and its default are the same on every device (whether a
   default may differ by device class is decision 0014's open question).
   The settings optimizer does not search it.
+
+* **r_rt_temporal_reference**: A development setting of the Metal
+  renderer, the image-quality program's converged reference (TASK110
+  slice 3a, `docs/runbook/TASK110.md`). When set to a number above `0`,
+  RT7's history (`r_rt_temporal`) is the plain running mean of its
+  samples instead of the blend, up to 255 samples, after which each new
+  one weighs 1/256, and no denoiser runs: neither the AO's and the sun's
+  5 x 5 filter, nor RT-primary's, nor the water reflections' blur. It
+  takes effect only where `r_rt_temporal` is above `0` (at `0` no history
+  is made, so the denoisers alone are off). Every rejection and reset
+  of `r_rt_temporal` still applies, so the mean converges only while the
+  same view is drawn again and again. The water reflections keep no
+  history, so with the reference on the water is a single frame's trace,
+  not converged. It does not change `r_metalfx`: a run that uses the
+  reference sets `r_metalfx 0`. `0` (the default) changes nothing;
+  a negative value or one that is not a finite number counts as `0`.
+  Applies from the next frame. Not saved.
 
 * **r_rt_water**: When set to `1`, the Metal renderer gives water a
   ray-traced reflection, one bounce: from each pixel of water (the

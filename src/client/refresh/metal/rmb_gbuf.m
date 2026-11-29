@@ -42,6 +42,7 @@
 #include "header/rm_rtfx.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"   /* mtl_rts_gb_tag: the surface attachment's names (TASK131) */
+#include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
 
@@ -58,11 +59,25 @@ extern rmb_stats_t rmb_counts;
 static id<MTLTexture> t_depth, t_stencil, t_normal, t_material, t_motion, t_light, t_albedo, t_rcolor;
 static id<MTLTexture> t_surface;   /* TASK131: R32Uint, the raster's sixth attachment while the shadows trace */
 static int t_w, t_h, t_path, t_scaled, t_surf;
+static int t_region;   /* TASK110 slice 3a: t_stencil is readable, for the region view */
 
 /* the pipelines, made at the first view that needs them; failed once, never again in the session */
 static id<MTLRenderPipelineState> gb_pipes[RM_PIPE_3D_COUNT], mv_pipes[RM_PIPE_3D_COUNT], resolve_pipe, blit_pipe;
 static id<MTLRenderPipelineState> show_mv_pipe, show_gb_pipe;   /* r_rt_gbuffer_show's */
 static int show_what;
+/*
+ * TASK110 slice 3a: the region view's (r_rt_gbuffer_show 7) pipeline and
+ * the forward pass's depth-stencil states that mark the stencil's high
+ * bits, made at its first view (failed once, never again); the code of the
+ * next forward draws (rmb_gbuf_set_forward); whether this view marks; and
+ * the projection's depth row of the linear depth view (8)
+ */
+static id<MTLRenderPipelineState> show_rg_pipe;
+static id<MTLDepthStencilState> rg_states[RMB_DS_COUNT];
+static int rg_state;   /* 0 not made, 1 made, -1 failed */
+static unsigned fwd_code;
+static int view_region;
+static float show_a, show_b;
 static int pipes_state;   /* 0 not made, 1 made, -1 failed */
 static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's with the surface attachment (TASK131) */
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
@@ -161,7 +176,7 @@ rmb_gbuf_free_textures(void)
 	rmb_gbuf_tex(&t_albedo, nil);
 	rmb_gbuf_tex(&t_rcolor, nil);
 	rmb_gbuf_tex(&t_surface, nil);
-	t_w = t_h = t_path = t_scaled = t_surf = 0;
+	t_w = t_h = t_path = t_scaled = t_surf = t_region = 0;
 }
 
 static size_t
@@ -172,11 +187,11 @@ rmb_gbuf_alloc(id<MTLTexture> t)
 
 /*
  * The attachments of path at w x h (and the render-size colour target
- * when scaled, the surface attachment when surf on the GBUFFER path); 0
- * when one is not made.
+ * when scaled, the surface attachment when surf on the GBUFFER path, the
+ * stencil readable when region); 0 when one is not made.
  */
 static int
-rmb_gbuf_textures(int path, int w, int h, int scaled, int surf)
+rmb_gbuf_textures(int path, int w, int h, int scaled, int surf, int region)
 {
 	const MTLTextureUsage rt = MTLTextureUsageRenderTarget, rd = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	rm_gb_bytes_t b;
@@ -185,7 +200,8 @@ rmb_gbuf_textures(int path, int w, int h, int scaled, int surf)
 	surf = surf && (path == RM_GB_PATH_GBUFFER);
 
 	/* t_rcolor is of the colour format in force (r_hdr, TASK196): a change remakes it, as a new size does */
-	if ((t_w == w) && (t_h == h) && (t_path == path) && (t_scaled == scaled) && (t_surf == surf) && t_depth &&
+	if ((t_w == w) && (t_h == h) && (t_path == path) && (t_scaled == scaled) && (t_surf == surf) &&
+		(t_region == region) && t_depth &&
 		(!t_rcolor || ((int)t_rcolor.pixelFormat == rm_hdr_format(rmb_hdr_on()))))
 	{
 		return 1;
@@ -194,7 +210,7 @@ rmb_gbuf_textures(int path, int w, int h, int scaled, int surf)
 	rmb_gbuf_free_textures();
 
 	rmb_gbuf_tex(&t_depth, rmb_gbuf_new(MTLPixelFormatDepth32Float, w, h, rd));
-	rmb_gbuf_tex(&t_stencil, rmb_gbuf_new(MTLPixelFormatStencil8, w, h, rt));
+	rmb_gbuf_tex(&t_stencil, rmb_gbuf_new(MTLPixelFormatStencil8, w, h, region ? rd : rt));
 	rmb_gbuf_tex(&t_motion, rmb_gbuf_new(MTLPixelFormatRG16Float, w, h, rd));
 
 	if (path == RM_GB_PATH_GBUFFER)
@@ -227,6 +243,7 @@ rmb_gbuf_textures(int path, int w, int h, int scaled, int surf)
 	t_path = path;
 	t_scaled = scaled;
 	t_surf = surf;
+	t_region = region;
 
 	/* the surface attachment's own line: the one below stays TASK54's measure of the off state */
 	if (surf)
@@ -492,7 +509,89 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&blit_pipe, nil);
 	rmb_gbuf_state(&show_mv_pipe, nil);
 	rmb_gbuf_state(&show_gb_pipe, nil);
+	rmb_gbuf_state(&show_rg_pipe, nil);
 	surf_pipes_state = 0;
+
+	for (i = 0; i < RMB_DS_COUNT; i++)
+	{
+		if (rg_states[i])
+		{
+			rm_ledger_destroy(&rmb_ledger, RM_OBJ_STATE);
+			rg_states[i] = nil;
+		}
+	}
+
+	rg_state = 0;
+}
+
+/*
+ * TASK110 slice 3a: a forward depth-stencil state of the region view: the
+ * stock one's depth test and writes (rmb_new_depth_states), with every
+ * fragment that passes writing the draw's reference (rm_gb_region_ref)
+ * into the stencil's high four bits, the shadows' low four kept.
+ */
+static id<MTLDepthStencilState>
+rmb_gbuf_region_depth(MTLCompareFunction cmp, BOOL write)
+{
+	MTLDepthStencilDescriptor *d = [MTLDepthStencilDescriptor new];
+	MTLStencilDescriptor *st = [MTLStencilDescriptor new];
+	id<MTLDepthStencilState> ds;
+
+	st.stencilCompareFunction = MTLCompareFunctionAlways;
+	st.stencilFailureOperation = MTLStencilOperationKeep;
+	st.depthFailureOperation = MTLStencilOperationKeep;
+	st.depthStencilPassOperation = MTLStencilOperationReplace;
+	st.readMask = 0;
+	st.writeMask = MTL_IQ_FWD_MASK;
+	d.depthCompareFunction = cmp;
+	d.depthWriteEnabled = write;
+	d.frontFaceStencil = st;
+	d.backFaceStencil = st;
+	ds = [rmb_device newDepthStencilStateWithDescriptor:d];
+
+	if (ds)
+	{
+		rm_ledger_create(&rmb_ledger, RM_OBJ_STATE);
+	}
+
+	return ds;
+}
+
+/* the region view's pipeline and states, made at its first view; 0 when they cannot be */
+static int
+rmb_gbuf_region_made(void)
+{
+	NSError *e = nil;
+
+	if (rg_state)
+	{
+		return rg_state > 0;
+	}
+
+	if (!rmb_device || !rmb_library())
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		rg_state = -1;
+		rmb_gbuf_state(&show_rg_pipe, rmb_gbuf_new_simple(@"rm_vertex_fullscreen", @"rm_fragment_show_region", &e));
+		rg_states[RMB_DS_NONE] = rmb_gbuf_region_depth(MTLCompareFunctionAlways, NO);
+		rg_states[RMB_DS_LEQUAL_WRITE] = rmb_gbuf_region_depth(MTLCompareFunctionLessEqual, YES);
+		rg_states[RMB_DS_LEQUAL] = rmb_gbuf_region_depth(MTLCompareFunctionLessEqual, NO);
+
+		if (!show_rg_pipe || !rg_states[RMB_DS_NONE] || !rg_states[RMB_DS_LEQUAL_WRITE] || !rg_states[RMB_DS_LEQUAL])
+		{
+			fprintf(stderr, "ref_metal: the region view's pipeline cannot be made: %s\n",
+					e ? e.localizedDescription.UTF8String : "a function is missing");
+			return 0;
+		}
+
+		rg_state = 1;
+	}
+
+	return 1;
 }
 
 /*
@@ -705,6 +804,8 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	mv_set = 0;
 	alias_x = NULL;
 	dyn_n = NULL;
+	fwd_code = MTL_IQ_FWD_NONE;
+	view_region = 0;
 
 	if (!color || ((path != RM_GB_PATH_MOTION) && (path != RM_GB_PATH_GBUFFER)) || (rw < 1) || (rh < 1) ||
 		!rmb_gbuf_pipes())
@@ -715,6 +816,8 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	view_path = path;
 	/* TASK131: the surface attachment, on the GBUFFER path while the shadows trace */
 	view_surf = (path == RM_GB_PATH_GBUFFER) && surf_want && rmb_gbuf_surf_pipes();
+	/* TASK110 slice 3a: the region view, on the GBUFFER path, marks the forward pass's pixels in the stencil */
+	view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();
 	/* a MetalFX scaler (TASK111) reads the view from the render-size colour target, at any size */
 	view_scaled = ((NSUInteger)rw != color.width) || ((NSUInteger)rh != color.height) || rmb_fx_ready();
 	view_cleared = 0;
@@ -732,7 +835,7 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 
 	@autoreleasepool
 	{
-		if (!rmb_gbuf_textures(path, rw, rh, view_scaled, view_surf))
+		if (!rmb_gbuf_textures(path, rw, rh, view_scaled, view_surf, view_region))
 		{
 			return 0;
 		}
@@ -879,17 +982,52 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 
 	pass_kind = RMB_GB_PASS_NONE;
 	mv_set = 0;
-	rmb_frame_close_pass();
 
-	/* r_rt_gbuffer_show: an attachment over the view (the G-buffer's own only on its path) */
-	if ((show_what == 4) || (show_what == 6) || ((view_path == RM_GB_PATH_GBUFFER) && (show_what >= 1) && (show_what <= 5)))
+	/* TASK110 slice 3a: the region view reads the forward pass's marks, so its stencil is stored */
+	if (view_region)
+	{
+		rmb_frame_close_pass_keep();
+	}
+	else
+	{
+		rmb_frame_close_pass();
+	}
+
+	/* the region view (7): each pixel's region (mtl_iq_region) as its level, from the material id and the marks */
+	if (view_region && t_material && t_stencil)
 	{
 		@autoreleasepool
 		{
 			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
 			id<MTLRenderCommandEncoder> enc;
-			const int mvd = (show_what == 4) || (show_what == 6);
-			struct { int what; float scale; unsigned pad[2]; } u = { show_what, 16.0f, { 0, 0 } };
+
+			rmb_gbuf_att(rp, 0, rmb_gbuf_target(), 0);
+			enc = rmb_frame_open_pass(rp, 0, 0, 0);
+
+			if (enc)
+			{
+				if (rmb_fmt_bind(enc, show_rg_pipe))
+				{
+					[enc setFragmentTexture:t_material atIndex:0];
+					[enc setFragmentTexture:t_stencil atIndex:1];
+					[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+				}
+
+				rmb_frame_close_pass();
+			}
+		}
+	}
+
+	/* r_rt_gbuffer_show: an attachment over the view (the G-buffer's own only on its path; 8 the linear depth) */
+	if ((show_what == 4) || (show_what == 6) || (show_what == RM_GB_SHOW_LINDEPTH) ||
+		((view_path == RM_GB_PATH_GBUFFER) && (show_what >= 1) && (show_what <= 5)))
+	{
+		@autoreleasepool
+		{
+			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			id<MTLRenderCommandEncoder> enc;
+			const int mvd = (show_what == 4) || (show_what == 6) || (show_what == RM_GB_SHOW_LINDEPTH);
+			struct { int what; float scale; float a, b; } u = { show_what, 16.0f, show_a, show_b };
 
 			rmb_gbuf_att(rp, 0, rmb_gbuf_target(), 0);
 			enc = rmb_frame_open_pass(rp, 0, 0, 0);
@@ -1019,6 +1157,34 @@ rmb_gbuf_set_motion(const rm_gb_uniforms_t *u)
 	{
 		mv_set = 0;
 	}
+}
+
+void
+rmb_gbuf_set_forward(unsigned code)
+{
+	fwd_code = code;
+}
+
+void
+rmb_gbuf_set_show_proj(float a, float b)
+{
+	show_a = a;
+	show_b = b;
+}
+
+id<MTLDepthStencilState>
+rmb_gbuf_region_ds(int ds, id<MTLDepthStencilState> stock, unsigned *ref)
+{
+	/* the rule is rm_gb_region_ref's (host-tested); nothing marks outside the region view */
+	*ref = view_region ? rm_gb_region_ref(show_what, view_path, pass_kind, ds == RMB_DS_STENCIL_SHADOW, fwd_code) : 0u;
+
+	if (!*ref || (ds < 0) || (ds >= RMB_DS_COUNT) || !rg_states[ds])
+	{
+		*ref = 0u;
+		return stock;
+	}
+
+	return rg_states[ds];
 }
 
 void

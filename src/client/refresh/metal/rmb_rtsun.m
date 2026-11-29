@@ -584,7 +584,7 @@ rmb_rtsun_encode_lo(id<MTLComputeCommandEncoder> ce, NSUInteger w, NSUInteger h,
 			hist_cur = 1 - hist_cur;
 
 			/* the denoiser of the history just written (now t_hist[hist_cur]) at the traced size */
-			if (dn_pipe)
+			if (dn_pipe && rmb_rtt_denoise_on())
 			{
 				[ce memoryBarrierWithScope:MTLBarrierScopeTextures];
 				[ce setComputePipelineState:dlo_pipe];
@@ -752,7 +752,7 @@ rmb_rtsun_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 				 * written (now t_hist[hist_cur]), the light written again from it;
 				 * the history itself keeps the accumulation alone.
 				 */
-				if (dn_pipe)
+				if (dn_pipe && rmb_rtt_denoise_on())
 				{
 					mtl_rtd_view_t dv;
 

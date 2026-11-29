@@ -45,6 +45,7 @@
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
@@ -1307,11 +1308,13 @@ R_DrawEntitiesSplit(int raster)
 
 		if (raster ? (split & RM_GB_ENT_RASTER) : (split & RM_GB_ENT_FORWARD))
 		{
+			rmb_gbuf_set_forward(raster ? MTL_IQ_FWD_NONE : rm_gb_fwd_entity(e->flags));   /* TASK110 slice 3a */
 			R_AliasPassMode(raster ? RM_ALIAS_MODEL : RM_ALIAS_ALL);
 			R_DrawEntity(e, &depth_write);
 		}
 		else if (!raster && (split & RM_GB_ENT_SHADOW))
 		{
+			rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 			R_AliasPassMode(RM_ALIAS_SHADOW);
 			R_DrawEntity(e, &depth_write);
 		}
@@ -1330,6 +1333,7 @@ R_DrawEntitiesSplit(int raster)
 	{
 		if (r_newrefdef.entities[i].flags & RF_TRANSLUCENT)
 		{
+			rmb_gbuf_set_forward(rm_gb_fwd_entity(r_newrefdef.entities[i].flags));   /* TASK110 slice 3a */
 			R_DrawEntity(&r_newrefdef.entities[i], &depth_write);
 		}
 	}
@@ -1383,9 +1387,12 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	if (!rm_rtfx_show_only())
 	{
 		R_DrawEntitiesSplit(0);
+		/* TASK110 slice 3a: the region view's marks; the translucent surfaces set theirs, the screen blend none */
+		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
 		R_DrawAlphaSurfaces(&r_view);
+		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
 	}
 

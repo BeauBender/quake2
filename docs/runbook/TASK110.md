@@ -454,3 +454,100 @@ rate=120 case=flash count=162 frames=240,384,564,732,876,1020,1032,1128,1212,130
 **Checks run on this slice:** `tests/check-iqcases.sh`, `tests/check-ci-map.sh`,
 `tests/check-ci-parity.sh`, `tests/check-runbook-index.sh` and `tests/check-doc-links.sh`. The full
 gate, `scripts/test.sh`, is the parent's to run.
+
+## Slice 3a: the renderer outputs
+
+Three development outputs of `ref_metal`, each off by default, so that with all three off every frame
+is the one main draws. Each decision, which value or level a pixel gets, is a function the host test
+calls: `src/client/refresh/metal/common/mtl_iq_math.h` (shared with `rm_gbuf.metal`),
+`rm_gbuf.c` and `rm_rttemporal.c`. The cvars are in `doc/040_cvarlist.md`.
+
+**The region view, `r_rt_gbuffer_show 7`.** Each pixel is grey at its region's level, the region's
+number times 40, the step of the material view (`3`), so `imgq --matmask` reads either capture:
+
+| Level | Region | Written by |
+|---|---|---|
+| 0 | nothing drawn | the clear |
+| 40 | the world | the raster's material id 1 |
+| 80 | a model | the raster's material id 2 |
+| 120 | water | the raster's material id 3 (an opaque warped surface), or a translucent warped surface of the forward pass |
+| 160 | the sky | the raster's material id 4 |
+| 200 | particles, sprites, beams | every other draw of the forward pass: flash blobs, particles, beams, sprites, translucent models and the translucent surfaces that are not warped |
+| 240 | the view weapon | the `RF_WEAPONMODEL` entity, which takes the forward pass (`rm_gb_entity_split`) |
+
+The forward pass marks its pixels in the stencil's high four bits (`MTL_IQ_FWD_*`): in this view
+each forward draw takes a depth-stencil state with the stock depth test and writes and a stencil
+replace of its code, so a fragment the depth test or the alpha test drops marks nothing. The low four
+bits stay gl1's stencil shadows' (their test reads bit 1 and their increment stays below 4), and a
+shadow or the screen blend marks nothing, so a shadowed surface keeps its region. The scene sets the
+code before each forward entity (`rm_gb_fwd_entity`), the flash blobs and particles, and each
+translucent surface (`rm_gb_fwd_surface`; in this view each is drawn on its own, so its batch has one
+code). At the view's end the forward pass's stencil is stored and read with the material id
+(`mtl_iq_region`). The stencil is made readable only in this view. Textured surfaces are then levels
+40 and 80 less the silhouettes, as slice 1's table says.
+
+**The linear depth view, `r_rt_gbuffer_show 8`.** Each pixel's distance in front of the eye, from the
+depth attachment through the view's projection depth row (m[10], m[14]), in sixteenths of a unit, as
+a 24-bit code whose high byte is red, middle byte green and low byte blue:
+distance = (R x 65536 + G x 256 + B) / 16. `255, 255, 255` is no distance (nothing drawn, or none
+known); `255, 255, 254` is beyond the code's range, about a million units. The capture is 8 bits a
+channel, so the code survives it losslessly. The view weapon's pixels are drawn with a depth range of
+their own and do not give its true distance; the region view separates them.
+
+In the region view, where forward draws overlap, the last forward draw to pass the depth test sets the
+level. Particles and translucent entities write no depth, so translucent water drawn after a particle
+in front of it reads 120, not 200.
+
+The depth code comes from the float32 depth attachment. The rounding is exact below 2^23 sixteenths
+(524,288 units), beyond any far plane the views use. The GPU divides with Metal's default fast math, so
+at a rounding boundary the code can differ by one from the host function.
+
+Both views are exact only at the output size and without a curve on the readback (`r_metalfx 0`,
+`r_rt_gbuffer_scale 1`, `r_hdr 0`): scaling resamples the levels and the bytes.
+
+**The converged reference, `r_rt_temporal_reference 1`.** Where `r_rt_temporal` accumulates (above
+`0`), RT7's weight is 1 (`RM_RTT_ALPHA_REF`), which the blend's cap of n / (n + 1) makes the plain
+running mean of a history's samples, up to 255 (`MTL_RTT_COUNT_MAX`); and no denoiser runs (the AO's
+and the sun's 5 x 5 filter, RT-primary's, the water reflections' blur), through one switch of the back
+end set at each world view. Every rejection and reset still applies, so 3b's driver feeds the same
+refdef again for each frame it converges. `r_rt_temporal 0` keeps its meaning: no history is made.
+The water reflections keep no history, so with the reference on the water is a single frame's trace, not
+converged. The reference does not change `r_metalfx`: runs that use it set `r_metalfx 0`.
+
+**The host test.** `tests/metal/rm_iqout_test.c`, each failed check printing `FAIL <case>` first:
+`region-material`, `region-low-bits`, `region-forward`, `region-weapon`, `region-water`,
+`region-level`, `region-ref` and its `-show`, `-path`, `-pass`, `-shadow` and `-code` cases,
+`fwd-entity`, `fwd-surface`, `show`, `depth-linear` (with exact rounding cases), `depth-ratio`,
+`depth-none`, `depth-max`, `depth-bytes`, `depth-decode`, `ref-on`, `ref-alpha`, `ref-view`,
+`ref-denoise` and `ref-mean` (64 samples blended at the reference's weight are their mean; at 0.98
+they are not). On the stubs it printed `rm_iqout_test: 109 checks, 61 failed`.
+
+**The check.** `tests/check-ref-metal.sh` part (k) builds the test over a copy of the tree, then 31
+mutants of `common/mtl_iq_math.h`, `rm_gbuf.c`, `header/rm_gbuf.h`, `rm_rttemporal.c` and
+`header/rm_rttemporal.h`, each target found exactly once in its file, each of which must build and be
+refused by its own case's `FAIL` line; then 30 wiring pins: the 3D draw's depth-stencil state through
+`rmb_gbuf_region_ds`, its rule, the readable stencil, the reference's view, the denoisers' switch and
+its four gates, and the scene's codes (the reset of the reference after a marked draw, the forward bracket
+around the flash blobs, particles and alpha surfaces, the flush before a surface's code, the view's region
+and its stored stencil, and the show calls), and the check asserts the pin total.
+
+**The hold.** Not run here. The builds; `check-ref-metal`, `check-ios`, `check-cvar-docs`,
+`check-runbook-index`, `check-runbook-headings` and `check-doc-links`; every default pin
+byte-identical to main (37 outside RT-primary, 21 RT-primary); and one record of each output at the
+output size with the 2D layer off, read by a small host program, never by eye: the region view on
+`rt-shadows` (with the weapon, entities and particles) and on `rt-water`, only the documented levels;
+the depth view on `world`, only the no-distance code or a distance from 4 to 8192 units; the
+reference on `rt-ao` completes.
+
+**Checks run on this slice:** `tests/check-ref-metal.sh`, the host tests, `tests/check-cvar-docs.sh`,
+`tests/check-runbook-index.sh`, `tests/check-runbook-headings.sh` and `tests/check-doc-links.sh`. The
+full gate, `scripts/test.sh`, is the parent's to run.
+
+## Slice 3a: results
+
+Filled from the hold run on commit e5cc5e01; the stencil reference's reset came after it, and the next hold covers it.
+
+- **Default pins.** 37 of 37 records outside RT-primary and 21 of 21 RT-primary records byte-identical to main.
+- **Region view.** `rt-shadows`: 23 frames, 7,065,600 pixels, level 0: 1, 40: 6,070,790, 80: 98,532, 120: 24,529, 160: 58,303, 200: 129,011, 240: 684,434, pixels outside the levels: 0. The water record (`rt-water`) failed on the hold's own command line (too many arguments, `argc > MAX_NUM_ARGVS`), so it is re-run pending, on `rt-shadows`'s settings over `water.dm2`.
+- **Linear depth view.** `world`: 23 frames, 7,065,600 pixels, 1 with no distance, 7,065,599 coded, nearest 19.0000 units, farthest 2350.8125 units, pixels outside the range: 0.
+- **Converged reference.** `rt-ao`: 23 frames complete with no engine errors; they differ from the 23 frames of `r_rt_temporal 0.9` alone.
