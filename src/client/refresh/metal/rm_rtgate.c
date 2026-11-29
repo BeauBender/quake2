@@ -178,7 +178,7 @@ rm_rtg_scales_format(const rm_rtg_t *g, char *buf, size_t len)
 }
 
 int
-rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
+rm_rtg_stage(float asked, int path, unsigned div, int show, int *why)
 {
 	int w = RM_RTG_STAGE_WHY_OK;
 
@@ -195,10 +195,6 @@ rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why)
 	else if ((div < 1) || (div > MTL_RTAO_DIV_MAX))
 	{
 		w = RM_RTG_STAGE_WHY_SCALE;
-	}
-	else if (acc)
-	{
-		w = RM_RTG_STAGE_WHY_TEMPORAL;
 	}
 	else if (show)
 	{
@@ -219,7 +215,7 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 	int w = RM_RTG_STAGE_WHY_OK;
 
 	/* the shadows' rule for the request, the device and the scale; then the AO's own, in their order */
-	if (rm_rtg_stage(asked, path, div, 0, 0, &w) == RM_RTG_STAGE_RENDER)
+	if (rm_rtg_stage(asked, path, div, 0, &w) == RM_RTG_STAGE_RENDER)
 	{
 		if (ao_dn)
 		{
@@ -312,9 +308,12 @@ rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 	}
 }
 
-/* the line of an effect (fx, "shadows" or "ao") */
+/* slice 4: the ending of the shadows' render line while r_rt_temporal is above 0 (design section 4) */
+#define RTG_STAGE_RT7_NOTE "; r_rt_temporal reads 0 for the shadows (no history on the render stage)"
+
+/* the line of an effect (fx, "shadows" or "ao"); rt7 (the shadows alone) ends the render line with the note */
 static int
-rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *buf, size_t len)
+rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
 	char scale[64];
 
@@ -326,9 +325,9 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *b
 	/* slice 3: below divisor 1 the queries run in a fragment pass of their own at the effect size */
 	if ((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK))
 	{
-		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: render stage (r_rt_stage 1): %s", fx,
-				(div > 1) ? "the queries in a fragment pass at the effect size" : "the queries in the lighting resolve"),
-				buf, len);
+		return rtg_put(snprintf(buf, len, "ref_metal: rt %s: render stage (r_rt_stage 1): %s%s", fx,
+				(div > 1) ? "the queries in a fragment pass at the effect size" : "the queries in the lighting resolve",
+				rt7 ? RTG_STAGE_RT7_NOTE : ""), buf, len);
 	}
 
 	if (why == RM_RTG_STAGE_WHY_OFF)
@@ -343,19 +342,40 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, char *b
 int
 rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("shadows", 0, stage, why, div, buf, len);
+	return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);
 }
 
 int
 rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("ao", 1, stage, why, div, buf, len);
+	return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);
 }
 
 int
 rm_rtg_stage_key(int stage, int why, unsigned div)
 {
 	return stage * 16 + why + (((stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK) && (div > 1)) ? 256 : 0);
+}
+
+/* slice 4: the design's reading, RT7's history for the shadows off the render stage alone */
+int
+rm_rtg_stage_hist(int stage, int acc)
+{
+	return acc && (stage != RM_RTG_STAGE_RENDER);
+}
+
+int
+rm_rtg_stage_rt7_format(int stage, int why, unsigned div, int rt7, char *buf, size_t len)
+{
+	/* the note ends the render line alone (rtg_stage_line) */
+	return rtg_stage_line("shadows", 0, stage, why, div, rt7, buf, len);
+}
+
+int
+rm_rtg_stage_rt7_key(int stage, int why, unsigned div, int rt7)
+{
+	return rm_rtg_stage_key(stage, why, div) +
+		((rt7 && (stage == RM_RTG_STAGE_RENDER) && (why == RM_RTG_STAGE_WHY_OK)) ? 512 : 0);
 }
 
 int

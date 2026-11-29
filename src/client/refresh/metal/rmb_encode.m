@@ -1823,6 +1823,18 @@ rmb_frame_cut(void)
 	return 1;
 }
 
+/*
+ * TASK61 slice 4, round 2 (review N1): the frame's command buffer as it
+ * stands, the open pass kept open: the one a draw encoded now runs in
+ * (rmb_frame_cut may have replaced the one rmb_frame_compute gave out
+ * earlier in the frame); nil outside a frame or in a skipped one.
+ */
+id<MTLCommandBuffer>
+rmb_frame_cmd(void)
+{
+	return (frame_open && !frame_skipped) ? frame_cmd : nil;
+}
+
 unsigned long
 rmb_frame_next(void)
 {

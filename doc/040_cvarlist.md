@@ -1619,8 +1619,11 @@ is.
   option E) the queries run instead in a fragment pass of their own at
   the effect's size, and the effect's upsample builds the full-size
   result from it as it does for the compute pass. The shadows go to the
-  render stage only while `r_rt_temporal` does not accumulate the
-  shadows (`0`) and `r_rt_shadows_show` is `0`. The ambient occlusion
+  render stage only while `r_rt_shadows_show` is `0`; there they keep no
+  history, so `r_rt_temporal` reads `0` for the shadows (the render line
+  then ends `; r_rt_temporal reads 0 for the shadows (no history on the
+  render stage)`), and they draw what the compute pass draws at
+  `r_rt_temporal 0`. The ambient occlusion
   goes there only while `r_rt_temporal` is `0` (so neither its
   accumulation nor its denoiser runs) and `r_rt_ao_show` is `0`; at
   `r_rt_ao_scale 1` also only while the sun (`r_rt_sun`) does not trace
@@ -1631,9 +1634,13 @@ is.
   draws both. Otherwise each effect's compute pass runs as before. Both
   paths draw the same picture (the card's pins compare them
   within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
-  comparison). A view on the render stage takes no ray counts and no
-  GPU time, so `r_rt_stats` shows nothing for it (`r_rt_stats 2` prints no
-  line for that effect). The renderer says which
+  comparison). The shadows on the render stage take their ray counts
+  from the fragment shader, so `r_rt_stats 2` prints their line as for
+  the compute pass; its time is the pass at the effect size and its
+  upsample below a scale of `1`, and `-` in the lighting resolve, whose
+  time is not the shadows' alone. The ambient occlusion on the render
+  stage takes no ray counts and no GPU time (`r_rt_stats 2` prints no AO
+  line for it). The renderer says which
   path each effect takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
@@ -1836,7 +1843,8 @@ is.
   one that accumulated nothing (every effect off); one effect's history
   also starts again after a frame whose pass it skipped. It accumulates
   `r_rt_shadows` (each light's visibility, before the light is added),
-  `r_rt_sun` and `r_rt_ao`, each with its own history and one reset for
+  `r_rt_sun` and `r_rt_ao` (the shadows not on the render stage,
+  `r_rt_stage`, where they keep no history), each with its own history and one reset for
   the three. While it is above `0`, the accumulated AO and sun are also
   denoised before the resolve: a 5 x 5 blur guided by the distance from
   the eye and the normal, full on a pixel with one sample in its history

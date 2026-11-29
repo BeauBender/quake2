@@ -145,6 +145,7 @@ fast check-supervise.sh
 fast check-title-fit.sh
 fast check-tvos.sh
 fast check-unit-sanitizers.sh
+fast check-unix-linebuf.sh
 fast check-upscale-metalfx.sh
 fast check-upscale-report.sh
 fast check-upscale-vt.sh

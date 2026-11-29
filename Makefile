@@ -1071,6 +1071,7 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/rm_rtshadow_temporal.metal \
 		src/client/refresh/metal/rm_rtshadow_lo.metal \
 		src/client/refresh/metal/rm_rtshadow_rs.metal \
+		src/client/refresh/metal/rm_rtshadow_rs_count.h \
 		src/client/refresh/metal/rm_rtao.metal \
 		src/client/refresh/metal/rm_rtao_rs.metal \
 		src/client/refresh/metal/rm_rtsun.metal \

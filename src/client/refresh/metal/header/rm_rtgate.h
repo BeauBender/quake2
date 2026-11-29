@@ -83,10 +83,13 @@ int rm_rtg_traces(const rm_rtg_t *g);
  * divisor the render stage has a pass for (div, mtl_rtup_div of
  * r_rt_shadows_scale, is 1 to MTL_RTAO_DIV_MAX: slice 3, option E, where
  * below 1 the queries run in a fragment pass of their own at the effect
- * size, rm_rtg_stage_in_resolve), RT7 does not accumulate the view (acc 0)
- * and no development view is shown (show 0); else in the compute dispatch
- * (RM_RTG_STAGE_COMPUTE), the first of those that fails in *why (which may
- * be NULL), in that order. A value of asked that is not finite is 0.
+ * size, rm_rtg_stage_in_resolve) and no development view is shown (show
+ * 0); else in the compute dispatch (RM_RTG_STAGE_COMPUTE), the first of
+ * those that fails in *why (which may be NULL), in that order. A value of
+ * asked that is not finite is 0. Slice 4: RT7 no longer sends the shadows
+ * to the compute dispatch: on the render stage there is no history
+ * reprojection for them (design section 4), so r_rt_temporal reads 0 for
+ * the shadows there (rm_rtg_stage_hist).
  */
 #define RM_RTG_STAGE_COMPUTE 0
 #define RM_RTG_STAGE_RENDER  1
@@ -95,7 +98,7 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_OFF      1   /* r_rt_stage below 1 (the default) */
 #define RM_RTG_STAGE_WHY_DEVICE   2   /* the gate's path is not render-stage */
 #define RM_RTG_STAGE_WHY_SCALE    3   /* a divisor outside 1 to MTL_RTAO_DIV_MAX (slice 3; before it, any but 1) */
-#define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the view: its history is the compute pass's */
+#define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the AO: its denoiser and history are the compute pass's (slice 4: not the shadows') */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
 #define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
 #define RM_RTG_STAGE_WHY_CLOSED   7   /* slice 2: the back end's pass is not open */
@@ -104,7 +107,18 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_SHADOWS 10   /* slice 2, the AO: the shadows' compute resolve reads the AO's light */
 #define RM_RTG_STAGE_WHY_PASS    11   /* slice 3: the back end could not make the pass at the effect size */
 
-int rm_rtg_stage(float asked, int path, unsigned div, int acc, int show, int *why);
+int rm_rtg_stage(float asked, int path, unsigned div, int show, int *why);
+
+/*
+ * TASK61 slice 4: 1 when a view's shadows, at stage (rm_rtg_stage_taken's
+ * answer), keep RT7's history: r_rt_temporal is above 0 (acc not 0) and
+ * the queries are not on the render stage. On the render stage the
+ * shadows read r_rt_temporal as 0 (design section 4: no history
+ * reprojection for them there); the scene then gives the back end no
+ * temporal view, which releases the histories, and the view's line says
+ * so (rm_rtg_stage_rt7_format).
+ */
+int rm_rtg_stage_hist(int stage, int acc);
 
 /*
  * TASK61 slice 2: where a view's AO queries run, the shadows' rule for the
@@ -166,6 +180,18 @@ int rm_rtg_stage_taken(int stage, int ready, int *why);
  * else 0 and buf empty (len 0: 0).
  */
 int rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len);
+
+/*
+ * TASK61 slice 4: the shadows' line as the scene says it, rm_rtg_stage_format's
+ * with, on the render stage while r_rt_temporal is above 0 (rt7 not 0), the
+ * history it does not use:
+ *   ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve; r_rt_temporal reads 0 for the shadows (no history on the render stage)
+ * rm_rtg_stage_rt7_key is rm_rtg_stage_key's, and 512 more where that
+ * ending is said, so the line is said again when r_rt_temporal goes from 0
+ * to above it on the render stage, or back.
+ */
+int rm_rtg_stage_rt7_format(int stage, int why, unsigned div, int rt7, char *buf, size_t len);
+int rm_rtg_stage_rt7_key(int stage, int why, unsigned div, int rt7);
 
 /*
  * TASK61 slice 2: the AO's line, as rm_rtg_stage_format's with "rt ao" for

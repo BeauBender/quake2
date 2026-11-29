@@ -58,6 +58,7 @@ check-supervise.sh
 check-title-fit.sh
 check-tvos.sh
 check-unit-sanitizers.sh
+check-unix-linebuf.sh
 check-upscale-metalfx.sh
 check-upscale-report.sh
 check-upscale-vt.sh
