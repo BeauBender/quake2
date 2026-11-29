@@ -58,6 +58,12 @@ rm_rtt_alpha_ref(float v, float ref)
 }
 
 int
+rm_rtt_count(float stats)
+{
+	return isfinite(stats) && (stats >= 2.0f);
+}
+
+int
 rm_rtt_denoise(float ref)
 {
 	return !rm_rtt_reference(ref);

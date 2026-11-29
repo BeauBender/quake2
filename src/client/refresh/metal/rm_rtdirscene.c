@@ -583,16 +583,9 @@ RM_RTDir_Frame(const refdef_t *fd, int scene_ready)
 			}
 
 			/* TASK190 slice 1: the accumulation's own GPU time, on a frame that accumulated */
-			if (st[i].accumulated)
+			if (st[i].accumulated && rm_rtdir_temporal_format(&st[i], line, sizeof(line)))
 			{
-				if (st[i].tms >= 0)
-				{
-					R_Printf(PRINT_ALL, "ref_metal: rt direct temporal: frame %lu: %.3f ms\n", st[i].frame, st[i].tms);
-				}
-				else
-				{
-					R_Printf(PRINT_ALL, "ref_metal: rt direct temporal: frame %lu: - ms\n", st[i].frame);
-				}
+				R_Printf(PRINT_ALL, "%s\n", line);
 			}
 		}
 	}

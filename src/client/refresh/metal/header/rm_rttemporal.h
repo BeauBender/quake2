@@ -68,6 +68,19 @@ int rm_rtt_denoise(float ref);
 void rmb_rtt_set_denoise(int on);
 int rmb_rtt_denoise_on(void);
 
+/*
+ * TASK246 slice 2: RT7's rejections are counted on the GPU (the pixels
+ * whose history the reject rule threw away, a side channel that writes no
+ * pixel) only at r_rt_stats 2 and above, the per-frame level whose lines
+ * print them: rm_rtt_count is 1 for a finite value of 2 or more. The back
+ * end's switch (rmb_rtao.m) is off until a world view sets it from
+ * rm_rtt_count (RM_RTT_BeginView); each pass with a history (the shadows,
+ * the AO, RT-primary's world light) reads it when it encodes a view.
+ */
+int rm_rtt_count(float stats);
+void rmb_rtt_set_count(int on);
+int rmb_rtt_count_on(void);
+
 /* the client's teleport distance, the scaler's cut (RM_FX_CUT_DIST, rm_metalfx.h): 256 units on an axis */
 #define RM_RTT_CUT_DIST 256.0f
 
