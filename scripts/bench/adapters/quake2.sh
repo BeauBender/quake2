@@ -149,6 +149,14 @@
 #                                RT-primary model pass ("rt models") and of
 #                                the water pass ("rt water"), past skip=
 #                                lines and after_frame= frames (r_rt_stats 2)
+#   fullscreen, drawable_w, drawable_h
+#                                the window the engine made: vid_fullscreen
+#                                of its last "Setting mode" line (0 after a
+#                                fall back to a window) and its last
+#                                "Drawable size" line. A case with
+#                                fullscreen=1 whose engine did not make a
+#                                full screen window is refused (the run
+#                                fails), not measured in a window
 #   stage_shadows, stage_ao      1 when the last path line of the effect
 #                                says the render stage ("rt shadows: render
 #                                stage"), 0 for the compute dispatch; none
@@ -763,6 +771,15 @@ q2_check_log() {
 		q2_say "the engine crashed"
 		return 1
 	fi
+	# the window the case asked for is the one the engine made: its last "Setting mode" line says
+	# vid_fullscreen (0 after a fall back to a window); a case that asks for full screen and finds
+	# none, or a 0, is refused rather than measured windowed
+	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
+	_ql_want=$(q2_word fullscreen)
+	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
+		q2_say "the case asks for full screen (vid_fullscreen 1) and the engine's window was not: its last mode line says vid_fullscreen ${_ql_fs:-nothing}"
+		return 1
+	fi
 	for _ql_q in $(bench_case_get requires); do
 		case $_ql_q in
 		raytracing)
@@ -1074,7 +1091,15 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt ao: ") }
 		s ~ /^ref_metal: rt ao: render stage / { sta = 1 }
 		s ~ /^ref_metal: rt ao: compute dispatch / { sta = 0 }
+		# the window the engine made: vid_fullscreen of the last "Setting mode" line (a fallback to a window
+		# prints a later line with 0) and the last "Drawable size" line (the live one of a rotation has a suffix)
+		{ s = from("Setting mode ") }
+		s ~ /^Setting mode -?[0-9]+: [0-9]+x[0-9]+ \(vid_fullscreen [0-9]+\)/ { split(s, f, " "); fsv = f[6] + 0 }
+		{ s = from("Drawable size: ") }
+		s ~ /^Drawable size: [0-9]+x[0-9]+$/ { split(s, f, " "); split(f[3], z, "x"); dw = z[1]; dh = z[2] }
 		END {
+			if (fsv != "") printf "metric.fullscreen=%d\n", fsv
+			if (dw != "") printf "metric.drawable_w=%s\nmetric.drawable_h=%s\n", dw, dh
 			if (sts != "") printf "metric.stage_shadows=%d\n", sts
 			if (sta != "") printf "metric.stage_ao=%d\n", sta
 			if (td && num(tdf) && num(tds) && num(tdfps))
