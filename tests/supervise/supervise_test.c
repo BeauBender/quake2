@@ -323,6 +323,17 @@ at(struct run *r, const char *s)
 	return -1;
 }
 
+/*
+ * seen: whether the event w has been read or is still to come. The
+ * supervisor may have ended before the case looked (a probe that found
+ * the events closed read them all into the log), so the log is asked first.
+ */
+static int
+seen(struct run *r, const char *w)
+{
+	return at(r, w) >= 0 || ev_wait(r, w) != NULL;
+}
+
 /* hello: the next fake's hello and its channel; NULL when the supervisor ended with none sent */
 static struct chan *
 hello(struct run *r)
@@ -482,6 +493,32 @@ probe(struct run *r)
 {
 	tick(r, 'P');
 	return ev_wait(r, "probe") != NULL;
+}
+
+/*
+ * hold_probe: the held step of the "-late" cases. The probe is a barrier
+ * for a supervisor that is still running; a group stopped by what the case
+ * did can end the supervisor first, on a slow host before the probe is sent.
+ * Set, the probe waits until the supervisor has ended (its events closed),
+ * so that order is the one that happens, not one a load may or may not cause.
+ */
+static int hold_probe;
+
+/*
+ * probe_or_end: the probe, or the end of the events when the supervisor has
+ * ended first. Either way the log holds every event up to that point, and
+ * the case judges the events, not the timing.
+ */
+static void
+probe_or_end(struct run *r)
+{
+	if (hold_probe)
+	{
+		while (ev_wait(r, "") != NULL)
+		{
+		}
+	}
+	(void)probe(r);
 }
 
 /* watch_exit: a kqueue of the runner's own that fires at the exit of pid, which must still run */
@@ -840,7 +877,9 @@ c_signal(struct run *r, int sig, const char *name)
 		char sw[64];
 
 		snprintf(sw, sizeof(sw), "signal name=%s", name);
-		if (!probe(r) || at(r, sw) < 0 || at(r, want) < 0)
+		/* the supervisor may have ended before the probe: its events say what it did */
+		probe_or_end(r);
+		if (at(r, sw) < 0 || at(r, want) < 0)
 		{
 			return fail(r, "%s to the supervisor was not forwarded (events: %s)", name, r->log);
 		}
@@ -854,7 +893,7 @@ c_signal(struct run *r, int sig, const char *name)
 	{
 		return 1;
 	}
-	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	if (!seen(r, "group-empty") || !seen(r, "reaped"))
 	{
 		return fail(r, "no group-empty and reaped events: %s", r->log);
 	}
@@ -1618,10 +1657,8 @@ c_parent_gone(struct run *r)
 	{
 	}
 	r->shell = 0;
-	if (!probe(r))
-	{
-		return fail(r, "the supervisor ended before the probe (events: %s)", r->log);
-	}
+	/* the supervisor may have ended before the probe: its events say what it did */
+	probe_or_end(r);
 	/* each of the two for its own reason (review round 1, security N4) */
 	if (at(r, "parent-gone") < 0)
 	{
@@ -1635,7 +1672,7 @@ c_parent_gone(struct run *r)
 	{
 		return 1;
 	}
-	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	if (!seen(r, "group-empty") || !seen(r, "reaped"))
 	{
 		return fail(r, "no group-empty and reaped events: %s", r->log);
 	}
@@ -1728,6 +1765,29 @@ c_parent_race(struct run *r)
 	return no_run(r, " is gone, or cannot be watched\n");
 }
 
+/* the same two cases with the supervisor already ended when the probe is sent */
+static int
+c_parent_gone_late(struct run *r)
+{
+	int rc;
+
+	hold_probe = 1;
+	rc = c_parent_gone(r);
+	hold_probe = 0;
+	return rc;
+}
+
+static int
+c_signal_term_late(struct run *r)
+{
+	int rc;
+
+	hold_probe = 1;
+	rc = c_signal(r, SIGTERM, "TERM");
+	hold_probe = 0;
+	return rc;
+}
+
 static const struct
 {
 	const char *name;
@@ -1758,6 +1818,8 @@ static const struct
 	{ "stderr-escape", c_stderr_escape, 0 },
 	{ "events-twice", c_events_twice, 0 },
 	{ "parent-gone", c_parent_gone, 1 },
+	{ "parent-gone-late", c_parent_gone_late, 1 },
+	{ "signal-term-late", c_signal_term_late, 1 },
 	{ "orphan", c_orphan, 0 },
 	{ "parent-race", c_parent_race, 1 },
 };
