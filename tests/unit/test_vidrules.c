@@ -1106,3 +1106,230 @@ TEST(vidrules_hdr_items_in_tuning_and_presets)
 	T_EQ_INT(VidRules_HdrInForce(2, 0), 0);
 	T_EQ_INT(VidRules_HdrInForce(0.5f, 0), 0);
 }
+
+/*
+ * TASK204: the settings optimizer's screen (docs/plans/settings-optimizer.md).
+ * Fourteen items, always shown; each is live or greyed with its reason.
+ */
+static vidopt_in_t
+opt_caps(void)
+{
+	vidopt_in_t in;
+
+	memset(&in, 0, sizeof(in));
+	in.rt_available = 1;
+	in.modemask = VIDMFX_ALL;
+	return in;
+}
+
+static vidrule_t
+opt(int item, const char *ref, const vidopt_in_t *in)
+{
+	return VidRules_Optimize((vidopt_t)item, ref, in);
+}
+
+TEST(vidrules_optimize_priorities_grey_by_capability)
+{
+	vidopt_in_t in = opt_caps();
+
+	/* every capability there: all six live */
+	for (int i = VIDOPT_RESOLUTION; i <= VIDOPT_PRESENTATION; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 1);
+	}
+
+	/* no scaler at all: resolution, upscale and denoise greyed with the scaler's reason */
+	in.modemask = VIDMFX_OFF;
+	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_RESOLUTION, "metal", &in).text, "no MetalFX scaler on this device");
+	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_UPSCALE, "metal", &in).text, "no MetalFX upscaler on this device");
+	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no MetalFX denoised scaler on this device");
+	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 1);
+
+	/* the spatial one alone: resolution and upscale live, denoise not */
+	in.modemask = VIDMFX_OFF | VIDMFX_SPATIAL;
+	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
+
+	/* the denoised one alone: resolution and denoise live, upscale not */
+	in.modemask = VIDMFX_OFF | VIDMFX_DENOISED;
+	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 0);
+	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 1);
+
+	/* no ray tracing: rt greyed, and denoise with it (the denoised scaler needs it) */
+	in = opt_caps();
+	in.rt_available = 0;
+	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_RT, "metal", &in).text, "ray tracing is not available on this device");
+	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "ray tracing is not available on this device");
+	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 1);
+
+	/* HDR and the presentation say VidRules_Hdr's and PresentationMode's own reasons */
+	in = opt_caps();
+	in.hdr_why = "the display's headroom is unavailable";
+	in.pres_why = "awaiting review";
+	T_EQ_INT(opt(VIDOPT_HDR, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_HDR, "metal", &in).text, "the display's headroom is unavailable");
+	T_EQ_INT(opt(VIDOPT_PRESENTATION, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_PRESENTATION, "metal", &in).text, "awaiting review");
+}
+
+TEST(vidrules_optimize_other_renderers_grey_everything)
+{
+	const char *others[] = { "gl1", "gl3", "gl4", "vk", "soft", "mylib", "", NULL };
+
+	for (int r = 0; others[r]; r++)
+	{
+		vidopt_in_t in = opt_caps();
+
+		in.have_result = 1;
+		for (int i = 0; i < VIDOPT_COUNT; i++)
+		{
+			T_EQ_INT(opt(i, others[r], &in).enabled, 0);
+			T_EQ_STR(opt(i, others[r], &in).text, "the optimizer turns the Metal renderer's settings");
+		}
+	}
+}
+
+TEST(vidrules_optimize_run_cancel_and_result_items)
+{
+	vidopt_in_t in = opt_caps();
+
+	/* no run, no result: run live, cancel greyed, the result's items greyed */
+	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_CANCEL, "metal", &in).text, "no run is on");
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
+		T_EQ_STR(opt(i, "metal", &in).text, "no result yet: run the optimizer first");
+	}
+
+	/* a result: review, flip, save and accept live */
+	in.have_result = 1;
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 1);
+	}
+
+	/* a run: run greyed, cancel live */
+	in.running = 1;
+	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "a run is on");
+	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 1);
+
+	/* a run is on: the result's items act on a trial candidate, so they are greyed with the run's reason, never hidden */
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
+		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
+	}
+	in.have_result = 0;
+	for (int i = VIDOPT_REVIEW; i <= VIDOPT_ACCEPT; i++)
+	{
+		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
+		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
+	}
+
+	/* a target or a name that does not parse greys what uses it, with its own reason */
+	in = opt_caps();
+	in.target_err = "the target is a frame rate (60) or a frame time (12ms)";
+	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, in.target_err);
+	T_EQ_INT(opt(VIDOPT_TARGET, "metal", &in).enabled, 1);   /* the field stays live: it is how it is fixed */
+	in = opt_caps();
+	in.have_result = 1;
+	in.name_err = "empty";
+	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "empty");
+	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);
+	T_EQ_STR(opt(VIDOPT_SAVE, "metal", &in).text, "empty");
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);   /* review, flip and accept need no name */
+	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 1);
+	T_EQ_INT(opt(VIDOPT_NAME, "metal", &in).enabled, 1);
+}
+
+TEST(vidrules_optimize_no_item_is_hidden)
+{
+	const char *refs_[] = { "metal", "gl1", "gl3", "soft", "mylib", "", NULL };
+	const int masks[] = { 0, VIDMFX_OFF, VIDMFX_ALL, VIDMFX_OFF | VIDMFX_SPATIAL };
+	const vidopt_in_t zero = { 0 };
+
+	T_EQ_INT(VidRules_OptimizeNum(), VIDOPT_COUNT);
+	T_EQ_INT(VIDOPT_COUNT, 14);
+
+	for (int r = 0; refs_[r]; r++)
+	{
+		for (int m = 0; m < 4; m++)
+		{
+			for (int bits = 0; bits < 64; bits++)
+			{
+				vidopt_in_t in = opt_caps();
+
+				in.modemask = masks[m];
+				in.rt_available = bits & 1;
+				in.running = (bits >> 1) & 1;
+				in.have_result = (bits >> 2) & 1;
+				in.hdr_why = ((bits >> 3) & 1) ? "no range" : NULL;
+				in.pres_why = ((bits >> 4) & 1) ? "awaiting review" : NULL;
+				in.name_err = ((bits >> 5) & 1) ? "empty" : NULL;
+
+				for (int i = 0; i < VIDOPT_COUNT; i++)
+				{
+					const vidrule_t rule = opt(i, refs_[r], &in);
+
+					/* the item has a label, and a greyed one a reason: never silently absent */
+					T_CHECK(VidRules_OptimizeLabel(i) != NULL);
+					T_CHECK(VidRules_OptimizeLabel(i)[0] != '\0');
+					T_CHECK(rule.enabled || (rule.text && rule.text[0]));
+				}
+			}
+		}
+	}
+
+	/* an item out of range is no item: greyed with a reason, labelled NULL */
+	T_EQ_INT(opt(VIDOPT_COUNT, "metal", &zero).enabled, 0);
+	T_CHECK(VidRules_OptimizeLabel(VIDOPT_COUNT) == NULL);
+	T_CHECK(VidRules_OptimizeLabel(-1) == NULL);
+}
+
+TEST(vidrules_optimize_rank_move)
+{
+	int rank[VIDOPT_NPRI] = { 0, 1, 2, 3, 4, 5 };
+	int n = 6;
+
+	/* last to first */
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 5, 0), 1);
+	T_EQ_INT(n, 6);
+	T_EQ_INT(rank[0], 5);
+	T_EQ_INT(rank[1], 0);
+	T_EQ_INT(rank[5], 4);
+
+	/* off: left out, the rest keep their order */
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 0, VIDOPT_NPRI), 1);
+	T_EQ_INT(n, 5);
+	T_EQ_INT(rank[0], 5);
+	T_EQ_INT(rank[1], 1);
+	T_EQ_INT(rank[4], 4);
+
+	/* a left-out one back in at a place; a place past the ranked ones is the end */
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 0, 2), 1);
+	T_EQ_INT(n, 6);
+	T_EQ_INT(rank[2], 0);
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 5, 5), 1);
+	T_EQ_INT(n, 6);
+	T_EQ_INT(rank[5], 5);
+
+	/* a priority out of range, or a place out of 0 to VIDOPT_NPRI, changes nothing */
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 6, 0), 0);
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, VIDOPT_NPRI + 1), 0);
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, -1, 0), 0);
+	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, -1), 0);
+	T_EQ_INT(n, 6);
+}

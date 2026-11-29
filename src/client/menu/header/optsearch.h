@@ -181,6 +181,8 @@ void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
 int Optimize_Running(void);
+/* the name of the preset a finished run published as its result (B), copied to name; 0 and "" when no run has finished since the last began */
+int Optimize_Result(char *name, size_t len);
 const char *Optimize_DemoError(const char *demo);
 /* the tests: the time of a frame, and what plays a demo and checks that it exists (NULL: the engine's) */
 void Optimize_FrameAt(long long us);
