@@ -930,10 +930,13 @@ marked `(n/a)` and skipped.
   MetalFX scalers (`r_metalfx`) run on the 16-bit colour as well, before
   the tone map; a scaler the GPU will not make in 16-bit colour is off
   with one line, and the view is stretched as without one. A live change
-  prints one line: `off`; or, with a headroom above SDR white, `on` with
-  the peak in force, `r_hdr_peak` and the display's headroom; or, without
-  one, `on, shown at SDR` with the reason (no headroom reading, or no
-  extended range) and no peak. Under the *Retro*
+  prints one line: `off`; or, on a display with extended range (a
+  potential headroom above SDR white), `on` with the peak in force,
+  `r_hdr_peak` and the display's headroom now and its potential (macOS
+  raises the headroom now from `1` once the layer is on screen, so the
+  peak in force at the switch may still be `1.00`); or, without, `on,
+  shown at SDR` with the reason (no headroom reading, or no extended
+  range) and no peak. Under the *Retro*
   presentation (`r_presentation 2`) it has no effect (the cvar keeps its
   value, and the console says so once when it is set). The readback of the
   frame (screenshots, the pins) is the picture clamped to white, in 8
@@ -958,8 +961,12 @@ marked `(n/a)` and skipped.
   The console takes `r_hdr 1` where the item is greyed.
 
 * **r_hdr_headroom**: The display's potential headroom as the Metal
-  renderer reads it, a multiple of SDR white, for the video menu's HDR
-  items; `-1` while the renderer has no reading. Set by the renderer
+  renderer reads it from the screen its window is on (on macOS the
+  screen's potential extended dynamic range, on iOS and iPadOS 16 its
+  potential EDR headroom), a multiple of SDR white, for the video menu's
+  HDR items: `1` is a display without extended range. `-1` while the
+  renderer has no reading (no screen found; always on Apple TV and
+  visionOS). Set by the renderer
   each frame its reading differs (the window may move to another
   display), so a value set here lasts until the next frame; it changes
   no picture, only which items the menu greys. Not saved.
