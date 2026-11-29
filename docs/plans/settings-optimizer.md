@@ -7,7 +7,9 @@ starting points per device class, waiting on the owner). Related plans:
 [HDR output](hdr-output.md), [the presentation modes](presentation-modes.md)
 and [the ray-tracing design](metal-raytracing-design.md) (section 8).
 
-Status: proposed. This document changes no code, no pin and no default.
+Status: partly built. Merged: the search and the `optimize` command (TASK203, #719). Open: the
+menu screen (TASK204, #696), the starting points by device class (TASK205, #697) and the
+command's follow-ups (TASK207, #718). This document itself changes no code, no pin and no default.
 Every pointer below names a file and a symbol, checked on `main` at
 `ad159234`. Line numbers are left out on purpose: they move.
 
