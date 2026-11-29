@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <setjmp.h>
 #include <string.h>
 
 #include "test.h"
@@ -23,12 +24,28 @@ static int drop_in_play;       /* Play ends the old game first, as SV_InitGame's
 static const char *fast_when = "r_rt_ao=0;";
 static long long now_us = 1000000;
 static char before[32][64];
+static int servercount;        /* the server's spawn count: each Play is a new one, as SV_SpawnServer's is */
+static int demo_end;           /* what SV_DemoEnd says of the demo that just ended */
+static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP does */
+static jmp_buf err_jump;
+
+static int
+DemoEnd(void)
+{
+	return demo_end;
+}
 
 static void
 Play(const char *demo)
 {
 	plays++;
+	servercount++;
+	demo_end = DEMOEND_NONE;
 	snprintf(played, sizeof(played), "%s", demo);
+	if (err_in_play)
+	{
+		longjmp(err_jump, 1);
+	}
 	if (drop_in_play)
 	{
 		Optimize_DemoEnd();
@@ -80,10 +97,13 @@ Fresh(void)
 	RTPreset_SetDir(t_tmpdir());
 	Optimize_SetHooks(Play, Exists);
 	Optimize_SetClock(Clock);
+	Optimize_SetDemoEnd(DemoEnd);
 	Optimize_Init();   /* the cvars at their defaults on the fresh table; the command once */
 	plays = 0;
 	demo_exists = 1;
 	drop_in_play = 0;
+	err_in_play = 0;
+	demo_end = DEMOEND_NONE;
 	fast_when = "r_rt_ao=0;";
 }
 
@@ -100,6 +120,7 @@ Restore(void)
 	RTPreset_SetState(&a);
 	Optimize_SetHooks(NULL, NULL);
 	Optimize_SetClock(NULL);
+	Optimize_SetDemoEnd(NULL);
 	/* the result a failure saved under the default name: the tests after this one start without it */
 	{
 		char path[MAX_OSPATH];
@@ -137,7 +158,7 @@ Frames(int n)
 	{
 		now_us += fast ? 10000 : 30000;
 		Optimize_TickAt(now_us);
-		Optimize_FrameAt(now_us);
+		Optimize_FrameAt(now_us, servercount);
 		CheckNoTuningCvarWritten();
 	}
 }
@@ -147,6 +168,7 @@ static void
 Demo(int n)
 {
 	Frames(n);
+	demo_end = DEMOEND_MARKER;   /* it reached its end marker */
 	Optimize_DemoEnd();
 	Cbuf_Execute();
 }
@@ -290,6 +312,69 @@ TEST(optimize_demo_without_frames_fails)
 	T_CONSOLE_HAS("no frame drawn");
 	T_CONSOLE_HAS("closest:");
 	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	Restore();
+}
+
+/* an error inside the play call (SV_Map's ERR_DROP, "failed to load game DLL") jumps out of it: the next tick
+   fails the run with its own reason, B, the A/B state and timedemo back, and not at the time cap (TASK207) */
+TEST(optimize_error_in_play_fails_at_next_tick)
+{
+	Fresh();
+	err_in_play = 1;
+	if (!setjmp(err_jump))
+	{
+		Cmd_ExecuteString("optimize run");
+		T_REQUIRE(0);   /* Play jumps out */
+	}
+	/* Com_Error's CL_Drop: a disconnect inside the unfinished play call, with no frame drawn */
+	Optimize_DemoEnd();
+	OPT_REQUIRE(Optimize_Running());
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("an error inside the play");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+	CheckNoTuningCvarWritten();
+	Restore();
+}
+
+/* a frame of the old game, drawn before the demo's own serverdata, is not in the probe's count (TASK207) */
+TEST(optimize_old_game_frames_not_counted)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	for (int i = 0; i < 20; i++)
+	{
+		now_us += 30000;
+		Optimize_FrameAt(now_us, servercount - 1);   /* the game the run began in */
+	}
+	Demo(100);   /* the probe: 100 frames of the demo */
+	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
+	T_EQ_INT(Optimize_Running(), 1);
+	Restore();
+}
+
+/* a trial's demo that ended before its end marker is no full trial, whatever its frame count (TASK207) */
+TEST(optimize_cut_short_demo_fails)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe */
+	Frames(100);
+	demo_end = DEMOEND_CUT;   /* the file ended before the marker */
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("end marker");
+
+	t_console_reset();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);
+	Frames(100);
+	demo_end = DEMOEND_NONE;   /* a player disconnect, or the demo's own text */
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("before the demo's end");
 	Restore();
 }
 

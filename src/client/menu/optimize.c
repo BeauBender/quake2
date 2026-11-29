@@ -71,6 +71,7 @@ static cvar_t *optimize_rank, *optimize_target, *optimize_stat, *optimize_rounds
 static void (*opt_play)(const char *demo);
 static int (*opt_exists)(const char *demo);
 static long long (*opt_clock)(void);
+static int (*opt_demoend)(void);
 
 static optsearch_t opt_s;
 static optinput_t opt_in;
@@ -164,6 +165,12 @@ void
 Optimize_SetClock(long long (*now)(void))
 {
 	opt_clock = now;
+}
+
+void
+Optimize_SetDemoEnd(int (*end)(void))
+{
+	opt_demoend = end;
 }
 
 static long long
@@ -422,8 +429,9 @@ Optimize_Tick(void)
 }
 
 void
-Optimize_FrameAt(long long us)
+Optimize_FrameAt(long long us, int servercount)
 {
+	(void)servercount;
 	if (!Optimize_Running() || !Opt_Check(us))
 	{
 		return;
@@ -440,11 +448,11 @@ Optimize_FrameAt(long long us)
 }
 
 void
-Optimize_Frame(void)
+Optimize_Frame(int servercount)
 {
 	if (Optimize_Running())
 	{
-		Optimize_FrameAt(Opt_Now());
+		Optimize_FrameAt(Opt_Now(), servercount);
 	}
 }
 
