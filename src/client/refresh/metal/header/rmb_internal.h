@@ -46,7 +46,12 @@ id<MTLTexture> rmb_texture_for_draw(int tid);
 id<MTLRenderPipelineState> rmb_pipe(int i);
 id<MTLRenderPipelineState> rmb_alpha_pipe(void);
 id<MTLRenderPipelineState> rmb_present_pipe(void);
-id<MTLRenderPipelineState> rmb_retro_pipe(void);
+/* TASK201: the Retro pass's pipelines, rmb_retro_pipe's which */
+#define RMB_RETRO_FETCH 0   /* the filter off, one pass through framebuffer fetch */
+#define RMB_RETRO_QUANT 1   /* the two passes': each pixel quantized once into the scratch target */
+#define RMB_RETRO_BOX   2   /* and the box (or, with the filter off, the pixel) from there into the view */
+#define RMB_RETRO_PIPES 3
+id<MTLRenderPipelineState> rmb_retro_pipe(int which);
 id<MTLSamplerState> rmb_sampler(int i);
 id<MTLRenderPipelineState> rmb_pipe3d(int i);
 id<MTLDepthStencilState> rmb_depth_state(int i);

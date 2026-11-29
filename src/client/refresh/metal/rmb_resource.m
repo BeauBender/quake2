@@ -61,8 +61,8 @@ static id<MTLRenderPipelineState> pipes[RM_PIPE_2D_COUNT];
 static id<MTLRenderPipelineState> pipes3d[RM_PIPE_3D_COUNT];
 static id<MTLRenderPipelineState> alpha_pipe;   /* FIX53: alpha 1 over a target, colour masked; nil if it did not build */
 static id<MTLRenderPipelineState> present_pipe; /* FIX51: the frame onto the drawable with alpha 1; nil if it did not build */
-static id<MTLRenderPipelineState> retro_pipe;   /* TASK184: the Retro post-process, built at its first use */
-static int retro_tried;                         /* its build was tried since the pipelines were made */
+static id<MTLRenderPipelineState> retro_pipes[RMB_RETRO_PIPES]; /* TASK184, TASK201: the Retro post-process's, built at their first use */
+static int retro_tried[RMB_RETRO_PIPES];                         /* each one's build was tried since the pipelines were made */
 static id<MTLDepthStencilState> depth_states[RMB_DS_COUNT];
 static id<MTLBuffer> buffers[RMB_MAX_BUFFERS];      /* the static (retained) buffers, private */
 static id<MTLSamplerState> samplers[RMB_SMP_CLASSES * 2];
@@ -680,8 +680,11 @@ rmb_resources_close(void)
 
 		RMB_SET_STATE(alpha_pipe, nil);
 		RMB_SET_STATE(present_pipe, nil);
-		RMB_SET_STATE(retro_pipe, nil);
-		retro_tried = 0;
+		for (i = 0; i < RMB_RETRO_PIPES; i++)
+		{
+			RMB_SET_STATE(retro_pipes[i], nil);
+			retro_tried[i] = 0;
+		}
 		fmt_descs = nil;
 		fmt_variants = nil;
 		present_hdr_pipe = nil;
@@ -1092,42 +1095,68 @@ rmb_present_pipe(void)
 }
 
 /*
- * TASK184 (PM2): the Retro post-process's pipeline (rm_fragment_retro over
- * rm_vertex_alpha's triangle), for rmb_retro_pass (rmb_encode.m). Built at
- * the first frame that runs the pass, so a stock run builds nothing more;
- * tried once until the pipelines are released, nil (with one line) when
- * it does not build.
+ * TASK184 (PM2): the Retro post-process's pipelines over rm_vertex_alpha's
+ * triangle, for rmb_retro_pass (rmb_encode.m); TASK201: which is one of
+ * RMB_RETRO_FETCH (rm_fragment_retro_fetch, the filter off in one pass
+ * through framebuffer fetch), RMB_RETRO_QUANT and RMB_RETRO_BOX (the two
+ * passes of rm_fragment_retro_quant and rm_fragment_retro_box). Built at
+ * the first frame that runs it, so a stock run builds nothing more; each
+ * tried once until the pipelines are released, nil when it does not
+ * build. QUANT and BOX say one line then; FETCH says nothing, since its
+ * caller takes the two passes in its place, and is not tried on a device
+ * that reads no framebuffer (one outside the Apple GPU families, and the
+ * simulator).
  */
 id<MTLRenderPipelineState>
-rmb_retro_pipe(void)
+rmb_retro_pipe(int which)
 {
-	if (!retro_pipe && !retro_tried && library && rmb_device)
+	static NSString *const fs[RMB_RETRO_PIPES] = {
+		@"rm_fragment_retro_fetch", @"rm_fragment_retro_quant", @"rm_fragment_retro_box"
+	};
+
+	if ((which < 0) || (which >= RMB_RETRO_PIPES))
+	{
+		return nil;
+	}
+
+	if (!retro_pipes[which] && !retro_tried[which] && library && rmb_device)
 	{
 		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
 		NSError *e = nil;
+		int fetch = 1;
 
-		retro_tried = 1;
+		retro_tried[which] = 1;
+
+#if TARGET_OS_SIMULATOR
+		fetch = 0;
+#endif
+
+		if ((which == RMB_RETRO_FETCH) && (!fetch || ![rmb_device supportsFamily:MTLGPUFamilyApple1]))
+		{
+			return nil;
+		}
+
 		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
-		d.fragmentFunction = [library newFunctionWithName:@"rm_fragment_retro"];
+		d.fragmentFunction = [library newFunctionWithName:fs[which]];
 		d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
 
 		if (d.vertexFunction && d.fragmentFunction)
 		{
-			RMB_SET_STATE(retro_pipe, rmb_new_render_pipe(d, &e));
+			RMB_SET_STATE(retro_pipes[which], rmb_new_render_pipe(d, &e));
 		}
 
-		if (retro_pipe)
+		if (retro_pipes[which])
 		{
 			rmb_counts.pipelines++;
 		}
-		else
+		else if (which != RMB_RETRO_FETCH)
 		{
-			fprintf(stderr, "ref_metal: the retro pass is off: its pipeline was not built%s%s\n",
-					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			fprintf(stderr, "ref_metal: the retro pass is off: its %s pipeline was not built%s%s\n",
+					fs[which].UTF8String, e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
 		}
 	}
 
-	return retro_pipe;
+	return retro_pipes[which];
 }
 
 id<MTLSamplerState>

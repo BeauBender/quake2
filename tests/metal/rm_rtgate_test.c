@@ -742,7 +742,7 @@ test_effect_overlaid(void)
 
 /*
  * TASK184: the Retro post-process's arithmetic (common/mtl_retro_math.h),
- * the CPU reference of rm_fragment_retro on known pixels.
+ * the CPU reference of the rm_fragment_retro_* shaders on known pixels.
  */
 static void
 test_retro_math(void)

@@ -79,8 +79,8 @@ unsigned long rmb_frame_serial = 1;
 static id<MTLTexture> color;     /* the frame's: own, or with display sync off a present slot's (FIX51) */
 static id<MTLTexture> own;       /* the frame's own colour target, private */
 static id<MTLTexture> depth;     /* depth32Float_stencil8, private */
-static id<MTLTexture> retro_src; /* TASK184: the copy of the frame the Retro pass reads, made at its first use */
-static id<MTLTexture> retro_view_src; /* TASK185: the copy of a view's render-size target the Retro pass reads at its seat in the view */
+static id<MTLTexture> retro_src; /* TASK184: the scratch target of the Retro pass over the frame (TASK201) and the tone map's copy, made at its first use */
+static id<MTLTexture> retro_view_src; /* TASK185: the Retro pass's scratch target over a view's render-size target at its seat in the view */
 static id<MTLBuffer> readbuf;    /* shared, for rmb_read */
 static id<MTLTexture> hdr_read;  /* TASK196: rmb_read's 8-bit copy of a float16 frame, made at its first use */
 static int color_defined;        /* a pass has written color since it was made */
@@ -549,7 +549,8 @@ rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
 }
 
 /*
- * The post-process seat (TASK184's Retro pass, TASK196's tone map): the
+ * The post-process seat of TASK196's tone map (and, until TASK201, of
+ * TASK184's Retro pass, rmb_retro_pass_on below): the
  * open pass ends, the rectangle (clipped to the target) is copied, and
  * one pass of the pipeline pipe() gives writes it back, with bytes at the
  * fragment's buffer 0. 0, the target untouched, outside a frame, for an
@@ -562,7 +563,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		int x, int y, int w, int h, const void *bytes, size_t len)
 {
 	id<MTLRenderPipelineState> pso;
-	int tw, th, slot;
+	int tw, th;
 
 	if (!frame_open || frame_skipped || !frame_cmd || !tgt)
 	{
@@ -613,22 +614,7 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		}
 
 		rmb_end_encoder();
-		slot = (pipe == rmb_retro_pipe) ? rmb_retro_time_slot() : -1;
-
-		if (slot >= 0)
-		{
-			MTLBlitPassDescriptor *bp = [MTLBlitPassDescriptor blitPassDescriptor];
-
-			bp.sampleBufferAttachments[0].sampleBuffer = retro_samples;
-			bp.sampleBufferAttachments[0].startOfEncoderSampleIndex = (NSUInteger)slot * 2;
-			bp.sampleBufferAttachments[0].endOfEncoderSampleIndex = MTLCounterDontSample;
-			blit = [frame_cmd blitCommandEncoderWithDescriptor:bp];
-		}
-		else
-		{
-			blit = [frame_cmd blitCommandEncoder];
-		}
-
+		blit = [frame_cmd blitCommandEncoder];
 		[blit copyFromTexture:tgt sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
 				sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1) toTexture:*scratch destinationSlice:0
 				destinationLevel:0 destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
@@ -638,15 +624,12 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		rp.colorAttachments[0].texture = tgt;
 		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-		rmb_retro_time_render(rp, slot, 0, 1);
 		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
 
 		if (!enc)
 		{
 			return 0;
 		}
-
-		rmb_retro_time_done(frame_cmd, slot);
 
 		if (!rmb_fmt_bind(enc, pso))
 		{
@@ -665,26 +648,154 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 	return 1;
 }
 
-/* the Retro pass over the rectangle of the target tgt, its copy in the slot scratch */
+/*
+ * The Retro pass over the rectangle of the target tgt (clipped to it) at
+ * the post-process seat, with no copy of it (TASK201; rm_shaders.metal's
+ * rm_fragment_retro_*): the open pass ends; with the filter off, where the
+ * device reads its framebuffer (RMB_RETRO_FETCH), one pass writes each
+ * pixel in place from its own value; otherwise each pixel is quantized
+ * once into the slot scratch (tgt's size and format, made at the first
+ * use and again at a new size or format) and a second pass writes the
+ * box of its bytes (or, with the filter off, its own) from there into
+ * tgt. 0, tgt untouched, outside a frame, for an empty rectangle or when
+ * a pipeline did not build.
+ */
 static int
 rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int filter, int curve)
 {
-	/* the fragment's box filter holds to the far corner of the rectangle clipped to the target */
-	const int tw = tgt ? (int)tgt.width : 0, th = tgt ? (int)tgt.height : 0;
-	const int cx = (x < 0) ? 0 : x, cy = (y < 0) ? 0 : y;
-	int cw = (x < 0) ? w + x : w, ch = (y < 0) ? h + y : h;
-	int p[6];
+	id<MTLRenderPipelineState> one = nil, quant = nil, box = nil;
+	int tw, th, slot, p[6];
 
-	cw = (cx + cw > tw) ? tw - cx : cw;
-	ch = (cy + ch > th) ? th - cy : ch;
-	p[0] = cx;
-	p[1] = cy;
-	p[2] = cw;
-	p[3] = ch;
+	if (!frame_open || frame_skipped || !frame_cmd || !tgt)
+	{
+		return 0;
+	}
+
+	tw = (int)tgt.width;
+	th = (int)tgt.height;
+
+	/* clipped to the target; the box filter holds to the far corner of that rectangle */
+	if (x < 0)
+	{
+		w += x;
+		x = 0;
+	}
+
+	if (y < 0)
+	{
+		h += y;
+		y = 0;
+	}
+
+	w = (x + w > tw) ? tw - x : w;
+	h = (y + h > th) ? th - y : h;
+
+	if ((w <= 0) || (h <= 0))
+	{
+		return 0;
+	}
+
+	p[0] = x;
+	p[1] = y;
+	p[2] = w;
+	p[3] = h;
 	p[4] = filter ? 1 : 0;
 	p[5] = curve;
 
-	return rmb_post_pass(tgt, scratch, rmb_retro_pipe, x, y, w, h, p, sizeof(p));
+	if (!filter)
+	{
+		one = rmb_retro_pipe(RMB_RETRO_FETCH);
+	}
+
+	if (!one && (!(quant = rmb_retro_pipe(RMB_RETRO_QUANT)) || !(box = rmb_retro_pipe(RMB_RETRO_BOX))))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		MTLRenderPassDescriptor *rp;
+		id<MTLRenderCommandEncoder> enc;
+		MTLViewport vp = { (double)x, (double)y, (double)w, (double)h, 0.0, 1.0 };
+		MTLScissorRect sc = { (NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h };
+
+		if (!one && (!*scratch || ((*scratch).width != tgt.width) || ((*scratch).height != tgt.height)
+			|| ((*scratch).pixelFormat != tgt.pixelFormat)))
+		{
+			rmb_set_texture(scratch, rmb_new_target(tgt.pixelFormat, tw, th,
+					MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+
+			if (!*scratch)
+			{
+				return 0;
+			}
+		}
+
+		rmb_end_encoder();
+		slot = rmb_retro_time_slot();
+
+		/* the first of the two passes: the rectangle of tgt quantized into scratch, which holds nothing else that is read */
+		if (!one)
+		{
+			rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			rp.colorAttachments[0].texture = *scratch;
+			rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			rmb_retro_time_render(rp, slot, 1, 0);
+			enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+			if (!enc)
+			{
+				return 0;
+			}
+
+			if (!rmb_fmt_bind(enc, quant))
+			{
+				[enc endEncoding];
+				return 0;
+			}
+
+			[enc setViewport:vp];
+			[enc setScissorRect:sc];
+			[enc setFragmentTexture:tgt atIndex:0];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[enc endEncoding];
+		}
+
+		/* the pass into tgt: in place through framebuffer fetch, or the box from scratch */
+		rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		rp.colorAttachments[0].texture = tgt;
+		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+		rmb_retro_time_render(rp, slot, one != nil, 1);
+		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+		if (!enc)
+		{
+			return 0;
+		}
+
+		if (!rmb_fmt_bind(enc, one ? one : box))
+		{
+			[enc endEncoding];
+			return 0;
+		}
+
+		rmb_retro_time_done(frame_cmd, slot);
+		[enc setViewport:vp];
+		[enc setScissorRect:sc];
+
+		if (!one)
+		{
+			[enc setFragmentTexture:*scratch atIndex:0];
+		}
+
+		[enc setFragmentBytes:p length:sizeof(p) atIndex:0];
+		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+		[enc endEncoding];
+	}
+
+	return 1;
 }
 
 int
