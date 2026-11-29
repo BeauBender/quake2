@@ -207,8 +207,15 @@ RM_Effect(const cvar_t *cv)
 
 	if (!strcmp(cv->name, "r_metalfx"))
 	{
-		return rm_pres_fx(rm_presentation, user, rm_pres_temporal,
-				rm_rtfx_show_asked(), rm_pres_below);
+		/* TASK113: r_rt_denoiser 2 reads it as the denoised scaler while an effect is wanted (a development view is unscaled) */
+		return rm_dn_metalfx(RM_FX_Denoiser(), rm_rtfx_wanted() && !rm_rtfx_show_asked(),
+				rm_pres_fx(rm_presentation, user, rm_pres_temporal, rm_rtfx_show_asked(), rm_pres_below));
+	}
+
+	/* TASK113: the accumulation and the bilateral pass are RT7's, which only r_rt_denoiser 1 runs */
+	if (!strcmp(cv->name, "r_rt_temporal"))
+	{
+		return rm_dn_temporal(RM_FX_Denoiser(), rm_pres_value(rm_presentation, cv->name, user));
 	}
 
 	return rm_pres_value(rm_presentation, cv->name, user);

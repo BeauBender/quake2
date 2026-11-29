@@ -390,6 +390,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_ao_show",
 	/* TASK194's read-only report of the gate's path for the menu: the renderer sets it, it traces nothing */
 	"r_rt_available",
+	/* TASK113: the denoiser's selection (off, RT7's bilateral, MetalFX): it overlays r_rt_temporal and
+	   r_metalfx and traces no ray itself */
+	"r_rt_denoiser",
 	/* TASK188's direct light of RT-primary (PM6): a ray each light in range and pixel, only under
 	   r_presentation 3, whose overlay reads it 1 */
 	"r_rt_direct",

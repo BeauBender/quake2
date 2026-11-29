@@ -847,6 +847,65 @@ test_format(void)
 	CHECK(rm_fx_support_format(0, buf, 0) == 0);
 }
 
+/* TASK113: r_rt_denoiser's reading, its fallback and the overlays a mode makes */
+static void
+test_denoiser(void)
+{
+	char buf[256];
+
+	/* the menu's reading: below 1 off, from 1 bilateral, from 2 MetalFX, not finite 0 */
+	CHECK(rm_dn_of(0) == RM_DN_OFF);
+	CHECK(rm_dn_of(0.99f) == RM_DN_OFF);
+	CHECK(rm_dn_of(-3) == RM_DN_OFF);
+	CHECK(rm_dn_of(1) == RM_DN_BILATERAL);
+	CHECK(rm_dn_of(1.99f) == RM_DN_BILATERAL);
+	CHECK(rm_dn_of(2) == RM_DN_METALFX);
+	CHECK(rm_dn_of(7) == RM_DN_METALFX);
+	CHECK(rm_dn_of(1e30f) == RM_DN_METALFX);
+	CHECK(rm_dn_of(NAN) == RM_DN_OFF);
+	CHECK(rm_dn_of(INFINITY) == RM_DN_OFF);
+	CHECK(rm_dn_of(-INFINITY) == RM_DN_OFF);
+
+	/* MetalFX reads as bilateral where the device lacks the denoised scaler, and only that value */
+	CHECK(rm_dn_run(2, RM_FX_HAS_ALL) == RM_DN_METALFX);
+	CHECK(rm_dn_run(2, RM_FX_HAS(2) | RM_FX_HAS(1)) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(2, 0) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(1, 0) == RM_DN_BILATERAL);
+	CHECK(rm_dn_run(0, 0) == RM_DN_OFF);
+	CHECK(rm_dn_run(NAN, RM_FX_HAS_ALL) == RM_DN_OFF);
+
+	/* the overlays: only bilateral accumulates; only MetalFX with an effect wanted reads the scaler as 3 */
+	CHECK(rm_dn_temporal(RM_DN_BILATERAL, 0.9f) == 0.9f);
+	CHECK(rm_dn_temporal(RM_DN_OFF, 0.9f) == 0.0f);
+	CHECK(rm_dn_temporal(RM_DN_METALFX, 0.9f) == 0.0f);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 1, 0.0f) == (float)RM_FX_DENOISED);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 1, 1.0f) == (float)RM_FX_DENOISED);
+	CHECK(rm_dn_metalfx(RM_DN_METALFX, 0, 1.0f) == 1.0f);
+	CHECK(rm_dn_metalfx(RM_DN_BILATERAL, 1, 2.0f) == 2.0f);
+	CHECK(rm_dn_metalfx(RM_DN_OFF, 1, 0.0f) == 0.0f);
+
+	CHECK(!strcmp(rm_dn_name(RM_DN_OFF), "off"));
+	CHECK(!strcmp(rm_dn_name(RM_DN_BILATERAL), "bilateral"));
+	CHECK(!strcmp(rm_dn_name(RM_DN_METALFX), "MetalFX"));
+	CHECK(!strcmp(rm_dn_name(3), "unknown"));
+	CHECK(!strcmp(rm_dn_name(-1), "unknown"));
+
+	CHECK(rm_dn_fallback_format(buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1 (bilateral)"));
+	CHECK(rm_dn_fallback_format(buf, 10) == 0);
+	CHECK(buf[0] == '\0');
+	CHECK(rm_dn_fallback_format(buf, 0) == 0);
+
+	CHECK(rm_dn_stats_format(RM_DN_BILATERAL, RM_FX_OFF, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser bilateral (r_rt_denoiser 1)"));
+	CHECK(rm_dn_stats_format(RM_DN_OFF, RM_FX_TEMPORAL, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser off (r_rt_denoiser 0)"));
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, sizeof(buf)) == 1);
+	CHECK(!strcmp(buf, "ref_metal: metal_stats: denoiser MetalFX (r_rt_denoiser 2), in place of the accumulation and the bilateral pass, the scaler runs as temporal"));
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, 20) == 0);
+	CHECK(rm_dn_stats_format(RM_DN_METALFX, RM_FX_TEMPORAL, buf, 0) == 0);
+}
+
 int
 main(void)
 {
@@ -870,6 +929,7 @@ main(void)
 	test_reset_line();
 	test_refusal();
 	test_format();
+	test_denoiser();
 
 	printf("rm_fx_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
