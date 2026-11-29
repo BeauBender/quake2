@@ -409,6 +409,76 @@ typedef struct
 	char bvals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 } rtpreset_state_t;
 
+/*
+ * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md),
+ * under Video options. Fourteen items, always shown, each live or greyed
+ * with its reason, never hidden (the house rule above, and the item count
+ * is the same under every renderer and capability). The first six are the
+ * priorities, numbered as optsearch.h's optpri_t (videomenu.c asserts it);
+ * a priority's row is a choice of its place in optimize_rank, 1st to 6th,
+ * or "off" (not turned).
+ *
+ * The rule reads only what vidopt_in_t gives it: the capabilities
+ * (rt_available is r_rt_available, modemask is VidRules_ModeMask of
+ * r_metalfx_modes, hdr_why is NULL where VidRules_Hdr enables "HDR" and its
+ * reason else, pres_why likewise NULL where the presentation in use can be
+ * chosen and VidRules_PresentationMode's reason else), target_err and
+ * name_err (NULL when the target and the preset name parse, else why not),
+ * running (Optimize_Running) and have_result (Optimize_Result: a run has
+ * finished and its result is still on B; a trial candidate or a preset the
+ * player put on B is none).
+ * Another renderer greys every item with "the optimizer turns the Metal
+ * renderer's settings". Run is greyed while a run is on and by a bad
+ * target or name; cancel while none is on; review, flip, save and accept
+ * while a run is on ("a run is on") and until a result exists; save also by
+ * a bad name.
+ */
+typedef enum
+{
+	VIDOPT_RESOLUTION,
+	VIDOPT_RT,
+	VIDOPT_HDR,
+	VIDOPT_UPSCALE,
+	VIDOPT_DENOISE,
+	VIDOPT_PRESENTATION,
+	VIDOPT_TARGET,
+	VIDOPT_NAME,
+	VIDOPT_RUN,
+	VIDOPT_CANCEL,
+	VIDOPT_REVIEW,
+	VIDOPT_FLIP,
+	VIDOPT_SAVE,
+	VIDOPT_ACCEPT,
+	VIDOPT_COUNT
+} vidopt_t;
+
+#define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
+
+typedef struct
+{
+	int rt_available;
+	int modemask;
+	const char *hdr_why;
+	const char *pres_why;
+	const char *target_err;
+	const char *name_err;
+	int running;
+	int have_result;
+} vidopt_in_t;
+
+int VidRules_OptimizeNum(void);
+/* the item's label, NULL out of range */
+const char *VidRules_OptimizeLabel(int item);
+vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in);
+/*
+ * Moves priority pri to place to of the ranked ones (rank[0..*n-1], highest
+ * first), or out of them for to == VIDOPT_NPRI ("off"); a place past the
+ * ranked ones is the end, the others keep their order. 0 and nothing
+ * changed for a priority out of 0 to VIDOPT_NPRI - 1 or a place out of 0
+ * to VIDOPT_NPRI.
+ */
+int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
+
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
