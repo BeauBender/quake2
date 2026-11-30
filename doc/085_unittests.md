@@ -22,7 +22,9 @@ code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
-`tests/unit/test_imgscale.c`), and the
+`tests/unit/test_imgscale.c`), the MD5 model parser
+`src/client/refresh/files/md5.c` (TASK268, which needs only the C library,
+tested in `tests/unit/test_md5.c` on generated files), and the
 software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only

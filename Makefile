@@ -1594,6 +1594,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/common/mtl_ring.o \
 	src/client/refresh/files/common.o \
 	src/client/refresh/files/models.o \
+	src/client/refresh/files/md5.o \
 	src/client/refresh/files/pcx.o \
 	src/client/refresh/files/pvs.o \
 	src/client/refresh/files/image.o \
@@ -1950,7 +1951,8 @@ endif
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
-# and soft/sw_view.c, which need only shared.c; none of it includes SDL. Needs no SDL and no game
+# and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
+# needs only the C library; none of it includes SDL. Needs no SDL and no game
 # data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
@@ -2007,6 +2009,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
+	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
