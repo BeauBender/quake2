@@ -49,6 +49,13 @@
 set -u
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
+# the family range both renderers print, from the one header they take it from (FIX258)
+famfloor=$(sed -n 's/^#define MTL_FAMILY_FLOOR \([0-9]*\).*/\1/p' src/client/refresh/metal/common/mtl_family.h)
+famlast=$(sed -n 's/^#define MTL_FAMILY_LAST \([0-9]*\).*/\1/p' src/client/refresh/metal/common/mtl_family.h)
+{ [ -n "$famfloor" ] && [ -n "$famlast" ]; } || { echo "check-metalfx-report: no family range in mtl_family.h" >&2; exit 1; }
+famrange="apple$famfloor to apple$famlast"
+famall=$(i=$famfloor; while [ "$i" -le "$famlast" ]; do printf 'apple%s ' "$i"; i=$((i + 1)); done)
+famall=${famall% }
 
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do unset "$v"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
@@ -219,7 +226,7 @@ mkfake() { # name validation(yes|no) status fps(yes|no) [noexec]
     { echo '#!/bin/sh'
       [ "${5:-}" = noexec ] || echo 'echo "execing mfx-run.cfg."'
       [ "$2" = yes ] && echo 'echo "Metal API Validation Enabled"'
-      echo 'echo "Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11"'
+      echo "echo \"Metal supportsFamily ($famrange): $famall\""
       echo "cat '$tmp/cv-present'"
       [ "$4" = yes ] && echo 'echo "689 frames, 6.0 seconds: 114.9 fps"'
       echo "exit $3"; } > "$tmp/$1"
@@ -243,7 +250,7 @@ mkfake eng-noexec yes 0 yes noexec
   echo '[ -z "${MFX_ARGC:-}" ] || echo "$# $(grep -c "^set " "$d/baseq2/mfx-run.cfg" 2>/dev/null)" >> "$MFX_ARGC"'
   echo '[ ! -f "$d/baseq2/mfx-run.cfg" ] || echo "execing mfx-run.cfg."'
   echo 'echo "Metal API Validation Enabled"'
-  echo 'echo "Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11"'
+  echo "echo \"Metal supportsFamily ($famrange): $famall\""
   echo 'mkdir -p "$d/baseq2"; : > "$d/baseq2/config.cfg.n"'
   echo 'while [ $# -gt 0 ]; do if [ "$1" = +set ]; then echo "set $2 \"$3\"" >> "$d/baseq2/config.cfg.n"; shift 3; elif [ "$1" = +exec ]; then sed -n "s/^set \([^ ]*\) \(.*\)\$/set \1 \"\2\"/p" "$d/baseq2/$2" >> "$d/baseq2/config.cfg.n"; shift 2; else shift; fi; done'
   # the cvarlist reports each cvar at the value the arguments set, as the engine does
@@ -383,10 +390,14 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     rm -f "$tmp/scen/rt-dup.cfg"
     # the report records the highest appleN of the supportsFamily line, not its last token (FIX251)
     fam() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx; print(mfx.highest_family(sys.argv[2]))' "$d" "$1" 2>&1; }
-    want_has family-order "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11')"
-    want_has family-shuffled "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple9 apple11 apple5 apple10 apple7')"
-    want_has family-truncated "apple9" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple1')"
-    want_has family-none "unknown" "$(fam 'Metal supportsFamily (apple5 to apple11): none')"
+    want_has family-order "apple$famlast" "$(fam "Metal supportsFamily ($famrange): $famall")"
+    want_has family-shuffled "apple11" "$(fam "Metal supportsFamily ($famrange): apple9 apple11 apple5 apple10 apple7")"
+    want_has family-truncated "apple9" "$(fam "Metal supportsFamily ($famrange): apple5 apple6 apple7 apple8 apple9 apple1")"
+    want_has family-none "unknown" "$(fam "Metal supportsFamily ($famrange): none")"
+    # a list either renderer cut ends in "...": its highest name is not known, whatever names are left (FIX258)
+    want_has family-cut "unknown" "$(fam "Metal supportsFamily ($famrange): apple5 apple6 apple7 apple8 apple9 apple10 ...")"
+    want_has family-cut "unknown" "$(fam "Metal supportsFamily ($famrange): apple5 apple6 apple7 apple8 apple9 apple10 app...")"
+    want_has family-cut-whole "apple$famlast" "$(fam "Metal supportsFamily ($famrange): $famall")"
     # a scenario of the real size: its largest is a record or a timed run, under the limit
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 128 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
@@ -551,8 +562,8 @@ limit" "$out"
     [ "$(cat "$w/ft/release/baseq2/config.cfg")" = 'set owner_cvar "7"' ] && [ ! -e "$w/ft/release/baseq2/config.cfg.mfx-saved" ] || ko e2e-restored "the owner's config.cfg was not put back"
     want_has build-commit "commit	$want" "$(cat "$rd/meta.tsv" 2>/dev/null)"
     want_has build-commit "build	checked" "$(cat "$rd/meta.tsv" 2>/dev/null)"
-    # the probe's supportsFamily line lists apple5 to apple11: the run records the highest (FIX237)
-    want_has build-family "family	apple11" "$(cat "$rd/meta.tsv" 2>/dev/null)"
+    # the probe's supportsFamily line lists the range of mtl_family.h: the run records the highest (FIX237)
+    want_has build-family "family	apple$famlast" "$(cat "$rd/meta.tsv" 2>/dev/null)"
     [ -s "$w/trace1" ] || ko e2e-leak "the fake engine left no trace"
     want_not e2e-leak "seen:" "$(cat "$w/trace1" 2>/dev/null)"
     # the quality and the crops of an option, from the records the stub wrote (frames 60, 120, 180)
@@ -1254,6 +1265,7 @@ mutant script-name-unchecked cfg-unsafe py 'if not CVAR_RE.fullmatch(k):' 'if Fa
 mutant script-fixed-settable cfg-fixed py 'if k in FIXED_NAMES:' 'if False:'
 mutant chunk-dup-allowed chunk-dup py 'raise Refuse("the row %s %s is in both %s and %s" % (key[0], key[1], where[key], h["dir"]))' 'pass'
 mutant family-first-name build-family py 'nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))] if fm else []' 'nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))][:1] if fm else []'
+mutant family-cut-read family-cut py 'if fm and fm.group(1).rstrip().endswith("..."):' 'if False:'
 mutant family-last-token-shuffled family-shuffled py 'return "apple%d" % max(nums) if nums else "unknown"' 'return "apple%d" % nums[-1] if nums else "unknown"'
 mutant family-last-token-truncated family-truncated py 'return "apple%d" % max(nums) if nums else "unknown"' 'return "apple%d" % nums[-1] if nums else "unknown"'
 mutant chunk-commit-unchecked chunk-commit py 'if h["meta"].get(k, "") != first["meta"].get(k, ""):' 'if False:'

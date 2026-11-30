@@ -235,8 +235,13 @@ def highest_family(text):
     """The highest appleN the probe's `Metal supportsFamily` line names, else "unknown" (FIX251).
 
     The line is read by the numbers in it, not by its last token: a shuffled line and a line the engine
-    cut short (its last name "apple1" of "apple10") still record the highest family that is whole."""
+    cut short (its last name "apple1" of "apple10") still record the highest family that is whole.
+
+    A line that ends in "..." is a list either renderer cut (FIX251, FIX258): names are missing, so the
+    highest family is not known and the value is "unknown", as for a line with no family at all."""
     fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)
+    if fm and fm.group(1).rstrip().endswith("..."):
+        return "unknown"
     nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))] if fm else []
     return "apple%d" % max(nums) if nums else "unknown"
 
