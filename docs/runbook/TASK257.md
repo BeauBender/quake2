@@ -109,8 +109,10 @@ fires. The code path with the switch unset is the one before this card, apart fr
 
 **`tests/check-ci-map.sh`** passes: `check-ci-map: ok (64 checks in the map, 50 mutants
 refused)`, up from 32 mutants. Part (f) is new, and each mutant now prints the line that refused
-it. The 18 new mutants, each caught (lines cut at 200 characters; the last `tmut` was renamed
-`gate-mut-stranger-trusted` after this run, to tell it from the `ci-checks.sh` one):
+it. The 18 new mutants, each caught (lines cut at 200 characters). This run was made before the
+last `tmut` was renamed `gate-mut-stranger-trusted`, and the rename lost a blank, so the check
+on the reviewed head stopped before its `ok` line. Review round 1 below fixed it and re-ran the
+whole check:
 
 ```
 check-ci-map: mutant mut-doubt-open: refused (case mut-unmapped: want [], got [check-bench.sh check-bounded-run.sh check-metalfx-report.sh check-require-guards.sh])
@@ -177,3 +179,93 @@ only, so this card times nothing).
   this branch was cut. The two need to be merged in sequence.
 - **Accepted risk (the card's):** a guard that rots with no edit to a file its mutants change or
   read is caught by main's push run or the nightly run, not before the merge.
+- **`MFX_MUTANTS` from the environment** (correctness N4 of review round 1, there before this
+  card): `check-metalfx-report` runs only the mutants it names, and still passes. A push to main
+  with it set would run fewer mutants, as the switch is meant not to. Not changed here.
+
+## Review round 1
+
+The three passes (correctness, security, spec) on `4adf943df`.
+
+- **B1, all three.** `tests/check-ci-map.sh` stopped on `$4: unbound variable` before its `ok`
+  line: the `tmut gate-mut-stranger-trusted` call had lost the blank after its case name, so
+  `tmut` got three arguments. The blank is back, and the whole check was run in the foreground
+  after each edit to it.
+- **I1 (correctness, security) and N1 (spec).** The `mutants` globs named only the files the
+  mutants edit, not those their runs read. Added `scripts/bench/adapters/*` and
+  `scripts/bench/cases/*` to `check-bench`, and `scripts/pins.sh` and `scripts/pins/*` to
+  `check-metalfx-report`. The read set of every mutant of the four checks is traced in the
+  table below. All four new globs are under a `harness` glob of their check (`scripts/bench/*`;
+  `scripts/pins.sh`, `scripts/pins/*`), so no harness glob had to widen.
+- **N2 (correctness).** `tests/check-ci-map.sh` refuses a `mutants` glob that is not textually
+  under a `harness` glob of the same check, an `all` or a `full` glob: equal to one, or starting
+  with the text before the one trailing `*` of one, letter case ignored. Inclusion of two globs
+  is not judged beyond that, so a glob that is not textually under one is refused. Two mutants:
+  `mutants-wider` (`scripts/*` for `check-bench`) and `mutants-other-check` (`scripts/pins/*`,
+  under `check-metalfx-report`'s glob only). A `full` glob counts too: it runs every check.
+- **N3 (correctness).** The clearing loops of `scripts/test.sh` and `scripts/ci-checks.sh` no
+  longer run `env` and `sed` from `PATH`. The brief asked for bash's `${!CHECK_@}`, but both
+  scripts are `#!/bin/sh` with no bashism, and `/bin/dash` (which macOS can make `/bin/sh`)
+  stops on it with `Bad substitution`. So the loops read the shell's own `set` through a
+  here-document, a builtin only, cut each line at its first `=`, and unset only a whole name of
+  the shape `CHECK_*_MUTANTS` holding only `A-Z0-9_`. Run with `env -i PATH=/nonexistent` under
+  `/bin/sh`, `/bin/dash` and `/bin/bash`, the loop unset `CHECK_BENCH_MUTANTS` and
+  `CHECK_ZZ_MUTANTS` and kept `KEEP_ME` and a value with `KEEP_ME=x` and
+  `CHECK_A=B_MUTANTS=0` on lines of their own. The `unset` lines are unchanged, so the mutants
+  `env-kept` and `env-mutants-kept` still swap them, and `run-harness-env` still passes.
+- **Security N1, N2 (require-guards' tree, bounded-run's sources).** Traced; nothing to add
+  (the table).
+- **Not changed:** correctness N4 (`MFX_MUTANTS`, in Limits).
+
+### The read set of each check's mutants
+
+A file belongs in a `mutants` glob when a change to it can turn a mutant's verdict while every
+plain case of the check still passes. A file whose change can turn a verdict only together with
+a plain case's needs only a `harness` glob, since the plain cases run on those.
+
+| Check | The mutants edit | Their runs read | Globs |
+|---|---|---|---|
+| `check-bench` | `bench.sh`, `core/*`, `../lib/supervise.sh` | a copy of all of `scripts/bench/` (`bench.sh` sources `core/*`; `t_drift` runs `null-sleep.case` through `adapters/null.sh`), a copy of `scripts/lib/` (`supervise.sh`, `supervise.c`), the check | own file, `bench.sh`, `core/*`, `adapters/*` and `cases/*` (new); `full`: `supervise*`, `lock.sh` |
+| `check-metalfx-report` | `mfx.py`, `ssim.c`, `scripts/lib/bounded.py` | each tree: `mfx.py`, `options.tsv`, `ssim.c`, `bounded.py`, a copy of `scripts/pins/scenarios/`, the real `scripts/pins.sh` (its stub runs it for `scenario-args`, which reads the scenario alone); `scripts/pins/framediff.c` (built once, used by every mutant), `scripts/pins/text/` (`plan-every`); the lock trees copy `scripts/bench/` (the lock path sources `core/*` only) and `supervise.*`; `tests/metalfx-report-helper.py`; the two copies of the check itself run on the real code | own file, the helper, `scripts/metalfx-report/*`, `bounded.py`, `bench.sh`, `core/*`, `scripts/pins.sh` and `scripts/pins/*` (new); `full`: `supervise*`. `.gitignore` is read by the plain part only |
+| `check-bounded-run` | the files of its `mutant`, `pymutant` and `sv_stage` lines and its two tables | guard mutants: a copy of `scripts/`, every file scanned, but each finding is made from one file (`scan_file` and `copies_sv` read that file alone; the source rule is textual and does not follow the sourced file), and a verdict needs a finding in the mutated file for its rule, so it reads the mutated file and the check (`MARKED`). Supervisor-case mutants: `bench.sh`, `core/*`, `supervise.*`, `tests/lib/proc.sh`. Python mutants: the mutated `bounded.py` and the check's own stand-ins | unchanged: every file read is in its `mutants` lines or a `full` glob |
+| `check-require-guards` | the eight checks of its case table | a tree of links to the whole repository, in which each mutant run is its case's forced-skip run of the mutated check. Before their guards: `check-ios`, `check-evidence`, `check-autorelease-pool`, `check-static-modules` and `check-ref-metal` (its uname says Linux, and its guard probe stops at the guard) read nothing of the tree; `check-cvar-docs-selftest` runs `check-cvar-docs.sh --selftest` and reads `tests/baselines/upstream-names.txt`; `check-metal-shim` builds `tests/metal/mgl_host_test.c` with `src/client/refresh/gl1/metal/` and `metal/common/`; `check-bench`'s four tests read `scripts/bench/` and `scripts/lib/`. The accounting mutants (always run) read `macos.yml`, `scripts/test.sh` and `tests/check-*.sh` | unchanged: the mutated checks, the check and `scripts/test.sh` |
+
+Why nothing is added for `check-require-guards`: a mutant survives only when its run fails with
+the guard's message. Its mutants either take the message out (print-only, inverted,
+next-line-if), and then no file but the check can put it back, or keep it and lose the failure
+(bench-round1, piped-while), and then the run fails only through another failure on the same
+skip path. The case's unset run of the real check takes that path too, and fails on it. So the
+files read before a guard can turn a mutant's verdict only together with a plain case's, and
+the plain cases run on the check's `harness` globs, which hold every one of them.
+
+### Proofs
+
+`tests/check-ci-map.sh`, the whole check in the foreground after each edit to it:
+
+- after B1: `check-ci-map: ok (64 checks in the map, 50 mutants refused)`;
+- after N2 (52 with the two new mutants), and after N3:
+
+```
+check-ci-map: mutant mutants-wider: refused (the line "mutants check-bench.sh scripts/*" of tests/ci-map.txt is under no "harness check-bench.sh", "all" or "full" glob: a path it matches would run check-bench.sh by that line alone)
+check-ci-map: mutant mutants-other-check: refused (the line "mutants check-bench.sh scripts/pins/*" of tests/ci-map.txt is under no "harness check-bench.sh", "all" or "full" glob: a path it matches would run check-bench.sh by that line alone)
+check-ci-map: ok (64 checks in the map, 52 mutants refused)
+```
+
+The selector's `mutants` mode, one changed path at a time, the six harness checks as
+candidates, with the reviewed head's map and this one (the checks whose mutants are left out):
+
+```
+scripts/bench/adapters/null.sh [before]: left out: [check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh]
+scripts/bench/adapters/null.sh [after]: left out: [check-metalfx-report.sh check-bounded-run.sh check-require-guards.sh]
+scripts/bench/cases/null-sleep.case [before]: left out: [check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh]
+scripts/bench/cases/null-sleep.case [after]: left out: [check-metalfx-report.sh check-bounded-run.sh check-require-guards.sh]
+scripts/pins.sh [before]: left out: [check-metalfx-report.sh check-bench.sh check-require-guards.sh]
+scripts/pins.sh [after]: left out: [check-bench.sh check-require-guards.sh]
+scripts/pins/scenarios/world.cfg [before]: left out: [check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh]
+scripts/pins/scenarios/world.cfg [after]: left out: [check-bench.sh check-bounded-run.sh check-require-guards.sh]
+```
+
+`tests/check-bounded-run.sh guard` on the tree and `tests/check-ci-parity.sh` pass after N3
+(`check-ci-parity: ok (64 checks in CI, 2 local only, 9 allowed skips; 49 mutants refused)`).
+`bash -n` and `dash -n` pass on `scripts/test.sh` and `scripts/ci-checks.sh`, and `bash -n` on
+`tests/check-ci-map.sh`. The four slow checks were not run here: the merge gate runs them.
