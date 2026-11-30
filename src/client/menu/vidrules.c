@@ -775,7 +775,11 @@ VidRules_RTOverridden(int i, const char *renderer, int available, float presenta
 	return PresDecides(i, renderer, available, presentation, NULL);
 }
 
-/* The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's. */
+/*
+ * The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's,
+ * read as rm_rt_wanted reads it (a value that is not finite is off), FIX247.
+ */
+/* mirror: rm_rt_wanted */
 int
 VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user)
 {
@@ -785,7 +789,7 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	{
 		return v != 0.0f;
 	}
-	return user != 0.0f;
+	return VidRules_RTEffectWanted(user, 1);
 }
 
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */

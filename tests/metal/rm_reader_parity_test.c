@@ -9,7 +9,7 @@
  * test: VidRules_DenoiserAccumOverridden against rm_dn_temporal over
  * rm_dn_run, VidRules_MetalFXDecidedDn's denoised scaler against
  * rm_dn_metalfx, each on a GPU with and without the denoised scaler, and
- * VidRules_RTEffectWanted and VidRules_RTWanted against rm_rt_wanted (rm_rt.c)
+ * VidRules_RTEffectWanted, VidRules_RTEffective and VidRules_RTWanted against rm_rt_wanted (rm_rt.c)
  * on a device with and without ray tracing.
  *
  * Each cvar value of the sweep, the ones that are not finite among them, must
@@ -87,7 +87,8 @@ main(void)
 			const int renderer_over = (rm_dn_temporal(dn, 1.0f) == 0.0f);
 			const int menu_over = VidRules_DenoiserAccumOverridden("metal", masks[m], v, NULL);
 
-			CHECK(renderer_over == menu_over, "r_rt_denoiser %g, modes %d: renderer accumulation %s, menu %s", v,
+			/* one line names both readers: tests/check-ref-metal.sh (segment 10.27) pairs them there */
+			CHECK((rm_dn_temporal(dn, 1.0f) == 0.0f) == (VidRules_DenoiserAccumOverridden("metal", masks[m], v, NULL) != 0), "r_rt_denoiser %g, modes %d: renderer accumulation %s, menu %s", v,
 				masks[m], renderer_over ? "off" : "the user's", menu_over ? "greyed" : "the user's");
 
 			for (int wanted = 0; wanted <= 1; wanted++)
@@ -96,7 +97,7 @@ main(void)
 				const int menu_dnfx = (VidRules_MetalFXDecidedDn("metal", 1, 0.0f, masks[m], 0.0f, 0, v, wanted,
 					NULL) == 3);
 
-				CHECK(renderer_dnfx == menu_dnfx, "r_rt_denoiser %g, modes %d, wanted %d: renderer scaler %s, menu %s",
+				CHECK((rm_dn_metalfx(dn, wanted, 0.0f) == (float)RM_FX_DENOISED) == (VidRules_MetalFXDecidedDn("metal", 1, 0.0f, masks[m], 0.0f, 0, v, wanted, NULL) == 3) && renderer_dnfx == menu_dnfx, "r_rt_denoiser %g, modes %d, wanted %d: renderer scaler %s, menu %s",
 					v, masks[m], wanted, renderer_dnfx ? "denoised" : "the user's", menu_dnfx ? "denoised" : "the user's");
 			}
 		}
@@ -108,6 +109,10 @@ main(void)
 				"wanted %d, menu %d", v, rt, rm_rt_wanted(v, rt), VidRules_RTEffectWanted(v, rt));
 			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
 			{
+				/* FIX247: the switch as the menu shows it, the user's value being the one in force */
+				CHECK(rm_rt_wanted(v, 1) == VidRules_RTEffective(k, "metal", rt, 0.0f, v), "%s %g: renderer "
+					"wanted %d, menu shows %d", VidRules_RTControl(k)->cvar, v, rm_rt_wanted(v, 1),
+					VidRules_RTEffective(k, "metal", rt, 0.0f, v));
 				/* under Stock, which decides no switch, so the renderer's value is the cvar's */
 				CHECK(rm_rt_wanted(v, rt) == VidRules_RTWanted(k, "metal", rt, 0.0f, v), "%s %g, ray tracing %d: "
 					"renderer wanted %d, menu %d", VidRules_RTControl(k)->cvar, v, rt, rm_rt_wanted(v, rt),

@@ -259,6 +259,12 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, INFINITY));
 		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, NAN));
 		T_CHECK(!VidRules_RTWanted(k, "metal", 0, 0.0f, 1.0f));
+
+		/* FIX247: the switch the menu shows reads a value that is not finite as off, as rm_rt_wanted */
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, -INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, NAN));
+		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "gl1", 1, 0.0f, -1.0f));
 	}
 	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
 	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
