@@ -208,10 +208,16 @@ reads check-removed-deps.sh README.md
 reads check-removed-deps.sh CLAUDE.md
 reads check-removed-deps.sh AGENTS.md
 reads check-removed-deps.sh FORK.md
-# every tracked path: a .claude/memory directory at any depth, or a
-# submodule entry, under doc/ or docs/
+# every tracked path and its index mode: a .claude/memory directory at any
+# depth, or a gitlink (mode 160000). The changed-path list has names, not
+# modes, so any path of the docs set may have become a gitlink, and this is
+# the only check that refuses one: every docs glob is named here
 reads check-no-tracked-memory.sh doc/*
 reads check-no-tracked-memory.sh docs/*
+reads check-no-tracked-memory.sh README.md
+reads check-no-tracked-memory.sh CLAUDE.md
+reads check-no-tracked-memory.sh AGENTS.md
+reads check-no-tracked-memory.sh FORK.md
 # the SDL3 manifest's pin in docs/DEPENDENCIES.md (scripts/check-vendored.sh)
 reads check-vendored.sh docs/DEPENDENCIES.md
 # the coverage table of docs/plans/metal-shim-design.md

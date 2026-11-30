@@ -79,7 +79,7 @@ when that doc changes.
 | `check-rt-variations.sh` | `doc/040_cvarlist.md` (`scripts/pins/rtvar.py`: every preset cvar is documented) |
 | `check-memory-rules.sh` | the memory rule of `CLAUDE.md`, against `.claude/settings.json` and the hook |
 | `check-removed-deps.sh` | the Homebrew scan of the whole tree, which reads `README.md`, `AGENTS.md` and `FORK.md`; its excludes (`doc/**/*.md`, `docs/**/*.md`, `CLAUDE.md`) are case-sensitive git pathspecs while the docs set ignores case, so the map names `doc/*`, `docs/*` and `CLAUDE.md` for it too |
-| `check-no-tracked-memory.sh` | every tracked path, `doc/` and `docs/` among them |
+| `check-no-tracked-memory.sh` | every tracked path and the index's modes, so every docs glob: the only check that refuses a gitlink, and a docs path can become one |
 | `check-vendored.sh` | the SDL3 manifest's pin in `docs/DEPENDENCIES.md` (`scripts/check-vendored.sh`) |
 | `check-metal-shim.sh` | the coverage table of `docs/plans/metal-shim-design.md` (`tests/metal/shim-coverage.sh`) |
 | `check-no-local-identity.sh`, `check-identity-env.sh` | every tracked file (local-only: not in the map, so they always run) |
@@ -146,5 +146,17 @@ window and are not stored with `bench.sh baseline put`.
 - `check-require-guards.sh` still runs for any change under `doc/` or `docs/` (its harness globs).
   Narrowing them to `docs/plans/metal-shim-design.md` would cut the docs gate further; that is a
   change to the harness map's reviewed globs and is left out here.
+- The changed-path list holds names, not modes, so a docs path replaced by a gitlink (mode
+  160000) is still judged docs-only. `check-no-tracked-memory.sh`, the one check that refuses a
+  gitlink, therefore has a `reads` line for every docs glob, and `tests/check-ci-map.sh` requires
+  it for `README.md`, `CLAUDE.md`, `AGENTS.md`, `FORK.md` and a path under `docs/`. No other check
+  judges a tracked path by its mode: `check-no-local-identity.sh` reads symbolic-link targets but
+  is local-only and always runs, and the symbolic-link refusals of `check-ref-metal.sh`,
+  `scripts/check-vendored.sh` and `scripts/dedupe-runbook-index.sh` are about paths outside the
+  docs set or a script's own run, not the tree's index.
+- The local gate's changed-path list leaves out ignored files (`git ls-files --others
+  --exclude-standard`). So a local `config.mk`, which `*.mk` ignores and the Makefile includes,
+  edited next to a doc still gets the docs-only gate. This affects only a local checkout; CI
+  reads the committed paths, and an ignored file that is committed is among them.
 - The build job of CI is not narrowed: a docs-only pull request still builds and runs `make test`
   there, so CI proves more than the local docs gate for such a change, never less.
