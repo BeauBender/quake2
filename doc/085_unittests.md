@@ -24,7 +24,10 @@ the shared renderer files `src/client/refresh/files/surf.c` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
 `tests/unit/test_imgscale.c`), the MD5 model parser
 `src/client/refresh/files/md5.c` (TASK268, which needs only the C library,
-tested in `tests/unit/test_md5.c` on generated files), and the
+tested in `tests/unit/test_md5.c` on generated files), the Metal
+renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
+(TASK270, the C library and `md5.h` alone, tested in
+`tests/unit/test_rm_md5.c`), and the
 software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
