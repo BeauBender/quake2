@@ -247,6 +247,8 @@ else
 fi
 if [ -n "$skip" ]; then
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the build cannot run: $skip"
+	echo "check-ref-metal: build skipped: $skip"
+	build="build skipped"
 fi
 [ "${CHECK_REF_METAL_GUARD_PROBE:-0}" != 1 ] || exit "$fail"
 
@@ -3096,8 +3098,7 @@ fi
 seg 18 "; blend factors once, $blend_mutants mutants refused"
 
 if [ -n "$skip" ]; then
-	echo "check-ref-metal: build skipped: $skip"
-	build="build skipped"
+	: # the guard and the skip line are above (FIX241)
 else
 	mkdir "${tmp:?}/tree"
 	cp -R Makefile src "${tmp:?}/tree/"
