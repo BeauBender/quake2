@@ -139,11 +139,14 @@ md5_gamedir(const char *rel, char *out, size_t outsize)
 	snprintf(out, outsize, "%s/md5imp/%s", t_tmpdir(), rel);
 }
 
-/* the git check for a scratch directory: outside, whatever holds it */
+/* the git check for a scratch directory: outside, whatever holds it.
+   It is asked about a directory that is there, before any is made. */
 static int
 md5_git_outside(void *ctx, const char *path)
 {
-	(void)path;
+	struct stat st;
+
+	T_CHECK((stat(path, &st) == 0) && S_ISDIR(st.st_mode));
 
 	if (ctx)
 	{
@@ -723,6 +726,8 @@ TEST(md5import_git_refused)
 	T_EQ_INT(n.copied, 0);
 	T_EQ_INT(n.refused, 12);
 	T_CHECK(!md5_exists(game, "models/monsters/m/md5/tris.md5mesh"));
+	/* asked before any directory is made: none is left behind */
+	T_CHECK(!md5_exists(game, "models"));
 }
 
 /* a malformed pak: 0, why, and nothing below the game directory */

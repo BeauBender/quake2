@@ -34,7 +34,9 @@
  * final name. The command shares the texture upscaler's refusals: not
  * from a server's or a demo's text, not while a demo plays or while
  * connected to a remote server (CL_UpscaleAllowed), and not into a git
- * work tree (CL_UpscaleDirInGitTree, CL_UpscalePathInGitTree).
+ * work tree (CL_UpscaleDirInGitTree, then CL_UpscaleDirGit on the
+ * deepest existing directory of each file's path, before any directory
+ * is made).
  *
  * The unit tests (tests/unit/test_md5import.c) run all of this file.
  *
@@ -449,6 +451,35 @@ CL_MD5ImportSame(const char *path, const unsigned char *data, size_t len)
 	return same;
 }
 
+/* git(ctx, dir) on the deepest directory above the file path that is
+   there; UPSCALE_GIT_UNKNOWN when no part of it can be looked at */
+static int
+CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx)
+{
+	char dir[MAX_OSPATH];
+	struct stat st;
+
+	if (!CL_UpscaleParentDir(path, dir, sizeof(dir)))
+	{
+		return UPSCALE_GIT_UNKNOWN;
+	}
+
+	while (stat(dir, &st) != 0)
+	{
+		char *cut = strrchr(dir, '/');
+
+		/* only "not there" moves up: any other error is no answer */
+		if ((errno != ENOENT) || !cut || (cut == dir))
+		{
+			return UPSCALE_GIT_UNKNOWN;
+		}
+
+		*cut = '\0';
+	}
+
+	return git(ctx, dir);
+}
+
 typedef enum
 {
 	MD5IMPORT_COPIED,
@@ -501,17 +532,9 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 		return MD5IMPORT_FAILED;
 	}
 
-	/* the name passed FS_SafeRelativeName: no "..", so FS_CreatePath
-	   makes its directories */
-	FS_CreatePath(path);
-
-	if (!CL_UpscaleDirExists(path))
-	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_DIR);
-		return MD5IMPORT_FAILED;
-	}
-
-	where = git(ctx, path);
+	/* the git check before any directory is made, on the deepest one of
+	   the path that is there: those made below it are new and empty */
+	where = CL_MD5ImportGitAbove(path, git, ctx);
 
 	if (where == UPSCALE_GIT_INSIDE)
 	{
@@ -522,6 +545,16 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 	if (where != UPSCALE_GIT_OUTSIDE)
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_REALPATH);
+		return MD5IMPORT_FAILED;
+	}
+
+	/* the name passed FS_SafeRelativeName: no "..", so FS_CreatePath
+	   makes its directories */
+	FS_CreatePath(path);
+
+	if (!CL_UpscaleDirExists(path))
+	{
+		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_DIR);
 		return MD5IMPORT_FAILED;
 	}
 
@@ -720,11 +753,12 @@ CL_MD5ImportSummary(const md5import_count_t *n, const char *gamedir,
 		n->skipped, n->refused, n->failed, gamedir);
 }
 
-/* the git check of a file's directory, cached as the upscaler caches it */
+/* the git check of a directory, cached as the upscaler caches it */
 static int
-CL_MD5ImportGit(void *ctx, const char *path)
+CL_MD5ImportGit(void *ctx, const char *dir)
 {
-	return CL_UpscalePathInGitTree((upscale_gitcache_t *)ctx, path);
+	return CL_UpscaleCachedInGitTree((upscale_gitcache_t *)ctx, dir,
+		CL_UpscaleDirGit);
 }
 
 void

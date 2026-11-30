@@ -110,8 +110,9 @@ int CL_MD5ImportCheck(const unsigned char *hdr, const unsigned char *dir,
 		size_t whysize);
 
 /*
- * The git check of a file's directory, as upscale_git_t: the file is
- * written only on UPSCALE_GIT_OUTSIDE.
+ * The git check of a directory that is there (the deepest one of a
+ * file's path, before the rest is made), answering as CL_UpscaleDirGit:
+ * the file is written only on UPSCALE_GIT_OUTSIDE.
  */
 typedef int (*md5import_git_t)(void *ctx, const char *path);
 
@@ -122,9 +123,11 @@ typedef int (*md5import_git_t)(void *ctx, const char *path);
  * (CL_MD5ImportCheck) before anything is written: a pak that fails
  * copies nothing, and why says what failed.
  *
- * Each COPY entry is written to "gamedir/<name>": its directories made
- * by FS_CreatePath, then the git check (git(ctx, path), refused unless
- * outside a work tree), then what is there: nothing, or a regular file
+ * Each COPY entry is written to "gamedir/<name>": first the git check
+ * (git(ctx, dir) on the deepest directory of that path that is there,
+ * refused unless outside a work tree, so a refused file leaves no
+ * directory behind), then its directories made by FS_CreatePath, then
+ * what is there: nothing, or a regular file
  * with other bytes, is (re)written through a temporary file in the same
  * directory renamed into place (CL_UpscaleWriteFile), so a partial copy
  * never stands under the final name; a regular file with the same bytes
