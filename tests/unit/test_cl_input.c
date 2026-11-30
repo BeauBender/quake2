@@ -22,11 +22,26 @@
 
 extern int sys_frame_time;
 
+/* The cvars CL_BaseMove and CL_RefreshCmd read */
+static void
+input_test_init(void)
+{
+	stub_client_cvars();
+	cl_upspeed = Cvar_Get("cl_upspeed", "200", 0);
+	cl_forwardspeed = Cvar_Get("cl_forwardspeed", "200", 0);
+	cl_sidespeed = Cvar_Get("cl_sidespeed", "200", 0);
+	cl_yawspeed = Cvar_Get("cl_yawspeed", "140", 0);
+	cl_pitchspeed = Cvar_Get("cl_pitchspeed", "150", 0);
+	cl_run = Cvar_Get("cl_run", "0", 0);
+	cl_anglespeedkey = Cvar_Get("cl_anglespeedkey", "1.5", 0);
+	CL_InitInput();
+}
+
 
 /* A command with no time elapsed, fire held, goes out with the view angles */
 TEST(cl_cmd_with_no_time_carries_view_angles)
 {
-	stub_client_cvars();
+	input_test_init();
 	memset(&cl, 0, sizeof(cl));
 	memset(&cls, 0, sizeof(cls));
 	cls.state = ca_disconnected;
@@ -36,7 +51,9 @@ TEST(cl_cmd_with_no_time_carries_view_angles)
 	cl.viewangles[YAW] = 200.0f;
 	cl.viewangles[ROLL] = 0.0f;
 
-	/* no time elapsed since the last call */
+	/* sync the file's last-frame time to sys_frame_time, whatever ran
+	   before, so that the next call sees no time elapsed */
+	sys_frame_time += 1000;
 	CL_RefreshCmd();
 	CL_RefreshCmd();
 	CL_SendCmd();
@@ -54,15 +71,7 @@ TEST(cl_cmd_between_sends_carries_view_angles)
 {
 	usercmd_t *c;
 
-	stub_client_cvars();
-	cl_upspeed = Cvar_Get("cl_upspeed", "200", 0);
-	cl_forwardspeed = Cvar_Get("cl_forwardspeed", "200", 0);
-	cl_sidespeed = Cvar_Get("cl_sidespeed", "200", 0);
-	cl_yawspeed = Cvar_Get("cl_yawspeed", "140", 0);
-	cl_pitchspeed = Cvar_Get("cl_pitchspeed", "150", 0);
-	cl_run = Cvar_Get("cl_run", "0", 0);
-	cl_anglespeedkey = Cvar_Get("cl_anglespeedkey", "1.5", 0);
-	CL_InitInput();
+	input_test_init();
 	memset(&cl, 0, sizeof(cl));
 	memset(&cls, 0, sizeof(cls));
 	cls.state = ca_active;
