@@ -9,7 +9,9 @@
  * Every wait is on a line: an event on the supervisor's --events
  * descriptor (3), a line or end of file on a fake process's private
  * channel, or a fake's hello, which the runner answers with one byte on
- * that channel once it holds the channel (FIX240). A timeout is a byte on the test clock
+ * that channel once it holds the channel (FIX240); a fake waiting for that
+ * byte exits once the runner has closed the hello socket and with it the
+ * write end of the live pipe (FAKE_LIVE_FD, 6). A timeout is a byte on the test clock
  * (SUPERVISE_TEST_CLOCK_FD, 4), written only when the supervisor cannot
  * go on without it, and the byte P is a barrier: its "probe" event comes
  * once the supervisor has handled everything the kernel posted before it.
@@ -50,7 +52,7 @@ struct chan
 struct run
 {
 	pid_t shell;
-	int ev, clk, hel, err;
+	int ev, clk, hel, err, live;
 	char evq[4096];
 	size_t evqlen;
 	int ev_eof;
@@ -106,7 +108,7 @@ rd(int fd, void *b, size_t n)
 static int
 start(struct run *r, const char *form, const char **opts, const char *cmd, const char **args)
 {
-	int evp[2], clkp[2], errp[2], hs[2], i, n = 0;
+	int evp[2], clkp[2], errp[2], hs[2], lv[2], i, n = 0;
 	const char *argv[32];
 	const char *script = "exec \"$@\"";
 	/* the forms that set up a signal state a shell might change run the supervisor with no shell */
@@ -114,7 +116,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	int direct = chldign || pendterm, hold = strcmp(form, "bghold") == 0;
 
 	memset(r, 0, sizeof(*r));
-	r->ev = r->clk = r->hel = r->err = -1;
+	r->ev = r->clk = r->hel = r->err = r->live = -1;
 	if (strcmp(form, "intign") == 0)
 	{
 		script = "(trap '' INT; exec \"$@\") & wait \"$!\"";
@@ -162,7 +164,8 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		argv[n++] = args[i];
 	}
 	argv[n] = NULL;
-	if (pipe(evp) < 0 || pipe(clkp) < 0 || pipe(errp) < 0 || socketpair(AF_UNIX, SOCK_DGRAM, 0, hs) < 0)
+	if (pipe(evp) < 0 || pipe(clkp) < 0 || pipe(errp) < 0 || socketpair(AF_UNIX, SOCK_DGRAM, 0, hs) < 0 ||
+		pipe(lv) < 0)
 	{
 		return fail(r, "pipe: %s", strerror(errno));
 	}
@@ -170,6 +173,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	cloexec(clkp[1]);
 	cloexec(errp[0]);
 	cloexec(hs[0]);
+	cloexec(lv[1]);
 	r->shell = fork();
 	if (r->shell < 0)
 	{
@@ -179,14 +183,14 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	{
 		int e = fcntl(evp[1], F_DUPFD, 20), c = fcntl(clkp[0], F_DUPFD, 20);
 		int h = fcntl(hs[1], F_DUPFD, 20), o = fcntl(errp[1], F_DUPFD, 20);
-		int z = open("/dev/null", O_RDONLY);
+		int v = fcntl(lv[0], F_DUPFD, 20), z = open("/dev/null", O_RDONLY);
 
-		if (e < 0 || c < 0 || h < 0 || o < 0 || z < 0 || dup2(z, 0) < 0 || dup2(o, 1) < 0 || dup2(o, 2) < 0 ||
-			dup2(e, 3) < 0 || dup2(c, 4) < 0 || dup2(h, 5) < 0)
+		if (e < 0 || c < 0 || h < 0 || o < 0 || v < 0 || z < 0 || dup2(z, 0) < 0 || dup2(o, 1) < 0 ||
+			dup2(o, 2) < 0 || dup2(e, 3) < 0 || dup2(c, 4) < 0 || dup2(h, 5) < 0 || dup2(v, 6) < 0)
 		{
 			_exit(120);
 		}
-		for (i = 6; i < 256; i++)
+		for (i = 7; i < 256; i++)
 		{
 			close(i);
 		}
@@ -199,6 +203,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 			unsetenv("SUPERVISE_TEST_CLOCK_FD");
 		}
 		setenv("FAKE_HELLO_FD", "5", 1);
+		setenv("FAKE_LIVE_FD", "6", 1);
 		if (hold)
 		{
 			/* the test build holds between its read of the caller's pid and the watch */
@@ -240,6 +245,8 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	close(clkp[0]);
 	close(errp[1]);
 	close(hs[1]);
+	close(lv[0]);
+	r->live = lv[1];
 	r->ev = evp[0];
 	r->clk = clkp[1];
 	r->err = errp[0];
@@ -348,6 +355,28 @@ seen(struct run *r, const char *w)
 }
 
 static void send_line(struct chan *c, const char *s);
+
+/*
+ * hel_close: the hello socket and the live pipe's write end, together. A
+ * fake waiting for its answer wakes when the live pipe has no writer left
+ * (its read end reports end of file), and exits; a poll asleep on the
+ * datagram socket itself is not woken when its peer closes (FIX240 review
+ * round 1). The runner never writes on the pipe, and its own exit closes it.
+ */
+static void
+hel_close(struct run *r)
+{
+	if (r->hel >= 0)
+	{
+		close(r->hel);
+		r->hel = -1;
+	}
+	if (r->live >= 0)
+	{
+		close(r->live);
+		r->live = -1;
+	}
+}
 
 /*
  * take: a hello waiting on the hello socket into c, answered with one byte
@@ -673,10 +702,7 @@ finish(struct run *r)
 			}
 		}
 	}
-	if (r->hel >= 0)
-	{
-		close(r->hel);
-	}
+	hel_close(r);
 	while (ev_wait(r, "") != NULL)
 	{
 	}
@@ -1871,6 +1897,45 @@ c_signal_term_late(struct run *r)
 	return rc;
 }
 
+/*
+ * the leader's hello queued and the hello socket closed with it unread
+ * (FIX240 review round 1, correctness I1), as a finish() that gives up on a
+ * take() leaves it, or a runner that dies mid-case: the far end in flight
+ * goes with the hello, and the fake's own copy keeps its channel from end
+ * of file, so the fake must see the live pipe closed with the hello socket
+ * (hel_close) and exit with 75 rather than wait for its answer for ever
+ */
+static int
+c_hello_unread(struct run *r)
+{
+	struct pollfd pf;
+
+	if (start(r, "exec", NULL, NULL, NULL))
+	{
+		return 1;
+	}
+	pf.fd = r->hel;
+	pf.events = POLLIN;
+	while (poll(&pf, 1, -1) < 0)
+	{
+		if (errno != EINTR)
+		{
+			return fail(r, "poll: %s", strerror(errno));
+		}
+	}
+	if (!(pf.revents & POLLIN))
+	{
+		return fail(r, "no hello came");
+	}
+	hel_close(r);
+	finish(r);
+	if (at(r, "reaped status=75") < 0)
+	{
+		return fail(r, "the fake did not exit 75 once its hello was dropped unread (events: %s)", r->log);
+	}
+	return want_status(r, 75);
+}
+
 static const struct
 {
 	const char *name;
@@ -1905,6 +1970,7 @@ static const struct
 	{ "signal-term-late", c_signal_term_late, 1 },
 	{ "orphan", c_orphan, 0 },
 	{ "parent-race", c_parent_race, 1 },
+	{ "hello-unread", c_hello_unread, 0 },
 };
 
 int
