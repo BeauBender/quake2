@@ -906,3 +906,54 @@ TEST(md5import_command)
 		T_CONSOLE_HAS(", nothing written\n");
 	}
 }
+
+extern sizebuf_t cmd_text;	/* src/common/cmdparser.c */
+
+#define MD5_REFUSAL "import_md5: refused from a server's or a demo's text"
+
+/* the other two legs of CL_UpscaleAllowed at this call site: a line a
+   server sent, and a connection to a remote server */
+TEST(md5import_command_refused_from_server_text_and_remote)
+{
+	stub_client_cvars();
+	cls.state = ca_disconnected;
+	cl.attractloop = false;
+
+	if (!Cmd_Exists("import_md5"))
+	{
+		Cmd_AddCommand("import_md5", CL_MD5Import_f);
+	}
+
+	/* the server's text, run by the real command buffer */
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("import_md5 /nonexistent/pak0.pak\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(MD5_REFUSAL);
+	T_CHECK(!strstr(t_console(), "cannot be opened"));
+	T_CHECK(!strstr(t_console(), "refusing to write"));
+
+	/* the player's own line, the same state: not refused */
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddText("import_md5 /nonexistent/pak0.pak\n");
+	Cbuf_Execute();
+	T_CHECK(!strstr(t_console(), MD5_REFUSAL));
+
+	/* connected to a server that is not this machine */
+	cls.state = ca_active;
+	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
+	cls.netchan.remote_address.type = NA_IP;
+	cls.netchan.remote_address.ip[0] = 192;
+	cls.netchan.remote_address.ip[2] = 2;
+	cls.netchan.remote_address.ip[3] = 1;
+	cls.netchan.remote_address.port = BigShort(PORT_SERVER);
+	T_CHECK(!NET_IsLocalAddress(cls.netchan.remote_address));
+	md5_run("import_md5 /nonexistent/pak0.pak");
+	T_CONSOLE_HAS(MD5_REFUSAL);
+	T_CHECK(!strstr(t_console(), "cannot be opened"));
+
+	cls.state = ca_disconnected;
+	memset(&cls.netchan.remote_address, 0, sizeof(cls.netchan.remote_address));
+	SZ_Clear(&cmd_text);
+}
