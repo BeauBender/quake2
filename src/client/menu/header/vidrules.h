@@ -273,8 +273,8 @@ int VidRules_RTEffective(int i, const char *renderer, int available, float prese
 /*
  * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
  * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
- * denoised scaler, while an effect is wanted (wanted: one of the four
- * effects runs as the renderer has it) and no effect's debug view is
+ * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
+ * one of the four effects, as rm_rtfx_wanted) and no effect's debug view is
  * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
  * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
  * 0 where the denoiser that runs is not bilateral, as rm_dn_run and

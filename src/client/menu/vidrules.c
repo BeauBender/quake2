@@ -916,16 +916,16 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
 
 /*
  * TASK260: whether the denoiser reads r_rt_temporal as 0, the accumulation
- * RT7 runs only at r_rt_denoiser 1 (rm_dn_temporal). *why, when not NULL,
- * gets the reason the row shows.
+ * RT7 runs only under the bilateral denoiser (rm_dn_temporal), and 2 runs
+ * as bilateral on a GPU without the denoised scaler (rm_dn_run). *why,
+ * when not NULL, gets the reason the row shows.
  */
 int
 VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why)
 {
 	const int dn = VidRules_DenoiserIndex(denoiser);
-	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) && (dn != 1);
-
-	(void)modemask;
+	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) &&
+		((dn == 0) || ((dn == 2) && (modemask & VIDMFX_DENOISED)));
 
 	if (why)
 	{
@@ -934,19 +934,29 @@ VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoi
 	return over;
 }
 
-/* TASK260: whether an effect switch of value v asks for the traced structures */
+/* TASK260: whether an effect switch of value v asks for the traced structures, as rm_rt_wanted (rm_rt.c) */
 int
 VidRules_RTEffectWanted(float v, int available)
 {
-	(void)available;
+	if (!available || !isfinite(v))
+	{
+		return 0;
+	}
+
 	return v != 0.0f;
 }
 
-/* TASK260: whether switch i, as the renderer runs it, is wanted */
+/* TASK260: whether switch i, as the renderer runs it (the mode's value where it decides it), is wanted */
 int
 VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
 {
-	return VidRules_RTEffective(i, renderer, available, presentation, user);
+	float v = user;
+
+	if (!PresDecides(i, renderer, available, presentation, &v))
+	{
+		v = user;
+	}
+	return VidRules_RTEffectWanted(v, available);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
