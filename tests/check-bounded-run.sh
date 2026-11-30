@@ -1625,14 +1625,24 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 			fi
 		elif ! proc_await 'spawned *'; then
 			l126_why="no spawned event from the stand-in"
-		elif ! proc_await 'bench: [cr]*ecord* pid *'; then
-			l126_why="the lock was not kept: the caller did not say it recorded the group"
 		else
 			# the caller's own line, written once the record is in place
-			# (bench_lock_record) or once it could not be (FIX255)
-			case $PROC_LINE in
+			# (bench_lock_record) or once it could not be (FIX255); a caller
+			# that returns first recorded nothing
+			_lr=
+			while proc_await '*'; do
+				case $PROC_LINE in
+				'bench: '[cr]*'ecord'*' pid '*)
+					_lr=$PROC_LINE
+					break
+					;;
+				'caller '*) break ;;
+				esac
+			done
+			case $_lr in
 			"bench: recorded pid $_lg in the lock state: "*) ;;
-			*) l126_why="the lock was not kept: the group was not recorded: $PROC_LINE" ;;
+			'') l126_why="the lock was not kept: the caller recorded nothing before it returned${PROC_LINE:+: $PROC_LINE}" ;;
+			*) l126_why="the lock was not kept: the group was not recorded: $_lr" ;;
 			esac
 		fi
 		if [ -n "$l126_why" ]; then
