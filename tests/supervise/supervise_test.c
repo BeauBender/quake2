@@ -448,6 +448,7 @@ hello(struct run *r)
 		pf[0].events = POLLIN;
 		pf[1].fd = r->ev_eof ? -1 : r->ev;
 		pf[1].events = POLLIN;
+		/* waker: a hello, or an event or end of file on the events pipe; once they have ended, a hello only */
 		if (poll(pf, 2, -1) < 0)
 		{
 			if (errno == EINTR)
@@ -676,6 +677,7 @@ finish(struct run *r)
 		pf[0].events = POLLIN;
 		pf[1].fd = r->ev_eof ? -1 : r->ev;
 		pf[1].events = POLLIN;
+		/* waker: a hello, or an event or end of file on the events pipe; once they have ended, no wait */
 		if (poll(pf, 2, r->ev_eof ? 0 : -1) < 0)
 		{
 			if (errno == EINTR)
@@ -1932,6 +1934,7 @@ c_hello_unread(struct run *r)
 		pf[0].events = POLLIN;
 		pf[1].fd = r->ev_eof ? -1 : r->ev;
 		pf[1].events = POLLIN;
+		/* waker: a hello, or an event or end of file on the events pipe; once they have ended, a hello only */
 		if (poll(pf, 2, -1) < 0)
 		{
 			if (errno == EINTR)

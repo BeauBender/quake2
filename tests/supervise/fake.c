@@ -167,6 +167,7 @@ tell(struct msghdr *mh, const int *sp)
 	pf[1].events = POLLIN;
 	for (;;)
 	{
+		/* waker: the answer or end of file on sp[0], end of file or POLLNVAL on the live pipe, a signal */
 		if (poll(pf, 2, -1) < 0)
 		{
 			if (errno == EINTR)

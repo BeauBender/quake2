@@ -34,7 +34,10 @@
 #             fake.c moved, built as the held fake: late-arm, which sets
 #             the handlers after the hello, must fail int-ignored.
 #   shape     no case waits on time: the test programs and this file hold
-#             no sleep call or sleep command and no ps.
+#             no sleep call or sleep command and no ps; and every poll in
+#             the test programs that can wait for ever names what wakes it
+#             in a /* waker: ... */ tag (FIX250), with a mutant of the fake
+#             that drops its tag.
 #
 # Every case synchronises on the supervisor's events (--events) or on the
 # fake command's private channel, and a timeout is a byte written to the
@@ -365,5 +368,29 @@ pat="(^|[^A-Za-z_])(u|nano)?$s1$s2 *\\(|(^|[^A-Za-z_])$s1$s2 +[0-9]|(^|[^A-Za-z_
 if grep -nE "$pat" "$tdir/supervise_test.c" "$tdir/fake.c" "$0"; then
 	fail "a test waits on time or polls ps (above)"
 fi
+# shape: every poll that can wait for ever (its timeout is not a literal 0)
+# says what wakes it, in a /* waker: ... */ comment on its line or the line
+# above (FIX250). untagged <file...> prints each one that does not.
+untagged() {
+	awk -v r="$root/" -v t="$tmp/" 'FNR == 1 { prev = ""; f = FILENAME; if (index(f, r) == 1) f = substr(f, length(r) + 1); else if (index(f, t) == 1) f = substr(f, length(t) + 1) }
+		/(^|[^A-Za-z_])poll\(/ && !/poll\([^()]*, 0\)/ && $0 !~ /\/\* waker: .+\*\// && prev !~ /\/\* waker: .+\*\// {
+			print f ":" FNR ": " $0
+		}
+		{ prev = $0 }' "$@"
+}
+_ut=$(untagged "$tdir/supervise_test.c" "$tdir/fake.c") || fail "the waker check could not read the test programs"
+[ -z "$_ut" ] || {
+	printf '%s\n' "$_ut" >&2
+	fail "a poll that can wait for ever names no waker (above)"
+}
+# its mutant: the fake's one waker tag taken out must be refused
+sed '/^		\/\* waker: /d' "$tdir/fake.c" > "$tmp/fm-untagged.c" || fail "waker mutant: sed failed"
+_wd=$(diff "$tdir/fake.c" "$tmp/fm-untagged.c" | grep -c '^<') || _wd=0
+[ "$_wd" -eq 1 ] || fail "waker mutant removes $_wd lines, not 1: its pattern no longer fits fake.c"
+_ut=$(untagged "$tmp/fm-untagged.c") || fail "the waker check could not read its mutant"
+case $_ut in
+*": 		if (poll(pf, 2, -1) < 0)") echo "check-supervise: waker mutant untagged refused: $_ut" ;;
+*) fail "waker mutant untagged (the fake's tag removed) was not refused: ${_ut:-nothing printed}" ;;
+esac
 
 echo "check-supervise: ok ($((SECONDS - start)) s)"
