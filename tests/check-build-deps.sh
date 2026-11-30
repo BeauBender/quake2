@@ -64,7 +64,7 @@ hdr=src/client/menu/header/vidrules.h
 obj=$(make -n -B client 2>&1 | grep -o '[A-Za-z0-9_./-]*/vidrules\.o' | head -1)
 if ! grep -q 'header/vidrules\.h' src/client/menu/vidrules.c; then
 	bad "vidrules.c no longer includes header/vidrules.h"
-elif make -n -W "$hdr" "$obj" 2>&1 | grep -q 'vidrules\.o'; then
+elif make -n -W "$hdr" "$obj" 2>&1 | grep -e 'vidrules\.c' | grep -q -e ' -c '; then
 	ok "touching vidrules.h names vidrules.o"
 else
 	bad "touching vidrules.h does not name vidrules.o"
