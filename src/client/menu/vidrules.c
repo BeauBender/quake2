@@ -17,6 +17,7 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_dn_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -411,12 +412,8 @@ VidRules_ScalerIndex(float value)
 int
 VidRules_DenoiserIndex(float value)
 {
-	if (!(value >= 1.0f))
-	{
-		return 0;
-	}
-
-	return (value >= 2.0f) ? 2 : 1;
+	/* the renderer's reader, one copy (common/rm_dn_reader.h) */
+	return rm_dn_read(value);
 }
 
 int
@@ -890,6 +887,76 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 		*why = w;
 	}
 	return v;
+}
+
+/*
+ * TASK260: what the denoiser overlays, as RM_Effect (rm_main.c) reads it.
+ * At r_rt_denoiser 2 (MetalFX) r_metalfx reads as 3, the denoised scaler,
+ * while an effect is wanted and no development view is drawn (the view is
+ * unscaled) and the GPU has the denoised scaler (modemask); Retro reads
+ * every effect off first, so it keeps its own rule.
+ */
+int
+VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, float denoiser, int wanted, const char **why)
+{
+	if (VidRules_Renderer(renderer) == VIDREF_METAL && !RTRetroInForce(renderer, presentation) &&
+		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted &&
+		(DebugViewEffect(debugview) < 0))
+	{
+		if (why)
+		{
+			*why = "set by the denoiser: denoised";
+		}
+		return 3;
+	}
+
+	return VidRules_MetalFXDecided(renderer, available, presentation, modemask, scale, debugview, why);
+}
+
+/*
+ * TASK260: whether the denoiser reads r_rt_temporal as 0, the accumulation
+ * RT7 runs only under the bilateral denoiser (rm_dn_temporal), and 2 runs
+ * as bilateral on a GPU without the denoised scaler (rm_dn_run). *why,
+ * when not NULL, gets the reason the row shows.
+ */
+int
+VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why)
+{
+	const int dn = VidRules_DenoiserIndex(denoiser);
+	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) &&
+		((dn == 0) || ((dn == 2) && (modemask & VIDMFX_DENOISED)));
+
+	if (why)
+	{
+		*why = !over ? NULL : (dn == 0) ? "off: the denoiser is off" : "off: the denoiser is MetalFX";
+	}
+	return over;
+}
+
+/* TASK260: whether an effect switch of value v asks for the traced structures, as rm_rt_wanted (rm_rt.c) */
+int
+VidRules_RTEffectWanted(float v, int available)
+{
+	if (!available || !isfinite(v))
+	{
+		return 0;
+	}
+
+	return v != 0.0f;
+}
+
+/* TASK260: whether switch i, as the renderer runs it (the mode's value where it decides it), is wanted */
+int
+VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
+{
+	float v = user;
+
+	if (!PresDecides(i, renderer, available, presentation, &v))
+	{
+		v = user;
+	}
+	return VidRules_RTEffectWanted(v, available);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
