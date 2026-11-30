@@ -21,7 +21,9 @@ in [`doc/050_commands.md`](../../doc/050_commands.md).
   re-release pak has 14,663); `dirofs` not inside the header; the directory
   inside the file. Then each entry: offset and length not negative, the data
   inside the file, and a non-empty entry neither inside the header nor
-  overlapping the directory. The values are 31-bit and compared in 64 bits
+  overlapping the directory. Then no two non-empty entries may share a byte:
+  a copy of their ranges is sorted by offset and each is compared with the
+  next (review round 1). The values are 31-bit and compared in 64 bits
   as `len > size - pos`, which cannot overflow. Any failure copies nothing
   and prints one line, `import_md5: <pak>: <why>, nothing written`.
 - `CL_MD5ImportClassify` sorts each 56-byte name field into copy, skip or
@@ -31,12 +33,15 @@ in [`doc/050_commands.md`](../../doc/050_commands.md).
   `.cfg`, `.pak` or `.tmp`. Copied: begins with `models/`, the file's own
   directory is `md5`, the name ends in `.md5mesh`, `.md5anim`, `.png`,
   `.tga`, `.pcx` or `.jpg`, and it passes `CL_UpscaleNameOk` (plain
-  characters, no empty or dot-led component) and is at most 63 bytes; that
-  shape failing the last two is refused. Everything else is skipped.
-- Each copied entry: the path `FS_Gamedir()/<name>` must fit `MAX_OSPATH`;
-  the entry (at most 64 MiB) is read into memory; `FS_CreatePath` makes the
-  directories; the git work-tree check of the file's directory
-  (`CL_UpscalePathInGitTree`) must say outside; then `lstat`: nothing there,
+  characters, no empty or dot-led component); that shape failing
+  `CL_UpscaleNameOk` is refused. Everything else is skipped. A terminated
+  name is at most 55 bytes, so it always fits `MAX_QPATH` (a static assert).
+- Each copied entry: a run reads no more bytes to copy than the pak holds
+  (a second bound beside the overlap check); the path `FS_Gamedir()/<name>`
+  must fit `MAX_OSPATH`; the entry (at most 64 MiB) is read into memory; the
+  git work-tree check (`CL_UpscaleDirGit`, cached) of the deepest directory
+  of the path that is already there must say outside, before any directory
+  is made; `FS_CreatePath` makes the rest; then `lstat`: nothing there,
   or a regular file with other bytes, is written by `CL_UpscaleWriteFile`
   (a new `O_EXCL | O_NOFOLLOW` temporary file in the same directory, synced
   and renamed over the name, removed on failure); a regular file with the
@@ -104,13 +109,14 @@ only calls it.
 | --- | --- | --- |
 | `FS_SafeRelativeName` | `src/common/filesystem.c` | `cl_console.c` (`condump`), `cl_main.c` (`record`) |
 | `FS_CreatePath` | `src/common/filesystem.c` | `cl_console.c`, `cl_download.c`, `cl_main.c`, `cl_upscale_cmd.c`, `menu/rtpreset.c`, `sv_cmd.c`, `sv_save.c` |
-| `CL_UpscaleNameOk`, `CL_UpscaleEntryKind`, `CL_UpscaleDirExists`, `CL_UpscaleWriteFile`, `CL_UpscalePathInGitTree`, `CL_UpscaleDirInGitTree`, `CL_UpscaleAllowed` | `src/client/cl_upscale.c` | `cl_upscale_cmd.c`; the tests `test_cl_upscale.c`, `test_alias_source.c`, `test_cbuf_defer.c` |
+| `CL_UpscaleNameOk`, `CL_UpscaleEntryKind`, `CL_UpscaleDirExists`, `CL_UpscaleWriteFile`, `CL_UpscaleParentDir`, `CL_UpscaleCachedInGitTree`, `CL_UpscaleDirGit`, `CL_UpscaleDirInGitTree`, `CL_UpscaleAllowed` | `src/client/cl_upscale.c` | `cl_upscale_cmd.c`; the tests `test_cl_upscale.c`, `test_alias_source.c`, `test_cbuf_defer.c` |
 | `Cmd_AddCommand` list | `src/client/cl_main.c` `CL_InitLocal` | one line added |
 | `CLIENT_OBJS_`, `TEST_OBJS` | `Makefile` | one object added to each |
 
 ## The tests
 
-`tests/unit/test_md5import.c`, 13 tests, written first and committed red
+`tests/unit/test_md5import.c`, 13 tests in the first round (17 after
+review round 1, below), written first and committed red
 against a stub (`yq2test: 13 tests, 12 failed`; the one that passed was the
 skip test, since the stub skips everything), then green (`13 tests, 0
 failed`). The whole suite: `yq2test: 620 tests, 0 failed`, and the same
@@ -136,6 +142,70 @@ under `make ASAN=1 UBSAN=1 test`.
   path and a FIFO refused as the pak; the pak read-only and unchanged, and
   none of its names reachable through the search path; the command's usage,
   its demo refusal and its one-line failure.
+
+## Review round 1
+
+The security and correctness passes found two Importants each; all four are
+fixed, with a test first.
+
+- **Entries that share bytes** (security I1). A pak could point many
+  entries at one region: 65,536 entries over one 64 MiB region ask for
+  about 4 TiB of writes from a 68 MB pak. `CL_MD5ImportCheck` now refuses
+  any two non-empty entries that overlap, before anything is written, and
+  the copy loop bounds a run's reads by the pak's size. Tests: the same
+  region twice, one entry inside another that is not its neighbour in the
+  directory, one byte over the next, all refused; adjacent entries in either
+  order and empty entries anywhere accepted; and a run on a pak whose png
+  shares the mesh's bytes copies nothing. The budget cannot be reached while
+  the overlap check stands (non-overlapping entries hold at most the pak's
+  size); with that check disabled, a scratch case (not committed) of ten
+  entries over one 200-byte region of an 852-byte pak copied 4 files, 800
+  bytes, refused 6, and with the budget deleted as well, 10 files, 2,000
+  bytes.
+- **The command's other refusals** (correctness I1). A line run through the
+  real `Cbuf_AddServerText` and `Cbuf_Execute` is refused, the player's own
+  line in the same state is not, and so is an active connection to a
+  non-local address. Red against the gate reduced to `cl.attractloop` (both
+  legs) and against `0` passed for `connected` (the remote leg).
+- **The size cap and the path length** (correctness I2). A sparse pak
+  (`ftruncate`, no data written) holds one allowlisted entry of
+  `MD5IMPORT_MAX_FILE + 1` bytes: refused 1, copied 0. A write directory
+  padded so that it, the `/` and the name make exactly `MAX_OSPATH` bytes is
+  refused; one byte shorter passes that check and fails (the system takes no
+  path that long). Each red with its guard deleted: copied 1 (67,108,865
+  bytes) for the cap, and refused 0, failed 1 for the length.
+- **The docs** (security N3, correctness N2). The 63-byte name limit could
+  never fire (the field is 56 bytes); it is now a static assert that the
+  field fits `MAX_QPATH`, and `doc/050_commands.md` names the refusal that
+  does happen (a name filling its field with no NUL), the refusal of a
+  server's text and the overlap check.
+- **Directories made before the git check** (security N2, correctness N4).
+  Chosen: the code moved, not the doc. The check runs on the deepest
+  directory of the path that is already there, before `FS_CreatePath`; the
+  directories made below it are new and hold no `.git`, so "writes nothing
+  inside a git work tree" now holds for directories too. The tests' git
+  callback asserts it is asked about an existing directory, and the git
+  refusal leaves no `models/` behind (both red on the old order).
+
+The local run, repeated into the same scratch write directory with these
+changes: `copied 0 files (0 bytes), unchanged 605 (43771293 bytes), skipped
+14056, refused 2, failed 0` in 0.13 s. The real pak has no entries that share
+bytes. The suite: `yq2test: 624 tests, 0 failed`, and the same under
+`make ASAN=1 UBSAN=1 test`.
+
+## Limits
+
+- A symbolic link at a directory component below the write directory is
+  followed, as with `upscale_textures`: only the final name is checked with
+  `lstat`. The git check works on the real path, so a link into a work tree
+  is still refused. Neither a pak nor a download can make a link, so only a
+  local user who can already write to the write directory can plant one.
+- On a case-folding volume, two entries whose names differ only in case
+  write the same file, so every run reports both copied and neither reaches
+  unchanged. The player's pak has no such pair.
+- The pak is opened with `O_NONBLOCK` and without `O_NOCTTY`, so a device
+  path is opened before `fstat` refuses it. On Apple platforms opening a tty
+  does not make it the controlling terminal.
 
 ## Still open
 
