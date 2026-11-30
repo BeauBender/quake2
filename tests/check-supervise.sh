@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/check-supervise.sh -- the harness's native process supervisor
 # (TASK218): scripts/lib/supervise.c and its build helper
-# scripts/lib/supervise.sh. bash 3.2; needs cc and nothing else.
+# scripts/lib/supervise.sh. bash 3.2; needs cc and perl (the wall bound) and nothing else.
 #
 # The parts, in order:
 #
@@ -63,6 +63,7 @@ fail() {
 }
 
 command -v cc > /dev/null 2>&1 || fail "cc is not on PATH"
+command -v perl > /dev/null 2>&1 || fail "perl is not on PATH (the wall bound of every runner needs it)"
 for f in "$src" "$helper" "$tdir/supervise_test.c" "$tdir/fake.c"; do
 	[ -f "$f" ] || fail "${f#"$root"/} is missing"
 done

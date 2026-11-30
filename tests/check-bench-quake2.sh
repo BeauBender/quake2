@@ -58,6 +58,7 @@
 #
 # Usage: tests/check-bench-quake2.sh
 set -eu
+self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 me=check-bench-quake2
@@ -541,6 +542,31 @@ prewarm_test() {
 prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
 unset Q2H_ROOT
 
+# FIX250: a run whose every try had its TERM before the trap fails by name,
+# and the line reaches this check's summary though the caller sends the
+# run's output away (fd 7). FAKE_READY= leaves no ready file.
+_sf=$fails
+_lrc=0
+run_fake "${T:?}/run.case" FAKE_READY= > /dev/null 2>&1 7> "${T:?}/last.err" || _lrc=$?
+_df=$((fails - _sf))
+fails=$_sf
+[ "$_lrc" -ne 0 ] && [ "$_df" -eq 1 ] && grep -q "each of 5 tries had its TERM before the stand-in.s trap" "${T:?}/last.err" || bad "a run whose every try came before the trap did not fail by name (status $_lrc, $_df failures)"
+_sf=$fails
+_lrc=0
+mkcase pw 'renderer=metal size=640x480 vsync=1 seconds=1 pace=own'
+Q2H_ROOT=$REAL
+export Q2H_ROOT
+# pw_run sets its own ready file, so its tries are all judged before the trap
+eval "_real_tbt() $(declare -f tried_before_trap | sed 1d)"
+tried_before_trap() { return 0; }
+pw_run 1 1 > /dev/null 2>&1 7> "${T:?}/last.err" || _lrc=$?
+eval "tried_before_trap() $(declare -f _real_tbt | sed 1d)"
+unset -f _real_tbt
+unset Q2H_ROOT
+_df=$((fails - _sf))
+fails=$_sf
+[ "$_lrc" -ne 0 ] && [ "$_df" -eq 1 ] && grep -q "each of 5 tries had its TERM before the stand-in.s trap" "${T:?}/last.err" || bad "a pre-warm piece whose every try came before the trap did not fail by name (status $_lrc, $_df failures)"
+
 # Every run of the stand-in goes through run_fake or pw_run, whose tries
 # know whether the TERM came before the stand-in's trap (FIX250). A call
 # of adapter_run or adapter_prewarm anywhere else skips them, and so does
@@ -572,16 +598,16 @@ direct_runs() {
 	}
 	{ if (def != "" && s ~ /}[ \t]*$/) cur = "" }' "$1" "$1"
 }
-_dr=$(direct_runs "$0") && [ -z "$_dr" ] || bad "a run of the stand-in outside run_fake and pw_run: ${_dr:-the guard failed}"
+_dr=$(direct_runs "$self") && [ -z "$_dr" ] || bad "a run of the stand-in outside run_fake and pw_run: ${_dr:-the guard failed}"
 # its mutants: a direct call, and a wrapper called from outside the two
-cp "$0" "${T:?}/direct.sh"
+cp "$self" "${T:?}/direct.sh"
 printf 'q2h "${T:?}/run.case" adapter%s "${T:?}/run.case" "$B" "${T:?}/run.log"\n' _run >> "${T:?}/direct.sh"
 _dr=$(direct_runs "${T:?}/direct.sh")
 case $_dr in
 *': q2h "${T:?}/run.case" adapter''_run '*) echo "$me: mutant (the adapter's run called directly): refused by the run guard" ;;
 *) bad "the run guard did not refuse the adapter's run called directly: ${_dr:-nothing printed}" ;;
 esac
-cp "$0" "${T:?}/wrapper.sh"
+cp "$self" "${T:?}/wrapper.sh"
 printf 'sneak() {\n\tadapter%s "$@"\n}\nq2h "${T:?}/pw.case" sneak\n' _prewarm >> "${T:?}/wrapper.sh"
 _dr=$(direct_runs "${T:?}/wrapper.sh")
 case $_dr in
