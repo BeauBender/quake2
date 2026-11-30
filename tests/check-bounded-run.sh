@@ -1523,6 +1523,11 @@ fi
 #            no group to record: the lock is held by a record that names
 #            its release by hand, also once the command has ended, until
 #            the case removes it (security I1)
+#   held     the stand-in's child is held before its setpgid (FAKE_HOLD,
+#            a FIFO the case writes where it lets the command end), so a
+#            slow start (python3 on a busy host) is held open for the
+#            whole case (FIX255); once let go it says "command-ended" and
+#            exits, as the command would
 # Sets l126_why (empty: it held). What the case started is killed by its
 # group id, which the stand-in said.
 sv_bin=$(SV_SRC_DIR=$here/scripts/lib && . "$here/scripts/lib/supervise.sh" && SV_SRC_DIR=$here/scripts/lib && sv_path) || sv_bin=
@@ -1531,6 +1536,11 @@ cat > "$W/fake126" << 'EOF'
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
 python3 -I -c 'import os, sys
+g = os.environ.get("FAKE_HOLD")
+if g:
+    open(g).read()
+    open(os.environ["FAKE_TAP"], "a").write("command-ended\n")
+    sys.exit(0)
 os.setpgid(0, 0)
 os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > /dev/null 2>&1 9>&- &
 echo "fake pid=$$ pgid=$!" >> "$FAKE_TAP"
@@ -1548,12 +1558,13 @@ sv_lock126() {
 	_ld=$W/sv-126-$_l6m-$(basename "$1")
 	l126_why=
 	rm -rf "$_ld"
-	mkdir -p "$_ld/cache" "$_ld/state" "$_ld/tmp" && chmod 700 "$_ld/cache" && mkfifo "$_ld/fifo" "$_ld/hold" || return 1
+	mkdir -p "$_ld/cache" "$_ld/state" "$_ld/tmp" && chmod 700 "$_ld/cache" && mkfifo "$_ld/fifo" "$_ld/hold" "$_ld/gate" || return 1
 	cp "$W/fake126" "$_ld/cache/${sv_bin##*/}" && chmod 700 "$_ld/cache/${sv_bin##*/}" || return 1
-	_lpath=$PATH _lns=
+	_lpath=$PATH _lns= _lhd=
 	case $_l6m in
 	term) _lpath=$W/awkshim:$PATH ;;
 	nospawn) _lns=1 ;;
+	held) _lhd=$_ld/gate ;;
 	esac
 	proc_open "$_ld/fifo"
 	# the lock shell's lines go to the FIFO too; the command says
@@ -1561,7 +1572,7 @@ sv_lock126() {
 	# ("... have ended ...; freeing the lock") must come after it
 	# the stand-in is the bounded call's supervisor only: the lock run's own
 	# (TASK221 slice 3) is the real one, from the check's cache
-	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" \
+	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" FAKE_HOLD="$_lhd" \
 		sh "$1/scripts/bench/bench.sh" lock run t126 -- env PATH="$_lpath" SUPERVISE_CACHE="$_ld/cache" sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
 trap '\''trap "" TERM; bench_stop_group "$BENCH_BOUNDED_PID" || :; echo "caller trapped 143"; exit 143'\'' TERM
 st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null > "$_ld/fifo" 2>&1 &
@@ -1627,7 +1638,13 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 		fi
 	fi
 	# the command may end now: the lock shell frees the lock once its group
-	# is gone, or, for a record kept by hand, once the case removes it
+	# is gone, or, for a record kept by hand, once the case removes it; a
+	# held stand-in's child is let go through its gate
+	if [ -n "$_lhd" ]; then
+		exec 7<> "$_lhd"
+		echo go >&7
+		exec 7>&-
+	fi
 	exec 7<> "$_ld/hold"
 	echo go >&7
 	exec 7>&-
@@ -1711,6 +1728,14 @@ else
 		fails="$fails sv-126-nospawn"
 	else
 		echo "$me: ok   sv 126 nospawn: a 126 with no group named keeps the lock until it is released by hand"
+	fi
+	# FIX255: the command's start held open, as a slow python3 holds it
+	sv_lock126 "$here" held
+	if [ -n "$l126_why" ]; then
+		echo "$me: FAIL: sv 126 held: $l126_why"
+		fails="$fails sv-126-held"
+	else
+		echo "$me: ok   sv 126 held: a command slow to start is in its group when the stand-in names it"
 	fi
 	# the mutants, each with the reason it must be refused for: a 126 with
 	# no group named records nothing (round 1's note only); lock status does
