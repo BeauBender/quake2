@@ -41,7 +41,9 @@ in [`doc/050_commands.md`](../../doc/050_commands.md).
   must fit `MAX_OSPATH`; the entry (at most 64 MiB) is read into memory; the
   git work-tree check (`CL_UpscaleDirGit`, cached) of the deepest directory
   of the path that is already there must say outside, before any directory
-  is made; `FS_CreatePath` makes the rest; then `lstat`: nothing there,
+  is made; a local `mkdir` loop makes the rest, failing the entry (not
+  the engine) when something else is in the way (review round 2); then
+  `lstat`: nothing there,
   or a regular file with other bytes, is written by `CL_UpscaleWriteFile`
   (a new `O_EXCL | O_NOFOLLOW` temporary file in the same directory, synced
   and renamed over the name, removed on failure); a regular file with the
@@ -108,7 +110,7 @@ only calls it.
 | symbol | defined in | other callers |
 | --- | --- | --- |
 | `FS_SafeRelativeName` | `src/common/filesystem.c` | `cl_console.c` (`condump`), `cl_main.c` (`record`) |
-| `FS_CreatePath` | `src/common/filesystem.c` | `cl_console.c`, `cl_download.c`, `cl_main.c`, `cl_upscale_cmd.c`, `menu/rtpreset.c`, `sv_cmd.c`, `sv_save.c` |
+| `FS_CreatePath` | `src/common/filesystem.c` | `cl_console.c`, `cl_download.c`, `cl_main.c`, `cl_upscale_cmd.c`, `menu/rtpreset.c`, `sv_cmd.c`, `sv_save.c` (no longer called here after review round 2) |
 | `CL_UpscaleNameOk`, `CL_UpscaleEntryKind`, `CL_UpscaleDirExists`, `CL_UpscaleWriteFile`, `CL_UpscaleParentDir`, `CL_UpscaleCachedInGitTree`, `CL_UpscaleDirGit`, `CL_UpscaleDirInGitTree`, `CL_UpscaleAllowed` | `src/client/cl_upscale.c` | `cl_upscale_cmd.c`; the tests `test_cl_upscale.c`, `test_alias_source.c`, `test_cbuf_defer.c` |
 | `Cmd_AddCommand` list | `src/client/cl_main.c` `CL_InitLocal` | one line added |
 | `CLIENT_OBJS_`, `TEST_OBJS` | `Makefile` | one object added to each |
@@ -116,7 +118,7 @@ only calls it.
 ## The tests
 
 `tests/unit/test_md5import.c`, 13 tests in the first round (17 after
-review round 1, below), written first and committed red
+review round 1 and 23 after review round 2, below), written first and committed red
 against a stub (`yq2test: 13 tests, 12 failed`; the one that passed was the
 skip test, since the stub skips everything), then green (`13 tests, 0
 failed`). The whole suite: `yq2test: 620 tests, 0 failed`, and the same
@@ -192,6 +194,57 @@ changes: `copied 0 files (0 bytes), unchanged 605 (43771293 bytes), skipped
 14056, refused 2, failed 0` in 0.13 s. The real pak has no entries that share
 bytes. The suite: `yq2test: 624 tests, 0 failed`, and the same under
 `make ASAN=1 UBSAN=1 test`.
+
+## Review round 2
+
+The correctness pass found one Important: something other than a
+directory where the command makes one quit the engine. `FS_CreatePath`
+calls `Sys_Mkdir`, which ends in `Com_Error(ERR_FATAL)` when a `mkdir`
+fails. Three inputs reached it: a regular file at a directory name (a
+server's download can leave one, such as `models/monsters/tank/md5`: a
+`/` and no extension), a directory component that is a link to nothing,
+and a directory that cannot be written. The fix is a local, non-fatal
+directory maker in `cl_md5import.c`; the command no longer calls
+`FS_CreatePath`.
+
+- `CL_MD5ImportGitAbove` does not climb past a name that `lstat` finds
+  while `stat` does not (a link to nothing), and answers no when the
+  deepest thing there is not a directory. Either fails the entry.
+- `CL_MD5ImportMakeDirs` makes each missing component below that
+  directory with `mkdir(..., 0755)`, after the git check as before.
+  `EEXIST` counts only when `lstat` shows a real directory, not a link
+  or a file; any other failure fails the entry, with nothing written, and
+  the run goes on.
+- `Sys_Mkdir`, `FS_CreatePath` and `upscale_textures` are unchanged.
+  This command uses its own directory maker until a shared non-fatal
+  primitive replaces both (a separate card; `upscale_textures` has the
+  same fatal path).
+
+Tests, each ending with `CL_MD5ImportPak` returning 1 and the entry
+counted failed:
+
+| test | head before the fix | after |
+| --- | --- | --- |
+| a regular file at the entry's `md5` directory | dies: `Couldn't create dir .../models/monsters/m/md5` | green |
+| a link to nothing at `models/monsters` | dies: `Couldn't create dir .../models/monsters` | green |
+| `models` not writable (mode 0555) | dies: `Couldn't create dir .../models/monsters` | green |
+| the control: a regular file at `models/monsters` | green; dies with `FS_CreatePath` before the git check (round 1's order) | green |
+| a later entry below an earlier copied file (`.../md5/x.png/md5/y.png`) | green; dies with round 1's order | green |
+
+The production git callback (correctness N2) is now reached by a test.
+A real pak runs through `CL_MD5Import_f` into the suite's write
+directory, with a `.git` directory made below it at the deepest existing
+directory of the entry's path: refused 1, nothing written. The work tree
+starts below the write directory, because a write directory inside one
+is refused before the pak is read. The check only looks for a `.git`
+entry, so a hand-made directory stands for `git init`. With the callback
+reverted to `CL_UpscalePathInGitTree` (the parent of that directory), the
+test is red: `copied 1 files (4 bytes)`.
+
+The local run, repeated into the same scratch write directory: `copied 0
+files (0 bytes), unchanged 605 (43771293 bytes), skipped 14056, refused 2,
+failed 0` in 0.12 s. The suite: `yq2test: 630 tests, 0 failed`, and the
+same under `make ASAN=1 UBSAN=1 test`.
 
 ## Limits
 
