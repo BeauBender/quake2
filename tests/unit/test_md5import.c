@@ -25,6 +25,7 @@
  */
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -820,6 +821,99 @@ TEST(md5import_malformed_copies_nothing)
 	md5_malformed("short", e, 3, &h, "shorter than a pak header");
 	h.truncate = (size_t)dirofs + 3 * 64 - 1;
 	md5_malformed("cut", e, 3, &h, "directory past the end");
+}
+
+/* one allowlisted entry one byte over MD5IMPORT_MAX_FILE: a sparse
+   pak, its data a hole (ftruncate), only the header and directory
+   written */
+TEST(md5import_entry_over_the_size_cap_refused)
+{
+	unsigned char hdr[MD5IMPORT_HEADER_SIZE], ent[MD5IMPORT_ENTRY_SIZE];
+	char pak[MAX_OSPATH], game[MAX_OSPATH], why[256];
+	const long long len = (long long)MD5IMPORT_MAX_FILE + 1;
+	const long long dirofs = MD5IMPORT_HEADER_SIZE + len;
+	md5import_count_t n;
+	int fd;
+
+	t_write_file("md5imp/big/pak0.pak", "", 0);
+	snprintf(pak, sizeof(pak), "%s/md5imp/big/pak0.pak", t_tmpdir());
+	md5_gamedir("big/baseq2", game, sizeof(game));
+
+	md5_hdr(hdr, "PACK", (int)dirofs, MD5IMPORT_ENTRY_SIZE);
+	md5_dirent(ent, "models/monsters/m/md5/huge.png", MD5IMPORT_HEADER_SIZE, (int)len);
+	fd = open(pak, O_WRONLY);
+	T_REQUIRE(fd >= 0);
+	T_REQUIRE(ftruncate(fd, (off_t)(dirofs + MD5IMPORT_ENTRY_SIZE)) == 0);
+	T_REQUIRE(pwrite(fd, hdr, sizeof(hdr), 0) == (ssize_t)sizeof(hdr));
+	T_REQUIRE(pwrite(fd, ent, sizeof(ent), (off_t)dirofs) == (ssize_t)sizeof(ent));
+	close(fd);
+
+	memset(&n, 0x55, sizeof(n));
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 1);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_INT(n.failed, 0);
+	T_EQ_INT((int)n.copiedbytes, 0);
+	T_CHECK(!md5_exists(game, "models/monsters/m/md5/huge.png"));
+
+	T_REQUIRE(unlink(pak) == 0);
+}
+
+/* the write directory plus the name one byte too long for MAX_OSPATH
+   is refused; one byte shorter passes that check, then fails: the
+   system takes no path that long (ENAMETOOLONG), so no directory of it
+   can be looked at */
+TEST(md5import_path_too_long_refused)
+{
+	static const t_md5ent_t one[] = {
+		{ "models/monsters/m/md5/a.png", 0, "png!" },
+	};
+	char pak[MAX_OSPATH], game[MAX_OSPATH], why[256];
+	size_t want, len, k;
+	md5import_count_t n;
+
+	md5_pak("long/pak0.pak", one, 1, NULL, pak, sizeof(pak));
+
+	/* <t_tmpdir()>/md5imp/long/aaa.../aaa..., cut to want bytes */
+	want = MAX_OSPATH - 1 - strlen(one[0].name);
+	snprintf(game, sizeof(game), "%s/md5imp/long", t_tmpdir());
+	len = strlen(game);
+	T_REQUIRE(len + 2 < want);
+
+	/* components of 199 bytes, each led by its '/' */
+	for (k = 0; len < want; k++)
+	{
+		game[len++] = ((k % 200) == 0) ? '/' : 'a';
+	}
+
+	game[len] = '\0';
+
+	if (game[len - 1] == '/')
+	{
+		game[len - 1] = 'b';
+	}
+
+	/* gamedir + '/' + name == MAX_OSPATH: refused */
+	T_EQ_INT(strlen(game) + 1 + strlen(one[0].name), MAX_OSPATH);
+	memset(&n, 0x55, sizeof(n));
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 1);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_INT(n.failed, 0);
+
+	/* one byte shorter: past the length check */
+	game[len - 1] = '\0';
+
+	if (game[len - 2] == '/')
+	{
+		game[len - 2] = 'b';
+	}
+
+	memset(&n, 0x55, sizeof(n));
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.refused, 0);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_INT(n.failed, 1);
 }
 
 TEST(md5import_pak_path_refused)
