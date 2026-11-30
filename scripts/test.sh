@@ -38,10 +38,21 @@ unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 # (this host's /bin/sh, bash 3.2, imports it but does not filter globs by it)
 unset GLOBIGNORE
 # CHECK_<NAME>_MUTANTS=0 from the environment would leave a check's mutants
-# out; only the selection of the harness checks below sets it (TASK257)
-for gate_v in $(env | sed -n 's/^\(CHECK_[A-Z0-9_]*_MUTANTS\)=.*/\1/p'); do
+# out; only the selection of the harness checks below sets it (TASK257).
+# The names come from the shell's own set, no command found on PATH; a
+# line that is not one whole name of that shape is skipped. POSIX: dash
+# refuses bash's ${!CHECK_@} (review round 1, N3)
+while IFS= read -r gate_v; do
+	gate_v=${gate_v%%=*}
+	case $gate_v in
+		CHECK_*_MUTANTS) ;;
+		*) continue ;;
+	esac
+	case $gate_v in *[!A-Z0-9_]*) continue ;; esac
 	unset "$gate_v"
-done
+done << gate_vars
+$(set)
+gate_vars
 
 cd "$(dirname "$0")/.."
 

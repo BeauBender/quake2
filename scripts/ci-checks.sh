@@ -46,10 +46,21 @@ me=ci-checks
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty
 # build in a check into success
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
-# only the selection below leaves a check's mutants out
-for v in $(env | sed -n 's/^\(CHECK_[A-Z0-9_]*_MUTANTS\)=.*/\1/p'); do
+# only the selection below leaves a check's mutants out. The names come
+# from the shell's own set, no command found on PATH; a line that is not
+# one whole name of that shape is skipped. POSIX: dash refuses bash's
+# ${!CHECK_@} (TASK257 review round 1, N3)
+while IFS= read -r v; do
+	v=${v%%=*}
+	case $v in
+		CHECK_*_MUTANTS) ;;
+		*) continue ;;
+	esac
+	case $v in *[!A-Z0-9_]*) continue ;; esac
 	unset "$v"
-done
+done << vars
+$(set)
+vars
 
 list=
 select=
