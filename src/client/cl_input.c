@@ -640,6 +640,12 @@ CL_RefreshCmd(void)
 	// Clamp angels for prediction
 	CL_ClampPitch();
 
+	// The prediction reads this command before CL_SendCmd runs
+	// on a frame that only renders, so it carries the angles now.
+	cmd->angles[0] = ANGLE2SHORT(cl.viewangles[0]);
+	cmd->angles[1] = ANGLE2SHORT(cl.viewangles[1]);
+	cmd->angles[2] = ANGLE2SHORT(cl.viewangles[2]);
+
 	// Update time for prediction
 	ms = (int)(cls.nframetime * 1000.0f);
 
