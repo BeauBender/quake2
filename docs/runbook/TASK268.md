@@ -129,7 +129,9 @@ exactly its length with no NUL after it:
   with a component too few or too many.
 - `md5_indexes_out_of_range`: parents that are not earlier joints (mesh and
   animation), entries out of sequence, a triangle's vertex, a weight's joint
-  and a vertex's weight range out of range.
+  and a vertex's weight range out of range; a first index of 2147483647,
+  whose reason names the last index without wrapping (red before the fix:
+  `2147483647..-2147483648`).
 - `md5_truncated`: every proper prefix of both files refused (most as
   `MD5_ERR_TRUNCATED`, "end of file"), named cut points, no text, a null
   buffer, a length over `MD5_MAX_FILE`.

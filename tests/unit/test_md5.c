@@ -523,6 +523,13 @@ TEST(md5_indexes_out_of_range)
 	t_mesh_refused("( 0 1 ) 4 1", "( 0 1 ) 5 1", MD5_ERR_INDEX, "weights");
 	t_mesh_refused("( 0.5 0.5 ) 2 2", "( 0.5 0.5 ) 4 2", MD5_ERR_INDEX, "weights");
 	t_mesh_refused("( 0 1 ) 4 1", "( 0 1 ) -1 1", MD5_ERR_INDEX, "weights");
+
+	/* The largest int as a first index: the reason's last index is one
+	 * past it, not wrapped to a negative int. */
+	t_mesh_refused("( 0.5 0.5 ) 2 2", "( 0.5 0.5 ) 2147483647 2", MD5_ERR_INDEX,
+			"..2147483648 ");
+	t_anim_refused("\"arm\" 0 33 2", "\"arm\" 0 33 2147483647", MD5_ERR_INDEX,
+			"..2147483648 ");
 }
 
 /* ---- truncation: every proper prefix of each file is refused ---- */

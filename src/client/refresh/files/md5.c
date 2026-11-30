@@ -872,8 +872,9 @@ MD5_ReadMesh(md5_lex_t *lex, md5_mesh_t *mesh, int num_joints)
 		if (v->start_weight > mesh->num_weights - v->num_weights)
 		{
 			return MD5_Fail(lex->err, lex->line, MD5_ERR_INDEX,
-					"vertex %d weights %d..%d past the mesh's %d", i,
-					v->start_weight, v->start_weight + v->num_weights - 1,
+					"vertex %d weights %d..%lld past the mesh's %d", i,
+					v->start_weight,
+					(long long)v->start_weight + v->num_weights - 1,
 					mesh->num_weights);
 		}
 	}
@@ -1029,8 +1030,9 @@ MD5_ReadAnimation(md5_lex_t *lex, md5_anim_t *anim)
 		if (h->start < 0 || h->start > num_components - MD5_Bits(h->flags))
 		{
 			return MD5_Fail(lex->err, lex->line, MD5_ERR_INDEX,
-					"joint %d components %d..%d past numAnimatedComponents %d",
-					i, h->start, h->start + MD5_Bits(h->flags) - 1, num_components);
+					"joint %d components %d..%lld past numAnimatedComponents %d",
+					i, h->start, (long long)h->start + MD5_Bits(h->flags) - 1,
+					num_components);
 		}
 		used += MD5_Bits(h->flags);
 	}
