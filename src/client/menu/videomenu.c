@@ -386,10 +386,10 @@ MetalFXDecided(const char **why)
 	const float pres = Cvar_VariableValue("r_presentation");
 	int wanted = 0;
 
-	/* TASK260: an effect is wanted when one of the four runs as the renderer has it */
+	/* TASK260: an effect is wanted when one of the four asks for the traced structures, as rm_rt_wanted */
 	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
 	{
-		wanted = wanted || VidRules_RTEffective(k, s_built_renderer, available, pres,
+		wanted = wanted || VidRules_RTWanted(k, s_built_renderer, available, pres,
 				Cvar_VariableValue(VidRules_RTControl(k)->cvar));
 	}
 
@@ -1077,7 +1077,7 @@ TuneMenu_Rules(void)
 		{
 			const char *why = NULL;
 
-			if (VidRules_DenoiserAccumOverridden(s_built_renderer, DenoiserValue(), &why) &&
+			if (VidRules_DenoiserAccumOverridden(s_built_renderer, MetalModeMask(), DenoiserValue(), &why) &&
 				!VidRules_TuneOverridden(i, s_built_renderer, pres))
 			{
 				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });

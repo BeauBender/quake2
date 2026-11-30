@@ -920,16 +920,33 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
  * gets the reason the row shows.
  */
 int
-VidRules_DenoiserAccumOverridden(const char *renderer, float denoiser, const char **why)
+VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why)
 {
 	const int dn = VidRules_DenoiserIndex(denoiser);
 	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) && (dn != 1);
+
+	(void)modemask;
 
 	if (why)
 	{
 		*why = !over ? NULL : (dn == 0) ? "off: the denoiser is off" : "off: the denoiser is MetalFX";
 	}
 	return over;
+}
+
+/* TASK260: whether an effect switch of value v asks for the traced structures */
+int
+VidRules_RTEffectWanted(float v, int available)
+{
+	(void)available;
+	return v != 0.0f;
+}
+
+/* TASK260: whether switch i, as the renderer runs it, is wanted */
+int
+VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
+{
+	return VidRules_RTEffective(i, renderer, available, presentation, user);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */

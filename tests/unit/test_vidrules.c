@@ -224,12 +224,44 @@ TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
 	T_CHECK(strstr(w, "presentation") != NULL);
 	T_EQ_INT(VidRules_MetalFXDecidedDn("gl1", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), -1);
 
-	/* the accumulation: only denoiser 1 runs it */
-	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 1.0f, &w) && w == NULL);
-	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 0.0f, &w) && w && strstr(w, "off") != NULL);
-	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 2.0f, &w) && w && strstr(w, "MetalFX") != NULL);
-	T_CHECK(VidRules_DenoiserAccumOverridden("metal", INFINITY, NULL));
-	T_CHECK(!VidRules_DenoiserAccumOverridden("gl1", 2.0f, &w) && w == NULL);
+	/* the accumulation: only the bilateral denoiser runs it, and 2 runs as bilateral without the denoised scaler */
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 15, 1.0f, &w) && w == NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, 0.0f, &w) && w && strstr(w, "off") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 7, 0.0f, &w) && w && strstr(w, "off") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, 2.0f, &w) && w && strstr(w, "MetalFX") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, INFINITY, NULL));
+	T_CHECK(!VidRules_DenoiserAccumOverridden("gl1", 15, 2.0f, &w) && w == NULL);
+	/* TASK260 review B1: denoiser 2 on a GPU without the denoised scaler runs the bilateral pass and the accumulation */
+	w = "";
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 7, 2.0f, &w) && w == NULL);
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 0, 7.0f, NULL));
+}
+
+/*
+ * TASK260 review I1: an effect is wanted as rm_rt_wanted has it, only on a
+ * device with ray tracing and only for a finite value other than 0, so a
+ * switch at inf or nan wants nothing and leaves the scaler the player's.
+ */
+TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
+{
+	T_CHECK(VidRules_RTEffectWanted(1.0f, 1));
+	T_CHECK(VidRules_RTEffectWanted(-1.0f, 1));
+	T_CHECK(!VidRules_RTEffectWanted(0.0f, 1));
+	T_CHECK(!VidRules_RTEffectWanted(INFINITY, 1));
+	T_CHECK(!VidRules_RTEffectWanted(-INFINITY, 1));
+	T_CHECK(!VidRules_RTEffectWanted(NAN, 1));
+	T_CHECK(!VidRules_RTEffectWanted(1.0f, 0));
+
+	/* each of the four switches, under Stock (the user's value) and Ray traced (the mode's water) */
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		T_CHECK(VidRules_RTWanted(k, "metal", 1, 0.0f, 1.0f));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, INFINITY));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, NAN));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 0, 0.0f, 1.0f));
+	}
+	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
+	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
 }
 
 TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)

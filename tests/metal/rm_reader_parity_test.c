@@ -5,6 +5,12 @@
  * VidRules_AOScaleIndex, VidRules_AORaysIndex, VidRules_HdrInForce) over
  * rm_metalfx.c (rm_dn_of), rm_rtwater.c (rm_rtw_on, rm_rtw_hits),
  * rm_rtao.c (rm_rtao_div, rm_rtao_rays) and rm_pure.c (rm_hdr_mode).
+ * The review of TASK260 adds the denoiser's overlays and the effects' wanted
+ * test: VidRules_DenoiserAccumOverridden against rm_dn_temporal over
+ * rm_dn_run, VidRules_MetalFXDecidedDn's denoised scaler against
+ * rm_dn_metalfx, each on a GPU with and without the denoised scaler, and
+ * VidRules_RTEffectWanted and VidRules_RTWanted against rm_rt_wanted (rm_rt.c)
+ * on a device with and without ray tracing.
  *
  * Each cvar value of the sweep, the ones that are not finite among them, must
  * read the same on both sides: after `set r_rt_denoiser inf` the menu must
@@ -17,6 +23,7 @@
 #include <strings.h>
 
 #include "header/rm_metalfx.h"
+#include "header/rm_rt.h"
 #include "header/rm_rtao.h"
 #include "header/rm_rtwater.h"
 #include "header/rmb.h"
@@ -47,6 +54,12 @@ int
 main(void)
 {
 	const float sweep[] = { 0.0f, 1.0f, 1.5f, 2.0f, 7.0f, 1e30f, INFINITY, -INFINITY, NAN, -1.0f, 0.5f, 3.0f };
+	/* the menu's mode mask and the renderer's has: the same bit per scaler, without and with the denoised one */
+	const int masks[] = { VIDMFX_OFF | VIDMFX_SPATIAL | VIDMFX_TEMPORAL, VIDMFX_ALL & ~VIDMFX_INTERP, 0 };
+
+	CHECK((VIDMFX_OFF == RM_FX_HAS(RM_FX_OFF)) && (VIDMFX_SPATIAL == RM_FX_HAS(RM_FX_SPATIAL)) &&
+		(VIDMFX_TEMPORAL == RM_FX_HAS(RM_FX_TEMPORAL)) && (VIDMFX_DENOISED == RM_FX_HAS(RM_FX_DENOISED)),
+		"the menu's VIDMFX_ bits are the renderer's RM_FX_HAS ones");
 
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)
 	{
@@ -64,6 +77,41 @@ main(void)
 			rm_rtao_rays(v), VidRules_AORaysIndex(v));
 		CHECK(rm_hdr_mode(v) == VidRules_HdrInForce(v, 0.0f), "r_hdr %g: renderer %d, menu %d", v, rm_hdr_mode(v),
 			VidRules_HdrInForce(v, 0.0f));
+
+		/* the denoiser's overlays, as RM_Effect (rm_main.c) runs them, the user's scaler and accumulation 0 and 1 */
+		for (size_t m = 0; m < sizeof(masks) / sizeof(masks[0]); m++)
+		{
+			const int dn = rm_dn_run(v, (unsigned)masks[m]);
+			const int renderer_over = (rm_dn_temporal(dn, 1.0f) == 0.0f);
+			const int menu_over = VidRules_DenoiserAccumOverridden("metal", masks[m], v, NULL);
+
+			CHECK(renderer_over == menu_over, "r_rt_denoiser %g, modes %d: renderer accumulation %s, menu %s", v,
+				masks[m], renderer_over ? "off" : "the user's", menu_over ? "greyed" : "the user's");
+
+			for (int wanted = 0; wanted <= 1; wanted++)
+			{
+				const int renderer_dnfx = (rm_dn_metalfx(dn, wanted, 0.0f) == (float)RM_FX_DENOISED);
+				const int menu_dnfx = (VidRules_MetalFXDecidedDn("metal", 1, 0.0f, masks[m], 0.0f, 0, v, wanted,
+					NULL) == 3);
+
+				CHECK(renderer_dnfx == menu_dnfx, "r_rt_denoiser %g, modes %d, wanted %d: renderer scaler %s, menu %s",
+					v, masks[m], wanted, renderer_dnfx ? "denoised" : "the user's", menu_dnfx ? "denoised" : "the user's");
+			}
+		}
+
+		/* an effect is wanted (the denoised scaler's condition), on a device with and without ray tracing */
+		for (int rt = 0; rt <= 1; rt++)
+		{
+			CHECK(rm_rt_wanted(v, rt) == VidRules_RTEffectWanted(v, rt), "an effect at %g, ray tracing %d: renderer "
+				"wanted %d, menu %d", v, rt, rm_rt_wanted(v, rt), VidRules_RTEffectWanted(v, rt));
+			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+			{
+				/* under Stock, which decides no switch, so the renderer's value is the cvar's */
+				CHECK(rm_rt_wanted(v, rt) == VidRules_RTWanted(k, "metal", rt, 0.0f, v), "%s %g, ray tracing %d: "
+					"renderer wanted %d, menu %d", VidRules_RTControl(k)->cvar, v, rt, rm_rt_wanted(v, rt),
+					VidRules_RTWanted(k, "metal", rt, 0.0f, v));
+			}
+		}
 	}
 
 	printf("rm_reader_parity_test: %d checks, %d failed\n", checks, failures);

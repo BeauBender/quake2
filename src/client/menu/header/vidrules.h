@@ -277,11 +277,22 @@ int VidRules_RTEffective(int i, const char *renderer, int available, float prese
  * effects runs as the renderer has it) and no effect's debug view is
  * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
  * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
- * 0 at r_rt_denoiser 0 and 2, only 1 runs it; *why gets the reason.
+ * 0 where the denoiser that runs is not bilateral, as rm_dn_run and
+ * rm_dn_temporal (rm_metalfx.c) have it: at r_rt_denoiser 0, and at 2 on a
+ * GPU with the denoised scaler (modemask; without it 2 runs as 1); *why
+ * gets the reason.
+ * VidRules_RTEffectWanted: whether an effect switch of value v, as the
+ * renderer runs it, asks for the traced structures, as rm_rt_wanted
+ * (rm_rt.c): only where the device traces rays (available) and only a
+ * finite value other than 0. VidRules_RTWanted: the same for switch i
+ * (the first VIDTUNE_ACCUM_ROWS rows), the mode's value where it decides
+ * it, else user; the menu's "an effect is wanted".
  */
 int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
 	int debugview, float denoiser, int wanted, const char **why);
-int VidRules_DenoiserAccumOverridden(const char *renderer, float denoiser, const char **why);
+int VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why);
+int VidRules_RTEffectWanted(float v, int available);
+int VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
