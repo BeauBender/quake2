@@ -28,13 +28,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "header/rmb.h"
 #include "header/rm_rtgate.h"
 #include "header/rm_rtfx.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rtao_math.h"   /* MTL_RTAO_DIV_MAX: the effect scales' largest divisor */
 
-#define RTG_FAMILY_FIRST 1
-#define RTG_FAMILY_LAST 11   /* rmb_caps_t.families: apple1 to apple11 */
+/* rmb_caps_t.families: the range is the device probe's, one constant (FIX251) */
+#define RTG_FAMILY_FIRST RMB_FAMILY_FIRST
+#define RTG_FAMILY_LAST RMB_FAMILY_LAST
+_Static_assert(RTG_FAMILY_LAST == RMB_FAMILY_LAST, "the gate reads the families the probe asks for");
 
 rm_rtg_t
 rm_rtg_decide(unsigned families, int raytracing, int raytracing_render)
