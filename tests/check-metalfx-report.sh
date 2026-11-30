@@ -39,6 +39,11 @@
 #     of the local results folder and only for a row that ran, a FIFO is not waited on, a hard link
 #     at the report path is replaced and not written through.
 # Then every assertion is run against a mutant of the line it covers and must fail.
+# CHECK_METALFX_REPORT_MUTANTS=0 (TASK257) runs the assertions on the real code and leaves out the mutants' runs
+# (and the two copies of this check): each mutant's change is still made, and one that no longer applies still
+# fails. Unset, or any other value, every mutant runs. Only the gate's selection sets it (scripts/test.sh and
+# scripts/ci-checks.sh, from the "mutants" lines of tests/ci-map.txt), when no file the mutants edit changed; a push
+# to main and the nightly run never set it.
 # Needs bash, cc, python3 (standard library) and git. Isolated from the caller's git
 # environment (GIT_*, global and system config) and home directory.
 set -u
@@ -54,6 +59,9 @@ export HOME="$tmp/home"; mkdir "$HOME" || exit 1
 
 HELP="$root/tests/metalfx-report-helper.py"
 SRC="$root/scripts/metalfx-report"
+msk=
+if [ "${CHECK_METALFX_REPORT_MUTANTS:-}" = 0 ]; then msk=1; fi
+ns=0
 fail=0
 FAILED=" "
 bad() { echo "check-metalfx-report: $*"; fail=1; }
@@ -1095,7 +1103,9 @@ printf '/release/\n' > "$tmp/noign"; if ign "$tmp/noign"; then bad "the ignore c
 # the check on itself (FIX186 slice 2, round 3): a copy of this file whose decoy_end does not restore KO_WHY must fail the
 # assertion that the reasons name only cases that failed (the decoys on the real code call ko on purpose); the copy runs
 # the groups "run" on the real code only
-if python3 -I "$HELP" mutate "$0" "$tmp/self-mutant.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" 'FAILED=$df; KO_WHY''=$dk; VERBOSE=$dv' 'FAILED=$df; VERBOSE=$dv' > "$tmp/self-mutant.log"; then
+if [ -n "$msk" ]; then
+    ns=$((ns+1))
+elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" 'FAILED=$df; KO_WHY''=$dk; VERBOSE=$dv' 'FAILED=$df; VERBOSE=$dv' > "$tmp/self-mutant.log"; then
     out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant.sh" 2>&1); rc=$?
     { [ $rc -ne 0 ] && case $out in *"the reasons name cases that did not fail: e2e-"*) true;; *) false;; esac; } || bad "decoy-kowhy-kept: the copy that does not restore KO_WHY was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
 else
@@ -1103,7 +1113,9 @@ else
 fi
 # the same for FIX204: a copy whose sec() leaves the blank before the load note in must fail chunk-load, the full run's
 # rows read under load against the chunks read on this host (the copy runs the groups "run" on the real code only)
-if python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-load.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" "sed -e 's/ "'\[measured under'' load' "sed -e 's/"'\[measured under'' load' > "$tmp/self-mutant-load.log"; then
+if [ -n "$msk" ]; then
+    ns=$((ns+1))
+elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-load.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" "sed -e 's/ "'\[measured under'' load' "sed -e 's/"'\[measured under'' load' > "$tmp/self-mutant-load.log"; then
     out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant-load.sh" 2>&1); rc=$?
     { [ $rc -ne 0 ] && case $out in *"failed: chunk-load ("*) true;; *) false;; esac; } || bad "chunk-load-blank-kept: the copy that keeps the blank before the load note was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
 else
@@ -1116,6 +1128,13 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
     # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed)
     local name=$1 id=$2 kind=$3; shift 3
     case " ${MFX_MUTANTS:-} " in "  "|*" $name "*) ;; *) return;; esac  # MFX_MUTANTS="a b": only these (while iterating)
+    if [ -n "$msk" ]; then  # the mutants left out: the change is made, and nothing runs
+        local from="$SRC/mfx.py"
+        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
+        python3 -I "$HELP" mutate "$from" "$tmp/skip.out" "$@" > "$tmp/skip.log" || bad "mutant $name: $(cat "$tmp/skip.log")"
+        ns=$((ns+1))
+        return
+    fi
     nm=$((nm+1))
     while [ "$(jobs -r | wc -l | tr -d ' ')" -ge 8 ]; do sleep 0.2; done
     (
@@ -1325,6 +1344,10 @@ mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
 mutant pins-no-group e2e-group py 'rc, out = sh_group([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env, timeout=900)' 'rc, out = sh([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env)'
 
+if [ -n "$msk" ]; then
+    [ "$fail" -ne 0 ] || echo "check-metalfx-report: ok (real code; $ns mutants made and not run: CHECK_METALFX_REPORT_MUTANTS=0, no file they edit changed)"
+    exit $fail
+fi
 wait
 for r in "$tmp"/res-*; do
     line=$(cat "$r")
