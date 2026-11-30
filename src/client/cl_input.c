@@ -640,10 +640,6 @@ CL_RefreshCmd(void)
 	// Clamp angels for prediction
 	CL_ClampPitch();
 
-	cmd->angles[0] = ANGLE2SHORT(cl.viewangles[0]);
-	cmd->angles[1] = ANGLE2SHORT(cl.viewangles[1]);
-	cmd->angles[2] = ANGLE2SHORT(cl.viewangles[2]);
-
 	// Update time for prediction
 	ms = (int)(cls.nframetime * 1000.0f);
 
@@ -699,6 +695,12 @@ CL_FinalizeCmd(void)
 
 	// CMD to fill
 	cmd = &cl.cmds[cls.netchan.outgoing_sequence & (CMD_BACKUP - 1)];
+
+	// Every sent command carries the view angles, also one that
+	// CL_RefreshCmd left untimed because no millisecond had passed
+	cmd->angles[0] = ANGLE2SHORT(cl.viewangles[0]);
+	cmd->angles[1] = ANGLE2SHORT(cl.viewangles[1]);
+	cmd->angles[2] = ANGLE2SHORT(cl.viewangles[2]);
 
 	// Mouse button events
 	if (in_attack.state & 3)

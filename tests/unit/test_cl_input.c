@@ -40,7 +40,7 @@ TEST(cl_cmd_with_no_time_carries_view_angles)
 	CL_SendCmd();
 
 	T_CHECK(cl.cmd.msec == 0);
-	T_CHECK(cl.cmd.angles[PITCH] == ANGLE2SHORT(12.0f));
-	T_CHECK(cl.cmd.angles[YAW] == ANGLE2SHORT(200.0f));
-	T_CHECK(cl.cmd.angles[ROLL] == ANGLE2SHORT(0.0f));
+	T_CHECK(cl.cmd.angles[PITCH] == (short)ANGLE2SHORT(12.0f));
+	T_CHECK(cl.cmd.angles[YAW] == (short)ANGLE2SHORT(200.0f));
+	T_CHECK(cl.cmd.angles[ROLL] == (short)ANGLE2SHORT(0.0f));
 }
