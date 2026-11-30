@@ -1994,14 +1994,14 @@ seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutant
 
 # TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
 # rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
-# <vidrules.c> <rm_rtwater.c> <rm_rt.c> <out>: the test over those copies; then one-sided mutants, each a reader
+# <vidrules.c> <rm_rtwater.c> <rm_rt.c> <out> [<rm_metalfx.c>]: the test over those copies; then one-sided mutants, each a reader
 # changed on one side only, which the test must fail: the menu's water hits and the renderer's without their
 # finite test, the menu's accumulation rule without the denoised scaler, the menu's and the renderer's wanted
-# test without its finite test
+# test without its finite test, and (FIX247) the renderer's scaler reader, common/rm_fx_reader.h, without its finite test
 rrpbuild() {
 	# shellcheck disable=SC2086 # flags is a word list
 	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
-		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "$rm_dir/rm_metalfx.c" "$2" "$rm_dir/rm_rtao.c" \
+		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 		src/common/shared/shared.c -lm
 }
@@ -2020,8 +2020,9 @@ else
 fi
 if [ -n "$rrp" ]; then
 	mkdir "${tmp:?}/rrm"
-	for rrm in mhits rhits maccum mwanted rwanted; do
-		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "${tmp:?}/rrm/"
+	for rrm in mhits rhits maccum mwanted rwanted rscaler; do
+		rm -rf "${tmp:?}/rrm/common"
+		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_metalfx.c" "${tmp:?}/rrm/"
 		case $rrm in
 			mhits) sed '/^VidRules_WaterHitsIndex(/,/^}/s/return isfinite(value) \&\& (value >= 1.0f);/return (value >= 1.0f);/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
@@ -2033,11 +2034,19 @@ if [ -n "$rrp" ]; then
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			rwanted) sed '/^rm_rt_wanted(/,/^}/s/if (!device_raytracing || !isfinite(stats))/if (!device_raytracing)/' \
 				"$rm_dir/rm_rt.c" > "${tmp:?}/rrm/rm_rt.c" ;;
+			# the renderer's scaler reader changed in a copy beside a copy of rm_metalfx.c (which includes it first);
+			# the menu keeps the real one
+			rscaler)
+				mkdir "${tmp:?}/rrm/common"
+				sed 's/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/common/rm_fx_reader.h" \
+					> "${tmp:?}/rrm/common/rm_fx_reader.h" ;;
 		esac
 		if cmp -s src/client/menu/vidrules.c "${tmp:?}/rrm/vidrules.c" && cmp -s "$rm_dir/rm_rtwater.c" "${tmp:?}/rrm/rm_rtwater.c" &&
-			cmp -s "$rm_dir/rm_rt.c" "${tmp:?}/rrm/rm_rt.c"; then
+			cmp -s "$rm_dir/rm_rt.c" "${tmp:?}/rrm/rm_rt.c" &&
+			{ [ ! -f "${tmp:?}/rrm/common/rm_fx_reader.h" ] || cmp -s "$rm_dir/common/rm_fx_reader.h" "${tmp:?}/rrm/common/rm_fx_reader.h"; }; then
 			bad "the reader-parity mutant ($rrm) changed nothing"
 		elif ! rrpbuild "${tmp:?}/rrm/vidrules.c" "${tmp:?}/rrm/rm_rtwater.c" "${tmp:?}/rrm/rm_rt.c" "${tmp:?}/rrm/t" \
+			"${tmp:?}/rrm/rm_metalfx.c" \
 			> "${tmp:?}/rrm.out" 2>&1; then
 			cat "${tmp:?}/rrm.out"
 			bad "the reader-parity mutant ($rrm) does not compile"
@@ -2047,9 +2056,71 @@ if [ -n "$rrp" ]; then
 			rrp_mutants=$((rrp_mutants + 1))
 		fi
 	done
-	[ "$rrp_mutants" = 5 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 5 mutants"
+	[ "$rrp_mutants" = 6 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 6 mutants"
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
+
+# FIX247: no mirrored reader is left out of the parity test. Every VidRules_* function of vidrules.c that mirrors a
+# renderer reader carries a "/* mirror: <rm_fn> */" line above its return type, and the test must name both; every
+# VidRules_* function that takes a float and has no tag must be on the exempt list below, with its reason.
+# mirrorcheck <vidrules.c> <test.c> prints one line per violation
+mirror_exempt() {
+	case $1 in
+		VidRules_ScaleIndex) echo "the scale presets are the menu's own list; the renderer reads r_metalfx_scale as the raw float" ;;
+		VidRules_ModeMask) echo "r_metalfx_modes is written by the renderer (rm_fxscene.c); the menu only reads it back" ;;
+		VidRules_PresentationIndex) echo "the presentation modes are held by rm_pres_parity_test.c (segment 10.25)" ;;
+		VidRules_RTOverridden | VidRules_RTEffective | VidRules_RTRow | VidRules_TuneOverridden | \
+		VidRules_MetalFXOverridden | VidRules_MetalFXDecided | VidRules_RTStatus)
+			echo "the presentation float only picks a mode, whose overlay rm_pres_parity_test.c (segment 10.25) holds" ;;
+		VidRules_Hdr) echo "a display rule over the HDR items; the value HdrInForce reads is the tagged one" ;;
+		*) return 1 ;;
+	esac
+}
+mirrorcheck() {
+	awk '
+		/^\/\* mirror: [a-z0-9_]+ \*\/$/ { tag = $3; next }
+		/^}/ { if (tag != "") { print "O " tag }; tag = "" }
+		/^VidRules_[A-Za-z0-9_]*\(/ {
+			name = $0; sub(/\(.*/, "", name); sig = $0
+			while (sig !~ /\)/) { if ((getline l) <= 0) { break }; sig = sig l }
+			if (tag != "") { print "T " name " " tag } else if (sig ~ /float/) { print "U " name }
+			tag = ""
+		}' "$1" | while read -r kind a b; do
+		case $kind in
+			T) grep -q "$a(" "$2" || echo "$a has a mirror tag and no parity check in $2"
+				grep -q "$b(" "$2" || echo "$a: the renderer reader $b is not called in $2" ;;
+			U) mirror_exempt "$a" > /dev/null || echo "$a takes a float and has neither a mirror tag nor an exemption" ;;
+			O) echo "the tag mirror: $a precedes no VidRules_ definition" ;;
+		esac
+	done
+}
+mir=$(mirrorcheck src/client/menu/vidrules.c tests/metal/rm_reader_parity_test.c)
+mir_mutants=0
+if [ -n "$mir" ]; then
+	printf '%s\n' "$mir"
+	bad "vidrules.c mirrors a renderer reader that tests/metal/rm_reader_parity_test.c does not hold in step"
+else
+	mkdir "${tmp:?}/mir"
+	for mm in notag newfn noparity noreader; do
+		cp src/client/menu/vidrules.c tests/metal/rm_reader_parity_test.c "${tmp:?}/mir/"
+		case $mm in
+			notag) sed '/^\/\* mirror: rm_fx_mode_of \*\/$/d' src/client/menu/vidrules.c > "${tmp:?}/mir/vidrules.c" ;;
+			newfn) { cat src/client/menu/vidrules.c; printf '\nint\nVidRules_Fresh(float value)\n{\n\treturn value > 0.0f;\n}\n'; } \
+				> "${tmp:?}/mir/vidrules.c" ;;
+			noparity) grep -v 'VidRules_ScalerIndex' tests/metal/rm_reader_parity_test.c > "${tmp:?}/mir/rm_reader_parity_test.c" ;;
+			noreader) grep -v 'rm_fx_mode_of' tests/metal/rm_reader_parity_test.c > "${tmp:?}/mir/rm_reader_parity_test.c" ;;
+		esac
+		if cmp -s src/client/menu/vidrules.c "${tmp:?}/mir/vidrules.c" && cmp -s tests/metal/rm_reader_parity_test.c "${tmp:?}/mir/rm_reader_parity_test.c"; then
+			bad "the mirror-tag mutant ($mm) changed nothing"
+		elif [ -z "$(mirrorcheck "${tmp:?}/mir/vidrules.c" "${tmp:?}/mir/rm_reader_parity_test.c")" ]; then
+			bad "the mirror-tag check passes the mutant ($mm)"
+		else
+			mir_mutants=$((mir_mutants + 1))
+		fi
+	done
+	[ "$mir_mutants" = 4 ] || bad "the mirror-tag check refuses $mir_mutants of its 4 mutants"
+fi
+seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
 
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
