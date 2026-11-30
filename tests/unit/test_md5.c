@@ -1,0 +1,779 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The MD5 model parser, src/client/refresh/files/md5.c (TASK268). Every
+ * file here is generated text: no game data is used.
+ *
+ * - A valid two-joint, one-mesh model and a two-frame animation parse,
+ *   their bind pose and a skinned frame equal hand-computed positions
+ *   and normals.
+ * - Each count over its cap, each index out of range, a parent that is
+ *   not an earlier joint, a truncated file (at every length), a missing
+ *   keyword, a bad number, NaN and infinity, an oversized
+ *   numAnimatedComponents and a mesh and animation whose joints disagree
+ *   are refused with their own code and reason.
+ *
+ * Each text is copied into a heap buffer of exactly its length with no
+ * terminating NUL, so a read past its end is reported by the address
+ * sanitizer (make ASAN=1 test).
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "test.h"
+#include "../../src/client/refresh/files/md5.h"
+
+/*
+ * The model. Joint 0, "root", at the origin with the identity
+ * orientation (stored 0 0 0, so w = -1). Joint 1, "arm", a child of the
+ * root at (10, 0, 0), turned 90 degrees about z (stored 0 0 -s with s =
+ * sin 45, so w = -s: the quaternion -(0, 0, s, s)).
+ *
+ * Vertex 0: one weight on the root at (2, 0, 0): (2, 0, 0).
+ * Vertex 1: one weight on the arm at (1, 0, 0): turned to (0, 1, 0),
+ *           plus the arm's position, (10, 1, 0).
+ * Vertex 2: half of each of those two weights: (6, 0.5, 0).
+ * Vertex 3: one weight on the root at (0, 0, 4): (0, 0, 4).
+ *
+ * Triangles (0, 1, 3) and (0, 2, 3) lie in one plane, whose normal
+ * (1 - 0) x (3 - 0) is (8, 1, 0) x (-2, 0, 4) = (4, -32, 2), that is
+ * (2, -16, 1) / sqrt(261).
+ */
+static const char t_mesh_text[] =
+	"MD5Version 10 // a comment after a keyword\r\n"
+	"commandline \"\"\r\n"
+	"\r\n"
+	"numJoints 2\r\n"
+	"numMeshes 1\r\n"
+	"\r\n"
+	"joints {\r\n"
+	"\t\"root\" -1 ( 0 0 0 ) ( 0 0 0 ) // the root\r\n"
+	"\t\"arm\" 0 ( 10 0 0 ) ( 0 0 -0.70710678 )\r\n"
+	"}\r\n"
+	"\r\n"
+	"mesh {\r\n"
+	"\tshader \"models/test/skin\"\r\n"
+	"\tnumverts 4\r\n"
+	"\tvert 0 ( 0 0 ) 0 1\r\n"
+	"\tvert 1 ( 1 0 ) 1 1\r\n"
+	"\tvert 2 ( 0.5 0.5 ) 2 2\r\n"
+	"\tvert 3 ( 0 1 ) 4 1\r\n"
+	"\tnumtris 2\r\n"
+	"\ttri 0 0 1 3\r\n"
+	"\ttri 1 0 2 3\r\n"
+	"\tnumweights 5\r\n"
+	"\tweight 0 0 1 ( 2 0 0 )\r\n"
+	"\tweight 1 1 1.0 ( 1 0 0 )\r\n"
+	"\tweight 2 0 0.5 ( 2 0 0 )\r\n"
+	"\tweight 3 1 0.5 ( 1 0 0 )\r\n"
+	"\tweight 4 0 1 ( 0 0 4 )\r\n"
+	"}\r\n";
+
+/*
+ * The animation. The root animates z and qz (flags 4 | 32 = 36,
+ * components 0 and 1), the arm x and qz (flags 1 | 32 = 33, components 2
+ * and 3). Frame 0 is the bind pose. In frame 1 the root rises to z = 5
+ * and turns 90 degrees about z, and the arm moves to x = 20 in its
+ * parent's space with no turn of its own:
+ *
+ * root (0, 0, 5), turned 90; arm (0, 20, 0) + (0, 0, 5) = (0, 20, 5),
+ * turned 90 by its parent.
+ * Vertex 0: (2, 0, 0) turned is (0, 2, 0), plus the root: (0, 2, 5).
+ * Vertex 1: (1, 0, 0) turned is (0, 1, 0), plus the arm: (0, 21, 5).
+ * Vertex 2: (0, 11.5, 5).
+ * Vertex 3: (0, 0, 4) turned is (0, 0, 4), plus the root: (0, 0, 9).
+ * The plane is x = 0: (0, 19, 0) x (0, -2, 4) = (76, 0, 0), normal
+ * (1, 0, 0).
+ */
+static const char t_anim_text[] =
+	"MD5Version 10\n"
+	"commandline \"\"\n"
+	"\n"
+	"numFrames 2\n"
+	"numJoints 2\n"
+	"frameRate 24\n"
+	"numAnimatedComponents 4\n"
+	"\n"
+	"hierarchy {\n"
+	"\t\"root\" -1 36 0 //\n"
+	"\t\"arm\" 0 33 2\n"
+	"}\n"
+	"\n"
+	"bounds {\n"
+	"\t( -1 -1 -1 ) ( 11 2 5 )\n"
+	"\t( -1 -1 4 ) ( 1 22 10 )\n"
+	"}\n"
+	"\n"
+	"baseframe {\n"
+	"\t( 0 0 0 ) ( 0 0 0 )\n"
+	"\t( 10 0 0 ) ( 0 0 -0.70710678 )\n"
+	"}\n"
+	"\n"
+	"frame 0 {\n"
+	"\t0 0 10 -0.70710678\n"
+	"}\n"
+	"\n"
+	"frame 1 {\n"
+	"\t5 -0.70710678 20 0\n"
+	"}\n";
+
+#define T_EPS 1e-4
+
+/* An exact-length heap copy of len bytes of text, with no NUL after it. */
+static char *
+t_md5_copy(const char *text, size_t len)
+{
+	char *buf = malloc(len ? len : 1);
+
+	T_REQUIRE(buf != NULL);
+	memcpy(buf, text, len);
+	return buf;
+}
+
+static md5_status_t
+t_parse_mesh_n(const char *text, size_t len, md5_model_t *m, md5_error_t *err)
+{
+	char *buf = t_md5_copy(text, len);
+	md5_status_t st = MD5_ParseMesh(buf, len, m, err);
+
+	free(buf);
+	return st;
+}
+
+static md5_status_t
+t_parse_anim_n(const char *text, size_t len, md5_anim_t *a, md5_error_t *err)
+{
+	char *buf = t_md5_copy(text, len);
+	md5_status_t st = MD5_ParseAnim(buf, len, a, err);
+
+	free(buf);
+	return st;
+}
+
+static md5_status_t
+t_parse_mesh(const char *text, md5_model_t *m, md5_error_t *err)
+{
+	return t_parse_mesh_n(text, strlen(text), m, err);
+}
+
+static md5_status_t
+t_parse_anim(const char *text, md5_anim_t *a, md5_error_t *err)
+{
+	return t_parse_anim_n(text, strlen(text), a, err);
+}
+
+/* The text with the first occurrence of from replaced by to, on the heap. */
+static char *
+t_replace(const char *text, const char *from, const char *to)
+{
+	const char *at = strstr(text, from);
+	size_t head, tail, n;
+	char *out;
+
+	T_REQUIRE(at != NULL);
+	head = (size_t)(at - text);
+	tail = strlen(at + strlen(from));
+	n = head + strlen(to) + tail;
+	out = malloc(n + 1);
+	T_REQUIRE(out != NULL);
+	memcpy(out, text, head);
+	memcpy(out + head, to, strlen(to));
+	memcpy(out + head + strlen(to), at + strlen(from), tail);
+	out[n] = '\0';
+	return out;
+}
+
+static int
+t_all_zero(const void *p, size_t n)
+{
+	const unsigned char *b = p;
+	size_t i;
+
+	for (i = 0; i < n; i++)
+	{
+		if (b[i])
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/*
+ * Expects the mesh text, edited from -> to, to be refused with the code
+ * and a reason that contains the word given, and the result left empty.
+ */
+static void
+t_mesh_refused(const char *from, const char *to, md5_status_t want,
+		const char *reason)
+{
+	char *text = t_replace(t_mesh_text, from, to);
+	md5_model_t m;
+	md5_error_t err;
+	md5_status_t st;
+
+	memset(&m, 0x5a, sizeof(m));
+	st = t_parse_mesh(text, &m, &err);
+	if (st != want || !strstr(err.reason, reason))
+	{
+		t_fail(__FILE__, __LINE__, "mesh '%s' -> '%s': got %d \"%s\", want %d \"%s\"",
+				from, to, (int)st, err.reason, (int)want, reason);
+	}
+	T_EQ_INT(err.status, st);
+	T_CHECK(t_all_zero(&m, sizeof(m)));
+	free(text);
+}
+
+static void
+t_anim_refused(const char *from, const char *to, md5_status_t want,
+		const char *reason)
+{
+	char *text = t_replace(t_anim_text, from, to);
+	md5_anim_t a;
+	md5_error_t err;
+	md5_status_t st;
+
+	memset(&a, 0x5a, sizeof(a));
+	st = t_parse_anim(text, &a, &err);
+	if (st != want || !strstr(err.reason, reason))
+	{
+		t_fail(__FILE__, __LINE__, "anim '%s' -> '%s': got %d \"%s\", want %d \"%s\"",
+				from, to, (int)st, err.reason, (int)want, reason);
+	}
+	T_EQ_INT(err.status, st);
+	T_CHECK(t_all_zero(&a, sizeof(a)));
+	free(text);
+}
+
+static void
+t_check_vec(const float *got, double x, double y, double z, const char *what, int i)
+{
+	if (fabs(got[0] - x) > T_EPS || fabs(got[1] - y) > T_EPS ||
+			fabs(got[2] - z) > T_EPS)
+	{
+		t_fail(__FILE__, __LINE__, "%s %d: got (%.6f %.6f %.6f), want (%.6f %.6f %.6f)",
+				what, i, got[0], got[1], got[2], x, y, z);
+	}
+}
+
+/* ---- the valid model and animation ---- */
+
+TEST(md5_mesh_parses)
+{
+	md5_model_t m;
+	md5_error_t err;
+
+	T_REQUIRE(t_parse_mesh(t_mesh_text, &m, &err) == MD5_OK);
+	T_EQ_INT(err.status, MD5_OK);
+	T_EQ_INT(m.num_joints, 2);
+	T_EQ_STR(m.joints[0].name, "root");
+	T_EQ_STR(m.joints[1].name, "arm");
+	T_EQ_INT(m.joints[0].parent, -1);
+	T_EQ_INT(m.joints[1].parent, 0);
+	T_EQ_FLT(m.joints[0].bind.orient[3], -1.0f);
+	T_CHECK(fabs(m.joints[1].bind.orient[2] + 0.70710678) < T_EPS);
+	T_CHECK(fabs(m.joints[1].bind.orient[3] + 0.70710678) < T_EPS);
+	T_EQ_INT(m.num_meshes, 1);
+	T_EQ_STR(m.meshes[0].shader, "models/test/skin");
+	T_EQ_INT(m.meshes[0].num_verts, 4);
+	T_EQ_INT(m.meshes[0].num_tris, 2);
+	T_EQ_INT(m.meshes[0].num_weights, 5);
+	T_EQ_FLT(m.meshes[0].verts[2].st[0], 0.5f);
+	T_EQ_INT(m.meshes[0].verts[2].start_weight, 2);
+	T_EQ_INT(m.meshes[0].verts[2].num_weights, 2);
+	T_EQ_INT(m.meshes[0].tris[1][1], 2);
+	T_EQ_INT(m.meshes[0].weights[3].joint, 1);
+	T_EQ_FLT(m.meshes[0].weights[3].bias, 0.5f);
+	T_EQ_FLT(m.meshes[0].weights[4].pos[2], 4.0f);
+	MD5_FreeModel(&m);
+	T_CHECK(t_all_zero(&m, sizeof(m)));
+}
+
+TEST(md5_anim_parses)
+{
+	md5_anim_t a;
+	md5_error_t err;
+
+	T_REQUIRE(t_parse_anim(t_anim_text, &a, &err) == MD5_OK);
+	T_EQ_INT(a.num_frames, 2);
+	T_EQ_INT(a.num_joints, 2);
+	T_EQ_INT(a.frame_rate, 24);
+	T_EQ_INT(a.num_components, 4);
+	T_EQ_STR(a.hierarchy[1].name, "arm");
+	T_EQ_INT(a.hierarchy[1].parent, 0);
+	T_EQ_INT(a.hierarchy[1].flags, 33);
+	T_EQ_INT(a.hierarchy[1].start, 2);
+	T_EQ_FLT(a.bounds[1][1][1], 22.0f);
+	T_EQ_FLT(a.baseframe[1].pos[0], 10.0f);
+	T_EQ_FLT(a.components[4], 5.0f);
+	T_EQ_FLT(a.components[6], 20.0f);
+	MD5_FreeAnim(&a);
+	T_CHECK(t_all_zero(&a, sizeof(a)));
+}
+
+TEST(md5_bind_pose_skins)
+{
+	md5_model_t m;
+	md5_pose_t joints[MD5_MAX_JOINTS];
+	float pos[4 * 3], nrm[4 * 3];
+	float mat[3][4];
+	md5_error_t err;
+	double k = 1.0 / sqrt(261.0);
+	int i;
+
+	T_REQUIRE(t_parse_mesh(t_mesh_text, &m, &err) == MD5_OK);
+	T_REQUIRE(MD5_BindPose(&m, joints, MD5_MAX_JOINTS, &err) == MD5_OK);
+	t_check_vec(joints[1].pos, 10, 0, 0, "joint", 1);
+
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 4, &err) == MD5_OK);
+	t_check_vec(pos + 0, 2, 0, 0, "vertex", 0);
+	t_check_vec(pos + 3, 10, 1, 0, "vertex", 1);
+	t_check_vec(pos + 6, 6, 0.5, 0, "vertex", 2);
+	t_check_vec(pos + 9, 0, 0, 4, "vertex", 3);
+	for (i = 0; i < 4; i++)
+	{
+		t_check_vec(nrm + 3 * i, 2 * k, -16 * k, k, "normal", i);
+	}
+
+	/* The arm's matrix takes (1, 0, 0) to vertex 1. */
+	MD5_PoseMatrix(&joints[1], mat);
+	t_check_vec((float[3]){ mat[0][0] + mat[0][3], mat[1][0] + mat[1][3],
+			mat[2][0] + mat[2][3] }, 10, 1, 0, "matrix", 1);
+
+	/* Too small an output, a mesh that is not there, too few joints. */
+	T_EQ_INT(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 3, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_SkinMesh(&m, 1, joints, 2, pos, nrm, 4, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_SkinMesh(&m, -1, joints, 2, pos, nrm, 4, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_SkinMesh(&m, 0, joints, 1, pos, nrm, 4, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_BindPose(&m, joints, 1, &err), MD5_ERR_ARG);
+	MD5_FreeModel(&m);
+}
+
+TEST(md5_frames_skin)
+{
+	md5_model_t m;
+	md5_anim_t a;
+	md5_pose_t bind[2], joints[2];
+	float pos[4 * 3], nrm[4 * 3];
+	md5_error_t err;
+	int i, j;
+
+	T_REQUIRE(t_parse_mesh(t_mesh_text, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim(t_anim_text, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_CheckPair(&m, &a, &err) == MD5_OK);
+
+	/* Frame 0 is the bind pose. The orientations are the same turn: q
+	 * and -q, so their dot product is 1 or -1. */
+	T_REQUIRE(MD5_BindPose(&m, bind, 2, &err) == MD5_OK);
+	T_REQUIRE(MD5_FrameJoints(&a, 0, joints, 2, &err) == MD5_OK);
+	for (i = 0; i < 2; i++)
+	{
+		double dot = 0;
+
+		for (j = 0; j < 3; j++)
+		{
+			T_CHECK(fabs(joints[i].pos[j] - bind[i].pos[j]) < T_EPS);
+		}
+		for (j = 0; j < 4; j++)
+		{
+			dot += joints[i].orient[j] * bind[i].orient[j];
+		}
+		T_CHECK(fabs(fabs(dot) - 1) < T_EPS);
+	}
+
+	T_REQUIRE(MD5_FrameJoints(&a, 1, joints, 2, &err) == MD5_OK);
+	t_check_vec(joints[0].pos, 0, 0, 5, "joint", 0);
+	t_check_vec(joints[1].pos, 0, 20, 5, "joint", 1);
+
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 4, &err) == MD5_OK);
+	t_check_vec(pos + 0, 0, 2, 5, "vertex", 0);
+	t_check_vec(pos + 3, 0, 21, 5, "vertex", 1);
+	t_check_vec(pos + 6, 0, 11.5, 5, "vertex", 2);
+	t_check_vec(pos + 9, 0, 0, 9, "vertex", 3);
+	for (i = 0; i < 4; i++)
+	{
+		t_check_vec(nrm + 3 * i, 1, 0, 0, "normal", i);
+	}
+
+	T_EQ_INT(MD5_FrameJoints(&a, 2, joints, 2, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_FrameJoints(&a, -1, joints, 2, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_FrameJoints(&a, 1, joints, 1, &err), MD5_ERR_ARG);
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+}
+
+/* w is -sqrt(1 - x^2 - y^2 - z^2), and 0 when that term is negative. */
+TEST(md5_quat_w)
+{
+	md5_model_t m;
+	md5_error_t err;
+	char *text = t_replace(t_mesh_text, "( 0 0 -0.70710678 )", "( 0.6 0 0 )");
+
+	T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
+	T_CHECK(fabs(m.joints[1].bind.orient[3] + 0.8) < T_EPS);
+	MD5_FreeModel(&m);
+	free(text);
+
+	/* Components a hair over unit length: w is 0. */
+	text = t_replace(t_mesh_text, "( 0 0 -0.70710678 )", "( 0.6 0.6 0.6 )");
+	T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
+	T_EQ_FLT(m.joints[1].bind.orient[3], 0.0f);
+	MD5_FreeModel(&m);
+	free(text);
+}
+
+/* ---- counts over their caps ---- */
+
+TEST(md5_counts_over_cap)
+{
+	char n[32];
+
+	snprintf(n, sizeof(n), "numJoints %d", MD5_MAX_JOINTS + 1);
+	t_mesh_refused("numJoints 2", n, MD5_ERR_COUNT, "numJoints");
+	t_mesh_refused("numJoints 2", "numJoints 0", MD5_ERR_COUNT, "numJoints");
+	t_mesh_refused("numJoints 2", "numJoints -1", MD5_ERR_COUNT, "numJoints");
+	snprintf(n, sizeof(n), "numMeshes %d", MD5_MAX_MESHES + 1);
+	t_mesh_refused("numMeshes 1", n, MD5_ERR_COUNT, "numMeshes");
+	t_mesh_refused("numMeshes 1", "numMeshes 0", MD5_ERR_COUNT, "numMeshes");
+	snprintf(n, sizeof(n), "numverts %d", MD5_MAX_VERTS + 1);
+	t_mesh_refused("numverts 4", n, MD5_ERR_COUNT, "numverts");
+	snprintf(n, sizeof(n), "numtris %d", MD5_MAX_TRIS + 1);
+	t_mesh_refused("numtris 2", n, MD5_ERR_COUNT, "numtris");
+	snprintf(n, sizeof(n), "numweights %d", MD5_MAX_WEIGHTS + 1);
+	t_mesh_refused("numweights 5", n, MD5_ERR_COUNT, "numweights");
+	snprintf(n, sizeof(n), "1 ( 1 0 ) 1 %d", MD5_MAX_VERT_WEIGHTS + 1);
+	t_mesh_refused("1 ( 1 0 ) 1 1", n, MD5_ERR_COUNT, "weight count");
+	t_mesh_refused("1 ( 1 0 ) 1 1", "1 ( 1 0 ) 1 0", MD5_ERR_COUNT, "weight count");
+	/* A count far past int. */
+	t_mesh_refused("numJoints 2", "numJoints 99999999999999999999", MD5_ERR_NUMBER,
+			"integer");
+
+	snprintf(n, sizeof(n), "numFrames %d", MD5_MAX_FRAMES + 1);
+	t_anim_refused("numFrames 2", n, MD5_ERR_COUNT, "numFrames");
+	t_anim_refused("numFrames 2", "numFrames 0", MD5_ERR_COUNT, "numFrames");
+	snprintf(n, sizeof(n), "numJoints %d", MD5_MAX_JOINTS + 1);
+	t_anim_refused("numJoints 2", n, MD5_ERR_COUNT, "numJoints");
+	snprintf(n, sizeof(n), "frameRate %d", MD5_MAX_FRAMERATE + 1);
+	t_anim_refused("frameRate 24", n, MD5_ERR_COUNT, "frameRate");
+	t_anim_refused("frameRate 24", "frameRate 0", MD5_ERR_COUNT, "frameRate");
+}
+
+/* More components than six a joint, more than the flags use, a range
+ * past the end, flags past the six bits. */
+TEST(md5_anim_components)
+{
+	t_anim_refused("numAnimatedComponents 4", "numAnimatedComponents 13",
+			MD5_ERR_COUNT, "numAnimatedComponents");
+	t_anim_refused("numAnimatedComponents 4", "numAnimatedComponents 5",
+			MD5_ERR_COUNT, "numAnimatedComponents");
+	t_anim_refused("numAnimatedComponents 4", "numAnimatedComponents 3",
+			MD5_ERR_INDEX, "components");
+	t_anim_refused("\"arm\" 0 33 2", "\"arm\" 0 33 3", MD5_ERR_INDEX, "components");
+	t_anim_refused("\"arm\" 0 33 2", "\"arm\" 0 33 -1", MD5_ERR_INDEX, "components");
+	t_anim_refused("\"arm\" 0 33 2", "\"arm\" 0 97 2", MD5_ERR_SYNTAX, "flags");
+	t_anim_refused("\"arm\" 0 33 2", "\"arm\" 0 -1 2", MD5_ERR_SYNTAX, "flags");
+	/* A frame with one component too few or too many. */
+	t_anim_refused("5 -0.70710678 20 0\n", "5 -0.70710678 20\n", MD5_ERR_NUMBER,
+			"number");
+	t_anim_refused("5 -0.70710678 20 0\n", "5 -0.70710678 20 0 0\n", MD5_ERR_SYNTAX,
+			"}");
+}
+
+/* ---- indexes out of range ---- */
+
+TEST(md5_indexes_out_of_range)
+{
+	/* A parent that is not an earlier joint: itself, a later one, past
+	 * the count, below -1. */
+	t_mesh_refused("\"arm\" 0", "\"arm\" 1", MD5_ERR_INDEX, "parent");
+	t_mesh_refused("\"root\" -1", "\"root\" 1", MD5_ERR_INDEX, "parent");
+	t_mesh_refused("\"arm\" 0", "\"arm\" 2", MD5_ERR_INDEX, "parent");
+	t_mesh_refused("\"arm\" 0", "\"arm\" -2", MD5_ERR_INDEX, "parent");
+	t_anim_refused("\"arm\" 0", "\"arm\" 1", MD5_ERR_INDEX, "parent");
+	t_anim_refused("\"root\" -1", "\"root\" 0", MD5_ERR_INDEX, "parent");
+
+	/* Vertex, triangle, weight and frame numbers out of sequence. */
+	t_mesh_refused("vert 3 (", "vert 4 (", MD5_ERR_INDEX, "vert");
+	t_mesh_refused("tri 1 ", "tri 2 ", MD5_ERR_INDEX, "tri");
+	t_mesh_refused("weight 4 ", "weight 5 ", MD5_ERR_INDEX, "weight");
+	t_anim_refused("frame 1 {", "frame 2 {", MD5_ERR_INDEX, "frame");
+
+	/* A triangle's vertex past the mesh, or negative. */
+	t_mesh_refused("tri 1 0 2 3", "tri 1 0 2 4", MD5_ERR_INDEX, "triangle");
+	t_mesh_refused("tri 1 0 2 3", "tri 1 0 -1 3", MD5_ERR_INDEX, "triangle");
+
+	/* A weight's joint past the skeleton, or negative. */
+	t_mesh_refused("weight 4 0 1", "weight 4 2 1", MD5_ERR_INDEX, "joint");
+	t_mesh_refused("weight 4 0 1", "weight 4 -1 1", MD5_ERR_INDEX, "joint");
+
+	/* A vertex's weights past the mesh's, or starting below 0. */
+	t_mesh_refused("( 0 1 ) 4 1", "( 0 1 ) 5 1", MD5_ERR_INDEX, "weights");
+	t_mesh_refused("( 0.5 0.5 ) 2 2", "( 0.5 0.5 ) 4 2", MD5_ERR_INDEX, "weights");
+	t_mesh_refused("( 0 1 ) 4 1", "( 0 1 ) -1 1", MD5_ERR_INDEX, "weights");
+}
+
+/* ---- truncation: every proper prefix of each file is refused ---- */
+
+static void
+t_prefixes(const char *text, int mesh)
+{
+	size_t full = strlen(text), cut, ok_from = full;
+	int truncated = 0;
+
+	/* The text's trailing white space may go. */
+	while (ok_from > 0 && (text[ok_from - 1] == '\n' || text[ok_from - 1] == '\r'))
+	{
+		ok_from--;
+	}
+
+	for (cut = 0; cut <= full; cut++)
+	{
+		md5_error_t err;
+		md5_status_t st;
+
+		if (mesh)
+		{
+			md5_model_t m;
+
+			st = t_parse_mesh_n(text, cut, &m, &err);
+			if (st == MD5_OK)
+			{
+				MD5_FreeModel(&m);
+			}
+		}
+		else
+		{
+			md5_anim_t a;
+
+			st = t_parse_anim_n(text, cut, &a, &err);
+			if (st == MD5_OK)
+			{
+				MD5_FreeAnim(&a);
+			}
+		}
+
+		if ((cut >= ok_from) != (st == MD5_OK))
+		{
+			t_fail(__FILE__, __LINE__, "%s cut at %zu of %zu: got %d \"%s\"",
+					mesh ? "mesh" : "anim", cut, full, (int)st, err.reason);
+		}
+		if (st == MD5_ERR_TRUNCATED)
+		{
+			T_CHECK(strstr(err.reason, "end of file") != NULL);
+			truncated++;
+		}
+	}
+
+	/* Most cuts fall between tokens or inside a number or a name. */
+	T_CHECK(truncated > (int)full / 2);
+}
+
+TEST(md5_truncated)
+{
+	md5_model_t m;
+	md5_anim_t a;
+	md5_error_t err;
+	const char *at;
+
+	t_prefixes(t_mesh_text, 1);
+	t_prefixes(t_anim_text, 0);
+
+	/* Named cut points: after a count, inside a quoted name, inside a
+	 * comment, inside the weights, before the last brace. */
+	at = strstr(t_mesh_text, "numJoints 2") + strlen("numJoints 2");
+	T_EQ_INT(t_parse_mesh_n(t_mesh_text, at - t_mesh_text, &m, &err), MD5_ERR_TRUNCATED);
+	at = strstr(t_mesh_text, "\"arm") + 2;
+	T_EQ_INT(t_parse_mesh_n(t_mesh_text, at - t_mesh_text, &m, &err), MD5_ERR_TRUNCATED);
+	at = strstr(t_mesh_text, "// the") + 4;
+	T_EQ_INT(t_parse_mesh_n(t_mesh_text, at - t_mesh_text, &m, &err), MD5_ERR_TRUNCATED);
+	at = strstr(t_mesh_text, "weight 3");
+	T_EQ_INT(t_parse_mesh_n(t_mesh_text, at - t_mesh_text, &m, &err), MD5_ERR_TRUNCATED);
+	at = strrchr(t_mesh_text, '}');
+	T_EQ_INT(t_parse_mesh_n(t_mesh_text, at - t_mesh_text, &m, &err), MD5_ERR_TRUNCATED);
+	at = strstr(t_anim_text, "frame 1");
+	T_EQ_INT(t_parse_anim_n(t_anim_text, at - t_anim_text, &a, &err), MD5_ERR_TRUNCATED);
+	T_CHECK(strstr(err.reason, "end of file") != NULL);
+	T_CHECK(err.line > 0);
+
+	/* No text, and a null buffer. */
+	T_EQ_INT(t_parse_mesh_n("", 0, &m, &err), MD5_ERR_TRUNCATED);
+	T_EQ_INT(MD5_ParseMesh(NULL, 10, &m, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_ParseAnim(NULL, 10, &a, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_ParseMesh(t_mesh_text, MD5_MAX_FILE + (size_t)1, &m, &err),
+			MD5_ERR_COUNT);
+}
+
+/* ---- keywords, numbers and names ---- */
+
+TEST(md5_missing_keyword)
+{
+	t_mesh_refused("MD5Version 10", "MD5Version 11", MD5_ERR_SYNTAX, "MD5Version");
+	t_mesh_refused("MD5Version 10", "Version 10", MD5_ERR_SYNTAX, "MD5Version");
+	t_mesh_refused("commandline \"\"", "\"\"", MD5_ERR_SYNTAX, "commandline");
+	t_mesh_refused("joints {", "joints", MD5_ERR_SYNTAX, "{");
+	t_mesh_refused("\tshader \"models/test/skin\"\r\n", "", MD5_ERR_SYNTAX, "shader");
+	t_mesh_refused("\tnumtris 2", "\tnumtri 2", MD5_ERR_SYNTAX, "numtris");
+	t_mesh_refused("( 10 0 0 )", "( 10 0 0", MD5_ERR_SYNTAX, ")");
+	t_mesh_refused("( 10 0 0 )", "10 0 0 )", MD5_ERR_SYNTAX, "(");
+	/* A token after the end. */
+	{
+		size_t n = strlen(t_mesh_text);
+		char *text = malloc(n + 6);
+		md5_model_t m;
+		md5_error_t err;
+
+		T_REQUIRE(text != NULL);
+		memcpy(text, t_mesh_text, n);
+		memcpy(text + n, "mesh\n", 6);
+		T_EQ_INT(t_parse_mesh(text, &m, &err), MD5_ERR_SYNTAX);
+		T_CHECK(strstr(err.reason, "after") != NULL);
+		free(text);
+	}
+	t_anim_refused("hierarchy {", "hierarchy (", MD5_ERR_SYNTAX, "{");
+	t_anim_refused("bounds {", "bound {", MD5_ERR_SYNTAX, "bounds");
+	t_anim_refused("baseframe {", "base {", MD5_ERR_SYNTAX, "baseframe");
+	t_anim_refused("frame 0 {", "frames 0 {", MD5_ERR_SYNTAX, "frame");
+}
+
+TEST(md5_bad_numbers)
+{
+	t_mesh_refused("( 2 0 0 )", "( 2x 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( nan 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( NaN 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( inf 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( -infinity 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( 0x10 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( 1e39 0 0 )", MD5_ERR_NUMBER, "range");
+	t_mesh_refused("( 2 0 0 )", "( 1e99999 0 0 )", MD5_ERR_NUMBER, "range");
+	t_mesh_refused("( 2 0 0 )", "( 70000 0 0 )", MD5_ERR_NUMBER, "range");
+	t_mesh_refused("( 2 0 0 )", "( . 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( - 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( 1.2.3 0 0 )", MD5_ERR_NUMBER, "number");
+	t_mesh_refused("( 2 0 0 )", "( 1e 0 0 )", MD5_ERR_NUMBER, "number");
+	/* A long run of digits is a number too long. */
+	t_mesh_refused("( 2 0 0 )",
+			"( 0.00000000000000000000000000000000000000000000000000000000000000000001 0 0 )",
+			MD5_ERR_NUMBER, "number");
+	/* A quaternion component past its range, a bias past its range. */
+	t_mesh_refused("( 0 0 -0.70710678 )", "( 0 0 -1.5 )", MD5_ERR_NUMBER, "range");
+	t_mesh_refused("weight 4 0 1 ", "weight 4 0 5 ", MD5_ERR_NUMBER, "range");
+	/* A count that is not an integer. */
+	t_mesh_refused("numJoints 2", "numJoints 2.0", MD5_ERR_NUMBER, "integer");
+	t_mesh_refused("numJoints 2", "numJoints two", MD5_ERR_NUMBER, "integer");
+	t_anim_refused("( 11 2 5 )", "( 11 nan 5 )", MD5_ERR_NUMBER, "number");
+	t_anim_refused("5 -0.70710678 20 0", "5 -0.70710678 inf 0", MD5_ERR_NUMBER,
+			"number");
+
+	/* Accepted spellings: a sign, an exponent, no leading digit. */
+	{
+		md5_model_t m;
+		md5_error_t err;
+		char *text = t_replace(t_mesh_text, "( 2 0 0 )", "( +2.0e0 -.0 0. )");
+
+		T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
+		T_EQ_FLT(m.meshes[0].weights[0].pos[0], 2.0f);
+		MD5_FreeModel(&m);
+		free(text);
+	}
+}
+
+TEST(md5_bad_names)
+{
+	char name[MD5_MAX_NAME + 8];
+	char from[MD5_MAX_NAME + 16];
+
+	memset(name, 'a', MD5_MAX_NAME);
+	name[MD5_MAX_NAME] = '\0';
+	snprintf(from, sizeof(from), "\"%s\" -1", name);
+	t_mesh_refused("\"root\" -1", from, MD5_ERR_COUNT, "name");
+	/* One shorter fits. */
+	{
+		md5_model_t m;
+		md5_error_t err;
+		char *text;
+
+		name[MD5_MAX_NAME - 1] = '\0';
+		snprintf(from, sizeof(from), "\"%s\" -1", name);
+		text = t_replace(t_mesh_text, "\"root\" -1", from);
+		T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
+		T_EQ_INT((int)strlen(m.joints[0].name), MD5_MAX_NAME - 1);
+		MD5_FreeModel(&m);
+		free(text);
+	}
+	/* A quoted string may not span lines, nor hold a NUL. */
+	t_mesh_refused("\"root\"", "\"ro\not\"", MD5_ERR_SYNTAX, "string");
+	{
+		char text[sizeof(t_mesh_text)];
+		md5_model_t m;
+		md5_error_t err;
+
+		memcpy(text, t_mesh_text, sizeof(text));
+		text[strstr(t_mesh_text, "\"root\"") - t_mesh_text + 2] = '\0';
+		T_EQ_INT(t_parse_mesh_n(text, sizeof(text) - 1, &m, &err), MD5_ERR_SYNTAX);
+		/* nor anywhere else */
+		memcpy(text, t_mesh_text, sizeof(text));
+		text[5] = '\0';
+		T_EQ_INT(t_parse_mesh_n(text, sizeof(text) - 1, &m, &err), MD5_ERR_SYNTAX);
+	}
+}
+
+/* ---- a mesh and an animation that disagree ---- */
+
+static void
+t_pair_refused(const char *from, const char *to, const char *reason)
+{
+	char *text = t_replace(t_anim_text, from, to);
+	md5_model_t m;
+	md5_anim_t a;
+	md5_error_t err;
+
+	T_REQUIRE(t_parse_mesh(t_mesh_text, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim(text, &a, &err) == MD5_OK);
+	T_EQ_INT(MD5_CheckPair(&m, &a, &err), MD5_ERR_MISMATCH);
+	if (!strstr(err.reason, reason))
+	{
+		t_fail(__FILE__, __LINE__, "pair '%s' -> '%s': \"%s\", want \"%s\"",
+				from, to, err.reason, reason);
+	}
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+	free(text);
+}
+
+TEST(md5_pair_mismatch)
+{
+	t_pair_refused("\"arm\" 0 33 2", "\"leg\" 0 33 2", "name");
+	t_pair_refused("\"arm\" 0 33 2", "\"arm\" -1 33 2", "parent");
+	/* A third joint the mesh does not have. */
+	{
+		char *one = t_replace(t_anim_text, "numJoints 2", "numJoints 3");
+		char *two = t_replace(one, "\"arm\" 0 33 2\n", "\"arm\" 0 33 2\n\t\"tip\" 1 0 4\n");
+		char *three = t_replace(two, "( 10 0 0 ) ( 0 0 -0.70710678 )\n",
+				"( 10 0 0 ) ( 0 0 -0.70710678 )\n\t( 1 0 0 ) ( 0 0 0 )\n");
+		md5_model_t m;
+		md5_anim_t a;
+		md5_error_t err;
+
+		T_REQUIRE(t_parse_mesh(t_mesh_text, &m, &err) == MD5_OK);
+		T_REQUIRE(t_parse_anim(three, &a, &err) == MD5_OK);
+		T_EQ_INT(MD5_CheckPair(&m, &a, &err), MD5_ERR_MISMATCH);
+		T_CHECK(strstr(err.reason, "joint count") != NULL);
+		MD5_FreeModel(&m);
+		MD5_FreeAnim(&a);
+		free(one);
+		free(two);
+		free(three);
+	}
+}
