@@ -1291,7 +1291,17 @@ is.
   what was set and return to it when the mode is left. Where the device
   lacks the denoised scaler, `2` reads as `1` and one line says so, and
   the video menu's item is greyed with that reason (it is also greyed
-  without ray tracing). With `metal_stats` on, a `metal_stats: denoiser`
+  without ray tracing). The menu shows what the denoiser overrides: at `2`
+  while an effect is on, the MetalFX scaler item shows the denoised scaler
+  and is greyed "set by the denoiser: denoised", and the accumulation row
+  of the ray-tracing tuning screen is greyed at `0`, and at `2` where the
+  device has the denoised scaler ("off: the denoiser is off" or "off: the
+  denoiser is MetalFX"; without the scaler `2` runs the accumulation as
+  `1` does, and the row stays the player's). A row greyed for its own
+  reason (no ray tracing, its effects off, the presentation) keeps that
+  reason. An effect counts as on as the renderer counts it: on a device
+  with ray tracing, at a finite value other than `0`. With `metal_stats`
+  on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
   the `temporal denoised` scaler.
 
