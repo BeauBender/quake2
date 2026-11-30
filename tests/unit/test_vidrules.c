@@ -266,6 +266,12 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, NAN));
 		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "gl1", 1, 0.0f, -1.0f));
 	}
+	/* the gun shadow (row 4) is not read through rm_rt_wanted: rm_rtscene.c tests RM_Effect(r_rt_gunshadow) != 0 raw,
+	   so a value that is not finite is on there, and the menu shows it as the renderer runs it (FIX247 round 2) */
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, NAN));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, -INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, 1.0f) && !VidRules_RTEffective(4, "metal", 1, 0.0f, 0.0f));
 	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
 	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
 }

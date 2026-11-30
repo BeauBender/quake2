@@ -64,6 +64,7 @@ main(void)
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)
 	{
 		const float v = sweep[i];
+		const int gun = VIDTUNE_ACCUM_ROWS; /* the row after the four switches that rm_rt_wanted reads */
 
 		CHECK(rm_fx_mode_of(v) == VidRules_ScalerIndex(v), "r_metalfx %g: renderer %d, menu %d", v, rm_fx_mode_of(v),
 			VidRules_ScalerIndex(v));
@@ -119,6 +120,12 @@ main(void)
 					VidRules_RTWanted(k, "metal", rt, 0.0f, v));
 			}
 		}
+
+		/* FIX247 round 2: the gun shadow is read raw by the renderer, RM_Effect(r_rt_gunshadow) != 0 in rm_rtscene.c
+		   (tests/check-ref-metal.sh holds that line), so a value that is not finite is on there */
+		CHECK(strcmp(VidRules_RTControl(gun)->cvar, "r_rt_gunshadow") == 0, "row %d is not the gun shadow", gun);
+		CHECK((v != 0.0f) == (VidRules_RTEffective(gun, "metal", 1, 0.0f, v) != 0), "r_rt_gunshadow %g: "
+			"renderer %d, menu shows %d", v, v != 0.0f, VidRules_RTEffective(gun, "metal", 1, 0.0f, v));
 	}
 
 	printf("rm_reader_parity_test: %d checks, %d failed\n", checks, failures);
