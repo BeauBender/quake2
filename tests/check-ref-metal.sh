@@ -1299,7 +1299,13 @@ fi
 # (rm_rts_px_words), the traced size's divisor and source pixel (rm_rts_lo, rm_rts_lo_src), the AO's two
 # rays (rm_rtao_rays2) and a pixel's 8-bit AO at either size (rm_rtao_world_ao, rm_rtao_lo_ao) are one
 # definition each in common/rm_rts_stages.h and common/rm_rtao_stages.h, called by the kernels and the
-# fragments alike, so the six text pins that held the copies in step are gone with their mutants.
+# fragments alike, so the six text pins that held the copies in step are gone with their mutants. A copy
+# comes back with its marker: "as rm_<function>" or "copied here" in a comment. No .metal file under
+# src/client/refresh/metal/ may hold one outside cm_known, the 23 such lines found when this check came
+# in: descriptions of what another kernel writes, and copies other cards own (the position helpers of
+# AR-16 and AR-21). The list only shrinks: a marker not on it fails, and so does a line on it that is
+# gone, so a line is struck off when its copy goes. Mutants, each refused by its own line alone: each
+# form planted in a fragment (asfn, copied), and a listed line dropped (gone).
 ao_fn_lines() { # <file> <function> <out>: the function's body lines, leading whitespace dropped, squeezed
 	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { exit } b' "$1" |
 		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' > "$3"
@@ -1314,6 +1320,89 @@ fn_sub() { # <file> <function> <from> <to> <out>
 		b && /^}/ { b = 0 }
 		END { print n + 0 }' "$1"
 }
+cm_pat='(^|[^A-Za-z0-9_])as rm_[A-Za-z0-9_]+|copied here'
+cm_known() { # the known lines, "<path under the metal dir>: <line, leading whitespace dropped>"
+	cat <<'EOF'
+rm_rtao.metal: *   the AO and light as rm_rtao_trace writes them;
+rm_rtao.metal: * light as rm_rtao_trace writes them, and the pixel counts. TASK126 slice
+rm_rtao.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
+rm_rtdenoise.metal: * denoised AO as rm_rtao_temporal writes it from the accumulated one.
+rm_rtdenoise.metal: * from the denoised visibility as rm_rtsun_temporal writes it from the
+rm_rtdir.metal: * tmat as rm_rtdir_seen's (a map triangle outside the table counts as the
+rm_rtdir.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
+rm_rtmodel.metal: * the depth hack's 0 .. 0.3 (mtl_rtm_weapon_ndc), as rm_rtm_weapon_unproject,
+rm_rtmodel.metal: float overbright;   /* gl1_overbrightbits as rm_alias_shade reads it, 0 for none */
+rm_rtmtemporal.metal: * point, as rm_rtm_trace's, blended with the history where the G-buffer's
+rm_rtmtemporal.metal: /* the world's terms at the model's point and normal, as rm_rtm_trace's */
+rm_rtptemporal.metal: /* the world position of a pixel's centre at its depth, as rm_rtdir_position */
+rm_rtshadow.metal: * RT7 at the traced size, fused into the trace as rm_rts_temporal: each
+rm_rtshadow.metal: * for a brush entity, its world-to-object rows; as rm_rts_gb_lookup (the
+rm_rtshadow.metal: /* the pixel's outputs, as rm_rts_finish writes them */
+rm_rtshadow.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject */
+rm_rtsun.metal: * (RGBA32Float at the traced size) as rm_rtsun_temporal's; the visibility
+rm_rtsun.metal: * RT7 at the traced size, as rm_rtsun_temporal: each traced pixel's
+rm_rtsun.metal: * RT7's 5 x 5 denoiser at the traced size, as rm_rtsun_denoise: on the
+rm_rtsun.metal: * and the light as rm_rtsun_trace writes them, with the pixel's own
+rm_rtsun.metal: * itself, as rm_rtsun_trace; below the floor and facing the sun, the
+rm_rtsun.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
+rm_rtwater.metal: /* the world point at pixel coordinates pc (a centre is n + 0.5) and depth, as rm_rts_unproject (TASK55) */
+EOF
+}
+cm_marks() { # <metal dir>: every marker line of its .metal files, as cm_known spells them, sorted
+	(cd "$1" && find . -name '*.metal' -type f) | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r cf; do
+		grep -iE "$cm_pat" "$1/$cf" | sed -E 's/^[[:space:]]+//' | while IFS= read -r cl; do
+			printf '%s: %s\n' "$cf" "$cl"
+		done
+	done | LC_ALL=C sort
+}
+cm_why() { # <metal dir>: one line per marker not on cm_known and per listed line gone; none when they agree
+	cm_marks "$1" > "${tmp:?}/cm-got"
+	cm_known | LC_ALL=C sort > "${tmp:?}/cm-want"
+	LC_ALL=C comm -23 "${tmp:?}/cm-got" "${tmp:?}/cm-want" | sed 's/^/cm: a copy marker: /'
+	LC_ALL=C comm -13 "${tmp:?}/cm-got" "${tmp:?}/cm-want" | sed 's/^/cm: a listed marker is gone, strike it off cm_known: /'
+}
+cm_files=$( (cd "$rm_dir" && find . -name '*.metal' -type f) | wc -l | tr -d ' ')
+cm_known_n=$(cm_known | wc -l | tr -d ' ')
+cm_mut=0
+cm_why "$rm_dir" > "${tmp:?}/cm.out"
+if [ -s "${tmp:?}/cm.out" ]; then
+	cat "${tmp:?}/cm.out"
+	bad "a .metal file under $rm_dir holds a copy marker outside the known list, or a known one is gone (lines above)"
+elif [ "$cm_files" -lt 20 ]; then
+	bad "the copy-marker check read $cm_files .metal files, fewer than the 20 it should"
+else
+	for cmk in asfn copied gone; do
+		rm -rf "${tmp:?}/cm"
+		(cd "$rm_dir" && find . -name '*.metal' -type f) | while IFS= read -r cf; do
+			mkdir -p "${tmp:?}/cm/$(dirname "$cf")"
+			cp "$rm_dir/$cf" "${tmp:?}/cm/$cf"
+		done
+		case $cmk in
+			asfn) cm_mf=rm_rtshadow_rs.metal cm_want='cm: a copy marker: rm_rtshadow_rs.metal: /* the term, as rm_rts_finish */'
+				printf '%s\n' '/* the term, as rm_rts_finish */' >> "${tmp:?}/cm/$cm_mf" ;;
+			copied) cm_mf=rm_rtao_rs.metal cm_want="cm: a copy marker: rm_rtao_rs.metal: * so the struct and the source pixel's helper are copied here."
+				printf '%s\n' " * so the struct and the source pixel's helper are copied here." >> "${tmp:?}/cm/$cm_mf" ;;
+			gone) cm_mf=rm_rtsun.metal
+				cm_want="cm: a listed marker is gone, strike it off cm_known: rm_rtsun.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */"
+				grep -vF "/* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */" \
+					"$rm_dir/$cm_mf" > "${tmp:?}/cm/$cm_mf" || : ;;
+		esac
+		cm_why "${tmp:?}/cm" > "${tmp:?}/cm-mut.out"
+		if cmp -s "$rm_dir/$cm_mf" "${tmp:?}/cm/$cm_mf"; then
+			bad "the copy-marker mutant ($cmk) changed nothing"
+		elif [ ! -s "${tmp:?}/cm-mut.out" ]; then
+			bad "the copy-marker check passes the mutant ($cmk)"
+		elif [ "$(cat "${tmp:?}/cm-mut.out")" != "$cm_want" ]; then
+			cat "${tmp:?}/cm-mut.out"
+			bad "the copy-marker mutant ($cmk) is not refused by its own line alone"
+		else
+			cm_mut=$((cm_mut + 1))
+			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  copy-marker mutant %s: %s\n' "$cmk" "$cm_want"
+		fi
+	done
+	rm -rf "${tmp:?}/cm"
+	[ "$cm_mut" -eq 3 ] || bad "the copy-marker check refused $cm_mut of its 3 mutants"
+fi
 # Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
 # kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
 # (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
@@ -1542,7 +1631,7 @@ else
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
 [ "$wire_pins" -eq 27 ] && [ "$wire_mut" -eq 27 ] || bad "the stage's wiring: $wire_pins of 27 lines pinned, $wire_mut of 27 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
