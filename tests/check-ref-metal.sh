@@ -1945,13 +1945,21 @@ fi
 seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
 
 # TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
-# rm_rtao.c, rm_pure.c), one binary, a sweep that includes values that are not finite
+# rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
+# <vidrules.c> <rm_rtwater.c> <rm_rt.c> <out>: the test over those copies; then one-sided mutants, each a reader
+# changed on one side only, which the test must fail: the menu's water hits and the renderer's without their
+# finite test, the menu's accumulation rule without the denoised scaler, the menu's and the renderer's wanted
+# test without its finite test
+rrpbuild() {
+	# shellcheck disable=SC2086 # flags is a word list
+	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
+		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "$rm_dir/rm_metalfx.c" "$2" "$rm_dir/rm_rtao.c" \
+		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
+		src/common/shared/shared.c -lm
+}
 rrp=""
-# shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
-	-o "${tmp:?}/rm_reader_parity_test" tests/metal/rm_reader_parity_test.c src/client/menu/vidrules.c \
-	"$rm_dir/rm_metalfx.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" \
-	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
+rrp_mutants=0
+if ! rrpbuild src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "${tmp:?}/rm_reader_parity_test" \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_reader_parity_test.c does not compile"
@@ -1962,7 +1970,38 @@ else
 	rrp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_reader_parity_test: //')
 	case $rrp in *", 0 failed") ;; *) bad "tests/metal/rm_reader_parity_test.c printed no result line"; rrp="";; esac
 fi
-seg 10.26 "; menu and renderer value readers ${rrp:-host test}"
+if [ -n "$rrp" ]; then
+	mkdir "${tmp:?}/rrm"
+	for rrm in mhits rhits maccum mwanted rwanted; do
+		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "${tmp:?}/rrm/"
+		case $rrm in
+			mhits) sed '/^VidRules_WaterHitsIndex(/,/^}/s/return isfinite(value) \&\& (value >= 1.0f);/return (value >= 1.0f);/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			rhits) sed '/^rm_rtw_hits(/,/^}/s/return isfinite(v) \&\& (v >= 1);/return (v >= 1);/' "$rm_dir/rm_rtwater.c" \
+				> "${tmp:?}/rrm/rm_rtwater.c" ;;
+			maccum) sed 's/((dn == 0) || ((dn == 2) \&\& (modemask \& VIDMFX_DENOISED)));/((dn != 1) || (modemask \& 0));/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			mwanted) sed '/^VidRules_RTEffectWanted(/,/^}/s/if (!available || !isfinite(v))/if (!available)/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			rwanted) sed '/^rm_rt_wanted(/,/^}/s/if (!device_raytracing || !isfinite(stats))/if (!device_raytracing)/' \
+				"$rm_dir/rm_rt.c" > "${tmp:?}/rrm/rm_rt.c" ;;
+		esac
+		if cmp -s src/client/menu/vidrules.c "${tmp:?}/rrm/vidrules.c" && cmp -s "$rm_dir/rm_rtwater.c" "${tmp:?}/rrm/rm_rtwater.c" &&
+			cmp -s "$rm_dir/rm_rt.c" "${tmp:?}/rrm/rm_rt.c"; then
+			bad "the reader-parity mutant ($rrm) changed nothing"
+		elif ! rrpbuild "${tmp:?}/rrm/vidrules.c" "${tmp:?}/rrm/rm_rtwater.c" "${tmp:?}/rrm/rm_rt.c" "${tmp:?}/rrm/t" \
+			> "${tmp:?}/rrm.out" 2>&1; then
+			cat "${tmp:?}/rrm.out"
+			bad "the reader-parity mutant ($rrm) does not compile"
+		elif "${tmp:?}/rrm/t" > "${tmp:?}/rrm.out" 2>&1; then
+			bad "tests/metal/rm_reader_parity_test.c passes the reader-parity mutant ($rrm)"
+		else
+			rrp_mutants=$((rrp_mutants + 1))
+		fi
+	done
+	[ "$rrp_mutants" = 5 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 5 mutants"
+fi
+seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
