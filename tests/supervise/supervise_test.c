@@ -1903,27 +1903,60 @@ c_signal_term_late(struct run *r)
  * take() leaves it, or a runner that dies mid-case: the far end in flight
  * goes with the hello, and the fake's own copy keeps its channel from end
  * of file, so the fake must see the live pipe closed with the hello socket
- * (hel_close) and exit with 75 rather than wait for its answer for ever
+ * (hel_close) and exit with 75 rather than wait for its answer for ever.
+ * The hello is waited for as hello() waits, beside the events, so a
+ * supervisor that ends with no hello sent (a command that never says one)
+ * fails the case rather than leave it asleep on the hello socket (FIX240
+ * review round 2, security I1).
  */
 static int
 c_hello_unread(struct run *r)
 {
-	struct pollfd pf;
+	struct pollfd pf[2];
+	char b;
+	ssize_t n;
 
 	if (start(r, "exec", NULL, NULL, NULL))
 	{
 		return 1;
 	}
-	pf.fd = r->hel;
-	pf.events = POLLIN;
-	while (poll(&pf, 1, -1) < 0)
+	for (;;)
 	{
-		if (errno != EINTR)
+		pf[0].fd = r->hel;
+		pf[0].events = POLLIN;
+		pf[1].fd = r->ev_eof ? -1 : r->ev;
+		pf[1].events = POLLIN;
+		if (poll(pf, 2, -1) < 0)
 		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
 			return fail(r, "poll: %s", strerror(errno));
 		}
+		if (pf[0].revents & POLLIN)
+		{
+			break;
+		}
+		if ((pf[1].revents & (POLLIN | POLLHUP)) && !ev_fill(r))
+		{
+			pf[0].fd = r->hel;
+			if (poll(pf, 1, 0) != 1 || !(pf[0].revents & POLLIN))
+			{
+				return fail(r, "no hello came before the events ended");
+			}
+			break;
+		}
 	}
-	if (!(pf.revents & POLLIN))
+	/*
+	 * the hello socket is readable too once every copy of its far end has
+	 * closed with no hello sent, so look at what is queued without taking
+	 * it: a hello left there keeps its far end in flight
+	 */
+	while ((n = recv(r->hel, &b, 1, MSG_PEEK | MSG_DONTWAIT)) < 0 && errno == EINTR)
+	{
+	}
+	if (n <= 0)
 	{
 		return fail(r, "no hello came");
 	}
