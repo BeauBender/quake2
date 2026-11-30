@@ -18,6 +18,7 @@
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
+#include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -398,17 +399,15 @@ VidRules_ModeMask(float value)
 	return (int)value;
 }
 
+/* mirror: rm_fx_mode_of */
 int
 VidRules_ScalerIndex(float value)
 {
-	if (!(value >= 1.0f))
-	{
-		return 0;
-	}
-
-	return (value >= 3.0f) ? 3 : (int)value;
+	/* the renderer's reader, one copy (common/rm_fx_reader.h) */
+	return rm_fx_read(value);
 }
 
+/* mirror: rm_dn_of */
 int
 VidRules_DenoiserIndex(float value)
 {
@@ -416,6 +415,7 @@ VidRules_DenoiserIndex(float value)
 	return rm_dn_read(value);
 }
 
+/* mirror: rm_rtw_on */
 int
 VidRules_WaterOn(float value)
 {
@@ -423,6 +423,7 @@ VidRules_WaterOn(float value)
 	return isfinite(value) && (value != 0.0f);
 }
 
+/* mirror: rm_rtw_hits */
 int
 VidRules_WaterHitsIndex(float value)
 {
@@ -449,6 +450,7 @@ VidRules_AOScaleValue(int index)
 	return ao_scale_values[index];
 }
 
+/* mirror: rm_rtao_div */
 int
 VidRules_AOScaleIndex(float value)
 {
@@ -471,6 +473,7 @@ VidRules_AOScaleIndex(float value)
 	return (d <= 2.5f) ? 1 : 2;
 }
 
+/* mirror: rm_rtao_rays */
 int
 VidRules_AORaysIndex(float value)
 {
@@ -772,7 +775,12 @@ VidRules_RTOverridden(int i, const char *renderer, int available, float presenta
 	return PresDecides(i, renderer, available, presentation, NULL);
 }
 
-/* The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's. */
+/*
+ * The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's,
+ * read as the renderer reads it: the four effect switches as rm_rt_wanted does (a value that is not finite is off),
+ * the gun shadow raw (FIX247).
+ */
+/* mirror: rm_rt_wanted */
 int
 VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user)
 {
@@ -782,7 +790,8 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	{
 		return v != 0.0f;
 	}
-	return user != 0.0f;
+	/* the four effect switches reach the renderer through rm_rt_wanted; the gun shadow is read raw, != 0 */
+	return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);
 }
 
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
@@ -896,6 +905,7 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
  * unscaled) and the GPU has the denoised scaler (modemask); Retro reads
  * every effect off first, so it keeps its own rule.
  */
+/* mirror: rm_dn_metalfx */
 int
 VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
 	int debugview, float denoiser, int wanted, const char **why)
@@ -920,6 +930,7 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
  * as bilateral on a GPU without the denoised scaler (rm_dn_run). *why,
  * when not NULL, gets the reason the row shows.
  */
+/* mirror: rm_dn_temporal */
 int
 VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why)
 {
@@ -935,6 +946,7 @@ VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoi
 }
 
 /* TASK260: whether an effect switch of value v asks for the traced structures, as rm_rt_wanted (rm_rt.c) */
+/* mirror: rm_rt_wanted */
 int
 VidRules_RTEffectWanted(float v, int available)
 {
@@ -947,6 +959,7 @@ VidRules_RTEffectWanted(float v, int available)
 }
 
 /* TASK260: whether switch i, as the renderer runs it (the mode's value where it decides it), is wanted */
+/* mirror: rm_rt_wanted */
 int
 VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
 {
@@ -1311,6 +1324,7 @@ VidRules_HdrItem(const char *cvar)
 	return -1;
 }
 
+/* mirror: rm_hdr_mode */
 int
 VidRules_HdrInForce(float hdr, float presentation)
 {
