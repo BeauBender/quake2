@@ -125,7 +125,11 @@ typedef int (*md5import_git_t)(void *ctx, const char *path);
  * Each COPY entry is written to "gamedir/<name>": first the git check
  * (git(ctx, dir) on the deepest directory of that path that is there,
  * refused unless outside a work tree, so a refused file leaves no
- * directory behind), then its directories made by FS_CreatePath, then
+ * directory behind), then the missing directories made one at a time
+ * with mkdir; something other than a directory where one goes (a
+ * file, a link to nothing), or a mkdir that fails, fails that entry
+ * alone and the run goes on (FS_CreatePath is not used: its Sys_Mkdir
+ * quits the engine on a failure). Then
  * what is there: nothing, or a regular file
  * with other bytes, is (re)written through a temporary file in the same
  * directory renamed into place (CL_UpscaleWriteFile), so a partial copy

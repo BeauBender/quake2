@@ -458,9 +458,11 @@ CL_MD5ImportSame(const char *path, const unsigned char *data, size_t len)
 }
 
 /* git(ctx, dir) on the deepest directory above the file path that is
-   there; UPSCALE_GIT_UNKNOWN when no part of it can be looked at */
+   there, its length into *baselen; UPSCALE_GIT_UNKNOWN when no part of
+   it can be looked at, or the deepest thing there is not a directory */
 static int
-CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx)
+CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx,
+		size_t *baselen)
 {
 	char dir[MAX_OSPATH];
 	struct stat st;
@@ -474,8 +476,10 @@ CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx)
 	{
 		char *cut = strrchr(dir, '/');
 
-		/* only "not there" moves up: any other error is no answer */
-		if ((errno != ENOENT) || !cut || (cut == dir))
+		/* only "not there" moves up: any other error is no answer,
+		   and so is a name that is there as a link to nothing */
+		if ((errno != ENOENT) || (lstat(dir, &st) == 0) || !cut ||
+			(cut == dir))
 		{
 			return UPSCALE_GIT_UNKNOWN;
 		}
@@ -483,7 +487,74 @@ CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx)
 		*cut = '\0';
 	}
 
+	/* a file (or a link to one) where a directory goes */
+	if (!S_ISDIR(st.st_mode))
+	{
+		return UPSCALE_GIT_UNKNOWN;
+	}
+
+	*baselen = strlen(dir);
+
 	return git(ctx, dir);
+}
+
+/* one directory: made, or one that is already there and is a directory
+   itself, not a link */
+static int
+CL_MD5ImportMkdir(const char *dir)
+{
+	struct stat st;
+
+	if (mkdir(dir, 0755) == 0)
+	{
+		return 1;
+	}
+
+	return (errno == EEXIST) && (lstat(dir, &st) == 0) && S_ISDIR(st.st_mode);
+}
+
+/* the directories of the file path below its first baselen bytes (the
+   deepest directory that is there, CL_MD5ImportGitAbove), one at a time.
+   0 when one cannot be made: unlike FS_CreatePath, whose Sys_Mkdir
+   quits the engine on a failure, this only fails the entry. */
+static int
+CL_MD5ImportMakeDirs(const char *path, size_t baselen)
+{
+	char dir[MAX_OSPATH];
+	size_t i, len;
+
+	if (!CL_UpscaleParentDir(path, dir, sizeof(dir)))
+	{
+		return 0;
+	}
+
+	len = strlen(dir);
+
+	if (baselen > len)
+	{
+		return 0;
+	}
+
+	/* dir[baselen] is the '/' after the base, or the end */
+	for (i = baselen + 1; i <= len; i++)
+	{
+		if ((dir[i] == '/') || (dir[i] == '\0'))
+		{
+			char c = dir[i];
+			int made;
+
+			dir[i] = '\0';
+			made = CL_MD5ImportMkdir(dir);
+			dir[i] = c;
+
+			if (!made)
+			{
+				return 0;
+			}
+		}
+	}
+
+	return 1;
 }
 
 typedef enum
@@ -502,6 +573,7 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 {
 	char path[MAX_OSPATH];
 	upscale_entry_t entry;
+	size_t baselen = 0;
 	int where;
 
 	if (len > MD5IMPORT_MAX_FILE)
@@ -540,7 +612,7 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 
 	/* the git check before any directory is made, on the deepest one of
 	   the path that is there: those made below it are new and empty */
-	where = CL_MD5ImportGitAbove(path, git, ctx);
+	where = CL_MD5ImportGitAbove(path, git, ctx, &baselen);
 
 	if (where == UPSCALE_GIT_INSIDE)
 	{
@@ -550,15 +622,14 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 
 	if (where != UPSCALE_GIT_OUTSIDE)
 	{
-		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_REALPATH);
+		Com_DPrintf("import_md5: %s: a directory of its path is something else, or has no real path, nothing written\n",
+			path);
 		return MD5IMPORT_FAILED;
 	}
 
-	/* the name passed FS_SafeRelativeName: no "..", so FS_CreatePath
-	   makes its directories */
-	FS_CreatePath(path);
-
-	if (!CL_UpscaleDirExists(path))
+	/* the name passed FS_SafeRelativeName: no "..", so the directories
+	   made are below the base */
+	if (!CL_MD5ImportMakeDirs(path, baselen))
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_DIR);
 		return MD5IMPORT_FAILED;
