@@ -388,7 +388,8 @@ mkdir -p "$B/release/baseq2"
 cat > "$B/release/quake2" << 'EOF'
 #!/bin/sh
 trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
-[ -z "${FAKE_DELAY:-}" ] || { : > "${FAKE_READY:?}"; sleep "$FAKE_DELAY"; }
+[ -z "${FAKE_READY:-}" ] || : > "$FAKE_READY"
+[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
@@ -407,12 +408,28 @@ standin_trap_first() {
 }
 _sg=$(standin_trap_first "$B/release/quake2") || bad "$_sg"
 printf '// a comment\nset timedemo 1\nset cl_lights 1\n' > "$B/scenario.cfg"
+# The adapter sends the TERM seconds= after it starts the engine, by the
+# clock, and cannot know the engine is up. On a loaded host the stand-in's
+# shell can take longer than seconds= to start, and the TERM then arrives
+# before its trap (FIX242). The stand-in writes the file FAKE_READY after
+# its trap; a try whose log says a TERM was sent but whose file is missing
+# says nothing about the run, and is tried again, up to 5 tries. A try that
+# has the file is the answer, whatever its status.
+tried_before_trap() { # <log> <ready file>: the TERM was sent and the trap was not yet set
+	[ ! -e "$2" ] && grep -q '^bench: quake2: TERM after ' "$1"
+}
 run_fake() { # <case> [NAME=value...]: adapter_run into T/run.log
 	_fc=$1
 	shift
-	: > "$B/release/baseq2/config.cfg"
-	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" "$@" -- \
-		q2h "$_fc" adapter_run "$_fc" "$B" "${T:?}/run.log" 2> "${T:?}/run.err"
+	for _fk in 1 2 3 4 5; do
+		rm -f "${T:?}/standin.ready"
+		: > "$B/release/baseq2/config.cfg"
+		_frc=0
+		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" "$@" -- \
+			q2h "$_fc" adapter_run "$_fc" "$B" "${T:?}/run.log" 2> "${T:?}/run.err" || _frc=$?
+		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
+	done
+	return "$_frc"
 }
 mkcase run 'renderer=metal size=1920x1080 vsync=1 seconds=1 pace=own scenario=rt-shadows seed=7 cvar.r_rt_stats=2' 'raytracing'
 t0=$(date +%s)
@@ -430,27 +447,12 @@ else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
 # the TERM trap is the stand-in's first command: an engine slow to start
-# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221).
-# The adapter sends the TERM seconds= after it starts the engine and cannot
-# know the engine is up; the stand-in says it is, with the file FAKE_READY it
-# writes after its trap (FIX242). A try whose TERM came before that file
-# (a loaded host took over seconds= to start the shell) proves nothing about
-# the trap and is tried again, up to 5 times; a try that has the file must
-# have torn down.
-_dl_ok=
-for _dl_try in 1 2 3 4 5; do
-	rm -f "${T:?}/standin.ready"
-	run_fake "${T:?}/run.case" FAKE_DELAY=2 FAKE_READY="${T:?}/standin.ready" > /dev/null 2>&1 || true
-	[ -e "${T:?}/standin.ready" ] || continue
-	_dl_ok=1
-	break
-done
-if [ -z "$_dl_ok" ]; then
-	bad "a stand-in with a TERM after its start was not seen in 5 tries: the TERM always came before the stand-in's trap"
-else
-	grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
-	! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
-fi
+# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221);
+# run_fake tries again a run whose TERM came before the trap (FIX242)
+run_fake "${T:?}/run.case" FAKE_DELAY=2 > /dev/null 2>&1 || true
+[ -e "${T:?}/standin.ready" ] || bad "a stand-in with a TERM after its start was not seen in 5 tries: the TERM always came before the stand-in's trap"
+grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
+! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_NORT=1 && bad "a run whose engine reports no ray tracing was accepted"
@@ -496,22 +498,28 @@ run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine
 # prewarm_test <bench root>: a piece is the case's own run with display
 # sync off and seconds= cut to the time left; with more time left than
 # seconds=, it keeps seconds=.
+pw_run() { # <run index> <seconds left>: adapter_prewarm, tried again as run_fake does (FIX242)
+	for _pk in 1 2 3 4 5; do
+		rm -f "${T:?}/standin.ready"
+		_prc=0
+		with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX="$1" BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" -- \
+			q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" "$2" 2> "${T:?}/pw.err" || _prc=$?
+		tried_before_trap "${T:?}/pw.log" "${T:?}/standin.ready" || break
+	done
+	return "$_prc"
+}
 prewarm_test() {
 	Q2H_ROOT=$1
 	export Q2H_ROOT
 	mkcase pw 'renderer=metal size=640x480 vsync=1 seconds=9 pace=own'
 	_pt0=$(date +%s)
 	: > "$B/release/baseq2/config.cfg"
-	with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
-		q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" 1 2> "${T:?}/pw.err" ||
-		{ echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
+	pw_run 1 1 || { echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
 	[ $(($(date +%s) - _pt0)) -le 7 ] || { echo "a piece with 1 s left ran $(($(date +%s) - _pt0)) s"; return 1; }
 	grep -q '^bench: quake2: TERM after 1 s$' "${T:?}/pw.log" || { echo "a piece with 1 s left did not get TERM after 1 s"; return 1; }
 	sed -n 's/^arg //p' "${T:?}/pw.log" | tr '\n' ' ' | grep -q ' +set r_vsync 0 ' || { echo "a piece kept display sync on"; return 1; }
 	mkcase pw 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
-	with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX=2 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
-		q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" 100 2> "${T:?}/pw.err" ||
-		{ echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
+	pw_run 2 100 || { echo "a piece failed: $(cat "${T:?}/pw.err")"; return 1; }
 	grep -q '^bench: quake2: TERM after 1 s$' "${T:?}/pw.log" || { echo "a piece with 100 s left did not keep seconds=1"; return 1; }
 }
 prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
@@ -929,7 +937,7 @@ done
 # the stand-in mutant (FIX221): the trap moved down one line, below the
 # FAKE_DELAY line (the only line that matches it, so it occurs once), is
 # refused by the guard's own line and not by a non-zero exit alone
-sed '2{N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_DELAY:-}" \] .*\)$/\2\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
+sed '2{N;N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_READY:-}" \] .*\)\n\(\[ -z "\${FAKE_DELAY:-}" \] .*\)$/\2\n\3\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
 if cmp -s "$B/release/quake2" "${T:?}/standin.mut"; then
 	bad "the stand-in mutant (the TERM trap below the FAKE_DELAY line) did not apply"
 else
