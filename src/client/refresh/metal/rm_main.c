@@ -44,6 +44,7 @@
 #include "header/rm_rtgate.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
+#include "header/rm_md5draw.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
@@ -468,6 +469,7 @@ R_Register(void)
 	gl1_minlight = ri.Cvar_Get("gl1_minlight", "0", CVAR_ARCHIVE);
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
+	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);

@@ -1551,6 +1551,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_main.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
+	src/client/refresh/metal/rm_md5.o \
 	src/client/refresh/metal/rm_md5pure.o \
 	src/client/refresh/metal/rm_mesh.o \
 	src/client/refresh/metal/rm_misc.o \
