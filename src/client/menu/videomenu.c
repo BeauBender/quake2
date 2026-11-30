@@ -1033,6 +1033,7 @@ TuneMenu_Rules(void)
 		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
 				Cvar_VariableValue(e->cvar)) : 1;
 		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+		vidrule_t rule;
 
 		/*
 		 * TASK59 slice 2b: the accumulation's row is on while any effect it acts on runs.
@@ -1072,22 +1073,25 @@ TuneMenu_Rules(void)
 				continue;
 			}
 		}
-		/* TASK260: the accumulation is RT7's, which only r_rt_denoiser 1 runs; the denoiser's other values read it as 0 */
-		if (!strcmp(c->cvar, "r_rt_temporal"))
+		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
+		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+			(vidrule_t){ 0, "set by the presentation" } :
+			VidRules_TuneItem(i, s_built_renderer, available, on);
+		/*
+		 * TASK260: the accumulation is RT7's, which only the bilateral denoiser runs; the denoiser's other
+		 * values read it as 0. A row already greyed keeps its own, more precise reason (the presentation,
+		 * no ray tracing, no effect on).
+		 */
+		if (rule.enabled && !strcmp(c->cvar, "r_rt_temporal"))
 		{
 			const char *why = NULL;
 
-			if (VidRules_DenoiserAccumOverridden(s_built_renderer, MetalModeMask(), DenoiserValue(), &why) &&
-				!VidRules_TuneOverridden(i, s_built_renderer, pres))
+			if (VidRules_DenoiserAccumOverridden(s_built_renderer, MetalModeMask(), DenoiserValue(), &why))
 			{
-				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });
-				continue;
+				rule = (vidrule_t){ 0, why };
 			}
 		}
-		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
-		RTSetRule(s_tune_items[i], (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
-			(vidrule_t){ 0, "set by the presentation" } :
-			VidRules_TuneItem(i, s_built_renderer, available, on));
+		RTSetRule(s_tune_items[i], rule);
 	}
 
 	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %s", TuneSide());
