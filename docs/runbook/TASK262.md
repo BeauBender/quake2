@@ -72,8 +72,10 @@ guards are unchanged.
 
 What the removed pins also held, beside the copies: the fragment's choice of rays against the back
 end's choice of kernel, its RGBA16Unorm rounding against the back end's light texture, the two pass
-fragments' colour formats against their textures, and the divisor's binding. These are not copies;
-no check reads them now, and the stage pins below hold their effect.
+fragments' colour formats against their textures, and the divisor's binding. These are not copies.
+The first round left them to the stage pins below, but those were recorded once, outside the
+repository: `r_rt_stage` defaults to 0 and no committed scenario sets it, so no recurring check draws
+a render-stage fragment. Review round 1 pins them again in `tests/check-ref-metal.sh` (below).
 
 ## The pins
 
@@ -107,3 +109,57 @@ kernel and fragment the change touches, in a different order only. `rm_rts_trace
 worktree. `tests/check-ref-metal.sh`'s segments read "3 stock-trace pins with 6 mutants refused",
 "no G-buffer depth or normal float compare in 25 files, 17 mutants refused by their own lines" and
 "20 shader files with no copy marker outside the 23 known and 3 mutants refused".
+
+## Review round 1
+
+The correctness and spec passes each found the same Important (I1): four host/shader
+correspondences the removed pins held are not copies, and nothing recurring checked them.
+
+- **Host/shader pins (I1).** `tests/check-ref-metal.sh` pins each side as one line, once in its
+  function (`grep -cxF` over the body, leading whitespace dropped), with no extractor and no `cmp`:
+  - the pass textures' colour formats: `MTLPixelFormatRG32Uint` in `rmb_rts_rs_lo_ready` (the
+    pipeline's colour attachment) and in `rmb_rts_prepare_lo` (`t_out_lo`), `MTLPixelFormatR8Unorm`
+    in `rmb_rtao_rs_lo_ready` and `rmb_rtao_prepare_lo` (`t_ao_lo`);
+  - the AO's rays: `v.rays >= 2u` in `rm_rtao_rs_light` and
+    `(view.rays < 2) ? one_pipe : trace_pipe` in `rmb_rtao_trace`;
+  - the light's rounding: `rm_rtao_rs_u16`'s return, its call on each of the four channels in
+    `rm_rtao_rs_light`, and `d.pixelFormat = MTLPixelFormatRGBA16Unorm;` in `rmb_rtao_prepare`;
+  - the divisor's binding: `[[buffer(13)]]` in `rm_fragment_rts_lo_rs` against the host's
+    `setFragmentBytes:&lov ... atIndex:13` in `rmb_rts_trace_rs_lo`, the index the fragment is
+    actually given (the old pin compared it with the kernel's index).
+
+  14 pins, each with its own mutant, made in that function alone, all 14 refused. They are presence
+  pins: a mutant edits the pinned line, so it is refused by construction.
+- **The list is capped (correctness N1).** `cm_known` must hold exactly `cm_cap` lines. `cm_cap` is
+  lowered with each line struck off and never raised, so the list cannot grow by an edit to it
+  alone. Mutant `grown`: a marker planted and its line added to the list, refused by the length
+  line alone.
+- **Headers are scanned (correctness N2).** The check reads every `.metal` file, every
+  `common/*.h`, and each other `.h` a `.metal` file includes (`rm_rtshadow_rs_count.h`): 20 shader
+  files and 26 headers. The headers' five markers are on the list. Mutant `header`: a marker planted
+  in `common/rm_rts_stages.h`. The check's comment says what the heuristic misses: a copy marked
+  another way, or not marked, or a marker split over two lines.
+- **`rm_rts_up` (security N2, spec N3).** The reviewers named `rm_rts_temporal_lo`, but that kernel
+  already reaches the words through `rm_rts_lo_finish`. The copy was in `rm_rts_up`, the upsample,
+  under the marker "the pixel's outputs, as rm_rts_finish writes them". It now calls
+  `rm_rts_px_words` and `rm_rts_px_term` as `rm_rts_finish` does. Its marker is struck off and
+  `cm_cap` is 27. The reduced-size kernels' pin on the upsample's term line (`termvis`) is replaced
+  by pins on the two calls (`wordscall`, `termcall`). The term's visibility is held in the header by
+  the stock-trace pin. `common/rm_rts_stages.h`'s comment names each function's real callers.
+  - Compiled code: `xcrun metal -S -emit-llvm` over the five shadow and render-stage units, the
+    reviewed head 14b69c29a against this change, every defined function's instructions compared
+    with value numbers dropped. Each unit defines the same functions with the same multisets,
+    `rm_rts_up` 1842 among them. The order differs in `rm_rts_up`: the words are built before the
+    term's loop.
+  - Pins: the 22 scenarios recorded again with this change's binary (`PINS_SEED=12345`, 640x480,
+    every 30th frame of `demo1.dm2`, the fourteen copies put back for the run and removed after),
+    compared byte for byte with the first round's records of main 44e843701: 22 scenarios, 506
+    frames, 0 differing, 0 missing, and 0 differing in each scenario. `rt-shadows-half` and the four
+    copies at shadow scale 1/2 run `rm_rts_up`. Each `r_rt_stage 1` copy's `engine.log` again holds
+    the back end's render-stage line.
+- Gate: `BENCH_LOCK=0 scripts/test.sh` passed on 8e90197ed (605 unit tests, 0 failed), with no
+  `release/` build left in the worktree. `tests/check-ref-metal.sh` reads "3 stock-trace pins with 6
+  mutants refused", "shadows at their scale 21 kernel pins with 24 kernel mutants compiled and
+  refused" (20 and 23 before: `termvis` became `wordscall` and `termcall`), and "20 shader files and
+  26 headers with no copy marker outside the 27 known and 5 mutants refused, 14 host/shader pins with
+  14 mutants refused".
