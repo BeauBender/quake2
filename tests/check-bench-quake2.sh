@@ -388,7 +388,7 @@ mkdir -p "$B/release/baseq2"
 cat > "$B/release/quake2" << 'EOF'
 #!/bin/sh
 trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
-[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
+[ -z "${FAKE_DELAY:-}" ] || { : > "${FAKE_READY:?}"; sleep "$FAKE_DELAY"; }
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
@@ -430,10 +430,27 @@ else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
 # the TERM trap is the stand-in's first command: an engine slow to start
-# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221)
-run_fake "${T:?}/run.case" FAKE_DELAY=2 > /dev/null 2>&1 || true
-grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
-! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
+# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221).
+# The adapter sends the TERM seconds= after it starts the engine and cannot
+# know the engine is up; the stand-in says it is, with the file FAKE_READY it
+# writes after its trap (FIX242). A try whose TERM came before that file
+# (a loaded host took over seconds= to start the shell) proves nothing about
+# the trap and is tried again, up to 5 times; a try that has the file must
+# have torn down.
+_dl_ok=
+for _dl_try in 1 2 3 4 5; do
+	rm -f "${T:?}/standin.ready"
+	run_fake "${T:?}/run.case" FAKE_DELAY=2 FAKE_READY="${T:?}/standin.ready" > /dev/null 2>&1 || true
+	[ -e "${T:?}/standin.ready" ] || continue
+	_dl_ok=1
+	break
+done
+if [ -z "$_dl_ok" ]; then
+	bad "a stand-in with a TERM after its start was not seen in 5 tries: the TERM always came before the stand-in's trap"
+else
+	grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
+	! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
+fi
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_NORT=1 && bad "a run whose engine reports no ray tracing was accepted"
