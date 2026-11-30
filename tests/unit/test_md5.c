@@ -1267,3 +1267,315 @@ TEST(md5_frame_caps_by_kind)
 		free(bad);
 	}
 }
+
+/* ---- a bounded mutation run (TASK274) ---- */
+
+/* xorshift32: the same sequence on every libc, unlike rand(). */
+static unsigned t_fz_state;
+
+static unsigned
+t_fz_next(void)
+{
+	unsigned x = t_fz_state;
+
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	t_fz_state = x;
+	return x;
+}
+
+static unsigned
+t_fz_below(unsigned n)
+{
+	return t_fz_next() % n;
+}
+
+static const char *const t_fz_tokens[] = {
+	"0", "-1", "1", "2147483647", "-2147483648", "4294967295", "4294967296",
+	"99999999999999999999", "1e39", "-1e39", "1e-39", "nan", "inf", "-inf",
+	"0x7fffffff", "//", "/*", "*/", "\"", "\"\"", "{", "}", "(", ")", "\n",
+	"\r\n", "\t", " ", "1024", "128", "129", "16384", "8193", "65536.5",
+	"-0", ".", "-", "+", "e", "\\"
+};
+#define T_FZ_NTOKENS ((unsigned)(sizeof(t_fz_tokens) / sizeof(t_fz_tokens[0])))
+
+/* One mutation of text (len bytes) on the heap, its length in *outlen.
+ * The result is an exact-length allocation with no NUL after it. */
+static char *
+t_fz_mutate(const char *text, size_t len, int count, size_t *outlen)
+{
+	size_t cap = len * 4 + 4096, n = len;
+	char *w = malloc(cap);
+	char *out;
+	int k;
+
+	T_REQUIRE(w != NULL);
+	memcpy(w, text, len);
+	for (k = 0; k < count; k++)
+	{
+		unsigned kind = t_fz_below(5);
+
+		if (n == 0)
+		{
+			kind = 1;
+		}
+		if (kind == 0) /* flip a byte */
+		{
+			w[t_fz_below((unsigned)n)] ^= (char)(1u << t_fz_below(8));
+		}
+		else if (kind == 1) /* insert a token */
+		{
+			const char *tok = t_fz_tokens[t_fz_below(T_FZ_NTOKENS)];
+			size_t tl = strlen(tok), at = n ? t_fz_below((unsigned)n + 1) : 0;
+
+			if (n + tl < cap)
+			{
+				memmove(w + at + tl, w + at, n - at);
+				memcpy(w + at, tok, tl);
+				n += tl;
+			}
+		}
+		else if (kind == 2) /* delete a span */
+		{
+			size_t at = t_fz_below((unsigned)n);
+			size_t dl = 1 + t_fz_below(16);
+
+			if (at + dl > n)
+			{
+				dl = n - at;
+			}
+			memmove(w + at, w + at + dl, n - at - dl);
+			n -= dl;
+		}
+		else if (kind == 3) /* truncate */
+		{
+			if (t_fz_below(4) == 0)
+			{
+				n = t_fz_below((unsigned)n + 1);
+			}
+		}
+		else /* duplicate a span */
+		{
+			size_t at = t_fz_below((unsigned)n);
+			size_t dl = 1 + t_fz_below(64);
+			size_t to = t_fz_below((unsigned)n + 1);
+
+			if (at + dl > n)
+			{
+				dl = n - at;
+			}
+			if (n + dl < cap)
+			{
+				char *tmp = malloc(dl);
+
+				T_REQUIRE(tmp != NULL);
+				memcpy(tmp, w + at, dl);
+				memmove(w + to + dl, w + to, n - to);
+				memcpy(w + to, tmp, dl);
+				free(tmp);
+				n += dl;
+			}
+		}
+	}
+	out = malloc(n ? n : 1);
+	T_REQUIRE(out != NULL);
+	memcpy(out, w, n);
+	free(w);
+	*outlen = n;
+	return out;
+}
+
+static int
+t_fz_finite_pose(const md5_pose_t *p)
+{
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (!isfinite(p->pos[i]))
+		{
+			return 0;
+		}
+	}
+	for (i = 0; i < 4; i++)
+	{
+		if (!isfinite(p->orient[i]))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int
+t_fz_skin_finite(const md5_model_t *m, const md5_pose_t *joints, int nj)
+{
+	int mi;
+
+	for (mi = 0; mi < m->num_meshes; mi++)
+	{
+		int nv = m->meshes[mi].num_verts, i;
+		float *pos = malloc((size_t)nv * 3 * sizeof(float));
+		float *nrm = malloc((size_t)nv * 3 * sizeof(float));
+		md5_error_t err;
+		int ok = 1;
+
+		T_REQUIRE(pos != NULL && nrm != NULL);
+		if (MD5_SkinMesh(m, mi, joints, nj, pos, nrm, nv, &err) != MD5_OK)
+		{
+			ok = 0;
+		}
+		for (i = 0; ok && i < nv * 3; i++)
+		{
+			if (!isfinite(pos[i]) || !isfinite(nrm[i]))
+			{
+				ok = 0;
+			}
+		}
+		free(pos);
+		free(nrm);
+		if (!ok)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired;
+
+/* Parses one buffer and checks the refusal or the accepted model. */
+static int
+t_fz_check_mesh(const char *buf, size_t len, md5_model_t *m)
+{
+	md5_error_t err;
+	md5_status_t st;
+	md5_pose_t bind[MD5_MAX_JOINTS];
+	int i;
+
+	memset(m, 0x5a, sizeof(*m));
+	memset(&err, 0x5a, sizeof(err));
+	st = MD5_ParseMesh(buf, len, m, &err);
+	if (st != MD5_OK)
+	{
+		T_CHECK(t_all_zero(m, sizeof(*m)));
+		T_CHECK(memchr(err.reason, '\0', sizeof(err.reason)) != NULL);
+		return 0;
+	}
+	t_fz_accepted_meshes++;
+	T_REQUIRE(MD5_BindPose(m, bind, MD5_MAX_JOINTS, &err) == MD5_OK);
+	for (i = 0; i < m->num_joints; i++)
+	{
+		T_CHECK(t_fz_finite_pose(&m->joints[i].bind));
+		T_CHECK(t_fz_finite_pose(&bind[i]));
+	}
+	T_CHECK(t_fz_skin_finite(m, bind, m->num_joints));
+	return 1;
+}
+
+static int
+t_fz_check_anim(const char *buf, size_t len, md5_anim_t *a)
+{
+	md5_error_t err;
+	md5_status_t st;
+
+	memset(a, 0x5a, sizeof(*a));
+	memset(&err, 0x5a, sizeof(err));
+	st = MD5_ParseAnim(buf, len, a, &err);
+	if (st != MD5_OK)
+	{
+		T_CHECK(t_all_zero(a, sizeof(*a)));
+		T_CHECK(memchr(err.reason, '\0', sizeof(err.reason)) != NULL);
+		return 0;
+	}
+	t_fz_accepted_anims++;
+	return 1;
+}
+
+/* Every frame of a matched pair, skinned: all values finite. */
+static void
+t_fz_check_pair(const md5_model_t *m, const md5_anim_t *a)
+{
+	md5_pose_t joints[MD5_MAX_JOINTS];
+	md5_error_t err;
+	int f, i;
+
+	if (MD5_CheckPair(m, a, &err) != MD5_OK)
+	{
+		return;
+	}
+	t_fz_paired++;
+	for (f = 0; f < a->num_frames; f++)
+	{
+		T_REQUIRE(MD5_FrameJoints(a, f, joints, MD5_MAX_JOINTS, &err) == MD5_OK);
+		for (i = 0; i < a->num_joints; i++)
+		{
+			T_CHECK(t_fz_finite_pose(&joints[i]));
+		}
+		T_CHECK(t_fz_skin_finite(m, joints, a->num_joints));
+	}
+}
+
+/* 100,000 mutants of each of the four texts, one to six edits each, from a
+ * fixed seed. A mutant mesh is paired with the plain animation of its
+ * family, a mutant animation with the plain mesh, and the two mutants
+ * with each other. */
+#define T_FZ_ITERS 100000
+
+TEST(md5_mutations)
+{
+	static const char *const mesh_src[2] = { t_mesh_text, t_gen_mesh_text };
+	static const char *const anim_src[2] = { t_anim_text, t_gen_anim_text };
+	int fam, it;
+
+	t_fz_state = 0x2f6e2b1u;
+	for (fam = 0; fam < 2; fam++)
+	{
+		size_t pml = strlen(mesh_src[fam]), pal = strlen(anim_src[fam]);
+
+		for (it = 0; it < T_FZ_ITERS; it++)
+		{
+			size_t ml, al;
+			char *mb = t_fz_mutate(mesh_src[fam], pml,
+					1 + (int)t_fz_below(6), &ml);
+			char *ab = t_fz_mutate(anim_src[fam], pal,
+					1 + (int)t_fz_below(6), &al);
+			md5_model_t m, m0;
+			md5_anim_t a, a0;
+			int mok = t_fz_check_mesh(mb, ml, &m);
+			int aok = t_fz_check_anim(ab, al, &a);
+
+			if (mok && aok)
+			{
+				t_fz_check_pair(&m, &a);
+			}
+			if (mok && t_fz_check_anim(anim_src[fam], pal, &a0))
+			{
+				t_fz_check_pair(&m, &a0);
+				MD5_FreeAnim(&a0);
+			}
+			if (aok && t_fz_check_mesh(mesh_src[fam], pml, &m0))
+			{
+				t_fz_check_pair(&m0, &a);
+				MD5_FreeModel(&m0);
+			}
+			if (mok)
+			{
+				MD5_FreeModel(&m);
+			}
+			if (aok)
+			{
+				MD5_FreeAnim(&a);
+			}
+			free(mb);
+			free(ab);
+		}
+	}
+	/* The run must reach the accepting paths, or it checks nothing. */
+	T_CHECK(t_fz_accepted_meshes > 0);
+	T_CHECK(t_fz_accepted_anims > 0);
+	T_CHECK(t_fz_paired > 0);
+	printf("md5_mutations: %d meshes and %d anims parsed, %d pairs checked\n",
+			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired);
+}
