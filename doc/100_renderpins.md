@@ -128,6 +128,8 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: the Ray traced presentation traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with `r_metalfx 0`: the Ray traced presentation's own scaler, the overlay reading `r_metalfx` as 2, traced at half the view's size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK190) |
 | `models` | the world plus entities: models, sprites, beams, the view weapon |
+| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames; recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the MD5 models in the G-buffer, lit by the Ray traced presentation's traced light; the ray-traced scene still holds the MD2 shapes (TASK270 slice 1); recorded with `PINS_SEED` |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
