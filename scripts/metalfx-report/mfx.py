@@ -231,6 +231,16 @@ def default_cvars(base_cv, noset, options, scenarios, archived):
                 and CVAR_RE.match(c) and VALUE_RE.match(base_cv[c]))
 
 
+def highest_family(text):
+    """The highest appleN the probe's `Metal supportsFamily` line names, else "unknown" (FIX251).
+
+    The line is read by the numbers in it, not by its last token: a shuffled line and a line the engine
+    cut short (its last name "apple1" of "apple10") still record the highest family that is whole."""
+    fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)
+    nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))] if fm else []
+    return "apple%d" % max(nums) if nums else "unknown"
+
+
 def parse_noset(text):
     """The names of the cvars the engine's cvarlist marks as not settable."""
     return set(m.group(1) for m in (NOSET_RE.match(l.rstrip("\r")) for l in text.splitlines()) if m)
@@ -1275,10 +1285,9 @@ def _run(a, ctx, rdir, work, host, date, errors):
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
     dm = re.search(r"Metal device: (.+)", text)
-    fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)
     device = dm.group(1).strip() if dm else "unknown"
     # the line lists every family the device supports, lowest first: the report records the highest (FIX237)
-    family = fm.group(1).split()[-1] if fm and fm.group(1).split() else "unknown"
+    family = highest_family(text)
     load_start, uptime_start = load1()
 
     ctx.defaults = default_cvars(base_cv, parse_noset(text), load_options(os.path.join(HERE, "options.tsv")), scen, parse_archived(text))

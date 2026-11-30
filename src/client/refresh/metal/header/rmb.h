@@ -128,6 +128,15 @@ int rm_caps_floor_ok(unsigned families);
 int rm_caps_family_list(unsigned families, char *buf, size_t len);
 
 /*
+ * The list as the start-up report prints it (FIX251): the same names, and
+ * when the list was cut short (a buffer too small for the families up to
+ * RMB_FAMILY_LAST) its last three characters are "..." so that no line
+ * passes a cut name for a whole one. Returns what rm_caps_family_list
+ * returns; the caller says so when it is 0.
+ */
+int rm_caps_family_report(unsigned families, char *buf, size_t len);
+
+/*
  * BGRA rows top down (Metal's texture origin), src_stride bytes apart,
  * to tightly packed RGB rows top down: what gl1's R_ScreenShot hands to
  * ri.Vid_WriteScreenshot after its row swap.

@@ -83,6 +83,19 @@ rm_append(char *buf, size_t len, size_t *used, const char *fmt, ...)
 }
 
 int
+rm_caps_family_report(unsigned families, char *buf, size_t len)
+{
+	int ok = rm_caps_family_list(families, buf, len);
+
+	if (!ok && (len >= 4))
+	{
+		memcpy(buf + len - 4, "...", 4);
+	}
+
+	return ok;
+}
+
+int
 rm_caps_family_list(unsigned families, char *buf, size_t len)
 {
 	size_t used = 0;
