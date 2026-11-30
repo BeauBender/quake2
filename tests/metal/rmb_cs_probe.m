@@ -871,9 +871,59 @@ run(const char *name, CGColorSpaceRef initial, int counted)
 	CGColorSpaceRelease(at_attach);
 }
 
+/*
+ * FIX244 (docs/runbook/FIX244.md): the probe ends with none of its Metal work still running. A
+ * return from main runs exit(), whose finalizers destroy the static C++ objects of every loaded
+ * image while the threads of libdispatch's pool go on; a std::mutex destroyed there and then
+ * locked by one of them is the "mutex lock failed: Invalid argument" abort after the summary.
+ * Before this card two things were still running at the return:
+ *  - the release of the command queue (rmb_queue = nil): -[AGXG18GFamilyCommandQueue dealloc]
+ *    went to IOGPU's ioGPUCommandQueueFinalize, which hands the queue's notification queue to
+ *    com.Metal.NotificationQueueCleaupQueue (dispatch_async) and returns, and -[_MTLCommandQueue
+ *    dealloc] disposed of its com.Metal.CommandQueueDispatch and CompletionQueueDispatch queues;
+ *  - the completion of the last command buffer on com.Metal.CompletionQueueDispatch (its
+ *    handlers, then the release of what it held), which waitUntilCompleted does not wait for.
+ * So the cases' autoreleased objects (the layers) are freed first, by main's inner pool; then a
+ * last, empty command buffer is committed and its completed handler waited for: the queue's
+ * completion queue is serial, so the handlers and releases of every earlier command buffer are
+ * done. The last buffer, the queue and the device are kept to the exit, never released: the
+ * process's end frees them, and a release would start the teardown above with nothing to wait
+ * for it. 1 when the handler ran within the bound.
+ */
+static id<MTLCommandBuffer> probe_last;
+
+static int
+probe_quiesce(void)
+{
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+
+	probe_cmd = nil;   /* never committed: fx_commit takes each one it runs */
+
+	@autoreleasepool
+	{
+		probe_last = [rmb_queue commandBuffer];
+
+		if (!probe_last || !done)
+		{
+			return 0;
+		}
+
+		[probe_last addCompletedHandler:^(id<MTLCommandBuffer> b) {
+			(void)b;
+			dispatch_semaphore_signal(done);
+		}];
+		[probe_last commit];
+		[probe_last waitUntilCompleted];
+	}
+
+	return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * (int64_t)NSEC_PER_SEC)) == 0;
+}
+
 int
 main(int argc, char **argv)
 {
+	int measure, quiet;
+
 	@autoreleasepool
 	{
 		CGColorSpaceRef p3, own;
@@ -887,28 +937,41 @@ main(int argc, char **argv)
 			return 0;
 		}
 		rmb_queue = [rmb_device newCommandQueue];
+		measure = (argc > 1) && !strcmp(argv[1], "--measure");
 
-		if ((argc > 1) && !strcmp(argv[1], "--measure"))
+		@autoreleasepool   /* FIX244: the layers [CAMetalLayer layer] made are freed here, before probe_quiesce */
 		{
-			fx_measure();
-			printf("rmb_cs_probe: measure: %d checks, %d failed\n", checks, failures);
-			return failures != 0;
+			if (measure)
+			{
+				fx_measure();
+			}
+			else
+			{
+				run("layer with its default colour space", NULL, 0);
+
+				p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
+				run("layer tagged Display P3", p3, 0);
+				CGColorSpaceRelease(p3);
+
+				own = CGColorSpaceCreateCalibratedRGB(white, NULL, gamma, matrix);
+				CHECK(own != NULL);
+				run("layer tagged with a colour space of the probe's own, retain counts checked", own, 1);
+				CGColorSpaceRelease(own);
+			}
 		}
 
-		run("layer with its default colour space", NULL, 0);
+		quiet = probe_quiesce();
+	}
 
-		p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-		run("layer tagged Display P3", p3, 0);
-		CGColorSpaceRelease(p3);
+	if (!quiet)
+	{
+		fprintf(stderr, "rmb_cs_probe: the last command buffer's completed handler did not run within 10 s\n");
+	}
 
-		own = CGColorSpaceCreateCalibratedRGB(white, NULL, gamma, matrix);
-		CHECK(own != NULL);
-		run("layer tagged with a colour space of the probe's own, retain counts checked", own, 1);
-		CGColorSpaceRelease(own);
-
-		probe_cmd = nil;
-		rmb_queue = nil;
-		rmb_device = nil;
+	if (measure)
+	{
+		printf("rmb_cs_probe: measure: %d checks, %d failed\n", checks, failures);
+		return (failures != 0) || !quiet;
 	}
 
 	if (failures)
@@ -918,5 +981,5 @@ main(int argc, char **argv)
 	}
 
 	printf("rmb_cs_probe: %d checks, 0 failed\n", checks);
-	return 0;
+	return quiet ? 0 : 1;
 }
