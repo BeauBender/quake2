@@ -287,9 +287,12 @@ mutant reap-early leader-first "the leader was reaped while a member of its grou
 	's/if (sv_exited && live == 0)$/if (sv_exited)/'
 mutant no-forward-term signal-term "TERM to the supervisor was not forwarded" \
 	's/^static const int sv_watch\[\] = { SIGINT, SIGTERM, SIGHUP };$/static const int sv_watch[] = { SIGINT, SIGHUP };/'
-# FIX240: the held case refuses it too, with the events read to their end
-mutant no-forward-term-late signal-term-late "TERM to the supervisor was not forwarded" \
-	's/^static const int sv_watch\[\] = { SIGINT, SIGTERM, SIGHUP };$/static const int sv_watch[] = { SIGINT, SIGHUP };/'
+# FIX240: the stop's TERM not sent to the group (a KILL in its place), so
+# the supervisor ends with its events all as they should be: the held case,
+# which reads them to their end first, refuses it by the leader's line. (A
+# supervisor that never ends, as no-forward-term, would hold it for ever.)
+mutant stop-kills signal-term-late "the leader said nothing (it exited), want sig=TERM" \
+	's/^	sv_group(sig, NULL);$/	sv_group(SIGKILL, NULL);/'
 mutant timeout-zero deadline "status 0, want 124" \
 	's/^\([[:space:]]*\)return 124;$/\1return 0;/'
 mutant no-wnowait leader-first "no reaped line: the leader was reaped before its group was empty" \
