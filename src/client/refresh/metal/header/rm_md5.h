@@ -1,0 +1,113 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * =======================================================================
+ *
+ * The pure part of ref_metal's MD5 models (TASK270, r_md5): the names of
+ * a model's MD5 files and skins, the decision to draw the MD5 or fall
+ * back to the MD2, the frame map, the nearest light normal and the frame
+ * lerp. It needs the C library and files/md5.h alone, so the unit suite
+ * links it as it ships (tests/unit/test_rm_md5.c). rm_md5.c is the part
+ * that loads and draws.
+ *
+ * =======================================================================
+ */
+
+#ifndef SRC_CLIENT_REFRESH_METAL_HEADER_RM_MD5_H_
+#define SRC_CLIENT_REFRESH_METAL_HEADER_RM_MD5_H_
+
+#include <stddef.h>
+
+#include "../../files/md5.h"
+
+/* Why a model draws its MD2 (RM_MD5_OK: it draws the MD5). */
+typedef enum
+{
+	RM_MD5_OK = 0,
+	RM_MD5_NAME,       /* the model's name is not <dir>/<base>.md2, or the MD5 names do not fit */
+	RM_MD5_NOMESH,     /* no md5mesh file */
+	RM_MD5_NOANIM,     /* no md5anim file */
+	RM_MD5_PARSE,      /* the parser refused a file, or the two disagree (md5_error_t says why) */
+	RM_MD5_EMPTY,      /* no mesh */
+	RM_MD5_FRAMES,     /* fewer animation frames than the MD2 has */
+	RM_MD5_VERTS,      /* more vertices than one alias draw holds */
+	RM_MD5_TRIS,       /* more triangle indices than one alias draw holds */
+	RM_MD5_SKIN,       /* no image for the MD2's first skin in the md5 directory */
+	RM_MD5_NOMEM       /* an allocation failed */
+} rm_md5_why_t;
+
+/* A short text for each reason, never NULL. */
+const char *rm_md5_why_text(rm_md5_why_t why);
+
+/*
+ * The MD5 files of the MD2 model md2 ("<dir>/<base>.md2"): into mesh and
+ * anim (size bytes each), "<dir>/md5/<base>.md5mesh" and ".md5anim". 1
+ * when both fit; 0 (both empty) when md2 does not end in ".md2" (any
+ * case), has an empty base, or a name does not fit.
+ */
+int rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size);
+
+/*
+ * The MD5 skin of an MD2 skin: "<dir of md2>/md5/<base of skin><ext>",
+ * where the base is the skin name's last component ('/' or '\\') without
+ * its last extension. 1 when it fits; 0 (out empty) when the base is
+ * empty, starts with '.', or holds a byte outside A-Z a-z 0-9 _ - .,
+ * since the skin name comes from the model file.
+ */
+int rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *out, size_t size);
+
+/*
+ * Whether a parsed and paired model and animation can stand for an MD2
+ * of md2_frames frames in one alias draw of at most vcap vertices and
+ * icap indices (and 65535 vertices, the 16-bit index): RM_MD5_EMPTY,
+ * RM_MD5_FRAMES, RM_MD5_VERTS or RM_MD5_TRIS, in that order, else
+ * RM_MD5_OK with *nverts and *nindices the totals over the meshes.
+ */
+rm_md5_why_t rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, long vcap, long icap,
+		long *nverts, long *nindices);
+
+/*
+ * The MD5 animation frame that stands for MD2 frame frame: the same
+ * number, while it is below md5_frames; -1 otherwise. (The frame-name
+ * remap of the models whose frames moved is TASK270's slice 2.)
+ */
+int rm_md5_frame(int frame, int md5_frames);
+
+/*
+ * The model's triangles as one index list: each mesh's after the
+ * vertices of the meshes before it, in the parser's order (the MD2's
+ * winding: docs/runbook/TASK270.md), and each vertex's texture
+ * coordinate. The index count, or -1 when icap or vcap is too small or
+ * an index does not fit 16 bits.
+ */
+long rm_md5_indices(const md5_model_t *model, unsigned short *idx, long icap);
+long rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap);
+
+/* The light normal (anorms.h, 0 to 161) nearest to n, by the largest dot product; 0 for a zero or non-finite n. */
+int rm_md5_anorm(const float *n);
+
+/*
+ * The MD2 lerp of R_LerpVerts for skinned positions: out[i] = move +
+ * old[i] * backv + cur[i] * frontv (three floats a vertex in cur and old),
+ * move, frontv and backv from rm_alias_lerp_setup with a scale of 1 and a
+ * translate of 0; a shell is pushed out along the current frame's normal
+ * (curn) by RM_POWERSUIT_SCALE (4), as rm_alias_lerp does.
+ */
+void rm_md5_lerp(long n, const float *cur, const float *old, const float *curn, int shell, const float *move,
+		const float *frontv, const float *backv, float (*out)[4]);
+
+/* The G-buffer's light normal: n and on lerped by backlerp, unit length; n when the sum is near zero. */
+void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *out);
+
+#endif
