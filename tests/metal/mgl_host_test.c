@@ -41,6 +41,7 @@
 
 #include "../../src/client/refresh/gl1/metal/mgl_internal.h"
 #include "../../src/client/refresh/gl1/metal/mgl_hold.h"
+#include "../../src/client/refresh/metal/common/mtl_family.h"
 #include "../../src/client/refresh/gl1/metal/mgl_famlist.h"
 
 /* GL enums the shim's subset header leaves out, which it must refuse. */
@@ -2848,6 +2849,76 @@ test_famlist(void)
 	CHECK(!mgl_famlist_add(b.list, 0, &n, "apple1") && n == 0);
 }
 
+/*
+ * FIX258: a list the buffer cut short ends in "..." as ref_metal's does, and a
+ * list that fits is left as it is. The shim's buffer (64 bytes) holds every
+ * family of the range both renderers share, and the range is the shared header's.
+ */
+static void
+test_famlist_marker(void)
+{
+	struct { char list[64]; char guard[16]; } b;
+	size_t n = 0, i;
+	char name[16];
+	int fam, cut = 0;
+
+	/* the range is the shared header's, and the floor is below the last */
+	CHECK(MTL_FAMILY_FLOOR >= MTL_FAMILY_FIRST && MTL_FAMILY_FLOOR < MTL_FAMILY_LAST);
+	/* the shim's 64-byte list holds the whole range */
+	CHECK(sizeof(b.list) >= MGL_FAMLIST_BYTES(MTL_FAMILY_FLOOR, MTL_FAMILY_LAST));
+	/* and the bound is at least what the real names take */
+	{
+		size_t need = 1;
+
+		for (fam = MTL_FAMILY_FLOOR; fam <= MTL_FAMILY_LAST; fam++)
+		{
+			need += snprintf(name, sizeof(name), "apple%d", fam) + (fam > MTL_FAMILY_FLOOR);
+		}
+
+		CHECK(MGL_FAMLIST_BYTES(MTL_FAMILY_FLOOR, MTL_FAMILY_LAST) >= need);
+	}
+
+	/* the whole range: whole, no marker */
+	memset(&b, 'G', sizeof(b));
+	b.list[0] = '\0';
+	for (fam = MTL_FAMILY_FLOOR; fam <= MTL_FAMILY_LAST; fam++)
+	{
+		snprintf(name, sizeof(name), "apple%d", fam);
+		mgl_famlist_push(b.list, sizeof(b.list), &n, name, &cut);
+	}
+	CHECK(!cut && mgl_famlist_end(b.list, sizeof(b.list), n, cut) == 1);
+	CHECK(strstr(b.list, "...") == NULL);
+	CHECK(strncmp(b.list, "apple5 apple6", 13) == 0);
+
+	/* a table that grew past the buffer: cut, marked, terminated, whole names before it */
+	memset(&b, 'G', sizeof(b));
+	b.list[0] = '\0';
+	n = 0;
+	cut = 0;
+	for (i = 5; i < 60; i++)
+	{
+		snprintf(name, sizeof(name), "apple%zu", i);
+		mgl_famlist_push(b.list, sizeof(b.list), &n, name, &cut);
+	}
+	CHECK(cut == 1);
+	CHECK(mgl_famlist_end(b.list, sizeof(b.list), n, cut) == 0);
+	CHECK(strlen(b.list) < sizeof(b.list));
+	CHECK(strcmp(b.list + strlen(b.list) - 3, "...") == 0);
+	CHECK(strncmp(b.list, "apple5 apple6 apple7", 20) == 0);
+	for (i = 0; i < sizeof(b.guard); i++)
+	{
+		CHECK(b.guard[i] == 'G');
+	}
+
+	/* a buffer too small for the marker is left terminated and untouched past its end */
+	{
+		char tiny[3] = { 'x', 'y', '\0' };
+
+		CHECK(mgl_famlist_end(tiny, sizeof(tiny), 2, 1) == 0);
+		CHECK(tiny[0] == 'x' && tiny[1] == 'y' && tiny[2] == '\0');
+	}
+}
+
 int
 main(void)
 {
@@ -2865,6 +2936,7 @@ main(void)
 	test_ring();
 	test_present_holds();
 	test_famlist();
+	test_famlist_marker();
 
 	printf("mgl_host_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

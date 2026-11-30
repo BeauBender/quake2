@@ -73,6 +73,7 @@
 #include "mgl_internal.h"
 #include "mgl_hold.h"
 #include "mgl_famlist.h"
+#include "../../metal/common/mtl_family.h"
 #include "../../metal/common/mtl_rate.h"
 #include <time.h>
 
@@ -176,38 +177,42 @@ mgl_err(char *err, size_t errlen, const char *what, const char *detail)
 extern void R_Printf(int level, const char *msg, ...);
 
 /*
- * The startup capability report: the device, the Apple GPU families 5
- * to 11 and ray tracing, once per context, to the console. Report only:
- * nothing in the shim depends on it.
+ * The startup capability report: the device, the Apple GPU families
+ * MTL_FAMILY_FLOOR to MTL_FAMILY_LAST and ray tracing, once per context, to
+ * the console. Report only: nothing in the shim depends on it. The range is
+ * ref_metal's (common/mtl_family.h, FIX258), and a family is asked for by
+ * value, 1000 + n, so an SDK without the newest constants still builds.
  */
+_Static_assert(MTLGPUFamilyApple5 == 1000 + 5, "MTLGPUFamilyAppleN is 1000 + N");
+_Static_assert(MTL_FAMILY_LAST < 100, "a family name has at most two digits (MGL_FAMLIST_BYTES)");
+
 static void
 mgl_report_capabilities(id<MTLDevice> dev)
 {
-	static const struct
-	{
-		MTLGPUFamily family;
-		const char *name;
-	} families[] = {
-		{ MTLGPUFamilyApple5, "apple5" }, { MTLGPUFamilyApple6, "apple6" },
-		{ MTLGPUFamilyApple7, "apple7" }, { MTLGPUFamilyApple8, "apple8" },
-		{ MTLGPUFamilyApple9, "apple9" },
-		/* 1010 and 1011 by value: an SDK without Apple10 and Apple11 still builds */
-		{ (MTLGPUFamily)1010, "apple10" }, { (MTLGPUFamily)1011, "apple11" },
-	};
-	char list[64];   /* all seven names and their separating spaces are 50 characters */
-	size_t i, n = 0;
+	char list[64];
+	int fam, cut = 0;
+	size_t n = 0;
 	int rt_render = 0;
+
+	/* every name of the range, its spaces and the terminator fit (FIX258) */
+	_Static_assert(sizeof(list) >= MGL_FAMLIST_BYTES(MTL_FAMILY_FLOOR, MTL_FAMILY_LAST),
+			"the family list buffer holds every family from the floor to the last");
 
 	list[0] = '\0';
 
-	for (i = 0; i < sizeof(families) / sizeof(families[0]); i++)
+	for (fam = MTL_FAMILY_FLOOR; fam <= MTL_FAMILY_LAST; fam++)
 	{
-		if ([dev supportsFamily:families[i].family])
+		if ([dev supportsFamily:(MTLGPUFamily)(1000 + fam)])
 		{
-			/* a name that does not fit is dropped: n never passes the buffer (FIX251) */
-			mgl_famlist_add(list, sizeof(list), &n, families[i].name);
+			char name[16];
+
+			snprintf(name, sizeof(name), "apple%d", fam);
+			/* a name that does not fit marks the list cut: "..." below (FIX251, FIX258) */
+			mgl_famlist_push(list, sizeof(list), &n, name, &cut);
 		}
 	}
+
+	mgl_famlist_end(list, sizeof(list), n, cut);
 
 	if (@available(macOS 14.0, *))
 	{
@@ -215,7 +220,12 @@ mgl_report_capabilities(id<MTLDevice> dev)
 	}
 
 	R_Printf(0, "Metal device: %s\n", dev.name.UTF8String);
-	R_Printf(0, "Metal supportsFamily (apple5 to apple11): %s\n", n ? list : "none");
+	R_Printf(0, "Metal supportsFamily (apple%d to apple%d): %s\n", MTL_FAMILY_FLOOR, MTL_FAMILY_LAST,
+			(n || cut) ? list : "none");
+	if (cut)
+	{
+		R_Printf(0, "Metal: the GPU family list was cut short\n");
+	}
 	R_Printf(0, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			dev.supportsRaytracing ? "yes" : "no", rt_render ? "yes" : "no");
 }

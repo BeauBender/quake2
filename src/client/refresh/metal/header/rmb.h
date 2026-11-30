@@ -35,16 +35,17 @@
 
 #include <stddef.h>
 
+#include "../common/mtl_family.h"
 #include "../common/mtl_ring.h"
 
 /* ---- capabilities ----------------------------------------------------------- */
 
 /* The bit of Apple GPU family n (1 to 11) in rmb_caps_t.families. */
 #define RMB_FAMILY_BIT(n) (1u << ((n) - 1))
-#define RMB_FAMILY_FIRST 1
-#define RMB_FAMILY_LAST 11
+#define RMB_FAMILY_FIRST MTL_FAMILY_FIRST
+#define RMB_FAMILY_LAST MTL_FAMILY_LAST
 /* ref_metal refuses a device below this family (Init fails). */
-#define RMB_FAMILY_FLOOR 5
+#define RMB_FAMILY_FLOOR MTL_FAMILY_FLOOR
 
 typedef struct
 {
