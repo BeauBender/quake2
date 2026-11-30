@@ -13,8 +13,8 @@ alone, shared by every renderer, with no renderer or cvar change.
   the C library alone.
 - `Makefile`: `md5.o` in `ref_metal`'s objects (part 3 calls it) and in the
   unit suite's.
-- [`tests/unit/test_md5.c`](../../tests/unit/test_md5.c): 13 tests on
-  generated text.
+- [`tests/unit/test_md5.c`](../../tests/unit/test_md5.c): 16 tests on
+  generated text (13, and 3 from review round 1).
 
 Nothing calls the parser yet: a grep of `src` and `tests` for `MD5_Parse`,
 `MD5_FrameJoints`, `MD5_SkinMesh`, `MD5_CheckPair`, `MD5_BindPose` and
@@ -45,7 +45,12 @@ orientation handed on is a unit quaternion. A frame's joint is its parent's
 pose times its own: position `parent.pos + rotate(parent.orient, pos)`,
 orientation `parent.orient * orient` (Hamilton's product), normalized. A
 vertex is the biased sum of `joint.pos + rotate(joint.orient, weight.pos)`.
-A vertex normal is the normalized sum of its triangles' `(c - a) x (b - a)`.
+A vertex normal is the normalized sum of its triangles' `(c - a) x (b - a)`,
+its length taken in double, or (0, 0, 1) when that sum is zero or not
+finite. The negative w with Hamilton's product is equivalent to id Tech 4's
+positive w with a transposed matrix: `(x, y, z, -w)` is minus the conjugate
+of `(x, y, z, w)`, the same turn as the conjugate, whose matrix is the
+transpose.
 
 ## The format in the player's re-release copy
 
@@ -84,8 +89,8 @@ player's copy holds.
 | `numAnimatedComponents` | 282 | 6 x `numJoints`, at most `MD5_MAX_COMPONENTS` 768 |
 | a joint or shader name | 16 and 15 bytes | `MD5_MAX_NAME` 64 with the NUL |
 | a file | 1902880 bytes | `MD5_MAX_FILE` 16 MB |
-| a position, texture coordinate, bound or frame component | 214.324 | `MD5_MAX_COORD` 65536 |
-| a stored quaternion component | 1.0 | `MD5_MAX_QUAT` 1.01 (a rounding margin) |
+| a position, texture coordinate, bound or frame position component | 214.324 | `MD5_MAX_COORD` 65536 |
+| a stored quaternion component: joints, base frame, and the frame components the flags mark as one | 1.0 in joints and base frames; in frames, within the cap (none refused) | `MD5_MAX_QUAT` 1.01 (a rounding margin) |
 | a bias | 1.0 (smallest 0.000001) | `MD5_MAX_BIAS` 4 |
 
 ## The probe's results
@@ -150,3 +155,67 @@ by the address sanitizer in `MD5_Next` (`heap-buffer-overflow`).
 `make test`: 620 tests, 0 failed. `make ASAN=1 UBSAN=1 test`: 620 tests, 0
 failed. `make ref_metal` builds with `md5.o`. `scripts/coverage.sh` passes
 (`src/client/refresh/files` 75.00 %).
+
+## Review round 1
+
+The correctness pass found four wrong versions of `md5.c` that passed all
+13 tests: every fixture turned about z, so the quaternions commuted. Three
+tests were added, and three findings fixed.
+
+- `md5_turns_compose`: a root turned 90 degrees about z and a child 90
+  degrees about x, through a hierarchy with QY|QZ (flags 48) on the root
+  and QX alone (flags 8) on the arm; a second frame turns the root about
+  y. Skinned positions against hand-computed ones (a weight on the arm at
+  (0, 1, 0) skins to (0, 10, 1)), and every frame orientation of norm 1.
+- `md5_quat_w`: `( 0.6 0.6 0.6 )` also gives x, y and z of 1 / sqrt(3).
+- `md5_frame_orientations_unit`: a chain of 128 joints, each turned by
+  `( 0.3 0.4 0.5 )`; every orientation within 1e-6 of unit length (about
+  1e-7 with the normalization, 5.8e-6 without).
+- `md5_huge_normal_unit`: two chains of 64 joints at the coordinate cap,
+  three vertices of 16 weights with a bias of 4, and 2048 triangles on
+  them. The summed normal's squared length overflowed float, and the
+  normal came out (0, 0, 0). `MD5_SkinMesh` now takes the length in
+  double and gives (0, 0, 1) for a length of 0 or one not finite.
+- A frame component the flags mark as a quaternion part is held to
+  `MD5_MAX_QUAT`, as in the joints and the base frame; it was held to
+  `MD5_MAX_COORD`. `md5_bad_numbers` refuses a frame quaternion component
+  of 2.0 and accepts a frame position component of 2.0.
+- The comment on w in `md5.c` said w is derived "as Doom 3 derives it". It
+  now says what the code does (see The API).
+
+The four mutants, each made in a scratch copy and never committed, run
+with the branch's `test_md5.c` under a stand-in runner with ASAN and UBSAN:
+
+| Mutant | Result |
+|---|---|
+| the joint product reversed, `MD5_QuatMul(orient, p->orient, ...)` | `16 tests, 3 failures`: `frame 0 vertex 0: got (-1.000000 10.000000 0.000000), want (0.000000 10.000000 1.000000)` |
+| xyz not rescaled when w is 0, `float s = 1.0f;` | `16 tests, 1 failures`: `orientation 1: got (0.600000 0.600000 0.600000), want (0.577350 0.577350 0.577350)` |
+| `MD5_QuatNormalize` a no-op, `if (len < 0)` | `16 tests, 1 failures`: `an orientation 5.84123e-06 off unit length` |
+| QX read into y and QY into x | `16 tests, 7 failures`: `frame 0 vertex 0: got (-1.000000 10.000000 0.000000), want (0.000000 10.000000 1.000000)` |
+| the branch's head | `16 tests, 0 failures` |
+
+Red before each fix, green after:
+
+- the normal: `normal 0: got (-0.000000 0.000000 0.000000), want
+  (-0.707107 0.000000 0.707107)`, for each of the three vertices;
+- the frame quaternion cap: `anim '5 -0.70710678 20 0' -> '5 2.0 20 0': got
+  0 "", want 4 "range"`.
+
+`make test`: 623 tests, 0 failed. `make ASAN=1 UBSAN=1 test`: 623 tests, 0
+failed. The local probe on the player's copy, rebuilt against this `md5.c`
+with ASAN and UBSAN, gives the same totals as before: 199 meshes and 199
+animations, 0 refused, 0 pairs mismatched, 0 non-finite skinned values,
+21834866 skinned vertices inside the bounds and 258779 outside.
+
+Left for part 3, as the reviews say:
+
+- `MD5_FrameJoints` returns poses already in model space, so a frame
+  blended between two frames is the caller's job: blend in model space,
+  positions linearly and orientations by nlerp, flipping one quaternion's
+  sign when their dot product is negative. A `MD5_FrameJointsLerp` can be
+  added later without breaking the API.
+- A shader name may hold any byte but a control byte, a quote or a
+  newline, so `..`, `/`, `\` and `:` pass the parser. Part 3 opens a
+  shader only through `FS_FOpenFile`, which refuses a `..` component, and
+  never through `Q_fopen` or a path join of its own. It prints a refusal's
+  reason with `"%s"`, since the reason echoes up to 24 bytes of the file.
