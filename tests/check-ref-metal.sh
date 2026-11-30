@@ -209,6 +209,54 @@ rm_dir=src/client/refresh/metal
 flags="-std=gnu99 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv"
 san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
+# (b) whether the build can run, decided before any pin (FIX241): the guard of
+# CHECK_REF_METAL_REQUIRE is reached here, and tests/check-require-guards.sh, which runs the
+# check with the platform faked, sets CHECK_REF_METAL_GUARD_PROBE=1 to stop right after it
+# (status 1 when the guard or a probe failed, else 0) instead of running the pins and the build.
+# The variable is honoured only when the build is skipped anyway, and says so; on a host that can
+# build it changes nothing, so an inherited one cannot turn the check into a silent pass.
+skip=""
+if [ "$(uname -s)" != Darwin ]; then
+	skip="not macOS"
+elif ! command -v xcrun >/dev/null 2>&1 || ! xcrun -f metal >/dev/null 2>&1; then
+	skip="no Metal compiler (xcrun -f metal)"
+elif ! command -v make >/dev/null 2>&1; then
+	skip="no make"
+else
+	printf 'include Makefile\nrm-print-sdlcflags:\n\t@echo $(SDLCFLAGS)\n' > "${tmp:?}/print.mk"
+	printf '#include <SDL3/SDL.h>\nint main(void){return 0;}\n' > "${tmp:?}/sdl.c"
+	if [ ! -f third_party/SDL3/include/SDL3/SDL.h ]; then
+		skip="the vendored SDL 3 headers are missing (third_party/SDL3/include/SDL3/SDL.h)"
+	else
+		# the headers are part of the tree: a probe that fails or prints nothing is a
+		# broken Makefile, not a reason to skip. The make flags are cleared, as for the builds.
+		rc=0
+		sdlcflags=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -s -f "${tmp:?}/print.mk" rm-print-sdlcflags 2> "${tmp:?}/probe.err") || rc=$?
+		if [ "$rc" != 0 ]; then
+			tail -n 5 "${tmp:?}/probe.err"
+			bad "the Makefile cannot be evaluated (make status $rc printing SDLCFLAGS)"
+			skip="the SDLCFLAGS probe failed"
+		elif [ -z "$sdlcflags" ]; then
+			bad "the Makefile gives an empty SDLCFLAGS although the vendored SDL 3 headers exist"
+			skip="the SDLCFLAGS probe failed"
+		# shellcheck disable=SC2086 # SDLCFLAGS is a word list
+		elif ! $cc $sdlcflags -fsyntax-only "${tmp:?}/sdl.c" > "${tmp:?}/probe.err" 2>&1; then
+			tail -n 5 "${tmp:?}/probe.err"
+			bad "SDLCFLAGS ($sdlcflags) cannot compile <SDL3/SDL.h> although the vendored headers exist"
+			skip="the SDLCFLAGS probe failed"
+		fi
+	fi
+fi
+if [ -n "$skip" ]; then
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the build cannot run: $skip"
+	echo "check-ref-metal: build skipped: $skip"
+	build="build skipped"
+fi
+if [ -n "$skip" ] && [ "${CHECK_REF_METAL_GUARD_PROBE:-0}" = 1 ]; then
+	echo "check-ref-metal: guard probe only, pins not run"
+	exit "$fail"
+fi
+
 # (a) the host test, with sanitizers when this compiler can build and run with them
 printf 'int main(void){return 0;}\n' > "${tmp:?}/probe.c"
 if $cc $san -o "${tmp:?}/probe" "${tmp:?}/probe.c" >/dev/null 2>&1 && "${tmp:?}/probe" >/dev/null 2>&1; then
@@ -3121,44 +3169,8 @@ else
 fi
 seg 18 "; blend factors once, $blend_mutants mutants refused"
 
-# (b) the build, where it can be built
-skip=""
-if [ "$(uname -s)" != Darwin ]; then
-	skip="not macOS"
-elif ! command -v xcrun >/dev/null 2>&1 || ! xcrun -f metal >/dev/null 2>&1; then
-	skip="no Metal compiler (xcrun -f metal)"
-elif ! command -v make >/dev/null 2>&1; then
-	skip="no make"
-else
-	printf 'include Makefile\nrm-print-sdlcflags:\n\t@echo $(SDLCFLAGS)\n' > "${tmp:?}/print.mk"
-	printf '#include <SDL3/SDL.h>\nint main(void){return 0;}\n' > "${tmp:?}/sdl.c"
-	if [ ! -f third_party/SDL3/include/SDL3/SDL.h ]; then
-		skip="the vendored SDL 3 headers are missing (third_party/SDL3/include/SDL3/SDL.h)"
-	else
-		# the headers are part of the tree: a probe that fails or prints nothing is a
-		# broken Makefile, not a reason to skip. The make flags are cleared, as for the builds.
-		rc=0
-		sdlcflags=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -s -f "${tmp:?}/print.mk" rm-print-sdlcflags 2> "${tmp:?}/probe.err") || rc=$?
-		if [ "$rc" != 0 ]; then
-			tail -n 5 "${tmp:?}/probe.err"
-			bad "the Makefile cannot be evaluated (make status $rc printing SDLCFLAGS)"
-			skip="the SDLCFLAGS probe failed"
-		elif [ -z "$sdlcflags" ]; then
-			bad "the Makefile gives an empty SDLCFLAGS although the vendored SDL 3 headers exist"
-			skip="the SDLCFLAGS probe failed"
-		# shellcheck disable=SC2086 # SDLCFLAGS is a word list
-		elif ! $cc $sdlcflags -fsyntax-only "${tmp:?}/sdl.c" > "${tmp:?}/probe.err" 2>&1; then
-			tail -n 5 "${tmp:?}/probe.err"
-			bad "SDLCFLAGS ($sdlcflags) cannot compile <SDL3/SDL.h> although the vendored headers exist"
-			skip="the SDLCFLAGS probe failed"
-		fi
-	fi
-fi
-
 if [ -n "$skip" ]; then
-	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the build cannot run: $skip"
-	echo "check-ref-metal: build skipped: $skip"
-	build="build skipped"
+	: # the guard and the skip line are above (FIX241)
 else
 	mkdir "${tmp:?}/tree"
 	cp -R Makefile src "${tmp:?}/tree/"
