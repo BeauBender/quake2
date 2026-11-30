@@ -1,0 +1,215 @@
+# `r_md5 1` draws the re-release's MD5 models in ref_metal (TASK270, slice 1)
+
+Card: TASK270 (#944), part 3 of 3 of the MD5 models (P3 of
+[`docs/plans/high-resolution.md`](../plans/high-resolution.md)). Part 1 is the
+parser ([TASK268](TASK268.md)), part 2 the import command
+([TASK269](TASK269.md)). This slice is the raster path behind `r_md5`; the
+ray-traced scene still sees the MD2 (below), and the frame remap is left for
+slice 2.
+
+## Change
+
+- `r_md5` (archived, default `0`, read when a model loads, so a change applies
+  after `vid_restart`): registered in `rm_main.c`, documented in
+  [`doc/040_cvarlist.md`](../../doc/040_cvarlist.md).
+- [`src/client/refresh/metal/rm_md5pure.c`](../../src/client/refresh/metal/rm_md5pure.c)
+  and [`header/rm_md5.h`](../../src/client/refresh/metal/header/rm_md5.h): the
+  pure part, the C library and `md5.h` alone, linked by the unit suite as it
+  ships: the file names, the skin names, the decision to draw the MD5 or the
+  MD2 and its reason, the frame map, the index and texture coordinate lists,
+  the nearest light normal and the lerp.
+- [`src/client/refresh/metal/rm_md5.c`](../../src/client/refresh/metal/rm_md5.c)
+  and [`header/rm_md5draw.h`](../../src/client/refresh/metal/header/rm_md5draw.h):
+  the load, the free, the skins' registration, and the draw's vertices.
+- `rm_model.c`: `Mod_ForName` calls `RM_MD5_Load` after an MD2 loaded and its
+  skins were found; `Mod_Free` frees the MD5; `RI_RegisterModel` registers
+  its skins again. `model_t` (`header/model.h`, internal to ref_metal, not a
+  module API) gains `struct rm_md5_s *md5`.
+- `rm_mesh.c`: `R_DrawAliasModel` takes its vertices and indices from
+  `RM_MD5_Emit` when the model has an MD5 and the entity has no custom skin,
+  and `R_MD5Motion` gives the G-buffer the MD5's previous-frame positions and
+  normals. With `mod->md5` NULL, which `r_md5 0` always leaves, every line of
+  the MD2 path runs as before.
+- `Makefile`: `rm_md5.o` and `rm_md5pure.o` in ref_metal's objects (the
+  static and iOS builds take the same list), `rm_md5pure.o` in the unit
+  suite's.
+- Scenarios `models-md5` and `rtprimary-models-md5` (`models` and
+  `rtprimary-models` with `r_md5 1`), with their rows in
+  [`doc/100_renderpins.md`](../../doc/100_renderpins.md) and the scenarios'
+  README.
+
+## The design
+
+**Loading** (`RM_MD5_Load`, under `r_md5 1`): for `<dir>/<base>.md2` it reads
+`<dir>/md5/<base>.md5mesh` and `.md5anim` with `ri.FS_LoadFile` (the size is
+asked first, and a file over `MD5_MAX_FILE` is not read), parses them with
+`MD5_ParseMesh` and `MD5_ParseAnim`, and pairs them with `MD5_CheckPair`.
+`rm_md5_accept` then refuses, in this order, a model with no mesh, an
+animation with fewer frames than the MD2, more vertices than one alias draw
+holds (`RM_ALIAS_MAX_VERTS`, 16384, and 65535 for the 16-bit index), or more
+indices (`RM_ALIAS_MAX_INDICES`, 49152). Each MD2 skin's name gives the MD5
+skin `<dir>/md5/<base of the skin name>.png` (then `.tga`), when the md5
+directory has it; the base is refused unless it is plain (`A-Z a-z 0-9 _ -
+.`, not dot-led), since it comes from the model file. Without an image for the
+first skin the model draws its MD2. The images load through `R_FindImage`,
+the normal loader. Every refusal frees what was taken and prints one line,
+`r_md5: <model>: drawn as MD2: <why>`, a parser refusal with its file, its
+reason (printed with `"%s"`) and its line; an accepted model prints
+`r_md5: <model>: drawn as MD5: <vertices>, <triangles>, <meshes>, <frames>
+(MD2 <frames>)`. The MD5 is held by the slot from its allocation on, so a
+drop in `R_FindImage` frees it with the slot (`Mod_Free`).
+
+**Frames**: MD5 frame N stands for MD2 frame N (`rm_md5_frame`). The entity's
+frames are bounded by the MD2's count first, as for an MD2, and the MD5 has at
+least that many.
+
+**Drawing** (`RM_MD5_Emit`): both frames are skinned on the CPU
+(`MD5_FrameJoints` and `MD5_SkinMesh`, every mesh one after another), and the
+positions are lerped as gl1's `R_LerpVerts` lerps an MD2's:
+`rm_alias_lerp_setup` with a scale of 1 and a translate of 0 gives `move`,
+`frontv` and `backv`, so the old frame is moved by the origin delta exactly as
+the MD2's is; a shell is pushed out 4 units along the current frame's
+normals. The colour is gl1's: `rm_alias_color` of `rm_shadedot(row, n)`,
+where n is the light normal (of `anorms.h`'s 162) nearest to the skinned
+normal, and the same shadelight, shells, minlight, gamma and alpha. The
+vertices and the meshes' triangles go to the same `rmb_draw_alias` with the
+same cull mode, depth range, blend, weapon projection and pass mode, and the
+shadow (`R_DrawAliasShadow`) projects these vertices. The skin is the MD5's
+image of the MD2's skin index (`rm_alias_skin`), the first MD5 skin when the
+md5 directory lacks that one; an entity with a custom skin (`e->skin`, a
+player's) draws the whole MD2. If an image did not load, or a frame cannot be
+skinned, that draw is the MD2's.
+
+**The G-buffer** (`R_MD5Motion`, `RM_MD5_Extra`): the matched entity's
+frames, bounded as `R_AliasMotion` bounds them, skinned and lerped with its
+own origin delta and angles, give the previous-frame positions (this frame's
+when there is no match); the normals are the two frames' skinned normals
+lerped by `backlerp` (`rm_md5_normal_lerp`, as `rm_gb_alias_normal` lerps the
+MD2's light normals), not the quantized ones.
+
+**Winding and texture coordinates**, measured by the local survey (below) on
+the 123 imported models that have a 1997 MD2: the MD2's triangles as
+`rm_alias_emit` emits them and the MD5's triangles in the parser's order have
+the same sign of volume at frame 0 in all 123 (both negative), so the MD5's
+indices are used as they are. The MD5's texture coordinates are used as they
+are: sampling each skin at a vertex and at the nearest MD2 vertex, the mean
+colour difference is lowest as is in 7 of 8 models checked (soldier 20.5
+against 25.3 with v flipped and 25.1 for a shuffled pairing; gunner 16.7, 31.3,
+31.7; infantry 18.1, 29.3, 30.2; v_machn 23.9, 33.3, 32.7; g_shotg 30.6, 32.8,
+37.1; armor jacket 13.9, 25.8, 22.4; barrels 12.6, 20.9, 14.9). The eighth, the
+large health box (a 12-triangle MD2), pairs too coarsely to say (55.9, 43.5,
+56.5). The positions are in the MD2's model space: frame 0's box of each MD5
+is within a few units of its MD2's.
+
+**Limits**: the MD5 path never touches `s_lerped` (`RM_MD2_MAX_VERTS`, 2048):
+its own arrays are `RM_ALIAS_MAX_VERTS` long, the alias draw's own cap, which
+`rm_md5_accept` holds the model to. The largest imported model has 3089
+vertices (TASK268); the largest drawn in the runs below has 1413.
+
+## Ray tracing: the MD2
+
+Chosen: the ray-traced scene keeps the MD2. `rm_rtscene.c` builds each alias
+model's bottom-level structure from `mod->extradata` (`RM_RT_AliasModel`, the
+MD2's frames and `dtriangle_t` list, checked against `mod->md2`) and lerps it
+per instance from the MD2's frames (`RM_RT_Lerp`); it is not a CPU ring the
+raster writes, as the card assumed. Giving it the MD5 would mean a second
+geometry kind in `rm_rt.c`'s upload and `rmb_rt.m`'s refit, which is the
+restructuring this slice must not do. The MD2 stays loaded under every MD5,
+so the RT scene is unchanged and cannot break: an MD5 model casts the MD2's
+shadow and the rays meet the MD2's shape, which can differ from the raster by
+a few units (the frame boxes above). The `rtprimary-models-md5` run below
+draws it with no error.
+
+## Readers and writers
+
+Found by grep before the change.
+
+| Symbol | Writers | Readers |
+| --- | --- | --- |
+| `s_lerped` (`rm_mesh.c`) | `R_DrawAliasModel`'s `rm_alias_lerp` (MD2 path only) | `rm_alias_emit`, `R_AliasMotion`'s copy into `s_prev` (MD2 path only) |
+| `s_prev`, `s_map` (`rm_mesh.c`) | `R_AliasMotion` | `rm_gb_alias_extra` |
+| `s_verts`, `s_idx` (`rm_mesh.c`) | `rm_alias_emit`, now also `RM_MD5_Emit`; `rm_rtm_tag_verts`; `R_DrawAliasShadow` | `rmb_draw_alias`, `R_DrawAliasShadow` |
+| `s_avx` (`rm_mesh.c`) | `rm_gb_alias_extra`, now also `RM_MD5_Extra` | `rmb_gbuf_set_alias_extra` |
+| `R_DrawAliasModel` | | `rm_main.c` (`R_DrawEntity`'s `mod_alias` case), the only caller |
+| `mod->extradata` of an alias model | `Mod_LoadMD2` | `R_DrawAliasModel`, `R_AliasMotion`, `R_CullAliasModel`, `RM_RT_AliasModel`, `RM_RT_Lerp`, now `RM_MD5_Load` (skin names, frame count) |
+| `mod->md5` | `RM_MD5_Load` (set, or NULL on a refusal), `Mod_Free` (freed, zeroed with the slot) | `R_DrawAliasModel`, `RI_RegisterModel` |
+
+## The frame remap left for slice 2
+
+The survey's frame boxes (each MD5 frame N skinned against MD2 frame N, a frame
+counted off when a side of the box moves more than 6 units) name the seven
+models whose MD5 has more frames than the 1997 MD2:
+
+| Model | MD2 frames | MD5 frames | MD2 frames off | first |
+| --- | --- | --- | --- | --- |
+| `monsters/soldier` | 475 | 575 | 42 | 399 |
+| `monsters/infantry` | 207 | 264 | 8 | 185 |
+| `monsters/parasite` | 118 | 126 | 8 | 22 |
+| `monsters/mutant` | 149 | 154 | 19 | 0 |
+| `weapons/v_handgr` | 49 | 50 | 2 | 14 |
+| `monsters/gunner` | 209 | 799 | 0 | |
+| `monsters/berserk` | 244 | 253 | 0 | |
+
+The gunner and the berserker match frame for frame (their new frames follow
+the old ones); the other five play another pose from the frame given, which
+the remap by frame name fixes. Slice 1 draws all seven with the identity map,
+as the brief says (only fewer frames falls back).
+
+Models with the same frame count whose boxes differ, likely the `.md5scale`
+files part 2 skipped (9 under `models/`: blackwidow2, boss3/rider, brain,
+flyer, gunner, infantry, tank, v_handgr, v_tesla), or reworked animations:
+`monsters/flyer` (150 of 151 frames), `boss3/rider` (156 of 491),
+`boss3/jorg` (41 of 188), `gekk` (50 of 350), `blackwidow2` (29 of 126),
+`weapons/v_etf_rifle` (42 of 42), and a few frames of `flipper`, `brain`,
+`tank`, `barrels`, `v_launch`, `v_plaunch`, `g_shotx` and `am_flechette`.
+What a `.md5scale` holds is not read here: the import skips them, so they are
+not in the write directory.
+
+## The survey
+
+A local probe (sources in the card's artifacts folder, never committed) reads
+each imported MD5 and the 1997 MD2 of the same name from the game's paks
+(`baseq2` pak0 to pak2, then the two mission packs): 135 imported, 123 with an
+MD2 (12 have none in the 1997 data: four CTF runes, the grapple, the shambler
+and six objects or items of the re-release), 0 parse or pairing refusals,
+none with fewer MD5 frames than MD2 frames, 116 with equal counts and 7 with
+more.
+
+## The runs
+
+Built with `make client ref_metal game` (through the bench lock), the
+binaries copied out and named by `PINS_BIN`, `PINS_SEED=12345`, 640x480,
+every 30th frame of `demo1.dm2` (map `base2`), the game data read-only.
+
+### `r_md5 0` against `main`
+
+IDENTITY_RESULTS
+
+### `r_md5 1` against the imported files
+
+The same binary with the 605 imported files beside it (`baseq2/models/**/md5/`
+in the binary's directory, a search path of `-portable`), `models-md5` and
+`rtprimary-models-md5`, each against `models` and `rtprimary-models` recorded
+by the same binary at `r_md5 0`:
+
+MD5_RESULTS
+
+## Tests and builds
+
+TESTS_RESULTS
+
+## Left for slice 2
+
+- The frame remap by MD2 frame name for the five models above whose frames
+  moved (and the decision for the gunner and the berserker, which match), and
+  what the `.md5scale` files hold (part 2 skips them).
+- The ray-traced scene's geometry from the MD5 (a second geometry kind in
+  `rm_rt.c`'s upload and the back end's refit), so RT shadows, AO and the
+  direct light see the MD5 shape.
+- The pin scenarios the card asks for on a monster, a view weapon and an item,
+  and the stills and video for the owner.
+- Joint-space blending (nlerp of the two frames' joints, then one skinning) in
+  place of skinning both frames, and a cache of skinned frames, if the CPU
+  cost shows in a bench.
+- Player models (`players/**/md5/`, not imported by part 2).
+- The other renderers (their own cards).
