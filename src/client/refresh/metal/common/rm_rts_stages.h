@@ -19,11 +19,16 @@
  *
  * The dlight shadows' pieces that both of their stages run (TASK262,
  * architecture review AR-18): one definition each, called by the
- * compute kernels (rm_rtshadow.metal's rm_rts_finish, rm_rts_trace_lo,
- * rm_rts_temporal_lo, rm_rts_up and rm_rts_lo_finish) and by the render
- * stage's fragments
- * (rm_rtshadow_rs.metal, rm_rtao_rs.metal; TASK61), so the two stages
- * cannot drift apart. Metal Shading Language only: it reads rm_rts_px,
+ * compute kernels and by the render stage's fragments (TASK61), so the
+ * two stages cannot drift apart. rm_rts_lo_src: rm_rtshadow.metal's
+ * rm_rts_trace_lo, rm_rts_temporal_lo and rm_rts_up, and
+ * rm_rtshadow_rs.metal's rm_fragment_rts_lo_rs. rm_rts_px_words:
+ * rm_rts_finish, rm_rts_lo_finish (which rm_rts_trace_lo and
+ * rm_rts_temporal_lo call) and rm_rts_up, and the three fragments
+ * (rm_fragment_resolve_rts_rs, rm_fragment_rts_lo_rs,
+ * rm_fragment_resolve_rts_ao_rs). rm_rts_px_term: rm_rts_finish and
+ * rm_rts_up, and the two resolve fragments. rm_rts_stage_px: the
+ * fragments. Metal Shading Language only: it reads rm_rts_px,
  * rm_rts_light and rm_rts_shade, and rm_rtshadow.metal includes it behind
  * RM_RTS_TEMPORAL_TU, after rm_rts_shade, so the stock trace's unit
  * (rm_rts_trace and its resolve) holds none of it and its code is

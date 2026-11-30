@@ -1302,9 +1302,10 @@ fi
 # fragments alike, so the six text pins that held the copies in step are gone with their mutants. A copy
 # comes back with its marker: "as rm_<function>" or "copied here" in a comment. No shader source under
 # src/client/refresh/metal/ may hold one outside cm_known: the sources are every .metal file, every
-# common/*.h and each other .h a .metal file includes (rm_rtshadow_rs_count.h), and the list holds the 28
+# common/*.h and each other .h a .metal file includes (rm_rtshadow_rs_count.h), and the list holds the
 # such lines found when this check came in (23 in .metal files; round 1, review N2, added the headers'
-# 5): descriptions of what another kernel writes, and copies other cards own (the position helpers of
+# 5, and struck off rm_rts_up's, whose words and term are now rm_rts_px_words and rm_rts_px_term: 27):
+# descriptions of what another kernel writes, and copies other cards own (the position helpers of
 # AR-16 and AR-21). The list only shrinks: a marker not on it fails, so does a line on it that is gone,
 # so a line is struck off when its copy goes, and the list must hold exactly cm_cap lines, which is
 # lowered with each line struck off and never raised (round 1, review N1). The check is a heuristic: a
@@ -1343,7 +1344,6 @@ rm_rtmtemporal.metal: /* the world's terms at the model's point and normal, as r
 rm_rtptemporal.metal: /* the world position of a pixel's centre at its depth, as rm_rtdir_position */
 rm_rtshadow.metal: * RT7 at the traced size, fused into the trace as rm_rts_temporal: each
 rm_rtshadow.metal: * for a brush entity, its world-to-object rows; as rm_rts_gb_lookup (the
-rm_rtshadow.metal: /* the pixel's outputs, as rm_rts_finish writes them */
 rm_rtshadow.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject */
 rm_rtsun.metal: * (RGBA32Float at the traced size) as rm_rtsun_temporal's; the visibility
 rm_rtsun.metal: * RT7 at the traced size, as rm_rtsun_temporal: each traced pixel's
@@ -1359,7 +1359,7 @@ common/mtl_rtup_math.h: * (3) to 1 / v, as rm_rtao_div rounds r_rt_ao_scale (1.5
 common/mtl_rtw_math.h: /* how far a ray looks when nothing bounds it (the longest a map holds, as RM_RTAO_RANGE_MAX) */
 EOF
 }
-cm_cap=28 # cm_known's length: lowered with each line struck off, never raised
+cm_cap=27 # cm_known's length: lowered with each line struck off, never raised
 cm_list() { # <metal dir>: its shader sources, sorted: every .metal, every common/*.h, each other .h a .metal includes
 	(
 		cd "$1" || exit 1
@@ -4476,7 +4476,9 @@ seg 7.86 "; sun at its scale $sunlo_kpins kernel pins with $sunlo_kmut kernel mu
 # traced (mutant: every tap), the weights at the divisor (mutant: at 1), a tap weighing for a light only
 # when its packed set holds it (mutant: the test dropped, every tap for every light), each tap's own
 # visibility (mutant: taps 2 and 3 swapped), the visibility reaching the slot (mutant: 1), both fallbacks
-# counted (mutants: neither), and the term made with the visibility (mutant: without it). Where the Metal
+# counted (mutants: neither), and the packed words and the term made by rm_rts_px_words and rm_rts_px_term
+# (TASK262 round 1, which replaced the upsample's own copy of them and its term pin; mutants: each call
+# replaced by a zero; the term's visibility is held in the header by the stock-trace pin). Where the Metal
 # compiler is there, the unit and every mutant compile. The back end takes the view into the history at
 # its divisor once, in rmb_rts_trace (mutant: the plain take), sizes the accumulation's test at the
 # traced size (mutant: the render size), dispatches the upsample behind a barrier (mutant: none), keeps
@@ -4561,7 +4563,8 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 	"rm_rts_up|s.vis[k] = l.vis;|vis1" \
 	"rm_rts_up|fb = o.fallback ? 1u : 0u;|nocount" \
 	"rm_rts_up|fb |= l.fallback ? 1u : 0u;|nolightcount" \
-	"rm_rts_up|t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;|termvis"; do
+	"rm_rts_up|const uint4 w = rm_rts_px_words(s);|wordscall" \
+	"rm_rts_up|const float3 t = rm_rts_px_term(s, w, lights);|termcall"; do
 	# three fields: the kernel (the first), the call, its mutants (the last); a call may hold "|"
 	kn=${pin%%|*} rest=${pin#*|}
 	kc=${rest%|*} kms=${rest##*|}
@@ -4591,7 +4594,8 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 			vis1) sed 's/s\.vis\[k\] = l\.vis;/s.vis[k] = 1.0f;/' ;;
 			nocount) sed 's/fb = o\.fallback ? 1u : 0u;/fb = o.fallback ? 0u : 0u;/' ;;
 			nolightcount) sed 's/fb |= l\.fallback ? 1u : 0u;/fb |= l.fallback ? 0u : 0u;/' ;;
-			termvis) shlo_in "$kn" 'mtl_rts_light_vis\\(pidx, pvis, i\\) \\* s\\.adds' 's.adds' ;;
+			wordscall) shlo_in "$kn" 'rm_rts_px_words\\(s\\)' 'uint4(0u)' ;;
+			termcall) shlo_in "$kn" 'rm_rts_px_term\\(s, w, lights\\)' 'float3(0.0f)' ;;
 		esac < "$shlo_f" > "${tmp:?}/shlo-kernel.metal"
 		if cmp -s "$shlo_f" "${tmp:?}/shlo-kernel.metal"; then
 			bad "the shadows' reduced-size kernel mutant ($m of $kn) changed nothing"

@@ -1439,22 +1439,14 @@ rm_rts_up(depth2d<float, access::read> depth [[texture(0)]],
 		}
 	}
 
-	/* the pixel's outputs, as rm_rts_finish writes them */
+	/* the pixel's packed words and term (rm_rts_px_words, rm_rts_px_term; TASK262 round 1) */
 	{
-		const uint pidx = mtl_rts_pack_idx(s.top, s.flags), pvis = mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]);
-		float3 t = float3(0.0f);
-
-		for (uint i = 0; i < s.nl; i++)
-		{
-			if (s.adds[i] > 0.0f)
-			{
-				t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;
-			}
-		}
+		const uint4 w = rm_rts_px_words(s);
+		const float3 t = rm_rts_px_term(s, w, lights);
 
 		if (inside)
 		{
-			out.write(uint4(pvis, pidx, 0, 0), px);
+			out.write(w, px);
 			term.write(float4(t, 0.0f), px);
 		}
 	}
