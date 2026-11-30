@@ -53,12 +53,12 @@ typedef struct
 {
 	int path;     /* RM_RTG_NONE, RM_RTG_COMPUTE or RM_RTG_RENDER */
 	int why;      /* RM_RTG_WHY_*: RM_RTG_WHY_OK unless the path is none */
-	int family;   /* the highest Apple family reported (1 to 9), 0 for none */
+	int family;   /* the highest Apple family reported (1 to 11), 0 for none */
 } rm_rtg_t;
 
 /*
  * The decision. families holds bit n - 1 for each Apple family n from 1 to
- * 9 the device supports (rmb_caps_t.families; other bits are not read);
+ * 11 the device supports (rmb_caps_t.families; other bits are not read);
  * raytracing and raytracing_render are supportsRaytracing and
  * supportsRaytracingFromRender, any value but 0 for yes. The family is
  * the highest one reported. The path is RM_RTG_RENDER from apple9 with

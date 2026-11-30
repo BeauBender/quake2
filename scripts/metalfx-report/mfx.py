@@ -1275,9 +1275,10 @@ def _run(a, ctx, rdir, work, host, date, errors):
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
     dm = re.search(r"Metal device: (.+)", text)
-    fm = re.search(r"Metal supportsFamily \([^)]*\): (\S+)", text)
+    fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)
     device = dm.group(1).strip() if dm else "unknown"
-    family = fm.group(1).strip() if fm else "unknown"
+    # the line lists every family the device supports, lowest first: the report records the highest (FIX237)
+    family = fm.group(1).split()[-1] if fm and fm.group(1).split() else "unknown"
     load_start, uptime_start = load1()
 
     ctx.defaults = default_cvars(base_cv, parse_noset(text), load_options(os.path.join(HERE, "options.tsv")), scen, parse_archived(text))

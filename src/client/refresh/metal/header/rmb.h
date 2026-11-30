@@ -39,10 +39,10 @@
 
 /* ---- capabilities ----------------------------------------------------------- */
 
-/* The bit of Apple GPU family n (1 to 9) in rmb_caps_t.families. */
+/* The bit of Apple GPU family n (1 to 11) in rmb_caps_t.families. */
 #define RMB_FAMILY_BIT(n) (1u << ((n) - 1))
 #define RMB_FAMILY_FIRST 1
-#define RMB_FAMILY_LAST 9
+#define RMB_FAMILY_LAST 11
 /* ref_metal refuses a device below this family (Init fails). */
 #define RMB_FAMILY_FLOOR 5
 
@@ -121,7 +121,7 @@ typedef struct
 int rm_caps_floor_ok(unsigned families);
 
 /*
- * Writes the names of the families 5 to 9 the mask holds ("apple5
+ * Writes the names of the families 5 to 11 the mask holds ("apple5
  * apple7"), or "none", NUL-terminated. Returns 1 when it fits in len,
  * 0 when it was truncated (or len is 0).
  */
