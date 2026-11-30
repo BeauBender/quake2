@@ -127,6 +127,16 @@ WITH_METAL_SHIM:=no
 # way have no .metallib and cannot create a Metal context.
 METAL_SHADERS:=yes
 
+# METAL_FAST_MATH
+# macOS only, ref_metal.metallib. The Metal compiler's math mode for the
+# ref_metal shaders (xcrun metal -fmetal-math-mode): "yes" is the
+# compiler's default, fast, which assumes no NaN and no infinity; "relaxed"
+# keeps the other fast optimizations but preserves NaNs and infinities;
+# "no" is safe, IEEE compares and no unsafe optimizations. Changing it
+# rebuilds the metallib. TASK261 (docs/runbook/TASK261.md) measures the
+# three; the default stays fast until the owner's choice there.
+METAL_FAST_MATH:=yes
+
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
 # The app-bundle itself will not be created, but the runtime paths
@@ -689,6 +699,7 @@ config:
 	@echo "WITH_XDG = $(WITH_XDG)"
 	@echo "WITH_METAL_SHIM = $(WITH_METAL_SHIM)"
 	@echo "METAL_SHADERS = $(METAL_SHADERS)"
+	@echo "METAL_FAST_MATH = $(METAL_FAST_MATH)"
 	@echo "STATIC_MODULES = $(STATIC_MODULES), STATIC_RENDERER = $(STATIC_RENDERER)"
 	@echo "============================"
 	@echo ""
@@ -1064,6 +1075,30 @@ ifeq ($(METAL_SHADERS), yes)
 $(BINDIR)/ref_metal.dylib : $(BINDIR)/ref_metal.metallib
 endif
 
+# METAL_FAST_MATH as the compiler's math mode (TASK261). The default, yes,
+# passes no option, so the commands are the ones it always ran. A stamp per
+# mode rebuilds the metallib whenever the mode changes, as ref_gl1's mode
+# stamp relinks its dylib.
+ifeq ($(METAL_FAST_MATH), yes)
+REFMETAL_MATH_MODE := fast
+REFMETAL_MATH_FLAGS :=
+else ifeq ($(METAL_FAST_MATH), relaxed)
+REFMETAL_MATH_MODE := relaxed
+REFMETAL_MATH_FLAGS := -fmetal-math-mode=relaxed
+else ifeq ($(METAL_FAST_MATH), no)
+REFMETAL_MATH_MODE := safe
+REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe
+else
+$(error METAL_FAST_MATH must be yes, relaxed or no, not "$(METAL_FAST_MATH)")
+endif
+
+$(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
+
+$(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode:
+	${Q}mkdir -p $(@D)
+	${Q}rm -f $(BUILDDIR)/ref_metal.math-*.mode
+	${Q}touch $@
+
 $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/rm_rt.metal \
 		src/client/refresh/metal/rm_gbuf.metal \
@@ -1106,26 +1141,26 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}mkdir -p $(BUILDDIR)/ref_metal $(@D)
-	${Q}xcrun -sdk $(METAL_SDK) metal -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
 	${Q}xcrun -sdk $(METAL_SDK) metallib $(BUILDDIR)/ref_metal/rm_shaders.air $(BUILDDIR)/ref_metal/rm_rt.air \
 		$(BUILDDIR)/ref_metal/rm_gbuf.air $(BUILDDIR)/ref_metal/rm_rtshadow.air \
 		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \

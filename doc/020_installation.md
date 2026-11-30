@@ -233,7 +233,10 @@ package manager and no *pkgconf*. SDL 3 is built from the source in
 *third_party/SDL3/* as part of the client build and linked statically; see
 *docs/DEPENDENCIES.md* for what the build links. The Metal shaders of
 `ref_metal` are compiled with `xcrun metal`, a separate Xcode component;
-`METAL_SHADERS=no` skips that step.
+`METAL_SHADERS=no` skips that step. `METAL_FAST_MATH` sets their math
+mode: `yes` (the default) is the compiler's fast math, `relaxed` keeps NaNs
+and infinities, `no` is IEEE-safe math; changing it rebuilds
+*ref_metal.metallib*.
 
 Clone the source from https://github.com/BeauBender/quake2.git, change
 into the *quake2/* source directory and type *make*. This builds the client,
