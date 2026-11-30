@@ -789,7 +789,10 @@ is in the case's hash); the renderer then prints each command buffer's
 GPU time, and a frame is the sum of those lines up to the one that ends
 `frame`, for the frames past `skip=` and before the timedemo line.
 `MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
-the median and p90. `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
+the median and p90. A log with `rt shadows` lines also gives the same
+frames split in `gpu_frame_ms_lit` (frames the shadow pass ran on) and
+`gpu_frame_ms_unlit`, each with `_p90`, `_p95` and `_n` (TASK265,
+`docs/runbook/TASK265.md`). `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
 temporal, RT-primary model and water passes' times (`r_rt_stats 2`), and
 `stage_shadows` and `stage_ao` are 1 when the effect ran on the render
 stage (`r_rt_stage 1`) and 0 on the compute dispatch. The aid idles the

@@ -129,6 +129,15 @@
 #                                drawing after the demo ends, and those
 #                                frames are not the demo's. p95 is nearest
 #                                rank, as p90 is
+#   gpu_frame_ms_lit, gpu_frame_ms_unlit (each with _p90, _p95, _n)
+#                                (TASK265) the same frames split by whether the
+#                                shadow pass ran on them: a frame is lit when
+#                                an "rt shadows: frame" line comes after its
+#                                last gpu_ms line and before the next frame's
+#                                (the pass's line is printed during the next
+#                                frame, FIX235), only with r_rt_stats 2 and a
+#                                shadow line in the log; a line after the
+#                                timedemo line names no counted frame
 #   rtdt_ms, rtmodels_ms, rtwater_ms (each with _p90, _p95, _n)
 #                                the GPU time per frame of RT7's temporal
 #                                pass ("rt direct temporal"), of the
@@ -967,6 +976,9 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt shadows: frame ") }
 		s ~ /^ref_metal: rt shadows: frame [0-9]+: / {
 			n = split(s, f, " ")
+			# TASK265: a shadow line printed after frame k completed and before frame k+1 does names frame k
+			# (the slot of the pass is read during the next frame); the demo frames only, so none after the timedemo line
+			if (!td && fits(n, 18)) { lit[gf] = 1; sl = 1 }
 			if (++rs > skip + 0 && f[5] + 0 > after + 0 && fits(n, 18) && num(f[17])) {
 				print f[17] > (d "/rts_ms")
 				if (f[11] + 0 > 0) print f[17] > (d "/rts_traced_ms")
@@ -985,6 +997,7 @@ adapter_metrics() {
 			g += f[3]
 			if (f[4] == "frame") {
 				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
+				gt[gf] = g
 				g = 0
 			}
 		}
@@ -1024,6 +1037,10 @@ adapter_metrics() {
 		{ s = from("Drawable size: ") }
 		s ~ /^Drawable size: [0-9]+x[0-9]+$/ { split(s, f, " "); split(f[3], z, "x"); dw = z[1]; dh = z[2] }
 		END {
+			# the frames with and without the shadow pass, only for a log that has shadow lines at all
+			if (sl)
+				for (k = skip + 1; k <= gf; k++)
+					print gt[k] > (d (lit[k] ? "/gpu_frame_ms_lit" : "/gpu_frame_ms_unlit"))
 			if (fsv != "") printf "metric.fullscreen=%d\n", fsv
 			if (dw != "") printf "metric.drawable_w=%s\nmetric.drawable_h=%s\n", dw, dh
 			if (sts != "") printf "metric.stage_shadows=%d\n", sts
@@ -1046,7 +1063,7 @@ adapter_metrics() {
 		}'
 	done
 	# the new metrics also give p95 (nearest rank, ceil(0.95 n), as bench_stats' p90)
-	for _qm_n in gpu_frame_ms rtdt_ms rtmodels_ms rtwater_ms; do
+	for _qm_n in gpu_frame_ms gpu_frame_ms_lit gpu_frame_ms_unlit rtdt_ms rtmodels_ms rtwater_ms; do
 		[ -s "$_qm_d/$_qm_n" ] || continue
 		_qm_s=$(bench_stats < "$_qm_d/$_qm_n") || return 1
 		_qm_p=$(awk "$BENCH_AWK_LIB"'

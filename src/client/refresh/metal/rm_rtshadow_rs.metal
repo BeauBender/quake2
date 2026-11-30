@@ -28,22 +28,23 @@
  *
  * A translation unit of its own, linked into ref_metal.metallib beside
  * rm_rtshadow.metal, rm_rtshadow_temporal.metal and rm_rtshadow_lo.metal:
- * that file's helpers and the trace's copy (rm_rts_shade, which
- * tests/check-ref-metal.sh pins line for line to rm_rts_trace's body),
- * without rm_rts_trace and the stock resolve (RM_RTS_TEMPORAL_TU) and
- * without the temporal and reduced-size kernels (RM_RTS_RS_TU). The stock
- * units hold no new caller of their helpers, so the compute path's frames
- * stay byte-identical (TASK59 slice 1b's arrangement).
+ * that file's helpers, the trace's body (rm_rts_shade, which
+ * tests/check-ref-metal.sh pins line for line to rm_rts_trace's body) and
+ * the pieces both stages call (common/rm_rts_stages.h, TASK262), without
+ * rm_rts_trace and the stock resolve (RM_RTS_TEMPORAL_TU) and without the
+ * temporal and reduced-size kernels (RM_RTS_RS_TU). The stock units hold
+ * no new caller of their helpers, so the compute path's frames stay
+ * byte-identical (TASK59 slice 1b's arrangement).
  *
  * rm_fragment_resolve_rts_rs is rm_fragment_resolve_rts with
  * r_rt_shadows_show 0: the stock product of rm_fragment_resolve
  * (mtl_gb_resolve), with a world pixel's light raised by the term
  * (mtl_rts_light), the term now made here from rm_rts_shade's lights and
- * visibilities as rm_rts_finish makes it, and rounded to half precision
- * as the compute path's RGBA16Float term texture stores it. Slice 4: a
- * world pixel's counts are taken as rm_rts_finish takes them
- * (rm_rtshadow_rs_count.h), into the frame's slot at buffer 16, so
- * r_rt_stats 2 prints the shadows' line for such a view.
+ * visibilities by rm_rts_px_term, the function rm_rts_finish calls, and
+ * rounded to half precision as the compute path's RGBA16Float term
+ * texture stores it. Slice 4: a world pixel's counts are taken by
+ * rm_rts_rs_count (rm_rtshadow_rs_count.h), into the frame's slot at
+ * buffer 16, so r_rt_stats 2 prints the shadows' line for such a view.
  *
  * =======================================================================
  */
@@ -87,7 +88,7 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
 		texture2d<float, access::read> normal [[texture(4)]],
 		texture2d<uint, access::read> gsurf [[texture(5)]])
 {
-	const uint2 px = uint2(in.position.xy);
+	const uint2 px = rm_rts_stage_px(in.position);
 	const uint m = mat.read(px).r;
 	mtl_rgba_t l;
 
@@ -102,22 +103,11 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
 	{
 		const rm_rts_px s = rm_rts_shade(true, px, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf,
 				vecs, mapn, gsurf, vert_surf, ents);
-		const uint pidx = mtl_rts_pack_idx(s.top, s.flags), pvis = mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]);
-		float3 t = float3(0.0f);
+		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
+		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 
-		/* the term: each light's add, times its visibility where traced (1 past the four), as rm_rts_finish */
-		for (uint i = 0; i < s.nl; i++)
-		{
-			if (s.adds[i] > 0.0f)
-			{
-				t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;
-			}
-		}
-
-		/* the compute path's term passes through an RGBA16Float texture: the same rounding here */
-		t = float3(half3(t));
 		l = mtl_rts_light(l, t.r, t.g, t.b);
-		/* slice 4: the pixel's counts, as the kernel's */
+		/* slice 4: the pixel's counts, the kernel's (rm_rts_rs_count) */
 		rm_rts_rs_count(s, counts);
 	}
 
@@ -133,33 +123,15 @@ rm_fragment_resolve_rts_rs(rm_fs_varying in [[stage_in]],
  * a fragment pass of their own at the traced size, a full-screen triangle
  * over the traced size's packed words (an RG32Uint colour attachment,
  * rmb_rtshadow.m's t_out_lo), which writes what rm_rts_trace_lo writes:
- * each traced pixel's packed words, from the G-buffer sample of its source
- * pixel (TASK157's layout). rm_rts_up then builds the two render-size
- * outputs the stock resolve reads, unchanged. Slice 4: each pixel's counts
- * are taken as rm_rts_lo_finish takes them (rm_rtshadow_rs_count.h), into
- * the frame's slot at buffer 6, as the kernel's; rm_rts_up adds its own.
- * tests/check-ref-metal.sh pins the lines below to rm_rts_trace_lo's and
- * rm_rts_lo_finish's, which RM_RTS_RS_TU leaves out of this unit with the
- * kernels: so the struct and the source pixel's helper are copied here.
- */
-
-#include "common/mtl_rtup_math.h"
-
-/* rm_rtshadow.metal's rm_rts_lo (rmb_rtshadow.m's rmb_rts_lo_t): the view's divisor */
-struct rm_rts_lo
-{
-	uint div;
-	uint pad[3];
-};
-
-/* the render-size pixel traced pixel px takes its G-buffer sample from, as rm_rtshadow.metal's */
-static uint2
-rm_rts_lo_src(uint2 px, uint div, uint fw, uint fh)
-{
-	return uint2(mtl_rtup_src(px.x, div, fw), mtl_rtup_src(px.y, div, fh));
-}
-
-/*
+ * each traced pixel's packed words (rm_rts_px_words), from the G-buffer
+ * sample of its source pixel (rm_rts_lo_src, TASK157's layout). rm_rts_up
+ * then builds the two render-size outputs the stock resolve reads,
+ * unchanged. Slice 4: each pixel's counts are taken by rm_rts_rs_count
+ * (rm_rtshadow_rs_count.h), into the frame's slot at buffer 6, as the
+ * kernel's; rm_rts_up adds its own. RM_RTS_RS_TU leaves the kernels out of
+ * this unit; the divisor's struct, the source pixel and the packed words
+ * are common/rm_rts_stages.h's, which both stages call (TASK262).
+ *
  * The bindings are rm_rts_trace_lo's without the packed words (texture 11,
  * the colour attachment here): the counts at buffer 6 (slice 4), the view and
  * lights at buffers 0 and 1, the frame's scene at 2 to 5
@@ -187,14 +159,14 @@ rm_fragment_rts_lo_rs(rm_fs_varying in [[stage_in]],
 		texture2d<uint, access::read> mat [[texture(2)]],
 		texture2d<uint, access::read> gsurf [[texture(5)]])
 {
-	const uint2 px = uint2(in.position.xy);
+	const uint2 px = rm_rts_stage_px(in.position);
 	const uint2 sp = rm_rts_lo_src(px, lo.div, depth.get_width(), depth.get_height());
 	const rm_rts_px s = rm_rts_shade(true, sp, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,
 			mapn, gsurf, vert_surf, ents);
 
-	/* slice 4: every pixel's counts, as rm_rts_lo_finish's */
+	/* slice 4: every pixel's counts, rm_rts_lo_finish's (rm_rts_rs_count) */
 	rm_rts_rs_count(s, counts);
 
 	/* every pixel of the target is a traced pixel: the compute kernel's inside */
-	return uint4(mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), mtl_rts_pack_idx(s.top, s.flags), 0, 0);
+	return rm_rts_px_words(s);
 }
