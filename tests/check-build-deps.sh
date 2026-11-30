@@ -15,7 +15,9 @@
 # in a built tree as well as a fresh one; the Makefile must -include the
 # .d files of the three object sets (a .d file nobody reads tracks nothing);
 # and `make -n -W <header>`, for a header vidrules.c includes, must name the
-# vidrules.o compile.
+# vidrules.o compile. That probe asks for the object itself, not for `client`:
+# a built tree with a current release/quake2 never enters the client target's
+# sub-make, so `make -n -W <header> client` named nothing there (FIX243).
 #
 # Mutant: the Makefile with its `override CFLAGS += -MMD -MP` line removed, in a
 # scratch copy, must fail the flag check, so the check cannot pass without the
@@ -58,9 +60,11 @@ for set in CLIENT SERVER GAME REFSOFT; do
 done
 
 hdr=src/client/menu/header/vidrules.h
+# The object's own path, read from a forced dry run so it follows the Makefile.
+obj=$(make -n -B client 2>&1 | grep -o '[A-Za-z0-9_./-]*/vidrules\.o' | head -1)
 if ! grep -q 'header/vidrules\.h' src/client/menu/vidrules.c; then
 	bad "vidrules.c no longer includes header/vidrules.h"
-elif make -n -W "$hdr" client 2>&1 | grep -q 'vidrules\.o'; then
+elif make -n -W "$hdr" "$obj" 2>&1 | grep -q 'vidrules\.o'; then
 	ok "touching vidrules.h names vidrules.o"
 else
 	bad "touching vidrules.h does not name vidrules.o"
