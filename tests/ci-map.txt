@@ -72,16 +72,17 @@ harness check-bench-entry.sh scripts/gate-checks.sh
 harness check-bench-entry.sh scripts/bench/*
 # the real checks, run with their skips forced in a tree of links to every
 # top-level entry: what those checks read before and after a skip (the
-# Makefile and src/ for check-metal-shim, its design document in docs/,
-# the workflow and scripts/test.sh for the variables)
+# Makefile and src/ for check-metal-shim, the workflow and scripts/test.sh
+# for the variables, and the two cvar documents that the unset run of
+# check-cvar-docs-selftest.sh reads; no other file of doc/ or docs/, FIX241)
 harness check-require-guards.sh tests/*
 harness check-require-guards.sh scripts/*
 harness check-require-guards.sh src/*
 harness check-require-guards.sh Makefile
 harness check-require-guards.sh third_party/*
 harness check-require-guards.sh stuff/*
-harness check-require-guards.sh doc/*
-harness check-require-guards.sh docs/*
+harness check-require-guards.sh doc/040_cvarlist.md
+harness check-require-guards.sh doc/050_commands.md
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
@@ -94,6 +95,8 @@ product .githooks/*
 product .devcontainer/*
 product .editorconfig
 product .shellcheckrc
+product doc/*
+product docs/*
 
 # The fast group: every other check of tests/ci-checks.txt.
 fast check-autorelease-pool.sh

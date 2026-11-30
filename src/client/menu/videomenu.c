@@ -369,12 +369,33 @@ DebugViewChosen(void)
  * player's (Retro off, Ray traced its temporal scaler, or off where the
  * GPU has none), with the scaler item's reason; -1 when it is the player's.
  */
+/*
+ * TASK260: r_rt_denoiser as the renderer has it, 1 (bilateral) while the
+ * cvar is not there yet (the ray-tracing code creates it)
+ */
+static float
+DenoiserValue(void)
+{
+	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
+}
+
 static int
 MetalFXDecided(const char **why)
 {
-	return VidRules_MetalFXDecided(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
-			Cvar_VariableValue("r_presentation"), MetalModeMask(), Cvar_VariableValue("r_metalfx_scale"),
-			DebugViewChosen(), why);
+	const int available = (Cvar_VariableValue("r_rt_available") != 0);
+	const float pres = Cvar_VariableValue("r_presentation");
+	int wanted = 0;
+
+	/* TASK260: an effect is wanted when one of the four asks for the traced structures, as rm_rt_wanted */
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		wanted = wanted || VidRules_RTWanted(k, s_built_renderer, available, pres,
+				Cvar_VariableValue(VidRules_RTControl(k)->cvar));
+	}
+
+	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
+			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), DenoiserValue(), wanted,
+			why);
 }
 
 /* Greys an item with its reason, or enables it with its note. */
@@ -1012,6 +1033,7 @@ TuneMenu_Rules(void)
 		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
 				Cvar_VariableValue(e->cvar)) : 1;
 		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+		vidrule_t rule;
 
 		/*
 		 * TASK59 slice 2b: the accumulation's row is on while any effect it acts on runs.
@@ -1052,9 +1074,24 @@ TuneMenu_Rules(void)
 			}
 		}
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
-		RTSetRule(s_tune_items[i], (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
-			VidRules_TuneItem(i, s_built_renderer, available, on));
+			VidRules_TuneItem(i, s_built_renderer, available, on);
+		/*
+		 * TASK260: the accumulation is RT7's, which only the bilateral denoiser runs; the denoiser's other
+		 * values read it as 0. A row already greyed keeps its own, more precise reason (the presentation,
+		 * no ray tracing, no effect on).
+		 */
+		if (rule.enabled && !strcmp(c->cvar, "r_rt_temporal"))
+		{
+			const char *why = NULL;
+
+			if (VidRules_DenoiserAccumOverridden(s_built_renderer, MetalModeMask(), DenoiserValue(), &why))
+			{
+				rule = (vidrule_t){ 0, why };
+			}
+		}
+		RTSetRule(s_tune_items[i], rule);
 	}
 
 	snprintf(s_tune_ab_text, sizeof(s_tune_ab_text), "A/B: %s", TuneSide());

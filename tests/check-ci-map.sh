@@ -283,7 +283,9 @@ sel_cases() {
 	paths "$l" README.md
 	expect top-md "" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" README.md CLAUDE.md docs/runbook/INDEX.md
-	expect docs "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
+	expect docs "" "$(sel "$s" "$m" harness "$l")" || cf=1
+	paths "$l" docs/runbook/INDEX.md doc/040_cvarlist.md
+	expect cvar-docs "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" src/client/refresh/metal/metal_rt.m src/client/refresh/metal/header/local.h
 	expect metal "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" src/client/refresh/metal/metal_rt.m zz-unmapped/new.txt
