@@ -18,6 +18,10 @@
 #             and a cache named through a symbolic link (the path printed
 #             is the physical one); then two one-line mutants of a copy of
 #             supervise.sh, each failing its own case.
+#   bound     every run of a test runner is bounded by a wall alarm
+#             (SUPERVISE_WALL, 300 s by default; FIX250), and a runner whose
+#             case never returns, run at a bound of 2 s, must end there with
+#             the FAIL line that names it.
 #   cases     tests/supervise/supervise_test.c runs every case against the
 #             test build, with /bin/bash (3.2) and then /bin/sh as the
 #             caller shell, the cases that need no test clock against the
@@ -42,7 +46,8 @@
 # Every case synchronises on the supervisor's events (--events) or on the
 # fake command's private channel, and a timeout is a byte written to the
 # test clock (SUPERVISE_TEST_CLOCK_FD), so no verdict depends on the host's
-# speed. The check prints its wall time; it needs no lock.
+# speed; the wall alarm only ends a run that would otherwise never end. The
+# check prints its wall time; it needs no lock.
 set -u
 LC_ALL=C
 export LC_ALL
@@ -68,6 +73,35 @@ rtmp=$(cd "$tmp" && pwd -P) || fail "cannot read the temporary directory's physi
 
 W="-Wall -Wextra -Werror"
 SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+
+# the wall bound (FIX250): every run of a test runner is bounded by perl's
+# alarm, as tests/check-require-guards.sh bounds its runs, at SUPERVISE_WALL
+# seconds, 300 by default, over 100 times the longest normal run (the
+# sanitizer pass, about 2 s). The cases wait on no clock, so a case that
+# never returns (a supervisor that never exits, a hello that never comes
+# once the events have ended) would otherwise hold the check, and the gate,
+# for ever. A run that outlives the bound ends the check with a FAIL line
+# that names it. The alarm ends the runner, not its process group; its
+# supervisor sees its caller gone and stops the group (parent-gone), and
+# each fake exits once its channel or the live pipe closes.
+wall=${SUPERVISE_WALL:-300}
+case $wall in
+'' | *[!0-9]* | 0*) fail "SUPERVISE_WALL is not a whole number of seconds above 0: $wall" ;;
+esac
+# the check's own standard error, which a run's redirection does not take
+exec 9>&2
+# rn <program> [args...]: a run of a test runner (through env, for one
+# with an environment of its own), bounded by $wall; its status, or the end
+# of the check when it outlived the bound
+rn() {
+	_rs=0
+	perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$@" || _rs=$?
+	if [ "$_rs" -eq 142 ]; then
+		echo "check-supervise: FAIL: a test runner outlived its wall bound of $wall s: ${*//$tmp\//}" >&9
+		exit 1
+	fi
+	return "$_rs"
+}
 
 # builds
 # shellcheck disable=SC2086 # the flag lists
@@ -244,13 +278,34 @@ hmutant() {
 hmutant parents-ok parent-0777 's/^	_sp_d=\$1$/	return 0/'
 hmutant acl-unread acl-cache 's/^	\[ "\${_sv_n:-0}" -eq 1 \]$/	:/'
 
+# the bound's own case (FIX250): a runner whose first case never returns
+# (exit0 made to wait in pause for ever) must end at a bound of 2 s with
+# the FAIL line, not hold the check
+sed '/^c_exit0(struct run \*r)$/{n;s/^{$/{ for (;;) { pause(); }/;}' "$tdir/supervise_test.c" > "$tmp/rm-hang.c" ||
+	fail "runner mutant hang: sed failed"
+_hd=$(diff "$tdir/supervise_test.c" "$tmp/rm-hang.c" | grep -c '^>') || _hd=0
+[ "$_hd" -eq 1 ] || fail "runner mutant hang changes $_hd lines, not 1: its pattern no longer fits supervise_test.c"
+# shellcheck disable=SC2086
+cc -O1 $W -o "$tmp/rm-hang" "$tmp/rm-hang.c" > "$tmp/rm-hang.cc" 2>&1 ||
+	{ cat "$tmp/rm-hang.cc" >&2; fail "runner mutant hang does not build"; }
+_ht=$SECONDS
+_hs=0
+(
+	wall=2
+	rn "$tmp/rm-hang" "$tmp/supervise-test" "$tmp/fake" /bin/bash exit0
+) > "$tmp/rm-hang.out" 9>&1 2>&1 || _hs=$?
+_ht=$((SECONDS - _ht))
+[ "$_hs" -eq 1 ] && grep -qF "check-supervise: FAIL: a test runner outlived its wall bound of 2 s: rm-hang " "$tmp/rm-hang.out" ||
+	{ cat "$tmp/rm-hang.out" >&2; fail "a runner whose case never returns did not end at the wall bound with its line (status $_hs)"; }
+echo "check-supervise: a case that never returns ends at the wall bound in $_ht s: $(grep -F "FAIL: a test runner outlived" "$tmp/rm-hang.out")"
+
 # cases
 for sh in /bin/bash /bin/sh; do
-	"$tmp/runner" "$tmp/supervise-test" "$tmp/fake" "$sh" || fail "a case failed with $sh as the caller"
+	rn "$tmp/runner" "$tmp/supervise-test" "$tmp/fake" "$sh" || fail "a case failed with $sh as the caller"
 done
-"$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
-"$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
-"$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
+rn "$tmp/runner" --no-clock "$tmp/supervise" "$tmp/fake" /bin/bash || fail "a case failed against the release build"
+rn "$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
+rn "$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
 
 # sanitizer
 # shellcheck disable=SC2086
@@ -262,7 +317,7 @@ done
 	cat "$tmp/san.log" >&2
 	fail "the sanitizer build failed"
 }
-ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+rn env ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	"$tmp/runner-san" "$tmp/supervise-san" "$tmp/fake-san" /bin/bash ||
 	fail "a case failed under -fsanitize=address,undefined"
 echo "check-supervise: the cases pass under -fsanitize=address,undefined"
@@ -278,7 +333,7 @@ mutant() {
 	cc -O1 $W -DSUPERVISE_TEST $_mf -o "$tmp/m-$_mn" "$tmp/m-$_mn.c" > "$tmp/m-$_mn.cc" 2>&1 ||
 		{ cat "$tmp/m-$_mn.cc" >&2; fail "mutant $_mn does not build"; }
 	_mst=0
-	"$tmp/runner" "$tmp/m-$_mn" "$tmp/fake" /bin/bash "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
+	rn "$tmp/runner" "$tmp/m-$_mn" "$tmp/fake" /bin/bash "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
 	[ "$_mst" -ne 0 ] || { cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn survived case $_mc"; }
 	grep -F "FAIL $_mc (/bin/bash): $_mr" "$tmp/m-$_mn.out" > /dev/null ||
 		{ cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
@@ -355,7 +410,7 @@ _fd=$(diff "$tdir/fake.c" "$tmp/fm-late-arm.c" | grep -c '^<') || _fd=0
 cc -O1 $W -DFAKE_HOLD -o "$tmp/fm-late-arm" "$tmp/fm-late-arm.c" > "$tmp/fm-late-arm.cc" 2>&1 ||
 	{ cat "$tmp/fm-late-arm.cc" >&2; fail "fake mutant late-arm does not build"; }
 _fst=0
-"$tmp/runner" "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
+rn "$tmp/runner" "$tmp/supervise-test" "$tmp/fm-late-arm" /bin/bash int-ignored > "$tmp/fm-late-arm.out" 2>&1 || _fst=$?
 [ "$_fst" -ne 0 ] || { cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm survived case int-ignored"; }
 grep -F "FAIL int-ignored (/bin/bash): $_fr" "$tmp/fm-late-arm.out" > /dev/null ||
 	{ cat "$tmp/fm-late-arm.out" >&2; fail "fake mutant late-arm failed case int-ignored, but not for its reason ($_fr)"; }
