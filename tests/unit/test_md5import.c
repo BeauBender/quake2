@@ -731,6 +731,136 @@ TEST(md5import_git_refused)
 	T_CHECK(!md5_exists(game, "models"));
 }
 
+/* ---- something other than a directory where one is made (review
+   round 2): the entry fails, the run goes on, and the engine does not
+   quit, as Sys_Mkdir's fatal error would make it ---- */
+
+static const t_md5ent_t md5_one_png[] = {
+	{ "models/monsters/m/md5/a.png", 0, "png!" },
+};
+
+/* a run of md5_one_png into <rel>/baseq2: 1, and the one entry failed */
+static void
+md5_one_fails(const char *rel, const char *game)
+{
+	char pak[MAX_OSPATH], relpak[MAX_OSPATH], why[256];
+	md5import_count_t n;
+
+	snprintf(relpak, sizeof(relpak), "%s/pak0.pak", rel);
+	md5_pak(relpak, md5_one_png, 1, NULL, pak, sizeof(pak));
+
+	memset(&n, 0x55, sizeof(n));
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.copied, 0);
+	T_EQ_INT(n.unchanged, 0);
+	T_EQ_INT(n.refused, 0);
+	T_EQ_INT(n.failed, 1);
+	T_CHECK(!md5_exists(game, "models/monsters/m/md5/a.png"));
+}
+
+/* a regular file at the entry's own md5 directory: a server's download
+   can leave one there (models/monsters/tank/md5 has a '/' and no
+   extension) */
+TEST(md5import_file_at_md5_dir_fails)
+{
+	char game[MAX_OSPATH], buf[8], path[MAX_OSPATH];
+	struct stat st;
+
+	md5_gamedir("rvf/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvf/baseq2/models/monsters/m/md5", "x", 1);
+
+	md5_one_fails("rvf", game);
+
+	/* the file is left as it was */
+	snprintf(path, sizeof(path), "%s/models/monsters/m/md5", game);
+	T_REQUIRE(lstat(path, &st) == 0);
+	T_CHECK(S_ISREG(st.st_mode));
+	T_EQ_INT(md5_read(game, "models/monsters/m/md5", buf, sizeof(buf)), 1);
+	T_EQ_MEM(buf, "x", 1);
+}
+
+/* a directory of the path is a link to nothing: not climbed past, and
+   nothing is made where it points */
+TEST(md5import_dangling_link_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH], target[MAX_OSPATH];
+	struct stat st;
+
+	md5_gamedir("rvl/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvl/baseq2/models/.keep", "", 0);
+	snprintf(target, sizeof(target), "%s/md5imp/rvl/missing", t_tmpdir());
+	snprintf(path, sizeof(path), "%s/models/monsters", game);
+	T_REQUIRE(symlink(target, path) == 0);
+
+	md5_one_fails("rvl", game);
+
+	T_REQUIRE(lstat(path, &st) == 0);
+	T_CHECK(S_ISLNK(st.st_mode));
+	T_CHECK(lstat(target, &st) != 0);
+}
+
+/* the control: a regular file at a directory above the md5 one */
+TEST(md5import_file_at_mid_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH];
+	struct stat st;
+
+	md5_gamedir("rvm/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvm/baseq2/models/monsters", "x", 1);
+
+	md5_one_fails("rvm", game);
+
+	snprintf(path, sizeof(path), "%s/models/monsters", game);
+	T_REQUIRE(lstat(path, &st) == 0);
+	T_CHECK(S_ISREG(st.st_mode));
+}
+
+/* a directory that cannot be written: the mkdir below it fails */
+TEST(md5import_unwritable_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH];
+
+	md5_gamedir("rvw/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvw/baseq2/models/.keep", "", 0);
+	snprintf(path, sizeof(path), "%s/models", game);
+	T_REQUIRE(chmod(path, 0555) == 0);
+
+	if (access(path, W_OK) == 0)
+	{
+		/* a user no mode bit stops (root): nothing to show */
+		T_REQUIRE(chmod(path, 0755) == 0);
+		return;
+	}
+
+	md5_one_fails("rvw", game);
+
+	T_CHECK(!md5_exists(game, "models/monsters"));
+	/* the suite's scratch directory is removed after the run */
+	T_REQUIRE(chmod(path, 0755) == 0);
+}
+
+/* a later entry below an earlier one that was copied as a file */
+TEST(md5import_nested_under_copied_file_fails)
+{
+	static const t_md5ent_t nested[] = {
+		{ "models/monsters/m/md5/x.png", 0, "png!" },
+		{ "models/monsters/m/md5/x.png/md5/y.png", 0, "png?" },
+	};
+	char pak[MAX_OSPATH], game[MAX_OSPATH], why[256], buf[8];
+	md5import_count_t n;
+
+	md5_pak("rvn/pak0.pak", nested, 2, NULL, pak, sizeof(pak));
+	md5_gamedir("rvn/baseq2", game, sizeof(game));
+
+	memset(&n, 0x55, sizeof(n));
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	T_EQ_INT(n.copied, 1);
+	T_EQ_INT(n.refused, 0);
+	T_EQ_INT(n.failed, 1);
+	T_EQ_INT(md5_read(game, "models/monsters/m/md5/x.png", buf, sizeof(buf)), 4);
+	T_EQ_MEM(buf, "png!", 4);
+}
+
 /* a malformed pak: 0, why, and nothing below the game directory */
 static void
 md5_malformed(const char *name, const t_md5ent_t *e, int n,
