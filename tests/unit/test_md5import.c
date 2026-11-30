@@ -25,6 +25,7 @@
  */
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1134,6 +1135,64 @@ TEST(md5import_command)
 		T_CONSOLE_HAS("import_md5: /nonexistent/pak0.pak: cannot be opened");
 		T_CONSOLE_HAS(", nothing written\n");
 	}
+}
+
+/* the command's own git check (CL_MD5ImportGit), on a real pak: a work
+   tree that starts below the write directory, at the deepest directory
+   of the entry's path that is there, refuses the entry. The write
+   directory itself is outside any work tree, or the command refuses
+   before it reads the pak (CL_UpscaleDirInGitTree). The check looks
+   only for a .git entry, so a .git directory made here is a work tree
+   to it. Asked about that directory's parent instead (as
+   CL_UpscalePathInGitTree would ask), it would copy the file. */
+TEST(md5import_command_git_check_of_the_deepest_dir)
+{
+	static const t_md5ent_t one[] = {
+		{ "models/gitcb/m/md5/a.png", 0, "png!" },
+	};
+	char pak[MAX_OSPATH], line[256], models[MAX_OSPATH], top[MAX_OSPATH],
+		gitdir[MAX_OSPATH], path[MAX_OSPATH];
+	const char *game;
+
+	stub_client_cvars();
+	cls.state = ca_disconnected;
+	cl.attractloop = false;
+	game = FS_Gamedir();
+
+	if (CL_UpscaleDirInGitTree(game))
+	{
+		/* the suite's scratch directory is in a work tree: the command
+		   refuses before the check this test is about */
+		md5_run("import_md5 /nonexistent/pak0.pak");
+		T_CONSOLE_HAS("import_md5: refusing to write: ");
+		return;
+	}
+
+	md5_pak("gitcb/pak0.pak", one, 1, NULL, pak, sizeof(pak));
+	snprintf(models, sizeof(models), "%s/models", game);
+	T_REQUIRE((mkdir(models, 0755) == 0) || (errno == EEXIST));
+	snprintf(top, sizeof(top), "%s/models/gitcb", game);
+	T_REQUIRE(mkdir(top, 0755) == 0);
+	snprintf(gitdir, sizeof(gitdir), "%s/.git", top);
+	T_REQUIRE(mkdir(gitdir, 0755) == 0);
+
+	T_REQUIRE(snprintf(line, sizeof(line), "import_md5 %s", pak) < (int)sizeof(line));
+	md5_run(line);
+	T_CONSOLE_HAS("import_md5: copied 0 files (0 bytes), unchanged 0 (0 bytes), "
+		"skipped 0, refused 1, failed 0, into ");
+	T_CHECK(!md5_exists(game, "models/gitcb/m"));
+
+	/* the write directory is on the search path: leave nothing there
+	   (a.png and its directories only when the check let it through) */
+	snprintf(path, sizeof(path), "%s/m/md5/a.png", top);
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/m/md5", top);
+	rmdir(path);
+	snprintf(path, sizeof(path), "%s/m", top);
+	rmdir(path);
+	T_CHECK(rmdir(gitdir) == 0);
+	T_CHECK(rmdir(top) == 0);
+	rmdir(models);
 }
 
 extern sizebuf_t cmd_text;	/* src/common/cmdparser.c */
