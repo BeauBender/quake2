@@ -454,6 +454,7 @@ README.md"
 		'docs/plans/metal-port-harness.md check-runbook-index.sh' \
 		'docs/DEPENDENCIES.md check-vendored.sh' 'docs/plans/metal-shim-design.md check-metal-shim.sh' \
 		'README.md check-removed-deps.sh' 'docs/plans/x.md check-no-tracked-memory.sh' \
+		'doc/x.md check-no-tracked-memory.sh' \
 		'README.md check-no-tracked-memory.sh' 'CLAUDE.md check-no-tracked-memory.sh' \
 		'AGENTS.md check-no-tracked-memory.sh' 'FORK.md check-no-tracked-memory.sh'; do
 		set -f
