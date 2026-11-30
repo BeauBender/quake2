@@ -492,6 +492,47 @@ TEST(md5import_check_entries)
 	}
 }
 
+/* entries that share bytes: one region copied many times over would
+   write far more than the pak holds */
+TEST(md5import_check_overlap)
+{
+	unsigned char h[MD5IMPORT_HEADER_SIZE], dir[3 * MD5IMPORT_ENTRY_SIZE];
+	char why[256];
+
+	/* 12 bytes of data at 12, then three entries at 24: 216 bytes */
+	md5_hdr(h, "PACK", 24, 192);
+	md5_dirent(dir, "a", 12, 8);
+	md5_dirent(dir + 64, "b", 20, 4);
+
+	/* the same region twice */
+	md5_dirent(dir + 128, "c", 12, 8);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 0);
+	T_CHECK(strstr(why, "share bytes") != NULL);
+	T_CHECK(strstr(why, "(a)") != NULL);
+	T_CHECK(strstr(why, "(c)") != NULL);
+	/* inside another, and not its neighbour in the directory */
+	md5_dirent(dir + 128, "c", 14, 2);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 0);
+	T_CHECK(strstr(why, "entries 0 (a) and 2 (c) share bytes") != NULL);
+	/* one byte over the next */
+	md5_dirent(dir, "a", 12, 9);
+	md5_dirent(dir + 128, "c", 12, 0);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 0);
+	T_CHECK(strstr(why, "entries 0 (a) and 1 (b) share bytes") != NULL);
+
+	/* adjacent entries share nothing, in either order */
+	md5_dirent(dir, "a", 12, 8);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 1);
+	md5_dirent(dir, "a", 20, 4);
+	md5_dirent(dir + 64, "b", 12, 8);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 1);
+	/* nor does an empty entry, wherever it points */
+	md5_dirent(dir + 128, "c", 14, 0);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 1);
+	md5_dirent(dir + 128, "c", 20, 0);
+	T_EQ_INT(md5_check(h, dir, 216, why, sizeof(why)), 1);
+}
+
 /* ---- runs ---- */
 
 static const char md5_mesh[] = "MD5Version 10\nnumMeshes 1\nmesh {\n\tshader \"skin\"\n}\n";
@@ -742,6 +783,13 @@ TEST(md5import_malformed_copies_nothing)
 	md5_malformed("overdir", e, 3, NULL, "entry 2 (models/monsters/m/md5/skin.png) overlaps the directory");
 	e[2].pos = 4;
 	md5_malformed("overhdr", e, 3, NULL, "overlaps the header");
+
+	/* an entry over another: the mesh's bytes, as a png */
+	e[2].pos = MD5IMPORT_HEADER_SIZE;
+	md5_malformed("shared", e, 3, NULL,
+		"entries 0 (models/monsters/m/md5/tris.md5mesh) and 2 (models/monsters/m/md5/skin.png) share bytes");
+	e[2].pos = MD5IMPORT_HEADER_SIZE + (int)strlen(md5_mesh) - 1;
+	md5_malformed("shared1", e, 3, NULL, "share bytes");
 	e[2].setpos = 0;
 	e[2].setlen = 0;
 

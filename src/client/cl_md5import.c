@@ -190,6 +190,88 @@ CL_MD5ImportShowName(const unsigned char *field, char *out, size_t outsize)
 	out[i] = '\0';
 }
 
+/* the bytes of one non-empty entry, for the overlap check */
+typedef struct
+{
+	long long pos, len;
+	int index;
+} md5import_span_t;
+
+static int
+CL_MD5ImportSpanOrder(const void *a, const void *b)
+{
+	const md5import_span_t *x = a, *y = b;
+
+	if (x->pos != y->pos)
+	{
+		return (x->pos < y->pos) ? -1 : 1;
+	}
+
+	return (x->index < y->index) ? -1 : (x->index > y->index);
+}
+
+/* 1 when no two non-empty entries of dir share a byte: a copy of their
+   ranges sorted by offset, each compared with the next. Two entries
+   that overlap anywhere make some pair of neighbours overlap. */
+static int
+CL_MD5ImportNoOverlap(const unsigned char *dir, int n, char *why,
+		size_t whysize)
+{
+	md5import_span_t *span;
+	int i, m = 0, ok = 1;
+
+	if (n < 2)
+	{
+		return 1;
+	}
+
+	span = malloc((size_t)n * sizeof(*span));
+
+	if (!span)
+	{
+		Q_strlcpy(why, "out of memory for its directory check", whysize);
+		return 0;
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		const unsigned char *d = dir + (size_t)i * MD5IMPORT_ENTRY_SIZE;
+		long long len = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE + 4);
+
+		if (len > 0)
+		{
+			span[m].pos = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE);
+			span[m].len = len;
+			span[m].index = i;
+			m++;
+		}
+	}
+
+	qsort(span, (size_t)m, sizeof(*span), CL_MD5ImportSpanOrder);
+
+	for (i = 1; i < m; i++)
+	{
+		/* both inside the file, checked: no overflow */
+		if (span[i - 1].pos + span[i - 1].len > span[i].pos)
+		{
+			char a[MD5IMPORT_NAME_SIZE + 1], b[MD5IMPORT_NAME_SIZE + 1];
+
+			CL_MD5ImportShowName(dir + (size_t)span[i - 1].index *
+				MD5IMPORT_ENTRY_SIZE, a, sizeof(a));
+			CL_MD5ImportShowName(dir + (size_t)span[i].index *
+				MD5IMPORT_ENTRY_SIZE, b, sizeof(b));
+			Com_sprintf(why, (int)whysize, "entries %d (%s) and %d (%s) share bytes",
+				span[i - 1].index, a, span[i].index, b);
+			ok = 0;
+			break;
+		}
+	}
+
+	free(span);
+
+	return ok;
+}
+
 int
 CL_MD5ImportCheck(const unsigned char *hdr, const unsigned char *dir,
 		long long size, long long *dirofs, int *count, char *why,
@@ -295,7 +377,7 @@ CL_MD5ImportCheck(const unsigned char *hdr, const unsigned char *dir,
 		}
 	}
 
-	return 1;
+	return CL_MD5ImportNoOverlap(dir, n, why, whysize);
 }
 
 #ifndef _WIN32
@@ -491,7 +573,7 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 #else
 	unsigned char hdr[MD5IMPORT_HEADER_SIZE], *dir = NULL, *buf = NULL;
 	size_t bufsize = 0;
-	long long size, dirofs = 0;
+	long long size, budget, dirofs = 0;
 	struct stat st;
 	int fd, count = 0, i;
 
@@ -521,6 +603,7 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 	}
 
 	size = (long long)st.st_size;
+	budget = size;
 
 	if ((size >= MD5IMPORT_HEADER_SIZE) &&
 		!CL_MD5ImportReadAt(fd, hdr, sizeof(hdr), 0))
@@ -586,6 +669,17 @@ CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 		}
 
 		len = CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE + 4);
+
+		/* a second bound beside the overlap check: a run reads no
+		   more bytes to copy than the pak holds */
+		if (len > budget)
+		{
+			Com_DPrintf("import_md5: entry %d: more bytes than the pak holds, refused\n", i);
+			n->refused++;
+			continue;
+		}
+
+		budget -= len;
 
 		switch (CL_MD5ImportOne(fd, name, CL_MD5ImportLong(d + MD5IMPORT_NAME_SIZE),
 			len, gamedir, git, ctx, &buf, &bufsize))
