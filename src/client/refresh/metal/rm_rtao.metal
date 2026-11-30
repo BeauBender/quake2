@@ -178,6 +178,9 @@ rm_rtao_rays(constant rm_rtao_view &v, uint2 px, float3 o, float3 n, device cons
 	return (nr == 2u) ? mtl_rtao_ao(occ[0], occ[1]) : mtl_rtao_ao1(occ[0]);
 }
 
+/* TASK262: a pixel's rays and its 8-bit AO, which the render stage's fragments (rm_rtao_rs.metal) call too */
+#include "common/rm_rtao_stages.h"
+
 #ifndef RM_RTAO_RS_TU
 
 /* the frame's counts (rmb_rtao.m's RMB_RTAO_COUNTS) */
@@ -263,46 +266,15 @@ rm_rtao_trace(depth2d<float, access::read> depth [[texture(0)]],
 {
 	const bool inside = (px.x < ao_out.get_width()) && (px.y < ao_out.get_height());
 	uint traced = 0, rays = 0, hits = 0, up = 0, m = MTL_GB_MAT_NONE;
-	float ao = 1.0f;
+	float ao;
 
 	if (inside)
 	{
 		m = mat.read(px).r;
 	}
 
-	if (inside && (m == MTL_GB_MAT_WORLD))
-	{
-		const float d = depth.read(px);
-		const float4 nn = normal.read(px);
-
-		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-		{
-			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-			const float3 p = rm_rtao_position(v, px, d);
-			const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-			float occ[MTL_RTAO_RAYS];
-
-			traced = 1;
-			up = (n.z > 0.99f) ? 1u : 0u;
-
-			for (uint k = 0; k < MTL_RTAO_RAYS; k++)
-			{
-				const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2 * k)], v.frame, 2 * k);
-				const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2 * k + 1)], v.frame, 2 * k + 1);
-				const mtl_rtao_v3_t dd = mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, u, w);
-				const float t = rm_rtao_hit(ray(o, float3(dd.x, dd.y, dd.z), 0.0f, v.range), ias, inst, tmat, ntris);
-
-				occ[k] = mtl_rtao_occlusion(t >= 0.0f, t, v.range);
-				rays++;
-				hits += (t >= 0.0f) ? 1u : 0u;
-			}
-
-			ao = mtl_rtao_ao(occ[0], occ[1]);
-		}
-	}
-
-	/* the 8-bit AO, which the factor is taken from as the stored value */
-	ao = rint(ao * 255.0f) / 255.0f;
+	/* a world pixel's two rays (m is MTL_GB_MAT_NONE outside), at 8 bits */
+	ao = rm_rtao_world_ao(v, px, m, true, depth, normal, tile, ias, inst, tmat, ntris, traced, up, rays, hits);
 
 	if (inside)
 	{
@@ -340,8 +312,8 @@ rm_rtao_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 /*
  * r_rt_ao_rays 1 at r_rt_ao_scale 1 (TASK157): rm_rtao_trace with one ray
- * a pixel (rm_rtao_rays). rm_rtao_trace itself is TASK57's kernel as it
- * was, so its frames are TASK57's bit for bit.
+ * a pixel (rm_rtao_rays). rm_rtao_trace's rays are TASK57's arithmetic
+ * (rm_rtao_rays2), so its frames are TASK57's bit for bit.
  */
 kernel void
 rm_rtao_trace1(depth2d<float, access::read> depth [[texture(0)]],
@@ -361,32 +333,15 @@ rm_rtao_trace1(depth2d<float, access::read> depth [[texture(0)]],
 {
 	const bool inside = (px.x < ao_out.get_width()) && (px.y < ao_out.get_height());
 	uint traced = 0, rays = 0, hits = 0, up = 0, m = MTL_GB_MAT_NONE;
-	float ao = 1.0f;
+	float ao;
 
 	if (inside)
 	{
 		m = mat.read(px).r;
 	}
 
-	if (inside && (m == MTL_GB_MAT_WORLD))
-	{
-		const float d = depth.read(px);
-		const float4 nn = normal.read(px);
-
-		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-		{
-			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-			const float3 p = rm_rtao_position(v, px, d);
-			const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-			traced = 1;
-			up = (n.z > 0.99f) ? 1u : 0u;
-			ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);
-		}
-	}
-
-	/* the 8-bit AO, which the factor is taken from as the stored value */
-	ao = rint(ao * 255.0f) / 255.0f;
+	/* a world pixel's one ray (m is MTL_GB_MAT_NONE outside), at 8 bits */
+	ao = rm_rtao_world_ao(v, px, m, false, depth, normal, tile, ias, inst, tmat, ntris, traced, up, rays, hits);
 
 	if (inside)
 	{
@@ -419,29 +374,11 @@ rm_rtao_trace_lo(depth2d<float, access::read> depth [[texture(0)]],
 {
 	const bool inside = (px.x < ao_lo.get_width()) && (px.y < ao_lo.get_height());
 	uint rays = 0, hits = 0;
-	float ao = 1.0f;
 
 	if (inside)
 	{
-		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),
-				mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
-
-		if (mat.read(sp).r == MTL_GB_MAT_WORLD)
-		{
-			const float d = depth.read(sp);
-			const float4 nn = normal.read(sp);
-
-			if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-			{
-				const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-				const float3 p = rm_rtao_position(v, sp, d);
-				const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-				ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);
-			}
-		}
-
-		ao_lo.write(float4(rint(ao * 255.0f) / 255.0f, 0.0f, 0.0f, 1.0f), px);
+		ao_lo.write(float4(rm_rtao_lo_ao(v, px, depth, normal, mat, tile, ias, inst, tmat, ntris, rays, hits), 0.0f, 0.0f,
+				1.0f), px);
 	}
 
 	rm_rtao_count(counts, 0, 0, 0, 0, rays, hits);
