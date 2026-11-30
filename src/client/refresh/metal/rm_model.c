@@ -1258,6 +1258,7 @@ RI_EndRegistration(void)
 	RM_RTD_MapLoaded();  /* the ray-traced presentation's data line, under r_rt_stats (TASK187) */
 	RM_GB_Reset();       /* no previous frame for the G-buffer's motion (TASK54) */
 	RM_FX_Reset();       /* nor for the MetalFX scaler's history (TASK111) */
+	RM_FX_MapLoaded();   /* the scaler made now, behind the loading plaque, not in the first view (FIX234) */
 
 	if (Mod_HasFreeSpace() && R_ImageHasFreeSpace())
 	{
