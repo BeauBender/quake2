@@ -42,6 +42,14 @@
 #     group or others, one another user owns;
 #   - the metrics of a synthetic log against hand-computed values, and the
 #     engine's own format strings in src/ still being the ones parsed;
+#   - the frame GPU time and the window's other lines (TASK243): the
+#     frame is the sum of the gpu_ms lines to the one that ends "frame",
+#     the frames past skip= and before the timedemo line only (gpu_ms lines
+#     after it are not counted), with p90 and p95; the temporal, model and
+#     water passes' times and the render stage flags; env.MTL_GPU_TIME=1
+#     reaches the engine and a caller's own is refused; demo= comes from
+#     BENCH_Q2_DEMOS with its hash a pre. line, and a missing demo is
+#     refused; mutants: the frame cut, the timedemo cut, skip and p95;
 #   - the inputs paths name the case's pin scenario;
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
@@ -239,6 +247,11 @@ refuse_set seed "$ok_set seed=01" 'seed has a value'
 refuse_set demo "$ok_set demo=../x.dm2" 'demo has a value'
 refuse_set word "$ok_set novalue" 'is name=value'
 refuse_set wall "$ok_set" 'leaves less than 20 s' 24
+mkcase gpu "$ok_set env.MTL_GPU_TIME=1"
+q2h "${T:?}/gpu.case" q2_check_settings 2> "${T:?}/good.err" || bad "env.MTL_GPU_TIME=1 refused: $(cat "${T:?}/good.err")"
+refuse_set env-value "$ok_set env.MTL_GPU_TIME=0" 'env.MTL_GPU_TIME has a value'
+refuse_set env-other "$ok_set env.MTL_DEBUG_LAYER=1" 'unknown setting env.MTL_DEBUG_LAYER'
+refuse_set env-twice "$ok_set env.MTL_GPU_TIME=1 env.MTL_GPU_TIME=1" 'env.MTL_GPU_TIME is given twice'
 
 # ---- the preflight -----------------------------------------------------------
 
@@ -309,6 +322,36 @@ refuse_pre locked "${T:?}/caps-all" '' 'the screen is locked' STUB_LOCKED=1
 refuse_pre engine "${T:?}/caps-all" '' 'another quake2 is running (pid 4242)' STUB_PIDS=4242
 refuse_pre layer "${T:?}/caps-all" '' 'MTL_DEBUG_LAYER is set' MTL_DEBUG_LAYER=1
 refuse_pre data "${T:?}/caps-all" '' 'holds no baseq2' BENCH_Q2_BASEDIR=${T:?}/bin
+# MTL_GPU_TIME belongs in the case (its hash): a caller's, even 0, is refused
+refuse_pre gpu-time "${T:?}/caps-all" '' 'MTL_GPU_TIME is set' MTL_GPU_TIME=1
+refuse_pre gpu-time-0 "${T:?}/caps-all" '' 'MTL_GPU_TIME is set' MTL_GPU_TIME=0
+# demo=: from BENCH_Q2_DEMOS, its hash a pre. line, a missing one refused
+mkdir -p "${T:?}/demos"
+printf 'a demo' > "${T:?}/demos/water.dm2"
+want_h=$(printf 'a demo' | shasum -a 256 | awk '{ print $1 }')
+mkcase dm "$ok_set env.MTL_GPU_TIME=1 demo=water.dm2"
+with_env BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_DEMOS="${T:?}/demos" -- q2h "${T:?}/dm.case" adapter_preflight > "${T:?}/dm.out" 2> "${T:?}/dm.err" ||
+	bad "the preflight refused a demo that BENCH_Q2_DEMOS holds: $(cat "${T:?}/dm.err")"
+for l in pre.mtl_gpu_time=on pre.demo=water.dm2 "pre.demo_sha256=$want_h"; do
+	grep -qx "$l" "${T:?}/dm.out" || bad "the preflight did not print $l: $(tr '\n' ' ' < "${T:?}/dm.out")"
+done
+mkcase dm "$ok_set demo=missing.dm2"
+if with_env BENCH_Q2_CAPS="${T:?}/caps-all" BENCH_Q2_DEMOS="${T:?}/demos" -- q2h "${T:?}/dm.case" adapter_preflight > /dev/null 2> "${T:?}/dm.err"; then
+	bad "the preflight accepted a demo that BENCH_Q2_DEMOS lacks"
+elif ! grep -q 'BENCH_Q2_DEMOS holds no such file' "${T:?}/dm.err"; then
+	bad "a missing demo is refused without saying so: $(cat "${T:?}/dm.err")"
+fi
+mkcase dm "$ok_set demo=water.dm2"
+if with_env BENCH_Q2_CAPS="${T:?}/caps-all" -- q2h "${T:?}/dm.case" adapter_preflight > /dev/null 2> "${T:?}/dm.err"; then
+	bad "the preflight accepted a demo with no BENCH_Q2_DEMOS"
+elif ! grep -q 'BENCH_Q2_DEMOS names no directory' "${T:?}/dm.err"; then
+	bad "a demo with no BENCH_Q2_DEMOS is refused without saying so: $(cat "${T:?}/dm.err")"
+fi
+# a demo the game data has needs no directory, and prints no hash
+mkcase dm "$ok_set demo=demo2.dm2"
+with_env BENCH_Q2_CAPS="${T:?}/caps-all" -- q2h "${T:?}/dm.case" adapter_preflight > "${T:?}/dm.out" 2> "${T:?}/dm.err" ||
+	bad "the preflight refused demo2.dm2: $(cat "${T:?}/dm.err")"
+grep -q '^pre.demo' "${T:?}/dm.out" && bad "the preflight hashed a demo of the game data"
 refuse_pre nocaps "${T:?}/none" '' 'BENCH_Q2_CAPS names no file'
 # A tool that fails is not a pass: ioreg failing or not listing the root,
 # pgrep failing (any status but 0 and 1) refuse, and say unknown.
@@ -347,6 +390,9 @@ cat > "$B/release/quake2" << 'EOF'
 trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
 [ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 for a; do printf 'arg %s\n' "$a"; done
+echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
+[ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
+[ ! -f "$(dirname "$0")/baseq2/demos/water.dm2" ] || echo "demo water.dm2: $(cat "$(dirname "$0")/baseq2/demos/water.dm2")"
 [ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
 echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
@@ -396,6 +442,29 @@ run_fake "${T:?}/run.case" FAKE_EXIT=3 && bad "an engine that exits 3 was accept
 grep -q 'exited with status 3' "${T:?}/run.err" || bad "the failing exit is not said: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" STUB_PIDS=99 && bad "a run beside another quake2 was accepted"
 run_fake "${T:?}/run.case" STUB_PGREP_FAIL=3 && bad "a run whose pgrep failed was accepted"
+# env.MTL_GPU_TIME=1 reaches the engine, and only a case that sets it (a
+# caller's is refused in the preflight; the run clears it anyway); the demo
+# is copied into the run's release/baseq2/demos/ from BENCH_Q2_DEMOS
+mkcase envrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own env.MTL_GPU_TIME=1 demo=water.dm2'
+run_fake "${T:?}/envrun.case" BENCH_Q2_DEMOS="${T:?}/demos" > /dev/null || bad "a run with env.MTL_GPU_TIME=1 and a demo failed: $(cat "${T:?}/run.err")"
+grep -qx 'env MTL_GPU_TIME=1' "${T:?}/run.log" || bad "the engine of a case with env.MTL_GPU_TIME=1 did not get it: $(grep '^env ' "${T:?}/run.log")"
+grep -qx 'demo water.dm2: a demo' "${T:?}/run.log" || bad "the demo was not copied into the run's release/baseq2/demos/"
+grep -qx 'arg water.dm2' "${T:?}/run.log" || bad "the engine was not told to play water.dm2"
+rm -f "$B/release/baseq2/demos/water.dm2"
+mkcase envrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
+run_fake "${T:?}/envrun.case" MTL_GPU_TIME=1 > /dev/null || bad "a run with no env setting failed: $(cat "${T:?}/run.err")"
+grep -qx 'env MTL_GPU_TIME=unset' "${T:?}/run.log" || bad "the engine of a case without env.MTL_GPU_TIME got one: $(grep '^env ' "${T:?}/run.log")"
+mkcase envrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own demo=water.dm2'
+run_fake "${T:?}/envrun.case" > /dev/null && bad "a run of a demo that BENCH_Q2_DEMOS lacks was accepted"
+grep -q 'BENCH_Q2_DEMOS names no directory' "${T:?}/run.err" || bad "the missing demo is not said: $(cat "${T:?}/run.err")"
+# fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
+mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
+run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null && bad "a full screen case that ran in a window was accepted"
+grep -q 'asks for full screen (vid_fullscreen 1) and the engine.s window was not: its last mode line says vid_fullscreen 0' "${T:?}/run.err" || bad "the window that was not full screen is not said: $(cat "${T:?}/run.err")"
+run_fake "${T:?}/fsrun.case" > /dev/null && bad "a full screen case whose engine printed no mode line was accepted"
+mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
+run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null || bad "a windowed case in a window failed: $(cat "${T:?}/run.err")"
 # a temporal case on an engine without the temporal scaler (which would
 # fall back to the spatial one) is refused; a spatial case runs there
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=2' 'metalfx'
@@ -509,6 +578,105 @@ printf 'mgl: rate: 0.0 presented a second over 0.00 s from 1.00 s, 0 presented, 
 q2h "${T:?}/m.case" adapter_metrics "${T:?}/m.case" "$L" > "${T:?}/m.out" 2> /dev/null || true
 ! grep -q 'presented_rate\|rate_window_s\|held' "${T:?}/m.out" || bad "a rate line with no window gave a rate: $(tr '\n' ' ' < "${T:?}/m.out")"
 
+
+# The frame GPU time and the window's other lines (TASK243). Frames 1 and 2
+# are before skip=2; frames 3 to 22 are the demo's (1 to 20 ms, frames 3
+# and 20 split in two lines, as under metal_stats 2); a gpu_ms line with no
+# "frame" after it, then the timedemo line, then gpu_ms lines of the frames
+# the engine draws after the demo, which are not counted.
+gpu_log() { # <file>
+	{
+		echo 'Loading library: ref_metal.dylib'
+		echo 'ref_metal: rt shadows: compute dispatch (r_rt_stage 0)'
+		echo 'ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve'
+		echo 'ref_metal: rt ao: compute dispatch (r_rt_stage 0)'
+		echo 'ref_metal: gpu_ms 0.5000'
+		echo 'ref_metal: gpu_ms 90.0000 frame'
+		echo 'ref_metal: gpu_ms 80.0000 frame'
+		_gk=1
+		while [ "$_gk" -le 20 ]; do
+			if [ "$_gk" -eq 3 ]; then
+				echo 'ref_metal: gpu_ms 1.2000'
+				echo 'ref_metal: gpu_ms 1.8000 frame'
+			elif [ "$_gk" -eq 20 ]; then
+				echo 'ref_metal: gpu_ms 12.0000'
+				echo 'ref_metal: gpu_ms 8.0000 frame'
+			else
+				echo "ref_metal: gpu_ms $_gk.0000 frame"
+			fi
+			_gk=$((_gk + 1))
+		done
+		echo 'Map: base1ref_metal: gpu_ms 7.0000'
+		echo '689 frames, 0.1 seconds: 6890.0 fps'
+		echo 'ref_metal: gpu_ms 500.0000 frame'
+		echo 'ref_metal: gpu_ms 500.0000 frame'
+		echo 'ref_metal: rt direct temporal: frame 1: 1.000 ms'
+		echo 'ref_metal: rt direct temporal: frame 2: 2.000 ms'
+		echo 'ref_metal: rt direct temporal: frame 3: 3.000 ms, rejected 30 of 2073600 (0.001 %)'
+		echo 'ref_metal: rt direct temporal: frame 4: - ms'
+		echo 'ref_metal: rt direct temporal: frame 5: 5.000 ms, rejected 1 of 0'
+		echo 'ref_metal: rt models: frame 1: 100 model pixels, 5 shadow rays, 7 sky, sun and bounce rays, 1.000 ms'
+		echo 'ref_metal: rt models: frame 2: 100 model pixels, 5 shadow rays, 7 sky, sun and bounce rays, 2.000 ms'
+		echo 'ref_metal: rt models: frame 3: 100 model pixels, 5 shadow rays, 7 sky, sun and bounce rays, 4.000 ms, accumulated: 50 kept their history'
+		echo 'ref_metal: rt models: frame 4: 100 model pixels, 5 shadow rays, 7 sky, sun and bounce rays, - ms'
+		echo 'ref_metal: rt models: frame 5: 100 model pixels, 5 shadow rays, 7 sky, sun and bounce rays, 6.000 ms'
+		_gw='1000 pixels, 10 listed, 5 opaque water, 2 translucent water, 7 eye rays, 4 lit, 3 world, 1 sky, 0 sky box, 2 none'
+		echo "ref_metal: rt water: frame 1: $_gw, 0.500 ms"
+		echo "ref_metal: rt water: frame 2: $_gw, 0.600 ms"
+		echo "ref_metal: rt water: frame 3: $_gw, 0.800 ms, traced at 320x240, 9 upsample fallbacks"
+		echo "ref_metal: rt water: frame 4: $_gw, - ms, world space: compaction -, trace -, span - ms"
+		echo "ref_metal: rt water: frame 5: $_gw, 0.900 ms, world space: compaction 0.1, trace 0.5, span 0.7 ms"
+	} > "$1"
+}
+gpu_log "${T:?}/gpu.log"
+mkcase g "$ok_set skip=2"
+cat > "${T:?}/g.want" << 'EOF'
+metric.stage_shadows=1
+metric.stage_ao=0
+metric.fps=6890.0
+metric.td_frames=689
+metric.td_seconds=0.1
+metric.gpu_frame_ms=10.5
+metric.gpu_frame_ms_p90=18
+metric.gpu_frame_ms_p95=19
+metric.gpu_frame_ms_n=20
+metric.rtdt_ms=4
+metric.rtdt_ms_p90=5
+metric.rtdt_ms_p95=5
+metric.rtdt_ms_n=2
+metric.rtmodels_ms=5
+metric.rtmodels_ms_p90=6
+metric.rtmodels_ms_p95=6
+metric.rtmodels_ms_n=2
+metric.rtwater_ms=0.85
+metric.rtwater_ms_p90=0.9
+metric.rtwater_ms_p95=0.9
+metric.rtwater_ms_n=2
+EOF
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/gpu.log" > "${T:?}/g.out" 2> "${T:?}/g.err" || bad "the frame metrics failed: $(cat "${T:?}/g.err")"
+cmp -s "${T:?}/g.want" "${T:?}/g.out" || bad "the frame metrics of the synthetic log: $(diff "${T:?}/g.want" "${T:?}/g.out" | tr '\n' ' ')"
+# skip=0 counts the two frames before it (80 and 90.5 ms are the top two of 22)
+mkcase g0 "$ok_set skip=0"
+q2h "${T:?}/g0.case" adapter_metrics "${T:?}/g0.case" "${T:?}/gpu.log" > "${T:?}/g0.out" 2> "${T:?}/g.err" || bad "the frame metrics failed: $(cat "${T:?}/g.err")"
+for l in metric.gpu_frame_ms_n=22 metric.gpu_frame_ms_p95=80 metric.gpu_frame_ms_p90=20 metric.rtdt_ms_n=4; do
+	grep -qx "$l" "${T:?}/g0.out" || bad "skip=0: no $l in $(tr '\n' ' ' < "${T:?}/g0.out")"
+done
+# a log with no timedemo line has no frame count to stop at: every frame counts
+grep -v '^689 frames' "${T:?}/gpu.log" > "${T:?}/gpu-notd.log"
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/gpu-notd.log" > "${T:?}/g1.out" 2> "${T:?}/g.err" || bad "the frame metrics failed: $(cat "${T:?}/g.err")"
+grep -qx metric.gpu_frame_ms_n=22 "${T:?}/g1.out" || bad "a log without the timedemo line: $(tr '\n' ' ' < "${T:?}/g1.out")"
+# the window the engine made: the last mode line's vid_fullscreen (a fall back to a window is a later line
+# with 0) and the last drawable size (the live one, with a suffix, is not one)
+printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nDrawable size: 5120x2880\nDrawable size: 640x480 (live)\n' > "${T:?}/win.log"
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/win.log" > "${T:?}/w.out" 2> /dev/null || true
+printf 'metric.fullscreen=1\nmetric.drawable_w=5120\nmetric.drawable_h=2880\n' | cmp -s - "${T:?}/w.out" || bad "the window metrics: $(tr '\n' ' ' < "${T:?}/w.out")"
+printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nSetting mode 4: 640x480 (vid_fullscreen 0)\nDrawable size: 640x480\n' > "${T:?}/win.log"
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/win.log" > "${T:?}/w.out" 2> /dev/null || true
+printf 'metric.fullscreen=0\nmetric.drawable_w=640\nmetric.drawable_h=480\n' | cmp -s - "${T:?}/w.out" || bad "the window metrics after a fall back to a window: $(tr '\n' ' ' < "${T:?}/w.out")"
+# no gpu_ms line, no metric
+q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/metrics.log" > "${T:?}/g2.out" 2> /dev/null || true
+! grep -q 'gpu_frame_ms\|rtdt_ms\|rtmodels_ms\|rtwater_ms\|stage_' "${T:?}/g2.out" || bad "a log without them gave a frame metric: $(tr '\n' ' ' < "${T:?}/g2.out")"
+
 # The engine still prints the lines the adapter reads.
 fmt() { # <file> <fixed text>
 	grep -qF -- "$2" "$ROOT/$1" || bad "$1 no longer prints: $2"
@@ -533,6 +701,21 @@ fmt src/client/refresh/metal/rm_rtshadow.c '"ref_metal: rt shadows: frame %lu: %
 fmt src/client/refresh/metal/rm_rtshadow.c '"%lu rays, %s ms"'
 fmt src/client/refresh/metal/rm_rtao.c '"ref_metal: rt ao: frame %lu: %lu pixels, %lu traced, %lu occluded, %lu at the floor, "'
 fmt src/client/refresh/metal/rm_rtao.c '"%lu up (%lu occluded), %lu rays, %lu hits, %s ms"'
+fmt src/client/refresh/metal/rm_main.c 'R_Printf(PRINT_ALL, " %dx%d (vid_fullscreen %i)\n", *pwidth, *pheight, fullscreen);'
+fmt src/client/refresh/metal/rm_main.c 'R_Printf(PRINT_ALL, "Setting mode %d:", mode);'
+fmt src/client/vid/glimp_sdl3.c 'Com_Printf("Drawable size: %ix%i\n", viddef.width, viddef.height);'
+fmt src/client/refresh/metal/rmb_device.m '"ref_metal: gpu_ms %.4f%s\n"'
+fmt src/client/refresh/metal/rmb_device.m '[b.label isEqualToString:@"ref_metal frame"] ? " frame" : ""'
+fmt src/client/refresh/metal/rmb_device.m 'getenv("MTL_GPU_TIME") != NULL'
+fmt src/client/refresh/metal/rm_rtdir.c '"ref_metal: rt direct temporal: frame %lu: %s ms" "%s"'
+fmt src/client/refresh/metal/rm_rtmodel.c '"ref_metal: rt models: frame %lu: %lu model pixels, %lu shadow rays, "'
+fmt src/client/refresh/metal/rm_rtmodel.c '"%lu sky, sun and bounce rays, %.3f ms"'
+fmt src/client/refresh/metal/rm_rtwater.c '"ref_metal: rt water: frame %lu: %lu pixels, %lu listed, %lu opaque water, "'
+fmt src/client/refresh/metal/rm_rtwater.c '"%lu translucent water, %lu eye rays, %lu lit, %lu world, %lu sky, %lu sky box, %lu none, %s ms%s%s"'
+fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: render stage (r_rt_stage 1): %s%s"'
+fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: compute dispatch (r_rt_stage 0)"'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);'
 fmt src/backends/unix/signalhandler.c 'signal(SIGTERM, terminate);'
 
 # ---- the inputs paths ---------------------------------------------------------
@@ -698,6 +881,31 @@ for mu in 's/fits(n, 18)/n == 18/@the divisor-2 shadows line dropped' \
 		bad "the mutant (${mu#*@}) passed the metrics test"
 	else
 		echo "$me: mutant (${mu#*@}): caught by the metrics test"
+	fi
+	unset Q2H_ROOT
+done
+# the frame mutants (TASK243): the frame's lines not summed (the last alone), the
+# frames after the timedemo line counted, skip= ignored, p95 as p90, the render
+# stage line read as compute, and skip= ignored for the model pass, must each change the
+# synthetic log's metrics
+for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
+	's/!td \&\& s ~ \/^ref_metal: gpu_ms/s ~ \/^ref_metal: gpu_ms/@the frames after the timedemo line counted' \
+	's/++gf > skip + 0/++gf > 0/@skip= ignored for the frames' \
+	's/int((19 \* n + 19) \/ 20)/int((9 * n + 9) \/ 10)/@p95 as p90' \
+	's/{ sts = 1 }/{ sts = 0 }/@the render stage line read as the compute dispatch' \
+	's/++rm > skip + 0 \&\& //@skip= ignored for the model pass'; do
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the frame mutant (${mu#*@}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/gpu.log" > "${T:?}/mut.out" 2> /dev/null || true
+	if cmp -s "${T:?}/g.want" "${T:?}/mut.out"; then
+		bad "the mutant (${mu#*@}) passed the frame metrics test"
+	else
+		echo "$me: mutant (${mu#*@}): caught by the frame metrics test"
 	fi
 	unset Q2H_ROOT
 done
