@@ -211,6 +211,7 @@ mkfake() { # name validation(yes|no) status fps(yes|no) [noexec]
     { echo '#!/bin/sh'
       [ "${5:-}" = noexec ] || echo 'echo "execing mfx-run.cfg."'
       [ "$2" = yes ] && echo 'echo "Metal API Validation Enabled"'
+      echo 'echo "Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11"'
       echo "cat '$tmp/cv-present'"
       [ "$4" = yes ] && echo 'echo "689 frames, 6.0 seconds: 114.9 fps"'
       echo "exit $3"; } > "$tmp/$1"
@@ -234,6 +235,7 @@ mkfake eng-noexec yes 0 yes noexec
   echo '[ -z "${MFX_ARGC:-}" ] || echo "$# $(grep -c "^set " "$d/baseq2/mfx-run.cfg" 2>/dev/null)" >> "$MFX_ARGC"'
   echo '[ ! -f "$d/baseq2/mfx-run.cfg" ] || echo "execing mfx-run.cfg."'
   echo 'echo "Metal API Validation Enabled"'
+  echo 'echo "Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11"'
   echo 'mkdir -p "$d/baseq2"; : > "$d/baseq2/config.cfg.n"'
   echo 'while [ $# -gt 0 ]; do if [ "$1" = +set ]; then echo "set $2 \"$3\"" >> "$d/baseq2/config.cfg.n"; shift 3; elif [ "$1" = +exec ]; then sed -n "s/^set \([^ ]*\) \(.*\)\$/set \1 \"\2\"/p" "$d/baseq2/$2" >> "$d/baseq2/config.cfg.n"; shift 2; else shift; fi; done'
   # the cvarlist reports each cvar at the value the arguments set, as the engine does
@@ -535,6 +537,8 @@ limit" "$out"
     [ "$(cat "$w/ft/release/baseq2/config.cfg")" = 'set owner_cvar "7"' ] && [ ! -e "$w/ft/release/baseq2/config.cfg.mfx-saved" ] || ko e2e-restored "the owner's config.cfg was not put back"
     want_has build-commit "commit	$want" "$(cat "$rd/meta.tsv" 2>/dev/null)"
     want_has build-commit "build	checked" "$(cat "$rd/meta.tsv" 2>/dev/null)"
+    # the probe's supportsFamily line lists apple5 to apple11: the run records the highest (FIX237)
+    want_has build-family "family	apple11" "$(cat "$rd/meta.tsv" 2>/dev/null)"
     [ -s "$w/trace1" ] || ko e2e-leak "the fake engine left no trace"
     want_not e2e-leak "seen:" "$(cat "$w/trace1" 2>/dev/null)"
     # the quality and the crops of an option, from the records the stub wrote (frames 60, 120, 180)
@@ -1224,6 +1228,7 @@ mutant script-value-unchecked cfg-unsafe py 'if not VALUE_RE.fullmatch(v):' 'if 
 mutant script-name-unchecked cfg-unsafe py 'if not CVAR_RE.fullmatch(k):' 'if False:'
 mutant script-fixed-settable cfg-fixed py 'if k in FIXED_NAMES:' 'if False:'
 mutant chunk-dup-allowed chunk-dup py 'raise Refuse("the row %s %s is in both %s and %s" % (key[0], key[1], where[key], h["dir"]))' 'pass'
+mutant family-first-name build-family py 'fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)' 'fm = re.search(r"Metal supportsFamily \([^)]*\): (\S+)", text)' 'family = fm.group(1).split()[-1] if fm and fm.group(1).split() else "unknown"' 'family = fm.group(1).strip() if fm else "unknown"'
 mutant chunk-commit-unchecked chunk-commit py 'if h["meta"].get(k, "") != first["meta"].get(k, ""):' 'if False:'
 mutant chunk-size-unchecked chunk-size py 'CHUNK_SAME = ("host", "commit", "tree", "build", "device", "family", "modes", "size", ' 'CHUNK_SAME = ("host", "commit", "tree", "build", "device", "family", "modes", '
 mutant chunk-crops-first chunk-merge py 'png = read_crop(local["where"][(oid, sc)], sc, oid)' 'png = read_crop(rdirs[0], sc, oid)'

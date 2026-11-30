@@ -120,7 +120,7 @@ test_floor(void)
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(5)));
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(4) | RMB_FAMILY_BIT(5)));
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(9)));
-	/* a bit past apple9 names no family this renderer knows */
+	/* a bit past the last family names no family this renderer knows */
 	CHECK(!rm_caps_floor_ok(1u << RMB_FAMILY_LAST));
 
 	for (n = RMB_FAMILY_FLOOR; n <= RMB_FAMILY_LAST; n++)

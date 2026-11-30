@@ -176,7 +176,7 @@ extern void R_Printf(int level, const char *msg, ...);
 
 /*
  * The startup capability report: the device, the Apple GPU families 5
- * to 9 and ray tracing, once per context, to the console. Report only:
+ * to 11 and ray tracing, once per context, to the console. Report only:
  * nothing in the shim depends on it.
  */
 static void
@@ -193,7 +193,7 @@ mgl_report_capabilities(id<MTLDevice> dev)
 		/* 1010 and 1011 by value: an SDK without Apple10 and Apple11 still builds */
 		{ (MTLGPUFamily)1010, "apple10" }, { (MTLGPUFamily)1011, "apple11" },
 	};
-	char list[64];   /* all seven names and their spaces are 47 characters */
+	char list[64];   /* all seven names and their separating spaces are 50 characters */
 	size_t i, n = 0;
 	int rt_render = 0;
 

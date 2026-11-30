@@ -1154,8 +1154,9 @@ at each `vid_restart` the renderer decides, from what the GPU reports,
 which ray-tracing path it takes, and says so in one line: the compute path
 (`ref_metal: ray tracing: compute path (apple7, supportsRaytracing)`) from
 the apple6 family on with `supportsRaytracing` (the family named is the
-highest the device reports, apple10 and apple11 included; the path is chosen
-by the feature queries, never by the number); from apple9 on with
+highest the device reports, apple10 and apple11 included; the code compares
+the number only as "apple6 or later" and "apple9 or later", so apple10 and
+apple11 take apple9's path); from apple9 on with
 `supportsRaytracingFromRender` as well the render-stage path is available,
 but by default the compute path runs there too, and `r_rt_stage 1` moves
 the shadows' and the ambient occlusion's queries into the lighting resolve
