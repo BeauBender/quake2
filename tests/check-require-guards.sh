@@ -308,6 +308,9 @@ run() {
 		if [ "$_var" != - ]; then
 			export "$_var=1"
 		fi
+		# check-ref-metal.sh decides its guard before its pins and stops there in this
+		# mode (FIX241): its full run outlived the wall bound on a loaded host
+		case $_chk in check-ref-metal.sh*) export CHECK_REF_METAL_GUARD_PROBE=1 ;; esac
 		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_tree/tests/$_chk" "$@"
 	) > "$_log" 2>&1 < /dev/null || _rs=$?
 	rm -rf "${tmp:?}/t.$n"
