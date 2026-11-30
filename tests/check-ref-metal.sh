@@ -1936,6 +1936,26 @@ if [ -n "$pp" ]; then
 fi
 seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
 
+# TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
+# rm_rtao.c, rm_pure.c), one binary, a sweep that includes values that are not finite
+rrp=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! $cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
+	-o "${tmp:?}/rm_reader_parity_test" tests/metal/rm_reader_parity_test.c src/client/menu/vidrules.c \
+	"$rm_dir/rm_metalfx.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" \
+	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
+	> "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_reader_parity_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_reader_parity_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_reader_parity_test.c failed: the menu and the renderer read a cvar value differently"
+else
+	rrp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_reader_parity_test: //')
+	case $rrp in *", 0 failed") ;; *) bad "tests/metal/rm_reader_parity_test.c printed no result line"; rrp="";; esac
+fi
+seg 10.26 "; menu and renderer value readers ${rrp:-host test}"
+
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
 # <out>: the test built over rm_rtfx.c and rm_rtgate.c of <dir> (a scratch copy finds the headers by -I)
