@@ -375,6 +375,9 @@ int rmb_fx_ready(void);
 /* no scaler is prepared: every view begins with it (RM_FX_Begin), so none is left from an earlier one */
 void rmb_fx_unready(void);
 
+/* FIX234: a scaler is held (made and not freed since), whatever its mode and sizes */
+int rmb_fx_held(void);
+
 /*
  * The back end's last note (RM_FX_NOTE_*), with its mode and sizes, taken
  * once: the engine prints it (R_Printf), told once for each mode and size.

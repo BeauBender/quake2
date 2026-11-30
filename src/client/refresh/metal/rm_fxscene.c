@@ -267,13 +267,21 @@ RM_FX_Sizes(const rm_viewport_t *out, int run, rm_fx_size_t *s)
  * map's registration, behind the loading plaque, and not in the map's
  * first view. Making one costs CPU time that grows with its output: about
  * 100 to 140 ms for the temporal scaler at 5120x2880, which was the first
- * view's frame time, and the first frame of a timedemo. The mode and the
- * sizes are RM_FX_Begin's, read without RM_FX_Read, so nothing is printed
- * and no cvar is written here; the view's own RM_FX_Read still runs. The
- * first view finds the scaler of its mode and sizes and keeps it: its
- * history resets for the map load (RM_FX_Reset), as it did. A view of
- * another mode or size (viewsize below 100, a cvar changed before it)
- * makes its own there, as before.
+ * view's frame time, and the first frame of a timedemo. Only when the
+ * back end holds no scaler (the first map after the renderer starts, or
+ * after a mode turned off): a held one survives a map change, so a later
+ * map's first view finds it as before, and a predicted mode or size that
+ * the views do not run (viewsize below 100, the denoised scaler while an
+ * effect is wanted but none is traced) would free it here and be made
+ * again there. The mode and the sizes are RM_FX_Begin's, read without
+ * RM_FX_Read, so no cvar is written here; the view's own RM_FX_Read still
+ * runs. RM_Effect(r_metalfx) reads RM_FX_Denoiser, whose fallback line
+ * (r_rt_denoiser asking for a denoiser the device lacks) can print here;
+ * it prints at most once while that value is asked (dn_said), so the
+ * first view does not print it again. The first view finds the scaler of
+ * its mode and sizes and keeps it: its history resets for the map load
+ * (RM_FX_Reset), as it did. A view of another mode or size makes its own
+ * there, as before.
  */
 void
 RM_FX_MapLoaded(void)
@@ -283,6 +291,12 @@ RM_FX_MapLoaded(void)
 	int tw = 0, th = 0, rt, run;
 
 	if (!r_metalfx || (RM_PresentationMode() == RM_PRES_RETRO))
+	{
+		return;
+	}
+
+	/* a scaler held from an earlier map is kept for the views to judge, as before FIX234 */
+	if (rmb_fx_held())
 	{
 		return;
 	}
