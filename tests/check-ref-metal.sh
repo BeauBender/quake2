@@ -40,6 +40,10 @@
 #     read r_rt_temporal->value directly, and RM_PresBelow's view size
 #     (TASK190 slice 3) with a mutant that drops its early return for the
 #     menu's player model,
+#     tests/metal/rm_fxmap_test.c, the scaler made at the end of a map's
+#     registration (FIX234): the real text of RM_FX_Sizes, RM_FX_MapLoaded
+#     and rm_view_rect over the real rm_metalfx.c and a recording back end,
+#     with a mutant that drops the early return for a scaler already held,
 #     tests/metal/rm_rtwater_test.c, the pure part of the water reflections
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
@@ -2841,6 +2845,55 @@ else
 	[ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
+# FIX234: the scaler made at the end of a map's registration (RM_FX_MapLoaded, rm_fxscene.c), which is made
+# only when the back end holds none, so a scaler held from an earlier map is the views' to keep or replace, as
+# before. tests/metal/rm_fxmap_test.c runs the real text of RM_FX_Sizes and RM_FX_MapLoaded (rm_fxscene.c) and
+# rm_view_rect (rm_pure.c), copied into its fxmap_body.c by rttab_fn, over the real rm_metalfx.c and a recording
+# back end. Mutant: the early return for a held scaler dropped; it must build and fail the held case.
+fxmap_tree() { # <dir> <rm_fxscene.c>: fxmap_body.c in <dir> from rm_pure.c and the scene file given
+	rm -rf "${1:?}"
+	mkdir -p "$1"
+	{
+		rttab_fn "$rm_dir/rm_pure.c" rm_view_rect
+		rttab_fn "$2" RM_FX_Sizes
+		rttab_fn "$2" RM_FX_MapLoaded
+	} > "$1/fxmap_body.c"
+	grep -q '^rm_view_rect(' "$1/fxmap_body.c" && grep -q '^RM_FX_Sizes(' "$1/fxmap_body.c" &&
+		grep -q '^RM_FX_MapLoaded(' "$1/fxmap_body.c"
+}
+fxmap_build() { # <dir>: 0 when the test builds over the dir's fxmap_body.c
+	# shellcheck disable=SC2086 # flags is a word list
+	$cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$1" -o "$1/t" tests/metal/rm_fxmap_test.c \
+		"$rm_dir/rm_metalfx.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+fxmap_run() { # <dir>: 0 when the test builds and passes
+	fxmap_build "$1" && UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/out" 2>&1
+}
+fxmap="" fxmap_mut=0
+if ! fxmap_tree "${tmp:?}/fxmap" "$rm_dir/rm_fxscene.c"; then
+	bad "RM_FX_Sizes, RM_FX_MapLoaded or rm_view_rect was not found for tests/metal/rm_fxmap_test.c"
+elif ! fxmap_run "${tmp:?}/fxmap"; then
+	cat "${tmp:?}/cc.out" "${tmp:?}/out"
+	bad "tests/metal/rm_fxmap_test.c fails on the real files"
+else
+	fxmap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_fxmap_test: //')
+	case $fxmap in *", 0 failed") ;; *) bad "tests/metal/rm_fxmap_test.c printed no result line"; fxmap="";; esac
+	sed '/^RM_FX_MapLoaded(/,/^}/s/if (rmb_fx_held())/if (0)/' "$rm_dir/rm_fxscene.c" > "${tmp:?}/fxmap-scene.c"
+	if cmp -s "$rm_dir/rm_fxscene.c" "${tmp:?}/fxmap-scene.c"; then
+		bad "the held-scaler mutant of RM_FX_MapLoaded changed nothing"
+	elif ! fxmap_tree "${tmp:?}/fxmapm" "${tmp:?}/fxmap-scene.c" || ! fxmap_build "${tmp:?}/fxmapm"; then
+		cat "${tmp:?}/cc.out"
+		bad "the held-scaler mutant of RM_FX_MapLoaded does not build, so it tests nothing"
+	elif fxmap_run "${tmp:?}/fxmapm"; then
+		bad "tests/metal/rm_fxmap_test.c passes the held-scaler mutant of RM_FX_MapLoaded"
+	elif ! grep -q '^FAIL .* test_held: ' "${tmp:?}/out"; then
+		cat "${tmp:?}/out"
+		bad "tests/metal/rm_fxmap_test.c refuses the held-scaler mutant of RM_FX_MapLoaded, but not on the held case"
+	else
+		fxmap_mut=1
+	fi
+fi
+seg 5.66 "; map-load scaler ${fxmap:-host test}, $fxmap_mut mutant refused"
 
 # (f) the colour-space probe. probe_run <dir with rmb_device.m or empty> <exe>: builds
 # tests/metal/rmb_cs_probe.m, which includes rmb_device.m (found in <dir> first, else in
