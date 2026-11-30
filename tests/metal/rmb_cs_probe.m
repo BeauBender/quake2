@@ -888,7 +888,8 @@ run(const char *name, CGColorSpaceRef initial, int counted)
  * completion queue is serial, so the handlers and releases of every earlier command buffer are
  * done. The last buffer, the queue and the device are kept to the exit, never released: the
  * process's end frees them, and a release would start the teardown above with nothing to wait
- * for it. 1 when the handler ran within the bound.
+ * for it. 1 when the handler ran within the bound, 0 when it did not, -1 when the last command
+ * buffer or its semaphore could not be made. The probe then ends with probe_exit (below).
  */
 static id<MTLCommandBuffer> probe_last;
 
@@ -905,7 +906,7 @@ probe_quiesce(void)
 
 		if (!probe_last || !done)
 		{
-			return 0;
+			return -1;
 		}
 
 		[probe_last addCompletedHandler:^(id<MTLCommandBuffer> b) {
@@ -913,10 +914,23 @@ probe_quiesce(void)
 			dispatch_semaphore_signal(done);
 		}];
 		[probe_last commit];
-		[probe_last waitUntilCompleted];
 	}
 
 	return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * (int64_t)NSEC_PER_SEC)) == 0;
+}
+
+/*
+ * FIX244: the end of the probe once the cases have run. fflush first (stdout is a file in the check,
+ * so fully buffered and the summary would be lost), then _exit: no finalizer runs, so no static
+ * mutex of a framework is destroyed under a thread that is still working, including MetalFX's
+ * private queue, which no API waits for.
+ */
+static void
+probe_exit(int status)
+{
+	fflush(stdout);
+	fflush(stderr);
+	_exit(status);
 }
 
 int
@@ -963,7 +977,11 @@ main(int argc, char **argv)
 		quiet = probe_quiesce();
 	}
 
-	if (!quiet)
+	if (quiet < 0)
+	{
+		fprintf(stderr, "rmb_cs_probe: could not make the last command buffer\n");
+	}
+	else if (!quiet)
 	{
 		fprintf(stderr, "rmb_cs_probe: the last command buffer's completed handler did not run within 10 s\n");
 	}
@@ -971,15 +989,16 @@ main(int argc, char **argv)
 	if (measure)
 	{
 		printf("rmb_cs_probe: measure: %d checks, %d failed\n", checks, failures);
-		return (failures != 0) || !quiet;
+		probe_exit((failures != 0) || quiet != 1);
 	}
 
 	if (failures)
 	{
 		printf("rmb_cs_probe: %d checks, %d failed\n", checks, failures);
-		return 1;
+		probe_exit(1);
 	}
 
 	printf("rmb_cs_probe: %d checks, 0 failed\n", checks);
-	return quiet ? 0 : 1;
+	probe_exit(quiet == 1 ? 0 : 1);
+	return 1;   /* not reached */
 }
