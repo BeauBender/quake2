@@ -373,6 +373,12 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     want_has plan-dupset "1" "$(printf '%s\n' "$out" | sed -n 2p)"
     want_has plan-dupset "['set r_metalfx 3']" "$out"
     rm -f "$tmp/scen/rt-dup.cfg"
+    # the report records the highest appleN of the supportsFamily line, not its last token (FIX251)
+    fam() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx; print(mfx.highest_family(sys.argv[2]))' "$d" "$1" 2>&1; }
+    want_has family-order "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11')"
+    want_has family-shuffled "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple9 apple11 apple5 apple10 apple7')"
+    want_has family-truncated "apple9" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple1')"
+    want_has family-none "unknown" "$(fam 'Metal supportsFamily (apple5 to apple11): none')"
     # a scenario of the real size: its largest is a record or a timed run, under the limit
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 128 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
@@ -1134,7 +1140,7 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
         FAILED=" "
         case $id in
             git-*|link-*|unwritable|relative|write-link) g=path;;
-            plan-*|accepted-*) g=plan;;
+            plan-*|accepted-*|family-*) g=plan;;
             probe-*|timed-*|engine-*) g=engine;;
             cfg-*) g=cfg;;
             frames-*|stats-*) g=frames;;
@@ -1228,7 +1234,9 @@ mutant script-value-unchecked cfg-unsafe py 'if not VALUE_RE.fullmatch(v):' 'if 
 mutant script-name-unchecked cfg-unsafe py 'if not CVAR_RE.fullmatch(k):' 'if False:'
 mutant script-fixed-settable cfg-fixed py 'if k in FIXED_NAMES:' 'if False:'
 mutant chunk-dup-allowed chunk-dup py 'raise Refuse("the row %s %s is in both %s and %s" % (key[0], key[1], where[key], h["dir"]))' 'pass'
-mutant family-first-name build-family py 'fm = re.search(r"Metal supportsFamily \([^)]*\): (.+)", text)' 'fm = re.search(r"Metal supportsFamily \([^)]*\): (\S+)", text)' 'family = fm.group(1).split()[-1] if fm and fm.group(1).split() else "unknown"' 'family = fm.group(1).strip() if fm else "unknown"'
+mutant family-first-name build-family py 'nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))] if fm else []' 'nums = [int(n) for n in re.findall(r"apple(\d+)", fm.group(1))][:1] if fm else []'
+mutant family-last-token-shuffled family-shuffled py 'return "apple%d" % max(nums) if nums else "unknown"' 'return "apple%d" % nums[-1] if nums else "unknown"'
+mutant family-last-token-truncated family-truncated py 'return "apple%d" % max(nums) if nums else "unknown"' 'return "apple%d" % nums[-1] if nums else "unknown"'
 mutant chunk-commit-unchecked chunk-commit py 'if h["meta"].get(k, "") != first["meta"].get(k, ""):' 'if False:'
 mutant chunk-size-unchecked chunk-size py 'CHUNK_SAME = ("host", "commit", "tree", "build", "device", "family", "modes", "size", ' 'CHUNK_SAME = ("host", "commit", "tree", "build", "device", "family", "modes", '
 mutant chunk-crops-first chunk-merge py 'png = read_crop(local["where"][(oid, sc)], sc, oid)' 'png = read_crop(rdirs[0], sc, oid)'
