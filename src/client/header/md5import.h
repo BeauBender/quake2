@@ -28,6 +28,7 @@
 #ifndef CL_HEADER_MD5IMPORT_H
 #define CL_HEADER_MD5IMPORT_H
 
+/* after header/client.h: MAX_QPATH */
 #include <stddef.h>
 
 /* the size of a pak's header and of one directory entry, on disk */
