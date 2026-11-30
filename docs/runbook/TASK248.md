@@ -135,7 +135,14 @@ window and are not stored with `bench.sh baseline put`.
 
 - Before: the card's own run, 1376 s for 61 checks on a docs-only branch. A whole gate of that
   length cannot be waited on in one bounded foreground call here, so it was not repeated.
-- After: MEASURED
+- After: 1548 s for 6 checks, a one-line edit of `docs/README.md` in a scratch clone whose
+  `origin/main` is this branch, so the change was docs-only as it will be after the merge (load
+  average about 17). The builds and `make test` were skipped. Five checks took 2 to 201 s; the
+  sixth, `check-require-guards.sh`, took 1544 s on its own, because its `harness` lines name
+  `doc/*` and `docs/*`, so every docs change still runs it. The saving is the builds and the unit
+  suite, not the wall time, until that check is fast (FIX241, #911) or its docs lines go. (The
+  clone's two identity checks failed because its `origin` is a local path, and
+  `check-removed-deps.sh` failed on a comment this branch then fixed in e041bef.)
 
 ## Limits
 
