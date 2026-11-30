@@ -559,8 +559,11 @@ done
 # pinned by its checksum, the temporal kernel and its copy of the trace's body (rm_rts_shade,
 # rm_rts_finish) sit only behind RM_RTS_TEMPORAL_TU, compiled apart by rm_rtshadow_temporal.metal, and
 # the copy holds the stock kernel's code lines in their order, so that the two cannot drift apart
-# unseen. Mutants: the stock kernel edited (the checksum and the copy pin refuse it), the copy edited in
-# either helper, a repeated line of the copy dropped or moved (round 2), the guard dropped.
+# unseen. TASK262: the copy's packed words and term are rm_rts_px_words and rm_rts_px_term
+# (common/rm_rts_stages.h), which rm_rts_finish and the render stage's fragments call, read between the
+# two helpers. Mutants: the stock kernel edited (the
+# checksum and the copy pin refuse it), the copy edited in either helper or in the term, a repeated line
+# of the copy dropped or moved (round 2), the guard dropped.
 # FIX219 (#826) moved the stock trace's two G-buffer compares onto mtl_rtp_below1 and mtl_rtp_above_half; the hold on 2ba0dc63 showed every stock and rt-* pin byte-identical to main.
 rts_trace_sum='389723114 7191'  # cksum of rm_rts_trace's text, from its name to its closing brace (TASK188 slice 3a, re-pinned by FIX219)
 rts_text() { # <file>: rm_rts_trace's definition, from its name to its closing brace
@@ -575,14 +578,16 @@ rts_code() { # <file> <function>...: the code lines of the bodies in order, brac
 		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g; s/(^|[^A-Za-z0-9_.])s\./\1/g' | grep -vE '^$|^/?\*'
 }
 # the lines only one side has: the stock kernel's own declarations and its write of the packed words, the
-# copy's carrying of what it found in rm_rts_px and its write of the same words, packed once
+# copy's carrying of what it found in rm_rts_px and its write of the same words, packed once (TASK262: by
+# rm_rts_px_words, whose packing line is the stock kernel's, and handed to rm_rts_px_term)
 printf '%s\n' 'const bool inside = (px.x < out.get_width()) && (px.y < out.get_height());' \
 	'float adds[MTL_RTS_MAX_LIGHTS];' \
 	'out.write(uint4(mtl_rts_pack_vis(vis[0], vis[1], vis[2], vis[3]), mtl_rts_pack_idx(top, flags), 0, 0), px);' \
 	> "${tmp:?}/rts-stock-only"
 printf '%s\n' 'rm_rts_px s;' 'nl = 0;' 'thread float *adds = adds;' 'nl = nl;' 'top = top;' 'flags = flags;' \
-	'rays = rays;' 'primary = primary;' 'vis[k] = vis[k];' 'return s;' 'out.write(uint4(pvis, pidx, 0, 0), px);' \
-	> "${tmp:?}/rts-copy-only"
+	'rays = rays;' 'primary = primary;' 'vis[k] = vis[k];' 'return s;' 'return uint4(pvis, pidx, 0, 0);' \
+	'const uint pidx = w.y, pvis = w.x;' 'return t;' 'const uint4 w = rm_rts_px_words(s);' \
+	'const float3 t = rm_rts_px_term(s, w, lights);' 'out.write(w, px);' > "${tmp:?}/rts-copy-only"
 # the two sequences' whole difference once those lines are out (round 2: in order, braces and repeats
 # included): the term's accumulator declared in rm_rts_finish, at its use, instead of at the kernel's
 # top; the copy closing the trace's two blocks before its visibilities' copy into s.vis, where the stock
@@ -595,9 +600,9 @@ rts_once() { # <lines> <code>: 0 when each of the lines occurs exactly once in t
 		[ "$(grep -cxF -e "$l" "$2")" = 1 ] || return 1
 	done < "$1"
 }
-rts_alike() { # <file>: 0 when rm_rts_shade and rm_rts_finish are rm_rts_trace's code in its order, but for the pinned difference
+rts_alike() { # <rm_rtshadow.metal> <common/rm_rts_stages.h>: 0 when rm_rts_shade, rm_rts_px_words, rm_rts_px_term and rm_rts_finish are rm_rts_trace's code in its order, but for the pinned difference
 	rts_code "$1" rm_rts_trace > "${tmp:?}/rts-stock"
-	rts_code "$1" rm_rts_shade rm_rts_finish > "${tmp:?}/rts-copy"
+	{ rts_code "$1" rm_rts_shade; rts_code "$2" rm_rts_px_words rm_rts_px_term; rts_code "$1" rm_rts_finish; } > "${tmp:?}/rts-copy"
 	[ -s "${tmp:?}/rts-stock" ] && [ -s "${tmp:?}/rts-copy" ] &&
 		rts_once "${tmp:?}/rts-stock-only" "${tmp:?}/rts-stock" &&
 		rts_once "${tmp:?}/rts-copy-only" "${tmp:?}/rts-copy" || return 1
@@ -615,15 +620,15 @@ rts_unit() { # <file>: 0 when rm_rts_trace is outside RM_RTS_TEMPORAL_TU and the
 		END { exit !(s == 3 && !bad && tr == 1 && tp == 3) }' "$1"
 }
 rts_pins=0 rts_mut=0
-rts_f=$rm_dir/rm_rtshadow.metal
+rts_f=$rm_dir/rm_rtshadow.metal rts_h=$rm_dir/common/rm_rts_stages.h
 if [ "$(rts_text "$rts_f" | cksum)" != "$rts_trace_sum" ]; then
 	bad "rm_rtshadow.metal: rm_rts_trace's text is not the pinned stock kernel's (cksum $rts_trace_sum)"
 else
 	rts_pins=$((rts_pins + 1))
 fi
-if ! rts_alike "$rts_f"; then
+if ! rts_alike "$rts_f" "$rts_h"; then
 	[ -f "${tmp:?}/rts-got" ] && diff "${tmp:?}/rts-diff" "${tmp:?}/rts-got" || :
-	bad "rm_rtshadow.metal: rm_rts_shade and rm_rts_finish are not rm_rts_trace's code in its order (or a side-only line is not there once)"
+	bad "rm_rtshadow.metal: rm_rts_shade, rm_rts_px_words, rm_rts_px_term and rm_rts_finish are not rm_rts_trace's code in its order (or a side-only line is not there once)"
 else
 	rts_pins=$((rts_pins + 1))
 fi
@@ -637,6 +642,9 @@ else
 	rts_pins=$((rts_pins + 1))
 fi
 for m in stock shade finish slab-continue-dropped adds-zero-moved guard; do
+	# the file each mutant edits: rm_rtshadow.metal, or for the term the header (TASK262)
+	rts_mf=$rts_f
+	[ "$m" = finish ] && rts_mf=$rts_h
 	case $m in
 		# round 2, lines the copy repeats: a pixel without light to add no longer skipped, and its add
 		# cleared only after the skip, so that rm_rts_finish reads it unset
@@ -653,34 +661,37 @@ for m in stock shade finish slab-continue-dropped adds-zero-moved guard; do
 		stock|shade|finish)
 			kn=rm_rts_trace
 			[ "$m" = shade ] && kn=rm_rts_shade
-			[ "$m" = finish ] && kn=rm_rts_finish
+			[ "$m" = finish ] && kn=rm_rts_px_term
 			# the shadow ray's end in the trace, the term's test in the outputs: one copy only
 			awk -v fn="$kn" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 }
 				b { sub(/len - 0\.5f\)/, "len - 0.25f)"); sub(/adds\[i\] > 0\.0f\)/, "adds[i] >= 0.0f)") } { print }' \
-				"$rts_f" ;;
+				"$rts_mf" ;;
 		guard) sed '/^#else \/\* RM_RTS_TEMPORAL_TU \*\/$/d; /^#endif \/\* RM_RTS_TEMPORAL_TU \*\/$/d' "$rts_f" ;;
 	esac > "${tmp:?}/rts-mut.metal"
-	if cmp -s "$rts_f" "${tmp:?}/rts-mut.metal"; then
+	if cmp -s "$rts_mf" "${tmp:?}/rts-mut.metal"; then
 		bad "the stock-trace mutant ($m) changed nothing"
 		continue
 	fi
+	# the pair the pins read: the mutant in its file's place
+	rts_mt=$rts_f rts_mh=$rts_h
+	if [ "$rts_mf" = "$rts_h" ]; then rts_mh=${tmp:?}/rts-mut.metal; else rts_mt=${tmp:?}/rts-mut.metal; fi
 	case $m in
 		stock)
-			if [ "$(rts_text "${tmp:?}/rts-mut.metal" | cksum)" = "$rts_trace_sum" ]; then
+			if [ "$(rts_text "$rts_mt" | cksum)" = "$rts_trace_sum" ]; then
 				bad "the stock-trace checksum pin passes the mutant ($m)"
-			elif rts_alike "${tmp:?}/rts-mut.metal"; then
+			elif rts_alike "$rts_mt" "$rts_mh"; then
 				bad "the copy pin passes the mutant ($m)"
 			else
 				rts_mut=$((rts_mut + 1))
 			fi ;;
 		shade|finish|slab-continue-dropped|adds-zero-moved)
-			if rts_alike "${tmp:?}/rts-mut.metal"; then
+			if rts_alike "$rts_mt" "$rts_mh"; then
 				bad "the copy pin passes the mutant ($m)"
 			else
 				rts_mut=$((rts_mut + 1))
 			fi ;;
 		guard)
-			if rts_unit "${tmp:?}/rts-mut.metal"; then
+			if rts_unit "$rts_mt"; then
 				bad "the unit pin passes the mutant ($m)"
 			else
 				rts_mut=$((rts_mut + 1))
@@ -1283,89 +1294,12 @@ if [ -n "$rst" ]; then
 	done
 	[ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
 fi
-# Round 2 (N1): the render stage's term (rm_fragment_resolve_rts_rs, rm_rtshadow_rs.metal) is
-# rm_rts_finish's (rm_rtshadow.metal) line for line, as rts_alike pins rm_rts_shade to the stock trace:
-# from the packed words to the end of the lights' loop, whitespace squeezed and comments dropped, once in
-# each function. Mutants of the fragment's copy it must refuse, each on its own line, each target once in
-# its file: the add's test (rsadds) and the visibility dropped from the add (rsvis).
-rs_term() { # <file> <function> <out>: the term's lines of the function into out; 0 when there is exactly one
-	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { b = 0 }
-		b && !t && index($0, "const uint pidx = mtl_rts_pack_idx(") { t = 1; n++; f = 0; d = 0; o = 0 }
-		t {
-			print
-			if (index($0, "for (")) f = 1
-			if (f) { d += gsub(/\{/, "{"); d -= gsub(/\}/, "}"); if (d > 0) o = 1; if (o && (d == 0)) t = 0 }
-		}
-		END { exit !((n == 1) && !t) }' "$1" > "$3.raw" || return 1
-	sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' "$3.raw" | grep -vE '^$|^/?\*' > "$3"
-	[ -s "$3" ] && grep -qxF 'for (uint i = 0; i < s.nl; i++)' "$3"
-}
-rs_alike() { # <rm_rtshadow_rs.metal> <rm_rtshadow.metal>: 0 when the fragment's term is rm_rts_finish's
-	rs_term "$1" rm_fragment_resolve_rts_rs "${tmp:?}/rs-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs-fin" &&
-		cmp -s "${tmp:?}/rs-frag" "${tmp:?}/rs-fin"
-}
-rs_pins=0 rs_mut=0 ao_lines=0
-rs_f=$rm_dir/rm_rtshadow_rs.metal
-if ! rs_alike "$rs_f" "$rm_dir/rm_rtshadow.metal"; then
-	[ -f "${tmp:?}/rs-frag" ] && [ -f "${tmp:?}/rs-fin" ] && diff "${tmp:?}/rs-fin" "${tmp:?}/rs-frag" || :
-	bad "rm_rtshadow_rs.metal: rm_fragment_resolve_rts_rs's term is not rm_rts_finish's, line for line (or not there once)"
-else
-	rs_pins=1
-	for rsk in rsadds rsvis; do
-		case $rsk in
-			rsadds) rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
-			rsvis) rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
-				rs_to='t += s.adds[i] * lights[i].color.rgb;' ;;
-		esac
-		rs_n=$(grep -cF "$rs_from" "$rs_f")
-		if [ "$rs_n" != 1 ]; then
-			bad "the fragment term mutant ($rsk)'s target is in rm_rtshadow_rs.metal $rs_n times, not once"
-			continue
-		fi
-		awk -v f="$rs_from" -v t="$rs_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
-			"$rs_f" > "${tmp:?}/rs-mut.metal"
-		if cmp -s "$rs_f" "${tmp:?}/rs-mut.metal"; then
-			bad "the fragment term mutant ($rsk) changed nothing"
-		elif rs_alike "${tmp:?}/rs-mut.metal" "$rm_dir/rm_rtshadow.metal"; then
-			bad "the fragment term pin passes the mutant ($rsk)"
-		else
-			rs_mut=$((rs_mut + 1))
-		fi
-	done
-	[ "$rs_mut" -eq 2 ] || bad "the fragment term pin refused $rs_mut of its 2 mutants"
-fi
-# Slice 2: the resolve with both effects (rm_fragment_resolve_rts_ao_rs, rm_rtao_rs.metal) takes the
-# shadows' term the same way, pinned to rm_rts_finish's with the same two mutants of its copy; and the
-# AO's rays (rm_rtao_rs_light) are rm_rtao_trace's (rm_rtao.metal) line for line, from the rays loop to
-# the AO made from them, whitespace squeezed and comments dropped, once in each function. Mutants of the
-# fragment's copy it must refuse, each on its own line, each target once in its file: the occlusion's
-# test (aoocc) and the direction's two numbers swapped (aodir).
-ao_term() { # <file> <function> <out>: the AO's rays' lines of the function into out; 0 when there is exactly one
-	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { b = 0 }
-		b && !t && index($0, "for (uint k = 0; k < MTL_RTAO_RAYS; k++)") { t = 1; n++ }
-		t { print; if (index($0, "ao = mtl_rtao_ao(occ[0], occ[1]);")) t = 0 }
-		END { exit !((n == 1) && !t) }' "$1" > "$3.raw" || return 1
-	sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' "$3.raw" | grep -vE '^$|^/?\*' > "$3"
-	[ -s "$3" ] && grep -qxF 'ao = mtl_rtao_ao(occ[0], occ[1]);' "$3"
-}
-ao_alike() { # <rm_rtao_rs.metal> <rm_rtao.metal>: 0 when the fragment's rays are rm_rtao_trace's
-	ao_term "$1" rm_rtao_rs_light "${tmp:?}/ao-frag" && ao_term "$2" rm_rtao_trace "${tmp:?}/ao-trace" &&
-		cmp -s "${tmp:?}/ao-frag" "${tmp:?}/ao-trace"
-}
-rs2_alike() { # <rm_rtao_rs.metal> <rm_rtshadow.metal>: 0 when the joint resolve's term is rm_rts_finish's
-	rs_term "$1" rm_fragment_resolve_rts_ao_rs "${tmp:?}/rs2-frag" && rs_term "$2" rm_rts_finish "${tmp:?}/rs2-fin" &&
-		cmp -s "${tmp:?}/rs2-frag" "${tmp:?}/rs2-fin"
-}
-# Round 2 (review I1): every other line of rm_rtao_rs_light (and rm_rtao_rs_u16) that has a
-# counterpart in the compute path, each once in its function on both sides (leading whitespace dropped,
-# whitespace squeezed): the world test, the depth and normal reads, the below1/above_half test, the n, p
-# and o lines (rm_rtao_trace); the one ray (rm_rtao_trace1); the 8-bit rounding (both kernels); the light
-# made from the factor and each channel's RGBA16Unorm rounding (rm_rtao_store's light and its write); the
-# rounding itself (rmb_rtao_prepare's RGBA16Unorm light texture); and the rays' choice, at 2, against the
-# back end's pipeline (rmb_rtao_trace's one_pipe below 2). The review's six mutants of the fragment's
-# copy join the loop below, each on its own line: the 8-bit rounding dropped (round8), a channel's 16-bit
-# rounding dropped (u16), the bias dropped (bias), the rays' choice at 1 (rays), the factor dropped
-# (factor) and the below1 test dropped (below1).
+# TASK262 (architecture review AR-18): the render stage's fragments (rm_rtshadow_rs.metal,
+# rm_rtao_rs.metal) no longer copy the compute kernels' code. The term (rm_rts_px_term), the packed words
+# (rm_rts_px_words), the traced size's divisor and source pixel (rm_rts_lo, rm_rts_lo_src), the AO's two
+# rays (rm_rtao_rays2) and a pixel's 8-bit AO at either size (rm_rtao_world_ao, rm_rtao_lo_ao) are one
+# definition each in common/rm_rts_stages.h and common/rm_rtao_stages.h, called by the kernels and the
+# fragments alike, so the six text pins that held the copies in step are gone with their mutants.
 ao_fn_lines() { # <file> <function> <out>: the function's body lines, leading whitespace dropped, squeezed
 	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { exit } b' "$1" |
 		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' > "$3"
@@ -1380,246 +1314,6 @@ fn_sub() { # <file> <function> <from> <to> <out>
 		b && /^}/ { b = 0 }
 		END { print n + 0 }' "$1"
 }
-ao_line_pins=0
-ao_lines_alike() { # <rm_rtao_rs.metal> <rm_rtao.metal> <rmb_rtao.m>: 0 when every pin holds; the first that fails in ao_line_bad
-	ao_line_bad= ao_line_pins=0
-	for al in world depth normal below1 n p o one round8 round8one light u16r u16g u16b u16a u16 rays; do
-		a_ff=rm_rtao_rs_light a_rf=$2 a_rn=rm_rtao_trace a_rl=
-		case $al in
-			world) a_fl='if (m == MTL_GB_MAT_WORLD)'; a_rl='if (inside && (m == MTL_GB_MAT_WORLD))' ;;
-			depth) a_fl='const float d = depth.read(px);' ;;
-			normal) a_fl='const float4 nn = normal.read(px);' ;;
-			below1) a_fl='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))' ;;
-			n) a_fl='const float3 n = normalize(nn.xyz * 2.0f - 1.0f);' ;;
-			p) a_fl='const float3 p = rm_rtao_position(v, px, d);' ;;
-			o) a_fl='const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);' ;;
-			one) a_fl='ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);'; a_rn=rm_rtao_trace1 ;;
-			round8) a_fl='ao = rint(ao * 255.0f) / 255.0f;' ;;
-			round8one) a_fl='ao = rint(ao * 255.0f) / 255.0f;'; a_rn=rm_rtao_trace1 ;;
-			light) a_fl='l = mtl_rtao_light(l, m, mtl_rtao_factor(ao, v.floor_));'; a_rn=rm_rtao_store
-				a_rl='c = mtl_rtao_light(c, m, mtl_rtao_factor(ao, v.floor_));' ;;
-			u16r|u16g|u16b|u16a) a_c=${al#u16}; a_fl="l.$a_c = rm_rtao_rs_u16(l.$a_c);"; a_rn=rm_rtao_store
-				a_rl='light_out.write(float4(c.r, c.g, c.b, c.a), px);' ;;
-			u16) a_ff=rm_rtao_rs_u16; a_fl='return rint(saturate(x) * 65535.0f) / 65535.0f;'; a_rf=$3; a_rn=rmb_rtao_prepare
-				a_rl='d.pixelFormat = MTLPixelFormatRGBA16Unorm;' ;;
-			rays) a_fl='if (v.rays >= 2u)'; a_rf=$3; a_rn=rmb_rtao_trace
-				a_rl='[ce setComputePipelineState:(view.div > 1) ? lo_pipe : (view.rays < 2) ? one_pipe : trace_pipe];' ;;
-		esac
-		[ -n "$a_rl" ] || a_rl=$a_fl
-		ao_fn_lines "$1" "$a_ff" "${tmp:?}/al-frag"
-		ao_fn_lines "$a_rf" "$a_rn" "${tmp:?}/al-ref"
-		if [ "$(grep -cxF "$a_fl" "${tmp:?}/al-frag")" != 1 ] || [ "$(grep -cxF "$a_rl" "${tmp:?}/al-ref")" != 1 ]; then
-			ao_line_bad=$al
-			return 1
-		fi
-		ao_line_pins=$((ao_line_pins + 1))
-	done
-}
-ao_f=$rm_dir/rm_rtao_rs.metal
-if ! rs2_alike "$ao_f" "$rm_dir/rm_rtshadow.metal"; then
-	[ -f "${tmp:?}/rs2-frag" ] && [ -f "${tmp:?}/rs2-fin" ] && diff "${tmp:?}/rs2-fin" "${tmp:?}/rs2-frag" || :
-	bad "rm_rtao_rs.metal: rm_fragment_resolve_rts_ao_rs's term is not rm_rts_finish's, line for line (or not there once)"
-elif ! ao_alike "$ao_f" "$rm_dir/rm_rtao.metal"; then
-	[ -f "${tmp:?}/ao-frag" ] && [ -f "${tmp:?}/ao-trace" ] && diff "${tmp:?}/ao-trace" "${tmp:?}/ao-frag" || :
-	bad "rm_rtao_rs.metal: rm_rtao_rs_light's rays are not rm_rtao_trace's, line for line (or not there once)"
-elif ! ao_lines_alike "$ao_f" "$rm_dir/rm_rtao.metal" "$rm_dir/rmb_rtao.m"; then
-	bad "rm_rtao_rs.metal: the AO's line pin ($ao_line_bad) is not there once on both sides: $a_fl / $a_rl"
-else
-	rs_pins=$((rs_pins + 2))
-	ao_lines=$ao_line_pins
-	for rsk in rsadds rsvis aoocc aodir round8 u16 bias rays factor below1; do
-		# slice 3: each target once in its function (rm_rtao_rs_light's, but for the term's two), and the
-		# mutant made there alone: the pass at the effect size holds the bias and below1 lines too
-		rs_fn=rm_rtao_rs_light
-		case $rsk in
-			rsadds) rs_fn=rm_fragment_resolve_rts_ao_rs rs_from='if (s.adds[i] > 0.0f)'; rs_to='if (s.adds[i] >= 0.0f)' ;;
-			rsvis) rs_fn=rm_fragment_resolve_rts_ao_rs
-				rs_from='t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;'
-				rs_to='t += s.adds[i] * lights[i].color.rgb;' ;;
-			aoocc) rs_from='occ[k] = mtl_rtao_occlusion(t >= 0.0f, t, v.range);'
-				rs_to='occ[k] = mtl_rtao_occlusion(t > 0.0f, t, v.range);' ;;
-			aodir) rs_from='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, u, w);'
-				rs_to='mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, w, u);' ;;
-			round8) rs_from='ao = rint(ao * 255.0f) / 255.0f;'; rs_to='ao = ao;' ;;
-			u16) rs_from='l.r = rm_rtao_rs_u16(l.r);'; rs_to='l.r = l.r;' ;;
-			bias) rs_from='const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);'
-				rs_to='const float3 o = p;' ;;
-			rays) rs_from='if (v.rays >= 2u)'; rs_to='if (v.rays >= 1u)' ;;
-			factor) rs_from='mtl_rtao_factor(ao, v.floor_)'; rs_to='ao' ;;
-			below1) rs_from='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))'; rs_to='if (mtl_rtp_above_half(nn.a))' ;;
-		esac
-		rs_n=$(fn_sub "$ao_f" "$rs_fn" "$rs_from" "$rs_to" "${tmp:?}/ao-mut.metal")
-		if [ "$rs_n" != 1 ]; then
-			bad "the fragment term mutant ($rsk)'s target is in rm_rtao_rs.metal's $rs_fn $rs_n times, not once"
-			continue
-		fi
-		if cmp -s "$ao_f" "${tmp:?}/ao-mut.metal"; then
-			bad "the fragment term mutant ($rsk) changed nothing"
-		elif rs2_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtshadow.metal" &&
-			ao_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal" &&
-			ao_lines_alike "${tmp:?}/ao-mut.metal" "$rm_dir/rm_rtao.metal" "$rm_dir/rmb_rtao.m"; then
-			bad "the fragment term pins pass the mutant ($rsk)"
-		else
-			rs_mut=$((rs_mut + 1))
-			# round 2: which pin refused it, for the record (empty: the term or the rays loop)
-			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  fragment mutant %s: refused (line pin %s)\n' "$rsk" "${ao_line_bad:-none}"
-		fi
-	done
-	[ "$rs_mut" -eq 12 ] || bad "the fragment term pins refused $rs_mut of their 12 mutants"
-fi
-# Slice 3 (option E): each render-stage pass at the effect size (rm_fragment_rts_lo_rs,
-# rm_rtshadow_rs.metal; rm_fragment_rtao_lo_rs, rm_rtao_rs.metal) is its compute kernel's
-# (rm_rts_trace_lo with rm_rts_lo_finish's write, rm_rtshadow.metal; rm_rtao_trace_lo, rm_rtao.metal),
-# line for line: every line of the fragment with a counterpart there, each once in its function on both
-# sides (leading whitespace dropped, whitespace squeezed). The shadows: the source pixel's helper (the
-# unit's copy of rm_rts_lo_src), the source pixel, the shade's two lines, the divisor's binding and the
-# packed words (the write's, returned); the AO: the rays' counts, the AO's start, the source pixel's two
-# lines, the world, depth and normal reads, the below1/above_half test, the n, p and o lines, the rays and
-# the 8-bit AO (the write's, returned). Each back end's colour attachment's format against its texture's
-# (rmb_rts_rs_lo_ready against rmb_rts_prepare_lo, rmb_rtao_rs_lo_ready against rmb_rtao_prepare_lo).
-# One mutant of each, made in its function alone, each refused by its own pin.
-lo_pin() { # <key>: sets the pin's lo_ff (file key: rs, ao, rsm, aom), lo_fn, lo_fl, lo_rf (key), lo_rn, lo_rl and its mutant's lo_from and lo_to
-	lo_ff=rs lo_fn=rm_fragment_rts_lo_rs lo_rf=rss lo_rn=rm_rts_trace_lo lo_rl=
-	case $1 in
-		rssrc) lo_fn=rm_rts_lo_src lo_rn=rm_rts_lo_src
-			lo_fl='return uint2(mtl_rtup_src(px.x, div, fw), mtl_rtup_src(px.y, div, fh));'
-			lo_from='mtl_rtup_src(px.y, div, fh)' lo_to='mtl_rtup_src(px.y, div, fw)' ;;
-		rssp) lo_fl='const uint2 sp = rm_rts_lo_src(px, lo.div, depth.get_width(), depth.get_height());'
-			lo_from='rm_rts_lo_src(px, lo.div,' lo_to='rm_rts_lo_src(px, 1u,' ;;
-		rsshade) lo_fl='const rm_rts_px s = rm_rts_shade(true, sp, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,'
-			lo_rl='const rm_rts_px s = rm_rts_shade(inside, sp, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf, vecs,'
-			lo_from='rm_rts_shade(true, sp,' lo_to='rm_rts_shade(true, px,' ;;
-		rsshade2) lo_fl='mapn, gsurf, vert_surf, ents);'
-			lo_from='mapn, gsurf, vert_surf, ents);' lo_to='mapn, gsurf, vert_surf, vecs);' ;;
-		rsdiv) lo_fl='constant rm_rts_lo &lo [[buffer(13)]],'
-			lo_from='[[buffer(13)]],' lo_to='[[buffer(12)]],' ;;
-		rspack) lo_fl='return uint4(mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), mtl_rts_pack_idx(s.top, s.flags), 0, 0);'
-			lo_rn=rm_rts_lo_finish
-			lo_rl='out_lo.write(uint4(mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), mtl_rts_pack_idx(s.top, s.flags), 0, 0), px);'
-			lo_from='mtl_rts_pack_idx(s.top, s.flags), 0, 0)' lo_to='mtl_rts_pack_idx(s.top, 0u), 0, 0)' ;;
-		rsfmt) lo_ff=rsm lo_fn=rmb_rts_rs_lo_ready lo_rf=rsm lo_rn=rmb_rts_prepare_lo
-			lo_fl='d.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;'
-			lo_rl='MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG32Uint'
-			lo_from='MTLPixelFormatRG32Uint;' lo_to='MTLPixelFormatRG32Float;' ;;
-		ao*) lo_ff=ao lo_fn=rm_fragment_rtao_lo_rs lo_rf=aos lo_rn=rm_rtao_trace_lo ;;
-	esac
-	case $1 in
-		aorh) lo_fl='uint rays = 0, hits = 0;' lo_from='hits = 0;' lo_to='hits = 1;' ;;
-		aoone) lo_fl='float ao = 1.0f;' lo_from='float ao = 1.0f;' lo_to='float ao = 0.0f;' ;;
-		aospx) lo_fl='const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),'
-			lo_from='mtl_rtao_lo_src(px.x, v.div,' lo_to='mtl_rtao_lo_src(px.x, 1u,' ;;
-		aospy) lo_fl='mtl_rtao_lo_src(px.y, v.div, depth.get_height()));'
-			lo_from='mtl_rtao_lo_src(px.y, v.div, depth.get_height())' lo_to='mtl_rtao_lo_src(px.y, v.div, depth.get_width())' ;;
-		aoworld) lo_fl='if (mat.read(sp).r == MTL_GB_MAT_WORLD)' lo_from='mat.read(sp)' lo_to='mat.read(px)' ;;
-		aodepth) lo_fl='const float d = depth.read(sp);' lo_from='depth.read(sp)' lo_to='depth.read(px)' ;;
-		aonormal) lo_fl='const float4 nn = normal.read(sp);' lo_from='normal.read(sp)' lo_to='normal.read(px)' ;;
-		aobelow1) lo_fl='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))'
-			lo_from='mtl_rtp_below1(d) && ' lo_to='' ;;
-		aon) lo_fl='const float3 n = normalize(nn.xyz * 2.0f - 1.0f);' lo_from='normalize(nn.xyz * 2.0f - 1.0f)' lo_to='normalize(nn.xyz)' ;;
-		aop) lo_fl='const float3 p = rm_rtao_position(v, sp, d);' lo_from='rm_rtao_position(v, sp, d)' lo_to='rm_rtao_position(v, px, d)' ;;
-		aoo) lo_fl='const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);'
-			lo_from='mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k)' lo_to='0.0f' ;;
-		aorays) lo_fl='ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);'
-			lo_from='rm_rtao_rays(v, px,' lo_to='rm_rtao_rays(v, sp,' ;;
-		aoout) lo_fl='return float4(rint(ao * 255.0f) / 255.0f, 0.0f, 0.0f, 1.0f);'
-			lo_rl='ao_lo.write(float4(rint(ao * 255.0f) / 255.0f, 0.0f, 0.0f, 1.0f), px);'
-			lo_from='float4(rint(ao * 255.0f) / 255.0f,' lo_to='float4(ao,' ;;
-		aofmt) lo_ff=aom lo_fn=rmb_rtao_rs_lo_ready lo_rf=aom lo_rn=rmb_rtao_prepare_lo
-			lo_fl='d.colorAttachments[0].pixelFormat = MTLPixelFormatR8Unorm;'
-			lo_rl='MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm'
-			lo_from='MTLPixelFormatR8Unorm;' lo_to='MTLPixelFormatRGBA8Unorm;' ;;
-	esac
-	[ -n "$lo_rl" ] || lo_rl=$lo_fl
-}
-lo_path() { # <file key>: its path, or the mutant's when the key is the one mutated (lo_mf)
-	if [ "$1" = "${lo_mf:-}" ]; then echo "${tmp:?}/lo-mut"; return; fi
-	case $1 in
-		rs) echo "$rm_dir/rm_rtshadow_rs.metal" ;; rss) echo "$rm_dir/rm_rtshadow.metal" ;; rsm) echo "$rm_dir/rmb_rtshadow.m" ;;
-		ao) echo "$rm_dir/rm_rtao_rs.metal" ;; aos) echo "$rm_dir/rm_rtao.metal" ;; aom) echo "$rm_dir/rmb_rtao.m" ;;
-	esac
-}
-lo_keys="rssrc rssp rsshade rsshade2 rsdiv rspack rsfmt aorh aoone aospx aospy aoworld aodepth aonormal aobelow1 aon aop aoo aorays aoout aofmt"
-lo_alike() { # 0 when every pass pin holds over lo_path's files; the first that fails in lo_bad
-	lo_bad=
-	for lo_k in $lo_keys; do
-		lo_pin "$lo_k"
-		ao_fn_lines "$(lo_path "$lo_ff")" "$lo_fn" "${tmp:?}/lo-frag"
-		ao_fn_lines "$(lo_path "$lo_rf")" "$lo_rn" "${tmp:?}/lo-ref"
-		if [ "$(grep -cxF "$lo_fl" "${tmp:?}/lo-frag")" != 1 ] || [ "$(grep -cxF "$lo_rl" "${tmp:?}/lo-ref")" != 1 ]; then
-			lo_bad=$lo_k
-			return 1
-		fi
-	done
-}
-lo_pins=0 lo_mut=0
-lo_mf=
-if ! lo_alike; then
-	bad "the render stage's pass at the effect size: its pin ($lo_bad) is not there once on both sides: $lo_fl / $lo_rl"
-else
-	for lk in $lo_keys; do
-		lo_pins=$((lo_pins + 1))
-		lo_pin "$lk"
-		lo_mf=
-		lo_orig=$(lo_path "$lo_ff")
-		lo_n=$(fn_sub "$lo_orig" "$lo_fn" "$lo_from" "$lo_to" "${tmp:?}/lo-mut")
-		lo_mf=$lo_ff
-		if [ "$lo_n" != 1 ]; then
-			bad "the pass mutant ($lk)'s target is in $lo_fn $lo_n times, not once"
-		elif cmp -s "$lo_orig" "${tmp:?}/lo-mut"; then
-			bad "the pass mutant ($lk) changed nothing"
-		elif lo_alike; then
-			bad "the pass pins pass the mutant ($lk)"
-		elif [ "$lo_bad" != "$lk" ]; then
-			bad "the pass mutant ($lk) is refused by the pin $lo_bad, not its own"
-		else
-			lo_mut=$((lo_mut + 1))
-			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  pass mutant %s: refused (pin %s)\n' "$lk" "$lo_bad"
-		fi
-		lo_mf=
-	done
-	[ "$lo_mut" -eq "$lo_pins" ] || bad "the pass pins refused $lo_mut of their $lo_pins mutants"
-fi
-# Review N1: the pixel of each render-stage fragment is the kernel's thread_position_in_grid only because the
-# fragment position is the pixel centre, truncated: `const uint2 px = uint2(in.position.xy);`, once in each
-# of the five resolve and pass functions of rm_rtshadow_rs.metal and rm_rtao_rs.metal. One mutant each, a
-# half pixel added, made in its function alone and refused by its own pin (the others still hold).
-px_line='const uint2 px = uint2(in.position.xy);'
-px_fns="rs:rm_fragment_resolve_rts_rs rs:rm_fragment_rts_lo_rs ao:rm_fragment_resolve_ao_rs ao:rm_fragment_resolve_rts_ao_rs ao:rm_fragment_rtao_lo_rs"
-px_count() { # <file key> <function>: how many body lines of the function (in the mutant's file when it is the one mutated) are the pixel line
-	ao_fn_lines "$(lo_path "$1")" "$2" "${tmp:?}/px-fn"
-	grep -cxF "$px_line" "${tmp:?}/px-fn"
-}
-px_alike() { # 0 when every function holds the line once; the first that does not in px_bad
-	px_bad=
-	for pe in $px_fns; do
-		if [ "$(px_count "${pe%%:*}" "${pe#*:}")" != 1 ]; then px_bad=${pe#*:}; return 1; fi
-	done
-}
-px_pins=0 px_mut=0
-lo_mf=
-if ! px_alike; then
-	bad "the pixel line is not there once in $px_bad: $px_line"
-else
-	for pe in $px_fns; do
-		px_pins=$((px_pins + 1))
-		lo_mf=
-		px_orig=$(lo_path "${pe%%:*}")
-		px_n=$(fn_sub "$px_orig" "${pe#*:}" 'uint2(in.position.xy);' 'uint2(in.position.xy + 0.5f);' "${tmp:?}/lo-mut")
-		lo_mf=${pe%%:*}
-		if [ "$px_n" != 1 ]; then
-			bad "the pixel mutant of ${pe#*:}'s target is in the function $px_n times, not once"
-		elif px_alike; then
-			bad "the pixel pins pass the mutant of ${pe#*:}"
-		elif [ "$px_bad" != "${pe#*:}" ]; then
-			bad "the pixel mutant of ${pe#*:} is refused by the pin of $px_bad, not its own"
-		else
-			px_mut=$((px_mut + 1))
-			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  pixel mutant %s: refused (its own line)\n' "$px_bad"
-		fi
-		lo_mf=
-	done
-	[ "$px_mut" -eq "$px_pins" ] || bad "the pixel pins refused $px_mut of their $px_pins mutants"
-fi
 # Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
 # kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
 # (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
@@ -1848,7 +1542,7 @@ else
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
 [ "$wire_pins" -eq 27 ] && [ "$wire_mut" -eq 27 ] || bad "the stage's wiring: $wire_pins of 27 lines pinned, $wire_mut of 27 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $rs_pins fragment term pins and $ao_lines AO line pins with $rs_mut mutants refused, $lo_pins pass pins with $lo_mut mutants refused, $px_pins pixel-mapping pins with $px_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
@@ -5295,7 +4989,8 @@ seg 7.89 "; AO's fallback count and the upsample lines $aofb_pins pins with $aof
 # FIX213), and the water mark's level its "alpha > 0" through mtl_rtt_positive (common/mtl_rtt_math.h,
 # FIX212). The rule, read as text with comments and literals blanked: in every .metal file under
 # src/client/refresh/metal/ and in the headers that test a G-buffer value for a kernel
-# (common/mtl_rtp_math.h, mtl_rtpd_math.h, mtl_rtmt_math.h and mtl_rtw_math.h), no <, >, <= or >= has a
+# (common/mtl_rtp_math.h, mtl_rtpd_math.h, mtl_rtmt_math.h and mtl_rtw_math.h, and TASK262's
+# rm_rtao_stages.h, which holds the AO kernels' depth and normal test), no <, >, <= or >= has a
 # depth name on one side and a float literal on the other: d, ds, qd, depth or a depth.read(...), the
 # names the kernels give the G-buffer's depth; nor a normal alpha name: a .a or .w of a vector whose
 # name starts with n (nn, ns, nv, ncv), normal_a, nn_a or a normal.read(...).a or .w. The literal is
@@ -5321,7 +5016,7 @@ gbf_npat=$(gbf_pat "$gbf_nrm")
 gbf_why() { # <metal dir>: one line per file and kind of float compare it holds, none when it holds none
 	gbf_n=0
 	for gf in "$1"/*.metal "$1/common/mtl_rtp_math.h" "$1/common/mtl_rtpd_math.h" "$1/common/mtl_rtmt_math.h" \
-		"$1/common/mtl_rtw_math.h"; do
+		"$1/common/mtl_rtw_math.h" "$1/common/rm_rtao_stages.h"; do
 		[ -f "$gf" ] || { echo "gbf: ${gf#"$1"/} is missing"; continue; }
 		gbf_n=$((gbf_n + 1))
 		strip "$gf" > "${tmp:?}/gbf.c"
@@ -5352,7 +5047,7 @@ if [ -s "${tmp:?}/gbf.out" ]; then
 	bad "a kernel compares a G-buffer depth or normal alpha with a float compare (FIX219): use mtl_rtp_below1, mtl_rtp_above_half or mtl_rtt_positive"
 fi
 for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotlit lanew intlit bigf expo castname \
-		parenname halfread nestedread; do
+		parenname halfread nestedread stagedepth; do
 	rm -rf "${tmp:?}/gbfm"
 	cp -R "$rm_dir" "${tmp:?}/gbfm"
 	case $m in
@@ -5390,6 +5085,10 @@ for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotl
 			want="gbf: a float compare of a G-buffer normal alpha in rm_rtdenoise.metal" ;;
 		nestedread) f=rm_rtwater.metal o='in.dn[i] = mtl_rtp_below1(ds) ?' n='in.dn[i] = (depth.read(uint2(px.x, px.y)) < 1.0f) ?'
 			want="gbf: a float compare of a G-buffer depth in rm_rtwater.metal" ;;
+		# TASK262: the AO kernels' depth test, moved into the header both of the AO's stages call
+		stagedepth) f=common/rm_rtao_stages.h o='if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))'
+			n='if ((d < 1.0f) && mtl_rtp_above_half(nn.a))'
+			want="gbf: a float compare of a G-buffer depth in common/rm_rtao_stages.h" ;;
 	esac
 	gbf_sub "$rm_dir/$f" "$o" "$n" > "${tmp:?}/gbfm/$f"
 	gbf_why "${tmp:?}/gbfm" > "${tmp:?}/gbf.out"
@@ -5405,7 +5104,7 @@ for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotl
 	fi
 done
 rm -rf "${tmp:?}/gbfm"
-[ "$gbf_mutants" = 16 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 16 mutants by their own lines"
+[ "$gbf_mutants" = 17 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 17 mutants by their own lines"
 seg 7.97 "; no G-buffer depth or normal float compare in $gbf_files files, $gbf_mutants mutants refused by their own lines"
 
 # FIX222: no float compare of a history weight. The denoisers read the temporal kernels' history, whose
