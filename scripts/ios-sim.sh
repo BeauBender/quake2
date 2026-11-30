@@ -514,7 +514,7 @@ launch)
 	{
 		for _ in $(seq "$loads"); do
 			printf '%s\n' "----- refresher initialization -----" "Using the linked-in renderer: ref_metal (linked in)" \
-				"Metal device: Fake GPU" "Metal supportsFamily (apple5 to apple9): none" "$skip" "$safeline" "Drawable size: $drawable"
+				"Metal device: Fake GPU" "Metal supportsFamily (apple5 to apple11): none" "$skip" "$safeline" "Drawable size: $drawable"
 		done
 		printf '%s\n' "Wrote q2_0000.tga" "ref_metal: metal_stats: 30 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, "
 		# the app's own quit path (Com_Quit, then the renderer's close), unless it was killed, crashed or stays

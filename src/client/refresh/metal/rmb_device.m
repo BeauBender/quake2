@@ -766,7 +766,14 @@ rmb_open(rmb_caps_t *caps, char *err, size_t errlen)
 
 		for (n = RMB_FAMILY_FIRST; n <= RMB_FAMILY_LAST; n++)
 		{
-			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple9 are 1001 to 1009 */
+			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple11 are 1001 to 1011. The
+			   value is computed from Apple1, so an SDK that does not define
+			   Apple10 and Apple11 still builds; a system that does not know
+			   them answers no, and the highest family it knows is the one
+			   reported. The effect gates also compare that number, always as
+			   "at least" (apple6, apple9), so apple10 and apple11 take
+			   apple9's path; the other gates read supportsRaytracing and
+			   the MetalFX checks. */
 			if ([rmb_device supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + n - 1)])
 			{
 				caps->families |= RMB_FAMILY_BIT(n);

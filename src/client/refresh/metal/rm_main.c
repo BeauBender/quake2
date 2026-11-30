@@ -696,7 +696,7 @@ RI_Init(void)
 	/* the capability report, once per context */
 	rm_caps_family_list(caps.families, families, sizeof(families));
 	R_Printf(PRINT_ALL, "Metal device: %s\n", caps.device);
-	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple9): %s\n", families);
+	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple11): %s\n", families);
 	R_Printf(PRINT_ALL, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			caps.raytracing ? "yes" : "no", caps.raytracing_render ? "yes" : "no");
 
