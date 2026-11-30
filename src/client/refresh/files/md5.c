@@ -1478,8 +1478,12 @@ MD5_SkinMesh(const md5_model_t *model, int mesh, const md5_pose_t *joints,
 		}
 	}
 
-	/* Normals: each triangle's (b - a) x (c - a), whose length is twice
-	 * its area, added to its three vertices, then made unit. */
+	/* Normals: each triangle's (c - a) x (b - a), whose length is twice
+	 * its area, added to its three vertices, then made unit. Doom 3's
+	 * triangles wind clockwise seen from outside (198 of the 200 meshes
+	 * of the player's re-release copy have a negative signed volume
+	 * under (b - a) x (c - a), docs/runbook/TASK268.md), so this is
+	 * the outward normal. */
 	memset(normals, 0, sizeof(float) * 3 * (size_t)m->num_verts);
 	for (i = 0; i < m->num_tris; i++)
 	{
@@ -1493,9 +1497,9 @@ MD5_SkinMesh(const md5_model_t *model, int mesh, const md5_pose_t *joints,
 			e1[j] = b[j] - a[j];
 			e2[j] = c[j] - a[j];
 		}
-		n[0] = e1[1] * e2[2] - e1[2] * e2[1];
-		n[1] = e1[2] * e2[0] - e1[0] * e2[2];
-		n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+		n[0] = e2[1] * e1[2] - e2[2] * e1[1];
+		n[1] = e2[2] * e1[0] - e2[0] * e1[2];
+		n[2] = e2[0] * e1[1] - e2[1] * e1[0];
 		for (j = 0; j < 3; j++)
 		{
 			float *out = normals + 3 * m->tris[i][j];

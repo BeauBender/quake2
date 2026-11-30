@@ -50,7 +50,7 @@
 #define MD5_MAX_TRIS 16384
 #define MD5_MAX_WEIGHTS 16384
 #define MD5_MAX_VERT_WEIGHTS 16
-#define MD5_MAX_FRAMES 1024
+#define MD5_MAX_FRAMES 2048
 /* Six components a joint (three of position, three of orientation). */
 #define MD5_MAX_COMPONENTS (6 * MD5_MAX_JOINTS)
 #define MD5_MAX_FRAMERATE 240
@@ -62,7 +62,8 @@
 #define MD5_MAX_FILE (16 * 1024 * 1024)
 /* The largest magnitude of a position, texture coordinate or bound. */
 #define MD5_MAX_COORD 65536.0f
-/* The largest magnitude of a stored quaternion component. */
+/* The largest magnitude of a stored quaternion component: 1 and a
+ * margin for rounding in the exporter. */
 #define MD5_MAX_QUAT 1.01f
 /* The largest magnitude of a weight's bias. */
 #define MD5_MAX_BIAS 4.0f
@@ -199,8 +200,10 @@ void MD5_PoseMatrix(const md5_pose_t *pose, float m[3][4]);
  * Skins mesh mesh of the model at joints (num_joints model-space poses,
  * from MD5_BindPose or MD5_FrameJoints) into positions and normals, three
  * floats a vertex each, capacity vertices long. A vertex's normal is the
- * normalized sum of its triangles' area-weighted normals, (0, 0, 1) for a
- * vertex no triangle with an area uses.
+ * normalized sum of its triangles' area-weighted outward normals, where a
+ * triangle (a, b, c) winds clockwise seen from outside, as Doom 3's do:
+ * (c - a) x (b - a). It is (0, 0, 1) for a vertex no triangle with an
+ * area uses.
  */
 md5_status_t MD5_SkinMesh(const md5_model_t *model, int mesh,
 		const md5_pose_t *joints, int num_joints, float *positions,

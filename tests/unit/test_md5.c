@@ -47,9 +47,10 @@
  * Vertex 2: half of each of those two weights: (6, 0.5, 0).
  * Vertex 3: one weight on the root at (0, 0, 4): (0, 0, 4).
  *
- * Triangles (0, 1, 3) and (0, 2, 3) lie in one plane, whose normal
- * (1 - 0) x (3 - 0) is (8, 1, 0) x (-2, 0, 4) = (4, -32, 2), that is
- * (2, -16, 1) / sqrt(261).
+ * Triangles (0, 1, 3) and (0, 2, 3) lie in one plane. They wind
+ * clockwise seen from outside, as Doom 3's do, so the outward normal is
+ * (3 - 0) x (1 - 0) = (-2, 0, 4) x (8, 1, 0) = (-4, 32, -2), that is
+ * (-2, 16, -1) / sqrt(261).
  */
 static const char t_mesh_text[] =
 	"MD5Version 10 // a comment after a keyword\r\n"
@@ -94,8 +95,8 @@ static const char t_mesh_text[] =
  * Vertex 1: (1, 0, 0) turned is (0, 1, 0), plus the arm: (0, 21, 5).
  * Vertex 2: (0, 11.5, 5).
  * Vertex 3: (0, 0, 4) turned is (0, 0, 4), plus the root: (0, 0, 9).
- * The plane is x = 0: (0, 19, 0) x (0, -2, 4) = (76, 0, 0), normal
- * (1, 0, 0).
+ * The plane is x = 0: (3 - 0) x (1 - 0) = (0, -2, 4) x (0, 19, 0) =
+ * (-76, 0, 0), normal (-1, 0, 0).
  */
 static const char t_anim_text[] =
 	"MD5Version 10\n"
@@ -344,7 +345,7 @@ TEST(md5_bind_pose_skins)
 	t_check_vec(pos + 9, 0, 0, 4, "vertex", 3);
 	for (i = 0; i < 4; i++)
 	{
-		t_check_vec(nrm + 3 * i, 2 * k, -16 * k, k, "normal", i);
+		t_check_vec(nrm + 3 * i, -2 * k, 16 * k, -k, "normal", i);
 	}
 
 	/* The arm's matrix takes (1, 0, 0) to vertex 1. */
@@ -404,7 +405,7 @@ TEST(md5_frames_skin)
 	t_check_vec(pos + 9, 0, 0, 9, "vertex", 3);
 	for (i = 0; i < 4; i++)
 	{
-		t_check_vec(nrm + 3 * i, 1, 0, 0, "normal", i);
+		t_check_vec(nrm + 3 * i, -1, 0, 0, "normal", i);
 	}
 
 	T_EQ_INT(MD5_FrameJoints(&a, 2, joints, 2, &err), MD5_ERR_ARG);
