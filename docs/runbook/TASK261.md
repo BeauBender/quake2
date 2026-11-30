@@ -327,7 +327,19 @@ for m in yes relaxed no; do
             BENCH_LOCK=0 scripts/pins.sh record metal $s --replace
     done
 done
+# the default's second record, for the noise floor, into its own store
+for s in world rt-all-metalfx2 rt-shadows rt-ao rt-water rt-sun rt-shadows-half rt-sun-half rt-water-half; do
+    PINS_STORE="$T/store-yes2" PINS_BASEDIR="$Q2DATA" PINS_BIN="$T/rel-yes/quake2" PINS_SEED=12345 \
+        BENCH_LOCK=0 scripts/pins.sh record metal $s --replace
+done
 ```
+
+The two default stores and the two other modes' stores were compared frame by frame against
+`store-yes`. The byte and per-pixel comparison (the count of differing pixels and the largest
+channel difference) was a local script that is not in this repository; the comparator result is
+`scripts/pins/framediff.c` at its default thresholds. All of it was recorded from d56ef7500, whose
+Makefile and sources equal this slice's head for the metallib (the later commits change only
+documentation).
 
 The engine is copied out (`PINS_BIN`) because `record` asks `make -q` about `release/`, which is
 current only for the mode it was last built in. Each frame pair is then compared byte for byte and
@@ -343,8 +355,9 @@ The owner chooses; this slice changes no default.
   infinities while keeping the other fast optimizations. Either makes every guard in the shaders
   mean what its comment says, the four fixes' bit helpers included, with no list to keep. Measured
   so far: every pin passes the comparator; safe changes up to 20 levels on up to 8.5% of a frame,
-  relaxed up to 3 levels (1 outside `rt-all-metalfx2`); the IR keeps a fifth to two fifths more
-  compares. The pins would be re-recorded once, with this reason.
+  relaxed up to 3 levels (1 outside `rt-all-metalfx2`); safe keeps 27% to 67% more compares in
+  the IR than fast (relaxed 15% to 56%), the compares fast math folds away. The pins would be
+  re-recorded once, with this reason.
 - **(b) Keep fast math**, merge `MTL_RTT_BITS` and `MTL_RTM_BITS` into one header, derive the guard's
   file set from the `.metal` files' includes (the `-MM` command above: 39 files today), and ban
   `isfinite`, `isnan` and the "a NaN fails" form there. Measured so far: no pin change (nothing is
