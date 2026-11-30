@@ -1530,12 +1530,14 @@ fi
 #            no group to record: the lock is held by a record that names
 #            its release by hand, also once the command has ended, until
 #            the case removes it (security I1)
-#   held     the stand-in's child is held before its setpgid (FAKE_HOLD,
-#            a FIFO the case writes where it lets the command end), so a
-#            slow start (python3 on a busy host) is held open for the
-#            whole case (FIX255); once let go it says "command-ended" and
-#            exits, as the command would. The parent's setpgid has made
-#            the group, so the lock is kept
+#   held     the stand-in's child is held on a FIFO (FAKE_HOLD, which the
+#            case writes where it lets the command end) and never calls
+#            setpgid or execs: only the parent's setpgid makes the group,
+#            as a command whose own start (python3 on a busy host) is slow
+#            would leave it, and that start is held open for the whole case
+#            (FIX255); once let go it says "command-ended" and exits, as
+#            the command would. The parent's setpgid has made the group, so
+#            the lock is kept
 #   late     held, and the parent makes no group (FAKE_LATE): the stand-in
 #            as it was before FIX255, which names a group that does not
 #            exist yet; the case must refuse it (the mutant group-late)
@@ -1553,7 +1555,7 @@ if pid == 0:
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
         h = os.environ.get("FAKE_HOLD")
         if h:
-            open(h).read()
+            open(h).readline()
             open(os.environ["FAKE_TAP"], "a").write("command-ended\n")
             os._exit(0)
         os.setpgid(0, 0)
@@ -1602,6 +1604,13 @@ sv_lock126() {
 trap '\''trap "" TERM; bench_stop_group "$BENCH_BOUNDED_PID" || :; echo "caller trapped 143"; exit 143'\'' TERM
 st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null > "$_ld/fifo" 2>&1 &
 	_lp=$!
+	# the case holds the hold FIFO (fd 7) and a held stand-in's gate (fd 4)
+	# open for writing until its cleanup is done: a reader that reaches its
+	# open() only after the case wrote "go" still finds it there, where an
+	# open, write and close with no reader yet would drop it (FIX255 review
+	# round 1); opened after the launch, so the lock run does not hold them
+	exec 7<> "$_ld/hold"
+	if [ -n "$_lhd" ]; then exec 4<> "$_lhd"; fi
 	_lg= _lf=
 	_lw="caller bounded 125 untold"
 	[ "$_l6m" != term ] || _lw="caller trapped 143"
@@ -1684,14 +1693,8 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	# the command may end now: the lock shell frees the lock once its group
 	# is gone, or, for a record kept by hand, once the case removes it; a
 	# held stand-in's child is let go through its gate
-	if [ -n "$_lhd" ]; then
-		exec 7<> "$_lhd"
-		echo go >&7
-		exec 7>&-
-	fi
-	exec 7<> "$_ld/hold"
+	if [ -n "$_lhd" ]; then echo go >&4; fi
 	echo go >&7
-	exec 7>&-
 	if [ -z "$l126_why" ]; then
 		if ! proc_await '*ended*'; then
 			l126_why="neither the command nor the lock shell said it ended"
@@ -1716,6 +1719,8 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	fi
 	case $_lg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_lg" 2> /dev/null ;; esac
 	wait "$_lp"
+	exec 7>&-
+	if [ -n "$_lhd" ]; then exec 4>&-; fi
 	proc_close
 	if [ -z "$l126_why" ]; then
 		_ll=$(env BENCH_STATE="$_ld/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
