@@ -372,9 +372,20 @@ DebugViewChosen(void)
 static int
 MetalFXDecided(const char **why)
 {
-	return VidRules_MetalFXDecided(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
-			Cvar_VariableValue("r_presentation"), MetalModeMask(), Cvar_VariableValue("r_metalfx_scale"),
-			DebugViewChosen(), why);
+	const int available = (Cvar_VariableValue("r_rt_available") != 0);
+	const float pres = Cvar_VariableValue("r_presentation");
+	int wanted = 0;
+
+	/* TASK260: an effect is wanted when one of the four runs as the renderer has it */
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		wanted = wanted || VidRules_RTEffective(k, s_built_renderer, available, pres,
+				Cvar_VariableValue(VidRules_RTControl(k)->cvar));
+	}
+
+	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
+			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), Cvar_VariableValue("r_rt_denoiser"), wanted,
+			why);
 }
 
 /* Greys an item with its reason, or enables it with its note. */
@@ -1046,6 +1057,18 @@ TuneMenu_Rules(void)
 			const char *why = NULL;
 
 			if (MetalFXDecided(&why) >= 0)
+			{
+				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });
+				continue;
+			}
+		}
+		/* TASK260: the accumulation is RT7's, which only r_rt_denoiser 1 runs; the denoiser's other values read it as 0 */
+		if (!strcmp(c->cvar, "r_rt_temporal"))
+		{
+			const char *why = NULL;
+
+			if (VidRules_DenoiserAccumOverridden(s_built_renderer, Cvar_VariableValue("r_rt_denoiser"), &why) &&
+				!VidRules_TuneOverridden(i, s_built_renderer, pres))
 			{
 				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });
 				continue;

@@ -270,6 +270,18 @@ int VidRules_MetalFXOverridden(const char *renderer, float presentation);
 int VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
 	int debugview, const char **why);
 int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
+/*
+ * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
+ * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
+ * denoised scaler, while an effect is wanted (wanted: one of the four
+ * effects runs as the renderer has it) and no effect's debug view is
+ * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
+ * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
+ * 0 at r_rt_denoiser 0 and 2, only 1 runs it; *why gets the reason.
+ */
+int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, float denoiser, int wanted, const char **why);
+int VidRules_DenoiserAccumOverridden(const char *renderer, float denoiser, const char **why);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*

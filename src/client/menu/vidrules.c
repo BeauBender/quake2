@@ -889,6 +889,49 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 	return v;
 }
 
+/*
+ * TASK260: what the denoiser overlays, as RM_Effect (rm_main.c) reads it.
+ * At r_rt_denoiser 2 (MetalFX) r_metalfx reads as 3, the denoised scaler,
+ * while an effect is wanted and no development view is drawn (the view is
+ * unscaled) and the GPU has the denoised scaler (modemask); Retro reads
+ * every effect off first, so it keeps its own rule.
+ */
+int
+VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, float denoiser, int wanted, const char **why)
+{
+	if (VidRules_Renderer(renderer) == VIDREF_METAL && !RTRetroInForce(renderer, presentation) &&
+		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted &&
+		(DebugViewEffect(debugview) < 0))
+	{
+		if (why)
+		{
+			*why = "set by the denoiser: denoised";
+		}
+		return 3;
+	}
+
+	return VidRules_MetalFXDecided(renderer, available, presentation, modemask, scale, debugview, why);
+}
+
+/*
+ * TASK260: whether the denoiser reads r_rt_temporal as 0, the accumulation
+ * RT7 runs only at r_rt_denoiser 1 (rm_dn_temporal). *why, when not NULL,
+ * gets the reason the row shows.
+ */
+int
+VidRules_DenoiserAccumOverridden(const char *renderer, float denoiser, const char **why)
+{
+	const int dn = VidRules_DenoiserIndex(denoiser);
+	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) && (dn != 1);
+
+	if (why)
+	{
+		*why = !over ? NULL : (dn == 0) ? "off: the denoiser is off" : "off: the denoiser is MetalFX";
+	}
+	return over;
+}
+
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
 static const char *const pres_names[VIDPRES_COUNT + 1] = { "Stock", "Enhanced", "Retro", "Ray traced", NULL };
 
