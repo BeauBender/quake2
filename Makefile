@@ -1330,6 +1330,7 @@ CLIENT_OBJS_ := \
 	src/client/keybind.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
+	src/client/cl_md5import.o \
 	src/client/cl_pins.o \
 	src/client/cl_network.o \
 	src/client/cl_parse.o \
@@ -1942,6 +1943,7 @@ endif
 # main.c; tests/unit/main.c supplies main(). The client objects
 # (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
+# the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, the sound
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
@@ -1988,6 +1990,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_download.o \
 	$(TESTDIR)/src/client/cl_entities.o \
 	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
 	$(TESTDIR)/src/client/cl_prediction.o \
