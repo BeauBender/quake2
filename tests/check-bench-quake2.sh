@@ -677,6 +677,70 @@ printf 'metric.fullscreen=0\nmetric.drawable_w=640\nmetric.drawable_h=480\n' | c
 q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/metrics.log" > "${T:?}/g2.out" 2> /dev/null || true
 ! grep -q 'gpu_frame_ms\|rtdt_ms\|rtmodels_ms\|rtwater_ms\|stage_' "${T:?}/g2.out" || bad "a log without them gave a frame metric: $(tr '\n' ' ' < "${T:?}/g2.out")"
 
+# The frame GPU time split by the shadow pass (TASK265). Frames 1 and 2 are
+# before skip=2; frames 3 to 10 are the demo's. The shadow pass's line for
+# frame k comes after frame k's last gpu_ms line and before frame k+1's
+# (FIX235: it is printed during frame k+1). Lit frames, by hand: 4 (10 ms), 6
+# (12), 8 (14, split 6 + 8) and 10 (16): n 4, median (12 + 14) / 2 = 13, p90
+# and p95 the 4th of 4 = 16. Unlit frames: 3 (4, split 1 + 3), 5 (6), 7 (8) and
+# 9 (2): n 4, sorted 2 4 6 8, median 5, p90 and p95 8. Frame 2 is lit but
+# skipped (its 80 ms must not count), and the shadow line after the timedemo
+# line and the frame 11 drawn after it are not the demo's. The all-frames
+# count is 8. A line read as naming the frame before or after gives other sets.
+split_log() { # <file>
+	{
+		_sh() { echo "ref_metal: rt shadows: frame $1: 100 pixels, 10 in range, 5 traced, 1 shadowed, 20 rays, 0.100 ms"; }
+		echo 'ref_metal: gpu_ms 90.0000 frame'
+		echo 'ref_metal: gpu_ms 80.0000 frame'
+		_sh 2
+		echo 'ref_metal: rt: frame 3: 1 instances'
+		echo 'ref_metal: gpu_ms 1.0000'
+		echo 'ref_metal: gpu_ms 3.0000 frame'
+		echo 'ref_metal: rt: frame 4: 1 instances'
+		echo 'ref_metal: gpu_ms 10.0000 frame'
+		_sh 4
+		echo 'ref_metal: rt: frame 5: 1 instances'
+		echo 'ref_metal: gpu_ms 6.0000 frame'
+		echo 'ref_metal: rt: frame 6: 1 instances'
+		echo 'ref_metal: gpu_ms 12.0000 frame'
+		_sh 6
+		echo 'ref_metal: rt: frame 7: 1 instances'
+		echo 'ref_metal: gpu_ms 8.0000 frame'
+		echo 'ref_metal: rt: frame 8: 1 instances'
+		echo 'ref_metal: gpu_ms 6.0000'
+		echo 'ref_metal: gpu_ms 8.0000 frame'
+		_sh 8
+		echo 'ref_metal: rt: frame 9: 1 instances'
+		echo 'ref_metal: gpu_ms 2.0000 frame'
+		echo 'ref_metal: rt: frame 10: 1 instances'
+		echo 'ref_metal: gpu_ms 16.0000 frame'
+		_sh 10
+		echo '689 frames, 0.1 seconds: 6890.0 fps'
+		echo 'ref_metal: gpu_ms 500.0000 frame'
+		_sh 11
+	} > "$1"
+}
+split_log "${T:?}/split.log"
+mkcase sp "$ok_set skip=2"
+cat > "${T:?}/sp.want" << 'EOF'
+metric.gpu_frame_ms_lit=13
+metric.gpu_frame_ms_lit_p90=16
+metric.gpu_frame_ms_lit_p95=16
+metric.gpu_frame_ms_lit_n=4
+metric.gpu_frame_ms_unlit=5
+metric.gpu_frame_ms_unlit_p90=8
+metric.gpu_frame_ms_unlit_p95=8
+metric.gpu_frame_ms_unlit_n=4
+EOF
+q2h "${T:?}/sp.case" adapter_metrics "${T:?}/sp.case" "${T:?}/split.log" > "${T:?}/sp.out" 2> "${T:?}/sp.err" || bad "the split metrics failed: $(cat "${T:?}/sp.err")"
+grep '^metric.gpu_frame_ms_\(un\)\{0,1\}lit' "${T:?}/sp.out" > "${T:?}/sp.got" || true
+cmp -s "${T:?}/sp.want" "${T:?}/sp.got" || bad "the lit and unlit frames of the synthetic log: $(diff "${T:?}/sp.want" "${T:?}/sp.got" | tr '\n' ' ')"
+grep -qx metric.gpu_frame_ms_n=8 "${T:?}/sp.out" || bad "the split changed the all-frames metric: $(tr '\n' ' ' < "${T:?}/sp.out")"
+# no shadow line, no split (a log of another pass is not all unlit)
+grep -v 'rt shadows: frame' "${T:?}/split.log" > "${T:?}/split-none.log"
+q2h "${T:?}/sp.case" adapter_metrics "${T:?}/sp.case" "${T:?}/split-none.log" > "${T:?}/sp.out" 2> /dev/null || true
+! grep -q 'lit' "${T:?}/sp.out" || bad "a log without shadow lines gave a split: $(tr '\n' ' ' < "${T:?}/sp.out")"
+
 # The engine still prints the lines the adapter reads.
 fmt() { # <file> <fixed text>
 	grep -qF -- "$2" "$ROOT/$1" || bad "$1 no longer prints: $2"
@@ -906,6 +970,26 @@ for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
 		bad "the mutant (${mu#*@}) passed the frame metrics test"
 	else
 		echo "$me: mutant (${mu#*@}): caught by the frame metrics test"
+	fi
+	unset Q2H_ROOT
+done
+# the split mutants (TASK265): every frame counted as lit, and the line read as
+# naming the next or the previous frame, must each change the split's metrics
+for mu in 's/(lit\[k\] ? "\/gpu_frame_ms_lit" : "\/gpu_frame_ms_unlit")/"\/gpu_frame_ms_lit"/@every frame counted as lit' \
+	's/lit\[gf\] = 1/lit[gf + 1] = 1/@the shadow line read as naming the next frame' \
+	's/lit\[gf\] = 1/lit[gf - 1] = 1/@the shadow line read as naming the previous frame'; do
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the split mutant (${mu#*@}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	q2h "${T:?}/sp.case" adapter_metrics "${T:?}/sp.case" "${T:?}/split.log" 2> /dev/null | grep '^metric.gpu_frame_ms_\(un\)\{0,1\}lit' > "${T:?}/mut.out" || true
+	if cmp -s "${T:?}/sp.want" "${T:?}/mut.out"; then
+		bad "the mutant (${mu#*@}) passed the split metrics test"
+	else
+		echo "$me: mutant (${mu#*@}): caught by the split metrics test"
 	fi
 	unset Q2H_ROOT
 done
