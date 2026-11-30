@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "header/rm_metalfx.h"
+#include "common/rm_dn_reader.h"
 
 int
 rm_fx_mode_of(float v)
@@ -432,12 +433,8 @@ rm_fx_fallback_format(const char *what, int asked, int got, const char *why, cha
 int
 rm_dn_of(float v)
 {
-	if (!isfinite(v) || (v < 1.0f))
-	{
-		return RM_DN_OFF;
-	}
-
-	return (v < 2.0f) ? RM_DN_BILATERAL : RM_DN_METALFX;
+	/* the one reader, common/rm_dn_reader.h, which the video menu reads too */
+	return rm_dn_read(v);
 }
 
 int

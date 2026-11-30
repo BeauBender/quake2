@@ -977,6 +977,7 @@ fx_mutants=0
 if [ -n "$fx" ]; then
 	mkdir "${tmp:?}/fxr"
 	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted vmeffectdrop vmeffectinvert vmrunalways; do
+		rm -rf "${tmp:?}/fxr/common"
 		case $fxr in
 			effectdrop) sed 's/return RM_FX_RESET_EFFECT;/return 0;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			effectinvert) sed 's/if (last->valid \&\& !last->rt \&\& rt)/if (last->valid \&\& last->rt \&\& !rt)/' \
@@ -985,7 +986,13 @@ if [ -n "$fx" ]; then
 				-e 's/^			@SWAP@);$/			temporal);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			# TASK113: r_rt_denoiser's reading without its finite test; MetalFX never falling back; the accumulation
 			# left on under MetalFX; the scaler read as 3 with no effect wanted
-			dnnonfinite) sed '/^rm_dn_of(/,/^}/s/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			# (TASK260: the reading is common/rm_dn_reader.h, so the mutant is a changed copy of it beside a copy of
+			# rm_metalfx.c, which includes the copy first)
+			dnnonfinite)
+				mkdir -p "${tmp:?}/fxr/common"
+				sed 's/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/common/rm_dn_reader.h" \
+					> "${tmp:?}/fxr/common/rm_dn_reader.h"
+				cp "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnfallbackdrop) sed 's/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)))/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)) \&\& !has)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnoverlay) sed 's/return (dn == RM_DN_BILATERAL) ? v : 0.0f;/return (dn != RM_DN_OFF) ? v : 0.0f;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			vmeffectdrop) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), (rt_effect \& 0), has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
@@ -993,7 +1000,8 @@ if [ -n "$fx" ]; then
 			vmrunalways) sed 's/if ((m == RM_FX_DENOISED) \&\& !rt_effect)/if ((m == RM_FX_DENOISED) \&\& (!rt_effect || 1))/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnwanted) sed 's/return ((dn == RM_DN_METALFX) \&\& wanted) ? /return ((dn == RM_DN_METALFX) \&\& (wanted || (dn == RM_DN_METALFX))) ? /' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 		esac
-		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c"; then
+		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c" &&
+			{ [ ! -f "${tmp:?}/fxr/common/rm_dn_reader.h" ] || cmp -s "$rm_dir/common/rm_dn_reader.h" "${tmp:?}/fxr/common/rm_dn_reader.h"; }; then
 			bad "the MetalFX mutant ($fxr) changed nothing"
 		# shellcheck disable=SC2086 # flags is a word list
 		elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/fxr/t" tests/metal/rm_fx_test.c \
@@ -1873,6 +1881,65 @@ if [ -n "$pp" ]; then
 	[ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
 fi
 seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
+
+# TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
+# rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
+# <vidrules.c> <rm_rtwater.c> <rm_rt.c> <out>: the test over those copies; then one-sided mutants, each a reader
+# changed on one side only, which the test must fail: the menu's water hits and the renderer's without their
+# finite test, the menu's accumulation rule without the denoised scaler, the menu's and the renderer's wanted
+# test without its finite test
+rrpbuild() {
+	# shellcheck disable=SC2086 # flags is a word list
+	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
+		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "$rm_dir/rm_metalfx.c" "$2" "$rm_dir/rm_rtao.c" \
+		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
+		src/common/shared/shared.c -lm
+}
+rrp=""
+rrp_mutants=0
+if ! rrpbuild src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "${tmp:?}/rm_reader_parity_test" \
+	> "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_reader_parity_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_reader_parity_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_reader_parity_test.c failed: the menu and the renderer read a cvar value differently"
+else
+	rrp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_reader_parity_test: //')
+	case $rrp in *", 0 failed") ;; *) bad "tests/metal/rm_reader_parity_test.c printed no result line"; rrp="";; esac
+fi
+if [ -n "$rrp" ]; then
+	mkdir "${tmp:?}/rrm"
+	for rrm in mhits rhits maccum mwanted rwanted; do
+		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "${tmp:?}/rrm/"
+		case $rrm in
+			mhits) sed '/^VidRules_WaterHitsIndex(/,/^}/s/return isfinite(value) \&\& (value >= 1.0f);/return (value >= 1.0f);/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			rhits) sed '/^rm_rtw_hits(/,/^}/s/return isfinite(v) \&\& (v >= 1);/return (v >= 1);/' "$rm_dir/rm_rtwater.c" \
+				> "${tmp:?}/rrm/rm_rtwater.c" ;;
+			maccum) sed 's/((dn == 0) || ((dn == 2) \&\& (modemask \& VIDMFX_DENOISED)));/((dn != 1) || (modemask \& 0));/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			mwanted) sed '/^VidRules_RTEffectWanted(/,/^}/s/if (!available || !isfinite(v))/if (!available)/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			rwanted) sed '/^rm_rt_wanted(/,/^}/s/if (!device_raytracing || !isfinite(stats))/if (!device_raytracing)/' \
+				"$rm_dir/rm_rt.c" > "${tmp:?}/rrm/rm_rt.c" ;;
+		esac
+		if cmp -s src/client/menu/vidrules.c "${tmp:?}/rrm/vidrules.c" && cmp -s "$rm_dir/rm_rtwater.c" "${tmp:?}/rrm/rm_rtwater.c" &&
+			cmp -s "$rm_dir/rm_rt.c" "${tmp:?}/rrm/rm_rt.c"; then
+			bad "the reader-parity mutant ($rrm) changed nothing"
+		elif ! rrpbuild "${tmp:?}/rrm/vidrules.c" "${tmp:?}/rrm/rm_rtwater.c" "${tmp:?}/rrm/rm_rt.c" "${tmp:?}/rrm/t" \
+			> "${tmp:?}/rrm.out" 2>&1; then
+			cat "${tmp:?}/rrm.out"
+			bad "the reader-parity mutant ($rrm) does not compile"
+		elif "${tmp:?}/rrm/t" > "${tmp:?}/rrm.out" 2>&1; then
+			bad "tests/metal/rm_reader_parity_test.c passes the reader-parity mutant ($rrm)"
+		else
+			rrp_mutants=$((rrp_mutants + 1))
+		fi
+	done
+	[ "$rrp_mutants" = 5 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 5 mutants"
+fi
+seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
