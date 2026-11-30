@@ -19,7 +19,8 @@
  * the channel once it holds the far end, and the fake keeps its own copy of
  * the far end until that byte comes (FIX240), or exits with 75 when the
  * runner closes the hello socket first: the runner closes the write end of
- * the live pipe, whose read end is FAKE_LIVE_FD, with it. "exit N" as arguments exits
+ * the live pipe, whose read end is FAKE_LIVE_FD, with it. With FAKE_HELLO_FD
+ * or FAKE_LIVE_FD unset the fake exits with 73 at once (FIX250). "exit N" as arguments exits
  * at once after the hello is answered. Commands on the channel, one per
  * line, each answered by a line:
  *
@@ -302,8 +303,17 @@ main(int argc, char **argv)
 		return 73;
 	}
 	hello_fd = atoi(env);
+	/*
+	 * the live pipe is required as the hello socket is (FIX250): without it
+	 * nothing wakes a fake whose hello is dropped unread, which would wait
+	 * for its answer for ever (poll skips a descriptor of -1)
+	 */
 	env = getenv("FAKE_LIVE_FD");
-	live_fd = env != NULL ? atoi(env) : -1;
+	if (env == NULL)
+	{
+		return 73;
+	}
+	live_fd = atoi(env);
 	hello("leader");
 	if (argc == 3 && strcmp(argv[1], "exit") == 0)
 	{

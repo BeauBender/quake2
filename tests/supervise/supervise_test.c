@@ -114,6 +114,8 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	/* the forms that set up a signal state a shell might change run the supervisor with no shell */
 	int chldign = strcmp(form, "chldign") == 0, pendterm = strcmp(form, "pendterm") == 0;
 	int direct = chldign || pendterm, hold = strcmp(form, "bghold") == 0;
+	/* nolive: the fake started with no FAKE_LIVE_FD (FIX250) */
+	int nolive = strcmp(form, "nolive") == 0;
 
 	memset(r, 0, sizeof(*r));
 	r->ev = r->clk = r->hel = r->err = r->live = -1;
@@ -204,6 +206,10 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		}
 		setenv("FAKE_HELLO_FD", "5", 1);
 		setenv("FAKE_LIVE_FD", "6", 1);
+		if (nolive)
+		{
+			unsetenv("FAKE_LIVE_FD");
+		}
 		if (hold)
 		{
 			/* the test build holds between its read of the caller's pid and the watch */
@@ -1969,6 +1975,27 @@ c_hello_unread(struct run *r)
 	return want_status(r, 75);
 }
 
+/*
+ * the fake started with no FAKE_LIVE_FD (FIX250): it must refuse to start,
+ * with 73, as it does with no FAKE_HELLO_FD. Without the live pipe a fake
+ * whose hello is dropped unread would wait for its answer for ever, since
+ * nothing else wakes it (hello-unread, FIX240).
+ */
+static int
+c_live_unset(struct run *r)
+{
+	if (start(r, "nolive", NULL, NULL, NULL))
+	{
+		return 1;
+	}
+	finish(r);
+	if (at(r, "reaped status=73") < 0)
+	{
+		return fail(r, "the fake did not exit 73 with no FAKE_LIVE_FD (events: %s)", r->log);
+	}
+	return want_status(r, 73);
+}
+
 static const struct
 {
 	const char *name;
@@ -2004,6 +2031,7 @@ static const struct
 	{ "orphan", c_orphan, 0 },
 	{ "parent-race", c_parent_race, 1 },
 	{ "hello-unread", c_hello_unread, 0 },
+	{ "live-unset", c_live_unset, 0 },
 };
 
 int
