@@ -45,17 +45,20 @@ TEST(cl_cmd_with_no_time_carries_view_angles)
 	memset(&cl, 0, sizeof(cl));
 	memset(&cls, 0, sizeof(cls));
 	cls.state = ca_disconnected;
-	cls.netchan.outgoing_sequence = 13;
+	cls.netchan.outgoing_sequence = 12;
 
 	cl.viewangles[PITCH] = 12.0f;
 	cl.viewangles[YAW] = 200.0f;
 	cl.viewangles[ROLL] = 0.0f;
 
 	/* sync the file's last-frame time to sys_frame_time, whatever ran
-	   before, so that the next call sees no time elapsed */
+	   before, so that the next call sees no time elapsed; the sync call
+	   writes slot 12, so the untimed one sees a zeroed slot, as it does
+	   after a real send */
 	sys_frame_time += 1000;
-	CL_RefreshCmd();
-	CL_RefreshCmd();
+	CL_RefreshCmd();	/* the last timed command, before the send */
+	cls.netchan.outgoing_sequence = 13;	/* the send moved to a zeroed slot */
+	CL_RefreshCmd();	/* the same millisecond: returns early */
 	CL_SendCmd();
 
 	T_CHECK(cl.cmd.msec == 0);
