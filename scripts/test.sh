@@ -37,6 +37,22 @@ unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 # harness checks sets it (TASK227)
 # (this host's /bin/sh, bash 3.2, imports it but does not filter globs by it)
 unset GLOBIGNORE
+# CHECK_<NAME>_MUTANTS=0 from the environment would leave a check's mutants
+# out; only the selection of the harness checks below sets it (TASK257).
+# The names come from the shell's own set, no command found on PATH; a
+# line that is not one whole name of that shape is skipped. POSIX: dash
+# refuses bash's ${!CHECK_@} (review round 1, N3)
+while IFS= read -r gate_v; do
+	gate_v=${gate_v%%=*}
+	case $gate_v in
+		CHECK_*_MUTANTS) ;;
+		*) continue ;;
+	esac
+	case $gate_v in *[!A-Z0-9_]*) continue ;; esac
+	unset "$gate_v"
+done << gate_vars
+$(set)
+gate_vars
 
 cd "$(dirname "$0")/.."
 
@@ -207,6 +223,14 @@ gate_first="check-metalfx-report.sh check-gate-parallel.sh check-pins.sh check-b
 # (its line stays as it is) and from gate_first, since the scheduler
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
+#
+# The mutants (TASK257), as CI leaves them out: when the harness checks were
+# chosen with no doubt, the selector's mutants mode names the harness checks
+# whose mutants no changed path reaches (the "mutants" lines of the map),
+# and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its plain
+# cases alone. Every mutant runs whenever every check does (each reason
+# above), and when that selector fails or prints a name that is not a
+# harness check, or one twice.
 gate_why=
 gate_skip=
 gate_tmp=
@@ -272,6 +296,14 @@ elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $g
 elif [ -z "$gate_hsel" ]; then
 	gate_why="the selector chose no harness check"
 fi
+gate_mut=
+# shellcheck disable=SC2086
+if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
+	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
+		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then
+		gate_mut=
+	fi
+fi
 if [ -n "$gate_tmp" ]; then
 	rm -rf "$gate_tmp"
 fi
@@ -308,12 +340,25 @@ for gate_t in $gate_first; do
 	case " $gate_skip " in *" $gate_t "*) ;; *) gate_keep="$gate_keep${gate_keep:+ }$gate_t" ;; esac
 done
 gate_first=$gate_keep
+gate_mrun=
+if [ -z "$gate_why" ]; then
+	for gate_t in $gate_mut; do
+		case " $gate_skip " in *" $gate_t "*) continue ;; esac
+		gate_v=$(printf '%s' "${gate_t%.sh}" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS
+		case $gate_v in *[!A-Z0-9_]*) continue ;; esac
+		export "$gate_v=0"
+		gate_mrun="$gate_mrun${gate_mrun:+ }$gate_t"
+	done
+fi
 if [ -n "$gate_why" ]; then
 	echo "test.sh: every check runs: $gate_why" >&2
 elif [ -n "$gate_skip" ]; then
 	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
 else
 	echo "test.sh: no harness check is left out: the change reaches every one" >&2
+fi
+if [ -n "$gate_mrun" ]; then
+	echo "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun" >&2
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
