@@ -42,9 +42,6 @@
 /* the largest entry copied, in bytes (the largest MD5 file is under 2 MB) */
 #define MD5IMPORT_MAX_FILE (64 * 1024 * 1024)
 
-/* the longest name copied, without its terminator */
-#define MD5IMPORT_MAX_NAME (MAX_QPATH - 1)
-
 #define MD5IMPORT_USAGE "usage: import_md5 <path to the re-release pak0.pak>\n"
 
 /* what is done with one directory entry, by its name alone */
@@ -68,9 +65,9 @@ typedef enum
  * in is named "md5" ("models/<...>/md5/<file>"), it ends in .md5mesh,
  * .md5anim, .png, .tga, .pcx or .jpg (case ignored), it passes
  * CL_UpscaleNameOk (letters, digits, '_', '-', '+', '.', '/', no empty
- * component and none that begins with '.') and is at most
- * MD5IMPORT_MAX_NAME bytes long. A name of that shape that fails the
- * last two is REFUSE.
+ * component and none that begins with '.'). A name of that shape that
+ * fails CL_UpscaleNameOk is REFUSE. A name is at most
+ * MD5IMPORT_NAME_SIZE - 1 bytes, so it always fits MAX_QPATH.
  *
  * SKIP for everything else.
  */
@@ -102,8 +99,10 @@ typedef struct
  *
  * each entry: filepos and filelen not negative, the data inside the
  * file, and a non-empty entry neither inside the header nor
- * overlapping the directory. The arithmetic is in 64 bits, from values
- * of at most 31, and never overflows.
+ * overlapping the directory. Then no two non-empty entries share a
+ * byte (their ranges sorted by offset, each compared with the next),
+ * so a run never copies more bytes than the pak holds. The arithmetic
+ * is in 64 bits, from values of at most 31, and never overflows.
  */
 int CL_MD5ImportCheck(const unsigned char *hdr, const unsigned char *dir,
 		long long size, long long *dirofs, int *count, char *why,

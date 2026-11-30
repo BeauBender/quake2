@@ -94,18 +94,21 @@ original clients (Vanilla Quake II) commands are still in place.
   `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
   name that is not a plain relative path (`..`, a leading `/` or `.`,
   `:`, a backslash, a character other than letters, digits, `_`, `-`,
-  `+`, `.` and `/`, or longer than 63 bytes), and any name ending in
-  `.cfg`, `.pak`, `.tmp` or a library extension, is refused. The pak's
-  header and every directory entry are checked against the file's size
-  first: a malformed pak copies nothing and the command says why in one
-  line. Each file is written to a temporary name and renamed into
+  `+`, `.` and `/`, or a name that fills its 56-byte field with no
+  terminating NUL), and any name ending in `.cfg`, `.pak`, `.tmp` or a
+  library extension, is refused. The pak's header and every directory
+  entry are checked against the file's size first, and no two entries
+  may share bytes: a malformed pak copies nothing and the command says
+  why in one line. Each file is written to a temporary name and renamed into
   place, so a partial copy never stands under the final name; a file
   with the same bytes is left alone, another file is replaced, and a
   link or a directory at the name is left as it is. It ends with one
   line: the files copied and unchanged, with their bytes, and the
   entries skipped (not on the list), refused and failed. As
-  `upscale_textures`, it writes nothing inside a git work tree and is
-  refused while a demo plays or while connected to a remote server.
+  `upscale_textures`, it writes nothing inside a git work tree (each
+  file's directory is checked before any directory is made), and it is
+  refused from a server's text, while a demo plays and while connected
+  to a remote server.
 
 * **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so

@@ -112,6 +112,12 @@ CL_MD5ImportDenied(const char *name)
 	return 0;
 }
 
+/* a name has no NUL in its field (refused) or at most
+   MD5IMPORT_NAME_SIZE - 1 bytes: it always fits a game path, so no
+   length of its own is checked */
+YQ2_STATIC_ASSERT(MD5IMPORT_NAME_SIZE <= MAX_QPATH,
+	"a pak entry's name fits MAX_QPATH");
+
 md5import_class_t
 CL_MD5ImportClassify(const char *field)
 {
@@ -157,7 +163,7 @@ CL_MD5ImportClassify(const char *field)
 		return MD5IMPORT_SKIP;
 	}
 
-	if ((len > MD5IMPORT_MAX_NAME) || !CL_UpscaleNameOk(name))
+	if (!CL_UpscaleNameOk(name))
 	{
 		return MD5IMPORT_REFUSE;
 	}
