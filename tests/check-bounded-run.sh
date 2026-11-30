@@ -1509,7 +1509,14 @@ fi
 # process group of its own, says so on the case's FIFO (FAKE_TAP, "fake
 # pid=<its pid> pgid=<the group>"), writes its "spawned" event (also to
 # the FIFO) and exits 126 at once. The command reads a FIFO, so it runs
-# until the case writes there.
+# until the case writes there. The group is made before it is named, as
+# posix_spawn with POSIX_SPAWN_SETPGROUP makes the real one's (FIX255):
+# python3 forks the command and both sides call setpgid, the classic
+# idiom, and it prints the pid only once its own call has returned. A
+# group the child alone made, after its interpreter started, did not yet
+# exist when a slow start let the caller go on: the case read the lock as
+# not kept, or the lock run's supervisor stopped the child as a member
+# its caller left and the lock was freed.
 # sv_lock126 <root> [<mode>]: the case; <mode> (review round 2) is one of
 #   term     the caller's TERM comes after the supervisor's 126 is
 #            collected and before the group is recorded: an awk stand-in
@@ -1527,7 +1534,11 @@ fi
 #            a FIFO the case writes where it lets the command end), so a
 #            slow start (python3 on a busy host) is held open for the
 #            whole case (FIX255); once let go it says "command-ended" and
-#            exits, as the command would
+#            exits, as the command would. The parent's setpgid has made
+#            the group, so the lock is kept
+#   late     held, and the parent makes no group (FAKE_LATE): the stand-in
+#            as it was before FIX255, which names a group that does not
+#            exist yet; the case must refuse it (the mutant group-late)
 # Sets l126_why (empty: it held). What the case started is killed by its
 # group id, which the stand-in said.
 sv_bin=$(SV_SRC_DIR=$here/scripts/lib && . "$here/scripts/lib/supervise.sh" && SV_SRC_DIR=$here/scripts/lib && sv_path) || sv_bin=
@@ -1535,18 +1546,31 @@ cat > "$W/fake126" << 'EOF'
 #!/bin/sh
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
-python3 -I -c 'import os, sys
-g = os.environ.get("FAKE_HOLD")
-if g:
-    open(g).read()
-    open(os.environ["FAKE_TAP"], "a").write("command-ended\n")
-    sys.exit(0)
-os.setpgid(0, 0)
-os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > /dev/null 2>&1 9>&- &
-echo "fake pid=$$ pgid=$!" >> "$FAKE_TAP"
+g=$(python3 -I -c 'import os, sys
+pid = os.fork()
+if pid == 0:
+    try:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        h = os.environ.get("FAKE_HOLD")
+        if h:
+            open(h).read()
+            open(os.environ["FAKE_TAP"], "a").write("command-ended\n")
+            os._exit(0)
+        os.setpgid(0, 0)
+        os.execvp(sys.argv[1], sys.argv[1:])
+    finally:
+        os._exit(127)
+if not os.environ.get("FAKE_LATE"):
+    try:
+        os.setpgid(pid, pid)
+    except OSError:
+        pass
+print(pid)' "$@" < /dev/null 2> /dev/null 9>&-) || exit 125
+case $g in '' | *[!0-9]*) exit 125 ;; esac
+echo "fake pid=$$ pgid=$g" >> "$FAKE_TAP"
 if [ -z "${FAKE_NOSPAWN:-}" ]; then
-	echo "spawned pid=$! pgid=$!" >&9
-	echo "spawned pid=$! pgid=$!" >> "$FAKE_TAP"
+	echo "spawned pid=$g pgid=$g" >&9
+	echo "spawned pid=$g pgid=$g" >> "$FAKE_TAP"
 fi
 echo "group-left count=1" >&9
 exit 126
@@ -1560,11 +1584,12 @@ sv_lock126() {
 	rm -rf "$_ld"
 	mkdir -p "$_ld/cache" "$_ld/state" "$_ld/tmp" && chmod 700 "$_ld/cache" && mkfifo "$_ld/fifo" "$_ld/hold" "$_ld/gate" || return 1
 	cp "$W/fake126" "$_ld/cache/${sv_bin##*/}" && chmod 700 "$_ld/cache/${sv_bin##*/}" || return 1
-	_lpath=$PATH _lns= _lhd=
+	_lpath=$PATH _lns= _lhd= _llt=
 	case $_l6m in
 	term) _lpath=$W/awkshim:$PATH ;;
 	nospawn) _lns=1 ;;
 	held) _lhd=$_ld/gate ;;
+	late) _lhd=$_ld/gate _llt=1 ;;
 	esac
 	proc_open "$_ld/fifo"
 	# the lock shell's lines go to the FIFO too; the command says
@@ -1572,7 +1597,7 @@ sv_lock126() {
 	# ("... have ended ...; freeing the lock") must come after it
 	# the stand-in is the bounded call's supervisor only: the lock run's own
 	# (TASK221 slice 3) is the real one, from the check's cache
-	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" FAKE_HOLD="$_lhd" \
+	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" FAKE_HOLD="$_lhd" FAKE_LATE="$_llt" \
 		sh "$1/scripts/bench/bench.sh" lock run t126 -- env PATH="$_lpath" SUPERVISE_CACHE="$_ld/cache" sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
 trap '\''trap "" TERM; bench_stop_group "$BENCH_BOUNDED_PID" || :; echo "caller trapped 143"; exit 143'\'' TERM
 st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null > "$_ld/fifo" 2>&1 &
@@ -1600,6 +1625,15 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 			fi
 		elif ! proc_await 'spawned *'; then
 			l126_why="no spawned event from the stand-in"
+		elif ! proc_await 'bench: [cr]*ecord* pid *'; then
+			l126_why="the lock was not kept: the caller did not say it recorded the group"
+		else
+			# the caller's own line, written once the record is in place
+			# (bench_lock_record) or once it could not be (FIX255)
+			case $PROC_LINE in
+			"bench: recorded pid $_lg in the lock state: "*) ;;
+			*) l126_why="the lock was not kept: the group was not recorded: $PROC_LINE" ;;
+			esac
 		fi
 		if [ -n "$l126_why" ]; then
 			:
@@ -1736,6 +1770,21 @@ else
 		fails="$fails sv-126-held"
 	else
 		echo "$me: ok   sv 126 held: a command slow to start is in its group when the stand-in names it"
+	fi
+	# the mutant: the stand-in as it was, its parent making no group, so it
+	# names one that does not exist yet; the case must read the lock as not
+	# kept (it edits no file, so it is made in no copy)
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+	else
+		sv_lock126 "$here" late
+		case $l126_why in
+		'the lock was not kept'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
+		*)
+			echo "$me: FAIL: mutant group-late passed the 126 held case: ${l126_why:-held}"
+			fails="$fails group-late"
+			;;
+		esac
 	fi
 	# the mutants, each with the reason it must be refused for: a 126 with
 	# no group named records nothing (round 1's note only); lock status does
@@ -2529,4 +2578,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 15 mutants, pyprobe and its 10 mutants)"
