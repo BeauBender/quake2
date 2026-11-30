@@ -427,12 +427,192 @@ TEST(md5_quat_w)
 	MD5_FreeModel(&m);
 	free(text);
 
-	/* Components a hair over unit length: w is 0. */
+	/* Components a hair over unit length: w is 0, and x, y and z are
+	 * scaled to unit length, each 1 / sqrt(3). */
 	text = t_replace(t_mesh_text, "( 0 0 -0.70710678 )", "( 0.6 0.6 0.6 )");
 	T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
 	T_EQ_FLT(m.joints[1].bind.orient[3], 0.0f);
+	t_check_vec(m.joints[1].bind.orient, 1 / sqrt(3.0), 1 / sqrt(3.0),
+			1 / sqrt(3.0), "orientation", 1);
 	MD5_FreeModel(&m);
 	free(text);
+}
+
+/* The length of a quaternion, in double. */
+static double
+t_quat_len(const float q[4])
+{
+	return sqrt((double)q[0] * q[0] + (double)q[1] * q[1] +
+			(double)q[2] * q[2] + (double)q[3] * q[3]);
+}
+
+/* Turns about different axes do not commute, so these catch a product in
+ * the wrong order and a component read into the wrong axis.
+ *
+ * The animation's root animates qy and qz (flags 16 | 32 = 48,
+ * components 0 and 1), the arm qx alone (flags 8, component 2). The base
+ * frame has no turn; the arm sits at (10, 0, 0) in its parent's space.
+ *
+ * Frame 0: the root turns 90 degrees about z (qz = -s), the arm 90
+ * degrees about x (qx = -s) in its parent's space. The arm is at (0, 10,
+ * 0) and its orientation is the root's times its own, (1/2, 1/2, 1/2,
+ * 1/2) up to sign.
+ * Vertex 0: (0, 1, 0) on the arm, turned about x to (0, 0, 1), then
+ *           about z (no change), plus the arm: (0, 10, 1).
+ * Vertex 1: (1, 0, 0) on the root, turned about z: (0, 1, 0).
+ * Vertex 2: (0, 0, 1) on the arm, turned about x to (0, -1, 0), then
+ *           about z to (1, 0, 0), plus the arm: (1, 10, 0).
+ *
+ * Frame 1: the root turns 90 degrees about y (qy = -s), the arm not at
+ * all. The arm is at (10, 0, 0) turned about y, (0, 0, -10).
+ * Vertex 0: (0, 1, 0) is on the axis, plus the arm: (0, 1, -10).
+ * Vertex 1: (1, 0, 0) turned about y: (0, 0, -1).
+ * Vertex 2: (0, 0, 1) turned about y to (1, 0, 0), plus the arm:
+ *           (1, 0, -10).
+ */
+static const char t_turn_mesh_text[] =
+	"MD5Version 10\n"
+	"commandline \"\"\n"
+	"numJoints 2\n"
+	"numMeshes 1\n"
+	"joints {\n"
+	"\t\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n"
+	"\t\"arm\" 0 ( 10 0 0 ) ( 0 0 0 )\n"
+	"}\n"
+	"mesh {\n"
+	"\tshader \"models/test/turn\"\n"
+	"\tnumverts 3\n"
+	"\tvert 0 ( 0 0 ) 0 1\n"
+	"\tvert 1 ( 1 0 ) 1 1\n"
+	"\tvert 2 ( 0 1 ) 2 1\n"
+	"\tnumtris 1\n"
+	"\ttri 0 0 1 2\n"
+	"\tnumweights 3\n"
+	"\tweight 0 1 1 ( 0 1 0 )\n"
+	"\tweight 1 0 1 ( 1 0 0 )\n"
+	"\tweight 2 1 1 ( 0 0 1 )\n"
+	"}\n";
+
+static const char t_turn_anim_text[] =
+	"MD5Version 10\n"
+	"commandline \"\"\n"
+	"numFrames 2\n"
+	"numJoints 2\n"
+	"frameRate 24\n"
+	"numAnimatedComponents 3\n"
+	"hierarchy {\n"
+	"\t\"root\" -1 48 0\n"
+	"\t\"arm\" 0 8 2\n"
+	"}\n"
+	"bounds {\n"
+	"\t( -1 -1 -1 ) ( 1 11 2 )\n"
+	"\t( -1 -1 -11 ) ( 2 2 1 )\n"
+	"}\n"
+	"baseframe {\n"
+	"\t( 0 0 0 ) ( 0 0 0 )\n"
+	"\t( 10 0 0 ) ( 0 0 0 )\n"
+	"}\n"
+	"frame 0 {\n"
+	"\t0 -0.70710678 -0.70710678\n"
+	"}\n"
+	"frame 1 {\n"
+	"\t-0.70710678 0 0\n"
+	"}\n";
+
+TEST(md5_turns_compose)
+{
+	md5_model_t m;
+	md5_anim_t a;
+	md5_pose_t joints[2];
+	float pos[3 * 3], nrm[3 * 3];
+	md5_error_t err;
+	double dot = 0;
+	int i, f;
+
+	T_REQUIRE(t_parse_mesh(t_turn_mesh_text, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim(t_turn_anim_text, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_CheckPair(&m, &a, &err) == MD5_OK);
+
+	T_REQUIRE(MD5_FrameJoints(&a, 0, joints, 2, &err) == MD5_OK);
+	t_check_vec(joints[1].pos, 0, 10, 0, "joint", 1);
+	for (i = 0; i < 4; i++)
+	{
+		dot += 0.5 * joints[1].orient[i];
+	}
+	T_CHECK(fabs(fabs(dot) - 1) < T_EPS);
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 3, &err) == MD5_OK);
+	t_check_vec(pos + 0, 0, 10, 1, "frame 0 vertex", 0);
+	t_check_vec(pos + 3, 0, 1, 0, "frame 0 vertex", 1);
+	t_check_vec(pos + 6, 1, 10, 0, "frame 0 vertex", 2);
+
+	T_REQUIRE(MD5_FrameJoints(&a, 1, joints, 2, &err) == MD5_OK);
+	t_check_vec(joints[1].pos, 0, 0, -10, "joint", 1);
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 3, &err) == MD5_OK);
+	t_check_vec(pos + 0, 0, 1, -10, "frame 1 vertex", 0);
+	t_check_vec(pos + 3, 0, 0, -1, "frame 1 vertex", 1);
+	t_check_vec(pos + 6, 1, 0, -10, "frame 1 vertex", 2);
+
+	/* Every orientation handed on is a unit quaternion. */
+	for (f = 0; f < 2; f++)
+	{
+		T_REQUIRE(MD5_FrameJoints(&a, f, joints, 2, &err) == MD5_OK);
+		for (i = 0; i < 2; i++)
+		{
+			T_CHECK(fabs(t_quat_len(joints[i].orient) - 1) < 1e-6);
+		}
+	}
+
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+}
+
+/*
+ * A chain of MD5_MAX_JOINTS joints, each its parent's child, every one
+ * turned the same way in its parent's space. A product of unit
+ * quaternions drifts from unit length by rounding alone: without the
+ * normalization after each product, the last joints here are about 6e-6
+ * off; with it, about 1e-7.
+ */
+TEST(md5_frame_orientations_unit)
+{
+	t_text_t t = { NULL, 0, 0 };
+	md5_anim_t a;
+	md5_pose_t joints[MD5_MAX_JOINTS];
+	md5_error_t err;
+	double worst = 0;
+	int i;
+
+	t_text_printf(&t, "MD5Version 10\ncommandline \"\"\nnumFrames 1\n"
+			"numJoints %d\nframeRate 24\nnumAnimatedComponents 0\nhierarchy {\n",
+			MD5_MAX_JOINTS);
+	for (i = 0; i < MD5_MAX_JOINTS; i++)
+	{
+		t_text_printf(&t, "\"j%d\" %d 0 0\n", i, i - 1);
+	}
+	t_text_printf(&t, "}\nbounds {\n( 0 0 0 ) ( 0 0 0 )\n}\nbaseframe {\n");
+	for (i = 0; i < MD5_MAX_JOINTS; i++)
+	{
+		t_text_printf(&t, "( 1 0 0 ) ( 0.3 0.4 0.5 )\n");
+	}
+	t_text_printf(&t, "}\nframe 0 {\n}\n");
+
+	T_REQUIRE(t_parse_anim_n(t.data, t.len, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_FrameJoints(&a, 0, joints, MD5_MAX_JOINTS, &err) == MD5_OK);
+	for (i = 0; i < MD5_MAX_JOINTS; i++)
+	{
+		double d = fabs(t_quat_len(joints[i].orient) - 1);
+
+		if (d > worst)
+		{
+			worst = d;
+		}
+	}
+	if (worst > 1e-6)
+	{
+		t_fail(__FILE__, __LINE__, "an orientation %g off unit length", worst);
+	}
+	MD5_FreeAnim(&a);
+	t_text_free(&t);
 }
 
 /* ---- counts over their caps ---- */
