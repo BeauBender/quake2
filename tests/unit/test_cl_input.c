@@ -20,6 +20,8 @@
 #include "../../src/client/header/client.h"
 #include "stub_client.h"
 
+extern int sys_frame_time;
+
 
 /* A command with no time elapsed, fire held, goes out with the view angles */
 TEST(cl_cmd_with_no_time_carries_view_angles)
@@ -43,4 +45,35 @@ TEST(cl_cmd_with_no_time_carries_view_angles)
 	T_CHECK(cl.cmd.angles[PITCH] == (short)ANGLE2SHORT(12.0f));
 	T_CHECK(cl.cmd.angles[YAW] == (short)ANGLE2SHORT(200.0f));
 	T_CHECK(cl.cmd.angles[ROLL] == (short)ANGLE2SHORT(0.0f));
+}
+
+
+/* A render-only frame: CL_RefreshCmd runs, CL_SendCmd does not, and the
+   prediction reads that command, so it must already hold the view angles */
+TEST(cl_cmd_between_sends_carries_view_angles)
+{
+	usercmd_t *c;
+
+	stub_client_cvars();
+	cl_upspeed = Cvar_Get("cl_upspeed", "200", 0);
+	cl_forwardspeed = Cvar_Get("cl_forwardspeed", "200", 0);
+	cl_sidespeed = Cvar_Get("cl_sidespeed", "200", 0);
+	cl_yawspeed = Cvar_Get("cl_yawspeed", "140", 0);
+	cl_pitchspeed = Cvar_Get("cl_pitchspeed", "150", 0);
+	cl_run = Cvar_Get("cl_run", "0", 0);
+	cl_anglespeedkey = Cvar_Get("cl_anglespeedkey", "1.5", 0);
+	CL_InitInput();
+	memset(&cl, 0, sizeof(cl));
+	memset(&cls, 0, sizeof(cls));
+	cls.state = ca_active;
+	cls.netchan.outgoing_sequence = 13;
+	cls.nframetime = 0.016f;
+	cl.viewangles[PITCH] = 12.0f;
+	cl.viewangles[YAW] = 200.0f;
+	sys_frame_time += 1000;
+	CL_RefreshCmd();	/* a render frame, no packet frame */
+	c = &cl.cmds[13 & (CMD_BACKUP - 1)];
+	T_CHECK(c->msec > 0);
+	T_CHECK(c->angles[PITCH] == (short)ANGLE2SHORT(12.0f));
+	T_CHECK(c->angles[YAW] == (short)ANGLE2SHORT(200.0f));
 }
