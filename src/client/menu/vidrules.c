@@ -17,6 +17,7 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_dn_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -411,12 +412,8 @@ VidRules_ScalerIndex(float value)
 int
 VidRules_DenoiserIndex(float value)
 {
-	if (!(value >= 1.0f))
-	{
-		return 0;
-	}
-
-	return (value >= 2.0f) ? 2 : 1;
+	/* the renderer's reader, one copy (common/rm_dn_reader.h) */
+	return rm_dn_read(value);
 }
 
 int
