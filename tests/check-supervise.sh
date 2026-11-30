@@ -76,8 +76,8 @@ SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recov
 
 # the wall bound (FIX250): every run of a test runner is bounded by perl's
 # alarm, as tests/check-require-guards.sh bounds its runs, at SUPERVISE_WALL
-# seconds, 300 by default, over 100 times the longest normal run (the
-# sanitizer pass, about 2 s). The cases wait on no clock, so a case that
+# seconds, 300 by default, about 300 times the longest normal run (the
+# sanitizer pass, about 1 s). The cases wait on no clock, so a case that
 # never returns (a supervisor that never exits, a hello that never comes
 # once the events have ended) would otherwise hold the check, and the gate,
 # for ever. A run that outlives the bound ends the check with a FAIL line

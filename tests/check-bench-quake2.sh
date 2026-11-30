@@ -418,17 +418,27 @@ printf '// a comment\nset timedemo 1\nset cl_lights 1\n' > "$B/scenario.cfg"
 tried_before_trap() { # <log> <ready file>: the TERM was sent and the trap was not yet set
 	[ ! -e "$2" ] && grep -q '^bench: quake2: TERM after ' "$1"
 }
+# A last try still before the trap says nothing about the run, so its
+# caller's verdict, a pass or a refusal, would be the TERM's: it fails
+# (FIX250), on the check's own standard error (7), which a caller's
+# redirection does not hide.
+exec 7>&2
 run_fake() { # <case> [NAME=value...]: adapter_run into T/run.log
 	_fc=$1
 	shift
 	for _fk in 1 2 3 4 5; do
-		rm -f "${T:?}/standin.ready"
+		# a run refused before the engine starts writes no log: the last run's would say TERM
+		rm -f "${T:?}/standin.ready"; : > "${T:?}/run.log"
 		: > "$B/release/baseq2/config.cfg"
 		_frc=0
 		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" "$@" -- \
 			q2h "$_fc" adapter_run "$_fc" "$B" "${T:?}/run.log" 2> "${T:?}/run.err" || _frc=$?
 		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
 	done
+	if tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready"; then
+		bad "${_fc##*/} $*: each of 5 tries had its TERM before the stand-in's trap" 2>&7
+		return 1
+	fi
 	return "$_frc"
 }
 mkcase run 'renderer=metal size=1920x1080 vsync=1 seconds=1 pace=own scenario=rt-shadows seed=7 cvar.r_rt_stats=2' 'raytracing'
@@ -482,6 +492,7 @@ run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run who
 run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null && bad "a full screen case that ran in a window was accepted"
 grep -q 'asks for full screen (vid_fullscreen 1) and the engine.s window was not: its last mode line says vid_fullscreen 0' "${T:?}/run.err" || bad "the window that was not full screen is not said: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/fsrun.case" > /dev/null && bad "a full screen case whose engine printed no mode line was accepted"
+grep -q 'its last mode line says vid_fullscreen nothing' "${T:?}/run.err" || bad "the missing mode line is not said: $(cat "${T:?}/run.err")"
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own'
 run_fake "${T:?}/fsrun.case" FAKE_FS=0 > /dev/null || bad "a windowed case in a window failed: $(cat "${T:?}/run.err")"
 # a temporal case on an engine without the temporal scaler (which would
@@ -501,11 +512,16 @@ run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine
 pw_run() { # <run index> <seconds left>: adapter_prewarm, tried again as run_fake does (FIX242)
 	for _pk in 1 2 3 4 5; do
 		rm -f "${T:?}/standin.ready"
+		: > "${T:?}/pw.log"
 		_prc=0
 		with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX="$1" BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" -- \
 			q2h "${T:?}/pw.case" adapter_prewarm "${T:?}/pw.case" "$B" "${T:?}/pw.log" "$2" 2> "${T:?}/pw.err" || _prc=$?
 		tried_before_trap "${T:?}/pw.log" "${T:?}/standin.ready" || break
 	done
+	if tried_before_trap "${T:?}/pw.log" "${T:?}/standin.ready"; then
+		bad "the pre-warm piece $1: each of 5 tries had its TERM before the stand-in's trap" 2>&7
+		return 1
+	fi
 	return "$_prc"
 }
 prewarm_test() {
@@ -524,6 +540,54 @@ prewarm_test() {
 }
 prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
 unset Q2H_ROOT
+
+# Every run of the stand-in goes through run_fake or pw_run, whose tries
+# know whether the TERM came before the stand-in's trap (FIX250). A call
+# of adapter_run or adapter_prewarm anywhere else skips them, and so does
+# a call of a wrapper (a function that calls one of the two) from outside
+# them. direct_runs <file> prints each such line (comments not counted).
+direct_runs() {
+	awk -v ok=' run_fake pw_run ' '
+	function strip(s) {
+		if (s ~ /^[ \t]*#/) return ""
+		sub(/[ \t]#[ \t].*$/, "", s)
+		return s
+	}
+	function hit(s) { return s ~ /(^|[^A-Za-z0-9_])adapter_(run|prewarm)([^A-Za-z0-9_]|$)/ }
+	FNR == 1 { cur = "" }
+	{
+		s = strip($0)
+		def = ""
+		if (match(s, /^[A-Za-z_][A-Za-z0-9_]*\(\)/)) { cur = substr(s, 1, RLENGTH - 2); def = cur }
+		else if (s ~ /^}/) cur = ""
+		inok = cur != "" && index(ok, " " cur " ") > 0
+	}
+	NR == FNR {
+		if (cur != "" && !inok && hit(s)) wrap[cur] = 1
+	}
+	NR != FNR && !inok {
+		bad = hit(s) && !(cur in wrap)
+		for (w in wrap) if (w != cur && s ~ ("(^|[^A-Za-z0-9_])" w "([^A-Za-z0-9_]|$)")) bad = 1
+		if (bad) print FNR ": " $0
+	}
+	{ if (def != "" && s ~ /}[ \t]*$/) cur = "" }' "$1" "$1"
+}
+_dr=$(direct_runs "$0") && [ -z "$_dr" ] || bad "a run of the stand-in outside run_fake and pw_run: ${_dr:-the guard failed}"
+# its mutants: a direct call, and a wrapper called from outside the two
+cp "$0" "${T:?}/direct.sh"
+printf 'q2h "${T:?}/run.case" adapter%s "${T:?}/run.case" "$B" "${T:?}/run.log"\n' _run >> "${T:?}/direct.sh"
+_dr=$(direct_runs "${T:?}/direct.sh")
+case $_dr in
+*': q2h "${T:?}/run.case" adapter''_run '*) echo "$me: mutant (the adapter's run called directly): refused by the run guard" ;;
+*) bad "the run guard did not refuse the adapter's run called directly: ${_dr:-nothing printed}" ;;
+esac
+cp "$0" "${T:?}/wrapper.sh"
+printf 'sneak() {\n\tadapter%s "$@"\n}\nq2h "${T:?}/pw.case" sneak\n' _prewarm >> "${T:?}/wrapper.sh"
+_dr=$(direct_runs "${T:?}/wrapper.sh")
+case $_dr in
+*': q2h "${T:?}/pw.case" sneak') echo "$me: mutant (a wrapper of the pre-warm called outside the two): refused by the run guard" ;;
+*) bad "the run guard did not refuse a wrapper called outside run_fake and pw_run: ${_dr:-nothing printed}" ;;
+esac
 
 # ---- the metrics --------------------------------------------------------------
 
