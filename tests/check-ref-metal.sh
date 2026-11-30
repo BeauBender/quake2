@@ -1300,12 +1300,18 @@ fi
 # rays (rm_rtao_rays2) and a pixel's 8-bit AO at either size (rm_rtao_world_ao, rm_rtao_lo_ao) are one
 # definition each in common/rm_rts_stages.h and common/rm_rtao_stages.h, called by the kernels and the
 # fragments alike, so the six text pins that held the copies in step are gone with their mutants. A copy
-# comes back with its marker: "as rm_<function>" or "copied here" in a comment. No .metal file under
-# src/client/refresh/metal/ may hold one outside cm_known, the 23 such lines found when this check came
-# in: descriptions of what another kernel writes, and copies other cards own (the position helpers of
-# AR-16 and AR-21). The list only shrinks: a marker not on it fails, and so does a line on it that is
-# gone, so a line is struck off when its copy goes. Mutants, each refused by its own line alone: each
-# form planted in a fragment (asfn, copied), and a listed line dropped (gone).
+# comes back with its marker: "as rm_<function>" or "copied here" in a comment. No shader source under
+# src/client/refresh/metal/ may hold one outside cm_known: the sources are every .metal file, every
+# common/*.h and each other .h a .metal file includes (rm_rtshadow_rs_count.h), and the list holds the 28
+# such lines found when this check came in (23 in .metal files; round 1, review N2, added the headers'
+# 5): descriptions of what another kernel writes, and copies other cards own (the position helpers of
+# AR-16 and AR-21). The list only shrinks: a marker not on it fails, so does a line on it that is gone,
+# so a line is struck off when its copy goes, and the list must hold exactly cm_cap lines, which is
+# lowered with each line struck off and never raised (round 1, review N1). The check is a heuristic: a
+# copy marked another way ("line for line", "a copy of"), or not marked, or a marker split over two
+# lines, passes it. Mutants, each refused by its own line alone: each form planted in a fragment (asfn,
+# copied), a marker planted in a shared header (header), a listed line dropped (gone), and a marker
+# planted with its line added to the list (grown).
 ao_fn_lines() { # <file> <function> <out>: the function's body lines, leading whitespace dropped, squeezed
 	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1; next } b && /^}/ { exit } b' "$1" |
 		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' > "$3"
@@ -1346,34 +1352,55 @@ rm_rtsun.metal: * and the light as rm_rtsun_trace writes them, with the pixel's 
 rm_rtsun.metal: * itself, as rm_rtsun_trace; below the floor and facing the sun, the
 rm_rtsun.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */
 rm_rtwater.metal: /* the world point at pixel coordinates pc (a centre is n + 0.5) and depth, as rm_rts_unproject (TASK55) */
+common/mtl_gbuf_math.h: /* the material ids of the G-buffer (design section 3), as rm_rt.h's RM_RT_MAT_* */
+common/mtl_gbuf_math.h: * frame (mtl_world_lm with env and scale, as rm_fragment_world_lm); an
+common/mtl_rtao_math.h: * to [floor, 1], floor being r_rt_ao_min as rm_rtao_floor reads it (0 to
+common/mtl_rtup_math.h: * (3) to 1 / v, as rm_rtao_div rounds r_rt_ao_scale (1.5 goes up to 2,
+common/mtl_rtw_math.h: /* how far a ray looks when nothing bounds it (the longest a map holds, as RM_RTAO_RANGE_MAX) */
 EOF
 }
-cm_marks() { # <metal dir>: every marker line of its .metal files, as cm_known spells them, sorted
-	(cd "$1" && find . -name '*.metal' -type f) | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r cf; do
+cm_cap=28 # cm_known's length: lowered with each line struck off, never raised
+cm_list() { # <metal dir>: its shader sources, sorted: every .metal, every common/*.h, each other .h a .metal includes
+	(
+		cd "$1" || exit 1
+		find . -name '*.metal' -type f
+		find ./common -name '*.h' -type f
+		find . -name '*.metal' -type f -exec grep -hE '^[[:space:]]*#[[:space:]]*include[[:space:]]+"[^"]+\.h"' {} + |
+			sed -E 's/^[^"]*"([^"]+)".*/\1/' | while IFS= read -r ch; do [ -f "$ch" ] && printf './%s\n' "$ch"; done
+	) | sed 's|^\./||' | LC_ALL=C sort -u
+}
+cm_marks() { # <metal dir>: every marker line of its shader sources, as cm_known spells them, sorted
+	cm_list "$1" | while IFS= read -r cf; do
 		grep -iE "$cm_pat" "$1/$cf" | sed -E 's/^[[:space:]]+//' | while IFS= read -r cl; do
 			printf '%s: %s\n' "$cf" "$cl"
 		done
 	done | LC_ALL=C sort
 }
-cm_why() { # <metal dir>: one line per marker not on cm_known and per listed line gone; none when they agree
+cm_why() { # <metal dir> <known list>: one line per marker not on the list, per listed line gone, and one when the list is not cm_cap lines; none when they agree
 	cm_marks "$1" > "${tmp:?}/cm-got"
-	cm_known | LC_ALL=C sort > "${tmp:?}/cm-want"
+	LC_ALL=C sort "$2" > "${tmp:?}/cm-want"
 	LC_ALL=C comm -23 "${tmp:?}/cm-got" "${tmp:?}/cm-want" | sed 's/^/cm: a copy marker: /'
 	LC_ALL=C comm -13 "${tmp:?}/cm-got" "${tmp:?}/cm-want" | sed 's/^/cm: a listed marker is gone, strike it off cm_known: /'
+	cm_n=$(wc -l < "$2" | tr -d ' ')
+	[ "$cm_n" = "$cm_cap" ] ||
+		echo "cm: cm_known holds $cm_n lines, not cm_cap's $cm_cap: the list never grows, and cm_cap is lowered with each line struck off"
 }
-cm_files=$( (cd "$rm_dir" && find . -name '*.metal' -type f) | wc -l | tr -d ' ')
-cm_known_n=$(cm_known | wc -l | tr -d ' ')
+cm_known > "${tmp:?}/cm-known"
+cm_files=$(cm_list "$rm_dir" | grep -c '\.metal$' || :)
+cm_hdrs=$(cm_list "$rm_dir" | grep -c '\.h$' || :)
+cm_known_n=$(wc -l < "${tmp:?}/cm-known" | tr -d ' ')
 cm_mut=0
-cm_why "$rm_dir" > "${tmp:?}/cm.out"
+cm_why "$rm_dir" "${tmp:?}/cm-known" > "${tmp:?}/cm.out"
 if [ -s "${tmp:?}/cm.out" ]; then
 	cat "${tmp:?}/cm.out"
-	bad "a .metal file under $rm_dir holds a copy marker outside the known list, or a known one is gone (lines above)"
-elif [ "$cm_files" -lt 20 ]; then
-	bad "the copy-marker check read $cm_files .metal files, fewer than the 20 it should"
+	bad "a shader source under $rm_dir holds a copy marker outside the known list, a known one is gone, or the list is not cm_cap lines (lines above)"
+elif [ "$cm_files" -lt 20 ] || [ "$cm_hdrs" -lt 20 ]; then
+	bad "the copy-marker check read $cm_files .metal files and $cm_hdrs headers, fewer than the 20 of each it should"
 else
-	for cmk in asfn copied gone; do
+	for cmk in asfn copied header gone grown; do
 		rm -rf "${tmp:?}/cm"
-		(cd "$rm_dir" && find . -name '*.metal' -type f) | while IFS= read -r cf; do
+		cp "${tmp:?}/cm-known" "${tmp:?}/cm-known-mut"
+		cm_list "$rm_dir" | while IFS= read -r cf; do
 			mkdir -p "${tmp:?}/cm/$(dirname "$cf")"
 			cp "$rm_dir/$cf" "${tmp:?}/cm/$cf"
 		done
@@ -1382,12 +1409,19 @@ else
 				printf '%s\n' '/* the term, as rm_rts_finish */' >> "${tmp:?}/cm/$cm_mf" ;;
 			copied) cm_mf=rm_rtao_rs.metal cm_want="cm: a copy marker: rm_rtao_rs.metal: * so the struct and the source pixel's helper are copied here."
 				printf '%s\n' " * so the struct and the source pixel's helper are copied here." >> "${tmp:?}/cm/$cm_mf" ;;
+			header) cm_mf=common/rm_rts_stages.h cm_want='cm: a copy marker: common/rm_rts_stages.h: /* the term, as rm_rts_finish */'
+				printf '%s\n' '/* the term, as rm_rts_finish */' >> "${tmp:?}/cm/$cm_mf" ;;
 			gone) cm_mf=rm_rtsun.metal
 				cm_want="cm: a listed marker is gone, strike it off cm_known: rm_rtsun.metal: /* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */"
 				grep -vF "/* the world position of a pixel's centre at its depth, as rm_rts_unproject (TASK55) */" \
 					"$rm_dir/$cm_mf" > "${tmp:?}/cm/$cm_mf" || : ;;
+			# round 1 (review N1): a marker planted and its line added to the list, so only the length refuses it
+			grown) cm_mf=rm_rtao_rs.metal
+				cm_want="cm: cm_known holds $((cm_cap + 1)) lines, not cm_cap's $cm_cap: the list never grows, and cm_cap is lowered with each line struck off"
+				printf '%s\n' '/* grown, as rm_rts_finish */' >> "${tmp:?}/cm/$cm_mf"
+				printf '%s\n' 'rm_rtao_rs.metal: /* grown, as rm_rts_finish */' >> "${tmp:?}/cm-known-mut" ;;
 		esac
-		cm_why "${tmp:?}/cm" > "${tmp:?}/cm-mut.out"
+		cm_why "${tmp:?}/cm" "${tmp:?}/cm-known-mut" > "${tmp:?}/cm-mut.out"
 		if cmp -s "$rm_dir/$cm_mf" "${tmp:?}/cm/$cm_mf"; then
 			bad "the copy-marker mutant ($cmk) changed nothing"
 		elif [ ! -s "${tmp:?}/cm-mut.out" ]; then
@@ -1400,9 +1434,82 @@ else
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  copy-marker mutant %s: %s\n' "$cmk" "$cm_want"
 		fi
 	done
-	rm -rf "${tmp:?}/cm"
-	[ "$cm_mut" -eq 3 ] || bad "the copy-marker check refused $cm_mut of its 3 mutants"
+	rm -rf "${tmp:?}/cm" "${tmp:?}/cm-known-mut"
+	[ "$cm_mut" -eq 5 ] || bad "the copy-marker check refused $cm_mut of its 5 mutants"
 fi
+# TASK262 round 1 (review I1): what the removed text pins held beside the copies, the render stage's
+# fragments against the back end that draws them. None is a copy, and no recurring check draws a
+# render-stage fragment (r_rt_stage defaults to 0 and no committed scenario sets it), so each side is
+# a line pinned once in its function (leading whitespace dropped, whitespace squeezed, grep -cxF):
+# - the pass textures' colour formats: each pass pipeline's colour attachment (rmb_rts_rs_lo_ready,
+#   rmb_rtao_rs_lo_ready) and the texture it draws into (t_out_lo, t_ao_lo, made in rmb_rts_prepare_lo
+#   and rmb_rtao_prepare_lo): RG32Uint for the shadows, R8Unorm for the AO (rsfmtpipe, rsfmttex,
+#   aofmtpipe, aofmttex);
+# - the AO's rays: the fragment's two-ray test (v.rays >= 2u in rm_rtao_rs_light) and the back end's
+#   kernel for the compute path ((view.rays < 2) ? one_pipe : trace_pipe in rmb_rtao_trace) (raysfrag,
+#   rayshost);
+# - the light's rounding: rm_rtao_rs_u16's RGBA16Unorm rounding, each channel's call in rm_rtao_rs_light,
+#   and rmb_rtao_prepare's RGBA16Unorm light texture (u16frag, u16r, u16g, u16b, u16a, u16host);
+# - the divisor's binding: rm_fragment_rts_lo_rs's buffer 13 and the bytes rmb_rts_trace_rs_lo sets at
+#   fragment index 13 (divfrag, divhost).
+# These are presence pins: each mutant edits its own pin's line, in that function alone, so it is
+# refused by construction; it shows the grep finds the line, not that the two sides agree on meaning.
+hp_count() { # <file> <function> <line>: how many lines of the function's body are line
+	ao_fn_lines "$1" "$2" "${tmp:?}/hp-fn"
+	grep -cxF "$3" "${tmp:?}/hp-fn" || :
+}
+hp_pins=0 hp_mut=0
+mkdir "${tmp:?}/hp"
+for hk in rsfmtpipe rsfmttex aofmtpipe aofmttex raysfrag rayshost u16frag u16r u16g u16b u16a u16host divfrag divhost; do
+	case $hk in
+		rsfmtpipe) h_f=rmb_rtshadow.m h_fn=rmb_rts_rs_lo_ready h_line='d.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;'
+			h_from='MTLPixelFormatRG32Uint;' h_to='MTLPixelFormatRG32Float;' ;;
+		rsfmttex) h_f=rmb_rtshadow.m h_fn=rmb_rts_prepare_lo
+			h_line='MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG32Uint'
+			h_from=':MTLPixelFormatRG32Uint' h_to=':MTLPixelFormatRG32Float' ;;
+		aofmtpipe) h_f=rmb_rtao.m h_fn=rmb_rtao_rs_lo_ready h_line='d.colorAttachments[0].pixelFormat = MTLPixelFormatR8Unorm;'
+			h_from='MTLPixelFormatR8Unorm;' h_to='MTLPixelFormatRGBA8Unorm;' ;;
+		aofmttex) h_f=rmb_rtao.m h_fn=rmb_rtao_prepare_lo
+			h_line='MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm'
+			h_from=':MTLPixelFormatR8Unorm' h_to=':MTLPixelFormatRGBA8Unorm' ;;
+		raysfrag) h_f=rm_rtao_rs.metal h_fn=rm_rtao_rs_light
+			h_line='const float ao = rm_rtao_world_ao(v, px, m, v.rays >= 2u, depth, normal, tile, ias, inst, tmat, ntris, traced, up,'
+			h_from='v.rays >= 2u' h_to='v.rays >= 1u' ;;
+		rayshost) h_f=rmb_rtao.m h_fn=rmb_rtao_trace
+			h_line='[ce setComputePipelineState:(view.div > 1) ? lo_pipe : (view.rays < 2) ? one_pipe : trace_pipe];'
+			h_from='(view.rays < 2)' h_to='(view.rays < 1)' ;;
+		u16frag) h_f=rm_rtao_rs.metal h_fn=rm_rtao_rs_u16 h_line='return rint(saturate(x) * 65535.0f) / 65535.0f;'
+			h_from='rint(saturate(x) * 65535.0f) / 65535.0f' h_to='saturate(x)' ;;
+		u16r|u16g|u16b|u16a) h_c=${hk#u16} h_f=rm_rtao_rs.metal h_fn=rm_rtao_rs_light
+			h_line="l.$h_c = rm_rtao_rs_u16(l.$h_c);" h_from="l.$h_c = rm_rtao_rs_u16(l.$h_c);" h_to="l.$h_c = l.$h_c;" ;;
+		u16host) h_f=rmb_rtao.m h_fn=rmb_rtao_prepare h_line='d.pixelFormat = MTLPixelFormatRGBA16Unorm;'
+			h_from='MTLPixelFormatRGBA16Unorm;' h_to='MTLPixelFormatRGBA16Float;' ;;
+		divfrag) h_f=rm_rtshadow_rs.metal h_fn=rm_fragment_rts_lo_rs h_line='constant rm_rts_lo &lo [[buffer(13)]],'
+			h_from='[[buffer(13)]]' h_to='[[buffer(12)]]' ;;
+		divhost) h_f=rmb_rtshadow.m h_fn=rmb_rts_trace_rs_lo h_line='[re setFragmentBytes:&lov length:sizeof(lov) atIndex:13];'
+			h_from='setFragmentBytes:&lov length:sizeof(lov) atIndex:13];' h_to='setFragmentBytes:&lov length:sizeof(lov) atIndex:12];' ;;
+	esac
+	h_n=$(hp_count "$rm_dir/$h_f" "$h_fn" "$h_line")
+	if [ "$h_n" != 1 ]; then
+		bad "$h_f: $h_fn's line ($hk) is there $h_n times, not once: $h_line"
+		continue
+	fi
+	hp_pins=$((hp_pins + 1))
+	h_t=$(fn_sub "$rm_dir/$h_f" "$h_fn" "$h_from" "$h_to" "${tmp:?}/hp/$h_f")
+	if [ "$h_t" != 1 ]; then
+		bad "the host/shader mutant ($hk)'s target is in $h_fn $h_t times, not once: $h_from"
+	elif cmp -s "$rm_dir/$h_f" "${tmp:?}/hp/$h_f"; then
+		bad "the host/shader mutant ($hk) changed nothing"
+	elif [ "$(hp_count "${tmp:?}/hp/$h_f" "$h_fn" "$h_line")" = 1 ]; then
+		bad "the host/shader pin passes the mutant ($hk)"
+	else
+		hp_mut=$((hp_mut + 1))
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  host/shader pin %s: %s in %s once; mutant refused (%s -> %s)\n' \
+			"$hk" "$h_f" "$h_fn" "$h_from" "$h_to"
+	fi
+	rm -f "${tmp:?}/hp/$h_f"
+done
+[ "$hp_pins" -eq 14 ] && [ "$hp_mut" -eq 14 ] || bad "the host/shader pins: $hp_pins of 14 lines pinned, $hp_mut of 14 mutants refused"
 # Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
 # kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
 # (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
@@ -1631,7 +1738,7 @@ else
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
 [ "$wire_pins" -eq 27 ] && [ "$wire_mut" -eq 27 ] || bad "the stage's wiring: $wire_pins of 27 lines pinned, $wire_mut of 27 mutants refused"
-seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
+seg 10.15 "; shadows' and AO's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must
