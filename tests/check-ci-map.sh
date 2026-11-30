@@ -445,13 +445,17 @@ README.md"
 	echo 'docs *' >> "$tmp/m.bad"
 	expect docs-star STATUS2 "$(self "$s" "$tmp/m.bad" docs -)" || cf=1
 	# the real map: every check that reads a doc of the docs set runs when
-	# it changes, a check that compares a doc against the code among them
+	# it changes, a check that compares a doc against the code among them;
+	# and check-no-tracked-memory.sh for every docs glob, since the changed
+	# path list has no mode and a docs path may have become a gitlink
 	for p in 'doc/040_cvarlist.md check-cvar-docs.sh check-rt-variations.sh' \
 		'doc/050_commands.md check-cvar-docs.sh' 'CLAUDE.md check-memory-rules.sh' \
 		'docs/runbook/TASK1.md check-runbook-headings.sh check-runbook-index.sh' \
 		'docs/plans/metal-port-harness.md check-runbook-index.sh' \
 		'docs/DEPENDENCIES.md check-vendored.sh' 'docs/plans/metal-shim-design.md check-metal-shim.sh' \
-		'README.md check-removed-deps.sh' 'docs/plans/x.md check-no-tracked-memory.sh'; do
+		'README.md check-removed-deps.sh' 'docs/plans/x.md check-no-tracked-memory.sh' \
+		'README.md check-no-tracked-memory.sh' 'CLAUDE.md check-no-tracked-memory.sh' \
+		'AGENTS.md check-no-tracked-memory.sh' 'FORK.md check-no-tracked-memory.sh'; do
 		set -f
 		# shellcheck disable=SC2086 # a path and names, no blank in any
 		set -- $p
