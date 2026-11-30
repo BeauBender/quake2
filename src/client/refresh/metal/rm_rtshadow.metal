@@ -829,30 +829,25 @@ rm_rts_shade(bool inside, uint2 px, depth2d<float, access::read> depth, texture2
 	return s;
 }
 
+/* TASK262: the pieces the render stage's fragments call too (the term, the packed words, the traced size's source pixel) */
+#include "common/rm_rts_stages.h"
+
 /*
  * The pixel's outputs from what the trace found and RT7 blended, for
- * rm_rts_temporal only: rm_rts_trace's term, packed words and counts,
- * copied (pinned alike with rm_rts_shade).
+ * rm_rts_temporal only: rm_rts_trace's term (rm_rts_px_term), packed
+ * words (rm_rts_px_words) and counts, held to the stock kernel's code
+ * with rm_rts_shade (tests/check-ref-metal.sh).
  */
 static void
 rm_rts_finish(thread const rm_rts_px &s, bool inside, uint2 px, constant rm_rts_light *lights,
 		texture2d<uint, access::write> out, texture2d<float, access::write> term, device atomic_uint *counts)
 {
-	const uint pidx = mtl_rts_pack_idx(s.top, s.flags), pvis = mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]);
-	float3 t = float3(0.0f);
-
-	/* the term: each light's add, times its visibility where traced (1 past the four) */
-	for (uint i = 0; i < s.nl; i++)
-	{
-		if (s.adds[i] > 0.0f)
-		{
-			t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;
-		}
-	}
+	const uint4 w = rm_rts_px_words(s);
+	const float3 t = rm_rts_px_term(s, w, lights);
 
 	if (inside)
 	{
-		out.write(uint4(pvis, pidx, 0, 0), px);
+		out.write(w, px);
 		term.write(float4(t, 0.0f), px);
 	}
 
@@ -1003,22 +998,10 @@ rm_rts_temporal(depth2d<float, access::read> depth [[texture(0)]],
 #include "common/mtl_rtd_math.h"
 #include "common/mtl_rtup_math.h"
 
-/* rmb_rtshadow.m's rmb_rts_lo_t: the view's divisor (the view itself has no word to spare) */
-struct rm_rts_lo
-{
-	uint div;
-	uint pad[3];
-};
+/* the divisor's struct (rm_rts_lo) and the source pixel's helper (rm_rts_lo_src) are common/rm_rts_stages.h's */
 
 /* the counts' slot of the upsample's fallbacks (rmb_rtshadow.m's RMB_RTS_COUNTS) */
 #define RM_RTS_C_FALLBACK 4
-
-/* the render-size pixel traced pixel px takes its G-buffer sample from */
-static uint2
-rm_rts_lo_src(uint2 px, uint div, uint fw, uint fh)
-{
-	return uint2(mtl_rtup_src(px.x, div, fw), mtl_rtup_src(px.y, div, fh));
-}
 
 /* a normal as the G-buffer stores it, as a unit vector */
 static mtl_rtao_v3_t
@@ -1030,8 +1013,8 @@ rm_rts_lo_normal(float4 nv)
 }
 
 /*
- * A traced pixel's outputs: its packed words, as rm_rts_trace packs them,
- * and the frame's counts, which below the drawn size are the traced
+ * A traced pixel's outputs: its packed words (rm_rts_px_words, rm_rts_trace's
+ * layout), and the frame's counts, which below the drawn size are the traced
  * pixels' (rm_rts_finish's, without the term: rm_rts_up makes it).
  */
 static void
@@ -1040,7 +1023,7 @@ rm_rts_lo_finish(thread const rm_rts_px &s, bool inside, uint2 px, texture2d<uin
 {
 	if (inside)
 	{
-		out_lo.write(uint4(mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]), mtl_rts_pack_idx(s.top, s.flags), 0, 0), px);
+		out_lo.write(rm_rts_px_words(s), px);
 	}
 
 	{
@@ -1456,22 +1439,14 @@ rm_rts_up(depth2d<float, access::read> depth [[texture(0)]],
 		}
 	}
 
-	/* the pixel's outputs, as rm_rts_finish writes them */
+	/* the pixel's packed words and term (rm_rts_px_words, rm_rts_px_term; TASK262 round 1) */
 	{
-		const uint pidx = mtl_rts_pack_idx(s.top, s.flags), pvis = mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]);
-		float3 t = float3(0.0f);
-
-		for (uint i = 0; i < s.nl; i++)
-		{
-			if (s.adds[i] > 0.0f)
-			{
-				t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;
-			}
-		}
+		const uint4 w = rm_rts_px_words(s);
+		const float3 t = rm_rts_px_term(s, w, lights);
 
 		if (inside)
 		{
-			out.write(uint4(pvis, pidx, 0, 0), px);
+			out.write(w, px);
 			term.write(float4(t, 0.0f), px);
 		}
 	}
