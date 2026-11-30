@@ -9,19 +9,50 @@
 #                           changed path matches <glob>; a harness check
 #                           has one line per glob
 #   all <glob>              a changed path that matches runs every harness
-#                           check (the map itself, tests/ci-checks.txt,
-#                           tests/ci-local-only.txt, scripts/ci-checks.sh,
-#                           scripts/ci-select.sh and .github/ always do)
+#                           check
+#   full <glob>             a changed path that matches runs every harness
+#                           check and every mutant (the map itself,
+#                           tests/ci-checks.txt, tests/ci-local-only.txt,
+#                           scripts/ci-checks.sh, scripts/ci-select.sh and
+#                           .github/ always do)
+#   mutants <check> <glob>  the mutants of a harness check run when a changed
+#                           path matches <glob> (and the check runs then);
+#                           otherwise the gate sets CHECK_<NAME>_MUTANTS=0
+#                           and the check runs its plain cases alone. A
+#                           check with no mutants line runs every mutant
 #   product <glob>          a path no harness check reads
-# A changed path that matches no harness, all or product glob runs every
-# harness check. A glob is a case pattern over the whole path: "*" matches
-# "/" too, and letter case is ignored. Every check of tests/ci-checks.txt
-# is in one group; a check no line names runs in the fast job.
+# A changed path that matches no harness, mutants, all, full or product glob
+# runs every harness check and every mutant. A glob is a case pattern over
+# the whole path: "*" matches "/" too, and letter case is ignored. Every
+# check of tests/ci-checks.txt is in one group; a check no line names runs
+# in the fast job.
 #
 # The globs of a harness check are what can change its result: the files it
 # reads or runs, found by reading the check. Keep them wide: a missing glob
 # lets a pull request skip a check its change breaks, and only the nightly
 # run of every check would show it.
+#
+# The rubric (TASK257, docs/runbook/TASK257.md): a check runs where its
+# record says it pays. A push to main and the nightly run (macos.yml) run
+# every check with every mutant, the backstop of every tier below.
+#  1. Every gate: the fast group (the invariants, check-ref-metal, the
+#     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
+#     own job in CI; the rubric's path trigger for it is not made here).
+#  2. Path-triggered, whole: check-gate-parallel (the scheduler,
+#     scripts/test.sh, scripts/lib/, scripts/bench/, tests/lib/ and its own
+#     file) and check-bench-entry.
+#  3. Path-triggered, mutants on change: check-require-guards, check-bench,
+#     check-bounded-run and check-metalfx-report run their plain cases when
+#     a "harness" glob matches (check-require-guards' globs reach every path
+#     but the product ones), and their mutants only when a "mutants" glob
+#     does: the check's own file or a file its mutants edit or read.
+#  4. Main push and nightly only: those mutants when no "mutants" glob
+#     matched.
+#  5. Everything, mutants included: a change to scripts/lib/supervise*,
+#     scripts/bench/core/lock.sh or scripts/gate-checks.sh ("full"), as to
+#     the selector, its lists and .github/, and on any doubt.
+# Accepted risk: a guard that rotted with no edit to a file its mutants read
+# is caught by main's push run or the nightly run, not before the merge.
 
 ios check-ios.sh
 
@@ -38,8 +69,11 @@ all tests/check-gate-parallel.sh
 all tests/check-require-guards.sh
 all tests/check-bench-entry.sh
 all scripts/bench/*
-all scripts/gate-checks.sh
 all scripts/test.sh
+# rubric item 5: where the record's real catches came from
+full scripts/gate-checks.sh
+full scripts/lib/supervise*
+full scripts/bench/core/lock.sh
 
 # scripts/metalfx-report/ and scripts/pins.sh with its scenarios, the
 # bounded-run helper, the bench core it copies, and the .gitignore rule for
@@ -52,16 +86,49 @@ harness check-metalfx-report.sh scripts/lib/*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
+# its mutants change mfx.py, ssim.c and scripts/lib/bounded.py, with the
+# helper that writes them, and run against the real host lock
+mutants check-metalfx-report.sh tests/check-metalfx-report.sh
+mutants check-metalfx-report.sh tests/metalfx-report-helper.py
+mutants check-metalfx-report.sh scripts/metalfx-report/*
+mutants check-metalfx-report.sh scripts/lib/bounded.py
+mutants check-metalfx-report.sh scripts/bench/bench.sh
+mutants check-metalfx-report.sh scripts/bench/core/*
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*
-# a lint over every file under scripts/
+# its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
+# scripts/lib/supervise.sh (a "full" path)
+mutants check-bench.sh tests/check-bench.sh
+mutants check-bench.sh scripts/bench/bench.sh
+mutants check-bench.sh scripts/bench/core/*
+# a lint over every file under scripts/, and the probes' tests/lib/proc.sh
 harness check-bounded-run.sh scripts/*
-# the scheduler, scripts/test.sh that runs it on tests/check-*.sh, and the
-# bounded-run primitive it sources
+harness check-bounded-run.sh tests/lib/*
+# its mutants: each file one of them changes (scripts/gate-checks.sh,
+# scripts/bench/core/lock.sh and scripts/lib/supervise.sh are "full" paths)
+mutants check-bounded-run.sh tests/check-bounded-run.sh
+mutants check-bounded-run.sh tests/lib/*
+mutants check-bounded-run.sh scripts/lib/bounded.py
+mutants check-bounded-run.sh scripts/bench/bench.sh
+mutants check-bounded-run.sh scripts/bench/core/*
+mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
+mutants check-bounded-run.sh scripts/ios-device.sh
+mutants check-bounded-run.sh scripts/ios-sim.sh
+mutants check-bounded-run.sh scripts/metalfx-report/mfx.py
+mutants check-bounded-run.sh scripts/pins.sh
+mutants check-bounded-run.sh scripts/pins/evidence.py
+mutants check-bounded-run.sh scripts/pins/rtvar.py
+mutants check-bounded-run.sh scripts/pins/scenario-cases.txt
+mutants check-bounded-run.sh scripts/test.sh
+mutants check-bounded-run.sh scripts/upscale-report/report.py
+# the scheduler, scripts/test.sh that runs it, the bounded-run primitive
+# and the supervisor it sources, and tests/lib/proc.sh (TASK257: no other
+# tests/check-*.sh; its own file is an "all" path)
 harness check-gate-parallel.sh scripts/gate-checks.sh
 harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
-harness check-gate-parallel.sh tests/check-*.sh
+harness check-gate-parallel.sh scripts/lib/*
+harness check-gate-parallel.sh tests/lib/*
 # the entry points that take the host lock, and the lock
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
@@ -83,6 +150,18 @@ harness check-require-guards.sh third_party/*
 harness check-require-guards.sh stuff/*
 harness check-require-guards.sh doc/040_cvarlist.md
 harness check-require-guards.sh doc/050_commands.md
+# its mutants change each check of its case table and run scripts/test.sh's
+# accounting (.github/workflows/macos.yml is a fixed path)
+mutants check-require-guards.sh tests/check-require-guards.sh
+mutants check-require-guards.sh scripts/test.sh
+mutants check-require-guards.sh tests/check-ios.sh
+mutants check-require-guards.sh tests/check-evidence.sh
+mutants check-require-guards.sh tests/check-autorelease-pool.sh
+mutants check-require-guards.sh tests/check-static-modules.sh
+mutants check-require-guards.sh tests/check-bench.sh
+mutants check-require-guards.sh tests/check-cvar-docs-selftest.sh
+mutants check-require-guards.sh tests/check-ref-metal.sh
+mutants check-require-guards.sh tests/check-metal-shim.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
