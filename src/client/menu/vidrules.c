@@ -777,7 +777,8 @@ VidRules_RTOverridden(int i, const char *renderer, int available, float presenta
 
 /*
  * The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's,
- * read as rm_rt_wanted reads it (a value that is not finite is off), FIX247.
+ * read as the renderer reads it: the four effect switches as rm_rt_wanted does (a value that is not finite is off),
+ * the gun shadow raw (FIX247).
  */
 /* mirror: rm_rt_wanted */
 int
@@ -789,7 +790,8 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	{
 		return v != 0.0f;
 	}
-	return VidRules_RTEffectWanted(user, 1);
+	/* the four effect switches reach the renderer through rm_rt_wanted; the gun shadow is read raw, != 0 */
+	return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);
 }
 
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
