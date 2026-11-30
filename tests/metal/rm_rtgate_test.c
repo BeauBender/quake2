@@ -69,8 +69,12 @@ test_decide(void)
 	/* edge: no family at all (the simulators): none, whatever the flags */
 	CHECK(is(rm_rtg_decide(0, 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
 	CHECK(is(rm_rtg_decide(0, 0, 0), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
-	/* edge: bits past apple9 are no family */
-	CHECK(is(rm_rtg_decide((1u << 9) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
+	/* edge: bits past apple11 are no family */
+	CHECK(is(rm_rtg_decide((1u << 11) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
+	/* apple10 and apple11 (M5 and M6): the highest family is named, the path is apple9's (FIX237) */
+	CHECK(is(rm_rtg_decide(UPTO(10), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 10));
+	CHECK(is(rm_rtg_decide(UPTO(11), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 11));
+	CHECK(is(rm_rtg_decide(UPTO(11), 1, 0), RM_RTG_COMPUTE, RM_RTG_WHY_OK, 11));
 	/* the highest family counts, not the lowest: apple9 alone, apple1 and apple9 */
 	CHECK(is(rm_rtg_decide(1u << 8, 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 9));
 	CHECK(is(rm_rtg_decide(1u | (1u << 8), 1, 0), RM_RTG_COMPUTE, RM_RTG_WHY_OK, 9));
@@ -117,6 +121,7 @@ test_format(void)
 	CHECK(fmt_is(UPTO(9), 1, 1,
 		"ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)"));
 	CHECK(fmt_is(UPTO(9), 1, 0, "ref_metal: ray tracing: compute path (apple9, supportsRaytracing)"));
+	CHECK(fmt_is(UPTO(11), 1, 0, "ref_metal: ray tracing: compute path (apple11, supportsRaytracing)"));
 
 	CHECK(!strcmp(rm_rtg_why_text(RM_RTG_WHY_OK), ""));
 	CHECK(!strcmp(rm_rtg_why_text(99), ""));

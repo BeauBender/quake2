@@ -34,7 +34,7 @@
 #include "common/mtl_rtao_math.h"   /* MTL_RTAO_DIV_MAX: the effect scales' largest divisor */
 
 #define RTG_FAMILY_FIRST 1
-#define RTG_FAMILY_LAST 9   /* rmb_caps_t.families: apple1 to apple9 */
+#define RTG_FAMILY_LAST 11   /* rmb_caps_t.families: apple1 to apple11 */
 
 rm_rtg_t
 rm_rtg_decide(unsigned families, int raytracing, int raytracing_render)
