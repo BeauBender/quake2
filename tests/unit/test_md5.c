@@ -1082,3 +1082,188 @@ TEST(md5_pair_mismatch)
 		free(three);
 	}
 }
+
+/* ---- a general composition, and the frame caps by kind (review round 2) ---- */
+
+/* The rotation matrix of a stored quaternion (x, y, z, w = -sqrt(1 - ...)),
+ * by Rodrigues' formula in double, independent of md5.c's product. */
+static void
+t_rot(double x, double y, double z, double r[3][3])
+{
+	double w = -sqrt(1 - x * x - y * y - z * z);
+	double s = sqrt(x * x + y * y + z * z);
+	double th = 2 * atan2(s, w);
+	double k[3] = { x / s, y / s, z / s };
+	double c = cos(th), sn = sin(th);
+	double K[3][3] = { { 0, -k[2], k[1] }, { k[2], 0, -k[0] },
+			{ -k[1], k[0], 0 } };
+	int i, j;
+
+	for (i = 0; i < 3; i++)
+	{
+		for (j = 0; j < 3; j++)
+		{
+			r[i][j] = (i == j ? c : 0) + sn * K[i][j] +
+					(1 - c) * k[i] * k[j];
+		}
+	}
+}
+
+static void
+t_mv(double r[3][3], const double v[3], double o[3])
+{
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		o[i] = r[i][0] * v[0] + r[i][1] * v[1] + r[i][2] * v[2];
+	}
+}
+
+/* Both joints turn about all three axes: the root animates qx, qy, qz
+ * (flags 56, components 0..2), the arm too (components 3..5). */
+static const char t_gen_mesh_text[] =
+	"MD5Version 10\n"
+	"commandline \"\"\n"
+	"numJoints 2\n"
+	"numMeshes 1\n"
+	"joints {\n"
+	"\t\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n"
+	"\t\"arm\" 0 ( 10 -3 7 ) ( 0 0 0 )\n"
+	"}\n"
+	"mesh {\n"
+	"\tshader \"models/test/general\"\n"
+	"\tnumverts 3\n"
+	"\tvert 0 ( 0 0 ) 0 1\n"
+	"\tvert 1 ( 1 0 ) 1 1\n"
+	"\tvert 2 ( 0 1 ) 2 1\n"
+	"\tnumtris 1\n"
+	"\ttri 0 0 1 2\n"
+	"\tnumweights 3\n"
+	"\tweight 0 1 1 ( 1 2 3 )\n"
+	"\tweight 1 1 1 ( -2 0.5 1 )\n"
+	"\tweight 2 1 1 ( 0 -1 2 )\n"
+	"}\n";
+
+static const char t_gen_anim_text[] =
+	"MD5Version 10\n"
+	"commandline \"\"\n"
+	"numFrames 1\n"
+	"numJoints 2\n"
+	"frameRate 24\n"
+	"numAnimatedComponents 6\n"
+	"hierarchy {\n"
+	"\t\"root\" -1 56 0\n"
+	"\t\"arm\" 0 56 3\n"
+	"}\n"
+	"bounds {\n"
+	"\t( -20 -20 -20 ) ( 20 20 20 )\n"
+	"}\n"
+	"baseframe {\n"
+	"\t( 0 0 0 ) ( 0 0 0 )\n"
+	"\t( 10 -3 7 ) ( 0 0 0 )\n"
+	"}\n"
+	"frame 0 {\n"
+	"\t0.1 0.2 0.3 -0.4 0.5 0.2\n"
+	"}\n";
+
+TEST(md5_general_turns)
+{
+	static const double w[3][3] = { { 1, 2, 3 }, { -2, 0.5, 1 }, { 0, -1, 2 } };
+	static const double base[3] = { 10, -3, 7 };
+	md5_model_t m;
+	md5_anim_t a;
+	md5_pose_t joints[2];
+	float pos[3 * 3], nrm[3 * 3], mat[3][4];
+	double rp[3][3], rc[3][3], arm[3], t[3], u[3];
+	md5_error_t err;
+	int i, j;
+
+	T_REQUIRE(t_parse_mesh(t_gen_mesh_text, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim(t_gen_anim_text, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_CheckPair(&m, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_FrameJoints(&a, 0, joints, 2, &err) == MD5_OK);
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2, pos, nrm, 3, &err) == MD5_OK);
+
+	t_rot(0.1, 0.2, 0.3, rp);
+	t_rot(-0.4, 0.5, 0.2, rc);
+	t_mv(rp, base, arm);
+	t_check_vec(joints[1].pos, arm[0], arm[1], arm[2], "general joint", 1);
+
+	MD5_PoseMatrix(&joints[1], mat);
+	for (i = 0; i < 3; i++)
+	{
+		double want[3], got[3];
+
+		t_mv(rc, w[i], t);
+		t_mv(rp, t, u);
+		for (j = 0; j < 3; j++)
+		{
+			want[j] = arm[j] + u[j];
+		}
+		t_check_vec(pos + 3 * i, want[0], want[1], want[2], "general vertex", i);
+
+		/* The matrix times (w, 1), all three columns. */
+		for (j = 0; j < 3; j++)
+		{
+			got[j] = (double)mat[j][0] * w[i][0] + (double)mat[j][1] * w[i][1] +
+					(double)mat[j][2] * w[i][2] + mat[j][3];
+		}
+		if (fabs(got[0] - want[0]) > T_EPS || fabs(got[1] - want[1]) > T_EPS ||
+				fabs(got[2] - want[2]) > T_EPS)
+		{
+			t_fail(__FILE__, __LINE__,
+					"general matrix %d: got (%.6f %.6f %.6f), want (%.6f %.6f %.6f)",
+					i, got[0], got[1], got[2], want[0], want[1], want[2]);
+		}
+	}
+
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+}
+
+/* The frame cap follows the kind of the component: 2.0 is a position but
+ * not a quaternion part, and a component two joints share takes the
+ * smaller cap. */
+TEST(md5_frame_caps_by_kind)
+{
+	char *text;
+	md5_anim_t a;
+	md5_error_t err;
+	md5_status_t st;
+
+	/* A quaternion x, the root's component 0. */
+	text = t_replace(t_gen_anim_text, "0.1 0.2 0.3 -0.4 0.5 0.2",
+			"2.0 0.2 0.3 -0.4 0.5 0.2");
+	st = t_parse_anim(text, &a, &err);
+	T_EQ_INT(st, MD5_ERR_NUMBER);
+	T_CHECK(strstr(err.reason, "range") != NULL);
+	free(text);
+
+	/* A quaternion z, the arm's component 5. */
+	text = t_replace(t_gen_anim_text, "0.1 0.2 0.3 -0.4 0.5 0.2",
+			"0.1 0.2 0.3 -0.4 0.5 2.0");
+	st = t_parse_anim(text, &a, &err);
+	T_EQ_INT(st, MD5_ERR_NUMBER);
+	T_CHECK(strstr(err.reason, "range") != NULL);
+	free(text);
+
+	/* The ranges overlap: the root reads components 0..2 as a quaternion,
+	 * the arm the same three as positions. The quaternion reader comes
+	 * first, and its cap holds. */
+	{
+		char *one = t_replace(t_gen_anim_text, "\"arm\" 0 56 3", "\"arm\" 0 7 0");
+		char *ok = t_replace(one, "0.1 0.2 0.3 -0.4 0.5 0.2", "0.1 0 0 0 0 0");
+		char *bad = t_replace(one, "0.1 0.2 0.3 -0.4 0.5 0.2", "2.0 0 0 0 0 0");
+
+		T_REQUIRE(t_parse_anim(ok, &a, &err) == MD5_OK);
+		T_EQ_FLT(a.components[0], 0.1f);
+		MD5_FreeAnim(&a);
+		st = t_parse_anim(bad, &a, &err);
+		T_EQ_INT(st, MD5_ERR_NUMBER);
+		T_CHECK(strstr(err.reason, "range") != NULL);
+		free(one);
+		free(ok);
+		free(bad);
+	}
+}

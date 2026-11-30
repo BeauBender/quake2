@@ -13,8 +13,8 @@ alone, shared by every renderer, with no renderer or cvar change.
   the C library alone.
 - `Makefile`: `md5.o` in `ref_metal`'s objects (part 3 calls it) and in the
   unit suite's.
-- [`tests/unit/test_md5.c`](../../tests/unit/test_md5.c): 16 tests on
-  generated text (13, and 3 from review round 1).
+- [`tests/unit/test_md5.c`](../../tests/unit/test_md5.c): 18 tests on
+  generated text (13, 3 from review round 1 and 2 from round 2).
 
 Nothing calls the parser yet: a grep of `src` and `tests` for `MD5_Parse`,
 `MD5_FrameJoints`, `MD5_SkinMesh`, `MD5_CheckPair`, `MD5_BindPose` and
@@ -219,3 +219,33 @@ Left for part 3, as the reviews say:
   shader only through `FS_FOpenFile`, which refuses a `..` component, and
   never through `Q_fopen` or a path join of its own. It prints a refusal's
   reason with `"%s"`, since the reason echoes up to 24 bytes of the file.
+
+## Review round 2
+
+Round 2 adds two tests, `md5_general_turns` and `md5_frame_caps_by_kind`
+(tests only; `md5.c` and `md5.h` are unchanged).
+
+- `md5_general_turns`: the root and the arm both turn about all three axes
+  (root frame components `0.1 0.2 0.3`, arm `-0.4 0.5 0.2`, arm bind
+  position `(10, -3, 7)`). The expected joint position and the three
+  skinned vertices come from a rotation built with Rodrigues' formula in
+  double, and `MD5_PoseMatrix` times `(w, 1)` is checked for each weight in
+  all three columns.
+- `md5_frame_caps_by_kind`: a frame QX of 2.0 and a frame QZ of 2.0 on the
+  arm are refused with `MD5_ERR_NUMBER`; with the ranges overlapping (`root
+  -1 56 0`, then `arm 0 7 0`) component 0 of 0.1 parses and of 2.0 is
+  refused.
+
+Six mutants, each made in a scratch copy of `md5.c` and never committed,
+run against the branch's `test_md5.c` under a stand-in runner with ASAN and
+UBSAN:
+
+| Mutant | Result |
+|---|---|
+| `mulsign`: `- a[0] * b[2]` to `+` in `MD5_QuatMul` out[1] | `18 tests, 1 failed`: `general vertex 0: got (0.391294 -3.934687 12.392527), want (0.344777 -3.853123 12.213823)` |
+| `mulw`: `- a[0] * b[0]` to `+` in out[3] | `18 tests, 1 failed`: `general vertex 0: got (0.264728 -3.746028 11.870292), want (0.344777 -3.853123 12.213823)` |
+| `posemat`: m[0][1] `x * y - w * z` to `+` | `18 tests, 1 failed`: `general matrix 0: got (-0.917710 -3.853123 12.213823), want (0.344777 -3.853123 12.213823)` |
+| `posemat2`: m[1][2] `y * z - w * x` to `+` | `18 tests, 1 failed`: `general matrix 0: got (0.344777 -2.580572 12.213823), want (0.344777 -3.853123 12.213823)` |
+| `capqx`: `bit >= MD5_ANIM_QX` to `>` | `18 tests, 1 failed`: `st == MD5_ERR_NUMBER: got 0, want 4` |
+| `capoverlap`: last writer wins, `else cap[k] = MD5_MAX_COORD` | `18 tests, 1 failed`: `st == MD5_ERR_NUMBER: got 0, want 4` |
+| the branch's head | `18 tests, 0 failed` |
