@@ -199,7 +199,7 @@ reads check-cvar-docs.sh doc/050_commands.md
 reads check-rt-variations.sh doc/040_cvarlist.md
 # the memory rule of CLAUDE.md against .claude/settings.json and the hook
 reads check-memory-rules.sh CLAUDE.md
-# a scan of the whole tree; its Homebrew scan leaves out doc/**/*.md,
+# a scan of the whole tree; its package-manager scan leaves out doc/**/*.md,
 # docs/**/*.md and CLAUDE.md, but as case-sensitive pathspecs, and the docs
 # set ignores case, so every docs glob is named here
 reads check-removed-deps.sh doc/*
