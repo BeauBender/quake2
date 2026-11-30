@@ -60,7 +60,11 @@
 #     "mutants" line for its own file, reads its switch CHECK_<NAME>_MUTANTS
 #     on one line, as [ "${CHECK_<NAME>_MUTANTS:-}" = 0 ] (unset runs every
 #     mutant), and every file its mutants change (read from the check) is
-#     matched by one of its "mutants" globs or a "full" glob. The selector's
+#     matched by one of its "mutants" globs or a "full" glob. Every
+#     "mutants" glob is textually under a "harness" glob of its check, an
+#     "all" or a "full" glob (equal to one, or starting with the text of one
+#     that ends in its only "*"), so a "mutants" line is never a harness
+#     trigger of its own (review round 1, N2). The selector's
 #     mutants mode leaves out the mutants of each of them on a change under
 #     src/, and none with "-", on a fixed path, a "full" path
 #     (scripts/gate-checks.sh, scripts/lib/supervise*, the lock), a path in
@@ -203,9 +207,48 @@ mut_reached() {
 	)
 }
 
+# mut_under <map> <check> <glob>: true when <glob> is textually under a
+# "harness <check>", an "all" or a "full" glob, so every path it matches
+# already runs <check>: equal to one, or starting with one's text before a
+# "*" that ends it and is its only glob character. Letter case is ignored,
+# as the selector ignores it. Inclusion of two globs is not judged beyond
+# that: a glob that is not textually under one is refused (TASK257 review
+# round 1, N2)
+mut_under() {
+	local kind c gl x hp
+	(
+		shopt -s nocasematch
+		set -f
+		while read -r kind c gl x; do
+			case $kind in
+				harness) [ "$c" = "$2" ] || continue ;;
+				all | full) gl=$c ;;
+				*) continue ;;
+			esac
+			[ -n "$gl" ] || continue
+			[[ $3 == "$gl" ]] && exit 0
+			case $gl in
+				*'*')
+					hp=${gl%'*'}
+					case $hp in *['*?[\']*) continue ;; esac
+					case $3 in "$hp"*) exit 0 ;; esac
+					;;
+			esac
+		done < <(sed 's/#.*//' "$1")
+		exit 1
+	)
+}
+
 # mut_static <root>: (f)'s rules on the map and the four checks
 mut_static() {
-	local r=$1 m=$1/$MAP n v rd f mf=0
+	local r=$1 m=$1/$MAP n v rd f k gl x mf=0
+	# a "mutants" glob under no glob that already runs its check would run
+	# the check on that line alone: a harness trigger no "harness" line shows
+	while read -r k n gl x; do
+		[ "$k" = mutants ] && [ -n "$gl" ] || continue
+		mut_under "$m" "$n" "$gl" ||
+			{ echo "the line \"mutants $n $gl\" of $MAP is under no \"harness $n\", \"all\" or \"full\" glob: a path it matches would run $n by that line alone"; mf=1; }
+	done < <(sed 's/#.*//' "$m")
 	for n in $MUT_CHECKS; do
 		grep -qxF "mutants $n tests/$n" "$m" ||
 			{ echo "$MAP has no \"mutants $n tests/$n\" line: a change to the check would not run its mutants"; mf=1; }
@@ -1167,6 +1210,12 @@ mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
 refused mutated-file-dropped static "the mutants of check-bench.sh change scripts/bench/core/"
 mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
 refused case-check-dropped static "the mutants of check-require-guards.sh change tests/check-ref-metal.sh"
+# a "mutants" glob wider than every glob that runs its check, or under
+# another check's "harness" glob only (review round 1, N2)
+mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/*'
+refused mutants-wider static 'the line "mutants check-bench.sh scripts/*" of tests/ci-map.txt is under no'
+mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/pins/*'
+refused mutants-other-check static 'the line "mutants check-bench.sh scripts/pins/*" of tests/ci-map.txt is under no'
 # a check whose switch is off when it is unset
 mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_BENCH_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
 refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
