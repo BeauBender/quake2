@@ -615,6 +615,106 @@ TEST(md5_frame_orientations_unit)
 	t_text_free(&t);
 }
 
+/*
+ * A normal whose squared length is past float's range. Two chains of 64
+ * joints, each joint (65536, 65536, 65536) or (-65536, 65536, -65536)
+ * from its parent, put the chains' ends 64 times the coordinate cap out.
+ * Three vertices of 16 weights with a bias of 4 each, on the end of one
+ * chain, its root and the end of the other, sit near 2.7e8, so one
+ * triangle's normal is near 1e17 and 2048 copies of it sum to past
+ * sqrt(FLT_MAX). The normal is still a unit vector along that triangle's.
+ */
+#define T_CHAIN 64
+#define T_HUGE_TRIS 2048
+
+TEST(md5_huge_normal_unit)
+{
+	t_text_t mt = { NULL, 0, 0 }, at = { NULL, 0, 0 };
+	md5_model_t m;
+	md5_anim_t a;
+	md5_pose_t joints[2 * T_CHAIN];
+	float pos[3 * 3], nrm[3 * 3];
+	md5_error_t err;
+	double e1[3], e2[3], want[3], len;
+	int i, k, w = 0;
+	const int on[3] = { T_CHAIN - 1, 0, 2 * T_CHAIN - 1 };
+
+	t_text_printf(&mt, "MD5Version 10\ncommandline \"\"\nnumJoints %d\n"
+			"numMeshes 1\njoints {\n", 2 * T_CHAIN);
+	t_text_printf(&at, "MD5Version 10\ncommandline \"\"\nnumFrames 1\n"
+			"numJoints %d\nframeRate 24\nnumAnimatedComponents 0\nhierarchy {\n",
+			2 * T_CHAIN);
+	for (i = 0; i < 2 * T_CHAIN; i++)
+	{
+		int parent = (i == 0 || i == T_CHAIN) ? -1 : i - 1;
+
+		t_text_printf(&mt, "\"j%d\" %d ( 0 0 0 ) ( 0 0 0 )\n", i, parent);
+		t_text_printf(&at, "\"j%d\" %d 0 0\n", i, parent);
+	}
+	t_text_printf(&at, "}\nbounds {\n( 0 0 0 ) ( 0 0 0 )\n}\nbaseframe {\n");
+	for (i = 0; i < 2 * T_CHAIN; i++)
+	{
+		t_text_printf(&at, i < T_CHAIN ? "( 65536 65536 65536 ) ( 0 0 0 )\n" :
+				"( -65536 65536 -65536 ) ( 0 0 0 )\n");
+	}
+	t_text_printf(&at, "}\nframe 0 {\n}\n");
+
+	t_text_printf(&mt, "}\nmesh {\nshader \"s\"\nnumverts 3\n");
+	for (i = 0; i < 3; i++)
+	{
+		t_text_printf(&mt, "vert %d ( 0 0 ) %d %d\n", i, i * MD5_MAX_VERT_WEIGHTS,
+				MD5_MAX_VERT_WEIGHTS);
+	}
+	t_text_printf(&mt, "numtris %d\n", T_HUGE_TRIS);
+	for (i = 0; i < T_HUGE_TRIS; i++)
+	{
+		t_text_printf(&mt, "tri %d 0 1 2\n", i);
+	}
+	t_text_printf(&mt, "numweights %d\n", 3 * MD5_MAX_VERT_WEIGHTS);
+	for (i = 0; i < 3; i++)
+	{
+		for (k = 0; k < MD5_MAX_VERT_WEIGHTS; k++)
+		{
+			t_text_printf(&mt, "weight %d %d 4 ( 0 0 0 )\n", w++, on[i]);
+		}
+	}
+	t_text_printf(&mt, "}\n");
+
+	T_REQUIRE(t_parse_mesh_n(mt.data, mt.len, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim_n(at.data, at.len, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_CheckPair(&m, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_FrameJoints(&a, 0, joints, 2 * T_CHAIN, &err) == MD5_OK);
+	T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 2 * T_CHAIN, pos, nrm, 3, &err) == MD5_OK);
+
+	/* The vertices are where the chains put them. */
+	t_check_vec((float[3]){ pos[0] / 268435456.0f, pos[1] / 268435456.0f,
+			pos[2] / 268435456.0f }, 1, 1, 1, "scaled vertex", 0);
+	t_check_vec((float[3]){ pos[6] / 268435456.0f, pos[7] / 268435456.0f,
+			pos[8] / 268435456.0f }, -1, 1, -1, "scaled vertex", 2);
+
+	/* The one triangle's (c - a) x (b - a), made unit in double. */
+	for (k = 0; k < 3; k++)
+	{
+		e1[k] = (double)pos[3 + k] - pos[k];
+		e2[k] = (double)pos[6 + k] - pos[k];
+	}
+	want[0] = e2[1] * e1[2] - e2[2] * e1[1];
+	want[1] = e2[2] * e1[0] - e2[0] * e1[2];
+	want[2] = e2[0] * e1[1] - e2[1] * e1[0];
+	len = sqrt(want[0] * want[0] + want[1] * want[1] + want[2] * want[2]);
+	T_REQUIRE(len > 0);
+	for (i = 0; i < 3; i++)
+	{
+		t_check_vec(nrm + 3 * i, want[0] / len, want[1] / len, want[2] / len,
+				"normal", i);
+	}
+
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+	t_text_free(&mt);
+	t_text_free(&at);
+}
+
 /* ---- counts over their caps ---- */
 
 TEST(md5_counts_over_cap)

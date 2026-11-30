@@ -202,8 +202,8 @@ void MD5_PoseMatrix(const md5_pose_t *pose, float m[3][4]);
  * floats a vertex each, capacity vertices long. A vertex's normal is the
  * normalized sum of its triangles' area-weighted outward normals, where a
  * triangle (a, b, c) winds clockwise seen from outside, as Doom 3's do:
- * (c - a) x (b - a). It is (0, 0, 1) for a vertex no triangle with an
- * area uses.
+ * (c - a) x (b - a). It is (0, 0, 1) for a vertex whose sum is zero
+ * (one no triangle with an area uses) or not finite.
  */
 md5_status_t MD5_SkinMesh(const md5_model_t *model, int mesh,
 		const md5_pose_t *joints, int num_joints, float *positions,

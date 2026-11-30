@@ -1511,16 +1511,20 @@ MD5_SkinMesh(const md5_model_t *model, int mesh, const md5_pose_t *joints,
 			out[2] += n[2];
 		}
 	}
+	/* The length in double: a sum of many large triangles' normals can
+	 * have a squared length past float's range, which would make the
+	 * length inf and the normal (0, 0, 0). */
 	for (i = 0; i < m->num_verts; i++)
 	{
 		float *n = normals + 3 * i;
-		float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+		double x = n[0], y = n[1], z = n[2];
+		double len = sqrt(x * x + y * y + z * z);
 
-		if (len > 1e-12f)
+		if (isfinite(len) && len > 0)
 		{
-			n[0] /= len;
-			n[1] /= len;
-			n[2] /= len;
+			n[0] = (float)(x / len);
+			n[1] = (float)(y / len);
+			n[2] = (float)(z / len);
 		}
 		else
 		{
