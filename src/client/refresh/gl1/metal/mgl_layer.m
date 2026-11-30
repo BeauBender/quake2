@@ -190,8 +190,10 @@ mgl_report_capabilities(id<MTLDevice> dev)
 		{ MTLGPUFamilyApple5, "apple5" }, { MTLGPUFamilyApple6, "apple6" },
 		{ MTLGPUFamilyApple7, "apple7" }, { MTLGPUFamilyApple8, "apple8" },
 		{ MTLGPUFamilyApple9, "apple9" },
+		/* 1010 and 1011 by value: an SDK without Apple10 and Apple11 still builds */
+		{ (MTLGPUFamily)1010, "apple10" }, { (MTLGPUFamily)1011, "apple11" },
 	};
-	char list[64];   /* all five names and their spaces are 34 characters */
+	char list[64];   /* all seven names and their spaces are 47 characters */
 	size_t i, n = 0;
 	int rt_render = 0;
 
@@ -211,7 +213,7 @@ mgl_report_capabilities(id<MTLDevice> dev)
 	}
 
 	R_Printf(0, "Metal device: %s\n", dev.name.UTF8String);
-	R_Printf(0, "Metal supportsFamily (apple5 to apple9): %s\n", n ? list : "none");
+	R_Printf(0, "Metal supportsFamily (apple5 to apple11): %s\n", n ? list : "none");
 	R_Printf(0, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			dev.supportsRaytracing ? "yes" : "no", rt_render ? "yes" : "no");
 }

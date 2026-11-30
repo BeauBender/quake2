@@ -140,6 +140,8 @@ test_family_list(void)
 	/* the report names 5 to 9 only, as the shim's does */
 	CHECK(rm_caps_family_list(RMB_FAMILY_BIT(4), buf, sizeof(buf)) && strcmp(buf, "none") == 0);
 	CHECK(rm_caps_family_list(0x1ff, buf, sizeof(buf)) && strcmp(buf, all) == 0);
+	/* FIX237: apple10 and apple11 are named, so an M6 does not read as apple9 */
+	CHECK(rm_caps_family_list(0x7ff, buf, sizeof(buf)) && strcmp(buf, "apple5 apple6 apple7 apple8 apple9 apple10 apple11") == 0);
 
 	/* exact fit, then one byte short: truncated, still terminated */
 	CHECK(rm_caps_family_list(0x1ff, buf, sizeof(all)) && strcmp(buf, all) == 0);
