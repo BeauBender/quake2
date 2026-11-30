@@ -178,6 +178,11 @@ tell(struct msghdr *mh, const int *sp)
 		{
 			break;
 		}
+		if (pf[1].revents & POLLNVAL)
+		{
+			/* a live pipe that is not open: fail rather than spin */
+			_exit(74);
+		}
 		if (pf[1].revents & (POLLIN | POLLHUP | POLLERR))
 		{
 			/*
