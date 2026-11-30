@@ -120,6 +120,7 @@ fast check-keyboard-sites.sh
 fast check-input-gate.sh
 fast check-ios-screen.sh
 fast check-memory-rules.sh
+fast check-merge-drift.sh
 fast check-metal-shim.sh
 fast check-mode-size.sh
 fast check-no-tracked-memory.sh
