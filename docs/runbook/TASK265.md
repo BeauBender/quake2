@@ -27,8 +27,14 @@ line, then splits at the end of the log.
 
 `tests/check-bench-quake2.sh` has a synthetic log with lit and unlit frames (one of each kind split over two `gpu_ms`
 lines, a lit frame inside `skip=`, a shadow line after the timedemo line), with the expected sets computed by hand in
-a comment. Its mutants (every frame lit, the line read as naming the next frame, and the previous frame) are each
+a comment. Its mutants (every frame lit, the line read as naming the next frame, the previous frame, and a shadow line after the timedemo line counted) are each
 caught.
+
+## Review round 1
+
+The `!td` guard on the lit mark was untested: the fixture's post-timedemo line (`_sh 11`) named a frame an earlier
+line had already marked lit. The fixture now has no shadow line for frame 10 before the timedemo line, so frame 10
+is unlit (lit 4, 6, 8; unlit 3, 5, 7, 9, 10) and a fourth mutant, which drops `!td`, is caught.
 
 ## Still open
 
