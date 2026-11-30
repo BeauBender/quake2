@@ -33,11 +33,15 @@
  * numbered entry (vert, tri, weight, frame) must carry its own number.
  * Nothing may follow the last block.
  *
- * A stored quaternion holds x, y and z; w is -sqrt(1 - x^2 - y^2 - z^2),
- * or 0 when that term is negative, as Doom 3 derives it. In that case
- * x, y and z are also scaled to unit length, so every orientation the
- * parser hands on is a unit quaternion and a chain of joints cannot
- * grow a scale.
+ * A stored quaternion holds x, y and z. This code takes the negative w,
+ * -sqrt(1 - x^2 - y^2 - z^2), and composes and applies quaternions with
+ * Hamilton's product (a point turns as q v q*). That is equivalent to
+ * id Tech 4's form, a positive w with a transposed rotation matrix:
+ * (x, y, z, -w) is minus the conjugate of (x, y, z, w), the same turn as
+ * the conjugate, whose matrix is the transpose. Where the term under the
+ * root is below 0, this code takes w = 0 and scales x, y and z to unit
+ * length, so every orientation the parser hands on is a unit quaternion
+ * and a chain of joints cannot grow a scale.
  *
  * =======================================================================
  */
