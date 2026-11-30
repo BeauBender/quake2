@@ -1,9 +1,9 @@
 /*
- * TASK260: the value readers the menu mirrors, against the renderer's, in one
+ * TASK260, FIX247: the value readers the menu mirrors, against the renderer's, in one
  * host binary built by tests/check-ref-metal.sh: src/client/menu/vidrules.c
- * (VidRules_DenoiserIndex, VidRules_WaterOn, VidRules_WaterHitsIndex,
+ * (VidRules_ScalerIndex, VidRules_DenoiserIndex, VidRules_WaterOn, VidRules_WaterHitsIndex,
  * VidRules_AOScaleIndex, VidRules_AORaysIndex, VidRules_HdrInForce) over
- * rm_metalfx.c (rm_dn_of), rm_rtwater.c (rm_rtw_on, rm_rtw_hits),
+ * rm_metalfx.c (rm_fx_mode_of, rm_dn_of), rm_rtwater.c (rm_rtw_on, rm_rtw_hits),
  * rm_rtao.c (rm_rtao_div, rm_rtao_rays) and rm_pure.c (rm_hdr_mode).
  * The review of TASK260 adds the denoiser's overlays and the effects' wanted
  * test: VidRules_DenoiserAccumOverridden against rm_dn_temporal over
@@ -65,6 +65,8 @@ main(void)
 	{
 		const float v = sweep[i];
 
+		CHECK(rm_fx_mode_of(v) == VidRules_ScalerIndex(v), "r_metalfx %g: renderer %d, menu %d", v, rm_fx_mode_of(v),
+			VidRules_ScalerIndex(v));
 		CHECK(rm_dn_of(v) == VidRules_DenoiserIndex(v), "r_rt_denoiser %g: renderer %d, menu %d", v, rm_dn_of(v),
 			VidRules_DenoiserIndex(v));
 		CHECK(rm_rtw_on(v, 1, 1) == VidRules_WaterOn(v), "r_rt_water %g: renderer %d, menu %d", v,
