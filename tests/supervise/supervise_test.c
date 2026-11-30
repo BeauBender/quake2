@@ -8,7 +8,8 @@
  * tests/supervise/fake.c under it, so the caller is a real bash 3.2 or sh.
  * Every wait is on a line: an event on the supervisor's --events
  * descriptor (3), a line or end of file on a fake process's private
- * channel, or a fake's hello. A timeout is a byte on the test clock
+ * channel, or a fake's hello, which the runner answers with one byte on
+ * that channel once it holds the channel (FIX240). A timeout is a byte on the test clock
  * (SUPERVISE_TEST_CLOCK_FD, 4), written only when the supervisor cannot
  * go on without it, and the byte P is a barrier: its "probe" event comes
  * once the supervisor has handled everything the kernel posted before it.
@@ -266,32 +267,44 @@ ev_fill(struct run *r)
 	return 1;
 }
 
+/* ev_line: the next whole event line of the queue into the log and r->last; 0 when the queue holds none */
+static int
+ev_line(struct run *r)
+{
+	char *nl = memchr(r->evq, '\n', r->evqlen);
+	size_t n;
+
+	if (nl == NULL)
+	{
+		return 0;
+	}
+	n = (size_t)(nl - r->evq);
+	if (r->loglen + n + 2 < sizeof(r->log))
+	{
+		memcpy(r->log + r->loglen, r->evq, n + 1);
+		r->loglen += n + 1;
+		r->log[r->loglen] = '\0';
+	}
+	snprintf(r->last, sizeof(r->last), "%.*s", (int)n, r->evq);
+	memmove(r->evq, nl + 1, r->evqlen - n - 1);
+	r->evqlen -= n + 1;
+	return 1;
+}
+
 /* ev_wait: the next event line that starts with the word w (logging every line), or NULL at end of file */
 static const char *
 ev_wait(struct run *r, const char *w)
 {
+	size_t wl = strlen(w);
+
 	for (;;)
 	{
-		char *nl = memchr(r->evq, '\n', r->evqlen);
-
-		if (nl != NULL)
+		while (ev_line(r))
 		{
-			size_t n = (size_t)(nl - r->evq), wl = strlen(w);
-
-			if (r->loglen + n + 2 < sizeof(r->log))
-			{
-				memcpy(r->log + r->loglen, r->evq, n + 1);
-				r->loglen += n + 1;
-				r->log[r->loglen] = '\0';
-			}
-			snprintf(r->last, sizeof(r->last), "%.*s", (int)n, r->evq);
-			memmove(r->evq, nl + 1, r->evqlen - n - 1);
-			r->evqlen -= n + 1;
 			if (strncmp(r->last, w, wl) == 0 && (r->last[wl] == ' ' || r->last[wl] == '\0'))
 			{
 				return r->last;
 			}
-			continue;
 		}
 		if (!ev_fill(r))
 		{
@@ -334,18 +347,59 @@ seen(struct run *r, const char *w)
 	return at(r, w) >= 0 || ev_wait(r, w) != NULL;
 }
 
+static void send_line(struct chan *c, const char *s);
+
+/*
+ * take: a hello waiting on the hello socket into c, answered with one byte
+ * on its channel (FIX240): the fake closes its own copy of the channel's far
+ * end only once that byte comes, so the far end is never held by nothing
+ * but the hello in flight, which macOS's collector of descriptors in flight
+ * would take as unreachable and flush. -1 when no hello could be read.
+ */
+static int
+take(struct run *r, struct chan *c)
+{
+	char cbuf[CMSG_SPACE(sizeof(int))];
+	struct msghdr mh;
+	struct iovec iov;
+	struct cmsghdr *cm;
+	const char *p;
+	ssize_t n;
+
+	memset(c, 0, sizeof(*c));
+	c->fd = -1;
+	memset(&mh, 0, sizeof(mh));
+	iov.iov_base = c->hello;
+	iov.iov_len = sizeof(c->hello) - 1;
+	mh.msg_iov = &iov;
+	mh.msg_iovlen = 1;
+	mh.msg_control = cbuf;
+	mh.msg_controllen = sizeof(cbuf);
+	while ((n = recvmsg(r->hel, &mh, 0)) < 0 && errno == EINTR)
+	{
+	}
+	cm = CMSG_FIRSTHDR(&mh);
+	if (n <= 0 || cm == NULL || cm->cmsg_type != SCM_RIGHTS)
+	{
+		return -1;
+	}
+	memcpy(&c->fd, CMSG_DATA(cm), sizeof(int));
+	cloexec(c->fd);
+	c->hello[n] = '\0';
+	p = strstr(c->hello, " pid=");
+	c->pid = p != NULL ? (pid_t)atoi(p + 5) : 0;
+	p = strstr(c->hello, " ppid=");
+	c->ppid = p != NULL ? (pid_t)atoi(p + 6) : 0;
+	send_line(c, "+");
+	return 0;
+}
+
 /* hello: the next fake's hello and its channel; NULL when the supervisor ended with none sent */
 static struct chan *
 hello(struct run *r)
 {
 	struct chan *c;
-	char cbuf[CMSG_SPACE(sizeof(int))];
-	struct msghdr mh;
-	struct iovec iov;
-	struct cmsghdr *cm;
 	struct pollfd pf[2];
-	const char *p;
-	ssize_t n;
 
 	if (r->nch >= MAXCH)
 	{
@@ -381,28 +435,10 @@ hello(struct run *r)
 			break;
 		}
 	}
-	memset(&mh, 0, sizeof(mh));
-	iov.iov_base = c->hello;
-	iov.iov_len = sizeof(c->hello) - 1;
-	mh.msg_iov = &iov;
-	mh.msg_iovlen = 1;
-	mh.msg_control = cbuf;
-	mh.msg_controllen = sizeof(cbuf);
-	while ((n = recvmsg(r->hel, &mh, 0)) < 0 && errno == EINTR)
-	{
-	}
-	cm = CMSG_FIRSTHDR(&mh);
-	if (n <= 0 || cm == NULL || cm->cmsg_type != SCM_RIGHTS)
+	if (take(r, c) < 0)
 	{
 		return NULL;
 	}
-	memcpy(&c->fd, CMSG_DATA(cm), sizeof(int));
-	cloexec(c->fd);
-	c->hello[n] = '\0';
-	p = strstr(c->hello, " pid=");
-	c->pid = p != NULL ? (pid_t)atoi(p + 5) : 0;
-	p = strstr(c->hello, " ppid=");
-	c->ppid = p != NULL ? (pid_t)atoi(p + 6) : 0;
 	r->nch++;
 	return c;
 }
@@ -588,6 +624,53 @@ finish(struct run *r)
 		{
 			close(r->ch[i].fd);
 			r->ch[i].fd = -1;
+		}
+	}
+	/*
+	 * a fake keeps its channel's far end until its hello is answered
+	 * (take), so a hello that comes while the events are read to their end
+	 * is answered and its channel closed, and its fake exits; the hello
+	 * socket is closed once the events have ended and no hello waits
+	 */
+	while (r->hel >= 0)
+	{
+		struct pollfd pf[2];
+		struct chan extra;
+
+		pf[0].fd = r->hel;
+		pf[0].events = POLLIN;
+		pf[1].fd = r->ev_eof ? -1 : r->ev;
+		pf[1].events = POLLIN;
+		if (poll(pf, 2, r->ev_eof ? 0 : -1) < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			break;
+		}
+		if (pf[0].revents & POLLIN)
+		{
+			if (take(r, &extra) < 0)
+			{
+				break;
+			}
+			close(extra.fd);
+			continue;
+		}
+		if (r->ev_eof)
+		{
+			break;
+		}
+		if (pf[1].revents & (POLLIN | POLLHUP))
+		{
+			while (ev_line(r))
+			{
+			}
+			if (!ev_fill(r))
+			{
+				r->ev_eof = 1;
+			}
 		}
 	}
 	if (r->hel >= 0)

@@ -15,8 +15,11 @@
  * each standard descriptor that is open. Only this process holds its end
  * of the channel (close-on-exec, closed in each child), so the runner
  * reads end of file there once it has exited, and the process exits when
- * the runner closes its end. "exit N" as arguments exits at once after the
- * hello. Commands on the channel, one per line, each answered by a line:
+ * the runner closes its end. The runner answers each hello with one byte on
+ * the channel once it holds the far end, and the fake keeps its own copy of
+ * the far end until that byte comes (FIX240). "exit N" as arguments exits
+ * at once after the hello is answered. Commands on the channel, one per
+ * line, each answered by a line:
  *
  *   exit N        exits with status N (no answer)
  *   fork ROLE     forks a fake with that role; answers "forked pid=C"
@@ -29,8 +32,8 @@
  * ignored" after ignore-term) and then end the process with that signal;
  * the handlers are set before the hello is sent, so a signal sent once the
  * hello is read is always reported. Built with -DFAKE_HOLD, each fake
- * holds just after its hello until the runner writes to its channel or
- * closes it (tests/check-supervise.sh runs every case so).
+ * holds just after its hello is answered until the runner writes to its
+ * channel again or closes it (tests/check-supervise.sh runs every case so).
  */
 
 #include <sys/types.h>
@@ -117,20 +120,36 @@ arm(int fd)
 }
 
 /*
- * tell: sends the hello and the far end sp[1] of the channel. A -DFAKE_HOLD
- * build then holds, until the runner writes on the channel sp[0] or closes
+ * tell: sends the hello and the far end sp[1] of the channel, and closes its
+ * own copy of sp[1] only once the runner has answered the hello with its one
+ * byte on the channel (FIX240). A far end held by nothing but the hello in
+ * flight is one that macOS's collector of descriptors in flight (unp_gc)
+ * takes as unreachable: a collection that lists it then, however late it
+ * runs, flushes and shuts its receive buffer, so the lines this fake writes
+ * later are dropped and the runner reads end of file. A -DFAKE_HOLD build
+ * then holds, until the runner writes on the channel sp[0] again or closes
  * it, the step that follows the hello: a signal that comes in the hold
  * finds the fake as it is just after its hello, however fast the host runs.
  */
 static void
 tell(struct msghdr *mh, const int *sp)
 {
+	char a;
+	ssize_t n;
+
 	while (sendmsg(hello_fd, mh, 0) < 0)
 	{
 		if (errno != EINTR)
 		{
 			_exit(72);
 		}
+	}
+	while ((n = read(sp[0], &a, 1)) < 0 && errno == EINTR)
+	{
+	}
+	if (n != 1)
+	{
+		_exit(74);
 	}
 	close(sp[1]);
 #ifdef FAKE_HOLD

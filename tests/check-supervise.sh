@@ -23,11 +23,11 @@
 #             caller shell, the cases that need no test clock against the
 #             release build, every case against the table of 8, and every
 #             case against the held fake (FIX225), which stops just after
-#             each hello until the runner writes to it or closes it, so a
+#             each hello until the runner writes to it again or closes it, so a
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   sixteen one-line changes to a copy of supervise.c, each built
+#   mutants   seventeen one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -286,6 +286,9 @@ mutant drop-kill term-ignored "a member that ignores TERM was alive after kill-s
 mutant reap-early leader-first "the leader was reaped while a member of its group was alive" \
 	's/if (sv_exited && live == 0)$/if (sv_exited)/'
 mutant no-forward-term signal-term "TERM to the supervisor was not forwarded" \
+	's/^static const int sv_watch\[\] = { SIGINT, SIGTERM, SIGHUP };$/static const int sv_watch[] = { SIGINT, SIGHUP };/'
+# FIX240: the held case refuses it too, with the events read to their end
+mutant no-forward-term-late signal-term-late "TERM to the supervisor was not forwarded" \
 	's/^static const int sv_watch\[\] = { SIGINT, SIGTERM, SIGHUP };$/static const int sv_watch[] = { SIGINT, SIGHUP };/'
 mutant timeout-zero deadline "status 0, want 124" \
 	's/^\([[:space:]]*\)return 124;$/\1return 0;/'
