@@ -964,6 +964,9 @@ MD5_ReadAnimation(md5_lex_t *lex, md5_anim_t *anim)
 	md5_status_t st;
 	int num_frames, num_joints, frame_rate, num_components;
 	int i, j, used = 0;
+	/* Each frame component's range: MD5_MAX_QUAT for one the flags mark
+	 * as a quaternion part, MD5_MAX_COORD for a position. */
+	float cap[MD5_MAX_COMPONENTS];
 
 	if ((st = MD5_ReadHeader(lex)) != MD5_OK ||
 			(st = MD5_ReadCount(lex, "numFrames", 1, MD5_MAX_FRAMES,
@@ -1047,6 +1050,31 @@ MD5_ReadAnimation(md5_lex_t *lex, md5_anim_t *anim)
 				num_components, used);
 	}
 
+	/* The components in the order MD5_FrameJoints reads them. A component
+	 * two joints' ranges share takes the smaller range if either reads it
+	 * as a quaternion part. */
+	for (j = 0; j < num_components; j++)
+	{
+		cap[j] = MD5_MAX_COORD;
+	}
+	for (i = 0; i < num_joints; i++)
+	{
+		const md5_hier_t *h = &anim->hierarchy[i];
+		int bit, k = h->start;
+
+		for (bit = MD5_ANIM_TX; bit <= MD5_ANIM_QZ; bit <<= 1)
+		{
+			if (h->flags & bit)
+			{
+				if (bit >= MD5_ANIM_QX)
+				{
+					cap[k] = MD5_MAX_QUAT;
+				}
+				k++;
+			}
+		}
+	}
+
 	/* A box for each frame. */
 	if ((st = MD5_ExpectWord(lex, "bounds")) != MD5_OK ||
 			(st = MD5_ExpectPunct(lex, '{')) != MD5_OK)
@@ -1087,7 +1115,7 @@ MD5_ReadAnimation(md5_lex_t *lex, md5_anim_t *anim)
 	}
 
 	/* The frames. A component replaces a position (MD5_MAX_COORD) or a
-	 * quaternion component, which MD5_FrameJoints makes unit. */
+	 * stored quaternion component (MD5_MAX_QUAT), as in the base frame. */
 	for (i = 0; i < num_frames; i++)
 	{
 		float *c = anim->components ?
@@ -1100,7 +1128,7 @@ MD5_ReadAnimation(md5_lex_t *lex, md5_anim_t *anim)
 		}
 		for (j = 0; j < num_components; j++)
 		{
-			if ((st = MD5_ReadFloat(lex, &c[j], MD5_MAX_COORD,
+			if ((st = MD5_ReadFloat(lex, &c[j], cap[j],
 					"a frame component")) != MD5_OK)
 			{
 				return st;

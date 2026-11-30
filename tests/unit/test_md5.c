@@ -963,6 +963,23 @@ TEST(md5_bad_numbers)
 	t_anim_refused("( 11 2 5 )", "( 11 nan 5 )", MD5_ERR_NUMBER, "number");
 	t_anim_refused("5 -0.70710678 20 0", "5 -0.70710678 inf 0", MD5_ERR_NUMBER,
 			"number");
+	/* A frame component the flags mark as a quaternion part has the
+	 * quaternion's range, as in the joints and the base frame; a
+	 * position component of the same value is in range. */
+	t_anim_refused("5 -0.70710678 20 0", "5 2.0 20 0", MD5_ERR_NUMBER, "range");
+	t_anim_refused("5 -0.70710678 20 0", "5 -0.70710678 20 -2.0", MD5_ERR_NUMBER,
+			"range");
+	{
+		md5_anim_t a;
+		md5_error_t err;
+		char *text = t_replace(t_anim_text, "5 -0.70710678 20 0", "2.0 0 2.0 0");
+
+		T_REQUIRE(t_parse_anim(text, &a, &err) == MD5_OK);
+		T_EQ_FLT(a.components[4], 2.0f);
+		T_EQ_FLT(a.components[6], 2.0f);
+		MD5_FreeAnim(&a);
+		free(text);
+	}
 
 	/* Accepted spellings: a sign, an exponent, no leading digit. */
 	{
