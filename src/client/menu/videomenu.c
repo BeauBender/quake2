@@ -369,6 +369,16 @@ DebugViewChosen(void)
  * player's (Retro off, Ray traced its temporal scaler, or off where the
  * GPU has none), with the scaler item's reason; -1 when it is the player's.
  */
+/*
+ * TASK260: r_rt_denoiser as the renderer has it, 1 (bilateral) while the
+ * cvar is not there yet (the ray-tracing code creates it)
+ */
+static float
+DenoiserValue(void)
+{
+	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
+}
+
 static int
 MetalFXDecided(const char **why)
 {
@@ -384,7 +394,7 @@ MetalFXDecided(const char **why)
 	}
 
 	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
-			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), Cvar_VariableValue("r_rt_denoiser"), wanted,
+			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), DenoiserValue(), wanted,
 			why);
 }
 
@@ -1067,7 +1077,7 @@ TuneMenu_Rules(void)
 		{
 			const char *why = NULL;
 
-			if (VidRules_DenoiserAccumOverridden(s_built_renderer, Cvar_VariableValue("r_rt_denoiser"), &why) &&
+			if (VidRules_DenoiserAccumOverridden(s_built_renderer, DenoiserValue(), &why) &&
 				!VidRules_TuneOverridden(i, s_built_renderer, pres))
 			{
 				RTSetRule(s_tune_items[i], (vidrule_t){ 0, why });

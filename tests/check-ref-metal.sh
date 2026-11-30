@@ -918,6 +918,7 @@ fx_mutants=0
 if [ -n "$fx" ]; then
 	mkdir "${tmp:?}/fxr"
 	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted vmeffectdrop vmeffectinvert vmrunalways; do
+		rm -rf "${tmp:?}/fxr/common"
 		case $fxr in
 			effectdrop) sed 's/return RM_FX_RESET_EFFECT;/return 0;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			effectinvert) sed 's/if (last->valid \&\& !last->rt \&\& rt)/if (last->valid \&\& last->rt \&\& !rt)/' \
@@ -926,7 +927,13 @@ if [ -n "$fx" ]; then
 				-e 's/^			@SWAP@);$/			temporal);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			# TASK113: r_rt_denoiser's reading without its finite test; MetalFX never falling back; the accumulation
 			# left on under MetalFX; the scaler read as 3 with no effect wanted
-			dnnonfinite) sed '/^rm_dn_of(/,/^}/s/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
+			# (TASK260: the reading is common/rm_dn_reader.h, so the mutant is a changed copy of it beside a copy of
+			# rm_metalfx.c, which includes the copy first)
+			dnnonfinite)
+				mkdir -p "${tmp:?}/fxr/common"
+				sed 's/if (!isfinite(v) || (v < 1.0f))/if (v < 1.0f)/' "$rm_dir/common/rm_dn_reader.h" \
+					> "${tmp:?}/fxr/common/rm_dn_reader.h"
+				cp "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnfallbackdrop) sed 's/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)))/if ((dn == RM_DN_METALFX) \&\& !(has \& RM_FX_HAS(RM_FX_DENOISED)) \&\& !has)/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnoverlay) sed 's/return (dn == RM_DN_BILATERAL) ? v : 0.0f;/return (dn != RM_DN_OFF) ? v : 0.0f;/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			vmeffectdrop) sed 's/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), rt_effect, has);/return rm_fx_run(rm_fx_supported(rm_fx_mode_of(asked_v), has), (rt_effect \& 0), has);/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
@@ -934,7 +941,8 @@ if [ -n "$fx" ]; then
 			vmrunalways) sed 's/if ((m == RM_FX_DENOISED) \&\& !rt_effect)/if ((m == RM_FX_DENOISED) \&\& (!rt_effect || 1))/' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 			dnwanted) sed 's/return ((dn == RM_DN_METALFX) \&\& wanted) ? /return ((dn == RM_DN_METALFX) \&\& (wanted || (dn == RM_DN_METALFX))) ? /' "$rm_dir/rm_metalfx.c" > "${tmp:?}/fxr/rm_metalfx.c" ;;
 		esac
-		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c"; then
+		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxr/rm_metalfx.c" &&
+			{ [ ! -f "${tmp:?}/fxr/common/rm_dn_reader.h" ] || cmp -s "$rm_dir/common/rm_dn_reader.h" "${tmp:?}/fxr/common/rm_dn_reader.h"; }; then
 			bad "the MetalFX mutant ($fxr) changed nothing"
 		# shellcheck disable=SC2086 # flags is a word list
 		elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/fxr/t" tests/metal/rm_fx_test.c \
