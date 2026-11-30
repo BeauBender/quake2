@@ -557,6 +557,8 @@ TEST(vidrules_cvar_values_to_indexes)
 	T_EQ_INT(VidRules_ScalerIndex(1e30f), 3);
 	T_EQ_INT(VidRules_ScalerIndex(-2.0f), 0);
 	T_EQ_INT(VidRules_ScalerIndex(0.0f / 0.0f), 0);
+	T_EQ_INT(VidRules_ScalerIndex(INFINITY), 0);
+	T_EQ_INT(VidRules_ScalerIndex(-INFINITY), 0);
 
 	/* r_rt_denoiser */
 	T_EQ_INT(VidRules_DenoiserIndex(0.0f), 0);
