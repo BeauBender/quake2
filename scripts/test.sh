@@ -347,7 +347,7 @@ else
 	echo "test.sh: no harness check is left out: the change reaches every one" >&2
 fi
 if [ -n "$gate_mrun" ]; then
-	echo "test.sh: mutants left out, as CI leaves them out: no path changed since the merge base with origin/main is one they edit (tests/ci-map.txt; a push to main and the nightly run them; GATE_ALL=1 runs them): $gate_mrun" >&2
+	echo "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun" >&2
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the

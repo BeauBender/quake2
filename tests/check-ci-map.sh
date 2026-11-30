@@ -55,7 +55,27 @@
 #     which the selector chooses no harness check, a selector that fails or
 #     prints a name it was not given, a name twice or none, and an empty or
 #     missing map run every check, on one line that says why.
-# Then each mutant below must be refused by (a) to (e).
+# (f) The mutants (TASK257). The map: each of check-metalfx-report,
+#     check-bench, check-bounded-run and check-require-guards has a
+#     "mutants" line for its own file, reads its switch CHECK_<NAME>_MUTANTS
+#     on one line, as [ "${CHECK_<NAME>_MUTANTS:-}" = 0 ] (unset runs every
+#     mutant), and every file its mutants change (read from the check) is
+#     matched by one of its "mutants" globs or a "full" glob. The selector's
+#     mutants mode leaves out the mutants of each of them on a change under
+#     src/, and none with "-", on a fixed path, a "full" path
+#     (scripts/gate-checks.sh, scripts/lib/supervise*, the lock), a path in
+#     no entry, an empty list or one not ended by a NUL; a check's own file
+#     and a file its mutants change turn its mutants on; an "all" path does
+#     not; a "mutants" path runs its check too; a "mutants" line for a check
+#     that is not a harness check is refused. check-gate-parallel no longer
+#     runs on another check's file, and runs on tests/lib/. In (d)
+#     scripts/ci-checks.sh --mutants sets CHECK_<NAME>_MUTANTS=0 for a pull
+#     request's chosen harness checks alone, none on a push, the schedule, a
+#     selector that fails or prints a stranger or a name twice, and drops
+#     one from the environment; in (e) scripts/test.sh does the same for the
+#     checks that run, sets none whenever every check runs, and drops one
+#     from the environment.
+# Then each mutant below must be refused by (a) to (f).
 #
 # Needs bash, awk, git and ruby (its yaml).
 # Usage: tests/check-ci-map.sh
@@ -75,6 +95,8 @@ bad() {
 MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
+# the checks whose mutants run only on a change they read (TASK257)
+MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -106,6 +128,106 @@ mapped() {
 			if (($1 == "fast" || $1 == "ios" || $1 == "harness") && $2 != "")
 				print $1, $2
 		}' "$1" | sort -u
+}
+
+# mvar <check>: its switch, CHECK_<NAME>_MUTANTS
+mvar() {
+	printf '%s_MUTANTS' "$(printf '%s' "${1%.sh}" | tr 'a-z-' 'A-Z_')"
+}
+
+# mutfiles <root> <check>: the files the mutants of <check> change, as
+# paths from the root, read from the check (one a line; only files that
+# exist)
+mutfiles() {
+	local r=$1 n=$2 f
+	case $n in
+		check-bench.sh)
+			awk '/^mutant(_next)? / {
+				for (i = 2; i <= NF; i++)
+					if ($i ~ /^(core\/|\.\.\/lib\/)[A-Za-z0-9_.\/-]+$/ || $i == "bench.sh") {
+						f = $i
+						sub(/^\.\.\/lib\//, "scripts/lib/", f)
+						if (f !~ /^scripts\//)
+							f = "scripts/bench/" f
+						print f
+						break
+					}
+			}' "$r/tests/$n"
+			;;
+		check-bounded-run.sh)
+			awk -v q="'" '
+				/^mutant / { print $3 }
+				/^pymutant / { print "scripts/lib/bounded.py" }
+				/sv_stage "\$W\/stage-[a-z0-9-]+" scripts\// {
+					for (i = 1; i < NF; i++)
+						if ($i ~ /^"\$W\/stage-/) { print $(i + 1); break }
+				}
+				$0 ~ ("^\t+" q "[a-z0-9-]+[|^]") && match($0, /scripts\/[A-Za-z0-9_.\/-]+/) { print substr($0, RSTART, RLENGTH) }
+			' "$r/tests/$n"
+			;;
+		check-metalfx-report.sh)
+			awk '/^mutant / {
+				if ($4 == "py") print "scripts/metalfx-report/mfx.py"
+				else if ($4 == "c") print "scripts/metalfx-report/ssim.c"
+				else if ($4 == "lib") print "scripts/lib/bounded.py"
+				else print "unknown-kind-" $4
+			}' "$r/tests/$n"
+			;;
+		check-require-guards.sh)
+			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
+			awk '/^tree "\$_d" check-[a-z0-9-]+\.sh$/ { print "tests/" $3 }' "$r/tests/$n"
+			;;
+	esac | sort -u | while IFS= read -r f; do
+		# (a directory is one mutant's own scratch entry, not a file it changes)
+		if [ -f "$r/$f" ]; then printf '%s\n' "$f"; elif [ ! -d "$r/$f" ]; then printf 'missing:%s\n' "$f"; fi
+	done
+}
+
+# mut_reached <map> <check> <path>: true when a "mutants" glob of <check>
+# or a "full" glob matches <path>, as the selector matches
+mut_reached() {
+	local kind c gl x
+	(
+		shopt -s nocasematch
+		set -f
+		while read -r kind c gl x; do
+			case $kind in
+				mutants) [ "$c" = "$2" ] || continue ;;
+				full) gl=$c ;;
+				*) continue ;;
+			esac
+			# shellcheck disable=SC2254 # the glob is the pattern
+			case $3 in $gl) exit 0 ;; esac
+		done < <(sed 's/#.*//' "$1")
+		exit 1
+	)
+}
+
+# mut_static <root>: (f)'s rules on the map and the four checks
+mut_static() {
+	local r=$1 m=$1/$MAP n v rd f mf=0
+	for n in $MUT_CHECKS; do
+		grep -qxF "mutants $n tests/$n" "$m" ||
+			{ echo "$MAP has no \"mutants $n tests/$n\" line: a change to the check would not run its mutants"; mf=1; }
+		v=$(mvar "$n")
+		rd=$(grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -F -e "\${$v" -e "\$$v" || true)
+		if [ "$(printf '%s\n' "$rd" | grep -c .)" -ne 1 ] ||
+			! printf '%s\n' "$rd" | grep -qF "[ \"\${$v:-}\" = 0 ]"; then
+			echo "tests/$n does not read $v on one line as [ \"\${$v:-}\" = 0 ] (unset must run every mutant)"
+			mf=1
+		fi
+		f=$(mutfiles "$r" "$n")
+		[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; mf=1; }
+		while IFS= read -r f; do
+			[ -n "$f" ] || continue
+			case $f in
+				missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; mf=1; continue ;;
+			esac
+			mut_reached "$m" "$n" "$f" ||
+				{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; mf=1; }
+		done <<< "$f"
+	done
+	return $mf
 }
 
 # ---- (a) and (b): static_ok <root> ----------------------------------------
@@ -226,6 +348,7 @@ static_ok() {
 	done
 	! grep -qF '"context": "invariants_macos"' "$r/.github/rulesets/main-protect.json" ||
 		{ echo ".github/rulesets/main-protect.json requires invariants_macos, a job name the matrix no longer has"; sf=1; }
+	mut_static "$r" || sf=1
 	return $sf
 }
 
@@ -262,6 +385,35 @@ sel() {
 	# shellcheck disable=SC2086 # the names have no blank
 	o=$(bash "$1" "$2" "$3" "$4" $CI_NAMES 2> /dev/null) || { printf 'STATUS%s' "$?"; return; }
 	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
+}
+
+# MALL: the checks of MUT_CHECKS, in the order of tests/ci-checks.txt
+MALL=
+for n in $CI_NAMES; do
+	case " $MUT_CHECKS " in *" $n "*) MALL="$MALL${MALL:+ }$n" ;; esac
+done
+
+# minus <list> <words>: the words of <list> that are not in <words>, in order
+minus() {
+	local n o=""
+	for n in $1; do
+		case " $2 " in *" $n "*) ;; *) o="$o $n" ;; esac
+	done
+	printf '%s' "${o# }"
+}
+
+# member <label> <list> <want> <name>...: each <name> is in <list> (<want>
+# in) or not (<want> out)
+member() {
+	local lb=$1 li=$2 w=$3 n lf=0
+	shift 3
+	for n; do
+		case " $li " in
+			*" $n "*) [ "$w" = in ] || { printf 'case %s: [%s] holds %s\n' "$lb" "$li" "$n"; lf=1; } ;;
+			*) [ "$w" = out ] || { printf 'case %s: [%s] lacks %s\n' "$lb" "$li" "$n"; lf=1; } ;;
+		esac
+	done
+	return $lf
 }
 
 # expect <label> <want> <got>
@@ -339,6 +491,69 @@ sel_cases() {
 	cp "$m" "$tmp/m.bad"
 	echo 'fast check-ios.sh' >> "$tmp/m.bad"
 	expect map-twice STATUS2 "$(sel "$s" "$tmp/m.bad" ios -)" || cf=1
+	mut_cases "$s" "$m" || cf=1
+	return $cf
+}
+
+# mut_cases <selector> <map>: (f)'s cases of the selector
+mut_cases() {
+	local s=$1 m=$2 cf=0 l=$tmp/l p n
+	# a change under src/ alone: every mutant left out
+	paths "$l" src/client/refresh/metal/metal_rt.m
+	expect mut-metal "$MALL" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	# every doubt: none left out
+	expect mut-every "" "$(sel "$s" "$m" mutants -)" || cf=1
+	paths "$l" src/a.c zz-unmapped/new.txt
+	expect mut-unmapped "" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	paths "$l"
+	expect mut-empty "" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	printf 'src/a.c\0src/b.c' > "$l"
+	expect mut-unterminated "" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	for p in .github/workflows/macos.yml tests/ci-map.txt scripts/ci-select.sh; do
+		paths "$l" src/a.c "$p"
+		expect "mut-fixed:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	done
+	# rubric item 5: every harness check and every mutant
+	for p in scripts/gate-checks.sh scripts/lib/supervise.c scripts/lib/supervise.sh scripts/bench/core/lock.sh; do
+		paths "$l" src/a.c "$p"
+		expect "full:$p" "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
+		expect "full-mutants:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	done
+	# a check's own file turns its mutants on; an "all" path (each of them
+	# is one) does not turn on the others'
+	for n in $MUT_CHECKS; do
+		paths "$l" "tests/$n"
+		member "own:$n" "$(sel "$s" "$m" mutants "$l")" out "$n" || cf=1
+	done
+	paths "$l" tests/check-metalfx-report.sh
+	member all-not-full "$(sel "$s" "$m" mutants "$l")" in check-bench.sh check-bounded-run.sh check-require-guards.sh || cf=1
+	# a file the mutants change
+	paths "$l" scripts/bench/core/common.sh
+	member bench-core "$(sel "$s" "$m" mutants "$l")" out check-bench.sh check-bounded-run.sh check-metalfx-report.sh || cf=1
+	member bench-core:rg "$(sel "$s" "$m" mutants "$l")" in check-require-guards.sh || cf=1
+	paths "$l" scripts/metalfx-report/ssim.c
+	expect ssim "$(minus "$MALL" check-metalfx-report.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	paths "$l" tests/check-ref-metal.sh
+	expect require-case "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
+	expect require-case:mutants "$(minus "$MALL" check-require-guards.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	# check-gate-parallel: not on another check's file, and on tests/lib/
+	paths "$l" tests/check-doc-links.sh
+	expect other-check "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
+	paths "$l" tests/lib/proc.sh
+	member tests-lib "$(sel "$s" "$m" harness "$l")" in check-gate-parallel.sh check-bounded-run.sh || cf=1
+	# a path only a "mutants" line names runs that check, with its mutants
+	cp "$m" "$tmp/m.mut"
+	echo 'mutants check-bench.sh zz-only/*' >> "$tmp/m.mut"
+	paths "$l" zz-only/x
+	expect mut-runs "check-bench.sh" "$(sel "$s" "$tmp/m.mut" harness "$l")" || cf=1
+	member mut-runs:mutants "$(sel "$s" "$tmp/m.mut" mutants "$l")" out check-bench.sh || cf=1
+	# a "mutants" line for a check that is no harness check, or short
+	cp "$m" "$tmp/m.bad"
+	echo 'mutants check-doc-links.sh tests/x' >> "$tmp/m.bad"
+	expect map-mutants-fast STATUS2 "$(sel "$s" "$tmp/m.bad" mutants -)" || cf=1
+	cp "$m" "$tmp/m.bad"
+	echo 'mutants check-bench.sh' >> "$tmp/m.bad"
+	expect map-mutants-short STATUS2 "$(sel "$s" "$tmp/m.bad" harness -)" || cf=1
 	return $cf
 }
 
@@ -376,7 +591,13 @@ repo() {
 	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/scripts/lib/"
 	cp tests/ci-checks.txt "$MAP" "$d/tests/"
 	for n in $CI_NAMES; do
-		printf '#!/bin/sh\nexit 0\n' > "$d/tests/$n"
+		case $n in
+			# two stubs say what their switch is (TASK257)
+			check-require-guards.sh | check-bench.sh)
+				printf '#!/bin/sh\necho "%s=${%s-unset}"\nexit 0\n' "$(mvar "$n")" "$(mvar "$n")" > "$d/tests/$n"
+				;;
+			*) printf '#!/bin/sh\nexit 0\n' > "$d/tests/$n" ;;
+		esac
 		chmod +x "$d/tests/$n"
 	done
 	chmod +x "$d/scripts/ci-checks.sh"
@@ -399,6 +620,16 @@ g() {
 cs() {
 	local o
 	o=$(cd "$1" && env GITHUB_EVENT_NAME="$2" CI_CHECKS_GROUP="$3" sh scripts/ci-checks.sh --select 2> /dev/null) ||
+		{ printf 'STATUS%s' "$?"; return; }
+	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
+}
+
+# cm <dir> <event> <group> [<env>...]: ci-checks.sh --mutants there, on one
+# line
+cm() {
+	local o d=$1 e=$2 gr=$3
+	shift 3
+	o=$(cd "$d" && env GITHUB_EVENT_NAME="$e" CI_CHECKS_GROUP="$gr" "$@" sh scripts/ci-checks.sh --mutants 2> /dev/null) ||
 		{ printf 'STATUS%s' "$?"; return; }
 	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
 }
@@ -428,20 +659,44 @@ e2e_cases() {
 	printf '#!/bin/bash\nexit 0\n' > "$d/scripts/ci-select.sh"
 	expect sel-none-fast "$all" "$(cs "$d" pull_request fast)" || cf=1
 	cp "$tmp/sel.keep" "$d/scripts/ci-select.sh"
+	# the mutants (TASK257): the chosen harness checks alone, on a pull
+	# request alone
+	expect mut-pr CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
+	expect mut-push "" "$(cm "$d" push harness)" || cf=1
+	expect mut-schedule "" "$(cm "$d" schedule harness)" || cf=1
+	expect mut-fast "" "$(cm "$d" pull_request fast)" || cf=1
+	printf '#!/bin/bash\n[ "$2" != mutants ] || exit 1\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
+	cp "$tmp/sel.keep" "$d/scripts/ci-select-real.sh"
+	expect mut-sel-fails "" "$(cm "$d" pull_request harness)" || cf=1
+	printf '#!/bin/bash\nif [ "$2" = mutants ]; then echo check-require-guards.sh; echo check-nope.sh; exit 0; fi\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
+	expect mut-sel-stranger "" "$(cm "$d" pull_request harness)" || cf=1
+	printf '#!/bin/bash\nif [ "$2" = mutants ]; then echo check-require-guards.sh; echo check-require-guards.sh; exit 0; fi\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
+	expect mut-sel-twice "" "$(cm "$d" pull_request harness)" || cf=1
+	cp "$tmp/sel.keep" "$d/scripts/ci-select.sh"
+	rm -f "$d/scripts/ci-select-real.sh"
 	# a run through the scheduler, the long checks named first
 	local o n
-	o=$(cd "$d" && env GITHUB_EVENT_NAME=push CI_CHECKS_GROUP=harness GATE_JOBS=2 sh scripts/ci-checks.sh 2>&1) ||
+	o=$(cd "$d" && env GITHUB_EVENT_NAME=push CI_CHECKS_GROUP=harness GATE_JOBS=2 CHECK_BENCH_MUTANTS=0 sh scripts/ci-checks.sh 2>&1) ||
 		{ printf '%s\n' "$o" | tail -n 3; echo "case run-harness: the run failed"; cf=1; }
 	n=$(printf '%s\n' $HALL | wc -l | tr -d ' ')
 	case $o in
 		*"gate: checks: all $n passed"*) ;;
 		*) echo "case run-harness: no 'all $n passed' line"; cf=1 ;;
 	esac
+	# a CHECK_BENCH_MUTANTS=0 from the environment does not reach the check
+	case $o in
+		*"CHECK_BENCH_MUTANTS=unset"*) ;;
+		*) echo "case run-harness-env: the check did not see CHECK_BENCH_MUTANTS unset"; cf=1 ;;
+	esac
 	o=$(cd "$d" && env GITHUB_EVENT_NAME=pull_request CI_CHECKS_GROUP=harness GATE_JOBS=2 sh scripts/ci-checks.sh 2>&1) ||
 		{ printf '%s\n' "$o" | tail -n 3; echo "case run-pr: the run failed"; cf=1; }
 	case $o in
 		*"gate: checks: all 1 passed"*) ;;
 		*) echo "case run-pr: no 'all 1 passed' line"; cf=1 ;;
+	esac
+	case $o in
+		*"CHECK_REQUIRE_GUARDS_MUTANTS=0"*) ;;
+		*) echo "case run-pr-mutants: the check did not see CHECK_REQUIRE_GUARDS_MUTANTS=0"; cf=1 ;;
 	esac
 	return $cf
 }
@@ -484,19 +739,11 @@ done
 	printf 'serial %s\n' "$serial"
 	printf 'first %s\n' "$first"
 	printf 'globignore %s\n' "${GLOBIGNORE-(unset)}"
+	printf 'mutants %s\n' "$(env | sed -n 's/^\(CHECK_[A-Z0-9_]*_MUTANTS=.*\)$/\1/p' | sort | tr '\n' ' ' | sed 's/ $//')"
 	for t; do printf '%s\n' "${t#tests/}"; done
 } > "$GATE_REC"
 EOF
 chmod +x "$tmp/gbin/make" "$tmp/gitbad/git" "$tmp/gstub"
-
-# minus <list> <words>: the words of <list> that are not in <words>, in order
-minus() {
-	local n o=""
-	for n in $1; do
-		case " $2 " in *" $n "*) ;; *) o="$o $n" ;; esac
-	done
-	printf '%s' "${o# }"
-}
 
 # gt_repo <dir> <test.sh>: the scratch repository of a case
 gt_repo() {
@@ -519,7 +766,8 @@ gt_repo() {
 # gt_run <dir> [<env>...]: runs that test.sh there; GR is what the scheduler
 # was given (the checks on one line), GF its long checks, GS its serial
 # checks, GI the
-# GLOBIGNORE of its environment, GO the output
+# GLOBIGNORE of its environment, GM its CHECK_*_MUTANTS (sorted), GO the
+# output
 gt_run() {
 	local d=$1 st=0
 	shift
@@ -528,13 +776,14 @@ gt_run() {
 		TMPDIR="$tmp/gtd" GATE_REC="$d.rec" "$@" sh scripts/test.sh) > "$d.out" 2>&1 || st=$?
 	GO=$(cat "$d.out")
 	if [ "$st" -ne 0 ] || [ ! -f "$d.rec" ]; then
-		GR="STATUS$st" GF="" GS="" GI=""
+		GR="STATUS$st" GF="" GS="" GI="" GM=""
 		return
 	fi
+	GM=$(sed -n 's/^mutants //p' "$d.rec")
 	GF=$(sed -n 's/^first //p' "$d.rec")
 	GI=$(sed -n 's/^globignore //p' "$d.rec")
 	GS=$(sed -n 's/^serial //p' "$d.rec")
-	GR=$(grep -v -e '^first ' -e '^serial ' -e '^globignore ' "$d.rec" | tr '\n' ' ' | sed 's/ $//')
+	GR=$(grep -v -e '^first ' -e '^serial ' -e '^globignore ' -e '^mutants ' -e '^mutants$' "$d.rec" | tr '\n' ' ' | sed 's/ $//')
 }
 
 # gt_left <label> <dir> <left out>: the run left out those harness checks
@@ -563,6 +812,8 @@ gt_all() {
 	local c=0
 	expect "$1" "$GNAMES" "$GR" || c=1
 	expect "$1:first" "$GFIRST" "$GF" || c=1
+	# every check runs: so does every mutant
+	expect "$1:mutants" "" "$GM" || c=1
 	if [ "$(printf '%s\n' "$GO" | grep -c "^test\\.sh: every check runs: .*$3")" -ne 1 ]; then
 		echo "case $1: not one 'every check runs: ...$3' line: $(printf '%s' "$GO" | tr '\n' ' ')"
 		c=1
@@ -592,6 +843,10 @@ gt_cases() {
 		mk src-only && echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
 		gt_run "$d"
 		gt_left src-only "$d" "$(minus "$HALL" $rg)" || cf=1
+		# TASK257: the mutants of the one that runs are not run, and said
+		expect src-only:mutants CHECK_REQUIRE_GUARDS_MUTANTS=0 "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-require-guards\.sh$' ||
+			{ echo "case src-only:mutants: no 'mutants not run' line naming check-require-guards.sh"; cf=1; }
 	fi
 	# each of the other three sources with a committed src/ change (which
 	# selects check-require-guards alone), so that a source not read leaves
@@ -643,6 +898,8 @@ gt_cases() {
 		# (the selector chooses every harness check: none is left out)
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
+		# check-bench.sh is its own and check-require-guards' mutant path
+		expect harness-path:mutants "CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -682,6 +939,35 @@ gt_cases() {
 		gt_left serial-filtered "$d" "$(minus "$HALL" $rg)" || cf=1
 		expect serial-filtered:serial check-pins.sh "$GS" || cf=1
 	fi
+	# a CHECK_*_MUTANTS from the environment reaches no check
+	if want env-mutants; then
+		mk env-mutants && echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
+		gt_run "$d" GATE_ALL=1 CHECK_BENCH_MUTANTS=0 CHECK_ZZ_MUTANTS=0
+		gt_all env-mutants "$d" "GATE_ALL=1" || cf=1
+	fi
+	# a mutants mode that fails, prints a stranger or a name twice: the
+	# harness choice holds, and every mutant runs (the stub is in the base,
+	# origin/main, so that the change is the src/ commit alone)
+	for s in fails stranger twice; do
+		want "mut-$s" || continue
+		mk "mut-$s" || return 1
+		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
+		{
+			printf '#!/bin/bash\n'
+			printf 'if [ "$2" = mutants ]; then\n'
+			case $s in
+				fails) printf 'exit 2\n' ;;
+				stranger) printf 'echo check-nope.sh\nexit 0\n' ;;
+				twice) printf 'echo check-require-guards.sh\necho check-require-guards.sh\nexit 0\n' ;;
+			esac
+			printf 'fi\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n'
+		} > "$d/scripts/ci-select.sh"
+		g "$d" add -A && g "$d" commit -q -m stub && g "$d" update-ref refs/remotes/origin/main HEAD &&
+			echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
+		gt_run "$d"
+		gt_left "mut-$s" "$d" "$(minus "$HALL" $rg)" || cf=1
+		expect "mut-$s:mutants" "" "$GM" || cf=1
+	done
 	# fail closed
 	if want gate-all; then
 		mk gate-all && echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
@@ -762,8 +1048,21 @@ tree() {
 	mkdir -p "$1/tests" "$1/scripts" "$1/.github/workflows" "$1/.github/rulesets"
 	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt "$MAP" "$1/tests/"
 	cp "$SEL" "$1/scripts/"
+	# the files the mutants of MUT_CHECKS change, for (f)'s rule
+	local n f
+	for n in $MUT_CHECKS; do
+		mutfiles . "$n"
+	done | sort -u | while IFS= read -r f; do
+		case $f in missing:* | tests/*) continue ;; esac
+		mkdir -p "$1/${f%/*}" && cp "$f" "$1/$f"
+	done
 	cp .github/workflows/macos.yml .github/workflows/codeql.yml "$1/.github/workflows/"
 	cp .github/rulesets/main-protect.json "$1/.github/rulesets/"
+}
+# told <name> <output> <text>: the line that says the mutant was refused,
+# with the first line of <output> that holds <text>
+told() {
+	printf '%s: mutant %s: refused (%s)\n' "$me" "$1" "$(printf '%s\n' "$2" | grep -F -e "$3" | head -n 1 | cut -c1-200)"
 }
 # refused <name> <part> <text>: the mutant in $tmp/mut is refused by the
 # part, with <text> in what it prints
@@ -773,13 +1072,14 @@ refused() {
 	case $2 in
 		static) o=$(static_ok "$tmp/mut" 2>&1) || st=1 ;;
 		sel) o=$(sel_cases "$tmp/mut/$SEL" "$MAP" 2>&1) || st=1 ;;
+		selmap) o=$(sel_cases "$SEL" "$tmp/mut/$MAP" 2>&1) || st=1 ;;
 		e2e) o=$(e2e_cases "$tmp/mut/scripts/ci-checks.sh" "$SEL" 2>&1) || st=1 ;;
 	esac
 	if [ "$st" -eq 0 ]; then
 		bad "mutant $1 passed"
 	else
 		case $o in
-			*"$3"*) ;;
+			*"$3"*) told "$1" "$o" "$3" ;;
 			*) bad "mutant $1 refused, but not for '$3': $(printf '%s' "$o" | head -n 3 | tr '\n' ' ')" ;;
 		esac
 	fi
@@ -817,9 +1117,9 @@ refused word-split sel "case odd-names:"
 mut "$SEL" '			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)' '			scripts/ci-checks.sh | scripts/ci-select.sh)'
 refused fixed-github sel "case fixed:.github/workflows/macos.yml:"
 # an empty list, and one not ended by a NUL, run nothing
-mut "$SEL" 'if [ "$done_all" != 1 ] && [ "$np" -eq 0 ]; then' 'if false; then'
+mut "$SEL" 'if [ -z "$fwhy" ] && [ "$np" -eq 0 ]; then' 'if false; then'
 refused empty sel "case empty:"
-mut "$SEL" 'if [ "$done_all" != 1 ] && [ -n "$p" ]; then' 'if false; then'
+mut "$SEL" 'if [ -z "$fwhy" ] && [ -n "$p" ]; then' 'if false; then'
 refused unterminated sel "case unterminated:"
 # letter case
 mut "$SEL" 'shopt -s nocasematch' ':'
@@ -842,6 +1142,42 @@ mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
 refused fail-fast static "fail-fast is not false"
+# (f) the mutants (TASK257): the selector leaves mutants out on a doubt,
+# takes an "all" path for a "full" one, does not record a check's mutant
+# path, or names a check that has no mutants line
+mut "$SEL" '	if [ -n "$fwhy" ]; then' '	if false; then'
+refused mut-doubt-open sel "case mut-unmapped:"
+mut "$SEL" '			full)' '			full | all)'
+refused all-as-full sel "case all-not-full:"
+mut "$SEL" '				case $msel in *" ${c[i]} "*) ;; *) msel="$msel${c[i]} " ;; esac' '				:'
+refused mutants-unrecorded sel "case own:"
+mut "$SEL" '		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac' '		:'
+refused hasmut-ignored sel "case mut-metal:"
+# the map: rubric item 5's paths dropped, the narrowed glob put back, a
+# check's own file or a file its mutants change dropped from its triggers
+for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
+	mut "$MAP" "full $p" ''
+	refused "full-dropped:$p" selmap "case full"
+done
+mut "$MAP" 'harness check-gate-parallel.sh tests/lib/*' 'harness check-gate-parallel.sh tests/check-*.sh'
+refused gate-parallel-wide selmap "case other-check:"
+mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
+refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
+mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
+refused mutated-file-dropped static "the mutants of check-bench.sh change scripts/bench/core/"
+mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
+refused case-check-dropped static "the mutants of check-require-guards.sh change tests/check-ref-metal.sh"
+# a check whose switch is off when it is unset
+mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_BENCH_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
+refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
+# ci-checks.sh: the environment's switch kept, a stranger or a name twice
+# trusted
+mut scripts/ci-checks.sh '	unset "$v"' '	:'
+refused env-kept e2e "case run-harness-env:"
+mut scripts/ci-checks.sh '				case $cands in *" $n "*) ;; *) muts=-; break ;; esac' '				:'
+refused mut-stranger-trusted e2e "case mut-sel-stranger:"
+mut scripts/ci-checks.sh '				case " $muts " in *" $n "*) muts=-; break ;; esac' '				:'
+refused mut-twice-trusted e2e "case mut-sel-twice:"
 
 # scripts/test.sh (e): tmut <name> <case> <old line> <new line>: the gate
 # with that one line swapped must fail the case
@@ -858,7 +1194,7 @@ tmut() {
 		bad "mutant $1 passed"
 	else
 		case $o in
-			*"case $2"*) ;;
+			*"case $2"*) told "$1" "$o" "case $2" ;;
 			*) bad "mutant $1 refused, but not by case $2: $(printf '%s' "$o" | head -n 3 | tr '\n' ' ')" ;;
 		esac
 	fi
@@ -879,6 +1215,11 @@ if command -v git > /dev/null 2>&1; then
 	tmut env-globignore-kept env-globignore 'unset GLOBIGNORE' ':'
 	tmut serial-unfiltered serial-filtered 'gate_serial=$gate_keep' ':'
 	tmut allexport-kept allexport '	set +a' '	:'
+	# TASK257: the environment's switch kept, a stranger trusted, a check
+	# left out given a switch
+	tmut env-mutants-kept env-mutants '	unset "$gate_v"' '	:'
+	tmut gate-mut-stranger-trusted mut-stranger'		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
+	tmut mut-skip-unfiltered src-only '		case " $gate_skip " in *" $gate_t "*) continue ;; esac' '		:'
 fi
 
 if [ "$fail" -ne 0 ]; then
