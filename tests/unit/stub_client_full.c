@@ -81,7 +81,7 @@ int gun_frame;
 struct model_s *gun_model;
 
 cvar_t *cl_gun, *cl_kickangles, *cl_laseralpha, *cl_loadpaused, *cl_noskins;
-cvar_t *cl_paused, *cl_predict, *cl_r1q2_lightstyle, *cl_showclamp;
+cvar_t *cl_paused, *cl_predict, *cl_r1q2_lightstyle, *cl_showclamp, *cl_showmiss;
 cvar_t *cl_showfps, *cl_shownet, *cl_showspeed, *cl_timedemo, *cl_timeout;
 cvar_t *cl_vwep, *crosshair, *crosshair_color_b, *crosshair_color_g;
 cvar_t *crosshair_color_r, *crosshair_scale, *gl1_stereo, *gl1_stereo_separation;
@@ -92,7 +92,7 @@ stub_client_cvars(void)
 {
 	static int done;
 	cvar_t **all[] = { &cl_gun, &cl_kickangles, &cl_laseralpha, &cl_loadpaused,
-		&cl_noskins, &cl_paused, &cl_predict, &cl_r1q2_lightstyle, &cl_showclamp,
+		&cl_noskins, &cl_paused, &cl_predict, &cl_r1q2_lightstyle, &cl_showclamp, &cl_showmiss,
 		&cl_showfps, &cl_shownet, &cl_showspeed, &cl_timedemo, &cl_timeout,
 		&cl_vwep, &crosshair, &crosshair_color_b, &crosshair_color_g,
 		&crosshair_color_r, &crosshair_scale, &gl1_stereo, &gl1_stereo_separation,
@@ -207,7 +207,6 @@ void CL_ClearState(void) { }
 void CL_Stop_f(void) { }
 void CL_WriteConfiguration(void) { }
 void CL_WriteDemoMessage(void) { }
-void CL_CheckPredictionError(void) { }
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }
 void CL_DrawInventory(void) { }

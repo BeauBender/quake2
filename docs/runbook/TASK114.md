@@ -22,8 +22,10 @@ scripts/metalfx-report.sh run --out <a folder outside every repository> --basedi
 ```
 
 `--runs N` (default 5) is the number of `timedemo` rounds, `--gpu-runs N` (3) the rounds that
-read the GPU times, `--size WxH` (1280x720) the window, `--scenarios a,b` and `--only id,...`
-narrow it. Pause other work for the run: it alternates the native run and every option run by
+read the GPU times, `--size WxH` (1280x720) the window, `--every N` (30) the capture cadence of the quality
+records, `--scenarios a,b` and `--only id,...` narrow it. The cadence must be one that
+`scripts/pins/text/demo1.dm2-every<N>.txt` exists for (1, 30): `scripts/pins.sh` refuses a record whose demo frames
+draw text that file does not declare, and a cadence without a file declares none, so a record fails as soon as a captured frame holds any text (the demo draws some). Pause other work for the run: it alternates the native run and every option run by
 run, and records the `uptime` load average at each start and the engine commit.
 
 **What it does.** It asks the engine, not a log line, what exists: one run with nothing set and
@@ -31,8 +33,9 @@ the console command `cvarlist` gives the cvars the engine has (and `r_metalfx_mo
 of supported modes); an option runs only when every cvar it sets is in that list and, for
 `r_metalfx`, its mode is a bit of `r_metalfx_modes`; then a second run with the option set asks
 `cvarlist` again, and the option is kept only when each value reads back as asked. The option
-table is `scripts/metalfx-report/options.tsv` (id, label, scenarios, `cvar=value` list): a row for
-`r_rt_denoiser` is there already and appears on a host once the engine has that cvar, with no
+table is `scripts/metalfx-report/options.tsv` (id, label, scenarios, `cvar=value` list): the rows for
+`r_rt_denoiser` (`den1`, `fx3-s50-den1`, `den2`, `den2-s50`: the default denoiser alone and under the scaler, and
+the denoised scaler alone and at 0.5) are there already and appear on a host once the engine has that cvar, with no
 change to the generator. A scenario runs when every `r_rt_*` or `r_metalfx*` cvar its file sets exists (the others,
 such as the software renderer's, are harmless to ref_metal), so the `rt-*` scenarios appear with the
 ray-traced effects. For each option and scenario:
@@ -101,7 +104,10 @@ lines into `mfx-run.cfg` in the binary's `baseq2/` for that run, runs the engine
 sound and display-sync cvars stay on the command line. A name or value that cannot be one console
 token (a quote, a semicolon, a newline, a space) refuses the run, naming its cvar. `plan` prints
 the argument count of the largest engine command line of any run (a timed run, a probe or a record) and its kind;
-`run` refuses a run whose record would go over the limit. See [FIX86](FIX86.md).
+`run` refuses a scenario whose own record (the native one) would go over the limit, and skips, with
+the reason in `skipped.tsv`, an option's row whose record would: `scripts/pins.sh` passes every `set` line of
+the record's scenario as three words (45 words of its own, 128 in all), so the generator keeps only the last
+`set` of a cvar in that scenario, an option's `r_metalfx` over the scenario's own costing nothing. See [FIX86](FIX86.md).
 
 **One run per engine binary at a time.** The generator holds a non-blocking exclusive lock on
 the binary's `baseq2/` folder and on this checkout's `scripts/pins/scenarios/` folder for the
@@ -129,3 +135,83 @@ removed when the run ends or at the start of the next.
 It feeds synthetic results, synthetic TGAs and a fake engine, in a scratch directory with the
 caller's `GIT_*` variables and git configuration removed, and then runs every assertion against a
 mutant of the line it covers.
+
+
+## The M6 report
+
+One run on the M6 (Apple M6, family apple5, `r_metalfx_modes` 31), 2026-11-29. The engine is
+`c2cd6e97` (the report's `commit`, a clean tree, build checked: the `task114-m6` branch with the main and
+TASK113 slice 2 merges, which builds `r_rt_denoiser 2`), at 1280x720, 5 `timedemo` rounds and 3 GPU
+rounds, seed 1, `--every 30`, run in 29 chunks of at most three scenarios (two from the sixth chunk on,
+since the fourth, of three, took 22 minutes), each chunk its own `--out` and its own call, the host lock
+off (`BENCH_LOCK=0`) and no pre-warm. The report is local to that machine, in a local folder outside
+every repository; it is not in any repository, issue or pull request. The M1-family report is not
+required: decision 0014, item 4, "No card needs an M1-class Mac".
+
+**Counts.** 875 rows (one per option and scenario), 63 scenarios (every scenario file in
+`scripts/pins/scenarios/`, none left out), 0 errors, 4 skipped rows. 16 options are defined: the 12
+`r_metalfx` rows run on all 63 scenarios, and the 4 denoiser rows (`den1`, `den2`, `den2-s50`,
+`fx3-s50-den1`) on the 15 `rt-*` scenarios, so 63 native rows + 756 + 56 = 875.
+
+**Skipped (from `skipped.tsv`).** `den1`, `den2`, `den2-s50` and `fx3-s50-den1` on `rt-all-h`, each
+with the reason "the record would put 129 arguments on the engine's command line (the limit is 128)".
+`scripts/pins.sh` puts each `set` line of a record's scenario on the engine's command line as three
+words (45 words of its own, 27 lines of `rt-all-h`), and the engine takes 128: those four rows add a
+28th cvar. The generator skips an option's row whose record cannot fit, with that reason, and still
+refuses a scenario whose own record (the native one) is over. It keeps only the last `set` of a cvar
+in the record's scratch scenario (the later one wins anyway), which is what lets the other twelve rows
+of `rt-all-h`, whose option sets cvars the scenario already sets, fit (126 words; 132 before). Nothing
+else was skipped; every option ran where it applies. An earlier try of this run's tenth chunk had all
+17 `rt-all-h` rows in error (the 129-word record of `den1`, which the generator's own count, 42 fixed
+words where there are 45 since `con_notifytime` joined the driver `set` pairs, had put at 126), and
+was rerun with the corrected count; that chunk is not in the report.
+
+**Denoiser rows.** `den1` is `r_rt_denoiser 1` alone, `den2` is `r_rt_denoiser 2` alone, `den2-s50`
+adds `r_metalfx_scale 0.5` and `fx3-s50-den1` is `r_metalfx 3` at 0.5 with `r_rt_denoiser 1`. The
+`metal_stats` lines of a timedemo of each (rt-ao and rt-shadows on), taken beside the run:
+
+| row | stats line `denoiser` | stats line `metalfx` |
+|---|---|---|
+| `den1` | bilateral (`r_rt_denoiser 1`) | none (no scaler) |
+| `den2` | MetalFX (`r_rt_denoiser 2`), in place of the accumulation and the bilateral pass, the scaler runs as temporal denoised | temporal denoised, input 1280x720, output 1280x720 |
+| `den2-s50` | as `den2` | temporal denoised, input 640x360, output 1280x720 |
+| `fx3-s50-den1` | bilateral (`r_rt_denoiser 1`) | temporal denoised, input 640x360, output 1280x720 |
+
+At `r_rt_denoiser 2` `r_metalfx` reads 3 while an effect is on, so `den2-s50` and `fx3-s50-den1`
+differ only in the denoiser that runs before the scaler, and their quality numbers are the same to
+the fourth decimal. No change to `mfx.py` was needed to run these rows: they are two lines of `options.tsv`.
+
+**The `-interp` rows are not frame generation.** Their quality numbers equal their twins' without
+`-interp` in every scenario, as in the earlier run: frame generation is not built in `ref_metal`. The
+card's frame-generation measures (input-to-present delay, presented frame rate, the interpolator's GPU
+time) are not measured; the generator's not-measured list says why.
+
+**Quality.** Median over the scenarios an option ran on, and the worst scenario. framediff score
+and bad fraction are framediff's against the same seeded record at native size (`r_metalfx 0`, 0 is
+identical); ssim is `scripts/metalfx-report/ssim.c`'s (1 is identical).
+
+| option | scenarios | score, median / max | bad fraction, median / max | ssim, median / min |
+|---|---|---|---|---|
+| `fx1-s75` | 63 | 0.0037 / 0.0125 | 0.0562 / 0.4644 | 0.9814 / 0.9169 |
+| `fx1-s50` | 63 | 0.0045 / 0.0156 | 0.0896 / 0.4702 | 0.9708 / 0.9019 |
+| `fx1-s34` | 63 | 0.0059 / 0.0209 | 0.1391 / 0.5651 | 0.9498 / 0.8366 |
+| `fx2-s75` | 63 | 0.0025 / 0.0093 | 0.0455 / 0.4644 | 0.9863 / 0.9177 |
+| `fx2-s50` | 63 | 0.0035 / 0.0136 | 0.0932 / 0.4702 | 0.9738 / 0.9019 |
+| `fx2-s34` | 63 | 0.0052 / 0.0198 | 0.1387 / 0.5468 | 0.9529 / 0.8355 |
+| `fx3-s75` | 63 | 0.0036 / 0.0093 | 0.1200 / 0.4644 | 0.9823 / 0.9177 |
+| `fx3-s50` | 63 | 0.0048 / 0.0136 | 0.1723 / 0.4702 | 0.9685 / 0.9019 |
+| `fx3-s34` | 63 | 0.0061 / 0.0198 | 0.2163 / 0.5468 | 0.9498 / 0.8355 |
+| `den1` | 14 | 0.0000 / 0.0028 | 0.0000 / 0.0407 | 1.0000 / 0.9842 |
+| `den2` | 14 | 0.0031 / 0.0047 | 0.1786 / 0.2634 | 0.9876 / 0.9626 |
+| `den2-s50` | 14 | 0.0051 / 0.0066 | 0.2937 / 0.3063 | 0.9662 / 0.9347 |
+| `fx3-s50-den1` | 14 | 0.0051 / 0.0066 | 0.2936 / 0.3063 | 0.9662 / 0.9347 |
+
+The three `-interp` rows repeat `fx1-s50`, `fx2-s50` and `fx3-s50` and are left out. The denoiser rows
+ran on 14 scenarios (the fifteenth, `rt-all-h`, is the skipped one). `den1` is the default denoiser
+with the scenario's own `r_metalfx`, so it equals native (ssim 1) wherever the scenario leaves
+`r_metalfx` at 0; the one exception is `rt-all-metalfx2` (0.984), which sets `r_metalfx 2` itself.
+
+**Timing is information only.** The fps, frame-time and scaler-time columns of the report were taken on a shared, loaded host and are
+not a measurement (decision 0014, item 3). The one-minute load average read 1.25 to 9.39 (median 2.96)
+at the starts and ends of the 29 chunks and 1.25 to 14.10 (median 3.99) at the 4,375 timed runs, with
+other lanes and the self-test of this card running beside it. Timing is taken in the owner's quiet window under #835.
