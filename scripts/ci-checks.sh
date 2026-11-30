@@ -29,21 +29,37 @@
 # check runs, as before. --select prints the names the group would run and
 # runs nothing, for tests/check-ci-map.sh.
 #
-# Usage: scripts/ci-checks.sh [--list | --select]
+# The mutants (TASK257): for that pull request's harness group, once its
+# checks were chosen from the change, the selector's mutants mode names the
+# harness checks whose mutants no changed path reaches (the "mutants" lines
+# of tests/ci-map.txt), and each chosen one gets CHECK_<NAME>_MUTANTS=0: it
+# runs its plain cases alone. Any other event, group or fallback, and a
+# selector that fails or prints a name it was not given or one twice, sets
+# none: every mutant runs. A CHECK_*_MUTANTS from the environment is
+# dropped first. --mutants prints the variables set, NAME=0 a line, and
+# runs nothing, for tests/check-ci-map.sh.
+#
+# Usage: scripts/ci-checks.sh [--list | --select | --mutants]
 set -eu
 me=ci-checks
 
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty
 # build in a check into success
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
+# only the selection below leaves a check's mutants out
+for v in $(env | sed -n 's/^\(CHECK_[A-Z0-9_]*_MUTANTS\)=.*/\1/p'); do
+	unset "$v"
+done
 
 list=
 select=
+mutants=
 case ${1-} in
 	--list) list=1 ;;
 	--select) select=1 ;;
+	--mutants) mutants=1 ;;
 	"") ;;
-	*) echo "$me: usage: scripts/ci-checks.sh [--list | --select]" >&2; exit 2 ;;
+	*) echo "$me: usage: scripts/ci-checks.sh [--list | --select | --mutants]" >&2; exit 2 ;;
 esac
 cr=$(printf '\r')
 
@@ -80,6 +96,7 @@ fi
 
 # The group of the invariants job's matrix (TASK211), or none: every check.
 group=${CI_CHECKS_GROUP-}
+mvars=
 case $group in
 	"" | fast | harness | ios) ;;
 	*) echo "$me: CI_CHECKS_GROUP is fast, harness or ios, or unset" >&2; exit 2 ;;
@@ -115,7 +132,36 @@ if [ -n "$group" ]; then
 	else
 		ok=0
 	fi
+	# the mutants: names the selector was given, each once
+	muts=
+	if [ "$ok" = 1 ] && [ "$changed" != - ]; then
+		# (the candidates go unquoted: set -f, and each holds no blank)
+		# shellcheck disable=SC2086
+		if bash scripts/ci-select.sh tests/ci-map.txt mutants "$changed" $cands > "$tmp/mut"; then
+			while IFS= read -r n || [ -n "$n" ]; do
+				case $cands in *" $n "*) ;; *) muts=-; break ;; esac
+				case " $muts " in *" $n "*) muts=-; break ;; esac
+				muts="$muts${muts:+ }$n"
+			done < "$tmp/mut"
+		else
+			muts=-
+		fi
+		if [ "$muts" = - ]; then
+			echo "$me: harness: the selector's mutants mode failed or printed a name it was not given; every mutant runs" >&2
+			muts=
+		fi
+	fi
 	rm -rf "${tmp:?}"
+	for n in $muts; do
+		case " $* " in *" tests/$n "*) ;; *) continue ;; esac
+		v=$(printf '%s' "${n%.sh}" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS
+		case $v in *[!A-Z0-9_]*) continue ;; esac
+		export "$v=0"
+		mvars="$mvars${mvars:+ }$v=0"
+	done
+	if [ -n "$mvars" ]; then
+		echo "$me: harness: mutants left out (no changed path is one they edit, tests/ci-map.txt): $mvars" >&2
+	fi
 	if [ "$ok" != 1 ]; then
 		# fail closed: never fewer checks than the list
 		echo "$me: $group: the selector failed or printed a name it was not given; every check of tests/ci-checks.txt runs" >&2
@@ -126,6 +172,10 @@ if [ -n "$group" ]; then
 fi
 if [ -n "$select" ]; then
 	for t; do printf '%s\n' "${t#tests/}"; done
+	exit 0
+fi
+if [ -n "$mutants" ]; then
+	for v in $mvars; do printf '%s\n' "$v"; done
 	exit 0
 fi
 if [ $# -eq 0 ]; then
