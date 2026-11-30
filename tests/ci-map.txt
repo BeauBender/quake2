@@ -87,20 +87,29 @@ harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
 # its mutants change mfx.py, ssim.c and scripts/lib/bounded.py, with the
-# helper that writes them, and run against the real host lock
+# helper that writes them, and run against the real host lock; each tree
+# copies scripts/pins/scenarios, its stub pins.sh runs the real one for
+# scenario-args, and the runs read scripts/pins/framediff.c and
+# scripts/pins/text/ (TASK257 review round 1)
 mutants check-metalfx-report.sh tests/check-metalfx-report.sh
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
+mutants check-metalfx-report.sh scripts/pins.sh
+mutants check-metalfx-report.sh scripts/pins/*
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
-# scripts/lib/supervise.sh (a "full" path)
+# scripts/lib/supervise.sh (a "full" path), each in a copy of all of
+# scripts/bench/, whose adapters and cases they run (t_drift runs
+# null-sleep through the null adapter; TASK257 review round 1)
 mutants check-bench.sh tests/check-bench.sh
 mutants check-bench.sh scripts/bench/bench.sh
 mutants check-bench.sh scripts/bench/core/*
+mutants check-bench.sh scripts/bench/adapters/*
+mutants check-bench.sh scripts/bench/cases/*
 # a lint over every file under scripts/, and the probes' tests/lib/proc.sh
 harness check-bounded-run.sh scripts/*
 harness check-bounded-run.sh tests/lib/*
