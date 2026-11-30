@@ -213,6 +213,8 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 # CHECK_REF_METAL_REQUIRE is reached here, and tests/check-require-guards.sh, which runs the
 # check with the platform faked, sets CHECK_REF_METAL_GUARD_PROBE=1 to stop right after it
 # (status 1 when the guard or a probe failed, else 0) instead of running the pins and the build.
+# The variable is honoured only when the build is skipped anyway, and says so; on a host that can
+# build it changes nothing, so an inherited one cannot turn the check into a silent pass.
 skip=""
 if [ "$(uname -s)" != Darwin ]; then
 	skip="not macOS"
@@ -250,7 +252,10 @@ if [ -n "$skip" ]; then
 	echo "check-ref-metal: build skipped: $skip"
 	build="build skipped"
 fi
-[ "${CHECK_REF_METAL_GUARD_PROBE:-0}" != 1 ] || exit "$fail"
+if [ -n "$skip" ] && [ "${CHECK_REF_METAL_GUARD_PROBE:-0}" = 1 ]; then
+	echo "check-ref-metal: guard probe only, pins not run"
+	exit "$fail"
+fi
 
 # (a) the host test, with sanitizers when this compiler can build and run with them
 printf 'int main(void){return 0;}\n' > "${tmp:?}/probe.c"
