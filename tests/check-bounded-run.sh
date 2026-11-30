@@ -1951,6 +1951,11 @@ sv_reuse() {
 os.setpgid(0, 0)
 os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo up; read x < "$0"' "$_rd/hold" < /dev/null > "$_rd/fifo" 2> /dev/null &
 	_rg=$!
+	# the case holds the hold FIFO open for writing (fd 7) from here until
+	# its cleanup: the "go" it writes stays in the pipe until the group's
+	# read opens and reads it, so it cannot be lost to a read that opens
+	# late, and the wait below cannot block once it is written (FIX256)
+	exec 7<> "$_rd/hold"
 	if ! proc_await up; then
 		gr_why="the group did not start"
 	else
@@ -1962,10 +1967,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo up; read x < "$0"' "$_rd/hold"
 		[ "$_ro" = "1 []" ] || gr_why="a record written before its group started holds the lock: $_ro"
 		[ "$_rn" = "0 [$_rg]" ] || gr_why="${gr_why:+$gr_why; }a record written after its group started does not hold the lock: $_rn"
 	fi
-	exec 7<> "$_rd/hold"
 	echo go >&7
-	exec 7>&-
 	wait "$_rg" 2> /dev/null
+	exec 7>&-
 	proc_close
 }
 sv_reuse "$here"
@@ -2249,6 +2253,10 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 			sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/out" 2>&1 &
 	fi
 	_kp=$!
+	# the hold FIFO is held open for writing (fd 7) from the launch until
+	# the cleanup: a "go" written before the command's read opens stays in
+	# the pipe (FIX256); opened after the launch, so no child holds it
+	exec 7<> "$_kd/hold"
 	# the command's pid, and the line that names its group ("spawned" from
 	# the tap, or the stand-in's "fake"), in either order
 	_kg= _kn= _kq=
@@ -2319,9 +2327,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 		[ "$_ks" -eq 75 ] || lk_why="${lk_why:+$lk_why; }a second lock run exited $_ks while the command ran, not 75"
 	fi
 	# the command ends; the lock is then reclaimable
-	exec 7<> "$_kd/hold"
 	echo go >&7
-	exec 7>&-
 	if [ -z "$lk_why" ] && ! proc_await command-ended; then lk_why="the command did not end"; fi
 	if [ -z "$lk_why" ] && [ "$2" = sv ]; then
 		if ! proc_await 'lock-shell-exit *'; then
@@ -2341,6 +2347,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 	kill -s KILL "$_kp" 2> /dev/null
 	case $_kg in '' | *[!0-9]*) ;; *) kill -s KILL -- "-$_kg" 2> /dev/null ;; esac
 	wait "$_kp" 2> /dev/null
+	exec 7>&-
 	proc_close
 	PROC_BOUND=$_kb
 }
