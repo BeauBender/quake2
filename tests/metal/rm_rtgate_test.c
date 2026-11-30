@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../src/client/refresh/metal/header/rmb.h"
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/common/mtl_retro_math.h"
 
@@ -70,7 +71,7 @@ test_decide(void)
 	CHECK(is(rm_rtg_decide(0, 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
 	CHECK(is(rm_rtg_decide(0, 0, 0), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
 	/* edge: bits past apple11 are no family */
-	CHECK(is(rm_rtg_decide((1u << 11) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
+	CHECK(is(rm_rtg_decide((1u << RMB_FAMILY_LAST) | (1u << 31), 1, 1), RM_RTG_NONE, RM_RTG_WHY_NOFAMILY, 0));
 	/* apple10 and apple11 (M5 and M6): the highest family is named, the path is apple9's (FIX237) */
 	CHECK(is(rm_rtg_decide(UPTO(10), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 10));
 	CHECK(is(rm_rtg_decide(UPTO(11), 1, 1), RM_RTG_RENDER, RM_RTG_WHY_OK, 11));
