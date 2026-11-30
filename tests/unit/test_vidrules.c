@@ -259,7 +259,19 @@ TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
 		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, INFINITY));
 		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, NAN));
 		T_CHECK(!VidRules_RTWanted(k, "metal", 0, 0.0f, 1.0f));
+
+		/* FIX247: the switch the menu shows reads a value that is not finite as off, as rm_rt_wanted */
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, -INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, NAN));
+		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "gl1", 1, 0.0f, -1.0f));
 	}
+	/* the gun shadow (row 4) is not read through rm_rt_wanted: rm_rtscene.c tests RM_Effect(r_rt_gunshadow) != 0 raw,
+	   so a value that is not finite is on there, and the menu shows it as the renderer runs it (FIX247 round 2) */
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, NAN));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, -INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, 1.0f) && !VidRules_RTEffective(4, "metal", 1, 0.0f, 0.0f));
 	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
 	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
 }
@@ -557,6 +569,8 @@ TEST(vidrules_cvar_values_to_indexes)
 	T_EQ_INT(VidRules_ScalerIndex(1e30f), 3);
 	T_EQ_INT(VidRules_ScalerIndex(-2.0f), 0);
 	T_EQ_INT(VidRules_ScalerIndex(0.0f / 0.0f), 0);
+	T_EQ_INT(VidRules_ScalerIndex(INFINITY), 0);
+	T_EQ_INT(VidRules_ScalerIndex(-INFINITY), 0);
 
 	/* r_rt_denoiser */
 	T_EQ_INT(VidRules_DenoiserIndex(0.0f), 0);
