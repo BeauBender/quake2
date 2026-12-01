@@ -553,9 +553,9 @@ in the lower right corner (fire, jump, use item, crouch, next weapon) and at
 the top (menu, console). Held in portrait, the sticks are at the bottom of
 the screen and the buttons above them in a column at each edge (fire, jump
 and use item at the right, crouch and next weapon at the left), with menu
-and console at the top. After a turn, lift the fingers and touch again. In a menu, the console or a chat message the screen
-shows a d-pad at the lower left and OK and Back at the lower right
-instead: they press the d-pad and the confirm and back buttons of the
+and console at the top. After a turn, lift the fingers and touch again.
+In a menu, the console or a chat message the screen shows a d-pad at
+the lower left and OK and Back at the lower right instead: they press the d-pad and the confirm and back buttons of the
 virtual gamepad, which the menus read as they read a controller. The
 console button is there too; it raises the on-screen keyboard, which is
 shown only while text is typed. The size and the side of the controls are

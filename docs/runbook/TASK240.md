@@ -55,8 +55,9 @@ not touched. Whether UIKit cancels the touches on a turn was not determined; it 
   `Touch_OverlayHidden` to `Touch_Drawables`. Neither reads the layout, and `Touch_Reset` clears the
   fingers alone, so a turn does not bring hidden controls back.
 - `IN_TouchEvent` runs `IN_TouchSync`, and so `Touch_SetLayout`, before `Touch_Down` and `Touch_Motion`,
-  so a late motion after a turn finds no finger. `IN_TouchSend` does not sync: until the next event or
-  drawn overlay it may send the old deflection once more.
+  so a late motion after a turn finds no finger. `IN_TouchSend` does not sync: until a synced event or
+  drawn frame (a whole load with the screen disabled) it repeats the old value. A DOWN queued before a
+  turn is scaled by the new window, since the sync runs when it is handled.
 - The hit test (`Touch_Down`) is not changed: one finger to a zone, buttons before sticks.
 
 ## The numbers (by hand)
@@ -93,10 +94,10 @@ test at the default size stays landscape alone, since portrait has its own.
 | test (`touch_...`) | mutant of `touch.c` it is to kill | state |
 | --- | --- | --- |
 | `landscape_and_square_layouts_are_byte_for_byte_the_base` | `>=` for `>` in `IsPortrait`; the 44 floor after the scale in landscape; 0.1 or 0.11 changed there | not run |
-| `portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap` | the `/ 3.1f` limit dropped (iPad with the status bar); `/ 4.5f` dropped (180x600); the strip's `0.2` limit dropped (100x400) | not run |
+| `portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap` | the `/ 3.1f` limit dropped (600x620 and 600x601 at size 2: Use above the safe top; the iPad with the status bar stays inside, its Use at 158.8); `/ 4.5f` dropped (180x600); the strip's `0.2` limit dropped (100x400) | not run |
 | `portrait_button_is_at_least_44_points_at_every_scale` | the floor before the scale, for `b`; the same for `top`; `/ 3.1f` made `/ 3.3f` (341x342) | not run |
-| `portrait_sticks_are_half_the_width_each_at_the_bottom` | `- 2.0f * p` on the look zone; the split at a third; `depth` without its `0.5`, without its `0.4`, and at half the height | not run |
-| `portrait_rings_at_rest_are_whole_and_in_the_lower_half` | the radius limit `0.2` dropped; `depth` at 0.6 of the height; zones that begin at the strip | not run |
+| `portrait_sticks_are_half_the_width_each_at_the_bottom` | `- 2.0f * p` on the look zone; the split at a third; `depth` without its `0.5`, without its `0.4`, at half the height, and at 0.6 of the height (the zone height is checked there, which `rings_at_rest` does not) | not run |
+| `portrait_rings_at_rest_are_whole_and_in_the_lower_half` | the radius limit `0.2` dropped; zones that begin at the strip | not run |
 | `portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds` | crouch in the second column; `- b` dropped from `y0`; jump and use exchanged | not run |
 | `portrait_swap_mirrors_every_zone` | the mirror skipped in portrait | not run |
 | `portrait_scale_is_held_to_its_range_and_never_shrinks_a_button` | `top` for `0.2f * safe.w` in the `/ 3.1f` limit (600x620); `scale` dropped from `b` | not run |
@@ -121,10 +122,21 @@ window of the file, at the six scales and three out of range.
 - A real turn with the fingers down, and the fold.
 - The insets of the Duo's inner display and of an SE in portrait.
 
+## Notes for the owner
+
+- On a near-square resizable window the status bar alone can flip the portrait predicate and drop the
+  fingers (a 600x600 window with a bar of a few points).
+- The menu pad's right key at 382x644 and scale 1: `b` 44, `p` 46.2, the key spans 92.4 to 136.4, and the
+  middle third begins at 127.3, so it reaches the bottom middle third. The card's "no button" in the middle
+  does not allow that if it means the menu's buttons. The orchestrator reads it as the game's buttons
+  (as "The layout" says); the owner is to confirm.
+
 ## Runs still owed
 
 1. Build: `make server game` and `make test TEST_ARGS=touch` (does it compile without a warning, and is
-   it green); the red run of the new tests on the merged base's `touch.c`.
+   it green); the red run of the new tests on the merged base's `touch.c`. By reading, on the base's
+   `touch.c` the landscape, swap, scale and inset tests are green, so the red run is to name only the
+   tests that go red there; any other red is a finding.
 2. Every mutant of the table, one at a time on `touch.c`, each test's failing line kept here.
 3. `make test` with `ASAN=1` and with `UBSAN=1`, `TEST_ARGS=touch`.
 4. `tests/check-ios-screen.sh`, `tests/check-runbook-index.sh`, `tests/check-ios.sh`.

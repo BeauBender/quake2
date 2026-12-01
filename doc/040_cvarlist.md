@@ -2368,9 +2368,9 @@ or a physical gamepad is in use.
   `0.5` to `2`; a value outside is held to the range. Default `1`. The
   "touch size" item of the controller page. In portrait a button is at
   least 44 points at every size where the safe area is 341 points wide or
-  more, so below about `1` the buttons of a phone stop shrinking, and the
-  buttons and the radius are held to what fits, so at the largest sizes
-  they can stop growing.
+  more, so below about `1` the buttons of a phone stop shrinking. In
+  portrait the stick's radius stops growing at about `1.1`, and a button
+  is held to what fits, so it can stop growing at the largest sizes.
 
 * **in_touch_swap**: `1` mirrors the layout, the move stick on the right
   and the buttons on the left (in portrait the two columns change sides:

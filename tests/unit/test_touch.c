@@ -2347,9 +2347,15 @@ TEST(touch_portrait_one_finger_to_a_zone_and_buttons_before_sticks)
 			T_EQ_INT((int)btn, (int)(1u << TOUCH_BTN_SOUTH));
 			T_EQ_INT(axes[TOUCH_AXIS_RIGHTX], 0);
 
-			/* between the columns, on top of the sticks: no zone */
+			/*
+			 * Between the columns, one point above the sticks: no zone.
+			 * The point comes from the safe rectangle and not from the
+			 * zone, so a zone begun higher does not move it. A column is
+			 * at most W / 4.5 wide, so none reaches 0.4 W (0.6 W swapped).
+			 */
 			t_setup(safe, 1.0f, swap);
-			Touch_Down(&T, 1, safe.x + safe.w * 0.5f, T.layout.zone[TZ_MOVE].y - 1.0f);
+			Touch_Down(&T, 1, safe.x + (swap ? 0.6f : 0.4f) * safe.w,
+					safe.y + safe.h - fminf(0.4f * safe.h, 0.5f * safe.w) - 1.0f);
 			T_EQ_INT(T.finger[0].active, 0);
 		}
 	}
