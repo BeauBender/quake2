@@ -458,11 +458,10 @@ CL_MD5ImportSame(const char *path, const unsigned char *data, size_t len)
 }
 
 /* git(ctx, dir) on the deepest directory above the file path that is
-   there, its length into *baselen; UPSCALE_GIT_UNKNOWN when no part of
-   it can be looked at, or the deepest thing there is not a directory */
+   there; UPSCALE_GIT_UNKNOWN when no part of it can be looked at, or the
+   deepest thing there is not a directory */
 static int
-CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx,
-		size_t *baselen)
+CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx)
 {
 	char dir[MAX_OSPATH];
 	struct stat st;
@@ -493,68 +492,7 @@ CL_MD5ImportGitAbove(const char *path, md5import_git_t git, void *ctx,
 		return UPSCALE_GIT_UNKNOWN;
 	}
 
-	*baselen = strlen(dir);
-
 	return git(ctx, dir);
-}
-
-/* one directory: made, or one that is already there and is a directory
-   itself, not a link */
-static int
-CL_MD5ImportMkdir(const char *dir)
-{
-	struct stat st;
-
-	if (mkdir(dir, 0755) == 0)
-	{
-		return 1;
-	}
-
-	return (errno == EEXIST) && (lstat(dir, &st) == 0) && S_ISDIR(st.st_mode);
-}
-
-/* the directories of the file path below its first baselen bytes (the
-   deepest directory that is there, CL_MD5ImportGitAbove), one at a time.
-   0 when one cannot be made: unlike FS_CreatePath, whose Sys_Mkdir
-   quits the engine on a failure, this only fails the entry. */
-static int
-CL_MD5ImportMakeDirs(const char *path, size_t baselen)
-{
-	char dir[MAX_OSPATH];
-	size_t i, len;
-
-	if (!CL_UpscaleParentDir(path, dir, sizeof(dir)))
-	{
-		return 0;
-	}
-
-	len = strlen(dir);
-
-	if (baselen > len)
-	{
-		return 0;
-	}
-
-	/* dir[baselen] is the '/' after the base, or the end */
-	for (i = baselen + 1; i <= len; i++)
-	{
-		if ((dir[i] == '/') || (dir[i] == '\0'))
-		{
-			char c = dir[i];
-			int made;
-
-			dir[i] = '\0';
-			made = CL_MD5ImportMkdir(dir);
-			dir[i] = c;
-
-			if (!made)
-			{
-				return 0;
-			}
-		}
-	}
-
-	return 1;
 }
 
 typedef enum
@@ -573,7 +511,7 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 {
 	char path[MAX_OSPATH];
 	upscale_entry_t entry;
-	size_t baselen = 0;
+	size_t there = 0;
 	int where;
 
 	if (len > MD5IMPORT_MAX_FILE)
@@ -612,7 +550,7 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 
 	/* the git check before any directory is made, on the deepest one of
 	   the path that is there: those made below it are new and empty */
-	where = CL_MD5ImportGitAbove(path, git, ctx, &baselen);
+	where = CL_MD5ImportGitAbove(path, git, ctx);
 
 	if (where == UPSCALE_GIT_INSIDE)
 	{
@@ -627,9 +565,7 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 		return MD5IMPORT_FAILED;
 	}
 
-	/* the name passed FS_SafeRelativeName: no "..", so the directories
-	   made are below the base */
-	if (!CL_MD5ImportMakeDirs(path, baselen))
+	if (!FS_CreatePathChecked(path, strlen(gamedir), &there))
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NO_DIR);
 		return MD5IMPORT_FAILED;
@@ -646,18 +582,21 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 	if (entry == UPSCALE_ENTRY_OTHER)
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NOT_FILE);
+		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_REFUSED;
 	}
 
 	if (entry == UPSCALE_ENTRY_UNKNOWN)
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_UNKNOWN);
+		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_REFUSED;
 	}
 
 	if (!CL_UpscaleWriteFile(path, *buf, (size_t)len))
 	{
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_WRITE);
+		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_FAILED;
 	}
 

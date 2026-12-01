@@ -29,6 +29,12 @@
 #include <libgen.h>
 #endif
 
+#ifndef _WIN32
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "header/common.h"
 #include "header/glob.h"
 
@@ -242,22 +248,119 @@ FS_CreatePath(const char *path)
 	}
 }
 
-/* FIX257: red scaffold, replaced by the checked maker */
-qboolean
-FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
-{
-	(void)baselen;
-	if (there) { *there = strlen(path); }
-	FS_CreatePath(path);
-
-	return true;
-}
-
+/*
+ * The directories FS_CreatePathChecked made for path: those below its
+ * first there bytes, deepest first, each only while it is empty.
+ */
 void
 FS_RemoveCreatedPath(const char *path, size_t there)
 {
+#ifdef _WIN32
 	(void)path;
 	(void)there;
+#else
+	char dir[MAX_OSPATH];
+	char *cut;
+
+	if (Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir))
+	{
+		return;
+	}
+
+	/* the file's own name, then the directories */
+	while ((cut = strrchr(dir, '/')) != NULL)
+	{
+		*cut = '\0';
+
+		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		{
+			return;
+		}
+	}
+#endif
+}
+
+/*
+ * Creates the directories needed to store the file path below its first
+ * baselen bytes, the directory the caller writes into. Unlike
+ * FS_CreatePath it never ends in Com_Error: true only when the base is a
+ * directory (it may be a link to one) and every component below it is a
+ * directory itself, there before or made here. False for a link or a
+ * file where a directory goes, for a directory that cannot be made, for
+ * a path that does not fit, and for a name below the base that is not a
+ * FS_SafeRelativeName or has an empty or "." component; then every
+ * directory this call made is removed again. there, when not NULL, gets
+ * the length of the part of path that was there, for
+ * FS_RemoveCreatedPath when a later step of the caller fails.
+ */
+qboolean
+FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
+{
+#ifdef _WIN32
+	/* its callers, upscale_textures and import_md5, write nothing there */
+	(void)path;
+	(void)baselen;
+	(void)there;
+
+	return false;
+#else
+	char dir[MAX_OSPATH];
+	struct stat st;
+	size_t kept = baselen;
+	char *cur;
+
+	if (!path || (baselen == 0) ||
+		(Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir)) ||
+		(baselen >= strlen(dir)) || (dir[baselen] != '/') ||
+		!FS_SafeRelativeName(dir + baselen + 1) ||
+		strstr(dir + baselen, "//") || strstr(dir + baselen, "/./"))
+	{
+		return false;
+	}
+
+	dir[baselen] = '\0';
+
+	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
+	{
+		return false;
+	}
+
+	dir[baselen] = '/';
+
+	for (cur = strchr(dir + baselen + 1, '/'); cur; cur = strchr(cur + 1, '/'))
+	{
+		int ok;
+
+		*cur = '\0';
+
+		if (lstat(dir, &st) == 0)
+		{
+			ok = S_ISDIR(st.st_mode);
+			kept = (size_t)(cur - dir);
+		}
+		else
+		{
+			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+		}
+
+		if (!ok)
+		{
+			/* dir ends at the component that failed, which was not made:
+			   it stands where the file's name would */
+			FS_RemoveCreatedPath(dir, kept);
+			return false;
+		}
+
+		*cur = '/';
+	}
+
+	if (there)
+	{
+		*there = kept;
+	}
+
+	return true;
+#endif
 }
 
 void

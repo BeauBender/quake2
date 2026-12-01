@@ -800,6 +800,25 @@ TEST(md5import_dangling_link_dir_fails)
 	T_CHECK(lstat(target, &st) != 0);
 }
 
+/* a directory of the path is a link to one elsewhere: nothing is written
+   there (FIX257) */
+TEST(md5import_link_to_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH], target[MAX_OSPATH];
+
+	md5_gamedir("rvd/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvd/baseq2/models/.keep", "", 0);
+	snprintf(target, sizeof(target), "%s/md5imp/rvd/elsewhere", t_tmpdir());
+	T_REQUIRE(mkdir(target, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/models/monsters", game);
+	T_REQUIRE(symlink(target, path) == 0);
+
+	md5_one_fails("rvd", game);
+
+	/* rmdir takes only an empty directory */
+	T_EQ_INT(rmdir(target), 0);
+}
+
 /* the control: a regular file at a directory above the md5 one */
 TEST(md5import_file_at_mid_dir_fails)
 {
