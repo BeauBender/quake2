@@ -191,13 +191,19 @@ echo "check-upscale-vt: the fetch guard refused its mutants (${fg_refused#, })"
 # - the host test names CL_UpscaleVTFacts, CL_UpscaleVTBegin and
 #   CL_UpscaleVTFetchStart only in switched (whose calls return before a
 #   configuration is made), no_session and asked, names those two only
-#   there and on main's one line, allocates no configuration, and names
-#   the status only in the fake scaler.
+#   there and on main's one line, allocates no configuration (alloc or
+#   new, on the class, on [X class] or as a property), sets ask on
+#   exactly its two lines, and names the status only in the fake scaler.
 # That main's line runs only when asked is a result, not read here: the
 # fake scaler counts (the fake cases below). It reads names, not meaning.
 # status_guard DIR: 0 clean, 1 a finding, 2 a tool failed.
 sg_awk='
 	function bad(what) { print FILENAME ":" FNR ": " what ": " $0; found = 1 }
+	BEGIN {
+		cfg = "VTSuperResolutionScalerConfiguration[ \t]*([.]?class[ \t]*[])]*)?[ \t]*[.]?[ \t]*(alloc|new)"
+		ask1 = "\tint ask = require;"
+		ask2 = "\task = ask || ((argc > 2) && !strcmp(argv[2], \"ask\"));"
+	}
 	FNR == 1 { fn = "" }
 	/^@implementation/ { fn = "@fake" }
 	/^@end/ { fn = "" }
@@ -210,8 +216,13 @@ sg_awk='
 	test && /configurationModel(Status|Percent)/ && (fn != "@fake") {
 		bad("the host test reads the model status")
 	}
-	test && /VTSuperResolutionScalerConfiguration[ \t]*(alloc|new)/ {
+	test && ($0 ~ cfg) {
 		bad("the host test makes a configuration")
+	}
+	test && /(^|[^A-Za-z_])ask[ \t]*[-+*|&^]?=([^=]|$)/ {
+		nask++
+		if ((($0 != ask1) && ($0 != ask2)) || asks[$0]++)
+			bad("the host test sets ask elsewhere")
 	}
 	test && /(^|[^a-z_])asked[ \t]*\(/ && !def {
 		if (($0 != "\t\t\tasked(require);") || calls++)
@@ -226,7 +237,7 @@ sg_awk='
 		if ((FILENAME != "src/client/cl_upscale_vt.m") || (fn != "CL_UpscaleVTFacts"))
 			bad("the model status is read outside CL_UpscaleVTFacts")
 	}
-	!test && /VTSuperResolutionScalerConfiguration[ \t]*(alloc|new)/ {
+	!test && ($0 ~ cfg) {
 		allocs++
 		if ((FILENAME != "src/client/cl_upscale_vt.m") || (fn != "CL_UpscaleVTConfig"))
 			bad("a configuration is made outside CL_UpscaleVTConfig")
@@ -244,6 +255,7 @@ sg_awk='
 	(fn != "@fake") && /^}/ { fn = "" }
 	END {
 		if (test && (calls != 1)) { print "the asked cases are called " calls + 0 " times"; found = 1 }
+		if (test && (nask != 2)) { print "the host test sets ask in " nask + 0 " lines, not its two"; found = 1 }
 		if (!test && ((reads != 1) || (allocs != 1))) {
 			print "the model status is named " reads + 0 " times and a configuration made in " allocs + 0 " places"
 			found = 1
@@ -323,6 +335,14 @@ sg_mutant "test status" 1 'the host test reads the model status' $t \
 	'static int other(id c) { return (int)[c configurationModelStatus]; }'
 sg_mutant "test configuration" 1 'the host test makes a configuration' $t \
 	'static id other(void) { return [VTSuperResolutionScalerConfiguration alloc]; }'
+sg_mutant "test class alloc" 1 'the host test makes a configuration' $t \
+	'static id other(void) { return [[VTSuperResolutionScalerConfiguration class] alloc]; }'
+sg_mutant "test property alloc" 1 'the host test makes a configuration' $t \
+	'static id other(void) { return VTSuperResolutionScalerConfiguration.alloc; }'
+sg_mutant "test new" 1 'the host test makes a configuration' $t \
+	'static id other(void) { return VTSuperResolutionScalerConfiguration.new; }'
+sg_mutant "test ask set" 1 'the host test sets ask elsewhere' $t '	ask = 1;'
+sg_mutant "test ask or-set" 1 'the host test sets ask elsewhere' $t '	ask |= 1;'
 sg_mutant "test second call" 1 'the host test calls its asked cases elsewhere' $t \
 	'static void other(void) { int x; asked(1); }'
 sg_mutant "test session" 1 'the host test tries a session elsewhere' $t \
@@ -333,6 +353,10 @@ sg_mutant "client percentage" 1 'the model status is read' src/client/cl_upscale
 	'static float other(id c) { return [c configurationModelPercentageAvailable]; }'
 sg_mutant "client configuration" 1 'a configuration is made outside CL_UpscaleVTConfig' src/client/cl_upscale_vt.m \
 	'static id other(void) { return [VTSuperResolutionScalerConfiguration alloc]; }'
+sg_mutant "client class alloc" 1 'a configuration is made outside CL_UpscaleVTConfig' src/client/cl_upscale_vt.m \
+	'static id other(void) { return [[VTSuperResolutionScalerConfiguration class] alloc]; }'
+sg_mutant "client property alloc" 1 'a configuration is made outside CL_UpscaleVTConfig' src/client/cl_upscale_vt.m \
+	'static id other(void) { return VTSuperResolutionScalerConfiguration.alloc; }'
 sg_mutant "client configuration call" 1 'a configuration is asked for elsewhere' src/client/cl_upscale_vt.m \
 	'static id other(void) { return CL_UpscaleVTConfig(64, 64, 4); }'
 sg_mutant "menu facts" 1 'a status read is called elsewhere' $m \
@@ -391,9 +415,11 @@ build_fake()
 
 # fake_case BIN NAME: runs one case; 0, or 1 and one line that says which
 # case and why. The table: the fake's mode, "ask" or "", UPSCALE_VT_REQUIRE,
-# the exit status, how many "skipped:" lines, a text the output must have.
+# the exit status, how many "skipped:" lines, a text the output must have,
+# and more texts it must have.
 fake_case()
 {
+	fc_name=$2
 	nofc='no session can start (4 starts refused, the last with error -19730)'
 	case $2 in
 		default) set -- "$1" "$2" good '' 0 0 1 'neither the model nor a session was tried' ;;
@@ -402,8 +428,13 @@ fake_case()
 		good) set -- "$1" "$2" good ask 0 0 0 'ok: a flat (16, 128, 240) tile at 4x' ;;
 		unsupported) set -- "$1" "$2" unsupported ask 0 0 1 'skipped: unsupported here' ;;
 		unsupported-require) set -- "$1" "$2" unsupported '' 1 1 1 'FAIL: UPSCALE_VT_REQUIRE is not 1 (unsupported here)' ;;
-		nomodel) set -- "$1" "$2" nomodel ask 0 0 1 'skipped: the model is not on this machine' ;;
-		nomodel-require) set -- "$1" "$2" nomodel '' 1 1 1 'FAIL: UPSCALE_VT_REQUIRE is not 1 (no model)' ;;
+		nomodel) set -- "$1" "$2" nomodel ask 0 0 1 'skipped: the model is not on this machine' \
+			'ok: the model is not ready: a run does not start' ;;
+		nomodel-require) set -- "$1" "$2" nomodel '' 1 1 1 'FAIL: UPSCALE_VT_REQUIRE is not 1 (no model)' \
+			'ok: the model is not ready: a run does not start' ;;
+		only4) set -- "$1" "$2" only4 ask 0 0 1 'skipped: VideoToolbox has no 2x here' \
+			'ok: a run at a factor it lacks does not start' 'ok: the menu greys a factor it lacks' \
+			'isSupported 1, factor 0, config 0, model -1' 'ok: a flat (16, 128, 240) tile at 4x' ;;
 		refuse) set -- "$1" "$2" refuse ask 0 0 1 "skipped: the scaler is supported and $nofc" ;;
 		refuse-require) set -- "$1" "$2" refuse '' 1 1 1 'FAIL: UPSCALE_VT_REQUIRE is not 1 (no session can start)' ;;
 		partial) set -- "$1" "$2" partial ask 0 1 0 'FAIL: 24 x 24 at 2x: 0000000000000000' ;;
@@ -434,6 +465,15 @@ fake_case()
 		echo "fake case $2: its line is missing: $8"
 		return 1
 	fi
+	fc_want=$6
+	shift 8
+	for fc_t in "$@"; do
+		if ! grep -qF -- "$fc_t" "${tmp:?}/fake.out"; then
+			echo "fake case $fc_name: its line is missing: $fc_t"
+			return 1
+		fi
+	done
+	set -- x x x x x "$fc_want"
 	case $(tail -n 1 "${tmp:?}/fake.out") in
 		*" passed, 0 failed") [ "$6" = 0 ] && return 0 ;;
 		*" failed") [ "$6" = 1 ] && return 0 ;;
@@ -442,7 +482,7 @@ fake_case()
 	return 1
 }
 
-fk_cases='default default-unsupported require-asks good unsupported unsupported-require nomodel nomodel-require refuse refuse-require partial noformat black black-require drift none none-require'
+fk_cases='default default-unsupported require-asks good only4 unsupported unsupported-require nomodel nomodel-require refuse refuse-require partial noformat black black-require drift none none-require'
 
 # shellcheck disable=SC2086
 if ! build_fake "${tmp:?}/fake" tests/metal/upscale_vt_test.m src/client/cl_upscale_vt.m -Wall -Wextra -Werror $san; then
@@ -469,8 +509,9 @@ else
 		fi
 	done
 
-	# fk_mutant NAME FILE SED CASE LINE: SED changes one line of FILE (test or
-	# backend); the case must then fail with exactly LINE, its own
+	# fk_mutant NAME FILE SED CASE LINE [LINES]: SED changes LINES (default
+	# one) lines of FILE (test or backend); the case must then fail with
+	# exactly LINE, its own
 	fk_caught=
 	fk_mutant()
 	{
@@ -482,8 +523,8 @@ else
 		sed -e "$3" "$fk_from" > "$fk_to" || exit 1
 		fk_n=0
 		diff "$fk_from" "$fk_to" > "${tmp:?}/mut.diff" || fk_n=$?
-		if [ "$fk_n" != 1 ] || [ "$(grep -c '^>' "${tmp:?}/mut.diff")" != 1 ]; then
-			echo "check-upscale-vt: the mutant \"$1\" does not change one line, so it proves nothing"
+		if [ "$fk_n" != 1 ] || [ "$(grep -c '^>' "${tmp:?}/mut.diff")" != "${6:-1}" ]; then
+			echo "check-upscale-vt: the mutant \"$1\" does not change ${6:-1} line(s), so it proves nothing"
 			exit 1
 		fi
 		if ! build_fake "${tmp:?}/fakemut" "${tmp:?}/mt.m" "${tmp:?}/mb.m" -w; then
@@ -524,6 +565,19 @@ else
 		partial 'exit 0, wanted 1'
 	fk_mutant "wrong colours unjudged" test 's/check(ok, what);/check(1, what);/' black 'exit 0, wanted 1'
 	fk_mutant "drift unjudged" test 's/check(h1 \&\& (h1 == h2), what);/check(1, what);/' drift 'exit 0, wanted 1'
+	fk_mutant "no check of the model before a run" backend \
+		's/^		(facts.model != UPSCALE_VT_MODEL_READY))$/		0)/' nomodel 'exit 1, wanted 0'
+	fk_mutant "the missing-factor text reworded" backend 's/scaler has no %dx/scaler lacks %dx/' only4 'exit 1, wanted 0'
+	fk_mutant "a missing factor is not returned from the facts" backend 's/^			if (!facts->factor)$/			if (0)/' only4 \
+		'its line is missing: isSupported 1, factor 0, config 0, model -1'
+	# Begin's own factor test is the third guard of this refusal (the facts
+	# return and facts.config are the others), so it is removed with the
+	# facts' return: two lines
+	fk_mutant "a run starts at a factor it lacks" backend \
+		's/if (!facts.supported || !facts.factor || !facts.config ||/if (!facts.supported || !facts.config ||/;s/^			if (!facts->factor)$/			if (0)/' \
+		only4 'exit 1, wanted 0' 2
+	fk_mutant "a session of any size answers" backend \
+		's/if (vt_processor \&\& (iw == vt_iw) \&\& (ih == vt_ih))/if (vt_processor)/' good 'exit 1, wanted 0'
 	echo "check-upscale-vt: the fake cases held ($fk_cases) and caught their mutants (${fk_caught#, })"
 fi
 

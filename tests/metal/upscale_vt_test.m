@@ -173,6 +173,7 @@ flat(const unsigned char rgb[3], int factor, int mean[3])
 /*
  * The fake scaler. How it behaves (fake_mode):
  *   good         nearest-neighbour pixels
+ *   only4        the class lists 4x and not 2x (the M6)
  *   unsupported  isSupported says no
  *   nomodel      the model is not on the machine
  *   refuse       no session starts
@@ -184,6 +185,7 @@ flat(const unsigned char rgb[3], int factor, int mean[3])
  */
 static const char *fake_mode;
 static int fake_configs, fake_reads, fake_starts, fake_frames;
+static long fake_cw, fake_ch, fake_cf;
 
 static int
 mode(const char *name)
@@ -196,6 +198,7 @@ mode(const char *name)
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 #pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
 @implementation VTFrameProcessorFrame
 {
@@ -263,6 +266,10 @@ mode(const char *name)
 @end
 
 @implementation VTSuperResolutionScalerConfiguration
+{
+	NSInteger cw, ch, cf;
+}
+
 + (BOOL)isSupported
 {
 	return !mode("unsupported");
@@ -270,7 +277,7 @@ mode(const char *name)
 
 + (NSArray<NSNumber *> *)supportedScaleFactors
 {
-	return @[ @2, @4 ];
+	return mode("only4") ? @[ @4 ] : @[ @2, @4 ];
 }
 
 + (VTSuperResolutionScalerConfigurationRevision)defaultRevision
@@ -285,16 +292,35 @@ mode(const char *name)
 	qualityPrioritization:(VTSuperResolutionScalerConfigurationQualityPrioritization)q
 	revision:(VTSuperResolutionScalerConfigurationRevision)r
 {
-	(void)w;
-	(void)h;
-	(void)f;
 	(void)i;
 	(void)u;
 	(void)q;
 	(void)r;
 	fake_configs++;
 
-	return (self = [super init]);
+	if ((self = [super init]))
+	{
+		cw = w;
+		ch = h;
+		cf = f;
+	}
+
+	return self;
+}
+
+- (NSInteger)frameWidth
+{
+	return cw;
+}
+
+- (NSInteger)frameHeight
+{
+	return ch;
+}
+
+- (NSInteger)scaleFactor
+{
+	return cf;
 }
 
 - (VTSuperResolutionScalerConfigurationModelStatus)configurationModelStatus
@@ -316,7 +342,7 @@ mode(const char *name)
 - (BOOL)startSessionWithConfiguration:(id<VTFrameProcessorConfiguration>)c
 	error:(NSError **)e
 {
-	(void)c;
+	VTSuperResolutionScalerConfiguration *cfg = (VTSuperResolutionScalerConfiguration *)c;
 
 	if (mode("refuse") || (mode("partial") && (fake_starts > 0)))
 	{
@@ -328,6 +354,10 @@ mode(const char *name)
 		return NO;
 	}
 
+	/* a session answers for the size it was configured for, and no other */
+	fake_cw = (long)cfg.frameWidth;
+	fake_ch = (long)cfg.frameHeight;
+	fake_cf = (long)cfg.scaleFactor;
 	fake_starts++;
 
 	return YES;
@@ -347,6 +377,12 @@ mode(const char *name)
 	fake_frames++;
 
 	if (mode("none"))
+	{
+		return NO;
+	}
+
+	if (((long)CVPixelBufferGetWidth(s) != fake_cw) || ((long)CVPixelBufferGetHeight(s) != fake_ch) ||
+		((long)w != fake_cw * fake_cf) || ((long)h != fake_ch * fake_cf))
 	{
 		return NO;
 	}
@@ -485,6 +521,8 @@ asked(int require)
 	if (f.model != UPSCALE_VT_MODEL_READY)
 	{
 		printf("skipped: the model is not on this machine\n");
+		check(!CL_UpscaleVTBegin(4, reason, sizeof(reason)),
+			"the model is not ready: a run does not start");
 		check(!require, "UPSCALE_VT_REQUIRE is not 1 (no model)");
 		return;
 	}
