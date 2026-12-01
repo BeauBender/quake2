@@ -192,7 +192,7 @@ event: the live path has nothing to follow, which is the correct behaviour, and 
 On the iPad the flip moves the home indicator's inset between the top and the bottom edge, so the safe
 area changes and the drawable follows (2420x1648 and 2420x1608 pixels, the window 2420x1668 less the four
 insets). No request changes the size of the window: a portrait window needs a portrait orientation in
-`Info.plist`, which this card does not change. The iPhone Duo's inner display, which does not honour the
+`Info.plist`, which this card does not change (FIX207 adds it and the SDL hint: [FIX207](FIX207.md)). The iPhone Duo's inner display, which does not honour the
 supported orientations, is still the owner's hand-fold step below.
 
 ### The runs (Metal validation layer on, `base1`, `metal_stats 1`)
