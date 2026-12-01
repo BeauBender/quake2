@@ -248,8 +248,27 @@ FS_CreatePath(const char *path)
 	}
 }
 
+#ifndef _WIN32
 /*
- * The directories FS_CreatePathChecked made for path: those below its
+ * False when the path that starts at dir and ends before end has an
+ * empty or "." component as its last, which names no directory of its
+ * own.
+ */
+static qboolean
+FS_PathEndsInDir(const char *dir, const char *end)
+{
+	if ((end == dir) || (end[-1] == '/'))
+	{
+		return false;
+	}
+
+	return (end - dir < 2) || (end[-1] != '.') || (end[-2] != '/');
+}
+#endif
+
+/*
+ * The directories FS_CreatePathChecked or FS_CreateDownloadPath made for
+ * path: those below its
  * first there bytes, deepest first, each only while it is empty.
  */
 void
@@ -272,13 +291,89 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 	{
 		*cut = '\0';
 
-		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		if ((size_t)(cut - dir) <= there)
+		{
+			return;
+		}
+
+		/* an empty or "." component is no directory of its own */
+		if (!FS_PathEndsInDir(dir, cut))
+		{
+			continue;
+		}
+
+		if (rmdir(dir) != 0)
 		{
 			return;
 		}
 	}
 #endif
 }
+
+#ifndef _WIN32
+/*
+ * Makes the directories of the file dir that are below its first from
+ * bytes; what is at a name is what look, lstat or stat, says. False when
+ * one is not a directory and cannot be made one; then what was made is
+ * removed again. dir is changed.
+ */
+static qboolean
+FS_MakeDirs(char *dir, size_t from,
+	int (*look)(const char *, struct stat *), size_t *there)
+{
+	struct stat st;
+	size_t kept = from;
+	char *cur;
+
+	for (cur = strchr(dir + from + 1, '/'); cur; cur = strchr(cur + 1, '/'))
+	{
+		int ok;
+
+		if (!FS_PathEndsInDir(dir, cur))
+		{
+			continue;
+		}
+
+		*cur = '\0';
+
+		if (look(dir, &st) == 0)
+		{
+			ok = S_ISDIR(st.st_mode);
+			kept = (size_t)(cur - dir);
+		}
+		else
+		{
+			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+
+			/* someone else made it since the look: as if it had been
+			   there, and not this call's to remove */
+			if (!ok && (errno == EEXIST) && (look(dir, &st) == 0) &&
+				S_ISDIR(st.st_mode))
+			{
+				ok = 1;
+				kept = (size_t)(cur - dir);
+			}
+		}
+
+		if (!ok)
+		{
+			/* dir ends at the component that failed, which was not made:
+			   it stands where the file's name would */
+			FS_RemoveCreatedPath(dir, kept);
+			return false;
+		}
+
+		*cur = '/';
+	}
+
+	if (there)
+	{
+		*there = kept;
+	}
+
+	return true;
+}
+#endif
 
 /*
  * Creates the directories needed to store the file path below its first
@@ -306,7 +401,6 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 #else
 	char dir[MAX_OSPATH];
 	struct stat st;
-	size_t kept = baselen;
 	char *cur;
 
 	if (!path || (baselen == 0) ||
@@ -335,59 +429,58 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 
 	dir[baselen] = '/';
 
-	for (cur = strchr(dir + baselen + 1, '/'); cur; cur = strchr(cur + 1, '/'))
-	{
-		int ok;
-
-		*cur = '\0';
-
-		if (lstat(dir, &st) == 0)
-		{
-			ok = S_ISDIR(st.st_mode);
-			kept = (size_t)(cur - dir);
-		}
-		else
-		{
-			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
-
-			/* someone else made it since the lstat: as if it had been
-			   there, and not this call's to remove */
-			if (!ok && (errno == EEXIST) && (lstat(dir, &st) == 0) &&
-				S_ISDIR(st.st_mode))
-			{
-				ok = 1;
-				kept = (size_t)(cur - dir);
-			}
-		}
-
-		if (!ok)
-		{
-			/* dir ends at the component that failed, which was not made:
-			   it stands where the file's name would */
-			FS_RemoveCreatedPath(dir, kept);
-			return false;
-		}
-
-		*cur = '/';
-	}
-
-	if (there)
-	{
-		*there = kept;
-	}
-
-	return true;
+	return FS_MakeDirs(dir, baselen, lstat, there);
 #endif
 }
 
-/* not checked yet */
+/*
+ * The directories of a download's file path, whose name below its first
+ * baselen bytes (the write directory) is the server's and passed
+ * CL_DownloadFilter. Like FS_CreatePathChecked it never ends in
+ * Com_Error, but it takes what the downloads took before: a component
+ * may be a link to a directory, an empty or "." component is nothing,
+ * and a write directory that is not there is made. A dangling link, a
+ * file and a ".." are refused.
+ */
 qboolean
 FS_CreateDownloadPath(const char *path, size_t baselen, size_t *there)
 {
+#ifdef _WIN32
+	/* not checked there: as before, the fatal one */
+	(void)baselen;
+	(void)there;
 	FS_CreatePath(path);
-	*there = strlen(path);
 
 	return true;
+#else
+	char dir[MAX_OSPATH];
+	struct stat st;
+	size_t from = baselen;
+
+	if ((baselen == 0) ||
+		(Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir)) ||
+		(baselen >= strlen(dir)) || (dir[baselen] != '/'))
+	{
+		return false;
+	}
+
+	dir[baselen] = '\0';
+
+	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
+	{
+		/* make it too: the whole path, from the root */
+		from = 0;
+	}
+
+	dir[baselen] = '/';
+
+	if (strstr(dir + from, ".."))
+	{
+		return false;
+	}
+
+	return FS_MakeDirs(dir, from, stat, there);
+#endif
 }
 
 void

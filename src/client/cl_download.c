@@ -73,6 +73,10 @@ CL_RequestNextDownload(void)
 	{
 		precache_check = CS_MODELS + 2;
 
+		/* a new precache: what one that did not finish had skipped is
+		   not skipped in this one */
+		dont_restart_texture_stage = false;
+
 		if (allow_download_maps->value)
 		{
 			if (!CL_CheckOrDownloadFile(cl.configstrings[CS_MODELS + 1]))
@@ -700,6 +704,8 @@ CL_ParseDownload(void)
 {
 	char name[MAX_OSPATH];
 	int r, percent, size;
+	size_t there = 0;
+	qboolean made;
 	static qboolean second_try;
 
 	/* read the data */
@@ -749,17 +755,36 @@ CL_ParseDownload(void)
 	{
 		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
-		if (name[0])
-		{
-			FS_CreatePath(name);
-		}
-
-		cls.download = name[0] ? Q_fopen(name, "wb") : NULL;
+		made = name[0] && FS_CreateDownloadPath(name, strlen(FS_Gamedir()), &there);
+		cls.download = made ? Q_fopen(name, "wb") : NULL;
 
 		if (!cls.download)
 		{
 			net_message.readcount += size;
-			Com_Printf("Failed to open %s\n", cls.downloadtempname);
+
+			if (name[0] && !made)
+			{
+				Com_Printf("Refusing to download %s: its directory could not be made.\n",
+						cls.downloadname);
+			}
+			else
+			{
+				Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			}
+
+			if (made)
+			{
+				FS_RemoveCreatedPath(name, there);
+			}
+
+			/* the sky and texture stages start over at every request and
+			   would ask for this file again, without an end; the stages
+			   before them have not got that far */
+			if (precache_check > ENV_CNT)
+			{
+				dont_restart_texture_stage = true;
+			}
+
 			CL_RequestNextDownload();
 			return;
 		}
