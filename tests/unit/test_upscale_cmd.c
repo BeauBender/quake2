@@ -314,15 +314,14 @@ TEST(upscale_cmd_long_name_fails)
 	upc_done();
 }
 
-/* as FS_CreatePath refused it: a ".." anywhere in the path */
+/* as FS_CreatePath refused it: a ".." in the write directory itself,
+   which FS_CreatePathChecked does not look at */
 TEST(upscale_cmd_dotdot_refused)
 {
-	upscale_job_t job;
-
 	upc_game("upcdots");
-	memset(&job, 0, sizeof(job));
-	T_EQ_INT(CL_UpscaleStepMakeDirs(&job,
-		va("%s/../upcdots/textures/a.png", FS_Gamedir())), 0);
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcdots/../upcdots", t_tmpdir());
+	T_EQ_INT(upc_kind(".keep"), 'f');
+	T_EQ_INT(upc_makedirs(), 0);
 	T_EQ_INT(upc_kind("textures"), '-');
 	upc_done();
 }

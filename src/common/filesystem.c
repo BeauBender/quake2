@@ -318,6 +318,14 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 		return false;
 	}
 
+	/* the last component, the file's own name */
+	cur = strrchr(dir, '/') + 1;
+
+	if (!*cur || !strcmp(cur, "."))
+	{
+		return false;
+	}
+
 	dir[baselen] = '\0';
 
 	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
@@ -341,6 +349,15 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 		else
 		{
 			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+
+			/* someone else made it since the lstat: as if it had been
+			   there, and not this call's to remove */
+			if (!ok && (errno == EEXIST) && (lstat(dir, &st) == 0) &&
+				S_ISDIR(st.st_mode))
+			{
+				ok = 1;
+				kept = (size_t)(cur - dir);
+			}
 		}
 
 		if (!ok)

@@ -25,6 +25,7 @@
  */
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -220,6 +221,48 @@ TEST(fs_read_handles)
 /* ---- FS_CreatePathChecked (FIX257): a failure is an answer, never a
    quit, and leaves none of the directories the call made ---- */
 
+/* another process that gets in between the engine's look at a name and its
+   mkdir: the test binary's own mkdir, which the engine's objects link to,
+   makes something at race_path first, so the kernel's EEXIST is real */
+static char race_path[MAX_OSPATH];
+static int race_kind; /* 'd', 'l' (a link to race_target) or 'f' */
+static char race_target[MAX_OSPATH];
+static int race_hits;
+
+int
+mkdir(const char *path, mode_t mode)
+{
+	if (race_path[0] && !strcmp(path, race_path))
+	{
+		int fd;
+
+		race_hits++;
+
+		switch (race_kind)
+		{
+			case 'd':
+				(void)mkdirat(AT_FDCWD, path, mode);
+				break;
+
+			case 'l':
+				(void)symlink(race_target, path);
+				break;
+
+			default:
+				fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+
+				if (fd >= 0)
+				{
+					close(fd);
+				}
+
+				break;
+		}
+	}
+
+	return mkdirat(AT_FDCWD, path, mode);
+}
+
 /* base/rel, base a directory under the scratch directory */
 static qboolean
 checked_make(const char *base, const char *rel, size_t *there)
@@ -370,11 +413,66 @@ TEST(fs_checked_path_unwritable_fails)
 	T_EQ_INT(chmod(dir, 0755), 0);
 }
 
+/* a component appears between the lstat and the mkdir */
+static qboolean
+checked_raced(int kind, const char *at, const char *rel, size_t *there)
+{
+	qboolean made;
+
+	snprintf(race_path, sizeof(race_path), "%s/chkrace/%s", t_tmpdir(), at);
+	race_kind = kind;
+	race_hits = 0;
+	made = checked_make("chkrace", rel, there);
+	race_path[0] = '\0';
+	T_EQ_INT(race_hits, 1);
+
+	return made;
+}
+
+TEST(fs_checked_path_raced_dir_is_there)
+{
+	char rel[400], longname[301];
+	size_t there = 0;
+
+	t_write_file("chkrace/.keep", "", 0);
+
+	/* someone else's directory: success, and only what is below it is
+	   this call's to remove */
+	T_EQ_INT(checked_raced('d', "d/a", "d/a/b/file", &there), true);
+	T_EQ_INT(checked_kind("chkrace", "d/a/b"), 'd');
+	T_EQ_INT((int)there, (int)(strlen(t_tmpdir()) + strlen("/chkrace/d/a")));
+	checked_undo("chkrace", "d/a/b/file", there);
+	T_EQ_INT(checked_kind("chkrace", "d/a/b"), '-');
+	T_EQ_INT(checked_kind("chkrace", "d/a"), 'd');
+
+	/* it stays when a later component fails too */
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1] = '\0';
+	snprintf(rel, sizeof(rel), "e/a/b/%s/file", longname);
+	T_EQ_INT(checked_raced('d', "e/a", rel, NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "e/a/b"), '-');
+	T_EQ_INT(checked_kind("chkrace", "e/a"), 'd');
+}
+
+TEST(fs_checked_path_raced_other_fails)
+{
+	t_write_file("chkrace/.keep", "", 0);
+	snprintf(race_target, sizeof(race_target), "%s/chkrace_out", t_tmpdir());
+	t_write_file("chkrace_out/.keep", "", 0);
+
+	/* a link to a directory is not a directory itself */
+	T_EQ_INT(checked_raced('l', "l/a", "l/a/b/file", NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "l/a"), 'l');
+	T_EQ_INT(checked_kind("chkrace_out", "b"), '-');
+	T_EQ_INT(checked_raced('f', "f/a", "f/a/file", NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "f/a"), 'f');
+}
+
 TEST(fs_checked_path_bad_names)
 {
 	static const char *const bad[] = {
 		"a/../b/file", "../file", "..", ".hid/file", "a//b/file", "/a/file",
-		"a/./b/file", "",
+		"a/./b/file", "", "a/", "a/.", ".",
 	};
 	const char *path;
 	size_t i;

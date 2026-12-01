@@ -581,8 +581,8 @@ CL_MD5ImportOne(int fd, const char *name, long long pos, long long len,
 
 	if (entry == UPSCALE_ENTRY_OTHER)
 	{
+		/* nothing to undo: its directory holds it, so is not empty */
 		Com_DPrintf("import_md5: %s: %s\n", path, UPSCALE_SAY_NOT_FILE);
-		FS_RemoveCreatedPath(path, there);
 		return MD5IMPORT_REFUSED;
 	}
 
