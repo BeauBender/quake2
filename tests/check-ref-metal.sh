@@ -2419,7 +2419,7 @@ else:
 PYEOF
 dup_known() { # "<file>:<function> = <file>:<function> | <why it is allowed>", files under the metal dir
 	cat <<'EOF'
-common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits | the C side (#ifndef __METAL_VERSION__) of a float's bit pattern, a union; each header's host test includes it alone and Metal uses as_type, so no shader holds either
+common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits | a float's bit pattern through a union, in each header's branch for C only; a shader takes the as_type macro of the other branch, so no shader holds either copy
 rm_gbuf.metal:rm_gb_lm_sample = rm_shaders.metal:rm_lm_sample_cubic | the G-buffer pass's lightmap texel, the stock fragment's by design (its comment names it); separate units, a common/ header would change what the compiler inlines (TASK262), so it moves with a pin run
 rm_gbuf.metal:rm_gb_rgba = rm_rtshadow.metal:rm_rts_rgba | a float4 to mtl_rgba_t field copy, the adapter each unit defines for the shared C math headers; four assignments, no rule
 rm_gbuf.metal:rm_gb_rgba = rm_rtwater.metal:rm_rtw_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
