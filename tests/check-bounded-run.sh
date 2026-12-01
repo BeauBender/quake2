@@ -103,6 +103,15 @@
 # ends the search for a source in that file (fails closed), and a source
 # line inside a multi-line quoted string is not told from code.
 #
+# CHECK_BOUNDED_RUN_MUTANTS=0 (TASK257) runs the guard, the probes and the
+# supervisor cases and leaves out the mutants' runs (the guard's, the
+# supervisor cases' and the Python helper's): each mutant is still made in
+# its copy, and one that no longer applies still fails. Unset, or any other
+# value, every mutant runs. Only the gate's selection sets it
+# (scripts/test.sh and scripts/ci-checks.sh, from the "mutants" lines of
+# tests/ci-map.txt), when no file the mutants edit changed; a push to main
+# and the nightly run never set it.
+#
 # Usage: tests/check-bounded-run.sh            the three parts, on this tree
 #        tests/check-bounded-run.sh guard <root>   the guard alone on <root>
 #        tests/check-bounded-run.sh probe <root>   the probe alone on <root>,
@@ -115,6 +124,9 @@ LC_ALL=C
 export LC_ALL
 me=check-bounded-run
 here=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
+mskip=
+if [ "${CHECK_BOUNDED_RUN_MUTANTS:-}" = 0 ]; then mskip=1; fi
+nskip=0
 
 # The marked lines ("# bounded-run: allowed: <reason>" at the end of the
 # line): one per entry, the file and the exact reason text after the
@@ -423,6 +435,12 @@ for old, new in zip(a[0::2], a[1::2]):
 open(p, "w").write(s)' "$_m_d/$_m_f" "$@" || { echo "$me: FAIL: mutant $_m_n does not apply"; fails="$fails $_m_n"; return; }
 		;;
 	esac
+	# the mutants left out: made, and not run
+	if [ -n "$mskip" ]; then
+		chmod -R u+rwx "$_m_d" 2> /dev/null
+		nskip=$((nskip + 1))
+		return
+	fi
 	_m_o=$(guard "$_m_d" 2>&1) && { echo "$me: FAIL: mutant $_m_n was not refused"; fails="$fails $_m_n"; }
 	chmod -R u+rwx "$_m_d" 2> /dev/null
 	_m_hit=$(printf '%s\n' "$_m_o" | grep -F -e "$_m_f:" | grep -F -e "$_m_x" | head -n 1)
@@ -921,6 +939,10 @@ s = open(sys.argv[1]).read()
 if s.count(sys.argv[3]) != 1: sys.exit("the mutant does not apply: %d" % s.count(sys.argv[3]))
 open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' "$here/scripts/lib/bounded.py" "$_pm_d/scripts/lib/bounded.py" "$3" "$4" ||
 		{ echo "$me: FAIL: pymutant $1 does not apply"; fails="$fails $1"; return; }
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+		return
+	fi
 	_pm_o=$(pyprobe "$_pm_d" "$_pm_cases")
 	_pm_j=$(pyjudge "$_pm_o")
 	if [ -n "$_pm_only" ] && [ "$(printf '%s\n' "$_pm_j" | grep -c .)" != 1 ]; then
@@ -1438,15 +1460,24 @@ printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child g
 
 # sv_stage <dir> <file> <old> <new>: a copy of scripts/ in <dir>, <old>
 # replaced by <new> once in <file> (a path under scripts/); false when the
-# edit does not apply
+# edit does not apply. With the mutants left out it is false too once the
+# edit applies, with sv_skip set (empty otherwise), so the caller's
+# "elif [ -z "$sv_skip" ]" reports only an edit that does not apply.
+sv_skip=
 sv_stage() {
+	sv_skip=
 	rm -rf "$1"
 	mkdir -p "$1" && cp -R "$here/scripts" "$1/scripts" || return 1
 	python3 -I -c 'import sys
 p, old, new = sys.argv[1:4]
 s = open(p).read()
 if s.count(old) != 1: sys.exit("the edit does not apply: %d" % s.count(old))
-open(p, "w").write(s.replace(old, new))' "$1/$2" "$3" "$4"
+open(p, "w").write(s.replace(old, new))' "$1/$2" "$3" "$4" || return 1
+	if [ -n "$mskip" ]; then
+		sv_skip=1
+		nskip=$((nskip + 1))
+		return 1
+	fi
 }
 
 # #741's cleanup, as a committed mutant (review round 1, spec I3): the
@@ -1465,7 +1496,7 @@ if sv_stage "$W/stage-ev-kept" scripts/bench/core/common.sh '	if [ -n "$BENCH_BO
 		fails="$fails events-kept"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant events-kept does not apply"
 	fails="$fails events-kept"
 fi
@@ -1659,7 +1690,7 @@ else
 				fails="$fails $_lmn"
 				;;
 			esac
-		else
+		elif [ -z "$sv_skip" ]; then
 			echo "$me: FAIL: mutant $_lmn does not apply"
 			fails="$fails $_lmn"
 		fi
@@ -1703,7 +1734,7 @@ else
 				fails="$fails $_lmn"
 				;;
 			esac
-		else
+		elif [ -z "$sv_skip" ]; then
 			echo "$me: FAIL: mutant $_lmn does not apply"
 			fails="$fails $_lmn"
 		fi
@@ -1795,7 +1826,7 @@ for _lm in \
 			fails="$fails $_lmn"
 			;;
 		esac
-	else
+	elif [ -z "$sv_skip" ]; then
 		echo "$me: FAIL: mutant $_lmn does not apply"
 		fails="$fails $_lmn"
 	fi
@@ -1866,7 +1897,7 @@ if sv_stage "$W/stage-reuse" scripts/bench/core/lock.sh '			if bench_lock_untold
 		fails="$fails group-reuse-unchecked"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant group-reuse-unchecked does not apply"
 	fails="$fails group-reuse-unchecked"
 fi
@@ -1898,7 +1929,7 @@ if sv_stage "$W/stage-noterm" scripts/lib/supervise.sh '	[ -z "$SV_PID" ] || kil
 		fails="$fails sv-no-term-endgroup"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant sv-no-term does not apply"
 	fails="$fails sv-no-term"
 fi
@@ -2054,7 +2085,7 @@ for _lm in \
 			fails="$fails $_lmn"
 			;;
 		esac
-	else
+	elif [ -z "$sv_skip" ]; then
 		echo "$me: FAIL: mutant $_lmn does not apply"
 		fails="$fails $_lmn"
 	fi
@@ -2249,7 +2280,7 @@ if sv_stage "$W/stage-group-unread" scripts/bench/core/lock.sh '	bench_lock_grou
 		fails="$fails group-unread"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant group-unread does not apply"
 	fails="$fails group-unread"
 fi
@@ -2265,7 +2296,7 @@ if sv_stage "$W/stage-lost-unread" scripts/bench/core/common.sh '		_bb_w=126 _bb
 		fails="$fails lost-unread"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant lost-unread does not apply"
 	fails="$fails lost-unread"
 fi
@@ -2354,7 +2385,7 @@ if sv_stage "$W/stage-own" scripts/bench/core/common.sh '	124) bench_bounded_sai
 		echo "$me: FAIL: mutant status-only (the status alone decides) passed the own case for:$_omiss"
 		fails="$fails status-only"
 	fi
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant status-only does not apply"
 	fails="$fails status-only"
 fi
@@ -2432,7 +2463,7 @@ if sv_stage "$W/stage-nap" scripts/bench/core/common.sh '	wait "$!" || _bn_st=$?
 		fails="$fails nap-quiet-wait"
 		;;
 	esac
-else
+elif [ -z "$sv_skip" ]; then
 	echo "$me: FAIL: mutant nap-quiet-wait does not apply"
 	fails="$fails nap-quiet-wait"
 fi
@@ -2468,5 +2499,9 @@ pymutant run-unbounded py-timeout '            out = c.popen.communicate(timeout
 if [ -n "$fails" ]; then
 	echo "$me: failed:$fails"
 	exit 1
+fi
+if [ -n "$mskip" ]; then
+	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
+	exit 0
 fi
 echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)"

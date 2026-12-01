@@ -54,6 +54,15 @@
 # NAME=1 prefix of the run in the workflow, a : "${X:=1}" and an
 # unclassifiable token in scripts/test.sh, and a new $NAME guard in a check.
 #
+# CHECK_REQUIRE_GUARDS_MUTANTS=0 (TASK257) leaves out the runs of the
+# mutants above, the cases' runs against each mutated check: each mutant is
+# still written, and one that no longer applies still fails. The
+# accounting's mutants run whatever it is. Unset, or any other value, every
+# mutant runs. Only the gate's selection sets it (scripts/test.sh and
+# scripts/ci-checks.sh, from the "mutants" lines of tests/ci-map.txt), when
+# no file the mutants read changed; a push to main and the nightly run never
+# set it.
+#
 # Every run is bounded by perl's alarm (REQUIRE_GUARDS_WALL seconds, 600 by
 # default); a run that outlives it fails the check by name. The alarm kills
 # the check, not its process group: every run takes the check's skip path,
@@ -83,6 +92,8 @@ trap 'exit 1' HUP INT TERM
 fail=0
 bad() { echo "$me: $*"; fail=1; }
 t0=$(date +%s)
+mskip=
+if [ "${CHECK_REQUIRE_GUARDS_MUTANTS:-}" = 0 ]; then mskip=1; fi
 
 # ---- The cases. ---------------------------------------------------------
 # <variable>|<check>|<force>|<guard lines it proves, 1>|<test, or none>
@@ -308,6 +319,9 @@ run() {
 		if [ "$_var" != - ]; then
 			export "$_var=1"
 		fi
+		# check-ref-metal.sh decides its guard before its pins and stops there in this
+		# mode (FIX241): its full run outlived the wall bound on a loaded host
+		case $_chk in check-ref-metal.sh*) export CHECK_REF_METAL_GUARD_PROBE=1 ;; esac
 		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_tree/tests/$_chk" "$@"
 	) > "$_log" 2>&1 < /dev/null || _rs=$?
 	rm -rf "${tmp:?}/t.$n"
@@ -381,11 +395,17 @@ mutated() {
 	fi
 }
 nmut=0
+nskip=0
 # refused <name> <dir> <check> <force> <variable> [<test>]: the case accepts
 # the unmutated copy in the mutant's tree (the control) and refuses the
-# mutant.
+# mutant. With the mutants left out it counts the mutant, written, and runs
+# nothing.
 refused() {
 	_mn=$1 _md=$2 _mc=$3 _mf=$4 _mv=$5 _mt=${6:-}
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	nmut=$((nmut + 1))
 	# shellcheck disable=SC2086 # the test name, or none
 	_cs=0; run "$_md.control" "$_md" "$_mc.orig" "$_mf" "$_mv" $_mt || _cs=$?
@@ -430,9 +450,12 @@ tree "$_d" check-bench.sh
 sed '/t_probe_first: CHECK_BENCH_REQUIRE=1 and/s/|| { bad "[^"]*"; return 1; }$/|| echo "t_probe_first (prints only)"/' "$_d/tests/check-bench.sh.orig" > "$_d/tests/check-bench.sh"
 if mutated "$_d" check-bench.sh; then
 	refused "probe-first" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_probe_first
-	_st=0; run "$_d.both" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_freq t_probe_first || _st=$?
-	if [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
-		bad "mutant probe-first: run with t_freq too, it does not fail on t_freq's guard (status $_st); the old case's blind spot is not shown"
+	_st=0
+	if [ -z "$mskip" ]; then
+		run "$_d.both" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_freq t_probe_first || _st=$?
+		if [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
+			bad "mutant probe-first: run with t_freq too, it does not fail on t_freq's guard (status $_st); the old case's blind spot is not shown"
+		fi
 	fi
 else
 	bad "mutant probe-first does not apply to check-bench.sh"
@@ -543,4 +566,8 @@ if [ "$fail" -ne 0 ]; then
 fi
 nvar=$(wc -l < "${tmp:?}/vars" | tr -d ' ')
 nun=$(wc -l < "${tmp:?}/unforced" | tr -d ' ')
+if [ -n "$mskip" ]; then
+	echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused; $nskip mutants written and not run: CHECK_REQUIRE_GUARDS_MUTANTS=0, no file they read changed; $((t1 - t0))s)"
+	exit 0
+fi
 echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused, $((t1 - t0))s)"
