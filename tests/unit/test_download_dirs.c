@@ -315,6 +315,16 @@ dld_request(void)
 	return req;
 }
 
+static void
+dld_allow(void)
+{
+	Cvar_Set("allow_download", "1");
+	Cvar_Set("allow_download_maps", "1");
+	Cvar_Set("allow_download_models", "1");
+	Cvar_Set("allow_download_players", "1");
+	Cvar_Set("allow_download_sounds", "1");
+}
+
 /* a level with one model, six skies in two formats and two textures,
    each of them below a file where its directory goes */
 static void
@@ -327,11 +337,7 @@ dld_level(const char *dir)
 	dld_file("models");
 	dld_file("env");
 	dld_file("textures");
-	Cvar_Set("allow_download", "1");
-	Cvar_Set("allow_download_maps", "1");
-	Cvar_Set("allow_download_models", "1");
-	Cvar_Set("allow_download_players", "1");
-	Cvar_Set("allow_download_sounds", "1");
+	dld_allow();
 	cls.state = ca_connected;
 	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix262/a.md2");
 	strcpy(cl.configstrings[CS_SKY], "fix262/");
@@ -652,6 +658,9 @@ dle_level(const char *name, int count, int missing)
 	unlink(va("%s/env", FS_Gamedir()));
 	unlink(va("%s/textures", FS_Gamedir()));
 	FS_BuildGameSpecificSearchPath(dir);
+
+	/* that ran a config another test may have written */
+	dld_allow();
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), path);
 	dld_run("sound/fix263/a.wav");
 	T_CHECK(FS_FileExists("sound/fix263/a.wav"));
