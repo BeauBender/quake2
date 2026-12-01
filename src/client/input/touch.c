@@ -711,3 +711,21 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 
 	return -1;
 }
+
+int
+Touch_KeysInUse(int now, int finger_down, int key_down, int hardware, int in_game, int open)
+{
+	return 0;
+}
+
+int
+Touch_OverlayHidden(int touch_is_controller, int keys_in_use)
+{
+	return !touch_is_controller;
+}
+
+touch_tap_result_t
+Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware, int down, int bound, uint64_t ms)
+{
+	return TOUCH_TAP_PASS;
+}

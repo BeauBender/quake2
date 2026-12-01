@@ -1023,6 +1023,141 @@ TEST(touch_a_physical_gamepad_in_use_empties_the_list_in_both_modes)
 	}
 }
 
+/* TASK278: the keyboard hides the overlay as a controller does, and a finger brings it back. */
+TEST(touch_keyboard_a_hardware_key_in_the_game_hides_the_overlay_and_a_finger_shows_it)
+{
+	touch_draw_t d[TOUCH_MAX_DRAW];
+	int bits, keys = 0;
+
+	t_setup(screens[1], 1.0f, 0);
+	T_CHECK(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW) > 0);
+
+	keys = Touch_KeysInUse(keys, 0, 1, 1, 1, 1);
+	T_EQ_INT(keys, 1);
+	T_EQ_INT(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW), 0);
+
+	/* the release keeps it hidden, also in a menu */
+	keys = Touch_KeysInUse(keys, 0, 0, 1, 1, 1);
+	T_EQ_INT(keys, 1);
+	T_EQ_INT(Touch_KeysInUse(keys, 0, 1, 1, 0, 1), 1);
+
+	keys = Touch_KeysInUse(keys, 1, 0, 0, 1, 1);
+	T_EQ_INT(keys, 0);
+	T_CHECK(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW) > 0);
+
+	/* every one of the four (a press, hardware, in the game, the gate open) is needed */
+	for (bits = 0; bits < 16; bits++)
+	{
+		T_EQ_INT(Touch_KeysInUse(0, 0, bits & 1, bits & 2, bits & 4, bits & 8), bits == 15);
+	}
+
+	/* a finger wins over a key */
+	T_EQ_INT(Touch_KeysInUse(1, 1, 1, 1, 1, 1), 0);
+
+	/* a physical gamepad hides it whatever the keyboard does */
+	T_EQ_INT(Touch_OverlayHidden(0, 0), 1);
+	T_EQ_INT(Touch_OverlayHidden(0, 1), 1);
+	T_EQ_INT(Touch_OverlayHidden(1, 1), 1);
+	T_EQ_INT(Touch_OverlayHidden(1, 0), 0);
+}
+
+static touch_tap_t tap;
+
+/* Command down or up, unbound, from a keyboard, on iOS */
+static int
+t_command(int down, uint64_t ms)
+{
+	return Touch_CommandTap(&tap, 1, 1, 1, down, 0, ms);
+}
+
+/* any other key */
+static int
+t_other(int down, uint64_t ms)
+{
+	return Touch_CommandTap(&tap, 1, 0, 1, down, 0, ms);
+}
+
+TEST(touch_keyboard_a_command_tap_alone_is_escape)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 1000 + TOUCH_TAP_MS), TOUCH_TAP_ESCAPE);
+
+	/* each tap is one, and a release without its press is none */
+	T_EQ_INT(t_command(0, 1510), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(1, 2000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 2000), TOUCH_TAP_ESCAPE);
+
+	/* a key held before it (Shift for the console, W) and its release are no chord */
+	T_EQ_INT(t_other(1, 3000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(1, 3010), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_other(0, 3020), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 3030), TOUCH_TAP_ESCAPE);
+}
+
+TEST(touch_keyboard_a_command_chord_or_a_long_press_is_not_escape)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 1001 + TOUCH_TAP_MS), TOUCH_TAP_TAKE);
+
+	T_EQ_INT(t_command(1, 2000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_other(1, 2010), TOUCH_TAP_PASS);
+	T_EQ_INT(t_other(0, 2020), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 2030), TOUCH_TAP_TAKE);
+
+	/* the second Command key while the first is down, or a repeat */
+	T_EQ_INT(t_command(1, 3000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(1, 3010), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 3020), TOUCH_TAP_TAKE);
+
+	/* an event time before the press */
+	T_EQ_INT(t_command(1, 4000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 3999), TOUCH_TAP_TAKE);
+}
+
+TEST(touch_keyboard_a_command_press_that_ends_with_the_focus_is_not_escape)
+{
+	/* Cmd+H and Cmd+Tab: SDL_ResetKeyboard's release names no keyboard */
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(t_command(1, 1000), TOUCH_TAP_TAKE);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 0, 0, 1010), TOUCH_TAP_TAKE);
+
+	/* the real release that comes later is none either */
+	T_EQ_INT(t_command(0, 1020), TOUCH_TAP_PASS);
+
+	/* a press without the focus, or from no keyboard, is left alone */
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 1, 0, 2000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 0, 0, 2010), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 0, 1, 0, 3000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 3010), TOUCH_TAP_PASS);
+
+	/* the next tap is whole again */
+	T_EQ_INT(t_command(1, 4000), TOUCH_TAP_TAKE);
+	T_EQ_INT(t_command(0, 4010), TOUCH_TAP_ESCAPE);
+}
+
+TEST(touch_keyboard_a_bound_command_key_is_never_taken_and_other_systems_have_no_tap)
+{
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 1, 1, 1000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 0, 1, 1010), TOUCH_TAP_PASS);
+
+	/* unbound while it is down: the release goes where the press went */
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 1, 1, 2000), TOUCH_TAP_PASS);
+	T_EQ_INT(t_command(0, 2010), TOUCH_TAP_PASS);
+
+	/* bound while it is down: no Esc, and the release is taken as the press was */
+	T_EQ_INT(t_command(1, 3000), TOUCH_TAP_TAKE);
+	T_EQ_INT(Touch_CommandTap(&tap, 1, 1, 1, 0, 1, 3010), TOUCH_TAP_TAKE);
+
+	/* macOS and the rest */
+	memset(&tap, 0, sizeof(tap));
+	T_EQ_INT(Touch_CommandTap(&tap, 0, 1, 1, 1, 0, 4000), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, 0, 1, 1, 0, 0, 4010), TOUCH_TAP_PASS);
+	T_EQ_INT(Touch_CommandTap(&tap, Touch_Supported(), 1, 1, 1, 0, 5000), TOUCH_TAP_PASS);
+}
+
 TEST(touch_without_a_layout_nothing_is_drawn)
 {
 	touch_draw_t d[TOUCH_MAX_DRAW];
