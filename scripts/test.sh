@@ -39,20 +39,9 @@ unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 unset GLOBIGNORE
 # CHECK_<NAME>_MUTANTS=0 from the environment would leave a check's mutants
 # out; only the selection of the harness checks below sets it (TASK257).
-# The names come from the shell's own set, no command found on PATH; a
-# line that is not one whole name of that shape is skipped. POSIX: dash
-# refuses bash's ${!CHECK_@} (review round 1, N3)
-while IFS= read -r gate_v; do
-	gate_v=${gate_v%%=*}
-	case $gate_v in
-		CHECK_*_MUTANTS) ;;
-		*) continue ;;
-	esac
-	case $gate_v in *[!A-Z0-9_]*) continue ;; esac
-	unset "$gate_v"
-done << gate_vars
-$(set)
-gate_vars
+# One function scrubs them, shared with scripts/ci-checks.sh (TASK275)
+. "$(dirname "$0")/lib/mutants-switch.sh" || exit 2
+mutants_scrub
 
 cd "$(dirname "$0")/.."
 
@@ -344,8 +333,7 @@ gate_mrun=
 if [ -z "$gate_why" ]; then
 	for gate_t in $gate_mut; do
 		case " $gate_skip " in *" $gate_t "*) continue ;; esac
-		gate_v=$(printf '%s' "${gate_t%.sh}" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS
-		case $gate_v in *[!A-Z0-9_]*) continue ;; esac
+		gate_v=$(mutants_var "$gate_t") || continue
 		export "$gate_v=0"
 		gate_mrun="$gate_mrun${gate_mrun:+ }$gate_t"
 	done

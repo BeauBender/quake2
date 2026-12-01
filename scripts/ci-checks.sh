@@ -46,21 +46,10 @@ me=ci-checks
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty
 # build in a check into success
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
-# only the selection below leaves a check's mutants out. The names come
-# from the shell's own set, no command found on PATH; a line that is not
-# one whole name of that shape is skipped. POSIX: dash refuses bash's
-# ${!CHECK_@} (TASK257 review round 1, N3)
-while IFS= read -r v; do
-	v=${v%%=*}
-	case $v in
-		CHECK_*_MUTANTS) ;;
-		*) continue ;;
-	esac
-	case $v in *[!A-Z0-9_]*) continue ;; esac
-	unset "$v"
-done << vars
-$(set)
-vars
+# only the selection below leaves a check's mutants out; one function scrubs
+# them, shared with scripts/test.sh (TASK275)
+. "$(dirname "$0")/lib/mutants-switch.sh" || exit 2
+mutants_scrub
 
 list=
 select=
@@ -165,8 +154,7 @@ if [ -n "$group" ]; then
 	rm -rf "${tmp:?}"
 	for n in $muts; do
 		case " $* " in *" tests/$n "*) ;; *) continue ;; esac
-		v=$(printf '%s' "${n%.sh}" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS
-		case $v in *[!A-Z0-9_]*) continue ;; esac
+		v=$(mutants_var "$n") || continue
 		export "$v=0"
 		mvars="$mvars${mvars:+ }$v=0"
 	done
