@@ -485,8 +485,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   pixels wide. Set *r_mode* to `-1` to use the custom resolution.
 
 * **iOS, iPadOS and the screen's own size**: On iPhone and iPad the
-  window is always the whole screen, in landscape (either way up), at
-  the screen's own pixels, and everything the game draws lies inside
+  window is always the whole screen, in portrait or landscape (either
+  way up) as the device is held, at the screen's own pixels, and everything the game draws lies inside
   the safe area, clear of the rounded corners, the sensor housing and
   the home indicator. So `r_mode` (always `-2` there), `vid_fullscreen`
   (always `2`), `vid_displayindex` (one screen), `vid_highdpiaware`
@@ -494,8 +494,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the display) have no effect: the engine sets the first two itself
   when it starts the video, and the video menu shows the mode,
   fullscreen, display, vertical sync and renderer items greyed with
-  their reasons. A change of the safe area, as in a turn between the
-  two landscape positions, restarts the video.
+  their reasons. A change of the window's size or of the safe area, as
+  in a turn between portrait and landscape or between the two landscape
+  positions, is followed live, with no restart of the video when the
+  renderer gives its new drawable (`ref_metal` does).
 
 * **r_farsee**: Normally Quake II renders only up to 4096 units. If set
   to `1` the limit is increased to 8192 units. This helps with some
@@ -2329,7 +2331,9 @@ controller. `in_initjoy 0` also turns them off. When a physical gamepad
 is connected it is used instead, the touch controls are idle until it
 is disconnected.
 
-The layout is made inside the screen's safe area, in landscape. The left
+The layout is made inside the screen's safe area. It is designed for
+landscape: in portrait the controls are laid out by the same rules in the
+narrower window, with no layout of their own for it. The left
 half is the move stick and the right half the look stick, both floating:
 the origin is where the finger lands. Buttons are in the lower right
 (fire, jump, use item, crouch, next weapon) and at the top (menu, console).

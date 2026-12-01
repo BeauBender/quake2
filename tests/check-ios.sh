@@ -50,6 +50,10 @@
 #   (p) scripts/ios-device.sh --selftest: the signing seam's refusals and
 #       its codesign and devicectl calls against a fake security, codesign
 #       and xcrun (no keychain, no device, no real codesign).
+#   (r) FIX207: the built glimp_sdl3.o, the simulator's and the device's,
+#       holds the name SDL_ORIENTATIONS and the hint's whole value,
+#       "LandscapeLeft LandscapeRight Portrait" (assert_hint; its mutants
+#       are compiled with the build's own command).
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
 # signature; METAL_SHADERS from the environment, default yes) and:
@@ -499,18 +503,6 @@ refused "Info.plist offering one landscape only" "not landscape left, landscape 
 cp "${m:?}/good.app/Info.plist" "${m:?}/noori.plist"
 plutil -remove UISupportedInterfaceOrientations "${m:?}/noori.plist"
 refused "Info.plist with no orientations" "not landscape left, landscape right and portrait" assert_plist "${m:?}/noori.plist"
-# FIX207: SDL's view controller allows only the window's own aspect unless the
-# SDL_ORIENTATIONS hint names the rest, so the source must set it with portrait
-assert_hint() # <glimp_sdl3.c>
-{
-	grep -E 'SDL_SetHint\(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait"\)' "$1" >/dev/null \
-		|| { echo "$1: the SDL_HINT_ORIENTATIONS hint is not exactly LandscapeLeft LandscapeRight Portrait"; return 1; }
-}
-sed -e 's/LandscapeRight Portrait"/LandscapeRight"/' src/client/vid/glimp_sdl3.c > "${m:?}/glimp-landscape.c"
-refused "orientation hint without Portrait" "is not exactly LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/glimp-landscape.c"
-sed -e 's/LandscapeRight Portrait"/LandscapeRight Portrait PortraitUpsideDown"/' src/client/vid/glimp_sdl3.c > "${m:?}/glimp-upsidedown.c"
-refused "orientation hint with PortraitUpsideDown" "is not exactly LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/glimp-upsidedown.c"
-accepted "orientation hint of the source" assert_hint src/client/vid/glimp_sdl3.c
 accepted "Info.plist filled in" assert_plist "${m:?}/good.app/Info.plist"
 # (e)
 printf '%s\n' "cc -c -O2 -target $target -isysroot $sdk src/x.c -o build/x.o" > "${m:?}/ioscmds.txt"
@@ -672,6 +664,42 @@ if ! mk -n -B VERBOSE=1 ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no $ex
 fi
 grep -E -o ' -o [^ ]+\.o( |$)' "${tmp:?}/objects.n" | awk '{ print $2 }' | sort -u > "${tmp:?}/expected"
 
+# assert_hint <glimp_sdl3.o>: the object's string literals hold the hint's name and its whole value (FIX207)
+assert_hint()
+{
+	if ! xcrun otool -X -v -s __TEXT __cstring "$1" > "${tmp:?}/cstr" 2>&1; then
+		echo "$1: otool cannot read its string literals"
+		return 1
+	fi
+	if ! grep -F -x -e SDL_ORIENTATIONS "${tmp:?}/cstr" >/dev/null; then
+		echo "$1 does not name SDL_ORIENTATIONS: the orientation hint is not set"
+	elif grep -F -x -e "LandscapeLeft LandscapeRight Portrait" "${tmp:?}/cstr" >/dev/null; then
+		return 0
+	elif grep -F -e PortraitUpsideDown "${tmp:?}/cstr" >/dev/null; then
+		echo "$1: the orientation hint names PortraitUpsideDown"
+	elif grep -F -x -e "LandscapeLeft LandscapeRight" "${tmp:?}/cstr" >/dev/null; then
+		echo "$1: the orientation hint does not name Portrait"
+	else
+		echo "$1: the orientation hint is not exactly LandscapeLeft LandscapeRight Portrait"
+	fi
+	return 1
+}
+# hint_mutant <name> <sed program>: glimp_sdl3.c edited, compiled with the build's own command into $m/<name>.o
+hint_mutant()
+{
+	sed -e "$2" "${tree:?}/src/client/vid/glimp_sdl3.c" > "${tree:?}/src/client/vid/hint_mutant.c"
+	if cmp -s "${tree:?}/src/client/vid/glimp_sdl3.c" "${tree:?}/src/client/vid/hint_mutant.c"; then
+		bad "the hint mutant $1 changes nothing in glimp_sdl3.c"
+	fi
+	hcmd=$(grep -E ' -o [^ ]+/glimp_sdl3\.o( |$)' "${tmp:?}/objects.n" | head -n 1 \
+		| sed -e "s| -o [^ ]*/glimp_sdl3\.o| -o ${m:?}/$1.o|" -e 's|src/client/vid/glimp_sdl3\.c|src/client/vid/hint_mutant.c|')
+	rm -f "${m:?}/$1.o"
+	if ! (cd "${tree:?}" && sh -c "$hcmd") > "${tmp:?}/cc.out" 2>&1 || [ ! -s "${m:?}/$1.o" ]; then
+		bad "the hint mutant $1 does not compile: $(head -n 1 "${tmp:?}/cc.out")"
+	fi
+	rm -f "${tree:?}/src/client/vid/hint_mutant.c"
+}
+
 start=$(date +%s)
 goal=ios_objects
 [ "$full" = 1 ] && goal=ios
@@ -719,6 +747,16 @@ out=$(assert_sdl_main "$root/obj-metal/client/src/backends/unix/main.o") || bad 
 # (l): the simulator's object; the device's under (o)
 out=$(assert_floor "$root/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" sim) || bad "$out"
 
+# (r)
+glimp=obj-metal/client/src/client/vid/glimp_sdl3.o
+out=$(assert_hint "$root/$glimp") || bad "$out"
+hint_mutant hint-landscape 's/LandscapeRight Portrait"/LandscapeRight"/'
+refused "orientation hint without Portrait" "the orientation hint does not name Portrait" assert_hint "${m:?}/hint-landscape.o"
+hint_mutant hint-upsidedown 's/LandscapeRight Portrait"/LandscapeRight Portrait PortraitUpsideDown"/'
+refused "orientation hint with PortraitUpsideDown" "the orientation hint names PortraitUpsideDown" assert_hint "${m:?}/hint-upsidedown.o"
+hint_mutant hint-commented 's,^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_ORIENTATIONS\),\1// \2,'
+refused "orientation hint commented out" "the orientation hint is not set" assert_hint "${m:?}/hint-commented.o"
+
 # (o): the same objects for a device (and under --full the bundle, (q))
 devroot=$tree/build/ios-iphoneos/release
 ndevobj=0
@@ -751,6 +789,7 @@ if [ -n "$dsdk" ]; then
 	out=$(assert_plist "$devroot/Info.plist" iPhoneOS) || bad "$out"
 	out=$(assert_same_compiles "${tmp:?}/devobjects.n" "${tmp:?}/devios.n") || bad "$out"
 	out=$(assert_floor "$devroot/obj-metal/ref_metal/src/client/refresh/metal/rm_main.o" device) || bad "$out"
+	out=$(assert_hint "$devroot/$glimp") || bad "$out"
 fi
 
 if [ "$full" = 1 ]; then
