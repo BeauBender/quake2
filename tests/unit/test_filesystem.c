@@ -468,6 +468,64 @@ TEST(fs_checked_path_raced_other_fails)
 	T_EQ_INT(checked_kind("chkrace", "f/a"), 'f');
 }
 
+/* the downloads' maker (FIX262) at the same race: someone else's link to
+   a directory counts as there, anything else does not */
+static qboolean
+download_raced(int kind, const char *at, const char *rel, size_t *there)
+{
+	char path[MAX_OSPATH];
+	qboolean made;
+
+	snprintf(race_path, sizeof(race_path), "%s/dlrace/%s", t_tmpdir(), at);
+	race_kind = kind;
+	race_hits = 0;
+	snprintf(path, sizeof(path), "%s/dlrace/%s", t_tmpdir(), rel);
+	made = FS_CreateDownloadPath(path,
+		strlen(t_tmpdir()) + strlen("/dlrace"), there);
+	race_path[0] = '\0';
+	T_EQ_INT(race_hits, 1);
+
+	return made;
+}
+
+TEST(fs_download_path_raced)
+{
+	size_t there = 0;
+
+	t_write_file("dlrace/.keep", "", 0);
+	snprintf(race_target, sizeof(race_target), "%s/dlrace_out", t_tmpdir());
+	t_write_file("dlrace_out/.keep", "", 0);
+
+	T_EQ_INT(download_raced('l', "l", "l/b/file", &there), true);
+	T_EQ_INT(checked_kind("dlrace_out", "b"), 'd');
+	T_EQ_INT((int)there, (int)(strlen(t_tmpdir()) + strlen("/dlrace/l")));
+	T_EQ_INT(download_raced('f', "f", "f/b/file", &there), false);
+	T_EQ_INT(checked_kind("dlrace", "f"), 'f');
+	snprintf(race_target, sizeof(race_target), "%s/dlrace_none", t_tmpdir());
+	T_EQ_INT(download_raced('l', "n", "n/b/file", &there), false);
+	T_EQ_INT(checked_kind(".", "dlrace_none"), '-');
+}
+
+/* a "." or an empty component: not counted as there, and no end of the
+   undo; a ".." is refused */
+TEST(fs_download_path_dot_components)
+{
+	size_t there = 0, baselen = strlen(t_tmpdir()) + strlen("/dldot");
+	char path[MAX_OSPATH];
+
+	t_write_file("dldot/.keep", "", 0);
+	snprintf(path, sizeof(path), "%s/dldot/a/./b//file", t_tmpdir());
+	T_EQ_INT(FS_CreateDownloadPath(path, baselen, &there), true);
+	T_EQ_INT((int)there, (int)baselen);
+	T_EQ_INT(checked_kind("dldot", "a/b"), 'd');
+	FS_RemoveCreatedPath(path, there);
+	T_EQ_INT(checked_kind("dldot", "a"), '-');
+
+	snprintf(path, sizeof(path), "%s/dldot/a/../b/file", t_tmpdir());
+	T_EQ_INT(FS_CreateDownloadPath(path, baselen, &there), false);
+	T_EQ_INT(checked_kind("dldot", "a"), '-');
+}
+
 TEST(fs_checked_path_bad_names)
 {
 	static const char *const bad[] = {
