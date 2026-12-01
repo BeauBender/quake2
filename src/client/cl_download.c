@@ -83,6 +83,11 @@ typedef struct
 static dlmade_t download_made[16];
 static unsigned download_next_made;
 
+/* The skin names of precache_model, checked to lie inside the file. Set
+   when it is loaded, they go with it. */
+static int precache_num_skins;
+static int precache_ofs_skins;
+
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
 #define PLAYER_MULT 5
@@ -238,12 +243,95 @@ CL_ForgetDownloads(void)
 }
 #endif
 
+static void
+CL_FreePrecacheModel(void)
+{
+	if (precache_model)
+	{
+		FS_FreeFile(precache_model);
+		precache_model = NULL;
+	}
+
+	precache_num_skins = 0;
+	precache_ofs_skins = 0;
+}
+
+/*
+ * A new precache. A model the last one kept, for the skins it had not
+ * asked for yet, is freed. The file of a download that is open is closed
+ * and stays as it is: when its name is asked for again, it is resumed.
+ */
+void
+CL_ResetPrecacheCheck(void)
+{
+	if (cls.download)
+	{
+		fclose(cls.download);
+		cls.download = NULL;
+	}
+
+	CL_FreePrecacheModel();
+	precache_model_skin = 0;
+	precache_check = CS_MODELS;
+}
+
+/*
+ * Loads the file into precache_model and reads where its skin names are.
+ * Returns false, and keeps no file, if it is not a model or if its names
+ * are not all inside it.
+ */
+static qboolean
+CL_LoadPrecacheModel(const char *name)
+{
+	dmdl_t header;
+	int len, num_skins, ofs_skins;
+
+	len = FS_LoadFile(name, (void **)&precache_model);
+
+	if (!precache_model)
+	{
+		return false;
+	}
+
+	if (len < (int)sizeof(header))
+	{
+		CL_FreePrecacheModel();
+		return false;
+	}
+
+	memcpy(&header, precache_model, sizeof(header));
+
+	/* not an alias model, or not one of this version */
+	if ((LittleLong(header.ident) != IDALIASHEADER) ||
+		(LittleLong(header.version) != ALIAS_VERSION))
+	{
+		CL_FreePrecacheModel();
+		return false;
+	}
+
+	num_skins = LittleLong(header.num_skins);
+	ofs_skins = LittleLong(header.ofs_skins);
+
+	/* the division cannot overflow, as the product could */
+	if ((num_skins < 0) || (ofs_skins < 0) || (ofs_skins > len) ||
+		(num_skins > (len - ofs_skins) / MAX_SKINNAME))
+	{
+		Com_Printf("%s: its skin names are outside of the file.\n", name);
+		CL_FreePrecacheModel();
+		return false;
+	}
+
+	precache_num_skins = num_skins;
+	precache_ofs_skins = ofs_skins;
+
+	return true;
+}
+
 void
 CL_RequestNextDownload(void)
 {
 	unsigned int map_checksum; /* for detecting cheater maps */
 	char fn[MAX_OSPATH];
-	dmdl_t *pheader;
 
 	if (cls.state != ca_connected)
 	{
@@ -284,6 +372,9 @@ CL_RequestNextDownload(void)
 				if ((cl.configstrings[precache_check][0] == '*') ||
 					(cl.configstrings[precache_check][0] == '#'))
 				{
+					/* the name can have changed under a kept model */
+					CL_FreePrecacheModel();
+					precache_model_skin = 0;
 					precache_check++;
 					continue;
 				}
@@ -300,59 +391,37 @@ CL_RequestNextDownload(void)
 				}
 
 				/* checking for skins in the model */
-				if (!precache_model)
+				if (!precache_model &&
+					!CL_LoadPrecacheModel(cl.configstrings[precache_check]))
 				{
-					FS_LoadFile(cl.configstrings[precache_check],
-							(void **)&precache_model);
+					precache_model_skin = 0;
+					precache_check++;
+					continue; /* couldn't load it */
+				}
 
-					if (!precache_model)
-					{
-						precache_model_skin = 0;
-						precache_check++;
-						continue; /* couldn't load it */
-					}
+				while (precache_model_skin - 1 < precache_num_skins)
+				{
+					/* a copy: the name is normalised in place */
+					char skin[MAX_SKINNAME];
 
-					if (LittleLong(*(unsigned *)precache_model) !=
-						IDALIASHEADER)
+					memcpy(skin, precache_model + precache_ofs_skins +
+							(precache_model_skin - 1) * MAX_SKINNAME,
+							sizeof(skin));
+					precache_model_skin++;
+
+					/* a name must end inside its entry */
+					if (!memchr(skin, '\0', sizeof(skin)))
 					{
-						/* not an alias model */
-						FS_FreeFile(precache_model);
-						precache_model = 0;
-						precache_model_skin = 0;
-						precache_check++;
 						continue;
 					}
 
-					pheader = (dmdl_t *)precache_model;
-
-					if (LittleLong(pheader->version) != ALIAS_VERSION)
+					if (!CL_CheckOrDownloadFile(skin))
 					{
-						precache_check++;
-						precache_model_skin = 0;
-						continue; /* couldn't load it */
-					}
-				}
-
-				pheader = (dmdl_t *)precache_model;
-
-				while (precache_model_skin - 1 < LittleLong(pheader->num_skins))
-				{
-					if (!CL_CheckOrDownloadFile((char *)precache_model +
-								LittleLong(pheader->ofs_skins) +
-								(precache_model_skin - 1) * MAX_SKINNAME))
-					{
-						precache_model_skin++;
 						return; /* started a download */
 					}
-
-					precache_model_skin++;
 				}
 
-				if (precache_model)
-				{
-					FS_FreeFile(precache_model);
-					precache_model = 0;
-				}
+				CL_FreePrecacheModel();
 
 				precache_model_skin = 0;
 
@@ -360,6 +429,8 @@ CL_RequestNextDownload(void)
 			}
 		}
 
+		CL_FreePrecacheModel();
+		precache_model_skin = 0;
 		precache_check = CS_SOUNDS;
 	}
 
