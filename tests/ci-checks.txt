@@ -18,6 +18,7 @@ check-codeql-changes.sh
 check-compat-names.sh
 check-cvar-docs-selftest.sh
 check-cvar-docs.sh
+check-doc-claims.sh
 check-doc-links.sh
 check-evidence.sh
 check-gate-parallel.sh
