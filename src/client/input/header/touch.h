@@ -206,6 +206,47 @@ int Touch_WantText(int console_or_message, int menu_open, int menu_field);
 #define TOUCH_TEXT_ASKS 3
 int Touch_TextInput(int want, int applied, int active, int *asks);
 
+/*
+ * A hardware keyboard on iOS (TASK278). A key counts as a hardware one
+ * when its event names a keyboard and the window has the focus: the
+ * on-screen keyboard's keys, and the releases SDL makes up when the focus
+ * or the keyboard goes, name none.
+ */
+
+/*
+ * Whether the keyboard is in use, so that the overlay is not drawn: set
+ * by a hardware key pressed in the game (in_game) with the input gate
+ * open, cleared by a finger that goes down. now is the value so far.
+ */
+int Touch_KeysInUse(int now, int finger_down, int key_down, int hardware, int in_game, int open);
+
+/* Whether the overlay is hidden: a physical gamepad, or the keyboard, is in use. */
+int Touch_OverlayHidden(int touch_is_controller, int keys_in_use);
+
+/* The Command key tapped alone stands in for Esc on a keyboard without one. */
+#define TOUCH_TAP_MS 500
+
+typedef struct
+{
+	int held;	/* a Command press was taken, its release is too */
+	int armed;	/* nothing so far says that press is not a tap */
+	uint64_t ms;	/* when it went down */
+} touch_tap_t;
+
+typedef enum
+{
+	TOUCH_TAP_PASS,	/* not ours: the key goes on as ever */
+	TOUCH_TAP_TAKE,	/* ours: the key goes no further */
+	TOUCH_TAP_ESCAPE	/* ours, and the tap is complete: press Esc */
+} touch_tap_result_t;
+
+/*
+ * A key event: command whether it is the Command key, bound whether the
+ * player has bound that key (then it is never taken), ms the event's time.
+ */
+touch_tap_result_t Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware,
+		int down, int bound, uint64_t ms);
+
 /* The default gamepad bindings of iOS: entry i, or 0 past the end. */
 int Touch_DefaultBind(int i, const char **key, const char **cmd);
 
