@@ -349,7 +349,7 @@ rm_rtw_ms(double v, char *out, size_t len)
 int
 rm_rtw_stats_format(const rm_rtw_stats_t *s, char *buf, size_t len)
 {
-	char ms[32], split[200], t[4][32], up[96] = "";
+	char ms[32], split[200], up[96] = "";
 	int n;
 
 	if (!len)
@@ -363,6 +363,8 @@ rm_rtw_stats_format(const rm_rtw_stats_t *s, char *buf, size_t len)
 	/* TASK158: the world-space path's two passes and their whole span (FIX98: no raster's figures, TASK162 removed that pass) */
 	if (s->ws)
 	{
+		char t[4][32];
+
 		rm_rtw_ms(s->compact_ms, t[0], sizeof(t[0]));
 		rm_rtw_ms(s->trace_ms, t[1], sizeof(t[1]));
 		rm_rtw_ms(s->span_ms, t[2], sizeof(t[2]));

@@ -134,7 +134,7 @@ int rm_rtg_stage_hist(int stage, int acc);
  * in the resolve; below it the AO's pass at the effect size feeds the
  * stock upsample, which writes the light texture before either reads it.
  */
-int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int *why);
+int rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int ao_show, int sun, int rts, int *why);
 
 /*
  * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage): it took
