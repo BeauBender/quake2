@@ -247,7 +247,7 @@ qboolean
 FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 {
 	(void)baselen;
-	*there = strlen(path);
+	if (there) { *there = strlen(path); }
 	FS_CreatePath(path);
 
 	return true;
