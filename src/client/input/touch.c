@@ -715,17 +715,69 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 int
 Touch_KeysInUse(int now, int finger_down, int key_down, int hardware, int in_game, int open)
 {
-	return 0;
+	if (finger_down)
+	{
+		return 0;
+	}
+
+	return now || (key_down && hardware && in_game && open);
 }
 
 int
 Touch_OverlayHidden(int touch_is_controller, int keys_in_use)
 {
-	return !touch_is_controller;
+	return !touch_is_controller || keys_in_use;
 }
 
 touch_tap_result_t
 Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware, int down, int bound, uint64_t ms)
 {
-	return TOUCH_TAP_PASS;
+	if (!supported)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	if (!command)
+	{
+		/* a chord; a key let go is none */
+		if (down)
+		{
+			t->armed = 0;
+		}
+
+		return TOUCH_TAP_PASS;
+	}
+
+	if (down)
+	{
+		if (t->held)
+		{
+			/* the other Command key, or a repeat */
+			t->armed = 0;
+			return TOUCH_TAP_TAKE;
+		}
+
+		if (bound || !hardware)
+		{
+			return TOUCH_TAP_PASS;
+		}
+
+		t->held = t->armed = 1;
+		t->ms = ms;
+		return TOUCH_TAP_TAKE;
+	}
+
+	if (!t->held)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	t->held = 0;
+
+	if (t->armed && hardware && !bound && ms >= t->ms && ms - t->ms <= TOUCH_TAP_MS)
+	{
+		return TOUCH_TAP_ESCAPE;
+	}
+
+	return TOUCH_TAP_TAKE;
 }

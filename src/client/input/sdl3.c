@@ -317,6 +317,7 @@ static touch_t touch;
 static SDL_JoystickID touch_joy_id;	// the virtual joystick, 0 when not attached
 static SDL_Joystick *touch_joy;		// our handle on it, to set its axes and buttons
 static qboolean touch_in_use;		// it is the controller in use
+static int touch_keys_in_use;		// a hardware keyboard is (TASK278): the overlay is not drawn
 
 // What was last handed to the virtual joystick
 static int touch_sent_axes[TOUCH_NUM_AXES];
@@ -1086,6 +1087,8 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
 	int w, h;
 
+	touch_keys_in_use = Touch_KeysInUse(touch_keys_in_use, type == SDL_EVENT_FINGER_DOWN, 0, 0, 0, 0);
+
 	if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
 	{
 		Touch_Up(&touch, f->fingerID);
@@ -1117,7 +1120,8 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
  * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
  * with the safe rectangle's origin where ref_metal presents viddef), so
  * the pixels a point is are given back as 1. None unless the touch
- * controls are attached, and none with a physical gamepad in use.
+ * controls are attached, and none with a physical gamepad or a hardware
+ * keyboard in use.
  */
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
@@ -1147,7 +1151,7 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 
 	/* the density ref_metal places the frame by */
 	density = SDL_GetWindowPixelDensity(win);
-	n = Touch_Drawables(&touch, !touch_in_use, list, max);
+	n = Touch_Drawables(&touch, Touch_OverlayHidden(touch_in_use, touch_keys_in_use), list, max);
 
 	for (i = 0; i < n; i++)
 	{
@@ -1158,6 +1162,36 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 	*pixels_per_point = 1.0f;
 	return n;
 }
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+/*
+ * A key event of a hardware keyboard on iOS (TASK278): it hides the
+ * overlay, and a tap of the Command key alone is Esc. True when the key
+ * goes no further.
+ */
+static qboolean
+IN_HardwareKey(const SDL_KeyboardEvent *k)
+{
+	static touch_tap_t tap;
+	const int hardware = k->which != 0 && SDL_GetKeyboardFocus() != NULL;
+	const char *bind = keybindings[K_COMMAND];
+	touch_tap_result_t r;
+
+	touch_keys_in_use = Touch_KeysInUse(touch_keys_in_use, 0, k->down, hardware,
+			cls.key_dest == key_game, IN_InputOpen());
+
+	r = Touch_CommandTap(&tap, Touch_Supported(), k->key == SDLK_LGUI || k->key == SDLK_RGUI,
+			hardware, k->down, bind && bind[0], k->timestamp / SDL_NS_PER_MS);
+
+	if (r == TOUCH_TAP_ESCAPE)
+	{
+		IN_KeyEvent(K_ESCAPE, true, true);
+		IN_KeyEvent(K_ESCAPE, false, true);
+	}
+
+	return r != TOUCH_TAP_PASS;
+}
+#endif
 
 /*
  * Hands the state of the fingers to the virtual joystick, once a
@@ -1302,6 +1336,13 @@ IN_Update(void)
 			{
 				qboolean down = (event.type == SDL_EVENT_KEY_DOWN);
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+				if (IN_HardwareKey(&event.key))
+				{
+					break;
+				}
+#endif
+
 				/* workaround for AZERTY-keyboards, which don't have 1, 2, ..., 9, 0 in first row:
 				 * always map those physical keys (scancodes) to those keycodes anyway
 				 * see also https://bugzilla.libsdl.org/show_bug.cgi?id=3188 */
@@ -1365,6 +1406,13 @@ IN_Update(void)
 
 				break;
 			}
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+			case SDL_EVENT_KEYBOARD_REMOVED:
+				/* SDL keeps its held keys down: their releases come as key events (TASK278) */
+				SDL_ResetKeyboard();
+				break;
+#endif
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 			{
@@ -3543,6 +3591,7 @@ IN_Probe_f(void)
 		SDL_zero(ev);
 		ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
 		ev.key.timestamp = SDL_GetTicksNS();
+		ev.key.which = 1; /* a keyboard's: 0 is the on-screen one, or a release SDL made up */
 		ev.key.scancode = sc;
 		ev.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
 		ev.key.down = down;
