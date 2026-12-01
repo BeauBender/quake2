@@ -2331,12 +2331,19 @@ controller. `in_initjoy 0` also turns them off. When a physical gamepad
 is connected it is used instead, the touch controls are idle until it
 is disconnected.
 
-The layout is made inside the screen's safe area. It is designed for
-landscape: in portrait the controls are laid out by the same rules in the
-narrower window, with no layout of their own for it. The left
-half is the move stick and the right half the look stick, both floating:
-the origin is where the finger lands. Buttons are in the lower right
-(fire, jump, use item, crouch, next weapon) and at the top (menu, console).
+The layout is made inside the screen's safe area. The left half is the
+move stick and the right half the look stick, both floating: the origin
+is where the finger lands. In landscape the sticks reach from the bottom
+up to the strip at the top; the buttons are in the lower right (fire,
+jump, use item, crouch, next weapon), beside the look stick, and at the
+top (menu, console). In portrait (a safe area taller than it is wide) the
+sticks are in the lower two fifths of the screen at most, and the look
+stick is the whole half; the buttons stand on top of them in a column at
+each edge, fire, jump and use item at the right, crouch and next weapon at
+the left, with the menu and console buttons at the top. The middle third
+of the width is free of them, and a finger between the columns does
+nothing. A turn between portrait and landscape lets go what the fingers
+hold: lift and touch again.
 
 The controls are drawn with outlines inside the safe area, nothing else
 is added to the frame: in the game a ring for each stick (where a finger
@@ -2359,10 +2366,15 @@ or a physical gamepad is in use.
 
 * **in_touch_scale**: Size of the buttons and the stick radius, from
   `0.5` to `2`; a value outside is held to the range. Default `1`. The
-  "touch size" item of the controller page.
+  "touch size" item of the controller page. In portrait a button is at
+  least 44 points at every size where the safe area is 341 points wide or
+  more, so below about `1` the buttons of a phone stop shrinking, and the
+  buttons and the radius are held to what fits, so at the largest sizes
+  they can stop growing.
 
 * **in_touch_swap**: `1` mirrors the layout, the move stick on the right
-  and the buttons on the left. Default `0`. The "left-handed" item of
+  and the buttons on the left (in portrait the two columns change sides:
+  fire, jump and use item at the left). Default `0`. The "left-handed" item of
   the controller page.
 
 On iOS, a first start (no `config.cfg` yet) binds the gamepad keys that

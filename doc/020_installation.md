@@ -548,9 +548,12 @@ end is printed as a warning that names its UDID, and does not fail the run.
 With the touch controls on (the default on iOS) the game is played with
 the fingers. In the game the left half of the screen is the move stick
 and the right half the look stick, both floating: the stick is where the
-finger lands, and a ring is drawn there. The buttons are in the lower
-right corner (fire, jump, use item, crouch, next weapon) and at the top
-(menu, console). In a menu, the console or a chat message the screen
+finger lands, and a ring is drawn there. Held in landscape, the buttons are
+in the lower right corner (fire, jump, use item, crouch, next weapon) and at
+the top (menu, console). Held in portrait, the sticks are at the bottom of
+the screen and the buttons above them in a column at each edge (fire, jump
+and use item at the right, crouch and next weapon at the left), with menu
+and console at the top. After a turn, lift the fingers and touch again. In a menu, the console or a chat message the screen
 shows a d-pad at the lower left and OK and Back at the lower right
 instead: they press the d-pad and the confirm and back buttons of the
 virtual gamepad, which the menus read as they read a controller. The

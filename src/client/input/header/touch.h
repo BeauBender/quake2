@@ -114,12 +114,21 @@ typedef struct
 	int menu;	/* the menu mode: a menu, the console or a message is up */
 } touch_t;
 
-/* The zones for a safe rectangle; scale is held to [0.5, 2], swap mirrors them. */
+/*
+ * The zones for a safe rectangle; scale is held to [0.5, 2], swap mirrors
+ * them. A rectangle taller than it is wide gets the portrait layout, any
+ * other (a square one too) the landscape one.
+ */
 void Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap);
 
 /* No finger followed. */
 void Touch_Reset(touch_t *t);
 
+/*
+ * Touch_MakeLayout for the state. A change between portrait and landscape
+ * lets every finger go: it must lift before it acts again. Any other
+ * change keeps the fingers.
+ */
 void Touch_SetLayout(touch_t *t, touch_rect_t safe, float scale, int swap);
 void Touch_Down(touch_t *t, uint64_t id, float x, float y);
 void Touch_Motion(touch_t *t, uint64_t id, float x, float y);
