@@ -42,7 +42,6 @@ changing
 clear
 cmd
 cmdlist
-condump
 connect
 currentmap
 cvarlist
@@ -116,7 +115,6 @@ quit
 r_listmodes
 rcon
 reconnect
-record
 reset
 resetall
 say
