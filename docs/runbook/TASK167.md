@@ -87,6 +87,9 @@ implementation: `yq2test: 58 tests, 0 failed`.
   greyed, and after the runs the menu's check at each factor is the class's list (nothing
   remembered); the fetch's state is idle at the end. `UPSCALE_VT_REQUIRE=1` makes a skipped case
   fail. The script also runs the fetch guard and its eight mutants (above).
+  **FIX261** changed this: a default run reads no status and makes no configuration on the real
+  VideoToolbox (real scaling needs `UPSCALE_VT_REQUIRE=1`), and a fake scaler runs the cases; see
+  [FIX261](FIX261.md).
 - **Generator (`tests/check-upscale-report.sh`, offline):** a fake engine, no data, no network;
   also a link planted in an existing output (the engine copy, a log) refused with its target
   untouched, a link at the open itself refused by `O_NOFOLLOW` (the generator's `open_out` and
