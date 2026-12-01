@@ -26,6 +26,9 @@
  *   inset (four device windows) every zone's corners land in viddef where
  *   ref_metal's frame puts the points a finger hits; with no inset the
  *   rectangles are the ones drawn before.
+ * - Portrait has its own layout (TASK240): the sticks at the bottom, the
+ *   buttons in two columns on top of them, 44 points at every scale;
+ *   landscape is byte for byte what it was before; a turn lets go.
  *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
@@ -1647,6 +1650,36 @@ static const form_t forms[] = {
 };
 #define NFORMS ((int)(sizeof(forms) / sizeof(forms[0])))
 
+/*
+ * Portrait (TASK240): the windows FIX207 measured (its runbook), and rows
+ * made up where the layout's limits bite. Where the insets are not
+ * measured the row has none and says so.
+ */
+static const form_t portrait_forms[] = {
+	{ "iPhone 17 portrait", 402, 874, 3, 0, 62, 0, 34 },
+	{ "iPhone Duo outer display portrait", 466, 678, 3, 0, 0, 84, 34 },
+	{ "iPad (A16) portrait", 820, 1180, 2, 0, 0, 0, 20 },
+	{ "iPad (A16) portrait, status bar", 820, 1180, 2, 0, 32, 0, 20 },
+	/* the safe size the TASK172 runbook gives, 2007x2652 pixels: no log of the insets */
+	{ "iPhone Duo inner display portrait, size only", 669, 884, 3, 0, 0, 0, 0 },
+	/* the landscape window turned: not measured */
+	{ "iPhone SE (3rd generation) portrait, turned", 375, 667, 2, 0, 0, 0, 0 },
+	/* made up: nearly square, the narrowest with 44 points at every scale, and narrower than it */
+	{ "600x620", 600, 620, 2, 0, 0, 0, 0 },
+	{ "600x601", 600, 601, 2, 0, 0, 0, 0 },
+	{ "341x342", 341, 342, 2, 0, 0, 0, 0 },
+	{ "180x600", 180, 600, 2, 0, 0, 0, 0 },
+	{ "100x400", 100, 400, 2, 0, 0, 0, 0 }
+};
+#define NPORTRAIT ((int)(sizeof(portrait_forms) / sizeof(portrait_forms[0])))
+
+/* Row f of the two tables, landscape first. */
+static const form_t *
+f_form(int f)
+{
+	return f < NFORMS ? &forms[f] : &portrait_forms[f - NFORMS];
+}
+
 static touch_rect_t
 f_safe(const form_t *F)
 {
@@ -1671,14 +1704,14 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 {
 	int f, k, swap, mode, i, j;
 
-	for (f = 0; f < NFORMS; f++)
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
 	{
 		for (k = 0; k < NSCALES; k++)
 		{
 			for (swap = 0; swap < 2; swap++)
 			{
 				touch_layout_t l;
-				const touch_rect_t safe = f_safe(&forms[f]);
+				const touch_rect_t safe = f_safe(f_form(f));
 
 				Touch_MakeLayout(&l, safe, scales[k], swap);
 
@@ -1693,7 +1726,7 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 						if (!(a.w > 0 && a.h > 0 && t_inside(a, safe)))
 						{
 							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zone %d is not in the safe rectangle",
-								forms[f].name, scales[k], swap, mode, set[i]);
+								f_form(f)->name, scales[k], swap, mode, set[i]);
 						}
 
 						for (j = i + 1; j < NGAMEZ; j++)
@@ -1701,7 +1734,7 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 							if (t_overlap(a, l.zone[set[j]]))
 							{
 								t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d, mode %d: zones %d and %d overlap",
-									forms[f].name, scales[k], swap, mode, set[i], set[j]);
+									f_form(f)->name, scales[k], swap, mode, set[i], set[j]);
 							}
 						}
 					}
@@ -1713,7 +1746,7 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 					if (!(l.zone[i].w > 0 && t_inside(l.zone[i], safe)))
 					{
 						t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d is not in the safe rectangle",
-							forms[f].name, scales[k], swap, i);
+							f_form(f)->name, scales[k], swap, i);
 					}
 
 					for (j = 0; j < NGAMEZ; j++)
@@ -1721,7 +1754,7 @@ TEST(touch_every_form_factor_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
 						if (t_overlap(l.zone[i], l.zone[game_zones[j]]))
 						{
 							t_fail(__FILE__, __LINE__, "%s, scale %.1f, swap %d: stick zone %d overlaps zone %d",
-								forms[f].name, scales[k], swap, i, game_zones[j]);
+								f_form(f)->name, scales[k], swap, i, game_zones[j]);
 						}
 					}
 				}
@@ -1783,9 +1816,9 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 {
 	int f, k, swap, mode, i;
 
-	for (f = 0; f < NFORMS; f++)
+	for (f = 0; f < NFORMS + NPORTRAIT; f++)
 	{
-		const form_t *F = &forms[f];
+		const form_t *F = f_form(f);
 		const int pw = (int)lroundf(F->w * F->density), ph = (int)lroundf(F->h * F->density);
 		const int pl = (int)lroundf(F->il * F->density), pt = (int)lroundf(F->it * F->density);
 		const int vw = pw - pl - (int)lroundf(F->ir * F->density);
@@ -1866,6 +1899,575 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 					}
 				}
 			}
+		}
+	}
+}
+
+/*
+ * Landscape as it was before TASK240 gave portrait its own layout: a
+ * frozen copy of Touch_MakeLayout at that commit's base (FIX210, TASK277).
+ * Never bring it up to date with touch.c: a change of the landscape layout
+ * is a card of its own, which edits this copy on purpose.
+ */
+static touch_rect_t
+base_rect(float x, float y, float w, float h)
+{
+	touch_rect_t r;
+
+	r.x = x;
+	r.y = y;
+	r.w = w > 0 ? w : 0;
+	r.h = h > 0 ? h : 0;
+	return r;
+}
+
+static void
+base_layout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
+{
+	float u, top, b, p, right, bottom, mid;
+	int i;
+
+	memset(l, 0, sizeof(*l));
+
+	if (!(scale >= 0.5f))
+	{
+		scale = 0.5f;
+	}
+
+	if (scale > 2.0f)
+	{
+		scale = 2.0f;
+	}
+
+	u = safe.w < safe.h ? safe.w : safe.h;
+	top = 44.0f > 0.1f * u ? 44.0f : 0.1f * u;
+	b = 44.0f > 0.11f * u ? 44.0f : 0.11f * u;
+	top *= scale;
+	b *= scale;
+	p = 1.05f * b;
+	right = safe.x + safe.w;
+	bottom = safe.y + safe.h;
+	mid = safe.x + safe.w * 0.5f;
+
+	l->radius = 0.18f * u * scale;
+
+	l->zone[TZ_MOVE] = base_rect(safe.x, safe.y + top, safe.w * 0.5f, safe.h - top);
+	l->zone[TZ_LOOK] = base_rect(mid, safe.y + top, safe.w * 0.5f - 2.0f * p, safe.h - top);
+
+	l->zone[TZ_FIRE] = base_rect(right - b, bottom - b, b, b);
+	l->zone[TZ_JUMP] = base_rect(right - b, bottom - p - b, b, b);
+	l->zone[TZ_USE] = base_rect(right - b, bottom - 2.0f * p - b, b, b);
+	l->zone[TZ_CROUCH] = base_rect(right - p - b, bottom - b, b, b);
+	l->zone[TZ_NEXTWEAP] = base_rect(right - p - b, bottom - p - b, b, b);
+
+	l->zone[TZ_MENU] = base_rect(mid - top - 0.25f * top, safe.y, top, top);
+	l->zone[TZ_CONSOLE] = base_rect(mid + 0.25f * top, safe.y, top, top);
+
+	l->zone[TZM_UP] = base_rect(safe.x + p, bottom - 2.0f * p - b, b, b);
+	l->zone[TZM_DOWN] = base_rect(safe.x + p, bottom - b, b, b);
+	l->zone[TZM_LEFT] = base_rect(safe.x, bottom - p - b, b, b);
+	l->zone[TZM_RIGHT] = base_rect(safe.x + 2.0f * p, bottom - p - b, b, b);
+	l->zone[TZM_OK] = base_rect(right - b, bottom - p - b, b, b);
+	l->zone[TZM_BACK] = base_rect(right - p - b, bottom - b, b, b);
+	l->safe = safe;
+
+	if (swap)
+	{
+		for (i = 0; i < TZ_ALL; i++)
+		{
+			l->zone[i].x = safe.x + safe.w - (l->zone[i].x - safe.x) - l->zone[i].w;
+		}
+	}
+}
+
+static const float p_scales[] = { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
+#define NPSCALES ((int)(sizeof(p_scales) / sizeof(p_scales[0])))
+
+static void
+base_compare(int line, const char *name, touch_rect_t safe)
+{
+	static const float wild[] = { 0.0f, -3.0f, 9.0f };
+	int k, swap;
+
+	T_CHECK(safe.w >= safe.h);
+
+	for (k = 0; k < NPSCALES + 3; k++)
+	{
+		const float scale = k < NPSCALES ? p_scales[k] : wild[k - NPSCALES];
+
+		for (swap = 0; swap < 2; swap++)
+		{
+			touch_layout_t got, want;
+
+			Touch_MakeLayout(&got, safe, scale, swap);
+			base_layout(&want, safe, scale, swap);
+
+			/* floats only: no padding to differ */
+			if (memcmp(&got, &want, sizeof(got)) != 0)
+			{
+				t_fail(__FILE__, line, "%s, %g x %g, scale %g, swap %d: not the landscape layout of the base",
+					name, safe.w, safe.h, scale, swap);
+			}
+		}
+	}
+}
+
+TEST(touch_landscape_and_square_layouts_are_byte_for_byte_the_base)
+{
+	/* plain windows, squares, and one a point wider than it is high */
+	static const touch_rect_t plain[] = {
+		{ 0, 0, 1194, 834 }, { 0, 0, 1024, 768 }, { 0, 0, 600, 600 }, { 12, 34, 341, 341 },
+		{ 0, 0, 1, 1 }, { 0, 0, 601, 600 }, { 0, 0, 200, 100 }
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(plain) / sizeof(plain[0])); i++)
+	{
+		base_compare(__LINE__, "plain", plain[i]);
+	}
+
+	for (i = 0; i < NSCREENS; i++)
+	{
+		base_compare(__LINE__, "screens", screens[i]);
+	}
+
+	for (i = 0; i < NFORMS; i++)
+	{
+		touch_rect_t s = f_safe(&forms[i]);
+
+		base_compare(__LINE__, forms[i].name, s);
+
+		/* the square of the same height */
+		s.w = s.h;
+		base_compare(__LINE__, forms[i].name, s);
+	}
+
+	for (i = 0; i < NINSET; i++)
+	{
+		const touch_window_t *W = &inset_windows[i];
+		touch_rect_t s;
+
+		s.x = W->il;
+		s.y = W->it;
+		s.w = W->w - W->il - W->ir;
+		s.h = W->h - W->it - W->ib;
+
+		if (s.w >= s.h)
+		{
+			base_compare(__LINE__, W->name, s);
+		}
+	}
+}
+
+/* The layout of a portrait row; the row's rectangle back. */
+static touch_rect_t
+p_make(int f, float scale, int swap, touch_layout_t *l)
+{
+	const touch_rect_t safe = f_safe(&portrait_forms[f]);
+
+	T_CHECK(safe.h > safe.w);
+	Touch_MakeLayout(l, safe, scale, swap);
+	return safe;
+}
+
+#define P_CHECK(COND) \
+	do { if (!(COND)) { t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: %s", \
+		portrait_forms[f].name, p_scales[k], swap, #COND); } } while (0)
+
+#define P_EACH \
+	for (f = 0; f < NPORTRAIT; f++) \
+		for (k = 0; k < NPSCALES; k++) \
+			for (swap = 0; swap < 2; swap++)
+
+TEST(touch_portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap)
+{
+	int f, k, swap, mode, i, j;
+
+	P_EACH
+	{
+		touch_layout_t l;
+		const touch_rect_t safe = p_make(f, p_scales[k], swap, &l);
+
+		for (mode = 0; mode < 2; mode++)
+		{
+			/* the game's zones with the sticks, or the console button and the pad */
+			const int first = mode ? TZ_CONSOLE : 0, end = mode ? TZ_ALL : TZ_COUNT;
+
+			for (i = first; i < end; i++)
+			{
+				if (!(l.zone[i].w > 0 && l.zone[i].h > 0 && t_inside(l.zone[i], safe)))
+				{
+					t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: zone %d is not in the safe rectangle",
+						portrait_forms[f].name, p_scales[k], swap, i);
+				}
+
+				for (j = i + 1; j < end; j++)
+				{
+					if (t_overlap(l.zone[i], l.zone[j]))
+					{
+						t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: zones %d and %d overlap",
+							portrait_forms[f].name, p_scales[k], swap, i, j);
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST(touch_portrait_button_is_at_least_44_points_at_every_scale)
+{
+	int f, k, swap, i, wide = 0;
+
+	P_EACH
+	{
+		touch_layout_t l;
+		const touch_rect_t safe = p_make(f, p_scales[k], swap, &l);
+
+		/* below 341 points there is no room for it */
+		if (safe.w < 341.0f)
+		{
+			continue;
+		}
+
+		wide++;
+
+		for (i = TZ_FIRE; i < TZ_ALL; i++)
+		{
+			if (!(l.zone[i].w >= MIN_TARGET && l.zone[i].h >= MIN_TARGET))
+			{
+				t_fail(__FILE__, __LINE__, "%s, scale %g, swap %d: zone %d is %.2f x %.2f points, below %.0f",
+					portrait_forms[f].name, p_scales[k], swap, i, l.zone[i].w, l.zone[i].h, MIN_TARGET);
+			}
+		}
+	}
+
+	T_CHECK(wide > 0);
+}
+
+TEST(touch_portrait_sticks_are_half_the_width_each_at_the_bottom)
+{
+	int f, k, swap;
+
+	P_EACH
+	{
+		touch_layout_t l;
+		const float e = 0.01f;
+		const touch_rect_t safe = p_make(f, p_scales[k], swap, &l);
+		const touch_rect_t m = l.zone[TZ_MOVE], o = l.zone[TZ_LOOK];
+		const touch_rect_t a = swap ? o : m, b = swap ? m : o;	/* the left and the right one */
+
+		P_CHECK(m.w == safe.w * 0.5f);
+		P_CHECK(o.w == safe.w * 0.5f);
+		P_CHECK(m.y == o.y && m.h == o.h);
+
+		/* side by side, the whole width, down to the bottom */
+		P_CHECK(fabsf(a.x - safe.x) < e);
+		P_CHECK(fabsf(a.x + a.w - b.x) < e);
+		P_CHECK(fabsf(b.x + b.w - (safe.x + safe.w)) < e);
+		P_CHECK(fabsf(m.y + m.h - (safe.y + safe.h)) < e);
+
+		/* two fifths of the height or half the width, whichever is less */
+		P_CHECK(fabsf(m.h - fminf(0.4f * safe.h, 0.5f * safe.w)) < e);
+	}
+}
+
+TEST(touch_portrait_rings_at_rest_are_whole_and_in_the_lower_half)
+{
+	int f, k, swap, i;
+
+	P_EACH
+	{
+		touch_draw_t d[TOUCH_MAX_DRAW];
+		const touch_rect_t safe = f_safe(&portrait_forms[f]);
+		int n;
+
+		t_setup(safe, p_scales[k], swap);
+		P_CHECK(T.layout.radius > 0 && T.layout.radius <= 0.2f * safe.w + 0.001f);
+		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		T_REQUIRE(n == 9 && d[0].kind == TD_RING && d[1].kind == TD_RING);
+
+		for (i = 0; i < 2; i++)
+		{
+			/* two radii across, not held to a zone too small for it */
+			P_CHECK(fabsf(d[i].r.w - 2.0f * T.layout.radius) < 0.01f);
+			P_CHECK(t_inside(d[i].r, T.layout.zone[TZ_MOVE + i]));
+			P_CHECK(d[i].r.y >= safe.y + safe.h * 0.5f);
+		}
+	}
+}
+
+TEST(touch_portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds)
+{
+	int f, k, swap, i;
+
+	P_EACH
+	{
+		touch_layout_t l;
+		const float e = 0.01f;
+		const touch_rect_t safe = p_make(f, p_scales[k], swap, &l);
+		const touch_rect_t *z = l.zone;
+		const float left = safe.x + safe.w / 3.0f, right = safe.x + safe.w * 2.0f / 3.0f;
+
+		for (i = TZ_FIRE; i <= TZ_USE; i++)
+		{
+			P_CHECK(z[i].x + z[i].w <= left + e || z[i].x >= right - e);
+		}
+
+		/* the first row on top of the sticks, at the edges */
+		P_CHECK(fabsf(z[TZ_FIRE].y + z[TZ_FIRE].h - z[TZ_MOVE].y) < e);
+		P_CHECK(fabsf(z[TZ_CROUCH].y + z[TZ_CROUCH].h - z[TZ_MOVE].y) < e);
+
+		if (swap)
+		{
+			P_CHECK(fabsf(z[TZ_FIRE].x - safe.x) < e);
+			P_CHECK(fabsf(z[TZ_CROUCH].x + z[TZ_CROUCH].w - safe.x - safe.w) < e);
+		}
+		else
+		{
+			P_CHECK(fabsf(z[TZ_FIRE].x + z[TZ_FIRE].w - safe.x - safe.w) < e);
+			P_CHECK(fabsf(z[TZ_CROUCH].x - safe.x) < e);
+		}
+
+		/* the order: fire, jump, use upwards, and crouch, next weapon */
+		P_CHECK(z[TZ_JUMP].x == z[TZ_FIRE].x && z[TZ_USE].x == z[TZ_FIRE].x);
+		P_CHECK(z[TZ_NEXTWEAP].x == z[TZ_CROUCH].x);
+		P_CHECK(z[TZ_FIRE].y > z[TZ_JUMP].y && z[TZ_JUMP].y > z[TZ_USE].y);
+		P_CHECK(z[TZ_CROUCH].y > z[TZ_NEXTWEAP].y);
+		P_CHECK(z[TZ_NEXTWEAP].y == z[TZ_JUMP].y);
+
+		/* the menu and the console button are at the top */
+		P_CHECK(z[TZ_MENU].y == safe.y && z[TZ_CONSOLE].y == safe.y);
+		P_CHECK(swap ? z[TZ_MENU].x > z[TZ_CONSOLE].x : z[TZ_MENU].x < z[TZ_CONSOLE].x);
+	}
+}
+
+TEST(touch_portrait_swap_mirrors_every_zone)
+{
+	int f, k, i;
+
+	for (f = 0; f < NPORTRAIT; f++)
+	{
+		for (k = 0; k < NPSCALES; k++)
+		{
+			touch_layout_t a, b;
+			const touch_rect_t safe = p_make(f, p_scales[k], 0, &a);
+
+			p_make(f, p_scales[k], 1, &b);
+			T_EQ_FLT(a.radius, b.radius);
+
+			for (i = 0; i < TZ_ALL; i++)
+			{
+				const float mx = safe.x + safe.w - (a.zone[i].x - safe.x) - a.zone[i].w;
+
+				T_EQ_FLT(b.zone[i].x, mx);
+				T_EQ_FLT(b.zone[i].y, a.zone[i].y);
+				T_EQ_FLT(b.zone[i].w, a.zone[i].w);
+				T_EQ_FLT(b.zone[i].h, a.zone[i].h);
+			}
+
+			T_CHECK(a.zone[TZ_MOVE].x < a.zone[TZ_LOOK].x);
+			T_CHECK(b.zone[TZ_MOVE].x > b.zone[TZ_LOOK].x);
+		}
+	}
+}
+
+TEST(touch_portrait_scale_is_held_to_its_range_and_never_shrinks_a_button)
+{
+	static const struct
+	{
+		float given, held;
+	} wild[] = { { 0.0f, 0.5f }, { -3.0f, 0.5f }, { 9.0f, 2.0f } };
+	touch_layout_t a, b;
+	int f, k, i;
+
+	for (f = 0; f < NPORTRAIT; f++)
+	{
+		for (i = 0; i < 3; i++)
+		{
+			p_make(f, wild[i].given, 0, &a);
+			p_make(f, wild[i].held, 0, &b);
+			T_EQ_MEM(&a, &b, sizeof(a));
+		}
+
+		/* a larger size is never a smaller control */
+		for (k = 1; k < NPSCALES; k++)
+		{
+			p_make(f, p_scales[k - 1], 0, &a);
+			p_make(f, p_scales[k], 0, &b);
+			T_CHECK(b.zone[TZ_FIRE].w >= a.zone[TZ_FIRE].w);
+			T_CHECK(b.zone[TZ_MENU].w >= a.zone[TZ_MENU].w);
+			T_CHECK(b.radius >= a.radius);
+		}
+	}
+
+	/* and it does follow the scale: an iPhone 17 at 2 has buttons twice those at 1 */
+	p_make(0, 1.0f, 0, &a);
+	p_make(0, 2.0f, 0, &b);
+	T_CHECK(fabsf(b.zone[TZ_FIRE].w - 2.0f * a.zone[TZ_FIRE].w) < 0.01f);
+	T_CHECK(fabsf(a.radius - 0.18f * 402.0f) < 0.01f);
+}
+
+TEST(touch_portrait_one_finger_to_a_zone_and_buttons_before_sticks)
+{
+	int axes[TOUCH_NUM_AXES];
+	uint32_t btn;
+	int f, swap;
+
+	for (f = 0; f < NPORTRAIT; f++)
+	{
+		for (swap = 0; swap < 2; swap++)
+		{
+			const touch_rect_t safe = f_safe(&portrait_forms[f]);
+
+			/* a second finger in the move zone is not followed */
+			t_setup(safe, 1.0f, swap);
+			Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+			Touch_Down(&T, 2, cx(TZ_MOVE), cy(TZ_MOVE));
+			Touch_Motion(&T, 2, cx(TZ_MOVE) + T.layout.radius, cy(TZ_MOVE));
+			t_out(axes, &btn);
+			T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 0);
+			T_EQ_INT((int)btn, 0);
+
+			/* both sticks and a button together */
+			Touch_Motion(&T, 1, cx(TZ_MOVE) + T.layout.radius, cy(TZ_MOVE));
+			Touch_Down(&T, 3, cx(TZ_LOOK), cy(TZ_LOOK));
+			Touch_Motion(&T, 3, cx(TZ_LOOK), cy(TZ_LOOK) + T.layout.radius);
+			Touch_Down(&T, 4, cx(TZ_FIRE), cy(TZ_FIRE));
+			t_out(axes, &btn);
+			T_CHECK(axes[TOUCH_AXIS_LEFTX] >= TOUCH_AXIS_MAX - 1);
+			T_CHECK(axes[TOUCH_AXIS_RIGHTY] >= TOUCH_AXIS_MAX - 1);
+			T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+
+			/* a button laid over a stick wins */
+			t_setup(safe, 1.0f, swap);
+			T.layout.zone[TZ_JUMP] = T.layout.zone[TZ_LOOK];
+			Touch_Down(&T, 1, cx(TZ_LOOK), cy(TZ_LOOK));
+			Touch_Motion(&T, 1, cx(TZ_LOOK) + 1.0f, cy(TZ_LOOK));
+			t_out(axes, &btn);
+			T_EQ_INT((int)btn, (int)(1u << TOUCH_BTN_SOUTH));
+			T_EQ_INT(axes[TOUCH_AXIS_RIGHTX], 0);
+
+			/* between the columns, on top of the sticks: no zone */
+			t_setup(safe, 1.0f, swap);
+			Touch_Down(&T, 1, safe.x + safe.w * 0.5f, T.layout.zone[TZ_MOVE].y - 1.0f);
+			T_EQ_INT(T.finger[0].active, 0);
+		}
+	}
+}
+
+/* The state gives nothing: no axis, no button. */
+static int
+p_rests(void)
+{
+	int axes[TOUCH_NUM_AXES], i;
+	uint32_t btn;
+
+	t_out(axes, &btn);
+
+	for (i = 0; i < TOUCH_NUM_AXES; i++)
+	{
+		if (axes[i] != 0)
+		{
+			return 0;
+		}
+	}
+
+	return btn == 0;
+}
+
+TEST(touch_a_turn_lets_every_finger_go_until_it_lifts)
+{
+	/* an iPhone 17 each way; a square, which is landscape, and a point higher */
+	static const touch_rect_t from[] = {
+		{ 62, 0, 750, 382 }, { 0, 62, 402, 778 }, { 0, 0, 600, 600 }, { 0, 0, 600, 601 }
+	};
+	static const touch_rect_t to[] = {
+		{ 0, 62, 402, 778 }, { 62, 0, 750, 382 }, { 0, 0, 600, 601 }, { 0, 0, 600, 600 }
+	};
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		int axes[TOUCH_NUM_AXES];
+		uint32_t btn;
+
+		t_setup(from[i], 1.0f, 0);
+		Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+		Touch_Motion(&T, 1, cx(TZ_MOVE) + T.layout.radius, cy(TZ_MOVE));
+		Touch_Down(&T, 2, cx(TZ_FIRE), cy(TZ_FIRE));
+		Touch_Down(&T, 3, cx(TZ_JUMP), cy(TZ_JUMP));
+		t_out(axes, &btn);
+		T_CHECK(axes[TOUCH_AXIS_LEFTX] >= TOUCH_AXIS_MAX - 1);
+		T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+		T_EQ_INT((int)btn, (int)(1u << TOUCH_BTN_SOUTH));
+
+		Touch_SetLayout(&T, to[i], 1.0f, 0);
+		T_CHECK(p_rests());
+
+		/* they still move, over a stick and the buttons: nothing */
+		Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+		Touch_Motion(&T, 1, cx(TZ_MOVE) + T.layout.radius, cy(TZ_MOVE));
+		Touch_Motion(&T, 2, cx(TZ_FIRE), cy(TZ_FIRE));
+		Touch_Motion(&T, 3, cx(TZ_JUMP), cy(TZ_JUMP));
+		T_CHECK(p_rests());
+
+		/* they lift; a touch works again, in the new layout */
+		Touch_Up(&T, 1);
+		Touch_Up(&T, 2);
+		Touch_Up(&T, 3);
+		T_CHECK(p_rests());
+		Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+		T_CHECK(p_rests());
+		Touch_Motion(&T, 1, cx(TZ_MOVE) + T.layout.radius, cy(TZ_MOVE));
+		Touch_Down(&T, 4, cx(TZ_FIRE), cy(TZ_FIRE));
+		t_out(axes, &btn);
+		T_CHECK(axes[TOUCH_AXIS_LEFTX] >= TOUCH_AXIS_MAX - 1);
+		T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+
+		/* in a menu too, and the mode stays */
+		t_setup(from[i], 1.0f, 0);
+		Touch_SetMode(&T, 1);
+		Touch_Down(&T, 1, cx(TZM_OK), cy(TZM_OK));
+		T_CHECK(!p_rests());
+		Touch_SetLayout(&T, to[i], 1.0f, 0);
+		T_CHECK(p_rests());
+		T_EQ_INT(T.menu, 1);
+	}
+}
+
+TEST(touch_an_inset_change_within_one_orientation_keeps_the_fingers)
+{
+	/* the iPad's status bar comes and goes; an iPhone's side inset; the same rectangle again */
+	static const touch_rect_t from[] = { { 0, 32, 820, 1128 }, { 62, 0, 750, 382 }, { 0, 62, 402, 778 } };
+	static const touch_rect_t to[] = { { 0, 0, 820, 1160 }, { 0, 0, 812, 382 }, { 0, 62, 402, 778 } };
+	int i, back;
+
+	for (i = 0; i < 3; i++)
+	{
+		for (back = 0; back < 2; back++)
+		{
+			int axes[TOUCH_NUM_AXES];
+			uint32_t btn;
+			float x, y, r;
+
+			t_setup(back ? to[i] : from[i], 1.0f, 0);
+			x = cx(TZ_MOVE);
+			y = cy(TZ_MOVE);
+			r = T.layout.radius;
+			Touch_Down(&T, 1, x, y);
+			Touch_Motion(&T, 1, x + r, y);
+			Touch_Down(&T, 2, cx(TZ_FIRE), cy(TZ_FIRE));
+
+			Touch_SetLayout(&T, back ? from[i] : to[i], 1.0f, 0);
+			t_out(axes, &btn);
+			T_CHECK(axes[TOUCH_AXIS_LEFTX] >= TOUCH_AXIS_MAX - 1);
+			T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
+
+			/* measured from the place it went down at */
+			Touch_Motion(&T, 1, x, y);
+			t_out(axes, &btn);
+			T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 0);
+			T_EQ_INT(axes[TOUCH_AXIS_LEFTY], 0);
 		}
 	}
 }

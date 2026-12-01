@@ -2340,8 +2340,8 @@ top (menu, console). In portrait (a safe area taller than it is wide) the
 sticks are in the lower two fifths of the screen at most, and the look
 stick is the whole half; the buttons stand on top of them in a column at
 each edge, fire, jump and use item at the right, crouch and next weapon at
-the left, with the menu and console buttons at the top. The middle third
-of the width is free of them, and a finger between the columns does
+the left, with the menu and console buttons at the top. Between the two
+columns the middle third of the width is free, and a finger there does
 nothing. A turn between portrait and landscape lets go what the fingers
 hold: lift and touch again.
 

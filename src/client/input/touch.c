@@ -92,8 +92,8 @@ Rect(float x, float y, float w, float h)
 #define TOUCH_MIN_TARGET 44.0f
 
 /*
- * Whether the safe area is taller than it is wide; a square one is landscape,
- * and so is a layout that was never made.
+ * Whether the safe area is taller than it is wide; a square one is
+ * landscape, and so is the layout of a state that has none yet.
  */
 static int
 IsPortrait(touch_rect_t safe)
@@ -140,7 +140,9 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		depth = fminf(0.4f * safe.h, 0.5f * safe.w);	/* the height of the sticks' zones */
 		top = fminf(fmaxf(TOUCH_MIN_TARGET, 0.1f * safe.w * scale), 0.2f * safe.w);
 		b = fminf(fmaxf(TOUCH_MIN_TARGET, 0.11f * safe.w * scale), safe.w / 4.5f);
-		b = fminf(b, (safe.h - depth - top) / 3.1f);
+
+		/* the room with the strip at its largest, so a larger size is never a smaller button */
+		b = fminf(b, (safe.h - depth - 0.2f * safe.w) / 3.1f);
 	}
 
 	p = 1.05f * b;				/* the pitch of the grid */
