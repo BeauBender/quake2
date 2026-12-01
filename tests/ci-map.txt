@@ -86,12 +86,15 @@ harness check-metalfx-report.sh scripts/lib/*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
+# the family range its cases print (FIX258)
+harness check-metalfx-report.sh src/client/refresh/metal/common/mtl_family.h
 # its mutants change mfx.py, ssim.c and scripts/lib/bounded.py, with the
 # helper that writes them, and run against the real host lock; each tree
 # copies scripts/pins/scenarios, its stub pins.sh runs the real one for
 # scenario-args, and the runs read scripts/pins/framediff.c and
 # scripts/pins/text/ (TASK257 review round 1)
 mutants check-metalfx-report.sh tests/check-metalfx-report.sh
+mutants check-metalfx-report.sh src/client/refresh/metal/common/mtl_family.h
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py

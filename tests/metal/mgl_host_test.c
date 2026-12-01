@@ -2917,6 +2917,22 @@ test_famlist_marker(void)
 		CHECK(mgl_famlist_end(tiny, sizeof(tiny), 2, 1) == 0);
 		CHECK(tiny[0] == 'x' && tiny[1] == 'y' && tiny[2] == '\0');
 	}
+
+	/* no room after the last name: the marker goes over its end, and nothing is written past the list */
+	{
+		struct { char list[16]; char guard[4]; } c;
+
+		memset(&c, 'G', sizeof(c));
+		c.list[0] = '\0';
+		n = 0;
+		cut = 0;
+		mgl_famlist_push(c.list, sizeof(c.list), &n, "apple5", &cut);
+		mgl_famlist_push(c.list, sizeof(c.list), &n, "apple10", &cut);
+		mgl_famlist_push(c.list, sizeof(c.list), &n, "apple11", &cut);
+		CHECK(mgl_famlist_end(c.list, sizeof(c.list), n, cut) == 0);
+		CHECK(memcmp(c.list, "apple5 apple...", 16) == 0);
+		CHECK(c.guard[0] == 'G');
+	}
 }
 
 int
