@@ -19,6 +19,8 @@
 #include "../../src/client/header/client.h"
 
 void CL_ParseDownload(void);
+void CL_Download_f(void);
+void CL_ForgetDownloads(void);
 void Z_Stats_f(void);
 
 extern int precache_check, precache_model_skin;
@@ -36,6 +38,15 @@ static byte dls_netbuf[MAX_MSGLEN], dls_svbuf[64];
 static byte dls_file[DLS_HEADER + 4 * MAX_SKINNAME];
 static char dls_log[4096];
 static char dls_dir[MAX_QPATH];
+
+static const char *dls_cvars[] = { "allow_download", "allow_download_models",
+	"allow_download_maps", "allow_download_players", "allow_download_sounds",
+	"cl_nodownload_list" };
+#define DLS_CVARS (sizeof(dls_cvars) / sizeof(dls_cvars[0]))
+
+/* what the cvars were before the first level that dls_done did not end */
+static char dls_values[DLS_CVARS][MAX_QPATH];
+static qboolean dls_saved;
 
 /* a model of count skins in dls_file, none named yet */
 static void
@@ -69,12 +80,29 @@ static void
 dls_level(const char *dir)
 {
 	unsigned checksum;
+	size_t i;
 
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	SZ_Init(&cls.netchan.message, dls_netbuf, sizeof(dls_netbuf));
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
+
+	for (i = 0; !dls_saved && (i < DLS_CVARS); i++)
+	{
+		Q_strlcpy(dls_values[i], Cvar_VariableString(dls_cvars[i]),
+				sizeof(dls_values[i]));
+	}
+
+	dls_saved = true;
 	Cvar_Set("cl_nodownload_list", "");
+
+	/* not left to the code under test: a model another test kept */
+	if (precache_model)
+	{
+		FS_FreeFile(precache_model);
+		precache_model = NULL;
+	}
+
 	CL_ResetPrecacheCheck();
 	Q_strlcpy(dls_dir, dir, sizeof(dls_dir));
 	dls_model(1, DLS_HEADER);
@@ -101,6 +129,14 @@ dls_level(const char *dir)
 static void
 dls_done(void)
 {
+	size_t i;
+
+	for (i = 0; dls_saved && (i < DLS_CVARS); i++)
+	{
+		Cvar_Set(dls_cvars[i], dls_values[i]);
+	}
+
+	dls_saved = false;
 	CL_ResetPrecacheCheck();
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
@@ -244,6 +280,17 @@ TEST(download_skins_zero_count)
 	dls_model(0, DLS_HEADER);
 	dls_asks(DLS_HEADER, "");
 	T_CHECK(strstr(t_console(), DLS_OUTSIDE) == NULL);
+
+	/* no name is outside, wherever they would be */
+	dls_model(0, DLS_HEADER + 1);
+	dls_asks(DLS_HEADER, "");
+	T_CHECK(strstr(t_console(), DLS_OUTSIDE) == NULL);
+	dls_model(0, 0x7fffffff);
+	dls_asks(DLS_HEADER, "");
+	T_CHECK(strstr(t_console(), DLS_OUTSIDE) == NULL);
+	dls_model(0, -1);
+	dls_asks(DLS_HEADER, "");
+	T_CHECK(strstr(t_console(), DLS_OUTSIDE) == NULL);
 	dls_done();
 }
 
@@ -374,6 +421,9 @@ TEST(download_skins_file_not_written)
 	T_EQ_MEM(precache_model, dls_file, len);
 	dls_chunk(-1, 0);
 	T_EQ_STR(dls_request(), "download models/fix265/next.pcx");
+	dls_chunk(-1, 0);
+	dls_play();
+	T_EQ_STR(dls_log, "");
 	dls_done();
 }
 
@@ -403,8 +453,15 @@ TEST(download_skins_model_freed)
 	blocks = dls_blocks();
 	dls_precache();
 	T_CHECK(precache_model != NULL);
+	T_EQ_STR(dls_request(), "download models/fix265/a.pcx");
+
+	/* another file is there now: its names are asked for, not the old */
+	dls_name(0, "models/fix265/c.pcx");
+	dls_name(1, "models/fix265/d.pcx");
+	dls_write("m", DLS_HEADER + 2 * MAX_SKINNAME);
 	dls_precache();
 	T_CHECK(precache_model != NULL);
+	T_EQ_STR(dls_request(), "download models/fix265/c.pcx");
 	T_EQ_INT(dls_blocks(), blocks + 1);
 
 	/* an inline model is there now, and the next is not mistaken for it */
@@ -424,6 +481,14 @@ TEST(download_skins_model_freed)
 	dls_chunk(-1, 0);
 	dls_play();
 	T_EQ_STR(dls_log, "");
+	T_EQ_INT(dls_blocks(), blocks);
+
+	/* the hook between two tests */
+	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/m.md2");
+	dls_precache();
+	T_CHECK(precache_model != NULL);
+	CL_ForgetDownloads();
+	T_CHECK(precache_model == NULL);
 	T_EQ_INT(dls_blocks(), blocks);
 	dls_done();
 }
@@ -477,19 +542,133 @@ TEST(download_skins_precache_during_download)
 	dls_done();
 }
 
-/* a precache that asks for nothing leaves no file open */
-TEST(download_skins_precache_asks_nothing)
+static qboolean
+dls_there(const char *name)
 {
-	dls_level("dlsnone");
+	FILE *f = fopen(va("%s/models/fix265/%s", FS_Gamedir(), name), "rb");
+
+	if (f)
+	{
+		fclose(f);
+	}
+
+	return f != NULL;
+}
+
+/* an answer to the download the precache closed changes nothing */
+static void
+dls_late(int size, int percent)
+{
+	SZ_Clear(&cls.netchan.message);
+	t_console_reset();
+	dls_chunk(size, percent);
+	T_EQ_INT(net_message.readcount, net_message.cursize);
+	T_EQ_INT(cls.netchan.message.cursize, 0);
+	T_EQ_STR(t_console(), "");
+	T_CHECK(cls.download == NULL);
+	dls_holds("m.tmp", "abc");
+	T_CHECK(!dls_there("m.md2"));
+}
+
+/* m.md2 is half there when a precache asks for nothing */
+static void
+dls_dropped(const char *dir, int why)
+{
+	dls_level(dir);
 	cl.configstrings[CS_MODELS + 3][0] = '\0';
 	dls_precache();
 	T_EQ_STR(dls_request(), "download models/fix265/m.md2");
 	dls_chunk(3, 50);
 	T_REQUIRE(cls.download != NULL);
-	cl.configstrings[CS_MODELS + 2][0] = '\0';
+
+	switch (why)
+	{
+		case 0:
+			cl.configstrings[CS_MODELS + 2][0] = '\0';
+			break;
+		case 1:
+			Cvar_Set("allow_download", "0");
+			break;
+		default:
+			cls.state = ca_active;
+			break;
+	}
+
 	dls_precache();
 	T_CHECK(cls.download == NULL);
-	T_CHECK(!strncmp(dls_request(), "begin ", 6));
+
+	if (cls.state == ca_active)
+	{
+		T_EQ_STR(dls_request(), "");
+	}
+	else
+	{
+		T_CHECK(!strncmp(dls_request(), "begin ", 6));
+	}
+
 	dls_holds("m.tmp", "abc");
+}
+
+/* a precache that asks for nothing leaves no file open, and what the
+   server still sends of the download is skipped */
+TEST(download_skins_precache_asks_nothing)
+{
+	static const char *dirs[] = { "dlsnone0", "dlsnone1", "dlsnone2" };
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		dls_dropped(dirs[i], i);
+		dls_late(2, 60);
+		dls_late(0, 60);
+		dls_late(-1, 0);
+		dls_late(-1, 0);
+		dls_late(2, 100);
+
+		/* a second precache with nothing open does not end it */
+		dls_precache();
+		dls_late(2, 60);
+
+		/* asked for again, it is resumed */
+		strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/m.md2");
+		Cvar_Set("allow_download", "1");
+		cls.state = ca_connected;
+		dls_precache();
+		T_EQ_STR(dls_request(), "download models/fix265/m.md2 3");
+		dls_chunk(2, 100);
+		dls_holds("m.md2", "abcab");
+		T_CHECK(!dls_there("m.tmp"));
+	}
+
+	dls_done();
+}
+
+/* a new name without a half file, and the command, end the skipping */
+TEST(download_skins_precache_then_request)
+{
+	dls_dropped("dlsthen0", 0);
+	dls_late(2, 60);
+	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/n.md2");
+	dls_precache();
+	T_EQ_STR(dls_request(), "download models/fix265/n.md2");
+	dls_chunk(2, 100);
+	T_CHECK(dls_there("n.md2"));
+	dls_holds("m.tmp", "abc");
+
+	dls_dropped("dlsthen1", 0);
+	dls_late(2, 60);
+	Cmd_TokenizeString("download models/fix265/d.md2", false);
+	CL_Download_f();
+	T_EQ_STR(dls_request(), "download models/fix265/d.md2");
+	dls_chunk(2, 100);
+	T_CHECK(dls_there("d.md2"));
+	dls_holds("m.tmp", "abc");
+
+	/* the hook between two tests ends it */
+	dls_dropped("dlsthen2", 0);
+	dls_late(2, 60);
+	CL_ForgetDownloads();
+	dls_chunk(-1, 0);
+	T_CONSOLE_HAS("Server does not have this file");
 	dls_done();
 }
