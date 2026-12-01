@@ -480,14 +480,21 @@ refused "Info.plist without CADisableMinimumFrameDurationOnPhone" "CADisableMini
 cp "${m:?}/good.app/Info.plist" "${m:?}/fr0.plist"
 plutil -replace CADisableMinimumFrameDurationOnPhone -bool NO "${m:?}/fr0.plist"
 refused "Info.plist with CADisableMinimumFrameDurationOnPhone false" "CADisableMinimumFrameDurationOnPhone is false" assert_plist "${m:?}/fr0.plist"
-cp "${m:?}/good.app/Info.plist" "${m:?}/noportrait.plist"
-plutil -remove UISupportedInterfaceOrientations.2 "${m:?}/noportrait.plist"
+# each orientation mutant is a fixed list, not an edit of the real one, so no
+# mutant depends on how many entries the plist holds (FIX207)
+ori_mutant() # <name> <json array of orientations>
+{
+	cp "${m:?}/good.app/Info.plist" "${m:?}/$1.plist"
+	plutil -replace UISupportedInterfaceOrientations -json "$2" "${m:?}/$1.plist"
+}
+L=UIInterfaceOrientationLandscapeLeft
+R=UIInterfaceOrientationLandscapeRight
+P=UIInterfaceOrientationPortrait
+ori_mutant noportrait "[\"$L\",\"$R\"]"
 refused "Info.plist without portrait" "not landscape left, landscape right and portrait" assert_plist "${m:?}/noportrait.plist"
-cp "${m:?}/good.app/Info.plist" "${m:?}/upsidedown.plist"
-plutil -insert UISupportedInterfaceOrientations.3 -string UIInterfaceOrientationPortraitUpsideDown "${m:?}/upsidedown.plist"
+ori_mutant upsidedown "[\"$L\",\"$R\",\"$P\",\"UIInterfaceOrientationPortraitUpsideDown\"]"
 refused "Info.plist offering portrait upside down" "not landscape left, landscape right and portrait" assert_plist "${m:?}/upsidedown.plist"
-cp "${m:?}/good.app/Info.plist" "${m:?}/oneside.plist"
-plutil -remove UISupportedInterfaceOrientations.1 "${m:?}/oneside.plist"
+ori_mutant oneside "[\"$R\",\"$P\"]"
 refused "Info.plist offering one landscape only" "not landscape left, landscape right and portrait" assert_plist "${m:?}/oneside.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/noori.plist"
 plutil -remove UISupportedInterfaceOrientations "${m:?}/noori.plist"
