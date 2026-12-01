@@ -62,3 +62,13 @@ removed from the paragraph.
 
 The grammar is narrow on purpose: a count in prose (`yq2test: 462 tests`, a
 round of a card) is not a claim about a file.
+
+## Review round 1
+
+All three passes noted that the check could pass vacuously: if a wording
+change stopped the `count_claims` patterns matching, or `vidrules.c` moved out
+of what `menu_claims` reads, no claim was found and nothing failed.
+`trigger_claims` already failed closed. The check now has a floor: a root with
+no count claim, or no menu include into `src/client/refresh/`, is refused by
+its own line. The real tree has 2 count claims and 3 menu includes. Two
+self-cases (`floor-count`, `floor-menu`) show each refusal.

@@ -28,7 +28,8 @@
 # names it: a wrong count in each of the two forms, a path dropped from
 # CLAUDE.md, a menu include into another refresh directory, a menu include of
 # a header with an external function definition, one with a static function
-# that is not inline, and a missing header. A well-formed count that matches
+# that is not inline, a missing header, a root with no count claim and a root
+# with no menu include into refresh/ (the floor). A well-formed count that matches
 # and an include of an all-inline header are accepted.
 #
 # Usage: tests/check-doc-claims.sh [--no-selftest]
@@ -49,6 +50,7 @@ count_claims() {
 				-e 's/.*(tests\/unit\/test_[A-Za-z0-9_]+\.c)`? \(([0-9]+) tests\).*/\1\t\2/p' \
 				-e 's/.*(tests\/unit\/test_[A-Za-z0-9_]+\.c)`\]\([^)]*\): ([0-9]+) tests.*/\1\t\2/p' \
 				"$_r/$_f" | while IFS=$(printf '\t') read -r _t _n; do
+				[ -z "${SEEN:-}" ] || echo count >> "$SEEN"
 				if [ ! -f "$_r/$_t" ]; then
 					echo "$_f claims $_n tests of $_t, which does not exist"
 					continue
@@ -152,6 +154,7 @@ menu_claims() {
 				*refresh/*) ;;
 				*) continue ;;
 			esac
+			[ -z "${SEEN:-}" ] || echo menu >> "$SEEN"
 			_short=${_f#"$_r"/}
 			case $_rel in
 				src/client/refresh/metal/common/*) ;;
@@ -171,10 +174,21 @@ menu_claims() {
 	done
 }
 
+# The floor: a root with no count claim, or no menu include into refresh/,
+# is refused. Without it a wording change that stops the sed patterns of
+# count_claims matching, or a menu file that moved out of the glob of
+# menu_claims, would pass silently; the floor is there so a pattern drift
+# cannot pass silently. The real tree has 2 count claims and 3 menu includes.
 all_claims() {
+	SEEN=$(mktemp "${TMPDIR:-/tmp}/doc-claims-seen.XXXXXX")
+	export SEEN
 	count_claims "$1"
 	trigger_claims "$1"
 	menu_claims "$1"
+	grep -q '^count$' "$SEEN" || echo "no count claim found in any Markdown file: the patterns of count_claims match nothing"
+	grep -q '^menu$' "$SEEN" || echo "no menu include into src/client/refresh/ found: menu_claims reads nothing"
+	rm -f "$SEEN"
+	unset SEEN
 }
 
 run() {
@@ -232,6 +246,12 @@ if [ "${1:-}" != "--no-selftest" ] && [ "$fail" -eq 0 ]; then
 		esac
 	}
 	expect_ok ok
+	mk floor-count
+	rm -f "$tmp/floor-count/docs/runbook/X.md"
+	refused floor-count "no count claim found"
+	mk floor-menu
+	: > "$tmp/floor-menu/src/client/menu/vidrules.c"
+	refused floor-menu "no menu include into src/client/refresh/ found"
 	# the same tree with an all-inline header and a metal/common include
 	mk count-md
 	sed -i.bak -E 's/\(([0-9]+) tests\)/(999 tests)/' "$tmp/count-md/docs/runbook/X.md"
