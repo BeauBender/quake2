@@ -79,6 +79,10 @@ original clients (Vanilla Quake II) commands are still in place.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
+* **condump <name>**: Writes the console's text to `<name>.txt` in the
+  write directory. A name that needs a directory that is not there yet
+  and has a `.` in its name is refused, and nothing is made.
+
 * **gamemode <mode>**: Provides a convenient way to switch the game mode
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
@@ -220,6 +224,10 @@ original clients (Vanilla Quake II) commands are still in place.
   `rm_rtgate.c`. It refuses any line that is not `set <name> "<value>"`
   and any name that is not a tuning setting, and never edits a file; the
   change itself is made in a pull request.
+
+* **record <name>**: Records the game being played to `demos/<name>.dm2`
+  in the write directory. A name that needs a directory that is not
+  there yet and has a `.` in its name is refused, and nothing is made.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
   write directory.

@@ -396,3 +396,18 @@ TEST(rtpreset_save_set)
 	T_EQ_STR(Cvar_VariableString("r_rt_ao_range"), "256");
 	Restore();
 }
+
+/* FIX264: a file where the presets' directory goes fails the save and ends nothing */
+TEST(rtpreset_save_dir_fails)
+{
+	static char dir[MAX_OSPATH];
+
+	FreshTable(1);
+	t_write_file("rtpfile/presets", "", 0);
+	snprintf(dir, sizeof(dir), "%s/rtpfile", t_tmpdir());
+	RTPreset_SetDir(dir);
+	t_console_reset();
+	T_EQ_INT(RTPreset_Save("nodir"), 0);
+	T_CONSOLE_HAS("couldn't make the directory");
+	Restore();
+}

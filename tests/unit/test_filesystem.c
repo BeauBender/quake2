@@ -1306,3 +1306,127 @@ TEST(fs_safe_relative_name)
 	Com_sprintf(path, sizeof(path), "%s/fix154/escaped.txt", t_tmpdir());
 	T_CHECK(access(path, F_OK) == 0);
 }
+
+/* ---- FS_CreateCommandPath (FIX264): the directories condump, record
+   and rt_preset save make ---- */
+
+static qboolean
+command_make(const char *base, const char *rel)
+{
+	char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/%s/%s", t_tmpdir(), base, rel);
+	t_console_reset();
+
+	return FS_CreateCommandPath("t_cmd", path,
+		strlen(t_tmpdir()) + 1 + strlen(base));
+}
+
+TEST(fs_command_path_dot_dir_refused)
+{
+	t_write_file("cmddot/.keep", "", 0);
+
+	T_EQ_INT(command_make("cmddot", "game.dylib/.txt"), false);
+	T_CONSOLE_HAS("t_cmd: refusing to make the directory");
+	T_EQ_INT(checked_kind("cmddot", "game.dylib"), '-');
+
+	/* looked at before anything is made, whichever component it is */
+	T_EQ_INT(command_make("cmddot", "a/b.c/d/file.txt"), false);
+	T_EQ_INT(checked_kind("cmddot", "a"), '-');
+	T_EQ_INT(command_make("cmddot", "a/b/c./file.txt"), false);
+	T_EQ_INT(command_make("cmddot", "a/.b/file.txt"), false);
+	T_EQ_INT(checked_kind("cmddot", "a"), '-');
+
+	/* a dot in the file's own name is no directory's */
+	T_EQ_INT(command_make("cmddot", "my.demo.dm2"), true);
+
+	/* one that is there is used, a link to one too */
+	t_write_file("cmddot/old.d/.keep", "", 0);
+	T_EQ_INT(symlink("old.d", va("%s/cmddot/lnk.d", t_tmpdir())), 0);
+	T_EQ_INT(command_make("cmddot", "old.d/new/file.txt"), true);
+	T_EQ_INT(checked_kind("cmddot", "old.d/new"), 'd');
+	T_EQ_INT(command_make("cmddot", "lnk.d/more/file.txt"), true);
+	T_EQ_INT(checked_kind("cmddot", "old.d/more"), 'd');
+	T_EQ_INT(command_make("cmddot", "old.d/x.y/file.txt"), false);
+	T_EQ_INT(checked_kind("cmddot", "old.d/x.y"), '-');
+
+	/* a file or a dangling link is not a directory that is there */
+	t_write_file("cmddot/f.d", "", 0);
+	T_EQ_INT(symlink("none", va("%s/cmddot/dang.d", t_tmpdir())), 0);
+	T_EQ_INT(command_make("cmddot", "f.d/file.txt"), false);
+	T_EQ_INT(command_make("cmddot", "dang.d/file.txt"), false);
+	T_EQ_INT(checked_kind("cmddot", "none"), '-');
+}
+
+TEST(fs_command_path_plain_names_made)
+{
+	/* the base is not there, and may have a dot */
+	T_EQ_INT(command_make("cmdnew.d/w", "demos/a//b/file.dm2"), true);
+	T_EQ_INT(checked_kind("cmdnew.d/w", "demos/a/b"), 'd');
+	T_EQ_INT(checked_kind("cmdnew.d/w", "demos/a/b/file.dm2"), '-');
+
+	/* a link to a directory is followed */
+	t_write_file("cmdlink_out/.keep", "", 0);
+	T_EQ_INT(symlink("../../cmdlink_out", va("%s/cmdnew.d/w/link", t_tmpdir())), 0);
+	T_EQ_INT(command_make("cmdnew.d/w", "link/a/file.txt"), true);
+	T_EQ_INT(checked_kind("cmdlink_out", "a"), 'd');
+
+	/* a ".." in the base: nothing made, the open decides */
+	T_EQ_INT(command_make("cmdnew.d/../cmdnew.d/w", "up/file.txt"), true);
+	T_CONSOLE_HAS("refusing to create relative path");
+	T_EQ_INT(checked_kind("cmdnew.d/w", "up"), '-');
+}
+
+/* a failure is reported and ends nothing */
+TEST(fs_command_path_failure_reported)
+{
+	char rel[400], longname[301];
+	char *path;
+
+	t_write_file("cmdfail/file", "", 0);
+	T_EQ_INT(symlink("none", va("%s/cmdfail/dang", t_tmpdir())), 0);
+	T_EQ_INT(command_make("cmdfail", "file/a.txt"), false);
+	T_CONSOLE_HAS("t_cmd: couldn't make the directory");
+	T_EQ_INT(command_make("cmdfail", "dang/a.txt"), false);
+	T_CONSOLE_HAS("t_cmd: couldn't make the directory");
+
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1] = '\0';
+	snprintf(rel, sizeof(rel), "%s/a.txt", longname);
+	T_EQ_INT(command_make("cmdfail", rel), false);
+	T_CONSOLE_HAS("t_cmd: couldn't make the directory");
+
+	/* no path of a file below the base */
+	path = malloc(MAX_OSPATH + 64);
+	T_REQUIRE(path != NULL);
+	memset(path, 'n', MAX_OSPATH + 63);
+	path[1] = '/';
+	path[MAX_OSPATH + 63] = '\0';
+	T_EQ_INT(FS_CreateCommandPath("t_cmd", path, 1), false);
+	free(path);
+	T_EQ_INT(FS_CreateCommandPath("t_cmd", "", 0), false);
+	T_EQ_INT(FS_CreateCommandPath("t_cmd", "abc", 3), false);
+	T_EQ_INT(FS_CreateCommandPath("t_cmd", "abc", 1), false);
+}
+
+/* someone else makes it between the look and the mkdir */
+TEST(fs_command_path_raced_dir_is_there)
+{
+	t_write_file("chkrace/.keep", "", 0);
+	snprintf(race_path, sizeof(race_path), "%s/chkrace/cmd", t_tmpdir());
+	race_kind = 'd';
+	race_hits = 0;
+	T_EQ_INT(command_make("chkrace", "cmd/a.txt"), true);
+	race_path[0] = '\0';
+	T_EQ_INT(race_hits, 1);
+}
+
+/* upscale_textures and import_md5 keep the same rule */
+TEST(fs_checked_path_dot_dir_refused)
+{
+	t_write_file("chkdot/old.d/.keep", "", 0);
+	T_EQ_INT(checked_make("chkdot", "a/b.c/file", NULL), false);
+	T_EQ_INT(checked_kind("chkdot", "a"), '-');
+	T_EQ_INT(checked_make("chkdot", "old.d/a/file.png", NULL), true);
+	T_EQ_INT(checked_kind("chkdot", "old.d/a"), 'd');
+}

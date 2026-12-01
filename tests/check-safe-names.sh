@@ -1,7 +1,8 @@
 #!/bin/sh
 # Invariant: the commands that write a file named by a console argument
 # (condump in src/client/cl_console.c, record in src/client/cl_main.c) call
-# FS_SafeRelativeName(Cmd_Argv(1)) before their first Q_fopen. FS_CreatePath
+# FS_SafeRelativeName(Cmd_Argv(1)) before their first Q_fopen, and make their
+# directories with FS_CreateCommandPath, not FS_CreatePath (FIX264). FS_CreatePath
 # refuses "..", but Q_fopen does not (CLAUDE.md, security boundaries). Those
 # two client files are not in the unit suite, so the commands cannot be
 # driven there; this is a source rule. It runs the rule on scratch mutants
@@ -41,14 +42,19 @@ rule()
 		{
 			if (line == "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { guard = NR }
 			if (guard && NR <= guard + 4 && line == "return;") { safe = 1 }
+			if (line ~ /^if \(!FS_CreateCommandPath\("[a-z]+", name, strlen\(FS_Gamedir\(\)\)\)\)$/) { make = NR }
+			if (make && NR <= make + 3 && line == "return;") { made = 1 }
+			if (index(line, "FS_CreatePath(")) { fatal = 1 }
 			if (index(line, "Q_fopen")) {
 				opens = 1
+				if (!made) { unmade = 1 }
 				if (!safe) { unsafe = 1 }
 			}
 		}
 		END {
 			if (!found) { print fn " not found"; exit }
 			if (!opens) { print fn " has no Q_fopen, the rule is stale"; exit }
+			if (unmade || fatal) { print fn " does not make its directories with if (!FS_CreateCommandPath(...)) and a return;" }
 			if (unsafe) { print fn " reaches Q_fopen without if (!FS_SafeRelativeName(Cmd_Argv(1))) and a return;" }
 		}' "$1"
 }
@@ -100,9 +106,13 @@ for pair in "src/client/cl_console.c Con_Dump_f" "src/client/cl_main.c CL_Record
 		'seen && !gone && /^[ \t]*return;/ { gone = 1; next }
 		 index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
 		 { print }'
+	mutant "directories not checked" "$f" "$fn" \
+		'{ sub(/FS_CreateCommandPath/, "FS_OtherPath"); print }'
+	mutant "fatal directory maker added" "$f" "$fn" \
+		'index($0, "FS_CreateCommandPath") { print "\tFS_CreatePath(name);" } { print }'
 done
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
-echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 16 mutants refused)"
+echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 20 mutants refused)"
