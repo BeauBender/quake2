@@ -1096,8 +1096,7 @@ for v in CHECK_BENCH_MUTANTS CHECK_ZZ_MUTANTS KEEP_ME OTHER_MUTANTS CHECK_x_MUTA
 done
 for n in check-bench.sh check-require-guards.sh check-bench; do
 	printf "map %s=" "$n"
-	mutants_var "$n" || printf "refused"
-	echo
+	mutants_var "$n" || echo refused
 done
 for n in "" a/b.sh "check bench.sh" check.bench.sh "tests/check-bench.sh" "check-bench.sh;x"; do
 	printf "bad [%s]=" "$n"
