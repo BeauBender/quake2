@@ -1280,11 +1280,14 @@ TEST(download_end_resumed_directories)
 	T_EQ_INT(dld_kind("textures/o/o.tmp"), 'f');
 
 	/* what ended is not this session's any more */
-	t_write_file("dleresd/textures/k/b/x.tmp", "ab", 2);
-	CL_ForgetDownloads();
-	dld_run(dld_longname("textures/k/b/x."));
+	dld_run("textures/e/x.wal");
+	T_EQ_INT(dld_kind("textures/e/x.wal"), 'f');
+	T_EQ_INT(unlink(va("%s/textures/e/x.wal", FS_Gamedir())), 0);
+	t_write_file("dleresd/textures/e/x.tmp", "ab", 2);
+	dld_run(dld_longname("textures/e/x."));
 	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/k/b"), 'd');
+	T_EQ_INT(dld_kind("textures/e/x.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/e"), 'd');
 	dld_done();
 }
 
@@ -1308,6 +1311,20 @@ TEST(download_end_resumed_directories_bound)
 	T_EQ_INT(dld_kind("textures/a/x.tmp"), '-');
 	dld_run(dld_longname("textures/q/x."));
 	T_EQ_INT(dld_kind("textures/q"), '-');
+
+	/* those that ended take no room: one before them is not forgotten */
+	CL_ForgetDownloads();
+	dle_begin(dld_longname("textures/u/x."));
+	fclose(cls.download);
+	cls.download = NULL;
+
+	for (i = 0; i < 17; i++)
+	{
+		dld_run(va("textures/v%c/x.wal", 'a' + i));
+	}
+
+	dld_run(dld_longname("textures/u/x."));
+	T_EQ_INT(dld_kind("textures/u"), '-');
 	dld_done();
 }
 
@@ -1328,7 +1345,7 @@ TEST(download_end_open_refused_once)
    and the precache goes on to "begin"; the next one asks again */
 TEST(download_end_list_full)
 {
-	char fn[MAX_OSPATH];
+	char fn[MAX_OSPATH], stats[256] = "";
 	int i;
 
 	dle_level("dlefull", 2, 0);
@@ -1355,9 +1372,17 @@ TEST(download_end_list_full)
 	T_CHECK(i >= MAX_MAP_TEXINFO);
 	T_CHECK(i < 40000);
 	t_console_reset();
+	Z_Stats_f();
+	Q_strlcpy(stats, t_console(), sizeof(stats));
 	strcpy(cls.downloadname, "another.wal");
+	t_console_reset();
 	dld_chunk(-1, 0);
 	T_EQ_INT(dld_count(t_console(), "asking for no more"), 0);
+
+	/* and the list did not grow */
+	t_console_reset();
+	Z_Stats_f();
+	T_EQ_STR(t_console(), stats);
 
 	/* none is forgotten, and no new one is asked for */
 	strcpy(fn, "textures/x/0.wal");
