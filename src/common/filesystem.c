@@ -242,6 +242,24 @@ FS_CreatePath(const char *path)
 	}
 }
 
+/* FIX257: red scaffold, replaced by the checked maker */
+qboolean
+FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
+{
+	(void)baselen;
+	*there = strlen(path);
+	FS_CreatePath(path);
+
+	return true;
+}
+
+void
+FS_RemoveCreatedPath(const char *path, size_t there)
+{
+	(void)path;
+	(void)there;
+}
+
 void
 FS_DPrintf(const char *format, ...)
 {
