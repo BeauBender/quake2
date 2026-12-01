@@ -35,6 +35,9 @@
 
 #include "test.h"
 
+/* cl_download.c's test-only hook */
+void CL_ForgetDownloads(void);
+
 static t_case_t *t_cases;
 static int t_ncases;
 
@@ -855,6 +858,7 @@ main(int argc, char **argv)
 
 		t_current = list[i];
 		t_current_failures = 0;
+		CL_ForgetDownloads();
 		t_console_rearm();
 		t_console_reset();
 

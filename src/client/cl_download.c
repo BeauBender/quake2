@@ -44,20 +44,44 @@ extern byte *precache_model;
    skip over a texture missing on the server. */
 static qboolean dont_restart_texture_stage;
 
-/* The files this precache does not ask for again: the end of their
-   download failed, or the server has not got them. */
+/* Two "-1" answers in a row set it. */
+static qboolean download_second_try;
+
+/* The files whose download went wrong in this precache. One is not asked
+   for again at DOWNLOAD_TRIES: at once when the end of its download failed
+   or its file cannot be found again, after as many "-1" answers otherwise.
+   Without the count a server that answers with a chunk between two "-1"
+   answers has the texture stage start over without an end. */
+#define DOWNLOAD_TRIES 8
+
 typedef struct dlgiven_s
 {
 	struct dlgiven_s *next;
+	int tries;
 	char name[1];
 } dlgiven_t;
 
 static dlgiven_t *download_given_up;
+static int download_num_given_up;
 
-/* The file cls.download was opened on, and how much of its path was
-   there before: the names in cls can be changed under a download. */
+/* What cls.download was opened for, the file it was opened on, and how
+   much of its path was there before: the names in cls can be changed
+   under a download. */
+static char download_name[MAX_OSPATH];
 static char download_path[MAX_OSPATH];
 static size_t download_there;
+
+/* The directories this session made for downloads that have not ended: a
+   resumed one finds them there, and they are still its to remove. When
+   the table is full the oldest is forgotten and its directories stay. */
+typedef struct
+{
+	char path[MAX_OSPATH];
+	size_t there;
+} dlmade_t;
+
+static dlmade_t download_made[16];
+static unsigned download_next_made;
 
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
@@ -67,39 +91,71 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
 
-static qboolean
-CL_DownloadGivenUp(void)
+/* every file a precache names, the skins in models aside: past it the
+   rest of the precache asks for nothing */
+#define DOWNLOAD_MAX_GIVEN_UP (TEXTURE_CNT + MAX_MAP_TEXINFO)
+
+static dlgiven_t *
+CL_FindGivenUp(const char *name)
 {
-	const dlgiven_t *given;
+	dlgiven_t *given;
 
 	for (given = download_given_up; given; given = given->next)
 	{
-		if (!strcmp(given->name, cls.downloadname))
+		if (!strcmp(given->name, name))
 		{
-			return true;
+			break;
 		}
 	}
 
-	return false;
+	return given;
+}
+
+static qboolean
+CL_DownloadGivenUp(const char *name)
+{
+	const dlgiven_t *given;
+
+	if (download_num_given_up >= DOWNLOAD_MAX_GIVEN_UP)
+	{
+		return true;
+	}
+
+	given = CL_FindGivenUp(name);
+
+	return given && (given->tries >= DOWNLOAD_TRIES);
 }
 
 static void
-CL_GiveUpDownload(void)
+CL_GiveUpDownload(const char *name, int tries)
 {
-	dlgiven_t *given;
-	size_t len;
+	dlgiven_t *given = CL_FindGivenUp(name);
 
 	/* a server can answer without a request: each name once */
-	if (CL_DownloadGivenUp())
+	if (!given)
 	{
-		return;
+		size_t len = strlen(name);
+
+		if (download_num_given_up >= DOWNLOAD_MAX_GIVEN_UP)
+		{
+			return;
+		}
+
+		if (++download_num_given_up == DOWNLOAD_MAX_GIVEN_UP)
+		{
+			Com_Printf("Too many failed downloads, asking for no more.\n");
+		}
+
+		given = Z_Malloc((int)(sizeof(*given) + len));
+		memcpy(given->name, name, len + 1);
+		given->next = download_given_up;
+		download_given_up = given;
 	}
 
-	len = strlen(cls.downloadname);
-	given = Z_Malloc((int)(sizeof(*given) + len));
-	memcpy(given->name, cls.downloadname, len + 1);
-	given->next = download_given_up;
-	download_given_up = given;
+	if (given->tries < DOWNLOAD_TRIES)
+	{
+		given->tries += tries;
+	}
 }
 
 static void
@@ -112,7 +168,75 @@ CL_ForgetGivenUp(void)
 		Z_Free(download_given_up);
 		download_given_up = next;
 	}
+
+	download_num_given_up = 0;
 }
+
+static dlmade_t *
+CL_FindDownloadMade(const char *path)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(download_made) / sizeof(download_made[0]); i++)
+	{
+		if (!strcmp(download_made[i].path, path))
+		{
+			return &download_made[i];
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * cls.download was opened on path, for the name in cls.
+ */
+static void
+CL_DownloadOpened(const char *path, size_t there)
+{
+	dlmade_t *made = CL_FindDownloadMade(path);
+	const char *file = strrchr(path, '/');
+
+	Q_strlcpy(download_name, cls.downloadname, sizeof(download_name));
+	Q_strlcpy(download_path, path, sizeof(download_path));
+
+	if (made && (made->there < there))
+	{
+		there = made->there;
+	}
+	else if (file && (there < (size_t)(file - path)))
+	{
+		/* a directory was made */
+		if (!made)
+		{
+			made = CL_FindDownloadMade("");
+		}
+
+		if (!made)
+		{
+			made = &download_made[download_next_made++ %
+				(sizeof(download_made) / sizeof(download_made[0]))];
+		}
+
+		Q_strlcpy(made->path, path, sizeof(made->path));
+		made->there = there;
+	}
+
+	download_there = there;
+}
+
+#ifdef YQ2_UNIT_TESTS
+/* what one test left is not the next one's */
+void
+CL_ForgetDownloads(void)
+{
+	CL_ForgetGivenUp();
+	memset(download_made, 0, sizeof(download_made));
+	download_next_made = 0;
+	dont_restart_texture_stage = false;
+	download_second_try = false;
+}
+#endif
 
 void
 CL_RequestNextDownload(void)
@@ -654,6 +778,8 @@ CL_CheckOrDownloadFile(const char *filename)
 {
 	FILE *fp;
 	char name[MAX_OSPATH];
+	char final[MAX_OSPATH];
+	char temp[MAX_OSPATH];
 	char *ptr;
 
 	/* fix backslashes - this is mostly für UNIX comaptiblity */
@@ -667,9 +793,9 @@ CL_CheckOrDownloadFile(const char *filename)
 		return true;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	Q_strlcpy(final, filename, sizeof(final));
 
-	if (CL_DownloadGivenUp())
+	if (CL_DownloadGivenUp(final))
 	{
 		return true;
 	}
@@ -677,19 +803,24 @@ CL_CheckOrDownloadFile(const char *filename)
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
+	COM_StripExtension(final, temp);
+	Q_strlcat(temp, ".tmp", sizeof(temp));
 
 	/* check to see if we already have a tmp for this
 	   file, if so, try to resume and open the file if
 	   not opened yet */
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
+	CL_DownloadFileName(name, sizeof(name), temp);
 
 	if (!name[0])
 	{
 		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
 		return true;
 	}
+
+	/* both or none: a name that is not asked for leaves those of the
+	   download that is */
+	Q_strlcpy(cls.downloadname, final, sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
 
 	fp = Q_fopen(name, "r+b");
 
@@ -701,8 +832,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		len = ftell(fp);
 
 		cls.download = fp;
-		Q_strlcpy(download_path, name, sizeof(download_path));
-		download_there = strlen(name);
+		CL_DownloadOpened(name, strlen(name));
 
 		/* give the server an offset to start the download */
 		Com_Printf("Resuming %s\n", cls.downloadname);
@@ -730,6 +860,7 @@ CL_Download_f(void)
 {
 	char filename[MAX_OSPATH];
 	char name[MAX_OSPATH];
+	char temp[MAX_OSPATH];
 
 	if (Cmd_Argc() != 2)
 	{
@@ -744,22 +875,24 @@ CL_Download_f(void)
 		return;
 	}
 
-	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
-	Com_Printf("Downloading %s\n", cls.downloadname);
+	Com_Printf("Downloading %s\n", filename);
 
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
-	COM_StripExtension(cls.downloadname, cls.downloadtempname);
-	Q_strlcat(cls.downloadtempname, ".tmp", sizeof(cls.downloadtempname));
+	COM_StripExtension(filename, temp);
+	Q_strlcat(temp, ".tmp", sizeof(temp));
 
-	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
+	CL_DownloadFileName(name, sizeof(name), temp);
 
 	if (!name[0])
 	{
 		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
 		return;
 	}
+
+	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
 
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
@@ -772,6 +905,10 @@ CL_Download_f(void)
  * '.' of the whole name ends the temporary one, so they can be others
  * than the temporary name's, which are there. Windows makes none here,
  * as before.
+ *
+ * It makes no directory with a '.' in its name: the engine looks for
+ * files by such names (the game library, the saves), and no other step
+ * of a download can make one.
  */
 static qboolean
 CL_CreateFinalPath(const char *temp, const char *path, size_t *there)
@@ -782,6 +919,24 @@ CL_CreateFinalPath(const char *temp, const char *path, size_t *there)
 
 	if (strncmp(temp, path, dirlen) != 0)
 	{
+		char dir[MAX_OSPATH];
+		char *dot;
+
+		/* down to the last component with a '.' all must be there */
+		Q_strlcpy(dir, path, sizeof(dir));
+		dir[dirlen] = '\0';
+		dot = strrchr(dir + strlen(FS_Gamedir()), '.');
+
+		if (dot)
+		{
+			*strchr(dot, '/') = '\0';
+
+			if (!Sys_IsDir(dir))
+			{
+				return false;
+			}
+		}
+
 		return FS_CreateDownloadPath(path, strlen(FS_Gamedir()), there);
 	}
 #else
@@ -803,7 +958,6 @@ CL_ParseDownload(void)
 	int r, percent, size;
 	size_t there = 0;
 	qboolean made;
-	static qboolean second_try;
 
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
@@ -811,17 +965,21 @@ CL_ParseDownload(void)
 
 	if (size == -1)
 	{
+		const char *missing = cls.downloadname;
+
 		Com_Printf("Server does not have this file.\n");
 
 		if (cls.download)
 		{
+			missing = download_name;
+
 			/* if here, we tried to resume a
 			 * file but the server said no */
 			fclose(cls.download);
 			cls.download = NULL;
 		}
 
-		if (second_try)
+		if (download_second_try)
 		{
 			/* only the sky and texture stages start over, see below. A
 			   stage has moved on when it asks: one more step would skip
@@ -831,17 +989,22 @@ CL_ParseDownload(void)
 				dont_restart_texture_stage = true;
 			}
 
-			second_try = false;
+			download_second_try = false;
 		}
 		else
 		{
-			second_try = true;
+			download_second_try = true;
 		}
 
-		/* not asked for a second time: a map names a texture often */
+		/* not asked for a second time, a map names a texture often;
+		   where the stage starts over, not without an end */
 		if (dont_restart_texture_stage)
 		{
-			CL_GiveUpDownload();
+			CL_GiveUpDownload(missing, DOWNLOAD_TRIES);
+		}
+		else if (precache_check > ENV_CNT)
+		{
+			CL_GiveUpDownload(missing, 1);
 		}
 
 		CL_RequestNextDownload();
@@ -857,7 +1020,7 @@ CL_ParseDownload(void)
 		return;
 	}
 
-	second_try = false;
+	download_second_try = false;
 
 	/* open the file if not opened yet */
 	if (!cls.download)
@@ -894,12 +1057,13 @@ CL_ParseDownload(void)
 				dont_restart_texture_stage = true;
 			}
 
+			CL_GiveUpDownload(cls.downloadname, DOWNLOAD_TRIES);
+
 			CL_RequestNextDownload();
 			return;
 		}
 
-		Q_strlcpy(download_path, name, sizeof(download_path));
-		download_there = there;
+		CL_DownloadOpened(name, there);
 	}
 
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
@@ -919,6 +1083,8 @@ CL_ParseDownload(void)
 		char oldn[MAX_OSPATH];
 		char newn[MAX_OSPATH];
 		FILE *fp;
+		dlmade_t *ended = CL_FindDownloadMade(download_path);
+		qboolean exists = false;
 
 		fclose(cls.download);
 
@@ -948,6 +1114,7 @@ CL_ParseDownload(void)
 			fclose(fp);
 			Com_Printf("%s already exists, not replacing it.\n", cls.downloadname);
 			Sys_Remove(download_path);
+			exists = true;
 		}
 		else if (!CL_CreateFinalPath(oldn, newn, &there))
 		{
@@ -966,12 +1133,23 @@ CL_ParseDownload(void)
 			}
 		}
 
-		/* nothing of it stays, and it is not asked for again */
+		/* nothing of it stays */
 		if (r)
 		{
 			Sys_Remove(download_path);
 			FS_RemoveCreatedPath(download_path, download_there);
-			CL_GiveUpDownload();
+		}
+
+		if (ended)
+		{
+			ended->path[0] = '\0';
+		}
+
+		/* and it is not asked for again, nor is one that is written but
+		   that the engine does not find (a name of MAX_QPATH) */
+		if (r || exists || !FS_FileExists(download_name))
+		{
+			CL_GiveUpDownload(download_name, DOWNLOAD_TRIES);
 		}
 
 		cls.download = NULL;
