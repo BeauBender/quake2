@@ -84,6 +84,13 @@ Rect(float x, float y, float w, float h)
 }
 
 /*
+ * A button is at least this many points at the default size (Apple's
+ * interface guidelines, 44 x 44): a short window, an iPhone SE's 375
+ * points, would give 41. The scale applies on top of it.
+ */
+#define TOUCH_MIN_TARGET 44.0f
+
+/*
  * The layout, for landscape: a strip at the top with the menu and the
  * console buttons; below it the move stick on the left half and the
  * look stick up to the buttons; two columns of buttons at the right
@@ -104,8 +111,10 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	top = 0.1f * u * scale;			/* the strip of the small buttons */
-	b = 0.11f * u * scale;			/* a button */
+	top = TOUCH_MIN_TARGET > 0.1f * u ? TOUCH_MIN_TARGET : 0.1f * u;	/* the strip of the small buttons */
+	b = TOUCH_MIN_TARGET > 0.11f * u ? TOUCH_MIN_TARGET : 0.11f * u;	/* a button */
+	top *= scale;
+	b *= scale;
 	p = 1.05f * b;				/* the pitch of the grid */
 	right = safe.x + safe.w;
 	bottom = safe.y + safe.h;
