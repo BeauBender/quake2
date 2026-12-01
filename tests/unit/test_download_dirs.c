@@ -1361,6 +1361,37 @@ TEST(download_end_after_begin)
 	dle_end();
 }
 
+/* the flag set by two "-1" answers to a name that is not the one the stages
+   asked for (the player's own download): the texture stage goes on after
+   the texture it asked for, it does not start over and ask for it again */
+TEST(download_end_no_restart_after_flag)
+{
+	int i;
+
+	dle_level("dlenorestart", 3, 0);
+	dld_precache();
+	T_CHECK(dle_play("download models/", 3));
+	T_CHECK(dle_play("download env/", 3));
+	T_EQ_STR(dld_request(), "download textures/fix262/a.wal");
+
+	for (i = 0; i < 2; i++)
+	{
+		Cmd_TokenizeString("download textures/fix263/own.wal", false);
+		CL_Download_f();
+		T_EQ_STR(dld_request(), "download textures/fix263/own.wal");
+		dld_chunk(-1, 0);
+
+		if (!i)
+		{
+			/* the first "-1" starts the stage over: its texture again */
+			T_EQ_STR(dld_request(), "download textures/fix262/a.wal");
+		}
+	}
+
+	T_EQ_STR(dld_request(), "download textures/fix262/b.wal");
+	dle_end();
+}
+
 /* a refusal at the open is remembered: named twice, asked for once */
 TEST(download_end_open_refused_once)
 {

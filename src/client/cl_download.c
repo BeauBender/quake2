@@ -44,6 +44,8 @@ extern byte *precache_model;
    skip over a texture missing on the server. */
 static qboolean dont_restart_texture_stage;
 
+void CL_DownloadFileName(char *dest, int destlen, char *fn);
+
 /* Two "-1" answers in a row set it. */
 static qboolean download_second_try;
 
