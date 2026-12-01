@@ -12,8 +12,8 @@
  * - the fake one (UPSCALE_VT_FAKE; the check renames VideoToolbox's
  *   classes with -D, so Apple's headers declare the renamed ones and
  *   this file implements them). argv[1] is how the fake scaler behaves;
- *   argv[2] "ask" runs the scaling cases on it, whatever
- *   UPSCALE_VT_REQUIRE says. It counts the configurations made and the
+ *   argv[2] "ask" runs the scaling cases on it without
+ *   UPSCALE_VT_REQUIRE=1. It counts the configurations made and the
  *   status reads, so "a run that does not ask makes none" is a result.
  *
  * Asked, three results are kept apart:
@@ -560,7 +560,7 @@ main(int argc, char **argv)
 
 #ifdef UPSCALE_VT_FAKE
 	fake_mode = (argc > 1) ? argv[1] : "good";
-	ask = (argc > 2) && !strcmp(argv[2], "ask");
+	ask = ask || ((argc > 2) && !strcmp(argv[2], "ask"));
 
 	if (mode("probe"))
 	{
