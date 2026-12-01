@@ -12,7 +12,7 @@ shader and no menu source.
 Segments 10.28 and 10.29 of `tests/check-ref-metal.sh`, after FIX247's mirror check (10.27), and item (l) of its
 header. `check-ref-metal` already runs on every gate and in CI's `fast` group. A new `tests/check-*.sh` would also
 be in the `fast` group, so it would run just as often, but it would add a process and its start-up, a line in
-`tests/ci-checks.txt` and in `tests/ci-map.txt`, and its own mutants switch. The segment adds about 4 seconds to a
+`tests/ci-checks.txt` and in `tests/ci-map.txt`, and its own mutants switch. The two segments add about 10 seconds of CPU to a
 check that already takes minutes, and nothing to the selector.
 
 Both checks are one Python 3 program from the system (`python3 -I`), written by the script to its scratch
@@ -29,7 +29,8 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
   variable. These are kept:
   - a called name (followed by `(`);
   - a member after `.`, `->` or `::`;
-  - a keyword or a built-in type;
+  - a keyword or a built-in type, Metal's raytracing types too (`intersector`, `triangle_data`, `instancing`, `ray`,
+    `intersection_result`), so a variable named as one of these is kept as well;
   - an upper-case constant;
   - a name the sources declare at file scope: functions, structs, typedefs, enumerators, globals and macros.
 
@@ -37,23 +38,39 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
   does not.
 - **Hashes:** a body of 4 or more statements is hashed whole (223 today). Every run of 8 consecutive statements of
   any body is hashed too (1735 today), so a block copied into a larger function is found.
-- **Pairs:** a hash met in two places is a pair `<file>:<function> = <file>:<function>`. A pair inside one
+- **Parameters:** two equal hashes count only when every parameter they use has the same place in both
+  signatures. So `f(a, b)` and the same text with `a` and `b` swapped in the signature are no pair, while a copy
+  with renamed parameters is. A body's places are always compared. A run's are compared only when the two parameter
+  lists are the same but for the names: a block copied into another function finds its names at other places, or as
+  locals. Comparing every run's places would drop 18 of the 44 listed pairs, and numbering the
+  parameters by place in the hash itself 22 (both measured). With the rule as it is, 44 pairs are found before and
+  after it, the same ones, none gone and none added.
+- **Pairs:** such a hash met in two places is a pair `<file>:<function> = <file>:<function>`. A pair inside one
   function is possible too: the same run twice. Every pair must be on `dup_known` with its reason, and every listed
   pair must still be found. `dup_known` must hold exactly `dup_cap` lines. `dup_cap` is lowered with each line
   struck off and never raised, as TASK262's `cm_cap`.
-- **Cost:** about 0.2 s for the tree and about 4 s with the mutants, which copy the shader directory five times.
+- **Cost:** about 0.4 s for the tree. Each of the 5 mutants and 2 controls copies the shader
+  directory and runs it again.
 
 What it misses, by design:
 
 - a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole);
 - a copy whose calls or constants differ;
 - a function inside a struct;
+- a whole body of fewer than 8 statements copied with its parameters reordered, or with one added before those
+  it uses (a body's places are compared), and a run copied between two functions of one parameter list at other places;
+- the statements of a body after one that ends an index within an index, `a[b[i]]`: the tokenizer reads `]]` as an
+  attribute's end, so the rest of the body is one statement (in `rm_rtdir.metal`, `rm_rtmodel.metal` and
+  `rm_rtshadow.metal` today);
 - a second copied block between two functions already listed as a pair: the list is per pair, not per hash, so
   that an edit to both copies of a listed pair does not fail the check.
 
+What it refuses although it is no copy: a run of 8 or more equal statements that use no parameter, or that two
+functions with different parameter lists use at swapped places.
+
 ### Mutants
 
-Each mutant is refused by its own line alone (`RM_CHECK_VERBOSE=1`):
+Each mutant is refused by its own line alone, and each control passes (`RM_CHECK_VERBOSE=1`):
 
 ```
   duplicate-body mutant copy: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
@@ -61,13 +78,27 @@ Each mutant is refused by its own line alone (`RM_CHECK_VERBOSE=1`):
   duplicate-body mutant run: dup: a repeated run of 8 statements: common/rm_rtao_stages.h:rm_rtao_px = rm_rtshadow_rs.metal:rm_rtao_fresh_run (lines 87 and 181, 4 hashes)
   duplicate-body mutant gone: dup: a listed pair is gone, strike it off dup_known: common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits
   duplicate-body mutant grown: dup: dup_known holds 45 lines, not dup_cap's 44: the list never grows, and dup_cap is lowered with each line struck off
+  duplicate-body control swapped: passes
+  duplicate-body control swaprun: passes
 ```
 
 - `copy`: `rm_rts_px_term`'s body, unmarked, under a new name in a scratch copy of `rm_rtshadow_rs.metal`.
-- `renamed`: the same, with every local renamed (`pidx`, `pvis`, `t` and `i`).
+- `renamed`: the same, with every local (`pidx`, `pvis`, `t` and `i`) and every parameter (`s`, `w` and `lights`)
+  renamed. The check greps that each of the seven names is in the copy and in none of the renamed text.
 - `run`: `rm_rtao_px`'s body with one statement before it. The body's hash differs, and 4 of its runs of 8 match.
 - `gone`: a listed pair's body changed in `common/mtl_rtm_math.h`.
 - `grown`: the `copy` mutant with its pair added to the list, so only the length line refuses it.
+- `swapped` and `swaprun` (the controls): a function of 4 statements, and one of 10, beside the same text with two
+  float parameters swapped in the signature. Unswapped, each must be refused (1 and 4 hashes), so the control is live.
+
+The targets the mutants edit, counted on this commit: `^rm_rts_px_term(` 1, `^rm_rtao_px(` 1 and its `^{$` 1,
+`mtl_rtm_math.h`'s `return b.u;` 1; a mutant that changes nothing fails the check. Against the rule before the place
+comparison both controls fail:
+
+```
+check-ref-metal: the duplicate-body check refuses the same text with its parameters swapped (swapped)
+check-ref-metal: the duplicate-body check refuses the same text with its parameters swapped (swaprun)
+```
 
 ### The allowlist: 44 pairs, `dup_cap` 44
 
@@ -133,19 +164,37 @@ change frames. So each one moves only with a pin run, under a card of its own.
 ## Menu reads of renderer cvars (segment 10.29)
 
 - **Reads counted:** under `src/client/menu/` (10 files), with comments dropped, the check counts:
-  - every `Cvar_VariableValue("r_...")` and `Cvar_VariableString("r_...")`;
-  - every `Cvar_Get("r_...", ...)->value` or `->string`;
-  - every `->value` or `->string` of a `cvar_t *` set from `Cvar_Get` or `Cvar_FindVar("r_...")`: `r_mode`,
-    `r_hudscale`, `r_consolescale`, `r_menuscale`, `r_vsync`, `gl_anisotropic` and `gl_msaa_samples` in
-    `videomenu.c`;
-  - every `Cvar_VariableValue` or `Cvar_VariableString` whose argument is not a literal, counted as `(by-name)`.
-    These are the menu's table rows (`c->cvar`, `VidRules_RTControl(k)->cvar`), which a grep for `"r_` misses.
-- **Reads that pass:** a read that is the argument of a function defined in a `common/rm_*_reader.h`
-  (`rm_fx_read`, `rm_dn_read`) is the renderer's own reader and passes. None does today: the menu reaches the
-  readers through `VidRules_ScalerIndex` and `VidRules_DenoiserIndex`.
+  - every `Cvar_VariableValue(...)` and `Cvar_VariableString(...)`;
+  - every `Cvar_Get(...)` and `Cvar_FindVar(...)` whose result is read: `->value` or `->string`, and the same fields
+    through `(*Cvar_Get(...)).value` and `Cvar_Get(...)[0].value`;
+  - every read, in the same forms, of a `cvar_t *` that the same file sets from `Cvar_Get("r_...")` or
+    `Cvar_FindVar("r_...")`: `r_mode`, `r_hudscale`, `r_consolescale`, `r_menuscale`, `r_vsync`, `gl_anisotropic`
+    and `gl_msaa_samples` in `videomenu.c`. A struct's member counts too (`s.cv->value`, `s->cv->value`), by the
+    member's name.
+
+  The first two count a name `"r_..."` under that cvar, and any first argument that is not a literal as `(by-name)`.
+  These are the menu's table rows (`c->cvar`, `VidRules_RTControl(k)->cvar`, `VidRules_Cvar`'s), which a grep for
+  `"r_` misses. A literal of another prefix is not counted.
+- **Reads that pass:** a read that is the whole argument of its own cvar's reader, defined in a
+  `common/rm_*_reader.h` (`rm_fx_read` for `r_metalfx`, `rm_dn_read` for `r_rt_denoiser`), is the renderer's own
+  reader and passes. The check fails if those headers define a reader it has no cvar for, or lack one it names. None
+  passes today: the menu reaches the readers through `VidRules_ScalerIndex`, `VidRules_DenoiserIndex` and
+  `OptSearch_PlayerScaler`.
 - **The rule:** every other read is counted per cvar and file. The count must equal `menu_exempt`'s count for that
   cvar and file, and every line of the list gives a reason. A new read is refused, even of a cvar already on the
-  list. So is a count left above the reads, which must be lowered or struck off. 106 reads today.
+  list. So is a count left above the reads, which must be lowered or struck off. 109 reads today, 17 of
+  them `(by-name)` in `videomenu.c`: 14 table rows, and the color light, bloom and dynamic light rows, which read
+  `Cvar_Get(cv, ...)->value` of `VidRules_Cvar`'s name.
+
+### What it misses
+
+- a copy of the pointer: `cvar_t *p = r_vsync; p->value`, or a `cvar_t *` passed to a function;
+- a pointer set from a name that is not a literal (`adr = Cvar_Get(buffer, ...)` in `menu.c`, the address book), from
+  a cast or a ternary, from an array's element (`cv[0] = Cvar_Get(...)`), or from the `Cvar_Set`, `Cvar_ForceSet` or
+  `Cvar_FullSet` that also return one, and a read of those three calls' own result;
+- a pointer set in another file than the one that reads it (the names are kept per file), and an index other than 0;
+- the fields other than `value` and `string` (`latched_string`, `modified`);
+- a read behind a macro or a function pointer, or in a function outside `src/client/menu/`.
 
 ### Mutants
 
