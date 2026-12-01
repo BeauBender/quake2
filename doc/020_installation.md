@@ -561,3 +561,15 @@ controls menu. When a physical controller is connected it is used
 instead, the controls are not drawn, and they come back when it is
 disconnected. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
+
+A hardware keyboard works with nothing to configure: the keys are those of
+the game's own *default.cfg*, and of *config.cfg* once there is one, as on
+a desktop, and the controls menu changes them. The first key pressed in
+the game hides the touch controls, and a touch brings them back. On a
+keyboard without an Esc key, press and release the Command key alone,
+within half a second: that is Esc, which opens the menu and goes back in
+it. Hold Shift and do the same for the console; the backquote key, left of 1,
+opens it too, where the keyboard has one. A Command key you have bound
+(`bind COMMAND` in the console; the controls menu cannot capture it) is
+never taken for this. There is no stand-in for the function keys: save and
+load from the menu, or bind their commands to other keys.
