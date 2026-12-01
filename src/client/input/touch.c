@@ -84,6 +84,13 @@ Rect(float x, float y, float w, float h)
 }
 
 /*
+ * A button is at least this many points at the default size (Apple's
+ * interface guidelines, 44 x 44): a short window, an iPhone SE's 375
+ * points, would give 41. The scale applies on top of it.
+ */
+#define TOUCH_MIN_TARGET 44.0f
+
+/*
  * The layout, for landscape: a strip at the top with the menu and the
  * console buttons; below it the move stick on the left half and the
  * look stick up to the buttons; two columns of buttons at the right
@@ -104,8 +111,10 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	top = 0.1f * u * scale;			/* the strip of the small buttons */
-	b = 0.11f * u * scale;			/* a button */
+	top = TOUCH_MIN_TARGET > 0.1f * u ? TOUCH_MIN_TARGET : 0.1f * u;	/* the strip of the small buttons */
+	b = TOUCH_MIN_TARGET > 0.11f * u ? TOUCH_MIN_TARGET : 0.11f * u;	/* a button */
+	top *= scale;
+	b *= scale;
 	p = 1.05f * b;				/* the pitch of the grid */
 	right = safe.x + safe.w;
 	bottom = safe.y + safe.h;
@@ -599,6 +608,62 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	}
 
 	return s;
+}
+
+/*
+ * v in points to the nearest pixel, held to 0 to side: as ref_metal
+ * rounds each edge of the safe rectangle (rm_edge_px in rm_pure.c).
+ */
+static int
+EdgePx(float v, float density, int side)
+{
+	const float px = v * density;
+
+	if (!(px > 0.0f))
+	{
+		return 0;
+	}
+
+	if (!(px < (float)side))
+	{
+		return side;
+	}
+
+	return (int)(px + 0.5f);
+}
+
+touch_rect_t
+Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
+{
+	float sx, sy, ox = 0.0f, oy = 0.0f;
+	int left, top, right, bottom;
+
+	if (!(density > 0.0f) || pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0)
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	/* the insets ref_metal takes from the same rectangle (rm_safe_insets) */
+	left = EdgePx(safe.x, density, pw);
+	top = EdgePx(safe.y, density, ph);
+	right = pw - EdgePx(safe.x + safe.w, density, pw);
+	bottom = ph - EdgePx(safe.y + safe.h, density, ph);
+
+	if (vw == pw - left - right && vh == ph - top - bottom)
+	{
+		/* viddef is the safe rectangle, presented at its place in the window */
+		sx = sy = density;
+		ox = (float)left;
+		oy = (float)top;
+	}
+	else
+	{
+		/* no inset placed: the frame covers the whole window */
+		sx = density * (float)vw / (float)pw;
+		sy = density * (float)vh / (float)ph;
+	}
+
+	return Rect(r.x * sx - ox, r.y * sy - oy, r.w * sx, r.h * sy);
 }
 
 int
