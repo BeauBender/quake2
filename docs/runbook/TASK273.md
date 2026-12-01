@@ -20,9 +20,8 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 
 ## The duplicate-body detector (segment 10.28)
 
-- **Sources:** every `.metal` file under `src/client/refresh/metal/`, and each header one includes, its own
-  includes followed: 20 shader files and 21 headers today (the `common/*.h` they reach and
-  `rm_rtshadow_rs_count.h`).
+- **Sources:** every `.metal` file under `src/client/refresh/metal/`, each header one includes (its own includes
+  followed) and every `common/*.h`, so a header no shader reaches yet is read: 20 shader files and 28 headers today.
 - **Normalization:** comments and preprocessor lines are dropped. Both branches of an `#if` stay. Each function
   body is cut into statements: after a `;`, `{` or `}` outside brackets, with a lone `}` joining the statement after
   it. Every local name becomes `$0`, `$1`, ... in the order it first appears. A local name is a parameter or a
@@ -36,20 +35,20 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 
   So a copy with renamed locals hashes the same, and a copy that calls another function or uses another constant
   does not.
-- **Hashes:** a body of 4 or more statements is hashed whole (223 today). Every run of 8 consecutive statements of
-  any body is hashed too (1735 today), so a block copied into a larger function is found.
+- **Hashes:** a body of 4 or more statements is hashed whole (230 today). Every run of 8 consecutive statements of
+  any body is hashed too (1818 today), so a block copied into a larger function is found.
 - **Parameters:** two equal hashes count only when every parameter they use has the same place in both
   signatures. So `f(a, b)` and the same text with `a` and `b` swapped in the signature are no pair, while a copy
-  with renamed parameters is. A body's places are always compared. A run's are compared only when the two parameter
-  lists are the same but for the names: a block copied into another function finds its names at other places, or as
-  locals. Comparing every run's places would drop 18 of the 44 listed pairs, and numbering the
-  parameters by place in the hash itself 22 (both measured). With the rule as it is, 44 pairs are found before and
-  after it, the same ones, none gone and none added.
+  with renamed parameters is. The places are compared only when the two parameter lists are the same but for the
+  names. Under a list that differs in its types or by an added parameter, the texts count whatever the places are:
+  a block copied into another function finds its names at other places, or as locals. Comparing every place always
+  would drop 18 of the 44 listed pairs (measured). With the rule as it is, 44 pairs are found, the same ones, none
+  gone and none added.
 - **Pairs:** such a hash met in two places is a pair `<file>:<function> = <file>:<function>`. A pair inside one
   function is possible too: the same run twice. Every pair must be on `dup_known` with its reason, and every listed
   pair must still be found. `dup_known` must hold exactly `dup_cap` lines. `dup_cap` is lowered with each line
-  struck off and never raised, as TASK262's `cm_cap`.
-- **Cost:** about 0.4 s for the tree. Each of the 5 mutants and 2 controls copies the shader
+  struck off and never raised, as TASK262's `cm_cap`. A key listed twice, here or in `menu_exempt`, is refused.
+- **Cost:** about 0.4 s for the tree (measured). Each of the 9 mutants and 2 controls copies the shader
   directory and runs it again.
 
 What it misses, by design:
@@ -57,11 +56,8 @@ What it misses, by design:
 - a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole);
 - a copy whose calls or constants differ;
 - a function inside a struct;
-- a whole body of fewer than 8 statements copied with its parameters reordered, or with one added before those
-  it uses (a body's places are compared), and a run copied between two functions of one parameter list at other places;
-- the statements of a body after one that ends an index within an index, `a[b[i]]`: the tokenizer reads `]]` as an
-  attribute's end, so the rest of the body is one statement (in `rm_rtdir.metal`, `rm_rtmodel.metal` and
-  `rm_rtshadow.metal` today);
+- a copy of a body, or of a run, between two functions of one parameter list with the places reordered, where
+  the text is the same: the places are compared, so it is no pair (the swapped-parameter controls hold this);
 - a second copied block between two functions already listed as a pair: the list is per pair, not per hash, so
   that an edit to both copies of a listed pair does not fail the check.
 
@@ -80,6 +76,10 @@ Each mutant is refused by its own line alone, and each control passes (`RM_CHECK
   duplicate-body mutant grown: dup: dup_known holds 45 lines, not dup_cap's 44: the list never grows, and dup_cap is lowered with each line struck off
   duplicate-body control swapped: passes
   duplicate-body control swaprun: passes
+  duplicate-body mutant addparam: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_added_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant header: dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (lines 4 and 93, 1 hash)
+  duplicate-body mutant rtdirrun: dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (lines 404 and 178, 2 hashes)
+  duplicate-body mutant dupkey: dup: a dup_known key is listed twice: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice
 ```
 
 - `copy`: `rm_rts_px_term`'s body, unmarked, under a new name in a scratch copy of `rm_rtshadow_rs.metal`.
@@ -88,11 +88,20 @@ Each mutant is refused by its own line alone, and each control passes (`RM_CHECK
 - `run`: `rm_rtao_px`'s body with one statement before it. The body's hash differs, and 4 of its runs of 8 match.
 - `gone`: a listed pair's body changed in `common/mtl_rtm_math.h`.
 - `grown`: the `copy` mutant with its pair added to the list, so only the length line refuses it.
+- `addparam`: the `copy` under a head with one parameter added in front (`float extra`), so every place shifts. It
+  fails (passes the mutant) with the rule that always compares a body's places.
+- `header`: the copy in a new `common/rm_fresh_unused.h`, which no `.metal` file includes. It fails without
+  the `common/*.h` sources.
+- `rtdirrun`: the 9 statements after `lights[k.i[j]]` in `rm_rtdir_direct`, in a new function. The `]]` of that
+  index was read as an attribute's end, so every statement after it was one; the tokenizer no longer has `[[` or `]]`
+  as tokens (an attribute `[[buffer(13)]]` is two brackets each side, balanced). It fails with the old tokenizer.
+- `dupkey`: the `copy` with its pair on the list twice and `dup_cap` raised by 2, so only the repeated key refuses it.
 - `swapped` and `swaprun` (the controls): a function of 4 statements, and one of 10, beside the same text with two
   float parameters swapped in the signature. Unswapped, each must be refused (1 and 4 hashes), so the control is live.
 
 The targets the mutants edit, counted on this commit: `^rm_rts_px_term(` 1, `^rm_rtao_px(` 1 and its `^{$` 1,
-`mtl_rtm_math.h`'s `return b.u;` 1; a mutant that changes nothing fails the check. Against the rule before the place
+`mtl_rtm_math.h`'s `return b.u;` 1, and for `rtdirrun` `lights\[k\.i\[j\]\];` 1 in `rm_rtdir.metal`;
+`addparam`'s `^rm_rts_fresh_term(` 1 in the `copy`'s text; a mutant that changes nothing fails the check. Against the rule before the place
 comparison both controls fail:
 
 ```
@@ -188,6 +197,8 @@ change frames. So each one moves only with a pin run, under a card of its own.
 
 ### What it misses
 
+- a chained assignment: `a = b = Cvar_Get("r_...", ...)` sets `b`, but only the name next to the `=` is kept
+  (`a` is read unseen);
 - a copy of the pointer: `cvar_t *p = r_vsync; p->value`, or a `cvar_t *` passed to a function;
 - a pointer set from a name that is not a literal (`adr = Cvar_Get(buffer, ...)` in `menu.c`, the address book), from
   a cast or a ternary, from an array's element (`cv[0] = Cvar_Get(...)`), or from the `Cvar_Set`, `Cvar_ForceSet` or
@@ -212,12 +223,13 @@ change frames. So each one moves only with a pin run, under a card of its own.
   menu-reader mutant byname: menu: videomenu.c reads (by-name) 18 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2188, 2197, 2206, 2683), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant wrongreader: menu: vidrules.c reads r_rt_denoiser 1 time (line 1384), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant stale: menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off
+  menu-reader mutant dupkey: menu: a menu_exempt key is listed twice: r_rt_sunscale videomenu.c 1 | twice
   menu-reader control reader: passes, 1 read through a reader
   menu-reader control otherfile: passes, 0 read through a reader
 ```
 
-Thirteen mutants are refused, each by its own line alone (its file and cvar), and two controls pass. Each adds a
-function that reads, except `stale`:
+Fourteen mutants are refused, each by its own line alone (its file and cvar), and two controls pass. Each adds a
+function that reads, except `stale`, and `dupkey` also lists its key twice:
 
 - `newcvar`: a new cvar read.
 - `again`: one more read of an exempt cvar, spaced `Cvar_VariableValue ( "r_presentation" )`.
@@ -227,6 +239,8 @@ function that reads, except `stale`:
 - `byname`: a new by-name read.
 - `wrongreader`: `rm_fx_read(Cvar_VariableValue("r_rt_denoiser"))`, the reader of another cvar.
 - `stale`: a read removed, with its count left on the list (its `grep` target is on 1 line of `videomenu.c`).
+- `dupkey`: a new read of `r_rt_sunscale` with its line on `menu_exempt` twice (count 1 each), so only the repeated
+  key refuses it.
 - `reader` (a control): `rm_fx_read(Cvar_VariableValue("r_metalfx"))` in `vidrules.c` must pass, counted as a
   read through a reader.
 - `otherfile` (a control): `r_vsync->value` in `vidrules.c`, which sets no `r_vsync`, must not be counted.
@@ -292,6 +306,6 @@ The classes:
 `tests/check-ref-metal.sh` on this branch:
 
 ```
-10.28	; 20 shader files and 21 headers, 223 bodies and 1735 runs of 8 hashed, 44 repeated pairs, 44 on dup_known (dup_cap 44), 5 mutants refused, 2 swapped-parameter controls passed
-10.29	; 10 menu files, 109 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 13 mutants refused, 2 controls passed
+10.28	; 20 shader files and 28 headers, 230 bodies and 1818 runs of 8 hashed, 44 repeated pairs, 44 on dup_known (dup_cap 44), 9 mutants refused, 2 swapped-parameter controls passed
+10.29	; 10 menu files, 109 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 14 mutants refused, 2 controls passed
 ```

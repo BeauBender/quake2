@@ -2050,24 +2050,28 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # VidRules_* functions that take a float. Both checks below are one Python 3 program from the system, run with -I
 # (rs.py, written to the scratch directory), with no package and no build.
 #
-# (1) Repeated shader code. The sources are every .metal file under src/client/refresh/metal/ and each header one
-# includes, its includes followed (common/*.h and rm_rtshadow_rs_count.h). Comments and preprocessor lines are
-# dropped, and each function body is cut into statements (after a ";", "{" or "}" outside brackets; a lone "}"
-# joins the statement after it). A body of 4 or more statements is hashed whole, and every run of 8 consecutive
-# statements of any body is hashed, so a block copied into a larger function is found too. Before hashing, every
-# local name (a parameter or a variable: not a call, a member after "." or "->", a type, a keyword, an upper-case
-# constant or a name the sources declare at file scope) becomes $0, $1, ... in the order it first appears, so a
-# copy with renamed locals hashes the same. A hash met in two places is a pair "<file>:<function> =
+# (1) Repeated shader code. The sources are every .metal file under src/client/refresh/metal/, each header one
+# includes, its includes followed, and every common/*.h (so a header no shader reaches yet is read). Comments and
+# preprocessor lines are dropped, and each function body is cut into statements (after a ";", "{" or "}" outside
+# brackets; a lone "}" joins the statement after it). A body of 4 or more statements is hashed whole, and every run
+# of 8 consecutive statements of any body is hashed, so a block copied into a larger function is found too. Before
+# hashing, every local name (a parameter or a variable: not a call, a member after "." or "->", a type, a keyword,
+# an upper-case constant or a name the sources declare at file scope) becomes $0, $1, ... in the order it first
+# appears, so a copy with renamed locals hashes the same. A hash met in two places is a pair "<file>:<function> =
 # <file>:<function>" when each parameter it uses also has the same place in both signatures, so f(a, b) is no copy
-# of the same text with a and b swapped; a run's places are compared only when the two parameter lists are the same
-# but for the names, since a block copied into another function finds its names elsewhere. Every pair must be on dup_known with its reason, and every listed pair must still be found;
-# the list holds exactly dup_cap lines, lowered with each line struck off and never raised, as cm_cap. What it
-# misses: a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole), a
-# copy whose calls or constants differ, a function inside a struct, and a second copy between a pair already on
-# the list. The runbook (docs/runbook/TASK273.md) lists the rest. Mutants, each refused by its own line alone: rm_rts_px_term's body under a new name in
-# rm_rtshadow_rs.metal (copy), the same with every local and parameter renamed (renamed), rm_rtao_px's body with a statement
-# before it (run: only its runs match), a listed pair's body changed (gone), and a copy with its pair added to the
-# list (grown). Controls, which must pass: a function and its copy with two parameters of one type swapped in the
+# of the same text with a and b swapped; two texts under parameter lists that differ but for the names (their
+# types, or a parameter added) are compared by no place, since a block copied into another function finds its
+# names elsewhere. Every pair must be on dup_known with its reason, and every listed pair must still be found;
+# the list holds exactly dup_cap lines, lowered with each line struck off and never raised, as cm_cap, and a key
+# is listed once (as menu_exempt's). What it misses: a copy with one statement changed in every run of 8 (a body
+# below 4 statements is not hashed whole), a copy whose calls or constants differ, a function inside a struct,
+# and a second copy between a pair already on the list. The runbook (docs/runbook/TASK273.md) lists the rest.
+# Mutants, each refused by its own line alone: rm_rts_px_term's body under a new name in rm_rtshadow_rs.metal
+# (copy), the same with every local and parameter renamed (renamed), rm_rtao_px's body with a statement before it
+# (run: only its runs match), a listed pair's body changed (gone), a copy with its pair added to the list (grown),
+# the copy under a head with a parameter added in front (addparam), the copy in a header no shader includes
+# (header), the run after lights[k.i[j]] in rm_rtdir_direct under a new name (rtdirrun) and a pair listed twice
+# (dupkey). Controls, which must pass: a function and its copy with two parameters of one type swapped in the
 # signature, 4 statements (swapped, the body's hash) and 10 (swaprun, the runs' too).
 #
 # (2) Menu reads of renderer cvars. Under src/client/menu/, comments dropped: every Cvar_VariableValue and
@@ -2082,8 +2086,9 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # (getval), the same of a name that is not a literal (getname), Cvar_FindVar(...)->value (findval),
 # (*Cvar_Get(...)).value (derefget), Cvar_Get(...)[0].value (indexget), a cached cvar_t's ->value (cached), its
 # (*p).value (deref), a member's ->value (member), a by-name read (byname), another cvar through rm_fx_read
-# (wrongreader) and a read removed (stale), refused as a count left above. Controls, which must pass: a read through
-# rm_fx_read (reader), and another file's own variable of a cached name (otherfile).
+# (wrongreader), a read removed (stale), refused as a count left above, and a cvar and file listed twice (dupkey).
+# Controls, which must pass: a read through rm_fx_read (reader), and another file's own variable of a cached name
+# (otherfile).
 cat > "${tmp:?}/rs.py" <<'PYEOF'
 import hashlib, os, re, sys
 
@@ -2103,7 +2108,7 @@ TOK = re.compile(r'''
 	(?P<id>[A-Za-z_][A-Za-z0-9_]*)
 	| (?P<num>(?:[0-9]|\.[0-9])(?:[eEpP][+-]|[0-9A-Za-z_.])*)
 	| (?P<str>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')
-	| (?P<op>::|->|<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|\[\[|\]\]|[^\sA-Za-z0-9_])
+	| (?P<op>::|->|<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|[^\sA-Za-z0-9_])
 ''', re.X)
 
 
@@ -2173,15 +2178,11 @@ def match(t, i, o, c):
 
 
 def fn_name(hdr):
-	"""the name before the parameter list of a definition's head, skipping __attribute__((...)) and [[...]]"""
+	"""the name before the parameter list of a definition's head, skipping __attribute__((...))"""
 	i = 0
 	while i < len(hdr):
 		if hdr[i][0] == '__attribute__' and i + 1 < len(hdr) and hdr[i + 1][0] == '(':
 			i = match(hdr, i + 1, '(', ')') + 1
-		elif hdr[i][0] == '[[':
-			while i < len(hdr) and hdr[i][0] != ']]':
-				i += 1
-			i += 1
 		elif hdr[i][0] == '(':
 			return hdr[i - 1][0] if i and hdr[i - 1][1] == 'id' else None
 		else:
@@ -2191,8 +2192,7 @@ def fn_name(hdr):
 
 def params(hdr):
 	"""(the parameter names of a definition's head, by their place in it, and the list's text without the names): a
-	name is the last of each piece of the list between commas outside brackets and <>, before its [[...]], [...] or
-	default"""
+	name is the last of each piece of the list between commas outside brackets and <>, before its [...] or default"""
 	i = 0
 	while i < len(hdr) and hdr[i][0] != '(':
 		i = match(hdr, i + 1, '(', ')') + 1 if hdr[i][0] == '__attribute__' else i + 1
@@ -2202,11 +2202,11 @@ def params(hdr):
 			out.append(name)
 			name, done = None, False
 			continue
-		if d == 0 and x[0] in ('[', '[[', '='):
+		if d == 0 and x[0] in ('[', '='):
 			done = True
-		if x[0] in ('(', '[', '[[', '<', '{'):
+		if x[0] in ('(', '[', '<', '{'):
 			d += 1
-		elif x[0] in (')', ']', ']]', '>', '}'):
+		elif x[0] in (')', ']', '>', '}'):
 			d -= 1
 		elif d == 0 and not done and x[1] == 'id':
 			name = x[0]
@@ -2281,8 +2281,8 @@ def norm(toks, globs, pars):
 
 def alike(x, y):
 	"""do two equal texts use their functions' parameters alike? Each name has the same place in both signatures.
-	A run of a function with another parameter list (its types) may be a copy whatever the places are."""
-	return x[3] == y[3] or (x[1] == 'run' and x[4] != y[4])
+	Texts under another parameter list (its types, or a parameter added) may be a copy whatever the places are."""
+	return x[3] == y[3] or x[4] != y[4]
 
 
 def statements(body):
@@ -2312,10 +2312,11 @@ def statements(body):
 
 
 def shader_sources(top):
-	"""every .metal file under top and each header one includes, its includes followed"""
+	"""every .metal file under top, each header one includes (its includes followed) and every common/*.h"""
 	out = set()
 	for dp, _, fs in os.walk(top):
 		out.update(os.path.relpath(os.path.join(dp, f), top) for f in fs if f.endswith('.metal'))
+	out.update('common/' + f for f in os.listdir(top + '/common') if f.endswith('.h'))
 	todo = sorted(out)
 	while todo:
 		p = todo.pop()
@@ -2328,7 +2329,8 @@ def shader_sources(top):
 
 
 def listed(path, fields):
-	"""the list's lines as (key, reason, line), the reason after " | "; a line without one is reported"""
+	"""the list's lines as (key, reason, line), the reason after " | ": those without one, and the lines of a key
+	listed twice, are reported as well"""
 	out, bad = [], []
 	for line in read(path).splitlines():
 		if not line.strip():
@@ -2337,7 +2339,12 @@ def listed(path, fields):
 		if not sep or not why.strip() or len(key.split()) != fields:
 			bad.append(line)
 		out.append((' '.join(key.split()), why.strip(), line))
-	return out, bad
+	seen, twice = set(), []
+	for key, _, line in out:
+		if key in seen:
+			twice.append(line)
+		seen.add(key)
+	return out, bad, twice
 
 
 def dup(top, known_path, cap, stats):
@@ -2375,9 +2382,11 @@ def dup(top, known_path, cap, stats):
 				if x[1] == 'body':
 					got[0] = 'body'
 				got[3] += 1
-	known, bad = listed(known_path, 3)
+	known, bad, twice = listed(known_path, 3)
 	for line in bad:
 		print('dup: a dup_known line is not "<file>:<function> = <file>:<function> | <reason>": %s' % line)
+	for line in twice:
+		print('dup: a dup_known key is listed twice: %s' % line)
 	keys = set(k for k, _, _ in known)
 	for key in sorted(set(pairs) - keys):
 		kind, la, lb, n = pairs[key]
@@ -2454,9 +2463,11 @@ def menu(top, readers, exempt_path, stats):
 				add(cv, p, t, m.start(), m.end())
 	for at in reads.values():
 		at.sort()
-	exempt, bad = listed(exempt_path, 3)
+	exempt, bad, twice = listed(exempt_path, 3)
 	for line in bad:
 		print('menu: a menu_exempt line is not "<cvar> <file> <count> | <reason>": %s' % line)
+	for line in twice:
+		print('menu: a menu_exempt key is listed twice: %s' % line)
 	want = {}
 	for key, _, _ in exempt:
 		f = key.split()
@@ -2615,7 +2626,7 @@ else
 		awk -v n="$1" 'BEGIN { for (i = 0; i < n - 3; i++) printf "\tx += b * %d.0f;\n", i + 3 }'
 		printf '\treturn x - y;\n}\n'
 	}
-	for dm in copy renamed run gone grown swapped swaprun; do
+	for dm in copy renamed run gone grown swapped swaprun addparam header rtdirrun dupkey; do
 		rm -rf "${tmp:?}/dup"
 		cp -R "$rm_dir" "${tmp:?}/dup"
 		cp "${tmp:?}/dup-known" "${tmp:?}/dup-known-mut"
@@ -2633,6 +2644,23 @@ else
 			grown) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
 				printf '%s\n' 'common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | grown' >> "${tmp:?}/dup-known-mut"
 				dup_pre="dup: dup_known holds $((dup_cap + 1)) lines, not dup_cap's $dup_cap: the list never grows, and dup_cap is lowered with each line struck off" ;;
+			# rm_rts_px_term's body under a head with one more parameter in front: the places differ, the list does not
+			addparam) { printf '\nstatic inline float3\n'; sed 's/^rm_rts_fresh_term(/rm_rts_added_term(float extra, /' "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
+				dup_pre="dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_added_term (" ;;
+			# the copy in a header no .metal file includes
+			header) dm_f=common/rm_fresh_unused.h
+				{ printf 'static inline float3\n'; cat "${tmp:?}/dup-copy"; } > "${tmp:?}/dup/$dm_f"
+				dup_pre="dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (" ;;
+			# a run after lights[k.i[j]]: the statements that follow it in rm_rtdir_direct, under another name
+			rtdirrun) { printf '\nstatic float\nrm_rtdir_fresh_run(float f)\n{\n'
+					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\tseen\+\+;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
+					printf '\t\tseen++;\n\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n}\n'; } >> "${tmp:?}/dup/$dm_f"
+				dup_pre="dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (" ;;
+			# a pair on the list twice, with the cap raised to the lines it then holds
+			dupkey) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
+				for dn in 1 2; do printf '%s\n' 'common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice' >> "${tmp:?}/dup-known-mut"; done
+				dup_cap=$((dup_cap + 2))
+				dup_pre="dup: a dup_known key is listed twice: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice" ;;
 			# a function and the same text with two parameters of one type swapped in the signature: not a copy. The
 			# control is proved live first: the same text with the parameters unswapped is one
 			swapped | swaprun) dup_n=4 dup_hash="1 hash)"
@@ -2651,7 +2679,9 @@ else
 					dup_swap "$dup_n" rm_fresh_b 'float b, float a'; } > "${tmp:?}/dup/$dm_f"
 				dup_pre="" ;;
 		esac
-		if ! rs_dup "${tmp:?}/dup" "${tmp:?}/dup-known-mut" "${tmp:?}/dup-mut.out"; then
+		rs_dup "${tmp:?}/dup" "${tmp:?}/dup-known-mut" "${tmp:?}/dup-mut.out" && dm_ran=1 || dm_ran=0
+		[ "$dm" != dupkey ] || dup_cap=$((dup_cap - 2))
+		if [ "$dm_ran" = 0 ]; then
 			bad "the duplicate-body check failed to run on the mutant ($dm)"
 		elif cmp -s "$rm_dir/$dm_f" "${tmp:?}/dup/$dm_f"; then
 			bad "the duplicate-body mutant ($dm) changed nothing"
@@ -2678,7 +2708,7 @@ else
 		fi
 	done
 	rm -rf "${tmp:?}/dup" "${tmp:?}/dup-known-mut"
-	[ "$dup_mut" -eq 5 ] || bad "the duplicate-body check refused $dup_mut of its 5 mutants"
+	[ "$dup_mut" -eq 9 ] || bad "the duplicate-body check refused $dup_mut of its 9 mutants"
 	[ "$dup_ctl" -eq 2 ] || bad "the duplicate-body check passed $dup_ctl of its 2 swapped-parameter controls"
 fi
 seg 10.28 "; ${dup_stats:-no duplicate-body count}, $dup_known_n on dup_known (dup_cap $dup_cap), $dup_mut mutants refused, $dup_ctl swapped-parameter controls passed"
@@ -2695,9 +2725,10 @@ else
 	[ $# -eq 4 ] || { bad "the menu-reader check wrote no statistics (4 counts)"; set -- 0 0 0 0; }
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
 	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
-	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader stale reader otherfile; do
+	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader stale dupkey reader otherfile; do
 		rm -rf "${tmp:?}/menu"
 		cp -R src/client/menu "${tmp:?}/menu"
+		cp "${tmp:?}/menu-exempt" "${tmp:?}/menu-exempt-mut"
 		mm_f=videomenu.c
 		mm_new() { # <body>: a function of that body at the end of the mutant's file
 			printf '\nstatic float\nFresh(const char *name)\n{\n\t%s\n}\n' "$1" >> "${tmp:?}/menu/$mm_f"
@@ -2725,12 +2756,16 @@ else
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
 				mm_pat='menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off' ;;
+			# a cvar and file listed twice (the count one read, as the lines say)
+			dupkey) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'
+				for dn in 1 2; do printf '%s\n' 'r_rt_sunscale videomenu.c 1 | twice' >> "${tmp:?}/menu-exempt-mut"; done
+				mm_pat='menu: a menu_exempt key is listed twice: r_rt_sunscale videomenu.c 1 | twice' ;;
 			# the renderer's own reader around the read: passes
 			reader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_metalfx"));'; mm_pat="" ;;
 			# videomenu.c's r_vsync is set from the cvar, another file's variable of that name is not: passes
 			otherfile) mm_f=vidrules.c; mm_new 'return r_vsync->value;'; mm_pat="" ;;
 		esac
-		if ! rs_menu "${tmp:?}/menu" "${tmp:?}/menu-exempt" "${tmp:?}/menu-mut.out"; then
+		if ! rs_menu "${tmp:?}/menu" "${tmp:?}/menu-exempt-mut" "${tmp:?}/menu-mut.out"; then
 			bad "the menu-reader check failed to run on the mutant ($mm)"
 			continue
 		fi
@@ -2760,7 +2795,7 @@ else
 		fi
 	done
 	rm -rf "${tmp:?}/menu"
-	[ "$menu_mut" -eq 13 ] || bad "the menu-reader check refused $menu_mut of its 13 mutants"
+	[ "$menu_mut" -eq 14 ] || bad "the menu-reader check refused $menu_mut of its 14 mutants"
 	[ "$menu_ctl" -eq 2 ] || bad "the menu-reader check passed $menu_ctl of its 2 controls"
 fi
 seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl controls passed"
