@@ -418,3 +418,541 @@ TEST(download_dirs_precache_starts_over)
 	numtexinfo = 0;
 	dld_done();
 }
+
+/* ---- the end of a download (FIX263) ---- */
+
+/* the server's answer to a request, size bytes of "abcdef" or -1 */
+static void
+dld_chunk(int size, int percent)
+{
+	SZ_Init(&net_message, dld_svbuf, sizeof(dld_svbuf));
+	MSG_WriteShort(&net_message, size);
+	MSG_WriteByte(&net_message, percent);
+
+	if (size > 0)
+	{
+		SZ_Write(&net_message, "abcdef", size);
+	}
+
+	MSG_BeginReading(&net_message);
+	CL_ParseDownload();
+	T_EQ_INT(net_message.readcount, net_message.cursize);
+}
+
+static int
+dld_count(const char *text, const char *what)
+{
+	int n = 0;
+
+	while ((text = strstr(text, what)) != NULL)
+	{
+		text += strlen(what);
+		n++;
+	}
+
+	return n;
+}
+
+/* a name whose last component is too long for a file; its temporary name
+   ends at the first '.' */
+static char *
+dld_longname(const char *start)
+{
+	static char name[600];
+	size_t len = strlen(start);
+
+	memset(name, 'n', sizeof(name));
+	memcpy(name, start, len);
+	strcpy(name + len + 300, ".wal");
+
+	return name;
+}
+
+TEST(download_end_rename_failure)
+{
+	const char *at;
+
+	t_write_file("dleren/textures/.keep", "", 0);
+	dld_game("dleren");
+	dld_run(dld_longname("textures/a/b/x."));
+	at = strstr(t_console(), "failed to rename.\n");
+	T_CHECK(at && !at[strlen("failed to rename.\n")]);
+	T_EQ_INT(dld_count(t_console(), "failed to rename."), 1);
+	T_EQ_INT(dld_kind("textures/a/b/x.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/a"), '-');
+	T_EQ_INT(dld_kind("textures"), 'd');
+
+	/* the final name's directories were made too */
+	dld_run(dld_longname("textures/x.d/e/"));
+	T_CONSOLE_HAS("failed to rename.");
+	T_EQ_INT(dld_kind("textures/x.d"), '-');
+	T_EQ_INT(dld_kind("textures/x.tmp"), '-');
+
+	dld_run("sound/fix263/next.wav");
+	T_EQ_INT(dld_kind("sound/fix263/next.wav"), 'f');
+	dld_done();
+}
+
+/* more than one chunk, and a resumed download, which made no directory */
+TEST(download_end_rename_failure_chunks)
+{
+	t_write_file("dlechunk/textures/.keep", "", 0);
+	dld_game("dlechunk");
+	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/k/b/x.")), false);
+	dld_chunk(3, 50);
+	T_EQ_INT(dld_kind("textures/k/b/x.tmp"), 'f');
+	dld_chunk(3, 100);
+	T_CHECK(cls.download == NULL);
+	T_EQ_INT(dld_kind("textures/k"), '-');
+
+	t_write_file("dlechunk/textures/r/x.tmp", "ab", 2);
+	dld_run(dld_longname("textures/r/x."));
+	T_CONSOLE_HAS("Resuming");
+	T_CONSOLE_HAS("failed to rename.");
+	T_EQ_INT(dld_kind("textures/r/x.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/r"), 'd');
+	dld_done();
+}
+
+/* the names changed under the download: the new one's file stays */
+TEST(download_end_removes_its_own)
+{
+	char fn[] = "textures/a/a.wal";
+
+	t_write_file("dleown/textures/b/b.tmp", "keep", 4);
+	dld_game("dleown");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dld_chunk(3, 50);
+	Cmd_TokenizeString(va("download %s", dld_longname("textures/b/b.")), false);
+	CL_Download_f();
+	dld_chunk(3, 100);
+	T_CONSOLE_HAS("failed to rename.");
+	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/a"), '-');
+
+	/* resumed, and the new one's final name is there */
+	t_write_file("dleown/textures/c/c.tmp", "ab", 2);
+	t_write_file("dleown/textures/d/d.wal", "old", 3);
+	t_write_file("dleown/textures/d/d.tmp", "keep", 4);
+	strcpy(fn, "textures/c/c.wal");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	Q_strlcpy(cls.downloadname, "textures/d/d.wal", sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, "textures/d/d.tmp", sizeof(cls.downloadtempname));
+	dld_chunk(3, 100);
+	T_CONSOLE_HAS("already exists");
+	T_EQ_INT(dld_kind("textures/d/d.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/c/c.tmp"), '-');
+	dld_done();
+}
+
+/* a download that was interrupted goes on where it was */
+TEST(download_end_resume_works)
+{
+	char fn[] = "textures/a/a.wal", got[16] = "";
+	FILE *f;
+
+	t_write_file("dleres/.keep", "", 0);
+	dld_game("dleres");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dld_chunk(3, 50);
+	T_REQUIRE(cls.download != NULL);
+
+	/* as CL_Disconnect and svc_reconnect do */
+	fclose(cls.download);
+	cls.download = NULL;
+	T_EQ_INT(dld_kind("textures/a/a.tmp"), 'f');
+
+	/* another download's rename fails in between */
+	dld_run(dld_longname("textures/a/x."));
+	T_CONSOLE_HAS("failed to rename.");
+	T_EQ_INT(dld_kind("textures/a/a.tmp"), 'f');
+
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	MSG_BeginReading(&cls.netchan.message);
+	MSG_ReadByte(&cls.netchan.message);
+	T_EQ_STR(MSG_ReadString(&cls.netchan.message), "download textures/a/a.wal 3");
+	dld_chunk(2, 100);
+	f = fopen(va("%s/textures/a/a.wal", FS_Gamedir()), "rb");
+	T_REQUIRE(f != NULL);
+	T_EQ_INT((int)fread(got, 1, sizeof(got) - 1, f), 5);
+	T_EQ_STR(got, "abcab");
+	fclose(f);
+	dld_done();
+}
+
+/* a '.' in a directory's name: the final name needs its own directories */
+TEST(download_end_final_directories)
+{
+	t_write_file("dlefin/textures/.keep", "", 0);
+	t_write_file("dlefin_out/.keep", "", 0);
+	dld_game("dlefin");
+	dld_run("textures/a.d/b.d/c.wal");
+	T_EQ_INT(dld_kind("textures/a.d/b.d/c.wal"), 'f');
+	T_EQ_INT(dld_kind("textures/a.tmp"), '-');
+
+	/* a link to a directory works */
+	T_EQ_INT(symlink("../../dlefin_out", va("%s/textures/l.d", FS_Gamedir())), 0);
+	dld_run("textures/l.d/n/c.wal");
+	T_EQ_INT(dld_kind("textures/l.d"), 'l');
+	T_EQ_INT(dld_kind("../dlefin_out/n/c.wal"), 'f');
+
+	/* a file and a dangling link are refused, nothing is left */
+	dld_file("textures/f.d");
+	dld_refused("textures/f.d/c.wal");
+	T_EQ_INT(dld_kind("textures/f.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/f.d"), 'f');
+	T_EQ_INT(symlink("../../dlefin_none", va("%s/textures/g.d", FS_Gamedir())), 0);
+	dld_refused("textures/g.d/c.wal");
+	T_EQ_INT(dld_kind("textures/g.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/g.d"), 'l');
+	dld_done();
+}
+
+/* shared directories are not made again: one that went away stays away */
+TEST(download_end_shared_directory)
+{
+	char fn[] = "textures/a/a.wal";
+
+	t_write_file("dleshare/textures/.keep", "", 0);
+	dld_game("dleshare");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dld_chunk(3, 50);
+	T_EQ_INT(unlink(va("%s/textures/a/a.tmp", FS_Gamedir())), 0);
+	T_EQ_INT(rmdir(va("%s/textures/a", FS_Gamedir())), 0);
+	t_console_reset();
+	dld_chunk(3, 100);
+	T_CONSOLE_HAS("failed to rename.");
+	T_EQ_INT(dld_kind("textures/a"), '-');
+	dld_done();
+}
+
+/* ---- the precache when downloads end badly ---- */
+
+static char dle_log[8192];
+
+/* a level of count textures (fix262/a, b, ...) that a search finds the
+   downloads of; with missing, the answer before its first was a "-1" */
+static void
+dle_level(const char *name, int count, int missing)
+{
+	char path[MAX_OSPATH], dir[MAX_QPATH];
+	int i;
+
+	/* name can be va()'s */
+	Q_strlcpy(dir, name, sizeof(dir));
+	snprintf(path, sizeof(path), "data/%s", dir);
+	dld_level(path);
+	cls.state = ca_disconnected;
+	unlink(va("%s/models", FS_Gamedir()));
+	unlink(va("%s/env", FS_Gamedir()));
+	unlink(va("%s/textures", FS_Gamedir()));
+	FS_BuildGameSpecificSearchPath(dir);
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), path);
+	dld_run("sound/fix263/a.wav");
+	T_CHECK(FS_FileExists("sound/fix263/a.wav"));
+
+	if (missing)
+	{
+		dld_chunk(-1, 0);
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		snprintf(map_surfaces[i].rname, sizeof(map_surfaces[i].rname),
+			"fix262/%c", 'a' + i);
+	}
+
+	numtexinfo = count;
+	cls.state = ca_connected;
+
+	/* as the last level's texture stage left it */
+	precache_tex = numtexinfo;
+}
+
+/* answers the requests that start with what, or all, with size and logs
+   them; true when "begin" comes or another request does */
+static int
+dle_play(const char *what, int size)
+{
+	int n;
+
+	dle_log[0] = '\0';
+
+	for (n = 0; n < 80; n++)
+	{
+		int at = cls.netchan.message.cursize;
+		const char *req = dld_request();
+
+		if (!strncmp(req, "begin ", 6))
+		{
+			return 1;
+		}
+
+		if (what && strncmp(req, what, strlen(what)) != 0)
+		{
+			/* not answered yet */
+			cls.netchan.message.cursize = at;
+			return 1;
+		}
+
+		Q_strlcat(dle_log, req, sizeof(dle_log));
+		Q_strlcat(dle_log, "\n", sizeof(dle_log));
+		dld_chunk(size, size < 0 ? 0 : 100);
+	}
+
+	return 0;
+}
+
+static void
+dle_skies_asked(void)
+{
+	static const char *suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
+	int i;
+
+	for (i = 0; i < 12; i++)
+	{
+		T_CHECK(strstr(dle_log, va("download env/fix262/%s.%s\n", suf[i / 2],
+			(i & 1) ? "pcx" : "tga")) != NULL);
+	}
+}
+
+static void
+dle_textures_asked(void)
+{
+	int i;
+
+	for (i = 0; i < numtexinfo; i++)
+	{
+		T_CHECK(strstr(dle_log, va("download textures/%s.wal\n",
+			map_surfaces[i].rname)) != NULL);
+	}
+}
+
+static void
+dle_end(void)
+{
+	numtexinfo = 0;
+	dld_done();
+}
+
+/* "-1" to everything: every sky and texture is still asked for; a texture
+   that is named twice is not asked for twice */
+TEST(download_end_missing_drops_nothing)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		dle_level(va("dlemiss%i", i), 5, i);
+		strcpy(map_surfaces[2].rname, "fix262/a");
+		strcpy(map_surfaces[3].rname, "fix262/b");
+		dld_precache();
+		T_CHECK(dle_play(NULL, -1));
+		dle_skies_asked();
+		dle_textures_asked();
+		T_EQ_INT(dld_count(dle_log, "textures/fix262/a.wal"), 1);
+		T_EQ_INT(dld_count(dle_log, "textures/fix262/b.wal"), 1);
+
+		/* at most one is asked for twice: the stage starts over once */
+		T_CHECK(dld_count(dle_log, "\n") <= 1 + 12 + 1 + 3);
+
+		/* and in the next precache all of them are */
+		dld_precache();
+		T_CHECK(dle_play(NULL, -1));
+		dle_skies_asked();
+		dle_textures_asked();
+		dle_end();
+	}
+}
+
+/* only the textures are missing: the stage starts over once or not at all,
+   and goes on after the second "-1" */
+TEST(download_end_missing_texture_stage)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		dle_level(va("dletex%i", i), 4, 0);
+		dld_precache();
+		T_CHECK(dle_play("download models/", 3));
+		T_CHECK(dle_play("download env/", 3));
+		dle_skies_asked();
+
+		if (i)
+		{
+			dld_chunk(-1, 0);
+		}
+
+		T_CHECK(dle_play(NULL, -1));
+		dle_textures_asked();
+		T_CHECK(dld_count(dle_log, "\n") <= 5);
+		dle_end();
+	}
+}
+
+/* a refusal has set the flag, then "-1" to every texture */
+TEST(download_end_missing_after_refusal)
+{
+	dle_level("dleref", 4, 0);
+	dld_file("env");
+	dld_precache();
+	T_CHECK(dle_play("download models/", 3));
+	T_CHECK(dle_play("download env/", 3));
+	dle_skies_asked();
+	T_CHECK(dle_play(NULL, -1));
+	T_EQ_STR(dle_log,
+		"download textures/fix262/a.wal\ndownload textures/fix262/b.wal\n"
+		"download textures/fix262/c.wal\ndownload textures/fix262/d.wal\n");
+	dle_end();
+}
+
+/* "-1" before the sky stage neither skips it nor a file of its own */
+TEST(download_end_missing_before_sky)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		dle_level(va("dleearly%i", i), 2, i);
+		strcpy(cl.configstrings[CS_MODELS + 3], "models/fix263/b.md2");
+		strcpy(cl.configstrings[CS_SOUNDS + 1], "fix263/b.wav");
+		strcpy(cl.configstrings[CS_SOUNDS + 2], "fix263/c.wav");
+		strcpy(cl.configstrings[CS_SOUNDS + 3], "fix263/d.wav");
+		dld_precache();
+		T_CHECK(dle_play("download models/", -1));
+		T_EQ_INT(dld_count(dle_log, "\n"), 2);
+		T_CHECK(dle_play("download sound/", -1));
+		T_EQ_INT(dld_count(dle_log, "\n"), 3);
+		T_CHECK(dle_play(NULL, 3));
+		dle_skies_asked();
+		dle_textures_asked();
+		dle_end();
+	}
+}
+
+/* the last file of the last player slot is asked for at ENV_CNT: neither
+   "-1" to it nor its refusal skips the sky and texture stages */
+static void
+dle_last_skin(const char *dir, int missing, int size)
+{
+	dle_level(dir, 2, missing);
+	strcpy(cl.configstrings[CS_PLAYERSKINS + MAX_CLIENTS - 1], "x\\fix263/skin");
+
+	if (size > 0)
+	{
+		dld_file("players");
+	}
+
+	dld_precache();
+	T_CHECK(dle_play("download models/", size));
+	t_console_reset();
+	T_CHECK(dle_play("download players/", size));
+	T_EQ_INT(dld_count(dle_log, "\n"), 5);
+	T_CHECK(strstr(dle_log, "download players/fix263/skin_i.pcx\n") != NULL);
+	T_EQ_INT(dld_count(t_console(), DLD_REFUSED), size > 0 ? 5 : 0);
+	T_CHECK(dle_play(NULL, 3));
+	dle_skies_asked();
+	dle_textures_asked();
+	dle_end();
+}
+
+TEST(download_end_last_skin_refused)
+{
+	dle_last_skin("dleskin", 0, 3);
+}
+
+TEST(download_end_last_skin_missing)
+{
+	dle_last_skin("dleskin0", 0, -1);
+	dle_last_skin("dleskin1", 1, -1);
+}
+
+/* a rename that fails, in three stages: the file is asked for once,
+   wherever in this precache it is named again */
+TEST(download_end_rename_failure_once)
+{
+	static const char *bad[3] = {"models/fix262/a.md2",
+		"env/fix262/rt.tga", "textures/fix262/a.wal"};
+	int i, shown;
+
+	dle_level("dleonce", 4, 0);
+
+	/* a directory that cannot be opened is where the file goes */
+	for (i = 0; i < 3; i++)
+	{
+		FS_CreatePath(va("%s/%s/x", FS_Gamedir(), bad[i]));
+		T_EQ_INT(chmod(va("%s/%s", FS_Gamedir(), bad[i]), 0), 0);
+	}
+
+	/* a user no mode bit stops (root): nothing to show */
+	shown = access(va("%s/%s", FS_Gamedir(), bad[0]), R_OK) != 0;
+	strcpy(cl.configstrings[CS_MODELS + 3], "models/fix262/a.md2");
+	strcpy(map_surfaces[2].rname, "fix262/a");
+
+	if (shown)
+	{
+		t_console_reset();
+		dld_precache();
+		T_CHECK(dle_play(NULL, 3));
+		dle_skies_asked();
+		dle_textures_asked();
+		T_EQ_INT(dld_count(dle_log, "\n"), 1 + 12 + 3);
+		T_EQ_INT(dld_count(t_console(), "failed to rename."), 3);
+		T_EQ_INT(dld_kind("textures/fix262/a.tmp"), '-');
+		T_EQ_INT(dld_kind("textures/fix262/d.wal"), 'f');
+
+		/* the next precache asks again, and so does the one after a
+		   precache that was left in the middle */
+		for (i = 0; i < 2; i++)
+		{
+			dld_precache();
+			T_EQ_STR(dld_request(), "download models/fix262/a.md2");
+			dld_chunk(3, 100);
+			T_EQ_STR(dld_request(), "download env/fix262/rt.tga");
+		}
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		chmod(va("%s/%s", FS_Gamedir(), bad[i]), 0755);
+	}
+
+	dle_end();
+}
+
+/* a final directory that is refused, in the same stages */
+TEST(download_end_final_refused_once)
+{
+	dle_level("dlefref", 3, 0);
+	t_write_file("data/dlefref/textures/f.d", "", 0);
+	t_write_file("data/dlefref/env/f.d", "", 0);
+	strcpy(cl.configstrings[CS_SKY], "f.d/");
+	strcpy(map_surfaces[0].rname, "f.d/a");
+	strcpy(map_surfaces[2].rname, "f.d/a");
+	t_console_reset();
+	dld_precache();
+	T_CHECK(dle_play(NULL, 3));
+	T_EQ_INT(dld_count(dle_log, "download env/f.d/"), 12);
+	T_EQ_INT(dld_count(dle_log, "download textures/f.d/a.wal"), 1);
+	T_EQ_INT(dld_count(dle_log, "download textures/fix262/b.wal"), 1);
+	T_EQ_INT(dld_count(t_console(), DLD_REFUSED), 13);
+	T_EQ_INT(dld_kind("textures/f.tmp"), '-');
+	T_EQ_INT(dld_kind("env/f.tmp"), '-');
+	dle_end();
+}
+
+/* what one precache remembered ends with its "begin" */
+TEST(download_end_begin_forgets)
+{
+	dle_level("dlebegin", 2, 0);
+	dld_precache();
+	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), false);
+	SZ_Clear(&cls.netchan.message);
+	dld_chunk(3, 100);
+	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), true);
+	T_CHECK(dle_play(NULL, 3));
+	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), false);
+	dle_end();
+}

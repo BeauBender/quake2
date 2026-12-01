@@ -44,6 +44,21 @@ extern byte *precache_model;
    skip over a texture missing on the server. */
 static qboolean dont_restart_texture_stage;
 
+/* The files this precache does not ask for again: the end of their
+   download failed, or the server has not got them. */
+typedef struct dlgiven_s
+{
+	struct dlgiven_s *next;
+	char name[1];
+} dlgiven_t;
+
+static dlgiven_t *download_given_up;
+
+/* The file cls.download was opened on, and how much of its path was
+   there before: the names in cls can be changed under a download. */
+static char download_path[MAX_OSPATH];
+static size_t download_there;
+
 static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
 #define PLAYER_MULT 5
@@ -51,6 +66,53 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 /* ENV_CNT is map load, ENV_CNT+1 is first env map */
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
+
+static qboolean
+CL_DownloadGivenUp(void)
+{
+	const dlgiven_t *given;
+
+	for (given = download_given_up; given; given = given->next)
+	{
+		if (!strcmp(given->name, cls.downloadname))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+CL_GiveUpDownload(void)
+{
+	dlgiven_t *given;
+	size_t len;
+
+	/* a server can answer without a request: each name once */
+	if (CL_DownloadGivenUp())
+	{
+		return;
+	}
+
+	len = strlen(cls.downloadname);
+	given = Z_Malloc((int)(sizeof(*given) + len));
+	memcpy(given->name, cls.downloadname, len + 1);
+	given->next = download_given_up;
+	download_given_up = given;
+}
+
+static void
+CL_ForgetGivenUp(void)
+{
+	while (download_given_up)
+	{
+		dlgiven_t *next = download_given_up->next;
+
+		Z_Free(download_given_up);
+		download_given_up = next;
+	}
+}
 
 void
 CL_RequestNextDownload(void)
@@ -76,6 +138,7 @@ CL_RequestNextDownload(void)
 		/* a new precache: what one that did not finish had skipped is
 		   not skipped in this one */
 		dont_restart_texture_stage = false;
+		CL_ForgetGivenUp();
 
 		if (allow_download_maps->value)
 		{
@@ -426,6 +489,7 @@ CL_RequestNextDownload(void)
 
 	/* This map is done, start over for next map. */
 	dont_restart_texture_stage = false;
+	CL_ForgetGivenUp();
 
 	CL_RegisterSounds();
 	CL_PrepRefresh();
@@ -605,6 +669,11 @@ CL_CheckOrDownloadFile(const char *filename)
 
 	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
 
+	if (CL_DownloadGivenUp())
+	{
+		return true;
+	}
+
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
@@ -632,6 +701,8 @@ CL_CheckOrDownloadFile(const char *filename)
 		len = ftell(fp);
 
 		cls.download = fp;
+		Q_strlcpy(download_path, name, sizeof(download_path));
+		download_there = strlen(name);
 
 		/* give the server an offset to start the download */
 		Com_Printf("Resuming %s\n", cls.downloadname);
@@ -697,6 +768,32 @@ CL_Download_f(void)
 }
 
 /*
+ * Makes the directories of a finished download's final name. The first
+ * '.' of the whole name ends the temporary one, so they can be others
+ * than the temporary name's, which are there. Windows makes none here,
+ * as before.
+ */
+static qboolean
+CL_CreateFinalPath(const char *temp, const char *path, size_t *there)
+{
+#ifndef _WIN32
+	const char *file = strrchr(path, '/');
+	size_t dirlen = file ? (size_t)(file - path) + 1 : 0;
+
+	if ((strncmp(temp, path, dirlen) != 0) || strchr(temp + dirlen, '/'))
+	{
+		return FS_CreateDownloadPath(path, strlen(FS_Gamedir()), there);
+	}
+#else
+	(void)temp;
+#endif
+
+	*there = strlen(path);
+
+	return true;
+}
+
+/*
  * A download message has been received from the server
  */
 void
@@ -726,13 +823,25 @@ CL_ParseDownload(void)
 
 		if (second_try)
 		{
-			precache_check++;
-			dont_restart_texture_stage = true;
+			/* only the sky and texture stages start over, see below. A
+			   stage has moved on when it asks: one more step would skip
+			   the next file, or the rest of the textures */
+			if (precache_check > ENV_CNT)
+			{
+				dont_restart_texture_stage = true;
+			}
+
 			second_try = false;
 		}
 		else
 		{
 			second_try = true;
+		}
+
+		/* not asked for a second time: a map names a texture often */
+		if (dont_restart_texture_stage && (precache_check > TEXTURE_CNT))
+		{
+			CL_GiveUpDownload();
 		}
 
 		CL_RequestNextDownload();
@@ -788,6 +897,9 @@ CL_ParseDownload(void)
 			CL_RequestNextDownload();
 			return;
 		}
+
+		Q_strlcpy(download_path, name, sizeof(download_path));
+		download_there = there;
 	}
 
 	fwrite(net_message.data + net_message.readcount, 1, size, cls.download);
@@ -817,13 +929,6 @@ CL_ParseDownload(void)
 		if (!oldn[0] || !newn[0])
 		{
 			Com_Printf("failed to rename: name too long.\n");
-
-			/* the temp name may have fitted when the final one did not */
-			if (oldn[0])
-			{
-				Sys_Remove(oldn);
-			}
-
 			fp = NULL;
 			r = 1;
 		}
@@ -842,7 +947,13 @@ CL_ParseDownload(void)
 		{
 			fclose(fp);
 			Com_Printf("%s already exists, not replacing it.\n", cls.downloadname);
-			Sys_Remove(oldn);
+			Sys_Remove(download_path);
+		}
+		else if (!CL_CreateFinalPath(oldn, newn, &there))
+		{
+			Com_Printf("Refusing to download %s: its directory could not be made.\n",
+					cls.downloadname);
+			r = 1;
 		}
 		else
 		{
@@ -851,7 +962,16 @@ CL_ParseDownload(void)
 			if (r)
 			{
 				Com_Printf("failed to rename.\n");
+				FS_RemoveCreatedPath(newn, there);
 			}
+		}
+
+		/* nothing of it stays, and it is not asked for again */
+		if (r)
+		{
+			Sys_Remove(download_path);
+			FS_RemoveCreatedPath(download_path, download_there);
+			CL_GiveUpDownload();
 		}
 
 		cls.download = NULL;
