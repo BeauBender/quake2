@@ -23,8 +23,8 @@
 # boots it, installs the app and launches it with
 # --console-pty and Metal's validation layer (SIMCTL_CHILD_MTL_DEBUG_LAYER=1)
 # on "+set vid_renderer metal" and "+exec smoke.cfg" (written into the
-# data: about 30 frames, "screenshot tga", 900 frames at the console, then
-# "quit"): once the engine's log shows the frame written it takes the
+# data: about 30 frames, "screenshot tga", 900 frames at the console, on iOS
+# the two turns of the window with 240 frames after each, then "quit"): once the engine's log shows the frame written it takes the
 # simulator's screenshot of the app (DIR/app.png) and waits for the app
 # to quit by itself (TASK147; one that has not by the run's limit is
 # terminated, and fails). Every wait is wall time. It then copies the
@@ -35,7 +35,21 @@
 #   - the linked-in ref_metal, the Metal device and family lines (with
 #     no family from apple5 on, ref_metal's line that the simulator does
 #     not check that floor), a Drawable size of the screen in pixels
-#     (landscape) and "Wrote q2_0000.tga" are in engine.log;
+#     and "Wrote q2_0000.tga" are in engine.log;
+#   - the window's turn (FIX207): on an iPhone the window is the simulator's
+#     screenshot of its screen taken before the launch, width by height, so
+#     a device in portrait opens the app in portrait; an iPad's framebuffer
+#     stays portrait whatever the app does, so its window is that size in
+#     either turn; an Apple TV's and an Apple Vision Pro's is landscape. No
+#     other size is accepted;
+#   - the live turn (FIX207), on iOS when the window opened in portrait: after the
+#     frame and the screenshot smoke.cfg asks the scene for landscape
+#     (ios_orientation, a request of the engine, not a turn of the device),
+#     then for portrait again. After each request engine.log has the window
+#     in that turn ("Screen:", the screen's size, with the insets) and the
+#     drawable, which is the window less the insets ("Drawable size:",
+#     "(live)"), and no refusal. What precedes the frame in engine.log
+#     decides everything else about the window;
 #   - the frame is that size and not one colour;
 #   - the screen's safe area (TASK147): engine.log's "safe area" line
 #     gives the window in pixels, which is the screen's size, and the
@@ -370,6 +384,8 @@ print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": dev
 		case $sc in
 		tvos|tvtypes) echo "{\"devicetypes\": [$i, $tv]}" ;;
 		xros|xrtypes) echo "{\"devicetypes\": [$i, $xr]}" ;;
+		# FIX207: an iPad, whose framebuffer stays portrait with the landscape app turned in it
+		portrait|ccwtoprow|padportrait|padstays|padsize) echo "{\"devicetypes\": [$i, {\"name\": \"iPad\", \"identifier\": \"com.apple.CoreSimulator.SimDeviceType.iPad-Pro\"}]}" ;;
 		*) echo "{\"devicetypes\": [$i]}" ;;
 		esac ;;
 	runtimes)
@@ -391,7 +407,7 @@ print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": dev
 		# the visionOS runtime next to the iOS one (TASK175; its platform is "xrOS"); xrtypes: the
 		# Apple Vision Pro type, only iOS runtimes
 		xros) echo "{\"runtimes\": [$g, {\"isAvailable\": true, \"platform\": \"xrOS\", \"version\": \"27.2\", \"name\": \"visionOS 27.2\", \"identifier\": \"com.apple.CoreSimulator.SimRuntime.xrOS-27-2\", \"supportedDeviceTypes\": [{\"identifier\": \"com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K\"}]}]}" ;;
-		xrtypes) echo "{\"runtimes\": [$g]}" ;;
+		xrtypes|portrait|ccwtoprow|padportrait|padstays|padsize) echo "{\"runtimes\": [$g]}" ;;
 		*) echo '{"runtimes": [{"isAvailable": true, "platform": "iOS", "version": "27.2", "name": "iOS 27.2", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}]}]}' ;;
 		esac ;;
 	*) exit 1 ;;
@@ -466,8 +482,11 @@ io)
 			# the app's screenshot (fakepix.py): the frame in the safe rectangle, unless the scenario says otherwise
 			python3 -I "$(dirname "$0")/fakepix.py" png "$4" "$sc" ;;
 		*)
-			# io <udid> screenshot <png>: the head of a 16x8 PNG
-			printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\020\000\000\000\010' > "$4" ;;
+			# io <udid> screenshot <png>: the head of a 16x8 PNG, or of an 8x16 one: the screen in portrait (FIX207)
+			case $sc in
+			portrait|ccwtoprow|pad*|phone*) printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\010\000\000\000\020' > "$4" ;;
+			*) printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\020\000\000\000\010' > "$4" ;;
+			esac ;;
 		esac ;;
 launch)
 	# launch <udid> <bundle id>: another app, or the running app brought back (no --console-pty)
@@ -507,6 +526,18 @@ launch)
 		[ "$sc" = wrongdrawable ] && drawable=16x8
 		safeline="ref_metal: safe area: window 16x8 pixels, insets left 2 top 0 right 2 bottom 1"
 		[ "$sc" = nosafeline ] && safeline="ref_metal: nothing"
+		# FIX207: a window in portrait (fakepix.py's 8x16), and the sizes and turns that are wrong
+		case $sc in
+		padportrait|padstays|phone*)
+			drawable=6x13
+			safeline="ref_metal: safe area: window 8x16 pixels, insets left 0 top 2 right 2 bottom 1" ;;
+		esac
+		case $sc in
+		phonelandscape) drawable=12x7; safeline="ref_metal: safe area: window 16x8 pixels, insets left 2 top 0 right 2 bottom 1" ;;
+		phonesize|padsize) safeline="ref_metal: safe area: window 8x14 pixels, insets left 0 top 2 right 2 bottom 1" ;;
+		phonewide) safeline="ref_metal: safe area: window 10x16 pixels, insets left 0 top 2 right 2 bottom 1" ;;
+		esac
+		[ "$sc" = landsize ] && safeline="ref_metal: safe area: window 18x8 pixels, insets left 2 top 0 right 2 bottom 1"
 	[ "$sc" = floorrefused ] && skip="ref_metal: the Metal device supports no Apple GPU family from apple5 on; ref_metal needs one"
 	loads=1
 	[ "$sc" = restartonce ] && loads=2
@@ -517,6 +548,21 @@ launch)
 				"Metal device: Fake GPU" "Metal supportsFamily (apple5 to apple11): none" "$skip" "$safeline" "Drawable size: $drawable"
 		done
 		printf '%s\n' "Wrote q2_0000.tga" "ref_metal: metal_stats: 30 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, "
+		# FIX207: the live turn of the phone, to landscape and back to portrait
+		ls="Screen: window 16x8 points, 16x8 pixels, density 1.00, insets left 2 top 0 right 2 bottom 1 points, orientation 2, display 1"
+		ps="Screen: window 8x16 points, 8x16 pixels, density 1.00, insets left 0 top 2 right 2 bottom 1 points, orientation 3, display 1"
+		ld="Drawable size: 12x7 (live)" pd="Drawable size: 6x13 (live)"
+		am="Orientation: asking for mask"
+		case $sc in
+		phonenoturn) ;;
+		phonerefused) printf '%s\n' "$am 16" "Orientation: refused (None of the requested orientations are supported)" "$am 2" "$ps" "$pd" ;;
+		phonestays) printf '%s\n' "$am 16" "$am 2" ;;
+		phonenotback) printf '%s\n' "$am 16" "$ls" "$ld" "$am 2" "$ls" "$ld" ;;
+		phonenodrawable) printf '%s\n' "$am 16" "$ls" "$am 2" "$ps" "$pd" ;;
+		phonebaddrawable) printf '%s\n' "$am 16" "$ls" "Drawable size: 16x8 (live)" "$am 2" "$ps" "$pd" ;;
+		padstays) printf '%s\n' "$am 16" "$am 2" ;;
+		phone*|padportrait) printf '%s\n' "$am 16" "$ls" "$ld" "$am 2" "$ps" "$pd" ;;
+		esac
 		# the app's own quit path (Com_Quit, then the renderer's close), unless it was killed, crashed or stays
 		case $sc in
 		killed|appstays) ;;
@@ -661,6 +707,9 @@ import struct, sys, zlib
 # rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7, the frame's size
 mode, path, sc = sys.argv[1:4]
 sw, sh, L, T, R, B = 16, 8, 2, 0, 2, 1
+# FIX207: a portrait window, 8x16 with a 6x13 safe rectangle
+if sc in ("padportrait", "padstays") or (sc.startswith("phone") and sc != "phonelandscape"):
+    sw, sh, L, T, R, B = 8, 16, 0, 2, 2, 1
 fw, fh = sw - L - R, sh - T - B
 
 
@@ -668,17 +717,17 @@ def frame(x, y):
     """the frame: every pixel lit and of its own colour; with ccwtoprow only its top row"""
     if not (0 <= x < fw and 0 <= y < fh) or (sc == "ccwtoprow" and y != 0):
         return (0, 0, 0)
-    return (40 + 17 * x, 40 + 23 * y, 40 + (7 * x + 11 * y) % 150)
+    return (40 + 17 * x, 40 + 23 * y % 200, 40 + (7 * x + 11 * y) % 150)
 
 
 def screen(x, y):
-    """the window, landscape: the frame at the safe rectangle's place, black around it, unless the scenario says otherwise"""
+    """the window: the frame at the safe rectangle's place, black around it, unless the scenario says otherwise"""
     if sc == "litoutside" and (x, y) == (0, 0):
         return (200, 200, 200)
     if sc == "blackapp" or not (L <= x < sw - R and T <= y < sh - B):
         return (0, 0, 0)
     fx, fy = x - L, y - T
-    if sc == "stretched":
+    if sc in ("stretched", "phonestretched"):
         fx = fx * (fw - 2) // fw        # the frame shown wider: its right two columns lost
     elif sc == "cropped" and (fx >= fw - 2 or fy < 1):
         return (0, 0, 0)                # its right two columns and its top row not copied
@@ -1207,7 +1256,25 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case lost-device-listed-before samename fail "not deleting 55555555-5555-5555-5555-555555555555" 30 IOS_SIM_CREATE_SECONDS=2
 	st_case launch-ignores-term launchterm ok "the launch client did not exit after the app" 40
 	st_case family-refused floorrefused fail "ref_metal refused it (its floor)" 30
-	st_case portrait-framebuffer portrait ok "smoke ok" 30
+	# FIX207: the window is the screen, in the turn it really has; an iPad's framebuffer stays portrait
+	st_case portrait-framebuffer portrait ok "smoke ok" 30 IOS_SIM_TYPE=iPad
+	st_case ipad-portrait-window padportrait ok "smoke ok" 30 IOS_SIM_TYPE=iPad
+	st_has ipad-portrait-window grep run.log "live turn: landscape window 16x8"
+	st_case ipad-turn-ignored padstays fail "the window did not turn to landscape live" 30 IOS_SIM_TYPE=iPad
+	st_case ipad-window-of-another-size padsize fail "the window 8x14 is not the screen's 8x16 pixels (in either turn)" 30 IOS_SIM_TYPE=iPad
+	st_case phone-portrait-window phone ok "live turn: landscape window 16x8 insets 2/0/2/1 points drawable 12x7, then portrait window 8x16 insets 0/2/2/1 points drawable 6x13" 30
+	st_has phone-portrait-window grep run.log "smoke ok"
+	st_case phone-landscape-window-on-portrait-start phonelandscape fail "the window 16x8 is turned from the screen's 8x16 pixels" 30
+	st_case phone-window-of-another-height phonesize fail "the window 8x14 is not the screen's 8x16 pixels (in the turn of the device)" 30
+	st_case phone-window-of-another-width phonewide fail "the window 10x16 is not the screen's 8x16 pixels (in the turn of the device)" 30
+	st_case landscape-window-of-another-size landsize fail "the window 18x8 is not the screen's 16x8 pixels" 30
+	st_case phone-portrait-stretched phonestretched fail "is not the frame q2_0000.tga pixel for pixel" 30
+	st_case phone-turn-not-asked phonenoturn fail "does not show the two requests" 30
+	st_case phone-turn-refused phonerefused fail "the turn to landscape was refused" 30
+	st_case phone-turn-ignored phonestays fail "the window did not turn to landscape live" 30
+	st_case phone-turn-not-back phonenotback fail "after the turn to portrait the window is 16x8, not 8x16" 30
+	st_case phone-turn-no-drawable phonenodrawable fail "the window did not turn to landscape live" 30
+	st_case phone-turn-wrong-drawable phonebaddrawable fail "after the turn to landscape the drawable is 16x8" 30
 	st_case drawable-not-window-less-insets wrongdrawable fail "is not the window less the insets" 30
 	st_case no-safe-area-line nosafeline fail "engine.log has no safe area line" 30
 	st_case lit-pixel-outside-safe-area litoutside fail "outside the safe rectangle" 30
@@ -1216,7 +1283,7 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case present-cropped cropped fail "is not the frame q2_0000.tga pixel for pixel" 30
 	st_case present-shifted shifted fail "is not the frame q2_0000.tga pixel for pixel" 30
 	st_case present-colour-within-tolerance colourshift ok "smoke ok" 30
-	st_case turn-ccw-other-turn-nothing-inside ccwtoprow ok "(turn ccw)" 30
+	st_case turn-ccw-other-turn-nothing-inside ccwtoprow ok "(turn ccw)" 30 IOS_SIM_TYPE=iPad
 	st_case container-hangs containerhang fail "s: xcrun simctl get_app_container" 25
 	st_case app-killed killed fail "it was killed or it crashed" 30
 	st_case app-crashed crashed fail "it was killed or it crashed" 30
@@ -1456,6 +1523,13 @@ if [ -z "$data" ] && [ "$nodata" = 0 ]; then
 		for _ in $(seq 30); do echo wait; done
 		echo "screenshot tga"
 		for _ in $(seq 900); do echo wait; done
+		# FIX207: the live turn; 240 frames (about 4 s) for each
+		if [ "${IOS_SIM_SDK:-iphonesimulator}" = iphonesimulator ]; then
+			echo "ios_orientation landscapeleft"
+			for _ in $(seq 240); do echo wait; done
+			echo "ios_orientation portrait"
+			for _ in $(seq 240); do echo wait; done
+		fi
 		echo quit
 	} > "${tmp:?}/data/baseq2/smoke.cfg" || die "cannot write smoke.cfg"
 	makeargs+=(IOS_BUNDLE_DATA="$tmp/data")
@@ -1897,7 +1971,9 @@ case $fam in
 		|| bad "the Metal device supports no Apple GPU family from apple5 on, and ref_metal refused it (its floor): the run stops at renderer init" ;;
 esac
 grep -E '^Wrote q2_0000\.tga$' "$out/engine.log" >/dev/null || bad "engine.log does not show Wrote q2_0000.tga"
-size=$(sed -n 's/^Drawable size: \([0-9]*x[0-9]*\)$/\1/p' "$out/engine.log" | tail -n 1)
+# what the engine said up to its frame: the live turn comes after it (FIX207)
+sed '/^Wrote q2_0000\.tga$/q' "$out/engine.log" > "${tmp:?}/start.log"
+size=$(sed -n -e 's/^Drawable size: \([0-9]*x[0-9]*\)$/\1/p' -e 's/^Drawable size: \([0-9]*x[0-9]*\) (live)$/\1/p' "${tmp:?}/start.log" | tail -n 1)
 [ -n "$size" ] || bad "engine.log has no Drawable size line"
 screen=$(python3 -I - "$out/screen.png" <<'EOF'
 import struct, sys
@@ -1905,15 +1981,32 @@ b = open(sys.argv[1], "rb").read(32)
 if b[:8] != b"\x89PNG\r\n\x1a\n" or b[12:16] != b"IHDR":
     sys.exit("not a PNG")
 w, h = struct.unpack(">II", b[16:24])
-print("%dx%d" % (max(w, h), min(w, h)))
+print("%dx%d" % (w, h))
 EOF
 ) || bad "the simulator's screenshot is not a PNG"
-safe=$(sed -n 's/^ref_metal: safe area: window \([0-9]*\)x\([0-9]*\) pixels, insets left \([0-9]*\) top \([0-9]*\) right \([0-9]*\) bottom \([0-9]*\)$/\1 \2 \3 \4 \5 \6/p' "$out/engine.log" | tail -n 1)
+safe=$(sed -n 's/^ref_metal: safe area: window \([0-9]*\)x\([0-9]*\) pixels, insets left \([0-9]*\) top \([0-9]*\) right \([0-9]*\) bottom \([0-9]*\)$/\1 \2 \3 \4 \5 \6/p' "${tmp:?}/start.log" | tail -n 1)
+# FIX207: the sizes the window may have (the header says why), and the words for them
+scw=${screen%%x*}
+sch=${screen##*x}
+case ${IOS_SIM_SDK:-iphonesimulator}/$type_id in
+iphonesimulator/*.iPad*) sizes="${scw}x$sch ${sch}x$scw"; turns="in either turn" ;;
+iphonesimulator/*) sizes="${scw}x$sch"; turns="in the turn of the device" ;;
+*) if [ "${scw:-0}" -ge "${sch:-0}" ]; then sizes="${scw}x$sch"; else sizes="${sch}x$scw"; fi; turns=landscape ;;
+esac
+live="not checked (the window did not open in portrait on iOS)"
 if [ -z "$safe" ]; then
 	bad "engine.log has no safe area line"
 else
 	read -r sw sh sl st sr sb <<< "$safe"
-	[ "${sw}x${sh}" = "${screen:-}" ] || bad "the window ${sw}x${sh} is not the screen's ${screen:-?} pixels (landscape)"
+	case " $sizes " in
+	*" ${sw}x${sh} "*) ;;
+	*)
+		if [ "${sw}x${sh}" = "${sch}x${scw}" ]; then
+			bad "the window ${sw}x${sh} is turned from the screen's ${screen:-?} pixels ($turns)"
+		else
+			bad "the window ${sw}x${sh} is not the screen's ${screen:-?} pixels ($turns)"
+		fi ;;
+	esac
 	[ -n "$size" ] && [ "$size" != "$((sw - sl - sr))x$((sh - st - sb))" ] \
 		&& bad "Drawable size $size is not the window less the insets, $((sw - sl - sr))x$((sh - st - sb))"
 	# the screenshot of the app: black outside the safe rectangle, the console inside it
@@ -2037,6 +2130,43 @@ EOF
 		bad "no app.png: the app's screenshot was not taken"
 	fi
 fi
+# FIX207: the live turn of a window that opened in portrait, to landscape and back
+if [ "${IOS_SIM_SDK:-iphonesimulator}" = iphonesimulator ] && [ -n "$safe" ] && [ "$sh" -gt "$sw" ]; then
+	live=$(python3 -I - "$out/engine.log" "$sw" "$sh" 2>&1 <<'EOF'
+import re, sys
+lines = open(sys.argv[1], errors="replace").read().splitlines()
+scw, sch = int(sys.argv[2]), int(sys.argv[3])
+asks = [i for i, l in enumerate(lines) if l.startswith("Orientation: asking for mask ")]
+wants = [("landscape", "16", (sch, scw)), ("portrait", "2", (scw, sch))]
+if [lines[i].rsplit(" ", 1)[1] for i in asks] != [m for _, m, _ in wants]:
+    sys.exit("engine.log does not show the two requests, landscape left and then portrait")
+screen = re.compile(r"Screen: window (\d+)x(\d+) points, (\d+)x(\d+) pixels, density ([0-9.]+), "
+                    r"insets left (\d+) top (\d+) right (\d+) bottom (\d+) points")
+drawable = re.compile(r"Drawable size: (\d+)x(\d+) \(live\)$")
+out = []
+for n, (name, _, want) in enumerate(wants):
+    part = lines[asks[n] + 1:asks[n + 1] if n + 1 < len(asks) else len(lines)]
+    for l in part:
+        if l.startswith("Orientation: refused"):
+            sys.exit("the turn to %s was refused: %s" % (name, l))
+    s = [m for m in map(screen.match, part) if m]
+    d = [m for m in map(drawable.match, part) if m]
+    if not s or not d:
+        sys.exit("the window did not turn to %s live: no Screen line, or no live Drawable size line, after the request" % name)
+    pw, ph, dens = int(s[-1][3]), int(s[-1][4]), float(s[-1][5])
+    l, t, r, b = [int(x) for x in s[-1].groups()[5:9]]
+    if (pw, ph) != want:
+        sys.exit("after the turn to %s the window is %dx%d, not %dx%d" % (name, pw, ph, want[0], want[1]))
+    got = (int(d[-1][1]), int(d[-1][2]))
+    # the insets are whole points here, so the pixels are exact but for the two decimals of the density
+    need = (pw - round((l + r) * dens), ph - round((t + b) * dens))
+    if max(abs(got[0] - need[0]), abs(got[1] - need[1])) > 1:
+        sys.exit("after the turn to %s the drawable is %dx%d, not the window less the insets, %dx%d" % ((name,) + got + need))
+    out.append("%s window %dx%d insets %d/%d/%d/%d points drawable %dx%d" % (name, pw, ph, l, t, r, b, got[0], got[1]))
+print(", then ".join(out))
+EOF
+	) || { bad "the live turn: $live"; live=failed; }
+fi
 if [ -f "$out/q2_0000.tga" ]; then
 	frame=$(python3 -I - "$out/q2_0000.tga" <<'EOF'
 import struct, sys
@@ -2079,6 +2209,7 @@ case $stats in
 esac
 
 printf '%s\n' "ios-sim: ${dev:-no Metal device}" "ios-sim: ${fam:-no family line}" "ios-sim: drawable ${size:-?}, screen ${screen:-?}, frame ${frame:-?}, safe area ${safe:-?}, app.png (turn ${turn:-?}) outside ${out_lit:-?} inside ${in_lit:-?}/${in_n:-?}, against the frame ${ndiff:-?} of ${ncmp:-?} differ (largest ${maxd:-?}), vid_restarts $((${loads:-1} - 1))" \
+	"ios-sim: live turn: $live" \
 	"ios-sim: devices before $(grep -c . "${tmp:?}/udids.before"), after create $(grep -c . "${tmp:?}/udids.created"), after $(grep -c . "${tmp:?}/udids.after")"
 [ "$fail" -eq 0 ] || exit 1
 echo "ios-sim: smoke ok (artifacts in $out)"
