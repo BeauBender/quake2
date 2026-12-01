@@ -153,31 +153,47 @@ change frames. So each one moves only with a pin run, under a card of its own.
   menu-reader mutant newcvar: menu: videomenu.c reads r_rt_sunscale 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant again: menu: videomenu.c reads r_presentation 13 times (lines 386, 411, 790, 910, 1024, 1182, 1215, 1408, 1638, 1702, 1712, 1830, 2683), 12 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant getval: menu: optimize.c reads r_rt_sun 1 time (line 739), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant getname: menu: videomenu.c reads (by-name) 18 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2188, 2197, 2206, 2683), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant findval: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant derefget: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant indexget: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant cached: menu: videomenu.c reads r_vsync 3 times (lines 623, 2280, 2683), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant byname: menu: videomenu.c reads (by-name) 15 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2683), 14 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant deref: menu: videomenu.c reads r_vsync 3 times (lines 623, 2280, 2683), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant member: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant byname: menu: videomenu.c reads (by-name) 18 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2188, 2197, 2206, 2683), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant wrongreader: menu: vidrules.c reads r_rt_denoiser 1 time (line 1384), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant stale: menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off
   menu-reader control reader: passes, 1 read through a reader
+  menu-reader control otherfile: passes, 0 read through a reader
 ```
 
-Six mutants are refused, each by its own line alone, and one control passes:
+Thirteen mutants are refused, each by its own line alone (its file and cvar), and two controls pass. Each adds a
+function that reads, except `stale`:
 
 - `newcvar`: a new cvar read.
 - `again`: one more read of an exempt cvar, spaced `Cvar_VariableValue ( "r_presentation" )`.
-- `getval`: `Cvar_Get(...)->value`.
-- `cached`: one more `r_vsync->value`.
+- `getval`: `Cvar_Get(...)->value`. `getname`: the same with a name that is not a literal and a `)` in a string.
+- `findval`: `Cvar_FindVar(...)->string`. `derefget`: `(*Cvar_Get(...)).value`. `indexget`: `Cvar_Get(...)[0].value`.
+- `cached`: one more `r_vsync->value`. `deref`: `(*r_vsync).value`. `member`: `s.cv` set and `s.cv->value` read.
 - `byname`: a new by-name read.
-- `stale`: a read removed, with its count left on the list.
-- `reader` (the control): `rm_fx_read(Cvar_VariableValue("r_metalfx"))` in `vidrules.c` must pass, counted as a
+- `wrongreader`: `rm_fx_read(Cvar_VariableValue("r_rt_denoiser"))`, the reader of another cvar.
+- `stale`: a read removed, with its count left on the list (its `grep` target is on 1 line of `videomenu.c`).
+- `reader` (a control): `rm_fx_read(Cvar_VariableValue("r_metalfx"))` in `vidrules.c` must pass, counted as a
   read through a reader.
+- `otherfile` (a control): `r_vsync->value` in `vidrules.c`, which sets no `r_vsync`, must not be counted.
 
-### The exempt list: 33 lines, 106 reads
+Against the program before this rework, with its count of 14, `getname`, `findval`, `derefget`, `indexget`, `deref`,
+`member`, `wrongreader` and `otherfile` each fail the check. With an existing count off by one, or the program
+failing or writing no counts, the check fails too.
+
+### The exempt list: 33 lines, 109 reads
 
 | Cvar | File | Reads | Why it is allowed |
 | --- | --- | --- | --- |
 | `(by-name)` | `menu.c` | 2 | the generic slider's value text, any cvar a slider names |
 | `(by-name)` | `qmenu.c` | 2 | the generic slider's value, any cvar a slider names (the menu framework) |
 | `(by-name)` | `rtpreset.c` | 5 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar); no rule is applied |
-| `(by-name)` | `videomenu.c` | 14 | the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value |
+| `(by-name)` | `videomenu.c` | 17 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 3 are the color light, bloom and dynamic light rows (VidRules_Cvar, gl3, gl4 and vk cvars, r_bloom for gl4), each the item's shown value, with no ref_metal reader |
 | `r_anisotropic` | `videomenu.c` | 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader |
 | `r_consolescale` | `videomenu.c` | 1 | the UI scale item compares the scales with each other; no renderer rule |
 | `r_hdr` | `optimize.c` | 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce) |
@@ -186,7 +202,7 @@ Six mutants are refused, each by its own line alone, and one control passes:
 | `r_hdr_headroom` | `videomenu.c` | 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom) |
 | `r_hudscale` | `videomenu.c` | 12 | the UI scale item's shown value, copied into the other scales by Apply; no renderer rule |
 | `r_menuscale` | `videomenu.c` | 1 | the UI scale item compares the scales with each other; no renderer rule |
-| `r_metalfx` | `optimize.c` | 1 | the settings optimizer's raw input (optsearch.c reads it as >= 1): FIX247's runbook names it, a third reader outside that card's files |
+| `r_metalfx` | `optimize.c` | 1 | the settings optimizer's input, through OptSearch_PlayerScaler (optsearch.c), which returns rm_fx_read (FIX254) |
 | `r_metalfx` | `videomenu.c` | 2 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247) |
 | `r_metalfx_interp` | `videomenu.c` | 1 | the on/off item's shown value (!= 0) |
 | `r_metalfx_modes` | `optimize.c` | 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers |
@@ -215,8 +231,9 @@ The classes:
 - **Written by the renderer and read back.** `r_rt_available`, `r_metalfx_modes` and `r_hdr_headroom`.
 - **Through a tagged mirror held by the parity test.** The `VidRules_*` index functions of segment 10.27, and the
   presentation of segment 10.25.
-- **Two known splits:**
-  - `optimize.c`'s raw `r_metalfx`, which FIX247 named;
+- **Read through the renderer's reader in another function.** `optimize.c`'s `r_metalfx`, a raw read when the check
+  came in, goes through `OptSearch_PlayerScaler` since FIX254, which returns `rm_fx_read`.
+- **One known split**, FIX260's:
   - `videomenu.c`'s `r_rt_ao != 0`, which greys the AO trace size and rays lists. It reads a NaN or infinite
     switch as on, while the renderer's `rm_rt_wanted` reads it as off. This card found it and reports it; it
     changes no menu source.
@@ -226,6 +243,6 @@ The classes:
 `tests/check-ref-metal.sh` on this branch:
 
 ```
-10.28	; 20 shader files and 21 headers, 223 bodies and 1735 runs of 8 hashed, 44 repeated pairs, 44 on dup_known (dup_cap 44), 5 mutants refused
-10.29	; 10 menu files, 106 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 6 mutants refused, 1 reader control passed
+10.28	; 20 shader files and 21 headers, 223 bodies and 1735 runs of 8 hashed, 44 repeated pairs, 44 on dup_known (dup_cap 44), 5 mutants refused, 2 swapped-parameter controls passed
+10.29	; 10 menu files, 109 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 13 mutants refused, 2 controls passed
 ```
