@@ -5,8 +5,9 @@ the sticks at mid-height, left the look stick 102.8 points on the iPhone Duo's o
 the lower buttons toward the middle. Portrait has its own placement now; landscape has the formulas it
 had. The branch stands on FIX207, FIX210, TASK277 and TASK278.
 
-**Nothing on this branch has been built or run yet.** Every number below was computed by hand from the
-formulas, every test and mutant is "not run" (see "Runs still owed").
+The numbers below were computed by hand from the formulas. The build, the unit tests, every mutant and
+the simulator runs of 2026-12-01 are in "Runs done"; what is still owed is at the end. The "not run" in the
+mutant table's state column is replaced by the killer in "Runs done".
 
 ## The layout
 
@@ -131,14 +132,65 @@ window of the file, at the six scales and three out of range.
   does not allow that if it means the menu's buttons. The orchestrator reads it as the game's buttons
   (as "The layout" says); the owner is to confirm.
 
+## Runs done (2026-12-01, head 491fe2e8 plus this file)
+
+- `make -j4 client`, `make test TEST_ARGS=touch`, `make test`, and `make test` with `ASAN=1` and with `UBSAN=1`, each
+  through the build lock: no compile error and no new warning from `touch.c`; 670 tests, 0 failed in each of the three
+  full runs (the `FAIL runner_expect_exit_signalled` line is the runner's own self-test of a signalled child).
+  `make ios` built. The red run on the merged base's `touch.c` (owed item 1) was not made; no portrait test was found
+  wrong, so no change to the code or the tests.
+- Mutants: each of the 32 below was applied to `touch.c` alone, the file touched, `make test TEST_ARGS=touch` run,
+  and the file restored. All were killed; none survived. (A first pass lagged by one mutant because the rebuild did
+  not see the edit, and was thrown away; the second pass waits a second before and after each touch.)
+
+| mutant | killed by (`touch_...`) |
+| --- | --- |
+| `>=` in `IsPortrait` | `a_turn_lets_every_finger_go_until_it_lifts`, `landscape_and_square_layouts_are_byte_for_byte_the_base` |
+| landscape strip's 44 floor after the scale | `landscape_and_square_layouts_are_byte_for_byte_the_base` |
+| landscape button 0.12 for 0.11 | `landscape_and_square_layouts_are_byte_for_byte_the_base` |
+| `/ 3.1f` limit dropped | `every_form_factor_zones_lie_in_...`, `portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap` |
+| `/ 4.5f` dropped | `every_form_factor_each_drawn_button_...`, `every_form_factor_zones_lie_in_...`, `portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds`, `portrait_one_finger_...`, `portrait_zones_lie_in_...` |
+| strip's `0.2` limit dropped | `every_form_factor_zones_lie_in_...`, `portrait_zones_lie_in_...` |
+| 44 floor before the scale, for `b`; for `top`; `/ 3.3f` | `portrait_button_is_at_least_44_points_at_every_scale` |
+| look zone `- 2.0f * p`; the split at a third | `portrait_rings_at_rest_are_whole_and_in_the_lower_half`, `portrait_sticks_are_half_the_width_each_at_the_bottom` |
+| `depth` without its `0.5`; without its `0.4`; at half the height; at 0.6 of the height | `portrait_sticks_are_half_the_width_each_at_the_bottom` (and `portrait_one_finger_...`; the last three also `portrait_button_is_at_least_44_...`) |
+| radius limit dropped | `portrait_rings_at_rest_are_whole_and_in_the_lower_half` |
+| zones that begin at the strip; the move zone begun higher | six tests, among them `portrait_rings_at_rest_...` and `portrait_sticks_are_half_...` |
+| crouch in the second column; jump and use exchanged | `portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds` |
+| `- b` dropped from `y0` | `portrait_game_buttons_...`, `portrait_zones_lie_in_...`, `every_form_factor_zones_lie_in_...` |
+| mirror skipped in portrait | `portrait_swap_mirrors_every_zone` (and two more) |
+| `top` for `0.2f * safe.w` in the `/ 3.1f` limit; `scale` dropped from `b` | `portrait_scale_is_held_to_its_range_and_never_shrinks_a_button` |
+| one-finger check dropped | `a_zone_takes_one_finger`, `finger_sliding_out_of_its_zone_keeps_its_binding`, `portrait_one_finger_...` |
+| sticks before buttons | `portrait_one_finger_to_a_zone_and_buttons_before_sticks` |
+| no reset; reset only portrait to landscape; only the other way | `a_turn_lets_every_finger_go_until_it_lifts` |
+| `IsPortrait` with a margin of 2 points | `a_turn_lets_every_finger_go_until_it_lifts` and nine more |
+| reset on any change of the rectangle; on every call | `an_inset_change_within_one_orientation_keeps_the_fingers` |
+
+  Not mutated: the landscape strip's 0.1 on its own, and TASK277's own mutants on the portrait rows (the
+  `every_form_factor_*` tests were seen to fail under the portrait mutants above).
+- Simulator, `scripts/ios-sim.sh run` on the app's synthetic data (noise background, so the overlay's outlines are
+  what shows), two starts each: `+ios_orientation portrait`, then `+ios_orientation landscapeleft` (an engine
+  request, not a turn of the device), one frame 25 s after each start; every run ended `run ok`, `launcher: no
+  crash`, and no device it booted is left booted. The frames are in the artifacts folder (local only), one folder
+  per device and orientation.
+
+| device (window, insets) | portrait frame | landscape frame |
+| --- | --- | --- |
+| iPhone Duo outer, 466x678 pt, insets right 84 bottom 34 (1398x2034 px) | sticks 191 pt wide each, side by side at the bottom, within the left 382 pt; fire, jump, use stacked at the safe right edge; crouch, next weapon at the left edge; menu and console at the top centre; the black bar is the right inset; nothing off screen, nothing overlapping | window 678x466 (2034x1398 px): sticks side by side at mid-height, the two button columns at the bottom right, flush to the safe edge |
+| iPhone 17, 402x874 pt, insets top 62 bottom 34 (1206x2622 px) | the same arrangement; the strip starts below the 62 pt inset; the sticks end above the 34 pt inset | window 874x402, insets left and right 62 bottom 20: the landscape layout, as before |
+| iPad (A16), 820x1180 pt, insets bottom 20 (1640x2360 px) | the same arrangement over the whole width; buttons 90 pt or more | the app's framebuffer stays portrait on an iPad, so the frame is the landscape layout drawn turned a quarter turn (sticks stacked, the buttons at the top right); that is FIX207's finding, not a layout fault |
+
+  The sizes were read by eye from the frames at the display scale (a button is about 44 to 90 pt, the sticks' zones
+  190 pt on the phones and 410 pt on the iPad); no control is under 44 pt, off the safe area, under a cutout or on
+  another. The frames carry no HUD or weapon (the synthetic data has none), so the weapon's clearance is still only
+  the "middle third" stand-in. Pixel differences: the iPad's two frames differ in 11 536 795 of 15 481 738 bytes of
+  their BMPs; every other pair has its own pixel size (Duo 1398x2034 and 2034x1398, iPhone 17 1206x2622 and
+  2622x1206), so no two are the same picture.
+
 ## Runs still owed
 
-1. Build: `make server game` and `make test TEST_ARGS=touch` (does it compile without a warning, and is
-   it green); the red run of the new tests on the merged base's `touch.c`. By reading, on the base's
-   `touch.c` the landscape, swap, scale and inset tests are green, so the red run is to name only the
-   tests that go red there; any other red is a finding.
-2. Every mutant of the table, one at a time on `touch.c`, each test's failing line kept here.
-3. `make test` with `ASAN=1` and with `UBSAN=1`, `TEST_ARGS=touch`.
-4. `tests/check-ios-screen.sh`, `tests/check-runbook-index.sh`, `tests/check-ios.sh`.
-5. `scripts/test.sh`, whole.
-6. An iPhone and an iPad simulator in portrait, with the synthetic data: frames looked at, game and menu.
+1. The red run of the new tests on the merged base's `touch.c`.
+2. `tests/check-ios-screen.sh`, `tests/check-runbook-index.sh`, `tests/check-ios.sh` and `scripts/test.sh`, whole
+   (not run here).
+3. Game frames with a real weapon and HUD, once #801 and #484 settle; the menu mode in portrait; a real turn with a
+   finger down, and the Duo's fold.
