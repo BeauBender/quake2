@@ -188,6 +188,11 @@
 #     in its file, each refused by its own case's FAIL line; and fourteen
 #     wiring pins (the marking depth-stencil state, the reference's view and
 #     the denoisers' switch).
+# (l) Always, with the system's python3 (TASK273): no function body and no run of 8
+#     statements repeats in the shader sources, local names ignored, outside dup_known,
+#     a list that only shrinks (dup_cap); and no file under src/client/menu/ reads a
+#     renderer cvar (r_*) other than through a common/rm_*_reader.h reader, outside
+#     menu_exempt's counts. Each with mutants it must refuse.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -2039,6 +2044,600 @@ else
 	[ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
 fi
 seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
+
+# TASK273 (architecture review AR-43): a second copy of a renderer rule, found by its structure and not by its
+# spelling. TASK262's marker check (cm_known) passes an unmarked copy, and FIX247's mirror check reads only the
+# VidRules_* functions that take a float. Both checks below are one Python 3 program from the system, run with -I
+# (rs.py, written to the scratch directory), with no package and no build.
+#
+# (1) Repeated shader code. The sources are every .metal file under src/client/refresh/metal/ and each header one
+# includes, its includes followed (common/*.h and rm_rtshadow_rs_count.h). Comments and preprocessor lines are
+# dropped, and each function body is cut into statements (after a ";", "{" or "}" outside brackets; a lone "}"
+# joins the statement after it). A body of 4 or more statements is hashed whole, and every run of 8 consecutive
+# statements of any body is hashed, so a block copied into a larger function is found too. Before hashing, every
+# local name (a parameter or a variable: not a call, a member after "." or "->", a type, a keyword, an upper-case
+# constant or a name the sources declare at file scope) becomes $0, $1, ... in the order it first appears, so a
+# copy with renamed locals hashes the same. A hash met in two places is a pair "<file>:<function> =
+# <file>:<function>". Every pair must be on dup_known with its reason, and every listed pair must still be found;
+# the list holds exactly dup_cap lines, lowered with each line struck off and never raised, as cm_cap. What it
+# misses: a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole), a
+# copy whose calls or constants differ, a function inside a struct, and a second copy between a pair already on
+# the list. Mutants, each refused by its own line alone: rm_rts_px_term's body under a new name in
+# rm_rtshadow_rs.metal (copy), the same with every local renamed (renamed), rm_rtao_px's body with a statement
+# before it (run: only its runs match), a listed pair's body changed (gone), and a copy with its pair added to the
+# list (grown).
+#
+# (2) Menu reads of renderer cvars. Under src/client/menu/, comments dropped: every Cvar_VariableValue("r_...") and
+# Cvar_VariableString("r_..."), every Cvar_Get("r_...", ...)->value or ->string, every ->value or ->string of a
+# cvar_t * set from Cvar_Get or Cvar_FindVar("r_..."), and every Cvar_VariableValue or Cvar_VariableString of a
+# name that is not a literal (counted as "(by-name)": the tables' rows). A read that is the argument of a function
+# of common/rm_*_reader.h (rm_fx_read, rm_dn_read) is the renderer's own reader and passes. Every other read is
+# counted per cvar and file and must match menu_exempt's count, which gives its reason: a new read is refused, and
+# so is a count left above the reads. Mutants: a new cvar read (newcvar), one more read of an exempt cvar (again),
+# Cvar_Get(...)->value (getval), a cached cvar_t's ->value (cached), a by-name read (byname), each refused by its
+# own line alone, and a read removed (stale), refused as a count left above; and a read through rm_fx_read
+# (reader), which must pass.
+cat > "${tmp:?}/rs.py" <<'PYEOF'
+import hashlib, os, re, sys
+
+RUN = 8         # statements in a hashed run
+BODY_MIN = 4    # statements a function body needs to be hashed whole
+
+KEEP = set('''
+auto bool break case char const constant constexpr continue default device do double else enum extern false float
+for goto half if inline int long return short signed sizeof static struct switch thread threadgroup true typedef
+uint uchar ushort unsigned void volatile while kernel fragment vertex using namespace template typename metal
+raytracing access sampler texture2d texture3d texture2d_array texturecube depth2d nullptr this size_t
+'''.split())
+BUILTIN = re.compile(r'^(u?(char|short|int|long)|half|float|double|bool|packed_[a-z0-9]+|simd_[a-z0-9]+)[0-9]?(x[0-9])?$')
+CONST = re.compile(r'^[A-Z_][A-Z0-9_]*$')
+TOK = re.compile(r'''
+	(?P<id>[A-Za-z_][A-Za-z0-9_]*)
+	| (?P<num>(?:[0-9]|\.[0-9])(?:[eEpP][+-]|[0-9A-Za-z_.])*)
+	| (?P<str>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')
+	| (?P<op>::|->|<<=|>>=|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|\[\[|\]\]|[^\sA-Za-z0-9_])
+''', re.X)
+
+
+def read(path):
+	with open(path, encoding='utf-8', errors='replace') as fh:
+		return fh.read()
+
+
+def strip(text, cpp):
+	"""comments blanked (newlines kept), literals kept; with cpp, preprocessor lines blanked too.
+	Returns (code, the names #define gives)."""
+	out, i, n = [], 0, len(text)
+	while i < n:
+		c = text[i]
+		if text.startswith('//', i):
+			j = text.find('\n', i)
+			i = n if j < 0 else j
+		elif text.startswith('/*', i):
+			j = text.find('*/', i + 2)
+			j = n if j < 0 else j + 2
+			out.append(re.sub(r'[^\n]', ' ', text[i:j]))
+			i = j
+		elif c in '"\'':
+			m = re.compile(c + r'(?:[^' + c + r'\\\n]|\\.)*' + c).match(text, i)
+			j = m.end() if m else i + 1
+			out.append(text[i:j])
+			i = j
+		else:
+			out.append(c)
+			i += 1
+	code, macros = ''.join(out), set()
+	if not cpp:
+		return code, macros
+	lines, cont = [], False
+	for line in code.split('\n'):
+		if cont or re.match(r'\s*#', line):
+			m = re.match(r'\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)', line)
+			if m and not cont:
+				macros.add(m.group(1))
+			cont = line.rstrip().endswith('\\')
+			lines.append('')
+		else:
+			lines.append(line)
+	return '\n'.join(lines), macros
+
+
+def tokens(code):
+	toks, line, pos = [], 1, 0
+	for m in TOK.finditer(code):
+		line += code.count('\n', pos, m.start())
+		pos = m.start()
+		toks.append((m.group(0), m.lastgroup, line))
+	return toks
+
+
+def match(t, i, o, c):
+	"""the index of the token closing the o at i"""
+	d = 0
+	for j in range(i, len(t)):
+		if t[j][0] == o:
+			d += 1
+		elif t[j][0] == c:
+			d -= 1
+			if d == 0:
+				return j
+	return len(t) - 1
+
+
+def fn_name(hdr):
+	"""the name before the parameter list of a definition's head, skipping __attribute__((...)) and [[...]]"""
+	i = 0
+	while i < len(hdr):
+		if hdr[i][0] == '__attribute__' and i + 1 < len(hdr) and hdr[i + 1][0] == '(':
+			i = match(hdr, i + 1, '(', ')') + 1
+		elif hdr[i][0] == '[[':
+			while i < len(hdr) and hdr[i][0] != ']]':
+				i += 1
+			i += 1
+		elif hdr[i][0] == '(':
+			return hdr[i - 1][0] if i and hdr[i - 1][1] == 'id' else None
+		else:
+			i += 1
+	return None
+
+
+def decl_names(hdr):
+	"""the names a file-scope declaration gives: a function's, a variable's or a typedef's, a tag"""
+	out, d = set(), 0
+	for k, x in enumerate(hdr):
+		if x[0] in ('(', '['):
+			if x[0] == '(' and d == 0 and k and hdr[k - 1][1] == 'id':
+				out.add(hdr[k - 1][0])
+			d += 1
+		elif x[0] in (')', ']'):
+			d -= 1
+		elif d == 0 and x[1] == 'id' and (k + 1 == len(hdr) or hdr[k + 1][0] in ('=', ',', '[')):
+			out.add(x[0])
+		elif d == 0 and x[1] == 'id' and k and hdr[k - 1][0] in ('struct', 'enum', 'union'):
+			out.add(x[0])
+	return out
+
+
+def scan(t):
+	"""a file's function definitions [(name, body tokens)] and its file-scope names"""
+	fns, names, h, i = [], set(), 0, 0
+	while i < len(t):
+		s = t[i][0]
+		if s == ';':
+			names.update(decl_names(t[h:i]))
+			h = i + 1
+		elif s == '{':
+			hdr, j = t[h:i], match(t, i, '{', '}')
+			body, kinds = t[i + 1:j], [x[0] for x in hdr]
+			name = fn_name(hdr)
+			lead = kinds[:kinds.index('(')] if '(' in kinds else kinds
+			if name and '=' not in kinds and not ({'struct', 'enum', 'union', 'namespace'} & set(lead)):
+				fns.append((name, body))
+				names.add(name)
+			else:
+				names.update(decl_names(hdr))
+				if 'enum' in kinds:
+					names.update(x[0] for k, x in enumerate(body) if x[1] == 'id' and (k == 0 or body[k - 1][0] == ','))
+				k = j + 1
+				while k < len(t) and t[k][0] != ';':   # a typedef's name, after the brace
+					if t[k][1] == 'id':
+						names.add(t[k][0])
+					k += 1
+				j = k
+			i = j
+			h = j + 1
+		i += 1
+	return fns, names
+
+
+def norm(toks, globs):
+	"""the tokens as one string, each local name (not a call, a member, a type, a keyword, a constant or a
+	file-scope name of the sources) renamed $0, $1, ... in the order it first appears"""
+	ren, out = {}, []
+	for k, (s, kind, _) in enumerate(toks):
+		if kind == 'id':
+			nxt = toks[k + 1][0] if k + 1 < len(toks) else ''
+			prv = toks[k - 1][0] if k else ''
+			if not (s in KEEP or s in globs or BUILTIN.match(s) or CONST.match(s) or s.startswith('__')
+					or nxt in ('(', '::') or prv in ('.', '->', '::')):
+				s = ren.setdefault(s, '$%d' % len(ren))
+		out.append(s)
+	return ' '.join(out)
+
+
+def statements(body):
+	"""the body cut after each ; { or } outside brackets; a lone } joins the statement after it"""
+	units, cur, d = [], [], 0
+	for x in body:
+		cur.append(x)
+		if x[0] in ('(', '['):
+			d += 1
+		elif x[0] in (')', ']'):
+			d -= 1
+		elif d == 0 and x[0] in (';', '{', '}'):
+			units.append(cur)
+			cur = []
+	if cur:
+		units.append(cur)
+	stm, pend = [], []
+	for u in units:
+		if len(u) == 1 and u[0][0] == '}':
+			pend += u
+		else:
+			stm.append(pend + u)
+			pend = []
+	if pend and stm:
+		stm[-1] += pend
+	return stm
+
+
+def shader_sources(top):
+	"""every .metal file under top and each header one includes, its includes followed"""
+	out = set()
+	for dp, _, fs in os.walk(top):
+		out.update(os.path.relpath(os.path.join(dp, f), top) for f in fs if f.endswith('.metal'))
+	todo = sorted(out)
+	while todo:
+		p = todo.pop()
+		for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]+"([^"]+)"', read(os.path.join(top, p)), re.M):
+			q = os.path.normpath(os.path.join(os.path.dirname(p), m.group(1)))
+			if q.endswith('.h') and q not in out and os.path.isfile(os.path.join(top, q)):
+				out.add(q)
+				todo.append(q)
+	return sorted(out)
+
+
+def listed(path, fields):
+	"""the list's lines as (key, reason, line), the reason after " | "; a line without one is reported"""
+	out, bad = [], []
+	for line in read(path).splitlines():
+		if not line.strip():
+			continue
+		key, sep, why = line.partition(' | ')
+		if not sep or not why.strip() or len(key.split()) != fields:
+			bad.append(line)
+		out.append((' '.join(key.split()), why.strip(), line))
+	return out, bad
+
+
+def dup(top, known_path, cap, stats):
+	files = shader_sources(top)
+	parsed, globs = [], set()
+	for p in files:
+		code, macros = strip(read(os.path.join(top, p)), True)
+		fns, names = scan(tokens(code))
+		globs |= names | macros
+		parsed.append((p, fns))
+	seen, nfn, nrun = {}, 0, 0
+	for p, fns in parsed:
+		for name, body in fns:
+			where, stm = '%s:%s' % (p, name), statements(body)
+			if len(stm) >= BODY_MIN:
+				nfn += 1
+				h = hashlib.sha1(('body ' + norm(body, globs)).encode()).hexdigest()
+				seen.setdefault(h, []).append((where, 'body', body[0][2]))
+			for k in range(len(stm) - RUN + 1):
+				nrun += 1
+				run = [x for u in stm[k:k + RUN] for x in u]
+				h = hashlib.sha1(('run ' + norm(run, globs)).encode()).hexdigest()
+				seen.setdefault(h, []).append((where, 'run', run[0][2]))
+	pairs = {}
+	for locs in seen.values():
+		for a in range(len(locs)):
+			for b in range(a + 1, len(locs)):
+				x, y = sorted((locs[a], locs[b]))
+				key = '%s = %s' % (x[0], y[0])
+				got = pairs.setdefault(key, [x[1], x[2], y[2], 0])
+				if x[1] == 'body':
+					got[0] = 'body'
+				got[3] += 1
+	known, bad = listed(known_path, 3)
+	for line in bad:
+		print('dup: a dup_known line is not "<file>:<function> = <file>:<function> | <reason>": %s' % line)
+	keys = set(k for k, _, _ in known)
+	for key in sorted(set(pairs) - keys):
+		kind, la, lb, n = pairs[key]
+		a, b = key.split(' = ')
+		print('dup: a repeated %s: %s = %s (lines %d and %d, %d hash%s)' % (
+			'function body' if kind == 'body' else 'run of %d statements' % RUN, a, b, la, lb, n, '' if n == 1 else 'es'))
+	for key in sorted(keys - set(pairs)):
+		print('dup: a listed pair is gone, strike it off dup_known: %s' % key)
+	if len(known) != cap:
+		print('dup: dup_known holds %d lines, not dup_cap\'s %d: the list never grows, and dup_cap is lowered with each '
+			'line struck off' % (len(known), cap))
+	with open(stats, 'w') as fh:
+		fh.write('%d %d %d %d %d\n' % (sum(f.endswith('.metal') for f in files), sum(f.endswith('.h') for f in files),
+			nfn, nrun, len(pairs)))
+
+
+def menu(top, readers, exempt_path, stats):
+	rfns = set()
+	for f in sorted(os.listdir(readers)):
+		if re.match(r'^rm_.*_reader\.h$', f):
+			rfns.update(re.findall(r'^(rm_[A-Za-z0-9_]+)\(', read(os.path.join(readers, f)), re.M))
+	files = []
+	for dp, _, fs in os.walk(top):
+		files += [os.path.relpath(os.path.join(dp, f), top) for f in fs if f.endswith(('.c', '.h'))]
+	files.sort()
+	code = {p: strip(read(os.path.join(top, p)), False)[0] for p in files}
+	cached = {}   # a cvar_t * set from an r_* cvar: its name -> the cvar's
+	for p in files:
+		for m in re.finditer(r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Cvar_(?:Get|FindVar)\s*\(\s*"(r_[A-Za-z0-9_]*)"', code[p]):
+			cached[m.group(1)] = m.group(2)
+	reads = {}    # (cvar, file) -> [lines]
+	nread = nvia = 0
+
+	def add(cv, p, text, at):
+		reads.setdefault((cv, p), []).append(text.count('\n', 0, at) + 1)
+
+	for p in files:
+		t = code[p]
+		for m in re.finditer(r'\bCvar_Variable(?:Value|String)\s*\(\s*("(r_[A-Za-z0-9_]*)"|[^")\s])', t):
+			if m.group(2) is None:
+				if not m.group(1).startswith('"'):
+					nread += 1
+					add('(by-name)', p, t, m.start())
+				continue
+			v = re.search(r'\b([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*$', t[:m.start()])
+			if v and v.group(1) in rfns:
+				nvia += 1
+				continue
+			nread += 1
+			add(m.group(2), p, t, m.start())
+		for m in re.finditer(r'\bCvar_Get\s*\(\s*"(r_[A-Za-z0-9_]*)"[^()]*(?:\([^()]*\)[^()]*)*\)\s*->\s*(?:value|string)\b', t):
+			nread += 1
+			add(m.group(1), p, t, m.start())
+		for name, cv in cached.items():
+			for m in re.finditer(r'(?<![A-Za-z0-9_.])(?<!->)' + re.escape(name) + r'\s*->\s*(?:value|string)\b', t):
+				nread += 1
+				add(cv, p, t, m.start())
+	exempt, bad = listed(exempt_path, 3)
+	for line in bad:
+		print('menu: a menu_exempt line is not "<cvar> <file> <count> | <reason>": %s' % line)
+	want = {}
+	for key, _, _ in exempt:
+		f = key.split()
+		if len(f) == 3 and f[2].isdigit():
+			want[(f[0], f[1])] = int(f[2])
+	for cv, p in sorted(set(reads) | set(want)):
+		n, w = len(reads.get((cv, p), [])), want.get((cv, p), 0)
+		lines = ', '.join(str(x) for x in reads.get((cv, p), []))
+		if n > w:
+			print('menu: %s reads %s %d time%s (line%s %s), %d exempt: a read of a renderer cvar not through a '
+				'common/rm_*_reader.h reader' % (p, cv, n, '' if n == 1 else 's', '' if n == 1 else 's', lines, w))
+		elif n < w:
+			print('menu: %s reads %s %d time%s, menu_exempt says %d: lower its count or strike it off' % (
+				p, cv, n, '' if n == 1 else 's', w))
+	with open(stats, 'w') as fh:
+		fh.write('%d %d %d %d\n' % (len(files), nread, nvia, len(exempt)))
+
+
+if sys.argv[1] == 'dup':
+	dup(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5])
+else:
+	menu(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+PYEOF
+dup_known() { # "<file>:<function> = <file>:<function> | <why it is allowed>", files under the metal dir
+	cat <<'EOF'
+common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits | the C side (#ifndef __METAL_VERSION__) of a float's bit pattern, a union; each header's host test includes it alone and Metal uses as_type, so no shader holds either
+rm_gbuf.metal:rm_gb_lm_sample = rm_shaders.metal:rm_lm_sample_cubic | the G-buffer pass's lightmap texel, the stock fragment's by design (its comment names it); separate units, a common/ header would change what the compiler inlines (TASK262), so it moves with a pin run
+rm_gbuf.metal:rm_gb_rgba = rm_rtshadow.metal:rm_rts_rgba | a float4 to mtl_rgba_t field copy, the adapter each unit defines for the shared C math headers; four assignments, no rule
+rm_gbuf.metal:rm_gb_rgba = rm_rtwater.metal:rm_rtw_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
+rm_gbuf.metal:rm_gb_rgba = rm_shaders.metal:rm_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
+rm_gbuf.metal:rm_vertex_alias_gb = rm_shaders.metal:rm_vertex_alias | the G-buffer pass's alias vertex function starts with the stock one's position and varyings (its comment names rm_vertex_alias), then adds the motion vectors' positions; the two passes must place a vertex alike
+rm_gbuf.metal:rm_vertex_world_gb = rm_shaders.metal:rm_vertex_world | the G-buffer pass's world vertex function starts with the stock one's position and varyings (its comment names rm_vertex_world), then adds the motion vectors' positions
+rm_rtao.metal:rm_rtao_count = rm_rtao.metal:rm_rtao_trace | the AO's frame counts: the stock kernel rm_rtao_trace keeps its own text, while the kernels added later call rm_rtao_count; folding it changes the stock kernel's compiled code, so it moves with a pin run (TASK262)
+rm_rtao.metal:rm_rtao_position = rm_rtdir.metal:rm_rtdir_position | a render stage's position helper, copied from rm_rts_unproject under its marker (cm_known): AR-16 and AR-21 own the six
+rm_rtao.metal:rm_rtao_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtao.metal:rm_rtao_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtao.metal:rm_rtao_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count)
+rm_rtao_rs.metal:rm_fragment_resolve_rts_ao_rs = rm_rtshadow_rs.metal:rm_fragment_resolve_rts_rs | the render stage's joint resolve repeats the shadows' resolve's world-pixel block (rm_rts_shade, the term, the counts) before the AO's; each is a fragment of its own unit, and both call the shared helpers of common/rm_rts_stages.h
+rm_rtdenoise.metal:rm_rtd_filter = rm_rtsun.metal:rm_rtsun_denoise_lo | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's
+rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtdir.metal:rm_rtdir_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtdir.metal:rm_rtdir_sky_hit = rm_rtsun.metal:rm_rtsun_hit | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged
+rm_rtdir.metal:rm_rtdir_trace = rm_rtmodel.metal:rm_rtm_trace | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units
+rm_rtdir.metal:rm_rtdir_tri_lm = rm_rtwater.metal:rm_rtw_tri_uv | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit
+rm_rtmodel.metal:rm_rtm_trace = rm_rtmtemporal.metal:rm_rtm_temporal | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units
+rm_rtptemporal.metal:rm_rtp_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtptemporal.metal:rm_rtp_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtshadow.metal:rm_rts_finish = rm_rtshadow.metal:rm_rts_lo_finish | the shadows' frame counts; rm_rts_lo_finish is rm_rts_finish without the term (its comment), at the traced size
+rm_rtshadow.metal:rm_rts_lit = rm_rtshadow.metal:rm_rts_shade | rm_rts_lit is the trace's light set without its shadow rays, copied line for line (its comment) so a drawn pixel's lights are the stock trace's
+rm_rtshadow.metal:rm_rts_lit = rm_rtshadow.metal:rm_rts_trace | rm_rts_lit is the stock trace's light set without its shadow rays (as rm_rts_lit = rm_rts_shade)
+rm_rtshadow.metal:rm_rts_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
+rm_rtshadow.metal:rm_rts_rgba = rm_rtwater.metal:rm_rtw_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
+rm_rtshadow.metal:rm_rts_rgba = rm_shaders.metal:rm_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
+rm_rtshadow.metal:rm_rts_shade = rm_rtshadow.metal:rm_rts_trace | the stock trace keeps its own text and unit: shared, the helpers changed the stock frames (TASK59 slice 1b); the stock-trace pin holds the two alike
+rm_rtshadow.metal:rm_rts_temporal = rm_rtshadow.metal:rm_rts_temporal_lo | RT7's history read and reject at the drawn and the traced size, two kernels
+rm_rtshadow.metal:rm_rts_up = rm_rtsun.metal:rm_rtsun_up | the joint bilateral upsample's four taps (mtl_rtup_*), set up in each effect's upsample kernel; the rule is common/mtl_rtup_math.h's
+rm_rtshadow.metal:rm_rts_up = rm_rtwater.metal:rm_rtw_up | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up)
+rm_rtsun.metal:rm_rtsun_temporal = rm_rtsun.metal:rm_rtsun_temporal_lo | the sun's history read at the drawn and the traced size, two kernels
+rm_rtsun.metal:rm_rtsun_trace = rm_rtsun.metal:rm_rtsun_trace_lo | the sun's lightmap gate (the texel to mtl_rgba_t, mtl_rtsun_gated) at the drawn and the traced size
+rm_rtsun.metal:rm_rtsun_trace = rm_rtsun.metal:rm_rtsun_up | the sun's lightmap gate in its trace and its upsample (as rm_rtsun_trace = rm_rtsun_trace_lo)
+rm_rtsun.metal:rm_rtsun_trace_lo = rm_rtsun.metal:rm_rtsun_up | the sun's lightmap gate in two kernels (as rm_rtsun_trace = rm_rtsun_trace_lo)
+rm_rtsun.metal:rm_rtsun_up = rm_rtwater.metal:rm_rtw_up | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up)
+rm_rtwater.metal:rm_rtw_denoise_lo = rm_rtwdenoise.metal:rm_rtw_denoise | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units
+rm_rtwater.metal:rm_rtw_rgba = rm_shaders.metal:rm_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
+rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_trace | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the kernels keep their loops' own (segment (e) pins the loops' helpers)
+rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_trace_ws | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_trace)
+rm_rtwater.metal:rm_rtw_trace = rm_rtwater.metal:rm_rtw_trace_ws | r_rt_water_hits 0 and 1: rm_rtw_trace_ws is rm_rtw_trace's loop with world-space shading of a hit the picture does not show (its comment); segment (e) pins each loop's helpers
+EOF
+}
+dup_cap=44 # dup_known's length: lowered with each line struck off, never raised
+menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
+	cat <<'EOF'
+(by-name) menu.c 2 | the generic slider's value text, any cvar a slider names
+(by-name) qmenu.c 2 | the generic slider's value, any cvar a slider names (the menu framework)
+(by-name) rtpreset.c 5 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar); no rule is applied
+(by-name) videomenu.c 14 | the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value
+r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
+r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
+r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
+r_hdr videomenu.c 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr
+r_hdr_headroom optimize.c 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr
+r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
+r_hudscale videomenu.c 12 | the UI scale item's shown value, copied into the other scales by Apply; no renderer rule
+r_menuscale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
+r_metalfx optimize.c 1 | the settings optimizer's raw input (optsearch.c reads it as >= 1): FIX247's runbook names it, a third reader outside that card's files
+r_metalfx videomenu.c 2 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247)
+r_metalfx_interp videomenu.c 1 | the on/off item's shown value (!= 0)
+r_metalfx_modes optimize.c 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers
+r_metalfx_modes videomenu.c 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt)
+r_metalfx_scale optimize.c 1 | the settings optimizer's raw input, the scale preset it starts from
+r_metalfx_scale videomenu.c 3 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c)
+r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
+r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
+r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
+r_presentation videomenu.c 12 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and the tuning page's open value
+r_rt_ab videomenu.c 1 | the A/B harness's spec string, shown as which side the tuning page edits; no renderer rule
+r_rt_ao videomenu.c 1 | the AO lists' greying (!= 0); a known split: rm_rt_wanted reads a value that is not finite as off (reported with TASK273)
+r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
+r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
+r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
+r_rt_available videomenu.c 12 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items
+r_rt_denoiser videomenu.c 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
+r_rt_water videomenu.c 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on
+r_rt_water_hits videomenu.c 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits
+r_vsync videomenu.c 2 | the vsync item's shown value and Apply's compare with it; no ref_metal rule
+EOF
+}
+dup_known > "${tmp:?}/dup-known"
+menu_exempt > "${tmp:?}/menu-exempt"
+dup_known_n=$(wc -l < "${tmp:?}/dup-known" | tr -d ' ')
+menu_exempt_n=$(wc -l < "${tmp:?}/menu-exempt" | tr -d ' ')
+dup_mut=0 menu_mut=0 menu_ctl=0 dup_stats="" menu_stats=""
+rs_dup() { # <metal dir> <known list> <out>: one line per violation, none when the shaders and the list agree
+	python3 -I "${tmp:?}/rs.py" dup "$1" "$2" "$dup_cap" "${tmp:?}/rs-dup-stats" > "$3"
+}
+rs_menu() { # <menu dir> <exempt list> <out>
+	python3 -I "${tmp:?}/rs.py" menu "$1" "$rm_dir/common" "$2" "${tmp:?}/rs-menu-stats" > "$3"
+}
+fn_body() { # <file> <function>: the function's lines, its first line "^<function>(" to its "}" in column 0
+	awk -v fn="$2" '$0 ~ "^" fn "\\(" { b = 1 } b { print } b && /^}/ { exit }' "$1"
+}
+if ! command -v python3 > /dev/null 2>&1; then
+	bad "no python3: the duplicate-body and menu-reader checks (TASK273) cannot run"
+elif ! rs_dup "$rm_dir" "${tmp:?}/dup-known" "${tmp:?}/dup.out"; then
+	bad "the duplicate-body check (rs.py dup) failed to run"
+elif [ -s "${tmp:?}/dup.out" ]; then
+	cat "${tmp:?}/dup.out"
+	bad "a shader body or run repeats outside dup_known, a listed pair is gone, or the list is not dup_cap lines (lines above)"
+else
+	# shellcheck disable=SC2086 # the five counts
+	set -- $(cat "${tmp:?}/rs-dup-stats")
+	dup_stats="$1 shader files and $2 headers, $3 bodies and $4 runs of 8 hashed, $5 repeated pairs"
+	[ "$1" -ge 20 ] && [ "$2" -ge 20 ] || bad "the duplicate-body check read $1 .metal files and $2 headers, fewer than the 20 of each it should"
+	fn_body "$rm_dir/common/rm_rts_stages.h" rm_rts_px_term | sed 's/^rm_rts_px_term(/rm_rts_fresh_term(/' > "${tmp:?}/dup-copy"
+	fn_body "$rm_dir/common/rm_rtao_stages.h" rm_rtao_px |
+		sed 's/^rm_rtao_px(/rm_rtao_fresh_run(/; s/^{$/{\
+	uint fresh = 0u;/' > "${tmp:?}/dup-run"
+	for dm in copy renamed run gone grown; do
+		rm -rf "${tmp:?}/dup"
+		cp -R "$rm_dir" "${tmp:?}/dup"
+		cp "${tmp:?}/dup-known" "${tmp:?}/dup-known-mut"
+		dup_pre="dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (" dm_f=rm_rtshadow_rs.metal
+		case $dm in
+			copy) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# every local renamed: the two words, the term and the loop's index
+			renamed) { printf '\nstatic inline float3\n'; sed 's/pidx/a_idx/g; s/pvis/a_vis/g; s/\([^A-Za-z0-9_.]\)t\([^A-Za-z0-9_]\)/\1acc\2/g
+					s/\([^A-Za-z0-9_]\)i\([^A-Za-z0-9_]\)/\1k\2/g' "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# a statement before the body: the body's hash differs, its runs of 8 do not
+			run) { printf '\nstatic float\n'; cat "${tmp:?}/dup-run"; } >> "${tmp:?}/dup/$dm_f"
+				dup_pre="dup: a repeated run of 8 statements: common/rm_rtao_stages.h:rm_rtao_px = rm_rtshadow_rs.metal:rm_rtao_fresh_run (" ;;
+			gone) dm_f=common/mtl_rtm_math.h
+				sed 's/^	return b\.u;$/	return b.u + 0u;/' "$rm_dir/$dm_f" > "${tmp:?}/dup/$dm_f"
+				dup_pre="dup: a listed pair is gone, strike it off dup_known: common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits" ;;
+			grown) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
+				printf '%s\n' 'common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | grown' >> "${tmp:?}/dup-known-mut"
+				dup_pre="dup: dup_known holds $((dup_cap + 1)) lines, not dup_cap's $dup_cap: the list never grows, and dup_cap is lowered with each line struck off" ;;
+		esac
+		rs_dup "${tmp:?}/dup" "${tmp:?}/dup-known-mut" "${tmp:?}/dup-mut.out" || :
+		if cmp -s "$rm_dir/$dm_f" "${tmp:?}/dup/$dm_f"; then
+			bad "the duplicate-body mutant ($dm) changed nothing"
+		elif [ ! -s "${tmp:?}/dup-mut.out" ]; then
+			bad "the duplicate-body check passes the mutant ($dm)"
+		elif [ "$(wc -l < "${tmp:?}/dup-mut.out" | tr -d ' ')" != 1 ]; then
+			cat "${tmp:?}/dup-mut.out"
+			bad "the duplicate-body mutant ($dm) is not refused by its own line alone"
+		else
+			case $(cat "${tmp:?}/dup-mut.out") in
+				"$dup_pre"*) dup_mut=$((dup_mut + 1))
+					[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  duplicate-body mutant %s: %s\n' "$dm" "$(cat "${tmp:?}/dup-mut.out")" ;;
+				*) cat "${tmp:?}/dup-mut.out"
+					bad "the duplicate-body mutant ($dm) is refused by another line than its own" ;;
+			esac
+		fi
+	done
+	rm -rf "${tmp:?}/dup" "${tmp:?}/dup-known-mut"
+	[ "$dup_mut" -eq 5 ] || bad "the duplicate-body check refused $dup_mut of its 5 mutants"
+fi
+seg 10.28 "; ${dup_stats:-no duplicate-body count}, $dup_known_n on dup_known (dup_cap $dup_cap), $dup_mut mutants refused"
+if ! command -v python3 > /dev/null 2>&1; then
+	: # reported above
+elif ! rs_menu src/client/menu "${tmp:?}/menu-exempt" "${tmp:?}/menu.out"; then
+	bad "the menu-reader check (rs.py menu) failed to run"
+elif [ -s "${tmp:?}/menu.out" ]; then
+	cat "${tmp:?}/menu.out"
+	bad "src/client/menu reads a renderer cvar outside menu_exempt, not through a common/rm_*_reader.h reader, or an exempt count is above the reads (lines above)"
+else
+	# shellcheck disable=SC2086 # the four counts
+	set -- $(cat "${tmp:?}/rs-menu-stats")
+	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
+	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
+	for mm in newcvar again getval cached byname stale reader; do
+		rm -rf "${tmp:?}/menu"
+		cp -R src/client/menu "${tmp:?}/menu"
+		mm_f=videomenu.c
+		case $mm in
+			newcvar) printf '\nstatic float\nFresh(void)\n{\n\treturn Cvar_VariableValue("r_rt_sunscale");\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat='menu: videomenu.c reads r_rt_sunscale 1 time (line *), 0 exempt: a read of a renderer cvar not through a common/rm_\*_reader.h reader' ;;
+			again) printf '\nstatic float\nFresh(void)\n{\n\treturn Cvar_VariableValue ( "r_presentation" );\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat='menu: videomenu.c reads r_presentation * times (lines *), * exempt: a read of a renderer cvar not through a common/rm_\*_reader.h reader' ;;
+			getval) mm_f=optimize.c
+				printf '\nstatic float\nFresh(void)\n{\n\treturn Cvar_Get("r_rt_sun", "0", 0)->value;\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat='menu: optimize.c reads r_rt_sun 1 time (line *), 0 exempt: a read of a renderer cvar not through a common/rm_\*_reader.h reader' ;;
+			cached) printf '\nstatic float\nFresh(void)\n{\n\treturn r_vsync->value;\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat='menu: videomenu.c reads r_vsync * times (lines *), * exempt: a read of a renderer cvar not through a common/rm_\*_reader.h reader' ;;
+			byname) printf '\nstatic float\nFresh(const char *name)\n{\n\treturn Cvar_VariableValue(name);\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat='menu: videomenu.c reads (by-name) * times (lines *), * exempt: a read of a renderer cvar not through a common/rm_\*_reader.h reader' ;;
+			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
+				mm_pat='menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off' ;;
+			# the renderer's own reader around the read: passes
+			reader) mm_f=vidrules.c
+				printf '\nint\nFresh(void)\n{\n\treturn rm_fx_read(Cvar_VariableValue("r_metalfx"));\n}\n' >> "${tmp:?}/menu/$mm_f"
+				mm_pat="" ;;
+		esac
+		rs_menu "${tmp:?}/menu" "${tmp:?}/menu-exempt" "${tmp:?}/menu-mut.out" || :
+		if cmp -s "src/client/menu/$mm_f" "${tmp:?}/menu/$mm_f"; then
+			bad "the menu-reader mutant ($mm) changed nothing"
+		elif [ -z "$mm_pat" ]; then
+			if [ -s "${tmp:?}/menu-mut.out" ] || [ "$(cut -d' ' -f3 "${tmp:?}/rs-menu-stats")" != 1 ]; then
+				cat "${tmp:?}/menu-mut.out"
+				bad "the menu-reader check refuses a read through rm_fx_read ($mm), or does not count it as the reader's"
+			else
+				menu_ctl=1
+				[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  menu-reader control %s: passes, 1 read through a reader\n' "$mm"
+			fi
+		elif [ "$(wc -l < "${tmp:?}/menu-mut.out" | tr -d ' ')" != 1 ]; then
+			cat "${tmp:?}/menu-mut.out"
+			bad "the menu-reader mutant ($mm) is not refused by its own line alone"
+		else
+			# shellcheck disable=SC2254 # mm_pat is a pattern
+			case $(cat "${tmp:?}/menu-mut.out") in
+				$mm_pat) menu_mut=$((menu_mut + 1))
+					[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  menu-reader mutant %s: %s\n' "$mm" "$(cat "${tmp:?}/menu-mut.out")" ;;
+				*) cat "${tmp:?}/menu-mut.out"
+					bad "the menu-reader mutant ($mm) is refused by another line than its own" ;;
+			esac
+		fi
+	done
+	rm -rf "${tmp:?}/menu"
+	[ "$menu_mut" -eq 6 ] || bad "the menu-reader check refused $menu_mut of its 6 mutants"
+	[ "$menu_ctl" -eq 1 ] || bad "the menu-reader check's control (a read through rm_fx_read) did not pass"
+fi
+seg 10.29 "; ${menu_stats:-no menu-reader count}, all on menu_exempt's $menu_exempt_n lines, $menu_mut mutants refused, $menu_ctl reader control passed"
 
 # the effect table (TASK179): tests/metal/rm_rtfx_test.c over rm_rtfx.c and rm_rtgate.c, the order every walk
 # takes, each row's switch against the gate's table, and the pipeline rule of rmb_gbuf_pipe3d. fxbuild <dir>
