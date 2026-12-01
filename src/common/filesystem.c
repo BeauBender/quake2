@@ -380,6 +380,16 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 #endif
 }
 
+/* not checked yet */
+qboolean
+FS_CreateDownloadPath(const char *path, size_t baselen, size_t *there)
+{
+	FS_CreatePath(path);
+	*there = strlen(path);
+
+	return true;
+}
+
 void
 FS_DPrintf(const char *format, ...)
 {
