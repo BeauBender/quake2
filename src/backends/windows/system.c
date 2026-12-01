@@ -535,6 +535,22 @@ Sys_Mkdir(const char *path)
 	}
 }
 
+/* Sys_Mkdir without the fatal error: is path a directory afterwards? */
+qboolean
+Sys_TryMkdir(const char *path)
+{
+	WCHAR wpath[MAX_OSPATH] = {0};
+
+	if (Sys_IsDir(path))
+	{
+		return true;
+	}
+
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_OSPATH);
+
+	return (CreateDirectoryW(wpath, NULL) != 0) || Sys_IsDir(path);
+}
+
 qboolean
 Sys_IsDir(const char *path)
 {

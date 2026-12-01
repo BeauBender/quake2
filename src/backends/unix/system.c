@@ -569,6 +569,7 @@ Sys_GetGameAPI(void *parms)
 	while (1)
 	{
 		FILE *fp;
+		struct stat sb;
 
 		path = FS_NextPath(path);
 
@@ -579,7 +580,21 @@ Sys_GetGameAPI(void *parms)
 
 		snprintf(name, MAX_OSPATH, "%s/%s", path, gamename);
 
-		/* skip it if it just doesn't exist */
+		/* only a regular file, or a link to one, can be the library: a
+		   directory of that name does not end the search. stat before
+		   fopen, which would wait on a fifo. */
+		if (stat(name, &sb) != 0)
+		{
+			continue;
+		}
+
+		if (!S_ISREG(sb.st_mode))
+		{
+			Com_Printf("Skipping %s: not a regular file\n", name);
+			continue;
+		}
+
+		/* skip it if it can't be read */
 		fp = fopen(name, "rb");
 
 		if (fp == NULL)
@@ -618,6 +633,8 @@ Sys_GetGameAPI(void *parms)
 
 			Com_Printf("%s\n", str_p);
 
+			/* no next path: a mod whose own library is broken must not
+			   run on the game of a directory searched after it */
 			return NULL;
 		}
 	}
@@ -646,6 +663,13 @@ Sys_Mkdir(const char *path)
 			Com_Error(ERR_FATAL, "Couldn't create dir %s\n", path);
 		}
 	}
+}
+
+/* Sys_Mkdir without the fatal error: is path a directory afterwards? */
+qboolean
+Sys_TryMkdir(const char *path)
+{
+	return Sys_IsDir(path) || (mkdir(path, 0755) == 0) || Sys_IsDir(path);
 }
 
 qboolean

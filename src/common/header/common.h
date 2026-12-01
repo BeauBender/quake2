@@ -800,6 +800,7 @@ strlist_t FS_ListMods(void);
 
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
+qboolean FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen);
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
@@ -944,6 +945,7 @@ void *Sys_GetProcAddress(void *handle, const char *sym);
 void Sys_FreeLibrary(void *handle);
 void *Sys_LoadLibrary(const char *path, const char *sym, void **handle);
 void *Sys_GetGameAPI(void *parms);
+qboolean Sys_TryMkdir(const char *path);
 void Sys_UnloadGame(void);
 void Sys_GetWorkDir(char *buffer, size_t len);
 qboolean Sys_SetWorkDir(char *path);

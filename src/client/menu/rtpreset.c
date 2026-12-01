@@ -272,7 +272,10 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 		fclose(f);
 	}
 
-	FS_CreatePath(path);
+	if (!FS_CreateCommandPath(cmd, path, strlen(rtp_dir ? rtp_dir : FS_Gamedir())))
+	{
+		return 0;
+	}
 	if (!(f = Q_fopen(path, "w")))
 	{
 		Com_Printf("%s: cannot write %s\n", cmd, path);

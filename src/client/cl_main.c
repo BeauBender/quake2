@@ -246,8 +246,12 @@ CL_Record_f(void)
 
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
+	if (!FS_CreateCommandPath("record", name, strlen(FS_Gamedir())))
+	{
+		return;
+	}
+
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
 	cls.demofile = Q_fopen(name, "wb");
 
 	if (!cls.demofile)

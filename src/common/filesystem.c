@@ -249,6 +249,85 @@ FS_CreatePath(const char *path)
 }
 
 /*
+ * Whether a directory may be made under this name by a console command:
+ * not with a '.' in the last component of dir. The engine's libraries
+ * and data files have one, and a directory of such a name would stand in
+ * the place of a file the engine opens by name.
+ */
+static qboolean
+FS_MayMakeDir(const char *dir)
+{
+	const char *name = strrchr(dir, '/');
+
+	return strchr(name ? name + 1 : dir, '.') == NULL;
+}
+
+/*
+ * Creates the directories needed for the file path that the console
+ * command cmd writes, path being baselen bytes of the directory it
+ * writes into, a '/' and a name that passed FS_SafeRelativeName. As
+ * FS_CreatePath: a missing base is made too, a link to a directory is
+ * one, and a path with a ".." makes nothing and is left to the open. But
+ * never Com_Error: false, with a message, when a directory below the base
+ * is not there and has a '.' in its name (nothing is made then), or when
+ * one cannot be made.
+ */
+qboolean
+FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen)
+{
+	char dir[MAX_OSPATH];
+	char *cur;
+	int pass;
+
+	if (strstr(path, "..") != NULL)
+	{
+		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+		return true;
+	}
+
+	if ((Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir)) ||
+		(baselen >= strlen(dir)) || (dir[baselen] != '/'))
+	{
+		Com_Printf("%s: refusing the path, it is too long or not a file's.\n", cmd);
+		return false;
+	}
+
+	/* every name is looked at before anything is made */
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (cur = strchr(dir + 1, '/'); cur; cur = strchr(cur + 1, '/'))
+		{
+			if (cur[-1] == '/')
+			{
+				continue;
+			}
+
+			*cur = '\0';
+
+			if (pass == 0)
+			{
+				if ((cur > dir + baselen) && !FS_MayMakeDir(dir) &&
+					!Sys_IsDir(dir))
+				{
+					Com_Printf("%s: refusing to make the directory %s, its name must not contain '.'.\n",
+						cmd, dir);
+					return false;
+				}
+			}
+			else if (!Sys_TryMkdir(dir))
+			{
+				Com_Printf("%s: couldn't make the directory %s.\n", cmd, dir);
+				return false;
+			}
+
+			*cur = '/';
+		}
+	}
+
+	return true;
+}
+
+/*
  * The directories FS_CreatePathChecked made for path: those below its
  * first there bytes, deepest first, each only while it is empty.
  */
@@ -288,7 +367,8 @@ FS_RemoveCreatedPath(const char *path, size_t there)
  * directory itself, there before or made here. False for a link or a
  * file where a directory goes, for a directory that cannot be made, for
  * a path that does not fit, and for a name below the base that is not a
- * FS_SafeRelativeName or has an empty or "." component; then every
+ * FS_SafeRelativeName or has an empty or "." component, or has a '.' in
+ * a directory's name that is not there yet (FIX264); then every
  * directory this call made is removed again. there, when not NULL, gets
  * the length of the part of path that was there, for
  * FS_RemoveCreatedPath when a later step of the caller fails.
@@ -348,7 +428,8 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 		}
 		else
 		{
-			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+			ok = (errno == ENOENT) && FS_MayMakeDir(dir) &&
+				(mkdir(dir, 0755) == 0);
 
 			/* someone else made it since the lstat: as if it had been
 			   there, and not this call's to remove */
