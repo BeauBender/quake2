@@ -2094,81 +2094,6 @@ FS_GameDirValid(const char *name)
 	return true;
 }
 
-/* the game the search paths were last built for, "" for baseq2. Not the
-   gamedir cvar, which `set gamedir x s` can write. */
-static char fs_currentGame[MAX_QPATH];
-
-/* FS_InitFilesystem is done */
-static qboolean fs_started;
-
-/*
- * Returns true if the game directory name has a '.' and is a directory
- * below no raw path (FIX264): it would be made beside baseq2, where it
- * could stand in the place of a file the engine opens by name. A mod of
- * such a name that is installed anywhere is fine, and so is the current
- * game. Before the raw paths are known nothing is refused;
- * FS_InitFilesystem asks again.
- */
-qboolean
-FS_GameDirRefused(const char *name)
-{
-	char path[MAX_OSPATH];
-	fsRawPath_t *search;
-
-	if (!strchr(name, '.') || !fs_rawPath || !strcmp(name, fs_currentGame))
-	{
-		return false;
-	}
-
-	for (search = fs_rawPath; search; search = search->next)
-	{
-		if (((size_t)snprintf(path, sizeof(path), "%s/%s", search->path,
-				name) < sizeof(path)) && Sys_IsDir(path))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-/*
- * The game dir is refused although the game cvar holds it already (from
- * before the raw paths were known, or its directory went after the value
- * was latched): the cvar goes back to the current game, and so does the
- * game a disconnect restores.
- */
-static void
-FS_RefuseGameDir(const char *dir)
-{
-	Com_Printf("Gamedir with a '.' in its name is not installed, not changing the game.\n");
-
-	/* first, dir may be the cvar's own string */
-	if (!strcmp(userGivenGame, dir))
-	{
-		Q_strlcpy(userGivenGame, fs_currentGame, sizeof(userGivenGame));
-	}
-
-	Cvar_ForceSet("game", fs_currentGame);
-}
-
-/*
- * A directory of the game, below a write root that is there. At start-up
- * a failure is fatal; later it is a message.
- */
-static void
-FS_MakeGameDir(const char *path)
-{
-	if (!fs_started)
-	{
-		Sys_Mkdir(path);
-	}
-	else if (!Sys_TryMkdir(path))
-	{
-		Com_Printf("WARNING: couldn't make the directory %s.\n", path);
-	}
-}
-
 void
 FS_BuildGameSpecificSearchPath(const char *dir)
 {
@@ -2199,12 +2124,6 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		return;
 	}
 
-	if (FS_GameDirRefused(dir))
-	{
-		FS_RefuseGameDir(dir);
-		return;
-	}
-
 	// We may already have specialised directories in our search
 	// path. This can happen if the server changes the mod. Let's
 	// remove them.
@@ -2229,7 +2148,6 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 
 	// The game was reset to baseq2. Nothing to do here.
 	if (Q_stricmp(dir, BASEDIRNAME) == 0) {
-		fs_currentGame[0] = '\0';
 		Cvar_FullSet("gamedir", "", CVAR_SERVERINFO | CVAR_NOSET);
 		Cvar_FullSet("game", "", CVAR_LATCH | CVAR_SERVERINFO);
 
@@ -2238,7 +2156,6 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		Com_sprintf(path, sizeof(path), "%s/%s", fs_rawPath->path, BASEDIRNAME);
 		Q_strlcpy(fs_gamedir, path, sizeof(fs_gamedir));
 	} else {
-		Q_strlcpy(fs_currentGame, dir, sizeof(fs_currentGame));
 		Cvar_FullSet("gamedir", dir, CVAR_SERVERINFO | CVAR_NOSET);
 		search = fs_rawPath;
 
@@ -2251,12 +2168,12 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 	}
 
 	// Create the game directory.
-	FS_MakeGameDir(fs_gamedir);
+	Sys_Mkdir(fs_gamedir);
 
 	// We need to create the screenshot directory since the
 	// render dll doesn't link the filesystem stuff.
 	Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
-	FS_MakeGameDir(path);
+	Sys_Mkdir(path);
 
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
@@ -2425,12 +2342,6 @@ FS_InitFilesystem(void)
 	FS_BuildRawPath();
 	FS_BuildGenericSearchPath();
 
-	// The value was set before the raw paths were known.
-	if (FS_GameDirRefused(fs_gamedirvar->string))
-	{
-		FS_RefuseGameDir(fs_gamedirvar->string);
-	}
-
 	if (fs_gamedirvar->string[0] != '\0')
 	{
 		FS_BuildGameSpecificSearchPath(fs_gamedirvar->string);
@@ -2442,8 +2353,6 @@ FS_InitFilesystem(void)
 		OGG_InitTrackList();
 	}
 #endif
-
-	fs_started = true;
 
 	// Debug output
 	Com_Printf("Using '%s' for writing.\n", fs_gamedir);
@@ -2457,6 +2366,4 @@ FS_ShutdownFilesystem(void)
 	fs_rawPath = FS_FreeRawPaths(fs_rawPath, NULL);
 
 	fs_baseSearchPaths = NULL;
-	fs_currentGame[0] = '\0';
-	fs_started = false;
 }

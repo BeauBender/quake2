@@ -72,9 +72,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   name: a value with a path separator (`/` or `\`), `:`, `..`, a control
   byte, or 64 or more characters is refused with a message and the old
   value stays, whoever writes it (console, `config.cfg`, `+set`, a server).
-  So is a name with a `.` that is not an installed game: it must be a
-  directory in one of the places games are searched for. The connection
-  to a server that asks for such a game ends with a message. Latched, and advertised in the server info.
+  Latched, and advertised in the server info.
 
 * **maxclients**: The number of player slots of the server. `1` (the
   default of the engine) is a single-player game. Latched, and advertised

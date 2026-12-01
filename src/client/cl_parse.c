@@ -988,14 +988,6 @@ CL_ParseServerData(void)
 		return;
 	}
 
-	/* a server's: refused as an invalid one is. A demo, or this client's
-	   own server, plays on with the current game (Cvar_Set refuses it). */
-	if (!Com_ServerState() && FS_GameDirRefused(str))
-	{
-		Com_Error(ERR_DROP, "Server's game directory has a '.' in its name and is not installed");
-		return;
-	}
-
 	Q_strlcpy(cl.gamedir, str, sizeof(cl.gamedir));
 
 	/* set gamedir */
