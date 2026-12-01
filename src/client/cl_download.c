@@ -901,54 +901,6 @@ CL_Download_f(void)
 }
 
 /*
- * Makes the directories of a finished download's final name. The first
- * '.' of the whole name ends the temporary one, so they can be others
- * than the temporary name's, which are there. Windows makes none here,
- * as before.
- *
- * It makes no directory with a '.' in its name: the engine looks for
- * files by such names (the game library, the saves), and no other step
- * of a download can make one.
- */
-static qboolean
-CL_CreateFinalPath(const char *temp, const char *path, size_t *there)
-{
-#ifndef _WIN32
-	const char *file = strrchr(path, '/');
-	size_t dirlen = file ? (size_t)(file - path) + 1 : 0;
-
-	if (strncmp(temp, path, dirlen) != 0)
-	{
-		char dir[MAX_OSPATH];
-		char *dot;
-
-		/* down to the last component with a '.' all must be there */
-		Q_strlcpy(dir, path, sizeof(dir));
-		dir[dirlen] = '\0';
-		dot = strrchr(dir + strlen(FS_Gamedir()), '.');
-
-		if (dot)
-		{
-			*strchr(dot, '/') = '\0';
-
-			if (!Sys_IsDir(dir))
-			{
-				return false;
-			}
-		}
-
-		return FS_CreateDownloadPath(path, strlen(FS_Gamedir()), there);
-	}
-#else
-	(void)temp;
-#endif
-
-	*there = strlen(path);
-
-	return true;
-}
-
-/*
  * A download message has been received from the server
  */
 void
@@ -1116,20 +1068,15 @@ CL_ParseDownload(void)
 			Sys_Remove(download_path);
 			exists = true;
 		}
-		else if (!CL_CreateFinalPath(oldn, newn, &there))
-		{
-			Com_Printf("Refusing to download %s: its directory could not be made.\n",
-					cls.downloadname);
-			r = 1;
-		}
 		else
 		{
+			/* only the temporary name's directories were made: where the
+			   final one needs others that are not there, this fails */
 			r = Sys_Rename(oldn, newn);
 
 			if (r)
 			{
 				Com_Printf("failed to rename.\n");
-				FS_RemoveCreatedPath(newn, there);
 			}
 		}
 
