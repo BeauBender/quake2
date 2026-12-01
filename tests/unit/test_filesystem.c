@@ -501,6 +501,7 @@ TEST(fs_download_path_raced)
 	T_EQ_INT((int)there, (int)(strlen(t_tmpdir()) + strlen("/dlrace/l")));
 	T_EQ_INT(download_raced('f', "f", "f/b/file", &there), false);
 	T_EQ_INT(checked_kind("dlrace", "f"), 'f');
+	T_EQ_INT(download_raced('f', "g", "g/file", &there), false);
 	snprintf(race_target, sizeof(race_target), "%s/dlrace_none", t_tmpdir());
 	T_EQ_INT(download_raced('l', "n", "n/b/file", &there), false);
 	T_EQ_INT(checked_kind(".", "dlrace_none"), '-');

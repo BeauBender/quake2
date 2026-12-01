@@ -278,7 +278,7 @@ TEST(download_dirs_open_failure_leaves_nothing)
 	longname[sizeof(longname) - 1] = '\0';
 	t_write_file("dldopen/textures/.keep", "", 0);
 	dld_game("dldopen");
-	snprintf(name, sizeof(name), "textures/c//d/%s.wal", longname);
+	snprintf(name, sizeof(name), "textures/c/e//d/%s.wal", longname);
 	dld_run(name);
 	T_CONSOLE_HAS("Failed to open");
 	T_EQ_INT(dld_kind("textures/c"), '-');

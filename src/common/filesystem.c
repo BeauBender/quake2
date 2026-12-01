@@ -268,8 +268,8 @@ FS_PathEndsInDir(const char *dir, const char *end)
 
 /*
  * The directories FS_CreatePathChecked or FS_CreateDownloadPath made for
- * path: those below its
- * first there bytes, deepest first, each only while it is empty.
+ * path: those below its first there bytes, deepest first, each only while
+ * it is empty.
  */
 void
 FS_RemoveCreatedPath(const char *path, size_t there)
@@ -466,9 +466,10 @@ FS_CreateDownloadPath(const char *path, size_t baselen, size_t *there)
 
 	dir[baselen] = '\0';
 
-	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
+	if (stat(dir, &st) != 0)
 	{
-		/* make it too: the whole path, from the root */
+		/* make it too: the whole path, from the root (a file there is
+		   refused at the name's first component) */
 		from = 0;
 	}
 
