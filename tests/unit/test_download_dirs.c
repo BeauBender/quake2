@@ -535,16 +535,16 @@ TEST(download_end_removes_its_own)
 	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
 	T_EQ_INT(dld_kind("textures/a"), '-');
 
-	/* resumed, and the new one's final name is there */
+	/* resumed, and its own final name is there at the end */
 	t_write_file("dleown/textures/c/c.tmp", "ab", 2);
-	t_write_file("dleown/textures/d/d.wal", "old", 3);
 	t_write_file("dleown/textures/d/d.tmp", "keep", 4);
 	strcpy(fn, "textures/c/c.wal");
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dld_file("textures/c/c.wal");
 	Q_strlcpy(cls.downloadname, "textures/d/d.wal", sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, "textures/d/d.tmp", sizeof(cls.downloadtempname));
 	dld_chunk(3, 100);
-	T_CONSOLE_HAS("already exists");
+	T_CONSOLE_HAS("textures/c/c.wal already exists");
 	T_EQ_INT(dld_kind("textures/d/d.tmp"), 'f');
 	T_EQ_INT(dld_kind("textures/c/c.tmp"), '-');
 	dld_done();
@@ -1129,22 +1129,6 @@ TEST(download_end_long_sky_once)
 	}
 }
 
-/* every ending "already exists" is remembered, also without a search */
-TEST(download_end_exists_remembered)
-{
-	char fn[] = "textures/a/a.wal";
-
-	dle_level("dlehave", 1, 0);
-	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
-	cls.state = ca_disconnected;
-	t_write_file("data/dlehave/textures/a/a.wal", "x", 1);
-	dld_chunk(3, 100);
-	T_CONSOLE_HAS("already exists");
-	T_EQ_INT(unlink(va("%s/textures/a/a.wal", FS_Gamedir())), 0);
-	T_EQ_INT(CL_CheckOrDownloadFile(fn), true);
-	dle_end();
-}
-
 /* answers every request with a chunk and a "-1", but the one for served
    (if any) whole at its try'th time; the requests before "begin" */
 static int
@@ -1288,7 +1272,7 @@ dle_remembers(const char *start, int size)
 
 TEST(download_end_remembers_its_own)
 {
-	/* neither's temporary file is at textures/b/b.tmp: the rename fails */
+	/* the names changed: each download is refused at its end */
 	t_write_file("dlemine/textures/r/r.tmp", "ab", 2);
 	dld_game("dlemine");
 	dle_begin("textures/a/a.wal");
@@ -1307,73 +1291,74 @@ TEST(download_end_remembers_its_own)
 	dld_done();
 }
 
-/* a resumed download removes the directories this session made for it */
-TEST(download_end_resumed_directories)
+/* the file that is installed is the one the handle was opened for: not
+   another name's temporary file, nor in another write directory */
+TEST(download_end_installs_its_own)
 {
-	t_write_file("dleresd/textures/.keep", "", 0);
-	dld_game("dleresd");
-	dle_begin(dld_longname("textures/k/b/x."));
-
-	/* as CL_Disconnect does */
-	fclose(cls.download);
-	cls.download = NULL;
-	dle_begin("textures/o/o.wal");
-	fclose(cls.download);
-	cls.download = NULL;
-	t_console_reset();
-	dld_run(dld_longname("textures/k/b/x."));
-	T_CONSOLE_HAS("Resuming");
+	t_write_file("dleinst/textures/b/b.tmp", "part", 4);
+	t_write_file("dleinst2/textures/c/c.tmp", "part", 4);
+	dld_game("dleinst");
+	dle_begin("textures/a/a.wal");
+	Cmd_TokenizeString("download textures/b/b.wal", false);
+	CL_Download_f();
+	dld_chunk(1, 100);
 	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/k"), '-');
-	T_EQ_INT(dld_kind("textures/o/o.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/b/b.wal"), '-');
+	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/a"), '-');
 
-	/* what ended is not this session's any more */
-	dld_run("textures/e/x.wal");
-	T_EQ_INT(dld_kind("textures/e/x.wal"), 'f');
-	T_EQ_INT(unlink(va("%s/textures/e/x.wal", FS_Gamedir())), 0);
-	t_write_file("dleresd/textures/e/x.tmp", "ab", 2);
-	dld_run(dld_longname("textures/e/x."));
-	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/e/x.tmp"), '-');
-	T_EQ_INT(dld_kind("textures/e"), 'd');
+	/* the write directory changed */
+	dle_begin("textures/c/c.wal");
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/dleinst2", t_tmpdir());
+	dld_chunk(1, 100);
+	T_EQ_INT(dld_kind("textures/c/c.wal"), '-');
+	T_EQ_INT(dld_kind("textures/c/c.tmp"), 'f');
+	dld_game("dleinst");
+	T_EQ_INT(dld_kind("textures/c/c.wal"), 'f');
+	T_EQ_INT(dld_kind("textures/c/c.tmp"), '-');
 	dld_done();
 }
 
-/* the table of them is bounded: the oldest directories stay */
-TEST(download_end_resumed_directories_bound)
+/* after "begin", before the first frame: a "-1" and the end of the
+   player's own download ask for nothing and send no second "begin"; a new
+   precache does */
+TEST(download_end_after_begin)
 {
 	int i;
 
-	t_write_file("dleresb/textures/.keep", "", 0);
-	dld_game("dleresb");
+	dle_level("dleafter", 2, 0);
+	dld_precache();
+	T_CHECK(dle_play(NULL, -1));
 
-	for (i = 0; i < 17; i++)
+	Cmd_TokenizeString("download textures/fix263/t.wal", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download textures/fix263/t.wal");
+	dld_chunk(3, 50);
+	T_EQ_STR(dld_request(), "nextdl");
+	dld_chunk(3, 100);
+	T_EQ_STR(dld_request(), "");
+	T_EQ_INT(dld_kind("textures/fix263/t.wal"), 'f');
+
+	for (i = 0; i < 4; i++)
 	{
-		dle_begin(dld_longname(va("textures/%c/x.", 'a' + i)));
-		fclose(cls.download);
-		cls.download = NULL;
+		dld_chunk(-1, 0);
+		T_EQ_STR(dld_request(), "");
 	}
 
-	dld_run(dld_longname("textures/a/x."));
-	T_EQ_INT(dld_kind("textures/a"), 'd');
-	T_EQ_INT(dld_kind("textures/a/x.tmp"), '-');
-	dld_run(dld_longname("textures/q/x."));
-	T_EQ_INT(dld_kind("textures/q"), '-');
+	/* without downloads the stages are skipped, and what the "-1" answers
+	   left is not cleared first: it ends at its "begin" too */
+	Cvar_Set("allow_download", "0");
+	dld_precache();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dld_chunk(-1, 0);
+	T_EQ_STR(dld_request(), "");
 
-	/* those that ended take no room: one before them is not forgotten */
-	CL_ForgetDownloads();
-	dle_begin(dld_longname("textures/u/x."));
-	fclose(cls.download);
-	cls.download = NULL;
-
-	for (i = 0; i < 17; i++)
-	{
-		dld_run(va("textures/v%c/x.wal", 'a' + i));
-	}
-
-	dld_run(dld_longname("textures/u/x."));
-	T_EQ_INT(dld_kind("textures/u"), '-');
-	dld_done();
+	/* a map change */
+	dld_allow();
+	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix263/next.md2");
+	dld_precache();
+	T_EQ_STR(dld_request(), "download models/fix263/next.md2");
+	dle_end();
 }
 
 /* a refusal at the open is remembered: named twice, asked for once */

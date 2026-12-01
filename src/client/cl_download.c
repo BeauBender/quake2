@@ -64,24 +64,13 @@ typedef struct dlgiven_s
 static dlgiven_t *download_given_up;
 static int download_num_given_up;
 
-/* What cls.download was opened for, the file it was opened on, and how
-   much of its path was there before: the names in cls can be changed
-   under a download. */
+/* What cls.download was opened for, the file it was opened on, where that
+   goes at the end, and how much of its path was there before: the names in
+   cls, and the write directory, can be changed under a download. */
 static char download_name[MAX_OSPATH];
 static char download_path[MAX_OSPATH];
+static char download_final[MAX_OSPATH];
 static size_t download_there;
-
-/* The directories this session made for downloads that have not ended: a
-   resumed one finds them there, and they are still its to remove. When
-   the table is full the oldest is forgotten and its directories stay. */
-typedef struct
-{
-	char path[MAX_OSPATH];
-	size_t there;
-} dlmade_t;
-
-static dlmade_t download_made[16];
-static unsigned download_next_made;
 
 /* The skin names of precache_model, checked to lie inside the file. Set
    when it is loaded, they go with it. */
@@ -177,56 +166,15 @@ CL_ForgetGivenUp(void)
 	download_num_given_up = 0;
 }
 
-static dlmade_t *
-CL_FindDownloadMade(const char *path)
-{
-	size_t i;
-
-	for (i = 0; i < sizeof(download_made) / sizeof(download_made[0]); i++)
-	{
-		if (!strcmp(download_made[i].path, path))
-		{
-			return &download_made[i];
-		}
-	}
-
-	return NULL;
-}
-
 /*
  * cls.download was opened on path, for the name in cls.
  */
 static void
 CL_DownloadOpened(const char *path, size_t there)
 {
-	dlmade_t *made = CL_FindDownloadMade(path);
-	const char *file = strrchr(path, '/');
-
 	Q_strlcpy(download_name, cls.downloadname, sizeof(download_name));
 	Q_strlcpy(download_path, path, sizeof(download_path));
-
-	if (made && (made->there < there))
-	{
-		there = made->there;
-	}
-	else if (file && (there < (size_t)(file - path)))
-	{
-		/* a directory was made */
-		if (!made)
-		{
-			made = CL_FindDownloadMade("");
-		}
-
-		if (!made)
-		{
-			made = &download_made[download_next_made++ %
-				(sizeof(download_made) / sizeof(download_made[0]))];
-		}
-
-		Q_strlcpy(made->path, path, sizeof(made->path));
-		made->there = there;
-	}
-
+	CL_DownloadFileName(download_final, sizeof(download_final), cls.downloadname);
 	download_there = there;
 }
 
@@ -249,8 +197,6 @@ void
 CL_ForgetDownloads(void)
 {
 	CL_ForgetGivenUp();
-	memset(download_made, 0, sizeof(download_made));
-	download_next_made = 0;
 	dont_restart_texture_stage = false;
 	download_second_try = false;
 	CL_FreePrecacheModel();
@@ -331,6 +277,12 @@ CL_RequestNextDownload(void)
 	char fn[MAX_OSPATH];
 
 	if (cls.state != ca_connected)
+	{
+		return;
+	}
+
+	/* "begin" was sent: only a new precache asks again */
+	if (precache_check > TEXTURE_CNT + 1)
 	{
 		return;
 	}
@@ -675,11 +627,10 @@ CL_RequestNextDownload(void)
 				}
 			}
 		}
-
-		precache_check = TEXTURE_CNT + 999;
 	}
 
 	/* This map is done, start over for next map. */
+	precache_check = TEXTURE_CNT + 999;
 	dont_restart_texture_stage = false;
 	CL_ForgetGivenUp();
 
@@ -1100,47 +1051,35 @@ CL_ParseDownload(void)
 	}
 	else
 	{
-		char oldn[MAX_OSPATH];
-		char newn[MAX_OSPATH];
 		FILE *fp;
-		dlmade_t *ended = CL_FindDownloadMade(download_path);
-		qboolean exists = false;
 
 		fclose(cls.download);
 
 		/* rename the temp file to its final name */
-		CL_DownloadFileName(oldn, sizeof(oldn), cls.downloadtempname);
-		CL_DownloadFileName(newn, sizeof(newn), cls.downloadname);
+		r = 1;
 
-		if (!oldn[0] || !newn[0])
+		if (!download_final[0])
 		{
 			Com_Printf("failed to rename: name too long.\n");
-			fp = NULL;
-			r = 1;
 		}
-		else
+		else if ((fp = Q_fopen(download_final, "rb")) != NULL)
 		{
 			/* never replace an existing file */
-			fp = Q_fopen(newn, "rb");
-			r = 0;
-		}
-
-		if (r)
-		{
-			/* nothing to do, reported above */
-		}
-		else if (fp)
-		{
 			fclose(fp);
-			Com_Printf("%s already exists, not replacing it.\n", cls.downloadname);
+			Com_Printf("%s already exists, not replacing it.\n", download_name);
 			Sys_Remove(download_path);
-			exists = true;
+			r = 0;
 		}
 		else
 		{
-			/* only the temporary name's directories were made: where the
-			   final one needs others that are not there, this fails */
-			r = Sys_Rename(oldn, newn);
+			/* another name was asked for meanwhile: what came since may
+			   be that file. Only the temporary name's directories were
+			   made: where the final one needs others that are not there,
+			   the rename fails */
+			if (!strcmp(cls.downloadname, download_name))
+			{
+				r = Sys_Rename(download_path, download_final);
+			}
 
 			if (r)
 			{
@@ -1155,14 +1094,9 @@ CL_ParseDownload(void)
 			FS_RemoveCreatedPath(download_path, download_there);
 		}
 
-		if (ended)
-		{
-			ended->path[0] = '\0';
-		}
-
-		/* and it is not asked for again, nor is one that is written but
-		   that the engine does not find (a name of MAX_QPATH) */
-		if (r || exists || !FS_FileExists(download_name))
+		/* what the engine does not find is not asked for again: the rename
+		   failed, or the name is of MAX_QPATH */
+		if (!FS_FileExists(download_name))
 		{
 			CL_GiveUpDownload(download_name, DOWNLOAD_TRIES);
 		}
