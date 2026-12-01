@@ -1,0 +1,231 @@
+# Repeated shader code and the menu's renderer cvar reads, found by structure (TASK273)
+
+Card: TASK273 (#953), from the architecture review's AR-43 (`docs/reviews/2026-11-30-window-10.md`). TASK262's
+guard ([TASK262](TASK262.md)) refuses a copied shader helper only by its "as rm_<fn>" or "copied here" marker, so
+an unmarked copy passes. FIX247's mirror rule ([FIX247](FIX247.md)) reads only the `VidRules_*` functions that take
+a float, so a mirror of another type, or a raw read in the menu itself, skips the parity test. Both are "a second
+copy of a renderer rule", guarded by spelling. This card adds two checks that go by structure. It changes no
+shader and no menu source.
+
+## Where the checks live
+
+Segments 10.28 and 10.29 of `tests/check-ref-metal.sh`, after FIX247's mirror check (10.27), and item (l) of its
+header. `check-ref-metal` already runs on every gate and in CI's `fast` group. A new `tests/check-*.sh` would also
+be in the `fast` group, so it would run just as often, but it would add a process and its start-up, a line in
+`tests/ci-checks.txt` and in `tests/ci-map.txt`, and its own mutants switch. The segment adds about 4 seconds to a
+check that already takes minutes, and nothing to the selector.
+
+Both checks are one Python 3 program from the system (`python3 -I`), written by the script to its scratch
+directory as `rs.py`. Nothing is installed or built. With no `python3` the check fails; it does not skip.
+
+## The duplicate-body detector (segment 10.28)
+
+- **Sources:** every `.metal` file under `src/client/refresh/metal/`, and each header one includes, its own
+  includes followed: 20 shader files and 21 headers today (the `common/*.h` they reach and
+  `rm_rtshadow_rs_count.h`).
+- **Normalization:** comments and preprocessor lines are dropped. Both branches of an `#if` stay. Each function
+  body is cut into statements: after a `;`, `{` or `}` outside brackets, with a lone `}` joining the statement after
+  it. Every local name becomes `$0`, `$1`, ... in the order it first appears. A local name is a parameter or a
+  variable. These are kept:
+  - a called name (followed by `(`);
+  - a member after `.`, `->` or `::`;
+  - a keyword or a built-in type;
+  - an upper-case constant;
+  - a name the sources declare at file scope: functions, structs, typedefs, enumerators, globals and macros.
+
+  So a copy with renamed locals hashes the same, and a copy that calls another function or uses another constant
+  does not.
+- **Hashes:** a body of 4 or more statements is hashed whole (223 today). Every run of 8 consecutive statements of
+  any body is hashed too (1735 today), so a block copied into a larger function is found.
+- **Pairs:** a hash met in two places is a pair `<file>:<function> = <file>:<function>`. A pair inside one
+  function is possible too: the same run twice. Every pair must be on `dup_known` with its reason, and every listed
+  pair must still be found. `dup_known` must hold exactly `dup_cap` lines. `dup_cap` is lowered with each line
+  struck off and never raised, as TASK262's `cm_cap`.
+- **Cost:** about 0.2 s for the tree and about 4 s with the mutants, which copy the shader directory five times.
+
+What it misses, by design:
+
+- a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole);
+- a copy whose calls or constants differ;
+- a function inside a struct;
+- a second copied block between two functions already listed as a pair: the list is per pair, not per hash, so
+  that an edit to both copies of a listed pair does not fail the check.
+
+### Mutants
+
+Each mutant is refused by its own line alone (`RM_CHECK_VERBOSE=1`):
+
+```
+  duplicate-body mutant copy: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant renamed: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant run: dup: a repeated run of 8 statements: common/rm_rtao_stages.h:rm_rtao_px = rm_rtshadow_rs.metal:rm_rtao_fresh_run (lines 87 and 181, 4 hashes)
+  duplicate-body mutant gone: dup: a listed pair is gone, strike it off dup_known: common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits
+  duplicate-body mutant grown: dup: dup_known holds 45 lines, not dup_cap's 44: the list never grows, and dup_cap is lowered with each line struck off
+```
+
+- `copy`: `rm_rts_px_term`'s body, unmarked, under a new name in a scratch copy of `rm_rtshadow_rs.metal`.
+- `renamed`: the same, with every local renamed (`pidx`, `pvis`, `t` and `i`).
+- `run`: `rm_rtao_px`'s body with one statement before it. The body's hash differs, and 4 of its runs of 8 match.
+- `gone`: a listed pair's body changed in `common/mtl_rtm_math.h`.
+- `grown`: the `copy` mutant with its pair added to the list, so only the length line refuses it.
+
+### The allowlist: 44 pairs, `dup_cap` 44
+
+The pairs found when the check came in, in `dup_known`:
+
+- 10 are the five render-stage position helpers that AR-16 and AR-21 own. AR-46 counts six: the water's
+  position helper takes the pixel coordinates as an argument, so its body differs and it is not detected.
+- 6 are the four float4-to-`mtl_rgba_t` adapters.
+- 3 are the stock shadow trace and its two copies, kept apart on purpose by TASK59 slice 1b.
+- 25 are other copies: kernels at the drawn and the traced size, upsample taps, and helpers whose comment names
+  the function they follow.
+
+Folding any of them into a `common/` header changes what the compiler inlines, and TASK262 found that this can
+change frames. So each one moves only with a pin run, under a card of its own.
+
+| # | One side | The other | Why it is allowed |
+| --- | --- | --- | --- |
+| 1 | `common/mtl_rtm_math.h:mtl_rtm_bits` | `common/mtl_rtt_math.h:mtl_rtt_bits` | a float's bit pattern through a union, in each header's branch for C only; a shader takes the as_type macro of the other branch, so no shader holds either copy |
+| 2 | `rm_gbuf.metal:rm_gb_lm_sample` | `rm_shaders.metal:rm_lm_sample_cubic` | the G-buffer pass's lightmap texel, the stock fragment's by design (its comment names it); separate units, a common/ header would change what the compiler inlines (TASK262), so it moves with a pin run |
+| 3 | `rm_gbuf.metal:rm_gb_rgba` | `rm_rtshadow.metal:rm_rts_rgba` | a float4 to mtl_rgba_t field copy, the adapter each unit defines for the shared C math headers; four assignments, no rule |
+| 4 | `rm_gbuf.metal:rm_gb_rgba` | `rm_rtwater.metal:rm_rtw_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 5 | `rm_gbuf.metal:rm_gb_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 6 | `rm_gbuf.metal:rm_vertex_alias_gb` | `rm_shaders.metal:rm_vertex_alias` | the G-buffer pass's alias vertex function starts with the stock one's position and varyings (its comment names rm_vertex_alias), then adds the motion vectors' positions; the two passes must place a vertex alike |
+| 7 | `rm_gbuf.metal:rm_vertex_world_gb` | `rm_shaders.metal:rm_vertex_world` | the G-buffer pass's world vertex function starts with the stock one's position and varyings (its comment names rm_vertex_world), then adds the motion vectors' positions |
+| 8 | `rm_rtao.metal:rm_rtao_count` | `rm_rtao.metal:rm_rtao_trace` | the AO's frame counts: the stock kernel rm_rtao_trace keeps its own text, while the kernels added later call rm_rtao_count; folding it changes the stock kernel's compiled code, so it moves with a pin run (TASK262) |
+| 9 | `rm_rtao.metal:rm_rtao_position` | `rm_rtdir.metal:rm_rtdir_position` | a render stage's position helper, copied from rm_rts_unproject under its marker (cm_known): AR-16 and AR-21 own the six |
+| 10 | `rm_rtao.metal:rm_rtao_position` | `rm_rtptemporal.metal:rm_rtp_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 11 | `rm_rtao.metal:rm_rtao_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 12 | `rm_rtao.metal:rm_rtao_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 13 | `rm_rtao.metal:rm_rtao_store` | `rm_rtao.metal:rm_rtao_trace` | the AO and light a pixel's AO gives: the stock kernel rm_rtao_trace keeps its own text, the later kernels call rm_rtao_store (as rm_rtao_count) |
+| 14 | `rm_rtao_rs.metal:rm_fragment_resolve_rts_ao_rs` | `rm_rtshadow_rs.metal:rm_fragment_resolve_rts_rs` | the render stage's joint resolve repeats the shadows' resolve's world-pixel block (rm_rts_shade, the term, the counts) before the AO's; each is a fragment of its own unit, and both call the shared helpers of common/rm_rts_stages.h |
+| 15 | `rm_rtdenoise.metal:rm_rtd_filter` | `rm_rtsun.metal:rm_rtsun_denoise_lo` | RT7's 5 x 5 neighbour loop (mtl_rtd_weight's) at the drawn size and the sun's at the traced size; the weights are one header's, the loops are each kernel's |
+| 16 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtptemporal.metal:rm_rtp_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 17 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 18 | `rm_rtdir.metal:rm_rtdir_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 19 | `rm_rtdir.metal:rm_rtdir_sky_hit` | `rm_rtsun.metal:rm_rtsun_hit` | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged |
+| 20 | `rm_rtdir.metal:rm_rtdir_trace` | `rm_rtmodel.metal:rm_rtm_trace` | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units |
+| 21 | `rm_rtdir.metal:rm_rtdir_tri_lm` | `rm_rtwater.metal:rm_rtw_tri_uv` | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit |
+| 22 | `rm_rtmodel.metal:rm_rtm_trace` | `rm_rtmtemporal.metal:rm_rtm_temporal` | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units |
+| 23 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtshadow.metal:rm_rts_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 24 | `rm_rtptemporal.metal:rm_rtp_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 25 | `rm_rtshadow.metal:rm_rts_finish` | `rm_rtshadow.metal:rm_rts_lo_finish` | the shadows' frame counts; rm_rts_lo_finish is rm_rts_finish without the term (its comment), at the traced size |
+| 26 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_shade` | rm_rts_lit is the trace's light set without its shadow rays, copied line for line (its comment) so a drawn pixel's lights are the stock trace's |
+| 27 | `rm_rtshadow.metal:rm_rts_lit` | `rm_rtshadow.metal:rm_rts_trace` | rm_rts_lit is the stock trace's light set without its shadow rays (as rm_rts_lit = rm_rts_shade) |
+| 28 | `rm_rtshadow.metal:rm_rts_position` | `rm_rtsun.metal:rm_rtsun_position` | a render stage's position helper (cm_known): AR-16 and AR-21 own the six |
+| 29 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_rtwater.metal:rm_rtw_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 30 | `rm_rtshadow.metal:rm_rts_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 31 | `rm_rtshadow.metal:rm_rts_shade` | `rm_rtshadow.metal:rm_rts_trace` | the stock trace keeps its own text and unit: shared, the helpers changed the stock frames (TASK59 slice 1b); the stock-trace pin holds the two alike |
+| 32 | `rm_rtshadow.metal:rm_rts_temporal` | `rm_rtshadow.metal:rm_rts_temporal_lo` | RT7's history read and reject at the drawn and the traced size, two kernels |
+| 33 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtsun.metal:rm_rtsun_up` | the joint bilateral upsample's four taps (mtl_rtup_*), set up in each effect's upsample kernel; the rule is common/mtl_rtup_math.h's |
+| 34 | `rm_rtshadow.metal:rm_rts_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
+| 35 | `rm_rtsun.metal:rm_rtsun_temporal` | `rm_rtsun.metal:rm_rtsun_temporal_lo` | the sun's history read at the drawn and the traced size, two kernels |
+| 36 | `rm_rtsun.metal:rm_rtsun_trace` | `rm_rtsun.metal:rm_rtsun_trace_lo` | the sun's lightmap gate (the texel to mtl_rgba_t, mtl_rtsun_gated) at the drawn and the traced size |
+| 37 | `rm_rtsun.metal:rm_rtsun_trace` | `rm_rtsun.metal:rm_rtsun_up` | the sun's lightmap gate in its trace and its upsample (as rm_rtsun_trace = rm_rtsun_trace_lo) |
+| 38 | `rm_rtsun.metal:rm_rtsun_trace_lo` | `rm_rtsun.metal:rm_rtsun_up` | the sun's lightmap gate in two kernels (as rm_rtsun_trace = rm_rtsun_trace_lo) |
+| 39 | `rm_rtsun.metal:rm_rtsun_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
+| 40 | `rm_rtwater.metal:rm_rtw_denoise_lo` | `rm_rtwdenoise.metal:rm_rtw_denoise` | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units |
+| 41 | `rm_rtwater.metal:rm_rtw_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
+| 42 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_trace` | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the kernels keep their loops' own (segment (e) pins the loops' helpers) |
+| 43 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_trace_ws` | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_trace) |
+| 44 | `rm_rtwater.metal:rm_rtw_trace` | `rm_rtwater.metal:rm_rtw_trace_ws` | r_rt_water_hits 0 and 1: rm_rtw_trace_ws is rm_rtw_trace's loop with world-space shading of a hit the picture does not show (its comment); segment (e) pins each loop's helpers |
+
+## Menu reads of renderer cvars (segment 10.29)
+
+- **Reads counted:** under `src/client/menu/` (10 files), with comments dropped, the check counts:
+  - every `Cvar_VariableValue("r_...")` and `Cvar_VariableString("r_...")`;
+  - every `Cvar_Get("r_...", ...)->value` or `->string`;
+  - every `->value` or `->string` of a `cvar_t *` set from `Cvar_Get` or `Cvar_FindVar("r_...")`: `r_mode`,
+    `r_hudscale`, `r_consolescale`, `r_menuscale`, `r_vsync`, `gl_anisotropic` and `gl_msaa_samples` in
+    `videomenu.c`;
+  - every `Cvar_VariableValue` or `Cvar_VariableString` whose argument is not a literal, counted as `(by-name)`.
+    These are the menu's table rows (`c->cvar`, `VidRules_RTControl(k)->cvar`), which a grep for `"r_` misses.
+- **Reads that pass:** a read that is the argument of a function defined in a `common/rm_*_reader.h`
+  (`rm_fx_read`, `rm_dn_read`) is the renderer's own reader and passes. None does today: the menu reaches the
+  readers through `VidRules_ScalerIndex` and `VidRules_DenoiserIndex`.
+- **The rule:** every other read is counted per cvar and file. The count must equal `menu_exempt`'s count for that
+  cvar and file, and every line of the list gives a reason. A new read is refused, even of a cvar already on the
+  list. So is a count left above the reads, which must be lowered or struck off. 106 reads today.
+
+### Mutants
+
+```
+  menu-reader mutant newcvar: menu: videomenu.c reads r_rt_sunscale 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant again: menu: videomenu.c reads r_presentation 13 times (lines 386, 411, 790, 910, 1024, 1182, 1215, 1408, 1638, 1702, 1712, 1830, 2683), 12 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant getval: menu: optimize.c reads r_rt_sun 1 time (line 739), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant cached: menu: videomenu.c reads r_vsync 3 times (lines 623, 2280, 2683), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant byname: menu: videomenu.c reads (by-name) 15 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2683), 14 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant stale: menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off
+  menu-reader control reader: passes, 1 read through a reader
+```
+
+Six mutants are refused, each by its own line alone, and one control passes:
+
+- `newcvar`: a new cvar read.
+- `again`: one more read of an exempt cvar, spaced `Cvar_VariableValue ( "r_presentation" )`.
+- `getval`: `Cvar_Get(...)->value`.
+- `cached`: one more `r_vsync->value`.
+- `byname`: a new by-name read.
+- `stale`: a read removed, with its count left on the list.
+- `reader` (the control): `rm_fx_read(Cvar_VariableValue("r_metalfx"))` in `vidrules.c` must pass, counted as a
+  read through a reader.
+
+### The exempt list: 33 lines, 106 reads
+
+| Cvar | File | Reads | Why it is allowed |
+| --- | --- | --- | --- |
+| `(by-name)` | `menu.c` | 2 | the generic slider's value text, any cvar a slider names |
+| `(by-name)` | `qmenu.c` | 2 | the generic slider's value, any cvar a slider names (the menu framework) |
+| `(by-name)` | `rtpreset.c` | 5 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar); no rule is applied |
+| `(by-name)` | `videomenu.c` | 14 | the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value |
+| `r_anisotropic` | `videomenu.c` | 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader |
+| `r_consolescale` | `videomenu.c` | 1 | the UI scale item compares the scales with each other; no renderer rule |
+| `r_hdr` | `optimize.c` | 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce) |
+| `r_hdr` | `videomenu.c` | 3 | the HDR item's shown value (== 1), VidRules_HdrInForce (tagged mirror of rm_hdr_mode) and VidRules_Hdr |
+| `r_hdr_headroom` | `optimize.c` | 1 | written by the renderer (rm_main.c), read back as the display's headroom for VidRules_Hdr |
+| `r_hdr_headroom` | `videomenu.c` | 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom) |
+| `r_hudscale` | `videomenu.c` | 12 | the UI scale item's shown value, copied into the other scales by Apply; no renderer rule |
+| `r_menuscale` | `videomenu.c` | 1 | the UI scale item compares the scales with each other; no renderer rule |
+| `r_metalfx` | `optimize.c` | 1 | the settings optimizer's raw input (optsearch.c reads it as >= 1): FIX247's runbook names it, a third reader outside that card's files |
+| `r_metalfx` | `videomenu.c` | 2 | through VidRules_ScalerIndex, tagged mirror of rm_fx_mode_of, both returning rm_fx_read (FIX247) |
+| `r_metalfx_interp` | `videomenu.c` | 1 | the on/off item's shown value (!= 0) |
+| `r_metalfx_modes` | `optimize.c` | 1 | written by the renderer (rm_fxscene.c), read back as the device's scalers |
+| `r_metalfx_modes` | `videomenu.c` | 2 | written by the renderer (rm_fxscene.c), read back through VidRules_ModeMask (mirror_exempt) |
+| `r_metalfx_scale` | `optimize.c` | 1 | the settings optimizer's raw input, the scale preset it starts from |
+| `r_metalfx_scale` | `videomenu.c` | 3 | VidRules_ScaleIndex (the menu's own presets, mirror_exempt) and MetalFXDecided (rm_pres_fx's copy, held by rm_pres_menu_test.c) |
+| `r_mode` | `videomenu.c` | 3 | the mode item's shown value (GetModePos); no renderer rule |
+| `r_msaa_samples` | `videomenu.c` | 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader |
+| `r_presentation` | `optimize.c` | 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25) |
+| `r_presentation` | `videomenu.c` | 12 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and the tuning page's open value |
+| `r_rt_ab` | `videomenu.c` | 1 | the A/B harness's spec string, shown as which side the tuning page edits; no renderer rule |
+| `r_rt_ao` | `videomenu.c` | 1 | the AO lists' greying (!= 0); a known split: rm_rt_wanted reads a value that is not finite as off (reported with TASK273) |
+| `r_rt_ao_rays` | `videomenu.c` | 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays |
+| `r_rt_ao_scale` | `videomenu.c` | 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div |
+| `r_rt_available` | `optimize.c` | 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back |
+| `r_rt_available` | `videomenu.c` | 12 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items |
+| `r_rt_denoiser` | `videomenu.c` | 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default |
+| `r_rt_water` | `videomenu.c` | 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on |
+| `r_rt_water_hits` | `videomenu.c` | 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits |
+| `r_vsync` | `videomenu.c` | 2 | the vsync item's shown value and Apply's compare with it; no ref_metal rule |
+
+The classes:
+
+- **Menu-only.** The item's shown value, or Apply's compare with it: the UI scales, the mode, vsync, anisotropy,
+  MSAA, the interpolation switch and the A/B spec. No `ref_metal` reader applies to these.
+- **Written by the renderer and read back.** `r_rt_available`, `r_metalfx_modes` and `r_hdr_headroom`.
+- **Through a tagged mirror held by the parity test.** The `VidRules_*` index functions of segment 10.27, and the
+  presentation of segment 10.25.
+- **Two known splits:**
+  - `optimize.c`'s raw `r_metalfx`, which FIX247 named;
+  - `videomenu.c`'s `r_rt_ao != 0`, which greys the AO trace size and rays lists. It reads a NaN or infinite
+    switch as on, while the renderer's `rm_rt_wanted` reads it as off. This card found it and reports it; it
+    changes no menu source.
+
+## Results
+
+`tests/check-ref-metal.sh` on this branch:
+
+```
+10.28	; 20 shader files and 21 headers, 223 bodies and 1735 runs of 8 hashed, 44 repeated pairs, 44 on dup_known (dup_cap 44), 5 mutants refused
+10.29	; 10 menu files, 106 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 6 mutants refused, 1 reader control passed
+```
