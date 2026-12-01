@@ -83,6 +83,33 @@ original clients (Vanilla Quake II) commands are still in place.
   between `coop`, `dm` and `sp` without having to set three cvars the
   correct way. `?` prints the current mode.
 
+* **import_md5 <pak>**: Copies the MD5 models of your own copy of the
+  Quake II re-release into the write directory, for the Metal
+  renderer's MD5 support. `pak` is the path to the re-release's
+  `baseq2/pak0.pak` (quote it if it holds spaces). The pak is opened
+  read-only and never mounted, so its maps, textures and MD2 models do
+  not change the game. Only these entries are copied, under the same
+  names: files in a directory named `md5` below `models/`
+  (`models/<...>/md5/<file>`) that end in `.md5mesh`, `.md5anim`,
+  `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
+  name that is not a plain relative path (`..`, a leading `/` or `.`,
+  `:`, a backslash, a character other than letters, digits, `_`, `-`,
+  `+`, `.` and `/`, or a name that fills its 56-byte field with no
+  terminating NUL), and any name ending in `.cfg`, `.pak`, `.tmp` or a
+  library extension, is refused. The pak's header and every directory
+  entry are checked against the file's size first, and no two entries
+  may share bytes: a malformed pak copies nothing and the command says
+  why in one line. Each file is written to a temporary name and renamed into
+  place, so a partial copy never stands under the final name; a file
+  with the same bytes is left alone, another file is replaced, and a
+  link or a directory at the name is left as it is. It ends with one
+  line: the files copied and unchanged, with their bytes, and the
+  entries skipped (not on the list), refused and failed. As
+  `upscale_textures`, it writes nothing inside a git work tree (each
+  file's directory is checked before any directory is made), and it is
+  refused from a server's text, while a demo plays and while connected
+  to a remote server.
+
 * **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
   a test can change the window's size or insets with no hand on the
