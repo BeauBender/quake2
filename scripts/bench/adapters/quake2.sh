@@ -736,8 +736,12 @@ q2_scenario_args() {
 	done < "$_qa_out"
 }
 
-# q2_check_log <log>: the run used the case's renderer, and the engine
-# reports each capability the case requires; says what is missing.
+# q2_check_log <log> [prewarm]: the run used the case's renderer, and the engine
+# reports each capability the case requires; says what is missing. A timed run
+# of a timedemo (pace is not own) must have printed the timedemo line before
+# the TERM: with none, the demo did not end in seconds=, and a frame time over
+# part of it is not the demo's (FIX248). A pre-warm piece is cut short by
+# design, is not timed, and is not asked for the line.
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -757,6 +761,11 @@ q2_check_log() {
 	esac
 	if grep -q 'crashed! This should not happen' "$1"; then
 		q2_say "the engine crashed"
+		return 1
+	fi
+	if [ "${2:-}" != prewarm ] && [ "$(q2_word pace)" != own ] &&
+		! grep -Eq '(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$' "$1"; then
+		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line, so a frame time would be over part of the demo; raise seconds="
 		return 1
 	fi
 	# the window the case asked for is the one the engine made: its last "Setting mode" line says
@@ -795,6 +804,11 @@ q2_check_log() {
 }
 
 adapter_run() {
+	q2_run "$1" "$2" "$3" timed
+}
+
+# q2_run <case> <build dir> <log> <timed|prewarm>: one run of the engine.
+q2_run() {
 	_qr_d=$2
 	_qr_log=$3
 	q2_quiet > /dev/null || return 1
@@ -817,6 +831,14 @@ adapter_run() {
 			q2_say "cannot copy the demo into the run"
 			return 1
 		}
+		# the demo is hashed where it is used (FIX248): the copy the engine
+		# plays must be the file the preflight hashed and recorded
+		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
+		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
+			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
+			return 1
+		fi
 	fi
 	_qr_run=$_qr_d/run-$BENCH_RUN_KIND-$BENCH_RUN_INDEX
 	rm -rf "${_qr_run:?}"
@@ -889,7 +911,7 @@ adapter_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log"
+	q2_check_log "$_qr_log" "$4"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
@@ -919,7 +941,7 @@ adapter_prewarm() {
 	_qw_keep=$BENCH_CASE_FILE
 	BENCH_CASE_FILE=$_qw_c
 	_qw_st=0
-	adapter_run "$_qw_c" "$2" "$3" || _qw_st=$?
+	q2_run "$_qw_c" "$2" "$3" prewarm || _qw_st=$?
 	BENCH_CASE_FILE=$_qw_keep
 	return "$_qw_st"
 }
