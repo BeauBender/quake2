@@ -601,6 +601,18 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	return s;
 }
 
+touch_rect_t
+Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
+{
+	/* FIX210 red: today's ratio, viddef's width over the window's points, no origin */
+	const float ppp = (float)vw * density / (float)pw;
+
+	(void)safe;
+	(void)ph;
+	(void)vh;
+	return Rect(r.x * ppp, r.y * ppp, r.w * ppp, r.h * ppp);
+}
+
 int
 Touch_Supported(void)
 {
