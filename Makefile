@@ -128,7 +128,8 @@ WITH_METAL_SHIM:=no
 METAL_SHADERS:=yes
 
 # METAL_FAST_MATH
-# macOS only, ref_metal.metallib. The Metal compiler's math mode for the
+# Apple platforms, ref_metal.metallib (macOS, and the iOS app, which ships
+# the same metallib). The Metal compiler's math mode for the
 # ref_metal shaders (xcrun metal -fmetal-math-mode): "yes" is the
 # compiler's default, fast, which assumes no NaN and no infinity; "relaxed"
 # keeps the other fast optimizations but preserves NaNs and infinities;

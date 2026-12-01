@@ -2,7 +2,7 @@
 
 Card: TASK268 (#942), part 1 of 3 of the MD5 models (P3 of
 [`docs/plans/high-resolution.md`](../plans/high-resolution.md)): the parser
-alone, shared by every renderer, with no renderer or cvar change.
+alone, linked into `ref_metal` and the unit suite only (part 3 is its first caller), with no renderer or cvar change.
 
 ## Change
 
@@ -118,7 +118,7 @@ At the branch's head, the probe built with `-fsanitize=address,undefined`:
 
 ## Tests
 
-`tests/unit/test_md5.c` (13 tests), every text copied into a heap buffer of
+`tests/unit/test_md5.c` (18 tests), every text copied into a heap buffer of
 exactly its length with no NUL after it:
 
 - `md5_mesh_parses`, `md5_anim_parses`: the valid two-joint, one-mesh model

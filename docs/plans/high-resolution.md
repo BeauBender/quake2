@@ -171,8 +171,12 @@ frame numbers and bounding boxes are unchanged. Where: a bounded
 ray-tracing refit reads), a frame-name remap for the 7 models whose 1997
 frames differ, and an import command that copies an allowlist from the
 player's re-release pak into the user's write directory so its maps,
-textures and MD2s never override the 1997 ones. Three cards (about 800, 900
-and 500 lines). After N10, ideally before RT1 (TASK53). Priority 3: the
+textures and MD2s never override the 1997 ones. Three cards: TASK268 (#942,
+merged, the parser), TASK269 (#943, merged, the import command) and TASK270
+(#944, open, `r_md5 1` in `ref_metal`). The first estimate of about 800, 900
+and 500 lines is superseded: part 1 merged at 3,310 lines added (1,570 in the
+parser, 1,269 in its tests) and part 2 at 2,585 (882 in `cl_md5import.c`,
+1,247 in its tests); part 3 has no merged size yet. After N10, ideally before RT1 (TASK53). Priority 3: the
 largest gain in geometry, from licensed data, and it removes a defect
 native resolution makes six times worse.
 
