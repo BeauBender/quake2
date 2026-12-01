@@ -1136,7 +1136,10 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/common/mtl_rtm_math.h \
 		src/client/refresh/metal/common/mtl_rtmt_math.h \
 		src/client/refresh/metal/common/mtl_retro_math.h \
-		src/client/refresh/metal/common/mtl_hdr_math.h
+		src/client/refresh/metal/common/mtl_hdr_math.h \
+		src/client/refresh/metal/common/mtl_iq_math.h \
+		src/client/refresh/metal/common/rm_rts_stages.h \
+		src/client/refresh/metal/common/rm_rtao_stages.h
 	@echo "===> METAL $<"
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
@@ -1327,6 +1330,7 @@ CLIENT_OBJS_ := \
 	src/client/keybind.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
+	src/client/cl_md5import.o \
 	src/client/cl_pins.o \
 	src/client/cl_network.o \
 	src/client/cl_parse.o \
@@ -1590,6 +1594,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/common/mtl_ring.o \
 	src/client/refresh/files/common.o \
 	src/client/refresh/files/models.o \
+	src/client/refresh/files/md5.o \
 	src/client/refresh/files/pcx.o \
 	src/client/refresh/files/pvs.o \
 	src/client/refresh/files/image.o \
@@ -1939,13 +1944,15 @@ endif
 # main.c; tests/unit/main.c supplies main(). The client objects
 # (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
+# the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, the sound
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
-# and soft/sw_view.c, which need only shared.c; none of it includes SDL. Needs no SDL and no game
+# and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
+# needs only the C library; none of it includes SDL. Needs no SDL and no game
 # data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
@@ -1985,6 +1992,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_download.o \
 	$(TESTDIR)/src/client/cl_entities.o \
 	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
 	$(TESTDIR)/src/client/cl_prediction.o \
@@ -2001,6 +2009,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
+	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))

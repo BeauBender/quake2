@@ -52,7 +52,7 @@
 #define RM_FX_HAS_INTERP (1u << 4)
 #define RM_FX_HAS_ALL (RM_FX_HAS(0) | RM_FX_HAS(1) | RM_FX_HAS(2) | RM_FX_HAS(3) | RM_FX_HAS_INTERP)
 
-/* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite */
+/* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite (common/rm_fx_reader.h) */
 int rm_fx_mode_of(float v);
 
 /* the best mode at or below m that has (RM_FX_HAS bits) holds; off when none does or m is out of range */

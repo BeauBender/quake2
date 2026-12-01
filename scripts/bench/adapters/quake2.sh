@@ -129,6 +129,15 @@
 #                                drawing after the demo ends, and those
 #                                frames are not the demo's. p95 is nearest
 #                                rank, as p90 is
+#   gpu_frame_ms_lit, gpu_frame_ms_unlit (each with _p90, _p95, _n)
+#                                (TASK265) the same frames split by whether the
+#                                shadow pass ran on them: a frame is lit when
+#                                an "rt shadows: frame" line comes after its
+#                                last gpu_ms line and before the next frame's
+#                                (the pass's line is printed during the next
+#                                frame, FIX235), only with r_rt_stats 2 and a
+#                                shadow line in the log; a line after the
+#                                timedemo line names no counted frame
 #   rtdt_ms, rtmodels_ms, rtwater_ms (each with _p90, _p95, _n)
 #                                the GPU time per frame of RT7's temporal
 #                                pass ("rt direct temporal"), of the
@@ -727,8 +736,12 @@ q2_scenario_args() {
 	done < "$_qa_out"
 }
 
-# q2_check_log <log>: the run used the case's renderer, and the engine
-# reports each capability the case requires; says what is missing.
+# q2_check_log <log> [prewarm]: the run used the case's renderer, and the engine
+# reports each capability the case requires; says what is missing. A timed run
+# of a timedemo (pace is not own) must have printed the timedemo line before
+# the TERM: with none, the demo did not end in seconds=, and a frame time over
+# part of it is not the demo's (FIX248). A pre-warm piece is cut short by
+# design, is not timed, and is not asked for the line.
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -748,6 +761,11 @@ q2_check_log() {
 	esac
 	if grep -q 'crashed! This should not happen' "$1"; then
 		q2_say "the engine crashed"
+		return 1
+	fi
+	if [ "${2:-}" != prewarm ] && [ "$(q2_word pace)" != own ] &&
+		! grep -Eq '(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$' "$1"; then
+		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line, so a frame time would be over part of the demo; raise seconds="
 		return 1
 	fi
 	# the window the case asked for is the one the engine made: its last "Setting mode" line says
@@ -786,6 +804,11 @@ q2_check_log() {
 }
 
 adapter_run() {
+	q2_run "$1" "$2" "$3" timed
+}
+
+# q2_run <case> <build dir> <log> <timed|prewarm>: one run of the engine.
+q2_run() {
 	_qr_d=$2
 	_qr_log=$3
 	q2_quiet > /dev/null || return 1
@@ -808,6 +831,14 @@ adapter_run() {
 			q2_say "cannot copy the demo into the run"
 			return 1
 		}
+		# the demo is hashed where it is used (FIX248): the copy the engine
+		# plays must be the file the preflight hashed and recorded
+		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
+		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
+			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
+			return 1
+		fi
 	fi
 	_qr_run=$_qr_d/run-$BENCH_RUN_KIND-$BENCH_RUN_INDEX
 	rm -rf "${_qr_run:?}"
@@ -880,7 +911,7 @@ adapter_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log"
+	q2_check_log "$_qr_log" "$4"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
@@ -910,7 +941,7 @@ adapter_prewarm() {
 	_qw_keep=$BENCH_CASE_FILE
 	BENCH_CASE_FILE=$_qw_c
 	_qw_st=0
-	adapter_run "$_qw_c" "$2" "$3" || _qw_st=$?
+	q2_run "$_qw_c" "$2" "$3" prewarm || _qw_st=$?
 	BENCH_CASE_FILE=$_qw_keep
 	return "$_qw_st"
 }
@@ -967,6 +998,9 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt shadows: frame ") }
 		s ~ /^ref_metal: rt shadows: frame [0-9]+: / {
 			n = split(s, f, " ")
+			# TASK265: a shadow line printed after frame k completed and before frame k+1 does names frame k
+			# (the slot of the pass is read during the next frame); the demo frames only, so none after the timedemo line
+			if (!td && fits(n, 18)) { lit[gf] = 1; sl = 1 }
 			if (++rs > skip + 0 && f[5] + 0 > after + 0 && fits(n, 18) && num(f[17])) {
 				print f[17] > (d "/rts_ms")
 				if (f[11] + 0 > 0) print f[17] > (d "/rts_traced_ms")
@@ -985,6 +1019,7 @@ adapter_metrics() {
 			g += f[3]
 			if (f[4] == "frame") {
 				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
+				gt[gf] = g
 				g = 0
 			}
 		}
@@ -1024,6 +1059,10 @@ adapter_metrics() {
 		{ s = from("Drawable size: ") }
 		s ~ /^Drawable size: [0-9]+x[0-9]+$/ { split(s, f, " "); split(f[3], z, "x"); dw = z[1]; dh = z[2] }
 		END {
+			# the frames with and without the shadow pass, only for a log that has shadow lines at all
+			if (sl)
+				for (k = skip + 1; k <= gf; k++)
+					print gt[k] > (d (lit[k] ? "/gpu_frame_ms_lit" : "/gpu_frame_ms_unlit"))
 			if (fsv != "") printf "metric.fullscreen=%d\n", fsv
 			if (dw != "") printf "metric.drawable_w=%s\nmetric.drawable_h=%s\n", dw, dh
 			if (sts != "") printf "metric.stage_shadows=%d\n", sts
@@ -1046,7 +1085,7 @@ adapter_metrics() {
 		}'
 	done
 	# the new metrics also give p95 (nearest rank, ceil(0.95 n), as bench_stats' p90)
-	for _qm_n in gpu_frame_ms rtdt_ms rtmodels_ms rtwater_ms; do
+	for _qm_n in gpu_frame_ms gpu_frame_ms_lit gpu_frame_ms_unlit rtdt_ms rtmodels_ms rtwater_ms; do
 		[ -s "$_qm_d/$_qm_n" ] || continue
 		_qm_s=$(bench_stats < "$_qm_d/$_qm_n") || return 1
 		_qm_p=$(awk "$BENCH_AWK_LIB"'

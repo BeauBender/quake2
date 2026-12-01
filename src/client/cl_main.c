@@ -28,6 +28,7 @@
 #include <errno.h>
 #include "header/client.h"
 #include "header/upscale.h"
+#include "header/md5import.h"
 #include "input/header/input.h"
 #include "menu/header/optsearch.h"
 
@@ -643,6 +644,7 @@ CL_InitLocal(void)
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
 	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+	Cmd_AddCommand("import_md5", CL_MD5Import_f);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);

@@ -114,6 +114,14 @@
 # one to this test's own fixture, gc.sh with
 # its standard error left open.
 #
+# CHECK_BENCH_MUTANTS=0 (TASK257) runs every test and leaves out the
+# mutants' runs: each mutant is still made in its copy, and one that no
+# longer applies still fails. Unset, or any other value, every mutant runs.
+# Only the gate's selection sets it (scripts/test.sh and
+# scripts/ci-checks.sh, from the "mutants" lines of tests/ci-map.txt), when
+# no file the mutants edit changed; a push to main and the nightly run never
+# set it.
+#
 # Usage: tests/check-bench.sh [<test>...]   (named tests only, no mutants)
 set -eu
 cd "$(dirname "$0")/.."
@@ -3553,6 +3561,9 @@ if [ -n "$only" ]; then
 fi
 
 # ---- Mutants: each must fail the test that targets it. -----------------
+mskip=
+if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi
+nskip=0
 # mutant <name> <file under scripts/bench> <old> <new> <test> [<old2> <new2>];
 # <old> empty appends <new> as a line; <old2> <new2>, a second change in the
 # same file. A file under ../lib/ is changed in a copy of scripts/lib, which
@@ -3586,6 +3597,11 @@ mutant() {
 	if [ "$#" -ge 7 ]; then
 		lit "${_mf:?}" "$6" "$7" || { echo "$me: mutant $1 (second change) does not apply to $2"; return 1; }
 	fi
+	# the mutants left out: made, and not run
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	if (R=$_m BENCH_SV_LIB=$_ml MUTANT=1 && cd "$REAL/../.." && "$5") > "${tmp:?}/mutant.$1.out" 2>&1; then
 		echo "$me: mutant $1 passed $5; the test does not catch it"
 		return 1
@@ -3600,7 +3616,9 @@ mutant lock-not-exclusive core/lock.sh 'if mkdir "${BENCH_LOCK_DIR:?}" 2> /dev/n
 mutant holder-replaced core/lock.sh 'ln "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' 'mv -f "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' t_lock_stall || mfail=1
 # The test's own fixture (FIX83): gc.sh with its standard error left open
 # prints the job notice of a grandchild that TERM ends before it.
-if (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant.gc-notice.out" 2>&1; then
+if [ -n "$mskip" ]; then
+	nskip=$((nskip + 1))
+elif (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant.gc-notice.out" 2>&1; then
 	echo "$me: mutant gc-notice passed t_lock_stop; the test does not catch it"
 	mfail=1
 else
@@ -3712,4 +3730,8 @@ mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the 
 [ "$mfail" -eq 0 ] || exit 1
 
 _ok=1
+if [ -n "$mskip" ]; then
+	echo "$me: ok (every test; $nskip mutants made and not run: CHECK_BENCH_MUTANTS=0, no file they edit changed)"
+	exit 0
+fi
 echo "$me: ok"

@@ -72,6 +72,7 @@
 
 #include "mgl_internal.h"
 #include "mgl_hold.h"
+#include "mgl_famlist.h"
 #include "../../metal/common/mtl_rate.h"
 #include <time.h>
 
@@ -203,7 +204,8 @@ mgl_report_capabilities(id<MTLDevice> dev)
 	{
 		if ([dev supportsFamily:families[i].family])
 		{
-			n += (size_t)snprintf(list + n, sizeof(list) - n, "%s%s", n ? " " : "", families[i].name);
+			/* a name that does not fit is dropped: n never passes the buffer (FIX251) */
+			mgl_famlist_add(list, sizeof(list), &n, families[i].name);
 		}
 	}
 
