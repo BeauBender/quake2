@@ -140,6 +140,7 @@ int OptSearch_ParseRank(const char *text, int rank[OPT_NPRI], int *n, char *err,
 int OptSearch_ParseTarget(const char *text, float *ms);
 /* optimize_stat: "mean" or "p50" .. "p99"; 0 when it does not parse */
 int OptSearch_ParseStat(const char *text, int *stat);
+float OptSearch_PlayerScaler(float cvar_value);
 
 /*
  * A trial's statistics from its frames' times (microseconds, increasing),
