@@ -244,7 +244,11 @@ CL_Record_f(void)
 		return;
 	}
 
-	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
+	if ((size_t)snprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1)) >= sizeof(name))
+	{
+		Com_Printf("record: refusing the name, its path is too long.\n");
+		return;
+	}
 
 	if (!FS_CreateCommandPath("record", name, strlen(FS_Gamedir())))
 	{

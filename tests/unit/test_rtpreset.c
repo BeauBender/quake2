@@ -409,5 +409,7 @@ TEST(rtpreset_save_dir_fails)
 	t_console_reset();
 	T_EQ_INT(RTPreset_Save("nodir"), 0);
 	T_CONSOLE_HAS("couldn't make the directory");
+	/* the refusal ends the save: the open is not reached */
+	T_CHECK(strstr(t_console(), "cannot write") == NULL);
 	Restore();
 }

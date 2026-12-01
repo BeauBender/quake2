@@ -18,6 +18,9 @@
  * =======================================================================
  */
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "test.h"
 #include "../../src/server/header/server.h"
 
@@ -195,4 +198,190 @@ TEST(gamedir_refusal_line_sanitized)
 	Cvar_Set("game", "a\x01" "b\x1b" "c\x7f" "d\xff" "e%s%n/");
 	T_CONSOLE_HAS("game: refused \"a?b?c?d?e%s%n/\", not a single");
 	gd_restore();
+}
+
+/* ---- FIX264: a game directory with a '.' in its name that is installed
+   nowhere is refused, and no directory is made for it ---- */
+
+/* the raw path games are written below: the first, the last searched */
+static const char *
+gd_write_root(void)
+{
+	const char *p, *last = NULL;
+
+	for (p = FS_GetNextRawPath(NULL); p; p = FS_GetNextRawPath(p))
+	{
+		last = p;
+	}
+
+	return last;
+}
+
+static int
+gd_anywhere(const char *name)
+{
+	const char *p;
+
+	for (p = FS_GetNextRawPath(NULL); p; p = FS_GetNextRawPath(p))
+	{
+		char path[MAX_OSPATH];
+
+		snprintf(path, sizeof(path), "%s/%s", p, name);
+
+		if (access(path, F_OK) == 0)
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+TEST(gamedir_new_dotted_refused)
+{
+	const char *bad = "t_gd_new.mod";
+	cvar_t *g;
+
+	gd_save();
+	gd_setup();
+	g = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	T_REQUIRE(!gd_anywhere(bad));
+
+	t_console_reset();
+	Cvar_Set("game", bad);
+	T_CONSOLE_HAS("game: refused \"t_gd_new.mod\", a name with a '.'");
+	gd_check_unchanged("Cvar_Set", bad);
+	Cvar_ForceSet("game", bad);
+	gd_check_unchanged("Cvar_ForceSet", bad);
+	Cvar_FullSet("game", bad, CVAR_LATCH | CVAR_SERVERINFO);
+	gd_check_unchanged("Cvar_FullSet", bad);
+	Cbuf_AddServerText("game t_gd_new.mod\n");
+	Cbuf_Execute();
+	gd_check_unchanged("server game", bad);
+	Cbuf_AddText("game t_gd_new.mod\n");
+	Cbuf_Execute();
+	gd_check_unchanged("player game", bad);
+
+	/* latched, for the next local game */
+	Com_SetServerState(ss_game);
+	Cvar_Set("game", bad);
+	gd_check_unchanged("latched", bad);
+	Com_SetServerState(0);
+
+	/* a file of that name is no installed game */
+	t_write_file("data/t_gd_file.mod", "", 0);
+	Cvar_Set("game", "t_gd_file.mod");
+	T_EQ_STR(g->string, "ctf");
+
+	T_CHECK(!gd_anywhere(bad));
+	gd_restore();
+}
+
+/* the search paths' own check, for a value that was let in before */
+TEST(gamedir_new_dotted_not_built)
+{
+	char before[MAX_OSPATH], path[MAX_OSPATH];
+	cvar_t *g;
+
+	gd_save();
+	g = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	t_write_file("data/t_gd_base/.keep", "", 0);
+	FS_BuildGameSpecificSearchPath("");
+	Cvar_Set("game", "t_gd_base");
+	Q_strlcpy(before, FS_Gamedir(), sizeof(before));
+
+	/* spoofed: not what the engine goes back to */
+	Cvar_FullSet("gamedir", "elsewhere", CVAR_SERVERINFO | CVAR_NOSET);
+
+	/* latched while installed, gone when it is applied */
+	snprintf(path, sizeof(path), "%s/data/t_gd_gone.mod", t_tmpdir());
+	T_EQ_INT(mkdir(path, 0755), 0);
+	Com_SetServerState(ss_game);
+	Cvar_Set("game", "t_gd_gone.mod");
+	T_EQ_STR(g->latched_string, "t_gd_gone.mod");
+	Com_SetServerState(0);
+	Q_strlcpy(userGivenGame, "t_gd_gone.mod", sizeof(userGivenGame));
+	T_EQ_INT(rmdir(path), 0);
+	t_console_reset();
+	Cvar_GetLatchedVars();
+	T_CONSOLE_HAS("not changing the game");
+	T_EQ_STR(g->string, "t_gd_base");
+	T_CHECK(g->latched_string == NULL);
+	T_EQ_STR(userGivenGame, "t_gd_base");
+	T_EQ_STR(FS_Gamedir(), before);
+	T_CHECK(!gd_anywhere("t_gd_gone.mod"));
+	gd_restore();
+}
+
+TEST(gamedir_installed_dotted_and_new_plain)
+{
+	char path[MAX_OSPATH];
+
+	gd_save();
+	FS_BuildGameSpecificSearchPath("");
+
+	/* installed below -datadir only: its write directory is made */
+	t_write_file("data/t_gd_there.mod/.keep", "", 0);
+	Cvar_Set("game", "t_gd_there.mod");
+	T_EQ_STR(Cvar_VariableString("game"), "t_gd_there.mod");
+	T_EQ_STR(Cvar_VariableString("gamedir"), "t_gd_there.mod");
+	snprintf(path, sizeof(path), "%s/t_gd_there.mod", gd_write_root());
+	T_EQ_STR(FS_Gamedir(), path);
+	T_EQ_INT(Sys_IsDir(path), true);
+
+	/* a new name without one */
+	Cvar_Set("game", "t_gd_plain");
+	T_EQ_STR(Cvar_VariableString("gamedir"), "t_gd_plain");
+	snprintf(path, sizeof(path), "%s/t_gd_plain", gd_write_root());
+	T_EQ_INT(Sys_IsDir(path), true);
+	gd_restore();
+}
+
+/* after start-up, a directory that cannot be made is a message */
+static void
+gd_unmakeable(void *arg)
+{
+	(void)arg;
+	FS_BuildGameSpecificSearchPath("t_gd_block");
+	printf("yq2test-child: still here\n");
+}
+
+TEST(gamedir_unmakeable_not_fatal)
+{
+	char path[MAX_OSPATH], out[8192];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/t_gd_block", gd_write_root());
+	f = fopen(path, "w");
+	T_REQUIRE(f != NULL);
+	fclose(f);
+	t_expect_exit(gd_unmakeable, NULL, out, sizeof(out));
+	T_EQ_INT(unlink(path), 0);
+	T_CHECK(strstr(out, "couldn't make the directory") != NULL);
+	T_CHECK(strstr(out, "yq2test-child: still here") != NULL);
+}
+
+/* +set game x.y: the value is there before the raw paths are known */
+static void
+gd_startup(void *arg)
+{
+	(void)arg;
+	FS_ShutdownFilesystem();
+	Cvar_ForceSet("game", "t_gd_start.mod");
+	Q_strlcpy(userGivenGame, "t_gd_start.mod", sizeof(userGivenGame));
+	T_EQ_STR(Cvar_VariableString("game"), "t_gd_start.mod");
+	FS_InitFilesystem();
+	T_EQ_STR(Cvar_VariableString("game"), "");
+	T_EQ_STR(userGivenGame, "");
+	T_CHECK(!gd_anywhere("t_gd_start.mod"));
+	printf("yq2test-child: started\n");
+}
+
+TEST(gamedir_startup_dotted_refused)
+{
+	char out[8192];
+
+	t_expect_exit(gd_startup, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "not changing the game") != NULL);
+	T_CHECK(strstr(out, "yq2test-child: started") != NULL);
 }

@@ -1430,3 +1430,24 @@ TEST(fs_checked_path_dot_dir_refused)
 	T_EQ_INT(checked_make("chkdot", "old.d/a/file.png", NULL), true);
 	T_EQ_INT(checked_kind("chkdot", "old.d/a"), 'd');
 }
+
+/* FIX264: the '.' rule is for what is below the caller's base: a write
+   directory of a game "mod.v2" or below a portable path with a '.' works */
+TEST(fs_dotted_base_not_refused)
+{
+	/* missing: made by the commands */
+	T_EQ_INT(command_make("base.v1/mod.v2", "demos/a.dm2"), true);
+	T_EQ_INT(checked_kind("base.v1/mod.v2", "demos"), 'd');
+	T_EQ_INT(command_make("base.v1/mod.v2", "demos/x.y/a.dm2"), false);
+	T_EQ_INT(checked_kind("base.v1/mod.v2", "demos/x.y"), '-');
+
+	/* there */
+	T_EQ_INT(command_make("base.v1/mod.v2", "more/a.txt"), true);
+	T_EQ_INT(checked_make("base.v1/mod.v2", "tex/a/file.png", NULL), true);
+	T_EQ_INT(checked_kind("base.v1/mod.v2", "tex/a"), 'd');
+
+	/* the first component below the base has the rule already */
+	T_EQ_INT(command_make("base.v1/mod.v2", "x.y/a.txt"), false);
+	T_EQ_INT(checked_make("base.v1/mod.v2", "x.y/file.png", NULL), false);
+	T_EQ_INT(checked_kind("base.v1/mod.v2", "x.y"), '-');
+}

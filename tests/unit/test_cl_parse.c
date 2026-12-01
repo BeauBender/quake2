@@ -386,6 +386,40 @@ refused_game(const char *game)
 	T_EQ_STR(cl.gamedir, "");
 }
 
+/* FIX264: a server's dotted game that is not installed */
+TEST(cl_gamedir_new_dotted_refused)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+
+	reset_client();
+	Com_SetServerState(0);
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+	build_serverdata_game("t_cl_new.mod");
+	T_EXPECT_DROP(CL_ParseServerMessage());
+	T_CONSOLE_HAS("is not installed");
+	T_EQ_STR(fs_gamedirvar->string, old);
+	T_EQ_STR(cl.gamedir, "");
+}
+
+/* a demo of one plays on with the current game */
+TEST(cl_gamedir_new_dotted_demo_plays)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+
+	reset_client();
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+	Com_SetServerState(ss_demo);
+	build_serverdata_game("t_cl_new.mod");
+	CL_ParseServerMessage();
+	Com_SetServerState(0);
+	T_EQ_STR(cl.gamedir, "t_cl_new.mod");
+	T_EQ_STR(fs_gamedirvar->string, old);
+	T_CHECK(fs_gamedirvar->latched_string == NULL);
+	reset_client();
+}
+
 TEST(cl_gamedir_control_byte_refused)
 {
 	refused_game("x\ny");

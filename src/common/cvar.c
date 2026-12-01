@@ -273,7 +273,8 @@ Cvar_AddToList(const char *var_name, const char *var_value, int flags)
 }
 
 /*
- * The game cvar never holds a value FS_GameDirValid refuses (FIX173):
+ * The game cvar never holds a value FS_GameDirValid refuses (FIX173),
+ * nor takes one FS_GameDirRefused does (FIX264):
  * the filesystem and the music lister build paths from it, and
  * userGivenGame, which a disconnect restores, is copied from it. Every
  * write of a value goes through Cvar_GetNew, Cvar_Get, Cvar_SetVar
@@ -285,9 +286,17 @@ static qboolean
 Cvar_RefusedGameValue(const char *var_name, const char *value)
 {
 	char shown[41];
+	qboolean valid;
 	size_t i;
 
-	if (strcmp(var_name, "game") != 0 || FS_GameDirValid(value))
+	if (strcmp(var_name, "game") != 0)
+	{
+		return false;
+	}
+
+	valid = FS_GameDirValid(value);
+
+	if (valid && !FS_GameDirRefused(value))
 	{
 		return false;
 	}
@@ -302,7 +311,9 @@ Cvar_RefusedGameValue(const char *var_name, const char *value)
 	}
 
 	shown[i] = '\0';
-	Com_Printf("game: refused \"%s\", not a single directory name.\n", shown);
+	Com_Printf("game: refused \"%s\", %s.\n", shown, valid ?
+		"a name with a '.' must be an installed game" :
+		"not a single directory name");
 	return true;
 }
 
@@ -875,7 +886,8 @@ Cvar_Command(void)
 	/* Another evil hack: The user has just changed 'game' trough
 	   the console. We reset userGivenGame to that value, otherwise
 	   we would revert to the initialy given game at disconnect. */
-	if (strcmp(v->name, "game") == 0 && FS_GameDirValid(Cmd_Argv(1)))
+	if (strcmp(v->name, "game") == 0 && FS_GameDirValid(Cmd_Argv(1)) &&
+		!FS_GameDirRefused(Cmd_Argv(1)))
 	{
 		Q_strlcpy(userGivenGame, Cmd_Argv(1), sizeof(userGivenGame));
 	}

@@ -176,7 +176,11 @@ Con_Dump_f(void)
 		return;
 	}
 
-	Com_sprintf(name, sizeof(name), "%s/%s.txt", FS_Gamedir(), Cmd_Argv(1));
+	if ((size_t)snprintf(name, sizeof(name), "%s/%s.txt", FS_Gamedir(), Cmd_Argv(1)) >= sizeof(name))
+	{
+		Com_Printf("condump: refusing the name, its path is too long.\n");
+		return;
+	}
 
 	if (!FS_CreateCommandPath("condump", name, strlen(FS_Gamedir())))
 	{
