@@ -43,7 +43,7 @@ would have caught the next drift.
 self-cases can run it over a scratch copy with one fault:
 
 - a count: a line that names a `tests/unit/test_*.c` file in the form
-  `file (N tests)` or `` [`file`](link): N tests `` must give the file's
+  `file (N tests)` or a Markdown link on the file name followed by `: N tests`, must give the file's
   number of lines that start with `TEST(`; no other "N tests" is read;
 - the trigger list: each fixed path of the case in `scripts/ci-select.sh`
   that sets `fwhy` is named in the gate paragraph of `CLAUDE.md`;
