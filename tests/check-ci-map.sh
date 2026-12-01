@@ -98,6 +98,8 @@ bad() {
 
 MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
+# the shared mutants switch (TASK275); a mutant case points MLIB at a changed copy
+MLIB=scripts/lib/mutants-switch.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
 # the checks whose mutants run only on a change they read (TASK257)
 MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh"
@@ -632,6 +634,7 @@ repo() {
 	mkdir -p "$d/scripts/bench/core" "$d/scripts/lib"
 	cp scripts/bench/core/common.sh "$d/scripts/bench/core/"
 	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/scripts/lib/"
+	cp "$MLIB" "$d/scripts/lib/mutants-switch.sh"
 	cp tests/ci-checks.txt "$MAP" "$d/tests/"
 	for n in $CI_NAMES; do
 		case $n in
@@ -792,7 +795,8 @@ chmod +x "$tmp/gbin/make" "$tmp/gitbad/git" "$tmp/gstub"
 gt_repo() {
 	local d=$1 n
 	rm -rf "${d:?}" "$d.rec" "$d.out"
-	mkdir -p "$d/scripts" "$d/tests" "$d/src"
+	mkdir -p "$d/scripts/lib" "$d/tests" "$d/src"
+	cp "$MLIB" "$d/scripts/lib/mutants-switch.sh"
 	cp "$2" "$d/scripts/test.sh"
 	cp "$SEL" "$d/scripts/ci-select.sh"
 	cp "$MAP" "$d/tests/ci-map.txt"
@@ -1079,6 +1083,74 @@ elif ! gt_cases scripts/test.sh > "$tmp/gtcases.out" 2>&1; then
 	fail=1
 fi
 
+# ---- (f) the shared mutants switch, called directly (TASK275) ---------------
+# lib_cases <lib>: under every shell found, the scrub unsets CHECK_BENCH_MUTANTS
+# and CHECK_ZZ_MUTANTS and keeps KEEP_ME, a value of another variable that holds
+# a forged line, a name with a lower-case letter, a name of another shape and a
+# CHECK_A whose value ends in _MUTANTS=0; the mapping prints the variable of a
+# valid check name and refuses an invalid one with nothing printed
+LIB_PROBE='. "$1"
+mutants_scrub
+for v in CHECK_BENCH_MUTANTS CHECK_ZZ_MUTANTS KEEP_ME OTHER_MUTANTS CHECK_x_MUTANTS CHECK_A KEEP_FORGED; do
+	eval "printf \"%s=[%s]\\n\" $v \"\${$v-unset}\""
+done
+for n in check-bench.sh check-require-guards.sh check-bench; do
+	printf "map %s=" "$n"
+	mutants_var "$n" || printf "refused"
+	echo
+done
+for n in "" a/b.sh "check bench.sh" check.bench.sh "tests/check-bench.sh" "check-bench.sh;x"; do
+	printf "bad [%s]=" "$n"
+	o=$(mutants_var "$n") && printf "ACCEPTED[%s]" "$o" || printf "refused[%s]" "$o"
+	echo
+done
+mutants_var a b > /dev/null && echo "two-args=ACCEPTED" || echo "two-args=refused"
+mutants_var > /dev/null && echo "no-args=ACCEPTED" || echo "no-args=refused"'
+LIB_WANT='CHECK_BENCH_MUTANTS=[unset]
+CHECK_ZZ_MUTANTS=[unset]
+KEEP_ME=[x]
+OTHER_MUTANTS=[x]
+CHECK_x_MUTANTS=[0]
+CHECK_A=[B_MUTANTS=0]
+KEEP_FORGED=[a
+CHECK_Q.R_MUTANTS=1
+CHECK_BENCH_MUTANTS=0]
+map check-bench.sh=CHECK_BENCH_MUTANTS
+map check-require-guards.sh=CHECK_REQUIRE_GUARDS_MUTANTS
+map check-bench=CHECK_BENCH_MUTANTS
+bad []=refused[]
+bad [a/b.sh]=refused[]
+bad [check bench.sh]=refused[]
+bad [check.bench.sh]=refused[]
+bad [tests/check-bench.sh]=refused[]
+bad [check-bench.sh;x]=refused[]
+two-args=refused
+no-args=refused'
+lib_cases() {
+	local sh got cf=0 forged
+	forged='a
+CHECK_Q.R_MUTANTS=1
+CHECK_BENCH_MUTANTS=0'
+	for sh in /bin/sh /bin/dash /bin/bash; do
+		[ -x "$sh" ] || continue
+		got=$(env -i PATH="$PATH" CHECK_BENCH_MUTANTS=0 CHECK_ZZ_MUTANTS=0 KEEP_ME=x OTHER_MUTANTS=x \
+			CHECK_x_MUTANTS=0 CHECK_A=B_MUTANTS=0 KEEP_FORGED="$forged" "$sh" -c "$LIB_PROBE" probe "$1" 2>&1) || {
+			echo "case lib-$sh: the probe failed: $(printf '%s' "$got" | head -n 3 | tr '\n' ' ')"
+			cf=1
+			continue
+		}
+		if [ "$got" != "$LIB_WANT" ]; then
+			echo "case lib-$sh: got [$(printf '%s' "$got" | tr '\n' '|')]"
+			cf=1
+		fi
+	done
+	return $cf
+}
+if ! lib_cases "$MLIB" > "$tmp/lib.out" 2>&1; then
+	sed "s/^/$me: mutants-switch.sh: /" "$tmp/lib.out"
+	fail=1
+fi
+
 # ---- the mutants -----------------------------------------------------------
 mutants=0
 # swap <file> <old line> <new line>: replaces the one line equal to <old>
@@ -1134,6 +1206,34 @@ mut() {
 	tree "$tmp/mut"
 	cp scripts/ci-checks.sh "$tmp/mut/scripts/"
 	[ -z "${1-}" ] || swap "$tmp/mut/$1" "$2" "$3" || bad "mutant: no single line '$2' in $1"
+}
+# lmut <name> <e2e|gt|lib> <old line> <new line> <text> [<gt case>]: the
+# shared mutants switch with that one line swapped must fail the part, with
+# <text> in what it prints (TASK275)
+lmut() {
+	local o st=0 real=$MLIB
+	mutants=$((mutants + 1))
+	cp "$real" "$tmp/lib-mut.sh"
+	if ! swap "$tmp/lib-mut.sh" "$3" "$4"; then
+		bad "mutant $1: no single line '$3' in $real"
+		return
+	fi
+	MLIB=$tmp/lib-mut.sh
+	case $2 in
+		e2e) o=$(e2e_cases scripts/ci-checks.sh "$SEL" 2>&1) || st=1 ;;
+		gt) o=$(gt_cases scripts/test.sh "$6" 2>&1) || st=1 ;;
+		lib) o=$(lib_cases "$MLIB" 2>&1) || st=1 ;;
+	esac
+	MLIB=$real
+	if [ "$st" -eq 0 ]; then
+		bad "mutant $1 passed"
+	else
+		case $o in
+			*"$5"*) told "$1" "$o" "$5" ;;
+			*) bad "mutant $1 refused, but not for '$5': $(printf '%s' "$o" | head -n 3 | tr '\n' ' ')" ;;
+		esac
+	fi
+	rm -f "$tmp/lib-mut.sh"
 }
 
 # a fail-open selector: a path no entry accounts for runs nothing
@@ -1221,12 +1321,23 @@ mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; f
 refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
 # ci-checks.sh: the environment's switch kept, a stranger or a name twice
 # trusted
-mut scripts/ci-checks.sh '	unset "$v"' '	:'
-refused env-kept e2e "case run-harness-env:"
+lmut env-kept e2e '		unset "$mutants_sv"' '		:' "case run-harness-env:"
 mut scripts/ci-checks.sh '				case $cands in *" $n "*) ;; *) muts=-; break ;; esac' '				:'
 refused mut-stranger-trusted e2e "case mut-sel-stranger:"
 mut scripts/ci-checks.sh '				case " $muts " in *" $n "*) muts=-; break ;; esac' '				:'
 refused mut-twice-trusted e2e "case mut-sel-twice:"
+
+# the shared mutants switch, called directly (TASK275): the scrub that does
+# nothing, one that drops its shape filter or widens its prefix; the mapping
+# that drops its validity filter, the empty name's refusal, the .sh strip or
+# the dash's mapping
+lmut scrub-noop lib '		unset "$mutants_sv"' '		:' "case lib-"
+lmut scrub-filter-dropped lib '		case $mutants_sv in *[!A-Z0-9_]*) continue ;; esac' '		:' "case lib-"
+lmut scrub-prefix-widened lib '			CHECK_*_MUTANTS) ;;' '			*_MUTANTS) ;;' "case lib-"
+lmut map-validity-dropped lib '	case $mutants_mv in *[!A-Z0-9_]*) unset mutants_mv; return 1 ;; esac' '	:' "case lib-"
+lmut map-empty-accepted lib '	[ -n "$1" ] || return 1' '	:' "case lib-"
+lmut map-suffix-kept lib "	mutants_mv=\$(printf '%s' \"\${1%.sh}\" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS || return 1" "	mutants_mv=\$(printf '%s' \"\$1\" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS || return 1" "case lib-"
+lmut map-dash-unmapped lib "	mutants_mv=\$(printf '%s' \"\${1%.sh}\" | tr 'abcdefghijklmnopqrstuvwxyz-' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')_MUTANTS || return 1" "	mutants_mv=\$(printf '%s' \"\${1%.sh}\" | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')_MUTANTS || return 1" "case lib-"
 
 # scripts/test.sh (e): tmut <name> <case> <old line> <new line>: the gate
 # with that one line swapped must fail the case
@@ -1266,7 +1377,7 @@ if command -v git > /dev/null 2>&1; then
 	tmut allexport-kept allexport '	set +a' '	:'
 	# TASK257: the environment's switch kept, a stranger trusted, a check
 	# left out given a switch
-	tmut env-mutants-kept env-mutants '	unset "$gate_v"' '	:'
+	lmut env-mutants-kept gt '		unset "$mutants_sv"' '		:' "case env-mutants" env-mutants
 	tmut gate-mut-stranger-trusted mut-stranger '		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
 	tmut mut-skip-unfiltered src-only '		case " $gate_skip " in *" $gate_t "*) continue ;; esac' '		:'
 fi
