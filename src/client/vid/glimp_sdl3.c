@@ -431,8 +431,9 @@ CreateSDLWindow(SDL_WindowFlags flags, int fullscreen, int w, int h)
 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "1");
 
 #if defined(__APPLE__) && TARGET_OS_IOS
-	/* the screen is held in landscape, either way up, and the home indicator is dimmed so that a first swipe does not leave the game */
-	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	/* the screen turns between landscape, either way up, and portrait (FIX207). The plist alone is not enough: SDL's view
+	 * controller allows only the window's own aspect unless this hint names the rest. The home indicator is dimmed so that a first swipe does not leave the game */
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
 	SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
 #endif
 

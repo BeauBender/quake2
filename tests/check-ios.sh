@@ -214,11 +214,11 @@ assert_plist() # <Info.plist> [iPhoneOS]
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
 		[ "$v" = true ] || { echo "$1: $key is $v, not true (the Files app shows Documents only with it)"; rc=1; }
 	done
-	# TASK147: ProMotion phones present above 60 Hz, and the screen is held in landscape, either way up
+	# TASK147: ProMotion phones present above 60 Hz, and the screen turns between landscape, either way up, and portrait (FIX207)
 	fr=$(plutil -extract CADisableMinimumFrameDurationOnPhone raw -o - "$1" 2>/dev/null) || fr="(none)"
 	[ "$fr" = true ] || { echo "$1: CADisableMinimumFrameDurationOnPhone is $fr, not true"; rc=1; }
 	ori=$(plutil -extract UISupportedInterfaceOrientations xml1 -o - "$1" 2>/dev/null | grep -o '<string>[^<]*</string>' | sed -e 's/<string>//' -e 's/<\/string>//' | sort | tr '\n' ' ') || ori=
-	[ "$ori" = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight " ] || { echo "$1: UISupportedInterfaceOrientations are '$ori', not landscape left and right only"; rc=1; }
+	[ "$ori" = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait " ] || { echo "$1: UISupportedInterfaceOrientations are '$ori', not landscape left, landscape right and portrait (FIX207)"; rc=1; }
 	if grep -E '@[A-Z_]+@' "$1" >/dev/null; then
 		echo "$1 holds a template key: $(grep -E -o '@[A-Z_]+@' "$1" | sort -u | tr '\n' ' ')"
 		rc=1
@@ -480,15 +480,30 @@ refused "Info.plist without CADisableMinimumFrameDurationOnPhone" "CADisableMini
 cp "${m:?}/good.app/Info.plist" "${m:?}/fr0.plist"
 plutil -replace CADisableMinimumFrameDurationOnPhone -bool NO "${m:?}/fr0.plist"
 refused "Info.plist with CADisableMinimumFrameDurationOnPhone false" "CADisableMinimumFrameDurationOnPhone is false" assert_plist "${m:?}/fr0.plist"
-cp "${m:?}/good.app/Info.plist" "${m:?}/portrait.plist"
-plutil -insert UISupportedInterfaceOrientations.2 -string UIInterfaceOrientationPortrait "${m:?}/portrait.plist"
-refused "Info.plist offering portrait" "not landscape left and right only" assert_plist "${m:?}/portrait.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/noportrait.plist"
+plutil -remove UISupportedInterfaceOrientations.2 "${m:?}/noportrait.plist"
+refused "Info.plist without portrait" "not landscape left, landscape right and portrait" assert_plist "${m:?}/noportrait.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/upsidedown.plist"
+plutil -insert UISupportedInterfaceOrientations.3 -string UIInterfaceOrientationPortraitUpsideDown "${m:?}/upsidedown.plist"
+refused "Info.plist offering portrait upside down" "not landscape left, landscape right and portrait" assert_plist "${m:?}/upsidedown.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/oneside.plist"
 plutil -remove UISupportedInterfaceOrientations.1 "${m:?}/oneside.plist"
-refused "Info.plist offering one landscape only" "not landscape left and right only" assert_plist "${m:?}/oneside.plist"
+refused "Info.plist offering one landscape only" "not landscape left, landscape right and portrait" assert_plist "${m:?}/oneside.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/noori.plist"
 plutil -remove UISupportedInterfaceOrientations "${m:?}/noori.plist"
-refused "Info.plist with no orientations" "not landscape left and right only" assert_plist "${m:?}/noori.plist"
+refused "Info.plist with no orientations" "not landscape left, landscape right and portrait" assert_plist "${m:?}/noori.plist"
+# FIX207: SDL's view controller allows only the window's own aspect unless the
+# SDL_ORIENTATIONS hint names the rest, so the source must set it with portrait
+assert_hint() # <glimp_sdl3.c>
+{
+	grep -E 'SDL_SetHint\(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait"\)' "$1" >/dev/null \
+		|| { echo "$1: the SDL_HINT_ORIENTATIONS hint is not exactly LandscapeLeft LandscapeRight Portrait"; return 1; }
+}
+sed -e 's/LandscapeRight Portrait"/LandscapeRight"/' src/client/vid/glimp_sdl3.c > "${m:?}/glimp-landscape.c"
+refused "orientation hint without Portrait" "is not exactly LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/glimp-landscape.c"
+sed -e 's/LandscapeRight Portrait"/LandscapeRight Portrait PortraitUpsideDown"/' src/client/vid/glimp_sdl3.c > "${m:?}/glimp-upsidedown.c"
+refused "orientation hint with PortraitUpsideDown" "is not exactly LandscapeLeft LandscapeRight Portrait" assert_hint "${m:?}/glimp-upsidedown.c"
+accepted "orientation hint of the source" assert_hint src/client/vid/glimp_sdl3.c
 accepted "Info.plist filled in" assert_plist "${m:?}/good.app/Info.plist"
 # (e)
 printf '%s\n' "cc -c -O2 -target $target -isysroot $sdk src/x.c -o build/x.o" > "${m:?}/ioscmds.txt"
