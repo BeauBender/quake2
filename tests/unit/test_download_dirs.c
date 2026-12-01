@@ -22,6 +22,7 @@
 #include "../../src/client/header/client.h"
 
 void CL_ParseDownload(void);
+void Z_Stats_f(void);
 
 /* cl_parse.c's and collision.c's */
 extern int precache_check, precache_tex, precache_model_skin;
@@ -609,7 +610,8 @@ TEST(download_end_final_directories)
 	dld_done();
 }
 
-/* shared directories are not made again: one that went away stays away */
+/* shared directories are not looked at again: where one went away it is
+   the rename that fails */
 TEST(download_end_shared_directory)
 {
 	char fn[] = "textures/a/a.wal";
@@ -620,10 +622,12 @@ TEST(download_end_shared_directory)
 	dld_chunk(3, 50);
 	T_EQ_INT(unlink(va("%s/textures/a/a.tmp", FS_Gamedir())), 0);
 	T_EQ_INT(rmdir(va("%s/textures/a", FS_Gamedir())), 0);
+	dld_file("textures/a");
 	t_console_reset();
 	dld_chunk(3, 100);
-	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/a"), '-');
+	T_EQ_INT(dld_count(t_console(), "failed to rename."), 1);
+	T_EQ_INT(dld_count(t_console(), DLD_REFUSED), 0);
+	T_EQ_INT(dld_kind("textures/a"), 'f');
 	dld_done();
 }
 
@@ -671,7 +675,7 @@ dle_level(const char *name, int count, int missing)
 }
 
 /* answers the requests that start with what, or all, with size and logs
-   them; true when "begin" comes or another request does */
+   them; true when what is followed by another download, all by "begin" */
 static int
 dle_play(const char *what, int size)
 {
@@ -686,7 +690,12 @@ dle_play(const char *what, int size)
 
 		if (!strncmp(req, "begin ", 6))
 		{
-			return 1;
+			return !what;
+		}
+
+		if (strncmp(req, "download ", 9) != 0)
+		{
+			return 0;
 		}
 
 		if (what && strncmp(req, what, strlen(what)) != 0)
@@ -954,5 +963,38 @@ TEST(download_end_begin_forgets)
 	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), true);
 	T_CHECK(dle_play(NULL, 3));
 	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), false);
+	dle_end();
+}
+
+/* a server that answers "-1" unasked, without end, is remembered once */
+TEST(download_end_given_up_once)
+{
+	char stats[256] = "";
+	int i;
+
+	dle_level("dlegive", 2, 0);
+	dld_precache();
+	T_CHECK(dle_play("download models/", 3));
+	T_CHECK(dle_play("download env/", 3));
+	dld_chunk(-1, 0);
+
+	/* not in a precache any more */
+	cls.state = ca_active;
+
+	for (i = 0; i < 20; i++)
+	{
+		dld_chunk(-1, 0);
+
+		if (i == 3)
+		{
+			t_console_reset();
+			Z_Stats_f();
+			Q_strlcpy(stats, t_console(), sizeof(stats));
+		}
+	}
+
+	t_console_reset();
+	Z_Stats_f();
+	T_EQ_STR(t_console(), stats);
 	dle_end();
 }

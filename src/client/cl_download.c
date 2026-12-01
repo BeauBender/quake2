@@ -780,7 +780,7 @@ CL_CreateFinalPath(const char *temp, const char *path, size_t *there)
 	const char *file = strrchr(path, '/');
 	size_t dirlen = file ? (size_t)(file - path) + 1 : 0;
 
-	if ((strncmp(temp, path, dirlen) != 0) || strchr(temp + dirlen, '/'))
+	if (strncmp(temp, path, dirlen) != 0)
 	{
 		return FS_CreateDownloadPath(path, strlen(FS_Gamedir()), there);
 	}
@@ -839,7 +839,7 @@ CL_ParseDownload(void)
 		}
 
 		/* not asked for a second time: a map names a texture often */
-		if (dont_restart_texture_stage && (precache_check > TEXTURE_CNT))
+		if (dont_restart_texture_stage)
 		{
 			CL_GiveUpDownload();
 		}
