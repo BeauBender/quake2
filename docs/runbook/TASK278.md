@@ -94,8 +94,19 @@ The engine's log, in order:
 
 The probe pushes the event past SDL's own key handling, so this run says nothing on question 1; the driver does.
 
-**Not run here:** move, strafe, jump, fire and weapon change in a level (they need game data); one
-`Key_Event` down and up per press on a real keyboard; `IN_HardwareKey`'s effect on the drawn overlay (the rule
+In a level (a second run by the orchestrator, the same build and device type on 0f5845f4, the player's own data
+in a throwaway simulator, `+map base1`, no `config.cfg`): the keys `default.cfg` binds were pressed by `in_probe`
+and the player's state read before, while held and after. The arrows walked and turned, the strafe keys moved
+sideways, the jump key lifted the player 22 units, the crouch key crouched and let go, the next-weapon key went
+from the blaster to the shotgun, one press of the fire key took the ammunition from 100 to 99, and the inventory
+opened. With the inventory open a Command tap closed it, and the next one opened the menu, as Esc does. `` ` ``
+opened the console and closed it again, and the forward key walked after that. W is not bound by `default.cfg`
+and did nothing. The run ended with no launcher crash.
+
+A click of a trackpad or a mouse is a finger to the app (its `Info.plist` does not ask for pointer events), so
+it brings the overlay back until the next key.
+
+**Not run here:** one `Key_Event` down and up per press on a real keyboard; `IN_HardwareKey`'s effect on the drawn overlay (the rule
 is unit-tested); the keyboard-removed case in the app (the driver shows SDL's part). No test reaches the
 branches left in `sdl3.c`: the `TOUCH_TAP_ESCAPE` branch and the taken-key return were reached by the simulator
 run, the `SDL_EVENT_KEYBOARD_REMOVED` case by nothing.
