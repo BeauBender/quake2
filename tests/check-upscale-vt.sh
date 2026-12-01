@@ -495,8 +495,8 @@ rc=0
 perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" "${tmp:?}/fake" probe || rc=$?
 
 if [ "$rc" = 3 ]; then
+	[ "${UPSCALE_VT_REQUIRE:-0}" != 1 ] || { echo "check-upscale-vt: UPSCALE_VT_REQUIRE=1 and the backend needs macOS 26"; exit 1; }
 	echo "check-upscale-vt: the fake cases skipped: the backend needs macOS 26"
-	[ "${UPSCALE_VT_REQUIRE:-0}" != 1 ] || exit 1
 elif [ "$rc" != 0 ]; then
 	echo "check-upscale-vt: the fake build's probe failed (exit $rc)"
 	exit 1
