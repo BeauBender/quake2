@@ -71,10 +71,6 @@ static char download_name[MAX_OSPATH];
 static char download_path[MAX_OSPATH];
 static size_t download_there;
 
-/* A precache closed the download and nothing was asked for since: an
-   answer that still comes belongs to it and is skipped. */
-static qboolean download_dropped;
-
 /* The directories this session made for downloads that have not ended: a
    resumed one finds them there, and they are still its to remove. When
    the table is full the oldest is forgotten and its directories stay. */
@@ -257,7 +253,6 @@ CL_ForgetDownloads(void)
 	download_next_made = 0;
 	dont_restart_texture_stage = false;
 	download_second_try = false;
-	download_dropped = false;
 	CL_FreePrecacheModel();
 	precache_model_skin = 0;
 }
@@ -265,21 +260,11 @@ CL_ForgetDownloads(void)
 
 /*
  * A new precache. A model the last one kept, for the skins it had not
- * asked for yet, is freed. The file of a download that is open is closed
- * and stays as it is: when its name is asked for again, it is resumed.
- * Until something is asked for, what the server still sends of it is not
- * written: without the handle it would start the file anew.
+ * asked for yet, is freed.
  */
 void
 CL_ResetPrecacheCheck(void)
 {
-	if (cls.download)
-	{
-		fclose(cls.download);
-		cls.download = NULL;
-		download_dropped = true;
-	}
-
 	CL_FreePrecacheModel();
 	precache_model_skin = 0;
 	precache_check = CS_MODELS;
@@ -904,7 +889,6 @@ CL_CheckOrDownloadFile(const char *filename)
 	   download that is */
 	Q_strlcpy(cls.downloadname, final, sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
-	download_dropped = false;
 
 	fp = Q_fopen(name, "r+b");
 
@@ -977,7 +961,6 @@ CL_Download_f(void)
 
 	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
-	download_dropped = false;
 
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
@@ -1003,11 +986,6 @@ CL_ParseDownload(void)
 	if (size == -1)
 	{
 		const char *missing = cls.downloadname;
-
-		if (download_dropped)
-		{
-			return;
-		}
 
 		Com_Printf("Server does not have this file.\n");
 
@@ -1059,12 +1037,6 @@ CL_ParseDownload(void)
 		Com_Printf("Bad download chunk size %i, only %i bytes in message.\n",
 				size, net_message.cursize - net_message.readcount);
 		Com_Error(ERR_DROP, "CL_ParseDownload: bad download chunk size");
-		return;
-	}
-
-	if (download_dropped)
-	{
-		net_message.readcount += size;
 		return;
 	}
 

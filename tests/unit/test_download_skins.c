@@ -9,8 +9,7 @@
  * =======================================================================
  *
  * The skins of a model in the download step (FIX265): they are asked for
- * only when their names lie inside the file, which is not written to. And
- * a precache while a download is open.
+ * only when their names lie inside the file, which is not written to.
  *
  * =======================================================================
  */
@@ -19,7 +18,6 @@
 #include "../../src/client/header/client.h"
 
 void CL_ParseDownload(void);
-void CL_Download_f(void);
 void CL_ForgetDownloads(void);
 void Z_Stats_f(void);
 
@@ -490,185 +488,5 @@ TEST(download_skins_model_freed)
 	CL_ForgetDownloads();
 	T_CHECK(precache_model == NULL);
 	T_EQ_INT(dls_blocks(), blocks);
-	dls_done();
-}
-
-static void
-dls_holds(const char *name, const char *what)
-{
-	char data[16] = "";
-	FILE *f = fopen(va("%s/models/fix265/%s", FS_Gamedir(), name), "rb");
-
-	T_REQUIRE(f != NULL);
-	fread(data, 1, sizeof(data) - 1, f);
-	fclose(f);
-	T_EQ_STR(data, what);
-}
-
-/* a precache while a download is open: the file is closed, what is asked
-   for next is not written to it, and it is resumed later */
-TEST(download_skins_precache_during_download)
-{
-	dls_level("dlspair");
-	cl.configstrings[CS_MODELS + 3][0] = '\0';
-	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/x.md2");
-	dls_precache();
-	T_EQ_STR(dls_request(), "download models/fix265/x.md2");
-	dls_chunk(3, 50);
-	T_REQUIRE(cls.download != NULL);
-
-	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/y.md2");
-	dls_precache();
-	T_CHECK(cls.download == NULL);
-	T_EQ_STR(dls_request(), "download models/fix265/y.md2");
-	dls_holds("x.tmp", "abc");
-	dls_chunk(2, 100);
-	T_CHECK(cls.download == NULL);
-	dls_holds("y.md2", "ab");
-	dls_holds("x.tmp", "abc");
-
-	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/x.md2");
-	dls_precache();
-	T_EQ_STR(dls_request(), "download models/fix265/x.md2 3");
-	T_REQUIRE(cls.download != NULL);
-
-	/* again, with its file there: one handle, on the one name */
-	dls_precache();
-	T_EQ_STR(dls_request(), "download models/fix265/x.md2 3");
-	T_REQUIRE(cls.download != NULL);
-	dls_chunk(2, 100);
-	T_CHECK(cls.download == NULL);
-	dls_holds("x.md2", "abcab");
-	dls_done();
-}
-
-static qboolean
-dls_there(const char *name)
-{
-	FILE *f = fopen(va("%s/models/fix265/%s", FS_Gamedir(), name), "rb");
-
-	if (f)
-	{
-		fclose(f);
-	}
-
-	return f != NULL;
-}
-
-/* an answer to the download the precache closed changes nothing */
-static void
-dls_late(int size, int percent)
-{
-	SZ_Clear(&cls.netchan.message);
-	t_console_reset();
-	dls_chunk(size, percent);
-	T_EQ_INT(net_message.readcount, net_message.cursize);
-	T_EQ_INT(cls.netchan.message.cursize, 0);
-	T_EQ_STR(t_console(), "");
-	T_CHECK(cls.download == NULL);
-	dls_holds("m.tmp", "abc");
-	T_CHECK(!dls_there("m.md2"));
-}
-
-/* m.md2 is half there when a precache asks for nothing */
-static void
-dls_dropped(const char *dir, int why)
-{
-	dls_level(dir);
-	cl.configstrings[CS_MODELS + 3][0] = '\0';
-	dls_precache();
-	T_EQ_STR(dls_request(), "download models/fix265/m.md2");
-	dls_chunk(3, 50);
-	T_REQUIRE(cls.download != NULL);
-
-	switch (why)
-	{
-		case 0:
-			cl.configstrings[CS_MODELS + 2][0] = '\0';
-			break;
-		case 1:
-			Cvar_Set("allow_download", "0");
-			break;
-		default:
-			cls.state = ca_active;
-			break;
-	}
-
-	dls_precache();
-	T_CHECK(cls.download == NULL);
-
-	if (cls.state == ca_active)
-	{
-		T_EQ_STR(dls_request(), "");
-	}
-	else
-	{
-		T_CHECK(!strncmp(dls_request(), "begin ", 6));
-	}
-
-	dls_holds("m.tmp", "abc");
-}
-
-/* a precache that asks for nothing leaves no file open, and what the
-   server still sends of the download is skipped */
-TEST(download_skins_precache_asks_nothing)
-{
-	static const char *dirs[] = { "dlsnone0", "dlsnone1", "dlsnone2" };
-	int i;
-
-	for (i = 0; i < 3; i++)
-	{
-		dls_dropped(dirs[i], i);
-		dls_late(2, 60);
-		dls_late(0, 60);
-		dls_late(-1, 0);
-		dls_late(-1, 0);
-		dls_late(2, 100);
-
-		/* a second precache with nothing open does not end it */
-		dls_precache();
-		dls_late(2, 60);
-
-		/* asked for again, it is resumed */
-		strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/m.md2");
-		Cvar_Set("allow_download", "1");
-		cls.state = ca_connected;
-		dls_precache();
-		T_EQ_STR(dls_request(), "download models/fix265/m.md2 3");
-		dls_chunk(2, 100);
-		dls_holds("m.md2", "abcab");
-		T_CHECK(!dls_there("m.tmp"));
-	}
-
-	dls_done();
-}
-
-/* a new name without a half file, and the command, end the skipping */
-TEST(download_skins_precache_then_request)
-{
-	dls_dropped("dlsthen0", 0);
-	dls_late(2, 60);
-	strcpy(cl.configstrings[CS_MODELS + 2], "models/fix265/n.md2");
-	dls_precache();
-	T_EQ_STR(dls_request(), "download models/fix265/n.md2");
-	dls_chunk(2, 100);
-	T_CHECK(dls_there("n.md2"));
-	dls_holds("m.tmp", "abc");
-
-	dls_dropped("dlsthen1", 0);
-	dls_late(2, 60);
-	Cmd_TokenizeString("download models/fix265/d.md2", false);
-	CL_Download_f();
-	T_EQ_STR(dls_request(), "download models/fix265/d.md2");
-	dls_chunk(2, 100);
-	T_CHECK(dls_there("d.md2"));
-	dls_holds("m.tmp", "abc");
-
-	/* the hook between two tests ends it */
-	dls_dropped("dlsthen2", 0);
-	dls_late(2, 60);
-	CL_ForgetDownloads();
-	dls_chunk(-1, 0);
-	T_CONSOLE_HAS("Server does not have this file");
 	dls_done();
 }
