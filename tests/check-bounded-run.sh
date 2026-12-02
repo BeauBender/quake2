@@ -1451,8 +1451,13 @@ for c in pins ios-sim ios-device; do
 done
 # a second signal in ios-sim's late cleanup call stops that call too, and
 # the scratch directory still goes (FIX131)
-printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child gone; grandchild gone; scratch removed$" > /dev/null ||
-	{ echo "$me: FAIL: probe ios-sim late: a second signal in cleanup's late call must leave nothing running and no scratch"; fails="$fails probe-ios-sim-late"; }
+# the failure says the probe's own line (FIX216): which part failed, the
+# exit, the child, the grandchild or the scratch directory
+printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child gone; grandchild gone; scratch removed$" > /dev/null || {
+	_l=$(printf '%s\n' "$pout" | grep -E '^ios-sim late:' | head -n 1)
+	echo "$me: FAIL: probe ios-sim late: a second signal in cleanup's late call must leave nothing running and no scratch; the probe said: ${_l:-no line}"
+	fails="$fails probe-ios-sim-late"
+}
 
 # The dropped-INT windows of the shell watch and spawn (FIX192), opened in
 # ios-device.sh's bounded runs by a staged ps read, are gone with them: its
