@@ -1313,6 +1313,28 @@ t_lock_stop_term() {
 	[ "$fails" -eq 0 ]
 }
 
+# A member of the command's group that is not its leader stops itself
+# while the leader waits for it (a shell's wait does not see a stop): the
+# supervisor's tick under --on-stop end reads it stopped (FIX275), says
+# so, and the lock is freed with 74, the leader and the member gone.
+t_lock_stop_member() {
+	fresh stopmember
+	printf '%s\n' 'echo $$ > "$1"' 'sh -c '"'"'echo $$ > "$1"; kill -STOP $$; echo member-went-on >> "$2"'"'"' m "$2" "$3" &' 'wait' 'echo leader-went-on >> "$3"' > "${E:?}/member.sh"
+	: > "${E:?}/log"
+	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopmember -- sh "${E:?}/member.sh" "${E:?}/leader.pid" "${E:?}/member.pid" "${E:?}/log" > "${E:?}/out" 2>&1
+	_h=$BG
+	wait_file 5 "${E:?}/member.pid" || bad "stopmember: the member never started"
+	_st=0
+	if ended 10 "$_h" "stopmember: lock run still waits on a command whose member stopped"; then collect "$_h" || _st=$?; fi
+	[ "$_st" -eq 74 ] || bad "stopmember: wanted exit 74 from a command whose member stopped, got $_st"
+	grep -q '^bench: the command stopped' "${E:?}/out" || bad "stopmember: a stopped member was not said"
+	[ "$(B lock status)" = lock=free ] || bad "stopmember: the lock was not released"
+	outlived "$(cat "${E:?}/member.pid" 2> /dev/null)" "stopmember: the stopped member outlived the lock"
+	outlived "$(cat "${E:?}/leader.pid" 2> /dev/null)" "stopmember: the leader outlived the lock"
+	if grep -q 'went-on$' "${E:?}/log"; then bad "stopmember: the command went on: $(tr '\n' ' ' < "${E:?}/log")"; fi
+	[ "$fails" -eq 0 ]
+}
+
 # The command under the lock (its supervisor's spawn since TASK221 slice
 # 3; FIX83's forked shell is gone with the shell spawn) gets the caller's
 # standard error, fds 3 and 9 closed, /dev/null when standard error is
@@ -3590,7 +3612,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_lock_stop_term t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_lock_stop_term t_lock_stop_member t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3787,6 +3809,10 @@ mutant lock-no-onstop core/lock.sh '	BENCH_BOUNDED_ONSTOP=end' '	:' t_lock_stop 
 # Review N2: a stop's signal the stop signal again, never TERM (STOP,
 # CONT, KILL after the grace): t_lock_stop_term's trap never runs.
 mutant stop-no-term ../lib/supervise.c '(sv_why == 0 || sv_why == SV_DEADLINE || sv_stopsig != 0) ? SIGTERM' '(sv_why == 0 || sv_why == SV_DEADLINE) ? SIGTERM' t_lock_stop_term || mfail=1
+# FIX275: the members' tick reads the leader alone (whose stop SIGCHLD
+# already reports), so a stopped member holds the lock: t_lock_stop_member's
+# bound (10 s) fails it.
+mutant member-leader-only ../lib/supervise.c '		if (list[i] == sv_leader || list[i] <= 0)' '		if (list[i] != sv_leader || list[i] <= 0)' t_lock_stop_member || mfail=1
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
