@@ -224,6 +224,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	height = h;
 	if (y < 0)
 	{
+		/* a picture wholly above the buffer has no visible row, and
+		   -y would overflow for INT_MIN (FIX284) */
+		if (y <= -h)
+		{
+			return;
+		}
+
 		skip = -y;
 		height += y;
 		y = 0;
@@ -506,6 +513,13 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	height = h;
 	if (y < 0)
 	{
+		/* a picture wholly above the buffer has no visible row, and
+		   -y would overflow for INT_MIN (FIX284) */
+		if (y <= -h)
+		{
+			return;
+		}
+
 		skip = -y;
 		height += y;
 		y = 0;
@@ -520,8 +534,8 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
 
 	/* a picture with no pixels draws nothing, as in
-	   RE_Draw_StretchPicImplementation(): its height is divided by
-	   below (FIX284) */
+	   RE_Draw_StretchPicImplementation(): the rows are read from the
+	   image, and one with no pixels has none to read (FIX284) */
 	if (pic_width <= 0 || pic_height <= 0)
 	{
 		return;

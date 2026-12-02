@@ -388,7 +388,8 @@ t_frame_untouched(void)
 
 TEST(sw_draw_stretchpic_refuses_a_width_or_height_that_wraps)
 {
-	/* x + w and y + h wrap negative with the old compare */
+	/* the width compare alone: x + w wraps negative with the old sum
+	   (x >= 2) while h fits; and the height compare alone, likewise */
 	t_huge(4, 4, INT_MAX - 2, 8);
 	T_CHECK(t_frame_untouched());
 	T_EQ_INT(t_damaged, 0);
@@ -413,20 +414,37 @@ TEST(sw_draw_stretchpic_refuses_a_width_or_height_that_wraps)
 	T_EQ_INT(t_damaged, 0);
 }
 
-TEST(sw_draw_picscaledcol_refuses_a_width_or_height_that_wraps)
+/*
+ * One case per compare, so that each of the two is needed on its own. The
+ * other compare passes in each case, and the offset on the wrapping axis
+ * is large enough (a float near 2^31 is 128 apart; 2^25 * 63 is exact)
+ * for "x + w" or "y + h" to wrap negative:
+ *  - wide: a 2^25 x 1 asset at scale 63 is w = 2113929216, h = 63; at
+ *    y = 0 the height fits, at x = 40000000 the old sum x + w wraps;
+ *  - tall: a 1 x 2^25 asset is w = 63, h = 2113929216; at x = 0 the
+ *    width fits, at y = 40000000 the old sum y + h wraps.
+ * Reverting only the width compare fails the first case, only the height
+ * compare the second.
+ */
+static void
+t_scaledcol_wraps(int asset_w, int asset_h, int x, int y)
 {
 	static const float tint[3] = {1.0f, 0.5f, 0.5f};
 
-	/* the largest float below 2^31 on a 1x1 asset: w = h = 2147483520,
-	   and 4 + w wraps */
 	t_guarded_setup();
-	t_pic.width = t_pic.asset_width = 1;
-	t_pic.height = t_pic.asset_height = 1;
-	RE_Draw_PicScaledCol(4, 4, "pics/t", 2147483520.0f, tint);
+	t_pic.width = t_pic.asset_width = asset_w;
+	t_pic.height = t_pic.asset_height = asset_h;
+	RE_Draw_PicScaledCol(x, y, "pics/t", 63.0f, tint);
 	vid_buffer = t_buffer;
 
 	T_CHECK(t_frame_untouched());
 	T_EQ_INT(t_damaged, 0);
+}
+
+TEST(sw_draw_picscaledcol_refuses_a_width_or_height_that_wraps)
+{
+	t_scaledcol_wraps(1 << 25, 1, 40000000, 0);	/* the width compare */
+	t_scaledcol_wraps(1, 1 << 25, 0, 40000000);	/* the height compare */
 }
 
 /*
