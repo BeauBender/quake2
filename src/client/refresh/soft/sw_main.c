@@ -2646,6 +2646,9 @@ SWimp_CreateRender(int width, int height)
 	   by the column, each with AMP2*2 of slack. */
 	warp_rowptr = malloc((height+AMP2*2) * sizeof(byte*));
 	warp_column = malloc((width+AMP2*2) * sizeof(int));
+	/* fresh tables, and r_warpbuffer below is new too: D_WarpScreen()
+	   fills them on its next call, even at the size it last saw */
+	D_WarpInvalidate();
 
 	// count of "out of items"
 	r_outofsurfaces = false;

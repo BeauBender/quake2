@@ -29,6 +29,19 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 byte	**warp_rowptr;
 int	*warp_column;
 
+/* The refdef size warp_rowptr and warp_column were last filled for.
+   SWimp_CreateRender() allocates the tables again, uninitialised, on
+   every context rebuild, so it calls D_WarpInvalidate() to have the
+   next D_WarpScreen() fill them, whatever the size. */
+static int	warp_cached_width, warp_cached_height;
+
+void
+D_WarpInvalidate(void)
+{
+	warp_cached_width = 0;
+	warp_cached_height = 0;
+}
+
 /*
 =============
 D_WarpScreen
@@ -46,17 +59,15 @@ D_WarpScreen (void)
 	int	*turb;
 	byte	**row;
 
-	static int	cached_width, cached_height;
-
 	//
 	// these are constant over resolutions, and can be saved
 	//
 	w = r_newrefdef.width;
 	h = r_newrefdef.height;
-	if (w != cached_width || h != cached_height)
+	if (w != warp_cached_width || h != warp_cached_height)
 	{
-		cached_width = w;
-		cached_height = h;
+		warp_cached_width = w;
+		warp_cached_height = h;
 		for (v=0 ; v<h+AMP2*2 ; v++)
 		{
 			int v2;
