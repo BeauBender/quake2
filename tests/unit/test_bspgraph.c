@@ -73,6 +73,7 @@ typedef struct
 	int nportals;
 	darea_t areas[4];	/* the area lump when nareas is set, else one empty area */
 	int nareas;
+	int noarealump;	/* a zero-length area lump (no area at all) */
 	const byte *vistail;	/* the last bytes of the visibility lump */
 	int nvistail;
 	/* the face lumps (FIX118), written when nfaces is set */
@@ -208,7 +209,11 @@ g_build(void)
 	LUMP(LUMP_MODELS, g.models, g.nmodels * (int)sizeof(dmodel_t));
 	LUMP(LUMP_BRUSHES, &brush, (int)sizeof(brush));
 	LUMP(LUMP_BRUSHSIDES, &side, (int)sizeof(side));
-	if (g.nareas)
+	if (g.noarealump)
+	{
+		LUMP(LUMP_AREAS, &area, 0);
+	}
+	else if (g.nareas)
 	{
 		LUMP(LUMP_AREAS, g.areas, g.nareas * (int)sizeof(darea_t));
 	}
@@ -1750,6 +1755,34 @@ TEST(cmarea_stock_shape)
 	T_CHECK(!CM_AreasConnected(1, 2));
 }
 
+/* CM_AreasConnected refuses an area outside 0..max(numareas, 1) - 1 */
+TEST(cmarea_connected_bounds)
+{
+	unsigned checksum;
+
+	g_default();
+	a_map();
+	T_REQUIRE(CM_LoadMap(g_write(g_build()), false, &checksum) != NULL);
+	T_CHECK(CM_AreasConnected(0, 0));
+	T_CHECK(!CM_AreasConnected(1, 2));
+	T_EXPECT_DROP(CM_AreasConnected(-1, 1));
+	T_EXPECT_DROP(CM_AreasConnected(1, -1));
+	T_EXPECT_DROP(CM_AreasConnected(3, 1));
+	T_EXPECT_DROP(CM_AreasConnected(1, 3));
+}
+
+/* the default one-area lump: area 0 connects to itself, 1 and -1 are refused */
+TEST(cmarea_connected_one_area)
+{
+	unsigned checksum;
+
+	g_default();
+	T_REQUIRE(CM_LoadMap(g_write(g_build()), false, &checksum) != NULL);
+	T_CHECK(CM_AreasConnected(0, 0));
+	T_EXPECT_DROP(CM_AreasConnected(1, 0));
+	T_EXPECT_DROP(CM_AreasConnected(0, -1));
+}
+
 /* the stock shape with one value changed, refused at load with why */
 static void
 a_refused(const char *why)
@@ -1792,6 +1825,32 @@ TEST(cmarea_leaf_area_one_area)
 	g_default();
 	g.leafs[2].area = 1;
 	a_refused("leaf 2 has area 1 (1 areas)");
+}
+
+/* FIX280: no area lump at all. A map without portal records keeps its one
+   area 0 (numareas is 0, the checks use 1); portal records with no area to
+   name are refused at load, as FIX3 left it (stock qbsp always writes the
+   lump, and every stock map has one). */
+TEST(cmarea_no_area_lump_no_portals)
+{
+	unsigned checksum;
+
+	g_default();
+	g.noarealump = 1;
+	T_REQUIRE(CM_LoadMap(g_write(g_build()), false, &checksum) != NULL);
+	T_EQ_INT(CM_LeafArea(2), 0);
+	T_CHECK(CM_AreasConnected(0, 0));
+	T_EXPECT_DROP(CM_AreasConnected(1, 0));
+}
+
+TEST(cmarea_no_area_lump_with_portals)
+{
+	g_default();
+	g.noarealump = 1;
+	g.portals[0].portalnum = 0;
+	g.portals[0].otherarea = 0;
+	g.nportals = 1;
+	a_refused("area portal 0 has portal 0 and area 0 (1 area portals, 0 areas)");
 }
 
 TEST(cmarea_portal_range_past_count)
@@ -2028,6 +2087,15 @@ TEST(md2_glcmd_count_past_stream)
 	m_default();
 	m_gl()[0] = -4;
 	m_refused("command 1 at 0 has 4 vertices, past the 11 ints of its stream");
+}
+
+/* one int short of a three-vertex strip: 3 vertices need 9 ints after
+   the count, 8 are left. The bound (num_glcmds - i) / 3 lets it by */
+TEST(md2_glcmd_strip_one_int_short)
+{
+	m_default();
+	m_header()->num_glcmds = 9;
+	m_refused("command 1 at 0 has 3 vertices, past the 9 ints of its stream");
 }
 
 TEST(md2_glcmd_count_int_min)

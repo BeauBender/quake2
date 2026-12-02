@@ -197,14 +197,20 @@ CM_SetAreaPortalState(int portalnum, qboolean open)
 qboolean
 CM_AreasConnected(int area1, int area2)
 {
+	int nareas;
+
 	if (map_noareas->value)
 	{
 		return true;
 	}
 
-	if ((area1 > numareas) || (area2 > numareas))
+	/* a map with no area lump has numareas 0 and its one area 0 */
+	nareas = (numareas > 0) ? numareas : 1;
+
+	if ((area1 < 0) || (area1 >= nareas) || (area2 < 0) || (area2 >= nareas))
 	{
-		Com_Error(ERR_DROP, "area > numareas");
+		Com_Error(ERR_DROP, "%s: area %d or %d outside 0..%d", __func__,
+			area1, area2, nareas - 1);
 	}
 
 	if (map_areas[area1].floodnum == map_areas[area2].floodnum)

@@ -1161,9 +1161,10 @@ typedef struct
 /*
  * The check of an MD2 file of len bytes before the shared loader
  * (files/models.c, Mod_LoadMD2) is given it: every condition on which
- * the loader fails (which it does after taking a hunk it never frees;
- * since FIX3 that includes a triangle's vertex or st index out of range
- * and a command stream it cannot walk, below), and what the loader
+ * the loader fails (every refusal after Hunk_Begin frees that hunk and
+ * returns NULL, so the caller holds none; since FIX3 that includes a
+ * triangle's vertex or st index out of range and a command stream it
+ * cannot walk, below), and what the loader
  * leaves unchecked and gl1's draw trusts: the
  * command stream (counts of at least 3, the vertices inside the stream,
  * a terminating 0 inside it, each vertex index below num_xyz, finite
