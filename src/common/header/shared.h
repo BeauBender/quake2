@@ -1038,6 +1038,7 @@ typedef struct
 #define MZ2_WIDOW2_BEAM_SWEEP_11 210
 
 extern vec3_t monster_flash_offset[];
+extern const int monster_flash_count; /* entries, the end entry included */
 
 /* Temp entity events are for things that happen
  * at a location seperate from any existing entity.
