@@ -243,7 +243,7 @@ CL_AddPacketEntities(frame_t *frame)
 				   software renderer does for a bad skin. */
 				ent.skinnum = (s1->skinnum >= 0) ? s1->skinnum : 0;
 				ent.skin = NULL;
-				ent.model = cl.model_draw[s1->modelindex];
+				ent.model = CL_DrawModel(s1->modelindex);
 			}
 		}
 
@@ -456,11 +456,12 @@ CL_AddPacketEntities(frame_t *frame)
 			}
 			else
 			{
-				ent.model = cl.model_draw[s1->modelindex2];
+				ent.model = CL_DrawModel(s1->modelindex2);
 			}
 
 			/* check for the defender sphere shell and make it translucent */
-			if (!Q_strcasecmp(cl.configstrings[CS_MODELS + (s1->modelindex2)],
+			if ((s1->modelindex2 > 0) && (s1->modelindex2 < MAX_MODELS) &&
+				!Q_strcasecmp(cl.configstrings[CS_MODELS + (s1->modelindex2)],
 						"models/items/shell/tris.md2"))
 			{
 				ent.alpha = 0.32f;
@@ -475,13 +476,13 @@ CL_AddPacketEntities(frame_t *frame)
 
 		if (s1->modelindex3)
 		{
-			ent.model = cl.model_draw[s1->modelindex3];
+			ent.model = CL_DrawModel(s1->modelindex3);
 			V_AddEntity(&ent);
 		}
 
 		if (s1->modelindex4)
 		{
-			ent.model = cl.model_draw[s1->modelindex4];
+			ent.model = CL_DrawModel(s1->modelindex4);
 			V_AddEntity(&ent);
 		}
 
@@ -672,7 +673,7 @@ CL_AddViewWeapon(player_state_t *ps, player_state_t *ops)
 
 	else
 	{
-		gun.model = cl.model_draw[ps->gunindex];
+		gun.model = CL_DrawModel(ps->gunindex);
 	}
 
 	if (!gun.model)

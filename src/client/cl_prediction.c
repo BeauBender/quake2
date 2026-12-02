@@ -108,7 +108,7 @@ CL_ClipMoveToEntities(vec3_t start, vec3_t mins, vec3_t maxs,
 		if (ent->solid == 31)
 		{
 			/* special value for bmodel */
-			cmodel = cl.model_clip[ent->modelindex];
+			cmodel = CL_ClipModel(ent->modelindex);
 
 			if (!cmodel)
 			{
@@ -201,7 +201,7 @@ CL_PMpointcontents(const vec3_t point)
 			continue;
 		}
 
-		cmodel = cl.model_clip[ent->modelindex];
+		cmodel = CL_ClipModel(ent->modelindex);
 
 		if (!cmodel)
 		{

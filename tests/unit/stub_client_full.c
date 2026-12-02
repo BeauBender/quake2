@@ -264,6 +264,11 @@ V_AddEntity(entity_t *ent)
 	{
 		stub_calls.min_ent_frame = ent->frame;
 	}
+
+	if (stub_calls.watch_model && ((const void *)ent->model == stub_calls.watch_model))
+	{
+		stub_calls.watch_hits++;
+	}
 }
 void CL_FixUpGender(void) { }
 void IN_Move(usercmd_t *cmd) { }

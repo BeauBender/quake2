@@ -27,6 +27,8 @@ typedef struct
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
 	int min_ent_frame; /* the lowest frame of them */
+	const void *watch_model; /* set by a test after clearing the record */
+	int watch_hits;    /* V_AddEntity calls whose model is watch_model */
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;

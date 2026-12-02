@@ -186,6 +186,22 @@ typedef struct
 
 extern	client_state_t	cl;
 
+/* The draw and clip model of a model index the server sent (an entity's
+   modelindex*, the gun's gunindex). Today the byte they are read as keeps
+   them inside the tables; these keep the bound explicit at the sinks: an
+   index outside the tables has no model, as index 0 has none. */
+static inline struct model_s *
+CL_DrawModel(int index)
+{
+	return ((index >= 0) && (index < MAX_MODELS)) ? cl.model_draw[index] : NULL;
+}
+
+static inline struct cmodel_s *
+CL_ClipModel(int index)
+{
+	return ((index >= 0) && (index < MAX_MODELS)) ? cl.model_clip[index] : NULL;
+}
+
 /* the client_static_t structure is persistant through
    an arbitrary number of server connections */
 typedef enum
