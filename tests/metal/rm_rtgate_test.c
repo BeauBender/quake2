@@ -730,6 +730,58 @@ test_ab_overlay(void)
 		!strcmp(line, "ref_metal: A/B: B: stock (3 settings overlaid, no cvar written)"));
 }
 
+/*
+ * FIX270: rm_ab_value is common/rm_ab_value.h's rm_ab_lookup, which the video menu reads (vidrules.c:
+ * VidRules_AOOn): the same answer and the same bytes in the whole buffer, for an r_rt_ao value of every length from
+ * 0 to RM_AB_MAXVALUE + 1 between two other pairs, each name about it, and out sizes about the value's length and
+ * RM_AB_MAXVALUE. A value of RM_AB_MAXVALUE - 1 characters fits a reader's buffer, one of RM_AB_MAXVALUE does not.
+ */
+static void
+test_ab_header(void)
+{
+	static const char *const names[] = { "r_rt_ao", "r_rt_ao_range", "r_rt_sun", "r_rt_a", "", NULL };
+	char spec[3 * RM_AB_MAXVALUE], val[RM_AB_MAXVALUE + 2];
+
+	for (int vlen = 0; vlen <= RM_AB_MAXVALUE + 1; vlen++)
+	{
+		const size_t lens[] = { 0, 1, (size_t)vlen, (size_t)vlen + 1, RM_AB_MAXVALUE, sizeof(val) };
+
+		memset(val, '7', (size_t)vlen);
+		val[vlen] = '\0';
+		CHECK(snprintf(spec, sizeof(spec), "B: t|r_rt_sun=1;r_rt_ao=%s;r_rt_ao_range=128;", val) < (int)sizeof(spec));
+
+		for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+		{
+			for (size_t l = 0; l < sizeof(lens) / sizeof(lens[0]); l++)
+			{
+				char o1[RM_AB_MAXVALUE + 2], o2[RM_AB_MAXVALUE + 2];
+				int r1, r2;
+
+				memset(o1, 'z', sizeof(o1));
+				memset(o2, 'z', sizeof(o2));
+				r1 = rm_ab_value(spec, names[n], o1, lens[l]);
+				r2 = rm_ab_lookup(spec, names[n], o2, lens[l]);
+				CHECK(r1 == r2 && !memcmp(o1, o2, sizeof(o1)));
+			}
+		}
+
+		{
+			/* the reader's buffer, RM_AB_MAXVALUE bytes, as RM_Effect and VidRules_AOOn pass it */
+			char o[RM_AB_MAXVALUE];
+
+			CHECK(rm_ab_value(spec, "r_rt_ao", o, sizeof(o)) == (vlen <= RM_AB_MAXVALUE - 1));
+			CHECK(rm_ab_lookup(spec, "r_rt_ao", o, sizeof(o)) == (vlen <= RM_AB_MAXVALUE - 1));
+			CHECK(rm_ab_lookup(spec, "r_rt_ao_range", o, sizeof(o)) && !strcmp(o, "128"));
+		}
+	}
+
+	CHECK(rm_ab_value(NULL, "r_rt_ao", val, sizeof(val)) == rm_ab_lookup(NULL, "r_rt_ao", val, sizeof(val)));
+	CHECK(rm_ab_value("x|r_rt_ao=1;", "r_rt_ao", NULL, 4) == 0 && rm_ab_lookup("x|r_rt_ao=1;", "r_rt_ao", NULL, 4) == 0);
+	CHECK(rm_ab_value("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0 &&
+		rm_ab_lookup("x|r_rt_ao=1", "r_rt_ao", val, sizeof(val)) == 0);
+	CHECK(rm_ab_value("x|a;b=1;", "b", val, sizeof(val)) == 0 && rm_ab_lookup("x|a;b=1;", "b", val, sizeof(val)) == 0);
+}
+
 /* TASK195: a value is the user's own unless the presentation decides it or the B side holds it */
 static void
 test_effect_overlaid(void)
@@ -849,6 +901,7 @@ main(int argc, char **argv)
 	test_pres_format();
 	test_pres_fx_format();
 	test_ab_overlay();
+	test_ab_header();
 	test_effect_overlaid();
 	test_retro_math();
 

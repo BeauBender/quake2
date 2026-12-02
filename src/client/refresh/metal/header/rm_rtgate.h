@@ -383,7 +383,10 @@ int rm_pres_format(float requested, int mode, int why, char *buf, size_t len);
  * user's value stands); no cvar is written. rm_ab_format is the report
  * line when the side changes ("ref_metal: A/B: A: your settings", or the
  * label and how many settings it holds); 1 when it fits in buf.
+ * FIX270: rm_ab_value is common/rm_ab_value.h's rm_ab_lookup, the parser
+ * the client's video menu reads too.
  */
+#include "../common/rm_ab_value.h"
 int rm_ab_value(const char *spec, const char *name, char *out, size_t len);
 int rm_ab_format(const char *spec, char *buf, size_t len);
 
@@ -391,9 +394,8 @@ int rm_ab_format(const char *spec, char *buf, size_t len);
  * Whether an overlay supplies the value of the cvar name, as RM_Effect
  * reads it: the presentation mode decides it (rm_pres_value) or the B side
  * ab_spec holds it (rm_ab_value, a value of up to RM_AB_MAXVALUE - 1
- * characters). 0: the value read is the user's own.
+ * characters, common/rm_ab_value.h). 0: the value read is the user's own.
  */
-#define RM_AB_MAXVALUE 64
 int rm_effect_overlaid(int pres_mode, const char *ab_spec, const char *name);
 
 #endif
