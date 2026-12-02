@@ -356,24 +356,71 @@ sv_index(pid_t pid)
 	return -1;
 }
 
-/* sv_alive: pid runs (a zombie does not), with its group in *pgid */
-static int
-sv_alive(pid_t pid, pid_t *pgid)
-{
-	struct proc_bsdinfo bi;
+/*
+ * sv_read: pid as the kernel's process table says (sysctl KERN_PROC_PID,
+ * which reads a process of another user as it reads one's own): 1 with *kp
+ * filled, 0 when there is no such process (ESRCH, or an empty answer), or
+ * SV_UNREAD when it cannot be read. Every read of a process's state goes
+ * through it (FIX226), and each caller takes SV_UNREAD as a process that
+ * runs: proc_pidinfo, read before, fails alike for a zombie and for a
+ * running process of another user, so a member that became another user's
+ * (setuid) could be counted gone and the group taken as empty.
+ */
+#define SV_UNREAD (-1)
 
+static int
+sv_read(pid_t pid, struct kinfo_proc *kp)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid };
+	size_t len = sizeof(*kp);
+	int r;
+
+	memset(kp, 0, sizeof(*kp));
+	if (pid <= 0)
+	{
+		return SV_UNREAD;
+	}
+	r = sysctl(mib, 4, kp, &len, NULL, 0);
 #ifdef SUPERVISE_TEST
 	if (sv_unreads && pid != sv_leader)
 	{
-		/* the byte U: the read fails, as proc_pidinfo's does for a process of another user */
-		return 0;
+		/* the byte U: the read is refused, as for a process this program may not read */
+		r = -1;
+		errno = EPERM;
 	}
 #endif
-	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof(bi)) != (int)sizeof(bi))
+	if (r < 0)
+	{
+		return errno == ESRCH ? 0 : SV_UNREAD;
+	}
+	if (len == 0)
 	{
 		return 0;
 	}
-	*pgid = (pid_t)bi.pbi_pgid;
+	return len == sizeof(*kp) ? 1 : SV_UNREAD;
+}
+
+/*
+ * sv_alive: 0 when pid is gone (no such process, or a zombie); else 1, with
+ * its group in *pgid, or -1 there when it cannot be read: a process that
+ * cannot be read is taken to run (FIX226)
+ */
+static int
+sv_alive(pid_t pid, pid_t *pgid)
+{
+	struct kinfo_proc kp;
+	int r = sv_read(pid, &kp);
+
+	*pgid = -1;
+	if (r == SV_UNREAD)
+	{
+		return 1;
+	}
+	if (r == 0 || kp.kp_proc.p_stat == SZOMB)
+	{
+		return 0;
+	}
+	*pgid = kp.kp_eproc.e_pgid;
 	return 1;
 }
 
@@ -476,7 +523,9 @@ sv_track(pid_t pid)
  * being torn down: it exited before this listing, so what it forked is
  * listed. A watched process whose exit has not been read is counted even
  * when it no longer answers, since it may have forked after the listing.
- * A listed process that could not be watched and does not count is put in
+ * A listed process that cannot be read is counted, watched or not, and
+ * never named (FIX226). A listed process that could not be watched and
+ * does not count is put in
  * sv_fail. A list that fills the buffer counts one more.
  */
 static pid_t sv_fail[SV_MAXPIDS];
@@ -512,7 +561,7 @@ sv_scan(void)
 		{
 			continue;
 		}
-		if (sv_alive(p, &g) ? g == sv_leader : k >= 0)
+		if (sv_alive(p, &g) ? g == sv_leader || g == -1 : k >= 0)
 		{
 			live++;
 		}
@@ -532,7 +581,7 @@ sv_scan(void)
 		{
 			continue;
 		}
-		if (!sv_gone[i] && g != sv_leader)
+		if (!sv_gone[i] && g != sv_leader && g != -1)
 		{
 			sv_named[i] = 1;
 			sv_emit("escaped pid=%d", (int)sv_known[i]);
@@ -575,17 +624,16 @@ sv_note(char *desc, size_t size, size_t *used, const char *fmt, ...)
  * sv_zombies: every member of the group, the leader included, is a zombie,
  * exiting (P_WEXIT) or gone, as the kernel's process table says. A process
  * it cannot read, or a listing it cannot make, is taken to run.
- * proc_pidinfo cannot tell: it fails alike for a zombie and for a process
- * of another user. desc gets each member as read: its pid and its p_stat,
- * P_WEXIT and p_flag, or "gone" or "unread".
+ * Each is read by sv_read. desc gets each member as read: its pid and its
+ * p_stat, P_WEXIT and p_flag, or "gone" or "unread".
  */
 static int
 sv_zombies(char *desc, size_t size)
 {
 	static pid_t list[SV_MAXPIDS];
-	int n, i, all = 1, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	int n, i, r, all = 1;
 	struct kinfo_proc kp;
-	size_t len, used = 0;
+	size_t used = 0;
 
 	desc[0] = '\0';
 	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
@@ -603,16 +651,14 @@ sv_zombies(char *desc, size_t size)
 	}
 	for (i = 0; i < n; i++)
 	{
-		mib[3] = list[i];
-		len = sizeof(kp);
-		memset(&kp, 0, sizeof(kp));
-		if (list[i] <= 0 || sysctl(mib, 4, &kp, &len, NULL, 0) < 0)
+		r = sv_read(list[i], &kp);
+		if (r == SV_UNREAD)
 		{
 			sv_note(desc, size, &used, " %d unread", (int)list[i]);
 			all = 0;
 			continue;
 		}
-		if (len == 0)
+		if (r == 0)
 		{
 			sv_note(desc, size, &used, " %d gone", (int)list[i]);
 			continue;
@@ -1098,8 +1144,9 @@ sv_stopped(void)
  * stop is due: a member of the group other than the leader (the leader's
  * stop is sv_stopped's) stopped now starts the stop a stopped leader does,
  * and the status is 128+n, n the signal that stopped it (FIX275). Each
- * listed pid is read from the process table (sysctl, which also reads a
- * member of another user) and taken only when it is still in the group:
+ * listed pid is read from the process table (sv_read, which also reads a
+ * member of another user; one it cannot read is not taken as stopped) and
+ * taken only when it is still in the group:
  * the leader is unreaped while it runs, so no other process can hold the
  * group's id, and a pid that went to another process since the listing is
  * a member only if it is in the group. A member continued before the read
@@ -1109,9 +1156,8 @@ static void
 sv_members(void)
 {
 	static pid_t list[SV_MAXPIDS];
-	int n, i, sig, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	int n, i, sig;
 	struct kinfo_proc kp;
-	size_t len;
 
 	/* the tick is set only with --on-stop end (main), so the default never comes here */
 	if (sv_phase != PH_RUN || sv_exited || sv_why != 0)
@@ -1125,11 +1171,7 @@ sv_members(void)
 		{
 			continue;
 		}
-		mib[3] = list[i];
-		len = sizeof(kp);
-		memset(&kp, 0, sizeof(kp));
-		if (sysctl(mib, 4, &kp, &len, NULL, 0) < 0 || len == 0 ||
-			kp.kp_eproc.e_pgid != sv_leader || kp.kp_proc.p_stat != SSTOP)
+		if (sv_read(list[i], &kp) != 1 || kp.kp_eproc.e_pgid != sv_leader || kp.kp_proc.p_stat != SSTOP)
 		{
 			continue;
 		}

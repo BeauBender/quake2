@@ -27,7 +27,7 @@
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   twenty-three one-line changes to a copy of supervise.c, each built
+#   mutants   twenty-seven one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -361,6 +361,17 @@ mutant member-status onstop-member "status 143, want 145" \
 # the member runs.
 mutant member-no-rearm onstop-member "a stopped member was not seen" \
 	's/^	sv_arm(T_TICK);$/	;/'
+# FIX226: a process the supervisor cannot read taken as gone, at each of
+# the three places that decide it: sv_read's refused sysctl read as no
+# such process, sv_alive's unread answer as gone, and sv_scan's listing
+# not counting an unread member. unread refuses each: group-empty came
+# while the member ran.
+mutant read-refused-gone unread "group-empty came while a member the supervisor cannot read ran" \
+	's/^		return errno == ESRCH ? 0 : SV_UNREAD;$/		return 0;/'
+mutant unread-gone unread "group-empty came while a member the supervisor cannot read ran" \
+	'/^	if (r == SV_UNREAD)$/{n;n;s/^		return 1;$/		return 0;/;}'
+mutant unread-uncounted unread "group-empty came while a member the supervisor cannot read ran" \
+	's/g == sv_leader || g == -1 : k >= 0/g == sv_leader : k >= 0/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
