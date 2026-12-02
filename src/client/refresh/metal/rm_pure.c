@@ -3193,6 +3193,23 @@ rm_md2_check(const unsigned char *buf, long len, rm_md2_info_t *info)
 		return 0;
 	}
 
+	/* the loader refuses a triangle whose vertex or st index is out of range (FIX3) */
+	for (i = 0; i < 6 * h[8]; i++)
+	{
+		const unsigned char *s = buf + h[13] + 2 * i;
+		long v = s[0] | (s[1] << 8);
+
+		if (v >= 0x8000)
+		{
+			v -= 0x10000;   /* a short */
+		}
+
+		if ((v < 0) || (v >= ((i % 6) < 3 ? h[6] : h[7])))
+		{
+			return 0;
+		}
+	}
+
 	for (i = 0; i < skins; i++)
 	{
 		if (!memchr(buf + h[11] + i * RM_MD2_SKINNAME, 0, RM_MD2_SKINNAME))

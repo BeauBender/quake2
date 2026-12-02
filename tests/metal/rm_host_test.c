@@ -5901,18 +5901,26 @@ test_md2_check(void)
 	put32(m, IDSPRITEHEADER);
 	CHECK(!rm_md2_check(m, MD2_LEN, &in));
 
+	/* what the loader refuses since FIX3 (a stream it cannot walk, a vertex or st index out of range): refused by both */
+#define MD2_BOTH(off, val) \
+	do { memcpy(m, b, MD2_LEN); put32(m + (off), (val)); CHECK(!md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
+	MD2_BOTH(260, 2);                   /* a strip of 2: the loader's walk then reads a coordinate as a count */
+	MD2_BOTH(260, -2);
+	MD2_BOTH(260, 1);
+	MD2_BOTH(260, 7);                   /* past the stream */
+	MD2_BOTH(260, 0x7fffffff);
+	MD2_BOTH(260, -0x7fffffff - 1);
+	MD2_BOTH(260 + 12, 4);              /* a vertex index past num_xyz */
+	MD2_BOTH(260 + 12, -1);
+	MD2_BOTH(260 + 4 * 23, 5);          /* no terminating 0 */
+	MD2_BOTH(136, 4);                   /* a triangle's vertex index past num_xyz */
+	MD2_BOTH(136, 0xffff);              /* ... and -1 */
+	MD2_BOTH(140, 0x10000);             /* its st index past num_st */
+#undef MD2_BOTH
+
 	/* what the loader passes and gl1's draw trusts: each refused here */
 #define MD2_CASE(off, val, store) \
 	do { memcpy(m, b, MD2_LEN); store(m + (off), (val)); CHECK(md2_loads(m, MD2_LEN) && !rm_md2_check(m, MD2_LEN, &in)); } while (0)
-	MD2_CASE(260, 2, put32);            /* a strip of 2 */
-	MD2_CASE(260, -2, put32);
-	MD2_CASE(260, 1, put32);
-	MD2_CASE(260, 7, put32);            /* past the stream */
-	MD2_CASE(260, 0x7fffffff, put32);
-	MD2_CASE(260, -0x7fffffff - 1, put32);
-	MD2_CASE(260 + 12, 4, put32);       /* a vertex index past num_xyz */
-	MD2_CASE(260 + 12, -1, put32);
-	MD2_CASE(260 + 4 * 23, 5, put32);   /* no terminating 0 */
 	MD2_CASE(260 + 4, NAN, putf);       /* a texture coordinate that is not finite */
 	MD2_CASE(260 + 8, INFINITY, putf);
 	MD2_CASE(148, NAN, putf);           /* a frame's scale or translate */
