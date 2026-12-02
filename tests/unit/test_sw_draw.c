@@ -616,6 +616,39 @@ TEST(sw_draw_charscaled_samples_only_its_cell_at_a_fractional_scale)
 	}
 }
 
+TEST(sw_draw_charscaled_fractional_scale_row_is_the_drawn_row_over_the_scale)
+{
+	static const float scales[] = {1.5f, 2.5f};
+	size_t i;
+	int v, u, r;
+
+	for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+	{
+		int rows = (int)(8 * scales[i]);
+		int cols = 8 * (int)scales[i];
+
+		t_atlas_setup();
+		/* 'A' (65: row 4, column 1): glyph row r holds 10 + r */
+		for (r = 0; r < 8; r++)
+		{
+			memset(t_atlas.pixels + (4 * 8 + r) * T_ATLAS + 8,
+				10 + r, 8);
+		}
+
+		RE_Draw_CharScaled(0, 0, 65, scales[i]);
+
+		/* drawn row v shows glyph row (int)(v / scale), not v / iscale */
+		for (v = 0; v < rows; v++)
+		{
+			for (u = 0; u < cols; u++)
+			{
+				T_EQ_INT(t_buffer[v * T_BUF_W + u],
+					10 + (int)(v / scales[i]));
+			}
+		}
+	}
+}
+
 TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
 {
 	int s, u, v, fstep;
