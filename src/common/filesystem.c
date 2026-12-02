@@ -104,6 +104,10 @@ fsLink_t *fs_links = NULL;
 fsSearchPath_t *fs_searchPaths = NULL;
 fsSearchPath_t *fs_baseSearchPaths = NULL;
 
+/* FS_InitFilesystem has returned: a game directory that cannot be made
+   from now on is a message, no longer a fatal error (FIX266) */
+static qboolean fs_started = false;
+
 /* Pack formats / suffixes. */
 fsPackTypes_t fs_packtypes[] = {
 	{"pak", PAK}
@@ -322,6 +326,99 @@ FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen)
 
 			*cur = '/';
 		}
+	}
+
+	return true;
+}
+
+/*
+ * Whether path, a file the engine opens by a fixed name in a directory
+ * where the game cvar can make directories, is there but is not a
+ * regular file (a directory, a fifo, a device). Then it is reported as
+ * "what: skipping path, it is not a regular file." and true is returned.
+ * A missing name, a regular file and a link to one give false, silently.
+ */
+qboolean
+FS_NotRegularFile(const char *what, const char *path)
+{
+#ifdef _WIN32
+	(void)what;
+	(void)path;
+
+	return false;
+#else
+	struct stat st;
+
+	if ((stat(path, &st) != 0) || S_ISREG(st.st_mode))
+	{
+		return false;
+	}
+
+	Com_Printf("%s: skipping %s, it is not a regular file.\n", what, path);
+
+	return true;
+#endif
+}
+
+/*
+ * Q_fopen for a file of a fixed name (FS_NotRegularFile): NULL, with
+ * that message, when the name is there and is not a regular file, and
+ * when what was opened is not one (it changed since the stat); a fifo
+ * is never opened, so never waited on. Otherwise as Q_fopen: NULL for a
+ * missing name in a read mode, a new file in a write mode.
+ */
+FILE *
+FS_OpenFixedFile(const char *what, const char *path, const char *mode)
+{
+	FILE *f;
+
+	if (FS_NotRegularFile(what, path))
+	{
+		return NULL;
+	}
+
+	f = Q_fopen(path, mode);
+
+#ifndef _WIN32
+	if (f)
+	{
+		struct stat st;
+
+		if ((fstat(fileno(f), &st) != 0) || !S_ISREG(st.st_mode))
+		{
+			Com_Printf("%s: skipping %s, it is not a regular file.\n", what, path);
+			fclose(f);
+			return NULL;
+		}
+	}
+#endif
+
+	return f;
+}
+
+/*
+ * Makes the game directory path (or its scrnshot). At start-up as it
+ * always was: a failure ends the engine. After it, the name comes from
+ * the game cvar, which server text and the serverdata packet set, and
+ * the place may hold a file of that name (a renderer library, the
+ * executable, the console history) or not be writable: a failure is a
+ * message, false, and the engine goes on. Nothing is written there then,
+ * and nothing is read from it but what is already there.
+ */
+static qboolean
+FS_MakeGameDir(const char *path)
+{
+	if (!fs_started)
+	{
+		Sys_Mkdir(path);
+		return true;
+	}
+
+	if (!Sys_TryMkdir(path))
+	{
+		Com_Printf("Couldn't make the game directory %s: a file of that name is there or it cannot be written.\n",
+			path);
+		return false;
 	}
 
 	return true;
@@ -1903,7 +2000,11 @@ FS_AddDirToSearchPath(char *dir, qboolean create)
 	// be the last directory added to the search path.
 	Q_strlcpy(fs_gamedir, dir, sizeof(fs_gamedir));
 
-	if (create)
+	/* After start-up the raw path is there (FS_AddDirToRawPath took its
+	   realpath), and the game directory itself is made by the caller,
+	   FS_MakeGameDir, which reports a failure. FS_CreatePath makes only
+	   the parents, and ends the engine when it cannot. */
+	if (create && !fs_started)
 	{
 		FS_CreatePath(fs_gamedir);
 	}
@@ -2167,13 +2268,15 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		}
 	}
 
-	// Create the game directory.
-	Sys_Mkdir(fs_gamedir);
-
-	// We need to create the screenshot directory since the
-	// render dll doesn't link the filesystem stuff.
-	Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
-	Sys_Mkdir(path);
+	// Create the game directory. After start-up a failure is a
+	// message (FS_MakeGameDir).
+	if (FS_MakeGameDir(fs_gamedir))
+	{
+		// We need to create the screenshot directory since the
+		// render dll doesn't link the filesystem stuff.
+		Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
+		FS_MakeGameDir(path);
+	}
 
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
@@ -2356,6 +2459,8 @@ FS_InitFilesystem(void)
 
 	// Debug output
 	Com_Printf("Using '%s' for writing.\n", fs_gamedir);
+
+	fs_started = true;
 }
 
 
@@ -2366,4 +2471,5 @@ FS_ShutdownFilesystem(void)
 	fs_rawPath = FS_FreeRawPaths(fs_rawPath, NULL);
 
 	fs_baseSearchPaths = NULL;
+	fs_started = false;
 }

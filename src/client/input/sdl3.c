@@ -3167,6 +3167,13 @@ IN_Controller_Init(qboolean notify_user)
 	for (const char* rawPath = FS_GetNextRawPath(NULL); rawPath != NULL; rawPath = FS_GetNextRawPath(rawPath))
 	{
 		snprintf(controllerdb, MAX_OSPATH, "%s/gamecontrollerdb.txt", rawPath);
+
+		/* the game cvar can make a directory of that name (FIX266) */
+		if (FS_NotRegularFile("gamecontrollerdb.txt", controllerdb))
+		{
+			continue;
+		}
+
 		int nummappings = SDL_AddGamepadMappingsFromFile(controllerdb);
 		if (nummappings > 0)
 			Com_Printf ("%d mappings loaded from gamecontrollerdb.txt\n", nummappings);

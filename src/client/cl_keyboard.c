@@ -1110,6 +1110,12 @@ Key_WriteConsoleHistory()
 		Com_sprintf(path, sizeof(path), "%sconsole_history.txt", Sys_GetHomeDir());
 	}
 
+	/* the game cvar can make a directory of that name (FIX266) */
+	if (FS_NotRegularFile("console history", path))
+	{
+		return;
+	}
+
 	FILE* f = Q_fopen(path, "w");
 
 	if(f==NULL)
@@ -1158,7 +1164,9 @@ Key_ReadConsoleHistory()
 		Com_sprintf(path, sizeof(path), "%sconsole_history.txt", Sys_GetHomeDir());
 	}
 
-	f = Q_fopen(path, "r");
+	/* only a regular file: the game cvar can make a directory of
+	   that name (FIX266) */
+	f = FS_OpenFixedFile("console history", path, "r");
 	if (f == NULL)
 	{
 		Com_DPrintf("Opening console history %s for reading failed!\n", path);

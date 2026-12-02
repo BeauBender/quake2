@@ -804,6 +804,8 @@ qboolean FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen)
 qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
 void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
+qboolean FS_NotRegularFile(const char *what, const char *path);
+FILE *FS_OpenFixedFile(const char *what, const char *path, const char *mode);
 
 /* MISC */
 
