@@ -454,6 +454,7 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	byte *pic_pixels;
 	pixel_t *dest;
 	int v, u;
+	int height, skip;
 
 	pic = R_FindPic(name, (findimage_t)R_FindImage);
 	if (!pic)
@@ -494,15 +495,28 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	VID_DamageBuffer(x, y);
 	VID_DamageBuffer(x + w, y + h);
 
+	/* the rows above the buffer are skipped, as
+	   RE_Draw_StretchPicImplementation() skips them: dest below
+	   was y * vid_buffer_width above the buffer for a negative y (FIX40) */
+	height = h;
+	if (y < 0)
+	{
+		skip = -y;
+		height += y;
+		y = 0;
+	}
+	else
+		skip = 0;
+
 	dest = vid_buffer + y * vid_buffer_width + x;
 
 	pic_width = w;
 	pic_height = h;
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
 
-	for (v = 0; v < h; v++, dest += vid_buffer_width)
+	for (v = 0; v < height; v++, dest += vid_buffer_width)
 	{
-		int sv = v * pic_height / h;
+		int sv = (skip + v) * pic_height / h;
 		byte *source = pic_pixels + sv * pic_width;
 		int f = 0;
 		int fstep = (pic_width << SHIFT16XYZ) / w;

@@ -2035,6 +2035,7 @@ $(TESTDIR)/%.o: %.c
 $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
+$(TESTDIR)/tests/unit/test_sw_draw.o : src/client/refresh/soft/sw_draw.c
 $(TESTDIR)/tests/unit/test_sw_model.o : src/client/refresh/soft/sw_model.c
 $(TESTDIR)/tests/unit/test_gl1_model.o : src/client/refresh/gl1/gl1_model.c
 $(TESTDIR)/tests/unit/test_gl3_model.o : src/client/refresh/gl3/gl3_model.c

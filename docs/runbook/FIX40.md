@@ -3,7 +3,8 @@
 Card: FIX40 (#185), from the reviews of TASK44 and TASK81. Base: FIX63's branch at `a64cab5e`
 (not yet merged; it rewrote `RE_Draw_CharScaled`). Changed: `src/client/refresh/soft/sw_draw.c`,
 `src/client/refresh/soft/sw_model.c`, `src/client/refresh/gl1/gl1_model.c`,
-`src/client/refresh/gl3/gl3_model.c`; new test `tests/unit/test_sw_draw.c`.
+`src/client/refresh/gl3/gl3_model.c`; new tests `tests/unit/test_sw_draw.c`,
+`tests/unit/test_sw_model.c`, `tests/unit/test_gl1_model.c`, `tests/unit/test_gl3_model.c`.
 
 ## The four sites
 
@@ -53,7 +54,7 @@ copied.
 
 ## Tests
 
-**`tests/unit/test_sw_draw.c`** (5 tests) includes `sw_draw.c` whole and stubs the renderer symbols
+**`tests/unit/test_sw_draw.c`** (7 tests) includes `sw_draw.c` whole and stubs the renderer symbols
 it uses (`scale2x` is the real one). On arm64 an integer division by zero does not trap, so a
 refusal is observed as: no `VID_DamageBuffer` call, no `Get_BestImageSize` call, the buffer
 unchanged. Each refusal test has a positive control that draws.
@@ -65,23 +66,36 @@ unchanged. Each refusal test has a positive control that draws.
 | `sw_draw_picscaledcol_refuses_no_area` (the same, tinted and untinted) | FAIL, 2 checks | ok |
 | `sw_draw_stretchraw_refuses_no_area` (zero or negative `cols`, `rows`, `w`, `h`, with and without `r_retexturing`) | FAIL, then died by a signal (negative `cols` with `r_retexturing`) | ok |
 | `sw_draw_stretchpic_draws_a_picture_with_area` | ok | ok |
+| `sw_draw_stretchpic_refuses_a_picture_with_no_pixels` (a loaded image of height 0, then of width 0, opaque and transparent, drawn at the asset width) | not asked of the base; with the guard `pic_width <= 0 \|\| pic_height <= 0` replaced by `if (0)` it FAILS, 3 checks (the pixel-less picture is copied onto the buffer) | ok |
+| `sw_draw_picscaledcol_clips_a_negative_y` (tinted picture at y = -1 and y = -16, with 32 rows of guard bytes before and after the frame buffer; y = 2 as the in-range control) | FAIL, guard bytes overwritten, 2 checks (`dest` was above the buffer) | ok |
 
-**Host harness for `Mod_ForName`** (scratch directory, not committed): a C file that includes the
-renderer's model file whole (`-DMODEL_C=<file>`), stubs `Com_Error` (records the message,
-`longjmp`s), `Com_Printf`, `Mod_ReclaimUnfinished` and `ri.FS_LoadFile`, and generates empty
-functions for the other symbols the linker lists as undefined (none of them is reached on this
-path). It names every slot but the last, then calls `Mod_ForName` with a name of
-`sizeof(mod_known[0]) + 64` characters, so a copy runs past the end of `mod_known`. Built with
-`-fsanitize=address,undefined -fno-sanitize-recover=undefined -g -O1`:
+**`tests/unit/test_sw_model.c`, `test_gl1_model.c`, `test_gl3_model.c`** (2 tests each) include the
+renderer's model file whole (the Makefile lists each as a dependency of its test object, and gives
+`test_gl3_model.o` `-Isrc/client/refresh/gl3/glad/include`, which `glad.h` needs for
+`KHR/khrplatform.h`; no source or header is changed). They stub the symbols the model file links
+against (image, lightmap and subdivision entry points, `r_worldmodel` and its kin) and set
+`ri.FS_LoadFile` to a loader that finds nothing. The names the three renderers (and the stubs) share
+(`registration_sequence`, gl1's `Mod_*`, `r_worldmodel`, ...) are renamed with a `#define` before the
+include, so the objects link side by side.
 
-| Renderer | Pre-fix (`a64cab5e`) | Card |
+| Test (per renderer) | Pre-fix (`a64cab5e`'s model file) | Card |
 |---|---|---|
-| `soft` | exit 134, `AddressSanitizer: global-buffer-overflow sw_model.c:183 in Mod_ForName` | exit 0, `Mod_ForName: 'aaaa...' is too long`, no slot taken |
-| `gl1` | exit 134, `AddressSanitizer: global-buffer-overflow gl1_model.c:196 in Mod_ForName` | exit 0, `Mod_ForName: "aaaa..." is too long`, no slot taken |
-| `gl3` | exit 134, `AddressSanitizer: SEGV` at pc `0x42000000` (the overflow ran over the harness's state past `mod_known` and the return jumped to a corrupted address) | exit 0, `Mod_ForName: "aaaa..." is too long`, no slot taken |
+| `<r>_model_forname_refuses_a_name_the_slot_cannot_hold` (names of `sizeof(mod_known[0].name)`, one more and 64 more characters: `T_EXPECT_DROP`, the message holds `too long`, `mod_numknown` unchanged) | the run dies on `Trace/BPT trap` (the fortified `strcpy` aborts) for `soft`, `gl1` and `gl3` | ok |
+| `<r>_model_forname_accepts_a_name_one_shorter_than_the_slot` (not refused, takes a slot, the load finds no file) | ok | ok |
 
-No renderer model file is linked into the unit runner (`models.c` is included by
-`test_bspgraph.c`, the renderer files are not), hence the harness.
+The earlier scratch ASan harness (a copy past the end of `mod_known`: `global-buffer-overflow` at
+`sw_model.c:183`, `gl1_model.c:196`, an `AddressSanitizer: SEGV` for `gl3`) is the same defect seen
+under a sanitizer; these tests see it without one.
+
+**The soft `y < 0` trace (`RE_Draw_PicScaledCol`).** `RE_Draw_StretchPicImplementation` (the untinted
+path and `RE_Draw_PicScaled`) clips a negative `y`: it skips the rows above the buffer (`skip = -y`,
+`height += y`, `y = 0`) and takes the source row as `(skip + v) * pic_height / h`, so a picture
+partly above the buffer draws its visible rows and a picture wholly above draws none. The tinted
+loop had no such step: `dest = vid_buffer + y * vid_buffer_width + x` was above the buffer. It now
+does the same, with the same names. For `y >= 0`, `skip` is 0 and `height` is `h`, so the loop is the
+one it was: the soft pins are not re-run, since no in-range draw (`y >= 0`) changes by a byte.
+`x < 0` and a picture past the right or bottom edge are still refused, as before and as the
+sibling does.
 
 ## Pins
 

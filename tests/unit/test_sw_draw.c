@@ -230,3 +230,114 @@ TEST(sw_draw_stretchraw_refuses_no_area)
 	T_CHECK(t_damaged > 0);
 	T_EQ_INT(t_buffer[4 * T_BUF_W + 4], 3);
 }
+
+/*
+ * The guard in RE_Draw_StretchPicImplementation() after
+ * Get_BestImageSize(): a loaded picture with no width or no height (its
+ * pixel size, not the size it is drawn at). Without it the picture's
+ * height divides, and the rows are read from a picture with no rows. The
+ * picture is drawn at the width of its asset so that the opaque copy
+ * path is taken; the guard is the only thing that keeps it off the
+ * buffer.
+ */
+TEST(sw_draw_stretchpic_refuses_a_picture_with_no_pixels)
+{
+	static const int sizes[][2] = {
+		{16, 0},	/* no height */
+		{0, 16},	/* no width */
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+	{
+		static const pixel_t zero[T_BUF_W * T_BUF_H];
+
+		/* the picture's pixels are 16 wide in the asset, and the
+		   mip the real Get_BestImageSize() hands back has no area */
+		t_setup(16, 16);
+		t_pic.width = sizes[i][0];
+		t_pic.height = sizes[i][1];
+		RE_Draw_StretchPic(4, 4, 16, 16, "pics/t");
+		T_CHECK(memcmp(t_buffer, zero, sizeof(t_buffer)) == 0);
+
+		t_setup(16, 16);
+		t_pic.width = sizes[i][0];
+		t_pic.height = sizes[i][1];
+		t_pic.transparent = true;
+		RE_Draw_StretchPic(4, 4, 16, 16, "pics/t");
+		T_CHECK(memcmp(t_buffer, zero, sizeof(t_buffer)) == 0);
+	}
+}
+
+/*
+ * RE_Draw_PicScaledCol() with a tint and a negative y (FIX40): the rows
+ * above the buffer are skipped, as RE_Draw_StretchPicImplementation()
+ * skips them, and nothing is written above the buffer. The frame buffer
+ * has guard bytes on both sides.
+ */
+#define T_GUARD (T_BUF_W * 32)
+#define T_FILL 0x55
+#define T_GUARDB 0xaa
+
+static pixel_t t_guarded[T_GUARD + T_BUF_W * T_BUF_H + T_GUARD];
+
+static qboolean
+t_guards_intact(void)
+{
+	size_t i;
+
+	for (i = 0; i < T_GUARD; i++)
+	{
+		if (t_guarded[i] != T_GUARDB ||
+			t_guarded[T_GUARD + T_BUF_W * T_BUF_H + i] != T_GUARDB)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static void
+t_tinted_at(int y)
+{
+	static const float tint[3] = {1.0f, 0.5f, 0.5f};
+
+	t_setup(16, 16);
+	memset(t_guarded, T_GUARDB, sizeof(t_guarded));
+	memset(t_guarded + T_GUARD, T_FILL, T_BUF_W * T_BUF_H);
+	memset(t_16to8, 9, sizeof(t_16to8));
+	memset(d_8to24table, 255, sizeof(d_8to24table));
+	vid_buffer = t_guarded + T_GUARD;
+
+	RE_Draw_PicScaledCol(4, y, "pics/t", 1.0f, tint);
+
+	vid_buffer = t_buffer;
+}
+
+TEST(sw_draw_picscaledcol_clips_a_negative_y)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+
+	/* one row above: 15 rows drawn, the first at row 0 */
+	t_tinted_at(-1);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[0 * T_BUF_W + 4], 9);
+	T_EQ_INT(frame[14 * T_BUF_W + 19], 9);
+	T_EQ_INT(frame[15 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(frame[0 * T_BUF_W + 3], T_FILL);
+
+	/* wholly above: nothing drawn, nothing written */
+	t_tinted_at(-16);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[0 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(frame[15 * T_BUF_W + 4], T_FILL);
+
+	/* in range: all 16 rows, as before */
+	t_tinted_at(2);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[1 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(frame[2 * T_BUF_W + 4], 9);
+	T_EQ_INT(frame[17 * T_BUF_W + 19], 9);
+	T_EQ_INT(frame[18 * T_BUF_W + 4], T_FILL);
+}
