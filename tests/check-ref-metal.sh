@@ -211,8 +211,9 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 
 # (b) whether the build can run, decided before any pin (FIX241): the guard of
 # CHECK_REF_METAL_REQUIRE is reached here, and tests/check-require-guards.sh, which runs the
-# check with the platform faked, sets CHECK_REF_METAL_GUARD_PROBE=1 to stop right after it
-# (status 1 when the guard or a probe failed, else 0) instead of running the pins and the build.
+# check with the platform faked, sets CHECK_REF_METAL_GUARD_PROBE to a one-time nonce (below) to
+# stop right after it (status 1 when the guard or a probe failed, else 0) instead of running the
+# pins and the build.
 # The variable is honoured only when the build is skipped anyway, and says so; on a host that can
 # build it changes nothing, so an inherited one cannot turn the check into a silent pass.
 # It is honoured only with its one-time nonce (FIX249): the value is 32 hex digits, and

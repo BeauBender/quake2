@@ -16,11 +16,14 @@
 #   - a check that fails under the sandbox fails here too (with its log);
 #   - a path the map declares for a check and merge.allowedDrift also
 #     admits fails before any run: the two tables would disagree.
-# --plant first proves the reporting: a scratch script that reads
-# docs/plans/metal-shim-design.md and swallows the error must be reported
-# under the profile of check-bench-entry.sh (which declares no doc path)
-# and must not be under that of check-require-guards.sh (which declares
-# it). With --plant alone, only that runs.
+# Every run first proves the reporting (the plant, a positive control): a
+# scratch script that reads docs/plans/metal-shim-design.md and swallows
+# the error must be reported under the profile of check-bench-entry.sh
+# (which declares no doc path) and must not be under that of
+# check-require-guards.sh (which declares it). If the planted read is not
+# seen, or log show fails, nothing is run and the run fails: a run can
+# never say ok without having just seen a planted undeclared read. With
+# --plant alone, only the plant runs.
 #
 # Usage: scripts/harness-reads.sh [--plant] [<check>...]
 #   with no check, every harness check of tests/ci-map.txt, one at a time
@@ -38,7 +41,10 @@
 # check-metalfx-report) fail under the sandbox, so their runs show only the
 # reads of the parts that ran (docs/runbook/FIX249.md).
 #
-# Not seen: a read through git's object store (git show, git archive) and a
+# Not seen: a dependency that only stats a file ([ -f doc/x ], ls of one
+# name): the profile denies file-read-data, the contents and a directory's
+# listing, not file-read-metadata (FIX278 owns widening that). Nor a
+# read through git's object store (git show, git archive) and a
 # read of a copy made outside the tree; a copy made from the tree is a read
 # and is seen. Reads are matched on the path the kernel reports, so a link
 # into the tree (check-require-guards' scratch trees) counts as the tree.
@@ -84,13 +90,16 @@ ruby --disable-gems -rjson -e '
 
 # A declared path that the drift list admits: the tables disagree. The
 # match is the merge guard's own, a shell case pattern over the path.
-while read -r _c; do
-	for _p in $(declared "$_c"); do
+# The declared paths are read a line at a time, never word-split or
+# globbed against the tree.
+while IFS= read -r _c; do
+	declared "$_c" > "${tmp:?}/decl"
+	while IFS= read -r _p; do
 		while IFS= read -r _g; do
 			# shellcheck disable=SC2254 # the glob is the pattern
 			case $_p in $_g) bad "$map declares $_p for $_c, and merge.allowedDrift admits it ($_g)" ;; esac
 		done < "${tmp:?}/drift"
-	done
+	done < "${tmp:?}/decl"
 done < "${tmp:?}/checks"
 
 # glob <glob>: the same set as an extended regular expression ("*" crosses
@@ -99,6 +108,12 @@ glob() {
 	printf '%s\n' "$1" | sed -e 's/[.+(){}|^$\\]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g' -e 's/\[!/[^/g'
 }
 rroot=$(printf '%s\n' "$root" | sed -e 's/[.+(){}|^$\\*?[]/\\&/g')
+# sbstr <text>: <text> as the body of an SBPL string literal ("..."):
+# each backslash and double quote escaped. A raw #"..." literal cannot
+# hold a double quote at all, so the profile uses plain strings.
+sbstr() {
+	printf '%s\n' "$1" | sed -e 's/[\\"]/\\&/g'
+}
 
 # profile <check> <file>: every read of data under doc/ and docs/ denied
 # (a file's contents, a directory's listing), the check's declared paths
@@ -107,28 +122,38 @@ profile() {
 	{
 		echo '(version 1)'
 		echo '(allow default)'
-		printf '(deny file-read-data (regex #"^%s/[dD][oO][cC][sS]?(/|$)"))\n' "$rroot"
-		for _p in $(declared "$1"); do
-			printf '(allow file-read-data (regex #"^%s/%s$"))\n' "$rroot" "$(glob "$_p")"
-		done
+		printf '(deny file-read-data (regex "%s"))\n' "$(sbstr "^$rroot/[dD][oO][cC][sS]?(/|\$)")"
+		declared "$1" > "${tmp:?}/decl"
+		while IFS= read -r _p; do
+			printf '(allow file-read-data (regex "%s"))\n' "$(sbstr "^$rroot/$(glob "$_p")\$")"
+		done < "${tmp:?}/decl"
 	} > "${2:?}"
 }
 
 # reports <start> <file>: the sandbox's read denials under doc/ and docs/
 # of this tree since <start>, one path a line.
+# A log show that fails ends the whole run (status 2): with no reports, no
+# read could be seen.
 reports() {
 	sleep 2 # the kernel's reports reach the log store a moment later
+	_ls=0
 	log show --start "$1" --style compact \
-		--predicate "eventMessage CONTAINS \"deny\" AND eventMessage CONTAINS \"$root/\"" 2> /dev/null |
-		awk -v r="$root/" '
+		--predicate "eventMessage CONTAINS \"deny\" AND eventMessage CONTAINS \"$root/\"" \
+		> "${tmp:?}/log.out" 2> "${tmp:?}/log.err" || _ls=$?
+	if [ "$_ls" -ne 0 ]; then
+		sed 's/^/  log: /' "${tmp:?}/log.err" | tail -n 5
+		echo "$me: log show failed (status $_ls): the sandbox reports cannot be read, so no read can be seen; FAILED" >&2
+		exit 2
+	fi
+	awk -v r="$root/" '
 			/Sandbox: .* deny\([0-9]+\) file-read/ {
 				p = $0
 				sub(/.* deny\([0-9]+\) file-read[a-z-]* /, "", p)
 				if (substr(p, 1, length(r)) != r) next
 				q = tolower(substr(p, length(r) + 1))
 				if (q ~ /^docs?(\/|$)/) print p
-			}' |
-		sort -u > "${2:?}" || :
+			}' "${tmp:?}/log.out" |
+		sort -u > "${2:?}"
 }
 
 # confined <name> <profile> <command>...: the command's status under the
@@ -145,7 +170,8 @@ confined() {
 	return "$_s"
 }
 
-if [ -n "$plant" ]; then
+# The plant, in every run, before any check.
+{
 	printf '#!/bin/sh\ncat %s/docs/plans/metal-shim-design.md > /dev/null 2>&1 || :\nexit 0\n' "$root" > "${tmp:?}/plant.sh"
 	chmod +x "${tmp:?}/plant.sh"
 	profile check-bench-entry.sh "${tmp:?}/p.plant-undeclared"
@@ -154,7 +180,8 @@ if [ -n "$plant" ]; then
 	if grep -qx "$root/docs/plans/metal-shim-design.md" "${tmp:?}/plant-undeclared.denied"; then
 		echo "$me: plant: an undeclared read swallowed by its script (status $_s) is reported"
 	else
-		bad "plant: the undeclared read of docs/plans/metal-shim-design.md is not reported (status $_s)"
+		echo "$me: plant: the undeclared read of docs/plans/metal-shim-design.md is not reported (status $_s): the sandbox reports are not visible here, so no check can be proven; nothing was run; FAILED" >&2
+		exit 1
 	fi
 	_s=0; confined plant-declared "${tmp:?}/p.plant-declared" "${tmp:?}/plant.sh" || _s=$?
 	if [ -s "${tmp:?}/plant-declared.denied" ]; then
@@ -163,10 +190,13 @@ if [ -n "$plant" ]; then
 	else
 		echo "$me: plant: the same read, declared for check-require-guards.sh, is not reported"
 	fi
-fi
+}
 
 if [ $# -eq 0 ] && [ -z "$plant" ]; then
+	set -f # check names, never globbed against the tree
+	# shellcheck disable=SC2046 # one check name a line, split on purpose
 	set -- $(cat "${tmp:?}/checks")
+	set +f
 fi
 for _c; do
 	grep -qx "$_c" "${tmp:?}/checks" || { bad "$_c is no harness check of $map"; continue; }
