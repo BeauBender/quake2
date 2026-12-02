@@ -502,19 +502,23 @@ SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 }
 
 /*
- * save/current/server.ssv, read whole into *data (len bytes, freed with
- * Z_Free). Returns the length, or -1, with nothing allocated, for a file
- * that is missing, longer than SV_SSV_MAX, or not read to its length.
+ * <gamedir>/save/<slot>/server.ssv, the file SV_CopySaveGame copies,
+ * read whole into *data (len bytes, freed with Z_Free). Returns the
+ * length, or -1, with nothing allocated, for a file that is missing,
+ * longer than SV_SSV_MAX, or not read to its length. It was read
+ * through the search path, where a pak in the write directory comes
+ * before the file the copy wrote (FIX274).
  */
 static int
-SV_LoadServerFile(byte **data)
+SV_LoadServerFile(const char *slot, byte **data)
 {
-	const char *name = "save/current/server.ssv";
-	fileHandle_t f;
-	int len;
+	char name[MAX_OSPATH];
+	FILE *f;
+	long len;
 
 	*data = NULL;
-	len = FS_FOpenFile(name, &f, true);
+	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), slot);
+	f = Q_fopen(name, "rb");
 
 	if (!f)
 	{
@@ -522,28 +526,63 @@ SV_LoadServerFile(byte **data)
 		return -1;
 	}
 
-	if ((len < 0) || (len > SV_SSV_MAX))
+	if (fseek(f, 0, SEEK_END) != 0)
 	{
-		Com_Printf("SV_ReadServerFile: refused server.ssv: its length %d is not one of a savegame.\n",
+		len = -1;
+	}
+	else
+	{
+		len = ftell(f);
+	}
+
+	if ((len < 0) || (len > SV_SSV_MAX) || (fseek(f, 0, SEEK_SET) != 0))
+	{
+		Com_Printf("SV_ReadServerFile: refused server.ssv: its length %ld is not one of a savegame.\n",
 				len);
-		FS_FCloseFile(f);
+		fclose(f);
 		return -1;
 	}
 
-	*data = Z_Malloc(len + 1);
+	*data = Z_Malloc((int)len + 1);
 
-	if ((len > 0) && (FS_FRead(*data, len, 1, f) != len))
+	if ((len > 0) && (fread(*data, 1, len, f) != (size_t)len))
 	{
 		Com_Printf("SV_ReadServerFile: refused server.ssv: it could not be read whole.\n");
 		Z_Free(*data);
 		*data = NULL;
-		FS_FCloseFile(f);
+		fclose(f);
 		return -1;
 	}
 
-	FS_FCloseFile(f);
+	fclose(f);
 
-	return len;
+	return (int)len;
+}
+
+/*
+ * The checking pass of SV_ReadServerFile over save/<slot>/server.ssv,
+ * before load copies the slot over save/current: a refused file leaves
+ * save/current as it was (FIX274). Sets nothing.
+ */
+static qboolean
+SV_CheckServerFile(const char *slot)
+{
+	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+	byte *data;
+	int len;
+	qboolean ok;
+
+	len = SV_LoadServerFile(slot, &data);
+
+	if (len < 0)
+	{
+		return false;
+	}
+
+	ok = SV_ScanServerFile(false, data, len, mapcmd);
+	Z_Free(data);
+
+	return ok;
 }
 
 /*
@@ -564,7 +603,7 @@ SV_ReadServerFile(void)
 
 	/* the file is read once, and the whole of it is checked before a
 	   cvar is set (FIX273) */
-	len = SV_LoadServerFile(&data);
+	len = SV_LoadServerFile("current", &data);
 
 	if (len < 0)
 	{
@@ -651,6 +690,15 @@ SV_Loadgame_f(void)
 	}
 
 	fclose(f);
+
+	/* a slot whose server.ssv is refused is not copied over
+	   save/current, so its level files never reach the running game
+	   (FIX274); the copy is read again below, so that what is set is
+	   what was copied */
+	if (!SV_CheckServerFile(Cmd_Argv(1)))
+	{
+		return;
+	}
 
 	/* the failure was reported; the running game is left as it is */
 	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))

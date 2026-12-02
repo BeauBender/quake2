@@ -255,14 +255,19 @@ load_child(void *arg)
 	T_EQ_INT(Com_ServerState(), ss_game);
 }
 
+static void t273_write_ssv(const char *slot, const char *mapcmd, size_t len,
+		const char **recs);
+
 /* A valid save/t269s1, but a file at save/current: load stops after the
    failed copy. Mutant: SV_Loadgame_f ignores SV_CopySaveGame's result
-   (SV_ReadServerFile and SV_Map run, and the server goes to ss_pic). */
+   (SV_ReadServerFile and SV_Map run, and the server goes to ss_pic).
+   The slot's server.ssv is a whole one since FIX274: load checks it
+   before the copy. */
 TEST(sv_load_stops_when_copy_fails)
 {
 	char out[8192];
 
-	sd_write("save/t269s1/server.ssv", "server\n");
+	t273_write_ssv("t269s1", "t269_load.pcx", strlen("t269_load.pcx"), NULL);
 	sd_block("save/current");
 	sd_run(load_child, NULL, out, sizeof(out));
 	T_CHECK(strstr(out, "savegame: couldn't make the directory") != NULL);
@@ -1067,6 +1072,46 @@ TEST(sv_rev_nextdemo_record_refused)
 	T_CHECK(strstr(out, "t273 queued") == NULL);
 	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
 	T_CHECK(strstr(out, "t273 init 0") != NULL);
+}
+
+/* The same for a record `nextserver` = `set t273mark 1` (FIX274, from
+   the FIX273 review). Green on the base. Mutant: Cvar_SavegameRefusal
+   refusing nextdemo alone. */
+TEST(sv_rev_nextserver_record_refused)
+{
+	char out[8192], slot[] = "t274rev";
+	const char *recs[] = {"nextserver", "set t273mark 1", NULL};
+
+	t273_write_ssv(slot, "t273a.cin", strlen("t273a.cin"), recs);
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "its cvar nextserver holds console text") != NULL);
+	T_CHECK(strstr(out, "t273 queued") == NULL);
+	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
+	T_CHECK(strstr(out, "t273 init 0") != NULL);
+}
+
+/* A slot whose server.ssv is refused leaves save/current as it was:
+   load used to copy the slot over save/current first and read the file
+   there, so the slot's level files (here t274evil.sav) were left in
+   save/current for the running game, and save/current's own were wiped
+   (FIX274, from the FIX273 review). Red on the base (t274keep.sav is
+   gone and t274evil.sav is there). Mutant: the check of the slot's
+   server.ssv before SV_CopySaveGame dropped from SV_Loadgame_f. */
+TEST(sv_load_refused_slot_leaves_current)
+{
+	char out[8192], slot[] = "t274bad";
+	const char *recs[] = {"nextserver", "set t273mark 1", NULL};
+
+	t273_write_ssv("current", "t273ok.pcx", strlen("t273ok.pcx"), NULL);
+	sd_write("save/current/t274keep.sav", "keep\n");
+	t273_write_ssv(slot, "t273ok.pcx", strlen("t273ok.pcx"), recs);
+	sd_write("save/t274bad/t274evil.sav", "evil\n");
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "its cvar nextserver holds console text") != NULL);
+	T_CHECK(strstr(out, va("t273 state %d", (int)ss_game)) != NULL);
+	T_EQ_INT(sd_kind("save/current/t274keep.sav"), 'f');
+	T_EQ_INT(sd_kind("save/current/t274evil.sav"), '-');
+	unlink(va("%s/save/current/t274keep.sav", FS_Gamedir()));
 }
 
 /* A record naming no cvar that exists yet (as a game module's latched
