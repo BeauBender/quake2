@@ -2,7 +2,7 @@
  * scripts/lib/supervise.c -- the harness's process supervisor (TASK218).
  *
  *   supervise [--timeout S] [--grace S] [--after-kill S] [--events FD]
- *             [--name LABEL] -- cmd args...
+ *             [--name LABEL] [--on-stop wait|end] -- cmd args...
  *
  * Runs cmd as the leader of a process group of its own (posix_spawn with
  * POSIX_SPAWN_SETPGROUP, every signal at its default, an empty mask) and
@@ -26,9 +26,19 @@
  * exit starts a stop as a TERM does (parent-gone, TASK221), so a caller
  * that is KILLed leaves nothing of the group running.
  *
+ * A stopped command (FIX239): with --on-stop end, SIGCHLD is watched too
+ * (EVFILT_SIGNAL, set before the spawn), and at each one, while the
+ * command runs and no stop is due, the leader is asked whether it is
+ * stopped now (waitid with WSTOPPED, WNOHANG and WNOWAIT); if so, "stopped"
+ * is said and a stop starts as a TERM does. A leader that was continued
+ * before the look is not reported; only the leader is asked, so a stop of
+ * another member alone is not seen. With --on-stop wait (the default) a
+ * stopped command is waited for as any other.
+ *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
- * signal n stopped it; 125 when it cannot be run (or the usage is wrong,
+ * signal n stopped it, and when a stop signal n stopped the command
+ * (--on-stop end); 125 when it cannot be run (or the usage is wrong,
  * or its caller is gone before the command starts: re-parented, or gone
  * before its exit is watched; nothing is run then);
  * 126 when the group is not empty --after-kill seconds after the KILL, or
@@ -38,7 +48,8 @@
  * Events, with --events FD, one line each: "spawned pid=P pgid=P",
  * "exited status=S" (the leader's exit, seen), "deadline",
  * "signal name=N", "ignored name=N", "term-sent name=N", "grace-end",
- * "kill-sent", "escaped pid=Q", "parent-gone pid=Q", "group-empty",
+ * "kill-sent", "escaped pid=Q", "parent-gone pid=Q", "stopped pid=P name=N",
+ * "group-empty",
  * "group-left count=K" and
  * "reaped status=S". On standard error it writes only its own lines, each
  * starting "supervise: " (a control byte in an argument it names is
@@ -110,6 +121,8 @@ static int sv_status;      /* and its status: the exit code, or 128+n */
 static int sv_lost;        /* the errno of a failed peek at the leader's exit */
 static int sv_woke = 1;    /* the last batch held more than probes: the state is looked at again */
 static pid_t sv_parent;    /* the caller, watched for its exit; 0 once gone (TASK221) */
+static int sv_onstop;      /* --on-stop end: a stopped leader starts a stop (FIX239) */
+static int sv_stopsig;     /* the stop signal that stopped the leader, once seen */
 
 /* the processes watched: the leader and the members seen; gone once their exit is seen */
 static pid_t sv_known[SV_MAXPIDS];
@@ -233,6 +246,10 @@ sv_signame(int sig)
 		case SIGINT: return "INT";
 		case SIGTERM: return "TERM";
 		case SIGHUP: return "HUP";
+		case SIGSTOP: return "STOP";
+		case SIGTSTP: return "TSTP";
+		case SIGTTIN: return "TTIN";
+		case SIGTTOU: return "TTOU";
 		default: return "?";
 	}
 }
@@ -877,7 +894,7 @@ sv_step(void)
 	}
 	if (sv_phase == PH_RUN && (sv_why != 0 || sv_exited))
 	{
-		sv_stop((sv_why == 0 || sv_why == SV_DEADLINE) ? SIGTERM : sv_why - 128);
+		sv_stop((sv_why == 0 || sv_why == SV_DEADLINE || sv_stopsig != 0) ? SIGTERM : sv_why - 128);
 	}
 	if (sv_phase == PH_GRACE && sv_fired[T_GRACE])
 	{
@@ -1009,6 +1026,39 @@ sv_hold(int *count, const char *event)
 }
 #endif
 
+/*
+ * sv_stopped: at a SIGCHLD, with --on-stop end, while the command runs and
+ * no stop is due: the leader stopped now starts a stop as a TERM does, and
+ * the status is 128+n, n the stop signal (FIX239). WNOWAIT leaves the
+ * report, WNOHANG does not wait, and without WEXITED an exit is not
+ * reported here (sv_peek's).
+ */
+static void
+sv_stopped(void)
+{
+	siginfo_t si;
+
+	if (!sv_onstop || sv_phase != PH_RUN || sv_exited || sv_why != 0)
+	{
+		return;
+	}
+	memset(&si, 0, sizeof(si));
+	while (waitid(P_PID, (id_t)sv_leader, &si, WSTOPPED | WNOHANG | WNOWAIT) < 0)
+	{
+		if (errno != EINTR)
+		{
+			return;
+		}
+	}
+	if (si.si_pid != sv_leader || si.si_code != CLD_STOPPED)
+	{
+		return;
+	}
+	sv_stopsig = si.si_status;
+	sv_emit("stopped pid=%d name=%s", (int)sv_leader, sv_signame(sv_stopsig));
+	sv_why = 128 + sv_stopsig;
+}
+
 /* sv_signal: INT, TERM or HUP to this program; the first one, while the command runs, starts a stop */
 static void
 sv_signal(int sig)
@@ -1081,6 +1131,10 @@ sv_batch(const struct kevent *evs, int n)
 					sv_lost = errno;
 				}
 			}
+			else if (pass == 1 && e->filter == EVFILT_SIGNAL && (int)e->ident == SIGCHLD)
+			{
+				sv_stopped();
+			}
 			else if (pass == 1 && e->filter == EVFILT_SIGNAL)
 			{
 				sv_signal((int)e->ident);
@@ -1114,7 +1168,7 @@ sv_batch(const struct kevent *evs, int n)
 static int
 sv_usage(const char *why)
 {
-	sv_say("%s; usage: supervise [--timeout S] [--grace S] [--after-kill S] [--events FD] [--name LABEL] -- cmd args...", why);
+	sv_say("%s; usage: supervise [--timeout S] [--grace S] [--after-kill S] [--events FD] [--name LABEL] [--on-stop wait|end] -- cmd args...", why);
 	return 125;
 }
 
@@ -1186,6 +1240,15 @@ main(int argc, char **argv)
 			snprintf(sv_label, sizeof(sv_label), "%s", argv[i + 1]);
 			continue;
 		}
+		else if (strcmp(argv[i], "--on-stop") == 0)
+		{
+			if (strcmp(argv[i + 1], "end") != 0 && strcmp(argv[i + 1], "wait") != 0)
+			{
+				return sv_usage("--on-stop is wait or end");
+			}
+			sv_onstop = strcmp(argv[i + 1], "end") == 0;
+			continue;
+		}
 		else
 		{
 			return sv_usage("an unknown option");
@@ -1255,6 +1318,20 @@ main(int argc, char **argv)
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
 			sv_say("cannot watch %s: %s", sv_signame(sv_watch[i]), strerror(errno));
+			return 125;
+		}
+	}
+	/*
+	 * --on-stop end: SIGCHLD, at its default (above) and never blocked, is
+	 * watched before the spawn, so no stop of the leader comes before the
+	 * watch (FIX239)
+	 */
+	if (sv_onstop)
+	{
+		EV_SET(&ev, SIGCHLD, EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
+		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
+		{
+			sv_say("cannot watch CHLD: %s", strerror(errno));
 			return 125;
 		}
 	}

@@ -283,6 +283,7 @@ BENCH_BOUNDED_EV=
 BENCH_BOUNDED_TEE=
 BENCH_BOUNDED_STARTED=
 BENCH_BOUNDED_EVDIR=
+BENCH_BOUNDED_ONSTOP=
 BENCH_SV=
 
 # The process supervisor's library (scripts/lib, TASK221): beside this
@@ -347,8 +348,11 @@ bench_sv() {
 # which are told from the supervisor's own by its events
 # (bench_bounded_ours): "exit" (its own status), "wall", "until" or
 # "untold" (125). A stopped command
-# (a stop signal) is no longer told apart: the supervisor's CONT ends the
-# stop at the wall time. Two settings, each empty for none, read at a poll
+# (a stop signal) is not told apart: the supervisor's CONT ends the
+# stop at the wall time; with BENCH_BOUNDED_ONSTOP=end (the lock run,
+# FIX239) the supervisor is run with --on-stop end, so a stopped leader is
+# said ("stopped" event) and its group stopped at once, and the status is
+# 74 with BENCH_BOUNDED_HOW "stopped". Two settings, each empty for none, read at a poll
 # of the supervisor every second (bench_nap 1) while it runs:
 # BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets TERM
 # once (the group's stop, with its grace), the line
@@ -412,12 +416,14 @@ bench_bounded_run() {
 		BENCH_BOUNDED_TEE=$!
 	fi
 	# --timeout 0 is no deadline to the supervisor; a wall time of 0 is one
+	_bb_p=wait
+	[ "${BENCH_BOUNDED_ONSTOP:-}" != end ] || _bb_p=end
 	if [ -n "$_bb_s" ]; then
 		_bb_w=$_bb_s
 		[ "$_bb_w" -ne 0 ] || _bb_w=0.001
-		set -- --timeout "$_bb_w" --grace "$_bb_g" --events 9 -- "$@"
+		set -- --timeout "$_bb_w" --grace "$_bb_g" --on-stop "$_bb_p" --events 9 -- "$@"
 	else
-		set -- --grace "$_bb_g" --events 9 -- "$@"
+		set -- --grace "$_bb_g" --on-stop "$_bb_p" --events 9 -- "$@"
 	fi
 	if [ -z "$_bb_o" ] && [ "$_bb_i" = - ] && { :; } 2> /dev/null 3<&0; then
 		# this shell's standard input, through fd 3 (an asynchronous list
@@ -474,6 +480,10 @@ bench_bounded_run() {
 		_bb_w=$_bb_st
 	elif bench_bounded_lost "$_bb_st"; then
 		_bb_w=126 _bb_l=$_bb_st
+	elif bench_bounded_said stopped && bench_bounded_said reaped; then
+		# the leader stopped (--on-stop end, FIX239): its group is stopped
+		# and reaped, and the status is the supervisor's 128+n
+		_bb_w=stopped
 	fi
 	case $_bb_n:$_bb_w in
 	*:126)
@@ -508,6 +518,12 @@ bench_bounded_run() {
 		return 124
 		;;
 	*:125) _bb_st=127 ;;
+	*:stopped)
+		bench_bounded_end
+		BENCH_BOUNDED_HOW=stopped
+		bench_note "the command stopped (a stop signal, or it used the terminal, which lock run gives it only in the background); stopped its group"
+		return 74
+		;;
 	esac
 	# a stop that began after the command's own exit stopped what it left
 	if [ -f "$BENCH_BOUNDED_EV" ] && awk '$1 == "exited" { e = 1 } $1 == "term-sent" && e { f = 1 } END { exit !f }' "$BENCH_BOUNDED_EV"; then

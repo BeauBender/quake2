@@ -73,9 +73,13 @@
 # reap. Its standard input is the caller's, or /dev/null when that is a
 # terminal. The group is in the background: a command that uses the
 # terminal (sets it with stty, or writes to it under stty tostop) is
-# stopped by the terminal, and stays stopped, holding the lock, until a
-# signal stops the lock shell (74 is gone: the supervisor does not tell a
-# stopped command apart). A terminal's Ctrl-C reaches the lock shell, not
+# stopped by the terminal. The supervisor runs with --on-stop end
+# (BENCH_BOUNDED_ONSTOP, FIX239): it watches SIGCHLD and asks the leader
+# with waitid(WSTOPPED), so it sees such a stop, or any stop signal to the
+# leader: it says so ("stopped"), stops the group as on a signal (TERM and
+# CONT, KILL after the lock's grace), and lock run exits 74 with the lock
+# freed, as before TASK221 slice 3. Only the leader's stop is seen, as the
+# shell watch saw it. A terminal's Ctrl-C reaches the lock shell, not
 # the command. The holder file's child= is the supervisor's pid. The
 # supervisor shares the lock shell's process group, so neither pid stands
 # for the command's group: the supervisor's events file is kept in the lock
@@ -808,7 +812,8 @@ bench_lock_alive() {
 }
 
 # bench_lock_run [--quiet] <label> -- <command...>: runs the command under
-# the lock and exits with its status (75 when the wait ran out; 125 when its
+# the lock and exits with its status (75 when the wait ran out; 74 when the
+# command stopped, FIX239; 125 when its
 # supervisor could not empty its group, with the lock kept while the group
 # has a member; 127 when it cannot be run). With --quiet the quiet marker
 # is written once the lock is held, before the command starts.
@@ -854,8 +859,11 @@ bench_lock_run() {
 	# the supervisor's events go to the lock directory, where its "spawned"
 	# line names the command's group to the waiters (bench_lock_group_live)
 	BENCH_BOUNDED_EVDIR=$BENCH_LOCK_DIR
+	# a stopped command is said, its group stopped, and the lock freed with
+	# 74 (FIX239): never a wait without end
+	BENCH_BOUNDED_ONSTOP=end
 	bench_bounded_run "" "$(bench_lock_grace)" "$_ru_in" - "$@" || _ru_st=$?
-	BENCH_BOUNDED_STARTED= BENCH_BOUNDED_EVDIR=
+	BENCH_BOUNDED_STARTED= BENCH_BOUNDED_EVDIR= BENCH_BOUNDED_ONSTOP=
 	exit "$_ru_st"
 }
 

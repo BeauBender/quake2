@@ -28,7 +28,9 @@
 # usage, case, commit or setting error; 3 the adapter refused or failed;
 # 75 the lock wait ran out; 125 the supervisor of a command run under the
 # lock could not empty its group (the lock is kept while it has a member);
-# a command run under the lock otherwise exits with its own status.
+# 74 a command run under the lock stopped (its group is stopped and the
+# lock freed, FIX239); a command run under the lock otherwise exits with
+# its own status.
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
 # store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_POLL (seconds,
