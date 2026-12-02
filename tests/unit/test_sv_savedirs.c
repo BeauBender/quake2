@@ -295,3 +295,67 @@ TEST(sv_serverrecord_dir_blocked_not_fatal)
 	T_EQ_INT(sd_kind("demos"), 'f');
 	sd_unblock("demos");
 }
+
+static void
+save0_child(void *arg)
+{
+	char cmd[] = "gamemap t269_gamemap.pcx";
+
+	sd_server();
+	dedicated->value = 0;  /* the autosave runs in a client only */
+	Cmd_ExecuteString(cmd);
+}
+
+/* An older autosave in save/save0 and a file at save/current: gamemap
+   changes the level but leaves save0 as it was. On the previous head the
+   autosave ran anyway, and SV_CopySaveGame wiped save0 before it found
+   no source to copy (B1). Two guards close it, each caught here:
+   - the autosave skipped when save/current is not made (the `saves`
+     test in SV_GameMap_f): mutant `if (!dedicated->value)` again; the
+     copy then runs and prints its refusal, which this test refuses;
+   - SV_CopySaveGame checks its source before the wipe: with both
+     mutants (the `saves` test and the source check removed), save0 is
+     wiped and its server.ssv is gone. */
+TEST(sv_gamemap_blocked_keeps_save0)
+{
+	char out[8192];
+
+	sd_write("save/save0/server.ssv", "older autosave\n");
+	sd_block("save/current");
+	sd_run(save0_child, NULL, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/save0/server.ssv"), (int)'f');
+	T_CHECK(strstr(out, "savegame: couldn't open") == NULL);
+	sd_unblock("save/current");
+}
+
+static void
+saveslot_child(void *arg)
+{
+	static gclient_t gc;
+	char cmd[] = "save t269q";
+
+	sd_server();
+	memset(&gc, 0, sizeof(gc));
+	gc.ps.stats[STAT_HEALTH] = 100;
+	CL_EDICT(&svs.clients[0])->client = &gc;
+	Cmd_ExecuteString(cmd);
+}
+
+/* An existing slot save/t269q and a file at save/current: nothing could
+   be written into save/current, so `save t269q` says the game was not
+   saved and leaves the slot as it was. On the previous head the slot was
+   wiped, nothing was copied and "Done." was printed (I1). Mutant: the
+   source check in SV_CopySaveGame moved after SV_WipeSavegame(dst) (the
+   slot's server.ssv is gone). */
+TEST(sv_save_blocked_current_keeps_slot)
+{
+	char out[8192];
+
+	sd_write("save/t269q/server.ssv", "older save\n");
+	sd_block("save/current");
+	sd_run(saveslot_child, NULL, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/t269q/server.ssv"), (int)'f');
+	T_CHECK(strstr(out, "The game was not saved.") != NULL);
+	T_CHECK(strstr(out, "Done.") == NULL);
+	sd_unblock("save/current");
+}

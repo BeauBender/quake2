@@ -287,7 +287,8 @@ SV_GameMap_f(void)
 	Q_strlcpy(svs.mapcmd, map, sizeof(svs.mapcmd));
 
 	/* copy off the level to the autosave slot */
-	if (!dedicated->value)
+	/* no autosave when save/current could not be made (FIX269) */
+	if (!dedicated->value && saves)
 	{
 		SV_WriteServerFile(true);
 

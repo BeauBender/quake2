@@ -113,8 +113,9 @@ CopyFile(char *src, char *dst)
 
 /*
  * Copies the savegame in save/<src>/ to save/<dst>/. False, with a
- * message, when save/<dst>/ cannot be made (a file in its place, say):
- * nothing is copied then, and the engine goes on (FIX269). The slot may
+ * message, when save/<src>/server.ssv cannot be opened or save/<dst>/
+ * cannot be made (a file in its place, say): nothing is copied or
+ * wiped then, and the engine goes on (FIX269). The slot may
  * have a '.' in its name: a directory under save/ stands in for no file
  * the engine opens by name, and `save my.game` has always worked.
  */
@@ -124,10 +125,9 @@ SV_CopySaveGame(char *src, char *dst)
 	char name[MAX_OSPATH], name2[MAX_OSPATH];
 	size_t l, len;
 	char *found;
+	FILE *f;
 
 	Com_DPrintf("SV_CopySaveGame(%s, %s)\n", src, dst);
-
-	SV_WipeSavegame(dst);
 
 	/* copy the savegame over */
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
@@ -135,12 +135,28 @@ SV_CopySaveGame(char *src, char *dst)
 	len = strlen(name2);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s/server.ssv", FS_Gamedir(), dst);
 
+	/* the source and the destination are checked before the destination
+	   is wiped: a copy that cannot happen leaves the slot as it was
+	   (FIX269) */
+	f = Q_fopen(name, "rb");
+
+	if (!f)
+	{
+		Com_Printf("savegame: couldn't open %s; save/%s is left as it is.\n",
+				name, dst);
+		return false;
+	}
+
+	fclose(f);
+
 	/* the base is save/<dst> itself, so its name is not held to the
 	   no-dot rule; the ".." rule still holds */
 	if (!FS_CreateCommandPath("savegame", name2, len))
 	{
 		return false;
 	}
+
+	SV_WipeSavegame(dst);
 
 	CopyFile(name, name2);
 
@@ -544,7 +560,9 @@ SV_Savegame_f(void)
 	/* save server state */
 	SV_WriteServerFile(false);
 
-	/* copy it off */
+	/* copy it off; when the files above could not be written into
+	   save/current, the copy finds no server.ssv there and leaves the
+	   slot as it was (FIX269) */
 	if (!SV_CopySaveGame("current", dir))
 	{
 		Com_Printf("The game was not saved.\n");
