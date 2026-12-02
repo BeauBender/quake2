@@ -101,6 +101,8 @@ mutants check-metalfx-report.sh scripts/pins.sh
 mutants check-metalfx-report.sh scripts/pins/*
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*
+# it runs the supervisor from scripts/lib/ (BENCH_SV_LIB) and mutates a copy
+harness check-bench.sh scripts/lib/*
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
 # scripts/lib/supervise.sh (a "full" path), each in a copy of all of
 # scripts/bench/, whose adapters and cases they run (t_drift runs
@@ -146,6 +148,8 @@ harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
 harness check-bench-entry.sh scripts/gate-checks.sh
 harness check-bench-entry.sh scripts/bench/*
+# it builds and runs scripts/lib/supervise.sh and supervise.c
+harness check-bench-entry.sh scripts/lib/*
 # the real checks, run with their skips forced in a tree of links to every
 # top-level entry: what those checks read before and after a skip (the
 # Makefile and src/ for check-metal-shim, the workflow and scripts/test.sh

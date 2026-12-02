@@ -584,6 +584,10 @@ mut_cases() {
 	expect other-check "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" tests/lib/proc.sh
 	member tests-lib "$(sel "$s" "$m" harness "$l")" in check-gate-parallel.sh check-bounded-run.sh || cf=1
+	# FIX238: a file under scripts/lib/ that is no "full" path selects every
+	# harness check that runs code from there
+	paths "$l" scripts/lib/zz-fix238.sh
+	member scripts-lib "$(sel "$s" "$m" harness "$l")" in $REQ_HARNESS || cf=1
 	# a path only a "mutants" line names runs that check, with its mutants
 	cp "$m" "$tmp/m.mut"
 	echo 'mutants check-bench.sh zz-only/*' >> "$tmp/m.mut"
@@ -1201,6 +1205,11 @@ refused hasmut-ignored sel "case mut-metal:"
 for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
 	mut "$MAP" "full $p" ''
 	refused "full-dropped:$p" selmap "case full"
+done
+# FIX238: each harness check that runs code under scripts/lib/ keeps its glob
+for c in check-bench.sh check-bench-entry.sh check-gate-parallel.sh; do
+	mut "$MAP" "harness $c scripts/lib/*" ''
+	refused "lib-glob-dropped:$c" selmap "case scripts-lib:"
 done
 mut "$MAP" 'harness check-gate-parallel.sh tests/lib/*' 'harness check-gate-parallel.sh tests/check-*.sh'
 refused gate-parallel-wide selmap "case other-check:"
