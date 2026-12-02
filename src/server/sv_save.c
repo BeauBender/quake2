@@ -438,6 +438,7 @@ SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 {
 	char string[128];
 	char comment[32];
+	const char *reason;
 	int pos = 0;
 
 	/* the comment field, then the mapcmd; neither may be missing */
@@ -447,6 +448,15 @@ SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 				"map") != 1))
 	{
 		Com_Printf("SV_ReadServerFile: refused server.ssv: it is not a whole savegame header.\n");
+		return false;
+	}
+
+	/* SV_Map refuses these too, but only after the cvars are set and
+	   SV_InitGame has run; a save with them is refused before either
+	   (FIX273) */
+	if (strpbrk(mapcmd, "\"\n"))
+	{
+		Com_Printf("SV_ReadServerFile: refused server.ssv: its map has a quote or a line break.\n");
 		return false;
 	}
 
@@ -468,6 +478,20 @@ SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 			(SV_ReadServerField(data, len, &pos, string, sizeof(string),
 				"cvar value") != 1))
 		{
+			return false;
+		}
+
+		/* only what the writer writes, a CVAR_LATCH cvar: none that
+		   holds console text or exists unlatched. Asked in the checking
+		   pass alone, before anything is set: the applying pass creates
+		   a cvar for a new name, unlatched, so a second record of that
+		   name would be refused half way (FIX273). */
+		reason = apply ? NULL : Cvar_SavegameRefusal(cvarname);
+
+		if (reason)
+		{
+			Com_Printf("SV_ReadServerFile: refused server.ssv: its cvar %s %s.\n",
+					cvarname, reason);
 			return false;
 		}
 

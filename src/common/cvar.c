@@ -409,6 +409,12 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
  * source alone.
  */
 static qboolean
+Cvar_HoldsConsoleText(const char *var_name)
+{
+	return !strcmp(var_name, "nextserver") || !strcmp(var_name, "nextdemo");
+}
+
+static qboolean
 Cvar_RefusedFromServer(const char *var_name)
 {
 	if (!Cbuf_ExecutingServerText())
@@ -416,13 +422,44 @@ Cvar_RefusedFromServer(const char *var_name)
 		return false;
 	}
 
-	if (strcmp(var_name, "nextserver") && strcmp(var_name, "nextdemo"))
+	if (!Cvar_HoldsConsoleText(var_name))
 	{
 		return false;
 	}
 
 	Com_Printf("%s may not be set by the server.\n", var_name);
 	return true;
+}
+
+/*
+ * A record of a savegame's server.ssv names a cvar that
+ * SV_ReadServerFile force-sets. SV_WriteServerFile writes only the
+ * CVAR_LATCH cvars, so a record is refused, with the reason returned,
+ * when it names nextserver or nextdemo (console text, as above), or a
+ * cvar that exists without CVAR_LATCH (rcon_password, the download
+ * cvars, ...). The name is resolved as Cvar_ForceSet resolves it. A
+ * name no cvar has yet is not refused: a game's own latched cvars do
+ * not exist before its module is loaded (FIX273). NULL when allowed.
+ */
+const char *
+Cvar_SavegameRefusal(const char *var_name)
+{
+	const char *name = Cvar_CheckReplacement(var_name, false);
+	const cvar_t *var;
+
+	if (Cvar_HoldsConsoleText(var_name) || Cvar_HoldsConsoleText(name))
+	{
+		return "holds console text";
+	}
+
+	var = Cvar_FindVar(name);
+
+	if (var && !(var->flags & CVAR_LATCH))
+	{
+		return "is not a latched cvar";
+	}
+
+	return NULL;
 }
 
 /*

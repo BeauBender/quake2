@@ -858,6 +858,15 @@ t273_write_ssv(const char *slot, const char *mapcmd, size_t len,
 
 void t_gamelib_serve(const char *path, game_export_t *ge);
 
+/* how many times the loaded game's Init ran: SV_InitGame calls it */
+static int t273_inits;
+
+static void
+t273_init(void)
+{
+	t273_inits++;
+}
+
 /* `load <slot>` on a running game, then the end of a cinematic, if one
    came up, and the queued text run. The load's SV_InitGame loads the
    game of sd_server, through test_gamelib.c's dlopen and GetGameAPI,
@@ -877,7 +886,9 @@ t273_load_child(void *arg)
 	ge->num_edicts = MAX_CLIENTS + 1;
 	ge->max_edicts = MAX_CLIENTS + 1;
 	ge->apiversion = GAME_API_VERSION;
-	ge->Init = sd_void;
+	ge->Init = t273_init;
+	/* rcon_password as a running server has it (FIX273's I1 test) */
+	Cvar_Get("rcon_password", "", 0);
 	sd_path(lib, sizeof(lib), T273_LIB);
 	t_gamelib_serve(lib, ge);
 	t272_exec(va("load %s", (const char *)arg));
@@ -898,6 +909,8 @@ t273_load_child(void *arg)
 
 	printf("t273 mark \"%s\"\n", Cvar_VariableString("t273mark"));
 	printf("t273 keep \"%s\"\n", Cvar_VariableString("t273keep"));
+	printf("t273 rcon \"%s\"\n", Cvar_VariableString("rcon_password"));
+	printf("t273 init %d\n", t273_inits);
 }
 
 /* Runs t273_load_child on slot with the placeholder library in place,
@@ -945,8 +958,10 @@ TEST(sv_load_unterminated_cvar_refused_sets_nothing)
 
 /* A mapcmd `<cinematic>+<pic>";set t273mark 1;"`: the load is refused,
    and no command is queued. Red on the base: the cinematic comes up,
-   and at its end `set t273mark 1` runs. Mutant: the quote dropped from
-   the refusal in SV_Map. */
+   and at its end `set t273mark 1` runs. The reader refuses it now
+   (sv_load_quote_in_mapcmd_sets_nothing); SV_Map's own refusal is
+   pinned by sv_map_quote_or_line_break_refused. Mutant: both the
+   reader's mapcmd check and the quote in SV_Map's refusal dropped. */
 TEST(sv_load_quote_in_chain_queues_nothing)
 {
 	char out[8192], slot[] = "t273q";
@@ -954,7 +969,7 @@ TEST(sv_load_quote_in_chain_queues_nothing)
 
 	t273_write_ssv(slot, cmd, strlen(cmd), NULL);
 	t273_run(slot, out, sizeof(out));
-	T_CHECK(strstr(out, "refused a level name with a quote or a line break") != NULL);
+	T_CHECK(strstr(out, "its map has a quote or a line break") != NULL);
 	T_CHECK(strstr(out, "t273 queued") == NULL);
 	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
 }
@@ -963,8 +978,9 @@ TEST(sv_load_quote_in_chain_queues_nothing)
    `<cinematic>+<pic>\nset t273mark 1\n`. Cbuf_Execute ends a line at a
    line break inside quotes too, so the queued text is three lines; the
    first and last have an unmatched quote and are discarded, the middle
-   one is clean. Red on the base (the middle line runs). Mutant: the
-   line break dropped from the refusal in SV_Map. */
+   one is clean. Red on the base (the middle line runs). Mutant: both
+   the reader's mapcmd check and the line break in SV_Map's refusal
+   dropped. */
 TEST(sv_load_line_break_in_chain_queues_nothing)
 {
 	char out[8192], slot[] = "t273n";
@@ -972,9 +988,123 @@ TEST(sv_load_line_break_in_chain_queues_nothing)
 
 	t273_write_ssv(slot, cmd, strlen(cmd), NULL);
 	t273_run(slot, out, sizeof(out));
-	T_CHECK(strstr(out, "refused a level name with a quote or a line break") != NULL);
+	T_CHECK(strstr(out, "its map has a quote or a line break") != NULL);
 	T_CHECK(strstr(out, "t273 queued") == NULL);
 	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
+}
+
+/* SV_Map's own refusal of a quote and of a line break in a level name,
+   on the route a savegame no longer reaches it by: a direct call, as
+   gamemap and demomap make it. Red on the base (the cinematic comes up
+   and nextserver holds the queued text). Mutants: the quote dropped
+   from it ("\"\n" to "\n"), and the line break dropped from it ("\"\n"
+   to "\""). */
+static void
+t273_map_child(void *arg)
+{
+	static char level[MAX_SAVE_TOKEN_CHARS];
+
+	t272_server();
+	Q_strlcpy(level, (const char *)arg, sizeof(level));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		SV_Map(false, level, false, false);
+	}
+
+	t_rearm_abortframe();
+	printf("t273 state %d\n", (int)Com_ServerState());
+	printf("t273 next \"%s\"\n", Cvar_VariableString("nextserver"));
+}
+
+TEST(sv_map_quote_or_line_break_refused)
+{
+	char out[8192];
+	const char *bad[] = {
+		"t273a.cin+t273b.pcx\";set t273mark 1;\"",
+		"t273a.cin+t273b.pcx\nset t273mark 1\n",
+	};
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		sd_run(t273_map_child, (void *)bad[i], out, sizeof(out));
+		T_CHECK(strstr(out, "refused a level name with a quote or a line break") != NULL);
+		T_CHECK(strstr(out, "t273 next \"\"") != NULL);
+	}
+}
+
+/* A mapcmd with a quote and a record before it: refused by the reader's
+   checking pass, so the record is not set and SV_InitGame does not run
+   (the game's Init is not called). With SV_Map's refusal alone the
+   record is set and SV_InitGame runs before SV_Map refuses the name.
+   Mutant: the mapcmd check dropped from SV_ScanServerFile. */
+TEST(sv_load_quote_in_mapcmd_sets_nothing)
+{
+	char out[8192], slot[] = "t273qk";
+	const char *cmd = "t273a.cin+t273b.pcx\";set t273mark 1;\"";
+	const char *recs[] = {"t273keep", "7", NULL};
+
+	t273_write_ssv(slot, cmd, strlen(cmd), recs);
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "its map has a quote or a line break") != NULL);
+	T_CHECK(strstr(out, va("t273 state %d", (int)ss_game)) != NULL);
+	T_CHECK(strstr(out, "t273 keep \"\"") != NULL);
+	T_CHECK(strstr(out, "t273 init 0") != NULL);
+}
+
+/* FIX273 security review I1: a record `nextdemo` = `set t273mark 1` and
+   the mapcmd t273a.cin. Before, SV_Map copied nextdemo into nextserver,
+   and the end of the cinematic ran `set t273mark 1` as the player's
+   text (the review's proof test, here inverted). Now the record is
+   refused, nothing is set and the cinematic never comes up. Mutant:
+   nextserver and nextdemo dropped from Cvar_SavegameRefusal. */
+TEST(sv_rev_nextdemo_record_refused)
+{
+	char out[8192], slot[] = "t273rev";
+	const char *recs[] = {"nextdemo", "set t273mark 1", NULL};
+
+	t273_write_ssv(slot, "t273a.cin", strlen("t273a.cin"), recs);
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "its cvar nextdemo holds console text") != NULL);
+	T_CHECK(strstr(out, "t273 queued") == NULL);
+	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
+	T_CHECK(strstr(out, "t273 init 0") != NULL);
+}
+
+/* A record naming a cvar that exists without CVAR_LATCH
+   (rcon_password), after a valid one: the whole load is refused, and
+   neither is set. Red before (rcon_password is force-set to the save's
+   value). Mutant: the CVAR_LATCH check dropped from
+   Cvar_SavegameRefusal. */
+TEST(sv_load_unlatched_cvar_record_refused)
+{
+	char out[8192], slot[] = "t273rc";
+	const char *recs[] = {"t273keep", "7", "rcon_password", "t273pw", NULL};
+
+	t273_write_ssv(slot, "t273ok.pcx", strlen("t273ok.pcx"), recs);
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "its cvar rcon_password is not a latched cvar") != NULL);
+	T_CHECK(strstr(out, va("t273 state %d", (int)ss_game)) != NULL);
+	T_CHECK(strstr(out, "t273 rcon \"\"") != NULL);
+	T_CHECK(strstr(out, "t273 keep \"\"") != NULL);
+}
+
+/* A record naming no cvar that exists yet (as a game module's latched
+   cvar before the module is loaded) still loads and is set, as before,
+   twice over: the second record of the name is not refused once the
+   first created it unlatched. Mutants: Cvar_SavegameRefusal refusing
+   an unknown name; the refusal asked in the applying pass too. */
+TEST(sv_load_unknown_cvar_record_kept)
+{
+	char out[8192], slot[] = "t273uk";
+	const char *recs[] = {"t273keep", "6", "t273keep", "7", NULL};
+
+	t273_write_ssv(slot, "t273ok.pcx", strlen("t273ok.pcx"), recs);
+	t273_run(slot, out, sizeof(out));
+	T_CHECK(strstr(out, "refused") == NULL);
+	T_CHECK(strstr(out, "t273 keep \"7\"") != NULL);
+	T_CHECK(strstr(out, "t273 init 1") != NULL);
 }
 
 /* A valid save, a cinematic with a "*" prefix, a "+" chain and a record:
