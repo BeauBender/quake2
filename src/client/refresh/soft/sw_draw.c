@@ -206,9 +206,12 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 		return;
 	}
 
+	/* the bounds are compared without adding: x + w and y + h wrap
+	   for a size near INT_MAX (FIX284). w and h are positive here, so
+	   vid_buffer_height - h cannot wrap, and x is not negative */
 	if ((x < 0) ||
-		(x + w > vid_buffer_width) ||
-		(y + h > vid_buffer_height))
+		(w > vid_buffer_width - x) ||
+		(y > vid_buffer_height - h))
 	{
 		Com_Printf("%s: bad coordinates %dx%d[%dx%d]",
 			__func__, x, y, w, h);
@@ -483,9 +486,11 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 		return;
 	}
 
+	/* compared without adding, as in
+	   RE_Draw_StretchPicImplementation() (FIX284) */
 	if ((x < 0) ||
-		(x + w > vid_buffer_width) ||
-		(y + h > vid_buffer_height))
+		(w > vid_buffer_width - x) ||
+		(y > vid_buffer_height - h))
 	{
 		Com_Printf("%s: bad coordinates %dx%d[%dx%d]",
 			__func__, x, y, w, h);
@@ -513,6 +518,14 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 	pic_width = w;
 	pic_height = h;
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
+
+	/* a picture with no pixels draws nothing, as in
+	   RE_Draw_StretchPicImplementation(): its height is divided by
+	   below (FIX284) */
+	if (pic_width <= 0 || pic_height <= 0)
+	{
+		return;
+	}
 
 	for (v = 0; v < height; v++, dest += vid_buffer_width)
 	{

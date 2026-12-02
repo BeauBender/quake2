@@ -397,10 +397,10 @@ TEST(sw_draw_stretchpic_refuses_a_width_or_height_that_wraps)
 	T_CHECK(t_frame_untouched());
 	T_EQ_INT(t_damaged, 0);
 
-	/* the extreme y: nothing to wrap, still refused */
+	/* the extreme y is accepted as before (a negative y is clipped),
+	   draws no row and writes nothing */
 	t_huge(4, INT_MIN, 8, 8);
 	T_CHECK(t_frame_untouched());
-	T_EQ_INT(t_damaged, 0);
 
 	/* the edges: exactly fitting is drawn, one more is not */
 	t_huge(0, 0, T_BUF_W, T_BUF_H);
