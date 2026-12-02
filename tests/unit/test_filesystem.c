@@ -1371,9 +1371,9 @@ TEST(fs_command_path_plain_names_made)
 	T_EQ_INT(command_make("cmdnew.d/w", "link/a/file.txt"), true);
 	T_EQ_INT(checked_kind("cmdlink_out", "a"), 'd');
 
-	/* a ".." in the base: nothing made, the open decides */
-	T_EQ_INT(command_make("cmdnew.d/../cmdnew.d/w", "up/file.txt"), true);
-	T_CONSOLE_HAS("refusing to create relative path");
+	/* a ".." in the base: refused, nothing made */
+	T_EQ_INT(command_make("cmdnew.d/../cmdnew.d/w", "up/file.txt"), false);
+	T_CONSOLE_HAS("refusing the path");
 	T_EQ_INT(checked_kind("cmdnew.d/w", "up"), '-');
 }
 
@@ -1407,6 +1407,22 @@ TEST(fs_command_path_failure_reported)
 	T_EQ_INT(FS_CreateCommandPath("t_cmd", "", 0), false);
 	T_EQ_INT(FS_CreateCommandPath("t_cmd", "abc", 3), false);
 	T_EQ_INT(FS_CreateCommandPath("t_cmd", "abc", 1), false);
+}
+
+/* a ".." anywhere in the path is refused with a message and makes
+   nothing; FS_CreateCommandPath used to return true and hand it on */
+TEST(fs_command_path_dotdot_refused)
+{
+	t_write_file("cmddd/.keep", "", 0);
+
+	T_EQ_INT(command_make("cmddd", "a/../b/file.txt"), false);
+	T_CONSOLE_HAS("t_cmd: refusing the path");
+	T_EQ_INT(checked_kind("cmddd", "a"), '-');
+	T_EQ_INT(checked_kind("cmddd", "b"), '-');
+
+	T_EQ_INT(command_make("cmddd", "../file.txt"), false);
+	T_EQ_INT(command_make("cmddd", "x/y/.."), false);
+	T_EQ_INT(checked_kind("cmddd", "x"), '-');
 }
 
 /* someone else makes it between the look and the mkdir */

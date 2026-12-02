@@ -267,8 +267,8 @@ FS_MayMakeDir(const char *dir)
  * command cmd writes, path being baselen bytes of the directory it
  * writes into, a '/' and a name that passed FS_SafeRelativeName. As
  * FS_CreatePath: a missing base is made too, a link to a directory is
- * one, and a path with a ".." makes nothing and is left to the open. But
- * never Com_Error: false, with a message, when a directory below the base
+ * one. But never Com_Error: false, with a message, when the path has a
+ * ".." (nothing is made), when a directory below the base
  * is not there and has a '.' in its name (nothing is made then), or when
  * one cannot be made.
  */
@@ -281,8 +281,8 @@ FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen)
 
 	if (strstr(path, "..") != NULL)
 	{
-		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
-		return true;
+		Com_Printf("%s: refusing the path '%s', it contains '..'.\n", cmd, path);
+		return false;
 	}
 
 	if ((Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir)) ||
