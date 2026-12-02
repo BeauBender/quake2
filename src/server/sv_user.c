@@ -423,7 +423,8 @@ SV_NextDownload_f(void)
 		size = 1;
 	}
 
-	percent = sv_client->downloadcount * 100 / size;
+	/* in 64 bits: count * 100 passes INT_MAX from about 21 MB on */
+	percent = (int)((long long)sv_client->downloadcount * 100 / size);
 	MSG_WriteByte(&sv_client->netchan.message, percent);
 	SZ_Write(&sv_client->netchan.message,
 			sv_client->download + sv_client->downloadcount - r, r);

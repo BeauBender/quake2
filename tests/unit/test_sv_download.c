@@ -268,3 +268,39 @@ TEST(sv_download_offset_outside_int_refused)
 
 	teardown();
 }
+
+/* The progress byte of a file too large for count * 100 in an int
+   (FIX28): the last chunk of a 22,000,000-byte file is 100 percent, a
+   chunk at the half 50. */
+#define BIG_NAME "models/t66/big.bin"
+#define BIG_SIZE 22000000
+
+TEST(sv_download_percent_of_large_file)
+{
+	byte *big;
+	sizebuf_t *m;
+
+	setup();
+
+	big = calloc(1, BIG_SIZE);
+	T_REQUIRE(big != NULL);
+	t_write_file("data/baseq2/" BIG_NAME, big, BIG_SIZE);
+	free(big);
+
+	m = &sv_client->netchan.message;
+
+	run("download " BIG_NAME " 21999000");
+	T_EQ_INT(m->cursize, 4 + 1000);
+	MSG_BeginReading(m);
+	T_EQ_INT(MSG_ReadByte(m), svc_download);
+	T_EQ_INT(MSG_ReadShort(m), 1000);
+	T_EQ_INT(MSG_ReadByte(m), 100);
+
+	run("download " BIG_NAME " 10998976");
+	MSG_BeginReading(m);
+	T_EQ_INT(MSG_ReadByte(m), svc_download);
+	T_EQ_INT(MSG_ReadShort(m), 1024);
+	T_EQ_INT(MSG_ReadByte(m), 50);
+
+	teardown();
+}
