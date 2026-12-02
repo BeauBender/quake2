@@ -104,7 +104,7 @@ before the loop's test (D12), that is the bug to look for.
 | `szone.c` `SZ_Write`/`SZ_Print` | `length`/`strlen` | `memcpy` len | engine-originated lengths only | ok |
 | `crc.c` `COM_BlockSequenceCRCByte` `memcpy(chkb,base,length)` | `length` from caller | copy into `chkb[64]` | `length > 60` clamped to 60 before copy; `sequence < 0` → `Sys_Error` | ok |
 | `cmdparser.c` `Cmd_TokenizeString` / `Cmd_Argv` | tokenized peer string | `cmd_argv[]`, count | `cmd_argc < MAX_STRING_TOKENS` on fill; `Cmd_Argv((unsigned)arg >= cmd_argc)` returns `""` | ok |
-| `shared.c` `COM_Parse` `com_token[len]` | token chars | index into `com_token[MAX_TOKEN_CHARS]` | `len < MAX_TOKEN_CHARS` guards each write; `len == MAX_TOKEN_CHARS` reset to 0 — see Hardening H1 (over-long token emptied, not truncated) | ok (hardening H1) |
+| `shared.c` `COM_Parse` `com_token[len]` | token chars | index into `com_token[MAX_TOKEN_CHARS]` | `len < MAX_TOKEN_CHARS - 1` guards each write, so the terminator at `com_token[len]` is in range; an over-long token is cut to `MAX_TOKEN_CHARS - 1` characters (it was emptied before FIX28, Hardening H1) | fixed (H1, FIX28) |
 | `shared.c` `Info_ValueForKey` | key/value scan | `Q_strlcpy` into `value[2][MAX_INFO_VALUE]` | `vlen` clamped to `MAX_INFO_VALUE`; `Q_strlcpy` truncates; in bounds. Returns the **first** pair with the key, which the engine-set `ip` key relies on → Defect D17, fixed by FIX30 (#131) | fixed (D17) |
 | `shared.c` `Info_SetValueForKey` / `Info_RemoveKey` | key/value | builds into `s` | `Info_ValidateKeyValue` bounds key/value < MAX_INFO_KEY/VALUE; `Q_strlcpy_ascii` with `MAX_INFO_STRING - slen` and overflow check; in bounds. `Info_RemoveKey` removes only the **first** matching pair, the new pair is appended at the end, and a pair that does not fit is dropped ("Info string length exceeded"), so setting a key does not make it unique or present → Defect D17, fixed by FIX30 (#131) | fixed (D17) |
 | `backends/unix/network.c` `NET_GetPacket` `recvfrom(..., maxsize, ...)` | datagram | `cursize = ret` | `ret == maxsize` → "Oversize packet" dropped; buffer is `MAX_MSGLEN` | ok |
@@ -137,7 +137,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_parse.c` `CL_ParseConfigString` → `CL_LoadClientinfo` (`CS_PLAYERSKINS + n`) | configstring (< 64 bytes, checked above) | `Q_strlcpy` into `cinfo[64]`, `name[64]`, `model_name`/`skin_name[64]`; file names by `Com_sprintf` with `sizeof` | `name[t - s]` is inside `name` because `s` is inside `cinfo` of the same size; the skin pointer `s + strlen(model_name) + 1` stays inside `cinfo`; names are only looked up (`R_RegisterModel`, `R_RegisterSkin`, `Draw_FindPic`), never written | ok |
 | `cl_lights.c` `CL_SetLightstyle` `map[k]` | `CS_LIGHTS + n` configstring | `cl_lightstyle[n].map[k]`, `k < strlen(s)` | `n < MAX_LIGHTSTYLES` by the caller's range test; `strlen(s) < MAX_QPATH` enforced by `CL_ParseConfigString`, and `map` is `float[MAX_QPATH]` | ok |
 | `cl_parse.c` `CL_ParseStartSoundPacket` `sound_num` | `MSG_ReadByte` | `cl.sound_precache[sound_num]` | `sound_num < 0` drop; `>= MAX_SOUNDS` print+return | ok |
-| `cl_parse.c` `CL_ParseStartSoundPacket` `ent` | `channel = MSG_ReadShort; ent = channel>>3` | passed to `S_StartSound` | `ent < 0` print+return; `S_StartSound`/`S_PickChannel` clamp — see Hardening H3 | ok (hardening H3) |
+| `cl_parse.c` `CL_ParseStartSoundPacket` `ent` | `channel = MSG_ReadShort; ent = channel>>3` | passed to `S_StartSound` | `ent < 0` or `ent >= MAX_EDICTS` print+return at the read (FIX28); `S_StartSound`/`S_PickChannel` clamp too — Hardening H3 | fixed (H3, FIX28) |
 | `cl_parse.c` svc_layout `MSG_ReadString` | string | `Q_strlcpy` into `cl.layout[1024]` | truncates | ok |
 | `cl_parse.c` svc_print `i` | `MSG_ReadByte` | only compared to `PRINT_CHAT` | `i < 0` → break | ok |
 | `cl_parse.c` svc_print text | `MSG_ReadString` | `Com_Printf("%s", ...)` | string bounded 2048, printed as an argument | ok |
@@ -150,7 +150,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_download.c` `CL_RequestNextDownload` `strcpy(model, p)`, `strcpy(skin, p)` | `cl.configstrings[CS_PLAYERSKINS + i]` (server) | copies into `char model[MAX_QPATH]`, `skin[MAX_QPATH]` | unbounded copies, in bounds only because `CL_ParseConfigString` refuses a string of `MAX_QPATH` or more characters for every row outside the statusbar range, and `p` and the `skin` source point inside that string | ok |
 | `cl_effects.c` `CL_AddMuzzleFlash` `i` | `MSG_ReadShort` | `CL_AllocEntity(i)` | `i < 1 || i > MAX_CL_ENTNUM` → `Com_Error` | ok |
 | `cl_effects.c` `CL_AddMuzzleFlash` `weapon` | `MSG_ReadByte` | `switch`, no array index | `-1` hits default | ok |
-| `cl_effects.c` `CL_AddMuzzleFlash2` `flash_number` | `MSG_ReadByte` | `monster_flash_offset[flash_number]` | `flash_number` is `unsigned`, so `-1` is rejected too; `flash_number > 210` → print+return, a literal below the table size (`flash.c`) — Hardening H4 | ok (hardening H4) |
+| `cl_effects.c` `CL_AddMuzzleFlash2` `flash_number` | `MSG_ReadByte` | `monster_flash_offset[flash_number]` | `flash_number` is `unsigned`, so `-1` is rejected too; `flash_number >= monster_flash_count - 1` → print+return, the bound from the table size (`flash.c`, FIX28; the last entry only ends the table, so 0..210 as before) — Hardening H4 | fixed (H4, FIX28) |
 | `cl_effects.c` `CL_AddMuzzleFlash2` `entnum` | `MSG_ReadShort` | `CL_AllocEntity`-backed entity lookup | `entnum < 1 \|\| entnum > MAX_CL_ENTNUM` → `Com_Error` | ok |
 | `cl_tempentities.c` `CL_ParseTEnt` `type` | `MSG_ReadByte` | `switch`; `default` `Com_Error` | ok | ok |
 | `cl_tempentities.c` splash `r` | `MSG_ReadByte` | `splash_color[r]` (7 entries) | `r > 6 || r < 0` → `color=0` else index | ok |
@@ -178,7 +178,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_screen.c` `SCR_ExecuteLayoutString` `"client"`/`"ctf"` `clientinfo[value]` | `strtol` of the layout | clientinfo index | `value < 0 \|\| value >= MAX_CLIENTS` rejected; `ctf` `sprintf` into `block[80]` with `%3d %3d %-12.12s`: two `int` fields of at most 11 characters each plus a 12-character name, under 80 | ok |
 | `cl_screen.c` `SCR_ExecuteLayoutString` `"num"` → `stats[strtol(token)]` | layout number | `stats[...]` index | index into `stats[MAX_STATS]` bounded since FIX13 (#137), was Defect D3 | ok (fixed by FIX13) |
 | `cl_screen.c` `DrawHUDStringScaled` `line[width++]` | `COM_Parse` token chars to `\n` | index into `line[1024]` | no bound on `width` in the function; its only live callers (`cstring`, `cstring2` layout tokens) pass a `COM_Parse` token, at most `MAX_TOKEN_CHARS - 1` = 1023 characters, so `line[1023]` is the furthest write; not reachable today; `width` capped since FIX13 (#137), was D4 | ok (fixed by FIX13) |
-| `cl_entities.c` `CL_AddPacketEntities` `cl.model_draw[s1->modelindex]` (and `modelindex2/3/4`) | modelindex bytes | model pointer | no explicit check; `CL_ParseDelta` reads each with `MSG_ReadByte`, so 0..255 against `model_draw[MAX_MODELS]` (256); `-1` only on a short read, which drops the connection before the frame is used (see D5); see Hardening H2 | ok (hardening H2) |
+| `cl_entities.c` `CL_AddPacketEntities` `cl.model_draw[s1->modelindex]` (and `modelindex2/3/4`) | modelindex bytes | model pointer | read through `CL_DrawModel` (`client.h`, FIX28), no model outside `0..MAX_MODELS - 1` (also `gunindex` in `CL_AddViewWeapon`, and `modelindex2` before it indexes the configstrings); `CL_ParseDelta` reads each with `MSG_ReadByte`, so 0..255 anyway; `-1` only on a short read, which drops the connection before the frame is used (see D5) — Hardening H2 | fixed (H2, FIX28) |
 | `cl_entities.c` `ci = &cl.clientinfo[s1->skinnum & 0xff]` | skinnum | clientinfo index | masked `& 0xff`, `MAX_CLIENTS == 256` | ok |
 | `cl_entities.c` custom weapon `ci->weaponmodel[s1->skinnum >> 8]` | skinnum (`int`, byte/short/long on the wire) | model pointer | was Defect D10, now: a negative `i` takes the default weapon model | ok (fixed by FIX25) |
 | `cl_entities.c` `ent.skinnum = s1->skinnum` → `gl1_mesh.c`/`gl3_mesh.c` `currentmodel->skins[skinnum]` | skinnum | image pointer | was Defect D10, now: a negative skin is replaced by 0 where `ent.skinnum` is set | ok (fixed by FIX25) |
@@ -188,7 +188,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_entities.c` `ent.oldframe = cent->prev.frame` | frame (signed short) | previous alias frame | not bounded in the client; read only by the alias-model code, which tests it on both sides in each renderer (`gl1_mesh.c` and `gl3_mesh.c` cull and draw functions, `sw_alias.c` `R_AliasSetupFrames`); no sprite or brush path reads it | ok |
 | `cl_entities.c` `cl.model_draw[ps->gunindex]` | `gunindex` (`MSG_ReadByte` in `CL_ParsePlayerstate`) | gun model | 0..255 by the byte type vs `MAX_MODELS` | ok (by the byte type) |
 | `cl_entities.c` `bfg_lightramp[s1->frame]` | frame (`U_FRAME8` byte or `U_FRAME16` signed short) | index into `static int[6]` | reached when `effects & EF_BFG` is set without `EF_ANIM_ALLFAST`; checked on both sides since FIX14 (the table is read only for a frame inside it; any other frame adds no light), was Defect D5 | ok (fixed by FIX14) |
-| `cl_prediction.c` `cl.model_clip[ent->modelindex]` | modelindex byte | clip model | reached when `ent->solid == 31`; 0..255 by the byte type against `model_clip[MAX_MODELS]`; see Hardening H2 | ok (hardening H2) |
+| `cl_prediction.c` `cl.model_clip[ent->modelindex]` | modelindex byte | clip model | reached when `ent->solid == 31`; read through `CL_ClipModel` (`client.h`, FIX28), no model outside `0..MAX_MODELS - 1`; 0..255 by the byte type anyway — Hardening H2 | fixed (H2, FIX28) |
 | `sound/sound.c` `S_BuildSoundList` `sounds[i]` | loop to `num_entities` | write into caller `sounds[MAX_EDICTS]` | bounded by the caller's array size since FIX11 (#136), was Defect D1 | ok (fixed by FIX11) |
 | `sound/sdl.c` `SDL_AddLoopSounds` `sounds[i]` / loop | `i < num_entities` | read/zero `sounds[MAX_EDICTS]` | bounded by `MAX_EDICTS` since FIX11 (#136), was Defect D1 | ok (fixed by FIX11) |
 | `sound/sound.c` `cl.sound_precache[sounds[i]]` | sound id from `ent->sound` (byte) | precache index | `ent->sound` is a byte, `MAX_SOUNDS == 256` | ok |
@@ -209,13 +209,14 @@ before the loop's test (D12), that is the bug to look for.
 | `sv_user.c` `SV_Configstrings_f`/`SV_Baselines_f` `start` | `Cmd_Argv`→`strtol` | loop start / `sv.baselines[i]` | `start < 0` clamped to 0; loops bound by `MAX_CONFIGSTRINGS`/`numbaselines` | ok |
 | `sv_user.c` `SV_ExecuteUserCommand` `Cmd_Argv(0)` | `clc_stringcmd` string, tokenized without macro expansion | `ucmds[]` dispatch, else `ge->ClientCommand` | table lookup by name | ok (by design) |
 | `sv_user.c` `SV_New_f` | no arguments | writes `svc_serverdata` for this client | `state != cs_connected` rejected | ok |
-| `sv_user.c` `SV_Begin_f` `Cmd_Argv(1)` | `strtol` | compared with `svs.spawncount`; then `cs_spawned`, `ge->ClientBegin` | spawncount must match; **no test of the client's current state**, so `begin` can be repeated while spawned (game-level effect, no memory issue) → Hardening H7 | ok (hardening H7) |
+| `sv_user.c` `SV_Begin_f` `Cmd_Argv(1)` | `strtol` | compared with `svs.spawncount`; then `cs_spawned`, `ge->ClientBegin` | the client must be `cs_connected` (FIX28; before, `begin` could be repeated while spawned and re-run `ge->ClientBegin`), then the spawncount must match — Hardening H7 | fixed (H7, FIX28) |
 | `sv_user.c` `SV_Nextserver_f` `Cmd_Argv(1)` | `strtol` | compared with `svs.spawncount`; `SV_Nextserver` | spawncount must match; `SV_Nextserver` refuses during a normal game | ok |
 | `sv_user.c` `SV_BeginDownload_f` `name` | `Cmd_Argv(1)` | `FS_LoadFile(name)`, path | denylist `..`, `\`, `:`, leading `.`/`/`, must contain `/` | ok (see By design: denylist, not the client allowlist) |
-| `sv_user.c` `SV_BeginDownload_f` `offset` | `Cmd_Argv(2)`→`strtol` | `downloadcount = offset`; then `SV_NextDownload_f` reads `download + downloadcount - r` | clamp only on the `>` side: `if (offset > downloadsize) downloadcount = downloadsize`; negative `offset` refused since FIX15 (#138), was Defect D6 | ok (fixed by FIX15) |
+| `sv_user.c` `SV_BeginDownload_f` `offset` | `Cmd_Argv(2)`→`strtol` | `downloadcount = offset`; then `SV_NextDownload_f` reads `download + downloadcount - r` | the parsed `long` outside `0..INT_MAX` is refused before it is narrowed to `int` (FIX28; before, 2^32 narrowed to 0 and was accepted); negative `offset` refused since FIX15 (#138), was Defect D6; `if (offset > downloadsize) downloadcount = downloadsize` | ok (fixed by FIX15, FIX28) |
+| `sv_user.c` `SV_NextDownload_f` `percent` | `downloadcount`, `downloadsize` | progress byte | `downloadcount * 100 / size` in `long long` (FIX28; the `int` product overflowed from about 21 MB on) | fixed (FIX28) |
 | `sv_conless.c` `SVC_DirectConnect` `version`/`qport`/`challenge` | `Cmd_Argv`→`strtol` | compared / stored | version and challenge checked; qport stored | ok |
 | `sv_conless.c` `SVC_DirectConnect` userinfo, `Info_SetValueForKey(userinfo, "ip", NET_AdrToString(net_from))` | `Cmd_Argv(4)` | `Q_strlcpy` into `userinfo[MAX_INFO_STRING]`; engine forces the `ip` key; passed to `ge->ClientConnect` | copy truncates, in bounds; **nothing makes the engine's `ip` pair the only one, or present** → Defect D17, fixed by FIX30 (#131) | fixed (D17) |
-| `sv_conless.c` `SVC_Info` `version` | `Cmd_Argv(1)`→`strtol` | compared; `Com_sprintf(string, 64, ...)` | **bug-adjacent**: wrong-version branch calls `Com_sprintf(string, sizeof(string), "%s: wrong version\n", hostname->string, sizeof(string))` — extra arg, benign; Hardening H6 | ok (hardening H6) |
+| `sv_conless.c` `SVC_Info` `version` | `Cmd_Argv(1)`→`strtol` | compared; `Com_sprintf(string, 64, ...)` | **bug-adjacent**: wrong-version branch calls `Com_sprintf(string, sizeof(string), "%s: wrong version\n", hostname->string, sizeof(string))` — extra arg, benign; dropped by FIX28 — Hardening H6 | fixed (H6, FIX28) |
 | `sv_conless.c` `SVC_RemoteCommand` `net_message.data + 4` | raw packet tail | `Com_Printf("%s", ...)` before the password check | **nothing NUL-terminates the receive buffer**; the print can run past `net_message_buffer` → Defect D13 | defect (D13) |
 | `sv_conless.c` `SVC_RemoteCommand` args | `Cmd_Argv(i)` | `Q_strlcat` into `remaining[1024]`; `Cmd_ExecuteString` | `Q_strlcat` bounded; gated on `Rcon_Validate` password | ok (rcon by design) |
 | `sv_conless.c` `SV_ConnectionlessPacket` `s` | `MSG_ReadStringLine` | `Cmd_TokenizeString` | string bounded 2048; tokenizer bounded | ok |
@@ -810,7 +811,9 @@ Fixed by FIX30 and FIX16: the server's IP filter.
 
 ## Hardening (low severity)
 
-Carried on FIX28 (#129) except D4, which is on FIX13 (#109).
+Carried on FIX28 (#129) except D4, which is on FIX13 (#109). FIX28 closed
+H1, H2, H3, H4, H6 and H7 (see [FIX28](../runbook/FIX28.md)); the items below
+describe the code before it.
 
 - H1 `COM_Parse`: when a token reaches `MAX_TOKEN_CHARS` (1024) characters
   it resets `len` to 0, silently emptying the over-long token rather than
@@ -860,6 +863,9 @@ Fixed: FIX11 (D1, #136), FIX13 (D3, D4, D8, #137), FIX14 (D5), FIX15 (D6, #138),
 Fixed: FIX25 (D9, D10, D11, D16).
 
 Fixed: FIX16 (D7), FIX30 (D17).
+
+Fixed: FIX28 (H1, H2, H3, H4, H6, H7; and the download percentage and resume
+offset range in `sv_user.c`).
 
 D9, D10, D11 and D16 share a card because they are one class (a server-supplied
 entity or effect field reaching an array index or loop count with a check on

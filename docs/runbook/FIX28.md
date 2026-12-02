@@ -1,0 +1,94 @@
+# FIX28: network parser hardening (tokenizer cap, explicit bounds, the begin state)
+
+The hardening items H1, H2, H3, H4, H6 and H7 of the audit record
+[`docs/audits/network-parsers.md`](../audits/network-parsers.md), and the
+card's two additional download items. None was reachable as an out-of-bounds
+access; each was a bound implied by a type or another function. Each item is
+its own commit. No network protocol, savegame or module API change.
+
+## Per item
+
+Every item was traced on main at `4833118b` before the change; all eight were
+still open.
+
+| Item | Where (on main) | Was | Change | Test | Before the change |
+|---|---|---|---|---|---|
+| H1 | `src/common/shared/shared.c` `COM_Parse` | a token of `MAX_TOKEN_CHARS` (1024) characters or more came back empty (`len = 0` at `done:`) | the write guards are `len < MAX_TOKEN_CHARS - 1`; the reset is gone: the token is cut to 1023 characters, the cursor still moves past all of it | `com_parse_long_token_truncated` (`tests/unit/test_shared.c`) | `strlen(tok) == MAX_TOKEN_CHARS - 1: got 0, want 1023` (plain, exactly 1024, quoted, unterminated quote) |
+| H2 | `cl_entities.c` `CL_AddPacketEntities` (`modelindex`..`modelindex4`), `CL_AddViewWeapon` (`gunindex`); `cl_prediction.c` (two `model_clip` reads) | in range of `cl.model_draw[MAX_MODELS]` / `cl.model_clip[MAX_MODELS]` only because `CL_ParseDelta` and `CL_ParsePlayerstate` read them with `MSG_ReadByte` | `CL_DrawModel` / `CL_ClipModel` (`client.h`) return no model outside `0..MAX_MODELS - 1`; the defender-shell test bounds `modelindex2` before indexing `cl.configstrings` | `cl_model_index_inside_table_drawn`, `cl_model_index_past_table_not_drawn` (`tests/unit/test_cl_entities.c`) | `watched_models_drawn(MAX_MODELS, slot) == 0: got 1, want 0`, once per slot: index 256 read `cl.model_clip[0]` |
+| H3 | `cl_parse.c` `CL_ParseStartSoundPacket` | `ent = channel >> 3` of a signed short (up to 4095), only `ent < 0` refused; `S_StartSound` and `S_PickChannel` bounded it later | `(ent < 0) \|\| (ent >= MAX_EDICTS)` refused with the existing "incorrect channel" message | `cl_sound_entity_number_bounded` (`tests/unit/test_cl_parse.c`) | `strstr(start_sound_on(MAX_EDICTS), "incorrect channel") != NULL` and the same for 4095 |
+| H4 | `cl_effects.c` `CL_AddMuzzleFlash2` | `flash_number > 210`, a literal | `flash.c` exports `monster_flash_count` (`sizeof` of the table); the client refuses `flash_number >= monster_flash_count - 1`. The table has 212 entries, the last only ends it, so 0..210 are accepted as before | none: `cl_effects.c` and `flash.c` are not linked into the runner | trace: the bound equals the old literal for the current table |
+| H6 | `sv_conless.c` `SVC_Info` | the wrong-version `Com_sprintf` passed `sizeof(string)` after `hostname->string`, for a format with one conversion | the extra argument dropped | none: no observable difference (the reply text is the same) | trace |
+| H7 | `sv_user.c` `SV_Begin_f` | only the spawn count checked; a spawned client could send `begin` again and run `ge->ClientBegin` a second time | refuses a client not in `cs_connected` ("Begin not valid -- already spawned"), before the spawn-count test, as `SV_New_f`, `SV_Configstrings_f` and `SV_Baselines_f` do | `tests/unit/test_sv_begin.c`: `sv_begin_once_from_connected`, `sv_begin_while_spawned_refused`, `sv_begin_while_not_connected_refused`, `sv_begin_again_after_map_change` | `begins == 1: got 2, want 1` (spawned) and `begins == 0: got 1, want 0` (zombie slot) |
+| Download percentage | `sv_user.c` `SV_NextDownload_f` | `downloadcount * 100` in `int`: undefined from about 21,474,837 bytes on | the product is a `long long` | `sv_download_percent_of_large_file` (`tests/unit/test_sv_download.c`, a generated 22,000,000-byte file) | `MSG_ReadByte(m) == 100: got 161, want 100` |
+| Download resume offset | `sv_user.c` `SV_BeginDownload_f` | `(int)strtol(...)` narrowed before the sign test: 4294967296 became 0, -4294967295 became 1, both accepted | the parsed `long` is tested against `0..INT_MAX` and refused like a negative offset, then narrowed | `sv_download_offset_outside_int_refused` (`tests/unit/test_sv_download.c`) | `m->cursize == 4: got 1028, want 4` for 2^32, 2^32 + 1 and 1 - 2^32 |
+
+No item was declined.
+
+## H1: the callers of COM_Parse
+
+A token of 1023 characters was already possible before the change, so no
+caller meets a longer token than before; what changes is that an over-long
+token arrives as its first 1023 characters instead of as the empty string.
+
+- `src/game/g_spawn.c` `ED_ParseEdict` (key and value) and `SpawnEntities`
+  (the opening brace). The key is copied into `keyname[256]` with
+  `Q_strlcpy`, so a cut key is still no field name ("is not a field"), as the
+  empty key was. A cut value is stored as a value of that length was. A cut
+  token starting with `}` or `{` now reads as the brace, as any shorter token
+  starting with it always did; one starting with anything else still ends in
+  the same `gi.error`. Entity strings come from the map and `stuff/mapfixes/`,
+  not from the network; stock maps have no token near 1024 characters.
+- `src/common/cmdparser.c` `Cmd_MacroExpandString` (the cvar name after `$`)
+  and `Cmd_TokenizeString` (every argument, on the client and on the server
+  for client commands). A cut cvar name names no cvar, as the empty one did
+  (both expand to the empty string), unless a cvar was created under the same
+  cut name, which now matches consistently. A cut argument is copied into its
+  own `Z_Malloc` of its length. On the server, an over-long command name now
+  reaches `ge->ClientCommand` as the cut name instead of the empty one: the
+  game's unknown-command path (`Cmd_Say_f` with `arg0`) appends with
+  `Q_strlcat` into `text[2048]` and cuts at 150 characters, as for the empty
+  name. A cut `userinfo` in `connect` is copied with `Q_strlcpy` into
+  `MAX_INFO_STRING`, as a long one always was, and FIX30 forces the `ip` key.
+  A cut download name passes the same denylist in `SV_BeginDownload_f` and,
+  on the client, `CL_DownloadFilter`.
+- `src/client/cl_screen.c` `SCR_ExecuteLayoutString` (every layout token):
+  numbers are read with `strtol` from a token that could already be 1023
+  characters; strings are drawn by the functions FIX13 bounded (D4); an over-long word token that used to be
+  skipped as empty is now reported with `Com_DPrintf("Unknown token")`.
+- `src/client/menu/menu.c` (`maps.lst`): a cut short name is longer than
+  `shortname[64]` and skipped (`continue`) instead of ending the list
+  (`break`); a cut description is drawn to 63 characters. The file is local
+  game data.
+
+No caller relied on the empty token as a refusal. The only callers that stop
+on an empty token (`menu.c`'s `maps.lst` loop and the layout's empty-line
+skip) treat it as the end or a blank, not as the refusal of an over-long
+input; neither guards a bound. Savegames do not go through `COM_Parse`
+(`src/game/savegame/savegame.c` reads binary fields), and demos replay the
+server's messages, which use the same callers as live play.
+
+## H7: how a client reaches begin
+
+`SVC_DirectConnect` sets the new client to `cs_connected`; the client sends
+`new` (`SV_New_f`, refused unless connected), then `configstrings` and
+`baselines` (both refused unless connected); the server stuffs
+`precache <spawncount>` and the client answers `begin <spawncount>`
+(`CL_RequestNextDownload` in `cl_download.c`, once, after its downloads).
+`SV_Begin_f` moves the client to `cs_spawned`. On a map change or a savegame
+load `SV_SpawnServer` (`sv_init.c`) puts every client above `cs_connected`
+back to `cs_connected` and the clients reconnect, so each begins once per
+level. A client's own `reconnect` (`CL_Reconnect_f`) sends `new` only while
+it is still connecting (`ca_connected`); from a game it connects anew, through
+`SVC_DirectConnect` to `cs_connected`. A begin with an old spawn count from
+a connected client still gets `SV_New_f` as before. The demo server and the
+cinematic states keep the client in `cs_connected` until its begin, as
+before.
+
+## Checks
+
+`make test` (658 tests, 0 failed), `make test ASAN=1 UBSAN=1` with the new and
+touched tests (`com_parse`, `cl_sound_entity_number_bounded`, `cl_model_index`,
+`cl_entities`, `sv_download`, `sv_begin`: 20 tests, 0 failed), `make server
+game`, `make client`, `tests/check-runbook-index.sh`,
+`tests/check-doc-links.sh`. Stock play, demo playback and savegame load
+against game data were not run here.
