@@ -17,6 +17,9 @@
 # and `make -n -W <header>`, for a header vidrules.c includes, must name the
 # vidrules.o compile.
 #
+# TASK263: every *_DEPS set is -included (the list comes from the Makefile),
+# and the ref_metal.metallib rule names every header its shaders reach.
+#
 # Mutant: the Makefile with its `override CFLAGS += -MMD -MP` line removed, in a
 # scratch copy, must fail the flag check, so the check cannot pass without the
 # flag doing the work.
@@ -49,13 +52,68 @@ else
 	ok "vidrules.o, sv_main.o, g_main.o and sw_main.o compile with -MMD -MP"
 fi
 
-for set in CLIENT SERVER GAME REFSOFT; do
-	if grep -q "^-include \$(${set}_DEPS)" Makefile; then
-		ok "-include \$(${set}_DEPS)"
-	else
-		bad "the Makefile does not -include \$(${set}_DEPS)"
-	fi
+# Every *_DEPS set the Makefile defines is -included (TASK263): the list is
+# read from the Makefile, so a new set is held to it without an edit here.
+depsets() { sed -n 's/^\([A-Z0-9_]*_DEPS\)[[:space:]]*=.*/\1/p' "$1"; }
+# The *_DEPS sets of the Makefile $1 that it does not -include, one per word.
+notincluded() {
+	for set in $(depsets "$1"); do
+		grep -q "^-include \$(${set})\$" "$1" || printf '%s ' "$set"
+	done
+}
+sets=$(depsets Makefile)
+if [ -z "$sets" ]; then
+	bad "the Makefile defines no *_DEPS set"
+fi
+for set in $sets; do
+	case " $(notincluded Makefile) " in
+	*" $set "*) bad "the Makefile does not -include \$(${set})" ;;
+	*) ok "-include \$(${set})" ;;
+	esac
 done
+
+# The metal shaders are not compiled with -MMD: the ref_metal.metallib rule
+# lists its prerequisites by hand, so every file reachable by a quoted
+# #include from a .metal file must be named in that rule (TASK263). Moving
+# the shaders to -MMD would need one metal invocation per file with a depfile
+# and the single metallib step reading them, a rewrite of the rule; the
+# check is possible without it.
+metal_rule() {
+	awk '/^\$\(BINDIR\)\/ref_metal\.metallib : src\//{on=1} on{print; if ($0 !~ /\\$/) exit}' "$1"
+}
+# The files reachable from the .metal files of $1 (a directory), one per line.
+metal_reach() {
+	todo=$(ls "$1"/*.metal)
+	seen=
+	while [ -n "$todo" ]; do
+		next=
+		for f in $todo; do
+			case " $seen " in *" $f "*) continue ;; esac
+			seen="$seen $f"
+			for inc in $(sed -n 's/^[ \t]*#include "\([^"]*\)".*/\1/p' "$f"); do
+				next="$next $(dirname "$f")/$inc"
+			done
+		done
+		todo=$next
+	done
+	for f in $seen; do echo "$f"; done
+}
+metal_missing() {
+	rule=$(metal_rule "$1" | tr -d '\\' | tr -s ' \t' '\n\n')
+	for f in $(metal_reach src/client/refresh/metal); do
+		echo "$rule" | grep -qx "$f" || printf '%s ' "$f"
+	done
+}
+if [ -z "$(metal_rule Makefile)" ]; then
+	bad "the Makefile has no ref_metal.metallib rule with prerequisites"
+else
+	mm=$(metal_missing Makefile)
+	if [ -n "$mm" ]; then
+		bad "ref_metal.metallib does not depend on: $mm"
+	else
+		ok "ref_metal.metallib depends on every .metal file and every header they include"
+	fi
+fi
 
 hdr=src/client/menu/header/vidrules.h
 if ! grep -q 'header/vidrules\.h' src/client/menu/vidrules.c; then
@@ -75,6 +133,28 @@ elif [ -z "$(missing "$T/Makefile.mut")" ]; then
 	bad "mutant: a Makefile without -MMD passed the check"
 else
 	ok "mutant: a Makefile without -MMD is caught"
+fi
+
+# Mutants: each -include line deleted in turn, and one header dropped from the
+# metallib prerequisites, must each fail their check.
+for set in $sets; do
+	grep -v "^-include \$(${set})\$" Makefile > "$T/Makefile.inc"
+	if cmp -s Makefile "$T/Makefile.inc"; then
+		bad "mutant: could not remove -include \$(${set})"
+	else
+		case " $(notincluded "$T/Makefile.inc") " in
+		*" $set "*) ok "mutant: a Makefile without -include \$(${set}) is caught" ;;
+		*) bad "mutant: a Makefile without -include \$(${set}) passed the check" ;;
+		esac
+	fi
+done
+sed -e '/^[[:space:]]*src\/client\/refresh\/metal\/common\/mtl_rtup_math\.h \\$/d' Makefile > "$T/Makefile.hdr"
+if cmp -s Makefile "$T/Makefile.hdr"; then
+	bad "mutant: the metallib rule has no mtl_rtup_math.h line to drop"
+elif [ -z "$(metal_missing "$T/Makefile.hdr")" ]; then
+	bad "mutant: a metallib rule without mtl_rtup_math.h passed the check"
+else
+	ok "mutant: a metallib rule without a header is caught"
 fi
 
 [ "$fail" -eq 0 ] && echo "check-build-deps: ok"

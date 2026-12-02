@@ -39,6 +39,7 @@
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
 #include "header/optsearch.h"
+#include "header/optimize.h"
 
 /* src/server/sv_init.c: what demomap calls */
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
@@ -712,15 +713,15 @@ Optimize_Init(void)
 {
 	static qboolean added;
 
-	optimize_rank = Cvar_Get("optimize_rank", "rt resolution hdr upscale denoise presentation", CVAR_ARCHIVE);
-	optimize_target = Cvar_Get("optimize_target", "60", CVAR_ARCHIVE);
+	optimize_rank = Cvar_Get("optimize_rank", OPT_RANK_DEFAULT, OPT_RANK_FLAGS);
+	optimize_target = Cvar_Get("optimize_target", OPT_TARGET_DEFAULT, OPT_TARGET_FLAGS);
 	optimize_stat = Cvar_Get("optimize_stat", "p95", CVAR_ARCHIVE);
 	optimize_rounds = Cvar_Get("optimize_rounds", "10", CVAR_ARCHIVE);
 	optimize_seconds = Cvar_Get("optimize_seconds", "300", CVAR_ARCHIVE);
 	optimize_warmup = Cvar_Get("optimize_warmup", "2", CVAR_ARCHIVE);
 	optimize_demo = Cvar_Get("optimize_demo", "demo1.dm2", CVAR_ARCHIVE);
 	/* the client's: the console may not set it */
-	Cvar_Get("optimize_state", "0", CVAR_NOSET);
+	Cvar_Get("optimize_state", OPT_STATE_DEFAULT, OPT_STATE_FLAGS);
 	Opt_SetState(OPT_STATE_NONE);
 	opt_pending = 0;
 	opt_have_saved = 0;
