@@ -24,6 +24,7 @@
  */
 
 #include <limits.h>
+#include <math.h>
 
 #include "test.h"
 #include "../../src/client/refresh/soft/sw_draw.c"
@@ -535,4 +536,130 @@ TEST(sw_draw_stretchpic_transparent_unscaled_partly_above_is_clipped)
 	T_EQ_INT(frame[2 * T_BUF_W + 4], 1);
 	T_EQ_INT(frame[17 * T_BUF_W + 19], 16);
 	T_EQ_INT(frame[18 * T_BUF_W + 4], T_FILL);
+}
+
+/*
+ * RE_Draw_CharScaled() at a fractional scale (FIX281). The atlas is
+ * exactly the 128x128 conchars grid, with guard bytes after it. Every
+ * glyph cell holds one colour (never 0, never TRANSPARENT_COLOR) and no
+ * two cells that touch hold the same, so a row read from the cell below,
+ * or from the guard past the atlas, shows in the frame.
+ */
+#define T_ATLAS 128
+
+static struct
+{
+	byte pixels[T_ATLAS * T_ATLAS];
+	byte guard[T_ATLAS * 16];
+} t_atlas;
+
+static byte
+t_cellval(int c)
+{
+	return (byte)(1 + (c % 100));
+}
+
+static void
+t_atlas_setup(void)
+{
+	int c, r;
+
+	memset(t_atlas.guard, 0xee, sizeof(t_atlas.guard));
+	for (c = 0; c < 256; c++)
+	{
+		for (r = 0; r < 8; r++)
+		{
+			memset(t_atlas.pixels + ((c >> 4) * 8 + r) * T_ATLAS +
+				(c & 15) * 8, t_cellval(c), 8);
+		}
+	}
+
+	t_setup(T_ATLAS, T_ATLAS);
+	t_pic.pixels[0] = t_atlas.pixels;
+	draw_chars = &t_pic;
+}
+
+TEST(sw_draw_charscaled_samples_only_its_cell_at_a_fractional_scale)
+{
+	static const float scales[] = {1.5f, 2.5f, 3.25f};
+	size_t i;
+	int c, k;
+
+	for (i = 0; i < sizeof(scales) / sizeof(scales[0]); i++)
+	{
+		for (k = 0; k < 18; k++)
+		{
+			int rows = (int)(8 * scales[i]);
+			int cols = 8 * (int)scales[i];
+			int u, v;
+
+			c = (k == 0) ? 0 : (k == 1) ? 127 : 240 + (k - 2);
+			if ((c & 127) == 32)
+			{
+				continue;
+			}
+
+			t_atlas_setup();
+			RE_Draw_CharScaled(0, 0, c, scales[i]);
+
+			for (v = 0; v < T_BUF_H; v++)
+			{
+				for (u = 0; u < T_BUF_W; u++)
+				{
+					pixel_t want = (v < rows && u < cols) ?
+						t_cellval(c) : 0;
+
+					T_EQ_INT(t_buffer[v * T_BUF_W + u], want);
+				}
+			}
+		}
+	}
+}
+
+TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
+{
+	int s, u, v;
+
+	for (s = 1; s <= 8; s++)
+	{
+		t_atlas_setup();
+		/* every pixel of the glyph for 'A' (65: row 4, column 1) distinct */
+		for (v = 0; v < 8; v++)
+		{
+			for (u = 0; u < 8; u++)
+			{
+				t_atlas.pixels[(4 * 8 + v) * T_ATLAS + 8 + u] =
+					(byte)(10 + v * 8 + u);
+			}
+		}
+
+		RE_Draw_CharScaled(0, 0, 65, (float)s);
+
+		for (v = 0; v < 8 * s; v++)
+		{
+			for (u = 0; u < 8 * s; u++)
+			{
+				T_EQ_INT(t_buffer[v * T_BUF_W + u],
+					10 + (v / s) * 8 + (u / s));
+			}
+		}
+	}
+}
+
+TEST(sw_draw_charscaled_refuses_a_scale_that_is_not_finite)
+{
+	static const float bad[] = {
+		0.0f, 0.5f, -1.0f, -INFINITY, INFINITY, NAN, 1e30f
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		static const pixel_t zero[T_BUF_W * T_BUF_H];
+
+		t_atlas_setup();
+		RE_Draw_CharScaled(0, 0, 'A', bad[i]);
+		T_CHECK(memcmp(t_buffer, zero, sizeof(t_buffer)) == 0);
+		T_EQ_INT(t_damaged, 0);
+	}
 }
