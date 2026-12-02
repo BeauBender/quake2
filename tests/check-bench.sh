@@ -1316,10 +1316,12 @@ t_lock_stop_term() {
 # A member of the command's group that is not its leader stops itself
 # while the leader waits for it (a shell's wait does not see a stop): the
 # supervisor's tick under --on-stop end reads it stopped (FIX275), says
-# so, and the lock is freed with 74, the leader and the member gone.
+# so, and the lock is freed with 74, the leader and the member gone. The
+# member stops 1.5 s in, after the first tick (1 s) has read it running, so
+# the tick must be set again (review round 1, I1).
 t_lock_stop_member() {
 	fresh stopmember
-	printf '%s\n' 'echo $$ > "$1"' 'sh -c '"'"'echo $$ > "$1"; kill -STOP $$; echo member-went-on >> "$2"'"'"' m "$2" "$3" &' 'wait' 'echo leader-went-on >> "$3"' > "${E:?}/member.sh"
+	printf '%s\n' 'echo $$ > "$1"' 'sh -c '"'"'echo $$ > "$1"; sleep 1.5; kill -STOP $$; echo member-went-on >> "$2"'"'"' m "$2" "$3" &' 'wait' 'echo leader-went-on >> "$3"' > "${E:?}/member.sh"
 	: > "${E:?}/log"
 	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopmember -- sh "${E:?}/member.sh" "${E:?}/leader.pid" "${E:?}/member.pid" "${E:?}/log" > "${E:?}/out" 2>&1
 	_h=$BG
@@ -3813,6 +3815,12 @@ mutant stop-no-term ../lib/supervise.c '(sv_why == 0 || sv_why == SV_DEADLINE ||
 # already reports), so a stopped member holds the lock: t_lock_stop_member's
 # bound (10 s) fails it.
 mutant member-leader-only ../lib/supervise.c '		if (list[i] == sv_leader || list[i] <= 0)' '		if (list[i] != sv_leader || list[i] <= 0)' t_lock_stop_member || mfail=1
+# Review round 1 (correctness I1): the tick not set again after a pass that
+# found no member stopped. Both arms hold the text, so the first change
+# drops both and the second sets main's again, on the line before its if;
+# the member stops after the first tick and holds the lock, and the bound
+# (10 s) fails it.
+mutant member-no-rearm ../lib/supervise.c '	sv_arm(T_TICK);' '	;' t_lock_stop_member "	/* --on-stop end: the members' tick (FIX275); none with wait */" '	if (sv_onstop) sv_arm(T_TICK);' || mfail=1
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
