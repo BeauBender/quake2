@@ -131,7 +131,7 @@ dld_refused(const char *name)
 	CL_ForgetDownloads();
 	dld_run("sound/fix262/next.wav");
 	T_EQ_INT(dld_kind("sound/fix262/next.wav"), 'f');
-	T_EQ_INT(dld_kind("sound/fix262/next.tmp"), '-');
+	T_EQ_INT(dld_kind("sound/fix262/next.wav.tmp"), '-');
 }
 
 TEST(download_dirs_file_refused)
@@ -464,8 +464,8 @@ dld_count(const char *text, const char *what)
 	return n;
 }
 
-/* a name whose last component is too long for a file; its temporary name
-   ends at the first '.' */
+/* a name whose last component is too long for a file: so is its temporary
+   name, the whole name plus ".tmp" (FIX268), and the open is refused */
 static char *
 dld_longname(const char *start)
 {
@@ -479,42 +479,63 @@ dld_longname(const char *start)
 	return name;
 }
 
+/* a directory where the final name goes: the check for a file there does
+   not open it (Q_fopen takes regular files only), and the rename onto it
+   fails. Before FIX268 a last component too long for a file made the rename
+   alone fail; the temporary name is now that name plus ".tmp", next to it,
+   so the open fails first and this is the trigger. The directory the
+   download is in is there before it starts */
+static void
+dle_trap(const char *name)
+{
+	FS_CreatePath(va("%s/%s/x", FS_Gamedir(), name));
+	T_EQ_INT(dld_kind(name), 'd');
+}
+
 TEST(download_end_rename_failure)
 {
 	const char *at;
 
-	t_write_file("dleren/textures/.keep", "", 0);
+	t_write_file("dleren/textures/a/b/.keep", "", 0);
 	dld_game("dleren");
-	dld_run(dld_longname("textures/a/b/x."));
+	dle_trap("textures/a/b/x.wal");
+	dld_run("textures/a/b/x.wal");
 	at = strstr(t_console(), "failed to rename.\n");
 	T_CHECK(at && !at[strlen("failed to rename.\n")]);
 	T_EQ_INT(dld_count(t_console(), "failed to rename."), 1);
-	T_EQ_INT(dld_kind("textures/a/b/x.tmp"), '-');
-	T_EQ_INT(dld_kind("textures/a"), '-');
-	T_EQ_INT(dld_kind("textures"), 'd');
+	T_EQ_INT(dld_kind("textures/a/b/x.wal.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/a/b/x.wal"), 'd');
+	T_EQ_INT(dld_kind("textures/a/b"), 'd');
 
 	dld_run("sound/fix263/next.wav");
 	T_EQ_INT(dld_kind("sound/fix263/next.wav"), 'f');
 	dld_done();
 }
 
-/* more than one chunk, and a resumed download, which made no directory */
+/* more than one chunk, and a resumed download */
 TEST(download_end_rename_failure_chunks)
 {
-	t_write_file("dlechunk/textures/.keep", "", 0);
+	char fn[] = "textures/k/b/x.wal";
+
+	t_write_file("dlechunk/textures/k/b/.keep", "", 0);
 	dld_game("dlechunk");
-	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/k/b/x.")), false);
+	dle_trap("textures/k/b/x.wal");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 	dld_chunk(3, 50);
-	T_EQ_INT(dld_kind("textures/k/b/x.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/k/b/x.wal.tmp"), 'f');
+	t_console_reset();
 	dld_chunk(3, 100);
 	T_CHECK(cls.download == NULL);
-	T_EQ_INT(dld_kind("textures/k"), '-');
+	T_EQ_INT(dld_count(t_console(), DLE_RENAME), 1);
+	T_EQ_INT(dld_kind("textures/k/b/x.wal.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/k/b"), 'd');
 
-	t_write_file("dlechunk/textures/r/x.tmp", "ab", 2);
-	dld_run(dld_longname("textures/r/x."));
+	t_write_file("dlechunk/textures/r/x.wal.tmp", "ab", 2);
+	dle_trap("textures/r/x.wal");
+	dld_run("textures/r/x.wal");
 	T_CONSOLE_HAS("Resuming");
 	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/r/x.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/r/x.wal.tmp"), '-');
 	T_EQ_INT(dld_kind("textures/r"), 'd');
 	dld_done();
 }
@@ -524,29 +545,30 @@ TEST(download_end_removes_its_own)
 {
 	char fn[] = "textures/a/a.wal";
 
-	t_write_file("dleown/textures/b/b.tmp", "keep", 4);
+	t_write_file("dleown/textures/b/b.wal.tmp", "keep", 4);
 	dld_game("dleown");
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 	dld_chunk(3, 50);
-	Cmd_TokenizeString(va("download %s", dld_longname("textures/b/b.")), false);
+	Cmd_TokenizeString("download textures/b/b.wal", false);
 	CL_Download_f();
+	T_EQ_STR(cls.downloadtempname, "textures/b/b.wal.tmp");
 	dld_chunk(3, 100);
 	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/b/b.wal.tmp"), 'f');
 	T_EQ_INT(dld_kind("textures/a"), '-');
 
 	/* resumed, and its own final name is there at the end */
-	t_write_file("dleown/textures/c/c.tmp", "ab", 2);
-	t_write_file("dleown/textures/d/d.tmp", "keep", 4);
+	t_write_file("dleown/textures/c/c.wal.tmp", "ab", 2);
+	t_write_file("dleown/textures/d/d.wal.tmp", "keep", 4);
 	strcpy(fn, "textures/c/c.wal");
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 	dld_file("textures/c/c.wal");
 	Q_strlcpy(cls.downloadname, "textures/d/d.wal", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "textures/d/d.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "textures/d/d.wal.tmp", sizeof(cls.downloadtempname));
 	dld_chunk(3, 100);
 	T_CONSOLE_HAS("textures/c/c.wal already exists");
-	T_EQ_INT(dld_kind("textures/d/d.tmp"), 'f');
-	T_EQ_INT(dld_kind("textures/c/c.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/d/d.wal.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/c/c.wal.tmp"), '-');
 	dld_done();
 }
 
@@ -565,12 +587,13 @@ TEST(download_end_resume_works)
 	/* as CL_Disconnect and svc_reconnect do */
 	fclose(cls.download);
 	cls.download = NULL;
-	T_EQ_INT(dld_kind("textures/a/a.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/a/a.wal.tmp"), 'f');
 
 	/* another download's rename fails in between */
-	dld_run(dld_longname("textures/a/x."));
+	dle_trap("textures/a/x.wal");
+	dld_run("textures/a/x.wal");
 	T_CONSOLE_HAS("failed to rename.");
-	T_EQ_INT(dld_kind("textures/a/a.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/a/a.wal.tmp"), 'f');
 
 	SZ_Clear(&cls.netchan.message);
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
@@ -586,32 +609,25 @@ TEST(download_end_resume_works)
 	dld_done();
 }
 
-/* refused with one line, its temporary file gone, not asked for again,
-   and the next download is written */
+/* installed, with no refusal and no failed rename, and neither its
+   temporary name nor the one before FIX268 (cut at the first '.') is left */
 static void
-dle_refused(const char *name, const char *temp)
+dle_installed(const char *name, const char *oldtemp)
 {
-	char fn[MAX_OSPATH];
-	const char *at;
+	char temp[MAX_OSPATH];
 
+	snprintf(temp, sizeof(temp), "%s.tmp", name);
 	dld_run(name);
-	T_EQ_INT(dld_count(t_console(), DLE_RENAME), 1);
+	T_EQ_INT(dld_count(t_console(), DLE_RENAME), 0);
 	T_EQ_INT(dld_count(t_console(), DLD_REFUSED), 0);
-	at = strstr(t_console(), DLE_RENAME);
-	T_CHECK(at && !at[strlen(DLE_RENAME)]);
+	T_EQ_INT(dld_kind(name), 'f');
 	T_EQ_INT(dld_kind(temp), '-');
-	Q_strlcpy(fn, name, sizeof(fn));
-	T_EQ_INT(CL_CheckOrDownloadFile(fn), true);
-
-	/* for the next call too: not there, and not remembered */
-	dld_run("sound/fix263/next.wav");
-	T_EQ_INT(dld_kind("sound/fix263/next.wav"), 'f');
-	T_EQ_INT(unlink(va("%s/sound/fix263/next.wav", FS_Gamedir())), 0);
-	CL_ForgetDownloads();
+	T_EQ_INT(dld_kind(oldtemp), '-');
 }
 
-/* a '.' in a directory's name: the temporary name ends there. A final
-   directory that is there works, a link to one too */
+/* a '.' in a directory's name: the temporary name is next to the final
+   one, not cut at that '.' (FIX268). A final directory that is there
+   works, a link to one too */
 TEST(download_end_final_directory_there)
 {
 	t_write_file("dlefin/textures/a.d/b/.keep", "", 0);
@@ -620,64 +636,69 @@ TEST(download_end_final_directory_there)
 	dld_game("dlefin");
 	dld_run("textures/plain/c.wal");
 	T_EQ_INT(dld_kind("textures/plain/c.wal"), 'f');
-	T_EQ_INT(dld_kind("textures/plain/c.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/plain/c.wal.tmp"), '-');
 	dld_run("textures/a.d/c.wal");
 	T_EQ_INT(dld_kind("textures/a.d/c.wal"), 'f');
 	dld_run("textures/a.d/b/c.wal");
 	T_EQ_INT(dld_kind("textures/a.d/b/c.wal"), 'f');
+	T_EQ_INT(dld_kind("textures/a.d/b/c.wal.tmp"), '-');
 	T_EQ_INT(dld_kind("textures/a.tmp"), '-');
 
 	T_EQ_INT(symlink("../../dlefin_out", va("%s/textures/l.d", FS_Gamedir())), 0);
 	dld_run("textures/l.d/c.wal");
 	T_EQ_INT(dld_kind("textures/l.d"), 'l');
 	T_EQ_INT(dld_kind("../dlefin_out/c.wal"), 'f');
+	T_EQ_INT(dld_kind("../dlefin_out/c.wal.tmp"), '-');
 	T_EQ_INT(dld_kind("textures/l.tmp"), '-');
 	dld_done();
 }
 
-/* one that is not there is not made, whatever its name: the download is
-   refused, and the directories made for its temporary file are gone */
+/* one that is not there, whatever its name: the temporary name is in it
+   (FIX268), so the checked maker makes it and the download is installed;
+   a file or a dangling link where it goes is refused by that maker. Before
+   FIX268 the temporary name ended at the '.', in another directory, and the
+   rename failed. A final directory that went away under the download is
+   download_end_shared_directory */
 TEST(download_end_final_directory_absent)
 {
 	t_write_file("dleabs/textures/e.d/.keep", "", 0);
 	t_write_file("dleabs_out/.keep", "", 0);
 	dld_game("dleabs");
-	dle_refused("d.d/a.wal", "d.tmp");
-	T_EQ_INT(dld_kind("d.d"), '-');
-	dle_refused("d.d/b/a.wal", "d.tmp");
-	T_EQ_INT(dld_kind("d.d"), '-');
-	dle_refused("made/below/d.d/a.wal", "made/below/d.tmp");
-	T_EQ_INT(dld_kind("made"), '-');
+	dle_installed("d.d/a.wal", "d.tmp");
+	dle_installed("d.d/b/a.wal", "d.tmp");
+	dle_installed("made/below/d.d/a.wal", "made/below/d.tmp");
 
 	/* below one that is there, without and with a '.' */
-	dle_refused("textures/e.d/g/a.wal", "textures/e.tmp");
-	T_EQ_INT(dld_kind("textures/e.d/g"), '-');
-	dle_refused("textures/e.d/f.d/a.wal", "textures/e.tmp");
-	T_EQ_INT(dld_kind("textures/e.d/f.d"), '-');
-	dle_refused("textures/e.d/g/f.d/a.wal", "textures/e.tmp");
-	T_EQ_INT(dld_kind("textures/e.d/g"), '-');
+	dle_installed("textures/e.d/g/a.wal", "textures/e.tmp");
+	dle_installed("textures/e.d/f.d/a.wal", "textures/e.tmp");
+	dle_installed("textures/e.d/g/f.d/a.wal", "textures/e.tmp");
 	T_EQ_INT(dld_kind("textures/e.d"), 'd');
 
-	/* below a link to a directory: nothing is made where it leads */
+	/* below a link to a directory: made where it leads, as for any name */
 	T_EQ_INT(symlink("../../dleabs_out", va("%s/textures/l.d", FS_Gamedir())), 0);
-	dle_refused("textures/l.d/n/a.wal", "textures/l.tmp");
-	T_EQ_INT(dld_kind("../dleabs_out/n"), '-');
+	dld_run("textures/l.d/n/a.wal");
+	T_EQ_INT(dld_kind("textures/l.d"), 'l');
+	T_EQ_INT(dld_kind("../dleabs_out/n/a.wal"), 'f');
+	T_EQ_INT(dld_kind("../dleabs_out/n/a.wal.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/l.tmp"), '-');
 
 	/* a file and a dangling link where it goes */
 	dld_file("textures/f.d");
-	dle_refused("textures/f.d/a.wal", "textures/f.tmp");
+	dld_refused("textures/f.d/a.wal");
 	T_EQ_INT(dld_kind("textures/f.d"), 'f');
+	T_EQ_INT(dld_kind("textures/f.tmp"), '-');
 	T_EQ_INT(symlink("../../dleabs_none", va("%s/textures/g.d", FS_Gamedir())), 0);
-	dle_refused("textures/g.d/a.wal", "textures/g.tmp");
+	dld_refused("textures/g.d/a.wal");
 	T_EQ_INT(dld_kind("textures/g.d"), 'l');
+	T_EQ_INT(dld_kind("textures/g.tmp"), '-');
 	dld_game("dleabs_none");
 	T_EQ_INT(dld_kind("."), '-');
 	dld_done();
 }
 
-/* without a '.' both names share their directories, so the final one is
-   absent only when it went away under the download: it is not made again,
-   and a file there instead is the same failure */
+/* both names share their directories (FIX268: whatever the name), so the
+   final one is absent only when it went away under the download: it is not
+   made again, and a file there instead is the same failure */
 TEST(download_end_shared_directory)
 {
 	char fn[] = "textures/a/a.wal";
@@ -691,7 +712,7 @@ TEST(download_end_shared_directory)
 		CL_ForgetDownloads();
 		T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 		dld_chunk(3, 50);
-		T_EQ_INT(unlink(va("%s/textures/a/a.tmp", FS_Gamedir())), 0);
+		T_EQ_INT(unlink(va("%s/textures/a/a.wal.tmp", FS_Gamedir())), 0);
 		T_EQ_INT(rmdir(va("%s/textures/a", FS_Gamedir())), 0);
 
 		if (i)
@@ -992,7 +1013,7 @@ TEST(download_end_rename_failure_once)
 		dle_textures_asked();
 		T_EQ_INT(dld_count(dle_log, "\n"), 1 + 12 + 3);
 		T_EQ_INT(dld_count(t_console(), "failed to rename."), 3);
-		T_EQ_INT(dld_kind("textures/fix262/a.tmp"), '-');
+		T_EQ_INT(dld_kind("textures/fix262/a.wal.tmp"), '-');
 		T_EQ_INT(dld_kind("textures/fix262/d.wal"), 'f');
 
 		/* the next precache asks again, and so does the one after a
@@ -1014,7 +1035,12 @@ TEST(download_end_rename_failure_once)
 	dle_end();
 }
 
-/* a final directory that is a file, or absent, in the same stages */
+/* a final directory with a '.' in its name that is a file, or absent, in
+   the same stages. The temporary name is in it (FIX268): the file is
+   refused by the checked maker and each name asked for once; the absent
+   one is made and every file installed, a sky's .tga and .pcx side by side
+   (before FIX268 every name below f.d/ was written to f.tmp, in the
+   directory above, and the rename failed) */
 TEST(download_end_final_refused_once)
 {
 	int i;
@@ -1038,12 +1064,15 @@ TEST(download_end_final_refused_once)
 		T_EQ_INT(dld_count(dle_log, "download env/f.d/"), 12);
 		T_EQ_INT(dld_count(dle_log, "download textures/f.d/a.wal"), 1);
 		T_EQ_INT(dld_count(dle_log, "download textures/fix262/b.wal"), 1);
-		T_EQ_INT(dld_count(t_console(), DLE_RENAME), 13);
-		T_EQ_INT(dld_count(t_console(), DLD_REFUSED), 0);
+		T_EQ_INT(dld_count(t_console(), DLE_RENAME), 0);
+		T_EQ_INT(dld_count(t_console(), DLD_REFUSED), i ? 0 : 13);
 		T_EQ_INT(dld_kind("textures/f.tmp"), '-');
-		T_EQ_INT(dld_kind("textures/f.d"), i ? '-' : 'f');
+		T_EQ_INT(dld_kind("textures/f.d"), i ? 'd' : 'f');
+		T_EQ_INT(dld_kind("textures/f.d/a.wal"), i ? 'f' : '-');
 		T_EQ_INT(dld_kind("env/f.tmp"), '-');
-		T_EQ_INT(dld_kind("env"), i ? '-' : 'd');
+		T_EQ_INT(dld_kind("env/f.d"), i ? 'd' : 'f');
+		T_EQ_INT(dld_kind("env/f.d/rt.tga"), i ? 'f' : '-');
+		T_EQ_INT(dld_kind("env/f.d/rt.pcx"), i ? 'f' : '-');
 		T_EQ_INT(dld_kind("textures/fix262/b.wal"), 'f');
 		dle_end();
 	}
@@ -1202,7 +1231,7 @@ TEST(download_end_names_together)
 	dld_chunk(3, 50);
 	T_EQ_INT(CL_CheckOrDownloadFile(bad), true);
 	T_EQ_STR(cls.downloadname, good);
-	T_EQ_STR(cls.downloadtempname, "textures/a/a.tmp");
+	T_EQ_STR(cls.downloadtempname, "textures/a/a.wal.tmp");
 
 	/* too long for a path */
 	room = MAX_OSPATH - strlen(FS_Gamedir());
@@ -1214,7 +1243,7 @@ TEST(download_end_names_together)
 	T_EQ_INT(CL_CheckOrDownloadFile(name), true);
 	T_CONSOLE_HAS("too long");
 	T_EQ_STR(cls.downloadname, good);
-	T_EQ_STR(cls.downloadtempname, "textures/a/a.tmp");
+	T_EQ_STR(cls.downloadtempname, "textures/a/a.wal.tmp");
 	free(name);
 	dld_chunk(3, 100);
 	T_EQ_INT(dld_kind("textures/a/a.wal"), 'f');
@@ -1230,14 +1259,14 @@ TEST(download_end_names_together_command)
 	dld_game("dlenamesc");
 	Q_strlcpy(dir, FS_Gamedir(), sizeof(dir));
 	Q_strlcpy(cls.downloadname, "textures/a/a.wal", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "textures/a/a.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "textures/a/a.wal.tmp", sizeof(cls.downloadtempname));
 	memset(fs_gamedir, 'g', MAX_OSPATH - 8);
 	fs_gamedir[MAX_OSPATH - 8] = '\0';
 	Cmd_TokenizeString("download textures/b/b.wal", false);
 	CL_Download_f();
 	T_CONSOLE_HAS("too long");
 	T_EQ_STR(cls.downloadname, "textures/a/a.wal");
-	T_EQ_STR(cls.downloadtempname, "textures/a/a.tmp");
+	T_EQ_STR(cls.downloadtempname, "textures/a/a.wal.tmp");
 	Q_strlcpy(fs_gamedir, dir, MAX_OSPATH);
 	dld_done();
 }
@@ -1273,7 +1302,7 @@ dle_remembers(const char *start, int size)
 TEST(download_end_remembers_its_own)
 {
 	/* the names changed: each download is refused at its end */
-	t_write_file("dlemine/textures/r/r.tmp", "ab", 2);
+	t_write_file("dlemine/textures/r/r.wal.tmp", "ab", 2);
 	dld_game("dlemine");
 	dle_begin("textures/a/a.wal");
 	dle_remembers("textures/a/a.wal", 1);
@@ -1295,8 +1324,8 @@ TEST(download_end_remembers_its_own)
    another name's temporary file, nor in another write directory */
 TEST(download_end_installs_its_own)
 {
-	t_write_file("dleinst/textures/b/b.tmp", "part", 4);
-	t_write_file("dleinst2/textures/c/c.tmp", "part", 4);
+	t_write_file("dleinst/textures/b/b.wal.tmp", "part", 4);
+	t_write_file("dleinst2/textures/c/c.wal.tmp", "part", 4);
 	dld_game("dleinst");
 	dle_begin("textures/a/a.wal");
 	Cmd_TokenizeString("download textures/b/b.wal", false);
@@ -1304,7 +1333,7 @@ TEST(download_end_installs_its_own)
 	dld_chunk(1, 100);
 	T_CONSOLE_HAS("failed to rename.");
 	T_EQ_INT(dld_kind("textures/b/b.wal"), '-');
-	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/b/b.wal.tmp"), 'f');
 	T_EQ_INT(dld_kind("textures/a"), '-');
 
 	/* the write directory changed */
@@ -1312,10 +1341,10 @@ TEST(download_end_installs_its_own)
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/dleinst2", t_tmpdir());
 	dld_chunk(1, 100);
 	T_EQ_INT(dld_kind("textures/c/c.wal"), '-');
-	T_EQ_INT(dld_kind("textures/c/c.tmp"), 'f');
+	T_EQ_INT(dld_kind("textures/c/c.wal.tmp"), 'f');
 	dld_game("dleinst");
 	T_EQ_INT(dld_kind("textures/c/c.wal"), 'f');
-	T_EQ_INT(dld_kind("textures/c/c.tmp"), '-');
+	T_EQ_INT(dld_kind("textures/c/c.wal.tmp"), '-');
 	dld_done();
 }
 
@@ -1480,4 +1509,180 @@ TEST(download_end_independent_a)
 TEST(download_end_independent_b)
 {
 	dle_independent();
+}
+
+/* ---- the temporary name is the whole name plus ".tmp" (FIX268) ---- */
+
+/* the bytes of name in the write directory, or "-" */
+static const char *
+dlt_read(const char *name)
+{
+	static char got[16];
+	FILE *f = fopen(va("%s/%s", FS_Gamedir(), name), "rb");
+	size_t n;
+
+	if (!f)
+	{
+		return "-";
+	}
+
+	n = fread(got, 1, sizeof(got) - 1, f);
+	got[n] = '\0';
+	fclose(f);
+
+	return got;
+}
+
+/* first is begun and interrupted, then second is asked for: it starts at
+   its own beginning and is installed, first's partial file is untouched,
+   and first then goes on where it was */
+static void
+dlt_apart(const char *dir, const char *first, const char *second)
+{
+	char fn[MAX_OSPATH], temp[MAX_OSPATH], want[MAX_OSPATH + 16];
+
+	t_write_file(va("%s/.keep", dir), "", 0);
+	dld_game(dir);
+	snprintf(temp, sizeof(temp), "%s.tmp", first);
+	dle_begin(first);
+
+	/* as CL_Disconnect and svc_reconnect do */
+	fclose(cls.download);
+	cls.download = NULL;
+	T_EQ_STR(dlt_read(temp), "a");
+
+	Q_strlcpy(fn, second, sizeof(fn));
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	snprintf(want, sizeof(want), "download %s", second);
+	T_EQ_STR(dld_request(), want);
+	dld_answer();
+	T_EQ_STR(dlt_read(second), "abc");
+	T_EQ_STR(dlt_read(temp), "a");
+
+	Q_strlcpy(fn, first, sizeof(fn));
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	snprintf(want, sizeof(want), "download %s 1", first);
+	T_EQ_STR(dld_request(), want);
+	dld_chunk(2, 100);
+	T_CHECK(cls.download == NULL);
+	T_EQ_STR(dlt_read(first), "aab");
+	T_EQ_STR(dlt_read(temp), "-");
+	dld_done();
+}
+
+/* (a) two names in a directory with a '.' in its name. Mutant: the
+   temporary name built with COM_StripExtension again (both are
+   textures/a.tmp, and the second resumes the first's byte) */
+TEST(download_temp_dotted_directory)
+{
+	dlt_apart("dltdot", "textures/a.b/x.wal", "textures/a.b/y.wal");
+}
+
+/* (b) a sky's two formats, which the sky stage asks for one after the
+   other. Mutant: the name cut at the first '.' of its last component
+   (both are env/s_bk.tmp) */
+TEST(download_temp_sky_formats)
+{
+	dlt_apart("dltsky", "env/s_bk.tga", "env/s_bk.pcx");
+}
+
+/* (c) two names that differ after a second '.'. Mutant: as for (b),
+   both are maps/a.tmp */
+TEST(download_temp_second_dot)
+{
+	dlt_apart("dltbsp", "maps/a.b.bsp", "maps/a.c.bsp");
+}
+
+/* (d) a partial file of the name is resumed at its length, and what comes
+   is added to it. Mutant: the name looked for on resume is not the one
+   the download is written to, or the "r+b" open becomes "wb" */
+TEST(download_temp_resumes_own)
+{
+	char fn[] = "textures/r/r.wal";
+
+	t_write_file("dltres/textures/r/r.wal.tmp", "ab", 2);
+	dld_game("dltres");
+	t_console_reset();
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	T_CONSOLE_HAS("Resuming");
+	T_EQ_STR(cls.downloadtempname, "textures/r/r.wal.tmp");
+	T_EQ_STR(dld_request(), "download textures/r/r.wal 2");
+	dld_chunk(3, 100);
+	T_CHECK(cls.download == NULL);
+	T_EQ_STR(dlt_read("textures/r/r.wal"), "ababc");
+	T_EQ_STR(dlt_read("textures/r/r.wal.tmp"), "-");
+	dld_done();
+}
+
+/* (e) a partial file left under the name of the scheme before FIX268 is
+   neither resumed nor removed: the download starts at its beginning.
+   Mutant: the old name tried when the new one is not there */
+TEST(download_temp_old_name_left)
+{
+	char fn[] = "textures/o/o.wal";
+
+	t_write_file("dltold/textures/o/o.tmp", "zz", 2);
+	dld_game("dltold");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	T_EQ_STR(dld_request(), "download textures/o/o.wal");
+	dld_chunk(3, 100);
+	T_CHECK(cls.download == NULL);
+	T_EQ_STR(dlt_read("textures/o/o.wal"), "abc");
+	T_EQ_STR(dlt_read("textures/o/o.tmp"), "zz");
+	dld_done();
+}
+
+/* (f) a name that fits where its temporary name does not (the four bytes
+   of ".tmp") is refused as too long, nothing is asked for, and the names
+   of the download in progress are kept. Mutant: the result of the
+   Q_strlcat in CL_DownloadTempName ignored. That mutant is equivalent at
+   both callers: CL_DownloadFileName refuses the cut name too, since it is
+   MAX_OSPATH - 1 bytes and the write directory goes before it. This pins
+   what the player sees, not the check */
+TEST(download_temp_too_long)
+{
+	static char name[MAX_OSPATH];
+	int len;
+
+	for (len = MAX_OSPATH - 4; len < MAX_OSPATH; len++)
+	{
+		dld_game("dltlong");
+		Q_strlcpy(cls.downloadname, "textures/a/a.wal", sizeof(cls.downloadname));
+		Q_strlcpy(cls.downloadtempname, "textures/a/a.wal.tmp", sizeof(cls.downloadtempname));
+		memset(name, 'n', len);
+		memcpy(name, "textures/", 9);
+		name[len] = '\0';
+		t_console_reset();
+		T_EQ_INT(CL_CheckOrDownloadFile(name), true);
+		T_CONSOLE_HAS("too long");
+		T_EQ_INT(cls.netchan.message.cursize, 0);
+		T_EQ_INT(cls.downloadnumber, 0);
+		T_EQ_STR(cls.downloadname, "textures/a/a.wal");
+		T_EQ_STR(cls.downloadtempname, "textures/a/a.wal.tmp");
+	}
+
+	dld_done();
+}
+
+/* (g) the server is asked for the final name, never the temporary one:
+   the protocol is unchanged. Mutant: the request built from the
+   temporary name */
+TEST(download_temp_request_names_final)
+{
+	char fn[] = "maps/g.b.bsp";
+
+	dld_game("dltreq");
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	T_EQ_STR(dld_request(), "download maps/g.b.bsp");
+	T_EQ_STR(cls.downloadname, "maps/g.b.bsp");
+	T_EQ_STR(cls.downloadtempname, "maps/g.b.bsp.tmp");
+
+	Cmd_TokenizeString("download sound/g.c/h.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/g.c/h.wav");
+	T_EQ_STR(cls.downloadname, "sound/g.c/h.wav");
+	T_EQ_STR(cls.downloadtempname, "sound/g.c/h.wav.tmp");
+	dld_done();
 }

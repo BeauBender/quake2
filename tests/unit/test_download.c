@@ -328,7 +328,7 @@ TEST(download_filter_nodownload_list_and_existing)
 	Q_strlcpy(path, "maps\\new.bsp", sizeof(path));
 	T_CHECK(!CL_CheckOrDownloadFile(path));
 	T_EQ_STR(cls.downloadname, "maps/new.bsp");
-	T_EQ_STR(cls.downloadtempname, "maps/new.tmp");
+	T_EQ_STR(cls.downloadtempname, "maps/new.bsp.tmp");
 	T_EQ_INT(cls.downloadnumber, 1);
 }
 
@@ -353,7 +353,7 @@ TEST(download_chunk_size)
 
 	reset_client();
 	Q_strlcpy(cls.downloadname, "maps/chunk.bsp", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "maps/chunk.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "maps/chunk.bsp.tmp", sizeof(cls.downloadtempname));
 
 	/* TASK1: a size larger than the rest of the message drops the
 	   connection before anything is written. */
@@ -361,14 +361,14 @@ TEST(download_chunk_size)
 	T_EXPECT_DROP(CL_ParseDownload());
 	T_CONSOLE_HAS("Bad download chunk size 40, only 3 bytes in message.");
 	T_CHECK(cls.download == NULL);
-	T_EQ_INT(FS_LoadFile("maps/chunk.tmp", NULL), -1);
+	T_EQ_INT(FS_LoadFile("maps/chunk.bsp.tmp", NULL), -1);
 
 	/* The boundary: one byte more than the message holds is refused. */
 	server_sends(4, 50, "abc", 3);
 	T_EXPECT_DROP(CL_ParseDownload());
 	T_CONSOLE_HAS("Bad download chunk size 4, only 3 bytes in message.");
 	T_CHECK(cls.download == NULL);
-	T_EQ_INT(FS_LoadFile("maps/chunk.tmp", NULL), -1);
+	T_EQ_INT(FS_LoadFile("maps/chunk.bsp.tmp", NULL), -1);
 
 	server_sends(-2, 50, "abc", 3);
 	T_EXPECT_DROP(CL_ParseDownload());
@@ -402,7 +402,7 @@ TEST(download_chunk_size)
 		FS_FreeFile(buf);
 	}
 
-	T_EQ_INT(FS_LoadFile("maps/chunk.tmp", NULL), -1);
+	T_EQ_INT(FS_LoadFile("maps/chunk.bsp.tmp", NULL), -1);
 }
 
 /* FIX161: the players tests run with the working directory set to the
@@ -448,7 +448,7 @@ TEST(download_players_lands_in_gamedir)
 	T_REQUIRE(cwd_enter(cwd, sizeof(cwd)));
 	reset_client();
 	Q_strlcpy(cls.downloadname, "players/f161m/skin.pcx", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "players/f161m/skin.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "players/f161m/skin.pcx.tmp", sizeof(cls.downloadtempname));
 	Com_sprintf(path, sizeof(path), "%s/players/f161m/skin.pcx", FS_Gamedir());
 	Sys_Remove(path);
 
@@ -493,7 +493,7 @@ TEST(download_players_existing_target_kept)
 	T_REQUIRE(cwd_enter(cwd, sizeof(cwd)));
 	reset_client();
 	Q_strlcpy(cls.downloadname, "players/f161k/skin.pcx", sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "players/f161k/skin.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "players/f161k/skin.pcx.tmp", sizeof(cls.downloadtempname));
 	CL_DownloadFileName(path, sizeof(path), cls.downloadname);
 	CL_DownloadFileName(tmp, sizeof(tmp), cls.downloadtempname);
 	FS_CreatePath(path);
@@ -597,7 +597,7 @@ TEST(download_parse_name_too_long)
 	/* the temp name fits, the final name does not: no temp file is left */
 	reset_client();
 	Q_strlcpy(cls.downloadname, longname, sizeof(cls.downloadname));
-	Q_strlcpy(cls.downloadtempname, "maps/f161m.tmp", sizeof(cls.downloadtempname));
+	Q_strlcpy(cls.downloadtempname, "maps/f161m.bsp.tmp", sizeof(cls.downloadtempname));
 	CL_DownloadFileName(tmp, sizeof(tmp), cls.downloadtempname);
 	server_sends(3, 100, "abc", 3);
 	t_console_reset();

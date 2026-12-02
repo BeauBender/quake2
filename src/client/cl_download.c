@@ -665,8 +665,8 @@ CL_DownloadFilter(const char *filename)
 		/* a container the filesystem mounts (fs_packtypes): its
 		   autoexec.cfg or config.cfg would be run as commands */
 		".pak",
-		/* the temp name of a download is the name without its
-		   extension plus ".tmp": no final name may collide with one */
+		/* the temp name of a download is the whole name plus ".tmp"
+		   (CL_DownloadTempName): no final name may collide with one */
 		".tmp",
 		NULL,
 	};
@@ -723,6 +723,33 @@ CL_DownloadFilter(const char *filename)
 }
 
 /*
+ * The temp name of a download: the whole final name plus ".tmp",
+ * so two final names never share one (the old scheme cut the name
+ * at its first dot, and env/<sky>_bk.pcx and env/<sky>_bk.tga, both
+ * asked for by the sky stage, wrote to the same env/<sky>_bk.tmp).
+ * No final name ends in ".tmp" (CL_DownloadFilter), so no final
+ * name is another's temp name either.
+ *
+ * Fails closed: returns false if the name does not fit in len, and
+ * the callers refuse the download.
+ */
+static qboolean
+CL_DownloadTempName(char *temp, size_t len, const char *final)
+{
+	if ((len == 0) || ((size_t)Q_strlcpy(temp, final, (int)len) >= len))
+	{
+		return false;
+	}
+
+	if ((size_t)Q_strlcat(temp, ".tmp", (int)len) >= len)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+/*
  * Returns true if the file exists, otherwise it attempts
  * to start a download from the server.
  */
@@ -756,13 +783,15 @@ CL_CheckOrDownloadFile(const char *filename)
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
-	COM_StripExtension(final, temp);
-	Q_strlcat(temp, ".tmp", sizeof(temp));
+	name[0] = '\0';
 
-	/* check to see if we already have a tmp for this
-	   file, if so, try to resume and open the file if
-	   not opened yet */
-	CL_DownloadFileName(name, sizeof(name), temp);
+	if (CL_DownloadTempName(temp, sizeof(temp), final))
+	{
+		/* check to see if we already have a tmp for this
+		   file, if so, try to resume and open the file if
+		   not opened yet */
+		CL_DownloadFileName(name, sizeof(name), temp);
+	}
 
 	if (!name[0])
 	{
@@ -833,10 +862,12 @@ CL_Download_f(void)
 	/* download to a temp name, and only rename
 	   to the real name when done, so if interrupted
 	   a runt file wont be left */
-	COM_StripExtension(filename, temp);
-	Q_strlcat(temp, ".tmp", sizeof(temp));
+	name[0] = '\0';
 
-	CL_DownloadFileName(name, sizeof(name), temp);
+	if (CL_DownloadTempName(temp, sizeof(temp), filename))
+	{
+		CL_DownloadFileName(name, sizeof(name), temp);
+	}
 
 	if (!name[0])
 	{
@@ -1007,8 +1038,9 @@ CL_ParseDownload(void)
 		else
 		{
 			/* another name was asked for meanwhile: what came since may
-			   be that file. Only the temporary name's directories were
-			   made: where the final one needs others that are not there,
+			   be that file. The temporary name is in the final one's
+			   directory (CL_DownloadTempName), made or found when it was
+			   opened: if it went away meanwhile, it is not made again and
 			   the rename fails */
 			if (!strcmp(cls.downloadname, download_name))
 			{
