@@ -6,8 +6,11 @@ the lower buttons toward the middle. Portrait has its own placement now; landsca
 had. The branch stands on FIX207, FIX210, TASK277 and TASK278.
 
 The numbers below were computed by hand from the formulas. The build, the unit tests, every mutant and
-the simulator runs of 2026-12-01 are in "Runs done"; what is still owed is at the end. The "not run" in the
-mutant table's state column is replaced by the killer in "Runs done".
+the simulator runs of 2026-12-01 are in "Runs done"; what is still owed is at the end. The mutant table's
+state column gives the result of each mutant; "Runs done" lists the mutants one by one with their killers.
+
+Files touched beyond the card's list: `src/client/input/header/touch.h` (the layout's interface and the
+portrait predicate), `doc/040_cvarlist.md` (the cvar text for the overlay) and this runbook.
 
 ## The layout
 
@@ -94,18 +97,18 @@ test at the default size stays landscape alone, since portrait has its own.
 
 | test (`touch_...`) | mutant of `touch.c` it is to kill | state |
 | --- | --- | --- |
-| `landscape_and_square_layouts_are_byte_for_byte_the_base` | `>=` for `>` in `IsPortrait`; the 44 floor after the scale in landscape; 0.1 or 0.11 changed there | not run |
-| `portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap` | the `/ 3.1f` limit dropped (600x620 and 600x601 at size 2: Use above the safe top; the iPad with the status bar stays inside, its Use at 158.8); `/ 4.5f` dropped (180x600); the strip's `0.2` limit dropped (100x400) | not run |
-| `portrait_button_is_at_least_44_points_at_every_scale` | the floor before the scale, for `b`; the same for `top`; `/ 3.1f` made `/ 3.3f` (341x342) | not run |
-| `portrait_sticks_are_half_the_width_each_at_the_bottom` | `- 2.0f * p` on the look zone; the split at a third; `depth` without its `0.5`, without its `0.4`, at half the height, and at 0.6 of the height (the zone height is checked there, which `rings_at_rest` does not) | not run |
-| `portrait_rings_at_rest_are_whole_and_in_the_lower_half` | the radius limit `0.2` dropped; zones that begin at the strip | not run |
-| `portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds` | crouch in the second column; `- b` dropped from `y0`; jump and use exchanged | not run |
-| `portrait_swap_mirrors_every_zone` | the mirror skipped in portrait | not run |
-| `portrait_scale_is_held_to_its_range_and_never_shrinks_a_button` | `top` for `0.2f * safe.w` in the `/ 3.1f` limit (600x620); `scale` dropped from `b` | not run |
-| `portrait_one_finger_to_a_zone_and_buttons_before_sticks` | the one-finger loop dropped; sticks before buttons; the move zone begun higher than the sticks | not run |
-| `a_turn_lets_every_finger_go_until_it_lifts` | no reset; a reset only from portrait to landscape; only the other way; `IsPortrait` with a margin (600x600 to 600x601) | not run |
-| `an_inset_change_within_one_orientation_keeps_the_fingers` | a reset on any change of the rectangle; on every call | not run |
-| `every_form_factor_zones_...`, `every_form_factor_each_drawn_button_...` | TASK277's mutants, on the portrait rows | not run |
+| `landscape_and_square_layouts_are_byte_for_byte_the_base` | `>=` for `>` in `IsPortrait`; the 44 floor after the scale in landscape; 0.1 or 0.11 changed there | killed: `>=`, the floor after the scale and 0.12 for 0.11 (the base-copy test; `>=` also by the turn test); the strip's 0.1 changed to 0.12, killed in a run of 2026-12-01 (`touch_landscape_and_square_layouts_are_byte_for_byte_the_base`) |
+| `portrait_zones_lie_in_the_safe_rectangle_and_do_not_overlap` | the `/ 3.1f` limit dropped (600x620 and 600x601 at size 2: Use above the safe top; the iPad with the status bar stays inside, its Use at 158.8); `/ 4.5f` dropped (180x600); the strip's `0.2` limit dropped (100x400) | killed (this test, `every_form_factor_zones_lie_in_...` and more; see "Runs done") |
+| `portrait_button_is_at_least_44_points_at_every_scale` | the floor before the scale, for `b`; the same for `top`; `/ 3.1f` made `/ 3.3f` (341x342) | killed (this test) |
+| `portrait_sticks_are_half_the_width_each_at_the_bottom` | `- 2.0f * p` on the look zone; the split at a third; `depth` without its `0.5`, without its `0.4`, at half the height, and at 0.6 of the height (the zone height is checked there, which `rings_at_rest` does not) | killed (this test; `portrait_rings_at_rest_...` also for two) |
+| `portrait_rings_at_rest_are_whole_and_in_the_lower_half` | the radius limit `0.2` dropped; zones that begin at the strip | killed (this test) |
+| `portrait_game_buttons_stand_on_the_sticks_in_the_outer_thirds` | crouch in the second column; `- b` dropped from `y0`; jump and use exchanged | killed (this test; `- b` also by `portrait_zones_lie_in_...`) |
+| `portrait_swap_mirrors_every_zone` | the mirror skipped in portrait | killed (this test) |
+| `portrait_scale_is_held_to_its_range_and_never_shrinks_a_button` | `top` for `0.2f * safe.w` in the `/ 3.1f` limit (600x620); `scale` dropped from `b` | killed (this test) |
+| `portrait_one_finger_to_a_zone_and_buttons_before_sticks` | the one-finger loop dropped; sticks before buttons; the move zone begun higher than the sticks | killed (this test; the one-finger loop also by `a_zone_takes_one_finger`) |
+| `a_turn_lets_every_finger_go_until_it_lifts` | no reset; a reset only from portrait to landscape; only the other way; `IsPortrait` with a margin (600x600 to 600x601) | killed (this test) |
+| `an_inset_change_within_one_orientation_keeps_the_fingers` | a reset on any change of the rectangle; on every call | killed (this test) |
+| `every_form_factor_zones_...`, `every_form_factor_each_drawn_button_...` | TASK277's mutants, on the portrait rows | killed on the portrait mutants above (`every_form_factor_*` seen to fail); TASK277's own mutants not rerun |
 
 Before this card there was no pin of the landscape numbers, only properties. The first test holds a
 frozen copy of the base's formula and compares every byte of the layout over every landscape and square
@@ -166,7 +169,7 @@ window of the file, at the six scales and three out of range.
 | `IsPortrait` with a margin of 2 points | `a_turn_lets_every_finger_go_until_it_lifts` and nine more |
 | reset on any change of the rectangle; on every call | `an_inset_change_within_one_orientation_keeps_the_fingers` |
 
-  Not mutated: the landscape strip's 0.1 on its own, and TASK277's own mutants on the portrait rows (the
+  The landscape strip's 0.1 was mutated afterwards (0.12, killed). Not mutated: TASK277's own mutants on the portrait rows (the
   `every_form_factor_*` tests were seen to fail under the portrait mutants above).
 - Simulator, `scripts/ios-sim.sh run` on the app's synthetic data (noise background, so the overlay's outlines are
   what shows), two starts each: `+ios_orientation portrait`, then `+ios_orientation landscapeleft` (an engine
