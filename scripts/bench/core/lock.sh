@@ -78,9 +78,9 @@
 # with waitid(WSTOPPED), so it sees such a stop, or any stop signal to the
 # leader: it says so ("stopped"), stops the group as on a signal (TERM and
 # CONT, KILL after the lock's grace), and lock run exits 74 with the lock
-# freed, as before TASK221 slice 3. Only the leader's stop is seen, as the
-# shell watch saw it. A terminal's Ctrl-C reaches the lock shell, not
-# the command. The holder file's child= is the supervisor's pid. The
+# freed, as before TASK221 slice 3. A stop of another member of the
+# group is seen too, at the supervisor's tick of a second (FIX275). A
+# terminal's Ctrl-C reaches the lock shell, not the command. The holder file's child= is the supervisor's pid. The
 # supervisor shares the lock shell's process group, so neither pid stands
 # for the command's group: the supervisor's events file is kept in the lock
 # directory (<state>/lock/bench-sv.<pid>.<random>, BENCH_BOUNDED_EVDIR),

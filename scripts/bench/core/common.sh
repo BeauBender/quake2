@@ -350,8 +350,8 @@ bench_sv() {
 # "untold" (125). A stopped command
 # (a stop signal) is not told apart: the supervisor's CONT ends the
 # stop at the wall time; with BENCH_BOUNDED_ONSTOP=end (the lock run,
-# FIX239) the supervisor is run with --on-stop end, so a stopped leader is
-# said ("stopped" event) and its group stopped at once, and the status is
+# FIX239) the supervisor is run with --on-stop end, so a stopped leader
+# (or member, FIX275) is said ("stopped" event) and its group stopped at once, and the status is
 # 74 with BENCH_BOUNDED_HOW "stopped". Two settings, each empty for none, read at a poll
 # of the supervisor every second (bench_nap 1) while it runs:
 # BENCH_BOUNDED_QUIT, whole seconds: at that time the supervisor gets TERM
