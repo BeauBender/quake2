@@ -799,6 +799,42 @@ test_ao_items_apply(void)
 	CHECK(Greyed("AO trace size") && Greyed("AO rays"), "AO items enabled with r_rt_ao 0");
 	Apply();
 	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0, "AO cvars written while greyed");
+
+	/* FIX270: the items follow r_rt_ao as ref_metal runs it (RM_Effect): Retro reads the user's 1 as 0, so they are
+	   greyed with that reason and nothing is written */
+	Reset();
+	SetCv("r_rt_ao", "1");
+	SetCv("r_rt_ao_scale", "0.5");
+	SetCv("r_rt_ao_rays", "2");
+	SetCv("r_presentation", "2");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Greyed("AO rays") && Item("AO rays")->statusbar &&
+		!strcmp(Item("AO rays")->statusbar, "off: set by the presentation"),
+		"AO items under Retro with r_rt_ao 1: greyed %d, %s", Greyed("AO rays"),
+		Item("AO rays")->statusbar ? Item("AO rays")->statusbar : "(none)");
+	CheckStatus("AO under Retro", Item("AO rays")->statusbar);
+	Apply();
+	CHECK(Writes("r_rt_ao_scale") == 0 && Writes("r_rt_ao_rays") == 0 && !strcmp(Str("r_rt_ao"), "1"),
+		"AO cvars written under Retro: scale %d, rays %d, r_rt_ao %s", Writes("r_rt_ao_scale"),
+		Writes("r_rt_ao_rays"), Str("r_rt_ao"));
+	SetCv("r_presentation", "0");
+
+	/* the A/B harness's B side reads it 0 over the user's 1: greyed, with the B side as the reason */
+	SetCv("r_rt_ab", "x|r_rt_ao=0;");
+	Open("metal", "31");
+	CHECK(Greyed("AO trace size") && Item("AO trace size")->statusbar &&
+		!strcmp(Item("AO trace size")->statusbar, "off: set by the A/B side (r_rt_ab)"),
+		"AO items under B r_rt_ao=0 with r_rt_ao 1: greyed %d, %s", Greyed("AO trace size"),
+		Item("AO trace size")->statusbar ? Item("AO trace size")->statusbar : "(none)");
+	CheckStatus("AO under the A/B side", Item("AO trace size")->statusbar);
+
+	/* and 1 over the user's 0: live */
+	SetCv("r_rt_ao", "0");
+	SetCv("r_rt_ab", "x|r_rt_ao=1;");
+	Open("metal", "31");
+	CHECK(!Greyed("AO trace size") && !Greyed("AO rays"), "AO items greyed under B r_rt_ao=1 with r_rt_ao 0");
+	SetCv("r_rt_ab", "");
+	SetCv("r_rt_ao", "0");
 }
 
 /* TASK121: the colour space item: always shown, greyed with its reason off Metal, written when it changed */

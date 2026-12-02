@@ -14,9 +14,12 @@
  */
 
 #include <math.h>
+#include <stdlib.h>
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_ab_value.h"
+#include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
 #include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
@@ -792,6 +795,39 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	}
 	/* the four effect switches reach the renderer through rm_rt_wanted; the gun shadow is read raw, != 0 */
 	return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);
+}
+
+/*
+ * FIX270: whether ambient occlusion runs, as the renderer reads r_rt_ao: RM_Effect (rm_main.c) takes the B side of
+ * the A/B harness (ab_spec, r_rt_ab, through common/rm_ab_value.h) over the user's value, the presentation's row
+ * (common/rm_pres_table.h) over both, and rm_rtao_on (rm_rtao.c) reads the result through rm_ao_read. *why, when not
+ * NULL, gets the reason line of the overlay that reads AO off, else NULL (AO on, or off by the user's own value).
+ */
+/* mirror: rm_rtao_on */
+int
+VidRules_AOOn(const char *renderer, int available, float presentation, const char *ab_spec, float user,
+	const char **why)
+{
+	char b[RM_AB_MAXVALUE];
+	float v = user;
+	const char *by = NULL;
+	int on;
+
+	if (ab_spec && ab_spec[0] && rm_ab_lookup(ab_spec, "r_rt_ao", b, sizeof(b)))
+	{
+		v = (float)strtod(b, NULL);
+		by = "off: set by the A/B side (r_rt_ab)";
+	}
+	if (PresDecides(RT_AO, renderer, available, presentation, &v))
+	{
+		by = "off: set by the presentation";
+	}
+	on = rm_ao_read(v);
+	if (why)
+	{
+		*why = on ? NULL : by;
+	}
+	return on;
 }
 
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */

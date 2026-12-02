@@ -34,7 +34,6 @@
 #include "header/qmenu.h"
 #include "header/vidrules.h"
 #include "header/optsearch.h"
-#include "../refresh/metal/common/rm_ao_reader.h"
 
 extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
@@ -2488,12 +2487,17 @@ VID_MenuInit(void)
 	}
 
 	/* The ray-traced AO's trace size and rays (TASK157): greyed on other
-	   renderers and while r_rt_ao is off, read without creating them. */
+	   renderers and while r_rt_ao is off, read without creating them.
+	   FIX270: off as the renderer runs it (VidRules_AOOn: the A/B side and
+	   the presentation over the user's value), with the overlay's reason. */
 	{
 		static const char *ao_scale_names[] = { "full", "1/2", "1/3", NULL };
 		static const char *ao_rays_names[] = { "1", "2", NULL };
 		static const char *ao_na_names[] = { "n/a", NULL };
-		const int ao_on = rm_ao_read(Cvar_VariableValue("r_rt_ao"));
+		const char *ao_why = NULL;
+		const int ao_on = VidRules_AOOn(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+				Cvar_VariableValue("r_presentation"), Cvar_VariableString("r_rt_ab"),
+				Cvar_VariableValue("r_rt_ao"), &ao_why);
 
 		s_ao_scale_list.generic.type = MTYPE_SPINCONTROL;
 		s_ao_scale_list.generic.name = "AO trace size";
@@ -2511,6 +2515,13 @@ VID_MenuInit(void)
 
 		SetRule(&s_ao_scale_list.generic, VIDITEM_AO_SCALE, ao_on);
 		SetRule(&s_ao_rays_list.generic, VIDITEM_AO_RAYS, ao_on);
+
+		/* an overlay that reads AO off says so, on Metal (elsewhere the renderer's own line stands) */
+		if (!ao_on && ao_why && (VidRules_Renderer(s_built_renderer) == VIDREF_METAL))
+		{
+			s_ao_scale_list.generic.statusbar = ao_why;
+			s_ao_rays_list.generic.statusbar = ao_why;
+		}
 
 		if (s_ao_scale_list.generic.flags & QMF_GRAYED)
 		{

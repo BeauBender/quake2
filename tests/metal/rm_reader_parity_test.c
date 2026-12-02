@@ -19,10 +19,13 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
+#include "common/rm_ab_value.h"
 #include "common/rm_ao_reader.h"
+#include "common/rm_pres_table.h"
 #include "header/rm_metalfx.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtao.h"
@@ -51,6 +54,26 @@ static int checks, failures;
 		} \
 	} while (0)
 
+/*
+ * FIX270: r_rt_ao as the renderer runs it, the value rm_rtaoscene.c hands rm_rtao_on: RM_Effect (rm_main.c) takes
+ * the B side of r_rt_ab over the user's value (rm_ab_value, which is common/rm_ab_value.h's rm_ab_lookup:
+ * rm_rtgate_test.c holds the two equal), then rm_pres_value (rm_rtgate.c: the mode's row, else that value), for the
+ * mode in force (rm_pres_decide: a mode that needs ray tracing is Stock on a device without it). This host binary
+ * links neither rm_main.c nor rm_rtgate.c, so tests/check-ref-metal.sh (segment 10.26) pins each of those lines.
+ */
+static float
+effect_ao(int mode, const char *ab, float user)
+{
+	char b[RM_AB_MAXVALUE];
+	float v;
+
+	if (ab && ab[0] && rm_ab_lookup(ab, "r_rt_ao", b, sizeof(b)))
+	{
+		user = (float)strtod(b, NULL);
+	}
+	return rm_pres_row(mode, "r_rt_ao", &v) ? v : user;
+}
+
 int
 main(void)
 {
@@ -73,6 +96,66 @@ main(void)
 				"r_rt_ao %g: want %d, renderer %d, menu %d", ao_in[i], ao_out[i], rm_rtao_on(ao_in[i], 1, 0),
 				rm_ao_read(ao_in[i]));
 		}
+	}
+
+	{
+		/*
+		 * FIX270: the menu's AO lists (VidRules_AOOn, which videomenu.c greys them by) against the renderer's AO
+		 * (rm_rtao_on of effect_ao), every value of the sweep under every presentation and B side, on a device with
+		 * and without ray tracing. tests/check-ref-metal.sh's reader-parity mutants maoraw (VidRules_AOOn reads the
+		 * user's value, the menu before FIX270) and maoab (its A/B step dropped) fail here: "x|r_rt_ao=0;" over a
+		 * user's 1 under Stock (both), and Retro's or Ray traced's row over a user's 1 (maoraw).
+		 */
+		const float ao_sweep[] = { 0.0f, 1.0f, 2.0f, -1.0f, 0.5f, 1e30f, INFINITY, -INFINITY, NAN };
+		const char *ab_sides[] = {
+			"",                                    /* A: the user's values */
+			"x|r_rt_ao=0;",                        /* B reads AO off */
+			"x|r_rt_ao=1;",                        /* B reads AO on */
+			"x|r_rt_ao=nan;",                      /* B's value not finite: off on both sides */
+			"x|r_rt_ao=inf;",
+			"x|r_rt_ao=;",                         /* an empty value: strtod reads 0 */
+			"x|r_rt_ao_range=64;",                 /* a B side without r_rt_ao: the user's stands */
+			"B: y|r_rt_ao_range=32;r_rt_ao=2;",    /* r_rt_ao after a longer name that begins like it */
+			"x|r_rt_ao=0",                         /* no ';': not a B side the harness wrote, the user's stands */
+			"x r_rt_ao=0;",                        /* no '|': the same */
+		};
+
+		for (size_t i = 0; i < sizeof(ao_sweep) / sizeof(ao_sweep[0]); i++)
+		{
+			const float v = ao_sweep[i];
+
+			for (int mode = 0; mode < RM_PRES_COUNT; mode++)
+			{
+				for (size_t a = 0; a < sizeof(ab_sides) / sizeof(ab_sides[0]); a++)
+				{
+					const char *ab = ab_sides[a];
+					char b[RM_AB_MAXVALUE];
+					const int over = rm_ab_lookup(ab, "r_rt_ao", b, sizeof(b)) || rm_pres_row(mode, "r_rt_ao", NULL);
+					/* on a device without ray tracing the renderer runs Stock in place of a mode that needs it */
+					const int nort_mode = rm_pres_needs_rt(mode) ? RM_PRES_STOCK : mode;
+					const char *why = "unset";
+
+					CHECK(rm_rtao_on(effect_ao(mode, ab, v), 1, 0) == VidRules_AOOn("metal", 1, (float)mode, ab, v, &why), "r_rt_ao %g, presentation %d, r_rt_ab \"%s\": renderer %d, menu %d", v, mode, ab,
+						rm_rtao_on(effect_ao(mode, ab, v), 1, 0), VidRules_AOOn("metal", 1, (float)mode, ab, v, NULL));
+					/* the reason line: only for AO off, and only when an overlay holds r_rt_ao */
+					CHECK((why == NULL) == (VidRules_AOOn("metal", 1, (float)mode, ab, v, NULL) || !over),
+						"r_rt_ao %g, presentation %d, r_rt_ab \"%s\": reason %s", v, mode, ab, why ? why : "(none)");
+					/* without ray tracing the menu reads the mode in force, as rm_pres_decide picks it */
+					CHECK(rm_ao_read(effect_ao(nort_mode, ab, v)) == VidRules_AOOn("metal", 0, (float)mode, ab, v, NULL),
+						"r_rt_ao %g, presentation %d, r_rt_ab \"%s\", no ray tracing: renderer's value %g, menu %d", v,
+						mode, ab, effect_ao(nort_mode, ab, v), VidRules_AOOn("metal", 0, (float)mode, ab, v, NULL));
+				}
+			}
+			/* r_rt_ab empty and Stock: the menu's decision is the one before FIX270, the user's value read alone */
+			CHECK(VidRules_AOOn("metal", 1, 0.0f, "", v, NULL) == rm_ao_read(v), "r_rt_ao %g under Stock, A: menu %d, "
+				"the user's value %d", v, VidRules_AOOn("metal", 1, 0.0f, "", v, NULL), rm_ao_read(v));
+		}
+		/* the cases the mutants turn: the B side and the presentation over a user's 1 */
+		CHECK(!VidRules_AOOn("metal", 1, 0.0f, "x|r_rt_ao=0;", 1.0f, NULL), "A/B 0 over the user's 1: AO on in the menu");
+		CHECK(VidRules_AOOn("metal", 1, 0.0f, "x|r_rt_ao=1;", 0.0f, NULL), "A/B 1 over the user's 0: AO off in the menu");
+		CHECK(!VidRules_AOOn("metal", 1, (float)RM_PRES_RETRO, "", 1.0f, NULL), "Retro over the user's 1: AO on in the menu");
+		CHECK(VidRules_AOOn("metal", 1, (float)RM_PRES_ENHANCED, "x|r_rt_ao=0;", 0.0f, NULL),
+			"Enhanced over A/B 0: AO off in the menu (the presentation reads after the B side)");
 	}
 
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)

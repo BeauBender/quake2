@@ -1217,7 +1217,9 @@ is.
   `2` (the default) or `1`, which costs less and makes the darkening
   grainier. A value below `1.5` counts as `1`, one above as `2`, one that
   is not a finite number as `2`. In the video menu's renderer options as
-  "AO rays", greyed on other renderers and while `r_rt_ao` is `0`. Saved
+  "AO rays", greyed on other renderers and while `r_rt_ao` is `0` as the
+  renderer runs it (the presentation's or the A/B harness's B side's
+  value where one decides it, with that as the reason). Saved
   with the configuration; applies from the next frame.
 
 * **r_rt_ao_scale**: The share of the 3D view's width and height that
@@ -1232,7 +1234,7 @@ is.
   above, `0.33` below `0.4`); `0`, a negative value or one that is not a
   finite number counts as `0.5`. In the video menu's renderer options as
   "AO trace size" and on the Ray tracing screen as "AO scale", a choice
-  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed on other renderers and while `r_rt_ao` is `0`.
+  of full, 1/2 or 1/3 (the three sizes the renderer tells apart), greyed on other renderers and while `r_rt_ao` is `0`. In the renderer options the list follows `r_rt_ao` as the renderer runs it: greyed, with the reason, where the presentation (`r_presentation`) or the A/B harness's B side (`r_rt_ab`) reads it as `0`, and live where one reads it as `1`.
   Saved with the configuration; applies from the next frame.
   Can be set from Video options > Ray tracing (TASK194), live. Where the device has no ray tracing it does nothing, and the renderer says so at its start (and again after a `vid_restart`):
   `ref_metal: ray tracing: none on this device: the effect scales do nothing`.

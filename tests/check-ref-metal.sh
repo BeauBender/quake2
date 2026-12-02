@@ -1892,7 +1892,9 @@ seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutant
 # <vidrules.c> <rm_rtwater.c> <rm_rt.c> <out> [<rm_metalfx.c>]: the test over those copies; then one-sided mutants, each a reader
 # changed on one side only, which the test must fail: the menu's water hits and the renderer's without their
 # finite test, the menu's accumulation rule without the denoised scaler, the menu's and the renderer's wanted
-# test without its finite test, and (FIX247) the renderer's scaler reader, common/rm_fx_reader.h, without its finite test
+# test without its finite test, and (FIX247) the renderer's scaler reader, common/rm_fx_reader.h, without its finite test.
+# FIX270: the menu's AO switch (VidRules_AOOn) reading the user's value (maoraw) or skipping the A/B step (maoab), and
+# the text pins that hold the test's effect_ao to RM_Effect and the menu's AO lists to VidRules_AOOn (aopin below)
 rrpbuild() {
 	# shellcheck disable=SC2086 # flags is a word list
 	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
@@ -1915,7 +1917,7 @@ else
 fi
 if [ -n "$rrp" ]; then
 	mkdir "${tmp:?}/rrm"
-	for rrm in mhits rhits maccum mwanted rwanted rscaler meffective mgun; do
+	for rrm in mhits rhits maccum mwanted rwanted rscaler meffective mgun maoraw maoab; do
 		rm -rf "${tmp:?}/rrm/common"
 		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_metalfx.c" "${tmp:?}/rrm/"
 		case $rrm in
@@ -1929,6 +1931,13 @@ if [ -n "$rrp" ]; then
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			# the menu's gun shadow row given the finite test (round 1's rule), which the renderer's raw read does not have
 			mgun) sed '/^VidRules_RTEffective(/,/^}/s#return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);#return VidRules_RTEffectWanted(user, 1);#' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			# FIX270: the menu's AO reads the user's value again, the menu before FIX270 (the sweep's B side and
+			# presentation rows over a user's 1 fail it, rm_reader_parity_test.c's FIX270 block)
+			maoraw) sed '/^VidRules_AOOn(/,/^}/s/on = rm_ao_read(v);/on = rm_ao_read(user);/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			# FIX270: the menu's AO without RM_Effect's A/B step ("x|r_rt_ao=0;" over a user's 1 fails it, same block)
+			maoab) sed '/^VidRules_AOOn(/,/^}/s/if (ab_spec \&\& ab_spec\[0\] \&\& rm_ab_lookup(/if (0 \&\& ab_spec \&\& ab_spec[0] \&\& rm_ab_lookup(/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			mwanted) sed '/^VidRules_RTEffectWanted(/,/^}/s/if (!available || !isfinite(v))/if (!available)/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
@@ -1969,7 +1978,51 @@ if [ -n "$rrp" ]; then
 	else
 		rrp_mutants=$((rrp_mutants + 1))
 	fi
-	[ "$rrp_mutants" = 9 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 9 mutants"
+	# FIX270: the test's effect_ao is RM_Effect's path for r_rt_ao (this binary links neither rm_main.c nor
+	# rm_rtgate.c), and the menu greys the AO lists by VidRules_AOOn; these lines hold both. aopin <videomenu.c>
+	# <rm_main.c> <rm_rtgate.c> <rm_rtaoscene.c> prints one line per pin that fails. Mutants, each refused: the menu
+	# reads the raw cvar again (mmenuraw), RM_Effect without its A/B step (reffectab).
+	aopin() {
+		grep -qF 'const int ao_on = VidRules_AOOn(s_built_renderer,' "$1" || echo "videomenu.c no longer greys the AO lists by VidRules_AOOn"
+		! grep -qF 'rm_ao_read(' "$1" || echo "videomenu.c reads r_rt_ao through rm_ao_read alone, past RM_Effect's overlays"
+		awk '/^RM_Effect\(/ { b = 1 } b { print } b && /^}/ { exit }' "$2" > "${tmp:?}/rrm/effect.body"
+		grep -qF 'if (r_rt_ab && r_rt_ab->string[0] && rm_ab_value(r_rt_ab->string, cv->name, b, sizeof(b)))' "${tmp:?}/rrm/effect.body" &&
+			grep -qF 'user = (float)strtod(b, NULL);' "${tmp:?}/rrm/effect.body" ||
+			echo "RM_Effect (rm_main.c) no longer takes the B side of r_rt_ab as effect_ao of rm_reader_parity_test.c does"
+		grep -qF 'return rm_pres_value(rm_presentation, cv->name, user);' "${tmp:?}/rrm/effect.body" ||
+			echo "RM_Effect (rm_main.c) no longer ends in rm_pres_value as effect_ao of rm_reader_parity_test.c does"
+		! grep -qF '"r_rt_ao"' "${tmp:?}/rrm/effect.body" || echo "RM_Effect (rm_main.c) has a case of its own for r_rt_ao, which effect_ao lacks"
+		awk '/^rm_pres_value\(/ { b = 1 } b { print } b && /^}/ { exit }' "$3" | grep -qF 'return rm_pres_row(mode, name, &v) ? v : user;' ||
+			echo "rm_pres_value (rm_rtgate.c) is no longer the mode's row, else the value, as effect_ao has it"
+		awk '/^rm_ab_value\(/ { b = 1 } b { print } b && /^}/ { exit }' "$3" | grep -qF 'return rm_ab_lookup(spec, name, out, len);' ||
+			echo "rm_ab_value (rm_rtgate.c) is no longer common/rm_ab_value.h's rm_ab_lookup, which effect_ao and the menu read"
+		grep -qF 'rm_rtao_on(RM_Effect(r_rt_ao), ao_device, r_fullbright->value)' "$4" ||
+			echo "rm_rtaoscene.c no longer decides the AO by rm_rtao_on(RM_Effect(r_rt_ao), ...), the renderer side of the FIX270 sweep"
+	}
+	aop=$(aopin src/client/menu/videomenu.c "$rm_dir/rm_main.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtaoscene.c")
+	if [ -n "$aop" ]; then
+		printf '%s\n' "$aop"
+		bad "the FIX270 AO pins fail: rm_reader_parity_test.c's AO sweep no longer holds the menu to the renderer"
+	else
+		sed 's/const int ao_on = VidRules_AOOn(s_built_renderer,/const int ao_on = rm_ao_read(Cvar_VariableValue("r_rt_ao")); (void)(s_built_renderer,/' \
+			src/client/menu/videomenu.c > "${tmp:?}/rrm/videomenu.c"
+		sed '/^RM_Effect(/,/^}/s/if (r_rt_ab \&\& r_rt_ab->string\[0\] \&\& rm_ab_value(r_rt_ab->string, cv->name, b, sizeof(b)))/if (0)/' \
+			"$rm_dir/rm_main.c" > "${tmp:?}/rrm/rm_main.c"
+		for aom in mmenuraw reffectab; do
+			case $aom in
+				mmenuraw) aom_v=${tmp:?}/rrm/videomenu.c aom_m=$rm_dir/rm_main.c ;;
+				*) aom_v=src/client/menu/videomenu.c aom_m=${tmp:?}/rrm/rm_main.c ;;
+			esac
+			if cmp -s src/client/menu/videomenu.c "$aom_v" && cmp -s "$rm_dir/rm_main.c" "$aom_m"; then
+				bad "the FIX270 AO pin mutant ($aom) changed nothing"
+			elif [ -z "$(aopin "$aom_v" "$aom_m" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtaoscene.c")" ]; then
+				bad "the FIX270 AO pins pass the mutant ($aom)"
+			else
+				rrp_mutants=$((rrp_mutants + 1))
+			fi
+		done
+	fi
+	[ "$rrp_mutants" = 13 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 13 mutants"
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
@@ -2564,12 +2617,13 @@ r_metalfx_scale videomenu.c 3 | VidRules_ScaleIndex (the menu's own presets, mir
 r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rule
 r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
-r_presentation videomenu.c 12 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and the tuning page's open value
-r_rt_ab videomenu.c 1 | the A/B harness's spec string, shown as which side the tuning page edits; no renderer rule
+r_presentation videomenu.c 13 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), and the tuning page's open value
+r_rt_ab videomenu.c 2 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h
+r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
 r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
 r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
 r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
-r_rt_available videomenu.c 12 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items
+r_rt_available videomenu.c 13 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items
 r_rt_denoiser videomenu.c 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default
 r_rt_water videomenu.c 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on
 r_rt_water_hits videomenu.c 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits
@@ -2747,7 +2801,7 @@ else
 		}
 		case $mm in
 			newcvar) mm_new 'return Cvar_VariableValue("r_rt_sunscale");'; mm_one r_rt_sunscale ;;
-			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 12 ;;
+			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 13 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
 			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 17 ;;

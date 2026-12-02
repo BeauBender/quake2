@@ -271,6 +271,15 @@ int VidRules_MetalFXDecided(const char *renderer, int available, float presentat
 	int debugview, const char **why);
 int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
 /*
+ * FIX270: whether ambient occlusion runs, as ref_metal reads r_rt_ao
+ * (RM_Effect, then rm_rtao_on): the B side of r_rt_ab (ab_spec) over the
+ * user's value user, the presentation's row over both, read through
+ * common/rm_ao_reader.h. *why (when not NULL): the reason line of the
+ * overlay that reads AO off, else NULL (AO on, or off by the user's value).
+ */
+int VidRules_AOOn(const char *renderer, int available, float presentation, const char *ab_spec, float user,
+	const char **why);
+/*
  * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
  * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
  * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
