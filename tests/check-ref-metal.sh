@@ -1794,7 +1794,8 @@ if [ -n "$pm" ]; then
 			rsize) sed 's/\&\& !below)/\&\& ((void)below, 0))/' "$rm_dir/rm_rtgate.c" > "${tmp:?}/pmm/rm_rtgate.c" ;;
 			msize) sed 's/else if (!(isfinite(scale) \&\& (scale >= 1.0f)))/else if (!(isfinite(scale) \&\& (scale >= 1.0f)) || 1)/' \
 				src/client/menu/vidrules.c > "${tmp:?}/pmm/vidrules.c" ;;
-			mshow) sed 's/else if ((e >= 0) \&\& VidRules_RTEffective/else if ((e >= 0) \&\& 0 \&\& VidRules_RTEffective/' \
+			# TASK266: the view's test moved into VidRules_MetalFXDecided's call of MetalFXDecidedAsked
+			mshow) sed 's/(e >= 0) \&\& VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);/(e >= 0) \&\& 0 \&\& VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);/' \
 				src/client/menu/vidrules.c > "${tmp:?}/pmm/vidrules.c" ;;
 		esac
 		if cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/pmm/rm_rtgate.c" && cmp -s src/client/menu/vidrules.c "${tmp:?}/pmm/vidrules.c"; then
@@ -1895,12 +1896,15 @@ seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutant
 # test without its finite test, and (FIX247) the renderer's scaler reader, common/rm_fx_reader.h, without its finite test.
 # FIX270: the menu's AO switch (VidRules_AOOn) reading the user's value (maoraw) or skipping the A/B step (maoab), and
 # the text pins that hold the test's effect_ao to RM_Effect and the menu's AO lists to VidRules_AOOn (aopin below)
+# TASK266: rm_rtsun.c, rm_rtdir.c (and rm_rttemporal.c, which rm_rtsun.c's stats line takes) for the views' readers;
+# the menu's development views without the effect wanted (mviewwant), the direct light's view under every mode
+# (mviewdirect), the switches without the A/B step (mviewab), and the text pins of the views (viewpin below)
 rrpbuild() {
 	# shellcheck disable=SC2086 # flags is a word list
 	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
 		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
-		src/common/shared/shared.c -lm
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm
 }
 rrp=""
 rrp_mutants=0
@@ -1917,7 +1921,7 @@ else
 fi
 if [ -n "$rrp" ]; then
 	mkdir "${tmp:?}/rrm"
-	for rrm in mhits rhits maccum mwanted rwanted rscaler meffective mgun maoraw maoab; do
+	for rrm in mhits rhits maccum mwanted rwanted rscaler meffective mgun maoraw maoab mviewwant mviewdirect mviewab; do
 		rm -rf "${tmp:?}/rrm/common"
 		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_metalfx.c" "${tmp:?}/rrm/"
 		case $rrm in
@@ -1938,6 +1942,16 @@ if [ -n "$rrp" ]; then
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			# FIX270: the menu's AO without RM_Effect's A/B step ("x|r_rt_ao=0;" over a user's 1 fails it, same block)
 			maoab) sed '/^VidRules_AOOn(/,/^}/s/if (ab_spec \&\& ab_spec\[0\] \&\& rm_ab_lookup(/if (0 \&\& ab_spec \&\& ab_spec[0] \&\& rm_ab_lookup(/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			# TASK266: the menu counts a view by its cvar alone, whether or not its effect is wanted (the menu before
+			# TASK266: "r_rt_ao 0, r_rt_ao_show 1, Stock" fails it, rm_reader_parity_test.c's TASK266 block)
+			mviewwant) sed '/^VidRules_ViewAsked(/,/^}/s/return VidRules_RTEffectWanted(EffectValue(/return 1 || VidRules_RTEffectWanted(EffectValue(/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			# TASK266: the direct light's view counted under every mode ("r_rt_direct_show 1 under Stock" fails it)
+			mviewdirect) sed '/^VidRules_ViewAsked(/,/^}/s/if ((view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/if (0 \&\& (view == VIDRT_VIEW_DIRECT) \&\& !RTPrimaryInForce(/' \
+				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
+			# TASK266: the switches without RM_Effect's A/B step ("A/B 0 over the user's shadows 1" fails it)
+			mviewab) sed '/^EffectValue(/,/^}/s/if (ab_spec \&\& ab_spec\[0\] \&\& rm_ab_lookup(/if (0 \&\& ab_spec \&\& ab_spec[0] \&\& rm_ab_lookup(/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
 			mwanted) sed '/^VidRules_RTEffectWanted(/,/^}/s/if (!available || !isfinite(v))/if (!available)/' \
 				src/client/menu/vidrules.c > "${tmp:?}/rrm/vidrules.c" ;;
@@ -2022,7 +2036,62 @@ if [ -n "$rrp" ]; then
 			fi
 		done
 	fi
-	[ "$rrp_mutants" = 13 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 13 mutants"
+	# TASK266: the test's renderer_view_asked and renderer_wanted copy each effect's _ShowAsked and _Wanted, the
+	# effect table's rows and RM_Effect's denoised scaler (none of which this binary links); these lines hold them.
+	# viewpin <dir> reads the scene files from <dir> and prints one line per pin that fails. Mutants, each refused:
+	# the AO's view asked without its effect wanted (rshowasked), the direct light's wanted under every mode (rdirmode).
+	viewpin() {
+		for p in \
+			'rm_rtshadowscene.c|return RM_RTS_Wanted() && r_rt_shadows_show && rm_rts_show(r_rt_shadows_show->value);' \
+			'rm_rtshadowscene.c|return r_rt_shadows && rm_rt_wanted(RM_Effect(r_rt_shadows), rts_device);' \
+			'rm_rtsunscene.c|return RM_RTSun_Wanted() && r_rt_sun_show && rm_rtsun_show(r_rt_sun_show->value);' \
+			'rm_rtsunscene.c|return r_rt_sun && rm_rt_wanted(RM_Effect(r_rt_sun), sun_device) &&' \
+			'rm_rtsunscene.c|rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, RM_RTSun_SkyOk());' \
+			'rm_rtaoscene.c|return RM_RTAO_Wanted() && r_rt_ao_show && rm_rtao_show(r_rt_ao_show->value);' \
+			'rm_rtaoscene.c|return r_rt_ao && rm_rt_wanted(RM_Effect(r_rt_ao), ao_device);' \
+			'rm_rtwaterscene.c|return RM_RTW_Wanted() && r_rt_water_show && rm_rtw_show(r_rt_water_show->value);' \
+			'rm_rtwaterscene.c|return r_rt_water && rm_rt_wanted(RM_Effect(r_rt_water), rtw_device);' \
+			'rm_rtdirscene.c|return RM_RTDir_Wanted() && r_rt_direct_show && rm_rtdir_show(r_rt_direct_show->value);' \
+			'rm_rtdirscene.c|return r_rt_direct && (RM_PresentationMode() == RM_PRES_RTPRIMARY) &&' \
+			'rm_rtdirscene.c|rm_rt_wanted(RM_Effect(r_rt_direct), dir_device);' \
+			'rm_main.c|return rm_dn_metalfx(RM_FX_Denoiser(), rm_rtfx_wanted() && !rm_rtfx_show_asked(),'; do
+			grep -qF "${p#*|}" "$1/${p%%|*}" || echo "${p%%|*} no longer has: ${p#*|}"
+		done
+		# the effect table's views: exactly the five the menu lists, and the models' row, which asks for none
+		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | sort | tr '\n' ' ')
+		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
+			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies and the models'"
+		for f in RM_RTModel_ShowAsked RM_RTModel_Wanted; do
+			[ "$(awk -v f="$f" '$0 == f "(void)" { b = 1; next } b && /return/ { print; exit }' "$1/rm_rtmodelscene.c")" = '	return 0;' ] ||
+				echo "rm_rtmodelscene.c's $f no longer returns 0: the menu counts no view or effect of the models"
+		done
+	}
+	vpp=$(viewpin "$rm_dir")
+	if [ -n "$vpp" ]; then
+		printf '%s\n' "$vpp"
+		bad "the TASK266 view pins fail: rm_reader_parity_test.c's views no longer copy the renderer's"
+	else
+		for vpm in rshowasked rdirmode; do
+			rm -rf "${tmp:?}/vpm"
+			mkdir "${tmp:?}/vpm"
+			cp "$rm_dir/rm_rtshadowscene.c" "$rm_dir/rm_rtsunscene.c" "$rm_dir/rm_rtaoscene.c" "$rm_dir/rm_rtwaterscene.c" \
+				"$rm_dir/rm_rtdirscene.c" "$rm_dir/rm_main.c" "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtmodelscene.c" "${tmp:?}/vpm/"
+			case $vpm in
+				rshowasked) sed 's/return RM_RTAO_Wanted() \&\& r_rt_ao_show \&\& rm_rtao_show(/return r_rt_ao_show \&\& rm_rtao_show(/' \
+					"$rm_dir/rm_rtaoscene.c" > "${tmp:?}/vpm/rm_rtaoscene.c" ;;
+				rdirmode) sed 's/return r_rt_direct \&\& (RM_PresentationMode() == RM_PRES_RTPRIMARY) \&\&/return r_rt_direct \&\&/' \
+					"$rm_dir/rm_rtdirscene.c" > "${tmp:?}/vpm/rm_rtdirscene.c" ;;
+			esac
+			if cmp -s "$rm_dir/rm_rtaoscene.c" "${tmp:?}/vpm/rm_rtaoscene.c" && cmp -s "$rm_dir/rm_rtdirscene.c" "${tmp:?}/vpm/rm_rtdirscene.c"; then
+				bad "the TASK266 view pin mutant ($vpm) changed nothing"
+			elif [ -z "$(viewpin "${tmp:?}/vpm")" ]; then
+				bad "the TASK266 view pins pass the mutant ($vpm)"
+			else
+				rrp_mutants=$((rrp_mutants + 1))
+			fi
+		done
+	fi
+	[ "$rrp_mutants" = 18 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 18 mutants"
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
@@ -2041,6 +2110,8 @@ mirror_exempt() {
 			echo "the presentation float only picks a mode, whose overlay rm_pres_parity_test.c (segment 10.25) holds; the switch values they read go through the tagged RTEffective" ;;
 		VidRules_MetalFXDecided)
 			echo "a copy of rm_pres_fx (rm_rtgate.c) over the presentation and r_metalfx_scale, held by rm_pres_menu_test.c (segment 10.2)" ;;
+		VidRules_EffectsWanted | VidRules_ViewAsked)
+			echo "TASK266: copies of rm_rtfx_wanted and an effect's _ShowAsked, which read cvars and link the scenes; built of the tagged RTWantedAB, RTEffectWanted and ShowRead, and held against the renderer's readers by rm_reader_parity_test.c's TASK266 block (segment 10.26)" ;;
 		VidRules_Hdr) echo "a display rule over the HDR items; its PEAK branch tests hdr != 1.0f itself, the same rule as the tagged HdrInForce" ;;
 		*) return 1 ;;
 	esac
@@ -2598,7 +2669,7 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 (by-name) menu.c 2 | the generic slider's value text, any cvar a slider names
 (by-name) qmenu.c 2 | the generic slider's value, any cvar a slider names (the menu framework)
 (by-name) rtpreset.c 5 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar); no rule is applied
-(by-name) videomenu.c 17 | 14 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 3 are the color light, bloom and dynamic light rows (VidRules_Cvar, gl3, gl4 and vk cvars, r_bloom for gl4), each the item's shown value, with no ref_metal reader
+(by-name) videomenu.c 18 | 15 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, and TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 3 are the color light, bloom and dynamic light rows (VidRules_Cvar, gl3, gl4 and vk cvars, r_bloom for gl4), each the item's shown value, with no ref_metal reader
 r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
@@ -2618,7 +2689,7 @@ r_mode videomenu.c 3 | the mode item's shown value (GetModePos); no renderer rul
 r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
 r_presentation videomenu.c 13 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), and the tuning page's open value
-r_rt_ab videomenu.c 2 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h
+r_rt_ab videomenu.c 4 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does
 r_rt_ao videomenu.c 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read
 r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
 r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
@@ -2804,14 +2875,14 @@ else
 			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 13 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 17 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 18 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
 			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 2 ;;
 			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 2 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 17 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 18 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :

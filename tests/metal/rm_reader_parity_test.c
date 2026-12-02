@@ -11,6 +11,12 @@
  * rm_dn_metalfx, each on a GPU with and without the denoised scaler, and
  * VidRules_RTEffectWanted, VidRules_RTEffective and VidRules_RTWanted against rm_rt_wanted (rm_rt.c)
  * on a device with and without ray tracing.
+ * TASK266 adds the development views and the B side of r_rt_ab:
+ * VidRules_ViewAsked against each effect's _ShowAsked (rm_rtshadow.c,
+ * rm_rtsun.c, rm_rtao.c, rm_rtwater.c and rm_rtdir.c for the views'
+ * readers, rm_rt.c's rm_rt_wanted and rm_rtsun_wanted for their effects),
+ * VidRules_EffectsWanted and VidRules_RTWantedAB against rm_rtfx_wanted's
+ * switches read through RM_Effect's path (effect_value).
  *
  * Each cvar value of the sweep, the ones that are not finite among them, must
  * read the same on both sides: after `set r_rt_denoiser inf` the menu must
@@ -29,6 +35,9 @@
 #include "header/rm_metalfx.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtao.h"
+#include "header/rm_rtdir.h"
+#include "header/rm_rtshadow.h"
+#include "header/rm_rtsun.h"
 #include "header/rm_rtwater.h"
 #include "header/rmb.h"
 #include "header/vidrules.h"
@@ -72,6 +81,75 @@ effect_ao(int mode, const char *ab, float user)
 		user = (float)strtod(b, NULL);
 	}
 	return rm_pres_row(mode, "r_rt_ao", &v) ? v : user;
+}
+
+/* TASK266: effect_ao for any switch name, RM_Effect's path: the B side of r_rt_ab over the user's value, the row over both */
+static float
+effect_value(int mode, const char *ab, const char *name, float user)
+{
+	char b[RM_AB_MAXVALUE];
+	float v;
+
+	if (ab && ab[0] && rm_ab_lookup(ab, name, b, sizeof(b)))
+	{
+		user = (float)strtod(b, NULL);
+	}
+	return rm_pres_row(mode, name, &v) ? v : user;
+}
+
+/* the mode the renderer runs for presentation mode (rm_pres_decide): Stock in place of a mode that needs ray tracing */
+static int
+mode_in_force(int mode, int rt)
+{
+	return (rm_pres_needs_rt(mode) && !rt) ? RM_PRES_STOCK : mode;
+}
+
+/*
+ * TASK266: the switches of the renderer's effect table (rm_rtfx.c) that have a development view, in the menu's
+ * VIDRT_VIEW_ order, and each one's <effect>_ShowAsked: <effect>_Wanted (rm_rt_wanted of RM_Effect(switch); the sun's
+ * also rm_rtsun_wanted with the map's sky test, taken as passed, which the menu cannot see; the direct light's only
+ * under Ray traced in force) and the view's reader of its _show cvar. tests/check-ref-metal.sh (segment 10.26, viewpin)
+ * holds the scenes' lines this copies.
+ */
+static const char *const view_switch[VIDRT_NUM_VIEWS] = { "r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_direct" };
+
+static int
+renderer_view_asked(int view, int mode, int rt, const char *ab, float sw, float show)
+{
+	const int m = mode_in_force(mode, rt);
+	const float e = effect_value(m, ab, view_switch[view], sw);
+
+	switch (view)
+	{
+		case VIDRT_VIEW_SHADOWS:
+			return rm_rt_wanted(e, rt) && rm_rts_show(show);
+		case VIDRT_VIEW_SUN:
+			return rm_rt_wanted(e, rt) && rm_rtsun_wanted(e, rt, 1) && rm_rtsun_show(show);
+		case VIDRT_VIEW_AO:
+			return rm_rt_wanted(e, rt) && rm_rtao_show(show);
+		case VIDRT_VIEW_WATER:
+			return rm_rt_wanted(e, rt) && rm_rtw_show(show);
+		case VIDRT_VIEW_DIRECT:
+			return (m == RM_PRES_RTPRIMARY) && rm_rt_wanted(e, rt) && rm_rtdir_show(show);
+		default:
+			return 0;
+	}
+}
+
+/* TASK266: rm_rtfx_wanted over the four effect switches sw (the direct light's: see VidRules_EffectsWanted) */
+static int
+renderer_wanted(int mode, int rt, const char *ab, const float *sw)
+{
+	const int m = mode_in_force(mode, rt);
+	int on = 0;
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		const float e = effect_value(m, ab, view_switch[k], sw[k]);
+
+		on = on || (rm_rt_wanted(e, rt) && ((k != VIDRT_VIEW_SUN) || rm_rtsun_wanted(e, rt, 1)));
+	}
+	return on;
 }
 
 int
@@ -156,6 +234,135 @@ main(void)
 		CHECK(!VidRules_AOOn("metal", 1, (float)RM_PRES_RETRO, "", 1.0f, NULL), "Retro over the user's 1: AO on in the menu");
 		CHECK(VidRules_AOOn("metal", 1, (float)RM_PRES_ENHANCED, "x|r_rt_ao=0;", 0.0f, NULL),
 			"Enhanced over A/B 0: AO off in the menu (the presentation reads after the B side)");
+	}
+
+	{
+		/*
+		 * TASK266: the development views (VidRules_ViewAsked against the renderer's <effect>_ShowAsked, which
+		 * rm_rtfx_show_asked ORs), each view's reader, and the effects wanted (VidRules_EffectsWanted and
+		 * VidRules_RTWantedAB against rm_rtfx_wanted), every switch value, _show value, presentation and B side, on a
+		 * device with and without ray tracing. tests/check-ref-metal.sh's mutants mviewwant (the menu counts a view
+		 * by its cvar alone, the menu before TASK266), mviewdirect (the direct light's view under every mode) and
+		 * mviewab (the switches without the B side) fail here.
+		 */
+		const float sws[] = { 0.0f, 1.0f, -1.0f, 1e30f, INFINITY, NAN };
+		const float shows[] = { 0.0f, 1.0f, 2.0f, 0.5f, 9.0f, -1.0f, 1e30f, INFINITY, -INFINITY, NAN };
+
+		for (int view = 0; view < VIDRT_NUM_VIEWS; view++)
+		{
+			const char *name = view_switch[view];
+			char ab_sides[5][64];
+
+			CHECK(VidRules_ViewSwitch(view) && !strcmp(VidRules_ViewSwitch(view), name), "view %d: the menu's switch "
+				"%s, the renderer's %s", view, VidRules_ViewSwitch(view) ? VidRules_ViewSwitch(view) : "(none)", name);
+			CHECK(VidRules_ViewCvar(view) && !strncmp(VidRules_ViewCvar(view), name, strlen(name)) &&
+				!strcmp(VidRules_ViewCvar(view) + strlen(name), "_show"), "view %d: cvar %s", view,
+				VidRules_ViewCvar(view) ? VidRules_ViewCvar(view) : "(none)");
+			if (view < VIDTUNE_ACCUM_ROWS)
+			{
+				CHECK(!strcmp(VidRules_RTControl(view)->cvar, name), "switch row %d is %s, not %s", view,
+					VidRules_RTControl(view)->cvar, name);
+			}
+			snprintf(ab_sides[0], sizeof(ab_sides[0]), "%s", "");
+			snprintf(ab_sides[1], sizeof(ab_sides[1]), "x|%s=0;", name);
+			snprintf(ab_sides[2], sizeof(ab_sides[2]), "x|%s=1;", name);
+			snprintf(ab_sides[3], sizeof(ab_sides[3]), "x|%s=nan;", name);
+			snprintf(ab_sides[4], sizeof(ab_sides[4]), "x|%s_scale=1;", name);
+
+			for (size_t s = 0; s < sizeof(sws) / sizeof(sws[0]); s++)
+			{
+				for (size_t h = 0; h < sizeof(shows) / sizeof(shows[0]); h++)
+				{
+					for (int mode = 0; mode < RM_PRES_COUNT; mode++)
+					{
+						for (int rt = 0; rt <= 1; rt++)
+						{
+							for (int a = 0; a < 5; a++)
+							{
+								const char *ab = ab_sides[a];
+								const float sw = sws[s], show = shows[h];
+
+								CHECK(renderer_view_asked(view, mode, rt, ab, sw, show) == VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show),
+									"view %s, %s %g, show %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
+									"menu %d", VidRules_ViewCvar(view), name, sw, show, mode, rt, ab,
+									renderer_view_asked(view, mode, rt, ab, sw, show),
+									VidRules_ViewAsked(view, "metal", rt, (float)mode, ab, sw, show));
+							}
+						}
+					}
+				}
+			}
+		}
+
+		/* the denoised scaler with a view asked or not, an effect wanted: RM_Effect's wanted && !show_asked */
+		for (int asked = 0; asked <= 1; asked++)
+		{
+			CHECK((rm_dn_metalfx(rm_dn_run(2.0f, (unsigned)VIDMFX_ALL), 1 && !asked, 0.0f) == (float)RM_FX_DENOISED) ==
+				(VidRules_MetalFXDecidedDn("metal", 1, 0.0f, VIDMFX_ALL, 0.0f, asked, 2.0f, 1, NULL) == 3),
+				"a view asked %d: the renderer's denoised scaler and the menu's differ", asked);
+		}
+
+		/* the views' readers, one by one: rm_rts_show and its siblings read the same values as one */
+		for (size_t h = 0; h < sizeof(shows) / sizeof(shows[0]); h++)
+		{
+			const float s = shows[h];
+
+			CHECK((rm_rts_show(s) != 0) == VidRules_ShowRead(s), "r_rt_shadows_show %g: renderer %d, menu %d", s,
+				rm_rts_show(s), VidRules_ShowRead(s));
+			CHECK((rm_rtsun_show(s) != 0) == VidRules_ShowRead(s), "r_rt_sun_show %g", s);
+			CHECK((rm_rtao_show(s) != 0) == VidRules_ShowRead(s), "r_rt_ao_show %g", s);
+			CHECK((rm_rtw_show(s) != 0) == VidRules_ShowRead(s), "r_rt_water_show %g", s);
+			CHECK((rm_rtdir_show(s) != 0) == VidRules_ShowRead(s), "r_rt_direct_show %g", s);
+		}
+
+		/* the effects wanted: one switch at a time over the others at 0, and all four at one value */
+		for (size_t s = 0; s < sizeof(sws) / sizeof(sws[0]); s++)
+		{
+			for (int k = -1; k < VIDTUNE_ACCUM_ROWS; k++)
+			{
+				float sw[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				const char *abs_[] = { "", "x|r_rt_shadows=0;", "x|r_rt_ao=1;", "x|r_rt_sun=inf;r_rt_water=2;",
+					"x|r_rt_shadows=0;r_rt_sun=0;r_rt_ao=0;r_rt_water=0;" };
+
+				for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
+				{
+					sw[j] = ((k < 0) || (j == k)) ? sws[s] : 0.0f;
+				}
+				for (int mode = 0; mode < RM_PRES_COUNT; mode++)
+				{
+					for (int rt = 0; rt <= 1; rt++)
+					{
+						for (size_t a = 0; a < sizeof(abs_) / sizeof(abs_[0]); a++)
+						{
+							const int m = mode_in_force(mode, rt);
+
+							CHECK(renderer_wanted(mode, rt, abs_[a], sw) == VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL),
+								"switches %g %g %g %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, "
+								"menu %d", sw[0], sw[1], sw[2], sw[3], mode, rt, abs_[a], renderer_wanted(mode, rt,
+								abs_[a], sw), VidRules_EffectsWanted("metal", rt, (float)mode, abs_[a], sw, NULL));
+							for (int j = 0; j < VIDTUNE_ACCUM_ROWS; j++)
+							{
+								CHECK(rm_rt_wanted(effect_value(m, abs_[a], view_switch[j], sw[j]), rt) == VidRules_RTWantedAB(j, "metal", rt, (float)mode, abs_[a], sw[j]),
+									"%s %g, presentation %d, ray tracing %d, r_rt_ab \"%s\": renderer %d, menu %d",
+									view_switch[j], sw[j], mode, rt, abs_[a],
+									rm_rt_wanted(effect_value(m, abs_[a], view_switch[j], sw[j]), rt),
+									VidRules_RTWantedAB(j, "metal", rt, (float)mode, abs_[a], sw[j]));
+							}
+						}
+					}
+				}
+			}
+		}
+
+		/* the card's cases: the AO's view with AO off, the direct light's view under Ray traced, the B side */
+		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_AO, "metal", 1, 0.0f, "", 0.0f, 1.0f),
+			"r_rt_ao 0, r_rt_ao_show 1, Stock: the menu counts the view the renderer does not");
+		CHECK(VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_RTPRIMARY, "", 0.0f, 1.0f),
+			"r_rt_direct_show 1 under Ray traced: the menu does not count the view the renderer does");
+		CHECK(!VidRules_ViewAsked(VIDRT_VIEW_DIRECT, "metal", 1, (float)RM_PRES_STOCK, "", 1.0f, 1.0f),
+			"r_rt_direct_show 1 under Stock: the menu counts a view the renderer never draws there");
+		CHECK(!VidRules_EffectsWanted("metal", 1, 0.0f, "x|r_rt_shadows=0;", (const float[]){ 1.0f, 0.0f, 0.0f, 0.0f },
+			NULL), "A/B 0 over the user's shadows 1: the menu wants an effect the renderer does not");
 	}
 
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)

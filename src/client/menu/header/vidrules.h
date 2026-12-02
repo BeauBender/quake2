@@ -282,9 +282,10 @@ int VidRules_AOOn(const char *renderer, int available, float presentation, const
 /*
  * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
  * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
- * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
- * one of the four effects, as rm_rtfx_wanted) and no effect's debug view is
- * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
+ * denoised scaler, while an effect is wanted (wanted: VidRules_EffectsWanted,
+ * as rm_rtfx_wanted) and no development view is asked (show_asked: one of
+ * VidRules_ViewAsked's, as rm_rtfx_show_asked; TASK266), on a GPU with it
+ * (VIDMFX_DENOISED in modemask).
  * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
  * 0 where the denoiser that runs is not bilateral, as rm_dn_run and
  * rm_dn_temporal (rm_metalfx.c) have it: at r_rt_denoiser 0, and at 2 on a
@@ -298,10 +299,45 @@ int VidRules_AOOn(const char *renderer, int available, float presentation, const
  * it, else user; the menu's "an effect is wanted".
  */
 int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, float denoiser, int wanted, const char **why);
+	int show_asked, float denoiser, int wanted, const char **why);
 int VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why);
 int VidRules_RTEffectWanted(float v, int available);
 int VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user);
+
+/*
+ * TASK266: the menu's reads of the effect switches and the development
+ * views, as RM_Effect (rm_main.c) and the effect table (rm_rtfx.c) read
+ * them, for the scaler's and the accumulation's greying.
+ * VidRules_RTWantedAB: VidRules_RTWanted with the B side of r_rt_ab
+ * (ab_spec, NULL or "" for none) over the user's value and the
+ * presentation's row over both. VidRules_EffectsWanted: whether one of
+ * the four effect switches (sw[0] to sw[VIDTUNE_ACCUM_ROWS - 1], the
+ * user's values) is wanted, as rm_rtfx_wanted; *over (when not NULL) 1
+ * when none is and the presentation reads one off.
+ * The views: VIDRT_NUM_VIEWS of them, each with its _show cvar
+ * (VidRules_ViewCvar) and the switch of its effect (VidRules_ViewSwitch).
+ * VidRules_ShowRead: whether a _show value asks for its view (a finite
+ * value from 1 up, as rm_rts_show and its siblings, which truncate it to
+ * a view number). VidRules_ViewAsked:
+ * whether view is asked as rm_rtfx_show_asked counts it: its _show value
+ * show asks and its effect is wanted (sw read as VidRules_RTWantedAB
+ * reads it); the direct light's only under Ray traced in force. The sun
+ * also needs a map with sky (RM_RTSun_SkyOk), which the menu cannot see:
+ * it counts the sun as on a map with sky.
+ * VidRules_MetalFXDecidedDn's show_asked is 1 when one of the views is
+ * asked; the denoised scaler then reads the player's, and Ray traced's
+ * scaler off.
+ */
+#define VIDRT_NUM_VIEWS 5
+enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDRT_VIEW_DIRECT };
+int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
+int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int *over);
+const char *VidRules_ViewCvar(int view);
+const char *VidRules_ViewSwitch(int view);
+int VidRules_ShowRead(float v);
+int VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
+	float show);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*

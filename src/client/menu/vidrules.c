@@ -894,9 +894,15 @@ VidRules_MetalFXOverridden(const char *renderer, float presentation)
  */
 static int DebugViewEffect(int v);
 
-int
-VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, const char **why)
+/*
+ * TASK266: the scaler the presentation reads, show_asked being whether a
+ * development view is asked as the renderer's rm_rtfx_show_asked has it
+ * (rm_pres_fx takes the same flag); VidRules_MetalFXDecided and
+ * VidRules_MetalFXDecidedDn each work it out their own way.
+ */
+static int
+MetalFXDecidedAsked(const char *renderer, int available, float presentation, int modemask, float scale,
+	int show_asked, const char **why)
 {
 	const char *w = NULL;
 	int v = -1;
@@ -908,14 +914,12 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 	}
 	else if (RTPrimaryInForce(renderer, available, presentation))
 	{
-		const int e = DebugViewEffect(debugview);
-
 		if (!(modemask & VIDMFX_TEMPORAL))
 		{
 			v = 0;
 			w = "off: no temporal scaler on this GPU";
 		}
-		else if ((e >= 0) && VidRules_RTEffective(e, renderer, available, presentation, 1.0f))
+		else if (show_asked)
 		{
 			v = 0;
 			w = "off: the debug view is drawn unscaled";
@@ -934,6 +938,17 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 	return v;
 }
 
+int
+VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, const char **why)
+{
+	const int e = DebugViewEffect(debugview);
+
+	/* the tuning screen's view debugview, its effect's switch on: asked where the mode runs that effect */
+	return MetalFXDecidedAsked(renderer, available, presentation, modemask, scale,
+		(e >= 0) && VidRules_RTEffective(e, renderer, available, presentation, 1.0f), why);
+}
+
 /*
  * TASK260: what the denoiser overlays, as RM_Effect (rm_main.c) reads it.
  * At r_rt_denoiser 2 (MetalFX) r_metalfx reads as 3, the denoised scaler,
@@ -944,11 +959,10 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 /* mirror: rm_dn_metalfx */
 int
 VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
-	int debugview, float denoiser, int wanted, const char **why)
+	int show_asked, float denoiser, int wanted, const char **why)
 {
 	if (VidRules_Renderer(renderer) == VIDREF_METAL && !RTRetroInForce(renderer, presentation) &&
-		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted &&
-		(DebugViewEffect(debugview) < 0))
+		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted && !show_asked)
 	{
 		if (why)
 		{
@@ -957,7 +971,7 @@ VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentatio
 		return 3;
 	}
 
-	return VidRules_MetalFXDecided(renderer, available, presentation, modemask, scale, debugview, why);
+	return MetalFXDecidedAsked(renderer, available, presentation, modemask, scale, show_asked, why);
 }
 
 /*
@@ -999,13 +1013,126 @@ VidRules_RTEffectWanted(float v, int available)
 int
 VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
 {
-	float v = user;
+	return VidRules_RTWantedAB(i, renderer, available, presentation, NULL, user);
+}
 
-	if (!PresDecides(i, renderer, available, presentation, &v))
+/*
+ * TASK266: the value of the cvar name as RM_Effect (rm_main.c) reads it for a switch: the B side of r_rt_ab
+ * (ab_spec, through common/rm_ab_value.h) over the user's value, then the row of the presentation in force
+ * (common/rm_pres_table.h) over both; VidRules_AOOn's steps.
+ */
+static float
+EffectValue(const char *name, const char *renderer, int available, float presentation, const char *ab_spec,
+	float user)
+{
+	char b[RM_AB_MAXVALUE];
+	const int pres = VidRules_PresentationIndex(presentation);
+	float v = user, row;
+
+	if (ab_spec && ab_spec[0] && rm_ab_lookup(ab_spec, name, b, sizeof(b)))
 	{
-		v = user;
+		v = (float)strtod(b, NULL);
 	}
-	return VidRules_RTEffectWanted(v, available);
+	if (PresInForce(pres, renderer, available) && rm_pres_row(pres, name, &row))
+	{
+		v = row;
+	}
+	return v;
+}
+
+/* TASK266: VidRules_RTWanted with the B side of r_rt_ab (ab_spec) read first, as RM_Effect does */
+/* mirror: rm_rt_wanted */
+int
+VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user)
+{
+	const vidrt_control_t *c = VidRules_RTControl(i);
+
+	return c && VidRules_RTEffectWanted(EffectValue(c->cvar, renderer, available, presentation, ab_spec, user),
+		available);
+}
+
+/*
+ * TASK266: rm_rtfx_wanted (rm_rtfx.c) over the four effect switches, sw[k] the user's value of switch k; *over (when
+ * not NULL) is 1 when none is wanted and the presentation reads one of them off. The direct light's row is left out:
+ * only Ray traced runs it, and Ray traced reads the water on, which wants the structures already. The sun's sky
+ * test (RM_RTSun_SkyOk) is a property of the map the menu cannot see: it counts the sun as on a map with sky.
+ */
+int
+VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
+	int *over)
+{
+	int on = 0, off = 0;
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		const int wk = VidRules_RTWantedAB(k, renderer, available, presentation, ab_spec, sw[k]);
+
+		on = on || wk;
+		off = off || (!wk && VidRules_RTOverridden(k, renderer, available, presentation));
+	}
+	if (over)
+	{
+		*over = off && !on;
+	}
+	return on;
+}
+
+/*
+ * TASK266: the development views the renderer counts in rm_rtfx_show_asked (rm_rtfx.c), each the _show cvar of a row
+ * of its effect table, with the switch whose effect it shows: the tuning screen's four effect views and the direct
+ * light's (r_rt_direct_show, Ray traced's). The G-buffer's view is no row of the table.
+ */
+static const char *const view_cvars[VIDRT_NUM_VIEWS] = {
+	"r_rt_shadows_show", "r_rt_sun_show", "r_rt_ao_show", "r_rt_water_show", "r_rt_direct_show"
+};
+static const char *const view_switches[VIDRT_NUM_VIEWS] = {
+	"r_rt_shadows", "r_rt_sun", "r_rt_ao", "r_rt_water", "r_rt_direct"
+};
+
+const char *
+VidRules_ViewCvar(int view)
+{
+	return ((view >= 0) && (view < VIDRT_NUM_VIEWS)) ? view_cvars[view] : NULL;
+}
+
+const char *
+VidRules_ViewSwitch(int view)
+{
+	return ((view >= 0) && (view < VIDRT_NUM_VIEWS)) ? view_switches[view] : NULL;
+}
+
+/*
+ * TASK266: whether a _show cvar of value v asks for its view, as rm_rts_show and its siblings read it: a finite
+ * value above 0, truncated to a view number, so one from 1 up (0.5 reads as view 0, the picture)
+ */
+/* mirror: rm_rts_show */
+int
+VidRules_ShowRead(float v)
+{
+	return isfinite(v) && (v >= 1.0f);
+}
+
+/*
+ * TASK266: whether view (VIDRT_VIEW_*) is asked as the renderer's <effect>_ShowAsked has it: its cvar's value show
+ * read as asked and its effect wanted, the switch (sw, the user's value) read through the A/B side and the
+ * presentation; the direct light's only under Ray traced in force (RM_RTDir_Wanted). The sun's also needs a map with
+ * sky (RM_RTSun_SkyOk), which the menu cannot see: it counts the sun as on a map with sky.
+ */
+int
+VidRules_ViewAsked(int view, const char *renderer, int available, float presentation, const char *ab_spec, float sw,
+	float show)
+{
+	const char *name = VidRules_ViewSwitch(view);
+
+	if (!name || (VidRules_Renderer(renderer) != VIDREF_METAL) || !VidRules_ShowRead(show))
+	{
+		return 0;
+	}
+	if ((view == VIDRT_VIEW_DIRECT) && !RTPrimaryInForce(renderer, available, presentation))
+	{
+		return 0;
+	}
+	return VidRules_RTEffectWanted(EffectValue(name, renderer, available, presentation, ab_spec, sw), available);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
