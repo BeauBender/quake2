@@ -1605,6 +1605,73 @@ c_untracked(struct run *r)
 	return want_status(r, 124);
 }
 
+/*
+ * a member the supervisor can neither watch nor read (the byte U, as a
+ * member of another user in a full watch table): it is counted as running,
+ * so the group is not empty while it runs (FIX226). Before the change its
+ * failed read counted it gone, and the leader's exit ended the supervisor
+ * with group-empty while the member ran.
+ */
+static int
+c_unread(struct run *r)
+{
+	const char *opts[] = { "--timeout", "100", NULL };
+	struct chan *l, *m;
+	const char *a;
+	long i;
+
+	if (start(r, "exec", opts, NULL, NULL) || (l = leader(r)) == NULL)
+	{
+		return 1;
+	}
+	tick(r, 'U');
+	if (!probe(r))
+	{
+		return fail(r, "no probe after U: %s", r->log);
+	}
+	if ((m = fork_fake(r, l, "member")) == NULL || (a = ask(m, "ignore-term")) == NULL || strcmp(a, "ok") != 0 || !probe(r))
+	{
+		return fail(r, "no member");
+	}
+	tick(r, 'D');
+	if (ev_wait(r, "term-sent") == NULL || ev_wait(r, "exited") == NULL)
+	{
+		return fail(r, "no term-sent and exited: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_gone(r, l, "the leader") || expect_line(r, m, "sig=TERM ignored", "the member"))
+	{
+		return 1;
+	}
+	if (!probe(r) || at(r, "group-empty") >= 0)
+	{
+		return fail(r, "group-empty came while a member the supervisor cannot read ran (events: %s)", r->log);
+	}
+	if ((a = ask(m, "ping")) == NULL || strcmp(a, "alive") != 0)
+	{
+		return fail(r, "the member said %s, want alive", a != NULL ? a : "nothing");
+	}
+	tick(r, 'G');
+	if (ev_wait(r, "kill-sent") == NULL || expect_gone(r, m, "the member"))
+	{
+		return fail(r, "no kill-sent: %s", r->log);
+	}
+	/* nothing wakes the supervisor for a member it never watched: the after-kill clock is ticked once the member is reaped (spun on, not slept on) */
+	for (i = 0; i < 100000000 && kill(m->pid, 0) == 0; i++)
+	{
+	}
+	if (kill(m->pid, 0) == 0)
+	{
+		return fail(r, "the member %d was never reaped", (int)m->pid);
+	}
+	tick(r, 'A');
+	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 124);
+}
+
 static int
 c_closed_std(struct run *r)
 {
@@ -2234,6 +2301,7 @@ static const struct
 	{ "cap", c_cap, 1 },
 	{ "term-trap", c_term_trap, 1 },
 	{ "untracked", c_untracked, 1 },
+	{ "unread", c_unread, 1 },
 	{ "closed-std", c_closed_std, 0 },
 	{ "stuck", c_stuck, 1 },
 	{ "stderr", c_stderr, 0 },

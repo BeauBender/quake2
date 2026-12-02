@@ -72,7 +72,10 @@
  * makes the next signal to the group sent as ever but taken as refused
  * with EPERM (the case eperm-live). R makes the next re-check of a refused
  * group say "held-recheck" after its first read and wait for L there (the
- * case eperm-exiting). With the test clock the re-check's 100 ms pass at
+ * case eperm-exiting). U makes every process but the leader one this
+ * program can neither watch nor read from then on, as a member of
+ * another user in a full watch table would be (the case unread, FIX226).
+ * With the test clock the re-check's 100 ms pass at
  * once, a poll at a time, so no case waits on time. With
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
@@ -151,6 +154,7 @@ static int sv_holds;
 static int sv_stops;
 static int sv_eperms;
 static int sv_rechecks;
+static int sv_unreads;
 static void sv_byte(char c);
 static void sv_hold(int *count, const char *event);
 #endif
@@ -358,6 +362,13 @@ sv_alive(pid_t pid, pid_t *pgid)
 {
 	struct proc_bsdinfo bi;
 
+#ifdef SUPERVISE_TEST
+	if (sv_unreads && pid != sv_leader)
+	{
+		/* the byte U: the read fails, as proc_pidinfo's does for a process of another user */
+		return 0;
+	}
+#endif
 	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof(bi)) != (int)sizeof(bi))
 	{
 		return 0;
@@ -431,6 +442,13 @@ sv_track(pid_t pid)
 		{
 			continue;
 		}
+#ifdef SUPERVISE_TEST
+		if (sv_unreads && p != sv_leader)
+		{
+			/* the byte U: the watch is not set, as in a full table */
+			continue;
+		}
+#endif
 		EV_SET(&ev, p, EVFILT_PROC, EV_ADD, NOTE_EXIT | NOTE_FORK, 0, NULL);
 		if (kevent(sv_kq, &ev, 1, NULL, 0, NULL) < 0)
 		{
@@ -992,6 +1010,10 @@ sv_byte(char c)
 	else if (c == 'R')
 	{
 		sv_rechecks++;
+	}
+	else if (c == 'U')
+	{
+		sv_unreads = 1;
 	}
 	else if (t >= 0 && sv_armed[t])
 	{
