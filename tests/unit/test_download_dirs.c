@@ -1818,10 +1818,10 @@ TEST(download_wait_bound)
 	t_console_reset();
 	cls.realtime = 20999;
 	CL_CheckDownloadWait();
-	T_CONSOLE_HAS("No answer for " DLW_A ", asking for the next file.\n");
+	T_CONSOLE_HAS("No answer for " DLW_A ", no more downloads on this connection.\n");
 	T_CHECK(cls.download == NULL);
 	T_EQ_INT(dlw_fds(), fds);
-	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
 	dlw_done();
 
 	/* without a precache that waits, a download is not bounded */
@@ -1833,5 +1833,80 @@ TEST(download_wait_bound)
 	T_EQ_STR(dld_request(), "");
 	dld_chunk(3, 100);
 	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	dlw_done();
+}
+
+/* the review's case (FIX267 round 1): a late chunk of the download the
+   bound gave up on is dropped, and is the head of no file; nothing more is
+   asked for, A's half file is kept and resumes on the next connection */
+TEST(download_wait_review_late)
+{
+	char fn[] = DLW_A;
+	int fds;
+
+	dle_level("dlwlate", 0, 0);
+	fds = dlw_fds();
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 1);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 11000;
+	CL_CheckDownloadWait();
+	T_CHECK(cls.download == NULL);
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dld_chunk(3, 50);   /* A's late chunk */
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);  /* what a request would have got */
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(-1, 0);   /* a late -1 */
+	T_EQ_STR(dld_request(), "");
+	T_EQ_STR(dlw_read(DLW_MODEL), "(none)");
+	T_EQ_STR(dlw_read(DLW_A), "(none)");
+	T_EQ_STR(dlw_read("sound/fix267/a.tmp"), "abc");
+	T_EQ_INT(dlw_fds(), fds);
+
+	/* a typed download is refused too */
+	t_console_reset();
+	Cmd_TokenizeString("download sound/fix267/x.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "");
+	T_CONSOLE_HAS("the server stopped answering a download");
+
+	/* the next connection resumes A from its half file */
+	CL_DownloadClear();
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	T_EQ_STR(dld_request(), "download " DLW_A " 3");
+	dld_chunk(2, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcab");
+	dlw_done();
+}
+
+/* N1 (FIX267 round 1): a second precache that needs nothing sends "begin";
+   the end of the download the first one waited for sends no second one */
+TEST(download_wait_begin_once)
+{
+	static const char *suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
+	int i;
+
+	dle_level("dlwonce", 0, 0);
+	dlw_start(DLW_A, 1);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+
+	/* the second precache finds all it needs */
+	cl.configstrings[CS_MODELS + 2][0] = '\0';
+
+	for (i = 0; i < 12; i++)
+	{
+		t_write_file(va("data/dlwonce/env/fix262/%s.%s", suf[i / 2],
+			(i & 1) ? "pcx" : "tga"), "", 0);
+	}
+
+	dlw_precache();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_STR(dld_request(), "");
 	dlw_done();
 }

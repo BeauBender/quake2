@@ -82,6 +82,11 @@ static qboolean download_asked;
 static qboolean download_waiting;
 static int download_heard;
 
+/* The bound below gave up on an answer that may still come: from then on
+   the answers cannot be told apart, so until the connection is cleared
+   nothing more is asked for and every answer is dropped unwritten. */
+static qboolean download_unsynced;
+
 /* a server that drops a download at a precache sends no end: after so long
    without an answer the precache goes on */
 #define DOWNLOAD_WAIT_MS 10000
@@ -228,6 +233,7 @@ CL_DownloadClear(void)
 {
 	download_asked = false;
 	download_waiting = false;
+	download_unsynced = false;
 }
 
 #ifdef YQ2_UNIT_TESTS
@@ -276,7 +282,9 @@ CL_DownloadEnded(void)
 /*
  * Called each packet frame. A precache that waits, and has heard nothing of
  * the download in flight for DOWNLOAD_WAIT_MS, closes its file as it is (it
- * is resumed when asked for again) and goes on.
+ * is resumed on the next connection) and goes on to "begin" without asking
+ * for more: an answer to what was asked may still come, and it could not be
+ * told from the answer to a new request.
  */
 void
 CL_CheckDownloadWait(void)
@@ -287,7 +295,8 @@ CL_CheckDownloadWait(void)
 		return;
 	}
 
-	Com_Printf("No answer for %s, asking for the next file.\n", cls.downloadname);
+	Com_Printf("No answer for %s, no more downloads on this connection.\n",
+			cls.downloadname);
 
 	if (cls.download)
 	{
@@ -295,6 +304,7 @@ CL_CheckDownloadWait(void)
 		cls.download = NULL;
 	}
 
+	download_unsynced = true;
 	CL_DownloadEnded();
 	CL_RequestNextDownload();
 }
@@ -714,6 +724,10 @@ CL_RequestNextDownload(void)
 
 	/* This map is done, start over for next map. */
 	precache_check = TEXTURE_CNT + 999;
+
+	/* a wait was this precache's: the end of a download it waited for
+	   does not start it over after "begin" */
+	download_waiting = false;
 	dont_restart_texture_stage = false;
 	CL_ForgetGivenUp();
 
@@ -919,6 +933,12 @@ CL_CheckOrDownloadFile(const char *filename)
 		return true;
 	}
 
+	/* after the bound nothing more is asked for on this connection */
+	if (download_unsynced)
+	{
+		return true;
+	}
+
 	/* the answers to a second request could not be told from those to
 	   the first: this one waits, and the precache starts over after */
 	if (CL_DownloadInFlight())
@@ -999,6 +1019,14 @@ CL_Download_f(void)
 	if (!name[0])
 	{
 		Com_Printf("Refusing to download a name that is too long: %s\n", filename);
+		return;
+	}
+
+	/* its answers could not be told from a late one to what was asked */
+	if (download_unsynced)
+	{
+		Com_Printf("Refusing to download %s: the server stopped answering a download.\n",
+				filename);
 		return;
 	}
 
@@ -1083,6 +1111,15 @@ CL_ParseDownload(void)
 		Com_Printf("Bad download chunk size %i, only %i bytes in message.\n",
 				size, net_message.cursize - net_message.readcount);
 		Com_Error(ERR_DROP, "CL_ParseDownload: bad download chunk size");
+		return;
+	}
+
+	/* after the bound: whose chunk it is cannot be told, so it goes into
+	   no file and asks for no more (a late -1, above, asks for nothing
+	   either: "begin" was sent) */
+	if (download_unsynced)
+	{
+		net_message.readcount += size;
 		return;
 	}
 
