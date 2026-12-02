@@ -337,6 +337,7 @@ FS_CreateCommandPath(const char *cmd, const char *path, size_t baselen)
  * regular file (a directory, a fifo, a device). Then it is reported as
  * "what: skipping path, it is not a regular file." and true is returned.
  * A missing name, a regular file and a link to one give false, silently.
+ * Q_fopen refuses what is not a regular file too, but without a word.
  */
 qboolean
 FS_NotRegularFile(const char *what, const char *path)
@@ -358,42 +359,6 @@ FS_NotRegularFile(const char *what, const char *path)
 
 	return true;
 #endif
-}
-
-/*
- * Q_fopen for a file of a fixed name (FS_NotRegularFile): NULL, with
- * that message, when the name is there and is not a regular file, and
- * when what was opened is not one (it changed since the stat); a fifo
- * is never opened, so never waited on. Otherwise as Q_fopen: NULL for a
- * missing name in a read mode, a new file in a write mode.
- */
-FILE *
-FS_OpenFixedFile(const char *what, const char *path, const char *mode)
-{
-	FILE *f;
-
-	if (FS_NotRegularFile(what, path))
-	{
-		return NULL;
-	}
-
-	f = Q_fopen(path, mode);
-
-#ifndef _WIN32
-	if (f)
-	{
-		struct stat st;
-
-		if ((fstat(fileno(f), &st) != 0) || !S_ISREG(st.st_mode))
-		{
-			Com_Printf("%s: skipping %s, it is not a regular file.\n", what, path);
-			fclose(f);
-			return NULL;
-		}
-	}
-#endif
-
-	return f;
 }
 
 /*
