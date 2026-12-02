@@ -159,3 +159,96 @@ TEST(cl_handshake_refused_when_not_connecting)
 
 	cls.state = ca_disconnected;
 }
+
+/* An IPv6 address with the given first byte pair, last byte, zone and port. */
+static netadr_t
+adr6(int b0, int b1, int last, unsigned int zone, int port)
+{
+	netadr_t a;
+
+	memset(&a, 0, sizeof(a));
+	a.type = NA_IP6;
+	a.ip[0] = b0;
+	a.ip[1] = b1;
+	a.ip[15] = last;
+	a.scope_id = zone;
+	a.port = port;
+
+	return a;
+}
+
+/* The same link-local address on two interfaces is two addresses. */
+TEST(net_compare_ipv6_zone)
+{
+	netadr_t en0 = adr6(0xfe, 0x80, 1, 4, 27910);
+	netadr_t en1 = adr6(0xfe, 0x80, 1, 5, 27910);
+	netadr_t en0b = adr6(0xfe, 0x80, 1, 4, 27910);
+	netadr_t nozone = adr6(0xfe, 0x80, 1, 0, 27910);
+	netadr_t other = adr6(0xfe, 0x80, 2, 4, 27910);
+
+	T_CHECK(!NET_CompareAdr(en0, en1));
+	T_CHECK(!NET_CompareAdr(en1, en0));
+	T_CHECK(!NET_CompareBaseAdr(en0, en1));
+	T_CHECK(NET_CompareAdr(en0, en0b));
+	T_CHECK(NET_CompareBaseAdr(en0, en0b));
+
+	/* An address given without a zone matches any zone, so a server typed
+	   without one is still reached by the reply from its interface. */
+	T_CHECK(NET_CompareAdr(nozone, en0));
+	T_CHECK(NET_CompareAdr(en1, nozone));
+
+	/* Bytes and port still decide. */
+	T_CHECK(!NET_CompareAdr(en0, other));
+	en0b.port = 1;
+	T_CHECK(!NET_CompareAdr(en0, en0b));
+	T_CHECK(NET_CompareBaseAdr(en0, en0b));
+}
+
+/* Global IPv6, IPv4 and loopback compare as before. */
+TEST(net_compare_unchanged)
+{
+	netadr_t g1 = adr6(0x20, 0x01, 1, 0, 27910);
+	netadr_t g2 = adr6(0x20, 0x01, 1, 0, 27910);
+	netadr_t g3 = adr6(0x20, 0x01, 2, 0, 27910);
+	netadr_t v4a, v4b, lo1, lo2;
+
+	T_CHECK(NET_CompareAdr(g1, g2));
+	T_CHECK(!NET_CompareAdr(g1, g3));
+
+	memset(&v4a, 0, sizeof(v4a));
+	v4a.type = NA_IP;
+	v4a.ip[0] = 192;
+	v4a.ip[1] = 168;
+	v4a.ip[3] = 7;
+	v4a.port = 27910;
+	v4b = v4a;
+	T_CHECK(NET_CompareAdr(v4a, v4b));
+	v4b.ip[3] = 8;
+	T_CHECK(!NET_CompareAdr(v4a, v4b));
+
+	memset(&lo1, 0, sizeof(lo1));
+	lo1.type = NA_LOOPBACK;
+	lo2 = lo1;
+	T_CHECK(NET_CompareAdr(lo1, lo2));
+}
+
+/* A link-local server without a zone is warned about, not refused. */
+TEST(cl_connect_warns_link_local_without_zone)
+{
+	t_console_reset();
+	start_connecting("[fe80::1]:27999");
+	T_CONSOLE_HAS("link-local address without a zone");
+	T_EQ_INT(cls.state, ca_connecting);
+	cls.state = ca_disconnected;
+
+	/* A zone, a global address and IPv4 print nothing. */
+	t_console_reset();
+	start_connecting("[fe80::1%1]:27999");
+	T_CHECK(strstr(t_console(), "link-local") == NULL);
+	cls.state = ca_disconnected;
+
+	t_console_reset();
+	start_connecting("[2001:db8::1]:27999");
+	T_CHECK(strstr(t_console(), "link-local") == NULL);
+	cls.state = ca_disconnected;
+}
