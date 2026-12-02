@@ -1191,8 +1191,7 @@ t_lock_stop() {
 	# signal goes to the lock shell. The stop signal goes to the command
 	# directly, so nothing here needs a terminal; the supervisor gives the
 	# command every signal at its default, whatever this check inherits
-	# (the disposition probe, printed once below).
-	echo "$me: stop: dispositions this check passes on: $(stop_dispositions)INT=$(if [ -n "$INT_OK" ]; then echo default; else echo ignored; fi)"
+	# (the disposition probe, printed once at the check's start).
 	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopped -- sh "${E:?}/gc.sh" "${E:?}/gc.stop" "${E:?}/log" stopped 30 > "${E:?}/stopped.out" 2>&1
 	_h=$BG
 	wait_held 5 stopped || bad "stop: the stopped command's holder never showed"
@@ -3578,6 +3577,8 @@ if [ "$#" -gt 0 ]; then
 	all=$*
 	only=1
 fi
+# The disposition probe (FIX239), once: what this check's children inherit.
+echo "$me: dispositions this check passes on: $(stop_dispositions)INT=$(if [ -n "$INT_OK" ]; then echo default; else echo ignored; fi)"
 failed=
 for _t in $all; do
 	if ! (cd "$REAL/../.." && "$_t"); then
