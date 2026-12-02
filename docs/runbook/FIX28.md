@@ -91,4 +91,48 @@ touched tests (`com_parse`, `cl_sound_entity_number_bounded`, `cl_model_index`,
 `cl_entities`, `sv_download`, `sv_begin`: 20 tests, 0 failed), `make server
 game`, `make client`, `tests/check-runbook-index.sh`,
 `tests/check-doc-links.sh`. Stock play, demo playback and savegame load
-against game data were not run here.
+against game data: see the next section.
+
+## Stock play, demos and savegames
+
+The acceptance line "Stock play, demo playback and savegame load are unchanged" was
+first only traced. It is now run against real game data, `main` against the branch
+(`77252cf3`).
+
+Method. `make server game client ref_soft` in a `git archive` of `origin/main` and in
+the branch worktree; each `release/` copied to its own scratch directory (so `-portable`
+writes the config, the `save/` directory and the log next to the copy, never into
+`<datadir>` or the repository). `<datadir>` is the licensed game data, read-only, passed
+with `+set basedir <datadir>`; no game file was copied. Every run is bounded with
+`perl -e 'alarm N; exec @ARGV'`, its console log captured, then compared after removing
+the ANSI colours, the timing numbers and the scratch path.
+
+```sh
+cd <scratch>/release
+./q2ded -portable +set basedir <datadir> +map base1           # 8 s; same for +map q2dm1
+./quake2 -portable +set basedir <datadir> +set vid_renderer soft \
+         +set timedemo 1 +demomap demo1.dm2                   # and demo2.dm2
+./quake2 -portable +set basedir <datadir> +set vid_renderer soft +exec fix28.cfg
+```
+
+`fix28.cfg` (in the scratch `baseq2/`) is `map base1`, 400 `wait`, `save fix28test`,
+100 `wait`, `load fix28test`, 400 `wait`, `quit`.
+
+| Run | main | branch |
+| --- | --- | --- |
+| `q2ded +map base1`, 8 s | loads, runs until stopped, no error | identical log |
+| `q2ded +map q2dm1`, 8 s | loads, runs until stopped, no error | identical log |
+| `demo1.dm2` timedemo | 689 frames, plays `base2` to the end | 689 frames, identical log |
+| `demo2.dm2` timedemo | 618 frames, plays to the end | 618 frames, identical log |
+| `map base1`, `save`, `load` | saves, "Server restarted", reconnects, `Outer Base`, `DONE`, clean quit | identical log, clean quit |
+
+After the normalization the logs are line for line equal on both trees (the only
+difference is the scratch directory name). Neither shows an error, a refused `begin` or
+an "already spawned" line. Both print `NET_Socket: bind: Address already in use` on the
+dedicated server (a second socket bind, present on `main` too) and
+`SDL_OpenAudio() failed: No default audio device available` on the client (no audio
+device on the host); neither is new. After the demos the client sits at the console until
+the bound stops it, on both trees.
+
+Result: stock maps, both stock demos and a save and load behave the same on the branch as
+on `main`.
