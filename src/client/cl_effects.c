@@ -2619,7 +2619,7 @@ CL_Widowbeamout(cl_sustain_t *self)
 	float ratio;
 	float time;
 
-	ratio = 1.0f - (((float)self->endtime - (float)cl.time) / 2100.0f);
+	ratio = 1.0f - (((float)CL_TimeDiff(self->endtime, cl.time)) / 2100.0f);
 	time = (float)cl.time;
 
 	for (i = 0; i < 300; i++)
@@ -2659,7 +2659,7 @@ CL_Nukeblast(cl_sustain_t *self)
 	float ratio;
 	float time;
 
-	ratio = 1.0f - (((float)self->endtime - (float)cl.time) / 1000.0f);
+	ratio = 1.0f - (((float)CL_TimeDiff(self->endtime, cl.time)) / 1000.0f);
 	time = (float)cl.time;
 
 	for (i = 0; i < 700; i++)
