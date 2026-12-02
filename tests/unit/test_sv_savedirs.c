@@ -363,28 +363,24 @@ TEST(sv_save_blocked_current_keeps_slot)
 /*
  * The map name and the level files (FIX272). SV_WriteLevelFile and
  * SV_ReadLevelFile join sv.name onto <gamedir>/save/current with no
- * check of their own. sv.name is the map, gamemap or demomap argument
- * (after SV_Map strips "+", "$" and a leading "*"), so a name with a
- * ".." component would leave save/current. It cannot get there: the
- * level files are written only for a level spawned as ss_game, whose
- * BSP is maps/<name>.bsp loaded through FS_FOpenFile, which refuses a
- * ".." component (the spawn ends in ERR_DROP); `map` skips its own
- * existence check for any name with a '.', but sets ss_dead first, so it
- * writes no level and ends at the same BSP load; a picture, cinematic or
- * demo level, which
- * loads no BSP, is never written, while its read is refused by the
- * same FS_FOpenFile on save/current/<name>.sv2. These tests pin that.
+ * check of their own. sv.name is the map, gamemap, demomap or load
+ * argument (after SV_Map strips "+", "$" and a leading "*"). The BSP
+ * load did not guard it: SV_SpawnServer builds maps/<name>.bsp with
+ * Com_sprintf into a MAX_QPATH configstring, which truncates, while
+ * sv.name keeps the whole name, so a ".." past the cut was checked by
+ * nothing. SV_Map now refuses a ".." component and a name too long for
+ * its buffer, and SV_SpawnServer refuses a name whose file names do not
+ * fit; each refusal is an ERR_DROP before the level changes, as a map
+ * that does not load. These tests pin that on files and messages.
  */
 
 #define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
 
-/* The smallest loadable map (as in test_cl_demoprep.c), at
-   data/baseq2/<rel>. */
-static void
-t272_write_map(const char *rel)
+/* The smallest loadable map (as in test_cl_demoprep.c), built into buf
+   (4096 bytes); returns its size. */
+static int
+t272_build_map(byte *buf)
 {
-	static byte buf[4096];
-	char path[MAX_OSPATH];
 	dheader_t *h = (dheader_t *)buf;
 	dplane_t plane;
 	dnode_t node;
@@ -398,7 +394,7 @@ t272_write_map(const char *rel)
 	int ofs = sizeof(dheader_t);
 	int i;
 
-	memset(buf, 0, sizeof(buf));
+	memset(buf, 0, 4096);
 	memset(&plane, 0, sizeof(plane));
 	memset(&node, 0, sizeof(node));
 	memset(&tex, 0, sizeof(tex));
@@ -451,8 +447,19 @@ t272_write_map(const char *rel)
 
 #undef LUMP
 
+	return ofs;
+}
+
+/* That map at data/baseq2/<rel>. */
+static void
+t272_write_map(const char *rel)
+{
+	static byte buf[4096];
+	char path[MAX_OSPATH];
+	int len = t272_build_map(buf);
+
 	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
-	t_write_file(path, buf, ofs);
+	t_write_file(path, buf, len);
 }
 
 static int t272_reads;  /* calls of the game's ReadLevel */
@@ -463,33 +470,57 @@ t272_read_level(const char *filename)
 	t272_reads++;
 }
 
+/* Runs one command; a Com_Error(ERR_DROP) from it ends only the command,
+   as in Qcommon_Frame. Its message is in the child's output. */
 static void
-t272_gamemap_child(void *arg)
+t272_exec(const char *cmd)
 {
-	char cmd[MAX_QPATH + 16], next[] = "gamemap t272_next.pcx";
+	static char line[1024];
 
+	Q_strlcpy(line, cmd, sizeof(line));
+
+	if (YQ2_SETJMP(abortframe) == 0)
+	{
+		Cmd_ExecuteString(line);
+	}
+
+	t_rearm_abortframe();
+}
+
+/* A server up on a level; the drop's SV_Shutdown frees the client list,
+   so it is allocated. */
+static void
+t272_server(void)
+{
 	sd_server();
-	/* the drop's SV_Shutdown frees the client list */
 	svs.clients = Z_Malloc(sizeof(client_t));
 	memset(svs.clients, 0, sizeof(client_t));
 	Q_strlcpy(sv.name, "t272prev", sizeof(sv.name));
-	snprintf(cmd, sizeof(cmd), "gamemap %s", (const char *)arg);
+}
 
-	/* the level is refused: its BSP does not load */
-	T_EXPECT_DROP(Cmd_ExecuteString(cmd));
+static void
+t272_gamemap_child(void *arg)
+{
+	t272_server();
+	t272_exec(va("gamemap %s", (const char *)arg));
 	T_CHECK(Com_ServerState() != ss_game);
 
 	/* whatever level is now up is left for another: it is saved, if at
-	   all, inside save/current */
-	sd_server();
-	Cmd_ExecuteString(next);
+	   all, inside save/current (a level that came up keeps its name) */
+	if (Com_ServerState() != ss_game)
+	{
+		t272_server();
+	}
+
+	t272_exec("gamemap t272_next.pcx");
 }
 
 /* `gamemap ../t272esc` with a loadable map at <gamedir>/t272esc.bsp
-   (that is, maps/../t272esc.bsp): the spawn ends in ERR_DROP, so the
-   next gamemap writes no save/t272esc.sv2 outside save/current. Mutant:
-   the FS_NameEscapes refusal in FS_FOpenFile removed (the level spawns
-   as ss_game, and save/t272esc.sv2 is written). */
+   (that is, maps/../t272esc.bsp): the level does not come up, and the
+   next gamemap writes no save/t272esc.sv2 or .sav outside save/current.
+   Mutant: the ".." refusal in SV_Map and the FS_NameEscapes refusal in
+   FS_FOpenFile both removed (either alone keeps it green; with both
+   gone the level is ss_game and save/t272esc.sv2 is written). */
 TEST(sv_gamemap_dotdot_name_writes_no_level_outside)
 {
 	char out[8192], name[] = "../t272esc";
@@ -498,7 +529,6 @@ TEST(sv_gamemap_dotdot_name_writes_no_level_outside)
 	t272_write_map("maps/t272ok.bsp");
 	t272_write_map("t272esc.bsp");
 	sd_run(t272_gamemap_child, name, out, sizeof(out));
-	T_CHECK(strstr(out, "Couldn't load maps/../t272esc.bsp") != NULL);
 	T_EQ_INT(sd_kind("save/t272esc.sv2"), '-');
 	T_EQ_INT(sd_kind("save/t272esc.sav"), '-');
 }
@@ -506,23 +536,20 @@ TEST(sv_gamemap_dotdot_name_writes_no_level_outside)
 static void
 t272_pic_child(void *arg)
 {
-	char cmd[] = "gamemap ../t272pic.pcx";
-
-	sd_server();
+	t272_server();
 	ge->ReadLevel = t272_read_level;
 	t272_reads = 0;
 	Cvar_Set("sv_noreload", "0");
 	Cvar_Set("deathmatch", "0");
-	Cmd_ExecuteString(cmd);
-	T_EQ_INT(Com_ServerState(), ss_pic);  /* a picture loads no BSP */
+	t272_exec("gamemap ../t272pic.pcx");
 	T_EQ_INT(t272_reads, 0);
 }
 
 /* A picture level named ../t272pic.pcx, with level files at
-   save/t272pic.pcx.sav and .sv2 (outside save/current): the level comes
-   up, the .sv2 read is refused by FS_FOpenFile and the game reads no
-   level. Mutant: the FS_NameEscapes refusal in FS_FOpenFile removed (the
-   game's ReadLevel is called with ../t272pic.pcx.sav). */
+   save/t272pic.pcx.sav and .sv2 (outside save/current): the game reads
+   no level, and the files are as they were. Mutant: the ".." refusal in
+   SV_Map and the FS_NameEscapes refusal in FS_FOpenFile both removed
+   (the game's ReadLevel is called with ../t272pic.pcx.sav). */
 TEST(sv_pic_dotdot_name_reads_no_level_outside)
 {
 	char out[8192];
@@ -530,7 +557,141 @@ TEST(sv_pic_dotdot_name_reads_no_level_outside)
 	sd_write("save/t272pic.pcx.sav", "level\n");
 	sd_write("save/t272pic.pcx.sv2", "level\n");
 	sd_run(t272_pic_child, NULL, out, sizeof(out));
-	T_CHECK(strstr(out, "Failed to open save/current/../t272pic.pcx.sv2") != NULL);
+	T_EQ_INT(sd_kind("save/t272pic.pcx.sv2"), 'f');
+	T_EQ_INT(sd_kind("save/t272pic.pcx.sav"), 'f');
+}
+
+/* A pak at data/baseq2/<rel> with one entry, name, holding a map. */
+static void
+t272_write_pak(const char *rel, const char *name)
+{
+	static byte buf[12 + 4096 + 64];
+	int len = t272_build_map(buf + 12);
+	byte *d = buf + 12 + len;
+	char path[MAX_OSPATH];
+	int v[3], i;
+
+	v[0] = IDPAKHEADER;
+	v[1] = 12 + len;
+	v[2] = 64;
+	memset(d, 0, 64);
+	Q_strlcpy((char *)d, name, 56);
+
+	for (i = 0; i < 4; i++)
+	{
+		d[56 + i] = (12 >> (8 * i)) & 255;
+		d[60 + i] = (len >> (8 * i)) & 255;
+		buf[i] = (v[0] >> (8 * i)) & 255;
+		buf[4 + i] = (v[1] >> (8 * i)) & 255;
+		buf[8 + i] = (v[2] >> (8 * i)) & 255;
+	}
+
+	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
+	t_write_file(path, buf, 12 + len + 64);
+}
+
+static void
+t272_probe_child(void *arg)
+{
+	char name[64], path[MAX_OSPATH];
+	struct stat st;
+
+	/* mounts the pak, in this child only, as a download is */
+	T_CHECK(FS_AddPAKFromGamedir("pak-t272.pak"));
+
+	/* 57 slashes, then ../../: 63 characters, as long as a level name
+	   can be */
+	memset(name, '/', 57);
+	strcpy(name + 57, "../../");
+
+	t272_server();
+	t272_exec(va("demomap \"%s\"", name));
+	T_CHECK(Com_ServerState() != ss_game);
+
+	if (Com_ServerState() != ss_game)
+	{
+		t272_server();
+	}
+
+	t272_exec("gamemap t272_next.pcx");
+	snprintf(path, sizeof(path), "%s/.sv2", FS_Gamedir());
+	T_CHECK(stat(path, &st) != 0);
+}
+
+/* The review's probe. A pak entry maps/. holds a map; `demomap
+   "<57 x '/'>../../"` built maps/<name>.bsp truncated to maps/<57 x
+   '/'>. (MAX_QPATH), which FS_FOpenFile reads as maps/. and loads, so
+   the level came up as ss_game with that sv.name, and the next gamemap
+   wrote the level file to <gamedir>/.sv2, outside save/current (when the
+   gamedir is short enough for the whole path to fit MAX_OSPATH, as with
+   TMPDIR=/tmp). Now SV_Map refuses the name. Mutant: the ".." refusal in
+   SV_Map removed (the message is not printed; with a short gamedir the
+   file is written). */
+TEST(sv_demomap_truncated_dotdot_name_refused)
+{
+	char out[8192];
+
+	t272_write_pak("pak-t272.pak", "maps/.");
+	sd_run(t272_probe_child, NULL, out, sizeof(out));
+	T_CHECK(unlink(va("%s/data/baseq2/pak-t272.pak", t_tmpdir())) == 0);
+	T_CHECK(strstr(out, "it has a .. component") != NULL);
+	T_EQ_INT(sd_kind(".sv2"), '-');
+}
+
+static void
+t272_long_child(void *arg)
+{
+	char cmd[300];
+
+	memset(cmd, 0, sizeof(cmd));
+	strcpy(cmd, "demomap ");
+	memset(cmd + 8, 'a', 200);
+	strcpy(cmd + 208, ".pcx");
+	t272_server();
+	t272_exec(cmd);
+	T_CHECK(Com_ServerState() != ss_pic);
+}
+
+/* `demomap <204 characters>` (demomap passes its argument unbounded):
+   refused, no crash. Mutant: the length check in SV_Map removed (the
+   strcpy into level[MAX_QPATH] overflows; ASAN ends the child). */
+TEST(sv_demomap_long_name_refused)
+{
+	char out[8192];
+
+	sd_run(t272_long_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "refused a level name of 204 characters: too long") != NULL);
+}
+
+static void
+t272_trunc_child(void *arg)
+{
+	char name[64];
+
+	/* 55 characters: maps/<name>.bsp is 64, one past MAX_QPATH - 1 */
+	memset(name, 'a', 55);
+	memcpy(name, "t272dir/", 8);
+	name[55] = 0;
+	t272_server();
+	t272_exec(va("demomap %s", name));
+	T_CHECK(Com_ServerState() != ss_game);
+}
+
+/* A game level name of 55 characters, no "..": maps/<name>.bsp does not
+   fit MAX_QPATH, and the truncated maps/<name>.bs exists as a loose
+   file. It is refused instead of loading the truncated name. Mutant: the
+   maps/<name>.bsp length check in SV_SpawnServer removed (the truncated
+   file loads and the level is ss_game). */
+TEST(sv_demomap_truncated_bsp_name_refused)
+{
+	char out[8192], rel[80];
+
+	memset(rel, 'a', sizeof(rel));
+	memcpy(rel, "maps/t272dir/", 13);
+	strcpy(rel + 5 + 55, ".bs");
+	t272_write_map(rel);
+	sd_run(t272_trunc_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "maps/<name>.bsp does not fit") != NULL);
 }
 
 static void
@@ -560,4 +721,37 @@ TEST(sv_gamemap_subdir_map_kept)
 	sd_run(t272_subdir_child, NULL, out, sizeof(out));
 	T_CHECK(strstr(out, "save/current/t272dir/m.sv2") != NULL);
 	T_EQ_INT(sd_kind("save/t272dir"), '-');
+}
+
+static void
+t272_valid_child(void *arg)
+{
+	t272_server();
+	t272_exec("gamemap t272ok$spot+t272_next.pcx");
+	T_EQ_INT(Com_ServerState(), ss_game);
+	T_CHECK(strcmp(sv.name, "t272ok") == 0);
+	t272_server();
+	t272_exec("gamemap *t272ok");
+	T_EQ_INT(Com_ServerState(), ss_game);
+	t272_server();
+	t272_exec("gamemap t272_a..b.pcx");
+	T_EQ_INT(Com_ServerState(), ss_pic);
+	t272_server();
+	t272_exec("demomap t272_x.cin");
+	t272_server();
+	t272_exec("demomap t272_x.dm2");
+}
+
+/* The names that keep working: a "$" spawnpoint with a "+" chain, the
+   "*" prefix, a picture name with a ".." inside a component, and a
+   cinematic and a demo name (missing here, so they may fail to load, but
+   the name check refuses neither). Mutant: SV_Map refusing any ".."
+   substring (the picture level never comes up). */
+TEST(sv_valid_level_names_kept)
+{
+	char out[8192];
+
+	t272_write_map("maps/t272ok.bsp");
+	sd_run(t272_valid_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "refused") == NULL);
 }

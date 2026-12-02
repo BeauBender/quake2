@@ -245,8 +245,31 @@ static void
 SV_SpawnServer(char *server, char *spawnpoint, server_state_t serverstate,
 		qboolean attractloop, qboolean loadgame, qboolean isautosave)
 {
-	int i;
+	int i, len;
 	unsigned checksum;
+	char check[MAX_OSPATH];
+
+	/* the level name is joined onto maps/<name>.bsp (a configstring,
+	   MAX_QPATH) and onto <gamedir>/save/current/<name>.sv2 and .sav
+	   (MAX_OSPATH); Com_sprintf truncates, so a name that does not fit
+	   would load or write another file than the one checked (FIX272) */
+	len = (serverstate == ss_game) ?
+		snprintf(check, MAX_QPATH, "maps/%s.bsp", server) : 0;
+
+	if ((len < 0) || (len >= MAX_QPATH))
+	{
+		Com_Error(ERR_DROP, "SpawnServer: refused level %s: maps/<name>.bsp does not fit",
+			server);
+	}
+
+	len = snprintf(check, sizeof(check), "%s/save/current/%s.sv2",
+			FS_Gamedir(), server);
+
+	if ((len < 0) || (len >= (int)sizeof(check)))
+	{
+		Com_Error(ERR_DROP, "SpawnServer: refused level %s: its level file names do not fit",
+			server);
+	}
 
 	if (attractloop)
 	{
@@ -530,6 +553,30 @@ SV_InitGame(void)
 }
 
 /*
+ * True if a level string has a ".." component: separated by '/' or '\\',
+ * or by the '+', '$' and leading '*' that SV_Map cuts off. The level
+ * name is joined onto save/current for the level files (FIX272).
+ */
+static qboolean
+SV_LevelNameEscapes(const char *name)
+{
+	const char *c;
+
+	for (c = name; *c; c++)
+	{
+		/* strchr also matches the terminator, which ends a component */
+		if ((c[0] == '.') && (c[1] == '.') &&
+			((c == name) || strchr("/\\+$*", c[-1])) &&
+			strchr("/\\+$", c[2]))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
  * the full syntax is:
  *
  * map [*]<map>$<startspot>+<nextserver>
@@ -549,6 +596,21 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 	size_t l;
 	char spawnpoint[MAX_QPATH];
 	const char *ext;
+
+	/* every route (map, gamemap, demomap, load) ends here: refuse a name
+	   that does not fit or would leave save/current, before anything
+	   changes, as a map that does not load is refused (FIX272) */
+	if (strlen(levelstring) >= sizeof(level))
+	{
+		Com_Error(ERR_DROP, "SV_Map: refused a level name of %d characters: too long",
+			(int)strlen(levelstring));
+	}
+
+	if (SV_LevelNameEscapes(levelstring))
+	{
+		Com_Error(ERR_DROP, "SV_Map: refused level %s: it has a .. component",
+			levelstring);
+	}
 
 	/* a demo's text (its svc_stufftext) ends with the demo, as a
 	   server's ends with its connection: it must not reach a game
