@@ -355,6 +355,12 @@ mutant member-tick-in-wait onstop-member-wait "a stopped member started a stop w
 	'/the members. tick (FIX275); none with wait/{n;s/if (sv_onstop)/if (1)/;}'
 mutant member-status onstop-member "status 143, want 145" \
 	's/^		sv_why = 128 + sv_stopsig;$/		sv_why = 128 + SIGTERM;/'
+# Review round 1 (correctness I1): the tick not set again after a pass that
+# found no member stopped (main's first arm kept), so a member that stops
+# after the first tick is never read: onstop-member's first tick comes while
+# the member runs.
+mutant member-no-rearm onstop-member "a stopped member was not seen" \
+	's/^	sv_arm(T_TICK);$/	;/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate

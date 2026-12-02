@@ -1887,7 +1887,9 @@ member_stopped(struct run *r, struct chan **lp, struct chan **cp)
 /*
  * --on-stop end (FIX275): a member that is not the leader stops itself
  * while the leader waits; at the next tick the supervisor says so, stops
- * the group as on a TERM and exits 128+SIGSTOP
+ * the group as on a TERM and exits 128+SIGSTOP. A first tick comes while
+ * the member still runs: it reports nothing and must set the tick again,
+ * or the second tick, after the stop, is never read (review round 1, I1)
  */
 static int
 c_onstop_member(struct run *r)
@@ -1896,7 +1898,23 @@ c_onstop_member(struct run *r)
 	struct chan *l, *c;
 	char want[64];
 
-	if (start(r, "exec", opts, NULL, NULL) || member_stopped(r, &l, &c))
+	if (start(r, "exec", opts, NULL, NULL) || (l = leader(r)) == NULL || (c = fork_fake(r, l, "child")) == NULL)
+	{
+		return 1;
+	}
+	tick(r, 'T');
+	if (!probe(r))
+	{
+		return fail(r, "the supervisor ended at a tick with no member stopped (events: %s)", r->log);
+	}
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a tick with no member stopped started a stop (events: %s)", r->log);
+	}
+	send_line(l, "wait-stop\n");
+	send_line(c, "stop\n");
+	snprintf(want, sizeof(want), "child-stopped pid=%d", (int)c->pid);
+	if (expect_line(r, l, want, "the leader"))
 	{
 		return 1;
 	}
