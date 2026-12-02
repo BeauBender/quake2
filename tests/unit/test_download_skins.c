@@ -213,6 +213,18 @@ dls_play(void)
 	T_EQ_INT(precache_model_skin, 0);
 }
 
+static int
+dls_blocks(void)
+{
+	long long bytes = 0, blocks = -1;
+
+	t_console_reset();
+	Z_Stats_f();
+	T_EQ_INT(sscanf(t_console(), "%lld bytes in %lld blocks", &bytes, &blocks), 2);
+
+	return (int)blocks;
+}
+
 /* the precache with the first len bytes of dls_file as the model asks for
    what, and then for what the next model names */
 static void
@@ -372,13 +384,17 @@ TEST(download_skins_short_file)
 {
 	static const int lens[] = { 1, 3, 4, 7, 8, 24, 48, DLS_HEADER - 1 };
 	size_t i;
+	int blocks;
 
 	dls_level("dlsshort");
+	blocks = dls_blocks();
 
+	/* and the file is freed (mutant: the pointer cleared, no free) */
 	for (i = 0; i < sizeof(lens) / sizeof(lens[0]); i++)
 	{
 		dls_model(1, DLS_HEADER);
 		dls_asks(lens[i], "");
+		T_EQ_INT(dls_blocks(), blocks);
 	}
 
 	dls_done();
@@ -387,15 +403,20 @@ TEST(download_skins_short_file)
 /* another identifier or version: the next model is read, not this one */
 TEST(download_skins_not_a_model)
 {
+	int blocks;
+
 	dls_level("dlsnot");
+	blocks = dls_blocks();
 	dls_model(1, DLS_HEADER);
 	dls_name(0, "models/fix265/a.pcx");
 	dls_file[0] = 'X';
 	dls_asks(DLS_HEADER + MAX_SKINNAME, "");
+	T_EQ_INT(dls_blocks(), blocks);
 	dls_model(1, DLS_HEADER);
 	dls_name(0, "models/fix265/a.pcx");
 	dls_file[4] = ALIAS_VERSION + 1;
 	dls_asks(DLS_HEADER + MAX_SKINNAME, "");
+	T_EQ_INT(dls_blocks(), blocks);
 	dls_done();
 }
 
@@ -423,18 +444,6 @@ TEST(download_skins_file_not_written)
 	dls_play();
 	T_EQ_STR(dls_log, "");
 	dls_done();
-}
-
-static int
-dls_blocks(void)
-{
-	long long bytes = 0, blocks = -1;
-
-	t_console_reset();
-	Z_Stats_f();
-	T_EQ_INT(sscanf(t_console(), "%lld bytes in %lld blocks", &bytes, &blocks), 2);
-
-	return (int)blocks;
 }
 
 /* a model kept for its other skins is freed by a new precache, and when
