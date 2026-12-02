@@ -198,6 +198,14 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	int		pic_height, pic_width;
 	byte	*pic_pixels;
 
+	/* a picture with no area draws nothing: every path below divides
+	   by w or h, and a zero width with a positive height would divide
+	   by zero (FIX40) */
+	if (w <= 0 || h <= 0)
+	{
+		return;
+	}
+
 	if ((x < 0) ||
 		(x + w > vid_buffer_width) ||
 		(y + h > vid_buffer_height))
@@ -225,6 +233,13 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 	pic_height = h;
 	pic_width = w;
 	pic_pixels = Get_BestImageSize(pic, &pic_width, &pic_height);
+
+	/* and so does a picture with no pixels: its height is divided
+	   by below (FIX40) */
+	if (pic_width <= 0 || pic_height <= 0)
+	{
+		return;
+	}
 
 	if (!pic->transparent)
 	{
@@ -351,6 +366,14 @@ RE_Draw_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte *d
 	byte *image_scaled;
 	image_t pic = {0};
 
+	/* a frame or a screen rectangle with no area draws nothing: the
+	   scalers and the copy below divide by these sizes, and a negative
+	   one would size the scaled buffer from a negative product (FIX40) */
+	if (cols <= 0 || rows <= 0 || w <= 0 || h <= 0)
+	{
+		return;
+	}
+
 	// we have only one image size
 	pic.mip_levels = 1;
 
@@ -451,6 +474,13 @@ RE_Draw_PicScaledCol(int x, int y, const char *name, float scale, const float co
 
 	w = (int)(scale * pic->asset_width);
 	h = (int)(scale * pic->asset_height);
+
+	/* a scale that leaves no area draws nothing: the loop below
+	   divides by w and h (FIX40) */
+	if (w <= 0 || h <= 0)
+	{
+		return;
+	}
 
 	if ((x < 0) ||
 		(x + w > vid_buffer_width) ||
