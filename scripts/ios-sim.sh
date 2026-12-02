@@ -23,7 +23,12 @@
 # boots it, installs the app and launches it with
 # --console-pty and Metal's validation layer (SIMCTL_CHILD_MTL_DEBUG_LAYER=1)
 # on "+set vid_renderer metal" and "+exec smoke.cfg" (written into the
-# data: about 30 frames, "screenshot tga", 900 frames at the console, on iOS
+# data: about 30 frames, "screenshot tga", the frame held at the console
+# until the script releases it after its screenshot (FIX207: smoke.cfg
+# polls Documents/baseq2/smoke_hold.cfg, which the script writes after the
+# shot; a release that never comes ends the hold at a bound of 200 polls of
+# 30 frames with a line the run fails on, and a smoke_hold.cfg there before
+# the script's release fails the run), on iOS
 # the two turns of the window with 240 frames after each, then "quit"): once the engine's log shows the frame written it takes the
 # simulator's screenshot of the app (DIR/app.png) and waits for the app
 # to quit by itself (TASK147; one that has not by the run's limit is
@@ -604,17 +609,22 @@ launch)
 	inlinedata) printf '%s\n' "]say $nodatatext" > "$c/qconsole.log" ;;
 	esac
 	case $sc in nodata|alertcrash|alertdashmore|alertnoecho|nodatarename|echodata|inlinedata) : > "$st/posthold" ;; esac
-	# FIX207: a smoke's app (smoke.cfg) holds its frame until the app's screenshot is taken (waitshot), then
-	# writes what follows the hold 1 s later (later); lateshot writes it at once and still waits, so the
-	# shot comes after the hold's end; appgone ends before the shot and never writes it; the others, and
-	# every start of run, write it at once
+	# FIX207: a smoke's app (smoke.cfg) holds its frame until the script releases it (waitshot, later): it
+	# polls Documents/baseq2/smoke_hold.cfg, as smoke.cfg's polls exec it, for the script's release, then
+	# writes smoke_release's line and what follows the hold; a release that does not come by the bound
+	# (8 s here) ends the hold with smoke_bound's line instead. lateshot reached its bound at once (the
+	# hold ended before the shot) and still waits; neverreleased never sees the release (as if the script
+	# never wrote it) and ends at a bound of 2 s; prereleased finds a smoke_hold.cfg already there, a
+	# release before the script's, and has not polled yet when the shot is taken; appgone ends before the
+	# shot and never writes it; the others, and every start of run, write it at once
 	waitshot= later=
 	case " $* " in
 	*" +exec smoke.cfg "*)
 		case $sc in
 		appstays|containerhang|nocontainerstays|nocontainer) ;;
-		lateshot) waitshot=1 ;;
+		lateshot) waitshot=1; { echo "smoke: the hold reached its bound "; cat "$st/posthold"; } > "$st/posthold.new" && mv "$st/posthold.new" "$st/posthold" ;;
 		appgone) : > "$st/posthold" ;;
+		prereleased) waitshot=1 later=1; echo "alias smoke_next smoke_release" > "$c/smoke_hold.cfg" ;;
 		*) waitshot=1 later=1 ;;
 		esac ;;
 	esac
@@ -675,9 +685,28 @@ launch)
 	fi
 	if [ -n "$waitshot" ]; then
 		w=0
-		while [ ! -e "$st/shot" ] && [ "$w" -lt 150 ]; do sleep 0.1; w=$((w + 1)); done
+		# lateshot stays until the shot; prereleased has not polled before it
+		if [ -z "$later" ] || [ "$sc" = prereleased ]; then
+			while [ ! -e "$st/shot" ] && [ "$w" -lt 150 ]; do sleep 0.1; w=$((w + 1)); done
+		fi
 		if [ -n "$later" ]; then
-			sleep 1
+			w=0 bound=80
+			[ "$sc" = neverreleased ] && bound=20
+			while [ "$w" -lt "$bound" ]; do
+				[ "$sc" != neverreleased ] && grep -q -x -F 'alias smoke_next smoke_release' "$c/smoke_hold.cfg" 2>/dev/null && break
+				sleep 0.1
+				w=$((w + 1))
+			done
+			# the next poll (smoke.cfg's last line of a poll) runs smoke_release, or the bound's smoke_bound
+			sleep 0.3
+			# noreleaseline: released, but its line never reaches the log
+			if [ "$sc" = noreleaseline ]; then
+				:
+			elif [ "$w" -lt "$bound" ]; then
+				echo "smoke: the script released the hold " >> "$c/qconsole.log"
+			else
+				echo "smoke: the hold reached its bound " >> "$c/qconsole.log"
+			fi
 			cat "$st/posthold" >> "$c/qconsole.log"
 		fi
 	fi
@@ -1381,6 +1410,123 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_has shot-after-app-ended nogrep run.log "no app.png"
 	st_has shot-after-app-ended nofile out/app.png
 	st_case frame-line-after-polls latewrote ok "smoke ok" 30
+	# FIX207: the hold is a handshake. The app holds its frame until the script writes the release after
+	# app.png (then the live turn runs as before); a release that never comes ends the hold at its bound,
+	# and the run fails on that line, not on a hang; a smoke_hold.cfg in Documents before the script's
+	# release (one the shot may follow) fails the run
+	st_case hold-released-after-shot phonehandshake ok "smoke ok" 30
+	st_has hold-released-after-shot grep out/build/Quake2.app/baseq2/smoke_hold.cfg "alias smoke_next smoke_hold"
+	st_has hold-released-after-shot grep state/container/Documents/baseq2/smoke_hold.cfg "alias smoke_next smoke_release"
+	st_has hold-released-after-shot grep run.log "live turn: landscape"
+	ncase=$((ncase + 1))
+	if awk '/^smoke: the script released the hold ?$/ { r = NR } /^Orientation: asking for mask 16$/ && !o { o = NR } END { exit !(r && o && r < o) }' "$sroot/hold-released-after-shot/out/engine.log" 2>/dev/null; then
+		echo "ios-sim: selftest: ok hold-released-after-shot order out/engine.log"
+	else
+		echo "ios-sim: selftest: FAIL hold-released-after-shot: engine.log does not show the release before the first turn's request"
+		nfail=$((nfail + 1))
+	fi
+	st_case hold-never-released neverreleased fail "the app's hold of the frame reached its bound (200 polls of 30 frames) before the script released it" 30
+	st_has hold-never-released nogrep run.log "was taken after"
+	st_case hold-release-not-logged noreleaseline fail "engine.log does not show the hold released by the script (\"smoke: the script released the hold\")" 30
+	st_case hold-released-before-shot prereleased fail "app.png was taken after the hold could end (Documents/baseq2/smoke_hold.cfg was there before the script's release): the present is not judged" 30
+	# the generated smoke.cfg run through a model of the engine's command buffer (Cbuf_Execute, Cmd_Alias_f,
+	# Cmd_Exec_f, echo, wait): released at the 5th poll it echoes the release, then the turns and quit;
+	# never released it ends after exactly 200 polls (6000 frames) with the bound's line, then the same;
+	# the buffer never overflows and no alias loop is cut
+	ncase=$((ncase + 1))
+	if python3 -I - "$sroot/hold-released-after-shot/out/build/Quake2.app/baseq2" > "$sroot/cfgmodel.log" 2>&1 <<'EOF'
+import os, sys
+
+base = sys.argv[1]
+cfg = open(os.path.join(base, "smoke.cfg")).read()
+bundled = open(os.path.join(base, "smoke_hold.cfg")).read()
+
+
+def run(release_at):
+    """release_at: the poll after whose exec the script's release is in Documents, or None"""
+    buf = "exec smoke.cfg\n"
+    aliases, out, docs = {}, [], None
+    frames = polls = shot_frame = 0
+    while buf and frames < 100000:
+        frames += 1
+        count = 0
+        while buf:
+            q, i = 0, 0
+            while i < len(buf):
+                if buf[i] == '"':
+                    q += 1
+                if (not q & 1 and buf[i] == ";") or buf[i] == "\n":
+                    break
+                i += 1
+            line, buf = buf[:i], buf[i + 1:]
+            if len(buf) > 32767:
+                sys.exit("command buffer overflow")
+            words, w, inq, cur = [], 0, False, None
+            for ch in line:
+                if ch == '"':
+                    inq = not inq
+                    cur = cur or ""
+                elif ch.isspace() and not inq:
+                    if cur is not None:
+                        words.append(cur)
+                    cur = None
+                else:
+                    cur = (cur or "") + ch
+            if cur is not None:
+                words.append(cur)
+            if not words:
+                continue
+            c = words[0]
+            if c == "wait":
+                break
+            if c == "alias":
+                aliases[words[1]] = " ".join(words[2:]) + "\n"
+            elif c == "exec":
+                if words[1] == "smoke.cfg":
+                    text = cfg
+                elif words[1] == "smoke_hold.cfg":
+                    polls += 1
+                    text = docs if docs is not None else bundled
+                    if release_at is not None and polls == release_at:
+                        docs = "alias smoke_next smoke_release\n"
+                else:
+                    sys.exit("exec of an unknown file " + words[1])
+                buf = text + "\n" + buf
+            elif c == "echo":
+                out.append(" ".join(words[1:]) + " ")
+            elif c in ("screenshot", "ios_orientation", "quit"):
+                out.append(" ".join(words))
+                if c == "screenshot":
+                    shot_frame = frames
+                if c == "quit":
+                    return out, polls, frames - shot_frame
+            elif c in aliases:
+                count += 1
+                if count == 16:
+                    sys.exit("ALIAS_LOOP_COUNT")
+                buf = aliases[c] + buf
+            else:
+                sys.exit("unknown command " + c)
+    sys.exit("no quit")
+
+
+tail = ["ios_orientation landscapeleft", "ios_orientation portrait", "quit"]
+out, polls, _ = run(5)
+want = ["screenshot tga", "smoke: the script released the hold "] + tail
+if out != want or polls != 6:
+    sys.exit("released at poll 5: %r after %d polls" % (out, polls))
+out, polls, frames = run(None)
+want = ["screenshot tga", "smoke: the hold reached its bound "] + tail
+if out != want or polls != 200 or frames < 6000:
+    sys.exit("never released: %r after %d polls, %d frames" % (out, polls, frames))
+print("released at poll 5: %d polls; never released: %d polls, %d frames" % (6, polls, frames))
+EOF
+	then
+		echo "ios-sim: selftest: ok smoke-cfg-handshake-model ($(cat "$sroot/cfgmodel.log"))"
+	else
+		echo "ios-sim: selftest: FAIL smoke-cfg-handshake-model: $(tail -n 1 "$sroot/cfgmodel.log")"
+		nfail=$((nfail + 1))
+	fi
 	st_case container-never-found nocontainerstays fail "the app's data container was not found within 3 s (simctl get_app_container)" 20 IOS_SIM_SMOKE_SECONDS=3
 	st_case app-killed killed fail "it was killed or it crashed" 30
 	st_case app-crashed crashed fail "it was killed or it crashed" 30
@@ -1448,6 +1594,15 @@ digits IOS_SIM_SMOKE_SECONDS "$smoke_s"
 digits IOS_SIM_LIST_SECONDS "$list_s"
 digits IOS_SIM_CREATE_SECONDS "$create_s"
 digits IOS_SIM_RUN_SECONDS "$run_s"
+# FIX207: smoke.cfg's hold of the frame (below): polls of hold_waits frames, at most hold_polls of them
+# (at least 16 ms a frame: 200 polls of 30 frames are at least 100 s), and the lines it ends with
+hold_waits=30
+hold_polls=200
+hold_release_line="smoke: the script released the hold"
+hold_bound_line="smoke: the hold reached its bound"
+# echo prints each word with a space after it: the line in the log has one at its end (no regex
+# character in either line)
+hold_ends_re="^($hold_release_line|$hold_bound_line) ?\$"
 [ -z "$shot" ] || digits "--shot" "$shot"
 [ -z "$bg" ] || digits "--background" "$bg"
 bgafter=${IOS_SIM_BACKGROUND_AFTER-15}
@@ -1613,13 +1768,30 @@ makeargs=(-C "$repo" -j"${IOS_SIM_JOBS:-3}" QUIET=1 ios IOS_SDK="${IOS_SIM_SDK:-
 if [ -z "$data" ] && [ "$nodata" = 0 ]; then
 	python3 -I "$repo/scripts/ios/smokepak.py" --out "${tmp:?}/data" > "${tmp:?}/smokepak.out" 2>&1 \
 		|| { cat "${tmp:?}/smokepak.out" >&2; die "smokepak.py failed"; }
-	# the smoke's commands (TASK147): about 30 frames to the console, the frame written, then at least
-	# 900 frames of 16 ms ("wait", about 15 s) at the console, in which the simulator's screenshot of it is
-	# taken, and the app quits through its own quit path. Only smoke runs it (+exec smoke.cfg)
+	# the smoke's commands (TASK147): about 30 frames to the console, the frame written, then the frame
+	# held at the console until the script has its screenshot of it (FIX207, below), the live turn on
+	# iOS, and the app quits through its own quit path. Only smoke runs it (+exec smoke.cfg)
+	# FIX207: the hold is a handshake, not a fixed time: a fixed 900 frames (about 15 s) ended before
+	# the shot on a host the simulator itself loads. One poll, smoke_s<k>, waits $hold_waits frames
+	# (smoke_w), points smoke_hold at the next poll, execs smoke_hold.cfg and runs smoke_next. The
+	# bundled smoke_hold.cfg says "alias smoke_next smoke_hold": keep holding. After the shot the script
+	# writes Documents/baseq2/smoke_hold.cfg (the home directory, searched before the bundle, a loose
+	# file opened again by each exec) with "alias smoke_next smoke_release" (release_hold), and the next
+	# poll ends the hold. The last poll points smoke_hold at smoke_bound, so a release that never comes
+	# ends the hold after $hold_polls polls with a line the run fails on; the run's own deadline bounds it
+	# in wall time. Both lines the hold can end with are ones the shot must not follow (hold_ended)
 	{
+		printf 'alias smoke_w "%s"\n' "$(for _ in $(seq "$hold_waits"); do printf 'wait;'; done | sed 's/;$//')"
+		for k in $(seq "$hold_polls"); do
+			nx=smoke_s$((k + 1))
+			[ "$k" -lt "$hold_polls" ] || nx=smoke_bound
+			printf 'alias smoke_s%d "smoke_w; alias smoke_hold %s; exec smoke_hold.cfg; smoke_next"\n' "$k" "$nx"
+		done
+		echo "alias smoke_bound \"echo $hold_bound_line\""
+		echo "alias smoke_release \"echo $hold_release_line\""
 		for _ in $(seq 30); do echo wait; done
 		echo "screenshot tga"
-		for _ in $(seq 900); do echo wait; done
+		echo smoke_s1
 		# FIX207: the live turn; 240 frames (about 4 s) for each
 		if [ "${IOS_SIM_SDK:-iphonesimulator}" = iphonesimulator ]; then
 			echo "ios_orientation landscapeleft"
@@ -1629,6 +1801,11 @@ if [ -z "$data" ] && [ "$nodata" = 0 ]; then
 		fi
 		echo quit
 	} > "${tmp:?}/data/baseq2/smoke.cfg" || die "cannot write smoke.cfg"
+	# the whole file goes into the engine's command buffer at once (32768 bytes; text that does not fit
+	# is dropped with an overflow line)
+	cfgsize=$(wc -c < "${tmp:?}/data/baseq2/smoke.cfg" | tr -d ' ')
+	[ "$cfgsize" -le 24576 ] || die "smoke.cfg is $cfgsize bytes, more than the 24576 kept below the engine's command buffer"
+	echo "alias smoke_next smoke_hold" > "${tmp:?}/data/baseq2/smoke_hold.cfg" || die "cannot write smoke_hold.cfg"
 	makeargs+=(IOS_BUNDLE_DATA="$tmp/data")
 fi
 echo "ios-sim: make ios (into $build)"
@@ -1996,13 +2173,24 @@ engine_log_has()
 {
 	[ -n "$appdata" ] && grep -F -x -e "$1" "$appdata/Documents/baseq2/qconsole.log" >/dev/null 2>&1
 }
-# hold_ended: the engine's log holds a line it prints only after smoke.cfg's hold of the frame: on iOS
-# the first turn's request (ios_orientation), on every SDK Com_Quit's line (FIX207)
+# hold_ended: the engine's log holds a line it prints only after smoke.cfg's hold of the frame: the
+# hold's own end (the script's release or the bound), on iOS the first turn's request
+# (ios_orientation), on every SDK Com_Quit's line (FIX207)
 hold_ended()
 {
 	[ -n "$appdata" ] || return 1
-	grep -E -e '^Orientation: asking for mask [0-9]+$' "$appdata/Documents/baseq2/qconsole.log" >/dev/null 2>&1 \
+	grep -E -e '^Orientation: asking for mask [0-9]+$' -e "$hold_ends_re" "$appdata/Documents/baseq2/qconsole.log" >/dev/null 2>&1 \
 		|| engine_log_has "$shutdown_line"
+}
+# release_hold (FIX207): the script's signal that app.png is taken. smoke.cfg's next poll execs
+# Documents/baseq2/smoke_hold.cfg, which this writes whole (a file beside it, then a rename in the same
+# directory), so a poll reads the bundle's "keep holding" or this release, never a part of it
+release_hold()
+{
+	local d=$appdata/Documents/baseq2
+	printf '%s\n' "alias smoke_next smoke_release" > "$d/.smoke_hold.cfg.$$" \
+		&& mv -f "$d/.smoke_hold.cfg.$$" "$d/smoke_hold.cfg" \
+		|| die "cannot write the hold's release, $d/smoke_hold.cfg"
 }
 framed=
 quit_seen=
@@ -2024,6 +2212,11 @@ if [ -n "$framed" ]; then
 	else
 		bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/app.png" || die "simctl io screenshot of the app failed"
 		hold_ended && late="app.png was taken after the frame's hold ended (the app had turned or quit)"
+		# FIX207: no release may precede the shot: the script writes the only one below, after it
+		[ -z "$late" ] && [ -e "$appdata/Documents/baseq2/smoke_hold.cfg" ] \
+			&& late="app.png was taken after the hold could end (Documents/baseq2/smoke_hold.cfg was there before the script's release)"
+		# the frame is shot: the hold may end (smoke.cfg's next poll reads this), and the live turn follows
+		bench_pid_alive "$lpid" && release_hold
 	fi
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
 	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
@@ -2097,6 +2290,12 @@ case $fam in
 		|| bad "the Metal device supports no Apple GPU family from apple5 on, and ref_metal refused it (its floor): the run stops at renderer init" ;;
 esac
 grep -E '^Wrote q2_0000\.tga$' "$out/engine.log" >/dev/null || bad "engine.log does not show Wrote q2_0000.tga"
+# FIX207: the frame's hold ended on the script's release, not at smoke.cfg's bound
+if grep -E -e "^$hold_bound_line ?\$" "$out/engine.log" >/dev/null; then
+	bad "the app's hold of the frame reached its bound ($hold_polls polls of $hold_waits frames) before the script released it"
+elif ! grep -E -e "^$hold_release_line ?\$" "$out/engine.log" >/dev/null; then
+	bad "engine.log does not show the hold released by the script (\"$hold_release_line\")"
+fi
 # what the engine said up to its frame: the live turn comes after it (FIX207)
 sed '/^Wrote q2_0000\.tga$/q' "$out/engine.log" > "${tmp:?}/start.log"
 size=$(sed -n -e 's/^Drawable size: \([0-9]*x[0-9]*\)$/\1/p' -e 's/^Drawable size: \([0-9]*x[0-9]*\) (live)$/\1/p' "${tmp:?}/start.log" | tail -n 1)
