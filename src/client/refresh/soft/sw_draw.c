@@ -86,7 +86,13 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	if (y <= -8)
 		return;	// totally off screen
 
-	if ( ( y + 8 ) > vid_buffer_height )	// status text was missing in sw...
+	if (y > vid_buffer_height - 8)	// status text was missing in sw...
+		return;
+
+	/* a character wholly left or right of the buffer is refused
+	   before any column arithmetic, so neither -x nor x + 8 * iscale
+	   can wrap for an x near the integer limits (FIX63) */
+	if (x >= vid_buffer_width || (long long)x <= -8LL * iscale)
 		return;
 
 	row = c>>4;
@@ -113,7 +119,7 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	   never written into the next row or past the buffer */
 	ustart = (x < 0) ? -x : 0;
 	uend = 8 * iscale;
-	if (x + uend > vid_buffer_width)
+	if (uend > vid_buffer_width - x)
 		uend = vid_buffer_width - x;
 	if (ustart >= uend)
 		return;
@@ -130,6 +136,14 @@ RE_Draw_CharScaled(int x, int y, int c, float scale)
 	VID_DamageBuffer(x + (scale * 8), y + (scale * drawline));
 
 	drawline = drawline * scale;
+
+	/* the test above counts glyph rows at the integer scale, but
+	   8 * scale rows are drawn: at a fractional scale they can pass
+	   the buffer's last row, so the rows drawn stop there (FIX63) */
+	if (drawline > vid_buffer_height - y)
+	{
+		drawline = vid_buffer_height - y;
+	}
 
 	for (v=0 ; v < drawline; v++, dest += vid_buffer_width)
 	{
