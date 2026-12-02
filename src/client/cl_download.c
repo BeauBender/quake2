@@ -74,6 +74,18 @@ static char download_path[MAX_OSPATH];
 static char download_final[MAX_OSPATH];
 static size_t download_there;
 
+/* A download is in flight while cls.download is open or a request was sent
+   whose download has not ended: an answer carries no name, so no other
+   request is sent until then. A precache that could not ask waits for that
+   end, and then starts over. */
+static qboolean download_asked;
+static qboolean download_waiting;
+static int download_heard;
+
+/* a server that drops a download at a precache sends no end: after so long
+   without an answer the precache goes on */
+#define DOWNLOAD_WAIT_MS 10000
+
 /* The skin names of precache_model, checked to lie inside the file. Set
    when it is loaded, they go with it. */
 static int precache_num_skins;
@@ -193,11 +205,38 @@ CL_FreePrecacheModel(void)
 	precache_ofs_skins = 0;
 }
 
+static qboolean
+CL_DownloadInFlight(void)
+{
+	return cls.download || download_asked;
+}
+
+/* a request was sent */
+static void
+CL_DownloadAsked(void)
+{
+	download_asked = true;
+	download_heard = cls.realtime;
+}
+
+/*
+ * The connection was cleared (CL_ClearState): nothing asked on it is in
+ * flight, and no precache waits.
+ */
+void
+CL_DownloadClear(void)
+{
+	download_asked = false;
+	download_waiting = false;
+}
+
 #ifdef YQ2_UNIT_TESTS
 /* what one test left is not the next one's */
 void
 CL_ForgetDownloads(void)
 {
+	CL_DownloadClear();
+	download_heard = 0;
 	CL_ForgetGivenUp();
 	dont_restart_texture_stage = false;
 	download_second_try = false;
@@ -216,6 +255,48 @@ CL_ResetPrecacheCheck(void)
 	CL_FreePrecacheModel();
 	precache_model_skin = 0;
 	precache_check = CS_MODELS;
+}
+
+/*
+ * The download in flight ended: a precache that waited for it starts over.
+ * Its stages went past the file they could not ask for.
+ */
+static void
+CL_DownloadEnded(void)
+{
+	download_asked = false;
+
+	if (download_waiting)
+	{
+		download_waiting = false;
+		CL_ResetPrecacheCheck();
+	}
+}
+
+/*
+ * Called each packet frame. A precache that waits, and has heard nothing of
+ * the download in flight for DOWNLOAD_WAIT_MS, closes its file as it is (it
+ * is resumed when asked for again) and goes on.
+ */
+void
+CL_CheckDownloadWait(void)
+{
+	if (!download_waiting || !CL_DownloadInFlight() ||
+		(cls.realtime - download_heard < DOWNLOAD_WAIT_MS))
+	{
+		return;
+	}
+
+	Com_Printf("No answer for %s, asking for the next file.\n", cls.downloadname);
+
+	if (cls.download)
+	{
+		fclose(cls.download);
+		cls.download = NULL;
+	}
+
+	CL_DownloadEnded();
+	CL_RequestNextDownload();
 }
 
 /*
@@ -838,6 +919,14 @@ CL_CheckOrDownloadFile(const char *filename)
 		return true;
 	}
 
+	/* the answers to a second request could not be told from those to
+	   the first: this one waits, and the precache starts over after */
+	if (CL_DownloadInFlight())
+	{
+		download_waiting = true;
+		return false;
+	}
+
 	/* both or none: a name that is not asked for leaves those of the
 	   download that is */
 	Q_strlcpy(cls.downloadname, final, sizeof(cls.downloadname));
@@ -867,6 +956,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
 	}
 
+	CL_DownloadAsked();
 	cls.downloadnumber++;
 	cls.forcePacket = true;
 
@@ -918,6 +1008,7 @@ CL_Download_f(void)
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
 
+	CL_DownloadAsked();
 	cls.downloadnumber++;
 }
 
@@ -935,6 +1026,7 @@ CL_ParseDownload(void)
 	/* read the data */
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
+	download_heard = cls.realtime;
 
 	if (size == -1)
 	{
@@ -980,6 +1072,7 @@ CL_ParseDownload(void)
 			CL_GiveUpDownload(missing, 1);
 		}
 
+		CL_DownloadEnded();
 		CL_RequestNextDownload();
 		return;
 	}
@@ -1032,6 +1125,7 @@ CL_ParseDownload(void)
 
 			CL_GiveUpDownload(cls.downloadname, DOWNLOAD_TRIES);
 
+			CL_DownloadEnded();
 			CL_RequestNextDownload();
 			return;
 		}
@@ -1107,6 +1201,7 @@ CL_ParseDownload(void)
 		cls.downloadpercent = 0;
 
 		/* get another file if needed */
+		CL_DownloadEnded();
 		CL_RequestNextDownload();
 	}
 }

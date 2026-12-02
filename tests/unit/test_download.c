@@ -31,13 +31,16 @@
 /* Public in cl_download.c; cl_parse.c declares it locally the same way. */
 void CL_ParseDownload(void);
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
+void CL_DownloadClear(void);
 
 static byte netbuf[MAX_MSGLEN];
 
 static void
 reset_client(void)
 {
+	/* a new connection: nothing asked on the last one is in flight */
 	memset(&cls, 0, sizeof(cls));
+	CL_DownloadClear();
 	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
 
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);

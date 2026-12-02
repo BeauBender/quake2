@@ -16,6 +16,7 @@
  */
 
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -23,6 +24,8 @@
 
 void CL_ParseDownload(void);
 void CL_ForgetDownloads(void);
+void CL_DownloadClear(void);
+void CL_CheckDownloadWait(void);
 void Z_Stats_f(void);
 
 /* cl_parse.c's and collision.c's */
@@ -43,8 +46,10 @@ static byte dld_netbuf[MAX_MSGLEN], dld_svbuf[64];
 static void
 dld_game(const char *dir)
 {
+	/* a new connection: nothing asked on the last one is in flight */
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
+	CL_DownloadClear();
 	SZ_Init(&cls.netchan.message, dld_netbuf, sizeof(dld_netbuf));
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
 	Cvar_Set("cl_nodownload_list", "");
@@ -355,9 +360,12 @@ dld_level(const char *dir)
 	strcpy(map_surfaces[1].rname, "fix262/b");
 }
 
+/* on a new connection: a request these tests leave unanswered is not in
+   flight (a precache during one, see FIX267 below) */
 static void
 dld_precache(void)
 {
+	CL_DownloadClear();
 	precache_check = CS_MODELS;
 	precache_model = NULL;
 	precache_model_skin = 0;
@@ -423,7 +431,13 @@ TEST(download_dirs_precache_starts_over)
 		dld_answer();
 	}
 
-	dld_precache();
+	/* the fourth is in flight: the precache waits for its answer, and
+	   then starts over (FIX267) */
+	T_CHECK(!strncmp(dld_request(), "download ", 9));
+	CL_ResetPrecacheCheck();
+	CL_RequestNextDownload();
+	T_EQ_STR(dld_request(), "");
+	dld_answer();
 	T_EQ_INT(dld_play(last, sizeof(last)), 15);
 	T_EQ_STR(last, "download textures/fix262/b.wal");
 	numtexinfo = 0;
@@ -565,6 +579,7 @@ TEST(download_end_resume_works)
 	/* as CL_Disconnect and svc_reconnect do */
 	fclose(cls.download);
 	cls.download = NULL;
+	CL_DownloadClear();
 	T_EQ_INT(dld_kind("textures/a/a.tmp"), 'f');
 
 	/* another download's rename fails in between */
@@ -1054,6 +1069,9 @@ TEST(download_end_begin_forgets)
 {
 	dle_level("dlebegin", 2, 0);
 	dld_precache();
+
+	/* its request is not answered: as on a new connection */
+	CL_DownloadClear();
 	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), false);
 	SZ_Clear(&cls.netchan.message);
 	dld_chunk(3, 100);
@@ -1248,8 +1266,10 @@ dle_begin(const char *name)
 {
 	char fn[MAX_OSPATH];
 
+	/* what the last one asked is not answered: as on a new connection */
 	Q_strlcpy(fn, name, sizeof(fn));
 	SZ_Clear(&cls.netchan.message);
+	CL_DownloadClear();
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 	dld_chunk(1, 50);
 	T_REQUIRE(cls.download != NULL);
@@ -1480,4 +1500,338 @@ TEST(download_end_independent_a)
 TEST(download_end_independent_b)
 {
 	dle_independent();
+}
+
+/* ---- a precache during a download (FIX267) ---- */
+
+/* the descriptors this process has open */
+static int
+dlw_fds(void)
+{
+	int fd, n = 0;
+
+	for (fd = 0; fd < 1024; fd++)
+	{
+		if (fcntl(fd, F_GETFD) != -1)
+		{
+			n++;
+		}
+	}
+
+	return n;
+}
+
+/* what CL_Precache_f does */
+static void
+dlw_precache(void)
+{
+	SZ_Clear(&cls.netchan.message);
+	CL_ResetPrecacheCheck();
+	CL_RequestNextDownload();
+}
+
+/* asks for name, and takes chunks of three bytes of it */
+static void
+dlw_start(const char *name, int chunks)
+{
+	char fn[MAX_OSPATH];
+	int i;
+
+	Q_strlcpy(fn, name, sizeof(fn));
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	T_EQ_STR(dld_request(), va("download %s", name));
+
+	for (i = 0; i < chunks; i++)
+	{
+		dld_chunk(3, 50);
+		T_EQ_STR(dld_request(), "nextdl");
+	}
+}
+
+/* what is in name in the write directory */
+static const char *
+dlw_read(const char *name)
+{
+	static char got[64];
+	FILE *f = fopen(va("%s/%s", FS_Gamedir(), name), "rb");
+	size_t n = 0;
+
+	if (!f)
+	{
+		return "(none)";
+	}
+
+	n = fread(got, 1, sizeof(got) - 1, f);
+	fclose(f);
+	got[n] = '\0';
+
+	return got;
+}
+
+#define DLW_A "sound/fix267/a.wav"
+#define DLW_MODEL "models/fix262/a.md2"
+
+static void
+dlw_done(void)
+{
+	dle_end();
+}
+
+/* nothing new asked for: "begin" at once, and the download goes on */
+TEST(download_wait_nothing_new)
+{
+	static const char *suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
+	int fds, i;
+
+	dle_level("dlwnone", 0, 0);
+	cl.configstrings[CS_MODELS + 2][0] = '\0';
+
+	for (i = 0; i < 12; i++)
+	{
+		t_write_file(va("data/dlwnone/env/fix262/%s.%s", suf[i / 2],
+			(i & 1) ? "pcx" : "tga"), "", 0);
+	}
+
+	fds = dlw_fds();
+	dlw_start(DLW_A, 1);
+	dlw_precache();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dld_chunk(3, 100);
+	T_EQ_STR(dld_request(), "");
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* a new name: asked for when the download has ended under its own name */
+TEST(download_wait_new_name)
+{
+	int fds;
+
+	dle_level("dlwnew", 0, 0);
+	fds = dlw_fds();
+	dlw_start(DLW_A, 1);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_MODEL), "abc");
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* asked for and not yet answered: the answer is the first file's */
+TEST(download_wait_new_name_unopened)
+{
+	dle_level("dlwunop", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abc");
+	T_EQ_STR(dlw_read(DLW_MODEL), "(none)");
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
+/* a new name with a half file: it is resumed after, with its own data */
+TEST(download_wait_new_name_with_temp)
+{
+	char fn[] = DLW_MODEL;
+	int fds;
+
+	dle_level("dlwtemp", 0, 0);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dld_chunk(2, 50);
+	T_REQUIRE(cls.download != NULL);
+
+	/* as CL_Disconnect does */
+	fclose(cls.download);
+	cls.download = NULL;
+	CL_DownloadClear();
+
+	fds = dlw_fds();
+	dlw_start(DLW_A, 1);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	T_EQ_INT(dlw_fds(), fds + 1);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_STR(dld_request(), "download " DLW_MODEL " 2");
+	dld_chunk(1, 100);
+	T_EQ_STR(dlw_read(DLW_MODEL), "aba");
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* the same name: one handle, its bytes once, and not asked for again */
+TEST(download_wait_same_name)
+{
+	int fds;
+
+	dle_level("dlwsame", 0, 0);
+	fds = dlw_fds();
+	dld_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dld_chunk(3, 50);
+	T_EQ_STR(dld_request(), "nextdl");
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	T_EQ_INT(dlw_fds(), fds + 1);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_MODEL), "abcabc");
+	T_CHECK(strstr(dld_request(), DLW_MODEL) == NULL);
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* the player's own download, not yet opened, then opened */
+TEST(download_wait_typed)
+{
+	dle_level("dlwtyped", 0, 0);
+	SZ_Clear(&cls.netchan.message);
+	Cmd_TokenizeString("download sound/fix267/x.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/fix267/x.wav");
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 50);
+	T_EQ_STR(dld_request(), "nextdl");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read("sound/fix267/x.wav"), "abcabc");
+	T_EQ_STR(dlw_read(DLW_MODEL), "(none)");
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
+/* allow_download 0: nothing is asked for, "begin" at once */
+TEST(download_wait_not_allowed)
+{
+	dle_level("dlwnot", 0, 0);
+	dlw_start(DLW_A, 1);
+	Cvar_Set("allow_download", "0");
+	dlw_precache();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_STR(dld_request(), "");
+	dld_allow();
+	dlw_done();
+}
+
+/* the server has not got it, or its directory cannot be made: that ends
+   it too */
+TEST(download_wait_other_ends)
+{
+	dle_level("dlwend", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(-1, 0);
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+
+	dle_level("dlwend2", 0, 0);
+	dld_file("sound/fix267");
+	dlw_start(DLW_A, 0);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);
+	T_CONSOLE_HAS(DLD_REFUSED);
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
+/* a disconnect ends what was in flight; the half file resumes */
+TEST(download_wait_disconnect)
+{
+	char fn[] = DLW_A;
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		dle_level(va("dlwdisc%i", i), 0, 0);
+		dlw_start(DLW_A, 1);
+
+		/* as CL_Disconnect does, CL_ClearState among it */
+		fclose(cls.download);
+		cls.download = NULL;
+		CL_DownloadClear();
+
+		if (!i)
+		{
+			dlw_precache();
+			T_EQ_STR(dld_request(), "download " DLW_MODEL);
+		}
+		else
+		{
+			SZ_Clear(&cls.netchan.message);
+			T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+			T_EQ_STR(dld_request(), "download " DLW_A " 3");
+			dld_chunk(2, 100);
+			T_EQ_STR(dlw_read(DLW_A), "abcab");
+		}
+
+		dlw_done();
+	}
+
+	/* one asked for and not answered, and a precache that waits */
+	dle_level("dlwdisc2", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	CL_DownloadClear();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+
+	/* that one's end goes on to the next file: the old wait is gone, it
+	   does not start the precache over */
+	dld_chunk(-1, 0);
+	T_EQ_STR(dld_request(), "download env/fix262/rt.tga");
+	dlw_done();
+}
+
+/* no answer for DOWNLOAD_WAIT_MS: the file is closed as it is, and the
+   precache goes on; each answer starts the wait again */
+TEST(download_wait_bound)
+{
+	int fds;
+
+	dle_level("dlwbound", 0, 0);
+	fds = dlw_fds();
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 1);
+	cls.realtime = 5000;
+	dlw_precache();
+	cls.realtime = 10999;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 50);
+	T_EQ_STR(dld_request(), "nextdl");
+	cls.realtime = 20998;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	T_REQUIRE(cls.download != NULL);
+	t_console_reset();
+	cls.realtime = 20999;
+	CL_CheckDownloadWait();
+	T_CONSOLE_HAS("No answer for " DLW_A ", asking for the next file.\n");
+	T_CHECK(cls.download == NULL);
+	T_EQ_INT(dlw_fds(), fds);
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+
+	/* without a precache that waits, a download is not bounded */
+	dle_level("dlwbound2", 0, 0);
+	dlw_start(DLW_A, 1);
+	cls.realtime = 60000;
+	CL_CheckDownloadWait();
+	T_CHECK(cls.download != NULL);
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	dlw_done();
 }

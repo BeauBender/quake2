@@ -39,6 +39,8 @@ void CL_Connect_f(void);
 void CL_Rcon_f(void);
 void CL_Packet_f(void);
 void CL_CheckForResend(void);
+void CL_CheckDownloadWait(void);
+void CL_DownloadClear(void);
 
 cvar_t *rcon_client_password;
 cvar_t *rcon_address;
@@ -411,6 +413,9 @@ CL_ClearState(void)
 	CL_ClearEntities();
 
 	SZ_Clear(&cls.netchan.message);
+
+	/* nothing asked on the connection is in flight */
+	CL_DownloadClear();
 }
 
 /*
@@ -1027,6 +1032,7 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	{
 		CL_SendCmd();
 		CL_CheckForResend();
+		CL_CheckDownloadWait();
 	}
 
 	if (renderframe)

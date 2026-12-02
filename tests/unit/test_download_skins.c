@@ -19,6 +19,7 @@
 
 void CL_ParseDownload(void);
 void CL_ForgetDownloads(void);
+void CL_DownloadClear(void);
 void Z_Stats_f(void);
 
 extern int precache_check, precache_model_skin;
@@ -146,7 +147,10 @@ dls_done(void)
 static void
 dls_precache(void)
 {
+	/* on a new connection: a request these tests leave unanswered is not
+	   in flight (a precache during one is FIX267's, test_download_dirs.c) */
 	SZ_Clear(&cls.netchan.message);
+	CL_DownloadClear();
 	CL_ResetPrecacheCheck();
 	CL_RequestNextDownload();
 }
