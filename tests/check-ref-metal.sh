@@ -2404,7 +2404,7 @@ def dup(top, known_path, cap, stats):
 
 
 # each reader of common/rm_*_reader.h and the cvar it reads
-READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser'}
+READERS = {'rm_fx_read': 'r_metalfx', 'rm_dn_read': 'r_rt_denoiser', 'rm_ao_read': 'r_rt_ao'}
 # what makes a cvar_t * a read: ->value, or .value of the pointer dereferenced, (*p).value or p[0].value
 FIELD = re.compile(r'[\s)]*(?:\[\s*0\s*\][\s)]*)?(?:->|\.)\s*(?:value|string)\b')
 PAREN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[()]')
@@ -2566,7 +2566,6 @@ r_msaa_samples videomenu.c 4 | gl_msaa_samples: the item's shown value and Apply
 r_presentation optimize.c 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25)
 r_presentation videomenu.c 12 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and the tuning page's open value
 r_rt_ab videomenu.c 1 | the A/B harness's spec string, shown as which side the tuning page edits; no renderer rule
-r_rt_ao videomenu.c 1 | the AO lists' greying (!= 0); a known split: rm_rt_wanted reads a value that is not finite as off (reported with TASK273)
 r_rt_ao_rays videomenu.c 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays
 r_rt_ao_scale videomenu.c 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div
 r_rt_available optimize.c 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back
@@ -2723,6 +2722,7 @@ else
 	# shellcheck disable=SC2046 # the four counts; a missing or short file leaves zeros, refused below
 	set -- $(cat "${tmp:?}/rs-menu-stats" 2> /dev/null || :)
 	[ $# -eq 4 ] || { bad "the menu-reader check wrote no statistics (4 counts)"; set -- 0 0 0 0; }
+	menu_via0=$3 # the reads through a reader now: a control adds one (reader) or none (otherfile) to it
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
 	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
 	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader stale dupkey reader otherfile; do
@@ -2772,8 +2772,8 @@ else
 		if cmp -s "src/client/menu/$mm_f" "${tmp:?}/menu/$mm_f"; then
 			bad "the menu-reader mutant ($mm) changed nothing"
 		elif [ -z "$mm_pat" ]; then
-			mm_via=0
-			[ "$mm" = otherfile ] || mm_via=1
+			mm_via=$menu_via0
+			[ "$mm" = otherfile ] || mm_via=$((menu_via0 + 1))
 			if [ -s "${tmp:?}/menu-mut.out" ] || [ "$(cut -d' ' -f3 "${tmp:?}/rs-menu-stats")" != "$mm_via" ]; then
 				cat "${tmp:?}/menu-mut.out"
 				bad "the menu-reader control ($mm) is refused, or does not count $mm_via read through a reader"

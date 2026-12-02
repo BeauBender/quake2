@@ -22,6 +22,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "common/rm_ao_reader.h"
 #include "header/rm_metalfx.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtao.h"
@@ -61,6 +62,19 @@ main(void)
 		(VIDMFX_TEMPORAL == RM_FX_HAS(RM_FX_TEMPORAL)) && (VIDMFX_DENOISED == RM_FX_HAS(RM_FX_DENOISED)),
 		"the menu's VIDMFX_ bits are the renderer's RM_FX_HAS ones");
 
+	{
+		/* FIX260: the six values the card names, on both sides */
+		const float ao_in[] = { NAN, INFINITY, -INFINITY, 0.0f, 1.0f, 2.0f };
+		const int ao_out[] = { 0, 0, 0, 0, 1, 1 };
+
+		for (size_t i = 0; i < sizeof(ao_in) / sizeof(ao_in[0]); i++)
+		{
+			CHECK(rm_rtao_on(ao_in[i], 1, 0) == ao_out[i] && rm_ao_read(ao_in[i]) == ao_out[i],
+				"r_rt_ao %g: want %d, renderer %d, menu %d", ao_in[i], ao_out[i], rm_rtao_on(ao_in[i], 1, 0),
+				rm_ao_read(ao_in[i]));
+		}
+	}
+
 	for (size_t i = 0; i < sizeof(sweep) / sizeof(sweep[0]); i++)
 	{
 		const float v = sweep[i];
@@ -70,6 +84,11 @@ main(void)
 			VidRules_ScalerIndex(v));
 		CHECK(rm_dn_of(v) == VidRules_DenoiserIndex(v), "r_rt_denoiser %g: renderer %d, menu %d", v, rm_dn_of(v),
 			VidRules_DenoiserIndex(v));
+		CHECK(rm_rtao_on(v, 1, 0) == rm_ao_read(v), "r_rt_ao %g: renderer %d, menu %d", v, rm_rtao_on(v, 1, 0),
+			rm_ao_read(v));
+		CHECK(rm_rtao_on(v, 1, 0) == rm_rt_wanted(v, 1), "r_rt_ao %g: rm_rtao_on %d, rm_rt_wanted %d", v,
+			rm_rtao_on(v, 1, 0), rm_rt_wanted(v, 1));
+		CHECK(rm_rtao_on(v, 0, 0) == 0, "r_rt_ao %g: on a device without ray tracing, %d", v, rm_rtao_on(v, 0, 0));
 		CHECK(rm_rtw_on(v, 1, 1) == VidRules_WaterOn(v), "r_rt_water %g: renderer %d, menu %d", v,
 			rm_rtw_on(v, 1, 1), VidRules_WaterOn(v));
 		CHECK(rm_rtw_hits(v) == VidRules_WaterHitsIndex(v), "r_rt_water_hits %g: renderer %d, menu %d", v,

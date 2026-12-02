@@ -34,6 +34,7 @@
 #include "header/qmenu.h"
 #include "header/vidrules.h"
 #include "header/optsearch.h"
+#include "../refresh/metal/common/rm_ao_reader.h"
 
 extern void M_ForceMenuOff(void);
 extern const char *Default_MenuKey(menuframework_s *m, int key);
@@ -2492,7 +2493,7 @@ VID_MenuInit(void)
 		static const char *ao_scale_names[] = { "full", "1/2", "1/3", NULL };
 		static const char *ao_rays_names[] = { "1", "2", NULL };
 		static const char *ao_na_names[] = { "n/a", NULL };
-		const int ao_on = (Cvar_VariableValue("r_rt_ao") != 0);
+		const int ao_on = rm_ao_read(Cvar_VariableValue("r_rt_ao"));
 
 		s_ao_scale_list.generic.type = MTYPE_SPINCONTROL;
 		s_ao_scale_list.generic.name = "AO trace size";
