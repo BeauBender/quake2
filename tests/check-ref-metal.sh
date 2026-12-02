@@ -1821,7 +1821,16 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 # changed copy of a header included first in one file (its guard keeps the tree's copy out of that file alone),
 # for a row added to RT-primary's table in the renderer's file, the same row in the menu's file, RM_PRES_RETRO
 # changed in the renderer's, VIDPRES_RETRO changed in the menu header the test reads; and the ray-tracing rule
-# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce
+# of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce.
+# TASK241: the tuning screen's rows (VidRules_TuneDecided, TuneOverridden), the ray-tracing screen's sliders
+# (VidRules_RTRow) and the status text's row list (VidRules_RTStatus) read the table too, and the test holds each
+# to the renderer's. Mutants it must refuse: a tuning row (r_rt_flatlight, read 0) added to RT-primary's table in
+# the renderer's file only (trow), then in the menu's only (mtrow); the same row in both, under a menu whose tuning
+# rule forgets the table's own rows (thand: a hand-written rule, which passes the tree's table); the sliders' rule
+# dropped from RTRow (mslider); the status's row list without the gun shadow (mstatus). Two controls must pass,
+# each a table edit both files read, and must change the test's "decided" line, so the menu follows the table with
+# no rule to add: the tuning row above (tfollow), and Enhanced reading the sun off, its sliders and the status
+# text following (sfollow).
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	$cc $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
@@ -1840,14 +1849,19 @@ elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_pres_parity_test" > "${tmp:
 else
 	pp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_pres_parity_test: //')
 	case $pp in *", 0 failed") ;; *) bad "tests/metal/rm_pres_parity_test.c printed no result line"; pp="";; esac
+	pp_decided=$(grep '^rm_pres_parity_test: decided ' "${tmp:?}/out")
+	[ -n "$pp_decided" ] || { bad "tests/metal/rm_pres_parity_test.c printed no decided line"; pp=""; }
 fi
+pp_ctl=0
 if [ -n "$pp" ]; then
 	mkdir "${tmp:?}/ppm"
-	for ppm in rrow mrow renum menum rneed mneed; do
+	for ppm in rrow mrow renum menum rneed mneed trow mtrow thand mslider mstatus tfollow sfollow; do
 		cp "$rm_dir/rm_rtgate.c" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/ppm/"
-		# hdr: the header whose changed copy (ppm/hdr.h) is included first in the file into; both empty for a source mutant
+		# hdr: the header whose changed copy (ppm/hdr.h) is included first in each file of into; both empty for a
+		# source mutant. ctl: 1 for a control, which must pass and change the decided line
 		hdr=""
 		into=""
+		ctl=0
 		case $ppm in
 			rrow | mrow) hdr=$pptab
 				sed 's/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_gunshadow", 0.0f },/' "$hdr" > "${tmp:?}/ppm/hdr.h"
@@ -1863,11 +1877,33 @@ if [ -n "$pp" ]; then
 				"$rm_dir/rm_rtgate.c" > "${tmp:?}/ppm/rm_rtgate.c" ;;
 			mneed) sed 's/(available || !rm_pres_needs_rt(pres))/(available || ((void)pres, 1))/' src/client/menu/vidrules.c \
 				> "${tmp:?}/ppm/vidrules.c" ;;
+			# TASK241: a tuning row added to RT-primary's table, read 0
+			trow | mtrow | thand | tfollow) hdr=$pptab
+				sed 's/{ "r_rt_direct", 1\.0f },/{ "r_rt_direct", 1.0f }, { "r_rt_flatlight", 0.0f },/' "$hdr" > "${tmp:?}/ppm/hdr.h"
+				case $ppm in
+					trow) into=rm_rtgate.c ;;
+					mtrow) into=vidrules.c ;;
+					thand) into="rm_rtgate.c vidrules.c"
+						sed 's/return rm_pres_row(mode, c->cvar, NULL) || (e \&\& PresReadsOff(mode, e->cvar));/return e \&\& PresReadsOff(mode, e->cvar);/' \
+							src/client/menu/vidrules.c > "${tmp:?}/ppm/vidrules.c"
+						cmp -s src/client/menu/vidrules.c "${tmp:?}/ppm/vidrules.c" && bad "the overlay-parity mutant ($ppm) changed no rule" ;;
+					tfollow) into="rm_rtgate.c vidrules.c"
+						ctl=1 ;;
+				esac ;;
+			mslider) sed 's/(e \&\& PresReadsOff(PresRun(renderer, available, presentation), e->cvar))/(0 \&\& e)/' \
+				src/client/menu/vidrules.c > "${tmp:?}/ppm/vidrules.c" ;;
+			mstatus) sed 's/if (rm_pres_row(mode, rt_controls\[i\]\.cvar, \&v))/if ((i < RT_GUNSHADOW) \&\& rm_pres_row(mode, rt_controls[i].cvar, \&v))/' \
+				src/client/menu/vidrules.c > "${tmp:?}/ppm/vidrules.c" ;;
+			# Enhanced reads the sun off: its sliders and the status text follow
+			sfollow) hdr=$pptab
+				sed 's/{ "r_rt_sun", 1\.0f },/{ "r_rt_sun", 0.0f },/' "$hdr" > "${tmp:?}/ppm/hdr.h"
+				into="rm_rtgate.c vidrules.c"
+				ctl=1 ;;
 		esac
-		if [ -n "$into" ]; then
-			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$into"; } > "${tmp:?}/ppm/into.c"
-			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$into"
-		fi
+		for f in $into; do
+			{ printf '#include "%s"\n' "${tmp:?}/ppm/hdr.h"; cat "${tmp:?}/ppm/$f"; } > "${tmp:?}/ppm/into.c"
+			mv "${tmp:?}/ppm/into.c" "${tmp:?}/ppm/$f"
+		done
 		if [ -n "$hdr" ] && cmp -s "$hdr" "${tmp:?}/ppm/hdr.h"; then
 			bad "the overlay-parity mutant ($ppm) changed nothing"
 		elif [ -z "$hdr" ] && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/ppm/rm_rtgate.c" &&
@@ -1877,6 +1913,15 @@ if [ -n "$pp" ]; then
 			> "${tmp:?}/ppm.out" 2>&1; then
 			cat "${tmp:?}/ppm.out"
 			bad "the overlay-parity mutant ($ppm) does not compile"
+		elif [ "$ctl" = 1 ]; then
+			if ! "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
+				grep FAIL "${tmp:?}/ppm.out" | head -n 5
+				bad "tests/metal/rm_pres_parity_test.c fails the table control ($ppm): the menu does not follow the table"
+			elif [ "$(grep '^rm_pres_parity_test: decided ' "${tmp:?}/ppm.out")" = "$pp_decided" ]; then
+				bad "the table control ($ppm) changed no decided count"
+			else
+				pp_ctl=$((pp_ctl + 1))
+			fi
 		elif "${tmp:?}/ppm/t" > "${tmp:?}/ppm.out" 2>&1; then
 			bad "tests/metal/rm_pres_parity_test.c passes the overlay-parity mutant ($ppm)"
 		else
@@ -1884,9 +1929,10 @@ if [ -n "$pp" ]; then
 		fi
 		rm -f "${tmp:?}/ppm/hdr.h"
 	done
-	[ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
+	[ "$pp_mutants" = 11 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 11 mutants"
+	[ "$pp_ctl" = 2 ] || bad "tests/metal/rm_pres_parity_test.c follows $pp_ctl of its 2 table controls"
 fi
-seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
+seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused, $pp_ctl table controls followed"
 
 # TASK260: the value readers the menu mirrors (vidrules.c) against the renderer's (rm_metalfx.c, rm_rtwater.c,
 # rm_rtao.c, rm_pure.c, rm_rt.c), one binary, a sweep that includes values that are not finite. rrpbuild
@@ -2106,7 +2152,7 @@ mirror_exempt() {
 		VidRules_ScaleIndex) echo "the scale presets are the menu's own list; the renderer reads r_metalfx_scale as the raw float" ;;
 		VidRules_ModeMask) echo "r_metalfx_modes is written by the renderer (rm_fxscene.c); the menu only reads it back" ;;
 		VidRules_PresentationIndex) echo "the presentation modes are held by rm_pres_parity_test.c (segment 10.25)" ;;
-		VidRules_RTOverridden | VidRules_RTRow | VidRules_TuneOverridden | VidRules_MetalFXOverridden | VidRules_RTStatus)
+		VidRules_RTOverridden | VidRules_RTRow | VidRules_TuneOverridden | VidRules_TuneDecided | VidRules_MetalFXOverridden | VidRules_RTStatus)
 			echo "the presentation float only picks a mode, whose overlay rm_pres_parity_test.c (segment 10.25) holds; the switch values they read go through the tagged RTEffective" ;;
 		VidRules_MetalFXDecided)
 			echo "a copy of rm_pres_fx (rm_rtgate.c) over the presentation and r_metalfx_scale, held by rm_pres_menu_test.c (segment 10.2)" ;;
