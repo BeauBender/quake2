@@ -48,7 +48,19 @@
 #  - check-autorelease-pool.sh's guard replaced by a one-line
 #    "if [ ... ]; then exit 1; fi" on the line after the skip's message;
 #  - check-metal-shim.sh's "|| bad" inside a piped while loop, whose
-#    fail=1 is lost with the loop's subshell.
+#    fail=1 is lost with the loop's subshell;
+#  - check-ref-metal.sh's guard probe honoured for any value of
+#    CHECK_REF_METAL_GUARD_PROBE again, without its nonce.
+#
+# The guard probe (FIX241, FIX249): each run of check-ref-metal.sh gets
+# CHECK_REF_METAL_GUARD_PROBE set to a one-time nonce (32 hex digits from
+# /dev/urandom), written also to ref-metal-guard-probe in the run's fresh
+# TMPDIR, and the check stops right after its guard only when the two
+# match. Three nonce cases run check-ref-metal.sh with uname faked to Linux
+# and CC=/usr/bin/false (so a run that goes past the probe ends in seconds):
+# a plain inherited value (1) and a 32-digit value whose file holds other
+# digits are both ignored (the run goes past the probe and says so), and the
+# matching nonce stops it, status 0, its file removed.
 # And the accounting is run against mutated copies of the files it reads,
 # each of which it must refuse: a quoted key ("X": 1, 'X': 1) and a
 # NAME=1 prefix of the run in the workflow, a : "${X:=1}" and an
@@ -298,6 +310,14 @@ stripped "${tmp:?}/path-nopython" python3
 stripped "${tmp:?}/path-nobash" bash
 stripped "${tmp:?}/path-noshasum" shasum
 
+# nonce: 32 hex digits from /dev/urandom, for one run's guard probe.
+nonce() {
+	_nv=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+	case $_nv in *[!0-9a-f]* | '') return 1 ;; esac
+	[ "${#_nv}" -eq 32 ] || return 1
+	printf '%s\n' "$_nv"
+}
+
 # run <log> <tree> <check> <force> <variable or -> [<test>]: the check's
 # status, 142 when it outlived the wall bound.
 n=0
@@ -311,6 +331,7 @@ run() {
 	esac
 	n=$((n + 1))
 	mkdir "${tmp:?}/t.$n"
+	_nonce=$(nonce) || { echo "$me: no nonce from /dev/urandom" > "$_log"; return 99; }
 	_rs=0
 	(
 		PATH=$_path
@@ -320,8 +341,14 @@ run() {
 			export "$_var=1"
 		fi
 		# check-ref-metal.sh decides its guard before its pins and stops there in this
-		# mode (FIX241): its full run outlived the wall bound on a loaded host
-		case $_chk in check-ref-metal.sh*) export CHECK_REF_METAL_GUARD_PROBE=1 ;; esac
+		# mode (FIX241): its full run outlived the wall bound on a loaded host. The mode
+		# takes the run's one-time nonce (FIX249): a plain inherited value is ignored
+		case $_chk in check-ref-metal.sh*)
+			printf '%s' "$_nonce" > "${tmp:?}/t.$n/ref-metal-guard-probe"
+			CHECK_REF_METAL_GUARD_PROBE=$_nonce
+			export CHECK_REF_METAL_GUARD_PROBE
+			;;
+		esac
 		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_tree/tests/$_chk" "$@"
 	) > "$_log" 2>&1 < /dev/null || _rs=$?
 	rm -rf "${tmp:?}/t.$n"
@@ -367,6 +394,77 @@ while IFS='|' read -r _v _c _f _g _a; do
 	fi
 	echo "$me: $_c${_a:+ $_a} ($_f): $_v=1 status $_st, unset status $_su"
 done < "${tmp:?}/cases"
+
+# ---- The guard probe's nonce (FIX249). ----------------------------------
+# latch <log> <tree> <check> <value> <file content, or - for no file>: runs
+# check-ref-metal.sh (or its copy) with uname faked to Linux,
+# CC=/usr/bin/false and CHECK_REF_METAL_GUARD_PROBE=<value>; its status,
+# 142 past the bound. The file is ref-metal-guard-probe in the run's fresh
+# TMPDIR, <log>.tmp, kept for the caller to look at.
+latch() {
+	_ll=$1 _lt=$2 _lc=$3 _lv=$4 _lf=$5
+	mkdir "${_ll:?}.tmp"
+	[ "$_lf" = - ] || printf '%s' "$_lf" > "${_ll:?}.tmp/ref-metal-guard-probe"
+	_ls=0
+	(
+		PATH=${tmp:?}/bin-linux:$PATH
+		TMPDIR=${_ll:?}.tmp
+		CC=/usr/bin/false
+		CHECK_REF_METAL_GUARD_PROBE=$_lv
+		export PATH TMPDIR CC CHECK_REF_METAL_GUARD_PROBE
+		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_lt/tests/$_lc"
+	) > "$_ll" 2>&1 < /dev/null || _ls=$?
+	return "$_ls"
+}
+# ignored <log> <status>: the run went past the probe: the line that says
+# the value was ignored, the build's skip line, no probe-only line, and a
+# line that only the host tests after the probe print.
+ignored() {
+	if [ "$2" -eq 142 ]; then
+		echo "outlived ${wall}s"
+		return 1
+	fi
+	if grep -qF 'guard probe only' "$1"; then
+		echo "stopped at the guard probe (status $2): the value was honoured"
+		return 1
+	fi
+	grep -qF 'CHECK_REF_METAL_GUARD_PROBE without its nonce; ignored' "$1" ||
+		{ echo "status $2, no line says the value was ignored"; return 1; }
+	grep -qF 'build skipped: not macOS' "$1" ||
+		{ echo "status $2, the build's skip line is missing"; return 1; }
+	grep -qF 'cannot build with ASAN and UBSAN' "$1" ||
+		{ echo "status $2, no line shows the host tests after the probe ran"; return 1; }
+}
+nlatch=0
+_n0=$(nonce) && _n1=$(nonce) || { bad "nonce cases: no nonce from /dev/urandom"; _n0=; _n1=; }
+if [ -n "$_n0" ]; then
+	nlatch=$((nlatch + 1))
+	_ls=0; latch "${tmp:?}/latch.plain" "$root" check-ref-metal.sh 1 - || _ls=$?
+	if _why=$(ignored "${tmp:?}/latch.plain" "$_ls"); then
+		echo "$me: nonce case plain: CHECK_REF_METAL_GUARD_PROBE=1 ignored (status $_ls)"
+	else
+		tail -n 5 "${tmp:?}/latch.plain"
+		bad "nonce case plain (CHECK_REF_METAL_GUARD_PROBE=1, inherited): $_why"
+	fi
+	nlatch=$((nlatch + 1))
+	_ls=0; latch "${tmp:?}/latch.other" "$root" check-ref-metal.sh "$_n0" "$_n1" || _ls=$?
+	if _why=$(ignored "${tmp:?}/latch.other" "$_ls"); then
+		echo "$me: nonce case other: a value its file does not hold ignored (status $_ls)"
+	else
+		tail -n 5 "${tmp:?}/latch.other"
+		bad "nonce case other (a 32-digit value, its file holding other digits): $_why"
+	fi
+	nlatch=$((nlatch + 1))
+	_ls=0; latch "${tmp:?}/latch.match" "$root" check-ref-metal.sh "$_n0" "$_n0" || _ls=$?
+	if [ "$_ls" -ne 0 ] || ! grep -qF 'guard probe only' "${tmp:?}/latch.match"; then
+		tail -n 5 "${tmp:?}/latch.match"
+		bad "nonce case match: status $_ls, it should stop at the guard probe with status 0"
+	elif [ -e "${tmp:?}/latch.match.tmp/ref-metal-guard-probe" ]; then
+		bad "nonce case match: the nonce file is still there; it is one-time"
+	else
+		echo "$me: nonce case match: stopped at the guard probe, nonce file removed"
+	fi
+fi
 
 # ---- Mutants. -----------------------------------------------------------
 # tree <dir> <check>: a scratch tree whose tests/<check> is a copy, at
@@ -501,6 +599,32 @@ else
 	bad "mutant piped-while does not apply to check-metal-shim.sh"
 fi
 
+# The probe honoured for any value again (FIX241's shape): the plain nonce
+# case must refuse it, after accepting the unmutated copy in the same tree.
+_d=${tmp:?}/m.probe-any
+tree "$_d" check-ref-metal.sh
+sed 's/^if \[ -n "\$skip" \] && \[ -n "\$gprobe" \]; then$/if [ -n "$skip" ] \&\& [ -n "${CHECK_REF_METAL_GUARD_PROBE:-}" ]; then/' "$_d/tests/check-ref-metal.sh.orig" > "$_d/tests/check-ref-metal.sh"
+if ! mutated "$_d" check-ref-metal.sh; then
+	bad "mutant probe-any does not apply to check-ref-metal.sh"
+elif [ -n "$mskip" ]; then
+	nskip=$((nskip + 1))
+else
+	nmut=$((nmut + 1))
+	_cs=0; latch "$_d.control" "$_d" check-ref-metal.sh.orig 1 - || _cs=$?
+	if ! _why=$(ignored "$_d.control" "$_cs"); then
+		tail -n 5 "$_d.control"
+		bad "mutant probe-any: the control (the unmutated copy in the same tree) $_why; the tree, not the mutant, decides"
+	else
+		_ms=0; latch "$_d.log" "$_d" check-ref-metal.sh 1 - || _ms=$?
+		if _why=$(ignored "$_d.log" "$_ms"); then
+			tail -n 5 "$_d.log"
+			bad "mutant probe-any: the plain nonce case accepts it (status $_ms)"
+		else
+			echo "$me: mutant probe-any refused: $_why"
+		fi
+	fi
+fi
+
 # ---- Accounting mutants. ------------------------------------------------
 # unaccounted <name> <dir> <workflow> <test.sh> <tests dir> <message>: the
 # accounting of the mutated files fails with <message>.
@@ -567,7 +691,7 @@ fi
 nvar=$(wc -l < "${tmp:?}/vars" | tr -d ' ')
 nun=$(wc -l < "${tmp:?}/unforced" | tr -d ' ')
 if [ -n "$mskip" ]; then
-	echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused; $nskip mutants written and not run: CHECK_REQUIRE_GUARDS_MUTANTS=0, no file they read changed; $((t1 - t0))s)"
+	echo "$me: ok ($nvar variables, $ncase cases, $nlatch nonce cases, $nun unforced guards, $nmut mutants refused; $nskip mutants written and not run: CHECK_REQUIRE_GUARDS_MUTANTS=0, no file they read changed; $((t1 - t0))s)"
 	exit 0
 fi
-echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused, $((t1 - t0))s)"
+echo "$me: ok ($nvar variables, $ncase cases, $nlatch nonce cases, $nun unforced guards, $nmut mutants refused, $((t1 - t0))s)"

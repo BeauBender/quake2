@@ -215,6 +215,10 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 # (status 1 when the guard or a probe failed, else 0) instead of running the pins and the build.
 # The variable is honoured only when the build is skipped anyway, and says so; on a host that can
 # build it changes nothing, so an inherited one cannot turn the check into a silent pass.
+# It is honoured only with its one-time nonce (FIX249): the value is 32 hex digits, and
+# $TMPDIR/ref-metal-guard-probe, which check-require-guards writes into the fresh TMPDIR of each
+# run, holds the same digits; the file is removed as it is read. A plain inherited value (a CI
+# runner always skips the build) is ignored with a line saying so, and the whole check runs.
 skip=""
 if [ "$(uname -s)" != Darwin ]; then
 	skip="not macOS"
@@ -252,7 +256,22 @@ if [ -n "$skip" ]; then
 	echo "check-ref-metal: build skipped: $skip"
 	build="build skipped"
 fi
-if [ -n "$skip" ] && [ "${CHECK_REF_METAL_GUARD_PROBE:-0}" = 1 ]; then
+gprobe=""
+if [ -n "${CHECK_REF_METAL_GUARD_PROBE:-}" ]; then
+	_pf=${TMPDIR:-/tmp}/ref-metal-guard-probe
+	_pn=""
+	if [ -f "$_pf" ] && [ ! -L "$_pf" ]; then
+		_pn=$(head -c 64 "$_pf")
+		rm -f "$_pf"
+	fi
+	case $CHECK_REF_METAL_GUARD_PROBE in
+	*[!0-9a-f]*) ;;
+	????????????????????????????????)
+		[ "$_pn" != "$CHECK_REF_METAL_GUARD_PROBE" ] || gprobe=1 ;;
+	esac
+	[ -n "$gprobe" ] || echo "check-ref-metal: CHECK_REF_METAL_GUARD_PROBE without its nonce; ignored, the whole check runs"
+fi
+if [ -n "$skip" ] && [ -n "$gprobe" ]; then
 	echo "check-ref-metal: guard probe only, pins not run"
 	exit "$fail"
 fi
