@@ -279,23 +279,105 @@ samecopy_child(void *arg)
 	T_CHECK(SV_CopySaveGame(slot, name));
 }
 
-/* `load current` and `load CURRENT` copy a slot onto itself: the files stay
-   for SV_ReadServerFile. SV_Loadgame_f itself is not run: it reads the
-   file, which needs a real save. Mutant: the same-slot check removed from
-   SV_CopySaveGame (the source is wiped as the destination and
-   server.ssv is gone). */
+/* `load current` and `load CURRENT` copy a slot onto itself where the
+   volume folds case: the files stay for SV_ReadServerFile. Where it does
+   not, CURRENT is another slot (absent here) and the copy reports and
+   stops, leaving save/current alone. SV_Loadgame_f itself is not run: it
+   reads the file, which needs a real save. Mutants: the same-slot check
+   removed from SV_CopySaveGame (the source is wiped as the destination
+   and server.ssv is gone); the identity check replaced by strcmp (the
+   case variant wipes save/current on a folding volume). */
 TEST(sv_copysave_same_slot_keeps_the_save)
 {
-	char out[8192], a[] = "current", b[] = "CURRENT";
+	char out[8192], a[] = "current", b[] = "CURRENT", probe[MAX_OSPATH];
+	struct stat st;
 
 	sd_write("save/current/server.ssv", "server\n");
 	sd_write("save/current/game.ssv", "game\n");
 	sd_run(samecopy_child, a, out, sizeof(out));
 	T_EQ_INT(sd_kind("save/current/server.ssv"), (int)'f');
 	T_EQ_INT(sd_kind("save/current/game.ssv"), (int)'f');
-	sd_run(samecopy_child, b, out, sizeof(out));
+
+	/* does this volume fold case? */
+	sd_path(probe, sizeof(probe), "save/CURRENT");
+
+	if (stat(probe, &st) == 0)
+	{
+		sd_run(samecopy_child, b, out, sizeof(out));
+	}
+	else
+	{
+		(void)t_expect_exit(samecopy_child, b, out, sizeof(out));
+	}
+
 	T_EQ_INT(sd_kind("save/current/server.ssv"), (int)'f');
 	T_EQ_INT(sd_kind("save/current/game.ssv"), (int)'f');
+}
+
+static void
+copy2_child(void *arg)
+{
+	char **names = arg;
+
+	T_CHECK(SV_CopySaveGame(names[0], names[1]));
+}
+
+static char *
+slurp(const char *rel, char *buf, size_t n)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+	size_t l;
+
+	sd_path(path, sizeof(path), rel);
+	buf[0] = 0;
+	f = fopen(path, "rb");
+
+	if (f)
+	{
+		l = fread(buf, 1, n - 1, f);
+		buf[l] = 0;
+		fclose(f);
+	}
+
+	return buf;
+}
+
+/* Two different slots still copy: b gets a's files. Mutant: the identity
+   check answering true for any two existing slots (a guard that is too
+   broad) leaves b as it was. */
+TEST(sv_copysave_distinct_slots_still_copy)
+{
+	char out[8192], buf[64], a[] = "t271a", b[] = "t271b";
+	char *names[2] = { a, b };
+
+	sd_write("save/t271a/server.ssv", "from a\n");
+	sd_write("save/t271a/game.ssv", "game a\n");
+	sd_write("save/t271b/server.ssv", "old b\n");
+	sd_run(copy2_child, names, out, sizeof(out));
+	T_CHECK(strcmp(slurp("save/t271b/server.ssv", buf, sizeof(buf)),
+				"from a\n") == 0);
+	T_CHECK(strcmp(slurp("save/t271a/server.ssv", buf, sizeof(buf)),
+				"from a\n") == 0);
+}
+
+/* A link to a slot is that slot: copying it onto its target keeps the
+   target. Mutants: the identity check replaced by Q_stricmp, and by
+   strcmp (the names differ, save/current is wiped, server.ssv is gone). */
+TEST(sv_copysave_symlink_is_same_slot)
+{
+	char out[8192], l[] = "t271l", c[] = "current", link[MAX_OSPATH];
+	char *names[2] = { l, c };
+
+	sd_write("save/current/server.ssv", "server\n");
+	sd_write("save/current/game.ssv", "game\n");
+	sd_path(link, sizeof(link), "save/t271l");
+	unlink(link);
+	T_REQUIRE(symlink("current", link) == 0);
+	sd_run(copy2_child, names, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/current/server.ssv"), (int)'f');
+	T_EQ_INT(sd_kind("save/current/game.ssv"), (int)'f');
+	unlink(link);
 }
 
 static void

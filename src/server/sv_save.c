@@ -24,6 +24,10 @@
  * =======================================================================
  */
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include "header/server.h"
 
 void CM_ReadPortalState(fileHandle_t f);
@@ -112,6 +116,46 @@ CopyFile(char *src, char *dst)
 }
 
 /*
+ * True when save/<a> and save/<b> are the same slot. Identical names are
+ * (a fast path). Otherwise it is what the filesystem says, not how the
+ * names are spelled: both directories exist and have the same device and
+ * inode. A spelling test is wrong both ways: on a volume that folds case
+ * `Current` is `current`, and on a case-sensitive one it is not; a link
+ * names a slot a third way. A destination that does not exist yet is not
+ * the same slot (FIX271).
+ *
+ * Windows is not a built platform (record 0008): there the case-folding
+ * comparison stays.
+ */
+static qboolean
+SV_SameSaveSlot(const char *a, const char *b)
+{
+#ifndef _WIN32
+	char pa[MAX_OSPATH], pb[MAX_OSPATH];
+	struct stat sa, sb;
+#endif
+
+	if (strcmp(a, b) == 0)
+	{
+		return true;
+	}
+
+#ifdef _WIN32
+	return Q_stricmp(a, b) == 0;
+#else
+	Com_sprintf(pa, sizeof(pa), "%s/save/%s", FS_Gamedir(), a);
+	Com_sprintf(pb, sizeof(pb), "%s/save/%s", FS_Gamedir(), b);
+
+	if (stat(pa, &sa) != 0 || stat(pb, &sb) != 0)
+	{
+		return false;
+	}
+
+	return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+#endif
+}
+
+/*
  * Copies the savegame in save/<src>/ to save/<dst>/. False, with a
  * message, when save/<src>/server.ssv cannot be opened or save/<dst>/
  * cannot be made (a file in its place, say): nothing is copied or
@@ -129,10 +173,10 @@ SV_CopySaveGame(char *src, char *dst)
 
 	Com_DPrintf("SV_CopySaveGame(%s, %s)\n", src, dst);
 
-	/* the same slot (a volume that folds case names it two ways): the
-	   copy would wipe the source before it read it, and `load current`
-	   would find nothing to read (FIX271) */
-	if (Q_stricmp(src, dst) == 0)
+	/* the same slot (a volume that folds case names it two ways, a link
+	   a third): the copy would wipe the source before it read it, and
+	   `load current` would find nothing to read (FIX271) */
+	if (SV_SameSaveSlot(src, dst))
 	{
 		return true;
 	}
