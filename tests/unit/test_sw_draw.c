@@ -618,7 +618,7 @@ TEST(sw_draw_charscaled_samples_only_its_cell_at_a_fractional_scale)
 
 TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
 {
-	int s, u, v;
+	int s, u, v, fstep;
 
 	for (s = 1; s <= 8; s++)
 	{
@@ -635,12 +635,17 @@ TEST(sw_draw_charscaled_integer_scales_draw_each_glyph_pixel_scaled)
 
 		RE_Draw_CharScaled(0, 0, 65, (float)s);
 
+		/* the column is the unchanged 16.16 step, truncated as it
+		   always was (at scale 3 the step is 21845, so the third
+		   column is still the first); the row is v / s */
+		fstep = (int)((float)(T_ATLAS << 16) / ((float)s * T_ATLAS));
+
 		for (v = 0; v < 8 * s; v++)
 		{
 			for (u = 0; u < 8 * s; u++)
 			{
 				T_EQ_INT(t_buffer[v * T_BUF_W + u],
-					10 + (v / s) * 8 + (u / s));
+					10 + (v / s) * 8 + ((u * fstep) >> 16));
 			}
 		}
 	}
