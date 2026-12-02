@@ -76,8 +76,10 @@ static size_t download_there;
 
 /* A download is in flight while cls.download is open or a request was sent
    whose download has not ended: an answer carries no name, so no other
-   request is sent until then. A precache that could not ask waits for that
-   end, and then starts over. */
+   request is sent until then (CL_CheckOrDownloadFile and CL_Download_f
+   check it; "nextdl" asks for more of the same one). A precache that could
+   not ask waits for that end, and then starts over; a typed download is
+   refused. */
 static qboolean download_asked;
 static qboolean download_waiting;
 static int download_heard;
@@ -226,7 +228,7 @@ CL_DownloadAsked(void)
 
 /*
  * The connection was cleared (CL_ClearState): nothing asked on it is in
- * flight, and no precache waits.
+ * flight, no precache waits, and no "-1" has come on it yet.
  */
 void
 CL_DownloadClear(void)
@@ -234,6 +236,7 @@ CL_DownloadClear(void)
 	download_asked = false;
 	download_waiting = false;
 	download_unsynced = false;
+	download_second_try = false;
 }
 
 #ifdef YQ2_UNIT_TESTS
@@ -1027,6 +1030,16 @@ CL_Download_f(void)
 	{
 		Com_Printf("Refusing to download %s: the server stopped answering a download.\n",
 				filename);
+		return;
+	}
+
+	/* an answer carries no name: a second request in flight would give
+	   one download's data to the other (the same name too: its data would
+	   go in twice). The precache waits; the player is told to */
+	if (CL_DownloadInFlight())
+	{
+		Com_Printf("Refusing to download %s: %s is still downloading.\n",
+				filename, cls.downloadname);
 		return;
 	}
 

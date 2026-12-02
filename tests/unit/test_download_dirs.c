@@ -542,8 +542,10 @@ TEST(download_end_removes_its_own)
 	dld_game("dleown");
 	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
 	dld_chunk(3, 50);
-	Cmd_TokenizeString(va("download %s", dld_longname("textures/b/b.")), false);
-	CL_Download_f();
+
+	/* as a typed download did before FIX267 refused one in flight */
+	Q_strlcpy(cls.downloadname, dld_longname("textures/b/b."), sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, "textures/b/b.tmp", sizeof(cls.downloadtempname));
 	dld_chunk(3, 100);
 	T_CONSOLE_HAS("failed to rename.");
 	T_EQ_INT(dld_kind("textures/b/b.tmp"), 'f');
@@ -1319,8 +1321,10 @@ TEST(download_end_installs_its_own)
 	t_write_file("dleinst2/textures/c/c.tmp", "part", 4);
 	dld_game("dleinst");
 	dle_begin("textures/a/a.wal");
-	Cmd_TokenizeString("download textures/b/b.wal", false);
-	CL_Download_f();
+
+	/* as a typed download did before FIX267 refused one in flight */
+	Q_strlcpy(cls.downloadname, "textures/b/b.wal", sizeof(cls.downloadname));
+	Q_strlcpy(cls.downloadtempname, "textures/b/b.tmp", sizeof(cls.downloadtempname));
 	dld_chunk(1, 100);
 	T_CONSOLE_HAS("failed to rename.");
 	T_EQ_INT(dld_kind("textures/b/b.wal"), '-');
@@ -1381,9 +1385,10 @@ TEST(download_end_after_begin)
 	dle_end();
 }
 
-/* the flag set by two "-1" answers to a name that is not the one the stages
-   asked for (the player's own download): the texture stage goes on after
-   the texture it asked for, it does not start over and ask for it again */
+/* the player's own download, typed while the stage's texture is asked for,
+   is refused (FIX267: its "-1" could not be told from the texture's), so
+   both "-1" answers are the texture's: the stage starts over once, then
+   goes on after the texture it asked for */
 TEST(download_end_no_restart_after_flag)
 {
 	int i;
@@ -1396,9 +1401,11 @@ TEST(download_end_no_restart_after_flag)
 
 	for (i = 0; i < 2; i++)
 	{
+		t_console_reset();
 		Cmd_TokenizeString("download textures/fix263/own.wal", false);
 		CL_Download_f();
-		T_EQ_STR(dld_request(), "download textures/fix263/own.wal");
+		T_EQ_STR(dld_request(), "");
+		T_CONSOLE_HAS("is still downloading");
 		dld_chunk(-1, 0);
 
 		if (!i)
@@ -1909,4 +1916,132 @@ TEST(download_wait_begin_once)
 	T_EQ_STR(dlw_read(DLW_A), "abcabc");
 	T_EQ_STR(dld_request(), "");
 	dlw_done();
+}
+
+/* Review round 2 (FIX267): the player's download while one is in flight is
+   refused, the same name too; the one in flight ends under its own name */
+static void
+dlw_typed_refused(const char *name)
+{
+	char want[MAX_OSPATH];
+
+	Q_strlcpy(want, cls.downloadname, sizeof(want));
+	SZ_Clear(&cls.netchan.message);
+	t_console_reset();
+	Cmd_TokenizeString(va("download %s", name), false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "");
+	T_CONSOLE_HAS("is still downloading");
+	T_EQ_STR(cls.downloadname, want);
+}
+
+/* asked for, not yet answered: the answer is A's, not B's */
+TEST(download_wait_typed_asked)
+{
+	dle_level("dlwtasked", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlw_typed_refused("sound/fix267/b.wav");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abc");
+	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
+	T_EQ_STR(dlw_read("sound/fix267/b.tmp"), "(none)");
+	dlw_done();
+}
+
+/* its handle open: B is not asked for, A is installed whole */
+TEST(download_wait_typed_open)
+{
+	int fds;
+
+	dle_level("dlwtopen", 0, 0);
+	fds = dlw_fds();
+	dlw_start(DLW_A, 1);
+	dlw_typed_refused("sound/fix267/b.wav");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* the same name: refused, its bytes go in once, one handle */
+TEST(download_wait_typed_same)
+{
+	int fds;
+
+	dle_level("dlwtsame", 0, 0);
+	fds = dlw_fds();
+	dlw_start(DLW_A, 1);
+	dlw_typed_refused(DLW_A);
+	T_EQ_INT(dlw_fds(), fds + 1);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	T_EQ_INT(dlw_fds(), fds);
+	dlw_done();
+}
+
+/* nothing in flight: asked for at once, as before */
+TEST(download_wait_typed_idle)
+{
+	dle_level("dlwtidle", 0, 0);
+	SZ_Clear(&cls.netchan.message);
+	t_console_reset();
+	Cmd_TokenizeString("download sound/fix267/b.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/fix267/b.wav");
+	T_CHECK(strstr(t_console(), "Refusing") == NULL);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "abc");
+	dlw_done();
+}
+
+/* after the download in flight ended, by its last chunk or by a "-1", the
+   player's download is asked for (no precache: its end asks for nothing) */
+TEST(download_wait_typed_after)
+{
+	dld_game("dlwtafter");
+	dlw_start(DLW_A, 1);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abcabc");
+	SZ_Clear(&cls.netchan.message);
+	Cmd_TokenizeString("download sound/fix267/b.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/fix267/b.wav");
+	dld_chunk(-1, 0);
+	SZ_Clear(&cls.netchan.message);
+	Cmd_TokenizeString("download sound/fix267/c.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/fix267/c.wav");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read("sound/fix267/c.wav"), "abc");
+	dlw_done();
+}
+
+/* a "-1" on the last connection and one on this one are not two in a row:
+   the second file is not given up for good */
+TEST(download_wait_second_try_cleared)
+{
+	char y[] = "textures/y/y.wal";
+
+	/* two in a row on one connection: given up */
+	dld_game("dlwtry");
+	precache_check = CS_PLAYERSKINS + MAX_CLIENTS * 5 + 1;
+	strcpy(cls.downloadname, "textures/z/z.wal");
+	dld_chunk(-1, 0);
+	strcpy(cls.downloadname, y);
+	dld_chunk(-1, 0);
+	T_EQ_INT(CL_CheckOrDownloadFile(y), true);
+
+	/* one on each connection: asked for again */
+	CL_ForgetDownloads();
+	dld_game("dlwtry");
+	precache_check = CS_PLAYERSKINS + MAX_CLIENTS * 5 + 1;
+	strcpy(cls.downloadname, "textures/z/z.wal");
+	dld_chunk(-1, 0);
+	CL_DownloadClear();
+	strcpy(cls.downloadname, y);
+	dld_chunk(-1, 0);
+	T_EQ_INT(CL_CheckOrDownloadFile(y), false);
+	T_EQ_STR(dld_request(), "download textures/y/y.wal");
+	dld_done();
 }
