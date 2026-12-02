@@ -27,7 +27,7 @@
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   twenty one-line changes to a copy of supervise.c, each built
+#   mutants   twenty-three one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -346,6 +346,15 @@ mutant onstop-default-end onstop-wait "a stopped leader started a stop without -
 	's/^static int sv_onstop; /static int sv_onstop = 1; /'
 mutant onstop-status onstop-end "status 143, want 145" \
 	's/^	sv_why = 128 + sv_stopsig;$/	sv_why = 128 + SIGTERM;/'
+# FIX275: the members' tick. Only the leader read at the tick (its stop is
+# sv_stopped's, so a stopped member is not seen), the tick set with
+# --on-stop wait too, and a stopped member's status not 128+SIGSTOP.
+mutant member-leader-only onstop-member "a stopped member was not seen" \
+	's/^		if (list\[i\] == sv_leader || list\[i\] <= 0)$/		if (list[i] != sv_leader || list[i] <= 0)/'
+mutant member-tick-in-wait onstop-member-wait "a stopped member started a stop without --on-stop end" \
+	'/the members. tick (FIX275); none with wait/{n;s/if (sv_onstop)/if (1)/;}'
+mutant member-status onstop-member "status 143, want 145" \
+	's/^		sv_why = 128 + sv_stopsig;$/		sv_why = 128 + SIGTERM;/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate

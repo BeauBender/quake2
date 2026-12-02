@@ -31,6 +31,8 @@
  *   stop          stops itself with SIGSTOP; answers "continued" if it
  *                 runs on (FIX239)
  *   wait          reaps one child; answers "waited pid=C"
+ *   wait-stop     waits until a child stops (WUNTRACED, the child left
+ *                 unreaped); answers "child-stopped pid=C" (FIX275)
  *
  * INT, TERM and HUP each write "sig=NAME" on the channel ("sig=TERM
  * ignored" after ignore-term) and then end the process with that signal;
@@ -350,6 +352,17 @@ main(int argc, char **argv)
 		{
 			kill(getpid(), SIGSTOP);
 			put("continued\n", 10);
+		}
+		else if (strcmp(line, "wait-stop") == 0)
+		{
+			pid_t w;
+			int st = 0;
+
+			while ((w = waitpid(-1, &st, WUNTRACED)) < 0 && errno == EINTR)
+			{
+			}
+			snprintf(out, sizeof(out), "child-stopped pid=%d%s\n", (int)w, w > 0 && WIFSTOPPED(st) ? "" : " not-stopped");
+			put(out, strlen(out));
 		}
 		else if (strcmp(line, "wait") == 0)
 		{

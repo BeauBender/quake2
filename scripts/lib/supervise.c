@@ -31,9 +31,13 @@
  * command runs and no stop is due, the leader is asked whether it is
  * stopped now (waitid with WSTOPPED, WNOHANG and WNOWAIT); if so, "stopped"
  * is said and a stop starts as a TERM does. A leader that was continued
- * before the look is not reported; only the leader is asked, so a stop of
- * another member alone is not seen. With --on-stop wait (the default) a
- * stopped command is waited for as any other.
+ * before the look is not reported. The other members are no children of
+ * this program, so their stops post it no SIGCHLD: with --on-stop end, a
+ * timer (EVFILT_TIMER, every SV_TICK_MS) reads each member of the group
+ * from the process table while the command runs and no stop is due, and a
+ * member stopped then starts the same stop (FIX275). With --on-stop wait
+ * (the default) no timer is set and a stopped command is waited for as
+ * any other.
  *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
@@ -59,8 +63,8 @@
  *
  * The test build (-DSUPERVISE_TEST) reads the timers from the descriptor
  * SUPERVISE_TEST_CLOCK_FD when it is set: the byte D ends the deadline, G
- * the grace and A the after-kill wait (a byte that comes before its timer
- * is set is kept for it), and P answers "probe" once everything the kernel
+ * the grace, A the after-kill wait and T the members' tick of --on-stop end
+ * (a byte that comes before its timer is set is kept for it), and P answers "probe" once everything the kernel
  * posted before it has been handled; a probe only observes, so a batch of
  * probes alone does not count the group again. H makes the next listing of
  * the group say "held" and wait for the byte L; S makes the next stop say
@@ -101,7 +105,7 @@ extern char **environ;
 #endif
 #define SV_DEADLINE 124
 
-enum { T_DEADLINE, T_GRACE, T_AFTER, T_COUNT };
+enum { T_DEADLINE, T_GRACE, T_AFTER, T_TICK, T_COUNT };
 enum { PH_RUN, PH_GRACE, PH_AFTER };
 
 static const int sv_watch[] = { SIGINT, SIGTERM, SIGHUP };
@@ -110,7 +114,15 @@ static char sv_label[65] = "supervise";
 static int sv_events = -1;
 static int sv_kq = -1;
 static pid_t sv_leader;
-static long long sv_ms[T_COUNT] = { 0, 10000, 2000 };
+/*
+ * SV_TICK_MS: the members' tick of --on-stop end (FIX275). A stopped member
+ * holds a caller's lock at most this long more; each tick lists the group
+ * once and reads each member once, so its cost is a few kernel calls a
+ * second, and nothing at all with --on-stop wait.
+ */
+#define SV_TICK_MS 1000
+
+static long long sv_ms[T_COUNT] = { 0, 10000, 2000, SV_TICK_MS };
 static int sv_has_timeout;
 static int sv_fired[T_COUNT];
 static int sv_ignored[NSIG];
@@ -121,8 +133,8 @@ static int sv_status;      /* and its status: the exit code, or 128+n */
 static int sv_lost;        /* the errno of a failed peek at the leader's exit */
 static int sv_woke = 1;    /* the last batch held more than probes: the state is looked at again */
 static pid_t sv_parent;    /* the caller, watched for its exit; 0 once gone (TASK221) */
-static int sv_onstop;      /* --on-stop end: a stopped leader starts a stop (FIX239) */
-static int sv_stopsig;     /* the stop signal that stopped the leader, once seen */
+static int sv_onstop;      /* --on-stop end: a stopped leader or member starts a stop (FIX239, FIX275) */
+static int sv_stopsig;     /* the stop signal that stopped the leader or a member, once seen */
 
 /* the processes watched: the leader and the members seen; gone once their exit is seen */
 static pid_t sv_known[SV_MAXPIDS];
@@ -956,7 +968,7 @@ sv_tick(void)
 static void
 sv_byte(char c)
 {
-	int t = c == 'D' ? T_DEADLINE : c == 'G' ? T_GRACE : c == 'A' ? T_AFTER : -1;
+	int t = c == 'D' ? T_DEADLINE : c == 'G' ? T_GRACE : c == 'A' ? T_AFTER : c == 'T' ? T_TICK : -1;
 
 	if (c == 'P')
 	{
@@ -1057,6 +1069,55 @@ sv_stopped(void)
 	sv_stopsig = si.si_status;
 	sv_emit("stopped pid=%d name=%s", (int)sv_leader, sv_signame(sv_stopsig));
 	sv_why = 128 + sv_stopsig;
+}
+
+/*
+ * sv_members: at the tick of --on-stop end, while the command runs and no
+ * stop is due: a member of the group other than the leader (the leader's
+ * stop is sv_stopped's) stopped now starts the stop a stopped leader does,
+ * and the status is 128+n, n the signal that stopped it (FIX275). Each
+ * listed pid is read from the process table (sysctl, which also reads a
+ * member of another user) and taken only when it is still in the group:
+ * the leader is unreaped while it runs, so no other process can hold the
+ * group's id, and a pid that went to another process since the listing is
+ * a member only if it is in the group. A member continued before the read
+ * is not reported. Else the tick is set again.
+ */
+static void
+sv_members(void)
+{
+	static pid_t list[SV_MAXPIDS];
+	int n, i, sig, mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, 0 };
+	struct kinfo_proc kp;
+	size_t len;
+
+	/* the tick is set only with --on-stop end (main), so the default never comes here */
+	if (sv_phase != PH_RUN || sv_exited || sv_why != 0)
+	{
+		return;
+	}
+	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
+	for (i = 0; i < n && i < SV_MAXPIDS; i++)
+	{
+		if (list[i] == sv_leader || list[i] <= 0)
+		{
+			continue;
+		}
+		mib[3] = list[i];
+		len = sizeof(kp);
+		memset(&kp, 0, sizeof(kp));
+		if (sysctl(mib, 4, &kp, &len, NULL, 0) < 0 || len == 0 ||
+			kp.kp_eproc.e_pgid != sv_leader || kp.kp_proc.p_stat != SSTOP)
+		{
+			continue;
+		}
+		sig = kp.kp_proc.p_xstat;
+		sv_stopsig = sig > 0 && sig < NSIG ? sig : SIGSTOP;
+		sv_emit("stopped pid=%d name=%s", (int)list[i], sv_signame(sv_stopsig));
+		sv_why = 128 + sv_stopsig;
+		return;
+	}
+	sv_arm(T_TICK);
 }
 
 /* sv_signal: INT, TERM or HUP to this program; the first one, while the command runs, starts a stop */
@@ -1162,6 +1223,11 @@ sv_batch(const struct kevent *evs, int n)
 			sv_emit("deadline");
 			sv_why = SV_DEADLINE;
 		}
+	}
+	if (sv_fired[T_TICK])
+	{
+		sv_fired[T_TICK] = 0;
+		sv_members();
 	}
 }
 
@@ -1455,6 +1521,11 @@ main(int argc, char **argv)
 	if (sv_has_timeout)
 	{
 		sv_arm(T_DEADLINE);
+	}
+	/* --on-stop end: the members' tick (FIX275); none with wait */
+	if (sv_onstop)
+	{
+		sv_arm(T_TICK);
 	}
 	/* a stop signal pending at entry was never posted to the kqueue */
 	for (i = 0; i < (int)(sizeof(sv_watch) / sizeof(sv_watch[0])); i++)

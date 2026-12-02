@@ -1865,6 +1865,106 @@ c_onstop_wait(struct run *r)
 }
 
 /*
+ * member_stopped: the leader forks a child and waits for its stop
+ * (wait-stop); the child stops itself, and the leader's answer says the
+ * stop has happened, so the tick that follows reads a stopped member
+ */
+static int
+member_stopped(struct run *r, struct chan **lp, struct chan **cp)
+{
+	char want[64];
+
+	if ((*lp = leader(r)) == NULL || (*cp = fork_fake(r, *lp, "child")) == NULL)
+	{
+		return 1;
+	}
+	send_line(*lp, "wait-stop\n");
+	send_line(*cp, "stop\n");
+	snprintf(want, sizeof(want), "child-stopped pid=%d", (int)(*cp)->pid);
+	return expect_line(r, *lp, want, "the leader");
+}
+
+/*
+ * --on-stop end (FIX275): a member that is not the leader stops itself
+ * while the leader waits; at the next tick the supervisor says so, stops
+ * the group as on a TERM and exits 128+SIGSTOP
+ */
+static int
+c_onstop_member(struct run *r)
+{
+	const char *opts[] = { "--on-stop", "end", NULL };
+	struct chan *l, *c;
+	char want[64];
+
+	if (start(r, "exec", opts, NULL, NULL) || member_stopped(r, &l, &c))
+	{
+		return 1;
+	}
+	tick(r, 'T');
+	if (!probe(r) || at(r, "stopped") < 0)
+	{
+		return fail(r, "a stopped member was not seen (events: %s)", r->log);
+	}
+	snprintf(want, sizeof(want), "stopped pid=%d name=STOP", (int)c->pid);
+	if (at(r, want) < 0)
+	{
+		return fail(r, "no event \"%s\" (events: %s)", want, r->log);
+	}
+	/* the stop starts in the same pass as the tick, so before the probe is answered */
+	if (at(r, "term-sent name=TERM") < 0)
+	{
+		return fail(r, "a stopped member's group was sent no TERM (events: %s)", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_gone(r, l, "the leader") || leader_termed(r, c))
+	{
+		return 1;
+	}
+	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 128 + SIGSTOP);
+}
+
+/*
+ * --on-stop wait, the default (FIX275): no tick is set, so a stopped
+ * member is not seen at a T byte, and the deadline ends the command (124)
+ */
+static int
+c_onstop_member_wait(struct run *r)
+{
+	const char *opts[] = { "--timeout", "100", NULL };
+	struct chan *l, *c;
+
+	if (start(r, "exec", opts, NULL, NULL) || member_stopped(r, &l, &c))
+	{
+		return 1;
+	}
+	tick(r, 'T');
+	probe_or_end(r);
+	if (at(r, "stopped") >= 0 || at(r, "term-sent") >= 0)
+	{
+		return fail(r, "a stopped member started a stop without --on-stop end (events: %s)", r->log);
+	}
+	tick(r, 'D');
+	if (ev_wait(r, "deadline") == NULL || ev_wait(r, "term-sent") == NULL)
+	{
+		return fail(r, "no deadline and term-sent events: %s", r->log);
+	}
+	if (expect_line(r, l, "sig=TERM", "the leader") || expect_gone(r, l, "the leader") || leader_termed(r, c))
+	{
+		return 1;
+	}
+	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	{
+		return fail(r, "no group-empty and reaped events: %s", r->log);
+	}
+	finish(r);
+	return want_status(r, 124);
+}
+
+/*
  * the caller is KILLed while the command runs (TASK221 slice 3): the
  * supervisor sees its parent's exit, says so and stops the group as on a
  * TERM, so nothing of the group outlives the shell that started it
@@ -2130,6 +2230,8 @@ static const struct
 	{ "onstop-usage", c_onstop_usage, 0 },
 	{ "onstop-end", c_onstop_end, 0 },
 	{ "onstop-wait", c_onstop_wait, 1 },
+	{ "onstop-member", c_onstop_member, 1 },
+	{ "onstop-member-wait", c_onstop_member_wait, 1 },
 };
 
 int
