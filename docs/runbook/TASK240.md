@@ -140,7 +140,7 @@ window of the file, at the six scales and three out of range.
 - `make -j4 client`, `make test TEST_ARGS=touch`, `make test`, and `make test` with `ASAN=1` and with `UBSAN=1`, each
   through the build lock: no compile error and no new warning from `touch.c`; 670 tests, 0 failed in each of the three
   full runs (the `FAIL runner_expect_exit_signalled` line is the runner's own self-test of a signalled child).
-  `make ios` built. The red run on the merged base's `touch.c` (owed item 1) was not made; no portrait test was found
+  `make ios` built. The red run on the merged base was made later (see "Runs done later"); no portrait test was found
   wrong, so no change to the code or the tests.
 - Mutants: each of the 32 below was applied to `touch.c` alone, the file touched, `make test TEST_ARGS=touch` run,
   and the file restored. All were killed; none survived. (A first pass lagged by one mutant because the rebuild did
@@ -190,10 +190,22 @@ window of the file, at the six scales and three out of range.
   their BMPs; every other pair has its own pixel size (Duo 1398x2034 and 2034x1398, iPhone 17 1206x2622 and
   2622x1206), so no two are the same picture.
 
+## Runs done later (head 25526a6d)
+
+- Red run on the base: `src/client/input/touch.c` replaced by its version at the merge base with `main` (4833118b),
+  the tests and `touch.h` left at the head, then `scripts/bench/bench.sh lock run build -- make ASAN=1 UBSAN=1 test
+  TEST_ARGS=touch`. The test binary does not link, which is the red result: `ld: symbol(s) not found for architecture
+  arm64`, `clang: error: linker command failed with exit code 1`, `make: *** [build/debug/test/yq2test] Error 1`
+  (exit 2); the undefined symbols are `_Touch_CommandTap`, `_Touch_KeysInUse`, `_Touch_OverlayHidden` and
+  `_Touch_ToViddef`, referenced from `test_touch.o`. The file was restored with `git checkout --`; `git status
+  --short` was empty.
+- Green on the head, the same command: `yq2test: 64 tests, 0 failed`.
+- `tests/check-ios-screen.sh`: `check-ios-screen: ok (selftest 19 cases; 1619 lines of iOS paths, no UIScreen.main,
+  device model or fixed size in the iOS paths)`.
+
 ## Runs still owed
 
-1. The red run of the new tests on the merged base's `touch.c`.
-2. `tests/check-ios-screen.sh`, `tests/check-runbook-index.sh`, `tests/check-ios.sh` and `scripts/test.sh`, whole
+1. `tests/check-runbook-index.sh`, `tests/check-ios.sh` and `scripts/test.sh`, whole
    (not run here).
-3. Game frames with a real weapon and HUD, once #801 and #484 settle; the menu mode in portrait; a real turn with a
+2. Game frames with a real weapon and HUD, once #801 and #484 settle; the menu mode in portrait; a real turn with a
    finger down, and the Duo's fold.
