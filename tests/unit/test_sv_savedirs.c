@@ -996,3 +996,80 @@ TEST(sv_load_valid_chain_kept)
 	T_CHECK(strstr(out, "t273 keep \"7\"") != NULL);
 	T_CHECK(strstr(out, "t273 mark \"\"") != NULL);
 }
+
+/* The writer's own file loads back unchanged: format compatibility of
+   the FIX273 reader with SV_WriteServerFile. A running server, `save`
+   (SV_WriteServerFile writes server.ssv), the cvars and the mapcmd
+   changed, then `load` of the same slot. Pinned: every CVAR_LATCH cvar
+   comes back as it was saved, at the writer's maxima (a 30-character
+   name and a 126-character value, the longest SV_WriteServerFile
+   writes), an empty value and `skill 3`, and svs.mapcmd and nextserver
+   are the saved chain's. A reader that refuses or misreads a field the
+   writer produces fails here. */
+static void
+t273_roundtrip_child(void *arg)
+{
+	static edict_t edicts[MAX_CLIENTS + 1];
+	static gclient_t gc;
+	char lib[MAX_OSPATH];
+	char longname[31], longval[127];
+
+	(void)arg;
+	t272_server();
+
+	/* SV_WriteServerFile saves the game only with a live player */
+	memset(edicts, 0, sizeof(edicts));
+	memset(&gc, 0, sizeof(gc));
+	gc.ps.stats[STAT_HEALTH] = 100;
+	edicts[1].client = &gc;
+	ge->edicts = edicts;
+	ge->num_edicts = MAX_CLIENTS + 1;
+	ge->max_edicts = MAX_CLIENTS + 1;
+	ge->apiversion = GAME_API_VERSION;
+	ge->Init = sd_void;
+
+	memset(longname, 0, sizeof(longname));
+	memset(longname, 'n', sizeof(longname) - 1);
+	memset(longval, 0, sizeof(longval));
+	memset(longval, 'v', sizeof(longval) - 1);
+	Cvar_FullSet("skill", "3", CVAR_LATCH);
+	Cvar_FullSet("coop", "0", CVAR_LATCH);
+	Cvar_FullSet(longname, longval, CVAR_LATCH);
+	Cvar_FullSet("t273empty", "", CVAR_LATCH);
+	Q_strlcpy(svs.mapcmd, "*t273a.cin$sp+t273b.pcx", sizeof(svs.mapcmd));
+
+	/* save/current must exist for the save to copy it into the slot */
+	sd_write("save/current/placeholder", "x");
+	t272_exec("save t273rt");
+
+	Cvar_ForceSet("skill", "0");
+	Cvar_ForceSet(longname, "x");
+	Cvar_ForceSet("t273empty", "y");
+	Q_strlcpy(svs.mapcmd, "other", sizeof(svs.mapcmd));
+
+	sd_path(lib, sizeof(lib), T273_LIB);
+	t_gamelib_serve(lib, ge);
+	t272_exec("load t273rt");
+	printf("rt state %d\n", (int)Com_ServerState());
+	printf("rt skill \"%s\"\n", Cvar_VariableString("skill"));
+	printf("rt long %d\n", !strcmp(Cvar_VariableString(longname), longval));
+	printf("rt empty \"%s\"\n", Cvar_VariableString("t273empty"));
+	printf("rt mapcmd \"%s\"\n", svs.mapcmd);
+	printf("rt next \"%s\"\n", Cvar_VariableString("nextserver"));
+}
+
+TEST(sv_load_writer_save_round_trips)
+{
+	char out[16384];
+
+	sd_write(T273_LIB, "x");
+	sd_run(t273_roundtrip_child, NULL, out, sizeof(out));
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T273_LIB)) == 0);
+	T_CHECK(strstr(out, "refused") == NULL);
+	T_CHECK(strstr(out, va("rt state %d", (int)ss_cinematic)) != NULL);
+	T_CHECK(strstr(out, "rt skill \"3\"") != NULL);
+	T_CHECK(strstr(out, "rt long 1") != NULL);
+	T_CHECK(strstr(out, "rt empty \"\"") != NULL);
+	T_CHECK(strstr(out, "rt mapcmd \"*t273a.cin$sp+t273b.pcx\"") != NULL);
+	T_CHECK(strstr(out, "rt next \"gamemap \"t273b.pcx\"\"") != NULL);
+}

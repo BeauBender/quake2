@@ -380,25 +380,39 @@ SV_WriteServerFile(qboolean autosave)
 }
 
 /*
- * One fixed-size field of server.ssv into buf (size bytes). Returns
- * 1 for a field that ends in a NUL inside its bytes, as
- * SV_WriteServerFile writes every field, 0 for the end of the file
- * before the field, and -1 for a field that is not one: cut short by the
- * end of the file, or with no NUL in its bytes (FIX273). buf always ends
- * in a NUL.
+ * The sizes in server.ssv as SV_WriteServerFile writes it: a header of
+ * the comment and the mapcmd, then one record per CVAR_LATCH cvar, a
+ * name and a value. A file longer than SV_SSV_MAX holds more records
+ * than any game has latched cvars and is refused unread (FIX273).
+ */
+#define SV_SSV_HEADER (32 + MAX_SAVE_TOKEN_CHARS)
+#define SV_SSV_RECORD (LATCH_CVAR_SAVELENGTH + 128)
+#define SV_SSV_MAX (SV_SSV_HEADER + 4096 * SV_SSV_RECORD)
+
+/*
+ * One fixed-size field of server.ssv, at *pos of the len bytes in data,
+ * into buf (size bytes), and *pos moved past it. Returns 1 for a field
+ * that ends in a NUL inside its bytes, as SV_WriteServerFile writes
+ * every field, 0 for the end of the file before the field, and -1 for a
+ * field that is not one: cut short by the end of the file, or with no
+ * NUL in its bytes (FIX273). buf always ends in a NUL.
  */
 static int
-SV_ReadServerField(fileHandle_t f, char *buf, int size, const char *what)
+SV_ReadServerField(const byte *data, int len, int *pos, char *buf, int size,
+		const char *what)
 {
 	int r;
 
 	memset(buf, 0, size);
-	r = FS_FRead(buf, size, 1, f);
 
-	if (r == 0)
+	if (*pos >= len)
 	{
 		return 0;
 	}
+
+	r = (len - *pos < size) ? len - *pos : size;
+	memcpy(buf, data + *pos, r);
+	*pos += r;
 
 	if ((r != size) || !memchr(buf, '\0', size))
 	{
@@ -412,34 +426,27 @@ SV_ReadServerField(fileHandle_t f, char *buf, int size, const char *what)
 }
 
 /*
- * Reads save/current/server.ssv: the comment, the mapcmd and the
- * CVAR_LATCH cvars. With apply false it only checks every field, so that
- * a file that is refused changes nothing; with apply true it sets the
- * cvars and copies the mapcmd into mapcmd (MAX_SAVE_TOKEN_CHARS bytes).
+ * Goes through the len bytes of server.ssv in data: the comment, the
+ * mapcmd and the CVAR_LATCH cvars. With apply false it only checks every
+ * field, so that a file that is refused changes nothing; with apply true
+ * it sets the cvars and copies the mapcmd into mapcmd
+ * (MAX_SAVE_TOKEN_CHARS bytes). Both passes read the same bytes, read
+ * from the file once (FIX273).
  */
 static qboolean
-SV_ScanServerFile(qboolean apply, char *mapcmd)
+SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 {
-	fileHandle_t f;
-	char name[MAX_OSPATH], string[128];
+	char string[128];
 	char comment[32];
-	qboolean ok = true;
-
-	Com_sprintf(name, sizeof(name), "save/current/server.ssv");
-	FS_FOpenFile(name, &f, true);
-
-	if (!f)
-	{
-		Com_Printf("Couldn't read %s\n", name);
-		return false;
-	}
+	int pos = 0;
 
 	/* the comment field, then the mapcmd; neither may be missing */
-	if ((SV_ReadServerField(f, comment, sizeof(comment), "comment") != 1) ||
-		(SV_ReadServerField(f, mapcmd, MAX_SAVE_TOKEN_CHARS, "map") != 1))
+	if ((SV_ReadServerField(data, len, &pos, comment, sizeof(comment),
+				"comment") != 1) ||
+		(SV_ReadServerField(data, len, &pos, mapcmd, MAX_SAVE_TOKEN_CHARS,
+				"map") != 1))
 	{
 		Com_Printf("SV_ReadServerFile: refused server.ssv: it is not a whole savegame header.\n");
-		FS_FCloseFile(f);
 		return false;
 	}
 
@@ -449,18 +456,19 @@ SV_ScanServerFile(qboolean apply, char *mapcmd)
 	while (1)
 	{
 		char cvarname[LATCH_CVAR_SAVELENGTH];
-		int r = SV_ReadServerField(f, cvarname, sizeof(cvarname), "cvar name");
+		int r = SV_ReadServerField(data, len, &pos, cvarname,
+				sizeof(cvarname), "cvar name");
 
 		if (r == 0)
 		{
-			break;
+			return true;
 		}
 
 		if ((r < 0) ||
-			(SV_ReadServerField(f, string, sizeof(string), "cvar value") != 1))
+			(SV_ReadServerField(data, len, &pos, string, sizeof(string),
+				"cvar value") != 1))
 		{
-			ok = false;
-			break;
+			return false;
 		}
 
 		if (apply)
@@ -469,10 +477,51 @@ SV_ScanServerFile(qboolean apply, char *mapcmd)
 			Cvar_ForceSet(cvarname, string);
 		}
 	}
+}
+
+/*
+ * save/current/server.ssv, read whole into *data (len bytes, freed with
+ * Z_Free). Returns the length, or -1, with nothing allocated, for a file
+ * that is missing, longer than SV_SSV_MAX, or not read to its length.
+ */
+static int
+SV_LoadServerFile(byte **data)
+{
+	const char *name = "save/current/server.ssv";
+	fileHandle_t f;
+	int len;
+
+	*data = NULL;
+	len = FS_FOpenFile(name, &f, true);
+
+	if (!f)
+	{
+		Com_Printf("Couldn't read %s\n", name);
+		return -1;
+	}
+
+	if ((len < 0) || (len > SV_SSV_MAX))
+	{
+		Com_Printf("SV_ReadServerFile: refused server.ssv: its length %d is not one of a savegame.\n",
+				len);
+		FS_FCloseFile(f);
+		return -1;
+	}
+
+	*data = Z_Malloc(len + 1);
+
+	if ((len > 0) && (FS_FRead(*data, len, 1, f) != len))
+	{
+		Com_Printf("SV_ReadServerFile: refused server.ssv: it could not be read whole.\n");
+		Z_Free(*data);
+		*data = NULL;
+		FS_FCloseFile(f);
+		return -1;
+	}
 
 	FS_FCloseFile(f);
 
-	return ok;
+	return len;
 }
 
 /*
@@ -485,11 +534,26 @@ SV_ReadServerFile(void)
 	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
 	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+	byte *data;
+	int len;
+	qboolean ok;
 
 	Com_DPrintf("SV_ReadServerFile()\n");
 
-	/* the whole file is checked before a cvar is set (FIX273) */
-	if (!SV_ScanServerFile(false, mapcmd) || !SV_ScanServerFile(true, mapcmd))
+	/* the file is read once, and the whole of it is checked before a
+	   cvar is set (FIX273) */
+	len = SV_LoadServerFile(&data);
+
+	if (len < 0)
+	{
+		return false;
+	}
+
+	ok = SV_ScanServerFile(false, data, len, mapcmd) &&
+		SV_ScanServerFile(true, data, len, mapcmd);
+	Z_Free(data);
+
+	if (!ok)
 	{
 		return false;
 	}
