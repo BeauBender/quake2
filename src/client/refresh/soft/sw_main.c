@@ -2630,8 +2630,11 @@ SWimp_CreateRender(int width, int height)
 	intsintable = malloc((width+CYCLE) * sizeof(int));
 	blanktable = malloc((width+CYCLE) * sizeof(int));
 
-	newedges = malloc(width * sizeof(edge_t *));
-	removeedges = malloc(width * sizeof(edge_t *));
+	/* One entry per scan line: the edge code indexes both tables by
+	   the row, from r_refdef.vrect.y to r_refdef.vrectbottom - 1, and
+	   R_ClampViewToBuffer() keeps vrectbottom at or under the height. */
+	newedges = malloc(height * sizeof(edge_t *));
+	removeedges = malloc(height * sizeof(edge_t *));
 
 	warp_rowptr = malloc((width+AMP2*2) * sizeof(byte*));
 	warp_column = malloc((width+AMP2*2) * sizeof(int));
