@@ -379,16 +379,51 @@ SV_WriteServerFile(qboolean autosave)
 	Sys_SetWorkDir(workdir);
 }
 
-static void
-SV_ReadServerFile(void)
+/*
+ * One fixed-size field of server.ssv into buf (size bytes). Returns
+ * 1 for a field that ends in a NUL inside its bytes, as
+ * SV_WriteServerFile writes every field, 0 for the end of the file
+ * before the field, and -1 for a field that is not one: cut short by the
+ * end of the file, or with no NUL in its bytes (FIX273). buf always ends
+ * in a NUL.
+ */
+static int
+SV_ReadServerField(fileHandle_t f, char *buf, int size, const char *what)
+{
+	int r;
+
+	memset(buf, 0, size);
+	r = FS_FRead(buf, size, 1, f);
+
+	if (r == 0)
+	{
+		return 0;
+	}
+
+	if ((r != size) || !memchr(buf, '\0', size))
+	{
+		buf[size - 1] = '\0';
+		Com_Printf("SV_ReadServerFile: refused server.ssv: its %s field %s.\n",
+				what, (r != size) ? "is cut short" : "has no end");
+		return -1;
+	}
+
+	return 1;
+}
+
+/*
+ * Reads save/current/server.ssv: the comment, the mapcmd and the
+ * CVAR_LATCH cvars. With apply false it only checks every field, so that
+ * a file that is refused changes nothing; with apply true it sets the
+ * cvars and copies the mapcmd into mapcmd (MAX_SAVE_TOKEN_CHARS bytes).
+ */
+static qboolean
+SV_ScanServerFile(qboolean apply, char *mapcmd)
 {
 	fileHandle_t f;
 	char name[MAX_OSPATH], string[128];
-	char workdir[MAX_OSPATH];
 	char comment[32];
-	char mapcmd[MAX_SAVE_TOKEN_CHARS];
-
-	Com_DPrintf("SV_ReadServerFile()\n");
+	qboolean ok = true;
 
 	Com_sprintf(name, sizeof(name), "save/current/server.ssv");
 	FS_FOpenFile(name, &f, true);
@@ -396,37 +431,73 @@ SV_ReadServerFile(void)
 	if (!f)
 	{
 		Com_Printf("Couldn't read %s\n", name);
-		return;
+		return false;
 	}
 
-	/* read the comment field */
-	FS_Read(comment, sizeof(comment), f);
-
-	/* read the mapcmd */
-	FS_Read(mapcmd, sizeof(mapcmd), f);
+	/* the comment field, then the mapcmd; neither may be missing */
+	if ((SV_ReadServerField(f, comment, sizeof(comment), "comment") != 1) ||
+		(SV_ReadServerField(f, mapcmd, MAX_SAVE_TOKEN_CHARS, "map") != 1))
+	{
+		Com_Printf("SV_ReadServerFile: refused server.ssv: it is not a whole savegame header.\n");
+		FS_FCloseFile(f);
+		return false;
+	}
 
 	/* read all CVAR_LATCH cvars
 	   these will be things like
 	   coop, skill, deathmatch, etc */
 	while (1)
 	{
-		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
-		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
+		char cvarname[LATCH_CVAR_SAVELENGTH];
+		int r = SV_ReadServerField(f, cvarname, sizeof(cvarname), "cvar name");
+
+		if (r == 0)
 		{
 			break;
 		}
 
-		FS_Read(string, sizeof(string), f);
-		Com_DPrintf("Set %s = %s\n", cvarname, string);
-		Cvar_ForceSet(cvarname, string);
+		if ((r < 0) ||
+			(SV_ReadServerField(f, string, sizeof(string), "cvar value") != 1))
+		{
+			ok = false;
+			break;
+		}
+
+		if (apply)
+		{
+			Com_DPrintf("Set %s = %s\n", cvarname, string);
+			Cvar_ForceSet(cvarname, string);
+		}
 	}
 
 	FS_FCloseFile(f);
 
+	return ok;
+}
+
+/*
+ * Returns false, with nothing changed, when server.ssv cannot be read or
+ * a field in it is refused; the load then stops before SV_Map.
+ */
+static qboolean
+SV_ReadServerFile(void)
+{
+	char name[MAX_OSPATH];
+	char workdir[MAX_OSPATH];
+	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+
+	Com_DPrintf("SV_ReadServerFile()\n");
+
+	/* the whole file is checked before a cvar is set (FIX273) */
+	if (!SV_ScanServerFile(false, mapcmd) || !SV_ScanServerFile(true, mapcmd))
+	{
+		return false;
+	}
+
 	/* start a new game fresh with new cvars */
 	SV_InitGame();
 
-	strcpy(svs.mapcmd, mapcmd);
+	Q_strlcpy(svs.mapcmd, mapcmd, sizeof(svs.mapcmd));
 
 	/* read game state */
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
@@ -436,12 +507,14 @@ SV_ReadServerFile(void)
 	{
 		Com_Printf("Couldn't change to %s\n", name);
 		Sys_SetWorkDir(workdir);
-		return;
+		return true;
 	}
 
 	ge->ReadGame("game.ssv");
 
 	Sys_SetWorkDir(workdir);
+
+	return true;
 }
 
 void
@@ -499,7 +572,12 @@ SV_Loadgame_f(void)
 		return;
 	}
 
-	SV_ReadServerFile();
+	/* a server.ssv that cannot be read or is refused was reported, and
+	   the running game is left as it is (FIX273) */
+	if (!SV_ReadServerFile())
+	{
+		return;
+	}
 
 	/* go to the map */
 	sv.state = ss_dead; /* don't save current level when changing */

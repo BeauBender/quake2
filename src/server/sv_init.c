@@ -614,6 +614,15 @@ SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isau
 			levelstring);
 	}
 
+	/* the "+" remainder is queued as `gamemap "<remainder>"`: a quote
+	   would end the quoted name, so that a ";" after it starts another
+	   command, and a line break ends the command line in Cbuf_Execute
+	   even inside quotes. No level name has either (FIX273). */
+	if (strpbrk(levelstring, "\"\n"))
+	{
+		Com_Error(ERR_DROP, "SV_Map: refused a level name with a quote or a line break");
+	}
+
 	/* a demo's text (its svc_stufftext) ends with the demo, as a
 	   server's ends with its connection: it must not reach a game
 	   that is not a demo through Cbuf_CopyToDefer (FIX148). When

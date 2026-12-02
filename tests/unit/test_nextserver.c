@@ -246,10 +246,11 @@ TEST(nextserver_stock_attract_loop_advances_past_server_text)
  * (FIX153 round 2). SV_Map drops server text before it writes the `+`
  * suffix in two cases: a demo's own map change (FIX148, FIX151) and,
  * on a client that hosts no server, SV_InitGame's CL_Drop. The suffix
- * here would queue `gamemap "t_ns.cin"`, then t_ns_gated as the
- * player's line, on a cinematic.
+ * here would queue `gamemap "t_ns.cin"` as the player's line, on a
+ * cinematic; the check is the store. It had a quote that also queued
+ * t_ns_gated, which SV_Map now refuses before any of this (FIX273).
  */
-#define NS_SUFFIX "t_ns2.cin+t_ns.cin\";t_ns_gated;\""
+#define NS_SUFFIX "t_ns2.cin+t_ns.cin"
 
 /* The attract loop's demomap plays a cinematic with attractloop set;
    the demo's own gamemap drops in SV_Map. */

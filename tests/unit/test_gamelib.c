@@ -63,12 +63,31 @@ gl_init(void)
 
 __attribute__((visibility("default"))) void *GetGameAPI(const void *import);
 
+/* A game for another file's tests (test_sv_savedirs.c, FIX273): with
+   t_gamelib_serve, dlopen answers path with this binary and GetGameAPI
+   returns ge, so that SV_InitGame loads it. NULL and NULL stop that. */
+static game_export_t *gl_export;
+
+void t_gamelib_serve(const char *path, game_export_t *ge);
+
+void
+t_gamelib_serve(const char *path, game_export_t *ge)
+{
+	Q_strlcpy(gl_good, path ? path : "", sizeof(gl_good));
+	gl_export = ge;
+}
+
 void *
 GetGameAPI(const void *import)
 {
 	static game_export_t api;
 
 	(void)import;
+
+	if (gl_export)
+	{
+		return gl_export;
+	}
 	api.apiversion = GAME_API_VERSION;
 	api.Init = gl_init;
 
