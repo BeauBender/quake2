@@ -142,7 +142,10 @@
 # floor refusal fails, a drawable that is not the window less the insets
 # fails, a screenshot with a lit pixel outside the safe rectangle fails,
 # one with nothing inside it fails, a stretched, cropped or shifted one
-# fails and one within the colour tolerance passes, the turn that fits is
+# fails and one within the colour tolerance passes, the display's mask
+# (FIX207) is skipped while a pixel outside it that differs still fails, a
+# mask that is not the pre-launch screen's or a screen of another size
+# fails, and an app.png with no alpha channel masks nothing, the turn that fits is
 # found when the other has nothing lit inside, a hung get_app_container is
 # timed out within the run's limit, an app killed, crashed, not quitting or
 # not closing its renderer fails, one vid_restart passes and two fail, and a
@@ -385,7 +388,7 @@ print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": dev
 		tvos|tvtypes) echo "{\"devicetypes\": [$i, $tv]}" ;;
 		xros|xrtypes) echo "{\"devicetypes\": [$i, $xr]}" ;;
 		# FIX207: an iPad, whose framebuffer stays portrait with the landscape app turned in it
-		portrait|ccwtoprow|padportrait|padstays|padsize) echo "{\"devicetypes\": [$i, {\"name\": \"iPad\", \"identifier\": \"com.apple.CoreSimulator.SimDeviceType.iPad-Pro\"}]}" ;;
+		portrait|ccwtoprow|padportrait|padstays|padsize|turnedref) echo "{\"devicetypes\": [$i, {\"name\": \"iPad\", \"identifier\": \"com.apple.CoreSimulator.SimDeviceType.iPad-Pro\"}]}" ;;
 		*) echo "{\"devicetypes\": [$i]}" ;;
 		esac ;;
 	runtimes)
@@ -407,7 +410,7 @@ print(json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": dev
 		# the visionOS runtime next to the iOS one (TASK175; its platform is "xrOS"); xrtypes: the
 		# Apple Vision Pro type, only iOS runtimes
 		xros) echo "{\"runtimes\": [$g, {\"isAvailable\": true, \"platform\": \"xrOS\", \"version\": \"27.2\", \"name\": \"visionOS 27.2\", \"identifier\": \"com.apple.CoreSimulator.SimRuntime.xrOS-27-2\", \"supportedDeviceTypes\": [{\"identifier\": \"com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro-4K\"}]}]}" ;;
-		xrtypes|portrait|ccwtoprow|padportrait|padstays|padsize) echo "{\"runtimes\": [$g]}" ;;
+		xrtypes|portrait|ccwtoprow|padportrait|padstays|padsize|turnedref) echo "{\"runtimes\": [$g]}" ;;
 		*) echo '{"runtimes": [{"isAvailable": true, "platform": "iOS", "version": "27.2", "name": "iOS 27.2", "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "supportedDeviceTypes": [{"identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17"}]}]}' ;;
 		esac ;;
 	*) exit 1 ;;
@@ -477,16 +480,18 @@ spawn)
 	fi
 	echo "fake log: quake2 line" ;;
 io)
-		case $4 in
+		# io <udid> screenshot [--display=<d>] [--mask=alpha] <png>: the png is the last word; with
+		# --mask=alpha the display's mask is in the alpha channel, as simctl writes it (FIX207)
+		for a; do png=$a; done
+		m=none
+		case " $* " in *" --mask=alpha "*) m=alpha ;; esac
+		case $png in
 		*/app.png)
 			# the app's screenshot (fakepix.py): the frame in the safe rectangle, unless the scenario says otherwise
-			python3 -I "$(dirname "$0")/fakepix.py" png "$4" "$sc" ;;
+			python3 -I "$(dirname "$0")/fakepix.py" png "$png" "$sc" "$m" ;;
 		*)
-			# io <udid> screenshot <png>: the head of a 16x8 PNG, or of an 8x16 one: the screen in portrait (FIX207)
-			case $sc in
-			portrait|ccwtoprow|pad*|phone*) printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\010\000\000\000\020' > "$4" ;;
-			*) printf '\211PNG\r\n\032\n\000\000\000\015IHDR\000\000\000\020\000\000\000\010' > "$4" ;;
-			esac ;;
+			# the screen before the launch: a black 16x8 PNG, or an 8x16 one: the screen in portrait (FIX207)
+			python3 -I "$(dirname "$0")/fakepix.py" screen "$png" "$sc" "$m" ;;
 		esac ;;
 launch)
 	# launch <udid> <bundle id>: another app, or the running app brought back (no --console-pty)
@@ -584,7 +589,7 @@ launch)
 	# the alert's whole text inside a longer line: not a line of its own (FIX88)
 	inlinedata) printf '%s\n' "]say $nodatatext" > "$c/qconsole.log" ;;
 	esac
-	python3 -I "$(dirname "$0")/fakepix.py" tga "$c/scrnshot/q2_0000.tga" "$sc"
+	python3 -I "$(dirname "$0")/fakepix.py" tga "$c/scrnshot/q2_0000.tga" "$sc" none
 	[ "$sc" = launchterm ] && trap "" TERM
 	# an app that stays at the console: appstays, and containerhang (the frame wait must end at its limit, not on the app's end);
 	# the launch client is the app (--console-pty), so a terminate ends it
@@ -705,7 +710,8 @@ import struct, sys, zlib
 # fakepix.py tga|png <path> <scenario>: the engine's frame (q2_0000.tga) and the simulator's
 # screenshot of the app (app.png) of "scripts/ios-sim.sh selftest": a 16x8 window whose safe
 # rectangle (insets 2 left, 0 top, 2 right, 1 bottom) is 12x7, the frame's size
-mode, path, sc = sys.argv[1:4]
+# with alpha (simctl's --mask=alpha) the display's mask is in the alpha channel (FIX207)
+mode, path, sc, mflag = sys.argv[1:5]
 sw, sh, L, T, R, B = 16, 8, 2, 0, 2, 1
 # FIX207: a portrait window, 8x16 with a 6x13 safe rectangle
 if sc in ("padportrait", "padstays") or (sc.startswith("phone") and sc != "phonelandscape"):
@@ -747,29 +753,50 @@ if mode == "tga":
             r, g, b = frame(x, y)
             px += bytes((b, g, r))
     open(path, "wb").write(bytes([0, 0, 2] + [0] * 9) + struct.pack("<HHBB", fw, fh, 24, 0x20) + bytes(px))
-elif mode == "png":
-    # portrait and ccwtoprow: the framebuffer stays portrait with the app turned in it (clockwise, counter-clockwise)
-    w, h = (sh, sw) if sc in ("portrait", "ccwtoprow") else (sw, sh)
+elif mode in ("png", "screen"):
+    # FIX207: the mask scenarios' display mask, in the framebuffer's pixels (16x8): two corners and a
+    # pixel of the top edge outside the safe rectangle, and (2,0) inside it. Under it the app's
+    # screenshot has a colour that is neither black nor the frame; maskmoved's screen.png lacks (2,0)
+    MASKED = {(0, 0), (1, 0), (0, 1), (2, 0), (15, 0), (15, 7), (0, 7)}
+    masked = MASKED if sc.startswith("mask") else set()
+    if mode == "screen" and sc == "maskmoved":
+        masked = masked - {(2, 0)}
+    rgba = sc != "masknoalpha"          # masknoalpha: an RGB PNG, the flag not honoured
+    if mode == "screen":
+        # the screen before the launch: black, in the device's turn
+        portrait = sc in ("portrait", "ccwtoprow") or sc.startswith("pad") or sc.startswith("phone")
+        w, h = (8, 16) if portrait else (16, 8)
+    else:
+        # portrait, ccwtoprow and turnedref: the framebuffer stays portrait with the app turned in it
+        # (clockwise, counter-clockwise)
+        w, h = (sh, sw) if sc in ("portrait", "ccwtoprow", "turnedref") else (sw, sh)
     rows = []
     for y in range(h):
         row = bytearray()
         for x in range(w):
-            if sc == "portrait":
+            if mode == "screen":
+                c = (0, 0, 0)
+            elif sc in ("portrait", "turnedref"):
                 c = screen(y, sh - 1 - x)
             elif sc == "ccwtoprow":
                 c = screen(sw - 1 - y, x)
             else:
                 c = screen(x, y)
-            row += bytes(c) + b"\xff"
+            if mode == "png" and (x, y) in masked:
+                c = (200, 10, 10)
+            if mode == "png" and sc == "maskunmasked" and (x, y) == (5, 3):
+                c = tuple(min(255, v + 50) for v in c)
+            a = 0 if (x, y) in masked and mflag == "alpha" else 255
+            row += bytes(c) + (bytes((a,)) if rgba else b"")
         rows.append(b"\0" + bytes(row))
 
     def chunk(t, d):
         c = struct.pack(">I", len(d)) + t + d
         return c + struct.pack(">I", zlib.crc32(t + d))
-    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if rgba else 2, 0, 0, 0))
                            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 else:
-    sys.exit("fakepix: tga or png")
+    sys.exit("fakepix: tga, png or screen")
 EOF
 	chmod +x "${sroot:?}/bin/xcrun" "${sroot:?}/bin/make" || die "cannot make the fakes executable"
 
@@ -1283,6 +1310,15 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case present-cropped cropped fail "is not the frame q2_0000.tga pixel for pixel" 30
 	st_case present-shifted shifted fail "is not the frame q2_0000.tga pixel for pixel" 30
 	st_case present-colour-within-tolerance colourshift ok "smoke ok" 30
+	# FIX207: the display's mask (--mask=alpha): its pixels are skipped, every other pixel still counts,
+	# it must be the pre-launch screen's, the same size, and an app.png with no alpha masks nothing
+	st_case display-mask-skipped maskcorner ok "skipped 1 pixels inside the safe rectangle and 6 outside" 30
+	st_has display-mask-skipped grep run.log "smoke ok"
+	st_case display-mask-unmasked-pixel-differs maskunmasked fail "1 of 83 pixels differ by more than 8" 30
+	st_case display-mask-not-the-screens maskmoved fail "are not the pre-launch screen.png's (6; 1 differ)" 30
+	st_case display-mask-no-alpha masknoalpha fail "has no alpha channel (--mask=alpha not honoured): no pixel masked" 30
+	st_has display-mask-no-alpha grep run.log "app.png has 6 lit pixels outside the safe rectangle"
+	st_case display-mask-reference-turned turnedref fail "app.png is 8x16 and the pre-launch screen.png is 16x8" 30 IOS_SIM_TYPE=iPad
 	st_case turn-ccw-other-turn-nothing-inside ccwtoprow ok "(turn ccw)" 30 IOS_SIM_TYPE=iPad
 	st_case container-hangs containerhang fail "s: xcrun simctl get_app_container" 25
 	st_case app-killed killed fail "it was killed or it crashed" 30
@@ -1701,7 +1737,7 @@ launcher_booted=1
 launcher_base_why="the device did not boot"
 bounded "$boot_s" "$out/boot.log" xcrun simctl bootstatus "$udid" -b || die "the device did not boot (log: $out/boot.log)"
 launcher_baseline
-bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/screen.png" || die "simctl io screenshot failed"
+bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/screen.png" || die "simctl io screenshot failed"
 bounded 180 "${tmp:?}/install.out" xcrun simctl install "$udid" "$app" || { cat "${tmp:?}/install.out" >&2; die "simctl install failed"; }
 
 # ---- the run ---------------------------------------------------------------
@@ -1898,7 +1934,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 done
 if [ -n "$framed" ]; then
 	sleep "${IOS_SIM_SETTLE_SECONDS:-3}"   # the console is drawn and presented
-	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/app.png" || die "simctl io screenshot of the app failed"
+	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/app.png" || die "simctl io screenshot of the app failed"
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
 	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
 		if engine_log_has "$shutdown_line"; then
@@ -2009,28 +2045,85 @@ else
 	esac
 	[ -n "$size" ] && [ "$size" != "$((sw - sl - sr))x$((sh - st - sb))" ] \
 		&& bad "Drawable size $size is not the window less the insets, $((sw - sl - sr))x$((sh - st - sb))"
-	# the screenshot of the app: black outside the safe rectangle, the console inside it
+	# the screenshot of the app: black outside the safe rectangle, the console inside it. Both
+	# screenshots are taken with --mask=alpha (FIX207): a pixel the device type's framebuffer mask (the
+	# display's rounded corners, a fixed shape) covers has alpha below 255 in app.png and is skipped by
+	# every check below; that set must be the pre-launch screen.png's, the same size, or the run fails.
+	# An app.png with no alpha channel (the flag not honoured) masks nothing
 	if [ -f "$out/app.png" ]; then
-		shot=$(python3 -I - "$out/app.png" "$sw" "$sh" "$sl" "$st" "$sr" "$sb" "$out/q2_0000.tga" 8 <<'EOF'
+		shot=$(python3 -I - "$out/app.png" "$sw" "$sh" "$sl" "$st" "$sr" "$sb" "$out/q2_0000.tga" 8 "$out/screen.png" <<'EOF'
 import struct, sys, zlib
-b = open(sys.argv[1], "rb").read()
-if b[:8] != b"\x89PNG\r\n\x1a\n":
-    sys.exit("not a PNG")
-w = h = ct = None
-idat = b""
-i = 8
-while i + 8 <= len(b):
-    n, t = struct.unpack(">I4s", b[i:i + 8])
-    d = b[i + 8:i + 8 + n]
-    if t == b"IHDR":
-        w, h, depth, ct, _, _, il = struct.unpack(">IIBBBBB", d)
-        if depth != 8 or ct not in (2, 6) or il:
-            sys.exit("not an 8-bit non-interlaced RGB or RGBA PNG")
-    elif t == b"IDAT":
-        idat += d
-    i += 12 + n
-if w is None:
-    sys.exit("no IHDR")
+
+
+def decode(path):
+    """an 8-bit non-interlaced RGB or RGBA PNG: (width, height, colour type, rows), or ValueError"""
+    try:
+        b = open(path, "rb").read()
+    except OSError:
+        raise ValueError("cannot be read")
+    if b[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    w = h = ct = None
+    idat = b""
+    i = 8
+    while i + 8 <= len(b):
+        n, t = struct.unpack(">I4s", b[i:i + 8])
+        d = b[i + 8:i + 8 + n]
+        if t == b"IHDR":
+            w, h, depth, ct, _, _, il = struct.unpack(">IIBBBBB", d)
+            if depth != 8 or ct not in (2, 6) or il:
+                raise ValueError("not an 8-bit non-interlaced RGB or RGBA PNG")
+        elif t == b"IDAT":
+            idat += d
+        i += 12 + n
+    if w is None:
+        raise ValueError("no IHDR")
+    bpp = 3 if ct == 2 else 4
+    try:
+        raw = zlib.decompress(idat)
+    except zlib.error:
+        raise ValueError("bad PNG data")
+    stride = w * bpp
+    if len(raw) != h * (stride + 1):
+        raise ValueError("short PNG data")
+    prev = bytearray(stride)
+    rows = []
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = row[x - bpp] if x >= bpp else 0
+            u = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if f == 1:
+                row[x] = (row[x] + a) & 255
+            elif f == 2:
+                row[x] = (row[x] + u) & 255
+            elif f == 3:
+                row[x] = (row[x] + (a + u) // 2) & 255
+            elif f == 4:
+                p = a + u - c
+                pa, pb, pc = abs(p - a), abs(p - u), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (u if pb <= pc else c)
+                row[x] = (row[x] + pr) & 255
+            elif f != 0:
+                raise ValueError("bad PNG filter")
+        prev = row
+        rows.append(row)
+    return w, h, ct, rows
+
+
+def masked_set(w, h, ct, rows):
+    """the pixels whose alpha is below 255 (none in an RGB PNG)"""
+    if ct != 6:
+        return set()
+    return {(x, y) for y in range(h) for x in range(w) if rows[y][x * 4 + 3] < 255}
+
+
+try:
+    w, h, ct, rows = decode(sys.argv[1])
+except ValueError as e:
+    sys.exit(str(e))
 sw, sh, l, t, r, bt = [int(x) for x in sys.argv[2:8]]
 # the simulator's screenshot is of the device's framebuffer: an iPad's stays portrait, with the
 # landscape app turned in it, either way up; the window's coordinates are mapped to it, each turn
@@ -2042,53 +2135,56 @@ elif (w, h) == (sh, sw):
 else:
     sys.exit("the screenshot is %dx%d, not the window's %dx%d" % (w, h, sw, sh))
 bpp = 3 if ct == 2 else 4
-raw = zlib.decompress(idat)
-stride = w * bpp
-if len(raw) != h * (stride + 1):
-    sys.exit("short PNG data")
-prev = bytearray(stride)
-rows = []
-for y in range(h):
-    f = raw[y * (stride + 1)]
-    row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
-    for x in range(stride):
-        a = row[x - bpp] if x >= bpp else 0
-        u = prev[x]
-        c = prev[x - bpp] if x >= bpp else 0
-        if f == 1:
-            row[x] = (row[x] + a) & 255
-        elif f == 2:
-            row[x] = (row[x] + u) & 255
-        elif f == 3:
-            row[x] = (row[x] + (a + u) // 2) & 255
-        elif f == 4:
-            p = a + u - c
-            pa, pb, pc = abs(p - a), abs(p - u), abs(p - c)
-            pr = a if pa <= pb and pa <= pc else (u if pb <= pc else c)
-            row[x] = (row[x] + pr) & 255
-        elif f != 0:
-            sys.exit("bad PNG filter")
-    prev = row
-    rows.append(row)
+# FIX207: the display's mask. With an alpha channel, its set must be the pre-launch screen.png's (the
+# same size: the mask is the display's shape and cannot change when the app starts), and only then
+# are its pixels skipped; any other outcome masks nothing and is reported
+mask = set()
+if ct != 6:
+    state = "noalpha"
+else:
+    am = masked_set(w, h, ct, rows)
+    try:
+        rw, rh, rct, rrows = decode(sys.argv[10])
+    except ValueError as e:
+        state = "noref:" + str(e).replace(" ", "_")
+    else:
+        if (rw, rh) != (w, h):
+            state = "size:%dx%d:%dx%d" % (w, h, rw, rh)
+        else:
+            rm = masked_set(rw, rh, rct, rrows)
+            if rm != am:
+                state = "differs:%d:%d:%d" % (len(am), len(rm), len(am ^ rm))
+            else:
+                state = "alpha"
+                mask = am
 best = None
 for name, turn in turns:
-    out_lit = in_lit = in_n = 0
+    out_lit = in_lit = in_n = m_in = m_out = 0
     for y in range(sh):
         for x in range(sw):
             px, py = turn(x, y)
-            o = py * 0 + px * bpp
-            lit = rows[py][o] or rows[py][o + 1] or rows[py][o + 2]
-            if l <= x < sw - r and t <= y < sh - bt:
+            inside = l <= x < sw - r and t <= y < sh - bt
+            if inside:
                 in_n += 1
+            if (px, py) in mask:
+                if inside:
+                    m_in += 1
+                else:
+                    m_out += 1
+                continue
+            o = px * bpp
+            lit = rows[py][o] or rows[py][o + 1] or rows[py][o + 2]
+            if inside:
                 in_lit += 1 if lit else 0
             elif lit:
                 out_lit += 1
     # a turn fits with no lit pixel outside the rectangle and some inside; the first that fits is kept
     if best is None or (out_lit == 0 and in_lit > 0 and not (best[0] == 0 and best[1] > 0)):
-        best = (out_lit, in_lit, in_n, name, turn)
-out_lit, in_lit, in_n, name, turn = best
+        best = (out_lit, in_lit, in_n, name, turn, m_in, m_out)
+out_lit, in_lit, in_n, name, turn, m_in, m_out = best
 # TASK147: the safe rectangle after that turn against the engine's frame, pixel for pixel, each
-# channel within tol (a colour conversion); -1 when there is no frame of the rectangle's size
+# channel within tol (a colour conversion), the masked pixels skipped; -1 when there is no frame of
+# the rectangle's size
 tol = int(sys.argv[9])
 ndiff, ncmp, maxd = -1, 0, -1
 try:
@@ -2106,6 +2202,9 @@ if len(g) >= 18 and g[1] == 0 and g[2] == 2 and g[16] in (24, 32):
             q = base + (y if top else fh - 1 - y) * fw * n
             for x in range(fw):
                 px, py = turn(l + x, t + y)
+                if (px, py) in mask:
+                    q += n
+                    continue
                 o = px * bpp
                 row = rows[py]
                 d = max(abs(row[o] - g[q + 2]), abs(row[o + 1] - g[q + 1]), abs(row[o + 2] - g[q]))
@@ -2115,10 +2214,21 @@ if len(g) >= 18 and g[1] == 0 and g[2] == 2 and g[16] in (24, 32):
                     maxd = d
                 if d > tol:
                     ndiff += 1
-print(out_lit, in_lit, in_n, name, ndiff, ncmp, maxd)
+print(out_lit, in_lit, in_n, name, ndiff, ncmp, maxd, m_in, m_out, state)
 EOF
 ) || bad "app.png cannot be read: $shot"
-		read -r out_lit in_lit in_n turn ndiff ncmp maxd <<< "${shot:-0 0 0 none -1 0 -1}"
+		read -r out_lit in_lit in_n turn ndiff ncmp maxd m_in m_out mstate <<< "${shot:-0 0 0 none -1 0 -1 0 0 none}"
+		# FIX207: the display's mask, reported, and failed closed
+		IFS=: read -r mkind ma mb mc <<< "${mstate:-none}"
+		case $mkind in
+		alpha) echo "ios-sim: app.png: the display's mask (alpha below 255, in screen.png too) skipped ${m_in:-0} pixels inside the safe rectangle and ${m_out:-0} outside" ;;
+		noalpha) echo "ios-sim: app.png has no alpha channel (--mask=alpha not honoured): no pixel masked, every pixel checked" ;;
+		noref) bad "the pre-launch screen.png ${ma//_/ }: the display's mask in app.png cannot be checked against it, so nothing is masked" ;;
+		size) bad "app.png is $ma and the pre-launch screen.png is $mb: the display's mask cannot be checked against it, so nothing is masked" ;;
+		differs) bad "app.png's masked pixels (alpha below 255: $ma) are not the pre-launch screen.png's ($mb; $mc differ): the display's mask cannot change when the app starts, so nothing is masked" ;;
+		none) ;;
+		*) bad "app.png's mask cannot be judged ($mstate)" ;;
+		esac
 		[ "${out_lit:-1}" -eq 0 ] || bad "app.png has $out_lit lit pixels outside the safe rectangle"
 		[ "${in_lit:-0}" -gt 0 ] || bad "app.png has nothing inside the safe rectangle (the console is not drawn there)"
 		case ${ndiff:--1} in
