@@ -974,7 +974,8 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 	cls.nframetime = packetdelta / 1000000.0f;
 	cls.rframetime = renderdelta / 1000000.0f;
 	cls.realtime = curtime;
-	cl.time += CL_ClockStep(timedelta);
+	/* modulo 2^32, as the server time */
+	cl.time = CL_TimeAdd(cl.time, CL_ClockStep(timedelta));
 
 	// Don't extrapolate too far ahead.
 	if (cls.nframetime > 0.5f)

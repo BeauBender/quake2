@@ -160,7 +160,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0.5;
 			dl->color[2] = 0;
-			dl->die = cl.time + 0.1;  /* long delay */
+			dl->die = cl.time;  /* long delay */
 			Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%db.wav",
 				(randk() % 5) + 1);
 			S_StartSound(NULL, i, CHAN_WEAPON, S_RegisterSound(
@@ -175,7 +175,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 0.1;  /* long delay */
+			dl->die = cl.time;  /* long delay */
 			Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%db.wav",
 				(randk() % 5) + 1);
 			S_StartSound(NULL, i, CHAN_WEAPON, S_RegisterSound(
@@ -226,7 +226,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 0;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -235,7 +235,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -244,7 +244,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 1.0;
+			dl->die = CL_TimeAdd(cl.time, 1);
 			S_StartSound(NULL, i, CHAN_WEAPON,
 				S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
 			CL_LogoutEffect(pl->current.origin, weapon);
@@ -281,7 +281,7 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_BLASTER2:
 			dl->color[0] = 0;
@@ -302,25 +302,25 @@ CL_AddMuzzleFlash(void)
 			dl->color[0] = 1;
 			dl->color[1] = 0;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE2:
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE4:
 			dl->color[0] = 0;
 			dl->color[1] = 0;
 			dl->color[2] = 1;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 		case MZ_NUKE8:
 			dl->color[0] = 0;
 			dl->color[1] = 1;
 			dl->color[2] = 1;
-			dl->die = cl.time + 100;
+			dl->die = CL_TimeAdd(cl.time, 100);
 			break;
 	}
 }
@@ -783,7 +783,7 @@ CL_AddMuzzleFlash2(void)
 			dl->color[0] = 1;
 			dl->color[1] = 1;
 			dl->color[2] = 0;
-			dl->die = cl.time + 200;
+			dl->die = CL_TimeAdd(cl.time, 200);
 			break;
 	}
 }
@@ -1690,30 +1690,34 @@ CL_FlyEffect(centity_t *ent, vec3_t origin)
 	int count;
 	int starttime;
 
-	if (ent->fly_stoptime < cl.time)
+	if (CL_TimeBefore(ent->fly_stoptime, cl.time))
 	{
 		starttime = cl.time;
-		ent->fly_stoptime = cl.time + 60000;
+		ent->fly_stoptime = CL_TimeAdd(cl.time, 60000);
 	}
 	else
 	{
-		starttime = ent->fly_stoptime - 60000;
+		starttime = CL_TimeAdd(ent->fly_stoptime, -60000);
 	}
 
-	n = cl.time - starttime;
+	/* The distances are taken modulo 2^32. A negative one, the time
+	   pulled back by the clamp, gives no particles; the count is
+	   unsigned, so 162 * n cannot overflow, and below 162 by the
+	   bound of 20000. */
+	n = CL_TimeDiff(cl.time, starttime);
 
 	if (n < 20000)
 	{
-		count = (int)n * 162 / 20000.0;
+		count = (n < 0) ? 0 : (int)((unsigned)n * 162u / 20000u);
 	}
 
 	else
 	{
-		n = ent->fly_stoptime - cl.time;
+		n = CL_TimeDiff(ent->fly_stoptime, cl.time);
 
 		if (n < 20000)
 		{
-			count = (int)n * 162 / 20000.0;
+			count = (n < 0) ? 0 : (int)((unsigned)n * 162u / 20000u);
 		}
 
 		else
@@ -2054,7 +2058,7 @@ CL_Flashlight(int ent, vec3_t pos)
 	VectorCopy(pos, dl->origin);
 	dl->radius = 400;
 	dl->minlight = 250;
-	dl->die = cl.time + 100;
+	dl->die = CL_TimeAdd(cl.time, 100);
 	dl->color[0] = 1;
 	dl->color[1] = 1;
 	dl->color[2] = 1;
@@ -2069,7 +2073,7 @@ CL_ColorFlash(vec3_t pos, int ent, float intensity, float r, float g, float b)
 	VectorCopy(pos, dl->origin);
 	dl->radius = intensity;
 	dl->minlight = 250;
-	dl->die = cl.time + 100;
+	dl->die = CL_TimeAdd(cl.time, 100);
 	dl->color[0] = r;
 	dl->color[1] = g;
 	dl->color[2] = b;
@@ -2468,7 +2472,7 @@ CL_ParticleSteamEffect2(cl_sustain_t *self)
 		p->alphavel = -1.0 / (0.5 + frandk() * 0.3);
 	}
 
-	self->nextthink += self->thinkinterval;
+	self->nextthink = CL_TimeAdd(self->nextthink, self->thinkinterval);
 }
 
 void

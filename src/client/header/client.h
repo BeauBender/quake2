@@ -39,6 +39,33 @@
 #define	PARTICLE_GRAVITY 40
 #define INSTANT_PARTICLE -10000.0
 
+/*
+ * Client time (cl.time, server times) is milliseconds modulo 2^32 held
+ * in an int. A stock server passes 2^31 ms after about 24.8 days on one
+ * map, a hostile one at once. Plain signed arithmetic and comparisons
+ * are wrong or undefined there, so these take the sum and the distance
+ * modulo 2^32. For times below 2^31 ms they equal the plain forms.
+ */
+static inline int
+CL_TimeAdd(int a, int b)
+{
+	return (int)((unsigned)a + (unsigned)b);
+}
+
+/* a - b modulo 2^32, as a signed distance. */
+static inline int
+CL_TimeDiff(int a, int b)
+{
+	return (int)((unsigned)a - (unsigned)b);
+}
+
+/* a is before b */
+static inline int
+CL_TimeBefore(int a, int b)
+{
+	return CL_TimeDiff(a, b) < 0;
+}
+
 // Number of entries in server addressbook.
 #define NUM_ADDRESSBOOK_ENTRIES 9
 
@@ -320,7 +347,7 @@ typedef struct
 	vec3_t	color;
 	vec3_t	origin;
 	float	radius;
-	float	die; /* stop lighting after this time */
+	int		die; /* stop lighting after this time (milliseconds, modulo 2^32) */
 	float	decay; /* drop this each second */
 	float	minlight; /* don't add when contributing less */
 } cdlight_t;

@@ -562,17 +562,23 @@ SDL_PaintChannels(int endtime)
 int
 SDL_DriftBeginofs(float timeofs)
 {
-	int start = (int)(cl.frame.servertime * 0.001f * sound.speed + beginofs);
+	/* In double: the float product leaves the int range at a server
+	   time of about 48.7e6 ms (44.1 kHz), and a float to int
+	   conversion out of range is undefined. The server time is taken
+	   as unsigned, so it runs on past 2^31 ms; even at 2^32 ms the
+	   position is about 2e8 samples at 48 kHz, inside the int range. */
+	double now = (double)(unsigned)cl.frame.servertime * 0.001 * sound.speed;
+	int start = (int)(now + beginofs);
 
 	if (start < paintedtime)
 	{
 		start = paintedtime;
-		beginofs = (int)(start - (cl.frame.servertime * 0.001f * sound.speed));
+		beginofs = (int)(start - now);
 	}
 	else if (start > paintedtime + 0.3f * sound.speed)
 	{
 		start = (int)(paintedtime + 0.1f * sound.speed);
-		beginofs = (int)(start - (cl.frame.servertime * 0.001f * sound.speed));
+		beginofs = (int)(start - now);
 	}
 	else
 	{

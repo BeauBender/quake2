@@ -143,7 +143,7 @@ CL_AllocDlight(int key)
 
 	for (i = 0; i < MAX_DLIGHTS; i++, dl++)
 	{
-		if (dl->die < cl.time)
+		if (CL_TimeBefore(dl->die, cl.time))
 		{
 			dl->key = key;
 			return dl;
@@ -165,7 +165,9 @@ CL_NewDlight(int key, float x, float y, float z, float radius, float time)
 	dl->origin[1] = y;
 	dl->origin[2] = z;
 	dl->radius = radius;
-	dl->die = cl.time + time;
+	/* The old float die held the fraction, but cl.time is whole, so
+	   die < cl.time held exactly when floor(die) < cl.time. */
+	dl->die = CL_TimeAdd(cl.time, (int)floorf(time));
 }
 
 void
@@ -189,7 +191,7 @@ CL_RunDLights(void)
 		   are often rendered just a fraction of a frame. Work
 		   around that by adding 32 ms, e.g. each dlight is shown
 		   for at least 32 ms. */
-		if (dl->die < cl.time - 32)
+		if (CL_TimeBefore(dl->die, CL_TimeAdd(cl.time, -32)))
 		{
 			dl->radius = 0;
 			continue;
