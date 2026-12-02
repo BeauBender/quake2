@@ -1304,12 +1304,15 @@ is.
   reason. An effect counts as on as the renderer counts it: on a device
   with ray tracing, at a finite value other than `0`, after the A/B
   harness's B side (`r_rt_ab`) and the presentation. The sun counts as on
-  only where the map has sky (at least 2 % of its faces), which the menu
-  cannot see: on a map without sky and with only the sun on, the menu
+  only where the map has sky (at least 2 % of its face area), which the
+  menu cannot see: on a map without sky and with only the sun on, the menu
   greys the scaler "set by the denoiser" while the renderer keeps the
-  player's scaler. A debug view (`r_rt_shadows_show`, `r_rt_sun_show`,
+  player's scaler. Likewise with `r_rt_sun_show` set on such a map: the
+  renderer does not count the sun's view (it needs the sun wanted, which
+  needs the sky), but the menu counts it, so the menu may show the scaler
+  as drawn unscaled while the renderer keeps the denoised scaler. A debug view (`r_rt_shadows_show`, `r_rt_sun_show`,
   `r_rt_ao_show`, `r_rt_water_show`, and `r_rt_direct_show` under *Ray
-  traced*) set to `1` or more is drawn unscaled only while its effect is
+  traced*) set to a finite value of 1 or more is drawn unscaled only while its effect is
   on: then the denoised scaler does not apply and *Ray traced* reads the
   scaler as off. The menu counts a debug view the same way. With
   `metal_stats`

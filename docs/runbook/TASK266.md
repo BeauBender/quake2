@@ -201,3 +201,11 @@ the map the menu cannot see. The menu counts the sun as the renderer would on a 
   - `tests/check-cvar-docs.sh`, `tests/check-doc-links.sh` and `tests/check-runbook-index.sh`: ok.
 - The renderer is unchanged: no file under `src/client/refresh/` was edited, so no pin can move.
 - `scripts/test.sh`: left to the orchestrator.
+
+## Review round 1
+
+- Three doc fixes in the text TASK266 added to `doc/040_cvarlist.md`, each checked against the code first:
+  - the sun counts as on at 2 % of the map's face area (`rm_rtsun_sky_enough`), not of its faces;
+  - a debug view counts at a finite value of 1 or more (`VidRules_ShowRead` and the renderer's `rm_*_show` ignore non-finite values);
+  - with `r_rt_sun_show` set on a map without enough sky the renderer does not count the view (`RM_RTSun_ShowAsked` needs `RM_RTSun_Wanted`, which needs `RM_RTSun_SkyOk`), but the menu cannot see the sky and counts it, so it may show the scaler as drawn unscaled while the renderer keeps the denoised scaler.
+- Criterion 3's wanted test was met by the base (FIX247, `dc201625`), and the accumulation row by this card.
