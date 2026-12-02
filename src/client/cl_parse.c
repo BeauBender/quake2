@@ -1353,7 +1353,8 @@ CL_ParseStartSoundPacket(void)
 		channel = MSG_ReadShort(&net_message);
 		ent = channel >> 3;
 
-		if (ent < 0)
+		/* bounded here, not only by the sound sinks */
+		if ((ent < 0) || (ent >= MAX_EDICTS))
 		{
 			Com_Printf("%s: incorrect channel %d\n",
 					__func__, channel);

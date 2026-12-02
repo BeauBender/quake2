@@ -642,3 +642,38 @@ TEST(cl_time_clamp_edges)
 	T_EQ_INT(time_after_frame_ten(950), 950);
 	T_EQ_INT(time_after_frame_ten(-5), 900);
 }
+
+/* An svc_sound message relative to entity ent on channel 1, with sound 1
+   precached; returns what the parser printed. */
+static const char *
+start_sound_on(int ent)
+{
+	static int fake_sfx;
+
+	reset_client();
+	cl.sound_precache[1] = (struct sfx_s *)&fake_sfx;
+
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, SND_ENT);
+	MSG_WriteByte(&net_message, 1);
+	MSG_WriteShort(&net_message, (ent << 3) | 1);
+	MSG_BeginReading(&net_message);
+
+	t_console_reset();
+	CL_ParseServerMessage();
+
+	return t_console();
+}
+
+/* The entity number of a sound is bounded where it is read (FIX28 H3):
+   the last entity is taken; MAX_EDICTS and the largest number the short
+   can carry are refused like a negative one. */
+TEST(cl_sound_entity_number_bounded)
+{
+	T_CHECK(strstr(start_sound_on(0), "incorrect channel") == NULL);
+	T_CHECK(strstr(start_sound_on(MAX_EDICTS - 1), "incorrect channel") == NULL);
+	T_CHECK(strstr(start_sound_on(MAX_EDICTS), "incorrect channel") != NULL);
+	T_CHECK(strstr(start_sound_on(4095), "incorrect channel") != NULL);
+	T_CHECK(strstr(start_sound_on(-1), "incorrect channel") != NULL);
+}
