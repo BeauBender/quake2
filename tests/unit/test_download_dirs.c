@@ -653,9 +653,11 @@ TEST(download_end_final_directory_there)
 	dld_done();
 }
 
-/* one that is not there, whatever its name: the temporary name is in it
-   (FIX268), so the checked maker makes it and the download is installed;
-   a file or a dangling link where it goes is refused by that maker. Before
+/* one that is not there: the temporary name is in it (FIX268), so the
+   checked maker makes it, unless its name has a '.', which is refused and
+   nothing made (FIX268 review: a server must not make game.dylib/ or
+   config.cfg/). Below one with a '.' that is there, a plain one is made; a
+   file or a dangling link where it goes is refused by that maker. Before
    FIX268 the temporary name ended at the '.', in another directory, and the
    rename failed. A final directory that went away under the download is
    download_end_shared_directory */
@@ -664,14 +666,21 @@ TEST(download_end_final_directory_absent)
 	t_write_file("dleabs/textures/e.d/.keep", "", 0);
 	t_write_file("dleabs_out/.keep", "", 0);
 	dld_game("dleabs");
-	dle_installed("d.d/a.wal", "d.tmp");
-	dle_installed("d.d/b/a.wal", "d.tmp");
-	dle_installed("made/below/d.d/a.wal", "made/below/d.tmp");
+	dld_refused("d.d/a.wal");
+	T_EQ_INT(dld_kind("d.d"), '-');
+	T_EQ_INT(dld_kind("d.tmp"), '-');
+	dld_refused("d.d/b/a.wal");
+	T_EQ_INT(dld_kind("d.d"), '-');
+	dld_refused("made/below/d.d/a.wal");
+	T_EQ_INT(dld_kind("made"), '-');
+	T_EQ_INT(dld_kind("made/below/d.tmp"), '-');
 
 	/* below one that is there, without and with a '.' */
 	dle_installed("textures/e.d/g/a.wal", "textures/e.tmp");
-	dle_installed("textures/e.d/f.d/a.wal", "textures/e.tmp");
-	dle_installed("textures/e.d/g/f.d/a.wal", "textures/e.tmp");
+	dld_refused("textures/e.d/f.d/a.wal");
+	T_EQ_INT(dld_kind("textures/e.d/f.d"), '-');
+	dld_refused("textures/e.d/h/f.d/a.wal");
+	T_EQ_INT(dld_kind("textures/e.d/h"), '-');
 	T_EQ_INT(dld_kind("textures/e.d"), 'd');
 
 	/* below a link to a directory: made where it leads, as for any name */
@@ -693,6 +702,35 @@ TEST(download_end_final_directory_absent)
 	T_EQ_INT(dld_kind("textures/g.tmp"), '-');
 	dld_game("dleabs_none");
 	T_EQ_INT(dld_kind("."), '-');
+	dld_done();
+}
+
+/* a directory named like a file the engine opens, made by a server's
+   download (FIX268 review): game.dylib/ would make Sys_GetGameAPI fail
+   every time, config.cfg/ stop the config being written, pak9.pak/ sit
+   where paks are mounted. Each is refused with one line and nothing is
+   made. Mutant: the '.' rule in FS_MakeDirs removed */
+TEST(download_dirs_dotted_refused)
+{
+	t_write_file("dlddot/.keep", "", 0);
+	dld_game("dlddot");
+	dld_refused("game.dylib/x.wal");
+	T_EQ_INT(dld_kind("game.dylib"), '-');
+	dld_refused("config.cfg/x.wal");
+	T_EQ_INT(dld_kind("config.cfg"), '-');
+	dld_refused("pak9.pak/x.wal");
+	T_EQ_INT(dld_kind("pak9.pak"), '-');
+	dld_done();
+}
+
+/* one with a '.' that is there is used, as before FIX268 (an installed
+   players/male.v2/, say). Mutant: the rule refusing a dotted name whether
+   or not it is there */
+TEST(download_dirs_dotted_there_works)
+{
+	t_write_file("dlddotok/players/male.v2/.keep", "", 0);
+	dld_game("dlddotok");
+	dle_installed("players/male.v2/x.wal", "players/male.tmp");
 	dld_done();
 }
 
@@ -1035,24 +1073,32 @@ TEST(download_end_rename_failure_once)
 	dle_end();
 }
 
-/* a final directory with a '.' in its name that is a file, or absent, in
-   the same stages. The temporary name is in it (FIX268): the file is
-   refused by the checked maker and each name asked for once; the absent
-   one is made and every file installed, a sky's .tga and .pcx side by side
-   (before FIX268 every name below f.d/ was written to f.tmp, in the
-   directory above, and the rename failed) */
+/* a final directory with a '.' in its name that is a file, absent, or
+   there, in the same stages. The temporary name is in it (FIX268): the
+   file and the absent one are refused by the checked maker (the absent one
+   for its '.', FIX268 review) and each name asked for once; the one that is
+   there gets every file, a sky's .tga and .pcx side by side (before FIX268
+   every name below f.d/ was written to f.tmp, in the directory above, and
+   the rename failed) */
 TEST(download_end_final_refused_once)
 {
 	int i;
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 3; i++)
 	{
+		int ok = (i == 2);
+
 		dle_level(va("dlefref%i", i), 3, 0);
 
 		if (!i)
 		{
 			t_write_file("data/dlefref0/textures/f.d", "", 0);
 			t_write_file("data/dlefref0/env/f.d", "", 0);
+		}
+		else if (ok)
+		{
+			t_write_file("data/dlefref2/textures/f.d/.keep", "", 0);
+			t_write_file("data/dlefref2/env/f.d/.keep", "", 0);
 		}
 
 		strcpy(cl.configstrings[CS_SKY], "f.d/");
@@ -1065,14 +1111,14 @@ TEST(download_end_final_refused_once)
 		T_EQ_INT(dld_count(dle_log, "download textures/f.d/a.wal"), 1);
 		T_EQ_INT(dld_count(dle_log, "download textures/fix262/b.wal"), 1);
 		T_EQ_INT(dld_count(t_console(), DLE_RENAME), 0);
-		T_EQ_INT(dld_count(t_console(), DLD_REFUSED), i ? 0 : 13);
+		T_EQ_INT(dld_count(t_console(), DLD_REFUSED), ok ? 0 : 13);
 		T_EQ_INT(dld_kind("textures/f.tmp"), '-');
-		T_EQ_INT(dld_kind("textures/f.d"), i ? 'd' : 'f');
-		T_EQ_INT(dld_kind("textures/f.d/a.wal"), i ? 'f' : '-');
+		T_EQ_INT(dld_kind("textures/f.d"), ok ? 'd' : i ? '-' : 'f');
+		T_EQ_INT(dld_kind("textures/f.d/a.wal"), ok ? 'f' : '-');
 		T_EQ_INT(dld_kind("env/f.tmp"), '-');
-		T_EQ_INT(dld_kind("env/f.d"), i ? 'd' : 'f');
-		T_EQ_INT(dld_kind("env/f.d/rt.tga"), i ? 'f' : '-');
-		T_EQ_INT(dld_kind("env/f.d/rt.pcx"), i ? 'f' : '-');
+		T_EQ_INT(dld_kind("env/f.d"), ok ? 'd' : i ? '-' : 'f');
+		T_EQ_INT(dld_kind("env/f.d/rt.tga"), ok ? 'f' : '-');
+		T_EQ_INT(dld_kind("env/f.d/rt.pcx"), ok ? 'f' : '-');
 		T_EQ_INT(dld_kind("textures/fix262/b.wal"), 'f');
 		dle_end();
 	}
@@ -1577,6 +1623,8 @@ dlt_apart(const char *dir, const char *first, const char *second)
    textures/a.tmp, and the second resumes the first's byte) */
 TEST(download_temp_dotted_directory)
 {
+	/* there before: a missing one with a '.' is not made (FIX268 review) */
+	t_write_file("dltdot/textures/a.b/.keep", "", 0);
 	dlt_apart("dltdot", "textures/a.b/x.wal", "textures/a.b/y.wal");
 }
 

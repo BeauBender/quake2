@@ -312,13 +312,32 @@ FS_RemoveCreatedPath(const char *path, size_t there)
 
 #ifndef _WIN32
 /*
- * Makes the directories of the file dir that are below its first from
- * bytes; what is at a name is what look, lstat or stat, says. False when
- * one is not a directory and cannot be made one; then what was made is
- * removed again. dir is changed.
+ * True when the last component of the path that starts at dir and ends
+ * before end has a '.' in its name and begins at or after plain.
  */
 static qboolean
-FS_MakeDirs(char *dir, size_t from,
+FS_DottedBelow(const char *dir, const char *end, size_t plain)
+{
+	const char *start = end;
+
+	while ((start > dir) && (start[-1] != '/'))
+	{
+		start--;
+	}
+
+	return ((size_t)(start - dir) >= plain) &&
+		(memchr(start, '.', (size_t)(end - start)) != NULL);
+}
+
+/*
+ * Makes the directories of the file dir that are below its first from
+ * bytes; what is at a name is what look, lstat or stat, says. A missing
+ * directory whose name has a '.' and that begins at or after plain is not
+ * made (one that is there is used). False when one is not a directory and
+ * cannot be made one; then what was made is removed again. dir is changed.
+ */
+static qboolean
+FS_MakeDirs(char *dir, size_t from, size_t plain,
 	int (*look)(const char *, struct stat *), size_t *there)
 {
 	struct stat st;
@@ -343,7 +362,8 @@ FS_MakeDirs(char *dir, size_t from,
 		}
 		else
 		{
-			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+			ok = (errno == ENOENT) && !FS_DottedBelow(dir, cur, plain) &&
+				(mkdir(dir, 0755) == 0);
 
 			/* someone else made it since the look: as if it had been
 			   there, and not this call's to remove */
@@ -429,7 +449,7 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 
 	dir[baselen] = '/';
 
-	return FS_MakeDirs(dir, baselen, lstat, there);
+	return FS_MakeDirs(dir, baselen, (size_t)-1, lstat, there);
 #endif
 }
 
@@ -440,7 +460,11 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
  * Com_Error, but it takes what the downloads took before: a component
  * may be a link to a directory, an empty or "." component is nothing,
  * and a write directory that is not there is made. A dangling link, a
- * file and a ".." are refused.
+ * file and a ".." are refused, and so is a directory below the write
+ * directory that is not there and has a '.' in its name: the temporary
+ * file is next to the final one (FIX268), and a server must not make a
+ * directory named like a file the engine reads, such as game.dylib,
+ * config.cfg or pak9.pak. One that is there is used.
  */
 qboolean
 FS_CreateDownloadPath(const char *path, size_t baselen, size_t *there)
@@ -480,7 +504,7 @@ FS_CreateDownloadPath(const char *path, size_t baselen, size_t *there)
 		return false;
 	}
 
-	return FS_MakeDirs(dir, from, stat, there);
+	return FS_MakeDirs(dir, from, baselen + 1, stat, there);
 #endif
 }
 
