@@ -40,6 +40,7 @@
 
 #include "test.h"
 
+#include <limits.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -70,6 +71,8 @@ typedef struct
 	int nmodels;
 	dareaportal_t portals[4];
 	int nportals;
+	darea_t areas[4];	/* the area lump when nareas is set, else one empty area */
+	int nareas;
 	const byte *vistail;	/* the last bytes of the visibility lump */
 	int nvistail;
 	/* the face lumps (FIX118), written when nfaces is set */
@@ -205,7 +208,14 @@ g_build(void)
 	LUMP(LUMP_MODELS, g.models, g.nmodels * (int)sizeof(dmodel_t));
 	LUMP(LUMP_BRUSHES, &brush, (int)sizeof(brush));
 	LUMP(LUMP_BRUSHSIDES, &side, (int)sizeof(side));
-	LUMP(LUMP_AREAS, &area, (int)sizeof(area));
+	if (g.nareas)
+	{
+		LUMP(LUMP_AREAS, g.areas, g.nareas * (int)sizeof(darea_t));
+	}
+	else
+	{
+		LUMP(LUMP_AREAS, &area, (int)sizeof(area));
+	}
 	LUMP(LUMP_AREAPORTALS, g.portals, g.nportals * (int)sizeof(dareaportal_t));
 
 	if (g.nfaces)
@@ -1693,4 +1703,344 @@ TEST(slot_reclaim_frees_alias_hunk_on_skin_refusal)
 	T_EQ_INT(status, 0);
 	T_CHECK(strstr(out, "munmap failed") == NULL);
 	T_CHECK(strstr(out, "yq2test-child: reclaimed") != NULL);
+}
+
+/*
+ * The collision model's areas (FIX3, paths 1 and 2): CM_LoadMap refuses a
+ * leaf whose area is not one of the area lump's, an area whose portal
+ * range is not inside the area portal lump, and an area portal whose
+ * portal number or other area is out of range of its lump. FloodArea_r
+ * (at load and on every CM_SetAreaPortalState) and CM_WriteAreaBits and
+ * CM_AreasConnected (with a leaf's area) index by them unchecked. The
+ * stock shape is three areas: 0 unused, 1 and 2 joined by portal 1, one
+ * area portal record on each side of it after the unused record 0.
+ */
+static void
+a_map(void)
+{
+	memset(g.areas, 0, sizeof(g.areas));
+	g.areas[1].numareaportals = 1;
+	g.areas[1].firstareaportal = 1;
+	g.areas[2].numareaportals = 1;
+	g.areas[2].firstareaportal = 2;
+	g.nareas = 3;
+	memset(g.portals, 0, sizeof(g.portals));
+	g.portals[1].portalnum = 1;
+	g.portals[1].otherarea = 2;
+	g.portals[2].portalnum = 1;
+	g.portals[2].otherarea = 1;
+	g.nportals = 3;
+	g.leafs[2].area = 1;
+	g.leafs[3].area = 2;
+}
+
+TEST(cmarea_stock_shape)
+{
+	unsigned checksum;
+
+	g_default();
+	a_map();
+	T_REQUIRE(CM_LoadMap(g_write(g_build()), false, &checksum) != NULL);
+	T_EQ_INT(CM_LeafArea(2), 1);
+	T_EQ_INT(CM_LeafArea(3), 2);
+	T_CHECK(!CM_AreasConnected(1, 2));
+	CM_SetAreaPortalState(1, true);
+	T_CHECK(CM_AreasConnected(1, 2));
+	CM_SetAreaPortalState(1, false);
+	T_CHECK(!CM_AreasConnected(1, 2));
+}
+
+/* the stock shape with one value changed, refused at load with why */
+static void
+a_refused(const char *why)
+{
+	const char *name = g_write(g_build());
+	unsigned checksum;
+
+	T_EXPECT_DROP(CM_LoadMap(name, false, &checksum));
+	if (!strstr(t_console(), name) || !strstr(t_console(), why))
+	{
+		t_fail(__FILE__, __LINE__, "message: %s", t_console());
+	}
+}
+
+TEST(cmarea_leaf_area_at_count)
+{
+	g_default();
+	a_map();
+	g.leafs[3].area = 3;
+	a_refused("leaf 3 has area 3 (3 areas)");
+}
+
+TEST(cmarea_leaf_area_negative)
+{
+	g_default();
+	a_map();
+	g.leafs[2].area = -1;
+	a_refused("leaf 2 has area -1 (3 areas)");
+}
+
+/* the default single area lump: a leaf's area 0 loads, 1 does not */
+TEST(cmarea_leaf_area_one_area)
+{
+	unsigned checksum;
+
+	g_default();
+	T_REQUIRE(CM_LoadMap(g_write(g_build()), false, &checksum) != NULL);
+	T_EQ_INT(CM_LeafArea(2), 0);
+
+	g_default();
+	g.leafs[2].area = 1;
+	a_refused("leaf 2 has area 1 (1 areas)");
+}
+
+TEST(cmarea_portal_range_past_count)
+{
+	g_default();
+	a_map();
+	g.areas[2].numareaportals = 2;
+	a_refused("area 2 has bad area portal range 2+2 (3 area portals)");
+}
+
+TEST(cmarea_portal_first_negative)
+{
+	g_default();
+	a_map();
+	g.areas[1].firstareaportal = -1;
+	a_refused("area 1 has bad area portal range -1+1 (3 area portals)");
+}
+
+TEST(cmarea_portal_count_negative)
+{
+	g_default();
+	a_map();
+	g.areas[1].numareaportals = -1;
+	a_refused("area 1 has bad area portal range 1+-1 (3 area portals)");
+}
+
+TEST(cmarea_portalnum_at_count)
+{
+	g_default();
+	a_map();
+	g.portals[2].portalnum = 3;
+	a_refused("area portal 2 has portal 3 and area 1 (3 area portals, 3 areas)");
+}
+
+TEST(cmarea_portalnum_negative)
+{
+	g_default();
+	a_map();
+	g.portals[1].portalnum = -1;
+	a_refused("area portal 1 has portal -1 and area 2 (3 area portals, 3 areas)");
+}
+
+TEST(cmarea_otherarea_at_count)
+{
+	g_default();
+	a_map();
+	g.portals[1].otherarea = 3;
+	a_refused("area portal 1 has portal 1 and area 3 (3 area portals, 3 areas)");
+}
+
+TEST(cmarea_otherarea_negative)
+{
+	g_default();
+	a_map();
+	g.portals[2].otherarea = -1;
+	a_refused("area portal 2 has portal 1 and area -1 (3 area portals, 3 areas)");
+}
+
+/*
+ * The alias loader's indices (FIX3, path 5): Mod_LoadMD2 refuses a
+ * triangle whose vertex or texture coordinate index is not below num_xyz
+ * or num_st (the software renderer indexes the frame's vertices and the
+ * st list by them), and a command stream that runs past num_glcmds, has
+ * no terminating 0 inside it, or names a vertex not below num_xyz (gl1
+ * indexes s_lerped and the frame's vertices by it). The stock shape is
+ * one triangle over three vertices and one strip of three.
+ */
+enum
+{
+	M_OFS_SKIN = sizeof(dmdl_t),
+	M_OFS_ST = M_OFS_SKIN + MAX_SKINNAME,
+	M_OFS_TRIS = M_OFS_ST + 3 * sizeof(dstvert_t),
+	M_OFS_FRAMES = M_OFS_TRIS + sizeof(dtriangle_t),
+	M_FRAMESIZE = sizeof(daliasframe_t) + 2 * sizeof(dtrivertx_t),
+	M_OFS_GL = M_OFS_FRAMES + M_FRAMESIZE,
+	M_NGL = 11,
+	M_SIZE = M_OFS_GL + M_NGL * sizeof(int)
+};
+
+static int m_store[M_SIZE / sizeof(int)];	/* int-aligned, as a file buffer is */
+static byte *const m_file = (byte *)m_store;
+
+static dmdl_t *
+m_header(void)
+{
+	return (dmdl_t *)m_file;
+}
+
+static dtriangle_t *
+m_tri(void)
+{
+	return (dtriangle_t *)(m_file + M_OFS_TRIS);
+}
+
+static int *
+m_gl(void)
+{
+	return (int *)(m_file + M_OFS_GL);
+}
+
+static void
+m_default(void)
+{
+	dmdl_t *h = m_header();
+	int i;
+
+	memset(m_store, 0, sizeof(m_store));
+	h->ident = IDALIASHEADER;
+	h->version = ALIAS_VERSION;
+	h->skinwidth = 8;
+	h->skinheight = 8;
+	h->framesize = M_FRAMESIZE;
+	h->num_skins = 1;
+	h->num_xyz = 3;
+	h->num_st = 3;
+	h->num_tris = 1;
+	h->num_glcmds = M_NGL;
+	h->num_frames = 1;
+	h->ofs_skins = M_OFS_SKIN;
+	h->ofs_st = M_OFS_ST;
+	h->ofs_tris = M_OFS_TRIS;
+	h->ofs_frames = M_OFS_FRAMES;
+	h->ofs_glcmds = M_OFS_GL;
+	h->ofs_end = M_SIZE;
+	strcpy((char *)m_file + M_OFS_SKIN, "models/x/skin.pcx");
+
+	for (i = 0; i < 3; i++)
+	{
+		m_tri()->index_xyz[i] = i;
+		m_tri()->index_st[i] = i;
+	}
+
+	/* one strip of three vertices (s, t, vertex), then the end */
+	m_gl()[0] = 3;
+
+	for (i = 0; i < 3; i++)
+	{
+		m_gl()[1 + 3 * i + 2] = i;
+	}
+
+	m_gl()[10] = 0;
+}
+
+static void *
+m_load(void)
+{
+	vec3_t mins, maxs;
+	struct image_s *skins[MAX_MD2SKINS];
+	modtype_t type;
+
+	t_console_reset();
+	return Mod_LoadMD2("models/t/tris.md2", m_file, M_SIZE, mins, maxs,
+		skins, t_find_image_ok, &type);
+}
+
+TEST(md2_stock_shape)
+{
+	void *model;
+
+	m_default();
+	model = m_load();
+	T_REQUIRE(model != NULL);
+	Hunk_End();
+	Hunk_Free(model);
+}
+
+/* the stock shape with one value changed: refused, nothing kept */
+static void
+m_refused(const char *why)
+{
+	void *model = m_load();
+
+	if (model)
+	{
+		t_fail(__FILE__, __LINE__, "loaded, expected \"%s\"", why);
+		Hunk_End();
+		Hunk_Free(model);
+		return;
+	}
+
+	if (!strstr(t_console(), "models/t/tris.md2") || !strstr(t_console(), why))
+	{
+		t_fail(__FILE__, __LINE__, "message: %s", t_console());
+	}
+
+	T_CHECK(mod_loadhunk == NULL);
+}
+
+TEST(md2_tri_xyz_at_count)
+{
+	m_default();
+	m_tri()->index_xyz[2] = 3;
+	m_refused("triangle 0 has vertex 3 and st 2 (3 vertices, 3 st)");
+}
+
+TEST(md2_tri_xyz_negative)
+{
+	m_default();
+	m_tri()->index_xyz[0] = -1;
+	m_refused("triangle 0 has vertex -1 and st 0 (3 vertices, 3 st)");
+}
+
+TEST(md2_tri_st_at_count)
+{
+	m_default();
+	m_tri()->index_st[1] = 3;
+	m_refused("triangle 0 has vertex 1 and st 3 (3 vertices, 3 st)");
+}
+
+TEST(md2_tri_st_negative)
+{
+	m_default();
+	m_tri()->index_st[2] = -32768;
+	m_refused("triangle 0 has vertex 2 and st -32768 (3 vertices, 3 st)");
+}
+
+TEST(md2_glcmd_xyz_at_count)
+{
+	m_default();
+	m_gl()[1 + 3 + 2] = 3;
+	m_refused("command 1 names vertex 3 (3 vertices)");
+}
+
+TEST(md2_glcmd_xyz_negative)
+{
+	m_default();
+	m_gl()[1 + 6 + 2] = -1;
+	m_refused("command 1 names vertex -1 (3 vertices)");
+}
+
+/* a fan of four needs 12 ints after its count; 10 are left */
+TEST(md2_glcmd_count_past_stream)
+{
+	m_default();
+	m_gl()[0] = -4;
+	m_refused("command 1 at 0 has 4 vertices, past the 11 ints of its stream");
+}
+
+TEST(md2_glcmd_count_int_min)
+{
+	m_default();
+	m_gl()[0] = INT_MIN;
+	m_refused("command 1 at 0 has 2147483648 vertices, past the 11 ints of its stream");
+}
+
+/* the stream without its terminating 0: gl1 reads the next int as a count */
+TEST(md2_glcmd_no_end)
+{
+	m_default();
+	m_header()->num_glcmds = M_NGL - 1;
+	m_refused("command stream has no end in its 10 ints");
 }

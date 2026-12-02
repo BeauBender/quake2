@@ -274,6 +274,20 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 		{
 			pouttri[i].index_xyz[j] = LittleShort (pintri[i].index_xyz[j]);
 			pouttri[i].index_st[j] = LittleShort (pintri[i].index_st[j]);
+
+			/* the software renderer indexes the frame's vertices and
+			   the st list by them (FIX3) */
+			if (pouttri[i].index_xyz[j] < 0
+				|| pouttri[i].index_xyz[j] >= pheader->num_xyz
+				|| pouttri[i].index_st[j] < 0
+				|| pouttri[i].index_st[j] >= pheader->num_st)
+			{
+				Com_Printf("%s: model %s triangle %d has vertex %d and st %d (%d vertices, %d st)\n",
+						__func__, mod_name, i, pouttri[i].index_xyz[j],
+						pouttri[i].index_st[j], pheader->num_xyz, pheader->num_st);
+				Hunk_Free(extradata);
+				return NULL;
+			}
 		}
 	}
 
@@ -308,6 +322,54 @@ Mod_LoadMD2 (const char *mod_name, const void *buffer, int modfilelen,
 	for (i=0; i < pheader->num_glcmds; i++)
 	{
 		poutcmd[i] = LittleLong (pincmd[i]);
+	}
+
+	/* the renderers walk the stream until a count of 0 and index the
+	   interpolated vertices by each vertex's third int (FIX3): every
+	   command lies inside num_glcmds, a 0 ends the stream inside it, and
+	   every vertex index is below num_xyz */
+	for (i = 0, j = 1; ; j++)
+	{
+		long long count;
+
+		if (i >= pheader->num_glcmds)
+		{
+			Com_Printf("%s: model %s command stream has no end in its %d ints\n",
+					__func__, mod_name, pheader->num_glcmds);
+			Hunk_Free(extradata);
+			return NULL;
+		}
+
+		count = poutcmd[i];
+
+		if (!count)
+		{
+			break;
+		}
+
+		if (count < 0)
+		{
+			count = -count;
+		}
+
+		if (count > (pheader->num_glcmds - i - 1) / 3)
+		{
+			Com_Printf("%s: model %s command %d at %d has %lld vertices, past the %d ints of its stream\n",
+					__func__, mod_name, j, i, count, pheader->num_glcmds);
+			Hunk_Free(extradata);
+			return NULL;
+		}
+
+		for (i++; count > 0; count--, i += 3)
+		{
+			if (poutcmd[i + 2] < 0 || poutcmd[i + 2] >= pheader->num_xyz)
+			{
+				Com_Printf("%s: model %s command %d names vertex %d (%d vertices)\n",
+						__func__, mod_name, j, poutcmd[i + 2], pheader->num_xyz);
+				Hunk_Free(extradata);
+				return NULL;
+			}
+		}
 	}
 
 	if (poutcmd[pheader->num_glcmds-1] != 0)
