@@ -27,7 +27,11 @@
 # the two turns of the window with 240 frames after each, then "quit"): once the engine's log shows the frame written it takes the
 # simulator's screenshot of the app (DIR/app.png) and waits for the app
 # to quit by itself (TASK147; one that has not by the run's limit is
-# terminated, and fails). Every wait is wall time. It then copies the
+# terminated, and fails). FIX207: the app's data container is found once,
+# by simctl, and its log is then polled locally every 0.2 s; a shot of an
+# app that has ended, or one after which the log already shows the hold's
+# end (the first turn's request or Com_Quit's line), fails the run and its
+# present is not judged. Every wait is wall time. It then copies the
 # engine's own log (qconsole.log, logfile 2) and frame from the app's data
 # container to DIR/engine.log and DIR/q2_0000.tga and decides from those,
 # from the simulator's own screenshot (its screen size) and from the
@@ -147,7 +151,10 @@
 # mask that is not the pre-launch screen's or a screen of another size
 # fails, and an app.png with no alpha channel masks nothing, the turn that fits is
 # found when the other has nothing lit inside, a hung get_app_container is
-# timed out within the run's limit, an app killed, crashed, not quitting or
+# timed out within the run's limit, the engine's log is read again until
+# its frame's line comes, a shot taken after the frame's hold ended or of
+# an app that has ended fails on that with the present not judged, a data
+# container never found fails closed (FIX207), an app killed, crashed, not quitting or
 # not closing its renderer fails, one vid_restart passes and two fail, and a
 # limit that is not digits is refused; for run:
 # the synthetic data without --data, the pak and the three folders of
@@ -488,7 +495,7 @@ io)
 		case $png in
 		*/app.png)
 			# the app's screenshot (fakepix.py): the frame in the safe rectangle, unless the scenario says otherwise
-			python3 -I "$(dirname "$0")/fakepix.py" png "$png" "$sc" "$m" ;;
+			python3 -I "$(dirname "$0")/fakepix.py" png "$png" "$sc" "$m" && : > "$st/shot" ;;
 		*)
 			# the screen before the launch: a black 16x8 PNG, or an 8x16 one: the screen in portrait (FIX207)
 			python3 -I "$(dirname "$0")/fakepix.py" screen "$png" "$sc" "$m" ;;
@@ -552,7 +559,14 @@ launch)
 			printf '%s\n' "----- refresher initialization -----" "Using the linked-in renderer: ref_metal (linked in)" \
 				"Metal device: Fake GPU" "Metal supportsFamily (apple5 to apple11): none" "$skip" "$safeline" "Drawable size: $drawable"
 		done
-		printf '%s\n' "Wrote q2_0000.tga" "ref_metal: metal_stats: 30 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, "
+		# latewrote (FIX207): the frame's line comes only later (prewrote, below)
+		[ "$sc" = latewrote ] || printf '%s\n' "Wrote q2_0000.tga" "ref_metal: metal_stats: 30 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, "
+	} > "$c/qconsole.log"
+	printf '%s\n' "Wrote q2_0000.tga" "ref_metal: metal_stats: 30 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, " > "$st/prewrote"
+	# FIX207: what the engine prints after smoke.cfg's hold of the frame, in posthold: a smoke's app
+	# writes it to its log only once the app's screenshot is taken (below), as the real app turns or
+	# quits about 13 s after its frame
+	{
 		# FIX207: the live turn of the phone, to landscape and back to portrait
 		ls="Screen: window 16x8 points, 16x8 pixels, density 1.00, insets left 2 top 0 right 2 bottom 1 points, orientation 2, display 1"
 		ps="Screen: window 8x16 points, 8x16 pixels, density 1.00, insets left 0 top 2 right 2 bottom 1 points, orientation 3, display 1"
@@ -576,7 +590,7 @@ launch)
 		*) printf '%s\n' "" "----------- shutting down ----------" \
 			"ref_metal: metal_stats: 31 frames, 0 without a drawable, 0 skipped, 0 failed command buffers, " ;;
 		esac
-	} > "$c/qconsole.log"
+	} > "$st/posthold"
 	# no game data: the engine writes only the missing-data text, shows the alert and ends (VID_CheckGameData, Sys_Quit)
 	nodatatext="Quake II needs its game data. Copy pak0.pak from the baseq2 folder of Quake II into Files > On My iPhone (or iPad) > Quake II > baseq2, then start the game again."
 	case $sc in
@@ -589,11 +603,27 @@ launch)
 	# the alert's whole text inside a longer line: not a line of its own (FIX88)
 	inlinedata) printf '%s\n' "]say $nodatatext" > "$c/qconsole.log" ;;
 	esac
+	case $sc in nodata|alertcrash|alertdashmore|alertnoecho|nodatarename|echodata|inlinedata) : > "$st/posthold" ;; esac
+	# FIX207: a smoke's app (smoke.cfg) holds its frame until the app's screenshot is taken (waitshot), then
+	# writes what follows the hold 1 s later (later); lateshot writes it at once and still waits, so the
+	# shot comes after the hold's end; appgone ends before the shot and never writes it; the others, and
+	# every start of run, write it at once
+	waitshot= later=
+	case " $* " in
+	*" +exec smoke.cfg "*)
+		case $sc in
+		appstays|containerhang|nocontainerstays|nocontainer) ;;
+		lateshot) waitshot=1 ;;
+		appgone) : > "$st/posthold" ;;
+		*) waitshot=1 later=1 ;;
+		esac ;;
+	esac
+	[ -n "$later" ] || cat "$st/posthold" >> "$c/qconsole.log"
 	python3 -I "$(dirname "$0")/fakepix.py" tga "$c/scrnshot/q2_0000.tga" "$sc" none
 	[ "$sc" = launchterm ] && trap "" TERM
 	# an app that stays at the console: appstays, and containerhang (the frame wait must end at its limit, not on the app's end);
 	# the launch client is the app (--console-pty), so a terminate ends it
-	if [ "$sc" = appstays ] || [ "$sc" = containerhang ]; then
+	if [ "$sc" = appstays ] || [ "$sc" = containerhang ] || [ "$sc" = nocontainerstays ]; then
 		echo "Metal API Validation Enabled"
 		echo $$ > "$st/app.pid"
 		echo "sleep 30.$$" > "$st/app.cmd"
@@ -635,6 +665,22 @@ launch)
 	# alertnoecho: the alert's text is in qconsole.log but never on the app's stdout
 	[ "$sc" = alertnoecho ] && printf '%s\n' "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash"
 	[ -z "$alert" ] || printf "%s$eol" "------- sound initialization -------" "sound sampling rate: 44100" "$dash" "$dash" "$alert"
+	# latewrote (FIX207): the frame's line 1 s after the script's first get_app_container call (at most
+	# 10 s for that call), so that only a poll that reads the log again sees it
+	if [ "$sc" = latewrote ]; then
+		w=0
+		while ! grep -q '^simctl get_app_container ' "$st/calls" 2>/dev/null && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1)); done
+		sleep 1
+		cat "$st/prewrote" >> "$c/qconsole.log"
+	fi
+	if [ -n "$waitshot" ]; then
+		w=0
+		while [ ! -e "$st/shot" ] && [ "$w" -lt 150 ]; do sleep 0.1; w=$((w + 1)); done
+		if [ -n "$later" ]; then
+			sleep 1
+			cat "$st/posthold" >> "$c/qconsole.log"
+		fi
+	fi
 	wait "$p"
 	# Sys_Quit's last line, on the app's stdout, after the missing-data alert, and nothing of the engine's
 	# after it; alertcrash crashed in the shutdown before it; alertdashmore printed a Com_Printf dash line
@@ -649,7 +695,7 @@ launch)
 	[ "$sc" = launchterm ] && { hang 60; }
 	exit 0 ;;
 get_app_container)
-	[ "$sc" = nocontainer ] && { echo "fake xcrun: no such container" >&2; exit 1; }
+	case $sc in nocontainer|nocontainerstays) echo "fake xcrun: no such container" >&2; exit 1 ;; esac
 	# containerhang: the first call hangs
 	if [ "$sc" = containerhang ] && [ ! -f "$st/hung" ]; then
 		: > "$st/hung"
@@ -730,6 +776,8 @@ def screen(x, y):
     """the window: the frame at the safe rectangle's place, black around it, unless the scenario says otherwise"""
     if sc == "litoutside" and (x, y) == (0, 0):
         return (200, 200, 200)
+    if sc == "lateshot":
+        return (200, 200, 200)          # FIX207: the home screen, every pixel lit (a shot after the app quit)
     if sc == "blackapp" or not (L <= x < sw - R and T <= y < sh - B):
         return (0, 0, 0)
     fx, fy = x - L, y - T
@@ -1321,6 +1369,19 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case display-mask-reference-turned turnedref fail "app.png is 8x16 and the pre-launch screen.png is 16x8" 30 IOS_SIM_TYPE=iPad
 	st_case turn-ccw-other-turn-nothing-inside ccwtoprow ok "(turn ccw)" 30 IOS_SIM_TYPE=iPad
 	st_case container-hangs containerhang fail "s: xcrun simctl get_app_container" 25
+	# FIX207: app.png is taken in the frame's hold. The data container is found once and its log polled
+	# locally, read again until the frame's line comes (latewrote); a shot taken after the hold ended
+	# (lateshot: the log already shows the turn or the quit, app.png is the home screen) or of an app
+	# that has ended (appgone) fails on that, and the present is not judged; a container never found
+	# fails closed
+	st_case shot-after-hold-ended lateshot fail "app.png was taken after the frame's hold ended (the app had turned or quit): the present is not judged" 30
+	st_has shot-after-hold-ended nogrep run.log "outside the safe rectangle"
+	st_has shot-after-hold-ended nogrep run.log "pixel for pixel"
+	st_case shot-after-app-ended appgone fail "app.png was not taken: the app had ended before the shot: the present is not judged" 30 IOS_SIM_SETTLE_SECONDS=3
+	st_has shot-after-app-ended nogrep run.log "no app.png"
+	st_has shot-after-app-ended nofile out/app.png
+	st_case frame-line-after-polls latewrote ok "smoke ok" 30
+	st_case container-never-found nocontainerstays fail "the app's data container was not found within 3 s (simctl get_app_container)" 20 IOS_SIM_SMOKE_SECONDS=3
 	st_case app-killed killed fail "it was killed or it crashed" 30
 	st_case app-crashed crashed fail "it was killed or it crashed" 30
 	st_case app-does-not-quit appstays fail "it was killed or it crashed" 40
@@ -1914,27 +1975,56 @@ spawn_launch "$out/console.log" env SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl 
 # the time left
 deadline=$((SECONDS + smoke_s))
 left() { local l=$((deadline - SECONDS)); [ "$l" -ge 1 ] || l=1; echo "$l"; }
+# FIX207: the app's data container is resolved once (simctl, each call bounded by the time left,
+# retried while the app runs, to the run's deadline); the polls below read its log locally, with no
+# simctl call in them. On a loaded host each simctl call took tens of seconds, and the shot came late
+appdata=
+while [ "$SECONDS" -lt "$deadline" ] && bench_pid_alive "$lpid"; do
+	if bounded "$(left)" "${tmp:?}/container.out" -e "${tmp:?}/container.err" xcrun simctl get_app_container "$udid" "$bid" data; then
+		appdata=$(tail -n 1 "${tmp:?}/container.out")
+		[ -d "$appdata" ] && break
+		appdata=
+	fi
+	sleep 1
+done
+if [ -z "$appdata" ] && bench_pid_alive "$lpid"; then
+	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
+	die "the app's data container was not found within $smoke_s s (simctl get_app_container): its log cannot be read; terminated the app"
+fi
 # engine_log_has <line>: the engine's log in the app's data container holds that whole line
 engine_log_has()
 {
-	local c
-	bounded "$(left)" "${tmp:?}/container.out" -e "${tmp:?}/container.err" xcrun simctl get_app_container "$udid" "$bid" data || return 1
-	c=$(tail -n 1 "${tmp:?}/container.out")
-	[ -d "$c" ] && find "$c" -name qconsole.log -type f -exec grep -l -F -x -e "$1" {} + 2>/dev/null | grep . >/dev/null
+	[ -n "$appdata" ] && grep -F -x -e "$1" "$appdata/Documents/baseq2/qconsole.log" >/dev/null 2>&1
+}
+# hold_ended: the engine's log holds a line it prints only after smoke.cfg's hold of the frame: on iOS
+# the first turn's request (ios_orientation), on every SDK Com_Quit's line (FIX207)
+hold_ended()
+{
+	[ -n "$appdata" ] || return 1
+	grep -E -e '^Orientation: asking for mask [0-9]+$' "$appdata/Documents/baseq2/qconsole.log" >/dev/null 2>&1 \
+		|| engine_log_has "$shutdown_line"
 }
 framed=
 quit_seen=
-while [ "$SECONDS" -lt "$deadline" ]; do
+late=
+while [ -n "$appdata" ] && [ "$SECONDS" -lt "$deadline" ]; do
 	if engine_log_has 'Wrote q2_0000.tga'; then
 		framed=1
 		break
 	fi
 	bench_pid_alive "$lpid" || break
-	sleep 1
+	sleep 0.2
 done
 if [ -n "$framed" ]; then
 	sleep "${IOS_SIM_SETTLE_SECONDS:-3}"   # the console is drawn and presented
-	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/app.png" || die "simctl io screenshot of the app failed"
+	# FIX207: a shot of an app that has ended, or one taken once the hold has ended (the app has turned
+	# or quit), is not of the frame: the run fails on that and the present is not judged
+	if ! bench_pid_alive "$lpid"; then
+		late="app.png was not taken: the app had ended before the shot"
+	else
+		bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/app.png" || die "simctl io screenshot of the app failed"
+		hold_ended && late="app.png was taken after the frame's hold ended (the app had turned or quit)"
+	fi
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
 	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
 		if engine_log_has "$shutdown_line"; then
@@ -1943,7 +2033,7 @@ if [ -n "$framed" ]; then
 		fi
 		sleep 1
 	done
-elif bench_pid_alive "$lpid"; then
+elif [ -n "$appdata" ] && bench_pid_alive "$lpid"; then
 	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 	die "the engine did not write its frame within $smoke_s s; terminated the app"
 fi
@@ -2050,7 +2140,9 @@ else
 	# display's rounded corners, a fixed shape) covers has alpha below 255 in app.png and is skipped by
 	# every check below; that set must be the pre-launch screen.png's, the same size, or the run fails.
 	# An app.png with no alpha channel (the flag not honoured) masks nothing
-	if [ -f "$out/app.png" ]; then
+	if [ -n "$late" ]; then
+		bad "$late: the present is not judged"
+	elif [ -f "$out/app.png" ]; then
 		shot=$(python3 -I - "$out/app.png" "$sw" "$sh" "$sl" "$st" "$sr" "$sb" "$out/q2_0000.tga" 8 "$out/screen.png" <<'EOF'
 import struct, sys, zlib
 
