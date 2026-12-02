@@ -477,6 +477,17 @@ verdict() {
 	if kill -0 "$_v" 2> /dev/null; then echo runs; else echo gone; fi
 }
 
+# settle <pid file> <ticks>: waits, at most <ticks> tenths of a second,
+# while the pid answers kill -0: an exited process answers until it is
+# reaped (FIX216); one that was not stopped runs on to the bound
+settle() {
+	_st_n=0
+	while [ "$(verdict "$1")" = runs ] && [ "$_st_n" -lt "$2" ]; do
+		sleep 0.1
+		_st_n=$((_st_n + 1))
+	done
+}
+
 # probe_one <root> <caller> <case>: one line: the caller's exit, the child's
 # and the grandchild's state once it has exited
 probe_one() {
@@ -575,13 +586,66 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > "$_p_d/log" 2>&1 &
 # stand-in again, its pid files tagged late-). A second TERM then comes in
 # that late call. One line: the caller's exit, the late child's and
 # grandchild's state once it has exited, and whether its scratch directory
-# is left
+# is left.
+#
+# A stand-in that has exited still answers kill -0 until its parent reaps
+# it, and the late grandchild's parent is launchd once the supervisor has
+# stopped the group: the supervisor counts it gone at its exit, ios-sim
+# exits, and a slow reap left it "runs" when the line was read at once
+# (FIX216, CI run 45988833549). So each stand-in's state is read once it
+# has ended, waited for (settle) up to <ticks> tenths of a second (300): one
+# that was not stopped lives while the flag exists, so it still runs then,
+# and a reap's speed decides nothing. With "slow" the late grandchild is
+# forked by a process outside the group (the reaper), which joins it to
+# the group and reaps it only 2 s after its exit, as a slow launchd would;
+# its line is "ios-sim late slow: ...". With ticks 0 that is the read
+# before FIX216, which must see the grandchild run (the settle mutant).
 probe_late() {
-	_p_d=$W/p-ios-sim-late-$(basename "$1")
+	_p_d=$W/p-ios-sim-late${2:+-$2}-$(basename "$1")
 	rm -rf "$_p_d"
 	mkdir -p "$_p_d/bin" "$_p_d/tmp" || return 1
 	: > "$_p_d/flag"
 	mk_standin "$_p_d/bin/standin"
+	_p_r=
+	if [ "${2:-}" = slow ]; then
+		cat > "$_p_d/bin/late-standin" << 'EOF'
+#!/bin/sh
+d=${PROBE_DIR:?}
+echo $$ > "$d/late-child.pid"
+echo $$ > "$d/reap.tmp" && mv "$d/reap.tmp" "$d/reap.req"
+while [ -e "$d/flag" ]; do sleep 0.1; done
+EOF
+		chmod +x "$_p_d/bin/late-standin"
+		cat > "$_p_d/reaper.py" << 'EOF'
+import os, select, sys, time
+d = sys.argv[1]
+req = d + "/reap.req"
+while os.path.exists(d + "/flag") and not os.path.exists(req):
+    time.sleep(0.05)
+if not os.path.exists(req):
+    sys.exit(0)
+pg = int(open(req).read())
+pid = os.fork()
+if pid == 0:
+    try:
+        os.setpgid(0, pg)
+        with open(d + "/late-gc.tmp", "w") as f:
+            f.write("%d\n" % os.getpid())
+        os.rename(d + "/late-gc.tmp", d + "/late-gc.pid")
+        while os.path.exists(d + "/flag"):
+            time.sleep(0.1)
+    finally:
+        os._exit(0)
+kq = select.kqueue()
+kq.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
+kq.control(None, 1)
+open(d + "/gc.exited", "w").close()
+time.sleep(2)
+os.waitpid(pid, 0)
+EOF
+		python3 -I "$_p_d/reaper.py" "$_p_d" < /dev/null > "$_p_d/reaper.log" 2>&1 &
+		_p_r=$!
+	fi
 	cat > "$_p_d/bin/xcrun" << 'EOF'
 #!/bin/sh
 d=${PROBE_DIR:?}
@@ -598,7 +662,7 @@ list)
 	esac ;;
 create) : > "$d/created"; echo "$u" ;;
 bootstatus) exec "$d/bin/standin" ;;
-shutdown) PROBE_TAG=late- exec "$d/bin/standin" ;;
+shutdown) if [ -x "$d/bin/late-standin" ]; then exec "$d/bin/late-standin"; fi; PROBE_TAG=late- exec "$d/bin/standin" ;;
 *) exit 1 ;;
 esac
 EOF
@@ -626,10 +690,11 @@ os.execvp(sys.argv[1], sys.argv[1:])' env PATH="$_p_d/bin:$PATH" TMPDIR="$_p_d/t
 		_p_n=$((_p_n + 1))
 	done
 	if [ ! -s "$_p_d/late-gc.pid" ]; then
-		echo "ios-sim late: the late call did not start ($(tail -n 1 "$_p_d/log"))"
+		echo "ios-sim late${2:+ $2}: the late call did not start ($(tail -n 1 "$_p_d/log"))"
 		rm -f "$_p_d/flag"
 		kill -s TERM "$_p_c" 2> /dev/null
 		wait "$_p_c" 2> /dev/null
+		[ -z "$_p_r" ] || wait "$_p_r" 2> /dev/null
 		return 1
 	fi
 	kill -s TERM "$_p_c"
@@ -647,7 +712,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' env PATH="$_p_d/bin:$PATH" TMPDIR="$_p_d/t
 	wait "$_p_c" 2> /dev/null || _p_rc=$?
 	_p_t=removed
 	[ -z "$(ls -A "$_p_d/tmp")" ] || _p_t=left
-	printf 'ios-sim late: caller exit %s%s; child %s; grandchild %s; scratch %s\n' "$_p_rc" "$_p_h" \
+	settle "$_p_d/late-child.pid" "${3:-300}"
+	settle "$_p_d/late-gc.pid" "${3:-300}"
+	printf 'ios-sim late%s: caller exit %s%s; child %s; grandchild %s; scratch %s\n' "${2:+ $2}" "$_p_rc" "$_p_h" \
 		"$(verdict "$_p_d/late-child.pid")" "$(verdict "$_p_d/late-gc.pid")" "$_p_t"
 	rm -f "$_p_d/flag"
 	_p_n=0
@@ -655,6 +722,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' env PATH="$_p_d/bin:$PATH" TMPDIR="$_p_d/t
 		sleep 0.1
 		_p_n=$((_p_n + 1))
 	done
+	[ -z "$_p_r" ] || wait "$_p_r" 2> /dev/null
 }
 
 probe() {
@@ -664,6 +732,7 @@ probe() {
 		done
 	done
 	probe_late "$1"
+	probe_late "$1" slow
 }
 
 # ---- the Python helper's disposition probe (FIX186, slice 2) -------------
@@ -1458,6 +1527,27 @@ printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child g
 	echo "$me: FAIL: probe ios-sim late: a second signal in cleanup's late call must leave nothing running and no scratch; the probe said: ${_l:-no line}"
 	fails="$fails probe-ios-sim-late"
 }
+# the same with the late grandchild reaped 2 s after its exit (FIX216): its
+# zombie is not a stand-in left running
+printf '%s\n' "$pout" | grep -E "^ios-sim late slow: caller exit [1-9][0-9]*; child gone; grandchild gone; scratch removed$" > /dev/null || {
+	_l=$(printf '%s\n' "$pout" | grep -E '^ios-sim late slow:' | head -n 1)
+	echo "$me: FAIL: probe ios-sim late slow: a grandchild reaped late must read as gone once reaped; the probe said: ${_l:-no line}"
+	fails="$fails probe-ios-sim-late-slow"
+}
+# the settle mutant (FIX216): the slow case read at once, as before the
+# fix, must see the unreaped grandchild run, or the slow case proves nothing
+if [ -n "$mskip" ]; then
+	nskip=$((nskip + 1))
+else
+	_l=$(probe_late "$here" slow 0)
+	case $_l in
+	"ios-sim late slow: caller exit "[1-9]*"; child gone; grandchild runs; scratch removed") echo "$me: mutant settle: refused (${_l#ios-sim late slow: })" ;;
+	*)
+		echo "$me: FAIL: mutant settle: the slow case read at once did not see the unreaped grandchild: ${_l:-no line}"
+		fails="$fails mutant-settle"
+		;;
+	esac
+fi
 
 # The dropped-INT windows of the shell watch and spawn (FIX192), opened in
 # ios-device.sh's bounded runs by a staged ps read, are gone with them: its
