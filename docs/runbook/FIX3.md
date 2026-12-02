@@ -107,12 +107,32 @@ The MD2 path did not need a scratch harness: `Mod_LoadMD2` is in the unit runner
 
 ## Stock assets
 
-Not run with game data in this lane. By trace: the portal number bound is the one the engine
-already applies when the game opens a portal (`CM_SetAreaPortalState` refuses a number not below
-the area portal count; the game passes a `func_areaportal`'s `style`, `g_misc.c` 41 and
-`g_func.c` 1306), and the other rules only keep each index inside the lump it names. That the map
-compiler writes a portal's `style` equal to its portal number is not traceable in this repository.
-For models, ref_metal's `rm_md2_check`, whose command-stream rules are stricter than the loader's
-new ones, accepted all 240 game models (`docs/plans/ref-metal-native.md`, the TASK90 row); the
-triangle-index rule has no such run yet. A sweep of the stock maps and models through `CM_LoadMap`
-and `Mod_LoadMD2`, as FIX137's harness did for the maps, would close that.
+Two host harnesses, kept outside the repository, link the real source files with minimal stubs
+for the filesystem and the console, as FIX137's did. Each reads every file out of the paks under
+`<datadir>` into memory (never to disk) and works on a private copy.
+
+- Maps: `collision.c` (included whole, so the harness can read `map_areas` and `map_areaportals`)
+  with `shared.c`. It runs `CM_LoadMap` on every `maps/*.bsp` and prints the map's name, whether
+  it was refused (`Com_Error` is caught with `longjmp`), `numareas`, `numareaportals` and a hash
+  of the loaded `map_areas` and `map_areaportals`.
+- Models: `models.c` (included whole) runs `Mod_LoadMD2` on every `*.md2` and prints the name,
+  loaded or refused with the refusal message, and a hash of the loaded model's header, frames and
+  command stream.
+
+Each was built twice, with main's file and with the branch's (060c3425), and the two outputs
+compared with `cmp`.
+
+| Pak | Maps | Maps refused | Models | Models refused |
+|---|---|---|---|---|
+| `baseq2/pak0.pak` | 39 | 0 | 119 | 0 |
+| `baseq2/pak1.pak` | 8 | 0 | 0 | 0 |
+| `baseq2/pak2.pak` | 0 | 0 | 0 | 0 |
+| `xatrix/pak0.pak` | 25 | 0 | 30 | 0 |
+| `rogue/pak0.pak` | 32 | 0 | 70 | 0 |
+| `ctf/pak0.pak` | 5 | 0 | 11 | 0 |
+| Total | 109 | 0 | 230 | 0 |
+
+Both builds ended `TOTAL 109 maps, 0 refused` and `TOTAL 230 models, 0 refused`, and each pair of
+outputs is identical: every stock map and model loads on main and on the branch, the maps with the
+same area count, area portal count and area and portal hashes, the models with the same hash.
+The new refusals therefore turn away no stock asset.
