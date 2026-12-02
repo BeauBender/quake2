@@ -433,30 +433,21 @@ Cvar_RefusedFromServer(const char *var_name)
 
 /*
  * A record of a savegame's server.ssv names a cvar that
- * SV_ReadServerFile force-sets. SV_WriteServerFile writes only the
- * CVAR_LATCH cvars, so a record is refused, with the reason returned,
- * when it names nextserver or nextdemo (console text, as above), or a
- * cvar that exists without CVAR_LATCH (rcon_password, the download
- * cvars, ...). The name is resolved as Cvar_ForceSet resolves it. A
- * name no cvar has yet is not refused: a game's own latched cvars do
- * not exist before its module is loaded (FIX273). NULL when allowed.
+ * SV_ReadServerFile force-sets. A record is refused, with the reason
+ * returned, when it names nextserver or nextdemo (console text, as
+ * above), with the name resolved as Cvar_ForceSet resolves it. Any
+ * other name is allowed, latched or not: the engine registers skill
+ * unlatched and the game latches it only when it loads, so a genuine
+ * save names an unlatched cvar whenever it is loaded before a map has
+ * run (FIX273). NULL when allowed.
  */
 const char *
 Cvar_SavegameRefusal(const char *var_name)
 {
-	const char *name = Cvar_CheckReplacement(var_name, false);
-	const cvar_t *var;
-
-	if (Cvar_HoldsConsoleText(var_name) || Cvar_HoldsConsoleText(name))
+	if (Cvar_HoldsConsoleText(var_name) ||
+		Cvar_HoldsConsoleText(Cvar_CheckReplacement(var_name, false)))
 	{
 		return "holds console text";
-	}
-
-	var = Cvar_FindVar(name);
-
-	if (var && !(var->flags & CVAR_LATCH))
-	{
-		return "is not a latched cvar";
 	}
 
 	return NULL;

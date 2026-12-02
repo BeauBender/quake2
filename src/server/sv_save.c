@@ -481,11 +481,9 @@ SV_ScanServerFile(qboolean apply, const byte *data, int len, char *mapcmd)
 			return false;
 		}
 
-		/* only what the writer writes, a CVAR_LATCH cvar: none that
-		   holds console text or exists unlatched. Asked in the checking
-		   pass alone, before anything is set: the applying pass creates
-		   a cvar for a new name, unlatched, so a second record of that
-		   name would be refused half way (FIX273). */
+		/* no cvar that holds console text (nextserver, nextdemo).
+		   Asked in the checking pass alone, before anything is set
+		   (FIX273). */
 		reason = apply ? NULL : Cvar_SavegameRefusal(cvarname);
 
 		if (reason)

@@ -887,8 +887,6 @@ t273_load_child(void *arg)
 	ge->max_edicts = MAX_CLIENTS + 1;
 	ge->apiversion = GAME_API_VERSION;
 	ge->Init = t273_init;
-	/* rcon_password as a running server has it (FIX273's I1 test) */
-	Cvar_Get("rcon_password", "", 0);
 	sd_path(lib, sizeof(lib), T273_LIB);
 	t_gamelib_serve(lib, ge);
 	t272_exec(va("load %s", (const char *)arg));
@@ -909,7 +907,6 @@ t273_load_child(void *arg)
 
 	printf("t273 mark \"%s\"\n", Cvar_VariableString("t273mark"));
 	printf("t273 keep \"%s\"\n", Cvar_VariableString("t273keep"));
-	printf("t273 rcon \"%s\"\n", Cvar_VariableString("rcon_password"));
 	printf("t273 init %d\n", t273_inits);
 }
 
@@ -1072,29 +1069,9 @@ TEST(sv_rev_nextdemo_record_refused)
 	T_CHECK(strstr(out, "t273 init 0") != NULL);
 }
 
-/* A record naming a cvar that exists without CVAR_LATCH
-   (rcon_password), after a valid one: the whole load is refused, and
-   neither is set. Red before (rcon_password is force-set to the save's
-   value). Mutant: the CVAR_LATCH check dropped from
-   Cvar_SavegameRefusal. */
-TEST(sv_load_unlatched_cvar_record_refused)
-{
-	char out[8192], slot[] = "t273rc";
-	const char *recs[] = {"t273keep", "7", "rcon_password", "t273pw", NULL};
-
-	t273_write_ssv(slot, "t273ok.pcx", strlen("t273ok.pcx"), recs);
-	t273_run(slot, out, sizeof(out));
-	T_CHECK(strstr(out, "its cvar rcon_password is not a latched cvar") != NULL);
-	T_CHECK(strstr(out, va("t273 state %d", (int)ss_game)) != NULL);
-	T_CHECK(strstr(out, "t273 rcon \"\"") != NULL);
-	T_CHECK(strstr(out, "t273 keep \"\"") != NULL);
-}
-
 /* A record naming no cvar that exists yet (as a game module's latched
    cvar before the module is loaded) still loads and is set, as before,
-   twice over: the second record of the name is not refused once the
-   first created it unlatched. Mutants: Cvar_SavegameRefusal refusing
-   an unknown name; the refusal asked in the applying pass too. */
+   twice over. Mutant: Cvar_SavegameRefusal refusing an unknown name. */
 TEST(sv_load_unknown_cvar_record_kept)
 {
 	char out[8192], slot[] = "t273uk";
@@ -1135,7 +1112,10 @@ TEST(sv_load_valid_chain_kept)
    name and a 126-character value, the longest SV_WriteServerFile
    writes), an empty value and `skill 3`, and svs.mapcmd and nextserver
    are the saved chain's. A reader that refuses or misreads a field the
-   writer produces fails here. */
+   writer produces fails here. With arg non-NULL the load runs as in a
+   fresh process (`q2ded +loadgame <slot>`, or any load before a map has
+   run): skill is registered unlatched, as SV_Init registers it, since
+   only the game adds CVAR_LATCH, when it loads. */
 static void
 t273_roundtrip_child(void *arg)
 {
@@ -1144,7 +1124,6 @@ t273_roundtrip_child(void *arg)
 	char lib[MAX_OSPATH];
 	char longname[31], longval[127];
 
-	(void)arg;
 	t272_server();
 
 	/* SV_WriteServerFile saves the game only with a live player */
@@ -1172,7 +1151,16 @@ t273_roundtrip_child(void *arg)
 	sd_write("save/current/placeholder", "x");
 	t272_exec("save t273rt");
 
-	Cvar_ForceSet("skill", "0");
+	if (arg)
+	{
+		/* as SV_Init leaves it: Cvar_Get("skill", "1", 0) */
+		Cvar_FullSet("skill", "1", 0);
+	}
+	else
+	{
+		Cvar_ForceSet("skill", "0");
+	}
+
 	Cvar_ForceSet(longname, "x");
 	Cvar_ForceSet("t273empty", "y");
 	Q_strlcpy(svs.mapcmd, "other", sizeof(svs.mapcmd));
@@ -1202,4 +1190,23 @@ TEST(sv_load_writer_save_round_trips)
 	T_CHECK(strstr(out, "rt empty \"\"") != NULL);
 	T_CHECK(strstr(out, "rt mapcmd \"*t273a.cin$sp+t273b.pcx\"") != NULL);
 	T_CHECK(strstr(out, "rt next \"gamemap \"t273b.pcx\"\"") != NULL);
+}
+
+/* FIX273 round-2 review N1: a genuine save loaded in a fresh process,
+   where skill exists unlatched until the game loads, is not refused and
+   skill comes back as saved. Red on fdb315b6 ("its cvar skill is not a
+   latched cvar"). Mutant: Cvar_SavegameRefusal refusing an existing
+   cvar without CVAR_LATCH again. */
+TEST(sv_load_genuine_save_fresh_process)
+{
+	char out[16384], fresh[] = "fresh";
+
+	sd_write(T273_LIB, "x");
+	sd_run(t273_roundtrip_child, fresh, out, sizeof(out));
+	T_CHECK(unlink(va("%s/%s", FS_Gamedir(), T273_LIB)) == 0);
+	T_CHECK(strstr(out, "refused") == NULL);
+	T_CHECK(strstr(out, va("rt state %d", (int)ss_cinematic)) != NULL);
+	T_CHECK(strstr(out, "rt skill \"3\"") != NULL);
+	T_CHECK(strstr(out, "rt long 1") != NULL);
+	T_CHECK(strstr(out, "rt mapcmd \"*t273a.cin$sp+t273b.pcx\"") != NULL);
 }
