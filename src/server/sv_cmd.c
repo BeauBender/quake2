@@ -178,6 +178,7 @@ SV_GameMap_f(void)
 	char *map, mapvalue[MAX_QPATH];
 	int i;
 	edict_t *clent;
+	qboolean saves;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -193,13 +194,21 @@ SV_GameMap_f(void)
 
 	Com_DPrintf("%s(%s)\n", __func__, Cmd_Argv(1));
 
-	FS_CreatePath(va("%s/save/current/", FS_Gamedir()));
+	/* a server can leave a file where save/current goes (a download
+	   may be named so); that is reported and the level changes without
+	   saving the one just left, instead of ending the engine (FIX269) */
+	saves = FS_CreateCommandPath("gamemap",
+		va("%s/save/current/", FS_Gamedir()), strlen(FS_Gamedir()));
 
 	/* check for clearing the current savegame */
 	strcpy(mapvalue, Cmd_Argv(1));
 	map = mapvalue;
 
-	if (map[0] == '*')
+	if (!saves)
+	{
+		Com_Printf("gamemap: the level just left is not saved.\n");
+	}
+	else if (map[0] == '*')
 	{
 		/* wipe all the *.sav files */
 		SV_WipeSavegame("current");
@@ -281,7 +290,9 @@ SV_GameMap_f(void)
 	if (!dedicated->value)
 	{
 		SV_WriteServerFile(true);
-		SV_CopySaveGame("current", "save0");
+
+		/* a failure was reported; the game goes on unsaved */
+		(void)SV_CopySaveGame("current", "save0");
 	}
 }
 
@@ -586,8 +597,13 @@ SV_ServerRecord_f(void)
 	/* open the demo file */
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
+	/* refused and reported instead of ending the engine (FIX269) */
+	if (!FS_CreateCommandPath("serverrecord", name, strlen(FS_Gamedir())))
+	{
+		return;
+	}
+
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
 	svs.demofile = Q_fopen(name, "wb");
 
 	if (!svs.demofile)

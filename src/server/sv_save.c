@@ -111,7 +111,14 @@ CopyFile(char *src, char *dst)
 	fclose(f2);
 }
 
-void
+/*
+ * Copies the savegame in save/<src>/ to save/<dst>/. False, with a
+ * message, when save/<dst>/ cannot be made (a file in its place, say):
+ * nothing is copied then, and the engine goes on (FIX269). The slot may
+ * have a '.' in its name: a directory under save/ stands in for no file
+ * the engine opens by name, and `save my.game` has always worked.
+ */
+qboolean
 SV_CopySaveGame(char *src, char *dst)
 {
 	char name[MAX_OSPATH], name2[MAX_OSPATH];
@@ -124,8 +131,17 @@ SV_CopySaveGame(char *src, char *dst)
 
 	/* copy the savegame over */
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
+	Com_sprintf(name2, sizeof(name2), "%s/save/%s", FS_Gamedir(), dst);
+	len = strlen(name2);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s/server.ssv", FS_Gamedir(), dst);
-	FS_CreatePath(name2);
+
+	/* the base is save/<dst> itself, so its name is not held to the
+	   no-dot rule; the ".." rule still holds */
+	if (!FS_CreateCommandPath("savegame", name2, len))
+	{
+		return false;
+	}
+
 	CopyFile(name, name2);
 
 	Com_sprintf(name, sizeof(name), "%s/save/%s/game.ssv", FS_Gamedir(), src);
@@ -156,6 +172,8 @@ SV_CopySaveGame(char *src, char *dst)
 	}
 
 	Sys_FindClose();
+
+	return true;
 }
 
 void
@@ -183,7 +201,7 @@ SV_WriteLevelFile(void)
 
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
 	Sys_GetWorkDir(workdir, sizeof(workdir));
-	Sys_Mkdir(name);
+	Sys_TryMkdir(name);  /* there: a file was just written into it */
 
 	if (!Sys_SetWorkDir(name))
 	{
@@ -331,7 +349,7 @@ SV_WriteServerFile(qboolean autosave)
 	/* write game state */
 	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
 	Sys_GetWorkDir(workdir, sizeof(workdir));
-	Sys_Mkdir(name);
+	Sys_TryMkdir(name);  /* there: a file was just written into it */
 
 	if (!Sys_SetWorkDir(name))
 	{
@@ -459,7 +477,11 @@ SV_Loadgame_f(void)
 
 	fclose(f);
 
-	SV_CopySaveGame(Cmd_Argv(1), "current");
+	/* the failure was reported; the running game is left as it is */
+	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))
+	{
+		return;
+	}
 
 	SV_ReadServerFile();
 
@@ -523,7 +545,11 @@ SV_Savegame_f(void)
 	SV_WriteServerFile(false);
 
 	/* copy it off */
-	SV_CopySaveGame("current", dir);
+	if (!SV_CopySaveGame("current", dir))
+	{
+		Com_Printf("The game was not saved.\n");
+		return;
+	}
 
 	Com_Printf("Done.\n");
 }

@@ -1,0 +1,297 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The directories the server's commands make (FIX269): gamemap (and map,
+ * which ends in it) makes save/current, serverrecord makes demos, and
+ * SV_CopySaveGame (save, load and the autosave) makes save/<slot>. Each
+ * used the fatal FS_CreatePath, so a file standing where the directory
+ * goes, which a server can leave there through a download, ended the
+ * engine. Now each reports it and goes on: gamemap changes the level
+ * without saving the one just left, serverrecord records nothing, and
+ * load stops before it reads or starts anything.
+ *
+ * A save slot keeps the '.' it may have: `save my.game` works today.
+ *
+ * Each case runs in a forked child, since on the base the command ends
+ * the process, and the blocking file is put in place and taken away
+ * again by the parent, so that the other tests find save/ as before.
+ * The tests do not read SV_CopySaveGame's result directly, so that the
+ * file builds on the base too (it returned void there); the load test
+ * shows that the result is used.
+ *
+ * =======================================================================
+ */
+
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "../../src/server/header/server.h"
+
+/* A game module that spawns nothing and saves nothing. */
+static void
+sd_spawn(const char *mapname, char *entities, const char *spawnpoint)
+{
+}
+
+static void
+sd_void(void)
+{
+}
+
+static void
+sd_write_game(const char *filename, qboolean autosave)
+{
+}
+
+static void
+sd_file(const char *filename)
+{
+}
+
+static void
+sd_server(void)
+{
+	static client_t clients[1];
+	static edict_t edicts[2];
+	static game_export_t fake;
+
+	memset(clients, 0, sizeof(clients));
+	memset(edicts, 0, sizeof(edicts));
+	memset(&fake, 0, sizeof(fake));
+	fake.SpawnEntities = sd_spawn;
+	fake.RunFrame = sd_void;
+	fake.Shutdown = sd_void;
+	fake.WriteGame = sd_write_game;
+	fake.ReadGame = sd_file;
+	fake.WriteLevel = sd_file;
+	fake.ReadLevel = sd_file;
+	fake.edicts = edicts;
+	fake.edict_size = sizeof(edict_t);
+	fake.num_edicts = 2;
+	fake.max_edicts = 2;
+	ge = &fake;
+
+	Cvar_FullSet("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
+	svs.clients = clients;
+	svs.initialized = true;
+	svs.demofile = NULL;
+	sv.state = ss_game;
+	sv.attractloop = false;
+	Com_SetServerState(ss_game);
+	SZ_Init(&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
+}
+
+/* <gamedir>/<rel> */
+static void
+sd_path(char *out, size_t n, const char *rel)
+{
+	snprintf(out, n, "%s/%s", FS_Gamedir(), rel);
+}
+
+static void
+sd_write(const char *rel, const char *text)
+{
+	char path[MAX_OSPATH];
+	FILE *f;
+
+	sd_path(path, sizeof(path), rel);
+	FS_CreatePath(path);
+	f = fopen(path, "wb");
+	T_REQUIRE(f != NULL);
+	fputs(text, f);
+	fclose(f);
+}
+
+/* 'f' for a regular file, 'd' for a directory, '-' for nothing */
+static int
+sd_kind(const char *rel)
+{
+	char path[MAX_OSPATH];
+	struct stat st;
+
+	sd_path(path, sizeof(path), rel);
+
+	if (stat(path, &st) != 0)
+	{
+		return '-';
+	}
+
+	return S_ISDIR(st.st_mode) ? 'd' : (S_ISREG(st.st_mode) ? 'f' : '?');
+}
+
+/* A regular file where the directory <rel> goes; what was there is moved
+   aside until sd_unblock. */
+static qboolean sd_moved;
+
+static void
+sd_block(const char *rel)
+{
+	char path[MAX_OSPATH], aside[MAX_OSPATH];
+
+	sd_path(path, sizeof(path), rel);
+	snprintf(aside, sizeof(aside), "%s.t269aside", path);
+	sd_moved = (rename(path, aside) == 0);
+	T_REQUIRE(sd_moved || (errno == ENOENT));
+	sd_write(rel, "not a directory\n");
+	T_REQUIRE(sd_kind(rel) == 'f');
+}
+
+static void
+sd_unblock(const char *rel)
+{
+	char path[MAX_OSPATH], aside[MAX_OSPATH];
+
+	sd_path(path, sizeof(path), rel);
+	snprintf(aside, sizeof(aside), "%s.t269aside", path);
+	T_CHECK(unlink(path) == 0);
+
+	if (sd_moved)
+	{
+		T_CHECK(rename(aside, path) == 0);
+	}
+
+	sd_moved = false;
+}
+
+/* Runs fn in a child; it must end normally. Its output is in out. */
+static void
+sd_run(void (*fn)(void *), void *arg, char *out, size_t n)
+{
+	int status = t_expect_exit(fn, arg, out, n);
+
+	if (status != 0)
+	{
+		printf("%s", out);
+	}
+
+	T_EQ_INT(status, 0);
+}
+
+static void
+gamemap_child(void *arg)
+{
+	char cmd[] = "gamemap t269_gamemap.pcx";
+
+	sd_server();
+	Cmd_ExecuteString(cmd);
+	T_EQ_INT(Com_ServerState(), ss_pic);  /* the level changed */
+}
+
+/* A file at save/current: gamemap reports it and changes the level
+   unsaved. Mutant: FS_CreatePath(va("%s/save/current/", ...)) back in
+   SV_GameMap_f (the child ends in Com_Error(ERR_FATAL)). */
+TEST(sv_gamemap_dir_blocked_not_fatal)
+{
+	char out[8192];
+
+	sd_block("save/current");
+	sd_run(gamemap_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "gamemap: couldn't make the directory") != NULL);
+	T_CHECK(strstr(out, "gamemap: the level just left is not saved.") != NULL);
+	T_EQ_INT(sd_kind("save/current"), 'f');
+	sd_unblock("save/current");
+}
+
+static void
+copysave_child(void *arg)
+{
+	char src[] = "t269src", *dst = arg;
+
+	/* the result is not read here; see the header */
+	SV_CopySaveGame(src, dst);
+}
+
+/* A file at save/<slot>: the copy is refused and reported. Mutant:
+   FS_CreatePath(name2) back in SV_CopySaveGame (the child ends in
+   Com_Error(ERR_FATAL)). */
+TEST(sv_copysave_dir_blocked_not_fatal)
+{
+	char out[8192], slot[] = "t269slotx";
+
+	sd_write("save/t269src/server.ssv", "server\n");
+	sd_block("save/t269slotx");
+	sd_run(copysave_child, slot, out, sizeof(out));
+	T_CHECK(strstr(out, "savegame: couldn't make the directory") != NULL);
+	T_EQ_INT(sd_kind("save/t269slotx"), 'f');
+	sd_unblock("save/t269slotx");
+}
+
+/* A dotted slot is made and filled, as on the base. Green on the base by
+   design: it keeps `save my.game` working. Mutant: the slot held to the
+   no-dot rule (the base of FS_CreateCommandPath in SV_CopySaveGame cut
+   back to <gamedir>/save, so that save/<slot> is a directory below it). */
+TEST(sv_copysave_dotted_slot_kept)
+{
+	char out[8192], slot[] = "t269.my.game";
+
+	sd_write("save/t269src/server.ssv", "server\n");
+	sd_write("save/t269src/game.ssv", "game\n");
+	sd_run(copysave_child, slot, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/t269.my.game"), 'd');
+	T_EQ_INT(sd_kind("save/t269.my.game/server.ssv"), 'f');
+	T_EQ_INT(sd_kind("save/t269.my.game/game.ssv"), 'f');
+}
+
+static void
+load_child(void *arg)
+{
+	char cmd[] = "load t269s1";
+
+	sd_server();
+	Q_strlcpy(svs.mapcmd, "t269_load.pcx", sizeof(svs.mapcmd));
+	Cmd_ExecuteString(cmd);
+
+	/* neither read the server file nor went to its map */
+	T_EQ_INT(sv.state, ss_game);
+	T_EQ_INT(Com_ServerState(), ss_game);
+}
+
+/* A valid save/t269s1, but a file at save/current: load stops after the
+   failed copy. Mutant: SV_Loadgame_f ignores SV_CopySaveGame's result
+   (SV_ReadServerFile and SV_Map run, and the server goes to ss_pic). */
+TEST(sv_load_stops_when_copy_fails)
+{
+	char out[8192];
+
+	sd_write("save/t269s1/server.ssv", "server\n");
+	sd_block("save/current");
+	sd_run(load_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "savegame: couldn't make the directory") != NULL);
+	T_EQ_INT(sd_kind("save/current"), 'f');
+	sd_unblock("save/current");
+}
+
+static void
+record_child(void *arg)
+{
+	char cmd[] = "serverrecord t269rec";
+
+	sd_server();
+	Cmd_ExecuteString(cmd);
+	T_CHECK(svs.demofile == NULL);
+}
+
+/* A file named demos: serverrecord reports it and records nothing, and
+   says "recording to" only once the directory is there. Mutant:
+   FS_CreatePath(name) back in SV_ServerRecord_f (the child ends in
+   Com_Error(ERR_FATAL)). */
+TEST(sv_serverrecord_dir_blocked_not_fatal)
+{
+	char out[8192];
+
+	sd_block("demos");
+	sd_run(record_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "serverrecord: couldn't make the directory") != NULL);
+	T_CHECK(strstr(out, "recording to") == NULL);
+	T_EQ_INT(sd_kind("demos"), 'f');
+	sd_unblock("demos");
+}
