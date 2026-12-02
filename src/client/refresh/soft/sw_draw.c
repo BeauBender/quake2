@@ -309,7 +309,11 @@ RE_Draw_StretchPicImplementation (int x, int y, int w, int h, const image_t *pic
 		{
 			int v;
 
-			for (v = 0; v < pic_height; v++)
+			/* the rows above the buffer are skipped, as in every
+			   other path (FIX284) */
+			source += skip * pic_width;
+
+			for (v = 0; v < height; v++)
 			{
 				int u;
 

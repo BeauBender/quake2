@@ -472,3 +472,67 @@ TEST(sw_draw_picscaledcol_refuses_a_picture_with_no_pixels)
 		T_CHECK(t_frame_untouched());
 	}
 }
+
+/*
+ * The transparent unscaled path of RE_Draw_StretchPicImplementation()
+ * (FIX284): a 16x16 transparent picture drawn at its own size takes a
+ * copy loop of its own, which must honour the clip like every other
+ * path. Source row r holds colour r + 1.
+ */
+static void
+t_transparent_at(int y)
+{
+	int r;
+
+	t_guarded_setup();
+	for (r = 0; r < 16; r++)
+	{
+		memset(t_pixels + r * 16, r + 1, 16);
+	}
+	t_pic.transparent = true;
+	RE_Draw_StretchPic(4, y, 16, 16, "pics/t");
+	vid_buffer = t_buffer;
+}
+
+TEST(sw_draw_stretchpic_transparent_unscaled_wholly_above_draws_nothing)
+{
+	t_transparent_at(-16);
+	T_CHECK(t_guards_intact());
+	T_CHECK(t_frame_untouched());
+
+	t_transparent_at(INT_MIN);
+	T_CHECK(t_guards_intact());
+	T_CHECK(t_frame_untouched());
+}
+
+TEST(sw_draw_stretchpic_transparent_unscaled_partly_above_is_clipped)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+	int row, col;
+
+	t_transparent_at(-4);
+	T_CHECK(t_guards_intact());
+
+	/* rows 0..11 hold source rows 4..15, columns 4..19 only */
+	for (row = 0; row < T_BUF_H; row++)
+	{
+		for (col = 0; col < T_BUF_W; col++)
+		{
+			pixel_t want = T_FILL;
+
+			if (row < 12 && col >= 4 && col < 20)
+			{
+				want = (pixel_t)(row + 4 + 1);
+			}
+			T_EQ_INT(frame[row * T_BUF_W + col], want);
+		}
+	}
+
+	/* in range: all 16 rows, the first source row at row 2 */
+	t_transparent_at(2);
+	T_CHECK(t_guards_intact());
+	T_EQ_INT(frame[1 * T_BUF_W + 4], T_FILL);
+	T_EQ_INT(frame[2 * T_BUF_W + 4], 1);
+	T_EQ_INT(frame[17 * T_BUF_W + 19], 16);
+	T_EQ_INT(frame[18 * T_BUF_W + 4], T_FILL);
+}
