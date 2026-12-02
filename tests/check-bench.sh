@@ -16,7 +16,8 @@
 #     its pid is stored; a stopped command (a STOP to its group, a TSTP
 #     to its leader alone, and stty on a pty from script when there is
 #     one) said, its group stopped and the lock freed with 74, with no
-#     signal to the lock shell (FIX239: the supervisor's --on-stop end);
+#     signal to the lock shell (FIX239: the supervisor's --on-stop end),
+#     and a command that stops itself sent TERM, which its trap sees;
 #     work a command leaves running on a normal exit stopped before the
 #     lock is free, with the same grace floor when it catches TERM; no line
 #     but the lock shell's own on its output (the lines found shown; the
@@ -88,7 +89,7 @@
 #     the gate without a pre-warm, and the readers (snap.source,
 #     freq.source) in the run file, drift and compare.
 # The tests that do not test the host facts use a fast stand-in for
-# system_profiler (fast_profiler). Then seventy-seven mutants, each applied to
+# system_profiler (fast_profiler). Then seventy-eight mutants, each applied to
 # a copy of scripts/bench/ (or scripts/lib/) and each required to fail the
 # test it targets: the lock made neither exclusively nor linked, the holder
 # renamed over another's, the records' rules (a record not honoured, its
@@ -112,8 +113,8 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift, the
-# supervisor's stop check made a no-op and lock run without --on-stop end
-# (FIX239); and
+# supervisor's stop check made a no-op, lock run without --on-stop end,
+# and a stop sent the stop signal again in place of TERM (FIX239); and
 # one to this test's own fixture, gc.sh with
 # its standard error left open.
 #
@@ -1291,6 +1292,24 @@ t_lock_stop() {
 	while [ "$(date +%s)" -le $((_tl + 3)) ]; do sleep 0.2; done
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
+	[ "$fails" -eq 0 ]
+}
+
+# A stopped command is sent TERM (then CONT, then KILL after the grace),
+# not its stop signal again (FIX239, review N2): it stops itself with no
+# terminal, and its TERM trap, run at the CONT, writes got-term before the
+# KILL could come (the lock's grace floor, 5 s).
+t_lock_stop_term() {
+	fresh stopterm
+	start env BENCH_STOP_GRACE=0 sh "$R/bench.sh" lock run stopterm -- sh -c 'trap "echo got-term > \"\$2\"; exit 0" TERM; echo $$ > "$1"; kill -STOP $$; while :; do sleep 0.1; done' x "${E:?}/pid" "${E:?}/got-term" > "${E:?}/out" 2>&1
+	_h=$BG
+	wait_file 5 "${E:?}/pid" || bad "stopterm: the stopped command never started"
+	_st=0
+	if ended 10 "$_h" "stopterm: lock run still waits on a stopped command"; then collect "$_h" || _st=$?; fi
+	[ "$_st" -eq 74 ] || bad "stopterm: wanted exit 74 from a stopped command, got $_st"
+	grep -qx got-term "${E:?}/got-term" 2> /dev/null || bad "stopterm: the stopped command was never sent TERM"
+	[ "$(B lock status)" = lock=free ] || bad "stopterm: a stopped command's lock was not released"
+	outlived "$(cat "${E:?}/pid" 2> /dev/null)" "stopterm: the stopped command outlived the lock"
 	[ "$fails" -eq 0 ]
 }
 
@@ -3571,7 +3590,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_lock_stop_term t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3765,6 +3784,9 @@ mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 429496
 # stopped command holds the lock, and t_lock_stop's bound (10 s) fails it.
 mutant sv-ignores-stop ../lib/supervise.c '	if (!sv_onstop || sv_phase != PH_RUN || sv_exited || sv_why != 0)' '	if (1)' t_lock_stop || mfail=1
 mutant lock-no-onstop core/lock.sh '	BENCH_BOUNDED_ONSTOP=end' '	:' t_lock_stop || mfail=1
+# Review N2: a stop's signal the stop signal again, never TERM (STOP,
+# CONT, KILL after the grace): t_lock_stop_term's trap never runs.
+mutant stop-no-term ../lib/supervise.c '(sv_why == 0 || sv_why == SV_DEADLINE || sv_stopsig != 0) ? SIGTERM' '(sv_why == 0 || sv_why == SV_DEADLINE) ? SIGTERM' t_lock_stop_term || mfail=1
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
