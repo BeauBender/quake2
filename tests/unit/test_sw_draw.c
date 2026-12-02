@@ -23,6 +23,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "test.h"
 #include "../../src/client/refresh/soft/sw_draw.c"
 
@@ -340,4 +342,115 @@ TEST(sw_draw_picscaledcol_clips_a_negative_y)
 	T_EQ_INT(frame[2 * T_BUF_W + 4], 9);
 	T_EQ_INT(frame[17 * T_BUF_W + 19], 9);
 	T_EQ_INT(frame[18 * T_BUF_W + 4], T_FILL);
+}
+
+/*
+ * The right and bottom bounds of RE_Draw_StretchPicImplementation() and
+ * RE_Draw_PicScaledCol() (FIX284): a width or height near INT_MAX must be
+ * refused, not wrapped by "x + w" into a value that passes. Nothing is
+ * drawn and no guard byte is touched.
+ */
+static void
+t_guarded_setup(void)
+{
+	t_setup(16, 16);
+	memset(t_guarded, T_GUARDB, sizeof(t_guarded));
+	memset(t_guarded + T_GUARD, T_FILL, T_BUF_W * T_BUF_H);
+	memset(t_16to8, 9, sizeof(t_16to8));
+	memset(d_8to24table, 255, sizeof(d_8to24table));
+	vid_buffer = t_guarded + T_GUARD;
+}
+
+static void
+t_huge(int x, int y, int w, int h)
+{
+	t_guarded_setup();
+	RE_Draw_StretchPic(x, y, w, h, "pics/t");
+	vid_buffer = t_buffer;
+}
+
+static qboolean
+t_frame_untouched(void)
+{
+	const pixel_t *frame = t_guarded + T_GUARD;
+	size_t i;
+
+	for (i = 0; i < T_BUF_W * T_BUF_H; i++)
+	{
+		if (frame[i] != T_FILL)
+		{
+			return false;
+		}
+	}
+
+	return t_guards_intact();
+}
+
+TEST(sw_draw_stretchpic_refuses_a_width_or_height_that_wraps)
+{
+	/* x + w and y + h wrap negative with the old compare */
+	t_huge(4, 4, INT_MAX - 2, 8);
+	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_damaged, 0);
+
+	t_huge(4, 4, 8, INT_MAX - 2);
+	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_damaged, 0);
+
+	/* the extreme y: nothing to wrap, still refused */
+	t_huge(4, INT_MIN, 8, 8);
+	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_damaged, 0);
+
+	/* the edges: exactly fitting is drawn, one more is not */
+	t_huge(0, 0, T_BUF_W, T_BUF_H);
+	T_CHECK(t_damaged > 0);
+	t_huge(0, 0, T_BUF_W + 1, T_BUF_H);
+	T_EQ_INT(t_damaged, 0);
+	t_huge(0, 0, T_BUF_W, T_BUF_H + 1);
+	T_EQ_INT(t_damaged, 0);
+	t_huge(1, 0, T_BUF_W, T_BUF_H);
+	T_EQ_INT(t_damaged, 0);
+}
+
+TEST(sw_draw_picscaledcol_refuses_a_width_or_height_that_wraps)
+{
+	static const float tint[3] = {1.0f, 0.5f, 0.5f};
+
+	/* the largest float below 2^31 on a 1x1 asset: w = h = 2147483520,
+	   and 4 + w wraps */
+	t_guarded_setup();
+	t_pic.width = t_pic.asset_width = 1;
+	t_pic.height = t_pic.asset_height = 1;
+	RE_Draw_PicScaledCol(4, 4, "pics/t", 2147483520.0f, tint);
+	vid_buffer = t_buffer;
+
+	T_CHECK(t_frame_untouched());
+	T_EQ_INT(t_damaged, 0);
+}
+
+/*
+ * RE_Draw_PicScaledCol() after Get_BestImageSize() (FIX284): a loaded
+ * image with no pixels, tinted, draws nothing, as the untinted path
+ * refuses it. The asset is 16x16, so the bounds pass.
+ */
+TEST(sw_draw_picscaledcol_refuses_a_picture_with_no_pixels)
+{
+	static const int sizes[][2] = {
+		{16, 0},	/* no height */
+		{0, 16},	/* no width */
+	};
+	static const float tint[3] = {1.0f, 0.5f, 0.5f};
+	size_t i;
+
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+	{
+		t_guarded_setup();
+		t_pic.width = sizes[i][0];
+		t_pic.height = sizes[i][1];
+		RE_Draw_PicScaledCol(4, 4, "pics/t", 1.0f, tint);
+		vid_buffer = t_buffer;
+
+		T_CHECK(t_frame_untouched());
+	}
 }
