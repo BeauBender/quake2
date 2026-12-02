@@ -353,6 +353,14 @@ SV_Begin_f(void)
 {
 	Com_DPrintf("Begin() from %s\n", sv_client->name);
 
+	/* a client begins once per level, from connected: a map change
+	   puts a spawned client back to connected (SV_SpawnServer) */
+	if (sv_client->state != cs_connected)
+	{
+		Com_Printf("Begin not valid -- already spawned\n");
+		return;
+	}
+
 	/* handle the case of a level changing while a client was connecting */
 	if ((int)strtol(Cmd_Argv(1), (char **)NULL, 10) != svs.spawncount)
 	{
