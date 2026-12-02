@@ -29,7 +29,37 @@ software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the
-test runner. The test objects also define `YQ2_UNIT_TESTS`, which builds
+test runner. The client objects the test binary links are exactly these
+(`tests/check-unit-docs.sh` compares the list with `TEST_OBJS` in the
+`Makefile`, both ways):
+
+- `src/client/cl_cinsize.c`
+- `src/client/cl_conback.c`
+- `src/client/cl_download.c`
+- `src/client/cl_entities.c`
+- `src/client/cl_input.c`
+- `src/client/cl_md5import.c`
+- `src/client/cl_network.c`
+- `src/client/cl_parse.c`
+- `src/client/cl_prediction.c`
+- `src/client/cl_screen.c`
+- `src/client/cl_upscale.c`
+- `src/client/input/ingate.c`
+- `src/client/input/touch.c`
+- `src/client/keybind.c`
+- `src/client/menu/optimize.c`
+- `src/client/menu/optsearch.c`
+- `src/client/menu/rtpreset.c`
+- `src/client/menu/vidrules.c`
+- `src/client/sound/sound.c`
+- `src/client/sound/wave.c`
+- `src/client/vid/glimp_hidpi.c`
+- `src/client/refresh/files/imgscale.c`
+- `src/client/refresh/files/md5.c`
+- `src/client/refresh/files/surf.c`
+- `src/client/refresh/soft/sw_view.c`
+
+The test objects also define `YQ2_UNIT_TESTS`, which builds
 the hooks only a test calls (`Sys_ForgetHomeDir`, which clears the cached
 home directory); no shipped binary holds them. `tests/unit/test_bspgraph.c` includes the renderers' shared
 BSP loader `src/client/refresh/files/models.c` whole, and the `Makefile`

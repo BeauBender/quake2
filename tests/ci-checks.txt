@@ -19,6 +19,7 @@ check-compat-names.sh
 check-cvar-docs-selftest.sh
 check-cvar-docs.sh
 check-doc-links.sh
+check-unit-docs.sh
 check-evidence.sh
 check-gate-parallel.sh
 check-image-decoder-selftest.sh

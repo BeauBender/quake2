@@ -16,7 +16,8 @@ ships with releases; `docs/` (this directory) is for working on the code.
   ends with `make test`, the unit-test suite.
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
-  macOS test build, CodeQL and Cppcheck. Both CodeQL analyses (C and
+  macOS test build (`.github/workflows/macos.yml`), CodeQL
+  (`.github/workflows/codeql.yml`) and Cppcheck. Both CodeQL analyses (C and
   Actions) run on every push to `main`; a pull request skips them only when
   it is documentation only, every changed file being Markdown under `doc/` or
   `docs/` or at the top level, and anything else runs them
@@ -35,6 +36,22 @@ ships with releases; `docs/` (this directory) is for working on the code.
   `tests/check-card-close-labels.sh` checks its shape with an allow-list
   lint and runs its whole run block against a stub `gh`, offline
   ([FIX108](runbook/FIX108.md)).
+- Card acceptance: `.github/workflows/card-acceptance.yml` runs when an issue
+  is closed (`contents: read`, `issues: write`) and reopens a card closed as
+  completed as `state:review` when a criterion in its body has no verdict;
+  `.github/workflows/card-acceptance-pr.yml` makes a pull request that closes
+  such a card red until every criterion has one (`contents`, `issues` and
+  `pull-requests` read-only). Both are described in
+  `docs/decisions/0015-acceptance-verdicts.md`.
+- Branch pruning: `.github/workflows/prune-branches.yml` (`contents: write`,
+  `pull-requests: read`, `issues: read`, on the job only) prints a plan of
+  the remote work branches whose work is already on `main` every Monday
+  (`schedule`) and deletes nothing; it deletes the branches in the plan only
+  in a run started by hand (`workflow_dispatch`) by the repository owner with
+  `apply` set. The rules are in `scripts/prune-branches.sh`
+  (`tests/check-prune-branches.sh`).
+- Every workflow under `.github/workflows/` is named in this file
+  (`tests/check-unit-docs.sh`).
 
 ## Source (`src/`)
 

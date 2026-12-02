@@ -201,6 +201,7 @@ fast check-compat-names.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
+fast check-unit-docs.sh
 fast check-evidence.sh
 fast check-image-decoder-selftest.sh
 fast check-image-decoder.sh
