@@ -490,3 +490,32 @@ TEST(download_skins_model_freed)
 	T_EQ_INT(dls_blocks(), blocks);
 	dls_done();
 }
+
+/*
+ * A file whose names lie outside of it is freed, and the zone holds no block of it
+ * once the precache has run on. Guards the mutant that drops the free there (the pointer cleared,
+ * the file not freed): the zone then holds one block more per file.
+ */
+TEST(download_skins_outside_freed)
+{
+	int blocks, i;
+
+	dls_level("dlsoutfree");
+	dls_model(3, DLS_HEADER);
+	dls_name(0, "models/fix265/a.pcx");
+	dls_name(1, "models/fix265/b.pcx");
+	dls_write("m", DLS_HEADER + 2 * MAX_SKINNAME);
+	blocks = dls_blocks();
+
+	for (i = 0; i < 3; i++)
+	{
+		dls_precache();
+		T_CONSOLE_HAS(DLS_OUTSIDE);
+		T_EQ_STR(dls_request(), "download models/fix265/next.pcx");
+		dls_chunk(-1, 0);
+		dls_play();
+		T_EQ_INT(dls_blocks(), blocks);
+	}
+
+	dls_done();
+}
