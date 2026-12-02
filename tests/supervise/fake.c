@@ -28,6 +28,8 @@
  *   setsid        moves into a session of its own; answers "sid=S"
  *   ignore-term   TERM is reported and then ignored; answers "ok"
  *   ping          answers "alive"
+ *   stop          stops itself with SIGSTOP; answers "continued" if it
+ *                 runs on (FIX239)
  *   wait          reaps one child; answers "waited pid=C"
  *
  * INT, TERM and HUP each write "sig=NAME" on the channel ("sig=TERM
@@ -343,6 +345,11 @@ main(int argc, char **argv)
 		else if (strcmp(line, "ping") == 0)
 		{
 			put("alive\n", 6);
+		}
+		else if (strcmp(line, "stop") == 0)
+		{
+			kill(getpid(), SIGSTOP);
+			put("continued\n", 10);
 		}
 		else if (strcmp(line, "wait") == 0)
 		{

@@ -27,7 +27,7 @@
 #             signal sent in that window finds the fake as a loaded host
 #             could leave it: the hello must mean the fake is ready.
 #   sanitizer the same cases built with -fsanitize=address,undefined.
-#   mutants   seventeen one-line changes to a copy of supervise.c, each built
+#   mutants   twenty one-line changes to a copy of supervise.c, each built
 #             as the test build (no-forget and no-relist with the table of
 #             8): each must fail its own case, for its own reason (the
 #             runner's FAIL line names both). Then one line of a copy of
@@ -338,6 +338,14 @@ mutant wexit-live eperm-live "a refused signal to a group that runs was not said
 	's/^	return kp->kp_proc.p_stat == SZOMB || (kp->kp_proc.p_flag \& P_WEXIT) != 0;$/	return 1;/' -Wno-unused-parameter
 mutant recheck-once eperm-exiting "a refused signal to a group whose members had exited within the bound was said" \
 	's/^	long long end = sv_now() + SV_RECHECK_MS;$/	long long end = sv_now();/'
+# FIX239: --on-stop. Any value taken (no usage refusal), end the default,
+# and a stopped leader's status not 128+SIGSTOP.
+mutant onstop-any onstop-usage "status 0, want 125" \
+	's/^			if (strcmp(argv\[i + 1\], "end") != 0 \&\& strcmp(argv\[i + 1\], "wait") != 0)$/			if (0)/'
+mutant onstop-default-end onstop-wait "a stopped leader started a stop without --on-stop end" \
+	's/^static int sv_onstop; /static int sv_onstop = 1; /'
+mutant onstop-status onstop-end "status 143, want 145" \
+	's/^	sv_why = 128 + sv_stopsig;$/	sv_why = 128 + SIGTERM;/'
 # The fake's mutant (FIX225): the handlers and the channel set after the
 # hello, not before. It moves one line of a copy of fake.c, built as the
 # held fake, and int-ignored must refuse it with the line the merge gate
