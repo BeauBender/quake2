@@ -27,7 +27,7 @@
 # until the script releases it after its screenshot (FIX207: smoke.cfg
 # polls Documents/baseq2/smoke_hold.cfg, which the script writes after the
 # shot; a release that never comes ends the hold at a bound of 200 polls of
-# 30 frames with a line the run fails on, and a smoke_hold.cfg there before
+# 40 frames with a line the run fails on, and a smoke_hold.cfg there before
 # the script's release fails the run), on iOS
 # the two turns of the window with 240 frames after each, then "quit"): once the engine's log shows the frame written it takes the
 # simulator's screenshot of the app (DIR/app.png) and waits for the app
@@ -1425,13 +1425,13 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 		echo "ios-sim: selftest: FAIL hold-released-after-shot: engine.log does not show the release before the first turn's request"
 		nfail=$((nfail + 1))
 	fi
-	st_case hold-never-released neverreleased fail "the app's hold of the frame reached its bound (200 polls of 30 frames) before the script released it" 30
+	st_case hold-never-released neverreleased fail "the app's hold of the frame reached its bound (200 polls of 40 frames) before the script released it" 30
 	st_has hold-never-released nogrep run.log "was taken after"
 	st_case hold-release-not-logged noreleaseline fail "engine.log does not show the hold released by the script (\"smoke: the script released the hold\")" 30
 	st_case hold-released-before-shot prereleased fail "app.png was taken after the hold could end (Documents/baseq2/smoke_hold.cfg was there before the script's release): the present is not judged" 30
 	# the generated smoke.cfg run through a model of the engine's command buffer (Cbuf_Execute, Cmd_Alias_f,
 	# Cmd_Exec_f, echo, wait): released at the 5th poll it echoes the release, then the turns and quit;
-	# never released it ends after exactly 200 polls (6000 frames) with the bound's line, then the same;
+	# never released it ends after exactly 200 polls (8000 frames) with the bound's line, then the same;
 	# the buffer never overflows and no alias loop is cut
 	ncase=$((ncase + 1))
 	if python3 -I - "$sroot/hold-released-after-shot/out/build/Quake2.app/baseq2" > "$sroot/cfgmodel.log" 2>&1 <<'EOF'
@@ -1517,7 +1517,7 @@ if out != want or polls != 6:
     sys.exit("released at poll 5: %r after %d polls" % (out, polls))
 out, polls, frames = run(None)
 want = ["screenshot tga", "smoke: the hold reached its bound "] + tail
-if out != want or polls != 200 or frames < 6000:
+if out != want or polls != 200 or frames < 8000:
     sys.exit("never released: %r after %d polls, %d frames" % (out, polls, frames))
 print("released at poll 5: %d polls; never released: %d polls, %d frames" % (6, polls, frames))
 EOF
@@ -1595,8 +1595,10 @@ digits IOS_SIM_LIST_SECONDS "$list_s"
 digits IOS_SIM_CREATE_SECONDS "$create_s"
 digits IOS_SIM_RUN_SECONDS "$run_s"
 # FIX207: smoke.cfg's hold of the frame (below): polls of hold_waits frames, at most hold_polls of them
-# (at least 16 ms a frame: 200 polls of 30 frames are at least 100 s), and the lines it ends with
-hold_waits=30
+# (at least 16 ms a frame: 200 polls of 40 frames are at least 8000 frames). The app runs at 70-72 fps
+# and at most 75: 8000 frames are at least 107 s (111 s at 72 fps), well under the 180 s run deadline
+# less the ~8 s the turns and the quit need after the hold. The lines it ends with follow
+hold_waits=40
 hold_polls=200
 hold_release_line="smoke: the script released the hold"
 hold_bound_line="smoke: the hold reached its bound"
@@ -2145,6 +2147,10 @@ fi
 # r_mode 4 and vid_fullscreen 1 are what the real data's default.cfg sets: the screen is its own size whatever they say (TASK147)
 args=(+set vid_renderer metal +set logfile 2 +set metal_stats 1 +set r_mode 4 +set vid_fullscreen 1 +exec smoke.cfg)
 spawn_launch "$out/console.log" env SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl launch --console-pty "$udid" "$bid" "${args[@]}"
+# FIX207: step timestamps, wall-clock seconds since the launch, so a slow run shows which step ate the time
+t_launch=$(date +%s)
+stamp() { echo "ios-sim: smoke: t+$(($(date +%s) - t_launch)) s: $*"; }
+stamp "app launched"
 # TASK147: the app stays at the console for smoke.cfg's frames, then quits by itself (the launch
 # client prints the app's pid only when it ends, so the app is watched through the launch client).
 # Once the engine's log shows the frame written, the simulator's own screenshot of it; then the app
@@ -2164,6 +2170,7 @@ while [ "$SECONDS" -lt "$deadline" ] && bench_pid_alive "$lpid"; do
 	fi
 	sleep 1
 done
+[ -z "$appdata" ] || stamp "data container found"
 if [ -z "$appdata" ] && bench_pid_alive "$lpid"; then
 	bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 	die "the app's data container was not found within $smoke_s s (simctl get_app_container): its log cannot be read; terminated the app"
@@ -2198,6 +2205,7 @@ late=
 while [ -n "$appdata" ] && [ "$SECONDS" -lt "$deadline" ]; do
 	if engine_log_has 'Wrote q2_0000.tga'; then
 		framed=1
+		stamp "Wrote q2_0000.tga noticed"
 		break
 	fi
 	bench_pid_alive "$lpid" || break
@@ -2205,18 +2213,21 @@ while [ -n "$appdata" ] && [ "$SECONDS" -lt "$deadline" ]; do
 done
 if [ -n "$framed" ]; then
 	sleep "${IOS_SIM_SETTLE_SECONDS:-3}"   # the console is drawn and presented
+	stamp "settle done"
 	# FIX207: a shot of an app that has ended, or one taken once the hold has ended (the app has turned
 	# or quit), is not of the frame: the run fails on that and the present is not judged
 	if ! bench_pid_alive "$lpid"; then
 		late="app.png was not taken: the app had ended before the shot"
 	else
+		stamp "screenshot started"
 		bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} --mask=alpha "$out/app.png" || die "simctl io screenshot of the app failed"
+		stamp "screenshot returned"
 		hold_ended && late="app.png was taken after the frame's hold ended (the app had turned or quit)"
 		# FIX207: no release may precede the shot: the script writes the only one below, after it
 		[ -z "$late" ] && [ -e "$appdata/Documents/baseq2/smoke_hold.cfg" ] \
 			&& late="app.png was taken after the hold could end (Documents/baseq2/smoke_hold.cfg was there before the script's release)"
 		# the frame is shot: the hold may end (smoke.cfg's next poll reads this), and the live turn follows
-		bench_pid_alive "$lpid" && release_hold
+		if bench_pid_alive "$lpid"; then release_hold; stamp "release written"; fi
 	fi
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
 	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
