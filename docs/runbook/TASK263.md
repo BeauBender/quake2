@@ -33,3 +33,24 @@ used by both files. The strings and flags are the ones as before
 (`"rt resolution hdr upscale denoise presentation"` and `CVAR_ARCHIVE`, `"60"`
 and `CVAR_ARCHIVE`, `"0"` and `CVAR_NOSET`), so nothing changes in behaviour;
 `doc/040_cvarlist.md` already states these defaults and needs no edit.
+
+## Review round 1
+
+Finding I1: the include walk of the metallib check (`metal_reach` in
+[`tests/check-build-deps.sh`](../../tests/check-build-deps.sh)) matched
+`^[ \t]*#include "..."`. On macOS BSD sed `\t` inside a bracket is not a tab,
+so a tab-indented `#include` and the `# include` spelling were skipped, and a
+header reached only that way could miss the metallib prerequisites with the
+check green. Reproduced: `printf '\t#include "tab.h"\n# include "sp.h"\n#include "ok.h"\n'`
+through the old sed printed only `ok.h`.
+
+Change (`tests/check-build-deps.sh`, the `sed` in `metal_reach`): POSIX classes,
+`^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)"`. `metal_missing`
+takes an optional second argument, the shader directory (default the real one).
+
+Proof: two new mutants at the end of the check build a scratch directory with
+a `.metal` that includes `tab.h` through a tab-indented `#include` and another
+that includes `sp.h` through `# include`, and a scratch rule naming neither
+header; each must be reported missing. With the old sed both print
+`FAIL mutant: ... passed the check`; with the new one both are `ok`. The real
+tree still passes.

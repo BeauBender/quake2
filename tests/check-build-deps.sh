@@ -90,7 +90,7 @@ metal_reach() {
 		for f in $todo; do
 			case " $seen " in *" $f "*) continue ;; esac
 			seen="$seen $f"
-			for inc in $(sed -n 's/^[ \t]*#include "\([^"]*\)".*/\1/p' "$f"); do
+			for inc in $(sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "$f"); do
 				next="$next $(dirname "$f")/$inc"
 			done
 		done
@@ -100,7 +100,7 @@ metal_reach() {
 }
 metal_missing() {
 	rule=$(metal_rule "$1" | tr -d '\\' | tr -s ' \t' '\n\n')
-	for f in $(metal_reach src/client/refresh/metal); do
+	for f in $(metal_reach "${2:-src/client/refresh/metal}"); do
 		echo "$rule" | grep -qx "$f" || printf '%s ' "$f"
 	done
 }
@@ -156,6 +156,25 @@ elif [ -z "$(metal_missing "$T/Makefile.hdr")" ]; then
 else
 	ok "mutant: a metallib rule without a header is caught"
 fi
+
+# Mutants for the include walk itself: a header reached only through a
+# tab-indented #include, or through the "# include" spelling, and absent from
+# the rule, must be reported (BSD sed does not read \t inside a bracket).
+mkdir "$T/m"
+printf 'x\n' > "$T/m/tab.h"
+printf 'x\n' > "$T/m/sp.h"
+printf '\t#include "tab.h"\n' > "$T/m/a.metal"
+printf '# include "sp.h"\n' > "$T/m/b.metal"
+printf '$(BINDIR)/ref_metal.metallib : src/x \\\n\t%s \\\n\t%s\n' "$T/m/a.metal" "$T/m/b.metal" > "$T/Makefile.walk"
+walk=$(metal_missing "$T/Makefile.walk" "$T/m")
+case " $walk " in
+*" $T/m/tab.h "*) ok "mutant: a header behind a tab-indented #include is caught" ;;
+*) bad "mutant: a header behind a tab-indented #include passed the check" ;;
+esac
+case " $walk " in
+*" $T/m/sp.h "*) ok "mutant: a header behind '# include' is caught" ;;
+*) bad "mutant: a header behind '# include' passed the check" ;;
+esac
 
 [ "$fail" -eq 0 ] && echo "check-build-deps: ok"
 exit "$fail"
