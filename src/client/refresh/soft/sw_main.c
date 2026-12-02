@@ -2612,6 +2612,8 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 static void
 SWimp_CreateRender(int width, int height)
 {
+	int turb_size;
+
 	swap_current = 0;
 	swap_buffers = malloc(height * width * sizeof(pixel_t) * 2);
 	if (!swap_buffers)
@@ -2626,9 +2628,13 @@ SWimp_CreateRender(int width, int height)
 	// Need to rewrite whole frame
 	VID_WholeDamageBuffer();
 
-	sintable = malloc((width+CYCLE) * sizeof(int));
-	intsintable = malloc((width+CYCLE) * sizeof(int));
-	blanktable = malloc((width+CYCLE) * sizeof(int));
+	/* D_WarpScreen() reads intsintable by the column and by the row
+	   (turb[u], turb[v]), so the turbulence tables cover the longer
+	   side of the buffer. */
+	turb_size = Q_max(width, height);
+	sintable = malloc((turb_size+CYCLE) * sizeof(int));
+	intsintable = malloc((turb_size+CYCLE) * sizeof(int));
+	blanktable = malloc((turb_size+CYCLE) * sizeof(int));
 
 	/* One entry per scan line: the edge code indexes both tables by
 	   the row, from r_refdef.vrect.y to r_refdef.vrectbottom - 1, and
@@ -2636,7 +2642,9 @@ SWimp_CreateRender(int width, int height)
 	newedges = malloc(height * sizeof(edge_t *));
 	removeedges = malloc(height * sizeof(edge_t *));
 
-	warp_rowptr = malloc((width+AMP2*2) * sizeof(byte*));
+	/* D_WarpScreen() indexes warp_rowptr by the row and warp_column
+	   by the column, each with AMP2*2 of slack. */
+	warp_rowptr = malloc((height+AMP2*2) * sizeof(byte*));
 	warp_column = malloc((width+AMP2*2) * sizeof(int));
 
 	// count of "out of items"
@@ -2675,7 +2683,7 @@ SWimp_CreateRender(int width, int height)
 		shift_size = 20;
 	}
 
-	R_InitTurb (width);
+	R_InitTurb (turb_size);
 
 	vid_polygon_spans = malloc(sizeof(espan_t) * (height + 1));
 
