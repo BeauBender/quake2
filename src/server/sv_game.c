@@ -455,8 +455,13 @@ GI_FreeTags(int tag)
  * "gamemap" an ExitLevel builds from level.changemap) could otherwise
  * close the quote and start a second command. A ';' inside quotes is
  * an argument and stays allowed. '\r' is not a split point for
- * Cbuf_Execute, so it is not refused. The stock game sends
- * "gamemap \"<name>\"\n" and "menu_loadgame\n", both fine.
+ * Cbuf_Execute, so it is not refused. Text with an odd count of '"'
+ * is refused too (FIX274): Cbuf_Execute's quote count runs on into the
+ * text queued after it when it has no line end, as ExitLevel's text has
+ * when a long level name is cut at its 256 bytes, and a ';' inside the
+ * next text's quotes would then split that text. The stock game and the
+ * addons send "gamemap \"<name>\"\n", "menu_loadgame\n" and
+ * "kick <n>\n", all fine.
  */
 void
 SV_GameAddCommandString(const char *text)
@@ -476,6 +481,12 @@ SV_GameAddCommandString(const char *text)
 			Com_Printf("%s: refused command text that holds more than one command.\n", __func__);
 			return;
 		}
+	}
+
+	if (quotes & 1)
+	{
+		Com_Printf("%s: refused command text with an unmatched quote.\n", __func__);
+		return;
 	}
 
 	Cbuf_AddText(text);

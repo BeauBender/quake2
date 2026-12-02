@@ -612,3 +612,33 @@ TEST(sv_game_command_text_never_adds_a_command)
 	Cmd_RemoveCommand("t_probe");
 	Cmd_RemoveCommand("t_gamemap");
 }
+
+/*
+ * FIX274: game text with an odd count of quotes is refused, with or
+ * without a line end, so its quote count cannot run on into the next
+ * text queued; text with matched quotes still runs. Red on the base
+ * (both unmatched texts were queued). Mutant: the odd-quote clause
+ * dropped from SV_GameAddCommandString.
+ */
+TEST(sv_game_command_text_unmatched_quote_refused)
+{
+	Cmd_AddCommand("t_gamemap", fix160_gamemap);
+
+	fix160_run("t_gamemap \"base2\n");
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text with an unmatched quote");
+
+	fix160_run("t_gamemap \"base2");
+	T_CHECK(strstr(t_console(), "mapname") == NULL);
+	T_CONSOLE_HAS("refused command text with an unmatched quote");
+
+	fix160_run("t_gamemap \"base2$spawn\"\"\"\n");
+	T_CONSOLE_HAS("mapname base2$spawn");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+
+	fix160_run("t_gamemap \"victory.pcx+base1\"\n");
+	T_CONSOLE_HAS("mapname victory.pcx+base1");
+	T_CHECK(strstr(t_console(), "refused") == NULL);
+
+	Cmd_RemoveCommand("t_gamemap");
+}
