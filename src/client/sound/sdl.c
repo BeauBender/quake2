@@ -559,30 +559,41 @@ SDL_PaintChannels(int endtime)
  * Calculates when a sound
  * must be started.
  */
+/*
+ * A sample position from a double, modulo 2^32. The server time in
+ * samples (SDL_DriftBeginofs) outgrows the int range at a server time of
+ * about 48.7e6 ms at 44.1 kHz, and a conversion out of range is
+ * undefined (C11 6.3.1.4). The position and the drift offset are
+ * counted modulo 2^32, so their sum is the sample position near
+ * paintedtime whatever the server time is.
+ */
+static int
+SDL_WrapSamples(double v)
+{
+	return (int)(unsigned)(uint32_t)(int64_t)v;
+}
+
 int
 SDL_DriftBeginofs(float timeofs)
 {
-	/* In double: the float product leaves the int range at a server
-	   time of about 48.7e6 ms (44.1 kHz), and a float to int
-	   conversion out of range is undefined. The server time is taken
-	   as unsigned, so it runs on past 2^31 ms; even at 2^32 ms the
-	   position is about 2e8 samples at 48 kHz, inside the int range. */
+	/* The server time is taken as unsigned, so it runs on past 2^31 ms:
+	   at 2^32 ms and 192 kHz the product is 8.2e11, inside an int64. */
 	double now = (double)(unsigned)cl.frame.servertime * 0.001 * sound.speed;
-	int start = (int)(now + beginofs);
+	int start = SDL_WrapSamples(now + beginofs);
 
 	if (start < paintedtime)
 	{
 		start = paintedtime;
-		beginofs = (int)(start - now);
+		beginofs = SDL_WrapSamples(start - now);
 	}
 	else if (start > paintedtime + 0.3f * sound.speed)
 	{
 		start = (int)(paintedtime + 0.1f * sound.speed);
-		beginofs = (int)(start - now);
+		beginofs = SDL_WrapSamples(start - now);
 	}
 	else
 	{
-		beginofs -= 10;
+		beginofs = (int)((unsigned)beginofs - 10u);
 	}
 
 	return timeofs ? start + timeofs * sound.speed : paintedtime;
