@@ -271,6 +271,34 @@ TEST(sv_load_stops_when_copy_fails)
 }
 
 static void
+samecopy_child(void *arg)
+{
+	char *slot = arg, name[] = "current";
+
+	/* `load <slot>` ends in SV_CopySaveGame(<slot>, "current") */
+	T_CHECK(SV_CopySaveGame(slot, name));
+}
+
+/* `load current` and `load CURRENT` copy a slot onto itself: the files stay
+   for SV_ReadServerFile. SV_Loadgame_f itself is not run: it reads the
+   file, which needs a real save. Mutant: the same-slot check removed from
+   SV_CopySaveGame (the source is wiped as the destination and
+   server.ssv is gone). */
+TEST(sv_copysave_same_slot_keeps_the_save)
+{
+	char out[8192], a[] = "current", b[] = "CURRENT";
+
+	sd_write("save/current/server.ssv", "server\n");
+	sd_write("save/current/game.ssv", "game\n");
+	sd_run(samecopy_child, a, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/current/server.ssv"), (int)'f');
+	T_EQ_INT(sd_kind("save/current/game.ssv"), (int)'f');
+	sd_run(samecopy_child, b, out, sizeof(out));
+	T_EQ_INT(sd_kind("save/current/server.ssv"), (int)'f');
+	T_EQ_INT(sd_kind("save/current/game.ssv"), (int)'f');
+}
+
+static void
 record_child(void *arg)
 {
 	char cmd[] = "serverrecord t269rec";

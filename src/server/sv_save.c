@@ -129,6 +129,14 @@ SV_CopySaveGame(char *src, char *dst)
 
 	Com_DPrintf("SV_CopySaveGame(%s, %s)\n", src, dst);
 
+	/* the same slot (a volume that folds case names it two ways): the
+	   copy would wipe the source before it read it, and `load current`
+	   would find nothing to read (FIX271) */
+	if (Q_stricmp(src, dst) == 0)
+	{
+		return true;
+	}
+
 	/* copy the savegame over */
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s", FS_Gamedir(), dst);
