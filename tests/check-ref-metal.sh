@@ -2723,6 +2723,12 @@ else
 	set -- $(cat "${tmp:?}/rs-menu-stats" 2> /dev/null || :)
 	[ $# -eq 4 ] || { bad "the menu-reader check wrote no statistics (4 counts)"; set -- 0 0 0 0; }
 	menu_via0=$3 # the reads through a reader now: a control adds one (reader) or none (otherfile) to it
+	# an independent pin of that count: a plain grep for a reader around a literal r_* cvar read, not rs.py's parse
+	menu_grep=$(grep -rEo 'rm_[a-z]+_read\(Cvar_VariableValue\("r_[A-Za-z0-9_]*"\)\)' src/client/menu 2> /dev/null | wc -l | tr -d ' ')
+	case $menu_grep in
+		'' | *[!0-9]*) bad "the menu-reader pin could not count the reader calls in src/client/menu"; menu_grep=-1 ;;
+	esac
+	[ "$menu_grep" -eq "$menu_via0" ] || bad "the menu-reader check counts $menu_via0 reads through a reader but a grep of src/client/menu finds $menu_grep"
 	menu_stats="$1 menu files, $2 reads of an r_* cvar or of a name not a literal, $3 through a reader"
 	[ "$2" -ge 100 ] || bad "the menu-reader check found $2 raw reads, fewer than the 100 it should"
 	for mm in newcvar again getval getname findval derefget indexget cached deref member byname wrongreader stale dupkey reader otherfile; do

@@ -18,9 +18,9 @@
  * =======================================================================
  *
  * The one reader of r_rt_ao (FIX260), the value ref_metal (rm_rtao.c:
- * rm_rtao_on) and the client's video menu (src/client/menu/vidrules.c:
- * VidRules_AOOn, which greys the AO trace-size and rays lists) both turn
- * into on or off: 0 is off, any other finite value is on, and a value
+ * rm_rtao_on) and the client's video menu (src/client/menu/videomenu.c:
+ * VID_MenuInit calls rm_ao_read, which greys the AO trace-size and rays
+ * lists) both turn into on or off: 0 is off, any other finite value is on, and a value
  * that is not finite is off, +inf, -inf and NaN. rm_rt_wanted reads the
  * same way. Header-only: static inline code compiled into each module on
  * its own, so neither links a symbol of the other and no module API
