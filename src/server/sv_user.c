@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <limits.h>
+
 #include "header/server.h"
 
 #define MAX_STRINGCMDS 8
@@ -445,24 +447,29 @@ SV_BeginDownload_f(void)
 	extern cvar_t *allow_download_sounds;
 	extern cvar_t *allow_download_maps;
 	extern qboolean file_from_protected_pak;
-	int offset = 0;
+	long parsed = 0;
+	int offset;
 
 	name = Cmd_Argv(1);
 
 	if (Cmd_Argc() > 2)
 	{
-		offset = (int)strtol(Cmd_Argv(2), (char **)NULL, 10); /* downloaded offset */
+		parsed = strtol(Cmd_Argv(2), (char **)NULL, 10); /* downloaded offset */
 	}
 
-	/* A resume offset is a position inside the file, never negative.
-	   Refuse the request the same way as any other bad download. */
-	if (offset < 0)
+	/* A resume offset is a position inside the file, never negative,
+	   and tested before it is narrowed to an int, so that a value
+	   outside the int range cannot wrap into it. Refuse the request
+	   the same way as any other bad download. */
+	if ((parsed < 0) || (parsed > INT_MAX))
 	{
 		MSG_WriteByte(&sv_client->netchan.message, svc_download);
 		MSG_WriteShort(&sv_client->netchan.message, -1);
 		MSG_WriteByte(&sv_client->netchan.message, 0);
 		return;
 	}
+
+	offset = (int)parsed;
 
 	/* hacked by zoid to allow more conrol over download
 	   first off, no .. or global allow check */

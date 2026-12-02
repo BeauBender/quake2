@@ -243,3 +243,28 @@ TEST(sv_download_negative_offset_leaves_running_download)
 
 	teardown();
 }
+
+/* A resume offset outside the range of an int is refused, not narrowed
+   into it first (FIX28): 2^32 used to become 0 and 1 - 2^32 to become 1,
+   both then taken as offsets in the file. */
+TEST(sv_download_offset_outside_int_refused)
+{
+	setup();
+
+	run("download " DL_NAME " 4294967296");
+	expect_refusal();
+	run("download " DL_NAME " 4294967297");
+	expect_refusal();
+	run("download " DL_NAME " -4294967295");
+	expect_refusal();
+	run("download " DL_NAME " 2147483648");
+	expect_refusal();
+	run("download " DL_NAME " 99999999999999999999999");
+	expect_refusal();
+
+	/* The largest int is still clamped to the size. */
+	run("download " DL_NAME " 2147483647");
+	expect_chunk(DL_SIZE, 0);
+
+	teardown();
+}
