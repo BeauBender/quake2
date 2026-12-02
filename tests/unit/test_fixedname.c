@@ -121,6 +121,62 @@ TEST(gamedir_unmakeable_reported)
 }
 
 static void
+homefile_child(void *arg)
+{
+	char home[MAX_OSPATH], away[MAX_OSPATH + 8];
+	size_t len;
+
+	(void)arg;
+	/* HOME is the test's own tree; nothing here touches the real one.
+	   The child exits, so no global needs restoring in the parent. */
+	snprintf(home, sizeof(home), "%s", fx_path("f266home"));
+	t_write_file("f266home/.local/share/.keep", "", 0);
+	setenv("HOME", home, 1);
+	unsetenv("XDG_DATA_HOME");
+	Sys_ForgetHomeDir();
+
+	FS_ShutdownFilesystem();
+	is_portable = false;
+	FS_InitFilesystem();
+
+	snprintf(home, sizeof(home), "%s", Sys_GetHomeDir());
+	snprintf(away, sizeof(away), "%s/", t_tmpdir());
+	T_REQUIRE(strncmp(home, away, strlen(away)) == 0);
+
+	/* The home directory (a raw path with create) is replaced by a
+	   regular file of its name. */
+	len = strlen(home);
+
+	if (len > 1 && home[len - 1] == '/')
+	{
+		home[len - 1] = '\0';
+	}
+
+	snprintf(away, sizeof(away), "%s.away", home);
+	T_REQUIRE(rename(home, away) == 0);
+	t_write_file(home + strlen(t_tmpdir()) + 1, "x", 1);
+
+	Cvar_Set("game", "f266x");
+	printf("homefile: went on\n");
+}
+
+/* After start-up, FS_AddDirToSearchPath does not make the game
+   directory's parents either (FS_CreatePath ends the engine): with the
+   home directory gone and a file in its place, the game switch reports
+   and goes on. Kills the mutant that drops `&& !fs_started` there. */
+TEST(gamedir_home_is_file_reported)
+{
+	char out[4096];
+	int status;
+
+	status = t_expect_exit(homefile_child, NULL, out, sizeof(out));
+	T_EQ_INT(status, 0);
+	T_CHECK(strstr(out, "homefile: went on") != NULL);
+	T_CHECK(strstr(out, "Couldn't make the game directory ") != NULL);
+	T_CHECK(strstr(out, "Couldn't create dir") == NULL);
+}
+
+static void
 startup_child(void *arg)
 {
 	(void)arg;
