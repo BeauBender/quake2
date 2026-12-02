@@ -624,9 +624,17 @@ t272_probe_child(void *arg)
    the level came up as ss_game with that sv.name, and the next gamemap
    wrote the level file to <gamedir>/.sv2, outside save/current (when the
    gamedir is short enough for the whole path to fit MAX_OSPATH, as with
-   TMPDIR=/tmp). Now SV_Map refuses the name. Mutant: the ".." refusal in
-   SV_Map removed (the message is not printed; with a short gamedir the
-   file is written). */
+   TMPDIR=/tmp). Now SV_Map refuses the name. Measured: MAX_OSPATH is
+   4096 here, so a long TMPDIR does not stop the old write; with the
+   ".." refusal in SV_Map and the maps/<name>.bsp check in SV_SpawnServer
+   both removed, the message check and the sd_kind check are both red
+   under a TMPDIR of /tmp and under the default one. With only the
+   SV_Map refusal removed, SV_SpawnServer's maps/<name>.bsp check still
+   refuses this name (63 characters), no file is written, and only the
+   message check goes red. A gamedir of about 940 characters or more
+   would stop the old write on macOS (PATH_MAX 1024), where only the
+   message check would pin this test. Mutant: the ".." refusal in SV_Map
+   removed. */
 TEST(sv_demomap_truncated_dotdot_name_refused)
 {
 	char out[8192];
@@ -692,6 +700,35 @@ TEST(sv_demomap_truncated_bsp_name_refused)
 	t272_write_map(rel);
 	sd_run(t272_trunc_child, NULL, out, sizeof(out));
 	T_CHECK(strstr(out, "maps/<name>.bsp does not fit") != NULL);
+}
+
+extern char fs_gamedir[MAX_OSPATH];
+
+static void
+t272_longgamedir_child(void *arg)
+{
+	/* the refusal comes before any file is touched, so the directory
+	   need not exist: only its length matters */
+	memset(fs_gamedir, 'g', MAX_OSPATH - 1);
+	fs_gamedir[0] = '/';
+	fs_gamedir[MAX_OSPATH - 1] = '\0';
+	t272_server();
+	t272_exec("demomap t272_long.pcx");
+	T_CHECK(Com_ServerState() != ss_pic);
+}
+
+/* A level whose <gamedir>/save/current/<name>.sv2 does not fit
+   MAX_OSPATH is refused in SV_SpawnServer. A real gamedir that long is
+   not reachable here, so the child sets fs_gamedir to a MAX_OSPATH - 1
+   character string (a forked child, as every test here; the engine's
+   limit is not changed). Mutant: the level-file length check in
+   SV_SpawnServer removed (the message is not printed). */
+TEST(sv_levelfile_names_that_do_not_fit_refused)
+{
+	char out[8192];
+
+	sd_run(t272_longgamedir_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "its level file names do not fit") != NULL);
 }
 
 static void

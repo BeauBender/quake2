@@ -556,6 +556,8 @@ SV_InitGame(void)
  * True if a level string has a ".." component: separated by '/' or '\\',
  * or by the '+', '$' and leading '*' that SV_Map cuts off. The level
  * name is joined onto save/current for the level files (FIX272).
+ * A '*' anywhere is a separator here, so "a*.." is refused too: harmless,
+ * no real level name has one.
  */
 static qboolean
 SV_LevelNameEscapes(const char *name)
