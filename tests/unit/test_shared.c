@@ -208,7 +208,7 @@ TEST(com_parse_null_and_long_tokens)
 	T_EQ_STR(COM_Parse(&p), "");
 	T_CHECK(p == NULL);
 
-	/* MAX_TOKEN_CHARS - 1 characters survive... */
+	/* MAX_TOKEN_CHARS - 1 characters survive whole. */
 	buf = malloc(MAX_TOKEN_CHARS + 16);
 	memset(buf, 'x', MAX_TOKEN_CHARS - 1);
 	strcpy(buf + MAX_TOKEN_CHARS - 1, " next");
@@ -217,21 +217,66 @@ TEST(com_parse_null_and_long_tokens)
 	T_EQ_INT(strlen(tok), MAX_TOKEN_CHARS - 1);
 	T_EQ_STR(COM_Parse(&p), "next");
 
-	/* ...a token of MAX_TOKEN_CHARS or more becomes the empty string,
-	   and parsing resumes after it. Same for a quoted one. */
-	memset(buf, 'y', MAX_TOKEN_CHARS + 5);
-	strcpy(buf + MAX_TOKEN_CHARS + 5, " next");
+	free(buf);
+}
+
+/* A token of MAX_TOKEN_CHARS or more is cut to its first
+   MAX_TOKEN_CHARS - 1 characters (FIX28 H1; it used to become the empty
+   string), and parsing resumes after the whole token. Same for a quoted
+   one. */
+TEST(com_parse_long_token_truncated)
+{
+	char *buf = malloc(MAX_TOKEN_CHARS + 16);
+	char *p;
+	const char *tok;
+	size_t i;
+	int bad;
+
+	/* Exactly MAX_TOKEN_CHARS characters: one too many. */
+	memset(buf, 'w', MAX_TOKEN_CHARS);
+	strcpy(buf + MAX_TOKEN_CHARS, " next");
 	p = buf;
-	T_EQ_STR(COM_Parse(&p), "");
+	tok = COM_Parse(&p);
+	T_EQ_INT(strlen(tok), MAX_TOKEN_CHARS - 1);
 	T_CHECK(p != NULL);
 	T_EQ_STR(COM_Parse(&p), "next");
 
+	/* Longer, plain. */
+	memset(buf, 'y', MAX_TOKEN_CHARS + 5);
+	strcpy(buf + MAX_TOKEN_CHARS + 5, " next");
+	p = buf;
+	tok = COM_Parse(&p);
+	T_EQ_INT(strlen(tok), MAX_TOKEN_CHARS - 1);
+
+	for (i = 0, bad = 0; tok[i]; i++)
+	{
+		bad += (tok[i] != 'y');
+	}
+
+	T_EQ_INT(bad, 0);
+	T_CHECK(p != NULL);
+	T_EQ_STR(COM_Parse(&p), "next");
+
+	/* Longer, quoted: the quotes are not part of the token. */
 	buf[0] = '"';
 	memset(buf + 1, 'z', MAX_TOKEN_CHARS + 2);
 	strcpy(buf + MAX_TOKEN_CHARS + 3, "\" next");
 	p = buf;
-	T_EQ_STR(COM_Parse(&p), "");
+	tok = COM_Parse(&p);
+	T_EQ_INT(strlen(tok), MAX_TOKEN_CHARS - 1);
+	T_EQ_INT(tok[0], 'z');
+	T_EQ_INT(tok[MAX_TOKEN_CHARS - 2], 'z');
 	T_EQ_STR(COM_Parse(&p), "next");
+
+	/* An unterminated quote running to the end: cut, then the end. */
+	buf[0] = '"';
+	memset(buf + 1, 'q', MAX_TOKEN_CHARS + 2);
+	buf[MAX_TOKEN_CHARS + 3] = 0;
+	p = buf;
+	tok = COM_Parse(&p);
+	T_EQ_INT(strlen(tok), MAX_TOKEN_CHARS - 1);
+	T_EQ_STR(COM_Parse(&p), "");
+	T_CHECK(p == NULL);
 
 	free(buf);
 }

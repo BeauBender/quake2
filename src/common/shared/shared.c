@@ -1045,7 +1045,9 @@ va(const char *format, ...)
 char com_token[MAX_TOKEN_CHARS];
 
 /*
- * Parse a token out of a string
+ * Parse a token out of a string. A token longer than
+ * MAX_TOKEN_CHARS - 1 characters is truncated to that length, and the
+ * cursor is left behind the whole token.
  */
 const char *
 COM_Parse(char **data_p)
@@ -1110,7 +1112,7 @@ skipwhite:
 				goto done;
 			}
 
-			if (len < MAX_TOKEN_CHARS)
+			if (len < MAX_TOKEN_CHARS - 1)
 			{
 				com_token[len] = c;
 				len++;
@@ -1121,7 +1123,7 @@ skipwhite:
 	/* parse a regular word */
 	do
 	{
-		if (len < MAX_TOKEN_CHARS)
+		if (len < MAX_TOKEN_CHARS - 1)
 		{
 			com_token[len] = c;
 			len++;
@@ -1133,11 +1135,7 @@ skipwhite:
 	while (c > 32);
 
 done:
-	if (len == MAX_TOKEN_CHARS)
-	{
-		len = 0;
-	}
-
+	/* len <= MAX_TOKEN_CHARS - 1: an over-long token is cut, not emptied */
 	com_token[len] = 0;
 
 	*data_p = data;
