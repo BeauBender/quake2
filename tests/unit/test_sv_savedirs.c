@@ -359,3 +359,205 @@ TEST(sv_save_blocked_current_keeps_slot)
 	T_CHECK(strstr(out, "Done.") == NULL);
 	sd_unblock("save/current");
 }
+
+/*
+ * The map name and the level files (FIX272). SV_WriteLevelFile and
+ * SV_ReadLevelFile join sv.name onto <gamedir>/save/current with no
+ * check of their own. sv.name is the map, gamemap or demomap argument
+ * (after SV_Map strips "+", "$" and a leading "*"), so a name with a
+ * ".." component would leave save/current. It cannot get there: the
+ * level files are written only for a level spawned as ss_game, whose
+ * BSP is maps/<name>.bsp loaded through FS_FOpenFile, which refuses a
+ * ".." component (the spawn ends in ERR_DROP); `map` skips its own
+ * existence check for any name with a '.', but sets ss_dead first, so it
+ * writes no level and ends at the same BSP load; a picture, cinematic or
+ * demo level, which
+ * loads no BSP, is never written, while its read is refused by the
+ * same FS_FOpenFile on save/current/<name>.sv2. These tests pin that.
+ */
+
+#define T272_ENTS "{\n\"classname\" \"worldspawn\"\n}\n"
+
+/* The smallest loadable map (as in test_cl_demoprep.c), at
+   data/baseq2/<rel>. */
+static void
+t272_write_map(const char *rel)
+{
+	static byte buf[4096];
+	char path[MAX_OSPATH];
+	dheader_t *h = (dheader_t *)buf;
+	dplane_t plane;
+	dnode_t node;
+	texinfo_t tex;
+	dleaf_t leafs[2];
+	unsigned short leafbrush = 0;
+	dmodel_t models[2];
+	dbrush_t brush;
+	dbrushside_t side;
+	darea_t area;
+	int ofs = sizeof(dheader_t);
+	int i;
+
+	memset(buf, 0, sizeof(buf));
+	memset(&plane, 0, sizeof(plane));
+	memset(&node, 0, sizeof(node));
+	memset(&tex, 0, sizeof(tex));
+	memset(leafs, 0, sizeof(leafs));
+	memset(models, 0, sizeof(models));
+	memset(&brush, 0, sizeof(brush));
+	memset(&side, 0, sizeof(side));
+	memset(&area, 0, sizeof(area));
+
+	plane.normal[0] = 1;
+	plane.type = PLANE_X;
+	node.children[0] = -2;
+	node.children[1] = -1;
+	Q_strlcpy(tex.texture, "e1u1/floor1_1", sizeof(tex.texture));
+	leafs[0].contents = CONTENTS_SOLID;
+	leafs[0].cluster = -1;
+	leafs[0].numleafbrushes = 1;
+	leafs[1].cluster = 0;
+
+	for (i = 0; i < 2; i++)
+	{
+		VectorSet(models[i].mins, -64, -64, -64);
+		VectorSet(models[i].maxs, 64, 64, 64);
+	}
+
+	brush.numsides = 1;
+	brush.contents = CONTENTS_SOLID;
+
+	h->ident = IDBSPHEADER;
+	h->version = BSPVERSION;
+
+#define LUMP(N, PTR, LEN) \
+	do { \
+		h->lumps[N].fileofs = ofs; \
+		h->lumps[N].filelen = (LEN); \
+		memcpy(buf + ofs, (PTR), (LEN)); \
+		ofs += ((LEN) + 3) & ~3; \
+	} while (0)
+
+	LUMP(LUMP_ENTITIES, T272_ENTS, (int)strlen(T272_ENTS) + 1);
+	LUMP(LUMP_PLANES, &plane, (int)sizeof(plane));
+	LUMP(LUMP_NODES, &node, (int)sizeof(node));
+	LUMP(LUMP_TEXINFO, &tex, (int)sizeof(tex));
+	LUMP(LUMP_LEAFS, leafs, (int)sizeof(leafs));
+	LUMP(LUMP_LEAFBRUSHES, &leafbrush, (int)sizeof(leafbrush));
+	LUMP(LUMP_MODELS, models, (int)sizeof(models));
+	LUMP(LUMP_BRUSHES, &brush, (int)sizeof(brush));
+	LUMP(LUMP_BRUSHSIDES, &side, (int)sizeof(side));
+	LUMP(LUMP_AREAS, &area, (int)sizeof(area));
+
+#undef LUMP
+
+	snprintf(path, sizeof(path), "data/baseq2/%s", rel);
+	t_write_file(path, buf, ofs);
+}
+
+static int t272_reads;  /* calls of the game's ReadLevel */
+
+static void
+t272_read_level(const char *filename)
+{
+	t272_reads++;
+}
+
+static void
+t272_gamemap_child(void *arg)
+{
+	char cmd[MAX_QPATH + 16], next[] = "gamemap t272_next.pcx";
+
+	sd_server();
+	/* the drop's SV_Shutdown frees the client list */
+	svs.clients = Z_Malloc(sizeof(client_t));
+	memset(svs.clients, 0, sizeof(client_t));
+	Q_strlcpy(sv.name, "t272prev", sizeof(sv.name));
+	snprintf(cmd, sizeof(cmd), "gamemap %s", (const char *)arg);
+
+	/* the level is refused: its BSP does not load */
+	T_EXPECT_DROP(Cmd_ExecuteString(cmd));
+	T_CHECK(Com_ServerState() != ss_game);
+
+	/* whatever level is now up is left for another: it is saved, if at
+	   all, inside save/current */
+	sd_server();
+	Cmd_ExecuteString(next);
+}
+
+/* `gamemap ../t272esc` with a loadable map at <gamedir>/t272esc.bsp
+   (that is, maps/../t272esc.bsp): the spawn ends in ERR_DROP, so the
+   next gamemap writes no save/t272esc.sv2 outside save/current. Mutant:
+   the FS_NameEscapes refusal in FS_FOpenFile removed (the level spawns
+   as ss_game, and save/t272esc.sv2 is written). */
+TEST(sv_gamemap_dotdot_name_writes_no_level_outside)
+{
+	char out[8192], name[] = "../t272esc";
+
+	/* maps/ must be there for the OS to resolve maps/.. at all */
+	t272_write_map("maps/t272ok.bsp");
+	t272_write_map("t272esc.bsp");
+	sd_run(t272_gamemap_child, name, out, sizeof(out));
+	T_CHECK(strstr(out, "Couldn't load maps/../t272esc.bsp") != NULL);
+	T_EQ_INT(sd_kind("save/t272esc.sv2"), '-');
+	T_EQ_INT(sd_kind("save/t272esc.sav"), '-');
+}
+
+static void
+t272_pic_child(void *arg)
+{
+	char cmd[] = "gamemap ../t272pic.pcx";
+
+	sd_server();
+	ge->ReadLevel = t272_read_level;
+	t272_reads = 0;
+	Cvar_Set("sv_noreload", "0");
+	Cvar_Set("deathmatch", "0");
+	Cmd_ExecuteString(cmd);
+	T_EQ_INT(Com_ServerState(), ss_pic);  /* a picture loads no BSP */
+	T_EQ_INT(t272_reads, 0);
+}
+
+/* A picture level named ../t272pic.pcx, with level files at
+   save/t272pic.pcx.sav and .sv2 (outside save/current): the level comes
+   up, the .sv2 read is refused by FS_FOpenFile and the game reads no
+   level. Mutant: the FS_NameEscapes refusal in FS_FOpenFile removed (the
+   game's ReadLevel is called with ../t272pic.pcx.sav). */
+TEST(sv_pic_dotdot_name_reads_no_level_outside)
+{
+	char out[8192];
+
+	sd_write("save/t272pic.pcx.sav", "level\n");
+	sd_write("save/t272pic.pcx.sv2", "level\n");
+	sd_run(t272_pic_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "Failed to open save/current/../t272pic.pcx.sv2") != NULL);
+}
+
+static void
+t272_subdir_child(void *arg)
+{
+	char cmd[] = "gamemap t272dir/m", next[] = "gamemap t272_next.pcx";
+
+	sd_server();
+	Q_strlcpy(sv.name, "t272prev", sizeof(sv.name));
+	Cmd_ExecuteString(cmd);
+	T_EQ_INT(Com_ServerState(), ss_game);
+	T_CHECK(strcmp(sv.name, "t272dir/m") == 0);
+	Cmd_ExecuteString(next);
+}
+
+/* A map in a subdirectory, maps/t272dir/m.bsp, comes up as `gamemap
+   t272dir/m`, as on the base; leaving it, its level file is tried at
+   save/current/t272dir/m.sv2, inside save/current. Today that directory
+   is not made, so the level is not saved (reported). Green on the base
+   by design. Mutant: SV_GameMap_f refusing any name with a '/' (an
+   over-broad refusal; the map never comes up). */
+TEST(sv_gamemap_subdir_map_kept)
+{
+	char out[8192];
+
+	t272_write_map("maps/t272dir/m.bsp");
+	sd_run(t272_subdir_child, NULL, out, sizeof(out));
+	T_CHECK(strstr(out, "save/current/t272dir/m.sv2") != NULL);
+	T_EQ_INT(sd_kind("save/t272dir"), '-');
+}
