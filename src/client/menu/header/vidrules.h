@@ -22,6 +22,8 @@
 #ifndef CL_MENU_VIDRULES_H
 #define CL_MENU_VIDRULES_H
 
+#include <stddef.h>
+
 typedef enum
 {
 	VIDREF_UNKNOWN,
@@ -243,9 +245,19 @@ int VidRules_RTOverridden(int i, const char *renderer, int available, float pres
  * (the four effects and the gun shadow) and r_metalfx as off, whatever
  * the device: RTOverridden is true for the switches, RTEffective gives 0,
  * RTRow greys the switches and their tuning rows "set by the presentation".
- * VidRules_TuneOverridden is the same for the tuning screen's rows: the
- * scaler and the rows of an effect (under modes 0 and 1: never).
+ * TASK241: RTRow reads the mode's table (common/rm_pres_table.h) through
+ * the one in-force rule: a switch that is a row of the table, and a
+ * slider whose switch the table reads 0, are the mode's.
+ * VidRules_TuneDecided is the same for row i of the tuning screen, read
+ * from the table: a row whose cvar is the table's, a row of a switch it
+ * reads 0, the accumulation when it reads all four effects 0, and the
+ * scaler by the scaler's rule on every GPU, scale and view (r_metalfx_scale
+ * too when that rule reads the scaler 0). VidRules_TuneOverridden is
+ * TuneDecided without ray tracing (the modes in force on every device:
+ * Retro's scaler, scale, accumulation and effect rows).
+ * tests/metal/rm_pres_parity_test.c holds both to the renderer.
  */
+int VidRules_TuneDecided(int i, const char *renderer, int available, float presentation);
 int VidRules_TuneOverridden(int i, const char *renderer, float presentation);
 
 /* TASK197: whether Retro reads r_metalfx as 0, so the main menu's MetalFX scaler and scale items are greyed "set by the presentation" */
@@ -344,8 +356,14 @@ vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float prese
  * The ray-tracing screen's status bar under the presentation mode in use
  * (r_presentation): the screen shows the user's own values, and under a
  * mode that decides the switches it says the mode overrides them.
+ * TASK241: the rows it names are the mode's table's, through
+ * VidRules_RTStatusFormat: mode (a VIDPRES_ value), the switches the
+ * table reads off and on as masks of rt_controls' rows, and whether the
+ * scaler reads off; it writes the text to buf, 1 when it fits. RTStatus
+ * returns a static buffer per mode, whose text is always that mode's.
  */
 const char *VidRules_RTStatus(const char *renderer, int available, float presentation);
+int VidRules_RTStatusFormat(int mode, unsigned off, unsigned on, int scaler_off, char *buf, size_t len);
 
 /*
  * The tuning screen (TASK195), reached from the ray-tracing screen: every

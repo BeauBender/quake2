@@ -1089,8 +1089,8 @@ TuneMenu_Rules(void)
 				continue;
 			}
 		}
-		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
-		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
+		/* TASK188, TASK241: the rows the mode's table decides, a row of an effect it reads off among them */
+		rule = (VidRules_TuneDecided(i, s_built_renderer, available, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
 			VidRules_TuneItem(i, s_built_renderer, available, on);
 		/*
