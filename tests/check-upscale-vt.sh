@@ -379,14 +379,14 @@ sg_mutant "unreadable test" 2 'awk failed' - ''
 status_guard . || exit 1
 echo "check-upscale-vt: the status guard refused its mutants (${sg_refused#, })"
 
-# The decision. vt_decide REQUIRE VMM prints "run" or "skip"; VMM is the
+# The decision. vt_decide REQUIRE VMM prints "run" or "vm"; VMM is the
 # value of kern.hv_vmm_present, or anything else (empty) when unreadable.
 # Its lines sit between the markers so the self-cases can mutate them.
 # vt-decide-begin
 vt_decide()
 {
 	[ "$1" = 1 ] && { echo run; return; }
-	[ "$2" = 1 ] && { echo skip; return; }
+	[ "$2" = 1 ] && { echo vm; return; }
 	echo run
 }
 # vt-decide-end
@@ -403,7 +403,7 @@ vd_case()
 sed -n '/^# vt-decide-begin$/,/^# vt-decide-end$/p' "$0" > "${tmp:?}/decide.sh"
 vd_all()
 {
-	vd_case "VM, unset" "$1" '' 1 skip &&
+	vd_case "VM, unset" "$1" '' 1 vm &&
 	vd_case "VM, REQUIRE=1" "$1" 1 1 run &&
 	vd_case "real hardware, unset" "$1" '' 0 run &&
 	vd_case "sysctl unreadable, unset" "$1" '' '' run &&
@@ -412,7 +412,7 @@ vd_all()
 vd_all "${tmp:?}/decide.sh" || exit 1
 # revert proof of the VM rule: without it a VM runs the cases, and the
 # VM case must catch that
-sed 's/\[ "\$2" = 1 \] && { echo skip; return; }//' "${tmp:?}/decide.sh" > "${tmp:?}/decide-mut.sh"
+sed 's/\[ "\$2" = 1 \] && { echo vm; return; }//' "${tmp:?}/decide.sh" > "${tmp:?}/decide-mut.sh"
 cmp -s "${tmp:?}/decide.sh" "${tmp:?}/decide-mut.sh" && { echo "check-upscale-vt: the decision mutant changes nothing"; exit 1; }
 if vd_all "${tmp:?}/decide-mut.sh" > "${tmp:?}/vd.out" 2>&1; then
 	echo "check-upscale-vt: the decision mutant (no VM rule) was not caught"
