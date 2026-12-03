@@ -63,6 +63,14 @@ line with bad arguments printed the usage line and ran nothing. The registry
 refuses before the command runs, so that line now prints the refusal and still
 runs nothing.
 
+`tests/check-cvar-docs.sh` reads `Cmd_AddPlayerCommand("<name>", ...)` as a
+command it creates, as it reads `Cmd_AddCommand`, so a player-only command is
+held to `doc/050_commands.md` too (with `import_md5` renamed to an
+undocumented name in `cl_main.c`, it fails with `new commands not documented
+in doc/050_commands.md: zz_po_undoc`). `Cmd_AddPlayerCommand` links the command
+through the same static `Cmd_AddFunction` as `Cmd_AddCommand`, so no
+registration takes its name from a variable.
+
 The unit probes that stood in for `upscale_textures` through
 `CL_UpscaleAllowed` (`test_alias_source.c`, `test_cvar_source.c`,
 `test_cbuf_defer.c`, `test_nextserver.c`) are registered player-only as it is.

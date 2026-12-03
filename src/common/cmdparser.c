@@ -950,8 +950,9 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	}
 }
 
-void
-Cmd_AddCommand(const char *cmd_name, xcommand_t function)
+/* links a command in: Cmd_AddCommand and Cmd_AddPlayerCommand */
+static void
+Cmd_AddFunction(const char *cmd_name, xcommand_t function)
 {
 	cmd_function_t *cmd;
 	cmd_function_t **pos;
@@ -984,6 +985,12 @@ Cmd_AddCommand(const char *cmd_name, xcommand_t function)
 	}
 	cmd->next = *pos;
 	*pos = cmd;
+}
+
+void
+Cmd_AddCommand(const char *cmd_name, xcommand_t function)
+{
+	Cmd_AddFunction(cmd_name, function);
 }
 
 /*
@@ -1066,7 +1073,7 @@ void
 Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal)
 {
-	Cmd_AddCommand(cmd_name, function);
+	Cmd_AddFunction(cmd_name, function);
 	Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
 }
 

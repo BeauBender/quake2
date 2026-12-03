@@ -19,7 +19,7 @@
 #                                          unknown (Cvar_Set2 calls
 #                                          Cvar_GetNew), so a literal name
 #                                          counts like Cvar_Get's
-#   Cmd_AddCommand                         creates a command
+#   Cmd_AddCommand, Cmd_AddPlayerCommand   create a command
 #   getenv                                 reads an environment switch
 # (with or without the ri. and gi. prefix). A commented-out call is read
 # like a live one. A Cvar_Get or Cmd_AddCommand whose first argument is not
@@ -110,13 +110,13 @@ BEGIN { RS = "\001" }
 {
 	s = $0
 	gsub(/[ \t\r\n]+/, " ", s)
-	while (match(s, /(Cvar_Get|Cmd_AddCommand|Cvar_SetValue|Cvar_ForceSet|Cvar_FullSet|Cvar_Set|[.>]cvar_forceset|[.>]cvar_setvalue|[.>]cvar_set|[.>]cvar|getenv) ?\(/)) {
+	while (match(s, /(Cvar_Get|Cmd_AddPlayerCommand|Cmd_AddCommand|Cvar_SetValue|Cvar_ForceSet|Cvar_FullSet|Cvar_Set|[.>]cvar_forceset|[.>]cvar_setvalue|[.>]cvar_set|[.>]cvar|getenv) ?\(/)) {
 		callee = substr(s, RSTART, RLENGTH)
 		s = substr(s, RSTART + RLENGTH)
 		sub(/ ?\($/, "", callee)
 		sub(/^[.>]/, "", callee)
 		kind = "set"
-		if (callee == "Cmd_AddCommand") kind = "cmd"
+		if (callee == "Cmd_AddCommand" || callee == "Cmd_AddPlayerCommand") kind = "cmd"
 		else if (callee == "getenv") kind = "env"
 		else if (callee == "Cvar_Get" || callee == "cvar") kind = "get"
 		t = s
