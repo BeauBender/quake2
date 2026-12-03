@@ -548,6 +548,31 @@ os.waitpid(pid, 0)
 EOF
 }
 
+# leak <ticks>: a real leak (FIX277): the stand-in started by this shell and
+# stopped by nothing, read through settle as the probes read theirs. Both
+# live while the flag exists, so the line must be "leak: child runs;
+# grandchild runs" at any bound: settle waits for an end, it never calls a
+# live process gone (the settle-gone mutant, in docs/runbook/FIX277.md).
+leak() {
+	_lk_d=$W/leak
+	rm -rf "$_lk_d"
+	mkdir -p "$_lk_d" || return 1
+	: > "$_lk_d/flag"
+	mk_standin "$_lk_d/standin"
+	PROBE_DIR=$_lk_d "$_lk_d/standin" < /dev/null > /dev/null 2>&1 &
+	_lk_c=$!
+	_lk_n=0
+	while { [ ! -s "$_lk_d/child.pid" ] || [ ! -s "$_lk_d/gc.pid" ]; } && [ "$_lk_n" -lt 600 ]; do
+		sleep 0.1
+		_lk_n=$((_lk_n + 1))
+	done
+	settle "$_lk_d/child.pid" "$1"
+	settle "$_lk_d/gc.pid" "$1"
+	printf 'leak: child %s; grandchild %s\n' "$(verdict "$_lk_d/child.pid")" "$(verdict "$_lk_d/gc.pid")"
+	rm -f "$_lk_d/flag"
+	wait "$_lk_c" 2> /dev/null
+}
+
 # probe_one <root> <caller> <case> [<variant> [<ticks>]]: one line: the
 # caller's exit, the child's and the grandchild's state once it has exited.
 # Each stand-in is read once it has ended, waited for (settle) up to <ticks>
@@ -788,16 +813,24 @@ probe() {
 # both live while <dir>/flag exists. With <ignore> 1 a TERM is recorded and
 # ignored, so only a KILL ends them before the flag goes. Neither holds the
 # probe's output open (a stand-in left running would hold its reader).
+# With a third argument "slow" (FIX277) the grandchild is made by the slow
+# reaper (mk_reaper, as <dir>/reaper.py <dir> "" own): it acts on TERM
+# (records it, exits 143) and is reaped 2 s after its exit.
 mk_pystandin() {
 	cat > "$1" << 'EOF'
 #!/bin/sh
 exec > /dev/null 2>&1
 d=$1 ig=$2
 if [ "$ig" = 1 ]; then trap 'echo TERM >> "$d/child.rec"' TERM; else trap 'echo TERM >> "$d/child.rec"; exit 143' TERM; fi
+if [ "${3:-}" = slow ]; then
+python3 -I "$d/reaper.py" "$d" "" own < /dev/null &
+echo $$ > "$d/reap.tmp" && mv "$d/reap.tmp" "$d/reap.req"
+else
 sh -c 'd=$1 ig=$2
 if [ "$ig" = 1 ]; then trap "echo TERM >> \"\$d/gc.rec\"" TERM; else trap "echo TERM >> \"\$d/gc.rec\"; exit 143" TERM; fi
 echo $$ > "$d/gc.pid"
 while [ -e "$d/flag" ]; do sleep 0.1; done' gc "$d" "$ig" &
+fi
 while [ ! -s "$d/gc.pid" ]; do sleep 0.05; done
 echo $$ > "$d/child.pid"
 while [ -e "$d/flag" ]; do sleep 0.1; done
@@ -834,10 +867,11 @@ def started():
         n += 1
 
 
-if case in ("timeout", "ignore"):
+if case in ("timeout", "ignore", "timeout-slow"):
     t = 3
     t0 = time.monotonic()
-    r = bounded.run([st, d, "1" if case == "ignore" else "0"], timeout=t, grace=1 if case == "ignore" else 10)
+    r = bounded.run([st, d, "1" if case == "ignore" else "0"] + (["slow"] if case == "timeout-slow" else []),
+                    timeout=t, grace=1 if case == "ignore" else 10)
     print("how %s, stop took %d s" % (r.how, int(time.monotonic() - t0 - t)))
 elif case == "recycled":
     # its output not this probe's: the stand-ins outlive this process until the shell removes the flag
@@ -912,8 +946,15 @@ elif case == "caller":
 EOF
 }
 
-# pyverdict <dir>: "child got: <its record>, grandchild got: <its record>, left: <what runs>"
+# pyverdict <dir> [<ticks>]: "child got: <its record>, grandchild got: <its
+# record>, left: <what runs>", each stand-in read once it has ended, waited
+# for (settle) up to <ticks> tenths of a second (300): bounded.py reaps the
+# child, but the grandchild's parent is the child, so launchd reaps it at
+# its own pace, and the helper counts the group gone once only a zombie is
+# left in it (killpg answers EPERM) (FIX277)
 pyverdict() {
+	settle "$1/child.pid" "${2:-300}"
+	settle "$1/gc.pid" "${2:-300}"
 	_pv_c=$(tr '\n' ' ' 2> /dev/null < "$1/child.rec")
 	_pv_g=$(tr '\n' ' ' 2> /dev/null < "$1/gc.rec")
 	_pv_l=
@@ -932,7 +973,13 @@ pyend() {
 	done
 }
 
-# pyprobe_one <root> <case> [<signal>]: one line for the case
+# pyprobe_one <root> <case> [<signal>]: one line for the case. The
+# stand-ins are read through settle for PY_TICKS tenths of a second (300),
+# except where they are meant to run on (recycled and reaped get nothing,
+# so they are read at once, as in a hang, where the probe still runs);
+# "timeout-slow" is the timeout case with the grandchild reaped late
+# (FIX277), and PY_TICKS=0 is the read before the fix (settle-py mutant)
+PY_TICKS=300
 pyprobe_one() {
 	_y_d=$W/y-$2${3:+-$3}-$(basename "$1")
 	rm -rf "$_y_d"
@@ -940,6 +987,9 @@ pyprobe_one() {
 	: > "$_y_d/flag"
 	mk_pystandin "$_y_d/standin"
 	mk_pyprobe "$_y_d/probe.py"
+	mk_reaper "$_y_d/reaper.py"
+	_y_t=$PY_TICKS
+	case $2 in recycled | reaped) _y_t=0 ;; esac
 	if [ "$2" != caller ]; then
 		# bounded as the caller branch: a probe that outlives 60 s is reported hung, its flag
 		# removed (so the stand-ins, and a wait on them, end), and KILLed if it still runs
@@ -951,7 +1001,7 @@ pyprobe_one() {
 			_y_n=$((_y_n + 1))
 		done
 		if kill -0 "$_y_c" 2> /dev/null; then
-			_y_v=$(pyverdict "$_y_d")
+			_y_v=$(pyverdict "$_y_d" 0)
 			rm -f "$_y_d/flag"
 			_y_n=0
 			while kill -0 "$_y_c" 2> /dev/null && [ "$_y_n" -lt 100 ]; do
@@ -963,7 +1013,7 @@ pyprobe_one() {
 			printf 'py %s: hung (the probe outlived 60 s, its flag removed), %s\n' "$2" "$_y_v"
 		else
 			wait "$_y_c" 2> /dev/null
-			printf 'py %s: %s, %s\n' "$2" "$(tail -n 1 "$_y_d/log")" "$(pyverdict "$_y_d")"
+			printf 'py %s: %s, %s\n' "$2" "$(tail -n 1 "$_y_d/log")" "$(pyverdict "$_y_d" "$_y_t")"
 		fi
 		pyend "$_y_d"
 		return 0
@@ -991,7 +1041,7 @@ os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])' "$_y_d/probe.py
 	fi
 	_y_rc=0
 	wait "$_y_c" 2> /dev/null || _y_rc=$?
-	printf 'py caller %s: status %s%s, %s\n' "$3" "$_y_rc" "$_y_h" "$(pyverdict "$_y_d")"
+	printf 'py caller %s: status %s%s, %s\n' "$3" "$_y_rc" "$_y_h" "$(pyverdict "$_y_d" "$_y_t")"
 	pyend "$_y_d"
 }
 
@@ -1593,6 +1643,36 @@ else
 		;;
 	esac
 fi
+
+# probe_one's slow case (FIX277): the ios-sim grandchild reaped 2 s after
+# its exit is read once reaped, so its zombie is not a stand-in left running
+printf '%s\n' "$pout" | grep -E "^ios-sim term slow: caller exit [1-9][0-9]*; child gone; grandchild gone$" > /dev/null || {
+	_l=$(printf '%s\n' "$pout" | grep -E '^ios-sim term slow:' | head -n 1)
+	echo "$me: FAIL: probe ios-sim term slow: a grandchild reaped late must read as gone once reaped; the probe said: ${_l:-no line}"
+	fails="$fails probe-ios-sim-term-slow"
+}
+# the settle-one mutant (FIX277): probe_one's slow case read at once, as
+# before the fix, must see the unreaped grandchild run
+if [ -n "$mskip" ]; then
+	nskip=$((nskip + 1))
+else
+	_l=$(probe_one "$here" ios-sim term slow 0)
+	case $_l in
+	"ios-sim term slow: caller exit "[1-9]*"; child gone; grandchild runs") echo "$me: mutant settle-one: refused (${_l#ios-sim term slow: })" ;;
+	*)
+		echo "$me: FAIL: mutant settle-one: probe_one's slow case read at once did not see the unreaped grandchild: ${_l:-no line}"
+		fails="$fails mutant-settle-one"
+		;;
+	esac
+fi
+# a real leak reads "runs" through settle (FIX277): 2 s is enough, since a
+# live process runs at any bound
+_l=$(leak 20)
+echo "$me: probe: $_l"
+[ "$_l" = "leak: child runs; grandchild runs" ] || {
+	echo "$me: FAIL: leak: a stand-in nothing stopped must read as running through settle; the probe said: ${_l:-no line}"
+	fails="$fails leak"
+}
 
 # The dropped-INT windows of the shell watch and spawn (FIX192), opened in
 # ios-device.sh's bounded runs by a staged ps read, are gone with them: its
@@ -2623,6 +2703,29 @@ if [ -n "$yj" ]; then
 	printf '%s\n' "$yj" | sed "s/^/$me: FAIL: pyprobe: /"
 	fails="$fails pyprobe"
 fi
+# the timeout case with the grandchild reaped 2 s after its exit (FIX277):
+# read once reaped; and its settle-py mutant, read at once as before the
+# fix, must see the unreaped grandchild left
+_l=$(pyprobe_one "$here" timeout-slow)
+echo "$me: pyprobe: $_l"
+printf '%s\n' "$_l" | grep -E '^py timeout-slow: how timeout, stop took [0-4] s, child got: TERM , grandchild got: TERM , left: none$' > /dev/null || {
+	echo "$me: FAIL: pyprobe timeout-slow: a grandchild reaped late must read as gone once reaped; the probe said: ${_l:-no line}"
+	fails="$fails pyprobe-timeout-slow"
+}
+if [ -n "$mskip" ]; then
+	nskip=$((nskip + 1))
+else
+	PY_TICKS=0
+	_l=$(pyprobe_one "$here" timeout-slow)
+	PY_TICKS=300
+	case $_l in
+	"py timeout-slow: how timeout, stop took "[0-4]" s, child got: TERM , grandchild got: TERM , left: grandchild") echo "$me: mutant settle-py: refused (${_l#py timeout-slow: })" ;;
+	*)
+		echo "$me: FAIL: mutant settle-py: the slow timeout case read at once did not see the unreaped grandchild: ${_l:-no line}"
+		fails="$fails mutant-settle-py"
+		;;
+	esac
+fi
 pymutant group-dropped py-timeout '        os.killpg(c.pid, sig)' '        os.kill(c.pid, sig)'
 pymutant never-kills py-ignore '            signal_group(c, signal.SIGKILL)  # bounded-run' '            pass  # bounded-run'
 pymutant identity-unchecked py-recycled '    return c.start is None or s == c.start' '    return True'
@@ -2644,4 +2747,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 14 mutants, pyprobe and its 10 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe and its 2 settle mutants, the supervisor cases and their 14 mutants, pyprobe and its 11 mutants)"
