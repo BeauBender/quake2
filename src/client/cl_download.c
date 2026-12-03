@@ -280,11 +280,12 @@ CL_DownloadNetchanSetup(void)
  * serverdata (the server answers in order). One still in the message is
  * erased unsent by CL_ClearState, and owes nothing. CL_ParseServerMessage
  * has run CL_DownloadPacket for the packet that holds the serverdata.
+ * download_req_sent is only ever set on a live request.
  */
 void
 CL_DownloadServerData(void)
 {
-	download_owed = download_asked && download_req_live && download_req_sent;
+	download_owed = download_asked && download_req_sent;
 }
 
 /*
