@@ -2141,14 +2141,14 @@ TEST(download_owed_typed)
 	dle_level("dlowtyped", 0, 0);
 	dlw_start(DLW_A, 0);
 	dlo_serverdata();
-	dlw_precache();
 	dlw_typed_refused("sound/fix267/b.wav");
+	dlw_precache();
 	dld_chunk(-1, 0);
 	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
 	T_EQ_STR(dlw_read("sound/fix267/b.tmp"), "(none)");
 
-	/* A has ended: a download is asked for again (the level's precache
-	   goes on at the -1, as on main), and it is not B */
+	/* A has ended: a download is asked for again (the request after the -1
+	   comes from the new precache dlw_precache started), and it is not B */
 	{
 		const char *req = dld_request();
 
