@@ -1,0 +1,71 @@
+# The tests/check-*.sh that declare no mutant list yet (FIX120, review finding
+# AR-05), one file name per line; '#' starts a comment. A check that declares
+# its mutants (a mutant_run line, tests/lib/mutants.sh) is not listed here, and
+# tests/check-mutants-present.sh refuses a check that is in neither place, an
+# entry that names a check that does not exist, and an entry whose check now
+# has a list: the list only shrinks. Each later slice of FIX120 moves checks
+# out of it.
+check-autorelease-pool.sh
+check-bench-entry.sh
+check-bench-quake2.sh
+check-bench.sh
+check-bounded-run.sh
+check-bsp-loader.sh
+check-build-deps.sh
+check-card-acceptance.sh
+check-card-close-labels.sh
+check-checkout-current.sh
+check-ci-map.sh
+check-ci-parity.sh
+check-codeql-changes.sh
+check-compat-names.sh
+check-cvar-docs-selftest.sh
+check-cvar-docs.sh
+check-doc-links.sh
+check-evidence.sh
+check-gate-parallel.sh
+check-identity-env.sh
+check-image-decoder-selftest.sh
+check-image-decoder.sh
+check-imgq.sh
+check-input-gate.sh
+check-ios-screen.sh
+check-ios.sh
+check-iqcases.sh
+check-iqplan.sh
+check-keyboard-sites.sh
+check-memory-rules.sh
+check-metal-shim.sh
+check-metalfx-report.sh
+check-mode-size.sh
+check-no-local-identity.sh
+check-no-tracked-memory.sh
+check-pin-chars.sh
+check-pins-latch.sh
+check-pins.sh
+check-pre-commit-hook.sh
+check-pre-push-hook.sh
+check-prune-branches.sh
+check-ref-metal.sh
+check-refrecord.sh
+check-require-guards.sh
+check-rt-variations.sh
+check-runbook-dedupe.sh
+check-runbook-headings.sh
+check-runbook-index.sh
+check-safe-names.sh
+check-savegame-tables.sh
+check-scenario-parsers.sh
+check-static-modules.sh
+check-stop-invariants.sh
+check-supervise.sh
+check-title-fit.sh
+check-tvos.sh
+check-unit-sanitizers.sh
+check-unix-linebuf.sh
+check-upscale-metalfx.sh
+check-upscale-report.sh
+check-upscale-vt.sh
+check-vendored.sh
+check-video-menu.sh
+check-visionos.sh

@@ -176,6 +176,9 @@ fi
 # a place a scan has to cover must be refused, with the scan's own text.
 . tests/lib/mutants.sh
 if mutants_on; then
+	# The mutants touch scripts, hooks and tests: the copy needs no more.
+	MUT_PATHS="scripts tests .githooks .github stuff/misc Makefile"
+	export MUT_PATHS
 	mutant_run check-removed-deps.sh 'SDL2 in scripts/setup.sh' scripts/setup.sh 'append:echo SDL2' 'references to SDL2' || fail=1
 	mutant_run check-removed-deps.sh 'SDL2 in a new file of tools/' tools/x.sh 'append:echo sdl2-config' 'references to SDL2' || fail=1
 	mutant_run check-removed-deps.sh 'SDL2 in .githooks/pre-commit' .githooks/pre-commit 'append:echo SDL2' 'references to SDL2' || fail=1
