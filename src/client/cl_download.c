@@ -706,6 +706,14 @@ CL_ParseDownload(void)
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
 
+	/* a header cut short reads as size -1, which must not be
+	   taken for "the server does not have this file" */
+	if (net_message.readcount > net_message.cursize)
+	{
+		Com_Error(ERR_DROP, "%s: truncated download header", __func__);
+		return;
+	}
+
 	if (size == -1)
 	{
 		Com_Printf("Server does not have this file.\n");

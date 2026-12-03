@@ -411,13 +411,37 @@ SV_ReadServerFile(void)
 }
 
 /*
- * A save name is one directory under save/: it is refused unless the
- * savegame commands may use it as such.
+ * A save name is one directory under save/. Allowlist: non-empty, only
+ * [A-Za-z0-9_-], shorter than MAX_QPATH. This refuses "", "." and any
+ * path separator.
  */
 qboolean
 SV_SaveNameValid(const char *name)
 {
-	return !(strstr(name, "..") || strstr(name, "/") || strstr(name, "\\"));
+	size_t i;
+
+	if (!name[0])
+	{
+		return false;
+	}
+
+	for (i = 0; name[i]; i++)
+	{
+		const char c = name[i];
+
+		if (i >= MAX_QPATH - 1)
+		{
+			return false;
+		}
+
+		if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
+			  ((c >= '0') && (c <= '9')) || (c == '_') || (c == '-')))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void
@@ -434,8 +458,6 @@ SV_Loadgame_f(void)
 		return;
 	}
 
-	Com_Printf("Loading game...\n");
-
 	dir = Cmd_Argv(1);
 
 	if (!SV_SaveNameValid(dir))
@@ -443,6 +465,8 @@ SV_Loadgame_f(void)
 		Com_Printf("Bad savedir.\n");
 		return;
 	}
+
+	Com_Printf("Loading game...\n");
 
 	/* make sure the server.ssv file exists */
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv",
