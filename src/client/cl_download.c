@@ -100,6 +100,11 @@ static int download_req_rel;
 static qboolean download_req_sent;
 static qboolean download_owed;
 
+/* The answer kept in flight across a serverdata has been carried over one
+   already (FIX285): a later serverdata keeps it but does not restart its
+   bound. */
+static qboolean download_carried;
+
 /* a server that drops a download at a precache sends no end: after so long
    without an answer the precache goes on */
 #define DOWNLOAD_WAIT_MS 10000
@@ -241,11 +246,14 @@ CL_DownloadAsked(void)
 	download_req_live = (cls.state >= ca_connected);
 	download_req_rel = cls.netchan.reliable_sequence;
 	download_req_sent = false;
+	download_carried = false;
 }
 
 /*
- * A packet from the server was accepted by Netchan_Process, the only place
- * that clears cls.netchan.reliable_length, and is about to be read.
+ * A packet from the server was accepted by Netchan_Process, and is about to
+ * be read. Netchan_Process and Netchan_Setup (see
+ * CL_DownloadNetchanSetup) are the only places that clear
+ * cls.netchan.reliable_length.
  * Netchan_Transmit moves cls.netchan.message out, the request with it, only
  * while reliable_length is 0, and flips reliable_sequence when it does. So
  * between two such packets the message is moved out at most once, and a
@@ -303,7 +311,17 @@ CL_DownloadClear(void)
 
 	if (download_asked)
 	{
-		download_heard = cls.realtime;
+		/* only the first serverdata starts the bound */
+		if (!download_carried)
+		{
+			download_heard = cls.realtime;
+		}
+
+		download_carried = true;
+	}
+	else
+	{
+		download_carried = false;
 	}
 
 	download_waiting = false;
