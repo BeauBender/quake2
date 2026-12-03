@@ -85,3 +85,30 @@ The RT scenario pins (`scripts/pins.sh compare`) were not run by the
 implementing agent: its environment set no `PINS_BASEDIR` (the game data)
 and held no pin store at the default `~/.quake2-pins`. They stay open on the
 card.
+
+## Rework round 1
+
+The correctness review found that `tests/check-metal-struct-copies.sh`
+did not refuse `struct rm_rtmt_view` re-added to `rm_rtmtemporal.metal`: its
+stem rule maps `rm_rtmt_view` to `rtmt_view`, not to `rtt_view`, so a copy
+with a different name could come back and nothing would fail.
+
+The check now also compares layouts. For each struct in a `.metal` file it
+takes the (type, name) member sequence, reads `uint`, `unsigned`,
+`unsigned int` and `uint32_t` as one spelling, and refuses the struct when
+the sequence equals that of a struct in a header the file reaches through its
+includes, whatever the name. The name rule is kept: it still refuses a copy
+whose members were changed.
+
+A third self-case appends
+`struct rm_rtmt_view { float alpha; float move; uint reset; uint seq; };` to
+`rm_rtmtemporal.metal` and must be refused. Revert proof, the real tree plus
+that struct, old script then this one:
+
+    old: check-metal-struct-copies: ok
+    new: check-metal-struct-copies: rm_rtmtemporal.metal: struct rm_rtmt_view has the layout of mtl_rtt_view_t (common/mtl_rtt_math.h), which the file includes; use the header's type
+
+Notes folded in: the assert self-case removes only the Metal-side
+`static_assert` line and keeps the `_Static_assert` line (said in a comment),
+and the header comment says the build, not this check, catches a wrong size
+value.
