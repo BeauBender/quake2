@@ -312,6 +312,11 @@ CL_DownloadClear(void)
 	download_asked = download_owed;
 	download_owed = false;
 
+	/* no precache is under way on this connection: a download ending
+	   before CL_Precache_f does not go on at the last one's stage. Only
+	   CL_ResetPrecacheCheck starts one. */
+	precache_check = TEXTURE_CNT + 2;
+
 	if (download_asked)
 	{
 		/* only the first serverdata starts the bound */

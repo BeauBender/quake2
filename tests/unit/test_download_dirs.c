@@ -1102,7 +1102,15 @@ TEST(download_end_begin_forgets)
 	dld_precache();
 
 	/* its request is not answered: as on a new connection */
-	CL_DownloadClear();
+	{
+		/* CL_DownloadClear ends the stage (FIX286): this test is about
+		   the stage going on to "begin", so it is put back */
+		int stage = precache_check;
+
+		CL_DownloadClear();
+		precache_check = stage;
+	}
+
 	T_EQ_INT(CL_CheckOrDownloadFile(dld_longname("textures/fix263/x.")), false);
 	SZ_Clear(&cls.netchan.message);
 	dld_chunk(3, 100);
@@ -2133,6 +2141,7 @@ TEST(download_owed_typed)
 	dle_level("dlowtyped", 0, 0);
 	dlw_start(DLW_A, 0);
 	dlo_serverdata();
+	dlw_precache();
 	dlw_typed_refused("sound/fix267/b.wav");
 	dld_chunk(-1, 0);
 	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
