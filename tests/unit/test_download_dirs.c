@@ -2045,3 +2045,124 @@ TEST(download_wait_second_try_cleared)
 	T_EQ_STR(dld_request(), "download textures/y/y.wal");
 	dld_done();
 }
+
+/* ---- an answer owed from before a serverdata (FIX276) ---- */
+
+static byte dlo_buf[256];
+
+/* the serverdata of a reconnect, through CL_ParseServerMessage; then what
+   its CL_ClearState does, a stub in these tests: the message is emptied
+   and CL_DownloadClear is called */
+static void
+dlo_serverdata(void)
+{
+	char game[MAX_OSPATH];
+
+	Q_strlcpy(game, fs_gamedir, sizeof(game));
+	SZ_Init(&net_message, dlo_buf, sizeof(dlo_buf));
+	MSG_WriteByte(&net_message, svc_serverdata);
+	MSG_WriteLong(&net_message, PROTOCOL_VERSION);
+	MSG_WriteLong(&net_message, 2);
+	MSG_WriteByte(&net_message, 0);
+	MSG_WriteString(&net_message, "");
+	MSG_WriteShort(&net_message, 0);
+	MSG_WriteString(&net_message, "level");
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_connected);
+	T_EQ_STR(fs_gamedir, game);
+
+	SZ_Clear(&cls.netchan.message);
+	CL_DownloadClear();
+}
+
+/* the card's window: A asked and sent, the serverdata, a precache that
+   would ask for B, then A's first chunk. It is A's, under A's name */
+TEST(download_owed_precache)
+{
+	dle_level("dlowed", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abc");
+	T_EQ_STR(dlw_read(DLW_MODEL), "(none)");
+	T_EQ_STR(dlw_read("models/fix262/a.tmp"), "(none)");
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_MODEL), "abc");
+	dlw_done();
+}
+
+/* a typed or stuffed download after the serverdata is refused while the
+   answer is owed; a "-1" for A ends it */
+TEST(download_owed_typed)
+{
+	dle_level("dlowtyped", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlo_serverdata();
+	dlw_typed_refused("sound/fix267/b.wav");
+	dld_chunk(-1, 0);
+	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
+	T_EQ_STR(dlw_read("sound/fix267/b.tmp"), "(none)");
+	SZ_Clear(&cls.netchan.message);
+	Cmd_TokenizeString("download sound/fix267/b.wav", false);
+	CL_Download_f();
+	T_EQ_STR(dld_request(), "download sound/fix267/b.wav");
+	dlw_done();
+}
+
+/* a request the serverdata erased unsent owes nothing: the precache asks
+   at once */
+TEST(download_owed_unsent)
+{
+	char fn[] = DLW_A;
+
+	dle_level("dlowunsent", 0, 0);
+	SZ_Clear(&cls.netchan.message);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+
+	/* sent, and a longer command written after it, unsent: it is owed */
+	dle_level("dlowunsent2", 0, 0);
+	dlw_start(DLW_A, 0);
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, "configstrings 2 0 and some more text");
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dlw_done();
+}
+
+/* a disconnect owes nothing: the next connection asks at once */
+TEST(download_owed_disconnect)
+{
+	dle_level("dlowdisc", 0, 0);
+	dlw_start(DLW_A, 0);
+	CL_DownloadClear();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
+/* an owed answer that never comes: the bound counts from the serverdata */
+TEST(download_owed_bound)
+{
+	dle_level("dlowbound", 0, 0);
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 0);
+	cls.realtime = 9000;
+	dlo_serverdata();
+	dlw_precache();
+	cls.realtime = 18999;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 19000;
+	CL_CheckDownloadWait();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dlw_done();
+}
