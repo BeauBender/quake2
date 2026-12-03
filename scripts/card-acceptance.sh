@@ -163,7 +163,7 @@ card()
 	case $ispr in
 	false) ;;
 	true) return 1 ;;
-	*) fail "the issue read of #$1" ;;
+	*) fail "the issue read of #$1 (neither true nor false)" ;;
 	esac
 	gh api "repos/$GH_REPO/issues/$1" --jq '.body // ""' > "$2/body" </dev/null ||
 		fail "the body read of #$1"

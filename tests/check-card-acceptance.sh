@@ -30,9 +30,18 @@
 #             edited, synchronize and reopened and calls the pr mode;
 #             neither has a ${{ }} in a run line, both have permissions: {}
 #             at the top, and neither job can write contents;
+#   failure   each gh call fails in turn (the stub fails the N-th call
+#             that matches a glob), in both modes: the PR read, the state
+#             read, the issue read, the body read, the labels read, the
+#             labels re-read after a reopen and each write; and an issue
+#             read that prints neither true nor false. Every one exits
+#             non-zero with the line "card-acceptance: <call> failed"
+#             (FIX203);
 #   mutants   copies of the script with the reopen removed, the unticked
 #             test removed, the dropped reason not required and the state
-#             check removed must each fail a case.
+#             check removed must each fail a case, and one copy per gh
+#             status check with that check dropped must fail the failure
+#             matrix.
 #
 # Needs sh, awk, sed, grep and sort only (no network, no gh, no YAML).
 # Usage: tests/check-card-acceptance.sh
@@ -211,7 +220,11 @@ case "$1 $2" in
 	esac
 	case "$*" in
 	*'--jq .state'*) cat "$SRV/$n/state" ;;
-	*has*) if [ -e "$SRV/$n/is-pr" ]; then echo true; else echo false; fi ;;
+	*has*)
+		if [ -e "$SRV/$n/has" ]; then cat "$SRV/$n/has"
+		elif [ -e "$SRV/$n/is-pr" ]; then echo true
+		else echo false
+		fi ;;
 	*'.body'*) cat "$SRV/$n/body" ;;
 	*) echo "unexpected api call" >&2; exit 1 ;;
 	esac
@@ -253,6 +266,8 @@ serve 5 closed state:promoted,state:done "$open_body"
 serve 6 closed state:done "$open_body"
 touch "$tmp/srv/6/is-pr"
 serve 7 closed state:review "$open_body"
+serve 8 closed state:done "$done_body"
+echo 'HTTP 200 but not a boolean' > "$tmp/srv/8/has"
 
 # run SCRIPT MODE ARGS...: run the script's mode against the stub; sets rc.
 run()
@@ -351,6 +366,7 @@ pr 51|*issues/2 --jq .body*|1|the body read of #2
 pr 51|*/labels*|1|the labels read of #2
 pr 51|*has(*|2|the issue read of #4
 pr 51|*/labels*|2|the labels read of #4
+closed 8 completed|no call|1|the issue read of #8 (neither true nor false)
 ROWS
 	fail_glob='' fail_n=1
 	return $r
@@ -411,6 +427,17 @@ mutant no-unticked 's/if (ticked) return 1/return 1/' parse_cases
 mutant no-dropped-reason 's|dropped:\[ \\t\]\*\[^ \\t\]|dropped:|' parse_cases
 mutant no-state-check 's/\[ "\$st" = closed \] ||/true ||/' closed_cases
 mutant no-fence '/^	\/\^\[ \\t\]\*(```|~~~)\/ {$/,/^	}$/d' parse_cases
+# One per gh status check (FIX203): "|| fail" becomes "|| true".
+mutant no-pr-read-status 's/fail "the read of pull request/true "/' fail_cases
+mutant no-state-read-status 's/fail "the state read/true "/' fail_cases
+mutant no-issue-read-status 's/fail "the issue read of #\$1"$/true/' fail_cases
+mutant no-issue-read-shape 's/^	true) return 1 ;;$/	*) return 1 ;;/' fail_cases
+mutant no-body-read-status 's/fail "the body read/true "/' fail_cases
+mutant no-labels-read-status 's/fail "the labels read/true "/' fail_cases
+mutant no-labels-reread-status 's/fail "the labels re-read/true "/' fail_cases
+mutant no-comment-status 's/fail "the comment on/true "/' fail_cases
+mutant no-reopen-status 's/fail "the reopen of/true "/' fail_cases
+mutant no-review-label-status 's/fail "the state:review label/true "/' fail_cases
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2
