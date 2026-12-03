@@ -39,7 +39,8 @@ ref_words() {
 
 # 1. The files linked into the unit suite. Source of truth: the
 # $(TESTDIR)/src/...o lines of TEST_OBJS in the Makefile. Each must be named
-# (as <base>.c) in the paragraph of doc/085_unittests.md and of CLAUDE.md that
+# (by its path relative to src/client/, so sound/sound.c and not sound.c; a
+# file outside src/client/ by its full path) in the paragraph of doc/085_unittests.md and of CLAUDE.md that
 # starts "The test binary links the same objects" (085) or has "plus the client files" (CLAUDE.md), up to the next blank line). Not checked, on
 # purpose: the other direction (a file the paragraph names that the Makefile
 # no longer links), because the paragraph also names files tests include
@@ -64,8 +65,9 @@ for doc in doc/085_unittests.md CLAUDE.md; do
 	line=$(head -n 1 "$tmp/para" | sed 's/:.*//')
 	missing=
 	while IFS= read -r f; do
-		b=$(basename "$f" .c)
-		grep -qE "(^|[^A-Za-z0-9_])$b\\.c" "$tmp/para" || missing="$missing $f"
+		r=${f#src/client/}
+		re=$(printf '%s' "$r" | sed 's/\./\\./g')
+		grep -qE "(^|[^A-Za-z0-9_/]|src/client/)$re" "$tmp/para" || missing="$missing $f"
 	done < "$tmp/unit"
 	[ -z "$missing" ] ||
 		bad "$doc:$line: the unit-suite file list lacks:$missing (the Makefile's TEST_OBJS links them); add them to that paragraph"
@@ -162,6 +164,18 @@ if [ "$selftest" -eq 1 ]; then
 	sed 's|^\.PHONY : all client|.PHONY : all ref_x client|' "${st:?}/t/Makefile" > "${st:?}/mk"
 	cp "${st:?}/mk" "${st:?}/t/Makefile"
 	expect_refused "a ref_x target added only to the Makefile" "ref_x"
+	fresh
+	sed 's|^all:\(.*\)$|all:\1 ref_metal|' "${st:?}/t/Makefile" > "${st:?}/mk"
+	cp "${st:?}/mk" "${st:?}/t/Makefile"
+	expect_refused "a ref_metal added to the Makefile's all: line only" '"all:" line names'
+	fresh
+	sed '/^- \*\*Renderers\*\*/s/`ref_soft`//' "${st:?}/t/CLAUDE.md" > "${st:?}/cm"
+	cp "${st:?}/cm" "${st:?}/t/CLAUDE.md"
+	expect_refused "ref_soft dropped from the CLAUDE.md Renderers bullet" 'Renderers bullet names'
+	fresh
+	sed 's|`cl_screen\.c`|`menu/cl_screen.c`|' "${st:?}/t/doc/085_unittests.md" > "${st:?}/dd"
+	cp "${st:?}/dd" "${st:?}/t/doc/085_unittests.md"
+	expect_refused "a unit-suite paragraph naming menu/cl_screen.c in place of cl_screen.c" "cl_screen.c"
 	fresh
 	: > "${st:?}/t/.github/workflows/zzz.yml"
 	expect_refused "a workflow file added only under .github/workflows" "zzz.yml"
