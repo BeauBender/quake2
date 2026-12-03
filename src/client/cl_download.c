@@ -278,12 +278,12 @@ CL_DownloadNetchanSetup(void)
  * A svc_serverdata, before its CL_ClearState: a request asked and not
  * answered that the channel has sent can still be answered after the
  * serverdata (the server answers in order). One still in the message is
- * erased unsent by CL_ClearState, and owes nothing.
+ * erased unsent by CL_ClearState, and owes nothing. CL_ParseServerMessage
+ * has run CL_DownloadPacket for the packet that holds the serverdata.
  */
 void
 CL_DownloadServerData(void)
 {
-	CL_DownloadPacket();
 	download_owed = download_asked && download_req_live && download_req_sent;
 }
 
