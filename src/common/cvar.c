@@ -357,6 +357,100 @@ Cvar_GetNew(const char *var_name, const char *var_value, int flags)
 	return Cvar_AddToList(var_name, var_value, flags);
 }
 
+/*
+ * The names a save load created (FIX287): SV_ReadLatchedCvars sets a
+ * name nobody has registered yet, because the game registers skill and
+ * others after server.ssv is read. When Cvar_Get registers such a name
+ * it is forgotten, and the save's value stays only if the registration
+ * is CVAR_LATCH (the file holds nothing else) and, for an info cvar,
+ * Cvar_InfoValidate accepts it. A name is added once and a cvar is
+ * never removed, so the list is bounded by the cvar count.
+ */
+typedef struct cvar_savecreated_s
+{
+	struct cvar_savecreated_s *next;
+	char *name;
+} cvar_savecreated_t;
+
+static cvar_savecreated_t *cvar_savecreated;
+
+static qboolean
+Cvar_FindSaveCreated(const char *var_name)
+{
+	const cvar_savecreated_t *c;
+
+	for (c = cvar_savecreated; c; c = c->next)
+	{
+		if (!strcmp(c->name, var_name))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Forgets var_name; true if a save load had created it. */
+static qboolean
+Cvar_TakeSaveCreated(const char *var_name)
+{
+	cvar_savecreated_t **c;
+
+	for (c = &cvar_savecreated; *c; c = &(*c)->next)
+	{
+		if (!strcmp((*c)->name, var_name))
+		{
+			cvar_savecreated_t *found = *c;
+
+			*c = found->next;
+			Z_Free(found->name);
+			Z_Free(found);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+Cvar_FreeSaveCreated(void)
+{
+	while (cvar_savecreated)
+	{
+		cvar_savecreated_t *c = cvar_savecreated;
+
+		cvar_savecreated = c->next;
+		Z_Free(c->name);
+		Z_Free(c);
+	}
+}
+
+/*
+ * The first registration of a cvar a save load created: the value the
+ * save gave it stays only if this registration latches it and, for an
+ * info cvar, the value is a valid one. Otherwise it takes the default,
+ * which Cvar_Get has already validated.
+ */
+static void
+Cvar_SettleSaveCreated(cvar_t *var, const char *var_value, int flags)
+{
+	if (!Cvar_TakeSaveCreated(var->name))
+	{
+		return;
+	}
+
+	if ((flags & CVAR_LATCH) &&
+		(!(flags & (CVAR_USERINFO | CVAR_SERVERINFO)) ||
+		 Cvar_InfoValidate(var->string)))
+	{
+		return;
+	}
+
+	Com_Printf("server.ssv: %s reset to its default.\n", var->name);
+	var->string = Cvar_CopyString(var->string, var_value);
+	var->value = (float)strtod(var->string, (char **)NULL);
+}
+
 cvar_t *
 Cvar_Get(const char *var_name, const char *var_value, int flags)
 {
@@ -402,6 +496,7 @@ Cvar_Get(const char *var_name, const char *var_value, int flags)
 	{
 		var->flags |= flags;
 		var->default_string = Cvar_CopyString(var->default_string, var_value);
+		Cvar_SettleSaveCreated(var, var_value, flags);
 
 		return var;
 	}
@@ -772,6 +867,30 @@ cvar_t *
 Cvar_ForceSet(const char *var_name, const char *value)
 {
 	return Cvar_Set2(var_name, value, true);
+}
+
+/*
+ * A save load's write of a server.ssv record: Cvar_ForceSet, and a name
+ * that did not exist before is remembered until Cvar_Get registers it
+ * (Cvar_SettleSaveCreated).
+ */
+cvar_t *
+Cvar_SetFromSave(const char *var_name, const char *value)
+{
+	const char *name = Cvar_CheckReplacement(var_name, false);
+	qboolean existed = Cvar_FindVar(name) != NULL;
+	cvar_t *var = Cvar_ForceSet(var_name, value);
+
+	if (var && !existed && !Cvar_FindSaveCreated(var->name))
+	{
+		cvar_savecreated_t *c = Z_Malloc(sizeof(*c));
+
+		c->name = CopyString(var->name);
+		c->next = cvar_savecreated;
+		cvar_savecreated = c;
+	}
+
+	return var;
 }
 
 cvar_t *
@@ -1404,6 +1523,7 @@ Cvar_FreeList(void)
 
 	cvar_vars = NULL;
 	Cvar_FreeServerMarks();
+	Cvar_FreeSaveCreated();
 }
 
 void

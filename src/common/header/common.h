@@ -544,6 +544,7 @@ const char *Cvar_VariableString(const char *var_name);
 
 qboolean Cvar_ServerWrote(const char *var_name);
 qboolean Cvar_IsUnlatched(const char *var_name);
+cvar_t *Cvar_SetFromSave(const char *var_name, const char *value);
 
 /* true if a server line wrote the value the cvar holds and the */
 /* player's text has not written it since (FIX158): vstr queues it */

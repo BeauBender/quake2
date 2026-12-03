@@ -331,3 +331,21 @@ TEST(ssv_fresh_engine_restores_skill)
 	skill->flags = flags;
 	Cvar_ForceSet("skill", was);
 }
+
+/*
+ * A name that was registered before the load is not one the save
+ * created: a later Cvar_Get of it, latched or not, keeps the value as
+ * it always did.
+ */
+TEST(ssv_registered_name_not_remembered)
+{
+	cvar_t *v = Cvar_Get("t_ls_cr_known", "d", CVAR_LATCH);
+	const char *names[] = { "t_ls_cr_known" };
+	const char *values[] = { "4" };
+
+	ls_load(names, values, 1);
+	T_EQ_STR(v->string, "4");
+
+	v = Cvar_Get("t_ls_cr_known", "d", 0);
+	T_EQ_STR(v->string, "4");
+}

@@ -351,7 +351,9 @@ SV_WriteServerFile(qboolean autosave)
  * CVAR_LATCH cvars, but a hand-made file can name any cvar, so a
  * name whose registered cvar is not CVAR_LATCH is skipped with a
  * console line. A name no one has registered yet is still set: the
- * game registers skill and others only after this file is read.
+ * game registers skill and others only after this file is read. Such
+ * a name keeps the value only if the game registers it CVAR_LATCH,
+ * and for an info cvar only a valid value (Cvar_SetFromSave, FIX287).
  */
 void
 SV_ReadLatchedCvars(fileHandle_t f)
@@ -381,7 +383,7 @@ SV_ReadLatchedCvars(fileHandle_t f)
 		}
 
 		Com_DPrintf("Set %s = %s\n", cvarname, string);
-		Cvar_ForceSet(cvarname, string);
+		Cvar_SetFromSave(cvarname, string);
 	}
 }
 

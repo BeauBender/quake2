@@ -607,7 +607,10 @@ SV_Init(void)
 	sv_optimize_mp_loadtime = Cvar_Get("sv_optimize_mp_loadtime", "7", 0);
 
 	rcon_password = Cvar_Get("rcon_password", "", 0);
-	Cvar_Get("skill", "1", 0);
+	/* latched as the game registers it, so a save load on a fresh
+	   engine restores it (FIX287): server.ssv writes it, and
+	   SV_ReadLatchedCvars skips a registered cvar that is not latched */
+	Cvar_Get("skill", "1", CVAR_LATCH);
 	Cvar_Get("singleplayer", "0", CVAR_SERVERINFO | CVAR_LATCH);
 	Cvar_Get("deathmatch", "0", CVAR_SERVERINFO | CVAR_LATCH);
 	Cvar_Get("coop", "0", CVAR_SERVERINFO | CVAR_LATCH);
