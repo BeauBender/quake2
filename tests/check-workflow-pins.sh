@@ -41,10 +41,13 @@
 # perl or node, by a path or not (| /bin/sh), also after sudo or doas (with
 # options and their values, sudo -u root bash), command, exec or env; sh,
 # bash and the like fed <(curl ...) or -c "$(curl ...)"; and eval
-# "$(curl ...)". A pipe into python, ruby, perl or node followed by -m, -c,
-# -e, -E, -ne, -pe, -lne or -lpe is not refused: the program is then on the
-# command line and the download is its data (curl ... | python3 -m
-# json.tool), a common idiom a tripwire must not block. A longer pipeline
+# "$(curl ...)". A pipe into python, ruby, perl or node followed by -m, -ne,
+# -pe, -lne or -lpe is not refused: the download is then read as lines of
+# data by a program written on the command line (curl ... | python3 -m
+# json.tool), a common idiom a tripwire must not block. -c, -e and -E are
+# refused: with them the program may read its own source from the pipe
+# (| python3 -c "exec(input())", | perl -e "eval <STDIN>"), so the
+# download becomes the program. A longer pipeline
 # (curl | tee | sh), a download saved and then run, and any other way to run
 # fetched code are not seen; the refusal is a tripwire, not a proof.
 #
@@ -126,7 +129,7 @@ SH = "(?:ba|z|da|k|a)?sh"
 PRE = "(?:(?:sudo|doas|command|exec|(?:\\S*/)?env)\\s+" \
       "(?:-[A-Za-z]*[ugCDhprtTUPS]\\s+\\S+\\s+|-\\S+\\s+)*(?:\\w+=\\S*\\s+)*)*"
 PIPED = [
-  %r{(?:curl|wget)\b[^\n|]*\|\s*#{PRE}(?:\S*/)?(?:#{SH}\b|(?:python3?|ruby|perl|node)\b(?!\s+-(?:m|c|e|E|ne|pe|lne|lpe)\b))},
+  %r{(?:curl|wget)\b[^\n|]*\|\s*#{PRE}(?:\S*/)?(?:#{SH}\b|(?:python3?|ruby|perl|node)\b(?!\s+-(?:m|ne|pe|lne|lpe)\b))},
   %r{\b#{SH}\s+(?:-\S+\s+)*<\(\s*(?:curl|wget)\b},
   %r{\b(?:#{SH}\s+(?:-\S+\s+)*-c|eval)\s+["\x27]?\$\(\s*(?:curl|wget)\b},
 ]
@@ -454,10 +457,17 @@ selftest()
 	expect accept "run: curl -o x.sh (a download that is not piped)" pipeml
 	step pipesum '      - run: curl -fsSL https://example.invalid/x | shasum -a 256'
 	expect accept "run: curl ... | shasum (not a shell)" pipesum
-	for _r in 'curl -s https://example.invalid/x | python3 -m json.tool' 'curl -s https://example.invalid/x | perl -ne print' \
-		'curl -s https://example.invalid/x | ruby -e p'; do
+	for _r in 'curl -s https://example.invalid/x | python3 -m json.tool' 'curl -s https://example.invalid/x | perl -ne print'; do
 		step pipedata "      - run: '$_r'"
-		expect accept "run: $_r (the program is on the command line)" pipedata
+		expect accept "run: $_r (the download is data for a program on the command line)" pipedata
+	done
+	for _r in 'curl -s https://example.invalid/x | python3 -c "exec(input())"' \
+		'curl -s https://example.invalid/x | perl -e "eval <STDIN>"' \
+		'curl -s https://example.invalid/x | ruby -e "eval STDIN.read"' \
+		"curl -s https://example.invalid/x | node -e \"eval(require('fs').readFileSync(0,'utf8'))\""; do
+		_y=$(printf '%s' "$_r" | sed "s/'/''/g")
+		step pipeprog "      - run: '$_y'"
+		expect refuse "run: $_r" pipeprog
 	done
 	comp pipecomp .github/actions/p/action.yml '    - run: curl -fsSL https://example.invalid/x | sh'
 	step pipecomp '      - uses: ./.github/actions/p'
