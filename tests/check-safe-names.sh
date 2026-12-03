@@ -17,40 +17,16 @@ bad() { echo "check-safe-names: $*"; fail=1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/safenames.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 
-# rule FILE FUNCTION: prints nothing when, in the body of FUNCTION, every
-# Q_fopen is preceded by the line
+# rule FILE FUNCTION: prints nothing when every write open in FUNCTION is
+# preceded by the line
 #   if (!FS_SafeRelativeName(Cmd_Argv(1)))
-# (leading whitespace ignored) and a "return;" within the next 4 lines, else
-# a reason. Comment lines (// or /* at the start, or inside a /* */ block) are
-# not counted, so a bare call whose result is ignored, a disabled condition
-# or a commented-out guard does not satisfy it.
+# and a return within the next lines, else a reason. The rule itself lives in
+# tests/check-qfopen-sites.sh (TASK283), which enumerates every write-mode
+# open in src; comment lines do not count, so a bare call whose result is
+# ignored, a disabled condition or a commented-out guard does not satisfy it.
 rule()
 {
-	awk -v fn="$2" '
-		$0 ~ "^" fn "[ \t]*\\(" { infn = 1; found = 1; next }
-		infn && /^}/ { infn = 0 }
-		!infn { next }
-		{
-			line = $0
-			sub(/^[ \t]+/, "", line)
-			sub(/[ \t]+$/, "", line)
-		}
-		inblock { if (index(line, "*/")) { inblock = 0 } next }
-		line ~ /^\/\// { next }
-		line ~ /^\/\*/ { if (!index(line, "*/")) { inblock = 1 } next }
-		{
-			if (line == "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { guard = NR }
-			if (guard && NR <= guard + 4 && line == "return;") { safe = 1 }
-			if (index(line, "Q_fopen")) {
-				opens = 1
-				if (!safe) { unsafe = 1 }
-			}
-		}
-		END {
-			if (!found) { print fn " not found"; exit }
-			if (!opens) { print fn " has no Q_fopen, the rule is stale"; exit }
-			if (unsafe) { print fn " reaches Q_fopen without if (!FS_SafeRelativeName(Cmd_Argv(1))) and a return;" }
-		}' "$1"
+	sh tests/check-qfopen-sites.sh --rule "$1" "$2" FS_SafeRelativeName
 }
 
 check()

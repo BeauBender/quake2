@@ -50,6 +50,9 @@ scan()
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
 					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") cur = name
 				}
+				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_ \t\*]*[ \t\*][A-Za-z_][A-Za-z0-9_]*\(/ && raw[i] !~ /;[ \t]*$/ && raw[i] !~ /^(typedef|extern|return|else)/) {
+					name = raw[i]; sub(/\(.*/, "", name); sub(/.*[ \t\*]/, "", name); cur = name
+				}
 				fn[i] = cur
 				if (raw[i] ~ /^}/) cur = ""
 			}
@@ -67,7 +70,7 @@ scan()
 				}
 			}
 			for (s = 1; s <= NR; s++) {
-				if (cm[s] || fn[s] == "") continue
+				if (cm[s]) continue
 				line = raw[s]; mode = ""
 				if (line ~ /(^|[^A-Za-z_])(Q_fopen|fopen)\(/) {
 					rest = line
@@ -80,7 +83,7 @@ scan()
 				kinds = ""
 				for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) kinds = kinds (kinds == "" ? "" : ",") gl[i]
 				if (kinds == "") kinds = "-"
-				printf "SITE\t%s\t%s\t%s\t%s\n", file, fn[s], mode, kinds
+				printf "SITE\t%s\t%s\t%s\t%s\n", file, (fn[s] == "" ? "(file scope)" : fn[s]), mode, kinds
 			}
 		}' "$_f"
 	done

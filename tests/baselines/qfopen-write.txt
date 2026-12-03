@@ -1,0 +1,25 @@
+# Every write-mode open in src (TASK283). file<TAB>function<TAB>mode<TAB>validator; see tests/check-qfopen-sites.sh for the validator words.
+# A new line here is a person saying why the path is safe; docs/runbook/TASK283.md has the reasoning for each.
+src/client/cl_console.c	Con_Dump_f	w	FS_SafeRelativeName
+src/client/cl_download.c	CL_CheckOrDownloadFile	r+b	CL_DownloadFilter
+src/client/cl_download.c	CL_ParseDownload	wb	engine-path
+src/client/cl_keyboard.c	Key_WriteConsoleHistory	w	fixed-name
+src/client/cl_main.c	CL_Record_f	wb	FS_SafeRelativeName
+src/client/cl_main.c	CL_WriteConfiguration	w	fixed-name
+src/client/cl_upscale.c	CL_UpscaleWriteFile	open	engine-path
+src/client/menu/rtpreset.c	RTP_SaveRows	w	RTP_NameOk
+src/client/refresh/gl1/metal/mgl_frame.c	mgl_dump_open	open	engine-path
+src/client/vid/refrecord.c	Rec_StartRecord	wb	engine-path
+src/client/vid/vid.c	VID_PinManifest	ab	engine-path
+src/client/vid/vid.c	VID_WriteTGA	wb	engine-path
+src/common/clientserver.c	Com_VPrintf	a	fixed-name
+src/common/clientserver.c	Com_VPrintf	w	fixed-name
+src/common/cvar.c	Cvar_WriteVariables	a	engine-path
+src/common/frame.c	Qcommon_Frame	w	fixed-name
+src/game/g_svcmds.c	SVCmd_WriteIP_f	wb	fixed-name
+src/game/savegame/savegame.c	WriteGame	wb	engine-path
+src/game/savegame/savegame.c	WriteLevel	wb	engine-path
+src/server/sv_cmd.c	SV_ServerRecord_f	wb	dotdot-test
+src/server/sv_save.c	CopyFile	wb	engine-path
+src/server/sv_save.c	SV_WriteLevelFile	wb	engine-path
+src/server/sv_save.c	SV_WriteServerFile	wb	fixed-name
