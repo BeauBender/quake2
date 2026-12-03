@@ -236,3 +236,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
 - [FIX259](../runbook/FIX259.md): the HDR items on an iPhone were greyed because `rmb_hdr_headroom` was a stub returning -1 on every platform; it now reads `UIScreen` `potentialEDRHeadroom` of the layer's window scene on iOS 16, the pure value choice is host-tested, the layer is already put in EDR; the on-device steps and log line
+- [FIX202](../runbook/FIX202.md): Cppcheck runs with `--check-level=exhaustive` so the `checkLevelNormal` notice (PRs 712, 719, 730) is gone; the fallback if the job nears its timeout is `--suppress=checkLevelNormal`
