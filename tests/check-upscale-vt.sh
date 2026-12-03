@@ -10,9 +10,11 @@
 # greys by the factor only, remembering nothing a run found.
 #
 # Reading the model's status can make macOS fetch the model (FIX261,
-# docs/runbook/FIX261.md), so a default run never reads it on the real
-# VideoToolbox and makes no configuration there: the real scaler scales
-# only under UPSCALE_VT_REQUIRE=1. Always, the same cases run against a
+# docs/runbook/FIX261.md), so the real scaling cases depend on the host: on
+# a virtual machine (kern.hv_vmm_present is 1) a default run asks nothing and
+# skips them; on real hardware a default run asks, and the status read can
+# make macOS start the model fetch; UPSCALE_VT_REQUIRE=1 forces them anywhere
+# (see the host list below). Always, the same cases run against a
 # fake scaler, which shows that (a) unsupported here and (b) no session
 # can start pass with one line, and fail under UPSCALE_VT_REQUIRE=1, and
 # that (c) wrong pixels or none fail, each with a mutant. Before building,
