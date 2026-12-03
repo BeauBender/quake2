@@ -442,7 +442,7 @@ EOF
 	# group, then KILL after the grace (BENCH_STOP_GRACE, 5 s, in bounded),
 	# so a step that ignores TERM (signstuck) takes the grace and a little
 	# more; the bound is that grace and 10 s beyond it (FIX206: 0.21 to
-	# 0.23 s for install-int-hang, about 5.2 s for sign-term-stuck). It is
+	# 0.23 s for install-int-hang, 5.0 to 5.2 s for sign-term-stuck). It is
 	# counted in 0.2 s polls, so a loaded runner gets more wall time, never
 	# less; a script that never acts on the signal still fails at the bound.
 	dt_bound=15
