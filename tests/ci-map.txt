@@ -180,7 +180,6 @@ product CHANGELOG
 product LICENSE
 product .claude/*
 product .githooks/*
-product .devcontainer/*
 product .editorconfig
 product .shellcheckrc
 product doc/*
