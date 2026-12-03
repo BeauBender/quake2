@@ -298,7 +298,7 @@ mtl_rtt_lights(unsigned packed)
 	return packed & MTL_RTT_LIGHTS_MASK;
 }
 
-/* the view of the accumulation (rm_rtt_view_t in C, the kernels' rm_rtt_view): 16 bytes */
+/* the view of the accumulation (rm_rtt_view_t in C; the kernels take this type, TASK288): 16 bytes */
 typedef struct
 {
 	float alpha;        /* rm_rtt_alpha: 0 accumulates nothing */
@@ -306,5 +306,12 @@ typedef struct
 	unsigned reset;     /* rm_rtt_step's reasons, 0 when the history is kept */
 	unsigned seq;       /* the view's number (rm_rtt_state_t's seq); the kernels do not read it */
 } mtl_rtt_view_t;
+
+/* TASK288: the host binds the view whole, so both sides must agree on its size */
+#ifdef __METAL_VERSION__
+static_assert(sizeof(mtl_rtt_view_t) == 16, "the view of the accumulation is 16 bytes on both sides");
+#else
+_Static_assert(sizeof(mtl_rtt_view_t) == 16, "the view of the accumulation is 16 bytes on both sides");
+#endif
 
 #endif /* MTL_RTT_MATH_H */

@@ -332,6 +332,15 @@ typedef struct
 } rm_rtdir_view_t;
 
 /*
+ * TASK288: the host binds the view whole; rm_rtdir.metal's rm_rtdir_view
+ * asserts the same size, and rm_rtptemporal.metal's rm_rtp_dirview reads
+ * its first 96 bytes (inv, vp, eye) at these offsets.
+ */
+_Static_assert(sizeof(rm_rtdir_view_t) == 192, "the view is rm_rtdir.metal's 192 bytes");
+_Static_assert(offsetof(rm_rtdir_view_t, vp) == 64, "rm_rtp_dirview's vp is at 64");
+_Static_assert(offsetof(rm_rtdir_view_t, eye) == 80, "rm_rtp_dirview's eye is at 80");
+
+/*
  * The view of a G-buffer view, as rm_rtsun_view: 0 when the product
  * cannot be inverted or znear is not above 0.
  */
