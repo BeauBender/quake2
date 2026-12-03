@@ -40,3 +40,48 @@ and stay where they are:
 - `Cvar_ServerWrote` callers: `src/common/cmdparser.c:619` (`vstr`) and `:820` (`$` expansion) run a server-written value as server text; `src/common/cvar.c:1000` (`Cvar_WriteVariables`) and `src/client/menu/rtpreset.c:299` (`rt_preset save`) leave a server-written value out of the player's files. `rtpreset.c` reads no `Cbuf_ExecutingServerText` and refuses no command.
 
 No other file in `src/` reads `Cbuf_ExecutingServerText`.
+
+## After: the registry
+
+| Baseline line | Registered in | Refusal printed |
+| --- | --- | --- |
+| `command upscale_textures` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `UPSCALE_SERVER_REFUSAL` (`src/client/header/upscale.h`), the same text |
+| `command import_md5` | `src/client/cl_main.c`, `Cmd_AddPlayerCommand` | `MD5IMPORT_SERVER_REFUSAL` (`src/client/header/md5import.h`), the same text |
+| `subcommand in_probe script` | `src/client/input/sdl3.c` (`IN_Init`), `Cmd_AddPlayerSubcommand` | the same literal |
+| `cvar nextdemo`, `cvar nextserver` | `cvar_playeronly[]` in `src/common/cvar.c` | unchanged (`Cvar_RefusedFromServer`) |
+
+The messages differ per command, so the registry keeps one refusal line per
+entry rather than one shared text. `CL_UpscaleAllowed` keeps the demo and
+remote-server states, and both commands still print their line for those;
+`in_probe` lost its inline branch. The cvar table is outside `cvar_t`.
+`git diff --stat refs/remotes/origin/main -- src/game/header src/client/vid/header/ref.h src/common/header/shared.h`
+prints nothing.
+
+One output difference, no change in what is refused: `upscale_textures` and
+`import_md5` checked their arguments before the server-text leg, so a server
+line with bad arguments printed the usage line and ran nothing. The registry
+refuses before the command runs, so that line now prints the refusal and still
+runs nothing.
+
+The unit probes that stood in for `upscale_textures` through
+`CL_UpscaleAllowed` (`test_alias_source.c`, `test_cvar_source.c`,
+`test_cbuf_defer.c`, `test_nextserver.c`) are registered player-only as it is.
+A refused probe line counts as a run that the gate did not let through, so their
+expected counts are unchanged.
+
+## Red and green
+
+- Red, the API declared with a stub that enforces nothing (`make test TEST_ARGS=cmd_playeronly`): `yq2test: 8 tests, 6 failed`.
+- Green, the registry enforced in `Cmd_ExecuteLine` (`make test TEST_ARGS=cmd_`): `yq2test: 18 tests, 0 failed`; the whole suite `yq2test: 658 tests, 0 failed`.
+
+## The equality proof
+
+`cmd_playeronly_baseline_equals_before` (`tests/unit/test_cmd_playeronly.c`)
+reads the baseline, requires every entry to be one of the five refusals traced
+above, run from server text and refused with the line it printed before, and
+every traced refusal in the baseline exactly once. `echo`, `set`, `alias`,
+`vstr` and a plain command still run from server text. With the baseline as it
+is: `yq2test: 1 tests, 0 failed`. With `command echo` added to it: `a baseline
+entry with no traced line: command echo` and `entries == PO_BEFORE_N: got 6,
+want 5`, `1 tests, 1 failed`. `tests/check-player-only-commands.sh` holds the
+baseline equal to the registrations in `src/`, so before equals after.
