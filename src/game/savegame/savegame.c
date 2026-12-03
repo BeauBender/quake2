@@ -291,6 +291,14 @@ FindSpawnfield(const char *key)
 	return NULL;
 }
 
+/* The engine supports entity numbers 0 to SHRT_MAX: this mirrors
+   MAX_SV_ENTNUM in src/server/sv_init.c and MAX_CL_ENTNUM in
+   src/client/header/client.h, both SHRT_MAX, so the limit is
+   SHRT_MAX + 1 edicts. Numbers above 1023 are sent and received (only
+   the per-frame visible count is capped, in cl_parse.c). The game
+   cannot see server.h, hence the local constant. */
+#define GAME_MAX_ENTITIES (SHRT_MAX + 1)
+
 static void
 InitAllocations(void)
 {
@@ -309,12 +317,13 @@ InitAllocations(void)
 		gi.cvar_forceset("maxentities", va("%d", num_c + 1));
 	}
 
-	/* The protocol and the engine's per-frame arrays are sized by
-	   MAX_EDICTS, so more entities than that cannot be sent. */
-	if (num_e > MAX_EDICTS)
+	/* More entities than the engine supports cannot be used; clamp
+	   before the allocation so a huge latched value cannot ask
+	   TagMalloc for gigabytes. */
+	if (num_e > GAME_MAX_ENTITIES)
 	{
-		num_e = MAX_EDICTS;
-		gi.cvar_forceset("maxentities", va("%d", MAX_EDICTS));
+		num_e = GAME_MAX_ENTITIES;
+		gi.cvar_forceset("maxentities", va("%d", GAME_MAX_ENTITIES));
 	}
 
 	g_edicts = gi.TagMalloc (num_e * sizeof(g_edicts[0]), TAG_GAME);
