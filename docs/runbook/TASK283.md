@@ -9,18 +9,23 @@ enumerates every site and compares it, in both directions, with
 
 ## What counts as a site
 
-A line outside a comment with `Q_fopen(` or `fopen(` whose last quoted string
-is a mode that writes or updates (`w`, `a`, or any mode with `+`), or a line
-with `O_WRONLY`, `O_RDWR`, `O_CREAT` or `O_APPEND` (the mode column then reads
-`open`). `fdopen` is not counted, its descriptor came from a counted `open`.
-Windows `_wfreopen` of stdout and stderr (`src/backends/windows/system.c`) is
-not counted: both paths are fixed, built beside the binary.
+Comments are stripped first. A site is a call of `Q_fopen`, `fopen`,
+`freopen`, `fdopen` or `SDL_IOFromFile` whose second argument is not the
+literal `"r"` or `"rb"`: the call is read up to its closing parenthesis, over
+several lines if need be, and a mode that is not a literal (a variable, a
+macro, a ternary) reads `?`. A call of `creat` reads `creat`, and a line with
+`O_WRONLY`, `O_RDWR`, `O_CREAT` or `O_APPEND` reads `open`. A declaration or
+definition of one of those names is not a call. Renames and removals are not
+opens and are not counted (see "Rework round 1").
 
-## The 23 sites (read from the code)
+## The 25 sites (read from the code)
 
 Validator `FS_SafeRelativeName`, `RTP_NameOk`, `CL_DownloadFilter` or
 `dotdot-test` is checked by the script: an `if (` line in the same function,
-before the open, with a `return` within 8 lines.
+before the open, whose own body returns (the single statement after the
+condition, or a statement of its `{ }` block one level deeper). A
+`dotdot-test` also has to test the opened path, or an argument of the line
+that builds it.
 
 | File | Function | Mode | Validator | Why the path is safe |
 | --- | --- | --- | --- | --- |
@@ -33,6 +38,7 @@ before the open, with a `return` within 8 lines.
 | `src/client/cl_upscale.c` | `CL_UpscaleWriteFile` | open | engine-path | `CL_UpscaleTempPath`, exclusive create, no symlink follow |
 | `src/client/menu/rtpreset.c` | `RTP_SaveRows` | w | `RTP_NameOk` | `rt_preset save <name>` |
 | `src/client/refresh/gl1/metal/mgl_frame.c` | `mgl_dump_open` | open | engine-path | pin harness directory, exclusive create, no symlink follow |
+| `src/client/refresh/gl1/metal/mgl_frame.c` | `mgl_dump_open` | ? | engine-path | `fdopen` of the descriptor the `open` above made, mode `append ? "ab" : "wb"` |
 | `src/client/vid/refrecord.c` | `Rec_StartRecord` | wb | engine-path | only caller `VID_StartRecord` refuses `..`, `/`, `\` and `:` first |
 | `src/client/vid/vid.c` | `VID_PinManifest` | ab | engine-path | `<pins_dir>/manifest.txt`, callers refuse `..` in the directory |
 | `src/client/vid/vid.c` | `VID_WriteTGA` | wb | engine-path | pin frame (callers refuse `..`) or `scrnshot/q2_NNNN.tga` |
@@ -40,12 +46,13 @@ before the open, with a `return` within 8 lines.
 | `src/common/clientserver.c` | `Com_VPrintf` | w | fixed-name | `qconsole.log` |
 | `src/common/cvar.c` | `Cvar_WriteVariables` | a | engine-path | the one caller passes `config.cfg` |
 | `src/common/frame.c` | `Qcommon_Frame` | w | fixed-name | `stats.log` |
-| `src/game/g_svcmds.c` | `SVCmd_WriteIP_f` | wb | fixed-name | `<game>/listip.cfg` |
+| `src/common/shared/shared.c` | `Q_fopen` | ? | wrapper | the wrapper's own `fopen(file, mode)`; every caller is its own site |
+| `src/game/g_svcmds.c` | `SVCmd_WriteIP_f` | wb | engine-path | `<game>/listip.cfg`; every set of `game` passes `FS_GameDirValid` |
 | `src/game/savegame/savegame.c` | `WriteGame` | wb | engine-path | name built by the server's save code |
 | `src/game/savegame/savegame.c` | `WriteLevel` | wb | engine-path | name built by the server's save code |
 | `src/server/sv_cmd.c` | `SV_ServerRecord_f` | wb | `dotdot-test` | `serverrecord <name>` refuses `..`, `/` and `\` |
 | `src/server/sv_save.c` | `CopyFile` | wb | engine-path | `SV_CopySaveGame`, whose `savegame <dir>` caller refuses `..`, `/` and `\` |
-| `src/server/sv_save.c` | `SV_WriteLevelFile` | wb | engine-path | `save/current/<map>.sv2` |
+| `src/server/sv_save.c` | `SV_WriteLevelFile` | wb | engine-path | `save/current/<map>.sv2`, a map that loaded (see "Rework round 1") |
 | `src/server/sv_save.c` | `SV_WriteServerFile` | wb | fixed-name | `save/current/server.ssv` |
 
 ## Findings
@@ -56,14 +63,13 @@ Two things for a person to judge, neither baselined as a defect:
 
 - `engine-path` and `fixed-name` cannot be checked by text. A new site that
   claims them is a reviewer's call, which is the point of the baseline.
-- `SV_WriteLevelFile` builds its name from `sv.name`, the map name. The map
-  command's own checks are what keep it a plain name; this card did not trace
-  them.
+- `SV_WriteLevelFile` builds its name from `sv.name`, the map name; the
+  trace that keeps it inside the game directory is in "Rework round 1".
 
 ## The check
 
 `tests/check-qfopen-sites.sh` runs the site scan, the two-way comparison and
-the validator rule, then ten self-cases on a scratch copy of the files the
+the validator rule, then self-cases (seventeen since rework round 1) on a scratch copy of the files the
 baseline names, each refused for its own reason: an unlisted new site, a stale
 baseline line, a mode changed from `rb` to `wb` at an unlisted site, a mode
 changed at a listed one, the validator call deleted, its result ignored, moved
@@ -72,8 +78,69 @@ untouched copy must pass first. It needs no compiler, SDL or game data.
 
 `tests/check-safe-names.sh` keeps its sixteen mutants of `Con_Dump_f` and
 `CL_Record_f` but its rule is now `check-qfopen-sites.sh --rule`, so the two
-checks cannot disagree; all sixteen are still refused.
+checks cannot disagree; all sixteen are still refused (eighteen since rework
+round 1).
 
 Red first: the commit that added the script, before the baseline existed,
 failed with `tests/baselines/qfopen-write.txt is missing`; the baseline made it
 green.
+
+## Rework round 1
+
+Both review passes refused `bf48f4b` on one blocker and one important
+finding.
+
+**B1, the guard must return itself.** The delegated rule took any `return`
+within 8 lines of the guard, so a guard that only printed and fell through to
+an unrelated `if (...) { return; }` passed. The `return` must now be the single
+statement after the condition, or a statement of the guard's own `{ }` block
+at one level deeper than the `if`, whose previous line ends a statement (so
+not the body of a nested `if`); the block ends at the `}` at the guard's
+indentation. A condition may span lines (`SV_ServerRecord_f`). The
+fall-through mutant is self-case 11 of `check-qfopen-sites.sh`, and a mutant
+of both `Con_Dump_f` and `CL_Record_f` in `check-safe-names.sh` (18 mutants).
+
+**I1, the scan fails closed.** The mode was the last quoted string on the
+line and was not reset between lines. Each call's mode is now its own second
+argument, read up to the call's closing parenthesis, and anything but `"r"`
+or `"rb"` is a site; `freopen`, `fdopen`, `creat` and `SDL_IOFromFile` are
+counted. Today's tree gains two sites, both baselined above: the `fdopen` in
+`mgl_dump_open` and the `fopen` inside `Q_fopen` (new word `wrapper`, not
+checkable by text, like `fixed-name` and `engine-path`). New self-cases: a
+variable mode after a read open (which also covers the stale mode), a call
+split over two lines after a read open, a read-like literal later on the
+line, `freopen` and `SDL_IOFromFile`. No unvalidated site turned up.
+
+**N3, a `..` test on the right variable.** `dotdot-test` holds only when
+`strstr` reads the opened path, or an argument of a line before the open, in
+the same function, that builds that path (`Com_sprintf`, `snprintf`,
+`strcpy` and the like with the path as their first argument). In
+`SV_ServerRecord_f` the test reads `Cmd_Argv(1)` and `Com_sprintf(name, ...,
+Cmd_Argv(1))` builds `name`. A self-case moves the test to `Cmd_Argv(2)`.
+By text the check cannot see the path rebuilt between that line and the
+open; a reviewer still reads a new `dotdot-test` line.
+
+**N1.** `SVCmd_WriteIP_f` writes `<game>/listip.cfg`, not a fixed name. It is
+`engine-path`: every set of the `game` cvar goes through `FS_GameDirValid`
+(`src/common/cvar.c`: `Cvar_RefusedGameValue`, called from `Cvar_GetNew`,
+`Cvar_Get`, `Cvar_SetVar` and `Cvar_FullSet`, and `Cvar_Command`), which refuses `..`,
+`/`, `\`, `:` and control bytes (`src/common/filesystem.c`).
+
+**N2, `SV_WriteLevelFile`.** `sv.name` is the map argument (`SV_SpawnServer`
+in `src/server/sv_init.c`). Both callers, `SV_GameMap_f` and `SV_Savegame_f`,
+require `sv.state == ss_game`, and a game level is only reached after
+`CM_LoadMap("maps/<name>.bsp")` loaded the map; a failed load is
+`Com_Error(ERR_DROP)`. That load goes through `FS_FOpenFile`, which refuses a
+name with a `..` component (`FS_NameEscapes`). So the `.sv2` name is a map
+that exists inside the search paths.
+
+**N4.** The Windows `_wfopen` (`src/common/shared/shared.c`, inside the
+Windows `Q_fopen`) and `_wfreopen` of stdout and stderr
+(`src/backends/windows/system.c`) are not matched. Windows is not built
+(record 0008); no change.
+
+**Possible follow-up.** Renames and removals write too and are not counted:
+`rename` and `unlink` in `src/client/cl_upscale.c`, `remove` in
+`VID_WriteTGA` (`src/client/vid/vid.c`), `Sys_Rename` and `Sys_Remove` of the
+download's temp file (`src/client/cl_download.c`) and `Sys_RemoveDir` of a
+save slot (`src/client/menu/menu.c`). They are outside this card.
