@@ -21,7 +21,24 @@ cd "$here"
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT INT TERM
 
+# The harness sets lightlen itself, so the line that gives it its value in
+# each Mod_LoadBrushModel is pinned here (FIX17 round 1, I1): the real
+# Mod_LoadBrushModel cannot run under the stubs. Without that line every lit
+# face of every map is refused. It must follow the lighting-lump step and
+# come before Mod_LoadFaces.
 fail=0
+for f in gl1/gl1_model.c gl3/gl3_model.c soft/sw_model.c; do
+	src=src/client/refresh/$f
+	ll=$(grep -n '^[[:space:]]*mod->lightlen = header->lumps\[LUMP_LIGHTING\]\.filelen;' "$src" | cut -d: -f1)
+	ld=$(grep -n '^[[:space:]]*Mod_LoadLighting *(&mod->lightdata' "$src" | cut -d: -f1)
+	fc=$(grep -n '^[[:space:]]*Mod_LoadFaces *(mod,' "$src" | cut -d: -f1)
+	if [ "$(echo "$ll" | wc -w)" -ne 1 ] || [ -z "$ld" ] || [ -z "$fc" ] ||
+		[ "$ll" -le "$ld" ] || [ "$ll" -ge "$fc" ]; then
+		echo "check-refresh-bounds: $src does not set mod->lightlen from the lighting lump between Mod_LoadLighting and Mod_LoadFaces" >&2
+		fail=1
+	fi
+done
+
 for r in gl1 gl3 soft; do
 	if ! tests/refresh/build.sh "$r" "$tmp" > "$tmp/cc.out" 2>&1; then
 		cat "$tmp/cc.out"

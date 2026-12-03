@@ -66,3 +66,21 @@ D7 (`Mod_ForName` short file), D8 (`Mod_DecompressVis` and `Mod_ClusterPVS`), D9
 `hunkSize` sum: all in `files/models.c` and `files/pvs.c`, which wait for FIX3. D11 is already
 done by `Mod_CheckFaceEdges`, except the `numedges` bound D10 now has. Stock maps rendering
 unchanged is the orchestrator's check against game data; nothing here ran the game.
+
+## Rework round 1
+
+The correctness review (I1, N3, N4) of `a268129`:
+
+- **I1, the `lightlen` assignment.** The real `Mod_LoadBrushModel` cannot run under the harness stubs
+  (every shared loader it calls aborts), and the harness sets `lightlen` itself. So the assignment is
+  pinned textually in `tests/check-refresh-bounds.sh`, the way `tests/check-bsp-loader.sh` pins its
+  call order: in each of `gl1_model.c`, `gl3_model.c` and `sw_model.c` the line
+  `mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;` must exist exactly once, after the
+  `Mod_LoadLighting` call and before the `Mod_LoadFaces` call. Mutant: the line deleted from all three
+  loaders gives `check-refresh-bounds: src/client/refresh/gl1/gl1_model.c does not set mod->lightlen
+  from the lighting lump between Mod_LoadLighting and Mod_LoadFaces` (and the same for gl3 and soft),
+  exit 1.
+- **N3, several styles.** `styles = {0,1,255,255}`, `lightofs 0`: `lightlen 23` is refused and
+  `lightlen 24` loads, in each renderer with its own extents (gl1 and gl3: 21 checks, soft: 16).
+- **N4.** `tests/ci-checks.txt` lists `check-refrecord.sh` before `check-refresh-bounds.sh`, as
+  `tests/ci-map.txt` does.

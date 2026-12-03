@@ -150,6 +150,8 @@ setup(int texflags, int lightlen)
 }
 
 /* 1 when the face loads, 0 when it was refused (refusal holds the text) */
+static int nstyles = 1;
+
 static int
 load_face(int numedges, int lightofs)
 {
@@ -159,7 +161,7 @@ load_face(int numedges, int lightofs)
 	memset(&face, 0, sizeof(face));
 	face.numedges = (short)numedges;
 	face.styles[0] = 0;
-	face.styles[1] = 255;
+	face.styles[1] = nstyles > 1 ? 1 : 255;
 	face.styles[2] = 255;
 	face.styles[3] = 255;
 	face.lightofs = lightofs;
@@ -222,6 +224,14 @@ main(void)
 	setup(SURF_WARP, 0);
 	CHECK(!load_face(MAXEDGES, -1));
 #endif
+
+	/* several styles: each one is its own run of samples */
+	nstyles = 2;
+	setup(0, 23);
+	CHECK(!load_face(4, 0));      /* one byte short of two runs */
+	setup(0, 24);
+	CHECK(load_face(4, 0));
+	nstyles = 1;
 
 	printf("refresh_bounds_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
