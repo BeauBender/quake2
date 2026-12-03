@@ -111,7 +111,7 @@ scan()
 		# path line s opens, or an argument of a line before s, in the same
 		# function, that builds v (Com_sprintf, snprintf, strcpy and the like
 		# with v as their first argument)
-		function bound(i, s, v,   x, r, t, a) {
+		function bound(i, s, v,   x, r, t, na, k, y) {
 			x = dx[i]
 			if (v == "" || x == "") return 0
 			if (x == v) return 1
@@ -119,10 +119,15 @@ scan()
 				if (fn[r] != fn[s] || cm[r]) continue
 				t = code[r]
 				if (!match(t, /(^|[^A-Za-z0-9_])(Com_sprintf|Q_snprintf|snprintf|sprintf|Q_strlcpy|strlcpy|strncpy|strcpy)[ \t]*\(/)) continue
-				a = substr(t, RSTART + RLENGTH); sub(/^[ \t]*/, "", a)
-				if (substr(a, 1, length(v)) != v) continue
-				a = substr(a, length(v) + 1)
-				if (a ~ /^[ \t]*,/ && index(a, x)) return 1
+				# split the arguments of the builder as callargs does; one of
+				# them, not a literal and not FS_Gamedir(), must be x itself
+				na = callargs(r, substr(t, RSTART + RLENGTH))
+				if (na < 2 || trim(A[1]) != v) continue
+				for (k = 2; k <= na; k++) {
+					y = trim(A[k])
+					if (y ~ /^"/ || y == "FS_Gamedir()") continue
+					if (y == x) return 1
+				}
 			}
 			return 0
 		}
@@ -164,8 +169,12 @@ scan()
 				t = trim(raw[i]); cm[i] = 0
 				if (inblock) { cm[i] = 1; if (index(t, "*/")) inblock = 0 }
 				else if (t ~ /^\/\//) { cm[i] = 1 }
-				else if (t ~ /^\/\*/) { cm[i] = 1; if (!index(t, "*/")) inblock = 1 }
-				else if (t ~ /^\*/) { cm[i] = 1 }
+				else if (t ~ /^\/\*/) {
+					# a leading /* */ with code after it on the line: scan the code
+					if (!index(t, "*/")) { cm[i] = 1; inblock = 1 }
+					else if (trim(strip(t)) == "") cm[i] = 1
+				}
+				else if (t ~ /^\*\// || t ~ /^\*([ \t]|$)/) { cm[i] = 1 }
 				code[i] = cm[i] ? "" : strip(raw[i])
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
@@ -179,11 +188,13 @@ scan()
 			}
 			for (i = 1; i <= NR; i++) {
 				if (cm[i] || fn[i] == "") continue
-				t = trim(raw[i]); k = ""
+				# each guard is anchored: after the validator call comes the end
+				# of the condition or ||, so "if (!X(n) && 0)" does not count
+				t = trim(code[i]); k = ""
 				if (t ~ /^if \(!FS_SafeRelativeName\(Cmd_Argv\(1\)\)\)$/) k = "FS_SafeRelativeName"
-				else if (t ~ /^if \(!RTP_NameOk\(/) k = "RTP_NameOk"
-				else if (t ~ /^if \(CL_DownloadFilter\(/) k = "CL_DownloadFilter"
-				else if (t ~ /^if \(strstr\([^,]*, "\.\."\)/) {
+				else if (t ~ /^if \(!RTP_NameOk\([^()]*\)(\)$| \|\|)/) k = "RTP_NameOk"
+				else if (t ~ /^if \(CL_DownloadFilter\([^()]*\)(\)$| \|\|)/) k = "CL_DownloadFilter"
+				else if (t ~ /^if \(strstr\([^,]*, "\.\."\)(\)$| \|\|)/) {
 					k = "dotdot-test"; x = t; sub(/^if \(strstr\(/, "", x); sub(/, "\.\."\).*/, "", x); dx[i] = trim(x)
 				}
 				if (k == "") continue
@@ -381,7 +392,29 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	sed 's/if (strstr(Cmd_Argv(1), "..") ||/if (strstr(Cmd_Argv(2), "..") ||/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
 	runcase ".. test on a variable the path is not built from" "without dotdot-test"
 
-	selfmsg=", 17 self-cases refused"
+	# rework round 2: a code line that starts with "*" is not a comment
+	mkcopy
+	printf '\nvoid\nNewWriter(FILE **out, const char *x)\n{\n\t*out = fopen(x, "wb");\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "a code line that starts with *" "unlisted write site.*NewWriter"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *f;\n\t/* c */ f = fopen(x, "w");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "code after a leading comment" "unlisted write site.*NewWriter"
+
+	# the .. test must read one whole argument of the builder
+	mkcopy
+	sed 's/if (strstr(Cmd_Argv(1), "..") ||/if (strstr(FS_Gamedir(), "..") ||/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	runcase ".. test on FS_Gamedir()" "without dotdot-test"
+
+	mkcopy
+	sed 's/if (strstr(Cmd_Argv(1), "..") ||/if (strstr(s, "..") ||/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	runcase ".. test on a one-letter variable inside sizeof" "without dotdot-test"
+
+	mkcopy
+	sed 's/if (!RTP_NameOk(cmd, name) ||/if (!RTP_NameOk(cmd, name) \&\& 0 ||/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
+	runcase "validator anded with 0" "without RTP_NameOk"
+
+	selfmsg=", 22 self-cases refused"
 else
 	selfmsg=""
 fi
