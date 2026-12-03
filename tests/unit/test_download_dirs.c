@@ -2204,6 +2204,28 @@ TEST(download_owed_bound)
 	dlw_done();
 }
 
+/* a second serverdata, with no answer between, does not extend the wait:
+   it ends 10 s after the first (FIX285) */
+TEST(download_owed_bound_two_serverdata)
+{
+	dle_level("dlowbound2", 0, 0);
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 0);
+	cls.realtime = 9000;
+	dlo_serverdata();
+	dlw_precache();
+	cls.realtime = 14000;
+	dlo_serverdata();
+	dlw_precache();
+	cls.realtime = 18999;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 19000;
+	CL_CheckDownloadWait();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dlw_done();
+}
+
 /* a download typed while disconnected owes nothing: the next connection's
    Netchan_Setup erases it unsent (review B1) */
 TEST(download_owed_reviewer_connect)
