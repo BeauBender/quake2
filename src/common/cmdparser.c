@@ -986,28 +986,121 @@ Cmd_AddCommand(const char *cmd_name, xcommand_t function)
 	*pos = cmd;
 }
 
+/*
+ * The player-only registry (TASK284): the commands, and the first
+ * arguments of a command, that a line holding a server's bytes may not
+ * run, each with the line it prints instead. It is the one list of what
+ * refuses server text; Cmd_ExecuteLine asks it before it runs a
+ * command, so a command registered here needs no check of its own.
+ * tests/check-player-only-commands.sh holds the registrations against
+ * tests/baselines/player-only-commands.txt.
+ */
+typedef struct cmd_playeronly_s
+{
+	struct cmd_playeronly_s *next;
+	char *name;
+	char *arg1;          /* NULL: the whole command */
+	char *refusal;
+} cmd_playeronly_t;
+
+static cmd_playeronly_t *cmd_playeronly;
+
+static void
+Cmd_AddPlayerOnly(const char *cmd_name, const char *arg1, const char *refusal)
+{
+	cmd_playeronly_t *p;
+
+	for (p = cmd_playeronly; p; p = p->next)
+	{
+		if (!Q_strcasecmp(p->name, cmd_name) &&
+			((!p->arg1 && !arg1) || (p->arg1 && arg1 && !strcmp(p->arg1, arg1))))
+		{
+			Z_Free(p->refusal);
+			p->refusal = CopyString(refusal);
+			return;
+		}
+	}
+
+	p = Z_Malloc(sizeof(*p));
+	p->name = CopyString(cmd_name);
+	p->arg1 = arg1 ? CopyString(arg1) : NULL;
+	p->refusal = CopyString(refusal);
+	p->next = cmd_playeronly;
+	cmd_playeronly = p;
+}
+
+/* removes every entry for cmd_name, with Cmd_RemoveCommand */
+static void
+Cmd_RemovePlayerOnly(const char *cmd_name)
+{
+	cmd_playeronly_t *p, **back;
+
+	back = &cmd_playeronly;
+
+	while ((p = *back) != NULL)
+	{
+		if (!Q_strcasecmp(p->name, cmd_name))
+		{
+			*back = p->next;
+			Z_Free(p->name);
+
+			if (p->arg1)
+			{
+				Z_Free(p->arg1);
+			}
+
+			Z_Free(p->refusal);
+			Z_Free(p);
+			continue;
+		}
+
+		back = &p->next;
+	}
+}
+
+/*
+ * Registers a command that only the player's text may run: a line that
+ * holds a server's bytes prints refusal instead (Cmd_ExecuteLine).
+ */
 void
 Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal)
 {
-	(void)refusal;
 	Cmd_AddCommand(cmd_name, function);
+	Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
 }
 
+/*
+ * The same for one first argument of cmd_name, compared exactly: the
+ * command's other uses stay open to a server's line. The command itself
+ * is registered with Cmd_AddCommand; removing it removes this.
+ */
 void
 Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
 		const char *refusal)
 {
-	(void)cmd_name;
-	(void)arg1;
-	(void)refusal;
+	Cmd_AddPlayerOnly(cmd_name, arg1, refusal);
 }
 
+/* the refusal for cmd_name with arg1, NULL if a server line may run it */
 const char *
 Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1)
 {
-	(void)cmd_name;
-	(void)arg1;
+	cmd_playeronly_t *p;
+
+	for (p = cmd_playeronly; p; p = p->next)
+	{
+		if (Q_strcasecmp(p->name, cmd_name))
+		{
+			continue;
+		}
+
+		if (!p->arg1 || (arg1 && !strcmp(p->arg1, arg1)))
+		{
+			return p->refusal;
+		}
+	}
+
 	return NULL;
 }
 
@@ -1032,6 +1125,7 @@ Cmd_RemoveCommand(const char *cmd_name)
 		{
 			*back = cmd->next;
 			Z_Free(cmd);
+			Cmd_RemovePlayerOnly(cmd_name);
 			return;
 		}
 
@@ -1383,6 +1477,17 @@ Cmd_ExecuteLine(char *text)
 	{
 		if (!Q_strcasecmp(cmd_argv[0], cmd->name))
 		{
+			const char *refusal;
+
+			/* the player-only registry: the one place a command
+			   refuses a line that holds a server's bytes (TASK284) */
+			if (Cbuf_ExecutingServerText() &&
+				(refusal = Cmd_PlayerOnlyRefusal(cmd->name, Cmd_Argv(1))) != NULL)
+			{
+				Com_Printf("%s", refusal);
+				return;
+			}
+
 			if (!cmd->function)
 			{
 				/* forward to server command */
