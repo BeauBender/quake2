@@ -2604,6 +2604,19 @@ st_content_tags() { # TASK133: every scenario has its tags, and one without enti
     ct_fx ok '// fxa' 'set timedemo 1' 'set r_drawworld 1' 'set cl_entities 0' 'set cl_particles 0' 'set cl_lights 0' 'set r_metalfx 1' -- '// fxb' 'set timedemo 1' 'set r_drawworld 1' 'set cl_entities 1' 'set cl_particles 0' 'set cl_lights 0' || return 1
     # a band line that does not parse is a problem of the check too
     ct_fx "fxa.cfg: a footprint line is" '// fxa' '//footprint darker 0..0.05' 'set timedemo 1' 'set r_drawworld 1' 'set cl_entities 0' 'set cl_particles 0' 'set cl_lights 0' -- "${fxb[@]}" || return 1
+    # TASK292: a scratch scenario a killed tool left (rtvar- from the rt-variations tool, mfxr- from the
+    # MetalFX report) is named, with the rm that clears it, and the check deletes nothing
+    ct_fresh
+    local pre
+    for pre in rtvar mfxr; do
+        cp "$d/world.cfg" "$d/$pre-x.cfg"
+        rc=0; out=$(check_content "$d/README.md" "$d") || rc=$?
+        [ "$rc" != 0 ] || { st_fail "a leftover $pre-x.cfg must fail"; return 1; }
+        case $out in *"leftover scratch scenario $d/$pre-x.cfg"*"rm '$d/$pre-x.cfg'"*) ;; *) st_fail "a leftover $pre-x.cfg must be named with its rm line, got: $out"; return 1;; esac
+        [ -f "$d/$pre-x.cfg" ] || { st_fail "the check must not delete $pre-x.cfg"; return 1; }
+        rm -f "$d/$pre-x.cfg"
+    done
+    out=$(check_content "$d/README.md" "$d") || { st_fail "the scratch files removed, the tree must pass again: $out"; return 1; }
 }
 st_compare_basic() {
     fixture gl1 ref "$tmp/a.tga"; fixture metal "$cid" "$tmp/b.tga"
