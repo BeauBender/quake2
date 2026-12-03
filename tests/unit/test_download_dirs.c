@@ -21,6 +21,7 @@
 
 #include "test.h"
 #include "../../src/client/header/client.h"
+#include "stub_client.h"
 
 void CL_ParseDownload(void);
 void CL_ForgetDownloads(void);
@@ -2058,6 +2059,7 @@ dlo_serverdata(void)
 {
 	char game[MAX_OSPATH];
 
+	stub_client_cvars();
 	Q_strlcpy(game, fs_gamedir, sizeof(game));
 	SZ_Init(&net_message, dlo_buf, sizeof(dlo_buf));
 	MSG_WriteByte(&net_message, svc_serverdata);
