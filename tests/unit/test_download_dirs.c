@@ -2242,6 +2242,7 @@ TEST(download_owed_reconnect)
 
 	/* a client_connect from the server it connects to, through the
 	   real CL_ReadPackets */
+	stub_client_cvars();
 	NET_Config(false);
 	SZ_Init(&sink, sinkbuf, sizeof(sinkbuf));
 
