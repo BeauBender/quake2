@@ -1878,13 +1878,17 @@ touches the scene files, as the shadows do: `RM_RTS_MapBuilt`,
    dlight in range and no sun visibility must equal the RT-off pixel within
    1/255, checked by a `framediff` run between the RT-off frame and the
    RT-on frame masked by the visibility buffer, a `--mask` option RT2 adds).
-   What it cannot judge: whether the look is right. **The owner
-   checkpoints:** after RT3 to RT6 each land, the owner views the four RT
-   scenarios once and either accepts (the pins are recorded) or sets the
-   cvar defaults differently (the card re-records). After RT12 the owner
-   may also set another image-quality floor than the one RT12 proposes,
-   and settles INFORM12 (section 2, the default policy); RT10 does not
-   wait for either. No other person-in-the-loop step exists on this path.
+   What it cannot judge: whether the look is right. **The look
+   decision (decision 0004):** after RT3 to RT6 each land, the loop judges
+   the four RT scenarios, records the decision with its reasons and how to
+   reverse it on the card (RTA, INFORM11) and records the pins; the owner
+   may view them afterwards and set the cvar defaults differently (the card
+   re-records). After RT12 the loop likewise settles the image-quality floor
+   and INFORM12 (section 2, the default policy); the owner may reverse
+   either; RT10 does not wait for either. No person-in-the-loop step exists
+   on this path; the standing rules (no install or dependency without
+   approval, no savegame, protocol or module API change without a card,
+   game data never uploaded, hardware-blocked stays blocked) are unchanged.
 
 ## 6. Sub-cards
 

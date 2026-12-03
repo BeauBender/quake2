@@ -35,5 +35,7 @@ script's output are the supported path there.
 
 `savegame.c` says to bump `SAVEGAMEVER` whenever the tables change. A bump
 makes the game refuse every older save, and this project promises
-backward-compatible savegames. Do not bump it on your own: say on the card
-or PR that the tables changed, and let the owner decide.
+backward-compatible savegames. A bump is a savegame format change, which needs a card that
+asks for it: say on the card or PR that the tables changed and file that
+card. The loop decides it there and records the reasons and how to reverse
+it; the owner may reverse it afterwards.

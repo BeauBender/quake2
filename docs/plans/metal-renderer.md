@@ -7,12 +7,12 @@
 
 ## Cards generated
 
-Decision record (owner-gated, `manual:BeauBender`):
+Decision record (the loop decides and records each decision on its card, decision 0004; the owner may reverse it afterwards):
 - INFORM7 — Ray-tracing approach: do not import Q2RTXM; Metal rasterizer first, hybrid RT on real hardware (closed, accepted by the owner on 2026-11-12)
 - INFORM8 (#35) — Metal path: pin at two seams, grow an in-tree OpenGL-subset shim first, then specialize into native `ref_metal` (closed, accepted by the owner on 2026-11-12)
 - INFORM9 (#36) — Pin fixtures: reference frames and traces come from the owner's game data on a Mac where `ref_gl1` runs, kept in a local pin store; CI runs only synthetic traces (closed, accepted by the owner on 2026-11-12)
-- INFORM11 (#101) — the look of the four ray-traced effects, accepted by the owner from the frames RT3 to RT6 captured (owner-gated, `gate:manual:BeauBender`) — depends on TASK55, TASK56, TASK57, TASK58
-- INFORM12 (#262) — how ray tracing meets each display's refresh: TASK105 chose an internal resolution upscaled by the MetalFX temporal scaler (option A); on hold by the owner since 2026-11-14, with options A to E costed over the target matrix of the ray-tracing design (TASK116), open until RT12's image-quality data exists (owner-gated, `gate:manual:BeauBender`)
+- INFORM11 (#101) — the look of the four ray-traced effects, accepted by the owner from the frames RT3 to RT6 captured (decided by the loop, reversible by the owner) — depends on TASK55, TASK56, TASK57, TASK58
+- INFORM12 (#262) — how ray tracing meets each display's refresh: TASK105 chose an internal resolution upscaled by the MetalFX temporal scaler (option A); on hold by the owner since 2026-11-14, with options A to E costed over the target matrix of the ray-tracing design (TASK116), open until RT12's image-quality data exists (the loop decides then, under decision 0004)
 
 Work cards:
 - TASK20 — Static-link build mode (platform) — tier T0

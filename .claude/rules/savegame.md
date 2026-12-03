@@ -12,7 +12,7 @@ paths:
   entries to add.
 - Do not bump `SAVEGAMEVER` in `src/game/savegame/savegame.c` and do not
   change `edict_t`, `gclient_t` or the field tables in
-  `src/game/savegame/tables/` without the owner's decision on the card:
+  `src/game/savegame/tables/` without a card that asks for it (decision 0004 keeps this rule):
   either one breaks every existing save.
 - `game_import_t` and `game_export_t` (`src/game/header/game.h`) are the
   module API shared with the xatrix, rogue and ctf addons. Never change

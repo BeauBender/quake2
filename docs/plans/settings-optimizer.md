@@ -638,4 +638,4 @@ The question decides TASK205, and only TASK205:
 
 Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.
-TASK205 does nothing until the owner answers.
+TASK205 takes the plan's default (no device-class table) and records that decision, its reasons and how to reverse it on the card; the owner may reverse it afterwards (decision 0004).

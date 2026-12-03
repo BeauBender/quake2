@@ -23,6 +23,6 @@ Limits
 - Ray tracing needs T1 and T2 hardware. On this VM, do only what the manifest marks T0.
 - If SDL3 or any other tool is missing, report it and stop that card. Do not install anything.
 - Do not change the savegame format, the network protocol or a module API.
-- RTA waits for the owner. Do not close it yourself.
+- RTA is a decision card: decide it from the frames RT3 to RT6 captured, record the decision with its reasons and how to reverse it on the card, and proceed (decision 0004). The owner may reverse it afterwards. The standing rules above (no install, no savegame, protocol or module API change, game data never uploaded, hardware-blocked stays blocked) are unchanged.
 
-Report when you stop: the pull request for the branch, the id filed for each manifest key, each card finished with its pull request, and everything blocked, saying whether it waits on hardware or on the owner.
+Report when you stop: the pull request for the branch, the id filed for each manifest key, each card finished with its pull request, and everything blocked, saying whether it waits on hardware or on a standing rule (an install, a dependency, a savegame, protocol or module API change that needs a card).

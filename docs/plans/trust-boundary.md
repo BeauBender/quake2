@@ -7,7 +7,7 @@
 
 ## Cards generated
 
-Decision records (owner-gated, `manual:BeauBender`):
+Decision records (the loop decides and records each decision, its reasons and how to reverse it on the card, and proceeds, decision 0004; the owner may reverse it afterwards):
 - INFORM1 — Remove OGG music (stb_vorbis), WAV tracks instead
 - INFORM2 — Remove stb_image and stb_image_resize
 - INFORM3 — Remove GL3 renderer and its vendored libraries
@@ -196,8 +196,9 @@ Common practice for a long-lived fork, which this plan adopts:
 1. Security residuals (independent, small).
 2. High-confidence removals: curl, OpenAL, GLES renderers, CMake/winbuild/zip,
    CI pinning, minizip/miniz, stb_image_write, SDL2 paths.
-3. INFORM-gated removals once the owner closes the decision cards: stb_vorbis,
-   stb_image, GL3, SDL3 vendoring, CI platform scope.
+3. INFORM-gated removals, which the loop decides and records on each decision
+   card (decision 0004) and then makes without waiting; the owner may reverse
+   them: stb_vorbis, stb_image, GL3, SDL3 vendoring, CI platform scope.
 4. Audits on what remains; manifest and hash check into the gate.
 5. Fork documentation throughout, finalised after the removals settle.
 

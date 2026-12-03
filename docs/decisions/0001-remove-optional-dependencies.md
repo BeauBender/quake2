@@ -23,6 +23,11 @@ Remove the optional pieces whose feature the game does not need:
 Further removals (stb libraries, the GL3 renderer, SDL provenance) are open
 cards in the plan, several gated on owner decisions.
 
+Note, 2026-12-03: decision 0004 supersedes the gating. Those decision cards
+are decided by the loop, which records the decision, its reasons and how to
+reverse it on the card and proceeds; the owner may reverse it afterwards.
+The approval rule for installs and new dependencies is unchanged.
+
 ## Consequences
 
 - Smaller trust surface: no HTTP client, no zip parser, no second audio or
