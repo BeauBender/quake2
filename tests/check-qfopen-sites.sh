@@ -15,7 +15,8 @@
 #   engine-path          a path the engine built itself (savegame, pin frame)
 #
 # The first four are checked: the guard must be an `if (` line in the same
-# function, before the open, with a return within 8 lines; comment lines do
+# function, before the open, whose own body returns (the single statement
+# after the condition, or a statement of its { } block); comment lines do
 # not count (CLAUDE.md: FS_CreatePath refuses "..", Q_fopen does not). The
 # last two cannot be checked by text and are what a person writes down.
 # The site list is compared with the baseline in both directions: a site
@@ -37,6 +38,64 @@ scan()
 	for _f in "$@"; do
 		awk -v file="$_f" '
 		function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+		function indent(s) { match(s, /^[ \t]*/); return substr(s, 1, RLENGTH) }
+		# strip(s): s without its // and /* */ comments; quoted text is kept
+		function strip(s,   i, c, q, out, e) {
+			if (index(s, "/") == 0) return s
+			out = ""; q = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (q != "") {
+					out = out c
+					if (c == "\\") { i++; out = out substr(s, i, 1) }
+					else if (c == q) q = ""
+					continue
+				}
+				if (c == "\"" || c == "\047") { q = c; out = out c; continue }
+				if (c == "/" && substr(s, i + 1, 1) == "/") break
+				if (c == "/" && substr(s, i + 1, 1) == "*") {
+					e = index(substr(s, i + 2), "*/")
+					if (e == 0) break
+					i = i + 2 + e; out = out " "; continue
+				}
+				out = out c
+			}
+			return out
+		}
+		# net(s): opening minus closing parentheses outside quoted text
+		function net(s,   i, c, n, q) {
+			n = 0; q = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (q != "") { if (c == "\\") i++; else if (c == q) q = ""; continue }
+				if (c == "\"" || c == "\047") q = c
+				else if (c == "(") n++
+				else if (c == ")") n--
+			}
+			return n
+		}
+		function isret(s) { return s ~ /^return([ \t;(]|$)/ }
+		# guarded(i): the if-condition that starts on line i is followed by a
+		# return of its own: either the single next statement, or a statement
+		# of its { } block at one level deeper than the if, the line before it
+		# ending a statement (so not the body of a nested if)
+		function guarded(i,   d, e, j, r, ind, ok, prev) {
+			d = net(code[i]); e = i
+			while (d > 0 && e < i + 10 && e < NR) { e++; if (!cm[e]) d += net(code[e]) }
+			if (d != 0 || trim(code[e]) !~ /\)$/) return 0
+			for (j = e + 1; j <= NR && (cm[j] || trim(code[j]) == ""); j++) ;
+			if (j > NR || fn[j] != fn[i]) return 0
+			if (isret(trim(code[j]))) return 1
+			if (trim(code[j]) != "{") return 0
+			ind = indent(raw[i]); ok = 0; prev = "{"
+			for (r = j + 1; r <= NR && fn[r] == fn[i]; r++) {
+				if (cm[r] || trim(code[r]) == "") continue
+				if (trim(code[r]) == "}" && indent(raw[r]) == ind) return ok
+				if (indent(raw[r]) == ind "\t" && isret(trim(code[r])) && prev ~ /[;{}]$/) ok = 1
+				prev = trim(code[r])
+			}
+			return 0
+		}
 		{ raw[NR] = $0 }
 		END {
 			inblock = 0; cur = ""
@@ -46,6 +105,7 @@ scan()
 				else if (t ~ /^\/\//) { cm[i] = 1 }
 				else if (t ~ /^\/\*/) { cm[i] = 1; if (!index(t, "*/")) inblock = 1 }
 				else if (t ~ /^\*/) { cm[i] = 1 }
+				code[i] = cm[i] ? "" : strip(raw[i])
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
 					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") cur = name
@@ -64,10 +124,7 @@ scan()
 				else if (t ~ /^if \(CL_DownloadFilter\(/) k = "CL_DownloadFilter"
 				else if (t ~ /^if \(strstr\(.*"\.\."\)/) k = "dotdot-test"
 				if (k == "") continue
-				for (j = i + 1; j <= i + 8 && j <= NR; j++) {
-					if (fn[j] != fn[i]) break
-					if (!cm[j] && trim(raw[j]) ~ /^return[ ;]/) { gl[i] = k; break }
-				}
+				if (guarded(i)) gl[i] = k
 			}
 			for (s = 1; s <= NR; s++) {
 				if (cm[s]) continue
