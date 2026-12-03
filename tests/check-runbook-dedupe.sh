@@ -89,9 +89,13 @@ fixture()
 	cp .gitattributes "$d/.gitattributes" || return 2
 	cp scripts/dedupe-runbook-index.sh "$d/scripts/" || return 2
 	cp tests/check-runbook-index.sh "$d/tests/" || return 2
-	printf '# Index\n\n%s\n' "$row9_old" > "$d/$index" || return 2
-	printf '# FIX9\n' > "$d/docs/runbook/FIX9.md" || return 2
-	printf '# FIX10\n' > "$d/docs/runbook/FIX10.md" || return 2
+	cp scripts/runbook-index.sh "$d/scripts/" || return 2
+	# The index header as the generator writes it (no card file, no rows).
+	sh "$d/scripts/runbook-index.sh" -d "$d/docs/runbook" -o "$d/hdr" || return 2
+	cat "$d/hdr" > "$d/$index" || return 2
+	printf '%s\n' "$row9_old" >> "$d/$index" || return 2
+	printf '# FIX9\n<!-- index: new title -->\n' > "$d/docs/runbook/FIX9.md" || return 2
+	printf '# FIX10\n<!-- index: ten -->\n' > "$d/docs/runbook/FIX10.md" || return 2
 	printf '# README\n' > "$d/docs/runbook/README.md" || return 2
 	sg -C "$d" add -A || return 2
 	sg -C "$d" commit -q -m base || return 2
@@ -100,7 +104,8 @@ fixture()
 	printf '%s\n' "$row10" >> "$d/$index" || return 2
 	sg -C "$d" commit -q -a -m branch || return 2
 	sg -C "$d" checkout -q main || return 2
-	printf '# Index\n\n%s\n' "$row9_new" > "$d/$index" || return 2
+	cat "$d/hdr" > "$d/$index" || return 2
+	printf '%s\n' "$row9_new" >> "$d/$index" || return 2
 	sg -C "$d" commit -q -a -m main || return 2
 	sg -C "$d" checkout -q br || return 2
 	sg -C "$d" merge -q -m merge main > /dev/null 2>&1 || return 2

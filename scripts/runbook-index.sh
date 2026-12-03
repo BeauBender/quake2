@@ -50,6 +50,7 @@ rows=$tmp/rows
 bad=0
 
 for f in "$dir"/*.md; do
+	[ -e "$f" ] || continue
 	card=$(basename "$f" .md)
 	[ "$card" = README ] && continue
 	[ "$card" = INDEX ] && continue
