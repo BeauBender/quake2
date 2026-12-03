@@ -90,7 +90,20 @@ The lint's self-case and revert proof:
     check-script-imports: self-case refused: scripts/pins/rtvar.py:2: other: puts a scripts/ directory other than scripts/lib on the path (move the shared code to scripts/lib)
     check-script-imports: revert proof: without the rule, accepted: scripts/pins/rtvar.py
 
-The other runs are pasted in the final commit message.
+The other runs, on the final head:
+
+    check-metalfx-report: ok (9 mutants killed)         (plain cases, MFX_MUTANTS = the nine retargeted mutants, BENCH_LOCK=0)
+    rt-variations selftest: 0 failed                     (tests/check-rt-variations.sh)
+    pins selftest: ok                                    (BENCH_LOCK=0 scripts/pins.sh selftest)
+    check-bounded-run: ok (guard, probe, the supervisor cases, pyprobe; 93 mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)
+    check-ci-parity: ok (65 checks in CI, 2 local only, 9 allowed skips; 49 mutants refused)
+    check-ci-map: ok (65 checks in the map, 52 mutants refused)
+    check-doc-links: ok
+    check-runbook-index: ok
+
+The full mutant runs of `check-metalfx-report` and `check-bounded-run` were
+not run here. The gate and CI run them, since `scripts/lib/outpath.py` is on
+their `mutants` lines.
 
 ## Limits
 
