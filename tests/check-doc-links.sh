@@ -7,18 +7,24 @@
 # Markdown file must also name a heading of that file, by GitHub's slug
 # rules: the heading text with inline links reduced to their text, lowercased,
 # every character dropped except letters, digits, spaces, `-` and `_`
-# (non-ASCII bytes are kept), spaces turned into `-`; the second heading with
+# (other non-ASCII bytes are kept; the Unicode general punctuation U+2000 to
+# U+206F, which holds the en and em dash and the ellipsis, is dropped, as
+# GitHub drops it), spaces turned into `-`; the second heading with
 # the same slug gets `-1`, the third `-2`. A heading inside a fenced code
 # block is not a heading. An `id="x"` or `name="x"` HTML attribute is an
 # anchor too. Not handled on purpose: setext headings (a line under which
 # `===` or `---` stands), which this repository does not use; an anchor on a
 # non-Markdown target (a `#L10` line link) is not checked; percent-encoded
-# anchors are compared as written; the anchors of Markdown under third_party/
-# (vendored, never edited) are not checked. External URLs are not fetched.
+# anchors are compared as written; HTML tags in a heading (`## a <b>x</b>`),
+# which GitHub drops with their markup; the anchors of Markdown under
+# third_party/ (vendored, never edited) are not checked, whichever document
+# links to them: the skip is on the destination. External URLs are not fetched.
 #
-# Self-case: the check runs itself (--root, --no-selftest) on a scratch tree;
-# a link to a real heading must pass and a link to a missing #anchor must be
-# refused.
+# Self-cases: the check runs itself (--root, --no-selftest) on a scratch tree;
+# a link to a real heading must pass, a link to a missing #anchor must be
+# refused, so must a link to a heading that sits in a fenced code block, an
+# em-dash heading is linked with the dash removed and not with it kept, and an
+# anchor into Markdown under third_party/ is not checked.
 #
 # Usage: tests/check-doc-links.sh [--root DIR] [--no-selftest]
 set -eu
@@ -66,6 +72,8 @@ anchors_of() {
 			h = substr(h, 1, RSTART - 1) t substr(h, RSTART + RLENGTH)
 		}
 		h = tolower(h)
+		gsub(/\342\200[\200-\277]/, "", h)
+		gsub(/\342\201[\200-\257]/, "", h)
 		out = ""
 		n = length(h)
 		for (i = 1; i <= n; i++) {
@@ -106,11 +114,13 @@ while IFS='	' read -r doc target; do
 		dest=$doc
 	fi
 	[ -n "$anchor" ] || continue
-	# Vendored Markdown is byte-identical to upstream and never edited here.
-	case $doc in third_party/*|./third_party/*) continue ;; esac
 	case $dest in *.md) ;; *) continue ;; esac
 	[ -f "$dest" ] || continue
-	key=$(printf '%s' "$dest" | cksum | cut -d' ' -f1)
+	# Vendored Markdown is byte-identical to upstream and never edited here.
+	case $dest in third_party/*|*/third_party/*) continue ;; esac
+	# One cache file per destination, named by its path (injective: "_" and
+	# "/" are escaped apart), so two paths cannot share a heading list.
+	key=$(printf '%s' "$dest" | sed 's/_/_u/g; s|/|_s|g')
 	if [ ! -f "$slugs/$key" ]; then
 		anchors_of "$dest" > "$slugs/$key"
 	fi
@@ -138,6 +148,30 @@ if [ "$selftest" -eq 1 ]; then
 		echo "check-doc-links: self-case: a link to a third duplicate that does not exist was accepted"
 		fail=1
 	fi
+	printf '%s\n' '# Top' '' '```' '## Fenced heading' '```' > "${st:?}/b.md"
+	printf '%s\n' '[bad](b.md#fenced-heading)' > "${st:?}/a.md"
+	if "$self" --root "$st" --no-selftest > "${st:?}/bad3.out" 2>&1; then
+		echo "check-doc-links: self-case: a link to a heading inside a fenced code block was accepted"
+		fail=1
+	fi
+	printf '%s\n' '### Phase A '"$(printf '\342\200\224')"' a Metal rasterizer (T0)' > "${st:?}/b.md"
+	printf '%s\n' '[ok](b.md#phase-a--a-metal-rasterizer-t0)' > "${st:?}/a.md"
+	"$self" --root "$st" --no-selftest > "${st:?}/ok2.out" 2>&1 || {
+		echo "check-doc-links: self-case: a link to an em-dash heading, dash removed, was refused"
+		fail=1
+	}
+	printf '%s\n' '[bad](b.md#phase-a-'"$(printf '\342\200\224')"'-a-metal-rasterizer-t0)' > "${st:?}/a.md"
+	if "$self" --root "$st" --no-selftest > "${st:?}/bad4.out" 2>&1; then
+		echo "check-doc-links: self-case: a link that keeps the em dash was accepted"
+		fail=1
+	fi
+	mkdir -p "${st:?}/third_party"
+	printf '%s\n' '# Vendored' > "${st:?}/third_party/v.md"
+	printf '%s\n' '[ok](third_party/v.md#no-such-heading)' > "${st:?}/a.md"
+	"$self" --root "$st" --no-selftest > "${st:?}/ok3.out" 2>&1 || {
+		echo "check-doc-links: self-case: an anchor into third_party/ Markdown was checked"
+		fail=1
+	}
 fi
 [ "$fail" -eq 0 ] && echo "check-doc-links: ok"
 exit "$fail"
