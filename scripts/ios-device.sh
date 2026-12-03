@@ -431,11 +431,19 @@ EOF
 	# as a background job of one without job control does, cannot), waits
 	# for the fake's hanging step, sends INT to its process group (Ctrl-C),
 	# or the signal to the script alone, and checks: it exits 1 (129 for
-	# HUP, which the exit cleanup handles) within 10 s; the fake's recorded
+	# HUP, which the exit cleanup handles) within dt_bound seconds; the fake's recorded
 	# PID is gone; no scratch file is left; an interrupted sign leaves no
 	# profile and no signature in the bundle, an interrupted install or
 	# launch leaves the signed bundle as it was.
 	command -v perl > /dev/null 2>&1 || die "perl not found: the selftest's interrupt cases need it"
+	# dt_bound: the script's stop is the supervisor's TERM to the step's
+	# group, then KILL after the grace (BENCH_STOP_GRACE, 5 s, in bounded),
+	# so a step that ignores TERM (signstuck) takes the grace and a little
+	# more; the bound is that grace and 10 s beyond it (FIX206: 0.21 to
+	# 0.23 s for install-int-hang, about 5.2 s for sign-term-stuck). It is
+	# counted in 0.2 s polls, so a loaded runner gets more wall time, never
+	# less; a script that never acts on the signal still fails at the bound.
+	dt_bound=15
 	dt_signal()
 	{
 		local name=$1 sig=$2 sc=$3 app=$4 d why= a hp rc want=1 left script=$self
@@ -466,7 +474,7 @@ EOF
 				kill -"$sig" "$spid" # bounded-run: allowed: selftest: sends the signal under test
 			fi
 			n=0
-			while kill -0 "$spid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done # bounded-run: allowed: selftest: waits for the script under test
+			while kill -0 "$spid" 2>/dev/null && [ "$n" -lt $((dt_bound * 5)) ]; do sleep 0.2; n=$((n + 1)); done # bounded-run: allowed: selftest: waits for the script under test
 			if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the script under test outlived the signal
 				kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends the script under test that hung
 				wait "$spid" 2>/dev/null
@@ -488,7 +496,7 @@ EOF
 		if [ -z "$hp" ]; then
 			why="the fake never started its hanging step"
 		elif [ "$rc" = hung ]; then
-			why="it outlived 10 s after the $sig${left:+, and so did the fake (PID $hp)}"
+			why="it outlived $dt_bound s after the $sig${left:+, and so did the fake (PID $hp)}"
 		elif [ -n "$left" ]; then
 			why="the fake (PID $hp) still runs after the script exited"
 		elif [ "$rc" != "$want" ]; then
