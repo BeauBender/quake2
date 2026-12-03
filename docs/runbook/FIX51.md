@@ -5,9 +5,9 @@ This card's section of the shared runbook, moved out of
 its third round. The shared runbook's method still applies:
 [how a run works](../plans/metal-port-harness.md#how-a-run-works), the
 [pin arguments](../plans/metal-port-harness.md#pin-arguments), the frame
-rates of [TASK97](../plans/metal-port-harness.md#frame-rates-on-a-physical-gpu-task97)
+rates of [TASK97](TASK97.md)
 and the opaque layer of
-[FIX53](../plans/metal-port-harness.md#the-opaque-layer-of-ref_metal-and-the-shim-fix53).
+[FIX53](FIX53.md).
 
 TASK97 (#224) found `ref_metal` and the Metal-backed `gl1` about eight times
 slower than `ref_gl1` and no faster than `ref_soft`, at 3 to 4 ms a frame

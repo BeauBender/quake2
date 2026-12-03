@@ -1,7 +1,7 @@
 # TASK131: the dynamic-light shadow pass finds each pixel's surface without an eye ray
 
 RT3's pass (TASK55; the shared runbook's
-[Ray-traced shadows from dynamic lights](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3))
+[Ray-traced shadows from dynamic lights](TASK55.md))
 found each lit world pixel's surface with a ray from the eye. The review's note N5 named that ray
 as the main extra cost. This card gives the pass the surface from the G-buffer instead
 (`docs/plans/metal-raytracing-design.md`, sections 2 and 3). Base: `origin/main` at `718e59d4`.
@@ -112,7 +112,7 @@ Before every run the wrapper checked that the screen was unlocked
 (`ioreg -n Root -d1 | grep -c CGSSessionScreenIsLocked` printed 0) and that no other `quake2` ran,
 and it logged the load. Every engine batch held the shared timing lock and released it through a
 `trap`. The method is TASK55's
-([the shared runbook](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3)).
+([the shared runbook](TASK55.md)).
 Every log, frame, trace, script and result is in `<artifacts>/TASK131/` and its scratch stores.
 Nothing derived from game data is in the repository.
 

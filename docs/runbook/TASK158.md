@@ -3,7 +3,7 @@
 TASK158 follows [TASK58](TASK58.md) (`r_rt_water`, design
 [section 2](../plans/metal-raytracing-design.md#2-the-three-effects-as-compute-passes)). It uses
 the shared runbook's method for the GPU time
-([the shadows' proofs](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3))
+([the shadows' proofs](TASK55.md))
 and TASK58's masked comparison (*The mask* in its file).
 
 **Status (after the rework, *Rework* below).** World-space hit shading is a setting,

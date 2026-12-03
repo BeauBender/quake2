@@ -6,7 +6,7 @@ This card profiles the pass, adds two cvars that cut it, `r_rt_ao_scale` and `r_
 (`doc/040_cvarlist.md`), picks new defaults, and measures them at 1920 x 1080 and 5120 x 2880,
 with and without MetalFX. The GPU time is the pass's compute encoder's timestamps, the
 `r_rt_stats 2` line, as in TASK57's *Cost* and the shared runbook's [shadows'
-proofs](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3).
+proofs](TASK55.md).
 
 **Verdict.** At the new defaults (`r_rt_ao_scale 0.5`, `r_rt_ao_rays 2`, `r_rt_ao_range 128`)
 the pass takes 2.10 ms at 1920 x 1080 by TASK57's method (the frame held to the display's

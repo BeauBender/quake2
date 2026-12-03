@@ -5,7 +5,7 @@ measured the separate water raster's wait) and [FIX81](FIX81.md) (the pass-over 
 settings). Design anchor: [section 2](../plans/metal-raytracing-design.md#2-the-three-effects-as-compute-passes)
 (RT6). It uses TASK58's masked comparison (*The mask* in [its file](TASK58.md)) and the shared
 runbook's method for the GPU time
-([the shadows' proofs](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3)).
+([the shadows' proofs](TASK55.md)).
 
 ## The design
 

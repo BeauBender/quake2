@@ -3,7 +3,7 @@
 FIX81 follows [TASK58](TASK58.md) (the default pass, `rm_rtw_trace`) and
 [TASK158](TASK158.md) (`r_rt_water_hits 1`, whose *Review round 1* passes over hidden models). It
 uses TASK58's masked comparison (*The mask* in its file) and the shared runbook's method for the GPU
-time ([the shadows' proofs](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3)).
+time ([the shadows' proofs](TASK55.md)).
 
 ## The finding
 

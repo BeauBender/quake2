@@ -3,7 +3,7 @@
 RT5 adds the second ray-traced effect, `r_rt_ao`
 ([design](../plans/metal-raytracing-design.md), section 2, row RT5 of section 6). This file
 holds the card's results. The method sections it uses are in the shared runbook: the
-[shadows' proofs](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3)
+[shadows' proofs](TASK55.md)
 (the replays of one trace with a cvar rewritten, the GPU time from the encoder's timestamps)
 and [judging an effect's footprint](../plans/metal-port-harness.md#judging-an-effects-footprint-task133).
 
