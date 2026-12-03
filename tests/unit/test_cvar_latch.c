@@ -224,3 +224,110 @@ TEST(ssv_round_trip_latched_values)
 	T_EQ_STR(created->string, "7");
 	T_CHECK(created->flags & CVAR_LATCH);
 }
+
+/*
+ * FIX287: a name server.ssv creates (nobody has registered it yet) keeps
+ * the save's value only if it is registered with CVAR_LATCH, and only a
+ * value Cvar_InfoValidate accepts if it is registered as an info cvar.
+ */
+TEST(ssv_created_unlatched_drops_value)
+{
+	const char *names[] = { "t_ls_cr_plain", "t_ls_cr_user" };
+	const char *values[] = { "16", "hit" };
+	cvar_t *plain, *user;
+
+	ls_load(names, values, 2);
+	T_EQ_STR(Cvar_VariableString("t_ls_cr_plain"), "16");
+
+	/* the game registers them later without CVAR_LATCH */
+	plain = Cvar_Get("t_ls_cr_plain", "0", 0);
+	user = Cvar_Get("t_ls_cr_user", "def", CVAR_USERINFO);
+
+	T_REQUIRE(plain != NULL);
+	T_REQUIRE(user != NULL);
+	T_EQ_STR(plain->string, "0");
+	T_EQ_FLT(plain->value, 0.0f);
+	T_EQ_STR(user->string, "def");
+
+	/* a later registration of the same name is the plain kind */
+	Cvar_ForceSet("t_ls_cr_plain", "5");
+	plain = Cvar_Get("t_ls_cr_plain", "0", 0);
+	T_EQ_STR(plain->string, "5");
+
+	user->flags &= ~CVAR_USERINFO;
+}
+
+TEST(ssv_created_info_value_reset)
+{
+	static const char *bad[] = { "a\\b", "a;b", "a\"b" };
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		char name[32];
+		const char *names[1];
+		const char *values[1];
+		cvar_t *v;
+
+		snprintf(name, sizeof(name), "t_ls_cr_info%d", i);
+		names[0] = name;
+		values[0] = bad[i];
+		ls_load(names, values, 1);
+
+		/* latched, so only the info check can drop the value */
+		v = Cvar_Get(name, "def", CVAR_SERVERINFO | CVAR_LATCH);
+		T_REQUIRE(v != NULL);
+		T_EQ_STR(v->string, "def");
+		T_CHECK(v->flags & CVAR_SERVERINFO);
+
+		/* serverinfo is shared state: later tests read it */
+		v->flags &= ~CVAR_SERVERINFO;
+	}
+}
+
+TEST(ssv_created_latched_keeps_value)
+{
+	const char *names[] = { "t_ls_cr_lat", "t_ls_cr_latinfo" };
+	const char *values[] = { "3", "baseq2 x" };
+	cvar_t *lat, *info;
+
+	ls_load(names, values, 2);
+
+	/* as the game registers skill, gamename and gamedate */
+	lat = Cvar_Get("t_ls_cr_lat", "1", CVAR_LATCH);
+	info = Cvar_Get("t_ls_cr_latinfo", "def", CVAR_SERVERINFO | CVAR_LATCH);
+
+	T_REQUIRE(lat != NULL);
+	T_REQUIRE(info != NULL);
+	T_EQ_STR(lat->string, "3");
+	T_EQ_STR(info->string, "baseq2 x");
+	T_CHECK(strstr(t_console(), "skipped") == NULL);
+
+	info->flags &= ~CVAR_SERVERINFO;
+}
+
+/*
+ * A save written by the current engine on a fresh one: SV_Init has run
+ * (main.c), the game module has not, and the save holds skill. The
+ * game's CVAR_LATCH registration of skill keeps the save's value.
+ */
+TEST(ssv_fresh_engine_restores_skill)
+{
+	const char *names[] = { "skill" };
+	const char *values[] = { "3" };
+	cvar_t *skill = Cvar_Get("skill", "1", 0);
+	int flags = skill->flags;
+	char was[32];
+
+	snprintf(was, sizeof(was), "%s", skill->string);
+	Cvar_ForceSet("skill", "1");
+
+	ls_load(names, values, 1);
+	T_CHECK(strstr(t_console(), "skipped") == NULL);
+
+	skill = Cvar_Get("skill", "1", CVAR_LATCH);
+	T_EQ_STR(skill->string, "3");
+
+	skill->flags = flags;
+	Cvar_ForceSet("skill", was);
+}
