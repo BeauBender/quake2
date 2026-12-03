@@ -72,9 +72,10 @@
 # codesign and xcrun (no keychain, no device, no real codesign; seconds),
 # on scratch bundles and scratch profiles it makes itself, and sends TERM,
 # QUIT or HUP to the script, and INT to its process group, during a
-# hanging step. The script is started with INT and QUIT at their default
+# hanging step. The script is started with INT, QUIT and HUP at their default
 # (through perl), so these cases run where the selftest itself was started
-# with them ignored (a background job of a shell without job control).
+# with them ignored (a background job of a shell without job control, or
+# nohup).
 # tests/check-ios.sh runs it.
 set -u
 set -o pipefail
@@ -426,9 +427,10 @@ EOF
 
 	# dt_signal <name> <TERM|INT|QUIT|HUP> <scenario> <app> -- <arguments>...:
 	# starts the script on a copy of <app> in its own process group (as a
-	# terminal's foreground job is), with INT and QUIT reset to their
+	# terminal's foreground job is), with INT, QUIT and HUP reset to their
 	# default first (perl, then exec: a shell that ignored them on entry,
-	# as a background job of one without job control does, cannot), waits
+	# as a background job of one without job control does, or one under
+	# nohup, cannot), waits
 	# for the fake's hanging step, sends INT to its process group (Ctrl-C),
 	# or the signal to the script alone, and checks: it exits 1 (129 for
 	# HUP, which the exit cleanup handles) within dt_bound seconds; the fake's recorded
@@ -461,7 +463,7 @@ EOF
 		# set -m starts it in its own process group
 		(
 			set -m
-			perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or exit 127' \
+			perl -e '$SIG{INT} = $SIG{QUIT} = $SIG{HUP} = "DEFAULT"; exec { $ARGV[0] } @ARGV or exit 127' \
 				env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP \
 				PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" TMPDIR="$d/tmp" HOME="$d" \
 				IOS_APP="$d/Quake2.app" bash "$script" "${args[@]}" > "$d/out" 2>&1 &
