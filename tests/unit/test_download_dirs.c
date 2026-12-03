@@ -2252,6 +2252,27 @@ TEST(download_rev_answer_between)
 	dlw_done();
 }
 
+/* a precache cut off mid-stage, a serverdata, and the download in flight
+   ends before the new precache: nothing is asked for on the old stage
+   (FIX286). The stage is what CL_ResetPrecacheCheck left, the configstrings
+   are the old ones: the end of A would ask for the model next */
+TEST(download_stale_stage_serverdata)
+{
+	dle_level("dlstale", 0, 0);
+	dlw_start(DLW_A, 0);
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dlo_serverdata();
+	dld_chunk(3, 100);
+	T_EQ_STR(dlw_read(DLW_A), "abc");
+	T_EQ_STR(dld_request(), "");
+
+	/* the new connection's precache starts from the top */
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
 /* a new ask after a carried answer ended starts a new carry (review I2) */
 TEST(download_rev_new_ask_resets_carry)
 {
