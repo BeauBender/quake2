@@ -669,12 +669,11 @@ TEST(sv_connect_reply_has_no_dlserver)
 {
 	t_text_t pin = {0};
 
-	/* RED: the old cvar, registered through its global. */
-	sv_downloadserver = Cvar_Get("sv_downloadserver", "", 0);
 	fix8_connect_reply(&pin);
 	T_CHECK(pin.data && strcmp(pin.data, "  reply: \\xff\\xff\\xff\\xffclient_connect\n") == 0);
 	t_text_free(&pin);
 
+	/* A leftover "sv_downloadserver" cvar changes nothing. */
 	Cvar_Set("sv_downloadserver", "http://example.invalid/q2");
 	fix8_connect_reply(&pin);
 	T_CHECK(pin.data && strcmp(pin.data, "  reply: \\xff\\xff\\xff\\xffclient_connect\n") == 0);

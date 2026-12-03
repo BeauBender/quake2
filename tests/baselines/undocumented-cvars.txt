@@ -171,7 +171,6 @@ sndchannels
 spectator
 spectator_password
 sv_airaccelerate
-sv_downloadserver
 sv_enforcetime
 sv_entfile
 sv_gravity
