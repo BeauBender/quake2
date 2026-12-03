@@ -393,19 +393,61 @@ S_CacheLoopStart(const wavinfo_t *info, int speed, int frames)
 qboolean
 S_VorbisWavinfo(unsigned int frames, int rate, int channels, wavinfo_t *info)
 {
-	/* FIX105 red stub: the unchecked conversion OGG_LoadAsWav did */
+	unsigned long long bytes;
+
+	if (rate < S_WAV_RATE_MIN || rate > S_WAV_RATE_MAX)
+	{
+		return false;
+	}
+
+	if (channels < 1 || channels > 2)
+	{
+		return false;
+	}
+
+	/* stb_vorbis returns 0 for a stream whose length it cannot find */
+	if (frames == 0)
+	{
+		return false;
+	}
+
+	/* 64 bit: the product of two 32 bit values cannot wrap */
+	bytes = (unsigned long long)frames * (unsigned int)channels * sizeof(short);
+
+	if (bytes > S_CACHE_MAX_BYTES)
+	{
+		return false;
+	}
+
 	info->rate = rate;
 	info->width = 2;
 	info->channels = channels;
 	info->loopstart = -1;
-	info->samples = frames * channels;
+	info->samples = (int)(bytes / sizeof(short));
 	info->dataofs = 0;
+
 	return true;
 }
 
 qboolean
 S_VorbisDecoded(wavinfo_t *info, int frames)
 {
-	info->samples = frames * info->channels;
-	return true;
+	long long samples;
+
+	if (frames <= 0 || info->channels < 1 || info->channels > 2)
+	{
+		return false;
+	}
+
+	samples = (long long)frames * info->channels;
+
+	if (samples * (long long)sizeof(short) > S_CACHE_MAX_BYTES)
+	{
+		return false;
+	}
+
+	info->samples = (int)samples;
+
+	/* the buffer is exactly the samples, 16 bit, from offset zero */
+	return S_WavinfoValid(info, (int)(samples * sizeof(short)));
 }

@@ -878,15 +878,19 @@ OGG_LoadAsWav(char *filename, wavinfo_t *info, void **buffer)
 	if (!res && ogg2wav_file->channels > 0)
 	{
 		int read_samples = 0;
+		int read_frames = 0;
 
-		/* fill in wav structure */
-		info->rate = ogg2wav_file->sample_rate;
-		info->width = 2;
-		info->channels = ogg2wav_file->channels;
-		info->loopstart = -1;
-		/* return length * channels */
-		info->samples = stb_vorbis_stream_length_in_samples(ogg2wav_file) * info->channels;
-		info->dataofs = 0;
+		/* The length is an unsigned value from the file header, and
+		   the sound is cached whole, so it is bounded in 64 bit, with
+		   the rate and channels, before anything is allocated. */
+		if (!S_VorbisWavinfo(stb_vorbis_stream_length_in_samples(ogg2wav_file),
+				ogg2wav_file->sample_rate, ogg2wav_file->channels, info))
+		{
+			Com_Printf("%s: unusable or too long Vorbis stream\n", filename);
+			stb_vorbis_close(ogg2wav_file);
+			FS_FreeFile(temp_buffer);
+			return;
+		}
 
 		/* alloc memory for uncompressed wav */
 		final_buffer = Z_Malloc(info->samples * sizeof(short));
@@ -898,13 +902,25 @@ OGG_LoadAsWav(char *filename, wavinfo_t *info, void **buffer)
 
 		if (read_samples > 0)
 		{
+			read_frames = read_samples;
+
 			/* fix sample list size*/
 			if ((read_samples * info->channels) != info->samples)
 			{
 				Com_DPrintf("%s: incorrect size: %d != %d\n",
 					filename, info->samples, read_samples * info->channels);
+			}
 
-				info->samples = read_samples * info->channels;
+			/* the decoded info must describe the buffer */
+			if (!S_VorbisDecoded(info, read_frames))
+			{
+				Com_Printf("%s: bad decoded Vorbis stream\n", filename);
+				Z_Free(final_buffer);
+				final_buffer = NULL;
+				memset(info, 0, sizeof(*info));
+				stb_vorbis_close(ogg2wav_file);
+				FS_FreeFile(temp_buffer);
+				return;
 			}
 
 			/* copy to final result */

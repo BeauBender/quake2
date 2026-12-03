@@ -912,4 +912,29 @@ TEST(wave_vorbis_decoded)
 	/* more than the limit allows: refused, not wrapped */
 	T_CHECK(!S_VorbisDecoded(&i, 1 << 30));
 	T_CHECK(!S_VorbisDecoded(&i, INT_MAX));
+	/* over the limit but still inside an int of bytes: only the cap
+	   refuses it */
+	T_CHECK(!S_VorbisDecoded(&i, (1 << 25) + 1));
+	T_CHECK(S_VorbisDecoded(&i, 1 << 25));
+}
+
+TEST(wave_vorbis_decoded_runs_wavinfo_valid)
+{
+	wavinfo_t i;
+
+	/* the decoded info goes through S_WavinfoValid: a field it refuses
+	   is refused here too */
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.rate = 0;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.width = 4;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	i.loopstart = 600;
+	T_CHECK(!S_VorbisDecoded(&i, 500));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 1, &i));
+	T_CHECK(S_VorbisDecoded(&i, 500));
+	T_EQ_INT(i.samples, 500);
 }
