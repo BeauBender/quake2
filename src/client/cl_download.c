@@ -89,6 +89,13 @@ static int download_heard;
    nothing more is asked for and every answer is dropped unwritten. */
 static qboolean download_unsynced;
 
+/* The last request's bytes and where they end in cls.netchan.message, and
+   whether a serverdata found it sent and unanswered (FIX276). */
+static byte download_req[MAX_OSPATH + 32];
+static int download_req_len;
+static int download_req_end;
+static qboolean download_owed;
+
 /* a server that drops a download at a precache sends no end: after so long
    without an answer the precache goes on */
 #define DOWNLOAD_WAIT_MS 10000
@@ -218,22 +225,63 @@ CL_DownloadInFlight(void)
 	return cls.download || download_asked;
 }
 
-/* a request was sent */
+/* a request was written into cls.netchan.message from start on */
 static void
-CL_DownloadAsked(void)
+CL_DownloadAsked(int start)
 {
+	int len = cls.netchan.message.cursize - start;
+
 	download_asked = true;
 	download_heard = cls.realtime;
+
+	/* where it is and what it says, until Netchan_Transmit moves it out;
+	   one that does not fit (an overflowed message) is not known sent */
+	download_req_len = 0;
+
+	if ((start >= 0) && (len > 0) && (len <= (int)sizeof(download_req)))
+	{
+		memcpy(download_req, cls.netchan.message.data + start, len);
+		download_req_len = len;
+		download_req_end = cls.netchan.message.cursize;
+	}
 }
 
 /*
- * The connection was cleared (CL_ClearState): nothing asked on it is in
- * flight, no precache waits, and no "-1" has come on it yet.
+ * A svc_serverdata, before its CL_ClearState: a request asked and not
+ * answered that has left cls.netchan.message was sent, and its answer can
+ * still come after the serverdata (the server answers in order). One still
+ * in the message is erased unsent by CL_ClearState, and owes nothing.
+ */
+void
+CL_DownloadServerData(void)
+{
+	const sizebuf_t *msg = &cls.netchan.message;
+	qboolean unsent = download_req_len &&
+		(msg->cursize >= download_req_end) &&
+		!memcmp(msg->data + download_req_end - download_req_len,
+				download_req, download_req_len);
+
+	download_owed = download_asked && download_req_len && !unsent;
+}
+
+/*
+ * The connection was cleared (CL_ClearState): no precache waits, and no
+ * "-1" has come on it yet. Nothing asked on it is in flight, but for an
+ * answer a serverdata owes (CL_DownloadServerData): that one stays in
+ * flight, so nothing else is asked for and no name changes until it has
+ * ended, and its bound counts from now.
  */
 void
 CL_DownloadClear(void)
 {
-	download_asked = false;
+	download_asked = download_owed;
+	download_owed = false;
+
+	if (download_asked)
+	{
+		download_heard = cls.realtime;
+	}
+
 	download_waiting = false;
 	download_unsynced = false;
 	download_second_try = false;
@@ -244,6 +292,8 @@ CL_DownloadClear(void)
 void
 CL_ForgetDownloads(void)
 {
+	download_owed = false;
+	download_req_len = 0;
 	CL_DownloadClear();
 	download_heard = 0;
 	CL_ForgetGivenUp();
@@ -900,6 +950,7 @@ CL_CheckOrDownloadFile(const char *filename)
 	char final[MAX_OSPATH];
 	char temp[MAX_OSPATH];
 	char *ptr;
+	int start;
 
 	/* fix backslashes - this is mostly für UNIX comaptiblity */
 	while ((ptr = (char *)strchr(filename, '\\')))
@@ -955,6 +1006,7 @@ CL_CheckOrDownloadFile(const char *filename)
 	Q_strlcpy(cls.downloadname, final, sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
 
+	start = cls.netchan.message.cursize;
 	fp = Q_fopen(name, "r+b");
 
 	if (fp)
@@ -979,7 +1031,7 @@ CL_CheckOrDownloadFile(const char *filename)
 		MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
 	}
 
-	CL_DownloadAsked();
+	CL_DownloadAsked(start);
 	cls.downloadnumber++;
 	cls.forcePacket = true;
 
@@ -995,6 +1047,7 @@ CL_Download_f(void)
 	char filename[MAX_OSPATH];
 	char name[MAX_OSPATH];
 	char temp[MAX_OSPATH];
+	int start;
 
 	if (Cmd_Argc() != 2)
 	{
@@ -1046,10 +1099,11 @@ CL_Download_f(void)
 	Q_strlcpy(cls.downloadname, filename, sizeof(cls.downloadname));
 	Q_strlcpy(cls.downloadtempname, temp, sizeof(cls.downloadtempname));
 
+	start = cls.netchan.message.cursize;
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, va("download %s", cls.downloadname));
 
-	CL_DownloadAsked();
+	CL_DownloadAsked(start);
 	cls.downloadnumber++;
 }
 

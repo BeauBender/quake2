@@ -2108,10 +2108,16 @@ TEST(download_owed_typed)
 	dld_chunk(-1, 0);
 	T_EQ_STR(dlw_read("sound/fix267/b.wav"), "(none)");
 	T_EQ_STR(dlw_read("sound/fix267/b.tmp"), "(none)");
-	SZ_Clear(&cls.netchan.message);
-	Cmd_TokenizeString("download sound/fix267/b.wav", false);
-	CL_Download_f();
-	T_EQ_STR(dld_request(), "download sound/fix267/b.wav");
+
+	/* A has ended: a download is asked for again (the level's precache
+	   goes on at the -1, as on main), and it is not B */
+	{
+		const char *req = dld_request();
+
+		T_CHECK(!strncmp(req, "download ", 9));
+		T_CHECK(strstr(req, "fix267/b") == NULL);
+	}
+
 	dlw_done();
 }
 

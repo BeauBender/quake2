@@ -29,6 +29,7 @@
 
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 void CL_ParseDownload(void);
+void CL_DownloadServerData(void);
 
 static int bitcounts[32]; /* just for protocol profiling */
 
@@ -956,6 +957,10 @@ CL_ParseServerData(void)
 	In_FlushQueue();
 
 	Com_DPrintf("Serverdata packet received.\n");
+
+	/* an answer to a request sent before this stays in flight across
+	   the clear (FIX276) */
+	CL_DownloadServerData();
 
 	/* wipe the client_state_t struct */
 	CL_ClearState();
