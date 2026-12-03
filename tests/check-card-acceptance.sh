@@ -35,7 +35,11 @@
 #   yaml      card-acceptance.yml as macOS's ruby and its yaml parse it,
 #             the way tests/check-workflow-pins.sh does: no job or step
 #             "if" names github.actor, so a close by anyone is checked
-#             (TASK286).
+#             (TASK286); the top-level concurrency group is card-close-
+#             labels.yml's name, "-" and the issue number, with
+#             cancel-in-progress: false, and no job has its own; copies of
+#             the workflow with the actor condition re-added, cancel-in-
+#             progress true and the group renamed must each fail.
 #
 # Needs sh, awk, sed, grep, sort and ruby with its yaml library (no
 # network, no gh). No ruby, or a yaml that cannot load, fails the check.
@@ -358,6 +362,7 @@ rescue LoadError
   exit 3
 end
 file = ARGV[0]
+group = ARGV[1]
 $bad = false
 def refuse(file, why)
   puts "yaml: " + file + ": " + why
@@ -368,11 +373,21 @@ unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash)
   refuse(file, "no jobs map")
   exit 1
 end
+# The documented policy: the group of card-close-labels.yml for the same
+# issue, and a run that waits rather than cancels.
+cc = doc["concurrency"]
+if !cc.is_a?(Hash)
+  refuse(file, "no top-level concurrency map")
+else
+  refuse(file, "concurrency group is not " + group) unless cc["group"] == group
+  refuse(file, "cancel-in-progress is not false") unless cc["cancel-in-progress"] == false
+end
 doc["jobs"].each do |name, job|
   unless job.is_a?(Hash)
     refuse(file, "job " + name.to_s + " is not a map")
     next
   end
+  refuse(file, "job " + name.to_s + " has its own concurrency") if job.key?("concurrency")
   conds = [["job " + name.to_s, job["if"]]]
   steps = job["steps"].is_a?(Array) ? job["steps"] : []
   steps.each_with_index do |st, i|
@@ -394,7 +409,7 @@ wf_yaml()
 		echo "$me: no ruby on PATH (its yaml parses the workflow); nothing was checked"
 		return 1
 	fi
-	ruby --disable-gems -e "$yaml_prog" -- "$1"
+	ruby --disable-gems -e "$yaml_prog" -- "$1" "$cl_name-\${{ github.event.issue.number }}"
 }
 # yaml_cases FILE: 0 when FILE passes; reports only for the real workflow.
 yaml_cases()
@@ -426,6 +441,23 @@ mutant no-unticked 's/if (ticked) return 1/return 1/' parse_cases
 mutant no-dropped-reason 's|dropped:\[ \\t\]\*\[^ \\t\]|dropped:|' parse_cases
 mutant no-state-check 's/\[ "\$st" = closed \] ||/true ||/' closed_cases
 mutant no-fence '/^	\/\^\[ \\t\]\*(```|~~~)\/ {$/,/^	}$/d' parse_cases
+
+# wf_mutant TAG SED-EXPR: a copy of the acceptance workflow edited by
+# SED-EXPR must fail yaml_cases.
+wf_mutant()
+{
+	sed "$2" "$wf" > "$tmp/mutant.yml"
+	if cmp -s "$wf" "$tmp/mutant.yml"; then
+		bad "mutant $1: the edit changed nothing"
+		return
+	fi
+	if yaml_cases "$tmp/mutant.yml"; then
+		bad "mutant $1: not caught"
+	fi
+}
+wf_mutant actor-condition 's/^    timeout-minutes: 5$/    if: github.actor == github.repository_owner/'
+wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/'
+wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/'
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2
