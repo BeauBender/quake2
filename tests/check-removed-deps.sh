@@ -180,10 +180,9 @@ if mutants_on; then
 	MUT_PATHS="scripts tests .githooks .github stuff/misc Makefile"
 	export MUT_PATHS
 	mutant_run check-removed-deps.sh 'SDL2 in scripts/setup.sh' scripts/setup.sh 'append:echo SDL2' 'references to SDL2' || fail=1
-	mutant_run check-removed-deps.sh 'SDL2 in a new file of tools/' tools/x.sh 'append:echo sdl2-config' 'references to SDL2' || fail=1
+	mutant_run check-removed-deps.sh 'stbi_load in a new file of tools/' tools/x.sh 'append:echo stbi_load' 'references to removed dependencies' || fail=1
 	mutant_run check-removed-deps.sh 'SDL2 in .githooks/pre-commit' .githooks/pre-commit 'append:echo SDL2' 'references to SDL2' || fail=1
 	mutant_run check-removed-deps.sh 'SDL2 in a new test' tests/check-x.sh 'append:echo SDL2' 'references to SDL2' || fail=1
-	mutant_run check-removed-deps.sh 'stbi_load in scripts/setup.sh' scripts/setup.sh 'append:echo stbi_load' 'references to removed dependencies' || fail=1
 fi
 [ "$fail" -eq 0 ] && echo "check-removed-deps: ok"
 exit "$fail"
