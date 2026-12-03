@@ -1,0 +1,234 @@
+#!/bin/sh
+# Invariant (TASK283, AR-03 and AR-04): every site in src/ that opens a file
+# for writing (Q_fopen or fopen with a mode that writes or updates, and an
+# open() flag line with O_WRONLY, O_RDWR, O_CREAT or O_APPEND) is a line of
+# tests/baselines/qfopen-write.txt, with the validator its path relies on:
+#
+#   file<TAB>function<TAB>mode<TAB>validator
+#
+# The validator is one of
+#   FS_SafeRelativeName  if (!FS_SafeRelativeName(Cmd_Argv(1))) then a return
+#   RTP_NameOk           if (!RTP_NameOk(...)) then a return
+#   CL_DownloadFilter    if (CL_DownloadFilter(...)) then a return
+#   dotdot-test          if (strstr(..., "..")) then a return
+#   fixed-name           a literal or fixed file name the engine chose
+#   engine-path          a path the engine built itself (savegame, pin frame)
+#
+# The first four are checked: the guard must be an `if (` line in the same
+# function, before the open, with a return within 8 lines; comment lines do
+# not count (CLAUDE.md: FS_CreatePath refuses "..", Q_fopen does not). The
+# last two cannot be checked by text and are what a person writes down.
+# The site list is compared with the baseline in both directions: a site
+# without a line and a line without a site both fail. Needs no compiler, no
+# SDL and no game data.
+#
+# --rule FILE FUNCTION VALIDATOR prints a reason when a write site in
+# FUNCTION lacks the guard, nothing otherwise (check-safe-names.sh uses it).
+# QFOPEN_ROOT and QFOPEN_BASELINE point the check at a scratch copy; the
+# self-cases run the real check that way.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+cd "$here"
+
+# scan FILE...: one line per write site,
+#   SITE<TAB>file<TAB>function<TAB>mode<TAB>validators satisfied (comma list or -)
+scan()
+{
+	for _f in "$@"; do
+		awk -v file="$_f" '
+		function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+		{ raw[NR] = $0 }
+		END {
+			inblock = 0; cur = ""
+			for (i = 1; i <= NR; i++) {
+				t = trim(raw[i]); cm[i] = 0
+				if (inblock) { cm[i] = 1; if (index(t, "*/")) inblock = 0 }
+				else if (t ~ /^\/\//) { cm[i] = 1 }
+				else if (t ~ /^\/\*/) { cm[i] = 1; if (!index(t, "*/")) inblock = 1 }
+				else if (t ~ /^\*/) { cm[i] = 1 }
+				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
+					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
+					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") cur = name
+				}
+				fn[i] = cur
+				if (raw[i] ~ /^}/) cur = ""
+			}
+			for (i = 1; i <= NR; i++) {
+				if (cm[i] || fn[i] == "") continue
+				t = trim(raw[i]); k = ""
+				if (t ~ /^if \(!FS_SafeRelativeName\(Cmd_Argv\(1\)\)\)$/) k = "FS_SafeRelativeName"
+				else if (t ~ /^if \(!RTP_NameOk\(/) k = "RTP_NameOk"
+				else if (t ~ /^if \(CL_DownloadFilter\(/) k = "CL_DownloadFilter"
+				else if (t ~ /^if \(strstr\(.*"\.\."\)/) k = "dotdot-test"
+				if (k == "") continue
+				for (j = i + 1; j <= i + 8 && j <= NR; j++) {
+					if (fn[j] != fn[i]) break
+					if (!cm[j] && trim(raw[j]) ~ /^return[ ;]/) { gl[i] = k; break }
+				}
+			}
+			for (s = 1; s <= NR; s++) {
+				if (cm[s] || fn[s] == "") continue
+				line = raw[s]; mode = ""
+				if (line ~ /(^|[^A-Za-z_])(Q_fopen|fopen)\(/) {
+					rest = line
+					while (match(rest, /"[^"]*"/)) { m = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH) }
+					if (m ~ /^[wa]/ || m ~ /\+/) mode = m
+				} else if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) {
+					mode = "open"
+				}
+				if (mode == "") continue
+				kinds = ""
+				for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) kinds = kinds (kinds == "" ? "" : ",") gl[i]
+				if (kinds == "") kinds = "-"
+				printf "SITE\t%s\t%s\t%s\t%s\n", file, fn[s], mode, kinds
+			}
+		}' "$_f"
+	done
+}
+
+if [ "${1:-}" = "--rule" ]; then
+	_out=$(scan "$2" | awk -F '\t' -v fn="$3" -v v="$4" '
+		$3 == fn { found = 1; if (index("," $5 ",", "," v ",") == 0) bad = 1 }
+		END {
+			if (!found) { print fn " not found or has no write site, the rule is stale"; exit }
+			if (bad) print fn " reaches a write open without " v " and a return" }')
+	printf '%s' "$_out"
+	[ -z "$_out" ] || printf '\n'
+	exit 0
+fi
+
+root=${QFOPEN_ROOT:-.}
+baseline=${QFOPEN_BASELINE:-tests/baselines/qfopen-write.txt}
+fail=0
+bad() { echo "check-qfopen-sites: $*"; fail=1; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/qfopen.XXXXXX")
+trap 'rm -rf "${tmp:?}"' EXIT
+
+if [ ! -f "$baseline" ]; then
+	echo "check-qfopen-sites: $baseline is missing"
+	exit 1
+fi
+
+files=$(cd "$root" && find src -type f \( -name '*.c' -o -name '*.m' -o -name '*.h' \) | LC_ALL=C sort)
+# shellcheck disable=SC2086
+(cd "$root" && scan $files) > "${tmp:?}/sites.txt"
+# the validator column of the baseline is checked below; the key is the first three
+awk -F '\t' '{ print $2 "\t" $3 "\t" $4 }' "${tmp:?}/sites.txt" | LC_ALL=C sort > "${tmp:?}/site-keys.txt"
+grep -v '^#' "$baseline" | grep -v '^[ \t]*$' > "${tmp:?}/base.txt" || true
+awk -F '\t' '{ print $1 "\t" $2 "\t" $3 }' "${tmp:?}/base.txt" | LC_ALL=C sort > "${tmp:?}/base-keys.txt"
+
+LC_ALL=C comm -23 "${tmp:?}/site-keys.txt" "${tmp:?}/base-keys.txt" | while IFS= read -r l; do
+	echo "check-qfopen-sites: unlisted write site (file, function, mode): $l"
+done > "${tmp:?}/unlisted.txt"
+LC_ALL=C comm -13 "${tmp:?}/site-keys.txt" "${tmp:?}/base-keys.txt" | while IFS= read -r l; do
+	echo "check-qfopen-sites: stale baseline line, no such site (file, function, mode): $l"
+done > "${tmp:?}/stale.txt"
+cat "${tmp:?}/unlisted.txt" "${tmp:?}/stale.txt"
+if [ -s "${tmp:?}/unlisted.txt" ] || [ -s "${tmp:?}/stale.txt" ]; then
+	fail=1
+fi
+
+# the validator of each baseline line
+awk -F '\t' -v sites="${tmp:?}/sites.txt" '
+	BEGIN {
+		while ((getline l < sites) > 0) { split(l, p, "\t"); k = p[2] "\t" p[3] "\t" p[4]; kinds[k] = kinds[k] "|" p[5] }
+	}
+	NF != 4 { print "check-qfopen-sites: baseline line does not have four tab-separated fields: " $0; bad = 1; next }
+	{
+		v = $4; k = $1 "\t" $2 "\t" $3
+		if (v == "fixed-name" || v == "engine-path") next
+		if (v != "FS_SafeRelativeName" && v != "RTP_NameOk" && v != "CL_DownloadFilter" && v != "dotdot-test") {
+			print "check-qfopen-sites: unknown validator \"" v "\" for " $1 " " $2; bad = 1; next
+		}
+		if (!(k in kinds)) next
+		n = split(kinds[k], a, "|")
+		for (i = 2; i <= n; i++) if (index("," a[i] ",", "," v ",") == 0) {
+			print "check-qfopen-sites: " $1 " " $2 " opens for writing without " v " (an if-guard with a return, before the open)"; bad = 1; break
+		}
+	}
+	END { exit bad }' "${tmp:?}/base.txt" || fail=1
+
+# Self-cases: the real check on a scratch copy of the files the baseline names.
+if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
+	scratch="${tmp:?}/copy"
+	mkdir -p "${scratch:?}"
+
+	mkcopy()
+	{
+		rm -rf "${scratch:?}/src" "${scratch:?}/baseline.txt"
+		mkdir -p "${scratch:?}/src"
+		cut -f1 "${tmp:?}/base.txt" | LC_ALL=C sort -u | while IFS= read -r f; do
+			mkdir -p "${scratch:?}/$(dirname "$f")"
+			cp "$root/$f" "${scratch:?}/$f"
+		done
+		cp "$baseline" "${scratch:?}/baseline.txt"
+	}
+
+	# runcase LABEL EXPECTED-TEXT: the copy must be refused with that text
+	runcase()
+	{
+		_o=$(QFOPEN_NO_SELFTEST=1 QFOPEN_ROOT="${scratch:?}" QFOPEN_BASELINE="${scratch:?}/baseline.txt" sh "$here/tests/check-qfopen-sites.sh" 2>&1) && _rc=0 || _rc=$?
+		if [ "$_rc" -eq 0 ]; then
+			bad "self-case '$1' was accepted"
+		elif ! printf '%s\n' "$_o" | grep -q -- "$2"; then
+			bad "self-case '$1' was refused for the wrong reason: $_o"
+		fi
+	}
+
+	mkcopy
+	_o=$(QFOPEN_NO_SELFTEST=1 QFOPEN_ROOT="${scratch:?}" QFOPEN_BASELINE="${scratch:?}/baseline.txt" sh "$here/tests/check-qfopen-sites.sh" 2>&1) || bad "self-case control (an untouched copy) was refused: $_o"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *f = Q_fopen(x, "w");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "unlisted new write site" "unlisted write site"
+
+	mkcopy
+	printf 'src/client/cl_main.c\tNoSuchFunction\twb\tengine-path\n' >> "${scratch:?}/baseline.txt"
+	runcase "stale baseline line" "stale baseline line"
+
+	mkcopy
+	sed 's/Q_fopen(checkname, "rb")/Q_fopen(checkname, "wb")/' "${scratch:?}/src/client/vid/vid.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/vid/vid.c"
+	runcase "mode changed from rb to wb at an unlisted site" "unlisted write site"
+
+	mkcopy
+	sed 's/Q_fopen(name, "wb")/Q_fopen(name, "ab")/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	runcase "mode changed at a listed site" "unlisted write site"
+
+	mkcopy
+	grep -v 'FS_SafeRelativeName(Cmd_Argv(1))' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "validator call deleted" "without FS_SafeRelativeName"
+
+	mkcopy
+	awk '/if \(!FS_SafeRelativeName\(Cmd_Argv\(1\)\)\)/ { print "\tFS_SafeRelativeName(Cmd_Argv(1));"; next } { print }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
+	runcase "validator result ignored" "without FS_SafeRelativeName"
+
+	mkcopy
+	awk '/if \(!FS_SafeRelativeName\(Cmd_Argv\(1\)\)\)/ { skip = 1 }
+		skip && /^\t}/ { skip = 0; next }
+		skip { next }
+		{ print }
+		/Q_fopen/ { print "\tif (!FS_SafeRelativeName(Cmd_Argv(1)))\n\t{\n\t\treturn;\n\t}" }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "validator call moved after the open" "without FS_SafeRelativeName"
+
+	mkcopy
+	sed 's/if (strstr(Cmd_Argv(1), "..") ||/if (0 \&\& strstr(Cmd_Argv(1), "..") ||/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	runcase "validator disabled" "without dotdot-test"
+
+	mkcopy
+	sed 's/^\(.*\)if (!RTP_NameOk/\1\/\/ if (!RTP_NameOk/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
+	runcase "validator in a comment" "without RTP_NameOk"
+
+	mkcopy
+	sed 's/\tengine-path$/\tNoSuchValidator/' "$baseline" > "${scratch:?}/baseline.txt"
+	runcase "unknown validator word" "unknown validator"
+
+	selfmsg=", 10 self-cases refused"
+else
+	selfmsg=""
+fi
+
+if [ "$fail" -ne 0 ]; then
+	exit 1
+fi
+echo "check-qfopen-sites: ok ($(wc -l < "${tmp:?}/base.txt" | tr -d ' ') write sites, each in the baseline with its validator${selfmsg})"
