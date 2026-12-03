@@ -1,0 +1,3 @@
+# Top-level entries of scripts/ and tests/ that docs/README.md need not name (tests/check-readme-map.sh).
+# One "<dir>:<name or glob>|<reason>" line each; fewer than ten. A line for an entry that is gone is refused.
+tests:check-*.sh|every invariant check is listed, with its group, in tests/ci-map.txt (tests/check-ci-map.sh), so a README row for each would only repeat it
