@@ -117,6 +117,26 @@ done
 [ ! -e "$root/upscale-report-out" ] || bad "something was made inside this checkout"
 sh "$gen" check-out "$root/x" > /dev/null 2>&1 && bad "check-out accepted this checkout"
 sh "$gen" check-out "${tmp:?}/fine" > /dev/null 2>&1 || bad "check-out refused a path outside every work tree"
+# the one output-path check (TASK289, scripts/lib/outpath.py check_out_path): a symbolic link on
+# the way, into a work tree or out of every one, and a relative path, inside a work tree or not,
+# are refused, by check-out and by run, and nothing is made
+ln -s "${tmp:?}/repo" "${tmp:?}/link-in" && mkdir -p "${tmp:?}/plain" && ln -s "${tmp:?}/plain" "${tmp:?}/link-out" || exit 1
+for o in "${tmp:?}/link-in/out" "${tmp:?}/link-out/out" "${tmp:?}/link-out"; do
+	sh "$gen" check-out "$o" > /dev/null 2>&1 && bad "check-out accepted a path through a symbolic link: $o"
+	if sh "$gen" run --out "$o" --basedir "${tmp:?}/data" --engine-dir "${tmp:?}/eng" --runs 1 > "${tmp:?}/ref.log" 2>&1; then
+		bad "run accepted a path through a symbolic link: $o"
+	fi
+done
+[ ! -e "${tmp:?}/repo/out" ] && [ ! -e "${tmp:?}/plain/out" ] || bad "something was made through a symbolic link"
+for rel in "${tmp:?}/repo:sub/out" "${tmp:?}:rel-out"; do
+	d=${rel%%:*} o=${rel#*:}
+	(cd "${d:?}" && sh "$gen" check-out "$o") > /dev/null 2>&1 && bad "check-out accepted the relative path $o in $d"
+	if (cd "${d:?}" && sh "$gen" run --out "$o" --basedir "${tmp:?}/data" --engine-dir "${tmp:?}/eng" --runs 1) > "${tmp:?}/ref.log" 2>&1; then
+		bad "run accepted the relative path $o in $d"
+	fi
+	grep -q 'must be absolute' "${tmp:?}/ref.log" || bad "no refusal line for the relative path $o in $d"
+	[ ! -e "${d:?}/$o" ] || bad "something was made at the relative path $o in $d"
+done
 
 for args in "--factor 3" "--backends scale2x,bogus" "--runs 0"; do
 	# shellcheck disable=SC2086
