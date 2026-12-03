@@ -37,3 +37,5 @@ starts from the entry, held to the ladder), `optsearch_no_entry_starts_as_today`
 empty table and the shipped table give today's candidates), `optsearch_start_deterministic`,
 `optsearch_start_greys_nothing`. Red first (a stub returned no entry: two tests failed, `got 0, want 2`),
 then green.
+
+Follow-up (review round 2): the plan paragraph now names reading (a) of section 9 (per-class shipped defaults come with #539 and #249), and `opt_start_table` carries a comment that the first real row replaces the placeholder and `OptSearch_StartTable` must then report the real count.

@@ -396,6 +396,8 @@ BuildRT(optsearch_t *s)
  * docs/plans/settings-optimizer.md. It is read only when a run starts.
  */
 static const optstart_t opt_start_table[] = {
+	/* The first real row replaces this placeholder, and OptSearch_StartTable must
+	   then report the real count, or the row is never found. */
 	{ NULL, { 0 } }   /* keeps the array non-empty; never matched */
 };
 
