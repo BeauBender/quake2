@@ -55,6 +55,12 @@ void setCustomCfgDir(const char* dir);
 int
 main(int argc, char **argv)
 {
+	/* SDL's dynamic API would forward every SDL call to the library
+	   this variable names. SDL reads it at its first call, so clear it
+	   before anything can call SDL. On iOS, tvOS and visionOS the
+	   dynamic API is compiled out and this does nothing. */
+	unsetenv("SDL3_DYNAMIC_API");
+
 	setvbuf(stdout, (char *)NULL, _IOLBF, BUFSIZ);
 	setvbuf(stderr, (char *)NULL, _IOLBF, BUFSIZ);
 
