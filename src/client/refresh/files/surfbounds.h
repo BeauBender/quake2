@@ -1,0 +1,69 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The two bounds the software, gl1 and gl3 renderers apply to a face
+ * before they use what the map says about it (FIX17, defects D10 and
+ * D12 of docs/audits/asset-loaders.md); ref_metal has the same rules in
+ * rm_warp.c and rm_pure.c (rm_lm_samples_ok).
+ *
+ * =======================================================================
+ */
+
+#ifndef REF_SURFBOUNDS_H
+#define REF_SURFBOUNDS_H
+
+/* the most edges a warped face may have: gl1's and gl3's R_SubdividePolygon limit */
+#define MOD_MAX_WARP_EDGES 60
+
+/* 1 when a warped face of numedges edges fits the subdivision's vertex array */
+static inline int
+Mod_WarpEdgesOk(int numedges)
+{
+	return (numedges >= 3) && (numedges <= MOD_MAX_WARP_EDGES);
+}
+
+/* the number of light styles a face has: the run up to the first 255, at most maxstyles */
+static inline int
+Mod_LightStyles(const unsigned char *styles, int maxstyles)
+{
+	int n;
+
+	for (n = 0; n < maxstyles && styles[n] != 255; n++)
+	{
+	}
+
+	return n;
+}
+
+/*
+ * 1 when the samples a face reads lie inside the lighting lump: from the
+ * byte offset ofs, nstyles runs of 3 * smax * tmax bytes, smax and tmax
+ * from the extents (the size R_BuildLightMap and R_LightPoint read).
+ * lightlen is the lump's length, 0 with none, so any offset fails
+ * unless nothing is read.
+ */
+static inline int
+Mod_LightSamplesOk(long ofs, long extent0, long extent1, int nstyles, long lightlen)
+{
+	long long per;
+
+	if ((ofs < 0) || (extent0 < 0) || (extent1 < 0) || (extent0 > 32767) || (extent1 > 32767) ||
+		(nstyles < 0) || (lightlen < 0) || (ofs > lightlen))
+	{
+		return 0;
+	}
+
+	/* at most 2048 * 2048 * 3 * 4 bytes: no overflow in long long */
+	per = (long long)((extent0 >> 4) + 1) * (long long)((extent1 >> 4) + 1) * 3;
+
+	return per * nstyles <= (long long)(lightlen - ofs);
+}
+
+#endif
