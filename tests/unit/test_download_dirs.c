@@ -27,6 +27,7 @@ void CL_ParseDownload(void);
 void CL_ForgetDownloads(void);
 void CL_DownloadClear(void);
 void CL_CheckDownloadWait(void);
+void CL_CheckForResend(void);
 void Z_Stats_f(void);
 
 /* cl_parse.c's and collision.c's */
@@ -306,13 +307,40 @@ TEST(download_dirs_open_failure_leaves_nothing)
 
 /* ---- the precache: every file is asked for once, then "begin" ---- */
 
-/* the next request of the client, or "" */
+/* What a Netchan_Transmit that moves cls.netchan.message out does to the
+   channel's state (src/common/netchan.c: reliable_sequence flips), then a
+   packet from the server that acknowledges it, read through
+   CL_ParseServerMessage as CL_ReadPackets reads every accepted packet
+   (FIX276). The message itself is left for the caller to empty. */
+static void
+dld_transmit(void)
+{
+	static byte ack[8];
+
+	if (!cls.netchan.message.cursize)
+	{
+		return;
+	}
+
+	cls.netchan.outgoing_sequence++;
+	cls.netchan.reliable_sequence ^= 1;
+	cls.netchan.last_reliable_sequence = cls.netchan.outgoing_sequence;
+
+	stub_client_cvars();
+	SZ_Init(&net_message, ack, sizeof(ack));
+	MSG_WriteByte(&net_message, svc_nop);
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+}
+
+/* the next request of the client, or ""; it is sent */
 static const char *
 dld_request(void)
 {
 	static char req[MAX_STRING_CHARS];
 
 	req[0] = '\0';
+	dld_transmit();
 	MSG_BeginReading(&cls.netchan.message);
 
 	if (MSG_ReadByte(&cls.netchan.message) == clc_stringcmd)
@@ -2074,6 +2102,7 @@ dlo_serverdata(void)
 	T_EQ_INT(cls.state, ca_connected);
 	T_EQ_STR(fs_gamedir, game);
 
+	/* the order of CL_ClearState in src/client/cl_main.c */
 	SZ_Clear(&cls.netchan.message);
 	CL_DownloadClear();
 }
@@ -2172,5 +2201,105 @@ TEST(download_owed_bound)
 	cls.realtime = 19000;
 	CL_CheckDownloadWait();
 	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dlw_done();
+}
+
+/* a download typed while disconnected owes nothing: the next connection's
+   Netchan_Setup erases it unsent (review B1) */
+TEST(download_owed_reviewer_connect)
+{
+	char fn[] = DLW_A;
+
+	dle_level("dlowrevconn", 0, 0);
+	cls.state = ca_disconnected;
+	Netchan_Setup(NS_CLIENT, &cls.netchan, cls.netchan.remote_address, 0);
+	Cmd_TokenizeString(va("download %s", fn), false);
+	CL_Download_f();
+	Netchan_Setup(NS_CLIENT, &cls.netchan, cls.netchan.remote_address, 0);
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, "new");
+	cls.state = ca_connected;
+	T_EQ_STR(dld_request(), "new");
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	dlw_done();
+}
+
+/* a request asked while connected and erased unsent by the netchan reset
+   of a client_connect owes nothing, whatever the new channel has sent */
+TEST(download_owed_reconnect)
+{
+	static byte sinkbuf[MAX_MSGLEN];
+	char fn[] = DLW_A;
+	sizebuf_t sink;
+	netadr_t from, loopback;
+
+	dle_level("dlowreconn", 0, 0);
+	cls.state = ca_connected;
+	Netchan_Setup(NS_CLIENT, &cls.netchan, cls.netchan.remote_address, 0);
+	T_EQ_INT(CL_CheckOrDownloadFile(fn), false);
+
+	/* a client_connect from the server it connects to, through the
+	   real CL_ReadPackets */
+	NET_Config(false);
+	SZ_Init(&sink, sinkbuf, sizeof(sinkbuf));
+
+	while (NET_GetPacket(NS_SERVER, &from, &sink) ||
+		   NET_GetPacket(NS_CLIENT, &from, &sink))
+	{
+		SZ_Clear(&sink);
+	}
+
+	memset(&loopback, 0, sizeof(loopback));
+	loopback.type = NA_LOOPBACK;
+	cls.state = ca_connecting;
+	Q_strlcpy(cls.servername, "localhost", sizeof(cls.servername));
+	cls.connect_time = -99999;
+	CL_CheckForResend();
+
+	while (NET_GetPacket(NS_SERVER, &from, &sink))
+	{
+		SZ_Clear(&sink);
+	}
+
+	SZ_Init(&net_message, dlo_buf, sizeof(dlo_buf));
+	Netchan_OutOfBandPrint(NS_SERVER, loopback, "%s", "client_connect");
+	CL_ReadPackets();
+	T_EQ_INT(cls.state, ca_connected);
+	T_EQ_STR(dld_request(), "new");
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	cls.servername[0] = '\0';
+	dlw_done();
+}
+
+/* sent, then the same bytes written again at the same place (a forwarded
+   "cmd download" of the same name): it was sent, and is owed (review N1) */
+TEST(download_owed_resent_bytes)
+{
+	dle_level("dlowresent", 0, 0);
+	dlw_start(DLW_A, 0);
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, "download " DLW_A);
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	dlw_done();
+}
+
+/* sent, acknowledged, and another message sent after it: the channel's
+   reliable_sequence is back where it was at the ask, and it is still owed */
+TEST(download_owed_sent_twice)
+{
+	dle_level("dlowtwice", 0, 0);
+	dlw_start(DLW_A, 0);
+	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString(&cls.netchan.message, "configstrings 2 0");
+	T_EQ_STR(dld_request(), "configstrings 2 0");
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
 	dlw_done();
 }
