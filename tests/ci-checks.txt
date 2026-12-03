@@ -43,6 +43,7 @@ check-pre-push-hook.sh
 check-prune-branches.sh
 check-ref-metal.sh
 check-refrecord.sh
+check-readme-map.sh
 check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh
