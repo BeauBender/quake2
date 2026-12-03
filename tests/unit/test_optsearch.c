@@ -463,6 +463,117 @@ TEST(optsearch_coupled_lookup)
 	}
 }
 
+/* TASK205: starting candidates by device class; a test-only table, no shipped row */
+static const optstart_t test_table[] = {
+	{ "apple7", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
+	{ "apple9", { [OPT_RT] = 1 } },
+};
+
+/* trial 1 with the entry of cls in the table (NULL cls: no class) */
+static void
+FirstWith(optsearch_t *s, const char *cls, const optstart_t *tab, int n, optcand_t *first)
+{
+	optinput_t in;
+	const optstart_t *e;
+
+	DefaultInput(&in);
+	e = OptSearch_StartFor(cls, tab, n);
+	if (e)
+	{
+		memcpy(in.start, e->pos, sizeof(in.start));
+		in.have_start = 1;
+	}
+	OptSearch_Init(s, &in);
+	T_EQ_INT(OptSearch_Next(s, first), 1);
+}
+
+TEST(optsearch_start_from_table_entry)
+{
+	static optsearch_t s;
+	static const optstart_t big[] = { { "x", { [OPT_RT] = 99, [OPT_PRESENTATION] = 5 } } };
+	optcand_t c, base;
+
+	FirstWith(&s, "apple7", test_table, 2, &c);
+	T_EQ_INT(c.pos[OPT_RT], 2);
+	T_EQ_INT(c.pos[OPT_RESOLUTION], 1);
+	T_EQ_INT(c.pos[OPT_HDR], 0);
+	FirstWith(&s, "apple9", test_table, 2, &c);
+	T_EQ_INT(c.pos[OPT_RT], 1);
+	T_EQ_INT(c.pos[OPT_RESOLUTION], 0);
+	/* an entry beyond a ladder is held to its cheapest step; an untried priority stays at 0 */
+	FirstWith(&s, "x", big, 1, &c);
+	T_EQ_INT(c.pos[OPT_RT], s.nsteps[OPT_RT] - 1);
+	T_EQ_INT(c.pos[OPT_PRESENTATION], 0);
+	FirstWith(&s, NULL, test_table, 2, &base);
+	T_EQ_INT(base.pos[OPT_RT], 0);
+}
+
+TEST(optsearch_no_entry_starts_as_today)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t ca[16], cb[16], c;
+	int na, nb, n = -1;
+
+	DefaultInput(&in);
+	na = Play(&a, &in, trace, 10, ca, 16);
+	/* an unknown class, an empty table, no class and the shipped table (no rows) give no entry */
+	T_CHECK(OptSearch_StartFor("apple1", test_table, 2) == NULL);
+	T_CHECK(OptSearch_StartFor("apple7", NULL, 0) == NULL);
+	T_CHECK(OptSearch_StartFor(NULL, test_table, 2) == NULL);
+	(void)OptSearch_StartTable(&n);
+	T_EQ_INT(n, 0);
+	T_CHECK(OptSearch_StartFor("apple7", OptSearch_StartTable(&n), n) == NULL);
+	FirstWith(&b, "apple1", test_table, 2, &c);
+	T_EQ_MEM(&ca[0], &c, sizeof(c));
+	nb = Play(&b, &in, trace, 10, cb, 16);
+	T_EQ_INT(na, nb);
+	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+}
+
+TEST(optsearch_start_deterministic)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t ca[16], cb[16];
+	int na, nb;
+
+	DefaultInput(&in);
+	memcpy(in.start, test_table[0].pos, sizeof(in.start));
+	in.have_start = 1;
+	na = Play(&a, &in, trace, 10, ca, 16);
+	nb = Play(&b, &in, trace, 10, cb, 16);
+	T_EQ_INT(na, nb);
+	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+	T_EQ_INT(ca[0].pos[OPT_RT], 2);
+	for (int i = 0; i < OptSearch_NumLines(&a); i++)
+	{
+		T_EQ_STR(OptSearch_Line(&a, i), OptSearch_Line(&b, i));
+	}
+}
+
+/* nothing is greyed by device class: a start changes no ladder and no reason */
+TEST(optsearch_start_greys_nothing)
+{
+	static optsearch_t a, b;
+	optinput_t in;
+	optcand_t c;
+
+	DefaultInput(&in);
+	in.rt_available = 0;
+	OptSearch_Init(&a, &in);
+	memcpy(in.start, test_table[0].pos, sizeof(in.start));
+	in.have_start = 1;
+	OptSearch_Init(&b, &in);
+	T_EQ_INT(OptSearch_Next(&b, &c), 1);
+	for (int p = 0; p < OPT_NPRI; p++)
+	{
+		T_EQ_INT(a.nsteps[p], b.nsteps[p]);
+		T_EQ_STR(a.why[p], b.why[p]);
+	}
+	T_EQ_INT(c.pos[OPT_RT], 0);   /* no rt ladder: the entry's rt position has nothing to point at */
+}
+
 TEST(optsearch_parse_inputs)
 {
 	int rank[OPT_NPRI], n = 0, stat = 0;

@@ -89,7 +89,16 @@ typedef struct
 	float probe_seconds;      /* the probe's duration */
 	int have_hints;           /* the probe gave metal_rt_cost (ref_metal, rm_main.c) */
 	float hint_ms[4];         /* shadows, sun, ao, water: mean GPU ms per frame */
+	int have_start;           /* TASK205: a device class's entry gave the first candidate (OptSearch_StartFor) */
+	int start[OPT_NPRI];      /* its position on each ranked ladder, held to the ladder; an untried priority stays at 0 */
 } optinput_t;
+
+/* TASK205: the first candidate for one device class, as a position on each priority's ladder */
+typedef struct
+{
+	const char *device_class;
+	int pos[OPT_NPRI];
+} optstart_t;
 
 /* one candidate: each ranked priority's position, and the cvars it sets after the coupling */
 typedef struct
@@ -148,6 +157,15 @@ float OptSearch_PlayerScaler(float cvar_value);
  * 0 when no frame time is left.
  */
 int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmeasure_t *out);
+
+/*
+ * The starting-candidate table (TASK205, plan section 9). The shipped table
+ * has no row until measured costs exist (#539, #249). StartFor is the entry
+ * of a device class in a table (the tests pass their own), NULL for no class,
+ * no table or no entry; the caller copies it to optinput_t when a run starts.
+ */
+const optstart_t *OptSearch_StartTable(int *n);
+const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
 
 void OptSearch_Init(optsearch_t *s, const optinput_t *in);
 /* 1: *c is the next candidate to time; 0: the search has ended */

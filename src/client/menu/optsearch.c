@@ -388,6 +388,23 @@ BuildRT(optsearch_t *s)
 	}
 }
 
+/* TASK205: no row yet; stub */
+const optstart_t *
+OptSearch_StartTable(int *n)
+{
+	*n = 0;
+	return NULL;
+}
+
+const optstart_t *
+OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
+{
+	(void)device_class;
+	(void)table;
+	(void)n;
+	return NULL;
+}
+
 void
 OptSearch_Init(optsearch_t *s, const optinput_t *in)
 {
