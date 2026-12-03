@@ -9,7 +9,12 @@
 # This fails if any of them comes back into the build: a source directory or
 # file, a Makefile switch, an include, a call or a CI install line. SDL2 is
 # matched case-insensitively for the name SDL2, SDL_VERSION_ATLEAST(2 and a
-# bare <SDL.h> include, over src, Makefile, .github and stuff/misc.
+# bare <SDL.h> include, over src, Makefile, .github, stuff/misc and, since
+# FIX120 (review finding AR-05), the places a script or a hook can bring a
+# dependency back from: scripts/, tools/, tests/ (minus this file and the
+# fixture tests/baselines/upstream-names.txt, which name them on purpose) and
+# .githooks/. The mutants at the end run this check over a scratch copy of the
+# tree with one such line added (tests/lib/mutants.sh).
 #
 # Usage: tests/check-removed-deps.sh
 set -eu
@@ -17,6 +22,11 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 fail=0
+
+# The places the two scans below cover, and the files that name the removed
+# dependencies on purpose (this check and the upstream-name baseline).
+scan_paths='src Makefile .github stuff/misc scripts tools tests .githooks'
+scan_excludes=':(exclude)tests/check-removed-deps.sh :(exclude)tests/baselines/upstream-names.txt'
 
 # git grep exits 0 on a match and 1 on none; any other status (not a git
 # repository, a bad pattern) is a failed scan, never a clean one.
@@ -43,7 +53,7 @@ done
 # stbir_, STBIR_ and stb_image_resize.h do not match.
 pattern='USE_CURL|WITH_CURL|curl/curl\.h|libcurl|USE_OPENAL|WITH_OPENAL|AL/alc?\.h|libopenal|WITH_SYSTEM_MINIZIP|unzip\.h|miniz\.h|-lminizip|ref_gles[0-9]|YQ2_GL3_GLES|USE_GLES|WITH_SDL3|USE_SDL3|stb_image_write|stbi_write_|STB_IMAGE_WRITE|stb_image\.h|stbi_|STBI_|STB_IMAGE_IMPLEMENTATION'
 rc=0
-hits=$(git grep -nE "$pattern" -- src Makefile .github stuff/misc 2>/dev/null) || rc=$?
+hits=$(git grep -nE "$pattern" -- $scan_paths $scan_excludes 2>/dev/null) || rc=$?
 grep_status "$rc"
 if [ -n "$hits" ]; then
 	echo "check-removed-deps: references to removed dependencies:"
@@ -58,7 +68,7 @@ fi
 # are <SDL3/SDL.h>, which this does not match).
 sdl2='SDL2|SDL_VERSION_ATLEAST[[:space:]]*\([[:space:]]*2|[<"]SDL\.h[>"]'
 rc=0
-hits=$(git grep -niE "$sdl2" -- src Makefile .github stuff/misc 2>/dev/null) || rc=$?
+hits=$(git grep -niE "$sdl2" -- $scan_paths $scan_excludes 2>/dev/null) || rc=$?
 grep_status "$rc"
 if [ -n "$hits" ]; then
 	echo "check-removed-deps: references to SDL2:"
@@ -160,6 +170,17 @@ printf 'brew install make\n' > "$mut/t/doc/c/note.md"
 if [ -n "$(brew_scan_tree "$mut/t")" ]; then
 	echo "check-removed-deps: a nested prose file under doc/ or docs/ was not excluded"
 	fail=1
+fi
+
+# Declared mutants (FIX120): the tree with one removed dependency written into
+# a place a scan has to cover must be refused, with the scan's own text.
+. tests/lib/mutants.sh
+if mutants_on; then
+	mutant_run check-removed-deps.sh 'SDL2 in scripts/setup.sh' scripts/setup.sh 'append:echo SDL2' 'references to SDL2' || fail=1
+	mutant_run check-removed-deps.sh 'SDL2 in a new file of tools/' tools/x.sh 'append:echo sdl2-config' 'references to SDL2' || fail=1
+	mutant_run check-removed-deps.sh 'SDL2 in .githooks/pre-commit' .githooks/pre-commit 'append:echo SDL2' 'references to SDL2' || fail=1
+	mutant_run check-removed-deps.sh 'SDL2 in a new test' tests/check-x.sh 'append:echo SDL2' 'references to SDL2' || fail=1
+	mutant_run check-removed-deps.sh 'stbi_load in scripts/setup.sh' scripts/setup.sh 'append:echo stbi_load' 'references to removed dependencies' || fail=1
 fi
 [ "$fail" -eq 0 ] && echo "check-removed-deps: ok"
 exit "$fail"
