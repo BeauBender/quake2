@@ -61,11 +61,77 @@ for n in $names; do
 	esac
 done
 
-# Declared mutants (FIX120): the three refusals above, on a scratch copy.
 . tests/lib/mutants.sh
+
+# Inherited mutant settings (FIX120 review round 1, I1). CHECK_MUTANTS=0
+# from the environment would turn every list off, so the scrub loop of the
+# gate and of CI must unset it, MUTANTS_NESTED and MUT_ROOT with the
+# CHECK_<NAME>_MUTANTS names: each loop is run as written, with those names
+# set, and must leave none of them. MUTANTS_NESTED and MUT_ROOT must decide
+# nothing in a check run outside the gate either: mutants_on stays true with
+# them set, and check-workflow-pins, with its self-test made to fail, still
+# fails with them set and with a .git/mutant-copy marker that names another
+# tree.
+cases=$(mktemp -d "${TMPDIR:-/tmp}/mutants-present.XXXXXX")
+cases=$(CDPATH='' cd "${cases:?}" && pwd -P)
+trap 'rm -rf "${cases:?}"' EXIT
+trap 'exit 130' HUP INT TERM
+for s in scripts/test.sh scripts/ci-checks.sh; do
+	awk 'on == 0 && /^while IFS= read -r [a-z_]+; do$/ { on = 1 }
+		on { print; if (/^[a-z_]+$/) exit }' "$s" > "${cases:?}/scrub.sh"
+	if ! grep -q 'unset "' "${cases:?}/scrub.sh" || ! grep -Fxq '$(set)' "${cases:?}/scrub.sh"; then
+		echo "$me: $s has no scrub loop of the expected shape"
+		fail=1
+		continue
+	fi
+	echo env >> "${cases:?}/scrub.sh"
+	left=$(env CHECK_MUTANTS=0 MUTANTS_NESTED=1 MUT_ROOT=/nonexistent CHECK_ZZ_MUTANTS=0 ZZ_KEEP=1 \
+		sh "${cases:?}/scrub.sh" 2>&1) || { echo "$me: the scrub loop of $s failed"; fail=1; continue; }
+	printf '%s\n' "$left" | grep -q '^ZZ_KEEP=1$' || { echo "$me: the scrub loop of $s printed no environment"; fail=1; }
+	for n in CHECK_MUTANTS MUTANTS_NESTED MUT_ROOT CHECK_ZZ_MUTANTS; do
+		if printf '%s\n' "$left" | grep -q "^$n="; then
+			echo "$me: the scrub loop of $s kept an inherited $n"
+			fail=1
+		fi
+	done
+done
+if ! (cd "${cases:?}" && env -u CHECK_MUTANTS MUTANTS_NESTED=1 MUT_ROOT=/nonexistent \
+	sh -c '. "$1"/tests/lib/mutants.sh && mutants_on' sh "$OLDPWD"); then
+	echo "$me: mutants_on is false with an inherited MUTANTS_NESTED or MUT_ROOT"
+	fail=1
+fi
+mkdir "${cases:?}/wp"
+if (MUT_PATHS=".github tests/lib tests/check-workflow-pins.sh" && mutant_tree "${cases:?}/wp") &&
+	awk '/^if \[ "\$mode" = selftest \]; then$/ { print "selftest() { return 1; }" } { print }' \
+		tests/check-workflow-pins.sh > "${cases:?}/wp/tests/check-workflow-pins.sh" &&
+	grep -q '^selftest() { return 1; }$' "${cases:?}/wp/tests/check-workflow-pins.sh" &&
+	git init -q "${cases:?}/wp" && printf '%s\n' /nonexistent > "${cases:?}/wp/.git/mutant-copy"; then
+	rc=0
+	out=$(cd "${cases:?}/wp" && env CHECK_MUTANTS=0 MUTANTS_NESTED=1 MUT_ROOT="$OLDPWD" \
+		./tests/check-workflow-pins.sh 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ] || ! printf '%s\n' "$out" | grep -q 'the self-test failed'; then
+		echo "$me: check-workflow-pins skipped its self-test with an inherited MUTANTS_NESTED or MUT_ROOT"
+		fail=1
+	fi
+else
+	echo "$me: the copy for the check-workflow-pins case could not be built"
+	fail=1
+fi
+
+# Declared mutants (FIX120): the refusals above, on a scratch copy.
 if mutants_on; then
-	MUT_PATHS="tests"
+	MUT_PATHS="tests scripts/test.sh scripts/ci-checks.sh .github"
 	export MUT_PATHS
+	mutant_run check-mutants-present.sh 'the gate scrub loop without CHECK_MUTANTS' scripts/test.sh \
+		'sed:s/ | CHECK_MUTANTS | / | /' 'the scrub loop of scripts/test.sh kept an inherited CHECK_MUTANTS' || fail=1
+	mutant_run check-mutants-present.sh 'the CI scrub loop without MUTANTS_NESTED' scripts/ci-checks.sh \
+		'sed:s/ | MUTANTS_NESTED | / | /' 'the scrub loop of scripts/ci-checks.sh kept an inherited MUTANTS_NESTED' || fail=1
+	mutant_run check-mutants-present.sh 'mutants_on reads MUTANTS_NESTED again' tests/lib/mutants.sh \
+		'sed:s/! mutant_copy \&\&/[ -z "${MUTANTS_NESTED:-}" ] \&\& ! mutant_copy \&\&/' \
+		'mutants_on is false with an inherited MUTANTS_NESTED' || fail=1
+	mutant_run check-mutants-present.sh 'check-workflow-pins skips its self-test on MUTANTS_NESTED' tests/check-workflow-pins.sh \
+		'sed:s/^mutant_copy || ( selftest )/[ -n "${MUTANTS_NESTED:-}" ] || ( selftest )/' \
+		'check-workflow-pins skipped its self-test with an inherited' || fail=1
 	mutant_run check-mutants-present.sh 'a new check with no list and no entry' tests/check-zz-mutant.sh \
 		'append:#!/bin/sh' 'check-zz-mutant.sh has no declared mutant list' || fail=1
 	mutant_run check-mutants-present.sh 'an entry for a check that does not exist' tests/mutants-todo.txt \
