@@ -389,3 +389,23 @@ S_CacheLoopStart(const wavinfo_t *info, int speed, int frames)
 
 	return start;
 }
+
+qboolean
+S_VorbisWavinfo(unsigned int frames, int rate, int channels, wavinfo_t *info)
+{
+	/* FIX105 red stub: the unchecked conversion OGG_LoadAsWav did */
+	info->rate = rate;
+	info->width = 2;
+	info->channels = channels;
+	info->loopstart = -1;
+	info->samples = frames * channels;
+	info->dataofs = 0;
+	return true;
+}
+
+qboolean
+S_VorbisDecoded(wavinfo_t *info, int frames)
+{
+	info->samples = frames * info->channels;
+	return true;
+}

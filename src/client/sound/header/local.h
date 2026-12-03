@@ -220,6 +220,25 @@ qboolean S_CacheSize(const wavinfo_t *info, int speed, int *frames,
 		int *bytes, int *step);
 
 /*
+ * Fills info for a Vorbis stream of frames sample frames at rate Hz
+ * with channels channels, decoded to 16 bit, and returns false if the
+ * stream is not acceptable: the rate or channel count out of range, no
+ * frames, or a decoded size over S_CACHE_MAX_BYTES, computed in 64 bit
+ * before the caller allocates. The frame count is the unsigned length
+ * from the stream header, untrusted.
+ */
+qboolean S_VorbisWavinfo(unsigned int frames, int rate, int channels,
+		wavinfo_t *info);
+
+/*
+ * Sets info->samples from the frames actually decoded, which may be
+ * fewer than the header promised, and returns true if the whole of
+ * info then passes S_WavinfoValid for a buffer of exactly those
+ * samples. frames is capped by what S_VorbisWavinfo accepted.
+ */
+qboolean S_VorbisDecoded(wavinfo_t *info, int frames);
+
+/*
  * Returns the loop start of the resampled copy: -1 for no loop,
  * otherwise the loop start scaled to the speed, below frames.
  */

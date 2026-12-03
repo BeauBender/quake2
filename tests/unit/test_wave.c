@@ -822,3 +822,94 @@ TEST(wave_stats_no_samples)
 	stats(none, 0, 1, 1, o);
 	T_EQ_INT(o[0] | o[1] | o[2] | o[3], 0);
 }
+
+/*
+ * FIX105: the Vorbis length sizes the allocation of OGG_LoadAsWav. These
+ * feed the unsigned stream length through S_VorbisWavinfo, the check
+ * OGG_LoadAsWav makes before Z_Malloc.
+ */
+
+TEST(wave_vorbis_ok)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(44100, 44100, 2, &i));
+	T_EQ_INT(i.samples, 88200);
+	T_EQ_INT(i.width, 2);
+	T_EQ_INT(i.channels, 2);
+	T_EQ_INT(i.loopstart, -1);
+	T_EQ_INT(i.dataofs, 0);
+	/* exactly the limit: 2^26 shorts = 2^27 bytes */
+	T_CHECK(S_VorbisWavinfo(1u << 25, 44100, 2, &i));
+	T_CHECK(S_VorbisWavinfo(1u << 26, 44100, 1, &i));
+}
+
+TEST(wave_vorbis_length_past_limit)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* one frame past the limit, 1 and 2 channels */
+	T_CHECK(!S_VorbisWavinfo((1u << 26) + 1, 44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo((1u << 25) + 1, 44100, 2, &i));
+}
+
+TEST(wave_vorbis_length_wraps_int)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* frames * 2 channels wraps to a negative int (a huge size_t for
+	   Z_Malloc, which is ERR_FATAL) or to a small positive one */
+	T_CHECK(!S_VorbisWavinfo(0x80000000u, 44100, 2, &i));
+	T_CHECK(!S_VorbisWavinfo(0xc0000000u, 44100, 2, &i));
+	T_CHECK(!S_VorbisWavinfo(0x80000001u, 44100, 2, &i));
+	/* the header saturates a long stream to 0xfffffffe */
+	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 2, &i));
+	/* 2^31 frames of one channel is INT_MIN shorts' worth of bytes */
+	T_CHECK(!S_VorbisWavinfo(0x7fffffffu, 44100, 2, &i));
+}
+
+TEST(wave_vorbis_no_frames)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	/* a stream with no length (0 from stb_vorbis on error) */
+	T_CHECK(!S_VorbisWavinfo(0, 44100, 1, &i));
+}
+
+TEST(wave_vorbis_bad_rate_or_channels)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(!S_VorbisWavinfo(1000, 0, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, -44100, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 999, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 192001, 1, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, 0, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, 3, &i));
+	T_CHECK(!S_VorbisWavinfo(1000, 44100, -1, &i));
+	T_CHECK(S_VorbisWavinfo(1000, 1000, 1, &i));
+	T_CHECK(S_VorbisWavinfo(1000, 192000, 2, &i));
+}
+
+TEST(wave_vorbis_decoded)
+{
+	wavinfo_t i;
+
+	memset(&i, 0, sizeof(i));
+	T_CHECK(S_VorbisWavinfo(1000, 44100, 2, &i));
+	/* fewer frames than the header promised: the samples shrink */
+	T_CHECK(S_VorbisDecoded(&i, 600));
+	T_EQ_INT(i.samples, 1200);
+	/* none decoded: refused */
+	T_CHECK(!S_VorbisDecoded(&i, 0));
+	T_CHECK(!S_VorbisDecoded(&i, -1));
+	/* more than the limit allows: refused, not wrapped */
+	T_CHECK(!S_VorbisDecoded(&i, 1 << 30));
+	T_CHECK(!S_VorbisDecoded(&i, INT_MAX));
+}
