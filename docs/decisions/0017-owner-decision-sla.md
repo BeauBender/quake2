@@ -17,7 +17,7 @@ The reflection of 2026-11-25 found three things:
 
 An INFORM card is information for the owner, and record 0004 says nothing
 waits for it. In practice the parked cards still stopped their own work, and
-nothing showed the owner which of them were waiting on her.
+nothing showed the owner which of them were waiting on the owner.
 
 ## Decision
 
@@ -32,8 +32,9 @@ nothing showed the owner which of them were waiting on her.
      change (a published release, a deleted asset, a removed record);
    - spending, and any new package or dependency (see the standing rules
      in 0004);
-   - anything that decision 0007 or the security rules reserve for the
-     owner;
+   - anything that decision 0007 forbids publishing (game data, demos,
+     cinematics, renderer traces, pin-store files), or the security rules
+     reserve for the owner;
    - any acceptance-criterion verdict that record 0015 requires the owner
      to agree, the `dropped: <reason>` verdict among them.
 3. **Weekly digest.** Once a week, one comment on a pinned tracking card
@@ -47,7 +48,7 @@ nothing showed the owner which of them were waiting on her.
 ## Costs
 
 - A default applied in the owner's absence is taken on the card's stated
-  reasoning, not on her review. The 72 hours and the comment are the only
+  reasoning, not on the owner's review. The 72 hours and the comment are the only
   objection window; a default that is wrong is corrected by the owner's
   later change.
 - The digest and the label are a convention until tooling exists. A card
