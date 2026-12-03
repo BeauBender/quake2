@@ -1,8 +1,13 @@
 #!/bin/sh
 # Invariant (TASK283, AR-03 and AR-04): every site in src/ that opens a file
-# for writing (Q_fopen or fopen with a mode that writes or updates, and an
-# open() flag line with O_WRONLY, O_RDWR, O_CREAT or O_APPEND) is a line of
-# tests/baselines/qfopen-write.txt, with the validator its path relies on:
+# for writing is a line of tests/baselines/qfopen-write.txt, with the
+# validator its path relies on. A site is a call of Q_fopen, fopen, freopen,
+# fdopen or SDL_IOFromFile whose second argument is not the literal "r" or
+# "rb" (the call is read up to its closing parenthesis, over several lines if
+# need be; a mode that is not a literal, a variable or a ternary, reads "?"),
+# a call of creat (mode "creat"), and a line with O_WRONLY, O_RDWR, O_CREAT
+# or O_APPEND (mode "open"). Renames and removals are not opens and are not
+# counted. The baseline line is:
 #
 #   file<TAB>function<TAB>mode<TAB>validator
 #
@@ -13,12 +18,14 @@
 #   dotdot-test          if (strstr(..., "..")) then a return
 #   fixed-name           a literal or fixed file name the engine chose
 #   engine-path          a path the engine built itself (savegame, pin frame)
+#   wrapper              Q_fopen itself, passing its caller's path and mode on;
+#                        every caller is its own site
 #
 # The first four are checked: the guard must be an `if (` line in the same
 # function, before the open, whose own body returns (the single statement
 # after the condition, or a statement of its { } block); comment lines do
 # not count (CLAUDE.md: FS_CreatePath refuses "..", Q_fopen does not). The
-# last two cannot be checked by text and are what a person writes down.
+# last three cannot be checked by text and are what a person writes down.
 # The site list is compared with the baseline in both directions: a site
 # without a line and a line without a site both fail. Needs no compiler, no
 # SDL and no game data.
@@ -74,6 +81,37 @@ scan()
 			}
 			return n
 		}
+		# callargs(s, rest): the arguments of the call whose "(" ends just
+		# before rest on line s, joined over up to 10 lines; A[1..n], n, or
+		# -1 when the call does not close
+		function callargs(s, rest,   buf, l, i, c, d, q, n) {
+			buf = rest; l = s
+			split("", A); n = 1; A[1] = ""; d = 1; q = ""
+			while (1) {
+				for (i = 1; i <= length(buf); i++) {
+					c = substr(buf, i, 1)
+					if (q != "") {
+						A[n] = A[n] c
+						if (c == "\\") { i++; A[n] = A[n] substr(buf, i, 1) }
+						else if (c == q) q = ""
+						continue
+					}
+					if (c == "\"" || c == "\047") q = c
+					else if (c == "(") d++
+					else if (c == ")") { if (--d == 0) return (n == 1 && trim(A[1]) == "") ? 0 : n }
+					else if (c == "," && d == 1) { n++; A[n] = ""; continue }
+					A[n] = A[n] c
+				}
+				if (++l > s + 10 || l > NR) return -1
+				buf = cm[l] ? "" : " " code[l]
+			}
+		}
+		function site(s, mode,   i, kinds) {
+			kinds = ""
+			for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) kinds = kinds (kinds == "" ? "" : ",") gl[i]
+			if (kinds == "") kinds = "-"
+			printf "SITE\t%s\t%s\t%s\t%s\n", file, (fn[s] == "" ? "(file scope)" : fn[s]), mode, kinds
+		}
 		function isret(s) { return s ~ /^return([ \t;(]|$)/ }
 		# guarded(i): the if-condition that starts on line i is followed by a
 		# return of its own: either the single next statement, or a statement
@@ -128,19 +166,22 @@ scan()
 			}
 			for (s = 1; s <= NR; s++) {
 				if (cm[s]) continue
-				line = raw[s]; mode = ""
-				if (line ~ /(^|[^A-Za-z_])(Q_fopen|fopen)\(/) {
-					rest = line
-					while (match(rest, /"[^"]*"/)) { m = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH) }
-					if (m ~ /^[wa]/ || m ~ /\+/) mode = m
-				} else if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) {
-					mode = "open"
+				line = code[s]
+				if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) site(s, "open")
+				rest = line
+				while (match(rest, /(^|[^A-Za-z0-9_])(Q_fopen|fopen|freopen|fdopen|creat|SDL_IOFromFile)[ \t]*\(/)) {
+					name = substr(rest, RSTART, RLENGTH); sub(/^[^A-Za-z_]/, "", name); sub(/[ \t]*\($/, "", name)
+					rest = substr(rest, RSTART + RLENGTH)
+					# a declaration or definition of the name itself, not a call
+					if (raw[s] ~ ("^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]" name "[ \t]*\\(")) continue
+					na = callargs(s, rest)
+					if (name == "creat") mode = "creat"
+					else if (na < 2) mode = "?"
+					else if (trim(A[2]) ~ /^"rb?"$/) continue
+					else if (trim(A[2]) ~ /^"[^"\\]*"$/) { mode = trim(A[2]); mode = substr(mode, 2, length(mode) - 2) }
+					else mode = "?"
+					site(s, mode)
 				}
-				if (mode == "") continue
-				kinds = ""
-				for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) kinds = kinds (kinds == "" ? "" : ",") gl[i]
-				if (kinds == "") kinds = "-"
-				printf "SITE\t%s\t%s\t%s\t%s\n", file, (fn[s] == "" ? "(file scope)" : fn[s]), mode, kinds
 			}
 		}' "$_f"
 	done
@@ -197,7 +238,7 @@ awk -F '\t' -v sites="${tmp:?}/sites.txt" '
 	NF != 4 { print "check-qfopen-sites: baseline line does not have four tab-separated fields: " $0; bad = 1; next }
 	{
 		v = $4; k = $1 "\t" $2 "\t" $3
-		if (v == "fixed-name" || v == "engine-path") next
+		if (v == "fixed-name" || v == "engine-path" || v == "wrapper") next
 		if (v != "FS_SafeRelativeName" && v != "RTP_NameOk" && v != "CL_DownloadFilter" && v != "dotdot-test") {
 			print "check-qfopen-sites: unknown validator \"" v "\" for " $1 " " $2; bad = 1; next
 		}
@@ -290,7 +331,28 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 2 && /^\t}$/ { print "\n\tif (Cmd_Argc() > 9)\n\t{\n\t\treturn;\n\t}"; seen = 3 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
 	runcase "guard falls through to a later unrelated return" "without FS_SafeRelativeName"
 
-	selfmsg=", 11 self-cases refused"
+	# the mode is the call's second argument, read afresh for each call
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *r = Q_fopen(x, "rb");\n\tconst char *wm = "wb";\n\tFILE *f = Q_fopen(x, wm);\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "mode in a variable, after a read open" "unlisted write site.*NewWriter.*?"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *r = Q_fopen(x, "rb");\n\tFILE *f = Q_fopen(x,\n\t\t"w");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "call split over two lines" "unlisted write site.*NewWriter"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *f = Q_fopen(x, "w"); Com_Printf("%%s\\n", "r");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "a read-like literal later on the line" "unlisted write site.*NewWriter"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tfreopen(x, "w", stdout);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "freopen" "unlisted write site.*NewWriter"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tSDL_IOFromFile(x, "wb");\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "SDL_IOFromFile" "unlisted write site.*NewWriter"
+
+	selfmsg=", 16 self-cases refused"
 else
 	selfmsg=""
 fi

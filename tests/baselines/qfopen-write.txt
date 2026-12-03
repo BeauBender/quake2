@@ -9,6 +9,7 @@ src/client/cl_main.c	CL_WriteConfiguration	w	fixed-name
 src/client/cl_upscale.c	CL_UpscaleWriteFile	open	engine-path
 src/client/menu/rtpreset.c	RTP_SaveRows	w	RTP_NameOk
 src/client/refresh/gl1/metal/mgl_frame.c	mgl_dump_open	open	engine-path
+src/client/refresh/gl1/metal/mgl_frame.c	mgl_dump_open	?	engine-path
 src/client/vid/refrecord.c	Rec_StartRecord	wb	engine-path
 src/client/vid/vid.c	VID_PinManifest	ab	engine-path
 src/client/vid/vid.c	VID_WriteTGA	wb	engine-path
@@ -16,6 +17,7 @@ src/common/clientserver.c	Com_VPrintf	a	fixed-name
 src/common/clientserver.c	Com_VPrintf	w	fixed-name
 src/common/cvar.c	Cvar_WriteVariables	a	engine-path
 src/common/frame.c	Qcommon_Frame	w	fixed-name
+src/common/shared/shared.c	Q_fopen	?	wrapper
 src/game/g_svcmds.c	SVCmd_WriteIP_f	wb	fixed-name
 src/game/savegame/savegame.c	WriteGame	wb	engine-path
 src/game/savegame/savegame.c	WriteLevel	wb	engine-path
