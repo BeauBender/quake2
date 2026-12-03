@@ -1206,9 +1206,9 @@ refused gate-parallel-wide selmap "case other-check:"
 mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
 refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
 mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
-refused mutated-file-dropped static "the mutants of check-bench.sh change scripts/bench/core/"
+refused mutated-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/core/"
 mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
-refused case-check-dropped static "the mutants of check-require-guards.sh change tests/check-ref-metal.sh"
+refused case-check-dropped static "the mutants of check-require-guards.sh change or read tests/check-ref-metal.sh"
 # TASK271: a file the check's own --mutant-inputs list names, edited by a
 # mutant or only read by one, that no glob covers is refused
 mut "$MAP" 'mutants check-bench.sh scripts/bench/cases/*' ''
