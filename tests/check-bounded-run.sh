@@ -488,14 +488,91 @@ settle() {
 	done
 }
 
-# probe_one <root> <caller> <case>: one line: the caller's exit, the child's
-# and the grandchild's state once it has exited
+# mk_slowstandin <file> [<tag>]: a stand-in whose grandchild a slow reaper
+# makes (FIX216, FIX277): it records its pid in <tag>child.pid, asks the
+# reaper (<tag>reap.req, its process group) for the grandchild, and lives
+# while the flag exists
+mk_slowstandin() {
+	printf '%s\n' '#!/bin/sh' 'd=${PROBE_DIR:?}' "t=${2:-}" \
+		'echo $$ > "$d/${t}child.pid"' \
+		'ps -o pgid= -p $$ | tr -d " " > "$d/${t}reap.tmp" && mv "$d/${t}reap.tmp" "$d/${t}reap.req"' \
+		'while [ -e "$d/flag" ]; do sleep 0.1; done' > "$1"
+	chmod +x "$1"
+}
+
+# mk_reaper <file>: the slow reaper, run as python3 -I <file> <dir> <tag>
+# [own]. Once <dir>/<tag>reap.req names a process group, it forks the
+# grandchild, which joins that group, records its pid in <tag>gc.pid and
+# lives while <dir>/flag exists. It waits for the grandchild's exit (kqueue
+# NOTE_EXIT, no reap) and reaps it only 2 s later, as a slow launchd would:
+# until then the exited grandchild still answers kill -0. With "own" (the
+# reaper is a stand-in's child, in the stand-in's session: bounded.py starts
+# its command in a session of its own) it first leaves for a group of its
+# own, so a signal to the stand-in's group does not reach it, and the
+# grandchild writes each TERM to <dir>/gc.rec and exits 143.
+mk_reaper() {
+	cat > "$1" << 'EOF'
+import os, select, signal, sys, time
+d, tag = sys.argv[1], sys.argv[2]
+own = sys.argv[3:] == ["own"]
+if own:
+    os.setpgid(0, 0)
+req = d + "/" + tag + "reap.req"
+while os.path.exists(d + "/flag") and not os.path.exists(req):
+    time.sleep(0.05)
+if not os.path.exists(req):
+    sys.exit(0)
+pg = int(open(req).read())
+pid = os.fork()
+if pid == 0:
+    try:
+        if own:
+            def rec(signum, frame):
+                with open(d + "/gc.rec", "a") as f:
+                    f.write("TERM\n")
+                os._exit(143)
+            signal.signal(signal.SIGTERM, rec)
+        os.setpgid(0, pg)
+        with open(d + "/" + tag + "gc.tmp", "w") as f:
+            f.write("%d\n" % os.getpid())
+        os.rename(d + "/" + tag + "gc.tmp", d + "/" + tag + "gc.pid")
+        while os.path.exists(d + "/flag"):
+            time.sleep(0.1)
+    finally:
+        os._exit(0)
+kq = select.kqueue()
+kq.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
+kq.control(None, 1)
+time.sleep(2)
+os.waitpid(pid, 0)
+EOF
+}
+
+# probe_one <root> <caller> <case> [<variant> [<ticks>]]: one line: the
+# caller's exit, the child's and the grandchild's state once it has exited.
+# Each stand-in is read once it has ended, waited for (settle) up to <ticks>
+# tenths of a second (300): the grandchild's parent is gone once the group
+# is stopped, so launchd reaps it at its own pace, and an exited, unreaped
+# grandchild still answers kill -0 (FIX277, as FIX216 for the late probe).
+# One that was not stopped lives while the flag exists, so it still runs at
+# the bound. With <variant> "slow" the grandchild is made and reaped 2 s
+# after its exit by a reaper outside the group (mk_reaper); its line is
+# "<caller> <case> slow: ...". With ticks 0 that is the read before FIX277,
+# which must see the grandchild run (the settle-one mutant).
 probe_one() {
-	_p_d=$W/p-$2-$3-$(basename "$1")
+	_p_v=${4:-} _p_k=${5:-300} _p_r=
+	_p_d=$W/p-$2-$3${_p_v:+-$_p_v}-$(basename "$1")
 	rm -rf "$_p_d"
 	mkdir -p "$_p_d/bin" "$_p_d/gd/baseq2" "$_p_d/store" "$_p_d/tmp" || return 1
 	: > "$_p_d/flag"
-	mk_standin "$_p_d/bin/standin"
+	if [ "$_p_v" = slow ]; then
+		mk_slowstandin "$_p_d/bin/standin"
+		mk_reaper "$_p_d/reaper.py"
+		python3 -I "$_p_d/reaper.py" "$_p_d" "" < /dev/null > "$_p_d/reaper.log" 2>&1 &
+		_p_r=$!
+	else
+		mk_standin "$_p_d/bin/standin"
+	fi
 	_p_lim=600
 	[ "$3" = wall ] && _p_lim=2
 	case $2 in
@@ -537,9 +614,10 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > "$_p_d/log" 2>&1 &
 		_p_n=$((_p_n + 1))
 	done
 	if [ ! -s "$_p_d/gc.pid" ]; then
-		echo "$_p_who $_p_case: the stand-in did not start ($(tail -n 1 "$_p_d/log"))"
+		echo "$_p_who $_p_case${_p_v:+ $_p_v}: the stand-in did not start ($(tail -n 1 "$_p_d/log"))"
 		rm -f "$_p_d/flag"
 		wait "$_p_c" 2> /dev/null
+		[ -z "$_p_r" ] || wait "$_p_r" 2> /dev/null
 		return 1
 	fi
 	_p_w=
@@ -560,15 +638,13 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > "$_p_d/log" 2>&1 &
 	fi
 	_p_rc=0
 	wait "$_p_c" 2> /dev/null || _p_rc=$?
-	# after a KILL of the caller, the supervisor's parent watch stops the
-	# stand-ins (TASK221 slice 3): up to 10 s for that, while the flag that
-	# would end them by themselves is still there
-	_p_n=0
-	while [ "$_p_case" = kill ] && { [ "$(verdict "$_p_d/child.pid")" = runs ] || [ "$(verdict "$_p_d/gc.pid")" = runs ]; } && [ "$_p_n" -lt 100 ]; do
-		sleep 0.1
-		_p_n=$((_p_n + 1))
-	done
-	printf '%s %s: caller exit %s%s%s; child %s; grandchild %s\n' "$_p_who" "$_p_case" "$_p_rc" "$_p_h" "$_p_w" \
+	# each stand-in once it has ended, up to <ticks> (FIX277); after a KILL
+	# of the caller this is also the wait for the supervisor's parent watch
+	# to stop them (TASK221 slice 3), while the flag that would end them by
+	# themselves is still there
+	settle "$_p_d/child.pid" "$_p_k"
+	settle "$_p_d/gc.pid" "$_p_k"
+	printf '%s %s%s: caller exit %s%s%s; child %s; grandchild %s\n' "$_p_who" "$_p_case" "${_p_v:+ $_p_v}" "$_p_rc" "$_p_h" "$_p_w" \
 		"$(verdict "$_p_d/child.pid")" "$(verdict "$_p_d/gc.pid")"
 	# the stand-ins end by themselves once the flag is gone
 	rm -f "$_p_d/flag"
@@ -577,6 +653,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > "$_p_d/log" 2>&1 &
 		sleep 0.1
 		_p_n=$((_p_n + 1))
 	done
+	[ -z "$_p_r" ] || wait "$_p_r" 2> /dev/null
 	_p_root=
 }
 
@@ -608,42 +685,9 @@ probe_late() {
 	mk_standin "$_p_d/bin/standin"
 	_p_r=
 	if [ "${2:-}" = slow ]; then
-		cat > "$_p_d/bin/late-standin" << 'EOF'
-#!/bin/sh
-d=${PROBE_DIR:?}
-echo $$ > "$d/late-child.pid"
-echo $$ > "$d/reap.tmp" && mv "$d/reap.tmp" "$d/reap.req"
-while [ -e "$d/flag" ]; do sleep 0.1; done
-EOF
-		chmod +x "$_p_d/bin/late-standin"
-		cat > "$_p_d/reaper.py" << 'EOF'
-import os, select, sys, time
-d = sys.argv[1]
-req = d + "/reap.req"
-while os.path.exists(d + "/flag") and not os.path.exists(req):
-    time.sleep(0.05)
-if not os.path.exists(req):
-    sys.exit(0)
-pg = int(open(req).read())
-pid = os.fork()
-if pid == 0:
-    try:
-        os.setpgid(0, pg)
-        with open(d + "/late-gc.tmp", "w") as f:
-            f.write("%d\n" % os.getpid())
-        os.rename(d + "/late-gc.tmp", d + "/late-gc.pid")
-        while os.path.exists(d + "/flag"):
-            time.sleep(0.1)
-    finally:
-        os._exit(0)
-kq = select.kqueue()
-kq.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
-kq.control(None, 1)
-open(d + "/gc.exited", "w").close()
-time.sleep(2)
-os.waitpid(pid, 0)
-EOF
-		python3 -I "$_p_d/reaper.py" "$_p_d" < /dev/null > "$_p_d/reaper.log" 2>&1 &
+		mk_slowstandin "$_p_d/bin/late-standin" late-
+		mk_reaper "$_p_d/reaper.py"
+		python3 -I "$_p_d/reaper.py" "$_p_d" late- < /dev/null > "$_p_d/reaper.log" 2>&1 &
 		_p_r=$!
 	fi
 	cat > "$_p_d/bin/xcrun" << 'EOF'
@@ -731,6 +775,7 @@ probe() {
 			probe_one "$1" "$_pc" "$_pk"
 		done
 	done
+	probe_one "$1" ios-sim term slow
 	probe_late "$1"
 	probe_late "$1" slow
 }
