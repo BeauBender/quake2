@@ -484,6 +484,8 @@ def sh(cmd, cwd=None, env=None):
 
 
 LOCK_LABEL = "metalfx-report"
+
+
 def lock_self(argv):
     """The host lock (docs/plans/bench-harness.md, "The host lock"). Unless it is off, runs this script
     again with argv as one hold of "scripts/bench/bench.sh lock run metalfx-report", so that every

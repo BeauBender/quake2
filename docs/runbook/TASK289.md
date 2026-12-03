@@ -116,6 +116,30 @@ their `mutants` lines.
 - `report.py` now also refuses an output whose deepest existing directory
   cannot be written, as `mfx.py` does.
 
+## Rework round 2
+
+The round-1 panel passed all but one Important in `tests/check-script-imports.sh`.
+
+- **I1.** In an allow-listed file the lint missed a reach into
+  `scripts/metalfx-report` written with single quotes, or held in a variable
+  that is put on the path later. The parts now match in either quote and with
+  any spacing, and in an allow-listed `.py` file the `other` rule holds on any
+  line that ends a path at another `scripts/` directory, not only on the
+  `sys.path` line. A line that copies or makes files (`shutil.`,
+  `os.makedirs(`) and a name with a dot (a file such as `pins.sh`) are not
+  such a path. Self-cases: `squote`, `variable`, `variable2`.
+- **N1 (security).** A line counted as `scripts/lib` whenever it held
+  `"lib")`. It must now name `"scripts", "lib"` or a literal `scripts/lib`.
+  `scripts/upscale-report/report.py` spelled its path with a bare `"lib"`, so
+  it now names `"scripts", "lib"`. Self-case: `libvar2`.
+- **N2 (security).** The scan failed open when its `cd` or `grep` failed. It
+  now fails closed and needs at least one scanned file. Self-cases: `empty`,
+  `emptydirs`, `missing`.
+- **N1 (spec).** The blank line before `def lock_self` in `mfx.py` is back.
+
+Each rule has a revert proof: a copy of the check with that rule removed
+accepts the case, the head refuses it.
+
 ## Rework round 1
 
 The correctness review found the check red on the head. The earlier line

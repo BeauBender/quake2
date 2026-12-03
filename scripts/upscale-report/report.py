@@ -32,7 +32,7 @@ import time
 
 # the bounded-run primitive for Python (FIX186): a command with a time limit is stopped with its
 # process group, TERM first
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "lib"))
 import bounded  # noqa: E402
 # the one output-path refusal of the report tools (TASK289)
 import outpath  # noqa: E402
