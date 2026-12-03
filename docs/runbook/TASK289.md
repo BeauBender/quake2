@@ -1,0 +1,101 @@
+# TASK289: one output-path refusal, in scripts/lib (AR-10)
+
+The report tools refuse an output inside a git work tree: their output holds
+frames of the player's game data and stays out of every repository. There were
+two copies of that refusal. `scripts/metalfx-report/mfx.py` had
+`check_out_path`, which refuses a relative path, `..`, a symbolic link at any
+component and a place inside a work tree (a `.git` at it or above, or git
+saying so). `scripts/upscale-report/report.py` had a weaker `git_tree` and
+`check_out`: it resolved the path with `realpath`, so it followed a link, and
+it accepted a relative path. `scripts/pins/rtvar.py` reached mfx's helpers by
+putting `scripts/metalfx-report` on `sys.path`.
+
+## The change
+
+- `scripts/lib/outpath.py` (new) holds `Refuse`, `git_env`, `_git_says_inside`,
+  `check_out_path`, `sh_group` and the lock state `sh_group`'s grace reads
+  (`LOCK_HELD`, `lock_stop_wait`), moved unchanged from `mfx.py`.
+  `sh_group` calls only `bounded.run`, the public bounded-run primitive, so it
+  moved. It also reads `LOCK_HELD` through `lock_stop_wait`, so both moved
+  with it. `mfx.py`'s `lock_self` now sets `outpath.LOCK_HELD`.
+  `scripts/lib/bounded.py` is frozen (record 0016) and was not touched.
+- `mfx.py` imports these names from `outpath`, so `mfx.Refuse`,
+  `mfx.check_out_path` and `mfx.sh_group` are the same objects as before.
+- `report.py` deletes `git_tree` and its own check. `check_out` calls
+  `outpath.check_out_path` and turns `Refuse` into the tool's error line. The
+  later check of the engine copy calls it too.
+- `rtvar.py` puts `scripts/lib` on its path in place of
+  `scripts/metalfx-report`, and calls `outpath.*`. Its selftest tree copies
+  `outpath.py` beside `bounded.py`.
+- `tests/check-metalfx-report.sh`: the tree it builds copies `outpath.py`.
+  The output-path and stop-wait mutants (`git-*`, `link-allowed-*`,
+  `unwritable-allowed`, `relative-allowed`, `stop-wait-outlives-lock`) now
+  mutate the tree's copy of `outpath.py`, the new mutant kind `out`.
+  `tests/metalfx-report-helper.py` sets `m.outpath.LOCK_HELD`.
+- `tests/check-bounded-run.sh`: the `py-from-import` mutant follows
+  `sh_group` into `outpath.py`.
+- `tests/ci-map.txt`: `mutants` lines for `scripts/lib/outpath.py` (for
+  `check-metalfx-report` and `check-bounded-run`), and `fast
+  check-script-imports.sh`. `tests/ci-checks.txt` lists the new check.
+
+`git grep -n 'def check_out_path'` shows one Python definition,
+`scripts/lib/outpath.py`. The shell function of the same name in
+`scripts/pins.sh` is pins.sh's own check for the store and is not part of this
+card.
+
+## The lint
+
+`tests/check-script-imports.sh` reads every `sys.path.insert(` and
+`sys.path.append(` line in `scripts/` and `tests/`:
+
+- **other**: the line names a `scripts/` directory other than `scripts/lib`.
+  It is refused in every file.
+- **unnamed**: the line names no directory the check can read, such as an
+  argument or `HERE`. It is refused unless its file is on the commented allow
+  list. The allow list holds the two report checks, which import the copy
+  under test from the directory they pass, `scripts/pins.sh` and
+  `scripts/pins/rtvar.py`, which import `evidence.py` from their own
+  `scripts/pins`.
+
+A call split over several lines is read by its first line only.
+
+Its self-cases run on a scratch tree. A `sys.path.insert` of
+`scripts/metalfx-report` is refused, both in a plain file and in an
+allow-listed one. An argument path outside the allow list is refused.
+`scripts/lib` is accepted. The revert proof runs a copy of the check with the
+`other` rule taken out, which accepts the allow-listed case. On the
+pre-TASK289 `rtvar.py` the check prints
+`scripts/pins/rtvar.py:30: other: ...` and exits 1.
+
+## Proof
+
+Red, `tests/check-upscale-report.sh` with the new cases before the move:
+
+    check-upscale-report: check-out accepted a path through a symbolic link: <tmp>/link-out/out
+    check-upscale-report: run accepted a path through a symbolic link: <tmp>/link-out/out
+    check-upscale-report: something was made through a symbolic link
+    check-upscale-report: check-out accepted the relative path rel-out in <tmp>
+    check-upscale-report: run accepted the relative path rel-out in <tmp>
+
+A link into a work tree (`link-in`) and a relative path inside one were
+already refused by the old copy, through `realpath` and `abspath`. The link
+out of every tree and the relative path outside one were not.
+
+Green after the move:
+
+    check-upscale-report: OK (a fake run of 3 backends, the refusals, links and names refused, vt without its model, no network or git code)
+
+The lint's self-case and revert proof:
+
+    check-script-imports: self-case refused: scripts/pins/rtvar.py:2: other: puts a scripts/ directory other than scripts/lib on the path (move the shared code to scripts/lib)
+    check-script-imports: revert proof: without the rule, accepted: scripts/pins/rtvar.py
+
+The other runs are pasted in the final commit message.
+
+## Limits
+
+- The refusal line `report.py` prints for `..` changed, from "refusing an
+  output path with '..'" to `check_out_path`'s "must not contain '..'". The
+  check's grep follows it.
+- `report.py` now also refuses an output whose deepest existing directory
+  cannot be written, as `mfx.py` does.
