@@ -33,7 +33,7 @@
 
 #include <stddef.h>
 
-/* the model's status, as configurationModelStatus gives it */
+/* the model's status, as the configuration gives it */
 typedef enum
 {
 	UPSCALE_VT_MODEL_DOWNLOAD,	/* the operating system has to fetch it */
@@ -71,7 +71,10 @@ upscale_vt_state_t CL_UpscaleVTState(const upscale_vt_facts_t *facts,
 
 /*
  * The checks at factor into facts. Asks the class and one configuration
- * of a small tile; keeps nothing and fetches nothing.
+ * of a small tile; keeps nothing and asks for no download. Where the
+ * model is missing, its status read has been seen to make macOS fetch
+ * it (docs/runbook/FIX261.md): the host test calls this only when asked
+ * to scale, and the menu's per-frame check never does.
  */
 void CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts);
 

@@ -15,3 +15,4 @@ check-bench-quake2.sh|3 skipped, 1 failed command buffers|fixture text of a stan
 check-iqplan.sh|0 skipped, 0 failed command buffers, $2 readbacks|fixture text of a stand-in engine log (the metal_stats line), not a skip
 check-iqplan.sh|FAIL d-refuse-skipped (the fixture did not change)|the name of the case that refuses a log reporting skipped frames, not a skip
 check-metalfx-report.sh|real code ok (mutants skipped)|MFX_REAL_ONLY=1 is an opt-in run of the real code alone (the mutants are left out on request), and the line prints only when that run passed; the default run has the mutants
+check-image-decoder.sh|leaks skipped: leaks(1) cannot inspect a process here|the branch is the skip, and its own test is the else of CHECK_IMAGE_DECODER_REQUIRE=1 two lines above, which fails it with the old message (FIX289)
