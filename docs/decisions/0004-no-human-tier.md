@@ -101,3 +101,5 @@ lets every tier merge) to a lower tier, remove `third_party/*` from
 `risk.secretAllowPaths`, restore the sampling rates, and state in a new
 record which changes wait for a person. A head the classifier cannot read
 is still held by the tooling, whatever these settings say.
+
+See also: [0017](0017-owner-decision-sla.md), which sets when an owner-gated default applies.
