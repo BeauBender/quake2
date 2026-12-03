@@ -345,11 +345,51 @@ SV_WriteServerFile(qboolean autosave)
 	Sys_SetWorkDir(workdir);
 }
 
+/*
+ * Reads the CVAR_LATCH records of server.ssv: these will be things
+ * like coop, skill, deathmatch, etc. The file is written with only
+ * CVAR_LATCH cvars, but a hand-made file can name any cvar, so a
+ * name whose registered cvar is not CVAR_LATCH is skipped with a
+ * console line. A name no one has registered yet is still set: the
+ * game registers skill and others only after this file is read.
+ */
+void
+SV_ReadLatchedCvars(fileHandle_t f)
+{
+	char string[128];
+
+	while (1)
+	{
+		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
+
+		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
+		{
+			break;
+		}
+
+		FS_Read(string, sizeof(string), f);
+
+		/* the record is fixed width: terminate both fields */
+		cvarname[sizeof(cvarname) - 1] = '\0';
+		string[sizeof(string) - 1] = '\0';
+
+		if (Cvar_IsUnlatched(cvarname))
+		{
+			Com_Printf("server.ssv: skipped %s, not a latched cvar.\n",
+					cvarname);
+			continue;
+		}
+
+		Com_DPrintf("Set %s = %s\n", cvarname, string);
+		Cvar_ForceSet(cvarname, string);
+	}
+}
+
 static void
 SV_ReadServerFile(void)
 {
 	fileHandle_t f;
-	char name[MAX_OSPATH], string[128];
+	char name[MAX_OSPATH];
 	char workdir[MAX_OSPATH];
 	char comment[32];
 	char mapcmd[MAX_SAVE_TOKEN_CHARS];
@@ -371,21 +411,7 @@ SV_ReadServerFile(void)
 	/* read the mapcmd */
 	FS_Read(mapcmd, sizeof(mapcmd), f);
 
-	/* read all CVAR_LATCH cvars
-	   these will be things like
-	   coop, skill, deathmatch, etc */
-	while (1)
-	{
-		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
-		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
-		{
-			break;
-		}
-
-		FS_Read(string, sizeof(string), f);
-		Com_DPrintf("Set %s = %s\n", cvarname, string);
-		Cvar_ForceSet(cvarname, string);
-	}
+	SV_ReadLatchedCvars(f);
 
 	FS_FCloseFile(f);
 

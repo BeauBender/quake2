@@ -233,6 +233,7 @@ void Master_Heartbeat(void);
 void Master_Packet(void);
 
 void SV_InitGame(void);
+void SV_ReadLatchedCvars(fileHandle_t f);
 void SV_Map(qboolean attractloop, char *levelstring, qboolean loadgame, qboolean isautosave);
 
 void SV_PrepWorldFrame(void);

@@ -182,6 +182,19 @@ Cvar_FindVar(const char *var_name)
 	return NULL;
 }
 
+/*
+ * True if name, after the deprecated-name replacement a write applies,
+ * is a registered cvar that is not CVAR_LATCH. A save load asks this
+ * before it force-sets a name from the file.
+ */
+qboolean
+Cvar_IsUnlatched(const char *var_name)
+{
+	cvar_t *var = Cvar_FindVar(Cvar_CheckReplacement(var_name, false));
+
+	return var && !(var->flags & CVAR_LATCH);
+}
+
 static qboolean
 Cvar_IsFloat(const char *s)
 {
@@ -934,6 +947,31 @@ Cvar_Set_f(void)
 		if (var && (var->flags & CVAR_NOSET))
 		{
 			Com_Printf("%s is write protected.\n", var->name);
+			return;
+		}
+
+		/* Same refusal as the three argument form for an info value. */
+		if ((flags & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
+			!Cvar_InfoValidate(Cmd_Argv(2)))
+		{
+			Com_Printf("invalid info cvar value\n");
+			return;
+		}
+
+		/* A latched cvar stays latched: the value goes through the
+		   latch as the three argument form sends it, and the flag the
+		   command names is added to the flags the cvar has. The
+		   engine's own Cvar_FullSet callers are not changed. */
+		if (var && (var->flags & CVAR_LATCH))
+		{
+			Cvar_Set(firstarg, Cmd_Argv(2));
+			var->flags |= flags;
+
+			if (flags & CVAR_USERINFO)
+			{
+				userinfo_modified = true;
+			}
+
 			return;
 		}
 

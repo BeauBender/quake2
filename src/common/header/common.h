@@ -543,6 +543,7 @@ const char *Cvar_VariableString(const char *var_name);
 /* returns an empty string if not defined */
 
 qboolean Cvar_ServerWrote(const char *var_name);
+qboolean Cvar_IsUnlatched(const char *var_name);
 
 /* true if a server line wrote the value the cvar holds and the */
 /* player's text has not written it since (FIX158): vstr queues it */

@@ -507,6 +507,11 @@ TEST(cvar_rvsec_engine_then_server_newline_not_written)
 	player_line("exec config_rvs.cfg\n");
 	T_EQ_INT(probe_allowed, 0);
 	T_EQ_INT(probe_runs, 0);
+
+	/* "set <latched> y a" keeps the latch and serverinfo flags (FIX103),
+	   so the newline value would stay in the shared serverinfo that
+	   later tests print. */
+	Cvar_Get("t_rvs_g", "", 0)->flags &= ~CVAR_SERVERINFO;
 	cs_teardown();
 }
 
