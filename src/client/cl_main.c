@@ -643,8 +643,10 @@ CL_InitLocal(void)
 
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
-	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
-	Cmd_AddCommand("import_md5", CL_MD5Import_f);
+	/* player-only: a server's or a demo's line is refused (TASK284) */
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f, MD5IMPORT_SERVER_REFUSAL);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);

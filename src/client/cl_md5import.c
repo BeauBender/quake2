@@ -32,7 +32,8 @@
  * name in its own directory and renamed into place
  * (CL_UpscaleWriteFile), so a partial copy never stands under the
  * final name. The command shares the texture upscaler's refusals: not
- * from a server's or a demo's text, not while a demo plays or while
+ * from a server's or a demo's text (both are registered player-only,
+ * Cmd_AddPlayerCommand), not while a demo plays or while
  * connected to a remote server (CL_UpscaleAllowed), and not into a git
  * work tree (CL_UpscaleDirInGitTree, then CL_UpscaleDirGit on the
  * deepest existing directory of each file's path, before any directory
@@ -855,7 +856,7 @@ CL_MD5Import_f(void)
 	if (!CL_UpscaleAllowed(cls.state >= ca_connected,
 		NET_IsLocalAddress(cls.netchan.remote_address), cl.attractloop))
 	{
-		Com_Printf("import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n");
+		Com_Printf("%s", MD5IMPORT_SERVER_REFUSAL);
 		return;
 	}
 

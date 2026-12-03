@@ -146,7 +146,12 @@ int CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 void CL_MD5ImportSummary(const md5import_count_t *n, const char *gamedir,
 		char *out, size_t outsize);
 
-/* the import_md5 console command */
+/* import_md5's refusal, printed by the command for the states
+   CL_UpscaleAllowed refuses and by the player-only registry for a line
+   a server or a demo sent (Cmd_AddPlayerCommand, TASK284) */
+#define MD5IMPORT_SERVER_REFUSAL "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n"
+
+/* the import_md5 console command, registered player-only */
 void CL_MD5Import_f(void);
 
 #endif /* CL_HEADER_MD5IMPORT_H */

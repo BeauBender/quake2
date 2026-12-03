@@ -1209,7 +1209,9 @@ TEST(md5import_command_refused_from_server_text_and_remote)
 
 	if (!Cmd_Exists("import_md5"))
 	{
-		Cmd_AddCommand("import_md5", CL_MD5Import_f);
+		/* as CL_InitLocal registers it (TASK284) */
+		Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f,
+			MD5IMPORT_SERVER_REFUSAL);
 	}
 
 	/* the server's text, run by the real command buffer */

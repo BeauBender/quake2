@@ -361,15 +361,22 @@ int CL_UpscaleCachedInGitTree(upscale_gitcache_t *cache, const char *dir,
  */
 int CL_UpscalePathInGitTree(upscale_gitcache_t *cache, const char *path);
 
+/* upscale_textures' refusal, printed by the command for the states
+   below and by the player-only registry for a line a server or a demo
+   sent (Cmd_AddPlayerCommand, TASK284) */
+#define UPSCALE_SERVER_REFUSAL "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n"
+
 /*
- * 1 when the command may run: the line running is not one a server or
- * a demo sent (Cbuf_ExecutingServerText, FIX151), so it refuses that
- * line whatever state the line finds; no demo plays (demo, cl.attractloop, nor
+ * 1 when the command may run: no demo plays (demo, cl.attractloop, nor
  * a local server in ss_demo, which `map x.dm2` starts with attractloop
  * 0 and whose demo sets cl.attractloop itself; FIX151), and
  * the client is not connected to a server or is connected to the local
- * one. This stops the command when a connected remote server or a demo
- * sends it as stufftext. Stufftext is not filtered (by design). As
+ * one. A line a server or a demo sent (Cbuf_ExecutingServerText, FIX151)
+ * never reaches the command: it is registered player-only
+ * (Cmd_AddPlayerCommand, TASK284), so Cmd_ExecuteString refuses that
+ * line whatever state the line finds. Together they stop the command
+ * when a connected remote server or a demo sends it as stufftext.
+ * Stufftext is not filtered (by design). As
  * defence in depth, a server that ends the connection first loses its
  * queued text too: each
  * way a server can end it discards the server's text still in the

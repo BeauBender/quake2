@@ -19,7 +19,10 @@
  * The probe is FIX151's, as in test_alias_source.c: the real upscale
  * gate, CL_UpscaleAllowed, on the local server with demo byte 0 and the
  * server showing a cinematic, where only the line's source can refuse
- * it. Every case drives the real Cvar_Set_f, Cvar_Command, Cmd_Vstr_f,
+ * it. The probe is registered player-only as upscale_textures is
+ * (Cmd_AddPlayerCommand, TASK284), so a server's line is refused before
+ * the gate: a run is a call or a refusal, and only a call is let
+ * through. Every case drives the real Cvar_Set_f, Cvar_Command, Cmd_Vstr_f,
  * Cmd_MacroExpandString and Cbuf_Execute.
  *
  * =======================================================================
@@ -33,7 +36,9 @@
 extern sizebuf_t cmd_text;      /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
 
-static int probe_runs;    /* the probe ran */
+#define CS_REFUSAL "t_cs_probe: refused from a server's text\n"
+
+static int probe_runs;    /* the probe was called */
 static int probe_allowed; /* and the gate let it through */
 static int saved_state;
 
@@ -54,13 +59,14 @@ cs_setup(void)
 {
 	if (!Cmd_Exists("t_cs_probe"))
 	{
-		Cmd_AddCommand("t_cs_probe", T_CsProbe_f);
+		Cmd_AddPlayerCommand("t_cs_probe", T_CsProbe_f, CS_REFUSAL);
 	}
 
 	SZ_Clear(&cmd_text);
 	defer_text_buf[0] = 0;
 	probe_runs = 0;
 	probe_allowed = 0;
+	t_console_reset();
 
 	/* a cinematic: the server state alone refuses nothing */
 	saved_state = Com_ServerState();
@@ -72,6 +78,24 @@ cs_teardown(void)
 {
 	Com_SetServerState(saved_state);
 	SZ_Clear(&cmd_text);
+}
+
+/* How often the probe's line ran: the probe called, or refused by the
+   player-only registry, which prints CS_REFUSAL instead. */
+static int
+cs_runs(void)
+{
+	const char *s;
+	int n;
+
+	n = probe_runs;
+
+	for (s = t_console(); (s = strstr(s, CS_REFUSAL)) != NULL; s++)
+	{
+		n++;
+	}
+
+	return n;
 }
 
 /* A line the server sent, run to the end. */
@@ -99,7 +123,7 @@ TEST(cvar_server_set_vstr_runs_as_server)
 	server_line("set t_cs1 \"t_cs_probe\"\n");
 	player_line("vstr t_cs1\n");
 
-	T_EQ_INT(probe_runs, 1);    /* the value ran */
+	T_EQ_INT(cs_runs(), 1);    /* the value ran */
 	T_EQ_INT(probe_allowed, 0); /* as the server's */
 
 	cs_teardown();
@@ -115,13 +139,13 @@ TEST(cvar_server_set_macro_runs_as_server)
 	server_line("set t_cs2 \"t_cs_probe\"\n");
 	player_line("$t_cs2\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	server_line("set t_cs2a \"1\"\n");
 	player_line("t_cs_probe $t_cs2a\n");
 
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_EQ_INT(probe_allowed, 0);
 
 	cs_teardown();
@@ -136,7 +160,7 @@ TEST(cvar_player_set_runs_as_player)
 	player_line("vstr t_cs3\n");
 	player_line("$t_cs3\n");
 
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_EQ_INT(probe_allowed, 2);
 
 	cs_teardown();
@@ -152,7 +176,7 @@ TEST(cvar_player_redefines_server_cvar)
 
 	server_line("set t_cs4 \"t_cs_probe\"\n");
 	player_line("vstr t_cs4\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	/* another value, now the player's (the same value would change no
@@ -160,25 +184,25 @@ TEST(cvar_player_redefines_server_cvar)
 	player_line("set t_cs4 \"t_cs_probe 2\"\n");
 	player_line("vstr t_cs4\n");
 	player_line("$t_cs4\n");
-	T_EQ_INT(probe_runs, 3);
+	T_EQ_INT(cs_runs(), 3);
 	T_EQ_INT(probe_allowed, 2);
 
 	/* the server writes the same value: still the player's */
 	server_line("set t_cs4 \"t_cs_probe 2\"\n");
 	player_line("vstr t_cs4\n");
-	T_EQ_INT(probe_runs, 4);
+	T_EQ_INT(cs_runs(), 4);
 	T_EQ_INT(probe_allowed, 3);
 
 	/* the server writes another value: the server's */
 	server_line("set t_cs4 \"t_cs_probe 1\"\n");
 	player_line("vstr t_cs4\n");
-	T_EQ_INT(probe_runs, 5);
+	T_EQ_INT(cs_runs(), 5);
 	T_EQ_INT(probe_allowed, 3);
 
 	/* the bare form, from the player */
 	player_line("t_cs4 t_cs_probe\n");
 	player_line("vstr t_cs4\n");
-	T_EQ_INT(probe_runs, 6);
+	T_EQ_INT(cs_runs(), 6);
 	T_EQ_INT(probe_allowed, 4);
 
 	cs_teardown();
@@ -194,7 +218,7 @@ TEST(cvar_copied_from_server_value)
 	player_line("set t_cs5b $t_cs5\n");
 	player_line("vstr t_cs5b\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	cs_teardown();
@@ -210,14 +234,14 @@ TEST(cvar_engine_write_keeps_mark)
 	Cvar_Set("t_cs6", "t_cs_probe 1");
 	player_line("vstr t_cs6\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	/* and the player's write still takes it */
 	player_line("set t_cs6 \"t_cs_probe\"\n");
 	player_line("vstr t_cs6\n");
 
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_EQ_INT(probe_allowed, 1);
 
 	cs_teardown();
@@ -233,13 +257,13 @@ TEST(cvar_macro_leaves_player_text_after_it)
 	server_line("set t_cs7 \"t_cs_probe\"\n");
 	player_line("$t_cs7; t_cs_probe\nt_cs_probe\n");
 
-	T_EQ_INT(probe_runs, 3);
+	T_EQ_INT(cs_runs(), 3);
 	T_EQ_INT(probe_allowed, 2);
 
 	/* and `vstr`: the text queued behind the value keeps its source */
 	player_line("vstr t_cs7; t_cs_probe\n");
 
-	T_EQ_INT(probe_runs, 5);
+	T_EQ_INT(cs_runs(), 5);
 	T_EQ_INT(probe_allowed, 3);
 
 	cs_teardown();
@@ -254,7 +278,7 @@ TEST(cvar_player_same_value_keeps_server)
 	server_line("set t_cs8 \"t_cs_probe\"\n");
 	player_line("set t_cs8 \"t_cs_probe\"\n");
 	player_line("vstr t_cs8\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 	T_CHECK(Cvar_ServerWrote("t_cs8"));
 
@@ -269,11 +293,11 @@ TEST(cvar_rv_flagged_same_value_keeps_player)
 	player_line("set t_cs9 \"t_cs_probe\" a\n");
 	server_line("set t_cs9 \"t_cs_probe\" a\n");
 	player_line("vstr t_cs9\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 1);
 	server_line("set t_cs9 \"t_cs_probe 1\" a\n");
 	player_line("vstr t_cs9\n");
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_EQ_INT(probe_allowed, 1);
 	cs_teardown();
 }
@@ -285,11 +309,11 @@ TEST(cvar_rv_exec_now_raise_ends_with_line)
 	cs_setup();
 	server_line("set t_cs10 \"1\"\n");
 	Cbuf_ExecuteText(EXEC_NOW, "t_cs_probe $t_cs10");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 	T_CHECK(!Cbuf_ExecutingServerText());
 	Cbuf_ExecuteText(EXEC_NOW, "t_cs_probe");
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_EQ_INT(probe_allowed, 1);
 	Cbuf_ResetSource();
 	cs_teardown();
@@ -319,7 +343,7 @@ TEST(cvar_com_error_ends_line_count)
 	Cvar_Set("t_cs11", "t_cs_probe 1");
 	T_CHECK(Cvar_ServerWrote("t_cs11"));
 	player_line("vstr t_cs11\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 	cs_teardown();
 }
@@ -335,7 +359,7 @@ TEST(cvar_zrv_game_dir_round_trip)
 	cs_setup();
 	server_line("set t_cs12 \"t_cs_probe\" a\n");
 	player_line("vstr t_cs12\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 	T_CHECK(Cvar_ServerWrote("t_cs12"));
 
@@ -353,7 +377,7 @@ TEST(cvar_zrv_game_dir_round_trip)
 	Com_SetServerState(ss_cinematic);
 
 	player_line("vstr t_cs12\n");
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(cs_runs(), 2);
 	T_CHECK(Cvar_ServerWrote("t_cs12"));
 	T_EQ_INT(probe_allowed, 0);
 
@@ -389,7 +413,7 @@ TEST(cvar_zrv_two_game_change_route)
 
 	T_CHECK(Cvar_ServerWrote("t_cs13"));
 	player_line("vstr t_cs13\n");
-	T_EQ_INT(probe_runs, 0);
+	T_EQ_INT(cs_runs(), 0);
 	T_EQ_INT(probe_allowed, 0);
 
 	Com_SetServerState(ss_dead);
@@ -504,9 +528,10 @@ TEST(cvar_rvsec_engine_then_server_newline_not_written)
 	T_CHECK(!file_has(path, "\nt_cs_probe\n"));
 	probe_runs = 0;
 	probe_allowed = 0;
+	t_console_reset();
 	player_line("exec config_rvs.cfg\n");
 	T_EQ_INT(probe_allowed, 0);
-	T_EQ_INT(probe_runs, 0);
+	T_EQ_INT(cs_runs(), 0);
 	cs_teardown();
 }
 
@@ -660,7 +685,7 @@ TEST(cvar_fix168_reset_to_server_default_stays_marked)
 	T_EQ_STR(Cvar_VariableString("t_cs22"), "t_cs_probe");
 	T_CHECK(Cvar_ServerWrote("t_cs22"));
 	player_line("vstr t_cs22\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(cs_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	Com_sprintf(path, sizeof(path), "%s/config_r.cfg", FS_Gamedir());

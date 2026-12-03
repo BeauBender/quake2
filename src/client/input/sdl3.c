@@ -3657,12 +3657,6 @@ IN_Probe_f(void)
 
 		Com_Printf("in_probe: %s bound to \"%s\"\n", Cmd_Argv(2), keybindings[k] ? keybindings[k] : "");
 	}
-	else if (!strcmp(what, "script") && Cbuf_ExecutingServerText())
-	{
-		/* the script's lines are queued as the player's, so a line the
-		   server sent may not start one (FIX153) */
-		Com_Printf("in_probe: a server may not start a script\n");
-	}
 	else if (!strcmp(what, "script"))
 	{
 		char *buf;
@@ -3729,6 +3723,11 @@ IN_Init(void)
 
 #ifdef YQ2_INPUT_PROBE
 	Cmd_AddCommand("in_probe", IN_Probe_f);
+	/* the script's lines are queued as the player's, so a line the
+	   server sent may not start one (FIX153); the player-only registry
+	   refuses it (TASK284) */
+	Cmd_AddPlayerSubcommand("in_probe", "script",
+		"in_probe: a server may not start a script\n");
 #endif
 
 	mouse_x = mouse_y = 0;

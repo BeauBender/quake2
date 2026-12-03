@@ -17,8 +17,12 @@
  *
  * The probe is FIX151's: the real upscale gate, CL_UpscaleAllowed, on
  * the local server over loopback with demo byte 0, the server showing
- * a cinematic, where only the line's source can refuse it. Every case
- * drives the real Cmd_Alias_f, Cmd_ExecuteString and Cbuf_Execute.
+ * a cinematic, where only the line's source can refuse it. The probe
+ * is registered player-only as upscale_textures is (Cmd_AddPlayerCommand,
+ * TASK284), so Cmd_ExecuteString refuses a server's line before the
+ * gate: a run is a call or a refusal, and only a call is let through.
+ * Every case drives the real Cmd_Alias_f, Cmd_ExecuteString and
+ * Cbuf_Execute.
  *
  * =======================================================================
  */
@@ -30,7 +34,9 @@
 extern sizebuf_t cmd_text;      /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
 
-static int probe_runs;    /* the probe ran */
+#define AS_REFUSAL "t_as_probe: refused from a server's text\n"
+
+static int probe_runs;    /* the probe was called */
 static int probe_allowed; /* and the gate let it through */
 static int saved_state;
 
@@ -51,13 +57,14 @@ as_setup(void)
 {
 	if (!Cmd_Exists("t_as_probe"))
 	{
-		Cmd_AddCommand("t_as_probe", T_AsProbe_f);
+		Cmd_AddPlayerCommand("t_as_probe", T_AsProbe_f, AS_REFUSAL);
 	}
 
 	SZ_Clear(&cmd_text);
 	defer_text_buf[0] = 0;
 	probe_runs = 0;
 	probe_allowed = 0;
+	t_console_reset();
 
 	/* a cinematic: the server state alone refuses nothing */
 	saved_state = Com_ServerState();
@@ -69,6 +76,24 @@ as_teardown(void)
 {
 	Com_SetServerState(saved_state);
 	SZ_Clear(&cmd_text);
+}
+
+/* How often the probe's line ran: the probe called, or refused by the
+   player-only registry, which prints AS_REFUSAL instead. */
+static int
+as_runs(void)
+{
+	const char *s;
+	int n;
+
+	n = probe_runs;
+
+	for (s = t_console(); (s = strstr(s, AS_REFUSAL)) != NULL; s++)
+	{
+		n++;
+	}
+
+	return n;
 }
 
 /* A line the server sent, run to the end. */
@@ -96,7 +121,7 @@ TEST(alias_server_defined_runs_as_server)
 	server_line("alias t_as1 \"t_as_probe\"\n");
 	player_line("t_as1\n");
 
-	T_EQ_INT(probe_runs, 1);    /* the body ran */
+	T_EQ_INT(as_runs(), 1);    /* the body ran */
 	T_EQ_INT(probe_allowed, 0); /* as the server's */
 
 	as_teardown();
@@ -112,7 +137,7 @@ TEST(alias_player_alias_naming_server_alias)
 	player_line("alias t_as2p \"t_as2\"\n");
 	player_line("t_as2p\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	as_teardown();
@@ -126,7 +151,7 @@ TEST(alias_player_defined_runs_as_player)
 	player_line("alias t_as3 \"t_as_probe\"\n");
 	player_line("t_as3\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 1);
 
 	as_teardown();
@@ -139,18 +164,18 @@ TEST(alias_player_redefines_server_alias)
 
 	server_line("alias t_as4 \"t_as_probe\"\n");
 	player_line("t_as4\n");
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	player_line("alias t_as4 \"t_as_probe\"\n");
 	player_line("t_as4\n");
-	T_EQ_INT(probe_runs, 2);
+	T_EQ_INT(as_runs(), 2);
 	T_EQ_INT(probe_allowed, 1);
 
 	/* and the server's next definition is the server's again */
 	server_line("alias t_as4 \"t_as_probe;t_as_probe\"\n");
 	player_line("t_as4\n");
-	T_EQ_INT(probe_runs, 4);
+	T_EQ_INT(as_runs(), 4);
 	T_EQ_INT(probe_allowed, 1);
 
 	as_teardown();
@@ -165,7 +190,7 @@ TEST(alias_defined_by_server_body)
 	player_line("t_as5\n");   /* the server's body defines t_as5y */
 	player_line("t_as5y\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	as_teardown();
@@ -182,7 +207,7 @@ TEST(alias_server_same_body_stays_player)
 	server_line("alias t_as6 \"t_as_probe\"\n");
 	player_line("t_as6\n");
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 1);
 
 	as_teardown();
@@ -197,7 +222,7 @@ TEST(alias_server_body_leaves_player_text_after_it)
 	server_line("alias t_as7 \"t_as_probe\"\n");
 	player_line("t_as7;t_as_probe\nt_as_probe\n");
 
-	T_EQ_INT(probe_runs, 3);
+	T_EQ_INT(as_runs(), 3);
 	T_EQ_INT(probe_allowed, 2); /* the player's two */
 
 	as_teardown();
@@ -214,7 +239,7 @@ TEST(alias_server_defined_exec_now)
 	Cbuf_ExecuteText(EXEC_NOW, "t_as8");
 	Cbuf_Execute();
 
-	T_EQ_INT(probe_runs, 1);
+	T_EQ_INT(as_runs(), 1);
 	T_EQ_INT(probe_allowed, 0);
 
 	/* the expansion gave the source back: the player's next line is the
