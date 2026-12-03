@@ -119,6 +119,37 @@ for f in "$dir"/*.md; do
 	fi
 done
 
+# The index is generated: a fresh regeneration from the runbooks' own header
+# lines must equal the committed index. A mismatch names the command that
+# fixes it. The second case proves the comparison can fail: a scratch copy of
+# the runbook directory gains a runbook added without regenerating the index,
+# and the regeneration must then differ from the copy's stale index.
+gen=scripts/runbook-index.sh
+if [ ! -f "$gen" ]; then
+	echo "$me: $gen is missing"
+	fail=1
+else
+	if ! sh "$gen" -d "$dir" -o "${tmp:?}/regen" > "${tmp:?}/regen.out" 2>&1; then
+		echo "$me: $gen failed:"
+		cat "${tmp:?}/regen.out"
+		fail=1
+	elif ! cmp -s "${tmp:?}/regen" "$index"; then
+		echo "$me: $index differs from a regeneration; run: scripts/runbook-index.sh"
+		diff "$index" "${tmp:?}/regen" | head -20 || true
+		fail=1
+	else
+		mkdir -p "${tmp:?}/stale"
+		cp "$dir"/*.md "${tmp:?}/stale/"
+		printf '%s\n' '# TASK9999: a runbook added late' '<!-- index: an added runbook -->' > "${tmp:?}/stale/TASK9999.md"
+		if ! sh "$gen" -d "${tmp:?}/stale" -o "${tmp:?}/stale.regen" > /dev/null 2>&1 ||
+			cmp -s "${tmp:?}/stale.regen" "${tmp:?}/stale/INDEX.md" ||
+			! grep -Fqx -- '- [TASK9999](../runbook/TASK9999.md): an added runbook' "${tmp:?}/stale.regen"; then
+			echo "$me: a runbook added without regenerating the index is not caught by the comparison"
+			fail=1
+		fi
+	fi
+fi
+
 # The union merge, in a scratch repository. $1 is the directory, $2 is "attr"
 # to carry the repository's .gitattributes into it. Returns the status of the
 # merge of branch a into branch b (0 clean, 1 conflict), or 2 when a setup
