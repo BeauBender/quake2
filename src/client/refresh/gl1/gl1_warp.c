@@ -25,6 +25,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 #define TURBSCALE (256.0 / (2 * M_PI))
 #define SUBDIVIDE_SIZE 64
@@ -251,6 +252,12 @@ R_SubdivideSurface(model_t *loadmodel, msurface_t *fa)
 	float *vec;
 
 	warpface = fa;
+
+	/* the edges are copied into verts[64]: refuse the polygon before the copy, as R_SubdividePolygon would after it */
+	if (!Mod_WarpEdgesOk(fa->numedges))
+	{
+		Com_Error(ERR_DROP, "warp face with %d edges, at most %d", fa->numedges, MOD_MAX_WARP_EDGES);
+	}
 
 	/* convert edges back to a normal polygon */
 	numverts = 0;

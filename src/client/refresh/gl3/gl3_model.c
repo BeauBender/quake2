@@ -26,6 +26,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 enum { MAX_MOD_KNOWN = 512 };
 
@@ -378,9 +379,20 @@ Mod_LoadFaces(gl3model_t *loadmodel, byte *mod_base, lump_t *l)
 
 		i = LittleLong(in->lightofs);
 
-		if (i == -1)
+		/*
+		 * -1 is no light data. Any other offset must leave the run of
+		 * every style the face reads inside the lighting lump (FIX17, D12).
+		 * A warped face's samples are never read.
+		 */
+		if ((i == -1) || (out->texinfo->flags & SURF_WARP))
 		{
 			out->samples = NULL;
+		}
+		else if (!Mod_LightSamplesOk(i, out->extents[0], out->extents[1], Mod_LightStyles(out->styles, MAX_LIGHTMAPS_PER_SURFACE),
+				loadmodel->lightdata ? loadmodel->lightlen : 0))
+		{
+			Com_Error(ERR_DROP, "%s: surface %d has its light samples at %d, outside the %d bytes of light data in %s",
+					__func__, surfnum, i, loadmodel->lightdata ? loadmodel->lightlen : 0, loadmodel->name);
 		}
 		else
 		{
@@ -583,6 +595,7 @@ Mod_LoadBrushModel(gl3model_t *mod, void *buffer, int modfilelen)
 	Mod_LoadSurfedges(mod->name, &mod->surfedges, &mod->numsurfedges,
 		mod_base, &header->lumps[LUMP_SURFEDGES], 0);
 	Mod_LoadLighting(&mod->lightdata, mod_base, &header->lumps[LUMP_LIGHTING]);
+	mod->lightlen = header->lumps[LUMP_LIGHTING].filelen;
 	Mod_LoadPlanes (mod->name, &mod->planes, &mod->numplanes,
 		mod_base, &header->lumps[LUMP_PLANES], 0);
 	Mod_LoadTexinfo (mod->name, &mod->texinfo, &mod->numtexinfo,

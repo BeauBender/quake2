@@ -42,6 +42,7 @@ check-pre-commit-hook.sh
 check-pre-push-hook.sh
 check-prune-branches.sh
 check-ref-metal.sh
+check-refresh-bounds.sh
 check-refrecord.sh
 check-removed-deps.sh
 check-require-guards.sh

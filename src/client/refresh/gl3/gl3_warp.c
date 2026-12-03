@@ -26,6 +26,7 @@
  */
 
 #include "header/local.h"
+#include "../files/surfbounds.h"
 
 static void
 R_BoundPoly(int numverts, float *verts, vec3_t mins, vec3_t maxs)
@@ -200,6 +201,12 @@ GL3_SubdivideSurface(msurface_t *fa, gl3model_t* loadmodel)
 	int i;
 	int lindex;
 	float *vec;
+
+	/* the edges are copied into verts[64]: refuse the polygon before the copy, as R_SubdividePolygon would after it */
+	if (!Mod_WarpEdgesOk(fa->numedges))
+	{
+		Com_Error(ERR_DROP, "warp face with %d edges, at most %d", fa->numedges, MOD_MAX_WARP_EDGES);
+	}
 
 	/* convert edges back to a normal polygon */
 	numverts = 0;
