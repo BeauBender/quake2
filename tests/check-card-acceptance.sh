@@ -24,17 +24,21 @@
 #             criterion and no verdict exits 1 and names it; one whose
 #             cards all have verdicts, or that closes no issue, exits 0;
 #   workflow  .github/workflows/card-acceptance.yml runs on issues closed
-#             only, shares card-close-labels.yml's concurrency group, runs
-#             only for the owner, and its one run line calls the closed
-#             mode; card-acceptance-pr.yml runs on pull_request opened,
+#             only, shares card-close-labels.yml's concurrency group, and
+#             its one run line calls the closed mode; card-acceptance-pr.yml runs on pull_request opened,
 #             edited, synchronize and reopened and calls the pr mode;
 #             neither has a ${{ }} in a run line, both have permissions: {}
 #             at the top, and neither job can write contents;
 #   mutants   copies of the script with the reopen removed, the unticked
 #             test removed, the dropped reason not required and the state
-#             check removed must each fail a case.
+#             check removed must each fail a case;
+#   yaml      card-acceptance.yml as macOS's ruby and its yaml parse it,
+#             the way tests/check-workflow-pins.sh does: no job or step
+#             "if" names github.actor, so a close by anyone is checked
+#             (TASK286).
 #
-# Needs sh, awk, sed, grep and sort only (no network, no gh, no YAML).
+# Needs sh, awk, sed, grep, sort and ruby with its yaml library (no
+# network, no gh). No ruby, or a yaml that cannot load, fails the check.
 # Usage: tests/check-card-acceptance.sh
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
@@ -313,7 +317,6 @@ has() { lines "$1" | grep -Fxq -- "$2" || bad "workflow: $1 lacks the line '$2'"
 has "$wf" 'on:'
 has "$wf" '  issues:'
 has "$wf" '    types: [closed]'
-has "$wf" "    if: github.actor == github.repository_owner"
 has "$wf" '        scripts/card-acceptance.sh closed "$N" "$REASON"'
 has "$wfpr" '  pull_request:'
 has "$wfpr" '    types: [opened, edited, synchronize, reopened]'
@@ -340,6 +343,69 @@ cl_name=$(sed -n 's/^name: //p' "$wfcl")
 lines "$wfcl" | grep -Fxq '  group: ${{ github.workflow }}-${{ github.event.issue.number }}' ||
 	bad "workflow: $wfcl's concurrency group is not the one this check expects"
 has "$wf" "  group: $cl_name-\${{ github.event.issue.number }}"
+
+# ── yaml ────────────────────────────────────────────────────────────────
+# The acceptance workflow as ruby's yaml (Psych) reads it, so a condition
+# is found whatever its quoting or layout. ARGV: the workflow file. It
+# prints a line for each refusal and exits 1 when it printed one, 3 when
+# yaml cannot be loaded.
+yaml_prog='
+ME = "check-card-acceptance"
+begin
+  require "yaml"
+rescue LoadError
+  puts ME + ": ruby cannot load its yaml library; nothing was checked"
+  exit 3
+end
+file = ARGV[0]
+$bad = false
+def refuse(file, why)
+  puts "yaml: " + file + ": " + why
+  $bad = true
+end
+doc = YAML.safe_load(File.read(file), aliases: false)
+unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash)
+  refuse(file, "no jobs map")
+  exit 1
+end
+doc["jobs"].each do |name, job|
+  unless job.is_a?(Hash)
+    refuse(file, "job " + name.to_s + " is not a map")
+    next
+  end
+  conds = [["job " + name.to_s, job["if"]]]
+  steps = job["steps"].is_a?(Array) ? job["steps"] : []
+  steps.each_with_index do |st, i|
+    conds << ["job " + name.to_s + " step " + i.to_s, st["if"]] if st.is_a?(Hash)
+  end
+  conds.each do |where, c|
+    if c.to_s.include?("github.actor")
+      refuse(file, where + " has a github.actor condition; a close by anyone must be checked")
+    end
+  end
+end
+exit($bad ? 1 : 0)
+'
+# wf_yaml FILE: the refusals for the acceptance workflow FILE on stdout;
+# returns non-zero when there is one or when the parse cannot run.
+wf_yaml()
+{
+	if ! command -v ruby > /dev/null 2>&1; then
+		echo "$me: no ruby on PATH (its yaml parses the workflow); nothing was checked"
+		return 1
+	fi
+	ruby --disable-gems -e "$yaml_prog" -- "$1"
+}
+# yaml_cases FILE: 0 when FILE passes; reports only for the real workflow.
+yaml_cases()
+{
+	if ! wf_yaml "$1" > "$tmp/yaml.out" 2>&1; then
+		[ "$1" = "$wf" ] && bad "$(tr '\n' '|' < "$tmp/yaml.out")"
+		return 1
+	fi
+	return 0
+}
+yaml_cases "$wf" || true
 
 # ── mutants ─────────────────────────────────────────────────────────────
 # mutant TAG SED-EXPR CASES: a copy of the script edited by SED-EXPR must
