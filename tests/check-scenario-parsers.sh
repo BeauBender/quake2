@@ -70,11 +70,13 @@ lit() {
 		"$1" > "$1.new" && mv "$1.new" "$1"
 }
 
-# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ in <dir>
+# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ and src/common/argproc.c in <dir>
 tree() {
 	rm -rf "${1:?}"
 	mkdir -p "$1"
 	cp -R "${2:-$root}/scripts" "$1/scripts"
+	mkdir -p "$1/src/common"
+	cp "${2:-$root}/src/common/argproc.c" "$1/src/common/argproc.c"
 }
 
 # readers <tree> <list> <out>: runs each reader of <tree> on each file of
@@ -291,12 +293,13 @@ t_shared() {
 # most the driver adds (pins_record and pins_seed), from the words of the
 # command line the dry run prints (no word of it holds a space: a scenario
 # value cannot, and the scratch paths here hold none)
+ARGC_FLOOR=10
 t_argcount() {
 	bad=0
-	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$here/src/common/argproc.c")
+	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$1/src/common/argproc.c")
 	case $_lim in
 	'' | *[!0-9]*)
-		fail "cannot read MAX_NUM_ARGVS from src/common/argproc.c"
+		fail "cannot read MAX_NUM_ARGVS from $1/src/common/argproc.c"
 		return 1
 		;;
 	esac
@@ -306,6 +309,7 @@ t_argcount() {
 	printf '#!/bin/sh\nexit 0\n' > "$_a/eng"
 	chmod +x "$_a/eng"
 	_k=0 _worst=0 _wname=
+	: > "$_a/counts"
 	for _f in "$1"/scripts/pins/scenarios/*.cfg; do
 		[ -f "$_f" ] || continue
 		_k=$((_k + 1))
@@ -318,6 +322,12 @@ t_argcount() {
 			continue
 		fi
 		_n=$(awk '{ n += NF } END { print n + 0 }' "$_a/line")
+		# a dry run that prints nothing counts 0 words and would pass the limit: a real record line is never short
+		if [ "$_n" -lt "$ARGC_FLOOR" ]; then
+			fail "$_s.cfg: the dry run printed $_n words, fewer than the $ARGC_FLOOR of any real record line"
+			continue
+		fi
+		echo "$_s $_n" >> "$_a/counts"
 		[ "$_n" -le "$_lim" ] || fail "$_s.cfg: the record's command line has $_n words, MAX_NUM_ARGVS is $_lim (the engine stops with 'argc > MAX_NUM_ARGVS')"
 		if [ "$_n" -gt "$_worst" ]; then
 			_worst=$_n
@@ -329,10 +339,45 @@ t_argcount() {
 	return $bad
 }
 
+# t_argsame <tree>: the pins selftest's own count (st_argcount, which runs
+# on the tree's scripts/pins.sh) and t_argcount's give the same number of
+# words for every scenario
+t_argsame() {
+	t_argcount "$1" > /dev/null || return 1
+	_st=$tmp/argsame.out
+	if ! /bin/bash "$1/scripts/pins.sh" selftest argcount > "$_st" 2>&1; then
+		fail "the pins selftest case argcount failed: $(grep -m1 'FAIL' "$_st")"
+		return 1
+	fi
+	sed -n 's/^ *argc-count \([^ ]*\) \([0-9][0-9]*\)$/\1 \2/p' "$_st" > "$tmp/argsame.st"
+	if [ -s "$tmp/argsame.st" ] && cmp -s "$tmp/argsame.st" "$tmp/argc/counts"; then
+		return 0
+	fi
+	fail "st_argcount and t_argcount count differently: $(diff "$tmp/argsame.st" "$tmp/argc/counts" | head -n 3 | tr '\n' '|')"
+	return 1
+}
+
+# t_mfxlimit <tree>: the MetalFX generator's copy of the limit (MAX_ENGINE_ARGS,
+# the arguments after the engine's own name) is MAX_NUM_ARGVS less one, read
+# from the same tree
+t_mfxlimit() {
+	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$1/src/common/argproc.c")
+	_mfx=$(sed -n 's/^MAX_ENGINE_ARGS = \([0-9][0-9]*\).*/\1/p' "$1/scripts/metalfx-report/mfx.py")
+	if [ -z "$_lim" ] || [ -z "$_mfx" ]; then
+		fail "cannot read MAX_NUM_ARGVS ('$_lim') or MAX_ENGINE_ARGS ('$_mfx')"
+		return 1
+	fi
+	if [ "$_mfx" -ne $((_lim - 1)) ]; then
+		fail "mfx.py MAX_ENGINE_ARGS is $_mfx but argproc.c MAX_NUM_ARGVS is $_lim (it must be one less)"
+		return 1
+	fi
+	return 0
+}
+
 # ---- the tree ----------------------------------------------------------
 tree "$tmp/real"
 failed=
-for _test in t_refuse t_accept t_closed t_shared t_argcount; do
+for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit; do
 	if "$_test" "$tmp/real"; then
 		echo "$me: ok   $_test"
 	else
@@ -395,8 +440,12 @@ mutant argc-restated-defaults pins/scenarios/rt-all-metalfx2.cfg 'set r_rt_tempo
 	'set r_rt_shadows_show 0' 'set r_rt_ao_range 128' 'set r_rt_ao_min 0.4' 'set r_rt_ao_show 0' \
 	'set r_rt_sunscale 0.35' 'set r_rt_sunfloor 0.5' 'set r_rt_sun_show 0' 'set r_rt_water_normal 0.08' \
 	'set r_rt_water_reflect 0.5' 'set r_rt_water_show 0' 'set r_rt_temporal 0')" t_argcount
+mutant argc-dryrun-silent pins.sh 'if [ -n "${PINS_DRYRUN:-}" ]; then echo "$bin ${engine_args[*]}"; return 0; fi' \
+	'if [ -n "${PINS_DRYRUN:-}" ]; then return 0; fi' t_argcount
+mutant argc-st-unseeded pins.sh 'line=$(PINS_SEED=1 PINS_DEMO=$d' 'line=$(PINS_DEMO=$d' t_argsame
+mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 130' t_mfxlimit
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (5 tests, $nmut mutants caught)"
+echo "$me: ok (7 tests, $nmut mutants caught)"
