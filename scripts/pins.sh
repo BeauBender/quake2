@@ -2878,9 +2878,13 @@ st_argcount() { # R3-B1: the engine refuses an argv longer than MAX_NUM_ARGVS (s
     case $limit in ''|*[!0-9]*) st_fail "cannot read MAX_NUM_ARGVS from src/common/argproc.c"; return 1;; esac
     for s in "$scen_dir"/*.cfg; do
         d=demo1.dm2; [ "$(basename "$s" .cfg)" != cinematic ] || d=idlog.cin
-        line=$(PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record gl1 "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
+        # seeded, as tests/check-scenario-parsers.sh counts it (t_argcount, which compares the two): the most the driver adds
+        line=$(PINS_SEED=1 PINS_DEMO=$d PINS_BASEDIR="$tmp/gd" PINS_DRYRUN=1 cmd_record gl1 "$(basename "$s" .cfg)") || st_fail "dry run failed for $(basename "$s")" || return 1
         set -f; set -- $line; set +f
         n=$#   # the binary is argv[0], the rest are the arguments
+        # a dry run that prints nothing counts 0 and would pass the limit: a real record line is never this short
+        [ "$n" -ge 10 ] || st_fail "$(basename "$s"): the dry run printed $n words, fewer than the 10 of any real record line" || return 1
+        echo "       argc-count $(basename "$s" .cfg) $n"
         [ "$n" -gt "$worst" ] && worst=$n
         [ "$n" -le "$limit" ] || st_fail "$(basename "$s"): the engine command line has $n words, MAX_NUM_ARGVS is $limit" || return 1
     done

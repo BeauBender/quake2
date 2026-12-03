@@ -25,7 +25,12 @@
 #   rules;
 # - argcount: the record of a scenario of the tree, seeded with the trace on,
 #   would start the engine with more arguments than MAX_NUM_ARGVS in
-#   src/common/argproc.c, which the engine refuses at once.
+#   src/common/argproc.c of the same tree, which the engine refuses at once,
+#   or the dry run prints fewer words than any real record line (FIX198);
+# - argsame: the pins selftest's count (st_argcount) differs from argcount's
+#   for a scenario;
+# - mfxlimit: MAX_ENGINE_ARGS in scripts/metalfx-report/mfx.py is not
+#   MAX_NUM_ARGVS less one.
 # Then it runs its mutants, each a change to a copy that the test named
 # must catch.
 #
@@ -36,7 +41,7 @@ set -u
 export LC_ALL=C
 
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-root=${1:-$here}
+root=$(cd "${1:-$here}" && pwd -P) || exit 1
 me=check-scenario-parsers
 cases=$here/scripts/pins/scenario-cases.txt
 tab=$(printf '\t')
@@ -70,13 +75,23 @@ lit() {
 		"$1" > "$1.new" && mv "$1.new" "$1"
 }
 
-# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ and src/common/argproc.c in <dir>
+# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ in <dir>, with links to its src/ and tests/
 tree() {
 	rm -rf "${1:?}"
 	mkdir -p "$1"
 	cp -R "${2:-$root}/scripts" "$1/scripts"
+	# src/ and tests/ are links to the source's, but for the files of src/common: lit
+	# replaces a file by a new one and never writes through a link, so a mutant of
+	# argproc.c changes the copy's link only. The pins selftest, which t_argsame runs
+	# on the copy, builds its trace scanner from them.
 	mkdir -p "$1/src/common"
-	cp "${2:-$root}/src/common/argproc.c" "$1/src/common/argproc.c"
+	for _e in "${2:-$root}"/src/*; do
+		[ "$(basename "$_e")" = common ] || ln -s "$_e" "$1/src/$(basename "$_e")"
+	done
+	for _e in "${2:-$root}"/src/common/*; do
+		ln -s "$_e" "$1/src/common/$(basename "$_e")"
+	done
+	ln -s "${2:-$root}/tests" "$1/tests"
 }
 
 # readers <tree> <list> <out>: runs each reader of <tree> on each file of
