@@ -225,6 +225,7 @@ fast check-refrecord.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh
+fast check-runbook-defaults.sh
 fast check-runbook-headings.sh
 fast check-runbook-index.sh
 fast check-safe-names.sh

@@ -47,6 +47,7 @@ check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh
 check-runbook-dedupe.sh
+check-runbook-defaults.sh
 check-runbook-headings.sh
 check-runbook-index.sh
 check-safe-names.sh

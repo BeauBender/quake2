@@ -7,7 +7,7 @@ the shared runbook's method for the GPU time
 and TASK58's masked comparison (*The mask* in its file).
 
 **Status (after the rework, *Rework* below).** World-space hit shading is a setting,
-`r_rt_water_hits` (default `0`, TASK58's pass: frames byte-identical to main's, the same cost).
+`r_rt_water_hits` (default `0` (was default `0` when written; `1` since TASK168, 2026-11-24, see doc/040_cvarlist.md), TASK58's pass: frames byte-identical to main's, the same cost).
 At `1` the share of water pixels with no reflection falls from 2.35 % to 0 over the pool and from
 8.38 % to 0 under it, and every pixel outside the water is byte-identical to the effect off on the
 G-buffer path. Measured, its pass costs more than TASK58's: 4.66 against 3.40 ms at 1080p held with
@@ -147,7 +147,7 @@ menu).
 
 ### The setting
 
-- `r_rt_water_hits` (archived, default `0`; `rm_rtw_hits`: `1` from 1 up, `0` below 1 or not
+- `r_rt_water_hits` (archived, default `0` (was default `0` when written; `1` since TASK168, 2026-11-24, see doc/040_cvarlist.md); `rm_rtw_hits`: `1` from 1 up, `0` below 1 or not
   finite), read each view by `RM_RTW_View`:
   - `0`: TASK58's pass. Its kernel `rm_rtw_trace` is TASK58's source verbatim (the first pass's
     kernel is now `rm_rtw_trace_ws`); one compute encoder over every pixel (`rmb_rtw_trace_ss`); the
