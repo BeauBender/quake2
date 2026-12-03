@@ -37,11 +37,16 @@
 # review finding AR-05), because a pinned reference says nothing about what a
 # step fetches at run time. Best effort, a short fixed pattern list over the
 # text with its backslash line continuations joined: curl or wget, then on
-# the same line a pipe into sh, bash, zsh, dash, ksh, ash (also after sudo or
-# env), python, ruby, perl or node; sh, bash and the like fed <(curl ...) or
-# -c "$(curl ...)"; and eval "$(curl ...)". A longer pipeline (curl | tee |
-# sh), a download saved and then run, and any other way to run fetched code
-# are not seen; the refusal is a tripwire, not a proof.
+# the same line a pipe into sh, bash, zsh, dash, ksh, ash, python, ruby,
+# perl or node, by a path or not (| /bin/sh), also after sudo or doas (with
+# options and their values, sudo -u root bash), command, exec or env; sh,
+# bash and the like fed <(curl ...) or -c "$(curl ...)"; and eval
+# "$(curl ...)". A pipe into python, ruby, perl or node followed by -m, -c,
+# -e, -E, -ne, -pe, -lne or -lpe is not refused: the program is then on the
+# command line and the download is its data (curl ... | python3 -m
+# json.tool), a common idiom a tripwire must not block. A longer pipeline
+# (curl | tee | sh), a download saved and then run, and any other way to run
+# fetched code are not seen; the refusal is a tripwire, not a proof.
 #
 # The scan fails closed: no ruby on PATH, ruby's yaml that cannot be
 # loaded, a file that cannot be read or parsed (a syntax error, a tag
@@ -115,8 +120,13 @@ end
 
 # Downloads piped into an interpreter (best effort, see the header).
 SH = "(?:ba|z|da|k|a)?sh"
+# What may stand between the pipe and the interpreter: sudo, doas, command,
+# exec or env (by a path or not), each with its options, an option of the
+# kind that takes a value with that value, and NAME=value words.
+PRE = "(?:(?:sudo|doas|command|exec|(?:\\S*/)?env)\\s+" \
+      "(?:-[A-Za-z]*[ugCDhprtTUPS]\\s+\\S+\\s+|-\\S+\\s+)*(?:\\w+=\\S*\\s+)*)*"
 PIPED = [
-  %r{(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S+=\S*\s+)*)?(?:#{SH}|python3?|ruby|perl|node)\b},
+  %r{(?:curl|wget)\b[^\n|]*\|\s*#{PRE}(?:\S*/)?(?:#{SH}\b|(?:python3?|ruby|perl|node)\b(?!\s+-(?:m|c|e|E|ne|pe|lne|lpe)\b))},
   %r{\b#{SH}\s+(?:-\S+\s+)*<\(\s*(?:curl|wget)\b},
   %r{\b(?:#{SH}\s+(?:-\S+\s+)*-c|eval)\s+["\x27]?\$\(\s*(?:curl|wget)\b},
 ]
@@ -432,7 +442,9 @@ selftest()
 		'wget -qO- https://example.invalid/x | sh' 'wget -O - https://example.invalid/x | sudo bash -s' \
 		'curl -sSf https://example.invalid/x | sudo -E env A=1 sh' 'curl https://example.invalid/x | python3' \
 		'bash <(curl -s https://example.invalid/x)' 'sh -c "$(curl -fsSL https://example.invalid/x)"' \
-		'eval "$(curl -s https://example.invalid/x)"'; do
+		'eval "$(curl -s https://example.invalid/x)"' 'curl https://example.invalid/x | /bin/sh' \
+		'curl https://example.invalid/x | command sh' 'wget -qO- https://example.invalid/x | sudo -u root bash' \
+		'curl https://example.invalid/x | /usr/bin/env bash' 'curl https://example.invalid/x | python3 -'; do
 		step pipe "      - run: '$_r'"
 		expect refuse "run: $_r" pipe
 	done
@@ -442,6 +454,11 @@ selftest()
 	expect accept "run: curl -o x.sh (a download that is not piped)" pipeml
 	step pipesum '      - run: curl -fsSL https://example.invalid/x | shasum -a 256'
 	expect accept "run: curl ... | shasum (not a shell)" pipesum
+	for _r in 'curl -s https://example.invalid/x | python3 -m json.tool' 'curl -s https://example.invalid/x | perl -ne print' \
+		'curl -s https://example.invalid/x | ruby -e p'; do
+		step pipedata "      - run: '$_r'"
+		expect accept "run: $_r (the program is on the command line)" pipedata
+	done
 	comp pipecomp .github/actions/p/action.yml '    - run: curl -fsSL https://example.invalid/x | sh'
 	step pipecomp '      - uses: ./.github/actions/p'
 	expect refuse "a composite action's run: curl | sh" pipecomp
