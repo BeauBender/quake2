@@ -22,6 +22,10 @@
  * - Every zone lies inside the safe rectangle (an iPhone's and two
  *   iPads', at the scales 0.5, 1 and 2, mirrored or not), none overlaps
  *   another, and the mirror is exact.
+ * - The overlay is drawn over the hit zones (FIX210): with a safe-area
+ *   inset (four device windows) every zone's corners land in viddef where
+ *   ref_metal's frame puts the points a finger hits; with no inset the
+ *   rectangles are the ones drawn before.
  *
  * Not proven here: the SDL glue (the virtual joystick, the events), see
  * the TASK150 runbook.
@@ -1325,4 +1329,159 @@ TEST(touch_a_ring_at_rest_is_centred_in_its_zone_and_held_to_the_zone)
 		T_CHECK(d[0].r.w <= 12.01f && d[0].r.h <= 12.01f);
 		T_CHECK(d[1].r.w <= 9.01f && d[1].r.h <= 9.01f);
 	}
+}
+
+/*
+ * The overlay over the hit zones (FIX210). A window as its device logs it
+ * (the Screen: line and ref_metal's "safe area:" line): its size in points,
+ * the density, the safe rectangle's insets in points and the same insets
+ * in pixels as ref_metal places the frame by. viddef is the window less
+ * those pixels, and the frame lies at the left and top inset in the
+ * window, so a point x is at x * density in the window and at
+ * x * density - left in viddef.
+ */
+typedef struct
+{
+	const char *name;
+	float w, h, density;
+	float il, it, ir, ib;	/* insets, points: left, top, right, bottom */
+	int pl, pt, pr, pb;	/* insets, pixels: left, top, right, bottom */
+} touch_window_t;
+
+static const touch_window_t inset_windows[] = {
+	/* a real device, 2026-11-30 (FIX210's comment) */
+	{ "iPhone 15 Pro Max landscape", 932, 430, 3, 59, 0, 59, 20, 177, 0, 177, 60 },
+	/* the simulator, the TASK172 runbook */
+	{ "iPhone 17 landscape", 874, 402, 3, 62, 0, 62, 20, 186, 0, 186, 60 },
+	/* FIX210's trace: the safe width 1146 pixels, the left inset 0 */
+	{ "iPhone Duo portrait", 466, 678, 3, 0, 0, 84, 34, 0, 0, 252, 102 },
+	/* the TASK172 runbook: the sensor housing on the left only */
+	{ "iPhone Duo landscape", 678, 466, 3, 84, 0, 0, 34, 252, 0, 0, 102 }
+};
+#define NINSET ((int)(sizeof(inset_windows) / sizeof(inset_windows[0])))
+
+static int
+t_near_px(int line, const char *name, int zone, const char *what, float got, float want)
+{
+	if (!(fabsf(got - want) < 0.01f))
+	{
+		t_fail(__FILE__, line, "%s, zone %d, %s: drawn at %.2f viddef pixels, hit at %.2f", name, zone, what, got, want);
+		return 0;
+	}
+
+	return 1;
+}
+
+/*
+ * Every zone's corners (the game's and the menu's) through Touch_ToViddef,
+ * against where a finger hits them in viddef; the first that is off is
+ * reported.
+ */
+static void
+t_check_overlay(int line, const char *name, touch_rect_t safe, float density, int pw, int ph,
+		int vw, int vh, float ox, float oy, float sx, float sy)
+{
+	int z;
+
+	t_setup(safe, 1.0f, 0);
+
+	for (z = 0; z < TZ_ALL; z++)
+	{
+		const touch_rect_t r = T.layout.zone[z];
+		const touch_rect_t d = Touch_ToViddef(r, safe, density, pw, ph, vw, vh);
+
+		if (!t_near_px(line, name, z, "left", d.x, r.x * sx - ox)
+			|| !t_near_px(line, name, z, "top", d.y, r.y * sy - oy)
+			|| !t_near_px(line, name, z, "right", d.x + d.w, (r.x + r.w) * sx - ox)
+			|| !t_near_px(line, name, z, "bottom", d.y + d.h, (r.y + r.h) * sy - oy))
+		{
+			return;
+		}
+	}
+}
+
+TEST(touch_overlay_is_drawn_over_the_hit_zones_with_a_safe_area_inset)
+{
+	int i;
+
+	for (i = 0; i < NINSET; i++)
+	{
+		const touch_window_t *W = &inset_windows[i];
+		const int pw = (int)(W->w * W->density), ph = (int)(W->h * W->density);
+		const int vw = pw - W->pl - W->pr, vh = ph - W->pt - W->pb;
+		touch_rect_t safe;
+
+		safe.x = W->il;
+		safe.y = W->it;
+		safe.w = W->w - W->il - W->ir;
+		safe.h = W->h - W->it - W->ib;
+
+		/* the logged pixels are the points at the density: the case is what ref_metal makes */
+		T_EQ_INT(W->pl, (int)(W->il * W->density));
+		T_EQ_INT(W->pt, (int)(W->it * W->density));
+		T_EQ_INT(W->pr, (int)(W->ir * W->density));
+		T_EQ_INT(W->pb, (int)(W->ib * W->density));
+
+		t_check_overlay(__LINE__, W->name, safe, W->density, pw, ph, vw, vh,
+				(float)W->pl, (float)W->pt, W->density, W->density);
+	}
+}
+
+TEST(touch_overlay_without_an_inset_is_drawn_as_before)
+{
+	/* an iPad landscape with no inset, and a desktop window at density 1 */
+	static const struct
+	{
+		const char *name;
+		float w, h, density;
+	} plain[] = {
+		{ "iPad landscape, no inset", 1194, 834, 2 },
+		{ "window at density 1", 1024, 768, 1 }
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(plain) / sizeof(plain[0])); i++)
+	{
+		const int pw = (int)(plain[i].w * plain[i].density), ph = (int)(plain[i].h * plain[i].density);
+		const float before = (float)pw / plain[i].w;	/* viddef.width / w, the ratio drawn with until FIX210 */
+		touch_rect_t safe;
+
+		safe.x = safe.y = 0;
+		safe.w = plain[i].w;
+		safe.h = plain[i].h;
+
+		/* viddef is the window: the same rectangles as before */
+		t_check_overlay(__LINE__, plain[i].name, safe, plain[i].density, pw, ph, pw, ph,
+				0, 0, before, before);
+	}
+}
+
+TEST(touch_overlay_covers_the_whole_window_where_no_inset_is_placed)
+{
+	/* the iPhone 17's safe rectangle, but viddef is the whole window (insets refused, or another renderer) */
+	const touch_window_t *W = &inset_windows[1];
+	const int pw = (int)(W->w * W->density), ph = (int)(W->h * W->density);
+	touch_rect_t safe, d;
+
+	safe.x = W->il;
+	safe.y = W->it;
+	safe.w = W->w - W->il - W->ir;
+	safe.h = W->h - W->it - W->ib;
+
+	t_check_overlay(__LINE__, "iPhone 17, no inset placed", safe, W->density, pw, ph, pw, ph,
+			0, 0, W->density, W->density);
+
+	/* a viddef half the window: scaled to it */
+	t_check_overlay(__LINE__, "iPhone 17, viddef half the window", safe, W->density, pw, ph, pw / 2, ph / 2,
+			0, 0, W->density * 0.5f, W->density * 0.5f);
+
+	/* no density, no size: nothing to draw */
+	d = Touch_ToViddef(safe, safe, 0.0f, pw, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, NAN, pw, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, W->density, 0, ph, pw, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
+	d = Touch_ToViddef(safe, safe, W->density, pw, ph, 0, ph);
+	T_CHECK(d.w == 0 && d.h == 0);
 }
