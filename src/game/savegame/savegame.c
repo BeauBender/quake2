@@ -309,6 +309,14 @@ InitAllocations(void)
 		gi.cvar_forceset("maxentities", va("%d", num_c + 1));
 	}
 
+	/* The protocol and the engine's per-frame arrays are sized by
+	   MAX_EDICTS, so more entities than that cannot be sent. */
+	if (num_e > MAX_EDICTS)
+	{
+		num_e = MAX_EDICTS;
+		gi.cvar_forceset("maxentities", va("%d", MAX_EDICTS));
+	}
+
 	g_edicts = gi.TagMalloc (num_e * sizeof(g_edicts[0]), TAG_GAME);
 	game.maxentities = num_e;
 
