@@ -1242,6 +1242,14 @@ check_content() {
     while IFS= read -r name; do
         [ -f "$dir/$name.cfg" ] || { echo "content: the Content table names $name, which is not a scenario"; bad=1; }
     done <<< "$(printf '%s\n' "$rows" | awk '{print $1}')"
+    # TASK292: a killed rt-variations run (rtvar-) or MetalFX report (mfxr-) leaves its scratch scenario
+    # here, git-ignored, so the cause is invisible to git status: name each and the rm that clears it
+    if [ "$bad" != 0 ]; then
+        for cfg in "$dir"/rtvar-*.cfg "$dir"/mfxr-*.cfg; do
+            [ -e "$cfg" ] || continue
+            echo "content: leftover scratch scenario $cfg (a killed run left it); remove it with: rm '$cfg'"
+        done
+    fi
     return $bad
 }
 
