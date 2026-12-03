@@ -184,6 +184,19 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/bin/sh
 # Serves $SRV/<n>/{state,body,labels,pr}; logs every call to $SRV/log.
 printf '%s\n' "$*" >> "$SRV/log"
+# FAIL, a glob over the arguments: the FAILN-th call (default 1) that matches
+# it fails as a rate limit or a 5xx would, with no output and status 1.
+if [ -n "${FAIL:-}" ]; then
+	# shellcheck disable=SC2254 # FAIL is a glob on purpose
+	case "$*" in
+	$FAIL)
+		k=$(cat "$SRV/failn" 2>/dev/null || echo 0)
+		k=$((k + 1))
+		echo "$k" > "$SRV/failn"
+		[ "$k" -ne "${FAILN:-1}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+		;;
+	esac
+fi
 if [ ! -t 0 ] && [ -n "$(head -c 1 2>/dev/null)" ]; then
 	echo "stdin-read $*" >> "$SRV/log"
 fi
@@ -239,19 +252,22 @@ serve 4 closed "" "$open_body"
 serve 5 closed state:promoted,state:done "$open_body"
 serve 6 closed state:done "$open_body"
 touch "$tmp/srv/6/is-pr"
+serve 7 closed state:review "$open_body"
 
 # run SCRIPT MODE ARGS...: run the script's mode against the stub; sets rc.
 run()
 {
 	s=$1
 	shift
-	rm -f "$tmp/srv/log" "$tmp/srv/comment"
+	rm -f "$tmp/srv/log" "$tmp/srv/comment" "$tmp/srv/failn"
 	: > "$tmp/srv/log"
 	rc=0
-	PATH="$tmp/bin:$PATH" SRV="$tmp/srv" GH_REPO=o/r sh "$s" "$@" \
+	PATH="$tmp/bin:$PATH" SRV="$tmp/srv" GH_REPO=o/r \
+		FAIL="$fail_glob" FAILN="$fail_n" sh "$s" "$@" \
 		> "$tmp/out" 2>&1 < "$tmp/stdin" || rc=$?
 }
 echo 'stdin must not be read' > "$tmp/stdin"
+fail_glob='' fail_n=1
 logged() { grep -q -- "$1" "$tmp/srv/log"; }
 
 closed_cases()
@@ -305,6 +321,41 @@ run "$script" pr 51
 run "$script" pr 52
 [ "$rc" = 0 ] || bad "pr: closes nothing: exit $rc"
 logged '^issue ' && bad "pr: an issue was edited"
+
+# ── failure matrix ──────────────────────────────────────────────────────
+# Each gh call fails in turn, in both modes (FIX203, AR-01): the mode must
+# exit non-zero and print the one line "card-acceptance: <name> failed".
+# Rows: ARGS|GLOB|N|NAME, the N-th gh call matching GLOB fails.
+fail_cases()
+{
+	s=$1 r=0
+	while IFS='|' read -r args fail_glob fail_n want; do
+		# shellcheck disable=SC2086 # the words are the arguments
+		run "$s" $args
+		if [ "$rc" = 0 ] || ! grep -Fxq "card-acceptance: $want failed" "$tmp/out"; then
+			[ "$s" = "$script" ] && bad "failure: $args, call '$fail_glob' #$fail_n: exit $rc, $(tr '\n' '|' < "$tmp/out")"
+			r=1
+		fi
+	done <<'ROWS'
+closed 2 completed|*--jq .state*|1|the state read of #2
+closed 2 completed|*has(*|1|the issue read of #2
+closed 2 completed|*issues/2 --jq .body*|1|the body read of #2
+closed 2 completed|*/labels*|1|the labels read of #2
+closed 7 completed|issue comment*|1|the comment on #7
+closed 7 completed|issue reopen*|1|the reopen of #7
+closed 7 completed|issue edit*--add-label*|1|the state:review label on #7
+closed 7 completed|*/labels*|2|the labels re-read of #7
+pr 51|*pulls/*|1|the read of pull request 51
+pr 51|*has(*|1|the issue read of #2
+pr 51|*issues/2 --jq .body*|1|the body read of #2
+pr 51|*/labels*|1|the labels read of #2
+pr 51|*has(*|2|the issue read of #4
+pr 51|*/labels*|2|the labels read of #4
+ROWS
+	fail_glob='' fail_n=1
+	return $r
+}
+fail_cases "$script" || true
 
 # ── workflow ────────────────────────────────────────────────────────────
 # lines FILE: the file without comment lines.
