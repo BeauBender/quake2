@@ -1,0 +1,39 @@
+# The optimizer's starting candidates by device class (TASK205)
+
+Card: TASK205 (#697). Plan: [the settings optimizer](../plans/settings-optimizer.md), sections 9 and 10, stage 3.
+Decision: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md).
+
+## What it is
+
+The mechanism only. The two measurement cards the rows would come from, #539 and #249, are open, so no
+measured cost exists and the shipped table has no row.
+
+- **The table** (`src/client/menu/optsearch.c`, `opt_start_table`; type `optstart_t` in `header/optsearch.h`): a
+  device class name and the position on each priority's ladder that the first candidate takes.
+  `OptSearch_StartTable` returns it, `OptSearch_StartFor(class, table, n)` finds the entry (NULL for no class,
+  no table or no entry). It is read only when a run starts.
+- **The search**: the caller copies an entry to `optinput_t.start` and sets `have_start`. `OptSearch_Init` holds
+  each position to its ladder (a priority with no ladder stays at 0), and `Search` begins its first trial there
+  instead of at the top. The give-up and buy-back steps are unchanged, so with `have_start` 0 the candidates,
+  the report and the result are what they were. The same inputs still give the same result.
+- **No default changes**: `r_metalfx_scale 0` already picks 1080 or 720 lines by GPU family
+  (`rm_fx_default_rows`) and is documented per class in `doc/040_cvarlist.md`; it is not a table row, and no
+  shipped default differs from before.
+- **Nothing greyed or hidden by device class**: the table changes no ladder and no "why" line. A capability
+  (`r_rt_available`, `r_metalfx_modes`, extended range) stays the only reason an item is unavailable.
+  `optsearch_start_greys_nothing` checks it.
+- **Not wired yet**: `optimize.c` leaves `have_start` 0. The source of the device class's name is picked with
+  the first measured row, which is the card that has numbers to put in it.
+
+## Adding a row
+
+Put `{ "<class>", { [OPT_RT] = p, ... } }` in `opt_start_table`, give its measured source in the commit and
+here, and add a test that reads the row through `OptSearch_StartFor`.
+
+## Tests
+
+`tests/unit/test_optsearch.c`, each against a test-only table: `optsearch_start_from_table_entry` (the search
+starts from the entry, held to the ladder), `optsearch_no_entry_starts_as_today` (unknown class, no class,
+empty table and the shipped table give today's candidates), `optsearch_start_deterministic`,
+`optsearch_start_greys_nothing`. Red first (a stub returned no entry: two tests failed, `got 0, want 2`),
+then green.

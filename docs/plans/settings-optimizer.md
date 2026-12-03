@@ -639,3 +639,13 @@ The question decides TASK205, and only TASK205:
 Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.
 TASK205 does nothing until the owner answers.
+
+TASK205's mechanism (#697) is built under the second reading of section 9, the optimizer's first
+candidate only: the table of starting candidates exists in `src/client/menu/optsearch.c`
+(`opt_start_table`, read through `OptSearch_StartTable` and `OptSearch_StartFor`) and is empty until
+the measured costs of #539 and #249 land. No shipped default changes and nothing is greyed or hidden
+by device class. To add a row, put `{ "<class>", { [OPT_RT] = p, [OPT_RESOLUTION] = q, ... } }` in
+the table, each position held to that ladder when a run starts (an untried priority stays at 0), with
+the measured source of the row in the commit and TASK205.md; a class with no row starts as section
+4.1 says. The caller sets `optinput_t.start` and `have_start` from the entry, and the source of the
+device class's name is chosen with the first row. See [TASK205.md](../runbook/TASK205.md).

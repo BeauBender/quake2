@@ -388,20 +388,38 @@ BuildRT(optsearch_t *s)
 	}
 }
 
-/* TASK205: no row yet; stub */
+/*
+ * TASK205: the starting candidates by device class. No measured row exists
+ * yet (#539 and #249 are open), so the table is empty and every run starts
+ * as section 4.1 says. A row is { "<class>", { [OPT_RT] = p, ... } }: the
+ * position on each ladder the first candidate takes, with its source in
+ * docs/plans/settings-optimizer.md. It is read only when a run starts.
+ */
+static const optstart_t opt_start_table[] = {
+	{ NULL, { 0 } }   /* keeps the array non-empty; never matched */
+};
+
 const optstart_t *
 OptSearch_StartTable(int *n)
 {
 	*n = 0;
-	return NULL;
+	return opt_start_table;
 }
 
 const optstart_t *
 OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
 {
-	(void)device_class;
-	(void)table;
-	(void)n;
+	if (!device_class || !table)
+	{
+		return NULL;
+	}
+	for (int i = 0; i < n; i++)
+	{
+		if (table[i].device_class && !strcmp(table[i].device_class, device_class))
+		{
+			return &table[i];
+		}
+	}
 	return NULL;
 }
 
@@ -533,6 +551,22 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		Step(s, OPT_DENOISE, OPT_CV_METALFX, 3);
 		Step(s, OPT_DENOISE, OPT_CV_METALFX, (in->metalfx_modes & 4) ? 2.0f : (in->metalfx_modes & 2) ? 1.0f : 0.0f);
+	}
+
+	/* TASK205: a device class's entry is held to each ladder; a priority with no ladder stays at 0, and no ladder is added or dropped */
+	for (int p = 0; p < OPT_NPRI; p++)
+	{
+		int v = s->in.have_start ? s->in.start[p] : 0;
+
+		if (v < 0 || !s->nsteps[p])
+		{
+			v = 0;
+		}
+		else if (v > s->nsteps[p] - 1)
+		{
+			v = s->nsteps[p] - 1;
+		}
+		s->in.start[p] = v;
 	}
 }
 
@@ -914,9 +948,10 @@ End(optsearch_t *s, const optreplay_t *r)
 static int
 Search(optsearch_t *s, optreplay_t *r)
 {
-	int pos[OPT_NPRI] = { 0 };
+	int pos[OPT_NPRI];   /* all 0, or the device class's entry, held to each ladder by Init */
 	int settled = -1, t;
 
+	memcpy(pos, s->in.start, sizeof(pos));
 	s->nlines = 0;
 	s->best = -1;
 	s->met = 0;
