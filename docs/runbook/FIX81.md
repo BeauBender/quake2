@@ -1,4 +1,5 @@
 # A hidden model never leaves a hole in the water reflection at `r_rt_water_hits 0` (FIX81)
+<!-- index: a hidden model leaves no hole in the water reflection at the default setting -->
 
 FIX81 follows [TASK58](TASK58.md) (the default pass, `rm_rtw_trace`) and
 [TASK158](TASK158.md) (`r_rt_water_hits 1`, whose *Review round 1* passes over hidden models). It

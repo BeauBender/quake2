@@ -1,4 +1,5 @@
 # TASK147: the iOS display is the safe rectangle
+<!-- index: the iOS display is the safe rectangle; the checks on a physical host -->
 
 TASK147's code merged as #383: the iOS view is the safe rectangle, the screen is its own size, the
 layer is the window's whole pixels, and the video menu is greyed on iOS. The smoke

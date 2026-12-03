@@ -1,4 +1,5 @@
 # Retro forces ray tracing and MetalFX off (TASK197, slice 1; plan call P8)
+<!-- index: Retro forces ray tracing and MetalFX off (slice 1; plan call P8): the overlay and the menu -->
 
 Stacked on TASK185 (PM3, `7550c9bc`). Slice 1 only: the overlay and the menu. The cost work (the copy of the
 view, the filter's neighbour reuse, the 1080p and 5K timing with the screen unlocked) is not in this slice and

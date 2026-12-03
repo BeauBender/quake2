@@ -1,4 +1,5 @@
 # The image-quality program's water region, stability, event response and disocclusion (TASK246)
+<!-- index: the image-quality program's water region (the mask made from the region view: the game's water is translucent and has no material id 3), and runs of consecutive frames in the plan (`iqplan.sh runs`) for still-camera stability and event response, with the water row and floor recomputed -->
 
 TASK246 carries what TASK110's runs could not measure (the plan is in
 [TASK110](TASK110.md), "Slice 3b" and "Slice 4: results"; the scores are in

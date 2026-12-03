@@ -1,4 +1,5 @@
 # RT-primary data: the light entities, the emissive faces and the sky colour (TASK187, PM5)
+<!-- index: the RT-primary data: the entity-lump parser with its bounds tests and red mutants, the emissive faces and their texture colours, the sky colour, and the `rt-data` counts of three maps -->
 
 Card: TASK187 (#534). Plan: `docs/plans/presentation-modes.md`, section 4.2 and row PM5 of section 7. The
 data the ray-traced presentation will light the world with is gathered at map load and counted on the

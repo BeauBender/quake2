@@ -1,4 +1,5 @@
 # Sky, water and translucent surfaces against the software renderer (TASK50)
+<!-- index: Sky, water and translucent surfaces against the software renderer -->
 
 Which frames show them. Found with a scratch build of the shim (not
 committed) that painted every sky draw, warp draw and translucent draw

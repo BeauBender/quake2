@@ -1,4 +1,5 @@
 # TASK164: the ref_metal host tests check the kernels' own calls, and the colour-space path has a probe
+<!-- index: the ref_metal host tests check the kernels' own calls, and the colour-space path has a probe -->
 
 Two gaps found by reviews, both closed in `tests/check-ref-metal.sh`:
 

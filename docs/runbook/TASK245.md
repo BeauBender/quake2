@@ -1,4 +1,5 @@
 ## TASK245: merge.allowedDrift lists the documentation paths
+<!-- index: `merge.allowedDrift` lists the card files in `docs/runbook` (`TASK*` and `FIX*`, not `INDEX.md`), `docs/reviews`, `docs/audits`, `docs/analysis` and `docs/decisions`, so a lane behind main only on documentation merges without a re-gate; `docs/plans` and `doc/` stay out -->
 
 A lane whose head is behind main merges without a re-gate when every file main changed since the merge-base is on the list in `merge.allowedDrift` (`.claude/dev-loop.json`). Before this card the list was the plugin's default, `.claude/memory/*`, so any merge on main that only adds a card file made every open lane stale.
 

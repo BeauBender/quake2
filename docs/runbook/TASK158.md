@@ -1,4 +1,5 @@
 # Water reflections shaded in world space, rays only on water pixels (TASK158, RT6)
+<!-- index: water reflections shaded in world space, as a setting -->
 
 TASK158 follows [TASK58](TASK58.md) (`r_rt_water`, design
 [section 2](../plans/metal-raytracing-design.md#2-the-three-effects-as-compute-passes)). It uses

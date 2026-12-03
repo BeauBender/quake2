@@ -1,4 +1,5 @@
 # `gl1` on the build host (TASK80)
+<!-- index: `gl1` on the build host -->
 
 `ref_gl1` used to stop on the build VM with "Failed creating OpenGL
 pixel format", because it demands an accelerated visual and the only

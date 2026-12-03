@@ -1,4 +1,5 @@
 # TASK236: doc/ describes the Apple-only fork
+<!-- index: doc/ describes the Apple-only fork: Windows, Linux and BSD install, build and path text removed, the macOS build and paths written from CLAUDE.md, and an assessment of moving doc/ under docs/ -->
 
 `doc/` still carried upstream text for Windows, Linux and the BSDs. Decision 0008 makes Apple
 platforms the only targets, so each platform-specific install, build, packaging and path line is

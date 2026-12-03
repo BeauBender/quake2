@@ -1,4 +1,5 @@
 # The world without lightmaps in `ref_metal` (TASK87, N4)
+<!-- index: The world without lightmaps in `ref_metal` (N4) -->
 
 N4 is judged on the new scenario `world-fullbright` (`world` plus
 `r_fullbright 1`), with `hud2d` and `cinematic` as the regressions

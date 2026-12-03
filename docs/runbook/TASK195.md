@@ -1,4 +1,5 @@
 # Ray-tracing tuning harness: the tuning screen, A/B and presets (TASK195, slice 1)
+<!-- index: the ray-tracing tuning screen, the A/B toggle (`rt_ab`, an overlay that writes no setting) and presets (`rt_preset`), with the engine runs, the mutants and the base-against-branch pin comparison -->
 
 Card: TASK195 (#552). The owner judges the ray-traced look over the running game: every setting that
 changes it is on a screen that keeps the view undimmed, a key flips between the owner's settings and a

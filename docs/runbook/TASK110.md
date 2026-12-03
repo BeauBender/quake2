@@ -1,4 +1,5 @@
 # Image quality of options A, E and the hybrids on ray-traced frames (TASK110, RT12)
+<!-- index: RT12, image quality of options A, E and the hybrids on ray-traced frames: the slice plan; slice 1, `scripts/pins/imgq.c` (PSNR, SSIM and stability per region mask) host-tested with 23 mutants; slice 2, `tests/refrecord/iqcases.c` (each case's frames from a trace, at 60 and 120 Hz) host-tested with 33 mutants; slice 4, the scores per option, case and region and the proposed floor, from one driver run with candidate C (`iq-c`) added -->
 
 TASK110 is RT12 of [`docs/plans/metal-raytracing-design.md`](../plans/metal-raytracing-design.md)
 (section 6). It runs section 2's "image-quality program" on ray-traced frames. The program names

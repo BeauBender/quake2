@@ -1,4 +1,5 @@
 # Sprites, beams, shadows, dynamic lights and flash blobs in `ref_metal` (TASK91, N8)
+<!-- index: Sprites, beams, shadows, dynamic lights and flash blobs in `ref_metal` (N8) -->
 
 N8 is judged on the new scenario `dlights` (`world` plus `cl_lights 1`),
 on `models` (complete: sprites, beams and null models drawn) and its

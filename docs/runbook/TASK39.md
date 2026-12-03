@@ -1,4 +1,5 @@
 # Observed on the first run (TASK39)
+<!-- index: Observed on the first run -->
 
 Host: the build VM, macOS arm64, `soft` at 640x480, `PINS_EVERY` 30,
 `demo1.dm2`. Each record takes 5 to 7 seconds and captures 23 frames of

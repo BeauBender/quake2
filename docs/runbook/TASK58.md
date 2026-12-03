@@ -1,4 +1,5 @@
 # Ray-traced water reflections in `ref_metal` (TASK58, RT6)
+<!-- index: Ray-traced water reflections in `ref_metal` (RT6) -->
 
 RT6 adds the third ray-traced effect, `r_rt_water`
 ([design](../plans/metal-raytracing-design.md), section 2, row RT6 of section 6). This file

@@ -1,4 +1,5 @@
 # The presented rate over a window, printed by `ref_metal` and the shim (TASK161)
+<!-- index: ref_metal and the shim print presented frames a second; presented fps is the headline metric of the gl1-metal vsync0 bench cases -->
 
 [FIX51](FIX51.md#round-4-measurements) judged its present path by the
 frames a second that were presented over a steady window of seconds, and by

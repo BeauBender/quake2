@@ -1,4 +1,5 @@
 # Frame rates on a physical GPU (TASK97)
+<!-- index: Frame rates on a physical GPU -->
 
 Every earlier frame time in the [card files](README.md) comes from the build VM, whose
 OpenGL is a software renderer and whose Metal device is paravirtualised.

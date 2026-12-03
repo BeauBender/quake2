@@ -1,4 +1,5 @@
 # Screenshot and capture readback on a physical GPU (TASK98)
+<!-- index: Screenshot and capture readback on a physical GPU -->
 
 Host: the bare-metal Apple Silicon Mac (Apple M6, 12 GPU cores, Metal 4,
 one 5120x2880 Retina display), not the build VM; engine log

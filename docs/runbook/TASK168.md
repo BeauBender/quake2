@@ -1,4 +1,5 @@
 # `r_rt_water_hits 1` becomes the default (TASK168, RT6)
+<!-- index: `r_rt_water_hits 1` becomes the default under decision 0014; the modes that read it, the pins that changed and the stock pins -->
 
 TASK168 follows [TASK162](TASK162.md), whose *Proposal on the default* said the cost supports the flip
 and left the look to the owner. Design anchor: [section 2](../plans/metal-raytracing-design.md#2-the-three-effects-as-compute-passes)

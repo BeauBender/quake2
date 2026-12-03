@@ -1,4 +1,5 @@
 # TASK23: the tvOS simulator build boots to the main menu and loads base1 (slice 1)
+<!-- index: the tvOS simulator build boots to the main menu and loads base1; the guarded iOS APIs and the game-data options on tvOS -->
 
 Slice 1 of TASK23 (issue #30): the tvOS target builds for the Apple TV simulator from the iOS code, and the
 game reaches the main menu and loads `base1` in the simulator on `ref_metal`. Not in this slice, and left to

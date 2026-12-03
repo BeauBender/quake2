@@ -1,4 +1,5 @@
 # Bringing the ray-traced AO pass within its share in `ref_metal` (TASK157)
+<!-- index: the AO pass within its GPU-time share -->
 
 TASK57 built the ray-traced ambient occlusion ([TASK57](TASK57.md); design section 2) and
 measured 3.67 ms of GPU time at 1920 x 1080, over the AO's share of the design's frame budget.

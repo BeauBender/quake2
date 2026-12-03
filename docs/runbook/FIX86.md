@@ -1,4 +1,5 @@
 # The MetalFX report's cvars through a console script, and chunks that combine (FIX86)
+<!-- index: The MetalFX report's settings go through a console script, and its chunks combine -->
 
 The first report on the bare-metal host could not run `rt-ao`,
 `rt-ao-entities`, `rt-water` and `rt-water-entities`: the generator set

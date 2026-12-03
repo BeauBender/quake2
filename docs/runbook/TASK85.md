@@ -1,4 +1,5 @@
 # Images, 2D and the cinematic in `ref_metal` (TASK85, N2)
+<!-- index: Images, 2D and the cinematic in `ref_metal` (N2) -->
 
 N2 is the first card judged against the shim on content
 (`docs/plans/ref-metal-native.md`, section 17). The references are

@@ -1,4 +1,5 @@
 # TASK175: the visionOS simulator build boots to the main menu and loads base1 in a window (slice 1)
+<!-- index: the visionOS simulator build boots to the main menu and loads base1 in a window; the iOS-only code on visionOS and the notes for slice 2 -->
 
 Slice 1 of TASK175 (issue #477): the visionOS target builds for the Apple Vision Pro simulator from the iOS code,
 and the game reaches the main menu and loads `base1` in the simulator, in a window, on `ref_metal` (visionOS has no

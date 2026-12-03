@@ -1,4 +1,5 @@
 # In-flight presents at teardown, and the shim's present wait (FIX69)
+<!-- index: presents drained at teardown, and the shim's present wait bounded -->
 
 FIX51 ([its runbook](FIX51.md)) presents a frame apart from it with
 display sync off, and its review left two gaps for this card: `ref_metal`'s

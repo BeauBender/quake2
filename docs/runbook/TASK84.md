@@ -1,4 +1,5 @@
 # The `ref_metal` skeleton (TASK84, N1)
+<!-- index: The `ref_metal` skeleton (N1) -->
 
 `ref_metal` (design: `docs/plans/ref-metal-native.md`, as built in its
 section 16) is recorded under its own name, with no change to

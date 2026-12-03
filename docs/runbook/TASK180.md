@@ -1,4 +1,5 @@
 # TASK180: ios-sim.sh says whether the simulator's launcher crashed during its own run
+<!-- index: ios-sim.sh prints whether the launcher (SpringBoard, PineBoard, SurfBoard) of its own device crashed during the run, read from the device's launchd; a crash or an unknown fails the run -->
 
 The owner once came back to about ten error dialogs about the simulator's launcher (SpringBoard) after several
 simulator lanes had run, and no lane could say whether its own run caused them. `scripts/ios-sim.sh` (every mode,

@@ -1,4 +1,5 @@
 # The settings optimizer's search and `optimize run` (TASK203)
+<!-- index: the settings optimizer's pure search (`optsearch.c`) and `optimize run|cancel|report|undo`, each candidate on the B side and the result saved as a preset, no tuning cvar written; `r_metalfx_scale` a preset row read through `RM_Effect`; `metal_presented` during a run -->
 
 Card: TASK203 (#695). Plan: [the settings optimizer](../plans/settings-optimizer.md), stage 1. Decision:
 [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md): no frame rate here

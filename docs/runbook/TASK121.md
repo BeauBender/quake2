@@ -1,4 +1,5 @@
 # The Metal layer's colour space: `metal_colorspace` (TASK121)
+<!-- index: the Metal layer's colour space, `metal_colorspace`, measured on a P3 display -->
 
 `rmb_attach` ([`rmb_device.m`](../../src/client/refresh/metal/rmb_device.m))
 set the pixel format and no colour space, and SDL's Metal view sets none.

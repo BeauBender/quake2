@@ -1,4 +1,5 @@
 # TASK166: every bench run carries its own quiet evidence
+<!-- index: every bench run carries its quiet evidence, and the flag waits for the GPU reading after a run to settle -->
 
 On 2026-11-17 the unchanged binary of `rt-shadows-gpu-1920x1080` read 2.79 ms from a cold start
 and 1.67 ms after a 4-minute pre-warm, with every field a run file recorded equal. The bench

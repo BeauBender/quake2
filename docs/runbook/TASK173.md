@@ -1,4 +1,5 @@
 # Ray-tracing variations side by side (TASK173)
+<!-- index: The harness captures ray-tracing variations side by side: presets, contact sheets, difference clips and the lightmaps-off preview -->
 
 The owner, 2026-11-17, after the TASK56 sun frames: the effects are "very subtle"; extend the
 harness "to capture a few variations of RT that show more differentiated output"

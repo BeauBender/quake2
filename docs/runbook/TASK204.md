@@ -1,4 +1,5 @@
 # The settings optimizer's menu screen (TASK204)
+<!-- index: the settings optimizer's menu screen under ray tracing: rank, target, run (told it ends the game), cancel, review, flip A and B, save, accept; `VidRules_Optimize` pure rules, nothing hidden; the walk through the menu's own key handling and 47 pin scenarios unchanged -->
 
 Card: TASK204 (#696). Plan: [the settings optimizer](../plans/settings-optimizer.md), stage 2. Decision:
 [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md): no frame rate here is an

@@ -1,4 +1,5 @@
 The denoiser selection for the ray-traced effects in `ref_metal` (TASK113)
+<!-- index: `r_rt_denoiser` (off, bilateral, MetalFX): an overlay on `r_rt_temporal` and `r_metalfx` that writes no cvar, the fallback line, the `metal_stats` denoiser line, host-tested with four mutants; the four effect scenarios at each value on the M6 with the validation layer; the M1 and timing rows left to a child card -->
 
 `r_rt_denoiser` chooses what cleans the ray-traced effects: nothing, RT7's accumulation with the
 5 x 5 bilateral denoiser, or the MetalFX denoised scaler

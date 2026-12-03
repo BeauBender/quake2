@@ -1,4 +1,5 @@
 # TASK218: one native process supervisor for the harness
+<!-- index: `scripts/lib/supervise.c`, the harness's one native process supervisor: a group of its own, the leader kept unreaped until the group is empty, a kqueue deadline, TERM, grace and KILL to the group, forwarded signals and an event stream; thirteen cases on events and a test clock, five mutants -->
 
 `scripts/lib/supervise.c` spawns a command into a process group of its own, owns its reap, bounds
 it with a kqueue deadline, stops the group with TERM, a grace and KILL, forwards INT, TERM and HUP,

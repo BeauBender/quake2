@@ -1,4 +1,5 @@
 # The shim's presented rate at 5120x2880 with display sync off (FIX68)
+<!-- index: The shim's presented rate at 5120x2880 with display sync off -->
 
 FIX51 left one cell below the old loop: the `ref_gl1` Metal shim
 (`WITH_METAL_SHIM=yes`) at 5120x2880 fullscreen with `r_vsync 0`

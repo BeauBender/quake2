@@ -1,4 +1,5 @@
 # The `world` scenario against the software renderer (TASK49)
+<!-- index: The `world` scenario against the software renderer -->
 
 Three `gl1-metal` records of `world` (commit `6b6a2910`, the S3 shim;
 identical to each other, and to a record of the ASAN and UBSAN build of

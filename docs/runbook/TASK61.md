@@ -1,4 +1,5 @@
 # Render-stage ray queries on M3 or later, the compute path kept for older families (TASK61)
+<!-- index: RT9, render-stage ray queries on apple9: the slice plan; slice 1, the dlight shadows in the lighting resolve behind `r_rt_stage` (compute by default), the stage rule and the back end's answer host-tested with eight mutants, the fragment's term pinned to the compute path's -->
 
 TASK61 is RT9 of `docs/plans/metal-raytracing-design.md` (section 6), on the design's section 4
 (render-stage intersection on apple9 with `supportsRaytracingFromRender`) and section 2 (the options,

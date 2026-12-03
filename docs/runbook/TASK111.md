@@ -1,4 +1,5 @@
 # MetalFX scalers for the 3D view in `ref_metal` (TASK111)
+<!-- index: MetalFX scalers for the 3D view in `ref_metal` -->
 
 TASK111 makes the MetalFX scalers selectable for the world view
 ([decision 0011](../decisions/0011-metalfx-framework.md); the cvars are in

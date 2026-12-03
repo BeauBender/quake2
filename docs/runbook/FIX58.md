@@ -1,4 +1,5 @@
 # FIX58: `tests/check-pre-push-hook.sh` and a temporary directory that holds the login name
+<!-- index: `tests/check-pre-push-hook.sh` and a temporary directory that holds the login name -->
 
 Card: GitHub issue 284. Scope: `tests/check-pre-push-hook.sh` only.
 

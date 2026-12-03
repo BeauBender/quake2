@@ -1,4 +1,5 @@
 # Fast math and the NaN guards of the RT shaders: the evidence for the choice (TASK261)
+<!-- index: the evidence for fast math off or a derived guard in the RT shaders: the compiler lowers every guard compare to `fcmp fast` (G2 to a fast `maxnum`) and folds `x != x`, while `isfinite` stays the same integer test as the bit helper; `METAL_FAST_MATH=yes|relaxed|no` builds each, and every pin passes the comparator (safe up to 20 levels, relaxed up to 3); the 39 files the shaders reach, derived by `metal -MM`; the choice and the GPU timing open -->
 
 The architecture review's AR-17 (window 62) found that FIX212, FIX213, FIX219 and FIX222 fixed one
 cause four times: the Metal shaders build with fast math, so a float compare "written so that a NaN

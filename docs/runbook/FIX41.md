@@ -1,4 +1,5 @@
 # `vid_restart` and the main thread's autorelease pool (FIX41)
+<!-- index: `vid_restart` and the main thread's autorelease pool -->
 
 "Closing TASK21 on the build host" found every window kept across
 `vid_restart`. Two things keep it, one ours and one AppKit's.

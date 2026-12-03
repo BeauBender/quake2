@@ -1,4 +1,5 @@
 # Closing TASK27 on the build host
+<!-- index: Closing TASK27 on the build host -->
 
 The umbrella card's acceptance list, checked end to end after P1 to P3
 (TASK39 to TASK41) and R1 to R5 (TASK42 to TASK46), at engine commit

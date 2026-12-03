@@ -1,4 +1,5 @@
 # TASK257: the gate's checks follow a rubric, and four checks run their mutants only on change
+<!-- index: the gate's checks follow a five-tier rubric (the header of `tests/ci-map.txt`): `check-require-guards`, `check-bench`, `check-bounded-run` and `check-metalfx-report` run their mutants only when a file those mutants change or read changed (`mutants` lines, `CHECK_<NAME>_MUTANTS=0` from the selector alone), `full` lines run everything, `check-gate-parallel`'s glob narrowed; every case and mutant kept, a push to main and the nightly run run them all -->
 
 The audit of 2026-11-29 (the card, #895) found the gate's length set by a few harness
 self-tests, and mostly by their mutation runs, whose record of real catches is thin next to

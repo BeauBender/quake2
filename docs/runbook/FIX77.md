@@ -1,4 +1,5 @@
 # The shim's present holds per context, and one deadline per wait stage at teardown (FIX77)
+<!-- index: the shim's present hold count per context, and teardown's waits under one deadline -->
 
 FIX69 ([its runbook](FIX69.md)) bounded the shim's present wait and drained
 `ref_metal`'s presents at teardown, and its review left two weaknesses on a

@@ -1,4 +1,5 @@
 # HighDPI windows on the bare-metal host (TASK118)
+<!-- index: HighDPI windows on the bare-metal host -->
 
 From TASK118 the window code asks for `SDL_WINDOW_HIGH_PIXEL_DENSITY` on the `cocoa` and
 `uikit` drivers at `vid_highdpiaware 1` (the default), and the pin harness passes `+set vid_highdpiaware 0` unless `PINS_HIDPI=1`.

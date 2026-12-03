@@ -1,4 +1,5 @@
 # RT-primary's temporal accumulation of its light (TASK190, PM8 slice 1)
+<!-- index: slice 1 of PM8, RT-primary's light accumulated over the views (`rm_rtp_temporal`, by `r_rt_temporal` as the user set it, RT7's rejections without the light set and its one reset state), its history made only under the mode, the RT-primary pins at `r_rt_temporal 0` -->
 
 Card: TASK190 (#537). Plan: `docs/plans/presentation-modes.md`, row PM8 of section 7 and its sections 4.3
 (the denoiser), 4.4 (the MetalFX budget), 4.5 (the cost) and 6 (how a mode stays reversible). Stacked on

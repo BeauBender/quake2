@@ -1,4 +1,5 @@
 # The `screenshot` command between frames on the shim (FIX42)
+<!-- index: The `screenshot` command between frames on the shim -->
 
 **Defect.** With `ref_gl1` built `WITH_METAL_SHIM=yes`, `screenshot` at
 the console, at the main menu and in a map wrote an all black image (640x480,

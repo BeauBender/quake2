@@ -1,4 +1,5 @@
 # Closing TASK22: the simulator on the build host, the device by the owner
+<!-- index: Closing TASK22: the simulator on the build host, the device by the owner -->
 
 The umbrella card's acceptance list (TASK22, #29, the iPhone and iPad
 port), checked after its children C1 to C7: TASK146 (the simulator build),

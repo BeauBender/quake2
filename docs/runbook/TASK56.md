@@ -1,4 +1,5 @@
 # Ray-traced sun and sky shadow in `ref_metal` (TASK56, RT4)
+<!-- index: Ray-traced sun and sky shadow with a per-map direction table in `ref_metal` (RT4) -->
 
 RT4 adds the fourth ray-traced effect, `r_rt_sun`
 ([design](../plans/metal-raytracing-design.md), section 2, row RT4 of section 6). It is built in

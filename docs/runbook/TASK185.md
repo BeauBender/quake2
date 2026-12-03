@@ -1,4 +1,5 @@
 # Retro upload and sampling (TASK185, PM3)
+<!-- index: Retro upload and sampling (RGB565 and ARGB4444 texels with the dither, the 256 cap, linear-mip-nearest, the 480-line 3D view and its blit): the order of the post-process and the blit, the tests and mutants, the M6 log line, the stock pin comparison -->
 
 Card: TASK185 (#532). Plan: `docs/plans/presentation-modes.md`, sections 5.2 and 6, row PM3. Builds on
 PM1 (TASK183, the `r_presentation` overlay) and PM2 (TASK184, the Retro post-process).

@@ -1,4 +1,5 @@
 # A hidden door, plat or lift leaves no hole in the water reflection at `r_rt_water_hits 0` (FIX92)
+<!-- index: at r_rt_water_hits 0, a hidden door, plat or lift leaves no hole in the water reflection -->
 
 FIX92 follows [FIX81](FIX81.md) (the pass-over loop for hidden alias models and its bound of
 `MTL_RTW_LAYERS + 1` casts) and [TASK158](TASK158.md) (`r_rt_water_hits 1`), and is stacked on

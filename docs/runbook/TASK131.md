@@ -1,4 +1,5 @@
 # TASK131: the dynamic-light shadow pass finds each pixel's surface without an eye ray
+<!-- index: The dynamic-light shadow pass finds each pixel's surface without an eye ray -->
 
 RT3's pass (TASK55; the shared runbook's
 [Ray-traced shadows from dynamic lights](../plans/metal-port-harness.md#ray-traced-shadows-from-dynamic-lights-in-ref_metal-task55-rt3))

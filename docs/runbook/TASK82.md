@@ -1,4 +1,5 @@
 # The screen flash and `hud2d` (TASK82)
+<!-- index: The screen flash and `hud2d` -->
 
 On frames 5, 8, 11 and 16 of `hud2d` the player picks up an item and gl1
 draws the screen blend (`R_PolyBlend`, a quad 10 units in front of the eye

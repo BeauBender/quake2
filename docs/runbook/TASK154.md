@@ -1,4 +1,5 @@
 # TASK154: the quake2 bench adapter and the first cases
+<!-- index: The quake2 bench adapter and the first cases, each reproduced against its card -->
 
 The bench harness's core (TASK153, [`docs/plans/bench-harness.md`](../plans/bench-harness.md))
 knows no game. This card adds the quake2 adapter, `scripts/bench/adapters/quake2.sh`, and 32

@@ -1,4 +1,5 @@
 # Particles against the software renderer (TASK52)
+<!-- index: Particles against the software renderer -->
 
 Which path `particles` exercises: `R_DrawParticles` with `GL_POINTS`
 (`gl1_pointparameters` defaults to 1 and the engine log says `Point

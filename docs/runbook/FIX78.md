@@ -1,4 +1,5 @@
 # FIX78: a numeric setting with a leading zero
+<!-- index: a numeric setting with a leading zero is refused before any shell arithmetic -->
 
 Plan anchor: [the bench harness plan, "The host lock"](../plans/bench-harness.md).
 

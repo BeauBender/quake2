@@ -1,4 +1,5 @@
 # Particle size cap relative to the resolution in `ref_metal` (TASK122)
+<!-- index: Particle size cap relative to the resolution in `ref_metal` -->
 
 `metal_particle_cap 1` scales the largest particle size (`gl1_particle_max_size`,
 the value the start-up took) by `height / 480` each view, the factor the size

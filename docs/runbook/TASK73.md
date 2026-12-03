@@ -1,4 +1,5 @@
 # What the synthetic test established (2026-11-13)
+<!-- index: Evidence on pull requests: the synthetic test and the first real run -->
 
 A generated test pattern (colour bars, a moving square, frame numbers,
 no game content; `scripts/pins.sh evidence --synthetic`) was published

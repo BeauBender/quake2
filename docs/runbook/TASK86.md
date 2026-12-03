@@ -1,4 +1,5 @@
 # Pics, characters and the HUD in `ref_metal` (TASK86, N3)
+<!-- index: Pics, characters and the HUD in `ref_metal` (N3) -->
 
 N3 is judged on `hud2d`, the first non-uniform scenario compared with the
 shim, with `cinematic` as the regression. The references are `gl1-metal`

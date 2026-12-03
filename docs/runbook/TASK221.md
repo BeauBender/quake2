@@ -1,4 +1,5 @@
 # TASK221: the gate's check runner and the bounded path go through the supervisor
+<!-- index: slice 1, the gate's check runner under the native supervisor (the killgrace case, the no-supervisor and supervise.c mutants); slice 2, bench_bounded through sv_run (the spawned, #726 and #741 cases, the 126 lock record and its mutants, sv_safe's ACL and parent checks); slice 3, the lock run through the supervisor (the lock run term and int cases and their mutants, the parent-gone watch), ios-sim.sh's launch client, and the deletions -->
 
 TASK221 (#758) moves the bench core and the gate's check runner onto the native
 process supervisor (TASK218, `scripts/lib/supervise.c`), and then deletes the

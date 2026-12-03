@@ -1,4 +1,5 @@
 # TASK132: `soft`'s window, opaque and not opaque
+<!-- index: `soft`'s window captured opaque and not opaque -->
 
 Status: measured. No layer difference is shown at `sw_partialrefresh 0`; at
 `sw_partialrefresh 1` the same-state spread is too wide to say either way. Every capture was redone after the first set (which may have

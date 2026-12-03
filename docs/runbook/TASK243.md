@@ -1,4 +1,5 @@
 # The ray-traced effects' GPU time at 5120x2880, and the Retro pass (TASK243)
+<!-- index: the ray-traced effects' GPU time per frame at 5120x2880 and the Retro pass before and after, from the `rtcost-5k-*` bench cases (skeleton: the cases, the adapter's frame metric and the dry runs; the window's numbers are not in yet) -->
 
 TASK243 carries the timing rows of TASK109, TASK126, TASK190, TASK191 and TASK113 and the TASK61 and INFORM16 decision
 (render stage or compute dispatch), measured in one window on the M6 with the screen unlocked, and the Retro pass

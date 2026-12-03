@@ -1,4 +1,5 @@
 # Ray-traced shadows from dynamic lights in `ref_metal` (TASK55, RT3)
+<!-- index: Ray-traced shadows from dynamic lights in `ref_metal` (RT3) -->
 
 RT3 adds the first ray-traced effect, `r_rt_shadows` (`docs/plans/metal-raytracing-design.md`,
 section 2). Host: the bare-metal Mac, `Apple M6` (apple9, `supportsRaytracing: yes`), macOS

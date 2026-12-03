@@ -1,4 +1,5 @@
 # TASK237: the menu and ref_metal share one presentation-overlay rule
+<!-- index: the menu and ref_metal read one presentation-overlay table (common/rm_pres_table.h), held by a parity test with six one-sided mutants -->
 
 Architecture review finding AR-02 ([window 140](../reviews/2026-11-26-window-140.md)): the renderer
 decided which ray-tracing controls each presentation mode overrides from tables in

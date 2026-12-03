@@ -1,4 +1,5 @@
 # TASK199: HDR probe and tone-map follow-ups
+<!-- index: HDR probe and tone-map follow-ups: the source-order check of the single tone map and its mutants, the probe cancelled by a renderer restart, timerefresh named, and the unchanged frame pins -->
 
 Three follow-ups of the HD3 review (TASK196, "HD3, rework round 2" in `TASK196.md`).
 

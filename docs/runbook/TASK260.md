@@ -1,4 +1,5 @@
 # TASK260: the menu and ref_metal read r_rt_denoiser as one, and the menu shows what the denoiser overrides
+<!-- index: `r_rt_denoiser` read by one header-only reader in the menu and in `ref_metal` (`+inf` was MetalFX in the menu and off in the renderer), a host test that sweeps every value reader the menu mirrors against the renderer's, and the menu greying the MetalFX scaler and the accumulation rows the denoiser overrides; red then green, pins unchanged -->
 
 Finding AR-16 of the architecture review of the 62 merges after e7ee957e. The video menu
 (`VidRules_DenoiserIndex`, `src/client/menu/vidrules.c`) and ref_metal (`rm_dn_of`,

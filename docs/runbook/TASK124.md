@@ -1,4 +1,5 @@
 # Upscaler backends for `upscale_textures`, slice 1: the backend argument and MetalFX spatial (TASK124)
+<!-- index: upscale_textures takes a backend: scale2x, or MetalFX's spatial scaler on macOS (decision 0012) -->
 
 Card: TASK124 (#280). Plan anchor: [`docs/plans/high-resolution.md`](../plans/high-resolution.md),
 section 4, P6 (the second of its two cards), and section 6. The first card is TASK123 (#312):

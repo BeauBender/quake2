@@ -1,4 +1,5 @@
 # Hardware gating of ray tracing, the forced-off half on the VM (TASK60)
+<!-- index: ref_metal decides its ray-tracing path at start-up; on the VM every effect cvar reads 0 and every pin is unchanged -->
 
 Card: TASK60 (#103), RT8 of [`docs/plans/metal-raytracing-design.md`](../plans/metal-raytracing-design.md)
 (section 4 and row RT8 of section 6). Plan anchor: [`docs/plans/metal-renderer.md`](../plans/metal-renderer.md),

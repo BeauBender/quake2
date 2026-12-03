@@ -1,4 +1,5 @@
 # `ref_metal` on the build host (TASK93, N10)
+<!-- index: `ref_metal` on the build host (N10) -->
 
 N10 closes group N: the lifecycle (restarts, sizes, vsync, gamma), the selection on macOS and
 the sweep again (`docs/plans/ref-metal-native.md`, section 25). FIX45 (#230) is folded in: the

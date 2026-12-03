@@ -1,4 +1,5 @@
 # Every heavy entry point takes the bench lock itself (TASK155)
+<!-- index: Every heavy entry point takes the bench lock itself -->
 
 A lock that callers must remember is a lock someone forgets: on
 2026-11-15 three merge-queue gates ran beside two timing lanes. Now the

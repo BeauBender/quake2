@@ -1,4 +1,5 @@
 # Upscaler backends for `upscale_textures`, slice 2: VideoToolbox super-resolution and the local report (TASK167)
+<!-- index: upscale_textures gains VideoToolbox's super-resolution backend (decision 0013), and a local report compares the backends -->
 
 Card: TASK167 (#437). Plan anchor: [`docs/plans/high-resolution.md`](../plans/high-resolution.md),
 section 4, P6, and section 6. Slice 1 is [TASK124](TASK124.md) (the backend argument, scale2x and

@@ -1,4 +1,5 @@
 # Brush entities, alias models and the view weapon in `ref_metal` (TASK90, N7)
+<!-- index: Brush entities, alias models and the view weapon in `ref_metal` (N7) -->
 
 N7 is judged on `models` at the tight values (`--threshold 0.005
 --bad-threshold 0.001`, stricter than the card's defaults) against two

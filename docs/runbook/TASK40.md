@@ -1,4 +1,5 @@
 # Observed on sky, water and cinematics (TASK40)
+<!-- index: Observed on sky, water and cinematics -->
 
 Host: the build VM, macOS arm64, `soft` at 640x480.
 

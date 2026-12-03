@@ -1,4 +1,5 @@
 # FIX66: CodeQL analysis skipped for documentation-only pull requests
+<!-- index: CodeQL analysis skipped for documentation-only pull requests -->
 
 Card FIX66 (issue 324). Workflow: `.github/workflows/codeql.yml`; decision
 script: `.github/scripts/codeql-changes.sh`; test:

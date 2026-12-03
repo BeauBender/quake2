@@ -8,16 +8,21 @@ The method lives in the shared runbook, [`docs/plans/metal-port-harness.md`](../
 what the pin harness is, how a run works and how a renderer is judged.
 
 The index is [`INDEX.md`](INDEX.md) in this directory, one line per card:
-a link to the card's file, a colon and the card's short title. The order is
-free (by card id is tidy, `FIX` before `TASK`, numbers ascending, but no
-check requires it).
+a link to the card's file, a colon and the card's short title. It is
+generated, not written: `scripts/runbook-index.sh` builds it from line 2 of
+each card file, an HTML comment `<!-- index: SHORT TITLE -->`, sorted by card
+id (letters, then number, so `FIX9` before `FIX10` and `FIX` before `TASK`).
+`tests/check-runbook-index.sh` fails when the committed index differs from a
+regeneration and prints that command.
 
-The rule: a card writes its results to its own file here and adds only its
-one index line to `INDEX.md`. It does not add a section to
+The rule: a card writes its results to its own file here, gives it the index
+comment on line 2 and runs `scripts/runbook-index.sh`; it never edits
+`INDEX.md` by hand. It does not add a section to
 `docs/plans/metal-port-harness.md`. Two cards then touch different files,
-and where they both add a line to `INDEX.md`, the merge is by union
+and where they both regenerate `INDEX.md`, the merge is by union
 (`.gitattributes` marks it `merge=union`, and nothing else), keeping both
-lines, so it needs no hand resolution.
+lines, so it needs no hand resolution; after any merge, run
+`scripts/runbook-index.sh` again to restore the sort order.
 
 The review stamp carries across a merge of the default branch for such a
 file because it compares a union-merged doc-only file as a multiset of

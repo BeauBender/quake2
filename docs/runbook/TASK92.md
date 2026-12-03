@@ -1,4 +1,5 @@
 # Particles, the parity sweep and frame time in `ref_metal` (TASK92, N9)
+<!-- index: Particles, the parity sweep and frame time in `ref_metal` (N9) -->
 
 References: `gl1-metal` records at the card's base, `e5fb3969`, in a private store, unseeded
 without a trace and seeded (`PINS_SEED=1`) with one. The scratch copies `particles-pp0` and

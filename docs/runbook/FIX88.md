@@ -1,4 +1,5 @@
 # FIX88: `ios-sim.sh run` judges each start by its own log and whole quit lines, and the test-only `Sys_ForgetHomeDir` no longer ships
+<!-- index: `ios-sim.sh run` removes each start's qconsole.log before it starts, matches the missing-data text as the alert's whole line and requires Sys_Quit's last line in the app's output after it; the usage header agrees with doc/020; `Sys_ForgetHomeDir` is built only into the unit-test objects (`YQ2_UNIT_TESTS`) -->
 
 FIX80's second review left four notes on how `scripts/ios-sim.sh run` decides
 that a start ended through the engine's own quit path. Each weakened the test

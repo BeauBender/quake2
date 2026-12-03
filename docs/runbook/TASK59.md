@@ -1,4 +1,5 @@
 Temporal accumulation in `ref_metal` (TASK59, RT7), slices 1, 1b and 2
+<!-- index: slices 1 and 1b of RT7, temporal accumulation: `r_rt_temporal` (off by default), the rejection rule (off screen, depth, material id, dynamic light set), the blend and one reset state, host-tested with rule, kernel and back-end mutants; the shadows, the sun and the AO accumulated -->
 
 RT7 accumulates the ray-traced effects over frames
 ([design](../plans/metal-raytracing-design.md), section 2, "Temporal accumulation", the

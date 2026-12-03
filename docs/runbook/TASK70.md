@@ -1,4 +1,5 @@
 # Observed on the scripted water demo (TASK70)
+<!-- index: Observed on the scripted water demo -->
 
 Host: the build VM, macOS arm64, shared with other work and busy
 throughout (load averages from `uptime` given per item), `soft` at

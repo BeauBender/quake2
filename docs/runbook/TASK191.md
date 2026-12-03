@@ -1,4 +1,5 @@
 RT-primary's light on alias models and the view weapon (TASK191, PM9), slice 1
+<!-- index: slice 1 of PM9, the rules of RT-primary's light on alias models with nothing wired: the model colour (gl1's minlight, glow, overbright and tables with a traced light for the shadedot), the split under the mode, which models are traced, the tag in the light attachment, the view weapon's unprojection and the pull-back point, host-tested with seven mutants -->
 
 PM9 of the [presentation plan](../plans/presentation-modes.md) (section 4.1, "Models", and
 row PM9 of section 7) lights alias models and the view weapon by traced light under the

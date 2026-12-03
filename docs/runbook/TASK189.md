@@ -1,4 +1,5 @@
 # RT-primary sky light and the sun, and the AO off under the mode (TASK189, PM7 slice 1)
+<!-- index: slice 1 of PM7, RT-primary's sky light (one cosine-weighted ray a pixel, `r_rt_direct_sky`, its noise seeded by `r_rt_direct_seed`) and the sun (TASK56's direction and colour, one ray a pixel, RT2's rule without its floor), at most 67 rays a pixel, `r_rt_direct_show` 5 and 6, the AO and RT2's sun off under the mode -->
 
 Card: TASK189 (#536). Plan: `docs/plans/presentation-modes.md`, section 4.1 ("Sky light", "AO is off
 under RT-primary"), section 6 and row PM7 of section 7. Stacked on TASK188 slice 3c (RT-primary's direct

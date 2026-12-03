@@ -1,4 +1,5 @@
 # The opaque layer of `ref_metal` and the shim (FIX53)
+<!-- index: The opaque layer of `ref_metal` and the shim -->
 
 FIX52 (#239) found that an opaque `CAMetalLayer` of about 1720x700 points
 or more is shown once per display refresh whatever `displaySyncEnabled`

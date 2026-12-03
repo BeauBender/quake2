@@ -1,4 +1,5 @@
 # The shadow cells' lit and unlit frames (TASK265)
+<!-- index: the quake2 bench adapter reports `gpu_frame_ms` for the frames that ran the shadow pass and the frames that did not apart (`_lit`, `_unlit`, each with p90, p95 and n), matched as FIX235 describes; the check has a hand-computed fixture and three mutants -->
 
 FIX235 (`docs/runbook/FIX235.md`) found that the shadow cells' p95 frame is twice their median because the ray-traced
 shadow pass runs only on frames with a dynamic light, about half of `demo1.dm2`'s frames. One number over all frames

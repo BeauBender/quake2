@@ -1,4 +1,5 @@
 # Water reflections mark their pixels in the G-buffer raster (TASK162, RT6)
+<!-- index: water reflections mark their pixels in the G-buffer raster -->
 
 TASK162 follows [TASK158](TASK158.md) (`r_rt_water_hits 1`, the world-space path, whose *Rework*
 measured the separate water raster's wait) and [FIX81](FIX81.md) (the pass-over loop at both

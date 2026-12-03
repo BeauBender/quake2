@@ -1,4 +1,5 @@
 # TASK172: the iPhone Duo, a live fold and unfold
+<!-- index: the iPhone Duo: a live fold and unfold, any aspect, asymmetric safe areas -->
 
 The iPhone Duo is a foldable: an outer display and a larger inner one, and an app moves between them,
 resized live, as the device folds and unfolds. This card makes the iOS window follow any change of its

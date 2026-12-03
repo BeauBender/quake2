@@ -1,4 +1,5 @@
 # TASK211: the invariants job split into fast, harness and ios
+<!-- index: the invariants job as a matrix of fast, harness and ios: `tests/ci-map.txt`, the fail-closed selector `scripts/ci-select.sh`, the nightly run of every check, and a newer push to `main` cancelling the older `main` run -->
 
 In run 45683223193 (2026-11-25) the one invariants job of `.github/workflows/macos.yml` took
 65 minutes: 54 checks, 2 at a time, 7,307 s of check time. Six checks took 5,925 s of it:

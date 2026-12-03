@@ -1,4 +1,5 @@
 # `gl1` references and the `soft` against `gl1` thresholds (TASK41, card P3)
+<!-- index: `gl1` references and the `soft` against `gl1` thresholds (card P3) -->
 
 Host: the build VM, macOS arm64, `ref_gl1` through Apple's software
 OpenGL (engine log: `GL_VENDOR: Apple Inc.`, `GL_RENDERER: Apple Software

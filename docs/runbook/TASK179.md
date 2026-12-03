@@ -1,4 +1,5 @@
 # TASK179: one effect table for ref_metal's ray-traced effects (AR-17)
+<!-- index: one effect table for ref_metal's ray-traced effects: the walks that replaced the hand-written calls, the order and pipeline rule a host test drives, the gate's switches from the table, the call lint and its mutants, and the unchanged frame pins -->
 
 `src/client/refresh/metal/rm_rtfx.c` holds one row per ray-traced effect (shadows, AO, sun, water): its name,
 its switch and its entry points, `NULL` where the effect has none. `header/rm_rtfx.h` declares the ids, the

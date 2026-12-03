@@ -1,4 +1,5 @@
 # Re-measurement (TASK108)
+<!-- index: Re-measurement -->
 
 TASK108 (#259) repeats the open cases above on the engine source of
 `462f8d3e` (the runs were built from a worktree one documentation commit

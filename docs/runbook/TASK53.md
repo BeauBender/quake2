@@ -1,4 +1,5 @@
 # Acceleration structures in `ref_metal` (TASK53, RT1)
+<!-- index: Acceleration structures in `ref_metal` (RT1) -->
 
 RT1 builds the acceleration structures of `docs/plans/metal-raytracing-design.md`,
 section 1, which nothing reads yet; the counts and times are in that section. Host: the

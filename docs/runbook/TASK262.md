@@ -1,4 +1,5 @@
 # The render stage calls the compute kernels' code instead of copying it (TASK262)
+<!-- index: the render stage's fragments call the compute kernels' code (the shadows' term, packed words and source pixel, the AO's rays and 8-bit AO) from two `always_inline` headers in `common/` instead of copying it; the six `_alike` text pins are gone and a check refuses a new "as rm_<function>" or "copied here" marker in a shader; every pin of both `r_rt_stage` values byte-identical -->
 
 Card: TASK262 (#906), from the architecture review's AR-18. TASK61's render stage (`r_rt_stage 1`)
 copied compute-kernel code into its fragment shaders, and `tests/check-ref-metal.sh` held the copies

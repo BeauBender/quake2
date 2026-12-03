@@ -1,4 +1,5 @@
 # Bicubic lightmaps in `ref_metal` (TASK120)
+<!-- index: Bicubic lightmaps in `ref_metal` -->
 
 `metal_lightmap_filter 1` filters each lightmap sample of the lightmapped
 world with a cubic B-spline built from four bilinear taps, every tap clamped

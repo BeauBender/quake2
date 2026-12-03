@@ -1,4 +1,5 @@
 # `r_rt_water_hits 1` with `r_metalfx 2` at 5120 x 2880: why its records differ (FIX96)
+<!-- index: at r_rt_water_hits 1 with r_metalfx 2 at 5120x2880, why main's own pin records differ run to run -->
 
 FIX96 follows [TASK162](TASK162.md) (*Setting 1*, `rtw-h1fx`), which found this case the only one
 whose records differ run to run, and builds on [TASK158](TASK158.md) (the world-space path) and

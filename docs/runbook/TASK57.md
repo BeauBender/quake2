@@ -1,4 +1,5 @@
 # Ray-traced ambient occlusion in `ref_metal` (TASK57, RT5)
+<!-- index: Ray-traced ambient occlusion in `ref_metal` (RT5) -->
 
 RT5 adds the second ray-traced effect, `r_rt_ao`
 ([design](../plans/metal-raytracing-design.md), section 2, row RT5 of section 6). This file

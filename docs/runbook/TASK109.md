@@ -1,4 +1,5 @@
 # Option A on TASK111's scaler, the `effect` reset and the `r_rt_stats` reset line (TASK109)
+<!-- index: RT11 on TASK111's scaler: no `r_rt_scale` (option A is `r_metalfx 2`), the scaler's `effect` reset reason and the `r_rt_stats 1` reset line naming both histories' reasons -->
 
 TASK109 is RT11 of `docs/plans/metal-raytracing-design.md` (section 6), option A of
 section 2. TASK111 already built the scaler, its jitter, its motion vectors and most

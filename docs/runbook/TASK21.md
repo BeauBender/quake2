@@ -1,4 +1,5 @@
 # Closing TASK21 on the build host
+<!-- index: Closing TASK21 on the build host -->
 
 The umbrella card's acceptance list, checked end to end after S1 to S6
 on the build VM, with the shim of commit `0c4d6aa6` (this card's; it

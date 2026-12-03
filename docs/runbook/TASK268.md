@@ -1,4 +1,5 @@
 # A bounded md5mesh and md5anim parser (TASK268)
+<!-- index: a bounded `md5mesh` and `md5anim` parser in `src/client/refresh/files/md5.c` (caps at least twice the player's re-release copy's maxima, every count and index checked before use), bind pose, frame joints and skinning; 13 unit tests on generated files, red then green; the local probe parses all 199 meshes and 199 animations with 0 refusals -->
 
 Card: TASK268 (#942), part 1 of 3 of the MD5 models (P3 of
 [`docs/plans/high-resolution.md`](../plans/high-resolution.md)): the parser

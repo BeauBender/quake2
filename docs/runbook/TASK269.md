@@ -1,4 +1,5 @@
 # The re-release's MD5 models, imported from the player's own pak (TASK269)
+<!-- index: `import_md5 <pak>` copies the MD5 meshes, animations and their images under `models/<...>/md5/` from the player's re-release pak into the write directory, read-only and never mounted, header and directory bounded before any write, names allowlisted, each file renamed into place; 605 files and 43,771,293 bytes from the player's copy, unchanged on a second run -->
 
 Part 2 of 3 of P3 in [the high-resolution plan](../plans/high-resolution.md):
 the console command `import_md5 <pak>` copies the MD5 meshes, animations and

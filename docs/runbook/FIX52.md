@@ -1,4 +1,5 @@
 # The 60 fps cap at 1920x1080 windowed (FIX52)
+<!-- index: The 60 fps cap at 1920x1080 windowed -->
 
 TASK97 (#224) measured `soft`, the Metal-backed `gl1` and `ref_metal`
 at 60.0 to 60.1 fps in a 1920x1080 window with `r_vsync 0`, while

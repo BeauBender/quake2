@@ -1,4 +1,5 @@
 # `make-demo water` gives an accepted demo whatever the host pace (FIX47)
+<!-- index: `make-demo water` reads the demo and checks the frame of the move under water against a window, with holds that keep it at 0.38 to 0.40 of the frames -->
 
 ## The finding
 

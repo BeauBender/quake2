@@ -1,4 +1,5 @@
 # The `models` scenario against the software renderer (TASK51)
+<!-- index: The `models` scenario against the software renderer -->
 
 The shim needed no new code for models, the view weapon, flash blobs or
 stencil shadows (design section 12). Measured from one private store on

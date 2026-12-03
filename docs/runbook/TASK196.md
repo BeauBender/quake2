@@ -1,4 +1,5 @@
 # HDR output in `ref_metal` (TASK196)
+<!-- index: HDR output in ref_metal: HD2, r_hdr's float16 path, the r_hdr 0 pin comparison, the hdr record, the live switch and the mutants -->
 
 Card: TASK196 (#553). Plan: [docs/plans/hdr-output.md](../plans/hdr-output.md). This file holds one
 section per slice; HD1 (the headroom readings, display on) is not done yet, so the headroom reads

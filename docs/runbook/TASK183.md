@@ -1,4 +1,5 @@
 # Presentation: Stock, Enhanced, Ray traced, Retro (TASK183, PM1)
+<!-- index: the presentation setting (Stock, Enhanced, Ray traced, Retro): report lines and cvar read-backs at each mode, the mutant table, and the base-against-branch pin comparison -->
 
 Card: TASK183 (#530). `r_presentation` picks one look for the Metal renderer. Stock (0) is the default and
 changes nothing. Enhanced (1) makes the four ray-traced effect scenes read `r_rt_shadows`, `r_rt_sun`,

@@ -1,4 +1,5 @@
 # TASK227: the local gate selects the harness checks the way CI does
+<!-- index: the local gate leaves out the harness checks that no changed path can affect, chosen by `scripts/ci-select.sh` as CI chooses them, failing closed (`GATE_ALL=1` runs every check); the before and after gate times and the mutant share of `check-bench` and `check-metalfx-report` -->
 
 After [TASK211](TASK211.md), a pull request's CI runs only the harness checks that its changed
 paths can affect. `scripts/test.sh` still ran every check on every gate. Its longest checks are

@@ -1,4 +1,5 @@
 # Input kept out of a pin run, and the rendered-frame count checked (FIX48)
+<!-- index: the pin harness keeps keyboard and mouse input out of a record, and checks the rendered-frame count -->
 
 TASK83 found that a key pressed while `scripts/pins.sh record` plays a demo
 opens the menu and pauses the local server; the engine exits 0, logs nothing

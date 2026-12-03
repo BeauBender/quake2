@@ -1,4 +1,5 @@
 # Video options > Ray tracing: a live screen, saved across restarts (TASK194)
+<!-- index: Video options > Ray tracing on the ray-tracing Mac: each effect on and off live, each slider moved, the values read back after a restart -->
 
 Card: TASK194 (#541). The video menu gets a "ray tracing..." entry that opens a screen of switches
 and sliders for ref_metal's ray-traced effects. Every change is written to its cvar at once, so it

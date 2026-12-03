@@ -1,4 +1,5 @@
 # `gl1` references from an accelerated OpenGL (TASK83)
+<!-- index: `gl1` references from an accelerated OpenGL -->
 
 Host: the bare-metal host, an Apple M6 Mac on macOS 27.2.1, 640x480, the
 default `PINS_EVERY` 30 except `cinematic` (`PINS_DEMO=idlog.cin

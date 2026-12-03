@@ -1,4 +1,5 @@
 # The G-buffer and the lighting resolve in `ref_metal` (TASK54, RT2)
+<!-- index: The G-buffer and the lighting resolve in `ref_metal` (RT2) -->
 
 RT2 adds the G-buffer of `docs/plans/metal-raytracing-design.md`, section 3 (its
 subsection "The G-buffer as RT2 built it" has the paths, the contract and the off-state

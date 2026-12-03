@@ -1,4 +1,5 @@
 # The fixed per-frame cost of the Metal renderers (FIX51)
+<!-- index: The Metal renderers' frame loop: render ahead of the display, present when a drawable is free -->
 
 This card's section of the shared runbook, moved out of
 [`docs/plans/metal-port-harness.md`](../plans/metal-port-harness.md) in

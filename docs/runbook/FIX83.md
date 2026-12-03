@@ -1,4 +1,5 @@
 # The lock shell's fork said "child setpgid" on the caller's standard error (FIX83)
+<!-- index: The bench lock's fork keeps bash's own setpgid message off the caller's standard error -->
 
 During TASK155's rework the full gate failed once, under load, with only
 `tests/check-bench.sh` red, in `t_lock_stop`: "stop: the lock shell printed

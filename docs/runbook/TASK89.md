@@ -1,4 +1,5 @@
 # Sky, water, translucent and flowing surfaces in `ref_metal` (TASK89, N6)
+<!-- index: Sky, water, translucent and flowing surfaces in `ref_metal` (N6) -->
 
 N6 is judged on `world` and `skywater` from `demo1.dm2` at the tight values
 with no frame excluded (`docs/plans/ref-metal-native.md`, section 21),

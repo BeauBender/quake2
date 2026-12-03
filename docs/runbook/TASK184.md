@@ -1,4 +1,5 @@
 # Retro post-process (TASK184, PM2)
+<!-- index: the Retro post-process (RGB565 with the 4 x 4 dither, the box filter, the gamma curve): the tests and mutants, the retro records and the GPU time at 1080p and 5K (WIP: the pin comparison and the gate are left) -->
 
 Card: TASK184 (#531). The pass, its settings, the host tests, the scenarios, the timing, the
 base-against-branch pin comparison and the gate are done. Plan call P8 is not in this slice (see

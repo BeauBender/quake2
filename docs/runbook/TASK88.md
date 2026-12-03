@@ -1,4 +1,5 @@
 # Lightmaps in `ref_metal` (TASK88, N5)
+<!-- index: Lightmaps in `ref_metal` (N5) -->
 
 N5 is judged on `world` itself (lightmaps on), with a scratch copy of it
 at `gl1_overbrightbits 2` and `world-fullbright`, `hud2d` and `cinematic`

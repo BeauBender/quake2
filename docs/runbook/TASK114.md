@@ -1,4 +1,5 @@
 # The MetalFX report (TASK114)
+<!-- index: A local HTML report comparing the MetalFX options on each Mac -->
 
 `scripts/metalfx-report.sh` makes a local HTML report that compares every MetalFX option the
 renderer on this Mac supports. The owner chooses the scaler, the denoiser and whether frame
