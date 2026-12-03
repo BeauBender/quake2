@@ -410,6 +410,16 @@ SV_ReadServerFile(void)
 	Sys_SetWorkDir(workdir);
 }
 
+/*
+ * A save name is one directory under save/: it is refused unless the
+ * savegame commands may use it as such.
+ */
+qboolean
+SV_SaveNameValid(const char *name)
+{
+	return !(strstr(name, "..") || strstr(name, "/") || strstr(name, "\\"));
+}
+
 void
 SV_Loadgame_f(void)
 {
@@ -428,7 +438,7 @@ SV_Loadgame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!SV_SaveNameValid(dir))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;
@@ -506,7 +516,7 @@ SV_Savegame_f(void)
 
 	dir = Cmd_Argv(1);
 
-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+	if (!SV_SaveNameValid(dir))
 	{
 		Com_Printf("Bad savedir.\n");
 		return;

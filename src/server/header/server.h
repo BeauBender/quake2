@@ -275,6 +275,7 @@ void SV_WipeSavegame(char *savename);
 void SV_CopySaveGame(char *src, char *dst);
 void SV_WriteLevelFile(void);
 void SV_WriteServerFile(qboolean autosave);
+qboolean SV_SaveNameValid(const char *name);
 void SV_Loadgame_f(void);
 void SV_Savegame_f(void);
 
