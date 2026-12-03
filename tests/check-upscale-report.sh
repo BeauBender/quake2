@@ -111,7 +111,7 @@ for o in "${tmp:?}/repo/sub/out" "$root/upscale-report-out" "${tmp:?}/a/../b"; d
 		--runs 1 > "${tmp:?}/ref.log" 2>&1; then
 		bad "an output was not refused: $o"
 	fi
-	grep -q -e 'inside a git work tree' -e "with '..'" "${tmp:?}/ref.log" || bad "no refusal line for $o"
+	grep -q -e 'inside a git work tree' -e "contain '..'" "${tmp:?}/ref.log" || bad "no refusal line for $o"
 done
 [ ! -e "${tmp:?}/repo/sub" ] || bad "something was made inside the work tree"
 [ ! -e "$root/upscale-report-out" ] || bad "something was made inside this checkout"

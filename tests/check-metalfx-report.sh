@@ -299,7 +299,7 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
-    cp "$(dirname "$2")/../lib/bounded.py" "$1/scripts/lib/" || return 1
+    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -1130,13 +1130,14 @@ fi
 
 # mutants: one change of the line each assertion covers; the covered assertion must fail
 nm=0
-mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the background, result in $tmp/res-<name>
-    # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed)
+mutant() { # name covered-id file(py|c|lib|out) old new [old new]...: runs in the background, result in $tmp/res-<name>
+    # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed;
+    # out: the tree's copy of scripts/lib/outpath.py, its output-path check and sh_group, TASK289)
     local name=$1 id=$2 kind=$3; shift 3
     case " ${MFX_MUTANTS:-} " in "  "|*" $name "*) ;; *) return;; esac  # MFX_MUTANTS="a b": only these (while iterating)
     if [ -n "$msk" ]; then  # the mutants left out: the change is made, and nothing runs
         local from="$SRC/mfx.py"
-        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
+        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = out ]; then from="$root/scripts/lib/outpath.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
         python3 -I "$HELP" mutate "$from" "$tmp/skip.out" "$@" > "$tmp/skip.log" || bad "mutant $name: $(cat "$tmp/skip.log")"
         ns=$((ns+1))
         return
@@ -1152,6 +1153,8 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
             python3 -I "$HELP" mutate "$SRC/mfx.py" "$sub/mfx.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         elif [ "$kind" = lib ]; then
             python3 -I "$HELP" mutate "$root/scripts/lib/bounded.py" "$mdir/scripts/lib/bounded.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
+        elif [ "$kind" = out ]; then
+            python3 -I "$HELP" mutate "$root/scripts/lib/outpath.py" "$mdir/scripts/lib/outpath.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         else
             python3 -I "$HELP" mutate "$SRC/ssim.c" "$mdir/ssim.c" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
             ssrc="$mdir/ssim.c"
@@ -1178,14 +1181,14 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
     ) &
 }
 
-mutant git-dotgit-off git-dotgit py 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:'
-mutant git-tree-off git-tree py 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:' 'if _git_says_inside(deepest):' 'if False:'
-mutant git-answer-ignored git-true py 'return out == "true"' 'return False'
-mutant git-fail-open git-fail py 'raise Refuse("git failed (%s): the output path cannot be checked" % p.stderr.strip()[:200])' 'return False'
-mutant link-allowed-mid link-mid py 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i == len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
-mutant link-allowed-last link-last py 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i < len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
-mutant unwritable-allowed unwritable py 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
-mutant relative-allowed relative py 'if not path or "\0" in path or not os.path.isabs(path):' 'if not path:' 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
+mutant git-dotgit-off git-dotgit out 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:'
+mutant git-tree-off git-tree out 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:' 'if _git_says_inside(deepest):' 'if False:'
+mutant git-answer-ignored git-true out 'return out == "true"' 'return False'
+mutant git-fail-open git-fail out 'raise Refuse("git failed (%s): the output path cannot be checked" % p.stderr.strip()[:200])' 'return False'
+mutant link-allowed-mid link-mid out 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i == len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
+mutant link-allowed-last link-last out 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i < len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
+mutant unwritable-allowed unwritable out 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
+mutant relative-allowed relative out 'if not path or "\0" in path or not os.path.isabs(path):' 'if not path:' 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
 mutant write-follows-link write-link py 'os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW' 'os.O_WRONLY | os.O_CREAT'
 mutant every-default-60 plan-every py 'DEFAULT_EVERY = 30' 'DEFAULT_EVERY = 60'
 mutant every-default-literal plan-every py 'default=DEFAULT_EVERY)' 'default=60)'
@@ -1346,7 +1349,7 @@ mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BL
         if not signal_group'
 mutant stop-wait-leading-zero e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
 mutant stop-wait-cap9 e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
-mutant stop-wait-outlives-lock e2e-lock py 'if LOCK_HELD:' 'if False:'
+mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'
 mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"'
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
