@@ -121,9 +121,9 @@ done
 
 # The index is generated: a fresh regeneration from the runbooks' own header
 # lines must equal the committed index. A mismatch names the command that
-# fixes it. The second case proves the comparison can fail: a scratch copy of
-# the runbook directory gains a runbook added without regenerating the index,
-# and the regeneration must then differ from the copy's stale index.
+# fixes it. The self-case "stale" proves this comparison can fail: it runs this
+# check itself in a scratch copy of the tree where line 2 of one runbook was
+# changed without regenerating, and requires the failure message.
 gen=scripts/runbook-index.sh
 if [ ! -f "$gen" ]; then
 	echo "$me: $gen is missing"
@@ -137,16 +137,6 @@ else
 		echo "$me: $index differs from a regeneration; run: scripts/runbook-index.sh"
 		diff "$index" "${tmp:?}/regen" | head -20 || true
 		fail=1
-	else
-		mkdir -p "${tmp:?}/stale"
-		cp "$dir"/*.md "${tmp:?}/stale/"
-		printf '%s\n' '# TASK9999: a runbook added late' '<!-- index: an added runbook -->' > "${tmp:?}/stale/TASK9999.md"
-		if ! sh "$gen" -d "${tmp:?}/stale" -o "${tmp:?}/stale.regen" > /dev/null 2>&1 ||
-			cmp -s "${tmp:?}/stale.regen" "${tmp:?}/stale/INDEX.md" ||
-			! grep -Fqx -- '- [TASK9999](../runbook/TASK9999.md): an added runbook' "${tmp:?}/stale.regen"; then
-			echo "$me: a runbook added without regenerating the index is not caught by the comparison"
-			fail=1
-		fi
 	fi
 fi
 
@@ -273,6 +263,29 @@ if [ "${1:-}" != --no-selftest ]; then
 		echo "$me: self-case: with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming a decoy repository the check exited $rc, or changed the decoy:"
 		cat "${tmp:?}/hostile.out"
 		diff "${tmp:?}/decoy.before" "${tmp:?}/decoy.after" | head -20 || true
+		fail=1
+	fi
+	# The comparison against a regeneration, run for real: a scratch copy of
+	# the tree (a git repository of its own, so the file listing works) with
+	# line 2 of one runbook changed and the index not regenerated must fail
+	# with the regeneration message.
+	cp_=${tmp:?}/stale
+	mkdir -p "${cp_:?}/tests" "${cp_:?}/scripts"
+	cp -R docs "${cp_:?}/docs"
+	cp .gitattributes "${cp_:?}/.gitattributes"
+	cp "$self" "${cp_:?}/tests/"
+	cp "$gen" "${cp_:?}/scripts/"
+	victim=$(ls "${cp_:?}/$dir"/*.md | grep -v -E '/(README|INDEX)\.md$' | head -1)
+	sed '2s/.*/<!-- index: a changed header, not regenerated -->/' "$victim" > "${tmp:?}/victim"
+	cat "${tmp:?}/victim" > "$victim"
+	sg init -q --template= "${cp_:?}"
+	sg -C "${cp_:?}" add -A
+	rc=0
+	(CDPATH='' cd "${cp_:?}" && sh "tests/$(basename "$self")" --no-selftest) > "${tmp:?}/stale.out" 2>&1 || rc=$?
+	if [ "$rc" -eq 0 ] ||
+		! grep -Fq -- "differs from a regeneration; run: scripts/runbook-index.sh" "${tmp:?}/stale.out"; then
+		echo "$me: self-case: a runbook header changed without regenerating the index exited $rc without the regeneration message:"
+		cat "${tmp:?}/stale.out"
 		fail=1
 	fi
 	# A user-level attributes file that union-merges every path must decide

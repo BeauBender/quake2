@@ -13,6 +13,9 @@
 #
 # Usage: scripts/runbook-index.sh [-d RUNBOOK_DIR] [-o OUTPUT_FILE]
 #   defaults: -d docs/runbook  -o RUNBOOK_DIR/INDEX.md
+#   The script changes to the repository root first, so a relative -d or -o
+#   is resolved from the repository root, not from the caller's directory.
+#   A symbolic link as RUNBOOK_DIR or as the output file is refused.
 # POSIX sh; runs on the stock macOS tools.
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
@@ -41,10 +44,15 @@ while [ $# -gt 0 ]; do
 done
 [ -d "$dir" ] || { echo "$me: $dir is not a directory" >&2; exit 2; }
 [ -n "$out" ] || out=$dir/INDEX.md
+if [ -L "$dir" ] || [ -L "$out" ]; then
+	echo "$me: $dir or $out is a symbolic link; refusing" >&2
+	exit 1
+fi
 
 tab=$(printf '\t')
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/runbookgen.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
+t2=
+trap 'rm -rf "${tmp:?}"; [ -z "$t2" ] || rm -f "$t2"' EXIT
 rows=$tmp/rows
 : > "$rows"
 bad=0

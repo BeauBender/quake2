@@ -82,3 +82,30 @@ class (a rewritten row is regenerated, not merged).
   card): a follow-up.
 - `scripts/dedupe-runbook-index.sh` is unchanged. It still works on a
   merged-in duplicate row; regenerating also removes one.
+
+## Rework round 1
+
+- **I1.** The "stale" self-case of `tests/check-runbook-index.sh` ran its own
+  private `cmp`, so replacing the check's real comparison changed nothing.
+  The self-case now copies the tree (docs, the generator, the check,
+  `.gitattributes`) to a scratch directory, makes it a repository of its own
+  so the file listing works there, changes line 2 of one runbook without
+  regenerating, runs the check from the copy with `--no-selftest`, and
+  requires a non-zero exit and the message `differs from a regeneration; run:
+  scripts/runbook-index.sh`. The private `cmp` leg is gone. Mutant proof:
+  with the comparison line replaced by `elif false; then`, in a scratch copy,
+  the check fails with "self-case: a runbook header changed without
+  regenerating the index exited 0 without the regeneration message" and
+  exits 1; unmutated it prints `ok`.
+- **N3.** The generator's temporary output file is removed by the EXIT trap,
+  so a failed `cat` or `mv` leaves no `.runbookindex.*` file.
+- **N5.** The generator refuses a symlinked runbook directory or output file
+  (`-d`, `-o` or the defaults), as `scripts/dedupe-runbook-index.sh` does.
+- **N2.** The usage text says a relative `-d` or `-o` is resolved from the
+  repository root.
+- **N1, merge order.** Every open lane that adds a runbook after this lands
+  needs the `<!-- index: TEXT -->` header on line 2 of the new file and a
+  regeneration (`scripts/runbook-index.sh`); the check's message says so.
+  A lane that edits lines 1 to 3 of an existing runbook gets an ordinary text
+  conflict, because line 2 is new in every one. Merging this early keeps the
+  cost low.
