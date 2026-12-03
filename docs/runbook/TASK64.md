@@ -23,22 +23,23 @@ Traced in the vendored source before the fix:
   `main` to `SDL_main` and SDL's UIKit `main` runs `UIApplicationMain`; there
   `SDL_DYNAMIC_API` is 0 (`SDL_dynapi.h`, `TARGET_OS_IPHONE`), so the variable is never read.
   The `unsetenv` runs there too and does nothing of interest.
-- The Windows entry (`src/backends/windows/main.c`) includes `SDL_main.h` and is built from the
-  system SDL, whose dynapi reads the variable the same way. `SetEnvironmentVariableA` clears
-  it. Untested: CI builds Apple platforms only (record 0008).
+- Windows is not covered. `src/backends/windows/main.c` includes `SDL_main.h` without
+  `SDL_MAIN_HANDLED`, which renames our `main` to `SDL_main` and adds SDL's own entry point;
+  that calls `SDL_RunApp`, which reads the variable before our code runs, so a clear in `main`
+  would be too late. Windows is not built or tested (record 0008). A fix would need
+  `SDL_MAIN_HANDLED` plus `SDL_SetMainReady` and its own clear before the first SDL call; it is not done.
 
 ## The change
 
 - `src/backends/unix/main.c`: `unsetenv("SDL3_DYNAMIC_API")` as the first statement of
   `main`. The dedicated server builds this file too and has no SDL; the call is harmless.
-- `src/backends/windows/main.c`: `SetEnvironmentVariableA("SDL3_DYNAMIC_API", NULL)`, first.
 - `docs/DEPENDENCIES.md`: the SDL3 "Note" row.
 
 ## The check
 
 `tests/check-sdl-dynapi.sh` (a `fast` check) builds the client, builds a scratch dylib that
 exports `SDL_DYNAPI_entry` and writes a marker file when called, and runs
-`release/quake2 -portable -datadir <empty scratch dir> +quit` with `SDL3_DYNAMIC_API` naming it.
+a copy of `release/quake2` in the scratch directory, `-portable -datadir <empty scratch dir> +quit` with `SDL3_DYNAMIC_API` naming it.
 With no game data the client initialises SDL, finds no renderer and exits
 ("Error: No usable renderer found!"); no game data is read. The marker must not exist, and the
 log must contain `refresher initialization`, so a client that dies before SDL starts cannot
@@ -48,3 +49,18 @@ pass.
 | --- | --- |
 | Before the fix (`dff67f6b`) | `check-sdl-dynapi: FAIL: SDL called SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named` |
 | After the fix | `check-sdl-dynapi: OK` |
+
+## Rework round 1
+
+- I1 (Windows ran too late): the Windows change is taken out of `src/backends/windows/main.c`
+  (the file is back to its state before TASK64), and the docs above and `docs/DEPENDENCIES.md`
+  now say Windows is not covered, why, and what a fix would need. Nothing is implemented there.
+- I2 (the check touched the real `release/`): with `-portable` the binary's own directory is
+  searched and written. The check now copies `release/quake2` to `<scratch>/bin/quake2` after
+  the build and runs the copy, so the binary's directory is scratch too.
+- Proof, planted file: `release/baseq2/autoexec.cfg` holding `echo PLANTED_AUTOEXEC_READ` sits
+  next to the real `release/quake2`; the copy run in the check's layout does not execute it
+  (the log has no `PLANTED_AUTOEXEC_READ`), while running `release/quake2` itself does.
+- Proof, listing: `find release | sort` before and after a check run is identical (no
+  `qconsole.log`, `console_history.txt` or `scrnshot` added).
+- N4 stays as it was: the marker and the `refresher initialization` line are the judge.

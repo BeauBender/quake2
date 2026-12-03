@@ -41,12 +41,6 @@
 int
 main(int argc, char **argv)
 {
-	// SDL's dynamic API would forward every SDL call to the library
-	// this variable names. SDL reads it at its first call (with
-	// GetEnvironmentVariableA), so clear it before anything calls SDL.
-	// Untested: record 0008, Windows is not built by CI.
-	SetEnvironmentVariableA("SDL3_DYNAMIC_API", NULL);
-
 	// Setup FPU if necessary.
 	Sys_SetupFPU();
 

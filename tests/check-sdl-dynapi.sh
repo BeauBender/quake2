@@ -10,7 +10,8 @@
 # writes a marker file when SDL calls it, and runs the client with the
 # variable naming that dylib. The client runs in an empty scratch data
 # directory and quits: it initialises SDL, finds no renderer and no game, and
-# exits, so no game data is read or needed. The marker must not exist
+# exits, so no game data is read or needed. It runs from a copy of the
+# binary in the scratch directory, so release/ is neither read nor written. The marker must not exist
 # afterwards, and the run must have reached the refresher initialisation, so
 # a client that exits before SDL starts cannot pass.
 #
@@ -48,9 +49,14 @@ CEOF
 cc -dynamiclib -o "$tmp/dyn.dylib" "$tmp/dyn.c"
 mkdir "$tmp/data"
 
-# The scratch directory is the data directory and the working directory, so
-# nothing outside it is read; the client is bounded at 60 seconds.
-bin=$PWD/release/quake2
+# The scratch directory is the data directory and the working directory, and
+# the client runs from a copy in it: with -portable the binary's own
+# directory is searched and written to (baseq2/, qconsole.log, console_history.txt,
+# renderer libraries), so running release/quake2 would read and write the
+# checkout. The client is bounded at 60 seconds.
+mkdir "$tmp/bin"
+cp release/quake2 "$tmp/bin/quake2"
+bin=$tmp/bin/quake2
 (
 	cd "$tmp/data"
 	DYNAPI_MARK="$tmp/marker" SDL3_DYNAMIC_API="$tmp/dyn.dylib" \
