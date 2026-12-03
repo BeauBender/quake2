@@ -7,7 +7,9 @@
  *   make macOS fetch the model (FIX261), so by default it makes no
  *   configuration and reads no status: it runs the cases that need
  *   neither and says that scaling was not asked for.
- *   UPSCALE_VT_REQUIRE=1 asks: the scaling cases run, and anything that
+ *   UPSCALE_VT_ASK=1 (the check sets it on real hardware) asks too, and a
+ *   session that cannot start stays a skip. UPSCALE_VT_REQUIRE=1 asks: the
+ *   scaling cases run, and anything that
  *   keeps them from running is a failure.
  * - the fake one (UPSCALE_VT_FAKE; the check renames VideoToolbox's
  *   classes with -D, so Apple's headers declare the renamed ones and
@@ -594,7 +596,7 @@ main(int argc, char **argv)
 	unsigned char in[64 * 4], out[16 * 64 * 4];
 	char reason[160];
 	int require = getenv("UPSCALE_VT_REQUIRE") && !strcmp(getenv("UPSCALE_VT_REQUIRE"), "1");
-	int ask = require;
+	int ask = require || (getenv("UPSCALE_VT_ASK") && !strcmp(getenv("UPSCALE_VT_ASK"), "1"));
 
 #ifdef UPSCALE_VT_FAKE
 	fake_mode = (argc > 1) ? argv[1] : "good";

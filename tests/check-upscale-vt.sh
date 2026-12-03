@@ -33,6 +33,12 @@
 # can start" fail the check: set it only on a host known to have the
 # model (elsewhere its status read can make macOS fetch it), so a run that
 # quietly tested nothing is red.
+# Real scaling cases by host (FIX261, issue #964): with UPSCALE_VT_REQUIRE=1
+# they run and a session that cannot start fails; unset, they are skipped on
+# a virtual machine (sysctl kern.hv_vmm_present is 1: there startSession
+# refuses with -19730) with one line, and run on real hardware, where a
+# session that cannot start still passes with its "skipped:" line. A sysctl
+# that cannot be read counts as real hardware, so nothing is hidden.
 # UPSCALE_VT_CHECK_SECONDS bounds each run of the test (default 120).
 
 set -u
@@ -201,7 +207,7 @@ sg_awk='
 	function bad(what) { print FILENAME ":" FNR ": " what ": " $0; found = 1 }
 	BEGIN {
 		cfg = "VTSuperResolutionScalerConfiguration[ \t]*([.]?class[ \t]*[])]*)?[ \t]*[.]?[ \t]*(alloc|new)"
-		ask1 = "\tint ask = require;"
+		ask1 = "\tint ask = require || (getenv(\"UPSCALE_VT_ASK\") && !strcmp(getenv(\"UPSCALE_VT_ASK\"), \"1\"));"
 		ask2 = "\task = ask || ((argc > 2) && !strcmp(argv[2], \"ask\"));"
 	}
 	FNR == 1 { fn = "" }
@@ -373,6 +379,47 @@ sg_mutant "unreadable test" 2 'awk failed' - ''
 status_guard . || exit 1
 echo "check-upscale-vt: the status guard refused its mutants (${sg_refused#, })"
 
+# The decision. vt_decide REQUIRE VMM prints "run" or "skip"; VMM is the
+# value of kern.hv_vmm_present, or anything else (empty) when unreadable.
+# Its lines sit between the markers so the self-cases can mutate them.
+# vt-decide-begin
+vt_decide()
+{
+	[ "$1" = 1 ] && { echo run; return; }
+	[ "$2" = 1 ] && { echo skip; return; }
+	echo run
+}
+# vt-decide-end
+
+vt_skip_line='scaling cases skipped: this host is a virtual machine (kern.hv_vmm_present=1); set UPSCALE_VT_REQUIRE=1 to force'
+
+# vd_case NAME FILE REQUIRE VMM WANT
+vd_case()
+{
+	vd_got=$(. "$2" && vt_decide "$3" "$4")
+	[ "$vd_got" = "$5" ] || { echo "check-upscale-vt: decision case $1: got \"$vd_got\", wanted \"$5\""; return 1; }
+}
+
+sed -n '/^# vt-decide-begin$/,/^# vt-decide-end$/p' "$0" > "${tmp:?}/decide.sh"
+vd_all()
+{
+	vd_case "VM, unset" "$1" '' 1 skip &&
+	vd_case "VM, REQUIRE=1" "$1" 1 1 run &&
+	vd_case "real hardware, unset" "$1" '' 0 run &&
+	vd_case "sysctl unreadable, unset" "$1" '' '' run &&
+	vd_case "sysctl unreadable, REQUIRE=1" "$1" 1 '' run
+}
+vd_all "${tmp:?}/decide.sh" || exit 1
+# revert proof of the VM rule: without it a VM runs the cases, and the
+# VM case must catch that
+sed 's/\[ "\$2" = 1 \] && { echo skip; return; }//' "${tmp:?}/decide.sh" > "${tmp:?}/decide-mut.sh"
+cmp -s "${tmp:?}/decide.sh" "${tmp:?}/decide-mut.sh" && { echo "check-upscale-vt: the decision mutant changes nothing"; exit 1; }
+if vd_all "${tmp:?}/decide-mut.sh" > "${tmp:?}/vd.out" 2>&1; then
+	echo "check-upscale-vt: the decision mutant (no VM rule) was not caught"
+	exit 1
+fi
+echo "check-upscale-vt: the decision cases held, and the mutant without the VM rule was caught ($(cat "${tmp:?}/vd.out"))"
+
 if [ "$(uname -s)" != Darwin ]; then
 	[ "${UPSCALE_VT_REQUIRE:-0}" != 1 ] || { echo "check-upscale-vt: UPSCALE_VT_REQUIRE=1 and this is not macOS"; exit 1; }
 	echo "check-upscale-vt: skipped: not macOS"
@@ -540,10 +587,10 @@ else
 		fk_caught="$fk_caught, $1"
 	}
 
-	fk_mutant "asks by default" test 's/int ask = require;/int ask = 1;/' default '0 skipped lines, wanted 1'
+	fk_mutant "asks by default" test 's/int ask = require || .*;$/int ask = 1;/' default '0 skipped lines, wanted 1'
 	fk_mutant "reads the status by default" test 's/^		switched();/		switched(); no_session((const int[]){ 24, 72 });/' \
 		default 'exit 1, wanted 0'
-	fk_mutant "REQUIRE does not ask" test 's/int ask = require;/int ask = 0;/' require-asks '1 skipped lines, wanted 0'
+	fk_mutant "REQUIRE does not ask" test 's/int ask = require || .*;$/int ask = 0;/' require-asks '1 skipped lines, wanted 0'
 	fk_mutant "unsupported is a failure" test 's/check(!require, "UPSCALE_VT_REQUIRE is not 1 (unsupp/check(0, "(unsupp/' \
 		unsupported 'exit 1, wanted 0'
 	fk_mutant "unsupported passes REQUIRE" test 's/check(!require, "UPSCALE_VT_REQUIRE is not 1 (unsupp/check(1, "(unsupp/' \
@@ -592,8 +639,16 @@ if ! $cc -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 $san \
 	exit 1
 fi
 
+vmm=$(sysctl -n kern.hv_vmm_present 2>/dev/null) || vmm=
+vt_ask=0
+if [ "$(vt_decide "${UPSCALE_VT_REQUIRE:-0}" "$vmm")" = run ]; then
+	vt_ask=1
+else
+	echo "check-upscale-vt: $vt_skip_line"
+fi
+
 status=0
-ASAN_OPTIONS=abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
+UPSCALE_VT_ASK=$vt_ask ASAN_OPTIONS=abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
 	"$bound" "${tmp:?}/upscale_vt_test" > "${tmp:?}/run.out" 2>&1 || status=$?
 
 sed 's/^/upscale_vt_test: /' "${tmp:?}/run.out"
