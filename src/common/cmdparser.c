@@ -987,6 +987,31 @@ Cmd_AddCommand(const char *cmd_name, xcommand_t function)
 }
 
 void
+Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
+		const char *refusal)
+{
+	(void)refusal;
+	Cmd_AddCommand(cmd_name, function);
+}
+
+void
+Cmd_AddPlayerSubcommand(const char *cmd_name, const char *arg1,
+		const char *refusal)
+{
+	(void)cmd_name;
+	(void)arg1;
+	(void)refusal;
+}
+
+const char *
+Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1)
+{
+	(void)cmd_name;
+	(void)arg1;
+	return NULL;
+}
+
+void
 Cmd_RemoveCommand(const char *cmd_name)
 {
 	cmd_function_t *cmd, **back;
