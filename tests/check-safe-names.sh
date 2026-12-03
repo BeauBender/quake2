@@ -6,7 +6,8 @@
 # two client files are not in the unit suite, so the commands cannot be
 # driven there; this is a source rule. It runs the rule on scratch mutants
 # (call deleted, moved after Q_fopen, bare call with its result ignored,
-# disabled condition, guard in a comment, return removed, function renamed),
+# disabled condition, guard in a comment, return removed, function renamed,
+# guard falling through to an unrelated later return),
 # each of which must be refused. Needs no compiler, no SDL and no game data.
 set -eu
 cd "$(dirname "$0")/.."
@@ -76,9 +77,14 @@ for pair in "src/client/cl_console.c Con_Dump_f" "src/client/cl_main.c CL_Record
 		'seen && !gone && /^[ \t]*return;/ { gone = 1; next }
 		 index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
 		 { print }'
+	mutant "guard falls through to a later unrelated return" "$f" "$fn" \
+		'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
+		 seen == 1 && /^[ \t]*return;/ { seen = 2; next }
+		 { print }
+		 seen == 2 && /^\t}$/ { print "\n\tif (Cmd_Argc() > 9)\n\t{\n\t\treturn;\n\t}"; seen = 3 }'
 done
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
-echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 16 mutants refused)"
+echo "check-safe-names: ok (Con_Dump_f and CL_Record_f check the name before Q_fopen, 18 mutants refused)"

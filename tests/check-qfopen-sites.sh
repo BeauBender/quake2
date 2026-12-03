@@ -283,7 +283,14 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	sed 's/\tengine-path$/\tNoSuchValidator/' "$baseline" > "${scratch:?}/baseline.txt"
 	runcase "unknown validator word" "unknown validator"
 
-	selfmsg=", 10 self-cases refused"
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
+		seen == 1 && /^[ \t]*return;/ { seen = 2; next }
+		{ print }
+		seen == 2 && /^\t}$/ { print "\n\tif (Cmd_Argc() > 9)\n\t{\n\t\treturn;\n\t}"; seen = 3 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
+	runcase "guard falls through to a later unrelated return" "without FS_SafeRelativeName"
+
+	selfmsg=", 11 self-cases refused"
 else
 	selfmsg=""
 fi
