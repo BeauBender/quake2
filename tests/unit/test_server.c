@@ -612,3 +612,71 @@ TEST(sv_game_command_text_never_adds_a_command)
 	Cmd_RemoveCommand("t_probe");
 	Cmd_RemoveCommand("t_gamemap");
 }
+
+/*
+ * The accept reply of SVC_DirectConnect (FIX8): "client_connect" and
+ * nothing after it, whether or not a download server is configured.
+ * Seam: the real SVC_DirectConnect through the loopback, with a fake
+ * game module whose ClientConnect accepts.
+ */
+static qboolean
+fix8_accept(edict_t *ent, char *userinfo)
+{
+	(void)ent;
+	(void)userinfo;
+	return true;
+}
+
+static void
+fix8_userinfo(edict_t *ent, char *userinfo)
+{
+	(void)ent;
+	(void)userinfo;
+}
+
+static void
+fix8_connect_reply(t_text_t *pin)
+{
+	static edict_t edicts[4];
+	static client_t clients[2];
+	static game_export_t fake_ge;
+	game_export_t *saved_ge = ge;
+	client_t *saved_clients = svs.clients;
+	client_t *saved_sv_client = sv_client;
+	t_text_t junk = {0};
+
+	memset(clients, 0, sizeof(clients));
+	memset(&fake_ge, 0, sizeof(fake_ge));
+	fake_ge.edicts = edicts;
+	fake_ge.edict_size = sizeof(edicts[0]);
+	fake_ge.ClientConnect = fix8_accept;
+	fake_ge.ClientUserinfoChanged = fix8_userinfo;
+	ge = &fake_ge;
+	svs.clients = clients;
+	Cvar_FullSet("maxclients", "2", CVAR_SERVERINFO | CVAR_LATCH);
+	drain_replies(&junk);
+	t_text_free(&junk);
+
+	client_sends("connect 34 1 1 \"\\name\\bob\"");
+	T_EQ_INT(drain_replies(pin), 1);
+
+	ge = saved_ge;
+	svs.clients = saved_clients;
+	sv_client = saved_sv_client;
+}
+
+TEST(sv_connect_reply_has_no_dlserver)
+{
+	t_text_t pin = {0};
+
+	/* RED: the old cvar, registered through its global. */
+	sv_downloadserver = Cvar_Get("sv_downloadserver", "", 0);
+	fix8_connect_reply(&pin);
+	T_CHECK(pin.data && strcmp(pin.data, "  reply: \\xff\\xff\\xff\\xffclient_connect\n") == 0);
+	t_text_free(&pin);
+
+	Cvar_Set("sv_downloadserver", "http://example.invalid/q2");
+	fix8_connect_reply(&pin);
+	T_CHECK(pin.data && strcmp(pin.data, "  reply: \\xff\\xff\\xff\\xffclient_connect\n") == 0);
+	t_text_free(&pin);
+}
