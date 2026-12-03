@@ -64,6 +64,8 @@
  * system and architecture are in the hands of the user.
  */
 
+#include <limits.h>
+
 #include "../../common/header/common.h" // YQ2ARCH
 #include "../header/local.h"
 #include "savegame.h"
