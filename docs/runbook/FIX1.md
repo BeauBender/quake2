@@ -67,3 +67,30 @@ save path printed its rejection before `Saving game...`.
   `[A-Za-z0-9_-]`, shorter than `MAX_QPATH`. `SV_Savegame_f` and
   `SV_Loadgame_f` both use it and print `Bad savedir.` on a refusal; load now
   prints it before `Loading game...`, the order save uses.
+
+## Proof
+
+Red, `make test TEST_ARGS="download_truncated_header savename_allowlist
+loadgame_refuses_before_loading loadgame_savedir download_chunk_size"` with
+the tests committed and `SV_SaveNameValid` still holding the denylist:
+
+```
+FAIL download_truncated_header (tests/unit/test_download.c:451): expected Com_Error(ERR_DROP) from CL_ParseDownload()
+FAIL download_truncated_header (tests/unit/test_download.c:455): a 2-byte header was taken as "not found":
+FAIL download_truncated_header (tests/unit/test_download.c:459): precache_check == 7: got 8, want 7
+not ok download_truncated_header
+FAIL loadgame_refuses_before_loading (tests/unit/test_download.c:765): console lacks "Bad savedir."; it was:
+Loading game...
+FAIL loadgame_refuses_before_loading (tests/unit/test_download.c:770): load "" went past the name check:
+not ok loadgame_refuses_before_loading
+FAIL savename_allowlist (tests/unit/test_download.c:730): save name "" accepted
+FAIL savename_allowlist (tests/unit/test_download.c:730): save name "." accepted
+FAIL savename_allowlist (tests/unit/test_download.c:730): save name "a b" accepted
+FAIL savename_allowlist (tests/unit/test_download.c:730): save name "a.b" accepted
+FAIL savename_allowlist (tests/unit/test_download.c:745): check failed: !SV_SaveNameValid(longname)
+not ok savename_allowlist
+yq2test: 5 tests, 3 failed
+```
+
+Green, the same command after the fix: `yq2test: 5 tests, 0 failed`; the
+whole suite, `make test`: `yq2test: 651 tests, 0 failed`.

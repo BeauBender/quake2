@@ -133,7 +133,9 @@ original clients (Vanilla Quake II) commands are still in place.
   the current game's maps folder.
 
 * **load <name>**: Loads the single-player savegame `save/<name>` from
-  the write directory.
+  the write directory. `<name>` is letters, digits, `_` and `-`
+  only, at most 63 characters; any other name is refused with
+  `Bad savedir.`
 
 * **ogg <cmd>**: Controls OGG/Vobis music playback. Commands are:
   * **info**: Print informations about the current track.
@@ -220,7 +222,8 @@ original clients (Vanilla Quake II) commands are still in place.
   change itself is made in a pull request.
 
 * **save <name>**: Saves the single-player game as `save/<name>` in the
-  write directory.
+  write directory. `<name>` follows the same rule as for
+  `load`.
 
 * **spawnentity classname x y z <angle_x angle_y angle_z> <flags>**:
   Spawn new entity of `classname` at `x y z` coordinates.
