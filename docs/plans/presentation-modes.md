@@ -14,7 +14,7 @@ and TASK175 (visionOS, #477).
 Status: mostly built. Section 7's rows were filed as TASK183 to TASK193 (#530 to #540).
 Merged: PM1 to PM3 (TASK183 to TASK185) and PM5 to PM9 (TASK187 to TASK191). Open: PM4, the
 Retro frames for the owner (TASK186, #533); PM10, the optional cost on modest hardware
-(TASK192, #539); PM11, the owner's acceptance of the RT-primary look (TASK193, #540). This
+(TASK192, #539); PM11, the loop's recorded decision on the RT-primary look, which the owner may reverse (TASK193, #540). This
 document itself changes no engine code, no pin and no default.
 
 Every cost below is either a number measured on the M6 (Apple GPU family 9,
@@ -113,8 +113,8 @@ presentation" and shows the value in use.
 | Class | Examples | stock | enhanced | retro | RT-primary |
 |---|---|---|---|---|---|
 | No ray tracing | the build VM's paravirtual GPU | yes | greyed | yes | greyed |
-| apple6 to apple8, compute ray queries on Metal's software traverser (design section 4) | M1, M2; A13 (iPhone 11) to A16 | yes | yes | yes | yes, once its slices land and the owner accepts it; ~~greyed until TASK106 and a device run (INFORM P3)~~ (replaced by record 0014) |
-| apple9 and later, hardware intersection | M3 and later, the M6; A17 Pro and later | yes | yes | yes | yes, once its slices land and the owner accepts it |
+| apple6 to apple8, compute ray queries on Metal's software traverser (design section 4) | M1, M2; A13 (iPhone 11) to A16 | yes | yes | yes | yes, once its slices land and the loop records its decision on the look; ~~greyed until TASK106 and a device run (INFORM P3)~~ (replaced by record 0014) |
+| apple9 and later, hardware intersection | M3 and later, the M6; A17 Pro and later | yes | yes | yes | yes, once its slices land and the loop records its decision on the look |
 | visionOS | Apple Vision Pro (TASK175) | yes | yes | yes | greyed: no MetalFX temporal scaler (decision 0011) |
 
 ## 4. RT-primary
@@ -347,8 +347,8 @@ Pro.
    device never runs part of a mode.
 4. **Each mode has its own scenarios**, for example `retro-world.cfg`,
    `retro-hud2d.cfg`, `rtprimary-world.cfg` and `rtprimary-dlights.cfg`,
-   pinned against `ref_metal` itself at the commit where the owner accepts
-   the look and compared at 0.02 after it (design section 5, item 2).
+   pinned against `ref_metal` itself at the commit where the loop records its
+   decision on the look and compared at 0.02 after it (design section 5, item 2).
    RT-primary's run with temporal accumulation off and `PINS_SEED` fixed,
    at `r_metalfx 0` and the internal size equal to the output, so no
    scaler history enters a pin.
@@ -458,7 +458,7 @@ table.
 Context: the owner sees frames before a mode is offered in the menu, and a
 setting is never hidden. Options: hide it until accepted; grey it with a
 reason. The call: grey it, the cvar still working from the console.
-Reverse: the rule's reason is removed when the owner accepts.
+Reverse: the rule's reason is removed when the loop records its decision on the look (the owner may reverse it).
 
 **P10. RT-primary denoises with TASK59's filter, not MetalFX's denoised
 scaler.**
