@@ -2226,6 +2226,58 @@ TEST(download_owed_bound_two_serverdata)
 	dlw_done();
 }
 
+/* an answer heard between two serverdata ends the carry: the second
+   serverdata restarts the bound (review I1) */
+TEST(download_rev_answer_between)
+{
+	dle_level("dlrevab", 0, 0);
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 0);
+	cls.realtime = 2000;
+	dlo_serverdata();
+	dlw_precache();
+	cls.realtime = 3000;
+	dld_chunk(3, 50);
+	T_EQ_STR(dld_request(), "nextdl");
+	cls.realtime = 12500;
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 13000;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 22500;
+	CL_CheckDownloadWait();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dlw_done();
+}
+
+/* a new ask after a carried answer ended starts a new carry (review I2) */
+TEST(download_rev_new_ask_resets_carry)
+{
+	dle_level("dlrevna", 0, 0);
+	cls.realtime = 1000;
+	dlw_start(DLW_A, 0);
+	cls.realtime = 2000;
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 3000;
+	dld_chunk(3, 100);
+	T_EQ_STR(dld_request(), "download " DLW_MODEL);
+	cls.realtime = 12000;
+	dlo_serverdata();
+	dlw_precache();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 21999;
+	CL_CheckDownloadWait();
+	T_EQ_STR(dld_request(), "");
+	cls.realtime = 22000;
+	CL_CheckDownloadWait();
+	T_CHECK(!strncmp(dld_request(), "begin ", 6));
+	dlw_done();
+}
+
 /* a download typed while disconnected owes nothing: the next connection's
    Netchan_Setup erases it unsent (review B1) */
 TEST(download_owed_reviewer_connect)
