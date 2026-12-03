@@ -618,22 +618,38 @@ Cvar_ServerWrote(const char *var_name)
 	return Cvar_FindServerMark(Cvar_CheckReplacement(var_name, false)) != NULL;
 }
 
-static cvar_t *
-Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
+/*
+ * True if Cvar_SetVar refuses this value for var whatever force says:
+ * a server may not set the name, the value is not a game directory, or
+ * it is not a valid value for the info cvar var is. Prints the reason.
+ * The four-argument set asks it before it writes the value or adds a
+ * flag, so a refused write changes neither.
+ */
+static qboolean
+Cvar_RefusedValue(const cvar_t *var, const char *value)
 {
 	if (Cvar_RefusedFromServer(var->name) ||
 		Cvar_RefusedGameValue(var->name, value))
 	{
-		return var;
+		return true;
 	}
 
-	if (var->flags & (CVAR_USERINFO | CVAR_SERVERINFO))
+	if ((var->flags & (CVAR_USERINFO | CVAR_SERVERINFO)) &&
+		!Cvar_InfoValidate(value))
 	{
-		if (!Cvar_InfoValidate(value))
-		{
-			Com_Printf("invalid info cvar value\n");
-			return var;
-		}
+		Com_Printf("invalid info cvar value\n");
+		return true;
+	}
+
+	return false;
+}
+
+static cvar_t *
+Cvar_SetVar(cvar_t *var, const char *value, qboolean force)
+{
+	if (Cvar_RefusedValue(var, value))
+	{
+		return var;
 	}
 
 	// if $game is the default one ("baseq2"), then use "" instead because
@@ -961,9 +977,16 @@ Cvar_Set_f(void)
 		/* A latched cvar stays latched: the value goes through the
 		   latch as the three argument form sends it, and the flag the
 		   command names is added to the flags the cvar has. The
-		   engine's own Cvar_FullSet callers are not changed. */
+		   engine's own Cvar_FullSet callers are not changed. A value
+		   Cvar_SetVar would refuse is refused here, before the value
+		   or a flag is written, so a refused write changes neither. */
 		if (var && (var->flags & CVAR_LATCH))
 		{
+			if (Cvar_RefusedValue(var, Cmd_Argv(2)))
+			{
+				return;
+			}
+
 			Cvar_Set(firstarg, Cmd_Argv(2));
 			var->flags |= flags;
 
