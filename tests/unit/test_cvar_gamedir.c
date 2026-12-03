@@ -196,3 +196,64 @@ TEST(gamedir_refusal_line_sanitized)
 	T_CONSOLE_HAS("game: refused \"a?b?c?d?e%s%n/\", not a single");
 	gd_restore();
 }
+
+/* A four-argument set whose value is refused changes neither the value
+   nor the flags (FIX103): `game` is latched, so the value goes through
+   the latch, and the flag the command names is added only when the
+   write was accepted. A server's line and the player's alike. */
+TEST(gamedir_refused_set_keeps_flags)
+{
+	cvar_t *g;
+	int before;
+
+	gd_save();
+	g = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	before = g->flags;
+
+	Cbuf_AddServerText("set game \"../x\" a\n");
+	Cbuf_Execute();
+	T_EQ_STR(g->string, gd_saved_game);
+	T_CHECK(g->latched_string == NULL);
+	T_EQ_INT(g->flags, before);
+	g->flags = before;
+
+	Cbuf_AddText("set game \"../x\" u\n");
+	Cbuf_Execute();
+	T_EQ_STR(g->string, gd_saved_game);
+	T_EQ_INT(g->flags, before);
+	g->flags = before;
+
+	gd_restore();
+}
+
+/* The same refused line does not put `game` into config.cfg. */
+TEST(gamedir_refused_set_not_archived)
+{
+	char path[512], buf[8192];
+	cvar_t *g;
+	FILE *f;
+	size_t n;
+	int before;
+
+	gd_save();
+	g = Cvar_Get("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+	before = g->flags;
+
+	Cbuf_AddServerText("set game \"../x\" a\n");
+	Cbuf_Execute();
+
+	snprintf(path, sizeof(path), "%s/gd_refused.cfg", t_tmpdir());
+	remove(path);
+	Cvar_WriteVariables(path);
+	g->flags = before;
+
+	f = fopen(path, "r");
+	T_REQUIRE(f != NULL);
+	n = fread(buf, 1, sizeof(buf) - 1, f);
+	buf[n] = '\0';
+	fclose(f);
+	remove(path);
+
+	T_CHECK(strstr(buf, "set game ") == NULL);
+	gd_restore();
+}

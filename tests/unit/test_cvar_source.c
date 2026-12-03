@@ -512,6 +512,16 @@ TEST(cvar_rvsec_engine_then_server_newline_not_written)
 	   so the newline value would stay in the shared serverinfo that
 	   later tests print. */
 	Cvar_Get("t_rvs_g", "", 0)->flags &= ~CVAR_SERVERINFO;
+	/* the server's "y" waits in the latch: later tests see none */
+	{
+		cvar_t *g = Cvar_Get("t_rvs_g", "", 0);
+
+		if (g->latched_string)
+		{
+			Z_Free(g->latched_string);
+			g->latched_string = NULL;
+		}
+	}
 	cs_teardown();
 }
 

@@ -112,6 +112,36 @@ TEST(set_flag_info_value_checked)
 	v->flags &= ~CVAR_USERINFO;
 }
 
+/* A latched info cvar refuses a value that is not a valid info value,
+   whatever flag the command names, and the flag is not added either. */
+TEST(set_flag_refused_latched_info_keeps_flags)
+{
+	static const char *forms[] = { "a", "u", "s" };
+	char line[64];
+	cvar_t *v;
+	int before, i;
+
+	v = Cvar_Get("t_ls_rinfo", "ok", CVAR_LATCH | CVAR_SERVERINFO);
+	T_REQUIRE(v != NULL);
+	before = v->flags;
+
+	for (i = 0; i < 3; i++)
+	{
+		snprintf(line, sizeof(line), "set t_ls_rinfo \"a\\b\" %s\n",
+				forms[i]);
+		run(line);
+
+		T_EQ_STR(v->string, "ok");
+		T_CHECK(v->latched_string == NULL);
+		T_CONSOLE_HAS("invalid info cvar value");
+		T_EQ_INT(v->flags, before);
+		v->flags = before;
+	}
+
+	/* serverinfo is shared state: later tests read it */
+	v->flags &= ~CVAR_SERVERINFO;
+}
+
 /* One record of server.ssv, as SV_WriteServerFile writes it. */
 static size_t
 ls_record(unsigned char *buf, const char *name, const char *value)
