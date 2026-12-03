@@ -228,6 +228,7 @@ fast check-runbook-dedupe.sh
 fast check-runbook-headings.sh
 fast check-runbook-index.sh
 fast check-safe-names.sh
+fast check-sdl-dynapi.sh
 fast check-savegame-tables.sh
 fast check-scenario-parsers.sh
 fast check-static-modules.sh

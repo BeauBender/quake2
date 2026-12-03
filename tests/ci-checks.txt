@@ -50,6 +50,7 @@ check-runbook-dedupe.sh
 check-runbook-headings.sh
 check-runbook-index.sh
 check-safe-names.sh
+check-sdl-dynapi.sh
 check-savegame-tables.sh
 check-scenario-parsers.sh
 check-static-modules.sh
