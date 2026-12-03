@@ -18,7 +18,7 @@ src/common/clientserver.c	Com_VPrintf	w	fixed-name
 src/common/cvar.c	Cvar_WriteVariables	a	engine-path
 src/common/frame.c	Qcommon_Frame	w	fixed-name
 src/common/shared/shared.c	Q_fopen	?	wrapper
-src/game/g_svcmds.c	SVCmd_WriteIP_f	wb	fixed-name
+src/game/g_svcmds.c	SVCmd_WriteIP_f	wb	engine-path
 src/game/savegame/savegame.c	WriteGame	wb	engine-path
 src/game/savegame/savegame.c	WriteLevel	wb	engine-path
 src/server/sv_cmd.c	SV_ServerRecord_f	wb	dotdot-test

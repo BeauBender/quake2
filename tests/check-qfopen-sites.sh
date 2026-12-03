@@ -15,7 +15,8 @@
 #   FS_SafeRelativeName  if (!FS_SafeRelativeName(Cmd_Argv(1))) then a return
 #   RTP_NameOk           if (!RTP_NameOk(...)) then a return
 #   CL_DownloadFilter    if (CL_DownloadFilter(...)) then a return
-#   dotdot-test          if (strstr(..., "..")) then a return
+#   dotdot-test          if (strstr(X, "..")) then a return, where X is the
+#                        opened path or an argument of the line that builds it
 #   fixed-name           a literal or fixed file name the engine chose
 #   engine-path          a path the engine built itself (savegame, pin frame)
 #   wrapper              Q_fopen itself, passing its caller's path and mode on;
@@ -106,9 +107,31 @@ scan()
 				buf = cm[l] ? "" : " " code[l]
 			}
 		}
-		function site(s, mode,   i, kinds) {
+		# bound(i, s, v): the expression the .. test on line i reads is v, the
+		# path line s opens, or an argument of a line before s, in the same
+		# function, that builds v (Com_sprintf, snprintf, strcpy and the like
+		# with v as their first argument)
+		function bound(i, s, v,   x, r, t, a) {
+			x = dx[i]
+			if (v == "" || x == "") return 0
+			if (x == v) return 1
+			for (r = 1; r < s; r++) {
+				if (fn[r] != fn[s] || cm[r]) continue
+				t = code[r]
+				if (!match(t, /(^|[^A-Za-z0-9_])(Com_sprintf|Q_snprintf|snprintf|sprintf|Q_strlcpy|strlcpy|strncpy|strcpy)[ \t]*\(/)) continue
+				a = substr(t, RSTART + RLENGTH); sub(/^[ \t]*/, "", a)
+				if (substr(a, 1, length(v)) != v) continue
+				a = substr(a, length(v) + 1)
+				if (a ~ /^[ \t]*,/ && index(a, x)) return 1
+			}
+			return 0
+		}
+		function site(s, mode, v,   i, kinds) {
 			kinds = ""
-			for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) kinds = kinds (kinds == "" ? "" : ",") gl[i]
+			for (i = 1; i < s; i++) if (gl[i] != "" && fn[i] == fn[s] && index("," kinds ",", "," gl[i] ",") == 0) {
+				if (gl[i] == "dotdot-test" && !bound(i, s, v)) continue
+				kinds = kinds (kinds == "" ? "" : ",") gl[i]
+			}
 			if (kinds == "") kinds = "-"
 			printf "SITE\t%s\t%s\t%s\t%s\n", file, (fn[s] == "" ? "(file scope)" : fn[s]), mode, kinds
 		}
@@ -160,14 +183,16 @@ scan()
 				if (t ~ /^if \(!FS_SafeRelativeName\(Cmd_Argv\(1\)\)\)$/) k = "FS_SafeRelativeName"
 				else if (t ~ /^if \(!RTP_NameOk\(/) k = "RTP_NameOk"
 				else if (t ~ /^if \(CL_DownloadFilter\(/) k = "CL_DownloadFilter"
-				else if (t ~ /^if \(strstr\(.*"\.\."\)/) k = "dotdot-test"
+				else if (t ~ /^if \(strstr\([^,]*, "\.\."\)/) {
+					k = "dotdot-test"; x = t; sub(/^if \(strstr\(/, "", x); sub(/, "\.\."\).*/, "", x); dx[i] = trim(x)
+				}
 				if (k == "") continue
 				if (guarded(i)) gl[i] = k
 			}
 			for (s = 1; s <= NR; s++) {
 				if (cm[s]) continue
 				line = code[s]
-				if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) site(s, "open")
+				if (line ~ /O_(WRONLY|RDWR|CREAT|APPEND)/ && line !~ /^[ \t]*#/) site(s, "open", "")
 				rest = line
 				while (match(rest, /(^|[^A-Za-z0-9_])(Q_fopen|fopen|freopen|fdopen|creat|SDL_IOFromFile)[ \t]*\(/)) {
 					name = substr(rest, RSTART, RLENGTH); sub(/^[^A-Za-z_]/, "", name); sub(/[ \t]*\($/, "", name)
@@ -180,7 +205,7 @@ scan()
 					else if (trim(A[2]) ~ /^"rb?"$/) continue
 					else if (trim(A[2]) ~ /^"[^"\\]*"$/) { mode = trim(A[2]); mode = substr(mode, 2, length(mode) - 2) }
 					else mode = "?"
-					site(s, mode)
+					site(s, mode, (na >= 1 ? trim(A[1]) : ""))
 				}
 			}
 		}' "$_f"
@@ -352,7 +377,11 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	printf '\nvoid\nNewWriter(const char *x)\n{\n\tSDL_IOFromFile(x, "wb");\n}\n' >> "${scratch:?}/src/client/cl_main.c"
 	runcase "SDL_IOFromFile" "unlisted write site.*NewWriter"
 
-	selfmsg=", 16 self-cases refused"
+	mkcopy
+	sed 's/if (strstr(Cmd_Argv(1), "..") ||/if (strstr(Cmd_Argv(2), "..") ||/' "${scratch:?}/src/server/sv_cmd.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/server/sv_cmd.c"
+	runcase ".. test on a variable the path is not built from" "without dotdot-test"
+
+	selfmsg=", 17 self-cases refused"
 else
 	selfmsg=""
 fi
