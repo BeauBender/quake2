@@ -7,7 +7,13 @@
 # need be; a mode that is not a literal, a variable or a ternary, reads "?"),
 # a call of creat (mode "creat"), and a line with O_WRONLY, O_RDWR, O_CREAT
 # or O_APPEND (mode "open"). Renames and removals are not opens and are not
-# counted. The baseline line is:
+# counted. What the scan sees is a write-mode call of one of those names with
+# the name and its opening parenthesis on one line. Known limits, not seen:
+# the name and "(" on different lines; a function pointer assigned "= fopen"
+# and called through; and open() with its flags in a macro (a #define line
+# is skipped and open is not a listed name). A line is a comment only when
+# it starts with /*, //, */ or "*" then a space or the end of the line; code
+# after a leading /* */ is scanned. The baseline line is:
 #
 #   file<TAB>function<TAB>mode<TAB>validator
 #
@@ -16,12 +22,17 @@
 #   RTP_NameOk           if (!RTP_NameOk(...)) then a return
 #   CL_DownloadFilter    if (CL_DownloadFilter(...)) then a return
 #   dotdot-test          if (strstr(X, "..")) then a return, where X is the
-#                        opened path or an argument of the line that builds it
+#                        opened path or one whole argument (not a literal and
+#                        not FS_Gamedir()) of the line that builds it
 #   fixed-name           a literal or fixed file name the engine chose
 #   engine-path          a path the engine built itself (savegame, pin frame)
 #   wrapper              Q_fopen itself, passing its caller's path and mode on;
-#                        every caller is its own site
+#                        every caller is its own site. The call-name list is
+#                        fixed, so a function baselined as wrapper that is not
+#                        on it would hide all of its callers
 #
+# The guards are anchored: after the validator call comes the end of the
+# condition or "||", so "if (!X(n) && 0)" does not count.
 # The first four are checked: the guard must be an `if (` line in the same
 # function, before the open, whose own body returns (the single statement
 # after the condition, or a statement of its { } block); comment lines do

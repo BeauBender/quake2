@@ -69,7 +69,7 @@ Two things for a person to judge, neither baselined as a defect:
 ## The check
 
 `tests/check-qfopen-sites.sh` runs the site scan, the two-way comparison and
-the validator rule, then self-cases (seventeen since rework round 1) on a scratch copy of the files the
+the validator rule, then self-cases (seventeen since rework round 1, twenty-two since round 2) on a scratch copy of the files the
 baseline names, each refused for its own reason: an unlisted new site, a stale
 baseline line, a mode changed from `rb` to `wb` at an unlisted site, a mode
 changed at a listed one, the validator call deleted, its result ignored, moved
@@ -100,7 +100,7 @@ indentation. A condition may span lines (`SV_ServerRecord_f`). The
 fall-through mutant is self-case 11 of `check-qfopen-sites.sh`, and a mutant
 of both `Con_Dump_f` and `CL_Record_f` in `check-safe-names.sh` (18 mutants).
 
-**I1, the scan fails closed.** The mode was the last quoted string on the
+**I1, the mode of each call.** The mode was the last quoted string on the
 line and was not reset between lines. Each call's mode is now its own second
 argument, read up to the call's closing parenthesis, and anything but `"r"`
 or `"rb"` is a site; `freopen`, `fdopen`, `creat` and `SDL_IOFromFile` are
@@ -144,3 +144,62 @@ Windows `Q_fopen`) and `_wfreopen` of stdout and stderr
 `VID_WriteTGA` (`src/client/vid/vid.c`), `Sys_Rename` and `Sys_Remove` of the
 download's temp file (`src/client/cl_download.c`) and `Sys_RemoveDir` of a
 save slot (`src/client/menu/menu.c`). They are outside this card.
+
+## Rework round 2
+
+The security pass on `f2daff2` found two important findings and five notes.
+
+**I1, what the scan sees.** The scan does not fail closed, and the docs no
+longer say it does. It sees a write-mode call of one of the named functions
+with the name and its opening parenthesis on one line. Two shapes it missed
+are fixed: a line is a comment only when it starts with `/*`, `//`, `*/`, or
+`*` followed by a space or the end of the line (so `*out = fopen(x, "wb");`
+is a site), and code after a leading `/* ... */` on the same line is scanned
+(`/* c */ f = fopen(x, "w");`). Each has a self-case. Three shapes are known
+limits, written in the script header too, and not seen:
+
+- `fopen` and its `(` on different lines;
+- a function pointer assigned `= fopen` and called through;
+- `open()` with its flags in a macro (`#define PW_FLAGS (O_WRONLY|O_CREAT)`
+  then `open(x, PW_FLAGS, 0644)`): `#` lines are skipped and `open` is not a
+  listed name.
+
+**I2, the `..` test binding.** The builder's arguments are now split the
+same way `callargs` splits a call, and one trimmed argument must equal the
+expression `strstr` reads; a quoted literal (the format) and `FS_Gamedir()`
+never count. Before, a substring match over the whole argument tail let
+`strstr(s, "..")` pass (`s` is inside `sizeof`) and `strstr(FS_Gamedir(),
+"..")` pass while `Cmd_Argv(1)` went unchecked. Self-cases for both.
+
+**N1, the block rule is a text rule.** A guard's `return` is found by
+indentation and line shape, not by parsing C. It does not see: a braced
+conditional return written at the guard block's own indentation; `#ifdef`
+blocks inside the guard; a guard nested inside one branch of another `if`.
+The head rule and the rule on `origin/main` each miss a different
+misindented case; both still refuse all 18 mutants of
+`check-safe-names.sh`.
+
+**N2, `wrapper`.** The call-name list is fixed. A function baselined as
+`wrapper` that is not on that list would hide all of its callers, so a new
+`wrapper` line needs the name added to the list as well; the header says so
+next to the validator words.
+
+**N3, anchored guards.** `RTP_NameOk`, `CL_DownloadFilter` and `dotdot-test`
+are anchored as `FS_SafeRelativeName` is: after the validator call comes the
+end of the condition or `||`, so `if (!RTP_NameOk(cmd, name) && 0 || ...)`
+does not count. One self-case.
+
+**N4.** Nothing to do. **N5.** The `INDEX.md` row now says 25 sites and 22
+self-cases.
+
+Revert proofs (each new self-case accepted with its rule reverted, refused
+on the head):
+
+- comment rule reverted: `self-case 'a code line that starts with *' was
+  accepted` and `self-case 'code after a leading comment' was accepted`;
+- binding reverted: `self-case '.. test on FS_Gamedir()' was accepted` and
+  `self-case '.. test on a one-letter variable inside sizeof' was accepted`;
+- `RTP_NameOk` anchor reverted: `self-case 'validator anded with 0' was
+  accepted`;
+- head: `check-qfopen-sites: ok (25 write sites, each in the baseline with
+  its validator, 22 self-cases refused)`.
