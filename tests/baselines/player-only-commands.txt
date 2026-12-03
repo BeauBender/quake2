@@ -1,0 +1,22 @@
+# What refuses a line that holds a server's bytes (TASK284), checked by
+# tests/check-player-only-commands.sh. The traced list it started from is
+# docs/runbook/TASK284.md.
+#
+# command <name>             Cmd_AddPlayerCommand("<name>", ...)
+# subcommand <name> <arg1>   Cmd_AddPlayerSubcommand("<name>", "<arg1>", ...)
+# cvar <name>                an entry of cvar_playeronly[] in src/common/cvar.c
+# reader <file> <function>   a function that calls Cbuf_ExecutingServerText():
+#                            the registry itself, and the provenance marks
+#                            that refuse nothing. Any other reader fails: a
+#                            refusal belongs in the registry.
+command import_md5
+command upscale_textures
+subcommand in_probe script
+cvar nextdemo
+cvar nextserver
+reader src/client/keybind.c Key_SetBinding
+reader src/common/cmdparser.c Cmd_Alias_f
+reader src/common/cmdparser.c Cmd_ExecuteLine
+reader src/common/cvar.c Cvar_NoteCreated
+reader src/common/cvar.c Cvar_NoteWriter
+reader src/common/cvar.c Cvar_RefusedFromServer
