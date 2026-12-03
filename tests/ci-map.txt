@@ -212,6 +212,7 @@ fast check-input-gate.sh
 fast check-ios-screen.sh
 fast check-memory-rules.sh
 fast check-metal-shim.sh
+fast check-metal-struct-copies.sh
 fast check-mode-size.sh
 fast check-no-tracked-memory.sh
 fast check-pin-chars.sh
