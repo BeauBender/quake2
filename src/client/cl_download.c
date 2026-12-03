@@ -301,7 +301,10 @@ CL_DownloadServerData(void)
  * "-1" has come on it yet. Nothing asked on it is in flight, but for an
  * answer a serverdata owes (CL_DownloadServerData): that one stays in
  * flight, so nothing else is asked for and no name changes until it has
- * ended, and its bound counts from now.
+ * ended. Its bound counts from the first serverdata after the last answer
+ * or ask: a repeated serverdata does not restart it (download_carried),
+ * and an answer heard (CL_ParseDownload) or a new ask (CL_DownloadAsked)
+ * ends the carry.
  */
 void
 CL_DownloadClear(void)
@@ -1161,6 +1164,9 @@ CL_ParseDownload(void)
 	size = MSG_ReadShort(&net_message);
 	percent = MSG_ReadByte(&net_message);
 	download_heard = cls.realtime;
+
+	/* an answer heard ends the carry: the next serverdata restarts the bound */
+	download_carried = false;
 
 	if (size == -1)
 	{
