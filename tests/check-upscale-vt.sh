@@ -28,7 +28,7 @@
 # unit tests (tests/unit/test_cl_upscale.c). Only on macOS: elsewhere
 # the backend is not built and the check says it skipped.
 #
-# UPSCALE_VT_REQUIRE=1 (opt in) runs the real scaling cases, and makes
+# UPSCALE_VT_REQUIRE=1 runs the real scaling cases, and makes
 # "unsupported here", "the model is not on this machine" and "no session
 # can start" fail the check: set it only on a host known to have the
 # model (elsewhere its status read can make macOS fetch it), so a run that
@@ -36,9 +36,13 @@
 # Real scaling cases by host (FIX261, issue #964): with UPSCALE_VT_REQUIRE=1
 # they run and a session that cannot start fails; unset, they are skipped on
 # a virtual machine (sysctl kern.hv_vmm_present is 1: there startSession
-# refuses with -19730) with one line, and run on real hardware, where a
-# session that cannot start still passes with its "skipped:" line. A sysctl
-# that cannot be read counts as real hardware, so nothing is hidden.
+# refuses with -19730) with one line, and on real hardware the check asks
+# (UPSCALE_VT_ASK=1 for the test), so they run and a session that cannot
+# start still passes with its "skipped:" line. A default run on real
+# hardware without the model can therefore start macOS's model fetch (its
+# status read can). A sysctl that cannot be read counts as real hardware,
+# so nothing is hidden. The fake cases run with UPSCALE_VT_ASK=0 set
+# explicitly, so an exported UPSCALE_VT_ASK=1 cannot change them.
 # UPSCALE_VT_CHECK_SECONDS bounds each run of the test (default 120).
 
 set -u
@@ -494,7 +498,7 @@ fake_case()
 		*) echo "fake case $2: not in the table"; return 1 ;;
 	esac
 	fc_rc=0
-	UPSCALE_VT_REQUIRE=$5 ASAN_OPTIONS=abort_on_error=0 \
+	UPSCALE_VT_ASK=0 UPSCALE_VT_REQUIRE=$5 ASAN_OPTIONS=abort_on_error=0 \
 		perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" "$1" "$3" ${4:+"$4"} \
 		> "${tmp:?}/fake.out" 2>&1 || fc_rc=$?
 	if [ "$fc_rc" != "$6" ]; then
