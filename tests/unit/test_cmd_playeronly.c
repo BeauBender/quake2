@@ -17,9 +17,15 @@
  * =======================================================================
  */
 
-#include "test.h"
+#include <stdio.h>
 
-extern sizebuf_t cmd_text;      /* src/common/cmdparser.c */
+#include "test.h"
+#include "stub_client.h"
+#include "../../src/client/header/client.h"
+#include "../../src/client/header/upscale.h"
+#include "../../src/client/header/md5import.h"
+
+extern sizebuf_t cmd_text;     /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
 
 #define PO_REFUSAL "t_po: a server may not run this\n"
@@ -183,4 +189,191 @@ TEST(cmd_playeronly_removed_with_the_command)
 	run_server("t_po\n");
 	T_EQ_INT(po_runs, 1);
 	Cmd_RemoveCommand("t_po");
+}
+
+/*
+ * The equality proof (TASK284): every entry of the baseline,
+ * tests/baselines/player-only-commands.txt, which
+ * tests/check-player-only-commands.sh holds equal to the registrations in
+ * src/, is refused from server text with the line it printed before the
+ * registry (docs/runbook/TASK284.md), and a sample of other commands
+ * still runs from server text. import_md5 is the real command, as
+ * CL_InitLocal registers it; cl_upscale_cmd.c and input/sdl3.c are not
+ * in the suite, so upscale_textures and in_probe are stand-ins
+ * registered with the same calls and lines as src/.
+ */
+
+/* the lines traced before the change, as the commands printed them */
+static const struct
+{
+	const char *kind, *name, *arg1, *line;
+} po_before[] = {
+	{ "command", "import_md5", NULL, "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "command", "upscale_textures", NULL, "upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n" },
+	{ "subcommand", "in_probe", "script", "in_probe: a server may not start a script\n" },
+	{ "cvar", "nextdemo", NULL, "nextdemo may not be set by the server.\n" },
+	{ "cvar", "nextserver", NULL, "nextserver may not be set by the server.\n" },
+};
+
+#define PO_BEFORE_N ((int)(sizeof(po_before) / sizeof(po_before[0])))
+
+static int stand_runs;
+
+static void
+T_Stand_f(void)
+{
+	stand_runs++;
+}
+
+static int
+po_find(const char *kind, const char *name, const char *arg1)
+{
+	int i;
+
+	for (i = 0; i < PO_BEFORE_N; i++)
+	{
+		if (!strcmp(po_before[i].kind, kind) && !strcmp(po_before[i].name, name) &&
+			(!po_before[i].arg1 == !arg1) &&
+			(!arg1 || !strcmp(po_before[i].arg1, arg1)))
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+TEST(cmd_playeronly_baseline_equals_before)
+{
+	FILE *f;
+	char buf[256], kind[64], name[64], arg1[64], line[160];
+	int i, n, entries, seen[PO_BEFORE_N];
+
+	po_setup();
+	memset(seen, 0, sizeof(seen));
+	stub_client_cvars();
+	cls.state = ca_disconnected;
+	cl.attractloop = false;
+
+	/* registered as src/ registers them */
+	if (!Cmd_Exists("import_md5"))
+	{
+		Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f,
+			MD5IMPORT_SERVER_REFUSAL);
+	}
+
+	Cmd_AddPlayerCommand("upscale_textures", T_Stand_f, UPSCALE_SERVER_REFUSAL);
+	Cmd_AddCommand("in_probe", T_Stand_f);
+	Cmd_AddPlayerSubcommand("in_probe", "script",
+		"in_probe: a server may not start a script\n");
+
+	f = fopen("tests/baselines/player-only-commands.txt", "r");
+	T_CHECK(f != NULL);
+
+	if (!f)
+	{
+		return;
+	}
+
+	entries = 0;
+
+	while (fgets(buf, sizeof(buf), f))
+	{
+		arg1[0] = 0;
+		n = sscanf(buf, "%63s %63s %63s", kind, name, arg1);
+
+		if (n < 2 || kind[0] == '#' || !strcmp(kind, "reader"))
+		{
+			continue;
+		}
+
+		entries++;
+		i = po_find(kind, name, n == 3 ? arg1 : NULL);
+
+		if (i < 0)
+		{
+			t_fail(__FILE__, __LINE__, "a baseline entry with no traced line: %s", buf);
+			continue;
+		}
+
+		seen[i]++;
+		SZ_Clear(&cmd_text);
+		t_console_reset();
+		stand_runs = 0;
+
+		if (!strcmp(kind, "cvar"))
+		{
+			Cvar_Set(name, "t_before");
+			Com_sprintf(line, sizeof(line), "set %s t_server\n", name);
+			run_server(line);
+			T_CONSOLE_HAS(po_before[i].line);
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+
+			Com_sprintf(line, sizeof(line), "%s t_server\n", name);
+			run_server(line);
+			T_EQ_STR(Cvar_VariableString(name), "t_before");
+
+			Com_sprintf(line, sizeof(line), "set %s t_player\n", name);
+			run_player(line);
+			T_EQ_STR(Cvar_VariableString(name), "t_player");
+			Cvar_Set(name, "");
+			continue;
+		}
+
+		Com_sprintf(line, sizeof(line), "%s %s\n", name,
+			n == 3 ? arg1 : "/nonexistent/pak0.pak");
+		run_server(line);
+		T_CONSOLE_HAS(po_before[i].line);
+		T_EQ_INT(stand_runs, 0);
+		T_CHECK(!strstr(t_console(), "usage:"));
+		T_CHECK(!strstr(t_console(), "cannot be opened"));
+
+		if (n == 3)
+		{
+			/* the command's other uses stay open to a server */
+			Com_sprintf(line, sizeof(line), "%s t_other\n", name);
+			run_server(line);
+			T_EQ_INT(stand_runs, 1);
+		}
+		else if (strcmp(name, "import_md5"))
+		{
+			Com_sprintf(line, sizeof(line), "%s\n", name);
+			run_player(line);
+			T_EQ_INT(stand_runs, 1);
+		}
+	}
+
+	fclose(f);
+
+	/* every traced refusal is in the baseline once, and nothing else is */
+	T_EQ_INT(entries, PO_BEFORE_N);
+
+	for (i = 0; i < PO_BEFORE_N; i++)
+	{
+		T_EQ_INT(seen[i], 1);
+	}
+
+	/* a sample of the other commands runs from server text */
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	run_server("echo t_echo_ran\n");
+	T_CONSOLE_HAS("t_echo_ran");
+	run_server("set t_po_cvar t_set_ran\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_set_ran");
+	run_server("alias t_po_al \"set t_po_cvar t_alias_ran\"\nt_po_al\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_alias_ran");
+	run_server("set t_po_v \"set t_po_cvar t_vstr_ran\"\nvstr t_po_v\n");
+	T_EQ_STR(Cvar_VariableString("t_po_cvar"), "t_vstr_ran");
+	run_server("t_plain\n");
+	T_EQ_INT(plain_runs, 1);
+	T_CHECK(Cmd_PlayerOnlyRefusal("echo", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("exec", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("alias", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("vstr", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("cmdlist", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("in_probe", "pad") == NULL);
+
+	Cmd_RemoveCommand("upscale_textures");
+	Cmd_RemoveCommand("in_probe");
+	SZ_Clear(&cmd_text);
 }
