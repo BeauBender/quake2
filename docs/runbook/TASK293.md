@@ -2,7 +2,7 @@
 
 `docs/runbook/TASK158.md` said `r_rt_water_hits` had default `0` at two places, while the code
 default is `1`. The flip was TASK168 (commit `16f9297e`, 2026-11-24, found with
-`git log -S'"r_rt_water_hits", "1"' -- src`). The runbook is a historical record, so its text stays
+`git log -S'"r_rt_water_hits", "1"' -- src`). TASK158.md is a historical record, so its text stays
 and a dated note says the default changed.
 
 ## The check
