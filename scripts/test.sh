@@ -45,7 +45,7 @@ unset GLOBIGNORE
 while IFS= read -r gate_v; do
 	gate_v=${gate_v%%=*}
 	case $gate_v in
-		CHECK_*_MUTANTS) ;;
+		CHECK_*_MUTANTS | CHECK_MUTANTS | MUTANTS_NESTED | MUT_ROOT) ;;
 		*) continue ;;
 	esac
 	case $gate_v in *[!A-Z0-9_]*) continue ;; esac

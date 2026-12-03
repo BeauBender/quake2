@@ -737,14 +737,16 @@ if [ "$mode" = selftest ]; then
 	echo "$me: selftest ok"
 	exit 0
 fi
-# A mutant's run (MUTANTS_NESTED) is inside a run that has just passed the
-# self-test, so it reads the copy of the tree alone.
-[ -n "${MUTANTS_NESTED:-}" ] || ( selftest ) || { echo "$me: the self-test failed; the tree was not checked" >&2; exit 1; }
+# A mutant's run, in a copy that mutant_run built (its .git/mutant-copy
+# marker, tests/lib/mutants.sh), is inside a run that has just passed the
+# self-test, so it reads the copy of the tree alone. No environment variable
+# skips the self-test (FIX120 review round 1, I1).
+. tests/lib/mutants.sh
+mutant_copy || ( selftest ) || { echo "$me: the self-test failed; the tree was not checked" >&2; exit 1; }
 scan . || exit 1
 
 # Declared mutants (FIX120): the tree with one edit that has to be refused,
 # run through tests/lib/mutants.sh over a scratch copy of the workflows.
-. tests/lib/mutants.sh
 if mutants_on; then
 	MUT_PATHS=".github tests"
 	export MUT_PATHS

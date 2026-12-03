@@ -53,7 +53,7 @@ unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
 while IFS= read -r v; do
 	v=${v%%=*}
 	case $v in
-		CHECK_*_MUTANTS) ;;
+		CHECK_*_MUTANTS | CHECK_MUTANTS | MUTANTS_NESTED | MUT_ROOT) ;;
 		*) continue ;;
 	esac
 	case $v in *[!A-Z0-9_]*) continue ;; esac
