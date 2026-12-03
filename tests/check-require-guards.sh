@@ -122,6 +122,25 @@ printf '%s\n' \
 	'check-workflow-pins.sh|CHECK_WORKFLOW_PINS_REQUIRE|the self-test case of a mode 000 file needs root; neither CI nor the gate sets it' \
 	> "${tmp:?}/unforced"
 
+# --mutant-inputs (TASK271): prints and runs nothing; one repo-relative path a
+# line, sorted: every file the mutants edit (the check of each case, and the
+# MUTANT_TREES below, each in a scratch tree) and every file they read (the
+# workflow and scripts/test.sh the accounting mutants rewrite, and this
+# check). tests/check-ci-map.sh compares it with this check's "mutants" and
+# "full" globs in tests/ci-map.txt. Each tree() call records its check, and
+# the end of the run fails when the recorded set is not the cases' checks and
+# MUTANT_TREES, so the list cannot drift from the mutants.
+MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh"
+if [ "${1:-}" = --mutant-inputs ]; then
+	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
+	{
+		cut -d'|' -f2 "${tmp:?}/cases" | sed 's|^|tests/|'
+		printf 'tests/%s\n' $MUTANT_TREES
+		printf '%s\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh
+	} | sort -u
+	exit 0
+fi
+
 while IFS='|' read -r _v _c _f _g _a; do
 	case $_v in '' | *[!A-Z0-9_]*) bad "case table: bad variable '$_v'"; continue ;; esac
 	[ "$_g" = 1 ] || bad "case table: $_c${_a:+ $_a} ($_f) claims '$_g' guard lines; one run proves one guard (1)"
@@ -372,6 +391,7 @@ done < "${tmp:?}/cases"
 # tree <dir> <check>: a scratch tree whose tests/<check> is a copy, at
 # <dir>/tests/<check>.orig, for the caller to write the mutant from.
 tree() {
+	echo "$2" >> "${tmp:?}/trees"
 	mkdir "${1:?}" "${1:?}/tests"
 	for _e in "$root"/* "$root"/.[!.]*; do
 		[ -e "$_e" ] || [ -L "$_e" ] || continue
@@ -558,6 +578,11 @@ if mutated "$_d" check-evidence.sh; then
 else
 	bad "mutant dollar does not apply to check-evidence.sh"
 fi
+
+# --mutant-inputs names exactly the checks the mutants copy
+_tr=$(sort -u "${tmp:?}/trees" | tr '\n' ' ')
+_td=$( { cut -d'|' -f2 "${tmp:?}/cases"; printf '%s\n' $MUTANT_TREES; } | sort -u | tr '\n' ' ')
+[ "$_tr" = "$_td" ] || bad "--mutant-inputs: the checks the mutants copy are $_tr, not $_td"
 
 t1=$(date +%s)
 if [ "$fail" -ne 0 ]; then

@@ -140,23 +140,21 @@ mvar() {
 }
 
 # mutfiles <root> <check>: the files the mutants of <check> change, as
-# paths from the root, read from the check (one a line; only files that
-# exist)
+# paths from the root (one a line; only files that exist). check-bench.sh
+# and check-require-guards.sh print their own list, every file their mutants
+# edit or read (--mutant-inputs, TASK271). The scrape of the other two,
+# check-bounded-run.sh and check-metalfx-report.sh, stays until TASK271
+# slice 2 gives them the same mode (other lanes change them first)
 mutfiles() {
 	local r=$1 n=$2 f
 	case $n in
-		check-bench.sh)
-			awk '/^mutant(_next)? / {
-				for (i = 2; i <= NF; i++)
-					if ($i ~ /^(core\/|\.\.\/lib\/)[A-Za-z0-9_.\/-]+$/ || $i == "bench.sh") {
-						f = $i
-						sub(/^\.\.\/lib\//, "scripts/lib/", f)
-						if (f !~ /^scripts\//)
-							f = "scripts/bench/" f
-						print f
-						break
-					}
-			}' "$r/tests/$n"
+		check-bench.sh | check-require-guards.sh)
+			# the check's own list (TASK271): every file its mutants edit or read,
+			# printed by the check without building or running anything. A check
+			# without the mode would run whole, so it is not asked.
+			if grep -qF -e '--mutant-inputs' "$r/tests/$n"; then
+				bash "$r/tests/$n" --mutant-inputs
+			fi
 			;;
 		check-bounded-run.sh)
 			awk -v q="'" '
@@ -177,10 +175,6 @@ mutfiles() {
 				else print "unknown-kind-" $4
 			}' "$r/tests/$n"
 			;;
-		check-require-guards.sh)
-			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
-			awk '/^tree "\$_d" check-[a-z0-9-]+\.sh$/ { print "tests/" $3 }' "$r/tests/$n"
-			;;
 	esac | sort -u | while IFS= read -r f; do
 		# (a directory is one mutant's own scratch entry, not a file it changes)
 		if [ -f "$r/$f" ]; then printf '%s\n' "$f"; elif [ ! -d "$r/$f" ]; then printf 'missing:%s\n' "$f"; fi
@@ -191,6 +185,11 @@ mutfiles() {
 # or a "full" glob matches <path>, as the selector matches
 mut_reached() {
 	local kind c gl x
+	# the paths the selector always runs everything for
+	case $3 in
+		tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | \
+			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*) return 0 ;;
+	esac
 	(
 		shopt -s nocasematch
 		set -f
@@ -267,7 +266,7 @@ mut_static() {
 				missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; mf=1; continue ;;
 			esac
 			mut_reached "$m" "$n" "$f" ||
-				{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; mf=1; }
+				{ echo "the mutants of $n change or read $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; mf=1; }
 		done <<< "$f"
 	done
 	return $mf
@@ -1210,6 +1209,15 @@ mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
 refused mutated-file-dropped static "the mutants of check-bench.sh change scripts/bench/core/"
 mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
 refused case-check-dropped static "the mutants of check-require-guards.sh change tests/check-ref-metal.sh"
+# TASK271: a file the check's own --mutant-inputs list names, edited by a
+# mutant or only read by one, that no glob covers is refused
+mut "$MAP" 'mutants check-bench.sh scripts/bench/cases/*' ''
+refused read-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/cases/"
+mut "$MAP" 'mutants check-require-guards.sh scripts/test.sh' ''
+refused read-test-sh-dropped static "the mutants of check-require-guards.sh change or read scripts/test.sh"
+# a file added to the list is refused: a mutant that edits a check no glob names
+mut tests/check-require-guards.sh 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh"' 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-doc-links.sh"'
+refused list-grew static "the mutants of check-require-guards.sh change or read tests/check-doc-links.sh"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)
 mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/*'
