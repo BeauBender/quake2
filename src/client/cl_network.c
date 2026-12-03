@@ -29,6 +29,7 @@
 #include "menu/header/optsearch.h"
 
 void CL_ParseStatusMessage(void);
+void CL_DownloadNetchanSetup(void);
 
 extern cvar_t *rcon_client_password;
 extern cvar_t *rcon_address;
@@ -674,6 +675,7 @@ CL_ConnectionlessPacket(void)
 		/* talk to the address and interface the user chose, not to
 		   whatever the packet's source says */
 		Netchan_Setup(NS_CLIENT, &cls.netchan, cl_connect_adr, cls.quakePort);
+		CL_DownloadNetchanSetup(); /* a request in the old message is gone */
 		CL_ClearConnectAddress();
 
 		/* Put client into pause mode when connecting to a local server.

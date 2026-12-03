@@ -30,6 +30,7 @@
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 void CL_ParseDownload(void);
 void CL_DownloadServerData(void);
+void CL_DownloadPacket(void);
 
 static int bitcounts[32]; /* just for protocol profiling */
 
@@ -1408,6 +1409,10 @@ CL_ParseServerMessage(void)
 	int cmd;
 	char *s;
 	int i;
+
+	/* every packet Netchan_Process accepts is read here: note whether
+	   the last download request has left the message (FIX276) */
+	CL_DownloadPacket();
 
 	/* if recording demos, copy the message out */
 	if (cl_shownet->value == 1)
