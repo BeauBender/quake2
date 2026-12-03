@@ -92,7 +92,10 @@ The lint's self-case and revert proof:
 
 The other runs, on the final head:
 
-    check-metalfx-report: ok (9 mutants killed)         (plain cases, MFX_MUTANTS = the nine retargeted mutants, BENCH_LOCK=0)
+    check-metalfx-report: ok (real code; 134 mutants made and not run: CHECK_METALFX_REPORT_MUTANTS=0, no file they edit changed)   (BENCH_LOCK=0, the plain run, after rework 1)
+    check-metalfx-report: ok (4 mutants killed)         (BENCH_LOCK=0 MFX_MUTANTS="rewrite-refused stop-wait-unfloored stop-wait-leading-zero stop-wait-cap9", after rework 1)
+    check-bounded-run: mutant py-from-import: refused (scripts/lib/outpath.py:26: a KILL outside the bounded-run primitive)   (that mutant alone, in a scratch copy of the check that returns from every other guard mutant)
+    check-ci-map: ok (65 checks in the map, 52 mutants refused)   (tests/check-ci-map.sh with /bin/bash, after rework 1)
     rt-variations selftest: 0 failed                     (tests/check-rt-variations.sh)
     pins selftest: ok                                    (BENCH_LOCK=0 scripts/pins.sh selftest)
     check-bounded-run: ok (guard, probe, the supervisor cases, pyprobe; 93 mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)
@@ -102,7 +105,7 @@ The other runs, on the final head:
     check-runbook-index: ok
 
 The full mutant runs of `check-metalfx-report` and `check-bounded-run` were
-not run here. The gate and CI run them, since `scripts/lib/outpath.py` is on
+not run here (see Rework round 1 for the runs made since). The gate and CI run them, since `scripts/lib/outpath.py` is on
 their `mutants` lines.
 
 ## Limits
@@ -112,3 +115,18 @@ their `mutants` lines.
   check's grep follows it.
 - `report.py` now also refuses an output whose deepest existing directory
   cannot be written, as `mfx.py` does.
+
+## Rework round 1
+
+The correctness review found the check red on the head. The earlier line
+"ok (9 mutants killed)" came from a run limited to the nine retargeted
+mutants, so it never saw four others: `rewrite-refused`,
+`stop-wait-unfloored`, `stop-wait-leading-zero` and `stop-wait-cap9`. Their
+text now lives only in `scripts/lib/outpath.py`, but their kind was still
+`py`, and `mutate` refuses text it cannot find exactly once even when the
+mutants are skipped. Their kind is now `out`.
+
+Every `mutant` and `pymutant` line of `tests/check-metalfx-report.sh` and
+`tests/check-bounded-run.sh` was then counted against its target file: 137
+and 39 texts, each found exactly once (two apparent zeros were the counting
+script's own shell-quoting artifacts, and a grep found each once).
