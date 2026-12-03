@@ -1212,7 +1212,7 @@ mutant validation-unchecked probe-validation py 'if VALIDATION_ON not in text:' 
 mutant no-fps-passes timed-nofps py 'raise RuntimeError("no timedemo result (%s)" % log)' 'return 0.0, text'
 mutant load-limit-high load-mark py 'LOAD_QUIET = 8.0 ' 'LOAD_QUIET = 800.0 '
 mutant load-always load-quiet py 'if loads and max(loads) > LOAD_QUIET:' 'if loads:'
-mutant rewrite-refused report-rewrite py 'if file and i == len(parts) - 1 and stat.S_ISREG(st.st_mode):' 'if False:'
+mutant rewrite-refused report-rewrite out 'if file and i == len(parts) - 1 and stat.S_ISREG(st.st_mode):' 'if False:'
 mutant base64-scanned ext-b64 py 'doc = re.sub(r'"'"'(src="data:image/png;base64,)[A-Za-z0-9+/=]*'"'"', r"\1", doc)' 'pass'
 mutant scenario-gated-by-any-cvar plan-present py 'if c not in cvars and c.startswith(GATING_PREFIXES))' 'if c not in cvars)'
 mutant second-host-hidden host-both py 'cells, _ = host_cell(h, sc, oid)' 'cells, _ = host_cell(hosts[0], sc, oid)'
@@ -1341,14 +1341,14 @@ mutant engine-slave-closed-early engine-exit-log py '        p = c.popen
 '
 mutant engine-log-unguarded engine-held-log py '        finally:  # a signal the stop held is raised as it ends' '        except KeyboardInterrupt:  # a signal the stop held is raised as it ends'
 mutant pins-kill-first e2e-lock lib '        if not signal_group(c, signal.SIGTERM):' '        if not signal_group(c, signal.SIGKILL):'
-mutant stop-wait-unfloored e2e-lock-grace py 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
+mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
 mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     try:
         if not signal_group' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
         if not signal_group'
-mutant stop-wait-leading-zero e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
-mutant stop-wait-cap9 e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
+mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
+mutant stop-wait-cap9 e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
 mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'
 mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"'
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
