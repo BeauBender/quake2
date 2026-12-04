@@ -420,11 +420,11 @@ if mutant plainkill 's|^[[:space:]]*"\$sv" --timeout .*$|( "$@" \& _p=$!; ( slee
 		# the target gone with a HUP at the anchor: the run's group was
 		# orphaned (as on the CI runner, FIX201), and the kernel's HUP
 		# ended the target, not the check. Inconclusive there, unless
-		# CHECK_IMAGE_DECODER_REQUIRE=1 asks for every case proved.
-		if [ -f "${tmp:?}/apart.hup" ] && [ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ]; then
+		# IMGDEC_SELFTEST_STRICT=1 asks for every case proved (the check's own variable is not read here: CI sets it for the whole group).
+		if [ -f "${tmp:?}/apart.hup" ] && [ "${IMGDEC_SELFTEST_STRICT:-0}" != 1 ]; then
 			echo "$me: (h) inconclusive here: the mutant's process group was orphaned and the kernel's SIGHUP ended its target; the case is proved where groups are not orphaned"
 		elif [ -f "${tmp:?}/apart.hup" ]; then
-			fail "(h) inconclusive and CHECK_IMAGE_DECODER_REQUIRE=1: the mutant's process group was orphaned and the kernel's SIGHUP ended its target"
+			fail "(h) inconclusive and IMGDEC_SELFTEST_STRICT=1: the mutant's process group was orphaned and the kernel's SIGHUP ended its target"
 		else
 			fail "(h) a plain kill in place of the supervisor was not refused: the probe's stopped target is gone"
 		fi
