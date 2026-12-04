@@ -28,6 +28,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -83,6 +84,34 @@ TEST(map_save_held_by_a_file_keeps_the_game)
 
 	Sys_Remove(path);
 	FS_BuildGameSpecificSearchPath("");
+}
+
+extern char fs_gamedir[MAX_OSPATH];
+
+TEST(map_with_dots_in_the_write_dir_makes_the_save_dir)
+{
+	char out[4096];
+	char old[MAX_OSPATH];
+	char path[MAX_OSPATH];
+	struct stat st;
+	int status;
+
+	Q_strlcpy(old, fs_gamedir, sizeof(old));
+	Com_sprintf(path, sizeof(path), "%s/t299dots/Quake II..v8/baseq2", t_tmpdir());
+	FS_CreatePath(va("%s/x", path));
+	Q_strlcpy(fs_gamedir, path, sizeof(fs_gamedir));
+
+	status = t_expect_exit(map_child, NULL, out, sizeof(out));
+	T_EQ_INT(status, 0);
+
+	if (strstr(out, "map: cannot make the save directory"))
+	{
+		t_fail(__FILE__, __LINE__, "child refused a dotted dir; it said:\n%s", out);
+	}
+
+	Com_sprintf(path, sizeof(path), "%s/save", fs_gamedir);
+	T_CHECK(stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+	Q_strlcpy(fs_gamedir, old, sizeof(fs_gamedir));
 }
 
 static void
