@@ -179,7 +179,7 @@ decoy_end() {
     standin_hit "$2" "$1: a signal went to a process that is not the one read (the stand-in)"
 }
 
-built=$(make -s -C "$root" framediff framediff-path) && cp -- "$built" "$tmp/framediff" || { bad "cannot build framediff"; exit 1; }
+cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$tmp/framediff" "$root/scripts/pins/framediff.c" -lm || { bad "cannot build framediff"; exit 1; }
 
 # fixtures
 mkdir "$tmp/repo" "$tmp/plain" "$tmp/fakegit" "$tmp/real" "$tmp/ro" "$tmp/stubfail" "$tmp/stubtrue" "$tmp/scen" "$tmp/out" \

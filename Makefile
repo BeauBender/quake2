@@ -668,7 +668,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects framediff framediff-path
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
 
 # ----------
 
@@ -2038,21 +2038,3 @@ $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 endif
 
 # ----------
-
-# Host tool of the scripts (TASK300): the pin comparator, built here with the
-# project's warning flags as errors so that no script compiles it by hand. It
-# is built into a fixed path in the build tree, never a caller-supplied one;
-# `make framediff framediff-path` builds it and prints that path, and a script
-# copies the binary to wherever it wants it. It is built to a temporary name
-# and moved into place, so a concurrent first build never runs a half-written
-# binary.
-FRAMEDIFF := $(BUILDDIR)/tools/framediff
-
-framediff: $(FRAMEDIFF)
-
-framediff-path:
-	@echo '$(abspath $(FRAMEDIFF))'
-
-$(FRAMEDIFF): scripts/pins/framediff.c
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -o $@.$$$$.tmp $< -lm && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }
