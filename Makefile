@@ -668,7 +668,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects framediff freq
 
 # ----------
 
@@ -2038,3 +2038,29 @@ $(TESTDIR)/tests/unit/test_ipfilter.o : src/game/g_svcmds.c
 endif
 
 # ----------
+
+# ----------
+
+# Host tools of the scripts (TASK300): the pin comparator and the frequency
+# probe, built here with the project's warning flags as errors so that no
+# script compiles them by hand. `make framediff` and `make freq` build into
+# HOSTTOOLDIR (default $(BUILDDIR)/tools); a script passes its own scratch or
+# store directory. Each is built to a temporary name and moved into place, so
+# a concurrent first build never runs a half-written binary. freq reads Apple's
+# IOKit, so it is built on macOS only.
+HOSTTOOLDIR ?= $(BUILDDIR)/tools
+HOSTTOOL_CFLAGS := -std=gnu99 -O2 -Wall -Wextra -Werror
+
+framediff: $(HOSTTOOLDIR)/framediff
+
+$(HOSTTOOLDIR)/framediff: scripts/pins/framediff.c
+	${Q}mkdir -p $(@D)
+	${Q}$(CC) $(HOSTTOOL_CFLAGS) -o $@.$$$$.tmp $< -lm && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }
+
+ifeq ($(YQ2_OSTYPE), Darwin)
+freq: $(HOSTTOOLDIR)/freq
+
+$(HOSTTOOLDIR)/freq: scripts/bench/core/freq.c
+	${Q}mkdir -p $(@D)
+	${Q}$(CC) $(HOSTTOOL_CFLAGS) -o $@.$$$$.tmp $< -framework CoreFoundation -framework IOKit && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }
+endif

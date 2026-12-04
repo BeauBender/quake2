@@ -64,7 +64,7 @@ SRC=$root/scripts/pins/imgq.c
 TEST=$root/tests/imgq/imgq_test.c
 CFLAGS="-std=c99 -O1 -Wall -Wextra"
 
-cc -O2 -o "${tmp:?}/framediff" "$root/scripts/pins/framediff.c" -lm || { echo "$me: framediff does not build"; exit 1; }
+make -s -C "$root" HOSTTOOLDIR="${tmp:?}" framediff || { echo "$me: framediff does not build"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f64.tga" 64 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f32.tga" 32 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --block "${tmp:?}/f64.tga" "${tmp:?}/z64.tga" 0 0 64 48 0 > /dev/null || { echo "$me: framediff --block failed"; exit 1; }
