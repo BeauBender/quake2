@@ -111,7 +111,6 @@ printf '%s\n' \
 	'CHECK_CVAR_DOCS_SELFTEST_REQUIRE|check-cvar-docs-selftest.sh|nocatfile|1|' \
 	'CHECK_REF_METAL_REQUIRE|check-ref-metal.sh|linux|1|' \
 	'CHECK_METAL_SHIM_REQUIRE|check-metal-shim.sh|nometal|1|' \
-	'CHECK_IMAGE_DECODER_REQUIRE|check-image-decoder.sh|linux|1|' \
 	'CHECK_IMAGE_DECODER_REQUIRE|check-image-decoder.sh|noleaks|1|' \
 	> "${tmp:?}/cases"
 
@@ -121,6 +120,7 @@ printf '%s\n' \
 	'check-ios.sh|CHECK_IOS_REQUIRE|the device parts: the guard is reached only after the simulator build of the client, game and ref_metal objects, minutes of compiling (forced once in docs/runbook/FIX115.md)' \
 	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it' \
 	'check-upscale-metalfx.sh|UPSCALE_METALFX_REQUIRE|the no-Metal-device guard needs a host that has none; neither CI nor the gate sets it' \
+	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the not-Darwin guard: a uname that says Linux also changes the build flags and libraries of the check, so its host test does not build before the guard is reached; the no-leaks(1) guard beside it is forced here' \
 	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the guard of a leaks(1) probe that outlives its bound needs a host whose leaks(1) hangs; tests/check-image-decoder-selftest.sh forces it with a stub leaks(1)' \
 	'check-image-decoder-selftest.sh|CHECK_IMAGE_DECODER_REQUIRE|it reads the variable to judge an inconclusive hang-up case, not to guard a skip; the selftest runs under its own setting' \
 	'check-workflow-pins.sh|CHECK_WORKFLOW_PINS_REQUIRE|the self-test case of a mode 000 file needs root; neither CI nor the gate sets it' \
