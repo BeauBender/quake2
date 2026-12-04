@@ -26,7 +26,9 @@
 #     stopped target survives), --events dropped (no events), the escaped
 #     scan dropped (the pid is not named). (h) is inconclusive, not failed,
 #     where the kernel's SIGHUP for an orphaned group ended its target (the
-#     group's anchor saw that HUP); CHECK_IMAGE_DECODER_REQUIRE=1 fails it.
+#     group's anchor saw that HUP); IMGDEC_SELFTEST_STRICT=1 fails it (the
+#     check's own CHECK_IMAGE_DECODER_REQUIRE is not read for (h): CI sets it
+#     for the whole group).
 # (k) the self-test itself interrupted (TERM) in its escape case: no escaped
 #     helper outlives it.
 # (l) a TERM to the check's own pid alone: the check ends, and its
