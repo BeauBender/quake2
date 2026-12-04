@@ -319,6 +319,15 @@ SV_Map_f(void)
 		}
 	}
 
+	/* check before anything is changed: a refusal must leave the
+	   running game as it was (SV_GameMap_f checks again for its other
+	   callers) */
+	if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+	{
+		Com_Printf("map: cannot make the save directory\n");
+		return;
+	}
+
 	sv.state = ss_dead; /* don't save current level when changing */
 	SV_WipeSavegame("current");
 	SV_GameMap_f();
