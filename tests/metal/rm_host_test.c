@@ -8911,7 +8911,7 @@ test_hdr_tonemap(void)
 	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
 	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
 	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
-	CHECK(!rm_hdr_headroom_text(3.2f, small, sizeof(small)) && small[0] == '\0');
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
 
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);
