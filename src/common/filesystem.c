@@ -249,12 +249,68 @@ FS_CreatePath(const char *path)
 }
 
 /*
- * As FS_CreatePath, for a caller that can say no (scaffolding).
+ * As FS_CreatePath, for a caller a player or a server can reach: a
+ * directory that cannot be made (a file or a link is where it goes, the
+ * disk is full or read only) is an answer, false, never
+ * Com_Error(ERR_FATAL) as in Sys_Mkdir. A path with ".." is refused, as
+ * there. Nothing is removed again: the directories made so far are
+ * empty and the caller's own file is not made. A caller says what
+ * failed and carries on (tests/check-create-path-callers.sh).
  */
 qboolean
 FS_CreatePathTry(const char *path)
 {
-	FS_CreatePath(path);
+	char *cur; /* Current '/'. */
+	char *old; /* Old '/'. */
+	char dir_path[MAX_OSPATH];
+
+	if (path == NULL)
+	{
+		return false;
+	}
+
+	FS_DPrintf("%s(%s)\n", __func__, path);
+
+	if (strstr(path, "..") != NULL)
+	{
+		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+		return false;
+	}
+
+	if (path[0] == '\0' || path[1] == '\0')
+	{
+		return true;
+	}
+
+	if (Q_strlcpy(dir_path, path, sizeof(dir_path)) >= sizeof(dir_path))
+	{
+		return false;
+	}
+
+	cur = old = dir_path;
+
+	while (cur != NULL)
+	{
+		if ((cur - old) > 1)
+		{
+			*cur = '\0';
+
+#ifdef _WIN32
+			Sys_Mkdir(dir_path);
+#else
+			if (!Sys_IsDir(dir_path) && (mkdir(dir_path, 0755) != 0) &&
+				!Sys_IsDir(dir_path))
+			{
+				return false;
+			}
+#endif
+
+			*cur = '/';
+		}
+
+		old = cur;
+		cur = strchr(old + 1, '/');
+	}
 
 	return true;
 }
@@ -1835,6 +1891,12 @@ FS_AddDirToSearchPath(char *dir, qboolean create)
 
 	if (create)
 	{
+		/* Fatal on purpose: this runs while the search path is built, at
+		   start-up and from FS_BuildGameSpecificSearchPath, with the
+		   previous path already torn down, so a caller cannot be handed
+		   back a half built one. The game cvar's check leaves only a
+		   single name below the write directory, which a player would
+		   have to have made a file himself. */
 		FS_CreatePath(fs_gamedir);
 	}
 

@@ -246,7 +246,7 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 	make_file(va("%s/save/current", FS_Gamedir()));
 
 	status = t_expect_exit(loadgame_child, NULL, out, sizeof(out));
-	survived(status, out, "cannot make");
+	survived(status, out, "Couldn't make the savegame");
 
 	Sys_Remove(va("%s/save/current", FS_Gamedir()));
 	Sys_Remove(va("%s/save/t299s/server.ssv", FS_Gamedir()));

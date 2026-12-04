@@ -193,7 +193,11 @@ SV_GameMap_f(void)
 
 	Com_DPrintf("%s(%s)\n", __func__, Cmd_Argv(1));
 
-	FS_CreatePath(va("%s/save/current/", FS_Gamedir()));
+	if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+	{
+		Com_Printf("gamemap: cannot make the save directory\n");
+		return;
+	}
 
 	/* check for clearing the current savegame */
 	strcpy(mapvalue, Cmd_Argv(1));
@@ -587,7 +591,13 @@ SV_ServerRecord_f(void)
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
+
+	if (!FS_CreatePathTry(name))
+	{
+		Com_Printf("ERROR: couldn't make the directory.\n");
+		return;
+	}
+
 	svs.demofile = Q_fopen(name, "wb");
 
 	if (!svs.demofile)
