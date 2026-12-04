@@ -13,11 +13,12 @@
 #   gcc:             --coverage and the gcov that comes with gcc
 # The script fails with a message when a tool is missing; it never skips.
 #
-# The floor is scripts/coverage-floor, one line per tool ("llvm-cov N",
-# "gcov N"), because the two count lines differently. The script exits 1
-# when the total is below the floor for the tool in use, and prints the
-# new value to record when the total has risen by a whole percent or
-# more.
+# The floor is scripts/coverage-floor: one total line per tool ("llvm-cov N",
+# "gcov N"), because the two count lines differently, and optional
+# per-directory lines ("llvm-cov src/common N"). scripts/coverage-check.sh
+# exits 1 when the total or a listed directory is below its floor for the
+# tool in use (or a listed directory was not measured), and prints the new
+# value to record when one has risen by a whole percent or more.
 #
 # Usage: scripts/coverage.sh            (from anywhere)
 #        CC=gcc scripts/coverage.sh     (pick the compiler, as for make)
@@ -103,14 +104,6 @@ else
 fi
 
 [ -r "$floorfile" ] || fail "$floorfile is missing"
-# Exactly one "<tool> <N>" line, N a non-negative whole number.
-nfloor=$(awk -v t="$tool" '$1 == t { n++ } END { print n + 0 }' "$floorfile")
-[ "$nfloor" -eq 1 ] || fail "$floorfile must have exactly one '$tool' line, it has $nfloor"
-floor=$(awk -v t="$tool" '$1 == t { if (NF == 2) print $2; else print $0 }' "$floorfile")
-case $floor in
-	'' | *[!0-9]*) fail "$floorfile: the '$tool' floor must be a single whole number of percent, not '$floor'" ;;
-esac
-
 # A clean tree on every run: stale profiles or .gcda counters would
 # inflate the result, and the directories the engine creates next to the
 # test binary (see t_engine_init in tests/unit/main.c) change which
@@ -199,18 +192,4 @@ awk '
 		printf "TOTAL %.2f%% of %d lines\n", pct(all, allm), all
 	}' "$summary" | tee "$outdir/profiles/report.txt"
 
-total=$(awk '/^TOTAL/ { sub(/%/, "", $2); print $2 }' "$outdir/profiles/report.txt")
-
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(t + 0 < f + 0) }'; then
-	echo "coverage: FAIL: total $total% is below the floor of $floor% ($tool) in $floorfile" >&2
-	exit 1
-fi
-
-# The same on every platform and for both tools: CI logs show this line,
-# and on Linux it is the only way to learn the gcov value.
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(int(t + 0) > f + 0) }'; then
-	echo "coverage: RATCHET: measured total $total% ($tool) is at least one whole percent above the floor of $floor%"
-	echo "coverage:   set the '$tool' line in $floorfile to $(awk -v t="$total" 'BEGIN { print int(t + 0) }')"
-fi
-
-echo "coverage: ok ($total% >= floor $floor%, $tool)"
+sh scripts/coverage-check.sh "$floorfile" "$tool" "$outdir/profiles/report.txt"
