@@ -252,7 +252,9 @@ FS_CreatePath(const char *path)
  * As FS_CreatePath, for a caller a player or a server can reach: a
  * directory that cannot be made (a file or a link is where it goes, the
  * disk is full or read only) is an answer, false, never
- * Com_Error(ERR_FATAL) as in Sys_Mkdir. A path with ".." is refused, as
+ * Com_Error(ERR_FATAL) as in Sys_Mkdir. That holds on Apple and Unix;
+ * the _WIN32 branch is unchanged and still calls the fatal Sys_Mkdir
+ * (Windows is not a target, record 0008). A path with ".." is refused, as
  * there. Nothing is removed again: the directories made so far are
  * empty and the caller's own file is not made. A caller says what
  * failed and carries on (tests/check-create-path-callers.sh).
