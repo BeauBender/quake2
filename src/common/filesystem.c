@@ -273,10 +273,15 @@ FS_CreatePathTry(const char *path)
 
 	FS_DPrintf("%s(%s)\n", __func__, path);
 
-	if (strstr(path, "..") != NULL)
+	/* ".." only as a whole segment; "Quake II..v8" is a name */
+	for (cur = (char *)path; (cur = strstr(cur, "..")) != NULL; cur++)
 	{
-		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
-		return false;
+		if ((cur == path || cur[-1] == '/' || cur[-1] == '\\') &&
+			(cur[2] == '\0' || cur[2] == '/' || cur[2] == '\\'))
+		{
+			Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+			return false;
+		}
 	}
 
 	if (path[0] == '\0' || path[1] == '\0')
