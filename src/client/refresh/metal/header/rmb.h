@@ -1885,6 +1885,14 @@ int rm_hdr_report(int active, float cvar, float now, float potential, char *buf,
 /* metal_hdr_info's second line: the peak in force, r_hdr_peak and the headroom now; as rm_hdr_report */
 int rm_hdr_peak_line(float cvar, float now, char *buf, size_t len);
 
+/*
+ * FIX259: the display's potential headroom as r_hdr_headroom holds it: the reading when it is finite and
+ * not below 0 (1.0 is "no extended range", above 1.0 is what the menu turns HDR on for), else -1 for no
+ * reading. _text is that value as the cvar's string; 1 when it fits, 0, with buf empty, when it does not.
+ */
+float rm_hdr_headroom_value(float potential);
+int rm_hdr_headroom_text(float potential, char *buf, size_t len);
+
 /* a float16 (IEEE 754 binary16) from its bits, the subnormals, infinities and NaN included */
 float rm_hdr_half(unsigned short h);
 
