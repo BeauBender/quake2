@@ -115,6 +115,17 @@ TEST(mkdir_try_reports_a_file_in_the_way)
 	T_EQ_INT(FS_CreatePathTry("x"), true);
 }
 
+TEST(mkdir_try_refuses_only_a_dotdot_segment)
+{
+	T_EQ_INT(FS_CreatePathTry("a/../b/"), false);
+	T_EQ_INT(FS_CreatePathTry("../b/"), false);
+	T_EQ_INT(FS_CreatePathTry("a/.."), false);
+	T_EQ_INT(FS_CreatePathTry(va("%s/t299dots/a..b/c/", t_tmpdir())), true);
+	T_CHECK(is_dir(va("%s/t299dots/a..b/c", t_tmpdir())));
+	T_EQ_INT(FS_CreatePathTry(va("%s/t299dots/x/Quake II..v8/y/", t_tmpdir())), true);
+	T_CHECK(is_dir(va("%s/t299dots/x/Quake II..v8/y", t_tmpdir())));
+}
+
 /* ---- downloads ---- */
 
 static void
