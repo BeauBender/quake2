@@ -668,7 +668,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects framediff freq
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects framediff framediff-path
 
 # ----------
 
@@ -2039,28 +2039,20 @@ endif
 
 # ----------
 
-# ----------
+# Host tool of the scripts (TASK300): the pin comparator, built here with the
+# project's warning flags as errors so that no script compiles it by hand. It
+# is built into a fixed path in the build tree, never a caller-supplied one;
+# `make framediff framediff-path` builds it and prints that path, and a script
+# copies the binary to wherever it wants it. It is built to a temporary name
+# and moved into place, so a concurrent first build never runs a half-written
+# binary.
+FRAMEDIFF := $(BUILDDIR)/tools/framediff
 
-# Host tools of the scripts (TASK300): the pin comparator and the frequency
-# probe, built here with the project's warning flags as errors so that no
-# script compiles them by hand. `make framediff` and `make freq` build into
-# HOSTTOOLDIR (default $(BUILDDIR)/tools); a script passes its own scratch or
-# store directory. Each is built to a temporary name and moved into place, so
-# a concurrent first build never runs a half-written binary. freq reads Apple's
-# IOKit, so it is built on macOS only.
-HOSTTOOLDIR ?= $(BUILDDIR)/tools
-HOSTTOOL_CFLAGS := -std=gnu99 -O2 -Wall -Wextra -Werror
+framediff: $(FRAMEDIFF)
 
-framediff: $(HOSTTOOLDIR)/framediff
+framediff-path:
+	@echo '$(abspath $(FRAMEDIFF))'
 
-$(HOSTTOOLDIR)/framediff: scripts/pins/framediff.c
+$(FRAMEDIFF): scripts/pins/framediff.c
 	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(HOSTTOOL_CFLAGS) -o $@.$$$$.tmp $< -lm && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }
-
-ifeq ($(YQ2_OSTYPE), Darwin)
-freq: $(HOSTTOOLDIR)/freq
-
-$(HOSTTOOLDIR)/freq: scripts/bench/core/freq.c
-	${Q}mkdir -p $(@D)
-	${Q}$(CC) $(HOSTTOOL_CFLAGS) -o $@.$$$$.tmp $< -framework CoreFoundation -framework IOKit && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }
-endif
+	${Q}$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -o $@.$$$$.tmp $< -lm && mv -f $@.$$$$.tmp $@ || { rm -f $@.$$$$.tmp; exit 1; }

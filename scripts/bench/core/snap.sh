@@ -138,8 +138,7 @@ bench_freq_source() {
 }
 
 # bench_freq_init: the probe, once: BENCH_FREQ_PROBE, else freq.c built
-# into the temporary directory by `make freq` (the Makefile, with the
-# project's warning flags). When it cannot be built, BENCH_FREQ_WHY
+# into the temporary directory. When it cannot be built, BENCH_FREQ_WHY
 # says why and every window is "unavailable".
 bench_freq_init() {
 	[ -z "$BENCH_FREQ_BIN" ] && [ -z "$BENCH_FREQ_WHY" ] || return 0
@@ -151,13 +150,13 @@ bench_freq_init() {
 		BENCH_FREQ_WHY=not-macos
 		return 0
 	fi
-	if ! command -v cc > /dev/null 2>&1 || ! command -v make > /dev/null 2>&1; then
+	if ! command -v cc > /dev/null 2>&1; then
 		BENCH_FREQ_WHY=no-compiler
 		return 0
 	fi
 	_fi_st=0
 	bench_sv
-	bench_bounded 120 make -s -C "$BENCH_ROOT/../.." HOSTTOOLDIR="${BENCH_TMP:?}" freq \
+	bench_bounded 120 cc -O1 -o "${BENCH_TMP:?}/freq" "$BENCH_ROOT/core/freq.c" -framework CoreFoundation -framework IOKit \
 		> "${BENCH_TMP:?}/freq.cc" 2>&1 || _fi_st=$?
 	if [ "$_fi_st" -eq 0 ]; then
 		BENCH_FREQ_BIN=${BENCH_TMP:?}/freq

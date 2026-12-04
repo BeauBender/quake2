@@ -366,15 +366,16 @@ need_tools() {
     local what=$1 t; shift
     for t in "$@"; do command -v "$t" >/dev/null 2>&1 || die "$what needs $t, which is not on PATH"; done
 }
-# the external tools record and replay call (make and cc are optional: a
-# missing make skips the staleness check; framediff is built by `make framediff`)
+# the external tools record and replay call (make and cc are needed to build
+# framediff, `make framediff` in the repository, and charscan; a PINS_DIFF
+# given up front needs neither)
 pins_tools="awk basename cat cksum date dirname find git grep head ls mkdir ps rm sleep tr wc"
 # build_tool <name> <what> <source>...: prints the path of <name> in the store's
 # bin/, built with cc when missing or older than any source (the first is the
 # program). It builds to a temporary name and moves it into place, so a
 # concurrent first build never runs a half-written binary. Dies if cc fails.
 build_tool() {
-    local name=$1 what=$2 bin tmp s stale=0; shift 2
+    local name=$1 what=$2 bin tmp s built stale=0; shift 2
     bin="$(store)/bin/$name"
     [ -x "$bin" ] || stale=1
     for s in "$@"; do if [ "$s" -nt "$bin" ]; then stale=1; fi; done
@@ -382,17 +383,17 @@ build_tool() {
         mkdir -p "$(dirname "$bin")"
         tmp="$bin.$$.tmp"
         if [ "$name" = framediff ]; then
-            # the Makefile builds it with the project's warning flags (and moves it into place itself)
-            make -s -C "$root" HOSTTOOLDIR="$(dirname "$bin")" framediff || die "cannot build $what"
+            # the Makefile builds it in the build tree with the project's warning flags (make decides
+            # freshness there); the copy refreshes the store's binary
+            built=$(make -s -C "$root" framediff framediff-path) && cp -- "$built" "$tmp" ||
+                { rm -f "$tmp"; die "cannot build $what"; }
         elif [ "$name" = charscan ]; then
             cc -std=gnu99 -O1 -DYQ2OSTYPE='"pins"' -DYQ2ARCH='"pins"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||
                 { rm -f "$tmp"; die "cannot build $what"; }
         else
             cc -O2 -o "$tmp" "$1" -lm || { rm -f "$tmp"; die "cannot build $what"; }
         fi
-        if [ "$name" != framediff ]; then
-            mv -f "$tmp" "$bin" || { rm -f "$tmp"; die "cannot move $what into place"; }
-        fi
+        mv -f "$tmp" "$bin" || { rm -f "$tmp"; die "cannot move $what into place"; }
     fi
     echo "$bin"
 }
@@ -1340,7 +1341,7 @@ cmd_evidence() (
     local cmp rc=0 diffbin=${PINS_DIFF:-}
     wd=$(mktemp -d "${TMPDIR:-/tmp}/pins-evidence.XXXXXX"); cmp="$wd/compare.txt"
     if [ -z "$diffbin" ]; then
-        diffbin="$wd/framediff"; make -s -C "$root" HOSTTOOLDIR="$wd" framediff || { rm -rf "${wd:?}"; die "cannot build framediff"; }
+        diffbin="$wd/framediff"; { built=$(make -s -C "$root" framediff framediff-path) && cp -- "$built" "$diffbin"; } || { rm -rf "${wd:?}"; die "cannot build framediff"; }
     fi
     # ${a[@]+"${a[@]}"}: bash 3.2 under set -u calls an empty array unbound
     ( PINS_DIFF=$diffbin cmd_compare "$renderer" "$scenario" --ref "$ref" ${cmp_args[@]+"${cmp_args[@]}"} ) > "$cmp" || rc=$?
@@ -1891,7 +1892,7 @@ cmd_evidence_selftest() {
     # the templates: a synthetic set, and a built set from "evidence" with no option beyond --card,
     # over a fixture store holding the default reference (gl1) and this checkout's candidate
     local diff="$tmp/framediff" id i a b q=T1-c0ffee000000-synthetic-pattern
-    make -s -C "$root" HOSTTOOLDIR="$tmp" framediff
+    built=$(make -s -C "$root" framediff framediff-path) && cp -- "$built" "$diff"
     id=$(run_id world 1); a="$PINS_STORE/world/gl1/ref-1"; b="$PINS_STORE/world/soft/$id"
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done

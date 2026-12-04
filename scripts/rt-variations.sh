@@ -38,5 +38,5 @@ done
 python3 -I "$here/metalfx-report/mfx.py" check-out "$out" >/dev/null || exit 1
 tools=$(mktemp -d "${TMPDIR:-/tmp}/rtvartools.XXXXXX")
 trap 'rm -rf "${tools:?}"' EXIT
-make -s -C "$here/.." HOSTTOOLDIR="${tools:?}" framediff
+built=$(make -s -C "$here/.." framediff framediff-path) && cp -- "$built" "${tools:?}/framediff" || exit 1
 python3 -I "$rtvar" run "$@" --framediff "${tools:?}/framediff"

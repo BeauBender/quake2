@@ -40,6 +40,6 @@ if [ -z "$host" ]; then
 fi
 tools=$(mktemp -d "${TMPDIR:-/tmp}/mfxtools.XXXXXX")
 trap 'rm -rf "${tools:?}"' EXIT
-make -s -C "$here/.." HOSTTOOLDIR="$tools" framediff
+built=$(make -s -C "$here/.." framediff framediff-path) && cp -- "$built" "$tools/framediff" || exit 1
 cc -O2 -o "$tools/ssim" "$here/metalfx-report/ssim.c" -lm
 python3 -I "$mfx" run "$@" --framediff "$tools/framediff" --ssim "$tools/ssim"
