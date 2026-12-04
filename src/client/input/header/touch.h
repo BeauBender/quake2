@@ -167,6 +167,19 @@ int Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max);
  */
 int Touch_LabelScale(const char *label, float w_px, int max_scale);
 
+/*
+ * A rectangle r in window points to viddef pixels (FIX210), so that the
+ * overlay is drawn over the zone a finger hits. safe is the window's safe
+ * rectangle in points (SDL's), density the pixels a point, pw by ph the
+ * window in pixels and vw by vh viddef. Where viddef is the safe rectangle
+ * as ref_metal makes it (its insets, each edge rounded to the nearest
+ * pixel, rm_safe_insets), the frame lies at the rectangle's place in the
+ * window: a point x is x * density less the left inset. Otherwise the
+ * frame covers the whole window, scaled to viddef. An empty rectangle when
+ * the density or a size is not above 0.
+ */
+touch_rect_t Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh);
+
 /* The touch layer exists on this platform (iOS): elsewhere in_touch does nothing. */
 int Touch_Supported(void);
 

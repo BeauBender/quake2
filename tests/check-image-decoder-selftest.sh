@@ -103,6 +103,7 @@ stub()
 }
 
 # run <stub> [VAR=value...]: runs the check with that stub first on PATH,
+# strict (CHECK_IMAGE_DECODER_REQUIRE=1) unless a VAR says otherwise (FIX289),
 # under an alarm of $secs seconds (120 unless set); its output in
 # ${tmp}/out, its status in $rc
 secs=120
@@ -111,7 +112,7 @@ run()
 	_d=$1
 	shift
 	rc=0
-	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 "$@" \
+	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
 		perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 || rc=$?
 }
 
@@ -133,7 +134,7 @@ run_apart()
 	shift
 	rm -f "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup"
 	mkfifo "${tmp:?}/apart.ctl"
-	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 "$@" \
+	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
 		perl -MPOSIX=pause -e '
 			setpgrp(0, 0) or exit 125;
 			alarm 2 * shift;
@@ -305,6 +306,15 @@ if [ "$rc" -eq 0 ] || ! grep -qF "$cause" "${tmp:?}/out"; then
 	fail "(b) a leaks(1) that stops its target: the check did not fail at its probe (status $rc)"
 fi
 gone "${tmp:?}/stop.pids" leakprobe || fail "(b) the probe's stopped target is still there (or was never started)"
+
+# (m) FIX289: a hanging leaks(1) without CHECK_IMAGE_DECODER_REQUIRE=1 is a skip
+# with one line, and a pass
+run hang CHECK_IMAGE_DECODER_REQUIRE=0
+if [ "$rc" -ne 0 ] || ! grep -qF 'check-image-decoder: leaks skipped: leaks(1) cannot inspect a process here' "${tmp:?}/out" ||
+	! grep -qx 'check-image-decoder: ok' "${tmp:?}/out"; then
+	cat "${tmp:?}/out"
+	fail "(m) a hanging leaks(1) without CHECK_IMAGE_DECODER_REQUIRE=1: the check did not skip with one line and pass (status $rc)"
+fi
 
 # (c)
 "${tmp:?}/decoy/imgdecode_plain" &
@@ -560,4 +570,4 @@ if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails case(s) failed"
 	exit 1
 fi
-echo "$me: ok (12 cases: a hang, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch)"
+echo "$me: ok (13 cases: a hang, a hang that passes without REQUIRE, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch)"
