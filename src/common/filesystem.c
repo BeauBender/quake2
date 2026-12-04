@@ -249,6 +249,17 @@ FS_CreatePath(const char *path)
 }
 
 /*
+ * As FS_CreatePath, for a caller that can say no (scaffolding).
+ */
+qboolean
+FS_CreatePathTry(const char *path)
+{
+	FS_CreatePath(path);
+
+	return true;
+}
+
+/*
  * The directories FS_CreatePathChecked made for path: those below its
  * first there bytes, deepest first, each only while it is empty.
  */
