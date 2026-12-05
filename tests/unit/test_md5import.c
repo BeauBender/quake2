@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -798,6 +799,96 @@ TEST(md5import_dangling_link_dir_fails)
 	T_REQUIRE(lstat(path, &st) == 0);
 	T_CHECK(S_ISLNK(st.st_mode));
 	T_CHECK(lstat(target, &st) != 0);
+}
+
+/* a directory of the path is a link to one elsewhere: nothing is written
+   there (FIX257) */
+TEST(md5import_link_to_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH], target[MAX_OSPATH];
+
+	md5_gamedir("rvd/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvd/baseq2/models/.keep", "", 0);
+	snprintf(target, sizeof(target), "%s/md5imp/rvd/elsewhere", t_tmpdir());
+	T_REQUIRE(mkdir(target, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/models/monsters", game);
+	T_REQUIRE(symlink(target, path) == 0);
+
+	md5_one_fails("rvd", game);
+
+	/* rmdir takes only an empty directory */
+	T_EQ_INT(rmdir(target), 0);
+}
+
+/* a game directory such that the path of models/monsters/m/md5/a.png
+   in it is total bytes long */
+static void
+md5_long_gamedir(const char *rel, size_t total, char *out, size_t outsize)
+{
+	char dir[MAX_OSPATH];
+	size_t want = total - strlen("/models/monsters/m/md5/a.png");
+	size_t head = strlen(t_tmpdir()) + strlen("/md5imp/");
+	size_t len;
+
+	Q_strlcpy(dir, rel, sizeof(dir));
+	len = strlen(dir);
+	T_REQUIRE(head + len + 2 < want);
+
+	/* components of 100 bytes or fewer, none of them empty */
+	while (head + len < want)
+	{
+		size_t n = want - head - len - 1;
+
+		if (n > 100)
+		{
+			n = (n == 101) ? 50 : 100;
+		}
+
+		dir[len++] = '/';
+		memset(dir + len, 'n', n);
+		len += n;
+		dir[len] = '\0';
+	}
+
+	md5_gamedir(dir, out, outsize);
+	T_EQ_INT((int)strlen(out), (int)want);
+}
+
+/* the write fails after the directories were made: the path fits the
+   system, its temporary name, which is longer, does not (FIX257) */
+TEST(md5import_write_fails_leaves_no_dirs)
+{
+	char game[MAX_OSPATH];
+
+	md5_long_gamedir("rvw", PATH_MAX - 2, game, sizeof(game));
+	Cvar_Set("developer", "1");
+	t_console_reset();
+	md5_one_fails("rvw", game);
+	Cvar_Set("developer", "0");
+	T_CONSOLE_HAS(UPSCALE_SAY_WRITE);
+	T_CHECK(!md5_exists(game, "models"));
+}
+
+/* what is at the name cannot be told, after the directories were made:
+   they fit the system, the file's own path does not (FIX257). Where
+   PATH_MAX is MAX_OSPATH the path is refused before that. */
+TEST(md5import_unknown_entry_leaves_no_dirs)
+{
+	char game[MAX_OSPATH], pak[MAX_OSPATH], why[256];
+	md5import_count_t n;
+
+	md5_long_gamedir("rvu", PATH_MAX, game, sizeof(game));
+	md5_pak("rvu/pak0.pak", md5_one_png, 1, NULL, pak, sizeof(pak));
+	Cvar_Set("developer", "1");
+	t_console_reset();
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	Cvar_Set("developer", "0");
+	T_EQ_INT(n.refused, 1);
+	T_EQ_INT(n.copied + n.unchanged + n.failed, 0);
+#if PATH_MAX < MAX_OSPATH
+	T_CONSOLE_HAS(UPSCALE_SAY_UNKNOWN);
+#endif
+	T_CHECK(!md5_exists(game, "models"));
 }
 
 /* the control: a regular file at a directory above the md5 one */

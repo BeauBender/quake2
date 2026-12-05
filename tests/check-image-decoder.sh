@@ -37,9 +37,12 @@
 # with a wall bound of IMGDEC_LEAKS_PROBE_SECONDS (default 20). leaks(1)
 # that cannot inspect a process (Developer Mode off, DevToolsSecurity
 # -enable, and no unlocked session to answer the developer-tools
-# authorization) hangs; the probe then fails the check at once, with one
-# line naming that cause, instead of the leak run waiting out its bound
-# (FIX149).
+# authorization) hangs; the probe then ends the check at once instead of
+# the leak run waiting out its bound (FIX149). Under
+# CHECK_IMAGE_DECODER_REQUIRE=1 it fails, with one line naming that cause;
+# otherwise (FIX289) it prints one "leaks skipped" line and passes, as for
+# "not Darwin" and "no leaks(1)". Full coverage on such a host: enable
+# Developer Mode once, "DevToolsSecurity -enable" (admin).
 #
 # Every run has a wall bound of IMGDEC_CHECK_SECONDS (default 300), kept
 # by the process supervisor (scripts/lib/supervise.sh): at the bound it ends
@@ -239,6 +242,11 @@ else
 	fi
 	bounded "$probe" leaks --atExit -- "${tmp:?}/leakprobe" > "${tmp:?}/probe.out" 2>&1 || :
 	if [ -e "${tmp:?}/expired" ]; then
+		if [ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ]; then
+			echo "check-image-decoder: leaks skipped: leaks(1) cannot inspect a process here (Developer Mode off and no unlocked session); set CHECK_IMAGE_DECODER_REQUIRE=1 to fail instead"
+			echo "check-image-decoder: ok"
+			exit 0
+		fi
 		echo "check-image-decoder: leaks(1) could not inspect a process within $probe s: it needs Developer Mode (DevToolsSecurity -enable) or an unlocked session that answers the developer-tools authorization"
 		exit 1
 	fi

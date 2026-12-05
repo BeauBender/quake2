@@ -800,6 +800,8 @@ strlist_t FS_ListMods(void);
 
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
+qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
+void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
 
 /* MISC */

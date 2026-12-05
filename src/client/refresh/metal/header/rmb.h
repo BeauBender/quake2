@@ -36,6 +36,7 @@
 #include <stddef.h>
 
 #include "../common/mtl_ring.h"
+#include "../common/rm_safe_area.h"
 
 /* ---- capabilities ----------------------------------------------------------- */
 
@@ -232,23 +233,7 @@ typedef struct
  */
 unsigned rm_frame_remake(const rm_frame_held_t *held, int w, int h, int dw, int dh);
 
-/*
- * The rows and the column of a present blit (rm_present_region): the
- * columns start at 0 in the frame; in the drawable at dst_x, the safe
- * rectangle's left edge (0 without an inset).
- */
-typedef struct
-{
-	int src_y, dst_y;   /* the first row read from the frame, written in the drawable */
-	int dst_x;
-	int w, h;
-} rm_present_t;
-
-/* The pixels of the drawable outside its safe rectangle (iOS: the corners, the sensor housing, the home indicator), per side. */
-typedef struct
-{
-	int left, top, right, bottom;
-} rm_inset_t;
+/* rm_present_t and rm_inset_t, with the rule that fills them: common/rm_safe_area.h (FIX293, shared with the touch overlay) */
 
 /*
  * The blit of a tw by th frame to a dw by dh drawable, at gl1's place: GL
