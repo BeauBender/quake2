@@ -136,15 +136,19 @@ jobs:
         # python3 (in tests/check-ios.sh's tool list), cc, bash and /bin/ps.
         # The full history (fetch-depth: 0 above) holds the upstream commit
         # that tests/check-cvar-docs-selftest.sh compares against.
+        # leaks(1) is here and inspects a process (tests/check-image-decoder.sh
+        # runs its leak pass); a leaks(1) that hangs fails the check instead
+        # of skipping it (FIX289, FIX294).
         # Not set: the tvOS and visionOS SDKs, a Metal compiler and a Metal
-        # device, leaks(1), the VideoToolbox model and a working script(1)
-        # pty (CHECK_BENCH_TTY_REQUIRE) are not shown here.
+        # device, the VideoToolbox model and a working script(1) pty
+        # (CHECK_BENCH_TTY_REQUIRE) are not shown here.
         CHECK_IOS_REQUIRE: 1
         CHECK_EVIDENCE_REQUIRE: 1
         CHECK_AUTORELEASE_POOL_REQUIRE: 1
         CHECK_STATIC_MODULES_REQUIRE: 1
         CHECK_BENCH_REQUIRE: 1
         CHECK_CVAR_DOCS_SELFTEST_REQUIRE: 1
+        CHECK_IMAGE_DECODER_REQUIRE: 1
         # The group of tests/ci-map.txt this job runs (TASK211).
         CI_CHECKS_GROUP: ${{ matrix.group }}
       run: |
