@@ -385,7 +385,8 @@ build_tool() {
             cc -std=gnu99 -O1 -DYQ2OSTYPE='"pins"' -DYQ2ARCH='"pins"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||
                 { rm -f "$tmp"; die "cannot build $what"; }
         else
-            cc -O2 -o "$tmp" "$1" -lm || { rm -f "$tmp"; die "cannot build $what"; }
+            # framediff decides whether a pin passes, so it is built with warnings as errors; cc builds it, make is not needed
+            cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$tmp" "$1" -lm || { rm -f "$tmp"; die "cannot build $what"; }
         fi
         mv -f "$tmp" "$bin" || { rm -f "$tmp"; die "cannot move $what into place"; }
     fi
@@ -1335,7 +1336,7 @@ cmd_evidence() (
     local cmp rc=0 diffbin=${PINS_DIFF:-}
     wd=$(mktemp -d "${TMPDIR:-/tmp}/pins-evidence.XXXXXX"); cmp="$wd/compare.txt"
     if [ -z "$diffbin" ]; then
-        diffbin="$wd/framediff"; cc -O2 -o "$diffbin" "$root/scripts/pins/framediff.c" -lm || { rm -rf "${wd:?}"; die "cannot build framediff"; }
+        diffbin="$wd/framediff"; cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$diffbin" "$root/scripts/pins/framediff.c" -lm || { rm -rf "${wd:?}"; die "cannot build framediff"; }
     fi
     # ${a[@]+"${a[@]}"}: bash 3.2 under set -u calls an empty array unbound
     ( PINS_DIFF=$diffbin cmd_compare "$renderer" "$scenario" --ref "$ref" ${cmp_args[@]+"${cmp_args[@]}"} ) > "$cmp" || rc=$?
@@ -1886,7 +1887,7 @@ cmd_evidence_selftest() {
     # the templates: a synthetic set, and a built set from "evidence" with no option beyond --card,
     # over a fixture store holding the default reference (gl1) and this checkout's candidate
     local diff="$tmp/framediff" id i a b q=T1-c0ffee000000-synthetic-pattern
-    cc -O2 -o "$diff" "$root/scripts/pins/framediff.c" -lm
+    cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$diff" "$root/scripts/pins/framediff.c" -lm
     id=$(run_id world 1); a="$PINS_STORE/world/gl1/ref-1"; b="$PINS_STORE/world/soft/$id"
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
