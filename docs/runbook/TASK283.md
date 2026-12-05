@@ -203,3 +203,26 @@ on the head):
   accepted`;
 - head: `check-qfopen-sites: ok (25 write sites, each in the baseline with
   its validator, 22 self-cases refused)`.
+
+## TASK294, the remaining text-rule shapes
+
+Closed, each with a self-case:
+
+- A statement keyword (`return`, `else`, `case`, `goto`, `do`, `sizeof`) at
+  column 0 before the name is a call, not a declaration:
+  `return fopen(x, "w");` is a site.
+- A `?` or a `,` outside any inner parentheses in a guard's condition refuses
+  the guard (`|| c ? 0 : 0` and `|| 0, 0` after the validator call).
+
+Known limits, written in the script header too, and not closed:
+
+- a guard block left through `goto` rather than `return`: the rule reads
+  returns only and does not analyse a `goto`, and a shape that is accepted
+  has been seen;
+- a guard inside a `/*` comment opened mid-line on an earlier line: the line
+  is read as code;
+- `open()` with numeric flags (`open(x, 0x601, 0644)`): not a site, since
+  `open` is not a listed name and the flags are not `O_*` names.
+
+Head: `check-qfopen-sites: ok (25 write sites, each in the baseline with its
+validator, 25 self-cases refused)`.

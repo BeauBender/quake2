@@ -11,7 +11,15 @@
 # the name and its opening parenthesis on one line. Known limits, not seen:
 # the name and "(" on different lines; a function pointer assigned "= fopen"
 # and called through; and open() with its flags in a macro (a #define line
-# is skipped and open is not a listed name). A line is a comment only when
+# is skipped and open is not a listed name); open() with numeric flags
+# (open(x, 0x601, 0644)), which is not a site, the header naming only the
+# macro form; a guard block left through goto rather than return, which the
+# rule does not analyse (it reads returns only, and a goto shape can be
+# accepted); and a guard inside a /* comment opened mid-line on an
+# earlier line, which is read as code (TASK294 left
+# these three open). A declaration is skipped, a line with a statement
+# keyword before the name (return fopen(...) at column 0) is a call. A
+# line is a comment only when
 # it starts with /*, //, */ or "*" then a space or the end of the line; code
 # after a leading /* */ is scanned. The baseline line is:
 #
@@ -32,7 +40,9 @@
 #                        on it would hide all of its callers
 #
 # The guards are anchored: after the validator call comes the end of the
-# condition or "||", so "if (!X(n) && 0)" does not count.
+# condition or "||", so "if (!X(n) && 0)" does not count, and a "?" or a
+# "," outside any inner parentheses in the condition refuses the guard
+# ("|| c ? 0 : 0", "|| 0, 0").
 # The first four are checked: the guard must be an `if (` line in the same
 # function, before the open, whose own body returns (the single statement
 # after the condition, or a statement of its { } block); comment lines do
@@ -173,6 +183,25 @@ scan()
 			}
 			return 0
 		}
+		# topbad(i): the if-condition that starts on line i holds a "?" or a
+		# "," outside quoted text and outside any inner parentheses, so what
+		# follows the validator call may be a ?: or a comma expression that
+		# makes the whole condition false whatever the validator says
+		function topbad(i,   d, e, buf, k, c, q, n) {
+			buf = code[i]; d = net(code[i]); e = i
+			while (d > 0 && e < i + 10 && e < NR) { e++; if (!cm[e]) { buf = buf " " code[e]; d += net(code[e]) } }
+			sub(/^[ \t]*if \(/, "", buf)
+			n = 1; q = ""
+			for (k = 1; k <= length(buf); k++) {
+				c = substr(buf, k, 1)
+				if (q != "") { if (c == "\\") k++; else if (c == q) q = ""; continue }
+				if (c == "\"" || c == "\047") q = c
+				else if (c == "(") n++
+				else if (c == ")") n--
+				else if (n == 1 && (c == "?" || c == ",")) return 1
+			}
+			return 0
+		}
 		{ raw[NR] = $0 }
 		END {
 			inblock = 0; cur = ""
@@ -209,7 +238,7 @@ scan()
 					k = "dotdot-test"; x = t; sub(/^if \(strstr\(/, "", x); sub(/, "\.\."\).*/, "", x); dx[i] = trim(x)
 				}
 				if (k == "") continue
-				if (guarded(i)) gl[i] = k
+				if (guarded(i) && !topbad(i)) gl[i] = k
 			}
 			for (s = 1; s <= NR; s++) {
 				if (cm[s]) continue
@@ -431,7 +460,16 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	printf '\nFILE *\nNewWriter(const char *x)\n{\nreturn fopen(x, "w");\n}\n' >> "${scratch:?}/src/client/cl_main.c"
 	runcase "return fopen at column 0" "unlisted write site.*NewWriter"
 
-	selfmsg=", 23 self-cases refused"
+	# TASK294: "|| ? 0 : 0" and "|| 0, 0" after the validator never return
+	mkcopy
+	sed 's/if (!RTP_NameOk(cmd, name) ||.*/if (!RTP_NameOk(cmd, name) || cmd ? 0 : 0)/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
+	runcase "validator followed by a ?: that hides it" "without RTP_NameOk"
+
+	mkcopy
+	sed 's/if (!RTP_NameOk(cmd, name) ||.*/if (!RTP_NameOk(cmd, name) || 0, 0)/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
+	runcase "validator followed by a top-level comma" "without RTP_NameOk"
+
+	selfmsg=", 25 self-cases refused"
 else
 	selfmsg=""
 fi
