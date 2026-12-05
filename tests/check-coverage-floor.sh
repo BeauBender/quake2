@@ -38,14 +38,33 @@ run() {
 
 run "old one-line file" 0 'llvm-cov 33' 'gcov 25'
 run "total below floor" 1 'llvm-cov 51'
-run "directory at floor" 0 'llvm-cov 33' 'llvm-cov src/common 50'
-run "directory above floor (ratchet hint)" 0 'llvm-cov 33' 'llvm-cov src/server 48'
+run "directory exactly at floor" 0 'llvm-cov 33' 'llvm-cov src/server 50'
+run "directory above floor (ratchet hint)" 0 'llvm-cov 33' 'llvm-cov src/common 49'
 run "directory below floor" 1 'llvm-cov 33' 'llvm-cov src/common 51'
-run "unknown directory" 1 'llvm-cov 33' 'llvm-cov src/commmon 10'
+run "unknown directory (floor 0)" 1 'llvm-cov 33' 'llvm-cov src/commmon 0'
 run "gcov directory lines are not checked" 0 'llvm-cov 33' 'gcov 25' 'gcov src/nowhere 99'
 run "non-numeric directory floor" 1 'llvm-cov 33' 'llvm-cov src/common x'
 run "duplicate directory line" 1 'llvm-cov 33' 'llvm-cov src/common 10' 'llvm-cov src/common 11'
 run "missing total line" 1 'llvm-cov src/common 10'
+
+# Totals exactly at the floor pass; the RATCHET line text is printed above it.
+printf '%s\n' 'TOTAL 50.00% of 1400 lines' > "${T:?}/report-at"
+printf '%s\n' 'llvm-cov 50' > "${T:?}/floor"
+sh scripts/coverage-check.sh "${T:?}/floor" llvm-cov "${T:?}/report-at" > "${T:?}/out" 2>&1 || { echo "FAIL: total exactly at floor" >&2; cat "${T:?}/out" >&2; bad=1; }
+printf '%s\n' 'llvm-cov 33' 'llvm-cov src/common 49' > "${T:?}/floor"
+sh scripts/coverage-check.sh "${T:?}/floor" llvm-cov "${T:?}/report" > "${T:?}/out" 2>&1 || true
+grep -q "RATCHET: src/common measured 50.80% (llvm-cov) is at least one whole percent above the floor of 49%" "${T:?}/out" || { echo "FAIL: ratchet text" >&2; cat "${T:?}/out" >&2; bad=1; }
+printf '%s\n' 'llvm-cov 33' 'llvm-cov src/commmon 0' > "${T:?}/floor"
+sh scripts/coverage-check.sh "${T:?}/floor" llvm-cov "${T:?}/report" > "${T:?}/out" 2>&1 || true
+grep -q 'did not measure' "${T:?}/out" || { echo "FAIL: unknown directory message" >&2; cat "${T:?}/out" >&2; bad=1; }
+
+# --floor-only reads no report: a good file passes, a malformed one fails.
+printf '%s\n' 'llvm-cov 33' 'llvm-cov src/common 49' > "${T:?}/floor"
+sh scripts/coverage-check.sh --floor-only "${T:?}/floor" llvm-cov > "${T:?}/out" 2>&1 || { echo "FAIL: --floor-only good file" >&2; cat "${T:?}/out" >&2; bad=1; }
+printf '%s\n' 'llvm-cov 33' 'llvm-cov src/common x' > "${T:?}/floor"
+if sh scripts/coverage-check.sh --floor-only "${T:?}/floor" llvm-cov > "${T:?}/out" 2>&1; then echo "FAIL: --floor-only accepted a malformed file" >&2; bad=1; fi
+grep -q 'whole number' "${T:?}/out" || { echo "FAIL: --floor-only message" >&2; cat "${T:?}/out" >&2; bad=1; }
+grep -q -- '--floor-only' scripts/coverage.sh || { echo "FAIL: scripts/coverage.sh does not validate the floor file before the build" >&2; bad=1; }
 
 # The message names the directory, the measured value and the floor.
 printf '%s\n' 'llvm-cov 33' 'llvm-cov src/common 51' > "${T:?}/floor"

@@ -3,10 +3,22 @@
 # can run it on sample files. Usage: coverage-check.sh <floorfile> <tool> <report>
 # <report> is the report scripts/coverage.sh prints (the "by top-level
 # directory" rows end in "/**"; the last line is "TOTAL <pct>% of <n> lines").
+# With --floor-only (usage: coverage-check.sh --floor-only <floorfile> <tool>)
+# only the floor file is validated and no report is read, so scripts/coverage.sh
+# can reject a malformed floor file before its full instrumented build.
 # Exit 1 on a floor below which the measurement fell or on a malformed floor
 # file; the floor file format is documented in scripts/coverage-floor.
 set -eu
-[ $# -eq 3 ] || { echo "usage: coverage-check.sh <floorfile> <tool> <report>" >&2; exit 2; }
+# The directory loop splits a word list; a floor line must never glob.
+set -f
+floor_only=0
+if [ "${1:-}" = --floor-only ]; then
+	floor_only=1
+	shift
+	[ $# -eq 2 ] || { echo "usage: coverage-check.sh --floor-only <floorfile> <tool>" >&2; exit 2; }
+	set -- "$1" "$2" /dev/null
+fi
+[ $# -eq 3 ] || { echo "usage: coverage-check.sh [--floor-only] <floorfile> <tool> <report>" >&2; exit 2; }
 floorfile=$1
 tool=$2
 report=$3
@@ -31,6 +43,8 @@ bad=$(awk -v t="$tool" '$1 == t && NF == 3 && $3 !~ /^[0-9]+$/ { print; exit }' 
 [ -z "$bad" ] || fail "$floorfile: the floor of '$bad' must be a whole number of percent"
 dupe=$(awk -v t="$tool" '$1 == t && NF == 3 { if (seen[$2]++) { print $2; exit } }' "$floorfile")
 [ -z "$dupe" ] || fail "$floorfile: the directory '$dupe' has two '$tool' lines"
+
+[ "$floor_only" -eq 0 ] || exit 0
 
 total=$(awk '/^TOTAL/ { sub(/%/, "", $2); print $2 }' "$report")
 [ -n "$total" ] || fail "no TOTAL line in $report"
