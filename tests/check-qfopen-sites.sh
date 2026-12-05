@@ -425,7 +425,12 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	sed 's/if (!RTP_NameOk(cmd, name) ||/if (!RTP_NameOk(cmd, name) \&\& 0 ||/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
 	runcase "validator anded with 0" "without RTP_NameOk"
 
-	selfmsg=", 22 self-cases refused"
+	# TASK294: a statement keyword before the name is a call, not a declaration
+	mkcopy
+	printf '\nFILE *\nNewWriter(const char *x)\n{\nreturn fopen(x, "w");\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "return fopen at column 0" "unlisted write site.*NewWriter"
+
+	selfmsg=", 23 self-cases refused"
 else
 	selfmsg=""
 fi
