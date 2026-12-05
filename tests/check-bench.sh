@@ -3253,6 +3253,37 @@ EOF
 	[ "$fails" -eq 0 ]
 }
 
+# The strict flags reach the frequency probe's build (TASK303 review round 1):
+# BENCH_FREQ_CFLAGS with a flag the compiler turns into an error gives
+# BENCH_FREQ_WHY=build-failed, and empty flags build it.
+t_freq_cflags() {
+	fresh freqflags
+	if [ "$(uname -s)" != Darwin ] || ! command -v cc > /dev/null 2>&1; then
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "t_freq_cflags: CHECK_BENCH_REQUIRE=1 and there is no cc or this is not macOS"; return 1; }
+		echo "$me: t_freq_cflags skipped: no cc or not macOS"
+		return 0
+	fi
+	for _c in '-Wbogus-flag-x -Werror' ''; do
+		_st=0
+		env BENCH_FREQ_CFLAGS="$_c" sh -c '
+			R=$1
+			BENCH_ROOT=$R
+			. "$R/core/common.sh" && . "$R/core/snap.sh" || exit 9
+			bench_tmp
+			BENCH_FREQ_PROBE=
+			bench_freq_init
+			printf "why=%s bin=%s\n" "$BENCH_FREQ_WHY" "$BENCH_FREQ_BIN"
+			exit 0' sh "$R" > "${E:?}/fi.out" 2> "${E:?}/fi.err" || _st=$?
+		[ "$_st" -eq 0 ] || bad "freq cflags: [$_c] the init exited $_st: $(tr '\n' ' ' < "${E:?}/fi.err")"
+		if [ -n "$_c" ]; then
+			grep -qx 'why=build-failed bin=' "${E:?}/fi.out" || bad "freq cflags: a flag the compiler refuses did not fail the build: [$(tr '\n' '|' < "${E:?}/fi.out")]"
+		else
+			grep -q '^why= bin=.*/freq$' "${E:?}/fi.out" || bad "freq cflags: empty flags did not build the probe: [$(tr '\n' '|' < "${E:?}/fi.out")] [$(tr '\n' '|' < "${E:?}/fi.err")]"
+		fi
+	done
+	[ "$fails" -eq 0 ]
+}
+
 # A probe that cannot read the host says why in its dump, and the run file
 # carries that reason, not the delta's no-dump (TASK166 review round 1).
 t_freq_reason() {
@@ -3543,7 +3574,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_freq_cflags t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3720,6 +3751,7 @@ mutant sv-reason-host core/host.sh '		bench_sv' '		:' t_sv_path || mfail=1
 mutant_next 'bench_bounded 15 top' sv-reason-top core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
 mutant_next 'bench_bounded 15 ioreg' sv-reason-ioreg core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
 mutant_next 'bench_bounded 30 "$BENCH_SNAP_READER"' sv-reason-reader core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
+mutant freq-cflags-dropped core/snap.sh 'cc -O1 ${BENCH_FREQ_CFLAGS:-} -o' 'cc -O1 -o' t_freq_cflags || mfail=1
 mutant_next 'bench_bounded 120 cc' sv-reason-freqinit core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
 mutant_next '"$BENCH_FREQ_BIN" dump' sv-reason-freqdump core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1
 mutant_next '"$BENCH_FREQ_BIN" delta' sv-reason-freqwindow core/snap.sh 'bench_sv' ':' t_sv_path || mfail=1

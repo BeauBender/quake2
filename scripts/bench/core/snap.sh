@@ -158,6 +158,7 @@ bench_freq_init() {
 		BENCH_FREQ_WHY=no-compiler
 		return 0
 	fi
+	# a strict-flag build failure degrades to freq=unavailable reason=build-failed; that is intended
 	_fi_st=0
 	bench_sv
 	bench_bounded 120 cc -O1 ${BENCH_FREQ_CFLAGS:-} -o "${BENCH_TMP:?}/freq" "$BENCH_ROOT/core/freq.c" -framework CoreFoundation -framework IOKit \

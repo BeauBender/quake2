@@ -256,6 +256,30 @@ refuse_set env-twice "$ok_set env.MTL_GPU_TIME=1 env.MTL_GPU_TIME=1" 'env.MTL_GP
 # ---- the preflight -----------------------------------------------------------
 
 mkcase all "$ok_set cvar.r_metalfx=2" 'physical-gpu raytracing metalfx'
+# The preflight gives the core the Makefile's HOST_TOOL_WARN as BENCH_FREQ_CFLAGS
+# (TASK303 review round 1). preflight_flags <root>: the variable after a preflight
+# that starts with it unset; a mutant root without the q2_freq_cflags call leaves it unset.
+preflight_flags() {
+	(
+		Q2H_ROOT=$1
+		export Q2H_ROOT
+		BENCH_Q2_CAPS=${T:?}/caps-all
+		export BENCH_Q2_CAPS
+		q2h "${T:?}/all.case" q2_preflight_flags 2> /dev/null
+	)
+}
+q2_preflight_flags() {
+	unset BENCH_FREQ_CFLAGS
+	# the real make: the stub first on PATH refuses to run
+	PATH=${real_make_dir:?}:$PATH
+	adapter_preflight > /dev/null || true
+	printf 'flags=%s\n' "${BENCH_FREQ_CFLAGS-unset}"
+}
+real_make_dir=$(dirname "$(PATH=${PATH#"${T:?}/bin:"} command -v make)")
+_hw=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; printf 'include Makefile\nq2-want-warn:\n\t@echo $(HOST_TOOL_WARN)\n' |
+	"$real_make_dir/make" -s -C "$REAL/../.." -f - q2-want-warn 2> /dev/null)
+[ -n "$_hw" ] || bad "the Makefile prints no HOST_TOOL_WARN"
+[ "$(preflight_flags "$REAL")" = "flags=$_hw" ] || bad "the preflight left BENCH_FREQ_CFLAGS as [$(preflight_flags "$REAL")], not the Makefile's HOST_TOOL_WARN [$_hw]"
 if BENCH_Q2_CAPS=${T:?}/caps-all q2h "${T:?}/all.case" adapter_preflight > "${T:?}/pre.out" 2> "${T:?}/pre.err"; then
 	for l in pre.caps=file pre.physical-gpu=yes pre.raytracing=yes pre.metalfx=yes pre.metalfx-temporal=yes \
 		pre.metal_debug_layer=off pre.basedir=ok pre.screen=unlocked pre.engines=0 pre.renderer=metal; do
@@ -965,6 +989,15 @@ if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
 	bad "the mutant did not apply"
 elif e2e_refusal "$M" > /dev/null 2>&1; then
 	bad "the mutant (the requires check dropped) passed the refusal test"
+fi
+# the freq-flags mutant (TASK303): the preflight without its q2_freq_cflags call
+sed 's/^\tq2_freq_cflags$/\t:/' "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+	bad "the freq-flags mutant did not apply"
+elif [ "$(preflight_flags "$M")" = "flags=$_hw" ]; then
+	bad "the mutant (the q2_freq_cflags call dropped) passed the freq-flags test"
+else
+	echo "$me: mutant (the q2_freq_cflags call dropped): caught by the freq-flags test"
 fi
 # the build mutants: <sed expression>|<what it drops>
 for mu in 's/^adapter_build() {$/adapter_build() { return 0/|adapter_build returning at once' \
