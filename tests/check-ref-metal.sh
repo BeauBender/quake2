@@ -1968,6 +1968,27 @@ if [ -n "$rrp" ]; then
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
+# FIX293: the touch overlay (src/client/input/touch.c) and ref_metal (rm_pure.c) share one safe-area rule
+# (common/rm_safe_area.h): one binary links both real files, and every zone corner the overlay draws must land at
+# the frame position of the window pixel the renderer shows there, over windows, densities, safe rectangles and
+# frame sizes that include a frame that is not the safe rectangle
+rsap=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! $cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" \
+	-o "${tmp:?}/rm_safe_area_parity_test" tests/metal/rm_safe_area_parity_test.c src/client/input/touch.c \
+	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
+	> "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_safe_area_parity_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_safe_area_parity_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_safe_area_parity_test.c failed: the touch overlay and the renderer place the frame differently"
+else
+	rsap=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_safe_area_parity_test: //')
+	case $rsap in *", 0 failed") ;; *) bad "tests/metal/rm_safe_area_parity_test.c printed no result line"; rsap="";; esac
+fi
+seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}"
+
 # FIX247: no mirrored reader is left out of the parity test. Every VidRules_* function of vidrules.c that mirrors a
 # renderer reader carries a "/* mirror: <rm_fn> */" line above its return type, and the test must name both; every
 # VidRules_* function that takes a float and has no tag must be on the exempt list below, with its reason.

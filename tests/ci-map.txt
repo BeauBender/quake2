@@ -174,6 +174,7 @@ mutants check-require-guards.sh tests/check-bench.sh
 mutants check-require-guards.sh tests/check-cvar-docs-selftest.sh
 mutants check-require-guards.sh tests/check-ref-metal.sh
 mutants check-require-guards.sh tests/check-metal-shim.sh
+mutants check-require-guards.sh tests/check-image-decoder.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
@@ -183,7 +184,6 @@ product CHANGELOG
 product LICENSE
 product .claude/*
 product .githooks/*
-product .devcontainer/*
 product .editorconfig
 product .shellcheckrc
 product doc/*
