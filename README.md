@@ -140,15 +140,19 @@ On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
 nothing is installed. The dedicated server and the game module need only the
 Xcode toolchain.
 
-CI builds and tests on macOS only. It builds the default targets, links the static
-modules executable (`tests/check-static-modules.sh --full`), runs the unit
-tests, the coverage check and the invariants in `tests/ci-checks.txt`. Those
-include `check-ios.sh`, `check-tvos.sh` and `check-visionos.sh`, which compile
-the simulator and device objects, and `check-unit-sanitizers.sh`. CodeQL
-compiles `ref_metal` without its shaders, and Cppcheck analyses the source
-on a Linux runner. Built
-only locally: the linked app bundles, the Metal shaders, runs in a simulator
-or on a device, and any run with game data.
+CI builds and tests on macOS only. It builds the default targets, links the
+static modules executable (`tests/check-static-modules.sh --full`), runs the
+unit tests, the coverage check and the invariants in `tests/ci-checks.txt`.
+Those include `check-ios.sh`, which compiles the iOS simulator objects and,
+when the iPhone SDK is present, the device objects; `check-tvos.sh` and
+`check-visionos.sh`, which compile simulator objects only; and
+`check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
+and Cppcheck analyses the source on a Linux runner.
+
+Built only locally, never in CI: the linked app bundles (`tests/check-ios.sh
+--full` builds the iOS simulator bundle with `make ios` and, with the iPhone
+SDK, the device bundle with `make ios IOS_SDK=iphoneos`), the Metal shaders,
+runs in a simulator or on a device, and any run with game data.
 
 ## Documentation
 
