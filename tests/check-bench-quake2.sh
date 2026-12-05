@@ -291,11 +291,11 @@ refuse_pre raytracing "${T:?}/caps-nort" 'raytracing' 'requires raytracing, and 
 refuse_pre vm "${T:?}/caps-vm" 'physical-gpu' 'requires physical-gpu, and this host has no'
 refuse_pre metalfx "${T:?}/caps-vm" 'metalfx' 'requires metalfx, and this host has unknown'
 # r_metalfx 2 needs the temporal scaler; r_metalfx 1 runs without it
-mkcase fx "$ok_set cvar.r_metalfx=2" metalfx
-if with_env BENCH_Q2_CAPS="${T:?}/caps-spatial" -- q2h "${T:?}/fx.case" adapter_preflight > /dev/null 2> "${T:?}/fx.err"; then
+mkcase fxtemporal "$ok_set cvar.r_metalfx=2" metalfx
+if with_env BENCH_Q2_CAPS="${T:?}/caps-spatial" -- q2h "${T:?}/fxtemporal.case" adapter_preflight > /dev/null 2> "${T:?}/fxtemporal.err"; then
 	bad "preflight temporal: a case running r_metalfx 2 is accepted on a device without the temporal scaler"
-elif ! grep -q 'requires metalfx-temporal, and this host has no' "${T:?}/fx.err"; then
-	bad "preflight temporal: refused without naming metalfx-temporal: $(cat "${T:?}/fx.err")"
+elif ! grep -q 'requires metalfx-temporal, and this host has no' "${T:?}/fxtemporal.err"; then
+	bad "preflight temporal: refused without naming metalfx-temporal: $(cat "${T:?}/fxtemporal.err")"
 fi
 mkcase fx1 "$ok_set cvar.r_metalfx=1" metalfx
 with_env BENCH_Q2_CAPS="${T:?}/caps-spatial" -- q2h "${T:?}/fx1.case" adapter_preflight > "${T:?}/fx1.out" 2> "${T:?}/fx.err" ||
@@ -737,6 +737,15 @@ printf 'metric.fullscreen=1\nmetric.drawable_w=5120\nmetric.drawable_h=2880\n' |
 printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nSetting mode 4: 640x480 (vid_fullscreen 0)\nDrawable size: 640x480\n' > "${T:?}/win.log"
 q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/win.log" > "${T:?}/w.out" 2> /dev/null || true
 printf 'metric.fullscreen=0\nmetric.drawable_w=640\nmetric.drawable_h=480\n' | cmp -s - "${T:?}/w.out" || bad "the window metrics after a fall back to a window: $(tr '\n' ' ' < "${T:?}/w.out")"
+# two mode lines run together on one line (the engine's output and another writer's interleaved): both
+# readers take the first "Setting mode " on the line, so a case that asked for full screen is read as full
+# screen by q2_check_log and by the metrics (a greedy match read the last one on the line, a window)
+printf 'Loading library: ref_metal.dylib\n689 frames, 0.1 seconds: 6890.0 fps\nSetting mode -1: 640x480 (vid_fullscreen 1) Setting mode 4: 640x480 (vid_fullscreen 0)\n' > "${T:?}/mode1.log"
+mkcase fsmode "$ok_set fullscreen=1"
+if ! q2h "${T:?}/fsmode.case" q2_check_log "${T:?}/mode1.log" 2> "${T:?}/mode1.err"; then
+	bad "setting-mode: a full screen case whose first mode line on a joined line says 1 was refused: $(cat "${T:?}/mode1.err")"
+fi
+q2h "${T:?}/fsmode.case" adapter_metrics "${T:?}/fsmode.case" "${T:?}/mode1.log" 2> /dev/null | grep -qx 'metric.fullscreen=1' || bad "setting-mode: the metrics of the joined mode line do not say metric.fullscreen=1"
 # no gpu_ms line, no metric
 q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/metrics.log" > "${T:?}/g2.out" 2> /dev/null || true
 ! grep -q 'gpu_frame_ms\|rtdt_ms\|rtmodels_ms\|rtwater_ms\|stage_' "${T:?}/g2.out" || bad "a log without them gave a frame metric: $(tr '\n' ' ' < "${T:?}/g2.out")"
@@ -833,10 +842,10 @@ cmp -s "${T:?}/fx.want" "${T:?}/fx.got" || bad "the split-frame fixture (test gp
 MF=${T:?}/mutant-fx
 mkdir -p "$MF"
 cp -R "$REAL/." "$MF/"
-for mu in 's/g += f\[3\]/g = f[3]/@the last buffer instead of the sum' \
-	's/if (f\[4\] == "frame") {/if (1) {/@every line a frame'; do
-	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$MF/adapters/quake2.sh"
-	if cmp -s "$REAL/adapters/quake2.sh" "$MF/adapters/quake2.sh"; then
+for mu in 's/gpu_ms_sum += f\[3\]/gpu_ms_sum = f[3]/@the last buffer instead of the sum' \
+	's/if (f\[4\] != "frame")/if (0)/@every line a frame'; do
+	sed "${mu%%@*}" "$REAL/adapters/gpu_ms.awk" > "$MF/adapters/gpu_ms.awk"
+	if cmp -s "$REAL/adapters/gpu_ms.awk" "$MF/adapters/gpu_ms.awk"; then
 		bad "the fixture mutant (${mu#*@}) did not apply"
 		continue
 	fi
@@ -1062,14 +1071,16 @@ done
 # frames after the timedemo line counted, skip= ignored, p95 as p90, the render
 # stage line read as compute, and skip= ignored for the model pass, must each change the
 # synthetic log's metrics
-for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
-	's/!td \&\& s ~ \/^ref_metal: gpu_ms/s ~ \/^ref_metal: gpu_ms/@the frames after the timedemo line counted' \
+for mu in 's/gpu_ms_sum += f\[3\]/gpu_ms_sum = f[3]/@the frame cut to its last line' \
+	's/!td \&\& (gm = gpu_ms_frame/(gm = gpu_ms_frame/@the frames after the timedemo line counted' \
 	's/++gf > skip + 0/++gf > 0/@skip= ignored for the frames' \
 	's/int((19 \* n + 19) \/ 20)/int((9 * n + 9) \/ 10)/@p95 as p90' \
 	's/{ sts = 1 }/{ sts = 0 }/@the render stage line read as the compute dispatch' \
 	's/++rm > skip + 0 \&\& //@skip= ignored for the model pass'; do
+	# the frame rule is in gpu_ms.awk, the rest in quake2.sh: the change is made to whichever has the text
 	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
-	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+	sed "${mu%%@*}" "$REAL/adapters/gpu_ms.awk" > "$M/adapters/gpu_ms.awk"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh" && cmp -s "$REAL/adapters/gpu_ms.awk" "$M/adapters/gpu_ms.awk"; then
 		bad "the frame mutant (${mu#*@}) did not apply"
 		continue
 	fi
@@ -1083,6 +1094,7 @@ for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
 	fi
 	unset Q2H_ROOT
 done
+cp "$REAL/adapters/gpu_ms.awk" "$M/adapters/gpu_ms.awk"  # the later mutants run on the real frame rule
 # the refusal mutants (FIX248): the timedemo refusal dropped, the demo hash not compared. Each is
 # run through the cases above that want the refusal.
 for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\&/false \&\&/@the timedemo refusal dropped' \

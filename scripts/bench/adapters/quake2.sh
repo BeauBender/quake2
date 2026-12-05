@@ -959,7 +959,7 @@ adapter_metrics() {
 	# console text does not always end in a newline before the next print,
 	# and the shim writes to standard error, unbuffered, between them.
 	_qm_after=$(q2_word after_frame)
-	awk -v skip="${_qm_skip:-0}" -v after="${_qm_after:-0}" -v d="$_qm_d" '
+	awk -v skip="${_qm_skip:-0}" -v after="${_qm_after:-0}" -v d="$_qm_d" -f "${BENCH_ROOT:?}/adapters/gpu_ms.awk" -f /dev/stdin "${_qm_log:?}" << 'AWK' || return 1
 		function num(s) { return s ~ /^[0-9]+(\.[0-9]+)?$/ }
 		# a pass line of b fields, then the traced size (6 more) and the RT7 rejections of TASK246 (6, or 4 with no share)
 		function fits(n, b,   e) {
@@ -1014,17 +1014,12 @@ adapter_metrics() {
 			n = split(s, f, " ")
 			if (++ra > skip + 0 && f[5] + 0 > after + 0 && fits(n, 25) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
-		# the GPU time of a frame (MTL_GPU_TIME): the gpu_ms lines to the one that ends "frame", the frames past
-		# skip and before the timedemo line (the engine draws on after the demo; those frames are not the demo)
-		{ s = from("ref_metal: gpu_ms ") }
-		!td && s ~ /^ref_metal: gpu_ms [0-9]+(\.[0-9]+)?( frame)?$/ {
-			split(s, f, " ")
-			g += f[3]
-			if (f[4] == "frame") {
-				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
-				gt[gf] = g
-				g = 0
-			}
+		# the GPU time of a frame (MTL_GPU_TIME): gpu_ms.awk's gpu_ms_frame() (the one definition, which
+		# scripts/metalfx-report/mfx.py runs too), the frames past skip and before the timedemo line (the
+		# engine draws on after the demo; those frames are not the demo)
+		!td && (gm = gpu_ms_frame($0)) >= 0 {
+			if (++gf > skip + 0) print gm > (d "/gpu_frame_ms")
+			gt[gf] = gm
 		}
 		# the temporal, model and water passes (r_rt_stats 2): a "-" is a pass that was not timed
 		{ s = from("ref_metal: rt direct temporal: frame ") }
@@ -1078,7 +1073,8 @@ adapter_metrics() {
 			}
 			if (rt && num(rr) && num(rw) && rw + 0 > 0)
 				printf "metric.presented_rate=%s\nmetric.rate_window_s=%s\nmetric.rate_presented=%s\nmetric.held=%s\n", rr, rw, rp, rh
-		}' "${_qm_log:?}" || return 1
+		}
+AWK
 	for _qm_n in scaler_ms rts_ms rts_traced_ms rtao_ms; do
 		[ -s "$_qm_d/$_qm_n" ] || continue
 		_qm_s=$(bench_stats < "$_qm_d/$_qm_n") || return 1

@@ -98,6 +98,7 @@ mutants check-metalfx-report.sh scripts/lib/bounded.py
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
+mutants check-metalfx-report.sh scripts/bench/adapters/gpu_ms.awk
 mutants check-metalfx-report.sh scripts/pins/*
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*

@@ -298,8 +298,10 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
-    mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
+    mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" "$1/scripts/bench/adapters" || return 1
     cp "$(dirname "$2")/../lib/bounded.py" "$1/scripts/lib/" || return 1
+    # the one definition of a frame's GPU time (TASK267), which gpu_frames runs: the bench adapter's awk file
+    cp "$(dirname "$2")/../bench/adapters/gpu_ms.awk" "$1/scripts/bench/adapters/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -1145,7 +1147,7 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
     case " ${MFX_MUTANTS:-} " in "  "|*" $name "*) ;; *) return;; esac  # MFX_MUTANTS="a b": only these (while iterating)
     if [ -n "$msk" ]; then  # the mutants left out: the change is made, and nothing runs
         local from="$SRC/mfx.py"
-        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
+        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; elif [ "$kind" = awk ]; then from="$root/scripts/bench/adapters/gpu_ms.awk"; fi
         python3 -I "$HELP" mutate "$from" "$tmp/skip.out" "$@" > "$tmp/skip.log" || bad "mutant $name: $(cat "$tmp/skip.log")"
         ns=$((ns+1))
         return
@@ -1159,6 +1161,8 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
         mkdir -p "$mdir/w"; mktree "$mdir" "$SRC/mfx.py"
         if [ "$kind" = py ]; then
             python3 -I "$HELP" mutate "$SRC/mfx.py" "$sub/mfx.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
+        elif [ "$kind" = awk ]; then
+            python3 -I "$HELP" mutate "$root/scripts/bench/adapters/gpu_ms.awk" "$mdir/scripts/bench/adapters/gpu_ms.awk" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         elif [ "$kind" = lib ]; then
             python3 -I "$HELP" mutate "$root/scripts/lib/bounded.py" "$mdir/scripts/lib/bounded.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         else
@@ -1285,8 +1289,9 @@ mutant recover-off cfg-recover py 'belongs to a run that was killed
 mutant pair-by-name frames-pair py 'k = f[:-4].rsplit("-", 1)[-1]' 'k = f'
 mutant order-by-string frames-order py 'return sorted(frames, key=int)' 'return sorted(frames)'
 mutant stats-one-word stats-multi py 'reset [a-z ]+, scaler' 'reset \w+, scaler'
-mutant gpu-last-buffer frames-gpu py 'acc += float(m.group(1))' 'acc = float(m.group(1))'
-mutant gpu-unanchored frames-gpu py 'GPU_MS_RE.fullmatch(line[i:])' 'GPU_MS_RE.match(line[i:])'
+mutant gpu-last-buffer frames-gpu awk 'gpu_ms_sum += f[3]' 'gpu_ms_sum = f[3]'
+mutant gpu-unanchored frames-gpu awk '( frame)?$/)' '( frame)?/)'
+mutant gpu-own-parser frames-gpu py '"gpu_ms_report=1"' '"gpu_ms_report=0"'
 mutant stats-timed-only stats-multi py 'scaler (?:([0-9.]+) ms|not timed)' 'scaler ([0-9.]+) ms'
 mutant probe-failure-ends probe-skip py 'except RuntimeError as e:
             skipped.append((oid' 'except ZeroDivisionError as e:

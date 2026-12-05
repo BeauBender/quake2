@@ -462,26 +462,22 @@ def crop_png(img, x0, y0, ww, wh, scale):
 # ---------------------------------------------------------------- engine runs
 
 TIMEDEMO_RE = re.compile(r"(\d+) frames, ([0-9.]+) seconds: ([0-9.]+) fps")
-GPU_MS_PREFIX = "ref_metal: gpu_ms "
-GPU_MS_RE = re.compile(r"ref_metal: gpu_ms ([0-9]+(?:\.[0-9]+)?)( frame)?")
+GPU_MS_AWK = os.path.join(ROOT, "scripts", "bench", "adapters", "gpu_ms.awk")
 
 
 def gpu_frames(text):
     """A frame's GPU time (TASK267, the one definition, doc/040_cvarlist.md MTL_GPU_TIME): the sum of the
     `ref_metal: gpu_ms` lines up to and including the one that ends in " frame" (a frame splits into several
-    command buffers under metal_stats 2). Read as the bench adapter's metrics awk reads it
-    (scripts/bench/adapters/quake2.sh): from the first prefix on a line, whatever another writer put before it,
-    and only a line that ends there; a sum with no " frame" after it is not a frame. Returns every frame's ms."""
-    frames, acc = [], 0.0
-    for line in text.splitlines():
-        i = line.find(GPU_MS_PREFIX)
-        m = GPU_MS_RE.fullmatch(line[i:]) if i >= 0 else None
-        if m:
-            acc += float(m.group(1))
-            if m.group(2):
-                frames.append(acc)
-                acc = 0.0
-    return frames
+    command buffers under metal_stats 2). This is not a second parser: it runs the bench adapter's own awk file
+    (scripts/bench/adapters/gpu_ms.awk, the file quake2.sh loads for its metrics) on the text, argv list and no
+    shell. Returns every frame's ms."""
+    p = subprocess.run(["awk", "-v", "gpu_ms_report=1", "-f", GPU_MS_AWK], input=text, capture_output=True,
+                       text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError("awk -f gpu_ms.awk failed (%d): %s" % (p.returncode, p.stderr.strip()[:200]))
+    return [float(x) for x in p.stdout.split()]
+
+
 STATS_RE = re.compile(r"metal_stats: metalfx [a-z ]+: input (\d+)x(\d+), output (\d+)x(\d+) at [0-9,]+, reset [a-z ]+, scaler (?:([0-9.]+) ms|not timed)")
 LOAD_RE = re.compile(r"load averages?: *([0-9.]+)")
 VALIDATION_ON = "Metal API Validation Enabled"
