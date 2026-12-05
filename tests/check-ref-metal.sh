@@ -206,7 +206,25 @@ seg() { printf '%s\t%s\n' "$1" "$2" >> "${tmp:?}/summary"; }
 
 cc=${CC:-cc}
 rm_dir=src/client/refresh/metal
-flags="-std=gnu99 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv"
+# The warning flags and the module's source list come from the Makefile (HOST_TOOL_WARN and
+# REFMETAL_OBJS_), so the host tests are held to the project's flags and name no module source
+# the module does not build (TASK303). A probe that fails or prints nothing is a broken Makefile.
+printf 'include Makefile\nrm-print-hostwarn:\n\t@echo $(HOST_TOOL_WARN)\nrm-print-objs:\n\t@echo $(REFMETAL_OBJS_)\n' > "${tmp:?}/hostprint.mk"
+hostwarn=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -s -f "${tmp:?}/hostprint.mk" rm-print-hostwarn 2> /dev/null) || hostwarn=""
+rmobjs=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -s -f "${tmp:?}/hostprint.mk" rm-print-objs 2> /dev/null) || rmobjs=""
+[ -n "$hostwarn" ] || { bad "the Makefile prints no HOST_TOOL_WARN"; hostwarn="-Wall -Wextra -Werror"; }
+[ -n "$rmobjs" ] || bad "the Makefile prints no REFMETAL_OBJS_"
+flags="-std=gnu99 $hostwarn -g -O1 -fno-strict-aliasing -fwrapv"
+# every module source a host test compiles (a "$rm_dir/<name>.c" word of this script) is one the
+# Makefile builds into ref_metal: the host tests and the module keep one source list
+if [ -n "$rmobjs" ]; then
+	for hs in $(grep -o '"\$rm_dir/[A-Za-z0-9_/]*\.c"' "$0" | sed 's|^"\$rm_dir/||;s|\.c"$||' | sort -u); do
+		case " $rmobjs " in
+		*" src/client/refresh/metal/$hs.o "*) ;;
+		*) bad "the host tests compile $rm_dir/$hs.c, which the Makefile's REFMETAL_OBJS_ does not build" ;;
+		esac
+	done
+fi
 san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
 # (b) whether the build can run, decided before any pin (FIX241): the guard of
