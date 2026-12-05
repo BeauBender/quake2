@@ -84,12 +84,25 @@ mutant()
 		echo "check-decisions-index: mutant $1 was NOT refused"
 		exit 1
 	fi
+	if ! grep -qF -- "$3" "$m/out"; then
+		echo "check-decisions-index: mutant $1 was refused for the wrong reason (wanted \"$3\"):"
+		cat "$m/out"
+		exit 1
+	fi
 	echo "check-decisions-index: mutant $1 refused: $(head -1 "$m/out")"
 }
 
-mutant row-removed '/^| \[0013\]/d'
-mutant row-for-missing-file 's/^| \[0013\](0013-videotoolbox-in-the-client\.md)/| [0099](0099-no-such-record.md)/'
-mutant wrong-file-name 's/(0013-videotoolbox-in-the-client\.md)/(0013-videotoolbox.md)/'
+mutant row-removed '/^| \[0013\]/d' 'has no row'
+mutant row-for-missing-file 's/^| \[0013\](0013-videotoolbox-in-the-client\.md)/| [0099](0099-no-such-record.md)/' 'has no row'
+mutant wrong-file-name 's/(0013-videotoolbox-in-the-client\.md)/(0013-videotoolbox.md)/' 'has no row'
 mutant duplicate-row 's/^\(| \[0012\].*\)$/\1\
-\1/'
+\1/' 'appears more than once'
+# The real 0013 row stays; one extra row is added, so only the target
+# checks can refuse it.
+mutant extra-row-missing-target '/^| \[0013\]/a\
+| [0099](0099-missing.md) | an extra row |
+' 'row 0099 links 0099-missing.md, which does not exist'
+mutant extra-row-wrong-number '/^| \[0013\]/a\
+| [0098](0012-metalfx-in-the-client.md) | an extra row |
+' 'row 0098 links 0012-metalfx-in-the-client.md, which is not a 0098 record'
 echo "check-decisions-index: mutants ok"
