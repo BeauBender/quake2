@@ -26,7 +26,9 @@
 #     stopped target survives), --events dropped (no events), the escaped
 #     scan dropped (the pid is not named). (h) is inconclusive, not failed,
 #     where the kernel's SIGHUP for an orphaned group ended its target (the
-#     group's anchor saw that HUP); CHECK_IMAGE_DECODER_REQUIRE=1 fails it.
+#     group's anchor saw that HUP); IMGDEC_SELFTEST_STRICT=1 fails it (the
+#     check's own CHECK_IMAGE_DECODER_REQUIRE is not read for (h): CI sets it
+#     for the whole group).
 # (k) the self-test itself interrupted (TERM) in its escape case: no escaped
 #     helper outlives it.
 # (l) a TERM to the check's own pid alone: the check ends, and its
@@ -103,6 +105,7 @@ stub()
 }
 
 # run <stub> [VAR=value...]: runs the check with that stub first on PATH,
+# strict (CHECK_IMAGE_DECODER_REQUIRE=1) unless a VAR says otherwise (FIX289),
 # under an alarm of $secs seconds (120 unless set); its output in
 # ${tmp}/out, its status in $rc
 secs=120
@@ -111,7 +114,7 @@ run()
 	_d=$1
 	shift
 	rc=0
-	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 "$@" \
+	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
 		perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 || rc=$?
 }
 
@@ -133,7 +136,7 @@ run_apart()
 	shift
 	rm -f "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup"
 	mkfifo "${tmp:?}/apart.ctl"
-	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 "$@" \
+	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
 		perl -MPOSIX=pause -e '
 			setpgrp(0, 0) or exit 125;
 			alarm 2 * shift;
@@ -306,6 +309,15 @@ if [ "$rc" -eq 0 ] || ! grep -qF "$cause" "${tmp:?}/out"; then
 fi
 gone "${tmp:?}/stop.pids" leakprobe || fail "(b) the probe's stopped target is still there (or was never started)"
 
+# (m) FIX289: a hanging leaks(1) without CHECK_IMAGE_DECODER_REQUIRE=1 is a skip
+# with one line, and a pass
+run hang CHECK_IMAGE_DECODER_REQUIRE=0
+if [ "$rc" -ne 0 ] || ! grep -qF 'check-image-decoder: leaks skipped: leaks(1) cannot inspect a process here' "${tmp:?}/out" ||
+	! grep -qx 'check-image-decoder: ok' "${tmp:?}/out"; then
+	cat "${tmp:?}/out"
+	fail "(m) a hanging leaks(1) without CHECK_IMAGE_DECODER_REQUIRE=1: the check did not skip with one line and pass (status $rc)"
+fi
+
 # (c)
 "${tmp:?}/decoy/imgdecode_plain" &
 decoy=$!
@@ -410,11 +422,11 @@ if mutant plainkill 's|^[[:space:]]*"\$sv" --timeout .*$|( "$@" \& _p=$!; ( slee
 		# the target gone with a HUP at the anchor: the run's group was
 		# orphaned (as on the CI runner, FIX201), and the kernel's HUP
 		# ended the target, not the check. Inconclusive there, unless
-		# CHECK_IMAGE_DECODER_REQUIRE=1 asks for every case proved.
-		if [ -f "${tmp:?}/apart.hup" ] && [ "${CHECK_IMAGE_DECODER_REQUIRE:-0}" != 1 ]; then
+		# IMGDEC_SELFTEST_STRICT=1 asks for every case proved (the check's own variable is not read here: CI sets it for the whole group).
+		if [ -f "${tmp:?}/apart.hup" ] && [ "${IMGDEC_SELFTEST_STRICT:-0}" != 1 ]; then
 			echo "$me: (h) inconclusive here: the mutant's process group was orphaned and the kernel's SIGHUP ended its target; the case is proved where groups are not orphaned"
 		elif [ -f "${tmp:?}/apart.hup" ]; then
-			fail "(h) inconclusive and CHECK_IMAGE_DECODER_REQUIRE=1: the mutant's process group was orphaned and the kernel's SIGHUP ended its target"
+			fail "(h) inconclusive and IMGDEC_SELFTEST_STRICT=1: the mutant's process group was orphaned and the kernel's SIGHUP ended its target"
 		else
 			fail "(h) a plain kill in place of the supervisor was not refused: the probe's stopped target is gone"
 		fi
@@ -560,4 +572,4 @@ if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails case(s) failed"
 	exit 1
 fi
-echo "$me: ok (12 cases: a hang, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch)"
+echo "$me: ok (13 cases: a hang, a hang that passes without REQUIRE, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch)"
