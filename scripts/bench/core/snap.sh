@@ -143,6 +143,7 @@ bench_freq_source() {
 # bench_freq_init: the probe, once: BENCH_FREQ_PROBE, else freq.c built
 # into the temporary directory. When it cannot be built, BENCH_FREQ_WHY
 # says why and every window is "unavailable".
+# shellcheck disable=SC2086 # BENCH_FREQ_CFLAGS is a word list
 bench_freq_init() {
 	[ -z "$BENCH_FREQ_BIN" ] && [ -z "$BENCH_FREQ_WHY" ] || return 0
 	if [ -n "${BENCH_FREQ_PROBE:-}" ]; then
@@ -159,7 +160,6 @@ bench_freq_init() {
 	fi
 	_fi_st=0
 	bench_sv
-	# shellcheck disable=SC2086 # BENCH_FREQ_CFLAGS is a word list
 	bench_bounded 120 cc -O1 ${BENCH_FREQ_CFLAGS:-} -o "${BENCH_TMP:?}/freq" "$BENCH_ROOT/core/freq.c" -framework CoreFoundation -framework IOKit \
 		> "${BENCH_TMP:?}/freq.cc" 2>&1 || _fi_st=$?
 	if [ "$_fi_st" -eq 0 ]; then
