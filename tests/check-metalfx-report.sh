@@ -462,6 +462,15 @@ limit" "$out"
     want_has frames-pair "paired" "$out"; want_not frames-pair "not paired" "$out"
     want_has frames-order "order 60 180 1200" "$out"
     out=$(python3 -I "$HELP" "$d" stats 2>&1); want_has stats-multi "matched 3 timed 2" "$out"
+    # a frame's GPU time (TASK267): the one definition, read as the bench adapter reads it. The fixture and the
+    # numbers are those of tests/check-bench-quake2.sh (frames 1+2+3=6, 4, 5+6=11): split frames, a line another
+    # writer broke into, and lines that do not end a frame
+    out=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx
+t = "\n".join(["ref_metal: gpu_ms 1.0000", "Map: base1ref_metal: gpu_ms 2.0000", "ref_metal: gpu_ms 3.0000 frame",
+    "ref_metal: gpu_ms 4.0000 frame", "ref_metal: gpu_ms 5.0000", "Drawable size: 640x480", "ref_metal: gpu_ms 6.0000 frame",
+    "ref_metal: gpu_ms 9.0000 frame trailing", "ref_metal: gpu_ms 100.0000"])
+print("frames %s" % mfx.gpu_frames(t))' "$d" 2>&1)
+    want_has frames-gpu "frames [6.0, 4.0, 11.0]" "$out"
 
     fi
 
@@ -1276,6 +1285,8 @@ mutant recover-off cfg-recover py 'belongs to a run that was killed
 mutant pair-by-name frames-pair py 'k = f[:-4].rsplit("-", 1)[-1]' 'k = f'
 mutant order-by-string frames-order py 'return sorted(frames, key=int)' 'return sorted(frames)'
 mutant stats-one-word stats-multi py 'reset [a-z ]+, scaler' 'reset \w+, scaler'
+mutant gpu-last-buffer frames-gpu py 'acc += float(m.group(1))' 'acc = float(m.group(1))'
+mutant gpu-unanchored frames-gpu py 'GPU_MS_RE.fullmatch(line[i:])' 'GPU_MS_RE.match(line[i:])'
 mutant stats-timed-only stats-multi py 'scaler (?:([0-9.]+) ms|not timed)' 'scaler ([0-9.]+) ms'
 mutant probe-failure-ends probe-skip py 'except RuntimeError as e:
             skipped.append((oid' 'except ZeroDivisionError as e:

@@ -462,7 +462,26 @@ def crop_png(img, x0, y0, ww, wh, scale):
 # ---------------------------------------------------------------- engine runs
 
 TIMEDEMO_RE = re.compile(r"(\d+) frames, ([0-9.]+) seconds: ([0-9.]+) fps")
-GPU_FRAME_RE = re.compile(r"ref_metal: gpu_ms ([0-9.]+) frame")
+GPU_MS_PREFIX = "ref_metal: gpu_ms "
+GPU_MS_RE = re.compile(r"ref_metal: gpu_ms ([0-9]+(?:\.[0-9]+)?)( frame)?")
+
+
+def gpu_frames(text):
+    """A frame's GPU time (TASK267, the one definition, doc/040_cvarlist.md MTL_GPU_TIME): the sum of the
+    `ref_metal: gpu_ms` lines up to and including the one that ends in " frame" (a frame splits into several
+    command buffers under metal_stats 2). Read as the bench adapter's metrics awk reads it
+    (scripts/bench/adapters/quake2.sh): from the first prefix on a line, whatever another writer put before it,
+    and only a line that ends there; a sum with no " frame" after it is not a frame. Returns every frame's ms."""
+    frames, acc = [], 0.0
+    for line in text.splitlines():
+        i = line.find(GPU_MS_PREFIX)
+        m = GPU_MS_RE.fullmatch(line[i:]) if i >= 0 else None
+        if m:
+            acc += float(m.group(1))
+            if m.group(2):
+                frames.append(acc)
+                acc = 0.0
+    return frames
 STATS_RE = re.compile(r"metal_stats: metalfx [a-z ]+: input (\d+)x(\d+), output (\d+)x(\d+) at [0-9,]+, reset [a-z ]+, scaler (?:([0-9.]+) ms|not timed)")
 LOAD_RE = re.compile(r"load averages?: *([0-9.]+)")
 VALIDATION_ON = "Metal API Validation Enabled"
@@ -1322,7 +1341,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
             for rnd in range(a.gpu_runs):
                 for oid, sets in opts:
                     _, text = timed_run(ctx, sc_sets, sets, os.path.join(work, "gpu.log"), True)
-                    fr = [float(x) for x in GPU_FRAME_RE.findall(text)]
+                    fr = gpu_frames(text)
                     if not fr:
                         raise RuntimeError("no GPU frame time lines for %s %s" % (sc, oid))
                     row[oid]["gpu"].append(median(fr))

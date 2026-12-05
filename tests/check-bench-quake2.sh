@@ -806,6 +806,51 @@ grep -v 'rt shadows: frame' "${T:?}/split.log" > "${T:?}/split-none.log"
 q2h "${T:?}/sp.case" adapter_metrics "${T:?}/sp.case" "${T:?}/split-none.log" > "${T:?}/sp.out" 2> /dev/null || true
 ! grep -q 'lit' "${T:?}/sp.out" || bad "a log without shadow lines gave a split: $(tr '\n' ' ' < "${T:?}/sp.out")"
 
+# One definition of a frame's GPU time (TASK267), read the same by the MetalFX report
+# (scripts/metalfx-report/mfx.py gpu_frames, asserted in tests/check-metalfx-report.sh on the same
+# fixture and the same numbers): three frames split over several lines, a line another writer
+# broke into, and lines that do not end a frame's sum. Frames: 1+2+3=6, 4, 5+6=11.
+gpu_fix() { # <file>
+	{
+		echo 'ref_metal: gpu_ms 1.0000'
+		echo 'Map: base1ref_metal: gpu_ms 2.0000'
+		echo 'ref_metal: gpu_ms 3.0000 frame'
+		echo 'ref_metal: gpu_ms 4.0000 frame'
+		echo 'ref_metal: gpu_ms 5.0000'
+		echo 'Drawable size: 640x480'
+		echo 'ref_metal: gpu_ms 6.0000 frame'
+		echo 'ref_metal: gpu_ms 9.0000 frame trailing'
+		echo 'ref_metal: gpu_ms 100.0000'
+	} > "$1"
+}
+gpu_fix "${T:?}/fix.log"
+mkcase fx "$ok_set skip=0"
+q2h "${T:?}/fx.case" adapter_metrics "${T:?}/fx.case" "${T:?}/fix.log" > "${T:?}/fx.out" 2> "${T:?}/fx.err" || bad "the fixture metrics failed: $(cat "${T:?}/fx.err")"
+printf '%s\n' metric.gpu_frame_ms=6 metric.gpu_frame_ms_p90=11 metric.gpu_frame_ms_p95=11 metric.gpu_frame_ms_n=3 > "${T:?}/fx.want"
+grep '^metric.gpu_frame_ms' "${T:?}/fx.out" > "${T:?}/fx.got" || true
+cmp -s "${T:?}/fx.want" "${T:?}/fx.got" || bad "the split-frame fixture (test gpu-fixture): $(diff "${T:?}/fx.want" "${T:?}/fx.got" | tr '\n' ' ')"
+# the gpu-fixture test catches: the last buffer kept instead of the sum, and every line taken for a frame's end
+MF=${T:?}/mutant-fx
+mkdir -p "$MF"
+cp -R "$REAL/." "$MF/"
+for mu in 's/g += f\[3\]/g = f[3]/@the last buffer instead of the sum' \
+	's/if (f\[4\] == "frame") {/if (1) {/@every line a frame'; do
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$MF/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$MF/adapters/quake2.sh"; then
+		bad "the fixture mutant (${mu#*@}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$MF
+	export Q2H_ROOT
+	q2h "${T:?}/fx.case" adapter_metrics "${T:?}/fx.case" "${T:?}/fix.log" 2> /dev/null | grep '^metric.gpu_frame_ms' > "${T:?}/fxm.out" || true
+	unset Q2H_ROOT
+	if cmp -s "${T:?}/fx.want" "${T:?}/fxm.out"; then
+		bad "the mutant (${mu#*@}) passed the gpu-fixture test"
+	else
+		echo "$me: mutant (${mu#*@}): caught by the gpu-fixture test"
+	fi
+done
+
 # The engine still prints the lines the adapter reads.
 fmt() { # <file> <fixed text>
 	grep -qF -- "$2" "$ROOT/$1" || bad "$1 no longer prints: $2"

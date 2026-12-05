@@ -2515,7 +2515,14 @@ are not cvars. They belong to the Metal renderers.
   command buffer it commits, `ref_metal: gpu_ms <ms>`, the buffer's GPU
   time in milliseconds, with ` frame` appended for the frame's last
   buffer; the frame's drawing is then committed on its own, so its time
-  leaves out the wait for a drawable. A measuring aid. Read once.
+  leaves out the wait for a drawable. A frame's GPU time is the sum of
+  the `gpu_ms` values from the line after the previous frame's ` frame`
+  line up to and including its own ` frame` line, since a frame is
+  several buffers under `metal_stats 2`; a line is read from its
+  `ref_metal: gpu_ms ` on, and counts only if it ends there or after
+  ` frame`, so a line another writer broke into still counts and a
+  line with more after ` frame` does not. The benchmark adapter and the
+  MetalFX report both read it this way. A measuring aid. Read once.
 
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,

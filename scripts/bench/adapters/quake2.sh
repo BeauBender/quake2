@@ -768,10 +768,13 @@ q2_check_log() {
 		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line, so a frame time would be over part of the demo; raise seconds="
 		return 1
 	fi
-	# the window the case asked for is the one the engine made: its last "Setting mode" line says
+	# the window the case asked for is the one the engine made: its last "Setting mode" line (read from the
+	# first "Setting mode " on a line and anchored there, as the metrics awk reads it) says
 	# vid_fullscreen (0 after a fall back to a window); a case that asks for full screen and finds
 	# none, or a 0, is refused rather than measured windowed
-	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
+	_ql_fs=$(awk '{ i = index($0, "Setting mode "); s = i ? substr($0, i) : "" }
+		s ~ /^Setting mode -?[0-9]+: [0-9]+x[0-9]+ \(vid_fullscreen [0-9]+\)/ { split(s, f, " "); v = f[6] + 0 }
+		END { if (v != "") print v }' "$1")
 	_ql_want=$(q2_word fullscreen)
 	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
 		q2_say "the case asks for full screen (vid_fullscreen 1) and the engine's window was not: its last mode line says vid_fullscreen ${_ql_fs:-nothing}"
