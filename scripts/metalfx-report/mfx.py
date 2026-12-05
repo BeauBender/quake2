@@ -469,13 +469,19 @@ def gpu_frames(text):
     """A frame's GPU time (TASK267, the one definition, doc/040_cvarlist.md MTL_GPU_TIME): the sum of the
     `ref_metal: gpu_ms` lines up to and including the one that ends in " frame" (a frame splits into several
     command buffers under metal_stats 2). This is not a second parser: it runs the bench adapter's own awk file
-    (scripts/bench/adapters/gpu_ms.awk, the file quake2.sh loads for its metrics) on the text, argv list and no
-    shell. Returns every frame's ms."""
-    p = subprocess.run(["awk", "-v", "gpu_ms_report=1", "-f", GPU_MS_AWK], input=text, capture_output=True,
-                       text=True, timeout=60)
-    if p.returncode != 0:
-        raise RuntimeError("awk -f gpu_ms.awk failed (%d): %s" % (p.returncode, p.stderr.strip()[:200]))
-    return [float(x) for x in p.stdout.split()]
+    (scripts/bench/adapters/gpu_ms.awk, the file quake2.sh loads for its metrics) on the text, argv list, no shell, under the bounded-run
+    primitive, over a scratch file. Returns every frame's ms."""
+    fd, name = tempfile.mkstemp(prefix=".mfx-gpu-", suffix=".log")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        r = bounded.run(["awk", "-v", "gpu_ms_report=1", "-f", GPU_MS_AWK, name], timeout=60, capture_output=True,
+                        text=True)
+    finally:
+        os.unlink(name)
+    if r.how == "timeout" or r.returncode != 0:
+        raise RuntimeError("awk -f gpu_ms.awk failed (%s, %s): %s" % (r.how, r.returncode, (r.stderr or "").strip()[:200]))
+    return [float(x) for x in r.stdout.split()]
 
 
 STATS_RE = re.compile(r"metal_stats: metalfx [a-z ]+: input (\d+)x(\d+), output (\d+)x(\d+) at [0-9,]+, reset [a-z ]+, scaler (?:([0-9.]+) ms|not timed)")
