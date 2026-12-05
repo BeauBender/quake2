@@ -9,7 +9,8 @@ The project's home is <https://github.com/BeauBender/quake2>. Bug reports
 and patches are not accepted there.
 
 The fork was taken from Yamagi Quake II at upstream commit `9dbf6992`
-(2026-10-15) and was byte-identical to it at that point. Game data is not in this repository and is required to run
+(2026-10-15) and was byte-identical to it at that point.
+Game data is not in this repository and is required to run
 anything; see [doc/020_installation.md](doc/020_installation.md).
 
 Gameplay, the network protocol, savegames and the game module are unchanged
@@ -139,12 +140,13 @@ On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
 nothing is installed. The dedicated server and the game module need only the
 Xcode toolchain.
 
-CI runs on macOS only. It builds the default targets, links the static
+CI builds and tests on macOS only. It builds the default targets, links the static
 modules executable (`tests/check-static-modules.sh --full`), runs the unit
 tests, the coverage check and the invariants in `tests/ci-checks.txt`. Those
 include `check-ios.sh`, `check-tvos.sh` and `check-visionos.sh`, which compile
 the simulator and device objects, and `check-unit-sanitizers.sh`. CodeQL
-compiles `ref_metal` without its shaders, and Cppcheck runs on source. Built
+compiles `ref_metal` without its shaders, and Cppcheck analyses the source
+on a Linux runner. Built
 only locally: the linked app bundles, the Metal shaders, runs in a simulator
 or on a device, and any run with game data.
 
