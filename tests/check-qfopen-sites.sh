@@ -220,7 +220,8 @@ scan()
 					name = substr(rest, RSTART, RLENGTH); sub(/^[^A-Za-z_]/, "", name); sub(/[ \t]*\($/, "", name)
 					rest = substr(rest, RSTART + RLENGTH)
 					# a declaration or definition of the name itself, not a call
-					if (raw[s] ~ ("^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]" name "[ \t]*\\(")) continue
+					# (a statement keyword first, as in "return fopen(", is a call)
+					if (raw[s] ~ ("^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]" name "[ \t]*\\(") && raw[s] !~ /^(return|else|case|goto|do|sizeof)([ \t(]|$)/) continue
 					na = callargs(s, rest)
 					if (name == "creat") mode = "creat"
 					else if (na < 2) mode = "?"
