@@ -1456,9 +1456,9 @@ TEST(touch_overlay_without_an_inset_is_drawn_as_before)
 	}
 }
 
-TEST(touch_overlay_covers_the_whole_window_where_no_inset_is_placed)
+TEST(touch_overlay_follows_the_renderers_placement_when_viddef_is_not_the_safe_rectangle)
 {
-	/* the iPhone 17's safe rectangle, but viddef is the whole window (insets refused, or another renderer) */
+	/* the iPhone 17's safe rectangle, but viddef is not it: ref_metal still puts the frame 1:1 on the rectangle's bottom-left corner (FIX293, as rm_present_region_in) */
 	const touch_window_t *W = &inset_windows[1];
 	const int pw = (int)(W->w * W->density), ph = (int)(W->h * W->density);
 	touch_rect_t safe, d;
@@ -1468,12 +1468,13 @@ TEST(touch_overlay_covers_the_whole_window_where_no_inset_is_placed)
 	safe.w = W->w - W->il - W->ir;
 	safe.h = W->h - W->it - W->ib;
 
-	t_check_overlay(__LINE__, "iPhone 17, no inset placed", safe, W->density, pw, ph, pw, ph,
-			0, 0, W->density, W->density);
+	/* viddef the whole window: cropped to the rectangle, the bottom rows kept, so y is raised by the bottom inset */
+	t_check_overlay(__LINE__, "iPhone 17, viddef the window", safe, W->density, pw, ph, pw, ph,
+			(float)W->pl, (float)-W->pb, W->density, W->density);
 
-	/* a viddef half the window: scaled to it */
+	/* a viddef half the window: not scaled to it; its bottom row on the rectangle's bottom row */
 	t_check_overlay(__LINE__, "iPhone 17, viddef half the window", safe, W->density, pw, ph, pw / 2, ph / 2,
-			0, 0, W->density * 0.5f, W->density * 0.5f);
+			(float)W->pl, (float)(ph - W->pb - ph / 2), W->density, W->density);
 
 	/* no density, no size: nothing to draw */
 	d = Touch_ToViddef(safe, safe, 0.0f, pw, ph, pw, ph);
