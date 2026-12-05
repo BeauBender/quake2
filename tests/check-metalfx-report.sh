@@ -673,7 +673,7 @@ print("frames %s" % mfx.gpu_frames(t))' "$d" 2>&1)
     # generator's own hold, BENCH_STOP_GRACE alone, so that its KILL lands before the lock shell's KILL of
     # the generator (the lock's grace, at least BENCH_STOP_GRACE + 5)
     out=$(python3 -I "$HELP" "$d" stop-wait 2>&1); [ "$out" = "25 11 25 65 25 25 2000000003 25 25 / 10 1 10 30 10 10 999999999 10 10" ] || ko e2e-lock-grace "$out"
-    lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lt/scripts/bench"
+    lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench/." "$lt/scripts/bench/"
     cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lt/scripts/lib/"
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
@@ -781,7 +781,7 @@ print("frames %s" % mfx.gpu_frames(t))' "$d" 2>&1)
     # runs anything, so a record's time limit (4 s in this copy) counts the record alone and not that wait;
     # under the generator's hold each record and each timed engine run passes straight through (the holder
     # they see is metalfx-report)
-    lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lk/scripts/bench"
+    lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench/." "$lk/scripts/bench/"
     cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lk/scripts/lib/"
     python3 -I "$HELP" mutate "$d/mfx.py" "$lk/scripts/metalfx-report/mfx.py" 'env=env, timeout=900)' 'env=env, timeout=4)' > "$w/lk-mut.log" ||
         ko e2e-lock-wait "cannot shorten the record's limit: $(cat "$w/lk-mut.log")"
