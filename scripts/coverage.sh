@@ -105,7 +105,9 @@ fi
 
 [ -r "$floorfile" ] || fail "$floorfile is missing"
 # Validate the floor file now, not after the full instrumented build.
-sh scripts/coverage-check.sh --floor-only "$floorfile" "$tool"
+for t in llvm-cov gcov; do
+	sh scripts/coverage-check.sh --floor-only "$floorfile" "$t" || exit 1
+done
 # A clean tree on every run: stale profiles or .gcda counters would
 # inflate the result, and the directories the engine creates next to the
 # test binary (see t_engine_init in tests/unit/main.c) change which

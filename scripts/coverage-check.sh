@@ -29,6 +29,9 @@ fail() {
 }
 
 [ -r "$floorfile" ] || fail "$floorfile is missing"
+# A line that is neither blank, a comment nor for a known tool is a typo.
+bad=$(awk '/^[ \t]*#/ || NF == 0 { next } $1 != "llvm-cov" && $1 != "gcov" { print; exit }' "$floorfile")
+[ -z "$bad" ] || fail "$floorfile: unknown tool in line '$bad' (want llvm-cov or gcov)"
 # Exactly one "<tool> <N>" total line, N a non-negative whole number.
 nfloor=$(awk -v t="$tool" '$1 == t && NF == 2 { n++ } END { print n + 0 }' "$floorfile")
 [ "$nfloor" -eq 1 ] || fail "$floorfile must have exactly one '$tool' line, it has $nfloor"
