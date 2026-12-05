@@ -368,6 +368,12 @@ else
 CFLAGS ?= -O2 -Wall -pipe -fomit-frame-pointer
 endif
 
+# The warning flags of the tools the repository builds with the host's cc
+# outside the engine's own flags: the bench frequency probe (the quake2
+# adapter hands them to the bench core as BENCH_FREQ_CFLAGS) and the ref_metal
+# host tests (tests/check-ref-metal.sh reads them). Strict, unlike CFLAGS.
+HOST_TOOL_WARN = -Wall -Wextra -Werror
+
 # Treat warnings as errors
 ifdef WERR
 override CFLAGS += -Werror

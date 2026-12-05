@@ -508,8 +508,20 @@ adapter_inputs_paths() {
 	esac
 }
 
+# q2_freq_cflags: the Makefile's HOST_TOOL_WARN into BENCH_FREQ_CFLAGS, the
+# warning flags the core builds the frequency probe with (the core names no
+# project layout; the adapter does). A caller's own BENCH_FREQ_CFLAGS, even an
+# empty one, stays. When make cannot print them the probe builds without.
+q2_freq_cflags() {
+	[ -z "${BENCH_FREQ_CFLAGS+x}" ] || return 0
+	BENCH_FREQ_CFLAGS=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
+		printf 'include Makefile\nq2-print-host-warn:\n\t@echo $(HOST_TOOL_WARN)\n' |
+			make -s -C "$BENCH_ROOT/../.." -f - q2-print-host-warn 2> /dev/null) || BENCH_FREQ_CFLAGS=
+}
+
 adapter_preflight() {
 	_qp_bad=0
+	q2_freq_cflags
 	q2_check_settings || _qp_bad=1
 	_qp_caps=${BENCH_TMP:?}/quake2-caps.lines
 	q2_caps > "$_qp_caps" || return 1

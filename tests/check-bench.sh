@@ -3152,7 +3152,12 @@ t_freq() {
 		echo "$me: t_freq skipped: no cc or not macOS"
 		return 0
 	fi
-	cc -O1 -o "${E:?}/freq" "$R/core/freq.c" -framework CoreFoundation -framework IOKit 2> "${E:?}/cc" || bad "freq: freq.c does not build: $(head -3 "${E:?}/cc")"
+	# the build the adapter's preflight gives the core: the Makefile's warning flags
+	_fw=$(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; printf 'include Makefile\nfreq-print-warn:\n\t@echo $(HOST_TOOL_WARN)\n' |
+		make -s -C "$REAL/../.." -f - freq-print-warn 2> /dev/null)
+	[ -n "$_fw" ] || bad "freq: the Makefile prints no HOST_TOOL_WARN"
+	# shellcheck disable=SC2086 # _fw is a word list
+	cc -O1 $_fw -o "${E:?}/freq" "$R/core/freq.c" -framework CoreFoundation -framework IOKit 2> "${E:?}/cc" || bad "freq: freq.c does not build: $(head -3 "${E:?}/cc")"
 	printf 'dump.gpu=100 500:0 1000:0\ndump.ecpu=10 900:5\n' > "${E:?}/a"
 	printf 'dump.gpu=200 500:100 1000:300\ndump.ecpu=10 900:5\n' > "${E:?}/b"
 	"${E:?}/freq" delta "${E:?}/a" "${E:?}/b" > "${E:?}/out" || bad "freq: delta failed"

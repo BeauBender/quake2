@@ -27,7 +27,10 @@
 # The frequencies come from the probe freq.c beside this file, built on
 # first use with the host's cc into the temporary directory, or the
 # executable BENCH_FREQ_PROBE names: "<probe> dump" before and after a
-# window, then "<probe> delta <before> <after>" (see freq.c).
+# window, then "<probe> delta <before> <after>" (see freq.c). BENCH_FREQ_CFLAGS
+# (a word list, default empty) is added to that build's cc command line: the
+# caller's compiler flags, for example its warning flags. The core names no
+# project layout, so a caller that wants them set passes them in.
 
 BENCH_FREQ_BIN=
 BENCH_FREQ_WHY=
@@ -156,7 +159,8 @@ bench_freq_init() {
 	fi
 	_fi_st=0
 	bench_sv
-	bench_bounded 120 cc -O1 -o "${BENCH_TMP:?}/freq" "$BENCH_ROOT/core/freq.c" -framework CoreFoundation -framework IOKit \
+	# shellcheck disable=SC2086 # BENCH_FREQ_CFLAGS is a word list
+	bench_bounded 120 cc -O1 ${BENCH_FREQ_CFLAGS:-} -o "${BENCH_TMP:?}/freq" "$BENCH_ROOT/core/freq.c" -framework CoreFoundation -framework IOKit \
 		> "${BENCH_TMP:?}/freq.cc" 2>&1 || _fi_st=$?
 	if [ "$_fi_st" -eq 0 ]; then
 		BENCH_FREQ_BIN=${BENCH_TMP:?}/freq
