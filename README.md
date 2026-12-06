@@ -9,9 +9,14 @@ The project's home is <https://github.com/BeauBender/quake2>. Bug reports
 and patches are not accepted there.
 
 The fork was taken from Yamagi Quake II at upstream commit `9dbf6992`
-(2026-10-15) and was byte-identical to it at that point. Gameplay and look
-are unchanged. Game data is not in this repository and is required to run
+(2026-10-15) and was byte-identical to it at that point.
+Game data is not in this repository and is required to run
 anything; see [doc/020_installation.md](doc/020_installation.md).
+
+Gameplay, the network protocol, savegames and the game module are unchanged
+in every mode. The look is unchanged in the default setup: the stock
+renderers, and the Metal renderer with its default presentation, Stock.
+Every other look and effect below is optional.
 
 ## How it differs from upstream
 
@@ -26,12 +31,43 @@ Removed, to shrink what has to be trusted
 * CMake and the Windows build scripts; GNU Make is the only build
 * SDL2 support; SDL3 is the only SDL
 
-Fixed: unchecked sizes and indices in the download path and in the asset
-loaders.
+Added, all optional:
 
-Planned and not in the tree yet
-([docs/plans/metal-renderer.md](docs/plans/metal-renderer.md)): a Metal
-renderer, then ray tracing on Apple silicon.
+* A native Metal renderer, `ref_metal`
+  ([docs/plans/ref-metal-native.md](docs/plans/ref-metal-native.md)). It is
+  in the tree, `make ref_metal` builds it (it is not part of plain `make`),
+  and `+set vid_renderer metal` selects it.
+* Four ray-traced effects, each off by default: dynamic-light shadows
+  (`r_rt_shadows`), ambient occlusion (`r_rt_ao`), water reflections
+  (`r_rt_water`) and sun light (`r_rt_sun`). They need a device that traces
+  rays.
+* Four presentations, set with `r_presentation`: 0 Stock, the default;
+  1 Enhanced, the stock lighting with the four effects on; 2 Retro, a
+  16-bit dithered look; 3 Ray traced, the lightmap replaced by traced direct
+  light. Retro and Ray traced are greyed in the video menu, "awaiting
+  review", until the owner accepts the look; the console still sets them.
+  Enhanced and Ray traced need ray tracing. See
+  [docs/plans/presentation-modes.md](docs/plans/presentation-modes.md) for the
+  design and [doc/040_cvarlist.md](doc/040_cvarlist.md) for the cvars.
+* HDR output, `r_hdr`, off by default
+  ([doc/040_cvarlist.md](doc/040_cvarlist.md)).
+* MetalFX upscaling, `r_metalfx`, off by default
+  ([doc/040_cvarlist.md](doc/040_cvarlist.md)).
+* A tuning harness, the commands `rt_preset` and `rt_ab`: saved presets and
+  an A/B toggle against your own settings
+  ([doc/050_commands.md](doc/050_commands.md)).
+* A settings optimizer, the `optimize` command and the `optimize_*` cvars. It
+  suggests settings and is never a gate
+  ([doc/050_commands.md](doc/050_commands.md),
+  [docs/decisions/0014-no-performance-gating.md](docs/decisions/0014-no-performance-gating.md)).
+
+Hardened: the download path and the asset loaders. See the architecture
+review [docs/reviews/2026-11-17-fork-window.md](docs/reviews/2026-11-17-fork-window.md),
+the per-card results in [docs/runbook/INDEX.md](docs/runbook/INDEX.md) and
+the trust-boundary plan
+[docs/plans/trust-boundary.md](docs/plans/trust-boundary.md). The unit suite
+also runs under AddressSanitizer and UndefinedBehaviorSanitizer
+(`tests/check-unit-sanitizers.sh`), in the gate and in CI.
 
 ## Build and run
 
@@ -77,10 +113,46 @@ On iPhone and iPad the app holds no game data either: you copy your
 `baseq2/` files into the app's folder in the Files app (see "Game data on
 iPhone and iPad" in [doc/020_installation.md](doc/020_installation.md)).
 
-The client needs SDL3. The dedicated server and the game module
-need only the system toolchain. Only Apple platforms are built and tested by
-this fork; other platforms are unmaintained (see
+### Other Apple builds
+
+```sh
+make ref_metal                       # the Metal renderer; then run with +set vid_renderer metal
+make ios                             # iOS simulator app, static, ref_metal
+make ios IOS_SDK=iphoneos            # iPhone and iPad device
+make ios IOS_SDK=appletvsimulator    # Apple TV simulator
+make ios IOS_SDK=xrsimulator         # Apple Vision Pro simulator
+```
+
+`scripts/ios-sim.sh` runs the simulator app and `scripts/ios-device.sh`
+signs, installs and launches the device app. The steps are in
+[doc/020_installation.md](doc/020_installation.md): "Compiling one
+executable with the modules linked in (MacOS)", "iPhone and iPad
+(simulator)", "Apple TV (simulator)", "Apple Vision Pro (simulator)" and
+"Running on an iPhone or iPad".
+
+### Platforms and what CI checks
+
+The targets are macOS, iOS, iPadOS, tvOS and visionOS. Linux, the BSDs and
+Windows are unmaintained (see
 [docs/decisions/0008-apple-platforms-only.md](docs/decisions/0008-apple-platforms-only.md)).
+
+On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
+nothing is installed. The dedicated server and the game module need only the
+Xcode toolchain.
+
+CI builds and tests on macOS only. It builds the default targets, links the
+static modules executable (`tests/check-static-modules.sh --full`), runs the
+unit tests, the coverage check and the invariants in `tests/ci-checks.txt`.
+Those include `check-ios.sh`, which compiles the iOS simulator objects and,
+when the iPhone SDK is present, the device objects; `check-tvos.sh` and
+`check-visionos.sh`, which compile simulator objects only; and
+`check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
+and Cppcheck analyses the source on a Linux runner.
+
+Built only locally, never in CI: the linked app bundles (`tests/check-ios.sh
+--full` builds the iOS simulator bundle with `make ios` and, with the iPhone
+SDK, the device bundle with `make ios IOS_SDK=iphoneos`), the Metal shaders,
+runs in a simulator or on a device, and any run with game data.
 
 ## Documentation
 
