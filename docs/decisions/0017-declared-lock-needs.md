@@ -1,0 +1,200 @@
+# 0017. The heavy-job lock grants declared resources, not one global hold
+
+Status: proposed by the loop for TASK258 (#897), on the owner's direction
+in that card ("lock only when a job needs it"). Amends
+[record 0016](0016-harness-supervision.md), point 3 ("The lock") and point 5
+("The freeze"), for the bench lock only.
+Card: #897. Plan: [the bench harness plan](../plans/bench-harness.md).
+
+## Context
+
+Every heavy job on the shared build host takes the same lock today:
+
+- The lock is one directory, `<state>/lock`, made with `mkdir`; of two
+  callers exactly one makes it (`scripts/bench/core/lock.sh`, lines 3-4).
+- Waiters queue in arrival order, and only the waiter at the head of the
+  queue tries the `mkdir` (lock.sh, lines 26-33). A waiter polls every
+  `BENCH_LOCK_POLL` seconds for at most `BENCH_LOCK_WAIT` (3600 by default),
+  then exits 75 (lock.sh, lines 21-24).
+- The gate, the pin harness and the coverage check each run as one hold of
+  `bench.sh lock run` (`scripts/test.sh`, lines 60 and 107;
+  `scripts/pins.sh`, line 3683; `scripts/coverage.sh`, line 58). A timing
+  run takes the same lock as a quiet lock shell, `lock run --quiet`
+  (`scripts/bench/bench.sh`, line 128). The host's own `heavy.sh` wrapper
+  is not in this tree; the card reports that it always runs
+  `bench.sh lock run`.
+- The command runs under the native supervisor
+  (`scripts/lib/supervise.c`, through `bench_bounded_run`; lock.sh,
+  lines 69-71 and 857). The lock is freed by the `EXIT`, `INT`, `TERM` and
+  `HUP` traps of `bench.sh`, and never before the supervisor's `reaped`
+  event (lock.sh, lines 94-104).
+- A `--quiet` hold writes the quiet marker `<state>/quiet` once the lock is
+  held (lock.sh, lines 470-485 and 810-814). Each timing run records
+  `quiet=yes` or `quiet=no` from its own snapshots
+  (`scripts/bench/core/snap.sh`, lines 311-329), and `baseline put` and
+  `drift` refuse to store a set with a run that was not quiet
+  (bench.sh, lines 48, 131-146, 243-245 and 288).
+- A nested call passes straight through only when its `BENCH_LOCK_TOKEN`
+  equals the holder's token (lock.sh, lines 49-53).
+
+A 10-day reading of the host's logs (2026-11-19 to 11-29, in #897) found
+the lock busy 45 % of the time, queues up to 6 deep, a mean wait of about
+12 to 15 minutes per job, 27 % of an implementer lane's time, while two or
+more heavy jobs ran at once only 16 % of the time on a load of about 3 on
+12 cores. Most of the wait is behind work that contends for nothing.
+
+## Decision
+
+### 1. The resources
+
+| Resource | Count | Meaning |
+|---|---|---|
+| `timing` | 1, alone | a measurement. Exclusive of every other grant: it waits for running work to drain and blocks new grants while it waits and while it runs. Its hold writes the quiet marker, as `lock run --quiet` does today |
+| `display` | 1 | the screen: a window capture, a full-screen run, Game Mode, anything that must own the display |
+| `simulator` | 1 | one booted iOS or tvOS simulator lane |
+| `cpu` | N = 2 | a counting slot for builds, gates, pin replays and checks |
+| `exclusive` | 1, alone | the host to itself, for a flaky-test investigation. It drains and blocks as `timing` does, but writes no quiet marker and makes no measurement |
+
+N is a setting with 2 as its default; changing it is not a new record.
+`timing` and `exclusive` each conflict with every grant. `display` and
+`simulator` conflict only with a second grant of themselves (and with
+`timing` and `exclusive`). A job that needs both the screen and a build
+declares both, `display cpu`.
+
+### 2. How a job declares its needs
+
+The needs are written where the job is defined, never decided by the
+orchestrator:
+
+- **A bench case**: resource words on its `requires=` line. Today that line
+  holds capabilities, and the adapter's preflight refuses an unknown word
+  (`scripts/bench/adapters/quake2.sh`, lines 347-397; the key is listed in
+  `scripts/bench/core/case.sh`, lines 24 and 41). The declaring slice
+  splits the five resource words out before the preflight sees the line.
+  A bench case always takes `timing`, declared or not.
+- **A pins scenario**: one field in the scenario file of
+  `scripts/pins/scenarios/`, read and dropped by the harness before the
+  engine runs the file (a scenario is otherwise only `set <cvar> <value>`
+  lines, `doc/100_renderpins.md`, lines 80-83). Its exact form is written
+  in `doc/100_renderpins.md` by that slice.
+- **A check**: a field on its line in `tests/ci-map.txt` (the grammar is in
+  that file's header, lines 5-23, and in `scripts/ci-select.sh`).
+- **An ad hoc command**: a `--needs <words>` argument to the wrapper (and to
+  `bench.sh lock run`).
+- **No declaration means `cpu`.**
+
+An entry point that runs several declared jobs in one hold (the gate,
+`pins.sh`) asks once, at its start, for the union of their needs.
+
+### 3. The grant rules
+
+1. **One atomic grant.** A job asks for its whole set at once and gets all
+   of it or none of it.
+2. **No hold-and-wait.** A holder never asks for more. A nested call whose
+   needs lie inside its holder's grant passes through, as the token
+   pass-through does today; a nested call that needs more is refused at
+   once (it exits with an error naming the missing resource); it never
+   waits while its parent holds.
+3. **Order.** Waiters keep their arrival order for what they share: a
+   waiter is granted when its set is free and no earlier waiter wants any
+   resource in that set. A waiter that shares nothing with an earlier one
+   may go first. A waiting `timing` or `exclusive` request wants every
+   resource, so nothing that arrives after it is granted until it has run.
+4. **Freed on exit, crash included.** A grant is freed when its job ends,
+   after the supervisor's `reaped` event, as the lock is today. A grant
+   held by a process the kernel has ended is freed without any reading of
+   pids or `ps`: the grant is tied to a kernel-held object (an advisory
+   lock on an open descriptor) that the kernel drops with the process.
+   A supervisor that cannot empty its group (its 126) keeps the grant while
+   the group has a member, as the lock keeps it today (lock.sh,
+   lines 121-125 and 810-813).
+5. **Quiet.** A `timing` grant writes the quiet marker as `lock run
+   --quiet` does, and the per-run `quiet=` flag and the refusal of a set
+   that was not quiet stay as they are. The quiet check's thresholds are
+   not changed.
+6. **Unchanged.** `BENCH_LOCK=0` and a GitHub Actions runner take no lock
+   (`scripts/test.sh`, lines 60-70 and 82), the wait bound and its exit 75
+   stay, and `bench.sh lock status` shows every grant with its label and
+   its set.
+
+### 4. Where it is built, and record 0016
+
+The grant is built as a native primitive beside the supervisor that record
+0016 names (`scripts/lib/supervise.c`, built by `scripts/lib/supervise.sh`
+on first use), on kernel locks, and the shell lock in
+`scripts/bench/core/lock.sh` calls it. The frozen shell code (the lock's
+identity and stale-reclaim code, `bench_poll`, `bench_spawn` and the rest
+of 0016's point 5) is not hardened for it. The slices delete the lock's
+`mkdir` holder, its queue tickets and its reclaim path once the grant
+replaces them, and keep nothing of them as a fallback.
+
+For record 0016 this means:
+
+- **Point 3.** 0016 left any change to the lock's acquire and queue
+  contract to a later amendment (#760). This record is that amendment for
+  the contract: one global hold becomes a grant of a declared set. The
+  kernel lock #760 proposes is the mechanism point 3 of this record
+  requires, so #760 is re-planned as the grant primitive's slice, not as a
+  separate change.
+- **Point 5.** The freeze stands. The slices of this record are migration
+  cards in 0016's sense: they replace frozen code; they do not harden it.
+  Review notes and flakes on the old lock go to the grant's slice card.
+
+### 5. The slices
+
+Each ships alone and leaves the gate green.
+
+1. **This record** (slice 1), with its runbook.
+2. **The grant primitive and its self-test.** A native grant over kernel
+   locks, beside `supervise.c`, with the grant rules above, and a self-test
+   that synchronises on events, not on wall time, `sleep` or `ps` (0016,
+   point 4). Its cases, the card's acceptance:
+   - two `cpu` jobs are granted together;
+   - a `timing` job waits for both to end, and a third `cpu` job asked
+     after it waits for the `timing` job;
+   - two `display` jobs are serialized;
+   - an undeclared job takes `cpu` (a third undeclared job waits while two
+     `cpu` grants are held);
+   - and, for the rules: a nested call inside its grant passes through, a
+     nested call that needs more is refused at once; a holder ended with
+     KILL frees its grant; an earlier waiter keeps its place against a
+     later one that wants the same resource.
+3. **The bench lock on the grant.** `bench.sh lock run` takes `--needs`
+   and asks the grant for its set; `--quiet` asks for `timing`. The old
+   holder, queue and reclaim code go. A case shows that a timing run that
+   was not quiet is still refused.
+4. **The declarations.** The resource words on bench cases' `requires=`
+   lines (split out before the adapter's preflight), the pins scenario
+   field, the `tests/ci-map.txt` field, and their documentation in
+   `doc/100_renderpins.md` and the map's header. The gate and `pins.sh`
+   ask for the union of what they run.
+5. **The wrapper's `--needs`.** The ad hoc wrapper passes its `--needs`
+   through; with none, `cpu`.
+6. **The measurement.** The mean lock wait per heavy job on a normal day,
+   before slice 3 and after slice 5, read from `<state>/lock.log` and the
+   grant's log, written in the runbook. Information only (record 0014).
+
+## Rejected
+
+- **Keep one global lock**: it is the 45 % busy, 12-to-15-minute wait the
+  card measured.
+- **A counting semaphore only**: it lets two jobs share the screen or a
+  simulator, and gives timing no way to drain the host.
+- **Per-resource locks taken one by one**: a job holding one while it
+  waits on another can deadlock with a job that takes them the other way.
+
+## What it costs
+
+- One more native helper in the harness, with the memory-safety review
+  class 0016 already accepts.
+- A wrong declaration lets two jobs contend: a missed `display` can spoil
+  a capture, a missed `timing` is refused by the run's own quiet check.
+- The lock's state moves from directories to kernel locks, so a stale
+  holder left by an older harness is not seen by the new one; the slice
+  that switches says how to drain the old lock first.
+
+## How to reverse it
+
+Slices 3 to 5 are each reverted on their own; with slice 3 reverted every
+job takes the one global lock again and the declarations are ignored.
+Withdrawing the record means a new record that names this one.
