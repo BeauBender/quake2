@@ -248,3 +248,50 @@ visionOS too. `UIWindowSceneGeometryPreferencesIOS`, `UIInterfaceOrientationMask
 Both are now guarded by `TARGET_OS_IOS`, which the SDK's `TargetConditionals.h` sets to 0 on tvOS (line 243) and
 leaves at its default 0 on visionOS (line 418). The command is not registered on tvOS or visionOS. The UIKit
 import stays on `TARGET_OS_IPHONE`.
+
+## TASK239: why the app never opens on the inner display (trace, step 1)
+
+What the code says, before any run. `stuff/ios/Info.plist.in` has no `UIApplicationSceneManifest`, so the
+system makes the application scene by default (role `UIWindowSceneSessionRoleApplication`) and puts it on
+the device's main screen: nothing in the plist names a display. SDL (`third_party/SDL3/src/video/uikit/
+SDL_uikitappdelegate.m`) runs `UIApplicationMain` with `SDLUIKitSceneDelegate` as the application delegate;
+`scene:willConnectToSession:` skips only the external-display roles and starts `SDL_main` on the first
+other `UIWindowScene`. `SDL_uikitmodes.m` and `SDL_uikitwindow.m` treat `[UIScreen mainScreen]` as the
+display the window is for, and `UIKit_ComputeViewFrame` (`SDL_uikitvideo.m`) takes the frame from the
+UIWindow's bounds, falling back to its UIScreen's bounds, and reads no scene. So the app
+is on whichever display the system gives its scene; SDL does not choose one.
+
+### TASK239: the runs (iPhone Duo simulator, iOS 27.2, runtime `iOS-27-2-iPhone19-4`)
+
+Frames and logs: `<artifacts>/TASK239/`. Each frame measured by lit-pixel count (`pngcount.py`), never viewed.
+
+1. `IOS_SIM_TYPE="iPhone Duo" IOS_SIM_DISPLAY=primary BENCH_LOCK=0 scripts/ios-sim.sh run --out <dir> --launch "+set vid_renderer metal" --shot 40`
+   (both displays on): `run ok`, `launcher: no crash`; engine log `Real display mode: 678x466@60.00`,
+   `Drawable size: 1782x1296`, `Screen: window 678x466 points, 2034x1398 pixels, density 3.00, ... orientation 1, display 1`.
+   The outer display.
+2. Own device (`simctl create ... iPhone-Duo ...iOS-27-2-iPhone19-4`), booted, `simctl io <udid> enumerate` lists
+   Screen ID 1 `primary` (1398x2034) and Screen ID 3 `primary-1` (2007x2853), both Integrated. Then
+   `simctl io <udid> screenConfig --display=primary power off` (`Screen 1 power state set to off`), install,
+   `simctl launch --console-pty <udid> org.yquake2.quake2 +set vid_renderer metal`: the same four lines,
+   `window 678x466 points ... display 1`. With the outer display off before launch the app still gets display 1.
+3. Same state, app running (second launch): `simctl io <udid> screenshot --display=primary-1` is 2853x2007, 0
+   lit pixels of 2863989; with no app running the inner display is also 0 lit (2007x2853). A screenshot of the powered-off
+   outer display times out (hangs), as in round 1. With the outer display switched back on both displays are 0 lit
+   with no game running (no data in the fresh container, so the engine quits at once).
+
+### TASK239: finding
+
+- The app does not choose its display. Info.plist has no scene manifest; SDL starts `SDL_main` on the first
+  non-external `UIWindowScene` and uses `[UIScreen mainScreen]`; the simulator's SpringBoard gives that scene
+  display 1 (`primary`) every time, powered on or off (runs 1 and 2).
+- `simctl` has no command that launches onto, moves to or folds to a display: `simctl launch` takes no display
+  argument; `simctl io` has `enumerate`, `poll`, `recordVideo`, `screenshot` and `screenConfig power|geometry` only.
+  The inner display (`primary-1`) shows nothing in any state here: it is 0 lit with the app running and with none,
+  so the simulator does not put a scene (nor SpringBoard) on it.
+- So the app cannot be driven onto the inner display on the simulator with `simctl` (Simulator.app's Device
+  menu, a GUI step, was not tried), and a plist scene setting is not the cause
+  (none is read for display choice; Info.plist.in is unchanged). A real fold remains the owner's hand step above.
+  Not tried: a `UIApplicationSceneManifest` with a configuration, which would only name the delegate and
+  role, not a display; and Simulator.app's Device menu, which is a GUI step outside `simctl`.
+- SpringBoard crashes: none seen (`launcher: no crash`). Simulators booted: 2 (the run's throwaway and
+  `task239-duo`), both shut down and deleted.
