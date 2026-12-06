@@ -6,10 +6,17 @@
 # throwaway git repository under mktemp -d; no engine, no game data, no
 # network. The null adapter and case (scripts/bench/adapters/null.sh,
 # scripts/bench/cases/null-sleep.case) stand in for a game. It covers:
-#   - the lock: two concurrent holders run one after the other; a waiter
-#     gives up with 75 naming the holder; re-entry through BENCH_LOCK_TOKEN,
-#     and a forged or stale token waits like anyone; release on EXIT, TERM
-#     and HUP; the stop of the command's whole process group, before the
+#   - the lock, on the grant (TASK258 slice 3b-2, one cpu unit here): two
+#     concurrent holders run one after the other; a waiter says once that
+#     it waits, with its needs and the holder, and gives up with the
+#     grant's 75; a TERMed waiter runs nothing; lock status lists the
+#     holder and the waiters in grant order with their needs, and lock.log
+#     one granted and one freed row per hold; what lock run asks for (no
+#     --needs is cpu, --quiet adds timing, bad words and BENCH_LOCK_CPU
+#     refused, another count the grant's 78) and a label shown whole;
+#     re-entry through BENCH_LOCK_TOKEN alone (a forged, stale or empty
+#     token, or a caller's GRANT_TOKEN, waits like anyone), a nested call
+#     needing more refused with 69; release on EXIT, TERM and HUP; the stop of the command's whole process group, before the
 #     lock is free, on TERM and on INT to the lock shell's group (Ctrl-C),
 #     a grandchild and a command that catches TERM included, with the
 #     lock's grace floor; a TERM in the supervisor's fork window, before
@@ -23,26 +30,12 @@
 #     command with the caller's standard error and standard input
 #     (/dev/null when either is closed); the command's own INT trap; the
 #     lock state's records (group, hand and an older harness's pid
-#     records, in UTC whatever the TZ);
-#     reclaim of a dead holder, logged, and of two waiters that reclaim at
-#     once exactly one gets the lock; a held reclaim guard, a holder whose
-#     command's group still runs, and a holder-less lock inside its grace
-#     left alone, and that lock reclaimed after it; the BENCH_LOCK_POLL
-#     limits; a maker stalled between its mkdir and its write backs off;
-#     the default state directory and its override, and the
+#     records, in UTC whatever the TZ, shown by lock status for a live
+#     grant); the default state directory and its override, and the
 #     outside-repository guard (a relative path, a . or .. segment, a git
-#     ceiling, a failing git; a host without git uses the .git walk); the
-#     queue (FIX106): a holder that releases and asks again goes behind
-#     the waiter, three waiters get the lock in arrival order against
-#     their pids and their polls, a waiter KILLed while queued is skipped,
-#     reaped or not (a zombie), one that gives up or is TERMed leaves no
-#     ticket, a nested call under the token takes none, lock status lists
-#     the waiters in order, a maker that backs off and a waiter whose
-#     ticket is removed keep their place, a stale ticket with the
-#     waiter's own pid is removed, a FIFO or a link in the queue is never
-#     read, and (review round 2) a reader whose ps fails or prints nothing
-#     keeps a live waiter's ticket and temporary, and lock status skips a
-#     zombie;
+#     ceiling, a failing git; a host without git uses the .git walk); a
+#     baseline put under lock run --quiet whose run was not quiet stores
+#     nothing (the refusal case);
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall
@@ -87,20 +80,16 @@
 #     the gate without a pre-warm, and the readers (snap.source,
 #     freq.source) in the run file, drift and compare.
 # The tests that do not test the host facts use a fast stand-in for
-# system_profiler (fast_profiler). Then seventy-four mutants, each applied to
+# system_profiler (fast_profiler). Then the mutants, each applied to
 # a copy of scripts/bench/ (or scripts/lib/) and each required to fail the
-# test it targets: the lock made neither exclusively nor linked, the holder
-# renamed over another's, the records' rules (the release keeping its
+# test it targets: the records' rules (the release keeping its
 # records directory, a record's written= ignored or not written, a start
-# time or written= in the local zone), re-entry accepts any
-# token, the drift rule drops t, the core names a game, the reclaim guard
-# made with mkdir -p, the holder-less grace dropped, the queue with no
-# ticket check, ordered by pid, its ticket left on give-up, a dead or a
-# zombie ticket kept, a ticket put back under a new key (after a back-off
-# or a removal), a ticket with its own pid kept, a FIFO read (by a waiter
-# or by lock status), a link read as a ticket (likewise), a failed or an
-# empty ps read as dead (the helper, the head check, a temporary), a
-# zombie listed by lock status, the store's
+# time or written= in the local zone), the lock on the grant (a caller's
+# GRANT_TOKEN kept, a pass-through taken as a hold, --quiet without
+# timing, BENCH_LOCK_CPU not passed, a bad --needs word passed on, the
+# status label read from its last match, the waiting line or a lock.log
+# row not written, the grant's --dir ending in /, not_quiet that says
+# quiet), the drift rule drops t, the core names a game, the store's
 # outside-repository check deleted, the leading-zero refusal dropped; the
 # gate without its hold, its bound or its reading, GPU use in a snapshot
 # ignored, baseline put or drift's re-measure storing a not-quiet set,

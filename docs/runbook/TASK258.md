@@ -13,7 +13,7 @@ describes, one global hold for every heavy job, until slice 3.
 |---|---|---|
 | 1 | record 0017, the "amended by" line in 0016, this runbook | stamped, queued |
 | 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | this branch (stacked on slice 1) |
-| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | planned below; split into 3a, 3b-1 and 3b-2 |
+| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | split into 3a, 3b-1 and 3b-2; 3b-2 on this branch |
 | 4 | the declarations: bench `requires=`, the pins scenario field, the `tests/ci-map.txt` field | not started |
 | 5 | the wrapper's `--needs` | not started |
 | 6 | the mean lock wait per heavy job, before and after | not started |
@@ -24,7 +24,7 @@ describes, one global hold for every heavy job, until slice 3.
 |---|---|
 | a record states the resources, the declarations and the grant rules | record 0017, sections 1 to 3 (slice 1) |
 | the self-test cases (two `cpu` together, `timing` drains and blocks, two `display` serialized, undeclared takes `cpu`) | slice 2: `tests/check-grant.sh`, cases cpu-together, timing-drains, display-serial and undeclared-cpu |
-| a timing run that was not quiet is still refused | slice 3 |
+| a timing run that was not quiet is still refused | slice 3b-2: `tests/check-bench.sh` case `t_put_refused`, mutant `not-quiet-says-quiet` |
 | the mean lock wait, before and after | slice 6 |
 
 ## Checks run for slice 1
@@ -386,3 +386,107 @@ Contract changes from the plan's list that this part makes:
   a lock held by a dead holder's records alone is no longer shown as held.
 - A record left by a KILLed lock shell stays in `<state>/held/<token>/` with nobody to
   read it; remove such a directory by hand once its command is gone.
+
+## Slice 3b-2: the bench lock runs on the grant
+
+`bench.sh lock run [--quiet] [--needs WORDS] <label> -- <command>` asks the grant for
+its set: no `--needs` asks for `cpu`, `--quiet` adds `timing`, and every call passes
+`--cpu "${BENCH_LOCK_CPU:-2}"` and `--wait "$BENCH_LOCK_WAIT"`. The grant's state is
+`<state>/grant` (mode 0700, made by `bench_lock_init`; the path is built from the
+state directory's physical path, so it never ends in `/`, `.` or `..`). `lock run`
+becomes the grant (`exec`), and the grant runs the internal command
+`bench.sh lock held`, the lock shell: it writes the `lock.log` row and the quiet
+marker, runs the command under the supervisor as before, and its release writes the
+freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
+`lock status` and `need_lock`'s probe, before any bounded run of that shell, and
+`BENCH_SV` is cleared after it so `bench_sv` sources `supervise.sh` afresh.
+
+- Re-entry: `lock run` gives the grant `GRANT_TOKEN=$BENCH_LOCK_TOKEN` and drops a
+  caller's own `GRANT_TOKEN`. The lock shell of a pass-through (its `GRANT_TOKEN` is
+  the caller's `BENCH_LOCK_TOKEN`) writes the quiet marker with `--quiet` when no live
+  one is there and becomes the command. A nested `lock run` has no watcher.
+- `need_lock` (a `baseline put` or `drift`) asks the grant whether its hold covers
+  `timing` (`bench_lock_covers`: `--wait 0`, `true` as the command, the
+  `passthrough` or `refused` event read back from a regular file): covered, it marks
+  and goes on in place; not covered, 69; no hold, it becomes `lock run --quiet`.
+- The waiting line: the grant's events go to a file in `TMPDIR` that is unlinked at
+  once; a watcher reads it as its standard input (no write of the grant's can stall
+  on a regular file). At the first `waiting` it prints one line,
+  `waiting for the lock (needs <words>) held by <label> (pid <grant>, since <UTC>)`,
+  with `, behind <n> earlier waiter(s)` when there are any, and ends; it ends silently
+  at any other first event or when the grant is gone. It sends no signal.
+- `lock status` parses `grant --status`: `label=` is the rest of the line, every other
+  field its first match before it (labels may hold any byte but the controls and need
+  not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
+  per grant (`pid` the grant, `child` the lock shell, `since` in UTC), with the hold's
+  `untold=`, `hand=` and `rm -f` lines as before; then `waiter=<n> label= pid= since=
+  needs=` per live ticket in grant order. `lock=free` when no grant is held.
+- `lock.log`: `<UTC> granted label=L needs=a,b waited=S token=T` and
+  `<UTC> freed label=L held=S token=T`.
+- `BENCH_BOUNDED_STARTED` (its only user was `bench_lock_started`) is gone from
+  `common.sh`.
+
+Deleted from `lock.sh`: `bench_lock_enqueue`, `bench_lock_unqueue`, `bench_lock_head`,
+`bench_lock_waiter_running`, `bench_lock_acquire`, `bench_lock_holder`,
+`bench_lock_write`, `bench_lock_started`, `bench_dir_id`, `bench_lock_mine`,
+`bench_lock_reclaim` (with its `rm` of `untold.*` and `bench-sv.*`),
+`bench_lock_alive` (the older harness's `child=` group check), the directory
+`<state>/lock`, `<state>/queue`, `BENCH_LOCK_POLL`, `BENCH_LOCK_GRACE` and
+`BENCH_LOCK_GUARD` (and its line in `bench.sh`'s exit trap). The cases and mutants
+that went with them:
+
+| Check | Gone |
+|---|---|
+| check-bench | cases `t_lock_reclaim`, `t_lock_guard`, `t_lock_stall`, `t_lock_fifo`, `t_lock_order`, `t_lock_dead_waiter`, `t_lock_queue_reentry`, `t_lock_zombie_waiter`, `t_lock_stall_place`, `t_lock_ticket_back`, `t_lock_own_pid`, `t_lock_queue_fifo`, `t_lock_ps_fails`, `t_lock_ps_tmp`, `t_lock_queue_link`, and their helpers (`stall`, `tickets`, `ticket_of`, `order`, `serial`, `clockshim`, `unfifo`, `psshim`) |
+| check-bench | mutants `lock-not-exclusive`, `holder-replaced`, `reentry-any-token`, `reclaim-guard`, `bare-no-grace`, `queue-no-ticket-check`, `queue-by-pid`, `queue-ticket-left`, `queue-dead-kept`, `queue-zombie-alive`, `queue-own-pid-kept`, `queue-fifo-head`, `queue-fifo-status`, `queue-ps-fail-dead`, `queue-ps-empty-dead`, `queue-ps-head`, `queue-ps-tmp`, `queue-zombie-status`, `queue-link-head`, `queue-link-status`, `queue-backoff-new-key`, `queue-back-new-key` |
+| check-bench | `BENCH_LOCK_GRACE` in the leading-zero and digit-cap loops (no longer read) |
+| check-bounded-run | the marked reason "the lock: its holder group still has a member" (its line went with `bench_lock_alive`); the lint mutants `marker-reason-twice`, `marker-one-less`, `marker-moved` and `marker-appended` now use the records' marked line; `lock kill sv`'s `child=` check (child= is the lock shell now) |
+
+The grant's own cases (`tests/check-grant.sh`) hold what the deleted queue cases held:
+arrival order, a dead waiter's ticket, fifos and links in the state, the wait bound.
+
+Reworked or new, each with the mutant that fails it:
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| check-bench `t_lock_exclusion` (one cpu unit): the waiter names its needs and the holder | `watch-silent`: the watcher's line is `:` | no waiting line |
+| check-bench `t_lock_exclusion` | `grant-dir-slash`: `--dir` ends in `/` | the grant refuses it (64), nothing runs |
+| check-bench `t_lock_tokens`: a token of 16 hex digits; a nested call passes through with one granted row; one that needs more is 69; a forged, stale or empty token and a caller's `GRANT_TOKEN` naming the live holder each wait (75) | `grant-token-kept`: `unset GRANT_TOKEN` is `:` | the `GRANT_TOKEN` intruder passes through and runs |
+| check-bench `t_lock_tokens` | `passthrough-as-hold`: the lock shell's pass-through test is `false` | the nested call writes a second granted row |
+| check-bench `t_lock_needs`: no `--needs` is cpu; `--quiet --needs display` is `timing,display`; a bad word and a bad `BENCH_LOCK_CPU` are 2 before anything runs; `BENCH_LOCK_CPU=3` on a state of 1 is 78; a label with blanks, ` pid=`, ` label=` and a byte 0xff, given to the grant directly, shows whole with the grant's pid | `quiet-no-timing`; `cpu-not-passed` (`--cpu 1`); `needs-unchecked` (the word passes on: the grant's 64); `status-label-last` (`label=` from its last match) | needs without timing; no 78; status 64, not 2; the label loses its head |
+| check-bench `t_lock_giveup`: the waiting line with needs and holder, the grant's "the wait bound passed" and 75; a TERMed waiter exits 143, runs nothing and is not listed | `watch-silent` | as above |
+| check-bench `t_lock_queue_status`: the holder and three waiters (timing, display, cpu) in grant order with `needs=`; `lock.log` one granted and one freed row per hold | `log-no-granted`, `log-no-freed` | the row counts are wrong |
+| check-bench `t_put_refused` (the plan's refusal case): a `baseline put` under `lock run --quiet` whose run was not quiet stores nothing, ran under the timing grant, and passed through it | `not-quiet-says-quiet`: `not_quiet` ends in `false` | the set is stored |
+| check-bench `t_quiet_marker`: an inner `--quiet` call under a `cpu` hold is 69; under a `timing` hold it writes the marker | `marker-not-written`, `marker-not-removed` (as before, on the new lines) | as before |
+| check-bench `t_core_id`: lock status shows a live grant's records | `release-hold-kept` and the records' mutants, as before | as before |
+| check-bounded-run `lock run int`: an INT to the lock run (the grant) exits 143 | as before | as before |
+| check-bounded-run `lock kill sv`: the second and third lock runs ask for `exclusive` | `lost-unread`, as before | as before |
+
+Contract changes, each to be said again in the pull request:
+
+- New exit codes from the grant pass through: 69 (a nested call that needs more than
+  its holder holds, refused at once; a `baseline put` or `drift` under a hold without
+  `timing` too), 70 (the grant's state cannot be used), 78 (`BENCH_LOCK_CPU` differs
+  from the count the state records).
+- `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` are read no more; `BENCH_LOCK_CPU` is new
+  (1 to 16, default 2). Two `cpu` jobs now run at once.
+- A TERM, HUP or INT sent to the lock run's pid (the grant) reaches the lock shell as
+  TERM: the lock run exits 143 (it was 129 for HUP and 130 for INT). An INT to the
+  process group (Ctrl-C) still exits 130.
+- `lock status`: `alive=` is always `yes`, `needs=` is added, `child=` is the lock
+  shell (it was the supervisor), several `lock=held` lines can show, `holder=unwritten`
+  is gone, and a waiter line carries `needs=`.
+- `lock.log`: the reclaim rows go; one granted and one freed row per hold.
+- The waiting lines: the grant's "grant: the wait bound passed" replaces "the lock is
+  still held by X after N s; giving up", and the one "waiting for the lock" line names
+  the needs.
+- A KILL of the lock shell frees the grant at once (the supervisor sees its parent go
+  and stops the group, which can overlap the next grant). A KILL of the lock run's pid
+  (the grant) alone frees it at once too, while the lock shell runs its command on.
+  Record 0016's quiet evidence covers both, as slice 3b-1 says.
+- The tokens are the grant's, 16 hex digits (they were `t-<pid>-<time>-<random>`).
+
+Draining the old lock: the grant does not see a `<state>/lock` directory or a
+`<state>/queue` left by an older harness. Before this part merges, wait until
+`bench.sh lock status` says `lock=free` with no waiter; afterwards remove a leftover
+`<state>/lock` and `<state>/queue` by hand.
