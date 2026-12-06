@@ -38,7 +38,8 @@
 #  1. Every gate: the fast group (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
 #     own job in CI; the rubric's path trigger for it is not made here).
-#  2. Path-triggered, whole: check-gate-parallel (the scheduler,
+#  2. Path-triggered (their mutants as in item 3, TASK305):
+#     check-gate-parallel (the scheduler,
 #     scripts/test.sh, scripts/lib/, scripts/bench/, tests/lib/ and its own
 #     file) and check-bench-entry.
 #  3. Path-triggered, mutants on change: check-require-guards, check-bench,
@@ -86,19 +87,26 @@ harness check-metalfx-report.sh scripts/lib/*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
-# its mutants change mfx.py, ssim.c and scripts/lib/bounded.py, with the
+# its mutants change mfx.py, ssim.c, scripts/lib/bounded.py and
+# scripts/lib/outpath.py (TASK289), with the
 # helper that writes them, and run against the real host lock; each tree
 # copies scripts/pins/scenarios, its stub pins.sh runs the real one for
 # scenario-args, and the runs read scripts/pins/framediff.c and
-# scripts/pins/text/ (TASK257 review round 1)
+# scripts/pins/text/ (TASK257 review round 1). Of the scenarios the runs
+# read world.cfg and models.cfg alone (--scenarios world, and world,models
+# for the chunks; TASK306): another scenario's change runs the plain cases
 mutants check-metalfx-report.sh tests/check-metalfx-report.sh
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py
+mutants check-metalfx-report.sh scripts/lib/outpath.py
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
-mutants check-metalfx-report.sh scripts/pins/*
+mutants check-metalfx-report.sh scripts/pins/framediff.c
+mutants check-metalfx-report.sh scripts/pins/text/*
+mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
+mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
@@ -118,6 +126,7 @@ harness check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh tests/check-bounded-run.sh
 mutants check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh scripts/lib/bounded.py
+mutants check-bounded-run.sh scripts/lib/outpath.py
 mutants check-bounded-run.sh scripts/bench/bench.sh
 mutants check-bounded-run.sh scripts/bench/core/*
 mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
@@ -138,14 +147,36 @@ harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
 harness check-gate-parallel.sh scripts/lib/*
 harness check-gate-parallel.sh tests/lib/*
+# its mutants change scripts/test.sh, scripts/gate-checks.sh,
+# scripts/lib/supervise.c (a "full" path) and this self-test's own lines
+# (TASK305), and the cases run them beside scripts/bench/core/common.sh,
+# scripts/lib/supervise.* (a "full" path) and tests/lib/proc.sh
+mutants check-gate-parallel.sh tests/check-gate-parallel.sh
+mutants check-gate-parallel.sh scripts/test.sh
+mutants check-gate-parallel.sh scripts/gate-checks.sh
+mutants check-gate-parallel.sh scripts/bench/core/*
+mutants check-gate-parallel.sh tests/lib/*
 # the entry points that take the host lock, and the lock
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
+harness check-bench-entry.sh scripts/coverage-check.sh
 harness check-bench-entry.sh scripts/coverage-floor
 harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
 harness check-bench-entry.sh scripts/gate-checks.sh
 harness check-bench-entry.sh scripts/bench/*
+# its mutants change scripts/test.sh, scripts/coverage.sh and scripts/pins.sh,
+# each in a copy beside scripts/coverage-check.sh, scripts/gate-checks.sh and
+# the real scripts/bench/ (its tests run them under the real lock;
+# scripts/lib/supervise* is a "full" path; TASK305)
+mutants check-bench-entry.sh tests/check-bench-entry.sh
+mutants check-bench-entry.sh scripts/test.sh
+mutants check-bench-entry.sh scripts/coverage.sh
+mutants check-bench-entry.sh scripts/coverage-check.sh
+mutants check-bench-entry.sh scripts/coverage-floor
+mutants check-bench-entry.sh scripts/pins.sh
+mutants check-bench-entry.sh scripts/gate-checks.sh
+mutants check-bench-entry.sh scripts/bench/*
 # the real checks, run with their skips forced in a tree of links to every
 # top-level entry: what those checks read before and after a skip (the
 # Makefile and src/ for check-metal-shim, the workflow and scripts/test.sh
@@ -198,6 +229,7 @@ fast check-checkout-current.sh
 fast check-ci-parity.sh
 fast check-codeql-changes.sh
 fast check-compat-names.sh
+fast check-coverage-floor.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
@@ -231,6 +263,7 @@ fast check-runbook-index.sh
 fast check-safe-names.sh
 fast check-savegame-tables.sh
 fast check-scenario-parsers.sh
+fast check-script-imports.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh

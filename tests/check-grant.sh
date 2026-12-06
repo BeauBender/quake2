@@ -864,7 +864,7 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant nlink-ok seq-hardlink "a hard link planted as seq was written through" \
 		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
 else
-	echo "check-grant: mutants skipped (CHECK_GRANT_MUTANTS=0)"
+	echo "check-grant: mutants made and not run (CHECK_GRANT_MUTANTS=0)"
 fi
 
 # helper: scripts/lib/grant.sh, in a subshell with a scratch tool cache

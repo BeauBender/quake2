@@ -16,6 +16,7 @@ check-checkout-current.sh
 check-ci-parity.sh
 check-codeql-changes.sh
 check-compat-names.sh
+check-coverage-floor.sh
 check-cvar-docs-selftest.sh
 check-cvar-docs.sh
 check-doc-links.sh
@@ -53,6 +54,7 @@ check-runbook-index.sh
 check-safe-names.sh
 check-savegame-tables.sh
 check-scenario-parsers.sh
+check-script-imports.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh

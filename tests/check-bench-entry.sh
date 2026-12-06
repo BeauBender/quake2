@@ -421,7 +421,7 @@ mktree() {
 	T=${tmp:?}/$1
 	rm -rf "${T:?}"
 	mkdir -p "${T:?}/scripts/pins" "${T:?}/tests"
-	cp "$SRC/test.sh" "$SRC/coverage.sh" "$SRC/pins.sh" "$SRC/gate-checks.sh" "${T:?}/scripts/"
+	cp "$SRC/test.sh" "$SRC/coverage.sh" "$SRC/coverage-check.sh" "$SRC/pins.sh" "$SRC/gate-checks.sh" "${T:?}/scripts/"
 	printf 'gcov 0\nllvm-cov 0\n' > "${T:?}/scripts/coverage-floor"
 	cp "${tmp:?}/check-a.sh" "${T:?}/tests/check-a.sh"
 	# A quick fake for each check that the gate's two lists name: the
@@ -1367,6 +1367,17 @@ if [ -n "$only" ]; then
 	exit 0
 fi
 
+# CHECK_BENCH_ENTRY_MUTANTS=0 (TASK305) runs every test and leaves out the
+# mutants below, as the gate does when no file they edit or read changed
+# (tests/ci-map.txt, "mutants check-bench-entry.sh"); unset runs them all
+mskip=
+if [ "${CHECK_BENCH_ENTRY_MUTANTS:-}" = 0 ]; then mskip=1; fi
+if [ -n "$mskip" ]; then
+	_ok=1
+	echo "$me: ok ($all; mutants not run: CHECK_BENCH_ENTRY_MUTANTS=0, no file they edit changed)"
+	exit 0
+fi
+
 # ---- Mutants: each must fail the test that targets it. -----------------
 # lit <file> <old> <new>: replaces the first occurrence of <old> on each
 # line, as fixed text; fails when there is none.
@@ -1379,7 +1390,7 @@ mutant() {
 	_m=${tmp:?}/mutant.$1
 	rm -rf "${_m:?}"
 	mkdir -p "${_m:?}"
-	cp "$REAL/test.sh" "$REAL/coverage.sh" "$REAL/pins.sh" "$REAL/gate-checks.sh" "${_m:?}/"
+	cp "$REAL/test.sh" "$REAL/coverage.sh" "$REAL/coverage-check.sh" "$REAL/pins.sh" "$REAL/gate-checks.sh" "${_m:?}/"
 	lit "${_m:?}/$2" "$3" "$4" || { echo "$me: mutant $1 does not apply to $2"; return 1; }
 	if (SRC=$_m MUTANT=1 && cd "$ROOT" && "$5") > "${tmp:?}/mutant.$1.out" 2>&1; then
 		echo "$me: mutant $1 passed $5; the test does not catch it"

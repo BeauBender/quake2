@@ -1769,6 +1769,19 @@ if [ -n "$only" ]; then
 	echo "$me: ok (cases $only alone, no mutants)"
 	exit 0
 fi
+# CHECK_GATE_PARALLEL_MUTANTS=0 (TASK305) runs every case and leaves out the
+# mutants below, as the gate does when no file they edit or read changed
+# (tests/ci-map.txt, "mutants check-gate-parallel.sh"); unset runs them all
+gmskip=
+if [ "${CHECK_GATE_PARALLEL_MUTANTS:-}" = 0 ]; then gmskip=1; fi
+if [ -n "$gmskip" ]; then
+	if [ "$fail" -ne 0 ]; then
+		echo "$me: FAILED"
+		exit 1
+	fi
+	echo "$me: ok ($(echo $cases | wc -w | tr -d ' ') cases; mutants not run: CHECK_GATE_PARALLEL_MUTANTS=0, no file they edit changed)"
+	exit 0
+fi
 
 # mutant <name> <case> <old> <new> [<prefix>]: the scheduler with <old> replaced (on
 # no line that starts with <prefix>) must fail <case>
