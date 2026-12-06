@@ -144,7 +144,7 @@ For record 0016 this means:
 
 Each ships alone and leaves the gate green.
 
-1. **This record** (slice 1), with its runbook.
+1. **This record** (slice 1), with [its runbook](../runbook/TASK258.md).
 2. **The grant primitive and its self-test.** A native grant over kernel
    locks, beside `supervise.c`, with the grant rules above, and a self-test
    that synchronises on events, not on wall time, `sleep` or `ps` (0016,
@@ -172,7 +172,7 @@ Each ships alone and leaves the gate green.
    through; with none, `cpu`.
 6. **The measurement.** The mean lock wait per heavy job on a normal day,
    before slice 3 and after slice 5, read from `<state>/lock.log` and the
-   grant's log, written in the runbook. Information only (record 0014).
+   grant's log, written in [TASK258.md](../runbook/TASK258.md). Information only (record 0014).
 
 ## Rejected
 
