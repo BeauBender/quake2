@@ -78,8 +78,10 @@
  * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
  * SIGCHLD is set to its default, whatever was inherited, so neither an
  * inherited mask nor an inherited ignore can stop the timer or the wait for
- * cmd. An inherited ignore on INT is kept, here and in cmd (the merge gate
- * runs the gate with INT ignored).
+ * cmd. TERM, HUP and INT (unless INT is ignored) are unblocked there too, so
+ * an inherited mask cannot keep them from being sent on to cmd. An
+ * inherited ignore on INT is kept, here and in cmd (the merge gate runs the
+ * gate with INT ignored).
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
@@ -828,7 +830,7 @@ main(int argc, char **argv)
 	unsigned char rnd[8];
 	struct sigaction sa, old;
 	posix_spawnattr_t at;
-	sigset_t none, all, alrm;
+	sigset_t none, all, unblk;
 	pid_t pid;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
@@ -902,10 +904,16 @@ main(int argc, char **argv)
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_tick;
 	sigaction(SIGALRM, &sa, NULL);
-	sigemptyset(&alrm);
-	sigaddset(&alrm, SIGALRM);
-	sigprocmask(SIG_UNBLOCK, &alrm, NULL);
 	int_ign = sigaction(SIGINT, NULL, &old) == 0 && old.sa_handler == SIG_IGN;
+	sigemptyset(&unblk);
+	sigaddset(&unblk, SIGALRM);
+	sigaddset(&unblk, SIGTERM);
+	sigaddset(&unblk, SIGHUP);
+	if (int_ign == 0)
+	{
+		sigaddset(&unblk, SIGINT);
+	}
+	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
 	deadline = now_ms() + wait_s * 1000;
 
 	state_dir(!show);
