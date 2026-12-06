@@ -35,6 +35,15 @@
 #     supervised run ends with it, well before its own deadline, through
 #     the supervisor's parent watch (parent-gone, TASK221 slice 3); nothing
 #     outlives the run.
+# (n) to (q) the anchor run_apart puts at the head of (h)'s group, on a
+#     stand-in check (FIX205), each refusing a mutant of this self-test:
+#     (n) an unrelated process-group leader outlives end_apart and the
+#     cleanup's group step (end_apart signalling the group by number);
+#     (o) the anchor's parent SIGKILLed while its target is stopped leaves
+#     nothing behind (the HUP's KILL dropped); (p) a byte sent while the
+#     check still runs ends the group at once, before the backstop (the old
+#     waitpid-then-read order; the byte's KILL dropped); (q) with no byte
+#     and no HUP the backstop ends the group (the backstop's KILL dropped).
 # The hanging stubs block on a fifo nobody writes, and the supervisor ends
 # them; the self-test ends any that is left.
 # Off Darwin the check runs no leaks(1); there the hanging stub must leave
@@ -142,6 +151,7 @@ run()
 # perl anchor.pl <secs> <ctl> <hup> <end> <backstop> <command...>
 cat > "${tmp:?}/anchor.pl" << 'EOF'
 use Fcntl;
+use POSIX qw(WNOHANG);
 setpgrp(0, 0) or exit 125;
 my ($secs, $ctl, $hup, $end, $back) = splice(@ARGV, 0, 5);
 $SIG{ALRM} = sub {
@@ -149,32 +159,42 @@ $SIG{ALRM} = sub {
 		print $b "the backstop ended the group at " . time . "\n";
 		close $b;
 	}
-	kill KILL => -$$;
+	kill KILL => -$$;	# the backstop's KILL
 	exit 137;
+};
+# before the fork: a HUP between the fork and the wait still ends the
+# group, and the check's exec resets the handler in the child
+$SIG{HUP} = sub {
+	if (open(my $h, ">", $hup)) {
+		print $h "the anchor got SIGHUP at " . time . "\n";
+		close $h;
+	}
+	kill KILL => -$$;	# the HUP's KILL
+	exit 129;
 };
 alarm 2 * $secs;
 sysopen(my $e, $end, O_RDWR) or exit 125;
 my $c = fork;
 defined $c or exit 125;
 if ($c == 0) { exec @ARGV; exit 127; }
-$SIG{HUP} = sub {
-	if (open(my $h, ">", $hup)) {
-		print $h "the anchor got SIGHUP at " . time . "\n";
-		close $h;
+# watch the fifo while the check runs, not only after it: a byte from
+# end_group ends the group at once, whether or not the check has ended
+my $done = 0;
+for (;;) {
+	if (!$done && waitpid($c, WNOHANG) == $c) {
+		$done = 1;
+		my $st = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+		open(my $w, ">", $ctl) or exit 125;
+		print $w "$st\n";
+		close $w;
 	}
-	kill KILL => -$$;
-	exit 129;
-};
-waitpid($c, 0);
-my $st = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
-open(my $w, ">", $ctl) or exit 125;
-print $w "$st\n";
-close $w;
-while (!defined sysread($e, my $x, 1)) {
-	$!{EINTR} or last;
+	my $rin = '';
+	vec($rin, fileno($e), 1) = 1;
+	select(my $rout = $rin, undef, undef, $done ? undef : 0.2) > 0 or next;
+	sysread($e, my $x, 1) or next;
+	kill KILL => -$$;	# the byte's KILL
+	exit 0;
 }
-kill "KILL", -$$;
-exit 0;
 EOF
 # run_apart <stub> [VAR=value...]: run, for a run that leaves a target
 # stopped (case (h)), with the check in a process group of its own. A
@@ -187,10 +207,11 @@ EOF
 # status in $rc, the group (the anchor's pid) in $apart. Nothing in this
 # self-test sends SIGHUP, so a HUP the anchor gets is the kernel's, for its
 # group orphaned, or one from outside: the anchor records it in
-# ${tmp}/apart.hup and exits. The anchor ends its own group (a KILL to
-# -$$) on a byte from end_group, and its backstop alarm does the same once
-# it has recorded ${tmp}/apart.backstop, so a self-test that was SIGKILLed
-# leaves nothing stopped (FIX205).
+# ${tmp}/apart.hup, KILLs its group and exits. The anchor ends its own group
+# (a KILL to -$$) on a byte from end_group, which it watches for while the
+# check still runs as well as after, and its backstop alarm does the same
+# once it has recorded ${tmp}/apart.backstop, so a self-test that was
+# SIGKILLed leaves nothing stopped (FIX205; cases (n) to (q)).
 run_apart()
 {
 	_d=$1
@@ -764,4 +785,4 @@ if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails case(s) failed"
 	exit 1
 fi
-echo "$me: ok (13 cases: a hang, a hang that passes without REQUIRE, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch)"
+echo "$me: ok (17 cases: a hang, a hang that passes without REQUIRE, a stopped probe target, a stopped leak-run target, a good leaks(1), a bad probe bound, the staged hang on events, an escaped helper, three mutants of the check, the self-test interrupted in its escape case, a TERM to the check's pid ending its run through the supervisor's parent watch, an unrelated group leader left running, an anchor's parent SIGKILLed, a byte while the check runs, the backstop)"
