@@ -15,9 +15,17 @@
 # check runs alone, in the order given, which is how the gate ran them
 # before FIX72. A word of either list that names no check is an error.
 #
+# GATE_QUICK (FIX303; scripts/test.sh sets it) names the quick checks: they
+# run first, as a stage of their own (GATE_JOBS at a time, at GATE_JOBS=1
+# too), and their logs are printed first, in the order given. When one of
+# them fails, the run ends there: the failed ones are named and no other
+# check starts. A word of GATE_QUICK that names no check is skipped (the
+# gate's selection may leave a check out); a word that is also in <serial>
+# or <first> is an error. GATE_QUICK is not passed on to the checks.
+#
 # Each check's standard output and error go to a log of its own, which is
-# printed whole, in the order the checks were given, once that check and
-# every check before it have ended. After each log one line gives the
+# printed whole, in the order the checks were given (the quick ones first),
+# once that check and every check before it have ended. After each log one line gives the
 # check's status and wall time, and the last line the total:
 #     gate: check-a.sh: ok, 4 s
 #     gate: check-b.sh: FAILED (status 1), 2 s
@@ -278,6 +286,8 @@ gate_run_checks() {
 	trap '' TTOU
 	_gparent=${GATE_PARENT:-}
 	unset GATE_PARENT
+	_gquick=${GATE_QUICK:-}
+	unset GATE_QUICK
 	_gj=$(gate_jobs)
 	case $_gj in *[!0-9]* | 0*)
 		echo "$me: GATE_JOBS must be a positive whole number, not '$_gj'" >&2
@@ -296,6 +306,12 @@ gate_run_checks() {
 			return 2
 		fi
 	done
+	for _gw in $_gquick; do
+		if gate_in "$_gserial $_gfirst" "$_gw"; then
+			echo "$me: $_gw is named in the quick list and in the serial or the first list" >&2
+			return 2
+		fi
+	done
 	_grun=
 	_gd=$(mktemp -d "${TMPDIR:-/tmp}/gate.XXXXXX") || {
 		echo "$me: cannot make a scratch directory for the logs" >&2
@@ -306,35 +322,52 @@ gate_run_checks() {
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
 	_gt0=$(date +%s)
-	_gn=0 _gpar= _gser= _gsnames=
+	# the quick checks take the first indices, in the order given, so that
+	# their logs are printed first; then every other check, in that order
+	_gn=0 _gpar= _gser= _gsnames= _gq= _gqnames= _gfi=
 	for _gc; do
+		gate_in "$_gquick" "${_gc##*/}" || continue
+		_gn=$((_gn + 1))
+		printf '%s\n' "$_gc" > "$_gd/$_gn.path"
+		_gq="$_gq $_gn"
+		_gqnames="$_gqnames ${_gc##*/}"
+	done
+	_gqn=$_gn
+	for _gc; do
+		if gate_in "$_gquick" "${_gc##*/}"; then continue; fi
 		_gn=$((_gn + 1))
 		printf '%s\n' "$_gc" > "$_gd/$_gn.path"
 		if [ "$_gj" -gt 1 ] && gate_in "$_gserial" "${_gc##*/}"; then
 			_gser="$_gser $_gn"
 			_gsnames="$_gsnames ${_gc##*/}"
 		elif [ "$_gj" -gt 1 ] && gate_in "$_gfirst" "${_gc##*/}"; then
-			: # put in front below, in the first list's order
+			# put in front below, in the first list's order
+			_gfi="$_gfi $_gn:${_gc##*/}"
 		else
 			_gpar="$_gpar $_gn"
 		fi
 	done
 	_gfront= _gfnames=
-	if [ "$_gj" -gt 1 ]; then
-		for _gw in $_gfirst; do
-			_gi=0
-			for _gc; do
-				_gi=$((_gi + 1))
-				if [ "${_gc##*/}" = "$_gw" ] && ! gate_in "$_gserial" "$_gw" && ! gate_in "$_gfront" "$_gi"; then
-					_gfront="$_gfront $_gi"
-					_gfnames="$_gfnames $_gw"
-				fi
-			done
+	for _gw in $_gfirst; do
+		for _ge in $_gfi; do
+			if [ "${_ge#*:}" = "$_gw" ] && ! gate_in "$_gfront" "${_ge%%:*}"; then
+				_gfront="$_gfront ${_ge%%:*}"
+				_gfnames="$_gfnames $_gw"
+			fi
 		done
-	fi
+	done
 	_gpar="$_gfront $_gpar"
 	echo "$me: running $_gn checks, $_gj at a time; first:${_gfnames:- none}; alone, after the others:${_gsnames:- none}"
 	_gnr=0 _gnext=1 _gfailed= _gnf=0
+	if [ -n "$_gq" ]; then
+		echo "$me: quick stage, before the others ($_gqn): $_gqnames"
+		# shellcheck disable=SC2086 # an index list
+		gate_phase "$_gj" $_gq
+		if [ "$_gnf" -ne 0 ]; then
+			echo "$me: checks: $_gnf of $_gqn quick checks FAILED in $(($(date +%s) - _gt0)) s, $_gj at a time:$_gfailed; the other $((_gn - _gqn)) checks were not started"
+			return 1
+		fi
+	fi
 	# shellcheck disable=SC2086 # index lists
 	gate_phase "$_gj" $_gpar
 	# shellcheck disable=SC2086
