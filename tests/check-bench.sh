@@ -1932,7 +1932,13 @@ t_lock_bridge() {
 	start env BENCH_LOCK_WAIT=8 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldd -- sh -c 'cd "$1" && exec sh "$2" drift "$3" "$4"' x "${repo:?}" "$R/bench.sh" "${E:?}/x.case" "$cA" > "${E:?}/drift.out" 2>&1
 	_w=$BG
 	_st=0
-	if ended 20 "$_w" "bridge: a drift under the older tree's hold did not end (need_lock goes round through lock run)"; then collect "$_w" || _st=$?; fi
+	# no text to ended: a drift that goes round is reaped (the older lock
+	# run's TERM stops its group) before the case fails, so no looping
+	# process outlives the case into the next one's state
+	_dn=0
+	wait_gone 20 "$_w" || _dn=$?
+	if [ "$_dn" -eq 0 ] || ended 0 "$_w"; then collect "$_w" || _st=$?; fi
+	[ "$_dn" -eq 0 ] || bad "bridge: a drift under the older tree's hold did not end within 20 s (need_lock goes round through lock run); reaped, status $_st"
 	[ "$_st" -eq 2 ] && grep -q '^bench: no adapter nosuchadapter' "${E:?}/drift.out" ||
 		bad "bridge: a drift under the older tree's hold exited $_st, not 2 from the adapter: $(tr '\n' '|' < "${E:?}/drift.out" | cut -c1-600)"
 	! grep -q 'granted label=bench.x ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: a drift under the older tree's hold took a grant"
