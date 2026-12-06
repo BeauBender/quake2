@@ -1358,6 +1358,17 @@ if [ -n "$only" ]; then
 	exit 0
 fi
 
+# CHECK_BENCH_ENTRY_MUTANTS=0 (TASK305) runs every test and leaves out the
+# mutants below, as the gate does when no file they edit or read changed
+# (tests/ci-map.txt, "mutants check-bench-entry.sh"); unset runs them all
+mskip=
+if [ "${CHECK_BENCH_ENTRY_MUTANTS:-}" = 0 ]; then mskip=1; fi
+if [ -n "$mskip" ]; then
+	_ok=1
+	echo "$me: ok ($all; mutants not run: CHECK_BENCH_ENTRY_MUTANTS=0, no file they edit changed)"
+	exit 0
+fi
+
 # ---- Mutants: each must fail the test that targets it. -----------------
 # lit <file> <old> <new>: replaces the first occurrence of <old> on each
 # line, as fixed text; fails when there is none.
