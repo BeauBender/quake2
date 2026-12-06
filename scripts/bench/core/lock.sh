@@ -597,6 +597,28 @@ EOW
 	done
 }
 
+# bench_lock_covers <needs>: this process runs under a hold of its own
+# (BENCH_LOCK_TOKEN names a holder file of the grant's) that holds every
+# resource in <needs>: the grant, asked with that token and --wait 0 to
+# run true, passes it through (its "passthrough" event, read back from a
+# regular file). Returns 0 then; 69, with the grant's line, when the hold
+# lacks one of them; 1 when there is no such hold.
+bench_lock_covers() {
+	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	bench_grant
+	_lc_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
+	_lc_st=0
+	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" --cpu "${BENCH_LOCK_CPU:-2}" --wait 0 \
+		--events 9 -- true 9>> "$_lc_ev" || _lc_st=$?
+	_lc_e=$(cat "$_lc_ev" 2> /dev/null) || _lc_e=
+	rm -f "${_lc_ev:?}"
+	case $_lc_e in
+	passthrough*) [ "$_lc_st" -eq 0 ] && return 0 ;;
+	refused*) return 69 ;;
+	esac
+	return 1
+}
+
 # bench_lock_run [--quiet] [--needs WORDS] <label> -- <command...>: asks
 # the grant for the set (WORDS from timing, display, simulator, cpu and
 # exclusive; none asks for cpu; --quiet adds timing, and the quiet marker

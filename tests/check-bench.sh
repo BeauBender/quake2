@@ -1696,7 +1696,7 @@ finish() {
 # t_lock_giveup: a waiter behind a holder gives up after BENCH_LOCK_WAIT
 # with the grant's 75 and its line, after it said it waits, naming its
 # needs and the holder; a waiter TERMed while it waits exits 143 and runs
-# nothing; neither leaves a ticket (TASK258 slice 3b-2: the grant's).
+# nothing, and neither is listed after (TASK258 slice 3b-2: the grant).
 t_lock_giveup() {
 	fresh giveup
 	qfix
@@ -1714,7 +1714,6 @@ t_lock_giveup() {
 	! grep -q '^ran$' "${E:?}/t.out" || bad "give-up: the TERMed waiter ran its command"
 	B lock status > "${E:?}/status"
 	[ "$(wc -l < "${E:?}/status")" -eq 1 ] || bad "give-up: a waiter that gave up or was TERMed is still listed: $(tr '\n' '|' < "${E:?}/status")"
-	[ -z "$(ls "${E:?}/state/grant" | grep '^q\.')" ] || bad "give-up: a ticket was left: $(ls "${E:?}/state/grant" | tr '\n' ' ')"
 	: > "${E:?}/release"
 	finish give-up "$HOLDER" 0
 	[ "$fails" -eq 0 ]
@@ -2623,9 +2622,14 @@ t_quiet_marker() {
 		}
 		[ ! -e "$_q" ] || bad "marker: left after $_sig to the lock shell"
 	done
-	# Under an outer hold: written by the inner --quiet call naming the hold,
-	# removed by the outer lock shell.
-	B lock run zzqouter -- sh -c 'sh "$1" lock run --quiet zzqinner -- cat "$2" > "$3"; [ -e "$2" ]' x "$R/bench.sh" "$_q" "${E:?}/inner" ||
+	# Under an outer hold that holds timing (and wrote no marker): written
+	# by the inner --quiet call naming the hold, removed by the outer lock
+	# shell. Under one that holds cpu alone the inner --quiet call (timing)
+	# is refused at once, 69 (TASK258 slice 3b-2).
+	_st=0
+	B lock run zzqcpu -- sh "$R/bench.sh" lock run --quiet zzqinner -- true 2> /dev/null || _st=$?
+	[ "$_st" -eq 69 ] || bad "marker: an inner --quiet call under a cpu hold was not refused with 69 (status $_st)"
+	B lock run --needs timing zzqouter -- sh -c 'sh "$1" lock run --quiet zzqinner -- cat "$2" > "$3"; [ -e "$2" ]' x "$R/bench.sh" "$_q" "${E:?}/inner" ||
 		bad "marker: the inner call wrote no marker that lasts for the hold"
 	grep -qx label=zzqinner "${E:?}/inner" || bad "marker: the inner call's marker is: $(tr '\n' ' ' < "${E:?}/inner")"
 	[ ! -e "$_q" ] || bad "marker: the outer lock shell left the inner call's marker"
@@ -3124,6 +3128,29 @@ mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || m
 # status-unwritten-no-record are gone. The release removing its records
 # directory: release-hold-kept.
 mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true' '		:' t_core_id || mfail=1
+# TASK258 slice 3b-2: lock run on the grant. Re-entry by
+# BENCH_LOCK_TOKEN alone (a caller's GRANT_TOKEN kept lets a call with no
+# hold pass through a live one), and a pass-through taken as a hold of its
+# own (a second granted row).
+mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
+mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
+# What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
+# passed (no 78 for another count), a word that is none of the five passed
+# on (the grant's 64, not 2).
+mutant quiet-no-timing core/lock.sh 'if [ -n "$_ru_quiet" ]; then _ru_set=timing; fi' ':' t_lock_needs || mfail=1
+mutant cpu-not-passed core/lock.sh '--cpu "$_ru_cpu"' '--cpu 1' t_lock_needs || mfail=1
+mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, not $_ru_w" ;;' '*) ;;' t_lock_needs || mfail=1
+# lock status: label= read from its last match, so a label holding
+# " label=" loses its head.
+mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
+# The waiting line never said; the lock.log rows not written.
+mutant watch-silent core/lock.sh 'bench_note "waiting for the lock (needs $2)$_lw_w; at most $3 s"' ':' t_lock_exclusion || mfail=1
+mutant log-no-granted core/lock.sh 'bench_lock_log "granted label=' ': "granted label=' t_lock_queue_status || mfail=1
+mutant log-no-freed core/lock.sh 'bench_lock_log "freed label=' ': "freed label=' t_lock_queue_status || mfail=1
+# The grant's --dir ending in / (the grant refuses it, 64).
+mutant grant-dir-slash core/lock.sh 'BENCH_LOCK_GRANT=${_li_p%/}/grant' 'BENCH_LOCK_GRANT=${_li_p%/}/grant/' t_lock_exclusion || mfail=1
+# The refusal case: not_quiet that always says quiet.
+mutant not-quiet-says-quiet bench.sh '	[ -n "$_nq_bad" ]' '	false' t_put_refused || mfail=1
 # FIX184, round 1: a group record expires once ps shows a process with its
 # id that started after the record was written: the reader ignoring
 # written=, and the record written without it.
@@ -3152,7 +3179,7 @@ mutant prewarm-no-thermal-stop core/measure.sh 'if [ -n "$_pw_w" ]; then' 'if fa
 mutant drift-no-prewarm bench.sh '	bench_prewarm' '	:' t_prewarm || mfail=1
 mutant no-snapshot core/measure.sh "sed 's/^/snap.before./'" ": sed 's/^/snap.before./'" t_store || mfail=1
 mutant no-freq core/measure.sh 'bench_freq_window "${BENCH_TMP:?}/freq.before"' ': "${BENCH_TMP:?}/freq.before"' t_store || mfail=1
-mutant marker-not-written core/lock.sh 'if [ -n "$_ru_quiet" ]; then bench_quiet_mark "$_ru_label" "$$"; fi' ':' t_quiet_marker || mfail=1
+mutant marker-not-written core/lock.sh 'if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi' ':' t_quiet_marker || mfail=1
 mutant marker-not-removed core/lock.sh '	bench_quiet_release' '	:' t_quiet_marker || mfail=1
 mutant freq-unweighted core/freq.c 'wsum += r * y->mhz[k];' 'wsum += r;' t_freq || mfail=1
 mutant snap-key-drift core/snap.sh "'lowpower=%s" "'lowpwr=%s" t_snap_system || mfail=1

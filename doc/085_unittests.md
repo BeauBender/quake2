@@ -169,32 +169,44 @@ scripts/bench/bench.sh drift null-sleep HEAD
 scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
 ```
 
-- `lock run <label> -- <command>` runs the command while holding the
-  lock. A second caller waits in the foreground, at most
-  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75 and names the
-  holder; `lock status` shows the holder. The lock is released however
-  the command ends, and a lock whose holder process is gone is taken
-  over, with a logged line. The command runs in its own process group:
-  on Ctrl-C, TERM or HUP, or when an adapter's run passes its wall time,
-  the whole group gets TERM, then KILL after a grace
+- `lock run [--quiet] [--needs WORDS] <label> -- <command>` runs the
+  command while holding the resources it names: `timing`, `display`,
+  `simulator`, `cpu` and `exclusive`, a blank apart. No `--needs` asks for
+  `cpu`, and `--quiet` adds `timing` (and writes the quiet marker);
+  `timing` and `exclusive` exclude every other job. The lock is the grant,
+  `scripts/lib/grant.c`, built on first use: it hands out the whole set at
+  once or none of it, in arrival order, and holds it by file locks of its
+  own process, so the kernel frees it however that process ends. There
+  are `BENCH_LOCK_CPU` cpu units (default 2; every call on a state names
+  the same count, else 78). A second caller waits in the foreground,
+  saying once what it needs and who holds the lock, at most
+  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. `lock status`
+  shows each holder (its label, pid, needs and since) and each waiter in
+  the order they are served. `<state>/lock.log` (`<state>` is
+  `BENCH_STATE`) gets one line when a hold is granted (label, needs,
+  seconds waited) and one when it is freed (label, seconds held). The
+  command runs in its own process group: on Ctrl-C, TERM or HUP (a TERM
+  or HUP to `lock run` itself exits 143), or when an adapter's run passes
+  its wall time, the whole group gets TERM, then KILL after a grace
   (`BENCH_STOP_GRACE`, default 10 s; the lock gives its command twice
   that, and at least that plus 5 s), and only then is the lock free.
   What the command leaves running in its group when it exits is stopped
   the same way after 1 to 2 s. A group that could not be stopped is
-  recorded in `<state>/held/<token>/` (`<state>` is `BENCH_STATE`), and
-  `lock run` keeps the lock until it is gone, or, when no group was named,
-  until the record is removed by hand with the `rm -f` line it prints. A
-  `kill -9` of `lock run` itself frees the lock at once, while its command
-  is still being stopped. The lock reaches the process group only,
-  not a process that moves itself into another group or session.
+  recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
+  until it is gone, or, when no group was named, until the record is
+  removed by hand with the `rm -f` line it prints. A `kill -9` of
+  `lock run` itself frees the lock at once, while its command may still
+  run. The lock reaches the process group only, not a process that moves
+  itself into another group or session.
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
   terminal (reads it, sets it with `stty`, or writes to it under
   `stty tostop`) is stopped by it and stays stopped, holding the lock,
   until a signal (TERM or HUP) to `lock run` ends it and frees the lock,
-  so run anything that prompts without the lock. A command run under the lock gets `BENCH_LOCK_TOKEN`, so a
-  `bench.sh` it starts runs straight through instead of waiting for
-  itself.
+  so run anything that prompts without the lock. A command run under the
+  lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight
+  through when it needs no more than its holder holds, and is refused at
+  once (69) when it needs more, instead of waiting for itself.
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

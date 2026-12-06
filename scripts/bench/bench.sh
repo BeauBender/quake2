@@ -115,15 +115,26 @@ if ! bench_is_dec "${BENCH_GATE_POLL:-1}" || ! awk -v p="${BENCH_GATE_POLL:-1}" 
 	bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"
 fi
 
-# need_lock <label> <args...>: becomes (exec) a quiet lock run (lock run
-# --quiet, a timing grant) that runs this script with <args> under the
-# lock, so a signal to this process reaches the grant, which sends it on
-# to the lock shell. Under a hold of its own that holds timing the grant
-# passes it through, and the lock shell writes the quiet marker when no
-# live one is there; a hold without timing refuses it (69).
+# need_lock <label> <args...>: unless this process runs under a hold of
+# its own that holds timing (bench_lock_covers, the grant's pass-through
+# rule), becomes (exec) a quiet lock run (lock run --quiet, a timing
+# grant) that runs this script with <args> under the lock, so a signal to
+# this process reaches the grant, which sends it on to the lock shell.
+# Under such a hold it writes the quiet marker when no live one is there,
+# and removes it when it exits; under a hold without timing it exits 69.
 need_lock() {
 	_nl_label=$1
 	shift
+	bench_lock_init
+	_nl_st=0
+	bench_lock_covers timing || _nl_st=$?
+	case $_nl_st in
+	0)
+		bench_quiet_mark "$_nl_label" "$$"
+		return 0
+		;;
+	69) exit 69 ;;
+	esac
 	if [ -n "${BENCH_TMP:-}" ]; then
 		rm -rf "${BENCH_TMP:?}"
 		BENCH_TMP=
