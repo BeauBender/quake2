@@ -248,3 +248,14 @@ visionOS too. `UIWindowSceneGeometryPreferencesIOS`, `UIInterfaceOrientationMask
 Both are now guarded by `TARGET_OS_IOS`, which the SDK's `TargetConditionals.h` sets to 0 on tvOS (line 243) and
 leaves at its default 0 on visionOS (line 418). The command is not registered on tvOS or visionOS. The UIKit
 import stays on `TARGET_OS_IPHONE`.
+
+## TASK239: why the app never opens on the inner display (trace, step 1)
+
+What the code says, before any run. `stuff/ios/Info.plist.in` has no `UIApplicationSceneManifest`, so the
+system makes the application scene by default (role `UIWindowSceneSessionRoleApplication`) and puts it on
+the device's main screen: nothing in the plist names a display. SDL (`third_party/SDL3/src/video/uikit/
+SDL_uikitappdelegate.m`) runs `UIApplicationMain` with `SDLUIKitSceneDelegate` as the application delegate;
+`scene:willConnectToSession:` skips only the external-display roles and starts `SDL_main` on the first
+other `UIWindowScene`. `SDL_uikitmodes.m` and `SDL_uikitwindow.m` treat `[UIScreen mainScreen]` as the
+display the window is for, and `UIKit_ComputeViewFrame` takes the frame from the window's scene. So the app
+is on whichever display the system gives its scene; SDL does not choose one.
