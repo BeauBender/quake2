@@ -657,7 +657,7 @@ Round 1 (the bridge, the watcher bound, the stale names, `BENCH_LOCK_CPU=1`, the
 cases and this text) adds about 520 lines and deletes about 40. The plan said about
 1,100; the excess is the deleted queue and reclaim cases, the split already made, and
 the bridge. After review round 2 the lane changes about 3,000 lines against that tip:
-about 1,575 added and 1,420 deleted in the same 9 files. Round 2 (the pass-through
+about 1,590 added and 1,420 deleted in the same 9 files. Round 2 (the pass-through
 under an older hold, the one wait bound, the directory freed from the `mkdir` on, four
-cases, four mutants and this text) adds about 230 lines and deletes about 30, in
+cases, four mutants and this text) adds about 245 lines and deletes about 30, in
 `lock.sh`, `check-bench.sh` and this runbook.
