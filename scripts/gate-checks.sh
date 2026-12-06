@@ -360,7 +360,7 @@ gate_run_checks() {
 	echo "$me: running $_gn checks, $_gj at a time; first:${_gfnames:- none}; alone, after the others:${_gsnames:- none}"
 	_gnr=0 _gnext=1 _gfailed= _gnf=0
 	if [ -n "$_gq" ]; then
-		echo "$me: quick stage, before the others ($_gqn): $_gqnames"
+		echo "$me: quick stage, before the others ($_gqn):$_gqnames"
 		# shellcheck disable=SC2086 # an index list
 		gate_phase "$_gj" $_gq
 		if [ "$_gnf" -ne 0 ]; then
