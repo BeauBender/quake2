@@ -414,7 +414,7 @@ mktree() {
 	T=${tmp:?}/$1
 	rm -rf "${T:?}"
 	mkdir -p "${T:?}/scripts/pins" "${T:?}/tests"
-	cp "$SRC/test.sh" "$SRC/coverage.sh" "$SRC/pins.sh" "$SRC/gate-checks.sh" "${T:?}/scripts/"
+	cp "$SRC/test.sh" "$SRC/coverage.sh" "$SRC/coverage-check.sh" "$SRC/pins.sh" "$SRC/gate-checks.sh" "${T:?}/scripts/"
 	printf 'gcov 0\nllvm-cov 0\n' > "${T:?}/scripts/coverage-floor"
 	cp "${tmp:?}/check-a.sh" "${T:?}/tests/check-a.sh"
 	# A quick fake for each check that the gate's two lists name: the
@@ -1370,7 +1370,7 @@ mutant() {
 	_m=${tmp:?}/mutant.$1
 	rm -rf "${_m:?}"
 	mkdir -p "${_m:?}"
-	cp "$REAL/test.sh" "$REAL/coverage.sh" "$REAL/pins.sh" "$REAL/gate-checks.sh" "${_m:?}/"
+	cp "$REAL/test.sh" "$REAL/coverage.sh" "$REAL/coverage-check.sh" "$REAL/pins.sh" "$REAL/gate-checks.sh" "${_m:?}/"
 	lit "${_m:?}/$2" "$3" "$4" || { echo "$me: mutant $1 does not apply to $2"; return 1; }
 	if (SRC=$_m MUTANT=1 && cd "$ROOT" && "$5") > "${tmp:?}/mutant.$1.out" 2>&1; then
 		echo "$me: mutant $1 passed $5; the test does not catch it"
