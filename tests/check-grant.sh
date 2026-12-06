@@ -31,6 +31,9 @@
 #                               wants display and cpu, waiting on a busy
 #                               display, holds back a later cpu-only job
 #                               (rule 3)
+#               dead-waiter     a waiter ended with KILL does not keep its
+#                               place: a later display job is granted once
+#                               the holder ends
 #               burst           10 rounds of 16 cpu calls at once (started
 #                               by one write on a fifo), with 16 cpu units:
 #                               every one exits 0 (the guard)
@@ -275,6 +278,20 @@ c_order() {
 	end 3
 }
 
+c_dead_waiter() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	job 2 display
+	ev 2 "waiting busy" "a second display job did not wait for the first"
+	kill -s KILL "${pids[2]}"
+	wait "${pids[2]}" 2> /dev/null
+	pids[2]=
+	end 1
+	job 3 display
+	ev 3 "granted display" "a waiter ended with KILL kept its place in the queue"
+	end 3
+}
+
 # each round's 16 calls start on one line each from one fifo, all written
 # in one write, so they ask at nearly the same moment
 c_burst() {
@@ -360,7 +377,7 @@ c_cpu_mismatch() {
 	end 3
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order burst wait-bound guard-bound cpu-mismatch"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -450,6 +467,8 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 		's/^	int all = (need & (R_TIMING | R_EXCLUSIVE)) != 0;$/	int all = 0;/'
 	mutant stale-token kill-frees "the nested call with a dead holder's token was not granted as any other call" \
 		's/^	m = gone(fd) ? 0 : read_set(fd);$/	m = read_set(fd);/'
+	mutant dead-ticket dead-waiter "a waiter ended with KILL kept its place in the queue" \
+		's/^		if (gone(fd))$/		if (0)/'
 	mutant no-guard burst "a grant in a burst of 16 exited" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/'
 	mutant no-deadline wait-bound "a display job with --wait 1 did not time out behind a display holder" \

@@ -64,7 +64,9 @@ pull request.
 - **The cpu count.** The first call on a state records its `--cpu` (2 when it names
   none) in the file `cpu`. A later call that names another count is refused with
   status 78; one that names none takes the recorded count. So every call counts the
-  same units, and a `timing` job takes all of them.
+  same units, and a `timing` job takes all of them. The recorded count changes only
+  by removing `<state>/cpu` while no grant is held, and the slice-3 wrapper always
+  passes `--cpu`.
 
 What slice 2 leaves to the next slices:
 
@@ -95,6 +97,7 @@ that it must refuse for its own reason (kill-frees and timing-drains have two):
 | nested-refused | a nested call that needs more is refused at once (69) | refuse-waits: it asks for the grant instead |
 | kill-frees | a holder ended with KILL frees its grant while its command still runs, and that command's nested call with the dead token is granted like any other call | no-cloexec: descriptors not close-on-exec; stale-token: a dead holder's set is read (`m = read_set(fd);`) |
 | order | an earlier `display cpu` waiter on a busy display holds back a later `cpu` job | no-order: earlier tickets ignored |
+| dead-waiter | a waiter ended with KILL does not keep its place: a later `display` job is granted once the holder ends | dead-ticket: a dead ticket is kept (`if (0)` for `if (gone(fd))` in `behind()`) |
 | burst | 10 rounds of 16 `cpu` calls with `--cpu 16`, started together by one write on a fifo and waited on only by process exit: every one exits 0 | no-guard: the guard is never taken |
 | wait-bound | a `display` call with `--wait 1` behind a display holder says `timeout` and exits 75 | no-deadline: the deadline check is off |
 | guard-bound | a call with `--wait 1` while a helper holds the guard says `timeout` and exits 75 | blocking-guard: the guard is waited on with no bound |
