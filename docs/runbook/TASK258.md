@@ -453,21 +453,28 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   temporary name and linked into place): `label=`, `pid=` the lock shell, `child=` the
   grant, `start=`, `token=` the grant's token. A 3b-1 tree takes it as held while either
   pid lives and never reclaims it meanwhile; the release removes it, with the
-  directory. Before it asks the grant, `lock run` waits, at most `BENCH_LOCK_WAIT`
-  seconds, then 75, while `<state>/lock` holds a live holder that is neither its own
-  (its `token=` is the caller's `BENCH_LOCK_TOKEN`) nor a lock shell's (its token names
+  directory. Under an older tree's hold (`<state>/lock` holds a live holder whose
+  `token=` is the caller's `BENCH_LOCK_TOKEN` and names no grant hold:
+  `bench_lock_old_mine`), `lock run` passes straight through, as the older tree does
+  (the quiet marker with `--quiet`, then `exec`), without asking the grant, so
+  `BENCH_LOCK_TOKEN` keeps the outer token for every call nested under it, of either
+  tree (review round 2). Otherwise, before it asks the grant, `lock run` waits, at
+  most `BENCH_LOCK_WAIT` seconds, then 75, while `<state>/lock` holds a live holder
+  that is neither its own (its `token=` is the caller's `BENCH_LOCK_TOKEN`) nor a lock shell's (its token names
   a live grant hold: those are waited for in the grant's queue), with one waiting line
   naming it. "Live" is the 3b-1 reader's rule, `bench_lock_alive` of
   `refs/remotes/origin/task258-lock3b1` (`bench_lock_old_live`): `pid=` or `child=`
   answers `kill -0`, or `child=` names a process group with a member; a directory with
   no holder file yet counts as held for 10 s from when it is first seen (3b-1's
-  `BENCH_LOCK_GRACE` default). The lock shell then takes the directory, waiting for a
-  live holder until the same bound (the older tree may take it in between; then 75),
-  and removes a dead holder's directory as 3b-1 does (under `<state>/reclaim.<token>`,
+  `BENCH_LOCK_GRACE` default). That wait starts the one bound: its start is the
+  "asked" time, and the grant and its watcher get only what is left of
+  `BENCH_LOCK_WAIT` (review round 2, N1). The lock shell then takes the directory,
+  waiting for a live holder until the same bound (the older tree may take it in
+  between; then 75), and removes a dead holder's directory as 3b-1 does (under `<state>/reclaim.<token>`,
   with its "reclaimed a stale lock" line and `lock.log` row). While the bridge lasts,
   two grants that could share the host (a `display` and a `cpu` one) run one after the
   other: the second lock shell waits for the first's holder. Removing the bridge (its
-  functions `bench_lock_old_*`, the case `t_lock_bridge` and its two mutants, the
+  functions `bench_lock_old_*`, the case `t_lock_bridge` and its six mutants, the
   `MARKED` line in check-bounded-run) needs a card of its own, once no tree on the host
   runs the mkdir lock.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
@@ -584,6 +591,56 @@ switch. A 3a-era nested
 `bench.sh` still writes its records to `<state>/lock/untold.*`, which no release of
 this code waits for, so a tree older than 3b-1 still gets a `BENCH_STATE` of its own.
 
+Review round 2 (correctness I1 and I2, security I1, notes N1 and N3):
+
+- A lock run nested under an older tree's hold no longer waits for its own ancestor.
+  Before, the first lock run of this tree under it took a grant hold of its own, and
+  its lock shell exported that grant's token as `BENCH_LOCK_TOKEN`, so the next level
+  (of either tree) saw the older holder's token differ from its own and waited for it
+  until `BENCH_LOCK_WAIT`, then 75. Now `lock run` passes straight through before it
+  asks the grant (`bench_lock_old_mine`, above), and the token stays the outer one
+  all the way down. The lock shell's own check of the caller's older holder
+  (`bench_lock_old_take`'s `BENCH_LOCK_OLDOWN` line) stays for a nested call whose
+  grant was KILLed while its lock shell runs on.
+- One wait bound: the pre-wait's start is the "asked" time, and the grant and the
+  watcher get `--wait` of what is left of `BENCH_LOCK_WAIT` (it was the whole wait
+  again after the pre-wait).
+- The bridge's directory is marked from the `mkdir` on (`BENCH_LOCK_BRIDGE=made`,
+  with the holder's temporary file named in `BENCH_LOCK_OLDTMP`), so a signal
+  between the `mkdir` and the holder file's `ln` still frees it: the release removes
+  that temporary file by its name, then the directory when it is empty. A holder
+  file is removed only when it carries this hold's token. A signal between the
+  `mkdir`'s return and the assignment that follows it still leaves the directory,
+  which the next taker reclaims after the 10 s grace.
+
+New cases in check-bench `t_lock_bridge`, each with the mutant that fails it:
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| under the older tree's hold, old -> new -> new and old -> new -> old each end at once (under `BENCH_LOCK_WAIT=8`) with status 0, no `granted` row, and the outer token at every level | `bridge-token-replaced`: `lock run`'s `if bench_lock_old_mine; then` is `if false; then` | the call goes to the grant, which replaces the token: the innermost call waits for its own ancestor and exits 75 |
+| one level of this tree under the older tree's hold runs at once, with the outer token | `bridge-no-oldown`: `bench_lock_old_busy`'s `BENCH_LOCK_OLDOWN=1` is `:` | the caller's own older holder is taken for a stranger's: even one level waits and exits 75. (The correctness report put this mutant on `bench_lock_old_take`'s `[ -z "$BENCH_LOCK_OLDOWN" ] \|\| return 0`; with the pass-through, `lock run` no longer reaches that line under an older hold, so the mutant moved to the line both read) |
+| an older-format holder whose `pid=` and `child=` have exited is reclaimed by the next lock run: status 0, a `reclaimed a stale lock` row in `lock.log`, `<state>/lock` gone | `bridge-no-reclaim`: `bench_lock_old_take`'s `if bench_lock_old_reclaim ...; then continue; fi` is `:` | the lock run waits for the dead holder and exits 75, and the directory stays |
+| a grant of the test's own holds the set and the older tree holds for 3 s: a lock run with `BENCH_LOCK_WAIT=4` waits for the older holder, then gives up (75) within 4 s and 2 | `bridge-wait-twice`: the grant's `--wait "$_ru_left"` is `--wait "$_ru_wait"` | it gives up after about 7 s |
+
+The mutant `bridge-no-prewait` names the pre-wait's new line (`bench_lock_old_wait
+"$_ru_set" "$_ru_wait" "$_ru_t0"`).
+
+Known limits of the bridge, left as they are (review round 2):
+
+- `bench_lock_old_reclaim` deletes the `untold.*` and `bench-sv.*` records a pre-3b-1
+  tree keeps inside `<state>/lock` once `pid=` and `child=` are dead, as 3b-1's own
+  reclaim does; a tree older than 3b-1 gets a `BENCH_STATE` of its own (security N4).
+- `bench_lock_old_take` does not check the directory's inode again after its `ln`, as
+  the older maker does: a lock shell stalled over 10 s between `mkdir` and `ln` while
+  an older caller reclaims and remakes the directory ends in a 70, never a double hold
+  (security N5).
+- The lock shell's wait in `bench_lock_old_take` prints no waiting line before its 75
+  (the watcher ends at the first event, `granted`), so a display and a cpu hold
+  serialized through the bridge wait silently (correctness N2).
+- `bench_lock_old_busy`, `bench_lock_old_reclaim` and `bench_lock_old_free` follow a
+  `<state>/lock` that is a symlink to a directory and `rm -f` inside it, as 3b-1's
+  reclaim does (same user; correctness N5).
+
 Older documents: `docs/plans/bench-harness.md` lines 39-46 and the runbooks
 `docs/runbook/FIX78.md`, `FIX106.md` and `FIX184.md` describe the mkdir lock (its
 holder, queue, reclaim, `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE`); record 0017 and this
@@ -595,4 +652,8 @@ about 2,800 lines against the 3b-1 tip it builds on,
 Round 1 (the bridge, the watcher bound, the stale names, `BENCH_LOCK_CPU=1`, their
 cases and this text) adds about 520 lines and deletes about 40. The plan said about
 1,100; the excess is the deleted queue and reclaim cases, the split already made, and
-the bridge.
+the bridge. After review round 2 the lane changes about 3,000 lines against that tip:
+about 1,575 added and 1,420 deleted in the same 9 files. Round 2 (the pass-through
+under an older hold, the one wait bound, the directory freed from the `mkdir` on, four
+cases, four mutants and this text) adds about 230 lines and deletes about 30, in
+`lock.sh`, `check-bench.sh` and this runbook.
