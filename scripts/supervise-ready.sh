@@ -12,7 +12,8 @@
 # The days are the distinct dates of the "ok" lines, never their number. A
 # line that is not "<utc> <label> ok" or "<utc> <label> anomaly:<kind>" (a
 # blank one, a third word, a bad date) is an anomaly of kind malformed, so a
-# damaged ledger fails closed. A missing or empty ledger is NOT-READY.
+# damaged ledger fails closed. A missing or empty ledger is NOT-READY, and
+# one that cannot be read is an anomaly of kind unreadable.
 #
 # The ledger is $SUPERVISE_LEDGER, else supervise-ledger in the tool cache
 # (scripts/lib/supervise.sh, sv_cache).
@@ -65,7 +66,10 @@ fi
 valid='function v() { return ($0 ~ /^[^ ]+ [^ ]+ [^ ]+$/ && $1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ && $2 ~ /^[A-Za-z0-9._-]+$/ && ($3 == "ok" || $3 ~ /^anomaly:[a-z]+$/)) }'
 
 ok=0 callers=0 days=0 anomalies=0 kinds="" latest=""
-if [ -s "$ledger" ] && [ -f "$ledger" ]; then
+if [ -s "$ledger" ] && [ -f "$ledger" ] && ! { : < "$ledger"; } 2> /dev/null; then
+	# a ledger that cannot be read fails closed, on the one line
+	anomalies=1 kinds=unreadable latest="the ledger cannot be read"
+elif [ -s "$ledger" ] && [ -f "$ledger" ]; then
 	ok=$(awk "$valid"' v() && $3 == "ok" { n++ } END { print n + 0 }' "$ledger")
 	callers=$(awk "$valid"' v() && $3 == "ok" && !($2 in c) { c[$2] = 1; n++ } END { print n + 0 }' "$ledger")
 	days=$(awk "$valid"' v() && $3 == "ok" && !(substr($1, 1, 10) in d) { d[substr($1, 1, 10)] = 1; n++ } END { print n + 0 }' "$ledger")

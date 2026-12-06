@@ -34,11 +34,13 @@
  * group-empty, reaped (order); the status is the one the events call for:
  * the command's own, 124, 128+n (status); no member of the group is left
  * at the reap, and the run did not end with group-left (left); no member
- * named escaped was signalled (escaped); 126 for any other cause (fatal).
+ * named escaped was signalled (escaped); the supervisor itself gave up with
+ * 126 (fatal), never a command that exits 126 by itself.
  * The path is $SUPERVISE_LEDGER, else supervise-ledger in the directory of
  * this program, which is the tool cache for the one scripts/lib/supervise.sh
  * builds. One write of one line to a file opened O_APPEND (mode 0600, never
- * through a symbolic link), so runs side by side do not interleave. A write
+ * through a symbolic link, never blocking, only a regular file), so runs
+ * side by side do not interleave. A write
  * that fails is said once, on a supervise: line, and the status is the
  * run's own all the same. The run only observes: nothing it does changes.
  *
@@ -80,7 +82,8 @@
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
  * watch table (4096), can be set smaller for a test. With SUPERVISE_TEST_FAULT
  * set to status, order or escaped, the end-of-run check is told it saw that
- * anomaly, so each kind of the ledger has a case. Built on first use by
+ * anomaly; SUPERVISE_TEST_TRACE, an event line, is fed to the record of
+ * the order before the real ones, so the order check itself has a case. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
 
@@ -127,6 +130,7 @@ static int sv_group_left;    /* the group-left line was said */
 static int sv_left;          /* members of the group at the reap */
 static int sv_esc_signalled; /* a member named escaped was in the group when it was signalled */
 static int sv_ledger_failed; /* the ledger write failed */
+static int sv_fatal;         /* the supervisor itself gave up with 126 */
 static int sv_events = -1;
 static void sv_trace(const char *line);
 static int sv_kq = -1;
@@ -880,7 +884,8 @@ sv_end(int st)
 	size_t i, n;
 	struct tm tm;
 	time_t now;
-	int fd, want;
+	struct stat sb;
+	int fd, want, reg;
 
 #ifdef SUPERVISE_TEST
 	fault = getenv("SUPERVISE_TEST_FAULT");
@@ -902,7 +907,7 @@ sv_end(int st)
 	{
 		kind = "left";
 	}
-	else if (st == 126)
+	else if (sv_fatal)
 	{
 		kind = "fatal";
 	}
@@ -946,10 +951,12 @@ sv_end(int st)
 			path[0] = '\0';
 		}
 	}
-	fd = path[0] != '\0' ? open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600) : -1;
-	if (fd < 0 || n >= PIPE_BUF || write(fd, line, n) != (ssize_t)n)
+	/* never blocks (a FIFO, say, after the run has ended), and only a regular file is written */
+	fd = path[0] != '\0' ? open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600) : -1;
+	reg = fd >= 0 && fstat(fd, &sb) == 0 && S_ISREG(sb.st_mode);
+	if (!reg || n >= PIPE_BUF || write(fd, line, n) != (ssize_t)n)
 	{
-		sv_say("cannot append to the run ledger: %s", fd < 0 && path[0] == '\0' ? "no path" : n >= PIPE_BUF ? "line too long" : strerror(errno));
+		sv_say("cannot append to the run ledger: %s", fd < 0 && path[0] == '\0' ? "no path" : fd >= 0 && !reg ? "not a regular file" : n >= PIPE_BUF ? "line too long" : strerror(errno));
 		sv_ledger_failed = 1;
 	}
 	if (fd >= 0)
@@ -972,6 +979,7 @@ sv_finish(void)
 		if (errno != EINTR)
 		{
 			sv_say("cannot reap the command %d: %s", (int)sv_leader, strerror(errno));
+			sv_fatal = 1;
 			return 126;
 		}
 	}
@@ -1072,6 +1080,7 @@ sv_step(void)
 	{
 		sv_say("cannot read the status of the command %d: %s; the group is killed", (int)sv_leader, strerror(sv_lost));
 		(void)kill(-sv_leader, SIGKILL);
+		sv_fatal = 1;
 		return 126;
 	}
 	/* while the leader runs and no stop is due, the forks are watched and nothing is counted */
@@ -1107,6 +1116,7 @@ sv_step(void)
 		sv_emit("group-left count=%d", live);
 		sv_say("%d process%s of the group %d left %lld ms after the KILL: it may still run",
 			live, live == 1 ? "" : "es", (int)sv_leader, sv_ms[T_AFTER]);
+		sv_fatal = 1;
 		return 126;
 	}
 	return -1;
@@ -1576,6 +1586,13 @@ main(int argc, char **argv)
 	 * 3, review round 2), so a caller's lock is held by it from here on; the
 	 * window left is from posix_spawnp's return to this write
 	 */
+#ifdef SUPERVISE_TEST
+	/* SUPERVISE_TEST_TRACE: one event line the ledger's record sees before the real ones */
+	if (getenv("SUPERVISE_TEST_TRACE") != NULL)
+	{
+		sv_trace(getenv("SUPERVISE_TEST_TRACE"));
+	}
+#endif
 	sv_emit("spawned pid=%d pgid=%d", (int)sv_leader, (int)sv_leader);
 	/* the leader watched before anything else is said; one that is already gone is seen by the peek */
 	sv_track(sv_leader);
@@ -1583,6 +1600,7 @@ main(int argc, char **argv)
 	{
 		sv_say("cannot watch the command %d: %s", (int)sv_leader, strerror(errno));
 		(void)kill(-sv_leader, SIGKILL);
+		sv_fatal = 1;
 		return sv_end(126);
 	}
 	if (sv_has_timeout)
@@ -1624,6 +1642,7 @@ main(int argc, char **argv)
 			}
 			sv_say("cannot wait on the kqueue: %s; the command is killed", strerror(errno));
 			(void)kill(-sv_leader, SIGKILL);
+			sv_fatal = 1;
 			return sv_end(126);
 		}
 		sv_batch(evs, n);

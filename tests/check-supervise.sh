@@ -256,50 +256,55 @@ done
 # says one supervise: line and never changes the exit status. The cases run
 # against a build, and print "FAIL <case>: <why>" for each one that fails.
 lre='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z '
-# _escaped_real <build> <dir>: the escaped case with no fault switch. Each
-# step waits on a file or an event line, bounded (20 s), and the timers are
-# bytes on the test clock. Prints "FAIL escaped-real: <why>" and returns 1
-# when it fails.
+# _escaped_real <build> <dir>: the escaped case with no fault switch. The
+# member and this case talk through two FIFOs, the events come through a
+# third, and the timers are bytes on the test clock; no step waits on time,
+# and each read is bounded (read -t 20) only so that a broken build cannot
+# hang the check. Prints "FAIL escaped-real: <why>" and returns 1 when it
+# fails.
 _escaped_real() (
 	_b=$1 _e=$2/escr
-	mkdir "${_e:?}" && mkfifo "${_e:?}/clk" || { echo "FAIL escaped-real: no setup"; exit 1; }
-	exec 7<> "${_e:?}/clk" || { echo "FAIL escaped-real: no clock"; exit 1; }
-	printf '%s\n' 'setpgrp(0, 0) or die "setpgrp: $!";' \
-		'open(my $f, ">", "$ARGV[0]/out") or die; close($f);' \
-		'for (1 .. 400) { last if -e "$ARGV[0]/go"; select(undef, undef, undef, 0.05); }' \
-		'setpgrp(0, getppid()) or die "setpgrp back: $!";' \
-		'open($f, ">", "$ARGV[0]/back") or die; close($f);' \
-		'sleep 20;' > "${_e:?}/esc.pl"
-	# _wf <command>: waits up to 20 s for the command to succeed
-	_wf() {
-		_k=0
-		until "$@"; do
-			_k=$((_k + 1))
-			[ "$_k" -lt 400 ] || return 1
-			sleep 0.05
-		done
-	}
+	mkdir "${_e:?}" && mkfifo "${_e:?}/clk" "${_e:?}/go" "${_e:?}/said" "${_e:?}/ev" ||
+		{ echo "FAIL escaped-real: no setup"; exit 1; }
+	exec 7<> "${_e:?}/clk" 5<> "${_e:?}/go" 6<> "${_e:?}/said" 4<> "${_e:?}/ev" ||
+		{ echo "FAIL escaped-real: no FIFOs"; exit 1; }
+	# the member: its own group, says out; on go, back into the leader's group, says back
+	printf '%s\n' '$| = 1;' \
+		'open(my $s, ">", "$ARGV[0]/said") or die; open(my $g, "<", "$ARGV[0]/go") or die;' \
+		'select((select($s), $| = 1)[0]);' \
+		'setpgrp(0, 0) or die "setpgrp: $!"; print $s "out\n";' \
+		'defined(<$g>) or exit 1;' \
+		'setpgrp(0, getppid()) or die "setpgrp back: $!"; print $s "back\n";' \
+		'<$g>;' > "${_e:?}/esc.pl"
 	SUPERVISE_TEST_CLOCK_FD=7 SUPERVISE_LEDGER=$_e/ledger "$_b" --name escreal --timeout 1 --events 8 -- \
-		/bin/sh -c 'trap "" TERM; /usr/bin/perl "$0/esc.pl" "$0" & wait' "$_e" 8> "$_e/ev" 2> "$_e/err" &
+		/bin/sh -c 'trap "" TERM; /usr/bin/perl "$0/esc.pl" "$0" & wait' "$_e" 8>&4 4>&- 5>&- 6>&- 2> "$_e/err" &
 	_p=$!
-	_why=
-	if ! _wf test -e "$_e/out"; then
+	_why= _seen=
+	if ! read -t 20 -r _l <&6 || [ "$_l" != out ]; then
 		_why="the member never left the group"
 	else
 		printf D >&7
-		if ! _wf grep -q '^term-sent' "$_e/ev"; then
-			_why="no term-sent after the deadline"
-		elif ! grep -q '^escaped pid=' "$_e/ev"; then
-			_why="the member was not named escaped"
-		else
-			: > "$_e/go"
-			_wf test -e "$_e/back" || _why="the member did not come back to the group"
+		while read -t 20 -r _l <&4; do
+			_seen="$_seen$_l|"
+			case $_l in term-sent*) break ;; esac
+		done
+		case $_seen in
+		*term-sent*) ;;
+		*) _why="no term-sent after the deadline" ;;
+		esac
+		case $_seen in
+		*'escaped pid='*) ;;
+		*) [ -n "$_why" ] || _why="the member was not named escaped" ;;
+		esac
+		if [ -z "$_why" ]; then
+			printf 'go\n' >&5
+			{ read -t 20 -r _l <&6 && [ "$_l" = back ]; } || _why="the member did not come back to the group"
 		fi
 	fi
 	printf GA >&7
 	wait "$_p"
 	if [ -n "$_why" ]; then
-		echo "FAIL escaped-real: $_why: $(tr '\n' '|' < "$_e/ev") $(tr '\n' '|' < "$_e/err")"
+		echo "FAIL escaped-real: $_why: $_seen $(tr '\n' '|' < "$_e/err")"
 		exit 1
 	fi
 	if [ "$(wc -l < "$_e/ledger" | tr -d ' ')" != 1 ] || ! grep -Eq "${lre}escreal anomaly:escaped\$" "$_e/ledger"; then

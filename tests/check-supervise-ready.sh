@@ -79,6 +79,10 @@ cases() {
 	: > "$tmp/empty"
 	expect empty 1 "NOT-READY 0/500 callers 0/3 days 0/7 anomalies 0" "$tmp/empty" || _bad=1
 	expect missing 1 "NOT-READY 0/500 callers 0/3 days 0/7 anomalies 0" "$tmp/nothing-here" || _bad=1
+	# a ledger that cannot be read: a clean NOT-READY line, nothing on stderr
+	cp "$tmp/bar" "$tmp/unread" && chmod 000 "$tmp/unread"
+	expect unreadable 1 "NOT-READY 0/500 callers 0/3 days 0/7 anomalies 1 kinds unreadable latest the ledger cannot be read" "$tmp/unread" || _bad=1
+	chmod 600 "$tmp/unread"
 	return "$_bad"
 }
 
@@ -102,7 +106,7 @@ SUPERVISE_LEDGER=$tmp/mk "$script" > /dev/null 2>&1
 [ "$(SUPERVISE_LEDGER=$tmp/mk "$script" --path)" = "$tmp/mk" ] || fail "--path did not print the ledger's path"
 "$script" --bogus > /dev/null 2>&1 && fail "an unknown option was accepted"
 echo "check-supervise-ready: the marker is made once, on the first READY, and never for NOT-READY"
-echo "check-supervise-ready: the bar, each threshold just under it, an anomaly, a malformed line, an empty and a missing ledger"
+echo "check-supervise-ready: the bar, each threshold just under it, an anomaly, a malformed line, an empty, a missing and an unreadable ledger"
 
 # mutants: <name> <case> <sed expression>; one line of a copy of the script,
 # which must fail <case> and no other
