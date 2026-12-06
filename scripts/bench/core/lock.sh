@@ -102,12 +102,14 @@
 #
 # A KILL of the lock shell (TASK258 slice 3b-1): the waiters wait for the
 # holder's two pids only, and read neither the records nor the command's
-# group. So a KILL of the lock shell alone frees the lock at once, while
-# the supervisor, which sees its parent go, stops the group (TERM, the
-# grace, KILL): that stop can overlap the next holder. A KILL of the lock
-# shell's whole group takes the supervisor too, and the command runs on
-# with the lock free. Record 0016 rests the lock's guarantee on each run's
-# quiet evidence, so the overlap costs at most a measurement that refuses
+# group. A KILL of the lock shell alone keeps the lock while its
+# supervisor (the holder's child=), which sees its parent go, stops the
+# group (TERM, the grace, KILL); the lock is reclaimed once the
+# supervisor has exited. The lock is freed while the command may still
+# run only when the supervisor is gone too: a KILL of the lock shell's
+# whole group, or a supervisor's 126 with no lock shell left to record
+# the group. Record 0016 rests the lock's guarantee on each run's quiet
+# evidence, so the overlap costs at most a measurement that refuses
 # itself. Closing the window is a supervise.c change (the supervisor keeps
 # the hold until "reaped"), on a card of its own.
 #
