@@ -478,7 +478,7 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant cpu-adopts cpu-mismatch "a call with a different --cpu was not refused" \
 		's/^	if (given \&\& rec != g_res\[3\]\.count)$/	if (given \&\& 0)/'
 else
-	echo "check-grant: mutants skipped (CHECK_GRANT_MUTANTS=0)"
+	echo "check-grant: mutants made and not run (CHECK_GRANT_MUTANTS=0)"
 fi
 
 # shape: no wait on time in the cases. The words are put together so that
