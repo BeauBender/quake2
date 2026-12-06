@@ -795,7 +795,10 @@ show_status(long long deadline)
 		}
 	}
 	closedir(d);
-	qsort(seqs, n, sizeof(*seqs), cmp_seq);
+	if (n > 0)
+	{
+		qsort(seqs, n, sizeof(*seqs), cmp_seq);
+	}
 	for (j = 0; j < n; j++)
 	{
 		name(p, sizeof(p), "q.%lld", seqs[j]);
