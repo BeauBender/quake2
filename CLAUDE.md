@@ -82,4 +82,4 @@ When compacting, always preserve the list of modified files, the gate command (`
 
 Cards are GitHub Issues and work lands through pull requests: use `gh issue list`, `gh pr create` and `gh pr checks` rather than the web UI.
 
-Where things live (agent memory is not in the tree, see the working rules): `docs/README.md` maps the tree; decisions are in `docs/decisions/`; plans in `docs/plans/`. Rules that load only for the files they cover are in `.claude/rules/`, and the `savegame-tables` skill is in `.claude/skills/`. `scripts/setup.sh` checks the toolchain and wires the commit hook in `.githooks/`.
+Where things live (agent memory is not in the tree, see the working rules): `docs/README.md` maps the tree; decisions are in `docs/decisions/`; plans in `docs/plans/`. Rules that load only for the files they cover are in `.claude/rules/` (`harness-properties.md` lists what shell, hook, harness and test work must show), and the `savegame-tables` skill is in `.claude/skills/`. `scripts/setup.sh` checks the toolchain and wires the commit hook in `.githooks/`.
