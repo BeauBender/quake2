@@ -1064,9 +1064,9 @@ timeout -s KILL 5 true
 mutant timeout-k scripts/test.sh "$K" '' '
 timeout -k 2 5 true
 '
-mutant py-from-import scripts/metalfx-report/mfx.py "$K" 'def parse_scenario(path):
+mutant py-from-import scripts/lib/outpath.py "$K" 'def git_env():
 ' 'from signal import SIGKILL
-def parse_scenario(path):
+def git_env():
 ' 'def sh_group(cmd, cwd=None, env=None, timeout=None):
 ' 'def sh_group(cmd, cwd=None, env=None, timeout=None):
     os.killpg(os.getpid(), SIGKILL)
