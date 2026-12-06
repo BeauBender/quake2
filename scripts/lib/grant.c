@@ -1,27 +1,34 @@
 /*
  * scripts/lib/grant.c -- the heavy-job lock's grant of declared resources
- * (TASK258 slice 2, record 0017 sections 1 to 3).
+ * (TASK258 slices 2 and 3a, record 0017 sections 1 to 3).
  *
  *   grant --dir STATE [--needs "WORDS"] [--cpu N] [--wait S] [--label L]
  *         [--events FD] -- cmd args...
+ *   grant --dir STATE --status [--wait S]
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
  * cpu, exclusive; none, or no --needs, means cpu), all at once, runs cmd
  * once it holds all of them, and frees them when cmd has been reaped.
  *
  * The state is STATE, a directory owned by this user and not writable by
- * group or others (made with mode 0700 when it is not there). Every unit of
- * a resource is a file in it, "u.<resource>.<k>": one for timing, display,
- * simulator and exclusive, N for cpu (--cpu, 2 by default, at most 16). The
- * first call on a state records N in the file "cpu"; a later call that names
- * another --cpu is refused (78), and one that names none takes the recorded
- * N, so every call counts the same units. A
- * unit is held by an advisory lock (flock, LOCK_EX) on a descriptor of this
- * process, so the kernel frees it when this process ends, however it ends
- * (KILL included), with no pid read and no ps. Every descriptor this program
- * opens is opened close-on-exec, and cmd is started with posix_spawn, so
- * only this process holds the grant: cmd, and anything that escapes from
- * it, holds none of it.
+ * group or others (made with mode 0700 when it is not there). It is opened
+ * once, never through a link (O_NOFOLLOW), and checked on that descriptor;
+ * every file in it is opened with openat on that descriptor, so a path
+ * renamed or replaced later cannot redirect an open. Every state file is
+ * opened without blocking (O_NONBLOCK) and must be a regular file (fstat):
+ * anything else (a fifo planted as a ticket, say) is skipped where the file
+ * is only read, and refused (70) where it must be written, so no open can
+ * hold a call past its --wait. Every unit of a resource is a file in it,
+ * "u.<resource>.<k>": one for timing, display, simulator and exclusive, N
+ * for cpu (--cpu, 2 by default, at most 16). The first call on a state
+ * records N in the file "cpu"; a later call that names another --cpu is
+ * refused (78), and one that names none takes the recorded N, so every
+ * call counts the same units. A unit is held by an advisory lock (flock,
+ * LOCK_EX) on a descriptor of this process, so the kernel frees it when
+ * this process ends, however it ends (KILL included), with no pid read and
+ * no ps. Every descriptor this program opens is opened close-on-exec, and
+ * cmd is started with posix_spawn, so only this process holds the grant:
+ * cmd, and anything that escapes from it, holds none of it.
  *
  * The guard. One file, "guard", is locked (LOCK_EX) for the whole of each
  * decision and of nothing else: the read of the queue, the try of every unit
@@ -31,35 +38,52 @@
  * held while waiting (record 0017, rules 1 and 2).
  *
  * The order (rule 3). A waiter holds a ticket, "q.<seq>", with seq from the
- * file "seq" (read and written under the guard) and its set in it, locked
- * LOCK_EX while it waits. A waiter is granted when every unit it needs is
- * free and no earlier live ticket wants any resource it wants; timing and
- * exclusive want every resource. A ticket whose lock can be taken belongs
- * to a waiter that is gone, and is removed by whoever reads it. Between two
- * decisions a waiter blocks on the lock of what holds it back (the earlier
- * ticket, or the first busy unit), woken by its release and at least every
- * GRANT_TICK_MS by a timer, and gives up after --wait seconds (3600). The
- * same bound covers the wait for the guard itself: it is tried (LOCK_NB),
- * then waited on with the same timer, until the deadline.
+ * file "seq" (read and written under the guard) and its set, its pid, the
+ * time it asked and its label in it, locked LOCK_EX while it waits. A
+ * waiter is granted when every unit it needs is free and no earlier live
+ * ticket wants any resource it wants; timing and exclusive want every
+ * resource. A ticket whose lock can be taken belongs to a waiter that is
+ * gone, and is removed by whoever reads it. Between two decisions a waiter
+ * blocks on the lock of what holds it back (the earlier ticket, or the
+ * first busy unit), woken by its release and at least every GRANT_TICK_MS
+ * by a timer, and gives up after --wait seconds (3600; 0 to 999999999, and
+ * 0 is one try). The same bound covers the wait for the guard itself: it
+ * is tried (LOCK_NB), then waited on with the same timer, until the
+ * deadline.
  *
  * Nested calls (rule 2). The holder sets GRANT_TOKEN in cmd's environment,
  * 16 hex digits naming its holder file "h.<token>", which it keeps locked
- * and which holds its set. A call that finds a live holder file for its
- * GRANT_TOKEN in STATE is nested: when its set lies inside the holder's
- * (timing and exclusive cover every resource) it runs cmd at once in its
- * own place (exec); otherwise it is refused at once, naming what is
+ * and which holds its set, its pid, cmd's pid, the time it was granted (in
+ * seconds since the epoch) and its label. A call that finds a live holder
+ * file for its GRANT_TOKEN in STATE is nested: when its set lies inside the
+ * holder's (timing and exclusive cover every resource) it runs cmd at once
+ * in its own place (exec); otherwise it is refused at once, naming what is
  * missing, and never waits while its holder holds. A token whose holder
  * file is not locked (its holder is gone, KILL included) names no holder,
  * and the call asks for the grant like any other. A pass-through marks
  * cooperation between a holder and the commands it starts; it is not access
- * control: any process of this user that knows a live token can pass.
+ * control: any process of this user that knows a live token can pass. So
+ * the token is not a secret, and may be logged and shown (--status shows
+ * it).
+ *
+ * --status takes the guard (within --wait) and prints one line per live
+ * holder file, "held token=T needs=A,B pid=P child=C since=S label=L", then
+ * one per live ticket in the order of the queue, "waiter=SEQ needs=A,B
+ * pid=P since=S label=L"; it removes nothing, and prints nothing when STATE
+ * is not there.
+ *
+ * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
+ * SIGCHLD is set to its default, whatever was inherited, so neither an
+ * inherited mask nor an inherited ignore can stop the timer or the wait for
+ * cmd. An inherited ignore on INT is kept, here and in cmd (the merge gate
+ * runs the gate with INT ignored).
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
  * names another count than the one the state records; 127 when cmd cannot
- * be run. INT, TERM and HUP are
- * sent on to cmd as TERM once it runs; before that they end this program.
+ * be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
+ * TERM once it runs; before that they end this program.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
@@ -88,6 +112,7 @@ extern char **environ;
 
 #define GRANT_TICK_MS 200
 #define GRANT_MAXCPU 16
+#define GRANT_MAXWAIT 999999999L
 
 enum
 {
@@ -114,6 +139,7 @@ static struct
 #define NRES ((int)(sizeof(g_res) / sizeof(g_res[0])))
 
 static const char *g_dir;
+static int g_dfd = -1;
 static int g_events = -1;
 static int g_guard = -1;
 static int g_held[NRES * GRANT_MAXCPU];
@@ -196,33 +222,71 @@ parse_words(const char *s)
 	return m;
 }
 
-static int
-path(char *buf, size_t size, const char *fmt, ...)
+/* --wait: decimal digits, 0 to GRANT_MAXWAIT (as bench_is_uint allows) */
+static long
+parse_wait(const char *s)
 {
-	char name[NAME_MAX + 1];
+	char *end;
+	long v;
+
+	errno = 0;
+	v = strtol(s, &end, 10);
+	if (s[0] < '0' || s[0] > '9' || *end != '\0' || errno != 0 || v > GRANT_MAXWAIT)
+	{
+		die(64, "--wait is not 0 to 999999999");
+	}
+	return v;
+}
+
+/* a state file's name */
+static void
+name(char *buf, size_t size, const char *fmt, ...)
+{
 	va_list ap;
 	int n;
 
 	va_start(ap, fmt);
-	n = vsnprintf(name, sizeof(name), fmt, ap);
+	n = vsnprintf(buf, size, fmt, ap);
 	va_end(ap);
-	if (n < 0 || (size_t)n >= sizeof(name))
+	if (n < 0 || (size_t)n >= size)
 	{
 		die(70, "a state file's name is too long");
 	}
-	n = snprintf(buf, size, "%s/%s", g_dir, name);
-	if (n < 0 || (size_t)n >= size)
-	{
-		die(70, "the state directory's path is too long");
-	}
-	return 0;
 }
 
-/* every file of the state, opened close-on-exec, never through a link */
+/*
+ * every file of the state: opened in the state directory, never through a
+ * link, close-on-exec and without blocking; -1 for anything but a regular
+ * file
+ */
 static int
-xopen(const char *p, int flags)
+xopen(const char *n, int flags)
 {
-	return open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
+	struct stat st;
+	int fd;
+
+	fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+	if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)))
+	{
+		close(fd);
+		errno = EINVAL;
+		return -1;
+	}
+	return fd;
+}
+
+/* the state directory's entries, read through its descriptor */
+static DIR *
+list_state(void)
+{
+	int fd = openat(g_dfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	DIR *d = NULL;
+
+	if (fd < 0 || (d = fdopendir(fd)) == NULL)
+	{
+		die(70, "cannot read the state directory");
+	}
+	return d;
 }
 
 static void
@@ -252,6 +316,25 @@ gone(int fd)
 	return 0;
 }
 
+/* the descriptor of a state file whose lock is held (it is live), or -1 */
+static int
+open_live(const char *n)
+{
+	int fd = xopen(n, O_RDONLY), live;
+
+	if (fd < 0)
+	{
+		return -1;
+	}
+	live = !gone(fd);
+	if (!live)
+	{
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
 static int
 read_set(int fd)
 {
@@ -268,37 +351,31 @@ read_set(int fd)
 
 /*
  * Under the guard: an earlier live ticket wants something this set wants
- * (its path in blk, 1), else 0. Tickets and holder files whose owners are
+ * (its name in blk, 1), else 0. Tickets and holder files whose owners are
  * gone are removed on the way.
  */
 static int
 behind(long long mine, int need, char *blk, size_t size)
 {
-	char p[PATH_MAX];
 	struct dirent *de;
-	DIR *d;
+	DIR *d = list_state();
 	int fd, m, found = 0;
 	long long seq;
 	char *end;
 
-	if ((d = opendir(g_dir)) == NULL)
-	{
-		die(70, "cannot read the state directory");
-	}
 	while ((de = readdir(d)) != NULL)
 	{
 		if (strncmp(de->d_name, "q.", 2) != 0 && strncmp(de->d_name, "h.", 2) != 0)
 		{
 			continue;
 		}
-		path(p, sizeof(p), "%s", de->d_name);
-		if ((fd = xopen(p, O_RDONLY)) < 0)
+		if ((fd = xopen(de->d_name, O_RDONLY)) < 0)
 		{
 			continue;
 		}
 		if (gone(fd))
 		{
-			unlink(p);
+			unlinkat(g_dfd, de->d_name, 0);
 			close(fd);
 			continue;
 		}
@@ -316,7 +393,7 @@ behind(long long mine, int need, char *blk, size_t size)
 		if (seq < mine && (expand(m) & expand(need)) != 0 && !found)
 		{
 			found = 1;
-			strlcpy(blk, p, size);
+			strlcpy(blk, de->d_name, size);
 		}
 	}
 	closedir(d);
@@ -340,7 +417,7 @@ release(void)
 static int
 take(int need, char *blk, size_t size)
 {
-	char p[PATH_MAX];
+	char p[NAME_MAX + 1];
 	int all = (need & (R_TIMING | R_EXCLUSIVE)) != 0;
 	int e = expand(need);
 	int i, k, fd, got;
@@ -354,7 +431,7 @@ take(int need, char *blk, size_t size)
 		got = 0;
 		for (k = 0; k < g_res[i].count; k++)
 		{
-			path(p, sizeof(p), "u.%s.%d", g_res[i].name, k);
+			name(p, sizeof(p), "u.%s.%d", g_res[i].name, k);
 			if ((fd = xopen(p, O_RDWR | O_CREAT)) < 0)
 			{
 				die(70, "cannot open a unit");
@@ -452,7 +529,7 @@ timed_out(const char *ticket)
 {
 	if (ticket != NULL)
 	{
-		unlink(ticket);
+		unlinkat(g_dfd, ticket, 0);
 	}
 	ev("timeout");
 	die(75, "the wait bound passed");
@@ -503,13 +580,12 @@ guard_lock(long long deadline, const char *ticket)
 static void
 cpu_units(int given)
 {
-	char p[PATH_MAX], buf[32], *end;
+	char buf[32], *end;
 	ssize_t n;
 	long rec;
 	int fd;
 
-	path(p, sizeof(p), "cpu");
-	if ((fd = xopen(p, O_RDWR | O_CREAT)) < 0)
+	if ((fd = xopen("cpu", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the state's cpu count");
 	}
@@ -544,7 +620,7 @@ cpu_units(int given)
 static int
 held_by(const char *tok)
 {
-	char p[PATH_MAX];
+	char p[NAME_MAX + 1];
 	int fd, m, i;
 
 	if (strlen(tok) != 16)
@@ -558,7 +634,7 @@ held_by(const char *tok)
 			return 0;
 		}
 	}
-	path(p, sizeof(p), "h.%s", tok);
+	name(p, sizeof(p), "h.%s", tok);
 	if ((fd = xopen(p, O_RDONLY)) < 0)
 	{
 		return 0;
@@ -579,38 +655,174 @@ refuse(int missing)
 	return 69;
 }
 
+/* the state directory, opened once (never through a link) and checked on its descriptor */
 static void
-state_dir(void)
+state_dir(int make)
 {
 	struct stat st;
 
-	if (mkdir(g_dir, 0700) != 0 && errno != EEXIST)
+	if (make && mkdir(g_dir, 0700) != 0 && errno != EEXIST)
 	{
 		die(70, "cannot make the state directory");
 	}
-	if (lstat(g_dir, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
+	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0)
+	{
+		if (!make && errno == ENOENT)
+		{
+			exit(0);
+		}
+	}
+	if (g_dfd < 0 || fstat(g_dfd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid() ||
 		(st.st_mode & 022) != 0)
 	{
-		die(70, "the state directory is refused: not a directory owned by this user, or writable by group or others");
+		die(70, "the state directory is refused: not a directory owned by this user (and not a link), or writable by group or others");
 	}
+}
+
+/* a label as the state files keep it: one line, control characters as '?' */
+static void
+clean_label(const char *s, char *out, size_t size)
+{
+	size_t i;
+
+	for (i = 0; s[i] != '\0' && i + 1 < size; i++)
+	{
+		out[i] = ((unsigned char)s[i] < 0x20 || s[i] == 0x7f) ? '?' : s[i];
+	}
+	out[i] = '\0';
+}
+
+/* the holder file: set, grant pid, command pid, since, label; 0, or -1 */
+static int
+holder_write(int fd, int need, pid_t child, long long since, const char *label)
+{
+	char buf[512];
+	int n = snprintf(buf, sizeof(buf), "%d\n%ld\n%ld\n%lld\n%s\n", need, (long)getpid(),
+		(long)child, since, label);
+
+	if (n < 0 || (size_t)n >= sizeof(buf))
+	{
+		return -1;
+	}
+	return pwrite(fd, buf, (size_t)n, 0) == n && ftruncate(fd, n) == 0 ? 0 : -1;
+}
+
+/* one --status line for the live state file fd: a holder (tok) or a ticket */
+static void
+status_line(int fd, const char *tok, long long seq)
+{
+	char buf[512], w[128], *f[5] = { "", "", "", "", "" }, *s, *save = NULL;
+	ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
+	int k = 0, nf = tok ? 5 : 4;
+
+	buf[n > 0 ? n : 0] = '\0';
+	for (s = strtok_r(buf, "\n", &save); s != NULL && k < nf; s = strtok_r(NULL, "\n", &save))
+	{
+		f[k++] = s;
+	}
+	words((int)strtol(f[0], NULL, 10) & R_ALL, w, sizeof(w));
+	for (s = w; (s = strchr(s, ' ')) != NULL; *s = ',')
+	{
+	}
+	if (tok)
+	{
+		printf("held token=%s needs=%s pid=%s child=%s since=%s label=%s\n", tok, w, f[1], f[2], f[3], f[4]);
+	}
+	else
+	{
+		printf("waiter=%lld needs=%s pid=%s since=%s label=%s\n", seq, w, f[1], f[2], f[3]);
+	}
+}
+
+static int
+cmp_seq(const void *a, const void *b)
+{
+	long long x = *(const long long *)a, y = *(const long long *)b;
+
+	return x < y ? -1 : x > y;
+}
+
+/* --status: the live holders, then the live tickets in queue order */
+static int
+show_status(long long deadline)
+{
+	char p[NAME_MAX + 1], *end;
+	struct dirent *de;
+	long long *seqs = NULL, *ns, seq;
+	size_t n = 0, cap = 0, j;
+	DIR *d = NULL;
+	int fd;
+
+	if ((g_guard = xopen("guard", O_RDWR | O_CREAT)) < 0)
+	{
+		die(70, "cannot open the guard");
+	}
+	guard_lock(deadline, NULL);
+	d = list_state();
+	while ((de = readdir(d)) != NULL)
+	{
+		if (strncmp(de->d_name, "h.", 2) == 0 && (fd = open_live(de->d_name)) >= 0)
+		{
+			status_line(fd, de->d_name + 2, 0);
+			close(fd);
+		}
+		else if (strncmp(de->d_name, "q.", 2) == 0)
+		{
+			seq = strtoll(de->d_name + 2, &end, 10);
+			if (*end != '\0')
+			{
+				continue;
+			}
+			if (n == cap)
+			{
+				cap = cap ? cap * 2 : 16;
+				if ((ns = realloc(seqs, cap * sizeof(*seqs))) == NULL)
+				{
+					die(70, "out of memory");
+				}
+				seqs = ns;
+			}
+			seqs[n++] = seq;
+		}
+	}
+	closedir(d);
+	qsort(seqs, n, sizeof(*seqs), cmp_seq);
+	for (j = 0; j < n; j++)
+	{
+		name(p, sizeof(p), "q.%lld", seqs[j]);
+		if ((fd = open_live(p)) >= 0)
+		{
+			status_line(fd, NULL, seqs[j]);
+			close(fd);
+		}
+	}
+	unguard();
+	free(seqs);
+	return fflush(stdout) == 0 ? 0 : 70;
 }
 
 int
 main(int argc, char **argv)
 {
-	char p[PATH_MAX], blk[PATH_MAX], tok[17], hp[PATH_MAX], w[128];
+	char p[NAME_MAX + 1], blk[NAME_MAX + 1], tok[17], hp[NAME_MAX + 1], w[128], lab[256];
 	const char *label = "", *t;
-	long long seq = 0, deadline;
+	long long seq = 0, deadline, since;
 	long wait_s = 3600;
-	int need = 0, held, i, fd, tfd, hfd, first = 1, status, cpu_given = 0;
+	int need = 0, held, i, sfd, tfd, hfd, first = 1, status, cpu_given = 0, show = 0, int_ign;
+	size_t dl;
 	unsigned char rnd[8];
-	struct sigaction sa;
+	struct sigaction sa, old;
 	posix_spawnattr_t at;
-	sigset_t none, all;
+	sigset_t none, all, alrm;
 	pid_t pid;
 
-	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i += 2)
+	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
+		if (strcmp(argv[i], "--status") == 0)
+		{
+			show = 1;
+			continue;
+		}
 		if (i + 1 >= argc)
 		{
 			die(64, "an option has no value");
@@ -634,7 +846,7 @@ main(int argc, char **argv)
 		}
 		else if (strcmp(argv[i], "--wait") == 0)
 		{
-			wait_s = atol(argv[i + 1]);
+			wait_s = parse_wait(argv[i + 1]);
 		}
 		else if (strcmp(argv[i], "--label") == 0)
 		{
@@ -650,20 +862,38 @@ main(int argc, char **argv)
 		}
 		else
 		{
-			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args...");
+			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
 		}
+		i++;
 	}
-	if (g_dir == NULL || g_dir[0] != '/' || i + 1 >= argc || wait_s < 1)
+	dl = g_dir ? strlen(g_dir) : 0;
+	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
-		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args...");
+		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
 	argv += i + 1;
 	if (need == 0)
 	{
 		need = R_CPU;
 	}
+
+	/* the signals, whatever was inherited; an ignored INT stays ignored */
 	signal(SIGPIPE, SIG_IGN);
-	state_dir();
+	signal(SIGCHLD, SIG_DFL);
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_tick;
+	sigaction(SIGALRM, &sa, NULL);
+	sigemptyset(&alrm);
+	sigaddset(&alrm, SIGALRM);
+	sigprocmask(SIG_UNBLOCK, &alrm, NULL);
+	int_ign = sigaction(SIGINT, NULL, &old) == 0 && old.sa_handler == SIG_IGN;
+	deadline = now_ms() + wait_s * 1000;
+
+	state_dir(!show);
+	if (show)
+	{
+		return show_status(deadline);
+	}
 
 	/* a nested call: inside its holder's grant, or refused at once */
 	if ((t = getenv("GRANT_TOKEN")) != NULL && (held = held_by(t)) != 0)
@@ -677,40 +907,35 @@ main(int argc, char **argv)
 		return refuse(need & ~expand(held));
 	}
 
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = on_tick;
-	sigaction(SIGALRM, &sa, NULL);
-	path(p, sizeof(p), "guard");
-	if ((g_guard = xopen(p, O_RDWR | O_CREAT)) < 0)
+	clean_label(label, lab, sizeof(lab));
+	if ((g_guard = xopen("guard", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the guard");
 	}
-	deadline = now_ms() + wait_s * 1000;
 
 	/* the ticket: the next seq, under the guard */
 	guard_lock(deadline, NULL);
 	cpu_units(cpu_given);
-	path(p, sizeof(p), "seq");
-	if ((fd = xopen(p, O_RDWR | O_CREAT)) < 0)
+	if ((sfd = xopen("seq", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the queue's counter");
 	}
 	{
 		char buf[32];
-		ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
+		ssize_t n = pread(sfd, buf, sizeof(buf) - 1, 0);
 
 		buf[n > 0 ? n : 0] = '\0';
 		seq = strtoll(buf, NULL, 10) + 1;
 		n = snprintf(buf, sizeof(buf), "%lld\n", seq);
-		if (pwrite(fd, buf, (size_t)n, 0) != n || ftruncate(fd, n) != 0)
+		if (pwrite(sfd, buf, (size_t)n, 0) != n || ftruncate(sfd, n) != 0)
 		{
 			die(70, "cannot write the queue's counter");
 		}
 	}
-	close(fd);
-	path(p, sizeof(p), "q.%lld", seq);
+	close(sfd);
+	name(p, sizeof(p), "q.%lld", seq);
 	if ((tfd = xopen(p, O_RDWR | O_CREAT | O_EXCL)) < 0 || flock(tfd, LOCK_EX | LOCK_NB) != 0 ||
-		dprintf(tfd, "%d\n", need) < 0)
+		dprintf(tfd, "%d\n%ld\n%lld\n%s\n", need, (long)getpid(), (long long)time(NULL), lab) < 0)
 	{
 		die(70, "cannot make a ticket");
 	}
@@ -745,13 +970,14 @@ main(int argc, char **argv)
 	{
 		snprintf(tok + 2 * i, 3, "%02x", rnd[i]);
 	}
-	path(hp, sizeof(hp), "h.%s", tok);
+	since = (long long)time(NULL);
+	name(hp, sizeof(hp), "h.%s", tok);
 	if ((hfd = xopen(hp, O_RDWR | O_CREAT | O_EXCL)) < 0 || flock(hfd, LOCK_EX | LOCK_NB) != 0 ||
-		dprintf(hfd, "%d\n%s\n", need, label) < 0)
+		holder_write(hfd, need, 0, since, lab) != 0)
 	{
 		die(70, "cannot make the holder file");
 	}
-	unlink(p);
+	unlinkat(g_dfd, p, 0);
 	close(tfd);
 	unguard();
 	ev("granted %s", words(need, w, sizeof(w)));
@@ -759,13 +985,20 @@ main(int argc, char **argv)
 	setenv("GRANT_TOKEN", tok, 1);
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_stop;
-	sigaction(SIGINT, &sa, NULL);
+	if (!int_ign)
+	{
+		sigaction(SIGINT, &sa, NULL);
+	}
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
 	sigemptyset(&none);
 	sigfillset(&all);
 	sigdelset(&all, SIGKILL);
 	sigdelset(&all, SIGSTOP);
+	if (int_ign)
+	{
+		sigdelset(&all, SIGINT);
+	}
 	posix_spawnattr_init(&at);
 	posix_spawnattr_setsigmask(&at, &none);
 	posix_spawnattr_setsigdefault(&at, &all);
@@ -778,6 +1011,7 @@ main(int argc, char **argv)
 		{
 			kill(pid, SIGTERM);
 		}
+		(void)holder_write(hfd, need, pid, since, lab);
 		while (waitpid(pid, &status, 0) < 0)
 		{
 			if (errno != EINTR)
@@ -797,7 +1031,7 @@ main(int argc, char **argv)
 	}
 
 	/* freed once the command is reaped */
-	unlink(hp);
+	unlinkat(g_dfd, hp, 0);
 	close(hfd);
 	release();
 	ev("freed");
