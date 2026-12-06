@@ -420,6 +420,35 @@ want=$(printf '"%s"\n' 'Bash(git push --no-verify:*)' 'Bash(git commit --no-veri
 	'Bash(git push --force origin main:*)' 'Bash(git push -f origin main:*)' \
 	'Bash(git push origin --delete main:*)' 'Read(./**/*.pak)')
 [ "$(list deny)" = "$want" ] || fail "permissions.deny in $settings is not the expected list"
+# Claude Code and jq read a duplicate key as its last value, but list() above
+# takes the first. So each list is also read with jq, and the two reads must
+# agree; the deny list, as jq decodes it, must equal tests/pins/settings-deny.txt
+# (one rule per line). A second "deny" or "allow" key, which would empty the
+# list Claude Code applies, fails one of them.
+command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
+# jq_list <file> <key>: permissions.<key> as jq decodes it, in list() form.
+jq_list()
+{
+	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
+}
+# lists_ok <file> <key>: status 0 when jq's read of the list is what list() reads.
+lists_ok()
+{
+	[ "$(jq_list "$1" "$2")" = "$(settings=$1 list "$2")" ]
+}
+deny_pin=tests/pins/settings-deny.txt
+[ -f "$deny_pin" ] || fail "$deny_pin is missing"
+want=$(sed 's/.*/"&"/' "$deny_pin") || fail "cannot read $deny_pin"
+[ "$(jq_list "$settings" deny)" = "$want" ] || fail "permissions.deny as jq reads it in $settings is not the list pinned in $deny_pin (a duplicate \"deny\" key?)"
+lists_ok "$settings" allow || fail "permissions.allow as jq reads it in $settings differs from the list read above (a duplicate \"allow\" key?)"
+# Self-cases on copies: a second, empty key after the real one is refused.
+sed 's/^    \]$/    ], "deny": []/' "$settings" > "${tmp:?}/dupdeny.json" || fail "sed failed"
+cmp -s "$settings" "${tmp:?}/dupdeny.json" && fail "selftest: the duplicate deny key was not added"
+[ "$(jq_list "${tmp:?}/dupdeny.json" deny)" != "$want" ] || fail "selftest: a duplicate deny key was not seen by the pin"
+! lists_ok "${tmp:?}/dupdeny.json" deny || fail "selftest: a duplicate deny key was accepted"
+sed 's/^    \],$/    ], "allow": [],/' "$settings" > "${tmp:?}/dupallow.json" || fail "sed failed"
+cmp -s "$settings" "${tmp:?}/dupallow.json" && fail "selftest: the duplicate allow key was not added"
+! lists_ok "${tmp:?}/dupallow.json" allow || fail "selftest: a duplicate allow key was accepted"
 if command -v python3 > /dev/null 2>&1; then
 	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$settings" ||
 		fail "$settings is not valid JSON"
