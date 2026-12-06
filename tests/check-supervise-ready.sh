@@ -87,6 +87,21 @@ cases > "$tmp/cases.out" 2>&1 || {
 	cat "$tmp/cases.out" >&2
 	fail "a case failed (above)"
 }
+# --mark: the one-time marker beside the ledger, made on the first READY only
+gen "$tmp/mk" 500 3 7
+gen "$tmp/mk-not" 499 3 7
+SUPERVISE_LEDGER=$tmp/mk-not "$script" --mark > /dev/null 2>&1
+[ ! -e "$tmp/mk-not.ready" ] || fail "--mark wrote the marker for a NOT-READY ledger"
+mo=$(SUPERVISE_LEDGER=$tmp/mk "$script" --mark 2> /dev/null) || fail "--mark on a ledger at the bar did not exit 0"
+[ "$mo" = READY ] || fail "--mark printed '$mo', not READY"
+[ -f "$tmp/mk.ready" ] && [ "$(head -n 1 "$tmp/mk.ready")" = READY ] || fail "--mark wrote no marker with the line"
+printf 'KEPT\n' > "$tmp/mk.ready"
+SUPERVISE_LEDGER=$tmp/mk "$script" --mark > /dev/null 2>&1
+[ "$(cat "$tmp/mk.ready")" = KEPT ] || fail "a second --mark rewrote the marker"
+SUPERVISE_LEDGER=$tmp/mk "$script" > /dev/null 2>&1
+[ "$(SUPERVISE_LEDGER=$tmp/mk "$script" --path)" = "$tmp/mk" ] || fail "--path did not print the ledger's path"
+"$script" --bogus > /dev/null 2>&1 && fail "an unknown option was accepted"
+echo "check-supervise-ready: the marker is made once, on the first READY, and never for NOT-READY"
 echo "check-supervise-ready: the bar, each threshold just under it, an anomaly, a malformed line, an empty and a missing ledger"
 
 # mutants: <name> <case> <sed expression>; one line of a copy of the script,
@@ -103,6 +118,6 @@ mutant() {
 	echo "check-supervise-ready: mutant $_mn fails $_mc"
 }
 mutant anomaly-ignored one-anomaly 's/ \&\& \[ "\$anomalies" -eq 0 \]; then$/; then/'
-mutant days-from-lines under-days 's/^days=\$(.*$/days=$total/'
+mutant days-from-lines under-days 's/^	days=\$(.*$/	days=$ok/'
 
 echo "check-supervise-ready: ok ($((SECONDS - start)) s)"

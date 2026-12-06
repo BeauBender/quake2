@@ -22,3 +22,5 @@
 *.a
 *.metallib
 *.dSYM/
+supervise-ledger
+supervise-ledger.ready
