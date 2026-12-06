@@ -93,7 +93,8 @@
 # while either pid lives; the release removes it, with the directory.
 # Before it asks the grant, lock run waits, at most BENCH_LOCK_WAIT
 # seconds, then 75, while <state>/lock holds a live holder that is not its
-# own (its token= is not the caller's BENCH_LOCK_TOKEN; bench_lock_old_wait),
+# own (its token= is not the caller's BENCH_LOCK_TOKEN) and is no lock
+# shell's (its token names no live grant hold; bench_lock_old_wait),
 # by the older tree's rules (bench_lock_old_live: pid= or child= answers
 # kill -0, or child= names a process group with a member; a directory with
 # no holder file yet counts as held for 10 s from when it is first seen).
@@ -390,14 +391,23 @@ bench_lock_old_who() {
 	fi
 }
 
+# bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
+# an older tree's holder: its token names no live grant hold
+# (bench_lock_token_held). A lock shell's holder is waited for in the
+# grant's own queue.
+bench_lock_old_other() {
+	bench_lock_old_busy || return 1
+	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"
+}
+
 # bench_lock_old_wait <needs> <wait>: lock run's wait, before it asks the
-# grant, while <state>/lock is busy (bench_lock_old_busy): one waiting
-# line, then 75 once <wait> seconds have passed.
+# grant, while an older tree holds <state>/lock (bench_lock_old_other):
+# one waiting line, then 75 once <wait> seconds have passed.
 bench_lock_old_wait() {
-	bench_lock_old_busy || return 0
+	bench_lock_old_other || return 0
 	_ow_t0=$(date +%s)
 	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
-	while bench_lock_old_busy; do
+	while bench_lock_old_other; do
 		if [ $(($(date +%s) - _ow_t0)) -ge "$2" ]; then
 			bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $2 s; giving up"
 			exit 75
