@@ -60,7 +60,8 @@ pull request.
   token whose holder file is no longer locked (the holder is gone, KILL included)
   names no holder, and the call asks for the grant like any other. A pass-through
   marks cooperation between a holder and the commands it starts; it is not access
-  control, since any process of this user that knows a live token can pass.
+  control, since any process of this user that knows a live token can pass. So the
+  token is not a secret: it may be logged and shown, and `grant --status` shows it.
 - **The cpu count.** The first call on a state records its `--cpu` (2 when it names
   none) in the file `cpu`. A later call that names another count is refused with
   status 78; one that names none takes the recorded count. So every call counts the
@@ -246,3 +247,53 @@ leaving the gate green:
 | 3a | grant.c: the carry-over notes, `--wait 0` and its cap, `--status`, the holder file's pid, child and start; `scripts/lib/grant.sh`; their cases and mutants in check-grant.sh. Nothing calls it yet | 450 |
 | 3b-1 | the records leave the lock directory: the per-hold directory, the release as their only waiter, the lock run's supervisor events in `TMPDIR`; `bench_lock_group_live` and the waiters' record reads go, with their check-bench and check-bounded-run cases; the KILL-of-the-lock-shell change above | 450 |
 | 3b-2 | `lock run --needs` on the grant, `lock status` and `lock.log` on it, the refusal case; the mkdir holder, the queue and the reclaim go, with their cases and mutants | 1,100, about 800 of it deleted |
+
+## Slice 3a: the grant, hardened, with `--status`
+
+Nothing calls the grant yet. What changed in `scripts/lib/grant.c`:
+
+- The state directory is opened once (`O_DIRECTORY|O_NOFOLLOW`) and checked with
+  `fstat`; every state file is opened with `openat` on it, with `O_NONBLOCK`, and must
+  be a regular file. A fifo planted as a ticket or holder file is skipped. macOS can fail
+  an `openat` with `O_CREAT` with `ENOENT` while another process creates or unlinks a
+  file in the same directory. A scratch probe with 16 racers and 200 rounds failed 5
+  times with `openat` and never with `open` on the whole path, and the burst case showed
+  it as "cannot open the guard". So such an open is tried again, at most 100 times.
+- `--wait` takes 0 to 999999999; 0 is one try.
+- At start-up `SIGALRM` is unblocked and caught, and `SIGCHLD` is set to its default. An
+  inherited ignore on INT is kept, both in the grant and in the command.
+- The holder file holds the set, the grant's pid, the command's pid (0 until it is
+  spawned), the time of the grant and the label. A ticket holds the set, the pid, the
+  time it asked and the label. Labels are kept on one line, with control characters
+  shown as `?`.
+- `grant --dir STATE --status [--wait S]` takes the guard and prints
+  `held token=T needs=A,B pid=P child=C since=S label=L` for each live holder. Then it
+  prints `waiter=SEQ needs=A,B pid=P since=S label=L` for each live ticket, in queue
+  order. It removes nothing, and it prints nothing when STATE does not exist.
+- `scripts/lib/grant.sh` (`gr_path`) builds it on first use. It sources `supervise.sh`
+  and uses the same cache, the same checks and the same key scheme, under the names
+  `grant-<key>` and `grant-crc-<key>`.
+
+The new cases in `tests/check-grant.sh`, each with the mutant it refuses:
+
+| Case | What it shows | Mutant it refuses |
+|---|---|---|
+| fifo-planted | fifos planted as `q.0` and as the holder file of the call's `GRANT_TOKEN` are skipped: the call is granted, and the fifos stay | no-nonblock: no `O_NONBLOCK` (the open blocks); no-regular: no regular-file check (the fifo is read as a holder) |
+| token-hex | a live holder file `h.zzzzzzzzzzzzzzzz` with every resource does not let a call with that token pass through | no-hex: the hex check is off |
+| wait-zero | `--wait 0` behind a display holder says `timeout` and exits 75 at once | zero-refused: `--wait` must start with 1 to 9 |
+| wait-cap | `--wait 1000000000` is refused (64); 999999999 is taken | uncapped: no upper bound |
+| first-decision | while a call's `--wait 0` timeout waits on a full event fifo (the helper sees, through kqueue, its ticket made and gone), the guard is held | first-unguarded: `close(sfd); unguard();` |
+| burst-mixed | 5 rounds of 16 timing, display and cpu calls at once: each one exits 0, and the commands' log shows no timing job beside another job and no two display jobs together | burst-no-guard: the guard is never taken |
+| alarm-blocked | a call started with `SIGALRM` blocked still times out (75) | alrm-blocked: no unblock |
+| alarm-ignored | a call started with `SIGALRM` ignored still times out | alrm-ignored: no handler |
+| chld-ignored | a call started with `SIGCHLD` ignored returns its command's status | none: macOS stops auto-reaping an inherited `SIGCHLD` ignore at exec, so that mutant passes too; the reset is for kernels that keep it |
+| int-kept | an inherited INT ignore is kept for the command, and a default INT stays default | int-caught: INT is always caught |
+| dir-link | a state directory given as a symbolic link is refused (70) | dir-follow: no `O_NOFOLLOW` |
+| status | `--status` lists the holder with its pid, its command's pid and its since, then two waiters in queue order. With no waiter left to scan, a planted dead ticket and a planted dead holder file do not show | status-dead: dead files are listed; no-child: the command's pid is never written |
+
+The plan's mixed burst cannot fail the `close(sfd); unguard();` mutant reliably. The
+units' own locks keep a timing job apart from every other job even without the guard.
+Without it, only a gap of a few microseconds between a ticket's creation and its lock
+shows, and a scratch loop of 30 such rounds failed once. So the deterministic
+first-decision case refuses that mutant. The burst keeps the exclusion and exit-status
+checks, and the no-guard mutant fails it.
