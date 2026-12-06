@@ -410,7 +410,7 @@ Contract changes from the plan's list that this part makes:
 
 `bench.sh lock run [--quiet] [--needs WORDS] <label> -- <command>` asks the grant for
 its set: no `--needs` asks for `cpu`, `--quiet` adds `timing`, and every call passes
-`--cpu "${BENCH_LOCK_CPU:-2}"` and `--wait "$BENCH_LOCK_WAIT"`. The grant's state is
+`--cpu "${BENCH_LOCK_CPU:-1}"` and `--wait "$BENCH_LOCK_WAIT"`. The grant's state is
 `<state>/grant` (mode 0700, made by `bench_lock_init`; the path is built from the
 state directory's physical path, so it never ends in `/`, `.` or `..`). `lock run`
 becomes the grant (`exec`), and the grant runs the internal command
@@ -433,7 +433,43 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   on a regular file). At the first `waiting` it prints one line,
   `waiting for the lock (needs <words>) held by <label> (pid <grant>, since <UTC>)`,
   with `, behind <n> earlier waiter(s)` when there are any, and ends; it ends silently
-  at any other first event or when the grant is gone. It sends no signal.
+  at any other first event, when the grant has exited, and at the latest the wait plus
+  30 s after it started. It sends no signal. A grant that has exited but is not yet
+  reaped (a zombie) counts as gone (`bench_pid_running`; a `ps` that gives no answer
+  ends it too, which is safe since it only prints): the grant exits with no event on
+  64, 70 and 78 and on an early signal, and a caller that reads the lock run's output
+  to EOF before it reaps it (dash's `$(...)`, Python's `capture_output`) would wait
+  for ever on a watcher that kept that output open (review round 1: security I2,
+  correctness I1).
+- `lock status` lists a records directory no live grant holds as `stale=` only when
+  its name is of A-Z, a-z, 0-9 and `-` (the tokens `bench_lock_hold` takes); any other
+  name is never printed, so a name with a newline cannot forge a status line (review
+  round 1: security N2).
+- The bridge to the mkdir lock, for the switch only (review round 1: security I1).
+  An older tree on the host takes the lock by making `<state>/lock` with a holder
+  file and never looks at the grant, so the two generations exclude each other through
+  that directory while the bridge lasts. The lock shell, before its `granted` row,
+  takes `<state>/lock` as the older tree does (mkdir, then a holder file written to a
+  temporary name and linked into place): `label=`, `pid=` the lock shell, `child=` the
+  grant, `start=`, `token=` the grant's token. A 3b-1 tree takes it as held while either
+  pid lives and never reclaims it meanwhile; the release removes it, with the
+  directory. Before it asks the grant, `lock run` waits, at most `BENCH_LOCK_WAIT`
+  seconds, then 75, while `<state>/lock` holds a live holder that is neither its own
+  (its `token=` is the caller's `BENCH_LOCK_TOKEN`) nor a lock shell's (its token names
+  a live grant hold: those are waited for in the grant's queue), with one waiting line
+  naming it. "Live" is the 3b-1 reader's rule, `bench_lock_alive` of
+  `refs/remotes/origin/task258-lock3b1` (`bench_lock_old_live`): `pid=` or `child=`
+  answers `kill -0`, or `child=` names a process group with a member; a directory with
+  no holder file yet counts as held for 10 s from when it is first seen (3b-1's
+  `BENCH_LOCK_GRACE` default). The lock shell then takes the directory, waiting for a
+  live holder until the same bound (the older tree may take it in between; then 75),
+  and removes a dead holder's directory as 3b-1 does (under `<state>/reclaim.<token>`,
+  with its "reclaimed a stale lock" line and `lock.log` row). While the bridge lasts,
+  two grants that could share the host (a `display` and a `cpu` one) run one after the
+  other: the second lock shell waits for the first's holder. Removing the bridge (its
+  functions `bench_lock_old_*`, the case `t_lock_bridge` and its two mutants, the
+  `MARKED` line in check-bounded-run) needs a card of its own, once no tree on the host
+  runs the mkdir lock.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
@@ -475,6 +511,10 @@ Reworked or new, each with the mutant that fails it:
 | check-bench `t_lock_tokens`: a token of 16 hex digits; a nested call passes through with one granted row; one that needs more is 69; a forged, stale or empty token and a caller's `GRANT_TOKEN` naming the live holder each wait (75) | `grant-token-kept`: `unset GRANT_TOKEN` is `:` | the `GRANT_TOKEN` intruder passes through and runs |
 | check-bench `t_lock_tokens` | `passthrough-as-hold`: the lock shell's pass-through test is `false` | the nested call writes a second granted row |
 | check-bench `t_lock_needs`: no `--needs` is cpu; `--quiet --needs display` is `timing,display`; a bad word and a bad `BENCH_LOCK_CPU` are 2 before anything runs; `BENCH_LOCK_CPU=3` on a state of 1 is 78; a label with blanks, ` pid=`, ` label=` and a byte 0xff, given to the grant directly, shows whole with the grant's pid | `quiet-no-timing`; `cpu-not-passed` (`--cpu 1`); `needs-unchecked` (the word passes on: the grant's 64); `status-label-last` (`label=` from its last match) | needs without timing; no 78; status 64, not 2; the label loses its head |
+| check-bench `t_lock_needs` (round 1): that 78 reaches a `dash -c 'o=$(sh bench.sh lock run ...)'` caller, run bounded at 15 s, and a Python `subprocess.run(capture_output=True, timeout=10)` caller within 4 s | `watch-zombie-alive`: the watcher loops on `bench_pid_alive` (kill -0) again, with no bound | the zombie grant answers kill -0: the dash caller is still there at 15 s, and Python times out |
+| check-bench `t_lock_needs` (round 1): a `held/` directory named `x<newline>lock=held label=forged` is not listed | `stale-raw-name`: the listing's `bench_lock_hold ... \|\| continue` becomes `\|\| :` | the forged line shows in `lock status` |
+| check-bench `t_lock_stop` (round 1): an INT to the lock shell alone (`lock status`'s `child=`) under `lock run --quiet` exits 130, writes the `freed` row, removes the quiet marker, frees the lock and leaves no grandchild | `int-trap-gone`: `bench.sh`'s `trap 'bench_on_signal 130' INT` is `:` | the lock run exits 129, not 130 (on the host it was run on; the release then ran by another trap): without the case the mutant passed `t_lock_stop`, `t_lock_giveup` and `t_quiet_marker` (the group INT accepts 130 or 143), and check-bounded-run's `lock run int` sends INT to the grant, which sends TERM |
+| check-bench `t_lock_bridge` (round 1): on one scratch `BENCH_STATE` beside the older tree (`git archive` of `refs/remotes/origin/task258-lock3b1`, else of the parent of the newest commit that took `bench_lock_acquire` out of `lock.sh`; skipped where git gives neither, a failure under `CHECK_BENCH_REQUIRE=1`): the older tree holds, a lock run of this tree says it waits for that holder, holds no grant meanwhile and exits 75 without running, then runs once it is free; this tree holds a `display` grant, the older tree's lock run names it and gives up (75) without running, then `<state>/lock` is gone and the older tree's lock run runs | `bridge-no-prewait`: `lock run`'s `bench_lock_old_wait` is `:`; `bridge-no-holder`: the lock shell's `bench_lock_old_take` is `:` | `lock status` shows the waiter's grant held while the older tree holds; the older tree's lock run runs beside this tree's hold |
 | check-bench `t_lock_giveup`: the waiting line with needs and holder, the grant's "the wait bound passed" and 75; a TERMed waiter exits 143, runs nothing and is not listed | `watch-silent` | as above |
 | check-bench `t_lock_queue_status`: the holder and three waiters (timing, display, cpu) in grant order with `needs=`; `lock.log` one granted and one freed row per hold | `log-no-granted`, `log-no-freed` | the row counts are wrong |
 | check-bench `t_put_refused` (the plan's refusal case): a `baseline put` under `lock run --quiet` whose run was not quiet stores nothing, ran under the timing grant, and passed through it | `not-quiet-says-quiet`: `not_quiet` ends in `false` | the set is stored |
@@ -490,7 +530,18 @@ Contract changes, each to be said again in the pull request:
   `timing` too), 70 (the grant's state cannot be used), 78 (`BENCH_LOCK_CPU` differs
   from the count the state records).
 - `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` are read no more; `BENCH_LOCK_CPU` is new
-  (1 to 16, default 2). Two `cpu` jobs now run at once.
+  (1 to 16, default 1). Until slice 4 every caller (`test.sh`, `pins.sh`,
+  `coverage.sh`, `mfx.py`) asks only for `cpu`, so a default of 2 would let a gate
+  share the host with metalfx-report's timed runs and two `pins.sh` runs share the
+  display (review round 1, correctness N2). With 1, two `cpu` jobs never run at once,
+  today's one holder; slice 4 raises the default to 2 once the callers declare
+  `display` and `timing`.
+- The bridge (above): while it lasts, `<state>/lock` holds the lock shell's
+  old-format holder for each hold, `lock run` waits (75 past `BENCH_LOCK_WAIT`) for an
+  older tree's live holder before it asks the grant, the lock shell can exit 75 when an
+  older tree takes the directory first and keeps it past the wait, or 70 when it cannot
+  make the directory or write its holder file, and `lock.log` gets 3b-1's "reclaimed a
+  stale lock" row when it removes a dead older holder.
 - A TERM, HUP or INT sent to the lock run's pid (the grant) reaches the lock shell as
   TERM: the lock run exits 143 (it was 129 for HUP and 130 for INT). An INT to the
   process group (Ctrl-C) reaches the lock shell twice, as its own INT and as the
@@ -525,9 +576,23 @@ gone, so no release reads them. `lock status` lists each such directory as
 Draining the old lock: the grant does not see a `<state>/lock` directory or a
 `<state>/queue` left by an older harness, nor the records an older harness wrote in
 `<state>/lock/untold.*`. Before this part merges, wait until `bench.sh lock status`
-says `lock=free` with no waiter; afterwards remove a leftover `<state>/lock` and
-`<state>/queue` by hand. Trees on different commits must not share one `BENCH_STATE`
-across the switch: an older tree's lock and the grant do not exclude each other, and
-a 3a-era nested `bench.sh` writes its records to `<state>/lock/untold.*`, which this
-code never reads. Give each side its own `BENCH_STATE` until every tree on the host
-is on this code.
+says `lock=free` with no waiter; afterwards remove a leftover `<state>/queue` by hand,
+never `<state>/lock` while the bridge lasts (a dead holder's directory is reclaimed
+by the next lock shell, a live one is a hold). A 3b-1 tree and this one exclude each
+other through the bridge above, so they may share one `BENCH_STATE` across the
+switch. A 3a-era nested
+`bench.sh` still writes its records to `<state>/lock/untold.*`, which no release of
+this code waits for, so a tree older than 3b-1 still gets a `BENCH_STATE` of its own.
+
+Older documents: `docs/plans/bench-harness.md` lines 39-46 and the runbooks
+`docs/runbook/FIX78.md`, `FIX106.md` and `FIX184.md` describe the mkdir lock (its
+holder, queue, reclaim, `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE`); record 0017 and this
+runbook supersede them. They are left as written.
+
+Size: the 3b-2 lane after review round 1 (the merged 3b-1 rework included) changes
+about 2,800 lines against the 3b-1 tip it builds on,
+`refs/remotes/origin/task258-lock3b1`: about 1,370 added and 1,420 deleted in 9 files.
+Round 1 (the bridge, the watcher bound, the stale names, `BENCH_LOCK_CPU=1`, their
+cases and this text) adds about 520 lines and deletes about 40. The plan said about
+1,100; the excess is the deleted queue and reclaim cases, the split already made, and
+the bridge.
