@@ -1201,7 +1201,10 @@ t_lock_stop() {
 		wait_gone 15 "$_h" || bad "stop: the lock shell did not exit on INT to its group"
 		_st=0
 		collect "$_h" 2> /dev/null || _st=$?
-		[ "$_st" -eq 130 ] || bad "stop: wanted exit 130 on INT, got $_st"
+		# the lock shell gets the group's INT and the grant's TERM (which it
+		# sends on for its own INT) at once, and exits by whichever trap runs
+		# first (TASK258 slice 3b-2)
+		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
 		# The command's own INT trap runs: INT is not ignored under the lock.
@@ -1467,9 +1470,9 @@ core_decoy_end() {
 # status names the holder's live records; the release frees a lock whose
 # record holds nothing at once, with its records directory; and
 # bench_bounded_untold writes its group record, in <state>/held/<token>,
-# with the time it was written. Since TASK258 slice 3b-1 the records are
-# read only by the hold's release and lock status, so a waiter's view
-# (bench_lock_alive, the reclaim) is no longer asked here.
+# with the time it was written. The records are read only by the hold's
+# release and lock status (TASK258 slice 3b-1; lock status shows them for
+# a live grant since 3b-2).
 t_core_id() {
 	fresh coreid
 	(

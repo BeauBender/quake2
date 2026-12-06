@@ -185,8 +185,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the order they are served. `<state>/lock.log` (`<state>` is
   `BENCH_STATE`) gets one line when a hold is granted (label, needs,
   seconds waited) and one when it is freed (label, seconds held). The
-  command runs in its own process group: on Ctrl-C, TERM or HUP (a TERM
-  or HUP to `lock run` itself exits 143), or when an adapter's run passes
+  command runs in its own process group: on Ctrl-C, TERM or HUP (`lock run`
+  then exits 143, or 130 on Ctrl-C), or when an adapter's run passes
   its wall time, the whole group gets TERM, then KILL after a grace
   (`BENCH_STOP_GRACE`, default 10 s; the lock gives its command twice
   that, and at least that plus 5 s), and only then is the lock free.

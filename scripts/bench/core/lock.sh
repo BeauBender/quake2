@@ -49,7 +49,7 @@
 # Signals: the grant sends INT (unless ignored), TERM and HUP on to the
 # lock shell as TERM, and exits with the lock shell's status (143); a
 # signal to the process group (a terminal's Ctrl-C) reaches the lock shell
-# too, which exits 130 for INT. The lock shell's INT, TERM and HUP traps
+# too, which then takes its own INT or the grant's TERM first: 130 or 143. The lock shell's INT, TERM and HUP traps
 # stop the command (bench_stop_group: TERM to the supervisor, which sends
 # the group TERM and CONT, KILL after bench_lock_grace) and wait for the
 # supervisor's "reaped" event before the release. A KILL of the lock shell

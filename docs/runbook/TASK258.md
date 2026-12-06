@@ -472,7 +472,9 @@ Contract changes, each to be said again in the pull request:
   (1 to 16, default 2). Two `cpu` jobs now run at once.
 - A TERM, HUP or INT sent to the lock run's pid (the grant) reaches the lock shell as
   TERM: the lock run exits 143 (it was 129 for HUP and 130 for INT). An INT to the
-  process group (Ctrl-C) still exits 130.
+  process group (Ctrl-C) reaches the lock shell twice, as its own INT and as the
+  grant's TERM, and it exits 130 or 143 by whichever trap runs first (it was 130);
+  check-bench `t_lock_stop` takes either.
 - `lock status`: `alive=` is always `yes`, `needs=` is added, `child=` is the lock
   shell (it was the supervisor), several `lock=held` lines can show, `holder=unwritten`
   is gone, and a waiter line carries `needs=`.
