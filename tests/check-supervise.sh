@@ -256,6 +256,57 @@ done
 # says one supervise: line and never changes the exit status. The cases run
 # against a build, and print "FAIL <case>: <why>" for each one that fails.
 lre='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z '
+# _escaped_real <build> <dir>: the escaped case with no fault switch. Each
+# step waits on a file or an event line, bounded (20 s), and the timers are
+# bytes on the test clock. Prints "FAIL escaped-real: <why>" and returns 1
+# when it fails.
+_escaped_real() (
+	_b=$1 _e=$2/escr
+	mkdir "${_e:?}" && mkfifo "${_e:?}/clk" || { echo "FAIL escaped-real: no setup"; exit 1; }
+	exec 7<> "${_e:?}/clk" || { echo "FAIL escaped-real: no clock"; exit 1; }
+	printf '%s\n' 'setpgrp(0, 0) or die "setpgrp: $!";' \
+		'open(my $f, ">", "$ARGV[0]/out") or die; close($f);' \
+		'for (1 .. 400) { last if -e "$ARGV[0]/go"; select(undef, undef, undef, 0.05); }' \
+		'setpgrp(0, getppid()) or die "setpgrp back: $!";' \
+		'open($f, ">", "$ARGV[0]/back") or die; close($f);' \
+		'sleep 20;' > "${_e:?}/esc.pl"
+	# _wf <command>: waits up to 20 s for the command to succeed
+	_wf() {
+		_k=0
+		until "$@"; do
+			_k=$((_k + 1))
+			[ "$_k" -lt 400 ] || return 1
+			sleep 0.05
+		done
+	}
+	SUPERVISE_TEST_CLOCK_FD=7 SUPERVISE_LEDGER=$_e/ledger "$_b" --name escreal --timeout 1 --events 8 -- \
+		/bin/sh -c 'trap "" TERM; /usr/bin/perl "$0/esc.pl" "$0" & wait' "$_e" 8> "$_e/ev" 2> "$_e/err" &
+	_p=$!
+	_why=
+	if ! _wf test -e "$_e/out"; then
+		_why="the member never left the group"
+	else
+		printf D >&7
+		if ! _wf grep -q '^term-sent' "$_e/ev"; then
+			_why="no term-sent after the deadline"
+		elif ! grep -q '^escaped pid=' "$_e/ev"; then
+			_why="the member was not named escaped"
+		else
+			: > "$_e/go"
+			_wf test -e "$_e/back" || _why="the member did not come back to the group"
+		fi
+	fi
+	printf GA >&7
+	wait "$_p"
+	if [ -n "$_why" ]; then
+		echo "FAIL escaped-real: $_why: $(tr '\n' '|' < "$_e/ev") $(tr '\n' '|' < "$_e/err")"
+		exit 1
+	fi
+	if [ "$(wc -l < "$_e/ledger" | tr -d ' ')" != 1 ] || ! grep -Eq "${lre}escreal anomaly:escaped\$" "$_e/ledger"; then
+		echo "FAIL escaped-real: the ledger is not one 'escreal anomaly:escaped' line: $(tr '\n' '|' < "$_e/ledger")"
+		exit 1
+	fi
+)
 ledger_cases() {
 	_b=$1
 	_d=$(mktemp -d "$tmp/led.XXXXXX") || { echo "FAIL setup: no directory"; return 1; }
@@ -320,13 +371,33 @@ ledger_cases() {
 	SUPERVISE_LEDGER=$_d/link "$_b" --name linked -- /bin/sh -c 'exit 3' 2> "$_d/ln.err" || _st=$?
 	[ "$_st" -eq 3 ] && [ ! -e "$_d/target" ] && [ "$(grep -c '^supervise: ' "$_d/ln.err")" = 1 ] ||
 		{ echo "FAIL symlink: status $_st, target made: $([ -e "$_d/target" ] && echo yes || echo no), stderr: $(tr '\n' '|' < "$_d/ln.err")"; _bad=1; }
+	# a command that exits 126 by itself is its own status, not a fatal run
+	_st=0
+	SUPERVISE_LEDGER=$_d/c126 "$_b" --name c126 -- /bin/sh -c 'exit 126' 2> /dev/null || _st=$?
+	[ "$_st" -eq 126 ] || { echo "FAIL c126: status $_st, want 126"; _bad=1; }
+	_only c126 "$_d/c126" c126 ok
+	# the order detector itself, with no fault switch: a spawned line before the real one
+	SUPERVISE_TEST_TRACE='spawned pid=0' SUPERVISE_LEDGER=$_d/ordr "$_b" --name orderreal -- /usr/bin/true 2> /dev/null
+	_only order-real "$_d/ordr" orderreal anomaly:order
+	# the escaped detector itself, with no fault switch: a member leaves the
+	# group before the deadline (named escaped), comes back during the grace,
+	# and is in the group when the KILL is sent
+	_escaped_real "$_b" "$_d" || _bad=1
+	# a FIFO where the ledger should be: refused at once, the command's status
+	# kept, one supervise: line; bounded by the release build's own --timeout
+	mkfifo "$_d/fifo" || { echo "FAIL setup: no fifo"; return 1; }
+	_st=0
+	SUPERVISE_LEDGER=$_d/fifo-outer "$tmp/supervise" --timeout 10 --grace 1 --after-kill 1 -- \
+		/usr/bin/env SUPERVISE_LEDGER="$_d/fifo" "$_b" --name fifo -- /bin/sh -c 'exit 3' 2> "$_d/fifo.err" || _st=$?
+	[ "$_st" -eq 3 ] && [ "$(grep -c '^supervise: ' "$_d/fifo.err")" = 1 ] && [ "$(grep -vc '^supervise: ' "$_d/fifo.err")" = 0 ] ||
+		{ echo "FAIL fifo: status $_st (124 is a hang), stderr: $(tr '\n' '|' < "$_d/fifo.err")"; _bad=1; }
 	return "$_bad"
 }
 ledger_cases "$tmp/supervise-test" > "$tmp/ledger.out" 2>&1 || {
 	cat "$tmp/ledger.out" >&2
 	fail "the run ledger cases (above)"
 }
-echo "check-supervise: the run ledger: ok, anomaly:status, anomaly:left, concurrent appends, the path override and the default, a failed write"
+echo "check-supervise: the run ledger: ok, a command's own 126, anomaly:status, anomaly:left, the order and escaped detectors, concurrent appends, the path override and the default, a failed write, a FIFO"
 # ledger mutants: <name> <case> <sed expression>; one line of a copy of supervise.c
 lmutant() {
 	_ln=$1 _lc=$2
@@ -341,6 +412,10 @@ lmutant() {
 	echo "check-supervise: ledger mutant $_ln fails $_lc"
 }
 lmutant write-changes-status write-fails 's/^	return st;$/	return sv_ledger_failed ? 126 : st;/'
+lmutant no-order-detector order-real 's/^		sv_order_bad = 1;$//'
+lmutant no-escaped-detector escaped-real 's/^				sv_esc_signalled = 1;$//'
+lmutant fatal-by-status c126 's/^	else if (sv_fatal)$/	else if (st == 126)/'
+lmutant ledger-blocks fifo 's/O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600/O_CLOEXEC | O_NOFOLLOW, 0600/'
 
 # sanitizer
 # shellcheck disable=SC2086
