@@ -358,7 +358,8 @@ bench_lock_old_live() {
 # that is live (bench_lock_old_live), or the directory with no holder file
 # with a token yet, for 10 s from when this process first saw it so (the
 # older tree's BENCH_LOCK_GRACE default). BENCH_LOCK_OLDH is the holder
-# file's text, BENCH_LOCK_OLDOWN 1 when its token is BENCH_LOCK_TOKEN.
+# file's text, BENCH_LOCK_OLDOWN 1 when it is live and its token is
+# BENCH_LOCK_TOKEN.
 bench_lock_old_busy() {
 	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN=
 	if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
@@ -369,12 +370,14 @@ bench_lock_old_busy() {
 	_ob_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
 	if [ -n "$_ob_t" ]; then
 		BENCH_LOCK_OLDBARE=
+		bench_lock_old_live "$BENCH_LOCK_OLDH" || return 1
+		# a live holder of the caller's own hold (a stale token, whose holder
+		# is dead, is no hold: it is reclaimed like any dead one)
 		if [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ]; then
 			BENCH_LOCK_OLDOWN=1
 			return 1
 		fi
-		bench_lock_old_live "$BENCH_LOCK_OLDH"
-		return
+		return 0
 	fi
 	_ob_n=$(date +%s)
 	: "${BENCH_LOCK_OLDBARE:=$_ob_n}"
