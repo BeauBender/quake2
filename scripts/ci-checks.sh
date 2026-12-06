@@ -45,7 +45,7 @@ me=ci-checks
 
 # MAKEFLAGS=-i or -n from the environment would turn a failing or empty
 # build in a check into success
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS
+unset MAKEFLAGS GNUMAKEFLAGS MFLAGS GATE_PRE_PUSH_IN_IDENTITY_ENV
 # only the selection below leaves a check's mutants out. The names come
 # from the shell's own set, no command found on PATH; a line that is not
 # one whole name of that shape is skipped. POSIX: dash refuses bash's

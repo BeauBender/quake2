@@ -203,11 +203,14 @@ fi
 gate_serial=""
 # gate_first: the long checks, longest first, started before the others so
 # that a long one does not start late and set the gate's wall time
-# (GATE_JOBS=1 ignores it). Wall times one at a time on the 6-core build VM
-# (2026-11-15, load 3 to 5): metalfx-report 269 s, pins 148 s, bench 107 s,
-# gate-parallel about 180 s (its own self-test, 2026-11-16), identity-env
-# 46 s, ref-metal 35 s; every other check 23 s or less.
-gate_first="check-metalfx-report.sh check-gate-parallel.sh check-pins.sh check-bench.sh check-identity-env.sh check-ref-metal.sh"
+# (GATE_JOBS=1 ignores it). Wall seconds of one gate on the 6-core build VM
+# with other lanes on it, from the per-check times of a full gate run for
+# TASK299 (measured on this host's TASK299 gate run: a local log, not in the
+# tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
+# ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
+# 86; every other check 114 s or less. An unloaded host is faster, and the
+# order is by these times.
+gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
 # pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
@@ -384,6 +387,11 @@ fi
 # standard error: on a terminal set to tostop it would stop that child and
 # hang the gate (FIX176). So that standard error is /dev/null for the fork
 # alone; the scheduler gets this script's back on fd 3.
+# One run of check-pre-push-hook per gate (TASK305): check-identity-env runs
+# it under a hostile git environment, the stricter of its two runs, so the
+# gate leaves its standalone run to that check (it says so and passes); CI,
+# which does not run identity-env, and a run by hand still run it whole.
+export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
 gate_sched=
 gate_stop() {
 	gate_unwatch
