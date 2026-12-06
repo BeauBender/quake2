@@ -1478,7 +1478,8 @@ core_decoy_end() {
 # a record of an older harness (pid=, no group= or hand=) holds while its
 # pid answers kill -0 (fail closed: a start time no longer decides); lock
 # status names the holder's live records; the release frees a lock whose
-# record holds nothing at once, with its records directory; and
+# record holds nothing at once, with its records directory; a token that
+# is empty or not of A-Z a-z 0-9 and - names no records directory; and
 # bench_bounded_untold writes its group record, in <state>/held/<token>,
 # with the time it was written. The records are read only by the hold's
 # release and lock status (TASK258 slice 3b-1; lock status shows them for
@@ -1503,6 +1504,15 @@ t_core_id() {
 		# The record (FIX184): the holder's shell and command here are a pid
 		# that has exited, so the record alone decides.
 		bench_lock_init
+		# A hold's records directory is <state>/held/<token> only for a
+		# token of A-Z a-z 0-9 and - (TASK258 slice 3b-1): empty, ., ..,
+		# ../esc and a/b are refused, false with BENCH_LOCK_HOLD empty.
+		for _tk in '' . .. ../esc a/b; do
+			BENCH_LOCK_HOLD=x
+			_tr=0
+			bench_lock_hold "$_tk" || _tr=$?
+			[ "$_tr" -eq 1 ] && [ -z "$BENCH_LOCK_HOLD" ] || nok "hold: the token [$_tk] was taken: r=$_tr HOLD=[$BENCH_LOCK_HOLD]"
+		done
 		sh -c 'exit 0' &
 		_gp=$!
 		wait "$_gp" 2> /dev/null || :
@@ -3156,6 +3166,9 @@ mutant log-no-freed core/lock.sh 'bench_lock_log "freed label=' ': "freed label=
 mutant grant-dir-slash core/lock.sh 'BENCH_LOCK_GRANT=${_li_p%/}/grant' 'BENCH_LOCK_GRANT=${_li_p%/}/grant/' t_lock_exclusion || mfail=1
 # The refusal case: not_quiet that always says quiet.
 mutant not-quiet-says-quiet bench.sh '	[ -n "$_nq_bad" ]' '	false' t_put_refused || mfail=1
+# TASK258 slice 3b-1 rework: bench_lock_hold takes any non-empty token,
+# so ../esc names a directory outside <state>/held: hold-any-token.
+mutant hold-any-token core/lock.sh "	'' | *[!A-Za-z0-9-]*) return 1 ;;" "	'') return 1 ;;" t_core_id || mfail=1
 # FIX184, round 1: a group record expires once ps shows a process with its
 # id that started after the record was written: the reader ignoring
 # written=, and the record written without it.
