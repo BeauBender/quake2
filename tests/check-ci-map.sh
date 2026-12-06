@@ -174,6 +174,7 @@ mutfiles() {
 				if ($4 == "py") print "scripts/metalfx-report/mfx.py"
 				else if ($4 == "c") print "scripts/metalfx-report/ssim.c"
 				else if ($4 == "lib") print "scripts/lib/bounded.py"
+				else if ($4 == "out") print "scripts/lib/outpath.py"
 				else print "unknown-kind-" $4
 			}' "$r/tests/$n"
 			;;
