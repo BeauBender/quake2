@@ -350,7 +350,7 @@ bench_lock_old_live() {
 	case $_ol_c in
 	'' | 0* | 1 | *[!0-9]*) return 1 ;;
 	esac
-	kill -0 -- "-$_ol_c" 2> /dev/null # bounded-run: allowed: the lock bridge: an older tree's holder group still has a member; it signals none
+	kill -0 -- "-$_ol_c" 2> /dev/null # bounded-run: allowed: the lock bridge: the holder group of an older tree still has a member; it signals none
 }
 
 # bench_lock_old_busy: <state>/lock is held by a holder that is not this
