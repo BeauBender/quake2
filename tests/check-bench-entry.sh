@@ -665,7 +665,7 @@ EOF
 	grep -qx 'pins status=1' "${LOG:?}" && grep -q '^pins: cannot build framediff' "${LOG:?}" ||
 		bad "nested: the pin selftest under the gate did not pass straight through to its command; $(say)"
 	grep -q 'waiting for the lock' "${LOG:?}" "${T:?}/out" && bad "nested: a call under the gate waited for the lock; $(say)"
-	[ "$(lines '^make .* token=t-')" -eq 2 ] || bad "nested: the makes did not run under the lock; $(say)"
+	[ "$(lines '^make .* token=[0-9a-f]\{16\} ')" -eq 2 ] || bad "nested: the makes did not run under the lock; $(say)"
 	[ "$(sh "$_b" lock status)" = lock=free ] || bad "nested: the lock is not free after the gate"
 	# LC_ALL=POSIX: the run under the lock has it back.
 	: > "${LOG:?}"
@@ -709,11 +709,11 @@ t_cov_lc() {
 	BENCH_STATE=${T:?}/state
 	export BENCH_STATE
 	run 120 env -u LC_ALL PATH="$COVPATH" sh "${T:?}/scripts/coverage.sh"
-	[ "$(lines '^make .* COVERAGE=1 .* token=t-[^ ]* entry=unset lc=unset$')" -eq 1 ] ||
+	[ "$(lines '^make .* COVERAGE=1 .* token=[0-9a-f]\{16\} entry=unset lc=unset$')" -eq 1 ] ||
 		bad "cov-lc: the instrumented make did not run under the lock with the caller's LC_ALL (unset); $(say)"
 	: > "${LOG:?}"
 	run 120 env LC_ALL=POSIX PATH="$COVPATH" sh "${T:?}/scripts/coverage.sh"
-	[ "$(lines '^make .* COVERAGE=1 .* token=t-[^ ]* entry=unset lc=POSIX$')" -eq 1 ] ||
+	[ "$(lines '^make .* COVERAGE=1 .* token=[0-9a-f]\{16\} entry=unset lc=POSIX$')" -eq 1 ] ||
 		bad "cov-lc: the instrumented make did not run under the lock with the caller's LC_ALL (POSIX); $(say)"
 	[ "$(sh "${T:?}/scripts/bench/bench.sh" lock status)" = lock=free ] || bad "cov-lc: the lock is not free afterwards"
 	unset BENCH_STATE
