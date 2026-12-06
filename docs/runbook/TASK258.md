@@ -604,7 +604,11 @@ Review round 2 (correctness I1 and I2, security I1, notes N1 and N3):
   grant was KILLed while its lock shell runs on.
 - One wait bound: the pre-wait's start is the "asked" time, and the grant and the
   watcher get `--wait` of what is left of `BENCH_LOCK_WAIT` (it was the whole wait
-  again after the pre-wait).
+  again after the pre-wait). A pre-wait that did not wait leaves the whole wait, so a
+  second that ticks over between the clock's reads (whole seconds) never turns a
+  `BENCH_LOCK_WAIT=1` into the grant's `--wait 0`, which refuses with no waiting line
+  (the first full run of round 2 failed `t_lock_tokens` so); one that did wait leaves
+  at least 1 s.
 - The bridge's directory is marked from the `mkdir` on (`BENCH_LOCK_BRIDGE=made`,
   with the holder's temporary file named in `BENCH_LOCK_OLDTMP`), so a signal
   between the `mkdir` and the holder file's `ln` still frees it: the release removes

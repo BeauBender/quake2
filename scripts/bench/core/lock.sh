@@ -169,6 +169,7 @@ BENCH_LOCK_OLDOWN=
 BENCH_LOCK_OLDBARE=
 BENCH_LOCK_BRIDGE=
 BENCH_LOCK_OLDTMP=
+BENCH_LOCK_OLDWAITED=
 BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
@@ -426,6 +427,7 @@ bench_lock_old_mine() {
 # have passed since <asked> (seconds since the epoch).
 bench_lock_old_wait() {
 	bench_lock_old_other || return 0
+	BENCH_LOCK_OLDWAITED=1
 	_ow_t0=$3
 	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
 	while bench_lock_old_other; do
@@ -932,10 +934,17 @@ bench_lock_run() {
 	# The older tree's lock directory, while the bridge lasts (see the top).
 	# One bound: the pre-wait starts the clock (the "asked" time), and the
 	# grant gets what is left of BENCH_LOCK_WAIT (review round 2, N1).
+	# A pre-wait that did not wait leaves the whole wait (whole seconds: a
+	# second that ticks over meanwhile is not taken from it); one that did
+	# leaves at least 1 s, since it gave up (75) once the wait had passed.
 	_ru_t0=$(date +%s)
+	_ru_left=$_ru_wait
+	BENCH_LOCK_OLDWAITED=
 	bench_lock_old_wait "$_ru_set" "$_ru_wait" "$_ru_t0"
-	_ru_left=$((_ru_wait - ($(date +%s) - _ru_t0)))
-	[ "$_ru_left" -ge 0 ] || _ru_left=0
+	if [ -n "$BENCH_LOCK_OLDWAITED" ]; then
+		_ru_left=$((_ru_wait - ($(date +%s) - _ru_t0)))
+		[ "$_ru_left" -ge 1 ] || _ru_left=1
+	fi
 	# Re-entry goes by the hold's token alone, never a GRANT_TOKEN of the
 	# caller's.
 	if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
