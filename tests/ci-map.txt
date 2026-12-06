@@ -86,7 +86,8 @@ harness check-metalfx-report.sh scripts/lib/*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
-# its mutants change mfx.py, ssim.c and scripts/lib/bounded.py, with the
+# its mutants change mfx.py, ssim.c, scripts/lib/bounded.py and
+# scripts/lib/outpath.py (TASK289), with the
 # helper that writes them, and run against the real host lock; each tree
 # copies scripts/pins/scenarios, its stub pins.sh runs the real one for
 # scenario-args, and the runs read scripts/pins/framediff.c and
@@ -95,6 +96,7 @@ mutants check-metalfx-report.sh tests/check-metalfx-report.sh
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py
+mutants check-metalfx-report.sh scripts/lib/outpath.py
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
@@ -118,6 +120,7 @@ harness check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh tests/check-bounded-run.sh
 mutants check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh scripts/lib/bounded.py
+mutants check-bounded-run.sh scripts/lib/outpath.py
 mutants check-bounded-run.sh scripts/bench/bench.sh
 mutants check-bounded-run.sh scripts/bench/core/*
 mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
@@ -141,6 +144,7 @@ harness check-gate-parallel.sh tests/lib/*
 # the entry points that take the host lock, and the lock
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
+harness check-bench-entry.sh scripts/coverage-check.sh
 harness check-bench-entry.sh scripts/coverage-floor
 harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
@@ -171,6 +175,7 @@ mutants check-require-guards.sh tests/check-bench.sh
 mutants check-require-guards.sh tests/check-cvar-docs-selftest.sh
 mutants check-require-guards.sh tests/check-ref-metal.sh
 mutants check-require-guards.sh tests/check-metal-shim.sh
+mutants check-require-guards.sh tests/check-image-decoder.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
@@ -180,7 +185,6 @@ product CHANGELOG
 product LICENSE
 product .claude/*
 product .githooks/*
-product .devcontainer/*
 product .editorconfig
 product .shellcheckrc
 product doc/*
@@ -198,6 +202,7 @@ fast check-checkout-current.sh
 fast check-ci-parity.sh
 fast check-codeql-changes.sh
 fast check-compat-names.sh
+fast check-coverage-floor.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
@@ -230,6 +235,7 @@ fast check-runbook-index.sh
 fast check-safe-names.sh
 fast check-savegame-tables.sh
 fast check-scenario-parsers.sh
+fast check-script-imports.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
