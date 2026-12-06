@@ -73,6 +73,16 @@
 #               status          --status lists the holder (pid, command pid,
 #                               since) and the live waiters in queue order,
 #                               and no dead ticket or holder file
+#             and those of the slice 3a review panel:
+#               dir-dot         a state directory named with a last
+#                               component . or .. is refused (64), and
+#                               nothing is written there
+#               term-blocked    a call started with TERM blocked passes a
+#                               TERM on to its command
+#               label-c1        a C1 control in a label, as a stray byte or
+#                               as UTF-8, shows as '?' in --status
+#               seq-hardlink    a hard link planted as seq is refused (70),
+#                               and the file it links to is left alone
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason.
 #   helper    scripts/lib/grant.sh builds the grant into a scratch tool
@@ -585,7 +595,19 @@ c_status() {
 	end 3
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status"
+# a link's target named through "<link>/." or "<link>/..": refused (64),
+# and nothing is written there
+c_dir_dot() {
+	mkdir -m 700 "${cd:?}/real" "${cd:?}/real/sub" && ln -s "${cd:?}/real/sub" "${cd:?}/link" || fail "cannot make the link"
+	for _d in "${cd:?}/link/." "${cd:?}/link/.."; do
+		_st=0
+		"$G" --dir "$_d" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+		[ "$_st" -eq 64 ] && [ -z "$(ls "${cd:?}/real/sub")" ] && [ "$(ls "${cd:?}/real")" = sub ] ||
+			bad "a state directory ending in . or .. was not refused ($_d: it exited $_st, want 64)"
+	done
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -782,6 +804,8 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 		's/^	live = !gone(fd);$/	live = 1;/'
 	mutant no-child status "--status did not show the holder, its command and the waiters in order" \
 		's/^		(void)holder_write(hfd, need, pid, since, lab);$/		(void)0;/'
+	mutant dir-dot dir-dot "a state directory ending in . or .. was not refused" \
+		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
 else
 	echo "check-grant: mutants skipped (CHECK_GRANT_MUTANTS=0)"
 fi

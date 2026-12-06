@@ -11,8 +11,11 @@
  * once it holds all of them, and frees them when cmd has been reaped.
  *
  * The state is STATE, a directory owned by this user and not writable by
- * group or others (made with mode 0700 when it is not there). It is opened
- * once, never through a link (O_NOFOLLOW), and checked on that descriptor;
+ * group or others (made with mode 0700 when it is not there). STATE is an
+ * absolute path that ends in neither '/' nor a last component "." or ".."
+ * (64): its last component is the directory itself, and is never a link.
+ * Links in the components before it are followed (macOS's /tmp is one). It
+ * is opened once, with O_NOFOLLOW, and checked on that descriptor;
  * every file in it is opened with openat on that descriptor, so a path
  * renamed or replaced later cannot redirect an open. Every state file is
  * opened without blocking (O_NONBLOCK) and must be a regular file (fstat):
@@ -882,6 +885,10 @@ main(int argc, char **argv)
 	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
 		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
+	}
+	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
+	{
+		die(64, "--dir ends in . or ..: name the directory itself");
 	}
 	argv += i + 1;
 	if (need == 0)
