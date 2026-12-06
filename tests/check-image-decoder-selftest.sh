@@ -60,14 +60,24 @@ end_own()
 		kill -KILL "$1" 2>/dev/null || :
 	fi
 }
-# end_group: writes one byte to ${tmp}/apart.end, the fifo run_apart's
-# anchor reads, and the anchor ends its own group on it (FIX205). This
-# self-test never signals that group by number: the shell reaps an exited
-# anchor at once, so its pid could be reused. The open does not block and
-# creates nothing: with the anchor gone there is no reader and nothing to do.
+# end_group [fifo]: writes one byte to the fifo an anchor reads
+# (${tmp}/apart.end, run_apart's, unless named), and the anchor ends its own
+# group on it (FIX205). This self-test never signals that group by number:
+# the shell reaps an exited anchor at once, so its pid could be reused. The
+# open does not block and creates nothing: with the anchor gone there is no
+# reader and nothing to do.
 end_group()
 {
-	perl -MFcntl -e 'sysopen(F, shift, O_WRONLY | O_NONBLOCK) or exit 0; syswrite(F, "x"); exit 0' "${tmp:?}/apart.end" 2>/dev/null || :
+	perl -MFcntl -e 'sysopen(F, shift, O_WRONLY | O_NONBLOCK) or exit 0; syswrite(F, "x"); exit 0' "${1:-${tmp:?}/apart.end}" 2>/dev/null || :
+}
+# end_groups: end_group for every anchor's fifo this self-test made
+end_groups()
+{
+	for _f in "${tmp:?}"/*.end; do
+		if [ -p "$_f" ]; then
+			end_group "$_f"
+		fi
+	done
 }
 cleanup()
 {
@@ -76,8 +86,8 @@ cleanup()
 			end_own "$_p" "$_n"
 		done < "${tmp:?}/pids"
 	fi
-	# the group run_apart made, if the self-test ends before end_apart
-	end_group
+	# the groups the anchors made, if the self-test ends before their end
+	end_groups
 	# a target a stub stopped, whichever program it was (a red run leaves one)
 	for _f in "${tmp:?}/stop.pids" "${tmp:?}/late.pids"; do
 		[ -f "$_f" ] || continue
@@ -128,6 +138,44 @@ run()
 		perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 || rc=$?
 }
 
+# the anchor of run_apart (and of cases (n) to (q)):
+# perl anchor.pl <secs> <ctl> <hup> <end> <backstop> <command...>
+cat > "${tmp:?}/anchor.pl" << 'EOF'
+use Fcntl;
+setpgrp(0, 0) or exit 125;
+my ($secs, $ctl, $hup, $end, $back) = splice(@ARGV, 0, 5);
+$SIG{ALRM} = sub {
+	if (open(my $b, ">", $back)) {
+		print $b "the backstop ended the group at " . time . "\n";
+		close $b;
+	}
+	kill KILL => -$$;
+	exit 137;
+};
+alarm 2 * $secs;
+sysopen(my $e, $end, O_RDWR) or exit 125;
+my $c = fork;
+defined $c or exit 125;
+if ($c == 0) { exec @ARGV; exit 127; }
+$SIG{HUP} = sub {
+	if (open(my $h, ">", $hup)) {
+		print $h "the anchor got SIGHUP at " . time . "\n";
+		close $h;
+	}
+	kill KILL => -$$;
+	exit 129;
+};
+waitpid($c, 0);
+my $st = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+open(my $w, ">", $ctl) or exit 125;
+print $w "$st\n";
+close $w;
+while (!defined sysread($e, my $x, 1)) {
+	$!{EINTR} or last;
+}
+kill "KILL", -$$;
+exit 0;
+EOF
 # run_apart <stub> [VAR=value...]: run, for a run that leaves a target
 # stopped (case (h)), with the check in a process group of its own. A
 # process group that holds a stopped member gets SIGHUP and SIGCONT from the
@@ -150,45 +198,8 @@ run_apart()
 	rm -f "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" "${tmp:?}/apart.end" "${tmp:?}/apart.backstop"
 	mkfifo "${tmp:?}/apart.ctl" "${tmp:?}/apart.end"
 	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
-		perl -MFcntl -e '
-			setpgrp(0, 0) or exit 125;
-			my $secs = shift;
-			my $ctl = shift;
-			my $hup = shift;
-			my $end = shift;
-			my $back = shift;
-			$SIG{ALRM} = sub {
-				if (open(my $b, ">", $back)) {
-					print $b "the backstop ended the group at " . time . "\n";
-					close $b;
-				}
-				kill KILL => -$$;
-				exit 137;
-			};
-			alarm 2 * $secs;
-			sysopen(my $e, $end, O_RDWR) or exit 125;
-			my $c = fork;
-			defined $c or exit 125;
-			if ($c == 0) { exec @ARGV; exit 127; }
-			$SIG{HUP} = sub {
-				if (open(my $h, ">", $hup)) {
-					print $h "the anchor got SIGHUP at " . time . "\n";
-					close $h;
-				}
-				kill KILL => -$$;
-				exit 129;
-			};
-			waitpid($c, 0);
-			my $st = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
-			open(my $w, ">", $ctl) or exit 125;
-			print $w "$st\n";
-			close $w;
-			while (!defined sysread($e, my $x, 1)) {
-				$!{EINTR} or last;
-			}
-			kill "KILL", -$$;
-			exit 0;
-		' "$secs" "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" "${tmp:?}/apart.end" "${tmp:?}/apart.backstop" perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 &
+		perl "${tmp:?}/anchor.pl" "$secs" "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" "${tmp:?}/apart.end" "${tmp:?}/apart.backstop" \
+		perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 &
 	apart=$!
 	rc=$(perl -e 'alarm shift; open(F, "<", shift) or exit 2; print scalar <F>' "$((secs + 10))" "${tmp:?}/apart.ctl") || rc=
 	[ -n "$rc" ] || rc=125
@@ -603,6 +614,150 @@ elif ! grep -q '^parent-gone pid=' "${tmp:?}/l.events" || grep -q '^deadline$' "
 	fail "(l) the run was not stopped by the supervisor's parent watch: the documented behaviour changed (update docs/runbook/FIX201.md): $(tr '\n' ' ' < "${tmp:?}/l.events")"
 elif [ $((_term - _start)) -ge $((lbound - 1)) ]; then
 	fail "(l) the run ended $((_term - _start)) s after it started, near its $lbound s deadline and not at the check's TERM: the documented behaviour changed (update docs/runbook/FIX201.md)"
+fi
+
+# (n) to (q) FIX205: the anchor itself, on a stand-in check, with secs
+# small. The stand-in (standin.pl) holds ${tmp}/<tag>.hold open, starts a
+# target that ignores SIGHUP and inherits the hold, stops it, waits until it
+# is stopped, then writes its pid to ${tmp}/<tag>.ready and blocks. A reader
+# of the hold sees end of file once both are gone, under an alarm; that is
+# how each case waits for the end of the group, with no sleep and no ps poll.
+# Each case names the mutant of this self-test (anchor.pl or end_apart) it
+# refuses.
+cp "${tmp:?}/decoy/imgdecode_plain" "${tmp:?}/apartee"
+cat > "${tmp:?}/standin.pl" << 'EOF'
+use Fcntl qw(F_SETFD);
+use POSIX qw(WUNTRACED);
+my ($holdp, $ready, $pids, $target, $never) = @ARGV;
+$SIG{HUP} = 'IGNORE';
+open(my $h, ">", $holdp) or exit 2;
+fcntl($h, F_SETFD, 0) or exit 2;
+pipe(my $r, my $w) or exit 2;
+my $t = fork;
+defined $t or exit 2;
+if ($t == 0) { close $r; exec $target; exit 127; }
+close $w;
+1 while sysread($r, my $x, 1);
+kill STOP => $t;
+waitpid($t, WUNTRACED) == $t or exit 2;
+open(my $p, ">>", $pids) or exit 2;
+print $p "$$ perl\n$t apartee\n";
+close $p;
+open(my $o, ">", $ready) or exit 2;
+print $o "$t\n";
+close $o;
+open(my $n, "<", $never) or exit 2;
+<$n>;
+EOF
+# apart_stand <tag> <secs> [launcher...]: an anchor of its own with the
+# stand-in as its check; the anchor's pid (or the launcher's) in $anc, the
+# hold's reader in $rdr, the stopped target in $tgt (empty if it never
+# stopped)
+apart_stand()
+{
+	_t=$1
+	_s=$2
+	shift 2
+	mkfifo "${tmp:?}/$_t.ctl" "${tmp:?}/$_t.end" "${tmp:?}/$_t.hold" "${tmp:?}/$_t.ready"
+	perl -e 'alarm shift; open(F, "<", shift) or exit 2; 1 while <F>; exit 0' "$((4 * _s + 10))" "${tmp:?}/$_t.hold" &
+	rdr=$!
+	"$@" perl "${tmp:?}/anchor.pl" "$_s" "${tmp:?}/$_t.ctl" "${tmp:?}/$_t.hup" "${tmp:?}/$_t.end" "${tmp:?}/$_t.backstop" \
+		perl "${tmp:?}/standin.pl" "${tmp:?}/$_t.hold" "${tmp:?}/$_t.ready" "${tmp:?}/pids" "${tmp:?}/apartee" "${tmp:?}/never" > /dev/null 2>&1 &
+	anc=$!
+	tgt=$(perl -e 'alarm shift; open(F, "<", shift) or exit 2; print scalar <F>' 20 "${tmp:?}/$_t.ready") || tgt=
+}
+
+# (n) an unrelated process-group leader, as if it had been given the pid of
+# an anchor that has ended: end_apart and the cleanup's group step
+# (end_groups) leave it running. Refuses the mutant that has end_apart
+# signal the recorded group by number (kill -KILL -- -$apart, the shape
+# before FIX205).
+cat > "${tmp:?}/leader.pl" << 'EOF'
+setpgrp(0, 0) or exit 2;
+open(F, ">", $ARGV[0]) or exit 2;
+print F "$$\n";
+close F;
+open(N, "<", $ARGV[1]) or exit 2;
+<N>;
+EOF
+mkfifo "${tmp:?}/n.ready"
+sh -c 'perl "$1" "$2" "$3" < /dev/null > /dev/null 2>&1 &' sh "${tmp:?}/leader.pl" "${tmp:?}/n.ready" "${tmp:?}/never"
+unrel=$(perl -e 'alarm shift; open(F, "<", shift) or exit 2; print scalar <F>' 20 "${tmp:?}/n.ready") || unrel=
+if [ -z "$unrel" ]; then
+	fail "(n) the unrelated group leader never started: the case proves nothing"
+else
+	printf '%s perl\n' "$unrel" >> "${tmp:?}/pids"
+	if [ "$(ps -o pgid= -p "$unrel" | tr -d ' ')" != "$unrel" ]; then
+		fail "(n) the unrelated process is not a group leader: the case proves nothing"
+	fi
+	_keep=${apart:-}
+	apart=$unrel
+	end_apart
+	apart=$_keep
+	end_groups
+	_c=$(ps -o comm= -p "$unrel" 2>/dev/null || :)
+	if [ "${_c##*/}" != perl ]; then
+		fail "(n) end_apart or the cleanup's group step ended an unrelated process-group leader (mutant: end_apart signals the group by number)"
+	fi
+	end_own "$unrel" perl
+fi
+
+# (o) the stand-in parent of an anchor SIGKILLed while the anchor's target
+# is stopped: the group is orphaned, and the anchor's HUP handler (or its
+# backstop, should no HUP come) ends it, so nothing is left stopped or
+# running. The target ignores SIGHUP, so the kernel's HUP and CONT alone
+# would leave it running. Refuses the mutant that drops the HUP's KILL.
+apart_stand o 2 sh -c '"$@" & wait' sh
+if [ -n "$tgt" ]; then
+	kill -KILL "$anc"
+else
+	end_group "${tmp:?}/o.end"
+fi
+{ wait "$anc"; } 2>/dev/null || :
+orc=0
+{ wait "$rdr"; } 2>/dev/null || orc=$?
+if [ -z "$tgt" ]; then
+	fail "(o) the stand-in never stopped its target: the case proves nothing"
+elif [ "$orc" -ne 0 ]; then
+	fail "(o) the anchor's parent SIGKILLed: its stopped target outlived the group (mutant: the HUP's KILL dropped)"
+elif [ ! -f "${tmp:?}/o.hup" ] && [ ! -f "${tmp:?}/o.backstop" ]; then
+	fail "(o) the anchor's parent SIGKILLed: the group ended with neither the HUP nor the backstop path"
+fi
+
+# (p) a byte sent while the check still runs: the anchor ends its group at
+# once, well before its backstop (2 x 3 s). Refuses two mutants: the old
+# order (waitpid for the check, only then read the fifo) and the byte's KILL
+# dropped.
+apart_stand p 3
+_t0=$(date +%s)
+end_group "${tmp:?}/p.end"
+pst=0
+{ wait "$anc"; } 2>/dev/null || pst=$?
+_t1=$(date +%s)
+prc=0
+{ wait "$rdr"; } 2>/dev/null || prc=$?
+if [ -z "$tgt" ]; then
+	fail "(p) the stand-in never stopped its target: the case proves nothing"
+elif [ -f "${tmp:?}/p.backstop" ] || [ $((_t1 - _t0)) -ge 3 ]; then
+	fail "(p) a byte sent while the check runs did not end its group: the anchor ended $((_t1 - _t0)) s later (mutant: the old waitpid-then-read order)"
+elif [ "$pst" -ne 137 ]; then
+	fail "(p) the anchor did not KILL its group on a byte sent while the check runs (status $pst; mutant: the byte's KILL dropped)"
+elif [ "$prc" -ne 0 ]; then
+	fail "(p) a byte sent while the check runs: the stopped target outlived its group"
+fi
+
+# (q) no byte and no HUP: the backstop (2 x 1 s) ends the group, target and
+# all. Refuses the mutant that drops the backstop's KILL.
+apart_stand q 1
+{ wait "$anc"; } 2>/dev/null || :
+qrc=0
+{ wait "$rdr"; } 2>/dev/null || qrc=$?
+if [ -z "$tgt" ]; then
+	fail "(q) the stand-in never stopped its target: the case proves nothing"
+elif [ ! -f "${tmp:?}/q.backstop" ]; then
+	fail "(q) with no byte and no HUP the backstop did not run"
+elif [ "$qrc" -ne 0 ]; then
+	fail "(q) the backstop ran but the stopped target outlived it (mutant: the backstop's KILL dropped)"
 fi
 
 if [ "$fails" -ne 0 ]; then
