@@ -1044,8 +1044,13 @@ c_tty() {
 		fi
 		return 1
 	fi
-	[ "$rc" -eq 0 ] || { say "tty: status $rc on a terminal with tostop, want 0"; return 1; }
-	grep -q 'a line 1' "$d/out" || { say "tty: the check's line did not reach the terminal"; return 1; }
+	[ "$rc" -eq 0 ] || { say "tty: status $rc on a terminal with tostop, want 0"; tshow "$d"; return 1; }
+	grep -q 'a line 1' "$d/out" || { say "tty: the check's line did not reach the terminal"; tshow "$d"; return 1; }
+}
+# tshow <dir>: the run's terminal output (its last 40 lines), when the tty
+# case fails other than by a stop or a timeout, so the cause is on record
+tshow() {
+	[ "$quiet" = 1 ] || tail -n 40 "$1/out" 2> /dev/null | sed 's/^/  | /'
 }
 
 # ttymsg: what c_tty says on a timeout tells a real stop from a slow run.
