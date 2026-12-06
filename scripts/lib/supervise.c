@@ -26,6 +26,22 @@
  * exit starts a stop as a TERM does (parent-gone, TASK221), so a caller
  * that is KILLed leaves nothing of the group running.
  *
+ * The run ledger (TASK232). When it ends, a run that was spawned checks its
+ * own record and appends one line to the ledger: "<utc> <label> ok" or
+ * "<utc> <label> anomaly:<kind>", the label being --name (as A-Z a-z 0-9 . _ -,
+ * any other byte as _) or unnamed. The checks: the events came in the order
+ * spawned, at most one stop sequence (term-sent, grace-end, kill-sent),
+ * group-empty, reaped (order); the status is the one the events call for:
+ * the command's own, 124, 128+n (status); no member of the group is left
+ * at the reap, and the run did not end with group-left (left); no member
+ * named escaped was signalled (escaped); 126 for any other cause (fatal).
+ * The path is $SUPERVISE_LEDGER, else supervise-ledger in the directory of
+ * this program, which is the tool cache for the one scripts/lib/supervise.sh
+ * builds. One write of one line to a file opened O_APPEND (mode 0600, never
+ * through a symbolic link), so runs side by side do not interleave. A write
+ * that fails is said once, on a supervise: line, and the status is the
+ * run's own all the same. The run only observes: nothing it does changes.
+ *
  * Status: the command's own (128+n when a signal this program did not send
  * ended it); 124 when the deadline stopped it; 128+n when a forwarded
  * signal n stopped it; 125 when it cannot be run (or the usage is wrong,
@@ -62,12 +78,17 @@
  * SUPERVISE_TEST_PARENT_HOLD, a descriptor, it says "parent-hold pid=Q"
  * between its read of the caller's pid and the watch, and waits there for
  * a byte (the case parent-race). SV_MAXPIDS, the size of the
- * watch table (4096), can be set smaller for a test. Built on first use by
+ * watch table (4096), can be set smaller for a test. With SUPERVISE_TEST_FAULT
+ * set to status, order or escaped, the end-of-run check is told it saw that
+ * anomaly, so each kind of the ledger has a case. Built on first use by
  * scripts/lib/supervise.sh; tested by tests/check-supervise.sh.
  */
 
 #include <sys/types.h>
 #include <sys/event.h>
+#include <sys/stat.h>
+#include <mach-o/dyld.h>
+#include <limits.h>
 #include <sys/proc_info.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
@@ -96,7 +117,18 @@ enum { PH_RUN, PH_GRACE, PH_AFTER };
 static const int sv_watch[] = { SIGINT, SIGTERM, SIGHUP };
 
 static char sv_label[65] = "supervise";
+static char sv_caller[65] = "unnamed";  /* --name, for the run ledger */
+
+/* what the run saw of itself, for the ledger (TASK232) */
+static int sv_rank;          /* the last of spawned .. reaped seen, 1 to 6 */
+static int sv_terms;         /* term-sent lines seen */
+static int sv_order_bad;     /* an event out of order */
+static int sv_group_left;    /* the group-left line was said */
+static int sv_left;          /* members of the group at the reap */
+static int sv_esc_signalled; /* a member named escaped was in the group when it was signalled */
+static int sv_ledger_failed; /* the ledger write failed */
 static int sv_events = -1;
+static void sv_trace(const char *line);
 static int sv_kq = -1;
 static pid_t sv_leader;
 static long long sv_ms[T_COUNT] = { 0, 10000, 2000 };
@@ -204,6 +236,55 @@ sv_say(const char *fmt, ...)
 	(void)sv_write_all(STDERR_FILENO, line, n);
 }
 
+/*
+ * sv_trace: the run ledger's record of the events, in order: spawned (1),
+ * term-sent (2, once), grace-end (3), kill-sent (4), group-empty (5),
+ * reaped (6), each no earlier than the one before; group-left is noted
+ */
+static void
+sv_trace(const char *line)
+{
+	int r = 0;
+
+	if (strncmp(line, "spawned ", 8) == 0)
+	{
+		r = 1;
+	}
+	else if (strncmp(line, "term-sent ", 10) == 0)
+	{
+		r = 2;
+	}
+	else if (strncmp(line, "grace-end", 9) == 0)
+	{
+		r = 3;
+	}
+	else if (strncmp(line, "kill-sent", 9) == 0)
+	{
+		r = 4;
+	}
+	else if (strncmp(line, "group-empty", 11) == 0)
+	{
+		r = 5;
+	}
+	else if (strncmp(line, "reaped ", 7) == 0)
+	{
+		r = 6;
+	}
+	else if (strncmp(line, "group-left ", 11) == 0)
+	{
+		sv_group_left = 1;
+	}
+	if (r == 0)
+	{
+		return;
+	}
+	if (r < sv_rank || (r == 1 && sv_rank != 0) || (r == 2 && sv_terms++ > 0))
+	{
+		sv_order_bad = 1;
+	}
+	sv_rank = r;
+}
+
 /* sv_emit: one event line on --events; a reader that went away ends the events, not the run */
 static void __attribute__((format(printf, 1, 2)))
 sv_emit(const char *fmt, ...)
@@ -212,13 +293,14 @@ sv_emit(const char *fmt, ...)
 	va_list ap;
 	int n;
 
+	va_start(ap, fmt);
+	n = sv_vline(line, sizeof(line), 0, fmt, ap);
+	va_end(ap);
+	sv_trace(line);
 	if (sv_events < 0)
 	{
 		return;
 	}
-	va_start(ap, fmt);
-	n = sv_vline(line, sizeof(line), 0, fmt, ap);
-	va_end(ap);
 	if (sv_write_all(sv_events, line, (size_t)n) < 0)
 	{
 		sv_events = -1;
@@ -657,7 +739,23 @@ sv_recheck(char *desc, size_t size)
 static void
 sv_group(int sig, const char *event)
 {
-	int r = sig != 0 ? kill(-sv_leader, sig) : 0;
+	int r;
+
+	if (sig != 0)
+	{
+		pid_t g;
+		int i;
+
+		/* the ledger's check: a member named escaped that is in the group again is signalled with it */
+		for (i = 0; i < sv_nknown; i++)
+		{
+			if (sv_named[i] && sv_alive(sv_known[i], &g) && g == sv_leader)
+			{
+				sv_esc_signalled = 1;
+			}
+		}
+	}
+	r = sig != 0 ? kill(-sv_leader, sig) : 0;
 
 #ifdef SUPERVISE_TEST
 	if (sig != 0 && sv_eperms > 0)
@@ -751,6 +849,116 @@ sv_peek(int options)
 	return 1;
 }
 
+/* sv_left_members: the members of the group that run, read after the reap (the ledger's check) */
+static int
+sv_left_members(void)
+{
+	static pid_t list[SV_MAXPIDS];
+	int n, i, left = 0;
+	pid_t g;
+
+	n = proc_listpgrppids(sv_leader, list, (int)sizeof(list));
+	for (i = 0; i < n && i < SV_MAXPIDS; i++)
+	{
+		if (list[i] > 0 && list[i] != sv_leader && sv_alive(list[i], &g) && g == sv_leader)
+		{
+			left++;
+		}
+	}
+	return left;
+}
+
+/*
+ * sv_end: the run's end: its own check, then one line in the run ledger,
+ * and the status, which nothing here changes
+ */
+static int
+sv_end(int st)
+{
+	const char *kind = NULL, *fault = NULL;
+	char path[PATH_MAX + 32], line[160], when[32], who[sizeof(sv_caller)];
+	size_t i, n;
+	struct tm tm;
+	time_t now;
+	int fd, want;
+
+#ifdef SUPERVISE_TEST
+	fault = getenv("SUPERVISE_TEST_FAULT");
+#endif
+	want = sv_why == SV_DEADLINE ? 124 : sv_why != 0 ? sv_why : sv_status;
+	if (fault != NULL && strcmp(fault, "status") == 0)
+	{
+		want++;
+	}
+	if (sv_order_bad || (fault != NULL && strcmp(fault, "order") == 0))
+	{
+		kind = "order";
+	}
+	else if (sv_esc_signalled || (fault != NULL && strcmp(fault, "escaped") == 0))
+	{
+		kind = "escaped";
+	}
+	else if (sv_group_left || sv_left > 0)
+	{
+		kind = "left";
+	}
+	else if (st == 126)
+	{
+		kind = "fatal";
+	}
+	else if (st != want)
+	{
+		kind = "status";
+	}
+	else if (sv_rank != 6)
+	{
+		kind = "order";
+	}
+	for (i = 0; sv_caller[i] != '\0'; i++)
+	{
+		unsigned char c = (unsigned char)sv_caller[i];
+
+		who[i] = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' ? (char)c : '_';
+	}
+	who[i] = '\0';
+	now = time(NULL);
+	if (gmtime_r(&now, &tm) == NULL || strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%SZ", &tm) == 0)
+	{
+		(void)snprintf(when, sizeof(when), "unknown");
+	}
+	n = (size_t)snprintf(line, sizeof(line), "%s %s %s%s\n", when, who, kind != NULL ? "anomaly:" : "ok", kind != NULL ? kind : "");
+	path[0] = '\0';
+	if (getenv("SUPERVISE_LEDGER") != NULL && getenv("SUPERVISE_LEDGER")[0] != '\0')
+	{
+		(void)snprintf(path, sizeof(path), "%s", getenv("SUPERVISE_LEDGER"));
+	}
+	else
+	{
+		uint32_t size = PATH_MAX;
+		char *slash;
+
+		if (_NSGetExecutablePath(path, &size) == 0 && (slash = strrchr(path, '/')) != NULL)
+		{
+			(void)snprintf(slash, sizeof(path) - (size_t)(slash - path), "/supervise-ledger");
+		}
+		else
+		{
+			path[0] = '\0';
+		}
+	}
+	fd = path[0] != '\0' ? open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600) : -1;
+	if (fd < 0 || n >= PIPE_BUF || write(fd, line, n) != (ssize_t)n)
+	{
+		sv_say("cannot append to the run ledger: %s", fd < 0 && path[0] == '\0' ? "no path" : n >= PIPE_BUF ? "line too long" : strerror(errno));
+		sv_ledger_failed = 1;
+	}
+	if (fd >= 0)
+	{
+		(void)close(fd);
+	}
+	return st;
+}
+
 /* sv_finish: the group is empty: reap the leader, and the final status */
 static int
 sv_finish(void)
@@ -768,6 +976,7 @@ sv_finish(void)
 		}
 	}
 	sv_emit("reaped status=%d", sv_status);
+	sv_left = sv_left_members();
 	if (sv_why == SV_DEADLINE)
 	{
 		return 124;
@@ -1184,6 +1393,7 @@ main(int argc, char **argv)
 				return sv_usage("--name is 1 to 64 of A-Z a-z 0-9 . _ : @ + -");
 			}
 			snprintf(sv_label, sizeof(sv_label), "%s", argv[i + 1]);
+			snprintf(sv_caller, sizeof(sv_caller), "%s", argv[i + 1]);
 			continue;
 		}
 		else
@@ -1373,7 +1583,7 @@ main(int argc, char **argv)
 	{
 		sv_say("cannot watch the command %d: %s", (int)sv_leader, strerror(errno));
 		(void)kill(-sv_leader, SIGKILL);
-		return 126;
+		return sv_end(126);
 	}
 	if (sv_has_timeout)
 	{
@@ -1396,7 +1606,7 @@ main(int argc, char **argv)
 		st = sv_woke ? sv_step() : -1;
 		if (st >= 0)
 		{
-			return st;
+			return sv_end(st);
 		}
 #ifdef SUPERVISE_TEST
 		for (; sv_probes > 0; sv_probes--)
@@ -1414,7 +1624,7 @@ main(int argc, char **argv)
 			}
 			sv_say("cannot wait on the kqueue: %s; the command is killed", strerror(errno));
 			(void)kill(-sv_leader, SIGKILL);
-			return 126;
+			return sv_end(126);
 		}
 		sv_batch(evs, n);
 	}

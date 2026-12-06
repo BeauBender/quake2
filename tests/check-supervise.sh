@@ -285,6 +285,11 @@ ledger_cases() {
 	SUPERVISE_TEST_FAULT=status SUPERVISE_LEDGER=$_d/flt "$_b" --name faultcase -- /bin/sh -c 'exit 3' 2> /dev/null || _st=$?
 	[ "$_st" -eq 3 ] || { echo "FAIL anomaly-status: the fault changed the exit status to $_st"; _bad=1; }
 	_only anomaly-status "$_d/flt" faultcase anomaly:status
+	# the other two kinds, through the same test-only switch: the order of the events, a named member signalled
+	SUPERVISE_TEST_FAULT=order SUPERVISE_LEDGER=$_d/ord "$_b" --name ordercase -- /usr/bin/true 2> /dev/null
+	_only anomaly-order "$_d/ord" ordercase anomaly:order
+	SUPERVISE_TEST_FAULT=escaped SUPERVISE_LEDGER=$_d/esc "$_b" --name esccase -- /usr/bin/true 2> /dev/null
+	_only anomaly-escaped "$_d/esc" esccase anomaly:escaped
 	SUPERVISE_LEDGER=$_d/left "$tmp/runner" "$_b" "$tmp/fake" /bin/bash stuck > "$_d/left.out" 2>&1 ||
 		{ echo "FAIL anomaly-left: the stuck case failed: $(tail -n 2 "$_d/left.out" | tr '\n' '|')"; _bad=1; }
 	_only anomaly-left "$_d/left" stuck-case anomaly:left
