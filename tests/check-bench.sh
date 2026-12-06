@@ -1796,6 +1796,84 @@ t_lock_giveup() {
 # --status); once they are done, lock=free. The lock.log rows: one
 # "granted" (label, needs, seconds waited) and one "freed" (label, seconds
 # held) per hold, and no other row.
+# bridge_old <dir>: extracts into <dir> the scripts of the last tree that
+# ran the mkdir lock: refs/remotes/origin/task258-lock3b1 when git has it,
+# else the parent of the newest commit that took bench_lock_acquire out of
+# scripts/bench/core/lock.sh (TASK258 slice 3b-2). False when git cannot
+# give it (a shallow clone).
+bridge_old() {
+	_bo_g="git -C $REAL/../.."
+	_bo_r=
+	if $_bo_g rev-parse -q --verify 'refs/remotes/origin/task258-lock3b1^{commit}' > /dev/null 2>&1; then
+		_bo_r=refs/remotes/origin/task258-lock3b1
+	else
+		_bo_c=$($_bo_g log -1 --format=%H -S'bench_lock_acquire() {' -- scripts/bench/core/lock.sh 2> /dev/null) || _bo_c=
+		[ -n "$_bo_c" ] || return 1
+		$_bo_g show "$_bo_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_acquire() {' || return 1
+		_bo_r=$_bo_c^
+	fi
+	mkdir -p "${1:?}" || return 1
+	$_bo_g archive "$_bo_r" scripts > "${1:?}.tar" || return 1
+	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
+	[ -f "${1:?}/scripts/bench/bench.sh" ]
+}
+
+# t_lock_bridge (TASK258 slice 3b-2 review, security I1): the older tree's
+# mkdir lock (bridge_old) and the grant exclude each other on one
+# BENCH_STATE while the bridge lasts. The older tree holds: a lock run of
+# this tree waits without asking the grant (lock status shows no grant
+# held meanwhile), says it waits for the older tree's holder, and exits
+# 75 without running; once that is free, a lock run of this tree runs.
+# This tree holds (a display grant): the older tree's lock run waits,
+# names the holder, and gives up (75) without running; once freed,
+# <state>/lock is gone and the older tree's lock run runs. Its mutants:
+# bridge-no-prewait (lock run asks the grant at once: the grant is held
+# while the older tree holds) and bridge-no-holder (the lock shell writes
+# no old-format holder: the older tree runs beside it).
+t_lock_bridge() {
+	fresh bridge
+	if ! bridge_old "${E:?}/old" 2> "${E:?}/err"; then
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "bridge: CHECK_BENCH_REQUIRE=1 and git gives no tree with the mkdir lock: $(cat "${E:?}/err")"; return 1; }
+		echo "$me: git gives no tree with the mkdir lock here (a shallow clone?), so the bridge test is skipped"
+		return 0
+	fi
+	_o=${E:?}/old/scripts/bench/bench.sh
+	# the older tree holds
+	start sh "$_o" lock run oldh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/oldh.pid"
+	_h=$BG
+	wait_file 10 "${E:?}/oldh.pid" || bad "bridge: the older tree's lock run never ran its command"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run newq -- touch "${E:?}/ran" > "${E:?}/newq.out" 2>&1
+	_w=$BG
+	sleep 1
+	_s=$(B lock status 2>&1)
+	[ "$_s" = lock=free ] || bad "bridge: a lock run asked the grant while the older tree held the lock: $_s"
+	_st=0
+	if ended 15 "$_w" "bridge: the waiter behind the older tree did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge: a lock run while the older tree held the lock exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/newq.out")"
+	grep -q '^bench: waiting for the lock (needs cpu) held by oldh .* older tree' "${E:?}/newq.out" || bad "bridge: the waiter did not say it waits for the older tree's holder: $(tr '\n' '|' < "${E:?}/newq.out")"
+	kill -TERM "$_h" 2> /dev/null || :
+	finish bridge "$_h" 143
+	B lock run newafter -- touch "${E:?}/ran" > /dev/null 2>&1 || :
+	[ -e "${E:?}/ran" ] || bad "bridge: a lock run after the older tree freed the lock did not run"
+	# this tree holds, a display grant
+	start sh "$R/bench.sh" lock run --needs display newh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/newh.pid"
+	_h=$BG
+	wait_file 10 "${E:?}/newh.pid" || bad "bridge: this tree's lock run never ran its command"
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_WAIT=2 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldq -- touch "${E:?}/ran" > "${E:?}/oldq.out" 2>&1 || _st=$?
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run while this tree held the lock exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/oldq.out")"
+	grep -q 'held by newh ' "${E:?}/oldq.out" || bad "bridge: the older tree's waiter did not name this tree's holder: $(tr '\n' '|' < "${E:?}/oldq.out")"
+	kill -TERM "$_h" 2> /dev/null || :
+	finish bridge "$_h" 143
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the release left <state>/lock"
+	_st=0
+	env BENCH_LOCK_WAIT=5 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldafter -- touch "${E:?}/ran" > /dev/null 2>&1 || _st=$?
+	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run after this tree freed the lock did not run (status $_st)"
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_queue_status() {
 	fresh qstatus
 	qfix
@@ -3109,7 +3187,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3219,6 +3297,16 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # bench.sh's INT trap gone: an INT to the lock shell alone kills it with
 # no release (correctness N1; the group INT may take the TERM trap).
 mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# The bridge to the older tree's mkdir lock (security I1): lock run asking
+# the grant at once while the older tree holds; the lock shell writing no
+# old-format holder. Run only where git gives the older tree: elsewhere
+# the case skips, and they could not fail.
+if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
+	mutant bridge-no-prewait core/lock.sh '	bench_lock_old_wait "$_ru_set" "$_ru_wait"' '	:' t_lock_bridge || mfail=1
+	mutant bridge-no-holder core/lock.sh '	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?' '	: || _lh_st=$?' t_lock_bridge || mfail=1
+else
+	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait and bridge-no-holder are not run"
+fi
 # The waiting-line watcher on kill -0 again, which a zombie grant
 # answers: a caller that reads to EOF before it reaps waits for ever.
 mutant watch-zombie-alive core/lock.sh '	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do' '	while bench_pid_alive "$1"; do' t_lock_needs || mfail=1
