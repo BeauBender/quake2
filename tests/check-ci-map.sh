@@ -100,7 +100,7 @@ MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
 # the checks whose mutants run only on a change they read (TASK257)
-MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh"
+MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh check-gate-parallel.sh check-bench-entry.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -176,6 +176,20 @@ mutfiles() {
 				else if ($4 == "lib") print "scripts/lib/bounded.py"
 				else print "unknown-kind-" $4
 			}' "$r/tests/$n"
+			;;
+		check-gate-parallel.sh)
+			awk '
+				/^mutant / { print "scripts/gate-checks.sh" }
+				/^cmutant / { print "scripts/lib/supervise.c" }
+				/^wmut / { print "scripts/test.sh" }
+				/^smut / { print "tests/check-gate-parallel.sh" }
+			' "$r/tests/$n"
+			;;
+		check-bench-entry.sh)
+			awk '
+				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh" }
+				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3 }
+			' "$r/tests/$n"
 			;;
 		check-require-guards.sh)
 			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
