@@ -49,8 +49,37 @@ dupe=$(awk -v t="$tool" '$1 == t && NF == 3 { if (seen[$2]++) { print $2; exit }
 
 [ "$floor_only" -eq 0 ] || exit 0
 
-total=$(awk '/^TOTAL/ { sub(/%/, "", $2); print $2 }' "$report")
-[ -n "$total" ] || fail "no TOTAL line in $report"
+# The report is read strictly (FIX305). A "/**" row is exactly
+# "<dir>/** <lines> <covered> NN.NN%" and the last line is exactly
+# "TOTAL NN.NN% of <lines> lines (<covered> covered)": whole numbers, covered
+# not above lines, a percent in 0..100 with two decimals. Anything else
+# fails, naming the line, so a column added to a row cannot read as 7900%.
+bad=$(awk '
+	function isnum(x) { return x ~ /^[0-9]+$/ }
+	function ispct(x) { return x ~ /^[0-9]+\.[0-9][0-9]%$/ && x + 0 <= 100 }
+	$1 ~ /\/\*\*$/ { if (NF != 4 || !isnum($2) || !isnum($3) || !ispct($4) || $3 + 0 > $2 + 0) { print; exit } }
+	$1 == "TOTAL" { n++; c = $6; sub(/^\(/, "", c)
+		if (NF != 7 || !ispct($2) || $3 != "of" || !isnum($4) || $5 != "lines" || !isnum(c) || $7 != "covered)" || c + 0 > $4 + 0) { print; exit } }
+	END { if (!n) print "(no TOTAL line)" }' "$report")
+[ -z "$bad" ] || fail "$report: malformed report line '$bad' (want '<dir>/** <lines> <covered> NN.NN%' or 'TOTAL NN.NN% of N lines (N covered)')"
+
+# verdict <lines> <covered> <floor>: prints fail, ratchet2 (two or more
+# whole points above the floor), ratchet1 or ok. It compares the counts,
+# never the rounded percent: covered * 100 against floor * lines.
+verdict() {
+	awk -v l="$1" -v c="$2" -v f="$3" 'BEGIN {
+		if (c * 100 < f * l || (l == 0 && f > 0)) print "fail"
+		else if (c * 100 >= (f + 2) * l) print "ratchet2"
+		else if (c * 100 >= (f + 1) * l) print "ratchet1"
+		else print "ok" }'
+}
+# show <lines> <covered>: the unrounded percent, three decimals, with the counts.
+show() {
+	awk -v l="$1" -v c="$2" 'BEGIN { printf "%.3f%% (%d/%d lines)", l ? 100 * c / l : 0, c, l }'
+}
+whole() {
+	awk -v l="$1" -v c="$2" 'BEGIN { print l ? int(c * 100 / l) : 0 }'
+}
 
 # Per-directory floors (a directory with no line is not checked). The
 # directory must be a top-level row of the report: a typo fails closed.
@@ -59,30 +88,49 @@ dirs=$(awk -v t="$tool" '$1 == t && NF == 3 { print $2 ":" $3 }' "$floorfile")
 for entry in $dirs; do
 	d=${entry%:*}
 	f=${entry##*:}
-	m=$(awk -v d="$d/**" '$1 == d { sub(/%$/, "", $4); print $4 }' "$report")
+	m=$(awk -v d="$d/**" '$1 == d { print $2, $3 }' "$report")
 	if [ -z "$m" ]; then
 		echo "coverage: FAIL: $floorfile names the directory '$d' ($tool), which this run did not measure" >&2
 		rc=1
-	elif awk -v t="$m" -v f="$f" 'BEGIN { exit !(t + 0 < f + 0) }'; then
-		echo "coverage: FAIL: $d $m% is below the floor of $f% ($tool) in $floorfile" >&2
-		rc=1
-	elif awk -v t="$m" -v f="$f" 'BEGIN { exit !(int(t + 0) > f + 0) }'; then
-		echo "coverage: RATCHET: $d measured $m% ($tool) is at least one whole percent above the floor of $f%"
-		echo "coverage:   set the '$tool $d' line in $floorfile to $(awk -v t="$m" 'BEGIN { print int(t + 0) }')"
+		continue
 	fi
+	# shellcheck disable=SC2086
+	set -- $m
+	v=$(verdict "$1" "$2" "$f")
+	case $v in
+		fail)
+			echo "coverage: FAIL: $d $(show "$1" "$2") is below the floor of $f% ($tool) in $floorfile" >&2
+			rc=1 ;;
+		ratchet2)
+			echo "coverage: FAIL: $d $(show "$1" "$2") ($tool) is two or more whole percent above the floor of $f%: set the '$tool $d' line in $floorfile to $(whole "$1" "$2")" >&2
+			rc=1 ;;
+		ratchet1)
+			echo "coverage: RATCHET: $d measured $(show "$1" "$2") ($tool) is at least one whole percent above the floor of $f%"
+			echo "coverage:   set the '$tool $d' line in $floorfile to $(whole "$1" "$2")" ;;
+	esac
 done
 
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(t + 0 < f + 0) }'; then
-	echo "coverage: FAIL: total $total% is below the floor of $floor% ($tool) in $floorfile" >&2
-	exit 1
-fi
+# The TOTAL line: lines and covered.
+# shellcheck disable=SC2046
+set -- $(awk '$1 == "TOTAL" { c = $6; sub(/^\(/, "", c); print $4, c }' "$report")
+tl=$1
+tc=$2
+v=$(verdict "$tl" "$tc" "$floor")
+case $v in
+	fail)
+		echo "coverage: FAIL: total $(show "$tl" "$tc") is below the floor of $floor% ($tool) in $floorfile" >&2
+		exit 1 ;;
+	ratchet2)
+		echo "coverage: FAIL: total $(show "$tl" "$tc") ($tool) is two or more whole percent above the floor of $floor%: set the '$tool' line in $floorfile to $(whole "$tl" "$tc")" >&2
+		rc=1 ;;
+esac
 [ "$rc" -eq 0 ] || exit 1
 
 # The same on every platform and for both tools: CI logs show this line,
 # and on Linux it is the only way to learn the gcov value.
-if awk -v t="$total" -v f="$floor" 'BEGIN { exit !(int(t + 0) > f + 0) }'; then
-	echo "coverage: RATCHET: measured total $total% ($tool) is at least one whole percent above the floor of $floor%"
-	echo "coverage:   set the '$tool' line in $floorfile to $(awk -v t="$total" 'BEGIN { print int(t + 0) }')"
+if [ "$v" = ratchet1 ]; then
+	echo "coverage: RATCHET: measured total $(show "$tl" "$tc") ($tool) is at least one whole percent above the floor of $floor%"
+	echo "coverage:   set the '$tool' line in $floorfile to $(whole "$tl" "$tc")"
 fi
 
-echo "coverage: ok ($total% >= floor $floor%, $tool)"
+echo "coverage: ok ($(show "$tl" "$tc") >= floor $floor%, $tool)"

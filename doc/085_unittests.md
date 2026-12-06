@@ -144,14 +144,18 @@ compiler: `llvm-cov` and `llvm-profdata` (through `xcrun` on macOS) for
 clang, `gcov` for gcc. It fails when one of them is missing.
 
 The total must not fall below the floor recorded in
-`scripts/coverage-floor`. When it rises by a whole percent the script
-prints the new value; raise the floor in the same change so that it only
-ever goes up.
-A line `<tool> <directory> N` (for example `llvm-cov src/common 61`) adds a
+`scripts/coverage-floor`. The comparison is on the covered and total
+line counts, never on the printed percent, so 18.996% fails a floor of 19.
+When the total rises by a whole percent the script prints the new value;
+when it rises by two whole percent the script fails; raise the floor in
+the same change so that it only ever goes up.
+A line `<tool> <directory> N` (for example `llvm-cov src/client 64`, which
+guards the network and download parsers) adds a
 floor for the top-level directory row of that name; a directory with no
 line is not checked, and a line naming a directory the run did not measure
 fails, so a typo cannot disable a floor. The script prints a RATCHET hint
-for a directory that has risen a whole percent above its floor. It
+for a directory that has risen a whole percent above its floor and fails at
+two. A report row that is not `<dir>/** <lines> <covered> NN.NN%` is refused. It
 validates the whole floor file, for both tools, before the instrumented
 build starts, so a malformed file fails at once.
 

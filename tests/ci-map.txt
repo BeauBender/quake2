@@ -160,6 +160,7 @@ mutants check-gate-parallel.sh tests/lib/*
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
 harness check-bench-entry.sh scripts/coverage-check.sh
+harness check-bench-entry.sh scripts/coverage-report.awk
 harness check-bench-entry.sh scripts/coverage-floor
 harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
@@ -173,6 +174,7 @@ mutants check-bench-entry.sh tests/check-bench-entry.sh
 mutants check-bench-entry.sh scripts/test.sh
 mutants check-bench-entry.sh scripts/coverage.sh
 mutants check-bench-entry.sh scripts/coverage-check.sh
+mutants check-bench-entry.sh scripts/coverage-report.awk
 mutants check-bench-entry.sh scripts/coverage-floor
 mutants check-bench-entry.sh scripts/pins.sh
 mutants check-bench-entry.sh scripts/gate-checks.sh
