@@ -91,7 +91,9 @@ harness check-metalfx-report.sh .gitignore
 # helper that writes them, and run against the real host lock; each tree
 # copies scripts/pins/scenarios, its stub pins.sh runs the real one for
 # scenario-args, and the runs read scripts/pins/framediff.c and
-# scripts/pins/text/ (TASK257 review round 1)
+# scripts/pins/text/ (TASK257 review round 1). Of the scenarios the runs
+# read world.cfg and models.cfg alone (--scenarios world, and world,models
+# for the chunks; TASK306): another scenario's change runs the plain cases
 mutants check-metalfx-report.sh tests/check-metalfx-report.sh
 mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
@@ -100,7 +102,10 @@ mutants check-metalfx-report.sh scripts/lib/outpath.py
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
-mutants check-metalfx-report.sh scripts/pins/*
+mutants check-metalfx-report.sh scripts/pins/framediff.c
+mutants check-metalfx-report.sh scripts/pins/text/*
+mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
+mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
 # scripts/bench/ in a throwaway repository
 harness check-bench.sh scripts/bench/*
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and

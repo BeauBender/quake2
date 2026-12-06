@@ -400,21 +400,11 @@ list()
 		on && /^[[:space:]]*\]/ { exit }
 		on { sub(/^[[:space:]]+/, ""); sub(/,[[:space:]]*$/, ""); print }' "$settings"
 }
-want=$(printf '"%s"\n' 'Bash(git status:*)' 'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' \
-	'Bash(scripts/test.sh)' 'Bash(tests/check-savegame-tables.sh)' 'Bash(tests/check-cvar-docs.sh)' \
-	'Bash(tests/check-removed-deps.sh)' 'Bash(tests/check-doc-links.sh)' 'Bash(make config)' \
-	'Bash(git -C ~/.config/agents/memory-store rev-parse --show-prefix)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain=v2 --branch quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store add -A quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store commit -q -m quake2-memory-sync quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store pull --rebase -q)' \
-	'Bash(git -C ~/.config/agents/memory-store push -q)' \
-	'Bash(git -C ~/.config/agents/memory-store -c core.editor=true rebase --continue)' \
-	'Read(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Edit(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Write(~/.config/agents/memory-store/quake2/memory/**)')
-# The memory-store rules above are TASK127's; tests/check-memory-rules.sh pins and justifies them.
+# The allow list is pinned once, in tests/pins/settings-allow.txt (one rule per line); tests/check-memory-rules.sh
+# reads the same file. The memory-store rules in it are TASK127's; that check pins and justifies them.
+pin=tests/pins/settings-allow.txt
+[ -f "$pin" ] || fail "$pin is missing"
+want=$(sed 's/.*/"&"/' "$pin") || fail "cannot read $pin"
 [ "$(list allow)" = "$want" ] || fail "permissions.allow in $settings is not the expected list"
 # Claude Code and jq read a duplicate key as its last value, but list() above
 # takes the first. So the deny list is read with jq and compared, as a whole
