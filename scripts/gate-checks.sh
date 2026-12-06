@@ -25,8 +25,8 @@
 #
 # Each check's standard output and error go to a log of its own, which is
 # printed whole, in the order the checks were given (the quick ones first),
-# once that check and every check before it have ended. After each log one line gives the
-# check's status and wall time, and the last line the total:
+# once that check and every check before it have ended. After each log one
+# line gives the check's status and wall time, and the last line the total:
 #     gate: check-a.sh: ok, 4 s
 #     gate: check-b.sh: FAILED (status 1), 2 s
 #     gate: checks: 1 of 2 FAILED in 5 s, 3 at a time: check-b.sh
