@@ -1115,6 +1115,37 @@ t_lock_needs() {
 	_st=0
 	env BENCH_LOCK_CPU=3 sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
 	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] || bad "needs: BENCH_LOCK_CPU=3 on a state that counts 1 was not the grant's 78 (status $_st): $(cat "${E:?}/err")"
+	# The grant exits 78 before its first event, and a caller that reads
+	# the lock run's output to EOF before it reaps it (dash's $(...),
+	# Python's capture_output) gets that 78 at once: the waiting-line
+	# watcher takes the unreaped grant, a zombie, as gone (TASK258 slice
+	# 3b-2 review: security I2, correctness I1).
+	if command -v dash > /dev/null 2>&1; then
+		rm -f "${E:?}/eof.st"
+		start env BENCH_LOCK_CPU=3 dash -c 'o=$(sh "$1" lock run w -- true 2>&1); echo "$?" > "$2"' x "$R/bench.sh" "${E:?}/eof.st"
+		_h=$BG
+		if ended 15 "$_h" "needs: a dash \$(...) caller of a lock run that exits 78 did not return within 15 s"; then collect "$_h" || :; fi
+		[ "$(cat "${E:?}/eof.st" 2> /dev/null)" = 78 ] || bad "needs: a dash \$(...) caller did not get the grant's 78: [$(cat "${E:?}/eof.st" 2> /dev/null)]"
+	else
+		echo "$me: no dash here, so the \$(...) caller of a 78 is not run"
+	fi
+	if command -v python3 > /dev/null 2>&1; then
+		_o=$(env BENCH_LOCK_CPU=3 python3 -I -c '
+import subprocess, sys, time
+t = time.time()
+try:
+    r = subprocess.run(["sh", sys.argv[1], "lock", "run", "w", "--", "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    print("%d %d" % (r.returncode, time.time() - t))
+except subprocess.TimeoutExpired:
+    print("timeout")
+' "$R/bench.sh" 2>&1)
+		case $_o in
+		'78 '[0-4]) ;;
+		*) bad "needs: a Python capture_output caller of a lock run that exits 78 did not get it well inside 10 s: $_o" ;;
+		esac
+	else
+		echo "$me: no python3 here, so the capture_output caller of a 78 is not run"
+	fi
 	(
 		. "$BENCH_SV_LIB/grant.sh"
 		_g=$(gr_path) || exit 1
@@ -3159,6 +3190,9 @@ mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, displ
 # " label=" loses its head.
 mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
 # A records directory with no live grant not listed by lock status.
+# The waiting-line watcher on kill -0 again, which a zombie grant
+# answers: a caller that reads to EOF before it reaps waits for ever.
+mutant watch-zombie-alive core/lock.sh '	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do' '	while bench_pid_alive "$1"; do' t_lock_needs || mfail=1
 mutant stale-unlisted core/lock.sh '		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue' '		continue' t_lock_needs || mfail=1
 # A held/ entry whose name bench_lock_hold refuses listed raw (security
 # N2: a newline in it forges a status line).
