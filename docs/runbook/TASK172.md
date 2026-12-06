@@ -259,3 +259,37 @@ SDL_uikitappdelegate.m`) runs `UIApplicationMain` with `SDLUIKitSceneDelegate` a
 other `UIWindowScene`. `SDL_uikitmodes.m` and `SDL_uikitwindow.m` treat `[UIScreen mainScreen]` as the
 display the window is for, and `UIKit_ComputeViewFrame` takes the frame from the window's scene. So the app
 is on whichever display the system gives its scene; SDL does not choose one.
+
+### TASK239: the runs (iPhone Duo simulator, iOS 27.2, runtime `iOS-27-2-iPhone19-4`)
+
+Frames and logs: `<artifacts>/TASK239/`. Each frame measured by lit-pixel count (`pngcount.py`), never viewed.
+
+1. `IOS_SIM_TYPE="iPhone Duo" IOS_SIM_DISPLAY=primary BENCH_LOCK=0 scripts/ios-sim.sh run --out <dir> --launch "+set vid_renderer metal" --shot 40`
+   (both displays on): `run ok`, `launcher: no crash`; engine log `Real display mode: 678x466@60.00`,
+   `Drawable size: 1782x1296`, `Screen: window 678x466 points, 2034x1398 pixels, density 3.00, ... orientation 1, display 1`.
+   The outer display.
+2. Own device (`simctl create ... iPhone-Duo ...iOS-27-2-iPhone19-4`), booted, `simctl io <udid> enumerate` lists
+   Screen ID 1 `primary` (1398x2034) and Screen ID 3 `primary-1` (2007x2853), both Integrated. Then
+   `simctl io <udid> screenConfig --display=primary power off` (`Screen 1 power state set to off`), install,
+   `simctl launch --console-pty <udid> org.yquake2.quake2 +set vid_renderer metal`: the same four lines,
+   `window 678x466 points ... display 1`. With the outer display off before launch the app still gets display 1.
+3. Same state, app running (second launch): `simctl io <udid> screenshot --display=primary-1` is 2853x2007, 0
+   lit pixels of 2863989; with no app running the inner display is also 0 lit (2007x2853). A screenshot of the powered-off
+   outer display times out (hangs), as in round 1. With the outer display switched back on both displays are 0 lit
+   with no game running (no data in the fresh container, so the engine quits at once).
+
+### TASK239: finding
+
+- The app does not choose its display. Info.plist has no scene manifest; SDL starts `SDL_main` on the first
+  non-external `UIWindowScene` and uses `[UIScreen mainScreen]`; the simulator's SpringBoard gives that scene
+  display 1 (`primary`) every time, powered on or off (runs 1 and 2).
+- `simctl` has no command that launches onto, moves to or folds to a display: `simctl launch` takes no display
+  argument; `simctl io` has `enumerate`, `poll`, `recordVideo`, `screenshot` and `screenConfig power|geometry` only.
+  The inner display (`primary-1`) shows nothing in any state here: it is 0 lit with the app running and with none,
+  so the simulator does not put a scene (nor SpringBoard) on it.
+- So on the simulator the app cannot be run on the inner display, and a plist scene setting is not the cause
+  (none is read for display choice; Info.plist.in is unchanged). A real fold remains the owner's hand step above.
+  Not tried: a `UIApplicationSceneManifest` with a configuration, which would only name the delegate and
+  role, not a display; and Simulator.app's Device menu, which is a GUI step outside `simctl`.
+- SpringBoard crashes: none seen (`launcher: no crash`). Simulators booted: 2 (the run's throwaway and
+  `task239-duo`), both shut down and deleted.
