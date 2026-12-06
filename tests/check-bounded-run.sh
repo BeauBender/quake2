@@ -1713,7 +1713,7 @@ else
 	# collected status.
 	for _lm in \
 		'nospawn|the lock was not kept|hand-not-recorded|scripts/bench/core/common.sh|		_bu_k=hand|		return 0' \
-		'nospawn|the hand record was not named in lock status|status-hand-unmarked|scripts/bench/core/lock.sh|		_ls_k=$BENCH_LOCK_HAND|		_ls_k='; do
+		'nospawn|the hand record was not named in lock status|status-hand-unmarked|scripts/bench/core/lock.sh|				_ls_x=$BENCH_LOCK_HAND|				_ls_x='; do
 		_lmc=${_lm%%|*} _lmr=${_lm#*|}
 		_lmx=${_lmr%%|*} _lmr=${_lmr#*|}
 		_lmn=${_lmr%%|*} _lmr=${_lmr#*|}
@@ -2021,6 +2021,12 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 				lock=held*) ;;
 				*) lr_why="the lock was freed before reaped: at term-sent, $_rl" ;;
 				esac
+				# the grant frees the set only once the lock shell has ended
+				# (TASK258 slice 3b-2), so a release that comes too early shows
+				# as its freed row in lock.log
+				if [ -z "$lr_why" ] && grep -q ' freed ' "$_rd/state/lock.log" 2> /dev/null; then
+					lr_why="the lock was freed before reaped: a freed row at term-sent: $(tr '\n' '|' < "$_rd/state/lock.log")"
+				fi
 				if [ -z "$lr_why" ] && ! proc_await 'reaped *'; then lr_why="no reaped event"; fi
 			fi
 		fi
@@ -2059,7 +2065,8 @@ for _lrm in term int; do
 	fi
 done
 # the mutants, each refused by its own line in the term case: the lock
-# freed before the stop (bench.sh's trap releases first), and sv_run's
+# freed before the stop (bench.sh's trap releases first: its lock.log
+# freed row comes before reaped), and sv_run's
 # stop sending no TERM (the supervisor is then never told, and the case's
 # bound ends it)
 for _lm in \
