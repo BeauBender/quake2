@@ -77,6 +77,7 @@ jobs:
         cp doc/080_contributing.md publish/quake2-macos-${{github.sha}}/misc/docs/080_contributing.txt
         cp doc/085_unittests.md publish/quake2-macos-${{github.sha}}/misc/docs/085_unittests.txt
         cp doc/090_filelists.md publish/quake2-macos-${{github.sha}}/misc/docs/090_filelists.md
+        cp doc/100_renderpins.md publish/quake2-macos-${{github.sha}}/misc/docs/100_renderpins.txt
     - name: Create tarball package
       run: |
         tar czf quake2-macos.tar.gz -C release .
