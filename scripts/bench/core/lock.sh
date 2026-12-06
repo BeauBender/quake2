@@ -52,9 +52,8 @@
 # caller.
 #
 # Reclaim: a lock whose holder pid and child pid are both gone (kill -0
-# fails), and whose command's process group (as its supervisor named it in
-# the lock directory, or, from an older harness, child=) has no member left, is
-# reclaimed and the reclaim is logged, on standard error and in
+# fails), and, from an older harness, whose child= group has no member
+# left, is reclaimed and the reclaim is logged, on standard error and in
 # <state>/lock.log. Two waiters that see the same dead holder race for the
 # guard directory <state>/reclaim.<token> (mkdir again): the winner reads
 # the holder again under the guard and removes the lock only if it still
@@ -77,19 +76,10 @@
 # signal stops the lock shell (74 is gone: the supervisor does not tell a
 # stopped command apart). A terminal's Ctrl-C reaches the lock shell, not
 # the command. The holder file's child= is the supervisor's pid. The
-# supervisor shares the lock shell's process group, so neither pid stands
-# for the command's group: the supervisor's events file is kept in the lock
-# directory (<state>/lock/bench-sv.<pid>.<random>, BENCH_BOUNDED_EVDIR),
-# and its "spawned ... pgid=<pgid>" line, which the supervisor writes just
-# after the spawn, before it watches the group, names that group to the
-# waiters (bench_lock_group_live). The window left is from posix_spawnp's
-# return to that write, a few instructions: a KILL of the lock shell's
-# whole group that lands there leaves the command running with no group
-# named, and the lock can then be reclaimed while it runs. A KILL of the
-# supervisor alone has the same window (137 with no "spawned" and no
-# "reaped": the events file is removed and the lock freed while the
-# command runs). The file goes
-# with the bounded run's end, and with the lock's release or reclaim.
+# supervisor's events file is in TMPDIR, like any bounded run's (TASK258
+# slice 3b-1), and no waiter reads it. A KILL of the supervisor alone in
+# the window from posix_spawnp's return to its "spawned" line (137 with no
+# "spawned" and no "reaped") frees the lock while the command runs.
 #
 # Release: the EXIT, INT, TERM and HUP traps of bench.sh call
 # bench_lock_release, which removes the lock only while the holder file
@@ -108,24 +98,32 @@
 # its "spawned" event with no "reaped" one and takes it as the
 # supervisor's 126 (bench_bounded_lost, review round 2, security B1): the
 # group is recorded, the release waits while it has a member, and the
-# lock run exits 125. Whatever kills the lock shell or the supervisor
-# after the "spawned" line (a KILL of the lock shell's whole process group
-# takes both; a supervisor that then cannot empty the group exits 126 with
-# no shell left to record it), the waiters take the lock as alive while
-# the group named in the lock directory has a member
-# (bench_lock_group_live), and reclaim it once the group is empty; only
-# the window before that line, above, is open. A pid that leads a new
-# group under the same id before the reclaim keeps the lock until it
-# ends, as child= did before.
+# lock run exits 125.
+#
+# A KILL of the lock shell (TASK258 slice 3b-1): the waiters wait for the
+# holder's two pids only, and read neither the records nor the command's
+# group. So a KILL of the lock shell alone frees the lock at once, while
+# the supervisor, which sees its parent go, stops the group (TERM, the
+# grace, KILL): that stop can overlap the next holder. A KILL of the lock
+# shell's whole group takes the supervisor too, and the command runs on
+# with the lock free. Record 0016 rests the lock's guarantee on each run's
+# quiet evidence, so the overlap costs at most a measurement that refuses
+# itself. Closing the window is a supervise.c change (the supervisor keeps
+# the hold until "reaped"), on a card of its own.
 #
 # Commands that could not be stopped (FIX184, TASK221): a supervisor that
 # could not empty its command's process group (its 126, "could not stop"),
 # under the lock or in a bench.sh under it, has the group recorded in the
-# lock directory before anything is freed (bench_bounded_untold), and the
+# hold's records directory before anything is freed (bench_bounded_untold), and the
 # lock run exits 125 and says so.
 #
+# The records directory of a hold is <state>/held/<token> (TASK258 slice
+# 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
+# record; <state>/held is made by bench_lock_init, mode 0700. Only the
+# hold's own release and lock status read it; the release removes it.
+#
 # A group record (TASK221) is written under the group's id <pgid>, as
-# <state>/lock/untold.<pgid>:
+# <state>/held/<token>/untold.<pgid>:
 #   pid=<pgid> start=- written=<when the record is written>
 #   token=<the hold> group=<pgid>
 # one per line (bench_lock_record; written= is in ps's form of a start
@@ -137,29 +135,28 @@
 # (bench_lock_untold_reused): the group emptied, and a process that took
 # the id after the record was written leads a new group under it, which
 # then holds nothing (security I2, round 1). A ps that gives no answer, or
-# a group with no leader left, keeps the lock. bench_lock_alive, for
-# waiters and lock status, takes the lock as alive while a record is live
-# (bench_lock_untold_live); the lock shell's release waits for every live
-# record, saying so, with INT, TERM and HUP ignored, before it frees the
-# lock and its quiet marker. A record from an older harness, with neither
+# a group with no leader left, keeps the lock. The lock shell's release
+# waits for every live record (bench_lock_untold_live), saying so, with
+# INT, TERM and HUP ignored, before it frees the lock and its quiet
+# marker; lock status shows them. A record from an older harness, with neither
 # group= nor hand=, holds the lock while its pid answers kill -0.
 #
 # A hand record (TASK221, review round 2) is written for a bounded command
 # whose supervisor could not empty its group (its 126) but named no group
 # (no "spawned" event: a failed events write, or its "cannot watch the
 # command"), under the supervisor's pid <id> (the bounding shell's when
-# there is none), as <state>/lock/untold.<id>:
+# there is none), as <state>/held/<token>/untold.<id>:
 #   pid=<id> start=- written=<when the record is written>
 #   token=<the hold> hand=<id>
 # Nothing tells when such a command is gone, so it holds the lock until a
-# person removes the record (rm -f <state>/lock/untold.<id>); the lock
-# shell's release waits for that, and so do the waiters. Each line that
-# shows the lock names a hand record as one, with that rm -f, its path in
-# single quotes (bench_lock_hand_rm), since the record's own line can be
-# lost (a caller that sends its standard error to /dev/null, as snap.sh and
-# host.sh do; review round 3): the line bench_lock_record prints, the
-# release's keep note, the waiters' line, and lock status ("hand=<ids>" on
-# the lock line, then "hand=<id> rm -f '<path>'" for each).
+# person removes the record (rm -f <state>/held/<token>/untold.<id>); the
+# lock shell's release waits for that. Each line that shows a hand record
+# names it as one, with that rm -f, its path in single quotes
+# (bench_lock_hand_rm), since the record's own line can be lost (a caller
+# that sends its standard error to /dev/null, as snap.sh and host.sh do;
+# review round 3): the line bench_lock_record prints, the release's keep
+# note, and lock status ("hand=<ids>" on the lock line, then
+# "hand=<id> rm -f '<path>'" for each).
 
 BENCH_STATE_DIR=
 BENCH_LOCK_DIR=

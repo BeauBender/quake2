@@ -180,7 +180,12 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   (`BENCH_STOP_GRACE`, default 10 s; the lock gives its command twice
   that, and at least that plus 5 s), and only then is the lock free.
   What the command leaves running in its group when it exits is stopped
-  the same way after 1 to 2 s. The lock reaches the process group only,
+  the same way after 1 to 2 s. A group that could not be stopped is
+  recorded in `<state>/held/<token>/` (`<state>` is `BENCH_STATE`), and
+  `lock run` keeps the lock until it is gone, or, when no group was named,
+  until the record is removed by hand with the `rm -f` line it prints. A
+  `kill -9` of `lock run` itself frees the lock at once, while its command
+  is still being stopped. The lock reaches the process group only,
   not a process that moves itself into another group or session.
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
