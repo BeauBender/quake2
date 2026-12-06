@@ -79,6 +79,32 @@
 # hold's records directory before anything is freed (bench_bounded_untold), and the
 # lock run exits 125 and says so.
 #
+# The bridge to the mkdir lock, for the switch only (TASK258 slice 3b-2
+# review, security I1; its removal is a card of its own, once no tree on
+# the host runs the mkdir lock). A tree on an older commit takes the lock
+# by making the directory <state>/lock with a holder file in it, and never
+# looks at the grant; so the two generations exclude each other through
+# that directory. The lock shell keeps an old-format holder there for the
+# life of its hold (bench_lock_old_take, before the "granted" row):
+#   label=<label> pid=<the lock shell> child=<the grant> start=<UTC>
+#   token=<the grant's token>
+# made as the older tree makes it (mkdir, then a holder file written to a
+# temporary name and linked into place), which an older tree takes as held
+# while either pid lives; the release removes it, with the directory.
+# Before it asks the grant, lock run waits, at most BENCH_LOCK_WAIT
+# seconds, then 75, while <state>/lock holds a live holder that is not its
+# own (its token= is not the caller's BENCH_LOCK_TOKEN; bench_lock_old_wait),
+# by the older tree's rules (bench_lock_old_live: pid= or child= answers
+# kill -0, or child= names a process group with a member; a directory with
+# no holder file yet counts as held for 10 s from when it is first seen).
+# The lock shell then takes the directory, waiting until the same bound
+# for a live holder (the older tree may take it in between), and removes a
+# dead holder's directory as the older tree does (bench_lock_old_reclaim:
+# under the guard <state>/reclaim.<token>, and a "reclaimed a stale lock"
+# row in lock.log). So while the bridge lasts, two grants (a display and a
+# cpu one, say) do not run at once either: the second waits for the
+# first's holder in <state>/lock.
+#
 # The records directory of a hold is <state>/held/<token> (TASK258 slice
 # 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
 # record; <state>/held is made by bench_lock_init, mode 0700. Only the
@@ -130,6 +156,12 @@ BENCH_LOCK_MINE=
 BENCH_LOCK_LABEL=
 BENCH_LOCK_T1=
 BENCH_GRANT=
+BENCH_LOCK_OLD=
+BENCH_LOCK_OLDH=
+BENCH_LOCK_OLDOWN=
+BENCH_LOCK_OLDBARE=
+BENCH_LOCK_BRIDGE=
+BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
 bench_lock_init() {
@@ -153,6 +185,8 @@ bench_lock_init() {
 	if [ ! -d "${BENCH_LOCK_GRANT:?}" ]; then
 		mkdir -m 700 "${BENCH_LOCK_GRANT:?}" 2> /dev/null || [ -d "${BENCH_LOCK_GRANT:?}" ] || bench_die 2 "cannot make the lock's grant directory"
 	fi
+	# the older tree's lock directory, which the bridge keeps (see the top)
+	BENCH_LOCK_OLD=${BENCH_STATE_DIR:?}/lock
 	# the holds' records (see the top), one directory per hold
 	BENCH_LOCK_HELD=${BENCH_STATE_DIR:?}/held
 	if [ ! -d "${BENCH_LOCK_HELD:?}" ]; then
@@ -248,8 +282,13 @@ bench_quiet_release() {
 # that names its hold and the hold's records directory, and writes the
 # lock.log row "freed". The grant frees the set once this process ends.
 bench_lock_release() {
+	if [ -n "${BENCH_LOCK_GUARD:-}" ]; then
+		rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
+		BENCH_LOCK_GUARD=
+	fi
 	if [ "${BENCH_LOCK_OWNED:-}" != 1 ]; then
 		bench_quiet_release
+		bench_lock_old_free
 		return 0
 	fi
 	BENCH_LOCK_OWNED=
@@ -275,6 +314,7 @@ bench_lock_release() {
 		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
 		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true
 	fi
+	bench_lock_old_free
 	_rl_h=$(bench_lock_since "${BENCH_LOCK_T1:-}")
 	bench_lock_log "freed label=$BENCH_LOCK_LABEL held=$_rl_h token=$BENCH_LOCK_MINE"
 	return 0
@@ -295,6 +335,162 @@ bench_lock_since() {
 	[ "${#1}" -le 12 ] || { echo 0; return 0; }
 	_ss_n=$(date +%s)
 	if [ "$_ss_n" -ge "$1" ]; then echo $((_ss_n - $1)); else echo 0; fi
+}
+
+# bench_lock_old_live <holder text>: the older tree's holder is live, by
+# its own rules (bench_lock_alive of TASK258 slice 3b-1): its lock shell
+# (pid=) or its child= answers kill -0, or child= names a process group
+# that still has a member (a holder of an older harness still, whose
+# child= was the command).
+bench_lock_old_live() {
+	_ol_c=$(bench_kv "$1" child)
+	bench_pid_alive "$(bench_kv "$1" pid)" && return 0
+	bench_pid_alive "$_ol_c" && return 0
+	case $_ol_c in
+	'' | 0* | 1 | *[!0-9]*) return 1 ;;
+	esac
+	kill -0 -- "-$_ol_c" 2> /dev/null # bounded-run: allowed: the lock bridge: an older tree's holder group still has a member; it signals none
+}
+
+# bench_lock_old_busy: <state>/lock is held by a holder that is not this
+# process's own: a holder file whose token= is not BENCH_LOCK_TOKEN and
+# that is live (bench_lock_old_live), or the directory with no holder file
+# with a token yet, for 10 s from when this process first saw it so (the
+# older tree's BENCH_LOCK_GRACE default). BENCH_LOCK_OLDH is the holder
+# file's text, BENCH_LOCK_OLDOWN 1 when its token is BENCH_LOCK_TOKEN.
+bench_lock_old_busy() {
+	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN=
+	if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
+		BENCH_LOCK_OLDBARE=
+		return 1
+	fi
+	BENCH_LOCK_OLDH=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || BENCH_LOCK_OLDH=
+	_ob_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
+	if [ -n "$_ob_t" ]; then
+		BENCH_LOCK_OLDBARE=
+		if [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ]; then
+			BENCH_LOCK_OLDOWN=1
+			return 1
+		fi
+		bench_lock_old_live "$BENCH_LOCK_OLDH"
+		return
+	fi
+	_ob_n=$(date +%s)
+	: "${BENCH_LOCK_OLDBARE:=$_ob_n}"
+	[ $((_ob_n - BENCH_LOCK_OLDBARE)) -lt 10 ]
+}
+
+# bench_lock_old_who: "<label> (pid <pid>, since <start>)" of the holder
+# in BENCH_LOCK_OLDH, or what stands for it when there is none.
+bench_lock_old_who() {
+	if [ -n "$BENCH_LOCK_OLDH" ]; then
+		printf '%s (pid %s, since %s)\n' "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
+	else
+		echo "a holder that has not written its holder file yet"
+	fi
+}
+
+# bench_lock_old_wait <needs> <wait>: lock run's wait, before it asks the
+# grant, while <state>/lock is busy (bench_lock_old_busy): one waiting
+# line, then 75 once <wait> seconds have passed.
+bench_lock_old_wait() {
+	bench_lock_old_busy || return 0
+	_ow_t0=$(date +%s)
+	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
+	while bench_lock_old_busy; do
+		if [ $(($(date +%s) - _ow_t0)) -ge "$2" ]; then
+			bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $2 s; giving up"
+			exit 75
+		fi
+		bench_nap 0.2
+	done
+}
+
+# bench_lock_old_take <until>: the lock shell takes <state>/lock for its
+# hold (see the top), waiting while it is busy until <until> (seconds
+# since the epoch); 0 once taken (BENCH_LOCK_BRIDGE=1) or when the holder
+# there is the caller's own (a hold of an older tree's, under which this
+# runs: nothing is written), 75 past <until>. Exits 70 when the directory
+# cannot be made or its holder file not written.
+bench_lock_old_take() {
+	_ot_miss=0
+	while :; do
+		if mkdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then
+			_ot_t=$(mktemp "${BENCH_LOCK_OLD:?}/holder.tmp.XXXXXX" 2> /dev/null) || _ot_t=
+			if [ -n "$_ot_t" ] && printf 'label=%s\npid=%s\nchild=%s\nstart=%s\ntoken=%s\n' \
+				"$BENCH_LOCK_LABEL" "$$" "$PPID" "$(bench_utc)" "$BENCH_LOCK_MINE" > "$_ot_t" 2> /dev/null &&
+				ln "$_ot_t" "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null; then
+				rm -f "$_ot_t"
+				BENCH_LOCK_BRIDGE=1
+				return 0
+			fi
+			if [ -n "$_ot_t" ]; then rm -f "$_ot_t"; fi
+			rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null || true
+			bench_die 70 "cannot write the holder file of the older tree's lock directory, <state>/lock"
+		fi
+		if ! bench_lock_old_busy; then
+			[ -z "$BENCH_LOCK_OLDOWN" ] || return 0
+			if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
+				# freed meanwhile: try again at once, unless mkdir keeps failing
+				_ot_miss=$((_ot_miss + 1))
+				[ "$_ot_miss" -lt 50 ] || bench_die 70 "cannot make the older tree's lock directory, <state>/lock"
+				continue
+			fi
+			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
+		fi
+		_ot_miss=0
+		[ "$(date +%s)" -lt "$1" ] || return 75
+		bench_nap 0.2
+	done
+}
+
+# bench_lock_old_reclaim <token>: removes <state>/lock left by the dead
+# holder that carried <token> (empty: a directory with no holder file), as
+# the older tree does: under the guard directory <state>/reclaim.<token>
+# (reclaim.noholder), with the holder read again under it; logged on
+# standard error and in lock.log. 0 when it removed the directory.
+bench_lock_old_reclaim() {
+	case $1 in
+	*[!A-Za-z0-9-]*) return 1 ;;
+	esac
+	BENCH_LOCK_GUARD=${BENCH_STATE_DIR:?}/reclaim.${1:-noholder}
+	if ! mkdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then
+		BENCH_LOCK_GUARD=
+		return 1
+	fi
+	_or_st=1
+	_or_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _or_h=
+	if [ -n "$1" ]; then
+		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h"; then
+			rm -f "${BENCH_LOCK_OLD:?}/holder" "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+			if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
+		fi
+	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ]; then
+		rm -f "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+		if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
+	fi
+	rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
+	BENCH_LOCK_GUARD=
+	if [ "$_or_st" -eq 0 ]; then
+		_or_l=$(bench_kv "$_or_h" label)
+		_or_p=$(bench_kv "$_or_h" pid)
+		bench_note "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
+		bench_lock_log "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
+	fi
+	return "$_or_st"
+}
+
+# bench_lock_old_free: the release's part of the bridge: removes the
+# holder this lock shell wrote in <state>/lock (while it still carries
+# this hold's token), then the directory.
+bench_lock_old_free() {
+	[ -n "${BENCH_LOCK_BRIDGE:-}" ] || return 0
+	BENCH_LOCK_BRIDGE=
+	_of_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _of_h=
+	if [ -n "$BENCH_LOCK_MINE" ] && [ "$(bench_kv "$_of_h" token)" = "$BENCH_LOCK_MINE" ]; then
+		rm -f "${BENCH_LOCK_OLD:?}/holder"
+		rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null || true
+	fi
 }
 
 # bench_lock_token_held <token>: the grant has a holder file for <token>
@@ -679,6 +875,8 @@ bench_lock_run() {
 	fi
 	bench_lock_init
 	bench_grant
+	# The older tree's lock directory, while the bridge lasts (see the top).
+	bench_lock_old_wait "$_ru_set" "$_ru_wait"
 	# Re-entry goes by the hold's token alone, never a GRANT_TOKEN of the
 	# caller's.
 	if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
@@ -743,6 +941,17 @@ bench_lock_held() {
 	fi
 	BENCH_LOCK_MINE=$GRANT_TOKEN
 	BENCH_LOCK_LABEL=$_lh_label
+	# The older tree's lock directory, while the bridge lasts (see the
+	# top): taken before the hold is counted, waiting at most what is left
+	# of BENCH_LOCK_WAIT since lock run asked.
+	_lh_wait=${BENCH_LOCK_WAIT:-3600}
+	bench_is_uint "$_lh_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
+	_lh_st=0
+	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
+	if [ "$_lh_st" -ne 0 ]; then
+		bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $_lh_wait s; giving up"
+		exit 75
+	fi
 	BENCH_LOCK_T1=$(date +%s)
 	BENCH_LOCK_OWNED=1
 	BENCH_LOCK_TOKEN=$GRANT_TOKEN
