@@ -141,6 +141,7 @@ harness check-gate-parallel.sh tests/lib/*
 # the entry points that take the host lock, and the lock
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
+harness check-bench-entry.sh scripts/coverage-check.sh
 harness check-bench-entry.sh scripts/coverage-floor
 harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
@@ -198,6 +199,7 @@ fast check-checkout-current.sh
 fast check-ci-parity.sh
 fast check-codeql-changes.sh
 fast check-compat-names.sh
+fast check-coverage-floor.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
