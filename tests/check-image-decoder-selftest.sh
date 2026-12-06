@@ -43,6 +43,13 @@ set -eu
 cd "$(dirname "$0")/.."
 me=check-image-decoder-selftest
 check=tests/check-image-decoder.sh
+# IMGDEC_SELFTEST_INTERRUPT is case (k)'s inner run, which names its own
+# fifo: anything else from the environment is ignored, so no helper opens
+# (and truncates) a path the environment chose (FIX205)
+if [ -n "${IMGDEC_SELFTEST_INTERRUPT:-}" ] && [ ! -p "$IMGDEC_SELFTEST_INTERRUPT" ]; then
+	echo "$me: IMGDEC_SELFTEST_INTERRUPT names no fifo; ignored" >&2
+	IMGDEC_SELFTEST_INTERRUPT=
+fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/image-decoder-selftest.XXXXXX")
 # ends a process this self-test started, if it still runs the program named
@@ -53,6 +60,15 @@ end_own()
 		kill -KILL "$1" 2>/dev/null || :
 	fi
 }
+# end_group: writes one byte to ${tmp}/apart.end, the fifo run_apart's
+# anchor reads, and the anchor ends its own group on it (FIX205). This
+# self-test never signals that group by number: the shell reaps an exited
+# anchor at once, so its pid could be reused. The open does not block and
+# creates nothing: with the anchor gone there is no reader and nothing to do.
+end_group()
+{
+	perl -MFcntl -e 'sysopen(F, shift, O_WRONLY | O_NONBLOCK) or exit 0; syswrite(F, "x"); exit 0' "${tmp:?}/apart.end" 2>/dev/null || :
+}
 cleanup()
 {
 	if [ -f "${tmp:?}/pids" ]; then
@@ -61,13 +77,7 @@ cleanup()
 		done < "${tmp:?}/pids"
 	fi
 	# the group run_apart made, if the self-test ends before end_apart
-	if [ -f "${tmp:?}/apart.pid" ]; then
-		read -r _p < "${tmp:?}/apart.pid" || _p=
-		_c=$(ps -o comm= -p "${_p:-0}" 2>/dev/null || :)
-		case ${_c##*/} in
-			perl*) kill -KILL -- "-$_p" 2>/dev/null || : ;;
-		esac
-	fi
+	end_group
 	# a target a stub stopped, whichever program it was (a red run leaves one)
 	for _f in "${tmp:?}/stop.pids" "${tmp:?}/late.pids"; do
 		[ -f "$_f" ] || continue
@@ -129,19 +139,34 @@ run()
 # status in $rc, the group (the anchor's pid) in $apart. Nothing in this
 # self-test sends SIGHUP, so a HUP the anchor gets is the kernel's, for its
 # group orphaned, or one from outside: the anchor records it in
-# ${tmp}/apart.hup and exits.
+# ${tmp}/apart.hup and exits. The anchor ends its own group (a KILL to
+# -$$) on a byte from end_group, and its backstop alarm does the same once
+# it has recorded ${tmp}/apart.backstop, so a self-test that was SIGKILLed
+# leaves nothing stopped (FIX205).
 run_apart()
 {
 	_d=$1
 	shift
-	rm -f "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup"
-	mkfifo "${tmp:?}/apart.ctl"
+	rm -f "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" "${tmp:?}/apart.end" "${tmp:?}/apart.backstop"
+	mkfifo "${tmp:?}/apart.ctl" "${tmp:?}/apart.end"
 	env PATH="${tmp:?}/$_d:$PATH" IMGDEC_CHECK_SECONDS=8 IMGDEC_LEAKS_PROBE_SECONDS=2 CHECK_IMAGE_DECODER_REQUIRE=1 "$@" \
-		perl -MPOSIX=pause -e '
+		perl -MFcntl -e '
 			setpgrp(0, 0) or exit 125;
-			alarm 2 * shift;
+			my $secs = shift;
 			my $ctl = shift;
 			my $hup = shift;
+			my $end = shift;
+			my $back = shift;
+			$SIG{ALRM} = sub {
+				if (open(my $b, ">", $back)) {
+					print $b "the backstop ended the group at " . time . "\n";
+					close $b;
+				}
+				kill KILL => -$$;
+				exit 137;
+			};
+			alarm 2 * $secs;
+			sysopen(my $e, $end, O_RDWR) or exit 125;
 			my $c = fork;
 			defined $c or exit 125;
 			if ($c == 0) { exec @ARGV; exit 127; }
@@ -150,6 +175,7 @@ run_apart()
 					print $h "the anchor got SIGHUP at " . time . "\n";
 					close $h;
 				}
+				kill KILL => -$$;
 				exit 129;
 			};
 			waitpid($c, 0);
@@ -157,24 +183,25 @@ run_apart()
 			open(my $w, ">", $ctl) or exit 125;
 			print $w "$st\n";
 			close $w;
-			pause;
-		' "$secs" "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 &
+			while (!defined sysread($e, my $x, 1)) {
+				$!{EINTR} or last;
+			}
+			kill "KILL", -$$;
+			exit 0;
+		' "$secs" "${tmp:?}/apart.ctl" "${tmp:?}/apart.hup" "${tmp:?}/apart.end" "${tmp:?}/apart.backstop" perl -e 'alarm shift; exec @ARGV' "$secs" sh "$check" > "${tmp:?}/out" 2>&1 &
 	apart=$!
-	echo "$apart" > "${tmp:?}/apart.pid"
 	rc=$(perl -e 'alarm shift; open(F, "<", shift) or exit 2; print scalar <F>' "$((secs + 10))" "${tmp:?}/apart.ctl") || rc=
 	[ -n "$rc" ] || rc=125
 }
 
-# end_apart: ends the group run_apart made, every process in it at once
-# (the anchor, and any target the run left stopped), and reaps the anchor
+# end_apart: has the anchor end the group run_apart made, every process in
+# it at once (the anchor, and any target the run left stopped), and reaps
+# the anchor; its status in $apart_st (137 when the anchor's KILL ended it)
 end_apart()
 {
-	_c=$(ps -o comm= -p "$apart" 2>/dev/null || :)
-	case ${_c##*/} in
-		perl*) kill -KILL -- "-$apart" 2>/dev/null || : ;;
-	esac
-	{ wait "$apart"; } 2>/dev/null || :
-	rm -f "${tmp:?}/apart.pid"
+	end_group
+	apart_st=0
+	{ wait "$apart"; } 2>/dev/null || apart_st=$?
 }
 
 # gone <pidfile> <name>: every PID the stub recorded no longer runs <name>
@@ -269,6 +296,7 @@ cat > "${tmp:?}/escape.pl" << 'EOF'
 use POSIX qw(setsid);
 use Fcntl qw(F_SETFD);
 if (defined $ARGV[2] && length $ARGV[2]) {
+	-p $ARGV[2] or exit 2;
 	open(H, ">", $ARGV[2]) or exit 2;
 	fcntl(H, F_SETFD, 0) or exit 2;
 	syswrite(H, "$$\n");
@@ -277,7 +305,7 @@ setsid();
 open(F, ">>", $ARGV[0]) or exit 2;
 print F "$$\n";
 close(F);
-exec "sh", "-c", "read x < $ARGV[1]";
+exec "sh", "-c", 'read x < "$1"', "sh", $ARGV[1];
 EOF
 stub escape "echo \$\$ >> \"${tmp:?}/hang.pids\"
 perl \"${tmp:?}/escape.pl\" \"${tmp:?}/esc.pids\" \"${tmp:?}/never\" \"${IMGDEC_SELFTEST_INTERRUPT:-}\" &
@@ -444,6 +472,15 @@ if mutant plainkill 's|^[[:space:]]*"\$sv" --timeout .*$|( "$@" \& _p=$!; ( slee
 		fi
 	done < "${tmp:?}/stop.pids"
 	end_apart
+	# right after the anchor's KILL, before its backstop could act: the
+	# anchor ended by its own KILL (137) on end_group's byte, not by the
+	# backstop, and no target outlived it (FIX205). A HUP the anchor got
+	# ended it earlier, the inconclusive case above.
+	if [ -f "${tmp:?}/apart.backstop" ]; then
+		fail "(h) the anchor's backstop, not end_apart, ended the mutant's group"
+	elif [ ! -f "${tmp:?}/apart.hup" ] && [ "$apart_st" -ne 137 ]; then
+		fail "(h) the anchor did not KILL its group on end_apart's byte (status $apart_st)"
+	fi
 	while read -r _p; do
 		_c=$(ps -o comm= -p "$_p" 2>/dev/null || :)
 		case ${_c##*/} in
