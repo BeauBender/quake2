@@ -100,7 +100,7 @@ MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
 # the checks whose mutants run only on a change they read (TASK257)
-MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh"
+MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh check-gate-parallel.sh check-bench-entry.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -174,8 +174,23 @@ mutfiles() {
 				if ($4 == "py") print "scripts/metalfx-report/mfx.py"
 				else if ($4 == "c") print "scripts/metalfx-report/ssim.c"
 				else if ($4 == "lib") print "scripts/lib/bounded.py"
+				else if ($4 == "out") print "scripts/lib/outpath.py"
 				else print "unknown-kind-" $4
 			}' "$r/tests/$n"
+			;;
+		check-gate-parallel.sh)
+			awk '
+				/^mutant / { print "scripts/gate-checks.sh" }
+				/^cmutant / { print "scripts/lib/supervise.c" }
+				/^wmut / { print "scripts/test.sh" }
+				/^smut / { print "tests/check-gate-parallel.sh" }
+			' "$r/tests/$n"
+			;;
+		check-bench-entry.sh)
+			awk '
+				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh" }
+				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3 }
+			' "$r/tests/$n"
 			;;
 		check-require-guards.sh)
 			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
@@ -544,6 +559,9 @@ mut_cases() {
 	# a change under src/ alone: every mutant left out
 	paths "$l" src/client/refresh/metal/metal_rt.m
 	expect mut-metal "$MALL" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	# a harness check with no "mutants" line is never named: its mutants always run
+	grep -v '^mutants check-bench-entry.sh ' "$m" > "$tmp/m.nomut"
+	expect mut-none "$(minus "$MALL" check-bench-entry.sh)" "$(sel "$s" "$tmp/m.nomut" mutants "$l")" || cf=1
 	# every doubt: none left out
 	expect mut-every "" "$(sel "$s" "$m" mutants -)" || cf=1
 	paths "$l" src/a.c zz-unmapped/new.txt
@@ -942,7 +960,7 @@ gt_cases() {
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
 		# check-bench.sh is its own and check-require-guards' mutant path
-		expect harness-path:mutants "CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
+		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -1195,7 +1213,7 @@ refused all-as-full sel "case all-not-full:"
 mut "$SEL" '				case $msel in *" ${c[i]} "*) ;; *) msel="$msel${c[i]} " ;; esac' '				:'
 refused mutants-unrecorded sel "case own:"
 mut "$SEL" '		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac' '		:'
-refused hasmut-ignored sel "case mut-metal:"
+refused hasmut-ignored sel "case mut-none:"
 # the map: rubric item 5's paths dropped, the narrowed glob put back, a
 # check's own file or a file its mutants change dropped from its triggers
 for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do

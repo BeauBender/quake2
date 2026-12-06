@@ -299,7 +299,7 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
     # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
-    cp "$(dirname "$2")/../lib/bounded.py" "$1/scripts/lib/" || return 1
+    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -309,8 +309,14 @@ mkeng() { # dir engine-script
     printf 'set owner_cvar "7"\n' > "$1/baseq2/config.cfg"
 }
 
-# assertions <dir holding mfx.py> <ssim.c> <scratch dir> [groups]: appends the ids of the failed ones to FAILED
+# assertions <dir holding mfx.py> <ssim.c> <scratch dir> [groups] [case]: appends the ids of the failed ones to FAILED;
+# with a case, only the blocks that name it run (on, above)
 has() { case " ${GROUPS_RUN:-path plan engine cfg frames report io run lock ssim} " in *" $1 "*) return 0;; esac; return 1; }
+# on <id>...: whether a block of cases runs (TASK306). On the real code (ONLY empty) every block runs; for a mutant only
+# the blocks that name its covered case (ONLY, matched against each <id> as a case pattern), each with the setup that
+# case needs: a mutant runs the assertion it is written to fail, not its whole group. A covered case no block names
+# runs nothing and so does not fail: the mutant is reported as survived
+on() { local i; [ -z "${ONLY:-}" ] && return 0; for i in "$@"; do case $ONLY in $i) return 0;; esac; done; return 1; }
 # the command line of a generator run on the fake engine (the caller sets PATH, MFX_TRACE)
 e2e() { # <engine> <out dir> [more arguments]
     local eng=$1 o=$2; shift 2
@@ -319,26 +325,46 @@ e2e() { # <engine> <out dir> [more arguments]
 }
 assertions() {
     local d=$1 ssrc=$2 w=$3 py out rc n
-    GROUPS_RUN=${4:-}
+    GROUPS_RUN=${4:-} ONLY=${5:-}
     mkdir -p "$w/lw"
     py="python3 -I $d/mfx.py"
     cc -O2 -o "$w/ssim" "$ssrc" -lm 2>/dev/null || { ko ssim-build "cannot build"; return; }
 
     # the output path
     if has path; then
+    if on git-tree; then
     out=$($py check-out "$tmp/repo/out" 2>&1); want_rc git-tree 3 $?
     out=$($py check-out "$tmp/repo/a/b/c" 2>&1); want_rc git-tree 3 $?
+    fi
+    if on git-dotgit; then
     out=$($py check-out "$tmp/fakegit/x" 2>&1); want_rc git-dotgit 3 $?
+    fi
+    if on git-true; then
     out=$(PATH="$tmp/stubtrue:$PATH" $py check-out "$tmp/plain/fresh" 2>&1); want_rc git-true 3 $?
+    fi
+    if on git-fail; then
     out=$(PATH="$tmp/stubfail:$PATH" $py check-out "$tmp/plain/fresh" 2>&1); want_rc git-fail 3 $?
+    fi
+    if on link-mid; then
     out=$($py check-out "$tmp/link/x" 2>&1); want_rc link-mid 3 $?
+    fi
+    if on link-last; then
     out=$($py check-out "$tmp/plain/lnk" 2>&1); want_rc link-last 3 $?
+    fi
+    if on unwritable; then
     if [ "$(id -u)" -ne 0 ]; then out=$($py check-out "$tmp/ro/new/dir" 2>&1); want_rc unwritable 3 $?; fi
+    fi
+    if on relative; then
     out=$($py check-out "relative/path" 2>&1); want_rc relative 3 $?
+    fi
+    if on path-ok; then
     out=$($py check-out "$tmp/plain/fresh/er" 2>&1); want_rc path-ok 0 $?
     want_has path-ok "$tmp/plain/fresh/er" "$out"
+    fi
+    if on write-link; then
     out=$(python3 -I "$HELP" "$d" write-link "$w/lw" 2>&1)
     want_has write-link refused "$out"
+    fi
 
     fi
 
@@ -347,9 +373,12 @@ assertions() {
     # the default capture cadence has a pin text file: scripts/pins.sh refuses a record whose demo frames draw text that
     # scripts/pins/text/<demo>-every<N>.txt does not declare, and no file declares none, so a cadence without one fails
     # every record. The run parser takes its default from the one constant.
+    if on plan-every; then
     ev=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx; print(mfx.DEFAULT_EVERY)' "$d" 2>&1)
     [ -f "$root/scripts/pins/text/demo1.dm2-every$ev.txt" ] || ko plan-every "the default cadence '$ev' has no scripts/pins/text/demo1.dm2-every$ev.txt"
     grep -q 'add_argument("--every", type=int, default=DEFAULT_EVERY)' "$d/mfx.py" || ko plan-every "the --every default is not DEFAULT_EVERY"
+    fi
+    if on plan-absent plan-noise plan-present plan-modes; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-absent" --scenarios-dir "$tmp/scen" --scenarios world,rt-shadows 2>&1)
     want_not plan-absent "den1" "$(printf '%s\n' "$out" | grep '^run')"
     want_has plan-noise "skip	den1	*	absent: the engine reports no cvar r_rt_denoiser" "$out"
@@ -358,20 +387,26 @@ assertions() {
     want_has plan-present "run	fx1-s50	world" "$out"
     want_not plan-modes "run	fx2-s50	world" "$out"
     want_has plan-modes "r_metalfx 2 is not in r_metalfx_modes 3" "$out"
+    fi
+    if on plan-present; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world,rt-shadows 2>&1)
     want_has plan-present "run	den1	rt-shadows" "$out"
     want_not plan-present "run	den1	world" "$out"
     want_has plan-present "run	fx3-s50	world" "$out"
+    fi
     # the largest command line of any run is printed with its kind: 70 cvars in a scenario leave the timed runs
     # and the probes far under the engine's 128, and the record, whose line is pins.sh's, is the largest and over it
+    if on plan-args; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-wide" --scenarios-dir "$tmp/scen" --scenarios world,rt-wide 2>&1)
     want_has plan-args "run	fx1-s50	rt-wide" "$out"
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -gt 128 ] || ko plan-args "the count is '$n': $out"
     want_has plan-args "limit 128	record of rt-wide with " "$out"
     was=$(printf '%s\n' "$out" | sed -n 's/^args	.*would be \([0-9]*\)$/\1/p'); [ -n "$was" ] && [ "$was" -gt 128 ] || ko plan-args "the +set count is '$was': $out"
+    fi
     # an option that only changes cvars its scenario already sets costs no argument (the later set wins, and a record puts every
     # set line on the engine's command line): a scenario of 27 lines with the three scaler cvars, with an option setting them,
     # is 27 lines of record, not 30, and what the option sets last is what the record sets
+    if on plan-dupset; then
     { echo 'set timedemo 1'; echo 'set r_metalfx 2'; echo 'set r_metalfx_scale 0.5'; echo 'set r_metalfx_interp 0'
       for i in $(seq 1 23); do echo "set r_rt_d$i 1"; done; } > "$tmp/scen/rt-dup.cfg"
     out=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx
@@ -381,57 +416,97 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     want_has plan-dupset "1" "$(printf '%s\n' "$out" | sed -n 2p)"
     want_has plan-dupset "['set r_metalfx 3']" "$out"
     rm -f "$tmp/scen/rt-dup.cfg"
+    fi
     # the report records the highest appleN of the supportsFamily line, not its last token (FIX251)
+    if on 'family-*'; then
     fam() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mfx; print(mfx.highest_family(sys.argv[2]))' "$d" "$1" 2>&1; }
     want_has family-order "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11')"
     want_has family-shuffled "apple11" "$(fam 'Metal supportsFamily (apple5 to apple11): apple9 apple11 apple5 apple10 apple7')"
     want_has family-truncated "apple9" "$(fam 'Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple1')"
     want_has family-none "unknown" "$(fam 'Metal supportsFamily (apple5 to apple11): none')"
+    fi
     # a scenario of the real size: its largest is a record or a timed run, under the limit
+    if on plan-args; then
     out=$($py plan --options "$SRC/options.tsv" --cvarlist "$tmp/cv-present" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
     n=$(printf '%s\n' "$out" | sed -n 's/^args	\([0-9]*\)	limit 128	.*/\1/p'); [ -n "$n" ] && [ "$n" -lt 128 ] && [ "$n" -gt 42 ] || ko plan-args "the count of world is '$n': $out"
     want_has plan-args "record of world with " "$out"
+    fi
+    if on plan-bound; then
     out=$($py plan --options "$tmp/opts-bound" --cvarlist "$tmp/cv-big" --scenarios-dir "$tmp/scen" --scenarios world 2>&1)
     want_not plan-bound "run	bound" "$out"
     want_has plan-bound "skip	bound" "$out"
+    fi
+    if on accepted-no; then
     out=$(python3 -I "$HELP" "$d" accepted 1 0 2>&1); want_has accepted-no "no: r_metalfx_interp 1 reads 0" "$out"
+    fi
+    if on accepted-yes; then
     out=$(python3 -I "$HELP" "$d" accepted 0.5 0.50 2>&1); want_has accepted-yes "ok" "$out"; want_not accepted-yes "no:" "$out"
+    fi
+    if on accepted-missing; then
     out=$(python3 -I "$HELP" "$d" accepted-missing 2>&1); want_has accepted-missing "no: the engine does not report r_rt_denoiser" "$out"
+    fi
 
     fi
 
     # engine runs: a failure to run or to say what it did is an error
     if has engine; then
     mkdir -p "$w/logs"
+    if on probe-ok; then
     out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-good" "$w/logs" 2>&1); want_has probe-ok "ok 9 cvars" "$out"
+    fi
+    if on probe-status; then
     out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-fail" "$w/logs" 2>&1); want_has probe-status "error: the probe run exited with status 1" "$out"
+    fi
+    if on probe-validation; then
     out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-novalid" "$w/logs" 2>&1); want_has probe-validation "error: the Metal validation layer was not enabled" "$out"
+    fi
+    if on timed-ok; then
     out=$(python3 -I "$HELP" "$d" timed "$tmp/eng-good" "$w/logs" 2>&1); want_has timed-ok "ok 114.9" "$out"
+    fi
+    if on timed-nofps; then
     out=$(python3 -I "$HELP" "$d" timed "$tmp/eng-nofps" "$w/logs" 2>&1); want_has timed-nofps "error: no timedemo result" "$out"
+    fi
     # an engine that never executed the run's console script: its cvars were not set, so the run is an error
+    if on probe-noexec; then
     out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-noexec" "$w/logs" 2>&1); want_has probe-noexec "error: the engine did not execute the console script mfx-run.cfg" "$out"
+    fi
+    if on timed-noexec; then
     out=$(python3 -I "$HELP" "$d" timed "$tmp/eng-noexec" "$w/logs" 2>&1); want_has timed-noexec "error: the engine did not execute the console script mfx-run.cfg" "$out"
+    fi
+    if on probe-skip; then
     out=$(python3 -I "$HELP" "$d" probe-opts "$tmp/eng-failopt" "$w/logs" 2>&1); want_has probe-skip "ok good skipped bad:probe failed:" "$out"
+    fi
 
     fi
 
     # a run starts from the engine's defaults: config.cfg set aside, cleared, put back
     if has cfg; then
+    if on cfg-defaults; then
     out=$(python3 -I "$HELP" "$d" defaults "$tmp/cv-defaults" 2>&1); want_has cfg-defaults "ok" "$out"; want_not cfg-defaults "leak" "$out"; 
+    fi
+    if on cfg-clear cfg-restored; then
     mkeng "$w/cfgbin" "$tmp/eng-cfg"; mkdir -p "$w/cfglogs"
     out=$(python3 -I "$HELP" "$d" cfg-run "$w/cfgbin/quake2" "$w/cfglogs" 2>&1)
     want_has cfg-clear "second run clean" "$out"
     want_has cfg-restored "restored" "$out"; want_not cfg-restored "not restored" "$out"
+    fi
+    if on cfg-recover; then
     out=$(python3 -I "$HELP" "$d" cfg-recover "$w/cfgrec" 2>&1); want_has cfg-recover "recovered" "$out"
+    fi
+    if on cfg-both; then
     out=$(python3 -I "$HELP" "$d" cfg-both "$w/cfgboth" 2>&1)
     want_has cfg-both "config.cfg 'owner" "$out"; want_has cfg-both "kept 'played since" "$out"; want_has cfg-both "files 2" "$out"
+    fi
     # the cvars go through one console script: a scenario of 70 cvars (and defaults) is 32 arguments, however many
     # cvars there are; a command line over the limit is still an error
+    if on cfg-many cfg-pairs cfg-limit; then
     out=$(python3 -I "$HELP" "$d" cfg-many "$w/cfgmany" 70 2>&1)
     want_has cfg-many "args 32" "$out"; want_has cfg-many "exec 1" "$out"; want_has cfg-many "script complete" "$out"
     want_has cfg-pairs "pairs fixed only" "$out"; want_has cfg-many "wide 32" "$out"; want_has cfg-limit "
 limit" "$out"
+    fi
     # a value or name that cannot be written into a console line is refused with its cvar name
+    if on cfg-unsafe cfg-fixed; then
     out=$(python3 -I "$HELP" "$d" cfg-unsafe "$w/cfgunsafe" 2>&1)
     want_has cfg-unsafe "quote refused: the value 'a\"b' of the cvar r_rt_q " "$out"
     want_has cfg-unsafe "semicolon refused: the value '1;quit' of the cvar r_rt_s " "$out"
@@ -444,30 +519,42 @@ limit" "$out"
     want_has cfg-unsafe "tailname refused: the cvar name 'r_rt_t\\n'" "$out"
     want_has cfg-unsafe "tailvalue refused: the value '1\\n' of the cvar r_rt_t " "$out"
     want_has cfg-unsafe "plain accepted" "$out"
+    fi
     # a link at the script's path is replaced, never written through; the owner's config is put back even when
     # the script cannot be removed
+    if on cfg-link; then
     out=$(python3 -I "$HELP" "$d" cfg-link "$w/cfglink" 2>&1)
     want_has cfg-link "victim intact" "$out"; want_has cfg-link "script written" "$out"
+    fi
+    if on cfg-restore-order; then
     out=$(python3 -I "$HELP" "$d" cfg-restore-order "$w/cfgorder" 2>&1)
     want_has cfg-restore-order "owner config back" "$out"; want_has cfg-restore-order "saved gone" "$out"
+    fi
     # the console script goes when the held config is put back, and one a killed run left goes at the next hold
+    if on cfg-script-hold cfg-script-restore; then
     out=$(python3 -I "$HELP" "$d" cfg-script-gone "$w/cfggone" 2>&1)
     want_has cfg-script-hold "after hold gone" "$out"; want_has cfg-script-restore "after restore gone" "$out"
+    fi
 
     fi
 
     # frame pairing and order, the stats line
     if has frames; then
+    if on 'frames-*'; then
     out=$(python3 -I "$HELP" "$d" frames "$w/fa" "$w/fb" 2>&1)
     want_has frames-pair "paired" "$out"; want_not frames-pair "not paired" "$out"
     want_has frames-order "order 60 180 1200" "$out"
+    fi
+    if on stats-multi; then
     out=$(python3 -I "$HELP" "$d" stats 2>&1); want_has stats-multi "matched 3 timed 2" "$out"
+    fi
 
     fi
 
     # the report: two hosts side by side, ranges, images from the local host only, nothing external
     if has report; then
     mkdir -p "$w/out"
+    if on 'host-*' report-rewrite 'load-*' ext-none ext-refuse report-path 'name-*' crop-status; then
     python3 -I "$HELP" "$d" make-host "$w/ha" hosta 100 140 "$tmp/a.tga" || ko host-both "make-host a"
     python3 -I "$HELP" "$d" make-host "$w/hb" hostbb 300 340 "$tmp/a.tga" || ko host-both "make-host b"
     python3 -I "$HELP" "$d" make-host "$w/hc" "http://evil.test/x" 1 2 "$tmp/a.tga" || ko ext-refuse "make-host c"
@@ -487,12 +574,20 @@ limit" "$out"
     want_not host-images "$b64b" "$html"
     if printf '%s' "$html" | grep -Eiq 'https?://|//[a-z0-9]|<link|@import|<script|(src|href)="[^d#]'; then ko ext-none "external reference in the report"; fi
     [ -n "$html" ] || ko ext-none "no report"
+    fi
+    if on ext-b64; then
     out=$(python3 -I "$HELP" "$d" ext-b64 2>&1); want_has ext-b64 "b64 refs 0, outside refs" "$out"; want_not ext-b64 "outside refs 0" "$out"
+    fi
+    if on ext-refuse; then
     out=$($py report --dir "$w/hc" --html "$w/out/bad.html" 2>&1); rc=$?
     want_rc ext-refuse 3 $rc
     [ ! -e "$w/out/bad.html" ] || ko ext-refuse "a report with an external reference was written"
+    fi
+    if on report-path; then
     out=$($py report --dir "$w/ha" --html "$tmp/repo/r.html" 2>&1); want_rc report-path 3 $?
+    fi
     # names and statuses read from another host are not trusted
+    if on 'name-*'; then
     python3 -I "$HELP" "$d" craft-host "$w/ha" "$w/hx1" "$tmp/secret/holiday" y || ko name-abs "craft 1"
     python3 -I "$HELP" "$d" craft-host "$w/ha" "$w/hx2" "../../secret/holiday" y || ko name-abs "craft 2"
     for h in hx1 hx2; do
@@ -504,9 +599,13 @@ limit" "$out"
     awk -F'\t' 'BEGIN { OFS = "\t" } NR > 1 { $3 = "weird" } { print }' "$w/hb/results.tsv" > "$w/hx3/results.tsv"
     out=$($py report --dir "$w/ha" --other "$w/hx3" --html "$w/out/hx3.html" 2>&1); want_rc name-status 1 $?
     want_has name-status "the status 'weird'" "$out"
+    fi
+    if on crop-plain; then
     out=$(python3 -I "$HELP" "$d" read-crop "$w/rc" 2>&1)
     want_has crop-plain "b'CROP' None None None None None" "$out"
+    fi
     # a rerun that skipped fx1-s50 does not show the crop an earlier run left for it
+    if on crop-status; then
     python3 -I "$HELP" "$d" stale-crop "$w/ha" "$w/hs" || ko crop-status "stale-crop"
     out=$($py report --dir "$w/hs" --html "$w/out/hs.html" 2>&1); want_rc crop-status 0 $?
     html2=$(cat "$w/out/hs.html" 2>/dev/null)
@@ -514,11 +613,13 @@ limit" "$out"
     b64s=$(printf 'STALE-CROP-BYTES' | base64 | tr -d '\n')
     want_not crop-status "$b64s" "$html2"
     want_has crop-status "$b64a" "$html2"
+    fi
 
     fi
 
     # files a report reads or writes
     if has io; then
+    if on 'io-*'; then
     [ -d "$w/ha" ] || python3 -I "$HELP" "$d" make-host "$w/ha" hosta 100 140 "$tmp/a.tga" || ko io-hardlink "make-host"
     cp -R "$w/ha" "$w/hf"; rm "$w/hf/results.tsv"; mkfifo "$w/hf/results.tsv"
     out=$(python3 -I "$HELP" "$d" read-fifo "$w/hf" 2>&1); want_has io-fifo "not a regular file" "$out"
@@ -526,11 +627,16 @@ limit" "$out"
     out=$($py report --dir "$w/ha" --html "$w/hl/h.html" 2>&1); want_rc io-hardlink 0 $?
     [ "$(cat "$w/tracked.html")" = tracked ] || ko io-hardlink "the report was written through the hard link"
     case $(cat "$w/hl/h.html") in "<!doctype html>"*) ;; *) ko io-hardlink "no report at the linked path";; esac
+    fi
+    if on 'record-*'; then
     mkdir -p "$w/rs"; printf 'set timedemo 1\n' > "$w/rs/world.cfg"
     out=$(python3 -I "$HELP" "$d" record-env "$w/rs" /opt/other/quake2 2>&1)
     want_has record-bin "PINS_BIN /opt/other/quake2" "$out"
     want_has record-scratch "scratch ['mfxr-world-t.cfg'] left []" "$out"
+    fi
+    if on clear-scratch; then
     mkdir -p "$w/cs"; out=$(python3 -I "$HELP" "$d" clear-scratch "$w/cs" 2>&1); [ "$out" = "left keep.cfg" ] || ko clear-scratch "$out"
+    fi
 
     fi
 
@@ -538,10 +644,12 @@ limit" "$out"
     # the crops (through the stub pins.sh of the tree copy), the locks, a signal
     if has run; then
     export MFX_NATIVE_TGA="$tmp/a.tga" MFX_OPT_TGA="$tmp/other.tga"
+    # (TASK306) setup of its own: build-unknown and run-lock-scen run the binary outside a build tree
+    mkeng "$w/loose" "$tmp/eng-cfg"
+    if on build-stale build-commit build-family e2e-run e2e-restored e2e-leak e2e-status e2e-quality e2e-crop e2e-index rdir-exists crops-stale; then
     mkeng "$w/ft/release" "$tmp/eng-cfg"; mkdir -p "$w/ft/src"; touch "$w/ft/Makefile"
     git -C "$w/ft" init -q && git -C "$w/ft" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x || ko build-commit "fixture"
     want=$(git -C "$w/ft" rev-parse --short=8 HEAD)
-    mkeng "$w/loose" "$tmp/eng-cfg"
     out=$(PATH="$tmp/makefail:$PATH" e2e "$w/ft/release/quake2" "$w/oa" 2>&1); want_rc build-stale 3 $?
     want_has build-stale "out of date" "$out"
     mkdir -p "$w/oa" "$w/ob"
@@ -561,7 +669,9 @@ limit" "$out"
     want_has e2e-quality "ssim_less_than_one yes" "$out"
     want_has e2e-crop "crop_differs yes" "$out"
     want_has e2e-index "index frame 120 " "$out"
+    fi
     # the same day again: refused, then replaced, with the earlier crops gone
+    if on rdir-exists crops-stale e2e-leak e2e-restored; then
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ft/release/quake2" "$w/oa" 2>&1); want_rc rdir-exists 3 $?
     want_has rdir-exists "pass --replace" "$out"
     mkdir -p "$rd/crops"; printf 'old\n' > "$rd/crops/old__x.png"
@@ -569,18 +679,24 @@ limit" "$out"
     [ ! -e "$rd/crops/old__x.png" ] || ko crops-stale "the earlier run's crop is still there"
     want_not e2e-leak "seen:" "$(cat "$w/trace2" 2>/dev/null)"
     [ "$(cat "$w/ft/release/baseq2/config.cfg")" = 'set owner_cvar "7"' ] || ko e2e-restored "config.cfg after the second run"
+    fi
     # a binary that is not in a build tree is not checked, its commit is unknown, and it says so
+    if on build-unknown; then
     out=$(PATH="$tmp/makefail:$PATH" e2e "$w/loose/quake2" "$w/ob" 2>&1); want_rc build-unknown 0 $?
     want_has build-unknown "not checked for freshness" "$out"
     rl=$(ls -d "$w"/ob/metalfx-t1-* 2>/dev/null | head -1)
     want_has build-unknown "commit	unknown" "$(cat "$rl/meta.tsv" 2>/dev/null)"
     want_has build-unknown "build	not checked" "$(cat "$rl/meta.tsv" 2>/dev/null)"
+    fi
     # the caller's checkout is not touched: the run's scratch scenarios were in the tree copy, and
     # a file of that name in the checkout (here: the real one) is still there
+    if on e2e-tree; then
     [ -f "$root/scripts/pins.sh" ] || ko e2e-tree "no pins.sh in the checkout"
     case $d in "$root"/*) ko e2e-tree "the end-to-end run is not in a tree copy";; esac
+    fi
     # one run per binary and per scenarios folder: while a run holds the binary, another is refused, and
     # after SIGTERM to the first the owner's config.cfg is back
+    if on 'run-lock-*' e2e-sigterm; then
     mkeng "$w/slow" "$tmp/eng-slow"; mkdir -p "$w/oc" "$w/od" "$w/oe"
     printf 'set owner_cvar "7"\n' > "$w/slow/baseq2/config.cfg"
     # started directly, not through a function, so that $pid is the generator itself
@@ -608,7 +724,9 @@ limit" "$out"
     if kill -0 $pid 2>/dev/null; then kill -KILL $pid 2>/dev/null; ko e2e-sigterm "the run did not end on SIGTERM"; fi
     wait $pid 2>/dev/null
     [ "$(cat "$w/slow/baseq2/config.cfg" 2>/dev/null)" = 'set owner_cvar "7"' ] && [ ! -e "$w/slow/baseq2/config.cfg.mfx-saved" ] || ko e2e-sigterm "the owner's config.cfg was not put back"
+    fi
     # a SIGTERM during record() ends the engine pins.sh started: the stub's long-lived child is gone
+    if on e2e-group; then
     mkeng "$w/nt" "$tmp/eng-cfg"; mkdir -p "$w/of"
     PATH="$tmp/maketrue:$PATH" MFX_STUB_CHILD="$w/childpid" python3 -I "$d/mfx.py" run --out "$w/of" --basedir "$tmp/basedir" --host-name t1 --runs 1 --gpu-runs 1 \
         --scenarios world --only fx1-s75 --timeout 20 --framediff "$tmp/framediff" --ssim "$w/ssim" --bin "$w/nt/quake2" > "$w/nt.log" 2>&1 &
@@ -647,6 +765,7 @@ limit" "$out"
     grep -q '^wait ' "$w/nt-sig.log" || ko e2e-group "the run was never waited for"
     late=$(awk '$1 == "wait" { w = 1; next } w && $1 == "kill" && $2 != "-0"' "$w/nt-sig.log")
     [ -z "$late" ] || ko e2e-group "a signal went to the run's pid after the wait that collected it: $late"
+    fi
 
     fi
 
@@ -661,9 +780,13 @@ limit" "$out"
     # hold of its own, the lock's grace plus 5 s (BENCH_STOP_GRACE=1: 6 s, so at most 11 s); under the
     # generator's own hold, BENCH_STOP_GRACE alone, so that its KILL lands before the lock shell's KILL of
     # the generator (the lock's grace, at least BENCH_STOP_GRACE + 5)
+    if on e2e-lock-grace; then
     out=$(python3 -I "$HELP" "$d" stop-wait 2>&1); [ "$out" = "25 11 25 65 25 25 2000000003 25 25 / 10 1 10 30 10 10 999999999 10 10" ] || ko e2e-lock-grace "$out"
+    fi
+    if on e2e-lock; then
     lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lt/scripts/bench"
     cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lt/scripts/lib/"
+    fi
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
     #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold:
@@ -679,6 +802,7 @@ limit" "$out"
     # First TERM2's term_twice on two processes this check starts (FIX171): one that runs another program
     # on the first SIGTERM (as a pid given to another process would be) gets no second, and is still there;
     # one that does not change gets both, and ends on the second. Each loop ends by itself within 20 s.
+    if on e2e-lock-term2; then
     for how in exec same; do
         rm -f "$w/tt-ready"
         if [ $how = exec ]; then
@@ -703,6 +827,8 @@ limit" "$out"
         fi
         wait $tp 2>/dev/null
     done
+    fi
+    if on e2e-lock; then
     for how in timeout TERM INT TERM2 deaf; do
         st="$w/lt-state-$how"; rm -f "$w/lt-sh" "$w/lt-child" "$w/lt-parent"
         g=1; deaf=; case $how in TERM2) g=5; deaf=1;; deaf) deaf=1;; esac
@@ -766,10 +892,12 @@ limit" "$out"
         [ "$ls" = lock=free ] || ko e2e-lock "$how: the lock is not free afterwards: $ls"
         case $FAILED in *" e2e-lock "*) break;; esac  # one way out failed: the others would wait their bound too
     done
+    fi
     # one hold for the whole run: while another job holds the lock, the generator waits for it before it
     # runs anything, so a record's time limit (4 s in this copy) counts the record alone and not that wait;
     # under the generator's hold each record and each timed engine run passes straight through (the holder
     # they see is metalfx-report)
+    if on e2e-lock-wait e2e-lock-off; then
     lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lk/scripts/bench"
     cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lk/scripts/lib/"
     python3 -I "$HELP" mutate "$d/mfx.py" "$lk/scripts/metalfx-report/mfx.py" 'env=env, timeout=900)' 'env=env, timeout=4)' > "$w/lk-mut.log" ||
@@ -777,6 +905,8 @@ limit" "$out"
     st="$w/lk-state"; bsh="$lk/scripts/bench/bench.sh"
     lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_STOP_GRACE -u CI -u GITHUB_ACTIONS BENCH_LOCK_WAIT=60 BENCH_LOCK_POLL=0.2
           BENCH_STATE="$st" PATH="$tmp/maketrue:$PATH")
+    fi
+    if on e2e-lock-wait; then
     "${lenv[@]}" sh "$bsh" lock run gate -- sleep 10 > "$w/lk-holder.log" 2>&1 &
     hp=$!
     n=0; until BENCH_STATE="$st" sh "$bsh" lock status 2>/dev/null | grep -q '^lock=held label=gate '; do
@@ -801,8 +931,10 @@ limit" "$out"
     # the wait remains
     wait $hp 2>/dev/null
     [ "$(BENCH_STATE="$st" sh "$bsh" lock status 2>&1)" = lock=free ] || ko e2e-lock-wait "the lock is not free afterwards"
+    fi
     # the lock is off, with one line on stderr that names why, as for the entry points: BENCH_LOCK=0, GitHub
     # Actions, no bench core in the tree, no state directory (each run is then refused as out of date)
+    if on e2e-lock-off; then
     mkeng "$w/lo/release" "$tmp/eng-cfg"; mkdir -p "$w/lo/src" "$w/lo-out"; touch "$w/lo/Makefile"
     for why in "BENCH_LOCK=0" "CI (GITHUB_ACTIONS=true)" "no bench core (scripts/bench/bench.sh)" "no state directory (BENCH_STATE, XDG_CACHE_HOME and HOME unset)"; do
         t=$lk
@@ -818,6 +950,7 @@ limit" "$out"
     out=$("${lenv[@]}" PATH="$tmp/makefail:$PATH" python3 -I "$lk/scripts/metalfx-report/mfx.py" run --out "$w/lo-out" --basedir "$tmp/basedir" \
         --host-name t1 --scenarios world --only fx1-s75 --framediff "$tmp/framediff" --ssim "$w/ssim" --bin "$w/lo/release/quake2" 2>&1); rc=$?
     want_rc e2e-lock-off 3 $rc; want_not e2e-lock-off "the host lock is off" "$out"
+    fi
 
     fi
 
@@ -829,6 +962,7 @@ limit" "$out"
     # the option rows' r_metalfx and r_metalfx_scale do not add to)
     for i in $(seq 1 14); do printf 'set mfxpad%d 1\n' $i; done >> "$d/../pins/scenarios/world.cfg"
     printf 'set r_metalfx_scale 1\n' >> "$d/../pins/scenarios/world.cfg"
+    if on e2e-args e2e-script e2e-quality; then
     mkeng "$w/lim" "$tmp/eng-cfg"; mkdir -p "$w/og"
     out=$(PATH="$tmp/maketrue:$PATH" MFX_ARGC="$w/argc" e2e "$w/lim/quake2" "$w/og" 2>&1); want_rc e2e-args 0 $?
     rq=$(ls -d "$w"/og/metalfx-t1-* 2>/dev/null | head -1)
@@ -841,7 +975,9 @@ limit" "$out"
     [ ! -e "$w/lim/baseq2/mfx-run.cfg" ] || ko e2e-script "the console script is left after the run"
     out=$(python3 -I "$HELP" "$d" check-run "$rq" fx1-s75 world 2>&1)
     want_has e2e-quality "ssim_less_than_one yes" "$out"
+    fi
     # a scenario value that cannot be written into a console line refuses the run with the cvar name
+    if on e2e-unsafe e2e-unsafe-clean e2e-script; then
     printf 'set timedemo 1\nset r_drawworld 1;quit\n' > "$d/../pins/scenarios/unsafe.cfg"
     mkeng "$w/uns" "$tmp/eng-cfg"; mkdir -p "$w/ou"
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/uns/quake2" "$w/ou" --scenarios unsafe 2>&1); want_rc e2e-unsafe 3 $?
@@ -851,8 +987,10 @@ limit" "$out"
         || ko e2e-unsafe-clean "the owner's config.cfg is not back: $(ls "$w/uns/baseq2")"
     [ ! -e "$w/uns/baseq2/mfx-run.cfg" ] || ko e2e-script "the console script is left after a refused run"
     rm -f "$d/../pins/scenarios/unsafe.cfg"
+    fi
     # a record whose command line would be over the engine's limit (pins.sh passes every cvar as a +set pair)
     # refuses the run, naming the scenario and the option, before any engine run
+    if on e2e-record-limit; then
     for i in $(seq 1 40); do printf 'set mfxlong%d 1\n' $i; done > "$d/../pins/scenarios/long.cfg"
     mkeng "$w/rl" "$tmp/eng-cfg"; mkdir -p "$w/orl"
     out=$(PATH="$tmp/maketrue:$PATH" MFX_ARGC="$w/argc-rl" e2e "$w/rl/quake2" "$w/orl" --scenarios long 2>&1); want_rc e2e-record-limit 3 $?
@@ -860,8 +998,10 @@ limit" "$out"
     [ ! -s "$w/argc-rl" ] || ko e2e-record-limit "an engine ran before the refusal"
     grep -q owner_cvar "$w/rl/baseq2/config.cfg" 2>/dev/null || ko e2e-record-limit "the owner's config.cfg is not back"
     rm -f "$d/../pins/scenarios/long.cfg"
+    fi
     # an option whose record alone would be over the limit (the scenario with the option's cvars, 129 arguments) is skipped with
     # the reason and the run goes on; the scenario's own record (the native one, 126) is made
+    if on e2e-record-skip; then
     for i in $(seq 1 26); do printf 'set mfxedge%d 1\n' $i; done > "$d/../pins/scenarios/edge.cfg"
     mkeng "$w/ed" "$tmp/eng-cfg"; mkdir -p "$w/oed"
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ed/quake2" "$w/oed" --scenarios edge 2>&1); want_rc e2e-record-skip 0 $?
@@ -869,19 +1009,25 @@ limit" "$out"
     want_has e2e-record-skip "native	edge	ok" "$(cut -f1-3 "$w"/oed/metalfx-t1-*/results.tsv 2>/dev/null)"
     ! grep -qs "^fx1-s75	edge" "$w"/oed/metalfx-t1-*/results.tsv 2>/dev/null || ko e2e-record-skip "the skipped option has a row"
     rm -f "$d/../pins/scenarios/edge.cfg"
+    fi
     # an engine that does not execute the run's console script is an error, never a measured row
+    if on e2e-noexec; then
     mkeng "$w/nx" "$tmp/eng-noexec"; mkdir -p "$w/onx"
     out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/nx/quake2" "$w/onx" 2>&1); want_rc e2e-noexec 1 $?
     want_has e2e-noexec "did not execute the console script mfx-run.cfg" "$out"
     ! grep -qs "	ok	" "$w"/onx/metalfx-t1-*/results.tsv 2>/dev/null || ko e2e-noexec "a row was recorded as measured"
+    fi
     # a relative --bin, from another directory, is the same binary: the script lands where the engine looks
+    if on e2e-relative; then
     mkeng "$w/rel" "$tmp/eng-cfg"; mkdir -p "$w/orel"
     out=$(cd "$w/rel" && PATH="$tmp/maketrue:$PATH" e2e ./quake2 "$w/orel" 2>&1); want_rc e2e-relative 0 $?
     want_has e2e-relative "native	world	ok" "$(cut -f1-3 "$w"/orel/metalfx-t1-*/results.tsv 2>/dev/null)"
+    fi
 
     # a run split into chunks, one --out each, is combined by report with one --dir each; the rows are those of
     # the one full run, and a row two chunks both hold, or a chunk of another commit or setting, is refused
-    mkeng "$w/ck" "$tmp/eng-cfg"; mkdir -p "$w/c0" "$w/c1" "$w/c2"
+    if on 'chunk-*'; then
+    mkeng "$w/ck" "$tmp/eng-cfg"; mkdir -p "$w/c0" "$w/c1" "$w/c2" "$w/out"  # (TASK306) $w/out: the report group made it
     out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c0" --scenarios world,models 2>&1); want_rc chunk-full 0 $?
     out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c1" --scenarios world 2>&1); want_rc chunk-one 0 $?
     out=$(PATH="$tmp/quietup:$tmp/maketrue:$PATH" e2e "$w/ck/quake2" "$w/c2" --scenarios models 2>&1); want_rc chunk-two 0 $?
@@ -918,6 +1064,7 @@ limit" "$out"
         want_has chunk-$k "not chunks of one run: $k is " "$out"
         [ ! -e "$w/out/diff-$k.html" ] || ko chunk-$k "a report was written from chunks that differ in $k"
     done
+    fi
 
     fi
 
@@ -933,6 +1080,7 @@ limit" "$out"
     # engine says it has sent the TERM. The log keeps the line only if run_engine holds the stop signals
     # around its read and append
     if has engine; then
+    if on engine-held-log; then
     for how in hold free read; do
     rm -rf "$w/held"; mkdir -p "$w/held"
     printf '%s\n' '#!/bin/sh' 'trap "kill -s TERM \$PPID" TERM' 'echo engine-ready' \
@@ -991,10 +1139,12 @@ except SystemExit as e:
     if [ "$how" != free ] && grep -qx unsent "$w/held/out"; then ko engine-held-log "$how: the TERM never landed in its window"; fi
     grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a held TERM: $(cat "$w/held/out")"
     done
+    fi
     # FIX186 slice 2, round 2: an engine that has exited before spawn returns (spawn's proc_start waits
     # until it is a zombie, so its side of the pty is closed) still has its line in the log: run_engine
     # keeps its copy of the slave open until it has read the pty, since the last close of a slave drops
     # what the master has not read
+    if on engine-exit-log; then
     rm -rf "$w/gone"; mkdir -p "$w/gone"
     printf '%s\n' '#!/bin/sh' 'echo engine-done' > "$w/gone/eng"; chmod +x "$w/gone/eng"
     out=$(python3 -I -c 'import subprocess, sys, time
@@ -1020,11 +1170,13 @@ mfx.bounded.proc_start = gone_start
 print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False))' "$d" "$w/gone/eng" "$w/gone/log" < /dev/null 2>&1)
     [ "$out" = "status 0" ] || ko engine-exit-log "the run of an engine that exited at once: $out"
     grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before spawn returned: $out"
+    fi
     # FIX191: what run_engine reads after the engine exits ends within ENGINE_DRAIN however long a writer that left the
     # engine's session (its own setsid) keeps writing to the pty. The writer ends on state: when its write fails
     # (the master closed) or when the stop file appears; the check makes the file after 15 s at the latest, so it is
     # never left running, and sends it no signal (FIX193: by then its pid may no longer be its). ENGINE_DRAIN is 1 s
     # here: the two reads take 2 s at most, and the run must end within 10 s, with the engine's own line in the log
+    if on engine-escaped-log; then
     rm -rf "$w/esc"; mkdir -p "$w/esc"
     printf '%s\n' 'import os, sys, time' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
         'while not os.path.exists(sys.argv[1] + ".stop"):' '    try:' '        os.write(1, b"escaped-writer\n")' \
@@ -1048,10 +1200,14 @@ open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monoton
     awk -v s="$(sed -n 's/.* in \([0-9.]*\)$/\1/p' "$w/esc/eng.done" 2>/dev/null)" 'BEGIN { exit !(s != "" && s < 10.0) }' || ko engine-escaped-log "the run did not end within its bound with a writer outside the engine's session: $(cat "$w/esc/eng.done" 2>/dev/null) $(cat "$w/esc/out")"
     grep -qx 'engine-ready' "$w/esc/log" 2>/dev/null || ko engine-escaped-log "no log, or not the engine's line, with an escaped writer"
     fi
+    fi
 
     # the structural measure
     if has ssim; then
+    if on ssim-one; then
     out=$("$w/ssim" "$tmp/a.tga" "$tmp/a.tga" 2>&1); want_rc ssim-one 0 $?; want_has ssim-one "ssim=1.000000" "$out"
+    fi
+    if on ssim-less ssim-lower ssim-order; then
     s_shift=$("$w/ssim" "$tmp/a.tga" "$tmp/shift.tga" | sed 's/^ssim=\([0-9.-]*\).*/\1/')
     s_block=$("$w/ssim" "$tmp/a.tga" "$tmp/block.tga" | sed 's/^ssim=\([0-9.-]*\).*/\1/')
     s_other=$("$w/ssim" "$tmp/a.tga" "$tmp/other.tga" | sed 's/^ssim=\([0-9.-]*\).*/\1/')
@@ -1059,8 +1215,13 @@ open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monoton
     awk -v v="$s_block" 'BEGIN { exit !(v < 0.9) }' || ko ssim-less "a changed block scored '$s_block'"
     awk -v v="$s_other" 'BEGIN { exit !(v < 0.9) }' || ko ssim-lower "a different image scored '$s_other'"
     awk -v a="$s_shift" -v b="$s_block" -v c="$s_other" 'BEGIN { exit !(a > b && a > c) }' || ko ssim-order "a small shift must score above a big change: $s_shift $s_block $s_other"
+    fi
+    if on ssim-mismatch; then
     out=$("$w/ssim" "$tmp/a.tga" "$tmp/small.tga" 2>&1); want_rc ssim-mismatch 3 $?
+    fi
+    if on ssim-missing; then
     out=$("$w/ssim" "$tmp/a.tga" "$tmp/nonexistent.tga" 2>&1); want_rc ssim-missing 3 $?
+    fi
     fi
 }
 
@@ -1068,7 +1229,8 @@ open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monoton
 FAILED=" "; KO_WHY=
 mkdir "$tmp/real-run"; mktree "$tmp/real-tree" "$SRC/mfx.py" || exit 1
 decoys="other none nops"
-assertions "$tmp/real-tree/scripts/metalfx-report" "$SRC/ssim.c" "$tmp/real-run" "${MFX_GROUPS:-}"  # MFX_GROUPS="lock": only these (while iterating)
+# MFX_GROUPS="lock": only these groups; MFX_ONLY=<case>: only the blocks of that case, as a mutant runs (while iterating)
+assertions "$tmp/real-tree/scripts/metalfx-report" "$SRC/ssim.c" "$tmp/real-run" "${MFX_GROUPS:-}" "${MFX_ONLY:-}"
 decoys=
 # the KILLs at the end of e2e-group and e2e-lock (FIX171), each on a process this check starts that stands in for a
 # pid the system gave to another process (a shell that ends by itself within 20 s), once and not per mutant, since
@@ -1108,21 +1270,21 @@ printf '/release/\n' > "$tmp/noign"; if ign "$tmp/noign"; then bad "the ignore c
 
 # the check on itself (FIX186 slice 2, round 3): a copy of this file whose decoy_end does not restore KO_WHY must fail the
 # assertion that the reasons name only cases that failed (the decoys on the real code call ko on purpose); the copy runs
-# the groups "run" on the real code only
+# the blocks of e2e-group, whose decoys are in the group "run", on the real code only (TASK306: not the whole group)
 if [ -n "$msk" ]; then
     ns=$((ns+1))
 elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" 'FAILED=$df; KO_WHY''=$dk; VERBOSE=$dv' 'FAILED=$df; VERBOSE=$dv' > "$tmp/self-mutant.log"; then
-    out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant.sh" 2>&1); rc=$?
+    out=$(MFX_GROUPS=run MFX_ONLY=e2e-group MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant.sh" 2>&1); rc=$?
     { [ $rc -ne 0 ] && case $out in *"the reasons name cases that did not fail: e2e-"*) true;; *) false;; esac; } || bad "decoy-kowhy-kept: the copy that does not restore KO_WHY was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
 else
     bad "decoy-kowhy-kept: $(cat "$tmp/self-mutant.log")"
 fi
 # the same for FIX204: a copy whose sec() leaves the blank before the load note in must fail chunk-load, the full run's
-# rows read under load against the chunks read on this host (the copy runs the groups "run" on the real code only)
+# rows read under load against the chunks read on this host (the copy runs the blocks of chunk-load on the real code only)
 if [ -n "$msk" ]; then
     ns=$((ns+1))
 elif python3 -I "$HELP" mutate "$0" "$tmp/self-mutant-load.sh" 'cd "$(dirname "$0")''/.."' "cd \"$root\"" "sed -e 's/ "'\[measured under'' load' "sed -e 's/"'\[measured under'' load' > "$tmp/self-mutant-load.log"; then
-    out=$(MFX_GROUPS=run MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant-load.sh" 2>&1); rc=$?
+    out=$(MFX_GROUPS=run MFX_ONLY=chunk-load MFX_REAL_ONLY=1 VERBOSE=0 bash "$tmp/self-mutant-load.sh" 2>&1); rc=$?
     { [ $rc -ne 0 ] && case $out in *"failed: chunk-load ("*) true;; *) false;; esac; } || bad "chunk-load-blank-kept: the copy that keeps the blank before the load note was not refused (rc $rc): $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
 else
     bad "chunk-load-blank-kept: $(cat "$tmp/self-mutant-load.log")"
@@ -1130,19 +1292,21 @@ fi
 
 # mutants: one change of the line each assertion covers; the covered assertion must fail
 nm=0
-mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the background, result in $tmp/res-<name>
-    # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed)
+mutant() { # name covered-id file(py|c|lib|out) old new [old new]...: runs in the background, result in $tmp/res-<name>
+    # (lib: the tree's copy of scripts/lib/bounded.py, which the generator imports, is the one changed;
+    # out: the tree's copy of scripts/lib/outpath.py, its output-path check and sh_group, TASK289)
     local name=$1 id=$2 kind=$3; shift 3
     case " ${MFX_MUTANTS:-} " in "  "|*" $name "*) ;; *) return;; esac  # MFX_MUTANTS="a b": only these (while iterating)
     if [ -n "$msk" ]; then  # the mutants left out: the change is made, and nothing runs
         local from="$SRC/mfx.py"
-        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
+        if [ "$kind" = lib ]; then from="$root/scripts/lib/bounded.py"; elif [ "$kind" = out ]; then from="$root/scripts/lib/outpath.py"; elif [ "$kind" = c ]; then from="$SRC/ssim.c"; fi
         python3 -I "$HELP" mutate "$from" "$tmp/skip.out" "$@" > "$tmp/skip.log" || bad "mutant $name: $(cat "$tmp/skip.log")"
         ns=$((ns+1))
         return
     fi
     nm=$((nm+1))
-    while [ "$(jobs -r | wc -l | tr -d ' ')" -ge 8 ]; do sleep 0.2; done
+    # two at a time (TASK306): the check is one slot of the gate's pool, and more would slow the checks beside it
+    while [ "$(jobs -r | wc -l | tr -d ' ')" -ge 2 ]; do sleep 0.2; done
     (
         # the mutant lives in a tree of its own (scripts/metalfx-report, scripts/pins/scenarios), so that
         # the generator's root is the mutant's and no two mutants share a scenarios folder
@@ -1152,6 +1316,8 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
             python3 -I "$HELP" mutate "$SRC/mfx.py" "$sub/mfx.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         elif [ "$kind" = lib ]; then
             python3 -I "$HELP" mutate "$root/scripts/lib/bounded.py" "$mdir/scripts/lib/bounded.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
+        elif [ "$kind" = out ]; then
+            python3 -I "$HELP" mutate "$root/scripts/lib/outpath.py" "$mdir/scripts/lib/outpath.py" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
         else
             python3 -I "$HELP" mutate "$SRC/ssim.c" "$mdir/ssim.c" "$@" > "$mdir/log" || { echo "bad	mutant $name: $(cat "$mdir/log")" > "$tmp/res-$name"; exit 0; }
             ssrc="$mdir/ssim.c"
@@ -1170,7 +1336,7 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
             ssim-*) g=ssim;;
             *) g=report;;
         esac
-        assertions "$sub" "$ssrc" "$mdir/w" "$g" > "$mdir/out" 2>&1
+        assertions "$sub" "$ssrc" "$mdir/w" "$g" "$id" > "$mdir/out" 2>&1
         case $FAILED in
             *" $id "*) echo "ok	mutant $name killed ($id)" > "$tmp/res-$name";;
             *) echo "bad	mutant $name survived: $id did not fail (failed:$FAILED)" > "$tmp/res-$name";;
@@ -1178,14 +1344,14 @@ mutant() { # name covered-id file(py|c|lib) old new [old new]...: runs in the ba
     ) &
 }
 
-mutant git-dotgit-off git-dotgit py 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:'
-mutant git-tree-off git-tree py 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:' 'if _git_says_inside(deepest):' 'if False:'
-mutant git-answer-ignored git-true py 'return out == "true"' 'return False'
-mutant git-fail-open git-fail py 'raise Refuse("git failed (%s): the output path cannot be checked" % p.stderr.strip()[:200])' 'return False'
-mutant link-allowed-mid link-mid py 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i == len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
-mutant link-allowed-last link-last py 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i < len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
-mutant unwritable-allowed unwritable py 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
-mutant relative-allowed relative py 'if not path or "\0" in path or not os.path.isabs(path):' 'if not path:' 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
+mutant git-dotgit-off git-dotgit out 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:'
+mutant git-tree-off git-tree out 'if os.path.lexists(os.path.join(d, ".git")):' 'if False:' 'if _git_says_inside(deepest):' 'if False:'
+mutant git-answer-ignored git-true out 'return out == "true"' 'return False'
+mutant git-fail-open git-fail out 'raise Refuse("git failed (%s): the output path cannot be checked" % p.stderr.strip()[:200])' 'return False'
+mutant link-allowed-mid link-mid out 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i == len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
+mutant link-allowed-last link-last out 'if stat.S_ISLNK(st.st_mode):' 'if stat.S_ISLNK(st.st_mode) and i < len(parts) - 1:' 'if not stat.S_ISDIR(st.st_mode):' 'if False:'
+mutant unwritable-allowed unwritable out 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
+mutant relative-allowed relative out 'if not path or "\0" in path or not os.path.isabs(path):' 'if not path:' 'if not os.access(deepest, os.W_OK | os.X_OK):' 'if False:'
 mutant write-follows-link write-link py 'os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW' 'os.O_WRONLY | os.O_CREAT'
 mutant every-default-60 plan-every py 'DEFAULT_EVERY = 30' 'DEFAULT_EVERY = 60'
 mutant every-default-literal plan-every py 'default=DEFAULT_EVERY)' 'default=60)'
@@ -1209,7 +1375,7 @@ mutant validation-unchecked probe-validation py 'if VALIDATION_ON not in text:' 
 mutant no-fps-passes timed-nofps py 'raise RuntimeError("no timedemo result (%s)" % log)' 'return 0.0, text'
 mutant load-limit-high load-mark py 'LOAD_QUIET = 8.0 ' 'LOAD_QUIET = 800.0 '
 mutant load-always load-quiet py 'if loads and max(loads) > LOAD_QUIET:' 'if loads:'
-mutant rewrite-refused report-rewrite py 'if file and i == len(parts) - 1 and stat.S_ISREG(st.st_mode):' 'if False:'
+mutant rewrite-refused report-rewrite out 'if file and i == len(parts) - 1 and stat.S_ISREG(st.st_mode):' 'if False:'
 mutant base64-scanned ext-b64 py 'doc = re.sub(r'"'"'(src="data:image/png;base64,)[A-Za-z0-9+/=]*'"'"', r"\1", doc)' 'pass'
 mutant scenario-gated-by-any-cvar plan-present py 'if c not in cvars and c.startswith(GATING_PREFIXES))' 'if c not in cvars)'
 mutant second-host-hidden host-both py 'cells, _ = host_cell(h, sc, oid)' 'cells, _ = host_cell(hosts[0], sc, oid)'
@@ -1338,15 +1504,15 @@ mutant engine-slave-closed-early engine-exit-log py '        p = c.popen
 '
 mutant engine-log-unguarded engine-held-log py '        finally:  # a signal the stop held is raised as it ends' '        except KeyboardInterrupt:  # a signal the stop held is raised as it ends'
 mutant pins-kill-first e2e-lock lib '        if not signal_group(c, signal.SIGTERM):' '        if not signal_group(c, signal.SIGKILL):'
-mutant stop-wait-unfloored e2e-lock-grace py 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
+mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
 mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     try:
         if not signal_group' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
         if not signal_group'
-mutant stop-wait-leading-zero e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
-mutant stop-wait-cap9 e2e-lock-grace py 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
-mutant stop-wait-outlives-lock e2e-lock py 'if LOCK_HELD:' 'if False:'
+mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
+mutant stop-wait-cap9 e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
+mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'
 mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"'
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
