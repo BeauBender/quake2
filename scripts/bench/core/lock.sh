@@ -167,6 +167,10 @@ BENCH_LOCK_OLD=
 BENCH_LOCK_OLDH=
 BENCH_LOCK_OLDOWN=
 BENCH_LOCK_OLDBARE=
+# Load-bearing: bench_lock_old_free removes the path BENCH_LOCK_OLDTMP names
+# and frees <state>/lock by BENCH_LOCK_BRIDGE, so neither may come in from
+# the environment; only bench_lock_old_take sets them, OLDTMP from mktemp
+# (review round 3, security N5).
 BENCH_LOCK_BRIDGE=
 BENCH_LOCK_OLDTMP=
 BENCH_LOCK_OLDWAITED=
@@ -421,6 +425,17 @@ bench_lock_old_mine() {
 	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"
 }
 
+# bench_lock_caller_holds: the caller holds a lock of either generation:
+# the grant hold BENCH_LOCK_TOKEN names (bench_lock_token_held), or an
+# older tree's live hold in <state>/lock whose token= is the caller's
+# (bench_lock_old_mine). An older hold covers every resource: the old lock
+# is the whole host. Every "does the caller hold a lock" test goes here
+# (review round 3: the one predicate for the class of correctness B1 and
+# I1); a test of "this exact grant hold" calls bench_lock_token_held.
+bench_lock_caller_holds() {
+	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || bench_lock_old_mine
+}
+
 # bench_lock_old_wait <needs> <wait> <asked>: lock run's wait, before it
 # asks the grant, while an older tree holds <state>/lock
 # (bench_lock_old_other): one waiting line, then 75 once <wait> seconds
@@ -465,6 +480,11 @@ bench_lock_old_take() {
 			bench_die 70 "cannot write the holder file of the older tree's lock directory, <state>/lock"
 		fi
 		if ! bench_lock_old_busy; then
+			# Not reached from a normal flow: lock run passes straight through
+			# under the caller's own older hold before the grant runs this
+			# lock shell. Kept for a holder that appears in between, which
+			# needs the caller's own hold to be made later (review round 3,
+			# correctness N5).
 			[ -z "$BENCH_LOCK_OLDOWN" ] || return 0
 			if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
 				# freed meanwhile: try again at once, unless mkdir keeps failing
@@ -582,7 +602,9 @@ bench_lock_record() {
 	fi
 	if [ "${BENCH_LOCK_OWNED:-}" = 1 ]; then
 		_lk_k=$BENCH_LOCK_MINE
-	elif bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
+	elif bench_lock_caller_holds; then
+		# a grant hold, or an older tree's hold: <state>/held/<its t- token>,
+		# the directory its release waits on (review round 3, correctness I1)
 		_lk_k=$BENCH_LOCK_TOKEN
 	else
 		if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
@@ -847,13 +869,16 @@ EOW
 }
 
 # bench_lock_covers <needs>: this process runs under a hold of its own
-# (BENCH_LOCK_TOKEN names a holder file of the grant's) that holds every
-# resource in <needs>: the grant, asked with that token and --wait 0 to
-# run true, passes it through (its "passthrough" event, read back from a
-# regular file). Returns 0 then; 69, with the grant's line, when the hold
-# lacks one of them; 1 when there is no such hold.
+# (bench_lock_caller_holds) that holds every resource in <needs>: an older
+# tree's hold, which holds the whole host, or a grant hold the grant,
+# asked with that token and --wait 0 to run true, passes through (its
+# "passthrough" event, read back from a regular file). Returns 0 then; 69,
+# with the grant's line, when the hold lacks one of them; 1 when there is
+# no such hold (review round 3, correctness B1: under an older hold,
+# need_lock's lock run passed straight through to need_lock again).
 bench_lock_covers() {
-	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	bench_lock_caller_holds || return 1
+	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 0
 	bench_grant
 	_lc_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
 	_lc_st=0
