@@ -18,3 +18,9 @@ From the read-only gate-time analysis of 2026-12-05 (a full local gate is about 
 ## Rework round 1: the skip handshake is guarded
 
 `tests/check-identity-env.sh` now exports `GATE_PRE_PUSH_IN_IDENTITY_ENV=1` itself before its inner loop, so its own `env -u` is what lets `check-pre-push-hook` run its cases, and it fails if an inner run prints the skip line ("left to check-identity-env"). `scripts/ci-checks.sh` unsets the variable beside `MAKEFLAGS`. Proofs follow (scratch copies, never the tree).
+
+check-identity-env has no mutant harness of its own, so the proof is by hand, on scratch clones of the rework head (each run alone, rc from the shell):
+
+- Mutant 1, `-u GATE_PRE_PUSH_IN_IDENTITY_ENV` dropped from the inner `env` (tests/check-identity-env.sh): rc=1, `check-identity-env: FAIL: tests/check-pre-push-hook.sh skipped its cases (the gate's skip handshake reached the inner run)`.
+- Mutant 2, the skip at the top of tests/check-pre-push-hook.sh made unconditional (`if [ -x tests/check-identity-env.sh ]`): rc=1, the same FAIL line.
+- Spec I1, `.githooks/pre-push` broken (`exit 0` on line 2), check-identity-env run with `GATE_PRE_PUSH_IN_IDENTITY_ENV=1` in the environment: rc=1, and the inner check-pre-push-hook reports its cases failing, for example `check-pre-push-hook: FAIL: the host-name tool: host-missing: not refused` (also `host-empty`, `user-missing`, `user-empty`).
