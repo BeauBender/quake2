@@ -55,6 +55,7 @@ check-scenario-parsers.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
+check-supervise-ready.sh
 check-title-fit.sh
 check-tvos.sh
 check-unit-sanitizers.sh
