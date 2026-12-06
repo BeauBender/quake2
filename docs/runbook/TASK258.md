@@ -701,7 +701,7 @@ mutant was run alone on `t_lock_bridge` and fails it, before the full runs):
 | `bench_lock_old_take`, called alone with `mktemp` shadowed by a function that fails, dies 70 and `<state>/lock` is gone | `bridge-made-unmarked`: `BENCH_LOCK_BRIDGE=made` is `:` | the free returns at once and the directory stays |
 | the dead-holder case again with `BENCH_LOCK_TOKEN` the dead holder's token (`t-1-2-3`): status 0, a `reclaimed a stale lock: label=deadmine` row, the command's token 16 hex digits, `<state>/lock` gone | `bridge-token-before-live`: `bench_lock_old_busy`'s `bench_lock_old_live ... \|\| return 1` also lets a matching token through (the token test before the liveness test) | the lock run passes through with the dead token: no reclaim row, the directory stays |
 
-Older documents: `docs/plans/bench-harness.md` lines 39-46 and the runbooks
+Older documents: `docs/plans/bench-harness.md` lines 39-46 and the card files
 `docs/runbook/FIX78.md`, `FIX106.md` and `FIX184.md` describe the mkdir lock (its
 holder, queue, reclaim, `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE`); record 0017 and this
 runbook supersede them. They are left as written.
