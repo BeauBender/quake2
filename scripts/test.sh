@@ -205,8 +205,8 @@ gate_serial=""
 # that a long one does not start late and set the gate's wall time
 # (GATE_JOBS=1 ignores it). Wall seconds of one gate on the 6-core build VM
 # with other lanes on it, from the per-check times of a full gate run for
-# TASK299 (scratchpad diag299-gate.log, reported in the TASK305 runbook):
-# metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
+# TASK299 (measured on this host's TASK299 gate run: a local log, not in the
+# tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
 # ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
 # 86; every other check 114 s or less. An unloaded host is faster, and the
 # order is by these times.
