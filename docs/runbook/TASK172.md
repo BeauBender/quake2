@@ -257,7 +257,8 @@ the device's main screen: nothing in the plist names a display. SDL (`third_part
 SDL_uikitappdelegate.m`) runs `UIApplicationMain` with `SDLUIKitSceneDelegate` as the application delegate;
 `scene:willConnectToSession:` skips only the external-display roles and starts `SDL_main` on the first
 other `UIWindowScene`. `SDL_uikitmodes.m` and `SDL_uikitwindow.m` treat `[UIScreen mainScreen]` as the
-display the window is for, and `UIKit_ComputeViewFrame` takes the frame from the window's scene. So the app
+display the window is for, and `UIKit_ComputeViewFrame` (`SDL_uikitvideo.m`) takes the frame from the
+UIWindow's bounds, falling back to its UIScreen's bounds, and reads no scene. So the app
 is on whichever display the system gives its scene; SDL does not choose one.
 
 ### TASK239: the runs (iPhone Duo simulator, iOS 27.2, runtime `iOS-27-2-iPhone19-4`)
@@ -287,7 +288,8 @@ Frames and logs: `<artifacts>/TASK239/`. Each frame measured by lit-pixel count 
   argument; `simctl io` has `enumerate`, `poll`, `recordVideo`, `screenshot` and `screenConfig power|geometry` only.
   The inner display (`primary-1`) shows nothing in any state here: it is 0 lit with the app running and with none,
   so the simulator does not put a scene (nor SpringBoard) on it.
-- So on the simulator the app cannot be run on the inner display, and a plist scene setting is not the cause
+- So the app cannot be driven onto the inner display on the simulator with `simctl` (Simulator.app's Device
+  menu, a GUI step, was not tried), and a plist scene setting is not the cause
   (none is read for display choice; Info.plist.in is unchanged). A real fold remains the owner's hand step above.
   Not tried: a `UIApplicationSceneManifest` with a configuration, which would only name the delegate and
   role, not a display; and Simulator.app's Device menu, which is a GUI step outside `simctl`.
