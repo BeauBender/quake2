@@ -428,6 +428,9 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `timing` (`bench_lock_covers`: `--wait 0`, `true` as the command, the
   `passthrough` or `refused` event read back from a regular file): covered, it marks
   and goes on in place; not covered, 69; no hold, it becomes `lock run --quiet`.
+  An older tree's hold of the caller's (`bench_lock_old_mine`) covers every
+  resource without asking the grant: the old lock is the whole host (review
+  round 3).
 - The waiting line: the grant's events go to a file in `TMPDIR` that is unlinked at
   once; a watcher reads it as its standard input (no write of the grant's can stall
   on a regular file). At the first `waiting` it prints one line,
@@ -474,7 +477,7 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   with its "reclaimed a stale lock" line and `lock.log` row). While the bridge lasts,
   two grants that could share the host (a `display` and a `cpu` one) run one after the
   other: the second lock shell waits for the first's holder. Removing the bridge (its
-  functions `bench_lock_old_*`, the case `t_lock_bridge` and its six mutants, the
+  functions `bench_lock_old_*` and `bench_lock_caller_holds`'s older arm, the case `t_lock_bridge` and its ten mutants, the
   `MARKED` line in check-bounded-run) needs a card of its own, once no tree on the host
   runs the mkdir lock.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
@@ -645,6 +648,59 @@ Known limits of the bridge, left as they are (review round 2):
   `<state>/lock` that is a symlink to a directory and `rm -f` inside it, as 3b-1's
   reclaim does (same user; correctness N5).
 
+Review round 3 (correctness B1, I1 and I2, security I1, notes correctness N5 and
+security N5). Every finding of rounds 1 to 3 is one class: this tree decides "does
+the caller hold a lock" in several places, and each place had to be taught on its
+own that an older tree's live hold carrying the caller's token is a hold. Round 2
+taught `lock run`; `bench_lock_covers` and `bench_lock_record` were missed. The
+class is now fixed in one place:
+
+- `bench_lock_caller_holds`: true when the caller holds a lock of either
+  generation, the grant hold `BENCH_LOCK_TOKEN` names (`bench_lock_token_held`) or
+  an older tree's live hold in `<state>/lock` whose `token=` is the caller's
+  (`bench_lock_old_mine`). An older hold covers every resource.
+- `bench.sh drift` and `baseline put` under an older tree's hold no longer go
+  round for ever (`need_lock` -> `lock run --quiet` -> the pass-through's `exec`
+  -> `need_lock`): `bench_lock_covers` takes the older hold as covering `timing`
+  (B1).
+- After a supervisor 126 under old -> new, `bench_lock_record` writes
+  `<state>/held/<the outer t- token>/untold.<id>`, the record 3b-1 writes and the
+  older lock shell's release waits on; it refused the older token before (I1).
+- Comments: lock.sh's resets of `BENCH_LOCK_BRIDGE` and `BENCH_LOCK_OLDTMP` are
+  load-bearing (security N5), and `bench_lock_old_take`'s `BENCH_LOCK_OLDOWN` return
+  is not reached from a normal flow (correctness N5).
+
+Every place in `scripts/bench/` and in the scripts that call `bench.sh` that reads
+`bench_lock_token_held`, `BENCH_LOCK_TOKEN` or `BENCH_LOCK_OWNED`, and what it means:
+
+| Call site | Means | Decision |
+|---|---|---|
+| `bench_lock_covers` (`need_lock`'s probe) | the caller holds a lock that holds `<needs>` | the predicate; an older hold returns 0 without the grant, a grant hold asks the grant (changed, B1) |
+| `bench_lock_record`, its branch after `BENCH_LOCK_OWNED` | the caller holds a lock its records can keep | the predicate (changed, I1) |
+| `bench_lock_record`, `[ -n "${BENCH_LOCK_TOKEN:-}" ] \|\| return 0` | a token to resolve the state directory for | kept: no token, no lock, nothing to record |
+| `bench_lock_record`, `BENCH_LOCK_OWNED = 1` | this process is the lock shell | kept: its own hold, `BENCH_LOCK_MINE` |
+| `bench_lock_run`, `if bench_lock_old_mine` | the older arm itself: pass straight through | kept: a grant hold must reach the grant, which passes it through or refuses it (69) |
+| `bench_lock_run`, `GRANT_TOKEN=$BENCH_LOCK_TOKEN` | re-entry into this exact grant hold | kept |
+| `bench_lock_run`, `if bench_lock_token_held` (no watcher) | this exact grant hold: the grant never waits | kept (an older hold has passed through above) |
+| `bench_lock_held`, `GRANT_TOKEN = BENCH_LOCK_TOKEN` | the grant's pass-through of this exact hold | kept |
+| `bench_lock_held`, `BENCH_LOCK_OWNED=1`, `BENCH_LOCK_TOKEN=$GRANT_TOKEN` | becoming the holder | kept |
+| `bench_lock_old_busy`, `token=` against `BENCH_LOCK_TOKEN` | the definition of the older arm (after the liveness test) | kept |
+| `bench_lock_old_other`, `bench_lock_token_held` of the holder's token | that holder is a lock shell of a grant hold | kept: the holder's token, not the caller's |
+| `bench_lock_old_mine`, `! bench_lock_token_held` | the caller's token is not a grant hold | kept: part of the predicate |
+| `bench_quiet_mark` and `bench_quiet_clear`, `BENCH_LOCK_OWNED`; the marker's `hold=$BENCH_LOCK_TOKEN` | this lock shell's own marker; the marker names the hold it was written under | kept: under an older hold the marker names the `t-` token, as 3b-1's does |
+| `bench_lock_release`, `BENCH_LOCK_OWNED` | this process is the lock shell | kept |
+| `scripts/test.sh`, `scripts/coverage.sh`, `scripts/pins.sh` `lock_self`, `scripts/metalfx-report/mfx.py` `lock_self`: `BENCH_LOCK_ENTRY=<label>` and a non-empty `BENCH_LOCK_TOKEN` | the return trip from its own `lock run` | kept: the pass-through under an older hold keeps both, as 3b-1's pass-through does. `test.sh`'s `gate_lock_shell=$PPID` is then the older tree's process, as in 3b-1; `test.sh` and `pins.sh` are not this card's |
+
+New cases in check-bench `t_lock_bridge`, each with the mutant that fails it (each
+mutant was run alone on `t_lock_bridge` and fails it, before the full runs):
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| `bench.sh drift <case> <commit>` under the older tree's `lock run` ends within 20 s with the adapter's status (2, `no adapter nosuchadapter`) and takes no grant | `covers-no-old-hold`: `bench_lock_covers`'s `bench_lock_token_held ... \|\| return 0` is `\|\| return 1` | the drift goes round through `lock run` until the case reaps it (143) |
+| a record under old -> new (`lock run` of the older tree, then of this one) leaves `held/<the outer t- token>/untold.<id>` | `record-no-old-hold`: the record's `elif bench_lock_caller_holds` is `elif bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"` | "cannot record pid ...: the lock BENCH_LOCK_TOKEN names is not held here", and no record |
+| `bench_lock_old_take`, called alone with `mktemp` shadowed by a function that fails, dies 70 and `<state>/lock` is gone | `bridge-made-unmarked`: `BENCH_LOCK_BRIDGE=made` is `:` | the free returns at once and the directory stays |
+| the dead-holder case again with `BENCH_LOCK_TOKEN` the dead holder's token (`t-1-2-3`): status 0, a `reclaimed a stale lock: label=deadmine` row, the command's token 16 hex digits, `<state>/lock` gone | `bridge-token-before-live`: `bench_lock_old_busy`'s `bench_lock_old_live ... \|\| return 1` also lets a matching token through (the token test before the liveness test) | the lock run passes through with the dead token: no reclaim row, the directory stays |
+
 Older documents: `docs/plans/bench-harness.md` lines 39-46 and the runbooks
 `docs/runbook/FIX78.md`, `FIX106.md` and `FIX184.md` describe the mkdir lock (its
 holder, queue, reclaim, `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE`); record 0017 and this
@@ -660,4 +716,8 @@ the bridge. After review round 2 the lane changes about 3,000 lines against that
 about 1,590 added and 1,420 deleted in the same 9 files. Round 2 (the pass-through
 under an older hold, the one wait bound, the directory freed from the `mkdir` on, four
 cases, four mutants and this text) adds about 245 lines and deletes about 30, in
-`lock.sh`, `check-bench.sh` and this runbook.
+`lock.sh`, `check-bench.sh` and this runbook. After review round 3 the lane changes about
+3,160 lines against that tip: about 1,740 added and 1,420 deleted in the same 9
+files. Round 3 (the one predicate, its use in `bench_lock_covers` and
+`bench_lock_record`, two comments, four cases, four mutants and this text) adds about
+165 lines and deletes about 10, in the same three files.
