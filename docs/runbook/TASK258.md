@@ -95,7 +95,7 @@ that it must refuse for its own reason (kill-frees and timing-drains have two):
 | nested-refused | a nested call that needs more is refused at once (69) | refuse-waits: it asks for the grant instead |
 | kill-frees | a holder ended with KILL frees its grant while its command still runs, and that command's nested call with the dead token is granted like any other call | no-cloexec: descriptors not close-on-exec; stale-token: a dead holder's set is read (`m = read_set(fd);`) |
 | order | an earlier `display cpu` waiter on a busy display holds back a later `cpu` job | no-order: earlier tickets ignored |
-| burst | 10 rounds of 16 `cpu` calls at once with `--cpu 16`, waited on only by process exit: every one exits 0 | no-guard: the guard is never taken |
+| burst | 10 rounds of 16 `cpu` calls with `--cpu 16`, started together by one write on a fifo and waited on only by process exit: every one exits 0 | no-guard: the guard is never taken |
 | wait-bound | a `display` call with `--wait 1` behind a display holder says `timeout` and exits 75 | no-deadline: the deadline check is off |
 | guard-bound | a call with `--wait 1` while a helper holds the guard says `timeout` and exits 75 | blocking-guard: the guard is waited on with no bound |
 | cpu-mismatch | `--cpu 2` on a state that records 4 is refused (78); a call with no `--cpu` takes 4 | cpu-adopts: the refusal is off |

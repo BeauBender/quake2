@@ -31,8 +31,9 @@
 #                               wants display and cpu, waiting on a busy
 #                               display, holds back a later cpu-only job
 #                               (rule 3)
-#               burst           10 rounds of 16 cpu calls at once, with 16
-#                               cpu units: every one exits 0 (the guard)
+#               burst           10 rounds of 16 cpu calls at once (started
+#                               by one write on a fifo), with 16 cpu units:
+#                               every one exits 0 (the guard)
 #               wait-bound      a display call with --wait 1, behind a
 #                               display holder, says timeout and exits 75
 #               guard-bound     a call with --wait 1, while a helper holds
@@ -274,16 +275,21 @@ c_order() {
 	end 3
 }
 
+# each round's 16 calls start on one line each from one fifo, all written
+# in one write, so they ask at nearly the same moment
 c_burst() {
 	_r=0
 	while [ "$_r" -lt 10 ]; do
+		mkfifo "${cd:?}/go$_r" || fail "cannot make the fifo of burst round $_r"
+		exec 8<> "${cd:?}/go$_r"
 		_k=10
 		while [ "$_k" -lt 26 ]; do
-			"$G" --dir "${cd:?}/state" --needs cpu --cpu 16 --wait "$BOUND" -- /usr/bin/true \
-				2>> "${cd:?}/burst.err" < /dev/null &
+			/bin/sh -c 'read x < "$0"; exec "$1" --dir "$2" --needs cpu --cpu 16 --wait "$3" -- /usr/bin/true' \
+				"${cd:?}/go$_r" "$G" "${cd:?}/state" "$BOUND" 2>> "${cd:?}/burst.err" < /dev/null 8<&- &
 			pids[$_k]=$!
 			_k=$((_k + 1))
 		done
+		printf '\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n' >&8
 		_k=10
 		while [ "$_k" -lt 26 ]; do
 			_st=0
@@ -293,6 +299,7 @@ c_burst() {
 				bad "a grant in a burst of 16 exited $_st, not 0 (round $_r: $(head -1 "${cd:?}/burst.err"))"
 			_k=$((_k + 1))
 		done
+		exec 8>&-
 		_r=$((_r + 1))
 	done
 }
