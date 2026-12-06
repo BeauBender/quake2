@@ -1250,6 +1250,32 @@ t_lock_stop() {
 		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
+		# INT to the lock shell alone (lock status's child=), which the
+		# grant never sends on: the lock shell's own INT trap stops the
+		# command and runs the release, so lock run exits 130, the lock.log
+		# row "freed" is written and the quiet marker is gone (TASK258 slice
+		# 3b-2 review, correctness N1: the group INT above may run either
+		# trap, so only this reaches the INT trap for sure).
+		set -m
+		sh "$R/bench.sh" lock run --quiet lsint -- sh "${E:?}/gc.sh" "${E:?}/gc.lsint" "${E:?}/log" int > "${E:?}/lsint.out" 2>&1 &
+		_h=$!
+		set +m
+		settle "$_h"
+		record "$_h"
+		wait_file 5 "${E:?}/gc.lsint" || bad "stop: the grandchild never started (INT to the lock shell)"
+		_ls=$(B lock status | sed -n 's/^lock=held label=lsint .* child=\([0-9]*\) .*/\1/p')
+		case $_ls in
+		'' | 0* | *[!0-9]*) bad "stop: lock status named no lock shell for lsint" ;;
+		*) kill -s INT "$_ls" ;;
+		esac
+		wait_gone 15 "$_h" || bad "stop: the lock run did not exit on INT to its lock shell"
+		_st=0
+		collect "$_h" 2> /dev/null || _st=$?
+		[ "$_st" -eq 130 ] || bad "stop: wanted exit 130 on INT to the lock shell, got $_st"
+		[ "$(grep -c ' freed label=lsint ' "${E:?}/state/lock.log")" -eq 1 ] || bad "stop: INT to the lock shell wrote no freed row: the release did not run ($(tr '\n' '|' < "${E:?}/state/lock.log"))"
+		[ ! -e "${E:?}/state/quiet" ] || bad "stop: INT to the lock shell left the quiet marker"
+		[ "$(B lock status)" = lock=free ] || bad "stop: INT to the lock shell did not release the lock"
+		outlived "$(cat "${E:?}/gc.lsint")" "stop: a grandchild of the command outlived the lock (INT to the lock shell)"
 		# The command's own INT trap runs: INT is not ignored under the lock.
 		_st=0
 		_out=$(B lock run trapper -- sh -c 'trap "echo handled; exit 5" INT; kill -INT $$; echo unhandled') || _st=$?
@@ -3190,6 +3216,9 @@ mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, displ
 # " label=" loses its head.
 mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
 # A records directory with no live grant not listed by lock status.
+# bench.sh's INT trap gone: an INT to the lock shell alone kills it with
+# no release (correctness N1; the group INT may take the TERM trap).
+mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
 # The waiting-line watcher on kill -0 again, which a zombie grant
 # answers: a caller that reads to EOF before it reaps waits for ever.
 mutant watch-zombie-alive core/lock.sh '	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do' '	while bench_pid_alive "$1"; do' t_lock_needs || mfail=1
