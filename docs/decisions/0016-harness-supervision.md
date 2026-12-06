@@ -6,6 +6,8 @@ to merge; that request is the sign-off, and it covers the change to the
 harness's language rule below.
 Plans: [the bench harness plan](../plans/bench-harness.md) ("Language",
 superseded in part by this record). Card: #752.
+Amended by [record 0017](0017-declared-lock-needs.md) (the lock grants declared
+resources; points 3 and 5).
 
 ## Context
 
