@@ -488,7 +488,25 @@ Contract changes, each to be said again in the pull request:
   Record 0016's quiet evidence covers both, as slice 3b-1 says.
 - The tokens are the grant's, 16 hex digits (they were `t-<pid>-<time>-<random>`).
 
+What a KILL does now. The grant holds the set by flocks of its own process and frees
+it when that process ends or when it has reaped the lock shell, whichever comes
+first; no supervisor and no record holds it. A KILL of the lock shell: the grant reaps
+it (137) and frees the set at once, while the supervisor, which sees its parent go,
+stops the command's group (TERM, the grace, KILL), so that stop can overlap the next
+grant. A KILL of the grant (the lock run's pid): the set is free at once, and the
+lock shell, which nothing signals, runs its command to its end and then releases (its
+lock.log row, the quiet marker, its records). Either way the hold's records, if any,
+stay in `<state>/held/<token>/` with nobody waiting for them: the token's grant is
+gone, so no release reads them. `lock status` lists each such directory as
+`stale=<token> untold=<pids or none> rm -rf '<path>'` (case `t_lock_needs`, mutant
+`stale-unlisted`); remove it by hand once its commands are gone (`untold=none`).
+
 Draining the old lock: the grant does not see a `<state>/lock` directory or a
-`<state>/queue` left by an older harness. Before this part merges, wait until
-`bench.sh lock status` says `lock=free` with no waiter; afterwards remove a leftover
-`<state>/lock` and `<state>/queue` by hand.
+`<state>/queue` left by an older harness, nor the records an older harness wrote in
+`<state>/lock/untold.*`. Before this part merges, wait until `bench.sh lock status`
+says `lock=free` with no waiter; afterwards remove a leftover `<state>/lock` and
+`<state>/queue` by hand. Trees on different commits must not share one `BENCH_STATE`
+across the switch: an older tree's lock and the grant do not exclude each other, and
+a 3a-era nested `bench.sh` writes its records to `<state>/lock/untold.*`, which this
+code never reads. Give each side its own `BENCH_STATE` until every tree on the host
+is on this code.

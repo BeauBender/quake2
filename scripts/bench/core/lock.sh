@@ -764,7 +764,12 @@ bench_lock_held() {
 # " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
 # '<path>'" for each hand record; then a line for each live waiter, in the
 # order they get the lock: "waiter=<n> label=<label> pid=<pid>
-# since=<UTC> needs=<a,b>". The grant's own status when --status fails.
+# since=<UTC> needs=<a,b>"; then, for each records directory under
+# <state>/held whose token no live grant holds (a hold whose lock shell
+# was KILLed, or one of an older harness), "stale=<token> untold=<the
+# recorded pids that may still run, or none> rm -rf '<path>'": nobody
+# waits for those records, so a person removes the directory once its
+# commands are gone. The grant's own status when --status fails.
 bench_lock_status() {
 	bench_lock_init
 	bench_grant
@@ -772,11 +777,12 @@ bench_lock_status() {
 	_ls_r=$(bench_lock_rows) || _ls_st=$?
 	[ "$_ls_st" -eq 0 ] || exit "$_ls_st"
 	_ls_t=$(printf '\t')
-	_ls_h= _ls_i=0
+	_ls_h= _ls_i=0 _ls_live=
 	while IFS=$_ls_t read -r _ls_k _ls_a _ls_n _ls_p _ls_c _ls_s _ls_l; do
 		case $_ls_k in
 		held)
 			_ls_h=1
+			_ls_live="$_ls_live $_ls_a "
 			# The hold's recorded commands that may still run (FIX184), when
 			# any, and the hand records among them: "hand=<ids>" on the lock
 			# line, then a line "hand=<id> rm -f '<path>'" for each (review
@@ -802,4 +808,14 @@ bench_lock_status() {
 $_ls_r
 EOR
 	[ -n "$_ls_h" ] || echo lock=free
+	for _ls_d in "${BENCH_LOCK_HELD:?}"/*; do
+		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue
+		_ls_y=${_ls_d##*/}
+		case $_ls_live in
+		*" $_ls_y "*) continue ;;
+		esac
+		_ls_u=none
+		if bench_lock_hold "$_ls_y" && bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
+		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
+	done
 }

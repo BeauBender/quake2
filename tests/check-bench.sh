@@ -1128,6 +1128,16 @@ t_lock_needs() {
 		bad "needs: a label with blanks, pid= and label= in it did not show whole, with the grant's own pid: $_o"
 	kill -TERM "$_gp" 2> /dev/null || :
 	finish needs "$_gp" 143
+	# A records directory no live grant holds (its lock shell KILLed) is
+	# listed as stale, with its recorded pids that may still run, and the
+	# rm -rf that removes it; it is never waited for.
+	_sd=${E:?}/state/held/0123456789abcdef
+	mkdir -p "${_sd:?}"
+	printf 'pid=%s\nstart=-\nwritten=x\ntoken=0123456789abcdef\n' "$$" > "${_sd:?}/untold.$$"
+	_o=$(B lock status)
+	[ "$_o" = "$(printf "lock=free\nstale=0123456789abcdef untold=%s rm -rf '%s'" "$$" "$_sd")" ] ||
+		bad "needs: a records directory with no live grant was not listed as stale: $_o"
+	rm -rf "${_sd:?}"
 	[ "$fails" -eq 0 ]
 }
 
@@ -1541,7 +1551,8 @@ t_core_id() {
 			_gn=$((_gn + 1))
 		done
 		srec "${_gt:-none}" "$_d" "$_ds1"
-		_l=$(bench_lock_status)
+		# (its first line: the t-stale directory above follows as stale=)
+		_l=$(bench_lock_status | sed -n 1p)
 		case $_l in
 		"lock=held label=stale pid=$_gg child="[0-9]*" alive=yes since="*" needs=cpu untold=$_d") ;;
 		*) nok "record: lock status does not show the live recorded pid: $_l" ;;
@@ -3135,6 +3146,8 @@ mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, displ
 # lock status: label= read from its last match, so a label holding
 # " label=" loses its head.
 mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
+# A records directory with no live grant not listed by lock status.
+mutant stale-unlisted core/lock.sh '		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue' '		continue' t_lock_needs || mfail=1
 # The waiting line never said; the lock.log rows not written.
 mutant watch-silent core/lock.sh 'bench_note "waiting for the lock (needs $2)$_lw_w; at most $3 s"' ':' t_lock_exclusion || mfail=1
 mutant log-no-granted core/lock.sh 'bench_lock_log "granted label=' ': "granted label=' t_lock_queue_status || mfail=1
