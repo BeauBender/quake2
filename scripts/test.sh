@@ -413,4 +413,9 @@ trap - HUP INT TERM
 
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" UPDATE_PINS= TEST_ARGS= test
+# a report, not a gate (TASK232): the supervisor's readiness line, and the
+# one-time marker on the first READY; the status is the gate's own
+if [ -x scripts/supervise-ready.sh ]; then
+	echo "test.sh: supervisor readiness: $(scripts/supervise-ready.sh --mark 2>&1 || :)"
+fi
 echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s"
