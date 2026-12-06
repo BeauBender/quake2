@@ -11,20 +11,37 @@
 #   argument) and its file is not on the allow list below.
 # In an allow-listed .py file the "other" rule holds on ANY line that ends a
 # path at another scripts/ directory (a variable that is put on the path
-# later); a line that copies or makes files (shutil., os.makedirs() is
-# exempt, and so is a name with a dot, a file.
+# later): scripts/<dir> or "scripts", "<dir>" at the end of a call, before a
+# % format, or before a trailing empty element ("scripts", "<dir>", ""). A
+# path that is itself the argument of shutil.<fn>( or os.makedirs( (it comes
+# after the call on its line, the call's closing paren or not) is exempt, so
+# is a name with a dot, a file. A shutil. call elsewhere on the line is not an
+# exemption. A sys.path line there that puts the dirname( of a variable on the
+# path (dirname of a file path assigned earlier) is refused; dirname of
+# __file__ is not.
 # A line that names scripts/lib ("scripts", "lib" in either quote, or a
 # literal scripts/lib) and names no other scripts/ directory is accepted; a
 # bare "lib") is not enough.
 # A call split over several lines is read by its first line only.
+#
+# Known limits (a text lint cannot see these; review them by eye):
+# - a base variable: SC = join(ROOT, "scripts") then join(SC, "<dir>");
+# - pathlib: ROOT / "scripts" / "<dir>", or Path("scripts") / "<dir>";
+# - a directory built by string pieces, a join over a list, or a path read
+#   from a file or the environment;
+# - a path put on sys.path through a second variable that is not a dirname( on
+#   the sys.path line itself (P = os.path.dirname(MF) then insert(P));
+# - a file path (a name with a dot) assigned on a line of its own is accepted
+#   there, whatever later code does with it, except the dirname( case above.
 # The scan fails closed: a root it cannot enter, or one with no file under
 # scripts/ and tests/, is an error, never a clean result.
 #
 # Self-cases first, on a scratch tree: a sys.path.insert of
 # scripts/metalfx-report is refused in a plain file and in an allow-listed
 # one, an argument path is refused outside the allow list, and scripts/lib
-# is accepted; then a revert proof for each rule (other, quote, anyline, lib,
-# failclosed): a copy of this check with that rule taken out accepts the
+# is accepted; the allow-listed spellings dirname, percent, trailing and
+# shutil-same-line are refused; then a revert proof for each rule (other,
+# quote, anyline, lib, failclosed, dirname, percent, trailing, position): a copy of this check with that rule taken out accepts the
 # case, so the case holds by the rule alone.
 #
 #   tests/check-script-imports.sh            the self-cases, then this tree
@@ -54,7 +71,12 @@ scan() {
 		echo "scan: no file under scripts/ or tests/ in ${1:?}, nothing was scanned"
 		return 2
 	fi
-	hits=$(grep -rInE "sys\\.path\\.(insert|append)\\(|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)" --exclude=check-script-imports.sh scripts tests 2> /dev/null)
+	pct=1  # rule: percent
+	trail=1  # rule: trailing
+	pat="sys\\.path\\.(insert|append)\\(|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
+	[ "$pct" = 1 ] && pat="$pat|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *%"
+	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|'')"
+	hits=$(grep -rInE "$pat" --exclude=check-script-imports.sh scripts tests 2> /dev/null)
 	rc=$?
 	if [ "$strict" = 1 ] && [ "$rc" -gt 1 ]; then
 		echo "scan: grep failed ($rc), nothing was scanned"
@@ -67,19 +89,24 @@ scan() {
 		q = "[\047\"]"  # rule: quote
 		anyline = 1  # rule: anyline
 		weak = 0  # rule: lib
+		pos = 1  # rule: position
+		dn = 1  # rule: dirname
 	}
 	# names(): sets other and lib from the scripts/ directories line names
-	function names(line,    t, d) {
-		other = 0; lib = 0; t = line
+	# a path after a shutil.<fn>( or os.makedirs( call on a line that is not an sp line is that
+	# argument of that call and exempt (ex is where the call ends; none on a sys.path line)
+	function names(line,    t, d, off, ex, at) {
+		other = 0; lib = 0; t = line; off = 0; ex = 0
+		if (!sp && match(line, /(shutil\.[A-Za-z0-9_]+|os\.makedirs) *\(/)) ex = pos ? RSTART + RLENGTH : 1
 		while (match(t, /scripts\/[A-Za-z0-9_.-]+/)) {
-			d = substr(t, RSTART + 8, RLENGTH - 8); t = substr(t, RSTART + RLENGTH)
-			if (d == "lib") lib = 1; else other = 1  # rule: other
+			d = substr(t, RSTART + 8, RLENGTH - 8); at = off + RSTART; off += RSTART + RLENGTH - 1; t = substr(t, RSTART + RLENGTH)
+			if (d == "lib") lib = 1; else if (!(ex && at >= ex)) other = 1  # rule: other
 		}
-		t = line
+		t = line; off = 0
 		while (match(t, q "scripts" q " *, *" q "[^\047\".]*" q)) {
-			d = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+			d = substr(t, RSTART, RLENGTH); at = off + RSTART; off += RSTART + RLENGTH - 1; t = substr(t, RSTART + RLENGTH)
 			sub("^" q "scripts" q " *, *" q, "", d); sub(q "$", "", d)
-			if (d == "lib") lib = 1; else other = 1  # rule: other
+			if (d == "lib") lib = 1; else if (!(ex && at >= ex)) other = 1  # rule: other
 		}
 		if (weak && line ~ /"lib"\)/) lib = 1
 	}
@@ -91,12 +118,13 @@ scan() {
 		if (!sp) {
 			# any line of an allow-listed Python file: a directory of another scripts/ tree is refused
 			# (a line that copies or makes files names the tree it works on, not a path to import from)
-			if (anyline && (file in ok) && file ~ /\.py$/ && line !~ /shutil\.|os\.makedirs\(/) {
+			if (anyline && (file in ok) && file ~ /\.py$/ && 1) {
 				names(line)
 				if (other) { printf "%s:%s: other: names a scripts/ directory other than scripts/lib, in a file that puts a directory on the path (move the shared code to scripts/lib)\n", file, ln; bad = 1 }
 			}
 			next
 		}
+		if (dn && (file in ok) && file ~ /\.py$/ && line ~ /dirname\(/ && line !~ /__file__/) { printf "%s:%s: other: puts the dirname of a path variable on the path, in an allow-listed file (move the shared code to scripts/lib)\n", file, ln; bad = 1; next }
 		names(line)
 		if (other) { printf "%s:%s: other: puts a scripts/ directory other than scripts/lib on the path (move the shared code to scripts/lib)\n", file, ln; bad = 1; next }
 		if (lib) next
@@ -143,7 +171,7 @@ revert() {
 # the self-cases
 refused plain scripts/tool/a.py other 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "metalfx-report"))'
 refused allowed scripts/pins/rtvar.py other 'import os, sys' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "metalfx-report"))'
-revert allowed 's/else other = 1  # rule: other/else other = 0/'
+revert allowed 's/other = 1  # rule: other/other = 0/'
 refused squote scripts/pins/rtvar.py other 'import os, sys' "sys.path.insert(1, os.path.join(ROOT, 'scripts', 'metalfx-report'))"
 revert squote 's/q = "\[\\047\\"\]"  # rule: quote/q = "\\""/'
 refused variable scripts/pins/rtvar.py other 'import os, sys' 'MF = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, MF)'
@@ -151,6 +179,16 @@ revert variable 's/anyline = 1  # rule: anyline/anyline = 0/'
 refused variable2 scripts/pins/rtvar.py other 'import os, sys' "MF = os.path.join(ROOT, 'scripts' , 'metalfx-report')" 'sys.path.insert(1, MF)'
 refused libvar2 scripts/tool/d.py unnamed 'import os, sys' 'sys.path.insert(0, os.path.join(M, "lib"))'
 revert libvar2 's/weak = 0  # rule: lib/weak = 1/'
+refused dirname scripts/pins/rtvar.py other 'import os, sys' 'MF = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'sys.path.insert(1, os.path.dirname(MF))'
+revert dirname 's/dn = 1  # rule: dirname/dn = 0/'
+refused dirname2 scripts/pins/rtvar.py other 'import os, sys' 'MF = "%s/scripts/metalfx-report/mfx.py" % ROOT' 'sys.path.insert(1, os.path.dirname(MF))'
+revert dirname2 's/dn = 1  # rule: dirname/dn = 0/'
+refused percent scripts/pins/rtvar.py other 'import os, sys' 'D = "%s/scripts/metalfx-report" % ROOT' 'sys.path.insert(1, D)'
+revert percent 's/pct=1  # rule: percent/pct=0/'
+refused shutilline scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.join(ROOT, "scripts", "metalfx-report"); shutil.copy2(A, B)' 'sys.path.insert(1, D)'
+revert shutilline 's/pos = 1  # rule: position/pos = 0/'
+refused trailing scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.join(ROOT, "scripts", "metalfx-report", "")' 'sys.path.insert(1, D)'
+revert trailing 's/trail=1  # rule: trailing/trail=0/'
 refused argument tests/c.py unnamed 'import sys' 'sys.path.append(sys.argv[1])'
 # an allow-listed file may name a file under another scripts/ directory (a copy, a path to a script)
 mk filename scripts/pins/rtvar.py 'import os, sys' 'MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'for d in ("scripts/metalfx-report", "scripts/bench/core"):' 'shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
