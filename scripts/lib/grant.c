@@ -11,14 +11,23 @@
  * once it holds all of them, and frees them when cmd has been reaped.
  *
  * The state is STATE, a directory owned by this user and not writable by
- * group or others (made with mode 0700 when it is not there). It is opened
- * once, never through a link (O_NOFOLLOW), and checked on that descriptor;
+ * group or others (made with mode 0700 when it is not there). STATE is an
+ * absolute path that ends in neither '/' nor a last component "." or ".."
+ * (64): its last component is the directory itself, and is never a link.
+ * Links in the components before it are followed (macOS's /tmp is one). It
+ * is opened once, with O_NOFOLLOW, and checked on that descriptor;
  * every file in it is opened with openat on that descriptor, so a path
  * renamed or replaced later cannot redirect an open. Every state file is
  * opened without blocking (O_NONBLOCK) and must be a regular file (fstat):
  * anything else (a fifo planted as a ticket, say) is skipped where the file
  * is only read, and refused (70) where it must be written, so no open can
- * hold a call past its --wait. Every unit of a resource is a file in it,
+ * hold a call past its --wait. A state file opened to be written (the
+ * guard, seq, cpu, a unit, a ticket, a holder file) must also have exactly
+ * one name (st_nlink 1), or it is refused (70): a hard link planted in
+ * STATE cannot carry a write to a file elsewhere. A label is kept on one
+ * line, with the C0 and C1 controls (U+0080 to U+009F as UTF-8, and a byte
+ * 0x80 to 0x9f outside a valid sequence) shown as '?'.
+ * Every unit of a resource is a file in it,
  * "u.<resource>.<k>": one for timing, display, simulator and exclusive, N
  * for cpu (--cpu, 2 by default, at most 16). The first call on a state
  * records N in the file "cpu"; a later call that names another --cpu is
@@ -75,8 +84,10 @@
  * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
  * SIGCHLD is set to its default, whatever was inherited, so neither an
  * inherited mask nor an inherited ignore can stop the timer or the wait for
- * cmd. An inherited ignore on INT is kept, here and in cmd (the merge gate
- * runs the gate with INT ignored).
+ * cmd. TERM, HUP and INT (unless INT is ignored) are unblocked there too, so
+ * an inherited mask cannot keep them from being sent on to cmd. An
+ * inherited ignore on INT is kept, here and in cmd (the merge gate runs the
+ * gate with INT ignored).
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
@@ -258,7 +269,7 @@ name(char *buf, size_t size, const char *fmt, ...)
 /*
  * every file of the state: opened in the state directory, never through a
  * link, close-on-exec and without blocking; -1 for anything but a regular
- * file
+ * file, and for one opened to be written that has another name
  */
 static int
 xopen(const char *n, int flags)
@@ -279,6 +290,13 @@ xopen(const char *n, int flags)
 	{
 		close(fd);
 		errno = EINVAL;
+		return -1;
+	}
+	/* a file opened to be written must have no other name: a hard link would carry a write elsewhere */
+	if (fd >= 0 && (flags & O_ACCMODE) != O_RDONLY && st.st_nlink != 1)
+	{
+		close(fd);
+		errno = EMLINK;
 		return -1;
 	}
 	return fd;
@@ -688,17 +706,63 @@ state_dir(int make)
 	}
 }
 
-/* a label as the state files keep it: one line, control characters as '?' */
+/* the length of the valid UTF-8 sequence of 2 to 4 bytes at u, or 0 */
+static size_t
+utf8_len(const unsigned char *u)
+{
+	size_t n = u[0] >= 0xc2 && u[0] <= 0xdf ? 2 : u[0] >= 0xe0 && u[0] <= 0xef ? 3 : u[0] >= 0xf0 && u[0] <= 0xf4 ? 4 : 0, k;
+
+	for (k = 1; k < n; k++)
+	{
+		if ((u[k] & 0xc0) != 0x80)
+		{
+			return 0;
+		}
+	}
+	/* overlong forms, surrogates and code points past U+10FFFF */
+	if ((u[0] == 0xe0 && u[1] < 0xa0) || (u[0] == 0xed && u[1] > 0x9f) || (u[0] == 0xf0 && u[1] < 0x90) ||
+		(u[0] == 0xf4 && u[1] > 0x8f))
+	{
+		return 0;
+	}
+	return n;
+}
+
+/*
+ * a label as the state files keep it: one line, the C0 and C1 controls as
+ * '?' (a byte 0x80 to 0x9f outside a valid UTF-8 sequence, and U+0080 to
+ * U+009F as UTF-8, one '?' each); a sequence that does not fit is cut
+ */
 static void
 clean_label(const char *s, char *out, size_t size)
 {
-	size_t i;
+	const unsigned char *u = (const unsigned char *)s;
+	size_t i = 0, o = 0, n;
 
-	for (i = 0; s[i] != '\0' && i + 1 < size; i++)
+	while (u[i] != '\0' && o + 1 < size)
 	{
-		out[i] = ((unsigned char)s[i] < 0x20 || s[i] == 0x7f) ? '?' : s[i];
+		n = utf8_len(u + i);
+		if (n == 2 && u[i] == 0xc2 && u[i + 1] <= 0x9f)
+		{
+			out[o++] = '?';
+		}
+		else if (n > 1)
+		{
+			if (o + n >= size)
+			{
+				break;
+			}
+			memcpy(out + o, u + i, n);
+			o += n;
+		}
+		else
+		{
+			n = 1;
+			out[o++] = (u[i] < 0x20 || u[i] == 0x7f || (u[i] >= 0x80 && u[i] <= 0x9f)) ? '?' : (char)u[i];
+		}
+		i += n;
 	}
-	out[i] = '\0';
+	out[o] = '\0';
 }
 
 /* the holder file: set, grant pid, command pid, since, label; 0, or -1 */
@@ -825,7 +889,7 @@ main(int argc, char **argv)
 	unsigned char rnd[8];
 	struct sigaction sa, old;
 	posix_spawnattr_t at;
-	sigset_t none, all, alrm;
+	sigset_t none, all, unblk;
 	pid_t pid;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
@@ -883,6 +947,10 @@ main(int argc, char **argv)
 	{
 		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
+	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
+	{
+		die(64, "--dir ends in . or ..: name the directory itself");
+	}
 	argv += i + 1;
 	if (need == 0)
 	{
@@ -895,10 +963,16 @@ main(int argc, char **argv)
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_tick;
 	sigaction(SIGALRM, &sa, NULL);
-	sigemptyset(&alrm);
-	sigaddset(&alrm, SIGALRM);
-	sigprocmask(SIG_UNBLOCK, &alrm, NULL);
 	int_ign = sigaction(SIGINT, NULL, &old) == 0 && old.sa_handler == SIG_IGN;
+	sigemptyset(&unblk);
+	sigaddset(&unblk, SIGALRM);
+	sigaddset(&unblk, SIGTERM);
+	sigaddset(&unblk, SIGHUP);
+	if (int_ign == 0)
+	{
+		sigaddset(&unblk, SIGINT);
+	}
+	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
 	deadline = now_ms() + wait_s * 1000;
 
 	state_dir(!show);

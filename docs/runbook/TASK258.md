@@ -290,6 +290,26 @@ The new cases in `tests/check-grant.sh`, each with the mutant it refuses:
 | int-kept | an inherited INT ignore is kept for the command, and a default INT stays default | int-caught: INT is always caught |
 | dir-link | a state directory given as a symbolic link is refused (70) | dir-follow: no `O_NOFOLLOW` |
 | status | `--status` lists the holder with its pid, its command's pid and its since, then two waiters in queue order. With no waiter left to scan, a planted dead ticket and a planted dead holder file do not show | status-dead: dead files are listed; no-child: the command's pid is never written |
+| dir-dot | `--dir <link>/.` and `--dir <link>/..` are refused (64), and nothing is written in the link's target | dir-dot: no check of the last component |
+| term-blocked | a holder started with `SIGTERM` blocked passes a TERM on to its command, which ends (143) | term-kept: TERM is not unblocked |
+| label-c1 | a label carrying U+009B as UTF-8 (`\xc2\x9b`) and a stray `\x9b` byte shows as `a?b?c` in `--status`, and U+00E9 is kept | c1-utf8: U+0080 to U+009F as UTF-8 are kept; c1-stray: stray bytes 0x80 to 0x9f are kept |
+| seq-hardlink | a hard link planted as `seq` makes the call exit 70, and the file it links to keeps its bytes | nlink-ok: no `st_nlink` check |
+
+The last four rows came from the slice 3a review panel. The rules they hold:
+
+- `--dir` must be an absolute path that ends in neither `/` nor a last component `.`
+  or `..` (64). `O_NOFOLLOW` guards only the last component, so `<link>/.` reached the
+  link's target while `<link>` was refused (70). Links in the components before the last
+  are followed, as macOS's `/tmp` is one.
+- At start-up `SIGTERM`, `SIGHUP` and `SIGINT` (unless INT is inherited as ignored) are
+  unblocked beside `SIGALRM`, so an inherited mask cannot stop them being sent on to the
+  command.
+- A label shows the C0 and C1 controls as `?`: U+0080 to U+009F encoded as UTF-8 (one
+  `?` each), and a byte 0x80 to 0x9f outside a valid UTF-8 sequence. Other valid UTF-8
+  is kept.
+- A state file opened to be written (the guard, `seq`, `cpu`, a unit, a ticket, a holder
+  file) must have exactly one name (`st_nlink` 1) after the `fstat`, or it is refused
+  (70), so a planted hard link cannot carry a write to a file elsewhere.
 
 The plan's mixed burst cannot fail the `close(sfd); unguard();` mutant reliably. The
 units' own locks keep a timing job apart from every other job even without the guard.

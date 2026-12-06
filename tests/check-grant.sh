@@ -73,6 +73,16 @@
 #               status          --status lists the holder (pid, command pid,
 #                               since) and the live waiters in queue order,
 #                               and no dead ticket or holder file
+#             and those of the slice 3a review panel:
+#               dir-dot         a state directory named with a last
+#                               component . or .. is refused (64), and
+#                               nothing is written there
+#               term-blocked    a call started with TERM blocked passes a
+#                               TERM on to its command
+#               label-c1        a C1 control in a label, as a stray byte or
+#                               as UTF-8, shows as '?' in --status
+#               seq-hardlink    a hard link planted as seq is refused (70),
+#                               and the file it links to is left alone
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason.
 #   helper    scripts/lib/grant.sh builds the grant into a scratch tool
@@ -585,7 +595,67 @@ c_status() {
 	end 3
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status"
+# a link's target named through "<link>/." or "<link>/..": refused (64),
+# and nothing is written there
+c_dir_dot() {
+	mkdir -m 700 "${cd:?}/real" "${cd:?}/real/sub" && ln -s "${cd:?}/real/sub" "${cd:?}/link" || fail "cannot make the link"
+	for _d in "${cd:?}/link/." "${cd:?}/link/.."; do
+		_st=0
+		"$G" --dir "$_d" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+		[ "$_st" -eq 64 ] && [ -z "$(ls "${cd:?}/real/sub")" ] && [ "$(ls "${cd:?}/real")" = sub ] ||
+			bad "a state directory ending in . or .. was not refused ($_d: it exited $_st, want 64)"
+	done
+}
+
+# a holder started with TERM blocked: a TERM sent to it reaches its command
+# (default TERM, so it ends, 143). If it does not, the command is ended
+# with its line, so the holder can be reaped.
+c_term_blocked() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the TERM case"
+	exec 7<> "${cd:?}/up"
+	JP=block-term
+	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted display" "a display job was not granted"
+	line7 up "the display job's command did not start"
+	kill -s TERM "${pids[1]}"
+	IFS= read -r -t "$BOUND" _l <&3 || _l=
+	if [ "$_l" != freed ]; then
+		printf 'x\n' 1<> "${cd:?}/c1"
+		bad "a call started with TERM blocked did not pass TERM on to its command (it said '$_l')"
+	fi
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 143 ] || bad "a call started with TERM blocked did not pass TERM on to its command (it exited $_st, want 143)"
+}
+
+# a label with U+009B as UTF-8 and a stray 0x9b byte; U+00E9 stays
+c_label_c1() {
+	mkfifo "${cd:?}/e1" "${cd:?}/c1" || fail "cannot make the fifos of the label case"
+	exec 3<> "${cd:?}/e1"
+	"$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" --label "$(printf 'a\302\233b\233c\303\251d')" --events 3 \
+		-- /bin/sh -c 'read x < "$0"' "${cd:?}/c1" 3> "${cd:?}/e1" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+	pids[1]=$!
+	ev 1 "granted display" "a display job was not granted"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(sed -n 's/.* label=//p' "${cd:?}/st")" = "$(printf 'a?b?c\303\251d')" ] ||
+		bad "a C1 control in a label was not shown as '?' ($(od -An -c "$cd/st" | tr -s ' \n' ' '))"
+	end 1
+}
+
+# a hard link planted as seq: refused (70), and the file it names keeps
+# its bytes
+c_seq_hardlink() {
+	mkdir -m 700 "${cd:?}/state" && printf 'keep\n' > "${cd:?}/victim" && ln "${cd:?}/victim" "${cd:?}/state/seq" ||
+		fail "cannot plant the hard link"
+	_st=0
+	"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 70 ] && [ "$(cat "${cd:?}/victim")" = keep ] ||
+		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -610,9 +680,9 @@ cases() {
 # (which this file holds open) until it is full, "drain FIFO" reads it
 # empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
-# cmd..." execs cmd with SIGALRM blocked or ignored, SIGCHLD ignored, or
-# INT ignored or default (block-alrm, ign-alrm, ign-chld, ign-int, dfl-int,
-# none); "show" says whether INT is ignored (ign) or not (dfl).
+# cmd..." execs cmd with SIGALRM blocked or ignored, SIGCHLD ignored, INT
+# ignored or default, or TERM blocked (block-alrm, ign-alrm, ign-chld,
+# ign-int, dfl-int, block-term, none); "show" says whether INT is ignored (ign) or not (dfl).
 LH=$tmp/lockhold
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <sys/event.h>
@@ -644,6 +714,7 @@ int main(int argc, char **argv) {
 		else if (strcmp(argv[2], "ign-chld") == 0) signal(SIGCHLD, SIG_IGN);
 		else if (strcmp(argv[2], "ign-int") == 0) signal(SIGINT, SIG_IGN);
 		else if (strcmp(argv[2], "dfl-int") == 0) signal(SIGINT, SIG_DFL);
+		else if (strcmp(argv[2], "block-term") == 0) { sigdelset(&set, SIGALRM); sigaddset(&set, SIGTERM); sigprocmask(SIG_BLOCK, &set, NULL); }
 		else if (strcmp(argv[2], "none") != 0) return 64;
 		execv(argv[3], argv + 3);
 		return 127;
@@ -768,7 +839,7 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant burst-no-guard burst-mixed "a mixed burst: a grant exited" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/'
 	mutant alrm-blocked alarm-blocked "a call started with SIGALRM blocked did not time out" \
-		's/^	sigprocmask(SIG_UNBLOCK, &alrm, NULL);$/	(void)alrm;/'
+		's/^	sigaddset(&unblk, SIGALRM);$/	(void)0;/'
 	mutant alrm-ignored alarm-ignored "a call started with SIGALRM ignored did not time out" \
 		's/^	sigaction(SIGALRM, &sa, NULL);$/	(void)0;/'
 	# chld-ignored has no mutant: macOS drops the auto-reaping of an
@@ -782,6 +853,16 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 		's/^	live = !gone(fd);$/	live = 1;/'
 	mutant no-child status "--status did not show the holder, its command and the waiters in order" \
 		's/^		(void)holder_write(hfd, need, pid, since, lab);$/		(void)0;/'
+	mutant dir-dot dir-dot "a state directory ending in . or .. was not refused" \
+		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
+	mutant term-kept term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
+		's/^	sigaddset(&unblk, SIGTERM);$/	(void)0;/'
+	mutant c1-utf8 label-c1 "a C1 control in a label was not shown as '?'" \
+		's/^		if (n == 2 \&\& u\[i\] == 0xc2 \&\& u\[i + 1\] <= 0x9f)$/		if (0)/'
+	mutant c1-stray label-c1 "a C1 control in a label was not shown as '?'" \
+		's/ || (u\[i\] >= 0x80 \&\& u\[i\] <= 0x9f)) ? /) ? /'
+	mutant nlink-ok seq-hardlink "a hard link planted as seq was written through" \
+		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
 else
 	echo "check-grant: mutants skipped (CHECK_GRANT_MUTANTS=0)"
 fi
