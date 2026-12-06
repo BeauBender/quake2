@@ -24,6 +24,7 @@
 # A line that names scripts/lib ("scripts", "lib" in either quote, or a
 # literal scripts/lib) and names no other scripts/ directory is accepted; a
 # bare "lib") is not enough.
+# A call whose span holds an assignment (:=, a walrus) is not exempt.
 # A call split over several lines is read by its first line only.
 #
 # Known limits (a text lint cannot see these; review them by eye):
@@ -35,15 +36,20 @@
 #   the sys.path line itself (P = os.path.dirname(MF) then insert(P));
 # - a file path (a name with a dot) assigned on a line of its own is accepted
 #   there, whatever later code does with it, except the dirname( case above.
-# - a paren inside a string literal ends an exempt call early, so a path
-#   after it on the line is refused (the safe side);
+# - a paren inside a triple-quoted string, or in a string that runs over the
+#   end of the line, is counted: it can end an exempt call early (the safe
+#   side) or stretch it to the end of the line; "..." and single-quoted strings
+#   on one line are skipped;
+# - only the first shutil.<fn>( or os.makedirs( call on a line is exempt, so a
+#   path in a second call on the line is refused (the safe side);
+# - "%s/scripts/<dir>/." % ROOT and a "//" suffix (scripts/<dir>//) are not
+#   read, and a last element of one other character ("scripts", "<dir>", "a")
+#   is not a trailing element;
 # - a __file__ anywhere on the line (a comment included) lifts the dirname
 #   rule for that line; the rule refuses every allow-listed sys.path line
 #   with dirname( and no __file__;
 # - .format(...) and os.path.split(...)[0] build a directory this check does
 #   not read;
-# - an assignment (a walrus) inside the arguments of an exempt call puts its
-#   path under the exemption.
 # The scan fails closed: a root it cannot enter, or one with no file under
 # scripts/ and tests/, is an error, never a clean result.
 #
@@ -52,8 +58,10 @@
 # one, an argument path is refused outside the allow list, and scripts/lib
 # is accepted; the allow-listed spellings dirname, percent, trailing (an empty or dot
 # element too), shutil-same-line, a later statement after a closed call and
-# a space before the paren of os.makedirs are refused; then a revert proof for each rule (other,
-# quote, anyline, lib, failclosed, dirname, percent, trailing, position): a copy of this check with that rule taken out accepts the
+# a space before the paren of os.makedirs, an unbalanced paren in a string
+# before a later statement, and a walrus in an exempt call are refused; then
+# a revert proof for each rule (other, quote, anyline, lib, failclosed,
+# dirname, percent, trailing, position, strparen, walrus): a copy of this check with that rule taken out accepts the
 # case, so the case holds by the rule alone.
 #
 #   tests/check-script-imports.sh            the self-cases, then this tree
@@ -87,7 +95,7 @@ scan() {
 	trail=1  # rule: trailing
 	pat="sys\\.path\\.(insert|append)\\(|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
 	[ "$pct" = 1 ] && pat="$pat|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *%"
-	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|''|\".\"|'.')|[\"'/]scripts/[A-Za-z0-9_-]+/\\.[\"'] *(\\)|\$)"
+	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|''|\"\\.\"|'\\.')|[\"'/]scripts/[A-Za-z0-9_-]+/\\.[\"'] *(\\)|\$)"
 	hits=$(grep -rInE "$pat" --exclude=check-script-imports.sh scripts tests 2> /dev/null)
 	rc=$?
 	if [ "$strict" = 1 ] && [ "$rc" -gt 1 ]; then
@@ -103,22 +111,28 @@ scan() {
 		weak = 0  # rule: lib
 		pos = 1  # rule: position
 		dn = 1  # rule: dirname
+			sq = "\047"
+			qs = 1  # rule: strparen
+			wal = 1  # rule: walrus
 	}
 	# names(): sets other and lib from the scripts/ directories line names
 	# a path inside the parens of a shutil.<fn>( or os.makedirs( call on a line that is not an sp line is an
 	# argument of that call and exempt: ex is where the call opens, ee where its closing paren is
 	# (the end of the line when it is not closed); a path in a later statement is not exempt
-	function names(line,    t, d, off, ex, ee, at, i, c, dp) {
+	function names(line,    t, d, off, ex, ee, at, i, c, dp, qc) {
 		other = 0; lib = 0; t = line; off = 0; ex = 0; ee = length(line) + 1
 		if (!sp && match(line, /(shutil\.[A-Za-z0-9_]+ *|os\.makedirs *)\(/)) {
 			ex = pos ? RSTART + RLENGTH : 1
 			if (pos) {
-				dp = 1
+				dp = 1; qc = ""
 				for (i = ex; i <= length(line); i++) {
 					c = substr(line, i, 1)
+					if (qs && qc != "") { if (c == "\\") i++; else if (c == qc) qc = ""; continue }
+					if (qs && (c == "\"" || c == sq)) { qc = c; continue }
 					if (c == "(") dp++
 					else if (c == ")" && --dp == 0) { ee = i; break }
 				}
+				if (wal && index(substr(line, ex, ee - ex), ":=")) ex = 0
 			}
 		}
 		while (match(t, /scripts\/[A-Za-z0-9_.-]+/)) {
@@ -220,6 +234,17 @@ refused dot scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.join(ROOT,
 revert dot 's/trail=1  # rule: trailing/trail=0/'
 refused dot2 scripts/pins/rtvar.py other 'import os, sys' "D = ROOT + '/scripts/metalfx-report/.'" 'sys.path.insert(1, D)'
 revert dot2 's/trail=1  # rule: trailing/trail=0/'
+refused walrus16 scripts/pins/rtvar.py other 'import os, sys' 'os.makedirs((D := os.path.join(ROOT, "scripts", "metalfx-report")))' 'sys.path.insert(1, D)'
+revert walrus16 's/wal = 1  # rule: walrus/wal = 0/'
+refused walrus17 scripts/pins/rtvar.py other 'import os, sys' 'os.makedirs ((D := os.path.join(ROOT, "scripts", "metalfx-report")))' 'sys.path.insert(1, D)'
+revert walrus17 's/wal = 1  # rule: walrus/wal = 0/'
+refused strparen4 scripts/pins/rtvar.py other 'import os, sys' 'shutil.copy2(A, "(x"); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
+revert strparen4 's/qs = 1  # rule: strparen/qs = 0/'
+refused strparen22 scripts/pins/rtvar.py other 'import os, sys' 'os.makedirs(os.path.join(T, "(")); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
+revert strparen22 's/qs = 1  # rule: strparen/qs = 0/'
+refused strparen21 scripts/pins/rtvar.py other 'import os, sys' 'shutil.copy2(A, ")"); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
+refused strparen4s scripts/pins/rtvar.py other 'import os, sys' "shutil.copy2(A, '(x'); D = os.path.join(ROOT, 'scripts', 'metalfx-report')" 'sys.path.insert(1, D)'
+revert strparen4s 's/qs = 1  # rule: strparen/qs = 0/'
 refused argument tests/c.py unnamed 'import sys' 'sys.path.append(sys.argv[1])'
 # an allow-listed file may name a file under another scripts/ directory (a copy, a path to a script)
 mk filename scripts/pins/rtvar.py 'import os, sys' 'MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'for d in ("scripts/metalfx-report", "scripts/bench/core"):' 'shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
@@ -227,6 +252,9 @@ out=$(scan "${tmp:?}/filename") || bad "self-case filename: a file under scripts
 # the space form of a call exempts the path inside its parens
 mk mkok scripts/pins/rtvar.py 'import os, sys' 'os.makedirs (os.path.join(tree, "scripts", "metalfx-report"), exist_ok=True)' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
 out=$(scan "${tmp:?}/mkok") || bad "self-case mkok: a path inside os.makedirs ( was refused: $out"
+# a trailing one-character element other than a dot is not a trailing element (the dot is literal)
+mk dotlit scripts/pins/rtvar.py 'import os, sys' 'MF = os.path.join(ROOT, "scripts", "metalfx-report", "a")' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
+out=$(scan "${tmp:?}/dotlit") || bad "self-case dotlit: a one-character last element was refused: $out"
 mk lib scripts/tool/b.py 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))' 'sys.path.insert(0, "/x/scripts/lib")' "sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))"
 out=$(scan "${tmp:?}/lib") || bad "self-case: scripts/lib was refused: $out"
 # the fail-closed rule: an empty root and a missing root are not clean
