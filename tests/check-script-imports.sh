@@ -12,11 +12,13 @@
 # In an allow-listed .py file the "other" rule holds on ANY line that ends a
 # path at another scripts/ directory (a variable that is put on the path
 # later): scripts/<dir> or "scripts", "<dir>" at the end of a call, before a
-# % format, or before a trailing empty element ("scripts", "<dir>", ""). A
-# path that is itself the argument of shutil.<fn>( or os.makedirs( (it comes
-# after the call on its line, the call's closing paren or not) is exempt, so
-# is a name with a dot, a file. A shutil. call elsewhere on the line is not an
-# exemption. A sys.path line there that puts the dirname( of a variable on the
+# % format, or before a trailing empty or "." element ("scripts", "<dir>", "" or "."
+# or ".", and scripts/<dir>/.). A
+# path that is itself the argument of shutil.<fn>( or os.makedirs( (a space
+# before the paren is read too) is exempt: it lies between the call's opening
+# paren and its closing paren, or the end of the line when the call is not
+# closed on it. So is a name with a dot, a file. A path in a statement after
+# the closed call, or before it, is not exempt. A sys.path line there that puts the dirname( of a variable on the
 # path (dirname of a file path assigned earlier) is refused; dirname of
 # __file__ is not.
 # A line that names scripts/lib ("scripts", "lib" in either quote, or a
@@ -33,14 +35,24 @@
 #   the sys.path line itself (P = os.path.dirname(MF) then insert(P));
 # - a file path (a name with a dot) assigned on a line of its own is accepted
 #   there, whatever later code does with it, except the dirname( case above.
+# - a paren inside a string literal ends an exempt call early, so a path
+#   after it on the line is refused (the safe side);
+# - a __file__ anywhere on the line (a comment included) lifts the dirname
+#   rule for that line; the rule refuses every allow-listed sys.path line
+#   with dirname( and no __file__;
+# - .format(...) and os.path.split(...)[0] build a directory this check does
+#   not read;
+# - an assignment (a walrus) inside the arguments of an exempt call puts its
+#   path under the exemption.
 # The scan fails closed: a root it cannot enter, or one with no file under
 # scripts/ and tests/, is an error, never a clean result.
 #
 # Self-cases first, on a scratch tree: a sys.path.insert of
 # scripts/metalfx-report is refused in a plain file and in an allow-listed
 # one, an argument path is refused outside the allow list, and scripts/lib
-# is accepted; the allow-listed spellings dirname, percent, trailing and
-# shutil-same-line are refused; then a revert proof for each rule (other,
+# is accepted; the allow-listed spellings dirname, percent, trailing (an empty or dot
+# element too), shutil-same-line, a later statement after a closed call and
+# a space before the paren of os.makedirs are refused; then a revert proof for each rule (other,
 # quote, anyline, lib, failclosed, dirname, percent, trailing, position): a copy of this check with that rule taken out accepts the
 # case, so the case holds by the rule alone.
 #
@@ -75,7 +87,7 @@ scan() {
 	trail=1  # rule: trailing
 	pat="sys\\.path\\.(insert|append)\\(|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
 	[ "$pct" = 1 ] && pat="$pat|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *%"
-	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|'')"
+	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|''|\".\"|'.')|[\"'/]scripts/[A-Za-z0-9_-]+/\\.[\"'] *(\\)|\$)"
 	hits=$(grep -rInE "$pat" --exclude=check-script-imports.sh scripts tests 2> /dev/null)
 	rc=$?
 	if [ "$strict" = 1 ] && [ "$rc" -gt 1 ]; then
@@ -93,20 +105,31 @@ scan() {
 		dn = 1  # rule: dirname
 	}
 	# names(): sets other and lib from the scripts/ directories line names
-	# a path after a shutil.<fn>( or os.makedirs( call on a line that is not an sp line is that
-	# argument of that call and exempt (ex is where the call ends; none on a sys.path line)
-	function names(line,    t, d, off, ex, at) {
-		other = 0; lib = 0; t = line; off = 0; ex = 0
-		if (!sp && match(line, /(shutil\.[A-Za-z0-9_]+|os\.makedirs) *\(/)) ex = pos ? RSTART + RLENGTH : 1
+	# a path inside the parens of a shutil.<fn>( or os.makedirs( call on a line that is not an sp line is an
+	# argument of that call and exempt: ex is where the call opens, ee where its closing paren is
+	# (the end of the line when it is not closed); a path in a later statement is not exempt
+	function names(line,    t, d, off, ex, ee, at, i, c, dp) {
+		other = 0; lib = 0; t = line; off = 0; ex = 0; ee = length(line) + 1
+		if (!sp && match(line, /(shutil\.[A-Za-z0-9_]+ *|os\.makedirs *)\(/)) {
+			ex = pos ? RSTART + RLENGTH : 1
+			if (pos) {
+				dp = 1
+				for (i = ex; i <= length(line); i++) {
+					c = substr(line, i, 1)
+					if (c == "(") dp++
+					else if (c == ")" && --dp == 0) { ee = i; break }
+				}
+			}
+		}
 		while (match(t, /scripts\/[A-Za-z0-9_.-]+/)) {
 			d = substr(t, RSTART + 8, RLENGTH - 8); at = off + RSTART; off += RSTART + RLENGTH - 1; t = substr(t, RSTART + RLENGTH)
-			if (d == "lib") lib = 1; else if (!(ex && at >= ex)) other = 1  # rule: other
+			if (d == "lib") lib = 1; else if (!(ex && at >= ex && at < ee)) other = 1  # rule: other
 		}
 		t = line; off = 0
 		while (match(t, q "scripts" q " *, *" q "[^\047\".]*" q)) {
 			d = substr(t, RSTART, RLENGTH); at = off + RSTART; off += RSTART + RLENGTH - 1; t = substr(t, RSTART + RLENGTH)
 			sub("^" q "scripts" q " *, *" q, "", d); sub(q "$", "", d)
-			if (d == "lib") lib = 1; else if (!(ex && at >= ex)) other = 1  # rule: other
+			if (d == "lib") lib = 1; else if (!(ex && at >= ex && at < ee)) other = 1  # rule: other
 		}
 		if (weak && line ~ /"lib"\)/) lib = 1
 	}
@@ -189,10 +212,21 @@ refused shutilline scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.joi
 revert shutilline 's/pos = 1  # rule: position/pos = 0/'
 refused trailing scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.join(ROOT, "scripts", "metalfx-report", "")' 'sys.path.insert(1, D)'
 revert trailing 's/trail=1  # rule: trailing/trail=0/'
+refused after scripts/pins/rtvar.py other 'import os, sys' 'shutil.copy2(A, B); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
+revert after 's/pos = 1  # rule: position/pos = 0/'
+refused mkspace scripts/pins/rtvar.py other 'import os, sys' 'os.makedirs (T); D = os.path.join(ROOT, "scripts", "metalfx-report")' 'sys.path.insert(1, D)'
+revert mkspace 's/pos = 1  # rule: position/pos = 0/'
+refused dot scripts/pins/rtvar.py other 'import os, sys' 'D = os.path.join(ROOT, "scripts", "metalfx-report", ".")' 'sys.path.insert(1, D)'
+revert dot 's/trail=1  # rule: trailing/trail=0/'
+refused dot2 scripts/pins/rtvar.py other 'import os, sys' "D = ROOT + '/scripts/metalfx-report/.'" 'sys.path.insert(1, D)'
+revert dot2 's/trail=1  # rule: trailing/trail=0/'
 refused argument tests/c.py unnamed 'import sys' 'sys.path.append(sys.argv[1])'
 # an allow-listed file may name a file under another scripts/ directory (a copy, a path to a script)
 mk filename scripts/pins/rtvar.py 'import os, sys' 'MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'for d in ("scripts/metalfx-report", "scripts/bench/core"):' 'shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
 out=$(scan "${tmp:?}/filename") || bad "self-case filename: a file under scripts/metalfx-report was refused: $out"
+# the space form of a call exempts the path inside its parens
+mk mkok scripts/pins/rtvar.py 'import os, sys' 'os.makedirs (os.path.join(tree, "scripts", "metalfx-report"), exist_ok=True)' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
+out=$(scan "${tmp:?}/mkok") || bad "self-case mkok: a path inside os.makedirs ( was refused: $out"
 mk lib scripts/tool/b.py 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))' 'sys.path.insert(0, "/x/scripts/lib")' "sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))"
 out=$(scan "${tmp:?}/lib") || bad "self-case: scripts/lib was refused: $out"
 # the fail-closed rule: an empty root and a missing root are not clean

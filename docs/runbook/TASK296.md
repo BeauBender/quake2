@@ -19,3 +19,24 @@ Not changed: a file path with a dot, assigned on a line of its own (the real
 on a `sys.path` line is refused. The base variable (`SC = join(ROOT, "scripts")`)
 and pathlib (`ROOT / "scripts" / "metalfx-report"`) spellings are a text lint's
 blind spots and are listed as known limits in the check's header.
+
+## Round 1
+
+Panel on head 30bba96: the correctness pass blocked on two shapes in the
+`shutil.`/`os.makedirs(` exemption, and the notes asked for a `"."` element
+and a longer limits list. Changes, each with a self-case and a revert proof:
+
+| Case | Spelling | Rule |
+| --- | --- | --- |
+| `mkspace` | `os.makedirs (T); D = join(ROOT, "scripts", "metalfx-report")` | the call is also read with a space before its paren (`os.makedirs (`, `shutil.copy2 (`); a path outside its parens is not exempt |
+| `after` | `shutil.copy2(A, B); D = join(ROOT, "scripts", "metalfx-report")` | the exemption ends at the call's closing paren (the end of the line if unclosed), so a later statement is refused; both cases are proved by the `position` revert |
+| `dot`, `dot2` | `"scripts", "metalfx-report", "."` and `"/scripts/metalfx-report/."` | the trailing-element rule also reads a `"."` or `'.'` last element and a `/.` suffix |
+| `mkok` | `os.makedirs (join(tree, "scripts", "metalfx-report"), exist_ok=True)` | accepted: a path inside the spaced call is still exempt |
+
+Known limits added to the header: a paren inside a string literal ends an
+exempt call early (the safe side); a `__file__` anywhere on the line, a comment
+included, lifts the dirname rule, which refuses every allow-listed `sys.path`
+line with `dirname(` and no `__file__`; `.format(...)` and
+`os.path.split(...)[0]`; an assignment (walrus) inside an exempt call's
+arguments. Not widened: `sys.path` extend, slice and `+=` detection (a
+follow-up card).
