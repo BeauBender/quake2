@@ -65,7 +65,51 @@ behind. Each dependency is now in the case's own setup:
 
 ## Proof
 
-PROOF-PLACEHOLDER
+Each run was made once, in an extract of the commit (`git archive`), with
+`BENCH_LOCK=0 bash tests/check-metalfx-report.sh`, every mutant on. These
+times are information, not a benchmark: the host was shared with other lanes.
+
+| | commit | start (UTC), 1-minute load | wall | last line |
+|---|---|---|---|---|
+| before | `origin/main` 9a454a502 | 2026-12-06 05:27:53, 8.05 | 2321 s | `check-metalfx-report: ok (132 mutants killed)` |
+| after | this branch | 2026-12-06 06:06:56, 7.85 | 536 s | `check-metalfx-report: ok (132 mutants killed)` |
+
+Every mutant is still refused, and none of the dependencies listed above
+left a mutant alive.
+
+The selector, `scripts/ci-select.sh <map> mutants <changed> <checks>`, takes
+one changed path at a time. It prints the checks whose mutants are left out
+for that change. `== map tests/ci-map.txt` is this branch's map, and the
+second map is `origin/main`'s:
+
+```
+== map tests/ci-map.txt
+scripts/pins/scenarios/iq-a.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-metalfx-report.sh check-require-guards.sh 
+scripts/pins/scenarios/rt-water.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-metalfx-report.sh check-require-guards.sh 
+scripts/pins/scenarios/world.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/scenarios/models.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/framediff.c: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/text/demo1.dm2-every30.txt: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/iqplan.sh: mutants left out: check-bench.sh check-bounded-run.sh check-metalfx-report.sh check-require-guards.sh 
+== map /private/tmp/claude-501/s/167760036724/scratchpad/t306/map-main
+scripts/pins/scenarios/iq-a.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/scenarios/rt-water.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/scenarios/world.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/scenarios/models.cfg: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/framediff.c: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/text/demo1.dm2-every30.txt: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+scripts/pins/iqplan.sh: mutants left out: check-bench.sh check-bounded-run.sh check-require-guards.sh 
+```
+
+On this branch a change to `scenarios/iq-a.cfg` or `scenarios/rt-water.cfg`
+(a scenario the mutants do not read), or to `iqplan.sh`, leaves the
+metalfx-report mutants out. A change to `world.cfg`, `models.cfg`,
+`framediff.c` or `text/` still runs them. On `origin/main`, every
+`scripts/pins/` path ran them.
+
+`tests/check-ci-map.sh`, run once and alone on this branch (506 s), ends
+with `check-ci-map: ok (66 checks in the map, 52 mutants refused)`.
+`tests/check-doc-links.sh` passes.
 
 ## Limits
 
