@@ -387,6 +387,11 @@ fi
 # standard error: on a terminal set to tostop it would stop that child and
 # hang the gate (FIX176). So that standard error is /dev/null for the fork
 # alone; the scheduler gets this script's back on fd 3.
+# One run of check-pre-push-hook per gate (TASK305): check-identity-env runs
+# it under a hostile git environment, the stricter of its two runs, so the
+# gate leaves its standalone run to that check (it says so and passes); CI,
+# which does not run identity-env, and a run by hand still run it whole.
+export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
 gate_sched=
 gate_stop() {
 	gate_unwatch

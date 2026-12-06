@@ -96,7 +96,7 @@ ${HOME:-}" awk '
 fails=0
 for check in tests/check-no-local-identity.sh tests/check-pre-push-hook.sh; do
 	rc=0
-	env GIT_INDEX_FILE="$tmp/index" GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_PREFIX=src/ \
+	env -u GATE_PRE_PUSH_IN_IDENTITY_ENV GIT_INDEX_FILE="$tmp/index" GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_PREFIX=src/ \
 		GIT_CONFIG_GLOBAL="$tmp/hostile.gitconfig" GIT_CONFIG_SYSTEM="$tmp/hostile.gitconfig" \
 		GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$tmp/hooks" \
 		GIT_CONFIG_KEY_1=commit.gpgSign GIT_CONFIG_VALUE_1=true \
