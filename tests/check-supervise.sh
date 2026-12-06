@@ -249,6 +249,94 @@ done
 "$tmp/runner" "$tmp/supervise-cap" "$tmp/fake" /bin/bash || fail "a case failed against the build with a watch table of 8"
 "$tmp/runner" "$tmp/supervise-test" "$tmp/fake-hold" /bin/bash || fail "a case failed against the held fake"
 
+# ledger (TASK232): every run that was spawned appends one line to the run
+# ledger, "<utc> <label> ok" or "<utc> <label> anomaly:<kind>", through one
+# O_APPEND write; the path is SUPERVISE_LEDGER, else supervise-ledger beside
+# the binary (the tool cache's directory, for the cached one). A failed write
+# says one supervise: line and never changes the exit status. The cases run
+# against a build, and print "FAIL <case>: <why>" for each one that fails.
+lre='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z '
+ledger_cases() {
+	_b=$1
+	_d=$(mktemp -d "$tmp/led.XXXXXX") || { echo "FAIL setup: no directory"; return 1; }
+	_bad=0
+	# one case's whole ledger must be exactly <label> <verdict>
+	_only() { # <case> <file> <label> <verdict>
+		if [ ! -f "$2" ] || [ "$(wc -l < "$2" | tr -d ' ')" != 1 ] || ! grep -Eq "${lre}$3 $4\$" "$2"; then
+			echo "FAIL $1: the ledger is not one '$3 $4' line: $([ -f "$2" ] && tr '\n' '|' < "$2")"
+			_bad=1
+		fi
+	}
+	_st=0
+	SUPERVISE_LEDGER=$_d/ok "$_b" --name okcase -- /usr/bin/true 2> "$_d/ok.err" || _st=$?
+	[ "$_st" -eq 0 ] || { echo "FAIL ok: status $_st"; _bad=1; }
+	_only ok "$_d/ok" okcase ok
+	_m=$(stat -f %Lp "$_d/ok" 2> /dev/null)
+	[ "$_m" = 600 ] || { echo "FAIL mode: the ledger is mode '$_m', not 600"; _bad=1; }
+	_st=0
+	SUPERVISE_LEDGER=$_d/st3 "$_b" --name st3case -- /bin/sh -c 'exit 3' 2> /dev/null || _st=$?
+	[ "$_st" -eq 3 ] || { echo "FAIL ok-status: status $_st, want 3"; _bad=1; }
+	_only ok-status "$_d/st3" st3case ok
+	SUPERVISE_LEDGER=$_d/un "$_b" -- /usr/bin/true 2> /dev/null
+	_only unnamed "$_d/un" unnamed ok
+	SUPERVISE_LEDGER=$_d/san "$_b" --name 'a:b@c+d' -- /usr/bin/true 2> /dev/null
+	_only sanitized "$_d/san" 'a_b_c_d' ok
+	_st=0
+	SUPERVISE_TEST_FAULT=status SUPERVISE_LEDGER=$_d/flt "$_b" --name faultcase -- /bin/sh -c 'exit 3' 2> /dev/null || _st=$?
+	[ "$_st" -eq 3 ] || { echo "FAIL anomaly-status: the fault changed the exit status to $_st"; _bad=1; }
+	_only anomaly-status "$_d/flt" faultcase anomaly:status
+	SUPERVISE_LEDGER=$_d/left "$tmp/runner" "$_b" "$tmp/fake" /bin/bash stuck > "$_d/left.out" 2>&1 ||
+		{ echo "FAIL anomaly-left: the stuck case failed: $(tail -n 2 "$_d/left.out" | tr '\n' '|')"; _bad=1; }
+	_only anomaly-left "$_d/left" stuck-case anomaly:left
+	# concurrent runs: no line is torn or lost
+	_i=0
+	while [ "$_i" -lt 24 ]; do
+		SUPERVISE_LEDGER=$_d/conc "$_b" --name "conc$_i" -- /usr/bin/true 2> /dev/null &
+		_i=$((_i + 1))
+	done
+	wait
+	_n=$(wc -l < "$_d/conc" 2> /dev/null | tr -d ' ')
+	_g=$(grep -Ec "${lre}conc[0-9]+ ok\$" "$_d/conc" 2> /dev/null)
+	_u=$(awk '{print $2}' "$_d/conc" 2> /dev/null | sort -u | wc -l | tr -d ' ')
+	{ [ "$_n" = 24 ] && [ "$_g" = 24 ] && [ "$_u" = 24 ]; } || { echo "FAIL concurrent: $_n lines, $_g whole, $_u labels, want 24 each"; _bad=1; }
+	# the default path: supervise-ledger beside the binary
+	mkdir -p "$_d/bin" && cp "$_b" "$_d/bin/supervise" || { echo "FAIL setup: no copy"; return 1; }
+	env -u SUPERVISE_LEDGER "$_d/bin/supervise" --name dflt -- /usr/bin/true 2> /dev/null
+	_only default-path "$_d/bin/supervise-ledger" dflt ok
+	# a failed write: one supervise: line, the command's own status
+	_st=0
+	SUPERVISE_LEDGER=$_d/nodir/ledger "$_b" --name nowrite -- /bin/sh -c 'exit 3' 2> "$_d/nw.err" || _st=$?
+	[ "$_st" -eq 3 ] || { echo "FAIL write-fails: the exit status is $_st, want 3"; _bad=1; }
+	[ "$(grep -c '^supervise: ' "$_d/nw.err")" = 1 ] && [ "$(grep -vc '^supervise: ' "$_d/nw.err")" = 0 ] ||
+		{ echo "FAIL write-fails: stderr is not one supervise: line: $(tr '\n' '|' < "$_d/nw.err")"; _bad=1; }
+	# a symbolic link where the ledger should be is refused, the target untouched
+	ln -s "$_d/target" "$_d/link"
+	_st=0
+	SUPERVISE_LEDGER=$_d/link "$_b" --name linked -- /bin/sh -c 'exit 3' 2> "$_d/ln.err" || _st=$?
+	[ "$_st" -eq 3 ] && [ ! -e "$_d/target" ] && [ "$(grep -c '^supervise: ' "$_d/ln.err")" = 1 ] ||
+		{ echo "FAIL symlink: status $_st, target made: $([ -e "$_d/target" ] && echo yes || echo no), stderr: $(tr '\n' '|' < "$_d/ln.err")"; _bad=1; }
+	return "$_bad"
+}
+ledger_cases "$tmp/supervise-test" > "$tmp/ledger.out" 2>&1 || {
+	cat "$tmp/ledger.out" >&2
+	fail "the run ledger cases (above)"
+}
+echo "check-supervise: the run ledger: ok, anomaly:status, anomaly:left, concurrent appends, the path override and the default, a failed write"
+# ledger mutants: <name> <case> <sed expression>; one line of a copy of supervise.c
+lmutant() {
+	_ln=$1 _lc=$2
+	sed "$3" "$src" > "$tmp/lm-$_ln.c" || fail "ledger mutant $_ln: sed failed"
+	_ld=$(diff "$src" "$tmp/lm-$_ln.c" | grep -c '^>') || _ld=0
+	[ "$_ld" -eq 1 ] || fail "ledger mutant $_ln changes $_ld lines, not 1: its pattern no longer fits supervise.c"
+	# shellcheck disable=SC2086
+	cc -O1 $W -DSUPERVISE_TEST -o "$tmp/lm-$_ln" "$tmp/lm-$_ln.c" > "$tmp/lm-$_ln.cc" 2>&1 ||
+		{ cat "$tmp/lm-$_ln.cc" >&2; fail "ledger mutant $_ln does not build"; }
+	ledger_cases "$tmp/lm-$_ln" > "$tmp/lm-$_ln.out" 2>&1 && fail "ledger mutant $_ln survived"
+	grep -q "^FAIL $_lc: " "$tmp/lm-$_ln.out" || { cat "$tmp/lm-$_ln.out" >&2; fail "ledger mutant $_ln did not fail $_lc"; }
+	echo "check-supervise: ledger mutant $_ln fails $_lc"
+}
+lmutant write-changes-status write-fails 's/^	return st;$/	return sv_ledger_failed ? 126 : st;/'
+
 # sanitizer
 # shellcheck disable=SC2086
 {
