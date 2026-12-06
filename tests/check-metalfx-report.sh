@@ -652,7 +652,7 @@ limit" "$out"
 
     # the host lock (a private BENCH_STATE, the bench harness copied into the tree): the generator takes it
     # once for its whole run, pins.sh passes straight through, and every way out leaves the lock free. The
-    # tree gets the process supervisor's library (scripts/lib/supervise.sh and supervise.c) beside the bench
+    # tree gets the process supervisor's library (scripts/lib/supervise.sh and supervise.c, and the grant.sh and grant.c of the lock since TASK258 slice 3b-2) beside the bench
     # core, as the repository has it: since TASK221 slice 3 the lock runs its command under that supervisor,
     # and a core with no scripts/lib beside it refuses every lock run with 2
     if has lock; then
@@ -663,7 +663,7 @@ limit" "$out"
     # the generator (the lock's grace, at least BENCH_STOP_GRACE + 5)
     out=$(python3 -I "$HELP" "$d" stop-wait 2>&1); [ "$out" = "25 11 25 65 25 25 2000000003 25 25 / 10 1 10 30 10 10 999999999 10 10" ] || ko e2e-lock-grace "$out"
     lt="$w/lt"; mktree "$lt" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lt/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lt/scripts/bench"
-    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lt/scripts/lib/"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lt/scripts/lib/"
     # the ways out during record(), each of which ends the run under the lock, the grandchild included,
     # and leaves the lock free:
     #   timeout  sh_group alone (no hold of its own), so the stub pins.sh is the lock shell of its own hold:
@@ -706,7 +706,7 @@ limit" "$out"
     for how in timeout TERM INT TERM2 deaf; do
         st="$w/lt-state-$how"; rm -f "$w/lt-sh" "$w/lt-child" "$w/lt-parent"
         g=1; deaf=; case $how in TERM2) g=5; deaf=1;; deaf) deaf=1;; esac
-        lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_LOCK_WAIT -u BENCH_LOCK_POLL -u CI -u GITHUB_ACTIONS BENCH_STATE="$st"
+        lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_LOCK_WAIT -u CI -u GITHUB_ACTIONS BENCH_STATE="$st"
               BENCH_STOP_GRACE=$g MFX_STUB_SH="$w/lt-sh" MFX_STUB_CHILD="$w/lt-child" MFX_STUB_PARENT="$w/lt-parent"
               MFX_STUB_DEAF=$deaf PINS_STORE="$w/lt-store-$how" PATH="$tmp/maketrue:$PATH")
         if [ $how = timeout ]; then
@@ -771,11 +771,11 @@ limit" "$out"
     # under the generator's hold each record and each timed engine run passes straight through (the holder
     # they see is metalfx-report)
     lk="$w/lk"; mktree "$lk" "$d/mfx.py"; cp "$tmp/pins-stub-locked" "$lk/scripts/pins.sh"; cp -R "$root/scripts/bench" "$lk/scripts/bench"
-    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$lk/scripts/lib/"
+    cp "$root/scripts/lib/supervise.sh" "$root/scripts/lib/supervise.c" "$root/scripts/lib/grant.sh" "$root/scripts/lib/grant.c" "$lk/scripts/lib/"
     python3 -I "$HELP" mutate "$d/mfx.py" "$lk/scripts/metalfx-report/mfx.py" 'env=env, timeout=900)' 'env=env, timeout=4)' > "$w/lk-mut.log" ||
         ko e2e-lock-wait "cannot shorten the record's limit: $(cat "$w/lk-mut.log")"
     st="$w/lk-state"; bsh="$lk/scripts/bench/bench.sh"
-    lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_STOP_GRACE -u CI -u GITHUB_ACTIONS BENCH_LOCK_WAIT=60 BENCH_LOCK_POLL=0.2
+    lenv=(env -u BENCH_LOCK_TOKEN -u BENCH_LOCK_ENTRY -u BENCH_LOCK -u BENCH_STOP_GRACE -u CI -u GITHUB_ACTIONS BENCH_LOCK_WAIT=60 BENCH_LOCK_CPU=1
           BENCH_STATE="$st" PATH="$tmp/maketrue:$PATH")
     "${lenv[@]}" sh "$bsh" lock run gate -- sleep 10 > "$w/lk-holder.log" 2>&1 &
     hp=$!

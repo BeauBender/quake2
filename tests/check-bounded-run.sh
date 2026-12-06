@@ -136,7 +136,6 @@ nskip=0
 # There is no whole-file entry.
 MARKED='
 scripts/bench/core/common.sh the primitive: bench_pid_alive
-scripts/bench/core/lock.sh the lock: its holder group still has a member; it signals none
 scripts/bench/core/lock.sh the lock: a recorded group still has a member; it signals none
 scripts/lib/supervise.sh sv_wait: its own supervisor is there
 scripts/test.sh the gate parent watch: it polls the caller, and sends TERM only
@@ -1192,15 +1191,15 @@ mutant marker-one-more scripts/gate-checks.sh 'does not pin: one more' '' '
 kill -0 "$$" # bounded-run: allowed: one more
 '
 mutant marker-reason-twice scripts/bench/core/lock.sh 'is on 2 lines' '' '
-kill -0 "$$" # bounded-run: allowed: the lock: its holder group still has a member; it signals none
+kill -0 "$$" # bounded-run: allowed: the lock: a recorded group still has a member; it signals none
 '
-mutant marker-one-less scripts/bench/core/lock.sh 'and no line carries it' ' # bounded-run: allowed: the lock: its holder group still has a member; it signals none' ''
-mutant marker-moved scripts/bench/core/lock.sh 'no rule refuses' ' # bounded-run: allowed: the lock: its holder group still has a member; it signals none' '' '	bench_pid_alive "$_lv_c" && return 0' '	bench_pid_alive "$_lv_c" && return 0 # bounded-run: allowed: the lock: its holder group still has a member; it signals none'
+mutant marker-one-less scripts/bench/core/lock.sh 'and no line carries it' ' # bounded-run: allowed: the lock: a recorded group still has a member; it signals none' ''
+mutant marker-moved scripts/bench/core/lock.sh 'no rule refuses' ' # bounded-run: allowed: the lock: a recorded group still has a member; it signals none' '' '		bench_pid_alive "$_lu_p" || continue' '		bench_pid_alive "$_lu_p" || continue # bounded-run: allowed: the lock: a recorded group still has a member; it signals none'
 mutant marker-joined scripts/ios-device.sh 'a marker covers one' 'if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the script under test outlived the signal
 				kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends the script under test that hung' 'if kill -0 "$spid" 2>/dev/null; then kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: the script under test outlived the signal' '' '
 kill -9 "$$" # bounded-run: allowed: selftest: ends the script under test that hung
 '
-mutant marker-appended scripts/bench/core/lock.sh 'a marker covers one' 'kill -0 -- "-$_lv_c" 2> /dev/null #' 'kill -0 -- "-$_lv_c" 2> /dev/null && kill -9 -- "-$_lv_c" #'
+mutant marker-appended scripts/bench/core/lock.sh 'a marker covers one' 'kill -0 -- "-$_lu_p" 2> /dev/null || continue #' 'kill -0 -- "-$_lu_p" 2> /dev/null && kill -9 -- "-$_lu_p" || continue #'
 mutant marker-in-echo scripts/gate-checks.sh 'followed by a quote' 'gate_end() {' 'gate_end() {
 	kill -9 "$	" 2>/dev/null; echo "# bounded-run: allowed: x"'
 # the source rule
@@ -1975,13 +1974,13 @@ fi
 # end of file on the FIFO means the supervisor (and its tee) are gone.
 # sv_lockrun <root> <mode> sets lr_why (empty: it held):
 #   term  the command ignores TERM from its start, then says "ready" on the
-#         FIFO; a TERM goes to the lock shell. The supervisor must be sent
+#         FIFO; a TERM goes to the lock run (the grant), which sends it on to the lock shell. The supervisor must be sent
 #         TERM ("signal name=TERM"), and at "term-sent" lock status must
 #         still show the lock held: the group ignores TERM and is KILLed
 #         only after the lock's grace (10 s, BENCH_STOP_GRACE=5), so the
 #         lock is held there by construction. Then "reaped", end of file,
 #         exit 143, and the lock free.
-#   int   an INT goes to the lock shell at "spawned": exit 130, the lock
+#   int   an INT goes to the lock run (the grant) at "spawned", which sends the lock shell TERM: exit 143, the lock
 #         free, the command's group gone and no scratch file in TMPDIR.
 sv_lockrun() {
 	_rd=$W/sv-lr-$2-$(basename "$1")
@@ -2036,8 +2035,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 	proc_close
 	PROC_BOUND=$_rb
 	[ -n "$lr_why" ] && return 0
+	# the INT goes to the lock run's pid, the grant, which sends it on to
+	# the lock shell as TERM (TASK258 slice 3b-2): 143 for both
 	_rw=143
-	[ "$2" = term ] || _rw=130
 	[ "$_rs" -eq "$_rw" ] || lr_why="the lock shell exited $_rs, not $_rw ($(tr '\n' '|' < "$_rd/out" | cut -c1-300))"
 	_rl=$(env BENCH_STATE="$_rd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 	[ "$_rl" = lock=free ] || lr_why="${lr_why:+$lr_why; }the lock was not freed: $_rl"
@@ -2055,7 +2055,7 @@ for _lrm in term int; do
 	elif [ "$_lrm" = term ]; then
 		echo "$me: ok   lock run term: a TERM to the lock shell while its command ignores TERM keeps the lock until reaped, then frees it (exit 143)"
 	else
-		echo "$me: ok   lock run int: an INT at spawned: exit 130, the lock free, nothing left"
+		echo "$me: ok   lock run int: an INT to the lock run (the grant) at spawned: exit 143, the lock free, nothing left"
 	fi
 done
 # the mutants, each refused by its own line in the term case: the lock
@@ -2094,7 +2094,7 @@ done
 # pid (its group's id) on the FIFO and reads a second FIFO, so it runs
 # until the case writes there.
 # sv_lockkill <root> <mode> sets lk_why (empty: it held):
-#   sv     the real supervisor alone is KILLed (the holder's child=, the
+#   sv     the real supervisor alone is KILLed (the
 #          command's parent), while the lock shell lives: its "spawned"
 #          with no "reaped" is its 126, so the lock shell records the
 #          group, says the command may still run, keeps the lock while the
@@ -2168,14 +2168,10 @@ sv_lockkill() {
 		lock=held*' alive=yes'*) ;;
 		*) lk_why="the lock was taken as gone while the command's group ran: $_kl" ;;
 		esac
-		if [ "$2" = sv ]; then
-			case $_kl in
-			*" child=$_kq "*) ;;
-			*) lk_why="${lk_why:+$lk_why; }the KILLed pid $_kq is not the holder's child=: $_kl" ;;
-			esac
-		fi
+		# (lock status's child= is the lock shell since TASK258 slice 3b-2,
+		# no longer the supervisor this case KILLs)
 		_ks=0
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 BENCH_LOCK_POLL=0.2 sh "$1/scripts/bench/bench.sh" lock run lk2 -- true > /dev/null 2>&1 || _ks=$?
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk2 -- true > /dev/null 2>&1 || _ks=$?
 		[ "$_ks" -eq 75 ] || lk_why="${lk_why:+$lk_why; }a second lock run exited $_ks while the command ran, not 75"
 	fi
 	# the command ends; the lock shell then frees the lock
@@ -2192,7 +2188,7 @@ sv_lockkill() {
 	fi
 	if [ -z "$lk_why" ]; then
 		_ks=0
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=20 BENCH_LOCK_POLL=0.2 sh "$1/scripts/bench/bench.sh" lock run lk3 -- true > "$_kd/lk3" 2>&1 || _ks=$?
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=20 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk3 -- true > "$_kd/lk3" 2>&1 || _ks=$?
 		[ "$_ks" -eq 0 ] || lk_why="a lock run after the command ended exited $_ks, not 0 ($(tr '\n' '|' < "$_kd/lk3" | cut -c1-300))"
 		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 		[ "$_kl" = lock=free ] || lk_why="${lk_why:+$lk_why; }the lock was not free after that run: $_kl"
