@@ -177,8 +177,8 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   `scripts/lib/grant.c`, built on first use: it hands out the whole set at
   once or none of it, in arrival order, and holds it by file locks of its
   own process, so the kernel frees it however that process ends. There
-  are `BENCH_LOCK_CPU` cpu units (default 2; every call on a state names
-  the same count, else 78). A second caller waits in the foreground,
+  are `BENCH_LOCK_CPU` cpu units (default 1, so two `cpu` jobs do not run
+  at once; every call on a state names the same count, else 78). A second caller waits in the foreground,
   saying once what it needs and who holds the lock, at most
   `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. `lock status`
   shows each holder (its label, pid, needs and since) and each waiter in

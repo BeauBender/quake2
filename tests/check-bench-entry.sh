@@ -627,10 +627,11 @@ st=0
 printf 'pins status=%s\n' "$st" >> "$LOG"
 EOF
 	BENCH_STATE=${T:?}/state
-	# one cpu unit, so a gate (cpu) waits behind another cpu holder
-	BENCH_LOCK_CPU=1
+	# BENCH_LOCK_CPU unset: its default, one cpu unit, so a gate (cpu)
+	# waits behind another cpu holder
+	unset BENCH_LOCK_CPU
 	BENCH_LOCK_WAIT=5
-	export BENCH_STATE BENCH_LOCK_CPU BENCH_LOCK_WAIT
+	export BENCH_STATE BENCH_LOCK_WAIT
 	_b=${T:?}/scripts/bench/bench.sh
 	# The gate alone, LC_ALL unset: one hold, as gate; the selftest passes
 	# straight through it.

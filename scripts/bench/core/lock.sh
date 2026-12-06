@@ -4,7 +4,7 @@
 # scripts/lib/grant.sh; TASK258 slice 3b-2, record 0017). bench.sh lock
 # run [--quiet] [--needs WORDS] asks it for a set of resources (timing,
 # display, simulator, cpu, exclusive; no --needs asks for cpu, --quiet adds
-# timing), with --cpu "${BENCH_LOCK_CPU:-2}" and --wait "$BENCH_LOCK_WAIT"
+# timing), with --cpu "${BENCH_LOCK_CPU:-1}" and --wait "$BENCH_LOCK_WAIT"
 # (default 3600), in the grant's state directory <state>/grant (mode
 # 0700, made by bench_lock_init). The grant holds each unit by an flock of
 # its own process, so the kernel frees it when the grant ends, however it
@@ -563,12 +563,19 @@ bench_lock_rows() {
 # unlinked: no write of the grant's can stall on it). At the first
 # "waiting" it prints "waiting for the lock (needs <needs>) held by
 # <label> (pid <pid>, since <UTC>)[, behind <n> earlier waiters]; at most
-# <wait> s" and ends; it ends silently at any other first event, and when
-# the grant is gone. It sends no signal.
+# <wait> s" and ends; it ends silently at any other first event, when the
+# grant is gone, and <wait> + 30 s after it started. It sends no signal.
+# The grant counts as gone once it has exited (bench_pid_running: a
+# zombie, or a ps that gives no answer, is gone): the grant exits with no
+# event on 64, 70 and 78 and on an early signal, and its parent may reap
+# it only once this watcher has closed the output they share (a caller
+# that reads to EOF first, as $(...) under dash and Python's
+# capture_output do).
 bench_lock_watch() {
 	trap - EXIT HUP TERM
 	_lw_b=
-	while bench_pid_alive "$1"; do
+	_lw_end=$(($(date +%s) + $3 + 30))
+	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do
 		_lw_b=$_lw_b$(cat)
 		case $_lw_b in
 		*waiting*)
@@ -608,7 +615,7 @@ bench_lock_covers() {
 	bench_grant
 	_lc_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
 	_lc_st=0
-	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" --cpu "${BENCH_LOCK_CPU:-2}" --wait 0 \
+	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" --cpu "${BENCH_LOCK_CPU:-1}" --wait 0 \
 		--events 9 -- true 9>> "$_lc_ev" || _lc_st=$?
 	_lc_e=$(cat "$_lc_ev" 2> /dev/null) || _lc_e=
 	rm -f "${_lc_ev:?}"
@@ -666,7 +673,7 @@ bench_lock_run() {
 	[ -n "$_ru_set" ] || _ru_set=cpu
 	_ru_wait=${BENCH_LOCK_WAIT:-3600}
 	bench_is_uint "$_ru_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
-	_ru_cpu=${BENCH_LOCK_CPU:-2}
+	_ru_cpu=${BENCH_LOCK_CPU:-1}
 	if ! bench_is_uint "$_ru_cpu" || [ "$_ru_cpu" -lt 1 ] || [ "$_ru_cpu" -gt 16 ]; then
 		bench_die 2 "BENCH_LOCK_CPU is a whole number of cpu units, 1 to 16"
 	fi
@@ -814,8 +821,11 @@ EOR
 		case $_ls_live in
 		*" $_ls_y "*) continue ;;
 		esac
+		# only a name bench_lock_hold takes (A-Z a-z 0-9 -), never printed
+		# raw otherwise: a name with a newline would forge a status line
+		bench_lock_hold "$_ls_y" || continue
 		_ls_u=none
-		if bench_lock_hold "$_ls_y" && bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
+		if bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
 	done
 }

@@ -38,8 +38,9 @@
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
 # store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_CPU (the
-# lock's cpu units, 1 to 16, default 2; every call on a state must name
-# the same count),
+# lock's cpu units, 1 to 16, default 1, so two cpu jobs never share the
+# host until the callers declare display and timing (TASK258 slice 4
+# raises it to 2); every call on a state must name the same count),
 # BENCH_STOP_GRACE (seconds a stopped command gets between TERM and KILL,
 # default 10; the lock gives its command twice that, and at least that
 # plus 5), BENCH_LOCK_TOKEN (set

@@ -524,16 +524,16 @@ fresh() {
 	mkdir -p "${E:?}/stub"
 	BENCH_STATE=${E:?}/state
 	BENCH_STORE=${E:?}/store
-	# one cpu unit: two lock runs that ask for cpu exclude each other, as
-	# every lock run did before the grant (TASK258 slice 3b-2)
-	BENCH_LOCK_CPU=1
 	BENCH_LOCK_WAIT=10
 	BENCH_SNAP_READER=${tmp:?}/snapstub
 	BENCH_FREQ_PROBE=${tmp:?}/freqstub
 	BENCH_GATE_POLL=0.05
 	STUB=${E:?}/stub
-	export BENCH_STATE BENCH_STORE BENCH_LOCK_CPU BENCH_LOCK_WAIT BENCH_SNAP_READER BENCH_FREQ_PROBE BENCH_GATE_POLL STUB
-	unset BENCH_LOCK_TOKEN BENCH_NULL_VALUES BENCH_NULL_REFUSE BENCH_HASH BENCH_SESSION_ID CLAUDE_CODE_SESSION_ID BENCH_QUIET_TTL 2> /dev/null || true
+	export BENCH_STATE BENCH_STORE BENCH_LOCK_WAIT BENCH_SNAP_READER BENCH_FREQ_PROBE BENCH_GATE_POLL STUB
+	# BENCH_LOCK_CPU unset: its default, one cpu unit, so two lock runs that
+	# ask for cpu exclude each other, as every lock run did before the
+	# grant (TASK258 slice 3b-2)
+	unset BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_NULL_VALUES BENCH_NULL_REFUSE BENCH_HASH BENCH_SESSION_ID CLAUDE_CODE_SESSION_ID BENCH_QUIET_TTL 2> /dev/null || true
 }
 # runfile <case name>: the one run file of the live set of <case name> in
 # the store (the first, when there are more).
@@ -1130,14 +1130,16 @@ t_lock_needs() {
 	finish needs "$_gp" 143
 	# A records directory no live grant holds (its lock shell KILLed) is
 	# listed as stale, with its recorded pids that may still run, and the
-	# rm -rf that removes it; it is never waited for.
+	# rm -rf that removes it; it is never waited for. A directory whose name
+	# is not of A-Z a-z 0-9 and - (here one with a newline and a forged
+	# status line in it) is not listed: its name is never printed raw.
 	_sd=${E:?}/state/held/0123456789abcdef
-	mkdir -p "${_sd:?}"
+	mkdir -p "${_sd:?}" "${E:?}/state/held/$(printf 'x\nlock=held label=forged')"
 	printf 'pid=%s\nstart=-\nwritten=x\ntoken=0123456789abcdef\n' "$$" > "${_sd:?}/untold.$$"
 	_o=$(B lock status)
 	[ "$_o" = "$(printf "lock=free\nstale=0123456789abcdef untold=%s rm -rf '%s'" "$$" "$_sd")" ] ||
-		bad "needs: a records directory with no live grant was not listed as stale: $_o"
-	rm -rf "${_sd:?}"
+		bad "needs: a records directory with no live grant was not listed as stale, or a forged name was listed: $_o"
+	rm -rf "${_sd:?}" "${E:?}/state/held/x"?lock=held*
 	[ "$fails" -eq 0 ]
 }
 
@@ -3158,6 +3160,9 @@ mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, displ
 mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
 # A records directory with no live grant not listed by lock status.
 mutant stale-unlisted core/lock.sh '		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue' '		continue' t_lock_needs || mfail=1
+# A held/ entry whose name bench_lock_hold refuses listed raw (security
+# N2: a newline in it forges a status line).
+mutant stale-raw-name core/lock.sh '		bench_lock_hold "$_ls_y" || continue' '		bench_lock_hold "$_ls_y" || :' t_lock_needs || mfail=1
 # The waiting line never said; the lock.log rows not written.
 mutant watch-silent core/lock.sh 'bench_note "waiting for the lock (needs $2)$_lw_w; at most $3 s"' ':' t_lock_exclusion || mfail=1
 mutant log-no-granted core/lock.sh 'bench_lock_log "granted label=' ': "granted label=' t_lock_queue_status || mfail=1
