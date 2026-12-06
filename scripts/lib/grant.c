@@ -113,6 +113,7 @@ extern char **environ;
 #define GRANT_TICK_MS 200
 #define GRANT_MAXCPU 16
 #define GRANT_MAXWAIT 999999999L
+#define GRANT_CREATE_TRIES 100
 
 enum
 {
@@ -263,9 +264,17 @@ static int
 xopen(const char *n, int flags)
 {
 	struct stat st;
-	int fd;
+	int fd, tries = 0;
 
-	fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+	/*
+	 * an openat with O_CREAT that races a create or an unlink in the same
+	 * directory can fail with ENOENT on macOS (open with the whole path
+	 * does not): tried again, at most GRANT_CREATE_TRIES times
+	 */
+	do
+	{
+		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+	} while (fd < 0 && errno == ENOENT && (flags & O_CREAT) && ++tries < GRANT_CREATE_TRIES);
 	if (fd >= 0 && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)))
 	{
 		close(fd);
