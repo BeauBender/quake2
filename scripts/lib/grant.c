@@ -12,7 +12,10 @@
  * The state is STATE, a directory owned by this user and not writable by
  * group or others (made with mode 0700 when it is not there). Every unit of
  * a resource is a file in it, "u.<resource>.<k>": one for timing, display,
- * simulator and exclusive, N for cpu (--cpu, 2 by default, at most 16). A
+ * simulator and exclusive, N for cpu (--cpu, 2 by default, at most 16). The
+ * first call on a state records N in the file "cpu"; a later call that names
+ * another --cpu is refused (78), and one that names none takes the recorded
+ * N, so every call counts the same units. A
  * unit is held by an advisory lock (flock, LOCK_EX) on a descriptor of this
  * process, so the kernel frees it when this process ends, however it ends
  * (KILL included), with no pid read and no ps. Every descriptor this program
@@ -35,7 +38,9 @@
  * to a waiter that is gone, and is removed by whoever reads it. Between two
  * decisions a waiter blocks on the lock of what holds it back (the earlier
  * ticket, or the first busy unit), woken by its release and at least every
- * GRANT_TICK_MS by a timer, and gives up after --wait seconds (3600).
+ * GRANT_TICK_MS by a timer, and gives up after --wait seconds (3600). The
+ * same bound covers the wait for the guard itself: it is tried (LOCK_NB),
+ * then waited on with the same timer, until the deadline.
  *
  * Nested calls (rule 2). The holder sets GRANT_TOKEN in cmd's environment,
  * 16 hex digits naming its holder file "h.<token>", which it keeps locked
@@ -43,11 +48,17 @@
  * GRANT_TOKEN in STATE is nested: when its set lies inside the holder's
  * (timing and exclusive cover every resource) it runs cmd at once in its
  * own place (exec); otherwise it is refused at once, naming what is
- * missing, and never waits while its holder holds.
+ * missing, and never waits while its holder holds. A token whose holder
+ * file is not locked (its holder is gone, KILL included) names no holder,
+ * and the call asks for the grant like any other. A pass-through marks
+ * cooperation between a holder and the commands it starts; it is not access
+ * control: any process of this user that knows a live token can pass.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
- * the wait bound passed; 127 when cmd cannot be run. INT, TERM and HUP are
+ * the wait bound passed (for the units or for the guard); 78 when --cpu
+ * names another count than the one the state records; 127 when cmd cannot
+ * be run. INT, TERM and HUP are
  * sent on to cmd as TERM once it runs; before that they end this program.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
@@ -188,13 +199,17 @@ parse_words(const char *s)
 static int
 path(char *buf, size_t size, const char *fmt, ...)
 {
-	char name[64];
+	char name[NAME_MAX + 1];
 	va_list ap;
 	int n;
 
 	va_start(ap, fmt);
-	vsnprintf(name, sizeof(name), fmt, ap);
+	n = vsnprintf(name, sizeof(name), fmt, ap);
 	va_end(ap);
+	if (n < 0 || (size_t)n >= sizeof(name))
+	{
+		die(70, "a state file's name is too long");
+	}
 	n = snprintf(buf, size, "%s/%s", g_dir, name);
 	if (n < 0 || (size_t)n >= size)
 	{
@@ -211,13 +226,13 @@ xopen(const char *p, int flags)
 }
 
 static void
-guard(int op)
+unguard(void)
 {
-	while (flock(g_guard, op) != 0)
+	while (flock(g_guard, LOCK_UN) != 0)
 	{
 		if (errno != EINTR)
 		{
-			die(70, "cannot lock the guard");
+			die(70, "cannot unlock the guard");
 		}
 	}
 }
@@ -393,15 +408,23 @@ on_stop(int sig)
 	}
 }
 
+/* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock short */
+static void
+tick(int on)
+{
+	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
+	struct itimerval off = { { 0, 0 }, { 0, 0 } };
+
+	setitimer(ITIMER_REAL, on ? &it : &off, NULL);
+}
+
 /* blocks on blk's lock until it is freed, or one tick passes */
 static void
 wait_on(const char *blk)
 {
-	struct itimerval it = { { 0, GRANT_TICK_MS * 1000 }, { 0, GRANT_TICK_MS * 1000 } };
-	struct itimerval off = { { 0, 0 }, { 0, 0 } };
 	int fd = blk[0] ? xopen(blk, O_RDONLY) : -1;
 
-	setitimer(ITIMER_REAL, &it, NULL);
+	tick(1);
 	if (fd >= 0)
 	{
 		flock(fd, LOCK_SH);
@@ -411,7 +434,7 @@ wait_on(const char *blk)
 	{
 		pause();
 	}
-	setitimer(ITIMER_REAL, &off, NULL);
+	tick(0);
 }
 
 static long long
@@ -421,6 +444,100 @@ now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* the wait bound passed: the ticket (if any) goes, 75 */
+static void
+timed_out(const char *ticket)
+{
+	if (ticket != NULL)
+	{
+		unlink(ticket);
+	}
+	ev("timeout");
+	die(75, "the wait bound passed");
+}
+
+/*
+ * Takes the guard before the deadline, or ends with 75: a try (LOCK_NB),
+ * then a wait on it that the tick cuts short, again until the deadline.
+ */
+static void
+guard_lock(long long deadline, const char *ticket)
+{
+	int r;
+
+	for (;;)
+	{
+		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)
+		{
+			return;
+		}
+		if (errno != EWOULDBLOCK && errno != EINTR)
+		{
+			die(70, "cannot lock the guard");
+		}
+		if (deadline <= now_ms())
+		{
+			timed_out(ticket);
+		}
+		tick(1);
+		r = flock(g_guard, LOCK_EX);
+		tick(0);
+		if (r == 0)
+		{
+			return;
+		}
+		if (errno != EINTR)
+		{
+			die(70, "cannot lock the guard");
+		}
+	}
+}
+
+/*
+ * Under the guard: the number of cpu units. The first call on the state
+ * records its own in the file "cpu"; a later call that names another (given)
+ * is refused with 78, and one that names none takes the recorded one.
+ */
+static void
+cpu_units(int given)
+{
+	char p[PATH_MAX], buf[32], *end;
+	ssize_t n;
+	long rec;
+	int fd;
+
+	path(p, sizeof(p), "cpu");
+	if ((fd = xopen(p, O_RDWR | O_CREAT)) < 0)
+	{
+		die(70, "cannot open the state's cpu count");
+	}
+	n = pread(fd, buf, sizeof(buf) - 1, 0);
+	if (n <= 0)
+	{
+		n = snprintf(buf, sizeof(buf), "%d\n", g_res[3].count);
+		if (pwrite(fd, buf, (size_t)n, 0) != n || ftruncate(fd, n) != 0)
+		{
+			die(70, "cannot write the state's cpu count");
+		}
+		close(fd);
+		return;
+	}
+	close(fd);
+	buf[n] = '\0';
+	rec = strtol(buf, &end, 10);
+	if (end == buf || (*end != '\n' && *end != '\0') || rec < 1 || rec > GRANT_MAXCPU)
+	{
+		die(70, "the state's cpu count is not 1 to 16");
+	}
+	if (given && rec != g_res[3].count)
+	{
+		fprintf(stderr, "grant: refused: --cpu %d, but this state counts %ld cpu units\n",
+			g_res[3].count, rec);
+		exit(78);
+	}
+	g_res[3].count = (int)rec;
 }
 
 /* the set a live holder file names, or 0 */
@@ -485,7 +602,7 @@ main(int argc, char **argv)
 	const char *label = "", *t;
 	long long seq = 0, deadline;
 	long wait_s = 3600;
-	int need = 0, held, i, fd, tfd, hfd, first = 1, status;
+	int need = 0, held, i, fd, tfd, hfd, first = 1, status, cpu_given = 0;
 	unsigned char rnd[8];
 	struct sigaction sa;
 	posix_spawnattr_t at;
@@ -509,6 +626,7 @@ main(int argc, char **argv)
 		else if (strcmp(argv[i], "--cpu") == 0)
 		{
 			g_res[3].count = atoi(argv[i + 1]);
+			cpu_given = 1;
 			if (g_res[3].count < 1 || g_res[3].count > GRANT_MAXCPU)
 			{
 				die(64, "--cpu is not 1 to 16");
@@ -570,7 +688,8 @@ main(int argc, char **argv)
 	deadline = now_ms() + wait_s * 1000;
 
 	/* the ticket: the next seq, under the guard */
-	guard(LOCK_EX);
+	guard_lock(deadline, NULL);
+	cpu_units(cpu_given);
 	path(p, sizeof(p), "seq");
 	if ((fd = xopen(p, O_RDWR | O_CREAT)) < 0)
 	{
@@ -583,7 +702,7 @@ main(int argc, char **argv)
 		buf[n > 0 ? n : 0] = '\0';
 		seq = strtoll(buf, NULL, 10) + 1;
 		n = snprintf(buf, sizeof(buf), "%lld\n", seq);
-		if (ftruncate(fd, 0) != 0 || pwrite(fd, buf, (size_t)n, 0) != n)
+		if (pwrite(fd, buf, (size_t)n, 0) != n || ftruncate(fd, n) != 0)
 		{
 			die(70, "cannot write the queue's counter");
 		}
@@ -608,19 +727,16 @@ main(int argc, char **argv)
 		}
 		if (now_ms() >= deadline)
 		{
-			unlink(p);
-			guard(LOCK_UN);
-			ev("timeout");
-			die(75, "the wait bound passed");
+			timed_out(p);
 		}
-		guard(LOCK_UN);
+		unguard();
 		if (first)
 		{
 			ev("waiting %s", why);
 			first = 0;
 		}
 		wait_on(blk);
-		guard(LOCK_EX);
+		guard_lock(deadline, p);
 	}
 
 	/* granted: the holder file, then the ticket goes, still under the guard */
@@ -637,7 +753,7 @@ main(int argc, char **argv)
 	}
 	unlink(p);
 	close(tfd);
-	guard(LOCK_UN);
+	unguard();
 	ev("granted %s", words(need, w, sizeof(w)));
 
 	setenv("GRANT_TOKEN", tok, 1);
