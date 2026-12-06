@@ -1830,6 +1830,28 @@ bridge_old() {
 # bridge-no-prewait (lock run asks the grant at once: the grant is held
 # while the older tree holds) and bridge-no-holder (the lock shell writes
 # no old-format holder: the older tree runs beside it).
+# Review round 2: nested under the older tree's hold, one level of this
+# tree and the nests old -> new -> new and old -> new -> old each run at
+# once with status 0, no granted row, and the outer BENCH_LOCK_TOKEN at
+# every level (bridge-token-replaced: the call goes to the grant, which
+# replaces the token, so the innermost waits for its own ancestor;
+# bridge-no-oldown: the caller's own older holder is not told apart, so
+# even one level waits); an older holder whose pid= and child= are gone is
+# reclaimed by the next lock run, with its lock.log row, and <state>/lock
+# is gone (bridge-no-reclaim); with a grant of the test's own holding the
+# set and the older tree holding for 3 s, a lock run with
+# BENCH_LOCK_WAIT=4 gives up (75) within that bound and 2 s
+# (bridge-wait-twice: the grant gets the whole wait again).
+# bridge_grant: holds the grant of BENCH_STATE (label gq) as a grant run
+# directly does, with no old-format holder, until it is TERMed.
+bridge_grant() {
+	BENCH_ROOT=$R
+	. "$R/core/common.sh"
+	. "$R/core/lock.sh"
+	bench_lock_init
+	bench_grant
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --cpu 1 --label gq -- sleep 60
+}
 t_lock_bridge() {
 	fresh bridge
 	if ! bridge_old "${E:?}/old" 2> "${E:?}/err"; then
@@ -1871,6 +1893,63 @@ t_lock_bridge() {
 	_st=0
 	env BENCH_LOCK_WAIT=5 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldafter -- touch "${E:?}/ran" > /dev/null 2>&1 || _st=$?
 	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run after this tree freed the lock did not run (status $_st)"
+	# nested under the older tree's hold (review round 2): lvl.sh records
+	# BENCH_LOCK_TOKEN, then runs the next level under the next bench.sh
+	printf '%s\n' 'o=$1' 'shift' 'printf "%s\n" "${BENCH_LOCK_TOKEN:-none}" >> "$o"' '[ "$#" -gt 0 ] || exit 0' 'b=$1' 'shift' 'exec sh "$b" lock run lvl -- sh "$0" "$o" "$@"' > "${E:?}/lvl.sh"
+	for _c in new new,new new,old; do
+		set --
+		for _t in $(printf '%s' "$_c" | tr , ' '); do
+			if [ "$_t" = new ]; then set -- "$@" "$R/bench.sh"; else set -- "$@" "$_o"; fi
+		done
+		rm -f "${E:?}/tok"
+		_t0=$(date +%s)
+		start env BENCH_LOCK_WAIT=8 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldn -- sh "${E:?}/lvl.sh" "${E:?}/tok" "$@" > "${E:?}/nest.out" 2>&1
+		_w=$BG
+		_st=0
+		if ended 40 "$_w" "bridge: old -> $_c did not end"; then collect "$_w" || _st=$?; fi
+		_d=$(($(date +%s) - _t0))
+		[ "$_st" -eq 0 ] && [ "$_d" -lt 8 ] || bad "bridge: old -> $_c exited $_st after $_d s, not 0 at once: $(tr '\n' '|' < "${E:?}/nest.out")"
+		[ "$(($(wc -l < "${E:?}/tok")))" -eq $(($# + 1)) ] && [ "$(($(sort -u "${E:?}/tok" | wc -l)))" -eq 1 ] && [ "$(sed -n 1p "${E:?}/tok")" != none ] ||
+			bad "bridge: old -> $_c: BENCH_LOCK_TOKEN is not the outer token at every level: $(tr '\n' ' ' < "${E:?}/tok")"
+		! grep -q 'granted label=lvl ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: old -> $_c: a call under the older tree's hold took a grant"
+	done
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the nests left <state>/lock"
+	# a dead older holder: pid= and child= gone
+	mkdir -p "${E:?}/state/lock"
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	printf 'label=deadold\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run reclaimer -- touch "${E:?}/ran" > "${E:?}/reclaim.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 30 "$_w" "bridge: the lock run behind a dead older holder did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the lock run behind a dead older holder exited $_st, not 0 having run: $(tr '\n' '|' < "${E:?}/reclaim.out")"
+	grep -q 'reclaimed a stale lock: label=deadold ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder's <state>/lock is still there"
+	# one bound: a grant of the test's own holds the set, the older tree
+	# holds for 3 s
+	start bridge_grant
+	_g=$BG
+	wait_held 10 gq || bad "bridge: the test's own grant never held the set"
+	rm -f "${E:?}/olds.pid"
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 3' x "${E:?}/olds.pid"
+	_h=$BG
+	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
+	rm -f "${E:?}/ran"
+	_t0=$(date +%s)
+	start env BENCH_LOCK_WAIT=4 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 30 "$_w" "bridge: the lock run behind the older tree and the grant did not end"; then collect "$_w" || _st=$?; fi
+	_d=$(($(date +%s) - _t0))
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" -le 6 ] ||
+		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s, not 75 within BENCH_LOCK_WAIT (4 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
+	finish bridge "$_h" 0
+	kill -TERM "$_g" 2> /dev/null || :
+	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
 	[ "$fails" -eq 0 ]
 }
 
@@ -3302,10 +3381,18 @@ mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop |
 # old-format holder. Run only where git gives the older tree: elsewhere
 # the case skips, and they could not fail.
 if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
-	mutant bridge-no-prewait core/lock.sh '	bench_lock_old_wait "$_ru_set" "$_ru_wait"' '	:' t_lock_bridge || mfail=1
+	mutant bridge-no-prewait core/lock.sh '	bench_lock_old_wait "$_ru_set" "$_ru_wait" "$_ru_t0"' '	:' t_lock_bridge || mfail=1
 	mutant bridge-no-holder core/lock.sh '	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?' '	: || _lh_st=$?' t_lock_bridge || mfail=1
+	# Review round 2: a call under the older tree's hold sent to the grant,
+	# which replaces BENCH_LOCK_TOKEN; the caller's own older holder not
+	# told apart; a dead older holder not reclaimed; the grant given the
+	# whole BENCH_LOCK_WAIT again after the pre-wait.
+	mutant bridge-token-replaced core/lock.sh '	if bench_lock_old_mine; then' '	if false; then' t_lock_bridge || mfail=1
+	mutant bridge-no-oldown core/lock.sh '			BENCH_LOCK_OLDOWN=1' '			:' t_lock_bridge || mfail=1
+	mutant bridge-no-reclaim core/lock.sh '			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi' '			:' t_lock_bridge || mfail=1
+	mutant_next '--events 9' bridge-wait-twice core/lock.sh '--wait "$_ru_left"' '--wait "$_ru_wait"' t_lock_bridge || mfail=1
 else
-	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait and bridge-no-holder are not run"
+	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim and bridge-wait-twice are not run"
 fi
 # The waiting-line watcher on kill -0 again, which a zombie grant
 # answers: a caller that reads to EOF before it reaps waits for ever.
