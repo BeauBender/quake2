@@ -558,6 +558,9 @@ mut_cases() {
 	# a change under src/ alone: every mutant left out
 	paths "$l" src/client/refresh/metal/metal_rt.m
 	expect mut-metal "$MALL" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	# a harness check with no "mutants" line is never named: its mutants always run
+	grep -v '^mutants check-bench-entry.sh ' "$m" > "$tmp/m.nomut"
+	expect mut-none "$(minus "$MALL" check-bench-entry.sh)" "$(sel "$s" "$tmp/m.nomut" mutants "$l")" || cf=1
 	# every doubt: none left out
 	expect mut-every "" "$(sel "$s" "$m" mutants -)" || cf=1
 	paths "$l" src/a.c zz-unmapped/new.txt
@@ -956,7 +959,7 @@ gt_cases() {
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
 		# check-bench.sh is its own and check-require-guards' mutant path
-		expect harness-path:mutants "CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
+		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -1209,7 +1212,7 @@ refused all-as-full sel "case all-not-full:"
 mut "$SEL" '				case $msel in *" ${c[i]} "*) ;; *) msel="$msel${c[i]} " ;; esac' '				:'
 refused mutants-unrecorded sel "case own:"
 mut "$SEL" '		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac' '		:'
-refused hasmut-ignored sel "case mut-metal:"
+refused hasmut-ignored sel "case mut-none:"
 # the map: rubric item 5's paths dropped, the narrowed glob put back, a
 # check's own file or a file its mutants change dropped from its triggers
 for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock.sh; do
