@@ -824,17 +824,20 @@ if [ "$fail" = 0 ]; then
 		'      run: scripts/ci-checks.sh' >> "$tmp/thirdjob/$wf"
 	refused thirdjob "3 steps run scripts/ci-checks.sh"
 
-	# the run line is scripts/ci-checks.sh alone
+	# the run line is scripts/ci-checks.sh alone, in both jobs (PERF4)
 	copy "$tmp/ortrue"
-	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
+	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true' &&
+		swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
 	refused ortrue "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/commented"
-	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
+	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh' &&
+		swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
 	refused commented "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/envprefix"
-	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
+	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh' &&
+		swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
 	refused envprefix "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/nopersist"
