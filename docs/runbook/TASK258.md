@@ -317,3 +317,91 @@ Without it, only a gap of a few microseconds between a ticket's creation and its
 shows, and a scratch loop of 30 such rounds failed once. So the deterministic
 first-decision case refuses that mutant. The burst keeps the exclusion and exit-status
 checks, and the no-guard mutant fails it.
+
+## Slice 3b-1: the records leave the lock directory
+
+The lock still works as `scripts/bench/core/lock.sh` describes: the mkdir holder, the
+queue and the reclaim stay until 3b-2. What moved and changed:
+
+- The records (`untold.<id>`, group and hand) move from `<state>/lock/` to a per-hold
+  directory `<state>/held/<token>/`, `<token>` the hold's `BENCH_LOCK_TOKEN`
+  (`bench_lock_hold`, which takes only A-Z, a-z, 0-9 and `-`). `bench_lock_init` makes
+  `<state>/held`, mode 0700; `bench_lock_record` makes the hold's directory, mode 0700,
+  on its first record. `bench_lock_record`, `bench_lock_untold_live`,
+  `bench_lock_untold_reused`, `bench_lock_now`, `bench_lock_later`, `bench_lock_hand_rm`
+  and `bench_lock_hand_note` are kept; the readers take the directory from
+  `BENCH_LOCK_HOLD`.
+- The lock shell's release is the records' only waiter: it waits for this hold's live
+  records (saying so, INT, TERM and HUP ignored), then removes the quiet marker, then
+  the hold's directory, then the holder file and the lock directory. `lock status`
+  shows the holder's live records (`untold=`, `hand=` and the `rm -f` lines), found by
+  the holder file's token.
+- The lock run's supervisor events go to `TMPDIR`, like any bounded run's.
+  `BENCH_BOUNDED_EVDIR` is gone from `lock.sh` and `common.sh`.
+- The hand record's `rm -f` line names `<state>/held/<token>/untold.<id>`.
+
+Deleted: `bench_lock_group_live`; the records and the group from `bench_lock_alive`, so
+the waiters, the reclaim of a lock with no holder file and `lock status`'s `alive=`
+look at the holder's two pids (and an older harness's `child=` group) only; the waiter
+lines that named a record ("held by a command under it that could not be stopped",
+and the hand record in the waiting line); the records in the `holder=unwritten` line
+of `lock status`. The cases and mutants that went with them:
+
+| Check | Gone | Why |
+|---|---|---|
+| check-bench | mutant `alive-no-record` | `bench_lock_alive` reads no record |
+| check-bench | mutant `status-unwritten-no-record` | a lock with no holder file has no token, so no records |
+| check-bench | `t_core_id`'s waiter lines: `bench_lock_alive` and both reclaims under a live record, the `holder=unwritten untold=` status line, the reclaim of a lock kept by a stale record | the waiters read no record; the case now asks `bench_lock_untold_live` directly |
+| check-bounded-run | `lock kill group`, `lock kill sv126` (the reclaim-after-group cases) and the `lkstand` stand-in | with the supervisor gone too (a KILL of the lock shell's whole group, or a supervisor's 126 with no lock shell left to record it) the lock is now freed while the command may still run, below |
+| check-bounded-run | mutant `group-unread` | `bench_lock_group_live` is gone |
+| check-bounded-run | `sv 126 nospawn`'s waiter-line check (the hand record named in a waiting line) | the waiters read no record |
+| check-bounded-run | `lock zero ids`' `group_live` verdict | `bench_lock_group_live` is gone; the case keeps the record reader and `bench_lock_alive`, which still reads `child=` |
+
+New or moved, each with the mutant that fails it:
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| check-bench `t_core_id`: the release removes `<state>/held/t-own` | `release-hold-kept`: the release's `rmdir` of the hold's directory becomes `:` | the empty directory is left, and the case checks it is gone |
+| check-bench `t_core_id`: the record lands in `<state>/held/t-rec`, both directories mode 0700 | `record-not-written` (check-bounded-run) and `record-no-written` | the record is not in the hold's directory, or carries no `written=` |
+| check-bounded-run `lock zero ids`: a group record under 00, 01, 007, -1, 0, 1 or x is not live and no `kill` names a group | `untold-zero-accepted`: the reader's `'' \| 0* \| 1 \| *[!0-9]*)` loses `0*` | 00 and 007 are taken as groups, and `kill -0 -- -00` (this shell's group) answers |
+| check-bounded-run `lock zero ids`: a holder with `child=` 00, 01, 007, -1, 0, 1 or x is not alive and no `kill` names a group | `alive-zero-accepted`: `bench_lock_alive`'s `'' \| 0* \| 1 \| *[!0-9]*)` loses `0*` | `kill -0 -- -00` and `-01` (`kill(-1, 0)`) answer, so a stale holder naming them is never reclaimed |
+| check-bounded-run `lock kill shell`: a KILL of the lock shell alone keeps the lock (`lock status` `alive=yes`, a waiter with a 1 s wait exits 75) while the supervisor stops a command that ignores TERM (`BENCH_STOP_GRACE=4`), and a lock run takes it once the supervisor has gone | `reclaim-ignores-child`: `bench_lock_alive` drops its `child=` test | the waiter reclaims the lock while the command runs and exits 0 |
+| check-bench `t_core_id`: `bench_lock_hold` refuses the tokens empty, `.`, `..`, `../esc` and `a/b` (false, `BENCH_LOCK_HOLD` empty) | `hold-any-token`: its `'' \| *[!A-Za-z0-9-]*)` becomes `'')` | the four non-empty tokens are taken, `../esc` naming a directory outside `<state>/held` |
+| check-bounded-run `sv 126`, `sv 126 term`, `sv 126 nospawn`, `lock kill sv`: unchanged but for the record's path | as before (`lock-freed-on-126`, `record-not-written`, `release-no-wait`, `hand-not-recorded`, `status-hand-unmarked`, `lost-unread`) | as before |
+
+The plan listed the leading-zero stage for deletion. Its group verdict goes, but the
+record and holder verdicts stay: the release still reads the records, and the waiters
+still read the holder's `child=` (an older harness's group), so a forged record or
+holder under `01` would hold the lock for ever (`kill -0 -- -01` is `kill(-1, 0)`).
+3b-2 deletes `bench_lock_alive`, and the holder verdict with it.
+
+Contract changes from the plan's list that this part makes:
+
+- The hand record's path in its `rm -f` line is `<state>/held/<token>/untold.<id>`.
+- A KILL of the lock shell alone keeps the lock while its supervisor (the holder's
+  `child=`), which sees its parent go, stops the group (TERM, the grace, KILL); the lock
+  is reclaimed once the supervisor has exited (`lock kill shell`). The lock is freed
+  while the command may still run only when the supervisor is gone too: a KILL of the
+  lock shell's whole group, or a supervisor's 126 with no lock shell left to record the
+  group. Until 3b-1 the waiters read the group from the supervisor's events file in the
+  lock directory and waited for it, which `lock kill group` and `lock kill sv126` pinned;
+  those two cases went with that read. The trade-off is
+  accepted: record 0016 rests the lock's guarantee on each run's quiet evidence, so the
+  overlap costs at most a measurement that refuses itself. The window is closed only by
+  a `supervise.c` change (the supervisor holds the hold's descriptor and closes it after
+  `reaped`), on a card of its own.
+- `lock status`: `alive=` and a `holder=unwritten` line no longer reflect the records;
+  a lock held by a dead holder's records alone is no longer shown as held.
+- A record left by a KILLed lock shell stays in `<state>/held/<token>/` with nobody to
+  read it; remove such a directory by hand once its command is gone.
+- `lock run` now needs a usable `TMPDIR`: its supervisor's events file is made there
+  (it was in the lock directory), so with no usable `TMPDIR` `lock run` exits 2
+  ("cannot make a temporary file"), and a command that empties its `TMPDIR` can remove
+  the events file.
+- A KILLed lock shell leaves its supervisor's events file, `bench-sv.<pid>.*`, in
+  `TMPDIR` (mode 0600, read by nobody): litter, removed by hand. Before, the reclaim
+  removed it with the lock directory.
+- Trees on different commits must not share one `BENCH_STATE` across this switch: a
+  3b-1 tree writes its records to `<state>/held/<token>/`, an older one to
+  `<state>/lock/untold.*`, and neither release waits for the other's, which the no-holder
+  reclaim then deletes. Drain the lock (no hold, no record) before upgrading.

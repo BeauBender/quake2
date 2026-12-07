@@ -22,6 +22,7 @@ check-cvar-docs.sh
 check-doc-links.sh
 check-evidence.sh
 check-gate-parallel.sh
+check-gate-quick.sh
 check-grant.sh
 check-image-decoder-selftest.sh
 check-image-decoder.sh
@@ -37,6 +38,7 @@ check-metal-shim.sh
 check-metalfx-report.sh
 check-mode-size.sh
 check-no-tracked-memory.sh
+check-outpath-refusal.sh
 check-pin-chars.sh
 check-pins-latch.sh
 check-pins.sh
