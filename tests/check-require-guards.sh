@@ -20,8 +20,8 @@
 # "NAME=1 and" otherwise), then runs it with the variable unset and wants
 # exit 0. One run proves one guard: a case that claims another number of
 # guard lines, or names more than one test, fails. Every other NAME_REQUIRE
-# of the caller is unset first, so the
-# gate's own CHECK_REF_METAL_REQUIRE=1 reaches no case.
+# of the caller is unset first, so the gate's own CHECK_REF_METAL_REQUIRE=1
+# reaches no case.
 #
 # It fails when a variable CI or the gate sets has no case, when a case
 # names a variable neither sets, and when the lines of a check that read a
