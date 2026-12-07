@@ -393,7 +393,7 @@ else
   err(hp + "it does not run on macos-latest") unless hj["runs-on"] == "macos-latest"
   if job.is_a?(Hash) && job["steps"].is_a?(Array)
     want = Marshal.load(Marshal.dump(job["steps"]))
-    want.each { |x| e = map(x)["env"]; e["CI_CHECKS_GROUP"] = "harness" if e.key?("CI_CHECKS_GROUP") }
+    want.each { |x| e = map(map(x)["env"]); e["CI_CHECKS_GROUP"] = "harness" if e.key?("CI_CHECKS_GROUP") }
     err(hp + "its steps are not those of invariants_macos with CI_CHECKS_GROUP harness") unless hj["steps"] == want
   end
 end
