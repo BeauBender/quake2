@@ -86,7 +86,11 @@ harness check-metalfx-report.sh scripts/metalfx-report.sh
 harness check-metalfx-report.sh scripts/metalfx-report/*
 harness check-metalfx-report.sh scripts/pins.sh
 harness check-metalfx-report.sh scripts/pins/*
-harness check-metalfx-report.sh scripts/lib/*
+# the two helpers it copies into each tree; the grant it copies for its lock
+# cases is the lock's plumbing, covered by check-grant, check-bench and
+# check-bench-entry (FIX316, docs/runbook/FIX316.md)
+harness check-metalfx-report.sh scripts/lib/bounded.py
+harness check-metalfx-report.sh scripts/lib/outpath.py
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
@@ -126,7 +130,8 @@ mutants check-bench.sh scripts/bench/bench.sh
 mutants check-bench.sh scripts/bench/core/*
 mutants check-bench.sh scripts/bench/adapters/*
 mutants check-bench.sh scripts/bench/cases/*
-# a lint over every file under scripts/, and the probes' tests/lib/proc.sh
+# a lint over every file under scripts/ (its guard scans each one for a kill
+# outside the primitive, a .c file too: FIX316), and the probes' tests/lib/proc.sh
 harness check-bounded-run.sh scripts/*
 harness check-bounded-run.sh tests/lib/*
 # its mutants: each file one of them changes (scripts/gate-checks.sh,
@@ -148,12 +153,12 @@ mutants check-bounded-run.sh scripts/pins/scenario-cases.txt
 mutants check-bounded-run.sh scripts/test.sh
 mutants check-bounded-run.sh scripts/upscale-report/report.py
 # the scheduler, scripts/test.sh that runs it, the bounded-run primitive
-# and the supervisor it sources, and tests/lib/proc.sh (TASK257: no other
+# and the supervisor it sources, and tests/lib/proc.sh (scripts/lib/supervise* is a "full" path and it reads no
+# other file of scripts/lib/; FIX316) (TASK257: no other
 # tests/check-*.sh; its own file is an "all" path)
 harness check-gate-parallel.sh scripts/gate-checks.sh
 harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
-harness check-gate-parallel.sh scripts/lib/*
 harness check-gate-parallel.sh tests/lib/*
 # its mutants change scripts/test.sh, scripts/gate-checks.sh,
 # scripts/lib/supervise.c (a "full" path) and this self-test's own lines
@@ -281,6 +286,13 @@ fast check-doc-links.sh
 fast check-evidence.sh
 fast check-gate-quick.sh
 fast check-grant.sh
+# its 33 mutants change scripts/lib/grant.c, and its helper cases run
+# scripts/lib/grant.sh; any other change runs the plain cases (15 s against 94 s;
+# FIX316). grant.* has no "full" rule: check-bench and check-bench-entry map it
+# too, and "full" would run every check
+mutants check-grant.sh tests/check-grant.sh
+mutants check-grant.sh scripts/lib/grant.c
+mutants check-grant.sh scripts/lib/grant.sh
 fast check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
