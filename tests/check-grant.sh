@@ -44,8 +44,50 @@
 #               cpu-mismatch    a call that names another --cpu than the
 #                               state records is refused (78); one that
 #                               names none takes the recorded count
+#             and those of slice 3a:
+#               fifo-planted    fifos planted as a ticket and as the holder
+#                               file of the call's GRANT_TOKEN are skipped:
+#                               the call is granted, and they stay
+#               token-hex       a live holder file whose name is not 16 hex
+#                               digits does not let a call pass through
+#               wait-zero       --wait 0 behind a holder is one try: timeout,
+#                               75, at once
+#               wait-cap        --wait 1000000000 is refused (64), 999999999
+#                               is not
+#               first-decision  a call's first decision is made under the
+#                               guard: the guard is held while the call's
+#                               "timeout" (--wait 0) waits on a full event
+#                               fifo
+#               burst-mixed     5 rounds of 16 timing, display and cpu calls
+#                               at once: every one exits 0, and the commands
+#                               show no timing job beside another job and no
+#                               two display jobs together
+#               alarm-blocked   a call started with SIGALRM blocked keeps its
+#                               --wait bound
+#               alarm-ignored   a call started with SIGALRM ignored keeps it
+#               chld-ignored    a call started with SIGCHLD ignored returns
+#                               its command's status
+#               int-kept        an inherited ignore on INT is kept for the
+#                               command; a default INT stays default
+#               dir-link        a state directory given as a link is refused
+#               status          --status lists the holder (pid, command pid,
+#                               since) and the live waiters in queue order,
+#                               and no dead ticket or holder file
+#             and those of the slice 3a review panel:
+#               dir-dot         a state directory named with a last
+#                               component . or .. is refused (64), and
+#                               nothing is written there
+#               term-blocked    a call started with TERM blocked passes a
+#                               TERM on to its command
+#               label-c1        a C1 control in a label, as a stray byte or
+#                               as UTF-8, shows as '?' in --status
+#               seq-hardlink    a hard link planted as seq is refused (70),
+#                               and the file it links to is left alone
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason.
+#   helper    scripts/lib/grant.sh builds the grant into a scratch tool
+#             cache, finds it there again, and refuses a cache that group
+#             or others may write.
 #   shape     no case waits on time: this file holds no sleep and no ps.
 #
 # Every case synchronises on the grant's own event lines (--events, a fifo
@@ -83,11 +125,14 @@ SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recov
 # fd k+2 (the fifo $cd/ek, opened read-write before the grant starts), and
 # whose command by default reads one line from the fifo $cd/ck. (bash 3.2
 # keeps descriptors of its own from 10 up, so the slots use 3 to 6, and the
-# cases 7 and 8.) JW, when set, is the job's --wait instead of the bound.
+# cases 7 and 8.) JW, when set, is the job's --wait instead of the bound;
+# JP, when set, the helper's signal set-up the grant is started under (it
+# execs the grant, so the job's pid is the grant's).
 # shellcheck disable=SC2034 # pids is read by the cleanup
 pids=()
 escaped=
 JW=
+JP=
 
 # job <slot> <needs or -> [cmd args...]: starts a grant on the slot
 job() {
@@ -102,9 +147,9 @@ job() {
 	esac
 	[ $# -gt 0 ] || set -- /bin/sh -c 'read x < "$0"' "${cd:?}/c$_s"
 	if [ "$_n" = - ]; then
-		"$G" --dir "${cd:?}/state" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	else
-		"$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	fi
 	pids[$_s]=$!
 }
@@ -377,7 +422,240 @@ c_cpu_mismatch() {
 	end 3
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch"
+# the token of the planted files: 16 hex digits, so only the file type
+# keeps the call from reading it
+c_fifo_planted() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/state/q.0" "${cd:?}/state/h.0123456789abcdef" ||
+		fail "cannot plant the fifos"
+	GRANT_TOKEN=0123456789abcdef
+	export GRANT_TOKEN
+	job 1 cpu
+	ev 1 "granted cpu" "a call with a fifo planted as a ticket and as its token's holder file was not granted"
+	end 1
+	[ -p "${cd:?}/state/q.0" ] && [ -p "${cd:?}/state/h.0123456789abcdef" ] ||
+		bad "a fifo planted as a ticket or a holder file was removed, not skipped"
+}
+
+c_token_hex() {
+	mkdir -m 700 "${cd:?}/state" && mkfifo "${cd:?}/gh" "${cd:?}/gc" &&
+		printf '31\n' > "${cd:?}/state/h.zzzzzzzzzzzzzzzz" || fail "cannot make the holder file of the token case"
+	exec 7<> "${cd:?}/gh"
+	exec 8<> "${cd:?}/gc"
+	"$LH" "${cd:?}/state/h.zzzzzzzzzzzzzzzz" < "${cd:?}/gc" > "${cd:?}/gh" 7<&- 8<&- &
+	pids[5]=$!
+	line7 held "the helper did not lock the holder file"
+	GRANT_TOKEN=zzzzzzzzzzzzzzzz
+	export GRANT_TOKEN
+	job 1 cpu
+	ev 1 "granted cpu" "a live holder file whose name is not 16 hex digits let a call pass through"
+	end 1
+}
+
+c_wait_zero() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	_st=0
+	"$G" --dir "${cd:?}/state" --needs display --wait 0 --events 7 -- /usr/bin/true 7> "${cd:?}/w0" < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 75 ] && [ "$(cat "${cd:?}/w0")" = timeout ] ||
+		bad "a display call with --wait 0 behind a display holder did not time out at once (it exited $_st, said '$(tr '\n' ' ' < "$cd/w0")')"
+	end 1
+}
+
+c_wait_cap() {
+	_st=0
+	"$G" --dir "${cd:?}/state" --wait 1000000000 -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 64 ] || bad "a --wait past 999999999 was not refused (it exited $_st, want 64)"
+	"$G" --dir "${cd:?}/state" --wait 999999999 -- /usr/bin/true < /dev/null ||
+		bad "--wait 999999999 was not taken"
+}
+
+# the call's "timeout" (--wait 0, its first decision) waits on a full fifo;
+# the helper sees its ticket made and gone (kqueue on the state, bounded),
+# and the guard must be held then: the decision, the timeout and its event
+# are one step under the guard
+c_first_decision() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	mkfifo "${cd:?}/full" || fail "cannot make the fifo of the first-decision case"
+	exec 7<> "${cd:?}/full"
+	"$LH" fill "${cd:?}/full" || fail "the helper could not fill the fifo"
+	"$G" --dir "${cd:?}/state" --needs display --wait 0 --events 8 -- /usr/bin/true 8> "${cd:?}/full" < /dev/null 2> /dev/null 7<&- &
+	pids[2]=$!
+	"$LH" gap "${cd:?}/state" 2 "$BOUND" || bad "the call with --wait 0 did not make and remove its ticket"
+	_st=0
+	"$LH" -n "${cd:?}/state/guard" || _st=$?
+	"$LH" drain "${cd:?}/full"
+	[ "$_st" -eq 1 ] || bad "the guard was free during a call's first decision"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 75 ] || bad "the call with --wait 0 exited $_st, want 75"
+	end 1
+}
+
+# each round's 16 calls start on one write to one fifo; every command writes
+# "in N" and "out N" to the round's log
+MIX='echo "in $0" >> "$1"; echo "out $0" >> "$1"'
+c_burst_mixed() {
+	_r=0
+	while [ "$_r" -lt 5 ]; do
+		mkfifo "${cd:?}/go$_r" || fail "cannot make the fifo of mixed round $_r"
+		exec 8<> "${cd:?}/go$_r"
+		_k=10
+		for _n in timing display cpu cpu display cpu timing cpu display cpu cpu display cpu cpu cpu cpu; do
+			/bin/sh -c 'read x < "$0"; exec "$1" --dir "$2" --needs "$3" --cpu 4 --wait "$4" -- /bin/sh -c "$5" "$3" "$6"' \
+				"${cd:?}/go$_r" "$G" "${cd:?}/state" "$_n" "$BOUND" "$MIX" "${cd:?}/log$_r" 2>> "${cd:?}/mix.err" < /dev/null 8<&- &
+			pids[$_k]=$!
+			_k=$((_k + 1))
+		done
+		printf '\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n' >&8
+		_k=10
+		while [ "$_k" -lt 26 ]; do
+			_st=0
+			wait "${pids[$_k]}" || _st=$?
+			pids[$_k]=
+			[ "$_st" -eq 0 ] || bad "a mixed burst: a grant exited $_st, not 0 (round $_r: $(head -1 "${cd:?}/mix.err"))"
+			_k=$((_k + 1))
+		done
+		exec 8>&-
+		_l=$(awk '$1 == "in" { if (t || (n && $2 == "timing") || (d && $2 == "display")) { print NR; exit }
+			n++; t += $2 == "timing"; d += $2 == "display" }
+			$1 == "out" { n--; t -= $2 == "timing"; d -= $2 == "display" }' "${cd:?}/log$_r")
+		[ -z "$_l" ] || bad "a mixed burst ran a timing job beside another job, or two display jobs together (round $_r, line $_l)"
+		_r=$((_r + 1))
+	done
+}
+
+# a display holder; a display call with --wait 1, started under the
+# helper's signal set-up $1, must still time out
+alarm_case() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	JP=$1 JW=1
+	job 2 display
+	JP= JW=
+	ev 2 "waiting busy" "a second display job did not wait for the first"
+	ev 2 timeout "$2"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 75 ] || bad "$2 (it exited $_st, want 75)"
+	end 1
+}
+c_alarm_blocked() { alarm_case block-alrm "a call started with SIGALRM blocked did not time out"; }
+c_alarm_ignored() { alarm_case ign-alrm "a call started with SIGALRM ignored did not time out"; }
+
+c_chld_ignored() {
+	_st=0
+	"$LH" sig ign-chld "$G" --dir "${cd:?}/state" --wait "$BOUND" -- /bin/sh -c 'exit 3' < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 3 ] || bad "a call started with SIGCHLD ignored did not return its command's status (it exited $_st, want 3)"
+}
+
+c_int_kept() {
+	_o=$("$LH" sig ign-int "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show < /dev/null)
+	[ "$_o" = ign ] || bad "an inherited ignore on INT was not kept for the command (it saw '$_o')"
+	_o=$("$LH" sig dfl-int "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show < /dev/null)
+	[ "$_o" = dfl ] || bad "a default INT was not default for the command (it saw '$_o')"
+}
+
+c_dir_link() {
+	mkdir -m 700 "${cd:?}/real" && ln -s "${cd:?}/real" "${cd:?}/link" || fail "cannot make the link"
+	_st=0
+	"$G" --dir "${cd:?}/link" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 70 ] || bad "a state directory given as a symbolic link was not refused (it exited $_st, want 70)"
+}
+
+c_status() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the status case"
+	exec 7<> "${cd:?}/up"
+	job 1 display /bin/sh -c 'echo $$ > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
+	ev 1 "granted display" "a display job was not granted"
+	IFS= read -r -t "$BOUND" _kid <&7 || bad "the display job's command did not start"
+	job 2 "display cpu"
+	ev 2 "waiting busy" "a display and cpu job did not wait for the display"
+	job 3 timing
+	ev 3 "waiting behind" "a timing job did not wait behind the display and cpu job"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	{
+		sed -n 1p "${cd:?}/st" | grep -Eq "^held token=[0-9a-f]{16} needs=display pid=${pids[1]} child=$_kid since=[0-9]+ label=\$" &&
+			sed -n 2p "${cd:?}/st" | grep -Eq "^waiter=[0-9]+ needs=display,cpu pid=${pids[2]} since=[0-9]+ label=\$" &&
+			sed -n 3p "${cd:?}/st" | grep -Eq "^waiter=[0-9]+ needs=timing pid=${pids[3]} since=[0-9]+ label=\$" &&
+			[ "$(grep -c . "${cd:?}/st")" -eq 3 ]
+	} || bad "--status did not show the holder, its command and the waiters in order ($(tr '\n' '|' < "$cd/st"))"
+	end 1
+	ev 2 "granted display cpu" "the display and cpu job was not granted once the display was free"
+	end 2
+	ev 3 "granted timing" "the timing job was not granted once the others ended"
+	# no waiter scans now; a dead ticket and a dead holder file must not show
+	printf '8\n' > "${cd:?}/state/q.99" && printf '2\n' > "${cd:?}/state/h.00000000000000ff" ||
+		fail "cannot plant the dead files"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(grep -c . "${cd:?}/st")" -eq 1 ] && grep -Eq "^held .* needs=timing pid=${pids[3]} " "${cd:?}/st" ||
+		bad "--status listed a dead ticket or holder file ($(tr '\n' '|' < "$cd/st"))"
+	end 3
+}
+
+# a link's target named through "<link>/." or "<link>/..": refused (64),
+# and nothing is written there
+c_dir_dot() {
+	mkdir -m 700 "${cd:?}/real" "${cd:?}/real/sub" && ln -s "${cd:?}/real/sub" "${cd:?}/link" || fail "cannot make the link"
+	for _d in "${cd:?}/link/." "${cd:?}/link/.."; do
+		_st=0
+		"$G" --dir "$_d" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+		[ "$_st" -eq 64 ] && [ -z "$(ls "${cd:?}/real/sub")" ] && [ "$(ls "${cd:?}/real")" = sub ] ||
+			bad "a state directory ending in . or .. was not refused ($_d: it exited $_st, want 64)"
+	done
+}
+
+# a holder started with TERM blocked: a TERM sent to it reaches its command
+# (default TERM, so it ends, 143). If it does not, the command is ended
+# with its line, so the holder can be reaped.
+c_term_blocked() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the TERM case"
+	exec 7<> "${cd:?}/up"
+	JP=block-term
+	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted display" "a display job was not granted"
+	line7 up "the display job's command did not start"
+	kill -s TERM "${pids[1]}"
+	IFS= read -r -t "$BOUND" _l <&3 || _l=
+	if [ "$_l" != freed ]; then
+		printf 'x\n' 1<> "${cd:?}/c1"
+		bad "a call started with TERM blocked did not pass TERM on to its command (it said '$_l')"
+	fi
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 143 ] || bad "a call started with TERM blocked did not pass TERM on to its command (it exited $_st, want 143)"
+}
+
+# a label with U+009B as UTF-8 and a stray 0x9b byte; U+00E9 stays
+c_label_c1() {
+	mkfifo "${cd:?}/e1" "${cd:?}/c1" || fail "cannot make the fifos of the label case"
+	exec 3<> "${cd:?}/e1"
+	"$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" --label "$(printf 'a\302\233b\233c\303\251d')" --events 3 \
+		-- /bin/sh -c 'read x < "$0"' "${cd:?}/c1" 3> "${cd:?}/e1" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+	pids[1]=$!
+	ev 1 "granted display" "a display job was not granted"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(sed -n 's/.* label=//p' "${cd:?}/st")" = "$(printf 'a?b?c\303\251d')" ] ||
+		bad "a C1 control in a label was not shown as '?' ($(od -An -c "$cd/st" | tr -s ' \n' ' '))"
+	end 1
+}
+
+# a hard link planted as seq: refused (70), and the file it names keeps
+# its bytes
+c_seq_hardlink() {
+	mkdir -m 700 "${cd:?}/state" && printf 'keep\n' > "${cd:?}/victim" && ln "${cd:?}/victim" "${cd:?}/state/seq" ||
+		fail "cannot plant the hard link"
+	_st=0
+	"$G" --dir "${cd:?}/state" --wait "$BOUND" -- /usr/bin/true < /dev/null 2> /dev/null || _st=$?
+	[ "$_st" -eq 70 ] && [ "$(cat "${cd:?}/victim")" = keep ] ||
+		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -396,19 +674,87 @@ cases() {
 	return "$_rc"
 }
 
-# builds. The helper of the guard and kill cases: "lockhold FILE" locks
-# FILE (LOCK_EX), says "held" and keeps it until a byte comes on its input;
-# "lockhold -n FILE" exits 0 when FILE's lock is free, 1 when it is held.
+# builds. The helper: "lockhold FILE" locks FILE (LOCK_EX), says "held"
+# and keeps it until a byte comes on its input; "lockhold -n FILE" exits 0
+# when FILE's lock is free, 1 when it is held; "fill FIFO" writes to FIFO
+# (which this file holds open) until it is full, "drain FIFO" reads it
+# empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
+# its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
+# cmd..." execs cmd with SIGALRM blocked or ignored, SIGCHLD ignored, INT
+# ignored or default, or TERM blocked (block-alrm, ign-alrm, ign-chld,
+# ign-int, dfl-int, block-term, none); "show" says whether INT is ignored (ign) or not (dfl).
 LH=$tmp/lockhold
-printf '%s\n' '#include <sys/file.h>' '#include <fcntl.h>' '#include <stdio.h>' '#include <string.h>' \
-	'#include <unistd.h>' 'int main(int argc, char **argv) {' \
-	'	char c; int fd, nb = argc == 3 && strcmp(argv[1], "-n") == 0;' \
-	'	if (argc != 2 + nb) return 64;' \
-	'	if ((fd = open(argv[1 + nb], O_RDWR | O_CREAT, 0600)) < 0) return 70;' \
-	'	if (nb) return flock(fd, LOCK_EX | LOCK_NB) == 0 ? 0 : 1;' \
-	'	if (flock(fd, LOCK_EX) != 0) return 70;' \
-	'	printf("held\n"); fflush(stdout);' \
-	'	return read(0, &c, 1) < 0; }' > "$tmp/lockhold.c" || fail "cannot write the helper"
+cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
+#include <sys/event.h>
+#include <sys/file.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+	char c, buf[4096], want[32], q[64], s[32];
+	int fd, d, kq, n, nb = argc == 3 && strcmp(argv[1], "-n") == 0;
+	struct sigaction o;
+	struct kevent ke;
+	struct timespec ts;
+	sigset_t set;
+	if (argc == 2 && strcmp(argv[1], "show") == 0) {
+		sigaction(SIGINT, NULL, &o);
+		printf("%s\n", o.sa_handler == SIG_IGN ? "ign" : "dfl");
+		return 0;
+	}
+	if (argc >= 4 && strcmp(argv[1], "sig") == 0) {
+		sigemptyset(&set);
+		sigaddset(&set, SIGALRM);
+		if (strcmp(argv[2], "block-alrm") == 0) sigprocmask(SIG_BLOCK, &set, NULL);
+		else if (strcmp(argv[2], "ign-alrm") == 0) signal(SIGALRM, SIG_IGN);
+		else if (strcmp(argv[2], "ign-chld") == 0) signal(SIGCHLD, SIG_IGN);
+		else if (strcmp(argv[2], "ign-int") == 0) signal(SIGINT, SIG_IGN);
+		else if (strcmp(argv[2], "dfl-int") == 0) signal(SIGINT, SIG_DFL);
+		else if (strcmp(argv[2], "block-term") == 0) { sigdelset(&set, SIGALRM); sigaddset(&set, SIGTERM); sigprocmask(SIG_BLOCK, &set, NULL); }
+		else if (strcmp(argv[2], "none") != 0) return 64;
+		execv(argv[3], argv + 3);
+		return 127;
+	}
+	if (argc == 3 && strcmp(argv[1], "fill") == 0) {
+		if ((fd = open(argv[2], O_WRONLY | O_NONBLOCK)) < 0) return 70;
+		memset(buf, 'f', sizeof(buf));
+		while (write(fd, buf, sizeof(buf)) > 0) {}
+		while (write(fd, buf, 1) > 0) {}
+		return errno == EAGAIN ? 0 : 70;
+	}
+	if (argc == 3 && strcmp(argv[1], "drain") == 0) {
+		if ((fd = open(argv[2], O_RDONLY | O_NONBLOCK)) < 0) return 70;
+		while (read(fd, buf, sizeof(buf)) > 0) {}
+		return 0;
+	}
+	if (argc == 5 && strcmp(argv[1], "gap") == 0) {
+		ts.tv_sec = atoi(argv[4]);
+		ts.tv_nsec = 0;
+		if ((d = open(argv[2], O_RDONLY | O_DIRECTORY)) < 0 || (kq = kqueue()) < 0) return 70;
+		EV_SET(&ke, d, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_WRITE, 0, NULL);
+		if (kevent(kq, &ke, 1, NULL, 0, NULL) < 0) return 70;
+		snprintf(want, sizeof(want), "%s\n", argv[3]);
+		snprintf(q, sizeof(q), "q.%s", argv[3]);
+		for (;;) {
+			n = (fd = openat(d, "seq", O_RDONLY)) < 0 ? 0 : read(fd, s, sizeof(s) - 1);
+			if (fd >= 0) close(fd);
+			s[n > 0 ? n : 0] = '\0';
+			if (strcmp(s, want) == 0 && faccessat(d, q, F_OK, 0) != 0) return 0;
+			if (kevent(kq, NULL, 0, &ke, 1, &ts) <= 0) return 1;
+		}
+	}
+	if (argc != 2 + nb) return 64;
+	if ((fd = open(argv[1 + nb], O_RDWR | O_CREAT, 0600)) < 0) return 70;
+	if (nb) return flock(fd, LOCK_EX | LOCK_NB) == 0 ? 0 : 1;
+	if (flock(fd, LOCK_EX) != 0) return 70;
+	printf("held\n"); fflush(stdout);
+	return read(0, &c, 1) < 0;
+}
+EOF
 # shellcheck disable=SC2086 # the flag lists
 {
 	cc -O2 $W -o "$tmp/grant" "$src" &&
@@ -446,6 +792,7 @@ mutant() {
 		{ cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
 	echo "check-grant: mutant $_mn fails $_mc: $_mr"
 }
+NOREG="a call with a fifo planted as a ticket and as its token's holder file was not granted"
 if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant cpu-one cpu-together "a second cpu job was not granted beside the first" \
 		's/^	{ "cpu", R_CPU, 2 },$/	{ "cpu", R_CPU, 1 },/'
@@ -460,7 +807,7 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant refuse-waits nested-refused "the nested call that needs more was not refused at once" \
 		's/^		return refuse(need & ~expand(held));$/		(void)refuse;/'
 	mutant no-cloexec kill-frees "the display unit was still held after the holder was ended with KILL" \
-		's/^	return open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0600);$/	return open(p, flags | O_NOFOLLOW, 0600);/'
+		's/^		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);$/		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_NONBLOCK, 0600);/'
 	mutant no-order order "a later cpu job was not held back by an earlier display and cpu waiter" \
 		's/^		if (seq < mine && (expand(m) & expand(need)) != 0 && !found)$/		if (seq < mine \&\& 0 \&\& (expand(m) \& expand(need)) != 0 \&\& !found)/'
 	mutant timing-one-cpu timing-drains "the timing job did not wait for the cpu job that still runs" \
@@ -477,9 +824,64 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (flock(g_guard, LOCK_EX) == 0)/'
 	mutant cpu-adopts cpu-mismatch "a call with a different --cpu was not refused" \
 		's/^	if (given \&\& rec != g_res\[3\]\.count)$/	if (given \&\& 0)/'
+	mutant no-nonblock fifo-planted "a call with a fifo planted as a ticket and as its token's holder file was not granted" \
+		's/^		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);$/		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC, 0600);/'
+	mutant no-regular fifo-planted "$NOREG" \
+		's/^	if (fd >= 0 \&\& (fstat(fd, \&st) != 0 || !S_ISREG(st.st_mode)))$/	if (fd >= 0 \&\& 0 \&\& (fstat(fd, \&st) != 0 || !S_ISREG(st.st_mode)))/'
+	mutant no-hex token-hex "a live holder file whose name is not 16 hex digits let a call pass through" \
+		's/^		if (!strchr("0123456789abcdef", tok\[i\]))$/		if (0)/'
+	mutant zero-refused wait-zero "a display call with --wait 0 behind a display holder did not time out at once" \
+		"s/(s\\[0\\] < '0' /(s[0] < '1' /"
+	mutant uncapped wait-cap "a --wait past 999999999 was not refused" \
+		's/ || v > GRANT_MAXWAIT)$/)/'
+	mutant first-unguarded first-decision "the guard was free during a call's first decision" \
+		's/^	close(sfd);$/	close(sfd); unguard();/'
+	mutant burst-no-guard burst-mixed "a mixed burst: a grant exited" \
+		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/'
+	mutant alrm-blocked alarm-blocked "a call started with SIGALRM blocked did not time out" \
+		's/^	sigaddset(&unblk, SIGALRM);$/	(void)0;/'
+	mutant alrm-ignored alarm-ignored "a call started with SIGALRM ignored did not time out" \
+		's/^	sigaction(SIGALRM, &sa, NULL);$/	(void)0;/'
+	# chld-ignored has no mutant: macOS drops the auto-reaping of an
+	# inherited SIGCHLD ignore at exec, so without the reset it passes too;
+	# the reset is for kernels that keep it
+	mutant int-caught int-kept "an inherited ignore on INT was not kept for the command" \
+		's/^	if (!int_ign)$/	if (1)/'
+	mutant dir-follow dir-link "a state directory given as a symbolic link was not refused" \
+		's/^	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0)$/	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0)/'
+	mutant status-dead status "--status listed a dead ticket or holder file" \
+		's/^	live = !gone(fd);$/	live = 1;/'
+	mutant no-child status "--status did not show the holder, its command and the waiters in order" \
+		's/^		(void)holder_write(hfd, need, pid, since, lab);$/		(void)0;/'
+	mutant dir-dot dir-dot "a state directory ending in . or .. was not refused" \
+		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
+	mutant term-kept term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
+		's/^	sigaddset(&unblk, SIGTERM);$/	(void)0;/'
+	mutant c1-utf8 label-c1 "a C1 control in a label was not shown as '?'" \
+		's/^		if (n == 2 \&\& u\[i\] == 0xc2 \&\& u\[i + 1\] <= 0x9f)$/		if (0)/'
+	mutant c1-stray label-c1 "a C1 control in a label was not shown as '?'" \
+		's/ || (u\[i\] >= 0x80 \&\& u\[i\] <= 0x9f)) ? /) ? /'
+	mutant nlink-ok seq-hardlink "a hard link planted as seq was written through" \
+		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
 else
 	echo "check-grant: mutants made and not run (CHECK_GRANT_MUTANTS=0)"
 fi
+
+# helper: scripts/lib/grant.sh, in a subshell with a scratch tool cache
+(
+	SUPERVISE_CACHE=$tmp/cache
+	export SUPERVISE_CACHE
+	. "$root/scripts/lib/grant.sh" || fail "scripts/lib/grant.sh cannot be sourced"
+	_g=$(gr_path) && [ -x "$_g" ] && [ "${_g#"$tmp/cache/grant-"}" != "$_g" ] ||
+		fail "grant.sh did not build the grant into the tool cache"
+	"$_g" --dir "$tmp/cache/no-state" --status || fail "the grant grant.sh built does not run"
+	[ "$(gr_path)" = "$_g" ] || fail "grant.sh did not find its binary again"
+	chmod 777 "$tmp/cache"
+	gr_path > "$tmp/gr.out" 2> "$tmp/gr.err" && fail "grant.sh took a tool cache that others may write"
+	chmod 700 "$tmp/cache"
+	grep -q '^grant: the tool cache is refused' "$tmp/gr.err" || fail "grant.sh refused the cache without saying why"
+) || exit 1
+echo "check-grant: scripts/lib/grant.sh builds the grant once, finds it again, and refuses a tool cache others may write"
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.

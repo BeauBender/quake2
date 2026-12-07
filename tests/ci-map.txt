@@ -234,6 +234,7 @@ fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
 fast check-evidence.sh
+fast check-gate-quick.sh
 fast check-grant.sh
 fast check-image-decoder-selftest.sh
 fast check-image-decoder.sh

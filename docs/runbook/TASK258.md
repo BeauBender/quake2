@@ -13,7 +13,7 @@ describes, one global hold for every heavy job, until slice 3.
 |---|---|---|
 | 1 | record 0017, the "amended by" line in 0016, this runbook | stamped, queued |
 | 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | this branch (stacked on slice 1) |
-| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | not started |
+| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | planned below; split into 3a, 3b-1 and 3b-2 |
 | 4 | the declarations: bench `requires=`, the pins scenario field, the `tests/ci-map.txt` field | not started |
 | 5 | the wrapper's `--needs` | not started |
 | 6 | the mean lock wait per heavy job, before and after | not started |
@@ -60,7 +60,8 @@ pull request.
   token whose holder file is no longer locked (the holder is gone, KILL included)
   names no holder, and the call asks for the grant like any other. A pass-through
   marks cooperation between a holder and the commands it starts; it is not access
-  control, since any process of this user that knows a live token can pass.
+  control, since any process of this user that knows a live token can pass. So the
+  token is not a secret: it may be logged and shown, and `grant --status` shows it.
 - **The cpu count.** The first call on a state records its `--cpu` (2 when it names
   none) in the file `cpu`. A later call that names another count is refused with
   status 78; one that names none takes the recorded count. So every call counts the
@@ -121,3 +122,286 @@ job's re-decision raced the end of job 2. The case now asks for the timing job a
 job 1 has ended, so the decision is made at a known point.
 
 The closing lines of the checks run for slice 2 are in the pull request.
+
+## Slice 3: plan
+
+The bench lock on the grant (record 0017, section 5, item 3). A migration card in
+record 0016's sense: it replaces the frozen lock code and does not harden it.
+
+### What goes from `scripts/bench/core/lock.sh`, and what replaces it
+
+| Function or setting | Fate | Replaced by |
+|---|---|---|
+| `bench_lock_enqueue`, `bench_lock_unqueue`, `bench_lock_head`, `bench_lock_waiter_running`, `BENCH_LOCK_QUEUE`, `BENCH_LOCK_KEY`, `BENCH_LOCK_TICKET*`, `BENCH_LOCK_AHEAD` | deleted | the grant's tickets `q.<seq>`, each locked by its waiter, so a dead waiter's ticket goes with its process; no `kill -0`, no `ps` |
+| `bench_lock_acquire`, `BENCH_LOCK_POLL` | deleted | `grant --wait "$BENCH_LOCK_WAIT"`, the grant's own wait (a blocked `flock`, woken by the release); `BENCH_LOCK_POLL` is read no more |
+| `bench_lock_holder`, `bench_lock_write`, `bench_lock_started`, `bench_dir_id`, the directory `<state>/lock` | deleted | the grant's holder file `h.<token>`, written and locked by the grant process |
+| `bench_lock_mine` | deleted | the grant's pass-through on `GRANT_TOKEN`; `BENCH_LOCK_TOKEN` stays exported under a hold, equal to the grant's token, for `test.sh`, `pins.sh`, `coverage.sh` and `mfx.py` |
+| `bench_lock_reclaim`, `BENCH_LOCK_GUARD`, `BENCH_LOCK_GRACE`, the `reclaim.*` guards | deleted | the kernel drops a dead holder's `flock`; nothing is reclaimed |
+| `bench_lock_group_live`, `bench_lock_alive`, `BENCH_BOUNDED_EVDIR` for the lock run | deleted | the grant is held while the grant process lives; the lock run's supervisor events go to `TMPDIR` like any bounded run's |
+| `bench_lock_record`, `bench_lock_untold_live`, `bench_lock_untold_reused`, `bench_lock_now`, `bench_lock_later`, `bench_lock_hand_rm`, `bench_lock_hand_note` | kept, moved | the records move from `<state>/lock/` to a per-hold directory `<state>/held/<token>/`, found by `BENCH_LOCK_TOKEN`; only the lock shell's release (which keeps the grant while it waits) and `lock status` read them |
+| `bench_lock_release` | kept, shrunk | the quiet marker, the wait for live records, then the per-hold directory; no holder file, no `rmdir` of the lock |
+| `bench_quiet_live`, `bench_quiet_mark`, `bench_quiet_release`, `bench_lock_grace` | kept | unchanged; the marker's `hold=` is the grant's token |
+| `bench_lock_init` | kept | adds `<state>/grant` (the grant's state, mode 0700) and `<state>/held` |
+| `bench_lock_run` | rewritten | `[--quiet] [--needs WORDS] <label> -- cmd`: `--quiet` adds `timing`; no `--needs` asks for `cpu`; it always passes `--cpu "${BENCH_LOCK_CPU:-2}"`; it runs `grant ... -- sh bench.sh lock held ...`, and that internal command writes the quiet marker, the `lock.log` rows and the records, and runs the command under the supervisor as today |
+| `bench_lock_status` | rewritten | `grant --status`: one `lock=held` line per grant (label, pid, child, since, needs), then one `waiter=` line per live ticket in grant order, with `needs=` added |
+
+### What the grant needs for this (slice 3a)
+
+- `--wait 0`: one try, then 75 (callers and checks use `BENCH_LOCK_WAIT=0`); and a cap
+  on `--wait` at 999999999 s, as `bench_is_uint` allows (carry-over: sec N3).
+- `--status`: lists the live holder files and tickets (a `LOCK_SH|LOCK_NB` try fails on
+  a live one); the holder file gains the grant's pid, the command's pid and the start.
+- The carry-over notes from the slice-2 panel, each with its case or mutant:
+  - every state file (`q.*`, `h.*`, the units, `guard`, `seq`, `cpu`) opened with
+    `O_NONBLOCK` and checked with `fstat` to be a regular file (sec N1): a fifo planted
+    as a ticket or holder file is skipped, and the call keeps its `--wait` bound;
+  - a case for the `GRANT_TOKEN` hex check (sec N2): a live holder file under a non-hex
+    name does not let a call pass through;
+  - a mixed `display`, `cpu` and `timing` burst whose event stream shows no `timing`
+    grant beside any other (corr N1; the mutant `close(fd); unguard();`, which frees
+    the guard after the queue's counter and before the ticket is made, must fail it);
+  - `SIGALRM` unblocked at start-up (corr N3), so an inherited mask cannot stop the tick;
+    and the signal dispositions: `SIGCHLD` and `SIGALRM` set to their default or handler
+    at start whatever was inherited, while an inherited `SIG_IGN` on INT is kept (the
+    merge gate runs the gate with INT ignored);
+  - the state directory opened once (`O_DIRECTORY|O_NOFOLLOW`), checked with `fstat`,
+    and every file opened with `openat` on it, so a renamed or replaced path cannot
+    redirect a later open;
+  - one sentence in grant.c's header and here: the token is not a secret (it marks
+    cooperation, as the pass-through note says), so it may be logged and shown.
+- A build-on-first-use helper, `scripts/lib/grant.sh`, on `supervise.sh`'s cache rules.
+
+### The callers touched
+
+- `scripts/bench/bench.sh`: the usage and settings header (`--needs`, `BENCH_LOCK_CPU`;
+  `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` gone), the `lock held` internal command, the
+  exit trap's `BENCH_LOCK_GUARD` line.
+- `scripts/bench/core/common.sh`: the comments on `bench_lock_record` and
+  `BENCH_BOUNDED_EVDIR`.
+- `doc/085_unittests.md`: the lock paragraph.
+- No code change in `scripts/test.sh`, `scripts/pins.sh`, `scripts/coverage.sh` or
+  `scripts/metalfx-report/mfx.py`: they read only `BENCH_LOCK_TOKEN` and
+  `BENCH_LOCK_ENTRY`, which keep their meaning. The gate and `pins.sh` keep asking for
+  `cpu` until slice 4 gives them their union.
+- Checks: `tests/check-bench.sh` (the lock cases), `tests/check-bounded-run.sh` (the
+  record paths, the reclaim-after-group case, the `group-unread` and leading-zero
+  stages), `tests/check-metalfx-report.sh` (its copy of the harness must carry
+  `grant.c` and `grant.sh`), `tests/check-bench-entry.sh` (only where its lock calls
+  change shape), `tests/check-grant.sh`.
+
+### The contract: kept, and changed
+
+Kept: the exit codes 75 (the wait ran out), 125 (a group that could not be stopped,
+the lock kept while it has a member), 127, and 2 for a usage error; `BENCH_LOCK=0` and
+a GitHub Actions runner take no lock (in `test.sh`, untouched); `BENCH_LOCK_WAIT`;
+`BENCH_LOCK_TOKEN` under a hold; the quiet marker and its fields; the hand record's
+`rm -f` line (its path changes, below).
+
+Changed, each said again in the slice's pull request:
+
+- New exit codes from the grant: 69 (a nested call that needs more than its holder
+  holds, refused at once; today it waits), 70 (the grant's state cannot be used), 78
+  (`BENCH_LOCK_CPU` differs from the count the state records).
+- `lock status`: `alive=` is always `yes` (a listed grant is live by its lock), a
+  `needs=` field is added, several `lock=held` lines can show (two `cpu` grants), and
+  `holder=unwritten` is gone.
+- `lock.log`: today lock.sh writes only reclaim rows to it (the 10-day reading in
+  record 0017 came from the host's own logs). The reclaim rows go; the lock shell writes
+  one row when granted (label, needs, seconds waited) and one when freed (label,
+  seconds held), the rows slice 6 measures.
+- The waiting lines: the grant's `timeout` replaces "the lock is still held by X after
+  N s; giving up", and the first "waiting for the lock" line names the needs.
+- A KILL of the lock shell alone frees the grant at once: the supervisor sees its
+  parent go and stops the group, but that stop (TERM, the grace, KILL) can overlap the
+  next grant. Today the waiters read the group from the supervisor's events file and
+  wait for it. Record 0016 rests the lock's guarantee on each run's quiet evidence, so
+  the overlap costs at most a measurement that refuses itself. If the panel wants the
+  window closed, the fix is to hand the holder's descriptor to the supervisor, which
+  closes it after `reaped`: a change to `supervise.c`, on a card of its own.
+- The hand record's path in its `rm -f` line becomes `<state>/held/<token>/untold.<id>`.
+- Draining the old lock: a `<state>/lock` directory left by an older harness is not
+  seen by the grant. Before the switch merges, wait until `bench.sh lock status` says
+  `lock=free` with no waiter; afterwards remove a leftover `<state>/lock` and
+  `<state>/queue` by hand.
+
+### The refusal case
+
+"A timing run that was not quiet is still refused": a `baseline put` measured under
+`lock run --quiet` (now a `timing` grant), whose quiet check reports `quiet=no`, stores
+nothing. It cannot be red against slice 2's lock: the refusal is `not_quiet` in
+`bench.sh` and the quiet check in `snap.sh`, which slice 3 does not change, so the case
+guards that the move to the grant keeps that path. Its mutant (`not_quiet` that always
+says quiet) shows the case can fail.
+
+### Size, and the split
+
+The whole slice is about 2,000 changed lines: about 650 written (grant.c and its cases
+about 300, lock.sh's new glue and grant.sh about 200, the reworked lock cases and docs
+about 150) and about 1,350 deleted (lock.sh's holder, queue, reclaim and group code
+about 550, the check-bench cases and mutants for them about 700, the check-bounded-run
+stages about 100). That is past the card's 1,000 lines, so it is split, each part
+leaving the gate green:
+
+| Part | What | Changed lines, about |
+|---|---|---|
+| 3a | grant.c: the carry-over notes, `--wait 0` and its cap, `--status`, the holder file's pid, child and start; `scripts/lib/grant.sh`; their cases and mutants in check-grant.sh. Nothing calls it yet | 450 |
+| 3b-1 | the records leave the lock directory: the per-hold directory, the release as their only waiter, the lock run's supervisor events in `TMPDIR`; `bench_lock_group_live` and the waiters' record reads go, with their check-bench and check-bounded-run cases; the KILL-of-the-lock-shell change above | 450 |
+| 3b-2 | `lock run --needs` on the grant, `lock status` and `lock.log` on it, the refusal case; the mkdir holder, the queue and the reclaim go, with their cases and mutants | 1,100, about 800 of it deleted |
+
+## Slice 3a: the grant, hardened, with `--status`
+
+Nothing calls the grant yet. What changed in `scripts/lib/grant.c`:
+
+- The state directory is opened once (`O_DIRECTORY|O_NOFOLLOW`) and checked with
+  `fstat`; every state file is opened with `openat` on it, with `O_NONBLOCK`, and must
+  be a regular file. A fifo planted as a ticket or holder file is skipped. macOS can fail
+  an `openat` with `O_CREAT` with `ENOENT` while another process creates or unlinks a
+  file in the same directory. A scratch probe with 16 racers and 200 rounds failed 5
+  times with `openat` and never with `open` on the whole path, and the burst case showed
+  it as "cannot open the guard". So such an open is tried again, at most 100 times.
+- `--wait` takes 0 to 999999999; 0 is one try.
+- At start-up `SIGALRM` is unblocked and caught, and `SIGCHLD` is set to its default. An
+  inherited ignore on INT is kept, both in the grant and in the command.
+- The holder file holds the set, the grant's pid, the command's pid (0 until it is
+  spawned), the time of the grant and the label. A ticket holds the set, the pid, the
+  time it asked and the label. Labels are kept on one line, with control characters
+  shown as `?`.
+- `grant --dir STATE --status [--wait S]` takes the guard and prints
+  `held token=T needs=A,B pid=P child=C since=S label=L` for each live holder. Then it
+  prints `waiter=SEQ needs=A,B pid=P since=S label=L` for each live ticket, in queue
+  order. It removes nothing, and it prints nothing when STATE does not exist.
+- `scripts/lib/grant.sh` (`gr_path`) builds it on first use. It sources `supervise.sh`
+  and uses the same cache, the same checks and the same key scheme, under the names
+  `grant-<key>` and `grant-crc-<key>`.
+
+The new cases in `tests/check-grant.sh`, each with the mutant it refuses:
+
+| Case | What it shows | Mutant it refuses |
+|---|---|---|
+| fifo-planted | fifos planted as `q.0` and as the holder file of the call's `GRANT_TOKEN` are skipped: the call is granted, and the fifos stay | no-nonblock: no `O_NONBLOCK` (the open blocks); no-regular: no regular-file check (the fifo is read as a holder) |
+| token-hex | a live holder file `h.zzzzzzzzzzzzzzzz` with every resource does not let a call with that token pass through | no-hex: the hex check is off |
+| wait-zero | `--wait 0` behind a display holder says `timeout` and exits 75 at once | zero-refused: `--wait` must start with 1 to 9 |
+| wait-cap | `--wait 1000000000` is refused (64); 999999999 is taken | uncapped: no upper bound |
+| first-decision | while a call's `--wait 0` timeout waits on a full event fifo (the helper sees, through kqueue, its ticket made and gone), the guard is held | first-unguarded: `close(sfd); unguard();` |
+| burst-mixed | 5 rounds of 16 timing, display and cpu calls at once: each one exits 0, and the commands' log shows no timing job beside another job and no two display jobs together | burst-no-guard: the guard is never taken |
+| alarm-blocked | a call started with `SIGALRM` blocked still times out (75) | alrm-blocked: no unblock |
+| alarm-ignored | a call started with `SIGALRM` ignored still times out | alrm-ignored: no handler |
+| chld-ignored | a call started with `SIGCHLD` ignored returns its command's status | none: macOS stops auto-reaping an inherited `SIGCHLD` ignore at exec, so that mutant passes too; the reset is for kernels that keep it |
+| int-kept | an inherited INT ignore is kept for the command, and a default INT stays default | int-caught: INT is always caught |
+| dir-link | a state directory given as a symbolic link is refused (70) | dir-follow: no `O_NOFOLLOW` |
+| status | `--status` lists the holder with its pid, its command's pid and its since, then two waiters in queue order. With no waiter left to scan, a planted dead ticket and a planted dead holder file do not show | status-dead: dead files are listed; no-child: the command's pid is never written |
+| dir-dot | `--dir <link>/.` and `--dir <link>/..` are refused (64), and nothing is written in the link's target | dir-dot: no check of the last component |
+| term-blocked | a holder started with `SIGTERM` blocked passes a TERM on to its command, which ends (143) | term-kept: TERM is not unblocked |
+| label-c1 | a label carrying U+009B as UTF-8 (`\xc2\x9b`) and a stray `\x9b` byte shows as `a?b?c` in `--status`, and U+00E9 is kept | c1-utf8: U+0080 to U+009F as UTF-8 are kept; c1-stray: stray bytes 0x80 to 0x9f are kept |
+| seq-hardlink | a hard link planted as `seq` makes the call exit 70, and the file it links to keeps its bytes | nlink-ok: no `st_nlink` check |
+
+The last four rows came from the slice 3a review panel. The rules they hold:
+
+- `--dir` must be an absolute path that ends in neither `/` nor a last component `.`
+  or `..` (64). `O_NOFOLLOW` guards only the last component, so `<link>/.` reached the
+  link's target while `<link>` was refused (70). Links in the components before the last
+  are followed, as macOS's `/tmp` is one.
+- At start-up `SIGTERM`, `SIGHUP` and `SIGINT` (unless INT is inherited as ignored) are
+  unblocked beside `SIGALRM`, so an inherited mask cannot stop them being sent on to the
+  command.
+- A label shows the C0 and C1 controls as `?`: U+0080 to U+009F encoded as UTF-8 (one
+  `?` each), and a byte 0x80 to 0x9f outside a valid UTF-8 sequence. Other valid UTF-8
+  is kept.
+- A state file opened to be written (the guard, `seq`, `cpu`, a unit, a ticket, a holder
+  file) must have exactly one name (`st_nlink` 1) after the `fstat`, or it is refused
+  (70), so a planted hard link cannot carry a write to a file elsewhere.
+
+The plan's mixed burst cannot fail the `close(sfd); unguard();` mutant reliably. The
+units' own locks keep a timing job apart from every other job even without the guard.
+Without it, only a gap of a few microseconds between a ticket's creation and its lock
+shows, and a scratch loop of 30 such rounds failed once. So the deterministic
+first-decision case refuses that mutant. The burst keeps the exclusion and exit-status
+checks, and the no-guard mutant fails it.
+
+## Slice 3b-1: the records leave the lock directory
+
+The lock still works as `scripts/bench/core/lock.sh` describes: the mkdir holder, the
+queue and the reclaim stay until 3b-2. What moved and changed:
+
+- The records (`untold.<id>`, group and hand) move from `<state>/lock/` to a per-hold
+  directory `<state>/held/<token>/`, `<token>` the hold's `BENCH_LOCK_TOKEN`
+  (`bench_lock_hold`, which takes only A-Z, a-z, 0-9 and `-`). `bench_lock_init` makes
+  `<state>/held`, mode 0700; `bench_lock_record` makes the hold's directory, mode 0700,
+  on its first record. `bench_lock_record`, `bench_lock_untold_live`,
+  `bench_lock_untold_reused`, `bench_lock_now`, `bench_lock_later`, `bench_lock_hand_rm`
+  and `bench_lock_hand_note` are kept; the readers take the directory from
+  `BENCH_LOCK_HOLD`.
+- The lock shell's release is the records' only waiter: it waits for this hold's live
+  records (saying so, INT, TERM and HUP ignored), then removes the quiet marker, then
+  the hold's directory, then the holder file and the lock directory. `lock status`
+  shows the holder's live records (`untold=`, `hand=` and the `rm -f` lines), found by
+  the holder file's token.
+- The lock run's supervisor events go to `TMPDIR`, like any bounded run's.
+  `BENCH_BOUNDED_EVDIR` is gone from `lock.sh` and `common.sh`.
+- The hand record's `rm -f` line names `<state>/held/<token>/untold.<id>`.
+
+Deleted: `bench_lock_group_live`; the records and the group from `bench_lock_alive`, so
+the waiters, the reclaim of a lock with no holder file and `lock status`'s `alive=`
+look at the holder's two pids (and an older harness's `child=` group) only; the waiter
+lines that named a record ("held by a command under it that could not be stopped",
+and the hand record in the waiting line); the records in the `holder=unwritten` line
+of `lock status`. The cases and mutants that went with them:
+
+| Check | Gone | Why |
+|---|---|---|
+| check-bench | mutant `alive-no-record` | `bench_lock_alive` reads no record |
+| check-bench | mutant `status-unwritten-no-record` | a lock with no holder file has no token, so no records |
+| check-bench | `t_core_id`'s waiter lines: `bench_lock_alive` and both reclaims under a live record, the `holder=unwritten untold=` status line, the reclaim of a lock kept by a stale record | the waiters read no record; the case now asks `bench_lock_untold_live` directly |
+| check-bounded-run | `lock kill group`, `lock kill sv126` (the reclaim-after-group cases) and the `lkstand` stand-in | with the supervisor gone too (a KILL of the lock shell's whole group, or a supervisor's 126 with no lock shell left to record it) the lock is now freed while the command may still run, below |
+| check-bounded-run | mutant `group-unread` | `bench_lock_group_live` is gone |
+| check-bounded-run | `sv 126 nospawn`'s waiter-line check (the hand record named in a waiting line) | the waiters read no record |
+| check-bounded-run | `lock zero ids`' `group_live` verdict | `bench_lock_group_live` is gone; the case keeps the record reader and `bench_lock_alive`, which still reads `child=` |
+
+New or moved, each with the mutant that fails it:
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| check-bench `t_core_id`: the release removes `<state>/held/t-own` | `release-hold-kept`: the release's `rmdir` of the hold's directory becomes `:` | the empty directory is left, and the case checks it is gone |
+| check-bench `t_core_id`: the record lands in `<state>/held/t-rec`, both directories mode 0700 | `record-not-written` (check-bounded-run) and `record-no-written` | the record is not in the hold's directory, or carries no `written=` |
+| check-bounded-run `lock zero ids`: a group record under 00, 01, 007, -1, 0, 1 or x is not live and no `kill` names a group | `untold-zero-accepted`: the reader's `'' \| 0* \| 1 \| *[!0-9]*)` loses `0*` | 00 and 007 are taken as groups, and `kill -0 -- -00` (this shell's group) answers |
+| check-bounded-run `lock zero ids`: a holder with `child=` 00, 01, 007, -1, 0, 1 or x is not alive and no `kill` names a group | `alive-zero-accepted`: `bench_lock_alive`'s `'' \| 0* \| 1 \| *[!0-9]*)` loses `0*` | `kill -0 -- -00` and `-01` (`kill(-1, 0)`) answer, so a stale holder naming them is never reclaimed |
+| check-bounded-run `lock kill shell`: a KILL of the lock shell alone keeps the lock (`lock status` `alive=yes`, a waiter with a 1 s wait exits 75) while the supervisor stops a command that ignores TERM (`BENCH_STOP_GRACE=4`), and a lock run takes it once the supervisor has gone | `reclaim-ignores-child`: `bench_lock_alive` drops its `child=` test | the waiter reclaims the lock while the command runs and exits 0 |
+| check-bench `t_core_id`: `bench_lock_hold` refuses the tokens empty, `.`, `..`, `../esc` and `a/b` (false, `BENCH_LOCK_HOLD` empty) | `hold-any-token`: its `'' \| *[!A-Za-z0-9-]*)` becomes `'')` | the four non-empty tokens are taken, `../esc` naming a directory outside `<state>/held` |
+| check-bounded-run `sv 126`, `sv 126 term`, `sv 126 nospawn`, `lock kill sv`: unchanged but for the record's path | as before (`lock-freed-on-126`, `record-not-written`, `release-no-wait`, `hand-not-recorded`, `status-hand-unmarked`, `lost-unread`) | as before |
+
+The plan listed the leading-zero stage for deletion. Its group verdict goes, but the
+record and holder verdicts stay: the release still reads the records, and the waiters
+still read the holder's `child=` (an older harness's group), so a forged record or
+holder under `01` would hold the lock for ever (`kill -0 -- -01` is `kill(-1, 0)`).
+3b-2 deletes `bench_lock_alive`, and the holder verdict with it.
+
+Contract changes from the plan's list that this part makes:
+
+- The hand record's path in its `rm -f` line is `<state>/held/<token>/untold.<id>`.
+- A KILL of the lock shell alone keeps the lock while its supervisor (the holder's
+  `child=`), which sees its parent go, stops the group (TERM, the grace, KILL); the lock
+  is reclaimed once the supervisor has exited (`lock kill shell`). The lock is freed
+  while the command may still run only when the supervisor is gone too: a KILL of the
+  lock shell's whole group, or a supervisor's 126 with no lock shell left to record the
+  group. Until 3b-1 the waiters read the group from the supervisor's events file in the
+  lock directory and waited for it, which `lock kill group` and `lock kill sv126` pinned;
+  those two cases went with that read. The trade-off is
+  accepted: record 0016 rests the lock's guarantee on each run's quiet evidence, so the
+  overlap costs at most a measurement that refuses itself. The window is closed only by
+  a `supervise.c` change (the supervisor holds the hold's descriptor and closes it after
+  `reaped`), on a card of its own.
+- `lock status`: `alive=` and a `holder=unwritten` line no longer reflect the records;
+  a lock held by a dead holder's records alone is no longer shown as held.
+- A record left by a KILLed lock shell stays in `<state>/held/<token>/` with nobody to
+  read it; remove such a directory by hand once its command is gone.
+- `lock run` now needs a usable `TMPDIR`: its supervisor's events file is made there
+  (it was in the lock directory), so with no usable `TMPDIR` `lock run` exits 2
+  ("cannot make a temporary file"), and a command that empties its `TMPDIR` can remove
+  the events file.
+- A KILLed lock shell leaves its supervisor's events file, `bench-sv.<pid>.*`, in
+  `TMPDIR` (mode 0600, read by nobody): litter, removed by hand. Before, the reclaim
+  removed it with the lock directory.
+- Trees on different commits must not share one `BENCH_STATE` across this switch: a
+  3b-1 tree writes its records to `<state>/held/<token>/`, an older one to
+  `<state>/lock/untold.*`, and neither release waits for the other's, which the no-holder
+  reclaim then deletes. Drain the lock (no hold, no record) before upgrading.
