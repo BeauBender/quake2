@@ -31,7 +31,9 @@
 # of a $(BUILDDIR)/ object in the Makefile must analyse (cpp=true), and the
 # Makefile and third_party/sdl3.make include only the files the script's
 # header places, so a new Build input outside src/ fails here until the
-# script places it.
+# script places it. The workflow: the analyze job's fallback matrix, used
+# when the changes job wrote nothing, is the script's two legs, and the
+# changes step passes CODEQL_PUSH_BEFORE from github.event.before.
 #
 # Usage: tests/check-codeql-changes.sh
 set -eu
@@ -438,6 +440,16 @@ if [ -s "$tmp/includes" ]; then
 fi
 grep -qE '^CONFIG_FILE[[:space:]]*:?=[[:space:]]*config\.mk$' Makefile ||
 	bad "trace: CONFIG_FILE is not config.mk"
+
+# The workflow: its fallback matrix (no decision) is the script's two legs,
+# and a push passes github.event.before.
+cases=$((cases + 1))
+wf=.github/workflows/codeql.yml
+both=$(want_lines true true | sed -n 's/^matrix=//p')
+grep -qF "outputs.matrix || '$both')" "$wf" ||
+	bad "$wf: the fallback matrix is not the script's two legs"
+grep -qxF '        CODEQL_PUSH_BEFORE: ${{ github.event.before }}' "$wf" ||
+	bad "$wf: the changes step does not pass CODEQL_PUSH_BEFORE from github.event.before"
 
 # The mutants. mutant <name> <case> <old line> <new line>: a copy of the
 # script with the one line <old> swapped for <new> must make <case> write
