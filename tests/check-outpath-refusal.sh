@@ -82,11 +82,28 @@ P_WALK_SH='(\[|test)[[:space:]]+(![[:space:]]+)?-[edfhLrw][[:space:]]+"?[^[:spac
 P_WALK_PY='(exists|lexists|isdir|isfile|is_dir|is_file)\(.*["'$sq']\.git["'$sq']|["'$sq']\.git["'$sq']\)*\.(exists|is_dir|is_file)\('
 export P_PROBE P_WALK_SH P_WALK_PY
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/check-outpath.XXXXXX")
-T=$(cd "${T:?}" && pwd -P)
-trap 'rm -rf "${T:?}"' EXIT
+# the scratch directory lies outside every git work tree (TMPDIR may be in
+# one, and every case but the refused ones needs it outside), picked as
+# pins.sh's scratch_outside_git picks its own: under TMPDIR, then /tmp,
+# then /var/tmp, the first that bench_outside_repo accepts
+T=
+trap '[ -z "${T:-}" ] || rm -rf "${T:?}"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+for base in "${TMPDIR:-/tmp}" /tmp /var/tmp; do
+	[ -d "$base" ] || continue
+	d=$(mktemp -d "$base/check-outpath.XXXXXX") || continue
+	t=$(cd "${d:?}" && pwd -P) || t=
+	if [ -n "$t" ] && (. "$repo/scripts/bench/core/common.sh" && bench_outside_repo "$t" "the scratch directory") > /dev/null 2>&1; then
+		T=$t
+		break
+	fi
+	rm -rf "${d:?}"
+done
+[ -n "$T" ] || {
+	echo "check-outpath-refusal: no scratch directory outside a git work tree under TMPDIR, /tmp or /var/tmp" >&2
+	exit 1
+}
 
 fails=0
 fail() { echo "check-outpath-refusal: $*" >&2; fails=$((fails + 1)); }
