@@ -26,3 +26,4 @@ them (record 0004); one becomes a record here when it is settled.
 | [0014](0014-no-performance-gating.md) | No feature is gated on performance: capability only, no performance target as acceptance, no card needs an M1-class Mac (supersedes the RT7 apple7 target and RT-primary's apple9-only limit) |
 | [0015](0015-acceptance-verdicts.md) | A card closes as completed only when every acceptance criterion has a verdict (met, moved to #N, dropped: reason), checked by a script; a card closed without them is reopened |
 | [0016](0016-harness-supervision.md) | Harness process control lives in one native supervisor; the bench core supports bash 3.2 only, and the shell primitive is frozen while it is replaced (supersedes the "Language" line of the bench plan) |
+| [0017](0017-declared-lock-needs.md) | The heavy-job lock grants each job the resources it declares (timing, display, simulator, cpu, exclusive) as one atomic set, built on the native supervisor (amends 0016) |

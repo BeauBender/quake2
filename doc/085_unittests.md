@@ -17,12 +17,14 @@ This builds `build/release/test/yq2test` (or `build/debug/test/` with
 `DEBUG=1`) and runs it. The test binary links the same objects as the
 dedicated server `q2ded`, built with the same flags, plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
-`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
+`cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
 code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
-`tests/unit/test_imgscale.c`), and the
+`tests/unit/test_imgscale.c`), the MD5 model parser
+`src/client/refresh/files/md5.c` (TASK268, which needs only the C library,
+tested in `tests/unit/test_md5.c` on generated files), and the
 software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
@@ -145,6 +147,13 @@ The total must not fall below the floor recorded in
 `scripts/coverage-floor`. When it rises by a whole percent the script
 prints the new value; raise the floor in the same change so that it only
 ever goes up.
+A line `<tool> <directory> N` (for example `llvm-cov src/common 61`) adds a
+floor for the top-level directory row of that name; a directory with no
+line is not checked, and a line naming a directory the run did not measure
+fails, so a typo cannot disable a floor. The script prints a RATCHET hint
+for a directory that has risen a whole percent above its floor. It
+validates the whole floor file, for both tools, before the instrumented
+build starts, so a malformed file fails at once.
 
 ## Benchmarks and the host lock
 

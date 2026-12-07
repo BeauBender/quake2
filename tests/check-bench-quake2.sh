@@ -393,6 +393,7 @@ trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
+[ -z "${FAKE_TD:-}" ] || echo "689 frames, 12.3 seconds: 56.0 fps"
 [ ! -f "$(dirname "$0")/baseq2/demos/water.dm2" ] || echo "demo water.dm2: $(cat "$(dirname "$0")/baseq2/demos/water.dm2")"
 [ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
 echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
@@ -418,15 +419,27 @@ printf '// a comment\nset timedemo 1\nset cl_lights 1\n' > "$B/scenario.cfg"
 tried_before_trap() { # <log> <ready file>: the TERM was sent and the trap was not yet set
 	[ ! -e "$2" ] && grep -q '^bench: quake2: TERM after ' "$1"
 }
-run_fake() { # <case> [NAME=value...]: adapter_run into T/run.log
+# The core runs the preflight in the process that then runs the engine, and keeps its lines in
+# ${BENCH_TMP}/pre; the run reads the demo's hash from there (FIX248). A case with demo= gets the
+# real preflight first (its refusal is not the run's to hide: the run then says it has no hash);
+# with SWAP_DEMO set, the demo is replaced between the two.
+pre_then_run() { # <case> <build dir> <log>
+	if [ -n "$(q2_word demo)" ]; then
+		adapter_preflight "$1" > "${BENCH_TMP:?}/pre" || true
+		[ -z "${SWAP_DEMO:-}" ] || printf 'a different demo' > "${BENCH_Q2_DEMOS:?}/$(q2_word demo)"
+	fi
+	adapter_run "$1" "$2" "$3"
+}
+run_fake() { # <case> [NAME=value...]: adapter_run (after the preflight, for demo=) into T/run.log
 	_fc=$1
 	shift
 	for _fk in 1 2 3 4 5; do
-		rm -f "${T:?}/standin.ready"
+		# a run refused before the engine starts writes no log: the last run's would say TERM
+		rm -f "${T:?}/standin.ready"; : > "${T:?}/run.log"
 		: > "$B/release/baseq2/config.cfg"
 		_frc=0
 		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" "$@" -- \
-			q2h "$_fc" adapter_run "$_fc" "$B" "${T:?}/run.log" 2> "${T:?}/run.err" || _frc=$?
+			q2h "$_fc" pre_then_run "$_fc" "$B" "${T:?}/run.log" 2> "${T:?}/run.err" || _frc=$?
 		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
 	done
 	return "$_frc"
@@ -476,6 +489,24 @@ grep -qx 'env MTL_GPU_TIME=unset' "${T:?}/run.log" || bad "the engine of a case 
 mkcase envrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own demo=water.dm2'
 run_fake "${T:?}/envrun.case" > /dev/null && bad "a run of a demo that BENCH_Q2_DEMOS lacks was accepted"
 grep -q 'BENCH_Q2_DEMOS names no directory' "${T:?}/run.err" || bad "the missing demo is not said: $(cat "${T:?}/run.err")"
+# the demo is hashed where it is used (FIX248): one replaced between the preflight and the run is refused
+mkcase swaprun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own demo=water.dm2'
+printf 'a demo' > "${T:?}/demos/water.dm2"
+run_fake "${T:?}/swaprun.case" BENCH_Q2_DEMOS="${T:?}/demos" > /dev/null || bad "a run of a demo that did not change failed: $(cat "${T:?}/run.err")"
+if run_fake "${T:?}/swaprun.case" BENCH_Q2_DEMOS="${T:?}/demos" SWAP_DEMO=1 > /dev/null; then
+	bad "a demo replaced between the preflight and the run was accepted"
+elif ! grep -q 'is not the one the preflight hashed' "${T:?}/run.err"; then
+	bad "a replaced demo is refused without saying so: $(cat "${T:?}/run.err")"
+fi
+printf 'a demo' > "${T:?}/demos/water.dm2"
+# a timed run of a timedemo needs the engine's timedemo line before the TERM (FIX248)
+mkcase tdrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo'
+run_fake "${T:?}/tdrun.case" FAKE_TD=1 > /dev/null || bad "a timedemo run with its timedemo line was refused: $(cat "${T:?}/run.err")"
+if run_fake "${T:?}/tdrun.case" > /dev/null; then
+	bad "a timedemo run with no timedemo line before the TERM was accepted"
+elif ! grep -q 'the timedemo did not end before the TERM (seconds=1)' "${T:?}/run.err"; then
+	bad "a timedemo run with no timedemo line is refused without saying so: $(cat "${T:?}/run.err")"
+fi
 # fullscreen=1: the engine's last mode line must say vid_fullscreen 1; a window, or no line, is refused
 mkcase fsrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1'
 run_fake "${T:?}/fsrun.case" FAKE_FS=1 > /dev/null || bad "a full screen run whose engine made a full screen window failed: $(cat "${T:?}/run.err")"
@@ -686,10 +717,18 @@ q2h "${T:?}/g0.case" adapter_metrics "${T:?}/g0.case" "${T:?}/gpu.log" > "${T:?}
 for l in metric.gpu_frame_ms_n=22 metric.gpu_frame_ms_p95=80 metric.gpu_frame_ms_p90=20 metric.rtdt_ms_n=4; do
 	grep -qx "$l" "${T:?}/g0.out" || bad "skip=0: no $l in $(tr '\n' ' ' < "${T:?}/g0.out")"
 done
-# a log with no timedemo line has no frame count to stop at: every frame counts
+# a timed run whose log has no timedemo line is refused by q2_check_log (FIX248), so no frame time is read
+# from it; the metrics of a log with none are still a count of every frame, for a pace=own case, which
+# has no timedemo
 grep -v '^689 frames' "${T:?}/gpu.log" > "${T:?}/gpu-notd.log"
-q2h "${T:?}/g.case" adapter_metrics "${T:?}/g.case" "${T:?}/gpu-notd.log" > "${T:?}/g1.out" 2> "${T:?}/g.err" || bad "the frame metrics failed: $(cat "${T:?}/g.err")"
-grep -qx metric.gpu_frame_ms_n=22 "${T:?}/g1.out" || bad "a log without the timedemo line: $(tr '\n' ' ' < "${T:?}/g1.out")"
+cp "${T:?}/gpu-notd.log" "${T:?}/gpu-notd-chk.log"
+printf 'Loading library: ref_metal.dylib\n' >> "${T:?}/gpu-notd-chk.log"
+mkcase gtd "$ok_set skip=2 pace=timedemo"
+if q2h "${T:?}/gtd.case" q2_check_log "${T:?}/gpu-notd-chk.log" 2> "${T:?}/g.err"; then
+	bad "a log with no timedemo line passed the run's check under pace=timedemo"
+elif ! grep -q 'the timedemo did not end before the TERM' "${T:?}/g.err"; then
+	bad "a log with no timedemo line is refused without saying so: $(cat "${T:?}/g.err")"
+fi
 # the window the engine made: the last mode line's vid_fullscreen (a fall back to a window is a later line
 # with 0) and the last drawable size (the live one, with a suffix, is not one)
 printf 'Setting mode -1: 2560x1440 (vid_fullscreen 1)\nDrawable size: 5120x2880\nDrawable size: 640x480 (live)\n' > "${T:?}/win.log"
@@ -998,6 +1037,38 @@ for mu in 's/g += f\[3\]/g = f[3]/@the frame cut to its last line' \
 		echo "$me: mutant (${mu#*@}): caught by the frame metrics test"
 	fi
 	unset Q2H_ROOT
+done
+# the refusal mutants (FIX248): the timedemo refusal dropped, the demo hash not compared. Each is
+# run through the cases above that want the refusal.
+for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\&/false \&\&/@the timedemo refusal dropped' \
+	's/\[ -z "\$_qr_want" \] || \[ "\$_qr_h" != "\$_qr_want" \]/false/@the demo hash not compared'; do
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the refusal mutant (${mu#*@}) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	_mc=0
+	case $mu in
+	*timedemo*)
+		_mrc=0
+		run_fake "${T:?}/tdrun.case" > /dev/null 2>&1 || _mrc=$?
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
+	*)
+		_mrc=0
+		run_fake "${T:?}/swaprun.case" BENCH_Q2_DEMOS="${T:?}/demos" SWAP_DEMO=1 > /dev/null 2>&1 || _mrc=$?
+		printf 'a demo' > "${T:?}/demos/water.dm2"
+		[ "$_mrc" -ne 0 ] || _mc=1
+		;;
+	esac
+	unset Q2H_ROOT
+	if [ "$_mc" -eq 1 ]; then
+		echo "$me: mutant (${mu#*@}): caught by the refusal cases"
+	else
+		bad "the mutant (${mu#*@}) passed the refusal cases"
+	fi
 done
 # the split mutants (TASK265): every frame counted as lit, and the line read as
 # naming the next or the previous frame, and a shadow line after the timedemo

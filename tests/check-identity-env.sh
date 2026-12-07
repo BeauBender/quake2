@@ -94,9 +94,16 @@ ${HOME:-}" awk '
 }
 
 fails=0
+# The gate sets this for the checks it runs (scripts/test.sh, TASK305), and
+# check-pre-push-hook then leaves its cases to this check. Set it here too, so
+# the `env -u` below is what makes the inner run execute them: with that `-u`
+# dropped, or the skip made unconditional, the inner run prints the skip line
+# and this check fails.
+GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+export GATE_PRE_PUSH_IN_IDENTITY_ENV
 for check in tests/check-no-local-identity.sh tests/check-pre-push-hook.sh; do
 	rc=0
-	env GIT_INDEX_FILE="$tmp/index" GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_PREFIX=src/ \
+	env -u GATE_PRE_PUSH_IN_IDENTITY_ENV GIT_INDEX_FILE="$tmp/index" GIT_DIR="$gitdir" GIT_WORK_TREE="$top" GIT_PREFIX=src/ \
 		GIT_CONFIG_GLOBAL="$tmp/hostile.gitconfig" GIT_CONFIG_SYSTEM="$tmp/hostile.gitconfig" \
 		GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$tmp/hooks" \
 		GIT_CONFIG_KEY_1=commit.gpgSign GIT_CONFIG_VALUE_1=true \
@@ -107,6 +114,10 @@ for check in tests/check-no-local-identity.sh tests/check-pre-push-hook.sh; do
 	if [ "$rc" -ne 0 ]; then
 		echo "$me: FAIL: $check failed under a hostile git environment; its output:"
 		redact < "$tmp/out"
+		fails=1
+	fi
+	if grep -q 'left to check-identity-env' "$tmp/out"; then
+		echo "$me: FAIL: $check skipped its cases (the gate's skip handshake reached the inner run)"
 		fails=1
 	fi
 	if ! cmp -s "$tmp/index" "$tmp/index.orig"; then
