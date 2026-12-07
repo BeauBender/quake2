@@ -406,6 +406,17 @@ bench_lock_old_who() {
 	fi
 }
 
+# bench_lock_old_where: where the holder in BENCH_LOCK_OLDH holds
+# <state>/lock, for the lock shell's give-up line (FIX324): as a lock shell
+# of this tree (its token names a live grant hold), or as an older tree's.
+bench_lock_old_where() {
+	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then
+		echo "the bridge's lock directory, <state>/lock, as a lock shell of this tree"
+	else
+		echo "an older tree's lock directory, <state>/lock,"
+	fi
+}
+
 # bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
 # an older tree's holder: its token names no live grant hold
 # (bench_lock_token_held). A lock shell's holder is waited for in the
@@ -1042,7 +1053,7 @@ bench_lock_held() {
 	_lh_st=0
 	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
 	if [ "$_lh_st" -ne 0 ]; then
-		bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $_lh_wait s; giving up"
+		bench_note "the lock is still held by $(bench_lock_old_who) in $(bench_lock_old_where) after $_lh_wait s; giving up"
 		exit 75
 	fi
 	BENCH_LOCK_T1=$(date +%s)
@@ -1067,6 +1078,32 @@ bench_lock_held() {
 	exit "$_lh_st"
 }
 
+# bench_lock_word <text>: <text> for a line of lock status, each byte that
+# is not A-Z a-z 0-9 . _ : @ + - shown as ?, so a holder file's value can
+# neither forge a line nor break one; none when it is empty.
+bench_lock_word() {
+	if [ -z "$1" ]; then
+		echo none
+		return 0
+	fi
+	printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._:@+-' '?'
+	echo
+}
+
+# bench_lock_status_bridge: lock status's line for an older tree's holder
+# in <state>/lock (bench_lock_old_other has just read it into
+# BENCH_LOCK_OLDH): "bridge=held label=<label> pid=<pid> child=<child>
+# since=<start> alive=<yes|no>", each value as the holder file gives it
+# (bench_lock_word); alive=no for a directory with no holder file yet.
+bench_lock_status_bridge() {
+	_sb_h=$BENCH_LOCK_OLDH
+	_sb_a=no
+	if [ -n "$(bench_kv "$_sb_h" token)" ] && bench_lock_old_live "$_sb_h"; then _sb_a=yes; fi
+	printf 'bridge=held label=%s pid=%s child=%s since=%s alive=%s\n' \
+		"$(bench_lock_word "$(bench_kv "$_sb_h" label)")" "$(bench_lock_word "$(bench_kv "$_sb_h" pid)")" \
+		"$(bench_lock_word "$(bench_kv "$_sb_h" child)")" "$(bench_lock_word "$(bench_kv "$_sb_h" start)")" "$_sb_a"
+}
+
 # bench_lock_status: prints "lock=free", or one line per grant held:
 # "lock=held label=<label> pid=<the grant> child=<the lock shell>
 # alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
@@ -1079,6 +1116,14 @@ bench_lock_held() {
 # recorded pids that may still run, or none> rm -rf '<path>'": nobody
 # waits for those records, so a person removes the directory once its
 # commands are gone. The grant's own status when --status fails.
+# The bridge (FIX324): first, while <state>/lock holds an older tree's
+# holder that every lock run waits for (bench_lock_old_other), a line
+# "bridge=held label=<label> pid=<pid> child=<child> since=<start>
+# alive=<yes|no>" (bench_lock_status_bridge), and no lock=free; and a grant
+# whose lock shell has not taken <state>/lock (it waits in
+# bench_lock_old_take, so its command has not started; or it has just
+# freed it on its way out) is "lock=waiting ..." with the fields of
+# lock=held, not "lock=held".
 bench_lock_status() {
 	bench_lock_init
 	bench_grant
@@ -1087,11 +1132,23 @@ bench_lock_status() {
 	[ "$_ls_st" -eq 0 ] || exit "$_ls_st"
 	_ls_t=$(printf '\t')
 	_ls_h= _ls_i=0 _ls_live=
+	# The bridge (FIX324): an older tree's holder in <state>/lock, which
+	# every lock run waits for, comes first, and then there is no lock=free.
+	if bench_lock_old_other; then
+		_ls_h=1
+		bench_lock_status_bridge
+	fi
+	# the token of the holder file there: the grant hold whose lock shell
+	# has taken <state>/lock (bench_lock_old_take); any other runs nothing
+	# yet
+	_ls_bt=$(bench_kv "$BENCH_LOCK_OLDH" token)
 	while IFS=$_ls_t read -r _ls_k _ls_a _ls_n _ls_p _ls_c _ls_s _ls_l; do
 		case $_ls_k in
 		held)
 			_ls_h=1
 			_ls_live="$_ls_live $_ls_a "
+			_ls_w=held
+			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting
 			# The hold's recorded commands that may still run (FIX184), when
 			# any, and the hand records among them: "hand=<ids>" on the lock
 			# line, then a line "hand=<id> rm -f '<path>'" for each (review
@@ -1102,8 +1159,8 @@ bench_lock_status() {
 				_ls_x=$BENCH_LOCK_HAND
 			fi
 			if [ -n "$_ls_x" ]; then _ls_u="$_ls_u hand=$(printf '%s' "$_ls_x" | tr ' ' ,)"; fi
-			printf 'lock=held label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
-				"$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
+			printf 'lock=%s label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
+				"$_ls_w" "$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
 			for _ls_y in $_ls_x; do printf 'hand=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
 			;;
 		waiter)
