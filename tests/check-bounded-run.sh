@@ -1238,16 +1238,38 @@ else
 	echo "$me: FAIL: until: an undefined test must be refused; got $ust: $u"
 	fails="$fails until"
 fi
-# an until test gone by a later poll (the test unsets itself, with a quit
-# time set too) is refused, never "wall"
-g=$(sh -c '. "$1/scripts/bench/core/common.sh"; gone() { unset -f gone; return 1; }; BENCH_STOP_GRACE=1; BENCH_BOUNDED_QUIT=1; BENCH_BOUNDED_UNTIL=gone
-st=0; bench_bounded 30 sleep 30 || st=$?; echo "status $st how $BENCH_BOUNDED_HOW"' sh "$here" 2>&1)
-gst=$?
-if [ "$gst" -eq 2 ] && printf '%s\n' "$g" | grep -F 'BENCH_BOUNDED_UNTIL names no function at a poll: gone; stopped the command' > /dev/null &&
-	! printf '%s\n' "$g" | grep -F -e 'how wall' -e 'outlived its wall time' > /dev/null; then
-	echo "$me: ok   until: a test gone at a later poll is refused (status 2), not taken as the wall time"
+# an until test gone by a later poll (the test unsets itself at its first
+# call, with a quit time set too) is refused, never "wall" and never the
+# quit. The clock is the case's (FIX321): the quit check of the first poll
+# compares the clock with the start, and on a slow host a real clock had
+# already passed the 1 s quit time there. A date function stands in for
+# date +%s, the primitive's only clock (its start and each poll's quit
+# check): its first two reads, the start and the first poll's, give the
+# start; every later read gives the quit time. So the quit is due from the
+# second poll on, the poll at which the test is gone: a primitive that
+# reads the test as gone is refused there, before it reads the clock, and
+# one that does not (until-gone-unchecked) quits instead. UNTIL_DELAY,
+# set only by the proof, makes the test's first call slower than the quit
+# time. until_gone <root> sets ug_why (empty: refused as it must be).
+until_gone() {
+	rm -f "$W/until-clock"
+	ug_out=$(sh -c '. "$1/scripts/bench/core/common.sh"; c=$2
+date() { if [ "${1:-}" = +%s ]; then echo r >> "$c"; if [ "$(wc -l < "$c")" -le 2 ]; then echo 1000; else echo 1001; fi; else command date "$@"; fi; }
+gone() { [ -z "${UNTIL_DELAY:-}" ] || sleep "$UNTIL_DELAY"; unset -f gone; return 1; }
+BENCH_STOP_GRACE=1; BENCH_BOUNDED_QUIT=1; BENCH_BOUNDED_UNTIL=gone
+st=0; bench_bounded 30 sleep 30 || st=$?; echo "status $st how $BENCH_BOUNDED_HOW"' sh "$1" "$W/until-clock" 2>&1)
+	ug_st=$?
+	ug_why=
+	if [ "$ug_st" -ne 2 ] || ! printf '%s\n' "$ug_out" | grep -F 'BENCH_BOUNDED_UNTIL names no function at a poll: gone; stopped the command' > /dev/null ||
+		printf '%s\n' "$ug_out" | grep -F -e 'how wall' -e 'outlived its wall time' -e 'TERM after' > /dev/null; then
+		ug_why="a test gone at a later poll must be refused with status 2; got $ug_st: $(printf '%s\n' "$ug_out" | tr '\n' ' ')"
+	fi
+}
+until_gone "$here"
+if [ -z "$ug_why" ]; then
+	echo "$me: ok   until: a test gone at a later poll is refused (status 2), not taken as the wall time or the quit"
 else
-	echo "$me: FAIL: until: a test gone at a later poll must be refused with status 2; got $gst: $(printf '%s\n' "$g" | tr '\n' ' ')"
+	echo "$me: FAIL: until: $ug_why"
 	fails="$fails until-gone"
 fi
 # the same inside one watch (no quit time): the test unsets itself at its
@@ -1507,6 +1529,24 @@ open(p, "w").write(s.replace(old, new))' "$1/$2" "$3" "$4" || return 1
 		return 1
 	fi
 }
+
+# the until-gone case's mutant (FIX321): the primitive no longer reads a
+# test gone at a poll as gone, and calls it; the case's clock makes the
+# quit due at that poll, so it quits instead of refusing
+if sv_stage "$W/stage-until-gone" scripts/bench/core/common.sh '					_bb_n=gone
+					break' '					:'; then
+	until_gone "$W/stage-until-gone"
+	case $ug_why in
+	'a test gone at a later poll must be refused'*) echo "$me: mutant until-gone-unchecked: refused ($ug_why)" ;;
+	*)
+		echo "$me: FAIL: mutant until-gone-unchecked passed the until-gone case"
+		fails="$fails until-gone-unchecked"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant until-gone-unchecked does not apply"
+	fails="$fails until-gone-unchecked"
+fi
 
 # #741's cleanup, as a committed mutant (review round 1, spec I3): the
 # events file's rm -f dropped from bench_bounded_end, which bench_bounded's
