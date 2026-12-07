@@ -140,11 +140,50 @@ run_report() {
 		cat "${T:?}/out" >&2
 		bad=1
 	fi
+	if grep -q 'no TOTAL line' "${T:?}/out"; then
+		echo "FAIL: $name: a malformed row is also reported as a missing TOTAL line" >&2
+		cat "${T:?}/out" >&2
+		bad=1
+	fi
 }
 run_report "extra column in a row (read as a percent)" report-col
 run_report "a percent of 7900%" report-7900
 run_report "a percent that is not NN.NN%" report-shape
 run_report "an extra column in the total" report-tot
+# FIX305 review round 1: the refusals the first five mutants did not pin.
+sed 's|508 *50.80%|1508 50.80%|' "${T:?}/report" > "${T:?}/report-rowcov"
+sed 's|^TOTAL .*$|TOTAL 7900.00% of 1400 lines (708 covered)|' "${T:?}/report" > "${T:?}/report-totpct"
+sed 's|^TOTAL .*$|TOTAL 50.57% of 1400 lines (1708 covered)|' "${T:?}/report" > "${T:?}/report-totcov"
+for f in report-rowcov report-totpct report-totcov; do
+	cmp -s "${T:?}/report" "${T:?}/$f" && { echo "FAIL: sample $f was not damaged" >&2; bad=1; }
+done
+run_report "a row with more covered than lines" report-rowcov
+run_report "a TOTAL percent of 7900%" report-totpct
+run_report "a TOTAL with more covered than lines" report-totcov
+# Zero lines: a refusal that names the directory, never a ratchet hint.
+mk "${T:?}/report-zero" 'src/common/a.c 0 0' 'src/server/a.c 400 200'
+printf '%s\n' 'llvm-cov 50' 'llvm-cov src/common 0' > "${T:?}/floor"
+got=0
+sh "$CHK" "${T:?}/floor" llvm-cov "${T:?}/report-zero" > "${T:?}/out" 2>&1 || got=1
+if [ "$got" != 1 ] || ! grep -q 'src/common has 0 lines' "${T:?}/out" || grep -q 'set the' "${T:?}/out"; then
+	echo "FAIL: a floored directory with 0 lines: exit $got, want 1 naming the directory" >&2
+	cat "${T:?}/out" >&2
+	bad=1
+fi
+printf '%s\n' 'TOTAL 0.00% of 0 lines (0 covered)' > "${T:?}/report-zerotot"
+printf '%s\n' 'llvm-cov 0' > "${T:?}/floor"
+got=0
+sh "$CHK" "${T:?}/floor" llvm-cov "${T:?}/report-zerotot" > "${T:?}/out" 2>&1 || got=1
+if [ "$got" != 1 ] || ! grep -q 'total has 0 lines' "${T:?}/out" || grep -q 'set the' "${T:?}/out"; then
+	echo "FAIL: a total with 0 lines: exit $got, want 1 with a clear message" >&2
+	cat "${T:?}/out" >&2
+	bad=1
+fi
+# One point above: the RATCHET line and the value to record (508/1400: 50).
+printf '%s\n' 'llvm-cov 49' > "${T:?}/floor"
+sh "$CHK" "${T:?}/floor" llvm-cov "${T:?}/report" > "${T:?}/out" 2>&1 || true
+grep -q 'RATCHET: measured total 50.571% (708/1400 lines)' "${T:?}/out" || { echo "FAIL: the total RATCHET line is not printed" >&2; cat "${T:?}/out" >&2; bad=1; }
+grep -q 'to 50$' "${T:?}/out" || { echo "FAIL: the RATCHET line does not advise 50" >&2; cat "${T:?}/out" >&2; bad=1; }
 # RATCHET: two whole percent or more above the floor fails, one prints.
 run "total two points above the floor" 1 'llvm-cov 48'
 run "total one point above the floor" 0 'llvm-cov 49'
@@ -181,6 +220,12 @@ mutant() {
 mutant "compare the printed percent, not the counts" 's/c \* 100 < f \* l/sprintf("%.2f", 100 * c \/ l) + 0 < f/'
 mutant "a row may have extra columns" 's/NF != 4 /NF < 4 /'
 mutant "a percent above 100 is accepted" 's/ \&\& x + 0 <= 100//'
+mutant "a row may have covered above lines" 's/ || \$3 + 0 > \$2 + 0//'
+mutant "the TOTAL percent shape is not checked" 's/ || !ispct(\$2) || \$3 != "of"/ || \$3 != "of"/'
+mutant "the TOTAL may have covered above lines" 's/ || c + 0 > \$4 + 0//'
+mutant "the 0-lines guard is dropped" 's/if (l == 0) print "nolines"; else //; s/if (l == 0) print "nolines"$/if (0) print "nolines"/'
+mutant "whole() is off by one" 's/int(c \* 100 \/ l) : 0/int(c * 100 \/ l) + 1 : 0/'
+mutant "the total RATCHET line is never printed" 's/if \[ "\$v" = ratchet1 \]/if false/'
 mutant "RATCHET only prints" 's/else if (c \* 100 >= (f + 2) \* l) print "ratchet2"/else if (0) print "ratchet2"/'
 # The floor-file mutant: the src/client line removed.
 grep -v '^llvm-cov src/client ' scripts/coverage-floor > "${T:?}/floor-mut" || true

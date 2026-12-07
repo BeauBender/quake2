@@ -2,12 +2,17 @@
 # The floor check of scripts/coverage.sh, split out so tests/check-coverage-floor.sh
 # can run it on sample files. Usage: coverage-check.sh <floorfile> <tool> <report>
 # <report> is the report scripts/coverage.sh prints (the "by top-level
-# directory" rows end in "/**"; the last line is "TOTAL <pct>% of <n> lines").
+# directory" rows end in "/**" and are "<dir>/** <lines> <covered> NN.NN%"; the
+# last line is "TOTAL NN.NN% of N lines (N covered)").
 # With --floor-only (usage: coverage-check.sh --floor-only <floorfile> <tool>)
 # only the floor file is validated and no report is read, so scripts/coverage.sh
 # can reject a malformed floor file before its full instrumented build.
-# Exit 1 on a floor below which the measurement fell or on a malformed floor
-# file; the floor file format is documented in scripts/coverage-floor.
+# Exit 1 when: the total or a floored directory is below its floor; the total
+# or a floored directory is two or more whole percent above its floor (record
+# the value it prints; one whole point only prints RATCHET); a report row or the
+# TOTAL line is malformed or has no lines; the floor file is malformed; or a
+# floored directory is duplicated or was not measured. The floor file format is
+# documented in scripts/coverage-floor.
 set -eu
 # The directory loop splits a word list; a floor line must never glob.
 set -f
@@ -57,18 +62,20 @@ dupe=$(awk -v t="$tool" '$1 == t && NF == 3 { if (seen[$2]++) { print $2; exit }
 bad=$(awk '
 	function isnum(x) { return x ~ /^[0-9]+$/ }
 	function ispct(x) { return x ~ /^[0-9]+\.[0-9][0-9]%$/ && x + 0 <= 100 }
-	$1 ~ /\/\*\*$/ { if (NF != 4 || !isnum($2) || !isnum($3) || !ispct($4) || $3 + 0 > $2 + 0) { print; exit } }
+	$1 ~ /\/\*\*$/ { if (NF != 4 || !isnum($2) || !isnum($3) || !ispct($4) || $3 + 0 > $2 + 0) { bad = 1; print; exit } }
 	$1 == "TOTAL" { n++; c = $6; sub(/^\(/, "", c)
-		if (NF != 7 || !ispct($2) || $3 != "of" || !isnum($4) || $5 != "lines" || !isnum(c) || $7 != "covered)" || c + 0 > $4 + 0) { print; exit } }
-	END { if (!n) print "(no TOTAL line)" }' "$report")
+		if (NF != 7 || !ispct($2) || $3 != "of" || !isnum($4) || $5 != "lines" || !isnum(c) || $7 != "covered)" || c + 0 > $4 + 0) { bad = 1; print; exit } }
+	END { if (!n && !bad) print "(no TOTAL line)" }' "$report")
 [ -z "$bad" ] || fail "$report: malformed report line '$bad' (want '<dir>/** <lines> <covered> NN.NN%' or 'TOTAL NN.NN% of N lines (N covered)')"
 
-# verdict <lines> <covered> <floor>: prints fail, ratchet2 (two or more
+# verdict <lines> <covered> <floor>: prints nolines (0 lines: nothing was
+# measured, a plain refusal), fail, ratchet2 (two or more
 # whole points above the floor), ratchet1 or ok. It compares the counts,
 # never the rounded percent: covered * 100 against floor * lines.
 verdict() {
 	awk -v l="$1" -v c="$2" -v f="$3" 'BEGIN {
-		if (c * 100 < f * l || (l == 0 && f > 0)) print "fail"
+		if (l == 0) print "nolines"
+		else if (c * 100 < f * l) print "fail"
 		else if (c * 100 >= (f + 2) * l) print "ratchet2"
 		else if (c * 100 >= (f + 1) * l) print "ratchet1"
 		else print "ok" }'
@@ -98,6 +105,9 @@ for entry in $dirs; do
 	set -- $m
 	v=$(verdict "$1" "$2" "$f")
 	case $v in
+		nolines)
+			echo "coverage: FAIL: $d has 0 lines in the report ($tool): nothing was measured" >&2
+			rc=1 ;;
 		fail)
 			echo "coverage: FAIL: $d $(show "$1" "$2") is below the floor of $f% ($tool) in $floorfile" >&2
 			rc=1 ;;
@@ -117,6 +127,9 @@ tl=$1
 tc=$2
 v=$(verdict "$tl" "$tc" "$floor")
 case $v in
+	nolines)
+		echo "coverage: FAIL: total has 0 lines in the report ($tool): nothing was measured" >&2
+		exit 1 ;;
 	fail)
 		echo "coverage: FAIL: total $(show "$tl" "$tc") is below the floor of $floor% ($tool) in $floorfile" >&2
 		exit 1 ;;

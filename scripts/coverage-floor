@@ -36,9 +36,11 @@
 # bound chosen below the llvm-cov measurement (gcov counts lines a little
 # differently, but not by eight points). A run on a host with gcc measures
 # it: a gcov run of scripts/coverage.sh prints
-# "TOTAL NN.NN% of N lines" and, when that is a whole percent or more
-# above this floor, "set the 'gcov' line in scripts/coverage-floor to N".
-# Raise the line below to that N then.
+# "TOTAL NN.NN% of N lines (N covered)". One whole percent above this floor
+# prints "RATCHET" and "set the 'gcov' line in scripts/coverage-floor to N";
+# two or more whole percent above it now FAILS with the same advice, so the
+# first gcov run on a host with gcc fails until the line below is raised to
+# that N.
 llvm-cov 55
 llvm-cov src/common 61
 llvm-cov src/client 64

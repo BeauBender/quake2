@@ -17,8 +17,9 @@
 # "gcov N"), because the two count lines differently, and optional
 # per-directory lines ("llvm-cov src/common N"). scripts/coverage-check.sh
 # exits 1 when the total or a listed directory is below its floor for the
-# tool in use (or a listed directory was not measured), and prints the new
-# value to record when one has risen by a whole percent or more.
+# tool in use (or a listed directory was not measured). A measurement two or
+# more whole percent above its floor also fails and names the value to record;
+# one whole percent above prints RATCHET with the value.
 #
 # Usage: scripts/coverage.sh            (from anywhere)
 #        CC=gcc scripts/coverage.sh     (pick the compiler, as for make)
