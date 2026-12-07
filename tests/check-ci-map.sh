@@ -62,8 +62,9 @@
 #     directory (no-scratch), a check name the selection does not take
 #     (odd-name), no selector (sel-missing), a selector that fails or
 #     prints a name it was not given or a name twice, a selector that
-#     prints none for every path (-) (sel-none-all), and an empty or
-#     missing map run every check, on one line that says why.
+#     prints none for every path (-) (sel-none-all; sel-none-harness, whose
+#     mutants mode is the real one, also runs every mutant), and an empty
+#     or missing map run every check, on one line that says why.
 # (f) The mutants (TASK257). The map: each of check-metalfx-report,
 #     check-bench, check-bounded-run and check-require-guards has a
 #     "mutants" line for its own file, reads its switch CHECK_<NAME>_MUTANTS
@@ -1152,15 +1153,23 @@ gt_cases() {
 	# fails, prints a name it was not given or a name twice: every check
 	# (each a docs-only change, which the real selector leaves every harness
 	# check out of); one that chooses none on the changed paths is trusted
-	# as CI trusts it (FIX312)
-	for s in missing fails-map none-all fails stranger twice none; do
+	# as CI trusts it (FIX312). none-harness chooses no harness check for
+	# every path and on the change, and its mutants mode is the real one: a
+	# gate that went on past the empty choice for every path would trust
+	# the empty choice on the change and switch the mutants of the checks
+	# that run off (review round 1)
+	for s in missing fails-map none-all none-harness fails stranger twice none; do
 		want "sel-$s" || continue
 		mk "sel-$s" && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
 		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
 		if [ "$s" != missing ]; then
 			{
 				printf '#!/bin/bash\n'
-				case $s in fails-map | none-all) ;; *) printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;; esac
+				case $s in
+					fails-map | none-all) ;;
+					none-harness) printf '[ "$2" != mutants ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;;
+					*) printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;;
+				esac
 				case $s in
 					fails*) printf 'exit 2\n' ;;
 					stranger) printf 'echo check-nope.sh\n' ;;
@@ -1385,10 +1394,13 @@ if command -v git > /dev/null 2>&1; then
 	tmut git-error-ignored git-error '	gate_why="git failed to list the changed paths"' '	:'
 	# FIX312: "chose none" made a doubt again (every check would run), the
 	# harness checks dropped on a selector failure, and a selector that
-	# chooses none for every path trusted
+	# chooses none for every path trusted: the branch dropped, so the gate
+	# goes on to the change, takes its empty choice and switches mutants
+	# off (refused by what runs, review round 1), or the reason not said
 	tmut none-doubt docs-only '	gate_none=1' '	gate_why="the selector chose no harness check"'
 	tmut fails-dropped sel-fails '	gate_why="the selector failed on the changed paths, or printed a name it was not given"' '	gate_none=1'
-	tmut none-all-trusted sel-none-all '	gate_why="the selector chose no harness check for every path"' '	:'
+	tmut none-all-trusted sel-none-harness 'elif [ -z "$gate_hall" ]; then' 'elif false; then'
+	tmut none-all-unsaid sel-none-all '	gate_why="the selector chose no harness check for every path"' '	:'
 	tmut stranger-trusted sel-stranger '	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then' '	! gate_hsel=$(cat "$gate_tmp/sel"); then'
 	tmut no-log stale-base '		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&' '		: &&'
 	tmut no-untracked untracked '		git ls-files -z --others --exclude-standard --full-name' '		:'
