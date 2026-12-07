@@ -155,7 +155,7 @@ gp_exit() {
 }
 trap gp_exit EXIT
 trap 'exit 1' HUP INT TERM
-unset GATE_JOBS GATE_PARENT GP_PATH GP_TD GP_NCPU GP_BOUND GP_FIRST GP_ONLY WIRING SELF TTY_BOUND TTY_HOLD TTY_MODE TTY_X
+unset GATE_JOBS GATE_PARENT GP_PATH GP_TD GP_NCPU GP_BOUND GP_FIRST GP_ONLY WIRING SELF TTY_BOUND TTY_HOLD TTY_MODE TTY_STATUS TTY_X
 export LC_ALL=C
 # INT_OK: SIGINT reaches a command started here (see the top of this file)
 INT_OK=
@@ -999,13 +999,14 @@ tstopped() {
 # and ended by pid. A stop is named on one line, each stopped process with
 # tdesc; the others' pid=stat go on one state: line, whole entries within
 # 200 characters. A slow run prints one timed-out line and no state: line.
-# TTY_BOUND, TTY_HOLD and TTY_MODE change the bound and check-a.sh's mode;
+# TTY_BOUND, TTY_HOLD, TTY_MODE and TTY_STATUS change the bound and
+# check-a.sh's mode and status;
 # TTY_X=1 runs test.sh with sh -x (ttyfork)
 c_tty() {
 	_tf=${WIRING:-$top/scripts/test.sh}
 	_tb=${TTY_BOUND:-90}
 	d=$(newcase)
-	if [ -n "${TTY_HOLD:-}" ]; then gtree "$d" "$_tf" 1 0 0 "${TTY_MODE:-hold}" "$TTY_HOLD"; else gtree "$d" "$_tf" 1 0 0; fi
+	if [ -n "${TTY_HOLD:-}" ]; then gtree "$d" "$_tf" 1 0 "${TTY_STATUS:-0}" "${TTY_MODE:-hold}" "$TTY_HOLD"; else gtree "$d" "$_tf" 1 0 "${TTY_STATUS:-0}"; fi
 	launch "$d" script -q /dev/null sh -c 'printf "%s\n" "$$" > "$1/shpid"; stty tostop; shift; exec "$@"' sh "$d" \
 		env GATE_JOBS=1 GP_EVENTS="$d/events" GP_SPEC="$d/spec" TMPDIR="$d/td" PATH="$tmp/make:$PATH" PS4='+ ' sh ${TTY_X:+-x} "$d/tree/scripts/test.sh"
 	rc=0
@@ -1044,8 +1045,14 @@ c_tty() {
 		fi
 		return 1
 	fi
-	[ "$rc" -eq 0 ] || { say "tty: status $rc on a terminal with tostop, want 0"; return 1; }
-	grep -q 'a line 1' "$d/out" || { say "tty: the check's line did not reach the terminal"; return 1; }
+	[ "$rc" -eq 0 ] || { say "tty: status $rc on a terminal with tostop, want 0"; tshow "$d"; return 1; }
+	grep -q 'a line 1' "$d/out" || { say "tty: the check's line did not reach the terminal"; tshow "$d"; return 1; }
+}
+# tshow <dir>: the run's terminal output (its last 40 lines, without the
+# terminal's carriage returns), when the tty case fails other than by a stop
+# or a timeout, so the cause is on record
+tshow() {
+	[ "$quiet" = 1 ] || tail -n 40 "$1/out" 2> /dev/null | tr -d '\r' | sed 's/^/  | /'
 }
 
 # ttymsg: what c_tty says on a timeout tells a real stop from a slow run.
@@ -1127,6 +1134,20 @@ c_ttylate() {
 	esac
 	[ "$_ltw" -ge 3 ] || { say "ttylate: the run ended in $_ltw s, inside check-a.sh's 3 s hold: $_lo"; return 1; }
 	[ "$_ltw" -lt 30 ] || { say "ttylate: the stop ended the wait only at its 30 s bound ($_ltw s)"; return 1; }
+}
+
+# ttyshow: a run that ends with a status other than 0, not stopped and in
+# time, is shown: c_tty, its check-a.sh exiting 1 (TTY_STATUS), says the
+# status and prints the run's terminal lines below it (tshow), so the line
+# that names the cause is on record (FIX297: a load-only status 1 left none)
+c_ttyshow() {
+	_wo=$(TTY_STATUS=1 quiet=0 c_tty) && { say "ttyshow: a run whose check failed passed"; return 1; }
+	case $_wo in
+	*"tty: status 1 on a terminal with tostop, want 0"*) ;;
+	*) say "ttyshow: a failed run did not say its status: $_wo"; return 1 ;;
+	esac
+	printf '%s\n' "$_wo" | grep -qx '  | gate: check-a.sh: FAILED (status 1), [0-9]* s' ||
+		{ say "ttyshow: the run's lines (the failed check named) are not below its status: $_wo"; return 1; }
 }
 
 # ttyfork: a line the shell writes in a child it has forked for a job, before
@@ -1759,7 +1780,7 @@ lit() {
 		END { exit c != 1 }' "$1"
 }
 
-cases="one_fail two_fail sv126 signal log order serial jobs1 first bound default times errors guard wiring interrupt interrupt1 testsh kgrp sigs tdesc scrub tty ttymsg ttylate ttyfork nostderr watchfork leave killgrace stop stopnoerr termign drop dropabsent intskip ttyself"
+cases="one_fail two_fail sv126 signal log order serial jobs1 first bound default times errors guard wiring interrupt interrupt1 testsh kgrp sigs tdesc scrub tty ttymsg ttylate ttyshow ttyfork nostderr watchfork leave killgrace stop stopnoerr termign drop dropabsent intskip ttyself"
 [ -z "$only" ] || cases=$only
 for c in $cases; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; [ -z "$only" ] || break; fi
@@ -1816,11 +1837,20 @@ mutant serial-ignored serial 'if [ "$_gj" -gt 1 ] && gate_in "$_gserial" "${_gc#
 mutant no-drain serial '	while [ "$_gnr" -gt 0 ]; do gate_reap; done' '	:'
 mutant serial-moved-at-1 jobs1 'if [ "$_gj" -gt 1 ] && gate_in "$_gserial"' 'if gate_in "$_gserial"'
 mutant first-moved-at-1 jobs1 'elif [ "$_gj" -gt 1 ] && gate_in "$_gfirst"' 'elif gate_in "$_gfirst"'
-mutant first-front-at-1 jobs1 '	if [ "$_gj" -gt 1 ]; then' '	if :; then'
+# first-front-at-1: at one job the front list takes a first-list check that
+# also stays in the parallel list, so it runs twice. FIX303: the front list
+# is drawn from _gfi, which only the first-list branch fills, and that branch
+# is guarded by GATE_JOBS > 1, so the old guard on the front loop is gone;
+# the sabotage is the else branch filling _gfi too, which is what the old
+# unguarded front loop did at one job
+mutant first-front-at-1 jobs1 '_gpar="$_gpar $_gn"' '_gpar="$_gpar $_gn" _gfi="$_gfi $_gn:${_gc##*/}"'
 mutant first-twice first 'elif [ "$_gj" -gt 1 ] && gate_in "$_gfirst" "${_gc##*/}"; then' 'elif false; then'
-mutant first-dropped first '		for _gw in $_gfirst; do' '		for _gw in; do'
-mutant first-duplicate first ' && ! gate_in "$_gfront" "$_gi"; then' '; then'
-mutant first-over-serial first ' && ! gate_in "$_gserial" "$_gw" &&' ' &&'
+mutant first-dropped first '	for _gw in $_gfirst; do' '	for _gw in; do'
+mutant first-duplicate first ' && ! gate_in "$_gfront" "${_ge%%:*}"; then' '; then'
+# first-over-serial: a check in both the serial and the first list is also
+# put in front. FIX303: the serial branch, which comes before the first-list
+# branch, is what keeps it out of _gfi now, so the sabotage fills _gfi there
+mutant first-over-serial first '_gsnames="$_gsnames ${_gc##*/}"' '_gsnames="$_gsnames ${_gc##*/}" _gfi="$_gfi $_gn:${_gc##*/}"'
 mutant first-unknown errors 'for _gw in $_gserial $_gfirst; do' 'for _gw in $_gserial; do'
 mutant limit-plus-one jobs1 'while [ "$_gnr" -ge "$_gl" ]; do gate_reap; done' 'while [ "$_gnr" -gt "$_gl" ]; do gate_reap; done'
 mutant limit-plus-one-b bound 'while [ "$_gnr" -ge "$_gl" ]; do gate_reap; done' 'while [ "$_gnr" -gt "$_gl" ]; do gate_reap; done'
@@ -1957,6 +1987,7 @@ smut tty-no-args ttyself ' args=$_tda]' ']' ttymsg
 smut tty-no-stat ttyself ' stat=${1:-} pgid' ' pgid' ttymsg
 smut tty-read-after-kill ttyself '_tdv=$(ps -o stat= -o pgid= -p "$_tdp"' '_tdv=$(kill -s KILL "$_tdp" 2> /dev/null; sleep 0.3; ps -o stat= -o pgid= -p "$_tdp"' ttymsg
 smut tty-others-in-stop ttyself 'stopped:$_tdesc"' 'stopped:$_tdesc$_toth"' ttymsg
+smut tty-no-show ttyself '[ "$quiet" = 1 ] || tail -n 40' ': || tail -n 40' ttyshow
 smut tty-args-home ttyself '_tda=$(ps -o args= -p "$_tdp" 2> /dev/null | tscrub)' '_tda=$(ps -o args= -p "$_tdp" 2> /dev/null)' ttymsg
 smut tty-comm-home ttyself '_tdc=$(ps -o comm= -p "$_tdp" 2> /dev/null | tscrub)' '_tdc=$(ps -o comm= -p "$_tdp" 2> /dev/null)' ttymsg
 smut tty-home-trailing ttyself 'while (substr(h, length(h)) == "/")' 'while (0)' scrub
