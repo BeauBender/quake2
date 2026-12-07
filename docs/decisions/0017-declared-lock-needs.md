@@ -1,7 +1,9 @@
 # 0017. The heavy-job lock grants declared resources, not one global hold
 
-Status: proposed by the loop for TASK258 (#897), on the owner's direction
-in that card ("lock only when a job needs it"). Amends
+Status: accepted, in progress: slices 1, 2 and 3a are merged (slice 3a is
+#1083), slices 3b-1 and 3b-2 are in progress. Proposed by the loop for
+TASK258 (#897), on the owner's direction in that card ("lock only when a job
+needs it"). Amends
 [record 0016](0016-harness-supervision.md), point 3 ("The lock") and point 5
 ("The freeze"), for the bench lock only.
 Card: #897. Plan: [the bench harness plan](../plans/bench-harness.md).
@@ -159,7 +161,10 @@ Each ships alone and leaves the gate green.
      nested call that needs more is refused at once; a holder ended with
      KILL frees its grant; an earlier waiter keeps its place against a
      later one that wants the same resource.
-3. **The bench lock on the grant.** `bench.sh lock run` takes `--needs`
+3. **The bench lock on the grant.** This slice ships in three parts: 3a (the
+   grant hardened, with `--status`, and `scripts/lib/grant.sh`; merged,
+   #1083), 3b-1 (the lock's records leave the lock directory) and 3b-2 (the
+   lock on the grant). `bench.sh lock run` takes `--needs`
    and asks the grant for its set; `--quiet` asks for `timing`. The old
    holder, queue and reclaim code go. A case shows that a timing run that
    was not quiet is still refused.
