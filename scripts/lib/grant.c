@@ -2,8 +2,8 @@
  * scripts/lib/grant.c -- the heavy-job lock's grant of declared resources
  * (TASK258 slices 2 and 3a, record 0017 sections 1 to 3).
  *
- *   grant --dir STATE [--needs "WORDS"] [--cpu N] [--wait S] [--label L]
- *         [--events FD] -- cmd args...
+ *   grant --dir STATE [--needs "WORDS"] [--cpu N | --cpu-default N] [--wait S]
+ *         [--label L] [--events FD] -- cmd args...
  *   grant --dir STATE --status [--wait S]
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
@@ -29,10 +29,15 @@
  * 0x80 to 0x9f outside a valid sequence) shown as '?'.
  * Every unit of a resource is a file in it,
  * "u.<resource>.<k>": one for timing, display, simulator and exclusive, N
- * for cpu (--cpu, 2 by default, at most 16). The first call on a state
- * records N in the file "cpu"; a later call that names another --cpu is
- * refused (78), and one that names none takes the recorded N, so every
- * call counts the same units. A unit is held by an advisory lock (flock,
+ * for cpu (--cpu, else --cpu-default, else 2; at most 16). N belongs to
+ * the holds of cpu units, not to the state (FIX323): while a cpu unit is
+ * held, the N in force is the one the file "cpu" records, which a call
+ * with no --cpu takes and a call whose --cpu names another is refused for
+ * (78, until those holds end); while none is held, nothing is in force,
+ * and a call granted a set that takes cpu units records its own N. Every
+ * decision decides N again, under the guard, so two holds that count
+ * different N never overlap, and at most N cpu units are held at once. A
+ * set that takes no cpu unit compares and records nothing. A unit is held by an advisory lock (flock,
  * LOCK_EX) on a descriptor of this process, so the kernel frees it when
  * this process ends, however it ends (KILL included), with no pid read and
  * no ps. Every descriptor this program opens is opened close-on-exec, and
@@ -78,8 +83,9 @@
  * --status takes the guard (within --wait) and prints one line per live
  * holder file, "held token=T needs=A,B pid=P child=C since=S label=L", then
  * one per live ticket in the order of the queue, "waiter=SEQ needs=A,B
- * pid=P since=S label=L"; it removes nothing, and prints nothing when STATE
- * is not there.
+ * pid=P since=S label=L", then, while K cpu units are held, "cpu=N held=K"
+ * (N the count in force); it removes nothing, and prints nothing when
+ * STATE is not there.
  *
  * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
  * SIGCHLD is set to its default, whatever was inherited, so neither an
@@ -92,8 +98,8 @@
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
- * names another count than the one the state records; 127 when cmd cannot
- * be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
+ * names another count than the holds of cpu units running now (it ends
+ * when they end); 127 when cmd cannot be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
  * TERM once it runs; before that they end this program.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
@@ -599,48 +605,107 @@ guard_lock(long long deadline, const char *ticket)
 	}
 }
 
-/*
- * Under the guard: the number of cpu units. The first call on the state
- * records its own in the file "cpu"; a later call that names another (given)
- * is refused with 78, and one that names none takes the recorded one.
- */
-static void
-cpu_units(int given)
+/* under the guard: the cpu units held now, whatever count they were granted under */
+static int
+cpu_held(void)
+{
+	char p[NAME_MAX + 1];
+	int k, fd, n = 0;
+
+	for (k = 0; k < GRANT_MAXCPU; k++)
+	{
+		name(p, sizeof(p), "u.cpu.%d", k);
+		if ((fd = xopen(p, O_RDONLY)) < 0)
+		{
+			continue;
+		}
+		n += !gone(fd);
+		close(fd);
+	}
+	return n;
+}
+
+/* the count the file "cpu" records: 0 when there is none, -1 when it is not 1 to 16 */
+static long
+cpu_recorded(void)
 {
 	char buf[32], *end;
 	ssize_t n;
 	long rec;
 	int fd;
 
+	if ((fd = xopen("cpu", O_RDONLY)) < 0)
+	{
+		return errno == ENOENT ? 0 : -1;
+	}
+	n = pread(fd, buf, sizeof(buf) - 1, 0);
+	close(fd);
+	if (n <= 0)
+	{
+		return 0;
+	}
+	buf[n] = '\0';
+	rec = strtol(buf, &end, 10);
+	return end == buf || (*end != '\n' && *end != '\0') || rec < 1 || rec > GRANT_MAXCPU ? -1 : rec;
+}
+
+/*
+ * Under the guard, at every decision: the number of cpu units this call
+ * counts, from mine (its --cpu, its --cpu-default, or 2). While a cpu unit
+ * is held, the count in force is the one the file "cpu" records: a call
+ * with no --cpu takes it, and one whose --cpu (given) is another is
+ * refused with 78, its ticket removed. While none is held nothing is in
+ * force: the call counts its own, and returns 1, so that it records it if
+ * it is granted a set that takes cpu units. A set that takes none counts
+ * none, and is compared with nothing.
+ */
+static int
+cpu_units(int given, int mine, int need, const char *ticket)
+{
+	long rec = cpu_recorded();
+	int held = (expand(need) & R_CPU) ? cpu_held() : 0;
+
+	g_res[3].count = mine;
+	if (held == 0 || (expand(need) & R_CPU) == 0)
+	{
+		return 1;
+	}
+	if (rec <= 0)
+	{
+		die(70, "cpu units are held, but the state's cpu count is not 1 to 16");
+	}
+	if (!given)
+	{
+		g_res[3].count = (int)rec;
+	}
+	else if (rec != mine)
+	{
+		unlinkat(g_dfd, ticket, 0);
+		fprintf(stderr, "grant: refused: --cpu %d, but the holds running now count %ld cpu units; "
+			"run it again once they end (--status shows them and the count), or with no --cpu "
+			"(bench.sh: BENCH_LOCK_CPU unset) to take their count\n", mine, rec);
+		exit(78);
+	}
+	return 0;
+}
+
+/* under the guard, granted while nothing is in force: this hold's count, in force until its units go */
+static void
+cpu_record(int count)
+{
+	char buf[32];
+	int fd, n;
+
 	if ((fd = xopen("cpu", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the state's cpu count");
 	}
-	n = pread(fd, buf, sizeof(buf) - 1, 0);
-	if (n <= 0)
+	n = snprintf(buf, sizeof(buf), "%d\n", count);
+	if (pwrite(fd, buf, (size_t)n, 0) != n || ftruncate(fd, n) != 0)
 	{
-		n = snprintf(buf, sizeof(buf), "%d\n", g_res[3].count);
-		if (pwrite(fd, buf, (size_t)n, 0) != n || ftruncate(fd, n) != 0)
-		{
-			die(70, "cannot write the state's cpu count");
-		}
-		close(fd);
-		return;
+		die(70, "cannot write the state's cpu count");
 	}
 	close(fd);
-	buf[n] = '\0';
-	rec = strtol(buf, &end, 10);
-	if (end == buf || (*end != '\n' && *end != '\0') || rec < 1 || rec > GRANT_MAXCPU)
-	{
-		die(70, "the state's cpu count is not 1 to 16");
-	}
-	if (given && rec != g_res[3].count)
-	{
-		fprintf(stderr, "grant: refused: --cpu %d, but this state counts %ld cpu units\n",
-			g_res[3].count, rec);
-		exit(78);
-	}
-	g_res[3].count = (int)rec;
 }
 
 /* the set a live holder file names, or 0 */
@@ -824,7 +889,8 @@ show_status(long long deadline)
 	long long *seqs = NULL, *ns, seq;
 	size_t n = 0, cap = 0, j;
 	DIR *d = NULL;
-	int fd;
+	long rec;
+	int fd, k;
 
 	if ((g_guard = xopen("guard", O_RDWR | O_CREAT)) < 0)
 	{
@@ -872,6 +938,18 @@ show_status(long long deadline)
 			close(fd);
 		}
 	}
+	if ((k = cpu_held()) > 0)
+	{
+		rec = cpu_recorded();
+		if (rec > 0)
+		{
+			printf("cpu=%ld held=%d\n", rec, k);
+		}
+		else
+		{
+			printf("cpu=? held=%d\n", k);
+		}
+	}
 	unguard();
 	free(seqs);
 	return fflush(stdout) == 0 ? 0 : 70;
@@ -884,7 +962,7 @@ main(int argc, char **argv)
 	const char *label = "", *t;
 	long long seq = 0, deadline, since;
 	long wait_s = 3600;
-	int need = 0, held, i, sfd, tfd, hfd, first = 1, status, cpu_given = 0, show = 0, int_ign;
+	int need = 0, held, i, k, sfd, tfd, hfd, first = 1, status, cpu_given = 0, cpu_mine = 0, idle = 1, show = 0, int_ign;
 	size_t dl;
 	unsigned char rnd[8];
 	struct sigaction sa, old;
@@ -911,13 +989,22 @@ main(int argc, char **argv)
 		{
 			need |= parse_words(argv[i + 1]);
 		}
-		else if (strcmp(argv[i], "--cpu") == 0)
+		else if (strcmp(argv[i], "--cpu") == 0 || strcmp(argv[i], "--cpu-default") == 0)
 		{
-			g_res[3].count = atoi(argv[i + 1]);
-			cpu_given = 1;
-			if (g_res[3].count < 1 || g_res[3].count > GRANT_MAXCPU)
+			k = atoi(argv[i + 1]);
+			if (k < 1 || k > GRANT_MAXCPU)
 			{
-				die(64, "--cpu is not 1 to 16");
+				die(64, "--cpu or --cpu-default is not 1 to 16");
+			}
+			/* --cpu is given: compared with the count in force; --cpu-default never is */
+			if (argv[i][5] == '\0')
+			{
+				cpu_mine = k;
+				cpu_given = 1;
+			}
+			else if (!cpu_given)
+			{
+				cpu_mine = k;
 			}
 		}
 		else if (strcmp(argv[i], "--wait") == 0)
@@ -938,14 +1025,14 @@ main(int argc, char **argv)
 		}
 		else
 		{
-			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
+			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
 		}
 		i++;
 	}
 	dl = g_dir ? strlen(g_dir) : 0;
 	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
-		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
+		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
 	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
 	{
@@ -955,6 +1042,10 @@ main(int argc, char **argv)
 	if (need == 0)
 	{
 		need = R_CPU;
+	}
+	if (cpu_mine == 0)
+	{
+		cpu_mine = g_res[3].count;
 	}
 
 	/* the signals, whatever was inherited; an ignored INT stays ignored */
@@ -1001,7 +1092,6 @@ main(int argc, char **argv)
 
 	/* the ticket: the next seq, under the guard */
 	guard_lock(deadline, NULL);
-	cpu_units(cpu_given);
 	if ((sfd = xopen("seq", O_RDWR | O_CREAT)) < 0)
 	{
 		die(70, "cannot open the queue's counter");
@@ -1031,6 +1121,8 @@ main(int argc, char **argv)
 		const char *why;
 
 		blk[0] = '\0';
+		/* the count, decided again at each decision: it may have come into force meanwhile */
+		idle = cpu_units(cpu_given, cpu_mine, need, p);
 		why = behind(seq, need, blk, sizeof(blk)) ? "behind" : take(need, blk, sizeof(blk)) ? NULL : "busy";
 		if (why == NULL)
 		{
@@ -1048,6 +1140,12 @@ main(int argc, char **argv)
 		}
 		wait_on(blk);
 		guard_lock(deadline, p);
+	}
+
+	/* granted with nothing in force: this hold's count comes into force */
+	if (idle && (expand(need) & R_CPU) != 0)
+	{
+		cpu_record(g_res[3].count);
 	}
 
 	/* granted: the holder file, then the ticket goes, still under the guard */

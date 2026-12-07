@@ -71,7 +71,9 @@ pull request.
   status 78; one that names none takes the recorded count. So every call counts the
   same units, and a `timing` job takes all of them. The recorded count changes only
   by removing `<state>/cpu` while no grant is held, and the slice-3 wrapper always
-  passes `--cpu`.
+  passes `--cpu`. FIX323 replaced this permanent record: the count is in force only
+  while cpu units are held, and the wrapper passes `--cpu` only when `BENCH_LOCK_CPU`
+  is set ([FIX323.md](FIX323.md)).
 
 What slice 2 leaves to the next slices:
 
@@ -547,7 +549,8 @@ Contract changes, each to be said again in the pull request:
 - New exit codes from the grant pass through: 69 (a nested call that needs more than
   its holder holds, refused at once; a `baseline put` or `drift` under a hold without
   `timing` too), 70 (the grant's state cannot be used), 78 (`BENCH_LOCK_CPU` differs
-  from the count the state records).
+  from the count the state records; since FIX323, from the count of the holds of cpu
+  units running now, and only while they run).
 - `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` are read no more; `BENCH_LOCK_CPU` is new
   (1 to 16, default 1). Until slice 4 every caller (`test.sh`, `pins.sh`,
   `coverage.sh`, `mfx.py`) asks only for `cpu`, so a default of 2 would let a gate

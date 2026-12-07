@@ -4,8 +4,10 @@
 # scripts/lib/grant.sh; TASK258 slice 3b-2, record 0017). bench.sh lock
 # run [--quiet] [--needs WORDS] asks it for a set of resources (timing,
 # display, simulator, cpu, exclusive; no --needs asks for cpu, --quiet adds
-# timing), with --cpu "${BENCH_LOCK_CPU:-1}" and --wait "$BENCH_LOCK_WAIT"
-# (default 3600), in the grant's state directory <state>/grant (mode
+# timing), with --cpu "$BENCH_LOCK_CPU" when it is set, else --cpu-default
+# 1 (FIX323: the count in force, or 1 when no cpu unit is held), and --wait
+# "$BENCH_LOCK_WAIT" (default 3600), in the grant's state directory
+# <state>/grant (mode
 # 0700, made by bench_lock_init). The grant holds each unit by an flock of
 # its own process, so the kernel frees it when the grant ends, however it
 # ends: there is no holder directory, no queue of the shell's, no reclaim,
@@ -27,8 +29,10 @@
 # wait ran out, 125 when the supervisor could not empty its group, 127
 # when the command cannot be run, and the grant's own 69 (a nested call
 # that needs more than its holder holds, refused at once), 70 (the grant's
-# state cannot be used) and 78 (BENCH_LOCK_CPU differs from the count the
-# state records), which pass through.
+# state cannot be used) and 78 (BENCH_LOCK_CPU differs from the count of
+# the holds of cpu units running now: run it again once they end, which
+# lock status's cpu= line shows, or leave BENCH_LOCK_CPU unset), which pass
+# through.
 #
 # Waiting: the grant's events go to a file in TMPDIR, unlinked at once and
 # read by a small watcher (bench_lock_watch) that the grant cannot block
@@ -795,7 +799,8 @@ bench_lock_utc() {
 # bench_lock_rows: the grant's --status (within 30 s), one line per live
 # holder file, then one per live ticket in grant order, as rows of fields
 # a tab apart: "held", token, needs, pid, child, since, label; "waiter",
-# seq, needs, pid, -, since, label. label= is the rest of the line (it may
+# seq, needs, pid, -, since, label; then, while cpu units are held, "cpu",
+# the count in force, the units held. label= is the rest of the line (it may
 # hold any byte but the controls, which the grant shows as ?, and need not
 # be valid UTF-8); every other field is its first match before it. Exits
 # with the grant's status when that fails.
@@ -811,6 +816,11 @@ bench_lock_rows() {
 			return ""
 		}
 		{
+			if ($0 ~ /^cpu=([0-9]+|[?]) held=[0-9]+$/) {
+				split($0, c, /[= ]/)
+				printf "cpu\t%s\t%s\n", c[2], c[4]
+				next
+			}
 			i = index($0, " label=")
 			if (i == 0) next
 			pre = substr($0, 1, i - 1)
@@ -882,7 +892,9 @@ bench_lock_covers() {
 	bench_grant
 	_lc_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
 	_lc_st=0
-	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" --cpu "${BENCH_LOCK_CPU:-1}" --wait 0 \
+	_lc_co=--cpu-default _lc_cpu=1
+	if [ -n "${BENCH_LOCK_CPU:-}" ]; then _lc_co=--cpu _lc_cpu=$BENCH_LOCK_CPU; fi
+	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" "$_lc_co" "$_lc_cpu" --wait 0 \
 		--events 9 -- true 9>> "$_lc_ev" || _lc_st=$?
 	_lc_e=$(cat "$_lc_ev" 2> /dev/null) || _lc_e=
 	rm -f "${_lc_ev:?}"
@@ -940,9 +952,16 @@ bench_lock_run() {
 	[ -n "$_ru_set" ] || _ru_set=cpu
 	_ru_wait=${BENCH_LOCK_WAIT:-3600}
 	bench_is_uint "$_ru_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
-	_ru_cpu=${BENCH_LOCK_CPU:-1}
-	if ! bench_is_uint "$_ru_cpu" || [ "$_ru_cpu" -lt 1 ] || [ "$_ru_cpu" -gt 16 ]; then
-		bench_die 2 "BENCH_LOCK_CPU is a whole number of cpu units, 1 to 16"
+	# The count of cpu units (FIX323): a BENCH_LOCK_CPU that is set is a
+	# count named on purpose, --cpu, which the grant refuses (78) while the
+	# holds of cpu units running now count another; unset, --cpu-default 1:
+	# the count in force, or 1 while no cpu unit is held, never 78.
+	_ru_co=--cpu-default _ru_cpu=1
+	if [ -n "${BENCH_LOCK_CPU:-}" ]; then
+		_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU
+		if ! bench_is_uint "$_ru_cpu" || [ "$_ru_cpu" -lt 1 ] || [ "$_ru_cpu" -gt 16 ]; then
+			bench_die 2 "BENCH_LOCK_CPU is a whole number of cpu units, 1 to 16"
+		fi
 	fi
 	bench_lock_init
 	# A hold of an older tree's, under which this runs: pass straight
@@ -986,7 +1005,7 @@ bench_lock_run() {
 	# grant passes it through or refuses it at once, so it has no watcher,
 	# which would outlive its command by a nap.
 	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
-		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" --cpu "$_ru_cpu" --wait "$_ru_left" \
+		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
 			--label "$_ru_label" -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 	fi
 	_ru_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
@@ -994,7 +1013,7 @@ bench_lock_run() {
 	rm -f "${_ru_ev:?}"
 	bench_lock_watch "$$" "$_ru_set" "$_ru_left" 0<&7 7<&- 9>&- &
 	exec 7<&-
-	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" --cpu "$_ru_cpu" --wait "$_ru_left" \
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" "$_ru_co" "$_ru_cpu" --wait "$_ru_left" \
 		--label "$_ru_label" --events 9 -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
 }
 
@@ -1073,7 +1092,9 @@ bench_lock_held() {
 # " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
 # '<path>'" for each hand record; then a line for each live waiter, in the
 # order they get the lock: "waiter=<n> label=<label> pid=<pid>
-# since=<UTC> needs=<a,b>"; then, for each records directory under
+# since=<UTC> needs=<a,b>"; then, while cpu units are held, "cpu=<the
+# count in force> held=<units held>" (FIX323); then, for each records
+# directory under
 # <state>/held whose token no live grant holds (a hold whose lock shell
 # was KILLed, or one of an older harness), "stale=<token> untold=<the
 # recorded pids that may still run, or none> rm -rf '<path>'": nobody
@@ -1086,7 +1107,7 @@ bench_lock_status() {
 	_ls_r=$(bench_lock_rows) || _ls_st=$?
 	[ "$_ls_st" -eq 0 ] || exit "$_ls_st"
 	_ls_t=$(printf '\t')
-	_ls_h= _ls_i=0 _ls_live=
+	_ls_h= _ls_i=0 _ls_live= _ls_cpu=
 	while IFS=$_ls_t read -r _ls_k _ls_a _ls_n _ls_p _ls_c _ls_s _ls_l; do
 		case $_ls_k in
 		held)
@@ -1112,11 +1133,13 @@ bench_lock_status() {
 			_ls_i=$((_ls_i + 1))
 			printf 'waiter=%s label=%s pid=%s since=%s needs=%s\n' "$_ls_i" "$_ls_l" "$_ls_p" "$(bench_lock_utc "$_ls_s")" "$_ls_n"
 			;;
+		cpu) _ls_cpu="cpu=$_ls_a held=$_ls_n" ;;
 		esac
 	done << EOR
 $_ls_r
 EOR
 	[ -n "$_ls_h" ] || echo lock=free
+	[ -z "$_ls_cpu" ] || printf '%s\n' "$_ls_cpu"
 	for _ls_d in "${BENCH_LOCK_HELD:?}"/*; do
 		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue
 		_ls_y=${_ls_d##*/}
