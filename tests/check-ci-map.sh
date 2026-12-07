@@ -1076,32 +1076,100 @@ gt_cases() {
 		gt_run "$d" PATH="$tmp/gitbad:$tmp/gbin:$PATH"
 		gt_all git-error "$d" "git failed" || cf=1
 	fi
-	if want top-md; then
-		# the selector chooses no harness check: every check, as a selector
-		# that prints nothing never means none
-		mk top-md && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
-		gt_run "$d"
-		gt_all top-md "$d" "chose no harness check" || cf=1
-	fi
-	# a selector that fails on the map, and one that on the changed paths
-	# fails, prints a name it was not given, a name twice, or none
+	# FIX312: the selector, with no doubt, chooses no harness check (every
+	# path is a "product" one): every harness check is left out, as CI
+	# leaves them out, on one line that says so, and the checks that run
+	# get their mutant switches as on any other choice
 	local s
-	for s in fails-map fails stranger twice none; do
-		want "sel-$s" || continue
-		mk "sel-$s" && echo y > "$d/src/a.c" && g "$d" commit -q -am src || return 1
-		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
-		{
-			printf '#!/bin/bash\n'
-			[ "$s" = fails-map ] || printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n'
-			case $s in
-				fails*) printf 'exit 2\n' ;;
-				stranger) printf 'echo check-nope.sh\n' ;;
-				twice) printf 'echo check-bench.sh\necho check-bench.sh\n' ;;
-				none) printf 'exit 0\n' ;;
-			esac
-		} > "$d/scripts/ci-select.sh"
+	for s in docs-only top-md; do
+		want "$s" || continue
+		mk "$s" || return 1
+		if [ "$s" = docs-only ]; then
+			mkdir -p "$d/doc" "$d/docs/runbook" && echo y > "$d/doc/020_installation.md" &&
+				echo y > "$d/docs/runbook/X.md" && g "$d" add -A && g "$d" commit -q -m docs || return 1
+		else
+			echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+		fi
 		gt_run "$d"
-		gt_all "sel-$s" "$d" "the selector" || cf=1
+		gt_left "$s" "$d" "$HALL" || cf=1
+		expect "$s:mutants" "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check runs, as in CI: the selector chose none' ||
+			{ echo "case $s: no 'no harness check runs, as in CI: the selector chose none' line"; cf=1; }
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-ios\.sh check-ref-metal\.sh$' ||
+			{ echo "case $s:mutants: no 'mutants not run' line naming the three checks that run"; cf=1; }
+	done
+	# a change under src/game/ alone: the map sends every src/ path to
+	# check-require-guards (its globs reach every path but the product
+	# ones), which runs its plain cases; every other harness check is left out
+	if want src-game; then
+		mk src-game && mkdir -p "$d/src/game" && echo y > "$d/src/game/g_main.c" &&
+			g "$d" add -A && g "$d" commit -q -m game || return 1
+		gt_run "$d"
+		gt_left src-game "$d" "$(minus "$HALL" $rg)" || cf=1
+		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+	fi
+	# a path in no map entry: the selector chooses every harness check and
+	# its mutants mode none, so every check and every mutant runs
+	if want unmapped; then
+		mk unmapped && echo y > "$d/zz-unmapped" && g "$d" add -A && g "$d" commit -q -m zz || return 1
+		gt_run "$d"
+		expect unmapped "$GNAMES" "$GR" || cf=1
+		expect unmapped:first "$GFIRST" "$GF" || cf=1
+		expect unmapped:mutants "" "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
+			{ echo "case unmapped: no 'no harness check is left out' line"; cf=1; }
+		gt_clean unmapped || cf=1
+	fi
+	# no scratch directory for the selection
+	if want no-scratch; then
+		mk no-scratch && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+		gt_run "$d" TMPDIR="$tmp/gtd/none"
+		gt_all no-scratch "$d" "no scratch directory" || cf=1
+	fi
+	# a check name the selection does not take: every check, the odd one too
+	if want odd-name; then
+		mk odd-name && echo y > "$d/README.md" && g "$d" commit -q -am md && : > "$d/tests/check-a+b.sh" || return 1
+		gt_run "$d"
+		expect odd-name:first "$GFIRST" "$GF" || cf=1
+		expect odd-name:mutants "" "$GM" || cf=1
+		case " $GR " in *" check-a+b.sh "*) ;; *) echo "case odd-name: the odd check was not run: $GR"; cf=1 ;; esac
+		expect odd-name "$GNAMES" "$(printf '%s\n' $GR | grep -v -x 'check-a+b\.sh' | tr '\n' ' ' | sed 's/ $//')" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: every check runs: no check, or a check name' ||
+			{ echo "case odd-name: no 'every check runs: no check, or a check name' line"; cf=1; }
+		gt_clean odd-name || cf=1
+	fi
+	# a selector that is missing or fails on the map, one that chooses no
+	# harness check for every path (-), and one that on the changed paths
+	# fails, prints a name it was not given or a name twice: every check
+	# (each a docs-only change, which the real selector leaves every harness
+	# check out of); one that chooses none on the changed paths is trusted
+	# as CI trusts it (FIX312)
+	for s in missing fails-map none-all fails stranger twice none; do
+		want "sel-$s" || continue
+		mk "sel-$s" && echo y > "$d/README.md" && g "$d" commit -q -am md || return 1
+		mv "$d/scripts/ci-select.sh" "$d/scripts/ci-select-real.sh"
+		if [ "$s" != missing ]; then
+			{
+				printf '#!/bin/bash\n'
+				case $s in fails-map | none-all) ;; *) printf '[ "$3" != - ] || exec bash "${0%%/*}/ci-select-real.sh" "$@"\n' ;; esac
+				case $s in
+					fails*) printf 'exit 2\n' ;;
+					stranger) printf 'echo check-nope.sh\n' ;;
+					twice) printf 'echo check-bench.sh\necho check-bench.sh\n' ;;
+					none*) printf 'exit 0\n' ;;
+				esac
+			} > "$d/scripts/ci-select.sh"
+		fi
+		gt_run "$d"
+		if [ "$s" = none ]; then
+			# (its mutants mode prints nothing too: every mutant runs)
+			gt_left sel-none "$d" "$HALL" || cf=1
+			expect sel-none:mutants "" "$GM" || cf=1
+		elif [ "$s" = missing ]; then
+			gt_all sel-missing "$d" "no selector" || cf=1
+		else
+			gt_all "sel-$s" "$d" "the selector" || cf=1
+		fi
 	done
 	for s in empty missing; do
 		want "map-$s" || continue
@@ -1306,7 +1374,12 @@ if command -v git > /dev/null 2>&1; then
 	tmut no-base-open no-base '	gate_why="no merge base of HEAD and origin/main"' '	gate_skip=$gate_hall'
 	tmut gate-all-ignored gate-all 'if [ "${GATE_ALL:-}" = 1 ]; then' 'if false; then'
 	tmut git-error-ignored git-error '	gate_why="git failed to list the changed paths"' '	:'
-	tmut none-trusted top-md '	gate_why="the selector chose no harness check"' '	:'
+	# FIX312: "chose none" made a doubt again (every check would run), the
+	# harness checks dropped on a selector failure, and a selector that
+	# chooses none for every path trusted
+	tmut none-doubt docs-only '	gate_none=1' '	gate_why="the selector chose no harness check"'
+	tmut fails-dropped sel-fails '	gate_why="the selector failed on the changed paths, or printed a name it was not given"' '	gate_none=1'
+	tmut none-all-trusted sel-none-all '	gate_why="the selector chose no harness check for every path"' '	:'
 	tmut stranger-trusted sel-stranger '	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then' '	! gate_hsel=$(cat "$gate_tmp/sel"); then'
 	tmut no-log stale-base '		git log --format= --name-only -z --no-renames --no-relative --no-ext-diff --no-color --cc "$1..HEAD" -- &&' '		: &&'
 	tmut no-untracked untracked '		git ls-files -z --others --exclude-standard --full-name' '		:'
