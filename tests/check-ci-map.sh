@@ -79,9 +79,16 @@
 #     one from the environment; in (e) scripts/test.sh does the same for the
 #     checks that run, sets none whenever every check runs, and drops one
 #     from the environment.
-# Then each mutant below must be refused by (a) to (f).
+# (g) The stated policy (TASK287), the one line below. The main-push
+#     group's cancel-in-progress in macos.yml and codeql.yml must equal its
+#     cancel= value, and required_status_checks.
+#     strict_required_status_checks_policy of .github/rulesets/main-protect.json
+#     its strict= value, so changing either takes a change to this line.
+#     Today's policy, until the INFORM card for it resolves.
+# policy: cancel=true strict=false
+# Then each mutant below must be refused by (a) to (g).
 #
-# Needs bash, awk, git and ruby (its yaml).
+# Needs bash, awk, git and ruby (its yaml and json).
 # Usage: tests/check-ci-map.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -96,11 +103,24 @@ bad() {
 	fail=1
 }
 
+# the stated policy, from the header line "# policy: cancel=<b> strict=<b>"
+POLICY=$(sed -n 's/^# policy: \(cancel=[a-z]* strict=[a-z]*\)$/\1/p' "$0")
+POL_CANCEL=${POLICY#cancel=}
+POL_CANCEL=${POL_CANCEL%% *}
+POL_STRICT=${POLICY##*strict=}
+case $POL_CANCEL:$POL_STRICT in
+	true:true | true:false | false:true | false:false) ;;
+	*) bad "the header has no line '# policy: cancel=<true|false> strict=<true|false>'" ;;
+esac
+
 MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
 # the checks whose mutants run only on a change they read (TASK257)
 MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh check-gate-parallel.sh check-bench-entry.sh"
+# the fast and ios checks with a "mutants" line (TASK310): they run on every
+# change, so their lines are no trigger and need no "harness" glob over them
+FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -261,6 +281,7 @@ mut_static() {
 	# the check on that line alone: a harness trigger no "harness" line shows
 	while read -r k n gl x; do
 		[ "$k" = mutants ] && [ -n "$gl" ] || continue
+		case " $FAST_MUT_CHECKS " in *" $n "*) continue ;; esac
 		mut_under "$m" "$n" "$gl" ||
 			{ echo "the line \"mutants $n $gl\" of $MAP is under no \"harness $n\", \"all\" or \"full\" glob: a path it matches would run $n by that line alone"; mf=1; }
 	done < <(sed 's/#.*//' "$m")
@@ -285,6 +306,19 @@ mut_static() {
 				{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; mf=1; }
 		done <<< "$f"
 	done
+	# TASK310: each fast or ios check with mutants has its own-file line and
+	# reads its switch as the others do
+	for n in $FAST_MUT_CHECKS; do
+		grep -qxF "mutants $n tests/$n" "$m" ||
+			{ echo "$MAP has no \"mutants $n tests/$n\" line: a change to the check would not run its mutants"; mf=1; }
+		v=$(mvar "$n")
+		rd=$(grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -F -e "\${$v" -e "\$$v" || true)
+		if [ "$(printf '%s\n' "$rd" | grep -c .)" -ne 1 ] ||
+			! printf '%s\n' "$rd" | grep -qF "[ \"\${$v:-}\" = 0 ]"; then
+			echo "tests/$n does not read $v on one line as [ \"\${$v:-}\" = 0 ] (unset must run every mutant)"
+			mf=1
+		fi
+	done
 	return $mf
 }
 
@@ -292,11 +326,14 @@ mut_static() {
 wf_prog='
 begin
   require "yaml"
+  require "json"
 rescue LoadError
   puts "ruby cannot load its yaml library; nothing was checked"
   exit 3
 end
 GROUP = ARGV[0]
+CANCEL = ARGV[3] == "true"
+STRICT = ARGV[4] == "true"
 $bad = false
 def err(m)
   puts m
@@ -314,7 +351,7 @@ end
 def conc(t, f)
   c = map(map(t)["concurrency"])
   err(f + ": the concurrency group is not the one of tests/check-ci-map.sh") unless c["group"] == GROUP
-  err(f + ": concurrency cancel-in-progress is not true") unless c["cancel-in-progress"] == true
+  err(f + ": concurrency cancel-in-progress is not " + CANCEL.to_s + ", the stated policy of tests/check-ci-map.sh") unless c["cancel-in-progress"] == CANCEL
 end
 mac = ARGV[1]
 t = load(mac)
@@ -347,6 +384,21 @@ else
   end
 end
 conc(load(ARGV[2]), ARGV[2])
+rs = ARGV[5]
+begin
+  rj = JSON.parse(File.read(rs))
+rescue StandardError => e
+  err(rs + ": cannot be read as JSON (" + e.class.to_s + ")")
+  rj = {}
+end
+rules = map(rj)["rules"].is_a?(Array) ? rj["rules"] : []
+rsc = rules.select { |x| map(x)["type"] == "required_status_checks" }
+if rsc.length != 1
+  err(rs + ": not one required_status_checks rule")
+else
+  sv = map(rsc[0]["parameters"])["strict_required_status_checks_policy"]
+  err(rs + ": strict_required_status_checks_policy is not " + STRICT.to_s + ", the stated policy of tests/check-ci-map.sh") unless sv == STRICT
+end
 exit($bad ? 1 : 0)
 '
 
@@ -397,7 +449,7 @@ static_ok() {
 		sf=1
 	else
 		st=0
-		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" || st=$?
+		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" || st=$?
 		[ "$st" -eq 0 ] || sf=1
 	fi
 	for g in fast harness ios; do
@@ -448,7 +500,7 @@ sel() {
 # MALL: the checks of MUT_CHECKS, in the order of tests/ci-checks.txt
 MALL=
 for n in $CI_NAMES; do
-	case " $MUT_CHECKS " in *" $n "*) MALL="$MALL${MALL:+ }$n" ;; esac
+	case " $MUT_CHECKS $FAST_MUT_CHECKS " in *" $n "*) MALL="$MALL${MALL:+ }$n" ;; esac
 done
 
 # minus <list> <words>: the words of <list> that are not in <words>, in order
@@ -557,13 +609,16 @@ sel_cases() {
 mut_cases() {
 	local s=$1 m=$2 cf=0 l=$tmp/l p n
 	# a change under src/ alone: every mutant left out
-	paths "$l" src/client/refresh/metal/metal_rt.m
-	expect mut-metal "$MALL" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	paths "$l" src/game/g_main.c
+	expect mut-src "$MALL" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	# a harness check with no "mutants" line is never named: its mutants always run
 	grep -v '^mutants check-bench-entry.sh ' "$m" > "$tmp/m.nomut"
 	expect mut-none "$(minus "$MALL" check-bench-entry.sh)" "$(sel "$s" "$tmp/m.nomut" mutants "$l")" || cf=1
 	# every doubt: none left out
 	expect mut-every "" "$(sel "$s" "$m" mutants -)" || cf=1
+	# (TASK310) the renderer's sources turn on check-ref-metal's mutants alone
+	paths "$l" src/client/refresh/metal/metal_rt.m
+	expect mut-metal "$(minus "$MALL" check-ref-metal.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	paths "$l" src/a.c zz-unmapped/new.txt
 	expect mut-unmapped "" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	paths "$l"
@@ -582,7 +637,7 @@ mut_cases() {
 	done
 	# a check's own file turns its mutants on; an "all" path (each of them
 	# is one) does not turn on the others'
-	for n in $MUT_CHECKS; do
+	for n in $MUT_CHECKS $FAST_MUT_CHECKS; do
 		paths "$l" "tests/$n"
 		member "own:$n" "$(sel "$s" "$m" mutants "$l")" out "$n" || cf=1
 	done
@@ -596,7 +651,7 @@ mut_cases() {
 	expect ssim "$(minus "$MALL" check-metalfx-report.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	paths "$l" tests/check-ref-metal.sh
 	expect require-case "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
-	expect require-case:mutants "$(minus "$MALL" check-require-guards.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	expect require-case:mutants "$(minus "$MALL" "check-require-guards.sh check-ref-metal.sh check-ci-map.sh")" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	# check-gate-parallel: not on another check's file, and on tests/lib/
 	paths "$l" tests/check-doc-links.sh
 	expect other-check "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
@@ -608,9 +663,9 @@ mut_cases() {
 	paths "$l" zz-only/x
 	expect mut-runs "check-bench.sh" "$(sel "$s" "$tmp/m.mut" harness "$l")" || cf=1
 	member mut-runs:mutants "$(sel "$s" "$tmp/m.mut" mutants "$l")" out check-bench.sh || cf=1
-	# a "mutants" line for a check that is no harness check, or short
+	# a "mutants" line for a check that is in no group, or short
 	cp "$m" "$tmp/m.bad"
-	echo 'mutants check-doc-links.sh tests/x' >> "$tmp/m.bad"
+	echo 'mutants check-no-such.sh tests/x' >> "$tmp/m.bad"
 	expect map-mutants-fast STATUS2 "$(sel "$s" "$tmp/m.bad" mutants -)" || cf=1
 	cp "$m" "$tmp/m.bad"
 	echo 'mutants check-bench.sh' >> "$tmp/m.bad"
@@ -725,7 +780,10 @@ e2e_cases() {
 	expect mut-pr CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
 	expect mut-push "" "$(cm "$d" push harness)" || cf=1
 	expect mut-schedule "" "$(cm "$d" schedule harness)" || cf=1
-	expect mut-fast "" "$(cm "$d" pull_request fast)" || cf=1
+	# (TASK310) the fast group's check-ci-map and the ios group's check-ios have
+	# a "mutants" line, and this change reaches neither's mutants
+	expect mut-fast "CHECK_CI_MAP_MUTANTS=0" "$(cm "$d" pull_request fast)" || cf=1
+	expect mut-ios "CHECK_IOS_MUTANTS=0" "$(cm "$d" pull_request ios)" || cf=1
 	printf '#!/bin/bash\n[ "$2" != mutants ] || exit 1\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
 	cp "$tmp/sel.keep" "$d/scripts/ci-select-real.sh"
 	expect mut-sel-fails "" "$(cm "$d" pull_request harness)" || cf=1
@@ -905,8 +963,8 @@ gt_cases() {
 		gt_run "$d"
 		gt_left src-only "$d" "$(minus "$HALL" $rg)" || cf=1
 		# TASK257: the mutants of the one that runs are not run, and said
-		expect src-only:mutants CHECK_REQUIRE_GUARDS_MUTANTS=0 "$GM" || cf=1
-		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-require-guards\.sh$' ||
+		expect src-only:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-ios\.sh check-ref-metal\.sh check-require-guards\.sh$' ||
 			{ echo "case src-only:mutants: no 'mutants not run' line naming check-require-guards.sh"; cf=1; }
 	fi
 	# each of the other three sources with a committed src/ change (which
@@ -960,7 +1018,7 @@ gt_cases() {
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
 		# check-bench.sh is its own and check-require-guards' mutant path
-		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0" "$GM" || cf=1
+		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -1098,7 +1156,13 @@ elif ! gt_cases scripts/test.sh > "$tmp/gtcases.out" 2>&1; then
 fi
 
 # ---- the mutants -----------------------------------------------------------
+# CHECK_CI_MAP_MUTANTS=0 (TASK310) runs every case above and leaves the mutants
+# below out (the block is not re-indented, to keep the diff small); unset runs
+# them all
 mutants=0
+mskip=0
+if [ "${CHECK_CI_MAP_MUTANTS:-}" = 0 ]; then mskip=1; fi
+if [ "$mskip" != 1 ]; then
 # swap <file> <old line> <new line>: replaces the one line equal to <old>
 swap() {
 	awk -v o="$2" -v n="$3" '$0 == o { print n; c++; next } { print } END { exit c != 1 }' "$1" > "$1.new" &&
@@ -1203,6 +1267,14 @@ mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
 refused fail-fast static "fail-fast is not false"
+# (g) the stated policy (TASK287): the ruleset's strictness and each
+# workflow's cancel-in-progress flipped from the header's policy line
+mut .github/rulesets/main-protect.json '        "strict_required_status_checks_policy": false,' '        "strict_required_status_checks_policy": true,'
+refused policy-strict static "strict_required_status_checks_policy is not false"
+mut .github/workflows/macos.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
+refused policy-cancel-macos static "macos.yml: concurrency cancel-in-progress is not true"
+mut .github/workflows/codeql.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
+refused policy-cancel-codeql static "codeql.yml: concurrency cancel-in-progress is not true"
 # (f) the mutants (TASK257): the selector leaves mutants out on a doubt,
 # takes an "all" path for a "full" one, does not record a check's mutant
 # path, or names a check that has no mutants line
@@ -1237,6 +1309,12 @@ refused mutants-other-check static 'the line "mutants check-bench.sh scripts/pin
 # a check whose switch is off when it is unset
 mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_BENCH_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
 refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
+# TASK310: the same two rules for a fast or ios check with mutants: its
+# switch must run every mutant when unset, and its own-file line must exist
+mut tests/check-ios.sh 'if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_IOS_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
+refused ios-default-off static "tests/check-ios.sh does not read CHECK_IOS_MUTANTS"
+mut "$MAP" 'mutants check-ios.sh tests/check-ios.sh' ''
+refused ios-own-file-dropped static 'no "mutants check-ios.sh tests/check-ios.sh" line'
 # ci-checks.sh: the environment's switch kept, a stranger or a name twice
 # trusted
 mut scripts/ci-checks.sh '	unset "$v"' '	:'
@@ -1285,12 +1363,17 @@ if command -v git > /dev/null 2>&1; then
 	# TASK257: the environment's switch kept, a stranger trusted, a check
 	# left out given a switch
 	tmut env-mutants-kept env-mutants '	unset "$gate_v"' '	:'
-	tmut gate-mut-stranger-trusted mut-stranger '		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
+	tmut gate-mut-stranger-trusted mut-stranger '		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
 	tmut mut-skip-unfiltered src-only '		case " $gate_skip " in *" $gate_t "*) continue ;; esac' '		:'
+fi
 fi
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, $mutants mutants refused)"
+if [ "$mskip" = 1 ]; then
+	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, every test; the mutants made and not run: CHECK_CI_MAP_MUTANTS=0, no file they edit changed)"
+else
+	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, $mutants mutants refused)"
+fi

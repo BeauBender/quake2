@@ -3,7 +3,9 @@
 #
 # The gate first runs the repo invariants in tests/check-*.sh (each runs
 # in seconds on an idle host, longer on a loaded one, and can be run on its
-# own; the three identity checks build throwaway git repositories), then
+# own; the three identity checks build throwaway git repositories): the
+# quick text checks first, as a stage of their own that stops the gate when
+# one fails (gate_quick below, FIX303), then the others, then
 # builds the parts that need nothing beyond the system toolchain: the
 # dedicated server (q2ded) and the game module. This compiles src/common, src/server,
 # src/game and the unix backend. The client and renderers need SDL and
@@ -210,6 +212,21 @@ gate_serial=""
 # ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
 # 86; every other check 114 s or less. An unloaded host is faster, and the
 # order is by these times.
+# gate_quick (FIX303): the checks that need no build and no bench lock and
+# end in seconds, run by the scheduler as a stage of their own before every
+# other check (GATE_QUICK); when one fails, the gate names it and stops
+# before the slow checks start, so a red text check is reported in seconds,
+# not after the long checks (TASK258's gate: 36 min). Only the order
+# changes: these checks run in every gate as before (none is a harness
+# check, so the selection below never leaves one out), and a name that is
+# not among the checks is skipped. Wall seconds of each, run alone with
+# BENCH_LOCK=0 on the 6-core build VM at load 6 to 7 (docs/runbook/FIX303.md):
+# memory-rules 14, runbook-index 10, runbook-dedupe 5, workflow-pins 4,
+# card-close-labels 4, keyboard-sites 3, no-tracked-memory 3, removed-deps
+# 2, doc-links 2, runbook-headings 2, script-imports 1, vendored,
+# safe-names and compat-names under 1. tests/check-gate-quick.sh holds the
+# rules for this list.
+gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh"
 gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a
@@ -227,13 +244,13 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
 #
-# The mutants (TASK257), as CI leaves them out: when the harness checks were
-# chosen with no doubt, the selector's mutants mode names the harness checks
-# whose mutants no changed path reaches (the "mutants" lines of the map),
-# and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its plain
-# cases alone. Every mutant runs whenever every check does (each reason
+# The mutants (TASK257, TASK310), as CI leaves them out: when the checks were
+# chosen with no doubt, the selector's mutants mode names the checks, harness,
+# fast or ios, whose mutants no changed path reaches (the "mutants" lines of
+# the map), and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its
+# plain cases alone. Every mutant runs whenever every check does (each reason
 # above), and when that selector fails or prints a name that is not a
-# harness check, or one twice.
+# check it was given, or one twice.
 gate_why=
 gate_skip=
 gate_tmp=
@@ -303,7 +320,7 @@ gate_mut=
 # shellcheck disable=SC2086
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
 	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
-		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then
+		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then
 		gate_mut=
 	fi
 fi
@@ -392,6 +409,10 @@ fi
 # gate leaves its standalone run to that check (it says so and passes); CI,
 # which does not run identity-env, and a run by hand still run it whole.
 export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+# the quick stage (gate_quick above): the scheduler runs these first, and
+# none of the others when one fails
+GATE_QUICK=$gate_quick
+export GATE_QUICK
 gate_sched=
 gate_stop() {
 	gate_unwatch
