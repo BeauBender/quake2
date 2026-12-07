@@ -24,7 +24,9 @@
 # read, built or locked) on a relative path, a path under a directory
 # holding a .git that is no repository, a link into it, and a path outside
 # every repository with a git that fails: each is refused with
-# bench_outside_repo's message and nothing is made there. A link into the
+# bench_outside_repo's message, nothing is made there, and the run does not
+# carry on (its output never holds "no frames at", the next step's
+# message, so a refusal that prints and goes on fails). A link into the
 # tree under test and a path in it are refused too: by bench_outside_repo
 # when the tree is a git work tree, by pins.sh's own text refusal ("is
 # inside this repository") when it is not (the scratch trees below, or this
@@ -44,7 +46,10 @@
 #   fails and the path under a .git directory is accepted;
 # - intree-refusal-removed: pins.sh's text refusal of a path in its own tree
 #   is gone: the guard passes (it is neither a probe nor a walk), the path
-#   in the tree is accepted.
+#   in the tree is accepted;
+# - fail-open: "|| exit 1" after pins.sh's bench_outside_repo call becomes
+#   "|| :": the guard passes, the refusal is printed and the run carries on
+#   to "no frames at", so the dotgit case fails.
 # The check exits non-zero when any mutant survives.
 #
 # Usage: tests/check-outpath-refusal.sh (from anywhere; no argument).
@@ -147,13 +152,18 @@ tree_text() {
 	if [ -e "$1/.git" ]; then echo "lies inside a git work tree"; else echo "is inside this repository"; fi
 }
 
-# case_refused <tree> <cmd> <name> <out> <text> [<PATH>]: refused, with <text>, nothing made at <out>
+# case_refused <tree> <cmd> <name> <out> <text> [<PATH>]: refused, with
+# <text>, nothing made at <out>, and the run did not carry on to the next
+# step ("no frames at")
 case_refused() {
 	pins_run "$1" "$2" "$4" "${6:-}"
 	if [ "$rc" -ne 0 ] && [ ! -e "$T/$4" ] && [ ! -e "$4" ]; then
-		case $msg in *"the output directory (--out)"*"$5"*) return 0 ;; esac
+		case $msg in
+		*"no frames at"*) ;;
+		*"the output directory (--out)"*"$5"*) return 0 ;;
+		esac
 	fi
-	echo "  case $2 $3: expected refused ($5), got exit $rc: $msg"
+	echo "  case $2 $3: expected refused ($5) and stopped there, got exit $rc: $msg"
 	return 1
 }
 
@@ -300,6 +310,9 @@ mut_second_probe() {
 mut_no_walk() {
 	subst "${m:?}/scripts/bench/core/common.sh" 'if [ -e "$_or_a/.git" ]; then' 'if false; then'
 }
+mut_fail_open() {
+	subst "${m:?}/scripts/pins.sh" 'bench_outside_repo "$1" "the output directory (--out)" ) || exit 1' 'bench_outside_repo "$1" "the output directory (--out)" ) || :'
+}
 mut_no_intree() {
 	subst "${m:?}/scripts/pins.sh" 'case "$phys_result/" in "$r/"*) die' 'case "$phys_result/" in "$r/"*/no-such-dir/) die'
 }
@@ -312,6 +325,7 @@ mutant new-walk-py guard - mut_new_file scripts/newtool.py 'def walk(d):' '    r
 mutant second-probe-in-allowed guard - mut_second_probe
 mutant dotgit-walk-removed guard dotgit mut_no_walk
 mutant intree-refusal-removed - intree mut_no_intree
+mutant fail-open - dotgit mut_fail_open
 
 if [ "$fails" -ne 0 ]; then
 	echo "check-outpath-refusal: $fails failure(s)" >&2
