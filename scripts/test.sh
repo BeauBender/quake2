@@ -238,14 +238,18 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # and one that is chosen runs whole. Every check runs, with one line that
 # says why, on GATE_ALL=1, with no selector or an empty or unreadable map,
 # no origin/main, no merge base, a git that fails, and a selector that
-# fails, prints a name it was not given or one twice, or chooses none. The
+# fails, prints a name it was not given or one twice, or chooses no harness
+# check for every path (-). A selector that, with none of these doubts,
+# chooses no harness check for the change (each changed path a "product"
+# one) leaves every harness check out, as a pull request's CI does, with
+# one line that says so (FIX312, docs/runbook/FIX312.md). The
 # checks left out are taken from the scheduler's glob below by GLOBIGNORE
 # (its line stays as it is) and from gate_first, since the scheduler
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
 #
 # The mutants (TASK257, TASK310), as CI leaves them out: when the checks were
-# chosen with no doubt, the selector's mutants mode names the checks, harness,
+# chosen with no doubt (no harness check included), the selector's mutants mode names the checks, harness,
 # fast or ios, whose mutants no changed path reaches (the "mutants" lines of
 # the map), and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its
 # plain cases alone. Every mutant runs whenever every check does (each reason
@@ -258,6 +262,7 @@ gate_hall=
 gate_hsel=
 gate_names=
 gate_odd=
+gate_none=
 for gate_t in tests/check-*.sh; do
 	case ${gate_t#tests/} in *[!A-Za-z0-9._-]*) gate_odd=1 ;; esac
 	if [ -f "$gate_t" ]; then
@@ -304,6 +309,8 @@ elif ! gate_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-select.XXXXXX" 2> /dev/null); 
 elif ! bash scripts/ci-select.sh tests/ci-map.txt harness - $gate_names > "$gate_tmp/all" 2> /dev/null ||
 	! gate_hall=$(gate_list "$gate_tmp/all" "$gate_names"); then
 	gate_why="the selector failed on the map, or printed a name it was not given"
+elif [ -z "$gate_hall" ]; then
+	gate_why="the selector chose no harness check for every path"
 elif ! git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' > /dev/null 2>&1; then
 	gate_why="no origin/main (refs/remotes/origin/main)"
 elif ! gate_base=$(git merge-base HEAD refs/remotes/origin/main 2> /dev/null) || [ -z "$gate_base" ]; then
@@ -314,7 +321,7 @@ elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $g
 	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
 	gate_why="the selector failed on the changed paths, or printed a name it was not given"
 elif [ -z "$gate_hsel" ]; then
-	gate_why="the selector chose no harness check"
+	gate_none=1
 fi
 gate_mut=
 # shellcheck disable=SC2086
@@ -372,6 +379,8 @@ if [ -z "$gate_why" ]; then
 fi
 if [ -n "$gate_why" ]; then
 	echo "test.sh: every check runs: $gate_why" >&2
+elif [ -n "$gate_none" ] && [ -n "$gate_skip" ]; then
+	echo "test.sh: no harness check runs, as in CI: the selector chose none, since no path changed since the merge base with origin/main is one a harness check reads (tests/ci-map.txt; GATE_ALL=1 runs them); left out: $gate_skip" >&2
 elif [ -n "$gate_skip" ]; then
 	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
 else
