@@ -19,20 +19,20 @@
 # The invariants job is a matrix of three (TASK211): CI_CHECKS_GROUP is
 # fast, harness or ios, and the job runs the checks of tests/ci-checks.txt
 # that scripts/ci-select.sh chooses for that group from tests/ci-map.txt.
-# For harness on a pull request (GITHUB_EVENT_NAME pull_request), it passes
-# the paths the change touches, HEAD^1..HEAD of the merge commit the
+# On a pull request (GITHUB_EVENT_NAME pull_request), in every group, it
+# passes the paths the change touches, HEAD^1..HEAD of the merge commit the
 # checkout is, NUL-delimited; any other event, a HEAD that is not a merge
-# commit or a git that fails passes "every path", so every harness check
-# runs. Fails closed: a selector that fails, or prints a name it was not
+# commit or a git that fails passes "every path", so every check of the
+# group runs (for harness, every harness check). Fails closed: a selector that fails, or prints a name it was not
 # given or none for fast or ios, makes the job run every check of the list.
 # Only the harness group may run none, and then the job passes. Unset, every
 # check runs, as before. --select prints the names the group would run and
 # runs nothing, for tests/check-ci-map.sh.
 #
-# The mutants (TASK257): for that pull request's harness group, once its
-# checks were chosen from the change, the selector's mutants mode names the
-# harness checks whose mutants no changed path reaches (the "mutants" lines
-# of tests/ci-map.txt), and each chosen one gets CHECK_<NAME>_MUTANTS=0: it
+# The mutants (TASK257, TASK310): for that pull request, in any group, once
+# its checks were chosen from the change, the selector's mutants mode names
+# the checks, harness, fast or ios, whose mutants no changed path reaches
+# (the "mutants" lines of tests/ci-map.txt), and each chosen one gets CHECK_<NAME>_MUTANTS=0: it
 # runs its plain cases alone. Any other event, group or fallback, and a
 # selector that fails or prints a name it was not given or one twice, sets
 # none: every mutant runs. A CHECK_*_MUTANTS from the environment is
@@ -126,7 +126,7 @@ if [ -n "$group" ]; then
 			git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD > "$tmp/changed" 2> /dev/null; then
 			changed=$tmp/changed
 		else
-			echo "$me: harness: the change cannot be read (HEAD is not a merge commit, or git failed); every harness check runs" >&2
+			echo "$me: $group: the change cannot be read (HEAD is not a merge commit, or git failed); every check of the group runs" >&2
 		fi
 	fi
 	ok=1
@@ -158,7 +158,7 @@ if [ -n "$group" ]; then
 			muts=-
 		fi
 		if [ "$muts" = - ]; then
-			echo "$me: harness: the selector's mutants mode failed or printed a name it was not given; every mutant runs" >&2
+			echo "$me: $group: the selector's mutants mode failed or printed a name it was not given; every mutant runs" >&2
 			muts=
 		fi
 	fi
@@ -171,7 +171,7 @@ if [ -n "$group" ]; then
 		mvars="$mvars${mvars:+ }$v=0"
 	done
 	if [ -n "$mvars" ]; then
-		echo "$me: harness: mutants left out (no changed path is one they edit, tests/ci-map.txt): $mvars" >&2
+		echo "$me: $group: mutants left out (no changed path is one they edit, tests/ci-map.txt): $mvars" >&2
 	fi
 	if [ "$ok" != 1 ]; then
 		# fail closed: never fewer checks than the list

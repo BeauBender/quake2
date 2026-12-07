@@ -1266,6 +1266,12 @@ refused mutants-other-check static 'the line "mutants check-bench.sh scripts/pin
 # a check whose switch is off when it is unset
 mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_BENCH_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
 refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
+# TASK310: the same two rules for a fast or ios check with mutants: its
+# switch must run every mutant when unset, and its own-file line must exist
+mut tests/check-ios.sh 'if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_IOS_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
+refused ios-default-off static "tests/check-ios.sh does not read CHECK_IOS_MUTANTS"
+mut "$MAP" 'mutants check-ios.sh tests/check-ios.sh' ''
+refused ios-own-file-dropped static 'no "mutants check-ios.sh tests/check-ios.sh" line'
 # ci-checks.sh: the environment's switch kept, a stranger or a name twice
 # trusted
 mut scripts/ci-checks.sh '	unset "$v"' '	:'

@@ -227,13 +227,13 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
 # every check. Paths are never printed, only check names.
 #
-# The mutants (TASK257), as CI leaves them out: when the harness checks were
-# chosen with no doubt, the selector's mutants mode names the harness checks
-# whose mutants no changed path reaches (the "mutants" lines of the map),
-# and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its plain
-# cases alone. Every mutant runs whenever every check does (each reason
+# The mutants (TASK257, TASK310), as CI leaves them out: when the checks were
+# chosen with no doubt, the selector's mutants mode names the checks, harness,
+# fast or ios, whose mutants no changed path reaches (the "mutants" lines of
+# the map), and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its
+# plain cases alone. Every mutant runs whenever every check does (each reason
 # above), and when that selector fails or prints a name that is not a
-# harness check, or one twice.
+# check it was given, or one twice.
 gate_why=
 gate_skip=
 gate_tmp=

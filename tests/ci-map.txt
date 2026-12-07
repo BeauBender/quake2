@@ -15,8 +15,9 @@
 #                           tests/ci-checks.txt, tests/ci-local-only.txt,
 #                           scripts/ci-checks.sh, scripts/ci-select.sh and
 #                           .github/ always do)
-#   mutants <check> <glob>  the mutants of a harness check run when a changed
-#                           path matches <glob> (and the check runs then);
+#   mutants <check> <glob>  the mutants of a harness, fast or ios check run
+#                           when a changed path matches <glob> (and the
+#                           check runs then);
 #                           otherwise the gate sets CHECK_<NAME>_MUTANTS=0
 #                           and the check runs its plain cases alone. A
 #                           check with no mutants line runs every mutant
@@ -37,7 +38,9 @@
 # every check with every mutant, the backstop of every tier below.
 #  1. Every gate: the fast group (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
-#     own job in CI; the rubric's path trigger for it is not made here).
+#     own job in CI; the rubric's path trigger for it is not made here). Their
+#     mutants, for check-ref-metal, check-ci-map and check-ios (TASK310), as
+#     in item 3: only when a "mutants" glob matches.
 #  2. Path-triggered (their mutants as in item 3, TASK305):
 #     check-gate-parallel (the scheduler,
 #     scripts/test.sh, scripts/lib/, scripts/bench/, tests/lib/ and its own
