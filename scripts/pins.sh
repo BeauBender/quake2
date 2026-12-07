@@ -969,16 +969,20 @@ cmd_replay() {
 # ---- footprint (TASK133) ----
 # fp_metrics: the metrics a band may bound
 fp_metrics='changed darker brighter max mean'
-# check_out_path <path>: a place to write images and tables to, never inside
-# this repository or any git work tree (frames are game data), nor a
-# dangling symbolic link
-check_out_path() {
-    local s r; phys_path "$1"; s=$phys_result; r=$(phys_dir "$root")
+# check_out_dir <path>: a place to write images and tables to (footprint
+# and where --out), never inside this repository or any git work tree
+# (frames are game data). The refusal is the one shell form,
+# bench_outside_repo (scripts/bench/core/common.sh; FIX308): a relative
+# path, a . or .. segment, a .git at the nearest existing directory or
+# above (links resolved) and a git that fails are all refused. It runs in
+# a subshell, so the library's names stay out of this script. A dangling
+# symbolic link on the way is refused too: it could later be made into a
+# directory inside a work tree
+check_out_dir() {
+    [ -r "$pins_lib_file" ] || die "no output-path refusal at scripts/bench/core/common.sh"
+    ( . "$pins_lib_file" && bench_outside_repo "$1" "the output directory (--out)" ) || exit 1
+    phys_path "$1"
     [ -z "$phys_dangling" ] || die "the output path $1 holds a dangling symbolic link ($phys_dangling)"
-    case "$s/" in "$r/"*) die "the output directory $s is inside this repository; name one outside it (frames never enter the repository)";; esac
-    if git -C "$phys_existing" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        die "the output directory $s is inside a git work tree; name one outside any repository"
-    fi
 }
 # parse_band <text>: "<metric> <lo>..<hi>" as the argument framediff takes,
 # "<metric>=<lo>..<hi>", or dies
@@ -1057,7 +1061,7 @@ cmd_footprint() {
         local blist; blist=$(scenario_bands "$scenario") || exit 1
         while IFS= read -r b; do [ -n "$b" ] && bands+=("$b"); done <<< "$blist"
     fi
-    if [ -n "$out" ]; then check_out_path "$out"; check_out_file "$out/footprint-$scenario.txt"; fi
+    if [ -n "$out" ]; then check_out_dir "$out"; check_out_file "$out/footprint-$scenario.txt"; fi
     local offd ond diff; offd=$(fp_dir "$scenario" "$renderer" "$off"); ond=$(fp_dir "$scenario" "$renderer" "$on")
     [ -z "$maskdir" ] || [ -d "$maskdir" ] || die "no mask directory $maskdir"
     check_store
@@ -1138,7 +1142,7 @@ cmd_where() {
     done
     [ -n "$off" ] && [ -n "$on" ] && [ -n "$out" ] || die "usage: pins.sh where <scenario> --off <dir|id> --on <dir|id> --out <dir> [--renderer r] [--mask-dir d] [--top N] [--delta n]"
     [ -f "$scen_dir/$scenario.cfg" ] || die "no scenario $scenario (see $scen_dir)"
-    check_out_path "$out"
+    check_out_dir "$out"
     local offd ond diff; offd=$(fp_dir "$scenario" "$renderer" "$off"); ond=$(fp_dir "$scenario" "$renderer" "$on")
     [ -z "$maskdir" ] || [ -d "$maskdir" ] || die "no mask directory $maskdir"
     check_store
@@ -2338,7 +2342,7 @@ st_footprint_cmd() { # TASK133: pins.sh footprint prints per frame, names the fr
     [ "$rc" != 0 ] && case $out in *"metric is one of"*) ;; *) false;; esac || st_fail "an unknown metric must be refused: $out" || return 1
     # the table goes only outside the repository
     rc=0; out=$( (cmd_footprint x --off "$tmp/foff" --on "$tmp/fon" --out "$root/fp-out-test") 2>&1) || rc=$?
-    [ "$rc" != 0 ] && [ ! -e "$root/fp-out-test" ] && case $out in *"inside this repository"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
+    [ "$rc" != 0 ] && [ ! -e "$root/fp-out-test" ] && case $out in *"inside a git work tree"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
     rc=0; cmd_footprint x --off "$tmp/foff" --on "$tmp/fon" --out "$tmp/fpout" >/dev/null 2>&1 || rc=$?
     [ -s "$tmp/fpout/footprint-x.txt" ] || st_fail "--out writes footprint-x.txt" || return 1
 }
@@ -2377,7 +2381,7 @@ st_where() { # TASK133: highlight and zoom images of the frames that changed mos
     [ ! -e "$tmp/wout/x-000000-highlight.tga" ] || st_fail "--top 2 leaves the unchanged frame out" || return 1
     [ "$(ls "$tmp/wout" | wc -l | tr -d ' ')" = 4 ] || st_fail "exactly four files" || return 1
     rc=0; out=$( (cmd_where x --off "$tmp/foff" --on "$tmp/fon" --out "$root/where-out-test") 2>&1) || rc=$?
-    [ "$rc" != 0 ] && [ ! -e "$root/where-out-test" ] && case $out in *"inside this repository"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
+    [ "$rc" != 0 ] && [ ! -e "$root/where-out-test" ] && case $out in *"inside a git work tree"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
     rc=0; (cmd_where x --off "$tmp/foff" --on "$tmp/fon") >/dev/null 2>&1 || rc=$?
     [ "$rc" != 0 ] || st_fail "where without --out must be refused" || return 1
 }
