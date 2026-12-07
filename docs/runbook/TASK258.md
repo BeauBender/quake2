@@ -710,6 +710,17 @@ mutant was run alone on `t_lock_bridge` and fails it, before the full runs):
 | `bench_lock_old_take`, called alone with `mktemp` shadowed by a function that fails, dies 70 and `<state>/lock` is gone | `bridge-made-unmarked`: `BENCH_LOCK_BRIDGE=made` is `:` | the free returns at once and the directory stays |
 | the dead-holder case again with `BENCH_LOCK_TOKEN` the dead holder's token (`t-1-2-3`): status 0, a `reclaimed a stale lock: label=deadmine` row, the command's token 16 hex digits, `<state>/lock` gone | `bridge-token-before-live`: `bench_lock_old_busy`'s `bench_lock_old_live ... \|\| return 1` also lets a matching token through (the token test before the liveness test) | the lock run passes through with the dead token: no reclaim row, the directory stays |
 
+The panel on the lane once main, with 3b-1 squash-merged, was merged into it (round 1
+of that panel): the bridge's leading-zero guard, which `lock zero ids`' `alive=`
+verdict covered until `bench_lock_alive` went (above), has a case of its own again
+(security I1), and `tests/ci-map.txt` selects check-bench, with its mutants, and
+check-bench-entry for a change to `scripts/lib/grant*`, which both checks now build
+and run (correctness I1). That adds `tests/ci-map.txt` to the lane's touch-set.
+
+| Case | Mutant | Why the case fails |
+|---|---|---|
+| check-bench `t_lock_bridge_zero`: a holder text whose `pid=` is dead and whose `child=` is `00`, `01` or `007` is dead to `bench_lock_old_live`, and no `kill` names a group or sends a signal (`kill` is a function there that logs its arguments; signal 0 only). It needs no older tree, so it runs everywhere | `bridge-zero-accepted`: `bench_lock_old_live`'s `'' \| 0* \| 1 \| *[!0-9]*) return 1 ;;` arm loses its `0* \|` | `child=00` (the caller's own group) and `child=01` (`kill(-1, 0)`, every process) answer `kill -0`, so both holders are live for ever, and each of the three ids is sent to `kill -0 -- -<id>` as a group |
+
 Older documents: `docs/plans/bench-harness.md` lines 39-46 and the card files
 `docs/runbook/FIX78.md`, `FIX106.md` and `FIX184.md` describe the mkdir lock (its
 holder, queue, reclaim, `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE`); record 0017 and this
