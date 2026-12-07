@@ -1826,6 +1826,23 @@ bridge_old() {
 	[ -f "${1:?}/scripts/bench/bench.sh" ]
 }
 
+# bridge_pre <dir>: extracts into <dir> the scripts of the last tree before
+# TASK258 slice 3b-1 (the 3870daf-era lock.sh, which keeps its records,
+# untold.* and bench-sv.*, in <state>/lock): the parent of the commit that
+# brought BENCH_LOCK_HELD= into scripts/bench/core/lock.sh, checked to read
+# its supervisor's events files there (bench_lock_group_live). False when
+# git cannot give it (FIX324).
+bridge_pre() {
+	_bp_g="git -C $REAL/../.."
+	_bp_c=$($_bp_g log --reverse --format=%H -S'BENCH_LOCK_HELD=' -- scripts/bench/core/lock.sh 2> /dev/null | sed -n 1p) || _bp_c=
+	[ -n "$_bp_c" ] || return 1
+	$_bp_g show "$_bp_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_group_live() {' || return 1
+	mkdir -p "${1:?}" || return 1
+	$_bp_g archive "$_bp_c^" scripts > "${1:?}.tar" || return 1
+	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
+	[ -f "${1:?}/scripts/bench/bench.sh" ]
+}
+
 # t_lock_bridge (TASK258 slice 3b-2 review, security I1): the older tree's
 # mkdir lock (bridge_old) and the grant exclude each other on one
 # BENCH_STATE while the bridge lasts. The older tree holds: a lock run of
@@ -2035,6 +2052,60 @@ t_lock_bridge() {
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
 	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
+	# FIX324: a tree older than 3b-1 (bridge_pre) keeps its records in
+	# <state>/lock and holds the lock while they live, its lock shell and
+	# supervisor gone or not. Under its hold, its own bench_lock_record
+	# records a live group (this test's own process group), then its lock
+	# shell is KILLed (its supervisor sees it go and ends): lock status
+	# shows its holder with the records, this tree's lock run waits for it
+	# and exits 75 without running, nothing in <state>/lock is deleted and
+	# no reclaimed row is written; that tree's own lock run waits too.
+	# Mutants: bridge-records-ignored (the dead holder's records do not keep
+	# it busy: no waiting line, the grant is asked) and
+	# bridge-records-reclaimed (that and the reclaim's own records test
+	# dropped: the holder file is deleted).
+	if bridge_pre "${E:?}/pre" 2> "${E:?}/pre.err"; then
+		_p=${E:?}/pre/scripts/bench/bench.sh
+		_pg=$(ps -o pgid= -p $$ | tr -d ' ')
+		printf '%s\n' 'BENCH_ROOT=$1' '. "$1/core/common.sh"' '. "$1/core/lock.sh"' 'bench_lock_record "$2" group' 'echo $$ > "$3"' 'exec sleep 30' > "${E:?}/prerec.sh"
+		rm -f "${E:?}/preh.pid"
+		start sh "$_p" lock run preh -- sh "${E:?}/prerec.sh" "${E:?}/pre/scripts/bench" "$_pg" "${E:?}/preh.pid"
+		_h=$BG
+		wait_file 10 "${E:?}/preh.pid" || bad "bridge-pre: the older tree's lock run never ran its command"
+		[ -f "${E:?}/state/lock/untold.$_pg" ] || bad "bridge-pre: the older tree wrote no record untold.$_pg in <state>/lock: $(ls "${E:?}/state/lock" | tr '\n' ' ')"
+		_hc=$(sed -n 's/^child=//p' "${E:?}/state/lock/holder" 2> /dev/null)
+		kill -KILL "$_h" 2> /dev/null || :
+		collect "$_h" || :
+		case $_hc in
+		'' | *[!0-9]*) bad "bridge-pre: the older tree's holder names no child=: $_hc" ;;
+		*) wait_gone 20 "$_hc" || bad "bridge-pre: the older tree's supervisor (pid $_hc) outlived its KILLed lock shell" ;;
+		esac
+		_s=$(B lock status 2>&1) || :
+		case $_s in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" rm -rf '"*"/lock'"*) ;;
+		*) bad "bridge-pre: lock status does not show the older tree's dead holder kept by its records: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		rm -f "${E:?}/ran"
+		_st=0
+		env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run prenew -- touch "${E:?}/ran" > "${E:?}/prenew.out" 2>&1 || _st=$?
+		[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-pre: a lock run behind the older tree's records exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/prenew.out")"
+		grep -q '^bench: waiting for the lock (needs cpu) held by preh .* older tree' "${E:?}/prenew.out" || bad "bridge-pre: the lock run did not wait for the older tree's holder: $(tr '\n' '|' < "${E:?}/prenew.out")"
+		[ -f "${E:?}/state/lock/untold.$_pg" ] && [ -f "${E:?}/state/lock/holder" ] || bad "bridge-pre: the older tree's holder or record was deleted: $(ls "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
+		! grep -q 'reclaimed a stale lock: label=preh ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge-pre: the older tree's holder was reclaimed while its record lives"
+		_st=0
+		env BENCH_LOCK_WAIT=2 BENCH_LOCK_POLL=0.2 sh "$_p" lock run preq -- touch "${E:?}/ran" > "${E:?}/preq.out" 2>&1 || _st=$?
+		[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-pre: the older tree's own lock run did not keep the lock for its record (status $_st): $(tr '\n' '|' < "${E:?}/preq.out")"
+		_c=$(cat "${E:?}/preh.pid" 2> /dev/null) || _c=
+		case $_c in
+		'' | 0* | *[!0-9]*) ;;
+		*) kill -TERM "$_c" 2> /dev/null || : ;;
+		esac
+		rm -rf "${E:?}/state/lock"
+	elif [ "${CHECK_BENCH_REQUIRE:-0}" = 1 ]; then
+		bad "bridge-pre: CHECK_BENCH_REQUIRE=1 and git gives no tree older than 3b-1: $(cat "${E:?}/pre.err")"
+	else
+		echo "$me: git gives no tree older than 3b-1 here, so the bridge's pre-3b-1 case is skipped"
+	fi
 	[ "$fails" -eq 0 ]
 }
 
@@ -3580,8 +3651,18 @@ if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
 	mutant covers-no-old-hold core/lock.sh '	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 0' '	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1' t_lock_bridge || mfail=1
 	mutant record-no-old-hold core/lock.sh '	elif bench_lock_caller_holds; then' '	elif bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then' t_lock_bridge || mfail=1
 	mutant bridge-made-unmarked core/lock.sh '			BENCH_LOCK_BRIDGE=made' '			:' t_lock_bridge || mfail=1
-	mutant bridge-token-before-live core/lock.sh '		bench_lock_old_live "$BENCH_LOCK_OLDH" || return 1' '		bench_lock_old_live "$BENCH_LOCK_OLDH" || [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ] || return 1' t_lock_bridge || mfail=1
+	mutant bridge-token-before-live core/lock.sh '		if ! bench_lock_old_live "$BENCH_LOCK_OLDH"; then' '		if ! bench_lock_old_live "$BENCH_LOCK_OLDH" && [ "$_ob_t" != "${BENCH_LOCK_TOKEN:-}" ]; then' t_lock_bridge || mfail=1
 	mutant_next '--events 9' bridge-wait-twice core/lock.sh '--wait "$_ru_left"' '--wait "$_ru_wait"' t_lock_bridge || mfail=1
+	# FIX324: a pre-3b-1 tree's dead holder whose records live, taken as
+	# dead (the grant is asked, with no waiting line); and that with the
+	# reclaim's own records test dropped (its holder file is deleted). Run
+	# only where git gives that tree too.
+	if bridge_pre "${tmp:?}/bridge-pre-probe" 2> /dev/null; then
+		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge || mfail=1
+		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
+	else
+		echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored and bridge-records-reclaimed are not run"
+	fi
 else
 	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim, covers-no-old-hold, record-no-old-hold, bridge-made-unmarked, bridge-token-before-live and bridge-wait-twice are not run"
 fi

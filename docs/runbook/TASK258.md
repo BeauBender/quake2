@@ -643,9 +643,11 @@ The mutant `bridge-no-prewait` names the pre-wait's new line (`bench_lock_old_wa
 
 Known limits of the bridge, left as they are (review round 2):
 
-- `bench_lock_old_reclaim` deletes the `untold.*` and `bench-sv.*` records a pre-3b-1
+- `bench_lock_old_reclaim` deleted the `untold.*` and `bench-sv.*` records a pre-3b-1
   tree keeps inside `<state>/lock` once `pid=` and `child=` are dead, as 3b-1's own
   reclaim does; a tree older than 3b-1 gets a `BENCH_STATE` of its own (security N4).
+  Since FIX324 such records keep `<state>/lock` held and nothing removes them but a
+  person ([FIX324](FIX324.md)).
 - `bench_lock_old_take` does not check the directory's inode again after its `ln`, as
   the older maker does: a lock shell stalled over 10 s between `mkdir` and `ln` while
   an older caller reclaims and remakes the directory ends in a 70, never a double hold
