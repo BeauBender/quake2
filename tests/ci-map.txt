@@ -110,13 +110,18 @@ mutants check-metalfx-report.sh scripts/pins/framediff.c
 mutants check-metalfx-report.sh scripts/pins/text/*
 mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
 mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
-# scripts/bench/ in a throwaway repository
+# scripts/bench/ in a throwaway repository, and the grant its lock runs,
+# which scripts/lib/grant.sh builds from scripts/lib/grant.c (TASK258 slice
+# 3b-2)
 harness check-bench.sh scripts/bench/*
+harness check-bench.sh scripts/lib/grant*
 # its mutants change scripts/bench/bench.sh, scripts/bench/core/ and
 # scripts/lib/supervise.sh (a "full" path), each in a copy of all of
 # scripts/bench/, whose adapters and cases they run (t_drift runs
-# null-sleep through the null adapter; TASK257 review round 1)
+# null-sleep through the null adapter; TASK257 review round 1); its lock
+# cases, the mutants' among them, run on the grant
 mutants check-bench.sh tests/check-bench.sh
+mutants check-bench.sh scripts/lib/grant*
 mutants check-bench.sh scripts/bench/bench.sh
 mutants check-bench.sh scripts/bench/core/*
 mutants check-bench.sh scripts/bench/adapters/*
@@ -159,7 +164,8 @@ mutants check-gate-parallel.sh scripts/test.sh
 mutants check-gate-parallel.sh scripts/gate-checks.sh
 mutants check-gate-parallel.sh scripts/bench/core/*
 mutants check-gate-parallel.sh tests/lib/*
-# the entry points that take the host lock, and the lock
+# the entry points that take the host lock, and the lock with the grant it
+# builds and runs (TASK258 slice 3b-2)
 harness check-bench-entry.sh scripts/test.sh
 harness check-bench-entry.sh scripts/coverage.sh
 harness check-bench-entry.sh scripts/coverage-check.sh
@@ -168,6 +174,7 @@ harness check-bench-entry.sh scripts/pins.sh
 harness check-bench-entry.sh scripts/pins/*
 harness check-bench-entry.sh scripts/gate-checks.sh
 harness check-bench-entry.sh scripts/bench/*
+harness check-bench-entry.sh scripts/lib/grant*
 # its mutants change scripts/test.sh, scripts/coverage.sh and scripts/pins.sh,
 # each in a copy beside scripts/coverage-check.sh, scripts/gate-checks.sh and
 # the real scripts/bench/ (its tests run them under the real lock;

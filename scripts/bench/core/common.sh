@@ -29,7 +29,7 @@ bench_is_name() {
 }
 
 # bench_is_label <text>: a lock label: 1 to 64 of A-Z a-z 0-9 . _ : @ + -.
-# No space and no newline, so a label cannot add a line to the holder file.
+# No space and no newline, so a label stays one word on a line of lock status.
 bench_is_label() {
 	case $1 in
 	'' | *[!A-Za-z0-9._:@+-]*) return 1 ;;
@@ -281,7 +281,6 @@ BENCH_BOUNDED_TAG=
 BENCH_BOUNDED_UNTIL=
 BENCH_BOUNDED_EV=
 BENCH_BOUNDED_TEE=
-BENCH_BOUNDED_STARTED=
 BENCH_SV=
 
 # The process supervisor's library (scripts/lib, TASK221): beside this
@@ -370,8 +369,6 @@ bench_bounded() {
 # <seconds> is no wall time (no --timeout); <grace> is the supervisor's
 # --grace; <input> is /dev/null, or - for this shell's standard input. The
 # fourth word, the caller's own <seconds> or a placeholder, is dropped.
-# With BENCH_BOUNDED_STARTED, the name of a function, that function is
-# called with the supervisor's pid once it has started.
 bench_bounded_run() {
 	_bb_s=$1 _bb_g=$2 _bb_i=$3
 	shift 4
@@ -438,7 +435,6 @@ bench_bounded_run() {
 		BENCH_BOUNDED_HOW=exit
 		return 1
 	fi
-	if [ -n "${BENCH_BOUNDED_STARTED:-}" ]; then "$BENCH_BOUNDED_STARTED" "$BENCH_BOUNDED_PID" || :; fi
 	_bb_n=
 	if [ -n "$_bb_q" ] || [ -n "${BENCH_BOUNDED_UNTIL:-}" ]; then
 		while bench_pid_alive "$BENCH_BOUNDED_PID"; do
