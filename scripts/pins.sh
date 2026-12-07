@@ -979,9 +979,13 @@ fp_metrics='changed darker brighter max mean'
 # symbolic link on the way is refused too: it could later be made into a
 # directory inside a work tree. So is a path under this tree's own
 # directory, links resolved, by text: a tree with no .git (a git archive
-# extract) is no work tree, and bench_outside_repo would accept it
+# extract) is no work tree, and bench_outside_repo would accept it. A
+# control character anywhere in the path is refused first, before any
+# resolution: $(dirname ...) strips a trailing newline, so a component
+# ending in one would be judged as another path
 check_out_dir() {
     local r
+    case $1 in *[[:cntrl:]]*) die "the output directory (--out) must not hold a control character";; esac
     [ -r "$pins_lib_file" ] || die "no output-path refusal at scripts/bench/core/common.sh"
     ( . "$pins_lib_file" && bench_outside_repo "$1" "the output directory (--out)" ) || exit 1
     phys_path "$1"

@@ -22,8 +22,10 @@
 # Cases. scripts/pins.sh footprint --out and where --out are run (with
 # BENCH_LOCK=0: they stop at the path check or just after it, nothing is
 # read, built or locked) on a relative path, a path under a directory
-# holding a .git that is no repository, a link into it, and a path outside
-# every repository with a git that fails: each is refused with
+# holding a .git that is no repository, a link into it, a path outside
+# every repository with a git that fails, and a path holding a control
+# character (a component ending in a newline, its name a link into that
+# .git directory, and a DEL): each is refused with
 # bench_outside_repo's message, nothing is made there, and the run does not
 # carry on (its output never holds "no frames at", the next step's
 # message, so a refusal that prints and goes on fails). A link into the
@@ -49,7 +51,9 @@
 #   in the tree is accepted;
 # - fail-open: "|| exit 1" after pins.sh's bench_outside_repo call becomes
 #   "|| :": the guard passes, the refusal is printed and the run carries on
-#   to "no frames at", so the dotgit case fails.
+#   to "no frames at", so the dotgit case fails;
+# - cntrl-allowed: pins.sh's control-character refusal is gone: the guard
+#   passes, the path through the newline link is accepted.
 # The check exits non-zero when any mutant survives.
 #
 # Usage: tests/check-outpath-refusal.sh (from anywhere; no argument).
@@ -180,6 +184,12 @@ case_accepted() {
 # into each tree it runs on
 mkdir -p "${T:?}/fakegit/.git" "${T:?}/fakegit/sub" "${T:?}/fakebin" "${T:?}/gitfail" "${T:?}/accepted" "${T:?}/links"
 ln -s "${T:?}/fakegit/sub" "${T:?}/gitlink"
+# a name ending in a newline, a link into the fixture repository:
+# $(dirname ...) strips the newline, so a walk up from <it>/new would start
+# at a path that does not exist and skip the link
+nl_link="${T:?}/a
+"
+ln -s "${T:?}/fakegit/sub" "${nl_link:?}"
 printf '%s\n' '#!/bin/sh' 'echo "fatal: a simulated git failure (check-outpath-refusal)" >&2' 'exit 128' > "${T:?}/fakebin/git"
 chmod +x "${T:?}/fakebin/git"
 
@@ -209,6 +219,10 @@ cases() {
 		if [ -z "${case_only:-}" ] || [ "$case_only" = gitfail ]; then
 			case_refused "$1" "$_c_cmd" git-fails "${T:?}/gitfail/out" "git failed" "${T:?}/fakebin:$PATH" || _c_st=1
 		fi
+		if [ -z "${case_only:-}" ] || [ "$case_only" = cntrl ]; then
+			case_refused "$1" "$_c_cmd" newline-link "${nl_link:?}/new" "must not hold a control character" || _c_st=1
+			case_refused "$1" "$_c_cmd" del "${T:?}/accepted/d$(printf '\177')/new" "must not hold a control character" || _c_st=1
+		fi
 		if [ -z "${case_only:-}" ] || [ "$case_only" = accepted ]; then
 			case_accepted "$1" "$_c_cmd" absolute-outside "${T:?}/accepted/out" || _c_st=1
 		fi
@@ -222,7 +236,7 @@ out=$(guard "$repo") && echo "  ok   guard: probes and .git walks only where all
 	printf '%s\n' "$out" >&2
 }
 # the cases on this checkout's pins.sh
-out=$(cases "$repo") && echo "  ok   cases: footprint and where --out refuse a relative path, a link into the tree, a path in it, a .git ancestor, a link into it and a failing git, and pass an outside path" || {
+out=$(cases "$repo") && echo "  ok   cases: footprint and where --out refuse a relative path, a link into the tree, a path in it, a .git ancestor, a link into it, a failing git and a control character, and pass an outside path" || {
 	fail "cases: pins.sh footprint or where --out"
 	printf '%s\n' "$out" >&2
 }
@@ -313,6 +327,9 @@ mut_no_walk() {
 mut_fail_open() {
 	subst "${m:?}/scripts/pins.sh" 'bench_outside_repo "$1" "the output directory (--out)" ) || exit 1' 'bench_outside_repo "$1" "the output directory (--out)" ) || :'
 }
+mut_cntrl_allowed() {
+	subst "${m:?}/scripts/pins.sh" 'case $1 in *[[:cntrl:]]*) die "the output directory (--out)' 'case $1 in *no-such-text*) die "the output directory (--out)'
+}
 mut_no_intree() {
 	subst "${m:?}/scripts/pins.sh" 'case "$phys_result/" in "$r/"*) die' 'case "$phys_result/" in "$r/"*/no-such-dir/) die'
 }
@@ -326,6 +343,7 @@ mutant second-probe-in-allowed guard - mut_second_probe
 mutant dotgit-walk-removed guard dotgit mut_no_walk
 mutant intree-refusal-removed - intree mut_no_intree
 mutant fail-open - dotgit mut_fail_open
+mutant cntrl-allowed - cntrl mut_cntrl_allowed
 
 if [ "$fails" -ne 0 ]; then
 	echo "check-outpath-refusal: $fails failure(s)" >&2
