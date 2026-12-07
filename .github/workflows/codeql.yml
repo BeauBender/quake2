@@ -35,6 +35,8 @@ jobs:
         # The pull request checkout is a merge commit: HEAD^1 is the base.
         # A push to main is the squash commit: HEAD^1 is main before it.
         fetch-depth: 2
+        # The script reads only git; it needs no token after the checkout.
+        persist-credentials: false
     - name: Which analyses the change needs
       id: diff
       # The actions analysis, as before: every push to main analyses, and
