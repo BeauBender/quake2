@@ -1110,15 +1110,15 @@ gt_cases() {
 	fi
 	# a path in no map entry: the selector chooses every harness check and
 	# its mutants mode none, so every check and every mutant runs
-	if want unmapped; then
-		mk unmapped && echo y > "$d/zz-unmapped" && g "$d" add -A && g "$d" commit -q -m zz || return 1
+	if want path-unmapped; then
+		mk path-unmapped && echo y > "$d/zz-unmapped" && g "$d" add -A && g "$d" commit -q -m zz || return 1
 		gt_run "$d"
-		expect unmapped "$GNAMES" "$GR" || cf=1
-		expect unmapped:first "$GFIRST" "$GF" || cf=1
-		expect unmapped:mutants "" "$GM" || cf=1
+		expect path-unmapped "$GNAMES" "$GR" || cf=1
+		expect path-unmapped:first "$GFIRST" "$GF" || cf=1
+		expect path-unmapped:mutants "" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
-			{ echo "case unmapped: no 'no harness check is left out' line"; cf=1; }
-		gt_clean unmapped || cf=1
+			{ echo "case path-unmapped: no 'no harness check is left out' line"; cf=1; }
+		gt_clean path-unmapped || cf=1
 	fi
 	# no scratch directory for the selection
 	if want no-scratch; then
