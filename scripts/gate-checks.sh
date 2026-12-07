@@ -2,7 +2,7 @@
 # The gate's check scheduler (FIX72), run by scripts/test.sh on
 # tests/check-*.sh; tests/check-gate-parallel.sh runs it on fake checks.
 #
-# Usage: scripts/gate-checks.sh <serial> <first> <check>...
+# Usage: [GATE_JOBS=<n>] [GATE_QUICK="<words>"] scripts/gate-checks.sh <serial> <first> <check>...
 #
 # Runs every <check> (an executable file), GATE_JOBS of them at a time, and
 # exits 0 only when every one of them exited 0. GATE_JOBS defaults to half
@@ -11,9 +11,9 @@
 # shares a fixed path with another check: it runs alone, after every other
 # check has ended. The checks named in <first> (the long ones) start before
 # the others, in that list's order; that changes when a check starts, never
-# where its log is printed. With GATE_JOBS=1 both lists are ignored: every
-# check runs alone, in the order given, which is how the gate ran them
-# before FIX72. A word of either list that names no check is an error.
+# where its log is printed. With GATE_JOBS=1 and GATE_QUICK unset both lists
+# are ignored: every check runs alone, in the order given, which is how the
+# gate ran them before FIX72. A word of either list that names no check is an error.
 #
 # GATE_QUICK (FIX303; scripts/test.sh sets it) names the quick checks: they
 # run first, as a stage of their own (GATE_JOBS at a time, at GATE_JOBS=1
