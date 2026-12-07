@@ -5,15 +5,17 @@ Card: #897. Record: [0017](../decisions/0017-declared-lock-needs.md), which amen
 
 ## Status
 
-Slices 1 and 2 of 6: the decision record, and the grant primitive with its self-test.
-Nothing calls the grant yet: the lock still works as `scripts/bench/core/lock.sh`
-describes, one global hold for every heavy job, until slice 3.
+Slices 1, 2 and 3a of 6 are merged: the decision record, the grant primitive with its
+self-test, and the grant hardened with `--status` and `scripts/lib/grant.sh` (3a, #1083).
+Slices 3b-1 and 3b-2 are in progress. Nothing calls the grant yet: the lock still works
+as `scripts/bench/core/lock.sh` describes, one global hold for every heavy job, until
+slice 3b-2.
 
 | Slice | What | State |
 |---|---|---|
-| 1 | record 0017, the "amended by" line in 0016, this runbook | stamped, queued |
-| 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | this branch (stacked on slice 1) |
-| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | planned below; split into 3a, 3b-1 and 3b-2 |
+| 1 | record 0017, the "amended by" line in 0016, this runbook | merged |
+| 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | merged |
+| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | split into 3a (merged, #1083), 3b-1 and 3b-2 (both in progress) |
 | 4 | the declarations: bench `requires=`, the pins scenario field, the `tests/ci-map.txt` field | not started |
 | 5 | the wrapper's `--needs` | not started |
 | 6 | the mean lock wait per heavy job, before and after | not started |
@@ -82,7 +84,7 @@ What slice 2 leaves to the next slices:
 
 `tests/check-grant.sh` (in the fast group of `tests/ci-map.txt`) builds the grant with
 `-Wall -Wextra -Werror`. It runs the eight cases of record 0017, section 5, slice 2,
-then runs them again under `-fsanitize=address,undefined`, with four more cases from
+then runs them again under `-fsanitize=address,undefined`, with five more cases from
 the slice 2 review. The cases synchronise on the grant's event lines and on fifos,
 never on sleep, wall time or ps, and every read is bounded. Every fifo is opened
 read-write, which never blocks, so no open can hang. Each case has a one-line mutant
@@ -159,7 +161,8 @@ record 0016's sense: it replaces the frozen lock code and does not harden it.
     name does not let a call pass through;
   - a mixed `display`, `cpu` and `timing` burst whose event stream shows no `timing`
     grant beside any other (corr N1; the mutant `close(fd); unguard();`, which frees
-    the guard after the queue's counter and before the ticket is made, must fail it);
+    the guard after the queue's counter and before the ticket is made, is not reliably
+    failed by it: see "The plan's mixed burst" below for the result);
   - `SIGALRM` unblocked at start-up (corr N3), so an inherited mask cannot stop the tick;
     and the signal dispositions: `SIGCHLD` and `SIGALRM` set to their default or handler
     at start whatever was inherited, while an inherited `SIG_IGN` on INT is kept (the
