@@ -119,7 +119,7 @@ if [ -n "$group" ]; then
 	cands=" $* "
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-checks.XXXXXX")
 	changed=-
-	if [ "$group" = harness ] && [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
+	if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
 		# the checkout of a pull request is the merge of its head into its
 		# base: HEAD^1 is the base, and the change is HEAD^1..HEAD
 		if git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null 2>&1 &&

@@ -31,7 +31,7 @@
 #     closed;
 #   - otherwise the harness checks whose "harness" or "mutants" globs match
 #     a path.
-# mutants (TASK257) prints the harness candidates that have a "mutants" line
+# mutants (TASK257, TASK310) prints the candidates that have a "mutants" line
 # and whose mutants a change may leave out: those none of whose "mutants"
 # globs matches a path. It prints none (every mutant runs) with <changed> -
 # and on every fail-closed reason above but an "all" glob: no path, no NUL
@@ -52,7 +52,8 @@
 #   mutants <check> <glob>  full <glob>
 # A <check> is a tests/check-*.sh name (no "/"); a check is in one group
 # only, and a harness check may have many lines. A "mutants" line names a
-# harness check, and puts it in no group. A <glob> starts with a letter, a
+# check of any group, and puts it in no group; for a fast or ios check, which
+# runs on every change, it only says when its mutants run. A <glob> starts with a letter, a
 # digit, "." or "_", so no glob matches every path.
 #
 # Exits 2 on a usage error, an unreadable map or changes file, or a map that
@@ -145,11 +146,13 @@ group_of() {
 for ((j = 0; j < ${#c[@]}; j++)); do
 	[ -z "${c[j]}" ] || group_of "${c[j]}" > /dev/null || exit 2
 done
-# the checks that have a "mutants" line, each a harness check
+# the checks that have a "mutants" line, each in a group (TASK310: a fast or
+# ios check may have one too: it runs on every change, and a mutants line only
+# says when its mutants run)
 hasmut=" "
 for ((j = 0; j < ${#k[@]}; j++)); do
 	[ "${k[j]}" = mutants ] || continue
-	[ "$(group_of "${c[j]}")" = harness ] || die "the map has a mutants line for ${c[j]}, which is not a harness check"
+	[ -n "$(group_of "${c[j]}")" ] || die "the map has a mutants line for ${c[j]}, which is in no group"
 	case $hasmut in *" ${c[j]} "*) ;; *) hasmut="$hasmut${c[j]} " ;; esac
 done
 cand=()
@@ -182,12 +185,11 @@ emit() {
 	count=$_o
 }
 
-# mutes: prints the harness candidates that have a "mutants" line and are
-# not in $msel
+# mutes: prints the candidates (of any group) that have a "mutants" line and
+# are not in $msel
 mutes() {
 	_o=0
 	for ((j = 0; j < ${#cand[@]}; j++)); do
-		[ "${cgrp[j]}" = harness ] || continue
 		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac
 		case $msel in *" ${cand[j]} "*) continue ;; esac
 		printf '%s\n' "${cand[j]}"

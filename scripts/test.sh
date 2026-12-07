@@ -303,7 +303,7 @@ gate_mut=
 # shellcheck disable=SC2086
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
 	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
-		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then
+		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then
 		gate_mut=
 	fi
 fi

@@ -193,6 +193,10 @@ cd "$(dirname "$0")/.."
 
 fail=0
 bad() { echo "check-ref-metal: $*"; fail=1; }
+# CHECK_REF_METAL_MUTANTS=0 (TASK310) runs every host test, pin and build and leaves out the
+# scratch mutants that each must refuse (the blocks guarded by $mskip below); unset runs them all
+mskip=0
+if [ "${CHECK_REF_METAL_MUTANTS:-}" = 0 ]; then mskip=1; fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ref-metal.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
