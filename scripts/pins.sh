@@ -977,12 +977,17 @@ fp_metrics='changed darker brighter max mean'
 # above (links resolved) and a git that fails are all refused. It runs in
 # a subshell, so the library's names stay out of this script. A dangling
 # symbolic link on the way is refused too: it could later be made into a
-# directory inside a work tree
+# directory inside a work tree. So is a path under this tree's own
+# directory, links resolved, by text: a tree with no .git (a git archive
+# extract) is no work tree, and bench_outside_repo would accept it
 check_out_dir() {
+    local r
     [ -r "$pins_lib_file" ] || die "no output-path refusal at scripts/bench/core/common.sh"
     ( . "$pins_lib_file" && bench_outside_repo "$1" "the output directory (--out)" ) || exit 1
     phys_path "$1"
     [ -z "$phys_dangling" ] || die "the output path $1 holds a dangling symbolic link ($phys_dangling)"
+    r=$(phys_dir "$root")
+    case "$phys_result/" in "$r/"*) die "the output directory (--out) is inside this repository; name one outside it (frames never enter the repository)";; esac
 }
 # parse_band <text>: "<metric> <lo>..<hi>" as the argument framediff takes,
 # "<metric>=<lo>..<hi>", or dies
@@ -2342,7 +2347,7 @@ st_footprint_cmd() { # TASK133: pins.sh footprint prints per frame, names the fr
     [ "$rc" != 0 ] && case $out in *"metric is one of"*) ;; *) false;; esac || st_fail "an unknown metric must be refused: $out" || return 1
     # the table goes only outside the repository
     rc=0; out=$( (cmd_footprint x --off "$tmp/foff" --on "$tmp/fon" --out "$root/fp-out-test") 2>&1) || rc=$?
-    [ "$rc" != 0 ] && [ ! -e "$root/fp-out-test" ] && case $out in *"inside a git work tree"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
+    [ "$rc" != 0 ] && [ ! -e "$root/fp-out-test" ] && case $out in *"inside a git work tree"*|*"inside this repository"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
     rc=0; cmd_footprint x --off "$tmp/foff" --on "$tmp/fon" --out "$tmp/fpout" >/dev/null 2>&1 || rc=$?
     [ -s "$tmp/fpout/footprint-x.txt" ] || st_fail "--out writes footprint-x.txt" || return 1
 }
@@ -2381,7 +2386,7 @@ st_where() { # TASK133: highlight and zoom images of the frames that changed mos
     [ ! -e "$tmp/wout/x-000000-highlight.tga" ] || st_fail "--top 2 leaves the unchanged frame out" || return 1
     [ "$(ls "$tmp/wout" | wc -l | tr -d ' ')" = 4 ] || st_fail "exactly four files" || return 1
     rc=0; out=$( (cmd_where x --off "$tmp/foff" --on "$tmp/fon" --out "$root/where-out-test") 2>&1) || rc=$?
-    [ "$rc" != 0 ] && [ ! -e "$root/where-out-test" ] && case $out in *"inside a git work tree"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
+    [ "$rc" != 0 ] && [ ! -e "$root/where-out-test" ] && case $out in *"inside a git work tree"*|*"inside this repository"*) ;; *) false;; esac || st_fail "--out inside the repository must be refused: $out" || return 1
     rc=0; (cmd_where x --off "$tmp/foff" --on "$tmp/fon") >/dev/null 2>&1 || rc=$?
     [ "$rc" != 0 ] || st_fail "where without --out must be refused" || return 1
 }

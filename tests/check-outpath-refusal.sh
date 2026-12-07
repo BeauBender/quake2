@@ -21,15 +21,19 @@
 #
 # Cases. scripts/pins.sh footprint --out and where --out are run (with
 # BENCH_LOCK=0: they stop at the path check or just after it, nothing is
-# read, built or locked) on a relative path, a link into this repository, a
-# path under a directory holding a .git that is no repository, and a path
-# outside every repository with a git that fails: each is refused with
-# bench_outside_repo's message and nothing is made there. An absolute path
-# outside every repository passes the check (the run then stops at "no
-# frames at", the next step).
+# read, built or locked) on a relative path, a path under a directory
+# holding a .git that is no repository, a link into it, and a path outside
+# every repository with a git that fails: each is refused with
+# bench_outside_repo's message and nothing is made there. A link into the
+# tree under test and a path in it are refused too: by bench_outside_repo
+# when the tree is a git work tree, by pins.sh's own text refusal ("is
+# inside this repository") when it is not (the scratch trees below, or this
+# check run from a git archive extract). An absolute path outside every
+# repository passes the check (the run then stops at "no frames at", the
+# next step).
 #
-# Mutants, each required to fail, on a scratch tree that holds the
-# allow-listed files and one scenario (the same tree unmutated must pass
+# Mutants, each required to fail, on a scratch tree (no .git) that holds
+# the allow-listed files and one scenario (the same tree unmutated must pass
 # the guard and every case first):
 # - check-out-path-restored: pins.sh's deleted check_out_path, and its two
 #   calls, come back: the guard fails and the relative path is accepted;
@@ -37,7 +41,10 @@
 # - new-walk-sh, new-walk-py: a .git existence test in another script;
 # - second-probe-in-allowed: a second probe in an allowed function;
 # - dotgit-walk-removed: bench_outside_repo's .git walk is gone: the guard
-#   fails and the path under a .git directory is accepted.
+#   fails and the path under a .git directory is accepted;
+# - intree-refusal-removed: pins.sh's text refusal of a path in its own tree
+#   is gone: the guard passes (it is neither a probe nor a walk), the path
+#   in the tree is accepted.
 # The check exits non-zero when any mutant survives.
 #
 # Usage: tests/check-outpath-refusal.sh (from anywhere; no argument).
@@ -134,6 +141,12 @@ pins_run() {
 	msg=$(cd "${T:?}" && env -u BENCH_LOCK_ENTRY -u PINS_STORE PATH="$_p_path" BENCH_LOCK=0 /bin/bash "$_p_tree/scripts/pins.sh" "$@" 2>&1 > /dev/null) || rc=$?
 }
 
+# tree_text <tree>: the refusal a path in <tree> meets: bench_outside_repo's
+# in a git work tree, pins.sh's own text refusal in a tree with no .git
+tree_text() {
+	if [ -e "$1/.git" ]; then echo "lies inside a git work tree"; else echo "is inside this repository"; fi
+}
+
 # case_refused <tree> <cmd> <name> <out> <text> [<PATH>]: refused, with <text>, nothing made at <out>
 case_refused() {
 	pins_run "$1" "$2" "$4" "${6:-}"
@@ -152,10 +165,11 @@ case_accepted() {
 	return 1
 }
 
-# fixtures: a link into this repository, a directory holding a .git that is
-# no repository, and a git that fails
-mkdir -p "${T:?}/fakegit/.git" "${T:?}/fakegit/sub" "${T:?}/fakebin" "${T:?}/gitfail" "${T:?}/accepted"
-ln -s "$repo/tests" "${T:?}/repolink"
+# fixtures: a directory holding a .git that is no repository (the fixture
+# repository), a link into it, and a git that fails; cases makes a link
+# into each tree it runs on
+mkdir -p "${T:?}/fakegit/.git" "${T:?}/fakegit/sub" "${T:?}/fakebin" "${T:?}/gitfail" "${T:?}/accepted" "${T:?}/links"
+ln -s "${T:?}/fakegit/sub" "${T:?}/gitlink"
 printf '%s\n' '#!/bin/sh' 'echo "fatal: a simulated git failure (check-outpath-refusal)" >&2' 'exit 128' > "${T:?}/fakebin/git"
 chmod +x "${T:?}/fakebin/git"
 
@@ -163,12 +177,21 @@ chmod +x "${T:?}/fakebin/git"
 # (case_only, when set, names the one case to run)
 cases() {
 	_c_st=0
+	_c_text=$(tree_text "$1")
+	_c_link=$(mktemp -u "${T:?}/links/l.XXXXXX")
+	ln -s "$1/tests" "${_c_link:?}"
 	for _c_cmd in footprint where; do
 		if [ -z "${case_only:-}" ] || [ "$case_only" = relative ]; then
 			case_refused "$1" "$_c_cmd" relative rel/out "must be an absolute path" || _c_st=1
 		fi
 		if [ -z "${case_only:-}" ] || [ "$case_only" = repolink ]; then
-			case_refused "$1" "$_c_cmd" link-into-repo "${T:?}/repolink/fix308-out" "lies inside a git work tree" || _c_st=1
+			case_refused "$1" "$_c_cmd" link-into-tree "${_c_link:?}/fix308-out" "$_c_text" || _c_st=1
+		fi
+		if [ -z "${case_only:-}" ] || [ "$case_only" = intree ]; then
+			case_refused "$1" "$_c_cmd" in-tree "$1/fix308-out" "$_c_text" || _c_st=1
+		fi
+		if [ -z "${case_only:-}" ] || [ "$case_only" = gitlink ]; then
+			case_refused "$1" "$_c_cmd" link-into-git "${T:?}/gitlink/out" "lies inside a git work tree" || _c_st=1
 		fi
 		if [ -z "${case_only:-}" ] || [ "$case_only" = dotgit ]; then
 			case_refused "$1" "$_c_cmd" dotgit-ancestor "${T:?}/fakegit/sub/out" "lies inside a git work tree" || _c_st=1
@@ -189,7 +212,7 @@ out=$(guard "$repo") && echo "  ok   guard: probes and .git walks only where all
 	printf '%s\n' "$out" >&2
 }
 # the cases on this checkout's pins.sh
-out=$(cases "$repo") && echo "  ok   cases: footprint and where --out refuse a relative path, a link into the repository, a .git ancestor and a failing git, and pass an outside path" || {
+out=$(cases "$repo") && echo "  ok   cases: footprint and where --out refuse a relative path, a link into the tree, a path in it, a .git ancestor, a link into it and a failing git, and pass an outside path" || {
 	fail "cases: pins.sh footprint or where --out"
 	printf '%s\n' "$out" >&2
 }
@@ -229,25 +252,28 @@ else
 	exit 1
 fi
 
-# mutant <name> <case|-> <apply...>: <apply> mutates the tree in $m; the
-# guard must fail on it, and so must <case> (one case name) unless "-"
+# mutant <name> <guard|-> <case|-> <apply...>: <apply> mutates the tree in
+# $m; the guard must fail on it unless "-", and so must <case> (one case
+# name) unless "-"
 mutant() {
-	_m_name=$1 _m_case=$2
-	shift 2
+	_m_name=$1 _m_guard=$2 _m_case=$3
+	shift 3
 	m=${T:?}/m-$_m_name
 	tree "${m:?}"
 	if ! "$@"; then
 		fail "mutant $_m_name: did not apply"
 		return
 	fi
-	_m_g=0
-	_m_why=$(guard "${m:?}") || _m_g=$?
-	if [ "$_m_g" -ne 1 ]; then
-		fail "mutant $_m_name survived: the guard passed (status $_m_g)"
-		return
+	if [ "$_m_guard" != - ]; then
+		_m_g=0
+		_m_why=$(guard "${m:?}") || _m_g=$?
+		if [ "$_m_g" -ne 1 ]; then
+			fail "mutant $_m_name survived: the guard passed (status $_m_g)"
+			return
+		fi
+		echo "  ok   mutant $_m_name: the guard fails:"
+		printf '%s\n' "$_m_why" | sed 's/^/       /'
 	fi
-	echo "  ok   mutant $_m_name: the guard fails:"
-	printf '%s\n' "$_m_why" | sed 's/^/       /'
 	if [ "$_m_case" != - ]; then
 		if _m_why=$(case_only=$_m_case cases "${m:?}"); then
 			fail "mutant $_m_name survived: the $_m_case case passed"
@@ -274,14 +300,18 @@ mut_second_probe() {
 mut_no_walk() {
 	subst "${m:?}/scripts/bench/core/common.sh" 'if [ -e "$_or_a/.git" ]; then' 'if false; then'
 }
+mut_no_intree() {
+	subst "${m:?}/scripts/pins.sh" 'case "$phys_result/" in "$r/"*) die' 'case "$phys_result/" in "$r/"*/no-such-dir/) die'
+}
 
-mutant check-out-path-restored relative mut_restore
-mutant new-probe-sh - mut_new_file scripts/newtool.sh 'probe() {' '	git -C "$1" rev-parse --is-inside-work-tree > /dev/null 2>&1' '}'
-mutant new-probe-py - mut_new_file tests/newtool.py 'def probe(d):' '    return subprocess.run(["git", "-C", d, "rev-parse", "--is-inside-work-tree"]).returncode == 0' ''
-mutant new-walk-sh - mut_new_file tests/newtool.sh 'walk() {' '	[ -e "$1/.git" ] && return 1' '}'
-mutant new-walk-py - mut_new_file scripts/newtool.py 'def walk(d):' '    return os.path.lexists(os.path.join(d, ".git"))' ''
-mutant second-probe-in-allowed - mut_second_probe
-mutant dotgit-walk-removed dotgit mut_no_walk
+mutant check-out-path-restored guard relative mut_restore
+mutant new-probe-sh guard - mut_new_file scripts/newtool.sh 'probe() {' '	git -C "$1" rev-parse --is-inside-work-tree > /dev/null 2>&1' '}'
+mutant new-probe-py guard - mut_new_file tests/newtool.py 'def probe(d):' '    return subprocess.run(["git", "-C", d, "rev-parse", "--is-inside-work-tree"]).returncode == 0' ''
+mutant new-walk-sh guard - mut_new_file tests/newtool.sh 'walk() {' '	[ -e "$1/.git" ] && return 1' '}'
+mutant new-walk-py guard - mut_new_file scripts/newtool.py 'def walk(d):' '    return os.path.lexists(os.path.join(d, ".git"))' ''
+mutant second-probe-in-allowed guard - mut_second_probe
+mutant dotgit-walk-removed guard dotgit mut_no_walk
+mutant intree-refusal-removed - intree mut_no_intree
 
 if [ "$fails" -ne 0 ]; then
 	echo "check-outpath-refusal: $fails failure(s)" >&2
