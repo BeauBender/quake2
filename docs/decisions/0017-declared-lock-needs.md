@@ -1,8 +1,8 @@
 # 0017. The heavy-job lock grants declared resources, not one global hold
 
-Status: proposed by the loop; slices 1, 2 and 3a are merged under its default
-(slice 3a is #1083) while the owner decision card INFORM21 (#1043) is open;
-slices 3b-1 and 3b-2 are in progress. Proposed for TASK258 (#897), on the
+Status: proposed by the loop; slices 1, 2, 3a, 3b-1 and 3b-2 are merged under
+its default (slice 3a is #1083, 3b-1 is #1090, 3b-2 is #1113) while the owner
+decision card INFORM21 (#1043) is open. Proposed for TASK258 (#897), on the
 owner's direction in that card ("lock only when a job needs it"). Amends
 [record 0016](0016-harness-supervision.md), point 3 ("The lock") and point 5
 ("The freeze"), for the bench lock only.
