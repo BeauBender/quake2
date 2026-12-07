@@ -235,13 +235,13 @@ mutant() {
 	_m_name=$1 _m_case=$2
 	shift 2
 	m=${T:?}/m-$_m_name
-	tree "$m"
+	tree "${m:?}"
 	if ! "$@"; then
 		fail "mutant $_m_name: did not apply"
 		return
 	fi
 	_m_g=0
-	_m_why=$(guard "$m") || _m_g=$?
+	_m_why=$(guard "${m:?}") || _m_g=$?
 	if [ "$_m_g" -ne 1 ]; then
 		fail "mutant $_m_name survived: the guard passed (status $_m_g)"
 		return
@@ -249,7 +249,7 @@ mutant() {
 	echo "  ok   mutant $_m_name: the guard fails:"
 	printf '%s\n' "$_m_why" | sed 's/^/       /'
 	if [ "$_m_case" != - ]; then
-		if _m_why=$(case_only=$_m_case cases "$m"); then
+		if _m_why=$(case_only=$_m_case cases "${m:?}"); then
 			fail "mutant $_m_name survived: the $_m_case case passed"
 			return
 		fi
@@ -260,19 +260,19 @@ mutant() {
 
 mut_restore() {
 	OLD=$old_check_out_path awk '$0 == "check_out_dir() {" { print ENVIRON["OLD"]; n++ } { print } END { exit n ? 0 : 1 }' \
-		"$m/scripts/pins.sh" > "$m/scripts/pins.sh.new" && mv "$m/scripts/pins.sh.new" "$m/scripts/pins.sh" &&
-		subst "$m/scripts/pins.sh" 'check_out_dir "$out"' 'check_out_path "$out"'
+		"${m:?}/scripts/pins.sh" > "${m:?}/scripts/pins.sh.new" && mv "${m:?}/scripts/pins.sh.new" "${m:?}/scripts/pins.sh" &&
+		subst "${m:?}/scripts/pins.sh" 'check_out_dir "$out"' 'check_out_path "$out"'
 }
 mut_new_file() {
-	mkdir -p "$(dirname "$m/$1")"
-	printf '%s\n' "$2" "$3" "$4" > "$m/$1"
+	mkdir -p "$(dirname "${m:?}/$1")"
+	printf '%s\n' "$2" "$3" "$4" > "${m:?}/$1"
 }
 mut_second_probe() {
-	subst "$m/scripts/pins.sh" 'check_store_path() {' 'check_store_path() {
+	subst "${m:?}/scripts/pins.sh" 'check_store_path() {' 'check_store_path() {
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 || :'
 }
 mut_no_walk() {
-	subst "$m/scripts/bench/core/common.sh" 'if [ -e "$_or_a/.git" ]; then' 'if false; then'
+	subst "${m:?}/scripts/bench/core/common.sh" 'if [ -e "$_or_a/.git" ]; then' 'if false; then'
 }
 
 mutant check-out-path-restored relative mut_restore
