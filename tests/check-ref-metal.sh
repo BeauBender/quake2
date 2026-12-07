@@ -412,6 +412,7 @@ fi
 # kept, and its test dropped, so the last map's frames in flight join the new map's totals. Each must compile (a
 # mutant the compiler refuses tests nothing, review TASK59 slice 1, I1) and fail the test.
 rtt_mutants=0
+if [ "$mskip" != 1 ]; then
 for m in mat lights depth off reset frameend mapload lightsmask histgap histreset seqkeep scalereason scalecmp scalekeep \
 	upcmp upforget upadd upmapsize upempty uporder upfrom upfromkeep; do
 	rtt_tree "${tmp:?}/rttm"
@@ -456,6 +457,7 @@ for m in mat lights depth off reset frameend mapload lightsmask histgap histrese
 		rtt_mutants=$((rtt_mutants + 1))
 	fi
 done
+fi
 # the kernels' calls, as pinned (TASK59 slices 1 and 1b): the rule with every reason's inputs and the
 # view's reset passed on (the shadows' light set the masked packed indices on both sides, 0 for the AO
 # and the sun), and the reprojection with the motion vector as it is (review slice 1, N4). Each pin
@@ -484,6 +486,7 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 	fi
 	rtt_kpins=$((rtt_kpins + 1))
 	# shellcheck disable=SC2086 # kms is a word list
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			noreset) sed 's/mtl_rtt_reject(t\.reset,/mtl_rtt_reject(0u,/' "$rm_dir/$kf" ;;
@@ -503,6 +506,7 @@ for pin in "rm_rtao.metal|rm_rtao_temporal|mtl_rtt_reject(t.reset, r.ok, dist, h
 			rtt_kmut=$((rtt_kmut + 1))
 		fi
 	done
+	fi
 done
 # the back ends (slice 1b): each encodes a view into its history only where its dispatch is encoded,
 # through rm_rtt_hist_take, so that every early return before it leaves the history unread in the
@@ -519,6 +523,7 @@ rtt_place() { # <file> <function>: 0 when the take sits after every early return
 		END { exit !ok }' "$1"
 }
 rtt_bmut=0
+if [ "$mskip" != 1 ]; then
 for bf in rmb_rtao.m rmb_rtshadow.m rmb_rtsun.m; do
 	if [ "$(grep -cF "$rtt_take" "$rm_dir/$bf")" != 1 ]; then
 		bad "$bf: its temporal dispatch does not take the view through $rtt_take"
@@ -557,6 +562,7 @@ for bf in rmb_rtao.m rmb_rtshadow.m rmb_rtsun.m; do
 		rtt_bmut=$((rtt_bmut + 1))
 	fi
 done
+fi
 # the stock shadow trace (slice 1b, round 1): rm_rts_trace and its unit stay as they were before RT7.
 # Its helpers shared with rm_rts_temporal in one unit, the compiler stopped inlining rm_rts_visibility
 # and mtl_rts_surf_light into it and the stock rt-shadows frames changed. So rm_rts_trace's text is
@@ -645,6 +651,7 @@ elif ! grep -qxF '#define RM_RTS_TEMPORAL_TU 1' "$rm_dir/rm_rtshadow_temporal.me
 else
 	rts_pins=$((rts_pins + 1))
 fi
+if [ "$mskip" != 1 ]; then
 for m in stock shade finish slab-continue-dropped adds-zero-moved guard; do
 	# the file each mutant edits: rm_rtshadow.metal, or for the term the header (TASK262)
 	rts_mf=$rts_f
@@ -702,6 +709,7 @@ for m in stock shade finish slab-continue-dropped adds-zero-moved guard; do
 			fi ;;
 	esac
 done
+fi
 seg 5.5 "; temporal ${rtt:-host test}, $rtt_mutants rule mutants, $rtt_kpins kernel pins with $rtt_kmut kernel mutants and $rtt_bmut back-end mutants refused, $rts_pins stock-trace pins with $rts_mut mutants refused"
 
 # the pure part of the water reflections (RT6, TASK58): rm_rtwater.c and common/mtl_rtw_math.h, with
@@ -776,6 +784,7 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
+	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
 		luxel-s-unshifted every-floor; do
 		case $dm in
@@ -803,6 +812,7 @@ if [ -n "$rtdir" ]; then
 			rtdir_mutants=$((rtdir_mutants + 1))
 		fi
 	done
+	fi
 fi
 # FIX197: the reload key with the lightmap array's term dropped (lmtex-dropped) must fail the reload test
 # by its own line, a same-name reload at the same address with a new array kept
@@ -870,6 +880,7 @@ esac
 # tag written over the stock colour as a grey (tag-grey)
 rtm_mutants=0
 if [ -n "$rtm" ]; then
+	if [ "$mskip" != 1 ]; then
 	for m in shadedot-twice minlight-skipped glow-sign fullbright-traced tag-bit weapon-view-inv \
 		depthhack-weapon tag-no-normals nan-guard weapon-forward flagged-forward weapon-nohack tag-unflagged \
 		gunshadow-kept wall-alias weapon-flag wants-refused tag-grey; do
@@ -920,6 +931,7 @@ if [ -n "$rtm" ]; then
 			rtm_mutants=$((rtm_mutants + 1))
 		fi
 	done
+	fi
 	[ "$rtm_mutants" -eq 18 ] || bad "tests/metal/rm_rtmodel_test.c refused $rtm_mutants of the 18 model-light mutants"
 fi
 # slice 2's review: under Metal the colour index's guard reads the bit pattern by as_type, which fast math
@@ -980,6 +992,7 @@ fi
 fx_mutants=0
 if [ -n "$fx" ]; then
 	mkdir "${tmp:?}/fxr"
+	if [ "$mskip" != 1 ]; then
 	for fxr in effectdrop effectinvert lineswap dnnonfinite dnfallbackdrop dnoverlay dnwanted vmeffectdrop vmeffectinvert vmrunalways; do
 		rm -rf "${tmp:?}/fxr/common"
 		case $fxr in
@@ -1018,6 +1031,7 @@ if [ -n "$fx" ]; then
 			fx_mutants=$((fx_mutants + 1))
 		fi
 	done
+	fi
 	[ "$fx_mutants" -eq 10 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 10 MetalFX mutants"
 fi
 seg 9 "; MetalFX ${fx:-host test}, $fx_mutants reset mutants refused"
@@ -1081,6 +1095,7 @@ else
 fi
 if [ -n "$fxg" ]; then
 	mkdir "${tmp:?}/fxg"
+	if [ "$mskip" != 1 ]; then
 	for fgm in forceon fallbackdrop rtpclampdrop nortdrop; do
 		cp "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c"
 		cp "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c"
@@ -1107,6 +1122,7 @@ if [ -n "$fxg" ]; then
 		fi
 		rm -f "${tmp:?}/fxg/t"
 	done
+	fi
 	[ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
 fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
@@ -1227,6 +1243,7 @@ else
 fi
 if [ -n "$rst" ]; then
 	mkdir "${tmp:?}/rst"
+	if [ "$mskip" != 1 ]; then
 	for rsm in askdrop pathdrop scaledrop showdrop readydrop pipewhy askeddrop closedwhy \
 		aoaskdrop aopathdrop aoscaledrop dndrop aoaccdrop aoshowdrop sundrop rtsdrop \
 		scaleold scalezero sundiv rtsdiv passwhy passline inresdiv inresstage keydrop keydiv \
@@ -1304,6 +1321,7 @@ if [ -n "$rst" ]; then
 		fi
 		rm -f "${tmp:?}/rst/t"
 	done
+	fi
 	[ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
 fi
 # TASK262 (architecture review AR-18): the render stage's fragments (rm_rtshadow_rs.metal,
@@ -1409,6 +1427,7 @@ if [ -s "${tmp:?}/cm.out" ]; then
 elif [ "$cm_files" -lt 20 ] || [ "$cm_hdrs" -lt 20 ]; then
 	bad "the copy-marker check read $cm_files .metal files and $cm_hdrs headers, fewer than the 20 of each it should"
 else
+	if [ "$mskip" != 1 ]; then
 	for cmk in asfn copied header gone grown; do
 		rm -rf "${tmp:?}/cm"
 		cp "${tmp:?}/cm-known" "${tmp:?}/cm-known-mut"
@@ -1446,6 +1465,7 @@ else
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  copy-marker mutant %s: %s\n' "$cmk" "$cm_want"
 		fi
 	done
+	fi
 	rm -rf "${tmp:?}/cm" "${tmp:?}/cm-known-mut"
 	[ "$cm_mut" -eq 5 ] || bad "the copy-marker check refused $cm_mut of its 5 mutants"
 fi
@@ -1563,6 +1583,7 @@ if ! ct_ok "$ct_h" "$ct_rs" "$ct_ao"; then
 else
 	ct_pins=9
 	mkdir "${tmp:?}/ct"
+	if [ "$mskip" != 1 ]; then
 	for ctk in ctswap ctprim ctrange ctlive ctfirst ctbefore ctmask ctcallrs ctcalllo ctcallao; do
 		ct_fn=
 		case $ctk in
@@ -1601,6 +1622,7 @@ else
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  count mutant %s: refused\n' "$ctk"
 		fi
 	done
+	fi
 	[ "$ct_mut" -eq 10 ] || bad "the fragment count pins refused $ct_mut of their 10 mutants"
 fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
@@ -1776,6 +1798,7 @@ else
 fi
 if [ -n "$pm" ]; then
 	mkdir "${tmp:?}/pmm"
+	if [ "$mskip" != 1 ]; then
 	for pmm in row rcaps mcaps rsize msize mshow; do
 		cp "$rm_dir/rm_rtgate.c" src/client/menu/vidrules.c "${tmp:?}/pmm/"
 		case $pmm in
@@ -1807,6 +1830,7 @@ if [ -n "$pm" ]; then
 			pm_mutants=$((pm_mutants + 1))
 		fi
 	done
+	fi
 	[ "$pm_mutants" = 6 ] || bad "tests/metal/rm_pres_menu_test.c refuses $pm_mutants of its 6 mutants"
 fi
 seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity mutants refused"
@@ -1841,6 +1865,7 @@ else
 fi
 if [ -n "$pp" ]; then
 	mkdir "${tmp:?}/ppm"
+	if [ "$mskip" != 1 ]; then
 	for ppm in rrow mrow renum menum rneed mneed; do
 		cp "$rm_dir/rm_rtgate.c" src/client/menu/vidrules.c tests/metal/rm_pres_parity_test.c "${tmp:?}/ppm/"
 		# hdr: the header whose changed copy (ppm/hdr.h) is included first in the file into; both empty for a source mutant
@@ -1882,6 +1907,7 @@ if [ -n "$pp" ]; then
 		fi
 		rm -f "${tmp:?}/ppm/hdr.h"
 	done
+	fi
 	[ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
 fi
 seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
@@ -1914,6 +1940,7 @@ else
 fi
 if [ -n "$rrp" ]; then
 	mkdir "${tmp:?}/rrm"
+	if [ "$mskip" != 1 ]; then
 	for rrm in mhits rhits maccum mwanted rwanted rscaler meffective mgun; do
 		rm -rf "${tmp:?}/rrm/common"
 		cp src/client/menu/vidrules.c "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_metalfx.c" "${tmp:?}/rrm/"
@@ -1955,6 +1982,7 @@ if [ -n "$rrp" ]; then
 			rrp_mutants=$((rrp_mutants + 1))
 		fi
 	done
+	fi
 	# the renderer's side of the gun shadow row is the line of rm_rtscene.c the test holds by this grep: a mutant that
 	# sends it through rm_rt_wanted (a finite test) moves the reader the sweep compares row 4 with, and is refused
 	gunread='rm_rtm_gunshadow(RM_Effect(r_rt_gunshadow) != 0,'
@@ -2038,6 +2066,7 @@ if [ -n "$mir" ]; then
 	bad "vidrules.c mirrors a renderer reader that tests/metal/rm_reader_parity_test.c does not hold in step"
 else
 	mkdir "${tmp:?}/mir"
+	if [ "$mskip" != 1 ]; then
 	for mm in notag newfn noparity noreader retag selfcmp; do
 		cp src/client/menu/vidrules.c tests/metal/rm_reader_parity_test.c "${tmp:?}/mir/"
 		case $mm in
@@ -2061,6 +2090,7 @@ else
 			mir_mutants=$((mir_mutants + 1))
 		fi
 	done
+	fi
 	[ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
 fi
 seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
@@ -2092,6 +2122,7 @@ seg 11 ", effect table ${rtfx:-host test}"
 fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
+	if [ "$mskip" != 1 ]; then
 	for fxm in order tablesw gatesw surf forward aoswap wframe postempty resolvego wantedgo; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
@@ -2125,6 +2156,7 @@ if [ -n "$rtfx" ]; then
 			fxh_mutants=$((fxh_mutants + 1))
 		fi
 	done
+	fi
 fi
 seg 12 ", $fxh_mutants table mutants refused, no effect outside it in rm_main.c or rmb_gbuf.m"
 
@@ -2325,6 +2357,7 @@ vocab "${tmp:?}/mut" > "${tmp:?}/mut.out" || { cat "${tmp:?}/mut.out"; bad "the 
 # line, are followed by code. Then a symbolic link and a file of an unscanned kind.
 mutants=0
 mutant() { # <label> [<cause>]: the check must fail the directory mut/, naming <cause>
+	[ "$mskip" != 1 ] || return 0
 	if vocab "${tmp:?}/mut" > "${tmp:?}/mut.out"; then
 		bad "the vocabulary check passes a mutant ($1)"
 	elif [ "$causes" != "${2:-opengl}" ]; then
@@ -2410,6 +2443,7 @@ flush_mutant() {
 	esac
 }
 flush_mutants=0
+if [ "$mskip" != 1 ]; then
 for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_frame_end(" \
 	"rm_misc.c R_ScreenShot rmb_read("; do
 	# shellcheck disable=SC2086 # three words: file, function, call
@@ -2441,6 +2475,7 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 		fi
 	done
 done
+fi
 seg 17 "; 3 flush points, $flush_mutants flush mutants refused"
 
 # (g) the ray-tracing gate's call seats in rm_main.c (TASK60). seated <file>: after comments and
@@ -2530,6 +2565,7 @@ if [ "$rc" = 2 ]; then
 elif [ "$rc" != 0 ]; then
 	bad "$seat_main: the ray-tracing gate's call seats are broken ($(cat "${tmp:?}/seat.out"); frame: RM_RTG_Frame(); first in RI_BeginFrame, rtinit: RM_RT_Init(&rtcaps); in RI_Init, rtginit: RM_RTG_Init(); after it, rtflag: rtcaps.raytracing = rm_rtg_traces(&rm_rtg); between rm_rtg_decide and RM_RT_Init, rawcaps: an *_Init(&caps) other than RM_FX_Init)"
 else
+	if [ "$mskip" != 1 ]; then
 	for m in noframe framelate rawrt nortg rtglate noflag flaglate flagraw rawother renamedframe renamedinit; do
 		# a renamed function is "not found" (2), the others name the rules they break (1)
 		case $m in
@@ -2556,6 +2592,7 @@ else
 			seat_mutants=$((seat_mutants + 1))
 		fi
 	done
+	fi
 fi
 seg 19 "; 5 gate-seat rules, $seat_mutants seat mutants refused"
 
@@ -2629,6 +2666,7 @@ kcall_mutant() {
 	esac
 }
 kcall_mutants=0 kcall_pairs=0
+if [ "$mskip" != 1 ]; then
 for pair in "rm_rtwater.metal rm_rtw_trace mtl_rtw_ss_next" "rm_rtwater.metal rm_rtw_trace mtl_rtw_choose" \
 	"rm_rtwater.metal rm_rtw_trace_ws mtl_rtw_ws_next" "rm_rtwater.metal rm_rtw_trace_ws mtl_rtw_choose_ws" \
 	"rm_rtwater.metal rm_rtw_ss_at mtl_rtw_choose" "rm_rtwater.metal rm_rtw_trace rm_rtw_ss_at" \
@@ -2696,6 +2734,7 @@ for pair in "rm_rtwater.metal rm_rtw_trace mtl_rtw_ss_next" "rm_rtwater.metal rm
 		bad "the kernel-call check refuses a call kept in the #else part of an #if 0 ($kn, $hp)"
 	fi
 done
+fi
 seg 20 "; $kcall_pairs kernel calls, $kcall_mutants kernel-call mutants refused"
 
 # RT7's denoiser (TASK59 slice 2): the weight rule of common/mtl_rtd_math.h, run by
@@ -2730,6 +2769,7 @@ else
 	case $rtd in *", 0 failed") ;; *) bad "tests/metal/rm_rtdenoise_test.c printed no result line"; rtd="";; esac
 fi
 rtd_mutants=0
+if [ "$mskip" != 1 ]; then
 for m in depth normal mat countcut countflat finite rdepth rok; do
 	rtd_tree "${tmp:?}/rtdm"
 	h=${tmp:?}/rtdm/src/client/refresh/metal/common/mtl_rtd_math.h
@@ -2756,6 +2796,7 @@ for m in depth normal mat countcut countflat finite rdepth rok; do
 		rtd_mutants=$((rtd_mutants + 1))
 	fi
 done
+fi
 rtd_metal=""
 if [ "$(uname -s)" = Darwin ] && command -v xcrun >/dev/null 2>&1 && xcrun -f metal >/dev/null 2>&1; then
 	rtd_metal=1
@@ -2875,6 +2916,7 @@ wsc_mut=0
 if ! wsc_pin "$wsc" || grep -rqw 'rm_rtt_wblur' "$rm_dir"; then
 	bad "rm_rtwaterscene.c does not run the reflections' blur under every presentation ($wsc_call)"
 else
+	if [ "$mskip" != 1 ]; then
 	for m in gate commented; do
 		case $m in
 			gate) sed 's/rmb_rtw_set_blur(RM_RTT_On());/rmb_rtw_set_blur(RM_RTT_On() \&\& (RM_PresentationMode() != RM_PRES_RTPRIMARY));/' "$wsc" ;;
@@ -2888,6 +2930,7 @@ else
 			wsc_mut=$((wsc_mut + 1))
 		fi
 	done
+	fi
 fi
 [ "$wsc_mut" = 2 ] || bad "the reflections' blur's presentation pin refused $wsc_mut of its 2 mutants"
 seg 5.6 "; denoiser ${rtd:-host test}, $rtd_mutants rule mutants, $rtd_kpins kernel pins with $rtd_kmut kernel mutants refused${rtd_metal:+ and compiled}, the blur under every presentation pinned with $wsc_mut mutants refused"
@@ -2935,6 +2978,7 @@ elif ! rttab_run "${tmp:?}/rttab"; then
 else
 	rttab=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rttab_test: //')
 	case $rttab in *", 0 failed") ;; *) bad "tests/metal/rm_rttab_test.c printed no result line"; rttab="";; esac
+	if [ "$mskip" != 1 ]; then
 	for m in ondirect viewdirect; do
 		case $m in
 			ondirect) sed 's/return rm_rtt_alpha(r_rt_temporal ? RM_Effect(r_rt_temporal) : 0\.0f) > 0\.0f;/return rm_rtt_alpha(r_rt_temporal ? r_rt_temporal->value : 0.0f) > 0.0f;/' "$aos" ;;
@@ -2951,6 +2995,7 @@ else
 			rttab_mut=$((rttab_mut + 1))
 		fi
 	done
+	fi
 	# TASK190 slice 3, I1: RM_PresBelow without its early return for the menu's player model (RDF_NOWORLDMODEL),
 	# which then reads r_metalfx 0 between two world views reading 2; it must build and fail the two-view case
 	sed '/^RM_PresBelow(/,/^}/s/if (fd->rdflags & RDF_NOWORLDMODEL)/if (0)/' "$rm_dir/rm_main.c" > "${tmp:?}/rttab-main.c"
@@ -3055,6 +3100,7 @@ else
 			fx_why16=${fx_why16% on this GPU}
 			[ -n "$fx_why16" ] || bad "tests/metal/rmb_cs_probe.m printed neither a run nor a skipped line for the temporal scaler in RGBA16Float"
 		fi
+		if [ "$mskip" != 1 ]; then
 		for m in nulled kept detached unretained fmtstock unwritten failframe hdrattach hdrkept fxlinear fxtemporal8 fxnonote; do
 			why=
 			case $m in
@@ -3109,6 +3155,7 @@ else
 				probe_mutants=$((probe_mutants + 1))
 			fi
 		done
+		fi
 		probe="$probe; $probe_mutants colour-space mutants refused"
 		[ "$probe_skipped" = 0 ] || probe="$probe, $probe_skipped skipped ($probe_skip_why)"
 	fi
@@ -3163,6 +3210,7 @@ else
 		"$rm_dir/rmb_rtwater.m" > "${tmp:?}/blend-mutant3.m"
 	sed 's/^\(\td\.colorAttachments\[1\]\.destinationAlphaBlendFactor = rmb_rtw_factor(MTL_RTW_MARK_DST_FACTOR);\)$/\1\n\td.colorAttachments[1].destinationAlphaBlendFactor = rmb_rtw_factor(MTL_RTW_BF_ONE);/' \
 		"$rm_dir/rmb_rtwater.m" > "${tmp:?}/blend-mutant4.m"
+	if [ "$mskip" != 1 ]; then
 	for n in 1 2 3 4; do
 		if cmp -s "$rm_dir/rmb_rtwater.m" "${tmp:?}/blend-mutant$n.m"; then
 			bad "the blend-factor mutant $n changed nothing"
@@ -3172,6 +3220,7 @@ else
 			blend_mutants=$((blend_mutants + 1))
 		fi
 	done
+	fi
 	# a literal on another pipeline's attachment 1 is not the mark's: it must pass
 	sed 's/^\(\td\.colorAttachments\[1\]\.writeMask = MTLColorWriteMaskNone;\)$/\1\n\td.colorAttachments[1].sourceAlphaBlendFactor = MTLBlendFactorOne;/' \
 		"$rm_dir/rmb_rtwater.m" > "${tmp:?}/blend-other.m"
@@ -3234,6 +3283,7 @@ if [ "$(rate_reads "$rate_main")" != 1 ] || ! grep -q 'rm_rate_start = metal_rat
 	bad "$rate_main reads metal_rate_start->value other than once, in RI_Init"
 fi
 rate_mutants=0
+if [ "$mskip" != 1 ]; then
 for rate_mut in 's/rm_rate_start);/metal_rate_start->value);/' 's/&rm_rate, rm_rate_start,/\&rm_rate, metal_rate_start->value,/'; do
 	sed "$rate_mut" "$rate_main" > "${tmp:?}/rm_main_rate.c"
 	if [ "$(rate_reads "${tmp:?}/rm_main_rate.c")" = 1 ]; then
@@ -3242,6 +3292,7 @@ for rate_mut in 's/rm_rate_start);/metal_rate_start->value);/' 's/&rm_rate, rm_r
 		rate_mutants=$((rate_mutants + 1))
 	fi
 done
+fi
 seg 22 "; metal_rate_start read once, $rate_mutants mutants refused"
 
 # (h) FIX119: one internal header for ref_metal's backend files. A function one rmb_*.m file
@@ -3322,6 +3373,7 @@ if [ -n "$(protos "${tmp:?}/pm/ok.m")" ]; then
 	protos "${tmp:?}/pm/ok.m"
 	bad "the prototype check flags a static prototype, a definition, a typedef, a macro or a comment"
 fi
+if [ "$mskip" != 1 ]; then
 for proto_mut in 'void f(void);' 'extern void f(void);' 'id<MTLDevice> f(int a,' '__attribute__((unused)) void f(void);' 'void *f(size_t n, __strong id<MTLBuffer> *buf);' 'void f(void) NS_RETURNS_RETAINED;' 'void *(*getf(void))(int);' 'id<MTLBuffer> (f)(void);' 'void (* _Nullable getf(void))(int);' 'void (^ _Nonnull getb(void))(int);' 'int (*const getf(void))(int);' 'void f(void) __dead2;' 'void f(void) NS_A NS_b;' 'void f(void) NS_A ;'; do
 	case $proto_mut in *,) printf '%s\n' "$proto_mut" '	int b);' > "${tmp:?}/pm/mut.m";; *) printf '%s\n' "$proto_mut" > "${tmp:?}/pm/mut.m";; esac
 	if [ -z "$(protos "${tmp:?}/pm/mut.m")" ]; then
@@ -3330,7 +3382,9 @@ for proto_mut in 'void f(void);' 'extern void f(void);' 'id<MTLDevice> f(int a,'
 		proto_mutants=$((proto_mutants + 1))
 	fi
 done
+fi
 proto_multi() { # <name> <line>...: a mutant over several lines, which the check must refuse
+	[ "$mskip" != 1 ] || return 0
 	proto_name=$1; shift
 	printf '%s\n' "$@" > "${tmp:?}/pm/mut.m"
 	if [ -z "$(protos "${tmp:?}/pm/mut.m")" ]; then
@@ -3412,6 +3466,7 @@ else
 	# comment only must not; a new row's effect (RM_RTGI_) called from rm_main.c must be named through the
 	# vocabulary of the table that has the row
 	mkdir "${tmp:?}/fxc"
+	if [ "$mskip" != 1 ]; then
 	for fxm in main gbuf comment newrow; do
 		cp "$rm_dir/rm_main.c" "$rm_dir/rmb_gbuf.m" "$rm_dir/rm_rtfx.c" "${tmp:?}/fxc/"
 		want=""
@@ -3438,6 +3493,7 @@ else
 			fx_mutants=$((fx_mutants + 1))
 		fi
 	done
+	fi
 fi
 seg 13 ", $fx_mutants call mutants refused"
 
@@ -3504,6 +3560,7 @@ if [ -n "$hout" ]; then
 	printf '%s\n' "$hout"
 	bad "$rm_dir/rm_main.c or rm_sdl.c breaks the single tone-map order or the probe cancel (docs/plans/hdr-output.md, HD3)"
 fi
+if [ "$mskip" != 1 ]; then
 for hm in noclear othervp fieldsw fieldss tmfull thtw retclear guardinv nocancel nobody; do
 	cp "$rm_dir/rm_main.c" "${tmp:?}/hdr-mutant.c"
 	cp "$rm_dir/rm_sdl.c" "${tmp:?}/hdr-mutant-sdl.c"
@@ -3539,6 +3596,7 @@ for hm in noclear othervp fieldsw fieldss tmfull thtw retclear guardinv nocancel
 		[ -z "${HDR_MUTANT_SHOW:-}" ] || printf 'mutant %s: %s\n' "$hm" "$mout"
 	fi
 done
+fi
 seg 14 ", tone-map order and probe cancel held, $hdr_mutants order mutants refused"
 
 # RT-primary's temporal accumulation (TASK190 slice 1, PM8): tests/metal/rm_rtptemporal_test.c holds
@@ -3572,6 +3630,7 @@ else
 fi
 rtp_mutants=0
 rtp_h=$rm_dir/common/mtl_rtp_math.h
+if [ "$mskip" != 1 ]; then
 for m in reset count mix bad pass; do
 	rtp_tree "${tmp:?}/rtpm"
 	h=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtp_math.h
@@ -3593,6 +3652,7 @@ for m in reset count mix bad pass; do
 		rtp_mutants=$((rtp_mutants + 1))
 	fi
 done
+fi
 [ "$rtp_mutants" = 5 ] || bad "the RT-primary temporal test refused $rtp_mutants of its 5 header mutants"
 # The history's guards under fast math (FIX212): the Metal shaders build with fast math, which may fold a
 # float compare that is meant to fail for a NaN (fcmp fast, nnan), so every NaN and range guard of the temporal
@@ -3627,6 +3687,7 @@ if rtg_ok "$rm_dir/common/mtl_rtt_math.h" "$rm_dir/common/mtl_rtp_math.h"; then
 else
 	bad "common/mtl_rtt_math.h and common/mtl_rtp_math.h: a guard of the temporal history is not the integer test of the float's bit pattern (FIX212), or holds a float compare"
 fi
+if [ "$mskip" != 1 ]; then
 for m in bits clamp light depth empty alpha reproject; do
 	rtp_tree "${tmp:?}/rtpm"
 	t=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtt_math.h
@@ -3651,6 +3712,7 @@ for m in bits clamp light depth empty alpha reproject; do
 		rtg_mutants=$((rtg_mutants + 1))
 	fi
 done
+fi
 [ "$rtg_mutants" = 7 ] || bad "the history's guard pin refused $rtg_mutants of its 7 mutants"
 # The world-pixel test under fast math (FIX213), FIX212's pin extended: mtl_rtp_world's depth and normal
 # alpha tests are integer tests of the bit pattern (mtl_rtp_below1 and mtl_rtp_above_half, beside it in
@@ -3687,6 +3749,7 @@ if [ -s "${tmp:?}/rtw.out" ]; then
 else
 	rtw_pin=1
 fi
+if [ "$mskip" != 1 ]; then
 for m in world worlddepth worldnormal; do
 	rtp_tree "${tmp:?}/rtpm"
 	p=${tmp:?}/rtpm/src/client/refresh/metal/common/mtl_rtp_math.h
@@ -3721,6 +3784,7 @@ for m in world worlddepth worldnormal; do
 		rtw_mutants=$((rtw_mutants + 1))
 	fi
 done
+fi
 [ "$rtw_mutants" = 3 ] || bad "the world-pixel pin refused $rtw_mutants of its 3 mutants by their own lines"
 # The kernel, rm_rtptemporal.metal, pinned as text: the reprojection with the motion vector as the
 # G-buffer wrote it (mutants: its sign flipped, no motion read), the view's reset and the material
@@ -3772,6 +3836,7 @@ for p in motion reset nolm writes; do
 		nolm) kms="lmread" ;;
 		*) kms="extra nohist" ;;
 	esac
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			sign) sed 's/mtl_rtt_reproject(px\.x, px\.y, mv\.x, mv\.y,/mtl_rtt_reproject(px.x, px.y, -mv.x, mv.y,/' ;;
@@ -3795,6 +3860,7 @@ for p in motion reset nolm writes; do
 			rtp_kmut=$((rtp_kmut + 1))
 		fi
 	done
+	fi
 done
 [ "$rtp_kpins" = 4 ] && [ "$rtp_kmut" = 7 ] ||
 	bad "rm_rtptemporal.metal holds $rtp_kpins of its 4 pins and refuses $rtp_kmut of its 7 mutants"
@@ -3890,6 +3956,7 @@ for p in rename gate base nolm fit dot tagmat weapon pullback; do
 		weapon) kms="weapon-world-view weapon-depth-raw weapon-world-point" ;;
 		*) kms="no-pullback wall-models miss-len" ;;
 	esac
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			rename-extra) awk '{ print } /^#define rm_fragment_rtdir_show / { print "#define rm_rtdir_own rm_rtm_own" }' ;;
@@ -3919,6 +3986,7 @@ for p in rename gate base nolm fit dot tagmat weapon pullback; do
 			rtk_kmut=$((rtk_kmut + 1))
 		fi
 	done
+	fi
 done
 [ "$rtk_kpins" = 9 ] && [ "$rtk_kmut" = 14 ] ||
 	bad "rm_rtmodel.metal holds $rtk_kpins of its 9 pins and refuses $rtk_kmut of its 14 mutants"
@@ -4039,6 +4107,7 @@ else
 fi
 rmt_mutants=0
 rmt_h=$rm_dir/common/mtl_rtmt_math.h
+if [ "$mskip" != 1 ]; then
 for m in key-flags key-low model-world alpha-kept pass; do
 	rmt_tree "${tmp:?}/rmtm"
 	h=${tmp:?}/rmtm/src/client/refresh/metal/common/mtl_rtmt_math.h
@@ -4062,6 +4131,7 @@ for m in key-flags key-low model-world alpha-kept pass; do
 		rmt_mutants=$((rmt_mutants + 1))
 	fi
 done
+fi
 [ "$rmt_mutants" = 5 ] || bad "the model accumulation test refused $rmt_mutants of its 5 header mutants"
 # The kernel, rm_rtmtemporal.metal, pinned as text, each pin with its mutants, each of which must compile with
 # the Metal compiler where it is there and be refused: it includes rm_rtmodel.metal with exactly its three
@@ -4134,6 +4204,7 @@ for p in rename same gate key motion blend nolm; do
 		blend) kms="color-unblended hist-raw" ;;
 		*) kms="reads-lm" ;;
 	esac
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			rename-extra) awk '{ print } /^#define rm_rtm_trace / { print "#define rm_rtm_out rm_rtmt_out" }' ;;
@@ -4160,6 +4231,7 @@ for p in rename same gate key motion blend nolm; do
 			rmt_kmut=$((rmt_kmut + 1))
 		fi
 	done
+	fi
 done
 [ "$rmt_kpins" = 7 ] && [ "$rmt_kmut" = 11 ] ||
 	bad "rm_rtmtemporal.metal holds $rmt_kpins of its 7 pins and refuses $rmt_kmut of its 11 mutants"
@@ -4248,6 +4320,7 @@ else
 fi
 rtpd_mutants=0
 rtpd_h=$rm_dir/common/mtl_rtpd_math.h
+if [ "$mskip" != 1 ]; then
 for m in mix count nonormal alpha clamp; do
 	rtpd_tree "${tmp:?}/rtpdm"
 	h=${tmp:?}/rtpdm/src/client/refresh/metal/common/mtl_rtpd_math.h
@@ -4269,6 +4342,7 @@ for m in mix count nonormal alpha clamp; do
 		rtpd_mutants=$((rtpd_mutants + 1))
 	fi
 done
+fi
 [ "$rtpd_mutants" = 5 ] || bad "the RT-primary filter test refused $rtpd_mutants of its 5 header mutants"
 # The kernel, rm_rtpdenoise.metal, pinned as text: the pixel's and each neighbour's distance and material
 # from the history's key, the neighbour's count and normal reaching the weight (mutants: the material
@@ -4315,6 +4389,7 @@ for p in weight hist bounds result writes; do
 		result) kms="rawtrace" ;;
 		*) kms="histw" ;;
 	esac
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			samemat) sed 's/nc, nn, m, kn\.y, hn\.a, nv\.a)/nc, nn, m, m, hn.a, nv.a)/' ;;
@@ -4336,6 +4411,7 @@ for p in weight hist bounds result writes; do
 			rtpd_kmut=$((rtpd_kmut + 1))
 		fi
 	done
+	fi
 done
 [ "$rtpd_kpins" = 5 ] && [ "$rtpd_kmut" = 6 ] ||
 	bad "rm_rtpdenoise.metal holds $rtpd_kpins of its 5 pins and refuses $rtpd_kmut of its 6 mutants"
@@ -4392,6 +4468,7 @@ else
 fi
 rtup_mutants=0
 rtup_h=$rm_dir/common/mtl_rtup_math.h
+if [ "$mskip" != 1 ]; then
 for m in depth material normal sample first count identity bilinear motion lightset lightfb0 lightcount lightnorm own; do
 	[ -f "$rtup_h" ] || break
 	rtup_tree "${tmp:?}/rtupm"
@@ -4431,12 +4508,14 @@ for m in depth material normal sample first count identity bilinear motion light
 		rtup_mutants=$((rtup_mutants + 1))
 	fi
 done
+fi
 # slice 4: two mutants of mtl_rts_holds in common/mtl_rts_math.h, which tests/metal/rm_rtshadow_test.c
 # (test_holds) must refuse: the MTL_RTS_NO_LIGHT guard dropped, and the slot loop reading only slot 0.
 # (A mutant of mtl_rtup_light's ws guard, !(ws > 0.0f) as ws <= 0.0f, is equivalent: the weights are
 # added only when above 0, so the sum is never a NaN and the two never differ; test_light holds a NaN
 # weight, which the rule ignores, as a case.)
 rts_h=$rm_dir/common/mtl_rts_math.h
+if [ "$mskip" != 1 ]; then
 for m in holdsguard holdsloop; do
 	[ -f "$rts_h" ] || break
 	rm -rf "${tmp:?}/rtsm"
@@ -4466,6 +4545,7 @@ for m in holdsguard holdsloop; do
 		rtup_mutants=$((rtup_mutants + 1))
 	fi
 done
+fi
 rm -rf "${tmp:?}/rtsm"
 [ "$rtup_mutants" = 16 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 16 header mutants"
 rtup_metal=""
@@ -4572,6 +4652,7 @@ for pin in "rm_rtsun_trace_lo|$sunlo_src|atpx" "rm_rtsun_temporal_lo|$sunlo_src|
 	fi
 	sunlo_kpins=$((sunlo_kpins + 1))
 	# shellcheck disable=SC2086 # kms is a word list
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			atpx) sed 's/const uint2 sp = rm_rtsun_lo_src(px, v\.div, depth\.get_width(), depth\.get_height());/const uint2 sp = px;/' ;;
@@ -4600,6 +4681,7 @@ for pin in "rm_rtsun_trace_lo|$sunlo_src|atpx" "rm_rtsun_temporal_lo|$sunlo_src|
 			sunlo_kmut=$((sunlo_kmut + 1))
 		fi
 	done
+	fi
 done
 if [ -n "$rtp_metal" ]; then
 	if sunlo_compile "$sunlo_f"; then
@@ -4636,6 +4718,7 @@ else
 	else
 		sunlo_bmut=$((sunlo_bmut + 1))
 	fi
+	if [ "$mskip" != 1 ]; then
 	for m in default nodiv sizew; do
 		case $m in
 			default) sed 's/ri\.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE)/ri.Cvar_Get("r_rt_sun_scale", "0.5", CVAR_ARCHIVE)/' ;;
@@ -4648,6 +4731,7 @@ else
 			sunlo_bmut=$((sunlo_bmut + 1))
 		fi
 	done
+	fi
 fi
 seg 7.86 "; sun at its scale $sunlo_kpins kernel pins with $sunlo_kmut kernel mutants${sunlo_metal:+ compiled and} refused, $sunlo_bmut back-end and scene mutants refused"
 
@@ -4718,6 +4802,7 @@ if ! shlo_lit "$shlo_f"; then
 	bad "rm_rtshadow.metal: rm_rts_lit is not rm_rts_shade's code without the rays' start and the shadow rays"
 else
 	shlo_kpins=$((shlo_kpins + 1))
+	if [ "$mskip" != 1 ]; then
 	for m in litadd litslab; do
 		case $m in
 			litadd) shlo_in rm_rts_lit 'adds\\[i\\] = li\\.add;' 'adds[i] = li.add * 0.5f;' ;;
@@ -4735,6 +4820,7 @@ else
 			shlo_kmut=$((shlo_kmut + 1))
 		fi
 	done
+	fi
 fi
 shlo_src='const uint2 sp = rm_rts_lo_src(px, lo.div, depth.get_width(), depth.get_height());'
 for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" \
@@ -4765,6 +4851,7 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 	fi
 	shlo_kpins=$((shlo_kpins + 1))
 	# shellcheck disable=SC2086 # kms is a word list
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			atpx) sed 's/const uint2 sp = rm_rts_lo_src(px, lo\.div, depth\.get_width(), depth\.get_height());/const uint2 sp = px;/' ;;
@@ -4799,6 +4886,7 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 			shlo_kmut=$((shlo_kmut + 1))
 		fi
 	done
+	fi
 done
 if [ -n "$rtp_metal" ]; then
 	if shlo_compile "$shlo_f"; then
@@ -4840,6 +4928,7 @@ if ! shlo_back "$shlo_b"; then
 elif ! shlo_scene "$shlo_s"; then
 	bad "rm_rtshadowscene.c does not read r_rt_shadows_scale (default 1) as the shadows' divisor"
 else
+	if [ "$mskip" != 1 ]; then
 	for m in plaintake histsize nobarrier; do
 		case $m in
 			plaintake) sed 's/tv\.reset = rm_rtt_hist_take_at(&thist, &tview, prep_div);/tv.reset = rm_rtt_hist_take(\&thist, \&tview);/' ;;
@@ -4853,6 +4942,8 @@ else
 			shlo_bmut=$((shlo_bmut + 1))
 		fi
 	done
+	fi
+	if [ "$mskip" != 1 ]; then
 	for m in default nodiv sizew; do
 		case $m in
 			default) sed 's/ri\.Cvar_Get("r_rt_shadows_scale", "1", CVAR_ARCHIVE)/ri.Cvar_Get("r_rt_shadows_scale", "0.5", CVAR_ARCHIVE)/' ;;
@@ -4865,6 +4956,7 @@ else
 			shlo_bmut=$((shlo_bmut + 1))
 		fi
 	done
+	fi
 fi
 seg 7.87 "; shadows at their scale $shlo_kpins kernel pins with $shlo_kmut kernel mutants${shlo_metal:+ compiled and} refused, $shlo_bmut back-end and scene mutants refused"
 
@@ -4928,6 +5020,7 @@ if ! wlo_macros "$wlo_f"; then
 	bad "rm_rtwater.metal: the stock unit's RM_RTW_PIC, RM_RTW_OUT and RM_RTW_AT are not the stock tokens, or the lo unit's not the traced size's"
 else
 	wlo_kpins=$((wlo_kpins + 1))
+	if [ "$mskip" != 1 ]; then
 	for m in stockat stockpic lopx lopic loout; do
 		case $m in
 			stockat) sed 's/^#define RM_RTW_AT(p) p$/#define RM_RTW_AT(p) (p \/ 2u)/' ;;
@@ -4947,6 +5040,7 @@ else
 			wlo_kmut=$((wlo_kmut + 1))
 		fi
 	done
+	fi
 fi
 # Every G-buffer read, the view test and the unprojection's centre in the three shared bodies take the
 # traced pixel through RM_RTW_AT: once RM_RTW_AT(px) is taken out, px is left only as the declaration, the
@@ -4972,6 +5066,7 @@ if ! wlo_atpx "$wlo_f"; then
 	bad "rm_rtwater.metal: a G-buffer read, the view test or the unprojection's centre in rm_rtw_compact, rm_rtw_trace or rm_rtw_trace_ws is not at RM_RTW_AT(px)"
 else
 	wlo_kpins=$((wlo_kpins + 1))
+	if [ "$mskip" != 1 ]; then
 	for m in addread fourread; do
 		case $m in
 			addread) awk '/^rm_rtw_trace_ws\(/ { b = 1 } b && /^}/ { b = 0 } { print }
@@ -4993,6 +5088,7 @@ else
 			wlo_kmut=$((wlo_kmut + 1))
 		fi
 	done
+	fi
 fi
 for pin in "rm_rtw_compact|listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, marks);|matpx" \
 	"rm_rtw_compact|if (rm_rtw_in_view(v, RM_RTW_AT(px), w, h) && (RM_RTW_AT(px).x < mat.get_width()) &&|viewpx" \
@@ -5032,6 +5128,7 @@ for pin in "rm_rtw_compact|listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, ma
 	fi
 	wlo_kpins=$((wlo_kpins + 1))
 	# shellcheck disable=SC2086 # kms is a word list
+	if [ "$mskip" != 1 ]; then
 	for m in $kms; do
 		case $m in
 			matpx) wlo_in "$kn" 'mat\\.read\\(RM_RTW_AT\\(px\\)\\)' 'mat.read(px)' ;;
@@ -5070,6 +5167,7 @@ for pin in "rm_rtw_compact|listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, ma
 			wlo_kmut=$((wlo_kmut + 1))
 		fi
 	done
+	fi
 done
 # the blur's class test is rm_rtwdenoise.metal's rm_rtd_rok, word for word
 wlo_rok() { # <file> <function>: the function's return statement, whitespace squeezed onto one line
@@ -5118,6 +5216,7 @@ if ! wlo_back "$wlo_b"; then
 elif ! wlo_scene "$wlo_s"; then
 	bad "rm_rtwaterscene.c does not read r_rt_water_scale (default 1) as the reflections' divisor"
 else
+	if [ "$mskip" != 1 ]; then
 	for m in listrender tracelist compactrender nobarrier stockblur stockpipe; do
 		case $m in
 			listrender) sed 's/(div > 1) ? (unsigned long)mtl_rtup_size((unsigned)w, div) \* mtl_rtup_size((unsigned)h, div) :/(div > 1) ? w * h :/' ;;
@@ -5135,6 +5234,8 @@ else
 			wlo_bmut=$((wlo_bmut + 1))
 		fi
 	done
+	fi
+	if [ "$mskip" != 1 ]; then
 	for m in default nodiv prep1; do
 		case $m in
 			default) sed 's/ri\.Cvar_Get("r_rt_water_scale", "1", CVAR_ARCHIVE)/ri.Cvar_Get("r_rt_water_scale", "0.5", CVAR_ARCHIVE)/' ;;
@@ -5147,6 +5248,7 @@ else
 			wlo_bmut=$((wlo_bmut + 1))
 		fi
 	done
+	fi
 fi
 seg 7.88 "; water at its scale $wlo_kpins kernel pins with $wlo_kmut kernel mutants${wlo_metal:+ compiled and} refused, $wlo_bmut back-end and scene mutants refused"
 
@@ -5180,6 +5282,7 @@ if ! aofb_build "$rm_dir/common/mtl_rtao_math.h" || ! "${tmp:?}/aofb_t" > "${tmp
 	cat "${tmp:?}/cc.out" "${tmp:?}/out"
 	bad "tests/metal/rm_rtao_test.c fails with common/mtl_rtao_math.h included first"
 fi
+if [ "$mskip" != 1 ]; then
 for m in fbsame fbweight; do
 	case $m in
 		fbsame) sed 's/if (u\.world\[i\] && u\.same\[i\] && (u\.w\[i\] > 0\.0f))/if (u.world[i] \&\& (u.w[i] > 0.0f))/' ;;
@@ -5198,6 +5301,7 @@ for m in fbsame fbweight; do
 		aofb_mut=$((aofb_mut + 1))
 	fi
 done
+fi
 # the double-count invariant's rule for the sun (rm_rtsun_test's test_no_double_count): a mutant that adds a
 # little of the term at visibility 0 must compile and fail it
 sed 's/const float k = vis \* ndotl;/const float k = (vis + 0.001f) * ndotl;/' "$rm_dir/common/mtl_rtsun_math.h" \
@@ -5261,6 +5365,7 @@ else
 			bad "rm_rtao.metal does not compile"
 		fi
 	fi
+	if [ "$mskip" != 1 ]; then
 	for m in fbfast fbinv fbnone fbword fbsum fbpixel; do
 		case $m in
 			fbfast) sed 's/^				ao = u\.ao\[0\];$/				ao = u.ao[0]; fell = 1u;/' ;;
@@ -5282,6 +5387,7 @@ else
 			aofb_mut=$((aofb_mut + 1))
 		fi
 	done
+	fi
 fi
 aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size (and TASK246's ninth, RT7's rejected, when counted)
 	grep -qxF '#define RMB_RTAO_COUNTS 9       /* traced, occluded, at the floor, up, up and occluded, rays, hits, fallbacks, RT7'"'"'s rejected (rm_rtao.metal) */' "$1" &&
@@ -5294,6 +5400,7 @@ if ! aofb_back "$rm_dir/rmb_rtao.m"; then
 	bad "rmb_rtao.m does not read the AO's fallbacks with its divisor and traced size"
 else
 	aofb_pins=$((aofb_pins + 1))
+	if [ "$mskip" != 1 ]; then
 	for m in counts8 word6 rej7 div1; do
 		case $m in
 			counts8) sed 's/^#define RMB_RTAO_COUNTS 9 /#define RMB_RTAO_COUNTS 8 /' ;;
@@ -5307,6 +5414,7 @@ else
 			aofb_mut=$((aofb_mut + 1))
 		fi
 	done
+	fi
 fi
 aofb_scenes() { # <rm_rtsunscene.c> <rm_rtscene.c>: 0 when every scaled effect's stats reach the lines
 	for e in "$1:SUN" "$rm_dir/rm_rtshadowscene.c:SHADOWS" "$rm_dir/rm_rtaoscene.c:AO" "$rm_dir/rm_rtwaterscene.c:WATER"; do
@@ -5329,6 +5437,7 @@ else
 	else
 		aofb_mut=$((aofb_mut + 1))
 	fi
+	if [ "$mskip" != 1 ]; then
 	for m in nomap stats2; do
 		case $m in
 			nomap) awk '/^RM_RT_Summary\(/ { b = 1 } b && /^}/ { b = 0 } !(b && $0 == "\tRM_RT_UpMap();") { print }' ;;
@@ -5340,6 +5449,7 @@ else
 			aofb_mut=$((aofb_mut + 1))
 		fi
 	done
+	fi
 fi
 # the device line: the gate's test against a mutant that prints it on every device, and its call in rm_main.c
 sed 's/^	if (rm_rtg_traces(g))$/	if (0 \&\& rm_rtg_traces(g))/' "$rm_dir/rm_rtgate.c" > "${tmp:?}/aofb_rtgate.c"
@@ -5437,6 +5547,7 @@ if [ -s "${tmp:?}/gbf.out" ]; then
 	cat "${tmp:?}/gbf.out"
 	bad "a kernel compares a G-buffer depth or normal alpha with a float compare (FIX219): use mtl_rtp_below1, mtl_rtp_above_half or mtl_rtt_positive"
 fi
+if [ "$mskip" != 1 ]; then
 for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotlit lanew intlit bigf expo castname \
 		parenname halfread nestedread stagedepth; do
 	rm -rf "${tmp:?}/gbfm"
@@ -5494,6 +5605,7 @@ for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotl
 		gbf_mutants=$((gbf_mutants + 1))
 	fi
 done
+fi
 rm -rf "${tmp:?}/gbfm"
 [ "$gbf_mutants" = 17 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 17 mutants by their own lines"
 seg 7.97 "; no G-buffer depth or normal float compare in $gbf_files files, $gbf_mutants mutants refused by their own lines"
@@ -5575,6 +5687,7 @@ if [ -s "${tmp:?}/hw.out" ]; then
 	cat "${tmp:?}/hw.out"
 	bad "a kernel compares a history weight with a float compare (FIX222): use mtl_rtd_counted or mtl_rtt_atleast1"
 fi
+if [ "$mskip" != 1 ]; then
 for m in aostrength sunlo rawlane reversed neighbour alane histread macro castname parenname halfcall strength weight \
 		result pdon pdweight counted; do
 	rm -rf "${tmp:?}/hwm"
@@ -5643,6 +5756,7 @@ for m in aostrength sunlo rawlane reversed neighbour alane histread macro castna
 		hw_mutants=$((hw_mutants + 1))
 	fi
 done
+fi
 rm -rf "${tmp:?}/hwm"
 [ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
 seg 7.98 "; no history weight float compare in $hw_files files, $hw_mutants mutants refused by their own lines"
@@ -5679,6 +5793,7 @@ else
 	cat "${tmp:?}/cc.out" "${tmp:?}/iq.out"
 	bad "tests/metal/rm_iqout_test.c fails on the real files"
 fi
+if [ "$mskip" != 1 ]; then
 for m in weapon water forward lowbits matrange level levelrange refshow refpath refpass refshadow refcode refshift \
 	fwdentity fwdsurface showmax dnone dneg dfinite dnegq dformula dunit dround dmax dbytes refon refalpha refa0 \
 	refview refdenoise refdef; do
@@ -5752,6 +5867,7 @@ for m in weapon water forward lowbits matrange level levelrange refshow refpath 
 	fi
 	cp "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"
 done
+fi
 [ "$iq_mutants" = 31 ] || bad "tests/metal/rm_iqout_test.c refused $iq_mutants of its 31 mutants by their own cases"
 # the wiring, each line once in its file (twice where it says so)
 iq_pins=0
@@ -5801,6 +5917,9 @@ iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
+if [ "$mskip" = 1 ]; then
+	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
+fi
 if [ "$fail" = 0 ]; then
 	echo "check-ref-metal: ok ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
 fi
