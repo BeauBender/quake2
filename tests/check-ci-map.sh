@@ -1,8 +1,10 @@
 #!/bin/bash
 # Invariant (TASK211): the invariants job of .github/workflows/macos.yml runs
-# as a matrix of three groups, fast, harness and ios, and a pull request
-# still runs every check its change can affect. scripts/ci-checks.sh runs a
-# group's checks; scripts/ci-select.sh chooses them from tests/ci-map.txt.
+# as a matrix of two groups, fast and ios, with the harness group a job of
+# its own that a pull request skips when its change selects no harness
+# check (PERF4), and a pull request still runs every check its change can
+# affect. scripts/ci-checks.sh runs a group's checks; scripts/ci-select.sh
+# chooses them from tests/ci-map.txt.
 #
 # (a) The map. Every tests/check-*.sh is in the map (a "fast", "harness" or
 #     "ios" line) or in tests/ci-local-only.txt, so a new check in neither
@@ -777,14 +779,30 @@ cs() {
 	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
 }
 
-# hs <dir> <event>: .github/scripts/harness-select.sh there (PERF4), the
-# values of its run= lines on one line
+# hs1 <shell> <dir> <event>: .github/scripts/harness-select.sh there under one
+# shell (PERF4), the values of its run= lines on one line
 HSEL=$(pwd)/.github/scripts/harness-select.sh
-hs() {
+hs1() {
 	local o
-	o=$(cd "$1" && env GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT= sh "$HSEL" 2> /dev/null) ||
+	o=$(cd "$2" && env GITHUB_EVENT_NAME="$3" GITHUB_OUTPUT= "$1" "$HSEL" 2> /dev/null) ||
 		{ printf 'STATUS%s' "$?"; return; }
 	printf '%s\n' "$o" | sed -n 's/^run=//p' | tr '\n' ' ' | sed 's/ $//'
+}
+# The ubuntu runner runs the script under dash: every case runs under sh and,
+# where there is one, dash. A case's value is the one shell's value when the
+# shells agree and "sh=<v> dash=<v>" when they differ, so it fails the case.
+HS_SHELLS=sh
+command -v dash > /dev/null 2>&1 && HS_SHELLS="sh dash"
+hs() {
+	local a b
+	a=$(hs1 sh "$1" "$2")
+	case $HS_SHELLS in
+	*dash*)
+		b=$(hs1 dash "$1" "$2")
+		[ "$a" = "$b" ] || a="sh=[$a] dash=[$b]"
+		;;
+	esac
+	printf '%s' "$a"
 }
 
 # cm <dir> <event> <group> [<env>...]: ci-checks.sh --mutants there, on one
@@ -1447,7 +1465,7 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 if [ "$mskip" = 1 ]; then
-	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, every test; the mutants made and not run: CHECK_CI_MAP_MUTANTS=0, no file they edit changed)"
+	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, every test, harness-select under $HS_SHELLS; the mutants made and not run: CHECK_CI_MAP_MUTANTS=0, no file they edit changed)"
 else
-	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, $mutants mutants refused)"
+	echo "$me: ok ($(wc -l < "$tmp/s.map" | tr -d ' ') checks in the map, harness-select under $HS_SHELLS, $mutants mutants refused)"
 fi
