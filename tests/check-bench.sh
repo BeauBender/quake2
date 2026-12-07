@@ -1852,6 +1852,9 @@ bridge_old() {
 # token is the caller's BENCH_LOCK_TOKEN is reclaimed and the command runs
 # under a grant token (bridge-token-before-live: it passes through with
 # the dead token, and the directory stays).
+# Where git gives no older tree (a shallow clone) it skips, and fails under
+# CHECK_BENCH_REQUIRE=1 (tests/check-require-guards.sh forces it with a git
+# that refuses archive).
 # bridge_grant: holds the grant of BENCH_STATE (label gq) as a grant run
 # directly does, with no old-format holder, until it is TERMed.
 bridge_grant() {
@@ -1865,7 +1868,7 @@ bridge_grant() {
 t_lock_bridge() {
 	fresh bridge
 	if ! bridge_old "${E:?}/old" 2> "${E:?}/err"; then
-		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "bridge: CHECK_BENCH_REQUIRE=1 and git gives no tree with the mkdir lock: $(cat "${E:?}/err")"; return 1; }
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "t_lock_bridge: CHECK_BENCH_REQUIRE=1 and git gives no tree with the mkdir lock: $(cat "${E:?}/err")"; return 1; }
 		echo "$me: git gives no tree with the mkdir lock here (a shallow clone?), so the bridge test is skipped"
 		return 0
 	fi

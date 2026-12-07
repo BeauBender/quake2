@@ -14,12 +14,13 @@
 # For each variable, a case below forces the check's skip condition with a
 # stub ahead of PATH or a stripped PATH (uname printing Linux, an xcrun that
 # refuses one SDK or the Metal compiler, a git whose plain cat-file fails, a
-# PATH without python3, bash or shasum), runs the real check with the variable set
-# and wants a non-zero exit and the guard's own message ("<test>: NAME=1
-# and" for a case that names a test, "NAME=1 and" otherwise), then runs it
-# with the variable unset and wants exit 0. One run proves one guard: a case
-# that claims another number of guard lines, or names more than one test,
-# fails. Every other NAME_REQUIRE of the caller is unset first, so the
+# git that refuses archive, a PATH without python3, bash or shasum), runs
+# the real check with the variable set and wants a non-zero exit and the
+# guard's own message ("<test>: NAME=1 and" for a case that names a test,
+# "NAME=1 and" otherwise), then runs it with the variable unset and wants
+# exit 0. One run proves one guard: a case that claims another number of
+# guard lines, or names more than one test, fails. Every other NAME_REQUIRE
+# of the caller is unset first, so the
 # gate's own CHECK_REF_METAL_REQUIRE=1 reaches no case.
 #
 # It fails when a variable CI or the gate sets has no case, when a case
@@ -108,6 +109,7 @@ printf '%s\n' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|nobash|1|t_snap_argv' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|noshasum|1|t_sv_path' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|linux|1|t_sv_path' \
+	'CHECK_BENCH_REQUIRE|check-bench.sh|noarchive|1|t_lock_bridge' \
 	'CHECK_CVAR_DOCS_SELFTEST_REQUIRE|check-cvar-docs-selftest.sh|nocatfile|1|' \
 	'CHECK_REF_METAL_REQUIRE|check-ref-metal.sh|linux|1|' \
 	'CHECK_METAL_SHIM_REQUIRE|check-metal-shim.sh|nometal|1|' \
@@ -290,6 +292,9 @@ stub "${tmp:?}/bin-nometal" xcrun metal "$real_xcrun"
 mkdir "${tmp:?}/bin-nocatfile"
 printf '#!/bin/sh\n[ "${1:-}" != cat-file ] || exit 1\nexec '\''%s'\'' "$@"\n' "$real_git" > "${tmp:?}/bin-nocatfile/git"
 chmod +x "${tmp:?}/bin-nocatfile/git"
+# A git that refuses archive, as check-bench.sh's t_lock_bridge asks for the
+# older tree's scripts; its other git calls pass.
+stub "${tmp:?}/bin-noarchive" git archive "$real_git"
 # A PATH of /usr/bin and /bin without one tool (and /usr/sbin, /sbin).
 stripped() { # stripped <dir> <tool>
 	mkdir "${1:?}"
@@ -309,7 +314,7 @@ run() {
 	_log=$1 _tree=$2 _chk=$3 _force=$4 _var=$5
 	shift 5
 	case $_force in
-	linux | nosim | nometal | nocatfile) _path=${tmp:?}/bin-$_force:$PATH ;;
+	linux | nosim | nometal | nocatfile | noarchive) _path=${tmp:?}/bin-$_force:$PATH ;;
 	nopython | nobash | noshasum | noleaks) _path=${tmp:?}/path-$_force:/usr/sbin:/sbin ;;
 	*) echo "$me: unknown force '$_force'" > "$_log"; return 99 ;;
 	esac
