@@ -51,9 +51,18 @@
 #     neither a GLOBIGNORE from the environment nor the gate's own (under
 #     SHELLOPTS=allexport) reaches the scheduler's environment; a serial
 #     check left out is left out of gate_serial;
-#     GATE_ALL=1, no origin/main, no merge base, a git error, a change for
-#     which the selector chooses no harness check, a selector that fails or
-#     prints a name it was not given, a name twice or none, and an empty or
+#     FIX312: a change of "product" paths alone (docs-only: doc/ and
+#     docs/; top-md: README.md), or a selector that prints none on the
+#     change (sel-none: it runs the real selector for every path, -),
+#     leaves every harness check out, on one line that says so; a change
+#     under src/game/ alone (src-game) leaves out every harness check but
+#     check-require-guards; a path in no map entry (path-unmapped) runs
+#     every check and every mutant, as the selector fails closed;
+#     GATE_ALL=1, no origin/main, no merge base, a git error, no scratch
+#     directory (no-scratch), a check name the selection does not take
+#     (odd-name), no selector (sel-missing), a selector that fails or
+#     prints a name it was not given or a name twice, a selector that
+#     prints none for every path (-) (sel-none-all), and an empty or
 #     missing map run every check, on one line that says why.
 # (f) The mutants (TASK257). The map: each of check-metalfx-report,
 #     check-bench, check-bounded-run and check-require-guards has a
