@@ -136,9 +136,8 @@ nskip=0
 # There is no whole-file entry.
 MARKED='
 scripts/bench/core/common.sh the primitive: bench_pid_alive
-scripts/bench/core/lock.sh the lock: its holder group still has a member; it signals none
 scripts/bench/core/lock.sh the lock: a recorded group still has a member; it signals none
-scripts/bench/core/lock.sh the lock: the group its supervisor named still has a member; it signals none
+scripts/bench/core/lock.sh the lock bridge: the holder group of an older tree still has a member; it signals none
 scripts/lib/supervise.sh sv_wait: its own supervisor is there
 scripts/test.sh the gate parent watch: it polls the caller, and sends TERM only
 scripts/ios-sim.sh selftest: the fake xcrun terminate, only the app it started
@@ -773,7 +772,22 @@ elif case == "nostart":
     c.start = None
     print("stop sent %s" % bounded.stop(c, grace=1))
 elif case == "partial":
-    # what the command wrote before its timeout is in the Result
+    # what the command wrote before its timeout is in the Result, read by run() once stop() is over
+    # (FIX310): stop() reads the output too, on each poll while something of the group is left, so
+    # a group still there at its first poll (a slow host) would hide a run() that reads nothing.
+    # The probe holds stop() at its CONT, sent after the TERM, until the group has gone (alive(), up
+    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load
+    real_signal_group = bounded.signal_group
+
+    def held_at_cont(c, sig):
+        sent = real_signal_group(c, sig)
+        if sig == bounded.signal.SIGCONT:
+            n = 0
+            while bounded.alive(c) and n < 300:
+                time.sleep(0.1)
+                n += 1
+        return sent
+    bounded.signal_group = held_at_cont
     r = bounded.run(["sh", "-c", 'echo out; echo err >&2; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
                     timeout=1, grace=2, capture_output=True, text=True)
     print("how %s, stdout %r, stderr %r" % (r.how, r.stdout, r.stderr))
@@ -1193,15 +1207,15 @@ mutant marker-one-more scripts/gate-checks.sh 'does not pin: one more' '' '
 kill -0 "$$" # bounded-run: allowed: one more
 '
 mutant marker-reason-twice scripts/bench/core/lock.sh 'is on 2 lines' '' '
-kill -0 "$$" # bounded-run: allowed: the lock: its holder group still has a member; it signals none
+kill -0 "$$" # bounded-run: allowed: the lock: a recorded group still has a member; it signals none
 '
-mutant marker-one-less scripts/bench/core/lock.sh 'and no line carries it' ' # bounded-run: allowed: the lock: its holder group still has a member; it signals none' ''
-mutant marker-moved scripts/bench/core/lock.sh 'no rule refuses' ' # bounded-run: allowed: the lock: its holder group still has a member; it signals none' '' '	bench_pid_alive "$_lv_c" && return 0' '	bench_pid_alive "$_lv_c" && return 0 # bounded-run: allowed: the lock: its holder group still has a member; it signals none'
+mutant marker-one-less scripts/bench/core/lock.sh 'and no line carries it' ' # bounded-run: allowed: the lock: a recorded group still has a member; it signals none' ''
+mutant marker-moved scripts/bench/core/lock.sh 'no rule refuses' ' # bounded-run: allowed: the lock: a recorded group still has a member; it signals none' '' '		bench_pid_alive "$_lu_p" || continue' '		bench_pid_alive "$_lu_p" || continue # bounded-run: allowed: the lock: a recorded group still has a member; it signals none'
 mutant marker-joined scripts/ios-device.sh 'a marker covers one' 'if kill -0 "$spid" 2>/dev/null; then # bounded-run: allowed: selftest: the script under test outlived the signal
 				kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: ends the script under test that hung' 'if kill -0 "$spid" 2>/dev/null; then kill -9 "$spid" 2>/dev/null # bounded-run: allowed: selftest: the script under test outlived the signal' '' '
 kill -9 "$$" # bounded-run: allowed: selftest: ends the script under test that hung
 '
-mutant marker-appended scripts/bench/core/lock.sh 'a marker covers one' 'kill -0 -- "-$_lv_c" 2> /dev/null #' 'kill -0 -- "-$_lv_c" 2> /dev/null && kill -9 -- "-$_lv_c" #'
+mutant marker-appended scripts/bench/core/lock.sh 'a marker covers one' 'kill -0 -- "-$_lu_p" 2> /dev/null || continue #' 'kill -0 -- "-$_lu_p" 2> /dev/null && kill -9 -- "-$_lu_p" || continue #'
 mutant marker-in-echo scripts/gate-checks.sh 'followed by a quote' 'gate_end() {' 'gate_end() {
 	kill -9 "$	" 2>/dev/null; echo "# bounded-run: allowed: x"'
 # the source rule
@@ -1628,7 +1642,7 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 				l126_why="the lock was not kept: no line names the record's release by hand"
 			else
 				case $PROC_LINE in
-				*"rm -f '"*"/lock/untold.$_lf'") ;;
+				*"rm -f '"*"/held/"*"/untold.$_lf'") ;;
 				*) l126_why="the lock was not kept by a record named to be removed by hand: $PROC_LINE" ;;
 				esac
 			fi
@@ -1667,25 +1681,20 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 			*) l126_why="the lock was not kept for the group the supervisor could not empty: $_ll" ;;
 			esac
 		fi
-		# a hand record is named as one, with its rm -f, wherever the lock
-		# is shown (review round 3, spec I1 and security I1): lock status
-		# and a waiter's line (a lock run that gives up at once)
+		# a hand record is named as one, with its rm -f, in lock status
+		# (review round 3, spec I1 and security I1; since TASK258 slice
+		# 3b-1 a waiter reads no record, so its line names none)
 		if [ -z "$l126_why" ] && [ "$_l6m" = nospawn ]; then
 			case $_ll in
-			*" hand=$_lf"*"rm -f '"*"/lock/untold.$_lf'"*) ;;
+			*" hand=$_lf"*"rm -f '"*"/held/"*"/untold.$_lf'"*) ;;
 			*) l126_why="the hand record was not named in lock status: $_ll" ;;
-			esac
-			_lwo=$(env BENCH_STATE="$_ld/state" BENCH_LOCK_WAIT=0 sh "$1/scripts/bench/bench.sh" lock run w126 -- true 2>&1)
-			case $_lwo in
-			*"hand record $_lf"*"rm -f '"*"/lock/untold.$_lf'"*) ;;
-			*) l126_why="${l126_why:+$l126_why; }the hand record was not named in a waiter's line: $_lwo" ;;
 			esac
 		fi
 		if [ -z "$l126_why" ] && ! proc_await 'bench: keeping the lock while recorded pid*'; then
 			l126_why="the lock shell did not say it kept the lock"
 		elif [ -z "$l126_why" ] && [ "$_l6m" = nospawn ]; then
 			case $PROC_LINE in
-			*"hand record $_lf"*"rm -f '"*"/lock/untold.$_lf'"*) ;;
+			*"hand record $_lf"*"rm -f '"*"/held/"*"/untold.$_lf'"*) ;;
 			*) l126_why="the hand record was not named in the keep note: $PROC_LINE" ;;
 			esac
 		fi
@@ -1712,7 +1721,7 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 		esac
 	fi
 	# the release by hand (a case that held no record removes nothing)
-	if [ "$_l6m" = nospawn ] && [ -n "$_lf" ]; then rm -f "$_ld/state/lock/untold.$_lf"; fi
+	if [ "$_l6m" = nospawn ] && [ -n "$_lf" ]; then rm -f "$_ld"/state/held/*/untold."$_lf"; fi
 	if ! proc_eof; then
 		l126_why=${l126_why:-"the lock shell did not exit once the group was gone"}
 		kill -s KILL "$_lp" 2> /dev/null
@@ -1743,7 +1752,7 @@ else
 	# release not waiting for it (FIX184's two, moved here from check-bench)
 	for _lm in \
 		'lock-freed-on-126|scripts/bench/core/common.sh|	*) _bu_k=group ;;|	*) return 0 ;;' \
-		'record-not-written|scripts/bench/core/lock.sh|mv -f "$_lk_t" "${BENCH_LOCK_DIR:?}/untold.$1"|false' \
+		'record-not-written|scripts/bench/core/lock.sh|mv -f "$_lk_t" "${BENCH_LOCK_HOLD:?}/untold.$1"|false' \
 		'release-no-wait|scripts/bench/core/lock.sh|while bench_lock_untold_live; do bench_nap 1; done|:'; do
 		_lmn=${_lm%%|*} _lmr=${_lm#*|}
 		_lmf=${_lmr%%|*} _lmr=${_lmr#*|}
@@ -1809,7 +1818,7 @@ else
 	# collected status.
 	for _lm in \
 		'nospawn|the lock was not kept|hand-not-recorded|scripts/bench/core/common.sh|		_bu_k=hand|		return 0' \
-		'nospawn|the hand record was not named in lock status|status-hand-unmarked|scripts/bench/core/lock.sh|		_ls_k=$BENCH_LOCK_HAND|		_ls_k='; do
+		'nospawn|the hand record was not named in lock status|status-hand-unmarked|scripts/bench/core/lock.sh|				_ls_x=$BENCH_LOCK_HAND|				_ls_x='; do
 		_lmc=${_lm%%|*} _lmr=${_lm#*|}
 		_lmx=${_lmr%%|*} _lmr=${_lmr#*|}
 		_lmn=${_lmr%%|*} _lmr=${_lmr#*|}
@@ -1924,7 +1933,7 @@ done
 # directory included (review round 3, security N2): the line, with its
 # "rm -f" read as printf, is run by sh, and must print the path
 _hq_d="$W/hand'q/lock"
-_hq_l=$(sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"; BENCH_LOCK_DIR=$2; bench_lock_hand_rm 42' sh "$here" "$_hq_d" 2>&1)
+_hq_l=$(sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"; BENCH_LOCK_HOLD=$2; bench_lock_hand_rm 42' sh "$here" "$_hq_d" 2>&1)
 case $_hq_l in
 "rm -f "*) _hq_o=$(sh -c "printf %s ${_hq_l#rm -f }" 2>&1) ;;
 *) _hq_o="no rm -f: $_hq_l" ;;
@@ -1956,7 +1965,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo up; read x < "$0"' "$_rd/hold"
 	else
 		printf 'pid=%s\nstart=-\nwritten=Mon Jan 1 00:00:00 2024\ntoken=t\ngroup=%s\n' "$_rg" "$_rg" > "$_rd/old/untold.$_rg"
 		printf 'pid=%s\nstart=-\nwritten=Fri Jan 1 00:00:00 2100\ntoken=t\ngroup=%s\n' "$_rg" "$_rg" > "$_rd/new/untold.$_rg"
-		_rq='. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"; BENCH_LOCK_DIR=$2; r=0; bench_lock_untold_live || r=$?; echo "$r [$BENCH_LOCK_UNTOLD]"'
+		_rq='. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"; BENCH_LOCK_HOLD=$2; r=0; bench_lock_untold_live || r=$?; echo "$r [$BENCH_LOCK_UNTOLD]"'
 		_ro=$(sh -c "$_rq" sh "$1" "$_rd/old" 2>&1)
 		_rn=$(sh -c "$_rq" sh "$1" "$_rd/new" 2>&1)
 		[ "$_ro" = "1 []" ] || gr_why="a record written before its group started holds the lock: $_ro"
@@ -2070,13 +2079,13 @@ fi
 # end of file on the FIFO means the supervisor (and its tee) are gone.
 # sv_lockrun <root> <mode> sets lr_why (empty: it held):
 #   term  the command ignores TERM from its start, then says "ready" on the
-#         FIFO; a TERM goes to the lock shell. The supervisor must be sent
+#         FIFO; a TERM goes to the lock run (the grant), which sends it on to the lock shell. The supervisor must be sent
 #         TERM ("signal name=TERM"), and at "term-sent" lock status must
 #         still show the lock held: the group ignores TERM and is KILLed
 #         only after the lock's grace (10 s, BENCH_STOP_GRACE=5), so the
 #         lock is held there by construction. Then "reaped", end of file,
 #         exit 143, and the lock free.
-#   int   an INT goes to the lock shell at "spawned": exit 130, the lock
+#   int   an INT goes to the lock run (the grant) at "spawned", which sends the lock shell TERM: exit 143, the lock
 #         free, the command's group gone and no scratch file in TMPDIR.
 sv_lockrun() {
 	_rd=$W/sv-lr-$2-$(basename "$1")
@@ -2117,6 +2126,12 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 				lock=held*) ;;
 				*) lr_why="the lock was freed before reaped: at term-sent, $_rl" ;;
 				esac
+				# the grant frees the set only once the lock shell has ended
+				# (TASK258 slice 3b-2), so a release that comes too early shows
+				# as its freed row in lock.log
+				if [ -z "$lr_why" ] && grep -q ' freed ' "$_rd/state/lock.log" 2> /dev/null; then
+					lr_why="the lock was freed before reaped: a freed row at term-sent: $(tr '\n' '|' < "$_rd/state/lock.log")"
+				fi
 				if [ -z "$lr_why" ] && ! proc_await 'reaped *'; then lr_why="no reaped event"; fi
 			fi
 		fi
@@ -2131,8 +2146,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr
 	proc_close
 	PROC_BOUND=$_rb
 	[ -n "$lr_why" ] && return 0
+	# the INT goes to the lock run's pid, the grant, which sends it on to
+	# the lock shell as TERM (TASK258 slice 3b-2): 143 for both
 	_rw=143
-	[ "$2" = term ] || _rw=130
 	[ "$_rs" -eq "$_rw" ] || lr_why="the lock shell exited $_rs, not $_rw ($(tr '\n' '|' < "$_rd/out" | cut -c1-300))"
 	_rl=$(env BENCH_STATE="$_rd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 	[ "$_rl" = lock=free ] || lr_why="${lr_why:+$lr_why; }the lock was not freed: $_rl"
@@ -2150,11 +2166,12 @@ for _lrm in term int; do
 	elif [ "$_lrm" = term ]; then
 		echo "$me: ok   lock run term: a TERM to the lock shell while its command ignores TERM keeps the lock until reaped, then frees it (exit 143)"
 	else
-		echo "$me: ok   lock run int: an INT at spawned: exit 130, the lock free, nothing left"
+		echo "$me: ok   lock run int: an INT to the lock run (the grant) at spawned: exit 143, the lock free, nothing left"
 	fi
 done
 # the mutants, each refused by its own line in the term case: the lock
-# freed before the stop (bench.sh's trap releases first), and sv_run's
+# freed before the stop (bench.sh's trap releases first: its lock.log
+# freed row comes before reaped), and sv_run's
 # stop sending no TERM (the supervisor is then never told, and the case's
 # bound ends it)
 for _lm in \
@@ -2179,54 +2196,26 @@ for _lm in \
 		fails="$fails $_lmn"
 	fi
 done
-# The lock is held while the command's group has a member, whatever kills
-# the lock shell or its supervisor (TASK221 slice 3, review round 1:
-# security B1, correctness I2, spec I4). The holder's child= is the
-# supervisor, which shares the lock shell's process group, so neither of
-# them stands for the command's group; the group the supervisor named
-# ("spawned") does. The command says its pid (its group's id) on the FIFO
-# and reads a second FIFO, so it runs until the case writes there.
+# A KILL of the supervisor alone (review round 2, security B1): the lock
+# shell lives, and its release keeps the lock while the command's group
+# has a member. Since TASK258 slice 3b-1 the waiters read neither the
+# records nor the group the supervisor named, so a KILL of the lock shell
+# (alone or with its whole group) frees the lock at once, the trade-off
+# docs/runbook/TASK258.md states; its cases (lock kill group, lock kill
+# sv126) and the group-unread mutant went with it. The command says its
+# pid (its group's id) on the FIFO and reads a second FIFO, so it runs
+# until the case writes there.
 # sv_lockkill <root> <mode> sets lk_why (empty: it held):
-#   group  the lock shell leads a process group of its own (python3
-#          setpgid), and at the supervisor's "spawned" (BENCH_BOUNDED_TAP)
-#          that whole group is KILLed: the lock shell, the supervisor and
-#          its tee alike. Nothing is left to stop the command.
-#   sv126  the lock run's supervisor is a stand-in (SUPERVISE_CACHE, as the
-#          sv 126 case plants one) that starts the command in a group of
-#          its own, names it ("spawned" on fd 9), then waits for its
-#          parent's exit (a kqueue in python3) and exits 126 with the group
-#          left; the lock shell alone is KILLed.
-#   sv     the real supervisor alone is KILLed (the holder's child=, the
-#          command's parent), while the lock shell lives (review round 2,
-#          security B1): its "spawned" with no "reaped" is its 126, so the
-#          lock shell records the group, says the command may still run,
-#          keeps the lock while the group has a member, and exits 125 once
-#          it is empty. The lock shell runs under a sh that says its exit
-#          on the FIFO, which also takes the lock shell's output.
-# Each then wants, while the command runs: lock status alive=yes, and a
+#   sv     the real supervisor alone is KILLed (the
+#          command's parent), while the lock shell lives: its "spawned"
+#          with no "reaped" is its 126, so the lock shell records the
+#          group, says the command may still run, keeps the lock while the
+#          group has a member, and exits 125 once it is empty. The lock
+#          shell runs under a sh that says its exit on the FIFO, which also
+#          takes the lock shell's output.
+# It then wants, while the command runs: lock status alive=yes, and a
 # second lock run with BENCH_LOCK_WAIT=1 exiting 75. Once the command has
-# ended: a lock run reclaims the lock (exit 0), and the lock is free.
-cat > "$W/lkstand" << 'EOF'
-#!/bin/sh
-while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
-shift
-pp=$PPID
-python3 -I -c 'import os, sys
-os.setpgid(0, 0)
-os.execvp(sys.argv[1], sys.argv[1:])' "$@" < /dev/null > /dev/null 2>&1 9>&- &
-echo "spawned pid=$! pgid=$!" >&9
-echo "fake pid=$$ pgid=$!" >> "$FAKE_TAP"
-python3 -I -c 'import select, sys
-kq = select.kqueue()
-try:
-    kq.control([select.kevent(int(sys.argv[1]), select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 0)
-    kq.control(None, 1)
-except OSError:
-    pass' "$pp" 9>&-
-echo "group-left count=1" >&9
-echo "fake-exit 126" >> "$FAKE_TAP"
-exit 126
-EOF
+# ended: a lock run takes the lock (exit 0), and the lock is free.
 sv_lockkill() {
 	_kd=$W/sv-lk-$2-$(basename "$1")
 	lk_why=
@@ -2236,21 +2225,11 @@ sv_lockkill() {
 	PROC_BOUND=60
 	proc_open "$_kd/fifo"
 	_kc='echo "command pid=$$ ppid=$PPID" >> "$0"; read x < "$1"; echo command-ended >> "$0"'
-	if [ "$2" = group ]; then
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" python3 -I -c 'import os, sys
-os.setpgid(0, 0)
-os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/out" 2>&1 &
-	elif [ "$2" = sv ]; then
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
-			sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
-	else
-		[ -n "$sv_bin" ] && cp "$W/lkstand" "$_kd/cache/${sv_bin##*/}" && chmod 700 "$_kd/cache/${sv_bin##*/}" || return 1
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" SUPERVISE_CACHE="$_kd/cache" FAKE_TAP="$_kd/fifo" \
-			sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/out" 2>&1 &
-	fi
+	env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_BOUNDED_TAP="$_kd/fifo" sh -c 'sh "$@"; echo "lock-shell-exit $?"' \
+		sh "$1/scripts/bench/bench.sh" lock run lk -- sh -c "$_kc" "$_kd/fifo" "$_kd/hold" < /dev/null > "$_kd/fifo" 2>&1 &
 	_kp=$!
 	# the command's pid, and the line that names its group ("spawned" from
-	# the tap, or the stand-in's "fake"), in either order
+	# the tap), in either order
 	_kg= _kn= _kq=
 	while { [ -z "$_kg" ] || [ -z "$_kn" ]; } && proc_await '*'; do
 		case $PROC_LINE in
@@ -2259,7 +2238,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 			_kq=${_kg##* ppid=}
 			_kg=${_kg%% *}
 			;;
-		'spawned '* | 'fake '*) _kn=${PROC_LINE##*pgid=} ;;
+		'spawned '*) _kn=${PROC_LINE##*pgid=} ;;
 		esac
 	done
 	if [ -z "$_kg" ] || [ -z "$_kn" ]; then
@@ -2269,9 +2248,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 	fi
 	proc_alone
 	if [ -z "$lk_why" ]; then
-		if [ "$2" = group ]; then
-			kill -s KILL -- "-$_kp" 2> /dev/null
-		elif [ "$2" = sv ]; then
+		if [ "$2" = sv ]; then
 			# the supervisor, the command's parent; the lock shell lives on
 			case $_kq in
 			'' | 0* | 1 | *[!0-9]*) lk_why="the command named no parent: [$_kq]" ;;
@@ -2290,14 +2267,9 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 				esac
 			done
 			[ -n "$lk_why" ] || [ -n "$_kz" ] || lk_why="no line from the lock shell within $PROC_BOUND s of its supervisor's KILL"
-		else
-			kill -s KILL "$_kp" 2> /dev/null
 		fi
-		[ "$2" = sv ] || wait "$_kp" 2> /dev/null
 		if [ -n "$lk_why" ]; then
 			:
-		elif [ "$2" = sv126 ] && ! proc_await 'fake-exit 126'; then
-			lk_why="the stand-in did not exit 126 after its parent's KILL"
 		elif ! kill -0 -- "-$_kg" 2> /dev/null; then
 			lk_why="the command's group $_kg did not outlive the KILL"
 		fi
@@ -2308,17 +2280,13 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 		lock=held*' alive=yes'*) ;;
 		*) lk_why="the lock was taken as gone while the command's group ran: $_kl" ;;
 		esac
-		if [ "$2" = sv ]; then
-			case $_kl in
-			*" child=$_kq "*) ;;
-			*) lk_why="${lk_why:+$lk_why; }the KILLed pid $_kq is not the holder's child=: $_kl" ;;
-			esac
-		fi
+		# (lock status's child= is the lock shell since TASK258 slice 3b-2,
+		# no longer the supervisor this case KILLs)
 		_ks=0
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 BENCH_LOCK_POLL=0.2 sh "$1/scripts/bench/bench.sh" lock run lk2 -- true > /dev/null 2>&1 || _ks=$?
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=1 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk2 -- true > /dev/null 2>&1 || _ks=$?
 		[ "$_ks" -eq 75 ] || lk_why="${lk_why:+$lk_why; }a second lock run exited $_ks while the command ran, not 75"
 	fi
-	# the command ends; the lock is then reclaimable
+	# the command ends; the lock shell then frees the lock
 	exec 7<> "$_kd/hold"
 	echo go >&7
 	exec 7>&-
@@ -2332,7 +2300,7 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 	fi
 	if [ -z "$lk_why" ]; then
 		_ks=0
-		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=20 BENCH_LOCK_POLL=0.2 sh "$1/scripts/bench/bench.sh" lock run lk3 -- true > "$_kd/lk3" 2>&1 || _ks=$?
+		env TMPDIR="$_kd/tmp" BENCH_STATE="$_kd/state" BENCH_LOCK_WAIT=20 sh "$1/scripts/bench/bench.sh" lock run --needs exclusive lk3 -- true > "$_kd/lk3" 2>&1 || _ks=$?
 		[ "$_ks" -eq 0 ] || lk_why="a lock run after the command ended exited $_ks, not 0 ($(tr '\n' '|' < "$_kd/lk3" | cut -c1-300))"
 		_kl=$(env BENCH_STATE="$_kd/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 		[ "$_kl" = lock=free ] || lk_why="${lk_why:+$lk_why; }the lock was not free after that run: $_kl"
@@ -2344,34 +2312,12 @@ os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lk
 	proc_close
 	PROC_BOUND=$_kb
 }
-for _lkm in group sv sv126; do
-	sv_lockkill "$here" "$_lkm"
-	if [ -n "$lk_why" ]; then
-		echo "$me: FAIL: lock kill $_lkm: $lk_why"
-		fails="$fails lock-kill-$_lkm"
-	elif [ "$_lkm" = group ]; then
-		echo "$me: ok   lock kill group: a KILL of the lock shell's whole group keeps the lock while the command's group runs (75), then it is reclaimed"
-	elif [ "$_lkm" = sv ]; then
-		echo "$me: ok   lock kill sv: a KILL of the supervisor alone keeps the lock while the command's group runs (75); the lock shell says so, then exits 125 and the lock is free"
-	else
-		echo "$me: ok   lock kill sv126: a KILLed lock shell and its supervisor's 126 keep the lock while the command's group runs (75), then it is reclaimed"
-	fi
-done
-# the mutant: the waiters no longer read the group the supervisor named
-# (bench_lock_alive drops bench_lock_group_live), so the lock is taken as
-# gone while the command runs
-if sv_stage "$W/stage-group-unread" scripts/bench/core/lock.sh '	bench_lock_group_live && return 0' '	:'; then
-	sv_lockkill "$W/stage-group-unread" group
-	case $lk_why in
-	'the lock was taken as gone while the command'*) echo "$me: mutant group-unread: refused by lock kill group ($lk_why)" ;;
-	*)
-		echo "$me: FAIL: mutant group-unread passed the lock kill group case: ${lk_why:-held}"
-		fails="$fails group-unread"
-		;;
-	esac
-elif [ -z "$sv_skip" ]; then
-	echo "$me: FAIL: mutant group-unread does not apply"
-	fails="$fails group-unread"
+sv_lockkill "$here" sv
+if [ -n "$lk_why" ]; then
+	echo "$me: FAIL: lock kill sv: $lk_why"
+	fails="$fails lock-kill-sv"
+else
+	echo "$me: ok   lock kill sv: a KILL of the supervisor alone keeps the lock while the command's group runs (75); the lock shell says so, then exits 125 and the lock is free"
 fi
 # the mutant: bench_bounded's normal path drops the lost rule, so a
 # supervisor KILLed alone passes its 137 off as the command's own status,
@@ -2391,44 +2337,56 @@ elif [ -z "$sv_skip" ]; then
 fi
 # An id with a leading zero is no process group (review round 2, security
 # N1, correctness N1): kill -0 -- -00 is the caller's own group and
-# kill -0 -- -01 is kill(-1, 0), every process. Only a forged lock
-# directory holds one, since the supervisor writes %d, but a lock that read
-# it would be held for ever. sv_zero <root> <id>: an events file naming <id>
-# as the command's group, a group record under <id>, and a holder whose
-# child= is <id>, in a lock directory of its own; prints "<id>: <the three
-# verdicts>; groups=<the kill calls that named a group> signals=<the kill
-# calls that sent a signal, not 0>". kill is a function there that logs its
-# arguments, then runs the shell's own.
+# kill -0 -- -01 is kill(-1, 0), every process. Only a forged record
+# holds one, since the supervisor writes %d, but a release that read it
+# would keep the lock for ever. Since TASK258 slice 3b-1 only the records
+# are read (the release and lock status), so only they are asked here.
+# sv_zero <root> <id>: a group record under <id> in a records directory of
+# its own; prints "<id>: untold_live=<verdict>; groups=<the kill calls that
+# named a group> signals=<the kill calls that sent a signal, not 0>". kill
+# is a function there that logs its arguments, then runs the shell's own.
+# Its mutant, untold-zero-accepted (the record reader takes 0* as an id),
+# fails it: 00 and 007 name a group, and 00 and 01 answer kill -0.
 sv_zero() {
 	_zd=$W/zero-$(printf '%s' "$2" | tr -c '0-9A-Za-z' _)-$(basename "$1")
 	rm -rf "${_zd:?}"
-	mkdir -p "${_zd:?}/lock" || return 1
-	printf 'spawned pid=%s pgid=%s\n' "$2" "$2" > "${_zd:?}/lock/bench-sv.1.zero"
-	printf 'pid=%s\nstart=-\nwritten=-\ntoken=t\ngroup=%s\n' "$2" "$2" > "${_zd:?}/lock/untold.$2"
+	mkdir -p "${_zd:?}/held" || return 1
+	printf 'pid=%s\nstart=-\nwritten=-\ntoken=t\ngroup=%s\n' "$2" "$2" > "${_zd:?}/held/untold.$2"
 	sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
 K=$2/kills
 kill() { printf "%s\n" "$*" >> "$K"; command kill "$@"; }
-BENCH_LOCK_DIR=$2/lock
-g=no u=no a=no
-if bench_lock_group_live; then g=yes; fi
+BENCH_LOCK_HOLD=$2/held
+u=no
 if bench_lock_untold_live; then u=yes; fi
-if bench_lock_alive "child=$3"; then a=yes; fi
 : >> "$2/kills"
-printf "%s: group_live=%s untold_live=%s alive=%s; %s\n" "$3" "$g" "$u" "$a" "$(awk "/-- -/ { g++ } \$1 != \"-0\" { s++ } END { printf \"groups=%d signals=%d\", g, s }" "$2/kills")"' sh "$1" "$_zd" "$2" 2>&1
+printf "%s: untold_live=%s; %s\n" "$3" "$u" "$(awk "/-- -/ { g++ } \$1 != \"-0\" { s++ } END { printf \"groups=%d signals=%d\", g, s }" "$2/kills")"' sh "$1" "$_zd" "$2" 2>&1
 }
-_zb=
-for _zv in 00 01 007 -1 0 1 x; do
-	_zo=$(sv_zero "$here" "$_zv")
-	case $_zo in
-	"$_zv: group_live=no untold_live=no alive=no; groups=0 signals=0") ;;
-	*) _zb="${_zb:+$_zb | }$_zo" ;;
-	esac
-done
+sv_zeros() {
+	_zb=
+	for _zv in 00 01 007 -1 0 1 x; do
+		_zo=$(sv_zero "$1" "$_zv")
+		case $_zo in
+		"$_zv: untold_live=no; groups=0 signals=0") ;;
+		*) _zb="${_zb:+$_zb | }$_zo" ;;
+		esac
+	done
+}
+sv_zeros "$here"
 if [ -n "$_zb" ]; then
 	echo "$me: FAIL: lock zero ids: $_zb"
 	fails="$fails lock-zero-ids"
 else
-	echo "$me: ok   lock zero ids: 00, 01, 007, -1, 0, 1 and x name no group: not alive, no kill names a group or sends a signal"
+	echo "$me: ok   lock zero ids: 00, 01, 007, -1, 0, 1 and x name no group in a record: not live, no kill names a group or sends a signal"
+fi
+if sv_stage "$W/stage-zero" scripts/bench/core/lock.sh "		'' | 0* | 1 | *[!0-9]*) continue ;;" "		'' | 1 | *[!0-9]*) continue ;;"; then
+	sv_zeros "$W/stage-zero"
+	case $_zb in
+	'') echo "$me: FAIL: mutant untold-zero-accepted passed the lock zero ids case"; fails="$fails untold-zero-accepted" ;;
+	*) echo "$me: mutant untold-zero-accepted: refused by lock zero ids ($_zb)" ;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant untold-zero-accepted does not apply"
+	fails="$fails untold-zero-accepted"
 fi
 # A command's own 124, 125 and 126 are its own (correctness B1, round 1):
 # the supervisor passes the command's status through, so bench_bounded

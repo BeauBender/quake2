@@ -362,6 +362,12 @@ export SUPERVISE_CACHE
 	echo "$me: cannot build the process supervisor"
 	exit 1
 }
+# and the lock's grant (scripts/lib/grant.c, TASK258 slice 3b-2), on the
+# same cache rules
+(. "$REAL/lib/grant.sh" && gr_path > /dev/null) || {
+	echo "$me: cannot build the lock's grant"
+	exit 1
+}
 
 # ---- The stubs. --------------------------------------------------------
 mkdir -p "${tmp:?}/mk" "${tmp:?}/cov"
@@ -387,9 +393,10 @@ printf 'check token=%s entry=%s\n' "${BENCH_LOCK_TOKEN:-none}" "${BENCH_LOCK_ENT
 EOF
 # A compiler that coverage.sh takes for gcc, and its gcov: the run goes
 # through the instrumented make and then fails for want of coverage data.
-# The build of the lock run's process supervisor (TASK221 slice 3) goes to
-# the real cc, so the lock run under coverage.sh still runs.
-printf '#!/bin/sh\ncase "$*" in *supervise*) exec %s "$@" ;; esac\necho "gcc version 0 (stub)"\n' "$(command -v cc)" > "${tmp:?}/cov/cc"
+# The builds of the lock run's process supervisor (TASK221 slice 3) and of
+# its grant (TASK258 slice 3b-2) go to the real cc, so the lock run under
+# coverage.sh still runs.
+printf '#!/bin/sh\ncase "$*" in *supervise* | *grant*) exec %s "$@" ;; esac\necho "gcc version 0 (stub)"\n' "$(command -v cc)" > "${tmp:?}/cov/cc"
 printf '#!/bin/sh\nexit 0\n' > "${tmp:?}/cov/gcov"
 # A make that logs its pid and process group, then runs for 30 s: a make
 # for a KILL to land in.
@@ -437,9 +444,10 @@ mktree() {
 		mkdir -p "${T:?}/scripts/bench/core"
 		cp "$REAL/bench/core/common.sh" "${T:?}/scripts/bench/core/common.sh"
 	fi
-	# and its process supervisor from lib/ beside it (TASK221)
+	# and its process supervisor and the lock's grant from lib/ beside it
+	# (TASK221, TASK258 slice 3b-2)
 	mkdir -p "${T:?}/scripts/lib"
-	cp "$REAL/lib/supervise.sh" "$REAL/lib/supervise.c" "${T:?}/scripts/lib/"
+	cp "$REAL/lib/supervise.sh" "$REAL/lib/supervise.c" "$REAL/lib/grant.sh" "$REAL/lib/grant.c" "${T:?}/scripts/lib/"
 	LOG=${T:?}/log
 	: > "$LOG"
 	export LOG
@@ -619,9 +627,11 @@ st=0
 printf 'pins status=%s\n' "$st" >> "$LOG"
 EOF
 	BENCH_STATE=${T:?}/state
-	BENCH_LOCK_POLL=0.1
+	# BENCH_LOCK_CPU unset: its default, one cpu unit, so a gate (cpu)
+	# waits behind another cpu holder
+	unset BENCH_LOCK_CPU
 	BENCH_LOCK_WAIT=5
-	export BENCH_STATE BENCH_LOCK_POLL BENCH_LOCK_WAIT
+	export BENCH_STATE BENCH_LOCK_WAIT
 	_b=${T:?}/scripts/bench/bench.sh
 	# The gate alone, LC_ALL unset: one hold, as gate; the selftest passes
 	# straight through it.
@@ -656,7 +666,7 @@ EOF
 	grep -qx 'pins status=1' "${LOG:?}" && grep -q '^pins: cannot build framediff' "${LOG:?}" ||
 		bad "nested: the pin selftest under the gate did not pass straight through to its command; $(say)"
 	grep -q 'waiting for the lock' "${LOG:?}" "${T:?}/out" && bad "nested: a call under the gate waited for the lock; $(say)"
-	[ "$(lines '^make .* token=t-')" -eq 2 ] || bad "nested: the makes did not run under the lock; $(say)"
+	[ "$(lines '^make .* token=[0-9a-f]\{16\} ')" -eq 2 ] || bad "nested: the makes did not run under the lock; $(say)"
 	[ "$(sh "$_b" lock status)" = lock=free ] || bad "nested: the lock is not free after the gate"
 	# LC_ALL=POSIX: the run under the lock has it back.
 	: > "${LOG:?}"
@@ -688,7 +698,7 @@ EOF
 	grep -q 'held by other' "${T:?}/out" || bad "nested: the gate did not name the holder; $(say)"
 	[ ! -s "${LOG:?}" ] || bad "nested: a gate without the lock ran its checks or makes; $(say)"
 	reaped "$_hp" || true
-	unset BENCH_STATE BENCH_LOCK_POLL BENCH_LOCK_WAIT
+	unset BENCH_STATE BENCH_LOCK_CPU BENCH_LOCK_WAIT
 	[ "$fails" -eq 0 ]
 }
 
@@ -700,11 +710,11 @@ t_cov_lc() {
 	BENCH_STATE=${T:?}/state
 	export BENCH_STATE
 	run 120 env -u LC_ALL PATH="$COVPATH" sh "${T:?}/scripts/coverage.sh"
-	[ "$(lines '^make .* COVERAGE=1 .* token=t-[^ ]* entry=unset lc=unset$')" -eq 1 ] ||
+	[ "$(lines '^make .* COVERAGE=1 .* token=[0-9a-f]\{16\} entry=unset lc=unset$')" -eq 1 ] ||
 		bad "cov-lc: the instrumented make did not run under the lock with the caller's LC_ALL (unset); $(say)"
 	: > "${LOG:?}"
 	run 120 env LC_ALL=POSIX PATH="$COVPATH" sh "${T:?}/scripts/coverage.sh"
-	[ "$(lines '^make .* COVERAGE=1 .* token=t-[^ ]* entry=unset lc=POSIX$')" -eq 1 ] ||
+	[ "$(lines '^make .* COVERAGE=1 .* token=[0-9a-f]\{16\} entry=unset lc=POSIX$')" -eq 1 ] ||
 		bad "cov-lc: the instrumented make did not run under the lock with the caller's LC_ALL (POSIX); $(say)"
 	[ "$(sh "${T:?}/scripts/bench/bench.sh" lock status)" = lock=free ] || bad "cov-lc: the lock is not free afterwards"
 	unset BENCH_STATE
@@ -722,12 +732,11 @@ wait_line() {
 	done
 	return 0
 }
-# lock_down: the lock in T is free, or its holder is stale (its lock shell,
-# its command and that command's process group all gone; the next taker
-# reclaims it).
+# lock_down: the lock in T is free (since TASK258 slice 3b-2 the grant
+# is held only while its process lives, so no stale holder is listed).
 lock_down() {
 	case $(sh "${T:?}/scripts/bench/bench.sh" lock status) in
-	lock=free | *' alive=no '*) return 0 ;;
+	lock=free) return 0 ;;
 	esac
 	return 1
 }

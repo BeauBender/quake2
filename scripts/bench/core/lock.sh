@@ -1,131 +1,124 @@
 # scripts/bench/core/lock.sh: the host lock, one heavy job at a time.
 #
-# The lock is the directory <state>/lock, made with mkdir (atomic: of two
-# callers, exactly one makes it). Its holder file, <state>/lock/holder,
-# carries
-#   label=<label> pid=<lock shell> child=<supervisor> start=<UTC> token=<token>
-# one per line (child= is the command's supervisor since TASK221 slice 3;
-# an older harness wrote the command itself there). The maker writes it to a temporary name and links it into
-# place (ln, which fails when a holder file is there already, so it never
-# replaces another maker's), then checks that the lock directory is still
-# the one it made (its inode, read right after the mkdir) and still carries
-# its token; otherwise it takes its holder back out and waits like any
-# caller. So a maker that stalls between the mkdir and the write for longer
-# than the grace below, while a waiter reclaims the directory and a third
-# caller makes it again, backs off instead of holding the lock with it. The
-# holder then rewrites the file with the supervisor's pid by a rename. The
-# state directory is $BENCH_STATE, else $XDG_CACHE_HOME/bench-state, else
-# $HOME/.cache/bench-state: per user, the same for every repository and
-# worktree, and refused inside a git work tree.
+# The lock is the grant (scripts/lib/grant.c, built on first use by
+# scripts/lib/grant.sh; TASK258 slice 3b-2, record 0017). bench.sh lock
+# run [--quiet] [--needs WORDS] asks it for a set of resources (timing,
+# display, simulator, cpu, exclusive; no --needs asks for cpu, --quiet adds
+# timing), with --cpu "${BENCH_LOCK_CPU:-1}" and --wait "$BENCH_LOCK_WAIT"
+# (default 3600), in the grant's state directory <state>/grant (mode
+# 0700, made by bench_lock_init). The grant holds each unit by an flock of
+# its own process, so the kernel frees it when the grant ends, however it
+# ends: there is no holder directory, no queue of the shell's, no reclaim,
+# and no pid is read. Its waiters are served in arrival order; a set is
+# granted whole or not at all. The state directory is $BENCH_STATE, else
+# $XDG_CACHE_HOME/bench-state, else $HOME/.cache/bench-state: per user,
+# the same for every repository and worktree, and refused inside a git
+# work tree.
 #
-# Waiting: a caller that finds the lock held polls every BENCH_LOCK_POLL
-# seconds (default 2; at least 0.01, and a poll longer than the whole wait
-# is cut to it), in the foreground, for at most BENCH_LOCK_WAIT seconds
-# (default 3600), then exits 75 naming the holder's label.
+# lock run becomes (exec) the grant, so the lock run's pid is the grant's,
+# and the grant runs the internal command "bench.sh lock held" once the
+# set is granted: the lock shell. It writes a lock.log row (granted, with
+# the label, the needs and the seconds waited), the quiet marker with
+# --quiet, and runs the command under the process supervisor; its release
+# (the EXIT trap) waits for the hold's live records, removes the quiet
+# marker and the records directory, and writes the freed row (the label
+# and the seconds held). The grant frees the set once the lock shell is
+# reaped. Its status is the lock shell's: the command's own, 75 when the
+# wait ran out, 125 when the supervisor could not empty its group, 127
+# when the command cannot be run, and the grant's own 69 (a nested call
+# that needs more than its holder holds, refused at once), 70 (the grant's
+# state cannot be used) and 78 (BENCH_LOCK_CPU differs from the count the
+# state records), which pass through.
 #
-# The queue (FIX106): waiters are served in arrival order. On arrival a
-# waiter makes a ticket in <state>/queue with mktemp (tmp.<pid>.XXXXXX),
-# writes pid=, label= and since= (UTC) into it, and renames it to
-# w.<time>.<pid>.<random>: the time from Time::HiRes, zero-padded to
-# 12.6 digits (whole seconds from date when perl fails), the pid to 10, so
-# the names sort by arrival. Only the waiter whose ticket sorts first among
-# the live ones tries the mkdir, and the reclaims below; every other one
-# naps. A ticket (or temporary) whose waiter is gone
-# (bench_lock_waiter_running on its pid: kill -0 fails, or ps succeeds with
-# a state starting with Z, a zombie, KILLed and not yet reaped; a failed or
-# empty ps keeps it) is removed by whichever waiter sees it (and left out
-# of lock status), and so is a ticket that carries the
-# waiter's own pid but is not its own (stale: a dead waiter's pid, reused
-# by this one), so a waiter killed while queued holds up the next one for
-# one poll. A waiter takes its ticket out the moment its mkdir succeeds,
-# and the EXIT trap takes it out on every other exit (giving up, TERM,
-# INT, HUP); a maker that backs off puts it back under its first key, so
-# it keeps its place. A holder that releases and asks again so gets a
-# later ticket than every waiter. Only regular files in the queue are
-# read, never a link: anything else with a ticket's name (a FIFO would
-# block whoever opens it) is skipped and left in place, by the waiters
-# and by lock status.
+# Waiting: the grant's events go to a file in TMPDIR, unlinked at once and
+# read by a small watcher (bench_lock_watch) that the grant cannot block
+# (a regular file never stalls a write). At the first decision that did
+# not grant it prints one "waiting for the lock" line naming the needs and
+# the holders (lock status's view) and ends; it also ends at the grant's
+# first other event, or when the grant is gone. Past the wait the grant
+# says "grant: the wait bound passed" and exits 75.
 #
-# Re-entry: the holder exports BENCH_LOCK_TOKEN to its command. A nested
-# call passes straight through only when that variable equals the token in
-# the holder file; any other value (empty, stale or forged) waits like any
-# caller.
+# Re-entry: the lock shell exports BENCH_LOCK_TOKEN, the grant's token, to
+# its command. lock run passes it to the grant as GRANT_TOKEN (and no
+# GRANT_TOKEN of the caller's), so a nested call whose set lies inside its
+# holder's runs at once (the grant's pass-through), one that needs more is
+# refused (69), and a stale or forged token asks like any caller. The lock
+# shell of a pass-through writes the quiet marker with --quiet (only when
+# no live one is there) and becomes the command.
 #
-# Reclaim: a lock whose holder pid and child pid are both gone (kill -0
-# fails), and whose command's process group (as its supervisor named it in
-# the lock directory, or, from an older harness, child=) has no member left, is
-# reclaimed and the reclaim is logged, on standard error and in
-# <state>/lock.log. Two waiters that see the same dead holder race for the
-# guard directory <state>/reclaim.<token> (mkdir again): the winner reads
-# the holder again under the guard and removes the lock only if it still
-# carries that token and its pids are still gone; then every waiter goes
-# back to mkdir, so exactly one gets the lock. A lock directory that has no
-# holder file for BENCH_LOCK_GRACE seconds (default 10; its maker died
-# between mkdir and the write) is reclaimed the same way, by rmdir, which
-# fails if a slow maker wrote its holder meanwhile. A caller killed with
-# SIGKILL in the middle of a reclaim leaves its guard behind and blocks that
-# one reclaim; remove the reclaim.* directory by hand.
+# Signals: the grant sends INT (unless ignored), TERM and HUP on to the
+# lock shell as TERM, and exits with the lock shell's status (143); a
+# signal to the process group (a terminal's Ctrl-C) reaches the lock shell
+# too, which then takes its own INT or the grant's TERM first: 130 or 143. The lock shell's INT, TERM and HUP traps
+# stop the command (bench_stop_group: TERM to the supervisor, which sends
+# the group TERM and CONT, KILL after bench_lock_grace) and wait for the
+# supervisor's "reaped" event before the release. A KILL of the lock shell
+# frees the grant at once: the supervisor sees its parent go and stops the
+# group, and that stop can overlap the next grant. A KILL of the grant
+# alone (the lock run's pid) frees the grant at once too, and the lock
+# shell runs its command on. Record 0016 rests the lock's guarantee on
+# each run's quiet evidence, so the overlap costs at most a measurement
+# that refuses itself (docs/runbook/TASK258.md).
 #
-# The command: lock run runs it under the process supervisor
-# (scripts/lib/supervise.c, through bench_bounded_run, TASK221 slice 3),
-# with no wall time: it leads a process group of its own, with every
-# signal at its default (its own traps run), and the supervisor owns its
-# reap. Its standard input is the caller's, or /dev/null when that is a
-# terminal. The group is in the background: a command that uses the
-# terminal (sets it with stty, or writes to it under stty tostop) is
-# stopped by the terminal, and stays stopped, holding the lock, until a
-# signal stops the lock shell (74 is gone: the supervisor does not tell a
-# stopped command apart). A terminal's Ctrl-C reaches the lock shell, not
-# the command. The holder file's child= is the supervisor's pid. The
-# supervisor shares the lock shell's process group, so neither pid stands
-# for the command's group: the supervisor's events file is kept in the lock
-# directory (<state>/lock/bench-sv.<pid>.<random>, BENCH_BOUNDED_EVDIR),
-# and its "spawned ... pgid=<pgid>" line, which the supervisor writes just
-# after the spawn, before it watches the group, names that group to the
-# waiters (bench_lock_group_live). The window left is from posix_spawnp's
-# return to that write, a few instructions: a KILL of the lock shell's
-# whole group that lands there leaves the command running with no group
-# named, and the lock can then be reclaimed while it runs. A KILL of the
-# supervisor alone has the same window (137 with no "spawned" and no
-# "reaped": the events file is removed and the lock freed while the
-# command runs). The file goes
-# with the bounded run's end, and with the lock's release or reclaim.
-#
-# Release: the EXIT, INT, TERM and HUP traps of bench.sh call
-# bench_lock_release, which removes the lock only while the holder file
-# still carries this process's token. On INT, TERM or HUP the lock shell
-# first stops the command (bench_stop_group: TERM to the supervisor, which
-# sends the group TERM and CONT, KILL after bench_lock_grace, twice
-# BENCH_STOP_GRACE and at least BENCH_STOP_GRACE + 5 s, clamped to
-# 999999999 s, so that a nested
-# bench.sh stopping a group of its own with that grace finishes first) and
-# waits for the supervisor: the lock is never freed before its "reaped"
-# event. When the command exits, what it left running in its group is
-# stopped the same way by the supervisor before it returns. So nothing
-# left in the command's process group outlives the lock. If the lock shell
-# itself is KILLed, the supervisor sees its parent go and stops the group
-# (parent-gone). If the supervisor alone is KILLed, the lock shell finds
-# its "spawned" event with no "reaped" one and takes it as the
-# supervisor's 126 (bench_bounded_lost, review round 2, security B1): the
-# group is recorded, the release waits while it has a member, and the
-# lock run exits 125. Whatever kills the lock shell or the supervisor
-# after the "spawned" line (a KILL of the lock shell's whole process group
-# takes both; a supervisor that then cannot empty the group exits 126 with
-# no shell left to record it), the waiters take the lock as alive while
-# the group named in the lock directory has a member
-# (bench_lock_group_live), and reclaim it once the group is empty; only
-# the window before that line, above, is open. A pid that leads a new
-# group under the same id before the reclaim keeps the lock until it
-# ends, as child= did before.
+# The command: the lock shell runs it under the process supervisor
+# (scripts/lib/supervise.c, through bench_bounded_run), with no wall time:
+# it leads a process group of its own, with every signal at its default,
+# and the supervisor owns its reap. Its standard input is the caller's, or
+# /dev/null when that is a terminal. The group is in the background: a
+# command that uses the terminal is stopped by it, and stays stopped,
+# holding the lock, until a signal stops the lock shell. The supervisor's
+# events file is in TMPDIR, like any bounded run's. If the supervisor
+# alone is KILLed, the lock shell finds its "spawned" event with no
+# "reaped" one and takes it as the supervisor's 126 (bench_bounded_lost):
+# the group is recorded, the release waits while it has a member, and the
+# lock run exits 125.
 #
 # Commands that could not be stopped (FIX184, TASK221): a supervisor that
 # could not empty its command's process group (its 126, "could not stop"),
 # under the lock or in a bench.sh under it, has the group recorded in the
-# lock directory before anything is freed (bench_bounded_untold), and the
+# hold's records directory before anything is freed (bench_bounded_untold), and the
 # lock run exits 125 and says so.
 #
+# The bridge to the mkdir lock, for the switch only (TASK258 slice 3b-2
+# review, security I1; its removal is a card of its own, once no tree on
+# the host runs the mkdir lock). A tree on an older commit takes the lock
+# by making the directory <state>/lock with a holder file in it, and never
+# looks at the grant; so the two generations exclude each other through
+# that directory. The lock shell keeps an old-format holder there for the
+# life of its hold (bench_lock_old_take, before the "granted" row):
+#   label=<label> pid=<the lock shell> child=<the grant> start=<UTC>
+#   token=<the grant's token>
+# made as the older tree makes it (mkdir, then a holder file written to a
+# temporary name and linked into place), which an older tree takes as held
+# while either pid lives; the release removes it, with the directory.
+# Under an older tree's hold (<state>/lock holds a live holder whose
+# token= is the caller's BENCH_LOCK_TOKEN and names no grant hold:
+# bench_lock_old_mine), lock run passes straight through, as the older
+# tree does, without asking the grant, so BENCH_LOCK_TOKEN keeps the outer
+# token all the way down. Otherwise, before it asks the grant, lock run
+# waits, at most BENCH_LOCK_WAIT
+# seconds, then 75, while <state>/lock holds a live holder that is not its
+# own (its token= is not the caller's BENCH_LOCK_TOKEN) and is no lock
+# shell's (its token names no live grant hold; bench_lock_old_wait),
+# by the older tree's rules (bench_lock_old_live: pid= or child= answers
+# kill -0, or child= names a process group with a member; a directory with
+# no holder file yet counts as held for 10 s from when it is first seen).
+# That wait starts the one bound: the grant gets what is left of it.
+# The lock shell then takes the directory, waiting until the same bound
+# for a live holder (the older tree may take it in between), and removes a
+# dead holder's directory as the older tree does (bench_lock_old_reclaim:
+# under the guard <state>/reclaim.<token>, and a "reclaimed a stale lock"
+# row in lock.log). So while the bridge lasts, two grants (a display and a
+# cpu one, say) do not run at once either: the second waits for the
+# first's holder in <state>/lock.
+#
+# The records directory of a hold is <state>/held/<token> (TASK258 slice
+# 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
+# record; <state>/held is made by bench_lock_init, mode 0700. Only the
+# hold's own release and lock status read it; the release removes it.
+#
 # A group record (TASK221) is written under the group's id <pgid>, as
-# <state>/lock/untold.<pgid>:
+# <state>/held/<token>/untold.<pgid>:
 #   pid=<pgid> start=- written=<when the record is written>
 #   token=<the hold> group=<pgid>
 # one per line (bench_lock_record; written= is in ps's form of a start
@@ -137,43 +130,51 @@
 # (bench_lock_untold_reused): the group emptied, and a process that took
 # the id after the record was written leads a new group under it, which
 # then holds nothing (security I2, round 1). A ps that gives no answer, or
-# a group with no leader left, keeps the lock. bench_lock_alive, for
-# waiters and lock status, takes the lock as alive while a record is live
-# (bench_lock_untold_live); the lock shell's release waits for every live
-# record, saying so, with INT, TERM and HUP ignored, before it frees the
-# lock and its quiet marker. A record from an older harness, with neither
+# a group with no leader left, keeps the lock. The lock shell's release
+# waits for every live record (bench_lock_untold_live), saying so, with
+# INT, TERM and HUP ignored, before it frees the lock and its quiet
+# marker; lock status shows them. A record from an older harness, with neither
 # group= nor hand=, holds the lock while its pid answers kill -0.
 #
 # A hand record (TASK221, review round 2) is written for a bounded command
 # whose supervisor could not empty its group (its 126) but named no group
 # (no "spawned" event: a failed events write, or its "cannot watch the
 # command"), under the supervisor's pid <id> (the bounding shell's when
-# there is none), as <state>/lock/untold.<id>:
+# there is none), as <state>/held/<token>/untold.<id>:
 #   pid=<id> start=- written=<when the record is written>
 #   token=<the hold> hand=<id>
 # Nothing tells when such a command is gone, so it holds the lock until a
-# person removes the record (rm -f <state>/lock/untold.<id>); the lock
-# shell's release waits for that, and so do the waiters. Each line that
-# shows the lock names a hand record as one, with that rm -f, its path in
-# single quotes (bench_lock_hand_rm), since the record's own line can be
-# lost (a caller that sends its standard error to /dev/null, as snap.sh and
-# host.sh do; review round 3): the line bench_lock_record prints, the
-# release's keep note, the waiters' line, and lock status ("hand=<ids>" on
-# the lock line, then "hand=<id> rm -f '<path>'" for each).
+# person removes the record (rm -f <state>/held/<token>/untold.<id>); the
+# lock shell's release waits for that. Each line that shows a hand record
+# names it as one, with that rm -f, its path in single quotes
+# (bench_lock_hand_rm), since the record's own line can be lost (a caller
+# that sends its standard error to /dev/null, as snap.sh and host.sh do;
+# review round 3): the line bench_lock_record prints, the release's keep
+# note, and lock status ("hand=<ids>" on the lock line, then
+# "hand=<id> rm -f '<path>'" for each).
 
 BENCH_STATE_DIR=
-BENCH_LOCK_DIR=
+BENCH_LOCK_GRANT=
+BENCH_LOCK_HELD=
+BENCH_LOCK_HOLD=
 BENCH_LOCK_LOG=
 BENCH_LOCK_OWNED=
 BENCH_LOCK_MINE=
-BENCH_LOCK_SINCE=
+BENCH_LOCK_LABEL=
+BENCH_LOCK_T1=
+BENCH_GRANT=
+BENCH_LOCK_OLD=
+BENCH_LOCK_OLDH=
+BENCH_LOCK_OLDOWN=
+BENCH_LOCK_OLDBARE=
+# Load-bearing: bench_lock_old_free removes the path BENCH_LOCK_OLDTMP names
+# and frees <state>/lock by BENCH_LOCK_BRIDGE, so neither may come in from
+# the environment; only bench_lock_old_take sets them, OLDTMP from mktemp
+# (review round 3, security N5).
+BENCH_LOCK_BRIDGE=
+BENCH_LOCK_OLDTMP=
+BENCH_LOCK_OLDWAITED=
 BENCH_LOCK_GUARD=
-BENCH_LOCK_QUEUE=
-BENCH_LOCK_KEY=
-BENCH_LOCK_QSINCE=
-BENCH_LOCK_TICKET=
-BENCH_LOCK_TICKET_TMP=
-BENCH_LOCK_AHEAD=0
 
 # bench_lock_init: resolves and makes the state directory.
 bench_lock_init() {
@@ -185,286 +186,36 @@ bench_lock_init() {
 	fi
 	bench_outside_repo "$BENCH_STATE_DIR" "the lock state directory (BENCH_STATE)"
 	mkdir -p "${BENCH_STATE_DIR:?}" || bench_die 2 "cannot make the lock state directory"
-	BENCH_LOCK_DIR=${BENCH_STATE_DIR:?}/lock
 	BENCH_LOCK_LOG=${BENCH_STATE_DIR:?}/lock.log
-	BENCH_LOCK_QUEUE=${BENCH_STATE_DIR:?}/queue
-}
-
-# bench_lock_enqueue <label>: puts this waiter's ticket in the queue (see
-# the top), under the key it took first (BENCH_LOCK_KEY: the time and the
-# pid; the random part after it is new), so a ticket put back keeps its
-# place.
-bench_lock_enqueue() {
-	if [ -z "$BENCH_LOCK_KEY" ]; then
-		_lq_t=$(perl -MTime::HiRes=time -e 'printf "%019.6f", time' 2> /dev/null) || _lq_t=
-		case $_lq_t in
-		[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]) ;;
-		*) _lq_t=$(printf '%012d.000000' "$(date +%s)") ;;
-		esac
-		BENCH_LOCK_KEY=$_lq_t.$(printf '%010d' "$$")
-		BENCH_LOCK_QSINCE=$(bench_utc)
-	fi
-	mkdir -p "${BENCH_LOCK_QUEUE:?}" 2> /dev/null || bench_die 2 "cannot make the lock queue in the state directory"
-	BENCH_LOCK_TICKET_TMP=$(mktemp "${BENCH_LOCK_QUEUE:?}/tmp.$$.XXXXXX" 2> /dev/null) || BENCH_LOCK_TICKET_TMP=
-	if [ -z "$BENCH_LOCK_TICKET_TMP" ] ||
-		! printf 'pid=%s\nlabel=%s\nsince=%s\n' "$$" "$1" "$BENCH_LOCK_QSINCE" > "$BENCH_LOCK_TICKET_TMP" 2> /dev/null; then
-		bench_die 2 "cannot write a ticket in the lock queue"
-	fi
-	# Named before the rename, so the EXIT trap removes it from then on.
-	BENCH_LOCK_TICKET=${BENCH_LOCK_QUEUE:?}/w.$BENCH_LOCK_KEY.${BENCH_LOCK_TICKET_TMP##*.}
-	mv -f "$BENCH_LOCK_TICKET_TMP" "$BENCH_LOCK_TICKET" 2> /dev/null || bench_die 2 "cannot write a ticket in the lock queue"
-	BENCH_LOCK_TICKET_TMP=
-}
-
-# bench_lock_unqueue: takes this process's ticket (and its temporary) out
-# of the queue.
-bench_lock_unqueue() {
-	if [ -n "$BENCH_LOCK_TICKET" ]; then rm -f "${BENCH_LOCK_TICKET:?}"; fi
-	if [ -n "$BENCH_LOCK_TICKET_TMP" ]; then rm -f "${BENCH_LOCK_TICKET_TMP:?}"; fi
-	BENCH_LOCK_TICKET=
-	BENCH_LOCK_TICKET_TMP=
-	return 0
-}
-
-# bench_lock_waiter_running <pid>: the waiter of a ticket or a temporary is
-# still there. Dead only when kill -0 fails, or ps succeeds with a state
-# that starts with Z (a zombie: KILLed, not yet reaped, which still answers
-# kill -0). A ps that fails (not on PATH, a fork failure, a sandbox) leaves
-# the answer to kill -0, asked again; a ps that succeeds and prints nothing
-# is no Z, so running. So a reader whose ps is broken never removes a live
-# waiter's ticket.
-bench_lock_waiter_running() {
-	bench_pid_alive "$1" || return 1
-	_wr_s=$(ps -o stat= -p "$1" 2> /dev/null) || { bench_pid_alive "$1"; return; }
-	case $_wr_s in Z*) return 1 ;; esac
-	return 0
-}
-
-# bench_lock_head <label>: this waiter's ticket comes first among the live
-# ones. Puts the ticket back when it is gone; removes every ticket and
-# temporary whose waiter is gone, and a ticket with this process's pid
-# that is not its own; counts the live tickets ahead of this one
-# (BENCH_LOCK_AHEAD). The glob sorts by name (bench.sh sets LC_ALL=C).
-bench_lock_head() {
-	if [ -z "$BENCH_LOCK_TICKET" ] || [ ! -e "$BENCH_LOCK_TICKET" ]; then bench_lock_enqueue "$1"; fi
-	BENCH_LOCK_AHEAD=0
-	_lh_mine=${BENCH_LOCK_TICKET##*/}
-	_lh_past=
-	for _lh_f in "${BENCH_LOCK_QUEUE:?}"/*; do
-		_lh_n=${_lh_f##*/}
-		case $_lh_n in
-		"$_lh_mine") _lh_past=1 ;;
-		w.*)
-			# A regular file only, never a link: a FIFO would block the read.
-			if [ ! -f "$_lh_f" ] || [ -h "$_lh_f" ]; then continue; fi
-			_lh_h=$(cat "$_lh_f" 2> /dev/null) || continue
-			_lh_p=$(bench_kv "$_lh_h" pid)
-			# Gone: kill -0 fails, or a zombie (KILLed, not yet reaped); or
-			# stale: this process's own pid on a ticket that is not its own
-			# (a dead waiter's pid, reused by this one).
-			if [ "$_lh_p" = "$$" ] || ! bench_lock_waiter_running "$_lh_p"; then
-				rm -f "$_lh_f"
-			elif [ -z "$_lh_past" ]; then
-				BENCH_LOCK_AHEAD=$((BENCH_LOCK_AHEAD + 1))
-			fi
-			;;
-		tmp.*)
-			_lh_p=${_lh_n#tmp.}
-			bench_lock_waiter_running "${_lh_p%%.*}" || rm -f "$_lh_f"
-			;;
-		esac
-	done
-	[ "$BENCH_LOCK_AHEAD" -eq 0 ]
-}
-
-# bench_lock_holder: the holder file's text, empty when there is none.
-bench_lock_holder() {
-	cat "${BENCH_LOCK_DIR:?}/holder" 2> /dev/null || true
-}
-
-# bench_lock_mine: this process runs under the lock already, through the
-# token its holder exported.
-bench_lock_mine() {
-	[ -n "${BENCH_LOCK_TOKEN:-}" ] || return 1
-	[ "$(bench_kv "$(bench_lock_holder)" token)" = "$BENCH_LOCK_TOKEN" ]
-}
-
-# bench_lock_write <label> <child> [new]: writes the holder file, whole, to
-# a temporary name, then into place: with "new" by a hard link, which fails
-# when there is a holder file already; else by a rename, which replaces
-# this process's own.
-bench_lock_write() {
-	# A temporary file mktemp makes (a name no other process knows ahead, so
-	# none can plant a link there; FIX184, round 1).
-	_lw_t=$(mktemp "${BENCH_LOCK_DIR:?}/holder.tmp.XXXXXX" 2> /dev/null) || return 1
-	if ! printf 'label=%s\npid=%s\nchild=%s\nstart=%s\ntoken=%s\n' \
-		"$1" "$$" "$2" "$BENCH_LOCK_SINCE" "$BENCH_LOCK_MINE" > "$_lw_t" 2> /dev/null; then
-		rm -f "$_lw_t"
-		return 1
-	fi
-	if [ "${3:-}" = new ]; then
-		_lw_st=0
-		ln "$_lw_t" "${BENCH_LOCK_DIR:?}/holder" 2> /dev/null || _lw_st=1
-		rm -f "$_lw_t"
-		return "$_lw_st"
-	fi
-	mv -f "$_lw_t" "${BENCH_LOCK_DIR:?}/holder" 2> /dev/null && return 0
-	rm -f "$_lw_t"
-	return 1
-}
-
-# bench_dir_id <dir>: the inode of <dir>, empty when it is gone.
-bench_dir_id() {
-	ls -di "$1" 2> /dev/null | awk '{ print $1 }'
-}
-
-# bench_lock_reclaim <token>: removes the lock left by the dead holder that
-# carried <token> (empty: a lock with no holder file). Returns 0 when it
-# removed the lock.
-bench_lock_reclaim() {
-	case $1 in
-	*[!A-Za-z0-9-]*) return 1 ;;
+	# the grant's state (mode 0700): an absolute path built here, whose
+	# last component is "grant", never one that ends in /, . or ..
+	_li_p=$(cd "${BENCH_STATE_DIR:?}" 2> /dev/null && pwd -P) || _li_p=
+	case $_li_p in
+	/*) ;;
+	*) bench_die 2 "cannot resolve the lock state directory" ;;
 	esac
-	BENCH_LOCK_GUARD=${BENCH_STATE_DIR:?}/reclaim.${1:-noholder}
-	if ! mkdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then
-		BENCH_LOCK_GUARD=
-		return 1
+	BENCH_LOCK_GRANT=${_li_p%/}/grant
+	if [ ! -d "${BENCH_LOCK_GRANT:?}" ]; then
+		mkdir -m 700 "${BENCH_LOCK_GRANT:?}" 2> /dev/null || [ -d "${BENCH_LOCK_GRANT:?}" ] || bench_die 2 "cannot make the lock's grant directory"
 	fi
-	_lr_st=1
-	_lr_h=$(bench_lock_holder)
-	_lr_tok=$(bench_kv "$_lr_h" token)
-	if [ -n "$1" ]; then
-		if [ "$_lr_tok" = "$1" ] && ! bench_lock_alive "$_lr_h"; then
-			rm -f "${BENCH_LOCK_DIR:?}/holder" "${BENCH_LOCK_DIR:?}"/holder.tmp.* "${BENCH_LOCK_DIR:?}"/untold.* "${BENCH_LOCK_DIR:?}"/bench-sv.*
-			if rmdir "${BENCH_LOCK_DIR:?}" 2> /dev/null; then _lr_st=0; fi
-		fi
-	elif [ -d "${BENCH_LOCK_DIR:?}" ] && [ ! -e "${BENCH_LOCK_DIR:?}/holder" ] && ! bench_lock_untold_live && ! bench_lock_group_live; then
-		rm -f "${BENCH_LOCK_DIR:?}"/holder.tmp.* "${BENCH_LOCK_DIR:?}"/untold.* "${BENCH_LOCK_DIR:?}"/bench-sv.*
-		if rmdir "${BENCH_LOCK_DIR:?}" 2> /dev/null; then _lr_st=0; fi
+	# the older tree's lock directory, which the bridge keeps (see the top)
+	BENCH_LOCK_OLD=${BENCH_STATE_DIR:?}/lock
+	# the holds' records (see the top), one directory per hold
+	BENCH_LOCK_HELD=${BENCH_STATE_DIR:?}/held
+	if [ ! -d "${BENCH_LOCK_HELD:?}" ]; then
+		mkdir -m 700 "${BENCH_LOCK_HELD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HELD:?}" ] || bench_die 2 "cannot make the lock's records directory"
 	fi
-	rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
-	BENCH_LOCK_GUARD=
-	if [ "$_lr_st" -eq 0 ]; then
-		_lr_l=$(bench_kv "$_lr_h" label)
-		_lr_p=$(bench_kv "$_lr_h" pid)
-		_lr_line="reclaimed a stale lock: label=${_lr_l:-none} pid=${_lr_p:-none} (gone) by pid=$$"
-		bench_note "$_lr_line"
-		printf '%s %s\n' "$(bench_utc)" "$_lr_line" >> "${BENCH_LOCK_LOG:?}" 2> /dev/null || true
-	fi
-	return "$_lr_st"
 }
 
-# bench_lock_acquire <label>: takes the lock, waiting as described above.
-# Returns 0 with the lock held (BENCH_LOCK_OWNED=1), 75 when the wait ran
-# out, 2 on a bad setting.
-bench_lock_acquire() {
-	_la_label=$1
-	_la_wait=${BENCH_LOCK_WAIT:-3600}
-	_la_poll=${BENCH_LOCK_POLL:-2}
-	_la_grace=${BENCH_LOCK_GRACE:-10}
-	bench_is_uint "$_la_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
-	bench_is_uint "$_la_grace" || bench_die 2 "BENCH_LOCK_GRACE is whole seconds"
-	if ! bench_is_num "$_la_poll" || ! awk -v p="$_la_poll" 'BEGIN { exit !(p >= 0.01) }'; then
-		bench_die 2 "BENCH_LOCK_POLL is a number of seconds, at least 0.01"
-	fi
-	if [ "$_la_wait" -gt 0 ] && awk -v p="$_la_poll" -v w="$_la_wait" 'BEGIN { exit !(p > w) }'; then
-		_la_poll=$_la_wait
-	fi
-	_la_t0=$(date +%s)
-	_la_rand=$(od -An -N6 -tx1 /dev/urandom 2> /dev/null | tr -dc '0-9a-f') || _la_rand=
-	BENCH_LOCK_MINE=t-$$-$_la_t0-${_la_rand:-0}
-	_la_said=
-	_la_bare=
-	BENCH_LOCK_KEY=
-	bench_lock_enqueue "$_la_label"
-	while :; do
-		_la_head=
-		if bench_lock_head "$_la_label"; then _la_head=1; fi
-		if [ -z "$_la_head" ]; then
-			# Behind an earlier waiter: nap below.
-			_la_bare=
-		elif mkdir "${BENCH_LOCK_DIR:?}" 2> /dev/null; then
-			# Out of the queue the moment the directory is made, so the next
-			# waiter comes first; a maker that backs off below puts its ticket
-			# back under its first key.
-			bench_lock_unqueue
-			_la_id=$(bench_dir_id "$BENCH_LOCK_DIR")
-			BENCH_LOCK_OWNED=1
-			BENCH_LOCK_SINCE=$(bench_utc)
-			if bench_lock_write "$_la_label" "" new; then
-				if [ -n "$_la_id" ] && [ "$(bench_dir_id "$BENCH_LOCK_DIR")" = "$_la_id" ] &&
-					[ "$(bench_kv "$(bench_lock_holder)" token)" = "$BENCH_LOCK_MINE" ]; then
-					return 0
-				fi
-				# The holder landed in a directory this process did not make
-				# (a waiter reclaimed this one during a stall, and another
-				# caller made it again): take it back out.
-				if [ "$(bench_kv "$(bench_lock_holder)" token)" = "$BENCH_LOCK_MINE" ]; then
-					rm -f "${BENCH_LOCK_DIR:?}/holder"
-				fi
-			fi
-			# A reclaimer took the directory before the holder file landed.
-			BENCH_LOCK_OWNED=
-			bench_lock_enqueue "$_la_label"
-		fi
-		_la_h=$(bench_lock_holder)
-		_la_tok=$(bench_kv "$_la_h" token)
-		if [ -z "$_la_head" ]; then
-			:
-		elif [ -n "$_la_tok" ]; then
-			_la_bare=
-			if ! bench_lock_alive "$_la_h"; then
-				if bench_lock_reclaim "$_la_tok"; then continue; fi
-			fi
-		elif [ -d "${BENCH_LOCK_DIR:?}" ]; then
-			_la_now=$(date +%s)
-			if [ -z "$_la_bare" ]; then
-				_la_bare=$_la_now
-			elif [ $((_la_now - _la_bare)) -ge "$_la_grace" ]; then
-				_la_bare=
-				if bench_lock_reclaim ""; then continue; fi
-			fi
-		else
-			# Released meanwhile: try again at once, unless mkdir itself keeps
-			# failing (the state directory is not writable).
-			_la_miss=$((${_la_miss:-0} + 1))
-			[ "$_la_miss" -ge 50 ] && bench_die 2 "cannot make the lock directory in the state directory"
-			continue
-		fi
-		_la_miss=0
-		if [ -n "$_la_h" ]; then
-			_la_who="held by $(bench_kv "$_la_h" label) (pid $(bench_kv "$_la_h" pid), since $(bench_kv "$_la_h" start))"
-		elif [ -d "${BENCH_LOCK_DIR:?}" ] && bench_lock_untold_live; then
-			_la_who="held by a command under it that could not be stopped (recorded pid $BENCH_LOCK_UNTOLD)"
-		elif [ -d "${BENCH_LOCK_DIR:?}" ]; then
-			_la_who="held by a holder that has not written its holder file yet"
-		else
-			_la_who=free
-		fi
-		# a hand record holds it however the holder stands: named, with
-		# its removal (review round 3)
-		if [ "$_la_who" != free ] && [ -d "${BENCH_LOCK_DIR:?}" ] && bench_lock_untold_live && [ -n "$BENCH_LOCK_HAND" ]; then
-			_la_who="$_la_who; $(bench_lock_hand_note)"
-		fi
-		_la_q=
-		if [ "$BENCH_LOCK_AHEAD" -gt 0 ]; then
-			_la_q=", behind $BENCH_LOCK_AHEAD earlier waiter"
-			[ "$BENCH_LOCK_AHEAD" -eq 1 ] || _la_q=${_la_q}s
-		fi
-		if [ $(($(date +%s) - _la_t0)) -ge "$_la_wait" ]; then
-			bench_note "the lock is still $_la_who after $_la_wait s$_la_q; giving up"
-			bench_lock_unqueue; return 75
-		fi
-		if [ -z "$_la_said" ]; then
-			if [ "$_la_who" = free ]; then
-				bench_note "waiting for the lock$_la_q; at most $_la_wait s"
-			else
-				bench_note "waiting for the lock $_la_who$_la_q; at most $_la_wait s"
-			fi
-			_la_said=1
-		fi
-		bench_nap "$_la_poll"
-	done
+# bench_lock_hold <token>: sets BENCH_LOCK_HOLD to the records directory
+# of the hold <token>, <state>/held/<token>; empty, and false, for a token
+# that is empty or not of A-Z a-z 0-9 and -.
+bench_lock_hold() {
+	BENCH_LOCK_HOLD=
+	case ${1:-} in
+	'' | *[!A-Za-z0-9-]*) return 1 ;;
+	esac
+	BENCH_LOCK_HOLD=${BENCH_LOCK_HELD:?}/$1
 }
 
 # The quiet marker: <state>/quiet, written by lock run --quiet while it
@@ -539,23 +290,28 @@ bench_quiet_release() {
 	BENCH_QUIET_MINE=
 }
 
-# bench_lock_release: takes this process's ticket out of the queue (a
-# waiter that gave up, or a signal while it waited), removes the quiet
-# marker this process wrote, then the lock if this process holds it.
+# bench_lock_release: removes the quiet marker this process wrote; in the
+# lock shell, waits for the hold's live records, then removes the marker
+# that names its hold and the hold's records directory, and writes the
+# lock.log row "freed". The grant frees the set once this process ends.
 bench_lock_release() {
-	if [ -n "${BENCH_LOCK_TICKET:-}${BENCH_LOCK_TICKET_TMP:-}" ]; then bench_lock_unqueue; fi
+	if [ -n "${BENCH_LOCK_GUARD:-}" ]; then
+		rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
+		BENCH_LOCK_GUARD=
+	fi
 	if [ "${BENCH_LOCK_OWNED:-}" != 1 ]; then
 		bench_quiet_release
+		bench_lock_old_free
 		return 0
 	fi
 	BENCH_LOCK_OWNED=
-	_rl_m=
-	if [ "$(bench_kv "$(bench_lock_holder)" token)" = "$BENCH_LOCK_MINE" ]; then _rl_m=1; fi
 	# A command under the lock that could not be stopped may still run
-	# (FIX184): the lock stays held, and said, until no record is live.
-	# No signal ends this wait: a KILL leaves the lock to the waiters,
-	# which take it as alive (bench_lock_alive) while a record is.
-	if [ -n "$_rl_m" ] && bench_lock_untold_live; then
+	# (FIX184): the lock stays held, and said, until no record of this
+	# hold is live. This release is the records' only waiter (TASK258
+	# slice 3b-1): no signal ends the wait, and a KILL of this shell
+	# frees the grant, which reads no record.
+	bench_lock_hold "${BENCH_LOCK_MINE:-}" || :
+	if bench_lock_untold_live; then
 		trap '' INT TERM HUP
 		_rl_n=
 		if [ -n "$BENCH_LOCK_HAND" ]; then _rl_n="; $(bench_lock_hand_note)"; fi
@@ -566,18 +322,260 @@ bench_lock_release() {
 	# The quiet marker goes after that wait, with the lock (FIX184, round
 	# 1): other sessions hold their work while the command may still run.
 	bench_quiet_release owned
-	if [ -n "$_rl_m" ]; then
-		rm -f "${BENCH_LOCK_DIR:?}/holder" "${BENCH_LOCK_DIR:?}"/holder.tmp.* "${BENCH_LOCK_DIR:?}"/untold.* "${BENCH_LOCK_DIR:?}"/bench-sv.*
-		rmdir "${BENCH_LOCK_DIR:?}" 2> /dev/null || true
+	# then this hold's records
+	if [ -n "$BENCH_LOCK_HOLD" ]; then
+		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
+		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true
 	fi
+	bench_lock_old_free
+	_rl_h=$(bench_lock_since "${BENCH_LOCK_T1:-}")
+	bench_lock_log "freed label=$BENCH_LOCK_LABEL held=$_rl_h token=$BENCH_LOCK_MINE"
 	return 0
+}
+
+# bench_lock_log <text>: appends "<UTC> <text>" to <state>/lock.log; a
+# failed write is no error.
+bench_lock_log() {
+	printf '%s %s\n' "$(bench_utc)" "$1" >> "${BENCH_LOCK_LOG:?}" 2> /dev/null || true
+}
+
+# bench_lock_since <seconds since the epoch>: the whole seconds from then
+# to now; 0 for a time that is not 1 to 12 digits or lies ahead.
+bench_lock_since() {
+	case ${1:-} in
+	'' | 0* | *[!0-9]*) echo 0; return 0 ;;
+	esac
+	[ "${#1}" -le 12 ] || { echo 0; return 0; }
+	_ss_n=$(date +%s)
+	if [ "$_ss_n" -ge "$1" ]; then echo $((_ss_n - $1)); else echo 0; fi
+}
+
+# bench_lock_old_live <holder text>: the older tree's holder is live, by
+# its own rules (bench_lock_alive of TASK258 slice 3b-1): its lock shell
+# (pid=) or its child= answers kill -0, or child= names a process group
+# that still has a member (a holder of an older harness still, whose
+# child= was the command).
+bench_lock_old_live() {
+	_ol_c=$(bench_kv "$1" child)
+	bench_pid_alive "$(bench_kv "$1" pid)" && return 0
+	bench_pid_alive "$_ol_c" && return 0
+	case $_ol_c in
+	'' | 0* | 1 | *[!0-9]*) return 1 ;;
+	esac
+	kill -0 -- "-$_ol_c" 2> /dev/null # bounded-run: allowed: the lock bridge: the holder group of an older tree still has a member; it signals none
+}
+
+# bench_lock_old_busy: <state>/lock is held by a holder that is not this
+# process's own: a holder file whose token= is not BENCH_LOCK_TOKEN and
+# that is live (bench_lock_old_live), or the directory with no holder file
+# with a token yet, for 10 s from when this process first saw it so (the
+# older tree's BENCH_LOCK_GRACE default). BENCH_LOCK_OLDH is the holder
+# file's text, BENCH_LOCK_OLDOWN 1 when it is live and its token is
+# BENCH_LOCK_TOKEN.
+bench_lock_old_busy() {
+	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN=
+	if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
+		BENCH_LOCK_OLDBARE=
+		return 1
+	fi
+	BENCH_LOCK_OLDH=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || BENCH_LOCK_OLDH=
+	_ob_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
+	if [ -n "$_ob_t" ]; then
+		BENCH_LOCK_OLDBARE=
+		bench_lock_old_live "$BENCH_LOCK_OLDH" || return 1
+		# a live holder of the caller's own hold (a stale token, whose holder
+		# is dead, is no hold: it is reclaimed like any dead one)
+		if [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ]; then
+			BENCH_LOCK_OLDOWN=1
+			return 1
+		fi
+		return 0
+	fi
+	_ob_n=$(date +%s)
+	: "${BENCH_LOCK_OLDBARE:=$_ob_n}"
+	[ $((_ob_n - BENCH_LOCK_OLDBARE)) -lt 10 ]
+}
+
+# bench_lock_old_who: "<label> (pid <pid>, since <start>)" of the holder
+# in BENCH_LOCK_OLDH, or what stands for it when there is none.
+bench_lock_old_who() {
+	if [ -n "$BENCH_LOCK_OLDH" ]; then
+		printf '%s (pid %s, since %s)\n' "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
+	else
+		echo "a holder that has not written its holder file yet"
+	fi
+}
+
+# bench_lock_old_other: <state>/lock is busy (bench_lock_old_busy) with
+# an older tree's holder: its token names no live grant hold
+# (bench_lock_token_held). A lock shell's holder is waited for in the
+# grant's own queue.
+bench_lock_old_other() {
+	bench_lock_old_busy || return 1
+	! bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"
+}
+
+# bench_lock_old_mine: <state>/lock holds a live holder of an older
+# tree's whose token= is the caller's BENCH_LOCK_TOKEN (bench_lock_old_busy
+# sets BENCH_LOCK_OLDOWN) and names no grant hold: the caller runs under
+# an older tree's hold. A lock shell's holder carries its grant's token,
+# whose nested calls go to the grant (its pass-through or its 69).
+bench_lock_old_mine() {
+	bench_lock_old_busy || :
+	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"
+}
+
+# bench_lock_caller_holds: the caller holds a lock of either generation:
+# the grant hold BENCH_LOCK_TOKEN names (bench_lock_token_held), or an
+# older tree's live hold in <state>/lock whose token= is the caller's
+# (bench_lock_old_mine). An older hold covers every resource: the old lock
+# is the whole host. Every "does the caller hold a lock" test goes here
+# (review round 3: the one predicate for the class of correctness B1 and
+# I1); a test of "this exact grant hold" calls bench_lock_token_held.
+bench_lock_caller_holds() {
+	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || bench_lock_old_mine
+}
+
+# bench_lock_old_wait <needs> <wait> <asked>: lock run's wait, before it
+# asks the grant, while an older tree holds <state>/lock
+# (bench_lock_old_other): one waiting line, then 75 once <wait> seconds
+# have passed since <asked> (seconds since the epoch).
+bench_lock_old_wait() {
+	bench_lock_old_other || return 0
+	BENCH_LOCK_OLDWAITED=1
+	_ow_t0=$3
+	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
+	while bench_lock_old_other; do
+		if [ $(($(date +%s) - _ow_t0)) -ge "$2" ]; then
+			bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $2 s; giving up"
+			exit 75
+		fi
+		bench_nap 0.2
+	done
+}
+
+# bench_lock_old_take <until>: the lock shell takes <state>/lock for its
+# hold (see the top), waiting while it is busy until <until> (seconds
+# since the epoch); 0 once taken (BENCH_LOCK_BRIDGE=1) or when the holder
+# there is the caller's own (a hold of an older tree's, under which this
+# runs: nothing is written), 75 past <until>. Exits 70 when the directory
+# cannot be made or its holder file not written.
+bench_lock_old_take() {
+	_ot_miss=0
+	while :; do
+		if mkdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then
+			# made: from here a signal's release frees it (bench_lock_old_free;
+			# review round 2, N3), the holder file once it is linked
+			BENCH_LOCK_BRIDGE=made
+			BENCH_LOCK_OLDTMP=$(mktemp "${BENCH_LOCK_OLD:?}/holder.tmp.XXXXXX" 2> /dev/null) || BENCH_LOCK_OLDTMP=
+			if [ -n "$BENCH_LOCK_OLDTMP" ] && printf 'label=%s\npid=%s\nchild=%s\nstart=%s\ntoken=%s\n' \
+				"$BENCH_LOCK_LABEL" "$$" "$PPID" "$(bench_utc)" "$BENCH_LOCK_MINE" > "$BENCH_LOCK_OLDTMP" 2> /dev/null &&
+				ln "$BENCH_LOCK_OLDTMP" "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null; then
+				BENCH_LOCK_BRIDGE=1
+				rm -f "${BENCH_LOCK_OLDTMP:?}"
+				BENCH_LOCK_OLDTMP=
+				return 0
+			fi
+			bench_lock_old_free
+			bench_die 70 "cannot write the holder file of the older tree's lock directory, <state>/lock"
+		fi
+		if ! bench_lock_old_busy; then
+			# Not reached from a normal flow: lock run passes straight through
+			# under the caller's own older hold before the grant runs this
+			# lock shell. Kept for a holder that appears in between, which
+			# needs the caller's own hold to be made later (review round 3,
+			# correctness N5).
+			[ -z "$BENCH_LOCK_OLDOWN" ] || return 0
+			if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
+				# freed meanwhile: try again at once, unless mkdir keeps failing
+				_ot_miss=$((_ot_miss + 1))
+				[ "$_ot_miss" -lt 50 ] || bench_die 70 "cannot make the older tree's lock directory, <state>/lock"
+				continue
+			fi
+			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
+		fi
+		_ot_miss=0
+		[ "$(date +%s)" -lt "$1" ] || return 75
+		bench_nap 0.2
+	done
+}
+
+# bench_lock_old_reclaim <token>: removes <state>/lock left by the dead
+# holder that carried <token> (empty: a directory with no holder file), as
+# the older tree does: under the guard directory <state>/reclaim.<token>
+# (reclaim.noholder), with the holder read again under it; logged on
+# standard error and in lock.log. 0 when it removed the directory.
+bench_lock_old_reclaim() {
+	case $1 in
+	*[!A-Za-z0-9-]*) return 1 ;;
+	esac
+	BENCH_LOCK_GUARD=${BENCH_STATE_DIR:?}/reclaim.${1:-noholder}
+	if ! mkdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then
+		BENCH_LOCK_GUARD=
+		return 1
+	fi
+	_or_st=1
+	_or_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _or_h=
+	if [ -n "$1" ]; then
+		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h"; then
+			rm -f "${BENCH_LOCK_OLD:?}/holder" "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+			if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
+		fi
+	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ]; then
+		rm -f "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+		if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
+	fi
+	rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
+	BENCH_LOCK_GUARD=
+	if [ "$_or_st" -eq 0 ]; then
+		_or_l=$(bench_kv "$_or_h" label)
+		_or_p=$(bench_kv "$_or_h" pid)
+		bench_note "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
+		bench_lock_log "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
+	fi
+	return "$_or_st"
+}
+
+# bench_lock_old_free: the release's part of the bridge: removes the
+# holder this lock shell wrote in <state>/lock (while it still carries
+# this hold's token) and its own temporary file, then the directory. A
+# directory this lock shell made whose holder file is not linked yet
+# (BENCH_LOCK_BRIDGE=made: a signal between the mkdir and the ln) loses
+# only that temporary file, then goes when it is empty; a holder file
+# that is not this hold's is never removed.
+bench_lock_old_free() {
+	_of_b=${BENCH_LOCK_BRIDGE:-}
+	[ -n "$_of_b" ] || return 0
+	BENCH_LOCK_BRIDGE=
+	_of_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _of_h=
+	if [ -n "$BENCH_LOCK_MINE" ] && [ "$(bench_kv "$_of_h" token)" = "$BENCH_LOCK_MINE" ]; then
+		rm -f "${BENCH_LOCK_OLD:?}/holder"
+	elif [ "$_of_b" != made ] || [ -e "${BENCH_LOCK_OLD:?}/holder" ]; then
+		BENCH_LOCK_OLDTMP=
+		return 0
+	fi
+	if [ -n "${BENCH_LOCK_OLDTMP:-}" ]; then rm -f "${BENCH_LOCK_OLDTMP:?}"; fi
+	BENCH_LOCK_OLDTMP=
+	rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null || true
+}
+
+# bench_lock_token_held <token>: the grant has a holder file for <token>
+# (16 hex digits), a regular file and not a link: the hold BENCH_LOCK_TOKEN
+# names is here (the grant removes the file when it frees the set).
+bench_lock_token_held() {
+	case ${1:-} in
+	'' | *[!0-9a-f]*) return 1 ;;
+	esac
+	[ "${#1}" -eq 16 ] || return 1
+	[ -f "${BENCH_LOCK_GRANT:?}/h.$1" ] && [ ! -h "${BENCH_LOCK_GRANT:?}/h.$1" ]
 }
 
 # bench_lock_record <id> group|hand: records in the lock state (see the
 # top) a group or hand record for a command whose supervisor could not
-# empty its group (its 126). Only under a lock: the one this process holds,
-# or the one its BENCH_LOCK_TOKEN names (the lock directory is resolved
-# here when this process has not done so).
+# empty its group (its 126), in the hold's records directory
+# <state>/held/<token> (made here, mode 0700). Only under a lock: the one
+# this process holds, or the one its BENCH_LOCK_TOKEN names (the state
+# directory is resolved here when this process has not done so).
 bench_lock_record() {
 	case ${2:-} in
 	group | hand) ;;
@@ -593,7 +591,7 @@ bench_lock_record() {
 	_lk_g="$2=$1
 "
 	_lk_s=-
-	if [ -z "${BENCH_LOCK_DIR:-}" ]; then
+	if [ -z "${BENCH_LOCK_GRANT:-}" ]; then
 		[ -n "${BENCH_LOCK_TOKEN:-}" ] || return 0
 		# A subshell asks first: bench_lock_init dies on a bad setting.
 		if ! (bench_lock_init) > /dev/null 2>&1; then
@@ -604,7 +602,9 @@ bench_lock_record() {
 	fi
 	if [ "${BENCH_LOCK_OWNED:-}" = 1 ]; then
 		_lk_k=$BENCH_LOCK_MINE
-	elif bench_lock_mine; then
+	elif bench_lock_caller_holds; then
+		# a grant hold, or an older tree's hold: <state>/held/<its t- token>,
+		# the directory its release waits on (review round 3, correctness I1)
 		_lk_k=$BENCH_LOCK_TOKEN
 	else
 		if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
@@ -617,9 +617,12 @@ bench_lock_record() {
 	_lk_w=$(bench_lock_now)
 	# A temporary file mktemp makes (a name no other process knows ahead, so
 	# none can plant a link there), renamed into place.
-	_lk_t=$(mktemp "${BENCH_LOCK_DIR:?}/untold.tmp.XXXXXX" 2> /dev/null) || _lk_t=
+	_lk_t=
+	if bench_lock_hold "$_lk_k" && { mkdir -m 700 "${BENCH_LOCK_HOLD:?}" 2> /dev/null || [ -d "${BENCH_LOCK_HOLD:?}" ]; }; then
+		_lk_t=$(mktemp "${BENCH_LOCK_HOLD:?}/untold.tmp.XXXXXX" 2> /dev/null) || _lk_t=
+	fi
 	if [ -n "$_lk_t" ] && printf 'pid=%s\nstart=%s\nwritten=%s\ntoken=%s\n%s' "$1" "$_lk_s" "$_lk_w" "$_lk_k" "$_lk_g" > "$_lk_t" 2> /dev/null &&
-		mv -f "$_lk_t" "${BENCH_LOCK_DIR:?}/untold.$1" 2> /dev/null; then
+		mv -f "$_lk_t" "${BENCH_LOCK_HOLD:?}/untold.$1" 2> /dev/null; then
 		if [ "${2:-}" = hand ]; then
 			bench_note "recorded pid $1 in the lock state with no process group to watch: the lock is kept until the record is removed by hand: $(bench_lock_hand_rm "$1")"
 		else
@@ -684,7 +687,7 @@ BENCH_LOCK_HAND=
 # by hand, its path in single quotes, a ' in it written '\'' (review round
 # 3, security N2), so a copied line cannot break
 bench_lock_hand_rm() {
-	_lh_p=$(printf '%s' "${BENCH_LOCK_DIR:?}/untold.$1" | sed "s/'/'\\\\''/g")
+	_lh_p=$(printf '%s' "${BENCH_LOCK_HOLD:?}/untold.$1" | sed "s/'/'\\\\''/g")
 	printf "rm -f '%s'" "$_lh_p"
 }
 
@@ -699,8 +702,8 @@ bench_lock_hand_note() {
 	printf '%s' "$_ln_o"
 }
 
-# bench_lock_untold_live: a command recorded in the lock directory
-# (bench_lock_record) may still run: a group record whose group still has
+# bench_lock_untold_live: a command recorded in the records directory
+# BENCH_LOCK_HOLD (bench_lock_record) may still run: a group record whose group still has
 # a member and no later group has its id, a hand record, or a record of an
 # older harness (neither group= nor hand=) whose pid answers kill -0. Sets
 # BENCH_LOCK_UNTOLD to those pids, one blank apart, and BENCH_LOCK_HAND to
@@ -708,8 +711,8 @@ bench_lock_hand_note() {
 bench_lock_untold_live() {
 	BENCH_LOCK_UNTOLD=
 	BENCH_LOCK_HAND=
-	[ -n "${BENCH_LOCK_DIR:-}" ] || return 1
-	for _lu_f in "${BENCH_LOCK_DIR:?}"/untold.[0-9]*; do
+	[ -n "${BENCH_LOCK_HOLD:-}" ] || return 1
+	for _lu_f in "${BENCH_LOCK_HOLD:?}"/untold.[0-9]*; do
 		if [ ! -f "$_lu_f" ] || [ -h "$_lu_f" ]; then continue; fi
 		_lu_h=$(cat "$_lu_f" 2> /dev/null) || continue
 		_lu_p=$(bench_kv "$_lu_h" pid)
@@ -764,148 +767,367 @@ bench_lock_grace() {
 	printf '%s\n' "$_lg_l"
 }
 
-# bench_lock_group_live: the command under the lock may still run: an
-# events file of its supervisor in the lock directory (bench-sv.<pid>.*,
-# the lock run's BENCH_BOUNDED_EVDIR) names its process group in a
-# "spawned" line, and that group still has a member. The supervisor
-# writes that line itself just after the spawn (review round 2), so from
-# then on the lock is held while the group runs whatever kills the lock
-# shell or the supervisor (review round 1, security B1); the window from
-# posix_spawnp's return to the write is the one left. An id with a
-# leading zero is none. Only regular files are read, never a link or a
-# FIFO (the tap's).
-bench_lock_group_live() {
-	[ -n "${BENCH_LOCK_DIR:-}" ] || return 1
-	for _gl_f in "${BENCH_LOCK_DIR:?}"/bench-sv.*; do
-		if [ ! -f "$_gl_f" ] || [ -h "$_gl_f" ]; then continue; fi
-		_gl_p=$(awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }' "$_gl_f" 2> /dev/null) || continue
-		# a leading zero is no id: kill -0 -- -00 is this shell's own group
-		case $_gl_p in
-		'' | 0* | 1 | *[!0-9]*) continue ;;
+
+# bench_grant: builds the grant on first use (scripts/lib/grant.sh, beside
+# supervise.sh), once per shell: BENCH_GRANT is its path. Exits 2 when it
+# cannot. Sourcing grant.sh sources supervise.sh again, which resets its
+# SV_* state, so it is called before any bounded run of this shell, and
+# bench_sv sources supervise.sh afresh after it.
+bench_grant() {
+	[ -z "$BENCH_GRANT" ] || return 0
+	case $BENCH_SV_DIR in
+	/*) [ -r "$BENCH_SV_DIR/grant.sh" ] || bench_die 2 "cannot read the lock's grant, scripts/lib/grant.sh" ;;
+	*) bench_die 2 "cannot find the lock's grant, scripts/lib/grant.sh" ;;
+	esac
+	# shellcheck source=../../lib/grant.sh
+	. "$BENCH_SV_DIR/grant.sh"
+	GR_SRC_DIR=$BENCH_SV_DIR
+	BENCH_SV=
+	BENCH_GRANT=$(gr_path) || bench_die 2 "cannot build the lock's grant"
+}
+
+# bench_lock_utc <seconds since the epoch>: that time in UTC, as bench_utc
+# prints it; the number itself when date cannot read it.
+bench_lock_utc() {
+	date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || printf '%s\n' "$1"
+}
+
+# bench_lock_rows: the grant's --status (within 30 s), one line per live
+# holder file, then one per live ticket in grant order, as rows of fields
+# a tab apart: "held", token, needs, pid, child, since, label; "waiter",
+# seq, needs, pid, -, since, label. label= is the rest of the line (it may
+# hold any byte but the controls, which the grant shows as ?, and need not
+# be valid UTF-8); every other field is its first match before it. Exits
+# with the grant's status when that fails.
+bench_lock_rows() {
+	_lr_st=0
+	_lr_o=$("${BENCH_GRANT:?}" --dir "${BENCH_LOCK_GRANT:?}" --status --wait 30) || _lr_st=$?
+	[ "$_lr_st" -eq 0 ] || exit "$_lr_st"
+	[ -n "$_lr_o" ] || return 0
+	printf '%s\n' "$_lr_o" | awk '
+		function f(k,  i, n, a) {
+			n = split(pre, a, " ")
+			for (i = 1; i <= n; i++) if (index(a[i], k "=") == 1) return substr(a[i], length(k) + 2)
+			return ""
+		}
+		{
+			i = index($0, " label=")
+			if (i == 0) next
+			pre = substr($0, 1, i - 1)
+			lab = substr($0, i + 7)
+			if (index(pre, "held ") == 1)
+				printf "held\t%s\t%s\t%s\t%s\t%s\t%s\n", f("token"), f("needs"), f("pid"), f("child"), f("since"), lab
+			else if (index(pre, "waiter=") == 1)
+				printf "waiter\t%s\t%s\t%s\t-\t%s\t%s\n", f("waiter"), f("needs"), f("pid"), f("since"), lab
+		}'
+}
+
+# bench_lock_watch <grant pid> <needs> <wait>: the waiting line. Reads the
+# grant's events from its standard input (a regular file, already
+# unlinked: no write of the grant's can stall on it). At the first
+# "waiting" it prints "waiting for the lock (needs <needs>) held by
+# <label> (pid <pid>, since <UTC>)[, behind <n> earlier waiters]; at most
+# <wait> s" and ends; it ends silently at any other first event, when the
+# grant is gone, and <wait> + 30 s after it started. It sends no signal.
+# The grant counts as gone once it has exited (bench_pid_running: a
+# zombie, or a ps that gives no answer, is gone): the grant exits with no
+# event on 64, 70 and 78 and on an early signal, and its parent may reap
+# it only once this watcher has closed the output they share (a caller
+# that reads to EOF first, as $(...) under dash and Python's
+# capture_output do).
+bench_lock_watch() {
+	trap - EXIT HUP TERM
+	_lw_b=
+	_lw_end=$(($(date +%s) + $3 + 30))
+	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do
+		_lw_b=$_lw_b$(cat)
+		case $_lw_b in
+		*waiting*)
+			_lw_r=$(bench_lock_rows 2> /dev/null | awk -F '\t' '
+				$1 == "held" && h == "" { h = $7 "\t" $4 "\t" $6 }
+				$1 == "waiter" { n++ }
+				END { printf "%s\t%d\n", (h == "" ? "-\t-\t-" : h), n }') || _lw_r=
+			_lw_w=
+			IFS=$(printf '\t') read -r _lw_l _lw_p _lw_s _lw_n << EOW || :
+$_lw_r
+EOW
+			if [ -n "$_lw_r" ] && [ "$_lw_p" != - ]; then
+				_lw_w=" held by $_lw_l (pid $_lw_p, since $(bench_lock_utc "$_lw_s"))"
+			fi
+			case ${_lw_n:-0} in
+			'' | *[!0-9]* | 0 | 1) ;;
+			2) _lw_w="$_lw_w, behind 1 earlier waiter" ;;
+			*) _lw_w="$_lw_w, behind $((_lw_n - 1)) earlier waiters" ;;
+			esac
+			bench_note "waiting for the lock (needs $2)$_lw_w; at most $3 s"
+			return 0
+			;;
+		*granted* | *passthrough* | *refused* | *timeout* | *freed*) return 0 ;;
 		esac
-		kill -0 -- "-$_gl_p" 2> /dev/null && return 0 # bounded-run: allowed: the lock: the group its supervisor named still has a member; it signals none
+		bench_nap 0.1
 	done
+}
+
+# bench_lock_covers <needs>: this process runs under a hold of its own
+# (bench_lock_caller_holds) that holds every resource in <needs>: an older
+# tree's hold, which holds the whole host, or a grant hold the grant,
+# asked with that token and --wait 0 to run true, passes through (its
+# "passthrough" event, read back from a regular file). Returns 0 then; 69,
+# with the grant's line, when the hold lacks one of them; 1 when there is
+# no such hold (review round 3, correctness B1: under an older hold,
+# need_lock's lock run passed straight through to need_lock again).
+bench_lock_covers() {
+	bench_lock_caller_holds || return 1
+	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 0
+	bench_grant
+	_lc_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
+	_lc_st=0
+	GRANT_TOKEN=$BENCH_LOCK_TOKEN "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$1" --cpu "${BENCH_LOCK_CPU:-1}" --wait 0 \
+		--events 9 -- true 9>> "$_lc_ev" || _lc_st=$?
+	_lc_e=$(cat "$_lc_ev" 2> /dev/null) || _lc_e=
+	rm -f "${_lc_ev:?}"
+	case $_lc_e in
+	passthrough*) [ "$_lc_st" -eq 0 ] && return 0 ;;
+	refused*) return 69 ;;
+	esac
 	return 1
 }
 
-# bench_lock_alive <holder text>: the holder's lock shell or its child (the
-# command's supervisor) is alive, a command recorded as one that could not
-# be stopped may still run (bench_lock_untold_live, FIX184), the command's
-# process group, as its supervisor named it in the lock directory, still
-# has a member (bench_lock_group_live), or, for a holder an older harness
-# wrote (child= the command itself, its group's leader), the group child=
-# names still has a member.
-bench_lock_alive() {
-	_lv_c=$(bench_kv "$1" child)
-	bench_pid_alive "$(bench_kv "$1" pid)" && return 0
-	bench_pid_alive "$_lv_c" && return 0
-	bench_lock_untold_live && return 0
-	bench_lock_group_live && return 0
-	case $_lv_c in
-	'' | 0* | 1 | *[!0-9]*) return 1 ;;
-	esac
-	kill -0 -- "-$_lv_c" 2> /dev/null # bounded-run: allowed: the lock: its holder group still has a member; it signals none
-}
-
-# bench_lock_run [--quiet] <label> -- <command...>: runs the command under
-# the lock and exits with its status (75 when the wait ran out; 125 when its
-# supervisor could not empty its group, with the lock kept while the group
-# has a member; 127 when it cannot be run). With --quiet the quiet marker
-# is written once the lock is held, before the command starts.
+# bench_lock_run [--quiet] [--needs WORDS] <label> -- <command...>: asks
+# the grant for the set (WORDS from timing, display, simulator, cpu and
+# exclusive; none asks for cpu; --quiet adds timing, and the quiet marker
+# is written once the set is held, before the command starts), then
+# becomes the grant (exec), which runs the lock shell (bench_lock_held)
+# under it. Exits with the lock shell's status (see the top), 75 when the
+# wait ran out, 2 for a usage or setting error.
 bench_lock_run() {
-	_ru_quiet=
-	if [ "${1:-}" = --quiet ]; then
-		_ru_quiet=1
-		shift
-	fi
+	_ru_quiet= _ru_needs=
+	while :; do
+		case ${1:-} in
+		--quiet)
+			_ru_quiet=1
+			shift
+			;;
+		--needs)
+			[ "$#" -ge 2 ] || bench_die 2 "usage: bench.sh lock run [--quiet] [--needs WORDS] <label> -- <command> [args...]"
+			_ru_needs="$_ru_needs $2"
+			shift 2
+			;;
+		*) break ;;
+		esac
+	done
 	if [ "$#" -lt 3 ] || [ "$2" != -- ]; then
-		bench_die 2 "usage: bench.sh lock run [--quiet] <label> -- <command> [args...]"
+		bench_die 2 "usage: bench.sh lock run [--quiet] [--needs WORDS] <label> -- <command> [args...]"
 	fi
 	_ru_label=$1
 	shift 2
 	bench_is_label "$_ru_label" || bench_die 2 "a lock label is 1 to 64 of A-Z a-z 0-9 . _ : @ + -"
+	case $_ru_needs in
+	*[!a-z\ ]*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, a blank apart" ;;
+	esac
+	_ru_set=
+	if [ -n "$_ru_quiet" ]; then _ru_set=timing; fi
+	for _ru_w in $_ru_needs; do
+		case $_ru_w in
+		timing | display | simulator | cpu | exclusive) ;;
+		*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, not $_ru_w" ;;
+		esac
+		case " $_ru_set " in
+		*" $_ru_w "*) ;;
+		*) _ru_set="${_ru_set:+$_ru_set }$_ru_w" ;;
+		esac
+	done
+	[ -n "$_ru_set" ] || _ru_set=cpu
+	_ru_wait=${BENCH_LOCK_WAIT:-3600}
+	bench_is_uint "$_ru_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
+	_ru_cpu=${BENCH_LOCK_CPU:-1}
+	if ! bench_is_uint "$_ru_cpu" || [ "$_ru_cpu" -lt 1 ] || [ "$_ru_cpu" -gt 16 ]; then
+		bench_die 2 "BENCH_LOCK_CPU is a whole number of cpu units, 1 to 16"
+	fi
 	bench_lock_init
-	if bench_lock_mine; then
-		# The command becomes this process, so the marker names this pid and
-		# the hold; the lock shell of that hold removes it.
+	# A hold of an older tree's, under which this runs: pass straight
+	# through, as the older tree does, before the grant is asked, so
+	# BENCH_LOCK_TOKEN keeps the outer token for every call nested under
+	# this one, of either tree (review round 2: correctness I1, security
+	# I1).
+	if bench_lock_old_mine; then
 		if [ -n "$_ru_quiet" ]; then bench_quiet_mark "$_ru_label" "$$"; fi
 		BENCH_QUIET_MINE=
 		exec "$@"
 	fi
-	_ru_st=0
-	bench_lock_acquire "$_ru_label" || _ru_st=$?
-	[ "$_ru_st" -eq 0 ] || exit "$_ru_st"
-	BENCH_LOCK_TOKEN=$BENCH_LOCK_MINE
+	bench_grant
+	# The older tree's lock directory, while the bridge lasts (see the top).
+	# One bound: the pre-wait starts the clock (the "asked" time), and the
+	# grant gets what is left of BENCH_LOCK_WAIT (review round 2, N1).
+	# A pre-wait that did not wait leaves the whole wait (whole seconds: a
+	# second that ticks over meanwhile is not taken from it); one that did
+	# leaves at least 1 s, since it gave up (75) once the wait had passed.
+	_ru_t0=$(date +%s)
+	_ru_left=$_ru_wait
+	BENCH_LOCK_OLDWAITED=
+	bench_lock_old_wait "$_ru_set" "$_ru_wait" "$_ru_t0"
+	if [ -n "$BENCH_LOCK_OLDWAITED" ]; then
+		_ru_left=$((_ru_wait - ($(date +%s) - _ru_t0)))
+		[ "$_ru_left" -ge 1 ] || _ru_left=1
+	fi
+	# Re-entry goes by the hold's token alone, never a GRANT_TOKEN of the
+	# caller's.
+	if [ -n "${BENCH_LOCK_TOKEN:-}" ]; then
+		GRANT_TOKEN=$BENCH_LOCK_TOKEN
+		export GRANT_TOKEN
+	else
+		unset GRANT_TOKEN
+	fi
+	_ru_q=
+	if [ -n "$_ru_quiet" ]; then _ru_q=--quiet; fi
+	# The grant's events: a file in TMPDIR, unlinked once the grant's
+	# descriptor (9) and the watcher's (its standard input) are open.
+	# A nested call (the hold its token names is here) never waits: the
+	# grant passes it through or refuses it at once, so it has no watcher,
+	# which would outlive its command by a nap.
+	if bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then
+		exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" --cpu "$_ru_cpu" --wait "$_ru_left" \
+			--label "$_ru_label" -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
+	fi
+	_ru_ev=$(mktemp "${TMPDIR:-/tmp}/bench-grant.XXXXXX" 2> /dev/null) || bench_die 2 "cannot make a temporary file"
+	exec 9>> "$_ru_ev" 7< "$_ru_ev"
+	rm -f "${_ru_ev:?}"
+	bench_lock_watch "$$" "$_ru_set" "$_ru_left" 0<&7 7<&- 9>&- &
+	exec 7<&-
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --needs "$_ru_set" --cpu "$_ru_cpu" --wait "$_ru_left" \
+		--label "$_ru_label" --events 9 -- sh "$BENCH_SELF" lock held $_ru_q "$_ru_label" "$_ru_set" "$_ru_t0" -- "$@"
+}
+
+# bench_lock_held [--quiet] <label> <needs> <asked> -- <command...>: the
+# lock shell, the internal command the grant runs once the set is held
+# (GRANT_TOKEN, 16 hex digits, is its token; <asked> is when lock run
+# asked, in seconds since the epoch). Under the grant's pass-through
+# (GRANT_TOKEN is the caller's BENCH_LOCK_TOKEN) it writes the quiet
+# marker with --quiet, when no live one is there, and becomes the command.
+# Otherwise it holds the lock: it exports BENCH_LOCK_TOKEN, writes the
+# lock.log row "granted", the quiet marker with --quiet, and runs the
+# command under the supervisor (bench_bounded_run, no wall time); the
+# EXIT trap's release follows. Exits with the command's status, 125 when
+# the supervisor could not empty its group, 127 when it cannot be run.
+bench_lock_held() {
+	_lh_quiet=
+	if [ "${1:-}" = --quiet ]; then
+		_lh_quiet=1
+		shift
+	fi
+	if [ "$#" -lt 5 ] || [ "$4" != -- ]; then
+		bench_die 2 "lock held is lock run's own command: use bench.sh lock run"
+	fi
+	case ${GRANT_TOKEN:-} in
+	'' | *[!0-9a-f]*) bench_die 2 "lock held runs only under lock run's grant" ;;
+	esac
+	[ "${#GRANT_TOKEN}" -eq 16 ] || bench_die 2 "lock held runs only under lock run's grant"
+	_lh_label=$1 _lh_set=$2 _lh_asked=$3
+	shift 4
+	bench_lock_init
+	if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then
+		# The command becomes this process, so the marker names this pid and
+		# the hold; the lock shell of that hold removes it.
+		if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
+		BENCH_QUIET_MINE=
+		exec "$@"
+	fi
+	BENCH_LOCK_MINE=$GRANT_TOKEN
+	BENCH_LOCK_LABEL=$_lh_label
+	# The older tree's lock directory, while the bridge lasts (see the
+	# top): taken before the hold is counted, waiting at most what is left
+	# of BENCH_LOCK_WAIT since lock run asked.
+	_lh_wait=${BENCH_LOCK_WAIT:-3600}
+	bench_is_uint "$_lh_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
+	_lh_st=0
+	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
+	if [ "$_lh_st" -ne 0 ]; then
+		bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $_lh_wait s; giving up"
+		exit 75
+	fi
+	BENCH_LOCK_T1=$(date +%s)
+	BENCH_LOCK_OWNED=1
+	BENCH_LOCK_TOKEN=$GRANT_TOKEN
 	export BENCH_LOCK_TOKEN
-	if [ -n "$_ru_quiet" ]; then bench_quiet_mark "$_ru_label" "$$"; fi
+	_lh_w=$(bench_lock_since "$_lh_asked")
+	bench_lock_log "granted label=$_lh_label needs=$(printf '%s' "$_lh_set" | tr ' ' ,) waited=$_lh_w token=$BENCH_LOCK_MINE"
+	if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi
 	# Under the supervisor (bench_bounded_run, no wall time), in a process
-	# group of its own; the holder names the supervisor once it has started
-	# (bench_lock_started). The lock shell waits for the supervisor with the
-	# wait builtin (sv_wait), so a TERM to the lock shell alone, or a signal
-	# to its process group (Ctrl-C), runs bench.sh's trap at once, which
+	# group of its own. The lock shell waits for the supervisor with the
+	# wait builtin (sv_wait), so a TERM to the lock shell (the grant's, or
+	# one to its process group: Ctrl-C) runs bench.sh's trap at once, which
 	# stops the supervisor (bench_stop_group) and waits for it. A 126 is
 	# recorded (bench_bounded_untold) and exits 125, and the release keeps
 	# the lock while the group has a member.
-	_ru_in=-
-	if [ -t 0 ]; then _ru_in=/dev/null; fi
-	BENCH_LOCK_LABEL=$_ru_label
-	BENCH_BOUNDED_STARTED=bench_lock_started
+	_lh_in=-
+	if [ -t 0 ]; then _lh_in=/dev/null; fi
+	_lh_st=0
 	BENCH_BOUNDED_QUIT= BENCH_BOUNDED_UNTIL=
-	# the supervisor's events go to the lock directory, where its "spawned"
-	# line names the command's group to the waiters (bench_lock_group_live)
-	BENCH_BOUNDED_EVDIR=$BENCH_LOCK_DIR
-	bench_bounded_run "" "$(bench_lock_grace)" "$_ru_in" - "$@" || _ru_st=$?
-	BENCH_BOUNDED_STARTED= BENCH_BOUNDED_EVDIR=
-	exit "$_ru_st"
+	bench_bounded_run "" "$(bench_lock_grace)" "$_lh_in" - "$@" || _lh_st=$?
+	exit "$_lh_st"
 }
 
-BENCH_LOCK_LABEL=
-
-# bench_lock_started <pid>: the holder file names the supervisor of the
-# command under the lock as its child
-bench_lock_started() {
-	bench_lock_write "$BENCH_LOCK_LABEL" "$1" || true
-}
-
-# bench_lock_status: prints "lock=free", or "lock=held" with the holder;
-# then a line for each live waiter, in the order they get the lock:
-# "waiter=<n> label=<label> pid=<pid> since=<UTC>".
+# bench_lock_status: prints "lock=free", or one line per grant held:
+# "lock=held label=<label> pid=<the grant> child=<the lock shell>
+# alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
+# " hand=<ids>" for the hold's live records and a line "hand=<id> rm -f
+# '<path>'" for each hand record; then a line for each live waiter, in the
+# order they get the lock: "waiter=<n> label=<label> pid=<pid>
+# since=<UTC> needs=<a,b>"; then, for each records directory under
+# <state>/held whose token no live grant holds (a hold whose lock shell
+# was KILLed, or one of an older harness), "stale=<token> untold=<the
+# recorded pids that may still run, or none> rm -rf '<path>'": nobody
+# waits for those records, so a person removes the directory once its
+# commands are gone. The grant's own status when --status fails.
 bench_lock_status() {
 	bench_lock_init
-	if [ ! -d "${BENCH_LOCK_DIR:?}" ]; then
-		echo lock=free
-	else
-		_ls_h=$(bench_lock_holder)
-		# The recorded commands that may still run (FIX184), when any, and
-		# the hand records among them: "hand=<ids>" on the lock line, then
-		# a line "hand=<id> rm -f '<path>'" for each (review round 3)
-		_ls_u= _ls_k=
-		if bench_lock_untold_live; then
-			_ls_u=" untold=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,)"
-			_ls_k=$BENCH_LOCK_HAND
-		fi
-		if [ -n "$_ls_k" ]; then _ls_u="$_ls_u hand=$(printf '%s' "$_ls_k" | tr ' ' ,)"; fi
-		if [ -z "$_ls_h" ]; then
-			# Held only by a recorded command that may still run (FIX184,
-			# round 1), when any.
-			echo "lock=held label=none holder=unwritten$_ls_u"
-		else
-			_ls_p=$(bench_kv "$_ls_h" pid)
-			_ls_c=$(bench_kv "$_ls_h" child)
-			_ls_a=no
-			if bench_lock_alive "$_ls_h"; then _ls_a=yes; fi
-			printf 'lock=held label=%s pid=%s child=%s alive=%s since=%s%s\n' \
-				"$(bench_kv "$_ls_h" label)" "$_ls_p" "${_ls_c:-none}" "$_ls_a" "$(bench_kv "$_ls_h" start)" "$_ls_u"
-		fi
-		for _ls_x in $_ls_k; do printf 'hand=%s %s\n' "$_ls_x" "$(bench_lock_hand_rm "$_ls_x")"; done
-	fi
-	_ls_i=0
-	for _ls_f in "${BENCH_LOCK_QUEUE:?}"/w.*; do
-		if [ ! -f "$_ls_f" ] || [ -h "$_ls_f" ]; then continue; fi
-		_ls_q=$(cat "$_ls_f" 2> /dev/null) || continue
-		bench_lock_waiter_running "$(bench_kv "$_ls_q" pid)" || continue
-		_ls_i=$((_ls_i + 1))
-		printf 'waiter=%s label=%s pid=%s since=%s\n' "$_ls_i" \
-			"$(bench_kv "$_ls_q" label)" "$(bench_kv "$_ls_q" pid)" "$(bench_kv "$_ls_q" since)"
+	bench_grant
+	_ls_st=0
+	_ls_r=$(bench_lock_rows) || _ls_st=$?
+	[ "$_ls_st" -eq 0 ] || exit "$_ls_st"
+	_ls_t=$(printf '\t')
+	_ls_h= _ls_i=0 _ls_live=
+	while IFS=$_ls_t read -r _ls_k _ls_a _ls_n _ls_p _ls_c _ls_s _ls_l; do
+		case $_ls_k in
+		held)
+			_ls_h=1
+			_ls_live="$_ls_live $_ls_a "
+			# The hold's recorded commands that may still run (FIX184), when
+			# any, and the hand records among them: "hand=<ids>" on the lock
+			# line, then a line "hand=<id> rm -f '<path>'" for each (review
+			# round 3)
+			_ls_u= _ls_x=
+			if bench_lock_hold "$_ls_a" && bench_lock_untold_live; then
+				_ls_u=" untold=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,)"
+				_ls_x=$BENCH_LOCK_HAND
+			fi
+			if [ -n "$_ls_x" ]; then _ls_u="$_ls_u hand=$(printf '%s' "$_ls_x" | tr ' ' ,)"; fi
+			printf 'lock=held label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
+				"$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
+			for _ls_y in $_ls_x; do printf 'hand=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
+			;;
+		waiter)
+			[ -n "$_ls_h" ] || echo lock=free
+			_ls_h=1
+			_ls_i=$((_ls_i + 1))
+			printf 'waiter=%s label=%s pid=%s since=%s needs=%s\n' "$_ls_i" "$_ls_l" "$_ls_p" "$(bench_lock_utc "$_ls_s")" "$_ls_n"
+			;;
+		esac
+	done << EOR
+$_ls_r
+EOR
+	[ -n "$_ls_h" ] || echo lock=free
+	for _ls_d in "${BENCH_LOCK_HELD:?}"/*; do
+		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue
+		_ls_y=${_ls_d##*/}
+		case $_ls_live in
+		*" $_ls_y "*) continue ;;
+		esac
+		# only a name bench_lock_hold takes (A-Z a-z 0-9 -), never printed
+		# raw otherwise: a name with a newline would forge a status line
+		bench_lock_hold "$_ls_y" || continue
+		_ls_u=none
+		if bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
+		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
 	done
 }
