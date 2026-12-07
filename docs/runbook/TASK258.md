@@ -1,0 +1,319 @@
+# TASK258: declared resource needs on the heavy-job lock
+
+Card: #897. Record: [0017](../decisions/0017-declared-lock-needs.md), which amends
+[0016](../decisions/0016-harness-supervision.md) for the bench lock.
+
+## Status
+
+Slices 1 and 2 of 6: the decision record, and the grant primitive with its self-test.
+Nothing calls the grant yet: the lock still works as `scripts/bench/core/lock.sh`
+describes, one global hold for every heavy job, until slice 3.
+
+| Slice | What | State |
+|---|---|---|
+| 1 | record 0017, the "amended by" line in 0016, this runbook | stamped, queued |
+| 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | this branch (stacked on slice 1) |
+| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | planned below; split into 3a, 3b-1 and 3b-2 |
+| 4 | the declarations: bench `requires=`, the pins scenario field, the `tests/ci-map.txt` field | not started |
+| 5 | the wrapper's `--needs` | not started |
+| 6 | the mean lock wait per heavy job, before and after | not started |
+
+## Acceptance
+
+| Criterion | Where |
+|---|---|
+| a record states the resources, the declarations and the grant rules | record 0017, sections 1 to 3 (slice 1) |
+| the self-test cases (two `cpu` together, `timing` drains and blocks, two `display` serialized, undeclared takes `cpu`) | slice 2: `tests/check-grant.sh`, cases cpu-together, timing-drains, display-serial and undeclared-cpu |
+| a timing run that was not quiet is still refused | slice 3 |
+| the mean lock wait, before and after | slice 6 |
+
+## Checks run for slice 1
+
+The doc checks the brief names, on the slice's head; their closing lines are in the
+pull request.
+
+## Slice 2: the grant
+
+`scripts/lib/grant.c` is one program, `grant --dir STATE [--needs WORDS] [--cpu N]
+[--wait S] [--label L] [--events FD] -- cmd args...`; its header is the contract.
+
+- **The units.** Each unit of a resource is a file in the state directory, held by
+  `flock` on a descriptor of the grant process only. Every descriptor is opened
+  close-on-exec and the command is started with `posix_spawn`, so neither the command
+  nor anything that escapes from it holds the grant, and the kernel frees it when the
+  grant process ends, KILL included.
+- **The guard.** One file, `guard`, is locked for each whole decision: the read of the
+  queue, the non-blocking try of every unit the set needs, and the grant or the release
+  of all of them. No other decision sees part of a set, and nothing is held while
+  waiting. Units are never taken one by one outside it. The wait for the guard
+  itself is bounded by `--wait` too: it is tried without blocking, then waited on
+  with the same 200 ms timer, and a call still without it at the deadline says
+  `timeout` and exits 75.
+- **The order.** A waiter holds a locked ticket naming its set. It is granted when its
+  units are free and no earlier live ticket wants any resource it wants. Between
+  decisions it blocks on the lock of what holds it back, and a 200 ms timer wakes it
+  too. That timer is in the primitive only; no test waits on it.
+- **Nested calls.** The holder puts `GRANT_TOKEN` in its command's environment, naming
+  a holder file it keeps locked. A call whose token names a live holder in the same
+  state runs its command at once (`passthrough`) when its set lies inside the holder's.
+  Otherwise it is refused at once with status 69, naming the missing resource. A
+  token whose holder file is no longer locked (the holder is gone, KILL included)
+  names no holder, and the call asks for the grant like any other. A pass-through
+  marks cooperation between a holder and the commands it starts; it is not access
+  control, since any process of this user that knows a live token can pass. So the
+  token is not a secret: it may be logged and shown, and `grant --status` shows it.
+- **The cpu count.** The first call on a state records its `--cpu` (2 when it names
+  none) in the file `cpu`. A later call that names another count is refused with
+  status 78; one that names none takes the recorded count. So every call counts the
+  same units, and a `timing` job takes all of them. The recorded count changes only
+  by removing `<state>/cpu` while no grant is held, and the slice-3 wrapper always
+  passes `--cpu`.
+
+What slice 2 leaves to the next slices:
+
+- Nothing builds or calls it yet. A build-on-first-use helper like
+  `scripts/lib/supervise.sh`, the bench lock, `--quiet`, the quiet marker, `lock status`
+  (the holder files carry the set and the label for it) and the 126 rule (record 0017,
+  rule 4) come with slice 3.
+- A child that drops `GRANT_TOKEN` from its environment asks as a stranger and waits
+  behind its own parent until `--wait`, as with the lock's token today.
+
+### The self-test
+
+`tests/check-grant.sh` (in the fast group of `tests/ci-map.txt`) builds the grant with
+`-Wall -Wextra -Werror`. It runs the eight cases of record 0017, section 5, slice 2,
+then runs them again under `-fsanitize=address,undefined`, with four more cases from
+the slice 2 review. The cases synchronise on the grant's event lines and on fifos,
+never on sleep, wall time or ps, and every read is bounded. Every fifo is opened
+read-write, which never blocks, so no open can hang. Each case has a one-line mutant
+that it must refuse for its own reason (kill-frees and timing-drains have two):
+
+| Case | What it shows | Mutant it refuses |
+|---|---|---|
+| cpu-together | two `cpu` jobs are granted together | cpu-one: one cpu unit |
+| timing-drains | `timing`, asked while one of two `cpu` jobs still runs, waits for it ("2 ends" comes before "granted timing" on one stream); a `cpu` job asked after it waits behind it though a unit is free | timing-partial: timing does not want cpu; timing-one-cpu: timing takes one cpu unit (`int all = 0;`) |
+| display-serial | two `display` jobs are serialized | display-shared: two display units |
+| undeclared-cpu | no `--needs` takes `cpu`: a third waits while two hold it | no-default: no declaration takes nothing |
+| nested-pass | a nested call inside its grant passes through | no-pass: the subset test always fails |
+| nested-refused | a nested call that needs more is refused at once (69) | refuse-waits: it asks for the grant instead |
+| kill-frees | a holder ended with KILL frees its grant while its command still runs, and that command's nested call with the dead token is granted like any other call | no-cloexec: descriptors not close-on-exec; stale-token: a dead holder's set is read (`m = read_set(fd);`) |
+| order | an earlier `display cpu` waiter on a busy display holds back a later `cpu` job | no-order: earlier tickets ignored |
+| dead-waiter | a waiter ended with KILL does not keep its place: a later `display` job is granted once the holder ends | dead-ticket: a dead ticket is kept (`if (0)` for `if (gone(fd))` in `behind()`) |
+| burst | 10 rounds of 16 `cpu` calls with `--cpu 16`, started together by one write on a fifo and waited on only by process exit: every one exits 0 | no-guard: the guard is never taken |
+| wait-bound | a `display` call with `--wait 1` behind a display holder says `timeout` and exits 75 | no-deadline: the deadline check is off |
+| guard-bound | a call with `--wait 1` while a helper holds the guard says `timeout` and exits 75 | blocking-guard: the guard is waited on with no bound |
+| cpu-mismatch | `--cpu 2` on a state that records 4 is refused (78); a call with no `--cpu` takes 4 | cpu-adopts: the refusal is off |
+
+The flake in the first round (timing-drains, once in ten runs: "job 4 did not free its
+grant", no event within 60 s) did not come back in 130 runs of the first-round check
+on this host, so its cause is not proven. The grant's own path from "granted" to
+"freed" has no wait but the command's end, so the line that ends job 4's command was
+lost or never read. The check's fifo opens are the only place found that can lose it:
+`: > fifo` blocks until the command opens its end, and bash 3.2 does not restart an
+open that a signal interrupts (a probe: the open fails with "Interrupted system call"
+when a background child exits meanwhile); the open's status was not checked. No
+signal source was found inside timing-drains itself. Either way no blocking open is
+left: every fifo is opened read-write, the end line stays in the fifo until it is
+read, and a lost line now shows as a bounded read that names the job. The first
+round's timing-drains did not prove that `timing` waits for both `cpu` jobs (the
+review's all=0 mutant passed it), and the "2 ends" order alone, with the timing job
+asked before job 1 ended, still let that mutant pass once here, since the timing
+job's re-decision raced the end of job 2. The case now asks for the timing job after
+job 1 has ended, so the decision is made at a known point.
+
+The closing lines of the checks run for slice 2 are in the pull request.
+
+## Slice 3: plan
+
+The bench lock on the grant (record 0017, section 5, item 3). A migration card in
+record 0016's sense: it replaces the frozen lock code and does not harden it.
+
+### What goes from `scripts/bench/core/lock.sh`, and what replaces it
+
+| Function or setting | Fate | Replaced by |
+|---|---|---|
+| `bench_lock_enqueue`, `bench_lock_unqueue`, `bench_lock_head`, `bench_lock_waiter_running`, `BENCH_LOCK_QUEUE`, `BENCH_LOCK_KEY`, `BENCH_LOCK_TICKET*`, `BENCH_LOCK_AHEAD` | deleted | the grant's tickets `q.<seq>`, each locked by its waiter, so a dead waiter's ticket goes with its process; no `kill -0`, no `ps` |
+| `bench_lock_acquire`, `BENCH_LOCK_POLL` | deleted | `grant --wait "$BENCH_LOCK_WAIT"`, the grant's own wait (a blocked `flock`, woken by the release); `BENCH_LOCK_POLL` is read no more |
+| `bench_lock_holder`, `bench_lock_write`, `bench_lock_started`, `bench_dir_id`, the directory `<state>/lock` | deleted | the grant's holder file `h.<token>`, written and locked by the grant process |
+| `bench_lock_mine` | deleted | the grant's pass-through on `GRANT_TOKEN`; `BENCH_LOCK_TOKEN` stays exported under a hold, equal to the grant's token, for `test.sh`, `pins.sh`, `coverage.sh` and `mfx.py` |
+| `bench_lock_reclaim`, `BENCH_LOCK_GUARD`, `BENCH_LOCK_GRACE`, the `reclaim.*` guards | deleted | the kernel drops a dead holder's `flock`; nothing is reclaimed |
+| `bench_lock_group_live`, `bench_lock_alive`, `BENCH_BOUNDED_EVDIR` for the lock run | deleted | the grant is held while the grant process lives; the lock run's supervisor events go to `TMPDIR` like any bounded run's |
+| `bench_lock_record`, `bench_lock_untold_live`, `bench_lock_untold_reused`, `bench_lock_now`, `bench_lock_later`, `bench_lock_hand_rm`, `bench_lock_hand_note` | kept, moved | the records move from `<state>/lock/` to a per-hold directory `<state>/held/<token>/`, found by `BENCH_LOCK_TOKEN`; only the lock shell's release (which keeps the grant while it waits) and `lock status` read them |
+| `bench_lock_release` | kept, shrunk | the quiet marker, the wait for live records, then the per-hold directory; no holder file, no `rmdir` of the lock |
+| `bench_quiet_live`, `bench_quiet_mark`, `bench_quiet_release`, `bench_lock_grace` | kept | unchanged; the marker's `hold=` is the grant's token |
+| `bench_lock_init` | kept | adds `<state>/grant` (the grant's state, mode 0700) and `<state>/held` |
+| `bench_lock_run` | rewritten | `[--quiet] [--needs WORDS] <label> -- cmd`: `--quiet` adds `timing`; no `--needs` asks for `cpu`; it always passes `--cpu "${BENCH_LOCK_CPU:-2}"`; it runs `grant ... -- sh bench.sh lock held ...`, and that internal command writes the quiet marker, the `lock.log` rows and the records, and runs the command under the supervisor as today |
+| `bench_lock_status` | rewritten | `grant --status`: one `lock=held` line per grant (label, pid, child, since, needs), then one `waiter=` line per live ticket in grant order, with `needs=` added |
+
+### What the grant needs for this (slice 3a)
+
+- `--wait 0`: one try, then 75 (callers and checks use `BENCH_LOCK_WAIT=0`); and a cap
+  on `--wait` at 999999999 s, as `bench_is_uint` allows (carry-over: sec N3).
+- `--status`: lists the live holder files and tickets (a `LOCK_SH|LOCK_NB` try fails on
+  a live one); the holder file gains the grant's pid, the command's pid and the start.
+- The carry-over notes from the slice-2 panel, each with its case or mutant:
+  - every state file (`q.*`, `h.*`, the units, `guard`, `seq`, `cpu`) opened with
+    `O_NONBLOCK` and checked with `fstat` to be a regular file (sec N1): a fifo planted
+    as a ticket or holder file is skipped, and the call keeps its `--wait` bound;
+  - a case for the `GRANT_TOKEN` hex check (sec N2): a live holder file under a non-hex
+    name does not let a call pass through;
+  - a mixed `display`, `cpu` and `timing` burst whose event stream shows no `timing`
+    grant beside any other (corr N1; the mutant `close(fd); unguard();`, which frees
+    the guard after the queue's counter and before the ticket is made, must fail it);
+  - `SIGALRM` unblocked at start-up (corr N3), so an inherited mask cannot stop the tick;
+    and the signal dispositions: `SIGCHLD` and `SIGALRM` set to their default or handler
+    at start whatever was inherited, while an inherited `SIG_IGN` on INT is kept (the
+    merge gate runs the gate with INT ignored);
+  - the state directory opened once (`O_DIRECTORY|O_NOFOLLOW`), checked with `fstat`,
+    and every file opened with `openat` on it, so a renamed or replaced path cannot
+    redirect a later open;
+  - one sentence in grant.c's header and here: the token is not a secret (it marks
+    cooperation, as the pass-through note says), so it may be logged and shown.
+- A build-on-first-use helper, `scripts/lib/grant.sh`, on `supervise.sh`'s cache rules.
+
+### The callers touched
+
+- `scripts/bench/bench.sh`: the usage and settings header (`--needs`, `BENCH_LOCK_CPU`;
+  `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` gone), the `lock held` internal command, the
+  exit trap's `BENCH_LOCK_GUARD` line.
+- `scripts/bench/core/common.sh`: the comments on `bench_lock_record` and
+  `BENCH_BOUNDED_EVDIR`.
+- `doc/085_unittests.md`: the lock paragraph.
+- No code change in `scripts/test.sh`, `scripts/pins.sh`, `scripts/coverage.sh` or
+  `scripts/metalfx-report/mfx.py`: they read only `BENCH_LOCK_TOKEN` and
+  `BENCH_LOCK_ENTRY`, which keep their meaning. The gate and `pins.sh` keep asking for
+  `cpu` until slice 4 gives them their union.
+- Checks: `tests/check-bench.sh` (the lock cases), `tests/check-bounded-run.sh` (the
+  record paths, the reclaim-after-group case, the `group-unread` and leading-zero
+  stages), `tests/check-metalfx-report.sh` (its copy of the harness must carry
+  `grant.c` and `grant.sh`), `tests/check-bench-entry.sh` (only where its lock calls
+  change shape), `tests/check-grant.sh`.
+
+### The contract: kept, and changed
+
+Kept: the exit codes 75 (the wait ran out), 125 (a group that could not be stopped,
+the lock kept while it has a member), 127, and 2 for a usage error; `BENCH_LOCK=0` and
+a GitHub Actions runner take no lock (in `test.sh`, untouched); `BENCH_LOCK_WAIT`;
+`BENCH_LOCK_TOKEN` under a hold; the quiet marker and its fields; the hand record's
+`rm -f` line (its path changes, below).
+
+Changed, each said again in the slice's pull request:
+
+- New exit codes from the grant: 69 (a nested call that needs more than its holder
+  holds, refused at once; today it waits), 70 (the grant's state cannot be used), 78
+  (`BENCH_LOCK_CPU` differs from the count the state records).
+- `lock status`: `alive=` is always `yes` (a listed grant is live by its lock), a
+  `needs=` field is added, several `lock=held` lines can show (two `cpu` grants), and
+  `holder=unwritten` is gone.
+- `lock.log`: today lock.sh writes only reclaim rows to it (the 10-day reading in
+  record 0017 came from the host's own logs). The reclaim rows go; the lock shell writes
+  one row when granted (label, needs, seconds waited) and one when freed (label,
+  seconds held), the rows slice 6 measures.
+- The waiting lines: the grant's `timeout` replaces "the lock is still held by X after
+  N s; giving up", and the first "waiting for the lock" line names the needs.
+- A KILL of the lock shell alone frees the grant at once: the supervisor sees its
+  parent go and stops the group, but that stop (TERM, the grace, KILL) can overlap the
+  next grant. Today the waiters read the group from the supervisor's events file and
+  wait for it. Record 0016 rests the lock's guarantee on each run's quiet evidence, so
+  the overlap costs at most a measurement that refuses itself. If the panel wants the
+  window closed, the fix is to hand the holder's descriptor to the supervisor, which
+  closes it after `reaped`: a change to `supervise.c`, on a card of its own.
+- The hand record's path in its `rm -f` line becomes `<state>/held/<token>/untold.<id>`.
+- Draining the old lock: a `<state>/lock` directory left by an older harness is not
+  seen by the grant. Before the switch merges, wait until `bench.sh lock status` says
+  `lock=free` with no waiter; afterwards remove a leftover `<state>/lock` and
+  `<state>/queue` by hand.
+
+### The refusal case
+
+"A timing run that was not quiet is still refused": a `baseline put` measured under
+`lock run --quiet` (now a `timing` grant), whose quiet check reports `quiet=no`, stores
+nothing. It cannot be red against slice 2's lock: the refusal is `not_quiet` in
+`bench.sh` and the quiet check in `snap.sh`, which slice 3 does not change, so the case
+guards that the move to the grant keeps that path. Its mutant (`not_quiet` that always
+says quiet) shows the case can fail.
+
+### Size, and the split
+
+The whole slice is about 2,000 changed lines: about 650 written (grant.c and its cases
+about 300, lock.sh's new glue and grant.sh about 200, the reworked lock cases and docs
+about 150) and about 1,350 deleted (lock.sh's holder, queue, reclaim and group code
+about 550, the check-bench cases and mutants for them about 700, the check-bounded-run
+stages about 100). That is past the card's 1,000 lines, so it is split, each part
+leaving the gate green:
+
+| Part | What | Changed lines, about |
+|---|---|---|
+| 3a | grant.c: the carry-over notes, `--wait 0` and its cap, `--status`, the holder file's pid, child and start; `scripts/lib/grant.sh`; their cases and mutants in check-grant.sh. Nothing calls it yet | 450 |
+| 3b-1 | the records leave the lock directory: the per-hold directory, the release as their only waiter, the lock run's supervisor events in `TMPDIR`; `bench_lock_group_live` and the waiters' record reads go, with their check-bench and check-bounded-run cases; the KILL-of-the-lock-shell change above | 450 |
+| 3b-2 | `lock run --needs` on the grant, `lock status` and `lock.log` on it, the refusal case; the mkdir holder, the queue and the reclaim go, with their cases and mutants | 1,100, about 800 of it deleted |
+
+## Slice 3a: the grant, hardened, with `--status`
+
+Nothing calls the grant yet. What changed in `scripts/lib/grant.c`:
+
+- The state directory is opened once (`O_DIRECTORY|O_NOFOLLOW`) and checked with
+  `fstat`; every state file is opened with `openat` on it, with `O_NONBLOCK`, and must
+  be a regular file. A fifo planted as a ticket or holder file is skipped. macOS can fail
+  an `openat` with `O_CREAT` with `ENOENT` while another process creates or unlinks a
+  file in the same directory. A scratch probe with 16 racers and 200 rounds failed 5
+  times with `openat` and never with `open` on the whole path, and the burst case showed
+  it as "cannot open the guard". So such an open is tried again, at most 100 times.
+- `--wait` takes 0 to 999999999; 0 is one try.
+- At start-up `SIGALRM` is unblocked and caught, and `SIGCHLD` is set to its default. An
+  inherited ignore on INT is kept, both in the grant and in the command.
+- The holder file holds the set, the grant's pid, the command's pid (0 until it is
+  spawned), the time of the grant and the label. A ticket holds the set, the pid, the
+  time it asked and the label. Labels are kept on one line, with control characters
+  shown as `?`.
+- `grant --dir STATE --status [--wait S]` takes the guard and prints
+  `held token=T needs=A,B pid=P child=C since=S label=L` for each live holder. Then it
+  prints `waiter=SEQ needs=A,B pid=P since=S label=L` for each live ticket, in queue
+  order. It removes nothing, and it prints nothing when STATE does not exist.
+- `scripts/lib/grant.sh` (`gr_path`) builds it on first use. It sources `supervise.sh`
+  and uses the same cache, the same checks and the same key scheme, under the names
+  `grant-<key>` and `grant-crc-<key>`.
+
+The new cases in `tests/check-grant.sh`, each with the mutant it refuses:
+
+| Case | What it shows | Mutant it refuses |
+|---|---|---|
+| fifo-planted | fifos planted as `q.0` and as the holder file of the call's `GRANT_TOKEN` are skipped: the call is granted, and the fifos stay | no-nonblock: no `O_NONBLOCK` (the open blocks); no-regular: no regular-file check (the fifo is read as a holder) |
+| token-hex | a live holder file `h.zzzzzzzzzzzzzzzz` with every resource does not let a call with that token pass through | no-hex: the hex check is off |
+| wait-zero | `--wait 0` behind a display holder says `timeout` and exits 75 at once | zero-refused: `--wait` must start with 1 to 9 |
+| wait-cap | `--wait 1000000000` is refused (64); 999999999 is taken | uncapped: no upper bound |
+| first-decision | while a call's `--wait 0` timeout waits on a full event fifo (the helper sees, through kqueue, its ticket made and gone), the guard is held | first-unguarded: `close(sfd); unguard();` |
+| burst-mixed | 5 rounds of 16 timing, display and cpu calls at once: each one exits 0, and the commands' log shows no timing job beside another job and no two display jobs together | burst-no-guard: the guard is never taken |
+| alarm-blocked | a call started with `SIGALRM` blocked still times out (75) | alrm-blocked: no unblock |
+| alarm-ignored | a call started with `SIGALRM` ignored still times out | alrm-ignored: no handler |
+| chld-ignored | a call started with `SIGCHLD` ignored returns its command's status | none: macOS stops auto-reaping an inherited `SIGCHLD` ignore at exec, so that mutant passes too; the reset is for kernels that keep it |
+| int-kept | an inherited INT ignore is kept for the command, and a default INT stays default | int-caught: INT is always caught |
+| dir-link | a state directory given as a symbolic link is refused (70) | dir-follow: no `O_NOFOLLOW` |
+| status | `--status` lists the holder with its pid, its command's pid and its since, then two waiters in queue order. With no waiter left to scan, a planted dead ticket and a planted dead holder file do not show | status-dead: dead files are listed; no-child: the command's pid is never written |
+| dir-dot | `--dir <link>/.` and `--dir <link>/..` are refused (64), and nothing is written in the link's target | dir-dot: no check of the last component |
+| term-blocked | a holder started with `SIGTERM` blocked passes a TERM on to its command, which ends (143) | term-kept: TERM is not unblocked |
+| label-c1 | a label carrying U+009B as UTF-8 (`\xc2\x9b`) and a stray `\x9b` byte shows as `a?b?c` in `--status`, and U+00E9 is kept | c1-utf8: U+0080 to U+009F as UTF-8 are kept; c1-stray: stray bytes 0x80 to 0x9f are kept |
+| seq-hardlink | a hard link planted as `seq` makes the call exit 70, and the file it links to keeps its bytes | nlink-ok: no `st_nlink` check |
+
+The last four rows came from the slice 3a review panel. The rules they hold:
+
+- `--dir` must be an absolute path that ends in neither `/` nor a last component `.`
+  or `..` (64). `O_NOFOLLOW` guards only the last component, so `<link>/.` reached the
+  link's target while `<link>` was refused (70). Links in the components before the last
+  are followed, as macOS's `/tmp` is one.
+- At start-up `SIGTERM`, `SIGHUP` and `SIGINT` (unless INT is inherited as ignored) are
+  unblocked beside `SIGALRM`, so an inherited mask cannot stop them being sent on to the
+  command.
+- A label shows the C0 and C1 controls as `?`: U+0080 to U+009F encoded as UTF-8 (one
+  `?` each), and a byte 0x80 to 0x9f outside a valid UTF-8 sequence. Other valid UTF-8
+  is kept.
+- A state file opened to be written (the guard, `seq`, `cpu`, a unit, a ticket, a holder
+  file) must have exactly one name (`st_nlink` 1) after the `fstat`, or it is refused
+  (70), so a planted hard link cannot carry a write to a file elsewhere.
+
+The plan's mixed burst cannot fail the `close(sfd); unguard();` mutant reliably. The
+units' own locks keep a timing job apart from every other job even without the guard.
+Without it, only a gap of a few microseconds between a ticket's creation and its lock
+shows, and a scratch loop of 30 such rounds failed once. So the deterministic
+first-decision case refuses that mutant. The burst keeps the exclusion and exit-status
+checks, and the no-guard mutant fails it.
