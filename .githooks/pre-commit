@@ -4,8 +4,9 @@
 # obvious secrets, agent memory or an embedded repository in the index, and
 # the working machine's identity in a tracked file (these two on every
 # commit, whatever it touches), and the other repo invariants when the commit
-# touches what they cover. The full gate (scripts/test.sh) still runs before
-# a PR. tests/check-pre-commit-hook.sh is the self-test.
+# touches what they cover. The full gate (scripts/test.sh) still runs once per
+# lane, before the merge (merge-gate.sh, on the head that merges).
+# tests/check-pre-commit-hook.sh is the self-test.
 #
 # Fails closed: a check that cannot run, or a staged diff that cannot be
 # read, refuses the commit. The diff is read as text whatever .gitattributes
