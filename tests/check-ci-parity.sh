@@ -17,10 +17,14 @@
 #     reads, and they must be the names read here.
 # (b) .github/workflows/macos.yml, parsed by ruby's yaml as
 #     tests/check-workflow-pins.sh parses it (so every quoting of a key
-#     counts as YAML reads it), has exactly one step whose run, stripped, is
-#     scripts/ci-checks.sh and nothing else (no "|| true", no env prefix, no
-#     comment); a run that names it with anything else is refused. Neither
-#     that step nor its job has an if or a continue-on-error key. Every
+#     counts as YAML reads it), has one or two steps, each in a job of its
+#     own, whose run, stripped, is scripts/ci-checks.sh and nothing else (no
+#     "|| true", no env prefix, no comment); a run that names it with
+#     anything else is refused. No such step has an if or a
+#     continue-on-error key, and no such job has either, but for the one
+#     if: of tests/check-ci-map.sh on the job invariants_macos_harness whose
+#     step sets CI_CHECKS_GROUP harness (PERF4: skipped only on a pull
+#     request whose selection chose no harness check). Every
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
 #     and persist-credentials false. CHECK_IOS_REQUIRE is 1 in the step's
@@ -438,9 +442,10 @@ skips() {
 
 
 # jobs_ok <workflow>: the workflow, parsed by ruby's yaml as
-# tests/check-workflow-pins.sh parses it, has exactly one step whose run is
-# scripts/ci-checks.sh and nothing else; neither that step nor its job has an
-# if or a continue-on-error key; every actions/checkout step of the job has
+# tests/check-workflow-pins.sh parses it, has one or two steps, in two jobs,
+# whose run is scripts/ci-checks.sh and nothing else; no such step or job has
+# an if or a continue-on-error key, but for the harness job's one if: (see
+# (b) above); every actions/checkout step of the job has
 # fetch-depth 0 and persist-credentials false; CHECK_IOS_REQUIRE is 1 in the
 # step's env (or, when the step does not set it, the job's). No ruby, or a
 # ruby that cannot load yaml or parse the file, is a failure.
@@ -485,12 +490,21 @@ map(map(tree)["jobs"]).each do |jn, job|
 end
 if hits.empty?
   err("no job runs " + RUN + " (a step whose run is that line alone)")
-elsif hits.length > 1
-  err(hits.length.to_s + " steps run " + RUN + "; exactly one must")
-else
-  jn, job, st = hits[0]
+elsif hits.length > 2
+  err(hits.length.to_s + " steps run " + RUN + "; one or two must (invariants_macos and invariants_macos_harness)")
+elsif hits.map { |h| h[0] }.uniq.length != hits.length
+  err("two steps of one job run " + RUN)
+end
+# The one job-level if: allowed (PERF4): the harness job, skipped only on a
+# pull request whose selection chose no harness check
+HIF = "${{ !cancelled() && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+hits.length <= 2 && hits.each do |jn, job, st|
   p = "job " + jn + ": "
-  err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") if has(job, "if")
+  if has(job, "if")
+    jif = job.find { |k, _| k.to_s == "if" }[1]
+    hok = jn == "invariants_macos_harness" && jif == HIF && map(st["env"])["CI_CHECKS_GROUP"] == "harness"
+    err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") unless hok
+  end
   err(p + "runs " + RUN + " with a job-level continue-on-error: (its failure would not fail the run)") if has(job, "continue-on-error")
   err(p + "the step that runs " + RUN + " has an if: (a condition can skip it)") if has(st, "if")
   err(p + "the step that runs " + RUN + " has continue-on-error: (its failure would not fail the job)") if has(st, "continue-on-error")
@@ -795,6 +809,20 @@ if [ "$fail" = 0 ]; then
 	copy "$tmp/stepcoeq"
 	after "$tmp/stepcoeq/$wf" '    - name: Invariants' "      'continue-on-error': true"
 	refused stepcoeq "step that runs scripts/ci-checks.sh has continue-on-error:"
+
+	# the harness job (PERF4): another if:, the if: on another group, and
+	# a third job that runs the checks
+	copy "$tmp/harnessif"
+	swap "$tmp/harnessif/$wf" "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" '    if: false'
+	refused harnessif "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/harnessgroup"
+	swap "$tmp/harnessgroup/$wf" '        CI_CHECKS_GROUP: harness' '        CI_CHECKS_GROUP: fast'
+	refused harnessgroup "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/thirdjob"
+	printf '%s\n' '  third:' '    runs-on: macos-latest' '    steps:' '    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' \
+		'      with:' '        fetch-depth: 0' '        persist-credentials: false' '    - env:' '        CHECK_IOS_REQUIRE: 1' \
+		'      run: scripts/ci-checks.sh' >> "$tmp/thirdjob/$wf"
+	refused thirdjob "3 steps run scripts/ci-checks.sh"
 
 	# the run line is scripts/ci-checks.sh alone
 	copy "$tmp/ortrue"

@@ -499,8 +499,8 @@ mutant push-actions push-docs "if [ \"\$dst\" -eq 1 ] && [ \"\$ndocs\" = 0 ] && 
 # the list of paths the Build step does not read: scripts/ is on it, and
 # src/ and .github/ are not
 mutant no-scripts scripts "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='tests|stuff|doc|docs|\\.claude|\\.githooks'"
-mutant skip-src src "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='src|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
-mutant skip-github workflow "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='\\.github|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
+mutant src-on-list src "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='src|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
+mutant github-on-list workflow "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='\\.github|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
 # the Build inputs inside those trees: scripts/rt/ and the makefiles
 mutant no-rt rt "inputs='^scripts/rt/|\\.(mk|make)\$'" "inputs='\\.(mk|make)\$'"
 mutant no-mk mk "inputs='^scripts/rt/|\\.(mk|make)\$'" "inputs='^scripts/rt/'"

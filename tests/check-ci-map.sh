@@ -15,14 +15,21 @@
 #     reads the map without an error.
 # (b) The workflows. macos.yml runs on a push to main, on a pull request and
 #     on a schedule; its invariants_macos job has the matrix group [fast,
-#     harness, ios], with no include or exclude and fail-fast false, and the
-#     step that runs scripts/ci-checks.sh sets CI_CHECKS_GROUP to the matrix
-#     group. macos.yml and codeql.yml have the concurrency group below, with
+#     ios], with no include or exclude and fail-fast false, and the step
+#     that runs scripts/ci-checks.sh sets CI_CHECKS_GROUP to the matrix
+#     group. The harness group is the job invariants_macos_harness (PERF4):
+#     named "invariants_macos (harness)", no strategy, on macos-latest, its
+#     steps those of invariants_macos with CI_CHECKS_GROUP harness, needing
+#     harness_select and with the if: below, which skips it only on a pull
+#     request whose harness_select wrote run=false; harness_select runs on
+#     ubuntu-latest, and its one step select runs
+#     .github/scripts/harness-select.sh, whose cases are in (d). macos.yml
+#     and codeql.yml have the concurrency group below, with
 #     cancel-in-progress true: a push to main shares one group, so a newer
 #     push cancels the older main run; a pull request has a group of its own
 #     number, so only its own newer push cancels it; any other run (the
 #     schedule) has a group of its own run id. The committed ruleset
-#     requires the three matrix jobs by name. Read with ruby's yaml, as
+#     requires the three groups' jobs by name. Read with ruby's yaml, as
 #     tests/check-workflow-pins.sh reads the workflows.
 # (c) The selector, run on lists of changed paths (NUL-ended, as git diff
 #     -z writes them): a path no map entry accounts for, a change to the
@@ -37,7 +44,12 @@
 #     merge commit as a pull request checkout is: the harness group reads
 #     HEAD^1..HEAD, a push or a HEAD that is not a merge commit runs every
 #     harness check, and a selector that fails or prints a name it was not
-#     given runs every check of tests/ci-checks.txt. Then two runs through
+#     given runs every check of tests/ci-checks.txt.
+#     .github/scripts/harness-select.sh
+#     there (PERF4) writes run=false only for a pull request whose selection
+#     succeeds and chooses no harness check, and run=true for a push, the
+#     schedule, no event, a selector or list that fails, a choice and a HEAD
+#     that is not a merge commit. Then two runs through
 #     scripts/gate-checks.sh on stub checks (a push, and the pull request)
 #     pass, with the long checks named first.
 # (e) scripts/test.sh (TASK227), in scratch repositories with a stub
@@ -354,7 +366,7 @@ if !job.is_a?(Hash)
 else
   st = map(job["strategy"])
   m = map(st["matrix"])
-  err(mac + ": invariants_macos: the matrix group is not [fast, harness, ios]") unless m["group"] == ["fast", "harness", "ios"]
+  err(mac + ": invariants_macos: the matrix group is not [fast, ios]") unless m["group"] == ["fast", "ios"]
   err(mac + ": invariants_macos: the matrix has other keys than group") unless m.keys.map(&:to_s) == ["group"]
   err(mac + ": invariants_macos: fail-fast is not false") unless st["fail-fast"] == false
   steps = job["steps"].is_a?(Array) ? job["steps"] : []
@@ -366,6 +378,31 @@ else
     err(mac + ": invariants_macos: CI_CHECKS_GROUP is not ${{ matrix.group }}") unless v.is_a?(String) && v.strip == "${{ matrix.group }}"
   end
 end
+# the harness group, a job of its own that a pull request may skip (PERF4)
+HIF = "${{ !cancelled() && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+jobs = map(map(t)["jobs"])
+hj = jobs["invariants_macos_harness"]
+if !hj.is_a?(Hash)
+  err(mac + ": no invariants_macos_harness job (the harness group)")
+else
+  hp = mac + ": invariants_macos_harness: "
+  err(hp + "it is not named \"invariants_macos (harness)\", the context the ruleset requires") unless hj["name"] == "invariants_macos (harness)"
+  err(hp + "it has a strategy (a skipped matrix job may report under another name)") if hj.key?("strategy")
+  err(hp + "it does not need harness_select alone") unless hj["needs"] == "harness_select"
+  err(hp + "the if: is not the one of tests/check-ci-map.sh (a push, the nightly run and a missing decision run it)") unless hj["if"] == HIF
+  err(hp + "it does not run on macos-latest") unless hj["runs-on"] == "macos-latest"
+  if job.is_a?(Hash) && job["steps"].is_a?(Array)
+    want = Marshal.load(Marshal.dump(job["steps"]))
+    want.each { |x| e = map(x)["env"]; e["CI_CHECKS_GROUP"] = "harness" if e.key?("CI_CHECKS_GROUP") }
+    err(hp + "its steps are not those of invariants_macos with CI_CHECKS_GROUP harness") unless hj["steps"] == want
+  end
+end
+sj = map(jobs["harness_select"])
+sp = mac + ": harness_select: "
+err(sp + "it does not run on ubuntu-latest (it builds nothing, record 0008)") unless sj["runs-on"] == "ubuntu-latest"
+err(sp + "its output run is not the select step\x27s") unless map(sj["outputs"])["run"] == "${{ steps.select.outputs.run }}"
+ss = (sj["steps"].is_a?(Array) ? sj["steps"] : []).select { |x| map(x)["id"] == "select" }
+err(sp + "not one step select whose run is sh .github/scripts/harness-select.sh") unless ss.length == 1 && ss[0]["run"].to_s.strip == "sh .github/scripts/harness-select.sh"
 conc(load(ARGV[2]), ARGV[2])
 rs = ARGV[5]
 begin
@@ -720,6 +757,16 @@ cs() {
 	printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//'
 }
 
+# hs <dir> <event>: .github/scripts/harness-select.sh there (PERF4), the
+# values of its run= lines on one line
+HSEL=$(pwd)/.github/scripts/harness-select.sh
+hs() {
+	local o
+	o=$(cd "$1" && env GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT= sh "$HSEL" 2> /dev/null) ||
+		{ printf 'STATUS%s' "$?"; return; }
+	printf '%s\n' "$o" | sed -n 's/^run=//p' | tr '\n' ' ' | sed 's/ $//'
+}
+
 # cm <dir> <event> <group> [<env>...]: ci-checks.sh --mutants there, on one
 # line
 cm() {
@@ -754,7 +801,24 @@ e2e_cases() {
 	expect sel-stranger "$all" "$(cs "$d" pull_request harness)" || cf=1
 	printf '#!/bin/bash\nexit 0\n' > "$d/scripts/ci-select.sh"
 	expect sel-none-fast "$all" "$(cs "$d" pull_request fast)" || cf=1
+	# harness-select.sh (PERF4): false only for a pull request whose
+	# selection succeeds and chooses no harness check
+	expect hsel-none false "$(hs "$d" pull_request)" || cf=1
+	expect hsel-none-push true "$(hs "$d" push)" || cf=1
+	expect hsel-none-schedule true "$(hs "$d" schedule)" || cf=1
+	printf '#!/bin/bash\nexit 1\n' > "$d/scripts/ci-select.sh"
+	expect hsel-sel-fails true "$(hs "$d" pull_request)" || cf=1
 	cp "$tmp/sel.keep" "$d/scripts/ci-select.sh"
+	expect hsel-pr true "$(hs "$d" pull_request)" || cf=1
+	expect hsel-push true "$(hs "$d" push)" || cf=1
+	expect hsel-no-event true "$(hs "$d" "")" || cf=1
+	cp "$d/tests/ci-checks.txt" "$tmp/cc.keep"
+	echo check-not-there.sh >> "$d/tests/ci-checks.txt"
+	expect hsel-list-fails true "$(hs "$d" pull_request)" || cf=1
+	cp "$tmp/cc.keep" "$d/tests/ci-checks.txt"
+	g "$d" checkout -q pr
+	expect hsel-not-merge true "$(hs "$d" pull_request)" || cf=1
+	g "$d" checkout -q main
 	# the mutants (TASK257): the chosen harness checks alone, on a pull
 	# request alone
 	expect mut-pr CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
@@ -1232,8 +1296,18 @@ mut .github/workflows/macos.yml "  group: $GROUP" '  group: ${{ github.workflow 
 refused group-workflow static "macos.yml: the concurrency group"
 mut .github/workflows/codeql.yml "  group: $GROUP" '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}'
 refused group-codeql static "codeql.yml: the concurrency group"
-mut .github/workflows/macos.yml '        group: [fast, harness, ios]' '        group: [fast, ios]'
+mut .github/workflows/macos.yml '        group: [fast, ios]' '        group: [fast, harness, ios]'
 refused matrix static "the matrix group is not"
+# the harness job (PERF4): an if: that skips a push or a missing decision,
+# another group, a matrix name, a selection on macOS
+mut .github/workflows/macos.yml "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" "    if: \${{ needs.harness_select.outputs.run != 'false' }}"
+refused harness-if static "invariants_macos_harness: the if: is not"
+mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: harness' '        CI_CHECKS_GROUP: fast'
+refused harness-group static "its steps are not those of invariants_macos"
+mut .github/workflows/macos.yml '    name: invariants_macos (harness)' '    name: invariants_macos_harness'
+refused harness-name static "it is not named"
+mut .github/workflows/macos.yml '    runs-on: ubuntu-latest' '    runs-on: macos-latest'
+refused select-runner static "harness_select: it does not run on ubuntu-latest"
 mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
