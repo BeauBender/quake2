@@ -776,7 +776,8 @@ elif case == "partial":
     # (FIX310): stop() reads the output too, on each poll while something of the group is left, so
     # a group still there at its first poll (a slow host) would hide a run() that reads nothing.
     # The probe holds stop() at its CONT, sent after the TERM, until the group has gone (alive(), up
-    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load
+    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load;
+    # PARTIAL_DELAY, set only by FIX321's proof, keeps the sh that long past the TERM
     real_signal_group = bounded.signal_group
 
     def held_at_cont(c, sig):
@@ -788,7 +789,7 @@ elif case == "partial":
                 n += 1
         return sent
     bounded.signal_group = held_at_cont
-    r = bounded.run(["sh", "-c", 'echo out; echo err >&2; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
+    r = bounded.run(["sh", "-c", '[ -z "${PARTIAL_DELAY:-}" ] || trap "sleep $PARTIAL_DELAY; exit 143" TERM; echo out; echo err >&2; [ -z "${PARTIAL_DELAY:-}" ] || exec 2> /dev/null; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
                     timeout=1, grace=2, capture_output=True, text=True)
     print("how %s, stdout %r, stderr %r" % (r.how, r.stdout, r.stderr))
 elif case == "pshang":
