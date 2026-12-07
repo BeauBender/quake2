@@ -2119,25 +2119,48 @@ sv_lockrun() {
 	_rb=$PROC_BOUND
 	PROC_BOUND=60
 	proc_open "$_rd/fifo"
+	# FIX321: the lock run holds the FIFO through fd 4 alone (opened here,
+	# closed in this shell once it is launched), so end of file means it
+	# and all it started have ended; LR_DELAY, set only by the proof, is a
+	# start slower than the old 60 s bound on "ready"
+	exec 4> "$_rd/fifo"
 	if [ "$2" = term ]; then
-		_rc='trap "" TERM; echo ready >> "$0"; exec sleep 120'
+		_rc='trap "" TERM; [ -z "${LR_DELAY:-}" ] || sleep "$LR_DELAY"; echo ready >> "$0"; exec sleep 120'
 	else
 		_rc='exec sleep 120'
 	fi
 	env TMPDIR="$_rd/tmp" BENCH_STATE="$_rd/state" BENCH_BOUNDED_TAP="$_rd/fifo" BENCH_STOP_GRACE=5 python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 &
+os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 5>&- 6<&- &
 	_rp=$!
+	exec 4>&-
+	proc_alone
 	_rg=
-	if ! proc_await 'spawned *'; then
-		lr_why="no spawned event from the lock run's supervisor within $PROC_BOUND s"
+	# the start, out of the timed window: "spawned" comes from the
+	# supervisor through its tee, and the term command's "ready" straight
+	# from the command, so either may come first; each wait reads to its
+	# line or to end of file (PROC_HANG reports a hang). From the signal on,
+	# the 60 s bound times the stop itself
+	_rsp= _rrd=
+	[ "$2" = term ] || _rrd=1
+	PROC_BOUND=$PROC_HANG
+	while { [ -z "$_rsp" ] || [ -z "$_rrd" ]; } && proc_await '*'; do
+		case $PROC_LINE in
+		'spawned '*) _rsp=$PROC_LINE ;;
+		ready) _rrd=1 ;;
+		esac
+	done
+	_rhow="the lock run ended first"
+	! proc_hung || _rhow="no line in $PROC_BOUND s (hung)"
+	PROC_BOUND=60
+	if [ -z "$_rsp" ]; then
+		lr_why="no spawned event from the lock run's supervisor: $_rhow"
 	else
-		_rg=${PROC_LINE##*pgid=}
-		proc_alone
+		_rg=${_rsp##*pgid=}
 		if [ "$2" = int ]; then
 			kill -s INT "$_rp"
-		elif ! proc_await ready; then
-			lr_why="the command did not say it ignores TERM"
+		elif [ -z "$_rrd" ]; then
+			lr_why="the command did not say it ignores TERM: $_rhow"
 		else
 			kill -s TERM "$_rp"
 			if ! proc_await 'signal name=TERM'; then
