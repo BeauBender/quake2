@@ -1,38 +1,44 @@
 #!/bin/sh
-# Invariant: .github/scripts/codeql-changes.sh, which decides whether the
-# CodeQL workflow analyses a change, skips the analyses (analyze=false) only
-# for a pull_request event whose HEAD is a two-parent merge with a non-empty
-# diff in which every changed path is Markdown under doc/ or docs/ or at the
-# top level, and analyses (analyze=true) in every other case.
+# Invariant: .github/scripts/codeql-changes.sh, which decides which analyses
+# the CodeQL workflow runs, writes analyze=, cpp= and matrix= as its header
+# says:
+#   analyze (the actions analysis, as before PERF4) is false only for a
+#   pull_request event whose HEAD is a two-parent merge with a non-empty diff
+#   in which every changed path is Markdown under doc/ or docs/ or at the top
+#   level;
+#   cpp (the c-cpp analysis, PERF4) is false only for that pull request, or
+#   for a push whose HEAD has one parent that is CODEQL_PUSH_BEFORE, when the
+#   diff HEAD^1..HEAD is non-empty and every changed path is on the list of
+#   paths the Build step does not read (and none is scripts/rt/ or a .mk or
+#   .make file);
+#   matrix holds the actions leg, and the c-cpp leg unless cpp is false.
+# Every other case writes true and true.
 #
 # Each case builds a throwaway repository under a private mktemp -d with the
 # GIT_* repository and configuration variables unset, no global or system
-# configuration, no hooks, no signing and a synthetic author: a base commit, a
-# pull request commit on a branch, and a git merge --no-ff of it into main,
-# the shape of the pull request checkout in Actions (HEAD^1 is the base). The
-# script runs there with GITHUB_EVENT_NAME=pull_request and GITHUB_OUTPUT set
-# to a file, and the case checks the one analyze= line in that file, an exit
-# status of 0, a log that names no file, and no file list left behind in
-# TMPDIR.
+# configuration, no hooks, no signing and a synthetic author: a base commit,
+# a change commit on a branch, and, for the merge shape, a git merge --no-ff
+# of it into main, the shape of the pull request checkout in Actions (HEAD^1
+# is the base). The script runs there with GITHUB_EVENT_NAME, GITHUB_OUTPUT
+# set to a file and, for a push, CODEQL_PUSH_BEFORE, and the case checks the
+# three lines in that file, an exit status of 0, a log that names no file,
+# and no file list left behind in TMPDIR.
 #
-# Skipped (false): Markdown changed under docs/, under doc/, at the top level,
-# and all of them at once with an added and a deleted page.
-# Analysed (true): src/*.c, tests/unit/*.c, Makefile, third_party/*.make,
-# .github/workflows/*.yml, Markdown under .github/, scripts/*.sh,
-# tests/check-*.sh; config.mk plus docs/payload.h (the Makefile includes
-# config.mk); a rename of src/a.c to docs/a.c and of src/a.c to docs/a.md
-# (--no-renames lists the deletion); a non-ASCII src/ name; a src/ name and a
-# docs/ Markdown name that hold a double quote (git quotes both); a deleted
-# src/ file; an empty diff; a HEAD that is a single-parent commit, a root
-# commit or a three-parent merge; a diff that fails (the base tree object
-# removed); a push event and an unset event. The decision goes to stdout when
-# GITHUB_OUTPUT is unset.
+# The mutants: each named mutant swaps one line of a copy of the script,
+# the line of one rule, and must make the one case that holds that rule
+# write the wrong decision (not merely exit non-zero). The trace: every
+# .incbin path in src/ and every prerequisite outside src/ and third_party/
+# of a $(BUILDDIR)/ object in the Makefile must analyse (cpp=true), and the
+# Makefile and third_party/sdl3.make include only the files the script's
+# header places, so a new Build input outside src/ fails here until the
+# script places it.
 #
 # Usage: tests/check-codeql-changes.sh
 set -eu
 CDPATH='' cd "$(dirname "$0")/.."
 export LC_ALL=C
-script=$(pwd)/.github/scripts/codeql-changes.sh
+realscript=$(pwd)/.github/scripts/codeql-changes.sh
+script=$realscript
 me=check-codeql-changes
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeqlchg.XXXXXX")
 chmod 700 "${tmp:?}"
@@ -47,7 +53,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
 	GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
 	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_DEFAULT_HASH GIT_TEMPLATE_DIR \
 	GIT_AUTHOR_DATE GIT_COMMITTER_DATE GIT_EXTERNAL_DIFF GIT_DIFF_OPTS \
-	GITHUB_OUTPUT GITHUB_EVENT_NAME RUNNER_TEMP
+	GITHUB_OUTPUT GITHUB_EVENT_NAME RUNNER_TEMP CODEQL_PUSH_BEFORE
 HOME=$tmp/home
 XDG_CONFIG_HOME=$tmp/home/.config
 GIT_CONFIG_GLOBAL=/dev/null
@@ -65,6 +71,7 @@ mkdir -p "${tmp:?}/home" "${tmp:?}/scratch"
 
 failed=0
 cases=0
+mutants=0
 
 bad()
 {
@@ -81,7 +88,8 @@ g()
 # The base tree every repository starts from.
 base_tree()
 {
-	mkdir -p src docs/sub doc tests/unit third_party scripts .github/workflows
+	mkdir -p src docs/sub doc tests/unit third_party scripts/rt stuff \
+		.claude .githooks .github/workflows .github/scripts
 	echo 'int a;' > src/a.c
 	echo 'int b;' > src/b.c
 	echo '# x' > docs/x.md
@@ -93,12 +101,19 @@ base_tree()
 	echo 'int t;' > tests/unit/t.c
 	echo 'exit 0' > tests/check-x.sh
 	echo 'exit 0' > scripts/s.sh
+	echo '0 0' > scripts/rt/sun-angles.txt
+	echo 'x' > stuff/x.cfg
+	echo '{}' > .claude/x.json
+	echo 'exit 0' > .githooks/pre-push
+	echo 'v1' > CHANGELOG
+	echo '* text' > .gitattributes
 	echo 'name: w' > .github/workflows/w.yml
+	echo 'exit 0' > .github/scripts/c.sh
 	echo '# template' > .github/pull_request_template.md
 }
 
-# The changes a pull request makes, one function per case, run in the
-# repository on the pull request branch.
+# The changes a pull request or a push makes, one function per case, run in
+# the repository on the change branch.
 ch_docs() { echo more >> docs/x.md; }
 ch_doc() { echo more >> doc/y.md; }
 ch_top() { echo more >> README.md; }
@@ -110,14 +125,36 @@ ch_alldocs()
 	echo '# notes' > NOTES.md
 	rm docs/old.md
 }
+ch_docsdata() { echo '{}' > docs/sub/data.json; }
 ch_src() { echo 'int a2;' >> src/a.c; }
 ch_unit() { echo 'int t2;' >> tests/unit/t.c; }
 ch_makefile() { echo 'x:' >> Makefile; }
 ch_make() { echo 'Y = 2' >> third_party/x.make; }
+ch_mk() { echo 'Y = 2' > tests/x.mk; }
 ch_workflow() { echo 'on: push' >> .github/workflows/w.yml; }
+ch_ghscript() { echo 'exit 1' >> .github/scripts/c.sh; }
 ch_ghmd() { echo more >> .github/pull_request_template.md; }
 ch_scripts() { echo 'exit 1' >> scripts/s.sh; }
+ch_rt() { echo '1 1' >> scripts/rt/sun-angles.txt; }
 ch_testsh() { echo 'exit 1' >> tests/check-x.sh; }
+ch_stuff() { echo y >> stuff/x.cfg; }
+ch_dot()
+{
+	echo '{"a":1}' > .claude/x.json
+	echo 'exit 1' >> .githooks/pre-push
+	echo v2 >> CHANGELOG
+}
+ch_attr() { echo '*.c -text' >> .gitattributes; }
+ch_tooling()
+{
+	echo 'exit 1' >> scripts/s.sh
+	echo 'exit 1' >> tests/check-x.sh
+	echo more >> docs/x.md
+	echo y >> stuff/x.cfg
+}
+ch_tooling_src() { ch_tooling; ch_src; }
+ch_unplaced() { echo 'x' > tools.txt; }
+ch_gnumake() { echo 'all:' > GNUmakefile; }
 ch_configmk()
 {
 	echo 'CFLAGS += -include docs/payload.h' > config.mk
@@ -126,19 +163,25 @@ ch_configmk()
 }
 ch_rename_c() { g mv src/a.c docs/a.c; }
 ch_rename_md() { g mv src/a.c docs/a.md; }
+ch_rename_sh() { g mv src/a.c scripts/a.sh; }
 ch_nonascii() { echo 'int e;' > "$(printf 'src/b\303\251.c')"; }
+ch_nonascii_sh() { echo 'exit 0' > "$(printf 'scripts/b\303\251.sh')"; }
 ch_quote_src() { echo 'int q;' > 'src/a"b.c'; }
 ch_quote_doc() { echo '# q' > 'docs/a"b.md'; }
+ch_quote_sh() { echo 'exit 0' > 'scripts/a"b.sh'; }
 ch_delete() { rm src/b.c; }
 ch_empty() { :; }
+# ch_path: the file named by $tpath created (the trace cases)
+ch_path() { mkdir -p "$(dirname "$tpath")"; echo x >> "$tpath"; }
 
 # build <dir> <shape> <change>: a repository in <dir> whose HEAD has the
 # <shape>: merge (the change merged --no-ff into main), commit (HEAD is the
-# change's own commit, one parent), root (HEAD is the base commit, no
-# parent, the change is not made), octopus (the change and a second
-# documentation change merged --no-ff into main at once, three parents),
-# nobase (a merge whose first parent's tree object is removed, so the diff
-# fails). A failure here exits the check.
+# change's own commit, one parent), multi (HEAD is the change's commit, one
+# parent, on top of a commit that changes src/), root (HEAD is the base
+# commit, no parent, the change is not made), octopus (the change and a
+# second documentation change merged --no-ff into main at once, three
+# parents), nobase (a merge whose first parent's tree object is removed, so
+# the diff fails). A failure here exits the check.
 build()
 {
 	(
@@ -152,6 +195,11 @@ build()
 			exit 0
 		fi
 		g checkout -q -b pr
+		if [ "$2" = multi ]; then
+			ch_src
+			g add --all
+			g commit -q -m first
+		fi
 		"$3"
 		g add --all
 		g commit -q --allow-empty -m pr
@@ -178,9 +226,20 @@ build()
 	)
 }
 
-# run <dir> <event> <output>: run the script in <dir>, its stdout and
-# stderr into $log. "-" as <event> leaves GITHUB_EVENT_NAME unset, "-" as
-# <output> leaves GITHUB_OUTPUT unset.
+# The stubs: a git whose diff writes its list and then fails, and a grep
+# that fails (status 2) without reading.
+mkdir "${tmp:?}/failgit" "${tmp:?}/failgrep"
+realgit=$(command -v git)
+printf '%s\n' '#!/bin/sh' "real='$realgit'" 'for a in "$@"; do' \
+	'	[ "$a" = diff ] && { "$real" "$@"; exit 1; }' 'done' \
+	'exec "$real" "$@"' > "${tmp:?}/failgit/git"
+printf '%s\n' '#!/bin/sh' 'exit 2' > "${tmp:?}/failgrep/grep"
+chmod 755 "${tmp:?}/failgit/git" "${tmp:?}/failgrep/grep"
+
+# run <dir> <event> <output> <before> <stub>: run $script in <dir>, its
+# stdout and stderr into $log. "-" as <event>, <output> or <before> leaves
+# GITHUB_EVENT_NAME, GITHUB_OUTPUT or CODEQL_PUSH_BEFORE unset; <stub> is
+# failgit, failgrep or "-".
 run()
 {
 	(
@@ -193,103 +252,254 @@ run()
 			GITHUB_OUTPUT=$3
 			export GITHUB_OUTPUT
 		fi
+		if [ "$4" != - ]; then
+			CODEQL_PUSH_BEFORE=$4
+			export CODEQL_PUSH_BEFORE
+		fi
+		if [ "$5" != - ]; then
+			PATH=$tmp/$5:$PATH
+			export PATH
+		fi
 		TMPDIR=$tmp/scratch
 		export TMPDIR
 		exec bash "$script"
 	) > "$log" 2>&1
 }
 
-# check <name> <want> <event> <shape> <change>
-check()
+# want_lines <analyze> <cpp>: the three lines the script must write.
+want_lines()
 {
-	name=$1
-	want=$2
-	cases=$((cases + 1))
-	build "$tmp/$name" "$4" "$5"
-	out=$tmp/$name.out
-	log=$tmp/$name.log
-	: > "$out"
-	if run "$tmp/$name" "$3" "$out"; then
-		status=0
+	if [ "$2" = false ]; then
+		m='{"include":[{"language":"actions","build-mode":"none","runner":"ubuntu-latest"}]}'
 	else
-		status=$?
+		m='{"include":[{"language":"actions","build-mode":"none","runner":"ubuntu-latest"},{"language":"c-cpp","build-mode":"manual","runner":"macos-latest"}]}'
 	fi
-	got=$(cat "$out")
-	if [ "$status" -ne 0 ]; then
-		bad "$name: exit status $status"
+	printf 'analyze=%s\ncpp=%s\nmatrix=%s' "$1" "$2" "$m"
+}
+
+# verify <name> <analyze> <cpp> <event> <before> <stub>: run $script on the
+# repository of case <name> and print what is wrong, one line each; the
+# status is 1 when anything is. <before> is p1 (HEAD^1), p2 (HEAD^1^1),
+# zero (forty zeros) or "-".
+verify()
+{
+	vd=$tmp/repo.$1
+	out=$tmp/$1.out
+	log=$tmp/$1.log
+	: > "$out"
+	case $5 in
+	p1) vb=$(git -C "$vd" rev-parse 'HEAD^1') ;;
+	p2) vb=$(git -C "$vd" rev-parse 'HEAD^1^1') ;;
+	zero) vb=0000000000000000000000000000000000000000 ;;
+	*) vb=- ;;
+	esac
+	vs=0
+	run "$vd" "$4" "$out" "$vb" "$6" || vs=$?
+	vr=0
+	if [ "$vs" -ne 0 ]; then
+		echo "case $1: exit status $vs"
+		vr=1
 	fi
-	if [ "$got" != "analyze=$want" ]; then
-		bad "$name: want analyze=$want, got '$got'"
+	if [ "$(cat "$out")" != "$(want_lines "$2" "$3")" ]; then
+		echo "case $1: want analyze=$2 cpp=$3, got '$(tr '\n' ' ' < "$out" | cut -c1-60)'"
+		vr=1
 	fi
-	if grep -qF -e / -e .md -e .mk -e .c -e .h -e Makefile -e README "$log"; then
-		bad "$name: the log names a file"
+	if grep -qF -e / -e .md -e .mk -e .c -e .h -e .sh -e .txt -e Makefile \
+		-e README -e CHANGELOG "$log"; then
+		echo "case $1: the log names a file"
+		vr=1
 	fi
 	if [ -n "$(ls -A "$tmp/scratch")" ]; then
-		bad "$name: a file list was left in TMPDIR"
+		echo "case $1: a file list was left in TMPDIR"
 		rm -f "${tmp:?}"/scratch/*
+		vr=1
+	fi
+	return $vr
+}
+
+# check <name> <analyze> <cpp> <event> <shape> <change> [<before> [<stub>]]
+check()
+{
+	cases=$((cases + 1))
+	build "$tmp/repo.$1" "$5" "$6"
+	printf '%s %s %s %s %s %s\n' "$1" "$2" "$3" "$4" "${7:--}" "${8:--}" >> "$tmp/cases"
+	if ! o=$(verify "$1" "$2" "$3" "$4" "${7:--}" "${8:--}"); then
+		bad "$o"
 	fi
 }
 
-check docs false pull_request merge ch_docs
-check doc false pull_request merge ch_doc
-check top false pull_request merge ch_top
-check alldocs false pull_request merge ch_alldocs
+# Documentation only: nothing to analyse.
+check docs false false pull_request merge ch_docs
+check doc false false pull_request merge ch_doc
+check top false false pull_request merge ch_top
+check alldocs false false pull_request merge ch_alldocs
+# Not Markdown, but under docs/: the actions analysis runs, c-cpp does not.
+check docs-data true false pull_request merge ch_docsdata
 
-check src true pull_request merge ch_src
-check unit true pull_request merge ch_unit
-check makefile true pull_request merge ch_makefile
-check make true pull_request merge ch_make
-check workflow true pull_request merge ch_workflow
-check github-md true pull_request merge ch_ghmd
-check scripts true pull_request merge ch_scripts
-check tests-sh true pull_request merge ch_testsh
-check config-mk true pull_request merge ch_configmk
-check rename-c true pull_request merge ch_rename_c
-check rename-md true pull_request merge ch_rename_md
-check non-ascii true pull_request merge ch_nonascii
-check quote-src true pull_request merge ch_quote_src
-check quote-doc true pull_request merge ch_quote_doc
-check delete true pull_request merge ch_delete
-check empty true pull_request merge ch_empty
+# Paths the Build step does not read: c-cpp is left out.
+check scripts true false pull_request merge ch_scripts
+check tests-sh true false pull_request merge ch_testsh
+check unit true false pull_request merge ch_unit
+check stuff true false pull_request merge ch_stuff
+check dot true false pull_request merge ch_dot
+check tooling true false pull_request merge ch_tooling
 
-check not-merge true pull_request commit ch_docs
-check root true pull_request root ch_docs
-check octopus true pull_request octopus ch_docs
-check diff-fails true pull_request nobase ch_docs
-check push true push merge ch_docs
-check no-event true - merge ch_docs
+# Build inputs, and paths the trace does not place: c-cpp analyses.
+check src true true pull_request merge ch_src
+check makefile true true pull_request merge ch_makefile
+check make true true pull_request merge ch_make
+check mk true true pull_request merge ch_mk
+check rt true true pull_request merge ch_rt
+check workflow true true pull_request merge ch_workflow
+check gh-script true true pull_request merge ch_ghscript
+check github-md true true pull_request merge ch_ghmd
+check attributes true true pull_request merge ch_attr
+check tooling-src true true pull_request merge ch_tooling_src
+check unplaced true true pull_request merge ch_unplaced
+check gnumakefile true true pull_request merge ch_gnumake
+check config-mk true true pull_request merge ch_configmk
+check rename-c true true pull_request merge ch_rename_c
+check rename-md true true pull_request merge ch_rename_md
+check rename-sh true true pull_request merge ch_rename_sh
+check non-ascii true true pull_request merge ch_nonascii
+check non-ascii-sh true true pull_request merge ch_nonascii_sh
+check quote-src true true pull_request merge ch_quote_src
+check quote-doc true true pull_request merge ch_quote_doc
+check quote-sh true true pull_request merge ch_quote_sh
+check delete true true pull_request merge ch_delete
+check empty true true pull_request merge ch_empty
 
-# GITHUB_OUTPUT unset: the decision is the last line of stdout.
+# The shape of a pull request's HEAD, and a diff that fails.
+check not-merge true true pull_request commit ch_scripts
+check root true true pull_request root ch_docs
+check octopus true true pull_request octopus ch_docs
+check diff-fails true true pull_request nobase ch_docs
+check diff-partial true true pull_request merge ch_docs - failgit
+check grep-fails true true pull_request merge ch_docs - failgrep
+
+# A push to main: the actions analysis always runs; c-cpp only when the
+# one commit the push added changes a Build input.
+check push-docs true false push commit ch_docs p1
+check push-scripts true false push commit ch_scripts p1
+check push-src true true push commit ch_src p1
+check push-workflow true true push commit ch_workflow p1
+check push-multi true true push multi ch_scripts p2
+check push-no-before true true push commit ch_scripts
+check push-zero-before true true push commit ch_scripts zero
+check push-merge true true push merge ch_scripts p1
+check push-root true true push root ch_docs
+check push-empty true true push commit ch_empty p1
+
+# Any other event, and none.
+check schedule true true schedule commit ch_scripts p1
+check no-event true true - merge ch_docs
+
+# GITHUB_OUTPUT unset: the decision is the last three lines of stdout.
 cases=$((cases + 1))
 log=$tmp/stdout.log
-if run "$tmp/docs" pull_request -; then
-	if [ "$(tail -n 1 "$log")" != "analyze=false" ]; then
-		bad "stdout: want analyze=false as the last line of stdout"
+if run "$tmp/repo.docs" pull_request - - -; then
+	if [ "$(tail -n 3 "$log")" != "$(want_lines false false)" ]; then
+		bad "stdout: want the three lines as the last lines of stdout"
 	fi
 else
 	bad "stdout: exit status $?"
 fi
 
-# A diff that writes a documentation-only list and then fails analyses.
-mkdir "${tmp:?}/failgit"
-realgit=$(command -v git)
-printf '%s\n' '#!/bin/sh' "real='$realgit'" 'for a in "$@"; do' \
-	'	[ "$a" = diff ] && { "$real" "$@"; exit 1; }' 'done' \
-	'exec "$real" "$@"' > "${tmp:?}/failgit/git"
-chmod 755 "${tmp:?}/failgit/git"
-cases=$((cases + 1))
-log=$tmp/diff-partial.log
-out=$tmp/diff-partial.out
-: > "$out"
-if (PATH=$tmp/failgit:$PATH; export PATH; run "$tmp/docs" pull_request "$out"); then
-	[ "$(cat "$out")" = analyze=true ] || bad "diff-partial: want analyze=true, got '$(cat "$out")'"
-else
-	bad "diff-partial: exit status $?"
+# The trace: what the Build step reads outside src/ and third_party/ must
+# analyse. The .incbin paths of src/ and the prerequisites of the objects
+# ($(BUILDDIR)/ targets, not their target-specific variables) that are
+# plain paths outside src/ and third_party/.
+grep -rhoE '\.incbin \\"[^\\"]+' src | sed 's/^\.incbin \\"//' > "$tmp/trace"
+awk '/^\$\(BUILDDIR\)\/[^ ]*[ ]*:/ {
+	sub(/^[^:]*:/, "")
+	if ($0 ~ /=/)
+		next
+	for (i = 1; i <= NF; i++)
+		if ($i !~ /[$%]/ && $i !~ /^(src|third_party)\// && $i != "|")
+			print $i
+}' Makefile >> "$tmp/trace"
+grep -qx 'scripts/rt/sun-angles.txt' "$tmp/trace" ||
+	bad "trace: scripts/rt/sun-angles.txt (rm_rtsunscene.c's .incbin) was not found"
+tn=0
+sort -u "$tmp/trace" > "$tmp/trace.u"
+while IFS= read -r tpath; do
+	tn=$((tn + 1))
+	export tpath
+	check "trace-$tn" true true pull_request merge ch_path < /dev/null
+done < "$tmp/trace.u"
+# The include lines of the two makefiles: config.mk through CONFIG_FILE, the
+# vendored SDL3 makefile, and the dependency files the compiler writes under
+# the build directory. Anything else is a Build input the script must place.
+grep -nE '^[[:space:]]*-?s?include[[:space:]]' Makefile third_party/sdl3.make |
+	grep -vE ':[[:space:]]*include \$\(CONFIG_FILE\)$|:include third_party/sdl3\.make$|:-include \$\([A-Z0-9_]+_DEPS\)$|:-include \$\([A-Z0-9_]+_OBJS:\.o=\.d\)$' \
+	> "$tmp/includes" || :
+if [ -s "$tmp/includes" ]; then
+	bad "trace: an include the script's header does not place: $(head -n 1 "$tmp/includes")"
 fi
+grep -qE '^CONFIG_FILE[[:space:]]*:?=[[:space:]]*config\.mk$' Makefile ||
+	bad "trace: CONFIG_FILE is not config.mk"
+
+# The mutants. mutant <name> <case> <old line> <new line>: a copy of the
+# script with the one line <old> swapped for <new> must make <case> write
+# the wrong decision.
+mutant()
+{
+	mutants=$((mutants + 1))
+	mn=$(grep -cxF -- "$3" "$realscript" || :)
+	if [ "$mn" != 1 ]; then
+		bad "mutant $1: not one line '$3' in the script"
+		return 0
+	fi
+	OLD=$3 NEW=$4 awk '$0 == ENVIRON["OLD"] { print ENVIRON["NEW"]; next } { print }' \
+		"$realscript" > "$tmp/mut.sh"
+	ml=$(grep "^$2 " "$tmp/cases") || { bad "mutant $1: no case $2"; return 0; }
+	# shellcheck disable=SC2086
+	set -- "$1" $ml
+	script=$tmp/mut.sh
+	if mo=$(verify "$2" "$3" "$4" "$5" "$6" "$7"); then
+		bad "mutant $1 passed case $2"
+	else
+		case $mo in
+		*"case $2: want"*) echo "$me: mutant $1 refused: $(printf '%s\n' "$mo" | grep -F "case $2: want" | head -n 1)" ;;
+		*) bad "mutant $1 refused, but not by the decision of case $2: $(printf '%s' "$mo" | head -n 1)" ;;
+		esac
+	fi
+	script=$realscript
+}
+
+T='	'
+# the events: only a pull request and a push may leave an analysis out
+mutant any-event schedule "${T}*) echo \"\$me: not a pull_request or push event; analysing\"; decide true true ;;" "${T}*) shape=\$single ;;"
+# a pull request's HEAD is the two-parent merge
+mutant pr-shape not-merge "${T}pull_request) shape=\$merge ;;" "${T}pull_request) shape=\$single ;;"
+# a push's HEAD has one parent
+mutant push-shape push-merge "${T}push) shape=\$single ;;" "${T}push) shape='.*' ;;"
+# a push added exactly HEAD: its before is HEAD^1
+mutant push-before push-multi "if [ \"\$GITHUB_EVENT_NAME\" = push ] && [ \"\${CODEQL_PUSH_BEFORE:-}\" != \"\$base\" ]; then" "if false; then"
+# a diff that fails analyses, whatever it wrote
+mutant diff-fails diff-partial "${T}${T}> \"\$list\" 2>/dev/null; then" "${T}${T}> \"\$list\" 2>/dev/null && false; then"
+# an empty diff analyses
+mutant empty-diff push-empty "if [ ! -s \"\$list\" ]; then" "if false; then"
+# a grep that fails analyses
+mutant grep-fails grep-fails "if [ \"\$dst\" -eq 1 ] && [ \"\$ndocs\" = 0 ] && [ \"\$GITHUB_EVENT_NAME\" = pull_request ]; then" "if [ \"\$dst\" -ne 0 ] && [ \"\$GITHUB_EVENT_NAME\" = pull_request ]; then"
+# the actions analysis on a push is not left out for documentation
+mutant push-actions push-docs "if [ \"\$dst\" -eq 1 ] && [ \"\$ndocs\" = 0 ] && [ \"\$GITHUB_EVENT_NAME\" = pull_request ]; then" "if [ \"\$dst\" -eq 1 ] && [ \"\$ndocs\" = 0 ]; then"
+# the list of paths the Build step does not read: scripts/ is on it, and
+# src/ and .github/ are not
+mutant no-scripts scripts "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='tests|stuff|doc|docs|\\.claude|\\.githooks'"
+mutant skip-src src "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='src|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
+mutant skip-github workflow "trees='scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'" "trees='\\.github|scripts|tests|stuff|doc|docs|\\.claude|\\.githooks'"
+# the Build inputs inside those trees: scripts/rt/ and the makefiles
+mutant no-rt rt "inputs='^scripts/rt/|\\.(mk|make)\$'" "inputs='\\.(mk|make)\$'"
+mutant no-mk mk "inputs='^scripts/rt/|\\.(mk|make)\$'" "inputs='^scripts/rt/'"
+# a name outside the plain ASCII set analyses
+mutant charset non-ascii-sh "name='[A-Za-z0-9._-]+'" "name='[^/]+'"
+# the c-cpp decision needs both counts zero and both greps clean
+mutant cpp-inputs mk "if [ \"\$ost\" -eq 1 ] && [ \"\$nother\" = 0 ] && [ \"\$ist\" -eq 1 ] && [ \"\$ninputs\" = 0 ]; then" "if [ \"\$ost\" -eq 1 ] && [ \"\$nother\" = 0 ]; then"
 
 if [ "$failed" -ne 0 ]; then
-	echo "$me: $failed failures in $cases cases" >&2
+	echo "$me: $failed failures in $cases cases and $mutants mutants" >&2
 	exit 1
 fi
-echo "$me: ok ($cases cases)"
+echo "$me: ok ($cases cases, $mutants mutants)"
 _ok=1
