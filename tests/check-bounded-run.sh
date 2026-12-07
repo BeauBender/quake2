@@ -1273,6 +1273,20 @@ fi
 # failure bound: what has not ended by then is killed and failed.
 . "$here/tests/lib/proc.sh"
 PROC_BOUND=10
+# FIX321: a case whose launched process holds the FIFO only through its
+# own standard output (proc_launched) waits for a line or for end of file
+# there, which comes once every writer has exited: the verdict is on the
+# lines, whatever the host's speed. PROC_HANG is then its bound: it only
+# reports a hang (proc_hung), and no verdict waits for it.
+PROC_HANG=300
+# proc_hung: true when the last proc_await failed at its bound, not at end of file
+proc_hung() { [ "$(date +%s)" -ge "${_pa_end:-0}" ]; }
+# proc_launched: after proc_open, "exec 3> <fifo>" and a launch with
+# ">&3 2>&1 3>&- 5>&- 6<&- &": closes this shell's write ends (fd 3 and
+# fd 5). The launched process held fd 3 from its fork until its own dup,
+# so end of file on fd 6 cannot come before it has exited, and does come
+# once it and every process holding its output have
+proc_launched() { exec 3>&-; proc_alone; }
 SUPERVISE_CACHE=$W/svcache
 export SUPERVISE_CACHE
 cat > "$W/svcaller" << 'EOF'
@@ -1583,6 +1597,8 @@ if not os.environ.get("FAKE_LATE"):
         pass
 print(pid)' "$@" < /dev/null 2> /dev/null 9>&-) || exit 125
 case $g in '' | *[!0-9]*) exit 125 ;; esac
+# FIX321: a start slower than the case's old 10 s bound, set only by its proof
+[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 echo "fake pid=$$ pgid=$g" >> "$FAKE_TAP"
 if [ -z "${FAKE_NOSPAWN:-}" ]; then
 	echo "spawned pid=$g pgid=$g" >&9
@@ -1607,7 +1623,10 @@ sv_lock126() {
 	held) _lhd=$_ld/gate ;;
 	late) _lhd=$_ld/gate _llt=1 ;;
 	esac
+	_l6b=$PROC_BOUND
+	PROC_BOUND=$PROC_HANG
 	proc_open "$_ld/fifo"
+	exec 3> "$_ld/fifo"
 	# the lock shell's lines go to the FIFO too; the command says
 	# "command-ended" there as it ends, so the lock shell's last line
 	# ("... have ended ...; freeing the lock") must come after it
@@ -1616,8 +1635,12 @@ sv_lock126() {
 	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" FAKE_HOLD="$_lhd" FAKE_LATE="$_llt" \
 		sh "$1/scripts/bench/bench.sh" lock run t126 -- env PATH="$_lpath" SUPERVISE_CACHE="$_ld/cache" sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
 trap '\''trap "" TERM; bench_stop_group "$BENCH_BOUNDED_PID" || :; echo "caller trapped 143"; exit 143'\'' TERM
-st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null > "$_ld/fifo" 2>&1 &
+st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null >&3 2>&1 3>&- 5>&- 6<&- &
 	_lp=$!
+	# FIX321: the lock run holds the FIFO through its output alone, so end
+	# of file means it and all it started have ended; no wait below is on
+	# the clock (PROC_HANG reports a hang)
+	proc_launched
 	# the case holds the hold FIFO (fd 7) and a held stand-in's gate (fd 4)
 	# open for writing until its cleanup is done: a reader that reaches its
 	# open() only after the case wrote "go" still finds it there, where an
@@ -1630,11 +1653,11 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	[ "$_l6m" != term ] || _lw="caller trapped 143"
 	if ! proc_await 'fake *'; then
 		l126_why="the stand-in supervisor did not start"
+		if proc_hung; then l126_why="$l126_why: no line in $PROC_BOUND s (hung)"; else l126_why="$l126_why: the lock run ended first"; fi
 	else
 		_lg=${PROC_LINE##*pgid=}
 		_lf=${PROC_LINE#fake pid=}
 		_lf=${_lf%% *}
-		proc_alone
 		_lk=$_lg
 		if [ "$_l6m" = nospawn ]; then
 			_lk=$_lf
@@ -1731,6 +1754,7 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	exec 7>&-
 	if [ -n "$_lhd" ]; then exec 4>&-; fi
 	proc_close
+	PROC_BOUND=$_l6b
 	if [ -z "$l126_why" ]; then
 		_ll=$(env BENCH_STATE="$_ld/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 		[ "$_ll" = lock=free ] || l126_why="the lock was not freed once the group was gone: $_ll"
