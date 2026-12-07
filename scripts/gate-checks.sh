@@ -13,7 +13,9 @@
 # the others, in that list's order; that changes when a check starts, never
 # where its log is printed. With GATE_JOBS=1 and GATE_QUICK unset both lists
 # are ignored: every check runs alone, in the order given, which is how the
-# gate ran them before FIX72. A word of either list that names no check is an error.
+# gate ran them before FIX72. At GATE_JOBS=1 the first and serial lists are
+# ignored whether or not GATE_QUICK is set; only the quick stage still runs
+# first. A word of either list that names no check is an error.
 #
 # GATE_QUICK (FIX303; scripts/test.sh sets it) names the quick checks: they
 # run first, as a stage of their own (GATE_JOBS at a time, at GATE_JOBS=1
