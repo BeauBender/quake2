@@ -3,7 +3,7 @@
   "enabled": true,
   "cardPrefixes": ["TASK"],
   "kanban": { "repo": "BeauBender/quake2" },
-  "gate": { "test": "scripts/test.sh", "merge": "scripts/test.sh", "stampCommands": ["scripts/test.sh"] },
+  "gate": { "test": "scripts/test.sh", "merge": "scripts/test.sh", "stampCommands": ["scripts/test.sh"], "prRequires": ["review-clean"] },
   "merge": { "ciChecks": "require", "allowedDrift": [".claude/memory/*", "docs/runbook/*.md", "docs/reviews/*.md", "docs/audits/*.md", "docs/analysis/*.md", "docs/decisions/*.md", "docs/plans/[!mM]*.md", "docs/plans/metal-[!sS]*.md", "docs/README.md", "doc/0[!45]*.md", "doc/[1-9]*.md"] },
   "prs": { "stacking": "always" },
   "risk": {
