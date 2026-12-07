@@ -1837,11 +1837,20 @@ mutant serial-ignored serial 'if [ "$_gj" -gt 1 ] && gate_in "$_gserial" "${_gc#
 mutant no-drain serial '	while [ "$_gnr" -gt 0 ]; do gate_reap; done' '	:'
 mutant serial-moved-at-1 jobs1 'if [ "$_gj" -gt 1 ] && gate_in "$_gserial"' 'if gate_in "$_gserial"'
 mutant first-moved-at-1 jobs1 'elif [ "$_gj" -gt 1 ] && gate_in "$_gfirst"' 'elif gate_in "$_gfirst"'
-mutant first-front-at-1 jobs1 '	if [ "$_gj" -gt 1 ]; then' '	if :; then'
+# first-front-at-1: at one job the front list takes a first-list check that
+# also stays in the parallel list, so it runs twice. FIX303: the front list
+# is drawn from _gfi, which only the first-list branch fills, and that branch
+# is guarded by GATE_JOBS > 1, so the old guard on the front loop is gone;
+# the sabotage is the else branch filling _gfi too, which is what the old
+# unguarded front loop did at one job
+mutant first-front-at-1 jobs1 '_gpar="$_gpar $_gn"' '_gpar="$_gpar $_gn" _gfi="$_gfi $_gn:${_gc##*/}"'
 mutant first-twice first 'elif [ "$_gj" -gt 1 ] && gate_in "$_gfirst" "${_gc##*/}"; then' 'elif false; then'
-mutant first-dropped first '		for _gw in $_gfirst; do' '		for _gw in; do'
-mutant first-duplicate first ' && ! gate_in "$_gfront" "$_gi"; then' '; then'
-mutant first-over-serial first ' && ! gate_in "$_gserial" "$_gw" &&' ' &&'
+mutant first-dropped first '	for _gw in $_gfirst; do' '	for _gw in; do'
+mutant first-duplicate first ' && ! gate_in "$_gfront" "${_ge%%:*}"; then' '; then'
+# first-over-serial: a check in both the serial and the first list is also
+# put in front. FIX303: the serial branch, which comes before the first-list
+# branch, is what keeps it out of _gfi now, so the sabotage fills _gfi there
+mutant first-over-serial first '_gsnames="$_gsnames ${_gc##*/}"' '_gsnames="$_gsnames ${_gc##*/}" _gfi="$_gfi $_gn:${_gc##*/}"'
 mutant first-unknown errors 'for _gw in $_gserial $_gfirst; do' 'for _gw in $_gserial; do'
 mutant limit-plus-one jobs1 'while [ "$_gnr" -ge "$_gl" ]; do gate_reap; done' 'while [ "$_gnr" -gt "$_gl" ]; do gate_reap; done'
 mutant limit-plus-one-b bound 'while [ "$_gnr" -ge "$_gl" ]; do gate_reap; done' 'while [ "$_gnr" -gt "$_gl" ]; do gate_reap; done'
