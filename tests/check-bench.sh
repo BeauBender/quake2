@@ -2021,6 +2021,36 @@ t_lock_bridge() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_bridge_zero (TASK258 slice 3b-2 review round 1, security I1): a
+# child= with a leading zero names no process group. kill -0 -- -00 is the
+# caller's own group and kill -0 -- -01 is kill(-1, 0), every process, so
+# an older holder file holding either would count as live for ever: every
+# lock run would wait for it and exit 75, and nothing would reclaim it.
+# A holder whose pid= is dead and whose child= is 00, 01 or 007 is dead to
+# bench_lock_old_live, and no kill names a group or sends a signal: kill
+# is a function there that logs its arguments, then runs the shell's own
+# (signal 0 only). It needs no older tree. Its mutant,
+# bridge-zero-accepted (the guard's 0* arm dropped), fails it: 00 and 01
+# answer kill -0, and every one of the three names a group.
+t_lock_bridge_zero() {
+	fresh bridgezero
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	for _zv in 00 01 007; do
+		: > "${E:?}/kills.$_zv"
+		_zo=$(sh -c '. "$1/core/common.sh"; . "$1/core/lock.sh"
+kill() { printf "%s\n" "$*" >> "$2"; command kill "$@"; }
+v=dead
+if bench_lock_old_live "$(printf "label=zero\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n" "$3" "$4")"; then v=live; fi
+printf "%s\n" "$v"' sh "$R" "${E:?}/kills.$_zv" "$_dp" "$_zv" 2>&1) || _zo="failed: $_zo"
+		_zg=$(awk '/-- -/ { g++ } $1 != "-0" { s++ } END { printf "groups=%d signals=%d", g, s }' "${E:?}/kills.$_zv")
+		[ "$_zo" = dead ] && [ "$_zg" = "groups=0 signals=0" ] ||
+			bad "bridge-zero: a dead older holder with child=$_zv is $_zo to bench_lock_old_live, not dead with no kill naming a group ($_zg: $(tr '\n' '|' < "${E:?}/kills.$_zv"))"
+	done
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_queue_status() {
 	fresh qstatus
 	qfix
@@ -3334,7 +3364,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3444,6 +3474,10 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # bench.sh's INT trap gone: an INT to the lock shell alone kills it with
 # no release (correctness N1; the group INT may take the TERM trap).
 mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# The bridge's leading-zero guard (review round 1, security I1): an older
+# holder's child= of 00 or 01 taken for a process group, so it is live for
+# ever. It needs no older tree, so it runs everywhere.
+mutant bridge-zero-accepted core/lock.sh "	'' | 0* | 1 | *[!0-9]*) return 1 ;;" "	'' | 1 | *[!0-9]*) return 1 ;;" t_lock_bridge_zero || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
