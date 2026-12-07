@@ -39,9 +39,24 @@ putting `scripts/metalfx-report` on `sys.path`.
   check-script-imports.sh`. `tests/ci-checks.txt` lists the new check.
 
 `git grep -n 'def check_out_path'` shows one Python definition,
-`scripts/lib/outpath.py`. The shell function of the same name in
-`scripts/pins.sh` is pins.sh's own check for the store and is not part of this
-card.
+`scripts/lib/outpath.py`. The shell function of the same name that
+`scripts/pins.sh` had then was not its check for the store (that is
+`check_store_path`): it was a weaker copy of this refusal, guarding
+`pins.sh footprint --out` and `where --out`. It resolved symbolic links
+instead of refusing them, accepted a relative path, walked no `.git`
+ancestor and read a git failure as "outside". It was not part of this card.
+FIX308 deleted it: those two options now call `bench_outside_repo`
+(`scripts/bench/core/common.sh`), the shell form of this refusal, and
+`tests/check-outpath-refusal.sh` allows a work-tree probe or a `.git` walk
+only in those two refusals and the places its named allow list gives.
+Around that call `pins.sh` keeps two checks of its own that are neither a
+probe nor a walk: a control character anywhere in `--out` is refused
+before any resolution (`$(dirname ...)` strips a trailing newline, so a
+component ending in one would be judged as another path), and a path
+under the script's own tree, links resolved, is refused by text, since a
+tree with no `.git` (a `git archive` extract) is no work tree and
+`bench_outside_repo` accepts it. The check runs its cases on a scratch copy
+of the tree with no `.git`, and passes when run from an extract.
 
 ## The lint
 

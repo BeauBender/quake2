@@ -77,8 +77,9 @@ bench_on_exit() {
 # stop sends the supervisor TERM and waits for it (bench_stop_group), also
 # in sv_start's fork window (sv_pid), so the lock is never freed before the
 # supervisor's "reaped" event. A group it could not empty (its 126) is
-# recorded in the lock state first (FIX184), so the lock is kept while that
-# group has a member, whatever ends this shell.
+# recorded in the hold's records directory, <state>/held/<token>, first
+# (FIX184), so the lock shell's release keeps the lock while that group
+# has a member.
 bench_on_signal() {
 	trap '' INT TERM HUP
 	if [ -n "${BENCH_BOUNDED_PID:-}" ]; then bench_stop_group "$BENCH_BOUNDED_PID" || :; fi

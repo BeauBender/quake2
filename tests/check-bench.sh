@@ -87,12 +87,12 @@
 #     the gate without a pre-warm, and the readers (snap.source,
 #     freq.source) in the run file, drift and compare.
 # The tests that do not test the host facts use a fast stand-in for
-# system_profiler (fast_profiler). Then seventy-five mutants, each applied to
+# system_profiler (fast_profiler). Then seventy-four mutants, each applied to
 # a copy of scripts/bench/ (or scripts/lib/) and each required to fail the
 # test it targets: the lock made neither exclusively nor linked, the holder
-# renamed over another's, the records' rules (a record not honoured, its
-# written= ignored or not written, a start time or written= in the local
-# zone, lock status not naming a record), re-entry accepts any
+# renamed over another's, the records' rules (the release keeping its
+# records directory, a record's written= ignored or not written, a start
+# time or written= in the local zone), re-entry accepts any
 # token, the drift rule drops t, the core names a game, the reclaim guard
 # made with mkdir -p, the holder-less grace dropped, the queue with no
 # ticket check, ordered by pid, its ticket left on give-up, a dead or a
@@ -1403,9 +1403,13 @@ core_decoy_end() {
 # group has its id, in UTC whatever the TZ of the writer and the reader;
 # a record of an older harness (pid=, no group= or hand=) holds while its
 # pid answers kill -0 (fail closed: a start time no longer decides); lock
-# status names a record that alone holds the lock; the release frees a
-# lock whose record holds nothing at once; and bench_bounded_untold writes
-# its group record with the time it was written.
+# status names the holder's live records; the release frees a lock whose
+# record holds nothing at once, with its records directory; a token that
+# is empty or not of A-Z a-z 0-9 and - names no records directory; and
+# bench_bounded_untold writes its group record, in <state>/held/<token>,
+# with the time it was written. Since TASK258 slice 3b-1 the records are
+# read only by the hold's release and lock status, so a waiter's view
+# (bench_lock_alive, the reclaim) is no longer asked here.
 t_core_id() {
 	fresh coreid
 	(
@@ -1426,6 +1430,15 @@ t_core_id() {
 		# The record (FIX184): the holder's shell and command here are a pid
 		# that has exited, so the record alone decides.
 		bench_lock_init
+		# A hold's records directory is <state>/held/<token> only for a
+		# token of A-Z a-z 0-9 and - (TASK258 slice 3b-1): empty, ., ..,
+		# ../esc and a/b are refused, false with BENCH_LOCK_HOLD empty.
+		for _tk in '' . .. ../esc a/b; do
+			BENCH_LOCK_HOLD=x
+			_tr=0
+			bench_lock_hold "$_tk" || _tr=$?
+			[ "$_tr" -eq 1 ] && [ -z "$BENCH_LOCK_HOLD" ] || nok "hold: the token [$_tk] was taken: r=$_tr HOLD=[$BENCH_LOCK_HOLD]"
+		done
 		sh -c 'exit 0' &
 		_gp=$!
 		wait "$_gp" 2> /dev/null || :
@@ -1434,13 +1447,14 @@ t_core_id() {
 		# start when not given, empty when empty); <kind> group writes a
 		# group record (group=<pid>), else an older harness's pid record.
 		srec() {
-			mkdir -p "${BENCH_LOCK_DIR:?}"
-			rm -f "${BENCH_LOCK_DIR:?}"/untold.*
+			bench_lock_hold "$1" || nok "record: bench_lock_hold refused the token $1"
+			mkdir -p "${BENCH_LOCK_DIR:?}" "${BENCH_LOCK_HOLD:?}"
+			rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
 			printf 'label=stale\npid=%s\nchild=%s\nstart=x\ntoken=%s\n' "$_gp" "$_gp" "$1" > "${BENCH_LOCK_DIR:?}/holder"
 			_sk=
 			if [ "${5:-}" = group ]; then _sk="group=$2
 "; fi
-			printf 'pid=%s\nstart=%s\nwritten=%s\ntoken=%s\n%s' "$2" "$3" "${4-$_ds1}" "$1" "$_sk" > "${BENCH_LOCK_DIR:?}/untold.$2"
+			printf 'pid=%s\nstart=%s\nwritten=%s\ntoken=%s\n%s' "$2" "$3" "${4-$_ds1}" "$1" "$_sk" > "${BENCH_LOCK_HOLD:?}/untold.$2"
 		}
 		# A live pid record holds, whatever its start time says (TASK221
 		# slice 3: the start time no longer decides, so another start, an
@@ -1459,40 +1473,25 @@ t_core_id() {
 			reused) srec t-stale "$_d" '?' 'Sat Jan 1 00:00:00 2000' ;;
 			group) srec t-stale "$_d" - "$(bench_lock_now)" group ;;
 			esac
-			bench_lock_alive "$(bench_lock_holder)" || nok "record: $_how: a live record did not keep the lock alive"
-			if bench_lock_reclaim t-stale 2> /dev/null; then nok "record: $_how: a waiter reclaimed the lock while a recorded command may still run"; fi
-			[ -d "$BENCH_LOCK_DIR" ] || nok "record: $_how: the lock was removed while a recorded command may still run"
-			rm -f "${BENCH_LOCK_DIR:?}/holder"
-			if bench_lock_reclaim "" 2> /dev/null; then nok "record: $_how: a lock with no holder file was reclaimed while a recorded command may still run"; fi
+			bench_lock_untold_live || nok "record: $_how: a live record was not taken as live"
 			unset -f ps
 		done
 		srec t-stale "$_d" "$_ds1"
 		_l=$(bench_lock_status)
 		case $_l in
-		"lock=held label=stale pid=$_gp child=$_gp alive=yes since=x untold=$_d") ;;
+		"lock=held label=stale pid=$_gp child=$_gp alive=no since=x untold=$_d") ;;
 		*) nok "record: lock status does not show the live recorded pid: $_l" ;;
 		esac
-		# Only a live record holds a lock with no holder file: lock status
-		# names it (FIX184, round 1).
-		srec t-stale "$_d" '?'
-		rm -f "${BENCH_LOCK_DIR:?}/holder"
-		_l=$(bench_lock_status)
-		case $_l in
-		"lock=held label=none holder=unwritten untold=$_d") ;;
-		*) nok "record: lock status does not name the record that holds a lock with no holder file: $_l" ;;
-		esac
-		# A stale record holds nothing and goes with the reclaim: a pid
-		# record whose pid has gone, a group record whose group has none, and
-		# one whose leader started after written= (another group under the id).
+		# A stale record holds nothing: a pid record whose pid has gone, a
+		# group record whose group has none, and one whose leader started
+		# after written= (another group under the id).
 		for _how in gone groupgone reused; do
 			case $_how in
 			gone) srec t-stale "$_gp" "$_ds1" ;;
 			groupgone) srec t-stale "$_gp" - "$(bench_lock_now)" group ;;
 			reused) srec t-stale "$_d" - 'Sat Jan 1 00:00:00 2000' group ;;
 			esac
-			if bench_lock_alive "$(bench_lock_holder)"; then nok "record: $_how: a stale record kept the lock alive"; fi
-			bench_lock_reclaim t-stale 2> /dev/null || nok "record: $_how: a lock kept only by a stale record was not reclaimed"
-			[ ! -e "$BENCH_LOCK_DIR" ] || nok "record: $_how: the reclaim left the lock directory: $(ls "$BENCH_LOCK_DIR" | tr '\n' ' ')"
+			if bench_lock_untold_live; then nok "record: $_how: a stale record was taken as live"; fi
 		done
 		# Time zones (FIX184, round 2): a group record written under one TZ
 		# and read under another, while its group runs, holds: written= and
@@ -1505,11 +1504,9 @@ t_core_id() {
 			_zw=${_zz%%,*} _zr=${_zz#*,}
 			_zt=$(TZ=$_zw && export TZ && bench_lock_now)
 			srec t-stale "$_d" - "$_zt" group
-			(TZ=$_zr && export TZ && bench_lock_alive "$(bench_lock_holder)") || nok "record: TZ $_zw then $_zr: a live group record did not keep the lock alive"
-			if (TZ=$_zr && export TZ && bench_lock_reclaim t-stale 2> /dev/null); then nok "record: TZ $_zw then $_zr: a waiter reclaimed the lock while the recorded group runs"; fi
-			[ -d "$BENCH_LOCK_DIR" ] || nok "record: TZ $_zw then $_zr: the lock was removed while the recorded group runs"
+			(TZ=$_zr && export TZ && bench_lock_untold_live) || nok "record: TZ $_zw then $_zr: a live group record was not taken as live"
 		done
-		rm -rf "${BENCH_LOCK_DIR:?}"
+		rm -rf "${BENCH_LOCK_DIR:?}" "${BENCH_LOCK_HOLD:?}"
 		# This shell's own lock, with a stale record: the release frees it
 		# at once.
 		srec t-own "$_gp" "$_ds1"
@@ -1519,6 +1516,7 @@ t_core_id() {
 		_t1=$(date +%s)
 		BENCH_LOCK_MINE=
 		[ ! -e "$BENCH_LOCK_DIR" ] || nok "record: release: a stale record kept this shell's lock"
+		[ ! -e "$BENCH_LOCK_HELD/t-own" ] || nok "record: release: the release left its records directory"
 		[ $((_t1 - _t0)) -lt 2 ] || nok "record: release: the release took $((_t1 - _t0)) s over a stale record"
 		if [ -s "${E:?}/rel.err" ]; then nok "record: release: the release said it held for a stale record: $(cat "${E:?}/rel.err")"; fi
 		# What a failed case above left, so the cases below start free.
@@ -1526,7 +1524,8 @@ t_core_id() {
 		# The record bench_lock_record writes, on today's path (TASK221
 		# slice 2 hold): after a supervisor's 126, bench_bounded_untold
 		# records the group its "spawned" event names (here the decoy's,
-		# which still has a member) under this shell's lock. The record
+		# which still has a member) under this shell's lock, in its records directory
+		# <state>/held/t-rec, made mode 0700. The record
 		# carries the time it was written (bench_lock_now), and the reader
 		# compares the group leader's start with it: written with the clock
 		# at 2000, the leader started after written=, so it is another group
@@ -1537,7 +1536,12 @@ t_core_id() {
 		BENCH_BOUNDED_EV=${E:?}/rec.ev
 		_w0=$(bench_lock_now)
 		bench_bounded_untold 2> "${E:?}/rec.err"
-		_rh=$(cat "${BENCH_LOCK_DIR:?}/untold.$_d" 2> /dev/null) || _rh=
+		bench_lock_hold t-rec
+		_rh=$(cat "${BENCH_LOCK_HOLD:?}/untold.$_d" 2> /dev/null) || _rh=
+		case $(ls -ld "${BENCH_LOCK_HOLD:?}" "${BENCH_LOCK_HELD:?}" 2> /dev/null | cut -c1-10 | tr '\n' ' ') in
+		'drwx------ drwx------ ') ;;
+		*) nok "record: written: the records directories are not mode 0700: $(ls -ld "${BENCH_LOCK_HOLD:?}" "${BENCH_LOCK_HELD:?}" 2>&1 | tr '\n' ' ')" ;;
+		esac
 		[ "$(bench_kv "$_rh" group)" = "$_d" ] || nok "record: written: bench_bounded_untold wrote no group record for $_d: $(printf '%s' "$_rh" | tr '\n' ' ')"
 		_w=$(bench_kv "$_rh" written)
 		bench_lock_later "$_w" 'Sat Jan 1 00:00:00 2000' || nok "record: written: the group record holds no written time in the form of a start time: '$_w'"
@@ -1547,19 +1551,19 @@ t_core_id() {
 		*" $_d "*) ;;
 		*) nok "record: written: the record of a live group did not hold (untold: $BENCH_LOCK_UNTOLD)" ;;
 		esac
-		rm -f "${BENCH_LOCK_DIR:?}"/untold.*
+		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
 		(
 			bench_lock_now() { printf '%s' 'Sat Jan 1 00:00:00 2000'; }
 			bench_bounded_untold
 		) 2>> "${E:?}/rec.err"
-		_w=$(bench_kv "$(cat "${BENCH_LOCK_DIR:?}/untold.$_d" 2> /dev/null)" written)
+		_w=$(bench_kv "$(cat "${BENCH_LOCK_HOLD:?}/untold.$_d" 2> /dev/null)" written)
 		[ "$_w" = 'Sat Jan 1 00:00:00 2000' ] || nok "record: written: the record does not carry the clock's time when it was written: '$_w'"
 		bench_lock_untold_live || :
 		case " $BENCH_LOCK_UNTOLD " in
 		*" $_d "*) nok "record: written: the reader took a group whose leader started after the record's written= ($_w) as the recorded one" ;;
 		esac
 		BENCH_BOUNDED_EV= BENCH_LOCK_OWNED= BENCH_LOCK_MINE=
-		rm -rf "${BENCH_LOCK_DIR:?}"
+		rm -rf "${BENCH_LOCK_DIR:?}" "${BENCH_LOCK_HOLD:?}"
 
 		core_decoy_end "$_d" "$_dm1"
 		[ "$_f" -eq 0 ]
@@ -3629,15 +3633,18 @@ mutant drift-no-t core/stats.sh 'lo = mn - t; hi = mx + t' 'lo = mn; hi = mx' t_
 mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || mfail=1
 # (The FIX172, FIX196 and FIX83 fork mutants went with the shell watch,
 # spawn and poll in TASK221 slice 3; docs/runbook/TASK221.md lists them.)
-# FIX184: a command recorded in the lock state keeps the lock while it
-# may run: bench_lock_alive not honouring the record. (The record written
-# and the lock shell's release waiting for it are tests/check-bounded-run.sh's
-# 126 case since TASK221.)
-mutant alive-no-record core/lock.sh '	bench_lock_untold_live && return 0' '	:' t_core_id || mfail=1
+# FIX184: the record written and the lock shell's release waiting for it
+# are tests/check-bounded-run.sh's 126 case since TASK221; since TASK258
+# slice 3b-1 no waiter reads a record, so alive-no-record and
+# status-unwritten-no-record are gone. The release removing its records
+# directory: release-hold-kept.
+mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true' '		:' t_core_id || mfail=1
+# TASK258 slice 3b-1 rework: bench_lock_hold takes any non-empty token,
+# so ../esc names a directory outside <state>/held: hold-any-token.
+mutant hold-any-token core/lock.sh "	'' | *[!A-Za-z0-9-]*) return 1 ;;" "	'') return 1 ;;" t_core_id || mfail=1
 # FIX184, round 1: a group record expires once ps shows a process with its
 # id that started after the record was written: the reader ignoring
-# written=, and the record written without it. lock status
-# names a record that alone holds a lock with no holder file.
+# written=, and the record written without it.
 mutant record-ignores-written core/lock.sh 'if bench_lock_untold_reused "$_lu_p" "$(bench_kv "$_lu_h" written)"; then continue; fi' ':' t_core_id || mfail=1
 mutant record-no-written core/lock.sh '_lk_w=$(bench_lock_now)' '_lk_w=' t_core_id || mfail=1
 # FIX184, round 2: every start time and written= is in UTC, whatever the
@@ -3645,7 +3652,6 @@ mutant record-no-written core/lock.sh '_lk_w=$(bench_lock_now)' '_lk_w=' t_core_
 # written in it.
 mutant start-read-local core/lock.sh '_ur_n=$(LC_ALL=C TZ=UTC0 ps ' '_ur_n=$(LC_ALL=C ps ' t_core_id || mfail=1
 mutant written-local core/lock.sh "$(printf '\t\t')TZ=UTC0" "$(printf '\t\t'):" t_core_id || mfail=1
-mutant status-unwritten-no-record core/lock.sh 'echo "lock=held label=none holder=unwritten$_ls_u"' 'echo "lock=held label=none holder=unwritten"' t_core_id || mfail=1
 mutant reclaim-guard core/lock.sh 'if ! mkdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then' 'if ! mkdir -p "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then' t_lock_guard || mfail=1
 mutant bare-no-grace core/lock.sh '-ge "$_la_grace" ]; then' '-ge 0 ]; then' t_lock_guard || mfail=1
 mutant queue-no-ticket-check core/lock.sh 'if bench_lock_head "$_la_label"; then _la_head=1; fi' 'bench_lock_head "$_la_label" || true; _la_head=1' t_lock_fifo || mfail=1

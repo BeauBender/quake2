@@ -79,9 +79,16 @@
 #     one from the environment; in (e) scripts/test.sh does the same for the
 #     checks that run, sets none whenever every check runs, and drops one
 #     from the environment.
-# Then each mutant below must be refused by (a) to (f).
+# (g) The stated policy (TASK287), the one line below. The main-push
+#     group's cancel-in-progress in macos.yml and codeql.yml must equal its
+#     cancel= value, and required_status_checks.
+#     strict_required_status_checks_policy of .github/rulesets/main-protect.json
+#     its strict= value, so changing either takes a change to this line.
+#     Today's policy, until the INFORM card for it resolves.
+# policy: cancel=true strict=false
+# Then each mutant below must be refused by (a) to (g).
 #
-# Needs bash, awk, git and ruby (its yaml).
+# Needs bash, awk, git and ruby (its yaml and json).
 # Usage: tests/check-ci-map.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -95,6 +102,16 @@ bad() {
 	printf '%s: %s\n' "$me" "$*"
 	fail=1
 }
+
+# the stated policy, from the header line "# policy: cancel=<b> strict=<b>"
+POLICY=$(sed -n 's/^# policy: \(cancel=[a-z]* strict=[a-z]*\)$/\1/p' "$0")
+POL_CANCEL=${POLICY#cancel=}
+POL_CANCEL=${POL_CANCEL%% *}
+POL_STRICT=${POLICY##*strict=}
+case $POL_CANCEL:$POL_STRICT in
+	true:true | true:false | false:true | false:false) ;;
+	*) bad "the header has no line '# policy: cancel=<true|false> strict=<true|false>'" ;;
+esac
 
 MAP=tests/ci-map.txt
 SEL=scripts/ci-select.sh
@@ -309,11 +326,14 @@ mut_static() {
 wf_prog='
 begin
   require "yaml"
+  require "json"
 rescue LoadError
   puts "ruby cannot load its yaml library; nothing was checked"
   exit 3
 end
 GROUP = ARGV[0]
+CANCEL = ARGV[3] == "true"
+STRICT = ARGV[4] == "true"
 $bad = false
 def err(m)
   puts m
@@ -331,7 +351,7 @@ end
 def conc(t, f)
   c = map(map(t)["concurrency"])
   err(f + ": the concurrency group is not the one of tests/check-ci-map.sh") unless c["group"] == GROUP
-  err(f + ": concurrency cancel-in-progress is not true") unless c["cancel-in-progress"] == true
+  err(f + ": concurrency cancel-in-progress is not " + CANCEL.to_s + ", the stated policy of tests/check-ci-map.sh") unless c["cancel-in-progress"] == CANCEL
 end
 mac = ARGV[1]
 t = load(mac)
@@ -364,6 +384,21 @@ else
   end
 end
 conc(load(ARGV[2]), ARGV[2])
+rs = ARGV[5]
+begin
+  rj = JSON.parse(File.read(rs))
+rescue StandardError => e
+  err(rs + ": cannot be read as JSON (" + e.class.to_s + ")")
+  rj = {}
+end
+rules = map(rj)["rules"].is_a?(Array) ? rj["rules"] : []
+rsc = rules.select { |x| map(x)["type"] == "required_status_checks" }
+if rsc.length != 1
+  err(rs + ": not one required_status_checks rule")
+else
+  sv = map(rsc[0]["parameters"])["strict_required_status_checks_policy"]
+  err(rs + ": strict_required_status_checks_policy is not " + STRICT.to_s + ", the stated policy of tests/check-ci-map.sh") unless sv == STRICT
+end
 exit($bad ? 1 : 0)
 '
 
@@ -414,7 +449,7 @@ static_ok() {
 		sf=1
 	else
 		st=0
-		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" || st=$?
+		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" || st=$?
 		[ "$st" -eq 0 ] || sf=1
 	fi
 	for g in fast harness ios; do
@@ -1232,6 +1267,14 @@ mut .github/workflows/macos.yml '        CI_CHECKS_GROUP: ${{ matrix.group }}' '
 refused group-env static "CI_CHECKS_GROUP is not"
 mut .github/workflows/macos.yml '      fail-fast: false # a failing group stops no other' '      fail-fast: true'
 refused fail-fast static "fail-fast is not false"
+# (g) the stated policy (TASK287): the ruleset's strictness and each
+# workflow's cancel-in-progress flipped from the header's policy line
+mut .github/rulesets/main-protect.json '        "strict_required_status_checks_policy": false,' '        "strict_required_status_checks_policy": true,'
+refused policy-strict static "strict_required_status_checks_policy is not false"
+mut .github/workflows/macos.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
+refused policy-cancel-macos static "macos.yml: concurrency cancel-in-progress is not true"
+mut .github/workflows/codeql.yml '  cancel-in-progress: true' '  cancel-in-progress: false'
+refused policy-cancel-codeql static "codeql.yml: concurrency cancel-in-progress is not true"
 # (f) the mutants (TASK257): the selector leaves mutants out on a doubt,
 # takes an "all" path for a "full" one, does not record a check's mutant
 # path, or names a check that has no mutants line

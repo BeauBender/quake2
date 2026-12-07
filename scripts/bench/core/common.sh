@@ -282,7 +282,6 @@ BENCH_BOUNDED_UNTIL=
 BENCH_BOUNDED_EV=
 BENCH_BOUNDED_TEE=
 BENCH_BOUNDED_STARTED=
-BENCH_BOUNDED_EVDIR=
 BENCH_SV=
 
 # The process supervisor's library (scripts/lib, TASK221): beside this
@@ -322,9 +321,9 @@ bench_sv() {
 # the group (its 126: the command may still run), or ended after the spawn
 # with no "reaped" event (a KILL of the supervisor alone: the command was
 # never reaped, bench_bounded_lost), with a note: its group is then
-# recorded in the lock state (bench_bounded_untold), so the lock it runs
-# under is kept while the group has a member, whatever this shell does next
-# (FIX184), and it is said; with no group named, the lock is kept until the
+# recorded in the hold's records directory (bench_bounded_untold), so the
+# lock shell's release keeps the lock while the group has a member (FIX184),
+# and it is said; with no group named, the lock is kept until the
 # record is removed by hand (bench_bounded_untold). A 126 that has a
 # "spawned" line, the supervisor's "cannot watch the command" included
 # (supervise.c writes "spawned" before it can fail), is a group record. A trap's stop that comes
@@ -560,8 +559,9 @@ bench_bounded_lost() {
 }
 
 # bench_bounded_untold: after a supervisor's 126, records the command's
-# process group (its "spawned" event) in the lock state, so the lock is
-# kept while the group has a member (bench_lock_record <pgid> group).
+# process group (its "spawned" event) in the hold's records directory,
+# <state>/held/<token>, so the lock shell's release keeps the lock while
+# the group has a member (bench_lock_record <pgid> group).
 # When the supervisor named no group (a failed events write, or no events
 # at all), nothing tells when the command is gone: the
 # lock is kept until the record is removed by hand (bench_lock_record <id>
@@ -586,13 +586,12 @@ bench_bounded_untold() {
 # gives (-u), set before the file is made (noclobber, mode 0600), so a
 # trap that runs at any point finds its own file by that name
 # (bench_bounded_end), and only that one (correctness N3, round 1). It is
-# made in TMPDIR, or in BENCH_BOUNDED_EVDIR when that is set: the lock run
-# keeps its events in the lock directory, where the waiters read the
-# command's group from them (bench_lock_group_live, TASK221 slice 3)
+# made in TMPDIR, the lock run's too (TASK258 slice 3b-1: no waiter reads
+# them)
 bench_bounded_ev() {
 	_be_n=0
 	while [ "$_be_n" -lt 5 ]; do
-		BENCH_BOUNDED_EV=$(mktemp -u "${BENCH_BOUNDED_EVDIR:-${TMPDIR:-/tmp}}/bench-sv.$$.XXXXXX") || BENCH_BOUNDED_EV=
+		BENCH_BOUNDED_EV=$(mktemp -u "${TMPDIR:-/tmp}/bench-sv.$$.XXXXXX") || BENCH_BOUNDED_EV=
 		[ -n "$BENCH_BOUNDED_EV" ] || return 1
 		if (umask 077 && set -C && : > "$BENCH_BOUNDED_EV") 2> /dev/null; then return 0; fi
 		BENCH_BOUNDED_EV=
