@@ -15,8 +15,9 @@
 #                           tests/ci-checks.txt, tests/ci-local-only.txt,
 #                           scripts/ci-checks.sh, scripts/ci-select.sh and
 #                           .github/ always do)
-#   mutants <check> <glob>  the mutants of a harness check run when a changed
-#                           path matches <glob> (and the check runs then);
+#   mutants <check> <glob>  the mutants of a harness, fast or ios check run
+#                           when a changed path matches <glob> (and the
+#                           check runs then);
 #                           otherwise the gate sets CHECK_<NAME>_MUTANTS=0
 #                           and the check runs its plain cases alone. A
 #                           check with no mutants line runs every mutant
@@ -37,7 +38,9 @@
 # every check with every mutant, the backstop of every tier below.
 #  1. Every gate: the fast group (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
-#     own job in CI; the rubric's path trigger for it is not made here).
+#     own job in CI; the rubric's path trigger for it is not made here). Their
+#     mutants, for check-ref-metal, check-ci-map and check-ios (TASK310), as
+#     in item 3: only when a "mutants" glob matches.
 #  2. Path-triggered (their mutants as in item 3, TASK305):
 #     check-gate-parallel (the scheduler,
 #     scripts/test.sh, scripts/lib/, scripts/bench/, tests/lib/ and its own
@@ -210,6 +213,41 @@ mutants check-require-guards.sh tests/check-cvar-docs-selftest.sh
 mutants check-require-guards.sh tests/check-ref-metal.sh
 mutants check-require-guards.sh tests/check-metal-shim.sh
 mutants check-require-guards.sh tests/check-image-decoder.sh
+
+# TASK310: three checks that run on every change (the fast and ios groups)
+# and have a "mutants" line: a line here is no trigger, the check runs
+# anyway; it says when the check's mutants run. Each list is what the check's
+# mutants change or read, found by reading the check.
+# check-ref-metal: its mutants copy and edit the metal renderer's sources,
+# headers and shaders, the shared MD2 and surface loaders, the menu rules, the
+# touch overlay, the shim's sources, the test sources and fixtures, and the
+# Makefile (the build probe); scripts/rt/ holds the preset table it reads.
+mutants check-ref-metal.sh tests/check-ref-metal.sh
+mutants check-ref-metal.sh tests/metal/*
+mutants check-ref-metal.sh tests/fixtures/*
+mutants check-ref-metal.sh src/client/*
+mutants check-ref-metal.sh src/common/*
+mutants check-ref-metal.sh third_party/SDL3/include/*
+mutants check-ref-metal.sh third_party/sdl3.make
+mutants check-ref-metal.sh Makefile
+mutants check-ref-metal.sh scripts/rt/*
+# check-ci-map: its mutants edit the selector, the map, scripts/ci-checks.sh
+# and the workflows (all fixed or "full" paths), scripts/test.sh, and run in
+# trees that copy every tests/check-*.sh and the files the mutants of the
+# other checks change
+mutants check-ci-map.sh tests/check-ci-map.sh
+mutants check-ci-map.sh tests/*
+mutants check-ci-map.sh scripts/test.sh
+mutants check-ci-map.sh scripts/bench/core/common.sh
+# check-ios: its mutants are scratch objects, plists and make arguments, run
+# through the assertions of the check itself (refused, mk_refused): they read
+# the Makefile's parse (make -n), the Info.plist template and the SDL 3 rules.
+# The real builds, the self-tests of scripts/ios-sim.sh and ios-device.sh and
+# the good samples run whatever the switch says
+mutants check-ios.sh tests/check-ios.sh
+mutants check-ios.sh Makefile
+mutants check-ios.sh stuff/ios/*
+mutants check-ios.sh third_party/sdl3.make
 
 # Read by no harness check (each found by reading the six checks).
 product README.md

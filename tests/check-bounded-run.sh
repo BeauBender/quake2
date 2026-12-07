@@ -772,7 +772,22 @@ elif case == "nostart":
     c.start = None
     print("stop sent %s" % bounded.stop(c, grace=1))
 elif case == "partial":
-    # what the command wrote before its timeout is in the Result
+    # what the command wrote before its timeout is in the Result, read by run() once stop() is over
+    # (FIX310): stop() reads the output too, on each poll while something of the group is left, so
+    # a group still there at its first poll (a slow host) would hide a run() that reads nothing.
+    # The probe holds stop() at its CONT, sent after the TERM, until the group has gone (alive(), up
+    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load
+    real_signal_group = bounded.signal_group
+
+    def held_at_cont(c, sig):
+        sent = real_signal_group(c, sig)
+        if sig == bounded.signal.SIGCONT:
+            n = 0
+            while bounded.alive(c) and n < 300:
+                time.sleep(0.1)
+                n += 1
+        return sent
+    bounded.signal_group = held_at_cont
     r = bounded.run(["sh", "-c", 'echo out; echo err >&2; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
                     timeout=1, grace=2, capture_output=True, text=True)
     print("how %s, stdout %r, stderr %r" % (r.how, r.stdout, r.stderr))
