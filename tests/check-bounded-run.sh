@@ -1316,6 +1316,8 @@ cat > "$W/svcaller" << 'EOF'
 # svcaller <root> <wall> <until or -> <out> <command...>
 r=$1 w=$2 u=$3 o=$4
 shift 4
+# FIX321: a caller slower to start than the old 10 s bound, set only by the proof
+[ -z "${SV_DELAY:-}" ] || sleep "$SV_DELAY"
 . "$r/scripts/bench/core/common.sh"
 exec 8>&-
 on_sig() {
@@ -1399,19 +1401,30 @@ sv_case() {
 	rm -rf "$_sd"
 	mkdir -p "$_sd/tmp" && mkfifo "$_sd/fifo" || return 1
 	proc_open "$_sd/fifo"
+	exec 3> "$_sd/fifo"
 	env TMPDIR="$_sd/tmp" BENCH_BOUNDED_TAP="$_sd/fifo" SV_GRACE="${sv_grace:-1}" python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp(sys.argv[1], sys.argv[1:])' /bin/bash "$W/svcaller" "$1" "$3" "$4" "$_sd/out" sh -c "$6" < /dev/null > "$_sd/fifo" 2> "$_sd/err" &
+os.execvp(sys.argv[1], sys.argv[1:])' /bin/bash "$W/svcaller" "$1" "$3" "$4" "$_sd/out" sh -c "$6" < /dev/null >&3 2> "$_sd/err" 3>&- 5>&- 6<&- &
 	_sp=$!
+	proc_launched
 	sv_pg= sv_why= sv_s=
+	# FIX321: the start, and the event the INT waits for, are the
+	# stand-ins' own pace: each wait reads to its line or to end of file
+	# (PROC_HANG reports a hang); from the INT on, PROC_BOUND times the stop
+	_sv0=$PROC_BOUND
+	PROC_BOUND=$PROC_HANG
 	if ! proc_await 'spawned *'; then
-		sv_why="no spawned event from the supervisor within 10 s"
+		sv_why="no spawned event from the supervisor"
+		if proc_hung; then sv_why="$sv_why in $PROC_BOUND s (hung)"; else sv_why="$sv_why: the caller ended first"; fi
+		PROC_BOUND=$_sv0
 	else
 		sv_pg=${PROC_LINE##*pgid=}
-		proc_alone
 		if [ "$5" != spawned ] && ! proc_await "$5"; then
-			sv_why="no line $5 within 10 s"
+			sv_why="no line $5"
+			if proc_hung; then sv_why="$sv_why in $PROC_BOUND s (hung)"; else sv_why="$sv_why: the caller ended first"; fi
+			PROC_BOUND=$_sv0
 		else
+			PROC_BOUND=$_sv0
 			kill -s INT "$_sp"
 			_st0=$(date +%s)
 			shift 6
