@@ -2040,7 +2040,8 @@ t_lock_bridge_zero() {
 	for _zv in 00 01 007; do
 		: > "${E:?}/kills.$_zv"
 		_zo=$(sh -c '. "$1/core/common.sh"; . "$1/core/lock.sh"
-kill() { printf "%s\n" "$*" >> "$2"; command kill "$@"; }
+K=$2
+kill() { printf "%s\n" "$*" >> "$K"; command kill "$@"; }
 v=dead
 if bench_lock_old_live "$(printf "label=zero\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n" "$3" "$4")"; then v=live; fi
 printf "%s\n" "$v"' sh "$R" "${E:?}/kills.$_zv" "$_dp" "$_zv" 2>&1) || _zo="failed: $_zo"
