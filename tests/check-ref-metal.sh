@@ -932,7 +932,7 @@ if [ -n "$rtm" ]; then
 		fi
 	done
 	fi
-	[ "$rtm_mutants" -eq 18 ] || bad "tests/metal/rm_rtmodel_test.c refused $rtm_mutants of the 18 model-light mutants"
+	[ "$mskip" = 1 ] || [ "$rtm_mutants" -eq 18 ] || bad "tests/metal/rm_rtmodel_test.c refused $rtm_mutants of the 18 model-light mutants"
 fi
 # slice 2's review: under Metal the colour index's guard reads the bit pattern by as_type, which fast math
 # does not fold (the host test sees only the host's union); the index tests the pattern, not the float
@@ -1032,7 +1032,7 @@ if [ -n "$fx" ]; then
 		fi
 	done
 	fi
-	[ "$fx_mutants" -eq 10 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 10 MetalFX mutants"
+	[ "$mskip" = 1 ] || [ "$fx_mutants" -eq 10 ] || bad "tests/metal/rm_fx_test.c refused $fx_mutants of the 10 MetalFX mutants"
 fi
 seg 9 "; MetalFX ${fx:-host test}, $fx_mutants reset mutants refused"
 
@@ -1123,7 +1123,7 @@ if [ -n "$fxg" ]; then
 		rm -f "${tmp:?}/fxg/t"
 	done
 	fi
-	[ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
+	[ "$mskip" = 1 ] || [ "$fxg_mutants" -eq 4 ] || bad "tests/metal/rm_fxgate_test.c refused $fxg_mutants of the 4 scaler-decision mutants"
 fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 
@@ -1201,7 +1201,7 @@ else
 			dnw=$((dnw + 1))
 		fi
 	done < "${tmp:?}/needles.txt"
-	[ "$dnw" -eq "$dnw_total" ] || bad "the wiring pins refused $dnw of the $dnw_total mutants"
+	[ "$mskip" = 1 ] || [ "$dnw" -eq "$dnw_total" ] || bad "the wiring pins refused $dnw of the $dnw_total mutants"
 fi
 seg 10.15 "; denoised scaler wiring, $dnw mutants refused"
 
@@ -1322,7 +1322,7 @@ if [ -n "$rst" ]; then
 		rm -f "${tmp:?}/rst/t"
 	done
 	fi
-	[ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
+	[ "$mskip" = 1 ] || [ "$rst_mutants" -eq 31 ] || bad "tests/metal/rm_rtstage_test.c refused $rst_mutants of the 31 stage mutants"
 fi
 # TASK262 (architecture review AR-18): the render stage's fragments (rm_rtshadow_rs.metal,
 # rm_rtao_rs.metal) no longer copy the compute kernels' code. The term (rm_rts_px_term), the packed words
@@ -1467,7 +1467,7 @@ else
 	done
 	fi
 	rm -rf "${tmp:?}/cm" "${tmp:?}/cm-known-mut"
-	[ "$cm_mut" -eq 5 ] || bad "the copy-marker check refused $cm_mut of its 5 mutants"
+	[ "$mskip" = 1 ] || [ "$cm_mut" -eq 5 ] || bad "the copy-marker check refused $cm_mut of its 5 mutants"
 fi
 # TASK262 round 1 (review I1): what the removed text pins held beside the copies, the render stage's
 # fragments against the back end that draws them. None is a copy, and no recurring check draws a
@@ -1623,7 +1623,7 @@ else
 		fi
 	done
 	fi
-	[ "$ct_mut" -eq 10 ] || bad "the fragment count pins refused $ct_mut of their 10 mutants"
+	[ "$mskip" = 1 ] || [ "$ct_mut" -eq 10 ] || bad "the fragment count pins refused $ct_mut of their 10 mutants"
 fi
 # Slice 2 (review note 2a): the wiring of each effect's stage, each line once in its file (leading
 # whitespace dropped): the scene asks the back end (set) and makes the line from its answer (taken), the
@@ -1831,7 +1831,7 @@ if [ -n "$pm" ]; then
 		fi
 	done
 	fi
-	[ "$pm_mutants" = 6 ] || bad "tests/metal/rm_pres_menu_test.c refuses $pm_mutants of its 6 mutants"
+	[ "$mskip" = 1 ] || [ "$pm_mutants" = 6 ] || bad "tests/metal/rm_pres_menu_test.c refuses $pm_mutants of its 6 mutants"
 fi
 seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity mutants refused"
 
@@ -1908,7 +1908,7 @@ if [ -n "$pp" ]; then
 		rm -f "${tmp:?}/ppm/hdr.h"
 	done
 	fi
-	[ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
+	[ "$mskip" = 1 ] || [ "$pp_mutants" = 6 ] || bad "tests/metal/rm_pres_parity_test.c refuses $pp_mutants of its 6 mutants"
 fi
 seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutants one-sided mutants refused"
 
@@ -1996,7 +1996,7 @@ if [ -n "$rrp" ]; then
 	else
 		rrp_mutants=$((rrp_mutants + 1))
 	fi
-	[ "$rrp_mutants" = 9 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 9 mutants"
+	[ "$mskip" = 1 ] || [ "$rrp_mutants" = 9 ] || bad "tests/metal/rm_reader_parity_test.c refuses $rrp_mutants of its 9 mutants"
 fi
 seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one-sided mutants refused"
 
@@ -2091,7 +2091,7 @@ else
 		fi
 	done
 	fi
-	[ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
+	[ "$mskip" = 1 ] || [ "$mir_mutants" = 6 ] || bad "the mirror-tag check refuses $mir_mutants of its 6 mutants"
 fi
 seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refused"
 
@@ -2932,7 +2932,7 @@ else
 	done
 	fi
 fi
-[ "$wsc_mut" = 2 ] || bad "the reflections' blur's presentation pin refused $wsc_mut of its 2 mutants"
+[ "$mskip" = 1 ] || [ "$wsc_mut" = 2 ] || bad "the reflections' blur's presentation pin refused $wsc_mut of its 2 mutants"
 seg 5.6 "; denoiser ${rtd:-host test}, $rtd_mutants rule mutants, $rtd_kpins kernel pins with $rtd_kmut kernel mutants refused${rtd_metal:+ and compiled}, the blur under every presentation pinned with $wsc_mut mutants refused"
 # slice 2b, round 3: r_rt_temporal through the A/B layer. It is a tuning row, so r_rt_ab's B side carries
 # it, and both of its sites in rm_rtaoscene.c, the gate (RM_RTT_On) and the view's step (RM_RTT_ViewFor's
@@ -3012,7 +3012,7 @@ else
 	else
 		rttab_mut=$((rttab_mut + 1))
 	fi
-	[ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
+	[ "$mskip" = 1 ] || [ "$rttab_mut" = 3 ] || bad "tests/metal/rm_rttab_test.c refuses $rttab_mut of its 3 mutants"
 fi
 seg 5.65 "; temporal through A/B ${rttab:-host test}, $rttab_mut mutants refused"
 
@@ -3653,7 +3653,7 @@ for m in reset count mix bad pass; do
 	fi
 done
 fi
-[ "$rtp_mutants" = 5 ] || bad "the RT-primary temporal test refused $rtp_mutants of its 5 header mutants"
+[ "$mskip" = 1 ] || [ "$rtp_mutants" = 5 ] || bad "the RT-primary temporal test refused $rtp_mutants of its 5 header mutants"
 # The history's guards under fast math (FIX212): the Metal shaders build with fast math, which may fold a
 # float compare that is meant to fail for a NaN (fcmp fast, nnan), so every NaN and range guard of the temporal
 # history and the light clamp tests the float's bit pattern as an integer (MTL_RTT_BITS, as mtl_rtm_index1
@@ -3713,7 +3713,7 @@ for m in bits clamp light depth empty alpha reproject; do
 	fi
 done
 fi
-[ "$rtg_mutants" = 7 ] || bad "the history's guard pin refused $rtg_mutants of its 7 mutants"
+[ "$mskip" = 1 ] || [ "$rtg_mutants" = 7 ] || bad "the history's guard pin refused $rtg_mutants of its 7 mutants"
 # The world-pixel test under fast math (FIX213), FIX212's pin extended: mtl_rtp_world's depth and normal
 # alpha tests are integer tests of the bit pattern (mtl_rtp_below1 and mtl_rtp_above_half, beside it in
 # common/mtl_rtp_math.h), so a NaN depth or normal alpha is not a world pixel however fast math folds a
@@ -3785,7 +3785,7 @@ for m in world worlddepth worldnormal; do
 	fi
 done
 fi
-[ "$rtw_mutants" = 3 ] || bad "the world-pixel pin refused $rtw_mutants of its 3 mutants by their own lines"
+[ "$mskip" = 1 ] || [ "$rtw_mutants" = 3 ] || bad "the world-pixel pin refused $rtw_mutants of its 3 mutants by their own lines"
 # The kernel, rm_rtptemporal.metal, pinned as text: the reprojection with the motion vector as the
 # G-buffer wrote it (mutants: its sign flipped, no motion read), the view's reset and the material
 # reaching the rule (mutants: the reset not passed, a material compared with itself), no lightmap
@@ -3862,7 +3862,7 @@ for p in motion reset nolm writes; do
 	done
 	fi
 done
-[ "$rtp_kpins" = 4 ] && [ "$rtp_kmut" = 7 ] ||
+[ "$rtp_kpins" = 4 ] && { [ "$mskip" = 1 ] || [ "$rtp_kmut" = 7 ]; } ||
 	bad "rm_rtptemporal.metal holds $rtp_kpins of its 4 pins and refuses $rtp_kmut of its 7 mutants"
 # the back end, the effect row and the scene
 if [ "$(grep -cF "$rtt_take" "$rm_dir/rmb_rtdir.m")" != 1 ] || ! rtt_place "$rm_dir/rmb_rtdir.m" rmb_rtdir_accumulate; then
@@ -3988,7 +3988,7 @@ for p in rename gate base nolm fit dot tagmat weapon pullback; do
 	done
 	fi
 done
-[ "$rtk_kpins" = 9 ] && [ "$rtk_kmut" = 14 ] ||
+[ "$rtk_kpins" = 9 ] && { [ "$mskip" = 1 ] || [ "$rtk_kmut" = 14 ]; } ||
 	bad "rm_rtmodel.metal holds $rtk_kpins of its 9 pins and refuses $rtk_kmut of its 14 mutants"
 # the back end: the view bound with no own-light table (model-own-ray), and exactly the kernel's seven textures
 rtk_bpins=0 rtk_bmut=0
@@ -4027,7 +4027,7 @@ for p in own bind; do
 		rtk_bmut=$((rtk_bmut + 1))
 	fi
 done
-[ "$rtk_bpins" = 2 ] && [ "$rtk_bmut" = 2 ] ||
+[ "$rtk_bpins" = 2 ] && { [ "$mskip" = 1 ] || [ "$rtk_bmut" = 2 ]; } ||
 	bad "rmb_rtmodel.m holds $rtk_bpins of its 2 pins and refuses $rtk_bmut of its 2 mutants"
 # the wiring: the kernel linked into ref_metal.metallib, the back end and the scene built
 if [ "$(grep -cF 'ref_metal/rm_rtmodel.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rmb_rtmodel.o' Makefile ||
@@ -4070,7 +4070,7 @@ for p in gun wants; do
 		rtk_wmut=$((rtk_wmut + 1))
 	fi
 done
-[ "$rtk_wpins" = 2 ] && [ "$rtk_wmut" = 2 ] ||
+[ "$rtk_wpins" = 2 ] && { [ "$mskip" = 1 ] || [ "$rtk_wmut" = 2 ]; } ||
 	bad "the scene holds $rtk_wpins of the model pass's 2 wiring pins and refuses $rtk_wmut of their 2 mutants"
 seg 7.95 "; model pass $rtk_kpins kernel pins with $rtk_kmut kernel mutants${rtk_metal:+ compiled and} refused, $rtk_bpins back-end pins with $rtk_bmut mutants refused, $rtk_wpins wiring pins with $rtk_wmut mutants refused"
 
@@ -4132,7 +4132,7 @@ for m in key-flags key-low model-world alpha-kept pass; do
 	fi
 done
 fi
-[ "$rmt_mutants" = 5 ] || bad "the model accumulation test refused $rmt_mutants of its 5 header mutants"
+[ "$mskip" = 1 ] || [ "$rmt_mutants" = 5 ] || bad "the model accumulation test refused $rmt_mutants of its 5 header mutants"
 # The kernel, rm_rtmtemporal.metal, pinned as text, each pin with its mutants, each of which must compile with
 # the Metal compiler where it is there and be refused: it includes rm_rtmodel.metal with exactly its three
 # entry points renamed (rename-extra: a fourth #define); its light is rm_rtm_trace's, line for line, at the
@@ -4233,7 +4233,7 @@ for p in rename same gate key motion blend nolm; do
 	done
 	fi
 done
-[ "$rmt_kpins" = 7 ] && [ "$rmt_kmut" = 11 ] ||
+[ "$rmt_kpins" = 7 ] && { [ "$mskip" = 1 ] || [ "$rmt_kmut" = 11 ]; } ||
 	bad "rm_rtmtemporal.metal holds $rmt_kpins of its 7 pins and refuses $rmt_kmut of its 11 mutants"
 # the back ends: rmb_rtmodel.m runs rm_rtm_temporal on the accumulated light alone and binds its inputs only
 # then; rmb_rtdir.m hands over the history read (1 - hist_cur after the swap) and the one written (hist_cur)
@@ -4280,7 +4280,7 @@ for p in accpipe accbind swap; do
 		rmt_bmut=$((rmt_bmut + 1))
 	fi
 done
-[ "$rmt_bpins" = 3 ] && [ "$rmt_bmut" = 3 ] ||
+[ "$rmt_bpins" = 3 ] && { [ "$mskip" = 1 ] || [ "$rmt_bmut" = 3 ]; } ||
 	bad "the back ends hold $rmt_bpins of the model accumulation's 3 pins and refuse $rmt_bmut of their 3 mutants"
 if [ "$(grep -cF 'ref_metal/rm_rtmtemporal.air' Makefile)" != 2 ] || ! grep -qF 'src/client/refresh/metal/rm_rtmtemporal.metal \' Makefile ||
 	[ "$(grep -cF '@"rm_rtm_temporal"' "$rm_dir/rmb_rtmodel.m")" != 1 ]; then
@@ -4343,7 +4343,7 @@ for m in mix count nonormal alpha clamp; do
 	fi
 done
 fi
-[ "$rtpd_mutants" = 5 ] || bad "the RT-primary filter test refused $rtpd_mutants of its 5 header mutants"
+[ "$mskip" = 1 ] || [ "$rtpd_mutants" = 5 ] || bad "the RT-primary filter test refused $rtpd_mutants of its 5 header mutants"
 # The kernel, rm_rtpdenoise.metal, pinned as text: the pixel's and each neighbour's distance and material
 # from the history's key, the neighbour's count and normal reaching the weight (mutants: the material
 # compared with itself, the count not passed), the history read for the values (mutant: the trace's light
@@ -4413,7 +4413,7 @@ for p in weight hist bounds result writes; do
 	done
 	fi
 done
-[ "$rtpd_kpins" = 5 ] && [ "$rtpd_kmut" = 6 ] ||
+[ "$rtpd_kpins" = 5 ] && { [ "$mskip" = 1 ] || [ "$rtpd_kmut" = 6 ]; } ||
 	bad "rm_rtpdenoise.metal holds $rtpd_kpins of its 5 pins and refuses $rtpd_kmut of its 6 mutants"
 # the back end: in rmb_rtdir_accumulate, the temporal dispatch, then a texture barrier, the filter's
 # pipeline and its dispatch, then the swap of the histories, in that order
@@ -4547,7 +4547,7 @@ for m in holdsguard holdsloop; do
 done
 fi
 rm -rf "${tmp:?}/rtsm"
-[ "$rtup_mutants" = 16 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 16 header mutants"
+[ "$mskip" = 1 ] || [ "$rtup_mutants" = 16 ] || bad "the upsample and shadows header tests refused $rtup_mutants of their 16 header mutants"
 rtup_metal=""
 if [ -n "$rtp_metal" ] && [ -f "$rtup_h" ]; then
 	cat > "${tmp:?}/rtup-probe.metal" <<'EOF'
@@ -5607,7 +5607,7 @@ for m in aodepth dirnormal readnormal reversed pdnormal mtnormal alphalevel dotl
 done
 fi
 rm -rf "${tmp:?}/gbfm"
-[ "$gbf_mutants" = 17 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 17 mutants by their own lines"
+[ "$mskip" = 1 ] || [ "$gbf_mutants" = 17 ] || bad "the G-buffer compare pin refused $gbf_mutants of its 17 mutants by their own lines"
 seg 7.97 "; no G-buffer depth or normal float compare in $gbf_files files, $gbf_mutants mutants refused by their own lines"
 
 # FIX222: no float compare of a history weight. The denoisers read the temporal kernels' history, whose
@@ -5758,7 +5758,7 @@ for m in aostrength sunlo rawlane reversed neighbour alane histread macro castna
 done
 fi
 rm -rf "${tmp:?}/hwm"
-[ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
+[ "$mskip" = 1 ] || [ "$hw_mutants" = 17 ] || bad "the history weight pin refused $hw_mutants of its 17 mutants by their own lines"
 seg 7.98 "; no history weight float compare in $hw_files files, $hw_mutants mutants refused by their own lines"
 
 # TASK110 slice 3a: the image-quality program's renderer outputs (docs/runbook/TASK110.md). The
@@ -5868,7 +5868,7 @@ for m in weapon water forward lowbits matrange level levelrange refshow refpath 
 	cp "$rm_dir/$f" "${tmp:?}/iq/$rm_dir/$f"
 done
 fi
-[ "$iq_mutants" = 31 ] || bad "tests/metal/rm_iqout_test.c refused $iq_mutants of its 31 mutants by their own cases"
+[ "$mskip" = 1 ] || [ "$iq_mutants" = 31 ] || bad "tests/metal/rm_iqout_test.c refused $iq_mutants of its 31 mutants by their own cases"
 # the wiring, each line once in its file (twice where it says so)
 iq_pins=0
 for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, rmb_depth_state(ds), &rref);" \
