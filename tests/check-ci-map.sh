@@ -1314,7 +1314,7 @@ if command -v git > /dev/null 2>&1; then
 	# TASK257: the environment's switch kept, a stranger trusted, a check
 	# left out given a switch
 	tmut env-mutants-kept env-mutants '	unset "$gate_v"' '	:'
-	tmut gate-mut-stranger-trusted mut-stranger '		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_hall"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
+	tmut gate-mut-stranger-trusted mut-stranger '		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then' '		! gate_mut=$(tr "\n" " " < "$gate_tmp/mut"); then'
 	tmut mut-skip-unfiltered src-only '		case " $gate_skip " in *" $gate_t "*) continue ;; esac' '		:'
 fi
 fi
