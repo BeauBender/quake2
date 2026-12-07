@@ -49,6 +49,14 @@ FIX308 deleted it: those two options now call `bench_outside_repo`
 (`scripts/bench/core/common.sh`), the shell form of this refusal, and
 `tests/check-outpath-refusal.sh` allows a work-tree probe or a `.git` walk
 only in those two refusals and the places its named allow list gives.
+Around that call `pins.sh` keeps two checks of its own that are neither a
+probe nor a walk: a control character anywhere in `--out` is refused
+before any resolution (`$(dirname ...)` strips a trailing newline, so a
+component ending in one would be judged as another path), and a path
+under the script's own tree, links resolved, is refused by text, since a
+tree with no `.git` (a `git archive` extract) is no work tree and
+`bench_outside_repo` accepts it. The check runs its cases on a scratch copy
+of the tree with no `.git`, and passes when run from an extract.
 
 ## The lint
 

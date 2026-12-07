@@ -169,8 +169,11 @@
 # writes footprint-<scenario>.txt there. where writes, for the --top N frames
 # (default 8) that changed most, a highlight (the off frame grey, darker
 # pixels red, brighter green) and a zoom of the busiest window (off and on side
-# by side) as TGA into --out, which lies outside this repository and any git
-# work tree; the owner opens them in Preview. check-content checks that every
+# by side) as TGA into --out; the owner opens them in Preview. --out (of
+# footprint and where) must be an absolute path outside every git work tree
+# and outside this tree (a git archive extract too), with no . or ..
+# segment and no control character; anything else is refused before a file
+# is written. check-content checks that every
 # scenario has its row in the "Content" table of scripts/pins/scenarios/README.md,
 # that its tags follow its cvars, and that a scenario setting cl_entities 0 names
 # a companion that sets it to 1 (the selftest runs it too).
