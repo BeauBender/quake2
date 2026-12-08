@@ -214,6 +214,12 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight
   through when it needs no more than its holder holds, and is refused at
   once (69) when it needs more, instead of waiting for itself.
+  `lock run` exits with the command's own status, except: 75 the wait ran
+  out; 125 the supervisor could not empty the command's group (the lock is
+  kept while it has a member); 143 or 130 a stop by TERM, HUP or Ctrl-C;
+  and, from the grant, 69 a nested call that needs more than its holder
+  holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
+  from the count the state records.
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

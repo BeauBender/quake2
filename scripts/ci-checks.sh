@@ -16,7 +16,8 @@
 # anywhere is refused. --list prints the names and runs nothing, for that
 # check to compare.
 #
-# The invariants job is a matrix of three (TASK211): CI_CHECKS_GROUP is
+# The invariants jobs are a matrix of two, fast and ios, and the harness
+# job of its own (TASK211, PERF4): CI_CHECKS_GROUP is
 # fast, harness or ios, and the job runs the checks of tests/ci-checks.txt
 # that scripts/ci-select.sh chooses for that group from tests/ci-map.txt.
 # On a pull request (GITHUB_EVENT_NAME pull_request), in every group, it
