@@ -485,13 +485,27 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   `BENCH_LOCK_GUARD` (the reclaim guard: its reset when `lock.sh` is sourced and its
   `rmdir` in `bench_lock_release`), the cases `t_lock_bridge` and `t_lock_bridge_zero`
   and their eleven mutants, the `MARKED` line in check-bounded-run) needs a card of its
-  own, once no tree on the host runs the mkdir lock.
+  own, once no tree on the host runs the mkdir lock. [FIX324](FIX324.md) makes that
+  mechanical: each meeting with an older tree's holder appends a dated line to
+  `<state>/bridge.log`, `lock status` prints the last as `bridge-older=<UTC>` (no line:
+  never), and the removal card is due once it shows no older holder for 7 days (record
+  0017, "Amendment: the bridge"). The removal also takes FIX324's additions:
+  `bench_lock_old_records`, `bench_lock_old_where`, `bench_lock_old_met`,
+  `bench_lock_status_bridge`, `bench_lock_word`, the `bridge=held`, `lock=waiting` and
+  `bridge-older=` lines of `lock status`, `bridge_pre`, the case `t_lock_bridge_status`
+  and FIX324's nine mutants.
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
   per grant (`pid` the grant, `child` the lock shell, `since` in UTC), with the hold's
   `untold=`, `hand=` and `rm -f` lines as before; then `waiter=<n> label= pid= since=
-  needs=` per live ticket in grant order. `lock=free` when no grant is held.
+  needs=` per live ticket in grant order. `lock=free` when no grant is held. Since
+  FIX324 it also reads the bridge: first a `bridge=held label= pid= child= since=
+  alive=` line (with `records=<n>`, and the `rm -rf` with `alive=no`, for a pre-3b-1
+  tree's records) while an older tree's holder in `<state>/lock` makes every `lock run`
+  wait, and then no `lock=free`; a grant whose lock shell has not taken `<state>/lock`
+  is `lock=waiting ...` (its command has not started); and last `bridge-older=<UTC>`
+  once a lock shell on this state has met an older tree's holder.
 - `lock.log`: `<UTC> granted label=L needs=a,b waited=S token=T` and
   `<UTC> freed label=L held=S token=T`.
 - `BENCH_BOUNDED_STARTED` (its only user was `bench_lock_started`) is gone from
