@@ -433,7 +433,10 @@ c_rrefuse() {
 # and step hold them and a byte above 127
 rjson_py='
 import json, os, sys
-r = [json.loads(l.decode("ascii")) for l in open(sys.argv[1], "rb").read().split(b"\n")[:-1]]
+try:
+    r = [json.loads(l.decode("ascii")) for l in open(sys.argv[1], "rb").read().split(b"\n")[:-1]]
+except Exception as e:
+    print("a line does not parse: %s" % e); sys.exit(1)
 if len(r) != 2:
     print("%d lines" % len(r)); sys.exit(1)
 if r[0]["failed"] != [os.environ["GQ_WNAME"]] or r[0]["bench_lock"] != os.environ["GQ_WLOCK"]:
@@ -533,13 +536,13 @@ mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="
 mutant fail-line-dropped rfail RTEST "$TESTSH" '		gate_record fail "$_gx"' '		:'
 mutant term-line-dropped rterm RTEST "$TESTSH" '	gate_record signal "$1"' '	:'
 mutant second-line rterm RTEST "$TESTSH" '	[ -z "$gate_rec" ] || return 0' '	:'
-mutant pass-line-dropped rpass RTEST "$TESTSH" '	gate_passed=1' '	:'
+mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
-mutant times-dropped rpass RSCHED "$SCHED" '		[ -z "$_gtimes" ] ||' '		false ||'
+mutant times-dropped rpass RSCHED "$SCHED" '		[ -z "$_gtimes" ] ||' '		true ||'
 mutant link-followed rrefuse RECW "$RECWRITER" 'if [ -L "$gt_f" ]; then' 'if false; then'
 mutant fifo-written rrefuse RECW "$RECWRITER" 'elif [ -e "$gt_f" ] && [ ! -f "$gt_f" ]; then' 'elif false; then'
-mutant quote-raw rjson RECW "$RECWRITER" 'if (c == "\"") o = o "\\\""' 'if (0) o = o'
+mutant quote-raw rjson RECW "$RECWRITER" 'if (c == q) o = o bs q' 'if (0) o = o'
 mutant control-raw rjson RECW "$RECWRITER" 'if (k < 32 || k > 126)' 'if (k < 1)'
 mutant reader-bad-since rreader RECW "$RECWRITER" '	gt_usage "--since $1 is not' '	: "--since $1 is not'
 mutant reader-dies rreader RECW "$RECWRITER" '{ bad++; next }' '{ exit 1 }'
