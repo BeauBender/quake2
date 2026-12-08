@@ -112,6 +112,9 @@
 # tests/ci-map.txt), when no file the mutants edit changed; a push to main
 # and the nightly run never set it.
 #
+# BOUNDED_RUN_PROOF=1 lets the injected-delay knobs of FIX321's proofs
+# through (docs/runbook/FIX321.md); without it they are unset at the start.
+#
 # Usage: tests/check-bounded-run.sh            the three parts, on this tree
 #        tests/check-bounded-run.sh guard <root>   the guard alone on <root>
 #        tests/check-bounded-run.sh probe <root>   the probe alone on <root>,
@@ -127,6 +130,32 @@ here=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 mskip=
 if [ "${CHECK_BOUNDED_RUN_MUTANTS:-}" = 0 ]; then mskip=1; fi
 nskip=0
+# The proof knobs (FIX321): FAKE_DELAY, LR_DELAY, UNTIL_DELAY, PARTIAL_DELAY
+# and SV_DELAY each slow one stand-in, for the injected-delay proofs of
+# docs/runbook/FIX321.md. They are honoured only with BOUNDED_RUN_PROOF=1;
+# otherwise each is unset here, so a stray value from the environment
+# reaches no case. PARTIAL_DELAY must be below the 30 s for which the py
+# partial case holds stop() at its CONT (held_at_cont): past that, stop()'s
+# own polls read the output, and a run() that reads nothing would pass. A
+# value that is not a whole number below 30 is cleared, with a note.
+if [ "${BOUNDED_RUN_PROOF:-}" = 1 ]; then
+	case ${PARTIAL_DELAY:-} in
+	'' | [0-9] | [12][0-9]) ;;
+	*)
+		echo "$me: note: PARTIAL_DELAY=$PARTIAL_DELAY cleared: it must be a whole number of seconds below py partial's 30 s hold at its CONT"
+		unset PARTIAL_DELAY
+		;;
+	esac
+else
+	_pk=
+	[ -z "${FAKE_DELAY:-}" ] || _pk="$_pk FAKE_DELAY"
+	[ -z "${LR_DELAY:-}" ] || _pk="$_pk LR_DELAY"
+	[ -z "${UNTIL_DELAY:-}" ] || _pk="$_pk UNTIL_DELAY"
+	[ -z "${PARTIAL_DELAY:-}" ] || _pk="$_pk PARTIAL_DELAY"
+	[ -z "${SV_DELAY:-}" ] || _pk="$_pk SV_DELAY"
+	[ -z "$_pk" ] || echo "$me: note:$_pk cleared: the proof knobs are honoured only with BOUNDED_RUN_PROOF=1"
+	unset FAKE_DELAY LR_DELAY UNTIL_DELAY PARTIAL_DELAY SV_DELAY
+fi
 
 # The marked lines ("# bounded-run: allowed: <reason>" at the end of the
 # line): one per entry, the file and the exact reason text after the
