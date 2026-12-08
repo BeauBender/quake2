@@ -192,11 +192,15 @@ scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
   the order they are served. While the bridge to an older tree's mkdir
   lock lasts (FIX324, record 0017), it also shows an older tree's holder
   of `<state>/lock` as `bridge=held ...` (then never `lock=free`, since
-  every `lock run` waits for it), a grant whose lock shell still waits
-  for `<state>/lock` as `lock=waiting ...` instead of `lock=held`, and
-  `bridge-older=<UTC>`, the last time a lock shell met an older tree's
-  holder (from `<state>/bridge.log`; no such line: never), the trigger
-  that removes the bridge after 7 days with none. `<state>/lock.log` (`<state>` is
+  every `lock run` waits for it; for a tree older than 3b-1 it names, as
+  `untold=`, the recorded commands that may still run, and gives the
+  `rm -rf` that frees `<state>/lock` only once none does), a grant whose
+  lock shell still waits for `<state>/lock` as `lock=waiting ...` instead
+  of `lock=held`, and `bridge-older=<UTC>`, the last time a lock run or
+  lock shell met an older tree's holder (from `<state>/bridge.log`, read
+  only while it is a regular file; no such line: never), one of the
+  conditions for removing the bridge (meetings only, not every use: see
+  record 0017). `<state>/lock.log` (`<state>` is
   `BENCH_STATE`) gets one line when a hold is granted (label, needs,
   seconds waited) and one when it is freed (label, seconds held). The
   command runs in its own process group: on Ctrl-C, TERM or HUP (`lock run`

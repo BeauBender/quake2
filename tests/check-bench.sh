@@ -36,11 +36,14 @@
 #     ceiling, a failing git; a host without git uses the .git walk); a
 #     baseline put under lock run --quiet whose run was not quiet stores
 #     nothing (the refusal case); the bridge to an older tree's mkdir lock
-#     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status; FIX324:
-#     lock status shows <state>/lock's older holder and marks a lock shell
-#     still waiting for <state>/lock, a tree older than 3b-1 whose records
-#     are in <state>/lock is never reclaimed, and each meeting with an older
-#     holder is logged and shown);
+#     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status,
+#     t_lock_bridge_log; FIX324: lock status shows <state>/lock's older
+#     holder, with the recorded commands that may still run and no rm -rf
+#     beside them, and marks a lock shell still waiting for <state>/lock, a
+#     tree older than 3b-1 whose records are in <state>/lock is never
+#     reclaimed, and each meeting with an older holder, a pass-through
+#     under its hold included, is logged and shown, with a FIFO or a link
+#     at <state>/bridge.log neither read nor written);
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall

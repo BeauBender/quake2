@@ -219,14 +219,29 @@ record 0016's freeze (point 5) would refuse.
   `display`) still run one after the other. The concurrency this record is
   for starts with the removal, and slice 6 measures after it, not before.
 - **The trigger.** Each `lock run` or lock shell that meets an older tree's
-  holder in `<state>/lock` appends one line, `<UTC> met an older tree's
-  holder in <state>/lock`, to `<state>/bridge.log` (no holder, host or
-  account name in it). `bench.sh lock status` prints the last date as
-  `bridge-older=<UTC>`; no such line means no lock shell on that state has
-  met one.
+  holder in `<state>/lock` (waits for it, or runs under it) appends one line,
+  `<UTC> met an older tree's holder in <state>/lock`, to `<state>/bridge.log`
+  (no holder, host or account name in it). `bench.sh lock status` prints the
+  last date as `bridge-older=<UTC>`; no such line means no lock shell on that
+  state has met one.
 - **The 7-day rule.** Once `lock status` on the shared host has shown no
   older holder for 7 days (its `bridge-older=` older than 7 days, or no such
   line 7 days after FIX324 merged), a child card of FIX324 removes the bridge:
   the functions, lines, cases and mutants TASK258's "Removing the bridge" and
   [FIX324](../runbook/FIX324.md) name. An older holder met in that window
-  restarts the 7 days.
+  restarts the 7 days. That clock is necessary, not sufficient (FIX324
+  review round 1, security I2):
+  - `bridge.log` records meetings only, not every use of the mkdir lock. No
+    older tree writes it, and an older tree leaves no line when it takes and
+    frees `<state>/lock` while no `lock run` of this tree starts, or when it
+    comes while a lock shell of this tree holds `<state>/lock` (it then waits
+    in its own code).
+  - A missing, emptied or reset `bridge.log`, or one on another state
+    directory than the shared one, is no evidence that no older tree runs: a
+    failed append writes nothing, and a `bridge.log` that is not a regular
+    file is not written at all.
+  - So the removal also needs a positive check, made when the card is
+    worked: no checkout, worktree or `git archive` extract on the host still
+    runs a `lock.sh` from before slice 3b-2 (one that still defines
+    `bench_lock_acquire`, the mkdir lock). Until that check passes, the
+    bridge stays, whatever `bridge-older=` says.

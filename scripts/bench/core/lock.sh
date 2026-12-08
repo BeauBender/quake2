@@ -119,10 +119,14 @@
 # shows the recorded commands that may still run, and the removal for a
 # person to run once none does (bench_lock_old_recs_live).
 # The bridge leaves on a trigger (FIX324, record 0017): each lock run or
-# lock shell that meets an older tree's holder appends one dated line to
-# <state>/bridge.log (bench_lock_old_met), lock status prints the last
-# date as "bridge-older=<UTC>" (no such line: never), and a card of its
-# own removes the bridge once that shows no older holder for 7 days.
+# lock shell that meets an older tree's holder (waits for it, or runs
+# under it) appends one dated line to <state>/bridge.log
+# (bench_lock_old_met), lock status prints the last date as
+# "bridge-older=<UTC>" (no such line: never), and a card of its own
+# removes the bridge once that shows no older holder for 7 days and no
+# checkout or extract on the host still runs a lock.sh from before 3b-2:
+# the file records meetings only, not every use, and its absence is no
+# evidence (review round 1, security I2).
 #
 # The records directory of a hold is <state>/held/<token> (TASK258 slice
 # 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
