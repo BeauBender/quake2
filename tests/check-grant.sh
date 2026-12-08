@@ -41,9 +41,18 @@
 #                               display holder, says timeout and exits 75
 #               guard-bound     a call with --wait 1, while a helper holds
 #                               the guard, says timeout and exits 75
-#               cpu-mismatch    a call that names another --cpu than the
-#                               state records is refused (78); one that
-#                               names none takes the recorded count
+#               cpu-mismatch    two --cpu counts on one idle state both
+#                               run (FIX323); while a hold of 4 runs,
+#                               another --cpu is refused (78) and says how
+#                               to recover, and no --cpu takes the 4
+#               cpu-overlap     beside a hold of count 1, --cpu 2 is
+#                               refused and takes no second unit, and no
+#                               --cpu waits for the one unit; --status
+#                               ends with cpu=1 held=1
+#               cpu-requeue     a waiter that decided its count on an idle
+#                               state decides again when woken: it takes
+#                               the count an earlier waiter was granted
+#                               under, and waits
 #             and those of slice 3a:
 #               fifo-planted    fifos planted as a ticket and as the holder
 #                               file of the call's GRANT_TOKEN are skipped:
@@ -147,9 +156,9 @@ job() {
 	esac
 	[ $# -gt 0 ] || set -- /bin/sh -c 'read x < "$0"' "${cd:?}/c$_s"
 	if [ "$_n" = - ]; then
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" ${JC:+--cpu "$JC"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	else
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" ${JC:+--cpu "$JC"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	fi
 	pids[$_s]=$!
 }
@@ -405,21 +414,68 @@ c_guard_bound() {
 c_cpu_mismatch() {
 	"$G" --dir "${cd:?}/state" --cpu 4 --wait "$BOUND" -- /usr/bin/true < /dev/null ||
 		bad "the first call, with --cpu 4, failed"
+	# the count belongs to the holds (FIX323): on the idle state, another runs
 	_st=0
 	"$G" --dir "${cd:?}/state" --cpu 2 --wait "$BOUND" -- /usr/bin/true < /dev/null 2> "${cd:?}/err" || _st=$?
-	[ "$_st" -eq 78 ] || bad "a call with a different --cpu was not refused (it exited $_st, want 78)"
-	grep -q 'counts 4 cpu units' "${cd:?}/err" ||
-		bad "the refusal does not name the recorded count (it said '$(cat "${cd:?}/err")')"
-	# no --cpu: the recorded 4, so three cpu jobs together
-	job 1 cpu
-	ev 1 "granted cpu" "a cpu job was not granted"
+	[ "$_st" -eq 0 ] ||
+		bad "a call with --cpu 2 on an idle state that last counted 4 did not run (it exited $_st: $(cat "${cd:?}/err"))"
+	# while a hold of 4 runs, another --cpu is refused and says how to recover
+	JC=4 job 1 cpu
+	ev 1 "granted cpu" "a cpu job with --cpu 4 was not granted on the idle state"
+	_st=0
+	"$G" --dir "${cd:?}/state" --cpu 2 --wait "$BOUND" -- /usr/bin/true < /dev/null 2> "${cd:?}/err" || _st=$?
+	[ "$_st" -eq 78 ] || bad "a call with a different --cpu beside a running hold was not refused (it exited $_st, want 78)"
+	grep -q 'the holds running now count 4 cpu units; run it again once they end' "${cd:?}/err" ||
+		bad "the refusal does not name the count in force and how to recover (it said '$(cat "${cd:?}/err")')"
+	# no --cpu: the count in force, 4, so three cpu jobs together
 	job 2 cpu
 	ev 2 "granted cpu" "a second cpu job was not granted"
 	job 3 cpu
-	ev 3 "granted cpu" "a third cpu job was not granted with the recorded 4 cpu units"
+	ev 3 "granted cpu" "a third cpu job was not granted with the 4 cpu units in force"
 	end 1
 	end 2
 	end 3
+}
+
+# a hold of count 1 runs: a call naming 2 is refused (78) and never takes a
+# second unit beside it; a call with no --cpu takes the count 1 and waits
+# for the one unit; --status ends with the count in force (FIX323)
+c_cpu_overlap() {
+	JC=1 job 1 cpu
+	ev 1 "granted cpu" "a cpu job with --cpu 1 was not granted"
+	_st=0
+	"$G" --dir "${cd:?}/state" --cpu 2 --wait "$BOUND" -- /usr/bin/true < /dev/null 2> "${cd:?}/err" || _st=$?
+	[ "$_st" -eq 78 ] && [ ! -e "${cd:?}/state/u.cpu.1" ] ||
+		bad "a call naming --cpu 2 beside a hold of count 1 was not refused (it exited $_st)"
+	job 2 cpu
+	ev 2 "waiting busy" "a call with no --cpu beside a hold of count 1 did not wait for its one unit"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(sed -n '$p' "${cd:?}/st")" = "cpu=1 held=1" ] ||
+		bad "--status did not end with the count in force ($(tr '\n' '|' < "$cd/st"))"
+	end 1
+	ev 2 "granted cpu" "the waiting cpu job was not granted once the hold of 1 ended"
+	end 2
+}
+
+# the count is decided at every decision: a waiter that first decided
+# while no cpu unit was held (counting 2, the default), woken by the grant
+# of an earlier waiter's count 1, takes count 1 and waits for the one unit
+# until its --wait ends, never granted beside it (FIX323)
+c_cpu_requeue() {
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	JC=1 job 2 "display cpu"
+	ev 2 "waiting busy" "a display and cpu job with --cpu 1 did not wait for the display"
+	JW=5 job 3 cpu
+	ev 3 "waiting behind" "a cpu job did not wait behind the display and cpu job"
+	end 1
+	ev 2 "granted display cpu" "the display and cpu job was not granted once the display was free"
+	ev 3 timeout "a waiter that first decided on an idle state was granted beside a hold of another count"
+	_st=0
+	wait "${pids[3]}" 2> /dev/null || _st=$?
+	pids[3]=
+	[ "$_st" -eq 75 ] || bad "the waiter that timed out exited $_st, want 75"
+	end 2
 }
 
 # the token of the planted files: 16 hex digits, so only the file type
@@ -590,7 +646,9 @@ c_status() {
 	printf '8\n' > "${cd:?}/state/q.99" && printf '2\n' > "${cd:?}/state/h.00000000000000ff" ||
 		fail "cannot plant the dead files"
 	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
-	[ "$(grep -c . "${cd:?}/st")" -eq 1 ] && grep -Eq "^held .* needs=timing pid=${pids[3]} " "${cd:?}/st" ||
+	# (and the timing hold's two cpu units, by the default count: FIX323)
+	[ "$(grep -c . "${cd:?}/st")" -eq 2 ] && grep -Eq "^held .* needs=timing pid=${pids[3]} " "${cd:?}/st" &&
+		[ "$(sed -n 2p "${cd:?}/st")" = "cpu=2 held=2" ] ||
 		bad "--status listed a dead ticket or holder file ($(tr '\n' '|' < "$cd/st"))"
 	end 3
 }
@@ -655,7 +713,7 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -822,8 +880,12 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 		's/^		if (now_ms() >= deadline)$/		if (0)/'
 	mutant blocking-guard guard-bound "a job with --wait 1 did not time out while the guard was held" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (flock(g_guard, LOCK_EX) == 0)/'
-	mutant cpu-adopts cpu-mismatch "a call with a different --cpu was not refused" \
-		's/^	if (given \&\& rec != g_res\[3\]\.count)$/	if (given \&\& 0)/'
+	mutant cpu-permanent cpu-mismatch "a call with --cpu 2 on an idle state that last counted 4 did not run" \
+		's/^	if (held == 0 || (expand(need) \& R_CPU) == 0)$/	if ((held == 0 \&\& rec == 0) || (expand(need) \& R_CPU) == 0)/'
+	mutant cpu-adopts cpu-overlap "a call naming --cpu 2 beside a hold of count 1 was not refused" \
+		's/^	else if (rec != mine)$/	else if (0)/'
+	mutant cpu-once cpu-requeue "a waiter that first decided on an idle state was granted beside a hold of another count" \
+		's/^		idle = cpu_units(cpu_given, cpu_mine, need, p);$/		idle = first ? cpu_units(cpu_given, cpu_mine, need, p) : idle;/'
 	mutant no-nonblock fifo-planted "a call with a fifo planted as a ticket and as its token's holder file was not granted" \
 		's/^		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);$/		fd = openat(g_dfd, n, flags | O_NOFOLLOW | O_CLOEXEC, 0600);/'
 	mutant no-regular fifo-planted "$NOREG" \
