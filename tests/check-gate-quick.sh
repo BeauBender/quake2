@@ -23,10 +23,32 @@
 #           and starts no slow check and no build;
 #   overlap a quick name that is also a first name is refused (status 2)
 #           before any check runs.
+# The gate's own record (TASK312, scripts/gate-times.sh), each on a copy of
+# the gate's layout that is a git repository:
+#   rpass   a gate that passes writes one pass line with every field: the
+#           per-check seconds, the selection line, head, tree, the loads at
+#           start and at end; no check sees GATE_TIMES;
+#   rfail   a failed check writes one fail line that names it; a failed
+#           build one that names the make;
+#   rterm   SIGTERM while a check runs: status 143 and one signal line; a
+#           SIGHUP during that line's write runs the stop path again
+#           (status 129) and writes no second line;
+#   rrefuse the record's path a FIFO, a symbolic link, a directory or an
+#           unwritable file: status 0, one warning line, nothing written;
+#   rjson   a check name, a BENCH_LOCK, a step and selection lines holding a
+#           quote, a backslash, control bytes (and a byte above 127) give
+#           lines that parse (python3; without it, not parsed);
+#   rreader scripts/gate-times.sh --since prints the count, median and max
+#           per outcome, skips and counts a line it cannot parse, and
+#           refuses a malformed --since.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
-# and the overlap refusal dropped.
+# and the overlap refusal dropped; and for the record: the fail, signal and
+# pass lines dropped, the second-line guard dropped, a failed write that
+# changes the status, GATE_TIMES passed to the checks or not written, a link
+# followed, a FIFO written, a quote or a control byte left raw, a malformed
+# --since taken, and the reader stopped by a bad line.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -53,13 +75,15 @@ fail=0
 quiet=0
 TESTSH=$top/scripts/test.sh
 SCHED=$top/scripts/gate-checks.sh
+RECWRITER=$top/scripts/gate-times.sh
 say() { [ "$quiet" = 1 ] || echo "$me: $*"; }
 
 # words <var> <file>: the words of the line <var>="..." of <file>
 words() { sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$2"; }
 
 # bounded <secs> <dir> <command>...: runs <command> in the background, its
-# output in <dir>/out, and waits for it at most <secs> s; status in rc. With
+# output in <dir>/out, its pid in <dir>/pid, and waits for it at most <secs>
+# s; status in rc (and, for a run stopped early, its own status in trc). With
 # slowstop=1, a start event of a slow fake (<dir>/events, "start slow ...")
 # ends the wait at once: the slow stage began. A run stopped early gets
 # SIGTERM and has rc 124 (bound) or 125 (slow start).
@@ -68,6 +92,7 @@ bounded() {
 	shift 2
 	"$@" > "$_bd/out" 2>&1 &
 	_bp=$!
+	printf '%s\n' "$_bp" > "$_bd/pid"
 	_be=$(($(date +%s) + _bs))
 	rc=
 	while kill -0 "$_bp" 2> /dev/null; do
@@ -75,9 +100,11 @@ bounded() {
 		if [ "$(date +%s)" -ge "$_be" ]; then rc=124; break; fi
 		sleep 0.2 2> /dev/null || sleep 1
 	done
+	trc=
 	if [ -n "$rc" ]; then
 		kill -s TERM "$_bp" 2> /dev/null || :
-		wait "$_bp" 2> /dev/null || :
+		trc=0
+		wait "$_bp" 2> /dev/null || trc=$?
 	else
 		rc=0
 		wait "$_bp" || rc=$?
@@ -88,7 +115,7 @@ bounded() {
 # fake <file> <kind> <status> [<sleep>]: a fake check that logs its start
 # and end to $GQ_EVENTS, sleeps, and exits with <status>
 fake() {
-	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
+	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
 		"$2" "${4:-0}" "$2" "$3" > "$1"
 	chmod +x "$1"
 }
@@ -215,8 +242,258 @@ c_overlap() {
 	[ "$rc" -eq 2 ] && [ ! -f "$d/events" ] || { say "overlap: a name in the quick and the first list gave status $rc"; return 1; }
 }
 
+# ---- the gate's record (TASK312) -----------------------------------------
+# rlay [<zz status> [<make status> [<zz sleep>]]]: a copy of the gate's
+# layout in $d/tree, a git repository with one commit: test.sh, the
+# scheduler, the record's writer (scripts/gate-times.sh), the primitive and
+# the supervisor, a passing fake for each name of the first list and
+# check-zz.sh (the one "slow" fake: <zz status>, <zz sleep> s); a make that
+# logs and exits 0 (<make status> for "server game"); a sysctl whose
+# vm.loadavg is "{ 1.00 2.00 3.00 }", counted in $d/nload, and which sends
+# HUP to the run (its pid in $d/pid) on the second read, the writer's, when
+# GQ_HUP is set
+rlay() {
+	d=$(newcase)
+	mkdir -p "$d/tree/scripts/bench/core" "$d/tree/scripts/lib" "$d/tree/tests" "$d/bin"
+	cp "${RTEST:-$TESTSH}" "$d/tree/scripts/test.sh"
+	cp "${RSCHED:-$SCHED}" "$d/tree/scripts/gate-checks.sh"
+	cp "${RECW:-$RECWRITER}" "$d/tree/scripts/gate-times.sh"
+	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
+	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") exit %s ;; esac\nexit 0\n' "${2:-0}" > "$d/bin/make"
+	cat > "$d/bin/sysctl" << 'EOF'
+#!/bin/sh
+case "$*" in
+*vm.loadavg*)
+	n=$(($(cat "$GQ_DIR/nload" 2> /dev/null || echo 0) + 1))
+	echo "$n" > "$GQ_DIR/nload"
+	[ "$n" != 2 ] || [ -z "${GQ_HUP:-}" ] || kill -s HUP "$(cat "$GQ_DIR/pid")"
+	echo "{ 1.00 2.00 3.00 }"
+	exit 0
+	;;
+esac
+exec /usr/sbin/sysctl "$@"
+EOF
+	chmod +x "$d/bin/make" "$d/bin/sysctl"
+	for _rn in $(words gate_first "$TESTSH"); do fake "$d/tree/tests/$_rn" first 0 0; done
+	fake "$d/tree/tests/check-zz.sh" slow "${1:-0}" "${3:-0}"
+	(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh -c 'git init -q &&
+		git add -A && git -c user.name=gq -c user.email=gq@example.invalid -c commit.gpgsign=false \
+		-c core.hooksPath=/dev/null commit -q -m layout') > /dev/null 2>&1
+	rf=$d/tree/.git/gate-times.jsonl
+}
+
+# rrun [<name>=<value>...]: test.sh on that layout, bound 60 s, the lock
+# off, GATE_JOBS=4, with those settings last
+rrun() {
+	bounded 60 "$d" env -u GATE_QUICK -u BENCH_LOCK_ENTRY -u BENCH_LOCK_TOKEN -u GATE_TIMES -u GIT_DIR \
+		-u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR GATE_JOBS=4 BENCH_LOCK=0 GQ_EVENTS="$d/events" \
+		GQ_DIR="$d" PATH="$d/bin:$PATH" TMPDIR="$d/td" "$@" sh "$d/tree/scripts/test.sh"
+}
+
+# rjs <lines> <outcome> <status> <failed> [<checks> <selection>]: the record
+# $rf holds <lines> lines, each one JSON with every field of the record; the
+# last has that outcome, status (null: none), failed checks (joined by |),
+# and, given, that many per-check seconds and that first selection line;
+# head and tree are the layout's commit and tree, the loads the sysctl's.
+# Without python3 only the line count and the outcome are read.
+rjs_py='
+import json, re, sys
+f, n, out, st, failed = sys.argv[1:6]
+extra = sys.argv[6:]
+data = open(f, "rb").read()
+if data and not data.endswith(b"\n"):
+    print("the record does not end with a newline"); sys.exit(1)
+ls = data.split(b"\n")[:-1] if data else []
+if len(ls) != int(n):
+    print("%d lines, not %s" % (len(ls), n)); sys.exit(1)
+rs = []
+for l in ls:
+    try:
+        rs.append(json.loads(l.decode("ascii")))
+    except Exception as e:
+        print("a line does not parse: %s" % e); sys.exit(1)
+r = rs[-1]
+keys = ["v", "ts", "head", "tree", "outcome", "status", "wall_s", "failed", "selection",
+        "gate_jobs", "bench_lock", "load_start", "load_end", "merge_gate", "checks"]
+if sorted(r) != sorted(keys):
+    print("fields %s" % sorted(r)); sys.exit(1)
+want = {"outcome": out, "status": None if st == "null" else int(st),
+        "failed": failed.split("|") if failed else [],
+        "load_start": [1.0, 2.0, 3.0], "load_end": [1.0, 2.0, 3.0], "merge_gate": "unknown"}
+for k in want:
+    if r[k] != want[k]:
+        print("%s is %r, not %r" % (k, r[k], want[k])); sys.exit(1)
+if not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", r["ts"]) or type(r["wall_s"]) is not int or r["wall_s"] < 0:
+    print("ts %r or wall_s %r" % (r["ts"], r["wall_s"])); sys.exit(1)
+if extra:
+    nck, sel, head, tree = extra
+    if len(r["checks"]) != int(nck) or any(type(v) is not int for v in r["checks"].values()):
+        print("checks %r" % r["checks"]); sys.exit(1)
+    if not r["selection"] or r["selection"][0] != sel:
+        print("selection %r" % r["selection"]); sys.exit(1)
+    if (r["head"], r["tree"]) != (head, tree):
+        print("head %r, tree %r" % (r["head"], r["tree"])); sys.exit(1)
+'
+rjs() {
+	[ -f "$rf" ] || { say "record: no record at all"; return 1; }
+	if command -v python3 > /dev/null 2>&1; then
+		if [ $# -gt 4 ]; then
+			_rjh=$(git -C "$d/tree" rev-parse HEAD) _rjt=$(git -C "$d/tree" rev-parse 'HEAD^{tree}')
+			_rjm=$(python3 -I -c "$rjs_py" "$rf" "$@" "$_rjh" "$_rjt" 2>&1) || { say "record: $_rjm"; return 1; }
+		else
+			_rjm=$(python3 -I -c "$rjs_py" "$rf" "$@" 2>&1) || { say "record: $_rjm"; return 1; }
+		fi
+	else
+		[ "$(wc -l < "$rf" | tr -d ' ')" = "$1" ] && grep -q "\"outcome\":\"$2\"" "$rf" ||
+			{ say "record: not $1 lines, or no $2 line"; return 1; }
+	fi
+}
+
+# rpass: a gate that passes writes one pass line: status 0, every check's
+# seconds, the selection line it printed, head and tree, the loads read at
+# start and at end (two reads); no check sees GATE_TIMES
+c_rpass() {
+	rlay
+	rrun
+	[ "$rc" -eq 0 ] || { say "rpass: the gate gave status $rc"; return 1; }
+	rjs 1 pass 0 "" 11 "test.sh: every check runs: no selector, or an empty or unreadable map (scripts/ci-select.sh, tests/ci-map.txt)" ||
+		{ say "rpass: the pass line is wrong"; return 1; }
+	[ "$(cat "$d/nload")" = 2 ] || { say "rpass: the load was read $(cat "$d/nload") times, not at start and at end"; return 1; }
+	if grep '^gt ' "$d/events" | grep -vqx 'gt unset'; then say "rpass: a check saw GATE_TIMES"; return 1; fi
+}
+
+# rfail: a failed check writes one fail line that names it (status 1); a
+# failed build one that names the make (status 2)
+c_rfail() {
+	rlay 1
+	rrun
+	[ "$rc" -eq 1 ] || { say "rfail: the gate with a failed check gave status $rc"; return 1; }
+	rjs 1 fail 1 check-zz.sh || { say "rfail: the fail line of a failed check is wrong"; return 1; }
+	rlay 0 2
+	rrun
+	[ "$rc" -eq 2 ] || { say "rfail: the gate with a failed build gave status $rc"; return 1; }
+	rjs 1 fail 2 "make server game" || { say "rfail: the fail line of a failed build is wrong"; return 1; }
+}
+
+# rterm: SIGTERM while a check runs ends the gate with status 143 (as before
+# TASK312) and writes one signal line; a SIGHUP that comes in while that line
+# is written runs the stop path again (status 129) and writes no second line
+c_rterm() {
+	rlay 0 0 90
+	slowstop=1
+	rrun
+	slowstop=
+	[ "$rc" -eq 125 ] && [ "$trc" = 143 ] || { say "rterm: SIGTERM: rc $rc, the gate's status ${trc:-none}, not 143"; return 1; }
+	rjs 1 signal 143 "" || { say "rterm: the line of a gate ended by SIGTERM is wrong"; return 1; }
+	rlay 0 0 90
+	slowstop=1
+	rrun GQ_HUP=1
+	slowstop=
+	[ "$rc" -eq 125 ] && [ "$trc" = 129 ] || { say "rterm: SIGHUP in the stop path: the gate's status ${trc:-none}, not 129"; return 1; }
+	rjs 1 signal 143 "" || { say "rterm: a SIGHUP in the stop path: not one line"; return 1; }
+}
+
+# rrefuse: the record's path a FIFO (with a reader, so a write would not
+# block), a symbolic link to a file, a directory, a file that cannot be
+# written: the gate passes (status 0), says so in one warning line, and
+# writes nothing
+c_rrefuse() {
+	rlay
+	for _rk in fifo link dir ro; do
+		rm -rf "${rf:?}" "${d:?}/target"
+		: > "$d/target"
+		_rr=
+		case $_rk in
+			fifo) mkfifo "$rf" && { cat "$rf" > "$d/target" & } && _rr=$! ;;
+			link) ln -s "$d/target" "$rf" ;;
+			dir) mkdir "$rf" ;;
+			ro) : > "$rf" && chmod 444 "$rf" ;;
+		esac
+		rrun
+		if [ -n "$_rr" ]; then
+			: 9<> "$rf"
+			wait "$_rr" 2> /dev/null || :
+		fi
+		[ "$rc" -eq 0 ] || { say "rrefuse: $_rk: the gate gave status $rc"; return 1; }
+		[ "$(grep -c '^gate-times: warning: ' "$d/out")" -eq 1 ] || { say "rrefuse: $_rk: not one warning line"; return 1; }
+		[ ! -s "$d/target" ] || { say "rrefuse: $_rk: the line was written through it"; return 1; }
+		case $_rk in
+			dir) [ -z "$(ls -A "$rf")" ] || { say "rrefuse: dir: written into"; return 1; } ;;
+			ro) [ ! -s "$rf" ] || { say "rrefuse: ro: written"; return 1; } ;;
+		esac
+	done
+	chmod 644 "$rf" 2> /dev/null || :
+}
+
+# rjson: a failed check whose name holds a quote, a backslash, a tab and a
+# control byte, and a BENCH_LOCK with those and a newline, give one line that
+# parses, with those values; so does a direct write whose selection lines
+# and step hold them and a byte above 127
+rjson_py='
+import json, os, sys
+r = [json.loads(l.decode("ascii")) for l in open(sys.argv[1], "rb").read().split(b"\n")[:-1]]
+if len(r) != 2:
+    print("%d lines" % len(r)); sys.exit(1)
+if r[0]["failed"] != [os.environ["GQ_WNAME"]] or r[0]["bench_lock"] != os.environ["GQ_WLOCK"]:
+    print("gate line: failed %r, bench_lock %r" % (r[0]["failed"], r[0]["bench_lock"])); sys.exit(1)
+if r[1]["selection"] != ["sel \"q\" \\ \x02 \xe9", "second"] or r[1]["failed"] != ["check-x\"y\\.sh"]:
+    print("direct line: selection %r, failed %r" % (r[1]["selection"], r[1]["failed"])); sys.exit(1)
+'
+c_rjson() {
+	rlay
+	_rq=$(printf 'check-q"b\\\tc\001.sh')
+	_rv=$(printf 'x"y\\z\001\nw')
+	fake "$d/tree/tests/$_rq" first 1 0
+	rrun BENCH_LOCK="$_rv"
+	[ "$rc" -eq 1 ] || { say "rjson: the gate gave status $rc"; return 1; }
+	printf 'fail 3 check-x"y\\.sh\n' > "$d/cks"
+	(cd "$d/tree" && sh scripts/gate-times.sh record fail 1 "$(date +%s)" '{ 1.00 2.00 3.00 }' "$d/cks" \
+		"$(printf 'st"e\\p\001')" "$(printf 'sel "q" \\ \002 \351\nsecond')") > /dev/null 2>&1 ||
+		{ say "rjson: the direct write failed"; return 1; }
+	command -v python3 > /dev/null 2>&1 || { say "rjson: no python3, the lines are not parsed" > /dev/null; return 0; }
+	_rjm=$(GQ_WNAME=$_rq GQ_WLOCK=$_rv python3 -I -c "$rjson_py" "$rf" 2>&1) || { say "rjson: $_rjm"; return 1; }
+}
+
+# rreader: scripts/gate-times.sh --since: count, median and max per outcome
+# of the lines at or after the time, every line it cannot parse skipped and
+# counted; a malformed --since refused (status 2, nothing printed)
+c_rreader() {
+	d=$(newcase)
+	mkdir "$d/r"
+	git -C "$d/r" init -q
+	_rp='"head":null,"tree":null,"outcome":"'
+	{
+		for _rl in 2026-11-30T23:59:59Z:pass:9000 2026-12-01T00:00:00Z:pass:100 2026-12-01T01:00:00Z:pass:300 \
+			2026-12-02T01:00:00Z:pass:200 2026-12-02T02:00:00Z:fail:50 2026-12-02T03:00:00Z:fail:70 \
+			2026-12-03T03:00:00Z:signal:10; do
+			_rt=${_rl%%:[a-z]*}
+			_ro=${_rl#"$_rt":}
+			printf '{"v":1,"ts":"%s",%s%s","status":0,"wall_s":%s,"failed":[]}\n' "$_rt" "$_rp" "${_ro%:*}" "${_ro#*:}"
+		done
+		echo 'not a record'
+		printf '{"v":1,"ts":"2026-12-02T00:00:00Z",%sweird","status":0,"wall_s":5}\n' "$_rp"
+	} > "$d/r/.git/gate-times.jsonl"
+	_rw='gate-times: since 2026-12-01T00:00:00Z: 6 runs
+pass: 3 runs, median 200 s, max 300 s
+fail: 2 runs, median 60 s, max 70 s
+signal: 1 runs, median 10 s, max 10 s
+gate-times: 2 lines skipped: they do not parse'
+	_rg=$(cd "$d/r" && sh "${RECW:-$RECWRITER}" --since 2026-12-01 2>&1) || { say "rreader: status $? on a good --since"; return 1; }
+	[ "$_rg" = "$_rw" ] || { say "rreader: printed: $(printf '%s' "$_rg" | tr '\n' '|')"; return 1; }
+	for _rs in 2026-13-01 2026-12-01T24:00:00Z 2026-12-1 yesterday '' '2026-12-01 00:00:00'; do
+		_rc=0
+		_rg=$(cd "$d/r" && sh "${RECW:-$RECWRITER}" --since "$_rs" 2> /dev/null) || _rc=$?
+		[ "$_rc" -eq 2 ] && [ -z "$_rg" ] || { say "rreader: --since '$_rs' gave status $_rc"; return 1; }
+	done
+	_rc=0
+	(cd "$d/r" && sh "${RECW:-$RECWRITER}" > /dev/null 2>&1) || _rc=$?
+	[ "$_rc" -eq 2 ] || { say "rreader: no --since gave status $_rc"; return 1; }
+}
+
 RED_WALL=
-for c in list whole union red overlap; do
+for c in list whole union red overlap rpass rfail rterm rrefuse rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -252,9 +529,23 @@ mutant no-stop red REDSCHED "$SCHED" '		if [ "$_gnf" -ne 0 ]; then' '		if false;
 mutant quick-twice union SCHED "$SCHED" '		if gate_in "$_gquick" "${_gc##*/}"; then continue; fi' '		:'
 mutant overlap-allowed overlap SCHED "$SCHED" '		if gate_in "$_gserial $_gfirst" "$_gw"; then' '		if false; then'
 mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="$gate_quick check-x.sh"'
+# the gate's record (TASK312)
+mutant fail-line-dropped rfail RTEST "$TESTSH" '		gate_record fail "$_gx"' '		:'
+mutant term-line-dropped rterm RTEST "$TESTSH" '	gate_record signal "$1"' '	:'
+mutant second-line rterm RTEST "$TESTSH" '	[ -z "$gate_rec" ] || return 0' '	:'
+mutant pass-line-dropped rpass RTEST "$TESTSH" '	gate_passed=1' '	:'
+mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
+mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
+mutant times-dropped rpass RSCHED "$SCHED" '		[ -z "$_gtimes" ] ||' '		false ||'
+mutant link-followed rrefuse RECW "$RECWRITER" 'if [ -L "$gt_f" ]; then' 'if false; then'
+mutant fifo-written rrefuse RECW "$RECWRITER" 'elif [ -e "$gt_f" ] && [ ! -f "$gt_f" ]; then' 'elif false; then'
+mutant quote-raw rjson RECW "$RECWRITER" 'if (c == "\"") o = o "\\\""' 'if (0) o = o'
+mutant control-raw rjson RECW "$RECWRITER" 'if (k < 32 || k > 126)' 'if (k < 1)'
+mutant reader-bad-since rreader RECW "$RECWRITER" '	gt_usage "--since $1 is not' '	: "--since $1 is not'
+mutant reader-dies rreader RECW "$RECWRITER" '{ bad++; next }' '{ exit 1 }'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rrefuse, rjson, rreader; $mutants mutants caught)"
