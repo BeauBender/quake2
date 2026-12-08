@@ -31,13 +31,17 @@
  * "u.<resource>.<k>": one for timing, display, simulator and exclusive, N
  * for cpu (--cpu, else --cpu-default, else 2; at most 16). N belongs to
  * the holds of cpu units, not to the state (FIX323): while a cpu unit is
- * held, the N in force is the one the file "cpu" records, which a call
- * with no --cpu takes and a call whose --cpu names another is refused for
- * (78, until those holds end); while none is held, nothing is in force,
- * and a call granted a set that takes cpu units records its own N. Every
- * decision decides N again, under the guard, so two holds that count
- * different N never overlap, and at most N cpu units are held at once. A
- * set that takes no cpu unit compares and records nothing. A unit is held by an advisory lock (flock,
+ * held, or another live ticket wants cpu units, the N in force is the one
+ * the file "cpu" records, which a call with no --cpu takes and a call
+ * whose --cpu names another is refused for (78, until those holds and
+ * waiters end); otherwise nothing is in force, and a call granted a set
+ * that takes cpu units records its own N. Every decision decides N again,
+ * under the guard, so two holds that count different N never overlap, and
+ * at most N cpu units are held at once. The waiters count because an older
+ * tree's grant (before FIX323) reads the record once, when it takes its
+ * ticket, and is granted by that N: the record never changes under its
+ * live ticket. A set that takes no cpu unit compares and records nothing.
+ * A unit is held by an advisory lock (flock,
  * LOCK_EX) on a descriptor of this process, so the kernel frees it when
  * this process ends, however it ends (KILL included), with no pid read and
  * no ps. Every descriptor this program opens is opened close-on-exec, and
@@ -98,8 +102,9 @@
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
- * names another count than the holds of cpu units running now (it ends
- * when they end); 127 when cmd cannot be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
+ * names another count than the holds of cpu units running now, or than
+ * the calls waiting for cpu units (it ends when they end); 127 when cmd
+ * cannot be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
  * TERM once it runs; before that they end this program.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
@@ -650,29 +655,64 @@ cpu_recorded(void)
 }
 
 /*
+ * Under the guard: another live ticket than mine whose set takes cpu units,
+ * 1; else 0. Its waiter may be an older tree's grant, which read the file
+ * "cpu" once, when it took that ticket (in the same hold of the guard), and
+ * is granted by that count.
+ */
+static int
+cpu_waiters(const char *mine)
+{
+	struct dirent *de;
+	DIR *d = list_state();
+	int fd, found = 0;
+
+	while (!found && (de = readdir(d)) != NULL)
+	{
+		if (strncmp(de->d_name, "q.", 2) != 0 || strcmp(de->d_name, mine) == 0 ||
+			(fd = open_live(de->d_name)) < 0)
+		{
+			continue;
+		}
+		found = (expand(read_set(fd)) & R_CPU) != 0;
+		close(fd);
+	}
+	closedir(d);
+	return found;
+}
+
+/*
  * Under the guard, at every decision: the number of cpu units this call
- * counts, from mine (its --cpu, its --cpu-default, or 2). While a cpu unit
- * is held, the count in force is the one the file "cpu" records: a call
- * with no --cpu takes it, and one whose --cpu (given) is another is
- * refused with 78, its ticket removed. While none is held nothing is in
- * force: the call counts its own, and returns 1, so that it records it if
- * it is granted a set that takes cpu units. A set that takes none counts
- * none, and is compared with nothing.
+ * counts, from mine (its --cpu, its --cpu-default, or 2). The count the
+ * file "cpu" records is in force while a cpu unit is held, and while
+ * another live ticket wants cpu units (its waiter may count by it: an older
+ * tree's grant reads it once, when it asks). A call with no --cpu takes it,
+ * and one whose --cpu (given) is another is refused with 78, its ticket
+ * removed. Otherwise nothing is in force (nor with no record: an older
+ * grant writes one when it asks): the call counts its own, and returns 1,
+ * so that it records it if it is granted. A set that takes no cpu unit
+ * counts none, and is compared with nothing.
  */
 static int
 cpu_units(int given, int mine, int need, const char *ticket)
 {
-	long rec = cpu_recorded();
-	int held = (expand(need) & R_CPU) ? cpu_held() : 0;
+	long rec;
+	int held;
 
 	g_res[3].count = mine;
-	if (held == 0 || (expand(need) & R_CPU) == 0)
+	if ((expand(need) & R_CPU) == 0)
+	{
+		return 0;
+	}
+	rec = cpu_recorded();
+	held = cpu_held();
+	if (held == 0 && (rec == 0 || !cpu_waiters(ticket)))
 	{
 		return 1;
 	}
 	if (rec <= 0)
 	{
-		die(70, "cpu units are held, but the state's cpu count is not 1 to 16");
+		die(70, "cpu units are held or asked for, but the state's cpu count is not 1 to 16");
 	}
 	if (!given)
 	{
@@ -681,9 +721,19 @@ cpu_units(int given, int mine, int need, const char *ticket)
 	else if (rec != mine)
 	{
 		unlinkat(g_dfd, ticket, 0);
-		fprintf(stderr, "grant: refused: --cpu %d, but the holds running now count %ld cpu units; "
-			"run it again once they end (--status shows them and the count), or with no --cpu "
-			"(bench.sh: BENCH_LOCK_CPU unset) to take their count\n", mine, rec);
+		if (held > 0)
+		{
+			fprintf(stderr, "grant: refused: --cpu %d, but the holds running now count %ld cpu units; "
+				"run it again once they end (--status shows them and the count), or with no --cpu "
+				"(bench.sh: BENCH_LOCK_CPU unset) to take their count\n", mine, rec);
+		}
+		else
+		{
+			fprintf(stderr, "grant: refused: --cpu %d, but the calls waiting for cpu units now count %ld "
+				"cpu units (an older tree's grant keeps the count it read when it asked); run it again "
+				"once they end (--status shows them), or with no --cpu (bench.sh: BENCH_LOCK_CPU unset) "
+				"to take their count\n", mine, rec);
+		}
 		exit(78);
 	}
 	return 0;
@@ -1142,8 +1192,8 @@ main(int argc, char **argv)
 		guard_lock(deadline, p);
 	}
 
-	/* granted with nothing in force: this hold's count comes into force */
-	if (idle && (expand(need) & R_CPU) != 0)
+	/* granted a set that takes cpu units, with nothing in force: this hold's count comes into force */
+	if (idle)
 	{
 		cpu_record(g_res[3].count);
 	}

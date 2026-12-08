@@ -937,7 +937,10 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	mutant blocking-guard guard-bound "a job with --wait 1 did not time out while the guard was held" \
 		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (flock(g_guard, LOCK_EX) == 0)/'
 	mutant cpu-permanent cpu-mismatch "a call with --cpu 2 on an idle state that last counted 4 did not run" \
-		's/^	if (held == 0 || (expand(need) \& R_CPU) == 0)$/	if ((held == 0 \&\& rec == 0) || (expand(need) \& R_CPU) == 0)/'
+		's/^	if (held == 0 \&\& (rec == 0 || !cpu_waiters(ticket)))$/	if (held == 0 \&\& rec == 0 \&\& (rec == 0 || !cpu_waiters(ticket)))/'
+	# the live-ticket test dropped (cpu_waiters stays referenced, or -Werror refuses it unused)
+	mutant cpu-lone cpu-older "an older tree's hold of count 1 ran beside a hold of count 2" \
+		's/^	if (held == 0 \&\& (rec == 0 || !cpu_waiters(ticket)))$/	if (held == 0 \&\& (1 || !cpu_waiters(ticket)))/'
 	mutant cpu-adopts cpu-overlap "a call naming --cpu 2 beside a hold of count 1 was not refused" \
 		's/^	else if (rec != mine)$/	else if (0)/'
 	mutant cpu-once cpu-requeue "a waiter that first decided on an idle state was granted beside a hold of another count" \
