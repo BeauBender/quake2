@@ -1203,10 +1203,10 @@ gt_cases() {
 		fi
 		gt_run "$d"
 		gt_left "$s" "$d" "$HALL" || cf=1
-		expect "$s:mutants" "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+		expect "$s:mutants" "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check runs, as in CI: the selector chose none' ||
 			{ echo "case $s: no 'no harness check runs, as in CI: the selector chose none' line"; cf=1; }
-		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-ios\.sh check-ref-metal\.sh$' ||
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-grant\.sh check-ios\.sh check-ref-metal\.sh$' ||
 			{ echo "case $s:mutants: no 'mutants not run' line naming the three checks that run"; cf=1; }
 	done
 	# a change under src/game/ alone: the map sends every src/ path to
@@ -1217,7 +1217,7 @@ gt_cases() {
 			g "$d" add -A && g "$d" commit -q -m game || return 1
 		gt_run "$d"
 		gt_left src-game "$d" "$(minus "$HALL" $rg)" || cf=1
-		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
 	fi
 	# a path in no map entry: the selector chooses every harness check and
 	# its mutants mode none, so every check and every mutant runs
