@@ -88,3 +88,53 @@ and the parent is the perl watcher.
 the line into `wait "$gate_sched" || :`, and the case must refuse that. So the fail line cannot be
 written after that `wait` without changing the line. The only place that sees that exit is an
 EXIT trap.
+
+## What changed
+
+- `scripts/test.sh`: `gate_record` runs `scripts/gate-times.sh record` once per run. The flag
+  `gate_rec` is set before the write, so a nested or re-entered stop path writes no second line,
+  and `|| :` keeps a failed write from changing the status. `gate_stop` writes the signal line
+  just before its `exit`. One EXIT trap, `gate_exit`, set right after the clock starts, writes
+  the pass line (`gate_passed`, set after the last echo), the fail line (a non-zero status), or a
+  signal line with status `null` (status 0 and no pass: bash runs the EXIT trap when a signal with
+  no trap of its own kills the shell). It takes over the lock's `trap gate_unwatch EXIT` and calls
+  `gate_unwatch` first, as that trap did. No signal trap, `set -m` or process group changed. The
+  selection lines go through `gate_say`, and the two makes set `gate_step`.
+- `scripts/gate-checks.sh`: after each status line it appends `ok|fail <seconds> <check>` to
+  `GATE_TIMES` (a `mktemp` file of test.sh) and ignores a failed write. It unsets `GATE_TIMES`
+  before any check runs.
+- `scripts/gate-times.sh`: the writer (`record`) and the reader (`--since`). It is POSIX sh, and
+  uses only awk, git, date and sysctl.
+- The fields and the file are described in [doc/085](../../doc/085_unittests.md), "The gate's
+  record".
+
+Accepted limits:
+
+- The file is checked and then opened, so a FIFO swapped in between would block the writer. The
+  git directory is the owner's own, so this is accepted.
+- A second signal that lands between `gate_rec=1` and the write gives no line, never two.
+- A line over the stdio buffer (about 4 KiB) can take more than one `write(2)`. A gate's line with
+  about 70 checks is about 3 KiB.
+- After a nested stop, the record keeps the first stop's status (143) and the gate exits with the
+  nested one (129), as before this card.
+
+## Proofs
+
+At the implementation commit (`ac59a70a1`), on the 6-core build VM at a 1-minute load of 6 to 7.
+
+`tests/check-gate-quick.sh`: 11 cases ok, 19 mutants caught. The new mutants are the fail,
+signal and pass lines dropped, the second-line guard dropped, a failed write that changes the
+status, `GATE_TIMES` passed to the checks or not written, a link followed, a FIFO written, a quote
+or a control byte left raw, a malformed `--since` taken, and the reader stopped by a bad line.
+
+The disposition probe: test.sh on a copy of the gate's layout, `BENCH_LOCK=0`, TERM sent while a
+check runs and while a make runs, before (origin/main `7fea2dc2b`) and after:
+
+```
+before TERM during checks: exit 143; record lines 0
+after TERM during checks: exit 143; record lines 1 (signal status=143)
+before TERM during make: exit 143; record lines 0
+after TERM during make: exit 143; record lines 1 (signal status=null)
+```
+
+The reader's output for the first day after the merge is added when that day is over.

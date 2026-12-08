@@ -55,6 +55,61 @@ neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
 rewrites them. `scripts/coverage.sh` does the same.
 
+### The gate's record
+
+Every run of `scripts/test.sh` appends one JSON line to
+`gate-times.jsonl` in the git common directory (`git rev-parse
+--git-common-dir`; `.git/gate-times.jsonl` in the main checkout). Every
+worktree of the checkout shares that file, and it is outside the tracked
+tree (TASK312, [runbook](../docs/runbook/TASK312.md)). The line is written
+on a pass, on a fail, and when a signal ends the run, once per run. A run
+that ends before it starts its clock writes nothing: the lock refused, or
+the lock shell was gone at the start. The record is written only when the
+file is absent or is a regular file that is not a symbolic link and can be
+written. Anything else (a FIFO, a link, a directory, a read-only file) gets
+one warning line on standard error and no write. A failed write never
+changes the gate's exit status. No host or account name is written.
+
+The fields, in this order:
+
+- `v`: the format, 1.
+- `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+- `head`, `tree`: the commit and its tree that the gate ran on (`null`
+  outside a commit). Uncommitted changes are not in them.
+- `outcome`: `pass`, `fail`, or `signal`. `signal` means that TERM, INT or
+  HUP ended the run, either through the gate's stop path or at a moment
+  with no trap of its own (the selection, the makes).
+- `status`: the gate's exit status, or `null` for a signal that had no
+  trap of its own.
+- `wall_s`: whole seconds from the gate's clock start (after the host lock
+  is granted) to the line.
+- `failed`: the checks that failed, or the make that failed (`make server
+  game`, `make test`). Empty on a pass and on a signal.
+- `selection`: the selection lines the gate printed (`every check runs:
+  ...`, `harness checks left out ...`, `mutants not run ...`).
+- `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
+  them, or `null` when unset.
+- `load_start`, `load_end`: the 1, 5 and 15-minute load averages
+  (`sysctl -n vm.loadavg`) at the clock start and at the line, or `null`.
+- `merge_gate`: `yes` when the gate ran in the worktree that the dev-loop
+  `merge-gate.sh` makes (a path ending in `/devloop-merge-gate.XXXXXX/wt`),
+  otherwise `unknown`. merge-gate.sh sets no marker, so a direct run is
+  never proven.
+- `checks`: each check that the scheduler printed, with its wall seconds
+  (`scripts/gate-checks.sh`, the seconds of its `gate: <check>: ok, N s`
+  line). After a signal, only the checks that had ended.
+
+Every string is escaped byte by byte, so every line parses as JSON:
+a quote, a backslash, and any byte below 32 or above 126 become `\u00XX`.
+
+```sh
+scripts/gate-times.sh --since 2026-12-08            # or 2026-12-08T09:30:00Z
+```
+
+prints the number of runs, and the median and maximum wall seconds of each
+outcome, for the lines at or after that time. It then counts the lines it
+skipped because they do not parse. A malformed time is refused (status 2).
+
 ## Pins
 
 A pin is a committed expected output: the bytes a message writer
