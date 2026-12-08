@@ -53,6 +53,14 @@
 #                               state decides again when woken: it takes
 #                               the count an earlier waiter was granted
 #                               under, and waits
+#               cpu-older       an older tree's grant (grant.c at
+#                               $OLD_GRANT, which reads the count once,
+#                               when it asks) waits with count 1 behind a
+#                               --cpu 2 waiter on an idle state: the --cpu
+#                               2 is refused (78) rather than recording 2
+#                               under it, so the older hold of count 1
+#                               never runs beside a hold of count 2 (a
+#                               call with no --cpu waits for its one unit)
 #             and those of slice 3a:
 #               fifo-planted    fifos planted as a ticket and as the holder
 #                               file of the call's GRANT_TOKEN are skipped:
@@ -129,6 +137,11 @@ tmp=$(cd "${tmp:?}" && pwd -P) || fail "cannot read the temporary directory's ph
 
 W="-Wall -Wextra -Werror"
 SAN="-g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+# the older grant of the cpu-older case: the last grant.c (before FIX323)
+# that reads the state's cpu count once, when it takes its ticket. A
+# shallow clone lacks it, and the case fails (CI checks out the full
+# history).
+OLD_GRANT=f4e1638685e2c4c201fb563aedb90134e43ac04d
 
 # The jobs of one case: slot k (1 to 4) is a grant whose events come on
 # fd k+2 (the fifo $cd/ek, opened read-write before the grant starts), and
@@ -478,6 +491,49 @@ c_cpu_requeue() {
 	end 2
 }
 
+# trees on different commits run different grants on one state (grant.sh
+# names its binary after its source). The older one (slot 3, --cpu 1, the
+# only form an older lock.sh passes) reads the count once, when it asks:
+# it records 1 on the fresh state and waits behind a --cpu 2 waiter (slot
+# 2, display cpu, whose command ends at once) that waits for the display.
+# Once the display is free, the --cpu 2 may not record 2 under the older
+# waiter: it is refused (78), and the older one is granted under 1. A call
+# with no --cpu (slot 4) then takes 1 and waits for the one unit; granted,
+# it would hold a second unit by a count of 2 beside the hold of count 1.
+c_cpu_older() {
+	git -C "$root" show "$OLD_GRANT:scripts/lib/grant.c" > "${cd:?}/grant-old.c" 2> "${cd:?}/git.err" ||
+		fail "cpu-older: cannot read grant.c at $OLD_GRANT (a shallow clone?): $(cat "${cd:?}/git.err")"
+	# shellcheck disable=SC2086 # the flag list
+	cc -O2 $W -o "${cd:?}/grant-old" "${cd:?}/grant-old.c" > "${cd:?}/cc-old.log" 2>&1 ||
+		fail "cpu-older: the older grant.c does not build: $(cat "${cd:?}/cc-old.log")"
+	job 1 display
+	ev 1 "granted display" "a display job was not granted"
+	JC=2 job 2 "display cpu" /usr/bin/true 2> "${cd:?}/err2"
+	ev 2 "waiting busy" "a display and cpu job with --cpu 2 did not wait for the display"
+	G=${cd:?}/grant-old JC=1 job 3 cpu
+	ev 3 "waiting behind" "the older grant's cpu job did not wait behind the --cpu 2 waiter"
+	end 1
+	ev 3 "granted cpu" "the older grant's cpu job was not granted once the --cpu 2 waiter had gone"
+	job 4 cpu
+	_l=
+	IFS= read -r -t "$BOUND" _l <&6 || _l="(no event within ${BOUND} s)"
+	if [ "$_l" != "waiting busy" ]; then
+		"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" 2>&1
+		bad "an older tree's hold of count 1 ran beside a hold of count 2 (job 4 said '$_l', want 'waiting busy'; the state's cpu file says $(tr -d '\n' < "${cd:?}/state/cpu"); --status: $(tr '\n' '|' < "${cd:?}/st"))"
+	fi
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 78 ] && grep -q 'the calls waiting for cpu units now count 1 cpu units' "${cd:?}/err2" ||
+		bad "the --cpu 2 waiter beside an older waiter of count 1 was not refused (it exited $_st, want 78: $(cat "${cd:?}/err2"))"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(sed -n '$p' "${cd:?}/st")" = "cpu=1 held=1" ] ||
+		bad "--status beside the older hold did not end with cpu=1 held=1 ($(tr '\n' '|' < "$cd/st"))"
+	end 3
+	ev 4 "granted cpu" "the call with no --cpu was not granted once the older hold ended"
+	end 4
+}
+
 # the token of the planted files: 16 hex digits, so only the file type
 # keeps the call from reading it
 c_fifo_planted() {
@@ -713,7 +769,7 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
