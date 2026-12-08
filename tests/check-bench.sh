@@ -2301,8 +2301,34 @@ t_lock_bridge_status() {
 # holder, whose pid= and child= are this test's shell, stands for one):
 #   - a lock run under that holder's hold (BENCH_LOCK_TOKEN is its token)
 #     passes straight through, runs its command and logs the meeting, one
-#     dated line (bridge-passthrough-unlogged: no line; correctness I1).
-# Each run has a state directory of its own, $tmp/bridgelog.XXXXXX.
+#     dated line (bridge-passthrough-unlogged: no line; correctness I1);
+#   - a FIFO at <state>/bridge.log (security I1): lock status ends within
+#     10 s with the holder's line and no bridge-older= line, and a lock
+#     run behind the holder (BENCH_LOCK_WAIT=2) ends within 12 s with 75,
+#     having run nothing and said once that it did not log; the FIFO is
+#     left (bridge-log-read-any: lock status hangs in the read;
+#     bridge-log-append-any: the lock run hangs in the append, past its
+#     BENCH_LOCK_WAIT);
+#   - a link at <state>/bridge.log to a file that holds a dated line: lock
+#     status shows no bridge-older= line from it, and the lock run behind
+#     the holder ends with 75, appends nothing to that file and says once
+#     that it did not log; the link is left (the same two mutants: the
+#     date shown, a line appended).
+# The probes of the FIFO are bounded by waiting, not by a signal (a lock
+# status blocked in the read waits for its awk, and defers a signal's trap
+# until awk ends): past its bound bridge_unfifo frees it, it is waited for
+# (finish), and only then does the case fail. Each run has a state
+# directory of its own, $tmp/bridgelog.XXXXXX.
+# bridge_unfifo <fifo>: frees every process an open of <fifo> blocks, a
+# reader or a writer: moves it out of its name, opens it for reading and
+# writing (which does not block) five times, a tenth of a second each,
+# then removes it.
+bridge_unfifo() {
+	_uf=${E:?}/fifo.gone
+	mv -f "$1" "${_uf:?}" 2> /dev/null || return 0
+	perl -MFcntl -e 'for (1 .. 5) { if (sysopen(my $f, $ARGV[0], O_RDWR | O_NONBLOCK)) { select(undef, undef, undef, 0.1); close $f } }' "$_uf" 2> /dev/null || true
+	rm -f "${_uf:?}"
+}
 t_lock_bridge_log() {
 	_bd=$(mktemp -d "${tmp:?}/bridgelog.XXXXXX") || {
 		bad "bridge-log: cannot make the run's own directory"
@@ -2321,6 +2347,50 @@ t_lock_bridge_log() {
 	_bl=$(cat "${E:?}/state/bridge.log" 2> /dev/null) || _bl=
 	[ "$(printf '%s\n' "$_bl" | grep -Ec "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z met an older tree's holder in <state>/lock\$")" -eq 1 ] && [ "$(printf '%s\n' "$_bl" | wc -l | tr -d ' ')" -eq 1 ] ||
 		bad "bridge-log: a lock run that passed through under an older tree's hold did not log one dated line in <state>/bridge.log: $(printf '%s' "$_bl" | tr '\n' '|')"
+	# a FIFO at <state>/bridge.log: lock status, then a lock run behind the
+	# older holder, each on a FIFO of its own (an open of one blocked
+	# reader and one blocked writer would pair them) and bounded by waiting
+	rm -f "${E:?}/state/bridge.log"
+	mkfifo "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	start sh "$R/bench.sh" lock status > "${E:?}/fs.out" 2>&1
+	_fs=$BG
+	wait_gone 10 "$_fs" || _msg="lock status read a FIFO at <state>/bridge.log and hung"
+	[ -p "${E:?}/state/bridge.log" ] || _msg="${_msg:+$_msg; }lock status did not leave the FIFO at <state>/bridge.log as it was"
+	bridge_unfifo "${E:?}/state/bridge.log"
+	finish bridge-log "$_fs" 0
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	case $(cat "${E:?}/fs.out") in
+	"bridge=held label=forged "*) ;;
+	*) bad "bridge-log: lock status with a FIFO at <state>/bridge.log did not show the older holder: $(tr '\n' '|' < "${E:?}/fs.out")" ;;
+	esac
+	! grep -q '^bridge-older=' "${E:?}/fs.out" || bad "bridge-log: lock status showed a bridge-older= line from a FIFO: $(tr '\n' '|' < "${E:?}/fs.out")"
+	mkfifo "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a FIFO"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run fq -- touch "${E:?}/ran" > "${E:?}/fq.out" 2>&1
+	_fq=$BG
+	wait_gone 12 "$_fq" || _msg="a lock run behind the older holder (BENCH_LOCK_WAIT=2) hung on a FIFO at <state>/bridge.log"
+	[ -p "${E:?}/state/bridge.log" ] || _msg="${_msg:+$_msg; }the lock run did not leave the FIFO at <state>/bridge.log as it was"
+	bridge_unfifo "${E:?}/state/bridge.log"
+	finish bridge-log "$_fq" 75
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind the older holder ran its command"
+	[ "$(grep -c '^bench: not logged: <state>/bridge.log is not a regular file' "${E:?}/fq.out")" -eq 1 ] ||
+		bad "bridge-log: the lock run did not say once that a FIFO at <state>/bridge.log kept it from logging: $(tr '\n' '|' < "${E:?}/fq.out")"
+	# a link at <state>/bridge.log to a file that holds a dated line
+	printf "2020-01-01T00:00:00Z met an older tree's holder in <state>/lock\n" > "${E:?}/elsewhere.log"
+	ln -s "${E:?}/elsewhere.log" "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a link"
+	start sh "$R/bench.sh" lock status > "${E:?}/ls.out" 2>&1
+	finish bridge-log "$BG" 0 10
+	! grep -q '^bridge-older=' "${E:?}/ls.out" || bad "bridge-log: lock status read <state>/bridge.log through a link: $(tr '\n' '|' < "${E:?}/ls.out")"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run lq -- touch "${E:?}/ran" > "${E:?}/lq.out" 2>&1
+	finish bridge-log "$BG" 75 12
+	[ "$(wc -l < "${E:?}/elsewhere.log" | tr -d ' ')" -eq 1 ] || bad "bridge-log: a lock run appended to <state>/bridge.log through a link: $(tr '\n' '|' < "${E:?}/elsewhere.log")"
+	[ -h "${E:?}/state/bridge.log" ] || bad "bridge-log: the link at <state>/bridge.log was not left as it was"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind the older holder ran its command"
+	[ "$(grep -c '^bench: not logged: <state>/bridge.log is not a regular file' "${E:?}/lq.out")" -eq 1 ] ||
+		bad "bridge-log: the lock run did not say once that a link at <state>/bridge.log kept it from logging: $(tr '\n' '|' < "${E:?}/lq.out")"
 	[ "$fails" -eq 0 ]
 }
 
