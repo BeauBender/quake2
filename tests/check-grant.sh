@@ -61,6 +61,9 @@
 #                               under it, so the older hold of count 1
 #                               never runs beside a hold of count 2 (a
 #                               call with no --cpu waits for its one unit)
+#               cpu-junk        junk as the state's cpu count while a hold
+#                               of count 1 runs: --cpu-default 1 is refused
+#                               (70), and --status ends with cpu=? held=1
 #             and those of slice 3a:
 #               fifo-planted    fifos planted as a ticket and as the holder
 #                               file of the call's GRANT_TOKEN are skipped:
@@ -534,6 +537,24 @@ c_cpu_older() {
 	end 4
 }
 
+# junk as the state's cpu count while a hold of count 1 runs: a call is
+# refused (70) at its first decision, never counting by the junk (--wait 0,
+# so a call that did would time out at once), and --status shows the count
+# as '?' (FIX323)
+c_cpu_junk() {
+	JC=1 job 1 cpu
+	ev 1 "granted cpu" "a cpu job with --cpu 1 was not granted"
+	printf 'x\n' > "${cd:?}/state/cpu" || fail "cannot plant junk as the state's cpu count"
+	_st=0
+	"$G" --dir "${cd:?}/state" --cpu-default 1 --wait 0 -- /usr/bin/true < /dev/null 2> "${cd:?}/err" || _st=$?
+	[ "$_st" -eq 70 ] && grep -q "the state's cpu count is not 1 to 16" "${cd:?}/err" ||
+		bad "a call beside a hold, with junk as the state's cpu count, was not refused (it exited $_st, want 70: $(cat "${cd:?}/err"))"
+	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
+	[ "$(sed -n '$p' "${cd:?}/st")" = "cpu=? held=1" ] ||
+		bad "--status with junk as the state's cpu count did not end with cpu=? held=1 ($(tr '\n' '|' < "$cd/st"))"
+	end 1
+}
+
 # the token of the planted files: 16 hex digits, so only the file type
 # keeps the call from reading it
 c_fifo_planted() {
@@ -769,7 +790,7 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
@@ -941,6 +962,10 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	# the live-ticket test dropped (cpu_waiters stays referenced, or -Werror refuses it unused)
 	mutant cpu-lone cpu-older "an older tree's hold of count 1 ran beside a hold of count 2" \
 		's/^	if (held == 0 \&\& (rec == 0 || !cpu_waiters(ticket)))$/	if (held == 0 \&\& (1 || !cpu_waiters(ticket)))/'
+	mutant cpu-junk-taken cpu-junk "a call beside a hold, with junk as the state's cpu count, was not refused" \
+		's/^	if (rec <= 0)$/	if (rec == 0)/'
+	mutant cpu-junk-shown cpu-junk "--status with junk as the state's cpu count did not end with cpu=? held=1" \
+		's/^		if (rec > 0)$/		if (1)/'
 	mutant cpu-adopts cpu-overlap "a call naming --cpu 2 beside a hold of count 1 was not refused" \
 		's/^	else if (rec != mine)$/	else if (0)/'
 	mutant cpu-once cpu-requeue "a waiter that first decided on an idle state was granted beside a hold of another count" \
