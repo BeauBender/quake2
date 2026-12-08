@@ -2150,6 +2150,54 @@ wait_line() {
 	done
 }
 
+# The processes of t_lock_bridge_status (FIX324, review): the case lists on
+# BS_LIST, with record, each process it starts (its two lock runs) and the
+# ones that take or wait for <state>/lock or run for long (their lock
+# shells, read from lock status, and the display hold's command), each on
+# the cleanup list too. bridge_status_end is its teardown on every way out:
+# the case's own end, and the EXIT trap of the subshell the case runs in
+# (the run loop and mutant() both run a case in a subshell of its own, so
+# the check's own cleanup trap is untouched; under MUTANT=1 bad exits that
+# subshell at once, with the lock runs still live).
+# bridge_status_shell <label>: lists the lock shell of the grant hold
+# <label>, the child= of its lock status line, when lock status shows one.
+bridge_status_shell() {
+	_bc=$(B lock status 2> /dev/null | sed -n "s/^lock=[a-z]* label=$1 pid=[0-9]* child=\([1-9][0-9]*\) .*/\1/p" | sed -n 1p) || _bc=
+	[ -n "$_bc" ] || return 0
+	record "$_bc"
+	record "$_bc" "${BS_LIST:?}"
+}
+# bridge_status_end [end]: sees each process on BS_LIST gone, in the order
+# listed (a lock run before its lock shell: a TERM to the grant goes on to
+# its lock shell, and the grant ends only once it has reaped it), by its
+# recorded pid and identity alone (pid_same, then ended, and reap under
+# it), never by a name. A pid that no longer runs with its recorded
+# identity has gone, unless the check cannot tell (pid_running's 2, which
+# ended then reports; FIX177). With end (the case's own end, its lock runs
+# waited for), each has 10 s to be seen gone; one still running then fails
+# the case, and is reaped. Without (the EXIT trap), one still running is
+# reaped at once (TERM, KILL 30 s later), and one that reap cannot end
+# fails the case. bad does not exit here (MUTANT is cleared), so every
+# listed process is seen to: the case has failed already, or fails by its
+# count.
+bridge_status_end() {
+	trap - EXIT
+	MUTANT=
+	[ -s "${BS_LIST:-}" ] || return 0
+	while read -r _bp _bi <&3; do
+		if ! pid_same "$_bp" "$_bi"; then
+			_br=0
+			pid_running "$_bp" || _br=$?
+			[ "$_br" -eq 2 ] || continue
+		fi
+		if [ "${1:-}" = end ]; then
+			ended 10 "$_bp" "bridge-status: pid $_bp, which the case started, still runs 10 s after its end" || :
+		else
+			ended 0 "$_bp" || :
+		fi
+	done 3< "${BS_LIST:?}"
+}
+
 # t_lock_bridge_status (FIX324): lock status sees the bridge, one state at
 # a time, with no older tree (a forged older-format holder, whose pid= and
 # child= are this test's shell, stands for one), so it runs everywhere:
@@ -2168,8 +2216,18 @@ wait_line() {
 #     none), and lock status ends with bridge-older=<that date>
 #     (status-no-trigger: no line); waiting for this tree's holder logs
 #     nothing (bridge-logs-own: a second line).
+# Each run has a state directory of its own, $tmp/bridgestatus.XXXXXX, so a
+# process an earlier run left behind cannot reach it, and leaves no process
+# behind (bridge_status_end above; FIX324, review).
 t_lock_bridge_status() {
-	fresh bridgestatus
+	_bd=$(mktemp -d "${tmp:?}/bridgestatus.XXXXXX") || {
+		bad "bridge-status: cannot make the run's own directory"
+		return 1
+	}
+	fresh "${_bd##*/}"
+	BS_LIST=${E:?}/procs
+	: > "${BS_LIST:?}"
+	trap 'bridge_status_end' EXIT
 	# the forged holder's pid= and child= are this test's own shell
 	_sp=$$
 	mkdir -p "${E:?}/state/lock"
@@ -2202,11 +2260,27 @@ t_lock_bridge_status() {
 	# this tree's display hold, and a cpu lock run granted beside it
 	start sh "$R/bench.sh" lock run --needs display newh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/newh.pid"
 	_h=$BG
-	wait_file 10 "${E:?}/newh.pid" || bad "bridge-status: this tree's display hold never ran its command"
+	record "$_h" "${BS_LIST:?}"
+	_wf=0
+	wait_file 10 "${E:?}/newh.pid" || _wf=1
+	bridge_status_shell newh
+	_hc=$(cat "${E:?}/newh.pid" 2> /dev/null) || _hc=
+	case $_hc in
+	'' | 0* | *[!0-9]*) ;;
+	*)
+		record "$_hc"
+		record "$_hc" "${BS_LIST:?}"
+		;;
+	esac
+	[ "$_wf" -eq 0 ] || bad "bridge-status: this tree's display hold never ran its command"
 	rm -f "${E:?}/ran"
 	start env BENCH_LOCK_WAIT=6 sh "$R/bench.sh" lock run --needs cpu newc -- touch "${E:?}/ran" > "${E:?}/newc.out" 2>&1
 	_w=$BG
-	wait_line 5 '^lock=waiting label=newc .* needs=cpu$' || bad "bridge-status: a cpu lock run waiting for this tree's holder in <state>/lock is not shown waiting: $(B lock status 2>&1 | tr '\n' '|')"
+	record "$_w" "${BS_LIST:?}"
+	_wl=0
+	wait_line 5 '^lock=waiting label=newc .* needs=cpu$' || _wl=1
+	bridge_status_shell newc
+	[ "$_wl" -eq 0 ] || bad "bridge-status: a cpu lock run waiting for this tree's holder in <state>/lock is not shown waiting: $(B lock status 2>&1 | tr '\n' '|')"
 	_s=$(B lock status 2>&1) || :
 	printf '%s\n' "$_s" | grep -q '^lock=held label=newh .* needs=display$' || bad "bridge-status: this tree's hold of <state>/lock is not shown held: $(printf '%s' "$_s" | tr '\n' '|')"
 	_st=0
@@ -2218,6 +2292,7 @@ t_lock_bridge_status() {
 	[ "$(wc -l < "${E:?}/state/bridge.log" | tr -d ' ')" -eq 1 ] || bad "bridge-status: waiting for this tree's holder logged an older one: $(tr '\n' '|' < "${E:?}/state/bridge.log")"
 	kill -TERM "$_h" 2> /dev/null || :
 	finish bridge-status "$_h" 143
+	bridge_status_end end
 	[ "$fails" -eq 0 ]
 }
 
