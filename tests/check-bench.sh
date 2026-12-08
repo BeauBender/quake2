@@ -2161,7 +2161,13 @@ wait_line() {
 #   - a cpu lock run granted beside it waits in bench_lock_old_take for
 #     that holder: lock=waiting (status-waiting-as-held: lock=held, as if
 #     its command ran), and its give-up line (75, nothing run) names a lock
-#     shell of this tree, never an older tree (giveup-says-older).
+#     shell of this tree, never an older tree (giveup-says-older);
+#   - the removal trigger: no bridge-older= line before any meeting; the
+#     lock run that met the older holder logged one dated line in
+#     <state>/bridge.log, with no host or account name (bridge-not-logged:
+#     none), and lock status ends with bridge-older=<that date>
+#     (status-no-trigger: no line); waiting for this tree's holder logs
+#     nothing (bridge-logs-own: a second line).
 t_lock_bridge_status() {
 	fresh bridgestatus
 	# the forged holder's pid= and child= are this test's own shell
@@ -2179,6 +2185,20 @@ t_lock_bridge_status() {
 	env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run q -- touch "${E:?}/ran" > "${E:?}/q.out" 2>&1 || _st=$?
 	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-status: a lock run behind the older tree's holder exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/q.out")"
 	rm -rf "${E:?}/state/lock"
+	# the trigger: no bridge-older= line before any meeting; that lock run
+	# met the older holder once, so one dated line, with no host or
+	# account name, and lock status shows its date
+	case $_s in
+	*bridge-older=*) bad "bridge-status: a bridge-older= line before any lock run met an older holder: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+	esac
+	_bl=$(cat "${E:?}/state/bridge.log" 2> /dev/null) || _bl=
+	[ "$(printf '%s\n' "$_bl" | grep -Ec "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z met an older tree's holder in <state>/lock\$")" -eq 1 ] && [ "$(printf '%s\n' "$_bl" | wc -l | tr -d ' ')" -eq 1 ] ||
+		bad "bridge-status: a lock run that met an older holder did not log one dated line in <state>/bridge.log: $(printf '%s' "$_bl" | tr '\n' '|')"
+	for _id in "$id_host" "$id_user"; do
+		[ -z "$_id" ] || ! printf '%s\n' "$_bl" | grep -qF "$_id" || bad "bridge-status: <state>/bridge.log holds an identity value"
+	done
+	_s=$(B lock status 2>&1) || :
+	[ "$_s" = "$(printf 'lock=free\nbridge-older=%s' "${_bl%% *}")" ] || bad "bridge-status: lock status does not end with the last meeting's date: $(printf '%s' "$_s" | tr '\n' '|')"
 	# this tree's display hold, and a cpu lock run granted beside it
 	start sh "$R/bench.sh" lock run --needs display newh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/newh.pid"
 	_h=$BG
@@ -2194,6 +2214,8 @@ t_lock_bridge_status() {
 	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-status: the cpu lock run behind this tree's holder exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/newc.out")"
 	grep -q 'still held by newh .*a lock shell of this tree' "${E:?}/newc.out" && ! grep -q 'older tree' "${E:?}/newc.out" ||
 		bad "bridge-status: the give-up line does not name this tree's lock shell: $(tr '\n' '|' < "${E:?}/newc.out")"
+	# a holder of this tree is no older one: the trigger logged nothing more
+	[ "$(wc -l < "${E:?}/state/bridge.log" | tr -d ' ')" -eq 1 ] || bad "bridge-status: waiting for this tree's holder logged an older one: $(tr '\n' '|' < "${E:?}/state/bridge.log")"
 	kill -TERM "$_h" 2> /dev/null || :
 	finish bridge-status "$_h" 143
 	[ "$fails" -eq 0 ]
@@ -3634,6 +3656,11 @@ mutant status-no-bridge core/lock.sh '	if bench_lock_old_other; then' '	if false
 mutant status-waiting-as-held core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			:' t_lock_bridge_status || mfail=1
 mutant status-held-as-waiting core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			_ls_w=waiting' t_lock_bridge_status || mfail=1
 mutant giveup-says-older core/lock.sh '	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then' '	if false; then' t_lock_bridge_status || mfail=1
+# The bridge's removal trigger (FIX324): a meeting with an older holder not
+# logged; its date not shown; a holder of this tree logged as an older one.
+mutant bridge-not-logged core/lock.sh "	printf \"%s met an older tree's holder" "	: \"%s met an older tree's holder" t_lock_bridge_status || mfail=1
+mutant status-no-trigger core/lock.sh '	if [ -n "$_ls_o" ]; then' '	if false; then' t_lock_bridge_status || mfail=1
+mutant bridge-logs-own core/lock.sh '	elif bench_lock_token_held "$_om_t"; then' '	elif false; then' t_lock_bridge_status || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere

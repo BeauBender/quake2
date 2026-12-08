@@ -117,6 +117,11 @@
 # such entry keeps <state>/lock held, dead holder or none, and nothing here
 # removes one (bench_lock_old_records, FIX324: fail closed); lock status
 # shows the removal for a person to run.
+# The bridge leaves on a trigger (FIX324, record 0017): each lock run or
+# lock shell that meets an older tree's holder appends one dated line to
+# <state>/bridge.log (bench_lock_old_met), lock status prints the last
+# date as "bridge-older=<UTC>" (no such line: never), and a card of its
+# own removes the bridge once that shows no older holder for 7 days.
 #
 # The records directory of a hold is <state>/held/<token> (TASK258 slice
 # 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
@@ -180,6 +185,8 @@ BENCH_LOCK_OLDBARE=
 BENCH_LOCK_BRIDGE=
 BENCH_LOCK_OLDTMP=
 BENCH_LOCK_OLDWAITED=
+BENCH_LOCK_OLDMET=
+BENCH_LOCK_OLDREC=0
 BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
@@ -478,12 +485,33 @@ bench_lock_caller_holds() {
 	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || bench_lock_old_mine
 }
 
+# bench_lock_old_met: the bridge's removal trigger (FIX324, record 0017).
+# Called when <state>/lock has just been found busy (bench_lock_old_busy):
+# when its holder is an older tree's (a holder file whose token names no
+# live grant hold, or a pre-3b-1 tree's records there; a directory with
+# neither has no holder to tell), appends one line "<UTC> met an older
+# tree's holder in <state>/lock" to <state>/bridge.log, once per process.
+# The line names no holder, host or account; lock status shows the last
+# date. A failed write is no error.
+bench_lock_old_met() {
+	[ -z "$BENCH_LOCK_OLDMET" ] || return 0
+	_om_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
+	if [ -z "$_om_t" ]; then
+		bench_lock_old_records || return 0
+	elif bench_lock_token_held "$_om_t"; then
+		return 0
+	fi
+	BENCH_LOCK_OLDMET=1
+	printf "%s met an older tree's holder in <state>/lock\n" "$(bench_utc)" >> "${BENCH_STATE_DIR:?}/bridge.log" 2> /dev/null || true
+}
+
 # bench_lock_old_wait <needs> <wait> <asked>: lock run's wait, before it
 # asks the grant, while an older tree holds <state>/lock
 # (bench_lock_old_other): one waiting line, then 75 once <wait> seconds
 # have passed since <asked> (seconds since the epoch).
 bench_lock_old_wait() {
 	bench_lock_old_other || return 0
+	bench_lock_old_met
 	BENCH_LOCK_OLDWAITED=1
 	_ow_t0=$3
 	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
@@ -535,6 +563,8 @@ bench_lock_old_take() {
 				continue
 			fi
 			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
+		else
+			bench_lock_old_met
 		fi
 		_ot_miss=0
 		[ "$(date +%s)" -lt "$1" ] || return 75
@@ -1166,7 +1196,9 @@ bench_lock_status_bridge() {
 # whose lock shell has not taken <state>/lock (it waits in
 # bench_lock_old_take, so its command has not started; or it has just
 # freed it on its way out) is "lock=waiting ..." with the fields of
-# lock=held, not "lock=held".
+# lock=held, not "lock=held". Last, "bridge-older=<UTC>": the last time a
+# lock run or lock shell met an older tree's holder (bench_lock_old_met),
+# when one ever did on this state.
 bench_lock_status() {
 	bench_lock_init
 	bench_grant
@@ -1230,4 +1262,9 @@ EOR
 		if bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
 	done
+	# The bridge's removal trigger (FIX324, record 0017): the last time a
+	# lock run or lock shell met an older tree's holder (bench_lock_old_met),
+	# the last well-formed date in <state>/bridge.log; no line: never.
+	_ls_o=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { d = $1 } END { print d }' "${BENCH_STATE_DIR:?}/bridge.log" 2> /dev/null) || _ls_o=
+	if [ -n "$_ls_o" ]; then printf 'bridge-older=%s\n' "$_ls_o"; fi
 }
