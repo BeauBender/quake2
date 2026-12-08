@@ -499,7 +499,11 @@ bench_lock_caller_holds() {
 # neither has no holder to tell), appends one line "<UTC> met an older
 # tree's holder in <state>/lock" to <state>/bridge.log, once per process.
 # The line names no holder, host or account; lock status shows the last
-# date. A failed write is no error.
+# date. A failed write is no error. It appends only while bridge.log is
+# absent or a regular file and not a link (review round 1, security I1:
+# an open of a FIFO there blocks, past BENCH_LOCK_WAIT, and a link would
+# write elsewhere); anything else is left as it is, with one line on
+# standard error.
 bench_lock_old_met() {
 	[ -z "$BENCH_LOCK_OLDMET" ] || return 0
 	_om_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
@@ -509,7 +513,12 @@ bench_lock_old_met() {
 		return 0
 	fi
 	BENCH_LOCK_OLDMET=1
-	printf "%s met an older tree's holder in <state>/lock\n" "$(bench_utc)" >> "${BENCH_STATE_DIR:?}/bridge.log" 2> /dev/null || true
+	_om_f=${BENCH_STATE_DIR:?}/bridge.log
+	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then
+		bench_note "not logged: <state>/bridge.log is not a regular file (a link, a FIFO or another type), so this meeting with an older tree's holder in <state>/lock is not in it"
+		return 0
+	fi
+	printf "%s met an older tree's holder in <state>/lock\n" "$(bench_utc)" >> "$_om_f" 2> /dev/null || true
 }
 
 # bench_lock_old_wait <needs> <wait> <asked>: lock run's wait, before it
@@ -1271,7 +1280,13 @@ EOR
 	done
 	# The bridge's removal trigger (FIX324, record 0017): the last time a
 	# lock run or lock shell met an older tree's holder (bench_lock_old_met),
-	# the last well-formed date in <state>/bridge.log; no line: never.
-	_ls_o=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { d = $1 } END { print d }' "${BENCH_STATE_DIR:?}/bridge.log" 2> /dev/null) || _ls_o=
+	# the last well-formed date in <state>/bridge.log; no line: never. Read
+	# only when it is a regular file and not a link (review round 1,
+	# security I1: a read of a FIFO there blocks for ever).
+	_ls_o=
+	_ls_f=${BENCH_STATE_DIR:?}/bridge.log
+	if [ -f "$_ls_f" ] && [ ! -h "$_ls_f" ]; then
+		_ls_o=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { d = $1 } END { print d }' "$_ls_f" 2> /dev/null) || _ls_o=
+	fi
 	if [ -n "$_ls_o" ]; then printf 'bridge-older=%s\n' "$_ls_o"; fi
 }
