@@ -1556,7 +1556,11 @@ printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child g
 # edit does not apply. With the mutants left out it is false too once the
 # edit applies, with sv_skip set (empty otherwise), so the caller's
 # "elif [ -z "$sv_skip" ]" reports only an edit that does not apply.
+# nsvmut counts the supervisor mutants run: each sv_stage that returns
+# true, and group-late, which edits no file (review round 1, correctness
+# N4: the final line's count is this, not a number written down).
 sv_skip=
+nsvmut=0
 sv_stage() {
 	sv_skip=
 	rm -rf "$1"
@@ -1571,6 +1575,7 @@ open(p, "w").write(s.replace(old, new))' "$1/$2" "$3" "$4" || return 1
 		nskip=$((nskip + 1))
 		return 1
 	fi
+	nsvmut=$((nsvmut + 1))
 }
 
 # the until-gone case's mutant (FIX321): the primitive no longer reads a
@@ -1912,6 +1917,7 @@ else
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
 	else
+		nsvmut=$((nsvmut + 1))
 		sv_lock126 "$here" late
 		case $l126_why in
 		'the lock was not kept'* | 'the lock shell did not say'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
@@ -2685,4 +2691,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 15 mutants, pyprobe and its 10 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 10 mutants)"
