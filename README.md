@@ -135,34 +135,34 @@ Open cards that are `state:in-progress`. None of this is described as
 working.
 
 * HDR on an iPhone: the video menu says the display's headroom is
-  unavailable (#958); confirming it on an EDR iPhone (#1033); HDR in the
-  Metal renderer as a whole is card #553.
-* The iPhone Duo: portrait frames for the owner's look decision (#484), a
-  portrait touch layout (#800), the app turning to portrait (#795).
-* iPhone and iPad input: touch targets on every form factor (#962) and a
-  hardware keyboard on the iPad (#963).
-* RT-primary: the owner's acceptance of the look (#540); the Retro frames
-  for the owner (#533); bringing the Retro pass under its cost plan (#609).
-* The ray-tracing cost tables on the Mac (#835), the denoiser's follow-ups
-  (#905, #914) and the settings optimizer's follow-ups (#697, #718).
+  unavailable ([#958](https://github.com/BeauBender/quake2/issues/958)); confirming it on an EDR iPhone ([#1033](https://github.com/BeauBender/quake2/issues/1033)); HDR in the
+  Metal renderer as a whole is card [#553](https://github.com/BeauBender/quake2/issues/553).
+* The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)), a portrait touch
+  layout ([#800](https://github.com/BeauBender/quake2/issues/800)), the app turning to portrait ([#795](https://github.com/BeauBender/quake2/issues/795)).
+* iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)) and a
+  hardware keyboard on the iPad ([#963](https://github.com/BeauBender/quake2/issues/963)).
+* RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
+  reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)) and bringing it under its cost plan ([#609](https://github.com/BeauBender/quake2/issues/609)).
+* The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
+  ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-ups ([#697](https://github.com/BeauBender/quake2/issues/697), [#718](https://github.com/BeauBender/quake2/issues/718)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as
-  `r_rt_stage 1`, a development setting off by default (#104, #856).
-* MD5 models drawn in `ref_metal` with `r_md5 1` (#944).
+  `r_rt_stage 1`, a development setting off by default ([#104](https://github.com/BeauBender/quake2/issues/104), [#856](https://github.com/BeauBender/quake2/issues/856)).
+* MD5 models drawn in `ref_metal` ([#944](https://github.com/BeauBender/quake2/issues/944)).
 
 ## Planned
 
 Open backlog cards. Nothing here exists yet.
 
-* Apple TV: the target card is still open (#30); a real Apple TV is not
-  verified. Apple Vision Pro: the target card is open (#477); a run on a
+* Apple TV: the target card is still open ([#30](https://github.com/BeauBender/quake2/issues/30)); a real Apple TV is not
+  verified. Apple Vision Pro: the target card is open ([#477](https://github.com/BeauBender/quake2/issues/477)); a run on a
   headset and the immersive modes are not done.
-* iPhone and iPad: touch, a controller and a run on a device (#490); ray
-  tracing on an iPhone, checked effect by effect (#959); the iPhone Duo's
-  second screen (#581).
-* Ray-tracing cost on modest hardware: an M1 Mac and an iPhone (#249,
-  #539); hardware-RT tuning on M3 or later (#32); refit against rebuild
-  of the acceleration structures (#105).
-* Game Mode on every Apple target (#877).
+* iPhone and iPad: touch, a controller and a run on a device ([#490](https://github.com/BeauBender/quake2/issues/490)); ray
+  tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)); the iPhone Duo's
+  second screen ([#581](https://github.com/BeauBender/quake2/issues/581)).
+* Ray-tracing cost on modest hardware: an M1 Mac and an iPhone ([#249](https://github.com/BeauBender/quake2/issues/249),
+  [#539](https://github.com/BeauBender/quake2/issues/539)); hardware-RT tuning on M3 or later ([#32](https://github.com/BeauBender/quake2/issues/32)); refit against rebuild
+  of the acceleration structures ([#105](https://github.com/BeauBender/quake2/issues/105)).
+* Game Mode on every Apple target ([#877](https://github.com/BeauBender/quake2/issues/877)).
 
 ## Build and run
 
@@ -224,8 +224,9 @@ this fork; other platforms are unmaintained (see
 
 ## Contributing
 
-The repository is public to read. Issues and pull requests are open to its
-owner only, so bug reports and patches are not accepted here.
+The repository is public to read. The project is maintained by one person.
+Issues and pull requests are not open to others, so bug reports and
+patches are not accepted here.
 
 ## Upstream and credits
 
