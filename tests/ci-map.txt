@@ -39,12 +39,12 @@
 #  1. Every gate: the fast group (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
 #     own job in CI; the rubric's path trigger for it is not made here). Their
-#     mutants, for check-ref-metal, check-ci-map and check-ios (TASK310), as
-#     in item 3: only when a "mutants" glob matches.
+#     mutants, for check-ref-metal, check-ci-map and check-ios (TASK310) and
+#     check-grant (FIX316), as in item 3: only when a "mutants" glob matches.
 #  2. Path-triggered (their mutants as in item 3, TASK305):
-#     check-gate-parallel (the scheduler,
-#     scripts/test.sh, scripts/lib/, scripts/bench/, tests/lib/ and its own
-#     file) and check-bench-entry.
+#     check-gate-parallel (the scheduler, scripts/test.sh, scripts/bench/,
+#     tests/lib/ and its own file; of scripts/lib/ it reads supervise*
+#     alone, item 5, FIX316) and check-bench-entry.
 #  3. Path-triggered, mutants on change: check-require-guards, check-bench,
 #     check-bounded-run and check-metalfx-report run their plain cases when
 #     a "harness" glob matches (check-require-guards' globs reach every path
@@ -160,9 +160,9 @@ mutants check-bounded-run.sh scripts/pins/scenario-cases.txt
 mutants check-bounded-run.sh scripts/test.sh
 mutants check-bounded-run.sh scripts/upscale-report/report.py
 # the scheduler, scripts/test.sh that runs it, the bounded-run primitive
-# and the supervisor it sources, and tests/lib/proc.sh (scripts/lib/supervise* is a "full" path and it reads no
-# other file of scripts/lib/; FIX316) (TASK257: no other
-# tests/check-*.sh; its own file is an "all" path)
+# (scripts/bench/core/common.sh) and tests/lib/proc.sh (TASK257: no other
+# tests/check-*.sh; its own file is an "all" path). Of scripts/lib/ it reads
+# only the supervisor, which that primitive sources: a "full" path (FIX316)
 harness check-gate-parallel.sh scripts/gate-checks.sh
 harness check-gate-parallel.sh scripts/test.sh
 harness check-gate-parallel.sh scripts/bench/*
@@ -231,7 +231,8 @@ mutants check-require-guards.sh tests/check-image-decoder.sh
 # TASK310: three checks that run on every change (the fast and ios groups)
 # and have a "mutants" line: a line here is no trigger, the check runs
 # anyway; it says when the check's mutants run. Each list is what the check's
-# mutants change or read, found by reading the check.
+# mutants change or read, found by reading the check. A fourth, check-grant
+# (FIX316), has its lines under its "fast" line below.
 # check-ref-metal: its mutants copy and edit the metal renderer's sources,
 # headers and shaders, the shared MD2 and surface loaders, the menu rules, the
 # touch overlay, the shim's sources, the test sources and fixtures, and the
@@ -295,10 +296,14 @@ fast check-doc-links.sh
 fast check-evidence.sh
 fast check-gate-quick.sh
 fast check-grant.sh
-# its 33 mutants change scripts/lib/grant.c, and its helper cases run
-# scripts/lib/grant.sh; any other change runs the plain cases (15 s against 94 s;
-# FIX316). grant.* has no "full" rule: check-bench and check-bench-entry map it
-# too, and "full" would run every check
+# its 33 mutants change scripts/lib/grant.c (tests/check-ci-map.sh reads them
+# from the check, FAST_MUTFILES); any other change runs the plain cases (15 s
+# against 94 s; FIX316). No mutant reads scripts/lib/grant.sh, which its
+# helper cases run on every change: that line is cost alone, kept so that a
+# change to how the grant is built runs the whole check. grant.* has no "full"
+# rule: the checks that copy and run the grant (check-bench, check-bench-entry,
+# check-bounded-run, check-metalfx-report) map it with their mutants, and
+# "full" would run every check
 mutants check-grant.sh tests/check-grant.sh
 mutants check-grant.sh scripts/lib/grant.c
 mutants check-grant.sh scripts/lib/grant.sh
