@@ -469,9 +469,15 @@ bench_lock_old_other() {
 # sets BENCH_LOCK_OLDOWN) and names no grant hold: the caller runs under
 # an older tree's hold. A lock shell's holder carries its grant's token,
 # whose nested calls go to the grant (its pass-through or its 69).
+# Running under it, the caller has met that older tree's holder, so it
+# logs the meeting (bench_lock_old_met; FIX324 review round 1,
+# correctness I1): lock run's pass-through and every caller of
+# bench_lock_caller_holds.
 bench_lock_old_mine() {
 	bench_lock_old_busy || :
-	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"
+	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	bench_lock_old_met # under that hold: met it
+	return 0
 }
 
 # bench_lock_caller_holds: the caller holds a lock of either generation:
@@ -486,8 +492,9 @@ bench_lock_caller_holds() {
 }
 
 # bench_lock_old_met: the bridge's removal trigger (FIX324, record 0017).
-# Called when <state>/lock has just been found busy (bench_lock_old_busy):
-# when its holder is an older tree's (a holder file whose token names no
+# Called when <state>/lock has just been found busy (bench_lock_old_busy),
+# or held by the caller's own older hold (bench_lock_old_mine, review round
+# 1): when its holder is an older tree's (a holder file whose token names no
 # live grant hold, or a pre-3b-1 tree's records there; a directory with
 # neither has no holder to tell), appends one line "<UTC> met an older
 # tree's holder in <state>/lock" to <state>/bridge.log, once per process.
