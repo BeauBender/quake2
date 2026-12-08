@@ -86,11 +86,12 @@ harness check-metalfx-report.sh scripts/metalfx-report.sh
 harness check-metalfx-report.sh scripts/metalfx-report/*
 harness check-metalfx-report.sh scripts/pins.sh
 harness check-metalfx-report.sh scripts/pins/*
-# the two helpers it copies into each tree; the grant it copies for its lock
-# cases is the lock's plumbing, covered by check-grant, check-bench and
-# check-bench-entry (FIX316, docs/runbook/FIX316.md)
+# the two helpers it copies into each tree, and the grant its lock cases copy
+# and run (its mutant trees copy bounded.py and outpath.py alone, so no
+# "mutants" line for the grant; FIX316, docs/runbook/FIX316.md)
 harness check-metalfx-report.sh scripts/lib/bounded.py
 harness check-metalfx-report.sh scripts/lib/outpath.py
+harness check-metalfx-report.sh scripts/lib/grant*
 harness check-metalfx-report.sh scripts/bench/*
 harness check-metalfx-report.sh tests/metalfx-report-helper.py
 harness check-metalfx-report.sh .gitignore
@@ -140,6 +141,8 @@ mutants check-bounded-run.sh tests/check-bounded-run.sh
 mutants check-bounded-run.sh tests/lib/*
 mutants check-bounded-run.sh scripts/lib/bounded.py
 mutants check-bounded-run.sh scripts/lib/outpath.py
+# its lock-run cases run the grant in each copy of scripts/ (FIX316)
+mutants check-bounded-run.sh scripts/lib/grant*
 mutants check-bounded-run.sh scripts/bench/bench.sh
 mutants check-bounded-run.sh scripts/bench/core/*
 mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
@@ -192,6 +195,8 @@ mutants check-bench-entry.sh scripts/coverage-floor
 mutants check-bench-entry.sh scripts/pins.sh
 mutants check-bench-entry.sh scripts/gate-checks.sh
 mutants check-bench-entry.sh scripts/bench/*
+# its tests copy the grant beside the lock they run (FIX316)
+mutants check-bench-entry.sh scripts/lib/grant*
 # the real checks, run with their skips forced in a tree of links to every
 # top-level entry: what those checks read before and after a skip (the
 # Makefile and src/ for check-metal-shim, the workflow and scripts/test.sh

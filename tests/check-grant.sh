@@ -793,7 +793,9 @@ mutant() {
 	echo "check-grant: mutant $_mn fails $_mc: $_mr"
 }
 NOREG="a call with a fifo planted as a ticket and as its token's holder file was not granted"
-if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
+mskip=
+if [ "${CHECK_GRANT_MUTANTS:-}" = 0 ]; then mskip=1; fi
+if [ -z "$mskip" ]; then
 	mutant cpu-one cpu-together "a second cpu job was not granted beside the first" \
 		's/^	{ "cpu", R_CPU, 2 },$/	{ "cpu", R_CPU, 1 },/'
 	mutant timing-partial timing-drains "the timing job did not wait for the cpu job that still runs" \
