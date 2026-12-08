@@ -27,18 +27,30 @@ jobs:
       contents: read
     outputs:
       analyze: ${{ steps.diff.outputs.analyze }}
+      matrix: ${{ steps.diff.outputs.matrix }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         # The pull request checkout is a merge commit: HEAD^1 is the base.
+        # A push to main is the squash commit: HEAD^1 is main before it.
         fetch-depth: 2
-    - name: Is the change documentation only
+        # The script reads only git; it needs no token after the checkout.
+        persist-credentials: false
+    - name: Which analyses the change needs
       id: diff
-      # Every push to main analyses. A pull request skips the analyses only
-      # when every changed path is Markdown under doc/ or docs/ or at the
-      # top level; anything else, or anything unexpected, analyses. The
-      # script prints counts only, never a file name.
+      # The actions analysis, as before: every push to main analyses, and
+      # a pull request skips both analyses only when every changed path is
+      # Markdown under doc/ or docs/ or at the top level. The c-cpp
+      # analysis (PERF4), on a pull request and on a push of one commit to
+      # main, runs only when a changed path is an input of the Build step
+      # below or one the script's trace cannot place (its header lists
+      # them). Anything unexpected analyses. The script prints counts only,
+      # never a file name.
+      env:
+        # The commit main was at before the push (github.event.before): the
+        # c-cpp analysis is left out of a push only when it is HEAD^1.
+        CODEQL_PUSH_BEFORE: ${{ github.event.before }}
       run: bash .github/scripts/codeql-changes.sh
   analyze:
     name: Analyze
@@ -59,14 +71,11 @@ jobs:
 
     strategy:
       fail-fast: false
-      matrix:
-        include:
-        - language: actions
-          build-mode: none
-          runner: ubuntu-latest
-        - language: c-cpp
-          build-mode: manual
-          runner: macos-latest
+      # The legs the changes job chose (PERF4): actions, and c-cpp unless no
+      # Build input changed. Each leg is the one this matrix listed before,
+      # so the check names and the code scanning configurations are the
+      # same. With no decision (a failed changes job) both legs run.
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix || '{"include":[{"language":"actions","build-mode":"none","runner":"ubuntu-latest"},{"language":"c-cpp","build-mode":"manual","runner":"macos-latest"}]}') }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
