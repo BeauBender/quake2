@@ -102,7 +102,7 @@ it on and where it is documented; cvars are described in
   Files app. It is not run on a headset. See "Apple Vision Pro
   (simulator)" in [doc/020_installation.md](doc/020_installation.md) and
   [docs/runbook/TASK175.md](docs/runbook/TASK175.md).
-* **No Homebrew, no system SDL.** On macOS the client builds SDL3 from the
+* **No package manager, no system SDL.** On macOS the client builds SDL3 from the
   vendored source in `third_party/SDL3/` into a static library, so Xcode's
   toolchain is all the build needs. PNG, JPEG and TGA textures are decoded
   with Apple's ImageIO. See [CLAUDE.md](CLAUDE.md) and
