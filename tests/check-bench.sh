@@ -2060,10 +2060,15 @@ t_lock_bridge() {
 	# shows its holder with the records, this tree's lock run waits for it
 	# and exits 75 without running, nothing in <state>/lock is deleted and
 	# no reclaimed row is written; that tree's own lock run waits too.
+	# Review round 1: the status line names the recorded commands that may
+	# still run (untold=, from an untold.* record or a supervisor's
+	# bench-sv.* events file) and shows no rm -rf beside one; with none
+	# left, untold=none and the rm -rf.
 	# Mutants: bridge-records-ignored (the dead holder's records do not keep
-	# it busy: no waiting line, the grant is asked) and
+	# it busy: no waiting line, the grant is asked),
 	# bridge-records-reclaimed (that and the reclaim's own records test
-	# dropped: the holder file is deleted).
+	# dropped: the holder file is deleted) and bridge-rm-beside-live (the
+	# rm -rf shown beside this test's live recorded group).
 	if bridge_pre "${E:?}/pre" 2> "${E:?}/pre.err"; then
 		_p=${E:?}/pre/scripts/bench/bench.sh
 		_pg=$(ps -o pgid= -p $$ | tr -d ' ')
@@ -2114,11 +2119,20 @@ t_lock_bridge() {
 			wait_gone 10 "$_c" || bad "bridge-pre: the older tree's command (pid $_c) outlived its TERM"
 			;;
 		esac
-		# with no recorded command left (that command gone, and the record
-		# of this test's group swapped for one of a group that has gone),
-		# untold=none and the removal
+		# the record of this test's group swapped for one of a group that
+		# has gone, and a supervisor's events file there that names this
+		# test's group instead: untold= names it from that file
 		rm -f "${E:?}/state/lock/untold.$_pg"
 		printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$_dp" "$_dp" > "${E:?}/state/lock/untold.$_dp"
+		printf 'spawned pid=%s pgid=%s\n' "$_pg" "$_pg" > "${E:?}/state/lock/bench-sv.0.forged"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=$_pg") ;;
+		*) bad "bridge-pre: lock status does not name the live group a supervisor's events file in <state>/lock names: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		# with no recorded command left (that command gone too): untold=none
+		# and the removal
+		rm -f "${E:?}/state/lock/bench-sv.0.forged"
 		_s=$(B lock status 2>&1) || :
 		case $(printf '%s\n' "$_s" | sed -n 1p) in
 		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=none rm -rf '${E:?}/state/lock'") ;;
@@ -3892,8 +3906,11 @@ if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
 	if bridge_pre "${tmp:?}/bridge-pre-probe" 2> /dev/null; then
 		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge || mfail=1
 		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
+		# Review round 1 (security N1, correctness N2): the bridge=held
+		# line's rm -rf shown whatever runs, a live recorded group included.
+		mutant bridge-rm-beside-live core/lock.sh '		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then' '		if :; then' t_lock_bridge || mfail=1
 	else
-		echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored and bridge-records-reclaimed are not run"
+		echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored, bridge-records-reclaimed and bridge-rm-beside-live are not run"
 	fi
 else
 	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim, covers-no-old-hold, record-no-old-hold, bridge-made-unmarked, bridge-token-before-live and bridge-wait-twice are not run"

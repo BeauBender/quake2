@@ -116,7 +116,8 @@
 # live, its holder's pids dead or not. The bridge does not read them: any
 # such entry keeps <state>/lock held, dead holder or none, and nothing here
 # removes one (bench_lock_old_records, FIX324: fail closed); lock status
-# shows the removal for a person to run.
+# shows the recorded commands that may still run, and the removal for a
+# person to run once none does (bench_lock_old_recs_live).
 # The bridge leaves on a trigger (FIX324, record 0017): each lock run or
 # lock shell that meets an older tree's holder appends one dated line to
 # <state>/bridge.log (bench_lock_old_met), lock status prints the last
@@ -187,6 +188,7 @@ BENCH_LOCK_OLDTMP=
 BENCH_LOCK_OLDWAITED=
 BENCH_LOCK_OLDMET=
 BENCH_LOCK_OLDREC=0
+BENCH_LOCK_OLDLIVE=
 BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
@@ -392,6 +394,38 @@ bench_lock_old_records() {
 		if [ -e "$_oc_f" ] || [ -h "$_oc_f" ]; then BENCH_LOCK_OLDREC=$((BENCH_LOCK_OLDREC + 1)); fi
 	done
 	[ "$BENCH_LOCK_OLDREC" -gt 0 ]
+}
+
+# bench_lock_old_recs_live: the commands a pre-3b-1 tree's records in
+# <state>/lock name that may still run, by that tree's rules (the
+# 3870daf-era bench_lock_untold_live and bench_lock_group_live), for lock
+# status (FIX324 review round 1, security N1): each untold.* record as
+# this tree reads its own (bench_lock_untold_live: a group with a member
+# and no later group under its id, a hand record, or an older pid record
+# that answers kill -0), and the process group a bench-sv.* events file
+# names in its "spawned" line while it has a member (bench_lock_old_live,
+# which reads it as a child=). Only regular files are read, never a link
+# or a FIFO. BENCH_LOCK_OLDLIVE is those ids, one blank apart; it only
+# reads, and signals nothing.
+bench_lock_old_recs_live() {
+	BENCH_LOCK_OLDLIVE=
+	_rl_k=$BENCH_LOCK_HOLD
+	BENCH_LOCK_HOLD=$BENCH_LOCK_OLD
+	if bench_lock_untold_live; then BENCH_LOCK_OLDLIVE=$BENCH_LOCK_UNTOLD; fi
+	BENCH_LOCK_HOLD=$_rl_k
+	for _rl_f in "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+		if [ ! -f "$_rl_f" ] || [ -h "$_rl_f" ]; then continue; fi
+		_rl_p=$(awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }' "$_rl_f" 2> /dev/null) || continue
+		case $_rl_p in
+		'' | 0* | 1 | *[!0-9]*) continue ;;
+		esac
+		case " $BENCH_LOCK_OLDLIVE " in
+		*" $_rl_p "*) continue ;;
+		esac
+		bench_lock_old_live "child=$_rl_p" || continue
+		BENCH_LOCK_OLDLIVE="${BENCH_LOCK_OLDLIVE:+$BENCH_LOCK_OLDLIVE }$_rl_p"
+	done
+	[ -n "$BENCH_LOCK_OLDLIVE" ]
 }
 
 # bench_lock_old_busy: <state>/lock is held by a holder that is not this
@@ -1176,17 +1210,26 @@ bench_lock_word() {
 # since=<start> alive=<yes|no>", each value as the holder file gives it
 # (bench_lock_word); alive=no for a directory with no holder file yet, or
 # a holder whose pid= and child= are gone. When a pre-3b-1 tree's records
-# keep it (bench_lock_old_records), " records=<n>", and with alive=no the
-# removal, " rm -rf '<state>/lock'", for a person to run once the
-# recorded commands are gone: nothing else frees it.
+# keep it (bench_lock_old_records), " records=<n> untold=<ids>", <ids> the
+# recorded commands that may still run (bench_lock_old_recs_live), a comma
+# apart, or none, as the stale= line shows a hold's; and only with
+# alive=no and untold=none the removal, " rm -rf '<state>/lock'", for a
+# person to run: nothing else frees it (review round 1, security N1 and
+# correctness N2: it was shown beside a live recorded group).
 bench_lock_status_bridge() {
 	_sb_h=$BENCH_LOCK_OLDH
 	_sb_a=no
 	if [ -n "$(bench_kv "$_sb_h" token)" ] && bench_lock_old_live "$_sb_h"; then _sb_a=yes; fi
 	_sb_x=
 	if bench_lock_old_records; then
-		_sb_x=" records=$BENCH_LOCK_OLDREC"
-		[ "$_sb_a" = yes ] || _sb_x="$_sb_x rm -rf '$(printf '%s' "$BENCH_LOCK_OLD" | sed "s/'/'\\\\''/g")'"
+		_sb_u=none
+		if bench_lock_old_recs_live; then _sb_u=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,); fi
+		_sb_x=" records=$BENCH_LOCK_OLDREC untold=$_sb_u"
+		# the removal only once neither a holder pid nor a recorded command
+		# may still run
+		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then
+			_sb_x="$_sb_x rm -rf '$(printf '%s' "$BENCH_LOCK_OLD" | sed "s/'/'\\\\''/g")'"
+		fi
 	fi
 	printf 'bridge=held label=%s pid=%s child=%s since=%s alive=%s%s\n' \
 		"$(bench_lock_word "$(bench_kv "$_sb_h" label)")" "$(bench_lock_word "$(bench_kv "$_sb_h" pid)")" \
