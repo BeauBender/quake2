@@ -2080,10 +2080,21 @@ t_lock_bridge() {
 		'' | *[!0-9]*) bad "bridge-pre: the older tree's holder names no child=: $_hc" ;;
 		*) wait_gone 20 "$_hc" || bad "bridge-pre: the older tree's supervisor (pid $_hc) outlived its KILLed lock shell" ;;
 		esac
+		# its records keep it: untold= names the recorded commands that may
+		# still run (this test's own group among them), and no removal is
+		# shown beside them (review round 1, security N1, correctness N2)
 		_s=$(B lock status 2>&1) || :
+		_s1=$(printf '%s\n' "$_s" | sed -n 1p)
+		case $_s1 in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold="[1-9]*) ;;
+		*) bad "bridge-pre: lock status does not show the older tree's dead holder kept by its records, with the recorded commands that may still run: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		case ,$(printf '%s\n' "$_s1" | sed -n 's/.* untold=\([0-9,]*\).*/\1/p'), in
+		*",$_pg,"*) ;;
+		*) bad "bridge-pre: lock status does not name the live recorded group $_pg: $_s1" ;;
+		esac
 		case $_s in
-		"bridge=held label=preh "*" alive=no records="[1-9]*" rm -rf '"*"/lock'"*) ;;
-		*) bad "bridge-pre: lock status does not show the older tree's dead holder kept by its records: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		*"rm -rf"*) bad "bridge-pre: lock status shows the removal of <state>/lock while a recorded command may still run: $(printf '%s' "$_s" | tr '\n' '|')" ;;
 		esac
 		rm -f "${E:?}/ran"
 		_st=0
@@ -2098,7 +2109,20 @@ t_lock_bridge() {
 		_c=$(cat "${E:?}/preh.pid" 2> /dev/null) || _c=
 		case $_c in
 		'' | 0* | *[!0-9]*) ;;
-		*) kill -TERM "$_c" 2> /dev/null || : ;;
+		*)
+			kill -TERM "$_c" 2> /dev/null || :
+			wait_gone 10 "$_c" || bad "bridge-pre: the older tree's command (pid $_c) outlived its TERM"
+			;;
+		esac
+		# with no recorded command left (that command gone, and the record
+		# of this test's group swapped for one of a group that has gone),
+		# untold=none and the removal
+		rm -f "${E:?}/state/lock/untold.$_pg"
+		printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$_dp" "$_dp" > "${E:?}/state/lock/untold.$_dp"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=none rm -rf '${E:?}/state/lock'") ;;
+		*) bad "bridge-pre: with no recorded command left, lock status does not show untold=none and the removal: $(printf '%s' "$_s" | tr '\n' '|')" ;;
 		esac
 		rm -rf "${E:?}/state/lock"
 	elif [ "${CHECK_BENCH_REQUIRE:-0}" = 1 ]; then
