@@ -1904,13 +1904,17 @@ else
 	fi
 	# the mutant: the stand-in as it was, its parent making no group, so it
 	# names one that does not exist yet; the case must read the lock as not
-	# kept (it edits no file, so it is made in no copy)
+	# kept (it edits no file, so it is made in no copy). The one lock status
+	# read after "caller *" can come before the lock shell, finding no
+	# such group, frees the lock; the keep note then never comes, so "the
+	# lock shell did not say" refuses it too, as for the three file mutants
+	# (review round 1, correctness N2)
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
 	else
 		sv_lock126 "$here" late
 		case $l126_why in
-		'the lock was not kept'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
+		'the lock was not kept'* | 'the lock shell did not say'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
 		*)
 			echo "$me: FAIL: mutant group-late passed the 126 held case: ${l126_why:-held}"
 			fails="$fails group-late"
