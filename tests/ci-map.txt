@@ -87,8 +87,7 @@ harness check-metalfx-report.sh scripts/metalfx-report/*
 harness check-metalfx-report.sh scripts/pins.sh
 harness check-metalfx-report.sh scripts/pins/*
 # the two helpers it copies into each tree, and the grant its lock cases copy
-# and run (its mutant trees copy bounded.py and outpath.py alone, so no
-# "mutants" line for the grant; FIX316, docs/runbook/FIX316.md)
+# and run (FIX316, docs/runbook/FIX316.md)
 harness check-metalfx-report.sh scripts/lib/bounded.py
 harness check-metalfx-report.sh scripts/lib/outpath.py
 harness check-metalfx-report.sh scripts/lib/grant*
@@ -108,6 +107,11 @@ mutants check-metalfx-report.sh tests/metalfx-report-helper.py
 mutants check-metalfx-report.sh scripts/metalfx-report/*
 mutants check-metalfx-report.sh scripts/lib/bounded.py
 mutants check-metalfx-report.sh scripts/lib/outpath.py
+# its six lock mutants (pins-kill-first, stop-unheld, stop-wait-outlives-lock,
+# lock-self-off, lock-lc-all-lost, lock-off-silent) run the e2e-lock cases,
+# whose trees copy grant.sh and grant.c and run the real lock, which builds
+# and runs the grant (FIX316 round 1)
+mutants check-metalfx-report.sh scripts/lib/grant*
 mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh

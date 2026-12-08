@@ -353,7 +353,6 @@ mut_static() {
 # "full" glob that names only some of the directory's files: a glob that
 # matches every file of scripts/lib/ (scripts/lib/*, scripts/*, *) is a
 # catch-all and claims none, so a new file there must be named by a check
-FIX316_PLAIN="check-metalfx-report.sh:grant.sh check-metalfx-report.sh:grant.c check-metalfx-report.sh:supervise.sh check-metalfx-report.sh:supervise.c"
 fix316_static() {
 	local r=$1 m=$1/$MAP f n v k gl x ff=0 lib nf nm hit
 	for f in "$r"/tests/check-*.sh; do
@@ -365,9 +364,10 @@ fix316_static() {
 			{ echo "tests/$n reads $v but $MAP has no \"mutants $n\" line: its mutants would run on every change"; ff=1; }
 	done
 	# a check whose tests copy a scripts/lib/ file into a tree (or copy all of
-	# scripts/) has a "mutants" or "full" glob for that file, unless the
-	# copy is in a plain-case tree (FIX316_PLAIN: check:file ...; the reason
-	# is in docs/runbook/FIX316.md)
+	# scripts/) has a "mutants" or "full" glob for that file, with no
+	# exemption for a tree the plain cases build: a mutant can run that case
+	# (FIX316 round 1: check-metalfx-report's lock mutants run the e2e-lock
+	# trees, which copy the grant)
 	for n in $MUT_CHECKS; do
 		[ -f "$r/tests/$n" ] || continue
 		x=$(grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -E '(^|[[:space:]])cp ' |
@@ -376,7 +376,6 @@ fix316_static() {
 			x=$(cd "$r" && find scripts/lib -type f | sed 's|^scripts/||' | sort -u)
 		fi
 		for f in $x; do
-			case " $FIX316_PLAIN " in *" $n:${f#lib/} "*) continue ;; esac
 			mut_reached "$m" "$n" "scripts/$f" ||
 				{ echo "tests/$n copies scripts/$f into a tree, which no \"mutants $n\" or \"full\" glob of $MAP matches"; ff=1; }
 		done
@@ -1456,6 +1455,11 @@ mut() {
 mut "" "" ""
 awk '!/^mutants check-bench-entry\.sh scripts\/lib\/grant\*/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
 refused fix316-lib-copy-unmatched static 'tests/check-bench-entry.sh copies scripts/lib/grant.c into a tree'
+# FIX316 round 1: check-metalfx-report's lock mutants run the trees that copy
+# the grant, so its grant copies have no exemption either
+mut "" "" ""
+awk '!/^mutants check-metalfx-report\.sh scripts\/lib\/grant\*$/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
+refused fix316-metalfx-grant-unmapped static 'tests/check-metalfx-report.sh copies scripts/lib/grant.c into a tree'
 # FIX316: a check that reads its CHECK_<NAME>_MUTANTS switch with no "mutants"
 # line, and a file of scripts/lib/ that only a catch-all glob names
 mut "" "" ""
