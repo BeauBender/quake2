@@ -3554,7 +3554,7 @@ mutant cpu-not-passed core/lock.sh '_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU' '_ru_c
 # back (the record is in force while no cpu unit is held), the grant's
 # refusal of another count beside a running hold off (it takes a second
 # unit), and lock run passing --cpu with BENCH_LOCK_CPU unset.
-mutant cpu-permanent ../lib/grant.c '	if (held == 0 || (expand(need) & R_CPU) == 0)' '	if ((held == 0 && rec == 0) || (expand(need) & R_CPU) == 0)' t_lock_cpu_idle || mfail=1
+mutant cpu-permanent ../lib/grant.c '	if (held == 0 && (rec == 0 || !cpu_waiters(ticket)))' '	if (held == 0 && rec == 0 && (rec == 0 || !cpu_waiters(ticket)))' t_lock_cpu_idle || mfail=1
 mutant cpu-adopts ../lib/grant.c '	else if (rec != mine)' '	else if (0)' t_lock_cpu_overlap || mfail=1
 mutant cpu-always-given core/lock.sh '	_ru_co=--cpu-default _ru_cpu=1' '	_ru_co=--cpu _ru_cpu=1' t_lock_cpu_overlap || mfail=1
 mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, not $_ru_w" ;;' '*) ;;' t_lock_needs || mfail=1
