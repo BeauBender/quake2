@@ -791,7 +791,7 @@ mut_cases() {
 	member grant "$(sel "$s" "$m" harness "$l")" in check-metalfx-report.sh check-bench.sh check-bench-entry.sh check-bounded-run.sh || cf=1
 	member grant:mutants "$(sel "$s" "$m" mutants "$l")" out check-grant.sh check-metalfx-report.sh check-bench.sh check-bench-entry.sh check-bounded-run.sh || cf=1
 	paths "$l" scripts/metalfx-report/ssim.c
-	expect ssim"$(minus "$MALL" check-metalfx-report.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
+	expect ssim "$(minus "$MALL" check-metalfx-report.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	paths "$l" tests/check-ref-metal.sh
 	expect require-case "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	expect require-case:mutants "$(minus "$MALL" "check-require-guards.sh check-ref-metal.sh check-ci-map.sh")" "$(sel "$s" "$m" mutants "$l")" || cf=1
