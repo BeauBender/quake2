@@ -2296,6 +2296,34 @@ t_lock_bridge_status() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_bridge_log (FIX324, review round 1): <state>/bridge.log, the
+# bridge's removal trigger, with no older tree (a forged older-format
+# holder, whose pid= and child= are this test's shell, stands for one):
+#   - a lock run under that holder's hold (BENCH_LOCK_TOKEN is its token)
+#     passes straight through, runs its command and logs the meeting, one
+#     dated line (bridge-passthrough-unlogged: no line; correctness I1).
+# Each run has a state directory of its own, $tmp/bridgelog.XXXXXX.
+t_lock_bridge_log() {
+	_bd=$(mktemp -d "${tmp:?}/bridgelog.XXXXXX") || {
+		bad "bridge-log: cannot make the run's own directory"
+		return 1
+	}
+	fresh "${_bd##*/}"
+	_sp=$$
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=forged\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$_sp" "$_sp" > "${E:?}/state/lock/holder"
+	# under the older holder's hold: the lock run passes through, and has
+	# met that holder
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_TOKEN=t-9-9-9 sh "$R/bench.sh" lock run nested -- touch "${E:?}/ran" > "${E:?}/pt.out" 2>&1
+	finish bridge-log "$BG" 0 20
+	[ -e "${E:?}/ran" ] || bad "bridge-log: the lock run under the older holder's hold did not run its command: $(tr '\n' '|' < "${E:?}/pt.out")"
+	_bl=$(cat "${E:?}/state/bridge.log" 2> /dev/null) || _bl=
+	[ "$(printf '%s\n' "$_bl" | grep -Ec "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z met an older tree's holder in <state>/lock\$")" -eq 1 ] && [ "$(printf '%s\n' "$_bl" | wc -l | tr -d ' ')" -eq 1 ] ||
+		bad "bridge-log: a lock run that passed through under an older tree's hold did not log one dated line in <state>/bridge.log: $(printf '%s' "$_bl" | tr '\n' '|')"
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_queue_status() {
 	fresh qstatus
 	qfix
@@ -3609,7 +3637,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
