@@ -509,6 +509,9 @@ c_cpu_requeue() {
 # waiter: it is refused (78), and the older one is granted under 1. A call
 # with no --cpu (slot 4) then takes 1 and waits for the one unit; granted,
 # it would hold a second unit by a count of 2 beside the hold of count 1.
+# The older grant reads the --cpu 2 waiter's ticket, which carries this
+# grant's mark (FIX323), as before: it waits behind it (it read its set),
+# and its own --status shows that waiter's set.
 c_cpu_older() {
 	git -C "$root" show "$OLD_GRANT:scripts/lib/grant.c" > "${cd:?}/grant-old.c" 2> "${cd:?}/git.err" ||
 		fail "cpu-older: cannot read grant.c at $OLD_GRANT (a shallow clone?): $(cat "${cd:?}/git.err")"
@@ -521,6 +524,9 @@ c_cpu_older() {
 	ev 2 "waiting busy" "a display and cpu job with --cpu 2 did not wait for the display"
 	G=${cd:?}/grant-old JC=1 job 3 cpu
 	ev 3 "waiting behind" "the older grant's cpu job did not wait behind the --cpu 2 waiter"
+	"${cd:?}/grant-old" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st-old" || bad "the older grant's --status failed"
+	sed -n 2p "${cd:?}/st-old" | grep -Eq "^waiter=[0-9]+ needs=display,cpu pid=${pids[2]} since=[0-9]+ label=\$" ||
+		bad "the older grant's --status did not read a marked ticket's set ($(tr '\n' '|' < "${cd:?}/st-old"))"
 	end 1
 	ev 3 "granted cpu" "the older grant's cpu job was not granted once the --cpu 2 waiter had gone"
 	job 4 cpu
@@ -533,7 +539,7 @@ c_cpu_older() {
 	_st=0
 	wait "${pids[2]}" 2> /dev/null || _st=$?
 	pids[2]=
-	[ "$_st" -eq 78 ] && grep -q 'the calls waiting for cpu units now count 1 cpu units' "${cd:?}/err2" ||
+	[ "$_st" -eq 78 ] && grep -q "an older tree's call waits for cpu units by a count of 1" "${cd:?}/err2" ||
 		bad "the --cpu 2 waiter beside an older waiter of count 1 was not refused (it exited $_st, want 78: $(cat "${cd:?}/err2"))"
 	"$G" --dir "${cd:?}/state" --status --wait "$BOUND" > "${cd:?}/st" || bad "--status failed"
 	[ "$(sed -n '$p' "${cd:?}/st")" = "cpu=1 held=1" ] ||
@@ -1001,6 +1007,11 @@ if [ "${CHECK_GRANT_MUTANTS:-1}" != 0 ]; then
 	# the live-ticket test dropped (cpu_waiters stays referenced, or -Werror refuses it unused)
 	mutant cpu-lone cpu-older "an older tree's hold of count 1 ran beside a hold of count 2" \
 		's/^	if (held == 0 \&\& (rec == 0 || !cpu_waiters(ticket)))$/	if (held == 0 \&\& (1 || !cpu_waiters(ticket)))/'
+	# the mark ignored, as it is read (marked stays referenced) and as it is written
+	mutant cpu-mark-ignored cpu-stale "two --cpu-default 1 calls that queued together took the count 2 of a hold that has ended" \
+		's/^		found = (expand(read_set(fd)) \& R_CPU) != 0 \&\& !marked(fd);$/		found = (expand(read_set(fd)) \& R_CPU) != 0 \&\& (1 || !marked(fd));/'
+	mutant cpu-mark-unwritten cpu-stale "two --cpu-default 1 calls that queued together took the count 2 of a hold that has ended" \
+		's/dprintf(tfd, "%d " GRANT_MARK "\\n%ld/dprintf(tfd, "%d\\n%ld/'
 	mutant cpu-junk-taken cpu-junk "a call beside a hold, with junk as the state's cpu count, was not refused" \
 		's/^	if (rec <= 0)$/	if (rec == 0)/'
 	mutant cpu-junk-shown cpu-junk "--status with junk as the state's cpu count did not end with cpu=? held=1" \

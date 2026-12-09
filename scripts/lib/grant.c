@@ -31,16 +31,18 @@
  * "u.<resource>.<k>": one for timing, display, simulator and exclusive, N
  * for cpu (--cpu, else --cpu-default, else 2; at most 16). N belongs to
  * the holds of cpu units, not to the state (FIX323): while a cpu unit is
- * held, or another live ticket wants cpu units, the N in force is the one
- * the file "cpu" records, which a call with no --cpu takes and a call
- * whose --cpu names another is refused for (78, until those holds and
- * waiters end); otherwise nothing is in force, and a call granted a set
- * that takes cpu units records its own N. Every decision decides N again,
- * under the guard, so two holds that count different N never overlap, and
- * at most N cpu units are held at once. The waiters count because an older
- * tree's grant (before FIX323) reads the record once, when it takes its
- * ticket, and is granted by that N: the record never changes under its
- * live ticket. A set that takes no cpu unit compares and records nothing.
+ * held, or a live ticket of an older tree's grant wants cpu units, the N
+ * in force is the one the file "cpu" records, which a call with no --cpu
+ * takes and a call whose --cpu names another is refused for (78, until
+ * those holds and that waiter end); otherwise nothing is in force, and a
+ * call granted a set that takes cpu units records its own N. Every
+ * decision decides N again, under the guard, so two holds that count
+ * different N never overlap, and at most N cpu units are held at once. An
+ * older tree's grant (before FIX323) reads the record once, when it takes
+ * its ticket, and is granted by that N, so the record never changes under
+ * its live ticket. This grant's tickets carry a mark (below) that an older
+ * grant's lack: their waiters decide N again at each decision, so they bind
+ * no N. A set that takes no cpu unit compares and records nothing.
  * A unit is held by an advisory lock (flock,
  * LOCK_EX) on a descriptor of this process, so the kernel frees it when
  * this process ends, however it ends (KILL included), with no pid read and
@@ -57,7 +59,12 @@
  *
  * The order (rule 3). A waiter holds a ticket, "q.<seq>", with seq from the
  * file "seq" (read and written under the guard) and its set, its pid, the
- * time it asked and its label in it, locked LOCK_EX while it waits. A
+ * time it asked and its label in it, one a line, locked LOCK_EX while it
+ * waits. The set's line is the set's number, a blank and the mark
+ * "recounts" (FIX323); an older grant writes the number alone, and reads
+ * the set with strtol, which stops at the blank, so it reads this grant's
+ * tickets as before. Nothing but this grant writes that line (the label
+ * is on a line of its own, and a newline in it is shown as '?'). A
  * waiter is granted when every unit it needs is free and no earlier live
  * ticket wants any resource it wants; timing and exclusive want every
  * resource. A ticket whose lock can be taken belongs to a waiter that is
@@ -103,7 +110,8 @@
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
  * the wait bound passed (for the units or for the guard); 78 when --cpu
  * names another count than the holds of cpu units running now, or than
- * the calls waiting for cpu units (it ends when they end); 127 when cmd
+ * an older tree's call that waits for cpu units (it ends when they end);
+ * 127 when cmd
  * cannot be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
  * TERM once it runs; before that they end this program.
  *
@@ -136,6 +144,8 @@ extern char **environ;
 #define GRANT_MAXCPU 16
 #define GRANT_MAXWAIT 999999999L
 #define GRANT_CREATE_TRIES 100
+/* the mark on the set's line of this grant's tickets (FIX323): its waiter decides its count at each decision */
+#define GRANT_MARK "recounts"
 
 enum
 {
@@ -654,11 +664,28 @@ cpu_recorded(void)
 	return end == buf || (*end != '\n' && *end != '\0') || rec < 1 || rec > GRANT_MAXCPU ? -1 : rec;
 }
 
+/* a ticket this grant made: its set's line ends in the mark, 1; an older grant's (the number alone), 0 */
+static int
+marked(int fd)
+{
+	char buf[32], *end;
+	ssize_t n = pread(fd, buf, sizeof(buf) - 1, 0);
+
+	if (n <= 0)
+	{
+		return 0;
+	}
+	buf[n] = '\0';
+	(void)strtol(buf, &end, 10);
+	return end != buf && strncmp(end, " " GRANT_MARK "\n", strlen(GRANT_MARK) + 2) == 0;
+}
+
 /*
- * Under the guard: another live ticket than mine whose set takes cpu units,
- * 1; else 0. Its waiter may be an older tree's grant, which read the file
- * "cpu" once, when it took that ticket (in the same hold of the guard), and
- * is granted by that count.
+ * Under the guard: a live ticket of an older tree's grant (one with no
+ * mark), not mine, whose set takes cpu units, 1; else 0. That grant read
+ * the file "cpu" once, when it took the ticket (in the same hold of the
+ * guard), and is granted by that count. A marked ticket's waiter decides
+ * its count again at each decision, so it binds none.
  */
 static int
 cpu_waiters(const char *mine)
@@ -674,7 +701,7 @@ cpu_waiters(const char *mine)
 		{
 			continue;
 		}
-		found = (expand(read_set(fd)) & R_CPU) != 0;
+		found = (expand(read_set(fd)) & R_CPU) != 0 && !marked(fd);
 		close(fd);
 	}
 	closedir(d);
@@ -684,14 +711,15 @@ cpu_waiters(const char *mine)
 /*
  * Under the guard, at every decision: the number of cpu units this call
  * counts, from mine (its --cpu, its --cpu-default, or 2). The count the
- * file "cpu" records is in force while a cpu unit is held, and while
- * another live ticket wants cpu units (its waiter may count by it: an older
- * tree's grant reads it once, when it asks). A call with no --cpu takes it,
+ * file "cpu" records is in force while a cpu unit is held, and while a
+ * live ticket of an older tree's grant wants cpu units (that grant read it
+ * once, when it asked, and counts by it). A call with no --cpu takes it,
  * and one whose --cpu (given) is another is refused with 78, its ticket
  * removed. Otherwise nothing is in force (nor with no record: an older
- * grant writes one when it asks): the call counts its own, and returns 1,
- * so that it records it if it is granted. A set that takes no cpu unit
- * counts none, and is compared with nothing.
+ * grant writes one when it asks), however many of this grant's calls wait:
+ * the call counts its own, and returns 1, so that it records it if it is
+ * granted. A set that takes no cpu unit counts none, and is compared with
+ * nothing.
  */
 static int
 cpu_units(int given, int mine, int need, const char *ticket)
@@ -729,10 +757,10 @@ cpu_units(int given, int mine, int need, const char *ticket)
 		}
 		else
 		{
-			fprintf(stderr, "grant: refused: --cpu %d, but the calls waiting for cpu units now count %ld "
-				"cpu units (an older tree's grant keeps the count it read when it asked); run it again "
-				"once they end (--status shows them), or with no --cpu (bench.sh: BENCH_LOCK_CPU unset) "
-				"to take their count\n", mine, rec);
+			fprintf(stderr, "grant: refused: --cpu %d, but an older tree's call waits for cpu units by a count "
+				"of %ld (an older grant keeps the count it read when it asked); run it again once it ends "
+				"(--status shows the waiters), or with no --cpu (bench.sh: BENCH_LOCK_CPU unset) to take "
+				"its count\n", mine, rec);
 		}
 		exit(78);
 	}
@@ -1161,7 +1189,7 @@ main(int argc, char **argv)
 	close(sfd);
 	name(p, sizeof(p), "q.%lld", seq);
 	if ((tfd = xopen(p, O_RDWR | O_CREAT | O_EXCL)) < 0 || flock(tfd, LOCK_EX | LOCK_NB) != 0 ||
-		dprintf(tfd, "%d\n%ld\n%lld\n%s\n", need, (long)getpid(), (long long)time(NULL), lab) < 0)
+		dprintf(tfd, "%d " GRANT_MARK "\n%ld\n%lld\n%s\n", need, (long)getpid(), (long long)time(NULL), lab) < 0)
 	{
 		die(70, "cannot make a ticket");
 	}
