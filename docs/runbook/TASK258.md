@@ -5,9 +5,9 @@ Card: #897. Record: [0017](../decisions/0017-declared-lock-needs.md), which amen
 
 ## Status
 
-Slices 1, 2, 3a and 3b-1 of 6 are merged: the decision record, the grant primitive
+Slices 1, 2, 3a, 3b-1 and 3b-2 of 6 are merged: the decision record, the grant primitive
 with its self-test, the grant hardened with `scripts/lib/grant.sh` to build it, and
-the per-hold records under `held/<token>`. Slice 3b-2, on this branch, makes
+the per-hold records under `held/<token>`. Slice 3b-2 (merged, #1113) makes
 `bench.sh lock run` ask the grant (`--needs`, with `lock status` and `lock.log` read
 from it) and deletes the mkdir holder, the queue and the reclaim, all but the bridge
 to the older tree's mkdir lock (Slice 3b-2, below). What remains: the card that
@@ -17,7 +17,7 @@ removes the bridge once no tree on the host runs the mkdir lock, and slices 4 to
 |---|---|---|
 | 1 | record 0017, the "amended by" line in 0016, this runbook | merged (#1059) |
 | 2 | the native grant primitive, `scripts/lib/grant.c`, with its self-test `tests/check-grant.sh` | merged (#1069) |
-| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | split into 3a, 3b-1 and 3b-2; 3a (#1083) and 3b-1 (#1090) merged, 3b-2 on this branch |
+| 3 | `bench.sh lock run --needs` on the grant; the old holder, queue and reclaim code go | split into 3a, 3b-1 and 3b-2; 3a (#1083) and 3b-1 (#1090) and 3b-2 (#1113) merged |
 | 4 | the declarations: bench `requires=`, the pins scenario field, the `tests/ci-map.txt` field | not started |
 | 5 | the wrapper's `--needs` | not started |
 | 6 | the mean lock wait per heavy job, before and after | not started |
@@ -86,7 +86,7 @@ What slice 2 leaves to the next slices:
 
 `tests/check-grant.sh` (in the fast group of `tests/ci-map.txt`) builds the grant with
 `-Wall -Wextra -Werror`. It runs the eight cases of record 0017, section 5, slice 2,
-then runs them again under `-fsanitize=address,undefined`, with four more cases from
+then runs them again under `-fsanitize=address,undefined`, with five more cases from
 the slice 2 review. The cases synchronise on the grant's event lines and on fifos,
 never on sleep, wall time or ps, and every read is bounded. Every fifo is opened
 read-write, which never blocks, so no open can hang. Each case has a one-line mutant
@@ -163,7 +163,8 @@ record 0016's sense: it replaces the frozen lock code and does not harden it.
     name does not let a call pass through;
   - a mixed `display`, `cpu` and `timing` burst whose event stream shows no `timing`
     grant beside any other (corr N1; the mutant `close(fd); unguard();`, which frees
-    the guard after the queue's counter and before the ticket is made, must fail it);
+    the guard after the queue's counter and before the ticket is made, is not reliably
+    failed by it: see "The plan's mixed burst" below for the result);
   - `SIGALRM` unblocked at start-up (corr N3), so an inherited mask cannot stop the tick;
     and the signal dispositions: `SIGCHLD` and `SIGALRM` set to their default or handler
     at start whatever was inherited, while an inherited `SIG_IGN` on INT is kept (the
@@ -533,7 +534,7 @@ Reworked or new, each with the mutant that fails it:
 | check-bench `t_lock_needs` (round 1): that 78 reaches a `dash -c 'o=$(sh bench.sh lock run ...)'` caller, run bounded at 15 s, and a Python `subprocess.run(capture_output=True, timeout=10)` caller within 4 s | `watch-zombie-alive`: the watcher loops on `bench_pid_alive` (kill -0) again, with no bound | the zombie grant answers kill -0: the dash caller is still there at 15 s, and Python times out |
 | check-bench `t_lock_needs` (round 1): a `held/` directory named `x<newline>lock=held label=forged` is not listed | `stale-raw-name`: the listing's `bench_lock_hold ... \|\| continue` becomes `\|\| :` | the forged line shows in `lock status` |
 | check-bench `t_lock_stop` (round 1): an INT to the lock shell alone (`lock status`'s `child=`) under `lock run --quiet` exits 130, writes the `freed` row, removes the quiet marker, frees the lock and leaves no grandchild | `int-trap-gone`: `bench.sh`'s `trap 'bench_on_signal 130' INT` is `:` | the lock run exits 129, not 130 (on the host it was run on; the release then ran by another trap): without the case the mutant passed `t_lock_stop`, `t_lock_giveup` and `t_quiet_marker` (the group INT accepts 130 or 143), and check-bounded-run's `lock run int` sends INT to the grant, which sends TERM |
-| check-bench `t_lock_bridge` (round 1): on one scratch `BENCH_STATE` beside the older tree (`git archive` of `refs/remotes/origin/task258-lock3b1` when git has it, else of the parent of the newest commit that took `bench_lock_acquire` out of `lock.sh`, found by `git log -S`; that ref went with 3b-1's squash-merge, so the `log -S` fallback is what resolves now: on this branch the parent of its first commit (main with 3b-1), once 3b-2 is merged the parent of its merge commit, either one a `lock.sh` with the mkdir lock; skipped where git gives neither, a failure under `CHECK_BENCH_REQUIRE=1`): the older tree holds, a lock run of this tree says it waits for that holder, holds no grant meanwhile and exits 75 without running, then runs once it is free; this tree holds a `display` grant, the older tree's lock run names it and gives up (75) without running, then `<state>/lock` is gone and the older tree's lock run runs | `bridge-no-prewait`: `lock run`'s `bench_lock_old_wait` is `:`; `bridge-no-holder`: the lock shell's `bench_lock_old_take` is `:` | `lock status` shows the waiter's grant held while the older tree holds; the older tree's lock run runs beside this tree's hold |
+| check-bench `t_lock_bridge` (round 1): on one scratch `BENCH_STATE` beside the older tree (`git archive` of `refs/remotes/origin/task258-lock3b1` when git has it, else of the parent of the newest commit that took `bench_lock_acquire` out of `lock.sh`, found by `git log -S`; that ref went with 3b-1's squash-merge, so the `log -S` fallback is what resolves now: the parent of 3b-2's merge commit (#1113), a `lock.sh` with the mkdir lock; skipped where git gives neither, a failure under `CHECK_BENCH_REQUIRE=1`): the older tree holds, a lock run of this tree says it waits for that holder, holds no grant meanwhile and exits 75 without running, then runs once it is free; this tree holds a `display` grant, the older tree's lock run names it and gives up (75) without running, then `<state>/lock` is gone and the older tree's lock run runs | `bridge-no-prewait`: `lock run`'s `bench_lock_old_wait` is `:`; `bridge-no-holder`: the lock shell's `bench_lock_old_take` is `:` | `lock status` shows the waiter's grant held while the older tree holds; the older tree's lock run runs beside this tree's hold |
 | check-bench `t_lock_giveup`: the waiting line with needs and holder, the grant's "the wait bound passed" and 75; a TERMed waiter exits 143, runs nothing and is not listed | `watch-silent` | as above |
 | check-bench `t_lock_queue_status`: the holder and three waiters (timing, display, cpu) in grant order with `needs=`; `lock.log` one granted and one freed row per hold | `log-no-granted`, `log-no-freed` | the row counts are wrong |
 | check-bench `t_put_refused` (the plan's refusal case): a `baseline put` under `lock run --quiet` whose run was not quiet stores nothing, ran under the timing grant, and passed through it | `not-quiet-says-quiet`: `not_quiet` ends in `false` | the set is stored |
