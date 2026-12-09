@@ -77,7 +77,11 @@ gt_record() {
 	# none is written
 	GT_WALL=
 	gt_now=$(date +%s 2> /dev/null) || gt_now=
-	case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac
+	# the start and the clock each checked alone, so that only digits with
+	# no leading zero (read as octal), or 0, reach the arithmetic: one
+	# pattern over both, joined by a colon, let a colon in the start through
+	# (a shell error that names this script's path, not the warning)
+	case $3 in '' | *[!0-9]* | 0?*) ;; *) case $gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac ;; esac
 	case $GT_WALL in '' | -*) gt_warn "no wall time: the start time is not whole seconds, or the clock cannot be read or reads before it" ;; esac
 	GT_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2> /dev/null) || GT_TS=
 	case $GT_TS in
