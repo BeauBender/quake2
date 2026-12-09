@@ -72,8 +72,8 @@ pull request.
   same units, and a `timing` job takes all of them. The recorded count changes only
   by removing `<state>/cpu` while no grant is held, and the slice-3 wrapper always
   passes `--cpu`. FIX323 replaced this permanent record: the count is in force only
-  while cpu units are held or another call waits for them, and the wrapper passes
-  `--cpu` only when `BENCH_LOCK_CPU` is set ([FIX323.md](FIX323.md)).
+  while cpu units are held or an older tree's call waits for them, and the wrapper
+  passes `--cpu` only when `BENCH_LOCK_CPU` is set ([FIX323.md](FIX323.md)).
 
 What slice 2 leaves to the next slices:
 
@@ -550,15 +550,18 @@ Contract changes, each to be said again in the pull request:
   its holder holds, refused at once; a `baseline put` or `drift` under a hold without
   `timing` too), 70 (the grant's state cannot be used), 78 (`BENCH_LOCK_CPU` differs
   from the count the state records; since FIX323, from the count of the holds of cpu
-  units running now or of the calls waiting for them, and only while they run or
-  wait).
+  units running now or of an older tree's call waiting for them, and only while they
+  run or wait).
 - `BENCH_LOCK_POLL` and `BENCH_LOCK_GRACE` are read no more; `BENCH_LOCK_CPU` is new
   (1 to 16, default 1). Until slice 4 every caller (`test.sh`, `pins.sh`,
   `coverage.sh`, `mfx.py`) asks only for `cpu`, so a default of 2 would let a gate
   share the host with metalfx-report's timed runs and two `pins.sh` runs share the
   display (review round 1, correctness N2). With 1, two `cpu` jobs never run at once,
   today's one holder; slice 4 raises the default to 2 once the callers declare
-  `display` and `timing`.
+  `display` and `timing`. Since FIX323 that holds while no lock run sets
+  `BENCH_LOCK_CPU`: one that sets it to N and is granted keeps N in force, and
+  default lock runs share the host N at a time until no cpu unit is held
+  ([FIX323.md](FIX323.md)).
 - The bridge (above): while it lasts, `<state>/lock` holds the lock shell's
   old-format holder for each hold, `lock run` waits (75 past `BENCH_LOCK_WAIT`) for an
   older tree's live holder before it asks the grant, the lock shell can exit 75 when an
