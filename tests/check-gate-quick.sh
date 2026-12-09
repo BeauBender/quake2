@@ -33,7 +33,9 @@
 #           arguments one that names the step, checks;
 #   rterm   SIGTERM while a check runs: status 143 and one signal line; a
 #           SIGHUP during that line's write runs the stop path again
-#           (status 129) and writes no second line;
+#           (status 129) and writes no second line; SIGTERM after a check
+#           failed, while another runs: status 143 and one signal line
+#           whose failed names exactly that check;
 #   rsig    SIGTERM while the selector runs (no trap of the gate's catches
 #           it): status 143 and one signal line with status null; a make
 #           that SIGTERM kills: status 143 and one signal line with 143;
@@ -51,7 +53,9 @@
 #   rreader scripts/gate-times.sh --since prints the count, median and max
 #           per outcome, skips and counts a line it cannot parse, and
 #           refuses a malformed --since; the writer refuses what would give
-#           a line the reader skips (no wall seconds, no UTC time), and the
+#           a line the reader skips (no wall seconds, no UTC time; a start
+#           that is empty, a word, holds a colon, has a leading zero or is
+#           after the clock) with one warning that names no path, and the
 #           reader takes every line the writer wrote; a record that is a
 #           directory: status 1 and a message that names no path.
 # Then each case is shown failing against a mutant: the red check moved back
@@ -65,8 +69,10 @@
 # not written, or taken when it is a link or a FIFO, a link followed, a
 # FIFO written, a warning or the reader's refusal that prints the record's
 # path, a quote or a control byte left raw, a line with no wall seconds or
-# no UTC time written, a malformed --since taken, and the reader stopped by
-# a bad line.
+# no UTC time written, a malformed --since taken, the reader stopped by
+# a bad line, a signal line that leaves out the checks that had failed, and
+# the start and the clock checked by one pattern (a colon in the start gets
+# through to the arithmetic).
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -423,6 +429,22 @@ c_rterm() {
 	slowstop=
 	[ "$rc" -eq 125 ] && [ "$trc" = 129 ] || { say "rterm: SIGHUP in the stop path: the gate's status ${trc:-none}, not 129"; return 1; }
 	rjs 1 signal 143 "" || { say "rterm: a SIGHUP in the stop path: not one line"; return 1; }
+	# a check that failed before the signal is named in the signal line:
+	# the first check of the first list fails at once, and check-zz.sh logs
+	# the event the TERM waits for only once the scheduler has recorded
+	# that fail (its line in GATE_TIMES, in the run's TMPDIR), then sleeps
+	rlay 0 0 90
+	set -- $(words gate_first "$TESTSH")
+	fake "$d/tree/tests/${1:?}" first 1 0
+	printf '%s\n' '#!/bin/sh' 'i=0' \
+		'while [ "$i" -lt 300 ] && ! grep -qs "^fail " "$GQ_DIR"/td/gate-times.*; do sleep 0.1; i=$((i + 1)); done' \
+		'echo "failed before the term" >> "$GQ_EVENTS"' 'sleep 90' > "$d/tree/tests/check-zz.sh"
+	slowstop=1 stopre='^failed before the term$'
+	rrun
+	slowstop= stopre=
+	[ "$rc" -eq 125 ] && [ "$trc" = 143 ] ||
+		{ say "rterm: SIGTERM after a failed check: rc $rc, the gate's status ${trc:-none}, not 143"; return 1; }
+	rjs 1 signal 143 "$1" || { say "rterm: the signal line does not name the check that failed before the signal"; return 1; }
 }
 
 # rsig: a signal that no trap of the gate's catches. SIGTERM while the
@@ -627,19 +649,23 @@ gate-times: 2 lines skipped: they do not parse'
 	(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" > /dev/null 2>&1) || _rc=$?
 	[ "$_rc" -eq 2 ] || { say "rreader: no --since gave status $_rc"; return 1; }
 	# the writer writes no line the reader skips: a start that is not whole
-	# seconds or is after the clock, or a clock with no UTC time (a date
-	# that fails for -u), is refused (status 1, one warning line); then the
-	# reader takes every line the writer wrote
+	# seconds (a colon in it too: it must not pass for the separator of a
+	# single pattern, and reach the arithmetic) or has a leading zero (read
+	# as octal) or is after the clock, or a clock with no UTC time (a date
+	# that fails for -u), is refused (status 1, one warning line, no path
+	# in it); then the reader takes every line the writer wrote
 	mkdir "$d/w" "$d/fbin"
 	printf '#!/bin/sh\n[ "$1" != -u ] || exit 1\nexec /bin/date "$@"\n' > "$d/fbin/date"
 	chmod +x "$d/fbin/date"
 	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git init -q) || { say "rreader: no scratch repository"; return 1; }
 	_rn=$(date +%s)
-	for _rs in empty word future noutc ok ok2; do
+	for _rs in empty word colon lead0 future noutc ok ok2; do
 		_rp=$PATH
 		case $_rs in
 			empty) _rt= ;;
 			word) _rt=x ;;
+			colon) _rt=1:2 ;;
+			lead0) _rt=0123 ;;
 			future) _rt=$((_rn + 3600)) ;;
 			noutc) _rt=$((_rn - 5)) _rp=$d/fbin:$PATH ;;
 			ok) _rt=$((_rn - 5)) ;;
@@ -651,8 +677,9 @@ gate-times: 2 lines skipped: they do not parse'
 		case $_rs in
 			ok*) [ "$_rc" -eq 0 ] || { say "rreader: the writer ($_rs) gave status $_rc"; return 1; } ;;
 			*)
-				[ "$_rc" -eq 1 ] && [ "$(grep -c '^gate-times: warning: ' "$d/wout")" -eq 1 ] ||
-					{ say "rreader: the writer ($_rs start) gave status $_rc, not 1 with one warning"; return 1; }
+				[ "$_rc" -eq 1 ] && [ "$(grep -c '^gate-times: warning: ' "$d/wout")" -eq 1 ] &&
+					! grep -q / "$d/wout" ||
+					{ say "rreader: the writer ($_rs start) gave status $_rc, not 1 with one warning that names no path"; return 1; }
 				;;
 		esac
 	done
@@ -732,6 +759,10 @@ mutant path-in-warning rrefuse RECW "$RECWRITER" 'gt_warn "$gt_name is a symboli
 mutant path-in-reader rreader RECW "$RECWRITER" 'echo "gate-times: $gt_name is not' 'echo "gate-times: $gt_f is not'
 mutant wall-null rreader RECW "$RECWRITER" "case \$GT_WALL in '' | -*) gt_warn" "case \$GT_WALL in '' | -*) :"
 mutant ts-null rreader RECW "$RECWRITER" '*) gt_warn "the clock cannot be read (UTC)"' '*) :'
+mutant signal-drops-failed rterm RECW "$RECWRITER" 'if (st == "fail") fl = fl' 'if (st == "fail" && ENVIRON["GT_OUTCOME"] != "signal") fl = fl'
+mutant t0-one-pattern rreader RECW "$RECWRITER" \
+	"case \$3 in '' | *[!0-9]* | 0?*) ;; *) case \$gt_now in '' | *[!0-9]* | 0?*) ;; *) GT_WALL=\$((gt_now - \$3)) ;; esac ;; esac" \
+	'case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
