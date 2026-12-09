@@ -203,3 +203,50 @@ Each ships alone and leaves the gate green.
 Slices 3 to 5 are each reverted on their own; with slice 3 reverted every
 job takes the one global lock again and the declarations are ignored.
 Withdrawing the record means a new record that names this one.
+
+## Amendment: the bridge (FIX324, #1117)
+
+Slice 3b-2 kept one piece of the mkdir lock, the bridge
+(`bench_lock_old_*` in `scripts/bench/core/lock.sh`; [TASK258](../runbook/TASK258.md),
+"Slice 3b-2"): every lock shell also takes `<state>/lock` the way an older
+tree does, so a tree on an older commit, which never looks at the grant, and
+this one exclude each other on one host. It is process-control code that
+record 0016's freeze (point 5) would refuse.
+
+- **The carve-out.** The bridge is the lock-safety exception of 0016's point
+  5, not hardening of frozen code: without it an older tree and the grant
+  would run heavy jobs side by side. It is fixed in place for lock safety
+  only (FIX324: `lock status` shows it, its reclaim fails closed against a
+  tree older than 3b-1), gains no other feature, and the card that retires it
+  is its removal, below.
+- **What it costs while it lasts.** Every grant waits for `<state>/lock`, so
+  two grants that point 3 would run together (two `cpu` units, `cpu` beside
+  `display`) still run one after the other. The concurrency this record is
+  for starts with the removal, and slice 6 measures after it, not before.
+- **The trigger.** Each `lock run` or lock shell that meets an older tree's
+  holder in `<state>/lock` (waits for it, or runs under it) appends one line,
+  `<UTC> met an older tree's holder in <state>/lock`, to `<state>/bridge.log`
+  (no holder, host or account name in it). `bench.sh lock status` prints the
+  last date as `bridge-older=<UTC>`; no such line means no lock shell on that
+  state has met one.
+- **The 7-day rule.** Once `lock status` on the shared host has shown no
+  older holder for 7 days (its `bridge-older=` older than 7 days, or no such
+  line 7 days after FIX324 merged), a child card of FIX324 removes the bridge:
+  the functions, lines, cases and mutants TASK258's "Removing the bridge" and
+  [FIX324](../runbook/FIX324.md) name. An older holder met in that window
+  restarts the 7 days. That clock is necessary, not sufficient (FIX324
+  review round 1, security I2):
+  - `bridge.log` records meetings only, not every use of the mkdir lock. No
+    older tree writes it, and an older tree leaves no line when it takes and
+    frees `<state>/lock` while no `lock run` of this tree starts, or when it
+    comes while a lock shell of this tree holds `<state>/lock` (it then waits
+    in its own code).
+  - A missing, emptied or reset `bridge.log`, or one on another state
+    directory than the shared one, is no evidence that no older tree runs: a
+    failed append writes nothing, and a `bridge.log` that is not a regular
+    file is not written at all.
+  - So the removal also needs a positive check, made when the card is
+    worked: no checkout, worktree or `git archive` extract on the host still
+    runs a `lock.sh` from before slice 3b-2 (one that still defines
+    `bench_lock_acquire`, the mkdir lock). Until that check passes, the
+    bridge stays, whatever `bridge-older=` says.

@@ -116,6 +116,26 @@
 # row in lock.log). So while the bridge lasts, two grants (a display and a
 # cpu one, say) do not run at once either: the second waits for the
 # first's holder in <state>/lock.
+# A tree older than 3b-1 keeps its records (untold.*, and its supervisor's
+# events files bench-sv.*) in <state>/lock and holds the lock while they
+# live, its holder's pids dead or not. The bridge does not read them: any
+# such entry keeps <state>/lock held, dead holder or none, and nothing here
+# removes one (bench_lock_old_records, FIX324: fail closed); lock status
+# shows the recorded commands that may still run, and the removal for a
+# person to run once none does (bench_lock_old_recs_live).
+# The holder file is read only while it is a regular file and not a link
+# (bench_lock_old_holder; FIX324 review round 2, security I1: an open of a
+# FIFO there blocks); one of another type keeps <state>/lock held for as
+# long as it is there (fail closed), and lock status shows it.
+# The bridge leaves on a trigger (FIX324, record 0017): each lock run or
+# lock shell that meets an older tree's holder (waits for it, or runs
+# under it) appends one dated line to <state>/bridge.log
+# (bench_lock_old_met), lock status prints the last date as
+# "bridge-older=<UTC>" (no such line: never), and a card of its own
+# removes the bridge once that shows no older holder for 7 days and no
+# checkout or extract on the host still runs a lock.sh from before 3b-2:
+# the file records meetings only, not every use, and its absence is no
+# evidence (review round 1, security I2).
 #
 # The records directory of a hold is <state>/held/<token> (TASK258 slice
 # 3b-1), <token> the hold's BENCH_LOCK_TOKEN, made mode 0700 by the first
@@ -171,6 +191,7 @@ BENCH_GRANT=
 BENCH_LOCK_OLD=
 BENCH_LOCK_OLDH=
 BENCH_LOCK_OLDOWN=
+BENCH_LOCK_OLDODD=
 BENCH_LOCK_OLDBARE=
 # Load-bearing: bench_lock_old_free removes the path BENCH_LOCK_OLDTMP names
 # and frees <state>/lock by BENCH_LOCK_BRIDGE, so neither may come in from
@@ -179,6 +200,9 @@ BENCH_LOCK_OLDBARE=
 BENCH_LOCK_BRIDGE=
 BENCH_LOCK_OLDTMP=
 BENCH_LOCK_OLDWAITED=
+BENCH_LOCK_OLDMET=
+BENCH_LOCK_OLDREC=0
+BENCH_LOCK_OLDLIVE=
 BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
@@ -370,24 +394,103 @@ bench_lock_old_live() {
 	kill -0 -- "-$_ol_c" 2> /dev/null # bounded-run: allowed: the lock bridge: the holder group of an older tree still has a member; it signals none
 }
 
+# bench_lock_old_records: <state>/lock holds a pre-3b-1 tree's records
+# (FIX324): any entry named untold.* or bench-sv.*, of any type. Such a
+# tree (the 3870daf-era lock.sh) keeps its group and hand records and its
+# supervisor's events files there and holds the lock while they live, by
+# rules this tree does not read, even once its holder's pid= and child=
+# are gone; no tree from 3b-1 on writes them there. So they keep the
+# directory held (fail closed), and only a person removes them.
+# BENCH_LOCK_OLDREC is their count.
+bench_lock_old_records() {
+	BENCH_LOCK_OLDREC=0
+	for _oc_f in "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+		if [ -e "$_oc_f" ] || [ -h "$_oc_f" ]; then BENCH_LOCK_OLDREC=$((BENCH_LOCK_OLDREC + 1)); fi
+	done
+	[ "$BENCH_LOCK_OLDREC" -gt 0 ]
+}
+
+# bench_lock_old_recs_live: the commands a pre-3b-1 tree's records in
+# <state>/lock name that may still run, by that tree's rules (the
+# 3870daf-era bench_lock_untold_live and bench_lock_group_live), for lock
+# status (FIX324 review round 1, security N1): each untold.* record as
+# this tree reads its own (bench_lock_untold_live: a group with a member
+# and no later group under its id, a hand record, or an older pid record
+# that answers kill -0), and the process group a bench-sv.* events file
+# names in its "spawned" line while it has a member (bench_lock_old_live,
+# which reads it as a child=). Only regular files are read, never a link
+# or a FIFO. BENCH_LOCK_OLDLIVE is those ids, one blank apart; it only
+# reads, and signals nothing.
+bench_lock_old_recs_live() {
+	BENCH_LOCK_OLDLIVE=
+	_rl_k=$BENCH_LOCK_HOLD
+	BENCH_LOCK_HOLD=$BENCH_LOCK_OLD
+	if bench_lock_untold_live; then BENCH_LOCK_OLDLIVE=$BENCH_LOCK_UNTOLD; fi
+	BENCH_LOCK_HOLD=$_rl_k
+	for _rl_f in "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+		if [ ! -f "$_rl_f" ] || [ -h "$_rl_f" ]; then continue; fi
+		_rl_p=$(awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }' "$_rl_f" 2> /dev/null) || continue
+		# the arms in another order than bench_lock_untold_live's, whose
+		# exact text the mutant untold-zero-accepted of
+		# tests/check-bounded-run.sh edits
+		case $_rl_p in
+		'' | 1 | 0* | *[!0-9]*) continue ;;
+		esac
+		case " $BENCH_LOCK_OLDLIVE " in
+		*" $_rl_p "*) continue ;;
+		esac
+		bench_lock_old_live "child=$_rl_p" || continue
+		BENCH_LOCK_OLDLIVE="${BENCH_LOCK_OLDLIVE:+$BENCH_LOCK_OLDLIVE }$_rl_p"
+	done
+	[ -n "$BENCH_LOCK_OLDLIVE" ]
+}
+
+# bench_lock_old_holder: prints the holder file of <state>/lock, read only
+# while it is a regular file and not a link (FIX324 review round 2,
+# security I1: an open of a FIFO there blocks lock status for ever, and a
+# link would be read from elsewhere); nothing when there is none. 1, with
+# nothing printed, when one is there of another type (a link, a FIFO or
+# another type), which is never opened. Every read of that file goes here.
+bench_lock_old_holder() {
+	_oh_f=${BENCH_LOCK_OLD:?}/holder
+	if [ -f "$_oh_f" ] && [ ! -h "$_oh_f" ]; then
+		cat "$_oh_f" 2> /dev/null || :
+		return 0
+	fi
+	[ ! -e "$_oh_f" ] && [ ! -h "$_oh_f" ]
+}
+
 # bench_lock_old_busy: <state>/lock is held by a holder that is not this
 # process's own: a holder file whose token= is not BENCH_LOCK_TOKEN and
-# that is live (bench_lock_old_live), or the directory with no holder file
-# with a token yet, for 10 s from when this process first saw it so (the
-# older tree's BENCH_LOCK_GRACE default). BENCH_LOCK_OLDH is the holder
-# file's text, BENCH_LOCK_OLDOWN 1 when it is live and its token is
-# BENCH_LOCK_TOKEN.
+# that is live (bench_lock_old_live), a pre-3b-1 tree's records there
+# (bench_lock_old_records: with a dead holder or none, and never the
+# caller's own; FIX324), a holder file that is not a regular file
+# (bench_lock_old_holder: never read, so held for as long as it is there,
+# never the caller's own; review round 2, security I1: fail closed), or
+# the directory with no holder file with a token yet, for 10 s from when
+# this process first saw it so (the older tree's BENCH_LOCK_GRACE
+# default). BENCH_LOCK_OLDH is the holder file's text, BENCH_LOCK_OLDOWN 1
+# when it is live and its token is BENCH_LOCK_TOKEN, BENCH_LOCK_OLDODD 1
+# when it is not a regular file.
 bench_lock_old_busy() {
-	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN=
+	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN= BENCH_LOCK_OLDODD=
 	if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
 		BENCH_LOCK_OLDBARE=
 		return 1
 	fi
-	BENCH_LOCK_OLDH=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || BENCH_LOCK_OLDH=
+	BENCH_LOCK_OLDH=$(bench_lock_old_holder) || {
+		BENCH_LOCK_OLDH=
+		BENCH_LOCK_OLDODD=1
+	}
 	_ob_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
 	if [ -n "$_ob_t" ]; then
 		BENCH_LOCK_OLDBARE=
-		bench_lock_old_live "$BENCH_LOCK_OLDH" || return 1
+		if ! bench_lock_old_live "$BENCH_LOCK_OLDH"; then
+			# a dead holder that left a pre-3b-1 tree's records there is
+			# held, never the caller's own (FIX324: fail closed)
+			bench_lock_old_records || return 1
+			return 0
+		fi
 		# a live holder of the caller's own hold (a stale token, whose holder
 		# is dead, is no hold: it is reclaimed like any dead one)
 		if [ "$_ob_t" = "${BENCH_LOCK_TOKEN:-}" ]; then
@@ -396,6 +499,14 @@ bench_lock_old_busy() {
 		fi
 		return 0
 	fi
+	# no holder file with a token: held while one that is not a regular
+	# file is there (review round 2) or a pre-3b-1 tree's records are
+	# (FIX324), else for 10 s from when it was first seen
+	if [ -n "$BENCH_LOCK_OLDODD" ]; then
+		BENCH_LOCK_OLDBARE=
+		return 0
+	fi
+	bench_lock_old_records && return 0
 	_ob_n=$(date +%s)
 	: "${BENCH_LOCK_OLDBARE:=$_ob_n}"
 	[ $((_ob_n - BENCH_LOCK_OLDBARE)) -lt 10 ]
@@ -406,8 +517,21 @@ bench_lock_old_busy() {
 bench_lock_old_who() {
 	if [ -n "$BENCH_LOCK_OLDH" ]; then
 		printf '%s (pid %s, since %s)\n' "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
+	elif [ -n "$BENCH_LOCK_OLDODD" ]; then
+		echo "a holder file that is not a regular file (a link, a FIFO or another type), which is not read,"
 	else
 		echo "a holder that has not written its holder file yet"
+	fi
+}
+
+# bench_lock_old_where: where the holder in BENCH_LOCK_OLDH holds
+# <state>/lock, for the lock shell's give-up line (FIX324): as a lock shell
+# of this tree (its token names a live grant hold), or as an older tree's.
+bench_lock_old_where() {
+	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then
+		echo "the bridge's lock directory, <state>/lock, as a lock shell of this tree"
+	else
+		echo "an older tree's lock directory, <state>/lock,"
 	fi
 }
 
@@ -425,9 +549,15 @@ bench_lock_old_other() {
 # sets BENCH_LOCK_OLDOWN) and names no grant hold: the caller runs under
 # an older tree's hold. A lock shell's holder carries its grant's token,
 # whose nested calls go to the grant (its pass-through or its 69).
+# Running under it, the caller has met that older tree's holder, so it
+# logs the meeting (bench_lock_old_met; FIX324 review round 1,
+# correctness I1): lock run's pass-through and every caller of
+# bench_lock_caller_holds.
 bench_lock_old_mine() {
 	bench_lock_old_busy || :
-	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"
+	[ -n "$BENCH_LOCK_OLDOWN" ] && ! bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1
+	bench_lock_old_met # under that hold: met it
+	return 0
 }
 
 # bench_lock_caller_holds: the caller holds a lock of either generation:
@@ -441,12 +571,43 @@ bench_lock_caller_holds() {
 	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || bench_lock_old_mine
 }
 
+# bench_lock_old_met: the bridge's removal trigger (FIX324, record 0017).
+# Called when <state>/lock has just been found busy (bench_lock_old_busy),
+# or held by the caller's own older hold (bench_lock_old_mine, review round
+# 1): when its holder is an older tree's (a holder file whose token names no
+# live grant hold, or a pre-3b-1 tree's records there; a directory with
+# neither has no holder to tell), appends one line "<UTC> met an older
+# tree's holder in <state>/lock" to <state>/bridge.log, once per process.
+# The line names no holder, host or account; lock status shows the last
+# date. A failed write is no error. It appends only while bridge.log is
+# absent or a regular file and not a link (review round 1, security I1:
+# an open of a FIFO there blocks, past BENCH_LOCK_WAIT, and a link would
+# write elsewhere); anything else is left as it is, with one line on
+# standard error.
+bench_lock_old_met() {
+	[ -z "$BENCH_LOCK_OLDMET" ] || return 0
+	_om_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
+	if [ -z "$_om_t" ]; then
+		bench_lock_old_records || return 0
+	elif bench_lock_token_held "$_om_t"; then
+		return 0
+	fi
+	BENCH_LOCK_OLDMET=1
+	_om_f=${BENCH_STATE_DIR:?}/bridge.log
+	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then
+		bench_note "not logged: <state>/bridge.log is not a regular file (a link, a FIFO or another type), so this meeting with an older tree's holder in <state>/lock is not in it"
+		return 0
+	fi
+	printf "%s met an older tree's holder in <state>/lock\n" "$(bench_utc)" >> "$_om_f" 2> /dev/null || true
+}
+
 # bench_lock_old_wait <needs> <wait> <asked>: lock run's wait, before it
 # asks the grant, while an older tree holds <state>/lock
 # (bench_lock_old_other): one waiting line, then 75 once <wait> seconds
 # have passed since <asked> (seconds since the epoch).
 bench_lock_old_wait() {
 	bench_lock_old_other || return 0
+	bench_lock_old_met
 	BENCH_LOCK_OLDWAITED=1
 	_ow_t0=$3
 	bench_note "waiting for the lock (needs $1) held by $(bench_lock_old_who) in an older tree's lock directory, <state>/lock; at most $2 s"
@@ -498,6 +659,8 @@ bench_lock_old_take() {
 				continue
 			fi
 			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
+		else
+			bench_lock_old_met
 		fi
 		_ot_miss=0
 		[ "$(date +%s)" -lt "$1" ] || return 75
@@ -520,14 +683,17 @@ bench_lock_old_reclaim() {
 		return 1
 	fi
 	_or_st=1
-	_or_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _or_h=
+	_or_h=$(bench_lock_old_holder) || _or_h=
+	# A pre-3b-1 tree's records keep the directory (FIX324): nothing is
+	# removed while one is there, and they are never removed here, so one
+	# that comes between the test and the rmdir stays, with the directory.
 	if [ -n "$1" ]; then
-		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h"; then
-			rm -f "${BENCH_LOCK_OLD:?}/holder" "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then
+			rm -f "${BENCH_LOCK_OLD:?}/holder" "${BENCH_LOCK_OLD:?}"/holder.tmp.*
 			if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
 		fi
-	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ]; then
-		rm -f "${BENCH_LOCK_OLD:?}"/holder.tmp.* "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*
+	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ] && ! bench_lock_old_records; then
+		rm -f "${BENCH_LOCK_OLD:?}"/holder.tmp.*
 		if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
 	fi
 	rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
@@ -552,7 +718,7 @@ bench_lock_old_free() {
 	_of_b=${BENCH_LOCK_BRIDGE:-}
 	[ -n "$_of_b" ] || return 0
 	BENCH_LOCK_BRIDGE=
-	_of_h=$(cat "${BENCH_LOCK_OLD:?}/holder" 2> /dev/null) || _of_h=
+	_of_h=$(bench_lock_old_holder) || _of_h=
 	if [ -n "$BENCH_LOCK_MINE" ] && [ "$(bench_kv "$_of_h" token)" = "$BENCH_LOCK_MINE" ]; then
 		rm -f "${BENCH_LOCK_OLD:?}/holder"
 	elif [ "$_of_b" != made ] || [ -e "${BENCH_LOCK_OLD:?}/holder" ]; then
@@ -1064,7 +1230,7 @@ bench_lock_held() {
 	_lh_st=0
 	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?
 	if [ "$_lh_st" -ne 0 ]; then
-		bench_note "the lock is still held by $(bench_lock_old_who) in an older tree's lock directory after $_lh_wait s; giving up"
+		bench_note "the lock is still held by $(bench_lock_old_who) in $(bench_lock_old_where) after $_lh_wait s; giving up"
 		exit 75
 	fi
 	BENCH_LOCK_T1=$(date +%s)
@@ -1089,6 +1255,69 @@ bench_lock_held() {
 	exit "$_lh_st"
 }
 
+# bench_lock_word <text>: <text> for a line of lock status, each byte that
+# is not A-Z a-z 0-9 . _ : @ + - shown as ?, so a holder file's value can
+# neither forge a line nor break one; none when it is empty.
+bench_lock_word() {
+	if [ -z "$1" ]; then
+		echo none
+		return 0
+	fi
+	printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._:@+-' '?'
+	echo
+}
+
+# bench_lock_status_bridge: lock status's line for an older tree's holder
+# in <state>/lock (bench_lock_old_other has just read it into
+# BENCH_LOCK_OLDH): "bridge=held label=<label> pid=<pid> child=<child>
+# since=<start> alive=<yes|no|unknown>", each value as the holder file
+# gives it (bench_lock_word); alive=no for a directory with no holder file
+# yet, or a holder whose pid= and child= are gone. A holder file that is
+# not a regular file (a link, a FIFO or another type;
+# bench_lock_old_holder) is not read: its fields are none, and the line
+# has "alive=unknown holder=not-regular" and never the removal. It holds
+# <state>/lock for as long as it is there, and a person looks at it
+# (review round 2, security I1: fail closed, so no lock=free either).
+# When a pre-3b-1 tree's records keep it (bench_lock_old_records),
+# " records=<n> untold=<ids>", <ids> the recorded commands that may still
+# run (bench_lock_old_recs_live), a comma apart, or none, as the stale=
+# line shows a hold's, with " hand=<ids>" for the hand records among
+# them and, after the line, a line "hand=<id> rm -f '<path>'" for each, as
+# a lock=held row has (review round 2, correctness N1); and only with
+# alive=no and untold=none the removal, " rm -rf '<state>/lock'", for a
+# person to run: nothing else frees it (review round 1, security N1 and
+# correctness N2: it was shown beside a live recorded group).
+bench_lock_status_bridge() {
+	_sb_h=$BENCH_LOCK_OLDH
+	_sb_a=no
+	if [ -n "$(bench_kv "$_sb_h" token)" ] && bench_lock_old_live "$_sb_h"; then _sb_a=yes; fi
+	_sb_x=
+	if [ -n "$BENCH_LOCK_OLDODD" ]; then
+		_sb_a=unknown
+		_sb_x=" holder=not-regular"
+	fi
+	_sb_d=
+	if bench_lock_old_records; then
+		_sb_u=none
+		if bench_lock_old_recs_live; then
+			_sb_u=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,)
+			_sb_d=$BENCH_LOCK_HAND
+		fi
+		_sb_x="$_sb_x records=$BENCH_LOCK_OLDREC untold=$_sb_u"
+		if [ -n "$_sb_d" ]; then _sb_x="$_sb_x hand=$(printf '%s' "$_sb_d" | tr ' ' ,)"; fi
+		# the removal only once neither a holder pid nor a recorded command
+		# may still run
+		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then
+			_sb_x="$_sb_x rm -rf '$(printf '%s' "$BENCH_LOCK_OLD" | sed "s/'/'\\\\''/g")'"
+		fi
+	fi
+	printf 'bridge=held label=%s pid=%s child=%s since=%s alive=%s%s\n' \
+		"$(bench_lock_word "$(bench_kv "$_sb_h" label)")" "$(bench_lock_word "$(bench_kv "$_sb_h" pid)")" \
+		"$(bench_lock_word "$(bench_kv "$_sb_h" child)")" "$(bench_lock_word "$(bench_kv "$_sb_h" start)")" "$_sb_a" "$_sb_x"
+	# each hand record's removal, its path under <state>/lock
+	for _sb_y in $_sb_d; do printf 'hand=%s %s\n' "$_sb_y" "$(BENCH_LOCK_HOLD=$BENCH_LOCK_OLD && bench_lock_hand_rm "$_sb_y")"; done
+}
+
 # bench_lock_status: prints "lock=free", or one line per grant held:
 # "lock=held label=<label> pid=<the grant> child=<the lock shell>
 # alive=yes since=<UTC> needs=<a,b>", with " untold=<pids>" and
@@ -1103,6 +1332,16 @@ bench_lock_held() {
 # recorded pids that may still run, or none> rm -rf '<path>'": nobody
 # waits for those records, so a person removes the directory once its
 # commands are gone. The grant's own status when --status fails.
+# The bridge (FIX324): first, while <state>/lock holds an older tree's
+# holder that every lock run waits for (bench_lock_old_other), a line
+# "bridge=held label=<label> pid=<pid> child=<child> since=<start>
+# alive=<yes|no|unknown>" (bench_lock_status_bridge), and no lock=free;
+# and a grant whose lock shell has not taken <state>/lock (it waits in
+# bench_lock_old_take, so its command has not started; or it has just
+# freed it on its way out) is "lock=waiting ..." with the fields of
+# lock=held, not "lock=held". Last, "bridge-older=<UTC>": the last time a
+# lock run or lock shell met an older tree's holder (bench_lock_old_met),
+# when one ever did on this state.
 bench_lock_status() {
 	bench_lock_init
 	bench_grant
@@ -1111,11 +1350,23 @@ bench_lock_status() {
 	[ "$_ls_st" -eq 0 ] || exit "$_ls_st"
 	_ls_t=$(printf '\t')
 	_ls_h= _ls_i=0 _ls_live= _ls_cpu=
+	# The bridge (FIX324): an older tree's holder in <state>/lock, which
+	# every lock run waits for, comes first, and then there is no lock=free.
+	if bench_lock_old_other; then
+		_ls_h=1
+		bench_lock_status_bridge
+	fi
+	# the token of the holder file there: the grant hold whose lock shell
+	# has taken <state>/lock (bench_lock_old_take); any other runs nothing
+	# yet
+	_ls_bt=$(bench_kv "$BENCH_LOCK_OLDH" token)
 	while IFS=$_ls_t read -r _ls_k _ls_a _ls_n _ls_p _ls_c _ls_s _ls_l; do
 		case $_ls_k in
 		held)
 			_ls_h=1
 			_ls_live="$_ls_live $_ls_a "
+			_ls_w=held
+			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting
 			# The hold's recorded commands that may still run (FIX184), when
 			# any, and the hand records among them: "hand=<ids>" on the lock
 			# line, then a line "hand=<id> rm -f '<path>'" for each (review
@@ -1126,8 +1377,8 @@ bench_lock_status() {
 				_ls_x=$BENCH_LOCK_HAND
 			fi
 			if [ -n "$_ls_x" ]; then _ls_u="$_ls_u hand=$(printf '%s' "$_ls_x" | tr ' ' ,)"; fi
-			printf 'lock=held label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
-				"$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
+			printf 'lock=%s label=%s pid=%s child=%s alive=yes since=%s needs=%s%s\n' \
+				"$_ls_w" "$_ls_l" "$_ls_p" "$_ls_c" "$(bench_lock_utc "$_ls_s")" "$_ls_n" "$_ls_u"
 			for _ls_y in $_ls_x; do printf 'hand=%s %s\n' "$_ls_y" "$(bench_lock_hand_rm "$_ls_y")"; done
 			;;
 		waiter)
@@ -1156,4 +1407,15 @@ EOR
 		if bench_lock_untold_live; then _ls_u=$(printf '%s' "$BENCH_LOCK_UNTOLD" | tr ' ' ,); fi
 		printf "stale=%s untold=%s rm -rf '%s'\n" "$_ls_y" "$_ls_u" "$(printf '%s' "$_ls_d" | sed "s/'/'\\\\''/g")"
 	done
+	# The bridge's removal trigger (FIX324, record 0017): the last time a
+	# lock run or lock shell met an older tree's holder (bench_lock_old_met),
+	# the last well-formed date in <state>/bridge.log; no line: never. Read
+	# only when it is a regular file and not a link (review round 1,
+	# security I1: a read of a FIFO there blocks for ever).
+	_ls_o=
+	_ls_f=${BENCH_STATE_DIR:?}/bridge.log
+	if [ -f "$_ls_f" ] && [ ! -h "$_ls_f" ]; then
+		_ls_o=$(awk '$1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { d = $1 } END { print d }' "$_ls_f" 2> /dev/null) || _ls_o=
+	fi
+	if [ -n "$_ls_o" ]; then printf 'bridge-older=%s\n' "$_ls_o"; fi
 }
