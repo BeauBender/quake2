@@ -42,6 +42,8 @@
 #           parent;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
 #           unwritable file: status 0, one warning line, nothing written;
+#   rtimes  the scheduler with GATE_TIMES a symbolic link or a FIFO: no line
+#           written through it or into it;
 #   rjson   a check name, a BENCH_LOCK, a step and selection lines holding a
 #           quote, a backslash, control bytes (and a byte above 127) give
 #           lines that parse (python3; without it, not parsed);
@@ -57,10 +59,11 @@
 # pass lines dropped, a second writer in the stop path, a signal with no
 # trap taken for a fail (the step guard dropped, a killed step counted as a
 # fail, the checks step not marked), the watcher left running at the exit,
-# a failed write that changes the status, GATE_TIMES passed to the checks
-# or not written, a link
-# followed, a FIFO written, a quote or a control byte left raw, a malformed
-# --since taken, and the reader stopped by a bad line.
+# a failed write that changes the status, GATE_TIMES passed to the checks,
+# not written, or taken when it is a link or a FIFO, a link followed, a
+# FIFO written, a quote or a control byte left raw, a line with no wall
+# seconds or no UTC time written, a malformed --since taken, and the
+# reader stopped by a bad line.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -524,6 +527,30 @@ c_rrefuse() {
 	chmod 644 "$rf" 2> /dev/null || :
 }
 
+# rtimes: the scheduler takes GATE_TIMES only when it names a regular file
+# that is not a symbolic link: a link to a file, and a FIFO (with a reader,
+# so a write would not block), get no line, and the run passes
+c_rtimes() {
+	d=$(newcase)
+	fake "$d/check-a.sh" slow 0 0
+	: > "$d/target"
+	ln -s "$d/target" "$d/link"
+	mkfifo "$d/fifo"
+	cat "$d/fifo" > "$d/fread" &
+	_rtr=$!
+	_rtf=0
+	for _rtk in link fifo; do
+		bounded 60 "$d" env GATE_JOBS=1 GATE_TIMES="$d/$_rtk" GQ_EVENTS="$d/events" TMPDIR="$d/td" \
+			sh "$SCHED" "" "" "$d/check-a.sh"
+		[ "$rc" -eq 0 ] || { say "rtimes: GATE_TIMES a $_rtk: the scheduler gave status $rc"; _rtf=1; }
+	done
+	: 9<> "$d/fifo"
+	wait "$_rtr" 2> /dev/null || :
+	[ "$_rtf" -eq 0 ] || return 1
+	[ ! -s "$d/target" ] && [ -L "$d/link" ] || { say "rtimes: GATE_TIMES was written through a link"; return 1; }
+	[ ! -s "$d/fread" ] || { say "rtimes: GATE_TIMES was written into a FIFO"; return 1; }
+}
+
 # rjson: a failed check whose name holds a quote, a backslash, a tab and a
 # control byte, and a BENCH_LOCK with those and a newline, give one line that
 # parses, with those values; so does a direct write whose selection lines
@@ -629,7 +656,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union red overlap rpass rfail rterm rsig rwatch rrefuse rjson rreader; do
+for c in list whole union red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -677,6 +704,7 @@ mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
 mutant times-dropped rpass RSCHED "$SCHED" '		[ -z "$_gtimes" ] ||' '		true ||'
+mutant times-any-file rtimes SCHED "$SCHED" '	if [ -n "$_gtimes" ] && { [ -L "$_gtimes" ]' '	if false && { [ -L "$_gtimes" ]'
 mutant link-followed rrefuse RECW "$RECWRITER" 'if [ -L "$gt_f" ]; then' 'if false; then'
 mutant fifo-written rrefuse RECW "$RECWRITER" 'elif [ -e "$gt_f" ] && [ ! -f "$gt_f" ]; then' 'elif false; then'
 mutant quote-raw rjson RECW "$RECWRITER" 'if (c == q) o = o bs q' 'if (0) o = o'
@@ -690,4 +718,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
