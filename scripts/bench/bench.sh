@@ -30,7 +30,9 @@
 # lock could not empty its group (the lock is kept while it has a member);
 # from the lock's grant (scripts/lib/grant.c): 69 a nested lock run that
 # needs more than its holder holds, 70 the grant's state cannot be used,
-# 78 BENCH_LOCK_CPU differs from the count the state records; a command
+# 78 BENCH_LOCK_CPU differs from the count in force, which is the record
+# while cpu units are held or an older tree's call waits for cpu units
+# (run it again once they end, or with it unset); a command
 # run under the lock otherwise exits with its own status. lock run's
 # WORDS (a blank apart) name the resources it holds: timing, display,
 # simulator, cpu, exclusive; none asks for cpu, and --quiet adds timing.
@@ -38,9 +40,14 @@
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
 # store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_CPU (the
-# lock's cpu units, 1 to 16, default 1, so two cpu jobs never share the
-# host until the callers declare display and timing (TASK258 slice 4
-# raises it to 2); every call on a state must name the same count),
+# lock's cpu units, 1 to 16; unset, a lock run takes the count in force,
+# the record while cpu units are held or an older tree's call waits for
+# cpu units, or 1 when neither. So while no lock run, of this tree or an
+# older one, sets it, two cpu jobs never share the host until the callers
+# declare display and timing (TASK258 slice 4 raises it to 2); a lock run
+# that sets it to N, once granted, keeps N in force, and cpu jobs then
+# share the host N at a time until no cpu unit is held. The count belongs
+# to the holds, not to the state, and lock status shows it, FIX323),
 # BENCH_STOP_GRACE (seconds a stopped command gets between TERM and KILL,
 # default 10; the lock gives its command twice that, and at least that
 # plus 5), BENCH_LOCK_TOKEN (set

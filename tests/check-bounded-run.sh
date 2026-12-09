@@ -112,6 +112,9 @@
 # tests/ci-map.txt), when no file the mutants edit changed; a push to main
 # and the nightly run never set it.
 #
+# BOUNDED_RUN_PROOF=1 lets the injected-delay knobs of FIX321's proofs
+# through (docs/runbook/FIX321.md); without it they are unset at the start.
+#
 # Usage: tests/check-bounded-run.sh            the three parts, on this tree
 #        tests/check-bounded-run.sh guard <root>   the guard alone on <root>
 #        tests/check-bounded-run.sh probe <root>   the probe alone on <root>,
@@ -127,6 +130,32 @@ here=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 mskip=
 if [ "${CHECK_BOUNDED_RUN_MUTANTS:-}" = 0 ]; then mskip=1; fi
 nskip=0
+# The proof knobs (FIX321): FAKE_DELAY, LR_DELAY, UNTIL_DELAY, PARTIAL_DELAY
+# and SV_DELAY each slow one stand-in, for the injected-delay proofs of
+# docs/runbook/FIX321.md. They are honoured only with BOUNDED_RUN_PROOF=1;
+# otherwise each is unset here, so a stray value from the environment
+# reaches no case. PARTIAL_DELAY must be below the 30 s for which the py
+# partial case holds stop() at its CONT (held_at_cont): past that, stop()'s
+# own polls read the output, and a run() that reads nothing would pass. A
+# value that is not a whole number below 30 is cleared, with a note.
+if [ "${BOUNDED_RUN_PROOF:-}" = 1 ]; then
+	case ${PARTIAL_DELAY:-} in
+	'' | [0-9] | [12][0-9]) ;;
+	*)
+		echo "$me: note: PARTIAL_DELAY=$PARTIAL_DELAY cleared: it must be a whole number of seconds below py partial's 30 s hold at its CONT"
+		unset PARTIAL_DELAY
+		;;
+	esac
+else
+	_pk=
+	[ -z "${FAKE_DELAY:-}" ] || _pk="$_pk FAKE_DELAY"
+	[ -z "${LR_DELAY:-}" ] || _pk="$_pk LR_DELAY"
+	[ -z "${UNTIL_DELAY:-}" ] || _pk="$_pk UNTIL_DELAY"
+	[ -z "${PARTIAL_DELAY:-}" ] || _pk="$_pk PARTIAL_DELAY"
+	[ -z "${SV_DELAY:-}" ] || _pk="$_pk SV_DELAY"
+	[ -z "$_pk" ] || echo "$me: note:$_pk cleared: the proof knobs are honoured only with BOUNDED_RUN_PROOF=1"
+	unset FAKE_DELAY LR_DELAY UNTIL_DELAY PARTIAL_DELAY SV_DELAY
+fi
 
 # The marked lines ("# bounded-run: allowed: <reason>" at the end of the
 # line): one per entry, the file and the exact reason text after the
@@ -776,7 +805,8 @@ elif case == "partial":
     # (FIX310): stop() reads the output too, on each poll while something of the group is left, so
     # a group still there at its first poll (a slow host) would hide a run() that reads nothing.
     # The probe holds stop() at its CONT, sent after the TERM, until the group has gone (alive(), up
-    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load
+    # to 30 s), so its polls never run and run()'s own read is the one that counts, at any load;
+    # PARTIAL_DELAY, set only by FIX321's proof, keeps the sh that long past the TERM
     real_signal_group = bounded.signal_group
 
     def held_at_cont(c, sig):
@@ -788,7 +818,7 @@ elif case == "partial":
                 n += 1
         return sent
     bounded.signal_group = held_at_cont
-    r = bounded.run(["sh", "-c", 'echo out; echo err >&2; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
+    r = bounded.run(["sh", "-c", '[ -z "${PARTIAL_DELAY:-}" ] || trap "sleep $PARTIAL_DELAY; exit 143" TERM; echo out; echo err >&2; [ -z "${PARTIAL_DELAY:-}" ] || exec 2> /dev/null; while [ -e "$1/flag" ]; do sleep 0.1; done', "sh", d],
                     timeout=1, grace=2, capture_output=True, text=True)
     print("how %s, stdout %r, stderr %r" % (r.how, r.stdout, r.stderr))
 elif case == "pshang":
@@ -1238,16 +1268,38 @@ else
 	echo "$me: FAIL: until: an undefined test must be refused; got $ust: $u"
 	fails="$fails until"
 fi
-# an until test gone by a later poll (the test unsets itself, with a quit
-# time set too) is refused, never "wall"
-g=$(sh -c '. "$1/scripts/bench/core/common.sh"; gone() { unset -f gone; return 1; }; BENCH_STOP_GRACE=1; BENCH_BOUNDED_QUIT=1; BENCH_BOUNDED_UNTIL=gone
-st=0; bench_bounded 30 sleep 30 || st=$?; echo "status $st how $BENCH_BOUNDED_HOW"' sh "$here" 2>&1)
-gst=$?
-if [ "$gst" -eq 2 ] && printf '%s\n' "$g" | grep -F 'BENCH_BOUNDED_UNTIL names no function at a poll: gone; stopped the command' > /dev/null &&
-	! printf '%s\n' "$g" | grep -F -e 'how wall' -e 'outlived its wall time' > /dev/null; then
-	echo "$me: ok   until: a test gone at a later poll is refused (status 2), not taken as the wall time"
+# an until test gone by a later poll (the test unsets itself at its first
+# call, with a quit time set too) is refused, never "wall" and never the
+# quit. The clock is the case's (FIX321): the quit check of the first poll
+# compares the clock with the start, and on a slow host a real clock had
+# already passed the 1 s quit time there. A date function stands in for
+# date +%s, the primitive's only clock (its start and each poll's quit
+# check): its first two reads, the start and the first poll's, give the
+# start; every later read gives the quit time. So the quit is due from the
+# second poll on, the poll at which the test is gone: a primitive that
+# reads the test as gone is refused there, before it reads the clock, and
+# one that does not (until-gone-unchecked) quits instead. UNTIL_DELAY,
+# set only by the proof, makes the test's first call slower than the quit
+# time. until_gone <root> sets ug_why (empty: refused as it must be).
+until_gone() {
+	rm -f "$W/until-clock"
+	ug_out=$(sh -c '. "$1/scripts/bench/core/common.sh"; c=$2
+date() { if [ "${1:-}" = +%s ]; then echo r >> "$c"; if [ "$(wc -l < "$c")" -le 2 ]; then echo 1000; else echo 1001; fi; else command date "$@"; fi; }
+gone() { [ -z "${UNTIL_DELAY:-}" ] || sleep "$UNTIL_DELAY"; unset -f gone; return 1; }
+BENCH_STOP_GRACE=1; BENCH_BOUNDED_QUIT=1; BENCH_BOUNDED_UNTIL=gone
+st=0; bench_bounded 30 sleep 30 || st=$?; echo "status $st how $BENCH_BOUNDED_HOW"' sh "$1" "$W/until-clock" 2>&1)
+	ug_st=$?
+	ug_why=
+	if [ "$ug_st" -ne 2 ] || ! printf '%s\n' "$ug_out" | grep -F 'BENCH_BOUNDED_UNTIL names no function at a poll: gone; stopped the command' > /dev/null ||
+		printf '%s\n' "$ug_out" | grep -F -e 'how wall' -e 'outlived its wall time' -e 'TERM after' > /dev/null; then
+		ug_why="a test gone at a later poll must be refused with status 2; got $ug_st: $(printf '%s\n' "$ug_out" | tr '\n' ' ')"
+	fi
+}
+until_gone "$here"
+if [ -z "$ug_why" ]; then
+	echo "$me: ok   until: a test gone at a later poll is refused (status 2), not taken as the wall time or the quit"
 else
-	echo "$me: FAIL: until: a test gone at a later poll must be refused with status 2; got $gst: $(printf '%s\n' "$g" | tr '\n' ' ')"
+	echo "$me: FAIL: until: $ug_why"
 	fails="$fails until-gone"
 fi
 # the same inside one watch (no quit time): the test unsets itself at its
@@ -1273,12 +1325,28 @@ fi
 # failure bound: what has not ended by then is killed and failed.
 . "$here/tests/lib/proc.sh"
 PROC_BOUND=10
+# FIX321: a case whose launched process holds the FIFO only through its
+# own standard output (proc_launched) waits for a line or for end of file
+# there, which comes once every writer has exited: the verdict is on the
+# lines, whatever the host's speed. PROC_HANG is then its bound: it only
+# reports a hang (proc_hung), and no verdict waits for it.
+PROC_HANG=300
+# proc_hung: true when the last proc_await failed at its bound, not at end of file
+proc_hung() { [ "$(date +%s)" -ge "${_pa_end:-0}" ]; }
+# proc_launched: after proc_open, "exec 3> <fifo>" and a launch with
+# ">&3 2>&1 3>&- 5>&- 6<&- &": closes this shell's write ends (fd 3 and
+# fd 5). The launched process held fd 3 from its fork until its own dup,
+# so end of file on fd 6 cannot come before it has exited, and does come
+# once it and every process holding its output have
+proc_launched() { exec 3>&-; proc_alone; }
 SUPERVISE_CACHE=$W/svcache
 export SUPERVISE_CACHE
 cat > "$W/svcaller" << 'EOF'
 # svcaller <root> <wall> <until or -> <out> <command...>
 r=$1 w=$2 u=$3 o=$4
 shift 4
+# FIX321: a caller slower to start than the old 10 s bound, set only by the proof
+[ -z "${SV_DELAY:-}" ] || sleep "$SV_DELAY"
 . "$r/scripts/bench/core/common.sh"
 exec 8>&-
 on_sig() {
@@ -1362,19 +1430,30 @@ sv_case() {
 	rm -rf "$_sd"
 	mkdir -p "$_sd/tmp" && mkfifo "$_sd/fifo" || return 1
 	proc_open "$_sd/fifo"
+	exec 3> "$_sd/fifo"
 	env TMPDIR="$_sd/tmp" BENCH_BOUNDED_TAP="$_sd/fifo" SV_GRACE="${sv_grace:-1}" python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp(sys.argv[1], sys.argv[1:])' /bin/bash "$W/svcaller" "$1" "$3" "$4" "$_sd/out" sh -c "$6" < /dev/null > "$_sd/fifo" 2> "$_sd/err" &
+os.execvp(sys.argv[1], sys.argv[1:])' /bin/bash "$W/svcaller" "$1" "$3" "$4" "$_sd/out" sh -c "$6" < /dev/null >&3 2> "$_sd/err" 3>&- 5>&- 6<&- &
 	_sp=$!
+	proc_launched
 	sv_pg= sv_why= sv_s=
+	# FIX321: the start, and the event the INT waits for, are the
+	# stand-ins' own pace: each wait reads to its line or to end of file
+	# (PROC_HANG reports a hang); from the INT on, PROC_BOUND times the stop
+	_sv0=$PROC_BOUND
+	PROC_BOUND=$PROC_HANG
 	if ! proc_await 'spawned *'; then
-		sv_why="no spawned event from the supervisor within 10 s"
+		sv_why="no spawned event from the supervisor"
+		if proc_hung; then sv_why="$sv_why in $PROC_BOUND s (hung)"; else sv_why="$sv_why: the caller ended first"; fi
+		PROC_BOUND=$_sv0
 	else
 		sv_pg=${PROC_LINE##*pgid=}
-		proc_alone
 		if [ "$5" != spawned ] && ! proc_await "$5"; then
-			sv_why="no line $5 within 10 s"
+			sv_why="no line $5"
+			if proc_hung; then sv_why="$sv_why in $PROC_BOUND s (hung)"; else sv_why="$sv_why: the caller ended first"; fi
+			PROC_BOUND=$_sv0
 		else
+			PROC_BOUND=$_sv0
 			kill -s INT "$_sp"
 			_st0=$(date +%s)
 			shift 6
@@ -1477,7 +1556,11 @@ printf '%s\n' "$pout" | grep -E "^ios-sim late: caller exit [1-9][0-9]*; child g
 # edit does not apply. With the mutants left out it is false too once the
 # edit applies, with sv_skip set (empty otherwise), so the caller's
 # "elif [ -z "$sv_skip" ]" reports only an edit that does not apply.
+# nsvmut counts the supervisor mutants run: each sv_stage that returns
+# true, and group-late, which edits no file (review round 1, correctness
+# N4: the final line's count is this, not a number written down).
 sv_skip=
+nsvmut=0
 sv_stage() {
 	sv_skip=
 	rm -rf "$1"
@@ -1492,7 +1575,26 @@ open(p, "w").write(s.replace(old, new))' "$1/$2" "$3" "$4" || return 1
 		nskip=$((nskip + 1))
 		return 1
 	fi
+	nsvmut=$((nsvmut + 1))
 }
+
+# the until-gone case's mutant (FIX321): the primitive no longer reads a
+# test gone at a poll as gone, and calls it; the case's clock makes the
+# quit due at that poll, so it quits instead of refusing
+if sv_stage "$W/stage-until-gone" scripts/bench/core/common.sh '					_bb_n=gone
+					break' '					:'; then
+	until_gone "$W/stage-until-gone"
+	case $ug_why in
+	'a test gone at a later poll must be refused'*) echo "$me: mutant until-gone-unchecked: refused ($ug_why)" ;;
+	*)
+		echo "$me: FAIL: mutant until-gone-unchecked passed the until-gone case"
+		fails="$fails until-gone-unchecked"
+		;;
+	esac
+elif [ -z "$sv_skip" ]; then
+	echo "$me: FAIL: mutant until-gone-unchecked does not apply"
+	fails="$fails until-gone-unchecked"
+fi
 
 # #741's cleanup, as a committed mutant (review round 1, spec I3): the
 # events file's rm -f dropped from bench_bounded_end, which bench_bounded's
@@ -1583,6 +1685,8 @@ if not os.environ.get("FAKE_LATE"):
         pass
 print(pid)' "$@" < /dev/null 2> /dev/null 9>&-) || exit 125
 case $g in '' | *[!0-9]*) exit 125 ;; esac
+# FIX321: a start slower than the case's old 10 s bound, set only by its proof
+[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
 echo "fake pid=$$ pgid=$g" >> "$FAKE_TAP"
 if [ -z "${FAKE_NOSPAWN:-}" ]; then
 	echo "spawned pid=$g pgid=$g" >&9
@@ -1607,7 +1711,10 @@ sv_lock126() {
 	held) _lhd=$_ld/gate ;;
 	late) _lhd=$_ld/gate _llt=1 ;;
 	esac
+	_l6b=$PROC_BOUND
+	PROC_BOUND=$PROC_HANG
 	proc_open "$_ld/fifo"
+	exec 3> "$_ld/fifo"
 	# the lock shell's lines go to the FIFO too; the command says
 	# "command-ended" there as it ends, so the lock shell's last line
 	# ("... have ended ...; freeing the lock") must come after it
@@ -1616,8 +1723,12 @@ sv_lock126() {
 	env TMPDIR="$_ld/tmp" BENCH_STATE="$_ld/state" FAKE_TAP="$_ld/fifo" FAKE_NOSPAWN="$_lns" FAKE_HOLD="$_lhd" FAKE_LATE="$_llt" \
 		sh "$1/scripts/bench/bench.sh" lock run t126 -- env PATH="$_lpath" SUPERVISE_CACHE="$_ld/cache" sh -c '. "$1/scripts/bench/core/common.sh"; . "$1/scripts/bench/core/lock.sh"
 trap '\''trap "" TERM; bench_stop_group "$BENCH_BOUNDED_PID" || :; echo "caller trapped 143"; exit 143'\'' TERM
-st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null > "$_ld/fifo" 2>&1 &
+st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "$2" "$3" || st=$?; echo "caller bounded $st $BENCH_BOUNDED_HOW"' x "$1" "$_ld/hold" "$_ld/fifo" < /dev/null >&3 2>&1 3>&- 5>&- 6<&- &
 	_lp=$!
+	# FIX321: the lock run holds the FIFO through its output alone, so end
+	# of file means it and all it started have ended; no wait below is on
+	# the clock (PROC_HANG reports a hang)
+	proc_launched
 	# the case holds the hold FIFO (fd 7) and a held stand-in's gate (fd 4)
 	# open for writing until its cleanup is done: a reader that reaches its
 	# open() only after the case wrote "go" still finds it there, where an
@@ -1630,11 +1741,11 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	[ "$_l6m" != term ] || _lw="caller trapped 143"
 	if ! proc_await 'fake *'; then
 		l126_why="the stand-in supervisor did not start"
+		if proc_hung; then l126_why="$l126_why: no line in $PROC_BOUND s (hung)"; else l126_why="$l126_why: the lock run ended first"; fi
 	else
 		_lg=${PROC_LINE##*pgid=}
 		_lf=${PROC_LINE#fake pid=}
 		_lf=${_lf%% *}
-		proc_alone
 		_lk=$_lg
 		if [ "$_l6m" = nospawn ]; then
 			_lk=$_lf
@@ -1731,6 +1842,7 @@ st=0; bench_bounded 30 sh -c "read x < \"\$0\"; echo command-ended >> \"\$1\"" "
 	exec 7>&-
 	if [ -n "$_lhd" ]; then exec 4>&-; fi
 	proc_close
+	PROC_BOUND=$_l6b
 	if [ -z "$l126_why" ]; then
 		_ll=$(env BENCH_STATE="$_ld/state" sh "$1/scripts/bench/bench.sh" lock status 2>&1)
 		[ "$_ll" = lock=free ] || l126_why="the lock was not freed once the group was gone: $_ll"
@@ -1797,13 +1909,18 @@ else
 	fi
 	# the mutant: the stand-in as it was, its parent making no group, so it
 	# names one that does not exist yet; the case must read the lock as not
-	# kept (it edits no file, so it is made in no copy)
+	# kept (it edits no file, so it is made in no copy). The one lock status
+	# read after "caller *" can come before the lock shell, finding no
+	# such group, frees the lock; the keep note then never comes, so "the
+	# lock shell did not say" refuses it too, as for the three file mutants
+	# (review round 1, correctness N2)
 	if [ -n "$mskip" ]; then
 		nskip=$((nskip + 1))
 	else
+		nsvmut=$((nsvmut + 1))
 		sv_lock126 "$here" late
 		case $l126_why in
-		'the lock was not kept'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
+		'the lock was not kept'* | 'the lock shell did not say'*) echo "$me: mutant group-late: refused by held ($l126_why)" ;;
 		*)
 			echo "$me: FAIL: mutant group-late passed the 126 held case: ${l126_why:-held}"
 			fails="$fails group-late"
@@ -2095,25 +2212,48 @@ sv_lockrun() {
 	_rb=$PROC_BOUND
 	PROC_BOUND=60
 	proc_open "$_rd/fifo"
+	# FIX321: the lock run holds the FIFO through fd 4 alone (opened here,
+	# closed in this shell once it is launched), so end of file means it
+	# and all it started have ended; LR_DELAY, set only by the proof, is a
+	# start slower than the old 60 s bound on "ready"
+	exec 4> "$_rd/fifo"
 	if [ "$2" = term ]; then
-		_rc='trap "" TERM; echo ready >> "$0"; exec sleep 120'
+		_rc='trap "" TERM; [ -z "${LR_DELAY:-}" ] || sleep "$LR_DELAY"; echo ready >> "$0"; exec sleep 120'
 	else
 		_rc='exec sleep 120'
 	fi
 	env TMPDIR="$_rd/tmp" BENCH_STATE="$_rd/state" BENCH_BOUNDED_TAP="$_rd/fifo" BENCH_STOP_GRACE=5 python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
-os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 &
+os.execvp(sys.argv[1], sys.argv[1:])' sh "$1/scripts/bench/bench.sh" lock run lr -- sh -c "$_rc" "$_rd/fifo" < /dev/null > "$_rd/out" 2>&1 5>&- 6<&- &
 	_rp=$!
+	exec 4>&-
+	proc_alone
 	_rg=
-	if ! proc_await 'spawned *'; then
-		lr_why="no spawned event from the lock run's supervisor within $PROC_BOUND s"
+	# the start, out of the timed window: "spawned" comes from the
+	# supervisor through its tee, and the term command's "ready" straight
+	# from the command, so either may come first; each wait reads to its
+	# line or to end of file (PROC_HANG reports a hang). From the signal on,
+	# the 60 s bound times the stop itself
+	_rsp= _rrd=
+	[ "$2" = term ] || _rrd=1
+	PROC_BOUND=$PROC_HANG
+	while { [ -z "$_rsp" ] || [ -z "$_rrd" ]; } && proc_await '*'; do
+		case $PROC_LINE in
+		'spawned '*) _rsp=$PROC_LINE ;;
+		ready) _rrd=1 ;;
+		esac
+	done
+	_rhow="the lock run ended first"
+	! proc_hung || _rhow="no line in $PROC_BOUND s (hung)"
+	PROC_BOUND=60
+	if [ -z "$_rsp" ]; then
+		lr_why="no spawned event from the lock run's supervisor: $_rhow"
 	else
-		_rg=${PROC_LINE##*pgid=}
-		proc_alone
+		_rg=${_rsp##*pgid=}
 		if [ "$2" = int ]; then
 			kill -s INT "$_rp"
-		elif ! proc_await ready; then
-			lr_why="the command did not say it ignores TERM"
+		elif [ -z "$_rrd" ]; then
+			lr_why="the command did not say it ignores TERM: $_rhow"
 		else
 			kill -s TERM "$_rp"
 			if ! proc_await 'signal name=TERM'; then
@@ -2551,4 +2691,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their 15 mutants, pyprobe and its 10 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 10 mutants)"
