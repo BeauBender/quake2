@@ -918,8 +918,10 @@ limit" "$out"
     want_rc e2e-lock-wait 0 $rc
     want_not e2e-lock-wait "timed out" "$out"
     want_not e2e-lock-wait "the host lock is off" "$out"
+    # one holder line per record, and nothing else but the count line that lock status ends with while
+    # cpu units are held ("cpu=N held=K", FIX323), which names no holder
     labs=$(cat "$w/lk-labels" 2>/dev/null)
-    [ "$(printf '%s\n' "$labs" | grep -c 'label=metalfx-report ')" -eq 2 ] && [ "$(printf '%s\n' "$labs" | wc -l | tr -d ' ')" -eq 2 ] ||
+    [ "$(printf '%s\n' "$labs" | grep -c 'label=metalfx-report ')" -eq 2 ] && [ "$(printf '%s\n' "$labs" | grep -vc '^cpu=')" -eq 2 ] ||
         ko e2e-lock-wait "the two records did not run under the generator's own hold: $labs"
     labs=$(cat "$w/lk-eng-labels" 2>/dev/null)
     [ -n "$labs" ] || ko e2e-lock-wait "the engine noted no holder"

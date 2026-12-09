@@ -88,20 +88,22 @@ it on and where it is documented; cvars are described in
   executable. Touch controls (a move stick, a look stick and buttons, drawn
   inside the safe area), a physical gamepad, and the game data from the
   Files app are in; `in_touch` turns the touch controls on or off. The
-  window follows the iPhone Duo's fold and unfold live, with no renderer
-  restart ([docs/runbook/TASK172.md](docs/runbook/TASK172.md)). See "iPhone
-  and iPad" in [doc/020_installation.md](doc/020_installation.md) and
-  "Touch controls" in [doc/040_cvarlist.md](doc/040_cvarlist.md).
+  window follows the iPhone Duo's change of size live, with no renderer
+  restart; a real fold is not shown yet. See "Game data on iPhone and
+  iPad", "Playing on iPhone and iPad" and "The iPhone Duo" in
+  [doc/020_installation.md](doc/020_installation.md) (the simulator build
+  is "iPhone and iPad (simulator)") and "Touch controls" in
+  [doc/040_cvarlist.md](doc/040_cvarlist.md).
 * **tvOS (Apple TV simulator).** `make ios IOS_SDK=appletvsimulator`. The
   menus work with the Siri Remote or a controller. A real Apple TV is not
-  verified. See "Apple TV (simulator)" in
-  [doc/020_installation.md](doc/020_installation.md) and
-  [docs/runbook/TASK23.md](docs/runbook/TASK23.md).
+  verified, and an Apple TV has no Files app, so how the game data gets
+  onto one is not settled. See "Apple TV (simulator)" in
+  [doc/020_installation.md](doc/020_installation.md).
 * **visionOS (Apple Vision Pro simulator).** `make ios IOS_SDK=xrsimulator`.
-  The game runs in a window on `ref_metal`, with the game data from the
-  Files app. It is not run on a headset. See "Apple Vision Pro
-  (simulator)" in [doc/020_installation.md](doc/020_installation.md) and
-  [docs/runbook/TASK175.md](docs/runbook/TASK175.md).
+  The game runs in a window on `ref_metal`, with the game data in the app's
+  *Documents* folder (the Files app), a controller and pinch input. It is
+  not run on a headset. See "Apple Vision Pro (simulator)" in
+  [doc/020_installation.md](doc/020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the
   vendored source in `third_party/SDL3/` into a static library, so Xcode's
   toolchain is all the build needs. PNG, JPEG and TGA textures are decoded
@@ -131,8 +133,8 @@ loaders.
 
 ## In progress
 
-Open cards that are `state:in-progress`. None of this is described as
-working.
+Open cards for work that is started, or that waits on a device or a
+decision. None of this is described as working.
 
 * HDR on an iPhone: the video menu says the display's headroom is
   unavailable ([#958](https://github.com/BeauBender/quake2/issues/958)); confirming it on an EDR iPhone ([#1033](https://github.com/BeauBender/quake2/issues/1033)); HDR in the
