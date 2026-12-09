@@ -47,6 +47,14 @@
 # GATE_PARENT is not passed on to the checks. When a check ends, what it
 # left running is ended the same way before the check is counted done.
 #
+# GATE_TIMES (TASK312; scripts/test.sh sets it) names a file: after each
+# check's status line, one line "ok|fail <seconds> <check>" is appended to
+# it, for the gate's own record (scripts/gate-times.sh). A write that fails
+# is ignored. It is taken only when it names a regular file that is not a
+# symbolic link (test.sh's mktemp file): an inherited value naming a FIFO
+# would block the scheduler in open(2), and a link would be written through.
+# GATE_TIMES is not passed on to the checks.
+#
 # Every check runs under a process supervisor of its own (lib/supervise.c in
 # this script's directory, TASK218; TASK221): the supervisor starts it as the
 # leader of a new process group, with every signal at its default, and owns
@@ -212,9 +220,14 @@ gate_flush() {
 			echo "$me: $_gfname: FAILED ($_gfwhy), $_gft s"
 			_gfailed="$_gfailed $_gfname"
 			_gnf=$((_gnf + 1))
+			_gfok=fail
 		else
 			echo "$me: $_gfname: ok, $_gft s"
+			_gfok=ok
 		fi
+		# the gate's record (GATE_TIMES): never a reason to fail
+		[ -z "$_gtimes" ] ||
+			{ printf '%s %s %s\n' "$_gfok" "$_gft" "$_gfname" >> "$_gtimes"; } 2> /dev/null || :
 		_gnext=$((_gnext + 1))
 	done
 }
@@ -290,6 +303,9 @@ gate_run_checks() {
 	unset GATE_PARENT
 	_gquick=${GATE_QUICK:-}
 	unset GATE_QUICK
+	_gtimes=${GATE_TIMES:-}
+	unset GATE_TIMES
+	if [ -n "$_gtimes" ] && { [ -L "$_gtimes" ] || [ ! -f "$_gtimes" ]; }; then _gtimes=; fi
 	_gj=$(gate_jobs)
 	case $_gj in *[!0-9]* | 0*)
 		echo "$me: GATE_JOBS must be a positive whole number, not '$_gj'" >&2
