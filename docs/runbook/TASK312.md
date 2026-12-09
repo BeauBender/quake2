@@ -91,20 +91,31 @@ EXIT trap.
 
 ## What changed
 
-- `scripts/test.sh`: `gate_record` runs `scripts/gate-times.sh record` once per run. The flag
-  `gate_rec` is set before the write, so a nested or re-entered stop path writes no second line,
-  and `|| :` keeps a failed write from changing the status. `gate_stop` writes the signal line
-  just before its `exit`. One EXIT trap, `gate_exit`, set right after the clock starts, writes
-  the pass line (`gate_passed`, set after the last echo), the fail line (a non-zero status), or a
-  signal line with status `null` (status 0 and no pass: bash runs the EXIT trap when a signal with
-  no trap of its own kills the shell). It takes over the lock's `trap gate_unwatch EXIT` and calls
-  `gate_unwatch` first, as that trap did. No signal trap, `set -m` or process group changed. The
-  selection lines go through `gate_say`, and the two makes set `gate_step`.
+As of review round 1 (the round-0 design and why it changed are in "Review round 1" below):
+
+- `scripts/test.sh`: one EXIT trap, `gate_exit`, set right after the clock starts, is the one
+  writer. It calls `gate_unwatch` first, as the lock's `trap gate_unwatch EXIT` that it takes over
+  did, then `gate_record`, which runs `scripts/gate-times.sh record`; `|| :` keeps a failed write
+  from changing the status. bash runs the EXIT trap once, so a run writes one line. `gate_step`
+  marks the steps where errexit is how a fail ends the run: `checks`, set just before the stop
+  traps, then `make server game` and `make test`. The trap writes:
+  - a pass line when `gate_passed` is set (after the last echo);
+  - inside a step, a fail line for a status from 1 to 128, and a signal line with the status for
+    one above 128 (`gate_stop`'s `exit 129`, `130` or `143`, or the scheduler or a make that a
+    signal killed);
+  - a signal line with status `null` for anything else: status 0 with no pass, or any status
+    outside a step (a signal with no trap of its own, in the selection or during a make).
+
+  `gate_stop` writes nothing itself; its `exit` runs the trap. No signal trap, `set -m` or process
+  group changed. The selection lines go through `gate_say`.
 - `scripts/gate-checks.sh`: after each status line it appends `ok|fail <seconds> <check>` to
-  `GATE_TIMES` (a `mktemp` file of test.sh) and ignores a failed write. It unsets `GATE_TIMES`
-  before any check runs.
+  `GATE_TIMES` (a `mktemp` file of test.sh) and ignores a failed write. It takes `GATE_TIMES`
+  only when it names a regular file that is not a symbolic link, and unsets it before any check
+  runs. `scripts/ci-checks.sh` unsets it with `GATE_PRE_PUSH_IN_IDENTITY_ENV`.
 - `scripts/gate-times.sh`: the writer (`record`) and the reader (`--since`). It is POSIX sh, and
-  uses only awk, git, date and sysctl.
+  uses only awk, git, date and sysctl. The writer refuses what would give a line the reader skips
+  (no wall seconds, no UTC time). Its messages name the record as "gate-times.jsonl in the git
+  common directory", never by its path.
 - The fields and the file are described in [doc/085](../../doc/085_unittests.md), "The gate's
   record".
 
@@ -112,11 +123,18 @@ Accepted limits:
 
 - The file is checked and then opened, so a FIFO swapped in between would block the writer. The
   git directory is the owner's own, so this is accepted.
-- A second signal that lands between `gate_rec=1` and the write gives no line, never two.
 - A line over the stdio buffer (about 4 KiB) can take more than one `write(2)`. A gate's line with
   about 70 checks is about 3 KiB.
-- After a nested stop, the record keeps the first stop's status (143) and the gate exits with the
-  nested one (129), as before this card.
+- A second signal while the line is written (the stop path's TERM, then HUP) runs the stop path
+  again: the line keeps the first status (143) and the gate exits with the second (129). A second
+  signal earlier in the stop path, while it waits for the scheduler, gives a line with the status
+  the gate exits with.
+- An errexit outside a step would be recorded as a signal with status `null`. None is expected:
+  every command there is guarded or is a condition. After the makes the only one is the
+  `the gate passed` line, which fails only on a closed standard output.
+- A run that ends before the trap is set writes nothing: the lock shell gone at the start
+  (`exit 143`), or a signal or errexit in the milliseconds between the lock's entry and the trap.
+  The lock's own `trap gate_unwatch EXIT` still covers that window.
 
 ## Proofs
 
@@ -138,3 +156,113 @@ after TERM during make: exit 143; record lines 1 (signal status=null)
 ```
 
 The reader's output for the first day after the merge is added when that day is over.
+
+## Review round 1
+
+The panel at `9a12183f5` found one Important and several Notes. Each claim was checked against
+the code before it was acted on.
+
+- **Correctness I1: a signal with no trap was recorded as a fail.** On bash 3.2 a signal with no
+  trap of its own runs the EXIT trap with `$?` set to the status of the command before it, not
+  128+N. The trace above saw 0 after a `sleep`; in the selection the command before is usually a
+  failed test, so the trap saw 1. Probe: `set -eu; trap 'echo "exit-trap sees $?" >&2' EXIT; !
+  true; sleep 3` with TERM during the sleep printed `exit-trap sees 1`, status 143. The round-0
+  trap took any non-zero status for a fail, so TERM in the selection wrote `fail` with status 1.
+  A make that a signal killed also wrote `fail` (errexit with 143), and a group TERM during a
+  make was a race between the two. The rule now is `gate_step`'s (see "What changed"). Under that
+  rule, `gate_stop`'s own write gave the same line as the trap (the `term-line-dropped` mutant
+  was no longer caught). So the trap is the one writer, and `gate_rec` went with the second
+  writer: bash runs the EXIT trap once. A nested stop now records the status the gate exits with.
+- **Correctness N3: the writer could emit what the reader skips.** That was `"wall_s":null` for
+  a start that is not whole seconds, and `"ts":null` for a clock with no UTC time. The writer
+  now refuses both with one warning line (status 1, ignored by test.sh), as it refuses an
+  unwritable record. A start with a leading zero is refused too: shell arithmetic reads it as
+  octal.
+- **Correctness N4: no mutant dropped `gate_unwatch` from the trap.** The new case `rwatch` runs
+  a passing gate under a faked lock (`BENCH_LOCK_ENTRY=gate` with a token, the case's shell
+  standing for the lock shell) with a `ps` on `PATH` that logs what it printed. Every process
+  that saw test.sh as its parent must be gone at once, and none may ever have seen another
+  parent. Without `gate_unwatch` the watcher sees launchd as its parent on its next poll and
+  exits; the case caught that mutant in 5 of 5 runs at a load of 11.
+- **Security N1: `GATE_TIMES` on the CI path.** It is unset in `scripts/ci-checks.sh`, and the
+  scheduler takes it only as a regular file that is not a link.
+- **Security N2: two test commands ran with the caller's `GIT_DIR`.** These were the direct write
+  in `rjson` and the `git init` in `rreader`. They now run under rlay's
+  `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR`, and so do the reader runs
+  of `rreader` and `rjs`'s `rev-parse`.
+- **Security N3: the messages printed the record's absolute path.** They now name it as
+  "gate-times.jsonl in the git common directory".
+- **Spec I1: no gate evidence for the head.** Met by the plain gate run at the final commit.
+- **Correctness N2: bytes above 126 read back as Latin-1.** Not changed: the line parses, the
+  mapping can be undone, and every value written today is ASCII.
+
+### Round 1 proofs
+
+On the 6-core build VM, at a 1-minute load of 12 to 23 (other lanes).
+
+`tests/check-gate-quick.sh`: 14 cases ok, 28 mutants caught. The new cases are `rsig`, `rwatch`
+and `rtimes`. `rfail` adds a scheduler that refuses its arguments (`failed: ["checks"]`).
+`rrefuse` and `rreader` add that no message names a path. `rreader` adds the writer-to-reader
+round trip. The new mutants are the step guard dropped, a killed step counted as a fail, the
+checks step not marked, a second writer in the stop path, `gate_unwatch` dropped, `GATE_TIMES`
+taken when it is a link or a FIFO, the wall and ts refusals dropped, and a warning and the
+reader's refusal that print the path. `term-line-dropped` now drops the trap's signal line, and
+`second-line` went with its guard.
+
+`rsig` before the fix (at `1dfa32ad5`):
+
+```
+check-gate-quick: record: outcome is 'fail', not 'signal'
+check-gate-quick: rsig: the line of a gate ended by SIGTERM in the selection is wrong
+check-gate-quick: record: outcome is 'fail', not 'signal'
+check-gate-quick: rsig: the line of a gate whose make SIGTERM killed is wrong
+  FAIL rsig
+```
+
+The disposition probe, extended: test.sh on a copy of the gate's layout, `BENCH_LOCK=0`,
+started with job control on so that it leads a process group of its own, for origin/main
+(`base`), the round-0 head (`9a12183f5`) and this head. The exit status is the same on every
+path; only the record changes:
+
+```
+base   pass           exit   0; record lines 0
+round0 pass           exit   0; record lines 1 (pass status=0 failed=[];)
+head   pass           exit   0; record lines 1 (pass status=0 failed=[];)
+base   failcheck      exit   1; record lines 0
+round0 failcheck      exit   1; record lines 1 (fail status=1 failed=["check-zz.sh"];)
+head   failcheck      exit   1; record lines 1 (fail status=1 failed=["check-zz.sh"];)
+base   failmake       exit   2; record lines 0
+round0 failmake       exit   2; record lines 1 (fail status=2 failed=["make server game"];)
+head   failmake       exit   2; record lines 1 (fail status=2 failed=["make server game"];)
+base   termchecks     exit 143; record lines 0
+round0 termchecks     exit 143; record lines 1 (signal status=143 failed=[];)
+head   termchecks     exit 143; record lines 1 (signal status=143 failed=[];)
+base   hupchecks      exit 129; record lines 0
+round0 hupchecks      exit 129; record lines 1 (signal status=129 failed=[];)
+head   hupchecks      exit 129; record lines 1 (signal status=129 failed=[];)
+base   intchecks      exit 130; record lines 0
+round0 intchecks      exit 130; record lines 1 (signal status=130 failed=[];)
+head   intchecks      exit 130; record lines 1 (signal status=130 failed=[];)
+base   termsel        exit 143; record lines 0
+round0 termsel        exit 143; record lines 1 (fail status=1 failed=[];)
+head   termsel        exit 143; record lines 1 (signal status=null failed=[];)
+base   termmake       exit 143; record lines 0
+round0 termmake       exit 143; record lines 1 (signal status=null failed=[];)
+head   termmake       exit 143; record lines 1 (signal status=null failed=[];)
+base   hupmake        exit 129; record lines 0
+round0 hupmake        exit 129; record lines 1 (signal status=null failed=[];)
+head   hupmake        exit 129; record lines 1 (signal status=null failed=[];)
+base   grouptermmake  exit 143; record lines 0
+round0 grouptermmake  exit 143; record lines 1 (signal status=null failed=[];)
+head   grouptermmake  exit 143; record lines 1 (signal status=null failed=[];)
+base   killedmake     exit 143; record lines 0
+round0 killedmake     exit 143; record lines 1 (fail status=143 failed=["make server game"];)
+head   killedmake     exit 143; record lines 1 (signal status=143 failed=[];)
+```
+
+(`termsel`: TERM while the selector runs; `grouptermmake`: TERM to the run's process group
+during a make; `killedmake`: a make that sends itself TERM.)
+
+The GIT_* scrub: with `GIT_DIR` exported to a decoy repository, the cases `rpass`, `rjson`,
+`rreader` and `rwatch` pass and leave the decoy untouched. The same cases at `6f2f686c1`, before
+the scrub, fail and append a line to the decoy's `gate-times.jsonl`.
