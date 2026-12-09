@@ -500,9 +500,16 @@ freed row. `scripts/lib/grant.sh` is sourced (`bench_grant`) only in `lock run`,
   before 3b-2 (one that still defines `bench_lock_acquire`). The removal also takes
   FIX324's additions: `bench_lock_old_records`, `bench_lock_old_recs_live`,
   `bench_lock_old_where`, `bench_lock_old_met`, `bench_lock_status_bridge`,
-  `bench_lock_word`, the `bridge=held`, `lock=waiting` and `bridge-older=` lines of
-  `lock status`, `bridge_pre`, `bridge_unfifo`, the cases `t_lock_bridge_status` and
-  `t_lock_bridge_log`, and FIX324's thirteen mutants.
+  `bench_lock_word`, `bench_lock_old_holder` (the one reader of the holder file),
+  `bench_lock_hand_rm` as the bridge line uses it, the `bridge=held`, `lock=waiting`
+  and `bridge-older=` lines of `lock status` (with their `alive=unknown
+  holder=not-regular` form for a holder file that is not a regular file, and the
+  `hand=<ids>` field with the `hand=<id> rm -f '<state>/lock/untold.<id>'` lines that
+  follow it), `bridge_pre`, `bridge_unfifo`, the cases `t_lock_bridge_status` and
+  `t_lock_bridge_log`, FIX324's fourteen mutants (the thirteen of round 1 and
+  `bridge-holder-read-any`), and the entry `check-bench.sh|CHECK_BENCH_REQUIRE` of the
+  unforced list in `tests/check-require-guards.sh` (the pre-3b-1 guard of
+  `t_lock_bridge`).
 - `lock status` parses `grant --status`: `label=` is the rest of the line, every other
   field its first match before it (labels may hold any byte but the controls and need
   not be valid UTF-8). One `lock=held label= pid= child= alive=yes since= needs=` line
