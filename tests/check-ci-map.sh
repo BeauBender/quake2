@@ -84,7 +84,12 @@
 #     "mutants" line for its own file, reads its switch CHECK_<NAME>_MUTANTS
 #     on one line, as [ "${CHECK_<NAME>_MUTANTS:-}" = 0 ] (unset runs every
 #     mutant), and every file its mutants change (read from the check) is
-#     matched by one of its "mutants" globs or a "full" glob. Every
+#     matched by one of its "mutants" globs or a "full" glob; so is each
+#     file the mutants of the fast check-grant change (FIX316 round 1).
+#     FIX316: a check that reads its switch has a "mutants" line; one whose
+#     tests copy a scripts/lib/ file into a tree has a "mutants" or "full"
+#     glob for it; every file of scripts/lib/ is named by a glob of a named
+#     check that is not a catch-all. Every
 #     "mutants" glob is textually under a "harness" glob of its check, an
 #     "all" or a "full" glob (equal to one, or starting with the text of one
 #     that ends in its only "*"), so a "mutants" line is never a harness
@@ -144,7 +149,11 @@ REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-g
 MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh check-gate-parallel.sh check-bench-entry.sh"
 # the fast and ios checks with a "mutants" line (TASK310): they run on every
 # change, so their lines are no trigger and need no "harness" glob over them
-FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh"
+FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh check-grant.sh"
+# of those, the ones whose mutated files mutfiles reads from the check, so
+# that (f)'s glob rule holds for them as for MUT_CHECKS (FIX316 round 1);
+# the mutants of the others edit scratch copies, mapped by hand
+FAST_MUTFILES="check-grant.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -240,6 +249,10 @@ mutfiles() {
 			awk -F'|' -v q="'" '$0 ~ ("^\t" q "[A-Z0-9_]+_REQUIRE\\|check-[a-z0-9-]+\\.sh\\|") { print "tests/" $2 }' "$r/tests/$n"
 			awk '/^tree "\$_d" check-[a-z0-9-]+\.sh$/ { print "tests/" $3 }' "$r/tests/$n"
 			;;
+		check-grant.sh)
+			# each mutant is a sed of $src, the grant's source (src=$root/...)
+			awk '/^src=\$root\// { s = substr($0, 11) } /^\tmutant / { print s }' "$r/tests/$n"
+			;;
 	esac | sort -u | while IFS= read -r f; do
 		# (a directory is one mutant's own scratch entry, not a file it changes)
 		if [ -f "$r/$f" ]; then printf '%s\n' "$f"; elif [ ! -d "$r/$f" ]; then printf 'missing:%s\n' "$f"; fi
@@ -298,6 +311,24 @@ mut_under() {
 	)
 }
 
+# mutfiles_reached <root> <check>: each file the mutants of <check> change
+# (mutfiles, at least one) is matched by a "mutants <check>" or a "full"
+# glob of the map under <root>
+mutfiles_reached() {
+	local r=$1 n=$2 f rf=0
+	f=$(mutfiles "$r" "$n")
+	[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; return 1; }
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		case $f in
+			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
+		esac
+		mut_reached "$r/$MAP" "$n" "$f" ||
+			{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
+	done <<< "$f"
+	return $rf
+}
+
 # mut_static <root>: (f)'s rules on the map and the four checks
 mut_static() {
 	local r=$1 m=$1/$MAP n v rd f k gl x mf=0
@@ -319,20 +350,13 @@ mut_static() {
 			echo "tests/$n does not read $v on one line as [ \"\${$v:-}\" = 0 ] (unset must run every mutant)"
 			mf=1
 		fi
-		f=$(mutfiles "$r" "$n")
-		[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; mf=1; }
-		while IFS= read -r f; do
-			[ -n "$f" ] || continue
-			case $f in
-				missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; mf=1; continue ;;
-			esac
-			mut_reached "$m" "$n" "$f" ||
-				{ echo "the mutants of $n change $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; mf=1; }
-		done <<< "$f"
+		mutfiles_reached "$r" "$n" || mf=1
 	done
 	# TASK310: each fast or ios check with mutants has its own-file line and
-	# reads its switch as the others do
+	# reads its switch as the others do; FIX316 round 1: one whose mutated
+	# files mutfiles reads (FAST_MUTFILES) has a glob for each, as above
 	for n in $FAST_MUT_CHECKS; do
+		case " $FAST_MUTFILES " in *" $n "*) mutfiles_reached "$r" "$n" || mf=1 ;; esac
 		grep -qxF "mutants $n tests/$n" "$m" ||
 			{ echo "$MAP has no \"mutants $n tests/$n\" line: a change to the check would not run its mutants"; mf=1; }
 		v=$(mvar "$n")
@@ -344,6 +368,70 @@ mut_static() {
 		fi
 	done
 	return $mf
+}
+
+# fix316_static <root>: FIX316's two rules (docs/runbook/FIX316.md). A check
+# that reads its CHECK_<NAME>_MUTANTS switch has a "mutants" line in the map
+# (else the gate cannot say when its mutants run, and they run every time).
+# Every file under scripts/lib/ is claimed by a "harness", "mutants" or
+# "full" glob that names only some of the directory's files: a glob that
+# matches every file of scripts/lib/ (scripts/lib/*, scripts/*, *) is a
+# catch-all and claims none, so a new file there must be named by a check
+fix316_static() {
+	local r=$1 m=$1/$MAP f n v k gl x ff=0 lib nf nm hit
+	for f in "$r"/tests/check-*.sh; do
+		[ -f "$f" ] || continue
+		n=${f##*/}
+		v=$(mvar "$n")
+		grep -v '^[[:space:]]*#' "$f" | grep -qF "$v" || continue
+		grep -q "^mutants $n " "$m" ||
+			{ echo "tests/$n reads $v but $MAP has no \"mutants $n\" line: its mutants would run on every change"; ff=1; }
+	done
+	# a check whose tests copy a scripts/lib/ file into a tree (or copy all of
+	# scripts/) has a "mutants" or "full" glob for that file, with no
+	# exemption for a tree the plain cases build: a mutant can run that case
+	# (FIX316 round 1: check-metalfx-report's lock mutants run the e2e-lock
+	# trees, which copy the grant)
+	for n in $MUT_CHECKS; do
+		[ -f "$r/tests/$n" ] || continue
+		x=$(grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -E '(^|[[:space:]])cp ' |
+			grep -oE "lib/(supervise|grant|bounded|outpath)\.(sh|c|py)" | sort -u)
+		if grep -v '^[[:space:]]*#' "$r/tests/$n" | grep -qE 'cp -R "\$(here|root)/scripts"'; then
+			x=$(cd "$r" && find scripts/lib -type f | sed 's|^scripts/||' | sort -u)
+		fi
+		for f in $x; do
+			mut_reached "$m" "$n" "scripts/$f" ||
+				{ echo "tests/$n copies scripts/$f into a tree, which no \"mutants $n\" or \"full\" glob of $MAP matches"; ff=1; }
+		done
+	done
+	lib=$(cd "$r" 2> /dev/null && find scripts/lib -type f 2> /dev/null | sort)
+	[ -n "$lib" ] || { echo "no file under $r/scripts/lib (the guard fails closed)"; return 1; }
+	nf=$(printf '%s\n' "$lib" | grep -c .)
+	while IFS= read -r f; do
+		hit=0
+		while read -r k n gl x; do
+			case $k in
+				harness | mutants) [ -n "$gl" ] || continue ;;
+				full) gl=$n ;;
+				*) continue ;;
+			esac
+			(
+				shopt -s nocasematch
+				set -f
+				# shellcheck disable=SC2254 # the glob is the pattern
+				case $f in $gl) ;; *) exit 1 ;; esac
+				nm=0
+				while IFS= read -r x; do
+					# shellcheck disable=SC2254
+					case $x in $gl) nm=$((nm + 1)) ;; esac
+				done <<< "$lib"
+				[ "$nm" -lt "$nf" ]
+			) && { hit=1; break; }
+		done < <(sed 's/#.*//' "$m")
+		[ "$hit" = 1 ] ||
+			{ echo "$f is claimed by no named check of $MAP: a \"harness\", \"mutants\" or \"full\" glob that is not a catch-all must name it (a change to it would otherwise run every check or none)"; ff=1; }
+	done <<< "$lib"
+	return $ff
 }
 
 # ---- (a) and (b): static_ok <root> ----------------------------------------
@@ -508,6 +596,7 @@ static_ok() {
 	! grep -qF '"context": "invariants_macos"' "$r/.github/rulesets/main-protect.json" ||
 		{ echo ".github/rulesets/main-protect.json requires invariants_macos, a job name the matrix no longer has"; sf=1; }
 	mut_static "$r" || sf=1
+	fix316_static "$r" || sf=1
 	return $sf
 }
 
@@ -696,6 +785,11 @@ mut_cases() {
 	paths "$l" scripts/bench/core/common.sh
 	member bench-core "$(sel "$s" "$m" mutants "$l")" out check-bench.sh check-bounded-run.sh check-metalfx-report.sh || cf=1
 	member bench-core:rg "$(sel "$s" "$m" mutants "$l")" in check-require-guards.sh || cf=1
+	# FIX316: a grant change runs check-grant's mutants and the checks whose
+	# trees copy and run the grant, with their mutants
+	paths "$l" scripts/lib/grant.c
+	member grant "$(sel "$s" "$m" harness "$l")" in check-metalfx-report.sh check-bench.sh check-bench-entry.sh check-bounded-run.sh || cf=1
+	member grant:mutants "$(sel "$s" "$m" mutants "$l")" out check-grant.sh check-metalfx-report.sh check-bench.sh check-bench-entry.sh check-bounded-run.sh || cf=1
 	paths "$l" scripts/metalfx-report/ssim.c
 	expect ssim "$(minus "$MALL" check-metalfx-report.sh)" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	paths "$l" tests/check-ref-metal.sh
@@ -874,7 +968,7 @@ e2e_cases() {
 	expect mut-schedule "" "$(cm "$d" schedule harness)" || cf=1
 	# (TASK310) the fast group's check-ci-map and the ios group's check-ios have
 	# a "mutants" line, and this change reaches neither's mutants
-	expect mut-fast "CHECK_CI_MAP_MUTANTS=0" "$(cm "$d" pull_request fast)" || cf=1
+	expect mut-fast "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0" "$(cm "$d" pull_request fast)" || cf=1
 	expect mut-ios "CHECK_IOS_MUTANTS=0" "$(cm "$d" pull_request ios)" || cf=1
 	printf '#!/bin/bash\n[ "$2" != mutants ] || exit 1\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
 	cp "$tmp/sel.keep" "$d/scripts/ci-select-real.sh"
@@ -1055,8 +1149,8 @@ gt_cases() {
 		gt_run "$d"
 		gt_left src-only "$d" "$(minus "$HALL" $rg)" || cf=1
 		# TASK257: the mutants of the one that runs are not run, and said
-		expect src-only:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
-		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-ios\.sh check-ref-metal\.sh check-require-guards\.sh$' ||
+		expect src-only:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-grant\.sh check-ios\.sh check-ref-metal\.sh check-require-guards\.sh$' ||
 			{ echo "case src-only:mutants: no 'mutants not run' line naming check-require-guards.sh"; cf=1; }
 	fi
 	# each of the other three sources with a committed src/ change (which
@@ -1110,7 +1204,7 @@ gt_cases() {
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
 		# check-bench.sh is its own and check-require-guards' mutant path
-		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -1219,10 +1313,10 @@ gt_cases() {
 		fi
 		gt_run "$d"
 		gt_left "$s" "$d" "$HALL" || cf=1
-		expect "$s:mutants" "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+		expect "$s:mutants" "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check runs, as in CI: the selector chose none' ||
 			{ echo "case $s: no 'no harness check runs, as in CI: the selector chose none' line"; cf=1; }
-		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-ios\.sh check-ref-metal\.sh$' ||
+		printf '%s\n' "$GO" | grep -q '^test\.sh: mutants not run, .*: check-ci-map\.sh check-grant\.sh check-ios\.sh check-ref-metal\.sh$' ||
 			{ echo "case $s:mutants: no 'mutants not run' line naming the three checks that run"; cf=1; }
 	done
 	# a change under src/game/ alone: the map sends every src/ path to
@@ -1233,7 +1327,7 @@ gt_cases() {
 			g "$d" add -A && g "$d" commit -q -m game || return 1
 		gt_run "$d"
 		gt_left src-game "$d" "$(minus "$HALL" $rg)" || cf=1
-		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+		expect src-game:mutants "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
 	fi
 	# a path in no map entry: the selector chooses every harness check and
 	# its mutants mode none, so every check and every mutant runs
@@ -1341,9 +1435,11 @@ tree() {
 	mkdir -p "$1/tests" "$1/scripts" "$1/.github/workflows" "$1/.github/rulesets"
 	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt "$MAP" "$1/tests/"
 	cp "$SEL" "$1/scripts/"
-	# the files the mutants of MUT_CHECKS change, for (f)'s rule
+	mkdir -p "$1/scripts/lib" && cp scripts/lib/* "$1/scripts/lib/"
+	# the files the mutants of MUT_CHECKS and FAST_MUTFILES change, for (f)'s
+	# rule
 	local n f
-	for n in $MUT_CHECKS; do
+	for n in $MUT_CHECKS $FAST_MUTFILES; do
 		mutfiles . "$n"
 	done | sort -u | while IFS= read -r f; do
 		case $f in missing:* | tests/*) continue ;; esac
@@ -1386,6 +1482,31 @@ mut() {
 	[ -z "${1-}" ] || swap "$tmp/mut/$1" "$2" "$3" || bad "mutant: no single line '$2' in $1"
 }
 
+mut "" "" ""
+awk '!/^mutants check-bench-entry\.sh scripts\/lib\/grant\*/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
+refused fix316-lib-copy-unmatched static 'tests/check-bench-entry.sh copies scripts/lib/grant.c into a tree'
+# FIX316 round 1: check-metalfx-report's lock mutants run the trees that copy
+# the grant, so its grant copies have no exemption either
+mut "" "" ""
+awk '!/^mutants check-metalfx-report\.sh scripts\/lib\/grant\*$/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
+refused fix316-metalfx-grant-unmapped static 'tests/check-metalfx-report.sh copies scripts/lib/grant.c into a tree'
+# FIX316: a check that reads its CHECK_<NAME>_MUTANTS switch with no "mutants"
+# line, and a file of scripts/lib/ that only a catch-all glob names
+mut "" "" ""
+awk '!/^mutants check-grant\.sh /' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
+refused fix316-no-mutants-line static 'reads CHECK_GRANT_MUTANTS but'
+# FIX316 round 1: the fast check-grant keeps a "mutants" line for the file
+# its mutants change (FAST_MUTFILES), not only for its own file
+mut "" "" ""
+awk '!/^mutants check-grant\.sh scripts\/lib\/grant\.c$/' "$tmp/mut/$MAP" > "$tmp/mut/m" && mv "$tmp/mut/m" "$tmp/mut/$MAP"
+refused fix316-grant-src-unmapped static 'the mutants of check-grant.sh change scripts/lib/grant.c'
+mut "" "" ""
+printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
+refused fix316-lib-unclaimed static 'scripts/lib/zz-new.sh is claimed by no named check'
+mut "" "" ""
+printf '%s\n' 'harness check-gate-parallel.sh scripts/lib/*' >> "$tmp/mut/$MAP"
+printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
+refused fix316-lib-catch-all static 'scripts/lib/zz-new.sh is claimed by no named check'
 # a fail-open selector: a path no entry accounts for runs nothing
 mut "$SEL" '	if [ "$acc" != 1 ]; then' '	if false; then'
 refused fail-open sel "case unmapped:"
