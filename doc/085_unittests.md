@@ -67,8 +67,11 @@ that ends before it starts its clock writes nothing: the lock refused, or
 the lock shell was gone at the start. The record is written only when the
 file is absent or is a regular file that is not a symbolic link and can be
 written. Anything else (a FIFO, a link, a directory, a read-only file) gets
-one warning line on standard error and no write. A failed write never
-changes the gate's exit status. No host or account name is written.
+one warning line on standard error and no write. So does a clock that
+cannot be read, or reads before the gate's start: the line would have no
+time or no wall seconds, and the reader below takes no such line. A failed
+write never changes the gate's exit status. No host or account name is
+written.
 
 The fields, in this order:
 

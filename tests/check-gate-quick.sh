@@ -47,7 +47,9 @@
 #           lines that parse (python3; without it, not parsed);
 #   rreader scripts/gate-times.sh --since prints the count, median and max
 #           per outcome, skips and counts a line it cannot parse, and
-#           refuses a malformed --since.
+#           refuses a malformed --since; the writer refuses what would give
+#           a line the reader skips (no wall seconds, no UTC time), and the
+#           reader takes every line the writer wrote.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -588,6 +590,42 @@ gate-times: 2 lines skipped: they do not parse'
 	_rc=0
 	(cd "$d/r" && sh "${RECW:-$RECWRITER}" > /dev/null 2>&1) || _rc=$?
 	[ "$_rc" -eq 2 ] || { say "rreader: no --since gave status $_rc"; return 1; }
+	# the writer writes no line the reader skips: a start that is not whole
+	# seconds or is after the clock, or a clock with no UTC time (a date
+	# that fails for -u), is refused (status 1, one warning line); then the
+	# reader takes every line the writer wrote
+	mkdir "$d/w" "$d/fbin"
+	printf '#!/bin/sh\n[ "$1" != -u ] || exit 1\nexec /bin/date "$@"\n' > "$d/fbin/date"
+	chmod +x "$d/fbin/date"
+	(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git init -q) || { say "rreader: no scratch repository"; return 1; }
+	_rn=$(date +%s)
+	for _rs in empty word future noutc ok ok2; do
+		_rp=$PATH
+		case $_rs in
+			empty) _rt= ;;
+			word) _rt=x ;;
+			future) _rt=$((_rn + 3600)) ;;
+			noutc) _rt=$((_rn - 5)) _rp=$d/fbin:$PATH ;;
+			ok) _rt=$((_rn - 5)) ;;
+			ok2) _rt=$((_rn - 9)) ;;
+		esac
+		_rc=0
+		(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR PATH="$_rp" \
+			sh "${RECW:-$RECWRITER}" record pass 0 "$_rt" '' '' '' sel) > "$d/wout" 2>&1 || _rc=$?
+		case $_rs in
+			ok*) [ "$_rc" -eq 0 ] || { say "rreader: the writer ($_rs) gave status $_rc"; return 1; } ;;
+			*)
+				[ "$_rc" -eq 1 ] && [ "$(grep -c '^gate-times: warning: ' "$d/wout")" -eq 1 ] ||
+					{ say "rreader: the writer ($_rs start) gave status $_rc, not 1 with one warning"; return 1; }
+				;;
+		esac
+	done
+	_rg=$(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2000-01-01 2>&1) ||
+		{ say "rreader: status $? reading the writer's lines"; return 1; }
+	_rl=$(wc -l < "$d/w/.git/gate-times.jsonl" | tr -d ' ')
+	printf '%s\n' "$_rg" | grep -qx "gate-times: since 2000-01-01T00:00:00Z: $_rl runs" &&
+		printf '%s\n' "$_rg" | grep -qx 'gate-times: 0 lines skipped: they do not parse' && [ "$_rl" -eq 2 ] ||
+		{ say "rreader: of the writer's $_rl lines (2 wanted) the reader printed: $(printf '%s' "$_rg" | tr '\n' '|')"; return 1; }
 }
 
 RED_WALL=
@@ -645,6 +683,8 @@ mutant quote-raw rjson RECW "$RECWRITER" 'if (c == q) o = o bs q' 'if (0) o = o'
 mutant control-raw rjson RECW "$RECWRITER" 'if (k < 32 || k > 126)' 'if (k < 1)'
 mutant reader-bad-since rreader RECW "$RECWRITER" '	gt_usage "--since $1 is not' '	: "--since $1 is not'
 mutant reader-dies rreader RECW "$RECWRITER" '{ bad++; next }' '{ exit 1 }'
+mutant wall-null rreader RECW "$RECWRITER" "case \$GT_WALL in '' | -*) gt_warn" "case \$GT_WALL in '' | -*) :"
+mutant ts-null rreader RECW "$RECWRITER" '*) gt_warn "the clock cannot be read (UTC)"' '*) :'
 
 if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"

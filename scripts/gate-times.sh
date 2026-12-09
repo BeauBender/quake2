@@ -14,9 +14,9 @@
 #   path that is not a regular file, status 1. No record yet: 0 runs.
 #
 # scripts/gate-times.sh record <outcome> <status> <t0> <load0> <checks> <step> <selection>
-#   The writer, run by scripts/test.sh once per run (its EXIT trap, and
-#   gate_stop on a signal): <outcome> pass, fail or signal; <status> the
-#   gate's exit status (empty: unknown); <t0> its start, in epoch seconds;
+#   The writer, run by scripts/test.sh once per run (its EXIT trap):
+#   <outcome> pass, fail or signal; <status> the gate's exit status (empty:
+#   unknown); <t0> its start, in epoch seconds;
 #   <load0> sysctl -n vm.loadavg at start; <checks> the scheduler's
 #   per-check lines ("ok|fail <seconds> <name>", scripts/gate-checks.sh,
 #   GATE_TIMES), or empty; <step> the step that ran last (checks, or the
@@ -27,7 +27,9 @@
 #   git work tree. Anything else (a FIFO, a link, a directory, a file it
 #   cannot write, no git directory) gets one warning line on standard error,
 #   no write, and status 1, which test.sh ignores: the record never changes
-#   the gate's outcome. The line is appended with one printf of the whole
+#   the gate's outcome. So does a line the reader would skip: a <t0> that is
+#   not whole seconds, or a clock that cannot be read or reads before <t0>
+#   (no wall seconds, no ts). The line is appended with one printf of the whole
 #   line. Every string is escaped for JSON byte by byte (a quote, a
 #   backslash, and a byte below 32 or above 126 as \u00XX), so any value
 #   gives a line that parses. No host or account name is written.
@@ -68,9 +70,17 @@ gt_record() {
 		gt_warn "$gt_f cannot be written"
 	fi
 	GT_OUTCOME=$1 GT_STATUS=$2 GT_LOAD0=$4 GT_STEP=$6 GT_SEL=$7
+	# the reader (gt_read) skips a line with no wall seconds or no ts, so
+	# none is written
 	GT_WALL=
-	case $3 in '' | *[!0-9]*) ;; *) GT_WALL=$(($(date +%s) - $3)) ;; esac
+	gt_now=$(date +%s 2> /dev/null) || gt_now=
+	case $3:$gt_now in *[!0-9:]* | :* | *: | 0?*:*) ;; *) GT_WALL=$((gt_now - $3)) ;; esac
+	case $GT_WALL in '' | -*) gt_warn "no wall time: the start time is not whole seconds, or the clock cannot be read or reads before it" ;; esac
 	GT_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2> /dev/null) || GT_TS=
+	case $GT_TS in
+		[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+		*) gt_warn "the clock cannot be read (UTC)" ;;
+	esac
 	GT_HEAD=$(git rev-parse -q --verify HEAD 2> /dev/null) || GT_HEAD=
 	GT_TREE=$(git rev-parse -q --verify 'HEAD^{tree}' 2> /dev/null) || GT_TREE=
 	GT_LOAD1=$(sysctl -n vm.loadavg 2> /dev/null) || GT_LOAD1=
@@ -135,7 +145,7 @@ gt_record() {
 			for (i = 1; i <= n; i++) if (sl[i] != "") sel = sel (sel == "" ? "" : ",") js(sl[i])
 			ts = ENVIRON["GT_TS"]
 			printf "{\"v\":1,\"ts\":%s,\"head\":%s,\"tree\":%s,\"outcome\":%s,\"status\":%s,\"wall_s\":%s,", \
-				ts ~ /^[0-9TZ:-]+$/ ? "\"" ts "\"" : "null", hex(ENVIRON["GT_HEAD"]), hex(ENVIRON["GT_TREE"]), \
+				"\"" ts "\"", hex(ENVIRON["GT_HEAD"]), hex(ENVIRON["GT_TREE"]), \
 				js(E["o"]), num(ENVIRON["GT_STATUS"]), num(ENVIRON["GT_WALL"])
 			printf "\"failed\":[%s],\"selection\":[%s],\"gate_jobs\":%s,\"bench_lock\":%s,", \
 				fl, sel, opt(ENVIRON["GT_JOBS_SET"], ENVIRON["GT_JOBS"]), opt(ENVIRON["GT_LOCK_SET"], ENVIRON["GT_LOCK"])
