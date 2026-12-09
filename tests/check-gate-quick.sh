@@ -41,7 +41,8 @@
 #           parent before it exits: no process outlives it seeing another
 #           parent;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
-#           unwritable file: status 0, one warning line, nothing written;
+#           unwritable file: status 0, one warning line that names no path,
+#           nothing written;
 #   rtimes  the scheduler with GATE_TIMES a symbolic link or a FIFO: no line
 #           written through it or into it;
 #   rjson   a check name, a BENCH_LOCK, a step and selection lines holding a
@@ -51,7 +52,8 @@
 #           per outcome, skips and counts a line it cannot parse, and
 #           refuses a malformed --since; the writer refuses what would give
 #           a line the reader skips (no wall seconds, no UTC time), and the
-#           reader takes every line the writer wrote.
+#           reader takes every line the writer wrote; a record that is a
+#           directory: status 1 and a message that names no path.
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
@@ -61,9 +63,10 @@
 # fail, the checks step not marked), the watcher left running at the exit,
 # a failed write that changes the status, GATE_TIMES passed to the checks,
 # not written, or taken when it is a link or a FIFO, a link followed, a
-# FIFO written, a quote or a control byte left raw, a line with no wall
-# seconds or no UTC time written, a malformed --since taken, and the
-# reader stopped by a bad line.
+# FIFO written, a warning or the reader's refusal that prints the record's
+# path, a quote or a control byte left raw, a line with no wall seconds or
+# no UTC time written, a malformed --since taken, and the reader stopped by
+# a bad line.
 #
 # Every run here has a wall bound (60 s); a run that outlives it fails its
 # case and is stopped (SIGTERM, which the gate and its scheduler pass to
@@ -519,6 +522,7 @@ c_rrefuse() {
 		fi
 		[ "$rc" -eq 0 ] || { say "rrefuse: $_rk: the gate gave status $rc"; return 1; }
 		[ "$(grep -c '^gate-times: warning: ' "$d/out")" -eq 1 ] || { say "rrefuse: $_rk: not one warning line"; return 1; }
+		if grep '^gate-times: warning: ' "$d/out" | grep -q /; then say "rrefuse: $_rk: the warning names a path"; return 1; fi
 		[ ! -s "$d/target" ] || { say "rrefuse: $_rk: the line was written through it"; return 1; }
 		case $_rk in
 			dir) [ -z "$(ls -A "$rf")" ] || { say "rrefuse: dir: written into"; return 1; } ;;
@@ -658,6 +662,14 @@ gate-times: 2 lines skipped: they do not parse'
 	printf '%s\n' "$_rg" | grep -qx "gate-times: since 2000-01-01T00:00:00Z: $_rl runs" &&
 		printf '%s\n' "$_rg" | grep -qx 'gate-times: 0 lines skipped: they do not parse' && [ "$_rl" -eq 2 ] ||
 		{ say "rreader: of the writer's $_rl lines (2 wanted) the reader printed: $(printf '%s' "$_rg" | tr '\n' '|')"; return 1; }
+	# a record that is not a regular file: status 1, and the message names
+	# no path
+	rm -f "$d/w/.git/gate-times.jsonl"
+	mkdir "$d/w/.git/gate-times.jsonl"
+	_rc=0
+	_rg=$(cd "$d/w" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2000-01-01 2>&1) || _rc=$?
+	[ "$_rc" -eq 1 ] && [ -n "$_rg" ] && case $_rg in */*) false ;; esac ||
+		{ say "rreader: a record that is a directory gave status $_rc: $_rg"; return 1; }
 }
 
 RED_WALL=
@@ -716,6 +728,8 @@ mutant quote-raw rjson RECW "$RECWRITER" 'if (c == q) o = o bs q' 'if (0) o = o'
 mutant control-raw rjson RECW "$RECWRITER" 'if (k < 32 || k > 126)' 'if (k < 1)'
 mutant reader-bad-since rreader RECW "$RECWRITER" '	gt_usage "--since $1 is not' '	: "--since $1 is not'
 mutant reader-dies rreader RECW "$RECWRITER" '{ bad++; next }' '{ exit 1 }'
+mutant path-in-warning rrefuse RECW "$RECWRITER" 'gt_warn "$gt_name is a symbolic link"' 'gt_warn "$gt_f is a symbolic link"'
+mutant path-in-reader rreader RECW "$RECWRITER" 'echo "gate-times: $gt_name is not' 'echo "gate-times: $gt_f is not'
 mutant wall-null rreader RECW "$RECWRITER" "case \$GT_WALL in '' | -*) gt_warn" "case \$GT_WALL in '' | -*) :"
 mutant ts-null rreader RECW "$RECWRITER" '*) gt_warn "the clock cannot be read (UTC)"' '*) :'
 

@@ -49,7 +49,10 @@ gt_warn() {
 	exit 1
 }
 
-# gt_file: the record's path, in the git common directory, in gt_f
+# gt_file: the record's path, in the git common directory, in gt_f. A
+# message names it as gt_name, never by that path: in a linked worktree the
+# path is absolute, and a gate log may be pasted where everyone can read it
+gt_name="gate-times.jsonl in the git common directory"
 gt_file() {
 	gt_gc=$(git rev-parse --git-common-dir 2> /dev/null) && [ -n "$gt_gc" ] || return 1
 	gt_f=$gt_gc/gate-times.jsonl
@@ -63,11 +66,11 @@ gt_record() {
 		[ "$(cd "$gt_top" 2> /dev/null && pwd -P)" = "$(pwd -P)" ] ||
 		gt_warn "this directory is not the top of a git work tree"
 	if [ -L "$gt_f" ]; then
-		gt_warn "$gt_f is a symbolic link"
+		gt_warn "$gt_name is a symbolic link"
 	elif [ -e "$gt_f" ] && [ ! -f "$gt_f" ]; then
-		gt_warn "$gt_f is not a regular file"
+		gt_warn "$gt_name is not a regular file"
 	elif [ -e "$gt_f" ] && [ ! -w "$gt_f" ]; then
-		gt_warn "$gt_f cannot be written"
+		gt_warn "$gt_name cannot be written"
 	fi
 	GT_OUTCOME=$1 GT_STATUS=$2 GT_LOAD0=$4 GT_STEP=$6 GT_SEL=$7
 	# the reader (gt_read) skips a line with no wall seconds or no ts, so
@@ -152,7 +155,7 @@ gt_record() {
 			printf "\"load_start\":%s,\"load_end\":%s,\"merge_gate\":%s,\"checks\":{%s}}\n", \
 				load(ENVIRON["GT_LOAD0"]), load(ENVIRON["GT_LOAD1"]), js(ENVIRON["GT_MG"]), ck
 		}' "$gt_ck") && [ -n "$gt_line" ] || gt_warn "the line could not be made"
-	{ printf '%s\n' "$gt_line" >> "$gt_f"; } 2> /dev/null || gt_warn "$gt_f cannot be written"
+	{ printf '%s\n' "$gt_line" >> "$gt_f"; } 2> /dev/null || gt_warn "$gt_name cannot be written"
 }
 
 # gt_since <time>: the time as YYYY-MM-DDTHH:MM:SSZ in gt_s, or refused
@@ -181,7 +184,7 @@ gt_read() {
 	gt_since "$1"
 	gt_file || { echo "gate-times: no git directory here" >&2; exit 1; }
 	if [ -e "$gt_f" ] && [ ! -f "$gt_f" ]; then
-		echo "gate-times: $gt_f is not a regular file" >&2
+		echo "gate-times: $gt_name is not a regular file" >&2
 		exit 1
 	fi
 	gt_in=$gt_f
