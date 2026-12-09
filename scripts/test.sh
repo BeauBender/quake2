@@ -179,6 +179,54 @@ fi
 
 gate_t0=$(date +%s)
 
+# The gate's own record (TASK312, scripts/gate-times.sh): one JSON line per
+# run, in gate-times.jsonl in the git common directory, with the wall time,
+# the outcome, the failing checks, the selection lines (gate_say), the
+# per-check seconds (GATE_TIMES, from the scheduler) and the load at start
+# and at end. The EXIT trap, gate_exit, writes it on every way out from
+# here: a pass, a fail, and a signal, through gate_stop's exit or with no
+# trap of its own (the selection, the makes). The fail line needs that
+# trap: a failed check ends this script by errexit at the scheduler's wait,
+# a line that stays as it is (tests/check-gate-parallel.sh, wiring). The
+# trap cannot tell that errexit from a signal with no trap by its status:
+# bash 3.2 hands it the status of the command before the signal (often 1,
+# in the selection), not 128+N. So gate_step marks the steps where errexit
+# is the way a fail ends the run (checks, from just before the stop traps
+# are set, then each make). There a status from 1 to 128 is a fail, and one
+# above 128 a signal with that status (gate_stop's exit, or the scheduler
+# or a make that a signal killed). A status of 0 with no pass, or any
+# status outside a step, is a signal with no known status. bash runs the
+# EXIT trap once, so the line is written once. The trap takes over the
+# lock's EXIT trap above and stops the watcher first, as that one did, and
+# a write that fails never changes the status (|| :).
+gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
+gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
+gate_sel= gate_step= gate_passed=
+gate_say() {
+	gate_sel="$gate_sel${gate_sel:+
+}$1"
+	echo "$1" >&2
+}
+gate_record() {
+	[ ! -f scripts/gate-times.sh ] ||
+		sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :
+	[ -z "$gate_ctimes" ] || rm -f "$gate_ctimes" 2> /dev/null || :
+}
+gate_exit() {
+	_gx=$?
+	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
+	if [ -n "$gate_passed" ]; then
+		gate_record pass "$_gx"
+	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
+		gate_record signal ''
+	elif [ "$_gx" -gt 128 ]; then
+		gate_record signal "$_gx"
+	else
+		gate_record fail "$_gx"
+	fi
+}
+trap gate_exit EXIT
+
 # The build host's gate requires the Metal builds (FIX115): on macOS with
 # the Metal compiler (xcrun -f metal, the test both checks use),
 # tests/check-ref-metal.sh and tests/check-metal-shim.sh fail rather than
@@ -210,8 +258,10 @@ gate_serial=""
 # TASK299 (measured on this host's TASK299 gate run: a local log, not in the
 # tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
 # ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
-# 86; every other check 114 s or less. An unloaded host is faster, and the
-# order is by these times.
+# 86; every other check 114 s or less, except check-grant and
+# check-gate-quick, which were never measured (check-grant builds twice, runs
+# an ASAN pass and a 10-round burst; neither is in a list below). An
+# unloaded host is faster, and the order is by these times.
 # gate_quick (FIX303): the checks that need no build and no bench lock and
 # end in seconds, run by the scheduler as a stage of their own before every
 # other check (GATE_QUICK); when one fails, the gate names it and stops
@@ -378,16 +428,16 @@ if [ -z "$gate_why" ]; then
 	done
 fi
 if [ -n "$gate_why" ]; then
-	echo "test.sh: every check runs: $gate_why" >&2
+	gate_say "test.sh: every check runs: $gate_why"
 elif [ -n "$gate_none" ] && [ -n "$gate_skip" ]; then
-	echo "test.sh: no harness check runs, as in CI: the selector chose none, since no path changed since the merge base with origin/main is one a harness check reads (tests/ci-map.txt; GATE_ALL=1 runs them); left out: $gate_skip" >&2
+	gate_say "test.sh: no harness check runs, as in CI: the selector chose none, since no path changed since the merge base with origin/main is one a harness check reads (tests/ci-map.txt; GATE_ALL=1 runs them); left out: $gate_skip"
 elif [ -n "$gate_skip" ]; then
-	echo "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip" >&2
+	gate_say "test.sh: harness checks left out, as CI leaves them out: no path changed since the merge base with origin/main is one they read (tests/ci-map.txt; GATE_ALL=1 runs them): $gate_skip"
 else
-	echo "test.sh: no harness check is left out: the change reaches every one" >&2
+	gate_say "test.sh: no harness check is left out: the change reaches every one"
 fi
 if [ -n "$gate_mrun" ]; then
-	echo "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun" >&2
+	gate_say "test.sh: mutants not run, as in CI: no path changed since the merge base with origin/main is one they change or read (tests/ci-map.txt; a push to main, the nightly run and GATE_ALL=1 run them): $gate_mrun"
 fi
 # The scheduler runs in the background so that a SIGHUP, SIGINT or SIGTERM
 # to this script is acted on at once (a trap waits for a command in the
@@ -422,6 +472,9 @@ export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
 # none of the others when one fails
 GATE_QUICK=$gate_quick
 export GATE_QUICK
+# the per-check seconds for the record (gate_record above)
+GATE_TIMES=$gate_ctimes
+export GATE_TIMES
 gate_sched=
 gate_stop() {
 	gate_unwatch
@@ -437,8 +490,10 @@ gate_stop() {
 		kill -s TERM "$gate_sched" 2> /dev/null || :
 		wait
 	fi
-	exit "$1"
+	exit "$1" # (gate_exit writes the signal line, with this status)
 }
+# (from here on a fail ends this script by errexit: gate_exit reads this)
+gate_step=checks
 trap 'gate_stop 129' HUP
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
@@ -449,6 +504,10 @@ set +m
 wait "$gate_sched"
 trap - HUP INT TERM
 
+gate_step="make server game"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" server game
+gate_step="make test"
 make -B -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)" UPDATE_PINS= TEST_ARGS= test
+gate_step=
 echo "test.sh: the gate passed in $(($(date +%s) - gate_t0)) s"
+gate_passed=1

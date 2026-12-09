@@ -1090,19 +1090,23 @@ EOF
 # --needs asks for cpu, --quiet adds timing, --needs names the words; a
 # word that is none of the five, and a BENCH_LOCK_CPU that is not 1 to 16,
 # are refused (2) before anything runs; a BENCH_LOCK_CPU other than the
-# count the state records is the grant's 78. A label the grant was given
+# count of a hold of cpu units that runs is the grant's 78 (FIX323), and
+# lock status ends with that count. A label the grant was given
 # directly, with blanks, " pid=" and " label=" in it and a byte that is no
 # UTF-8, shows whole in lock status: label= is the rest of the line.
 t_lock_needs() {
 	fresh needs
+	qfix
+	_nl='
+'
 	_o=$(B lock run plain -- sh "$R/bench.sh" lock status) || bad "needs: a plain lock run failed"
 	case $_o in
-	"lock=held label=plain "*" needs=cpu") ;;
+	"lock=held label=plain "*" needs=cpu${_nl}cpu=1 held=1") ;;
 	*) bad "needs: no --needs did not ask for cpu: $_o" ;;
 	esac
 	_o=$(B lock run --quiet --needs display q -- sh "$R/bench.sh" lock status) || bad "needs: a quiet lock run failed"
 	case $_o in
-	"lock=held label=q "*" needs=timing,display") ;;
+	"lock=held label=q "*" needs=timing,display${_nl}cpu=1 held=1") ;;
 	*) bad "needs: --quiet did not add timing to --needs display: $_o" ;;
 	esac
 	for _a in '--needs bogus' '--needs cpu,display' '--needs' ; do
@@ -1119,10 +1123,11 @@ t_lock_needs() {
 		[ "$_st" -eq 2 ] && [ ! -e "${E:?}/ran" ] && grep -q 'BENCH_LOCK_CPU is' "${E:?}/err" ||
 			bad "needs: BENCH_LOCK_CPU=$_v was not refused with 2 before it ran (status $_st): $(cat "${E:?}/err")"
 	done
+	holder H
 	rm -f "${E:?}/ran"
 	_st=0
 	env BENCH_LOCK_CPU=3 sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
-	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] || bad "needs: BENCH_LOCK_CPU=3 on a state that counts 1 was not the grant's 78 (status $_st): $(cat "${E:?}/err")"
+	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] || bad "needs: BENCH_LOCK_CPU=3 beside a hold that counts 1 was not the grant's 78 (status $_st): $(cat "${E:?}/err")"
 	# The grant exits 78 before its first event, and a caller that reads
 	# the lock run's output to EOF before it reaps it (dash's $(...),
 	# Python's capture_output) gets that 78 at once: the waiting-line
@@ -1154,6 +1159,8 @@ except subprocess.TimeoutExpired:
 	else
 		echo "$me: no python3 here, so the capture_output caller of a 78 is not run"
 	fi
+	: > "${E:?}/release"
+	finish needs "$HOLDER" 0
 	(
 		. "$BENCH_SV_LIB/grant.sh"
 		_g=$(gr_path) || exit 1
@@ -1796,9 +1803,80 @@ t_lock_giveup() {
 	finish give-up "$_w" 143
 	! grep -q '^ran$' "${E:?}/t.out" || bad "give-up: the TERMed waiter ran its command"
 	B lock status > "${E:?}/status"
-	[ "$(wc -l < "${E:?}/status")" -eq 1 ] || bad "give-up: a waiter that gave up or was TERMed is still listed: $(tr '\n' '|' < "${E:?}/status")"
+	# the holder's line and its count's (FIX323)
+	[ "$(wc -l < "${E:?}/status")" -eq 2 ] && [ "$(sed -n 2p "${E:?}/status")" = "cpu=1 held=1" ] ||
+		bad "give-up: a waiter that gave up or was TERMed is still listed: $(tr '\n' '|' < "${E:?}/status")"
 	: > "${E:?}/release"
 	finish give-up "$HOLDER" 0
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_cpu_idle (FIX323): the cpu count belongs to the holds of cpu
+# units, not to the state. On one idle state, BENCH_LOCK_CPU=2, then a lock
+# run with it unset, then BENCH_LOCK_CPU=1: each runs (none is the grant's
+# 78, which the permanent record made of every call after the first).
+t_lock_cpu_idle() {
+	fresh cpuidle
+	_st=0
+	_o=$(env BENCH_LOCK_CPU=2 sh "$R/bench.sh" lock run first -- echo FIRST-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = FIRST-RAN ] || bad "cpu-idle: BENCH_LOCK_CPU=2 on a fresh state did not run (status $_st): $_o"
+	_st=0
+	_o=$(B lock run gate -- echo GATE-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = GATE-RAN ] ||
+		bad "cpu-idle: a lock run with BENCH_LOCK_CPU unset after a hold of 2 did not run (status $_st): $_o"
+	_st=0
+	_o=$(env BENCH_LOCK_CPU=1 sh "$R/bench.sh" lock run second -- echo SECOND-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = SECOND-RAN ] ||
+		bad "cpu-idle: BENCH_LOCK_CPU=1 on an idle state after a hold of 2 did not run (status $_st): $_o"
+	[ "$(B lock status)" = lock=free ] || bad "cpu-idle: lock status is not lock=free on the idle state: $(B lock status)"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_cpu_overlap (FIX323): holds that count different cpu units never
+# overlap. Beside a hold of count 1 (BENCH_LOCK_CPU unset), BENCH_LOCK_CPU=2
+# is the grant's 78, says how to recover and runs nothing, and lock status
+# ends with "cpu=1 held=1"; beside a hold of count 2, a lock run with
+# BENCH_LOCK_CPU unset passes no --cpu, so it takes the count 2 and is
+# granted the second unit (lock status: both holds, "cpu=2 held=2").
+t_lock_cpu_overlap() {
+	fresh cpuover
+	qfix
+	holder H
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_CPU=2 sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] ||
+		bad "cpu-overlap: BENCH_LOCK_CPU=2 beside a hold of count 1 was not the grant's 78 before it ran (status $_st): $(cat "${E:?}/err")"
+	grep -q 'count 1 cpu units; run it again once they end' "${E:?}/err" ||
+		bad "cpu-overlap: the 78 does not name the count in force and how to recover: $(cat "${E:?}/err")"
+	_o=$(B lock status)
+	[ "$(printf '%s\n' "$_o" | sed -n '$p')" = "cpu=1 held=1" ] ||
+		bad "cpu-overlap: lock status does not end with the count in force: $(printf '%s' "$_o" | tr '\n' '|')"
+	: > "${E:?}/release"
+	finish cpu-overlap "$HOLDER" 0
+	rm -f "${E:?}/release"
+	BENCH_LOCK_CPU=2
+	export BENCH_LOCK_CPU
+	holder H2
+	unset BENCH_LOCK_CPU
+	start sh "$R/bench.sh" lock run beside -- true > "${E:?}/beside.out" 2>&1
+	_b=$BG
+	# (wait_held reads the first line only, and the two holders' order is
+	# the grant's directory order)
+	_n=0
+	until B lock status 2> /dev/null | grep -q '^lock=held label=beside '; do
+		[ "$_n" -lt 100 ] || break
+		sleep 0.1
+		_n=$((_n + 1))
+	done
+	[ "$_n" -lt 100 ] ||
+		bad "cpu-overlap: a lock run with BENCH_LOCK_CPU unset was not granted beside a hold of 2: $(tr '\n' '|' < "${E:?}/beside.out")"
+	_o=$(B lock status)
+	[ "$(printf '%s\n' "$_o" | sed -n '$p')" = "cpu=2 held=2" ] ||
+		bad "cpu-overlap: lock status beside a hold of 2 does not end with cpu=2 held=2: $(printf '%s' "$_o" | tr '\n' '|')"
+	: > "${E:?}/release"
+	finish cpu-overlap "$HOLDER" 0
+	finish cpu-overlap "$_b" 0
 	[ "$fails" -eq 0 ]
 }
 
@@ -2517,7 +2595,9 @@ t_lock_queue_status() {
 		sed -n "$((_i + 1))p" "${E:?}/status" | grep -Eq "^waiter=$_i label=S$_i pid=$_p since=$_d needs=$_n\$" ||
 			bad "status: line $((_i + 1)) is not waiter $_i (S$_i, pid $_p, needs $_n): $(sed -n "$((_i + 1))p" "${E:?}/status")"
 	done
-	[ "$(wc -l < "${E:?}/status")" -eq 4 ] || bad "status: wanted the holder and three waiters, got: $(tr '\n' '|' < "${E:?}/status")"
+	# then the count in force (FIX323)
+	[ "$(wc -l < "${E:?}/status")" -eq 5 ] && [ "$(sed -n 5p "${E:?}/status")" = "cpu=1 held=1" ] ||
+		bad "status: wanted the holder, three waiters and the count, got: $(tr '\n' '|' < "${E:?}/status")"
 	: > "${E:?}/release"
 	for _p in $_ps; do finish status "$_p" 0; done
 	finish status "$HOLDER" 0
@@ -3806,7 +3886,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3907,7 +3987,14 @@ mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ 
 # passed (no 78 for another count), a word that is none of the five passed
 # on (the grant's 64, not 2).
 mutant quiet-no-timing core/lock.sh 'if [ -n "$_ru_quiet" ]; then _ru_set=timing; fi' ':' t_lock_needs || mfail=1
-mutant cpu-not-passed core/lock.sh '--cpu "$_ru_cpu"' '--cpu 1' t_lock_needs || mfail=1
+mutant cpu-not-passed core/lock.sh '_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU' '_ru_co=--cpu-default _ru_cpu=$BENCH_LOCK_CPU' t_lock_needs || mfail=1
+# FIX323: the cpu count belongs to the holds. The grant's permanent record
+# back (the record is in force while no cpu unit is held), the grant's
+# refusal of another count beside a running hold off (it takes a second
+# unit), and lock run passing --cpu with BENCH_LOCK_CPU unset.
+mutant cpu-permanent ../lib/grant.c '	if (held == 0 && (rec == 0 || !cpu_waiters(ticket)))' '	if (held == 0 && rec == 0 && (rec == 0 || !cpu_waiters(ticket)))' t_lock_cpu_idle || mfail=1
+mutant cpu-adopts ../lib/grant.c '	else if (rec != mine)' '	else if (0)' t_lock_cpu_overlap || mfail=1
+mutant cpu-always-given core/lock.sh '	_ru_co=--cpu-default _ru_cpu=1' '	_ru_co=--cpu _ru_cpu=1' t_lock_cpu_overlap || mfail=1
 mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, not $_ru_w" ;;' '*) ;;' t_lock_needs || mfail=1
 # lock status: label= read from its last match, so a label holding
 # " label=" loses its head.
