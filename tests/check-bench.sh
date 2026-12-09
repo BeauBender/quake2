@@ -2432,6 +2432,42 @@ t_lock_bridge_log() {
 	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind the older holder ran its command"
 	[ "$(grep -c '^bench: not logged: <state>/bridge.log is not a regular file' "${E:?}/lq.out")" -eq 1 ] ||
 		bad "bridge-log: the lock run did not say once that a link at <state>/bridge.log kept it from logging: $(tr '\n' '|' < "${E:?}/lq.out")"
+	# a FIFO at <state>/lock/holder (review round 2, security I1): lock
+	# status, then a lock run, each on a FIFO of its own and bounded by
+	# waiting, as for bridge.log; then a link there to a live holder's file
+	rm -f "${E:?}/state/lock/holder"
+	mkfifo "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	start sh "$R/bench.sh" lock status > "${E:?}/hs.out" 2>&1
+	_hs=$BG
+	wait_gone 10 "$_hs" || _msg="lock status read a FIFO at <state>/lock/holder and hung"
+	[ -p "${E:?}/state/lock/holder" ] || _msg="${_msg:+$_msg; }lock status did not leave the FIFO at <state>/lock/holder as it was"
+	bridge_unfifo "${E:?}/state/lock/holder"
+	finish bridge-log "$_hs" 0
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ "$(sed -n 1p "${E:?}/hs.out")" = "bridge=held label=none pid=none child=none since=none alive=unknown holder=not-regular" ] ||
+		bad "bridge-log: lock status with a FIFO at <state>/lock/holder did not show <state>/lock held by a holder it does not read: $(tr '\n' '|' < "${E:?}/hs.out")"
+	! grep -q '^lock=free$' "${E:?}/hs.out" || bad "bridge-log: lock status showed lock=free while <state>/lock holds a FIFO at holder: $(tr '\n' '|' < "${E:?}/hs.out")"
+	mkfifo "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run hq -- touch "${E:?}/ran" > "${E:?}/hq.out" 2>&1
+	_hq=$BG
+	wait_gone 12 "$_hq" || _msg="a lock run (BENCH_LOCK_WAIT=2) hung on a FIFO at <state>/lock/holder"
+	[ -p "${E:?}/state/lock/holder" ] || _msg="${_msg:+$_msg; }the lock run did not leave the FIFO at <state>/lock/holder as it was"
+	bridge_unfifo "${E:?}/state/lock/holder"
+	finish bridge-log "$_hq" 75
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind a FIFO at <state>/lock/holder ran its command"
+	grep -q '^bench: waiting for the lock (needs cpu) held by a holder file that is not a regular file' "${E:?}/hq.out" ||
+		bad "bridge-log: the lock run did not wait for <state>/lock held by a FIFO at holder: $(tr '\n' '|' < "${E:?}/hq.out")"
+	printf 'label=linked\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$_sp" "$_sp" > "${E:?}/holder.elsewhere"
+	ln -s "${E:?}/holder.elsewhere" "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a link"
+	start sh "$R/bench.sh" lock status > "${E:?}/hl.out" 2>&1
+	finish bridge-log "$BG" 0 10
+	[ "$(sed -n 1p "${E:?}/hl.out")" = "bridge=held label=none pid=none child=none since=none alive=unknown holder=not-regular" ] ||
+		bad "bridge-log: lock status read <state>/lock/holder through a link: $(tr '\n' '|' < "${E:?}/hl.out")"
+	[ -h "${E:?}/state/lock/holder" ] || bad "bridge-log: the link at <state>/lock/holder was not left as it was"
 	[ "$fails" -eq 0 ]
 }
 
@@ -3883,6 +3919,9 @@ mutant bridge-passthrough-unlogged core/lock.sh '	bench_lock_old_met # under tha
 # lock run, whatever its type (a FIFO hangs either; a link is followed).
 mutant bridge-log-read-any core/lock.sh '	if [ -f "$_ls_f" ] && [ ! -h "$_ls_f" ]; then' '	if :; then' t_lock_bridge_log || mfail=1
 mutant bridge-log-append-any core/lock.sh '	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then' '	if false; then' t_lock_bridge_log || mfail=1
+# FIX324 review round 2, security I1: <state>/lock/holder read whatever its
+# type (a FIFO there hangs lock status; a link is followed).
+mutant bridge-holder-read-any core/lock.sh '	if [ -f "$_oh_f" ] && [ ! -h "$_oh_f" ]; then' '	if :; then' t_lock_bridge_log || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
