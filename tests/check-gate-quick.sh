@@ -33,6 +33,9 @@
 #   rterm   SIGTERM while a check runs: status 143 and one signal line; a
 #           SIGHUP during that line's write runs the stop path again
 #           (status 129) and writes no second line;
+#   rsig    SIGTERM while the selector runs (no trap of the gate's catches
+#           it): status 143 and one signal line with status null; a make
+#           that SIGTERM kills: status 143 and one signal line with 143;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
 #           unwritable file: status 0, one warning line, nothing written;
 #   rjson   a check name, a BENCH_LOCK, a step and selection lines holding a
@@ -84,9 +87,10 @@ words() { sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$2"; }
 # bounded <secs> <dir> <command>...: runs <command> in the background, its
 # output in <dir>/out, its pid in <dir>/pid, and waits for it at most <secs>
 # s; status in rc (and, for a run stopped early, its own status in trc). With
-# slowstop=1, a start event of a slow fake (<dir>/events, "start slow ...")
-# ends the wait at once: the slow stage began. A run stopped early gets
-# SIGTERM and has rc 124 (bound) or 125 (slow start).
+# slowstop=1, a start event of a slow fake (<dir>/events, "start slow ...",
+# or a line that matches stopre when it is set) ends the wait at once: the
+# slow stage began. A run stopped early gets SIGTERM and has rc 124 (bound)
+# or 125 (slow start).
 bounded() {
 	_bs=$1 _bd=$2
 	shift 2
@@ -96,7 +100,7 @@ bounded() {
 	_be=$(($(date +%s) + _bs))
 	rc=
 	while kill -0 "$_bp" 2> /dev/null; do
-		if [ "${slowstop:-}" = 1 ] && [ -f "$_bd/events" ] && grep -q '^start slow ' "$_bd/events"; then rc=125; break; fi
+		if [ "${slowstop:-}" = 1 ] && [ -f "$_bd/events" ] && grep -q "${stopre:-^start slow }" "$_bd/events"; then rc=125; break; fi
 		if [ "$(date +%s)" -ge "$_be" ]; then rc=124; break; fi
 		sleep 0.2 2> /dev/null || sleep 1
 	done
@@ -248,7 +252,8 @@ c_overlap() {
 # scheduler, the record's writer (scripts/gate-times.sh), the primitive and
 # the supervisor, a passing fake for each name of the first list and
 # check-zz.sh (the one "slow" fake: <zz status>, <zz sleep> s); a make that
-# logs and exits 0 (<make status> for "server game"); a sysctl whose
+# logs and exits 0 (<make status> for "server game"; "term": that make
+# sends itself SIGTERM, which kills it); a sysctl whose
 # vm.loadavg is "{ 1.00 2.00 3.00 }", counted in $d/nload, and which sends
 # HUP to the run (its pid in $d/pid) on the second read, the writer's, when
 # GQ_HUP is set
@@ -261,7 +266,8 @@ rlay() {
 	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
 	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
 	chmod +x "$d/tree/scripts/test.sh" "$d/tree/scripts/gate-checks.sh"
-	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") exit %s ;; esac\nexit 0\n' "${2:-0}" > "$d/bin/make"
+	case ${2:-0} in term) _rlm='kill -s TERM $$; exit 1' ;; *) _rlm="exit ${2:-0}" ;; esac
+	printf '#!/bin/sh\necho "make $*" >> "$GQ_EVENTS"\ncase "$*" in *" server game") %s ;; esac\nexit 0\n' "$_rlm" > "$d/bin/make"
 	cat > "$d/bin/sysctl" << 'EOF'
 #!/bin/sh
 case "$*" in
@@ -395,6 +401,40 @@ c_rterm() {
 	rjs 1 signal 143 "" || { say "rterm: a SIGHUP in the stop path: not one line"; return 1; }
 }
 
+# rsig: a signal that no trap of the gate's catches. SIGTERM while the
+# selector runs, before the scheduler starts, ends the gate with status 143
+# (as before TASK312) and writes one signal line with status null (bash 3.2
+# gives the EXIT trap the status of the command before the signal, 1 there,
+# not 143); a make that SIGTERM kills ends it with status 143 and writes one
+# signal line with that status, not a fail line
+c_rsig() {
+	rlay
+	printf '#!/bin/sh\necho "select $*" >> "$GQ_EVENTS"\ni=0\nwhile [ "$i" -lt 300 ] && kill -0 "$PPID" 2> /dev/null; do sleep 0.1; i=$((i + 1)); done\n' \
+		> "$d/tree/scripts/ci-select.sh"
+	echo 'harness check-zz.sh tests/check-zz.sh' > "$d/tree/tests/ci-map.txt"
+	slowstop=1 stopre='^select '
+	rrun
+	slowstop= stopre=
+	_rsf=0
+	if [ "$rc" -ne 125 ] || [ "$trc" != 143 ]; then
+		say "rsig: SIGTERM in the selection: rc $rc, the gate's status ${trc:-none}, not 143"
+		_rsf=1
+	elif ! rjs 1 signal null ""; then
+		say "rsig: the line of a gate ended by SIGTERM in the selection is wrong"
+		_rsf=1
+	fi
+	rlay 0 term
+	rrun
+	if [ "$rc" -ne 143 ]; then
+		say "rsig: a make killed by SIGTERM: the gate's status $rc, not 143"
+		_rsf=1
+	elif ! rjs 1 signal 143 ""; then
+		say "rsig: the line of a gate whose make SIGTERM killed is wrong"
+		_rsf=1
+	fi
+	return "$_rsf"
+}
+
 # rrefuse: the record's path a FIFO (with a reader, so a write would not
 # block), a symbolic link to a file, a directory, a file that cannot be
 # written: the gate passes (status 0), says so in one warning line, and
@@ -496,7 +536,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union red overlap rpass rfail rterm rrefuse rjson rreader; do
+for c in list whole union red overlap rpass rfail rterm rsig rrefuse rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
