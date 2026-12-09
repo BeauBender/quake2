@@ -2158,9 +2158,8 @@ t_lock_bridge() {
 		*) bad "bridge-pre: with no recorded command left, lock status does not show untold=none and the removal: $(printf '%s' "$_s" | tr '\n' '|')" ;;
 		esac
 		rm -rf "${E:?}/state/lock"
-	elif [ "${CHECK_BENCH_REQUIRE:-0}" = 1 ]; then
-		bad "bridge-pre: CHECK_BENCH_REQUIRE=1 and git gives no tree older than 3b-1: $(cat "${E:?}/pre.err")"
 	else
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "bridge-pre: CHECK_BENCH_REQUIRE=1 and git gives no tree older than 3b-1: $(cat "${E:?}/pre.err")"; return 1; }
 		echo "$me: git gives no tree older than 3b-1 here, so the bridge's pre-3b-1 case is skipped"
 	fi
 	[ "$fails" -eq 0 ]

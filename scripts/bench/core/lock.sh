@@ -425,8 +425,11 @@ bench_lock_old_recs_live() {
 	for _rl_f in "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
 		if [ ! -f "$_rl_f" ] || [ -h "$_rl_f" ]; then continue; fi
 		_rl_p=$(awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }' "$_rl_f" 2> /dev/null) || continue
+		# the arms in another order than bench_lock_untold_live's, whose
+		# exact text the mutant untold-zero-accepted of
+		# tests/check-bounded-run.sh edits
 		case $_rl_p in
-		'' | 0* | 1 | *[!0-9]*) continue ;;
+		'' | 1 | 0* | *[!0-9]*) continue ;;
 		esac
 		case " $BENCH_LOCK_OLDLIVE " in
 		*" $_rl_p "*) continue ;;
