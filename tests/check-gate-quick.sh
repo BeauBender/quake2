@@ -358,7 +358,8 @@ rjs() {
 	[ -f "$rf" ] || { say "record: no record at all"; return 1; }
 	if command -v python3 > /dev/null 2>&1; then
 		if [ $# -gt 4 ]; then
-			_rjh=$(git -C "$d/tree" rev-parse HEAD) _rjt=$(git -C "$d/tree" rev-parse 'HEAD^{tree}')
+			_rjh=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$d/tree" rev-parse HEAD)
+			_rjt=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$d/tree" rev-parse 'HEAD^{tree}')
 			_rjm=$(python3 -I -c "$rjs_py" "$rf" "$@" "$_rjh" "$_rjt" 2>&1) || { say "record: $_rjm"; return 1; }
 		else
 			_rjm=$(python3 -I -c "$rjs_py" "$rf" "$@" 2>&1) || { say "record: $_rjm"; return 1; }
@@ -576,7 +577,8 @@ c_rjson() {
 	rrun BENCH_LOCK="$_rv"
 	[ "$rc" -eq 1 ] || { say "rjson: the gate gave status $rc"; return 1; }
 	printf 'fail 3 check-x"y\\.sh\n' > "$d/cks"
-	(cd "$d/tree" && sh scripts/gate-times.sh record fail 1 "$(date +%s)" '{ 1.00 2.00 3.00 }' "$d/cks" \
+	(cd "$d/tree" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+		sh scripts/gate-times.sh record fail 1 "$(date +%s)" '{ 1.00 2.00 3.00 }' "$d/cks" \
 		"$(printf 'st"e\\p\001')" "$(printf 'sel "q" \\ \002 \351\nsecond')") > /dev/null 2>&1 ||
 		{ say "rjson: the direct write failed"; return 1; }
 	command -v python3 > /dev/null 2>&1 || { say "rjson: no python3, the lines are not parsed" > /dev/null; return 0; }
@@ -589,7 +591,9 @@ c_rjson() {
 c_rreader() {
 	d=$(newcase)
 	mkdir "$d/r"
-	git -C "$d/r" init -q
+	# (every git here, the reader's too, under the same scrub as rlay: an
+	# exported GIT_DIR would point it at the caller's repository)
+	env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -C "$d/r" init -q
 	_rp='"head":null,"tree":null,"outcome":"'
 	{
 		for _rl in 2026-11-30T23:59:59Z:pass:9000 2026-12-01T00:00:00Z:pass:100 2026-12-01T01:00:00Z:pass:300 \
@@ -607,15 +611,16 @@ pass: 3 runs, median 200 s, max 300 s
 fail: 2 runs, median 60 s, max 70 s
 signal: 1 runs, median 10 s, max 10 s
 gate-times: 2 lines skipped: they do not parse'
-	_rg=$(cd "$d/r" && sh "${RECW:-$RECWRITER}" --since 2026-12-01 2>&1) || { say "rreader: status $? on a good --since"; return 1; }
+	_rg=$(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since 2026-12-01 2>&1) ||
+		{ say "rreader: status $? on a good --since"; return 1; }
 	[ "$_rg" = "$_rw" ] || { say "rreader: printed: $(printf '%s' "$_rg" | tr '\n' '|')"; return 1; }
 	for _rs in 2026-13-01 2026-12-01T24:00:00Z 2026-12-1 yesterday '' '2026-12-01 00:00:00'; do
 		_rc=0
-		_rg=$(cd "$d/r" && sh "${RECW:-$RECWRITER}" --since "$_rs" 2> /dev/null) || _rc=$?
+		_rg=$(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" --since "$_rs" 2> /dev/null) || _rc=$?
 		[ "$_rc" -eq 2 ] && [ -z "$_rg" ] || { say "rreader: --since '$_rs' gave status $_rc"; return 1; }
 	done
 	_rc=0
-	(cd "$d/r" && sh "${RECW:-$RECWRITER}" > /dev/null 2>&1) || _rc=$?
+	(cd "$d/r" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR sh "${RECW:-$RECWRITER}" > /dev/null 2>&1) || _rc=$?
 	[ "$_rc" -eq 2 ] || { say "rreader: no --since gave status $_rc"; return 1; }
 	# the writer writes no line the reader skips: a start that is not whole
 	# seconds or is after the clock, or a clock with no UTC time (a date
