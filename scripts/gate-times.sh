@@ -19,7 +19,8 @@
 #   gate's exit status (empty: unknown); <t0> its start, in epoch seconds;
 #   <load0> sysctl -n vm.loadavg at start; <checks> the scheduler's
 #   per-check lines ("ok|fail <seconds> <name>", scripts/gate-checks.sh,
-#   GATE_TIMES), or empty; <step> the make that ran last, or empty;
+#   GATE_TIMES), or empty; <step> the step that ran last (checks, or the
+#   make), or empty, named in "failed" when a fail line names no check;
 #   <selection> the selection lines test.sh printed, one per line. It
 #   writes only when the record is absent, or is a regular file that is not
 #   a symbolic link and can be written, and only in the top directory of a

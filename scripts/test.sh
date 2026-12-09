@@ -183,38 +183,46 @@ gate_t0=$(date +%s)
 # run, in gate-times.jsonl in the git common directory, with the wall time,
 # the outcome, the failing checks, the selection lines (gate_say), the
 # per-check seconds (GATE_TIMES, from the scheduler) and the load at start
-# and at end. gate_stop writes the signal line; the EXIT trap writes the
-# pass or the fail line, or a signal line when a signal with no trap of its
-# own (the selection, the makes) ended the run. The fail line needs that
+# and at end. The EXIT trap, gate_exit, writes it on every way out from
+# here: a pass, a fail, and a signal, through gate_stop's exit or with no
+# trap of its own (the selection, the makes). The fail line needs that
 # trap: a failed check ends this script by errexit at the scheduler's wait,
-# a line that stays as it is (tests/check-gate-parallel.sh, wiring). It
-# takes over the lock's EXIT trap above and stops the watcher first, as that
-# one did. gate_rec keeps a nested or re-entered stop path from writing a
-# second line, and a write that fails never changes the status (|| :).
+# a line that stays as it is (tests/check-gate-parallel.sh, wiring). The
+# trap cannot tell that errexit from a signal with no trap by its status:
+# bash 3.2 hands it the status of the command before the signal (often 1,
+# in the selection), not 128+N. So gate_step marks the steps where errexit
+# is the way a fail ends the run (checks, from just before the stop traps
+# are set, then each make). There a status from 1 to 128 is a fail, and one
+# above 128 a signal with that status (gate_stop's exit, or the scheduler
+# or a make that a signal killed). A status of 0 with no pass, or any
+# status outside a step, is a signal with no known status. bash runs the
+# EXIT trap once, so the line is written once. The trap takes over the
+# lock's EXIT trap above and stops the watcher first, as that one did, and
+# a write that fails never changes the status (|| :).
 gate_load0=$(sysctl -n vm.loadavg 2> /dev/null) || gate_load0=
 gate_ctimes=$(mktemp "${TMPDIR:-/tmp}/gate-times.XXXXXX" 2> /dev/null) || gate_ctimes=
-gate_sel= gate_step= gate_passed= gate_rec=
+gate_sel= gate_step= gate_passed=
 gate_say() {
 	gate_sel="$gate_sel${gate_sel:+
 }$1"
 	echo "$1" >&2
 }
 gate_record() {
-	[ -z "$gate_rec" ] || return 0
-	gate_rec=1
 	[ ! -f scripts/gate-times.sh ] ||
 		sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :
 	[ -z "$gate_ctimes" ] || rm -f "$gate_ctimes" 2> /dev/null || :
 }
 gate_exit() {
 	_gx=$?
-	gate_unwatch
+	gate_unwatch # (the lock's EXIT trap did this; this one took its place)
 	if [ -n "$gate_passed" ]; then
 		gate_record pass "$_gx"
-	elif [ "$_gx" -ne 0 ]; then
-		gate_record fail "$_gx"
-	else
+	elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then
 		gate_record signal ''
+	elif [ "$_gx" -gt 128 ]; then
+		gate_record signal "$_gx"
+	else
+		gate_record fail "$_gx"
 	fi
 }
 trap gate_exit EXIT
@@ -480,9 +488,10 @@ gate_stop() {
 		kill -s TERM "$gate_sched" 2> /dev/null || :
 		wait
 	fi
-	gate_record signal "$1"
-	exit "$1"
+	exit "$1" # (gate_exit writes the signal line, with this status)
 }
+# (from here on a fail ends this script by errexit: gate_exit reads this)
+gate_step=checks
 trap 'gate_stop 129' HUP
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM

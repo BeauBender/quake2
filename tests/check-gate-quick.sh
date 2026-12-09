@@ -29,7 +29,8 @@
 #           per-check seconds, the selection line, head, tree, the loads at
 #           start and at end; no check sees GATE_TIMES;
 #   rfail   a failed check writes one fail line that names it; a failed
-#           build one that names the make;
+#           build one that names the make; a scheduler that refuses its
+#           arguments one that names the step, checks;
 #   rterm   SIGTERM while a check runs: status 143 and one signal line; a
 #           SIGHUP during that line's write runs the stop path again
 #           (status 129) and writes no second line;
@@ -48,7 +49,9 @@
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
 # and the overlap refusal dropped; and for the record: the fail, signal and
-# pass lines dropped, the second-line guard dropped, a failed write that
+# pass lines dropped, a second writer in the stop path, a signal with no
+# trap taken for a fail (the step guard dropped, a killed step counted as a
+# fail, the checks step not marked), a failed write that
 # changes the status, GATE_TIMES passed to the checks or not written, a link
 # followed, a FIFO written, a quote or a control byte left raw, a malformed
 # --since taken, and the reader stopped by a bad line.
@@ -371,7 +374,9 @@ c_rpass() {
 }
 
 # rfail: a failed check writes one fail line that names it (status 1); a
-# failed build one that names the make (status 2)
+# failed build one that names the make (status 2); a scheduler that refuses
+# its arguments (a name of the first list that is no check) one that names
+# the step, checks (status 2)
 c_rfail() {
 	rlay 1
 	rrun
@@ -381,6 +386,12 @@ c_rfail() {
 	rrun
 	[ "$rc" -eq 2 ] || { say "rfail: the gate with a failed build gave status $rc"; return 1; }
 	rjs 1 fail 2 "make server game" || { say "rfail: the fail line of a failed build is wrong"; return 1; }
+	rlay
+	set -- $(words gate_first "$TESTSH")
+	rm -f "$d/tree/tests/${1:?}"
+	rrun
+	[ "$rc" -eq 2 ] || { say "rfail: the gate whose scheduler refused gave status $rc"; return 1; }
+	rjs 1 fail 2 checks || { say "rfail: the fail line of a scheduler that refused is wrong"; return 1; }
 }
 
 # rterm: SIGTERM while a check runs ends the gate with status 143 (as before
@@ -574,8 +585,11 @@ mutant overlap-allowed overlap SCHED "$SCHED" '		if gate_in "$_gserial $_gfirst"
 mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="$gate_quick check-x.sh"'
 # the gate's record (TASK312)
 mutant fail-line-dropped rfail RTEST "$TESTSH" '		gate_record fail "$_gx"' '		:'
-mutant term-line-dropped rterm RTEST "$TESTSH" '	gate_record signal "$1"' '	:'
-mutant second-line rterm RTEST "$TESTSH" '	[ -z "$gate_rec" ] || return 0' '	:'
+mutant term-line-dropped rterm RTEST "$TESTSH" '		gate_record signal "$_gx"' '		:'
+mutant stop-writes-too rterm RTEST "$TESTSH" '	exit "$1" # (gate_exit writes' '	gate_record signal "$1"; exit "$1" # (gate_exit writes'
+mutant step-unguarded rsig RTEST "$TESTSH" 'elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then' 'elif [ "$_gx" -eq 0 ]; then'
+mutant killed-is-fail rsig RTEST "$TESTSH" 'elif [ "$_gx" -gt 128 ]; then' 'elif false; then'
+mutant checks-unmarked rfail RTEST "$TESTSH" 'gate_step=checks' ':'
 mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
@@ -591,4 +605,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rrefuse, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rrefuse, rjson, rreader; $mutants mutants caught)"

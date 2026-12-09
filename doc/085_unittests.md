@@ -76,15 +76,19 @@ The fields, in this order:
 - `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - `head`, `tree`: the commit and its tree that the gate ran on (`null`
   outside a commit). Uncommitted changes are not in them.
-- `outcome`: `pass`, `fail`, or `signal`. `signal` means that TERM, INT or
-  HUP ended the run, either through the gate's stop path or at a moment
-  with no trap of its own (the selection, the makes).
-- `status`: the gate's exit status, or `null` for a signal that had no
-  trap of its own.
+- `outcome`: `pass`, `fail`, or `signal`. `signal` means that a signal
+  ended the run: TERM, INT or HUP through the gate's stop path (while the
+  checks run), one at a moment with no trap of its own (the selection, the
+  makes), or one that killed the scheduler or a make.
+- `status`: the gate's exit status, or `null` when a signal with no trap of
+  its own ended the run. bash 3.2 then hands the gate the status of the
+  command before the signal, not the signal's, so the gate cannot know it.
 - `wall_s`: whole seconds from the gate's clock start (after the host lock
   is granted) to the line.
-- `failed`: the checks that failed, or the make that failed (`make server
-  game`, `make test`). Empty on a pass and on a signal.
+- `failed`: the checks that failed. When a fail names no check, the step
+  that failed: `make server game`, `make test`, or `checks` (the scheduler
+  failed without naming a check, for example when it refused its
+  arguments). Empty on a pass and on a signal.
 - `selection`: the selection lines the gate printed (`every check runs:
   ...`, `harness checks left out ...`, `mutants not run ...`).
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
