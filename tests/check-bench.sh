@@ -2066,7 +2066,8 @@ t_lock_bridge() {
 	# Review round 1: the status line names the recorded commands that may
 	# still run (untold=, from an untold.* record or a supervisor's
 	# bench-sv.* events file) and shows no rm -rf beside one; with none
-	# left, untold=none and the rm -rf.
+	# left, untold=none and the rm -rf. Review round 2 (correctness N1): a
+	# hand record there is named by hand= and its own removal line too.
 	# Mutants: bridge-records-ignored (the dead holder's records do not keep
 	# it busy: no waiting line, the grant is asked),
 	# bridge-records-reclaimed (that and the reclaim's own records test
@@ -2133,6 +2134,21 @@ t_lock_bridge() {
 		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=$_pg") ;;
 		*) bad "bridge-pre: lock status does not name the live group a supervisor's events file in <state>/lock names: $(printf '%s' "$_s" | tr '\n' '|')" ;;
 		esac
+		# and a hand record beside it (review round 2, correctness N1):
+		# untold= and hand= name it, the next line gives its removal, as a
+		# lock=held row's do, and no rm -rf is shown
+		printf 'pid=999999\nstart=-\nwritten=-\ntoken=t-0-0-0\nhand=999999\n' > "${E:?}/state/lock/untold.999999"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=999999,$_pg hand=999999") ;;
+		*) bad "bridge-pre: lock status does not name a hand record in <state>/lock as one (hand=): $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		[ "$(printf '%s\n' "$_s" | sed -n 2p)" = "hand=999999 rm -f '${E:?}/state/lock/untold.999999'" ] ||
+			bad "bridge-pre: lock status does not give the removal of the hand record in <state>/lock: $(printf '%s' "$_s" | tr '\n' '|')"
+		case $_s in
+		*"rm -rf"*) bad "bridge-pre: lock status shows the removal of <state>/lock beside a hand record: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		rm -f "${E:?}/state/lock/untold.999999"
 		# with no recorded command left (that command gone too): untold=none
 		# and the removal
 		rm -f "${E:?}/state/lock/bench-sv.0.forged"
@@ -2354,7 +2370,14 @@ t_lock_bridge_status() {
 #     status shows no bridge-older= line from it, and the lock run behind
 #     the holder ends with 75, appends nothing to that file and says once
 #     that it did not log; the link is left (the same two mutants: the
-#     date shown, a line appended).
+#     date shown, a line appended);
+#   - a FIFO at <state>/lock/holder (review round 2, security I1): lock
+#     status ends within 10 s with "bridge=held label=none pid=none
+#     child=none since=none alive=unknown holder=not-regular" and no
+#     lock=free, and a lock run (BENCH_LOCK_WAIT=2) waits for it and ends
+#     within 12 s with 75, having run nothing; the FIFO is left; a link
+#     there to a live holder's file is not read either, and is left
+#     (bridge-holder-read-any: lock status hangs in the read).
 # The probes of the FIFO are bounded by waiting, not by a signal (a lock
 # status blocked in the read waits for its awk, and defers a signal's trap
 # until awk ends): past its bound bridge_unfifo frees it, it is waited for

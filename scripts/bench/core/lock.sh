@@ -1256,7 +1256,9 @@ bench_lock_word() {
 # When a pre-3b-1 tree's records keep it (bench_lock_old_records),
 # " records=<n> untold=<ids>", <ids> the recorded commands that may still
 # run (bench_lock_old_recs_live), a comma apart, or none, as the stale=
-# line shows a hold's; and only with
+# line shows a hold's, with " hand=<ids>" for the hand records among
+# them and, after the line, a line "hand=<id> rm -f '<path>'" for each, as
+# a lock=held row has (review round 2, correctness N1); and only with
 # alive=no and untold=none the removal, " rm -rf '<state>/lock'", for a
 # person to run: nothing else frees it (review round 1, security N1 and
 # correctness N2: it was shown beside a live recorded group).
@@ -1269,10 +1271,15 @@ bench_lock_status_bridge() {
 		_sb_a=unknown
 		_sb_x=" holder=not-regular"
 	fi
+	_sb_d=
 	if bench_lock_old_records; then
 		_sb_u=none
-		if bench_lock_old_recs_live; then _sb_u=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,); fi
+		if bench_lock_old_recs_live; then
+			_sb_u=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,)
+			_sb_d=$BENCH_LOCK_HAND
+		fi
 		_sb_x="$_sb_x records=$BENCH_LOCK_OLDREC untold=$_sb_u"
+		if [ -n "$_sb_d" ]; then _sb_x="$_sb_x hand=$(printf '%s' "$_sb_d" | tr ' ' ,)"; fi
 		# the removal only once neither a holder pid nor a recorded command
 		# may still run
 		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then
@@ -1282,6 +1289,8 @@ bench_lock_status_bridge() {
 	printf 'bridge=held label=%s pid=%s child=%s since=%s alive=%s%s\n' \
 		"$(bench_lock_word "$(bench_kv "$_sb_h" label)")" "$(bench_lock_word "$(bench_kv "$_sb_h" pid)")" \
 		"$(bench_lock_word "$(bench_kv "$_sb_h" child)")" "$(bench_lock_word "$(bench_kv "$_sb_h" start)")" "$_sb_a" "$_sb_x"
+	# each hand record's removal, its path under <state>/lock
+	for _sb_y in $_sb_d; do printf 'hand=%s %s\n' "$_sb_y" "$(BENCH_LOCK_HOLD=$BENCH_LOCK_OLD && bench_lock_hand_rm "$_sb_y")"; done
 }
 
 # bench_lock_status: prints "lock=free", or one line per grant held:
