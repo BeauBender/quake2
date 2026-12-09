@@ -6,7 +6,7 @@
 # display, simulator, cpu, exclusive; no --needs asks for cpu, --quiet adds
 # timing), with --cpu "$BENCH_LOCK_CPU" when it is set, else --cpu-default
 # 1 (FIX323: the count in force, or 1 when no cpu unit is held and no
-# other call waits for one), and --wait
+# older tree's call waits for one), and --wait
 # "$BENCH_LOCK_WAIT" (default 3600), in the grant's state directory
 # <state>/grant (mode
 # 0700, made by bench_lock_init). The grant holds each unit by an flock of
@@ -32,8 +32,8 @@
 # that needs more than its holder holds, refused at once), 70 (the grant's
 # state cannot be used) and 78 (BENCH_LOCK_CPU differs from the count of
 # the holds of cpu units running now, which lock status's cpu= line shows,
-# or of the calls waiting for cpu units: run it again once they end, or
-# leave BENCH_LOCK_CPU unset), which pass through.
+# or of an older tree's call waiting for cpu units: run it again once they
+# end, or leave BENCH_LOCK_CPU unset), which pass through.
 #
 # Waiting: the grant's events go to a file in TMPDIR, unlinked at once and
 # read by a small watcher (bench_lock_watch) that the grant cannot block
@@ -955,9 +955,10 @@ bench_lock_run() {
 	bench_is_uint "$_ru_wait" || bench_die 2 "BENCH_LOCK_WAIT is whole seconds"
 	# The count of cpu units (FIX323): a BENCH_LOCK_CPU that is set is a
 	# count named on purpose, --cpu, which the grant refuses (78) while the
-	# holds of cpu units running now, or the calls waiting for cpu units,
-	# count another; unset, --cpu-default 1: the count in force, or 1 while
-	# no cpu unit is held and no other call waits for one, never 78.
+	# holds of cpu units running now, or an older tree's call waiting for
+	# cpu units, count another; unset, --cpu-default 1: the count in force,
+	# or 1 while no cpu unit is held and no older tree's call waits for one
+	# (however many calls of this tree's grant wait), never 78.
 	_ru_co=--cpu-default _ru_cpu=1
 	if [ -n "${BENCH_LOCK_CPU:-}" ]; then
 		_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU
