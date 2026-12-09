@@ -37,6 +37,9 @@
 #   rsig    SIGTERM while the selector runs (no trap of the gate's catches
 #           it): status 143 and one signal line with status null; a make
 #           that SIGTERM kills: status 143 and one signal line with 143;
+#   rwatch  under a faked lock, a gate that passes stops the watcher of its
+#           parent before it exits: no process outlives it seeing another
+#           parent;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
 #           unwritable file: status 0, one warning line, nothing written;
 #   rjson   a check name, a BENCH_LOCK, a step and selection lines holding a
@@ -51,8 +54,9 @@
 # and the overlap refusal dropped; and for the record: the fail, signal and
 # pass lines dropped, a second writer in the stop path, a signal with no
 # trap taken for a fail (the step guard dropped, a killed step counted as a
-# fail, the checks step not marked), a failed write that
-# changes the status, GATE_TIMES passed to the checks or not written, a link
+# fail, the checks step not marked), the watcher left running at the exit,
+# a failed write that changes the status, GATE_TIMES passed to the checks
+# or not written, a link
 # followed, a FIFO written, a quote or a control byte left raw, a malformed
 # --since taken, and the reader stopped by a bad line.
 #
@@ -446,6 +450,46 @@ c_rsig() {
 	return "$_rsf"
 }
 
+# rwatch: under the lock (faked: BENCH_LOCK_ENTRY=gate with a token, the
+# case's shell standing for the lock shell) a gate that passes stops the
+# watcher of its parent before it exits, as the lock's EXIT trap did: every
+# process that saw test.sh as its parent (ps -o ppid=, through a ps on PATH
+# that logs what it printed: the watcher and the scheduler) is gone at
+# once, and none of them ever saw another parent. A watcher left running
+# sees launchd as its parent on its next poll, within 0.5 s, and exits.
+rwatch_bad='$1 == "-o" && $2 == "ppid=" && $3 == "-p" && $5 == "->" { if ($6 == p) c[$4] = 1; else if ($6 != "") o[$4] = 1 }'
+c_rwatch() {
+	rlay 0 0 2
+	cat > "$d/bin/ps" << 'EOF'
+#!/bin/sh
+o=$(/bin/ps "$@")
+s=$?
+printf '%s -> %s\n' "$*" "$(printf '%s' "$o" | tr -d ' ')" >> "$GQ_DIR/ps.log"
+[ -z "$o" ] || printf '%s\n' "$o"
+exit "$s"
+EOF
+	chmod +x "$d/bin/ps"
+	rrun BENCH_LOCK_ENTRY=gate BENCH_LOCK_TOKEN=gq
+	[ "$rc" -eq 0 ] || { say "rwatch: the gate under a faked lock gave status $rc"; return 1; }
+	rjs 1 pass 0 "" || { say "rwatch: the pass line under a faked lock is wrong"; return 1; }
+	_rwp=$(cat "$d/pid")
+	_rwc=$(awk -v p="$_rwp" "$rwatch_bad"' END { for (x in c) print x }' "$d/ps.log")
+	[ -n "$_rwc" ] || { say "rwatch: no process asked ps for its parent while the gate ran"; return 1; }
+	_rwi=0
+	while [ "$_rwi" -lt 30 ]; do
+		_rwa=
+		for _rwx in $_rwc; do kill -0 "$_rwx" 2> /dev/null && _rwa=1; done
+		[ -n "$_rwa" ] || break
+		sleep 0.1
+		_rwi=$((_rwi + 1))
+	done
+	[ -z "$_rwa" ] || { say "rwatch: a process that saw test.sh as its parent ran on for 3 s after it"; return 1; }
+	if awk -v p="$_rwp" "$rwatch_bad"' END { for (x in o) if (x in c) b = 1; exit !b }' "$d/ps.log"; then
+		say "rwatch: the watcher outlived test.sh: it saw another parent"
+		return 1
+	fi
+}
+
 # rrefuse: the record's path a FIFO (with a reader, so a write would not
 # block), a symbolic link to a file, a directory, a file that cannot be
 # written: the gate passes (status 0), says so in one warning line, and
@@ -547,7 +591,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union red overlap rpass rfail rterm rsig rrefuse rjson rreader; do
+for c in list whole union red overlap rpass rfail rterm rsig rwatch rrefuse rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -590,6 +634,7 @@ mutant stop-writes-too rterm RTEST "$TESTSH" '	exit "$1" # (gate_exit writes' '	
 mutant step-unguarded rsig RTEST "$TESTSH" 'elif [ -z "$gate_step" ] || [ "$_gx" -eq 0 ]; then' 'elif [ "$_gx" -eq 0 ]; then'
 mutant killed-is-fail rsig RTEST "$TESTSH" 'elif [ "$_gx" -gt 128 ]; then' 'elif false; then'
 mutant checks-unmarked rfail RTEST "$TESTSH" 'gate_step=checks' ':'
+mutant unwatch-dropped rwatch RTEST "$TESTSH" '	gate_unwatch # (the lock' '	: # (the lock'
 mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'
@@ -605,4 +650,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rrefuse, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rjson, rreader; $mutants mutants caught)"
