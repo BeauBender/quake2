@@ -258,8 +258,10 @@ gate_serial=""
 # TASK299 (measured on this host's TASK299 gate run: a local log, not in the
 # tree; reported in the TASK305 runbook): metalfx-report 2221, bench 870, ref-metal 835, gate-parallel 661, ios 554,
 # ci-map 523, identity-env 255, pins 237, ci-parity 169, image-decoder-selftest
-# 86; every other check 114 s or less. An unloaded host is faster, and the
-# order is by these times.
+# 86; every other check 114 s or less, except check-grant and
+# check-gate-quick, which were never measured (check-grant builds twice, runs
+# an ASAN pass and a 10-round burst; neither is in a list below). An
+# unloaded host is faster, and the order is by these times.
 # gate_quick (FIX303): the checks that need no build and no bench lock and
 # end in seconds, run by the scheduler as a stage of their own before every
 # other check (GATE_QUICK); when one fails, the gate names it and stops

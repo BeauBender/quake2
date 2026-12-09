@@ -509,6 +509,20 @@ c_jobs1() {
 	printf '%s\n' "start a" "end a" "start b" "end b" "start c" "end c" "start d" "end d" > "$d/want"
 	cmp -s "$d/want" "$d/events" || { say "jobs1: GATE_JOBS=1 did not run each check alone in the order given"; return 1; }
 	has "$d" "gate: running 4 checks, 1 at a time; first: none; alone, after the others: none" || { say "jobs1: the start line is wrong"; return 1; }
+	# GATE_QUICK is not ignored at GATE_JOBS=1: the quick check runs first
+	d=$(newcase)
+	spec "$d" a 2 0.1 0
+	spec "$d" b 2 0.1 0
+	spec "$d" c 2 0.1 0
+	spec "$d" d 2 0.1 0
+	rc=0
+	GATE_QUICK="check-c.sh"
+	export GATE_QUICK
+	run "$d" 1 "" a b c d || rc=$?
+	unset GATE_QUICK
+	[ "$rc" -eq 0 ] || { say "jobs1: status $rc with GATE_QUICK, want 0"; return 1; }
+	printf '%s\n' "start c" "end c" "start a" "end a" "start b" "end b" "start d" "end d" > "$d/want"
+	cmp -s "$d/want" "$d/events" || { say "jobs1: GATE_JOBS=1 with GATE_QUICK did not run the quick check first"; return 1; }
 }
 
 # first: the checks named first start before the others, in that list's
