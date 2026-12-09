@@ -1862,9 +1862,12 @@ t_lock_cpu_overlap() {
 	start sh "$R/bench.sh" lock run beside -- true > "${E:?}/beside.out" 2>&1
 	_b=$BG
 	# (wait_held reads the first line only, and the two holders' order is
-	# the grant's directory order)
+	# the grant's directory order). Granted, its lock shell waits for H2's
+	# lock shell to free <state>/lock (the bridge, FIX324), so lock status
+	# shows it lock=waiting until H2 ends; a hold the grant has not granted
+	# is a waiter= line.
 	_n=0
-	until B lock status 2> /dev/null | grep -q '^lock=held label=beside '; do
+	until B lock status 2> /dev/null | grep -Eq '^lock=(held|waiting) label=beside '; do
 		[ "$_n" -lt 100 ] || break
 		sleep 0.1
 		_n=$((_n + 1))
