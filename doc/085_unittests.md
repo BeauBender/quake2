@@ -91,7 +91,8 @@ The fields, in this order:
 - `failed`: the checks that failed. When a fail names no check, the step
   that failed: `make server game`, `make test`, or `checks` (the scheduler
   failed without naming a check, for example when it refused its
-  arguments). Empty on a pass and on a signal.
+  arguments). Empty on a pass. On a signal, the checks that had failed
+  before it, if any.
 - `selection`: the selection lines the gate printed (`every check runs:
   ...`, `harness checks left out ...`, `mutants not run ...`).
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
