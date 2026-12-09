@@ -129,6 +129,16 @@ Accepted limits:
   again: the line keeps the first status (143) and the gate exits with the second (129). A second
   signal earlier in the stop path, while it waits for the scheduler, gives a line with the status
   the gate exits with.
+- A signal while the EXIT trap writes a pass or a fail line changes the gate's exit status to the
+  signal's, and the line keeps the old one (0, 1 or 2). During a failed check's line the stop
+  traps are still set, so `gate_stop`'s `exit` gives 129, 130 or 143. After the checks (a pass, a
+  failed make) no trap is set, and bash dies by the signal while the writer finishes its line.
+  Either way `gate_record`'s `rm` does not run, so the per-check-times file (`gate-times.XXXXXX`,
+  mode 0600) can stay in TMPDIR. The window is the writer's run, about 0.1 s (98 ms on average
+  over 10 runs at a load of 6 to 9, measured in review round 2). Every caller maps any non-zero
+  status to a fail (`merge-gate.sh` among them), so no caller's decision changes. The trap is
+  left as it is: `trap '' HUP INT TERM` at its top would close the window, but would change the
+  stop path that `rterm`'s SIGHUP-during-the-write sub-case pins.
 - An errexit outside a step would be recorded as a signal with status `null`. None is expected:
   every command there is guarded or is a condition. After the makes the only one is the
   `the gate passed` line, which fails only on a closed standard output.
@@ -222,7 +232,7 @@ check-gate-quick: rsig: the line of a gate whose make SIGTERM killed is wrong
 The disposition probe, extended: test.sh on a copy of the gate's layout, `BENCH_LOCK=0`,
 started with job control on so that it leads a process group of its own, for origin/main
 (`base`), the round-0 head (`9a12183f5`) and this head. The exit status is the same on every
-path; only the record changes:
+path below; only the record changes (a signal during the line's write is an accepted limit):
 
 ```
 base   pass           exit   0; record lines 0
@@ -266,3 +276,55 @@ during a make; `killedmake`: a make that sends itself TERM.)
 The GIT_* scrub: with `GIT_DIR` exported to a decoy repository, the cases `rpass`, `rjson`,
 `rreader` and `rwatch` pass and leave the decoy untouched. The same cases at `6f2f686c1`, before
 the scrub, fail and append a line to the decoy's `gate-times.jsonl`.
+
+## Review round 2
+
+The delta panel at `268c27ec7` found one Important and three Notes (one note found by both
+passes). Two were fixed and two accepted; each claim was checked against the code first.
+
+- **Correctness I1: the doc said `failed` is empty on a signal line.** The writer puts every
+  `fail` line of `GATE_TIMES` into `failed`, whatever the outcome, so a signal after a failed
+  check names that check (someone sees a FAILED line and presses Ctrl-C). That data is useful, so
+  the code stays. [doc/085](../../doc/085_unittests.md) now says: empty on a pass; on a signal,
+  the checks that had failed before it, if any. No other text made the claim (a grep of doc/085,
+  this runbook, test.sh, gate-checks.sh and gate-times.sh). Proof: a third `rterm` sub-case. The
+  first check of the first list fails at once. `check-zz.sh` logs the event that the TERM waits
+  for only once the scheduler has written that fail to `GATE_TIMES`, then sleeps. The line must
+  be `signal`, status 143, `failed` exactly that check. The `signal-drops-failed` mutant (a fail
+  counted only when the outcome is not `signal`) is caught by it.
+- **Correctness N2 and Security N1: a colon in the start time reached the arithmetic.** The one
+  pattern over `<t0>:<clock>` let a `:` in `<t0>` through as the separator. The writer then died
+  with a shell error that printed its own path, not the one warning. The start and the clock now
+  have a `case` each, and only digits with no leading zero, or `0`, reach `$(( ))`. test.sh
+  cannot reach this, since it passes `$(date +%s)`. Proof: `rreader` adds a start of `1:2` and
+  one of `0123`, each refused with status 1 and one warning, and every refusal there must hold no
+  `/`. The `t0-one-pattern` mutant puts the old pattern back, and the colon case catches it.
+- **Correctness N1: a signal during the trap's write of a pass or fail line.** Accepted, and
+  added to the accepted limits above. The trap is unchanged. The reviewer's probe, a TERM during
+  a failed check's write: the line is `fail` with status 1, the gate exits 143, and the
+  per-check-times file stays in TMPDIR. A probe of the trap-less case (a sleeping child in the
+  EXIT trap, with `/bin/sh`): TERM gave 143 and HUP 129, the child's line was written, and the
+  command after it did not run.
+- **Correctness N3: `GATE_TIMES` is checked and then opened.** Not changed. This is the same
+  check-then-open as the first accepted limit, and the file is test.sh's own `mktemp` file.
+
+### Round 2 proofs
+
+On the 6-core build VM, at a 1-minute load of 3 to 6.
+
+`tests/check-gate-quick.sh`: 14 cases ok and 30 mutants caught, status 0 in about 60 s. Before the
+writer fix (at `67b7a480f`, the new cases on the old writer) it failed with status 1:
+
+```
+check-gate-quick: rreader: the writer (colon start) gave status 1, not 1 with one warning that names no path
+  FAIL rreader
+check-gate-quick: mutant t0-one-pattern does not apply
+check-gate-quick: FAILED
+```
+
+The new mutants, caught on the final head:
+
+```
+  caught signal-drops-failed (rterm): record: failed is [], not ['check-metalfx-report.sh']
+  caught t0-one-pattern (rreader): rreader: the writer (colon start) gave status 1, not 1 with one warning that names no path
+```
