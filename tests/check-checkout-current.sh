@@ -400,26 +400,74 @@ list()
 		on && /^[[:space:]]*\]/ { exit }
 		on { sub(/^[[:space:]]+/, ""); sub(/,[[:space:]]*$/, ""); print }' "$settings"
 }
-want=$(printf '"%s"\n' 'Bash(git status:*)' 'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' \
-	'Bash(scripts/test.sh)' 'Bash(tests/check-savegame-tables.sh)' 'Bash(tests/check-cvar-docs.sh)' \
-	'Bash(tests/check-removed-deps.sh)' 'Bash(tests/check-doc-links.sh)' 'Bash(make config)' \
-	'Bash(git -C ~/.config/agents/memory-store rev-parse --show-prefix)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store status --porcelain=v2 --branch quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store add -A quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store commit -q -m quake2-memory-sync quake2/memory)' \
-	'Bash(git -C ~/.config/agents/memory-store pull --rebase -q)' \
-	'Bash(git -C ~/.config/agents/memory-store push -q)' \
-	'Bash(git -C ~/.config/agents/memory-store -c core.editor=true rebase --continue)' \
-	'Read(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Edit(~/.config/agents/memory-store/quake2/memory/**)' \
-	'Write(~/.config/agents/memory-store/quake2/memory/**)')
-# The memory-store rules above are TASK127's; tests/check-memory-rules.sh pins and justifies them.
+# The allow list is pinned once, in tests/pins/settings-allow.txt (one rule per line); tests/check-memory-rules.sh
+# reads the same file. The memory-store rules in it are TASK127's; that check pins and justifies them.
+pin=tests/pins/settings-allow.txt
+[ -f "$pin" ] || fail "$pin is missing"
+want=$(sed 's/.*/"&"/' "$pin") || fail "cannot read $pin"
 [ "$(list allow)" = "$want" ] || fail "permissions.allow in $settings is not the expected list"
-want=$(printf '"%s"\n' 'Bash(git push --no-verify:*)' 'Bash(git commit --no-verify:*)' \
-	'Bash(git push --force origin main:*)' 'Bash(git push -f origin main:*)' \
-	'Bash(git push origin --delete main:*)' 'Read(./**/*.pak)')
-[ "$(list deny)" = "$want" ] || fail "permissions.deny in $settings is not the expected list"
+# Claude Code and jq read a duplicate key as its last value, but list() above
+# takes the first. So the deny list is read with jq and compared, as a whole
+# JSON value, with tests/pins/settings-deny.txt (one rule per line), the only
+# place it is written: it must be an array of one-line strings equal to the
+# pin. The allow list, read with jq, must also be what list() reads. A second
+# "deny" or "allow" key, which would empty or replace the list Claude Code
+# applies, fails one of them, whatever its value (an empty array, one element
+# with newlines in it, an object of strings).
+command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
+deny_pin=tests/pins/settings-deny.txt
+[ -f "$deny_pin" ] || fail "$deny_pin is missing"
+# deny_ok <file>: status 0 when permissions.deny, as jq decodes it, is exactly the pin.
+deny_ok()
+{
+	jq -e --rawfile p "$deny_pin" '.permissions.deny | type == "array"
+		and all(type == "string" and (test("[\r\n]") | not))
+		and . == ($p | rtrimstr("\n") | split("\n"))' "$1" > /dev/null 2>&1
+}
+# jq_list <file> <key>: permissions.<key> as jq decodes it, in list() form.
+jq_list()
+{
+	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
+}
+# lists_ok <file> <key>: status 0 when jq's read of the list is what list() reads.
+lists_ok()
+{
+	[ "$(jq_list "$1" "$2")" = "$(settings=$1 list "$2")" ]
+}
+deny_ok "$settings" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
+lists_ok "$settings" allow || fail "permissions.allow as jq reads it in $settings differs from the list read above (a duplicate \"allow\" key?)"
+# dup_deny <value> <out>: a copy of $settings with a second "deny": <value> after the real one.
+dup_deny()
+{
+	DUP=$1 awk '!done && $0 == "    ]" { print "    ], \"deny\": " ENVIRON["DUP"]; done = 1; next } { print }' "$settings" > "$2" ||
+		fail "awk failed"
+	jq -e . "$2" > /dev/null 2>&1 || fail "selftest: $2 is not valid JSON"
+}
+# Self-cases on copies: a second key after the real one is refused. The last
+# two values decode, element by element and quoted as list() quotes them, to
+# the pinned rules' lines, so a check that compares text lines rather than
+# JSON values passes them.
+dup_deny '[]' "${tmp:?}/dupdeny.json"
+! deny_ok "${tmp:?}/dupdeny.json" || fail "selftest: a duplicate, empty deny key was accepted"
+smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$deny_pin") ||
+	fail "cannot read $deny_pin"
+obj=$(awk 'BEGIN { printf "{" } NR > 1 { printf ", " } { printf "\"%d\": \"%s\"", NR - 1, $0 } END { printf "}" }' "$deny_pin") ||
+	fail "cannot read $deny_pin"
+dup_deny "$smug" "${tmp:?}/dupsmug.json"
+dup_deny "$obj" "${tmp:?}/dupobj.json"
+for f in "${tmp:?}/dupsmug.json" "${tmp:?}/dupobj.json"; do
+	[ "$(jq_list "$f" deny)" = "$(sed 's/.*/"&"/' "$deny_pin")" ] ||
+		fail "selftest: $f does not decode to the pinned rules' text"
+done
+jq -e '.permissions.deny | type == "array" and length == 1' "${tmp:?}/dupsmug.json" > /dev/null ||
+	fail "selftest: dupsmug.json is not a one-element deny array"
+jq -e '.permissions.deny | type == "object"' "${tmp:?}/dupobj.json" > /dev/null ||
+	fail "selftest: dupobj.json is not an object deny"
+! deny_ok "${tmp:?}/dupsmug.json" || fail "selftest: a duplicate deny key of one element with newlines was accepted"
+! deny_ok "${tmp:?}/dupobj.json" || fail "selftest: a duplicate deny key holding an object of strings was accepted"
+sed 's/^    \],$/    ], "allow": [],/' "$settings" > "${tmp:?}/dupallow.json" || fail "sed failed"
+cmp -s "$settings" "${tmp:?}/dupallow.json" && fail "selftest: the duplicate allow key was not added"
+! lists_ok "${tmp:?}/dupallow.json" allow || fail "selftest: a duplicate allow key was accepted"
 if command -v python3 > /dev/null 2>&1; then
 	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$settings" ||
 		fail "$settings is not valid JSON"
