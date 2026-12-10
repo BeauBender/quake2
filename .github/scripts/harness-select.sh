@@ -1,0 +1,49 @@
+#!/bin/sh
+# Decides whether the harness job of .github/workflows/macos.yml
+# (invariants_macos_harness, reported as "invariants_macos (harness)") takes
+# a macOS runner (PERF4), and writes run=true or run=false to
+# $GITHUB_OUTPUT, or to stdout when GITHUB_OUTPUT is unset or empty.
+#
+# run=false only when the event is pull_request and scripts/ci-checks.sh
+# --select, with CI_CHECKS_GROUP=harness, exits 0 and prints no check name:
+# the selector chose no harness check for the change (HEAD^1..HEAD of the
+# merge commit), so the job would run none and pass. Everything else writes
+# run=true: any other event (a push to main and the nightly run run every
+# harness check), a selection that fails, and one that prints a name. The
+# harness job, when it runs, chooses again from the same change. The
+# workflow's if: also runs the job when this decision is missing.
+#
+# Run in the checkout's top directory, as the workflow runs it. Only check
+# names and counts are printed, never a changed path. It exits 0 once the
+# decision is written, and non-zero only when it cannot be written; the
+# harness job then runs. Tested by tests/check-ci-map.sh.
+#
+# Usage: sh .github/scripts/harness-select.sh
+set -u
+me=harness-select
+
+# decide <true|false>: write the decision and exit.
+decide()
+{
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		printf 'run=%s\n' "$1" >> "$GITHUB_OUTPUT" || exit 1
+	else
+		printf 'run=%s\n' "$1" || exit 1
+	fi
+	exit 0
+}
+
+if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+	echo "$me: not a pull_request event; the harness job runs every check"
+	decide true
+fi
+if ! sel=$(CI_CHECKS_GROUP=harness sh scripts/ci-checks.sh --select); then
+	echo "$me: the selection failed; the harness job runs"
+	decide true
+fi
+if [ -z "$sel" ]; then
+	echo "$me: the selector chose no harness check; the harness job is skipped"
+	decide false
+fi
+echo "$me: the selector chose $(printf '%s\n' "$sel" | wc -l | tr -d ' ') harness checks; the harness job runs:" $sel
+decide true
