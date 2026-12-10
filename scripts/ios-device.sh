@@ -439,7 +439,7 @@ EOF
 	# launch leaves the signed bundle as it was.
 	command -v perl > /dev/null 2>&1 || die "perl not found: the selftest's interrupt cases need it"
 	# dt_bound: the script's stop is the supervisor's TERM to the step's
-	# group, then KILL after the grace (BENCH_STOP_GRACE, 5 s, in bounded),
+	# group, then the hard stop (signal 9) after the grace (BENCH_STOP_GRACE, 5 s, in bounded),
 	# so a step that ignores TERM (signstuck) takes the grace and a little
 	# more; the bound is that grace and 10 s beyond it (FIX206: 0.21 to
 	# 0.23 s for install-int-hang, 5.0 to 5.2 s for sign-term-stuck). It is
