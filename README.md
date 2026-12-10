@@ -1,5 +1,18 @@
 # Portmanbeau Quake II
 
+![A pool on the map cool1, rendered by ref_metal with ray-traced lighting: the water mirrors the wall, the lamps and an Enforcer standing in a doorway](docs/images/readme-rt.png)
+
+The map `cool1` in `ref_metal`'s *Ray traced* presentation
+(`r_presentation 3`): the map's lights, the sun, the sky light and one
+bounce are traced in place of the lightmap, and the pool is a traced
+reflection (`r_rt_water`), with sky, bounce and reflection set stronger
+than their defaults. The presentations and their cvars are described in
+[doc/040_cvarlist.md](doc/040_cvarlist.md) (`r_presentation`, `r_rt_*`).
+
+Screenshot: Quake II © id Software, rendered by this engine from a legally
+owned copy of the game data, which is not included. This project is not
+affiliated with or endorsed by id Software, Bethesda or Microsoft.
+
 Portmanbeau Quake II is Quake II for Apple platforms, with a native Metal
 renderer as its primary engine. It is a fork of
 [Yamagi Quake II](https://github.com/yquake2/yquake2), which descends from
