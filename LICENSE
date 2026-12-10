@@ -8,6 +8,7 @@ copys of each license:
 - miniz
 - GLAD
 - SDL 3 (source in third_party/SDL3, built into the macOS client)
+- HIDAPI, yuv2rgb (inside SDL 3, third_party/SDL3)
 
 Parts of other Quake II Clients were included into the source. They're
 covered by the same GPLv2 license as Quake II itself:
