@@ -202,6 +202,34 @@ usage()
 }
 uuid_re='[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}'
 
+# mono_s: whole seconds since the boot, a clock that a step of the wall clock does not move
+# (FIX342). bash 3.2's SECONDS and "date +%s" are wall time, and on a loaded VM timed sets the wall
+# clock ahead by hundreds of seconds at once when the guest's clock has fallen behind (402 s and
+# 944 s on 2026-12-10); the kernel moves kern.boottime by the same step, so the wall time less the
+# boot time is the uptime, the clock the supervisor's deadlines run on. The boot time is read on
+# both sides of the date, and a step between the reads reads again (5 tries); false when it cannot
+# be read. /usr/sbin is searched last, so a PATH without it still finds sysctl
+mono_s()
+{
+	local b1 b2 now n=0
+	while [ "$n" -lt 5 ]; do
+		b1=$(PATH="$PATH:/usr/sbin" sysctl -n kern.boottime 2>/dev/null) || return 1
+		now=$(date +%s) || return 1
+		b2=$(PATH="$PATH:/usr/sbin" sysctl -n kern.boottime 2>/dev/null) || return 1
+		if [ "$b1" = "$b2" ]; then
+			b1=${b1#*sec = }
+			b1=${b1%%,*}
+			case $b1$now in
+			''|*[!0-9]*) return 1 ;;
+			esac
+			echo $((now - b1))
+			return 0
+		fi
+		n=$((n + 1))
+	done
+	return 1
+}
+
 # The one bounded-run primitive (FIX122): bench_bounded and
 # bench_stop_group, and the process supervisor under them (TASK221), run a
 # command in its own process group and stop that whole group, so a child
@@ -756,20 +784,21 @@ EOF
 	# <name> <scenario> <ok|fail> <text the output must hold> <max seconds> [VAR=value]...
 	st_case()
 	{
-		local name=$1 sc=$2 want=$3 text=$4 max=$5 d rc=0 t0 why= other= hpid hcmd
+		local name=$1 sc=$2 want=$3 text=$4 max=$5 d rc=0 t0 t1 why= other= hpid hcmd
 		shift 5
 		ncase=$((ncase + 1))
 		d=$sroot/$name
 		mkdir -p "${d:?}/state" || die "cannot create $d"
 		printf '%s\n' "11111111-1111-1111-1111-111111111111 Owner iPhone" \
 			"22222222-2222-2222-2222-222222222222 Owner iPad" > "${d:?}/state/devices"
-		t0=$(date +%s)
+		t0=$(mono_s) || die "selftest: cannot read the clock"
 		cmd=${ST_CMD:-smoke --out @D@/out}; cmd=${cmd//@D@/$d}
 		# ST_CWD: the directory the script runs in; no pathname expansion of the words of the command
 		( set -f; cd "${ST_CWD:-.}" && bounded "${ST_OUTER:-60}" "${d:?}/run.log" env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_LAUNCHER -u FAKE_DECOY -u FAKE_CLOCK PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
 			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10 "$@" \
 			bash "$self" $cmd ) || rc=$?
-		t0=$(( $(date +%s) - t0 ))
+		t1=$(mono_s) || die "selftest: cannot read the clock"
+		t0=$((t1 - t0))
 		if [ "$rc" = 124 ]; then
 			why="the smoke outlived ${ST_OUTER:-60} s"
 		elif [ "$want" = ok ] && [ "$rc" != 0 ]; then
@@ -1849,10 +1878,14 @@ spawn_launch "$out/console.log" env SIMCTL_CHILD_MTL_DEBUG_LAYER=1 xcrun simctl 
 # TASK147: the app stays at the console for smoke.cfg's frames, then quits by itself (the launch
 # client prints the app's pid only when it ends, so the app is watched through the launch client).
 # Once the engine's log shows the frame written, the simulator's own screenshot of it; then the app
-# is waited for. Every wait is wall time, to the run's deadline, and every simctl call is bounded by
-# the time left
-deadline=$((SECONDS + smoke_s))
-left() { local l=$((deadline - SECONDS)); [ "$l" -ge 1 ] || l=1; echo "$l"; }
+# is waited for. Every wait is to the run's deadline, on the clock a step of the wall clock does
+# not move (mono_s, FIX342: bash 3.2's SECONDS is wall time, and a step ahead ended these waits
+# early), and every simctl call is bounded by the time left
+deadline=$(mono_s) || die "cannot read the clock"
+deadline=$((deadline + smoke_s))
+# before_deadline: the deadline is not reached (false when the clock cannot be read)
+before_deadline() { local n; n=$(mono_s) || return 1; [ "$n" -lt "$deadline" ]; }
+left() { local n l=1; n=$(mono_s) && l=$((deadline - n)); [ "$l" -ge 1 ] || l=1; echo "$l"; }
 # engine_log_has <line>: the engine's log in the app's data container holds that whole line
 engine_log_has()
 {
@@ -1863,7 +1896,7 @@ engine_log_has()
 }
 framed=
 quit_seen=
-while [ "$SECONDS" -lt "$deadline" ]; do
+while before_deadline; do
 	if engine_log_has 'Wrote q2_0000.tga'; then
 		framed=1
 		break
@@ -1875,7 +1908,7 @@ if [ -n "$framed" ]; then
 	sleep "${IOS_SIM_SETTLE_SECONDS:-3}"   # the console is drawn and presented
 	bounded 60 "${tmp:?}/appshot.out" xcrun simctl io "$udid" screenshot ${IOS_SIM_DISPLAY:+"--display=$IOS_SIM_DISPLAY"} "$out/app.png" || die "simctl io screenshot of the app failed"
 	# the app quits by itself (smoke.cfg's quit): its shutdown line, or its end
-	while bench_pid_alive "$lpid" && [ "$SECONDS" -lt "$deadline" ]; do
+	while bench_pid_alive "$lpid" && before_deadline; do
 		if engine_log_has "$shutdown_line"; then
 			quit_seen=1
 			break
