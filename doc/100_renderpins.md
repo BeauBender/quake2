@@ -852,6 +852,43 @@ in `docs/plans/bench-harness.md` ("Determinism").
   generated frames and a stand-in engine. It needs no game data and runs
   as part of `scripts/test.sh`.
 
+## Per-card stores and pruning them
+
+A lane that records pins for one card sets `PINS_STORE` to a folder of
+that card, `<root>/<CARD-ID>/pins`, under a root of per-card folders
+outside every git work tree (say `/path/to/artifacts`). Each run writes
+uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
+itself is unchanged; the store is still whatever `PINS_STORE` names.
+
+`scripts/pins-prune.sh [--apply] [ROOT]` deletes the stores of closed
+cards. `ROOT` is the root of the per-card folders; without it the script
+reads `PINS_CARD_ROOT`, and with neither it stops with status 2. There is
+no other default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
+card id (capital letters then digits, `TASK319`) and the one GitHub issue
+labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
+does every folder whose name is no card id. Without `--apply` it is a dry
+run. It prints one line a store with its size (`would delete`, `deleted`,
+or `kept` and why) and a summary.
+
+It deletes nothing when the root is `/`, `$HOME`, a folder that holds
+`$HOME`, or inside a git work tree; and it keeps a store that is a
+symbolic link, holds one anywhere, is inside a git work tree or resolves
+outside `<ROOT>/<ID>/pins`, or whose issue `gh` cannot read. It never
+follows a link. Status: 0 done, 1 a store refused or a `gh` error, 2 a
+refused root or a usage error. The repository whose issues it reads is
+the `origin` remote of its checkout; `PINS_PRUNE_REPO=owner/name` names
+another.
+
+On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
+`.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
+--apply` after each successful `gh pr merge` in a Claude Code session, so
+a merged card's store goes with no manual step, and so does any other
+closed card's store a previous run missed. The prune has 90 s; a failure
+prints one line and never changes the merge. With `PINS_CARD_ROOT` unset
+the hook does nothing. `tests/check-pins-prune.sh` tests the script and
+the hook.
+
 ## Evidence for a pull request
 
 A pull request for a renderer change can show what it does: a

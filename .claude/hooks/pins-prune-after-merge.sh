@@ -9,8 +9,9 @@
 # With PINS_CARD_ROOT unset or empty it does nothing and prints nothing. It
 # acts only when the hook JSON on stdin is a PostToolUse event of the Bash
 # tool whose command runs `gh pr merge` (python3 -I reads it), and whose
-# tool_response is an object that marks no failure (interrupted, is_error,
-# or a non-zero exit_code, exitCode, returncode or return_code).
+# tool_response is an object that marks no failure (interrupted or
+# is_error true, success false, or a non-zero exit_code, exitCode,
+# returncode or return_code).
 #
 # It never changes the merge's outcome: the merge has run when a PostToolUse
 # hook starts, and every path here exits 0. A failure (the JSON cannot be
@@ -62,7 +63,7 @@ r = d.get("tool_response")
 if not isinstance(r, dict):
     print("skip")
     sys.exit(0)
-if r.get("interrupted") is True or r.get("is_error") is True:
+if r.get("interrupted") is True or r.get("is_error") is True or r.get("success") is False:
     print("skip")
     sys.exit(0)
 for k in ("exit_code", "exitCode", "returncode", "return_code"):
@@ -83,8 +84,10 @@ here=$(cd -P -- "$(dirname -- "$0")/../.." 2> /dev/null && /bin/pwd -P) ||
 prune=$here/scripts/pins-prune.sh
 [ -f "$prune" ] || say "there is no scripts/pins-prune.sh beside this hook; no prune"
 
+# (the group's stderr is /dev/null so that bash's own "Alarm clock" notice
+# is not a second line; the prune's stderr goes to stdout with its lines)
 rc=0
-perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" /bin/bash "$prune" --apply < /dev/null 2>&1 || rc=$?
+{ perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" /bin/bash "$prune" --apply < /dev/null 2>&1 || rc=$?; } 2> /dev/null
 case $rc in
 0) ;;
 142) say "the prune did not finish in $bound s; the rest waits for the next merge" ;;

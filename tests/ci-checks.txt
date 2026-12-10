@@ -41,6 +41,7 @@ check-no-tracked-memory.sh
 check-outpath-refusal.sh
 check-pin-chars.sh
 check-pins-latch.sh
+check-pins-prune.sh
 check-pins.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
