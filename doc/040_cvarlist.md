@@ -1090,8 +1090,11 @@ marked `(n/a)` and skipped.
   `r_rt_sun_angles` or the map's line of `scripts/rt/sun-angles.txt`,
   at `r_rt_sunscale`) and one bounce of indirect light
   (`r_rt_direct_bounce`, one ray a pixel that reads the stock lightmap
-  where it lands); the denoiser is later work, so the sky light and the
-  bounce are noisy (one ray a pixel each, no denoiser yet). Ray traced
+  where it lands); the sky light and the bounce are one ray a pixel each, so
+  they are noisy raw, and while `r_rt_temporal` is above `0` the light is
+  accumulated over frames and smoothed by a 5 x 5 filter on the world's
+  pixels (see `r_rt_temporal`; TASK190 and TASK191); the traced model
+  pixels are accumulated but not filtered. Ray traced
   also reads `r_metalfx` as `2`, `MTLFXTemporalScaler`, while the 3D
   view's internal size (`r_metalfx_scale`, whose value stays yours) is
   below its own; at the view's own size (a scale of `1`, or the default

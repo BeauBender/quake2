@@ -28,7 +28,6 @@ Quake II:
 
 - cURL
 - libGL
-- libopenal
 - SDL (on platforms other than macOS, where the system SDL 3 is
   linked)
 
