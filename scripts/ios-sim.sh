@@ -837,7 +837,8 @@ EOF
 			tail -n 4 "${d:?}/run.log" | sed 's/^/    /'
 			nfail=$((nfail + 1))
 		else
-			echo "ios-sim: selftest: ok $name"
+			# the time it took, against its limit: the evidence a limit is sized from (FIX342)
+			echo "ios-sim: selftest: ok $name ($t0 s of $max)"
 		fi
 	}
 	# st_must_fail <reason> <st_case arguments>... (FIX342): a mutant: the case must fail, and for that
