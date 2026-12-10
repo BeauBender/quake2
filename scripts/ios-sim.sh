@@ -723,6 +723,33 @@ else:
     sys.exit("fakepix: tga or png")
 EOF
 	chmod +x "${sroot:?}/bin/xcrun" "${sroot:?}/bin/make" || die "cannot make the fakes executable"
+	# the wall clock that timed steps (FIX342): with FAKE_CLOCK, a file, "date +%s" reads 400 s ahead from
+	# its second call on, and "sysctl -n kern.boottime" moves with it, as the kernel moves the boot time
+	# when the wall clock is set; without FAKE_CLOCK (the smoke under test: st_case unsets it), the real ones
+	mkdir -p "${sroot:?}/clockbin" || die "cannot create $sroot/clockbin"
+	cat > "${sroot:?}/clockbin/date" <<'EOF'
+#!/bin/bash
+[ -n "${FAKE_CLOCK:-}" ] && [ "$*" = +%s ] || exec /bin/date "$@"
+n=$(cat "$FAKE_CLOCK" 2>/dev/null) || n=0
+n=$((n + 1))
+echo "$n" > "$FAKE_CLOCK"
+s=$(/bin/date +%s) || exit 1
+[ "$n" -lt 2 ] || s=$((s + 400))
+echo "$s"
+EOF
+	cat > "${sroot:?}/clockbin/sysctl" <<'EOF'
+#!/bin/bash
+[ -n "${FAKE_CLOCK:-}" ] && [ "$*" = "-n kern.boottime" ] || exec /usr/sbin/sysctl "$@"
+b=$(/usr/sbin/sysctl -n kern.boottime) || exit 1
+n=$(cat "$FAKE_CLOCK" 2>/dev/null) || n=0
+if [ "$n" -ge 2 ]; then
+	s=${b#*sec = }
+	s=${s%%,*}
+	b="${b%%sec = *}sec = $((s + 400))${b#*sec = "$s"}"
+fi
+echo "$b"
+EOF
+	chmod +x "${sroot:?}/clockbin/date" "${sroot:?}/clockbin/sysctl" || die "cannot make the fake clock executable"
 
 	nfail=0
 	ncase=0
@@ -739,7 +766,7 @@ EOF
 		t0=$(date +%s)
 		cmd=${ST_CMD:-smoke --out @D@/out}; cmd=${cmd//@D@/$d}
 		# ST_CWD: the directory the script runs in; no pathname expansion of the words of the command
-		( set -f; cd "${ST_CWD:-.}" && bounded "${ST_OUTER:-60}" "${d:?}/run.log" env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_LAUNCHER -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
+		( set -f; cd "${ST_CWD:-.}" && bounded "${ST_OUTER:-60}" "${d:?}/run.log" env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_LAUNCHER -u FAKE_DECOY -u FAKE_CLOCK PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
 			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10 "$@" \
 			bash "$self" $cmd ) || rc=$?
 		t0=$(( $(date +%s) - t0 ))
@@ -782,6 +809,22 @@ EOF
 			nfail=$((nfail + 1))
 		else
 			echo "ios-sim: selftest: ok $name"
+		fi
+	}
+	# st_must_fail <reason> <st_case arguments>... (FIX342): a mutant: the case must fail, and for that
+	# reason; that FAIL is the expected outcome and is not counted, any other outcome is
+	st_must_fail()
+	{
+		local reason=$1 out
+		shift
+		out=$(st_case "$@")
+		ncase=$((ncase + 1))
+		if printf '%s\n' "$out" | grep -F -e "ios-sim: selftest: FAIL $1: $reason" >/dev/null; then
+			echo "ios-sim: selftest: ok $1 fails: $reason"
+		else
+			echo "ios-sim: selftest: FAIL $1: the mutant was not caught as \"$reason\""
+			printf '%s\n' "$out" | sed 's/^/    /'
+			nfail=$((nfail + 1))
 		fi
 	}
 	# st_signal <name> <TERM|HUP|INT> (FIX131): the smoke, its first launcher read hung (FAKE_LAUNCHER=hang1),
@@ -1224,6 +1267,12 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case quit-without-renderer-close noclose fail "it was killed or it crashed" 30
 	st_case one-vid-restart restartonce ok "smoke ok" 30
 	st_case vid-restart-loop restartloop fail "a restart loop" 30
+	# FIX342: a step of the wall clock during a case (timed set it 402 s and 944 s ahead on a loaded VM,
+	# 2026-12-10) is not time the case took; a case that really hangs still fails at the outer bound, and
+	# one that takes longer than its limit still fails the limit
+	FAKE_CLOCK=$sroot/clock-step PATH="$sroot/clockbin:$PATH" st_case clock-step-not-counted extra ok "smoke ok" 30
+	ST_OUTER=5 st_must_fail "the smoke outlived 5 s" hang-past-outer-bound extra fail "timed out after 30 s: xcrun simctl spawn" 100 FAKE_LAUNCHER=hang1
+	st_must_fail "more than 1 s" slower-than-limit createhang fail "deleting AAAAAAAA-0000-0000-0000-" 1 IOS_SIM_CREATE_SECONDS=2
 	st_case smoke-limit-not-digits extra fail "IOS_SIM_SMOKE_SECONDS must be" 5 IOS_SIM_SMOKE_SECONDS=3m
 	st_case boot-limit-not-digits extra fail "IOS_SIM_BOOT_SECONDS must be" 5 IOS_SIM_BOOT_SECONDS=1e3
 	st_case list-limit-not-digits extra fail "IOS_SIM_LIST_SECONDS must be" 5 IOS_SIM_LIST_SECONDS=-1
