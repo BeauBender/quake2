@@ -103,7 +103,7 @@ trap 'exit 1' HUP INT TERM
 unset PINS_CARD_ROOT PINS_PRUNE_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
 mkdir "$tmp/tpl"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/tpl"
-if git -C "$tmp" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+if ! (. "$top/scripts/bench/core/common.sh" && bench_outside_repo "$tmp" "the temporary folder") 2> /dev/null; then
 	echo "$me: the temporary folder is inside a git work tree; set TMPDIR outside one" >&2
 	exit 1
 fi
@@ -350,6 +350,8 @@ c_envroot() {
 c_slashhome() {
 	newcase || return 1
 	_keep=$PRUNE
+	mkdir -p "$d/bench/core" && cp "$top/scripts/bench/core/common.sh" "$d/bench/core/" ||
+		{ say "slashhome: cannot copy the shared library"; return 1; }
 	lit "$PRUNE" '[ "$rroot" != / ] || refuse_root' 'true || refuse_root' > "$d/noslash.sh" ||
 		{ say "slashhome: the / guard is not one line"; return 1; }
 	PRUNE=$d/noslash.sh
@@ -543,6 +545,8 @@ done
 # mutants (lit is defined above, with the helpers)
 mutants=0
 mkdir "$tmp/mut"
+# a mutant copy sources bench/core/common.sh from beside itself, as the script does
+mkdir -p "$tmp/mut/bench/core" && cp "$top/scripts/bench/core/common.sh" "$tmp/mut/bench/core/" || exit 1
 # mutant <name> <case> <var> <file> <old> <new>: the case, run with <var>
 # naming the mutated copy of <file>, must fail
 mutant() {

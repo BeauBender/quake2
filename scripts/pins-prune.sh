@@ -73,6 +73,12 @@ unset CDPATH LANGUAGE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OB
 	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
 me=pins-prune
 idre='^[A-Z]+[0-9]+$'
+# The work-tree refusal is the shell one, bench_outside_repo (FIX308), from
+# scripts/bench/core/common.sh beside this script; without it nothing runs.
+_lib=${BASH_SOURCE[0]%/*}/bench/core/common.sh
+[ -r "$_lib" ] || { echo "$me: refused: no $_lib; nothing deleted" >&2; exit 2; }
+# shellcheck source=bench/core/common.sh
+. "$_lib"
 
 usage() {
 	echo "usage: scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]   (ROOT defaults to \$PINS_CARD_ROOT)" >&2
@@ -96,11 +102,11 @@ size() {
 		else printf "%d KB", k }' ;;
 	esac
 }
-# in_work_tree <dir>: status 0 when <dir> is inside a git work tree (or a
-# .git directory), or git cannot tell; 1 only when git says it is not
+# in_work_tree <dir>: status 0 when <dir> is inside a git work tree, under
+# a .git, or git cannot tell; 1 only when it is outside every repository.
+# bench_outside_repo decides, in a subshell so its exit is the answer.
 in_work_tree() {
-	_o=$(git -C "$1" rev-parse --is-inside-work-tree 2>&1) && return 0
-	case $_o in *'not a git repository'*) return 1 ;; esac
+	(bench_outside_repo "$1" "the folder") 2> /dev/null && return 1
 	return 0
 }
 # owned_safe <path>: status 0 when <path> itself (a link is not followed)
