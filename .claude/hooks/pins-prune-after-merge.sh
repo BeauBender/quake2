@@ -79,7 +79,7 @@ skip) exit 0 ;;
 *) say "the hook input is not the JSON of a tool call; no prune" ;;
 esac
 
-here=$(cd -P -- "$(dirname -- "$0")/../.." 2> /dev/null && /bin/pwd -P) ||
+here=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../.." 2> /dev/null && /bin/pwd -P) ||
 	say "cannot find the checkout that holds this hook; no prune"
 prune=$here/scripts/pins-prune.sh
 [ -f "$prune" ] || say "there is no scripts/pins-prune.sh beside this hook; no prune"
