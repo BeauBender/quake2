@@ -120,7 +120,7 @@ cc $cflags -DYQ2OSTYPE='"test"' -DYQ2ARCH='"test"' -iquote tests/refrecord -c -o
 cc $cflags -DYQ2OSTYPE='"test"' -DYQ2ARCH='"test"' -iquote tests/refrecord -o "${scratch:?}/iqcases" tests/refrecord/iqcases.c \
 	"${scratch:?}/refrecord.o" -lm || die "tests/refrecord/iqcases.c does not build"
 cc -std=c99 -O2 -o "${scratch:?}/imgq" scripts/pins/imgq.c -lm || die "scripts/pins/imgq.c does not build"
-cc -O2 -o "${scratch:?}/framediff" scripts/pins/framediff.c -lm || die "scripts/pins/framediff.c does not build"
+cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "${scratch:?}/framediff" scripts/pins/framediff.c -lm || die "scripts/pins/framediff.c does not build"
 iqcases=${scratch:?}/iqcases
 imgq=${scratch:?}/imgq
 framediff=${scratch:?}/framediff

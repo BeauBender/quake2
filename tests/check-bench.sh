@@ -6,10 +6,17 @@
 # throwaway git repository under mktemp -d; no engine, no game data, no
 # network. The null adapter and case (scripts/bench/adapters/null.sh,
 # scripts/bench/cases/null-sleep.case) stand in for a game. It covers:
-#   - the lock: two concurrent holders run one after the other; a waiter
-#     gives up with 75 naming the holder; re-entry through BENCH_LOCK_TOKEN,
-#     and a forged or stale token waits like anyone; release on EXIT, TERM
-#     and HUP; the stop of the command's whole process group, before the
+#   - the lock, on the grant (TASK258 slice 3b-2, one cpu unit here): two
+#     concurrent holders run one after the other; a waiter says once that
+#     it waits, with its needs and the holder, and gives up with the
+#     grant's 75; a TERMed waiter runs nothing; lock status lists the
+#     holder and the waiters in grant order with their needs, and lock.log
+#     one granted and one freed row per hold; what lock run asks for (no
+#     --needs is cpu, --quiet adds timing, bad words and BENCH_LOCK_CPU
+#     refused, another count the grant's 78) and a label shown whole;
+#     re-entry through BENCH_LOCK_TOKEN alone (a forged, stale or empty
+#     token, or a caller's GRANT_TOKEN, waits like anyone), a nested call
+#     needing more refused with 69; release on EXIT, TERM and HUP; the stop of the command's whole process group, before the
 #     lock is free, on TERM and on INT to the lock shell's group (Ctrl-C),
 #     a grandchild and a command that catches TERM included, with the
 #     lock's grace floor; a TERM in the supervisor's fork window, before
@@ -23,26 +30,20 @@
 #     command with the caller's standard error and standard input
 #     (/dev/null when either is closed); the command's own INT trap; the
 #     lock state's records (group, hand and an older harness's pid
-#     records, in UTC whatever the TZ);
-#     reclaim of a dead holder, logged, and of two waiters that reclaim at
-#     once exactly one gets the lock; a held reclaim guard, a holder whose
-#     command's group still runs, and a holder-less lock inside its grace
-#     left alone, and that lock reclaimed after it; the BENCH_LOCK_POLL
-#     limits; a maker stalled between its mkdir and its write backs off;
-#     the default state directory and its override, and the
+#     records, in UTC whatever the TZ, shown by lock status for a live
+#     grant); the default state directory and its override, and the
 #     outside-repository guard (a relative path, a . or .. segment, a git
-#     ceiling, a failing git; a host without git uses the .git walk); the
-#     queue (FIX106): a holder that releases and asks again goes behind
-#     the waiter, three waiters get the lock in arrival order against
-#     their pids and their polls, a waiter KILLed while queued is skipped,
-#     reaped or not (a zombie), one that gives up or is TERMed leaves no
-#     ticket, a nested call under the token takes none, lock status lists
-#     the waiters in order, a maker that backs off and a waiter whose
-#     ticket is removed keep their place, a stale ticket with the
-#     waiter's own pid is removed, a FIFO or a link in the queue is never
-#     read, and (review round 2) a reader whose ps fails or prints nothing
-#     keeps a live waiter's ticket and temporary, and lock status skips a
-#     zombie;
+#     ceiling, a failing git; a host without git uses the .git walk); a
+#     baseline put under lock run --quiet whose run was not quiet stores
+#     nothing (the refusal case); the bridge to an older tree's mkdir lock
+#     (t_lock_bridge, t_lock_bridge_zero, t_lock_bridge_status,
+#     t_lock_bridge_log; FIX324: lock status shows <state>/lock's older
+#     holder, with the recorded commands that may still run and no rm -rf
+#     beside them, and marks a lock shell still waiting for <state>/lock, a
+#     tree older than 3b-1 whose records are in <state>/lock is never
+#     reclaimed, and each meeting with an older holder, a pass-through
+#     under its hold included, is logged and shown, with a FIFO or a link
+#     at <state>/bridge.log neither read nor written);
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall
@@ -87,20 +88,16 @@
 #     the gate without a pre-warm, and the readers (snap.source,
 #     freq.source) in the run file, drift and compare.
 # The tests that do not test the host facts use a fast stand-in for
-# system_profiler (fast_profiler). Then seventy-five mutants, each applied to
+# system_profiler (fast_profiler). Then the mutants, each applied to
 # a copy of scripts/bench/ (or scripts/lib/) and each required to fail the
-# test it targets: the lock made neither exclusively nor linked, the holder
-# renamed over another's, the records' rules (a record not honoured, its
-# written= ignored or not written, a start time or written= in the local
-# zone, lock status not naming a record), re-entry accepts any
-# token, the drift rule drops t, the core names a game, the reclaim guard
-# made with mkdir -p, the holder-less grace dropped, the queue with no
-# ticket check, ordered by pid, its ticket left on give-up, a dead or a
-# zombie ticket kept, a ticket put back under a new key (after a back-off
-# or a removal), a ticket with its own pid kept, a FIFO read (by a waiter
-# or by lock status), a link read as a ticket (likewise), a failed or an
-# empty ps read as dead (the helper, the head check, a temporary), a
-# zombie listed by lock status, the store's
+# test it targets: the records' rules (the release keeping its
+# records directory, a record's written= ignored or not written, a start
+# time or written= in the local zone), the lock on the grant (a caller's
+# GRANT_TOKEN kept, a pass-through taken as a hold, --quiet without
+# timing, BENCH_LOCK_CPU not passed, a bad --needs word passed on, the
+# status label read from its last match, the waiting line or a lock.log
+# row not written, the grant's --dir ending in /, not_quiet that says
+# quiet), the drift rule drops t, the core names a game, the store's
 # outside-repository check deleted, the leading-zero refusal dropped; the
 # gate without its hold, its bound or its reading, GPU use in a snapshot
 # ignored, baseline put or drift's re-measure storing a not-quiet set,
@@ -450,13 +447,12 @@ reap_lint() {
 	(" " $0 " ") ~ /[^A-Za-z0-9_\/-]reap[^A-Za-z0-9_-]/ { print FILENAME ":" FNR ": " $0 }
 	' "$1"
 }
-# wait_held <seconds> <label>: the lock shows <label> with its child pid
-# (the holder's line, the first: a waiter's line has a label too).
+# wait_held <seconds> <label>: the lock shows <label> (the holder's line,
+# the first: a waiter's line has a label too).
 wait_held() {
 	_n=0
 	while :; do
 		case $(B lock status 2> /dev/null) in
-		"lock=held label=$2 "*"child=none "*) ;;
 		"lock=held label=$2 "*) return 0 ;;
 		esac
 		[ "$_n" -lt $(($1 * 10)) ] || return 1
@@ -536,14 +532,16 @@ fresh() {
 	mkdir -p "${E:?}/stub"
 	BENCH_STATE=${E:?}/state
 	BENCH_STORE=${E:?}/store
-	BENCH_LOCK_POLL=0.1
 	BENCH_LOCK_WAIT=10
 	BENCH_SNAP_READER=${tmp:?}/snapstub
 	BENCH_FREQ_PROBE=${tmp:?}/freqstub
 	BENCH_GATE_POLL=0.05
 	STUB=${E:?}/stub
-	export BENCH_STATE BENCH_STORE BENCH_LOCK_POLL BENCH_LOCK_WAIT BENCH_SNAP_READER BENCH_FREQ_PROBE BENCH_GATE_POLL STUB
-	unset BENCH_LOCK_TOKEN BENCH_NULL_VALUES BENCH_NULL_REFUSE BENCH_HASH BENCH_SESSION_ID CLAUDE_CODE_SESSION_ID BENCH_QUIET_TTL 2> /dev/null || true
+	export BENCH_STATE BENCH_STORE BENCH_LOCK_WAIT BENCH_SNAP_READER BENCH_FREQ_PROBE BENCH_GATE_POLL STUB
+	# BENCH_LOCK_CPU unset: its default, one cpu unit, so two lock runs that
+	# ask for cpu exclude each other, as every lock run did before the
+	# grant (TASK258 slice 3b-2)
+	unset BENCH_LOCK_CPU BENCH_LOCK_TOKEN BENCH_NULL_VALUES BENCH_NULL_REFUSE BENCH_HASH BENCH_SESSION_ID CLAUDE_CODE_SESSION_ID BENCH_QUIET_TTL 2> /dev/null || true
 }
 # runfile <case name>: the one run file of the live set of <case name> in
 # the store (the first, when there are more).
@@ -966,7 +964,7 @@ t_lock_exclusion() {
 	[ "$_sa" -eq 0 ] && [ "$_sb" -eq 0 ] || bad "exclusion: the holders exited $_sa and $_sb"
 	_got=$(tr '\n' ' ' < "${E:?}/log")
 	[ "$_got" = "first-start first-end second-start second-end " ] || bad "exclusion: the two commands overlapped: $_got"
-	grep -q 'waiting for the lock held by first (pid ' "${E:?}/second.out" || bad "exclusion: the waiter did not name the holder"
+	grep -q '^bench: waiting for the lock (needs cpu) held by first (pid ' "${E:?}/second.out" || bad "exclusion: the waiter did not name its needs and the holder: $(cat "${E:?}/second.out")"
 	[ "$(B lock status)" = lock=free ] || bad "exclusion: the lock was not released"
 	[ "$fails" -eq 0 ]
 }
@@ -976,21 +974,36 @@ t_lock_tokens() {
 	B lock run early -- sh -c 'printf "%s\n" "$BENCH_LOCK_TOKEN" > "$1"' x "${E:?}/stale" || bad "tokens: a plain lock run failed"
 	_stale=$(cat "${E:?}/stale")
 	case $_stale in
-	t-*) ;;
-	*) bad "tokens: the lock exported no BENCH_LOCK_TOKEN" ;;
+	[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+	*) bad "tokens: the lock exported no BENCH_LOCK_TOKEN of the grant's: [$_stale]" ;;
 	esac
-	# Re-entry: with no wait at all, a nested call must pass straight through.
+	# Re-entry: with no wait at all, a nested call must pass straight
+	# through, as no hold of its own (one granted row, the outer's).
 	_st=0
+	: > "${E:?}/state/lock.log"
 	_out=$(env BENCH_LOCK_WAIT=0 sh "$R/bench.sh" lock run outer -- sh "$R/bench.sh" lock run inner -- echo inner-ran 2> "${E:?}/reenter.err") || _st=$?
 	[ "$_st" -eq 0 ] && [ "$_out" = inner-ran ] || bad "re-entry: a nested call with the holder's token did not pass through (status $_st)"
+	[ "$(grep -c ' granted ' "${E:?}/state/lock.log")" -eq 1 ] && grep -q ' granted label=outer ' "${E:?}/state/lock.log" ||
+		bad "re-entry: the nested call took a hold of its own: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	# A nested call that needs more than its holder holds is refused at
+	# once (69), and runs nothing.
+	_st=0
+	_out=$(env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run outer -- sh "$R/bench.sh" lock run --needs display inner -- echo inner-ran 2> "${E:?}/refused.err") || _st=$?
+	[ "$_st" -eq 69 ] && [ -z "$_out" ] || bad "re-entry: a nested call that needs more than its holder holds was not refused with 69 (status $_st, output $_out)"
 	start sh "$R/bench.sh" lock run holder-h -- sleep 30 > "${E:?}/h.out" 2>&1
 	_h=$BG
 	wait_held 5 holder-h || bad "tokens: the holder never showed in lock status"
-	# The three intruders wait at the same time.
+	# The four intruders wait at the same time: a forged, a stale and an
+	# empty BENCH_LOCK_TOKEN, and none with the holder's token as
+	# GRANT_TOKEN (lock run passes the grant BENCH_LOCK_TOKEN alone).
+	_live=$(ls "${E:?}/state/grant" | sed -n 's/^h\.//p')
+	[ -n "$_live" ] || bad "tokens: the holder has no holder file in the grant's state"
 	_ips=
-	for _tok in forged:t-1-1-forged "stale:$_stale" "empty:"; do
+	for _tok in forged:0123456789abcdef "stale:$_stale" "empty:" "grant:"; do
 		_kind=${_tok%%:*}
-		start env BENCH_LOCK_TOKEN="${_tok#*:}" BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run intruder -- echo ran > "${E:?}/int.$_kind.out" 2> "${E:?}/int.$_kind.err"
+		_gt=
+		[ "$_kind" != grant ] || _gt=$_live
+		start env BENCH_LOCK_TOKEN="${_tok#*:}" GRANT_TOKEN="$_gt" BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run intruder -- echo ran > "${E:?}/int.$_kind.out" 2> "${E:?}/int.$_kind.err"
 		_ips="$_ips $_kind:$BG"
 	done
 	for _ip in $_ips; do
@@ -1000,18 +1013,20 @@ t_lock_tokens() {
 		collect "${_ip#*:}" || _st=$?
 		[ "$_st" -eq 75 ] || bad "tokens: a $_kind token: wanted exit 75, got $_st"
 		[ ! -s "${E:?}/int.$_kind.out" ] || bad "tokens: a $_kind token ran its command under someone else's lock"
-		grep -q 'still held by holder-h (pid ' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not name the holder"
+		grep -q 'waiting for the lock (needs cpu) held by holder-h (pid ' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not name the holder: $(cat "${E:?}/int.$_kind.err")"
+		grep -q '^grant: the wait bound passed$' "${E:?}/int.$_kind.err" || bad "tokens: the $_kind-token waiter did not say its wait ran out"
 	done
-	# Release on a signal: TERM to the holder stops its command and frees the lock.
-	_c=$(sed -n 's/^child=//p' "${E:?}/state/lock/holder")
-	pid_running "$_c" || bad "tokens: the holder's command is not running"
+	# Release on a signal: TERM to the holder (the grant, the lock run's
+	# pid) stops its lock shell and command and frees the lock.
+	_c=$(B lock status | sed -n 's/^lock=held .* child=\([0-9]*\) .*/\1/p')
+	pid_running "$_c" || bad "tokens: the holder's lock shell is not running"
 	kill -TERM "$_h"
 	wait_gone 15 "$_h" || bad "release: the holder did not exit on TERM"
 	_st=0
 	collect "$_h" || _st=$?
 	[ "$_st" -eq 143 ] || bad "release: wanted exit 143 on TERM, got $_st"
 	[ "$(B lock status)" = lock=free ] || bad "release: TERM did not release the lock"
-	wait_gone 5 "$_c" || bad "release: the command outlived its holder"
+	wait_gone 5 "$_c" || bad "release: the lock shell outlived its holder"
 	start sh "$R/bench.sh" lock run holder-hup -- sleep 30 > "${E:?}/hup.out" 2>&1
 	_h=$BG
 	wait_held 5 holder-hup || bad "release: the HUP holder never showed"
@@ -1019,7 +1034,8 @@ t_lock_tokens() {
 	wait_gone 15 "$_h" || bad "release: the holder did not exit on HUP"
 	_st=0
 	collect "$_h" || _st=$?
-	[ "$_st" -eq 129 ] || bad "release: wanted exit 129 on HUP, got $_st"
+	# the grant sends its HUP on to the lock shell as TERM (143)
+	[ "$_st" -eq 143 ] || bad "release: wanted exit 143 on HUP, got $_st"
 	[ "$(B lock status)" = lock=free ] || bad "release: HUP did not release the lock"
 	# EXIT: a failing command gives its status and frees the lock.
 	_st=0
@@ -1070,6 +1086,111 @@ while :; do sleep 0.1; done
 EOF
 }
 
+# t_lock_needs (TASK258 slice 3b-2): what lock run asks the grant for. No
+# --needs asks for cpu, --quiet adds timing, --needs names the words; a
+# word that is none of the five, and a BENCH_LOCK_CPU that is not 1 to 16,
+# are refused (2) before anything runs; a BENCH_LOCK_CPU other than the
+# count of a hold of cpu units that runs is the grant's 78 (FIX323), and
+# lock status ends with that count. A label the grant was given
+# directly, with blanks, " pid=" and " label=" in it and a byte that is no
+# UTF-8, shows whole in lock status: label= is the rest of the line.
+t_lock_needs() {
+	fresh needs
+	qfix
+	_nl='
+'
+	_o=$(B lock run plain -- sh "$R/bench.sh" lock status) || bad "needs: a plain lock run failed"
+	case $_o in
+	"lock=held label=plain "*" needs=cpu${_nl}cpu=1 held=1") ;;
+	*) bad "needs: no --needs did not ask for cpu: $_o" ;;
+	esac
+	_o=$(B lock run --quiet --needs display q -- sh "$R/bench.sh" lock status) || bad "needs: a quiet lock run failed"
+	case $_o in
+	"lock=held label=q "*" needs=timing,display${_nl}cpu=1 held=1") ;;
+	*) bad "needs: --quiet did not add timing to --needs display: $_o" ;;
+	esac
+	for _a in '--needs bogus' '--needs cpu,display' '--needs' ; do
+		rm -f "${E:?}/ran"
+		_st=0
+		# shellcheck disable=SC2086 # the words
+		B lock run $_a w -- touch "${E:?}/ran" > /dev/null 2>&1 || _st=$?
+		[ "$_st" -eq 2 ] && [ ! -e "${E:?}/ran" ] || bad "needs: lock run $_a was not refused with 2 before it ran (status $_st)"
+	done
+	for _v in 0 17 08 x; do
+		rm -f "${E:?}/ran"
+		_st=0
+		env BENCH_LOCK_CPU="$_v" sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
+		[ "$_st" -eq 2 ] && [ ! -e "${E:?}/ran" ] && grep -q 'BENCH_LOCK_CPU is' "${E:?}/err" ||
+			bad "needs: BENCH_LOCK_CPU=$_v was not refused with 2 before it ran (status $_st): $(cat "${E:?}/err")"
+	done
+	holder H
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_CPU=3 sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] || bad "needs: BENCH_LOCK_CPU=3 beside a hold that counts 1 was not the grant's 78 (status $_st): $(cat "${E:?}/err")"
+	# The grant exits 78 before its first event, and a caller that reads
+	# the lock run's output to EOF before it reaps it (dash's $(...),
+	# Python's capture_output) gets that 78 at once: the waiting-line
+	# watcher takes the unreaped grant, a zombie, as gone (TASK258 slice
+	# 3b-2 review: security I2, correctness I1).
+	if command -v dash > /dev/null 2>&1; then
+		rm -f "${E:?}/eof.st"
+		start env BENCH_LOCK_CPU=3 dash -c 'o=$(sh "$1" lock run w -- true 2>&1); echo "$?" > "$2"' x "$R/bench.sh" "${E:?}/eof.st"
+		_h=$BG
+		if ended 15 "$_h" "needs: a dash \$(...) caller of a lock run that exits 78 did not return within 15 s"; then collect "$_h" || :; fi
+		[ "$(cat "${E:?}/eof.st" 2> /dev/null)" = 78 ] || bad "needs: a dash \$(...) caller did not get the grant's 78: [$(cat "${E:?}/eof.st" 2> /dev/null)]"
+	else
+		echo "$me: no dash here, so the \$(...) caller of a 78 is not run"
+	fi
+	if command -v python3 > /dev/null 2>&1; then
+		_o=$(env BENCH_LOCK_CPU=3 python3 -I -c '
+import subprocess, sys, time
+t = time.time()
+try:
+    r = subprocess.run(["sh", sys.argv[1], "lock", "run", "w", "--", "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    print("%d %d" % (r.returncode, time.time() - t))
+except subprocess.TimeoutExpired:
+    print("timeout")
+' "$R/bench.sh" 2>&1)
+		case $_o in
+		'78 '[0-4]) ;;
+		*) bad "needs: a Python capture_output caller of a lock run that exits 78 did not get it well inside 10 s: $_o" ;;
+		esac
+	else
+		echo "$me: no python3 here, so the capture_output caller of a 78 is not run"
+	fi
+	: > "${E:?}/release"
+	finish needs "$HOLDER" 0
+	(
+		. "$BENCH_SV_LIB/grant.sh"
+		_g=$(gr_path) || exit 1
+		exec "$_g" --dir "${E:?}/state/grant" --label "$(printf 'a b pid=9 label=z \377')" -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/gs.pid"
+	) > /dev/null 2>&1 &
+	_gp=$!
+	record "$_gp"
+	wait_file 10 "${E:?}/gs.pid" || bad "needs: the direct grant never ran its command"
+	# a grant run directly has no lock shell to take <state>/lock, the
+	# bridge's: lock=waiting (FIX324)
+	_o=$(B lock status)
+	[ "$_o" = "$(printf 'lock=waiting label=a b pid=9 label=z \377 pid=%s child=%s alive=yes since=' "$_gp" "$(cat "${E:?}/gs.pid")")${_o##* since=}" ] ||
+		bad "needs: a label with blanks, pid= and label= in it did not show whole, with the grant's own pid: $_o"
+	kill -TERM "$_gp" 2> /dev/null || :
+	finish needs "$_gp" 143
+	# A records directory no live grant holds (its lock shell KILLed) is
+	# listed as stale, with its recorded pids that may still run, and the
+	# rm -rf that removes it; it is never waited for. A directory whose name
+	# is not of A-Z a-z 0-9 and - (here one with a newline and a forged
+	# status line in it) is not listed: its name is never printed raw.
+	_sd=${E:?}/state/held/0123456789abcdef
+	mkdir -p "${_sd:?}" "${E:?}/state/held/$(printf 'x\nlock=held label=forged')"
+	printf 'pid=%s\nstart=-\nwritten=x\ntoken=0123456789abcdef\n' "$$" > "${_sd:?}/untold.$$"
+	_o=$(B lock status)
+	[ "$_o" = "$(printf "lock=free\nstale=0123456789abcdef untold=%s rm -rf '%s'" "$$" "$_sd")" ] ||
+		bad "needs: a records directory with no live grant was not listed as stale, or a forged name was listed: $_o"
+	rm -rf "${_sd:?}" "${E:?}/state/held/x"?lock=held*
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_stop() {
 	fresh stop
 	grandchild "${E:?}"
@@ -1114,7 +1235,7 @@ t_lock_stop() {
 	mkdir "${E:?}/s2"
 	start sh -c 'st=0; env BENCH_STATE="$1/state" BENCH_STOP_GRACE=0 sh "$2/bench.sh" lock run stubborn -- sh "$3" "$1/pid" "$1/log" > "$1/out" 2>&1 || st=$?; echo "$st" > "$1/st"; date +%s > "$1/end"' x "${E:?}/s2" "$R" "${E:?}/stubborn.sh"
 	wait_file 5 "${E:?}/s2/pid" || bad "stop: the stubborn command never started"
-	_sl=$(sed -n 's/^pid=//p' "${E:?}/s2/state/lock/holder")
+	_sl=$(env BENCH_STATE="${E:?}/s2/state" sh "$R/bench.sh" lock status | sed -n 's/^lock=held .* pid=\([0-9]*\) child=.*/\1/p')
 	record "$_sl"
 	_sli=$(pid_id "$_sl") || _sli=
 	# The TERM goes only while the lock shell still has the identity read
@@ -1140,9 +1261,38 @@ t_lock_stop() {
 		wait_gone 15 "$_h" || bad "stop: the lock shell did not exit on INT to its group"
 		_st=0
 		collect "$_h" 2> /dev/null || _st=$?
-		[ "$_st" -eq 130 ] || bad "stop: wanted exit 130 on INT, got $_st"
+		# the lock shell gets the group's INT and the grant's TERM (which it
+		# sends on for its own INT) at once, and exits by whichever trap runs
+		# first (TASK258 slice 3b-2)
+		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
+		# INT to the lock shell alone (lock status's child=), which the
+		# grant never sends on: the lock shell's own INT trap stops the
+		# command and runs the release, so lock run exits 130, the lock.log
+		# row "freed" is written and the quiet marker is gone (TASK258 slice
+		# 3b-2 review, correctness N1: the group INT above may run either
+		# trap, so only this reaches the INT trap for sure).
+		set -m
+		sh "$R/bench.sh" lock run --quiet lsint -- sh "${E:?}/gc.sh" "${E:?}/gc.lsint" "${E:?}/log" int > "${E:?}/lsint.out" 2>&1 &
+		_h=$!
+		set +m
+		settle "$_h"
+		record "$_h"
+		wait_file 5 "${E:?}/gc.lsint" || bad "stop: the grandchild never started (INT to the lock shell)"
+		_ls=$(B lock status | sed -n 's/^lock=held label=lsint .* child=\([0-9]*\) .*/\1/p')
+		case $_ls in
+		'' | 0* | *[!0-9]*) bad "stop: lock status named no lock shell for lsint" ;;
+		*) kill -s INT "$_ls" ;;
+		esac
+		wait_gone 15 "$_h" || bad "stop: the lock run did not exit on INT to its lock shell"
+		_st=0
+		collect "$_h" 2> /dev/null || _st=$?
+		[ "$_st" -eq 130 ] || bad "stop: wanted exit 130 on INT to the lock shell, got $_st"
+		[ "$(grep -c ' freed label=lsint ' "${E:?}/state/lock.log")" -eq 1 ] || bad "stop: INT to the lock shell wrote no freed row: the release did not run ($(tr '\n' '|' < "${E:?}/state/lock.log"))"
+		[ ! -e "${E:?}/state/quiet" ] || bad "stop: INT to the lock shell left the quiet marker"
+		[ "$(B lock status)" = lock=free ] || bad "stop: INT to the lock shell did not release the lock"
+		outlived "$(cat "${E:?}/gc.lsint")" "stop: a grandchild of the command outlived the lock (INT to the lock shell)"
 		# The command's own INT trap runs: INT is not ignored under the lock.
 		_st=0
 		_out=$(B lock run trapper -- sh -c 'trap "echo handled; exit 5" INT; kill -INT $$; echo unhandled') || _st=$?
@@ -1201,7 +1351,7 @@ t_lock_stop() {
 		start env BENCH_STOP_GRACE=0 script -q /dev/null sh "${E:?}/tty.sh" "$R" "${E:?}" < /dev/null > /dev/null 2>&1
 		_h=$BG
 		wait_held 5 tty || bad "stop: the terminal command's holder never showed"
-		_tp=$(sed -n 's/^pid=//p' "${E:?}/state/lock/holder" 2> /dev/null) || _tp=
+		_tp=$(B lock status 2> /dev/null | sed -n 's/^lock=held .* pid=\([0-9]*\) child=.*/\1/p') || _tp=
 		case $_tp in
 		'' | *[!0-9]*) bad "stop: no lock shell read for the terminal command" ;;
 		*) kill -TERM "$_tp" ;;
@@ -1403,9 +1553,13 @@ core_decoy_end() {
 # group has its id, in UTC whatever the TZ of the writer and the reader;
 # a record of an older harness (pid=, no group= or hand=) holds while its
 # pid answers kill -0 (fail closed: a start time no longer decides); lock
-# status names a record that alone holds the lock; the release frees a
-# lock whose record holds nothing at once; and bench_bounded_untold writes
-# its group record with the time it was written.
+# status names the holder's live records; the release frees a lock whose
+# record holds nothing at once, with its records directory; a token that
+# is empty or not of A-Z a-z 0-9 and - names no records directory; and
+# bench_bounded_untold writes its group record, in <state>/held/<token>,
+# with the time it was written. The records are read only by the hold's
+# release and lock status (TASK258 slice 3b-1; lock status shows them for
+# a live grant since 3b-2).
 t_core_id() {
 	fresh coreid
 	(
@@ -1426,21 +1580,30 @@ t_core_id() {
 		# The record (FIX184): the holder's shell and command here are a pid
 		# that has exited, so the record alone decides.
 		bench_lock_init
+		# A hold's records directory is <state>/held/<token> only for a
+		# token of A-Z a-z 0-9 and - (TASK258 slice 3b-1): empty, ., ..,
+		# ../esc and a/b are refused, false with BENCH_LOCK_HOLD empty.
+		for _tk in '' . .. ../esc a/b; do
+			BENCH_LOCK_HOLD=x
+			_tr=0
+			bench_lock_hold "$_tk" || _tr=$?
+			[ "$_tr" -eq 1 ] && [ -z "$BENCH_LOCK_HOLD" ] || nok "hold: the token [$_tk] was taken: r=$_tr HOLD=[$BENCH_LOCK_HOLD]"
+		done
 		sh -c 'exit 0' &
 		_gp=$!
 		wait "$_gp" 2> /dev/null || :
-		# srec <token> <pid> <start> [<written> [<kind>]]: a lock held by
-		# <token>, with one record, written at <written> (the decoy's own
-		# start when not given, empty when empty); <kind> group writes a
-		# group record (group=<pid>), else an older harness's pid record.
+		# srec <token> <pid> <start> [<written> [<kind>]]: the hold <token>,
+		# with one record, written at <written> (the decoy's own start when
+		# not given, empty when empty); <kind> group writes a group record
+		# (group=<pid>), else an older harness's pid record.
 		srec() {
-			mkdir -p "${BENCH_LOCK_DIR:?}"
-			rm -f "${BENCH_LOCK_DIR:?}"/untold.*
-			printf 'label=stale\npid=%s\nchild=%s\nstart=x\ntoken=%s\n' "$_gp" "$_gp" "$1" > "${BENCH_LOCK_DIR:?}/holder"
+			bench_lock_hold "$1" || nok "record: bench_lock_hold refused the token $1"
+			mkdir -p "${BENCH_LOCK_HOLD:?}"
+			rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
 			_sk=
 			if [ "${5:-}" = group ]; then _sk="group=$2
 "; fi
-			printf 'pid=%s\nstart=%s\nwritten=%s\ntoken=%s\n%s' "$2" "$3" "${4-$_ds1}" "$1" "$_sk" > "${BENCH_LOCK_DIR:?}/untold.$2"
+			printf 'pid=%s\nstart=%s\nwritten=%s\ntoken=%s\n%s' "$2" "$3" "${4-$_ds1}" "$1" "$_sk" > "${BENCH_LOCK_HOLD:?}/untold.$2"
 		}
 		# A live pid record holds, whatever its start time says (TASK221
 		# slice 3: the start time no longer decides, so another start, an
@@ -1459,40 +1622,41 @@ t_core_id() {
 			reused) srec t-stale "$_d" '?' 'Sat Jan 1 00:00:00 2000' ;;
 			group) srec t-stale "$_d" - "$(bench_lock_now)" group ;;
 			esac
-			bench_lock_alive "$(bench_lock_holder)" || nok "record: $_how: a live record did not keep the lock alive"
-			if bench_lock_reclaim t-stale 2> /dev/null; then nok "record: $_how: a waiter reclaimed the lock while a recorded command may still run"; fi
-			[ -d "$BENCH_LOCK_DIR" ] || nok "record: $_how: the lock was removed while a recorded command may still run"
-			rm -f "${BENCH_LOCK_DIR:?}/holder"
-			if bench_lock_reclaim "" 2> /dev/null; then nok "record: $_how: a lock with no holder file was reclaimed while a recorded command may still run"; fi
+			bench_lock_untold_live || nok "record: $_how: a live record was not taken as live"
 			unset -f ps
 		done
-		srec t-stale "$_d" "$_ds1"
-		_l=$(bench_lock_status)
+		# lock status names a live grant's live records: a grant of this
+		# test's own (label stale), its token read from its holder file.
+		bench_grant
+		"$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --cpu 1 --label stale -- sleep 30 &
+		_gg=$!
+		_gt= _gn=0
+		while [ -z "$_gt" ] && [ "$_gn" -lt 100 ]; do
+			_gt=$(ls "$BENCH_LOCK_GRANT" | sed -n 's/^h\.//p')
+			[ -n "$_gt" ] || sleep 0.1
+			_gn=$((_gn + 1))
+		done
+		srec "${_gt:-none}" "$_d" "$_ds1"
+		# (its first line: the t-stale directory above follows as stale=;
+		# lock=waiting: a grant run directly takes no <state>/lock, FIX324)
+		_l=$(bench_lock_status | sed -n 1p)
 		case $_l in
-		"lock=held label=stale pid=$_gp child=$_gp alive=yes since=x untold=$_d") ;;
+		"lock=waiting label=stale pid=$_gg child="[0-9]*" alive=yes since="*" needs=cpu untold=$_d") ;;
 		*) nok "record: lock status does not show the live recorded pid: $_l" ;;
 		esac
-		# Only a live record holds a lock with no holder file: lock status
-		# names it (FIX184, round 1).
-		srec t-stale "$_d" '?'
-		rm -f "${BENCH_LOCK_DIR:?}/holder"
-		_l=$(bench_lock_status)
-		case $_l in
-		"lock=held label=none holder=unwritten untold=$_d") ;;
-		*) nok "record: lock status does not name the record that holds a lock with no holder file: $_l" ;;
-		esac
-		# A stale record holds nothing and goes with the reclaim: a pid
-		# record whose pid has gone, a group record whose group has none, and
-		# one whose leader started after written= (another group under the id).
+		kill -TERM "$_gg" 2> /dev/null || :
+		wait "$_gg" 2> /dev/null || :
+		rm -rf "${BENCH_LOCK_HOLD:?}"
+		# A stale record holds nothing: a pid record whose pid has gone, a
+		# group record whose group has none, and one whose leader started
+		# after written= (another group under the id).
 		for _how in gone groupgone reused; do
 			case $_how in
 			gone) srec t-stale "$_gp" "$_ds1" ;;
 			groupgone) srec t-stale "$_gp" - "$(bench_lock_now)" group ;;
 			reused) srec t-stale "$_d" - 'Sat Jan 1 00:00:00 2000' group ;;
 			esac
-			if bench_lock_alive "$(bench_lock_holder)"; then nok "record: $_how: a stale record kept the lock alive"; fi
-			bench_lock_reclaim t-stale 2> /dev/null || nok "record: $_how: a lock kept only by a stale record was not reclaimed"
-			[ ! -e "$BENCH_LOCK_DIR" ] || nok "record: $_how: the reclaim left the lock directory: $(ls "$BENCH_LOCK_DIR" | tr '\n' ' ')"
+			if bench_lock_untold_live; then nok "record: $_how: a stale record was taken as live"; fi
 		done
 		# Time zones (FIX184, round 2): a group record written under one TZ
 		# and read under another, while its group runs, holds: written= and
@@ -1505,11 +1669,9 @@ t_core_id() {
 			_zw=${_zz%%,*} _zr=${_zz#*,}
 			_zt=$(TZ=$_zw && export TZ && bench_lock_now)
 			srec t-stale "$_d" - "$_zt" group
-			(TZ=$_zr && export TZ && bench_lock_alive "$(bench_lock_holder)") || nok "record: TZ $_zw then $_zr: a live group record did not keep the lock alive"
-			if (TZ=$_zr && export TZ && bench_lock_reclaim t-stale 2> /dev/null); then nok "record: TZ $_zw then $_zr: a waiter reclaimed the lock while the recorded group runs"; fi
-			[ -d "$BENCH_LOCK_DIR" ] || nok "record: TZ $_zw then $_zr: the lock was removed while the recorded group runs"
+			(TZ=$_zr && export TZ && bench_lock_untold_live) || nok "record: TZ $_zw then $_zr: a live group record was not taken as live"
 		done
-		rm -rf "${BENCH_LOCK_DIR:?}"
+		rm -rf "${BENCH_LOCK_HOLD:?}"
 		# This shell's own lock, with a stale record: the release frees it
 		# at once.
 		srec t-own "$_gp" "$_ds1"
@@ -1518,26 +1680,29 @@ t_core_id() {
 		bench_lock_release 2> "${E:?}/rel.err"
 		_t1=$(date +%s)
 		BENCH_LOCK_MINE=
-		[ ! -e "$BENCH_LOCK_DIR" ] || nok "record: release: a stale record kept this shell's lock"
+		[ ! -e "$BENCH_LOCK_HELD/t-own" ] || nok "record: release: the release left its records directory"
 		[ $((_t1 - _t0)) -lt 2 ] || nok "record: release: the release took $((_t1 - _t0)) s over a stale record"
 		if [ -s "${E:?}/rel.err" ]; then nok "record: release: the release said it held for a stale record: $(cat "${E:?}/rel.err")"; fi
-		# What a failed case above left, so the cases below start free.
-		rm -rf "${BENCH_LOCK_DIR:?}"
 		# The record bench_lock_record writes, on today's path (TASK221
 		# slice 2 hold): after a supervisor's 126, bench_bounded_untold
 		# records the group its "spawned" event names (here the decoy's,
-		# which still has a member) under this shell's lock. The record
+		# which still has a member) under this shell's lock, in its records directory
+		# <state>/held/t-rec, made mode 0700. The record
 		# carries the time it was written (bench_lock_now), and the reader
 		# compares the group leader's start with it: written with the clock
 		# at 2000, the leader started after written=, so it is another group
 		# under the id and the record holds nothing.
-		mkdir -p "${BENCH_LOCK_DIR:?}"
 		BENCH_LOCK_OWNED=1 BENCH_LOCK_MINE=t-rec
 		printf 'spawned pgid=%s\n' "$_d" > "${E:?}/rec.ev"
 		BENCH_BOUNDED_EV=${E:?}/rec.ev
 		_w0=$(bench_lock_now)
 		bench_bounded_untold 2> "${E:?}/rec.err"
-		_rh=$(cat "${BENCH_LOCK_DIR:?}/untold.$_d" 2> /dev/null) || _rh=
+		bench_lock_hold t-rec
+		_rh=$(cat "${BENCH_LOCK_HOLD:?}/untold.$_d" 2> /dev/null) || _rh=
+		case $(ls -ld "${BENCH_LOCK_HOLD:?}" "${BENCH_LOCK_HELD:?}" 2> /dev/null | cut -c1-10 | tr '\n' ' ') in
+		'drwx------ drwx------ ') ;;
+		*) nok "record: written: the records directories are not mode 0700: $(ls -ld "${BENCH_LOCK_HOLD:?}" "${BENCH_LOCK_HELD:?}" 2>&1 | tr '\n' ' ')" ;;
+		esac
 		[ "$(bench_kv "$_rh" group)" = "$_d" ] || nok "record: written: bench_bounded_untold wrote no group record for $_d: $(printf '%s' "$_rh" | tr '\n' ' ')"
 		_w=$(bench_kv "$_rh" written)
 		bench_lock_later "$_w" 'Sat Jan 1 00:00:00 2000' || nok "record: written: the group record holds no written time in the form of a start time: '$_w'"
@@ -1547,198 +1712,25 @@ t_core_id() {
 		*" $_d "*) ;;
 		*) nok "record: written: the record of a live group did not hold (untold: $BENCH_LOCK_UNTOLD)" ;;
 		esac
-		rm -f "${BENCH_LOCK_DIR:?}"/untold.*
+		rm -f "${BENCH_LOCK_HOLD:?}"/untold.*
 		(
 			bench_lock_now() { printf '%s' 'Sat Jan 1 00:00:00 2000'; }
 			bench_bounded_untold
 		) 2>> "${E:?}/rec.err"
-		_w=$(bench_kv "$(cat "${BENCH_LOCK_DIR:?}/untold.$_d" 2> /dev/null)" written)
+		_w=$(bench_kv "$(cat "${BENCH_LOCK_HOLD:?}/untold.$_d" 2> /dev/null)" written)
 		[ "$_w" = 'Sat Jan 1 00:00:00 2000' ] || nok "record: written: the record does not carry the clock's time when it was written: '$_w'"
 		bench_lock_untold_live || :
 		case " $BENCH_LOCK_UNTOLD " in
 		*" $_d "*) nok "record: written: the reader took a group whose leader started after the record's written= ($_w) as the recorded one" ;;
 		esac
 		BENCH_BOUNDED_EV= BENCH_LOCK_OWNED= BENCH_LOCK_MINE=
-		rm -rf "${BENCH_LOCK_DIR:?}"
+		rm -rf "${BENCH_LOCK_HOLD:?}"
 
 		core_decoy_end "$_d" "$_dm1"
 		[ "$_f" -eq 0 ]
 	) || bad "core-id: the lock state's records do not hold as they should (above)"
 	[ "$fails" -eq 0 ]
 }
-t_lock_reclaim() {
-	fresh reclaim
-	mkdir -p "${E:?}/state"
-	sh -c 'exit 0' &
-	_dead=$!
-	collect "$_dead" || true
-	ghost() {
-		mkdir "${E:?}/state/lock"
-		printf 'label=ghost\npid=%s\nchild=\nstart=2020-01-01T00:00:00Z\ntoken=t-%s-1-ghost%s\n' "$_dead" "$_dead" "$1" > "${E:?}/state/lock/holder"
-	}
-	ghost 0
-	_st=0
-	_out=$(B lock run after -- echo ran 2> "${E:?}/err") || _st=$?
-	[ "$_st" -eq 0 ] && [ "$_out" = ran ] || bad "reclaim: a lock whose holder is gone was not reclaimed (status $_st)"
-	grep -q "reclaimed a stale lock: label=ghost pid=$_dead (gone)" "${E:?}/err" || bad "reclaim: not logged on standard error"
-	[ "$(grep -c 'label=ghost' "${E:?}/state/lock.log")" -eq 1 ] || bad "reclaim: not logged once in lock.log"
-	# Two waiters that find the same dead holder at once.
-	for _i in 1 2 3; do
-		ghost "$_i"
-		start sh "$R/bench.sh" lock run w1 -- sh -c 'echo w1-start >> "$1"; sleep 0.5; echo w1-end >> "$1"' x "${E:?}/log$_i" > "${E:?}/w1.$_i" 2>&1
-		_p1=$BG
-		start sh "$R/bench.sh" lock run w2 -- sh -c 'echo w2-start >> "$1"; sleep 0.5; echo w2-end >> "$1"' x "${E:?}/log$_i" > "${E:?}/w2.$_i" 2>&1
-		_p2=$BG
-		wait_gone 15 "$_p1" || bad "reclaim race $_i: a waiter did not finish"
-		wait_gone 15 "$_p2" || bad "reclaim race $_i: a waiter did not finish"
-		_s1=0
-		collect "$_p1" || _s1=$?
-		_s2=0
-		collect "$_p2" || _s2=$?
-		[ "$_s1" -eq 0 ] && [ "$_s2" -eq 0 ] || bad "reclaim race $_i: the waiters exited $_s1 and $_s2"
-		case $(tr '\n' ' ' < "${E:?}/log$_i") in
-		"w1-start w1-end w2-start w2-end " | "w2-start w2-end w1-start w1-end ") ;;
-		*) bad "reclaim race $_i: both waiters held the lock at once: $(tr '\n' ' ' < "${E:?}/log$_i")" ;;
-		esac
-		[ "$(grep -c 'label=ghost' "${E:?}/state/lock.log")" -eq $((_i + 1)) ] || bad "reclaim race $_i: not exactly one reclaim logged"
-	done
-	ls "${E:?}/state" | grep -q '^reclaim\.' && bad "reclaim: a reclaim guard was left behind"
-	# A lock directory without a holder file, after the grace period.
-	mkdir "${E:?}/state/lock"
-	_st=0
-	_out=$(env BENCH_LOCK_GRACE=1 sh "$R/bench.sh" lock run late -- echo ran 2> "${E:?}/err") || _st=$?
-	[ "$_st" -eq 0 ] && [ "$_out" = ran ] || bad "reclaim: a holder-less lock was not reclaimed (status $_st)"
-	grep -q 'reclaimed a stale lock: label=none' "${E:?}/err" || bad "reclaim: the holder-less reclaim was not logged"
-	[ "$fails" -eq 0 ]
-}
-
-t_lock_guard() {
-	fresh guard
-	mkdir -p "${E:?}/state"
-	sh -c 'exit 0' &
-	_dead=$!
-	collect "$_dead" || true
-	# A dead holder's lock whose reclaim guard another waiter holds: left alone.
-	mkdir "${E:?}/state/lock" "${E:?}/state/reclaim.t-$_dead-1-guarded"
-	printf 'label=ghost\npid=%s\nchild=\nstart=2020-01-01T00:00:00Z\ntoken=t-%s-1-guarded\n' "$_dead" "$_dead" > "${E:?}/state/lock/holder"
-	_st=0
-	env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run g -- echo ran > "${E:?}/out" 2> /dev/null || _st=$?
-	[ "$_st" -eq 75 ] || bad "guard: a waiter reclaimed a lock whose reclaim guard another waiter holds (status $_st)"
-	[ ! -s "${E:?}/out" ] || bad "guard: the command ran past a held reclaim guard"
-	grep -q '^token=t-.*-guarded$' "${E:?}/state/lock/holder" 2> /dev/null || bad "guard: the guarded lock was removed"
-	rm -rf "${E:?}/state/lock" "${E:?}/state/reclaim.t-$_dead-1-guarded"
-	# A holder whose two pids are gone while its command's process group
-	# still has a member is alive: left alone.
-	set -m
-	sh -c 'sleep 30 & echo $! > "$1"' x "${E:?}/member" > /dev/null 2>&1 &
-	_g=$!
-	set +m
-	collect "$_g" 2> /dev/null || true
-	wait_file 5 "${E:?}/member" || bad "guard: the group member never started"
-	_m=$(cat "${E:?}/member")
-	record "$_m"
-	mkdir "${E:?}/state/lock"
-	printf 'label=ghost\npid=%s\nchild=%s\nstart=2020-01-01T00:00:00Z\ntoken=t-%s-1-group\n' "$_dead" "$_g" "$_dead" > "${E:?}/state/lock/holder"
-	_st=0
-	env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run g -- echo ran > "${E:?}/out" 2> /dev/null || _st=$?
-	[ "$_st" -eq 75 ] || bad "guard: a lock whose command's group still runs was reclaimed (status $_st)"
-	[ ! -s "${E:?}/out" ] || bad "guard: the command ran beside a holder's live group"
-	case $(B lock status) in
-	*' alive=yes '*) ;;
-	*) bad "guard: lock status does not call a holder with a live group alive" ;;
-	esac
-	kill -TERM -- "-$_g" 2> /dev/null || true
-	wait_gone 5 "$_m" || bad "guard: the group member outlived a TERM to its group"
-	rm -rf "${E:?}/state/lock"
-	# A lock directory with no holder file, inside its grace: left alone.
-	mkdir "${E:?}/state/lock"
-	_st=0
-	env BENCH_LOCK_GRACE=5 BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run g -- echo ran > "${E:?}/out" 2> /dev/null || _st=$?
-	[ "$_st" -eq 75 ] || bad "grace: a holder-less lock was reclaimed inside its grace (status $_st)"
-	[ -d "${E:?}/state/lock" ] || bad "grace: the holder-less lock was removed inside its grace"
-	rmdir "${E:?}/state/lock" 2> /dev/null || true
-	# BENCH_LOCK_POLL: at least 0.01 s, and cut to the wait when longer.
-	for _p in 0 0.0 0.009 -1 1e1 x; do
-		_st=0
-		env BENCH_LOCK_POLL="$_p" sh "$R/bench.sh" lock run p -- true 2> /dev/null || _st=$?
-		[ "$_st" -eq 2 ] || bad "poll: BENCH_LOCK_POLL=$_p was not refused (status $_st)"
-	done
-	env BENCH_LOCK_POLL=0.01 sh "$R/bench.sh" lock run p -- true || bad "poll: BENCH_LOCK_POLL=0.01 was refused"
-	start sh "$R/bench.sh" lock run long -- sleep 30 > /dev/null 2>&1
-	_h=$BG
-	wait_held 5 long || bad "poll: the holder never showed"
-	start env BENCH_LOCK_POLL=60 BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run waiter -- true > /dev/null 2>&1
-	_w=$BG
-	if ! wait_gone 6 "$_w"; then
-		bad "poll: a poll of 60 s against a wait of 1 s was not cut to the wait"
-		kill -KILL "$_w" 2> /dev/null || true
-	fi
-	_st=0
-	collect "$_w" 2> /dev/null || _st=$?
-	[ "$_st" -eq 75 ] || bad "poll: the waiter with a long poll exited $_st, not 75"
-	kill -TERM "$_h"
-	wait_gone 15 "$_h" || bad "poll: the holder did not exit on TERM"
-	collect "$_h" 2> /dev/null || true
-	[ "$fails" -eq 0 ]
-}
-
-# stall <copy>: the copy's maker stalls between its mkdir and its holder
-# write until $E/unstall exists (60 s at most), not for a fixed time that
-# a loaded host can outlast before the taker has reclaimed (FIX128).
-stall() {
-	lit "${1:?}/core/lock.sh" 'BENCH_LOCK_SINCE=$(bench_utc)' "BENCH_LOCK_SINCE=\$(bench_utc); _fx_k=0; while [ ! -e '${E:?}/unstall' ] && [ \"\$_fx_k\" -lt 1200 ]; do sleep 0.05; _fx_k=\$((_fx_k + 1)); done"
-}
-
-t_lock_stall() {
-	fresh stall
-	# FIX128 review round 1: under this case's own bounds the maker waits
-	# 5 + 30 + 30 + 20 s at most, more than fresh's 10 s; 300 s keeps the
-	# stated polls the binding bounds.
-	BENCH_LOCK_WAIT=300
-	# A maker that stalls between its mkdir and its holder write for longer
-	# than the grace, while a waiter reclaims the directory and makes it
-	# again, backs off and leaves the taker's holder file as it was: the two
-	# never hold the lock at once.
-	_s=${tmp:?}/stall
-	rm -rf "${_s:?}"
-	cp -R "$R" "$_s"
-	stall "$_s" || bad "stall: the injected stall does not apply"
-	: > "${E:?}/slog"
-	start sh "$_s/bench.sh" lock run maker -- sh -c 'echo N-start >> "$1"; sleep 0.3; echo N-end >> "$1"' x "${E:?}/slog" > "${E:?}/maker.out" 2>&1
-	_mk=$BG
-	_k=0
-	while [ ! -d "${E:?}/state/lock" ] && [ "$_k" -lt 50 ]; do
-		sleep 0.1
-		_k=$((_k + 1))
-	done
-	start env BENCH_LOCK_GRACE=1 sh "$R/bench.sh" lock run taker -- sh -c 'echo C-start >> "$1"; k=0; while [ ! -e "$2" ] && [ "$k" -lt 2400 ]; do sleep 0.05; k=$((k + 1)); done; echo C-end >> "$1"' x "${E:?}/slog" "${E:?}/release" > "${E:?}/taker.out" 2>&1
-	_c=$BG
-	wait_held 30 taker || bad "stall: the taker never reclaimed the stalled maker's lock"
-	: > "${E:?}/unstall"
-	_k=0
-	while ! grep -q 'waiting for the lock held by' "${E:?}/maker.out" && [ "$_k" -lt 300 ]; do
-		sleep 0.1
-		_k=$((_k + 1))
-	done
-	grep -q 'waiting for the lock held by taker ' "${E:?}/maker.out" || bad "stall: the maker that backed off does not wait for the taker: $(cat "${E:?}/maker.out")"
-	case $(B lock status) in
-	'lock=held label=taker '*) ;;
-	*) bad "stall: the taker's holder file did not survive the stalled maker: $(B lock status)" ;;
-	esac
-	: > "${E:?}/release"
-	_s1=0
-	if ended 20 "$_mk" "stall: the stalled maker did not finish"; then collect "$_mk" || _s1=$?; fi
-	_s2=0
-	if ended 20 "$_c" "stall: the taker did not finish"; then collect "$_c" || _s2=$?; fi
-	[ "$_s1" -eq 0 ] && [ "$_s2" -eq 0 ] || bad "stall: the maker and the taker exited $_s1 and $_s2"
-	case $(tr '\n' ' ' < "${E:?}/slog") in
-	"C-start C-end N-start N-end " | "N-start N-end C-start C-end ") ;;
-	*) bad "stall: a stalled maker and a taker held the lock at once: $(tr '\n' ' ' < "${E:?}/slog")" ;;
-	esac
-	[ "$(B lock status)" = lock=free ] || bad "stall: the lock was left held"
-	[ "$fails" -eq 0 ]
-}
-
 # ---- The queue (FIX106): waiters are served in arrival order. ------------
 # qfix: the scripts the queue tests run, in E. rec.sh <log> <label> appends
 # "<label> start <time>", sleeps 0.2 s, then "<label> end <time>" (times
@@ -1766,20 +1758,6 @@ exec "$@"
 EOF
 	: > "${E:?}/log"
 }
-# tickets: the names of the queue's tickets, in order, one a line.
-tickets() {
-	ls "${E:?}/state/queue" 2> /dev/null | grep '^w\.' || true
-}
-# ticket_of <pid>: the name of the ticket that carries pid=<pid>, if any.
-ticket_of() {
-	for _tk in $(tickets); do
-		if grep -qx "pid=$1" "${E:?}/state/queue/$_tk" 2> /dev/null; then
-			echo "$_tk"
-			return 0
-		fi
-	done
-	return 1
-}
 # wait_said <seconds> <file>: <file> says its caller waits for the lock.
 wait_said() {
 	_n=0
@@ -1788,18 +1766,6 @@ wait_said() {
 		sleep 0.1
 		_n=$((_n + 1))
 	done
-}
-# order: the labels of the log's start lines, by their times.
-order() {
-	awk '$2 == "start" { print $3, $1 }' "${E:?}/log" | sort -n | awk '{ printf "%s ", $2 }'
-}
-# serial: by time, the log runs start, end, start, end, each pair with one
-# label: no two commands held the lock at once.
-serial() {
-	awk '{ print $3, $1, $2 }' "${E:?}/log" | sort -n | awk '
-		o == "" { if ($3 != "start") b = 1; o = $2; next }
-		{ if ($3 != "end" || $2 != o) b = 1; o = "" }
-		END { exit b || o != "" }'
 }
 # holder <label>: a holder that keeps the lock until $E/release exists.
 holder() {
@@ -1817,479 +1783,836 @@ finish() {
 	[ "$_st" -eq "$3" ] || bad "$1: pid $2 exited $_st, not $3"
 }
 
-t_lock_fifo() {
-	fresh fifo
-	qfix
-	# A holds; B waits, with a poll of 3 s, so it naps while A releases and
-	# asks again at once; B must get the lock before A's second call.
-	start sh -c 'sh "$1/bench.sh" lock run A1 -- sh "$2/hold.sh" "$2/release" "$2/log" A1; sh "$1/bench.sh" lock run A2 -- sh "$2/rec.sh" "$2/log" A2' x "$R" "$E" > "${E:?}/a.out" 2>&1
-	_a=$BG
-	wait_held 5 A1 || bad "fifo: A never held the lock"
-	start env BENCH_LOCK_POLL=3 sh "$R/bench.sh" lock run B -- sh "$E/rec.sh" "$E/log" B > "${E:?}/b.out" 2>&1
-	_b=$BG
-	wait_said 10 "${E:?}/b.out" || bad "fifo: B never waited"
-	: > "${E:?}/release"
-	finish fifo "$_a" 0
-	finish fifo "$_b" 0
-	[ "$(order)" = "A1 B A2 " ] || bad "fifo: a holder that released and asked again went before the waiter: $(order)"
-	serial || bad "fifo: two commands held the lock at once: $(tr '\n' ' ' < "${E:?}/log")"
-	[ -z "$(tickets)" ] || bad "fifo: tickets left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-t_lock_order() {
-	fresh order
-	qfix
-	holder H
-	# C3 spawned first and C1 last, so the pids run against the arrival
-	# order; each later arrival polls faster, so would win a plain race.
-	_ps=
-	for _c in C3:0.1 C2:1 C1:2; do
-		start sh "$E/late.sh" "$E/go.${_c%%:*}" env BENCH_LOCK_POLL="${_c#*:}" sh "$R/bench.sh" lock run "${_c%%:*}" -- sh "$E/rec.sh" "$E/log" "${_c%%:*}" > "${E:?}/${_c%%:*}.out" 2>&1
-		_ps="$_ps $BG"
-	done
-	for _c in C1 C2 C3; do
-		: > "${E:?}/go.$_c"
-		wait_said 10 "${E:?}/$_c.out" || bad "order: $_c never waited"
-	done
-	: > "${E:?}/release"
-	for _p in $_ps; do finish order "$_p" 0; done
-	finish order "$HOLDER" 0
-	[ "$(order)" = "H C1 C2 C3 " ] || bad "order: three waiters did not get the lock in arrival order: $(order)"
-	serial || bad "order: two commands held the lock at once: $(tr '\n' ' ' < "${E:?}/log")"
-	[ -z "$(tickets)" ] || bad "order: tickets left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-t_lock_dead_waiter() {
-	fresh deadw
-	qfix
-	# FIX128 review round 1: W2 waits 10 + 30 s at most under this case's
-	# bounds, more than fresh's 10 s; 300 s keeps those bounds binding.
-	BENCH_LOCK_WAIT=300
-	holder H
-	start env BENCH_LOCK_GRACE=1 sh "$R/bench.sh" lock run W1 -- sh "$E/rec.sh" "$E/log" W1 > "${E:?}/w1.out" 2>&1
-	_w1=$BG
-	wait_said 10 "${E:?}/w1.out" || bad "dead waiter: W1 never waited"
-	start env BENCH_LOCK_GRACE=1 sh "$R/bench.sh" lock run W2 -- sh "$E/rec.sh" "$E/log" W2 > "${E:?}/w2.out" 2>&1
-	_w2=$BG
-	wait_said 10 "${E:?}/w2.out" || bad "dead waiter: W2 never waited"
-	[ "$(ticket_of "$_w1")" = "$(tickets | sed -n 1p)" ] && [ -n "$(tickets | sed -n 1p)" ] ||
-		bad "dead waiter: the first waiter's ticket is not first in the queue: $(tickets | tr '\n' ' ')"
-	kill -KILL "$_w1"
-	# Reaped: a zombie still answers kill -0.
-	collect "$_w1" 2> /dev/null || true
-	: > "${E:?}/release"
-	finish "dead waiter" "$_w2" 0
-	finish "dead waiter" "$HOLDER" 0
-	[ "$(order)" = "H W2 " ] || bad "dead waiter: the waiter behind a killed one did not get the lock: $(order)"
-	# Within one poll (0.1 s) and the grace (1 s) of the release, with 1 s
-	# for the holder's lock shell to see its command end and 1 s of slack.
-	_d=$(awk '$1 == "H" && $2 == "end" { e = $3 } $1 == "W2" && $2 == "start" { s = $3 } END { printf "%.2f", s - e }' "${E:?}/log")
-	awk -v d="$_d" 'BEGIN { exit !(d <= 3.1) }' || bad "dead waiter: the next waiter took the lock $_d s after the release"
-	[ -z "$(tickets)" ] || bad "dead waiter: the killed waiter's ticket was left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-# clockshim <seconds>: $E/clock/date, a date whose +%s stands still until
-# $E/tick exists and then reads <seconds> on; every other form runs the
-# real date, /bin/date when there is one, so a date on the caller's PATH
-# cannot stand in for it. The shim quotes that path.
-clockshim() {
-	mkdir -p "${E:?}/clock"
-	_cs_d=/bin/date
-	[ -x "$_cs_d" ] || _cs_d=$(command -v date) || _cs_d=
-	case $_cs_d in
-	*"'"*) bad "clockshim: the real date's path has a quote in it: $_cs_d"; return 1 ;;
-	/*) ;;
-	*) bad "clockshim: no real date: $_cs_d"; return 1 ;;
-	esac
-	_cs_t=$("$_cs_d" +%s)
-	printf '#!/bin/sh\nif [ "$#" -eq 1 ] && [ "$1" = +%%s ]; then\n\tif [ -e "%s/tick" ]; then echo %s; else echo %s; fi\n\texit 0\nfi\nexec '\''%s'\'' "$@"\n' "$E" "$((_cs_t + ${1:?}))" "$_cs_t" "$_cs_d" > "${E:?}/clock/date"
-	chmod +x "${E:?}/clock/date"
-}
-
+# t_lock_giveup: a waiter behind a holder gives up after BENCH_LOCK_WAIT
+# with the grant's 75 and its line, after it said it waits, naming its
+# needs and the holder; a waiter TERMed while it waits exits 143 and runs
+# nothing, and neither is listed after (TASK258 slice 3b-2: the grant).
 t_lock_giveup() {
 	fresh giveup
 	qfix
-	# G's wait is 1 s, and the tick moves its clock on by exactly 1 s: a
-	# give-up that ignores BENCH_LOCK_WAIT, or that wants more than it
-	# (-gt for -ge), never comes.
-	clockshim 1
 	holder H
-	# FIX128: G's clock stands still until $E/tick, so G cannot give up
-	# before this test has seen its ticket, however slow the host. On the
-	# real clock a second boundary just after its enqueue (load makes one
-	# likelier) let G give up within milliseconds. The bound, 300 polls (at
-	# least 30 s), is only for a waiter that never queues; the other cases
-	# give a waiter 10 s to say it waits.
-	start env PATH="$E/clock:$PATH" BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run G -- echo ran > "${E:?}/g.out" 2>&1
-	_g=$BG
-	_seen=
-	_n=0
-	while [ "$_n" -lt 300 ] && pid_running "$_g"; do
-		_tk=$(ticket_of "$_g") || _tk=
-		if [ -n "$_tk" ] && grep -qx 'label=G' "${E:?}/state/queue/$_tk" 2> /dev/null; then
-			_seen=1
-			break
-		fi
-		sleep 0.1
-		_n=$((_n + 1))
-	done
-	[ -n "$_seen" ] || bad "give-up: the waiter showed no ticket (its pid= and label=) while it waited"
-	pid_running "$_g" || bad "give-up: the waiter gave up while its clock stood still"
-	: > "${E:?}/tick"
-	finish give-up "$_g" 75
-	grep -q 'still held by H (pid ' "${E:?}/g.out" || bad "give-up: the waiter did not name the holder: $(cat "${E:?}/g.out")"
-	[ -z "$(tickets)" ] || bad "give-up: a waiter that gave up left its ticket: $(tickets | tr '\n' ' ')"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run --needs exclusive G -- echo ran > "${E:?}/g.out" 2>&1
+	finish give-up "$BG" 75
+	grep -q '^bench: waiting for the lock (needs exclusive) held by H (pid ' "${E:?}/g.out" || bad "give-up: the waiter did not say it waits, with its needs and the holder: $(cat "${E:?}/g.out")"
+	grep -q '^grant: the wait bound passed$' "${E:?}/g.out" || bad "give-up: the waiter did not say the wait bound passed: $(cat "${E:?}/g.out")"
+	! grep -q '^ran$' "${E:?}/g.out" || bad "give-up: the waiter that gave up ran its command"
 	start env BENCH_LOCK_WAIT=60 sh "$R/bench.sh" lock run T -- echo ran > "${E:?}/t.out" 2>&1
 	_w=$BG
 	wait_said 10 "${E:?}/t.out" || bad "give-up: the TERM waiter never waited"
-	[ -n "$(ticket_of "$_w")" ] || bad "give-up: the TERM waiter showed no ticket while it waited"
 	kill -TERM "$_w"
 	finish give-up "$_w" 143
-	[ -z "$(ls -A "${E:?}/state/queue" 2> /dev/null)" ] || bad "give-up: a waiter TERMed while it waited left a file in the queue: $(ls -A "${E:?}/state/queue" | tr '\n' ' ')"
 	! grep -q '^ran$' "${E:?}/t.out" || bad "give-up: the TERMed waiter ran its command"
+	B lock status > "${E:?}/status"
+	# the holder's line and its count's (FIX323)
+	[ "$(wc -l < "${E:?}/status")" -eq 2 ] && [ "$(sed -n 2p "${E:?}/status")" = "cpu=1 held=1" ] ||
+		bad "give-up: a waiter that gave up or was TERMed is still listed: $(tr '\n' '|' < "${E:?}/status")"
 	: > "${E:?}/release"
 	finish give-up "$HOLDER" 0
 	[ "$fails" -eq 0 ]
 }
 
-t_lock_queue_reentry() {
-	fresh reentq
+# t_lock_cpu_idle (FIX323): the cpu count belongs to the holds of cpu
+# units, not to the state. On one idle state, BENCH_LOCK_CPU=2, then a lock
+# run with it unset, then BENCH_LOCK_CPU=1: each runs (none is the grant's
+# 78, which the permanent record made of every call after the first).
+t_lock_cpu_idle() {
+	fresh cpuidle
+	_st=0
+	_o=$(env BENCH_LOCK_CPU=2 sh "$R/bench.sh" lock run first -- echo FIRST-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = FIRST-RAN ] || bad "cpu-idle: BENCH_LOCK_CPU=2 on a fresh state did not run (status $_st): $_o"
+	_st=0
+	_o=$(B lock run gate -- echo GATE-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = GATE-RAN ] ||
+		bad "cpu-idle: a lock run with BENCH_LOCK_CPU unset after a hold of 2 did not run (status $_st): $_o"
+	_st=0
+	_o=$(env BENCH_LOCK_CPU=1 sh "$R/bench.sh" lock run second -- echo SECOND-RAN 2>&1) || _st=$?
+	[ "$_st" -eq 0 ] && [ "$_o" = SECOND-RAN ] ||
+		bad "cpu-idle: BENCH_LOCK_CPU=1 on an idle state after a hold of 2 did not run (status $_st): $_o"
+	[ "$(B lock status)" = lock=free ] || bad "cpu-idle: lock status is not lock=free on the idle state: $(B lock status)"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_cpu_overlap (FIX323): holds that count different cpu units never
+# overlap. Beside a hold of count 1 (BENCH_LOCK_CPU unset), BENCH_LOCK_CPU=2
+# is the grant's 78, says how to recover and runs nothing, and lock status
+# ends with "cpu=1 held=1"; beside a hold of count 2, a lock run with
+# BENCH_LOCK_CPU unset passes no --cpu, so it takes the count 2 and is
+# granted the second unit (lock status: both holds, "cpu=2 held=2").
+t_lock_cpu_overlap() {
+	fresh cpuover
 	qfix
-	# FIX128 review round 1: W waits 10 + 10 + 30 + 30 s at most under this
-	# case's bounds, more than fresh's 10 s; 300 s keeps those binding.
-	BENCH_LOCK_WAIT=300
-	# The holder's command waits for $E/go, then runs a nested lock run
-	# with no wait at all, which lists the queue's tickets from inside.
-	cat > "${E:?}/nest.sh" << 'EOF'
-while [ ! -e "$1/go" ]; do sleep 0.05; done
-BENCH_LOCK_WAIT=0 sh "$2/bench.sh" lock run inner -- sh -c '{ ls "$1/state/queue" 2> /dev/null || true; } | grep "^w\." > "$1/inner.q"; echo inner-ran' x "$1" > "$1/inner.out" 2>&1
-echo "$?" > "$1/inner.st"
-EOF
-	start sh "$R/bench.sh" lock run H -- sh "$E/nest.sh" "$E" "$R" > "${E:?}/h.out" 2>&1
+	holder H
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_CPU=2 sh "$R/bench.sh" lock run w -- touch "${E:?}/ran" > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 78 ] && [ ! -e "${E:?}/ran" ] ||
+		bad "cpu-overlap: BENCH_LOCK_CPU=2 beside a hold of count 1 was not the grant's 78 before it ran (status $_st): $(cat "${E:?}/err")"
+	grep -q 'count 1 cpu units; run it again once they end' "${E:?}/err" ||
+		bad "cpu-overlap: the 78 does not name the count in force and how to recover: $(cat "${E:?}/err")"
+	_o=$(B lock status)
+	[ "$(printf '%s\n' "$_o" | sed -n '$p')" = "cpu=1 held=1" ] ||
+		bad "cpu-overlap: lock status does not end with the count in force: $(printf '%s' "$_o" | tr '\n' '|')"
+	: > "${E:?}/release"
+	finish cpu-overlap "$HOLDER" 0
+	rm -f "${E:?}/release"
+	BENCH_LOCK_CPU=2
+	export BENCH_LOCK_CPU
+	holder H2
+	unset BENCH_LOCK_CPU
+	start sh "$R/bench.sh" lock run beside -- true > "${E:?}/beside.out" 2>&1
+	_b=$BG
+	# (wait_held reads the first line only, and the two holders' order is
+	# the grant's directory order). Granted, its lock shell waits for H2's
+	# lock shell to free <state>/lock (the bridge, FIX324), so lock status
+	# shows it lock=waiting until H2 ends; a hold the grant has not granted
+	# is a waiter= line.
+	_n=0
+	until B lock status 2> /dev/null | grep -Eq '^lock=(held|waiting) label=beside '; do
+		[ "$_n" -lt 100 ] || break
+		sleep 0.1
+		_n=$((_n + 1))
+	done
+	[ "$_n" -lt 100 ] ||
+		bad "cpu-overlap: a lock run with BENCH_LOCK_CPU unset was not granted beside a hold of 2: $(tr '\n' '|' < "${E:?}/beside.out")"
+	_o=$(B lock status)
+	[ "$(printf '%s\n' "$_o" | sed -n '$p')" = "cpu=2 held=2" ] ||
+		bad "cpu-overlap: lock status beside a hold of 2 does not end with cpu=2 held=2: $(printf '%s' "$_o" | tr '\n' '|')"
+	: > "${E:?}/release"
+	finish cpu-overlap "$HOLDER" 0
+	finish cpu-overlap "$_b" 0
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_queue_status: lock status lists the holder, then each live waiter
+# in the order the grant serves them, with its needs (the grant's
+# --status); once they are done, lock=free. The lock.log rows: one
+# "granted" (label, needs, seconds waited) and one "freed" (label, seconds
+# held) per hold, and no other row.
+# bridge_old <dir>: extracts into <dir> the scripts of the last tree that
+# ran the mkdir lock: refs/remotes/origin/task258-lock3b1 when git has it,
+# else the parent of the newest commit that took bench_lock_acquire out of
+# scripts/bench/core/lock.sh (TASK258 slice 3b-2). False when git cannot
+# give it (a shallow clone).
+bridge_old() {
+	_bo_g="git -C $REAL/../.."
+	_bo_r=
+	if $_bo_g rev-parse -q --verify 'refs/remotes/origin/task258-lock3b1^{commit}' > /dev/null 2>&1; then
+		_bo_r=refs/remotes/origin/task258-lock3b1
+	else
+		_bo_c=$($_bo_g log -1 --format=%H -S'bench_lock_acquire() {' -- scripts/bench/core/lock.sh 2> /dev/null) || _bo_c=
+		[ -n "$_bo_c" ] || return 1
+		$_bo_g show "$_bo_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_acquire() {' || return 1
+		_bo_r=$_bo_c^
+	fi
+	mkdir -p "${1:?}" || return 1
+	$_bo_g archive "$_bo_r" scripts > "${1:?}.tar" || return 1
+	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
+	[ -f "${1:?}/scripts/bench/bench.sh" ]
+}
+
+# bridge_pre <dir>: extracts into <dir> the scripts of the last tree before
+# TASK258 slice 3b-1 (the 3870daf-era lock.sh, which keeps its records,
+# untold.* and bench-sv.*, in <state>/lock): the parent of the commit that
+# brought BENCH_LOCK_HELD= into scripts/bench/core/lock.sh, checked to read
+# its supervisor's events files there (bench_lock_group_live). False when
+# git cannot give it (FIX324).
+bridge_pre() {
+	_bp_g="git -C $REAL/../.."
+	_bp_c=$($_bp_g log --reverse --format=%H -S'BENCH_LOCK_HELD=' -- scripts/bench/core/lock.sh 2> /dev/null | sed -n 1p) || _bp_c=
+	[ -n "$_bp_c" ] || return 1
+	$_bp_g show "$_bp_c^:scripts/bench/core/lock.sh" 2> /dev/null | grep -q '^bench_lock_group_live() {' || return 1
+	mkdir -p "${1:?}" || return 1
+	$_bp_g archive "$_bp_c^" scripts > "${1:?}.tar" || return 1
+	tar -x -C "${1:?}" -f "${1:?}.tar" || return 1
+	[ -f "${1:?}/scripts/bench/bench.sh" ]
+}
+
+# t_lock_bridge (TASK258 slice 3b-2 review, security I1): the older tree's
+# mkdir lock (bridge_old) and the grant exclude each other on one
+# BENCH_STATE while the bridge lasts. The older tree holds: a lock run of
+# this tree waits without asking the grant (lock status shows no grant
+# held meanwhile), says it waits for the older tree's holder, and exits
+# 75 without running; once that is free, a lock run of this tree runs.
+# This tree holds (a display grant): the older tree's lock run waits,
+# names the holder, and gives up (75) without running; once freed,
+# <state>/lock is gone and the older tree's lock run runs. Its mutants:
+# bridge-no-prewait (lock run asks the grant at once: the grant is held
+# while the older tree holds) and bridge-no-holder (the lock shell writes
+# no old-format holder: the older tree runs beside it).
+# Review round 2: nested under the older tree's hold, one level of this
+# tree and the nests old -> new -> new and old -> new -> old each run at
+# once with status 0, no granted row, and the outer BENCH_LOCK_TOKEN at
+# every level (bridge-token-replaced: the call goes to the grant, which
+# replaces the token, so the innermost waits for its own ancestor;
+# bridge-no-oldown: the caller's own older holder is not told apart, so
+# even one level waits); an older holder whose pid= and child= are gone is
+# reclaimed by the next lock run, with its lock.log row, and <state>/lock
+# is gone (bridge-no-reclaim); with a grant of the test's own holding the
+# set and the older tree holding for 3 s, a lock run with
+# BENCH_LOCK_WAIT=4 gives up (75) within that bound and 2 s
+# (bridge-wait-twice: the grant gets the whole wait again).
+# Review round 3: under the older tree's hold, a drift of this tree ends
+# at once with the adapter's status (covers-no-old-hold: need_lock's lock
+# run passes through to need_lock again, for ever), and a record under
+# old -> new leaves held/<the outer t- token>/untold.<id>
+# (record-no-old-hold: it is refused); a lock shell's take that cannot
+# write its holder file dies 70 and removes the directory it made
+# (bridge-made-unmarked: the directory stays); a dead older holder whose
+# token is the caller's BENCH_LOCK_TOKEN is reclaimed and the command runs
+# under a grant token (bridge-token-before-live: it passes through with
+# the dead token, and the directory stays).
+# Where git gives no older tree (a shallow clone) it skips, and fails under
+# CHECK_BENCH_REQUIRE=1 (tests/check-require-guards.sh forces it with a git
+# that refuses archive).
+# bridge_grant: holds the grant of BENCH_STATE (label gq) as a grant run
+# directly does, with no old-format holder, until it is TERMed.
+bridge_grant() {
+	BENCH_ROOT=$R
+	. "$R/core/common.sh"
+	. "$R/core/lock.sh"
+	bench_lock_init
+	bench_grant
+	exec "$BENCH_GRANT" --dir "$BENCH_LOCK_GRANT" --cpu 1 --label gq -- sleep 60
+}
+t_lock_bridge() {
+	fresh bridge
+	if ! bridge_old "${E:?}/old" 2> "${E:?}/err"; then
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "t_lock_bridge: CHECK_BENCH_REQUIRE=1 and git gives no tree with the mkdir lock: $(cat "${E:?}/err")"; return 1; }
+		echo "$me: git gives no tree with the mkdir lock here (a shallow clone?), so the bridge test is skipped"
+		return 0
+	fi
+	_o=${E:?}/old/scripts/bench/bench.sh
+	# the older tree holds
+	start sh "$_o" lock run oldh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/oldh.pid"
 	_h=$BG
-	wait_held 5 H || bad "re-entry: the holder never held the lock"
-	start sh "$R/bench.sh" lock run W -- echo w-ran > "${E:?}/w.out" 2>&1
+	wait_file 10 "${E:?}/oldh.pid" || bad "bridge: the older tree's lock run never ran its command"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run newq -- touch "${E:?}/ran" > "${E:?}/newq.out" 2>&1
 	_w=$BG
-	wait_said 10 "${E:?}/w.out" || bad "re-entry: the waiter never waited"
-	# FIX128: W's ticket is read here, while H holds: once the nested call
-	# ends, H releases, W takes the lock and its ticket goes.
-	_wt=$(ticket_of "$_w") || _wt=
-	[ -n "$_wt" ] || bad "re-entry: the waiter showed no ticket"
-	: > "${E:?}/go"
-	wait_file 10 "${E:?}/inner.st" || bad "re-entry: the nested call never finished"
-	[ "$(cat "${E:?}/inner.st" 2> /dev/null)" = 0 ] && grep -q '^inner-ran$' "${E:?}/inner.out" ||
-		bad "re-entry: a nested call under the holder's token, behind a waiter, did not pass through: $(cat "${E:?}/inner.out")"
-	[ "$(cat "${E:?}/inner.q" 2> /dev/null)" = "$_wt" ] || bad "re-entry: the nested call took a ticket: $(tr '\n' ' ' < "${E:?}/inner.q")"
-	! grep -q 'waiting for the lock' "${E:?}/inner.out" || bad "re-entry: the nested call waited"
-	finish re-entry "$_h" 0
-	finish re-entry "$_w" 0
-	[ -z "$(tickets)" ] || bad "re-entry: tickets left behind: $(tickets | tr '\n' ' ')"
+	sleep 1
+	_s=$(B lock status 2>&1)
+	# FIX324: the older tree's holder is shown, and no grant is held
+	case $_s in
+	"bridge=held label=oldh "*) ;;
+	*) bad "bridge: lock status does not show the older tree's holder: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+	esac
+	! printf '%s\n' "$_s" | grep -q '^lock=' || bad "bridge: a lock run asked the grant while the older tree held the lock: $(printf '%s' "$_s" | tr '\n' '|')"
+	_st=0
+	if ended 15 "$_w" "bridge: the waiter behind the older tree did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge: a lock run while the older tree held the lock exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/newq.out")"
+	grep -q '^bench: waiting for the lock (needs cpu) held by oldh .* older tree' "${E:?}/newq.out" || bad "bridge: the waiter did not say it waits for the older tree's holder: $(tr '\n' '|' < "${E:?}/newq.out")"
+	kill -TERM "$_h" 2> /dev/null || :
+	finish bridge "$_h" 143
+	B lock run newafter -- touch "${E:?}/ran" > /dev/null 2>&1 || :
+	[ -e "${E:?}/ran" ] || bad "bridge: a lock run after the older tree freed the lock did not run"
+	# this tree holds, a display grant
+	start sh "$R/bench.sh" lock run --needs display newh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/newh.pid"
+	_h=$BG
+	wait_file 10 "${E:?}/newh.pid" || bad "bridge: this tree's lock run never ran its command"
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_WAIT=2 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldq -- touch "${E:?}/ran" > "${E:?}/oldq.out" 2>&1 || _st=$?
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run while this tree held the lock exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/oldq.out")"
+	grep -q 'held by newh ' "${E:?}/oldq.out" || bad "bridge: the older tree's waiter did not name this tree's holder: $(tr '\n' '|' < "${E:?}/oldq.out")"
+	kill -TERM "$_h" 2> /dev/null || :
+	finish bridge "$_h" 143
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the release left <state>/lock"
+	_st=0
+	env BENCH_LOCK_WAIT=5 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldafter -- touch "${E:?}/ran" > /dev/null 2>&1 || _st=$?
+	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the older tree's lock run after this tree freed the lock did not run (status $_st)"
+	# nested under the older tree's hold (review round 2): lvl.sh records
+	# BENCH_LOCK_TOKEN, then runs the next level under the next bench.sh
+	printf '%s\n' 'o=$1' 'shift' 'printf "%s\n" "${BENCH_LOCK_TOKEN:-none}" >> "$o"' '[ "$#" -gt 0 ] || exit 0' 'b=$1' 'shift' 'exec sh "$b" lock run lvl -- sh "$0" "$o" "$@"' > "${E:?}/lvl.sh"
+	for _c in new new,new new,old; do
+		set --
+		for _t in $(printf '%s' "$_c" | tr , ' '); do
+			if [ "$_t" = new ]; then set -- "$@" "$R/bench.sh"; else set -- "$@" "$_o"; fi
+		done
+		rm -f "${E:?}/tok"
+		_t0=$(date +%s)
+		start env BENCH_LOCK_WAIT=8 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldn -- sh "${E:?}/lvl.sh" "${E:?}/tok" "$@" > "${E:?}/nest.out" 2>&1
+		_w=$BG
+		_st=0
+		if ended 40 "$_w" "bridge: old -> $_c did not end"; then collect "$_w" || _st=$?; fi
+		_d=$(($(date +%s) - _t0))
+		[ "$_st" -eq 0 ] && [ "$_d" -lt 8 ] || bad "bridge: old -> $_c exited $_st after $_d s, not 0 at once: $(tr '\n' '|' < "${E:?}/nest.out")"
+		[ "$(($(wc -l < "${E:?}/tok")))" -eq $(($# + 1)) ] && [ "$(($(sort -u "${E:?}/tok" | wc -l)))" -eq 1 ] && [ "$(sed -n 1p "${E:?}/tok")" != none ] ||
+			bad "bridge: old -> $_c: BENCH_LOCK_TOKEN is not the outer token at every level: $(tr '\n' ' ' < "${E:?}/tok")"
+		! grep -q 'granted label=lvl ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: old -> $_c: a call under the older tree's hold took a grant"
+	done
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the nests left <state>/lock"
+	# review round 3, correctness B1: a drift of this tree under the older
+	# tree's hold passes need_lock (the older hold covers timing) and ends
+	# at once with the adapter's status, here 2 for an adapter that is not
+	# there
+	printf '%s\n' adapter=nosuchadapter runs=1 metric=ms abs_tol=1 rel_tol=0.1 > "${E:?}/x.case"
+	start env BENCH_LOCK_WAIT=8 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldd -- sh -c 'cd "$1" && exec sh "$2" drift "$3" "$4"' x "${repo:?}" "$R/bench.sh" "${E:?}/x.case" "$cA" > "${E:?}/drift.out" 2>&1
+	_w=$BG
+	_st=0
+	# no text to ended: a drift that goes round is reaped (the older lock
+	# run's TERM stops its group) before the case fails, so no looping
+	# process outlives the case into the next one's state
+	_dn=0
+	wait_gone 20 "$_w" || _dn=$?
+	if [ "$_dn" -eq 0 ] || ended 0 "$_w"; then collect "$_w" || _st=$?; fi
+	[ "$_dn" -eq 0 ] || bad "bridge: a drift under the older tree's hold did not end within 20 s (need_lock goes round through lock run); reaped, status $_st"
+	[ "$_st" -eq 2 ] && grep -q '^bench: no adapter nosuchadapter' "${E:?}/drift.out" ||
+		bad "bridge: a drift under the older tree's hold exited $_st, not 2 from the adapter: $(tr '\n' '|' < "${E:?}/drift.out" | cut -c1-600)"
+	! grep -q 'granted label=bench.x ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: a drift under the older tree's hold took a grant"
+	# review round 3, correctness I1: a record under old -> new goes to
+	# <state>/held/<the outer t- token>/untold.<id>, which the older lock
+	# shell's release waits on
+	printf '%s\n' 'BENCH_ROOT=$1' '. "$1/core/common.sh"' '. "$1/core/lock.sh"' 'bench_lock_record "$$" group' 'case $BENCH_LOCK_TOKEN in t-*) ;; *) echo "not the outer token: $BENCH_LOCK_TOKEN" > "$2"; exit 0 ;; esac' 'if [ -f "$BENCH_STATE/held/$BENCH_LOCK_TOKEN/untold.$$" ]; then echo recorded > "$2"; else echo "no held/$BENCH_LOCK_TOKEN/untold.$$" > "$2"; fi' > "${E:?}/rec.sh"
+	rm -f "${E:?}/rec.res"
+	start env BENCH_LOCK_WAIT=8 BENCH_LOCK_POLL=0.2 sh "$_o" lock run oldr -- sh "$R/bench.sh" lock run mid -- sh "${E:?}/rec.sh" "$R" "${E:?}/rec.res" > "${E:?}/rec.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 20 "$_w" "bridge: a record under old -> new did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 0 ] && [ "$(cat "${E:?}/rec.res" 2> /dev/null)" = recorded ] ||
+		bad "bridge: a record under old -> new (status $_st) left no record under the outer token: $(cat "${E:?}/rec.res" 2> /dev/null) $(tr '\n' '|' < "${E:?}/rec.out" | cut -c1-600)"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the record case left <state>/lock"
+	# review round 3, correctness I2: the lock shell's take dies 70 when
+	# it cannot write the holder file (mktemp fails here), and the
+	# directory it made goes with it
+	_st=0
+	(
+		BENCH_ROOT=$R
+		. "$R/core/common.sh"
+		. "$R/core/lock.sh"
+		bench_lock_init
+		mktemp() { return 1; }
+		bench_lock_old_take $(($(date +%s) + 5))
+	) > "${E:?}/made.out" 2>&1 || _st=$?
+	[ "$_st" -eq 70 ] || bad "bridge: a take that cannot write its holder file exited $_st, not 70: $(tr '\n' '|' < "${E:?}/made.out")"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: a take that died 70 left the <state>/lock it made: $(ls -a "${E:?}/state/lock" | tr '\n' ' ')"
+	# a dead older holder: pid= and child= gone
+	mkdir -p "${E:?}/state/lock"
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	printf 'label=deadold\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run reclaimer -- touch "${E:?}/ran" > "${E:?}/reclaim.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 30 "$_w" "bridge: the lock run behind a dead older holder did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 0 ] && [ -e "${E:?}/ran" ] || bad "bridge: the lock run behind a dead older holder exited $_st, not 0 having run: $(tr '\n' '|' < "${E:?}/reclaim.out")"
+	grep -q 'reclaimed a stale lock: label=deadold ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder's <state>/lock is still there"
+	# review round 3, security I1: the same with the caller's
+	# BENCH_LOCK_TOKEN the dead holder's token: liveness comes before the
+	# token, so it is reclaimed and a grant is taken, never passed through
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=deadmine\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n' "$_dp" "$_dp" > "${E:?}/state/lock/holder"
+	rm -f "${E:?}/dtok"
+	start env BENCH_LOCK_WAIT=3 BENCH_LOCK_TOKEN=t-1-2-3 sh "$R/bench.sh" lock run reclaimmine -- sh -c 'printf "%s\n" "$BENCH_LOCK_TOKEN" > "$1"' x "${E:?}/dtok" > "${E:?}/reclaim2.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 30 "$_w" "bridge: the lock run behind a dead older holder of its own token did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 0 ] && grep -Eq '^[0-9a-f]{16}$' "${E:?}/dtok" 2> /dev/null ||
+		bad "bridge: the lock run behind a dead older holder of its own token exited $_st and ran with token $(cat "${E:?}/dtok" 2> /dev/null), not 0 under a grant token: $(tr '\n' '|' < "${E:?}/reclaim2.out")"
+	grep -q 'reclaimed a stale lock: label=deadmine ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder of the caller's token"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder of the caller's token left <state>/lock"
+	# one bound: a grant of the test's own holds the set, the older tree
+	# holds for 3 s
+	start bridge_grant
+	_g=$BG
+	# a grant with no lock shell takes no <state>/lock: lock=waiting (FIX324)
+	wait_line 10 '^lock=waiting label=gq ' || bad "bridge: the test's own grant never held the set"
+	rm -f "${E:?}/olds.pid"
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 3' x "${E:?}/olds.pid"
+	_h=$BG
+	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
+	rm -f "${E:?}/ran"
+	_t0=$(date +%s)
+	start env BENCH_LOCK_WAIT=4 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
+	_w=$BG
+	_st=0
+	if ended 30 "$_w" "bridge: the lock run behind the older tree and the grant did not end"; then collect "$_w" || _st=$?; fi
+	_d=$(($(date +%s) - _t0))
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" -le 6 ] ||
+		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s, not 75 within BENCH_LOCK_WAIT (4 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
+	finish bridge "$_h" 0
+	kill -TERM "$_g" 2> /dev/null || :
+	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
+	# FIX324: a tree older than 3b-1 (bridge_pre) keeps its records in
+	# <state>/lock and holds the lock while they live, its lock shell and
+	# supervisor gone or not. Under its hold, its own bench_lock_record
+	# records a live group (this test's own process group), then its lock
+	# shell is KILLed (its supervisor sees it go and ends): lock status
+	# shows its holder with the records, this tree's lock run waits for it
+	# and exits 75 without running, nothing in <state>/lock is deleted and
+	# no reclaimed row is written; that tree's own lock run waits too.
+	# Review round 1: the status line names the recorded commands that may
+	# still run (untold=, from an untold.* record or a supervisor's
+	# bench-sv.* events file) and shows no rm -rf beside one; with none
+	# left, untold=none and the rm -rf. Review round 2 (correctness N1): a
+	# hand record there is named by hand= and its own removal line too.
+	# Mutants: bridge-records-ignored (the dead holder's records do not keep
+	# it busy: no waiting line, the grant is asked),
+	# bridge-records-reclaimed (that and the reclaim's own records test
+	# dropped: the holder file is deleted) and bridge-rm-beside-live (the
+	# rm -rf shown beside this test's live recorded group).
+	if bridge_pre "${E:?}/pre" 2> "${E:?}/pre.err"; then
+		_p=${E:?}/pre/scripts/bench/bench.sh
+		_pg=$(ps -o pgid= -p $$ | tr -d ' ')
+		printf '%s\n' 'BENCH_ROOT=$1' '. "$1/core/common.sh"' '. "$1/core/lock.sh"' 'bench_lock_record "$2" group' 'echo $$ > "$3"' 'exec sleep 30' > "${E:?}/prerec.sh"
+		rm -f "${E:?}/preh.pid"
+		start sh "$_p" lock run preh -- sh "${E:?}/prerec.sh" "${E:?}/pre/scripts/bench" "$_pg" "${E:?}/preh.pid"
+		_h=$BG
+		wait_file 10 "${E:?}/preh.pid" || bad "bridge-pre: the older tree's lock run never ran its command"
+		[ -f "${E:?}/state/lock/untold.$_pg" ] || bad "bridge-pre: the older tree wrote no record untold.$_pg in <state>/lock: $(ls "${E:?}/state/lock" | tr '\n' ' ')"
+		_hc=$(sed -n 's/^child=//p' "${E:?}/state/lock/holder" 2> /dev/null)
+		kill -KILL "$_h" 2> /dev/null || :
+		collect "$_h" || :
+		case $_hc in
+		'' | *[!0-9]*) bad "bridge-pre: the older tree's holder names no child=: $_hc" ;;
+		*) wait_gone 20 "$_hc" || bad "bridge-pre: the older tree's supervisor (pid $_hc) outlived its KILLed lock shell" ;;
+		esac
+		# its records keep it: untold= names the recorded commands that may
+		# still run (this test's own group among them), and no removal is
+		# shown beside them (review round 1, security N1, correctness N2)
+		_s=$(B lock status 2>&1) || :
+		_s1=$(printf '%s\n' "$_s" | sed -n 1p)
+		case $_s1 in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold="[1-9]*) ;;
+		*) bad "bridge-pre: lock status does not show the older tree's dead holder kept by its records, with the recorded commands that may still run: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		case ,$(printf '%s\n' "$_s1" | sed -n 's/.* untold=\([0-9,]*\).*/\1/p'), in
+		*",$_pg,"*) ;;
+		*) bad "bridge-pre: lock status does not name the live recorded group $_pg: $_s1" ;;
+		esac
+		case $_s in
+		*"rm -rf"*) bad "bridge-pre: lock status shows the removal of <state>/lock while a recorded command may still run: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		rm -f "${E:?}/ran"
+		_st=0
+		env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run prenew -- touch "${E:?}/ran" > "${E:?}/prenew.out" 2>&1 || _st=$?
+		[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-pre: a lock run behind the older tree's records exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/prenew.out")"
+		grep -q '^bench: waiting for the lock (needs cpu) held by preh .* older tree' "${E:?}/prenew.out" || bad "bridge-pre: the lock run did not wait for the older tree's holder: $(tr '\n' '|' < "${E:?}/prenew.out")"
+		[ -f "${E:?}/state/lock/untold.$_pg" ] && [ -f "${E:?}/state/lock/holder" ] || bad "bridge-pre: the older tree's holder or record was deleted: $(ls "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
+		! grep -q 'reclaimed a stale lock: label=preh ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge-pre: the older tree's holder was reclaimed while its record lives"
+		_st=0
+		env BENCH_LOCK_WAIT=2 BENCH_LOCK_POLL=0.2 sh "$_p" lock run preq -- touch "${E:?}/ran" > "${E:?}/preq.out" 2>&1 || _st=$?
+		[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-pre: the older tree's own lock run did not keep the lock for its record (status $_st): $(tr '\n' '|' < "${E:?}/preq.out")"
+		_c=$(cat "${E:?}/preh.pid" 2> /dev/null) || _c=
+		case $_c in
+		'' | 0* | *[!0-9]*) ;;
+		*)
+			kill -TERM "$_c" 2> /dev/null || :
+			wait_gone 10 "$_c" || bad "bridge-pre: the older tree's command (pid $_c) outlived its TERM"
+			;;
+		esac
+		# the record of this test's group swapped for one of a group that
+		# has gone, and a supervisor's events file there that names this
+		# test's group instead: untold= names it from that file
+		rm -f "${E:?}/state/lock/untold.$_pg"
+		printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$_dp" "$_dp" > "${E:?}/state/lock/untold.$_dp"
+		printf 'spawned pid=%s pgid=%s\n' "$_pg" "$_pg" > "${E:?}/state/lock/bench-sv.0.forged"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=$_pg") ;;
+		*) bad "bridge-pre: lock status does not name the live group a supervisor's events file in <state>/lock names: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		# and a hand record beside it (review round 2, correctness N1):
+		# untold= and hand= name it, the next line gives its removal, as a
+		# lock=held row's do, and no rm -rf is shown
+		printf 'pid=999999\nstart=-\nwritten=-\ntoken=t-0-0-0\nhand=999999\n' > "${E:?}/state/lock/untold.999999"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=999999,$_pg hand=999999") ;;
+		*) bad "bridge-pre: lock status does not name a hand record in <state>/lock as one (hand=): $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		[ "$(printf '%s\n' "$_s" | sed -n 2p)" = "hand=999999 rm -f '${E:?}/state/lock/untold.999999'" ] ||
+			bad "bridge-pre: lock status does not give the removal of the hand record in <state>/lock: $(printf '%s' "$_s" | tr '\n' '|')"
+		case $_s in
+		*"rm -rf"*) bad "bridge-pre: lock status shows the removal of <state>/lock beside a hand record: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		rm -f "${E:?}/state/lock/untold.999999"
+		# with no recorded command left (that command gone too): untold=none
+		# and the removal
+		rm -f "${E:?}/state/lock/bench-sv.0.forged"
+		_s=$(B lock status 2>&1) || :
+		case $(printf '%s\n' "$_s" | sed -n 1p) in
+		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=none rm -rf '${E:?}/state/lock'") ;;
+		*) bad "bridge-pre: with no recorded command left, lock status does not show untold=none and the removal: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+		esac
+		rm -rf "${E:?}/state/lock"
+	else
+		[ "${CHECK_BENCH_REQUIRE:-0}" != 1 ] || { bad "bridge-pre: CHECK_BENCH_REQUIRE=1 and git gives no tree older than 3b-1: $(cat "${E:?}/pre.err")"; return 1; }
+		echo "$me: git gives no tree older than 3b-1 here, so the bridge's pre-3b-1 case is skipped"
+	fi
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_bridge_zero (TASK258 slice 3b-2 review round 1, security I1): a
+# child= with a leading zero names no process group. kill -0 -- -00 is the
+# caller's own group and kill -0 -- -01 is kill(-1, 0), every process, so
+# an older holder file holding either would count as live for ever: every
+# lock run would wait for it and exit 75, and nothing would reclaim it.
+# A holder whose pid= is dead and whose child= is 00, 01 or 007 is dead to
+# bench_lock_old_live, and no kill names a group or sends a signal: kill
+# is a function there that logs its arguments, then runs the shell's own
+# (signal 0 only). It needs no older tree. Its mutant,
+# bridge-zero-accepted (the guard's 0* arm dropped), fails it: 00 and 01
+# answer kill -0, and every one of the three names a group.
+t_lock_bridge_zero() {
+	fresh bridgezero
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	for _zv in 00 01 007; do
+		: > "${E:?}/kills.$_zv"
+		_zo=$(sh -c '. "$1/core/common.sh"; . "$1/core/lock.sh"
+K=$2
+kill() { printf "%s\n" "$*" >> "$K"; command kill "$@"; }
+v=dead
+if bench_lock_old_live "$(printf "label=zero\npid=%s\nchild=%s\nstart=x\ntoken=t-1-2-3\n" "$3" "$4")"; then v=live; fi
+printf "%s\n" "$v"' sh "$R" "${E:?}/kills.$_zv" "$_dp" "$_zv" 2>&1) || _zo="failed: $_zo"
+		_zg=$(awk '/-- -/ { g++ } $1 != "-0" { s++ } END { printf "groups=%d signals=%d", g, s }' "${E:?}/kills.$_zv")
+		[ "$_zo" = dead ] && [ "$_zg" = "groups=0 signals=0" ] ||
+			bad "bridge-zero: a dead older holder with child=$_zv is $_zo to bench_lock_old_live, not dead with no kill naming a group ($_zg: $(tr '\n' '|' < "${E:?}/kills.$_zv"))"
+	done
+	[ "$fails" -eq 0 ]
+}
+
+# wait_line <seconds> <ERE>: a line of lock status matches <ERE>.
+wait_line() {
+	_n=0
+	until B lock status 2> /dev/null | grep -Eq "$2"; do
+		[ "$_n" -lt $(($1 * 10)) ] || return 1
+		sleep 0.1
+		_n=$((_n + 1))
+	done
+}
+
+# The processes of t_lock_bridge_status (FIX324, review): the case lists on
+# BS_LIST, with record, each process it starts (its two lock runs) and the
+# ones that take or wait for <state>/lock or run for long (their lock
+# shells, read from lock status, and the display hold's command), each on
+# the cleanup list too. bridge_status_end is its teardown on every way out:
+# the case's own end, and the EXIT trap of the subshell the case runs in
+# (the run loop and mutant() both run a case in a subshell of its own, so
+# the check's own cleanup trap is untouched; under MUTANT=1 bad exits that
+# subshell at once, with the lock runs still live).
+# bridge_status_shell <label>: lists the lock shell of the grant hold
+# <label>, the child= of its lock status line, when lock status shows one.
+bridge_status_shell() {
+	_bc=$(B lock status 2> /dev/null | sed -n "s/^lock=[a-z]* label=$1 pid=[0-9]* child=\([1-9][0-9]*\) .*/\1/p" | sed -n 1p) || _bc=
+	[ -n "$_bc" ] || return 0
+	record "$_bc"
+	record "$_bc" "${BS_LIST:?}"
+}
+# bridge_status_end [end]: sees each process on BS_LIST gone, in the order
+# listed (a lock run before its lock shell: a TERM to the grant goes on to
+# its lock shell, and the grant ends only once it has reaped it), by its
+# recorded pid and identity alone (pid_same, then ended, and reap under
+# it), never by a name. A pid that no longer runs with its recorded
+# identity has gone, unless the check cannot tell (pid_running's 2, which
+# ended then reports; FIX177). With end (the case's own end, its lock runs
+# waited for), each has 10 s to be seen gone; one still running then fails
+# the case, and is reaped. Without (the EXIT trap), one still running is
+# reaped at once (TERM, KILL 30 s later), and one that reap cannot end
+# fails the case. bad does not exit here (MUTANT is cleared), so every
+# listed process is seen to: the case has failed already, or fails by its
+# count.
+bridge_status_end() {
+	trap - EXIT
+	MUTANT=
+	[ -s "${BS_LIST:-}" ] || return 0
+	while read -r _bp _bi <&3; do
+		if ! pid_same "$_bp" "$_bi"; then
+			_br=0
+			pid_running "$_bp" || _br=$?
+			[ "$_br" -eq 2 ] || continue
+		fi
+		if [ "${1:-}" = end ]; then
+			ended 10 "$_bp" "bridge-status: pid $_bp, which the case started, still runs 10 s after its end" || :
+		else
+			ended 0 "$_bp" || :
+		fi
+	done 3< "${BS_LIST:?}"
+}
+
+# t_lock_bridge_status (FIX324): lock status sees the bridge, one state at
+# a time, with no older tree (a forged older-format holder, whose pid= and
+# child= are this test's shell, stands for one), so it runs everywhere:
+#   - an older tree's live holder in <state>/lock: a "bridge=held" line
+#     names it, and no lock=free, while a lock run waits for it and exits
+#     75 without running (status-no-bridge: lock=free and no bridge line);
+#   - this tree holds a display grant, and with it <state>/lock: its
+#     lock=held line (status-held-as-waiting: lock=waiting);
+#   - a cpu lock run granted beside it waits in bench_lock_old_take for
+#     that holder: lock=waiting (status-waiting-as-held: lock=held, as if
+#     its command ran), and its give-up line (75, nothing run) names a lock
+#     shell of this tree, never an older tree (giveup-says-older);
+#   - the removal trigger: no bridge-older= line before any meeting; the
+#     lock run that met the older holder logged one dated line in
+#     <state>/bridge.log, with no host or account name (bridge-not-logged:
+#     none), and lock status ends with bridge-older=<that date>
+#     (status-no-trigger: no line); waiting for this tree's holder logs
+#     nothing (bridge-logs-own: a second line).
+# Each run has a state directory of its own, $tmp/bridgestatus.XXXXXX, so a
+# process an earlier run left behind cannot reach it, and leaves no process
+# behind (bridge_status_end above; FIX324, review).
+t_lock_bridge_status() {
+	_bd=$(mktemp -d "${tmp:?}/bridgestatus.XXXXXX") || {
+		bad "bridge-status: cannot make the run's own directory"
+		return 1
+	}
+	fresh "${_bd##*/}"
+	BS_LIST=${E:?}/procs
+	: > "${BS_LIST:?}"
+	trap 'bridge_status_end' EXIT
+	# the forged holder's pid= and child= are this test's own shell
+	_sp=$$
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=forged\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$_sp" "$_sp" > "${E:?}/state/lock/holder"
+	_s=$(B lock status 2>&1) || :
+	case $_s in
+	"bridge=held label=forged pid=$_sp child=$_sp since=2026-01-01T00:00:00Z alive=yes"*) ;;
+	*) bad "bridge-status: an older tree's live holder in <state>/lock is not shown: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+	esac
+	! printf '%s\n' "$_s" | grep -q '^lock=free$' || bad "bridge-status: lock=free while an older tree's holder is in <state>/lock"
+	rm -f "${E:?}/ran"
+	_st=0
+	env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run q -- touch "${E:?}/ran" > "${E:?}/q.out" 2>&1 || _st=$?
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-status: a lock run behind the older tree's holder exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/q.out")"
+	rm -rf "${E:?}/state/lock"
+	# the trigger: no bridge-older= line before any meeting; that lock run
+	# met the older holder once, so one dated line, with no host or
+	# account name, and lock status shows its date
+	case $_s in
+	*bridge-older=*) bad "bridge-status: a bridge-older= line before any lock run met an older holder: $(printf '%s' "$_s" | tr '\n' '|')" ;;
+	esac
+	_bl=$(cat "${E:?}/state/bridge.log" 2> /dev/null) || _bl=
+	[ "$(printf '%s\n' "$_bl" | grep -Ec "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z met an older tree's holder in <state>/lock\$")" -eq 1 ] && [ "$(printf '%s\n' "$_bl" | wc -l | tr -d ' ')" -eq 1 ] ||
+		bad "bridge-status: a lock run that met an older holder did not log one dated line in <state>/bridge.log: $(printf '%s' "$_bl" | tr '\n' '|')"
+	for _id in "$id_host" "$id_user"; do
+		[ -z "$_id" ] || ! printf '%s\n' "$_bl" | grep -qF "$_id" || bad "bridge-status: <state>/bridge.log holds an identity value"
+	done
+	_s=$(B lock status 2>&1) || :
+	[ "$_s" = "$(printf 'lock=free\nbridge-older=%s' "${_bl%% *}")" ] || bad "bridge-status: lock status does not end with the last meeting's date: $(printf '%s' "$_s" | tr '\n' '|')"
+	# this tree's display hold, and a cpu lock run granted beside it
+	start sh "$R/bench.sh" lock run --needs display newh -- sh -c 'echo $$ > "$1"; exec sleep 30' x "${E:?}/newh.pid"
+	_h=$BG
+	record "$_h" "${BS_LIST:?}"
+	_wf=0
+	wait_file 10 "${E:?}/newh.pid" || _wf=1
+	bridge_status_shell newh
+	_hc=$(cat "${E:?}/newh.pid" 2> /dev/null) || _hc=
+	case $_hc in
+	'' | 0* | *[!0-9]*) ;;
+	*)
+		record "$_hc"
+		record "$_hc" "${BS_LIST:?}"
+		;;
+	esac
+	[ "$_wf" -eq 0 ] || bad "bridge-status: this tree's display hold never ran its command"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=6 sh "$R/bench.sh" lock run --needs cpu newc -- touch "${E:?}/ran" > "${E:?}/newc.out" 2>&1
+	_w=$BG
+	record "$_w" "${BS_LIST:?}"
+	_wl=0
+	wait_line 5 '^lock=waiting label=newc .* needs=cpu$' || _wl=1
+	bridge_status_shell newc
+	[ "$_wl" -eq 0 ] || bad "bridge-status: a cpu lock run waiting for this tree's holder in <state>/lock is not shown waiting: $(B lock status 2>&1 | tr '\n' '|')"
+	_s=$(B lock status 2>&1) || :
+	printf '%s\n' "$_s" | grep -q '^lock=held label=newh .* needs=display$' || bad "bridge-status: this tree's hold of <state>/lock is not shown held: $(printf '%s' "$_s" | tr '\n' '|')"
+	_st=0
+	if ended 20 "$_w" "bridge-status: the cpu lock run behind this tree's holder did not end"; then collect "$_w" || _st=$?; fi
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-status: the cpu lock run behind this tree's holder exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/newc.out")"
+	grep -q 'still held by newh .*a lock shell of this tree' "${E:?}/newc.out" && ! grep -q 'older tree' "${E:?}/newc.out" ||
+		bad "bridge-status: the give-up line does not name this tree's lock shell: $(tr '\n' '|' < "${E:?}/newc.out")"
+	# a holder of this tree is no older one: the trigger logged nothing more
+	[ "$(wc -l < "${E:?}/state/bridge.log" | tr -d ' ')" -eq 1 ] || bad "bridge-status: waiting for this tree's holder logged an older one: $(tr '\n' '|' < "${E:?}/state/bridge.log")"
+	kill -TERM "$_h" 2> /dev/null || :
+	finish bridge-status "$_h" 143
+	bridge_status_end end
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_bridge_log (FIX324, review round 1): <state>/bridge.log, the
+# bridge's removal trigger, with no older tree (a forged older-format
+# holder, whose pid= and child= are this test's shell, stands for one):
+#   - a lock run under that holder's hold (BENCH_LOCK_TOKEN is its token)
+#     passes straight through, runs its command and logs the meeting, one
+#     dated line (bridge-passthrough-unlogged: no line; correctness I1);
+#   - a FIFO at <state>/bridge.log (security I1): lock status ends within
+#     10 s with the holder's line and no bridge-older= line, and a lock
+#     run behind the holder (BENCH_LOCK_WAIT=2) ends within 12 s with 75,
+#     having run nothing and said once that it did not log; the FIFO is
+#     left (bridge-log-read-any: lock status hangs in the read;
+#     bridge-log-append-any: the lock run hangs in the append, past its
+#     BENCH_LOCK_WAIT);
+#   - a link at <state>/bridge.log to a file that holds a dated line: lock
+#     status shows no bridge-older= line from it, and the lock run behind
+#     the holder ends with 75, appends nothing to that file and says once
+#     that it did not log; the link is left (the same two mutants: the
+#     date shown, a line appended);
+#   - a FIFO at <state>/lock/holder (review round 2, security I1): lock
+#     status ends within 10 s with "bridge=held label=none pid=none
+#     child=none since=none alive=unknown holder=not-regular" and no
+#     lock=free, and a lock run (BENCH_LOCK_WAIT=2) waits for it and ends
+#     within 12 s with 75, having run nothing; the FIFO is left; a link
+#     there to a live holder's file is not read either, and is left
+#     (bridge-holder-read-any: lock status hangs in the read).
+# The probes of the FIFO are bounded by waiting, not by a signal (a lock
+# status blocked in the read waits for its awk, and defers a signal's trap
+# until awk ends): past its bound bridge_unfifo frees it, it is waited for
+# (finish), and only then does the case fail. Each run has a state
+# directory of its own, $tmp/bridgelog.XXXXXX.
+# bridge_unfifo <fifo>: frees every process an open of <fifo> blocks, a
+# reader or a writer: moves it out of its name, opens it for reading and
+# writing (which does not block) five times, a tenth of a second each,
+# then removes it.
+bridge_unfifo() {
+	_uf=${E:?}/fifo.gone
+	mv -f "$1" "${_uf:?}" 2> /dev/null || return 0
+	perl -MFcntl -e 'for (1 .. 5) { if (sysopen(my $f, $ARGV[0], O_RDWR | O_NONBLOCK)) { select(undef, undef, undef, 0.1); close $f } }' "$_uf" 2> /dev/null || true
+	rm -f "${_uf:?}"
+}
+t_lock_bridge_log() {
+	_bd=$(mktemp -d "${tmp:?}/bridgelog.XXXXXX") || {
+		bad "bridge-log: cannot make the run's own directory"
+		return 1
+	}
+	fresh "${_bd##*/}"
+	_sp=$$
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=forged\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$_sp" "$_sp" > "${E:?}/state/lock/holder"
+	# under the older holder's hold: the lock run passes through, and has
+	# met that holder
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_TOKEN=t-9-9-9 sh "$R/bench.sh" lock run nested -- touch "${E:?}/ran" > "${E:?}/pt.out" 2>&1
+	finish bridge-log "$BG" 0 20
+	[ -e "${E:?}/ran" ] || bad "bridge-log: the lock run under the older holder's hold did not run its command: $(tr '\n' '|' < "${E:?}/pt.out")"
+	_bl=$(cat "${E:?}/state/bridge.log" 2> /dev/null) || _bl=
+	[ "$(printf '%s\n' "$_bl" | grep -Ec "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z met an older tree's holder in <state>/lock\$")" -eq 1 ] && [ "$(printf '%s\n' "$_bl" | wc -l | tr -d ' ')" -eq 1 ] ||
+		bad "bridge-log: a lock run that passed through under an older tree's hold did not log one dated line in <state>/bridge.log: $(printf '%s' "$_bl" | tr '\n' '|')"
+	# a FIFO at <state>/bridge.log: lock status, then a lock run behind the
+	# older holder, each on a FIFO of its own (an open of one blocked
+	# reader and one blocked writer would pair them) and bounded by waiting
+	rm -f "${E:?}/state/bridge.log"
+	mkfifo "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	start sh "$R/bench.sh" lock status > "${E:?}/fs.out" 2>&1
+	_fs=$BG
+	wait_gone 10 "$_fs" || _msg="lock status read a FIFO at <state>/bridge.log and hung"
+	[ -p "${E:?}/state/bridge.log" ] || _msg="${_msg:+$_msg; }lock status did not leave the FIFO at <state>/bridge.log as it was"
+	bridge_unfifo "${E:?}/state/bridge.log"
+	finish bridge-log "$_fs" 0
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	case $(cat "${E:?}/fs.out") in
+	"bridge=held label=forged "*) ;;
+	*) bad "bridge-log: lock status with a FIFO at <state>/bridge.log did not show the older holder: $(tr '\n' '|' < "${E:?}/fs.out")" ;;
+	esac
+	! grep -q '^bridge-older=' "${E:?}/fs.out" || bad "bridge-log: lock status showed a bridge-older= line from a FIFO: $(tr '\n' '|' < "${E:?}/fs.out")"
+	mkfifo "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a FIFO"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run fq -- touch "${E:?}/ran" > "${E:?}/fq.out" 2>&1
+	_fq=$BG
+	wait_gone 12 "$_fq" || _msg="a lock run behind the older holder (BENCH_LOCK_WAIT=2) hung on a FIFO at <state>/bridge.log"
+	[ -p "${E:?}/state/bridge.log" ] || _msg="${_msg:+$_msg; }the lock run did not leave the FIFO at <state>/bridge.log as it was"
+	bridge_unfifo "${E:?}/state/bridge.log"
+	finish bridge-log "$_fq" 75
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind the older holder ran its command"
+	[ "$(grep -c '^bench: not logged: <state>/bridge.log is not a regular file' "${E:?}/fq.out")" -eq 1 ] ||
+		bad "bridge-log: the lock run did not say once that a FIFO at <state>/bridge.log kept it from logging: $(tr '\n' '|' < "${E:?}/fq.out")"
+	# a link at <state>/bridge.log to a file that holds a dated line
+	printf "2020-01-01T00:00:00Z met an older tree's holder in <state>/lock\n" > "${E:?}/elsewhere.log"
+	ln -s "${E:?}/elsewhere.log" "${E:?}/state/bridge.log" || bad "bridge-log: cannot make a link"
+	start sh "$R/bench.sh" lock status > "${E:?}/ls.out" 2>&1
+	finish bridge-log "$BG" 0 10
+	! grep -q '^bridge-older=' "${E:?}/ls.out" || bad "bridge-log: lock status read <state>/bridge.log through a link: $(tr '\n' '|' < "${E:?}/ls.out")"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run lq -- touch "${E:?}/ran" > "${E:?}/lq.out" 2>&1
+	finish bridge-log "$BG" 75 12
+	[ "$(wc -l < "${E:?}/elsewhere.log" | tr -d ' ')" -eq 1 ] || bad "bridge-log: a lock run appended to <state>/bridge.log through a link: $(tr '\n' '|' < "${E:?}/elsewhere.log")"
+	[ -h "${E:?}/state/bridge.log" ] || bad "bridge-log: the link at <state>/bridge.log was not left as it was"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind the older holder ran its command"
+	[ "$(grep -c '^bench: not logged: <state>/bridge.log is not a regular file' "${E:?}/lq.out")" -eq 1 ] ||
+		bad "bridge-log: the lock run did not say once that a link at <state>/bridge.log kept it from logging: $(tr '\n' '|' < "${E:?}/lq.out")"
+	# a FIFO at <state>/lock/holder (review round 2, security I1): lock
+	# status, then a lock run, each on a FIFO of its own and bounded by
+	# waiting, as for bridge.log; then a link there to a live holder's file
+	rm -f "${E:?}/state/lock/holder"
+	mkfifo "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	start sh "$R/bench.sh" lock status > "${E:?}/hs.out" 2>&1
+	_hs=$BG
+	wait_gone 10 "$_hs" || _msg="lock status read a FIFO at <state>/lock/holder and hung"
+	[ -p "${E:?}/state/lock/holder" ] || _msg="${_msg:+$_msg; }lock status did not leave the FIFO at <state>/lock/holder as it was"
+	bridge_unfifo "${E:?}/state/lock/holder"
+	finish bridge-log "$_hs" 0
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ "$(sed -n 1p "${E:?}/hs.out")" = "bridge=held label=none pid=none child=none since=none alive=unknown holder=not-regular" ] ||
+		bad "bridge-log: lock status with a FIFO at <state>/lock/holder did not show <state>/lock held by a holder it does not read: $(tr '\n' '|' < "${E:?}/hs.out")"
+	! grep -q '^lock=free$' "${E:?}/hs.out" || bad "bridge-log: lock status showed lock=free while <state>/lock holds a FIFO at holder: $(tr '\n' '|' < "${E:?}/hs.out")"
+	mkfifo "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a FIFO"
+	_msg=
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=2 sh "$R/bench.sh" lock run hq -- touch "${E:?}/ran" > "${E:?}/hq.out" 2>&1
+	_hq=$BG
+	wait_gone 12 "$_hq" || _msg="a lock run (BENCH_LOCK_WAIT=2) hung on a FIFO at <state>/lock/holder"
+	[ -p "${E:?}/state/lock/holder" ] || _msg="${_msg:+$_msg; }the lock run did not leave the FIFO at <state>/lock/holder as it was"
+	bridge_unfifo "${E:?}/state/lock/holder"
+	finish bridge-log "$_hq" 75
+	[ -z "$_msg" ] || bad "bridge-log: $_msg"
+	[ ! -e "${E:?}/ran" ] || bad "bridge-log: the lock run behind a FIFO at <state>/lock/holder ran its command"
+	grep -q '^bench: waiting for the lock (needs cpu) held by a holder file that is not a regular file' "${E:?}/hq.out" ||
+		bad "bridge-log: the lock run did not wait for <state>/lock held by a FIFO at holder: $(tr '\n' '|' < "${E:?}/hq.out")"
+	printf 'label=linked\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-9-9-9\n' "$_sp" "$_sp" > "${E:?}/holder.elsewhere"
+	ln -s "${E:?}/holder.elsewhere" "${E:?}/state/lock/holder" || bad "bridge-log: cannot make a link"
+	start sh "$R/bench.sh" lock status > "${E:?}/hl.out" 2>&1
+	finish bridge-log "$BG" 0 10
+	[ "$(sed -n 1p "${E:?}/hl.out")" = "bridge=held label=none pid=none child=none since=none alive=unknown holder=not-regular" ] ||
+		bad "bridge-log: lock status read <state>/lock/holder through a link: $(tr '\n' '|' < "${E:?}/hl.out")"
+	[ -h "${E:?}/state/lock/holder" ] || bad "bridge-log: the link at <state>/lock/holder was not left as it was"
 	[ "$fails" -eq 0 ]
 }
 
 t_lock_queue_status() {
 	fresh qstatus
 	qfix
-	# FIX128 review round 1: S3 waits 10 + 3 * 30 s at most under this
-	# case's bounds, more than fresh's 10 s; 300 s keeps those binding.
 	BENCH_LOCK_WAIT=300
 	holder H
 	_ps=
-	for _c in S1 S2 S3; do
-		start sh "$R/bench.sh" lock run "$_c" -- true > "${E:?}/$_c.out" 2>&1
+	for _c in S1:timing S2:display S3:cpu; do
+		start sh "$R/bench.sh" lock run --needs "${_c#*:}" "${_c%%:*}" -- true > "${E:?}/${_c%%:*}.out" 2>&1
 		_ps="$_ps $BG"
-		wait_said 10 "${E:?}/$_c.out" || bad "status: $_c never waited"
+		wait_said 10 "${E:?}/${_c%%:*}.out" || bad "status: ${_c%%:*} never waited"
 	done
 	B lock status > "${E:?}/status"
-	sed -n 1p "${E:?}/status" | grep -Eq '^lock=held label=H pid=[0-9]+ child=[0-9]+ alive=yes since=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' ||
+	_d='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+	sed -n 1p "${E:?}/status" | grep -Eq "^lock=held label=H pid=$HOLDER child=[0-9]+ alive=yes since=$_d needs=cpu\$" ||
 		bad "status: the holder's line changed: $(sed -n 1p "${E:?}/status")"
 	_i=0
 	for _p in $_ps; do
 		_i=$((_i + 1))
-		sed -n "$((_i + 1))p" "${E:?}/status" | grep -Eq "^waiter=$_i label=S$_i pid=$_p since=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\$" ||
-			bad "status: line $((_i + 1)) is not waiter $_i (S$_i, pid $_p): $(sed -n "$((_i + 1))p" "${E:?}/status")"
+		_n=timing
+		[ "$_i" -ne 2 ] || _n=display
+		[ "$_i" -ne 3 ] || _n=cpu
+		sed -n "$((_i + 1))p" "${E:?}/status" | grep -Eq "^waiter=$_i label=S$_i pid=$_p since=$_d needs=$_n\$" ||
+			bad "status: line $((_i + 1)) is not waiter $_i (S$_i, pid $_p, needs $_n): $(sed -n "$((_i + 1))p" "${E:?}/status")"
 	done
-	[ "$(wc -l < "${E:?}/status")" -eq 4 ] || bad "status: wanted the holder and three waiters, got: $(tr '\n' '|' < "${E:?}/status")"
+	# then the count in force (FIX323)
+	[ "$(wc -l < "${E:?}/status")" -eq 5 ] && [ "$(sed -n 5p "${E:?}/status")" = "cpu=1 held=1" ] ||
+		bad "status: wanted the holder, three waiters and the count, got: $(tr '\n' '|' < "${E:?}/status")"
 	: > "${E:?}/release"
 	for _p in $_ps; do finish status "$_p" 0; done
 	finish status "$HOLDER" 0
-	[ "$(B lock status)" = lock=free ] || bad "status: not lock=free once the queue is empty: $(B lock status)"
-	[ "$fails" -eq 0 ]
-}
-
-# FIX106 review round 1. A waiter KILLed and not yet reaped (a zombie,
-# which still answers kill -0) is skipped like a dead one: Z is the child
-# of a perl parent that reaps it only once $E/reap exists (30 s at most).
-t_lock_zombie_waiter() {
-	fresh zombiew
-	qfix
-	# FIX128 review round 1: Z must still wait after wait_said's 10 s and
-	# W waits 10 + 30 s at most, more than fresh's 10 s; 300 s keeps this
-	# case's own bounds binding.
-	BENCH_LOCK_WAIT=300
-	holder H
-	start perl -e '
-		my $d = shift;
-		my $p = fork;
-		defined $p or exit 2;
-		if (!$p) { exec @ARGV; exit 127 }
-		open(my $f, ">", "$d/z.pid") or exit 2;
-		print $f "$p\n";
-		close $f;
-		for (1 .. 300) { last if -e "$d/reap"; select(undef, undef, undef, 0.1) }
-		waitpid($p, 0);
-		exit 0' "$E" sh "$R/bench.sh" lock run Z -- true > "${E:?}/z.out" 2>&1
-	_zp=$BG
-	wait_said 10 "${E:?}/z.out" || bad "zombie waiter: Z never waited"
-	_z=$(cat "${E:?}/z.pid" 2> /dev/null) || _z=
-	# the pid read with its start time, and signalled only while it still
-	# has it (FIX171)
-	_zi=$(pid_id "$_z") || _zi=
-	[ -n "$_z" ] && [ -n "$(ticket_of "$_z")" ] || bad "zombie waiter: Z showed no ticket: $(tickets | tr '\n' ' ')"
-	if pid_same "$_z" "$_zi"; then kill -KILL "$_z" 2> /dev/null || true; fi
-	wait_gone 5 "$_z" || bad "zombie waiter: Z did not die"
-	kill -0 "$_z" 2> /dev/null || bad "zombie waiter: Z was reaped at once, so this tests no zombie"
-	# Review round 2: lock status skips the zombie's ticket too. No waiter
-	# polls yet, so the ticket is still there for it to read.
-	[ -n "$(ticket_of "$_z")" ] || bad "zombie waiter: Z's ticket went before lock status read it, so this tests nothing"
-	B lock status > "${E:?}/zstatus" 2>&1
-	! grep -q " pid=$_z " "${E:?}/zstatus" || bad "zombie waiter: lock status lists the zombie as a waiter: $(tr '\n' '|' < "${E:?}/zstatus")"
-	start sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	_w=$BG
-	wait_said 10 "${E:?}/w.out" || bad "zombie waiter: W never waited"
-	: > "${E:?}/release"
-	finish "zombie waiter" "$_w" 0
-	: > "${E:?}/reap"
-	finish "zombie waiter" "$_zp" 0
-	finish "zombie waiter" "$HOLDER" 0
-	[ "$(order)" = "H W " ] || bad "zombie waiter: the waiter behind a zombie did not get the lock: $(order)"
-	_d=$(awk '$1 == "H" && $2 == "end" { e = $3 } $1 == "W" && $2 == "start" { s = $3 } END { printf "%.2f", s - e }' "${E:?}/log")
-	awk -v d="$_d" 'BEGIN { exit !(d <= 3.1) }' || bad "zombie waiter: the next waiter took the lock $_d s after the release"
-	[ -z "$(tickets)" ] || bad "zombie waiter: the zombie's ticket was left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-# A maker that backs off keeps its place: N makes the lock and stalls
-# before its holder write until $E/unstall; C (a grace of 1 s) reclaims the bare directory
-# and holds; W queues behind C; then N backs off and puts its ticket back
-# under its first key, which sorts before W's.
-t_lock_stall_place() {
-	fresh stallp
-	qfix
-	# FIX128 review round 1: under this case's bounds N waits at most
-	# 5 + 30 + 10 + 30 + 30 + 30 s (the stall's poll, wait_held, wait_said,
-	# the poll for its wait, finish C, its own finish) and W 130 s, more
-	# than the 30 s they had; 300 s keeps those bounds binding.
-	BENCH_LOCK_WAIT=300
-	_s=${tmp:?}/stallp.bench
-	rm -rf "${_s:?}"
-	cp -R "$R" "$_s"
-	stall "$_s" || bad "stall-place: the injected stall does not apply"
-	start sh "$_s/bench.sh" lock run N -- sh "$E/rec.sh" "$E/log" N > "${E:?}/n.out" 2>&1
-	_mk=$BG
-	_k=0
-	while [ ! -d "${E:?}/state/lock" ] && [ "$_k" -lt 50 ]; do
-		sleep 0.1
-		_k=$((_k + 1))
-	done
-	start env BENCH_LOCK_GRACE=1 sh "$R/bench.sh" lock run C -- sh "$E/hold.sh" "$E/release" "$E/log" C > "${E:?}/c.out" 2>&1
-	_c=$BG
-	wait_held 30 C || bad "stall-place: the taker never held the lock"
-	start sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	_w=$BG
-	wait_said 10 "${E:?}/w.out" || bad "stall-place: W never waited"
-	! grep -q 'waiting for the lock' "${E:?}/n.out" || bad "stall-place: N backed off before W queued, so this tests nothing: $(cat "${E:?}/n.out")"
-	: > "${E:?}/unstall"
-	_k=0
-	while ! grep -q 'waiting for the lock held by C ' "${E:?}/n.out" && [ "$_k" -lt 300 ]; do
-		sleep 0.1
-		_k=$((_k + 1))
-	done
-	grep -q 'waiting for the lock held by C ' "${E:?}/n.out" || bad "stall-place: the maker that backed off does not wait for C: $(cat "${E:?}/n.out")"
-	: > "${E:?}/release"
-	finish stall-place "$_c" 0
-	finish stall-place "$_mk" 0
-	finish stall-place "$_w" 0
-	[ "$(order)" = "C N W " ] || bad "stall-place: a maker that backed off lost its place: $(order)"
-	serial || bad "stall-place: two commands held the lock at once: $(tr '\n' ' ' < "${E:?}/log")"
-	[ -z "$(tickets)" ] || bad "stall-place: tickets left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-# A waiter whose ticket is gone (removed by hand) puts it back under its
-# first key and keeps its place ahead of a later waiter.
-t_lock_ticket_back() {
-	fresh tback
-	qfix
-	# FIX128 review round 1: W2 waits 10 + 5 + 30 + 30 s at most under this
-	# case's bounds, more than fresh's 10 s; 300 s keeps those binding.
-	BENCH_LOCK_WAIT=300
-	holder H
-	start sh "$R/bench.sh" lock run W1 -- sh "$E/rec.sh" "$E/log" W1 > "${E:?}/w1.out" 2>&1
-	_w1=$BG
-	wait_said 10 "${E:?}/w1.out" || bad "ticket back: W1 never waited"
-	start sh "$R/bench.sh" lock run W2 -- sh "$E/rec.sh" "$E/log" W2 > "${E:?}/w2.out" 2>&1
-	_w2=$BG
-	wait_said 10 "${E:?}/w2.out" || bad "ticket back: W2 never waited"
-	_tk=$(ticket_of "$_w1") || _tk=
-	if [ -n "$_tk" ] && [ "$_tk" = "$(tickets | sed -n 1p)" ]; then
-		# The key is w.<time>.<pid>; the random part after it is new.
-		rm -f "${E:?}/state/queue/${_tk:?}"
-		_n=0
-		_tk2=
-		while [ "$_n" -lt 50 ]; do
-			_tk2=$(ticket_of "$_w1") && break
-			sleep 0.1
-			_n=$((_n + 1))
-		done
-		[ "${_tk2%.*}" = "${_tk%.*}" ] || bad "ticket back: W1 did not put its ticket back under its first key: ${_tk%.*} then ${_tk2:-none}"
-	else
-		bad "ticket back: W1's ticket is not first in the queue: $(tickets | tr '\n' ' ')"
-	fi
-	: > "${E:?}/release"
-	finish "ticket back" "$_w1" 0
-	finish "ticket back" "$_w2" 0
-	finish "ticket back" "$HOLDER" 0
-	[ "$(order)" = "H W1 W2 " ] || bad "ticket back: a waiter that put its ticket back lost its place: $(order)"
-	[ -z "$(tickets)" ] || bad "ticket back: tickets left behind: $(tickets | tr '\n' ' ')"
-	[ "$fails" -eq 0 ]
-}
-
-# A ticket that carries the waiter's own pid but is not its own ticket is
-# stale (the pid of a dead waiter, reused by this one): it is removed, not
-# counted ahead. late.sh keeps its pid through exec, so the pid is known
-# before the waiter queues.
-t_lock_own_pid() {
-	fresh ownpid
-	qfix
-	holder H
-	# FIX128 review round 1: W waits 10 + 30 s at most under this case's
-	# bounds (wait_said, then finish); its old 5 s could end first.
-	start sh "$E/late.sh" "$E/go" env BENCH_LOCK_WAIT=300 sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	_w=$BG
-	mkdir -p "${E:?}/state/queue"
-	_sk=${E:?}/state/queue/w.000000000001.000000.$(printf '%010d' "$_w").stale0
-	printf 'pid=%s\nlabel=stale\nsince=2000-01-01T00:00:00Z\n' "$_w" > "${_sk:?}"
-	: > "${E:?}/go"
-	wait_said 10 "${E:?}/w.out" || bad "own pid: W never waited"
-	: > "${E:?}/release"
-	finish "own pid" "$_w" 0
-	finish "own pid" "$HOLDER" 0
-	[ "$(order)" = "H W " ] || bad "own pid: a stale ticket with the waiter's own pid kept it from the lock: $(order) $(sed -n '$p' "${E:?}/w.out")"
-	[ ! -e "$_sk" ] || bad "own pid: the stale ticket was left in the queue"
-	[ "$fails" -eq 0 ]
-}
-
-# unfifo <fifo>: frees every reader an open of <fifo> blocks: moves it out
-# of the ticket names, opens it for writing (non-blocking: there may be no
-# reader) a few times, then removes it.
-unfifo() {
-	_uf=${E:?}/state/fifo.gone
-	mv -f "$1" "${_uf:?}" 2> /dev/null || return 0
-	perl -MFcntl -e 'for (1 .. 5) { if (sysopen(my $f, $ARGV[0], O_WRONLY | O_NONBLOCK)) { close $f } select(undef, undef, undef, 0.1) }' "$_uf" 2> /dev/null || true
-	rm -f "${_uf:?}"
-}
-
-# A queue entry that is not a regular file (a FIFO named like a ticket, which
-# blocks whoever opens it) is never read: lock status and a waiter skip it.
-t_lock_queue_fifo() {
-	fresh qfifo
-	qfix
-	mkdir -p "${E:?}/state/queue"
-	_ff=${E:?}/state/queue/w.000000000001.000000.0000000001.fifo0
-	mkfifo "${_ff:?}" || bad "fifo ticket: cannot make a FIFO"
-	# Bounded by waiting, not by a signal: a shell blocked in a read of the
-	# FIFO defers a signal until the read ends. unfifo frees both below.
-	_msg=
-	start sh "$R/bench.sh" lock status > "${E:?}/status" 2>&1
-	_sp=$BG
-	wait_gone 5 "$_sp" || _msg="lock status read a FIFO in the queue and hung"
-	start sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	_w=$BG
-	wait_gone 5 "$_w" || _msg="${_msg:+$_msg; }a waiter read a FIFO in the queue and hung"
-	[ -p "$_ff" ] || _msg="${_msg:+$_msg; }the FIFO was removed, not skipped"
-	unfifo "$_ff"
-	finish "fifo ticket" "$_sp" 0
-	finish "fifo ticket" "$_w" 0
-	[ -z "$_msg" ] || bad "fifo ticket: $_msg"
-	[ "$(cat "${E:?}/status")" = lock=free ] || bad "fifo ticket: lock status printed: $(tr '\n' '|' < "${E:?}/status")"
-	[ "$(order)" = "W " ] || bad "fifo ticket: the waiter did not run: $(order)"
-	[ "$fails" -eq 0 ]
-}
-
-# ---- FIX106 review round 2: a failing ps never makes a live waiter dead. --
-# psshim <status>: $E/shim/ps, a ps that prints nothing and exits <status>
-# (put on one caller's PATH: not on PATH, a fork failure, a sandbox).
-psshim() {
-	mkdir -p "${E:?}/shim"
-	printf '#!/bin/sh\nexit %s\n' "$1" > "${E:?}/shim/ps"
-	chmod +x "${E:?}/shim/ps"
-}
-
-# W1 queues first and naps (a poll of 3 s); W2, whose ps exits 1 (then, in
-# a second round, exits 0 and prints nothing), polls every 0.1 s. W2 must
-# keep W1's ticket and wait behind it, not remove it and go first.
-t_lock_ps_fails() {
-	for _pst in 1 0; do
-		fresh "psfails$_pst"
-		qfix
-		psshim "$_pst"
-		holder H
-		start env BENCH_LOCK_POLL=3 sh "$R/bench.sh" lock run W1 -- sh "$E/rec.sh" "$E/log" W1 > "${E:?}/w1.out" 2>&1
-		_w1=$BG
-		wait_said 10 "${E:?}/w1.out" || bad "ps exits $_pst: W1 never waited"
-		start env PATH="$E/shim:$PATH" sh "$R/bench.sh" lock run W2 -- sh "$E/rec.sh" "$E/log" W2 > "${E:?}/w2.out" 2>&1
-		_w2=$BG
-		wait_said 10 "${E:?}/w2.out" || bad "ps exits $_pst: W2 never waited"
-		: > "${E:?}/release"
-		finish "ps exits $_pst" "$_w1" 0
-		finish "ps exits $_pst" "$_w2" 0
-		finish "ps exits $_pst" "$HOLDER" 0
-		[ "$(order)" = "H W1 W2 " ] || bad "ps exits $_pst: a waiter whose ps failed or said nothing went before a live one: $(order)"
-		serial || bad "ps exits $_pst: two commands held the lock at once: $(tr '\n' ' ' < "${E:?}/log")"
-		[ -z "$(tickets)" ] || bad "ps exits $_pst: tickets left behind: $(tickets | tr '\n' ' ')"
-	done
-	[ "$fails" -eq 0 ]
-}
-
-# A live enqueuer's temporary (tmp.<pid>.*, between its write and its
-# rename) survives a reader whose ps fails: the pid is this test's shell.
-t_lock_ps_tmp() {
-	fresh pstmp
-	qfix
-	psshim 1
-	mkdir -p "${E:?}/state/queue"
-	_tt=${E:?}/state/queue/tmp.$$.live00
-	printf 'pid=%s\n' "$$" > "${_tt:?}"
-	start env PATH="$E/shim:$PATH" sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	finish "ps tmp" "$BG" 0
-	[ "$(order)" = "W " ] || bad "ps tmp: the waiter did not run: $(order) $(sed -n '$p' "${E:?}/w.out")"
-	[ -f "$_tt" ] || bad "ps tmp: a reader whose ps fails removed a live enqueuer's temporary"
-	rm -f "${_tt:?}"
-	[ "$fails" -eq 0 ]
-}
-
-# A ticket name that is a symbolic link to a regular file (here one naming
-# this test's live shell) is never read: lock status and a waiter skip it
-# and leave it in place.
-t_lock_queue_link() {
-	fresh qlink
-	qfix
-	mkdir -p "${E:?}/state/queue"
-	printf 'pid=%s\nlabel=link\nsince=2000-01-01T00:00:00Z\n' "$$" > "${E:?}/target"
-	_lk=${E:?}/state/queue/w.000000000001.000000.0000000001.link0
-	ln -s "${E:?}/target" "${_lk:?}" || bad "link ticket: cannot make a link"
-	B lock status > "${E:?}/status" 2>&1
-	[ "$(cat "${E:?}/status")" = lock=free ] || bad "link ticket: lock status read a link in the queue: $(tr '\n' '|' < "${E:?}/status")"
-	start env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run W -- sh "$E/rec.sh" "$E/log" W > "${E:?}/w.out" 2>&1
-	finish "link ticket" "$BG" 0
-	[ "$(order)" = "W " ] || bad "link ticket: a waiter read a link in the queue and waited behind it: $(order) $(sed -n '$p' "${E:?}/w.out")"
-	[ -h "$_lk" ] && [ "$(cat "${E:?}/target")" = "$(printf 'pid=%s\nlabel=link\nsince=2000-01-01T00:00:00Z' "$$")" ] ||
-		bad "link ticket: the link or its target was changed, not skipped"
-	rm -f "${_lk:?}"
+	[ "$(B lock status)" = lock=free ] || bad "status: not lock=free once the waiters are done: $(B lock status)"
+	_g=$(grep -c ' granted ' "${E:?}/state/lock.log") || _g=0
+	_f=$(grep -c ' freed ' "${E:?}/state/lock.log") || _f=0
+	[ "$_g" -eq 4 ] && [ "$_f" -eq 4 ] && [ "$(wc -l < "${E:?}/state/lock.log")" -eq 8 ] ||
+		bad "status: lock.log is not one granted and one freed row per hold: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	grep -Eq "^$_d granted label=S2 needs=display waited=[0-9]+ token=[0-9a-f]{16}\$" "${E:?}/state/lock.log" ||
+		bad "status: no granted row with the label, needs and seconds waited: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	grep -Eq "^$_d freed label=H held=[0-9]+ token=[0-9a-f]{16}\$" "${E:?}/state/lock.log" ||
+		bad "status: no freed row with the label and seconds held: $(tr '\n' '|' < "${E:?}/state/lock.log")"
 	[ "$fails" -eq 0 ]
 }
 
@@ -2892,6 +3215,29 @@ t_quiet_case() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_put_refused (TASK258 slice 3b-2, the plan's refusal case): a baseline
+# put measured under lock run --quiet, a timing grant (the put passes
+# through it), whose quiet check reports quiet=no, stores nothing. Its
+# mutant, not-quiet-says-quiet, makes not_quiet say every run was quiet.
+t_put_refused() {
+	fresh putref
+	store_setup
+	qcase g 's/^runs=.*/runs=1/; s/^warmup=.*/warmup=0/'
+	printf 'gate_wait=1\n' >> "${E:?}/g.case"
+	printf '50\n' > "${STUB:?}/gpu.gate"
+	_st=0
+	B lock run --quiet outer -- sh "$R/bench.sh" baseline put "${E:?}/g.case" "$cA" > /dev/null 2> "${E:?}/err" || _st=$?
+	[ "$_st" -eq 1 ] || bad "put-refused: a put under a timing grant whose run was not quiet was not refused (status $_st): $(cat "${E:?}/err")"
+	grep -q 'run 1 was not quiet (quiet.reason=gate)' "${E:?}/err" || bad "put-refused: the refusal does not name the run: $(cat "${E:?}/err")"
+	_st=0
+	B baseline get "${E:?}/g.case" "$cA" > /dev/null 2>&1 || _st=$?
+	[ "$_st" -eq 1 ] || bad "put-refused: a set that was not quiet was stored"
+	grep -Eq ' granted label=outer needs=timing ' "${E:?}/state/lock.log" || bad "put-refused: the put did not run under a timing grant: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	[ "$(grep -c ' granted ' "${E:?}/state/lock.log")" -eq 1 ] || bad "put-refused: the put did not pass through its holder's grant: $(tr '\n' '|' < "${E:?}/state/lock.log")"
+	grep -Eq '^gate [a-z]+ [0-9a-f]{16}$' "${STUB:?}/log" || bad "put-refused: the gate's reading ran under no hold: $(tr '\n' '|' < "${STUB:?}/log")"
+	[ "$fails" -eq 0 ]
+}
+
 t_gate() {
 	fresh gate
 	store_setup
@@ -3128,9 +3474,14 @@ t_quiet_marker() {
 		}
 		[ ! -e "$_q" ] || bad "marker: left after $_sig to the lock shell"
 	done
-	# Under an outer hold: written by the inner --quiet call naming the hold,
-	# removed by the outer lock shell.
-	B lock run zzqouter -- sh -c 'sh "$1" lock run --quiet zzqinner -- cat "$2" > "$3"; [ -e "$2" ]' x "$R/bench.sh" "$_q" "${E:?}/inner" ||
+	# Under an outer hold that holds timing (and wrote no marker): written
+	# by the inner --quiet call naming the hold, removed by the outer lock
+	# shell. Under one that holds cpu alone the inner --quiet call (timing)
+	# is refused at once, 69 (TASK258 slice 3b-2).
+	_st=0
+	B lock run zzqcpu -- sh "$R/bench.sh" lock run --quiet zzqinner -- true 2> /dev/null || _st=$?
+	[ "$_st" -eq 69 ] || bad "marker: an inner --quiet call under a cpu hold was not refused with 69 (status $_st)"
+	B lock run --needs timing zzqouter -- sh -c 'sh "$1" lock run --quiet zzqinner -- cat "$2" > "$3"; [ -e "$2" ]' x "$R/bench.sh" "$_q" "${E:?}/inner" ||
 		bad "marker: the inner call wrote no marker that lasts for the hold"
 	grep -qx label=zzqinner "${E:?}/inner" || bad "marker: the inner call's marker is: $(tr '\n' ' ' < "${E:?}/inner")"
 	[ ! -e "$_q" ] || bad "marker: the outer lock shell left the inner call's marker"
@@ -3392,7 +3743,7 @@ t_leading_zero() {
 	done
 	for _v in 08 09 010; do
 		# each setting the core reads, with a command that must never run
-		for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT BENCH_LOCK_GRACE BENCH_QUIET_TTL; do
+		for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT BENCH_QUIET_TTL; do
 			rm -f "${E:?}/ran"
 			_st=0
 			env "$_s=$_v" sh "$R/bench.sh" lock run zero -- touch "${E:?}/ran" > "${E:?}/out" 2> "${E:?}/err" || _st=$?
@@ -3413,7 +3764,7 @@ t_leading_zero() {
 		[ "$_st" -eq 2 ] || bad "zero: a wall time of $_v was not refused with 2 (status $_st)"
 	done
 	for _v in 0 8 10; do
-		for _s in BENCH_LOCK_WAIT BENCH_LOCK_GRACE BENCH_STOP_GRACE BENCH_QUIET_TTL; do
+		for _s in BENCH_LOCK_WAIT BENCH_STOP_GRACE BENCH_QUIET_TTL; do
 			_st=0
 			env "$_s=$_v" sh "$R/bench.sh" lock run zero -- true > /dev/null 2>&1 || _st=$?
 			[ "$_st" -eq 0 ] || bad "zero: $_s=$_v was refused (status $_st)"
@@ -3455,7 +3806,7 @@ t_digit_cap() {
 	fresh cap
 	for _v in 1234567890 99999999999999999999; do
 		( . "$R/core/common.sh" 2> /dev/null; bench_is_uint "$_v" ) && bad "cap: bench_is_uint accepts $_v"
-		for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT BENCH_LOCK_GRACE; do
+		for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT; do
 			rm -f "${E:?}/ran"
 			_st=0
 			env "$_s=$_v" sh "$R/bench.sh" lock run cap -- touch "${E:?}/ran" > "${E:?}/out" 2> "${E:?}/err" || _st=$?
@@ -3475,7 +3826,7 @@ t_digit_cap() {
 		[ "$_st" -eq 2 ] || bad "cap: a wall time of $_v was not refused with 2 (status $_st)"
 	done
 	( . "$R/core/common.sh" 2> /dev/null; bench_is_uint 999999999 ) || bad "cap: bench_is_uint refuses 999999999"
-	for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT BENCH_LOCK_GRACE; do
+	for _s in BENCH_STOP_GRACE BENCH_LOCK_WAIT; do
 		_st=0
 		env "$_s=999999999" sh "$R/bench.sh" lock run cap -- true > /dev/null 2>&1 || _st=$?
 		[ "$_st" -eq 0 ] || bad "cap: $_s=999999999 was refused (status $_st)"
@@ -3538,7 +3889,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_reclaim t_lock_guard t_lock_stall t_lock_fifo t_lock_order t_lock_dead_waiter t_lock_giveup t_lock_queue_reentry t_lock_queue_status t_lock_zombie_waiter t_lock_stall_place t_lock_ticket_back t_lock_own_pid t_lock_queue_fifo t_lock_ps_fails t_lock_ps_tmp t_lock_queue_link t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3609,11 +3960,6 @@ mutant() {
 	echo "$me: mutant $1: caught by $5 ($(sed -n 1p "${tmp:?}/mutant.$1.out" | sed "s/^$me: //"))"
 }
 mfail=0
-# The lock is exclusive twice over (the mkdir, and the holder linked into
-# place), so this one drops both.
-mutant lock-not-exclusive core/lock.sh 'if mkdir "${BENCH_LOCK_DIR:?}" 2> /dev/null; then' 'if mkdir -p "${BENCH_LOCK_DIR:?}" 2> /dev/null; then' t_lock_exclusion \
-	'ln "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' 'mv -f "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' || mfail=1
-mutant holder-replaced core/lock.sh 'ln "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' 'mv -f "$_lw_t" "${BENCH_LOCK_DIR:?}/holder"' t_lock_stall || mfail=1
 # The test's own fixture (FIX83): gc.sh with its standard error left open
 # prints the job notice of a grandchild that TERM ends before it.
 if [ -n "$mskip" ]; then
@@ -3624,20 +3970,126 @@ elif (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant
 else
 	echo "$me: mutant gc-notice: caught by t_lock_stop ($(grep -v "^$me:   " "${tmp:?}/mutant.gc-notice.out" | sed -n 1p | sed "s/^$me: //"))"
 fi
-mutant reentry-any-token core/lock.sh '[ "$(bench_kv "$(bench_lock_holder)" token)" = "$BENCH_LOCK_TOKEN" ]' '[ -n "$BENCH_LOCK_TOKEN" ]' t_lock_tokens || mfail=1
 mutant drift-no-t core/stats.sh 'lo = mn - t; hi = mx + t' 'lo = mn; hi = mx' t_drift || mfail=1
 mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || mfail=1
 # (The FIX172, FIX196 and FIX83 fork mutants went with the shell watch,
 # spawn and poll in TASK221 slice 3; docs/runbook/TASK221.md lists them.)
-# FIX184: a command recorded in the lock state keeps the lock while it
-# may run: bench_lock_alive not honouring the record. (The record written
-# and the lock shell's release waiting for it are tests/check-bounded-run.sh's
-# 126 case since TASK221.)
-mutant alive-no-record core/lock.sh '	bench_lock_untold_live && return 0' '	:' t_core_id || mfail=1
+# FIX184: the record written and the lock shell's release waiting for it
+# are tests/check-bounded-run.sh's 126 case since TASK221; since TASK258
+# slice 3b-1 no waiter reads a record, so alive-no-record and
+# status-unwritten-no-record are gone. The release removing its records
+# directory: release-hold-kept.
+mutant release-hold-kept core/lock.sh '		rmdir "${BENCH_LOCK_HOLD:?}" 2> /dev/null || true' '		:' t_core_id || mfail=1
+# TASK258 slice 3b-2: lock run on the grant. Re-entry by
+# BENCH_LOCK_TOKEN alone (a caller's GRANT_TOKEN kept lets a call with no
+# hold pass through a live one), and a pass-through taken as a hold of its
+# own (a second granted row).
+mutant grant-token-kept core/lock.sh '		unset GRANT_TOKEN' '		:' t_lock_tokens || mfail=1
+mutant passthrough-as-hold core/lock.sh 'if [ -n "${BENCH_LOCK_TOKEN:-}" ] && [ "$GRANT_TOKEN" = "$BENCH_LOCK_TOKEN" ]; then' 'if false; then' t_lock_tokens || mfail=1
+# What lock run asks for: --quiet without timing, BENCH_LOCK_CPU not
+# passed (no 78 for another count), a word that is none of the five passed
+# on (the grant's 64, not 2).
+mutant quiet-no-timing core/lock.sh 'if [ -n "$_ru_quiet" ]; then _ru_set=timing; fi' ':' t_lock_needs || mfail=1
+mutant cpu-not-passed core/lock.sh '_ru_co=--cpu _ru_cpu=$BENCH_LOCK_CPU' '_ru_co=--cpu-default _ru_cpu=$BENCH_LOCK_CPU' t_lock_needs || mfail=1
+# FIX323: the cpu count belongs to the holds. The grant's permanent record
+# back (the record is in force while no cpu unit is held), the grant's
+# refusal of another count beside a running hold off (it takes a second
+# unit), and lock run passing --cpu with BENCH_LOCK_CPU unset.
+mutant cpu-permanent ../lib/grant.c '	if (held == 0 && (rec == 0 || !cpu_waiters(ticket)))' '	if (held == 0 && rec == 0 && (rec == 0 || !cpu_waiters(ticket)))' t_lock_cpu_idle || mfail=1
+mutant cpu-adopts ../lib/grant.c '	else if (rec != mine)' '	else if (0)' t_lock_cpu_overlap || mfail=1
+mutant cpu-always-given core/lock.sh '	_ru_co=--cpu-default _ru_cpu=1' '	_ru_co=--cpu _ru_cpu=1' t_lock_cpu_overlap || mfail=1
+mutant needs-unchecked core/lock.sh '*) bench_die 2 "--needs names timing, display, simulator, cpu or exclusive, not $_ru_w" ;;' '*) ;;' t_lock_needs || mfail=1
+# lock status: label= read from its last match, so a label holding
+# " label=" loses its head.
+mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, " label="); while ((k = index(substr($0, i + 1), " label=")) > 0) i += k' t_lock_needs || mfail=1
+# A records directory with no live grant not listed by lock status.
+# bench.sh's INT trap gone: an INT to the lock shell alone kills it with
+# no release (correctness N1; the group INT may take the TERM trap).
+mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# The bridge's leading-zero guard (review round 1, security I1): an older
+# holder's child= of 00 or 01 taken for a process group, so it is live for
+# ever. It needs no older tree, so it runs everywhere.
+mutant bridge-zero-accepted core/lock.sh "	'' | 0* | 1 | *[!0-9]*) return 1 ;;" "	'' | 1 | *[!0-9]*) return 1 ;;" t_lock_bridge_zero || mfail=1
+# lock status and the bridge (FIX324), with no older tree: an older tree's
+# holder not shown (lock=free); a lock shell waiting in bench_lock_old_take
+# shown as lock=held; one that holds <state>/lock shown as waiting; the
+# lock shell's give-up line calling this tree's holder an older tree's.
+mutant status-no-bridge core/lock.sh '	if bench_lock_old_other; then' '	if false; then' t_lock_bridge_status || mfail=1
+mutant status-waiting-as-held core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			:' t_lock_bridge_status || mfail=1
+mutant status-held-as-waiting core/lock.sh '			[ "$_ls_a" = "$_ls_bt" ] || _ls_w=waiting' '			_ls_w=waiting' t_lock_bridge_status || mfail=1
+mutant giveup-says-older core/lock.sh '	if bench_lock_token_held "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then' '	if false; then' t_lock_bridge_status || mfail=1
+# The bridge's removal trigger (FIX324): a meeting with an older holder not
+# logged; its date not shown; a holder of this tree logged as an older one.
+mutant bridge-not-logged core/lock.sh "	printf \"%s met an older tree's holder" "	: \"%s met an older tree's holder" t_lock_bridge_status || mfail=1
+mutant status-no-trigger core/lock.sh '	if [ -n "$_ls_o" ]; then' '	if false; then' t_lock_bridge_status || mfail=1
+mutant bridge-logs-own core/lock.sh '	elif bench_lock_token_held "$_om_t"; then' '	elif false; then' t_lock_bridge_status || mfail=1
+# FIX324 review round 1: a lock run that passes through under an older
+# tree's hold logs no meeting (correctness I1).
+mutant bridge-passthrough-unlogged core/lock.sh '	bench_lock_old_met # under that hold: met it' '	:' t_lock_bridge_log || mfail=1
+# FIX324 review round 1, security I1 (FIX106's queue-fifo-status is the
+# precedent): <state>/bridge.log read by lock status, or appended to by a
+# lock run, whatever its type (a FIFO hangs either; a link is followed).
+mutant bridge-log-read-any core/lock.sh '	if [ -f "$_ls_f" ] && [ ! -h "$_ls_f" ]; then' '	if :; then' t_lock_bridge_log || mfail=1
+mutant bridge-log-append-any core/lock.sh '	if [ -h "$_om_f" ] || { [ -e "$_om_f" ] && [ ! -f "$_om_f" ]; }; then' '	if false; then' t_lock_bridge_log || mfail=1
+# FIX324 review round 2, security I1: <state>/lock/holder read whatever its
+# type (a FIFO there hangs lock status; a link is followed).
+mutant bridge-holder-read-any core/lock.sh '	if [ -f "$_oh_f" ] && [ ! -h "$_oh_f" ]; then' '	if :; then' t_lock_bridge_log || mfail=1
+# The bridge to the older tree's mkdir lock (security I1): lock run asking
+# the grant at once while the older tree holds; the lock shell writing no
+# old-format holder. Run only where git gives the older tree: elsewhere
+# the case skips, and they could not fail.
+if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
+	mutant bridge-no-prewait core/lock.sh '	bench_lock_old_wait "$_ru_set" "$_ru_wait" "$_ru_t0"' '	:' t_lock_bridge || mfail=1
+	mutant bridge-no-holder core/lock.sh '	bench_lock_old_take $(($(date +%s) - $(bench_lock_since "$_lh_asked") + _lh_wait)) || _lh_st=$?' '	: || _lh_st=$?' t_lock_bridge || mfail=1
+	# Review round 2: a call under the older tree's hold sent to the grant,
+	# which replaces BENCH_LOCK_TOKEN; the caller's own older holder not
+	# told apart; a dead older holder not reclaimed; the grant given the
+	# whole BENCH_LOCK_WAIT again after the pre-wait.
+	mutant bridge-token-replaced core/lock.sh '	if bench_lock_old_mine; then' '	if false; then' t_lock_bridge || mfail=1
+	mutant bridge-no-oldown core/lock.sh '			BENCH_LOCK_OLDOWN=1' '			:' t_lock_bridge || mfail=1
+	mutant bridge-no-reclaim core/lock.sh '			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi' '			:' t_lock_bridge || mfail=1
+	mutant covers-no-old-hold core/lock.sh '	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 0' '	bench_lock_token_held "${BENCH_LOCK_TOKEN:-}" || return 1' t_lock_bridge || mfail=1
+	mutant record-no-old-hold core/lock.sh '	elif bench_lock_caller_holds; then' '	elif bench_lock_token_held "${BENCH_LOCK_TOKEN:-}"; then' t_lock_bridge || mfail=1
+	mutant bridge-made-unmarked core/lock.sh '			BENCH_LOCK_BRIDGE=made' '			:' t_lock_bridge || mfail=1
+	mutant bridge-token-before-live core/lock.sh '		if ! bench_lock_old_live "$BENCH_LOCK_OLDH"; then' '		if ! bench_lock_old_live "$BENCH_LOCK_OLDH" && [ "$_ob_t" != "${BENCH_LOCK_TOKEN:-}" ]; then' t_lock_bridge || mfail=1
+	mutant_next '--events 9' bridge-wait-twice core/lock.sh '--wait "$_ru_left"' '--wait "$_ru_wait"' t_lock_bridge || mfail=1
+	# FIX324: a pre-3b-1 tree's dead holder whose records live, taken as
+	# dead (the grant is asked, with no waiting line); and that with the
+	# reclaim's own records test dropped (its holder file is deleted). Run
+	# only where git gives that tree too.
+	if bridge_pre "${tmp:?}/bridge-pre-probe" 2> /dev/null; then
+		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge || mfail=1
+		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
+		# Review round 1 (security N1, correctness N2): the bridge=held
+		# line's rm -rf shown whatever runs, a live recorded group included.
+		mutant bridge-rm-beside-live core/lock.sh '		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then' '		if :; then' t_lock_bridge || mfail=1
+	else
+		echo "$me: git gives no tree older than 3b-1, so the mutants bridge-records-ignored, bridge-records-reclaimed and bridge-rm-beside-live are not run"
+	fi
+else
+	echo "$me: git gives no tree with the mkdir lock, so the mutants bridge-no-prewait, bridge-no-holder, bridge-token-replaced, bridge-no-oldown, bridge-no-reclaim, covers-no-old-hold, record-no-old-hold, bridge-made-unmarked, bridge-token-before-live and bridge-wait-twice are not run"
+fi
+# The waiting-line watcher on kill -0 again, which a zombie grant
+# answers: a caller that reads to EOF before it reaps waits for ever.
+mutant watch-zombie-alive core/lock.sh '	while bench_pid_running "$1" && [ "$(date +%s)" -le "$_lw_end" ]; do' '	while bench_pid_alive "$1"; do' t_lock_needs || mfail=1
+mutant stale-unlisted core/lock.sh '		[ -d "$_ls_d" ] && [ ! -h "$_ls_d" ] || continue' '		continue' t_lock_needs || mfail=1
+# A held/ entry whose name bench_lock_hold refuses listed raw (security
+# N2: a newline in it forges a status line).
+mutant stale-raw-name core/lock.sh '		bench_lock_hold "$_ls_y" || continue' '		bench_lock_hold "$_ls_y" || :' t_lock_needs || mfail=1
+# The waiting line never said; the lock.log rows not written.
+mutant watch-silent core/lock.sh 'bench_note "waiting for the lock (needs $2)$_lw_w; at most $3 s"' ':' t_lock_exclusion || mfail=1
+mutant log-no-granted core/lock.sh 'bench_lock_log "granted label=' ': "granted label=' t_lock_queue_status || mfail=1
+mutant log-no-freed core/lock.sh 'bench_lock_log "freed label=' ': "freed label=' t_lock_queue_status || mfail=1
+# The grant's --dir ending in / (the grant refuses it, 64).
+mutant grant-dir-slash core/lock.sh 'BENCH_LOCK_GRANT=${_li_p%/}/grant' 'BENCH_LOCK_GRANT=${_li_p%/}/grant/' t_lock_exclusion || mfail=1
+# The refusal case: not_quiet that always says quiet.
+mutant not-quiet-says-quiet bench.sh '	[ -n "$_nq_bad" ]' '	false' t_put_refused || mfail=1
+# TASK258 slice 3b-1 rework: bench_lock_hold takes any non-empty token,
+# so ../esc names a directory outside <state>/held: hold-any-token.
+mutant hold-any-token core/lock.sh "	'' | *[!A-Za-z0-9-]*) return 1 ;;" "	'') return 1 ;;" t_core_id || mfail=1
 # FIX184, round 1: a group record expires once ps shows a process with its
 # id that started after the record was written: the reader ignoring
-# written=, and the record written without it. lock status
-# names a record that alone holds a lock with no holder file.
+# written=, and the record written without it.
 mutant record-ignores-written core/lock.sh 'if bench_lock_untold_reused "$_lu_p" "$(bench_kv "$_lu_h" written)"; then continue; fi' ':' t_core_id || mfail=1
 mutant record-no-written core/lock.sh '_lk_w=$(bench_lock_now)' '_lk_w=' t_core_id || mfail=1
 # FIX184, round 2: every start time and written= is in UTC, whatever the
@@ -3645,30 +4097,10 @@ mutant record-no-written core/lock.sh '_lk_w=$(bench_lock_now)' '_lk_w=' t_core_
 # written in it.
 mutant start-read-local core/lock.sh '_ur_n=$(LC_ALL=C TZ=UTC0 ps ' '_ur_n=$(LC_ALL=C ps ' t_core_id || mfail=1
 mutant written-local core/lock.sh "$(printf '\t\t')TZ=UTC0" "$(printf '\t\t'):" t_core_id || mfail=1
-mutant status-unwritten-no-record core/lock.sh 'echo "lock=held label=none holder=unwritten$_ls_u"' 'echo "lock=held label=none holder=unwritten"' t_core_id || mfail=1
-mutant reclaim-guard core/lock.sh 'if ! mkdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then' 'if ! mkdir -p "${BENCH_LOCK_GUARD:?}" 2> /dev/null; then' t_lock_guard || mfail=1
-mutant bare-no-grace core/lock.sh '-ge "$_la_grace" ]; then' '-ge 0 ]; then' t_lock_guard || mfail=1
-mutant queue-no-ticket-check core/lock.sh 'if bench_lock_head "$_la_label"; then _la_head=1; fi' 'bench_lock_head "$_la_label" || true; _la_head=1' t_lock_fifo || mfail=1
-mutant queue-by-pid core/lock.sh "BENCH_LOCK_KEY=\$_lq_t.\$(printf '%010d' \"\$\$\")" "BENCH_LOCK_KEY=\$(printf '%010d' \"\$\$\").\$_lq_t" t_lock_order || mfail=1
-mutant queue-ticket-left core/lock.sh 'bench_lock_unqueue; return 75' 'return 75' t_lock_giveup 'then bench_lock_unqueue; fi' 'then :; fi' || mfail=1
-mutant queue-dead-kept core/lock.sh 'if [ "$_lh_p" = "$$" ] || ! bench_lock_waiter_running "$_lh_p"; then' 'if false; then' t_lock_dead_waiter || mfail=1
-mutant queue-zombie-alive core/lock.sh 'if [ "$_lh_p" = "$$" ] || ! bench_lock_waiter_running "$_lh_p"; then' 'if [ "$_lh_p" = "$$" ] || ! bench_lock_alive "$_lh_h"; then' t_lock_zombie_waiter || mfail=1
-mutant queue-own-pid-kept core/lock.sh 'if [ "$_lh_p" = "$$" ] || ! bench_lock_waiter_running "$_lh_p"; then' 'if ! bench_lock_waiter_running "$_lh_p"; then' t_lock_own_pid || mfail=1
-mutant queue-fifo-head core/lock.sh 'if [ ! -f "$_lh_f" ] || [ -h "$_lh_f" ]; then continue; fi' ':' t_lock_queue_fifo || mfail=1
-mutant queue-fifo-status core/lock.sh 'if [ ! -f "$_ls_f" ] || [ -h "$_ls_f" ]; then continue; fi' ':' t_lock_queue_fifo || mfail=1
 # Review round 2: a failed or empty ps reads as dead (the helper, or the
 # head check back to bench_pid_running), at the temporaries, in lock
 # status for a zombie, and a link read as a ticket.
-mutant queue-ps-fail-dead core/lock.sh '|| { bench_pid_alive "$1"; return; }' '|| return 1' t_lock_ps_fails || mfail=1
-mutant queue-ps-empty-dead core/lock.sh 'case $_wr_s in Z*) return 1 ;; esac' "case \$_wr_s in '' | Z*) return 1 ;; esac" t_lock_ps_fails || mfail=1
-mutant queue-ps-head core/lock.sh '! bench_lock_waiter_running "$_lh_p"; then' '! bench_pid_running "$_lh_p"; then' t_lock_ps_fails || mfail=1
-mutant queue-ps-tmp core/lock.sh 'bench_lock_waiter_running "${_lh_p%%.*}" || rm -f "$_lh_f"' 'bench_pid_running "${_lh_p%%.*}" || rm -f "$_lh_f"' t_lock_ps_tmp || mfail=1
-mutant queue-zombie-status core/lock.sh 'bench_lock_waiter_running "$(bench_kv "$_ls_q" pid)" || continue' 'bench_pid_alive "$(bench_kv "$_ls_q" pid)" || continue' t_lock_zombie_waiter || mfail=1
-mutant queue-link-head core/lock.sh 'if [ ! -f "$_lh_f" ] || [ -h "$_lh_f" ]; then continue; fi' 'if [ ! -f "$_lh_f" ]; then continue; fi' t_lock_queue_link || mfail=1
-mutant queue-link-status core/lock.sh 'if [ ! -f "$_ls_f" ] || [ -h "$_ls_f" ]; then continue; fi' 'if [ ! -f "$_ls_f" ]; then continue; fi' t_lock_queue_link || mfail=1
 # A maker that backs off (three tabs: the arrival's own enqueue has one), and a waiter whose ticket is gone, take a new key.
-mutant queue-backoff-new-key core/lock.sh "$(printf '\t\t\t')bench_lock_enqueue \"\$_la_label\"" "$(printf '\t\t\t')BENCH_LOCK_KEY=; bench_lock_enqueue \"\$_la_label\"" t_lock_stall_place || mfail=1
-mutant queue-back-new-key core/lock.sh 'then bench_lock_enqueue "$1"; fi' 'then BENCH_LOCK_KEY=; bench_lock_enqueue "$1"; fi' t_lock_ticket_back || mfail=1
 mutant leading-zero-accepted core/common.sh "'' | *[!0-9]* | 0?*) return 1 ;;" "'' | *[!0-9]*) return 1 ;;" t_leading_zero || mfail=1
 # TASK166: the quiet evidence.
 mutant gate-no-hold core/snap.sh '[ $((_gt_now - _gt_since)) -lt "$_gt_hold" ] || break' 'break' t_gate || mfail=1
@@ -3683,7 +4115,7 @@ mutant prewarm-no-thermal-stop core/measure.sh 'if [ -n "$_pw_w" ]; then' 'if fa
 mutant drift-no-prewarm bench.sh '	bench_prewarm' '	:' t_prewarm || mfail=1
 mutant no-snapshot core/measure.sh "sed 's/^/snap.before./'" ": sed 's/^/snap.before./'" t_store || mfail=1
 mutant no-freq core/measure.sh 'bench_freq_window "${BENCH_TMP:?}/freq.before"' ': "${BENCH_TMP:?}/freq.before"' t_store || mfail=1
-mutant marker-not-written core/lock.sh 'if [ -n "$_ru_quiet" ]; then bench_quiet_mark "$_ru_label" "$$"; fi' ':' t_quiet_marker || mfail=1
+mutant marker-not-written core/lock.sh 'if [ -n "$_lh_quiet" ]; then bench_quiet_mark "$_lh_label" "$$"; fi' ':' t_quiet_marker || mfail=1
 mutant marker-not-removed core/lock.sh '	bench_quiet_release' '	:' t_quiet_marker || mfail=1
 mutant freq-unweighted core/freq.c 'wsum += r * y->mhz[k];' 'wsum += r;' t_freq || mfail=1
 mutant snap-key-drift core/snap.sh "'lowpower=%s" "'lowpwr=%s" t_snap_system || mfail=1
