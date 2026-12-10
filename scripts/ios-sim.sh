@@ -849,7 +849,9 @@ EOF
 		shift
 		out=$(st_case "$@")
 		ncase=$((ncase + 1))
-		if printf '%s\n' "$out" | grep -F -e "ios-sim: selftest: FAIL $1: $reason" >/dev/null; then
+		# its own FAIL line, and the reason anywhere in what that line says
+		if printf '%s\n' "$out" | awk -v p="ios-sim: selftest: FAIL $1: " -v r="$reason" \
+			'index($0, p) == 1 && index(substr($0, length(p) + 1), r) { f = 1 } END { exit !f }'; then
 			echo "ios-sim: selftest: ok $1 fails: $reason"
 		else
 			echo "ios-sim: selftest: FAIL $1: the mutant was not caught as \"$reason\""
