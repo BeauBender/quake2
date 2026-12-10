@@ -363,8 +363,12 @@ for a device (`IOS_SDK=iphoneos`, below), and they run
 simulator (`arm64-apple-tvos17.0-simulator`, Xcode's tvOS platform needed),
 with its own *Info.plist* (*stuff/ios/Info-tvos.plist.in*). It is the
 iPhone build with the touch overlay, the on-screen keyboard and the
-iPhone's window hints left out. Where the game data lives on a device is
-not decided yet (*docs/runbook/TASK23.md*).
+iPhone's window hints left out. An Apple TV has no Files app, so there is
+no place a person can copy game data to on a device, and the way to put it
+there is not settled. The app says so when it finds no game data (the text
+is in `Sys_MissingDataMessage`). On the simulator the game data goes into
+the app's *Documents/baseq2*, which `scripts/ios-sim.sh run --data` does
+for you (*docs/runbook/TASK23.md*, "The missing-data text").
 
 To play, pair a controller (an MFi, Xbox or PlayStation one) with the
 Apple TV. Shown in the simulator, with a test build's virtual controller:
@@ -413,9 +417,27 @@ simulator (`arm64-apple-xros1.0-simulator`, Xcode's visionOS platform
 needed), with its own *Info.plist* (*stuff/ios/Info-visionos.plist.in*,
 the Apple Vision device family). It runs in a window, on `ref_metal`
 (visionOS has no OpenGL), and is the iPhone build with the touch overlay,
-the on-screen keyboard and the iPhone's window hints left out. Controller
-and look-and-pinch input, resizing and where the game data lives are not
-done yet (*docs/runbook/TASK175.md*).
+the on-screen keyboard and the iPhone's window hints left out (the
+on-screen keyboard is back, below). The game data goes where it does on an
+iPhone: the app's *Documents* is meant to show in the Files app under
+"On My Apple Vision Pro" > "Quake II" (the app's missing-data text names
+that place; the Files app itself was not driven), and the engine finds
+*baseq2* there with no option. On the simulator the paks were copied into
+*Documents/baseq2*, where the Files app would put them, and the engine
+found them (TASK175 slices 2a and 2b). A
+controller walks the menus and plays on the simulator, which adds a
+controller of its own named `Gamepad` that the engine passes over while
+another is connected (slice 2b). Look-and-pinch input is wired from the
+code: the app's *Info.plist* asks for indirect input events, a pinch
+reaches the engine as a mouse button that the menus read as Enter, and the
+on-screen keyboard shows while the console takes text (slice 2c-1). The
+menus have no pointer hit test, so a pinch selects the item the cursor is
+on and does not move it; the pad or a keyboard moves the cursor. The
+window's size is the system's: the engine does not set it, and it follows
+a change of it live (slice 2c-2). Not done: nothing here has been run on a
+headset; a real pinch, typing on the visionOS keyboard and a person's
+resize of the window were not tried, since `simctl` cannot send them
+(*docs/runbook/TASK175.md*, "Left for slice 2c").
 `IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --out DIR --data DATA`
 runs it on an Apple Vision Pro simulator device (DIR outside the
 checkout, as for the smoke); `tests/check-visionos.sh` builds its objects
@@ -561,3 +583,33 @@ controls menu. When a physical controller is connected it is used
 instead, the controls are not drawn, and they come back when it is
 disconnected. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
+
+#### The iPhone Duo
+
+The iPhone Duo is a foldable with an outer and a larger inner display. The
+window follows a change of its size or of its safe area (the part of the
+screen clear of the sensor housing, the status bar and the home indicator)
+while the game runs, with no `vid_restart`: the drawable, the 3D view, the
+HUD, the console, the menus and the touch controls are laid out again on
+the next frame, and each inset is taken on its own, since the two sides
+need not be equal. The view is never narrower than `fov` across, so in a
+tall window the whole 4:3 view stays in the picture and more shows above
+and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
+when the home indicator's inset moves after a turn between the two
+landscape orientations.
+
+Not supported yet:
+
+* A fold has not been shown on the simulator or a device. The simulator
+  has no fold command and puts the app on the outer display. What was
+  checked is the path a fold shares with a rotation (TASK172, TASK239).
+* The game sees one display. Moving to the inner display when the outer
+  one powers off, and a crash of the system's home screen when the second
+  display powers on under the game, are card
+  [#581](https://github.com/BeauBender/quake2/issues/581).
+* The app does not turn to portrait. *Info.plist* lists the two landscape
+  orientations and the view controller allows only the window's own aspect
+  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* The touch controls have one layout, written for landscape. In a portrait
+  window the sticks sit at mid-height and the buttons cover the weapon
+  (card [#800](https://github.com/BeauBender/quake2/issues/800)).

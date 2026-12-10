@@ -91,11 +91,6 @@
 # crashes.
 WITH_EXECINFO:=yes
 
-# WITH_RPATH
-# Sets an RPATH to $ORIGIN/lib. It can be used to
-# inject custom libraries, e.g. a patches libSDL.so. Not supported on Windows.
-WITH_RPATH:=yes
-
 # WITH_SYSTEMWIDE
 # Enable systemwide installation of game assets.
 WITH_SYSTEMWIDE:=no
@@ -274,7 +269,6 @@ override CC := xcrun -sdk $(IOS_SDK) clang
 override LD := xcrun -sdk $(IOS_SDK) ld
 override STATIC_MODULES := 1
 override STATIC_RENDERER := metal
-override WITH_RPATH := no
 IOS_FLAGS := -target $(IOS_TARGET) -isysroot $(IOS_SDK_PATH)
 METAL_SDK := $(IOS_SDK)
 # the iOS device SDK has MetalFX, the simulator SDKs have not
@@ -693,7 +687,6 @@ config:
 	@echo "Build configuration"
 	@echo "============================"
 	@echo "YQ2_ARCH = $(YQ2_ARCH), YQ2_OSTYPE = $(YQ2_OSTYPE), COMPILER = $(COMPILER)"
-	@echo "WITH_RPATH = $(WITH_RPATH)"
 	@echo "WITH_SYSTEMWIDE = $(WITH_SYSTEMWIDE)"
 	@echo "WITH_SYSTEMDIR = $(WITH_SYSTEMDIR)"
 	@echo "WITH_XDG = $(WITH_XDG)"
@@ -800,13 +793,6 @@ $(BINDIR)/quake2 : LDLIBS += -lexecinfo
 endif
 endif
 
-ifeq ($(WITH_RPATH),yes)
-ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-rpath,'@executable_path/lib'
-else
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-z,origin,-rpath='$$ORIGIN/lib'
-endif
-endif
 endif
 
 ifeq ($(WITH_XDG),yes)
