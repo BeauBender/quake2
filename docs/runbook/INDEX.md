@@ -233,3 +233,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK312](../runbook/TASK312.md): the gate appends one JSON line per run (pass, fail, signal) to `gate-times.jsonl` in the git common directory: wall time, outcome, failing checks, selection lines, per-check seconds, `GATE_JOBS`, `BENCH_LOCK`, load at start and end; `scripts/gate-times.sh --since` prints count, median and max per outcome
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
+- [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
