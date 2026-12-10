@@ -204,8 +204,10 @@ mutants check-bench-entry.sh scripts/lib/grant*
 # the real checks, run with their skips forced in a tree of links to every
 # top-level entry: what those checks read before and after a skip (the
 # Makefile and src/ for check-metal-shim, the workflow and scripts/test.sh
-# for the variables, and the two cvar documents that the unset run of
-# check-cvar-docs-selftest.sh reads; no other file of doc/ or docs/, FIX241)
+# for the variables, the two cvar documents that the unset run of
+# check-cvar-docs-selftest.sh reads, and the shim's design document whose
+# coverage table tests/metal/shim-coverage.sh reads on check-metal-shim.sh's
+# skip path (FIX249); no other file of doc/ or docs/, FIX241)
 harness check-require-guards.sh tests/*
 harness check-require-guards.sh scripts/*
 harness check-require-guards.sh src/*
@@ -214,6 +216,7 @@ harness check-require-guards.sh third_party/*
 harness check-require-guards.sh stuff/*
 harness check-require-guards.sh doc/040_cvarlist.md
 harness check-require-guards.sh doc/050_commands.md
+harness check-require-guards.sh docs/plans/metal-shim-design.md
 # its mutants change each check of its case table and run scripts/test.sh's
 # accounting (.github/workflows/macos.yml is a fixed path)
 mutants check-require-guards.sh tests/check-require-guards.sh

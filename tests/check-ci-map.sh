@@ -686,6 +686,8 @@ sel_cases() {
 	expect docs "" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" docs/runbook/INDEX.md doc/040_cvarlist.md
 	expect cvar-docs "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
+	paths "$l" docs/runbook/INDEX.md docs/plans/metal-shim-design.md
+	expect shim-design "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" src/client/refresh/metal/metal_rt.m src/client/refresh/metal/header/local.h
 	expect metal "check-require-guards.sh" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" src/client/refresh/metal/metal_rt.m zz-unmapped/new.txt
