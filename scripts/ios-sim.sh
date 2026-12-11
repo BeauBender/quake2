@@ -2,7 +2,7 @@
 # scripts/ios-sim.sh -- the iOS simulator app on a throwaway device (TASK146).
 #
 #   scripts/ios-sim.sh smoke --out DIR
-#   scripts/ios-sim.sh run --out DIR [--data DIR | --no-data] [--launch "ARGS"]... [--shot SECONDS] [--background SECONDS]
+#   scripts/ios-sim.sh run --out DIR [--data DIR | --no-data] [--launch "ARGS"]... [--shot SECONDS] [--background SECONDS] [--toggle N]
 #   scripts/ios-sim.sh selftest
 #
 # smoke: writes the synthetic data (scripts/ios/smokepak.py, no id Software
@@ -196,7 +196,7 @@ die() { echo "ios-sim: $*" >&2; exit 1; }
 usage()
 {
 	echo "usage: scripts/ios-sim.sh smoke --out DIR" >&2
-	echo "       scripts/ios-sim.sh run --out DIR [--data DIR | --no-data] [--launch \"ARGS\"]... [--shot SECONDS] [--background SECONDS]" >&2
+	echo "       scripts/ios-sim.sh run --out DIR [--data DIR | --no-data] [--launch \"ARGS\"]... [--shot SECONDS] [--background SECONDS] [--toggle N]" >&2
 	echo "       scripts/ios-sim.sh selftest" >&2
 	exit 2
 }
@@ -461,6 +461,26 @@ spawn)
 	fi
 	echo "fake log: quake2 line" ;;
 io)
+		# io <udid> screenConfig --display=<d> power <on|off> (TASK200): the display's power, in power.<d>
+		if [ "${3:-}" = screenConfig ]; then
+			[ "${5:-}" = power ] && [ -n "${6:-}" ] || { echo "fake xcrun: screenConfig --display=<d> power <on|off> only" >&2; exit 1; }
+			echo "$6" > "$st/power.${4#--display=}"
+			exit 0
+		fi
+		# io <udid> screenshot --type=bmp --display=<d> <file> (TASK200): the game draws on the display that
+		# is on, "primary" first, and on "primary-1" while "primary" is off; toggledark: on none once a
+		# display has been switched. A display that is off is not shot (the simulator's screenshot hangs)
+		if [ "${4:-}" = --type=bmp ]; then
+			d=${5#--display=}
+			[ "$(cat "$st/power.$d" 2>/dev/null)" != off ] || { echo "fake xcrun: a screenshot of $d, which is off" >&2; exit 1; }
+			g=primary
+			[ "$(cat "$st/power.primary" 2>/dev/null)" != off ] || g=primary-1
+			lit=dark
+			[ "$d" != "$g" ] || lit=lit
+			[ "$sc" != toggledark ] || ! ls "$st"/power.* >/dev/null 2>&1 || lit=dark
+			python3 -I "$(dirname "$0")/fakepix.py" bmp "$6" "$lit"
+			exit
+		fi
 		case $4 in
 		*/app.png)
 			# the app's screenshot (fakepix.py): the frame in the safe rectangle, unless the scenario says otherwise
@@ -563,6 +583,7 @@ launch)
 	life=1
 	[ -n "${IOS_SIM_BACKGROUND_AFTER-}" ] && life=4
 	[ "$sc" = bgshot ] && life=5
+	case $sc in toggleok|toggledark) life=20 ;; esac
 	sleep "$life.$$" &
 	p=$!
 	echo $p > "$st/app.pid"
@@ -719,8 +740,18 @@ elif mode == "png":
         return c + struct.pack(">I", zlib.crc32(t + d))
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
                            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+elif mode == "bmp":
+    # TASK200: the simulator's screenshot of a display as a BMP, 32 bits a pixel, rows bottom up; with
+    # "lit" the window's safe rectangle lit (84 of 128 pixels), with "dark" nothing
+    px = bytearray()
+    for y in range(sh - 1, -1, -1):
+        for x in range(sw):
+            on = sc == "lit" and L <= x < sw - R and T <= y < sh - B
+            px += bytes((200, 180, 160, 255) if on else (0, 0, 0, 255))
+    open(path, "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(px), 0, 0, 54)
+                           + struct.pack("<IiiHHIIiiII", 40, sw, sh, 1, 32, 0, len(px), 2835, 2835, 0, 0) + bytes(px))
 else:
-    sys.exit("fakepix: tga or png")
+    sys.exit("fakepix: tga, png or bmp")
 EOF
 	chmod +x "${sroot:?}/bin/xcrun" "${sroot:?}/bin/make" || die "cannot make the fakes executable"
 
@@ -741,7 +772,7 @@ EOF
 		# ST_CWD: the directory the script runs in; no pathname expansion of the words of the command
 		( set -f; cd "${ST_CWD:-.}" && bounded "${ST_OUTER:-60}" "${d:?}/run.log" env -u IOS_SIM_SDK -u IOS_SIM_BACKGROUND_APP -u IOS_SIM_LAUNCHER_CRASH_OK -u FAKE_LAUNCHER -u FAKE_DECOY PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" \
 			IOS_SIM_SETTLE_SECONDS=0 IOS_SIM_LIST_SECONDS=20 IOS_SIM_CREATE_SECONDS=20 IOS_SIM_BOOT_SECONDS=10 IOS_SIM_SMOKE_SECONDS=10 "$@" \
-			bash "$self" $cmd ) || rc=$?
+			bash "${ST_SELF:-$self}" $cmd ) || rc=$?
 		t0=$(( $(date +%s) - t0 ))
 		if [ "$rc" = 124 ]; then
 			why="the smoke outlived ${ST_OUTER:-60} s"
@@ -929,6 +960,45 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 			nfail=$((nfail + 1))
 		else
 			echo "ios-sim: selftest: ok $name $kind $3"
+		fi
+	}
+	# st_mutant <mutant> <replacement> <case> <scenario> <ok|fail> <case's reason> <mutant's output> <command>
+	# [VAR=value]... (TASK200): a copy of this script in which the one line marked "TASK200 mutant
+	# <mutant>" is <replacement>, run as <case> with that case's expectation, must fail that case with
+	# that reason, and the mutant's own output must hold <mutant's output>. The copy runs from a tree of
+	# its own whose scripts/bench and scripts/ios are this tree's, so it sources the same primitives
+	st_mutant()
+	{
+		local m=$1 with=$2 cname=$3 sc=$4 want=$5 reason=$6 says=$7 cmd=$8 mt line why=
+		shift 8
+		mt=$sroot/mutant-$m
+		mkdir -p "${mt:?}/scripts" || die "cannot create $mt"
+		ln -s "$repo/scripts/bench" "${mt:?}/scripts/bench" && ln -s "$repo/scripts/ios" "${mt:?}/scripts/ios" || die "cannot link $mt/scripts"
+		if ! python3 -I - "$self" "${mt:?}/scripts/ios-sim.sh" "# TASK200 mutant $m" "$with" <<'EOF'
+import sys
+src, dst, mark, rep = sys.argv[1:5]
+lines = open(src).read().split("\n")
+hits = [i for i, l in enumerate(lines) if l.endswith(mark)]
+if len(hits) != 1:
+    sys.exit("%d lines end with %r" % (len(hits), mark))
+lines[hits[0]] = "\t\t\t" + rep
+open(dst, "w").write("\n".join(lines))
+EOF
+		then
+			why="its marked line is not found exactly once"
+		else
+			line=$(ST_SELF="${mt:?}/scripts/ios-sim.sh" ST_CMD=$cmd st_case "mutant-$m-run" "$sc" "$want" "" 60 "$@")
+			case $line in
+			*"FAIL mutant-$m-run: $reason"*) grep -F -e "$says" "$sroot/mutant-$m-run/run.log" >/dev/null || why="its output does not hold \"$says\"" ;;
+			*) why="$cname did not fail it with \"$reason\": $line" ;;
+			esac
+		fi
+		ncase=$((ncase + 1))
+		if [ -n "$why" ]; then
+			echo "ios-sim: selftest: FAIL mutant $m: $why"
+			nfail=$((nfail + 1))
+		else
+			echo "ios-sim: selftest: ok mutant $m caught by $cname ($reason)"
 		fi
 	}
 	mkdata()
@@ -1229,6 +1299,24 @@ os.execvp(sys.argv[2], sys.argv[2:])'
 	st_case list-limit-not-digits extra fail "IOS_SIM_LIST_SECONDS must be" 5 IOS_SIM_LIST_SECONDS=-1
 	st_case create-limit-not-digits extra fail "IOS_SIM_CREATE_SECONDS must be" 5 "IOS_SIM_CREATE_SECONDS= 9"
 	st_case settle-limit-not-digits extra fail "IOS_SIM_SETTLE_SECONDS must be" 5 IOS_SIM_SETTLE_SECONDS=x
+	# TASK200: --toggle, the iPhone Duo's screens switched after the shot. The game follows the screen
+	# that is on: passes, and each state is shot from the display that is on
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 2" st_case run-toggle toggleok ok "toggle 2/2: primary on: primary 84 of 128 pixels lit" 30 IOS_SIM_TOGGLE_SECONDS=0
+	st_has run-toggle grep run.log "toggle 1/2: primary off: primary-1 84 of 128 pixels lit, launcher no crash"
+	st_has run-toggle file out/toggle.1.2.primary-off.primary-1.bmp
+	st_has run-toggle grep state/calls "screenConfig --display=primary power off"
+	# the game drawing nothing after a switch, and a launcher crash at one, fail the run
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-dark toggledark fail "toggle 1/1: primary off: FAIL: the game drew nothing on primary-1 (0 of 128 pixels lit" 30 IOS_SIM_TOGGLE_SECONDS=0
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-launcher-crash toggleok fail "toggle 1/1: primary off: FAIL: a launcher crash: com.apple.SpringBoard" 30 IOS_SIM_TOGGLE_SECONDS=0 FAKE_LAUNCHER=crash
+	ST_CMD="run --out @D@/out --no-data --toggle 1" st_case run-toggle-no-shot extra fail "--toggle needs --shot" 5
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 0" st_case run-toggle-not-a-count extra fail "--toggle must be a number of cycles" 5
+	# two mutants of the toggle, each a copy of this script with one marked line replaced, each caught by
+	# its own case for its own reason: a switch skipped (the outer display stays on, so the inner one
+	# shows nothing) fails run-toggle; a lit-pixel check that always passes lets run-toggle-dark pass
+	st_mutant toggle-power 'true' run-toggle toggleok ok "the smoke failed" "FAIL: the game drew nothing on primary-1" \
+		"run --out @D@/out --no-data --shot 0 --toggle 2" IOS_SIM_TOGGLE_SECONDS=0
+	st_mutant toggle-lit ':' run-toggle-dark toggledark fail "the smoke passed" "toggle 1/1: primary off: primary-1 0 of 128 pixels lit" \
+		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=0
 	if [ "$nfail" -ne 0 ]; then
 		echo "ios-sim: selftest: $nfail of $ncase cases failed"
 		exit 1
@@ -1247,6 +1335,8 @@ data=
 nodata=0
 shot=
 bg=
+toggle=
+toggle_bad=0
 launches=()
 case $mode in
 smoke)
@@ -1261,6 +1351,7 @@ run)
 		--launch) [ $# -ge 2 ] || usage; launches+=("$2"); shift 2 ;;
 		--shot) [ $# -ge 2 ] && [ -z "$shot" ] || usage; shot=$2; shift 2 ;;
 		--background) [ $# -ge 2 ] && [ -z "$bg" ] || usage; bg=$2; shift 2 ;;
+		--toggle) [ $# -ge 2 ] && [ -z "$toggle" ] || usage; toggle=$2; shift 2 ;;
 		*) usage ;;
 		esac
 	done ;;
@@ -1286,6 +1377,14 @@ digits IOS_SIM_CREATE_SECONDS "$create_s"
 digits IOS_SIM_RUN_SECONDS "$run_s"
 [ -z "$shot" ] || digits "--shot" "$shot"
 [ -z "$bg" ] || digits "--background" "$bg"
+if [ -n "$toggle" ]; then
+	case $toggle in
+	''|*[!0-9]*|0*) die "--toggle must be a number of cycles from 1, digits only, not \"$toggle\"" ;;
+	esac
+	[ -n "$shot" ] || die "--toggle needs --shot: the screens are switched after the shot"
+	toggle_s=${IOS_SIM_TOGGLE_SECONDS-8}
+	digits IOS_SIM_TOGGLE_SECONDS "$toggle_s"
+fi
 bgafter=${IOS_SIM_BACKGROUND_AFTER-15}
 digits IOS_SIM_BACKGROUND_AFTER "$bgafter"
 # the SDK of the build (TASK23): the iOS simulator's, or the Apple TV simulator's; nothing else
@@ -1671,6 +1770,72 @@ data_container()
 # <n> <engine argument>...: one start of the app for run, the engine's output
 # in $out/console.<n>.log; waits for the app to end (smoke has its own
 # bounded frame wait and quit handling, TASK147)
+# lit_count <bmp>: "<lit> <total>", the pixels of a simulator screenshot (simctl io screenshot
+# --type=bmp, 24 or 32 bits a pixel) with any colour channel above 0, and all its pixels
+lit_count()
+{
+	python3 -I - "$1" <<'EOF'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+if b[:2] != b"BM" or len(b) < 54:
+    sys.exit("not a BMP")
+off = struct.unpack("<I", b[10:14])[0]
+w, h = struct.unpack("<ii", b[18:26])
+bpp = struct.unpack("<H", b[28:30])[0]
+if bpp not in (24, 32) or w <= 0 or h == 0:
+    sys.exit("a BMP of %d bits a pixel, %dx%d" % (bpp, w, h))
+n, h = bpp // 8, abs(h)
+stride = (w * n + 3) & ~3
+if len(b) < off + stride * h:
+    sys.exit("short BMP data")
+px = b"".join(b[off + y * stride:off + y * stride + w * n] for y in range(h))
+# each channel as one bit a pixel: 1 where it is above 0; a pixel is lit when any of the three is
+t = bytes([0] + [1] * 255)
+lit = 0
+for c in range(3):
+    lit |= int.from_bytes(px[c::n].translate(t), "little")
+print(bin(lit).count("1"), w * h)
+EOF
+}
+
+# toggle_screens <n> (TASK200, --toggle N): the iPhone Duo's two screens switched during start n, by
+# the only lever simctl has on them: N times "primary" (the outer display) off, then on again. After
+# each switch and IOS_SIM_TOGGLE_SECONDS (8) the display that is on is shot (DIR/toggle.<n>.<k>.
+# <display>-<on|off>.<shot display>.bmp; a powered-off display is never shot, its screenshot hangs):
+# "primary-1" with the outer off, "primary" with both on. Each state prints one line; it fails the run
+# (toggle_bad) when under 10% of the shot's pixels are lit (the game drew nothing there), when the
+# launcher's launchd line is not the boot's baseline (a crash at that switch), or when the app has ended
+toggle_screens()
+{
+	local n=$1 k=0 step d p shotd f res lit total why
+	while [ "$k" -lt "$toggle" ]; do
+		k=$((k + 1))
+		for step in "primary off primary-1" "primary on primary"; do
+			read -r d p shotd <<< "$step"
+			bounded 30 "${tmp:?}/power.out" xcrun simctl io "$udid" screenConfig --display="$d" power "$p" || die "simctl io screenConfig --display=$d power $p failed" # TASK200 mutant toggle-power
+			sleep "$toggle_s"
+			f=$out/toggle.$n.$k.$d-$p.$shotd.bmp
+			bounded 60 "${tmp:?}/shot.out" xcrun simctl io "$udid" screenshot --type=bmp --display="$shotd" "$f" || die "simctl io screenshot --display=$shotd failed (toggle $k)"
+			res=$(lit_count "$f") || die "cannot count the lit pixels of $f"
+			read -r lit total <<< "$res"
+			why=
+			[ "$((lit * 100))" -ge "$((total * 10))" ] || why="the game drew nothing on $shotd ($lit of $total pixels lit, under 10%)" # TASK200 mutant toggle-lit
+			if ! launcher_state; then
+				why="${why:+$why; }launcher unknown ($launcher_why)"
+			elif [ -z "$launcher_base" ] || [ "$launcher_cur" != "$launcher_base" ]; then
+				why="${why:+$why; }a launcher crash: $launcher_label, pid and last exit status ${launcher_base:-unknown} -> $launcher_cur"
+			fi
+			bench_pid_alive "$apid" || why="${why:+$why; }the app has ended"
+			if [ -n "$why" ]; then
+				toggle_bad=1
+				echo "ios-sim: toggle $k/$toggle: $d $p: FAIL: $why"
+			else
+				echo "ios-sim: toggle $k/$toggle: $d $p: $shotd $lit of $total pixels lit, launcher no crash"
+			fi
+		done
+	done
+}
+
 launch_app()
 {
 	local limit=$1 what=$2 shotat=$3 n=$4 log t t0 w=0 shotbase=0 bgdone=0
@@ -1705,6 +1870,7 @@ launch_app()
 				bounded 90 "$out/oslog.$n.txt" xcrun simctl spawn "$udid" log show --last 5m --predicate 'process == "quake2"' || die "simctl spawn log show failed"
 			fi
 			shot_taken=1
+			[ -z "$toggle" ] || toggle_screens "$n"
 			bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true
 			break
 		fi
@@ -1789,6 +1955,7 @@ if [ "$mode" = run ]; then
 	[ -z "$gone" ] || echo "ios-sim: warning: devices listed before the run are gone after it (not this run's, not a failure): $gone" >&2
 	grep -F -x -e "$run_udid" "${tmp:?}/udids.after" >/dev/null && die "this run's device $run_udid is still listed after its delete"
 	[ "$launcher_bad" = 0 ] || die "the launcher line above fails the run (IOS_SIM_LAUNCHER_CRASH_OK=1 accepts it)"
+	[ "$toggle_bad" = 0 ] || die "a toggle line above fails the run"
 	echo "ios-sim: run ok, $n start(s) (artifacts in $out)"
 	exit 0
 fi
