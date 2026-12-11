@@ -30,8 +30,10 @@
 # --no-overwrite-ignore in the command, not in a trailing comment;
 # .claude/settings.json registers the hook for the startup and resume
 # matchers with a timeout of at most 30 seconds, keeps the compact and
-# Stop hooks, and its allow and deny lists are exactly the ones main had
-# before the hook (this card adds no permission rule); and it parses as
+# Stop hooks and the PostToolUse pin-store prune of TASK319
+# (pins-prune-after-merge.sh on Bash, timeout 120, tested by
+# tests/check-pins-prune.sh), and its allow and deny lists are exactly
+# the ones main had before the hook (this card adds no permission rule); and it parses as
 # JSON when python3 is present. It never runs the hook on this checkout,
 # so it needs no network.
 #
@@ -389,8 +391,9 @@ hooks=$(awk '
 want=$(printf '%s\n' 'SessionStart compact session-context.sh -' \
 	'SessionStart startup checkout-current.sh 30' \
 	'SessionStart resume checkout-current.sh 30' \
+	'PostToolUse Bash pins-prune-after-merge.sh 120' \
 	'Stop - stop-invariants.sh 60')
-[ "$hooks" = "$want" ] || fail "the hooks in $settings are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact and Stop unchanged); got: $hooks"
+[ "$hooks" = "$want" ] || fail "the hooks in $settings are not the expected ones (checkout-current.sh for startup and resume, timeout 30; compact, PostToolUse and Stop unchanged); got: $hooks"
 
 # list <key>: the entries of the "<key>": [ ... ] array, one per line.
 list()
