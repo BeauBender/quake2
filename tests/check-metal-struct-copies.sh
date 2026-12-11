@@ -284,11 +284,57 @@ struct mtl_rtt_view\
 	float a;\
 };
 '
+reordered='$a\
+struct rm_rtt_view\
+{\
+	float move;\
+	float alpha;\
+	uint reset;\
+	uint seq;\
+};
+'
+aligned='$a\
+struct alignas(16) rm_rta_view {\
+	float alpha;\
+	float move;\
+	uint reset;\
+	uint seq;\
+};
+'
+inttypes='$a\
+struct rm_rti_view\
+{\
+	float alpha, move;\
+	int reset;\
+	uint32_t seq;\
+};
+'
 mutant copy-readded rm_rtao.metal "struct rm_rtt_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$copy"
 mutant name-taken rm_rtptemporal.metal "struct mtl_rtt_view: $MDIR/common/mtl_rtt_math.h defines mtl_rtt_view_t" "$taken"
 mutant copy-renamed rm_rtsun.metal "struct rm_rtx_view has the fields of" "$renamed"
 mutant assert-removed common/mtl_rtt_math.h "no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion" '/_Static_assert(sizeof(mtl_rtt_view_t)/d'
 mutant assert-disagrees rm_rtdir.metal "dir-size is 192, rm_rtdir.metal says 208" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
+mutant copy-reordered rm_rtao.metal "struct rm_rtt_view: $MDIR/header/rm_rttemporal.h aliases rm_rtt_view_t" "$reordered"
+mutant copy-alignas rm_rtshadow.metal "struct rm_rta_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$aligned"
+mutant copy-int-types rm_rtsun.metal "struct rm_rti_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$inttypes"
+
+# a header the include scan cannot read is a failure, not an empty include list
+r="${tmp:?}/m-unreadable"
+mkdir -p "${r:?}/$(dirname "$MDIR")"
+cp -R "$MDIR" "${r:?}/$MDIR"
+chmod 000 "${r:?}/$MDIR/common/mtl_rtt_math.h"
+want="$r/src: cannot list the shaders and headers or read their #includes"
+if [ -r "${r:?}/$MDIR/common/mtl_rtt_math.h" ]; then
+	echo "mutant reach-unreadable: skipped (a mode-000 file is still readable here)"
+else
+	got=$(verdict "$r" 2>/dev/null)
+	case "$got" in
+		*"$want"*) echo "mutant reach-unreadable: refused (cannot read their #includes)" ;;
+		*) echo "check-metal-struct-copies: mutant reach-unreadable was not refused: $want"; fail=1 ;;
+	esac
+fi
+chmod 644 "${r:?}/$MDIR/common/mtl_rtt_math.h"
+rm -rf "${r:?}"
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
