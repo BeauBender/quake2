@@ -1818,7 +1818,11 @@ endif
 # modules of the default build and written to
 # build/<release|debug>/Quake2.app, never to release/. The bundle is not
 # signed beyond the linker's ad hoc signature, so that -portable can
-# write beside the executable.
+# write beside the executable. A rebuild never removes the bundle or a
+# directory in it: with -portable, Contents/MacOS/baseq2/ holds the
+# player's config.cfg and saves. Each file the target writes is replaced
+# by its exact name (removed first, so that the new copy is a new file and
+# the kernel does not check it against the old one's signature).
 # MACOS_BUNDLE_ID, MACOS_MIN: CFBundleIdentifier and LSMinimumSystemVersion.
 ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
@@ -1831,15 +1835,18 @@ MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p'
 
 macos-app: client game ref_metal
 	@echo "===> APP $(MACOS_APP)"
-	${Q}rm -rf '$(MACOS_APP)'
 	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
 	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
 		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
 	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/quake2'
 	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
 	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
 	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
-		if [ -f "$$f" ]; then cp "$$f" '$(MACOS_APP)/Contents/MacOS/'; fi; \
+		if [ -f "$$f" ]; then \
+			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/'; \
+		fi; \
 	done
 endif
 endif

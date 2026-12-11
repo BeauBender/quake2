@@ -55,7 +55,9 @@
 #       and a minimum of 14.0, and "make -n macos-app" (also with DEBUG=1)
 #       lays Quake2.app out under build/<release|debug>/ with quake2,
 #       baseq2/game.dylib and the ref_* libraries in Contents/MacOS/ and
-#       never in release/; the default make names no Quake2.app. The tvOS
+#       never in release/, and never removes the bundle, Contents or
+#       Contents/MacOS recursively (a -portable player's saves are there);
+#       the default make names no Quake2.app. The tvOS
 #       and visionOS templates carry the game keys too (the iOS one, in (d)).
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
@@ -554,6 +556,10 @@ assert_mac_layout() # <make -n macos-app output> <root: release|debug>
 	grep -F "ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
 	grep -F "ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
 	grep -E "(^|[^/a-z])(release|debug)/Quake2\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
+	# with -portable, Contents/MacOS/baseq2/ holds the player's config.cfg
+	# and saves: a rebuild replaces files by name, never a directory
+	grep -E "rm[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*[rR].*Quake2\.app(/Contents(/MacOS)?)?/?'?([[:space:]]|;|$)" "$1" >/dev/null &&
+		{ echo "the bundle, Contents or Contents/MacOS is removed recursively (the -portable saves live there)"; rc=1; }
 	return $rc
 }
 sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@MIN_OS@/14.0/g' stuff/macos/Info.plist.in > "${m:?}/mac.plist"
@@ -581,6 +587,12 @@ for root in release debug; do
 done
 sed -e "s|'build/release/Quake2.app/Contents/MacOS/quake2'|'release/Quake2.app/Contents/MacOS/quake2'|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle written into release/" "the bundle's executable is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+{ cat "${m:?}/mac-release.make"; echo "cp 'release/quake2' 'release/Quake2.app/Contents/MacOS/quake2'"; } > "${m:?}/mac-bad.make"
+refused "bundle also written into release/" "the bundle is written into release/ or debug/" assert_mac_layout "${m:?}/mac-bad.make" release
+for d in "" /Contents /Contents/MacOS; do
+	{ echo "rm -rf 'build/release/Quake2.app$d'"; cat "${m:?}/mac-release.make"; } > "${m:?}/mac-bad.make"
+	refused "bundle removing Quake2.app$d recursively" "is removed recursively" assert_mac_layout "${m:?}/mac-bad.make" release
+done
 sed -e "s|baseq2/game.dylib' 'build|baseq2/other.dylib' 'build|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle without game.dylib" "baseq2/game.dylib is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
 sed -e 's|ref_\*\.metallib|ref_x.metallib|' "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"

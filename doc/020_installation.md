@@ -314,6 +314,10 @@ meant to be run where it was built, with `-datadir` and `-portable`:
 
     build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
 
+With `-portable`, *config.cfg* and the saves are written under
+*Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
+replaces only the files it copies and never removes the bundle.
+
 `MACOS_BUNDLE_ID` and `MACOS_MIN` (default 14.0) set the bundle identifier
 and the minimum system version. There is no public call that reads Game
 Mode's state; `log show --last 2m --predicate 'process == "gamepolicyd"'`
