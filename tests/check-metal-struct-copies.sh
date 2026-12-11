@@ -1,0 +1,259 @@
+#!/bin/bash
+# Invariant (TASK288): a Metal shader does not keep a hand copy of a
+# parameter struct that a header it includes already defines, and the
+# structs the host and the shaders share have their size asserted on both
+# sides with the same value.
+#
+# 1. Copies. For each .metal file under src/, the headers it reaches through
+#    its quoted #includes (followed through included .metal files too) are
+#    read for their structs. A struct the .metal file itself defines is
+#    refused when a reached header defines its name or <name>_t, or a struct
+#    with the same fields (uint read as unsigned, comments left out), which
+#    is how a renamed copy looks.
+# 2. Assertions. Each row of ASSERTS below names a file under
+#    src/client/refresh/metal/ and the start of an assertion (white space
+#    left out) that must be there; the rows of one key must all say the
+#    same value after "==", so the C and the Metal side agree.
+#
+# Its mutants run on a scratch copy of src/client/refresh/metal/ and must
+# each be refused. Needs no GPU, no compiler and no game data.
+set -eu
+cd "$(dirname "$0")/.."
+
+MDIR=src/client/refresh/metal
+
+# key file assertion-start: the rows of one key hold one value after "=="
+ASSERTS='
+rtt-size common/mtl_rtt_math.h static_assert(sizeof(mtl_rtt_view_t)
+rtt-size common/mtl_rtt_math.h _Static_assert(sizeof(mtl_rtt_view_t)
+dir-size rm_rtdir.metal static_assert(sizeof(rm_rtdir_view)
+dir-size rmb_rtdir.m _Static_assert(sizeof(rm_rtdir_view_t)
+dir-inv rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,inv)
+dir-inv rm_rtptemporal.metal static_assert(__builtin_offsetof(rm_rtp_dirview,inv)
+dir-vp rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,vp)
+dir-vp rm_rtptemporal.metal static_assert(__builtin_offsetof(rm_rtp_dirview,vp)
+dir-eye rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,eye)
+dir-eye rm_rtptemporal.metal static_assert(__builtin_offsetof(rm_rtp_dirview,eye)
+'
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/metalstructs.XXXXXX")
+trap 'rm -rf "${tmp:?}"' EXIT
+
+# uncomment FILE: FILE with its /* */ and // comments blanked, one output line an input line
+uncomment()
+{
+	awk '
+	{
+		line = $0; out = ""
+		while (length(line) > 0) {
+			if (inc) {
+				i = index(line, "*/")
+				if (i == 0) { line = ""; break }
+				line = substr(line, i + 2); inc = 0; continue
+			}
+			i = index(line, "/*"); j = index(line, "//")
+			if (j > 0 && (i == 0 || j < i)) { out = out substr(line, 1, j - 1); break }
+			if (i == 0) { out = out line; break }
+			out = out substr(line, 1, i - 1) " "; line = substr(line, i + 2); inc = 1
+		}
+		print out
+	}' "$1"
+}
+
+# structs FILE: "line<TAB>name<TAB>fields" for each struct FILE defines, under its tag and each typedef name
+structs()
+{
+	uncomment "$1" | awk '
+	function emit(   o, c, tag, body, tail, n, f, k, fl, t, names)
+	{
+		o = index(buf, "{")
+		c = length(buf); while (c > 0 && substr(buf, c, 1) != "}") c--
+		tag = substr(buf, 1, o - 1)
+		sub(/^[ \t]*(typedef[ \t]+)?struct[ \t]*/, "", tag); gsub(/[ \t]/, "", tag)
+		body = substr(buf, o + 1, c - o - 1)
+		tail = substr(buf, c + 1); sub(/;.*/, "", tail)
+		gsub(/[ \t]+/, " ", body)
+		n = split(body, f, ";"); fl = ""
+		for (k = 1; k <= n; k++) {
+			t = f[k]; sub(/^ /, "", t); sub(/ $/, "", t)
+			if (t == "") continue
+			sub(/^unsigned int /, "unsigned ", t); sub(/^uint /, "unsigned ", t)
+			fl = fl t ";"
+		}
+		if (tag != "") print start "\t" tag "\t" fl
+		gsub(/[*,]/, " ", tail)
+		n = split(tail, names, " ")
+		for (k = 1; k <= n; k++) if (names[k] != "") print start "\t" names[k] "\t" fl
+	}
+	!cap && /^[ \t]*(typedef[ \t]+)?struct([ \t]+[A-Za-z_][A-Za-z0-9_]*)?[ \t]*(\{.*)?$/ {
+		cap = 1; buf = ""; start = NR; depth = 0; seen = 0
+	}
+	cap {
+		buf = buf " " $0
+		l = $0; op = gsub(/\{/, "{", l); cl = gsub(/\}/, "}", l)
+		if (op > 0) seen = 1
+		depth += op - cl
+		if (!seen && ($0 ~ /[;(]/)) { cap = 0; next }
+		if (seen && depth == 0) {
+			rest = buf; while (match(rest, /\}/)) rest = substr(rest, RSTART + 1)
+			if (rest ~ /;/) { emit(); cap = 0 }
+		}
+	}'
+}
+
+# reach ROOT: "metal<TAB>header" for each .metal file under ROOT/src and each
+# header its quoted #includes reach, followed through included files; paths
+# are relative to ROOT, an #include resolved against its file's directory
+reach()
+{
+	(cd "$1" && find src \( -name '*.metal' -o -name '*.h' \) | sort > "${tmp:?}/files" &&
+		xargs grep -H '^[[:space:]]*#[[:space:]]*include[[:space:]]*"' < "${tmp:?}/files" > "${tmp:?}/incs" || true)
+	awk '
+	function norm(p,   n, a, o, k, top)
+	{
+		n = split(p, a, "/"); top = 0
+		for (k = 1; k <= n; k++) {
+			if (a[k] == "" || a[k] == ".") continue
+			if (a[k] == ".." && top > 0) { top--; continue }
+			o[++top] = a[k]
+		}
+		p = ""
+		for (k = 1; k <= top; k++) p = p (k > 1 ? "/" : "") o[k]
+		return p
+	}
+	NR == FNR { known[$0] = 1; if ($0 ~ /\.metal$/) metal[++nm] = $0; next }
+	{
+		f = substr($0, 1, index($0, ":") - 1)
+		i = $0; sub(/^[^"]*"/, "", i); sub(/".*/, "", i)
+		d = f; sub(/\/[^\/]*$/, "", d)
+		p = norm(d "/" i)
+		if (p in known) { ne[f]++; edge[f, ne[f]] = p }
+	}
+	END {
+		for (k = 1; k <= nm; k++) {
+			m = metal[k]; split("", seen); q[1] = m; nq = 1; seen[m] = 1
+			for (j = 1; j <= nq; j++) {
+				f = q[j]
+				for (e = 1; e <= ne[f]; e++) {
+					g = edge[f, e]
+					if (!(g in seen)) { seen[g] = 1; q[++nq] = g; if (g ~ /\.h$/) print m "\t" g }
+				}
+			}
+		}
+	}' "${tmp:?}/files" "${tmp:?}/incs"
+}
+
+# copies ROOT: one line per hand copy in ROOT's shaders, none when there is none
+copies()
+{
+	reach "$1" > "${tmp:?}/reach"
+	: > "${tmp:?}/hdefs"
+	cut -f 2 "${tmp:?}/reach" | sort -u | while IFS= read -r h; do
+		structs "$1/$h" | awk -v h="$h" '{ print h "\t" $0 }'
+	done > "${tmp:?}/hdefs"
+	(cd "$1" && find src -name '*.metal' | sort) | while IFS= read -r m; do
+		structs "$1/$m" | awk -v m="$m" '{ print m "\t" $0 }'
+	done > "${tmp:?}/own"
+	awk -F '\t' '
+	FILENAME ~ /reach$/ { r[$1, $2] = 1; nh[$1]++; hl[$1, nh[$1]] = $2; next }
+	FILENAME ~ /hdefs$/ { nd[$1]++; dn[$1, nd[$1]] = $3; db[$1, nd[$1]] = $4; next }
+	{
+		m = $1; why = ""
+		for (k = 1; k <= nh[m] && why == ""; k++) {
+			h = hl[m, k]
+			for (j = 1; j <= nd[h] && why == ""; j++) {
+				if (dn[h, j] == $3 || dn[h, j] == ($3 "_t")) why = ": " h " defines " dn[h, j]
+				else if ($4 != "" && db[h, j] == $4) why = " has the fields of " h "'"'"'s " dn[h, j]
+			}
+		}
+		if (why != "") print m ":" $2 ": struct " $3 why
+	}' "${tmp:?}/reach" "${tmp:?}/hdefs" "${tmp:?}/own"
+}
+
+# asserts ROOT: one line per missing assertion or disagreeing key
+asserts()
+{
+	printf '%s\n' "$ASSERTS" | awk 'NF == 3' | while read -r key file pre; do
+		f="$1/$MDIR/$file"
+		v=$( (tr -d ' \t' < "$f" 2>/dev/null || true) | awk -v p="$pre" '
+			index($0, p) == 1 { s = substr($0, length(p) + 1); if (sub(/^==/, "", s) && match(s, /^[0-9]+/)) { print substr(s, 1, RLENGTH); exit } }')
+		if [ -z "$v" ]; then
+			echo "$MDIR/$file: no $pre == N assertion ($key)"
+		else
+			echo "= $key $v $file"
+		fi
+	done | awk '
+	/^= / { if (($2 in val) && val[$2] != $3) print "'"$MDIR"'/" $4 ": " $2 " is " $3 ", " where[$2] " says " val[$2]; else if (!($2 in val)) { val[$2] = $3; where[$2] = $4 } next }
+	{ print }'
+}
+
+verdict()
+{
+	copies "$1"
+	asserts "$1"
+}
+
+fail=0
+out=$(verdict .)
+if [ -n "$out" ]; then
+	echo "check-metal-struct-copies: a shader copies a header's struct, or a shared struct's assertions are missing or disagree:"
+	printf '%s\n' "$out"
+	echo "Use the header's type in the shader (mtl_rtt_view_t, say); keep each ASSERTS row's assertion, with one value per key."
+	fail=1
+fi
+
+# the mutants, each on a fresh scratch copy of the renderer's directory
+mutant()
+{
+	name=$1 file=$2 want=$3 expr=$4
+	r="${tmp:?}/m-$name"
+	mkdir -p "${r:?}/$(dirname "$MDIR")"
+	cp -R "$MDIR" "${r:?}/$MDIR"
+	sed -e "$expr" "${r:?}/$MDIR/$file" > "${r:?}/edit"
+	mv "${r:?}/edit" "${r:?}/$MDIR/$file"
+	got=$(verdict "$r")
+	case "$out" in
+		*"$want"*) echo "check-metal-struct-copies: mutant $name proves nothing: the tree's own verdict says $want"; fail=1 ;;
+	esac
+	case "$got" in
+		*"$want"*) echo "mutant $name: refused ($want)" ;;
+		*) echo "check-metal-struct-copies: mutant $name was not refused: $want"; fail=1 ;;
+	esac
+	rm -rf "${r:?}"
+}
+
+copy='$a\
+struct rm_rtt_view\
+{\
+	float alpha;\
+	float move;\
+	uint reset;\
+	uint seq;\
+};
+'
+renamed='$a\
+struct rm_rtx_view\
+{\
+	float alpha;\
+	float move;\
+	uint reset;\
+	uint seq;\
+};
+'
+taken='$a\
+struct mtl_rtt_view\
+{\
+	float a;\
+};
+'
+mutant copy-readded rm_rtao.metal "struct rm_rtt_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$copy"
+mutant name-taken rm_rtptemporal.metal "struct mtl_rtt_view: $MDIR/common/mtl_rtt_math.h defines mtl_rtt_view_t" "$taken"
+mutant copy-renamed rm_rtsun.metal "struct rm_rtx_view has the fields of" "$renamed"
+mutant assert-removed common/mtl_rtt_math.h "no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion" '/_Static_assert(sizeof(mtl_rtt_view_t)/d'
+mutant assert-disagrees rm_rtdir.metal "dir-size is 208" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
+
+if [ "$fail" -ne 0 ]; then
+	exit 1
+fi
+
+echo "check-metal-struct-copies: ok"
