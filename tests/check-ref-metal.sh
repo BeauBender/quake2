@@ -2126,8 +2126,13 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # (run: only its runs match), a listed pair's body changed (gone), a copy with its pair added to the list (grown),
 # the copy under a head with a parameter added in front (addparam), the copy in a header no shader includes
 # (header), the run after lights[k.i[j]] in rm_rtdir_direct under a new name (rtdirrun) and a pair listed twice
-# (dupkey). Controls, which must pass: a function and its copy with two parameters of one type swapped in the
-# signature, 4 statements (swapped, the body's hash) and 10 (swaprun, the runs' too).
+# (dupkey), the copy under a struct return type (structret) and an enum one (enumret), a 3-statement helper of a
+# struct return type before the copy (swallow: a head is a function's by its shape, a "(" before its "{", whatever
+# its return type, so the helper takes no part of the next function), and an #include out of the metal directory of
+# a header that holds the copy (include: such an include is refused and not followed). Controls, which must pass: a
+# function and its copy with two parameters of one type swapped in the signature, 4 statements (swapped, the body's
+# hash) and 10 (swaprun, the runs' too), and a struct's definition before the copy, which is still refused by the
+# copy's own line (structdef).
 #
 # (2) Menu reads of renderer cvars. Under src/client/menu/, comments dropped: every Cvar_VariableValue and
 # Cvar_VariableString, every Cvar_Get and Cvar_FindVar whose result's value or string is taken (->value,
@@ -2297,9 +2302,11 @@ def scan(t):
 		elif s == '{':
 			hdr, j = t[h:i], match(t, i, '{', '}')
 			body, kinds = t[i + 1:j], [x[0] for x in hdr]
+			# a function by its shape: a ( outside __attribute__((...)) before its { (fn_name finds it), which a tag's
+			# definition has not, so a head of a struct, enum or union return type is a function's
 			name = fn_name(hdr)
 			lead = kinds[:kinds.index('(')] if '(' in kinds else kinds
-			if name and '=' not in kinds and not ({'struct', 'enum', 'union', 'namespace'} & set(lead)):
+			if name and '=' not in kinds and 'namespace' not in lead:
 				fns.append((name, params(hdr), body))
 				names.add(name)
 			else:
@@ -2377,6 +2384,9 @@ def shader_sources(top):
 		p = todo.pop()
 		for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]+"([^"]+)"', read(os.path.join(top, p)), re.M):
 			q = os.path.normpath(os.path.join(os.path.dirname(p), m.group(1)))
+			if os.path.isabs(q) or q.split(os.sep)[0] == '..':   # never followed out of the metal directory
+				print('dup: an #include leaves the metal directory, not followed: %s: "%s"' % (p, m.group(1)))
+				continue
 			if q.endswith('.h') and q not in out and os.path.isfile(os.path.join(top, q)):
 				out.add(q)
 				todo.append(q)
@@ -2680,7 +2690,7 @@ else
 		awk -v n="$1" 'BEGIN { for (i = 0; i < n - 3; i++) printf "\tx += b * %d.0f;\n", i + 3 }'
 		printf '\treturn x - y;\n}\n'
 	}
-	for dm in copy renamed run gone grown swapped swaprun addparam header rtdirrun dupkey; do
+	for dm in copy renamed run gone grown swapped swaprun addparam header rtdirrun dupkey structret swallow enumret structdef include; do
 		rm -rf "${tmp:?}/dup"
 		cp -R "$rm_dir" "${tmp:?}/dup"
 		cp "${tmp:?}/dup-known" "${tmp:?}/dup-known-mut"
@@ -2715,6 +2725,18 @@ else
 				for dn in 1 2; do printf '%s\n' 'common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice' >> "${tmp:?}/dup-known-mut"; done
 				dup_cap=$((dup_cap + 2))
 				dup_pre="dup: a dup_known key is listed twice: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice" ;;
+			# the copy under a struct or an enum return type (FIX260): a function by its shape, its body hashed
+			structret) { printf '\nstatic inline struct rm_fresh_s\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			enumret) { printf '\nstatic inline enum rm_fresh_e\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# a 3-statement helper of a struct return type, then the copy: the helper swallows no part of the copy
+			swallow) { printf '\nstatic inline struct rm_fresh_s\nrm_fresh_mk(float v)\n{\n\tstruct rm_fresh_s r;\n\tr.v = v;\n\treturn r;\n}\n'
+					printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# a control, refused by the copy's line: a tag's definition, then the copy, which is still read
+			structdef) { printf '\nstruct rm_fresh_s { float v; };\n\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# an include out of the metal directory, of a header that holds the copy: refused, and not followed
+			include) printf '\n#include "../rm_fresh_outside.h"\n' >> "${tmp:?}/dup/$dm_f"
+				{ printf 'static inline float3\n'; cat "${tmp:?}/dup-copy"; } > "${tmp:?}/rm_fresh_outside.h"
+				dup_pre='dup: an #include leaves the metal directory, not followed: rm_rtshadow_rs.metal: "../rm_fresh_outside.h"' ;;
 			# a function and the same text with two parameters of one type swapped in the signature: not a copy. The
 			# control is proved live first: the same text with the parameters unswapped is one
 			swapped | swaprun) dup_n=4 dup_hash="1 hash)"
@@ -2754,18 +2776,18 @@ else
 			bad "the duplicate-body mutant ($dm) is not refused by its own line alone"
 		else
 			case $(cat "${tmp:?}/dup-mut.out") in
-				"$dup_pre"*) dup_mut=$((dup_mut + 1))
+				"$dup_pre"*) if [ "$dm" = structdef ]; then dup_ctl=$((dup_ctl + 1)); else dup_mut=$((dup_mut + 1)); fi
 					[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  duplicate-body mutant %s: %s\n' "$dm" "$(cat "${tmp:?}/dup-mut.out")" ;;
 				*) cat "${tmp:?}/dup-mut.out"
 					bad "the duplicate-body mutant ($dm) is refused by another line than its own" ;;
 			esac
 		fi
 	done
-	rm -rf "${tmp:?}/dup" "${tmp:?}/dup-known-mut"
-	[ "$dup_mut" -eq 9 ] || bad "the duplicate-body check refused $dup_mut of its 9 mutants"
-	[ "$dup_ctl" -eq 2 ] || bad "the duplicate-body check passed $dup_ctl of its 2 swapped-parameter controls"
+	rm -rf "${tmp:?}/dup" "${tmp:?}/dup-known-mut" "${tmp:?}/rm_fresh_outside.h"
+	[ "$dup_mut" -eq 13 ] || bad "the duplicate-body check refused $dup_mut of its 13 mutants"
+	[ "$dup_ctl" -eq 3 ] || bad "the duplicate-body check passed $dup_ctl of its 3 controls"
 fi
-seg 10.28 "; ${dup_stats:-no duplicate-body count}, $dup_known_n on dup_known (dup_cap $dup_cap), $dup_mut mutants refused, $dup_ctl swapped-parameter controls passed"
+seg 10.28 "; ${dup_stats:-no duplicate-body count}, $dup_known_n on dup_known (dup_cap $dup_cap), $dup_mut mutants refused, $dup_ctl controls passed"
 if ! command -v python3 > /dev/null 2>&1; then
 	: # reported above
 elif ! rs_menu src/client/menu "${tmp:?}/menu-exempt" "${tmp:?}/menu.out"; then
