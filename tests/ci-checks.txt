@@ -48,6 +48,7 @@ check-pre-push-hook.sh
 check-prune-branches.sh
 check-ref-metal.sh
 check-refrecord.sh
+check-create-path-callers.sh
 check-removed-deps.sh
 check-require-guards.sh
 check-rt-variations.sh

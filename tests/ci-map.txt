@@ -329,6 +329,7 @@ fast check-pre-push-hook.sh
 fast check-prune-branches.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
+fast check-create-path-callers.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh
