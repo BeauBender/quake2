@@ -8,6 +8,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX52](../runbook/FIX52.md): The 60 fps cap at 1920x1080 windowed
 - [FIX53](../runbook/FIX53.md): The opaque layer of `ref_metal` and the shim
 - [FIX58](../runbook/FIX58.md): `tests/check-pre-push-hook.sh` and a temporary directory that holds the login name
+- [FIX59](../runbook/FIX59.md): `cl_blend 0` clears the blend's alpha too
 - [FIX66](../runbook/FIX66.md): CodeQL analysis skipped for documentation-only pull requests
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
