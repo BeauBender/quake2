@@ -316,7 +316,9 @@ meant to be run where it was built, with `-datadir` and `-portable`:
 
 With `-portable`, *config.cfg* and the saves are written under
 *Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
-replaces only the files it copies and never removes the bundle.
+replaces only the files it copies and never removes the bundle. `make clean`
+removes *build/* and the bundle with it, including anything `-portable`
+wrote there.
 
 `MACOS_BUNDLE_ID` and `MACOS_MIN` (default 14.0) set the bundle identifier
 and the minimum system version. There is no public call that reads Game
