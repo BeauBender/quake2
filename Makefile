@@ -1828,6 +1828,12 @@ ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
 MACOS_BUNDLE_ID ?= org.yquake2.quake2
 MACOS_MIN ?= 14.0
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(MACOS_MIN))
+$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
+endif
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
+$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
+endif
 MACOS_APP := $(BUILDDIR)/Quake2.app
 MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
 
