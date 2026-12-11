@@ -116,6 +116,12 @@
 # own log (engine.<n>.log), not in this script's output; with --background
 # the shot is always taken (0 s after the return when none is given), and
 # DIR/oslog.<n>.txt is the system's log of the app (simctl spawn log show).
+# --toggle N (TASK200, the iPhone Duo; needs --shot): after the shot, N times
+# the outer display ("primary") is powered off and on again (simctl io
+# screenConfig, the only lever on the two screens), and after each switch the
+# display that is on is shot as a BMP and its lit pixels counted; a state
+# under 10% lit, a launcher crash or an ended app fails the run
+# (toggle_screens; docs/runbook/TASK200.md).
 #
 # selftest: runs "smoke" against a fake xcrun and a fake make (no
 # simulator, no build, seconds) and checks its rules: a hung "simctl
@@ -149,7 +155,10 @@
 # Sys_Quit line, or a shutdown dash line followed by more output), and so does an alert whose text never reached the app's stdout; a second start that dies before it prints fails, not
 # judged by the first one's log; the runtime pick follows one rule, in the
 # default and within a version or name given; a bad version names its
-# runtime and a runtime that cannot be a candidate is skipped.
+# runtime and a runtime that cannot be a candidate is skipped; --toggle shoots
+# the display that is on after each switch and fails on one that shows nothing
+# or a launcher crash, and two mutants of it (a switch skipped, a lit-pixel
+# check that always passes) are each caught by their own case.
 # tests/check-ios.sh runs it.
 #
 # Limits, in seconds (digits only, or the script refuses):

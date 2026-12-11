@@ -172,4 +172,46 @@ refused. Two mutants, each a copy of the script with one marked line replaced, r
 
 ### On the simulator
 
-(the run of the scenario at this card's head follows)
+Build `d9a3dfff0` (the scenario; `glimp_sdl3.c` as at `c43dcb0e3`): `IOS_SIM_TYPE="iPhone Duo"
+IOS_SIM_DISPLAY=primary scripts/ios-sim.sh run --out <artifacts>/TASK200/toggle1 --data <data dir>
+--launch "+map base1" --shot 40 --toggle 2`:
+
+```
+ios-sim: toggle 1/2: primary off: FAIL: the game drew nothing on primary-1 (0 of 5725971 pixels lit, under 10%)
+ios-sim: toggle 1/2: primary on: FAIL: the game drew nothing on primary (0 of 2843532 pixels lit, under 10%)
+ios-sim: toggle 2/2: primary off: FAIL: the game drew nothing on primary-1 (0 of 5725971 pixels lit, under 10%)
+ios-sim: toggle 2/2: primary on: FAIL: the game drew nothing on primary (0 of 2843532 pixels lit, under 10%)
+ios-sim: start 1: the app ran 85 s
+ios-sim: launcher: no crash
+ios-sim: a toggle line above fails the run
+```
+
+So the scenario fails on this simulator, as it should while the simulator shows nothing on either display
+after a switch (the control above shows the same with no app). Its engine log has the start's lines as
+TASK172 records them (`ref_metal: safe area: window 2034x1398 pixels, insets left 252 top 0 right 0
+bottom 102`, `Drawable size: 1782x1296`, the `Screen:` line above), one SDL display, and no `Display
+event:` line through the four switches. Its two `App: back in the foreground.` lines come at the launch,
+before `client_connect`, not at a switch; the first trace run had none there, so they are the launch's
+timing (UIKit's app and scene callbacks), not the toggle. The device was deleted (`Booted` count 0 before
+and after).
+
+## iPhone 17 unchanged
+
+Build `d9a3dfff0`: `scripts/ios-sim.sh smoke --out <artifacts>/TASK200/smoke-iphone17` (the default iPhone
+17): `smoke ok`, `launcher: no crash`, and TASK172's lines exactly:
+
+```
+ref_metal: safe area: window 2622x1206 pixels, insets left 186 top 0 right 186 bottom 60
+Drawable size: 2250x1146
+Screen: window 874x402 points, 2622x1206 pixels, density 3.00, insets left 62 top 0 right 62 bottom 20 points, orientation 1, display 1
+Displays (window made): 1, the window on display 1
+Display 1: "1", 874x402 points at 0,0
+Display scene (the window's): role UIWindowSceneSessionRoleApplication, state 0, screen 874x402 points, 1 window(s)
+```
+
+## Simulators
+
+Booted before and after every run: 0 (`xcrun simctl list devices | grep -c Booted`). Five devices were
+made and deleted: the two `ios-sim.sh run` devices, the smoke's and the two control devices. SpringBoard
+crashed in the first trace run and in both controls, each time at a power change of `primary-1`, as
+above; never in a run of `--toggle`, which leaves `primary-1` on.
