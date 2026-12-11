@@ -235,3 +235,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
+- [FIX259](../runbook/FIX259.md): the HDR items on an iPhone were greyed because `rmb_hdr_headroom` was a stub returning -1 on every platform; it now reads `UIScreen` `potentialEDRHeadroom` of the layer's window scene on iOS 16, the pure value choice is host-tested, the layer is already put in EDR; the on-device steps and log line
