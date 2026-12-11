@@ -233,3 +233,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
+- [FIX342](../runbook/FIX342.md): the ios-sim self-test times each case, and the smoke its deadline, on the uptime (wall time less `kern.boottime`), so a step timed makes to a loaded VM's wall clock (402 s, 944 s) is not time a case took; trace, the clock-step case, two mutants (a real hang, a case over its limit), ten loaded runs
