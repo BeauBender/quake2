@@ -77,9 +77,10 @@
 #                                or unknown: what gamepolicyd logged between
 #                                the launch and the end ("Game mode status is
 #                                now on" or "Game mode is on"; off likewise;
-#                                none, or no log, is unknown). The log is
-#                                read from BENCH_Q2_GAMEPOLICYD, a file, when
-#                                that is set (the self-test's stand-in)
+#                                "paused" alone, none, or no log, is
+#                                unknown). The log is always the system's:
+#                                no variable replaces it
+#                                (q2_gamepolicyd_log)
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
 #     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
@@ -824,27 +825,27 @@ q2_check_log() {
 	done
 }
 
+# q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
+# the two local times ("YYYY-MM-DD HH:MM:SS"; log show --start and --end).
+# Always the system's log: no variable names a file in its place, so an
+# inherited one cannot stand in for a real run's (the self-test redefines
+# this function inside its own subshell instead).
+q2_gamepolicyd_log() {
+	bench_bounded 120 /usr/bin/log show --start "$1" --end "$2" --predicate 'process == "gamepolicyd" AND eventMessage CONTAINS[c] "game mode"'
+}
+
 # q2_game_mode <start> <end>: on, off or unknown, from what gamepolicyd
-# logged between the two local times ("YYYY-MM-DD HH:MM:SS"; log show
-# --start and --end). "Game mode status is now on" (macOS 26) or "Game mode
-# is on" anywhere in the window is on; else the same for off; anything
-# else, a log that cannot be read included, is unknown. There is no public
-# API for the state (docs/runbook/TASK247.md). BENCH_Q2_GAMEPOLICYD names a
-# file of log lines to read instead, for the self-test.
+# logged between the two times (q2_gamepolicyd_log). "Game mode status is
+# now on" (macOS 26) or "Game mode is on" anywhere in the window is on;
+# else the same for off; anything else ("paused" alone, no line, a log that
+# cannot be read) is unknown. There is no public API for the state
+# (docs/runbook/TASK247.md).
 q2_game_mode() {
 	_qg_f=${BENCH_TMP:?}/quake2-gamepolicyd
-	: > "$_qg_f"
-	if [ -n "${BENCH_Q2_GAMEPOLICYD:-}" ]; then
-		cat "$BENCH_Q2_GAMEPOLICYD" > "$_qg_f" 2> /dev/null || {
-			echo unknown
-			return 0
-		}
-	else
-		bench_bounded 120 /usr/bin/log show --start "$1" --end "$2" --predicate 'process == "gamepolicyd" AND eventMessage CONTAINS[c] "game mode"' > "$_qg_f" 2> /dev/null || {
-			echo unknown
-			return 0
-		}
-	fi
+	q2_gamepolicyd_log "$1" "$2" > "$_qg_f" 2> /dev/null || {
+		echo unknown
+		return 0
+	}
 	if grep -q -i -e 'game mode status is now on' -e 'game mode is on' "$_qg_f"; then
 		echo on
 	elif grep -q -i -e 'game mode status is now off' -e 'game mode is off' "$_qg_f"; then
@@ -854,11 +855,14 @@ q2_game_mode() {
 	fi
 }
 
-# q2_record_game_mode <start> <end>: the run's pre.game_mode line. The
-# core keeps the preflight's lines in BENCH_TMP/pre and writes them into
-# every run's record, so the line replaces any earlier one there.
+# q2_record_game_mode <start> <end>: the run's pre.game_mode line, on, off
+# or unknown (anything else q2_game_mode gives, nothing included, is
+# unknown). The core keeps the preflight's lines in BENCH_TMP/pre and
+# writes them into every run's record, so the line replaces any earlier one
+# there.
 q2_record_game_mode() {
 	_qg_v=$(q2_game_mode "$1" "$2")
+	case $_qg_v in on | off | unknown) ;; *) _qg_v=unknown ;; esac
 	_qg_p=${BENCH_TMP:?}/pre
 	_qg_n=${BENCH_TMP:?}/pre.new
 	{ grep -v '^pre\.game_mode=' "$_qg_p" 2> /dev/null || true; } > "$_qg_n"
