@@ -57,7 +57,7 @@ Recording: after the run the adapter reads `log show --start <launch> --end <exi
 
 ## The window's full-screen cases
 
-The 30 `rtcost-5k-*` cases of `scripts/bench/cases/` (the Retro ones included) are full screen (`fullscreen=1`, since the TASK243 branch this one is stacked on) and now also carry `bundle=1`, with `macos-app` added to their targets:
+The 30 `rtcost-5k-*` cases of `scripts/bench/cases/` (the Retro ones included) are full screen (`fullscreen=1`, since TASK243 P1, #898) and now also carry `bundle=1`, with `macos-app` added to their targets:
 
     targets=client game ref_metal macos-app
     settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 ...
@@ -66,7 +66,7 @@ So the window runs them from `Quake2.app`, and each run record has a `pre.game_m
 
 ## A real run
 
-Built with `BENCH_LOCK=0 scripts/bench/bench.sh lock run build -- make -j8 macos-app`, the screen unlocked, `caffeinate` on. The bundle was run once from `Contents/MacOS/quake2` against the owner's game data with `-portable`, `+set vid_fullscreen 1 +set vid_renderer metal +set s_initsound 0 +demomap demo1.dm2`, through `bench_bounded` (TERM after 20 s, the wall 40 s), exit status 0. The engine's log says "Setting mode 9: 1024x640 (vid_fullscreen 1)" and tears down cleanly (0 unreleased objects). Nothing touched the keyboard or the mouse.
+Measured on the engine at `edb63e0b8` (2026-11-29), before main was merged into this branch (`54d628560`); `git diff --stat edb63e0b8 54d628560 -- src Makefile` is 50 files, 4167 insertions and 500 deletions, 17 of them under `src/client/refresh/metal`, `src/client/vid` and `src/backends`. So the run below is of the older engine. Built with `BENCH_LOCK=0 scripts/bench/bench.sh lock run build -- make -j8 macos-app`, the screen unlocked, `caffeinate` on. The bundle was run once from `Contents/MacOS/quake2` against the owner's game data with `-portable`, `+set vid_fullscreen 1 +set vid_renderer metal +set s_initsound 0 +demomap demo1.dm2`, through `bench_bounded` (TERM after 20 s, the wall 40 s), exit status 0. The engine's log says "Setting mode 9: 1024x640 (vid_fullscreen 1)" and tears down cleanly (0 unreleased objects). Nothing touched the keyboard or the mouse.
 
 `log show` over the run (11:49:45 to 11:50:05 local), `gamepolicyd`, messages with "game mode":
 
