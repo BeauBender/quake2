@@ -552,9 +552,11 @@ printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now pa
 printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Found game quake2 labelReason=LSSupportsGameMode (Info.plist)\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\n' > "${T:?}/gp-paused"
 printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now unavailable.\n' > "${T:?}/gp-none"
 : > "${T:?}/gp-empty"
-gp_stub() { # <gamepolicyd file>: the log is the file's lines (a missing file fails as an unreadable log)
+cp "${T:?}/gp-on-old" "${T:?}/gp-onfail"
+: > "${T:?}/gp-onfail.fails"
+gp_stub() { # <gamepolicyd file>: the log is the file's lines (a missing file fails as an unreadable log; with <file>.fails beside it, the log fails after its lines)
 	_gs=$1
-	q2_gamepolicyd_log() { cat "$_gs"; }
+	q2_gamepolicyd_log() { cat "$_gs" || return; [ ! -e "$_gs.fails" ]; }
 }
 gp_pre() { # <gamepolicyd file> <case>: adapter_run of B with the stand-in log, then the run's preflight file (empty when there is none)
 	gp_stub "$1"
@@ -586,6 +588,14 @@ gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_
 	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
 	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
 }
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
+	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+	set +e
+	gp_stub "${T:?}/gp-onfail"
+	: > "${BENCH_TMP:?}/pre"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null
+	cp "${BENCH_TMP:?}/pre" "${T:?}/onfail.pre"
+}
 gp_no_verdict() { # q2_game_mode gives nothing (bench_bounded killed inside it, say)
 	q2_game_mode() { :; }
 	: > "${BENCH_TMP:?}/pre"
@@ -609,6 +619,9 @@ bundle_test() { # says the first fault; 1 when there is one
 	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an empty log is not unknown"; return 1; }
 	bundle_run "${T:?}/gp-missing" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
 	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an unreadable log is not unknown"; return 1; }
+	rm -f "${T:?}/onfail.pre"
+	q2h "${T:?}/brun.case" gp_fail_after_on 2> /dev/null || { echo "recording a failed log failed"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/onfail.pre" || { echo "a log that failed after an on line is not unknown: $(cat "${T:?}/onfail.pre")"; return 1; }
 	# one line: a second verdict replaces the first, which replaced the preflight's
 	rm -f "${T:?}/twice.pre"
 	q2h "${T:?}/brun.case" gp_twice 2> /dev/null || { echo "recording two verdicts failed"; return 1; }
@@ -1233,7 +1246,8 @@ done
 # the bundle's engine not run, Game Mode read as on whatever the log says,
 # a log that says only "paused" read as off, the bundle's saved
 # configuration kept, the bundle not copied by the build, a second verdict
-# appended (not replacing the first), no verdict recorded empty, and a case
+# appended (not replacing the first), no verdict recorded empty, a log that
+# failed read for the lines it printed first, and a case
 # without bundle=1 given a Game Mode line
 for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bundle engine not run@the engine was not the bundle'"'"'s' \
 	's/^[[:space:]]*echo off$/echo on/@an off log read as on@a log with the status off is not off' \
@@ -1243,6 +1257,7 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
 	's/grep -v .\^pre\\\.game_mode=./cat/@a second verdict appended@more than one pre.game_mode line' \
 	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
+	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \
 	'/_qr_run:?/{n;s/if \[ "\$(q2_word bundle)" = 1 \]/if true/;}@the Game Mode line in every case@a case without bundle=1 recorded a Game Mode line'; do
 	_me=${mu%%@*}
 	_mr=${mu#*@}
