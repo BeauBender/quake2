@@ -194,6 +194,24 @@ LogScreenAs(const char *what)
 	Com_Printf("%s: window %ix%i points, %ix%i pixels, density %.2f, insets left %i top %i right %i bottom %i points, "
 			"orientation %i, display %u\n", what, w, h, pw, ph, SDL_GetWindowPixelDensity(window),
 			r.x, r.y, w - r.x - r.w, h - r.y - r.h, (int)SDL_GetCurrentDisplayOrientation(d), (unsigned)d);
+
+#if defined(__OBJC__) && TARGET_OS_IOS
+	/* FIX209: UIKit's own figures beside SDL's, to tell a mirrored inset from a real one */
+	{
+		UIWindow *uiw = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+				SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
+
+		if (uiw)
+		{
+			UIEdgeInsets vi = uiw.rootViewController.view.safeAreaInsets;
+			UIEdgeInsets wi = uiw.safeAreaInsets;
+
+			Com_Printf("%s: UIKit view insets left %.0f top %.0f right %.0f bottom %.0f, window insets left %.0f top %.0f "
+					"right %.0f bottom %.0f, scene interfaceOrientation %i\n", what, vi.left, vi.top, vi.right, vi.bottom,
+					wi.left, wi.top, wi.right, wi.bottom, (int)uiw.windowScene.effectiveGeometry.interfaceOrientation);
+		}
+	}
+#endif
 }
 
 static void

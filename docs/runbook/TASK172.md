@@ -295,3 +295,40 @@ Frames and logs: `<artifacts>/TASK239/`. Each frame measured by lit-pixel count 
   role, not a display; and Simulator.app's Device menu, which is a GUI step outside `simctl`.
 - SpringBoard crashes: none seen (`launcher: no crash`). Simulators booted: 2 (the run's throwaway and
   `task239-duo`), both shut down and deleted.
+
+### FIX209: the portrait insets on the iPhone Duo (outer display)
+
+Question (1), whether the engine reads the portrait insets right: it does. The `Screen:` line now has a
+second line with UIKit's own figures beside SDL's: the root view's `safeAreaInsets`, the `UIWindow`'s
+`safeAreaInsets` and the scene's `effectiveGeometry.interfaceOrientation`
+(`LogScreenAs`, glimp_sdl3.c). Measured on the iPhone Duo simulator (iOS 27.2, outer display) at build
+`fe937fd26` plus the `Screen:` line change:
+
+```
+landscape (the shipped hint)
+ref_metal: safe area: window 2034x1398 pixels, insets left 252 top 0 right 0 bottom 102
+Drawable size: 1782x1296
+Screen: window 678x466 points, 2034x1398 pixels, density 3.00, insets left 84 top 0 right 0 bottom 34 points, orientation 1, display 1
+Screen: UIKit view insets left 84 top 0 right 0 bottom 34, window insets left 84 top 0 right 0 bottom 34, scene interfaceOrientation 3
+
+portrait (a scratch build that adds Portrait to the hint and to Info.plist, never committed: FIX207, #795, does this)
+ref_metal: safe area: window 1398x2034 pixels, insets left 0 top 0 right 252 bottom 102
+Drawable size: 1146x1932
+Screen: window 466x678 points, 1398x2034 pixels, density 3.00, insets left 0 top 0 right 84 bottom 34 points, orientation 3, display 1
+Screen: UIKit view insets left 0 top 0 right 84 bottom 34, window insets left 0 top 0 right 84 bottom 34, scene interfaceOrientation 1
+```
+
+The view's insets, the window's insets and SDL's safe area agree, and the scene's orientation is in step
+with the window (1 portrait, 3 landscape right; the window's SDL orientation 3 is portrait). So the
+right inset of 84 points is what UIKit reports for this device profile in portrait; the engine neither
+swaps nor mirrors it. It looks like the landscape left inset turned the wrong way (a housing at the
+device's left edge in landscape right would sit at its top in portrait), but that is the simulator's
+profile, and an engine that second-guessed UIKit would draw under a real housing on a device that has one
+there. The bar is therefore the frame being the safe rectangle (`rm_window_sizes`): on the screenshot of
+the run (a real map, `base1`) columns 1146..1397 are all dark (252 of 252) and rows 1932..2033 (102 of
+102), the lit pixels are columns 0..1145 and rows 0..1931. Only filling the window with the 3D view and
+keeping the 2D layer inside the safe area would remove it, which changes the landscape look too and is
+the owner's call (question (2)); nothing is drawn differently by this card.
+
+`test_duo_viewports` (`tests/metal/rm_host_test.c`) has the portrait row: the safe rectangle 382x644 points at
+(0, 0) at 3x in a 1398x2034 window gives insets 0 / 0 / 252 / 102 and a 1146x1932 view, the layer the whole window.
