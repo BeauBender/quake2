@@ -234,3 +234,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
+- [TASK200](../runbook/TASK200.md): the iPhone Duo's second screen: the trace, the screen toggle and its scenario
