@@ -396,8 +396,8 @@ R_HdrFrame(void)
 	rmb_hdr_set(active);
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-	/* FIX259: one line, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
-	if (active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
+	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
+	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
 	{
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
