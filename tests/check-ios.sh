@@ -57,7 +57,9 @@
 #       baseq2/game.dylib and the ref_* libraries in Contents/MacOS/ and
 #       never in release/, and never removes the bundle, Contents or
 #       Contents/MacOS recursively (a -portable player's saves are there);
-#       the default make names no Quake2.app. The tvOS
+#       the default make names no Quake2.app; with the default
+#       MACOS_BUNDLE_ID and MACOS_MIN it runs, and a quote in either is
+#       refused (both go into the sed that fills Info.plist). The tvOS
 #       and visionOS templates carry the game keys too (the iOS one, in (d)).
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
@@ -604,6 +606,9 @@ sed -e "s|baseq2/game.dylib' 'build|baseq2/other.dylib' 'build|" "${m:?}/mac-rel
 refused "bundle without game.dylib" "baseq2/game.dylib is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
 sed -e 's|ref_\*\.metallib|ref_x.metallib|' "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle without the shader library" "the shader library is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+# both go into a single-quoted sed expression: a quote would end it
+refused "MACOS_BUNDLE_ID with a quote" "MACOS_BUNDLE_ID may hold letters" make -n macos-app "MACOS_BUNDLE_ID=x'y"
+refused "MACOS_MIN with a quote" "MACOS_MIN must be a version" make -n macos-app "MACOS_MIN=14.0'"
 for t in Info-tvos Info-visionos; do
 	sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@PLATFORM@/x/g' -e 's/@MIN_OS@/1.0/g' "stuff/ios/$t.plist.in" > "${m:?}/$t.plist"
 	for key in GCSupportsGameMode LSSupportsGameMode; do
