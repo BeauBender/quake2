@@ -130,6 +130,12 @@ dsdk=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null) || dsdk=
 
 fail=0
 bad() { echo "check-ios: $*"; fail=1; }
+# CHECK_IOS_MUTANTS=0 (TASK310) runs every assertion on its good sample and
+# every real build and self-test, and leaves out the scratch mutants that each
+# assertion must refuse (refused and mk_refused); unset runs them all
+mskip=0
+if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi
+nskip=0
 
 tools="make nm otool plutil awk sort comm find grep sed strings bash python3"
 [ "$full" = 1 ] && tools="$tools codesign"
@@ -388,6 +394,10 @@ refused() # <name> <text its cause must hold> <assertion> <args>...
 	name=$1
 	want=$2
 	shift 2
+	if [ "$mskip" = 1 ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	mutants=$((mutants + 1))
 	if "$@" > "${tmp:?}/mut.out" 2>&1; then
 		bad "mutant $name passed $1"
@@ -690,6 +700,10 @@ mk_refused() # <name> <text its cause must hold> <make arguments>...
 	name=$1
 	want=$2
 	shift 2
+	if [ "$mskip" = 1 ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	mutants=$((mutants + 1))
 	if mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no "$@" > "${tmp:?}/mk.out" 2>&1; then
 		bad "make accepted $name: $*"
@@ -890,4 +904,8 @@ echo "check-ios: build $elapsed s, device $delapsed s ($goal)"
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
-echo "check-ios: ok ($mutants mutants refused; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"
+mtext="$mutants mutants refused"
+if [ "$mskip" = 1 ]; then
+	mtext="every test; $nskip mutants made and not run: CHECK_IOS_MUTANTS=0, no file they edit changed"
+fi
+echo "check-ios: ok ($mtext; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"

@@ -36,13 +36,14 @@
 #include <stddef.h>
 
 #include "../common/mtl_ring.h"
+#include "../common/rm_safe_area.h"
 
 /* ---- capabilities ----------------------------------------------------------- */
 
-/* The bit of Apple GPU family n (1 to 9) in rmb_caps_t.families. */
+/* The bit of Apple GPU family n (1 to 11) in rmb_caps_t.families. */
 #define RMB_FAMILY_BIT(n) (1u << ((n) - 1))
 #define RMB_FAMILY_FIRST 1
-#define RMB_FAMILY_LAST 9
+#define RMB_FAMILY_LAST 11
 /* ref_metal refuses a device below this family (Init fails). */
 #define RMB_FAMILY_FLOOR 5
 
@@ -121,11 +122,20 @@ typedef struct
 int rm_caps_floor_ok(unsigned families);
 
 /*
- * Writes the names of the families 5 to 9 the mask holds ("apple5
+ * Writes the names of the families 5 to 11 the mask holds ("apple5
  * apple7"), or "none", NUL-terminated. Returns 1 when it fits in len,
  * 0 when it was truncated (or len is 0).
  */
 int rm_caps_family_list(unsigned families, char *buf, size_t len);
+
+/*
+ * The list as the start-up report prints it (FIX251): the same names, and
+ * when the list was cut short (a buffer too small for the families up to
+ * RMB_FAMILY_LAST) its last three characters are "..." so that no line
+ * passes a cut name for a whole one. Returns what rm_caps_family_list
+ * returns; the caller says so when it is 0.
+ */
+int rm_caps_family_report(unsigned families, char *buf, size_t len);
 
 /*
  * BGRA rows top down (Metal's texture origin), src_stride bytes apart,
@@ -223,23 +233,7 @@ typedef struct
  */
 unsigned rm_frame_remake(const rm_frame_held_t *held, int w, int h, int dw, int dh);
 
-/*
- * The rows and the column of a present blit (rm_present_region): the
- * columns start at 0 in the frame; in the drawable at dst_x, the safe
- * rectangle's left edge (0 without an inset).
- */
-typedef struct
-{
-	int src_y, dst_y;   /* the first row read from the frame, written in the drawable */
-	int dst_x;
-	int w, h;
-} rm_present_t;
-
-/* The pixels of the drawable outside its safe rectangle (iOS: the corners, the sensor housing, the home indicator), per side. */
-typedef struct
-{
-	int left, top, right, bottom;
-} rm_inset_t;
+/* rm_present_t and rm_inset_t, with the rule that fills them: common/rm_safe_area.h (FIX293, shared with the touch overlay) */
 
 /*
  * The blit of a tw by th frame to a dw by dh drawable, at gl1's place: GL

@@ -799,7 +799,10 @@ is in the case's hash); the renderer then prints each command buffer's
 GPU time, and a frame is the sum of those lines up to the one that ends
 `frame`, for the frames past `skip=` and before the timedemo line.
 `MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
-the median and p90. `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
+the median and p90. A log with `rt shadows` lines also gives the same
+frames split in `gpu_frame_ms_lit` (frames the shadow pass ran on) and
+`gpu_frame_ms_unlit`, each with `_p90`, `_p95` and `_n` (TASK265,
+`docs/runbook/TASK265.md`). `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
 temporal, RT-primary model and water passes' times (`r_rt_stats 2`), and
 `stage_shadows` and `stage_ao` are 1 when the effect ran on the render
 stage (`r_rt_stage 1`) and 0 on the compute dispatch. The aid idles the
@@ -858,6 +861,78 @@ in `docs/plans/bench-harness.md` ("Determinism").
 * `scripts/pins.sh selftest [case...]`: tests the driver and the comparator with
   generated frames and a stand-in engine. It needs no game data and runs
   as part of `scripts/test.sh`.
+
+## Per-card stores and pruning them
+
+A lane that records pins for one card sets `PINS_STORE` to a folder of
+that card, `<root>/<CARD-ID>/pins`, under a root of per-card folders
+outside every git work tree (say `/path/to/artifacts`). Each run writes
+uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
+itself is unchanged; the store is still whatever `PINS_STORE` names.
+
+`scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]` deletes the
+stores of closed cards. `ROOT` is the root of the per-card folders;
+without it the script reads `PINS_CARD_ROOT`, and with neither it stops
+with status 2, as it does for an empty `ROOT` argument. There is no other
+default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
+card id (capital letters then digits, `TASK319`) and the one GitHub issue
+labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
+does every folder whose name is no card id. Without `--apply` it is a dry
+run. It prints one line a store with its size (`would delete`, `deleted`,
+or `kept` and why) and a summary.
+
+It deletes nothing when the root is `/`, `$HOME`, a folder that holds
+`$HOME`, inside a git work tree, not owned by the user running it, or
+group- or other-writable. It keeps a store that is a symbolic link, holds
+one anywhere, is inside a git work tree or resolves outside
+`<ROOT>/<ID>/pins`; whose card folder or `pins` folder is not owned by
+the user or is group- or other-writable; or whose issue `gh` cannot read.
+Status: 0 done, 1 a store refused or a `gh` error, 2 a refused root or a
+usage error.
+
+The `gh` call is a network round trip, so the deletion does not trust a
+path it checked before it. Once `gh` says the card is closed, the script
+changes into `<ROOT>/<ID>` physically, checks there that the folder is
+where it was and has the owner and mode above, that `pins` is a real
+directory with that owner and mode and holds no link, and only then
+deletes `pins` relative to that folder. So another user who can write
+into no folder from the root down cannot turn the deletion onto
+something else, by a link or by a swap during the `gh` call. Two writers
+are out of scope: a process running as the same user, which can delete
+the files itself, and a writer in a folder above the root, which can move
+the whole root; keep the root under folders only you can write.
+
+`--settle SECONDS` (0 to 99) asks again about a store kept only because
+its card read open, every 2 seconds, until the card reads closed or the
+seconds have passed. GitHub closes a merged pull request's card a second
+or two after the merge, so a prune that runs right after it needs this.
+
+The repository whose issues it reads is the `origin` remote of its
+checkout; `PINS_PRUNE_REPO=owner/name` names another, and `gh`'s own
+variables (`GH_HOST`, `GH_TOKEN`) pick the host and account that answer.
+So whoever sets these in the environment decides which issues count as
+closed; that is the same user who could delete the stores by hand.
+
+On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
+`.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
+--apply --settle 10` after a successful Bash call in a Claude Code
+session whose command merges a pull request: `gh pr merge`, with `gh`
+bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
+-R owner/name merge 12`), or the dev-loop merge queue's `merge-queue.sh
+... process-one`, which runs its merge inside the script. The hook
+matches the command's text and does not parse the shell, so `gh pr merge
+--help`, or those words in an `echo` or a commit message, run the prune
+too. That is harmless: what the prune deletes depends only on which
+cards are closed, never on what ran it. The settle lets the merged card's
+store go on the same merge in the common case; a card still open after
+it waits for the next merge, and every run also catches up on any other
+closed card's store an earlier run missed. The prune has 90 s, the settle
+included (the hook's own timeout is 120 s); a failure prints one line and
+never changes the merge. A `gh` or `rm` the prune started that outlives
+the bound writes only to a pipe or to `/dev/null`, so it does not hold
+the hook's output open. With `PINS_CARD_ROOT` unset the hook does nothing.
+`tests/check-pins-prune.sh` tests the script and the hook.
 
 ## Evidence for a pull request
 

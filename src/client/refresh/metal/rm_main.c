@@ -668,6 +668,7 @@ RI_Init(void)
 {
 	rmb_caps_t caps, rtcaps;
 	char err[256], families[64], line[256];
+	int families_whole;
 
 	R_Printf(PRINT_ALL, "Refresh: " REF_VERSION "\n");
 	R_Printf(PRINT_ALL, "Client: " YQ2VERSION "\n\n");
@@ -694,9 +695,14 @@ RI_Init(void)
 	rm_rate_frames = 0;
 
 	/* the capability report, once per context */
-	rm_caps_family_list(caps.families, families, sizeof(families));
+	/* a list the buffer cut short ends in "..." and is said so: never a cut name taken for a whole one (FIX251) */
+	families_whole = rm_caps_family_report(caps.families, families, sizeof(families));
 	R_Printf(PRINT_ALL, "Metal device: %s\n", caps.device);
-	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple9): %s\n", families);
+	R_Printf(PRINT_ALL, "Metal supportsFamily (apple%d to apple%d): %s\n", RMB_FAMILY_FLOOR, RMB_FAMILY_LAST, families);
+	if (!families_whole)
+	{
+		R_Printf(PRINT_ALL, "ref_metal: the GPU family list was cut short\n");
+	}
 	R_Printf(PRINT_ALL, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			caps.raytracing ? "yes" : "no", caps.raytracing_render ? "yes" : "no");
 

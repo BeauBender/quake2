@@ -1113,15 +1113,18 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 }
 
 /*
- * What the overlay draws now (TASK151): the list, and the pixels a point
- * is. None unless the touch controls are attached, and none with a
- * physical gamepad in use.
+ * What the overlay draws now (TASK151): the list, each rectangle already
+ * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
+ * with the safe rectangle's origin where ref_metal presents viddef), so
+ * the pixels a point is are given back as 1. None unless the touch
+ * controls are attached, and none with a physical gamepad in use.
  */
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 {
 	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, count = 0;
+	int w, h, pw, ph, i, n, count = 0;
+	float density;
 
 	/* in_touch is read at start: the overlay follows what is attached */
 	if (!touch_joy || !viddef.width)
@@ -1137,13 +1140,23 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		SDL_free(all);
 	}
 
-	if (!IN_TouchSync(win, &w, &h))
+	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{
 		return 0;
 	}
 
-	*pixels_per_point = (float)viddef.width / (float)w;
-	return Touch_Drawables(&touch, !touch_in_use, list, max);
+	/* the density ref_metal places the frame by */
+	density = SDL_GetWindowPixelDensity(win);
+	n = Touch_Drawables(&touch, !touch_in_use, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, touch.layout.safe, density, pw, ph,
+				viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
 }
 
 /*

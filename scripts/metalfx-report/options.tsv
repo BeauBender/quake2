@@ -13,3 +13,5 @@ fx2-s50-interp	r_metalfx 2 (temporal) at 0.5 with frame generation	all	r_metalfx
 fx3-s50-interp	r_metalfx 3 (temporal denoised) at 0.5 with frame generation	all	r_metalfx=3 r_metalfx_scale=0.5 r_metalfx_interp=1
 den1	r_rt_denoiser 1, no scaler	rt	r_rt_denoiser=1
 fx3-s50-den1	r_metalfx 3 at 0.5 with r_rt_denoiser 1	rt	r_metalfx=3 r_metalfx_scale=0.5 r_rt_denoiser=1
+den2	r_rt_denoiser 2 (the denoised scaler in place of the accumulation), scaler at 1	rt	r_rt_denoiser=2
+den2-s50	r_rt_denoiser 2 with the scaler at 0.5	rt	r_rt_denoiser=2 r_metalfx_scale=0.5

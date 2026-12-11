@@ -103,10 +103,15 @@ jobs:
     #   ios      tests/check-ios.sh: the client, game and ref_metal objects
     #            for the iOS simulator and the device, no SDL, no game data,
     #            no signing, no simulator booted.
-    # tests/check-ci-map.sh holds the matrix, the map and the selector.
+    # fast and ios are this matrix. harness is invariants_macos_harness
+    # below, a job of its own so that a pull request whose change selects
+    # no harness check skips it and takes no macOS runner (PERF4); it
+    # reports as "invariants_macos (harness)", the name a leg of this matrix
+    # had. tests/check-ci-map.sh holds the matrix, the harness job, the map
+    # and the selector.
     strategy:
       matrix:
-        group: [fast, harness, ios]
+        group: [fast, ios]
       fail-fast: false # a failing group stops no other
     runs-on: macos-latest
     permissions:
@@ -136,16 +141,103 @@ jobs:
         # python3 (in tests/check-ios.sh's tool list), cc, bash and /bin/ps.
         # The full history (fetch-depth: 0 above) holds the upstream commit
         # that tests/check-cvar-docs-selftest.sh compares against.
+        # leaks(1) is here and inspects a process (tests/check-image-decoder.sh
+        # runs its leak pass); a leaks(1) that hangs fails the check instead
+        # of skipping it (FIX289, FIX294).
         # Not set: the tvOS and visionOS SDKs, a Metal compiler and a Metal
-        # device, leaks(1), the VideoToolbox model and a working script(1)
-        # pty (CHECK_BENCH_TTY_REQUIRE) are not shown here.
+        # device, the VideoToolbox model and a working script(1) pty
+        # (CHECK_BENCH_TTY_REQUIRE) are not shown here.
         CHECK_IOS_REQUIRE: 1
         CHECK_EVIDENCE_REQUIRE: 1
         CHECK_AUTORELEASE_POOL_REQUIRE: 1
         CHECK_STATIC_MODULES_REQUIRE: 1
         CHECK_BENCH_REQUIRE: 1
         CHECK_CVAR_DOCS_SELFTEST_REQUIRE: 1
+        CHECK_IMAGE_DECODER_REQUIRE: 1
         # The group of tests/ci-map.txt this job runs (TASK211).
         CI_CHECKS_GROUP: ${{ matrix.group }}
+      run: |
+        scripts/ci-checks.sh
+  harness_select:
+    # Whether the harness job below needs a macOS runner (PERF4): on a pull
+    # request, .github/scripts/harness-select.sh runs scripts/ci-checks.sh
+    # --select for the harness group and writes run=false only when it
+    # chooses no check. It builds and tests nothing, so it runs on a free
+    # ubuntu-latest runner, as Cppcheck does (record 0008); every job that
+    # builds or tests stays on macOS.
+    runs-on: ubuntu-latest
+    permissions:
+      # actions/checkout reads the repository; the script reads only git.
+      contents: read
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # The pull request checkout is a merge commit: HEAD^1 is the base
+        # and HEAD^2 the head, the commits ci-checks.sh reads.
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Select the harness checks
+      id: select
+      run: sh .github/scripts/harness-select.sh
+  invariants_macos_harness:
+    # The harness group of invariants_macos (see there), as a job of its own
+    # (PERF4). It reports as "invariants_macos (harness)", the context
+    # .github/rulesets/main-protect.json requires; its name names no matrix
+    # value, so a skipped run reports under the same name. A job skipped by
+    # its if: reports as skipped, which the required check accepts. It is
+    # skipped only on a pull request whose selection chose no harness
+    # check: a push to main and the nightly run always run it, and so does
+    # a pull request whose harness_select failed or wrote nothing.
+    # tests/check-ci-map.sh and tests/check-ci-parity.sh hold this if: and
+    # keep the steps those of invariants_macos.
+    name: invariants_macos (harness)
+    needs: harness_select
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}
+    runs-on: macos-latest
+    permissions:
+      # actions/checkout reads the repository.
+      contents: read
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # The full history: tests/check-cvar-docs.sh reads the upstream base
+        # commit and fails on a shallow clone (FIX117).
+        fetch-depth: 0
+        # The checks need no token after the checkout.
+        persist-credentials: false
+    - name: Toolchain
+      # The Xcode and SDK the checks run with: an older SDK builds the image
+      # decoder without kCGImageSourceAllowableTypes (FIX138).
+      run: |
+        xcodebuild -version; xcrun --show-sdk-version
+    - name: Invariants
+      env:
+        # Public runners come with 3 CPUs.
+        GATE_JOBS: 2
+        # A skip that this runner must not take fails the check. The image
+        # is macOS with Xcode: the iOS simulator and device SDKs (the iOS
+        # objects of tests/check-ios.sh were built here before FIX115),
+        # python3 (in tests/check-ios.sh's tool list), cc, bash and /bin/ps.
+        # The full history (fetch-depth: 0 above) holds the upstream commit
+        # that tests/check-cvar-docs-selftest.sh compares against.
+        # leaks(1) is here and inspects a process (tests/check-image-decoder.sh
+        # runs its leak pass); a leaks(1) that hangs fails the check instead
+        # of skipping it (FIX289, FIX294).
+        # Not set: the tvOS and visionOS SDKs, a Metal compiler and a Metal
+        # device, the VideoToolbox model and a working script(1) pty
+        # (CHECK_BENCH_TTY_REQUIRE) are not shown here.
+        CHECK_IOS_REQUIRE: 1
+        CHECK_EVIDENCE_REQUIRE: 1
+        CHECK_AUTORELEASE_POOL_REQUIRE: 1
+        CHECK_STATIC_MODULES_REQUIRE: 1
+        CHECK_BENCH_REQUIRE: 1
+        CHECK_CVAR_DOCS_SELFTEST_REQUIRE: 1
+        CHECK_IMAGE_DECODER_REQUIRE: 1
+        # The group of tests/ci-map.txt this job runs (TASK211).
+        CI_CHECKS_GROUP: harness
       run: |
         scripts/ci-checks.sh

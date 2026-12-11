@@ -7,8 +7,9 @@ lines each run printed (a fallback to scale2x among them), and matched crops
 of a fixed list of textures, the same region from every backend. The report
 holds images made from the player's game data: it stays on this machine and
 is never committed, uploaded or attached (docs/plans/high-resolution.md,
-section 6). The command refuses an output inside a git work tree, and
-never writes through a link it finds in the output. It never fetches vt's
+section 6). The command refuses an output inside a git work tree, a
+relative one and one with a symbolic link on the way (scripts/lib/outpath.py),
+and never writes through a link it finds in the output. It never fetches vt's
 model: the engine fetches it only from the client's menu, and a vt run
 without it stops the report with a line that says so.
 
@@ -31,8 +32,10 @@ import time
 
 # the bounded-run primitive for Python (FIX186): a command with a time limit is stopped with its
 # process group, TERM first
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "lib"))
 import bounded  # noqa: E402
+# the one output-path refusal of the report tools (TASK289)
+import outpath  # noqa: E402
 
 BACKENDS = ("scale2x", "metalfx", "vt")
 
@@ -59,36 +62,13 @@ def die(msg, code=2):
     sys.exit(code)
 
 
-def git_tree(path):
-    """The work tree path is in (a .git entry in it or above), or None."""
-    p = os.path.realpath(path)
-    while True:
-        if os.path.lexists(os.path.join(p, ".git")):
-            return p
-        up = os.path.dirname(p)
-        if up == p:
-            return None
-        p = up
-
-
 def check_out(out):
-    if not out:
-        die("--out is empty")
-    if ".." in out.replace("\\", "/").split("/"):
-        die("refusing an output path with '..': " + out)
-    # the nearest directory that is there decides
-    probe = os.path.abspath(out)
-    while not os.path.isdir(probe):
-        up = os.path.dirname(probe)
-        if up == probe:
-            break
-        probe = up
-    tree = git_tree(probe)
-    if tree:
-        die("refusing to write inside a git work tree (%s): %s" % (tree, out))
-    if os.path.lexists(out) and (os.path.islink(out) or not os.path.isdir(out)):
-        die("the output is there and is not a directory: " + out)
-    return os.path.realpath(out) if os.path.exists(out) else os.path.abspath(out)
+    """The physical output path (scripts/lib/outpath.py check_out_path), or a refusal: a relative
+    path, '..', a symbolic link on the way and a place inside a git work tree are refused."""
+    try:
+        return outpath.check_out_path(out)
+    except outpath.Refuse as e:
+        die("refusing the output: %s" % e)
 
 
 def no_link(path):
@@ -250,8 +230,10 @@ def run(a):
     for f in os.listdir(src):
         if f == "quake2" or f.endswith((".dylib", ".so")):
             copy_out(os.path.join(src, f), os.path.join(eng, f))
-    if git_tree(eng):
-        die("the engine copy is inside a git work tree: " + eng)
+    try:
+        outpath.check_out_path(eng)
+    except outpath.Refuse as e:
+        die("the engine copy: %s" % e)
 
     info = sysinfo()
     info["load_start"] = load()

@@ -41,6 +41,7 @@
 
 #include "../../src/client/refresh/gl1/metal/mgl_internal.h"
 #include "../../src/client/refresh/gl1/metal/mgl_hold.h"
+#include "../../src/client/refresh/gl1/metal/mgl_famlist.h"
 
 /* GL enums the shim's subset header leaves out, which it must refuse. */
 #define TEST_GL_LIGHTING     0x0B50
@@ -2797,6 +2798,56 @@ test_draw(void)
 	test_points_lines();
 }
 
+/*
+ * FIX251: the shim's family list append clamps its running length. Names are
+ * added into a buffer with guard bytes after it, far past what it holds: the
+ * list truncates at whole names, stays terminated, and the guard is intact
+ * (the sanitizers of check-metal-shim.sh catch an overrun as well).
+ */
+static void
+test_famlist(void)
+{
+	struct { char list[64]; char guard[16]; } b;
+	size_t n = 0, i;
+	char name[16];
+	int added = 0;
+
+	memset(&b, 'G', sizeof(b));
+	b.list[0] = '\0';
+
+	for (i = 5; i < 60; i++)
+	{
+		snprintf(name, sizeof(name), "apple%zu", i);
+		added += mgl_famlist_add(b.list, sizeof(b.list), &n, name);
+		CHECK(n < sizeof(b.list));
+		CHECK(strlen(b.list) == n);
+	}
+
+	CHECK(added > 7 && added < 55);
+	CHECK(strncmp(b.list, "apple5 apple6 apple7", 20) == 0);
+	CHECK(b.list[n - 1] != ' ');
+	for (i = 0; i < sizeof(b.guard); i++)
+	{
+		CHECK(b.guard[i] == 'G');
+	}
+
+	/* the seven names the shim lists fit: 50 characters */
+	n = 0;
+	b.list[0] = '\0';
+	for (i = 5; i <= 11; i++)
+	{
+		snprintf(name, sizeof(name), "apple%zu", i);
+		CHECK(mgl_famlist_add(b.list, sizeof(b.list), &n, name));
+	}
+	CHECK(strcmp(b.list, "apple5 apple6 apple7 apple8 apple9 apple10 apple11") == 0);
+
+	/* a running length already past the buffer adds nothing and writes nothing */
+	n = sizeof(b.list) + 5;
+	CHECK(!mgl_famlist_add(b.list, sizeof(b.list), &n, "apple1") && n == sizeof(b.list) + 5);
+	n = 0;
+	CHECK(!mgl_famlist_add(b.list, 0, &n, "apple1") && n == 0);
+}
+
 int
 main(void)
 {
@@ -2813,6 +2864,7 @@ main(void)
 	test_draw();
 	test_ring();
 	test_present_holds();
+	test_famlist();
 
 	printf("mgl_host_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
