@@ -1128,6 +1128,7 @@ test_duo_viewports(void)
 		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
 		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
 		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+		{ 0, 0, 382, 644, 1398, 2034, 0, 0, 252, 102, 1146, 1932 },      /* outer, portrait, as UIKit gives it (FIX209): right 84 points, the frame stops short of the window's right */
 	};
 	size_t i;
 
