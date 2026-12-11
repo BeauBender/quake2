@@ -30,3 +30,21 @@ excludes name agent, command and skill prompt files, `CLAUDE.md` and
 sides added. `tests/check-runbook-index.sh` runs the two-branch merge in a
 scratch repository, with the attribute (clean, both lines kept) and without
 it (conflict).
+
+Three checks keep this directory in shape, and the gate runs them first, as
+its quick stage:
+
+- `tests/check-runbook-index.sh`: every card file has exactly one index line,
+  and every index line names a file that exists. An index line is
+  a Markdown list item with the card id as link text, a link to `../runbook/<CARD>.md`, a colon and the title. It also refuses a bare runbook
+  pointer in any Markdown file under `docs/`.
+- `tests/check-runbook-headings.sh`: no card file holds the same `## `
+  heading twice (headings inside fenced blocks do not count).
+- `tests/check-runbook-dedupe.sh`: the self-test of
+  `scripts/dedupe-runbook-index.sh`.
+
+When a merge of `main` leaves a row twice in `INDEX.md` (main edited a row
+the branch also carries), the index check fails with "indexed twice". Run
+`scripts/dedupe-runbook-index.sh`: it keeps the row as `origin/main` has it
+and drops the others. It exits 1 and changes nothing when `origin/main` has
+no row for the duplicated card, which is the author's own mistake to fix.
