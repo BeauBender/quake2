@@ -272,8 +272,7 @@ RTP_SaveRows(const char *cmd, const char *name, const char *const over[RTP_MAXCV
 		fclose(f);
 	}
 
-	FS_CreatePath(path);
-	if (!(f = Q_fopen(path, "w")))
+	if (!FS_CreatePathTry(path) || !(f = Q_fopen(path, "w")))
 	{
 		Com_Printf("%s: cannot write %s\n", cmd, path);
 		return 0;
