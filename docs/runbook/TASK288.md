@@ -17,11 +17,20 @@
   `v.inv`, `v.vp` and `v.eye` read in `rm_rtdir.metal` and the files that include it, while the host's
   `rm_rtdir_view_t` (plain `float` arrays) could not take that struct at all.
 - **The check.** `tests/check-metal-struct-copies.sh` (fast group) refuses a struct a `.metal` file
-  defines when a header its quoted includes reach (through included `.metal` files too) defines its name,
-  `<name>_t`, or a struct with the same fields (comments left out, `uint` read as `unsigned`). The name
-  rule alone would not have caught any copy on the parent: the copies were named `rm_rtt_view` after the
-  host's `rm_rtt_view_t` in `header/rm_rttemporal.h`, which no shader includes. It also requires each
-  assertion above, with one value per key across the C and the Metal file.
+  defines when a header its quoted includes reach (through included `.metal` files too) defines a struct
+  with the same field names in the same order (types and comments left out, a comma declaration split
+  into its names), or defines its name or `<name>_t`; or when any header in the renderer's `header/` or
+  `common/` declares `<name>_t` with `typedef <T> <name>_t;`. The reached-name rule alone would not have
+  caught any copy on the parent: the copies were named `rm_rtt_view` after the host's `rm_rtt_view_t` in
+  `header/rm_rttemporal.h`, which no shader includes; that header's `typedef mtl_rtt_view_t
+  rm_rtt_view_t;` is what the alias rule reads. `struct alignas(N) name` and `struct
+  __attribute__((...)) name` are read as `struct name`, and a `find` or `grep` error while the includes
+  are read is a failure, not an empty include list. It also requires each assertion above, with one value
+  per key across the C and the Metal file.
+- **Round 1.** The review found that the first version passed a copy whose layout differs from the
+  header's (fields reordered, `int` or `uint32_t` for `uint`, comma declarations, `alignas`), and that its
+  include scan ignored a `grep` error. The check gained the ordered field-name rule, the alias rule, the
+  attribute parsing and the fail-closed scan in round 1, with a mutant for each below.
 
 ## The check on the parent and its mutants
 
@@ -56,10 +65,19 @@ must not already be in the tree's own verdict.
 | `copy-renamed` | the four fields as `struct rm_rtx_view` appended to `rm_rtsun.metal` | `struct rm_rtx_view has the fields of` |
 | `assert-removed` | the `_Static_assert` of `mtl_rtt_view_t` deleted | `no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion` |
 | `assert-disagrees` | `rm_rtdir.metal`'s 192 changed to 208 | `dir-size is 192, rm_rtdir.metal says 208` |
+| `copy-reordered` | `struct rm_rtt_view` with `move` before `alpha` appended to `rm_rtao.metal` | `struct rm_rtt_view: src/client/refresh/metal/header/rm_rttemporal.h aliases rm_rtt_view_t` |
+| `copy-alignas` | the four fields as `struct alignas(16) rm_rta_view {` appended to `rm_rtshadow.metal` | `struct rm_rta_view has the fields of src/client/refresh/metal/common/mtl_rtt_math.h's mtl_rtt_view_t` |
+| `copy-int-types` | `struct rm_rti_view` with `float alpha, move; int reset; uint32_t seq;` appended to `rm_rtsun.metal` | `struct rm_rti_view has the fields of src/client/refresh/metal/common/mtl_rtt_math.h's mtl_rtt_view_t` |
+| `reach-unreadable` | `common/mtl_rtt_math.h` made unreadable (mode 000; skipped where that file stays readable) | `<copy>/src: cannot list the shaders and headers or read their #includes` |
+
+The first version of the check (before round 1) exits 0 on each of `copy-reordered`, `copy-alignas` and
+`copy-int-types` applied to the tree, and with `header/rm_rtdir.h` unreadable its verdict on the tree is
+empty (the `grep` error is ignored).
 
 ## The layout, before and after
 
-Measured on build commit `fbf4a8472` (the branch head with the fix) and on its parent `86f292b6b`.
+Measured on this pull request's source tree, with the fix, and on its base `86f292b6b`, which is on
+`main`. The commits after the fix change only this file and the check script, neither of which is built.
 
 | Struct | Side | Size | Offsets | Source |
 | --- | --- | --- | --- | --- |
@@ -106,7 +124,10 @@ older than any header under `src/`), and recorded; then the branch head's files 
 recorded. The scenarios are the stateless `rt-ao`, `rt-shadows`, `rt-sun` and `rt-all-e`, and the three
 that run the changed temporal kernels: `iq-c` (AO, shadows and sun accumulated, `r_rt_temporal 0.9`),
 `rtprimary-denoise` (`rm_rtp_temporal`) and `rtprimary-models-temporal` (`rm_rtm_temporal`). Every frame
-is also compared byte for byte with `cmp`.
+is also compared byte for byte with `cmp`. The first field of each key below is the work tree's `HEAD`
+when `pins.sh` recorded: a lane commit that the squash merge does not keep, so it names no commit to look
+up. The reference's second field is the checksum `pins.sh` adds for uncommitted changes under `src/`,
+here the parent's `src/client/refresh/metal/` checked out into that tree.
 
 ```
 bytes rt-ao: ref fbf4a84729d0-d215658477-4214356829 cand fbf4a84729d0-4214356829: frames 23 identical 23 differing 0
@@ -128,7 +149,8 @@ bytes rtprimary-models-temporal: ref fbf4a84729d0-d215658477-1806062918 cand fbf
 ## The build
 
 A clean `make VERBOSE=1 ref_metal` (its objects, `.air` files, dylib and metallib removed first) on the
-source of `fbf4a8472`, which the commit adding this file does not change, the Metal shaders on (the default):
+source tree of this pull request (the later commits change only docs and the check script), the Metal
+shaders on (the default):
 exit 0, no warning, every one of the 20 units compiled and linked into `release/ref_metal.metallib`
 (each line cut before its `-o`):
 
