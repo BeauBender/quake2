@@ -123,6 +123,11 @@ again within seconds) and 3 restarts after SIGABRT.
   resizes (no safe-area or pixel-size event, no `Screen:` line), and the scene's lifecycle does not change
   (no `App:` line).
 
+Since: the head `536255ec9` changes only `scripts/ios-sim.sh` after `c43dcb0e3` (`git diff --stat
+c43dcb0e3 536255ec9 -- src scripts/ios-sim.sh`: `scripts/ios-sim.sh | 228`, 222 insertions, 6
+deletions): the `--toggle` scenario, its selftest and the header. `glimp_sdl3.c`, the traced logging, is
+as measured, and the trace's run used no `--toggle`.
+
 ## The fix: none possible from the game
 
 Step 3 of the card asks the game to move its window and drawable to the screen that is on. On this
@@ -154,21 +159,30 @@ ios-sim: toggle 1/2: primary off: primary-1 84 of 128 pixels lit, launcher no cr
 ios-sim: toggle 1/1: primary off: FAIL: the game drew nothing on primary-1 (0 of 128 pixels lit, under 10%)
 ```
 
-A state with under 10% of its pixels lit, a launcher crash or an ended app fails the run ("a toggle line
-above fails the run"), after every state has been shot and the device deleted. It switches only
+A state with under 10% of its pixels lit, a launcher crash (reported and passed with
+`IOS_SIM_LAUNCHER_CRASH_OK=1`, as the run's own launcher line is) or an ended app fails the run ("a toggle
+line above fails the run"), after every state has been shot and the device deleted. N is at most 999, and
+a screenshot whose BMP header names a compression other than none (`BI_RGB`) or `BI_BITFIELDS` is refused,
+not counted. It switches only
 `primary`: switching `primary-1` off crashes the simulator's SpringBoard by itself (above), which would
 fail every run for the simulator's sake.
 
 Its selftest cases (`scripts/ios-sim.sh selftest`, against the fake `xcrun`, whose game draws on the
 display that is on): `run-toggle` passes with each state shot from the display that is on;
 `run-toggle-dark` (the game draws nothing after a switch) and `run-toggle-launcher-crash` (the launcher
-restarts at the first switch) fail with their own lines; `--toggle` without `--shot` and `--toggle 0` are
-refused. Two mutants, each a copy of the script with one marked line replaced, run from a tree of its own:
+restarts at the first switch) fail with their own lines, and `run-toggle-launcher-crash-ok` passes it
+with `IOS_SIM_LAUNCHER_CRASH_OK=1`; `run-toggle-app-ends` (the app ends during a switch's wait) fails
+with "the app has ended"; `run-toggle-compressed` (a BMP with `BI_RLE8` in its header) fails with "a
+compressed BMP"; `--toggle` without `--shot`, `--toggle 0` and `--toggle 99999999999999999999`
+(`run-toggle-too-many`) are refused. Four mutants, each a copy of the script with one marked line
+replaced, run from a tree of its own:
 
 | mutant | the line replaced | caught by | reason |
 | --- | --- | --- | --- |
 | `toggle-power` | the `screenConfig` call, by `true` (no switch) | `run-toggle` | the run failed: "FAIL: the game drew nothing on primary-1" (the outer display stayed on) |
 | `toggle-lit` | the lit-pixel check, by `:` (always passes) | `run-toggle-dark` | the run passed: "primary-1 0 of 128 pixels lit" |
+| `toggle-cap` | the 3-digit cap on N, by `:` | `run-toggle-too-many` | the run passed: "run ok, 1 start(s)" (the cycle's test errs and no toggle runs) |
+| `toggle-alive` | the check that the app still runs, by `:` | `run-toggle-app-ends` | the run passed: "primary-1 84 of 128 pixels lit" (the ended app's home screen is lit) |
 
 ### On the simulator
 
@@ -195,6 +209,15 @@ before `client_connect`, not at a switch; the first trace run had none there, so
 timing (UIKit's app and scene callbacks), not the toggle. The device was deleted (`Booted` count 0 before
 and after).
 
+Since: the head `536255ec9` changes only `scripts/ios-sim.sh` after `d9a3dfff0` (`git diff --stat
+d9a3dfff0 536255ec9 -- src scripts/ios-sim.sh`: `scripts/ios-sim.sh | 81`, 65 insertions, 16
+deletions): the selftest, the parse of `--toggle` (the cap at 999), the header and messages, and two
+checks on the toggle's run path. The launcher check at each switch now passes under
+`IOS_SIM_LAUNCHER_CRASH_OK=1` (unset in this run) and reads "launcher unknown" with no baseline (this
+run had one), and `lit_count` refuses a BMP compressed other than `BI_RGB` or `BI_BITFIELDS`: this run's
+four BMPs are 32 bits a pixel with `BI_BITFIELDS` (3) in their headers, and the head's `lit_count` counts
+them as above (0 of 5725971 and 0 of 2843532 pixels lit). So the measured lines stand.
+
 ## iPhone 17 unchanged
 
 Build `d9a3dfff0`: `scripts/ios-sim.sh smoke --out <artifacts>/TASK200/smoke-iphone17` (the default iPhone
@@ -208,6 +231,10 @@ Displays (window made): 1, the window on display 1
 Display 1: "1", 874x402 points at 0,0
 Display scene (the window's): role UIWindowSceneSessionRoleApplication, state 0, screen 874x402 points, 1 window(s)
 ```
+
+Since: the head `536255ec9` changes only `scripts/ios-sim.sh` after `d9a3dfff0` (81 lines, as above), and
+none of it is on the smoke's path: the smoke takes no `--toggle`, and the selftest, `--toggle`'s parse
+and `toggle_screens` are all it touches.
 
 ## Simulators
 
