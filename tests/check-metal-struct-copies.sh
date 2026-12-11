@@ -7,9 +7,16 @@
 # 1. Copies. For each .metal file under src/, the headers it reaches through
 #    its quoted #includes (followed through included .metal files too) are
 #    read for their structs. A struct the .metal file itself defines is
-#    refused when a reached header defines its name or <name>_t, or a struct
-#    with the same fields (uint read as unsigned, comments left out), which
-#    is how a renamed copy looks.
+#    refused when a reached header defines a struct with the same field names
+#    in the same order (types ignored, so int for uint or uint32_t passes no
+#    copy; a comma declaration counts each name), which is how a renamed copy
+#    looks; when a reached header defines its name or <name>_t; or when any
+#    header under src/client/refresh/metal/header/ or common/ declares
+#    <name>_t with a "typedef <T> <name>_t;", so a copy of an aliased struct
+#    is refused whatever its fields. "struct alignas(N) name" and
+#    "struct __attribute__((...)) name" are read as "struct name". A find or
+#    grep that fails while the includes are read is a failure, not an empty
+#    include list.
 # 2. Assertions. Each row of ASSERTS below names a file under
 #    src/client/refresh/metal/ and the start of an assertion (white space
 #    left out) that must be there; the rows of one key must all say the
@@ -60,40 +67,52 @@ uncomment()
 	}' "$1"
 }
 
-# structs FILE: "line<TAB>name<TAB>fields" for each struct FILE defines, under its tag and each typedef name
+# structs FILE: "line<TAB>name<TAB>field names" for each struct FILE defines, under its tag and each typedef name
 structs()
 {
 	uncomment "$1" | awk '
-	function emit(   o, c, tag, body, tail, n, f, k, fl, t, names)
+	function emit(   o, c, tag, body, tail, n, f, k, fl, t, names, nd, d, e)
 	{
 		o = index(buf, "{")
 		c = length(buf); while (c > 0 && substr(buf, c, 1) != "}") c--
 		tag = substr(buf, 1, o - 1)
-		sub(/^[ \t]*(typedef[ \t]+)?struct[ \t]*/, "", tag); gsub(/[ \t]/, "", tag)
+		sub(/^[ \t]*(typedef[ \t]+)?struct[ \t]*/, "", tag); tag = noattr(tag); gsub(/[ \t]/, "", tag)
 		body = substr(buf, o + 1, c - o - 1)
 		tail = substr(buf, c + 1); sub(/;.*/, "", tail)
 		gsub(/[ \t]+/, " ", body)
+		gsub(/\[\[[^]]*\]\]/, " ", body); gsub(/\[[^]]*\]/, " ", body)
 		n = split(body, f, ";"); fl = ""
 		for (k = 1; k <= n; k++) {
-			t = f[k]; sub(/^ /, "", t); sub(/ $/, "", t)
-			if (t == "") continue
-			sub(/^unsigned int /, "unsigned ", t); sub(/^uint /, "unsigned ", t)
-			fl = fl t ";"
+			nd = split(f[k], d, ",")
+			for (e = 1; e <= nd; e++) {
+				t = d[e]; sub(/[:=].*/, "", t)
+				if (!match(t, /[A-Za-z_][A-Za-z0-9_]*[ \t]*$/)) continue
+				t = substr(t, RSTART, RLENGTH); sub(/[ \t]+$/, "", t)
+				fl = fl t ";"
+			}
 		}
 		if (tag != "") print start "\t" tag "\t" fl
 		gsub(/[*,]/, " ", tail)
 		n = split(tail, names, " ")
 		for (k = 1; k <= n; k++) if (names[k] != "") print start "\t" names[k] "\t" fl
 	}
-	!cap && /^[ \t]*(typedef[ \t]+)?struct([ \t]+[A-Za-z_][A-Za-z0-9_]*)?[ \t]*(\{.*)?$/ {
+	# alignas(N) and __attribute__((...)) left out, so "struct alignas(16) name {" reads as "struct name {"
+	function noattr(s)
+	{
+		gsub(/alignas[ \t]*\([^()]*\)/, " ", s)
+		gsub(/__attribute__[ \t]*\(\(([^()]|\([^()]*\))*\)\)/, " ", s)
+		return s
+	}
+	{ s = noattr($0) }
+	!cap && s ~ /^[ \t]*(typedef[ \t]+)?struct([ \t]+[A-Za-z_][A-Za-z0-9_]*)?[ \t]*(\{.*)?$/ {
 		cap = 1; buf = ""; start = NR; depth = 0; seen = 0
 	}
 	cap {
-		buf = buf " " $0
-		l = $0; op = gsub(/\{/, "{", l); cl = gsub(/\}/, "}", l)
+		buf = buf " " s
+		l = s; op = gsub(/\{/, "{", l); cl = gsub(/\}/, "}", l)
 		if (op > 0) seen = 1
 		depth += op - cl
-		if (!seen && ($0 ~ /[;(]/)) { cap = 0; next }
+		if (!seen && (s ~ /[;(]/)) { cap = 0; next }
 		if (seen && depth == 0) {
 			rest = buf; while (match(rest, /\}/)) rest = substr(rest, RSTART + 1)
 			if (rest ~ /;/) { emit(); cap = 0 }
@@ -106,8 +125,13 @@ structs()
 # are relative to ROOT, an #include resolved against its file's directory
 reach()
 {
-	(cd "$1" && find src \( -name '*.metal' -o -name '*.h' \) | sort > "${tmp:?}/files" &&
-		xargs grep -H '^[[:space:]]*#[[:space:]]*include[[:space:]]*"' < "${tmp:?}/files" > "${tmp:?}/incs" || true)
+	# fail closed: a find or grep error, or no file at all, returns 1; grep
+	# finding no #include (its exit 1) is not an error
+	(cd "$1" && find src \( -name '*.metal' -o -name '*.h' \) > "${tmp:?}/found") || return 1
+	sort "${tmp:?}/found" > "${tmp:?}/files" || return 1
+	[ -s "${tmp:?}/files" ] || return 1
+	(cd "$1" && xargs sh -c 'grep -H "^[[:space:]]*#[[:space:]]*include[[:space:]]*\"" "$@"; [ $? -le 1 ]' sh \
+		< "${tmp:?}/files" > "${tmp:?}/incs") || return 1
 	awk '
 	function norm(p,   n, a, o, k, top)
 	{
@@ -146,7 +170,18 @@ reach()
 # copies ROOT: one line per hand copy in ROOT's shaders, none when there is none
 copies()
 {
-	reach "$1" > "${tmp:?}/reach"
+	if ! reach "$1" > "${tmp:?}/reach"; then
+		echo "$1/src: cannot list the shaders and headers or read their #includes"
+		return 0
+	fi
+	# "file<TAB>alias" for each "typedef <T> <alias>_t;" in the renderer's headers
+	for h in "$1/$MDIR"/header/*.h "$1/$MDIR"/common/*.h; do
+		[ -f "$h" ] || continue
+		uncomment "$h" | awk -v h="${h#"$1"/}" '
+		/^[ \t]*typedef[ \t][^;{}()]*[ \t*][A-Za-z_][A-Za-z0-9_]*_t[ \t]*;/ {
+			a = $0; sub(/[ \t]*;.*/, "", a); sub(/.*[ \t*]/, "", a); print h "\t" a
+		}'
+	done > "${tmp:?}/aliases"
 	: > "${tmp:?}/hdefs"
 	cut -f 2 "${tmp:?}/reach" | sort -u | while IFS= read -r h; do
 		structs "$1/$h" | awk -v h="$h" '{ print h "\t" $0 }'
@@ -156,18 +191,21 @@ copies()
 	done > "${tmp:?}/own"
 	awk -F '\t' '
 	FILENAME ~ /reach$/ { r[$1, $2] = 1; nh[$1]++; hl[$1, nh[$1]] = $2; next }
+	FILENAME ~ /aliases$/ { if (!($2 in al)) al[$2] = $1; next }
 	FILENAME ~ /hdefs$/ { nd[$1]++; dn[$1, nd[$1]] = $3; db[$1, nd[$1]] = $4; next }
 	{
 		m = $1; why = ""
 		for (k = 1; k <= nh[m] && why == ""; k++) {
 			h = hl[m, k]
 			for (j = 1; j <= nd[h] && why == ""; j++) {
-				if (dn[h, j] == $3 || dn[h, j] == ($3 "_t")) why = ": " h " defines " dn[h, j]
-				else if ($4 != "" && db[h, j] == $4) why = " has the fields of " h "'"'"'s " dn[h, j]
+				if ($4 != "" && db[h, j] == $4) why = " has the fields of " h "'"'"'s " dn[h, j]
+				else if (dn[h, j] == $3 || dn[h, j] == ($3 "_t")) why = ": " h " defines " dn[h, j]
 			}
 		}
+		if (why == "" && (($3 "_t") in al)) why = ": " al[$3 "_t"] " aliases " $3 "_t"
+		else if (why == "" && ($3 in al)) why = ": " al[$3] " aliases " $3
 		if (why != "") print m ":" $2 ": struct " $3 why
-	}' "${tmp:?}/reach" "${tmp:?}/hdefs" "${tmp:?}/own"
+	}' "${tmp:?}/reach" "${tmp:?}/aliases" "${tmp:?}/hdefs" "${tmp:?}/own"
 }
 
 # asserts ROOT: one line per missing assertion or disagreeing key
