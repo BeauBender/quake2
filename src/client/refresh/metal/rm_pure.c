@@ -743,6 +743,30 @@ rm_hdr_report(int active, float cvar, float now, float potential, char *buf, siz
 			(double)mtl_hdr_peak(cvar, now), (double)cvar, a, b);
 }
 
+float
+rm_hdr_headroom_value(float potential)
+{
+	return (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+}
+
+int
+rm_hdr_headroom_text(float potential, char *buf, size_t len)
+{
+	const int n = snprintf(buf, len, "%g", (double)rm_hdr_headroom_value(potential));
+
+	if (n < 0 || (size_t)n >= len)
+	{
+		if (len)
+		{
+			buf[0] = '\0';
+		}
+
+		return 0;
+	}
+
+	return 1;
+}
+
 int
 rm_hdr_peak_line(float cvar, float now, char *buf, size_t len)
 {

@@ -8896,6 +8896,24 @@ test_hdr_tonemap(void)
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
 	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
 
+	/*
+	 * FIX259: the potential headroom a display reports (UIScreen on iOS) as r_hdr_headroom's text: a
+	 * reading above 1 is published as it is (the menu turns HDR on), exactly 1 as 1 (greyed, no extended
+	 * range), none, below 0 or not finite as -1 (greyed, unavailable)
+	 */
+	CHECK(rm_hdr_headroom_value(2.0f) == 2.0f);
+	CHECK(rm_hdr_headroom_value(1.0f) == 1.0f);
+	CHECK(rm_hdr_headroom_value(0.0f) == 0.0f);
+	CHECK(rm_hdr_headroom_value(-1.0f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-0.5f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(NAN) == -1.0f);
+	CHECK(rm_hdr_headroom_value(INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
+	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
+	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
+
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);
 	CHECK(rm_hdr_half(0x4000) == 2.0f);
