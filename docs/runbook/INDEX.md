@@ -233,3 +233,4 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
+- [FIX333](../runbook/FIX333.md): case rwatch of `check-gate-quick` decides from an event: the record step, which runs after `gate_unwatch` while test.sh is alive, lists test.sh's children; the trace of the race (the watcher exits on `kill -0` with no ps that saw launchd), with a widened-window proof
