@@ -14,13 +14,14 @@
 # For each variable, a case below forces the check's skip condition with a
 # stub ahead of PATH or a stripped PATH (uname printing Linux, an xcrun that
 # refuses one SDK or the Metal compiler, a git whose plain cat-file fails, a
-# PATH without python3, bash or shasum), runs the real check with the variable set
-# and wants a non-zero exit and the guard's own message ("<test>: NAME=1
-# and" for a case that names a test, "NAME=1 and" otherwise), then runs it
-# with the variable unset and wants exit 0. One run proves one guard: a case
-# that claims another number of guard lines, or names more than one test,
-# fails. Every other NAME_REQUIRE of the caller is unset first, so the
-# gate's own CHECK_REF_METAL_REQUIRE=1 reaches no case.
+# git that refuses archive, a PATH without python3, bash or shasum), runs
+# the real check with the variable set and wants a non-zero exit and the
+# guard's own message ("<test>: NAME=1 and" for a case that names a test,
+# "NAME=1 and" otherwise), then runs it with the variable unset and wants
+# exit 0. One run proves one guard: a case that claims another number of
+# guard lines, or names more than one test, fails. Every other NAME_REQUIRE
+# of the caller is unset first, so the gate's own CHECK_REF_METAL_REQUIRE=1
+# reaches no case.
 #
 # It fails when a variable CI or the gate sets has no case, when a case
 # names a variable neither sets, and when the lines of a check that read a
@@ -108,9 +109,11 @@ printf '%s\n' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|nobash|1|t_snap_argv' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|noshasum|1|t_sv_path' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|linux|1|t_sv_path' \
+	'CHECK_BENCH_REQUIRE|check-bench.sh|noarchive|1|t_lock_bridge' \
 	'CHECK_CVAR_DOCS_SELFTEST_REQUIRE|check-cvar-docs-selftest.sh|nocatfile|1|' \
 	'CHECK_REF_METAL_REQUIRE|check-ref-metal.sh|linux|1|' \
 	'CHECK_METAL_SHIM_REQUIRE|check-metal-shim.sh|nometal|1|' \
+	'CHECK_IMAGE_DECODER_REQUIRE|check-image-decoder.sh|noleaks|1|' \
 	> "${tmp:?}/cases"
 
 # The guards not forced here: <check>|<variable>|<reason>. Each counts as one
@@ -119,6 +122,9 @@ printf '%s\n' \
 	'check-ios.sh|CHECK_IOS_REQUIRE|the device parts: the guard is reached only after the simulator build of the client, game and ref_metal objects, minutes of compiling (forced once in docs/runbook/FIX115.md)' \
 	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it' \
 	'check-upscale-metalfx.sh|UPSCALE_METALFX_REQUIRE|the no-Metal-device guard needs a host that has none; neither CI nor the gate sets it' \
+	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the not-Darwin guard: a uname that says Linux also changes the build flags and libraries of the check, so its host test does not build before the guard is reached; the no-leaks(1) guard beside it is forced here' \
+	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the guard of a leaks(1) probe that outlives its bound needs a host whose leaks(1) hangs; tests/check-image-decoder-selftest.sh forces it with a stub leaks(1)' \
+	'check-bench.sh|CHECK_BENCH_REQUIRE|the pre-3b-1 guard of t_lock_bridge needs a git that finds the 3b-1 tree but not the tree before it, and the case otherwise runs on every host with full history (CI fetches with depth 0)' \
 	'check-workflow-pins.sh|CHECK_WORKFLOW_PINS_REQUIRE|the self-test case of a mode 000 file needs root; neither CI nor the gate sets it' \
 	> "${tmp:?}/unforced"
 
@@ -287,6 +293,9 @@ stub "${tmp:?}/bin-nometal" xcrun metal "$real_xcrun"
 mkdir "${tmp:?}/bin-nocatfile"
 printf '#!/bin/sh\n[ "${1:-}" != cat-file ] || exit 1\nexec '\''%s'\'' "$@"\n' "$real_git" > "${tmp:?}/bin-nocatfile/git"
 chmod +x "${tmp:?}/bin-nocatfile/git"
+# A git that refuses archive, as check-bench.sh's t_lock_bridge asks for the
+# older tree's scripts; its other git calls pass.
+stub "${tmp:?}/bin-noarchive" git archive "$real_git"
 # A PATH of /usr/bin and /bin without one tool (and /usr/sbin, /sbin).
 stripped() { # stripped <dir> <tool>
 	mkdir "${1:?}"
@@ -297,6 +306,7 @@ stripped() { # stripped <dir> <tool>
 stripped "${tmp:?}/path-nopython" python3
 stripped "${tmp:?}/path-nobash" bash
 stripped "${tmp:?}/path-noshasum" shasum
+stripped "${tmp:?}/path-noleaks" leaks
 
 # run <log> <tree> <check> <force> <variable or -> [<test>]: the check's
 # status, 142 when it outlived the wall bound.
@@ -305,8 +315,8 @@ run() {
 	_log=$1 _tree=$2 _chk=$3 _force=$4 _var=$5
 	shift 5
 	case $_force in
-	linux | nosim | nometal | nocatfile) _path=${tmp:?}/bin-$_force:$PATH ;;
-	nopython | nobash | noshasum) _path=${tmp:?}/path-$_force:/usr/sbin:/sbin ;;
+	linux | nosim | nometal | nocatfile | noarchive) _path=${tmp:?}/bin-$_force:$PATH ;;
+	nopython | nobash | noshasum | noleaks) _path=${tmp:?}/path-$_force:/usr/sbin:/sbin ;;
 	*) echo "$me: unknown force '$_force'" > "$_log"; return 99 ;;
 	esac
 	n=$((n + 1))

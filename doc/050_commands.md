@@ -102,7 +102,9 @@ original clients (Vanilla Quake II) commands are still in place.
   why in one line. Each file is written to a temporary name and renamed into
   place, so a partial copy never stands under the final name; a file
   with the same bytes is left alone, another file is replaced, and a
-  link or a directory at the name is left as it is. It ends with one
+  link or a directory at the name is left as it is. A link where a
+  directory below the write directory should be is refused: the file
+  fails. It ends with one
   line: the files copied and unchanged, with their bytes, and the
   entries skipped (not on the list), refused and failed. As
   `upscale_textures`, it writes nothing inside a git work tree (each
@@ -247,7 +249,8 @@ original clients (Vanilla Quake II) commands are still in place.
   command says why in one line and uses `scale2x`. Any other backend
   name is refused with the usage line.
   Files that exist are skipped unless `force` is given, and a symlink at
-  an output name is never written through; names that are not plain
+  an output name is never written through. A link where a directory
+  below the write directory should be is refused: the file fails. Names that are not plain
   paths (letters, digits, `_`, `-`, `+`, `.` and `/`) are refused,
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server

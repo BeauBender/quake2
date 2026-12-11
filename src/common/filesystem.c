@@ -29,6 +29,12 @@
 #include <libgen.h>
 #endif
 
+#ifndef _WIN32
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "header/common.h"
 #include "header/glob.h"
 
@@ -240,6 +246,212 @@ FS_CreatePath(const char *path)
 		old = cur;
 		cur = strchr(old + 1, '/');
 	}
+}
+
+/*
+ * As FS_CreatePath, for a caller a player or a server can reach: a
+ * directory that cannot be made (a file or a link is where it goes, the
+ * disk is full or read only) is an answer, false, never
+ * Com_Error(ERR_FATAL) as in Sys_Mkdir. That holds on Apple and Unix;
+ * the _WIN32 branch is unchanged and still calls the fatal Sys_Mkdir
+ * (Windows is not a target, record 0008). A path with ".." is refused, as
+ * there. Nothing is removed again: the directories made so far are
+ * empty and the caller's own file is not made. A caller says what
+ * failed and carries on (tests/check-create-path-callers.sh).
+ */
+qboolean
+FS_CreatePathTry(const char *path)
+{
+	char *cur; /* Current '/'. */
+	char *old; /* Old '/'. */
+	char dir_path[MAX_OSPATH];
+
+	if (path == NULL)
+	{
+		return false;
+	}
+
+	FS_DPrintf("%s(%s)\n", __func__, path);
+
+	/* ".." only as a whole segment; "Quake II..v8" is a name */
+	for (cur = (char *)path; (cur = strstr(cur, "..")) != NULL; cur++)
+	{
+		if ((cur == path || cur[-1] == '/' || cur[-1] == '\\') &&
+			(cur[2] == '\0' || cur[2] == '/' || cur[2] == '\\'))
+		{
+			Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+			return false;
+		}
+	}
+
+	if (path[0] == '\0' || path[1] == '\0')
+	{
+		return true;
+	}
+
+	if (Q_strlcpy(dir_path, path, sizeof(dir_path)) >= sizeof(dir_path))
+	{
+		return false;
+	}
+
+	cur = old = dir_path;
+
+	while (cur != NULL)
+	{
+		if ((cur - old) > 1)
+		{
+			*cur = '\0';
+
+#ifdef _WIN32
+			Sys_Mkdir(dir_path);
+#else
+			if (!Sys_IsDir(dir_path) && (mkdir(dir_path, 0755) != 0) &&
+				!Sys_IsDir(dir_path))
+			{
+				return false;
+			}
+#endif
+
+			*cur = '/';
+		}
+
+		old = cur;
+		cur = strchr(old + 1, '/');
+	}
+
+	return true;
+}
+
+/*
+ * The directories FS_CreatePathChecked made for path: those below its
+ * first there bytes, deepest first, each only while it is empty.
+ */
+void
+FS_RemoveCreatedPath(const char *path, size_t there)
+{
+#ifdef _WIN32
+	(void)path;
+	(void)there;
+#else
+	char dir[MAX_OSPATH];
+	char *cut;
+
+	if (Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir))
+	{
+		return;
+	}
+
+	/* the file's own name, then the directories */
+	while ((cut = strrchr(dir, '/')) != NULL)
+	{
+		*cut = '\0';
+
+		if (((size_t)(cut - dir) <= there) || (rmdir(dir) != 0))
+		{
+			return;
+		}
+	}
+#endif
+}
+
+/*
+ * Creates the directories needed to store the file path below its first
+ * baselen bytes, the directory the caller writes into. Unlike
+ * FS_CreatePath it never ends in Com_Error: true only when the base is a
+ * directory (it may be a link to one) and every component below it is a
+ * directory itself, there before or made here. False for a link or a
+ * file where a directory goes, for a directory that cannot be made, for
+ * a path that does not fit, and for a name below the base that is not a
+ * FS_SafeRelativeName or has an empty or "." component; then every
+ * directory this call made is removed again. there, when not NULL, gets
+ * the length of the part of path that was there, for
+ * FS_RemoveCreatedPath when a later step of the caller fails.
+ */
+qboolean
+FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
+{
+#ifdef _WIN32
+	/* its callers, upscale_textures and import_md5, write nothing there */
+	(void)path;
+	(void)baselen;
+	(void)there;
+
+	return false;
+#else
+	char dir[MAX_OSPATH];
+	struct stat st;
+	size_t kept = baselen;
+	char *cur;
+
+	if (!path || (baselen == 0) ||
+		(Q_strlcpy(dir, path, sizeof(dir)) >= sizeof(dir)) ||
+		(baselen >= strlen(dir)) || (dir[baselen] != '/') ||
+		!FS_SafeRelativeName(dir + baselen + 1) ||
+		strstr(dir + baselen, "//") || strstr(dir + baselen, "/./"))
+	{
+		return false;
+	}
+
+	/* the last component, the file's own name */
+	cur = strrchr(dir, '/') + 1;
+
+	if (!*cur || !strcmp(cur, "."))
+	{
+		return false;
+	}
+
+	dir[baselen] = '\0';
+
+	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
+	{
+		return false;
+	}
+
+	dir[baselen] = '/';
+
+	for (cur = strchr(dir + baselen + 1, '/'); cur; cur = strchr(cur + 1, '/'))
+	{
+		int ok;
+
+		*cur = '\0';
+
+		if (lstat(dir, &st) == 0)
+		{
+			ok = S_ISDIR(st.st_mode);
+			kept = (size_t)(cur - dir);
+		}
+		else
+		{
+			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
+
+			/* someone else made it since the lstat: as if it had been
+			   there, and not this call's to remove */
+			if (!ok && (errno == EEXIST) && (lstat(dir, &st) == 0) &&
+				S_ISDIR(st.st_mode))
+			{
+				ok = 1;
+				kept = (size_t)(cur - dir);
+			}
+		}
+
+		if (!ok)
+		{
+			/* dir ends at the component that failed, which was not made:
+			   it stands where the file's name would */
+			FS_RemoveCreatedPath(dir, kept);
+			return false;
+		}
+
+		*cur = '/';
+	}
+
+	if (there)
+	{
+		*there = kept;
+	}
+
+	return true;
+#endif
 }
 
 void
@@ -1686,6 +1898,12 @@ FS_AddDirToSearchPath(char *dir, qboolean create)
 
 	if (create)
 	{
+		/* Fatal on purpose: this runs while the search path is built, at
+		   start-up and from FS_BuildGameSpecificSearchPath, with the
+		   previous path already torn down, so a caller cannot be handed
+		   back a half built one. The game cvar's check leaves only a
+		   single name below the write directory, which a player would
+		   have to have made a file himself. */
 		FS_CreatePath(fs_gamedir);
 	}
 
