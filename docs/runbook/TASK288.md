@@ -77,7 +77,7 @@ empty (the `grep` error is ignored).
 ## The layout, before and after
 
 Measured on this pull request's source tree, with the fix, and on its base `86f292b6b`, which is on
-`main`. The commits after the fix change only this file and the check script, neither of which is built.
+`main`. The commits after the fix change only docs (this file and the runbook index) and the check script, none of which is built.
 
 | Struct | Side | Size | Offsets | Source |
 | --- | --- | --- | --- | --- |
