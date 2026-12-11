@@ -208,7 +208,7 @@ LogScreenAs(const char *what)
 
 			Com_Printf("%s: UIKit view insets left %.0f top %.0f right %.0f bottom %.0f, window insets left %.0f top %.0f "
 					"right %.0f bottom %.0f, scene interfaceOrientation %i\n", what, vi.left, vi.top, vi.right, vi.bottom,
-					wi.left, wi.top, wi.right, wi.bottom, (int)uiw.windowScene.interfaceOrientation);
+					wi.left, wi.top, wi.right, wi.bottom, (int)uiw.windowScene.effectiveGeometry.interfaceOrientation);
 		}
 	}
 #endif
