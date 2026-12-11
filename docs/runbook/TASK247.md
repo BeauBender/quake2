@@ -84,6 +84,22 @@ Measured on the engine at `edb63e0b8` (2026-11-29), before main was merged into 
 
 Game Mode engaged about 2 s after the launch and went off with the exit (the process was listed by `gamepolicyd`'s RunningBoard as `anon<quake2>` in this run). The adapter's reading of that window is `pre.game_mode=on`. Not shown: a control run of the bare `release/quake2` full screen, so this does not prove the bundle was the reason (the forum thread says a non-bundled process did not get it). One run, as the card says; the log is kept outside the repository with the card's other results.
 
+## Runs after the merge (2026-12-11)
+
+The engine is `54d628560`, the merge of main into this branch (`git diff --stat 54d628560 HEAD -- src Makefile` is empty at the hand-back). Built with `scripts/bench/bench.sh lock run build -- make -j4 macos-app` (exit 0); `plutil -p build/release/Quake2.app/Contents/Info.plist` shows `LSApplicationCategoryType` `public.app-category.action-games`, `GCSupportsGameMode` true, `LSSupportsGameMode` true, `NSHighResolutionCapable` true, `LSMinimumSystemVersion` 14.0, version 8.71. `Contents/MacOS/` holds `quake2`, `ref_metal.dylib`, `ref_metal.metallib` and `baseq2/game.dylib` (the targets build `ref_metal` only).
+
+The screen of the host was locked for both runs. Each ran `Contents/MacOS/quake2 -datadir "$Q2DATA" -portable +set vid_renderer metal +set s_initsound 0 +map base1`, where `$Q2DATA` is the owner's game data, read only, and was sent TERM by `timeout` (its status 124; the engine shut down cleanly, "0 unreleased" in `ref_metal`'s teardown).
+
+- Windowed (`+set vid_fullscreen 0`, 30 s): "Setting mode 9: 1024x640 (vid_fullscreen 0)", "Successfully loaded ref_metal.dylib as rendering backend.", "Loading library: game.dylib", "Map: base1". The game runs from the bundle.
+- Full screen (`+set vid_fullscreen 1`, 25 s, 09:53:08 to 09:53:33 local): "Setting mode 9: 1024x640 (vid_fullscreen 1)". `log show --predicate 'process == "gamepolicyd"'` over that window printed, beside RunningBoard's process-state lines:
+
+      09:53:09.077  Found game GameProcess(Optional("quake2"), pid=..., euid=..., labelReason=LSSupportsGameMode (Info.plist))
+      09:53:09.079  Game mode status is now paused.
+      09:53:09.079  Gaming session is now active with ID ...
+      09:53:09.081  UpdateGamingSessionState=true
+
+  and 1.5 s after the exit "Game mode status is now off". So `gamepolicyd` took the bundle for a game because of its Info.plist's `LSSupportsGameMode`, and held Game Mode paused rather than on: with the screen locked the game is not frontmost. The adapter's reading of such a window is `pre.game_mode=unknown` (neither "on" nor "off" in it). Game Mode on, full screen and frontmost, needs the screen unlocked; the November run above showed it then, on the older engine.
+
 ## Checks
 
 `bash tests/check-bench-quake2.sh`, `bash tests/check-ios.sh` (which now checks the game keys in the iOS, tvOS and visionOS templates, the macOS Info.plist and `make -n macos-app`'s layout, release and debug, with mutants) and the doc checks were run; outputs are in the hand-back.
