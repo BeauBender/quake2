@@ -322,12 +322,14 @@ fast check-no-tracked-memory.sh
 fast check-outpath-refusal.sh
 fast check-pin-chars.sh
 fast check-pins-latch.sh
+fast check-pins-prune.sh
 fast check-pins.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
 fast check-prune-branches.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
+fast check-create-path-callers.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh
