@@ -122,7 +122,10 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Run Cppcheck
       run: |
-        cppcheck -j 4 --enable=all --output-format=sarif \
+        # --check-level=exhaustive: the default (normal) level prints an
+        # information note on every run suggesting it (FIX252); the step took
+        # about 5 s at normal, so the deeper analysis is affordable.
+        cppcheck -j 4 --enable=all --check-level=exhaustive --output-format=sarif \
           --output-file=cppcheck_results.sarif --inconclusive --library=posix \
           --suppress=missingIncludeSystem \
           -DYQ2OSTYPE=\"Linux\" src
