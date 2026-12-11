@@ -22,6 +22,13 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 
 - **Sources:** every `.metal` file under `src/client/refresh/metal/`, each header one includes (its own includes
   followed) and every `common/*.h`, so a header no shader reaches yet is read: 20 shader files and 28 headers today.
+  An `#include` whose path, normalized, starts with `..` or `/` leaves the metal directory: it is refused by its own
+  line (`dup: an #include leaves the metal directory, not followed: <file>: "<path>"`) and not followed (FIX260).
+- **Functions:** a definition's head is a function's by its shape, a `(` (outside `__attribute__((...))`) before
+  its `{`, which a struct's, an enum's or a union's definition has not. So a function of a `struct`, `enum` or
+  `union` return type is a function, its body hashed, and the next function is read from its own head (FIX260:
+  before, a tag keyword before the `(` made the head a type's, its body was not hashed, and the search for a
+  typedef's name after its `}` ran into the next function, which was skipped as well).
 - **Normalization:** comments and preprocessor lines are dropped. Both branches of an `#if` stay. Each function
   body is cut into statements: after a `;`, `{` or `}` outside brackets, with a lone `}` joining the statement after
   it. Every local name becomes `$0`, `$1`, ... in the order it first appears. A local name is a parameter or a
@@ -48,7 +55,7 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
   function is possible too: the same run twice. Every pair must be on `dup_known` with its reason, and every listed
   pair must still be found. `dup_known` must hold exactly `dup_cap` lines. `dup_cap` is lowered with each line
   struck off and never raised, as TASK262's `cm_cap`. A key listed twice, here or in `menu_exempt`, is refused.
-- **Cost:** about 0.4 s for the tree (measured). Each of the 9 mutants and 2 controls copies the shader
+- **Cost:** about 0.4 s for the tree (measured). Each of the 13 mutants and 3 controls copies the shader
   directory and runs it again.
 
 What it misses, by design:
@@ -80,7 +87,15 @@ Each mutant is refused by its own line alone, and each control passes (`RM_CHECK
   duplicate-body mutant header: dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (lines 4 and 93, 1 hash)
   duplicate-body mutant rtdirrun: dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (lines 404 and 178, 2 hashes)
   duplicate-body mutant dupkey: dup: a dup_known key is listed twice: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice
+  duplicate-body mutant structret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant swallow: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 185, 1 hash)
+  duplicate-body mutant enumret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant structdef: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 179, 1 hash)
+  duplicate-body mutant include: dup: an #include leaves the metal directory, not followed: rm_rtshadow_rs.metal: "../rm_fresh_outside.h"
 ```
+
+(`structdef` is the third control; it is refused by the `copy`'s line, as it must be, and counted with the
+controls.)
 
 - `copy`: `rm_rts_px_term`'s body, unmarked, under a new name in a scratch copy of `rm_rtshadow_rs.metal`.
 - `renamed`: the same, with every local (`pidx`, `pvis`, `t` and `i`) and every parameter (`s`, `w` and `lights`)
@@ -98,6 +113,16 @@ Each mutant is refused by its own line alone, and each control passes (`RM_CHECK
 - `dupkey`: the `copy` with its pair on the list twice and `dup_cap` raised by 2, so only the repeated key refuses it.
 - `swapped` and `swaprun` (the controls): a function of 4 statements, and one of 10, beside the same text with two
   float parameters swapped in the signature. Unswapped, each must be refused (1 and 4 hashes), so the control is live.
+- `structret` and `enumret` (FIX260): the `copy` under a `static inline struct rm_fresh_s` and a `static inline enum
+  rm_fresh_e` return type. Before the shape rule, each was read as a type's definition and passed.
+- `swallow` (FIX260): a 3-statement `static inline struct rm_fresh_s rm_fresh_mk(float v)` helper, then the `copy`
+  under its own `float3` head. Before the shape rule, the helper was a type's definition and the search for its
+  typedef's name ran into the `copy`, which was not read either.
+- `structdef` (FIX260, a control): `struct rm_fresh_s { float v; };`, then the `copy`. A tag's definition is still
+  no function, and the `copy` after it is still refused by its own line.
+- `include` (FIX260): `#include "../rm_fresh_outside.h"` appended to `rm_rtshadow_rs.metal`, a header beside the
+  scratch shader directory that holds the `copy`. Refused by the include's line alone; before, the header was
+  followed and the `copy` in it was refused as `../rm_fresh_outside.h:rm_rts_fresh_term`, another line.
 
 The targets the mutants edit, counted on this commit: `^rm_rts_px_term(` 1, `^rm_rtao_px(` 1 and its `^{$` 1,
 `mtl_rtm_math.h`'s `return b.u;` 1, and for `rtdirrun` `lights\[k\.i\[j\]\];` 1 in `rm_rtdir.metal`;
@@ -108,6 +133,22 @@ comparison both controls fail:
 check-ref-metal: the duplicate-body check refuses the same text with its parameters swapped (swapped)
 check-ref-metal: the duplicate-body check refuses the same text with its parameters swapped (swaprun)
 ```
+
+Against `rs.py` before FIX260 (commit 248ab8619), with these mutants, the four FIX260 mutants fail and the
+`structdef` control still passes:
+
+```
+check-ref-metal: the duplicate-body check passes the mutant (structret)
+check-ref-metal: the duplicate-body check passes the mutant (swallow)
+check-ref-metal: the duplicate-body check passes the mutant (enumret)
+  duplicate-body mutant structdef: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 179, 1 hash)
+dup: a repeated function body: ../rm_fresh_outside.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (lines 4 and 93, 1 hash)
+check-ref-metal: the duplicate-body mutant (include) is refused by another line than its own
+check-ref-metal: the duplicate-body check refused 9 of its 13 mutants
+```
+
+On the tree the shape rule changes nothing: both `rs.py`s count 20 shader files and 30 headers, 233 bodies and
+1835 runs of 8, 44 repeated pairs.
 
 ### The allowlist: 44 pairs, `dup_cap` 44
 
