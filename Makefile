@@ -1845,7 +1845,7 @@ macos-app: client game ref_metal
 	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
 	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
 		if [ -f "$$f" ]; then \
-			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/'; \
+			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
 		fi; \
 	done
 endif
