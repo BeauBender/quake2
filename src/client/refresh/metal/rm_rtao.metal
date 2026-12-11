@@ -491,15 +491,6 @@ rm_rtao_upsample(depth2d<float, access::read> depth [[texture(0)]],
 	rm_rtao_count_fallbacks(counts, fell);
 }
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t) */
-struct rm_rtt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
-
 /*
  * RT7's temporal accumulation of the AO (TASK59 slice 1), after the trace
  * in the same encoder, only while r_rt_temporal is above 0: each pixel's
@@ -524,7 +515,7 @@ rm_rtao_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtao_view &v [[buffer(0)]],
 		device atomic_uint *counts [[buffer(6)]],
-		constant rm_rtt_view &t [[buffer(9)]],
+		constant mtl_rtt_view_t &t [[buffer(9)]],
 		constant uint &count [[buffer(11)]],
 		uint2 px [[thread_position_in_grid]])
 {

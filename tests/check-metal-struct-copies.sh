@@ -250,7 +250,7 @@ mutant copy-readded rm_rtao.metal "struct rm_rtt_view has the fields of $MDIR/co
 mutant name-taken rm_rtptemporal.metal "struct mtl_rtt_view: $MDIR/common/mtl_rtt_math.h defines mtl_rtt_view_t" "$taken"
 mutant copy-renamed rm_rtsun.metal "struct rm_rtx_view has the fields of" "$renamed"
 mutant assert-removed common/mtl_rtt_math.h "no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion" '/_Static_assert(sizeof(mtl_rtt_view_t)/d'
-mutant assert-disagrees rm_rtdir.metal "dir-size is 208" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
+mutant assert-disagrees rm_rtdir.metal "dir-size is 192, rm_rtdir.metal says 208" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
