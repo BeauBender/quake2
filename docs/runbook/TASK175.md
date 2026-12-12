@@ -623,28 +623,62 @@ arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_poin
   copies, each failed the check.
 - `tests/check-tvos.sh` (d2): the new site with nine mutants of its guard (widened to iOS, tvOS, macOS, every Apple
   platform, everything; `defined` alone; negated; the simulator only).
-- Results: `videomenu_test: 4027 checks, 0 failed` (4065 in its iOS build); `yq2test: 682 tests, 0 failed`;
+- Results: `videomenu_test: 97471 checks, 0 failed` (97635 in its iOS build); `menukey_test: 73 checks, 0 failed`;
+  `yq2test: 682 tests, 0 failed`;
   `check-visionos: ok (195 objects for the visionOS simulator, platform 12, the iOS simulator's list)`;
   `check-tvos: ok (195 objects for the tvOS simulator, platform 8, the iOS simulator's list)`;
   `check-ios: ok (86 mutants refused; 211 smoke selftest cases; 65 device selftest cases; 195 objects for the
   simulator; 195 for a device; ios_objects)`.
 
+### Pressed in the simulator
+
+Run on 2026-12-11 on an Apple Vision Pro simulator (visionOS 27.2, window 1280x720 points, 2560x1440 pixels, real
+data) with a throwaway XCUITest bundle outside the repository that presses at a coordinate; `simctl` has no pointer
+command. Nothing was added to the product for it. `SIMCTL_CHILD_SDL_EVENT_LOGGING=2` before `scripts/ios-sim.sh`
+puts SDL's events in the console log beside the engine's lines.
+
+XCUITest has two traps on visionOS. A coordinate must be taken from the app's main window: from the app element it
+fails with `Received invalid scene ID (nil) from Accessibility`. And an offset of X, Y from that window's
+`coordinate(withNormalizedOffset: (0, 0))` is measured from the window's centre with y up, so a place x, y from the
+top left is the offset (x - width / 2, height / 2 - y). Before that was known, presses synthesized without an error
+and never reached the engine.
+
+26 presses, and for each one the `Menu press at` line had the place pressed, the first press of a run and a press
+elsewhere after it included. No place was stale or 0 0.
+
+| Pressed (points) | Result |
+| --- | --- |
+| an empty place of the main menu, 1089 300 | nothing |
+| `options`, not the current item, 642 351 | the options menu opens |
+| `always run` twice, 687 373 | no to yes, yes to no |
+| `mouse speed` right of the knob, 843 353; left of it twice, 690 353; on its name, 580 353 | 3.0 to 3.5; to 3.0, to 2.5; stays 2.5 |
+| `crosshair` four times, 700 453 | cross, dot, angle, none, cross |
+| an empty place of the options menu, 1100 453 | nothing |
+| `quit` (greyed), the first press of its run, 590 514 | the cursor goes there, the bar says "close Quake II from the app switcher", the app stays |
+| `video`, 600 433 | the video menu opens |
+| `multisampling` (greyed), 728 409 | stays off |
+| `texture filter` five times, 728 429 | standard, trilinear, custom, pixelated, linear, standard |
+| `ray tracing...`, 508 489 | the page opens, greyed, with its reason |
+| `AO scale` (greyed), 437 410 | takes the cursor, stays 1/2 |
+| `optimizer...`, 267 530 | the page opens |
+| `preset name`, 505 370, then `target`, 505 350 (the two frames that overlap) | each takes the cursor; the first brings the keyboard up |
+
+A synthetic press arrives as a direct touch: a `UIView` in the probe's own app gets `UITouch` type direct, and the
+engine's SDL log has a motion, a left button from the touch mouse and a finger down at the same place, the first of
+the two ways in the trace. It is not a look-and-pinch, and says nothing of which type a pinch has. The scaler and
+the optimizer's priorities, where the refused choices are, are greyed in the simulator (no MetalFX there), so only
+the host tests press those.
+
 ### Left for a person
 
-`simctl` has no pointer command, so no press was sent in the simulator. With the visionOS simulator and real data
-(`DATA/baseq2/*.pak`), and an `OUT` directory outside the checkout:
+On a headset, by looking and pinching, with a build made with `developer 1`:
 
-1. `IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --out OUT --data DATA --launch "+set developer 1"`.
-   The device is shut down and deleted at the end.
-2. Click in the window to leave the attract loop. The main menu opens.
-3. Click `options`, which is not the current item. The options menu must open. `OUT/console.log` must have a
-   `Menu press at` line with a place on that word. If the place is that of the click before, or 0 0, the pinch
-   came as an indirect pointer without a motion (the trace above): report it.
-4. Click the empty part of the window: nothing must happen.
-5. Click `always run` twice: it changes and changes back. Click a slider right and left of its knob: one step each.
-6. In the main menu click `quit`: the cursor goes there, its reason shows, and the app stays.
-7. On a headset, the same by looking and pinching. A row is 20 points high, less than Apple's advice of 60 for a
-   target, so say whether rows are missed; `r_menuscale` makes them larger.
+1. In the main menu pinch on `options`, which is not the current item, then on something else. The console must have
+   a `Menu press at` line with each place. If it is the place of the pinch before, or 0 0, the pinch came as an
+   indirect pointer without a motion (the trace above): report it.
+2. A row is 20 points high, less than Apple's advice of 60 for a target, so say whether rows are missed;
+   `r_menuscale` makes them larger.
+3. Video, renderer options: pinch the MetalFX scaler through all its choices and back to the first.
 
 There is no press for "back": leaving a menu takes Escape, the pad's B or the keyboard, as before this slice.
 
@@ -672,7 +706,8 @@ There is no press for "back": leaving a menu takes Escape, the pad's B or the ke
   failed before.
 - A person's check of a real pinch and of typing on the visionOS keyboard (slice 2c-1's proof stops at the
   engine log and the plist).
-- A real pinch on a menu item, slice 2c-3's steps ("Left for a person"). The hit test is there since that slice.
+- A real pinch on a menu item on a headset, slice 2c-3's steps ("Left for a person"). Synthetic presses in the
+  simulator work since that slice.
 - A person's resize of the visionOS window (dragging its corner in a simulator or on a device). Slice 2c-2 shows
   the engine does not set the size and follows whatever the window has; nothing from the command line changes the
   window itself (`simctl` has no resize command).
