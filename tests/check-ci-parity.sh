@@ -534,6 +534,29 @@ jobs_ok() {
 	[ "$_s" -eq 0 ]
 }
 
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX") || exit 1
+trap 'rm -rf "${tmp:?}"' EXIT
+mkdir "$tmp/memo" || exit 1
+
+# skips_once <file> <allow-list>: what skips prints. skips reads the file's
+# name, its text and the allow list and nothing else, so for a name whose
+# text and list are byte for byte those it was first asked about here the
+# first answer is printed again (PERF8: each of the self-test's copies
+# changes one file of some 75); anything else is read
+skips_once() {
+	_mm=$tmp/memo/${1##*/}
+	if [ -f "$_mm.out" ] && cmp -s "$1" "$_mm.src" && cmp -s "$2" "$_mm.al"; then
+		cat "$_mm.out"
+		return
+	fi
+	skips "$1" "$2" > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
+	cat "$tmp/memo/new"
+	# the answer is moved into place last and whole, and only the first is kept
+	if [ ! -f "$_mm.out" ] && cp "$1" "$_mm.src" && cp "$2" "$_mm.al"; then
+		mv "$tmp/memo/new" "$_mm.out"
+	fi
+}
+
 # parity <root>: prints every problem of the tree at <root>; fails on any
 parity() {
 	_r=$1 _pf=0
@@ -588,7 +611,7 @@ parity() {
 			_pf=1
 		fi
 		[ "$_n" != "$me.sh" ] || continue
-		_s=$(skips "$_f" "$_al")
+		_s=$(skips_once "$_f" "$_al")
 		if [ -n "$_s" ]; then
 			printf '%s\n' "$_s" | sed "s|^allow: |tests/ci-skip-allow.txt: tests/$_n: |; s|^\([0-9]\)|tests/$_n:\1|; s|^tests/$_n:\([1-9][0-9]*:.*\)|tests/$_n:\1 (a skip with no <NAME>_REQUIRE guard that fails it, and not in tests/ci-skip-allow.txt)|; s|^|$me: |"
 			_pf=1
@@ -611,8 +634,6 @@ if ! parity .; then
 fi
 
 # the self-test, on scratch copies
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
 mutants=0
 # copy <dir>: the files parity reads, copied to <dir>
 copy() {
