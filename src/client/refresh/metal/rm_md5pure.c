@@ -417,8 +417,8 @@ rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_
 			far = fmaxf(far, fabsf(off[j]));
 			size = fmaxf(size, half);
 
-			/* not so for a number that is none, nor past a float's range (an MD2's scale is any float) */
-			at[i].fits = at[i].fits && (half <= RM_MD5_NEAR) && isfinite(off[j]);
+			/* not so for a number that is none, nor past what an MD5's position may be (an MD2's scale is any float) */
+			at[i].fits = at[i].fits && (half <= RM_MD5_NEAR) && (fabsf(off[j]) <= MD5_MAX_COORD);
 		}
 
 		for (j = 0; j < 3; j++)

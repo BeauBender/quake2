@@ -500,6 +500,15 @@ TEST(rm_md5_place_whole_animation)
 	md2[8][1][2] = INFINITY;
 	rm_md5_place(1, (const rm_md5_box_t *)&md2[8], (const rm_md5_box_t *)&md5[8], at);
 	t_shift(at, 0, 0, 0, 0);
+
+	/* a shift is at most what the parser takes for a position, so a vertex it moves stays a number */
+	t_boxes(0, md2, md5, 65536, 0, 0, 0);
+	t_boxes(1, md2, md5, 0, -65540, 0, 0);
+	t_boxes(2, md2, md5, 0, 0, 1e30f, 0);
+	rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+	t_shift(at, 0, 65536, 0, 0);
+	t_shift(at, 1, 0, 0, 0);
+	t_shift(at, 2, 0, 0, 0);
 }
 
 /* one frame off by (x y z) and half a size of (gx gy gz) more */

@@ -339,8 +339,12 @@ flyer's blades, the tesla mine and the grenade once thrown.
   for one frame, and the two cannot be lerped into each other.
 - **A missing `.md5scale`** (an import from before this slice) draws the model as
   before, and after the first of the nine models that should have one is loaded the
-  console says once to run `import_md5` again. A model that is refused does not. A broken one refuses the whole MD5, with
-  its line, so nothing is drawn half hidden.
+  console says once to run `import_md5` again. A model that is refused does not.
+  A broken one refuses the whole MD5, with its line, so nothing is drawn half hidden.
+- **A server can send a `.md5scale`** for a model that has none, as it can send any
+  missing model file: the download filter treats it as the other MD5 types. It can
+  hide or enlarge what is drawn and stays on disk, and it needs `r_md5 1`. The
+  server's box still decides a hit.
 
 ### The survey, before and after
 
