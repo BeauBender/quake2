@@ -555,8 +555,9 @@ assert_mac_layout() # <make -n macos-app output> <root: release|debug>
 	grep -F "cp 'build/macos-14.0/$2/bin/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
 	grep -F "cp 'build/macos-14.0/$2/bin/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
 	grep -F "$app/Contents/Info.plist" "$1" >/dev/null || { echo "no $app/Contents/Info.plist"; rc=1; }
-	grep -F "ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
-	grep -F "ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
+	# the copy names the build's directory; the removal before it, the bundle's
+	grep -F "'build/macos-14.0/$2/bin'/ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
+	grep -F "'build/macos-14.0/$2/bin'/ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
 	grep -E "(^|[^/a-z])(release|debug)/Quake2\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
 	# with -portable, Contents/MacOS/baseq2/ holds the player's config.cfg
 	# and saves: a rebuild replaces files by name, never a directory, so no
@@ -604,8 +605,11 @@ for root in release debug; do
 done
 sed -e "s|baseq2/game.dylib' 'build|baseq2/other.dylib' 'build|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle without game.dylib" "baseq2/game.dylib is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
-sed -e 's|ref_\*\.metallib|ref_x.metallib|' "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+# the copy alone loses its file; the removal of an older one stays
+sed -e "s|/bin'/ref_\*\.metallib|/bin'/ref_x.metallib|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
 refused "bundle without the shader library" "the shader library is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+sed -e "s|/bin'/ref_\*\.dylib|/bin'/ref_x.dylib|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without the renderers" "the renderer libraries are not copied" assert_mac_layout "${m:?}/mac-bad.make" release
 # both go into a single-quoted sed expression: a quote would end it
 refused "MACOS_BUNDLE_ID with a quote" "MACOS_BUNDLE_ID may hold letters" make -n macos-app "MACOS_BUNDLE_ID=x'y"
 refused "MACOS_MIN with a quote" "MACOS_MIN must be a version" make -n macos-app "MACOS_MIN=14.0'"
