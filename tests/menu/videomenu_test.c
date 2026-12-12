@@ -2251,7 +2251,7 @@ test_pointer_hits_every_type(void)
 	PtOpen(1);
 	CHECK(Menu_HitTest(&pt_menu, -1, -1, 1) == -1, "no position");
 	CHECK(Menu_HitTest(&pt_menu, -1e30f, 14, 1) == -1 && Menu_HitTest(&pt_menu, 1e30f, 1e30f, 1) == -1, "huge");
-	CHECK(Menu_HitTest(&pt_menu, NAN, NAN, 1) == -1, "not a number");
+	CHECK(Menu_HitTest(&pt_menu, NAN, NAN, 1) == -1 && Menu_HitTest(&pt_menu, 300, NAN, 1) == -1, "not a number");
 	pt_menu.nitems = 0;
 	CHECK(PtHit(0, 0) == -1, "a menu that draws itself has no item");
 	test_scale = 1;
@@ -2555,13 +2555,14 @@ test_pointer_cycles_every_spin_control(void)
 		for (int i = 0; i < m->nitems; i++)
 		{
 			menulist_s *l = m->items[i];
-			const int was = l->curvalue;
-			int presses = 0;
+			int was, presses = 0;
 
 			if (l->generic.type != MTYPE_SPINCONTROL || (l->generic.flags & QMF_GRAYED))
 			{
 				continue;
 			}
+
+			was = l->curvalue;
 
 			do
 			{
@@ -2670,10 +2671,10 @@ test_pointer_press(void)
 	PtPress(16 + 93 / 2.0f, 54);
 	CHECK(fabs(Cvar_VariableValue("pt_slide") - 0.6) < 0.001, "the knob's right half: %g", Cvar_VariableValue("pt_slide"));
 
-	/* a slider of absolute values keeps the sign */
+	/* a slider of absolute values keeps the sign; between the ends of -0.5 and 0.5 it is left of the knob */
 	pt_slider.abs = true;
 	SetCv("pt_slide", "-0.5");
-	PtPress(20, 54);
+	PtPress(16 + 50 / 2.0f, 54);
 	CHECK(fabs(Cvar_VariableValue("pt_slide") + 0.4) < 0.001, "left, below zero: %g", Cvar_VariableValue("pt_slide"));
 	PtPress(100, 54);
 	CHECK(fabs(Cvar_VariableValue("pt_slide") + 0.5) < 0.001, "right, below zero: %g", Cvar_VariableValue("pt_slide"));

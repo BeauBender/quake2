@@ -1117,42 +1117,50 @@ SpinControl_Draw(menulist_s *s)
 	}
 }
 
-/* The widest "first or second" two key names draw beside their action. */
-#define BINDING_CHARS 24
+/*
+ * The widest "first or second" two key names draw beside their action:
+ * SC_THOUSANDSSEPARATOR and SC_DECIMALSEPARATOR, 21 and 19 letters, and 4
+ * for the "or" between them.
+ */
+#define BINDING_CHARS 44
 
 /*
- * The box the item is drawn in, in pixels: what the *_Draw functions above
- * cover, in the same arithmetic, and one unit more above and below, so that
- * the rows of a list, 10 units apart and 8 high, leave no gap. False for an
- * item that cannot be selected.
+ * How far the position is, in pixels, above or below the letters the item
+ * draws: what the *_Draw functions above cover, in the same arithmetic. 0
+ * on the letters, and -1 off the item, which reaches one unit more above
+ * and below, so that the rows of a list, 10 units apart and 8 high, leave
+ * no gap, and a field as far as its frame. -1 for an item that cannot be
+ * selected.
  */
-static qboolean
-Menu_ItemBox(const menuframework_s *m, const menucommon_s *item, float scale,
-		float *x0, float *y0, float *x1, float *y1)
+static float
+Menu_ItemDistance(const menuframework_s *m, const menucommon_s *item, float px,
+		float py, float scale)
 {
 	const float chr = 8 * scale;
-	const float x = m->x + item->x;
+	const int x = m->x + item->x;
+	const int lcol = x + LCOLUMN_OFFSET * scale;
+	const int rcol = x + RCOLUMN_OFFSET * scale;
+	const int top = (m->y + item->y) * scale;
 	const int name = item->name ? (int)strlen(item->name) : 0;
-	int top = 0, rows = 8, right = 0;
+	int left = lcol - (name - 1) * chr;	/* the name ends in its column */
+	float end = lcol + chr, dist = 0;
+	int right = 0, rows = 8, frame = 0;
 
 	if (item->type == MTYPE_SEPARATOR || (item->flags & QMF_INACTIVE))
 	{
-		return false;
+		return -1;
 	}
 
 	if (item->type == MTYPE_BITMAP)
 	{
 		const menubitmap_s *b = (const menubitmap_s *)item;
+		const int bx = item->x * scale, by = item->y * scale;
 
-		*x0 = item->x * scale;
-		*y0 = item->y * scale;
-		*x1 = *x0 + b->width * scale;
-		*y1 = *y0 + b->height * scale;
-
-		return true;
+		return (px >= bx && px < bx + b->width * scale &&
+			py >= by && py < by + b->height * scale) ? 0 : -1;
 	}
 
-	/* the right column: its letters from RCOLUMN_OFFSET on */
+	/* the letters from the right column on */
 	switch (item->type)
 	{
 		case MTYPE_SLIDER:
@@ -1161,8 +1169,7 @@ Menu_ItemBox(const menuframework_s *m, const menucommon_s *item, float scale,
 
 		case MTYPE_FIELD:
 			right = ((const menufield_s *)item)->visible_length + 2;
-			top = -4;
-			rows = 16;
+			frame = 4;
 			break;
 
 		case MTYPE_SPINCONTROL:
@@ -1182,102 +1189,135 @@ Menu_ItemBox(const menuframework_s *m, const menucommon_s *item, float scale,
 
 		case MTYPE_ACTION:
 			right = item->ownerdraw ? BINDING_CHARS : 0;
+
+			if (item->flags & QMF_LEFT_JUSTIFY)
+			{
+				left = lcol;
+				end = lcol + name * chr;
+			}
 			break;
 	}
 
-	if (item->type == MTYPE_ACTION && (item->flags & QMF_LEFT_JUSTIFY))
+	if (right)
 	{
-		*x0 = x + LCOLUMN_OFFSET * scale;
-		*x1 = *x0 + name * chr;
-	}
-	else
-	{
-		/* the name ends one letter right of its column */
-		*x1 = x + LCOLUMN_OFFSET * scale + chr;
-		*x0 = *x1 - name * chr;
-
-		if (right)
-		{
-			*x1 = x + RCOLUMN_OFFSET * scale + right * chr;
-			*x0 = name ? *x0 : x + RCOLUMN_OFFSET * scale;
-		}
+		left = name ? left : rcol;
+		end = x + RCOLUMN_OFFSET * scale + right * chr;
 	}
 
-	*y0 = (m->y + item->y + top - 1) * scale;
-	*y1 = (m->y + item->y + top + rows + 1) * scale;
+	if (!(py >= top))
+	{
+		dist = top - py;
+	}
+	else if (py > top + rows * scale)
+	{
+		dist = py - (top + rows * scale);
+	}
 
-	return true;
+	if (!(px >= left && px < end && dist <= (frame + 1) * scale))
+	{
+		return -1;
+	}
+
+	return dist;
 }
 
 int
 Menu_HitTest(const menuframework_s *m, float px, float py, float scale)
 {
-	float x0, y0, x1, y1;
-	int i;
+	float best = -1;
+	int i, hit = -1;
 
+	/* where two items reach, the one whose letters are nearer; halfway
+	   between them, the later one */
 	for (i = 0; i < m->nitems; i++)
 	{
-		if (Menu_ItemBox(m, (const menucommon_s *)m->items[i], scale, &x0, &y0, &x1, &y1) &&
-			px >= x0 && px < x1 && py >= y0 && py < y1)
+		const float dist = Menu_ItemDistance(m, (const menucommon_s *)m->items[i], px, py, scale);
+
+		if (dist >= 0 && (hit < 0 || dist <= best))
 		{
-			return i;
+			best = dist;
+			hit = i;
 		}
 	}
 
-	return -1;
+	return hit;
+}
+
+/*
+ * A press on a spin control is its next choice, and after the last the
+ * first: a pointer has no Left. The callback may refuse a choice by putting
+ * the value back, then the one after it is tried, until one is taken or all
+ * were refused. After the callback only the control's own value and list are
+ * read, never the menu, which it may have closed or built again: the items
+ * are static, so that is safe, and a new list ends the search.
+ */
+static qboolean
+Menu_PointerSpin(menulist_s *l)
+{
+	const char **names = l->itemnames;
+	const int was = l->curvalue;
+	const int num = names ? NumItemNames(names) : 0;
+	int i, next = was;
+
+	for (i = 0; i < num; i++)
+	{
+		next = (next < 0 || next >= num - 1) ? 0 : next + 1;
+
+		if (next == was)
+		{
+			break;
+		}
+
+		l->curvalue = next;
+
+		if (l->generic.callback)
+		{
+			l->generic.callback(l);
+		}
+
+		if (l->curvalue != was || l->itemnames != names)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /*
  * A press on a slider is Left or Right, whichever moves the knob towards
- * it, and nothing on the slider's name. A press on a spin control is Right,
- * and on its last choice goes back to the first: a pointer has no Left.
+ * it, and nothing on the slider's name.
  */
 static qboolean
 Menu_PointerSlide(menuframework_s *m, menucommon_s *item, float px, float scale)
 {
+	const menuslider_s *s = (const menuslider_s *)item;
+	const float rcol = m->x + item->x + RCOLUMN_OFFSET * scale;
+	float value;
+
 	if (item->flags & QMF_GRAYED)
 	{
 		return false;
 	}
 
-	if (item->type == MTYPE_SLIDER)
+	if (item->type == MTYPE_SPINCONTROL)
 	{
-		const menuslider_s *s = (const menuslider_s *)item;
-		const float rcol = m->x + item->x + RCOLUMN_OFFSET * scale;
-		float value;
-
-		if (!s->cvar || px < rcol)
-		{
-			return false;
-		}
-
-		value = Cvar_VariableValue(s->cvar);
-
-		if (s->abs && value < 0)
-		{
-			value = -value;
-		}
-
-		return Menu_SlideItem(m, px < rcol + Slider_Knob(s, value, scale) + 4 * scale ? -1 : 1);
+		return Menu_PointerSpin((menulist_s *)item);
 	}
-	else
+
+	if (!s->cvar || px < rcol)
 	{
-		menulist_s *l = (menulist_s *)item;
-
-		if (l->itemnames && l->itemnames[0] && l->curvalue == NumItemNames(l->itemnames) - 1)
-		{
-			l->curvalue = 0;
-
-			if (item->callback)
-			{
-				item->callback(item);
-			}
-
-			return true;
-		}
-
-		return Menu_SlideItem(m, 1);
+		return false;
 	}
+
+	value = Cvar_VariableValue(s->cvar);
+
+	if (s->abs && value < 0)
+	{
+		value = -value;
+	}
+
+	return Menu_SlideItem(m, px < rcol + Slider_Knob(s, value, scale) + 4 * scale ? -1 : 1);
 }
 
 const char *
