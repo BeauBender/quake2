@@ -907,7 +907,7 @@ q2_run() {
 		# the demo is hashed where it is used (FIX248): the copy the engine
 		# plays must be the file the preflight hashed and recorded
 		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
-		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		_qr_h=$(shasum -a 256 < "$_qr_home/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
 		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
 			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
 			return 1
