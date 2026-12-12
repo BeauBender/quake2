@@ -598,8 +598,9 @@ gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_
 	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
 	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
 }
-gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
-	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, a
+	# q2_game_mode without its branch for a failed log ends at the failure with no verdict, which reads as unknown, the
+	# right answer; so the missing branch would not be seen
 	set +e
 	gp_stub "${T:?}/gp-onfail"
 	: > "${BENCH_TMP:?}/pre"
