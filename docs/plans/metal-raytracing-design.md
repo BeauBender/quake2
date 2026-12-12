@@ -1794,7 +1794,7 @@ they were taken are in `docs/runbook/TASK54.md`.
 | Check at startup (`MTLDevice`) | Enables |
 |---|---|
 | `supportsFamily(.apple6)` and `supportsRaytracing` | compute RT passes (TASK24); M1 is apple7 |
-| `supportsFamily(.apple9)` and `supportsRaytracingFromRender` | render-stage intersection: shadows and AO move into the lighting-resolve fragment shader, no separate dispatches or history reprojection for shadows (TASK25); M3 and later. Under option A the resolve runs at the internal size; under option E it runs at the output size, so the queries go to a fragment pass at each effect's size instead (section 2, RT9) |
+| `supportsFamily(.apple9)` and `supportsRaytracingFromRender` | render-stage intersection: shadows and AO move into the lighting-resolve fragment shader, no separate dispatches or history reprojection for shadows (TASK25); M3 and later. Under option A the resolve runs at the internal size; under option E it runs at the output size, so the queries go to a fragment pass at each effect's size instead (section 2, RT9). The water reflections go to a fragment pass after the resolve at every scale, since a hit takes its colour from the resolved picture (TASK25, `docs/runbook/TASK25.md`); the sun has no render-stage path |
 | neither | the effect cvars (the `r_rt_*` cvars that switch an effect on, such as `r_rt_shadows`) are forced to 0 and reported as unavailable in `vid_restart` output; `r_rt_scale`, once RT11 adds it, reads 1 (section 2); the rasterizer path is byte-identical to RT off |
 
 The VM's paravirtual GPU reports no ray-tracing support: TASK24 builds

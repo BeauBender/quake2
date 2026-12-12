@@ -236,7 +236,10 @@ an M1 Max; frame-time validation on the M6. Estimate: 3k to 5k lines.
 Gated on `supportsRaytracingFromRender` (apple9): move the shadow and
 reflection queries into the fragment stage, eliminate the compute round
 trip, tune for hardware intersection. This is the only phase that cannot
-start without the M6. Estimate: 1k to 2k lines.
+start without the M6. Estimate: 1k to 2k lines. Done behind `r_rt_stage 1`
+for the shadows and the ambient occlusion (TASK61) and the water
+reflections (TASK25's first slice, `docs/runbook/TASK25.md`); the sun is
+left on the compute path.
 
 ### Phase G — path tracing (optional, T2)
 

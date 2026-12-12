@@ -1195,8 +1195,9 @@ apple11 take apple9's path); from apple9 on with
 but by default the compute path runs there too, and `r_rt_stage 1` moves
 the shadows' and the ambient occlusion's queries into the lighting resolve
 (below an effect scale of `1`, into a fragment pass at the effect's size)
+and the water reflections' into a fragment pass after it
 (`ref_metal: ray tracing: compute path (apple9, supportsRaytracing;
-render-stage available: r_rt_stage 1 for the shadows and the AO)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
+render-stage available: r_rt_stage 1 for the shadows, the AO and the water)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
 ray-tracing effects read 0` on the build VM). With none, the effect
 switches `r_rt_ao`, `r_rt_shadows`, `r_rt_sun` and `r_rt_water` read `0`, even when the
 configuration or the command line set them, and one set at the console
@@ -1670,10 +1671,12 @@ is.
   and a fraction is cut to the whole number below it. Cheat-protected:
   reset to `0` in multiplayer. Applies from the next frame.
 
-* **r_rt_stage**: Development (TASK61): where the Metal renderer's
-  ray-traced shadows (`r_rt_shadows`) and ambient occlusion (`r_rt_ao`)
-  query their rays. `0` (the default) is each effect's compute pass
-  between the G-buffer raster and the lighting resolve, on every device.
+* **r_rt_stage**: Development (TASK61, TASK25): where the Metal renderer's
+  ray-traced shadows (`r_rt_shadows`), ambient occlusion (`r_rt_ao`) and
+  water reflections (`r_rt_water`) query their rays. `0` (the default) is
+  each effect's compute pass, on every device (the shadows' and the
+  ambient occlusion's between the G-buffer raster and the lighting
+  resolve, the water's after it).
   `1` (any value from `1` up) moves the queries into the lighting
   resolve's fragment shader, at the resolve's size, on a device whose
   ray-tracing path is render-stage (apple9 with
@@ -1694,7 +1697,14 @@ is.
   either not traced in the view or in the lighting resolve too (the
   shadows' compute resolve, which also draws them at a scale below `1`,
   reads the AO's light); with both in the lighting resolve one resolve
-  draws both. Otherwise each effect's compute pass runs as before. Both
+  draws both. The water reflections go there whatever the other effects
+  do, at every `r_rt_water_scale` and at every value of `r_rt_temporal`
+  and `r_rt_water_show`: their queries run in a fragment pass of their
+  own after the lighting resolve, at the traced size, since a reflection
+  takes its colour from the resolved picture; what follows the trace (the
+  reduced sizes' blur and upsample, the blend) is the same on both paths.
+  The sun (`r_rt_sun`) has no render-stage path. Otherwise each effect's
+  compute pass runs as before. Both
   paths draw the same picture (the card's pins compare them
   within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
   comparison). The shadows on the render stage take their ray counts
@@ -1703,7 +1713,9 @@ is.
   upsample below a scale of `1`, and `-` in the lighting resolve, whose
   time is not the shadows' alone. The ambient occlusion on the render
   stage takes no ray counts and no GPU time (`r_rt_stats 2` prints no AO
-  line for it). The renderer says which
+  line for it). The water's line counts the same rays on both paths; on
+  the render stage its time is the fragment pass's, and the three parts
+  of it (compact, trace, span) are `-`. The renderer says which
   path each effect takes whenever that changes:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
@@ -1712,7 +1724,9 @@ is.
   resolve or the pass at the effect size could not be made, whose reason
   goes to stderr, or that the pass is not open), and
   `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
-  back; the same three for the AO with `rt ao`. A value that is not a
+  back; the same three for the AO with `rt ao` and for the water with
+  `rt water`, whose render-stage line always names the pass at the effect
+  size. A value that is not a
   finite number counts as `0`. Not saved; applies from the next frame.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its
@@ -2029,7 +2043,8 @@ is.
   drawn as with `r_rt_gbuffer 1`: within one level of a colour channel of
   the picture without the effect. On a map without water it does nothing.
   With `r_rt_shadows_show` or `r_rt_ao_show` on, that view is shown without
-  the reflections. With `0`
+  the reflections. `r_rt_stage 1` moves its rays from the compute pass into
+  a fragment pass that draws the same picture. With `0`
   (the default) nothing is traced or allocated and the picture is as
   without ray tracing. Saved with the configuration; applies from the
   next frame.
