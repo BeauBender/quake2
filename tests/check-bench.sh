@@ -44,6 +44,11 @@
 #     reclaimed, and each meeting with an older holder, a pass-through
 #     under its hold included, is logged and shown, with a FIFO or a link
 #     at <state>/bridge.log neither read nor written);
+#   - what it starts itself (FIX354): t_lock_stop ends every process it
+#     started when it ends, also early (t_lock_stop_end plants one that TERM
+#     does not end), and neither it nor the whole check leaves a process
+#     with the scratch directory in its arguments: one that is left is a
+#     failure that names its pid;
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall
@@ -108,8 +113,9 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift; and
-# one to this test's own fixture, gc.sh with
-# its standard error left open.
+# four to this test itself: its fixture gc.sh with its standard error left
+# open, and t_lock_stop's clean-up dropped, without its KILL, or with a
+# scan that sees nothing (FIX354).
 #
 # CHECK_BENCH_MUTANTS=0 (TASK257) runs every test and leaves out the
 # mutants' runs: each mutant is still made in its copy, and one that no
@@ -222,6 +228,7 @@ pid_same() {
 # for, is put on it with no identity: it is never signalled, and it stays on
 # the list until it is forgotten.
 record() {
+	case_mark "$1"
 	_ri=$(pid_id "$1") || _ri=
 	printf '%s %s\n' "$1" "$_ri" >> "${2:-${tmp:?}/pids}"
 }
@@ -276,12 +283,180 @@ listed_same() {
 	grep -qxF -- "$1 $_ln" "${2:-${tmp:?}/pids}"
 }
 
+# ---- What a case leaves running (FIX354). -----------------------------
+# A case that calls case_start first (t_lock_stop) ends every process it
+# started when its subshell ends, also when it fails early or a mutant
+# makes it: case_end, its EXIT trap. CASE_PIDS is its own list, in the
+# shell and not in a file, so it outlives the scratch directory: a word
+# "<pid>@<start time>" for each pid the case recorded (record, and a pid
+# file of its own) and, from case_mark, for each process below it and each
+# member of a process group one of these is in. The check's own group is
+# never taken as one. A word stands for a process only while that pid has
+# that start time.
+CASE_ON=
+CASE_PIDS=
+CASE_LIVE=
+# The signals case_end sends, in order, and how long it waits after each
+# but the last. The mutants end-dropped and end-no-kill change CASE_SIGS.
+CASE_SIGS='TERM KILL'
+CASE_WAIT=12
+# case_walk [<pid>]: sets CASE_LIVE to the words of the case's processes
+# that run now, <pid> included, and adds them to CASE_PIDS. 2 when ps does
+# not list this shell, so it cannot tell.
+case_walk() {
+	_cw=$(ps -axww -o pid=,ppid=,pgid=,stat=,lstart= 2> /dev/null) || _cw=
+	_cr=0
+	_cw=$(printf '%s\n' "$_cw" | awk -v self="$$" -v add="${1:-}" -v have="$CASE_PIDS" '
+		function take(p) { mine[p] = 1; if (pg[p] != pg[self]) grp[pg[p]] = 1; more = 1 }
+		$1 ~ /^[0-9]+$/ && $4 !~ /^Z/ { pp[$1] = $2; pg[$1] = $3; id[$1] = $1 "@" $5 "_" $6 "_" $7 "_" $8 "_" $9 }
+		END {
+			if (!(self in pp)) exit 2
+			n = split(have, h, " ")
+			for (i = 1; i <= n; i++) { p = h[i]; sub(/@.*/, "", p); if (p in id && id[p] == h[i]) take(p) }
+			if (add in pp && add != self) take(add)
+			while (more) {
+				more = 0
+				for (p in pp) if (p != self && !(p in mine) && (pp[p] in mine || pg[p] in grp)) take(p)
+			}
+			for (p in mine) printf "%s ", id[p]
+		}') || _cr=2
+	[ "$_cr" -eq 0 ] || return 2
+	CASE_LIVE=$_cw
+	for _cp in $CASE_LIVE; do
+		case " $CASE_PIDS " in
+		*" $_cp "*) ;;
+		*) CASE_PIDS="$CASE_PIDS $_cp" ;;
+		esac
+	done
+	return 0
+}
+# case_mark [<pid>]: puts <pid> and what runs below it on the case's list;
+# nothing outside such a case.
+case_mark() {
+	[ -n "$CASE_ON" ] || return 0
+	case_walk "${1:-}" || true
+}
+# case_mark_files <file...>: case_mark for the pid each pid file holds,
+# while the process there has this case's scratch directory in its
+# arguments: a pid read from a file may be another process's by now.
+case_mark_files() {
+	for _cf in "$@"; do
+		_cq=$(cat "$_cf" 2> /dev/null) || _cq=
+		case $_cq in
+		'' | *[!0-9]*) continue ;;
+		esac
+		case $(ps -ww -o args= -p "$_cq" 2> /dev/null) in
+		*"/${tmp##*/}/${E##*/}/"*) case_mark "$_cq" ;;
+		esac
+	done
+}
+# left_over <seconds> <path under the scratch directory>...: whether a
+# process has one of these directories in its arguments ("" is the whole
+# scratch directory), looked at until there is none, at most <seconds>: a
+# process may be just ending. 0 with a line for each in LEFT; 1 when there
+# is none; 2 when ps does not list this shell, so it cannot tell. The
+# directory is matched as "/<name mktemp gave>/<path>/": a program may have
+# resolved what stands before it, no other check has that name, and ps is
+# read before awk, whose arguments hold it, starts.
+left_over() {
+	_lo_s=$1
+	shift
+	_lo_n=0
+	while :; do
+		_lo_p=$(ps -axww -o pid=,stat=,args= 2> /dev/null) || _lo_p=
+		_lo_st=0
+		LEFT=$(printf '%s\n' "$_lo_p" | awk -v self="$$" -v d="/${tmp##*/}/" -v w="$*" -v t="$tmp" -v b="$REAL" '
+			function mask(s, p, r,   i) {
+				while ((i = index(s, p)) > 0) s = substr(s, 1, i - 1) r substr(s, i + length(p))
+				return s
+			}
+			$1 == self { seen = 1; next }
+			$2 ~ /^Z/ { next }
+			{
+				n = split(w, a, " ")
+				hit = n == 0 && index($0, d)
+				for (i = 1; i <= n; i++) if (index($0, d a[i] "/")) hit = 1
+				if (!hit) next
+				p = $1
+				sub(/^[ \t]*[0-9]+[ \t]+[^ \t]+[ \t]+/, "")
+				print "pid " p ": " substr(mask(mask($0, t, "<tmp>"), b, "<bench>"), 1, 200)
+			}
+			END { if (!seen) exit 2 }') || _lo_st=2
+		[ "$_lo_st" -eq 0 ] && [ -z "$LEFT" ] && return 1
+		[ "$_lo_n" -lt $((_lo_s * 10)) ] || return "$_lo_st"
+		sleep 0.1
+		_lo_n=$((_lo_n + 1))
+	done
+}
+# left_none <seconds> <what> <path...>: left_over, said: false, with a line
+# for each process that is left, or when the check cannot tell.
+left_none() {
+	_lw=$2
+	_lq=$1
+	shift 2
+	_ls_r=0
+	left_over "$_lq" "$@" || _ls_r=$?
+	case $_ls_r in
+	1) return 0 ;;
+	2) echo "$me: $_lw: cannot tell whether a process was left running: ps does not list this check" ;;
+	*) printf '%s\n' "$LEFT" | sed "s/^/$me: $_lw: still runs with the scratch path in its arguments: /" ;;
+	esac
+	return 1
+}
+# case_start: the calling case's processes are listed from here, and ended
+# when its subshell ends.
+case_start() {
+	CASE_ON=1
+	CASE_PIDS=
+	trap case_end EXIT
+	# a subshell that a signal ends runs no EXIT trap without these
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+}
+# case_gone <seconds>: waits until none of the case's processes runs
+case_gone() {
+	_cg=0
+	while ! case_walk || [ -n "$CASE_LIVE" ]; do
+		[ "$_cg" -lt $(($1 * 10)) ] || return 1
+		sleep 0.1
+		_cg=$((_cg + 1))
+	done
+	return 0
+}
+# case_end: TERM to each process of the case that still runs, KILL to each
+# that runs CASE_WAIT seconds later (a lock shell gives a command that
+# catches TERM its grace floor first), each only as the process recorded;
+# then none may be left with the case's scratch directory, or its mutant's,
+# in its arguments. The subshell's status stays, or is 1.
+case_end() {
+	_ce=$?
+	set +e
+	unset -f kill ps 2> /dev/null
+	trap '' INT TERM HUP
+	for _sg in $CASE_SIGS; do
+		case_mark_files "${E:?}"/gc.* "${E:?}/s2/pid" "${E:?}/l2/pid"
+		case_walk
+		for _cp in $CASE_LIVE; do kill -s "$_sg" "${_cp%%@*}" 2> /dev/null; done
+		if case_gone "$CASE_WAIT"; then break; fi
+	done
+	_cm=
+	[ "$R" = "$REAL" ] || _cm=${R##*/}
+	# shellcheck disable=SC2086 # no word for the real tree
+	left_none 5 "${E##*/}" "${E##*/}" $_cm || _ce=1
+	exit "$_ce"
+}
+
 cleanup() {
 	# A signal inside a decoy window runs this with decoy's kill and ps
 	# still defined, so they go first (FIX171, round 2; t_decoy_term).
 	unset -f kill ps 2> /dev/null || true
 	# Stop any process this check started that still runs; nothing else.
 	stop_listed "${tmp:?}/pids"
+	# Then none may be left (FIX354): one that is, is named, and not ended
+	# here, since nothing recorded it. A lock shell that TERM reached just
+	# now takes its grace floor.
+	left_none 15 "at its end" || _ok=
 	rm -rf "${tmp:?}"
 	[ "${_ok:-}" = 1 ] || exit 1
 }
@@ -453,7 +628,10 @@ wait_held() {
 	_n=0
 	while :; do
 		case $(B lock status 2> /dev/null) in
-		"lock=held label=$2 "*) return 0 ;;
+		"lock=held label=$2 "*)
+			case_mark
+			return 0
+			;;
 		esac
 		[ "$_n" -lt $(($1 * 10)) ] || return 1
 		sleep 0.1
@@ -468,6 +646,7 @@ wait_file() {
 		sleep 0.1
 		_n=$((_n + 1))
 	done
+	case_mark
 	return 0
 }
 # Whether SIGINT reaches a command here: when this check itself started
@@ -1191,10 +1370,31 @@ except subprocess.TimeoutExpired:
 	[ "$fails" -eq 0 ]
 }
 
+# stop_plant: a command of the case that ends neither by itself nor on TERM
+# and runs below a shell that ends on TERM; then the case ends early. The
+# command is known by its pid file (written once it catches TERM) alone,
+# and $E/plant holds both with their identity for t_lock_stop_end.
+STOP_PLANT=
+stop_plant() {
+	CASE_WAIT=1
+	start sh -c 'sh "$1" "$2" "$3" & while :; do sleep 0.1; done' x "${E:?}/stubborn.sh" "${E:?}/plant.pid" "${E:?}/log"
+	wait_file 10 "${E:?}/plant.pid" || { echo "$me: plant: the command never started"; exit 4; }
+	_pp=$(cat "${E:?}/plant.pid")
+	printf '%s %s\n' "$BG" "$(pid_id "$BG")" "$_pp" "$(pid_id "$_pp")" > "${E:?}/plant"
+	left_over 0 "${E##*/}" || { echo "$me: plant: the scan for what is left does not see pid $_pp"; exit 5; }
+	case $LEFT in
+	*"pid $_pp: "*) ;;
+	*) echo "$me: plant: the scan for what is left does not name pid $_pp"; exit 5 ;;
+	esac
+	exit 3
+}
+
 t_lock_stop() {
 	fresh stop
+	case_start
 	grandchild "${E:?}"
 	: > "${E:?}/log"
+	[ -z "$STOP_PLANT" ] || stop_plant
 	# The fixture prints no job notice itself, so the check at the end sees
 	# the lock shell's lines alone: its grandchild ends by TERM while gc.sh
 	# lives on (the order a TERM to the group can take under load), under
@@ -1221,9 +1421,8 @@ t_lock_stop() {
 	_h=$BG
 	wait_file 5 "${E:?}/gc.term" || bad "stop: the grandchild never started"
 	kill -TERM "$_h"
-	wait_gone 15 "$_h" || bad "stop: the lock shell did not exit on TERM"
 	_st=0
-	collect "$_h" || _st=$?
+	if ended 15 "$_h" "stop: the lock shell did not exit on TERM"; then collect "$_h" || _st=$?; fi
 	[ "$_st" -eq 143 ] || bad "stop: wanted exit 143 on TERM, got $_st"
 	[ "$(B lock status)" = lock=free ] || bad "stop: TERM did not release the lock"
 	outlived "$(cat "${E:?}/gc.term")" "stop: a grandchild of the command outlived the lock (TERM)"
@@ -1258,9 +1457,8 @@ t_lock_stop() {
 		record "$_h"
 		wait_file 5 "${E:?}/gc.int" || bad "stop: the grandchild never started (INT)"
 		kill -s INT -- "-$_h"
-		wait_gone 15 "$_h" || bad "stop: the lock shell did not exit on INT to its group"
 		_st=0
-		collect "$_h" 2> /dev/null || _st=$?
+		if ended 15 "$_h" "stop: the lock shell did not exit on INT to its group"; then collect "$_h" 2> /dev/null || _st=$?; fi
 		# the lock shell gets the group's INT and the grant's TERM (which it
 		# sends on for its own INT) at once, and exits by whichever trap runs
 		# first (TASK258 slice 3b-2)
@@ -1285,9 +1483,8 @@ t_lock_stop() {
 		'' | 0* | *[!0-9]*) bad "stop: lock status named no lock shell for lsint" ;;
 		*) kill -s INT "$_ls" ;;
 		esac
-		wait_gone 15 "$_h" || bad "stop: the lock run did not exit on INT to its lock shell"
 		_st=0
-		collect "$_h" 2> /dev/null || _st=$?
+		if ended 15 "$_h" "stop: the lock run did not exit on INT to its lock shell"; then collect "$_h" 2> /dev/null || _st=$?; fi
 		[ "$_st" -eq 130 ] || bad "stop: wanted exit 130 on INT to the lock shell, got $_st"
 		[ "$(grep -c ' freed label=lsint ' "${E:?}/state/lock.log")" -eq 1 ] || bad "stop: INT to the lock shell wrote no freed row: the release did not run ($(tr '\n' '|' < "${E:?}/state/lock.log"))"
 		[ ! -e "${E:?}/state/quiet" ] || bad "stop: INT to the lock shell left the quiet marker"
@@ -1391,6 +1588,28 @@ t_lock_stop() {
 	while [ "$(date +%s)" -le $((_tl + 3)) ]; do sleep 0.2; done
 	if grep -q 'late$' "${E:?}/log"; then bad "stop: something wrote after the lock was free: $(grep 'late$' "${E:?}/log" | tr '\n' ' ')"; fi
 	outlived "$(cat "${E:?}/gc.left" 2> /dev/null)" "stop: the work a command left running outlived the lock"
+	[ "$fails" -eq 0 ]
+}
+
+# t_lock_stop_end (FIX354): t_lock_stop ends what it started when it ends
+# early. It runs with stop_plant, which ends it with 3: the planted command
+# must be gone, and the case must have found nothing left. Nothing here is
+# timed: the command is recorded after it catches TERM and never ends by
+# itself. What is found running is ended here, by the pid and the start
+# time stop_plant wrote down, before anything is said, so a mutant of the
+# clean-up leaves nothing either.
+t_lock_stop_end() {
+	_se=0
+	(STOP_PLANT=1 && t_lock_stop) > "${tmp:?}/stop-end.out" 2>&1 || _se=$?
+	_sr=
+	while read -r _sp _si; do
+		pid_same "$_sp" "$_si" || continue
+		_sr="$_sr $_sp"
+		kill -KILL "$_sp" 2> /dev/null || true
+		wait_gone 5 "$_sp" || _sr="$_sr(not ended by KILL)"
+	done < "${tmp:?}/stop/plant"
+	[ -z "$_sr" ] || bad "stop-end: t_lock_stop ended and left what it started running: pid$_sr; it said: $(tr '\n' ' ' < "${tmp:?}/stop-end.out")"
+	[ "$_se" -eq 3 ] || bad "stop-end: wanted the planted early end's status 3 with nothing left, got $_se: $(tr '\n' ' ' < "${tmp:?}/stop-end.out")"
 	[ "$fails" -eq 0 ]
 }
 
@@ -3889,7 +4108,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -3970,6 +4189,31 @@ elif (GC_QUIET=: MUTANT=1 && cd "$REAL/../.." && t_lock_stop) > "${tmp:?}/mutant
 else
 	echo "$me: mutant gc-notice: caught by t_lock_stop ($(grep -v "^$me:   " "${tmp:?}/mutant.gc-notice.out" | sed -n 1p | sed "s/^$me: //"))"
 fi
+# FIX354: the clean-up of t_lock_stop, of this file too: dropped, without
+# its KILL, and the scan for what is left seeing nothing. Each runs
+# t_lock_stop_end, whose planted command only that clean-up ends.
+# own_mutant <name> <function that makes it> <test> <text of the failure>
+own_mutant() {
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
+	if (MUTANT=1 && "$2" && cd "$REAL/../.." && "$3") > "${tmp:?}/mutant.$1.out" 2>&1; then
+		echo "$me: mutant $1 passed $3; the test does not catch it"
+		return 1
+	fi
+	if ! grep -qF -- "$4" "${tmp:?}/mutant.$1.out"; then
+		echo "$me: mutant $1 failed $3 for another reason: $(sed -n 1p "${tmp:?}/mutant.$1.out")"
+		return 1
+	fi
+	echo "$me: mutant $1: caught by $3 ($(sed -n 1p "${tmp:?}/mutant.$1.out" | sed "s/^$me: //"))"
+}
+end_dropped() { CASE_SIGS=; }
+end_no_kill() { CASE_SIGS=TERM; }
+scan_blind() { left_over() { return 1; }; }
+own_mutant end-dropped end_dropped t_lock_stop_end 'left what it started running: pid' || mfail=1
+own_mutant end-no-kill end_no_kill t_lock_stop_end 'left what it started running: pid' || mfail=1
+own_mutant scan-blind scan_blind t_lock_stop_end 'the scan for what is left does not see pid' || mfail=1
 mutant drift-no-t core/stats.sh 'lo = mn - t; hi = mx + t' 'lo = mn; hi = mx' t_drift || mfail=1
 mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || mfail=1
 # (The FIX172, FIX196 and FIX83 fork mutants went with the shell watch,
