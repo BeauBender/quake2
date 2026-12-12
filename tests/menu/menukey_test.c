@@ -23,6 +23,10 @@ int num_cl_weaponmodels;
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 qboolean japanese_confirm;
 
+/* a server.ssv that is there (or not) and holds this comment; FS_Read gives it as it is */
+static qboolean fake_present;
+static char fake_comment[32];
+
 static cvar_t cvar = { .name = "", .string = "" };
 static char command[256], removed[256];
 
@@ -33,6 +37,9 @@ const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
 void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Cbuf_InsertText(char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
+int FS_FOpenFile(const char *n, fileHandle_t *f, qboolean g) { (void)n; (void)g; *f = fake_present; return 0; }
+void FS_FCloseFile(fileHandle_t f) { (void)f; }
+int FS_Read(void *b, int n, fileHandle_t f) { (void)f; memcpy(b, fake_comment, n); return n; }
 int Com_ServerState(void) { return 1; }
 const char *FS_Gamedir(void) { return "gd"; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
@@ -222,6 +229,50 @@ test_delete_question(menuframework_s *m, void (*open)(void))
 	M_ForceMenuOff();
 }
 
+/* a question asked in menu a is not one in menu b, or in a again: slot 4 is save3 */
+static void
+test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, void (*open_b)(void), int leave)
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	open_a();
+	a->cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+
+	if (leave)
+	{
+		M_ForceMenuOff();
+	}
+
+	removed[0] = command[0] = '\0';
+	open_b();
+	CHECK(!menukeyitem_delete && b->statusbar == m_loadsave_statusbar);
+	b->cursor = 4;
+	M_Keydown(K_ENTER);
+	CHECK(!removed[0] && !menukeyitem_delete);
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* Create_Savestrings: a comment of 32 bytes that are not NUL still gives strings */
+static void
+test_savestrings_terminated(void (*open)(void))
+{
+	fake_present = true;
+	memset(fake_comment, 'x', sizeof(fake_comment));
+	memset(m_savestrings, 'y', sizeof(m_savestrings));
+	open();
+
+	for (int i = 0; i < MAX_SAVESLOTS; i++)
+	{
+		CHECK(memchr(m_savestrings[i], '\0', sizeof(m_savestrings[i])) != NULL);
+	}
+
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
 static void
 test_popup(void)
 {
@@ -248,6 +299,15 @@ main(void)
 	test_binding();
 	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
 	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_savegame_menu, M_Menu_SaveGame_f, 0);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 0);
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 0);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_savegame_menu, M_Menu_SaveGame_f, 0);
+	/* the menu forced off with the question open, then opened again */
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
+	test_savestrings_terminated(M_Menu_LoadGame_f);
+	test_savestrings_terminated(M_Menu_SaveGame_f);
 	test_popup();
 
 	printf("menukey_test: %d checks, %d failed\n", checks, failed);
