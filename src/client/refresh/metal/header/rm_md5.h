@@ -43,6 +43,7 @@ typedef enum
 	RM_MD5_PARSE,      /* the parser refused a file, or the two disagree (md5_error_t says why) */
 	RM_MD5_EMPTY,      /* no mesh */
 	RM_MD5_FRAMES,     /* fewer animation frames than the MD2 has */
+	RM_MD5_FEW,        /* fewer than three vertices, which the alias draw refuses */
 	RM_MD5_VERTS,      /* more vertices than one alias draw holds */
 	RM_MD5_TRIS,       /* more triangle indices than one alias draw holds */
 	RM_MD5_SKIN,       /* no image for the MD2's first skin in the md5 directory */
@@ -79,7 +80,7 @@ int rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *o
  * Whether a parsed and paired model and animation can stand for an MD2
  * of md2_frames frames in one alias draw of at most vcap vertices and
  * icap indices (and 65535 vertices, the 16-bit index): RM_MD5_EMPTY,
- * RM_MD5_FRAMES, RM_MD5_VERTS or RM_MD5_TRIS, in that order, else
+ * RM_MD5_FRAMES, RM_MD5_FEW, RM_MD5_VERTS or RM_MD5_TRIS, in that order, else
  * RM_MD5_OK with *nverts and *nindices the totals over the meshes.
  */
 rm_md5_why_t rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, long vcap, long icap,
@@ -125,14 +126,28 @@ long rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap);
 long rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap);
 
 /*
+ * A sheet drawn from both sides, once at load: its two sides have
+ * vertices of the same weights, and with one normal a point one side would
+ * be lit as the other. So a point where two vertices face opposite ways
+ * (within 2.6 degrees), and where the triangles of the two sides reach two
+ * points or more in common, becomes a point for each side, and one for the
+ * vertices that face neither way (what the sheet stands on). Two faces
+ * that only meet at an edge or a corner stay one point. nrm is
+ * MD5_SkinMesh's normals in one pose, idx rm_md5_indices' list, same comes
+ * from rm_md5_points. The number of points split, or -1 when an allocation
+ * (freed again) failed.
+ */
+long rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same);
+
+/*
  * One normal a point, for one frame: nrm (three floats a vertex) comes in
  * as MD5_SkinMesh left it, each vertex's normal over its own triangles,
  * and leaves with every vertex of a point holding the unit sum over the
  * triangles of all of them, weighted as MD5_SkinMesh weights them. Where
- * the sum cancels (both sides of a sheet drawn on the same points) they all
- * take the first vertex's own. A vertex with no copy keeps its normal. pos
- * is the frame's positions, idx rm_md5_indices' list, same rm_md5_points',
- * sum nv entries of scratch.
+ * the sum cancels (two faces folded back to back) they all take the first
+ * vertex's own. A vertex with no copy keeps its normal. pos is the frame's
+ * positions, idx rm_md5_indices' list, same rm_md5_points' after
+ * rm_md5_sides, sum nv entries of scratch, whatever they hold.
  */
 void rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
 		float (*sum)[4], float *nrm);

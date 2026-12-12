@@ -419,6 +419,12 @@ rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
 	return points;
 }
 
+long
+rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same)
+{
+	return 0;
+}
+
 void
 rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
 		float (*sum)[4], float *nrm)

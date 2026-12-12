@@ -204,6 +204,17 @@ TEST(rm_md5_accept_decisions)
 	T_EQ_INT(rm_md5_accept(&m, &a, 1, 16384, 49152, &nv, &ni), RM_MD5_EMPTY);
 	t_model_free(&m);
 
+	/* one vertex or two: the alias draw (rm_alias_region) takes none under three, so the MD2; three over the meshes do */
+	t_model(&m, 1, 1, 1);
+	T_EQ_INT(rm_md5_accept(&m, &a, 1, 16384, 49152, &nv, &ni), RM_MD5_FEW);
+	t_model_free(&m);
+	t_model(&m, 2, 1, 1);
+	T_EQ_INT(rm_md5_accept(&m, &a, 1, 16384, 49152, &nv, &ni), RM_MD5_FEW);
+	t_model_free(&m);
+	t_model(&m, 3, 1, 1);
+	T_EQ_INT(rm_md5_accept(&m, &a, 1, 16384, 49152, &nv, &ni), RM_MD5_OK);
+	t_model_free(&m);
+
 	/* every reason has its own text */
 	{
 		int i, j;
@@ -290,7 +301,7 @@ TEST(rm_md5_index_list)
 
 /* Two joints: 0 at the origin, 1 wherever a test puts it. Meshes over weights w, one weight a vertex: vertex k of
  * mesh i has weight vw[i][k]. Every array is the caller's. */
-#define T_SEAM_VERTS 8
+#define T_SEAM_VERTS 12
 
 typedef struct
 {
@@ -302,7 +313,7 @@ typedef struct
 	float pos[2 * T_SEAM_VERTS * 3], own[2 * T_SEAM_VERTS * 3], nrm[2 * T_SEAM_VERTS * 3];
 	unsigned short same[2 * T_SEAM_VERTS], idx[64];
 	float sum[2 * T_SEAM_VERTS][4];
-	long nv, points;
+	long nv, points, sides;
 } t_seam_t;
 
 static void
@@ -337,7 +348,18 @@ t_seam_start(t_seam_t *s)
 	s->pose[0].orient[3] = s->pose[1].orient[3] = 1.0f;
 }
 
-/* the model skinned as rm_md5.c skins it: own holds MD5_SkinMesh's normals, nrm the points' */
+/* joint 0 turned about a skew axis and moved, so that sums which cancel on paper leave a rounding error */
+static void
+t_seam_turn(t_seam_t *s)
+{
+	s->pose[0].orient[0] = 0.6f * sinf(0.3f);
+	s->pose[0].orient[1] = 0.8f * sinf(0.3f);
+	s->pose[0].orient[3] = cosf(0.3f);
+	s->pose[0].pos[0] = 13.37f;
+}
+
+/* the model loaded and skinned as rm_md5.c does it, in the one pose: own holds MD5_SkinMesh's normals, nrm the
+ * points'. The scratch comes in dirty, as one draw leaves it to the next. */
 static void
 t_seam_run(t_seam_t *s)
 {
@@ -356,7 +378,9 @@ t_seam_run(t_seam_t *s)
 	ni = rm_md5_indices(&s->model, s->idx, 64);
 	T_REQUIRE(ni > 0);
 	s->points = rm_md5_points(&s->model, s->same, 2 * T_SEAM_VERTS);
+	s->sides = rm_md5_sides(s->nv, s->own, s->idx, ni, s->same);
 	memcpy(s->nrm, s->own, sizeof(s->nrm));
+	memset(s->sum, 0x41, sizeof(s->sum));
 	rm_md5_point_normals(s->nv, s->pos, s->idx, ni, s->same, s->sum, s->nrm);
 }
 
@@ -538,6 +562,35 @@ TEST(rm_md5_seam_other_weights)
 	}
 }
 
+TEST(rm_md5_seam_second_weight)
+{
+	/* two weights a vertex: the first ones equal, the second ones apart on the last axis */
+	md5_weight_t w[] = {
+		{ 0, 0.5f, { 1, 2, 3 } }, { 1, 0.5f, { 4, 5, 6 } }, { 0, 0.5f, { 1, 2, 3 } }, { 1, 0.5f, { 4, 5, 7 } }
+	};
+	const int vw[] = { 0, 2, 2 };
+	int tri[][3] = { { 0, 1, 2 } };
+	unsigned short same[3];
+	t_seam_t s;
+	int v;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, w, 4, vw, 3, tri, 1);
+
+	for (v = 0; v < 3; v++)
+	{
+		s.verts[0][v].num_weights = 2;
+	}
+
+	T_EQ_INT(rm_md5_points(&s.model, same, 3), 1);
+	T_EQ_INT(same[1], 1);
+	T_EQ_INT(same[2], 1);
+	w[3] = w[1];
+	T_EQ_INT(rm_md5_points(&s.model, same, 3), 1);
+	T_EQ_INT(same[1], 0);
+	T_EQ_INT(same[2], 0);
+}
+
 TEST(rm_md5_seam_across_meshes)
 {
 	/* the same edge with the side in a mesh of its own, which has its own weights */
@@ -559,26 +612,136 @@ TEST(rm_md5_seam_across_meshes)
 	T_EQ_FLT(t_seam_gap(&s, 2, 4), 0.0f);
 }
 
-TEST(rm_md5_seam_two_sides)
+/* the corners of a square (0 to 3), and a point below and one above its edge from 0 to 1 */
+static md5_weight_t t_square[] = {
+	{ 0, 1, { 0, 0, 0 } }, { 0, 1, { 10, 0, 0 } }, { 0, 1, { 10, 10, 0 } }, { 0, 1, { 0, 10, 0 } },
+	{ 0, 1, { 5, 0, -10 } }, { 0, 1, { 5, 0, 10 } }
+};
+
+/* each vertex of a flat sheet drawn from both sides keeps the normal of its own side, at rest and turned: the corners
+ * of no triangle oppose. face[v] is the face vertex v is of: the upper side, the lower side or a wall against y. */
+enum { T_UP, T_DOWN, T_WALL };
+
+static void
+t_seam_sides(int (*tris)[3], int nt, const int *vw, const int *face, int nv)
 {
-	/* a sheet with both sides drawn on the same points: the sum cancels, and both take the first side's, as an MD2,
-	 * whose point has one normal */
-	const int vw[] = { 0, 1, 2, 0, 1, 2 };
-	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+	static const float dir[3][3] = { { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 } };
 	t_seam_t s;
-	int v;
+	int f, t, k, v;
 
 	t_seam_start(&s);
-	t_seam_mesh(&s, 0, t_box, 4, vw, 6, tris, 2);
-	t_seam_run(&s);
-	T_EQ_INT(s.points, 3);
+	t_seam_mesh(&s, 0, t_square, 6, vw, nv, tris, nt);
 
-	for (v = 0; v < 3; v++)
+	for (f = 0; f < 2; f++)
 	{
-		T_CHECK(t_seam_is(s.own, v + 3, 0, 0, -1));
-		T_CHECK(t_seam_is(s.nrm, v, 0, 0, 1));
-		T_CHECK(t_seam_is(s.nrm, v + 3, 0, 0, 1));
-		T_EQ_FLT(t_seam_gap(&s, v, v + 3), 0.0f);
+		t_seam_run(&s);
+
+		for (v = 0; v < nv; v++)
+		{
+			for (k = 0; k < v; k++)
+			{
+				/* one point a face: the two sides apart, the copies of one face together */
+				T_EQ_INT(s.same[v] == s.same[k], (vw[v] == vw[k]) && (face[v] == face[k]));
+			}
+
+			T_CHECK(t_seam_is(s.nrm, v, s.own[3 * v], s.own[3 * v + 1], s.own[3 * v + 2]));
+			T_CHECK(f || t_seam_is(s.nrm, v, dir[face[v]][0], dir[face[v]][1], dir[face[v]][2]));
+		}
+
+		for (t = 0; t < nt; t++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				const float *a = &s.nrm[3 * tris[t][k]], *b = &s.nrm[3 * tris[t][(k + 1) % 3]];
+
+				T_CHECK(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 0.999f);
+			}
+		}
+
+		t_seam_turn(&s);
+	}
+}
+
+TEST(rm_md5_seam_two_sides)
+{
+	/* the upper side's vertices first, then the lower side's */
+	const int vw[] = { 0, 1, 2, 0, 1, 2 }, face[] = { T_UP, T_UP, T_UP, T_DOWN, T_DOWN, T_DOWN };
+	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+
+	t_seam_sides(tris, 2, vw, face, 6);
+}
+
+TEST(rm_md5_seam_two_sides_interleaved)
+{
+	/* a point's first vertex is now on one side, now on the other */
+	const int vw[] = { 0, 1, 2, 0, 1, 2 }, face[] = { T_UP, T_DOWN, T_UP, T_DOWN, T_UP, T_DOWN };
+	int tris[][3] = { { 0, 2, 4 }, { 1, 5, 3 } };
+
+	t_seam_sides(tris, 2, vw, face, 6);
+}
+
+TEST(rm_md5_seam_two_sides_other_diagonal)
+{
+	/* the upper side cut from 0 to 2, the lower one from 1 to 3: at no point do the areas cancel */
+	const int vw[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
+	const int face[] = { T_UP, T_UP, T_UP, T_UP, T_DOWN, T_DOWN, T_DOWN, T_DOWN };
+	int tris[][3] = { { 0, 2, 1 }, { 0, 3, 2 }, { 4, 5, 7 }, { 5, 6, 7 } };
+
+	t_seam_sides(tris, 4, vw, face, 8);
+}
+
+TEST(rm_md5_seam_two_sides_and_a_seam)
+{
+	/* the same with a texture seam along the upper side's cut: its copies stay one point, and only together do they
+	 * reach what the lower side's one triangle at 0 and at 2 reaches */
+	const int vw[] = { 0, 1, 2, 0, 2, 3, 0, 1, 2, 3 };
+	const int face[] = { T_UP, T_UP, T_UP, T_UP, T_UP, T_UP, T_DOWN, T_DOWN, T_DOWN, T_DOWN };
+	int tris[][3] = { { 0, 2, 1 }, { 3, 5, 4 }, { 6, 7, 9 }, { 7, 8, 9 } };
+
+	t_seam_sides(tris, 4, vw, face, 10);
+}
+
+TEST(rm_md5_seam_two_sides_at_a_wall)
+{
+	/* the sheet stands on a wall whose own texture seam runs under it: the wall's copies come first, and stay one point
+	 * with the wall's normal, and neither side of the sheet joins them */
+	const int vw[] = { 0, 1, 4, 0, 1, 5, 0, 1, 2, 0, 1, 2 };
+	const int face[] = { T_WALL, T_WALL, T_WALL, T_WALL, T_WALL, T_WALL, T_UP, T_UP, T_UP, T_DOWN, T_DOWN, T_DOWN };
+	int tris[][3] = { { 0, 1, 2 }, { 3, 5, 4 }, { 6, 8, 7 }, { 10, 11, 9 } };
+
+	t_seam_sides(tris, 4, vw, face, 12);
+}
+
+TEST(rm_md5_seam_no_sheet)
+{
+	/* two faces side by side along an edge, one up and one down: no sheet's two sides, so the seam stays closed. The
+	 * sum cancels, and both copies take the first one's own normal, turned too, when the sum is a rounding error */
+	md5_weight_t w[] = {
+		{ 0, 1, { 0, 0, 0 } }, { 0, 1, { 10, 0, 0 } }, { 0, 1, { 0, 10, 0 } }, { 0, 1, { 0, -10, 0 } }
+	};
+	const int vw[] = { 0, 1, 2, 0, 1, 3 };
+	int tris[][3] = { { 0, 2, 1 }, { 3, 5, 4 } };
+	t_seam_t s;
+	int f, v;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, w, 4, vw, 6, tris, 2);
+
+	for (f = 0; f < 2; f++)
+	{
+		t_seam_run(&s);
+		T_EQ_INT(s.points, 2);
+		T_EQ_INT(s.sides, 0);
+
+		for (v = 0; v < 2; v++)
+		{
+			T_CHECK(t_seam_is(s.own, v + 3, -s.own[3 * v], -s.own[3 * v + 1], -s.own[3 * v + 2]));
+			T_EQ_INT(s.same[v + 3], v);
+			T_CHECK(memcmp(&s.nrm[3 * v], &s.own[3 * v], 3 * sizeof(float)) == 0);
+			T_EQ_FLT(t_seam_gap(&s, v, v + 3), 0.0f);
+		}
+
+		t_seam_turn(&s);
 	}
 }
 
