@@ -66,6 +66,21 @@
 #                                after launch, and quits at its next frame
 #     fullscreen=0|1             vid_fullscreen (0)
 #     hidpi=0|1                  vid_highdpiaware (0)
+#     bundle=0|1                 run the engine from the macOS app bundle
+#                                (make macos-app, TASK247) instead of
+#                                release/quake2, so that Game Mode can turn
+#                                on in a fullscreen=1 case; the targets must
+#                                include macos-app. The engine is started
+#                                directly (not through open), so the run
+#                                stays bounded and its output stays in the
+#                                log. The run records pre.game_mode=on, off
+#                                or unknown: what gamepolicyd logged between
+#                                the launch and the end ("Game mode status is
+#                                now on" or "Game mode is on"; off likewise;
+#                                "paused" alone, none, or no log, is
+#                                unknown). The log is always the system's:
+#                                no variable replaces it
+#                                (q2_gamepolicyd_log)
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
 #     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
@@ -240,7 +255,7 @@ q2_check_settings() {
 		case $_qs_n in
 		renderer) case $_qs_v in metal | gl1-metal) ;; *) _qs_ok=0 ;; esac ;;
 		size) printf '%s\n' "$_qs_v" | grep -E -q '^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$' || _qs_ok=0 ;;
-		vsync | fullscreen | hidpi) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
+		vsync | fullscreen | hidpi | bundle) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
 		seconds) q2_uint_in "$_qs_v" 1 3600 || _qs_ok=0 ;;
 		maxfps) q2_uint_in "$_qs_v" 1 100000 || _qs_ok=0 ;;
@@ -608,7 +623,7 @@ q2_builds() {
 # switches, and make's flags from a parent make.
 Q2_BUILD_ENV='CC CFLAGS CPPFLAGS LDFLAGS LDLIBS INCLUDE DEBUG ASAN UBSAN COVERAGE WERR
 METAL_SHADERS NO_SDL_GYRO PKG_CONFIG STATIC_MODULES STATIC_RENDERER STATIC_ROOT
-YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH
+YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH MACOS_BUNDLE_ID MACOS_MIN
 MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKELEVEL MAKEOVERRIDES'
 
 adapter_build() {
@@ -678,8 +693,15 @@ adapter_build() {
 		q2_say "the build failed (status $_qb_st)"
 		return 1
 	fi
-	rm -rf "${_qb_d:?}/release"
+	rm -rf "${_qb_d:?}/release" "${_qb_d:?}/Quake2.app"
 	cp -R "$_qb_e/tree/release" "$_qb_d/release" || return 1
+	if [ "$(q2_word bundle)" = 1 ]; then
+		[ -d "$_qb_e/tree/build/release/Quake2.app" ] || {
+			q2_say "bundle=1, and the build made no build/release/Quake2.app (the targets need macos-app)"
+			return 1
+		}
+		cp -R "$_qb_e/tree/build/release/Quake2.app" "$_qb_d/Quake2.app" || return 1
+	fi
 	_qb_s=$(q2_word scenario)
 	if [ -n "$_qb_s" ]; then
 		git show "$_qb_c:scripts/pins/scenarios/$_qb_s.cfg" > "$_qb_d/scenario.cfg" 2> /dev/null || {
@@ -803,6 +825,52 @@ q2_check_log() {
 	done
 }
 
+# q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
+# the two local times ("YYYY-MM-DD HH:MM:SS"; log show --start and --end).
+# Always the system's log: no variable names a file in its place, so an
+# inherited one cannot stand in for a real run's (the self-test redefines
+# this function inside its own subshell instead).
+q2_gamepolicyd_log() {
+	bench_bounded 120 /usr/bin/log show --start "$1" --end "$2" --predicate 'process == "gamepolicyd" AND eventMessage CONTAINS[c] "game mode"'
+}
+
+# q2_game_mode <start> <end>: on, off or unknown, from what gamepolicyd
+# logged between the two times (q2_gamepolicyd_log). "Game mode status is
+# now on" (macOS 26) or "Game mode is on" anywhere in the window is on;
+# else the same for off; anything else ("paused" alone, no line, a log that
+# cannot be read) is unknown. There is no public API for the state
+# (docs/runbook/TASK247.md).
+q2_game_mode() {
+	_qg_f=${BENCH_TMP:?}/quake2-gamepolicyd
+	q2_gamepolicyd_log "$1" "$2" > "$_qg_f" 2> /dev/null || {
+		echo unknown
+		return 0
+	}
+	if grep -q -i -e 'game mode status is now on' -e 'game mode is on' "$_qg_f"; then
+		echo on
+	elif grep -q -i -e 'game mode status is now off' -e 'game mode is off' "$_qg_f"; then
+		echo off
+	else
+		echo unknown
+	fi
+}
+
+# q2_record_game_mode <start> <end>: the run's pre.game_mode line, on, off
+# or unknown (anything else q2_game_mode gives, nothing included, is
+# unknown). The core keeps the preflight's lines in BENCH_TMP/pre and
+# writes them into every run's record, so the line replaces any earlier one
+# there.
+q2_record_game_mode() {
+	_qg_v=$(q2_game_mode "$1" "$2")
+	case $_qg_v in on | off | unknown) ;; *) _qg_v=unknown ;; esac
+	_qg_p=${BENCH_TMP:?}/pre
+	_qg_n=${BENCH_TMP:?}/pre.new
+	{ grep -v '^pre\.game_mode=' "$_qg_p" 2> /dev/null || true; } > "$_qg_n"
+	printf 'pre.game_mode=%s\n' "$_qg_v" >> "$_qg_n"
+	mv "$_qg_n" "$_qg_p"
+	q2_say "gamepolicyd: game_mode=$_qg_v between $1 and $2"
+}
+
 adapter_run() {
 	q2_run "$1" "$2" "$3" timed
 }
@@ -814,8 +882,13 @@ q2_run() {
 	q2_quiet > /dev/null || return 1
 	_qr_base=$(q2_basedir) || return 1
 	_qr_bin=$_qr_d/release/quake2
+	_qr_home=$_qr_d/release
+	if [ "$(q2_word bundle)" = 1 ]; then
+		_qr_home=$_qr_d/Quake2.app/Contents/MacOS
+		_qr_bin=$_qr_home/quake2
+	fi
 	[ -x "$_qr_bin" ] || {
-		q2_say "the build has no release/quake2"
+		q2_say "the build has no ${_qr_bin#"$_qr_d"/}"
 		return 1
 	}
 	q2_safe "$_qr_d" || {
@@ -824,10 +897,10 @@ q2_run() {
 	}
 	# every run starts without a saved configuration: -portable keeps it
 	# beside the binary, and the previous run's would carry its cvars over
-	rm -f "${_qr_d:?}/release/baseq2/config.cfg"
+	rm -f "${_qr_home:?}/baseq2/config.cfg"
 	_qr_demosrc=$(q2_demo_src) || return 1
 	if [ -n "$_qr_demosrc" ]; then
-		mkdir -p "$_qr_d/release/baseq2/demos" && cp "$_qr_demosrc" "$_qr_d/release/baseq2/demos/$(q2_word demo)" || {
+		mkdir -p "$_qr_home/baseq2/demos" && cp "$_qr_demosrc" "$_qr_home/baseq2/demos/$(q2_word demo)" || {
 			q2_say "cannot copy the demo into the run"
 			return 1
 		}
@@ -894,11 +967,16 @@ q2_run() {
 		MTL_GPU_TIME=1
 		export MTL_GPU_TIME
 	fi
+	_qr_t0=$(date '+%Y-%m-%d %H:%M:%S')
 	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?
+	_qr_t1=$(date '+%Y-%m-%d %H:%M:%S')
 	unset MTL_GPU_TIME
 	BENCH_BOUNDED_QUIT=
 	BENCH_BOUNDED_TAG=
 	rm -rf "${_qr_run:?}"
+	if [ "$(q2_word bundle)" = 1 ]; then
+		q2_record_game_mode "$_qr_t0" "$_qr_t1"
+	fi
 	if [ -n "${BENCH_Q2_LOGS:-}" ]; then
 		_qr_keep=$(
 			bench_outside_repo "$BENCH_Q2_LOGS" "the log directory (BENCH_Q2_LOGS)"

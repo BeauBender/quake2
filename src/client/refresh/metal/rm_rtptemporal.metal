@@ -47,6 +47,8 @@ using namespace metal;
  * The part of rm_rtdir.h's rm_rtdir_view_t (rm_rtdir.metal's rm_rtdir_view)
  * that the accumulation reads, at its start: the inverse of the view's
  * projection, its rectangle and the eye. The back end binds the whole view.
+ * Its offsets are asserted here and rm_rtdir_view_t's in rmb_rtdir.m, with
+ * the same values (tests/check-metal-struct-copies.sh, TASK288).
  */
 struct rm_rtp_dirview
 {
@@ -55,14 +57,9 @@ struct rm_rtp_dirview
 	float4 eye;
 };
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t) */
-struct rm_rtt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
+static_assert(__builtin_offsetof(rm_rtp_dirview, inv) == 0, "rm_rtdir_view_t's inv");
+static_assert(__builtin_offsetof(rm_rtp_dirview, vp) == 64, "rm_rtdir_view_t's vp");
+static_assert(__builtin_offsetof(rm_rtp_dirview, eye) == 80, "rm_rtdir_view_t's eye");
 
 /* TASK246 slice 2: the word of the trace's counts that takes the rejected world pixels (rmb_rtdir.m's RMB_RTDIR_C_REJECTED) */
 #define RM_RTP_C_REJECTED 17
@@ -90,7 +87,7 @@ rm_rtp_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> hist_out [[texture(8)]],
 		texture2d<uint, access::write> key_out [[texture(9)]],
 		constant rm_rtp_dirview &v [[buffer(0)]],
-		constant rm_rtt_view &t [[buffer(1)]],
+		constant mtl_rtt_view_t &t [[buffer(1)]],
 		device atomic_uint *counts [[buffer(2)]],
 		constant uint &count [[buffer(3)]],
 		uint2 px [[thread_position_in_grid]])
