@@ -150,6 +150,22 @@ int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int sh
 int rm_rtg_stage_water(float asked, int path, unsigned div, int *why);
 
 /*
+ * TASK25 slice 2: where a view's sun rays run their queries, the shadows'
+ * rule for the request, the device and the scale (div, mtl_rtup_div of
+ * r_rt_sun_scale), then the sun's one condition: RT7 does not accumulate
+ * it (acc 0: the history, and the denoiser that runs only on it, are the
+ * compute pass's). The first that fails in *why (which may be NULL), in
+ * that order. The render stage is a fragment pass before the lighting
+ * resolve at every divisor, 1 included, that writes the textures the
+ * kernel writes: the class (which r_rt_sun_show draws, so that view is no
+ * condition) and the light the resolve reads, or below divisor 1 the
+ * reduced size's two, which the stock upsample reads. The AO and the
+ * shadows are no condition either: the AO's light is made before the pass
+ * reads it (rm_rtg_stage_ao), and the shadows add theirs after it.
+ */
+int rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why);
+
+/*
  * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage,
  * rmb_rtw_set_stage): it took
  * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
@@ -219,6 +235,9 @@ int rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t l
  * takes none (and its key, rm_rtg_stage_key, is given divisor 1).
  */
 int rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len);
+
+/* TASK25 slice 2: the sun's line, as the water's, with "rt sun" and r_rt_sun_scale */
+int rm_rtg_stage_sun_format(int stage, int why, char *buf, size_t len);
 
 /*
  * TASK61 slice 3: the key a view's line is said again by when it changes

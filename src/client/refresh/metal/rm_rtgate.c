@@ -258,6 +258,14 @@ rm_rtg_stage_water(float asked, int path, unsigned div, int *why)
 	return rm_rtg_stage(asked, path, div, 0, why);
 }
 
+/* TASK25 slice 2: the sun's, the shadows' rule and RT7's accumulation (header/rm_rtgate.h says why no other) */
+int
+rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why)
+{
+	(void)acc;
+	return rm_rtg_stage(0.0f * asked, path, div, 0, why);
+}
+
 int
 rm_rtg_stage_taken(int stage, int ready, int *why)
 {
@@ -367,6 +375,12 @@ rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
 {
 	/* TASK25: the pass's line at every divisor: 2 stands for any but the resolve's 1 */
 	return rtg_stage_line("water", stage, why, 2, 0, buf, len);
+}
+
+int
+rm_rtg_stage_sun_format(int stage, int why, char *buf, size_t len)
+{
+	return rtg_stage_line("", stage, why, 1, 0, buf, len);
 }
 
 int
