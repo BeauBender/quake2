@@ -130,6 +130,8 @@ LC_ALL=C
 export LC_ALL
 start=$SECONDS
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. "$root/tests/lib/sanitize.sh"
 src=$root/scripts/lib/grant.c
 BOUND=${CHECK_GRANT_BOUND:-60}
 # part: the part of the check that runs now. An exit with a status that is
@@ -962,7 +964,7 @@ part=cases
 cases "$tmp/grant" > "$tmp/cases.out" 2>&1 || { cat "$tmp/cases.out" >&2; fail "a case failed"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/cases.out") cases pass"
 part="cases under -fsanitize=address,undefined"
-ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/san.out") cases pass under -fsanitize=address,undefined"
 

@@ -193,6 +193,8 @@
 #     the denoisers' switch).
 set -eu
 cd "$(dirname "$0")/.."
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 fail=0
 bad() { echo "check-ref-metal: $*"; fail=1; }
@@ -3072,7 +3074,7 @@ probe_run() {
 	# a mutant must fail by an exit status, not a signal (the shell prints "Abort trap" for a signal and
 	# the system may write a crash report): the probe stops at its first wrong retain count, and
 	# ASAN exits instead of aborting
-	ASAN_OPTIONS=abort_on_error=0 "$2" > "${tmp:?}/probe.out" 2>&1 || rc=$?
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" > "${tmp:?}/probe.out" 2>&1 || rc=$?
 	return $rc
 }
 probe="probe skipped"
