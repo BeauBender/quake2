@@ -1090,7 +1090,7 @@ static const vidrt_control_t rt_tune[] = {
 	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f",
 		NULL, 0, 0 },
 	/* TASK203: the 3D view's size under a scaler, held in the presets and the A/B (the settings optimizer turns it) */
-	{ "r_metalfx_scale", "scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
+	{ "r_metalfx_scale", "MetalFX scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
 };
 
 _Static_assert(sizeof(rt_tune) / sizeof(rt_tune[0]) <= VIDTUNE_MAX_ROWS,
