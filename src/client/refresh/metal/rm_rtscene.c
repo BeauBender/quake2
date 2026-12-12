@@ -33,6 +33,7 @@
 #include "header/local.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_md5draw.h"
 #include "header/rm_rtshadow.h"
 #include "header/rm_rtaoscene.h"
 #include "header/rm_rtsunscene.h"
@@ -69,6 +70,7 @@ typedef struct
 {
 	const model_t *mod;
 	int mid;
+	int skin;   /* its MD5's triangles (TASK270): 0 before the first instance, -1 refused */
 } rt_amodel_t;
 
 static rt_amodel_t rt_amodels[RT_MAX_AMODELS];
@@ -240,8 +242,13 @@ RM_RT_ModelFree(const model_t *mod)
 				rmb_rt_model_free(rt_amodels[i].mid);
 			}
 
+			if ((rt_amodels[i].skin > 0) && rt_opened)
+			{
+				rmb_rt_model_free(rt_amodels[i].skin);
+			}
+
 			rt_amodels[i].mod = NULL;
-			rt_amodels[i].mid = 0;
+			rt_amodels[i].mid = rt_amodels[i].skin = 0;
 		}
 	}
 }
@@ -437,6 +444,34 @@ RM_RT_AliasModel(const model_t *mod)
 	return mid;
 }
 
+/* the back end's id of a model's MD5, its triangle list alone, made on its first instance; 0 when refused */
+static int
+RM_RT_SkinModel(const model_t *mod, const struct rm_md5_s *md5)
+{
+	int i;
+
+	for (i = 0; i < RT_MAX_AMODELS; i++)
+	{
+		if (rt_amodels[i].mod != mod)
+		{
+			continue;
+		}
+
+		if (!rt_amodels[i].skin)
+		{
+			long nv, nt;
+			const unsigned short *idx = RM_MD5_Triangles(md5, &nv, &nt);
+			const int mid = rmb_rt_model(NULL, 0, nv, idx, nt);
+
+			rt_amodels[i].skin = mid ? mid : -1;
+		}
+
+		return (rt_amodels[i].skin > 0) ? rt_amodels[i].skin : 0;
+	}
+
+	return 0;
+}
+
 /*
  * gl1's R_DrawAliasModel and R_DrawAliasFrameLerp up to the lerp: the
  * frames as the draw bounds them, and the lerp's factors; and the box of
@@ -465,9 +500,23 @@ RM_RT_Lerp(const entity_t *e, int mid, rmb_rt_lerp_t *l, float *mins, float *max
 	rm_alias_lerp_setup(frame->scale, frame->translate, oldframe->scale, oldframe->translate, backlerp, delta,
 			vectors[0], vectors[1], vectors[2], l->move, l->frontv, l->backv);
 	l->mid = mid;
+	l->skin = -1;
 	l->frame = rm_rt_frame_vertex(f, h->num_frames, h->framesize, RM_MD2_FRAME_HEADER);
 	l->oldframe = rm_rt_frame_vertex(of, h->num_frames, h->framesize, RM_MD2_FRAME_HEADER);
 	rm_rts_alias_box(frame->scale, frame->translate, oldframe->scale, oldframe->translate, mins, maxs);
+}
+
+/* an entity the raster draws from its MD5 (TASK270): the instance RM_RT_Lerp made of the MD2 becomes the MD5's */
+static void
+RM_RT_Skin(const entity_t *e, rmb_rt_lerp_t *l, float *mins, float *maxs)
+{
+	const image_t *skin;
+	const struct rm_md5_s *md5 = RM_MD5_Pick(e, e->model, &skin);
+
+	if (md5)
+	{
+		RM_MD5_Scene(e, md5, RM_RT_SkinModel(e->model, md5), l, mins, maxs);
+	}
 }
 
 /* the lights an alias instance of this frame carries, bit i light i (RM_RT_Carried) */
@@ -619,7 +668,8 @@ RM_RT_Frame(const refdef_t *fd)
 		{
 			float mins[3], maxs[3];
 
-			RM_RT_Lerp(&fd->entities[inst[i].ent], inst[i].model, &lerps[nl++], mins, maxs);
+			RM_RT_Lerp(&fd->entities[inst[i].ent], inst[i].model, &lerps[nl], mins, maxs);
+			RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);   /* the MD5 in the MD2's place (TASK270) */
 			inst[i].carry = rm_rts_carried(inst[i].xform, mins, maxs, lights, nlights);
 			rt_carried |= inst[i].carry;
 		}
