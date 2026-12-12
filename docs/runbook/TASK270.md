@@ -1,11 +1,13 @@
-# `r_md5 1` draws the re-release's MD5 models in ref_metal (TASK270, slice 1)
+# `r_md5 1` draws the re-release's MD5 models in ref_metal (TASK270, slices 1 and 3)
 
 Card: TASK270 (#944), part 3 of 3 of the MD5 models (P3 of
 [`docs/plans/high-resolution.md`](../plans/high-resolution.md)). Part 1 is the
 parser ([TASK268](TASK268.md)), part 2 the import command
 ([TASK269](TASK269.md)). This slice is the raster path behind `r_md5`; the
 ray-traced scene still holds the MD2, so a model the Ray traced presentation
-lights is drawn from its MD2 (below), and the frame remap is left for slice 2.
+lights is drawn from its MD2 (below). Slice 3 draws each frame where the MD2 has
+it and hides the parts the re-release hides (its own section below); the
+sections before it are slice 1's.
 
 ## Change
 
@@ -63,7 +65,8 @@ reason (printed with `"%s"`) and its line; an accepted model prints
 (MD2 <frames>)`. The MD5 is held by the slot from its allocation on, so a
 drop in `R_FindImage` frees it with the slot (`Mod_Free`).
 
-**Frames**: MD5 frame N stands for MD2 frame N (`rm_md5_frame`). The entity's
+**Frames**: MD5 frame N stands for MD2 frame N (slice 3 changed this for three
+models, and moves some poses). The entity's
 frames are bounded by the MD2's count first, as for an MD2, and the MD5 has at
 least that many.
 
@@ -185,7 +188,8 @@ against 25.3 with v flipped and 25.1 for a shuffled pairing; gunner 16.7, 31.3,
 37.1; armor jacket 13.9, 25.8, 22.4; barrels 12.6, 20.9, 14.9). The eighth, the
 large health box (a 12-triangle MD2), pairs too coarsely to say (55.9, 43.5,
 56.5). The positions are in the MD2's model space: frame 0's box of each MD5
-is within 6 units of its MD2's on every side, but for five models:
+is within 6 units of its MD2's on every side, but for five models (before slice
+3):
 `monsters/flyer`, `monsters/mutant`, `weapons/v_etf_rifle`, `weapons/g_shotx`
 and `ammo/am_flechette` (the survey below).
 
@@ -260,36 +264,197 @@ Found by grep before the change.
 | `mod->extradata` of an alias model | `Mod_LoadMD2` | `R_DrawAliasModel`, `R_AliasMotion`, `R_CullAliasModel`, `RM_RT_AliasModel`, `RM_RT_Lerp`, now `RM_MD5_Load` (skin names, frame count) |
 | `mod->md5` | `RM_MD5_Load` (set, or NULL on a refusal), `Mod_Free` (freed, zeroed with the slot) | `R_DrawAliasModel`, `RI_RegisterModel` |
 
-## The frame remap left for slice 2
+## Slice 3: each frame where its MD2 frame is
 
-The survey's frame boxes (each MD5 frame N skinned against MD2 frame N, a frame
-counted off when a side of the box moves more than 6 units) name the seven
-models whose MD5 has more frames than the 1997 MD2:
+### What the files say
 
-| Model | MD2 frames | MD5 frames | MD2 frames off | first |
-| --- | --- | --- | --- | --- |
-| `monsters/soldier` | 475 | 575 | 42 | 399 |
-| `monsters/infantry` | 207 | 264 | 8 | 185 |
-| `monsters/parasite` | 118 | 126 | 8 | 22 |
-| `monsters/mutant` | 149 | 154 | 19 | 0 |
-| `weapons/v_handgr` | 49 | 50 | 2 | 14 |
-| `monsters/gunner` | 209 | 799 | 0 | |
-| `monsters/berserk` | 244 | 253 | 0 | |
+**The frame names are no map.** The card expected frames added in the middle of
+the old animations, to be found by name. They are not there. The re-release's
+own pak has an MD2 beside 134 of the 135 imported models, with the MD5's frame
+count in each, and its names are the 1997 names at the 1997 numbers: the
+soldier, the infantry, the parasite, the mutant, the grenade hand, the gunner
+and the berserker all have their new frames at the end. A map by name is the
+identity. What moved is the pose behind a name:
 
-The gunner and the berserker match frame for frame (their new frames follow
-the old ones); the other five play another pose from the frame given, which
-the remap by frame name fixes. Slice 1 draws all seven with the identity map,
-since only an animation with fewer frames falls back.
+- *Whole poses shifted.* The 1997 and the re-release MD2 are the same shape some
+  units apart, to the vertex: the soldier's 390 to 440, the mutant's 0 to 7, 18
+  to 23 and 29 to 33 (by up to 82 units down), the flyer's 13 to 78 (12.5 up),
+  Jorg's 36 to 77 and his rider's (up to 123 forward), the gekk's deaths, the
+  shotgun shells on the floor and the flechettes.
+- *A pose kept under another number.* The infantry's 1997 attack, frames 184 to
+  198, is the re-release's 217 to 231, and a new attack has the old numbers. The
+  two launchers in the hand lost a duplicate frame before the shot, so MD2 7 to
+  17 is MD5 6 to 16.
+- *Another animation*, in the MD5 alone: the parasite's (below).
 
-Models with the same frame count whose boxes differ, likely the `.md5scale`
-files part 2 skipped (9 under `models/`: blackwidow2, boss3/rider, brain,
-flyer, gunner, infantry, tank, v_handgr, v_tesla), or reworked animations:
-`monsters/flyer` (150 of 151 frames), `boss3/rider` (156 of 491),
-`boss3/jorg` (41 of 188), `gekk` (50 of 350), `blackwidow2` (29 of 126),
-`weapons/v_etf_rifle` (42 of 42), and a few frames of `flipper`, `brain`,
-`tank`, `barrels`, `v_launch`, `v_plaunch`, `g_shotx` and `am_flechette`.
-What a `.md5scale` holds is not read here: the import skips them, so they are
-not in the write directory.
+**A `.md5scale`** is a JSON object. Each member names a joint, and holds an
+object from the animation's frame numbers, as strings, to a number. Of the nine
+files the numbers are 0, but for the flyer's blades, which come back over two
+frames (0.75, then 1). A number is the size, about its joint, of what hangs on
+that joint: 0 hides it. It is the joint's own and not its children's: the files
+list every child of a hidden joint too. The hidden parts are those the MD2 folds
+away: heads, arms and legs shot off, the rider's halves, the brain's hatches, the
+flyer's blades, the tesla mine and the grenade once thrown.
+
+### What is drawn
+
+- **The import** takes `.md5scale` (614 files in place of 605).
+- **The parser**, `MD5_ParseScale` in
+  [`md5.c`](../../src/client/refresh/files/md5.c): the same lexer and the same
+  kind of limits, one pass, no recursion, and a table of one float a joint and
+  frame. It refuses a joint the animation lacks, a joint or a frame named twice, a
+  frame past the animation, and a number below 0 or above 4 (`MD5_MAX_SCALE`), with
+  the line.
+- **One place** reads the joints, `RM_MD5_Joints` in
+  [`rm_md5.c`](../../src/client/refresh/metal/rm_md5.c): the frame's joints, then
+  the sizes, then the shift. The draw, its shells and shadow and the G-buffer's
+  previous frame all skin from it.
+- **The map** (`rm_md5_map`) is a table of three ranges, for the infantry and
+  the launchers. A range holds only for that model, that count of MD2 frames, that
+  count of MD5 frames and those names at its first and last frame. Any other MD2
+  gets frame N for frame N.
+- **The shift** (`rm_md5_place`) comes from no table. At load the box of each MD2
+  frame is compared with the box of its skinned MD5 frame. Where both are the same
+  size (each half side within 3 units) and the middles are more than 3 units
+  apart, and at least twice as far as the sizes differ, the pose is moved back
+  along the axes that are off. A frame of another size between two moved ones
+  takes the mean of their shifts, so it does not jump. Since the MD2 that is
+  loaded decides, a mod's MD2 of the same name gets its own shifts or none. The
+  load skins every frame once for it: a model over 2^24 weights and triangles
+  times frames is not moved (the most in the import is 2,019,974).
+- **An MD2 frame with no MD5 pose of its own** (the parasite's, the barrel's)
+  draws the MD5 frame of its number. Drawing the MD2 there would swap the model
+  for one frame, and the two cannot be lerped into each other.
+- **A missing `.md5scale`** (an import from before this slice) draws the model as
+  before, and for the first of the nine models that should have one the console
+  says once to run `import_md5` again. A broken one refuses the whole MD5, with
+  its line, so nothing is drawn half hidden.
+
+### The survey, before and after
+
+A local probe, linked to the shipped `md5.c` and `rm_md5pure.c` and built with
+both sanitizers (no report), compares the box of each of the 1997 MD2s' frames
+with that of what is drawn for it. A frame is off when a side differs by more than
+6 units; the largest difference is in brackets. The last column is the re-release's
+own MD2 against the 1997 one: where it is as large as the first, the re-release
+changed its MD2 the same way.
+
+| Model | MD2 frames | Slice 1 | + sizes | + ranges | + shifts | Re-release MD2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `monsters/soldier` | 475 | 42 (34.4) | 42 | 42 | 0 (2.9) | 42 |
+| `monsters/infantry` | 207 | 8 (17.4) | 8 | 0 | 0 (4.6) | 9 |
+| `monsters/parasite` | 118 | 8 (23.3) | 8 | 8 | 4 (21.2) | 2 |
+| `monsters/mutant` | 149 | 19 (81.4) | 19 | 19 | 0 (4.6) | 18 |
+| `weapons/v_handgr` | 49 | 2 (29.3) | 36 | 36 | 36 (31.1) | 38 |
+| `monsters/flyer` | 151 | 150 (27.9) | 66 | 66 | 1 (6.2) | 66 |
+| `monsters/boss3/rider` | 491 | 156 (124.0) | 42 | 42 | 1 (6.0) | 41 |
+| `monsters/boss3/jorg` | 188 | 41 (124.7) | 41 | 41 | 1 (38.6) | 41 |
+| `monsters/gekk` | 350 | 50 (40.5) | 50 | 50 | 1 (6.4) | 49 |
+| `monsters/blackwidow2` | 126 | 29 (13.6) | 2 | 2 | 2 (8.5) | 0 |
+| `monsters/tank` | 294 | 3 (8.0) | 0 | 0 | 0 (3.8) | 0 |
+| `monsters/brain` | 222 | 4 (6.6) | 4 | 4 | 4 (6.6) | 0 |
+| `monsters/flipper` | 160 | 5 (6.9) | 5 | 5 | 5 (6.9) | 0 |
+| `objects/barrels` | 4 | 2 (58.4) | 2 | 2 | 2 (58.4) | 0 |
+| `weapons/v_etf_rifle` | 42 | 42 (19.8) | 42 | 42 | 42 (19.8) | 0 |
+| `weapons/v_launch` | 66 | 1 (10.1) | 1 | 0 | 0 (0.8) | 1 |
+| `weapons/v_plaunch` | 66 | 1 (10.1) | 1 | 0 | 0 (0.8) | 1 |
+| `weapons/g_shotx` | 1 | 1 (7.6) | 1 | 1 | 0 (0.7) | 1 |
+| `ammo/am_flechette` | 1 | 1 (8.9) | 1 | 1 | 0 (0.0) | 1 |
+| all | | 565 | 371 | 361 | 99 | |
+
+The other models have no frame off in any column. `gunner` and `v_tesla` have a
+`.md5scale` and no frame off before or after.
+
+The 99 left, each with its reason:
+
+- `v_handgr`, 0 and 14 to 48: the hand that the sizes hide. The 1997 MD2 and the
+  MD5 without sizes keep the right arm, and in 14 and 15 the grenade, behind the
+  eye. Drawn from the eye over 130 degrees, the pictures with and without the sizes
+  are the same to the pixel in 48 of the 49 frames. In frame 0 they differ from 45
+  degrees below the centre on, where the view weapon's picture (`r_gunfov` 80) ends
+  at 32. So nothing the player sees is off.
+- `v_etf_rifle`, all 42: the MD5 lacks small parts of the MD2 that lie behind the
+  eye and under the gun. The rest fits.
+- `parasite`, 22, 23, 34 and 59: the MD5's own pose. The re-release's MD2 still
+  has the 1997 pose in all four, and no MD5 frame holds it.
+- `jorg` 53: the 1997 MD2 has one stray frame there, the same pose as another of
+  his death, which the re-release repaired. The MD5 goes on between its neighbours.
+- `barrels`, 2 and 3: the MD5 barrel has no animation and stays whole. The game
+  never shows those frames: `grep -n barrels src/game/*.c` gives one line, the
+  `gi.modelindex` of `SP_misc_explobox`, which sets no frame.
+- `flipper` 6, 7, 9, 26 and 27, `brain` 18, 46, 76 and 81, `blackwidow2` 20 and
+  21, `gekk` 79, `flyer` 62 and `rider` 355: the same pose, drawn a little
+  larger or smaller by the MD5's artist, 6.0 to 8.5 units at one side of the box.
+
+### Runs
+
+`PINS_SEED=12345`, 640x480, 23 frames of `demo1.dm2` a scenario, 7,065,600
+pixels. `main` is the build the sheets' section used (5521c0709, whose `src/` and
+`Makefile` are those of 9c4f3f1ac, the `main` this branch holds). Slice 1 is a
+build of `ref_metal` at 2576b1f2c.
+
+| Run | Against | Frames that differ | Pixels |
+| --- | --- | --- | --- |
+| `models`, `r_md5 0` | `main` | 0 | 0 |
+| `rtprimary-models`, `r_md5 0` | `main` | 0 | 0 |
+| `models-md5`, an import without `.md5scale` | slice 1, the same files | 1 (frame 8) | 3,805 |
+| `models-md5`, with the nine `.md5scale` | the run above | 1 (frame 17) | 303 |
+| `rtprimary-models-md5`, without `.md5scale` | `rtprimary-models` | 0 | 0 |
+
+Frame 8 is the infantry at MD2 frame 194, the range's: it fires as its MD2 does,
+where slice 1 drew the other attack. Frame 17 is an infantry that lost its head:
+the sizes hide it, as the MD2 does. Both were looked at beside the MD2's frame.
+
+The import without `.md5scale` printed one line more than slice 1, for the first
+of the nine models the demo loads, and no other of them repeats it:
+
+```
+r_md5: models/weapons/v_handgr/tris.md2: no models/weapons/v_handgr/md5/tris.md5scale: parts its MD2 hides are drawn; run import_md5 again to get the models' .md5scale files
+```
+
+With the infantry's `.md5scale` cut in half, it alone went back to its MD2:
+
+```
+r_md5: models/monsters/infantry/tris.md2: drawn as MD2: refused by the MD5 parser: models/monsters/infantry/md5/tris.md5scale: end of file, expected frame number (line 25)
+```
+
+Every run ended with 0 live objects at ref_metal's teardown. A `make ASAN=1
+UBSAN=1 client game ref_metal` build ran `models-md5` with the nine files: no
+sanitizer line, and 23 of 23 frames byte-identical to the release build's.
+
+`import_md5` on the player's re-release pak, into an empty directory, copied 614
+files and 43,799,400 bytes, the nine `.md5scale` among them.
+
+Stills of the flyer (frame 30), the soldier (404), the infantry (190), the tank
+(250), the rocket launcher (8) and the grenade hand (5) were drawn by a local
+client that puts one model at one frame before the player, each as the MD2, as
+slice 1 and as now. The first five stand, lie or point as the MD2 does, where slice
+1 had the flyer above the floor with its blades out, the soldier 26 units back,
+the infantry in the other attack, the tank with the arm it lost and the launcher a
+frame behind. The grenade hand looks the same in all three.
+
+### Tests
+
+- `tests/unit/test_md5.c`: the parser on a whole file; the skin of two meshes with
+  a size on the root, on a joint with children and on a child, in one frame and not
+  in the next; each refusal with its reason and line, and each limit at the limit
+  and one over; the most joints and frames.
+- `tests/unit/test_rm_md5.c`: the map over every frame of a made-up animation
+  with frames added at the start, in the middle and at the end; an MD2 of the same
+  name with another count, other names or another animation, which gets frame N for
+  frame N; the shipped ranges inside their animations; the shift over 16 frames
+  with each threshold at the limit and over it, a filled frame and a box that is no
+  number; the work limit at the limit and one over.
+- `tests/unit/test_md5import.c`: a `.md5scale` under `models/<...>/md5/` is copied,
+  and one under `players/` or outside an md5 directory is skipped.
+- 42 changes to the parser and the pure part, and the import list without
+  `.md5scale`, each made in a copy and run against those tests, all fail at least
+  one of them. The two test files ran with both
+  sanitizers, and so did 180,000 random edits of the nine real files (4,880 taken,
+  175,120 refused, no report).
+- No check in the gate notices if the call to `RM_MD5_Place` or to
+  `MD5_ScaleJoints` in `rm_md5.c` is removed, as for slice 1's callers: the runs
+  and the stills above do, and need the imported files.
 
 ## The survey
 
@@ -382,7 +547,7 @@ and dying, the infantry, the shotgun). The models stand where the MD2s stand, at
 their size, right side out, with their own skins, and the view weapon sits in
 the hand as before. In frame 8 the infantry holds another pose than its MD2. The
 trace has it at MD2 frame 194, one of the 8 infantry frames the survey counts
-off (185 to 188 and 191 to 194): the remap of slice 2 is for that.
+off (185 to 188 and 191 to 194): slice 3's range for the infantry is for that.
 
 **Shells**: the trace of `models-md5` holds no entity with a shell in its 23
 captured frames, 716 entities, so no scenario shows one. A local build that drew
@@ -456,9 +621,6 @@ report.
   shadows, AO and the direct light see the MD5's shape, and `rm_md5_drawn` goes.
 - The imported `_glow` images (141 of them, `skin_glow.png` beside `skin.png`)
   are not drawn: nothing in the renderer reads them yet.
-- The frame remap by MD2 frame name for the five models above whose frames
-  moved (and the decision for the gunner and the berserker, which match), and
-  what the `.md5scale` files hold (part 2 skips them).
 - The pin scenarios the card asks for on a monster, a view weapon and an item,
   and the stills and video for the owner.
 - Joint-space blending (nlerp of the two frames' joints, then one skinning) in

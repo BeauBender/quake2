@@ -91,7 +91,8 @@ original clients (Vanilla Quake II) commands are still in place.
   not change the game. Only these entries are copied, under the same
   names: files in a directory named `md5` below `models/`
   (`models/<...>/md5/<file>`) that end in `.md5mesh`, `.md5anim`,
-  `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
+  `.md5scale`, `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a
+  name. A
   name that is not a plain relative path (`..`, a leading `/` or `.`,
   `:`, a backslash, a character other than letters, digits, `_`, `-`,
   `+`, `.` and `/`, or a name that fills its 56-byte field with no

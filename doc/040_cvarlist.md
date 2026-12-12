@@ -992,9 +992,11 @@ marked `(n/a)` and skipped.
   `import_md5` copies into the write directory. A model
   `models/<x>/tris.md2` is drawn from `models/<x>/md5/tris.md5mesh` and
   `tris.md5anim` when both are there and are accepted, the animation has
-  at least the MD2's frames (MD5 frame N stands for MD2 frame N), the
-  model fits one alias draw (16384 vertices, 16384 triangles) and the md5
-  directory holds a `.png` or `.tga` of the MD2's first skin's name.
+  at least the MD2's frames, the model fits one alias draw (16384
+  vertices, 16384 triangles) and the md5 directory holds a `.png` or
+  `.tga` of the MD2's first skin's name. A `tris.md5scale` beside them
+  hides the parts the MD2 hides in some frames (the flyer's blades, the
+  heads and arms shot off); a broken one keeps the MD2.
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model drawn from its MD5 also gets a line. A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
@@ -1002,10 +1004,13 @@ marked `(n/a)` and skipped.
   under the Ray traced presentation, while `r_rt_direct_models` lights the
   models, every model but the view weapon is drawn from its MD2 (an MD5
   point inside the MD2's shape would be in its shadow). The `_glow`
-  images that come with the MD5 skins are not drawn. Some models, the
-  flyer, Jorg and some of the soldier's frames among them, are still drawn
-  in another pose or size than their MD2, while a hit is still decided by
-  the server's box, which does not change.
+  images that come with the MD5 skins are not drawn. Each frame is drawn
+  in its MD2 frame's pose, where the MD2 has it: poses the re-release
+  moved are moved back. A few frames still hold another pose or lack a
+  part (four of the parasite's, and the ETF rifle in the hand), and a hit
+  is decided by the server's box, which does not change. An import made before `import_md5` copied
+  `.md5scale` files draws the hidden parts, and the console says once to
+  run it again.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration. Other renderers do not have it.
