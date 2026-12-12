@@ -19,6 +19,9 @@
  *   keyword, a bad number, NaN and infinity, an oversized
  *   numAnimatedComponents and a mesh and animation whose joints disagree
  *   are refused with their own code and reason.
+ * - An md5scale over that animation (TASK270) sizes a joint in the
+ *   frames it names and nowhere else, its children not at all, and is
+ *   refused whole, with its own reason, for anything it should not hold.
  *
  * Each text is copied into a heap buffer of exactly its length with no
  * terminating NUL, so a read past its end is reported by the address
@@ -1266,4 +1269,324 @@ TEST(md5_frame_caps_by_kind)
 		free(ok);
 		free(bad);
 	}
+}
+
+/* ---- the md5scale ---- */
+
+/* t_anim_text's: the root (which has a child) at half size in frame 1,
+ * the arm hidden in frame 0. */
+static const char t_scale_text[] =
+	"{\r\n"
+	"\t\"root\": {\r\n"
+	"\t\t\"1\": 0.5\r\n"
+	"\t},\r\n"
+	"\t\"arm\": { \"0\": 0, \"1\":1 }\r\n"
+	"}";
+
+static md5_status_t
+t_parse_scale_n(const char *text, size_t len, md5_scale_t *s, md5_error_t *err)
+{
+	char *buf = t_md5_copy(text, len);
+	md5_anim_t a;
+	md5_error_t aerr;
+	md5_status_t st;
+
+	T_REQUIRE(t_parse_anim(t_anim_text, &a, &aerr) == MD5_OK);
+	memset(s, 0x5a, sizeof(*s));
+	st = MD5_ParseScale(buf, len, &a, s, err);
+	MD5_FreeAnim(&a);
+	free(buf);
+	return st;
+}
+
+/* t_scale_text, edited from -> to, refused with the code and a reason that contains the word, the result empty. */
+static void
+t_scale_refused(const char *from, const char *to, md5_status_t want, const char *reason)
+{
+	char *text = t_replace(t_scale_text, from, to);
+	md5_scale_t s;
+	md5_error_t err;
+	md5_status_t st = t_parse_scale_n(text, strlen(text), &s, &err);
+
+	if (st != want || !strstr(err.reason, reason))
+	{
+		t_fail(__FILE__, __LINE__, "scale '%s' -> '%s': got %d \"%s\", want %d \"%s\"",
+				from, to, (int)st, err.reason, (int)want, reason);
+	}
+	T_EQ_INT(err.status, st);
+	T_CHECK(t_all_zero(&s, sizeof(s)));
+	free(text);
+}
+
+static void
+t_scale_accepted(const char *from, const char *to, int index, float want)
+{
+	char *text = t_replace(t_scale_text, from, to);
+	md5_scale_t s;
+	md5_error_t err;
+
+	if (t_parse_scale_n(text, strlen(text), &s, &err) != MD5_OK)
+	{
+		t_fail(__FILE__, __LINE__, "scale '%s' -> '%s': refused: %s", from, to, err.reason);
+		free(text);
+		return;
+	}
+	T_EQ_FLT(s.scale[index], want);
+	MD5_FreeScale(&s);
+	free(text);
+}
+
+TEST(md5_scale_parses)
+{
+	md5_scale_t s;
+	md5_error_t err;
+
+	T_REQUIRE(t_parse_scale_n(t_scale_text, strlen(t_scale_text), &s, &err) == MD5_OK);
+	T_EQ_INT(err.status, MD5_OK);
+	T_EQ_INT(s.num_frames, 2);
+	T_EQ_INT(s.num_joints, 2);
+	T_EQ_FLT(s.scale[0], 1.0f);   /* frame 0, root: not named */
+	T_EQ_FLT(s.scale[1], 0.0f);   /* frame 0, arm */
+	T_EQ_FLT(s.scale[2], 0.5f);   /* frame 1, root */
+	T_EQ_FLT(s.scale[3], 1.0f);   /* frame 1, arm */
+	MD5_FreeScale(&s);
+	T_CHECK(t_all_zero(&s, sizeof(s)));
+
+	/* no joint, and a joint with no frame */
+	T_REQUIRE(t_parse_scale_n("{ }", 3, &s, &err) == MD5_OK);
+	T_EQ_FLT(s.scale[2], 1.0f);
+	MD5_FreeScale(&s);
+	t_scale_accepted("\r\n\t\t\"1\": 0.5\r\n\t", "", 2, 1.0f);
+}
+
+/* Both frames over two meshes: a scale sizes what hangs on its own joint, about that joint, in its own frame. */
+TEST(md5_scale_skins)
+{
+	char *two = t_replace(t_mesh_text, "numMeshes 1", "numMeshes 2");
+	const char *block = strstr(t_mesh_text, "mesh {");
+	char *text = malloc(strlen(two) + strlen(block) + 1);
+	md5_model_t m;
+	md5_anim_t a;
+	md5_scale_t s;
+	md5_pose_t joints[2];
+	float pos[4 * 3], nrm[4 * 3];
+	md5_error_t err;
+	int i;
+
+	T_REQUIRE(text != NULL);
+	strcpy(text, two);
+	strcat(text, block);
+	T_REQUIRE(t_parse_mesh(text, &m, &err) == MD5_OK);
+	T_REQUIRE(t_parse_anim(t_anim_text, &a, &err) == MD5_OK);
+	T_REQUIRE(t_parse_scale_n(t_scale_text, strlen(t_scale_text), &s, &err) == MD5_OK);
+
+	for (i = 0; i < 2; i++)
+	{
+		/* frame 0: the arm's own weight is the arm's place, the root's are whole */
+		T_REQUIRE(MD5_FrameJoints(&a, 0, joints, 2, &err) == MD5_OK);
+		T_REQUIRE(MD5_ScaleJoints(&s, 0, joints, 2, &err) == MD5_OK);
+		T_REQUIRE(MD5_SkinMesh(&m, i, joints, 2, pos, nrm, 4, &err) == MD5_OK);
+		t_check_vec(pos + 0, 2, 0, 0, "frame 0 vertex", 0);
+		t_check_vec(pos + 3, 10, 0, 0, "frame 0 vertex", 1);
+		t_check_vec(pos + 6, 6, 0, 0, "frame 0 vertex", 2);
+		t_check_vec(pos + 9, 0, 0, 4, "frame 0 vertex", 3);
+
+		/* frame 1: the root's weights are half as far from it; its child is where it was, and whole */
+		T_REQUIRE(MD5_FrameJoints(&a, 1, joints, 2, &err) == MD5_OK);
+		T_REQUIRE(MD5_ScaleJoints(&s, 1, joints, 2, &err) == MD5_OK);
+		t_check_vec(joints[1].pos, 0, 20, 5, "the child", 1);
+		T_REQUIRE(MD5_SkinMesh(&m, i, joints, 2, pos, nrm, 4, &err) == MD5_OK);
+		t_check_vec(pos + 0, 0, 1, 5, "frame 1 vertex", 0);
+		t_check_vec(pos + 3, 0, 21, 5, "frame 1 vertex", 1);
+		t_check_vec(pos + 6, 0, 11, 5, "frame 1 vertex", 2);
+		t_check_vec(pos + 9, 0, 0, 7, "frame 1 vertex", 3);
+	}
+
+	/* the next frame's joints come whole again */
+	T_REQUIRE(MD5_FrameJoints(&a, 1, joints, 2, &err) == MD5_OK);
+	T_EQ_FLT(joints[0].scale, 1.0f);
+	T_REQUIRE(MD5_BindPose(&m, joints, 2, &err) == MD5_OK);
+	T_EQ_FLT(joints[0].scale, 1.0f);
+	T_EQ_FLT(joints[1].scale, 1.0f);
+
+	/* a frame past the animation, and another skeleton */
+	T_EQ_INT(MD5_ScaleJoints(&s, 2, joints, 2, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_ScaleJoints(&s, -1, joints, 2, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_ScaleJoints(&s, 0, joints, 1, &err), MD5_ERR_ARG);
+	T_EQ_INT(MD5_ScaleJoints(NULL, 0, joints, 2, &err), MD5_ERR_ARG);
+	MD5_FreeScale(&s);
+	T_EQ_INT(MD5_ScaleJoints(&s, 0, joints, 0, &err), MD5_ERR_ARG);
+	MD5_FreeModel(&m);
+	MD5_FreeAnim(&a);
+	free(two);
+	free(text);
+}
+
+/* a scale sizes all three axes: one weight along each, the root at half size */
+TEST(md5_scale_every_axis)
+{
+	md5_pose_t joints[2];
+	int j;
+
+	for (j = 0; j < 3; j++)
+	{
+		md5_mesh_t mesh;
+		md5_model_t m;
+		md5_vert_t v;
+		md5_weight_t w;
+		float pos[3], nrm[3];
+		md5_error_t err;
+
+		memset(&m, 0, sizeof(m));
+		memset(&mesh, 0, sizeof(mesh));
+		memset(&v, 0, sizeof(v));
+		memset(&w, 0, sizeof(w));
+		memset(joints, 0, sizeof(joints));
+		m.num_joints = 1;
+		m.num_meshes = 1;
+		m.meshes = &mesh;
+		mesh.num_verts = mesh.num_weights = 1;
+		mesh.verts = &v;
+		mesh.weights = &w;
+		v.num_weights = 1;
+		w.bias = 1;
+		w.pos[j] = 4;
+		joints[0].orient[3] = 1;
+		joints[0].scale = 0.5f;
+		T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 1, pos, nrm, 1, &err) == MD5_OK);
+		t_check_vec(pos, (j == 0) ? 2 : 0, (j == 1) ? 2 : 0, (j == 2) ? 2 : 0, "axis", j);
+	}
+}
+
+TEST(md5_scale_refusals)
+{
+	md5_scale_t s;
+	md5_error_t err;
+	size_t i;
+
+	/* the skeleton and the frames: the last frame, one past it, and a number that would wrap an int */
+	t_scale_refused("\"arm\"", "\"leg\"", MD5_ERR_MISMATCH, "no joint 'leg'");
+	t_scale_refused("\"arm\"", "\"root\"", MD5_ERR_INDEX, "'root' named twice");
+	t_scale_refused("\"1\":1", "\"2\":1", MD5_ERR_INDEX, "frame '2' outside 0..1");
+	t_scale_refused("\"1\":1", "\"4294967296\":1", MD5_ERR_INDEX, "outside 0..1");
+	t_scale_refused("\"1\":1", "\"0\":1", MD5_ERR_INDEX, "frame 0 given twice");
+	t_scale_refused("\"1\":1", "\"00\":1", MD5_ERR_INDEX, "frame 0 given twice");
+	t_scale_refused("\"1\":1", "\"-1\":1", MD5_ERR_NUMBER, "not a frame number");
+	t_scale_refused("\"1\":1", "\"1x\":1", MD5_ERR_NUMBER, "not a frame number");
+	t_scale_refused("\"1\":1", "\"\":1", MD5_ERR_NUMBER, "not a frame number");
+	t_scale_refused("\"1\":1", "1:1", MD5_ERR_SYNTAX, "quoted frame number");
+
+	/* the scale: at its cap, over it, at 0, below it, and no number */
+	t_scale_accepted("\"1\":1", "\"1\":4", 3, MD5_MAX_SCALE);
+	t_scale_refused("\"1\":1", "\"1\":4.001", MD5_ERR_NUMBER, "out of range");
+	t_scale_refused("0.5", "-0.001", MD5_ERR_NUMBER, "below 0");
+	t_scale_refused("0.5", "nan", MD5_ERR_NUMBER, "not a number");
+	t_scale_refused("0.5", "true", MD5_ERR_NUMBER, "not a number");
+	t_scale_refused("0.5", "\"0.5\"", MD5_ERR_NUMBER, "expected a number");
+	t_scale_refused("0.5", "{ }", MD5_ERR_NUMBER, "expected a number");
+
+	/* the JSON */
+	t_scale_refused("{\r\n\t\"root", "[ \"root", MD5_ERR_SYNTAX, "expected '{'");
+	t_scale_refused("\"root\":", "\"root\"", MD5_ERR_SYNTAX, "expected ':'");
+	t_scale_refused("\"root\": {", "\"root\": 1 {", MD5_ERR_SYNTAX, "expected '{'");
+	t_scale_refused("\"0\": 0,", "\"0\" 0,", MD5_ERR_SYNTAX, "expected ':'");
+	t_scale_refused("\"0\": 0,", "\"0\": 0", MD5_ERR_SYNTAX, "expected ',' or '}'");
+	t_scale_refused("},", "}", MD5_ERR_SYNTAX, "expected ',' or '}'");
+	t_scale_refused("1 }", "1, }", MD5_ERR_SYNTAX, "quoted frame number");
+	t_scale_refused("1 }", "1 } ,", MD5_ERR_SYNTAX, "quoted joint");
+	t_scale_refused("1 }\r\n}", "1 }\r\n} }", MD5_ERR_SYNTAX, "after the last joint");
+
+	/* a name at MD5_MAX_NAME - 1 bytes is read, and is no joint here; one more is too long */
+	{
+		char name[MD5_MAX_NAME + 3];
+
+		memset(name, 'n', sizeof(name));
+		name[0] = name[MD5_MAX_NAME] = '"';
+		name[MD5_MAX_NAME + 1] = '\0';
+		t_scale_refused("\"arm\"", name, MD5_ERR_MISMATCH, "no joint 'nnnnnnnnnnnnnnnnnnnnnnnn'");
+		name[MD5_MAX_NAME] = 'n';
+		name[MD5_MAX_NAME + 1] = '"';
+		name[MD5_MAX_NAME + 2] = '\0';
+		t_scale_refused("\"arm\"", name, MD5_ERR_COUNT, "longer than 63");
+	}
+
+	/* cut anywhere, it is refused and holds nothing */
+	for (i = 0; i < strlen(t_scale_text); i++)
+	{
+		T_CHECK(t_parse_scale_n(t_scale_text, i, &s, &err) != MD5_OK);
+		T_CHECK(t_all_zero(&s, sizeof(s)));
+	}
+	T_EQ_INT(t_parse_scale_n("", 0, &s, &err), MD5_ERR_TRUNCATED);
+
+	/* no buffer, animation or output, and a file over the cap, which is not read */
+	{
+		md5_anim_t a;
+
+		T_REQUIRE(t_parse_anim(t_anim_text, &a, &err) == MD5_OK);
+		T_EQ_INT(MD5_ParseScale(NULL, 2, &a, &s, &err), MD5_ERR_ARG);
+		T_EQ_INT(MD5_ParseScale("{}", 2, NULL, &s, &err), MD5_ERR_ARG);
+		T_EQ_INT(MD5_ParseScale("{}", 2, &a, NULL, &err), MD5_ERR_ARG);
+		T_EQ_INT(MD5_ParseScale("{}", MD5_MAX_FILE + (size_t)1, &a, &s, &err), MD5_ERR_COUNT);
+		T_CHECK(t_all_zero(&s, sizeof(s)));
+		MD5_FreeAnim(&a);
+	}
+}
+
+/* Every joint in every frame at both caps: the largest file there is to read, each entry where it belongs. */
+TEST(md5_scale_full)
+{
+	t_text_t at = { NULL, 0, 0 }, st = { NULL, 0, 0 };
+	md5_anim_t a;
+	md5_scale_t s;
+	md5_error_t err;
+	int i, j, f, bad = 0;
+
+	t_text_printf(&at, "MD5Version 10\ncommandline \"\"\nnumFrames %d\nnumJoints %d\n"
+			"frameRate 24\nnumAnimatedComponents 0\nhierarchy {\n", MD5_MAX_FRAMES, MD5_MAX_JOINTS);
+	for (i = 0; i < MD5_MAX_JOINTS; i++)
+	{
+		t_text_printf(&at, "\"j%d\" %d 0 0\n", i, i - 1);
+	}
+	t_text_printf(&at, "}\nbounds {\n");
+	for (f = 0; f < MD5_MAX_FRAMES; f++)
+	{
+		t_text_printf(&at, "( 0 0 0 ) ( 0 0 0 )\n");
+	}
+	t_text_printf(&at, "}\nbaseframe {\n");
+	for (i = 0; i < MD5_MAX_JOINTS; i++)
+	{
+		t_text_printf(&at, "( 1 0 0 ) ( 0 0 0 )\n");
+	}
+	t_text_printf(&at, "}\n");
+	for (f = 0; f < MD5_MAX_FRAMES; f++)
+	{
+		t_text_printf(&at, "frame %d {\n}\n", f);
+	}
+
+	/* the joints last to first, so the file's order is not the table's */
+	for (j = MD5_MAX_JOINTS - 1; j >= 0; j--)
+	{
+		t_text_printf(&st, "%s\"j%d\":", (j == MD5_MAX_JOINTS - 1) ? "{" : ",", j);
+		for (f = 0; f < MD5_MAX_FRAMES; f++)
+		{
+			t_text_printf(&st, "%s\"%d\":%d.%02d", f ? "," : "{", f, j % 4, f % 100);
+		}
+		t_text_printf(&st, "}");
+	}
+	t_text_printf(&st, "}");
+
+	T_REQUIRE(t_parse_anim_n(at.data, at.len, &a, &err) == MD5_OK);
+	T_REQUIRE(MD5_ParseScale(st.data, st.len, &a, &s, &err) == MD5_OK);
+	for (f = 0; f < MD5_MAX_FRAMES; f++)
+	{
+		for (j = 0; j < MD5_MAX_JOINTS; j++)
+		{
+			bad += fabs(s.scale[f * MD5_MAX_JOINTS + j] - (j % 4 + (f % 100) / 100.0)) > 1e-5;
+		}
+	}
+	T_EQ_INT(bad, 0);
+	MD5_FreeScale(&s);
+	MD5_FreeAnim(&a);
+	t_text_free(&at);
+	t_text_free(&st);
 }

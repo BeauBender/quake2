@@ -33,6 +33,8 @@ How the iOS bundle is made (`Makefile`, the `ifeq ($(IOS_MODE),1)` section): the
 
 ## The bundle
 
+Since [FIX356](FIX356.md) the bundle's programs are built for `MACOS_MIN` in a root of their own, not copied from `release/`, and the `ref_*` files in the bundle are removed before the copy; the text below is as of this card.
+
 `make macos-app` (`Makefile`, after the iOS section; macOS only, not part of `all`) builds `client game ref_metal` as the default build does, then writes `build/<release|debug>/Quake2.app`:
 
     Contents/Info.plist                 from stuff/macos/Info.plist.in

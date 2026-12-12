@@ -63,9 +63,10 @@ static const char *const md5import_denied[] = {
 };
 
 /* the extensions copied from an md5 directory: the meshes, the
-   animations and the images their skins and glow maps are */
+   animations, the joints' scales (TASK270) and the images their skins
+   and glow maps are */
 static const char *const md5import_allowed[] = {
-	".md5mesh", ".md5anim", ".png", ".tga", ".pcx", ".jpg", NULL
+	".md5mesh", ".md5anim", ".md5scale", ".png", ".tga", ".pcx", ".jpg", NULL
 };
 
 static int
