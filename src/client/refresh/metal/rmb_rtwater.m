@@ -1332,13 +1332,13 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 		rp.colorAttachments[i].storeAction = MTLStoreActionStore;
 	}
 
-	/* the pass's start and end, or below divisor 1 its start and the upsample's end, in the slot's first two samples */
+	/* the fragment stage's start (rmb_rtsun.m says why) and end, or below divisor 1 the upsample's end, in the slot's first two samples */
 	if (timed)
 	{
 		rp.sampleBufferAttachments[0].sampleBuffer = samples;
-		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = sofs;
+		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
 		rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = sofs;
 		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = lo ? MTLCounterDontSample : sofs + 1;
 	}
 

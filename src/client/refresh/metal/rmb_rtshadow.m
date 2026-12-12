@@ -810,13 +810,13 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 		timed = (samples != nil);
 
-		/* slice 4: the pass's start and, below, the upsample's end, in the slot's two samples */
+		/* slice 4: the fragment stage's start (rmb_rtsun.m says why) and, below, the upsample's end, in the slot's two samples */
 		if (timed)
 		{
 			rp.sampleBufferAttachments[0].sampleBuffer = samples;
-			rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;
+			rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
 			rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-			rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+			rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = (NSUInteger)slot * 2;
 			rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = MTLCounterDontSample;
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample;

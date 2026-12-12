@@ -15,7 +15,8 @@
  * default (r_rt_stage 0) is the compute dispatch on every device, so the
  * default frame is the compute path's. The AO's rule adds its denoiser,
  * RT7, its view, the sun and the shadows' compute resolve to the request,
- * the device and the scale.
+ * the device and the scale. TASK25: the water's rule adds nothing to
+ * those three, the sun's RT7 alone.
  *
  * Slice 3 (option E): below scale 1 the render stage is the stage's own
  * pass at the effect size, so a divisor of 1, 2 or 3 is the render stage's
@@ -365,7 +366,7 @@ test_ao_format(void)
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_ao_show is drawn from the compute pass)"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN,
-		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_sun adds its term to the AO's light in its compute pass)"));
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_sun adds its term to the AO's light before the lighting resolve)"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHADOWS,
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the shadows' compute resolve reads the AO's light)"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE,
@@ -788,6 +789,88 @@ test_water(void)
 			"at the effect size could not be made; the reason is on stderr)"));
 }
 
+/* TASK25 slice 2: 1 when the sun's rule gives stage and why */
+static int
+is_sun(float asked, int path, unsigned div, int acc, int stage, int why)
+{
+	int w = -1;
+	const int s = rm_rtg_stage_sun(asked, path, div, acc, &w);
+
+	return (s == stage) && (w == why);
+}
+
+static int
+sun_fmt_is(int stage, int why, const char *want)
+{
+	char line[256];
+
+	return rm_rtg_stage_sun_format(stage, why, line, sizeof(line)) && !strcmp(line, want);
+}
+
+/*
+ * TASK25 slice 2: the sun's rule (rm_rtg_stage_sun): the request, the
+ * device, the divisor and RT7's accumulation, in that order; its line,
+ * whose render stage is a fragment pass at every divisor; what the back
+ * end refused; and the AO's rule beside it: with the sun on, the AO goes
+ * to the compute dispatch at divisor 1 alone, whichever stage the sun
+ * takes, since the sun's pass reads the AO's light before the resolve.
+ */
+static void
+test_sun(void)
+{
+	unsigned d;
+	int acc, w;
+
+	for (d = 1; d <= MTL_RTAO_DIV_MAX; d++)
+	{
+		for (acc = 0; acc <= 1; acc++)
+		{
+			/* not asked: the default, below 1 and a value that is not finite */
+			CHECK(is_sun(0.0f, RM_RTG_RENDER, d, acc, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+			CHECK(is_sun(0.99f, RM_RTG_RENDER, d, acc, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+			CHECK(is_sun(NAN, RM_RTG_RENDER, d, acc, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+			/* asked, on another device */
+			CHECK(is_sun(1.0f, RM_RTG_COMPUTE, d, acc, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+			CHECK(is_sun(1.0f, RM_RTG_NONE, d, acc, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+		}
+
+		/* asked, on its device: the render stage, but while RT7 accumulates */
+		CHECK(is_sun(1.0f, RM_RTG_RENDER, d, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+		CHECK(is_sun(1.0f, RM_RTG_RENDER, d, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL));
+	}
+
+	/* a divisor r_rt_sun_scale never gives, named before RT7 */
+	CHECK(is_sun(1.0f, RM_RTG_RENDER, 0, 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is_sun(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX + 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 1, 0, NULL) == RM_RTG_STAGE_RENDER);
+	CHECK(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 1, 1, NULL) == RM_RTG_STAGE_COMPUTE);
+
+	CHECK(sun_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK,
+			"ref_metal: rt sun: render stage (r_rt_stage 1): the queries in a fragment pass at the effect size"));
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, "ref_metal: rt sun: compute dispatch (r_rt_stage 0)"));
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: "
+			"no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender))"));
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
+			"ref_metal: rt sun: compute dispatch (r_rt_stage 1: r_rt_sun_scale's divisor is not 1 to " DIV_MAX_STR ")"));
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL,
+			"ref_metal: rt sun: compute dispatch (r_rt_stage 1: r_rt_temporal accumulates in the compute pass)"));
+
+	/* the back end refused the pass, or is not open: the compute dispatch's line, with that reason */
+	w = -1;
+	CHECK(rm_rtg_stage_taken(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_PASS, &w) == RM_RTG_STAGE_COMPUTE);
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render-stage pass "
+			"at the effect size could not be made; the reason is on stderr)"));
+	w = -1;
+	CHECK(rm_rtg_stage_taken(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w) == RM_RTG_STAGE_COMPUTE);
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: the pass is not open)"));
+
+	/* the two effects together, the sun on the render stage: the AO joins it below divisor 1, not at it */
+	CHECK(is_sun(1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK) &&
+		ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN));
+	CHECK(is_sun(1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK) &&
+		ao_is(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+}
+
 int
 main(void)
 {
@@ -810,6 +893,7 @@ main(void)
 	test_rt7();
 	test_t1();
 	test_water();
+	test_sun();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
