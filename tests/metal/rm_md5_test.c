@@ -119,10 +119,12 @@ static float t_verts[RM_RT_SKIN_BYTES / 16][4];
 static rm_rt_room_t t_room;
 static unsigned long t_frame;
 static int t_no_room;
+static long t_ntris, t_ni;   /* what the scene asked room for last, and what the raster drew last */
 
 float
 (*rmb_rt_skin_take(long nv, long ntris, long *ofs))[4]
 {
+	t_ntris = ntris;
 	*ofs = t_no_room ? -1 : rm_rt_room(&t_room, t_frame, nv, ntris);
 	return (*ofs < 0) ? NULL : &t_verts[*ofs / 16];
 }
@@ -436,6 +438,7 @@ t_raster(int i, int shell)
 	nv = RM_MD5_Emit(md5, &f, shell, 3, light, 0, t_table, t_table, 255, t_out, RM_ALIAS_MAX_VERTS, t_idx,
 			RM_ALIAS_MAX_INDICES, &ni);
 	CHECK((nv < 0) == (ni == 0));
+	t_ni = ni;
 	return (nv < 0) ? 0 : nv;
 }
 
@@ -516,7 +519,7 @@ test_same_positions(void)
 	static const struct { int frame, oldframe; float backlerp, x, yaw; int flags; } t[] = {
 		{ 4, 1, 0.3f, 100, 75, 0 }, { 2, 5, 0.65f, -40, 200, 0 }, { 4, 1, 0.8f, 100, 75, 0 }, { 3, 3, 0.5f, 7, 10, 0 },
 		{ 1, 4, 0, 20, 33, 0 }, { 1, 4, 1, 20, 33, 0 }, { 5, 0, 0.4f, 60, 120, RF_WEAPONMODEL },
-		{ 99, 2, 0.4f, 60, 120, 0 }, { 2, -1, 0.4f, 60, 120, RF_TRANSLUCENT }
+		{ 99, 2, 0.4f, 60, 120, 0 }, { 2, -1, 0.4f, 60, 120, RF_TRANSLUCENT }, { 4, 99, 0.4f, 60, 120, RF_WEAPONMODEL }
 	};
 	const int n = (int)(sizeof(t) / sizeof(t[0]));
 	const float (*v[16])[4];
@@ -544,13 +547,17 @@ test_same_positions(void)
 
 	for (i = 0; i < n; i++)
 	{
-		const int f = (t[i].frame > 5) ? 0 : t[i].frame, of = (t[i].oldframe < 0) ? 0 : t[i].oldframe;
+		/* a frame the model does not have is 0; the view weapon then takes 0 for both, as gl1 does */
+		const int fbad = t[i].frame > 5, obad = (t[i].oldframe < 0) || (t[i].oldframe > 5);
+		const int both = (t[i].flags & RF_WEAPONMODEL) && (fbad || obad);
+		const int f = (fbad || both) ? 0 : t[i].frame, of = (obad || both) ? 0 : t[i].oldframe;
 		const entity_t *e = &t_ents[i];
 		static float cur[3 * 64], old[3 * 64];
 		float xf[12];
 
 		CHECK(t_raster(i, 0) == 57);
 		CHECK(t_same(v[i], 57));
+		CHECK((t_ntris > 0) && (t_ni == 3 * t_ntris));
 		t_skin(f, cur);
 		t_skin(of, old);
 		rm_rt_transform(e->origin, e->angles, 0, xf);

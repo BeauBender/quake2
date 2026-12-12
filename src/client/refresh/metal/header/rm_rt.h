@@ -231,7 +231,8 @@ size_t rm_rt_aindex_bytes(long num_tris);
  * the CPU, into one buffer a frame in flight, and its instances' structures
  * are built and refit from there. The buffer holds what a frame of MD2s can
  * hold at their caps, and so does the triangle count, so a frame of MD5s
- * asks no more of the structures than a frame of MD2s could.
+ * asks no more of the structures than a frame of MD2s could. MD2s beside
+ * them are not counted: a mixed frame can reach 1.75 times that.
  */
 #define RM_RT_SKIN_BYTES ((size_t)RM_MAX_ENTITIES * RM_MD2_MAX_VERTS * RM_RT_AVERT_BYTES)
 #define RM_RT_SKIN_TRIS ((long)RM_MAX_ENTITIES * RM_RT_MD2_MAX_TRIS)

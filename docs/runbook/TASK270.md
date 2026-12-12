@@ -246,7 +246,7 @@ by the MD5's vertices.
 
 **Bounds.** The import reads files the engine did not make, so each cost of a frame
 has a limit, and a model past one is the MD2 in the raster and in the scene, never
-one of each:
+one of each but for the shell named below:
 
 | What | Limit | What it holds |
 | --- | --- | --- |
@@ -265,7 +265,8 @@ not fit are this frame's, so it has no motion of its own in that frame.
 
 The pool of structures (256 entries, for MD2s and MD5s) keeps an entry after its
 model was last seen, as before. An MD5 at the caps has about four times the
-triangles of an MD2 at its cap, so the most the pool can hold grows by as much;
+triangles of an MD2 at its cap, so the most the pool can hold grows by as much,
+from about 98 MB to 393 MB on the M6 (the review's probe of a structure's size);
 it is freed with the map's models.
 
 ### What each effect's rays do
@@ -369,8 +370,11 @@ the time was taken from a sample it never wrote (a p95 of 561 ms and a largest o
 ### What the gate holds
 
 `tests/check-ref-metal.sh` runs `rm_md5_test.c`, and holds by text that `rm_main.c`
-begins the view before the scene, and that the raster and the scene ask
-`RM_MD5_Pick` and `RM_MD5_Scene`. The calls of `rm_md5_point_normals` and
+begins the view before the scene, that the raster and the scene ask
+`RM_MD5_Pick` and `RM_MD5_Scene`, that the raster gives its own frame and old frame
+in that order, that a freed model gives back its MD5's back-end model and its slot's
+ids, and that `rmb_rt.m` takes the open frame's skin buffer and the instance's own
+offset in it. The calls of `rm_md5_point_normals` and
 `rm_md5_sides`, which slice 1 left unwatched, are in that test too. Nothing in the
 gate runs `rmb_rt.m`'s build and refit from the skinned buffer, or its times: only
 the recorded scenarios do, and they need the imported files.
