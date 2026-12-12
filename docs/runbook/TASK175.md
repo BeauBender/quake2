@@ -590,7 +590,9 @@ Line numbers are of this slice's tree.
 - `videomenu.c` `TuneChanged`: the tuning screen's scaler skips a mode the GPU lacks, as the renderer's page does
   (`VidRules_ScalerStep`). It wrote the mode, `ref_metal` put back a lower one at the next frame
   (`rm_fx_supported`), and no press got past it. This one is not visionOS only: Left and Right skip too, where
-  Right stopped before the missing mode.
+  Right stopped before the missing mode. `videomenu_test` holds both directions (`test_tuning_scaler_keys`).
+- Limit: at a fractional `r_menuscale` such as 1.25, which only a hand-set value gives, a strip under a pixel high
+  between two rows is on neither, because each row's top is cut to a whole pixel. A press there does nothing.
 - No new cvar or command. `developer 1` prints `Menu press at X Y of WxH` for each press in a menu.
 
 ### Other platforms

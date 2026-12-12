@@ -2471,6 +2471,58 @@ TuneFrame(menuframework_s *m)
 	m->draw(m);
 }
 
+/* Left and Right on the tuning screen's scaler (every platform): each steps
+   to the next mode the GPU has in its own direction, and stays when there is
+   none, also after the renderer's frame has put back a mode it lacks */
+static void
+test_tuning_scaler_keys(void)
+{
+	static const char *const modes[] = { "1", "3", "5", "7", "9", "15" };
+
+	for (size_t k = 0; k < sizeof(modes) / sizeof(modes[0]); k++)
+	{
+		const int mask = atoi(modes[k]);
+
+		for (int from = 0; from < 4; from++)
+		{
+			for (int dir = -1; dir <= 1; dir += 2)
+			{
+				const char value[2] = { (char)('0' + from), 0 };
+				menuframework_s *tm;
+				menulist_s *l;
+				int want = from;
+
+				if (!(mask & (1 << from)))
+				{
+					continue;
+				}
+
+				for (int i = from + dir; i >= 0 && i <= 3; i += dir)
+				{
+					if (mask & (1 << i))
+					{
+						want = i;
+						break;
+					}
+				}
+
+				Reset();
+				SetCv("r_presentation", "0");
+				tm = OpenTune("1", modes[k]);
+				SetCv("r_metalfx", value);
+				TuneFrame(tm);
+				rt_menu = tm;
+				l = (menulist_s *)RTItem("scaler");
+				Menu_SlideItem(tm, dir);
+				TuneFrame(tm);
+				CHECK(l->curvalue == want && (int)Cvar_VariableValue("r_metalfx") == want,
+					"modes %s from %d, key %d: at %d, cvar %g, not %d", modes[k], from, dir, l->curvalue,
+					Cvar_VariableValue("r_metalfx"), want);
+			}
+		}
+	}
+}
+
 static void
 test_pointer_cycles_every_spin_control(void)
 {
@@ -2728,6 +2780,7 @@ main(void)
 	test_pointer_boxes_are_what_is_drawn();
 	test_pointer_press();
 	test_pointer_cycles_every_spin_control();
+	test_tuning_scaler_keys();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 
