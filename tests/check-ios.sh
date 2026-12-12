@@ -654,7 +654,10 @@ printf '%s\n' "x:" "	/System/Library/Frameworks/UIKit.framework/UIKit (compatibi
 refused "executable linking AppKit" "/AppKit.framework/" assert_libs "${m:?}/appkit.L"
 refused "executable linking ref_metal.dylib" "ref_metal.dylib" assert_libs "${m:?}/ref.L"
 accepted "executable linking UIKit" assert_libs "${m:?}/uikit.L"
-# (i): a bundle signed as the Makefile signs it, then changed
+# (i): a bundle signed as the Makefile signs it, and the same bundle changed
+# after signing. macOS guards a signed app against being modified, so nothing
+# writes into signed.app: changed.app is put together from a plist that is
+# already altered and the first bundle's signature and executable (FIX353)
 cp "${m:?}/good.app/Info.plist" "${m:?}/signed.app/Info.plist"
 if ! codesign --force --sign - --timestamp=none "${m:?}/signed.app" > "${m:?}/sign.out" 2>&1; then
 	head -n 3 "${m:?}/sign.out"
@@ -662,8 +665,13 @@ if ! codesign --force --sign - --timestamp=none "${m:?}/signed.app" > "${m:?}/si
 	exit 1
 fi
 accepted "bundle signed ad hoc" assert_signed "${m:?}/signed.app"
-plutil -replace CFBundleName -string changed "${m:?}/signed.app/Info.plist"
-refused "bundle changed after signing" "fails codesign --verify --strict" assert_signed "${m:?}/signed.app"
+cp "${m:?}/good.app/Info.plist" "${m:?}/changed.plist"
+plutil -replace CFBundleName -string changed "${m:?}/changed.plist"
+mkdir "${m:?}/changed.app"
+cp "${m:?}/changed.plist" "${m:?}/changed.app/Info.plist"
+cp -R "${m:?}/signed.app/_CodeSignature" "${m:?}/signed.app/quake2" "${m:?}/changed.app/"
+refused "bundle changed after signing" "invalid Info.plist (plist or signature have been modified)" assert_signed "${m:?}/changed.app"
+accepted "signed bundle, not written to after signing" assert_signed "${m:?}/signed.app"
 # (j)
 : > "${m:?}/data.app/baseq2/smoke.pak"
 refused "bundle with a .pak but no IOS_BUNDLE_DATA" "smoke.pak" assert_no_data "${m:?}/data.app"
