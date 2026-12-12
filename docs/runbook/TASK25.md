@@ -5,6 +5,10 @@ fragment shaders behind `r_rt_stage 1`, on a device whose gate says render-stage
 `supportsRaytracingFromRender`). This slice does the same for `r_rt_water`. `r_rt_stage 0`, the
 default, draws what it drew.
 
+Of the card's acceptance this slice covers the water's part of the first box: `water.dm2`, the demo of
+the comparisons below, plays on `base1`. The sun's queries, the times per effect and an apple7 machine
+are left, and the card stays open.
+
 ## Where the query runs
 
 In a fragment pass of its own after the lighting resolve, at every `r_rt_water_scale`. It cannot be in
@@ -35,7 +39,9 @@ there, and the move would have hidden the change in the diff.
 
 A pipeline that cannot be made, or a pass that cannot be bound, says so once on stderr, releases its
 pipelines and is not tried again until the water pass closes (`vid_restart`, `r_rt_water 0`). The
-compute dispatch draws that same frame. The console's line follows with the next view:
+compute dispatch draws that same frame. Where the dispatch cannot be bound either, or the upsample has
+no encoder, the frame has no reflections, nothing is refused and the next frame tries again. The
+console's line comes with that view for a pipeline and with the next for a pass that was not bound:
 `ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could
 not be made; the reason is on stderr)`.
 
