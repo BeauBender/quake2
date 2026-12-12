@@ -400,8 +400,8 @@ The visionOS Info.plist (`stuff/ios/Info-visionos.plist.in`) gains `UIApplicatio
   maps `K_MOUSE1` to `K_ENTER`.
 
 So, from the code, a pinch on a menu item becomes a mouse button (`K_MOUSE1`, either as the indirect pointer's
-button or as the synthetic press of a touch), which the menu reads as Enter. The menu has no pointer hit test, so
-it activates the item the cursor is on, not the one looked at; motion in the menu is not read (`SDL_EVENT_MOUSE_MOTION`
+button or as the synthetic press of a touch), which the menu reads as Enter. The menu had no pointer hit test until slice
+2c-3, so it activated the item the cursor was on, not the one looked at; motion in the menu is not read (`SDL_EVENT_MOUSE_MOTION`
 counts only in `key_game`). Moving the cursor by look is therefore not there; the pad or the keyboard moves it.
 Nothing in the simulator can send a pinch from the command line (`simctl` has no touch, pointer or text command),
 so the check of a real pinch is left for a person.
@@ -608,7 +608,7 @@ arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_poin
 
 ### The checks
 
-- `tests/check-video-menu.sh`: three new tests in `videomenu_test.c`. One has an item of every type at scales 1 to 4
+- `tests/check-video-menu.sh`: five new tests in `videomenu_test.c`, two of them from the reviews (below). One has an item of every type at scales 1 to 4
   (edges, gaps, greyed, a menu above the screen, negative, huge and NaN positions). One draws every item of the
   real video menu and renderer pages and requires each letter drawn to hit its own item. One presses.
 - Fourteen mutants of `qmenu.c`, compiled from scratch copies and not kept in the tree, each failed the test (the
@@ -625,7 +625,9 @@ arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_poin
   copies, each failed the check.
 - `tests/check-tvos.sh` (d2): the new site with nine mutants of its guard (widened to iOS, tvOS, macOS, every Apple
   platform, everything; `defined` alone; negated; the simulator only).
-- Results: `videomenu_test: 97471 checks, 0 failed` (97635 in its iOS build); `menukey_test: 73 checks, 0 failed`;
+- After the second review: Left and Right on the tuning screen's scaler from each mode at six values of
+  `r_metalfx_modes` (`test_tuning_scaler_keys`). Reading the previous mode as 0 fails it five times, as 3 twice.
+- Results: `videomenu_test: 97555 checks, 0 failed` (97719 in its iOS build); `menukey_test: 73 checks, 0 failed`;
   `yq2test: 682 tests, 0 failed`;
   `check-visionos: ok (195 objects for the visionOS simulator, platform 12, the iOS simulator's list)`;
   `check-tvos: ok (195 objects for the tvOS simulator, platform 8, the iOS simulator's list)`;
@@ -673,14 +675,27 @@ the host tests press those.
 
 ### Left for a person
 
-On a headset, by looking and pinching, with a build made with `developer 1`:
+In the simulator, with the pointer: the steps 1 and 2. The start below leaves the main menu up for ten minutes; open
+the Simulator app on the device it names, and read the lines in the engine's log afterwards (`engine.1.log` in
+`--out`; `developer` is not saved, so it is set on the command line). The script reports the start as failed when the
+time is up, because nothing quits the engine; that is expected here.
 
-1. In the main menu pinch on `options`, which is not the current item, then on something else. The console must have
-   a `Menu press at` line with each place. If it is the place of the pinch before, or 0 0, the pinch came as an
+```sh
+IOS_SIM_RUN_SECONDS=600 IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --data <data dir> \
+    --launch "+set vid_renderer metal +set logfile 2 +set developer 1 +menu_main" --out <a folder outside the repository>
+```
+
+On a headset, by looking and pinching: all three. These wait for a visionOS device build, which the Makefile does not
+have yet (`IOS_SDK` takes the simulator only), and step 3 can be done nowhere else, because the simulator has no
+MetalFX and greys the scaler.
+
+
+1. In the main menu pinch on `options`, which is not the current item, then on something else. The console, or the
+   log, must have a `Menu press at` line with each place. If it is the place of the pinch before, or 0 0, the pinch came as an
    indirect pointer without a motion (the trace above): report it.
 2. A row is 20 points high, less than Apple's advice of 60 for a target, so say whether rows are missed;
    `r_menuscale` makes them larger.
-3. Video, renderer options: pinch the MetalFX scaler through all its choices and back to the first.
+3. A headset only. Video, renderer options: pinch the MetalFX scaler through all its choices and back to the first.
 
 There is no press for "back": leaving a menu takes Escape, the pad's B or the keyboard, as before this slice.
 

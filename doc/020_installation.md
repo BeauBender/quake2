@@ -462,8 +462,8 @@ reaches the engine as a mouse button, and the on-screen keyboard shows
 while the console takes text (slice 2c-1). In a menu a pinch selects the
 item it is on, moves a slider one step towards it, and steps a spin
 control; on no item it does nothing (slice 2c-3). Leaving a menu takes a
-pad or a keyboard. The window's size is the system's: the engine does not set it, and it follows
-a change of it live (slice 2c-2). Not done: nothing here has been run on a
+pad or a keyboard. The window's size is the system's: the engine does not
+set it, and it follows a change of it live (slice 2c-2). Not done: nothing here has been run on a
 headset; a real pinch, typing on the visionOS keyboard and a person's
 resize of the window were not tried, since `simctl` cannot send them
 (*docs/runbook/TASK175.md*, "Left for slice 2c").

@@ -82,7 +82,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX111](../runbook/FIX111.md): the gate-nap-uncut mutant is caught on every run, whatever the load
 - [FIX108](../runbook/FIX108.md): closing a card by any route leaves it with a terminal state label
 - [FIX96](../runbook/FIX96.md): at r_rt_water_hits 1 with r_metalfx 2 at 5120x2880, why main's own pin records differ run to run
-- [TASK175](../runbook/TASK175.md): the visionOS simulator build boots to the main menu and loads base1 in a window; the iOS-only code on visionOS and the notes for slice 2
+- [TASK175](../runbook/TASK175.md): the visionOS simulator build boots to the main menu and loads base1 in a window; the iOS-only code on visionOS, the game-data path, the keyboard, the window size and the press on a menu item
 - [TASK180](../runbook/TASK180.md): ios-sim.sh prints whether the launcher (SpringBoard, PineBoard, SurfBoard) of its own device crashed during the run, read from the device's launchd; a crash or an unknown fails the run
 - [FIX128](../runbook/FIX128.md): check-bench's lock give-up and stall cases wait for a state, not a time, so a loaded host no longer turns them red
 - [TASK194](../runbook/TASK194.md): Video options > Ray tracing on the ray-tracing Mac: each effect on and off live, each slider moved, the values read back after a restart
