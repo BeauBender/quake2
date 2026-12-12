@@ -180,8 +180,9 @@ uses the same pattern, with three names this plan confirms:
 - `metal_presented`, set by `ref_metal` in `RI_EndFrame` while
   `optimize_state` is not `0`: the frames presented since the renderer
   started (`rmb_rate_counts`' frames less those without a drawable), read
-  only. `optimize.c` reads it after the warm-up and at the trial's end, and
-  divides the difference by its own `Sys_Microseconds` time.
+  only. `optimize.c` reads it with each frame it counts, and takes the rate
+  over the same frames as the frame times, by its own `Sys_Microseconds`
+  time.
 - `metal_rt_cost`, set by `ref_metal` while `optimize_state` is `2`: the
   mean GPU time of each ray-traced pass so far in the probe, as
   `shadows=<ms> sun=<ms> ao=<ms> water=<ms>`. The per-pass GPU times are
@@ -498,13 +499,15 @@ the cvar's value).
 
 `optimize cancel`, or a trial that fails, stops the run. It puts back the
 B side and A/B state saved in step 3, sets `optimize_state 0`, and says
-why. A trial fails when:
+why. The probe or a trial fails when:
 
 - the demo is missing (`demomap` brings no frame within the time cap);
 - the renderer changed (`vid_renderer` is not `metal`, or a `vid_restart`
   happened in the run);
-- a disconnect came before the demo's end (fewer frames than the probe
-  drew);
+- the demo did not reach its end marker: the file ends early, or a
+  disconnect came first (a trial with well under the probe's frames also
+  counts as one);
+- an error was raised while the demo started;
 - the time cap ended it.
 
 A failure after at least one trial reports the best result so far, and

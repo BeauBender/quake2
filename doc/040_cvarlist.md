@@ -2114,9 +2114,9 @@ is.
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`; the settings optimizer reads it after a trial's warm-up and at its
-  end for the presented rate. Not saved, and it means nothing outside a
-  run.
+  `0`; the settings optimizer reads it with each frame it counts, for the
+  presented rate over the same frames as the frame times. Not saved, and
+  it means nothing outside a run.
 
 * **metal_rt_cost**: The settings optimizer's cost hints, written by the
   Metal renderer at the end of each frame only while `optimize_state` is

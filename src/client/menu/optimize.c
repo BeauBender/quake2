@@ -373,7 +373,7 @@ Opt_PlayQueued(void)
 	opt_nframes = 0;
 	opt_played = cl_serverdata_count;
 	/* a disconnect inside this call is the game the benchmark ends (SV_InitGame's CL_Drop). An
-	   ERR_DROP here jumps out of the call; the next Optimize_TickAt clears the flag then. */
+	   ERR_DROP here jumps out of the call with the flag set; the next Optimize_TickAt fails the run then. */
 	opt_in_play = 1;
 	SV_DemoEndReset();
 	(opt_play ? opt_play : Opt_EnginePlay)(opt_demo);

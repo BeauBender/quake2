@@ -15,6 +15,11 @@ is an acceptance criterion.
 - **The loading plaque** (`cls.disable_serverdata`, was `disable_servercount`): the plaque ends at the first frame
   after another serverdata message, not after another `cl.servercount`. A demo carries the servercount it was recorded
   with, so the same demo played again never ended it and nothing was drawn until the demo's end or the plaque's 120 s.
+- **The loading plaque, for every player**: it ends at the first frame after another `svc_serverdata`, where it used to
+  wait for another servercount. So a demo played again right after itself, with or without the optimizer, now shows,
+  where it used to stay behind the plaque ("Who uses the plaque" below).
+- **The tuning screen's `r_metalfx_scale` row** is labelled `MetalFX scale`, as on the video page (it was `scale`, under
+  `scaler`).
 - **A cut-short demo** (`Optimize_DemoEnd`): the probe (TASK255) and a trial count only when `SV_DemoEnd()` says `DEMOEND_MARKER`;
   `DEMOEND_CUT` fails with "the demo file ended before its end marker", `DEMOEND_NONE` (a player `disconnect`, the
   demo's own text) with "a disconnect came before the demo's end". `SV_DemoEndReset()` (new, `sv_send.c`) runs before
@@ -56,9 +61,10 @@ is an acceptance criterion.
   `loading` command, and ended by `CL_ParseFrame`, `CL_Drop`, the console, the menu, the cinematic player and
   `Qcommon_Startup`. Two read what the plaque remembered: `CL_ParseFrame`, and `CL_Drop`, which leaves the plaque of
   the initial game start up. The menu's `StartGame` marks that start by setting `cl.servercount` to -1 before it
-  queues the new game, and the plaque keeps the mark in a field of its own, `cls.disable_initial`. Apart from that,
-  `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque that ended at another servercount
-  still ends at the same frame. `disable_screen` is also read by the screen update, the mouse grab,
+  queues the new game, and the plaque keeps the mark in a field of its own, `cls.disable_initial`. Apart from that
+  and a disconnect, which zeroes it, `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque
+  that ended at another servercount still ends at the same frame. (A server that sends frames after a `connect` and
+  never a serverdata now leaves the plaque up until its 120 s limit; it could always do that with `loading`.) `disable_screen` is also read by the screen update, the mouse grab,
   Escape and the sound mixer, and `vid.c` sets it for a renderer change.
 - **A demo that ended and one cut short**: `SV_SendClientMessages` calls `SV_DemoCompleted(DEMOEND_MARKER)` on the
   end marker and `DEMOEND_CUT` on a file that ends early; it sets `sv_demoend` before `SV_Nextserver`, hence before the

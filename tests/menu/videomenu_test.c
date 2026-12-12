@@ -1255,7 +1255,7 @@ test_rt_screen_under_rtprimary(void)
 		CHECK(RTGreyed("scaler") && !strcmp(RTItem("scaler")->statusbar, "set by the presentation: temporal") &&
 			((menulist_s *)RTItem("scaler"))->curvalue == 2, "scaler on the tuning screen under Ray traced: greyed %d, "
 			"shows %d, %s", RTGreyed("scaler"), ((menulist_s *)RTItem("scaler"))->curvalue, RTItem("scaler")->statusbar);
-		CHECK(!RTGreyed("scale"), "scale greyed on the tuning screen under Ray traced");
+		CHECK(!RTGreyed("MetalFX scale"), "MetalFX scale greyed on the tuning screen under Ray traced");
 	}
 	Open("metal", "7");
 	menu = main_menu;
@@ -1506,7 +1506,7 @@ static void
 test_tuning_screen(void)
 {
 	static const char *const items[] = { "sun elevation", "sun azimuth", "AO rays", "water hits", "accumulate",
-		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "scale", "A/B: A: your settings", "B: stock", "preset name",
+		"flat light", "scaler", "debug view", "presentation", "HDR", "HDR peak", "MetalFX scale", "A/B: A: your settings", "B: stock", "preset name",
 		"save preset", "load preset", "preset as B", "apply (restart)" };
 	menuframework_s *tm;
 	int before;
@@ -1545,7 +1545,7 @@ test_tuning_screen(void)
 	/* TASK59 slice 2b: the accumulation's row, shown and greyed while none of the effects it acts on runs */
 	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "turn on shadows, sun, AO or water first"),
 		"accumulate says %s", RTItem("accumulate")->statusbar);
-	CHECK(!RTGreyed("scaler") && !RTGreyed("scale") && !RTGreyed("flat light") && !RTGreyed("debug view"), "a live row greyed");
+	CHECK(!RTGreyed("scaler") && !RTGreyed("MetalFX scale") && !RTGreyed("flat light") && !RTGreyed("debug view"), "a live row greyed");
 	CHECK(RTGreyed("save preset") && !strcmp(RTItem("save preset")->statusbar, "the name is empty"),
 		"save preset says %s", RTItem("save preset")->statusbar);
 	CHECK(RTGreyed("apply (restart)") &&
