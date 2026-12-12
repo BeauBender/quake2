@@ -455,8 +455,8 @@ cleanup() {
 	stop_listed "${tmp:?}/pids"
 	# Then none may be left (FIX354): one that is, is named, and not ended
 	# here, since nothing recorded it. A lock shell that TERM reached just
-	# now takes its grace floor.
-	left_none 15 "at its end" || _ok=
+	# now may give its command 20 s.
+	left_none 30 "at its end" || _ok=
 	rm -rf "${tmp:?}"
 	[ "${_ok:-}" = 1 ] || exit 1
 }
