@@ -139,6 +139,7 @@ static id<MTLCounterSampleBuffer> samples;
 static atomic_int slot_done[RMB_FRAMES_IN_FLIGHT];
 static int slot_pending[RMB_FRAMES_IN_FLIGHT];
 static int slot_alias[RMB_FRAMES_IN_FLIGHT];
+static int slot_lerped[RMB_FRAMES_IN_FLIGHT];   /* the frame had lerps, so samples 0 and 1 were written */
 static unsigned long last_frame;
 static MTLTimestamp cal_cpu, cal_gpu;
 static uint64_t cal_ns, cal_mach;
@@ -671,7 +672,7 @@ rmb_rt_read_times(void)
 
 		t = (const MTLCounterResultTimestamp *)d.bytes;
 
-		/* samples 0 and 3: the lerps' start and the refits' end; 4 and 5: the instance rebuild's */
+		/* samples 0 and 3: the lerps' start and the refits' end, 2 the refits' start, a frame's with no lerp; 4 and 5: the instance rebuild's */
 		if ((t[4].timestamp == MTLCounterErrorValue) || (t[5].timestamp == MTLCounterErrorValue) ||
 			(t[5].timestamp < t[4].timestamp))
 		{
@@ -680,13 +681,15 @@ rmb_rt_read_times(void)
 
 		if (slot_alias[k])
 		{
-			if ((t[0].timestamp == MTLCounterErrorValue) || (t[3].timestamp == MTLCounterErrorValue) ||
-				(t[3].timestamp < t[0].timestamp))
+			const int from = slot_lerped[k] ? 0 : 2;
+
+			if ((t[from].timestamp == MTLCounterErrorValue) || (t[3].timestamp == MTLCounterErrorValue) ||
+				(t[3].timestamp < t[from].timestamp))
 			{
 				continue;
 			}
 
-			times_alias[times_n] = rmb_rt_ticks_ms(t[3].timestamp - t[0].timestamp);
+			times_alias[times_n] = rmb_rt_ticks_ms(t[3].timestamp - t[from].timestamp);
 		}
 		else
 		{
@@ -779,7 +782,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 	unsigned long fno = 0;
 	id<MTLCommandBuffer> cmd;
 	rmb_rt_entry_t *ent[RM_RT_MAX_INSTANCES];
-	int i, j, slot, timed, nalias = 0;
+	int i, j, slot, timed, nalias = 0, nlerped = 0;
 
 	rmb_rt_read_times();
 
@@ -850,6 +853,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 
 				need += rmb_rt_align(ent[i]->built ? m->refit_scratch : m->build_scratch);
 				nalias++;
+				nlerped += m->frames != nil;
 			}
 			else if ((inst[i].model < 0) || (inst[i].model >= RMB_RT_MAX_MAP) || !map_as[inst[i].model])
 			{
@@ -996,60 +1000,64 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 			id<MTLAccelerationStructureCommandEncoder> ae;
 			size_t sofs = 0;
 
-			if (timed)
+			/* no encoder without a dispatch: the GPU runs none, and its time samples would be left unwritten (TASK270) */
+			if (nlerped)
 			{
-				MTLComputePassDescriptor *cp = [MTLComputePassDescriptor computePassDescriptor];
-
-				cp.sampleBufferAttachments[0].sampleBuffer = samples;
-				cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = base + 0;
-				cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = base + 1;
-				ce = [cmd computeCommandEncoderWithDescriptor:cp];
-			}
-			else
-			{
-				ce = [cmd computeCommandEncoder];
-			}
-
-			[ce setComputePipelineState:lerp_pipe];
-
-			for (i = 0, j = 0; i < n; i++)
-			{
-				const rmb_rt_lerp_t *l;
-				rmb_rt_lerp_u u;
-				int c;
-
-				if (inst[i].kind != RM_RT_INST_ALIAS)
+				if (timed)
 				{
-					continue;
+					MTLComputePassDescriptor *cp = [MTLComputePassDescriptor computePassDescriptor];
+
+					cp.sampleBufferAttachments[0].sampleBuffer = samples;
+					cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = base + 0;
+					cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = base + 1;
+					ce = [cmd computeCommandEncoderWithDescriptor:cp];
+				}
+				else
+				{
+					ce = [cmd computeCommandEncoder];
 				}
 
-				l = &lerps[j++];
+				[ce setComputePipelineState:lerp_pipe];
 
-				if (!ent[i] || !models[l->mid].frames)
+				for (i = 0, j = 0; i < n; i++)
 				{
-					continue;
+					const rmb_rt_lerp_t *l;
+					rmb_rt_lerp_u u;
+					int c;
+
+					if (inst[i].kind != RM_RT_INST_ALIAS)
+					{
+						continue;
+					}
+
+					l = &lerps[j++];
+
+					if (!ent[i] || !models[l->mid].frames)
+					{
+						continue;
+					}
+
+					memset(&u, 0, sizeof(u));
+
+					for (c = 0; c < 3; c++)
+					{
+						u.move[c] = l->move[c];
+						u.frontv[c] = l->frontv[c];
+						u.backv[c] = l->backv[c];
+					}
+
+					u.frame = (unsigned)l->frame;
+					u.oldframe = (unsigned)l->oldframe;
+					u.n = (unsigned)models[l->mid].num_xyz;
+					[ce setBuffer:models[l->mid].frames offset:0 atIndex:0];
+					[ce setBytes:&u length:sizeof(u) atIndex:1];
+					[ce setBuffer:ent[i]->verts offset:0 atIndex:2];
+					[ce dispatchThreadgroups:MTLSizeMake((u.n + RMB_RT_LERP_GROUP - 1) / RMB_RT_LERP_GROUP, 1, 1)
+						threadsPerThreadgroup:MTLSizeMake(RMB_RT_LERP_GROUP, 1, 1)];
 				}
 
-				memset(&u, 0, sizeof(u));
-
-				for (c = 0; c < 3; c++)
-				{
-					u.move[c] = l->move[c];
-					u.frontv[c] = l->frontv[c];
-					u.backv[c] = l->backv[c];
-				}
-
-				u.frame = (unsigned)l->frame;
-				u.oldframe = (unsigned)l->oldframe;
-				u.n = (unsigned)models[l->mid].num_xyz;
-				[ce setBuffer:models[l->mid].frames offset:0 atIndex:0];
-				[ce setBytes:&u length:sizeof(u) atIndex:1];
-				[ce setBuffer:ent[i]->verts offset:0 atIndex:2];
-				[ce dispatchThreadgroups:MTLSizeMake((u.n + RMB_RT_LERP_GROUP - 1) / RMB_RT_LERP_GROUP, 1, 1)
-					threadsPerThreadgroup:MTLSizeMake(RMB_RT_LERP_GROUP, 1, 1)];
+				[ce endEncoding];
 			}
-
-			[ce endEncoding];
 
 			/* 2: each alias structure built on its first use, refit after (design section 1) */
 			if (timed)
@@ -1152,6 +1160,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 			atomic_store(&slot_done[slot], 0);
 			slot_pending[slot] = 1;
 			slot_alias[slot] = nalias != 0;
+			slot_lerped[slot] = nlerped != 0;
 			[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 				(void)b;
 				atomic_store(&slot_done[slot], 1);

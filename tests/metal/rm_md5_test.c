@@ -773,6 +773,14 @@ test_extra(void)
 		CHECK(!memcmp(one[i].prev, t_out[i].pos, sizeof(one[i].prev)));
 	}
 
+	/* the normals are this frame's, whatever the matched entity's frames */
+	CHECK(RM_MD5_Extra(md5, &p, 0, 0.3f, nv, t_avx) == 1);
+
+	for (i = 0; i < nv; i++)
+	{
+		CHECK(!memcmp(t_avx[i].normal, one[i].normal, sizeof(one[i].normal)));
+	}
+
 	CHECK(RM_MD5_Extra(md5, &p, 0, 0.8f, nv, t_avx) == 1);
 	CHECK(t_raster(1, 0) == nv);
 
