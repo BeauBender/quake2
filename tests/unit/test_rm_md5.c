@@ -346,6 +346,7 @@ t_seam_start(t_seam_t *s)
 	s->model.joints = s->joints;
 	s->model.meshes = s->meshes;
 	s->pose[0].orient[3] = s->pose[1].orient[3] = 1.0f;
+	s->pose[0].scale = s->pose[1].scale = 1.0f;
 }
 
 /* joint 0 turned about a skew axis and moved, so that sums which cancel on paper leave a rounding error */
