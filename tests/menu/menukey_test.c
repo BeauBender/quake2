@@ -1,0 +1,256 @@
+/*
+ * Host test of what a press at a place means to src/client/menu/menu.c
+ * while its cursor must not move (M_PointerKey, TASK175 slice 2c-3): the
+ * real menu.c and qmenu.c, driven through M_PointerPos and M_Keydown as
+ * sdl3.c drives them on visionOS. menu.c is included, for its screens are
+ * static. No SDL, no engine, no game data: menukey_stubs.c has the rest.
+ * Run by tests/check-video-menu.sh.
+ */
+
+#include <stdarg.h>
+#include <stdio.h>
+
+#include "src/client/menu/menu.c"
+
+#define SCALE 2
+
+viddef_t viddef;
+client_static_t cls;
+client_state_t cl;
+qboolean keydown[K_LAST];
+char *keybindings[K_LAST];
+int num_cl_weaponmodels;
+char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
+qboolean japanese_confirm;
+
+static cvar_t cvar = { .name = "", .string = "" };
+static char command[256], removed[256];
+
+float SCR_GetMenuScale(void) { return SCALE; }
+cvar_t *Cvar_Get(const char *n, const char *v, int f) { (void)n; (void)v; (void)f; return &cvar; }
+float Cvar_VariableValue(const char *n) { (void)n; return 0; }
+const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
+void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
+void Cbuf_InsertText(char *t) { snprintf(command, sizeof(command), "%s", t); }
+void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
+int Com_ServerState(void) { return 1; }
+const char *FS_Gamedir(void) { return "gd"; }
+void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
+int Q_strlcpy(char *d, const char *s, int n) { return snprintf(d, n, "%s", s); }
+
+void
+Com_sprintf(char *d, int s, const char *f, ...)
+{
+	va_list a;
+
+	va_start(a, f);
+	vsnprintf(d, s, f, a);
+	va_end(a);
+}
+
+char *
+va(const char *f, ...)
+{
+	static char b[1024];
+	va_list a;
+
+	va_start(a, f);
+	vsnprintf(b, sizeof(b), f, a);
+	va_end(a);
+
+	return b;
+}
+
+/* the two longest names of cl_keyboard.c's keynames, for two keys of one action */
+char *
+Key_KeynumToString(int k)
+{
+	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" : "key";
+}
+
+/* the letters drawn, and those a press on would not find as item hit_item */
+static int letters, missed, hit_item;
+
+void
+Draw_CharScaled(int x, int y, int n, float s)
+{
+	(void)n;
+	letters++;
+	missed += Menu_HitTest(M_GetActiveMenu(), x + 4 * s, y + 4 * s, s) != hit_item;
+}
+
+static int failed, checks;
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failed++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+/* A mouse button as IN_MenuPointer and IN_KeyEvent send it: its place, then its key. */
+static void
+PressAt(float x, float y)
+{
+	M_PointerPos(true, x, y);
+	M_Keydown(K_MOUSE1);
+}
+
+/* on item i of the menu, 20 pixels into its name */
+static void
+Press(const menuframework_s *m, int i)
+{
+	const menucommon_s *c = m->items[i];
+
+	if (c->type == MTYPE_BITMAP)
+	{
+		PressAt(c->x * SCALE + 20, c->y * SCALE + 20);
+	}
+	else if (c->flags & QMF_LEFT_JUSTIFY)
+	{
+		PressAt(m->x + c->x + LCOLUMN_OFFSET * SCALE + 20, (m->y + c->y + 4) * SCALE);
+	}
+	else
+	{
+		PressAt(m->x + c->x + LCOLUMN_OFFSET * SCALE - 20, (m->y + c->y + 4) * SCALE);
+	}
+}
+
+/* where no item is */
+static void
+PressNothing(void)
+{
+	PressAt(-1, -1);
+}
+
+static void
+test_place_or_enter(void)
+{
+	M_Menu_Main_f();
+	s_main.cursor = 3;
+	PressNothing();
+	CHECK(M_GetActiveMenu() == &s_main);
+
+	/* a button with no place is Enter on the current item, as on every other platform */
+	M_PointerPos(false, 0, 0);
+	M_Keydown(K_MOUSE1);
+	CHECK(m_menudepth == 2 && M_GetActiveMenu() == &s_multiplayer_menu);
+	M_ForceMenuOff();
+
+	M_Menu_Main_f();
+	s_main.cursor = 2;
+	Press(&s_main, 3);
+	CHECK(m_menudepth == 2 && M_GetActiveMenu() == &s_multiplayer_menu);
+	M_ForceMenuOff();
+}
+
+static void
+test_binding(void)
+{
+	M_Menu_Keys_f();
+	Press(&s_keys_menu, 2);
+	CHECK(menukeyitem_bind && s_keys_menu.cursor == 2);
+
+	/* waiting: the button is the key, wherever it was pressed */
+	command[0] = '\0';
+	Press(&s_keys_menu, 5);
+	CHECK(!menukeyitem_bind && s_keys_menu.cursor == 2);
+	CHECK(!strcmp(command, "bind \"MOUSE1\" \"weapprev\"\n"));
+
+	Press(&s_keys_menu, 2);
+	command[0] = '\0';
+	PressNothing();
+	CHECK(!menukeyitem_bind && !strcmp(command, "bind \"MOUSE1\" \"weapprev\"\n"));
+
+	command[0] = '\0';
+	PressNothing();
+	CHECK(!menukeyitem_bind && !command[0]);
+
+	/* both of the longest names are the action's */
+	keybindings['a'] = keybindings['b'] = "weapprev";
+	letters = missed = 0;
+	hit_item = 2;
+	DrawKeyBindingFunc(s_keys_menu.items[2]);
+	CHECK(letters == 21 + 2 + 19 && missed == 0);
+	keybindings['a'] = keybindings['b'] = NULL;
+	M_ForceMenuOff();
+}
+
+/* "are you sure you want to delete?": slot 4 of the list is save3 */
+static void
+test_delete_question(menuframework_s *m, void (*open)(void))
+{
+	open();
+
+	for (int i = 0; i < MAX_SAVESLOTS; i++)
+	{
+		strcpy(m_savestrings[i], "a saved game");
+		m_savevalid[i] = true;
+	}
+
+	for (int i = -1; i < m->nitems; i++)
+	{
+		if (i == 4)
+		{
+			continue;
+		}
+
+		m->cursor = 4;
+		removed[0] = command[0] = '\0';
+		M_Keydown(K_DEL);
+		CHECK(menukeyitem_delete);
+
+		if (i < 0)
+		{
+			PressNothing();
+		}
+		else
+		{
+			Press(m, i);
+		}
+
+		/* no: nothing deleted, nothing loaded or saved, the cursor and the menu as they were */
+		CHECK(!menukeyitem_delete && !removed[0] && !command[0] && m->cursor == 4 && M_GetActiveMenu() == m);
+	}
+
+	M_Keydown(K_DEL);
+	Press(m, 4);
+	CHECK(!menukeyitem_delete && !strcmp(removed, "gd/save/save3/") && M_GetActiveMenu() == m);
+	M_ForceMenuOff();
+}
+
+static void
+test_popup(void)
+{
+	M_Menu_LoadGame_f();
+	s_loadgame_menu.cursor = 3;
+	command[0] = '\0';
+	Menu_StartPopup(&m_popup, "a popup", 2000);
+	Press(&s_loadgame_menu, 7);
+	CHECK(!Menu_PopupActive(&m_popup) && s_loadgame_menu.cursor == 3 && !command[0]);
+	Menu_StartPopup(&m_popup, "a popup", 2000);
+	PressNothing();
+	CHECK(!Menu_PopupActive(&m_popup) && s_loadgame_menu.cursor == 3);
+	M_ForceMenuOff();
+}
+
+int
+main(void)
+{
+	viddef.width = 640 * SCALE;
+	viddef.height = 360 * SCALE;
+	cls.realtime = 5000;
+
+	test_place_or_enter();
+	test_binding();
+	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
+	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
+	test_popup();
+
+	printf("menukey_test: %d checks, %d failed\n", checks, failed);
+
+	return failed != 0;
+}

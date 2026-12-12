@@ -9,9 +9,13 @@
 # scale item's "custom" entry is not a step; built for iOS (TASK147), the
 # mode, fullscreen, display, vertical sync and renderer are greyed with their
 # reasons, never hidden, and apply writes none of them. No SDL, no engine, no game data.
+# tests/menu/menukey_test.c links the real menu.c with qmenu.c and holds what
+# a press at a place answers there (TASK175): the delete question is yes only
+# on the save it is about, a popup closes, a waiting key binding takes the
+# button, and a press with no place is Enter.
 #
-# Built with ASAN and UBSAN when the compiler has them. Each of the two runs
-# (desktop, then iOS) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
+# Built with ASAN and UBSAN when the compiler has them. Each of the three runs
+# (desktop, then iOS, then menu.c) has a wall bound of VIDEOMENU_CHECK_SECONDS (default
 # 120); a watchdog kills the test it started once the bound has passed and
 # the check fails.
 set -eu
@@ -67,6 +71,18 @@ if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-
 	exit 1
 fi
 
+# TASK175: menu.c, which the two above do not link; its stubs repeat no type, so they are built without warnings
+# shellcheck disable=SC2086 # sflags, inc and defs are word lists
+if ! { $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -c -o "${tmp:?}/menukey_test.o" \
+	tests/menu/menukey_test.c &&
+	$cc -w -fno-builtin -c -o "${tmp:?}/menukey_stubs.o" tests/menu/menukey_stubs.c &&
+	$cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/menukey_test" \
+	"${tmp:?}/menukey_test.o" "${tmp:?}/menukey_stubs.o" src/client/menu/qmenu.c -lm; } > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	echo "check-video-menu: the host test of menu.c does not build"
+	exit 1
+fi
+
 # run_bounded <binary>: runs one host test as a simple background command
 # (so the pid the watchdog kills is the test's own, never a subshell that
 # would leave the test running) under the bound; the status is the test's
@@ -105,15 +121,16 @@ run_bounded()
 
 # The controls menu offers "customize gamepad" with or without a gamepad: the
 # page holds the touch controls, which must be reachable (iOS) or shown greyed
-# with the reason (everywhere else), never hidden. menu.c is not linked by the
-# host test, so the rule is held here: no gamepad flag in menu.c.
+# with the reason (everywhere else), never hidden. No host test opens that
+# menu, so the rule is held here: no gamepad flag in menu.c.
 if grep -n 'show_gamepad' src/client/menu/menu.c; then
 	echo "check-video-menu: menu.c gates the controller page on a gamepad again (the touch controls would be hidden)"
 	exit 1
 fi
 
-# the desktop build first, then iOS, each under the bound
+# the desktop build first, then iOS, then menu.c, each under the bound
 run_bounded "${tmp:?}/videomenu_test"
 run_bounded "${tmp:?}/videomenu_test_ios"
+run_bounded "${tmp:?}/menukey_test"
 
 echo "check-video-menu: ok"

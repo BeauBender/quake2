@@ -1113,6 +1113,55 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 }
 
 /*
+ * Tells the menu where a mouse button was pressed, for the M_Keydown of the
+ * key event that follows (TASK175). Only on visionOS: a pinch comes as the
+ * left button at the place that was looked at. Everywhere else a button in
+ * a menu stays Enter on the current item.
+ */
+static void
+IN_MenuPointer(const SDL_MouseButtonEvent *b)
+{
+#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
+	touch_rect_t at = {b->x, b->y, 1, 1};
+	int w, h, pw, ph;
+
+	/* a connected mouse that is grabbed points at nothing: Enter, as ever */
+	if (b->which != SDL_TOUCH_MOUSEID && SDL_GetWindowRelativeMouseMode(win))
+	{
+		M_PointerPos(false, 0, 0);
+		return;
+	}
+
+	/* window points to viddef pixels, as the touch overlay is placed */
+	if (IN_TouchSync(win, &w, &h) && SDL_GetWindowSizeInPixels(win, &pw, &ph))
+	{
+		at = Touch_ToViddef(at, touch.layout.safe, SDL_GetWindowPixelDensity(win), pw, ph,
+				viddef.width, viddef.height);
+	}
+	else
+	{
+		at.w = 0;
+	}
+
+	if (!(at.w > 0))
+	{
+		at.x = at.y = -1; /* no place: on no item */
+	}
+
+	if (b->down && cls.key_dest == key_menu)
+	{
+		Com_DPrintf("Menu press at %.0f %.0f of %dx%d (%.0f %.0f points).\n",
+				at.x, at.y, viddef.width, viddef.height, b->x, b->y);
+	}
+
+	M_PointerPos(true, at.x, at.y);
+#else
+	(void)b;
+#endif
+}
+
+/*
  * What the overlay draws now (TASK151): the list, each rectangle already
  * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
  * with the safe rectangle's origin where ref_metal presents viddef), so
@@ -1271,6 +1320,7 @@ IN_Update(void)
 						return;
 				}
 
+				IN_MenuPointer(&event.button);
 				IN_KeyEvent(key,
 					  (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN),
 					  true);

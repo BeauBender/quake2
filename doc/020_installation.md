@@ -458,12 +458,12 @@ controller walks the menus and plays on the simulator, which adds a
 controller of its own named `Gamepad` that the engine passes over while
 another is connected (slice 2b). Look-and-pinch input is wired from the
 code: the app's *Info.plist* asks for indirect input events, a pinch
-reaches the engine as a mouse button that the menus read as Enter, and the
-on-screen keyboard shows while the console takes text (slice 2c-1). The
-menus have no pointer hit test, so a pinch selects the item the cursor is
-on and does not move it; the pad or a keyboard moves the cursor. The
-window's size is the system's: the engine does not set it, and it follows
-a change of it live (slice 2c-2). Not done: nothing here has been run on a
+reaches the engine as a mouse button, and the on-screen keyboard shows
+while the console takes text (slice 2c-1). In a menu a pinch selects the
+item it is on, moves a slider one step towards it, and steps a spin
+control; on no item it does nothing (slice 2c-3). Leaving a menu takes a
+pad or a keyboard. The window's size is the system's: the engine does not
+set it, and it follows a change of it live (slice 2c-2). Not done: nothing here has been run on a
 headset; a real pinch, typing on the visionOS keyboard and a person's
 resize of the window were not tried, since `simctl` cannot send them
 (*docs/runbook/TASK175.md*, "Left for slice 2c").

@@ -1,0 +1,652 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * =======================================================================
+ *
+ * The pure part of ref_metal's MD5 models (TASK270): header/rm_md5.h.
+ * The C library alone, so the unit suite links it as it ships.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "header/rm_md5.h"
+
+/* anorms.h's 162 light normals, as rm_pure.c holds them */
+static const float rm_md5_anorms[][3] = {
+#include "../constants/anorms.h"
+};
+
+#define RM_MD5_NUM_ANORMS ((int)(sizeof(rm_md5_anorms) / sizeof(rm_md5_anorms[0])))
+#define RM_MD5_POWERSUIT_SCALE 4.0f     /* rmb.h's RM_POWERSUIT_SCALE */
+#define RM_MD5_MAX_INDEXED 65535        /* the vertices a 16-bit index reaches */
+#define RM_MD5_OPPOSITE 0.999f  /* two unit normals are opposite below minus this dot product: 2.6 degrees */
+#define RM_MD5_SIDES_MAX 64     /* a point of more vertices is not looked at for a sheet: the look costs their square */
+#define RM_MD5_CANCEL 1e-3      /* a point's normals cancel below this part of their summed lengths */
+
+const char *
+rm_md5_why_text(rm_md5_why_t why)
+{
+	switch (why)
+	{
+		case RM_MD5_OK:
+			return "drawn as MD5";
+		case RM_MD5_NAME:
+			return "not a <dir>/<base>.md2 name, or the MD5 names do not fit";
+		case RM_MD5_NOMESH:
+			return "no md5mesh";
+		case RM_MD5_NOANIM:
+			return "no md5anim";
+		case RM_MD5_NODATA:
+			return "an empty file";
+		case RM_MD5_TOOBIG:
+			return "a file over the MD5 parser's 16 MB";
+		case RM_MD5_PARSE:
+			return "refused by the MD5 parser";
+		case RM_MD5_EMPTY:
+			return "no mesh";
+		case RM_MD5_FRAMES:
+			return "fewer MD5 frames than MD2 frames";
+		case RM_MD5_FEW:
+			return "fewer than three vertices";
+		case RM_MD5_VERTS:
+			return "more vertices than one alias draw holds";
+		case RM_MD5_TRIS:
+			return "more triangles than one alias draw holds";
+		case RM_MD5_SKIN:
+			return "no image for the first skin in the md5 directory";
+		case RM_MD5_NOMEM:
+			return "out of memory";
+	}
+
+	return "unknown";
+}
+
+/* the length of the directory part of name, its last '/' included (0 for none) */
+static size_t
+rm_md5_dirlen(const char *name)
+{
+	const char *slash = strrchr(name, '/');
+
+	return slash ? (size_t)(slash - name) + 1 : 0;
+}
+
+/* dir (dirlen bytes of a name), "md5/", base (baselen bytes), tail into out; 1 when it fits */
+static int
+rm_md5_join(char *out, size_t size, const char *dir, size_t dirlen, const char *base, size_t baselen,
+		const char *tail)
+{
+	size_t taillen = strlen(tail);
+
+	if (!size || (dirlen > size) || (4 > size - dirlen) || (baselen > size - dirlen - 4) ||
+		(taillen >= size - dirlen - 4 - baselen))
+	{
+		if (size)
+		{
+			out[0] = '\0';
+		}
+
+		return 0;
+	}
+
+	memcpy(out, dir, dirlen);
+	memcpy(out + dirlen, "md5/", 4);
+	memcpy(out + dirlen + 4, base, baselen);
+	memcpy(out + dirlen + 4 + baselen, tail, taillen + 1);
+	return 1;
+}
+
+int
+rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size)
+{
+	size_t len = strlen(md2), dirlen = rm_md5_dirlen(md2);
+
+	if (size)
+	{
+		mesh[0] = anim[0] = '\0';
+	}
+
+	/* "<dir><base>.md2" with a base of one byte or more */
+	if ((len < 4) || strcasecmp(md2 + len - 4, ".md2") || (len - 4 <= dirlen))
+	{
+		return 0;
+	}
+
+	if (!rm_md5_join(mesh, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5mesh") ||
+		!rm_md5_join(anim, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5anim"))
+	{
+		mesh[0] = anim[0] = '\0';
+		return 0;
+	}
+
+	return 1;
+}
+
+rm_md5_why_t
+rm_md5_file_why(long len, rm_md5_why_t none)
+{
+	if (len < 0)
+	{
+		return none;
+	}
+
+	if (!len)
+	{
+		return RM_MD5_NODATA;
+	}
+
+	return (len > MD5_MAX_FILE) ? RM_MD5_TOOBIG : RM_MD5_OK;
+}
+
+int
+rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *out, size_t size)
+{
+	const char *base = skin, *p, *dot = NULL;
+	size_t baselen;
+
+	if (size)
+	{
+		out[0] = '\0';
+	}
+
+	for (p = skin; *p; p++)
+	{
+		if ((*p == '/') || (*p == '\\'))
+		{
+			base = p + 1;
+		}
+	}
+
+	for (p = base; *p; p++)
+	{
+		const unsigned char c = (unsigned char)*p;
+
+		if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) ||
+			  (c == '_') || (c == '-') || (c == '.')))
+		{
+			return 0;
+		}
+
+		if (c == '.')
+		{
+			dot = p;
+		}
+	}
+
+	baselen = dot ? (size_t)(dot - base) : strlen(base);
+
+	if (!baselen || (base[0] == '.'))
+	{
+		return 0;
+	}
+
+	return rm_md5_join(out, size, md2, rm_md5_dirlen(md2), base, baselen, ext);
+}
+
+rm_md5_why_t
+rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, long vcap, long icap,
+		long *nverts, long *nindices)
+{
+	long nv = 0, ni = 0;
+	int i;
+
+	if (model->num_meshes < 1)
+	{
+		return RM_MD5_EMPTY;
+	}
+
+	if (anim->num_frames < md2_frames)
+	{
+		return RM_MD5_FRAMES;
+	}
+
+	/* the parser holds each count to its cap (16 meshes of 8192 vertices and 16384 triangles): no overflow */
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		nv += model->meshes[i].num_verts;
+		ni += 3l * model->meshes[i].num_tris;
+	}
+
+	if (nv < 3)
+	{
+		return RM_MD5_FEW;
+	}
+
+	if ((nv > vcap) || (nv > RM_MD5_MAX_INDEXED))
+	{
+		return RM_MD5_VERTS;
+	}
+
+	if (ni > icap)
+	{
+		return RM_MD5_TRIS;
+	}
+
+	*nverts = nv;
+	*nindices = ni;
+	return RM_MD5_OK;
+}
+
+int
+rm_md5_frame(int frame, int md5_frames)
+{
+	return ((frame >= 0) && (frame < md5_frames)) ? frame : -1;
+}
+
+int
+rm_md5_drawn(int traced, int weapon)
+{
+	return !traced || weapon;
+}
+
+long
+rm_md5_indices(const md5_model_t *model, unsigned short *idx, long icap)
+{
+	long first = 0, ni = 0;
+	int i, t, k;
+
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		const md5_mesh_t *m = &model->meshes[i];
+
+		if ((long)m->num_tris * 3 > icap - ni)
+		{
+			return -1;
+		}
+
+		for (t = 0; t < m->num_tris; t++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				/* the parser holds each index below the mesh's vertex count */
+				const long v = first + m->tris[t][k];
+
+				if ((v < 0) || (v > RM_MD5_MAX_INDEXED))
+				{
+					return -1;
+				}
+
+				idx[ni++] = (unsigned short)v;
+			}
+		}
+
+		first += m->num_verts;
+	}
+
+	return ni;
+}
+
+long
+rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap)
+{
+	long nv = 0;
+	int i, k;
+
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		const md5_mesh_t *m = &model->meshes[i];
+
+		if (m->num_verts > vcap - nv)
+		{
+			return -1;
+		}
+
+		for (k = 0; k < m->num_verts; k++, nv++)
+		{
+			uv[nv][0] = m->verts[k].st[0];
+			uv[nv][1] = m->verts[k].st[1];
+		}
+	}
+
+	return nv;
+}
+
+/* a vertex and its weights, to sort the vertices of one point together */
+typedef struct
+{
+	const md5_weight_t *w;
+	int n, v;
+} rm_md5_key_t;
+
+/* two keys by their weights alone; the numbers are finite (the parser's word), and 0 equals -0 */
+static int
+rm_md5_weights_cmp(const rm_md5_key_t *a, const rm_md5_key_t *b)
+{
+	int i, k;
+
+	if (a->n != b->n)
+	{
+		return (a->n > b->n) ? 1 : -1;
+	}
+
+	for (i = 0; i < a->n; i++)
+	{
+		const md5_weight_t *x = &a->w[i], *y = &b->w[i];
+
+		if (x->joint != y->joint)
+		{
+			return (x->joint > y->joint) ? 1 : -1;
+		}
+
+		if (x->bias != y->bias)
+		{
+			return (x->bias > y->bias) ? 1 : -1;
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			if (x->pos[k] != y->pos[k])
+			{
+				return (x->pos[k] > y->pos[k]) ? 1 : -1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* qsort's order: by the weights, the vertices of one point in their own order */
+static int
+rm_md5_key_cmp(const void *a, const void *b)
+{
+	const rm_md5_key_t *x = a, *y = b;
+	const int c = rm_md5_weights_cmp(x, y);
+
+	return c ? c : (x->v > y->v) - (x->v < y->v);
+}
+
+long
+rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
+{
+	rm_md5_key_t *keys;
+	long nv = 0, points = 0, first = 0, i;
+	int m, k;
+
+	for (m = 0; m < model->num_meshes; m++)
+	{
+		nv += model->meshes[m].num_verts;
+	}
+
+	if ((nv > vcap) || (nv > RM_MD5_MAX_INDEXED))
+	{
+		return -1;
+	}
+
+	keys = malloc((size_t)(nv ? nv : 1) * sizeof(*keys));
+
+	if (!keys)
+	{
+		return -1;
+	}
+
+	for (m = 0, i = 0; m < model->num_meshes; m++)
+	{
+		const md5_mesh_t *me = &model->meshes[m];
+
+		for (k = 0; k < me->num_verts; k++, i++)
+		{
+			/* the parser holds each vertex's weights inside the mesh's */
+			keys[i].w = &me->weights[me->verts[k].start_weight];
+			keys[i].n = me->verts[k].num_weights;
+			keys[i].v = (int)i;
+		}
+	}
+
+	qsort(keys, (size_t)nv, sizeof(*keys), rm_md5_key_cmp);
+
+	for (i = 0; i < nv; i++)
+	{
+		if (!i || rm_md5_weights_cmp(&keys[first], &keys[i]))
+		{
+			first = i;
+		}
+		else if (i == first + 1)
+		{
+			points++;
+		}
+
+		same[keys[i].v] = (unsigned short)keys[first].v;
+	}
+
+	free(keys);
+	return points;
+}
+
+/* 1 when vertex v's normal is vertex a's, -1 when it is the opposite one, else 0 */
+static int
+rm_md5_side(const float *nrm, long a, long v)
+{
+	const float d = nrm[3 * a] * nrm[3 * v] + nrm[3 * a + 1] * nrm[3 * v + 1] + nrm[3 * a + 2] * nrm[3 * v + 2];
+
+	return (d > RM_MD5_OPPOSITE) - (d < -RM_MD5_OPPOSITE);
+}
+
+/* whether the triangles at vertex a's point that face as a does and those that face the other way reach two points or
+ * more in common, as a sheet's two sides do however each is cut; reach holds nv entries of scratch */
+static int
+rm_md5_sheet(long nv, const float *nrm, const unsigned short *idx, long nidx, const unsigned short *point, long a,
+		unsigned short *reach)
+{
+	long i, both = 0;
+	int k;
+
+	memset(reach, 0, (size_t)nv * sizeof(*reach));
+
+	for (i = 0; i + 2 < nidx; i += 3)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			const int side = (point[idx[i + k]] == point[a]) ? rm_md5_side(nrm, a, idx[i + k]) : 0;
+
+			if (side)
+			{
+				reach[point[idx[i + (k + 1) % 3]]] |= (side > 0) ? 1 : 2;
+				reach[point[idx[i + (k + 2) % 3]]] |= (side > 0) ? 1 : 2;
+			}
+		}
+	}
+
+	for (i = 0; i < nv; i++)
+	{
+		both += reach[i] == 3;
+	}
+
+	return both >= 2;
+}
+
+long
+rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same)
+{
+	unsigned short *point = malloc((size_t)(nv ? nv : 1) * 3 * sizeof(*point)), *count;
+	long a, v, split = 0;
+
+	if (!point)
+	{
+		return -1;
+	}
+
+	/* the points as they came: a neighbour already split is still one point to both sides */
+	memcpy(point, same, (size_t)nv * sizeof(*point));
+	count = point + 2 * nv;
+	memset(count, 0, (size_t)nv * sizeof(*count));
+
+	for (v = 0; v < nv; v++)
+	{
+		count[same[v]]++;
+	}
+
+	for (a = 0; a < nv; a++)
+	{
+		const unsigned short p = same[a];
+		long first[3] = { -1, -1, -1 };
+
+		if (count[point[a]] > RM_MD5_SIDES_MAX)
+		{
+			continue;
+		}
+
+		for (v = a + 1; (v < nv) && ((same[v] != p) || (rm_md5_side(nrm, a, v) >= 0)); v++)
+		{
+		}
+
+		if ((v >= nv) || !rm_md5_sheet(nv, nrm, idx, nidx, point, a, point + nv))
+		{
+			continue;
+		}
+
+		/* those that face the other way, neither way and as a does: a point each, named by its first vertex */
+		for (v = p; v < nv; v++)
+		{
+			if (same[v] == p)
+			{
+				long *f = &first[rm_md5_side(nrm, a, v) + 1];
+
+				*f = (*f < 0) ? v : *f;
+				same[v] = (unsigned short)*f;
+			}
+		}
+
+		split++;
+	}
+
+	free(point);
+	return split;
+}
+
+void
+rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
+		float (*sum)[4], float *nrm)
+{
+	long i;
+	int k;
+
+	memset(sum, 0, (size_t)nv * sizeof(*sum));
+
+	/* MD5_SkinMesh's sum, (c - a) x (b - a) of each triangle, over the points; and those normals' lengths */
+	for (i = 0; i + 2 < nidx; i += 3)
+	{
+		const float *a = pos + 3 * idx[i], *b = pos + 3 * idx[i + 1], *c = pos + 3 * idx[i + 2];
+		const float e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		const float e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		const float n[3] = { e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2],
+			e2[0] * e1[1] - e2[1] * e1[0] };
+		const float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+
+		for (k = 0; k < 3; k++)
+		{
+			float *s = sum[same[idx[i + k]]];
+
+			s[0] += n[0];
+			s[1] += n[1];
+			s[2] += n[2];
+			s[3] += len;
+		}
+	}
+
+	/* a point's first vertex comes before its copies, so a copy finds it done */
+	for (i = 0; i < nv; i++)
+	{
+		const float *s = sum[same[i]];
+		const double x = s[0], y = s[1], z = s[2], len = sqrt(x * x + y * y + z * z);
+
+		if (same[i] != i)
+		{
+			memcpy(&nrm[3 * i], &nrm[3 * same[i]], 3 * sizeof(float));
+		}
+		else if (isfinite(len) && (len > RM_MD5_CANCEL * s[3]))
+		{
+			nrm[3 * i] = (float)(x / len);
+			nrm[3 * i + 1] = (float)(y / len);
+			nrm[3 * i + 2] = (float)(z / len);
+		}
+	}
+}
+
+int
+rm_md5_anorm(const float *n)
+{
+	float best;
+	int i, b = 0;
+
+	if (!isfinite(n[0]) || !isfinite(n[1]) || !isfinite(n[2]))
+	{
+		return 0;
+	}
+
+	best = n[0] * rm_md5_anorms[0][0] + n[1] * rm_md5_anorms[0][1] + n[2] * rm_md5_anorms[0][2];
+
+	for (i = 1; i < RM_MD5_NUM_ANORMS; i++)
+	{
+		const float d = n[0] * rm_md5_anorms[i][0] + n[1] * rm_md5_anorms[i][1] + n[2] * rm_md5_anorms[i][2];
+
+		if (d > best)
+		{
+			best = d;
+			b = i;
+		}
+	}
+
+	return b;
+}
+
+void
+rm_md5_lerp(long n, const float *cur, const float *old, const float *curn, int shell, const float *move,
+		const float *frontv, const float *backv, float (*out)[4])
+{
+	long i;
+	int k;
+
+	for (i = 0; i < n; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			out[i][k] = move[k] + old[3 * i + k] * backv[k] + cur[3 * i + k] * frontv[k];
+
+			if (shell)
+			{
+				out[i][k] += curn[3 * i + k] * RM_MD5_POWERSUIT_SCALE;
+			}
+		}
+	}
+}
+
+void
+rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *out)
+{
+	float len;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		out[i] = n[i] * (1.0f - backlerp) + on[i] * backlerp;
+	}
+
+	len = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+
+	if (!(len > 1e-6f))
+	{
+		memcpy(out, n, 3 * sizeof(float));
+		return;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		out[i] /= len;
+	}
+}
