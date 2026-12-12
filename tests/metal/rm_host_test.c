@@ -5667,6 +5667,45 @@ test_weapon(void)
 	}
 }
 
+/* room of the ring held for a later draw (FIX357): at the limit and one over, what the others then find, and given back */
+static void
+test_ring_hold(void)
+{
+	mtl_ring_t r;
+	size_t held = 0;
+
+	r.size = 4096;
+	r.used = 0;
+	CHECK(!rm_ring_hold(&r, &held, 3073, 1024) && (held == 0) && (r.size == 4096));
+	CHECK(rm_ring_hold(&r, &held, 3072, 1024) && (held == 3072) && (r.size == 1024) && (r.used == 0));
+	/* the others have what was kept, and no more */
+	CHECK((mtl_ring_alloc(&r, 1) == 0) && (mtl_ring_alloc(&r, 769) == -1) && (mtl_ring_alloc(&r, 768) == 256));
+	CHECK(!rm_ring_hold(&r, &held, 256, 0));
+	rm_ring_release(&r, &held, 3072);
+	CHECK((held == 0) && (r.size == 4096) && (mtl_ring_alloc(&r, 3072) == 1024));
+
+	/* the next region starts on the alignment, so a byte in use costs 256, and a hold is in whole steps of them */
+	r.size = 4096;
+	r.used = 1;
+	CHECK(!rm_ring_hold(&r, &held, 3584, 257));
+	CHECK(!rm_ring_hold(&r, &held, 3841, 0) && rm_ring_hold(&r, &held, 3585, 0) && (held == 3840) && (r.size == 256));
+	/* more than is held gives back what is held, never a ring over its size */
+	rm_ring_release(&r, &held, (size_t)-1);
+	CHECK((held == 0) && (r.size == 4096));
+	rm_ring_release(&r, &held, 256);
+	CHECK((held == 0) && (r.size == 4096));
+
+	/* no wrap: a size no ring has, a keep over the ring, a ring that is full */
+	CHECK(!rm_ring_hold(&r, &held, (size_t)-1, 0) && !rm_ring_hold(&r, &held, 1, (size_t)-1) && !rm_ring_hold(&r, &held, 0, 0));
+	r.used = 4096;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	r.size = 4000;
+	r.used = 3900;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	/* over twice what the rest of a frame was measured to take (docs/runbook/FIX357.md), in whole regions */
+	CHECK(RMB_RING_KEEP % MTL_RING_ALIGN == 0 && RMB_RING_KEEP < RMB_RING_BYTES && RMB_RING_KEEP >= (2u << 20));
+}
+
 /* the per-entity regions of the frame ring: the layout of two models, and the oversized counts refused */
 static void
 test_alias_region(void)
@@ -9128,6 +9167,7 @@ main(void)
 	test_alias_emit();
 	test_alias_cull();
 	test_weapon();
+	test_ring_hold();
 	test_alias_region();
 	test_md2_check();
 	test_md2_regions();

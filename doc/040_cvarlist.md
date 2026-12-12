@@ -830,7 +830,8 @@ has) is not drawn.
   were skinned, used again, dropped and refused, the most skinning of one
   view and the most memory held, each beside its limit, and the models the
   ray-traced scene took from their MD5 or, for want of room, from their
-  MD2. When a
+  MD2, and the entities drawn from their MD2 because the frame ring had no
+  room for their MD5. When a
   map is loaded it also prints the vertex, index and surface-record counts
   and bytes of the map's retained buffers, and the number of its lightmap
   slices. The
@@ -2591,6 +2592,18 @@ are not cvars. They belong to the Metal renderers.
   time in milliseconds, with ` frame` appended for the frame's last
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
+
+* **MTL_RETRO_TIME**: When set (to anything, even empty) before the
+  native Metal renderer draws its first Retro frame (`r_presentation
+  2`), it prints one line to standard error for each Retro
+  post-process pass, `ref_metal: retro_ms <ms>`, the pass's GPU time in
+  milliseconds from timestamps sampled at its encoders' stage
+  boundaries (the span from the start of its first encoder to the end
+  of its last, which can overlap the work before it); on a device that
+  samples none there it says so once and prints nothing more. Under
+  `timerefresh 1`, which draws 128 views in one frame, the lines repeat
+  the last 32 passes' times. A measuring aid. Read once per renderer
+  start.
 
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
