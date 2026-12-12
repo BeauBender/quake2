@@ -298,7 +298,8 @@ hit is at the picture's depth, and that depth is now the same shape's.
 
 ### Runs
 
-Recorded on 2026-12-12 by this branch's build at 192594533 (release) and the build
+The code of `src/client/refresh` is the same from 192594533 to slice 2's last commit
+but for a comment. Recorded on 2026-12-12 by this branch's build at 192594533 (release) and the build
 of `origin/main` at 5521c0709, as slice 1's runs: `PINS_SEED=12345`, 640x480, 23 frames
 a scenario of `demo1.dm2`, the 605 imported files beside the binary for `r_md5 1`.
 
@@ -419,7 +420,8 @@ Slice 2's, found the same way:
 | `s_cache` (`rm_md5.c`) | `RM_MD5_View`, `RM_MD5_Frame`, `RM_MD5_Free` | `RM_MD5_Frame`, `RM_MD5_Stats` |
 | `s_refused` (`rm_md5.c`) | `RM_MD5_View` (cleared), `RM_MD5_Scene` (set) | `RM_MD5_Pick` |
 | `rt_amodel_t.skin` (`rm_rtscene.c`) | `RM_RT_SkinModel`, `RM_RT_ModelFree` | `RM_RT_Skin` |
-| `skin_buf`, `skin_room` (`rmb_rt.m`) | `rmb_rt_skin_take`, `rmb_rt_close` | the structures' builds and refits in `rmb_rt_frame` |
+| `skin_buf` (`rmb_rt.m`) | `rmb_rt_skin_buffer` (made), `rmb_rt_close` (cleared) | `rmb_rt_skin_take`, and the structures' builds and refits in `rmb_rt_frame` |
+| `skin_room` (`rmb_rt.m`) | `rmb_rt_skin_take` | the structures' builds and refits in `rmb_rt_frame` |
 | `rmb_rt_lerp_t.skin` | `RM_RT_Lerp` (-1), `RM_MD5_Scene` | `rmb_rt_frame` |
 
 ## Slice 3: each frame where its MD2 frame is
@@ -809,10 +811,18 @@ report.
 
 ## Tests and builds
 
-- `make test` with the three slices: `yq2test: 727 tests, 0 failed`. Slice 1 had 705,
-  23 of them this card's. Slice 1's, in `tests/unit/test_rm_md5.c`: the file names, the skin names, the fallback
-  decisions and the files' reasons, the frame map,
-  the index list, the points and their normals (a 90 degree edge split by a
+With the three slices:
+
+- `make test`: `yq2test: 727 tests, 0 failed`. This card's are 31 in
+  `test_rm_md5.c`, 6 in `test_rm_md5cache.c`, 3 in `test_rm_md5load.c` and 5 more in
+  `test_md5.c` (all in `tests/unit/`).
+- `tests/check-ref-metal.sh`: ok, `rm_md5_test: 94122 checks, 0 failed` among them.
+
+Slice 1 alone:
+
+- `make test`: `yq2test: 705 tests, 0 failed`, 23 of them this card's
+  (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
+  decisions and the files' reasons, the frame map, the index list, the points and their normals (a 90 degree edge split by a
   seam, the area weights, a point with three copies, vertices at one place with
   other weights or another second weight, a seam between two meshes), the two
   sides of a sheet (the sides in turn, interleaved, cut along other diagonals,
@@ -821,15 +831,13 @@ report.
   lerp with other weights on each axis. Each of the 162 light normals is held to
   be its own nearest: a search that stops one entry early, reads only the first
   60, starts at the third, or turns or drops y, fails it.
-- On slice 1: `tests/check-ref-metal.sh`, `check-ios.sh` (197 objects for the simulator
+- `tests/check-ref-metal.sh`, `check-ios.sh` (197 objects for the simulator
   and 197 for a device), `check-tvos.sh`, `check-visionos.sh` (197 objects) and
   `check-static-modules.sh`: ok. `rm_md5.o` and `rm_md5pure.o` are in
   the one object list all of them build.
 - `check-metal-struct-copies.sh`, `check-create-path-callers.sh`,
   `check-scenario-parsers.sh`, `check-safe-names.sh`, `check-cvar-docs.sh`,
   `check-doc-links.sh` and the three `check-runbook-*.sh`: ok.
-- With the three slices: `tests/check-ref-metal.sh` ok (94,122 checks of the MD5
-  models' host test).
 - No timing was measured for this record (the skinning cost under Limits is the
   review's).
 

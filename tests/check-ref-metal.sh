@@ -15,7 +15,7 @@
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
 #     so is tests/metal/rm_md5_test.c, the MD5 models (rm_md5.c as it
 #     ships, TASK270: the raster and the ray-traced scene draw one set of
-#     positions, or both the MD2), with four pins of their callers,
+#     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light

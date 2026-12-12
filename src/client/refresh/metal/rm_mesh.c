@@ -320,7 +320,6 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		const int si = rm_alias_skin(e.skinnum, (const void *const *)currentmodel->skins);
 
 		skin = ((si >= 0) && (si < MAX_MD2SKINS)) ? currentmodel->skins[si] : NULL;
-
 	}
 
 	/* the MD5 and its image of the same skin, or the MD2, as the ray-traced scene has it (TASK270) */
@@ -353,8 +352,8 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 		RM_MD5_Factors(currententity->flags, currententity->frame, currententity->oldframe, currententity->origin,
 				currententity->oldorigin, currententity->angles, currententity->backlerp, paliashdr->num_frames, &l);
-		nv = RM_MD5_Emit(md5, &l, shell, row, shadelight, (e.flags & RM_RF_SHELLS_RGB) != 0, R_Minlight(), gammatable, rm_alias_alpha(e.flags, e.alpha),
-				s_verts, RM_ALIAS_MAX_VERTS, s_idx, RM_ALIAS_MAX_INDICES, &ni);
+		nv = RM_MD5_Emit(md5, &l, shell, row, shadelight, (e.flags & RM_RF_SHELLS_RGB) != 0, R_Minlight(),
+				gammatable, rm_alias_alpha(e.flags, e.alpha), s_verts, RM_ALIAS_MAX_VERTS, s_idx, RM_ALIAS_MAX_INDICES, &ni);
 
 		if (nv < 0)
 		{

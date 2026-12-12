@@ -167,8 +167,8 @@ With `r_md5 1` (default 0): more triangles (median 2.3 times), 256 to 512
 skins, glow maps, skeletal animation and no vertex wobble; the server's
 frame numbers and bounding boxes are unchanged. Where: a bounded
 `md5mesh`/`md5anim` parser in [`src/client/refresh/files/`](../../src/client/refresh/files/), CPU skinning in
-`ref_metal` into the frame ring that N7's MD2 lerp writes (and the
-ray-tracing refit reads), a place for each frame of the models whose 1997
+`ref_metal` into the frame ring that N7's MD2 lerp writes (the
+ray-tracing refit reads the same positions from a buffer of its own), a place for each frame of the models whose 1997
 poses the re-release moved or renumbered ([TASK270](../runbook/TASK270.md): the
 frame names do not tell), and an import command that copies an allowlist from the
 player's re-release pak into the user's write directory so its maps,
