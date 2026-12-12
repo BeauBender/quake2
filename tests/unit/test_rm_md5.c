@@ -712,6 +712,56 @@ TEST(rm_md5_seam_two_sides_at_a_wall)
 	t_seam_sides(tris, 4, vw, face, 12);
 }
 
+/* n triangles over the same three points, turn about facing up and facing down but for deg degrees; 65 at most */
+static long
+t_seam_stack(int n, double deg, unsigned short *same)
+{
+	static float nrm[3 * 65 * 3];
+	static unsigned short idx[3 * 65];
+	const double a = deg * 3.14159265358979 / 180.0;
+	int v;
+
+	for (v = 0; v < 3 * n; v++)
+	{
+		const int down = (v / 3) & 1;
+
+		nrm[3 * v] = down ? (float)sin(a) : 0.0f;
+		nrm[3 * v + 1] = 0.0f;
+		nrm[3 * v + 2] = down ? -(float)cos(a) : 1.0f;
+		idx[v] = (unsigned short)v;
+		same[v] = (unsigned short)(v % 3);
+	}
+
+	return rm_md5_sides(3 * n, nrm, idx, 3 * n, same);
+}
+
+TEST(rm_md5_sides_bounds)
+{
+	unsigned short same[3 * 65];
+	int v;
+
+	/* a sheet's sides are opposite within 2.6 degrees: 1 degree parts them, 10 do not */
+	T_EQ_INT(t_seam_stack(2, 1, same), 3);
+	T_EQ_INT(same[3], 3);
+	T_EQ_INT(t_seam_stack(2, 10, same), 0);
+	T_EQ_INT(same[3], 0);
+
+	/* a point of 64 vertices is parted and one of 65 is left whole, so a file cannot make the look slow */
+	T_EQ_INT(t_seam_stack(64, 0, same), 3);
+
+	for (v = 0; v < 3 * 64; v++)
+	{
+		T_EQ_INT(same[v], v % 6);
+	}
+
+	T_EQ_INT(t_seam_stack(65, 0, same), 0);
+
+	for (v = 0; v < 3 * 65; v++)
+	{
+		T_EQ_INT(same[v], v % 3);
+	}
+}
+
 TEST(rm_md5_seam_no_sheet)
 {
 	/* two faces side by side along an edge, one up and one down: no sheet's two sides, so the seam stays closed. The

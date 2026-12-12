@@ -125,7 +125,15 @@ vertices face opposite ways within 2.6 degrees (a dot product below -0.999), and
 the two sides must also reach two points or more in common. Two faces that only
 meet back to back at an edge or a corner, as five points of the imported models
 have them, are no sheet, and their seam stays closed. The two sides may be cut
-into triangles along other diagonals.
+into triangles along other diagonals. A side that a texture seam crosses along a
+fold opens at that seam under a shell, because only the exact opposite is told
+apart from "neither way"; no imported model has one.
+
+The look at one point costs the square of its vertices, so a point of more than
+64 is left whole. Without that bound a 743 KB file within every other cap, all
+its vertices at one point, held the load for 1.0 to 1.9 s (the review's
+measurement of the shipped function at -O2 on an M6); with it the worst shape
+found takes about 0.2 s. The imported models have at most 12 vertices at a point.
 
 Measured by a local probe over the same models and frames, with the shipped
 functions. A triangle opposes when its corners' `MD5_SkinMesh` normals agree
@@ -139,7 +147,7 @@ product below 0) in some frame:
 | elsewhere | 16,436 | 16,436 |
 | all | 16,512 | 16,441 |
 
-- The load splits 81 points, 80 of the flipper and one of the gekk, and no other
+- The load splits 81 points (two of them twice), 80 of the flipper and one of the gekk, and no other
   model changes. At every other point the copies still hold the same normal to
   the bit, so no seam opens there.
 - The two left on a sheet are the gekk's. One corner is at the split point, and
@@ -416,7 +424,7 @@ report.
 
 ## Tests and builds
 
-- `make test`: `yq2test: 704 tests, 0 failed`, 22 of them this card's
+- `make test`: `yq2test: 705 tests, 0 failed`, 23 of them this card's
   (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
   decisions and the files' reasons, the frame map, the frames RT-primary lights,
   the index list, the points and their normals (a 90 degree edge split by a

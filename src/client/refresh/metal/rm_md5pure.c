@@ -37,6 +37,7 @@ static const float rm_md5_anorms[][3] = {
 #define RM_MD5_POWERSUIT_SCALE 4.0f     /* rmb.h's RM_POWERSUIT_SCALE */
 #define RM_MD5_MAX_INDEXED 65535        /* the vertices a 16-bit index reaches */
 #define RM_MD5_OPPOSITE 0.999f  /* two unit normals are opposite below minus this dot product: 2.6 degrees */
+#define RM_MD5_SIDES_MAX 64     /* a point of more vertices is not looked at for a sheet: the look costs their square */
 #define RM_MD5_CANCEL 1e-3      /* a point's normals cancel below this part of their summed lengths */
 
 const char *
@@ -472,7 +473,7 @@ rm_md5_sheet(long nv, const float *nrm, const unsigned short *idx, long nidx, co
 long
 rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same)
 {
-	unsigned short *point = malloc((size_t)(nv ? nv : 1) * 2 * sizeof(*point));
+	unsigned short *point = malloc((size_t)(nv ? nv : 1) * 3 * sizeof(*point)), *count;
 	long a, v, split = 0;
 
 	if (!point)
@@ -482,11 +483,23 @@ rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, un
 
 	/* the points as they came: a neighbour already split is still one point to both sides */
 	memcpy(point, same, (size_t)nv * sizeof(*point));
+	count = point + 2 * nv;
+	memset(count, 0, (size_t)nv * sizeof(*count));
+
+	for (v = 0; v < nv; v++)
+	{
+		count[same[v]]++;
+	}
 
 	for (a = 0; a < nv; a++)
 	{
 		const unsigned short p = same[a];
 		long first[3] = { -1, -1, -1 };
+
+		if (count[point[a]] > RM_MD5_SIDES_MAX)
+		{
+			continue;
+		}
 
 		for (v = a + 1; (v < nv) && ((same[v] != p) || (rm_md5_side(nrm, a, v) >= 0)); v++)
 		{

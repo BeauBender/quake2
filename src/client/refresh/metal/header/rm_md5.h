@@ -132,7 +132,9 @@ long rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap);
  * (within 2.6 degrees), and where the triangles of the two sides reach two
  * points or more in common, becomes a point for each side, and one for the
  * vertices that face neither way (what the sheet stands on). Two faces
- * that only meet at an edge or a corner stay one point. nrm is
+ * that only meet at an edge or a corner stay one point, and so does a
+ * point of more than 64 vertices, which bounds what a file can make the
+ * look cost. nrm is
  * MD5_SkinMesh's normals in one pose, idx rm_md5_indices' list, same comes
  * from rm_md5_points. The number of splits made, or -1 when an allocation
  * (freed again) failed.
