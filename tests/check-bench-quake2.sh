@@ -68,6 +68,11 @@ for _v in $(env | sed -n 's/^\(BENCH_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(PINS_[A-Za-z0
 	unset "$_v"
 done
 unset MTL_DEBUG_LAYER XDG_CACHE_HOME
+# the scratch repository and the builds from it see none of the caller's git
+# (a hook's GIT_DIR or GIT_INDEX_FILE would send them to the caller's repository)
+for v in $(git rev-parse --local-env-vars 2> /dev/null || :); do
+	unset "$v"
+done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
 trap 'rm -rf "${T:?}"' EXIT
@@ -111,10 +116,11 @@ chmod +x "${T:?}/bin/sysctl"
 {
 	printf '#!/bin/sh\n'
 	printf 'if [ -z "${MAKE_LOG:-}" ]; then echo "make is not run by this check" >&2; exit 99; fi\n'
-	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\n'
+	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\na=" $* "\n'
 	printf 'while [ $# -gt 0 ]; do [ "$1" != -C ] || d=$2; shift; done\n'
 	printf '[ -f "$d/Makefile" ] || { echo "make: no Makefile in -C" >&2; exit 2; }\n'
 	printf 'mkdir -p "$d/release" && echo built > "$d/release/quake2"\n'
+	printf 'case "$a" in *" macos-app "*) mkdir -p "$d/build/release/Quake2.app/Contents/MacOS" && echo bundled > "$d/build/release/Quake2.app/Contents/MacOS/quake2" ;; esac\n'
 } > "${T:?}/bin/make"
 # id -u is STUB_UID when it is set
 real_id=$(command -v id 2> /dev/null || echo /usr/bin/id)
@@ -524,6 +530,128 @@ grep -q 'reports no temporal MetalFX scaler' "${T:?}/run.err" || bad "the missin
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=1' 'metalfx'
 run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine without the temporal scaler failed: $(cat "${T:?}/run.err")"
 
+# ---- the bundle and Game Mode (TASK247) --------------------------------------
+
+# bundle=1 runs the engine from Quake2.app/Contents/MacOS/ of the build
+# directory (the saved configuration is removed there), and the run records
+# what gamepolicyd logged as pre.game_mode. The adapter always reads the
+# system's log (q2_gamepolicyd_log; no variable replaces it), so the
+# stand-in log is the function redefined inside the q2h subshell (gp_stub).
+BA=$B/Quake2.app/Contents/MacOS
+mkdir -p "$BA/baseq2"
+{
+	head -n 2 "$B/release/quake2"
+	echo 'echo "from the bundle"'
+	tail -n +3 "$B/release/quake2"
+} > "$BA/quake2"
+chmod +x "$BA/quake2"
+_sg=$(standin_trap_first "$BA/quake2") || bad "the bundle's $_sg"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now available.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now on.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-on"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is on, with 1 user game processes\n' > "${T:?}/gp-on-old"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-off"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Found game quake2 labelReason=LSSupportsGameMode (Info.plist)\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\n' > "${T:?}/gp-paused"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now unavailable.\n' > "${T:?}/gp-none"
+: > "${T:?}/gp-empty"
+cp "${T:?}/gp-on-old" "${T:?}/gp-onfail"
+: > "${T:?}/gp-onfail.fails"
+gp_stub() { # <gamepolicyd file>: the log is the file's lines (a missing file fails as an unreadable log; with <file>.fails beside it, the log fails after its lines)
+	_gs=$1
+	q2_gamepolicyd_log() { cat "$_gs" || return; [ ! -e "$_gs.fails" ]; }
+}
+gp_pre() { # <gamepolicyd file> <case>: adapter_run of B with the stand-in log, then the run's preflight file (empty when there is none)
+	gp_stub "$1"
+	adapter_run "$2" "$B" "${T:?}/run.log" || return
+	if [ -f "${BENCH_TMP:?}/pre" ]; then cp "${BENCH_TMP:?}/pre" "${T:?}/run.pre"; else : > "${T:?}/run.pre"; fi
+}
+gp_run() { # <gamepolicyd file> <case>: gp_pre, tried again as run_fake is when the TERM came before the stand-in's trap (FIX242)
+	for _bk in 1 2 3 4 5; do
+		rm -f "${T:?}/standin.ready" "${T:?}/run.pre"; : > "${T:?}/run.log"
+		: > "$BA/baseq2/config.cfg"
+		: > "$B/release/baseq2/config.cfg"
+		_brc=0
+		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" FAKE_FS=1 -- \
+			q2h "$2" gp_pre "$1" "$2" 2> "${T:?}/run.err" || _brc=$?
+		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
+	done
+	return "$_brc"
+}
+mkcase brun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1' '' 40
+mkcase nbrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1' '' 40
+bundle_run() { # <gamepolicyd file>: a bundle=1 run
+	gp_run "$1" "${T:?}/brun.case"
+}
+gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_mode=on: off, then unknown
+	printf 'pre.renderer=metal\npre.game_mode=on\n' > "${BENCH_TMP:?}/pre"
+	gp_stub "${T:?}/gp-off"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null || return
+	gp_stub "${T:?}/gp-none"
+	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
+	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
+}
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
+	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+	set +e
+	gp_stub "${T:?}/gp-onfail"
+	: > "${BENCH_TMP:?}/pre"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null
+	cp "${BENCH_TMP:?}/pre" "${T:?}/onfail.pre"
+}
+gp_no_verdict() { # q2_game_mode gives nothing (bench_bounded killed inside it, say)
+	q2_game_mode() { :; }
+	: > "${BENCH_TMP:?}/pre"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null || return
+	cp "${BENCH_TMP:?}/pre" "${T:?}/noverdict.pre"
+}
+bundle_test() { # says the first fault; 1 when there is one
+	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'from the bundle' "${T:?}/run.log" || { echo "the engine was not the bundle's"; return 1; }
+	grep -q 'a saved configuration was read' "${T:?}/run.log" && { echo "the bundle's saved configuration was kept"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "no pre.game_mode=on from a log with the status on: $(cat "${T:?}/run.pre" 2> /dev/null)"; return 1; }
+	bundle_run "${T:?}/gp-on-old" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "the older 'Game mode is on' line is not on"; return 1; }
+	bundle_run "${T:?}/gp-off" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=off' "${T:?}/run.pre" || { echo "a log with the status off is not off"; return 1; }
+	bundle_run "${T:?}/gp-paused" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "a log with only 'paused' is not unknown: $(cat "${T:?}/run.pre")"; return 1; }
+	bundle_run "${T:?}/gp-none" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "a log with no status line is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-empty" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an empty log is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-missing" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an unreadable log is not unknown"; return 1; }
+	rm -f "${T:?}/onfail.pre"
+	q2h "${T:?}/brun.case" gp_fail_after_on 2> /dev/null || { echo "recording a failed log failed"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/onfail.pre" || { echo "a log that failed after an on line is not unknown: $(cat "${T:?}/onfail.pre")"; return 1; }
+	# one line: a second verdict replaces the first, which replaced the preflight's
+	rm -f "${T:?}/twice.pre"
+	q2h "${T:?}/brun.case" gp_twice 2> /dev/null || { echo "recording two verdicts failed"; return 1; }
+	[ "$(grep -c '^pre\.game_mode=' "${T:?}/twice.pre")" = 1 ] || { echo "more than one pre.game_mode line: $(tr '\n' ' ' < "${T:?}/twice.pre")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/twice.pre" || { echo "the line is not the second verdict: $(tr '\n' ' ' < "${T:?}/twice.pre")"; return 1; }
+	grep -qx 'pre.renderer=metal' "${T:?}/twice.pre" || { echo "the preflight's other lines were lost"; return 1; }
+	# no verdict at all is unknown, never an empty value
+	rm -f "${T:?}/noverdict.pre"
+	q2h "${T:?}/brun.case" gp_no_verdict 2> /dev/null || { echo "recording no verdict failed"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/noverdict.pre" || { echo "an empty verdict is not recorded as unknown: $(cat "${T:?}/noverdict.pre")"; return 1; }
+	# a case without bundle=1 runs release/quake2 and records no Game Mode line
+	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
+	! grep -qx 'from the bundle' "${T:?}/run.log" || { echo "a case without bundle=1 ran the bundle"; return 1; }
+	! grep -q '^pre\.game_mode=' "${T:?}/run.pre" || { echo "a case without bundle=1 recorded a Game Mode line"; return 1; }
+	# bundle=1 with no bundle in the build is refused
+	rm -rf "${T:?}/nobundle"
+	mkdir -p "${T:?}/nobundle/release"
+	cp "$B/release/quake2" "${T:?}/nobundle/release/quake2"
+	if with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
+		q2h "${T:?}/brun.case" adapter_run "${T:?}/brun.case" "${T:?}/nobundle" "${T:?}/run.log" 2> "${T:?}/run.err"; then
+		echo "a bundle=1 run of a build without the bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build has no Quake2.app/Contents/MacOS/quake2' "${T:?}/run.err" || { echo "the missing bundle is not said: $(cat "${T:?}/run.err")"; return 1; }
+}
+bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
+refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
+mkcase bgood "$ok_set bundle=1 fullscreen=1" '' 40
+q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 is refused: $(cat "${T:?}/set.err")"
+
 # ---- the pre-warm's piece (TASK166) -------------------------------------------
 
 # prewarm_test <bench root>: a piece is the case's own run with display
@@ -900,7 +1028,7 @@ build_test() {
 	mkdir -p "${T:?}/bd1" "${T:?}/bd2/release"
 	echo old > "${T:?}/bd2/release/stale"
 	# a caller whose environment would change the build
-	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no WITH_METAL_SHIM=no MAKEFLAGS=DEBUG=1 BENCH_Q2_JOBS=3"
+	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no WITH_METAL_SHIM=no MAKEFLAGS=DEBUG=1 MACOS_BUNDLE_ID=polluted.id MACOS_MIN=1.0 BENCH_Q2_JOBS=3"
 	qb i-0123456789ab "${T:?}/bd1" client game ref_gl1 2> "${T:?}/bld.err" || { echo "the build failed: $(cat "${T:?}/bld.err")"; return 1; }
 	[ -f "$E/exported" ] && [ -f "$E/tree/Makefile" ] || { echo "no export with its exported marker in the build cache"; return 1; }
 	[ ! -e "$E/tree.tar" ] || { echo "the export's tree.tar was left behind"; return 1; }
@@ -910,7 +1038,7 @@ build_test() {
 	tr '\n' ' ' < "${T:?}/make.log" > "${T:?}/make.args"
 	[ "$(cat "${T:?}/make.args")" = "-C $E/tree -j3 WITH_METAL_SHIM=yes client game ref_gl1 " ] ||
 		{ echo "make's arguments: $(cat "${T:?}/make.args")"; return 1; }
-	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG WITH_METAL_SHIM MAKEFLAGS; do
+	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG WITH_METAL_SHIM MAKEFLAGS MACOS_BUNDLE_ID MACOS_MIN; do
 		! grep -q "^$_bv=" "${T:?}/make.log.env" || { echo "make saw the caller's $_bv"; return 1; }
 	done
 	# a second build of the same inputs reuses the export, replaces release/
@@ -952,6 +1080,28 @@ build_test() {
 	qb i-0123456789ab "${T:?}/bd2" client 2> "${T:?}/bld.err" ||
 		{ echo "a private build cache was refused: $(cat "${T:?}/bld.err")"; return 1; }
 }
+bundle_build_test() { # <bench root>: says the first fault; 1 when there is one
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	rm -rf "${T:?}/bb1" "${T:?}/bb2" "${T:?}/builds/i-0123456789cd"
+	mkdir -p "${T:?}/bb1" "${T:?}/bb2"
+	{
+		printf 'adapter=quake2\ntargets=client game ref_metal macos-app\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
+		printf 'settings=%s bundle=1 fullscreen=1\n' "$ok_set"
+	} > "${T:?}/bbl.case"
+	(cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789cd adapter_build "$GC" "${T:?}/bb1" client game ref_metal macos-app) 2> "${T:?}/bld.err" ||
+		{ echo "the bundle build failed: $(cat "${T:?}/bld.err")"; return 1; }
+	[ "$(cat "${T:?}/bb1/Quake2.app/Contents/MacOS/quake2" 2> /dev/null)" = bundled ] || { echo "Quake2.app was not copied into the build directory"; return 1; }
+	# the targets without macos-app build no bundle, and bundle=1 is refused
+	rm -rf "${T:?}/builds/i-0123456789ce"
+	if (cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789ce adapter_build "$GC" "${T:?}/bb2" client game ref_metal) 2> "${T:?}/bld.err"; then
+		echo "bundle=1 with targets that build no bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build made no build/release/Quake2.app' "${T:?}/bld.err" || { echo "the missing bundle is not said: $(cat "${T:?}/bld.err")"; return 1; }
+}
+bundle_build_test "$REAL" > "${T:?}/bbuild.why" || bad "the bundle build: $(cat "${T:?}/bbuild.why")"
+unset Q2H_ROOT
 build_test "$REAL" > "${T:?}/build.why" || bad "the build: $(cat "${T:?}/build.why")"
 unset Q2H_ROOT
 
@@ -1089,6 +1239,46 @@ for mu in 's/(lit\[k\] ? "\/gpu_frame_ms_lit" : "\/gpu_frame_ms_unlit")/"\/gpu_f
 		bad "the mutant (${mu#*@}) passed the split metrics test"
 	else
 		echo "$me: mutant (${mu#*@}): caught by the split metrics test"
+	fi
+	unset Q2H_ROOT
+done
+# the bundle mutants (TASK247), <sed>@<what>@<the fault the tests must say>:
+# the bundle's engine not run, Game Mode read as on whatever the log says,
+# a log that says only "paused" read as off, the bundle's saved
+# configuration kept, the bundle not copied by the build, a second verdict
+# appended (not replacing the first), no verdict recorded empty, a log that
+# failed read for the lines it printed first, and a case
+# without bundle=1 given a Game Mode line
+for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bundle engine not run@the engine was not the bundle'"'"'s' \
+	's/^[[:space:]]*echo off$/echo on/@an off log read as on@a log with the status off is not off' \
+	's/^[[:space:]]*echo unknown$/echo on/@an unknown log read as on@a log with only '"'"'paused'"'"' is not unknown' \
+	"s/-e 'game mode status is now off'/-e 'game mode status is now'/@a paused log read as off@a log with only 'paused' is not unknown" \
+	's/rm -f "\${_qr_home:?}\/baseq2\/config.cfg"/true/@the saved configuration kept@the bundle'"'"'s saved configuration was kept' \
+	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
+	's/grep -v .\^pre\\\.game_mode=./cat/@a second verdict appended@more than one pre.game_mode line' \
+	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
+	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \
+	'/_qr_run:?/{n;s/if \[ "\$(q2_word bundle)" = 1 \]/if true/;}@the Game Mode line in every case@a case without bundle=1 recorded a Game Mode line'; do
+	_me=${mu%%@*}
+	_mr=${mu#*@}
+	_ml=${_mr%%@*}
+	_mw=${_mr#*@}
+	sed "$_me" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the bundle mutant ($_ml) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	_mc=0
+	bundle_test > "${T:?}/mut.why" 2>&1 || _mc=1
+	bundle_build_test "$M" >> "${T:?}/mut.why" 2>&1 || _mc=1
+	if [ "$_mc" -eq 0 ]; then
+		bad "the mutant ($_ml) passed the bundle tests"
+	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the mutant ($_ml) was caught without saying '$_mw': $(tr '\n' ' ' < "${T:?}/mut.why")"
+	else
+		echo "$me: mutant ($_ml): caught by the bundle tests ($_mw)"
 	fi
 	unset Q2H_ROOT
 done
