@@ -964,6 +964,14 @@ test_ring(void)
 		CHECK(t_held == 0);
 	}
 
+	/* a refused entity's draw gives back nothing of what another one holds */
+	t_ring_open(model + shadow + RMB_RING_KEEP, 0);
+	t_view(2);
+	CHECK(t_raster(0, 0) && !t_raster(1, 0));
+	RM_MD5_Release(&t_ents[1], 0);
+	RM_MD5_Release(&t_ents[1], 1);
+	CHECK(t_held == model + shadow);
+
 	/* a second view of one frame starts without what the first one held and did not draw */
 	t_ring_open(model + shadow + RMB_RING_KEEP, 0);
 	t_view(1);

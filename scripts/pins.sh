@@ -626,7 +626,7 @@ cfg_expect() {
             [ "$body" -eq 0 ] ||
                 die "$1: a log-line line belongs in the header comment, above the first line that is not a comment, got: $line"
             [[ $line =~ ^//\ log-line\ [[:graph:]]([[:print:]]*[[:graph:]])?$ ]] ||
-                die "$1: a log-line line is '// log-line <text>' in lower case with single spaces, the text printable, got: $line"
+                die "$1: a log-line line is '// log-line <text>' in lower case, one space after 'log-line', the text printable ASCII, got: $line"
             [ -z "$log" ] || die "$1: two log-line lines"
             log=${line#// log-line }
         fi

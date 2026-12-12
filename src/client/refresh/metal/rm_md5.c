@@ -565,8 +565,9 @@ RM_MD5_Refuse(int i)
  * view's list, and of the shells around it: asked once a view, before
  * anything is skinned, and held for them, so all of them are the MD5 or
  * all the MD2. A shell around two models is settled with the one asked
- * first, and the other's answer leaves it alone. An entity of no list (i is -1) has no place for the answer:
- * it is asked each time, and holds nothing.
+ * first, and the other's want of ring room leaves it alone. An entity of
+ * no list (i is -1) has no place for the answer: it is asked each time,
+ * and holds nothing.
  */
 static int
 RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
