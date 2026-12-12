@@ -45,6 +45,8 @@ LC_ALL=C
 export LC_ALL
 start=$SECONDS
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. "$root/tests/lib/sanitize.sh"
 src=$root/scripts/lib/supervise.c
 helper=$root/scripts/lib/supervise.sh
 tdir=$root/tests/supervise
@@ -259,7 +261,7 @@ done
 	cat "$tmp/san.log" >&2
 	fail "the sanitizer build failed"
 }
-ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	"$tmp/runner-san" "$tmp/supervise-san" "$tmp/fake-san" /bin/bash ||
 	fail "a case failed under -fsanitize=address,undefined"
 echo "check-supervise: the cases pass under -fsanitize=address,undefined"
