@@ -563,15 +563,23 @@ Line numbers are of this slice's tree.
   `IN_KeyEvent` sends it. The button still goes through the input gate and `Key_Event`. A button that cannot be
   placed is put at -1, -1, which is on no item. The button of a grabbed mouse has no place to give and stays Enter.
 - `qmenu.c` `Menu_HitTest(menu, x, y, scale)`: the index of the item drawn there, or -1. Plain C over the items,
-  no SDL. A box is what the item's draw function covers, its name and its value, and one unit more above and
-  below, so the rows of a list (10 units apart, 8 high) have no dead line between them. Separators and inactive
-  items have none. `InitMainMenu` now fills in the bitmaps' `width` and `height`, which nothing used before.
+  no SDL. An item reaches as far as its draw function covers, its name and its value, in the same arithmetic
+  (whole pixels, so a fractional menu scale is right too), and one unit more above and below, so the rows of a
+  list (10 units apart, 8 high) have no dead line between them. Where two items reach, the one whose letters are
+  nearer is meant: a field's frame is 16 high and the optimizer's two fields are 10 apart. Separators and
+  inactive items have no place. `InitMainMenu` now fills in the bitmaps' `width` and `height`, which nothing
+  used before.
 - `qmenu.c` `Menu_PointerPress`: no item, nothing. Otherwise the item becomes the current one, and:
   - an action, a main menu entry and a field get the menu's own Enter, so a binding screen begins to wait and a
     field brings up the keyboard;
   - a slider takes one step towards the press, as Left or Right does; on its name it only takes the cursor;
   - a spin control goes to its next choice, as Right does, and from the last to the first, which Right does not:
-    a pinch has no Left, and a yes/no would stick on yes;
+    a pinch has no Left, and a yes/no would stick on yes. A choice the control's callback refuses (it puts the
+    value back: a scaler mode the GPU lacks, a presentation that does not apply, a place past the optimizer's
+    ranked ones) is passed, and the one after it is tried, until one is taken or all were refused. With one
+    choice a press does nothing and has no sound. After each callback only the control's own value and list are
+    read: the callback may change another control, or close the menu or build it again, but the items are
+    static, and a list that is another one ends the search;
   - a greyed item takes the cursor, so its reason shows, and nothing else. The bindings are drawn grey but are
     not greyed: their screens take Enter themselves, and so a press.
 - `menu.c` `M_PointerKey`: the states where the cursor must not move. A binding screen that waits takes the button
@@ -579,6 +587,10 @@ Line numbers are of this slice's tree.
   save it is about; a press anywhere else is no. Before, any pinch was yes.
 - Menus that take the pointer: every one with items. Not: quit and credits, where a press now does nothing. Quit is
   greyed in the main menu on visionOS, so only `menu_quit` opens that screen.
+- `videomenu.c` `TuneChanged`: the tuning screen's scaler skips a mode the GPU lacks, as the renderer's page does
+  (`VidRules_ScalerStep`). It wrote the mode, `ref_metal` put back a lower one at the next frame
+  (`rm_fx_supported`), and no press got past it. This one is not visionOS only: Left and Right skip too, where
+  Right stopped before the missing mode.
 - No new cvar or command. `developer 1` prints `Menu press at X Y of WxH` for each press in a menu.
 
 ### Other platforms
@@ -600,9 +612,15 @@ arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_poin
 - Fourteen mutants of `qmenu.c`, compiled from scratch copies and not kept in the tree, each failed the test (the
   greyed test left out, a miss that fires the current item, separators or inactive items hit, no half gap, y in
   pixels, bitmaps moved with the menu, no right column, no wrap, the slider always to the right, and so on).
-- `menu.c` is not linked by any host test. A scratch program linked the real `menu.c` and `qmenu.c` against stubs and
-  pressed on quit, a binding screen, the delete question, a popup and the main menu; all its checks passed. It is
-  not in the tree, so `M_PointerKey` has no standing test.
+- `tests/menu/menukey_test.c`, run by the same check, links the real `menu.c` and `qmenu.c` against stubs
+  (`menukey_stubs.c`): the delete question on the load and the save screen (yes on that save, no on each other
+  one and beside them), a popup, a binding screen that waits, a press with no place (Enter), and the two longest
+  key names of a binding.
+- After the review: every spin control of the five menus `videomenu.c` builds is pressed round to where it was, the
+  scaler on both screens at `r_metalfx_modes` 3, 5, 7, 9 and 15 from each mode, the optimizer's priorities under
+  four rankings; and every letter and frame those menus draw selects its item at scales 1, 1.25, 1.5, 2, 2.6 and
+  4. 23 mutants of `qmenu.c`, `menu.c` and `videomenu.c` (the delete question always yes among them), from scratch
+  copies, each failed the check.
 - `tests/check-tvos.sh` (d2): the new site with nine mutants of its guard (widened to iOS, tvOS, macOS, every Apple
   platform, everything; `defined` alone; negated; the simulator only).
 - Results: `videomenu_test: 4027 checks, 0 failed` (4065 in its iOS build); `yq2test: 682 tests, 0 failed`;
@@ -637,7 +655,11 @@ There is no press for "back": leaving a menu takes Escape, the pad's B or the ke
 - `src/client/menu/header/qmenu.h`
 - `src/client/menu/menu.c`
 - `src/client/menu/qmenu.c`
+- `src/client/menu/videomenu.c`
 - `tests/menu/videomenu_test.c`
+- `tests/menu/menukey_test.c`
+- `tests/menu/menukey_stubs.c`
+- `tests/check-video-menu.sh`
 - `tests/check-tvos.sh`
 - `tests/check-visionos.sh`
 - `doc/020_installation.md`
