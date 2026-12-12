@@ -340,17 +340,25 @@ else
 	case $md5 in *", 0 failed") ;; *) bad "tests/metal/rm_md5_test.c printed no result line"; md5="";; esac
 fi
 # FIX362: mutants of the two lines rm_md5.c prints, each target once in it: the first-draw line at every draw
-# (drawnsaid), the ring's at every refusal (roomsaid), never again after another map (roommap), or not from the
-# entity list (roomlist)
+# (drawnsaid), the ring's at every refusal (roomsaid), never again after another map (roommap), not from the
+# entity list (roomlist) or not from outside it (roomalone); the refusals not counted (roomcount); and a skipped frame
+# taken for a full ring (skipall), or still printing (skipprint), using up the map's line (skiplatch) or counted
+# (skipcount)
 md5_mut=0
 if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 	mkdir "${tmp:?}/md5m"
-	for mk in drawnsaid roomsaid roommap roomlist; do
+	for mk in drawnsaid roomsaid roommap roomlist roomalone roomcount skipall skipprint skiplatch skipcount; do
 		case $mk in
 			drawnsaid) m_from='mod->md5->drawn = 1;'; m_to='' ;;
 			roomsaid) m_from='s_toldroom = 1;'; m_to='' ;;
 			roommap) m_from='s_toldroom = 0;'; m_to='' ;;
-			roomlist) m_from='s_noroom += !ok;'; m_to='s_noroom += !ok; s_toldroom |= !ok;' ;;
+			roomlist) m_from='RM_MD5_NoRoom(e, none);'; m_to='s_noroom += none;' ;;
+			roomalone) m_from='RM_MD5_NoRoom(e, 0);'; m_to='' ;;
+			roomcount) m_from='s_noroom += n;'; m_to='(void)n;' ;;
+			skipall) m_from='if (!rmb_ring_open())'; m_to='if (0)' ;;
+			skipprint) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && (R_Printf(PRINT_ALL, "no room in the frame ring"), 1))' ;;
+			skiplatch) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && ((s_toldroom = 1) == 1))' ;;
+			skipcount) m_from='if (!rmb_ring_open())'; m_to='if (!rmb_ring_open() && ((s_noroom += n), 1))' ;;
 		esac
 		m_n=$(grep -cF "$m_from" "$rm_dir/rm_md5.c" || true)
 		awk -v f="$m_from" -v t="$m_to" '{ i = index($0, f); if (i) $0 = substr($0, 1, i - 1) t substr($0, i + length(f)); print }' \
@@ -373,7 +381,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 			[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  MD5 line mutant %s: %s\n' "$mk" "$(grep -m 1 '^FAIL ' "${tmp:?}/md5m.out")"
 		fi
 	done
-	[ "$md5_mut" -eq 4 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 4 MD5 line mutants"
+	[ "$md5_mut" -eq 10 ] || bad "tests/metal/rm_md5_test.c refused $md5_mut of the 10 MD5 line mutants"
 fi
 # its callers: a view starts before the scene and the raster ask, and the scene's instance asks as the raster does
 if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
@@ -1837,8 +1845,14 @@ wire_pair_n() { # <file> <function> <line> <next>: how many times line is follow
 	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
 	awk -v a="$3" -v b="$4" '$0 == "{" { next } p && ($0 == b) { n++ } { p = ($0 == a) } END { print n + 0 }' "${tmp:?}/wire-fn"
 }
-wire_count() { # <file>: the current pin's count in file (wire_n, or wire_pair_n with w_fn and w_next)
-	if [ -n "$w_next" ]; then wire_pair_n "$1" "$w_fn" "$w_line" "$w_next"; else wire_n "$1" "$w_line"; fi
+wire_body_n() { # <file> <function> <line>: 1 when the function's body is that line and no other (FIX362)
+	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
+	awk -v a="$3" '$0 == "{" || $0 == "" { next } { k++ } $0 == a { n++ } END { print ((k == 1) && (n == 1)) ? 1 : 0 }' "${tmp:?}/wire-fn"
+}
+wire_count() { # <file>: the current pin's count in file (wire_pair_n with w_fn and w_next, wire_body_n with w_fn alone, or wire_n)
+	if [ -n "$w_next" ]; then wire_pair_n "$1" "$w_fn" "$w_line" "$w_next"
+	elif [ -n "$w_fn" ]; then wire_body_n "$1" "$w_fn" "$w_line"
+	else wire_n "$1" "$w_line"; fi
 }
 wire_pins=0 wire_mut=0
 mkdir "${tmp:?}/wire"
@@ -1864,7 +1878,9 @@ mkdir "${tmp:?}/wire"
 # only beside the draw (rtsdrewlo, rtsdrewres, aodrewlo, aodrewres, sundrew, watdrew; rtsjoinset and rtsjoined, the
 # AO in the shadows' resolve), and forgets it with the next view (rtsclear, aoclear, sunclear, watclear); each
 # scene's line asks it (rtsdue, aodue, sundue, watdue) and is printed once (rtssaid, aosaid, sunsaid, watsaid),
-# after the resolve (drawnorder). An MD5's line is asked where the back end took its
+# after the resolve (drawnorder). Each flag's reader is that flag and nothing else (rtsget, aoget, sunget, watget), and
+# the joined resolve sets the AO's (aojoinset). The back end's open ring is an open frame that is not skipped
+# (ringopen), and nothing is held in any other (ringhold). An MD5's line is asked where the back end took its
 # draw (md5drawn); a map's load lets the ring's be printed again (md5map).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
 	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key \
@@ -1875,6 +1891,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	sunout0 sunout1 suncnt sunup sunslot sunret sunclose sunfrag suntime wattime \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew rtsclear aoclear sunclear watclear \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
+	rtsget aoget sunget watget aojoinset ringopen ringhold \
 	md5drawn md5map; do
 	w_fn= w_next= w_from=
 	case $wk in
@@ -2064,6 +2081,16 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 		watsaid) w_f=rm_rtwaterscene.c; w_line='rtw_stage_said = key;'; w_to='(void)key;' ;;
 		drawnorder) w_f=rm_main.c; w_fn=R_RenderViewGB; w_line='RM_GB_Resolve();'
 			w_next='rm_rtfx_drawn(); /* the effects'\'' passes are encoded: what drew is known (FIX362) */'; w_from='rm_rtfx_drawn();'; w_to='' ;;
+		rtsget) w_f=rmb_rtshadow.m; w_fn=rmb_rts_drew_rs; w_line='return rs_drew;'; w_to='return 1;' ;;
+		aoget) w_f=rmb_rtao.m; w_fn=rmb_rtao_drew_rs; w_line='return rs_drew;'; w_to='return 1;' ;;
+		sunget) w_f=rmb_rtsun.m; w_fn=rmb_rtsun_drew_rs; w_line='return rs_drew;'; w_to='return 1;' ;;
+		watget) w_f=rmb_rtwater.m; w_fn=rmb_rtw_drew_rs; w_line='return rs_drew;'; w_to='return 1;' ;;
+		aojoinset) w_f=rmb_rtao.m; w_fn=rmb_rtao_rs_joined; w_line='rs_drew = 1;'; w_to='rs_drew = 0;' ;;
+		ringopen) w_f=rmb_encode.m; w_fn=rmb_ring_open; w_line='return frame_open && !frame_skipped && (frame_ring != nil);'
+			w_to='return frame_open && (frame_ring != nil);' ;;
+		ringhold) w_f=rmb_encode.m; w_fn=rmb_ring_hold
+			w_line='return rmb_ring_open() && rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);'
+			w_to='return rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);' ;;
 		md5drawn) w_f=rm_mesh.c; w_fn=R_DrawAliasModel; w_line='if (ok && md5)'
 			w_next='RM_MD5_Drawn(currentmodel);'; w_from='if (ok && md5)'; w_to='if (md5)' ;;
 		md5map) w_f=rm_model.c; w_fn=RI_BeginRegistration; w_line='r_oldviewcluster = -1; /* force markleafs */'
@@ -2145,14 +2172,14 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 90 ] && [ "$wire_mut" -eq 90 ] || bad "the stage's wiring: $wire_pins of 90 lines pinned, $wire_mut of 90 mutants refused"
+[ "$wire_pins" -eq 97 ] && [ "$wire_mut" -eq 97 ] || bad "the stage's wiring: $wire_pins of 97 lines pinned, $wire_mut of 97 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
 # bind the scratch target, load the view and say what drew. A row is key~file~function~lines~from~to: the lines,
 # joined by " ^ " where they follow each other ("{" and blank lines skipped), are there once in the function, and the
 # rows of one function do not go back there, so the quantizing pass is encoded before the one that reads it. The
-# mutant puts to for from, which is once in the function, and the same test must refuse it; the
+# mutant, one a row (two rows may pin the same lines), puts to for from, which is once in the function, and the same test must refuse it; the
 # last, swap, exchanges the two texture binds, which keeps every line.
 cat > "${tmp:?}/rp-rows" << 'EOF'
 route~rmb_encode.m~rmb_retro_pass_on~if (!filter) ^ one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_FETCH);~one = rmb_retro_pipe(RMB_RETRO_BOX);
@@ -2199,6 +2226,7 @@ EOF
 }
 # awk -v reads a backslash as an escape: the rows carry \001 for it
 rp_esc=$(tr '\\' '\001' < "${tmp:?}/rp-rows")
+rp_groups=$(cut -d '~' -f 2-4 "${tmp:?}/rp-rows" | sort -u | wc -l | tr -d ' ')
 rp_pins=$(wc -l < "${tmp:?}/rp-rows" | tr -d ' ') rp_mut=0
 if ! rp_ok "$rm_dir"; then
 	bad "the Retro pass's pin $rp_why"
@@ -2240,7 +2268,7 @@ EOF
 	fi
 	[ "$rp_mut" -eq $((rp_pins + 1)) ] || bad "the Retro pins refused $rp_mut of their $((rp_pins + 1)) mutants"
 fi
-seg 10.16 "; $rp_pins Retro pins with $rp_mut mutants refused"
+seg 10.16 "; $rp_groups Retro line groups in $rp_pins rows with $rp_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
 # with rm_metalfx.c's view size and the row of common/rm_pres_table.h), one binary over both. pmbuild <rtgate dir> <vidrules.c> <out>. Mutants it must

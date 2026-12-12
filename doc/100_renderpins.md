@@ -95,7 +95,7 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
 | `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
-| `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Record the first pair with `PINS_SEED` and the last with `PINS_DEMO=water.dm2`; the shadows and the AO are compared with their twins at `--threshold 0.005`, the sun and the water at 0 (FIX362) |
+| `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Compare each with its twin: the shadows, both recorded with the same `PINS_SEED`, at `--threshold 0.005`; the AO at `--threshold 0.005`; the sun at 0; the water, both recorded with `PINS_DEMO=water.dm2`, at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
 | `rt-shadows-half` | `dlights` with `r_rt_shadows 1` and `r_rt_shadows_scale 0.5`: the Metal renderer's dynamic-light shadows traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel adding its own lights and taking only their shadow from the traced pixels next to it (the others draw it as `dlights`); recorded with `PINS_SEED` like `dlights`, its frames differ from those at `r_rt_shadows_scale 1` and are the same on every seeded run (TASK126) |
 | `rt-water-half` | `rt-water` with `r_rt_water_scale 0.5`: the Metal renderer's water reflections traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each water pixel taking the reflection of the traced pixels next to it that found water of its own kind on its own surface (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
@@ -304,14 +304,18 @@ must log, in its header comment:
   stands when the fallback drew, and the fallback draws the same picture or one
   close to it. `feature_lines` in `scripts/pins.sh` lists the cvars this holds
   for, with the line each wants, and the selftest refuses a scenario that sets
-  one and names no such line:
+  one and names no such line. The value is read as the engine reads it, so
+  `2`, `1.0` and `01` are no way around, and `0` is free:
 
-  | Cvar | Line | Printed by |
+  | Scenario sets | Line | Printed by |
   |---|---|---|
-  | `r_md5 1` | `r_md5: <model>: drawn from its MD5` | the raster, after the model's first draw from its MD5 |
-  | `r_rt_stage 1` | `ref_metal: rt <effect>: render stage (r_rt_stage 1): the queries in ...` | the effect, once the view is resolved and its render-stage pass was encoded |
-  | `r_presentation 2` | `ref_metal: retro: drawn in one pass, ...` or `... in two passes, ...` | the Retro pass, after its first draw |
+  | `r_md5`, not 0 | `r_md5: <model>: drawn from its MD5` | the raster, after the model's first draw from its MD5 |
+  | `r_rt_stage`, 1 or more | `ref_metal: rt <effect>: render stage (r_rt_stage 1): the queries in ...`, of an effect the scenario turns on | the effect, once the view is resolved and its render-stage pass was encoded |
+  | `r_presentation 2`, `r_retro_filter 0` | `ref_metal: retro: drawn in one pass, ...` | the Retro pass, after its first draw |
+  | `r_presentation 2`, `r_retro_filter` not 0 | `ref_metal: retro: drawn in two passes, ...` | the same |
 
+- A file holds one line, so a scenario with several effects on the render stage
+  names one of them, and the others are not checked.
 - It says that the path drew once, not that it drew every frame. For the MD5s,
   `metal_stats 1` prints the frames skinned and reused, the ray-traced scene's
   entities from an MD5, and the entities drawn from their MD2 for want of room

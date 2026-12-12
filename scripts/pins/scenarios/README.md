@@ -131,7 +131,9 @@ Rules:
   log does not hold it (FIX357, `doc/100_renderpins.md`, *The log line*).
   The text is a line the drawing code prints at the first frame it draws,
   never a loader's or that of the rule that chose the path. Every scenario
-  that sets `r_md5 1`, `r_rt_stage 1` or `r_presentation 2` names one, which
+  that turns on `r_md5`, `r_rt_stage` or `r_presentation 2`, by any value the
+  engine reads so, names one, of an effect it turns on and of the Retro route
+  its filter takes, which
   the selftest checks from one table (`feature_lines` in `scripts/pins.sh`,
   FIX362); a card that adds a feature with a fallback adds its row.
 

@@ -132,14 +132,21 @@ float
 	return (*ofs < 0) ? NULL : &t_verts[*ofs / 16];
 }
 
-/* the frame ring, as rmb_encode.m holds and gives back its room: t_ring_open starts a frame's */
+/* the frame ring, as rmb_encode.m holds and gives back its room: t_ring_open starts a frame's; t_skipped, a skipped one */
 static mtl_ring_t t_ring;
 static size_t t_held;
+static int t_skipped;
+
+int
+rmb_ring_open(void)
+{
+	return !t_skipped;
+}
 
 int
 rmb_ring_hold(size_t n)
 {
-	return rm_ring_hold(&t_ring, &t_held, n, RMB_RING_KEEP);
+	return rmb_ring_open() && rm_ring_hold(&t_ring, &t_held, n, RMB_RING_KEEP);
 }
 
 void
@@ -833,6 +840,29 @@ test_lines(void)
 		CHECK(strstr(t_line, t_ents[0].model->name) != NULL);
 		t_view(pass ? 0 : 1);
 		CHECK(!t_raster(0, 0) && (t_nroom == pass + 1));
+	}
+
+	/*
+	 * A skipped frame holds nothing for want of a frame, not of room: no
+	 * line and no count, and the map's one line is still there for the
+	 * full ring after it, whose entities are the ones counted
+	 */
+	t_nroom = 0;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		RM_MD5_Map();
+		(void)t_stat("md5");
+		t_skipped = 1;
+		t_ring_open(model + RMB_RING_KEEP, 0);  /* it would have room */
+		t_view(pass ? 0 : 1);
+		CHECK(!t_raster(0, 0) && (t_nroom == pass));
+		CHECK(t_stat(" entities drawn from the MD2 for want of room") <= 0);
+		t_skipped = 0;
+		t_ring_open(model + RMB_RING_KEEP - 1, 0);
+		t_view(pass ? 0 : 1);
+		CHECK(!t_raster(0, 0) && (t_nroom == pass + 1));
+		CHECK(pass || (t_stat(" entities drawn from the MD2 for want of room") == 1));
 	}
 
 	RM_MD5_Map();

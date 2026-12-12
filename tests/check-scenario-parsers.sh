@@ -500,10 +500,19 @@ mutant logline-scenario-without pins/scenarios/models-md5.cfg '// log-line r_md5
 # FIX362: the table of the lines that say what drew
 mutant feature-loader-line pins/scenarios/models-md5.cfg ': drawn from its MD5' ': MD5 loaded' t_logline
 mutant feature-stage-without pins/scenarios/rt-water-stage1.cfg '// log-line ref_metal' '// ref_metal' t_logline
-mutant feature-table-md5 pins.sh "feature_lines='r_md5 1|" "feature_lines='r_md5 9|" t_logline
-mutant feature-table-stage pins.sh 'r_rt_stage 1|ref_metal: rt *: render stage' 'r_rt_stage 9|ref_metal: rt *: render stage' t_logline
-mutant feature-table-retro pins.sh 'r_presentation 2|ref_metal: retro: drawn' 'r_presentation 9|ref_metal: retro: drawn' t_logline
-mutant feature-any-line pins.sh 'case $want in ${row#*|}) ;;' 'case $want in ?*) ;;' t_logline
+mutant feature-other-effect pins/scenarios/rt-water-stage1.cfg '// log-line ref_metal: rt water' '// log-line ref_metal: rt shadows' t_logline
+mutant feature-other-route pins/scenarios/retro.cfg 'drawn in one pass, through framebuffer fetch' 'drawn in two passes, through a scratch target' t_logline
+mutant feature-table-md5 pins.sh "feature_lines='r_md5 on|" "feature_lines='r_md5x on|" t_logline
+mutant feature-table-stage pins.sh 'r_rt_stage one||' 'r_rt_stagex one||' t_logline
+mutant feature-table-one pins.sh 'r_presentation retro|r_retro_filter off|' 'r_presentationx retro|r_retro_filter off|' t_logline
+mutant feature-table-two pins.sh 'r_presentation retro|r_retro_filter on|' 'r_presentationx retro|r_retro_filter on|' t_logline
+mutant feature-text-value pins.sh '    local v; v=$(LC_ALL=C printf '"'%.17g'"' "$(cfg_value "$1" "$2")" 2>/dev/null)' \
+	'    local v; v=$(cfg_value "$1" "$2"); case $v in 1|2) ;; *) v=0;; esac' t_logline
+mutant feature-on-above-one pins.sh 'if (r == "on") exit !(v != 0)' 'if (r == "on") exit !(v >= 1)' t_logline
+mutant feature-stage-any pins.sh 'if (r == "one") exit !((v >= 1) &&' 'if (r == "one") exit !((v != 0) &&' t_logline
+mutant feature-effect-off pins.sh '! cvar_reads "$cfg" "r_rt_$fx" effect || pat=' 'pat=' t_logline
+mutant feature-double pins.sh 'BEGIN { v = f32(v + 0)' 'BEGIN { v += 0' t_logline
+mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;' t_logline
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1

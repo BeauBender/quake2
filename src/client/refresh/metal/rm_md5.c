@@ -552,10 +552,22 @@ RM_MD5_Map(void)
 	s_toldroom = 0;
 }
 
-/* the ring has no room for e's draws: its MD2, and one line a map, at the first (FIX362) */
+/*
+ * The ring refused the draws of e, n entities of the view's list: their
+ * MD2s, counted, and one line a map, at the first (FIX362). In a skipped
+ * frame nothing is drawn and no ring was asked: neither, so the map's
+ * line is left for a ring that is full.
+ */
 static void
-RM_MD5_NoRoom(const entity_t *e)
+RM_MD5_NoRoom(const entity_t *e, int n)
 {
+	if (!rmb_ring_open())
+	{
+		return;
+	}
+
+	s_noroom += n;
+
 	if (!s_toldroom)
 	{
 		s_toldroom = 1;
@@ -605,7 +617,7 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 {
 	const size_t model = RM_MD5_Bytes(md5, 0), shadow = RM_MD5_Bytes(md5, 1);
 	size_t n = 0;
-	int j, ok;
+	int j, ok, none = 0;
 
 	if (i < 0)
 	{
@@ -615,7 +627,7 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 
 		if (!ok)
 		{
-			RM_MD5_NoRoom(e);
+			RM_MD5_NoRoom(e, 0);
 		}
 
 		return ok;
@@ -643,13 +655,13 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 			s_choice[j] = ok ? RM_MD5_YES : RM_MD5_NO;
 			s_held[j][0] = ok ? model : 0;
 			s_held[j][1] = (ok && rm_shadow_drawn(s_ents[j].flags, gl_shadows->value)) ? shadow : 0;
-			s_noroom += !ok;
+			none += !ok;
 		}
 	}
 
 	if (!ok)
 	{
-		RM_MD5_NoRoom(e);
+		RM_MD5_NoRoom(e, none);
 	}
 
 	return ok;
