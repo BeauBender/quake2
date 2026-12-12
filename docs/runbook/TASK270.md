@@ -255,8 +255,13 @@ one of each but for the shell named below:
 | the scene's vertices in a frame | 4 MB (a buffer for each of 3 frames in flight) | 16 instances of 16384 vertices, or 128 of 2048, the MD2's cap |
 | the scene's MD5 triangles in a frame | 524,288 | what 128 MD2s at their cap hold |
 
-The raster's draws have no such limit of their own: the 8 MB ring bounds them, as
-in slice 1. Each limit has a test that fails without it.
+The raster's draws have no such limit of their own. The 8 MB ring bounds their
+memory and how many are drawn, as in slice 1, but not their CPU time: a draw's
+vertices are lerped and lit before the ring is asked for room. The review drew 128
+entities of one model at every cap, with no ray-traced scene, in 127 to 160 ms of CPU
+a view (single runs on a shared host); slice 1's cost a draw would make that about
+333 ms. With the scene on, its room for vertices leaves 16 such MD5s. Each limit of
+the table has a test that fails without it.
 
 Two cases past the limits are not exact. A shell is an entity of its own and is
 not in the scene, so in a frame with no room for its model the shell may be the
