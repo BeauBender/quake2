@@ -2572,8 +2572,10 @@ are not cvars. They belong to the Metal renderers.
   milliseconds from timestamps sampled at its encoders' stage
   boundaries (the span from the start of its first encoder to the end
   of its last, which can overlap the work before it); on a device that
-  samples none there it says so once and prints nothing more. A
-  measuring aid. Read once per renderer start.
+  samples none there it says so once and prints nothing more. Under
+  `timerefresh 1`, which draws 128 views in one frame, the lines repeat
+  the last 32 passes' times. A measuring aid. Read once per renderer
+  start.
 
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,

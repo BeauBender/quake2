@@ -416,7 +416,9 @@ rmb_pass_2d(void)
  * time from the start of its first encoder to the end of its last, read
  * from timestamps sampled at the encoders' stage boundaries; nothing on a
  * device that samples none there. A pass's two samples are a slot of a
- * ring that the frames in flight never wrap.
+ * ring that the frames in flight never wrap at a view or two a frame.
+ * "timerefresh 1" draws 128 views in one frame: its lines repeat the last
+ * 32 passes' times.
  */
 #define RMB_RETRO_TIME_SLOTS 32
 
@@ -464,7 +466,11 @@ rmb_retro_time_slot(void)
 
 		retro_timing = retro_samples ? 1 : 0;
 
-		if (!retro_timing)
+		if (retro_timing)
+		{
+			rm_ledger_create(&rmb_ledger, RM_OBJ_BUFFER);
+		}
+		else
 		{
 			fprintf(stderr, "ref_metal: MTL_RETRO_TIME: this device samples no timestamps at the stage boundaries\n");
 		}
@@ -817,7 +823,7 @@ rmb_retro_pass(int x, int y, int w, int h, int filter, int curve)
 	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, filter, curve);
 }
 
-/* TASK185 (PM3): the same pass over a view's render-size target t, with a copy of its own (rmb_gbuf_view_end's seat) */
+/* TASK185 (PM3): the same pass over a view's render-size target t, with a scratch target of its own (rmb_gbuf_view_end's seat) */
 int
 rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve)
 {
@@ -1419,7 +1425,14 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_src, nil);
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
-		retro_samples = nil;   /* MTL_RETRO_TIME's, asked again on the next device */
+
+		/* MTL_RETRO_TIME's, asked again on the next device */
+		if (retro_samples)
+		{
+			rm_ledger_destroy(&rmb_ledger, RM_OBJ_BUFFER);
+			retro_samples = nil;
+		}
+
 		retro_timing = -1;
 
 		/* metal_hdr_probe: its buffer, and the word idle in the next generation, so no completion still in flight matches a later probe */

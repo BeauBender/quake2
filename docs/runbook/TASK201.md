@@ -171,7 +171,8 @@ All times are in ms. The load column gives the load at each scenario's record, i
 
 - The owner's quiet-window run (#835) of the tables above. Use the same commands, with `MTL_RETRO_TIME=1` for the
   pass's span.
-- `scripts/test.sh` (the card's third box) was not run in this lane. The lane ran the checks below.
+- `scripts/test.sh` (the card's third box) runs on the commit that is merged, in the merge queue. The lane ran the
+  checks below.
 
 ## Checks
 
