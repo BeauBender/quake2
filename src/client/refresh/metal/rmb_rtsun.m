@@ -752,13 +752,17 @@ rmb_rtsun_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ti
 		rp.colorAttachments[i].storeAction = MTLStoreActionStore;
 	}
 
-	/* the slot's two samples: the pass's start, and its end or below divisor 1 the upsample's */
+	/*
+	 * the slot's two samples: the fragment stage's start, and its end or below
+	 * divisor 1 the upsample's. Not the vertex stage's start: the triangle waits
+	 * for nothing and is done long before the work ahead of the fragments is
+	 */
 	if (timed)
 	{
 		rp.sampleBufferAttachments[0].sampleBuffer = samples;
-		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = first;
+		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
 		rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = first;
 		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = lo ? MTLCounterDontSample : first + 1;
 	}
 

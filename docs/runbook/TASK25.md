@@ -200,6 +200,13 @@ Under the API validation the frames are those without it, on both paths. Under t
 27 of 58 frames differ by a few pixels from those without it, on both paths alike, and the two paths
 still equal each other; no message.
 
+The time of a render-stage pass (the shadows', the water's and the sun's in `r_rt_stats 2`) starts with
+its fragment stage. Before the review of this slice it started with the vertex stage, which waits for
+nothing and is done in some 0.01 ms, long before the work ahead of the fragments is: in the review's
+build that sampled all four points the wait was 0.69 ms of the sun's 0.97 ms at scale 0.5 with entities,
+and 0.35 ms of 0.89 ms in `rt-all-e` (medians of 687 frames, shared host, screen locked: the share
+counts, not the times). No time of these passes was published before.
+
 No time is given: the host's screen was locked, and this slice measures none. The bench adapter has no
 `stage_sun` or `stage_water` yet; the slice that measures adds both. The cases `rtcost-5k-a-all-s1` and
 `rtcost-5k-e-all-s1` now trace the sun there too, so their stored baselines are of another configuration;

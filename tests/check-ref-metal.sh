@@ -1774,7 +1774,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 	wattaken watset watrule watclosed watpass watonce watrefuse \
 	watwant watasked wattrace watcompute watslot watclose watfrag \
 	suntaken sunset sunrule sunacc sunclosed sunpass sunwant sunview sunasked sunonce suntrace sunpipe \
-	sunout0 sunout1 suncnt sunup sunslot sunret sunclose sunfrag; do
+	sunout0 sunout1 suncnt sunup sunslot sunret sunclose sunfrag suntime wattime; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1816,7 +1816,7 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 		rtsrt7key) w_f=rm_rtshadowscene.c; w_line='if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)'
 			w_to='if (rm_rtg_stage_key(stage, why, (unsigned)div) != rts_stage_said)' ;;
 		# slice 4: the shadows' render-stage counts bound for the resolve (rtsrscnt, buffer 16) and the pass
-		# (rtslocnt, buffer 6), each view's slot taken to be read (rtsrstake, rtslotake), and the pass's start
+		# (rtslocnt, buffer 6), each view's slot taken to be read (rtsrstake, rtslotake), and the fragments' start
 		# sampled into the slot's first timestamp (rtslotime)
 		rtsrscnt) w_f=rmb_rtshadow.m
 			w_line='[enc setFragmentBuffer:counts offset:(NSUInteger)rs_slot * RMB_RTS_COUNTS * sizeof(uint32_t) atIndex:16];'
@@ -1830,8 +1830,14 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 		rtslotake) w_f=rmb_rtshadow.m
 			w_line='rmb_rts_slot_take(slot, fno, timed, (unsigned long)w, (unsigned long)h, prep_div, (unsigned long)t_out_lo.width,'
 			w_to='(void)(0,' ;;
-		rtslotime) w_f=rmb_rtshadow.m; w_line='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;'
-			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;' ;;
+		rtslotime) w_f=rmb_rtshadow.m; w_line='rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = (NSUInteger)slot * 2;'
+			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;' ;;
+		# the same of the sun's pass and the water's: from the vertex stage's start the time holds the wait for
+		# the work ahead of the pass (TASK25)
+		suntime) w_f=rmb_rtsun.m; w_line='rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = first;'
+			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = first;' ;;
+		wattime) w_f=rmb_rtwater.m; w_line='rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = sofs;'
+			w_to='rp.sampleBufferAttachments[0].startOfVertexSampleIndex = sofs;' ;;
 		# slice 4 round 2 (review N1): the resolve's slot marked done by the handler of the command buffer that holds
 		# its draw (rmb_frame_cmd), right after the slot is taken in rmb_rts_resolve_rs; the mutant, a wrong edit that
 		# keeps a call there, puts it on the buffer the raster's end hands out instead
@@ -1979,7 +1985,34 @@ else
 	fi
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
-[ "$wire_pins" -eq 61 ] && [ "$wire_mut" -eq 61 ] || bad "the stage's wiring: $wire_pins of 61 lines pinned, $wire_mut of 61 mutants refused"
+# TASK25 slice 2 (review I2): the stage is the last word of the view. set_view forgets the request, so a scene that
+# calls it again after set_stage says render stage and runs the dispatch. Its mutant puts that call there.
+wire_last() { # <file> <function> <prefix>: 1 when the function calls <prefix>_set_stage( once and <prefix>_set_view( only before it
+	ao_fn_lines "$1" "$2" "${tmp:?}/wire-fn"
+	awk -v v="$3_set_view(" -v s="$3_set_stage(" 'index($0, v) { nv++; if (ns) late = 1 } index($0, s) { ns++ }
+		END { print (nv && (ns == 1) && !late) ? 1 : 0 }' "${tmp:?}/wire-fn"
+}
+for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb_rtao \
+	rm_rtwaterscene.c:RM_RTW_View:rmb_rtw rm_rtsunscene.c:RM_RTSun_View:rmb_rtsun; do
+	w_f=${wk%%:*}; w_pre=${wk##*:}; w_fn=${wk#*:}; w_fn=${w_fn%:*}
+	if [ "$(wire_last "$rm_dir/$w_f" "$w_fn" "$w_pre")" != 1 ]; then
+		bad "$w_f: $w_fn does not call ${w_pre}_set_stage( once, after its last ${w_pre}_set_view("
+		continue
+	fi
+	wire_pins=$((wire_pins + 1))
+	awk -v fn="$w_fn" -v p="$w_pre" '$0 ~ "^" fn "\\(" { b = 1 } { print } b && index($0, p "_set_stage(") { print "\t" p "_set_view(&v);"; b = 0 }' \
+		"$rm_dir/$w_f" > "${tmp:?}/wire/$w_f"
+	if cmp -s "$rm_dir/$w_f" "${tmp:?}/wire/$w_f"; then
+		bad "the wiring mutant (viewlast, $w_f) changed nothing"
+	elif [ "$(wire_last "${tmp:?}/wire/$w_f" "$w_fn" "$w_pre")" = 1 ]; then
+		bad "the wiring pin passes the mutant (viewlast, $w_f)"
+	else
+		wire_mut=$((wire_mut + 1))
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  wiring mutant viewlast: refused (%s)\n' "$w_f"
+	fi
+	rm -f "${tmp:?}/wire/$w_f"
+done
+[ "$wire_pins" -eq 67 ] && [ "$wire_mut" -eq 67 ] || bad "the stage's wiring: $wire_pins of 67 lines pinned, $wire_mut of 67 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,
