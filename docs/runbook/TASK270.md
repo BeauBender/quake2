@@ -153,7 +153,7 @@ models whose MD5 has more frames than the 1997 MD2:
 The gunner and the berserker match frame for frame (their new frames follow
 the old ones); the other five play another pose from the frame given, which
 the remap by frame name fixes. Slice 1 draws all seven with the identity map,
-as the brief says (only fewer frames falls back).
+since only an animation with fewer frames falls back.
 
 Models with the same frame count whose boxes differ, likely the `.md5scale`
 files part 2 skipped (9 under `models/`: blackwidow2, boss3/rider, brain,
@@ -167,7 +167,7 @@ not in the write directory.
 
 ## The survey
 
-A local probe (sources in the card's artifacts folder, never committed) reads
+A local probe (kept with the card's local artifacts, never committed) reads
 each imported MD5 and the 1997 MD2 of the same name from the game's paks
 (`baseq2` pak0 to pak2, then the two mission packs): 135 imported, 123 with an
 MD2 (12 have none in the 1997 data: four CTF runes, the grapple, the shambler
@@ -177,13 +177,36 @@ more.
 
 ## The runs
 
-Built with `make client ref_metal game` (through the bench lock), the
-binaries copied out and named by `PINS_BIN`, `PINS_SEED=12345`, 640x480,
-every 30th frame of `demo1.dm2` (map `base2`), the game data read-only.
+Recorded on 2026-12-11 by this branch's build, after `main` was merged, and by
+a build of `origin/main` at 951a19829, both made with
+`make client game ref_metal`. The two `quake2` executables and shader
+libraries have the same checksums; only `ref_metal.dylib` differs. The binaries
+were copied out and named by `PINS_BIN`, with `PINS_SEED=12345`, 640x480,
+every 30th frame of `demo1.dm2` (map `base2`, 23 frames a scenario,
+7,065,600 pixels), the game data read-only.
 
 ### `r_md5 0` against `main`
 
-IDENTITY_RESULTS
+Every scenario the scenarios' README tags `alias-models` (but the two
+`-md5` ones), and `world`, `dlights` and `hud2d`:
+
+| Scenarios | Frames each | Frames that differ in bytes | Pixels that differ |
+| --- | --- | --- | --- |
+| `models`, `particles`, `particles-cap`, `dlights`, `world`, `hud2d` | 23 | 0 | 0 |
+| `rt-shadows-entities`, `rt-ao-entities`, `rt-water-entities`, `rt-water-entities-half` | 23 | 0 | 0 |
+| `rtprimary-models`, `rtprimary-models-off`, `rtprimary-models-vis`, `rtprimary-models-temporal`, `rtprimary-weapon`, `rtprimary-weapon-gunshadow` | 23 | 0 | 0 |
+| `iq-ref`, `iq-a`, `iq-a-half`, `iq-c`, `iq-e`, `iq-h`, `iq-mask-mat`, `iq-mask-region`, `iq-mask-depth` | 23 | 0 | 0 |
+| `iq-b` | 23 | 22 | 232,489, by at most 6 levels |
+| `iq-b`, `main`'s build against itself | 23 | 23 | 234,689, by at most 6 levels |
+
+25 of the 26 scenarios (575 frames) are byte-identical. `iq-b` runs the
+denoised MetalFX scaler (`r_metalfx 3`), and it is not repeatable: two records
+of `main`'s own build differ as much as the branch does from `main`. It can
+show no identity either way. The water scenarios played `demo1.dm2`, not the
+water demo.
+
+`models` and `rtprimary-models` at `r_md5 0` with the imported files beside
+the binary are byte-identical to `main`'s too, and print no `r_md5` line.
 
 ### `r_md5 1` against the imported files
 
@@ -192,11 +215,60 @@ in the binary's directory, a search path of `-portable`), `models-md5` and
 `rtprimary-models-md5`, each against `models` and `rtprimary-models` recorded
 by the same binary at `r_md5 0`:
 
-MD5_RESULTS
+| Scenario | Frames that differ | Pixels that differ | Most in one frame | Largest difference |
+| --- | --- | --- | --- | --- |
+| `models-md5` against `models` | 23 of 23 | 758,092 of 7,065,600 | 54,614 of 307,200 | 236 levels |
+| `rtprimary-models-md5` against `rtprimary-models` | 22 of 23 | 123,071 of 7,065,600 | 21,749 of 307,200 | 243 levels |
+
+`rtprimary-models-md5` draws no view weapon (`cl_gun 0`), so fewer pixels can
+differ. Each of the two runs printed 45 lines, one per model: 25 drawn as MD5
+and 20 as MD2, every one of the 20 because the model has no md5mesh (effects,
+gibs, debris and the player model). Both ended with 0 live objects at
+ref_metal's teardown. A second record of `models-md5` was byte-identical to the
+first.
+
+Three frames were looked at beside their stock frames (3, 8 and 19: the
+soldier standing and dying, the infantry, the shotgun and the machine gun). The
+models stand where the MD2s stand, at their size, right side out, with their
+own skins, and the view weapon sits in the hand as before. In frame 8 the
+infantry holds another pose than its MD2. The trace has it at MD2 frame 194, one
+of the 8 infantry frames the survey counts off (185 to 188 and 191 to 194): the
+remap of slice 2 is for that.
+
+Broken files, on a copy of the imported set, `models-md5`: the soldier's
+md5mesh cut to 20,000 bytes, the infantry's md5anim removed and the gunner's
+`skin.png` removed. The run completed, the three drew as MD2, and each printed
+one line, still 45 in all:
+
+```
+r_md5: models/monsters/gunner/tris.md2: drawn as MD2: no image for the first skin in the md5 directory
+r_md5: models/monsters/infantry/tris.md2: drawn as MD2: no md5anim: models/monsters/infantry/md5/tris.md5anim
+r_md5: models/monsters/soldier/tris.md2: drawn as MD2: refused by the MD5 parser: models/monsters/soldier/md5/tris.md5mesh: end of file, expected ')' (line 410)
+```
+
+A custom skin keeping the MD2 was not checked by a run. It rests on
+`R_DrawAliasModel`, which takes the MD5 only in the branch without `e->skin`.
+
+### Sanitizers
+
+A `make ASAN=1 UBSAN=1 client ref_metal game` build ran `models-md5` and
+`rtprimary-models-md5` with the imported files, 689 frames each: no
+AddressSanitizer or UndefinedBehaviorSanitizer line, 25 models drawn as MD5,
+and all 46 frames byte-identical to the release build's.
 
 ## Tests and builds
 
-TESTS_RESULTS
+- `make test`: `yq2test: 689 tests, 0 failed`, seven of them this card's
+  (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
+  decisions, the frame map, the index list, the nearest normal and the lerp.
+- `tests/check-ref-metal.sh`, `check-ios.sh` (197 objects for the simulator
+  and 197 for a device), `check-tvos.sh`, `check-visionos.sh` (197 objects) and
+  `check-static-modules.sh`: ok. `rm_md5.o` and `rm_md5pure.o` are in
+  the one object list all of them build.
+- `check-metal-struct-copies.sh`, `check-create-path-callers.sh`,
+  `check-scenario-parsers.sh`, `check-safe-names.sh`, `check-cvar-docs.sh`,
+  `check-doc-links.sh` and the three `check-runbook-*.sh`: ok.
+- No timing was measured.
 
 ## Left for slice 2
 
