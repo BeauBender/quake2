@@ -95,14 +95,15 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
 | `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
+| `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Record the first pair with `PINS_SEED` and the last with `PINS_DEMO=water.dm2`; the shadows and the AO are compared with their twins at `--threshold 0.005`, the sun and the water at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
 | `rt-shadows-half` | `dlights` with `r_rt_shadows 1` and `r_rt_shadows_scale 0.5`: the Metal renderer's dynamic-light shadows traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel adding its own lights and taking only their shadow from the traced pixels next to it (the others draw it as `dlights`); recorded with `PINS_SEED` like `dlights`, its frames differ from those at `r_rt_shadows_scale 1` and are the same on every seeded run (TASK126) |
 | `rt-water-half` | `rt-water` with `r_rt_water_scale 0.5`: the Metal renderer's water reflections traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each water pixel taking the reflection of the traced pixels next to it that found water of its own kind on its own surface (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
 | `rt-water-entities-half` | `rt-water-entities` with `r_rt_water_scale 0.5`, as `rt-water-half`, with the models and brush entities the reflections meet; recorded with `PINS_SEED` (TASK126) |
 | `rt-water-ss-third` | `rt-water` with `r_rt_water_hits 0`, `r_rt_water_scale 0.33` and `r_rt_temporal 0.9`: the Metal renderer's water reflections on the screen-space path, traced at a ninth of the pixels (one of each 3 x 3 block), blurred at that size and upsampled to every drawn pixel, as `rt-water-half` (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
 | `particles-cap` | `particles` with `metal_particle_cap 1`: the particle size limit of the Metal renderer scaled by `height / 480` (the others draw it as `particles`); recorded with `PINS_SEED` like `particles` |
-| `retro` | `world` with `r_presentation 2`: the Metal renderer's Retro post-process, the 3D view in RGB565 with the 4 x 4 ordered dither, no filter and no curve, and since TASK185 the 16-bit textures, the 256 cap and, above 480 lines, the 480-line view (the others draw it as `world`); judged against the Metal renderer itself once the owner accepts the look (TASK184) |
-| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184) |
+| `retro` | `world` with `r_presentation 2`: the Metal renderer's Retro post-process, the 3D view in RGB565 with the 4 x 4 ordered dither, no filter and no curve, and since TASK185 the 16-bit textures, the 256 cap and, above 480 lines, the 480-line view (the others draw `world`); judged against the Metal renderer itself once the owner accepts the look (TASK184); its log must hold the one pass's line, so `record` fails in the other renderers and where the framebuffer-fetch pipeline did not build (FIX362) |
+| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184); its log must hold the two passes' line (FIX362) |
 | `rtprimary-world` | `world` with `r_presentation 3`: the Metal renderer's Ray traced presentation, the lightmap off at the visible world surface and the direct light of the map's light entities in its place, the 16 visible lights a pixel, the exposure fitted once at the map's load from a sample of its luxels, with no temporal accumulation (`r_rt_temporal 0`, set by every RT-primary scenario, TASK190) (the others draw it as `world`); deterministic, so a pin of the Metal renderer itself, judged byte for byte against the run before, provisional until the owner accepts the look (PM11), when it is recorded again and compared at 0.02 (`pins.sh compare`'s default `--threshold`; a scenario file cannot carry one), also with `PINS_DEMO=demo2.dm2 PINS_EVERY=7` for the lightstyles (TASK188) |
 | `rtprimary-direct`, `rtprimary-vis`, `rtprimary-noshadow` | `rtprimary-world` with `r_rt_direct_show` 1, 2 or 3: the direct term alone, the shadow visibility, and the direct term with no shadow ray; none of the three traces or adds the sky light or the sun, which only the picture adds (TASK188, TASK189) |
 | `rtprimary-sky`, `rtprimary-sun`, `rtprimary-bounce` | `rtprimary-world` with `r_rt_direct_show` 5, 6 or 7: the sky light's term alone, the sun's term alone and the bounce alone (the stock lightmap read at its hit, TASK189 slice 2), one ray a pixel each; every RT-primary scenario sets `r_rt_direct_seed 1`, so the sky's and the bounce's noise is the same run to run (TASK189) |
@@ -128,12 +129,12 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: the Ray traced presentation traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with `r_metalfx 0`: the Ray traced presentation's own scaler, the overlay reading `r_metalfx` as 2, traced at half the view's size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK190) |
 | `models` | the world plus entities: models, sprites, beams, the view weapon |
-| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames, its log lacks the `MD5 loaded` line the scenario names and `record` fails (*The log line* below); recorded with `PINS_SEED` (TASK270) |
+| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames, its log lacks the line `drawn from its MD5` the scenario names and `record` fails (*The log line* below); recorded with `PINS_SEED` (TASK270) |
 | `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models the Ray traced presentation lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the files it draws `rtprimary-models`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
 | `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the Metal renderer's shadows from dynamic lights cast by the MD5's shape (TASK270 slice 2); without the files it draws `rt-shadows-entities`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
-| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's `MD5 loaded` line (FIX357) |
-| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's `MD5 loaded` line (FIX357) |
-| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's `MD5 loaded` line (FIX357) |
+| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's line `drawn from its MD5` (FIX357) |
+| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's line `drawn from its MD5` (FIX357) |
+| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's line `drawn from its MD5` (FIX357) |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
@@ -276,7 +277,7 @@ is drawn from its MD2, and a record of `models-md5` without the files held
 must log, in its header comment:
 
 ```
-// log-line r_md5: models/monsters/soldier/tris.md2: MD5 loaded
+// log-line r_md5: models/monsters/soldier/tris.md2: drawn from its MD5
 ```
 
 - `record` fails when no line of the engine's log holds that text, with one
@@ -298,11 +299,25 @@ must log, in its header comment:
 - The text belongs to what the demo loads. The soldier's model is loaded by
   `demo1.dm2` and `demo2.dm2` alike; a demo on a level without one cannot
   record these three.
-- It says that the file was loaded, not that it was drawn in every frame. For
-  that, `metal_stats 1` prints the MD5 frames skinned and reused, the
-  ray-traced scene's entities from an MD5, and the entities drawn from their
-  MD2 for want of room (`doc/040_cvarlist.md`). It has no count of the raster's
-  MD5 draws.
+- The text is a line of the code that drew, printed at the first frame it
+  draws (FIX362). A line of a loader, or of the rule that chose a path, also
+  stands when the fallback drew, and the fallback draws the same picture or one
+  close to it. `feature_lines` in `scripts/pins.sh` lists the cvars this holds
+  for, with the line each wants, and the selftest refuses a scenario that sets
+  one and names no such line:
+
+  | Cvar | Line | Printed by |
+  |---|---|---|
+  | `r_md5 1` | `r_md5: <model>: drawn from its MD5` | the raster, after the model's first draw from its MD5 |
+  | `r_rt_stage 1` | `ref_metal: rt <effect>: render stage (r_rt_stage 1): the queries in ...` | the effect, once the view is resolved and its render-stage pass was encoded |
+  | `r_presentation 2` | `ref_metal: retro: drawn in one pass, ...` or `... in two passes, ...` | the Retro pass, after its first draw |
+
+- It says that the path drew once, not that it drew every frame. For the MD5s,
+  `metal_stats 1` prints the frames skinned and reused, the ray-traced scene's
+  entities from an MD5, and the entities drawn from their MD2 for want of room
+  (`doc/040_cvarlist.md`). It has no count of the raster's MD5 draws.
+- A pin recorded before a scenario's line changed has a log without the new
+  text, and `compare` refuses it: record the reference again.
 
 ### Determinism
 
