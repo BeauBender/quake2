@@ -46,11 +46,12 @@ lights is drawn from its MD2 (below), and the frame remap is left for slice 2.
 asked first: an empty file and one over `MD5_MAX_FILE`, 16 MB, are not read, and
 each has its own reason, `rm_md5_file_why`), parses them with
 `MD5_ParseMesh` and `MD5_ParseAnim`, and pairs them with `MD5_CheckPair`.
-`rm_md5_accept` then refuses, in this order, a model with no mesh, an
-animation with fewer frames than the MD2, fewer than three vertices (the alias
-draw, `rm_alias_region`, takes none under three, so the model would never be
-drawn), more vertices than one alias draw holds (`RM_ALIAS_MAX_VERTS`, 16384, and 65535 for the 16-bit index), or more
-indices (`RM_ALIAS_MAX_INDICES`, 49152). Each MD2 skin's name gives the MD5
+`rm_md5_accept` then refuses, in this order, a model with no mesh, an animation
+with fewer frames than the MD2, fewer than three vertices (the alias draw,
+`rm_alias_region`, takes none under three, so the model would never be drawn),
+more vertices than one alias draw holds (`RM_ALIAS_MAX_VERTS`, 16384, and 65535
+for the 16-bit index), or more indices (`RM_ALIAS_MAX_INDICES`, 49152).
+Each MD2 skin's name gives the MD5
 skin `<dir>/md5/<base of the skin name>.png` (then `.tga`), when the md5
 directory has it; the base is refused unless it is plain (`A-Z a-z 0-9 _ -
 .`, not dot-led), since it comes from the model file. Without an image for the
@@ -98,8 +99,8 @@ models show (a local probe over all 7858 frames, with the shipped functions):
 
 - 30182 points have copies, 66283 vertices in all, and every model has some.
   Before, 29994 of them opened by more than half a unit under a shell in some
-  frame, by 8 units at the most; now none opens, and no vertex without a copy
-  changed by a bit.
+  frame, by 8 units at the most; now none opens but the 81 where the two sides
+  of a sheet meet (below), and no vertex without a copy changed by a bit.
 - Equal weights, not equal places, name a point. 166 pairs of vertices are
   within 0.01 units of each other in the bind pose with other weights, and 53
   of them part in some frame, by up to 26.6 units (the gunner, the brain, two
@@ -417,16 +418,16 @@ report.
 
 - `make test`: `yq2test: 704 tests, 0 failed`, 22 of them this card's
   (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
-  decisions and the files' reasons, the frame map, the frames RT-primary
-  lights, the index list, the points and their normals (a 90 degree edge split
-  by a seam, the area weights, a point with three copies, vertices at one place
-  with other weights or another second weight, a seam between two meshes), the
-  two sides of a sheet (the sides in turn, interleaved, cut along other diagonals,
+  decisions and the files' reasons, the frame map, the frames RT-primary lights,
+  the index list, the points and their normals (a 90 degree edge split by a
+  seam, the area weights, a point with three copies, vertices at one place with
+  other weights or another second weight, a seam between two meshes), the two
+  sides of a sheet (the sides in turn, interleaved, cut along other diagonals,
   with a texture seam in one side, and standing on a wall) and two faces back to
-  back that are no sheet, each at rest and turned, the nearest normal and the lerp with other weights on each axis. Each of the 162
-  light normals is held to be its own nearest: a search that stops one entry
-  early, reads only the first 60, starts at the third, or turns or drops y,
-  fails it.
+  back that are no sheet, each at rest and turned, the nearest normal and the
+  lerp with other weights on each axis. Each of the 162 light normals is held to
+  be its own nearest: a search that stops one entry early, reads only the first
+  60, starts at the third, or turns or drops y, fails it.
 - `tests/check-ref-metal.sh`, `check-ios.sh` (197 objects for the simulator
   and 197 for a device), `check-tvos.sh`, `check-visionos.sh` (197 objects) and
   `check-static-modules.sh`: ok. `rm_md5.o` and `rm_md5pure.o` are in
