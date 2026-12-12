@@ -63,6 +63,7 @@ extern rmb_stats_t rmb_counts;
 /* the frame ring of 2D vertices and indices (RMB_RING_BYTES): one shared buffer per frame in flight */
 static id<MTLBuffer> ring_buf[RMB_FRAMES_IN_FLIGHT];
 static mtl_ring_t ring;
+static size_t ring_held;        /* taken off ring.size for draws to come (rmb_ring_hold) */
 static unsigned long frames_begun;
 
 /*
@@ -301,6 +302,7 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 		frames_begun++;
 		ring.size = RMB_RING_BYTES;
 		ring.used = 0;
+		ring_held = 0;
 
 		if (!color || !depth || !frame_cmd || !frame_ring)
 		{
@@ -1734,6 +1736,18 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
+}
+
+int
+rmb_ring_hold(size_t n)
+{
+	return frame_open && !frame_skipped && frame_ring && rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);
+}
+
+void
+rmb_ring_release(size_t n)
+{
+	rm_ring_release(&ring, &ring_held, n);
 }
 
 /*
