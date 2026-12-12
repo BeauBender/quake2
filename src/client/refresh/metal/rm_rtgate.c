@@ -126,11 +126,11 @@ rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len)
 	}
 
 	/* the decision stays three-way for TASK25 (TASK61): the compute passes run there too by default, and
-	   r_rt_stage 1 moves the shadows', the AO's and the water's queries to fragments, so the line names the default's path */
+	   r_rt_stage 1 moves every effect's queries to fragments, so the line names the default's path */
 	if (g->path == RM_RTG_RENDER)
 	{
 		return rtg_put(snprintf(buf, len,
-				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO and the water)",
+				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO, the sun and the water)",
 				g->family), buf, len);
 	}
 
@@ -262,8 +262,19 @@ rm_rtg_stage_water(float asked, int path, unsigned div, int *why)
 int
 rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why)
 {
-	(void)acc;
-	return rm_rtg_stage(0.0f * asked, path, div, 0, why);
+	int w = RM_RTG_STAGE_WHY_OK;
+
+	if ((rm_rtg_stage(asked, path, div, 0, &w) == RM_RTG_STAGE_RENDER) && acc)
+	{
+		w = RM_RTG_STAGE_WHY_TEMPORAL;
+	}
+
+	if (why)
+	{
+		*why = w;
+	}
+
+	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
 }
 
 int
@@ -293,7 +304,7 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 	return RM_RTG_STAGE_RENDER;
 }
 
-/* a reason's text; fx, the effect ("shadows", "ao" or "water"), names its cvars for the scale and the view */
+/* a reason's text; fx, the effect ("shadows", "ao", "sun" or "water"), names its cvars for the scale and the view */
 static const char *
 rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 {
@@ -317,7 +328,7 @@ rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 		case RM_RTG_STAGE_WHY_DENOISE:
 			return "the AO's denoiser runs in the compute pass";
 		case RM_RTG_STAGE_WHY_SUN:
-			return "r_rt_sun adds its term to the AO's light in its compute pass";
+			return "r_rt_sun adds its term to the AO's light before the lighting resolve";
 		case RM_RTG_STAGE_WHY_SHADOWS:
 			return "the shadows' compute resolve reads the AO's light";
 		case RM_RTG_STAGE_WHY_PASS:
@@ -330,7 +341,7 @@ rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 /* slice 4: the ending of the shadows' render line while r_rt_temporal is above 0 (design section 4) */
 #define RTG_STAGE_RT7_NOTE "; r_rt_temporal reads 0 for the shadows (no history on the render stage)"
 
-/* the line of an effect (fx, "shadows", "ao" or "water"); rt7 (the shadows alone) ends the render line with the note */
+/* the line of an effect (fx, "shadows", "ao", "sun" or "water"); rt7 (the shadows alone) ends the render line with the note */
 static int
 rtg_stage_line(const char *fx, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
@@ -380,7 +391,7 @@ rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
 int
 rm_rtg_stage_sun_format(int stage, int why, char *buf, size_t len)
 {
-	return rtg_stage_line("", stage, why, 1, 0, buf, len);
+	return rtg_stage_line("sun", stage, why, 2, 0, buf, len);
 }
 
 int
