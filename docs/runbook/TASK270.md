@@ -819,7 +819,7 @@ With the three slices:
 - `make test`: `yq2test: 728 tests, 0 failed`. This card's are 31 in
   `test_rm_md5.c`, 6 in `test_rm_md5cache.c`, 4 in `test_rm_md5load.c` and 5 more in
   `test_md5.c` (all in `tests/unit/`).
-- `tests/check-ref-metal.sh`: ok, `rm_md5_test: 94122 checks, 0 failed` among them.
+- `tests/check-ref-metal.sh`: ok, `rm_md5_test: 96174 checks, 0 failed` among them.
 - The last review's change (the fill decided per axis) moves no frame of the import:
   the survey of the 135 models prints the same rows with the rule before it. Each of
   these fails a test: the scene clamping by the animation's count of frames, the hint
