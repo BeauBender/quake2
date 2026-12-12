@@ -23,7 +23,9 @@
  * model, from the retained world buffers, at map load, on a command
  * buffer of their own that is waited for), each alias model's frames and
  * triangle list, a pool of per-instance structures that are built once
- * and then refit from the GPU lerp of the instance's vertices, and the
+ * and then refit from the GPU lerp of the instance's vertices (an MD5's
+ * come skinned from the CPU, in one buffer a frame in flight, and take the
+ * same builds and refits; TASK270), and the
  * instance structure rebuilt every frame. The frame's work is encoded into
  * the frame's command buffer before the 3D pass: a compute encoder (the
  * lerps), an acceleration-structure encoder (the alias builds and refits)
@@ -65,7 +67,7 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 #define RMB_RT_MAX_MAP (1 + 1024)      /* the world and MAX_MAP_MODELS inline models */
-#define RMB_RT_MAX_MODELS 512          /* MAX_MOD_KNOWN */
+#define RMB_RT_MAX_MODELS 1024         /* MAX_MOD_KNOWN, each an MD2 and its MD5 (TASK270) */
 #define RMB_RT_POOL (2 * RM_MAX_ENTITIES)
 #define RMB_RT_ALIGN 256               /* of each scratch region */
 #define RMB_RT_SAMPLES 6               /* per frame: start and end of the three encoders */
@@ -82,7 +84,7 @@ _Static_assert(sizeof(rmb_rt_lerp_u) == 64, "the lerp's uniforms are rm_rt.metal
 _Static_assert(sizeof(MTLAccelerationStructureInstanceDescriptor) == RM_RT_INSTANCE_BYTES,
 		"an instance descriptor is RM_RT_INSTANCE_BYTES");
 
-/* an alias model's buffers and the sizes of one of its structures */
+/* an alias model's buffers and the sizes of one of its structures; frames is nil for a model skinned on the CPU */
 typedef struct
 {
 	id<MTLBuffer> frames, idx;
@@ -119,6 +121,10 @@ static id<MTLBuffer> scene_base;
 static size_t scene_base_ofs;
 static unsigned long scene_frame;
 static int scene_ok;
+
+/* the skinned vertices (TASK270): one buffer a frame in flight, made on the first use, and what the frame has taken */
+static id<MTLBuffer> skin_buf[RMB_FRAMES_IN_FLIGHT];
+static rm_rt_room_t skin_room;
 
 static rmb_rt_model_t models[RMB_RT_MAX_MODELS];
 static rmb_rt_entry_t pool[RMB_RT_POOL];
@@ -304,6 +310,11 @@ rmb_rt_close(void)
 			rmb_rt_model_free(i);
 		}
 
+		for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+		{
+			RMB_RT_SET(skin_buf[i], nil);
+		}
+
 		RMB_RT_SET(ias, nil);
 		ias_size = 0;
 		RMB_RT_SET(scratch, nil);
@@ -318,16 +329,16 @@ rmb_rt_close(void)
 	rt_open = 0;
 }
 
-/* a triangle geometry over a vertex buffer of the given stride and a uint16 or uint32 index range */
+/* a triangle geometry over a vertex buffer, from vofs, of the given stride and a uint16 or uint32 index range */
 static MTLPrimitiveAccelerationStructureDescriptor *
-rmb_rt_prim(id<MTLBuffer> vb, NSUInteger stride, id<MTLBuffer> ib, MTLIndexType type, NSUInteger ofs,
+rmb_rt_prim(id<MTLBuffer> vb, NSUInteger vofs, NSUInteger stride, id<MTLBuffer> ib, MTLIndexType type, NSUInteger ofs,
 		NSUInteger ntris, MTLAccelerationStructureUsage usage)
 {
 	MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
 	MTLPrimitiveAccelerationStructureDescriptor *d = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
 
 	g.vertexBuffer = vb;
-	g.vertexBufferOffset = 0;
+	g.vertexBufferOffset = vofs;
 	g.vertexStride = stride;
 
 	if (@available(macOS 13.0, *))
@@ -390,7 +401,7 @@ rmb_rt_build_map(int vbuf, int ibuf, const rmb_rt_range_t *ranges, int nranges, 
 				break;
 			}
 
-			d[i] = rmb_rt_prim(vb, RM_WVERT_STRIDE, ib, MTLIndexTypeUInt32, ranges[i].first_tri * 12,
+			d[i] = rmb_rt_prim(vb, 0, RM_WVERT_STRIDE, ib, MTLIndexTypeUInt32, ranges[i].first_tri * 12,
 					ranges[i].ntris, MTLAccelerationStructureUsageNone);
 			sz = [rmb_device accelerationStructureSizesWithDescriptor:d[i]];
 			RMB_RT_SET(map_as[i], [rmb_device newAccelerationStructureWithSize:sz.accelerationStructureSize]);
@@ -503,19 +514,54 @@ rmb_rt_build_map(int vbuf, int ibuf, const rmb_rt_range_t *ranges, int nranges, 
 	return 1;
 }
 
+/* the skinned vertices of frame slot slot; nil when they could not be made */
+static id<MTLBuffer>
+rmb_rt_skin_buffer(int slot)
+{
+	if (!skin_buf[slot])
+	{
+		RMB_RT_SET(skin_buf[slot], [rmb_device newBufferWithLength:RM_RT_SKIN_BYTES
+				options:MTLResourceStorageModeShared]);
+	}
+
+	return skin_buf[slot];
+}
+
+float
+(*rmb_rt_skin_take(long nv, long ntris, long *ofs))[4]
+{
+	const unsigned long fno = rmb_frame_next();
+
+	*ofs = -1;
+
+	/* an open frame's slot: the frame that last used its buffer has completed */
+	if (!rt_open || !rmb_frame_cmd())
+	{
+		return NULL;
+	}
+
+	@autoreleasepool
+	{
+		id<MTLBuffer> b = rmb_rt_skin_buffer((int)(fno % RMB_FRAMES_IN_FLIGHT));
+
+		*ofs = b ? rm_rt_room(&skin_room, fno, nv, ntris) : -1;
+		return (*ofs >= 0) ? (float (*)[4])((unsigned char *)b.contents + *ofs) : NULL;
+	}
+}
+
 int
 rmb_rt_model(const void *frames, size_t frame_bytes, long num_xyz, const unsigned short *idx, long num_tris)
 {
 	rmb_rt_model_t *m;
 	int mid;
 
-	if (!rt_open || !frames || !idx || (frame_bytes == 0) || (rm_rt_avert_bytes(num_xyz) == 0) ||
+	if (!rt_open || !idx || (!frames != (frame_bytes == 0)) || (rm_rt_avert_bytes(num_xyz) == 0) ||
 		(rm_rt_aindex_bytes(num_tris) == 0) || (frame_bytes > RMB_STATIC_MAX_BYTES))
 	{
 		return 0;
 	}
 
-	for (mid = 1; mid < RMB_RT_MAX_MODELS && models[mid].frames; mid++)
+	for (mid = 1; mid < RMB_RT_MAX_MODELS && models[mid].idx; mid++)
 	{
 	}
 
@@ -529,20 +575,27 @@ rmb_rt_model(const void *frames, size_t frame_bytes, long num_xyz, const unsigne
 	@autoreleasepool
 	{
 		MTLAccelerationStructureSizes sz;
+		id<MTLBuffer> vb;
 
-		RMB_RT_SET(m->frames, [rmb_device newBufferWithBytes:frames length:frame_bytes
-				options:MTLResourceStorageModeShared]);
+		if (frames)
+		{
+			RMB_RT_SET(m->frames, [rmb_device newBufferWithBytes:frames length:frame_bytes
+					options:MTLResourceStorageModeShared]);
+		}
+
 		RMB_RT_SET(m->idx, [rmb_device newBufferWithBytes:idx length:rm_rt_aindex_bytes(num_tris)
 				options:MTLResourceStorageModeShared]);
 
-		if (!m->frames || !m->idx)
+		vb = frames ? m->frames : rmb_rt_skin_buffer(0);
+
+		if (!vb || !m->idx)
 		{
 			rmb_rt_model_free(mid);
 			return 0;
 		}
 
-		/* the sizes of one instance's structure: its vertices are a buffer of the instance's own */
-		sz = [rmb_device accelerationStructureSizesWithDescriptor:rmb_rt_prim(m->frames, RM_RT_AVERT_BYTES, m->idx,
+		/* the sizes of one instance's structure: its vertices are the instance's own, whatever buffer stands here */
+		sz = [rmb_device accelerationStructureSizesWithDescriptor:rmb_rt_prim(vb, 0, RM_RT_AVERT_BYTES, m->idx,
 				MTLIndexTypeUInt16, 0, (NSUInteger)num_tris, MTLAccelerationStructureUsageRefit)];
 		m->num_xyz = num_xyz;
 		m->num_tris = num_tris;
@@ -698,11 +751,16 @@ rmb_rt_take(int mid, unsigned long fno)
 		free_e = old;
 	}
 
-	RMB_RT_SET(free_e->verts, [rmb_device newBufferWithLength:rm_rt_avert_bytes(models[mid].num_xyz)
-			options:MTLResourceStorageModePrivate]);
+	/* the lerp's output; a skinned instance's vertices are in the frame's buffer */
+	if (models[mid].frames)
+	{
+		RMB_RT_SET(free_e->verts, [rmb_device newBufferWithLength:rm_rt_avert_bytes(models[mid].num_xyz)
+				options:MTLResourceStorageModePrivate]);
+	}
+
 	RMB_RT_SET(free_e->as, [rmb_device newAccelerationStructureWithSize:models[mid].as_size]);
 
-	if (!free_e->verts || !free_e->as)
+	if ((models[mid].frames && !free_e->verts) || !free_e->as)
 	{
 		rmb_rt_entry_free(free_e);
 		return NULL;
@@ -770,8 +828,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 
 				j++;
 
-				if (!l || (l->mid <= 0) || (l->mid >= RMB_RT_MAX_MODELS) || !models[l->mid].frames ||
-					(l->frame < 0) || (l->oldframe < 0))
+				if (!l || (l->mid <= 0) || (l->mid >= RMB_RT_MAX_MODELS) || !models[l->mid].idx)
 				{
 					s->skipped++;
 					continue;
@@ -779,9 +836,12 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 
 				m = &models[l->mid];
 
-				/* the lerp reads num_xyz vertices from each frame: inside the frames' buffer */
-				if (((size_t)l->frame + (size_t)m->num_xyz > m->frames.length / 4) ||
-					((size_t)l->oldframe + (size_t)m->num_xyz > m->frames.length / 4) ||
+				/* the vertices it reads: a skinned model's in this frame's buffer, or num_xyz of each frame in the model's */
+				if ((m->frames ? ((l->frame < 0) || (l->oldframe < 0) ||
+						((size_t)l->frame + (size_t)m->num_xyz > m->frames.length / 4) ||
+						((size_t)l->oldframe + (size_t)m->num_xyz > m->frames.length / 4)) :
+						((l->skin < 0) || (skin_room.frame != fno) || !skin_buf[slot] ||
+						((size_t)l->skin + rm_rt_avert_bytes(m->num_xyz) > skin_room.used))) ||
 					!(ent[i] = rmb_rt_take(l->mid, fno)))
 				{
 					s->skipped++;
@@ -965,7 +1025,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 
 				l = &lerps[j++];
 
-				if (!ent[i])
+				if (!ent[i] || !models[l->mid].frames)
 				{
 					continue;
 				}
@@ -1034,8 +1094,8 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 				}
 
 				m = &models[l->mid];
-				pd = rmb_rt_prim(ent[i]->verts, RM_RT_AVERT_BYTES, m->idx, MTLIndexTypeUInt16, 0,
-						(NSUInteger)m->num_tris, MTLAccelerationStructureUsageRefit);
+				pd = rmb_rt_prim(m->frames ? ent[i]->verts : skin_buf[slot], m->frames ? 0 : (NSUInteger)l->skin,
+						RM_RT_AVERT_BYTES, m->idx, MTLIndexTypeUInt16, 0, (NSUInteger)m->num_tris, MTLAccelerationStructureUsageRefit);
 
 				if (ent[i]->built)
 				{
@@ -1127,9 +1187,14 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 			}
 		}
 
+		for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+		{
+			s->vertex_bytes += skin_buf[i].length;
+		}
+
 		for (i = 1; i < RMB_RT_MAX_MODELS; i++)
 		{
-			if (models[i].frames)
+			if (models[i].idx)
 			{
 				s->model_bytes += models[i].frames.length + models[i].idx.length;
 			}

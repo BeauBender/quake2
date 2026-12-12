@@ -86,6 +86,14 @@ rm_md5c_t rm_md5c_get(rm_md5_cache_t *c, const void *model, int frame, size_t by
 /* Frees the slot of data (a frame that could not be skinned). */
 void rm_md5c_forget(rm_md5_cache_t *c, const float *data);
 
+/*
+ * The metal_stats line of the totals and of the ray-traced scene's
+ * entities that have an MD5 (traced from it, or from their MD2 for want of
+ * room), without a newline, and the totals start again. 1 when it fits in
+ * len; 0, with buf empty, when it does not or no frame was asked for.
+ */
+int rm_md5c_format(rm_md5_cache_t *c, unsigned long traced, unsigned long traced_md2, char *buf, size_t len);
+
 /* Frees every frame of a model that goes away; its address may be another model's next. */
 void rm_md5c_drop(rm_md5_cache_t *c, const void *model);
 

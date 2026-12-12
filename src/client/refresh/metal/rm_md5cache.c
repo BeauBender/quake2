@@ -19,6 +19,7 @@
  * =======================================================================
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -159,4 +160,33 @@ rm_md5c_drop(rm_md5_cache_t *c, const void *model)
 			rm_md5c_free(c, &c->slot[i]);
 		}
 	}
+}
+
+int
+rm_md5c_format(rm_md5_cache_t *c, unsigned long traced, unsigned long traced_md2, char *buf, size_t len)
+{
+	int n = 0;
+
+	if (c->skinned || c->reused || c->refused)
+	{
+		n = snprintf(buf, len, "ref_metal: metal_stats: md5: %lu frames skinned, %lu reused, %lu evicted, %lu refused; "
+				"busiest view %lu of %lu units of skinning, at most %zu of %zu bytes; "
+				"ray-traced scene: %lu from the MD5, %lu refused and from the MD2", c->skinned, c->reused, c->evicted,
+				c->refused, c->busiest, RM_MD5C_WORK, c->peak, RM_MD5C_BYTES, traced, traced_md2);
+	}
+
+	c->skinned = c->reused = c->evicted = c->refused = c->busiest = 0;
+	c->peak = c->bytes;
+
+	if ((n <= 0) || ((size_t)n >= len))
+	{
+		if (len)
+		{
+			buf[0] = '\0';
+		}
+
+		return 0;
+	}
+
+	return 1;
 }

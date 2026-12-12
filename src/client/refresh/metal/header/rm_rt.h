@@ -215,13 +215,44 @@ int rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, f
 #define RM_RT_AVERT_BYTES 16
 
 /*
- * The bytes of n instance descriptors, of the lerped vertices of a model
- * of num_xyz vertices and of its triangle list of num_tris triangles
- * (uint16 indices): 0 for a count outside its limit.
+ * The bytes of n instance descriptors, of the vertices of an instance of
+ * num_xyz vertices and of a triangle list of num_tris triangles (uint16
+ * indices): 0 for a count outside its limit, which is one alias draw's
+ * (RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES), what an MD5 may have. An
+ * MD2's own lower caps are held by rm_rt_frames_bytes and
+ * rm_rt_alias_indices.
  */
 size_t rm_rt_instance_bytes(long n);
 size_t rm_rt_avert_bytes(long num_xyz);
 size_t rm_rt_aindex_bytes(long num_tris);
+
+/*
+ * The skinned vertices of one frame (TASK270 slice 2): an MD5's come from
+ * the CPU, into one buffer a frame in flight, and its instances' structures
+ * are built and refit from there. The buffer holds what a frame of MD2s can
+ * hold at their caps, and so does the triangle count, so a frame of MD5s
+ * asks no more of the structures than a frame of MD2s could.
+ */
+#define RM_RT_SKIN_BYTES ((size_t)RM_MAX_ENTITIES * RM_MD2_MAX_VERTS * RM_RT_AVERT_BYTES)
+#define RM_RT_SKIN_TRIS ((long)RM_MAX_ENTITIES * RM_RT_MD2_MAX_TRIS)
+
+typedef struct
+{
+	unsigned long frame;    /* the frame the counts are of (rmb_frame_next, from 1) */
+	size_t used;
+	long tris;
+} rm_rt_room_t;
+
+/*
+ * Takes the room of one instance, nv vertices and ntris triangles, in
+ * frame: its byte offset in the frame's buffer (a multiple of 256), the
+ * counts starting again with a new frame. -1, with the room as it was,
+ * when a count is outside its limit or the frame has no room left.
+ */
+long rm_rt_room(rm_rt_room_t *r, unsigned long frame, long nv, long ntris);
+
+/* Grows the box mins .. maxs to hold the n points of v. */
+void rm_rt_box_grow(const float (*v)[4], long n, float *mins, float *maxs);
 
 /* The map's structures, for the r_rt_stats line at map load. */
 typedef struct
@@ -285,6 +316,7 @@ int rm_rt_cost_format(const double sum[4], const unsigned long n[4], char *buf, 
 typedef struct
 {
 	int mid;                /* rmb_rt_model id */
+	long skin;              /* a skinned model's vertices, rmb_rt_skin_take's offset, and nothing below; -1: an MD2's */
 	long frame, oldframe;   /* rm_rt_frame_vertex of the entity's frame and oldframe */
 	float move[3], frontv[3], backv[3];
 } rmb_rt_lerp_t;
@@ -321,9 +353,19 @@ void rmb_rt_free_map(void);
 /*
  * An alias model's frames (bytes from rm_rt_frames_bytes) and triangle
  * list (num_tris triangles of rm_rt_alias_indices), for the lerp and its
- * structures: the model's id, or 0 when it could not be made.
+ * structures: the model's id, or 0 when it could not be made. With frames
+ * NULL and frame_bytes 0 (TASK270 slice 2) the model is skinned on the
+ * CPU: each instance's vertices come from rmb_rt_skin_take.
  */
 int rmb_rt_model(const void *frames, size_t frame_bytes, long num_xyz, const unsigned short *idx, long num_tris);
+
+/*
+ * Room for an instance of a skinned model in the open frame (rm_rt_room):
+ * nv vertices of four floats, the position first, for the caller to write,
+ * and their offset for rmb_rt_lerp_t's skin. NULL when the frame has no
+ * room, there is no frame or the buffer could not be made.
+ */
+float (*rmb_rt_skin_take(long nv, long ntris, long *ofs))[4];
 
 /* Releases a model's buffers and its instances' structures. */
 void rmb_rt_model_free(int mid);
@@ -331,8 +373,8 @@ void rmb_rt_model_free(int mid);
 /*
  * One frame (design section 3, step 1), encoded into the frame's command
  * buffer before the 3D pass: the lerps of the alias instances (lerps[j]
- * for the j-th RM_RT_INST_ALIAS of inst), their structures built once and
- * refit after, then the instance structure rebuilt from the n instances.
+ * for the j-th RM_RT_INST_ALIAS of inst; a skinned one has its vertices
+ * already), their structures built once and refit after, then the instance structure rebuilt from the n instances.
  * GPU times are those of an earlier frame (the timestamps are read once
  * it completed). With shadows (RT3's r_rt_shadows on) the frame also keeps
  * its scene for rmb_rt_bind_scene (each instance's first triangle and the

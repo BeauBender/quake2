@@ -249,10 +249,25 @@ rm_md5_frame(int frame, int md5_frames)
 	return ((frame >= 0) && (frame < md5_frames)) ? frame : -1;
 }
 
-int
-rm_md5_drawn(int traced, int weapon)
+unsigned long
+rm_md5_work(const md5_model_t *model)
 {
-	return !traced || weapon;
+	unsigned long n = 0;
+	int i, k;
+
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		const md5_mesh_t *m = &model->meshes[i];
+
+		n += (unsigned long)m->num_verts + (unsigned long)m->num_tris;
+
+		for (k = 0; k < m->num_verts; k++)
+		{
+			n += (unsigned long)m->verts[k].num_weights;
+		}
+	}
+
+	return n;
 }
 
 long

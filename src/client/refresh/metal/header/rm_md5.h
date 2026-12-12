@@ -89,18 +89,16 @@ rm_md5_why_t rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int
 /*
  * The MD5 animation frame that stands for MD2 frame frame: the same
  * number, while it is below md5_frames; -1 otherwise. (The frame-name
- * remap of the models whose frames moved is TASK270's slice 2.)
+ * remap of the models whose frames moved is left, docs/runbook/TASK270.md.)
  */
 int rm_md5_frame(int frame, int md5_frames);
 
 /*
- * Whether a model that has an MD5 draws it in a frame: 0 while RT-primary
- * lights the alias models (traced, RM_TracedModels) for all but the view
- * weapon (weapon). The ray-traced scene holds the MD2, so a point of the
- * MD5 inside that hull would be in its shadow. The weapon is not in that
- * scene while the models are traced (rm_rtm_gunshadow).
+ * What skinning one frame of the model costs, for the cache's bound on a
+ * view (RM_MD5C_WORK, rm_md5cache.h): one for each vertex, each vertex's
+ * weights (two vertices may name the same ones) and each triangle.
  */
-int rm_md5_drawn(int traced, int weapon);
+unsigned long rm_md5_work(const md5_model_t *model);
 
 /*
  * The model's triangles as one index list: each mesh's after the
