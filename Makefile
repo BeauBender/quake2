@@ -91,11 +91,6 @@
 # crashes.
 WITH_EXECINFO:=yes
 
-# WITH_RPATH
-# Sets an RPATH to $ORIGIN/lib. It can be used to
-# inject custom libraries, e.g. a patches libSDL.so. Not supported on Windows.
-WITH_RPATH:=yes
-
 # WITH_SYSTEMWIDE
 # Enable systemwide installation of game assets.
 WITH_SYSTEMWIDE:=no
@@ -126,6 +121,16 @@ WITH_METAL_SHIM:=no
 # has no Metal shader compiler (the CodeQL job). The dylibs built that
 # way have no .metallib and cannot create a Metal context.
 METAL_SHADERS:=yes
+
+# METAL_FAST_MATH
+# macOS only, ref_metal.metallib. The Metal compiler's math mode for the
+# ref_metal shaders (xcrun metal -fmetal-math-mode): "yes" is the
+# compiler's default, fast, which assumes no NaN and no infinity; "relaxed"
+# keeps the other fast optimizations but preserves NaNs and infinities;
+# "no" is safe, IEEE compares and no unsafe optimizations. Changing it
+# rebuilds the metallib. TASK261 (docs/runbook/TASK261.md) measures the
+# three; the default stays fast until the owner's choice there.
+METAL_FAST_MATH:=yes
 
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
@@ -264,7 +269,6 @@ override CC := xcrun -sdk $(IOS_SDK) clang
 override LD := xcrun -sdk $(IOS_SDK) ld
 override STATIC_MODULES := 1
 override STATIC_RENDERER := metal
-override WITH_RPATH := no
 IOS_FLAGS := -target $(IOS_TARGET) -isysroot $(IOS_SDK_PATH)
 METAL_SDK := $(IOS_SDK)
 # the iOS device SDK has MetalFX, the simulator SDKs have not
@@ -664,7 +668,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -683,12 +687,12 @@ config:
 	@echo "Build configuration"
 	@echo "============================"
 	@echo "YQ2_ARCH = $(YQ2_ARCH), YQ2_OSTYPE = $(YQ2_OSTYPE), COMPILER = $(COMPILER)"
-	@echo "WITH_RPATH = $(WITH_RPATH)"
 	@echo "WITH_SYSTEMWIDE = $(WITH_SYSTEMWIDE)"
 	@echo "WITH_SYSTEMDIR = $(WITH_SYSTEMDIR)"
 	@echo "WITH_XDG = $(WITH_XDG)"
 	@echo "WITH_METAL_SHIM = $(WITH_METAL_SHIM)"
 	@echo "METAL_SHADERS = $(METAL_SHADERS)"
+	@echo "METAL_FAST_MATH = $(METAL_FAST_MATH)"
 	@echo "STATIC_MODULES = $(STATIC_MODULES), STATIC_RENDERER = $(STATIC_RENDERER)"
 	@echo "============================"
 	@echo ""
@@ -789,13 +793,6 @@ $(BINDIR)/quake2 : LDLIBS += -lexecinfo
 endif
 endif
 
-ifeq ($(WITH_RPATH),yes)
-ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-rpath,'@executable_path/lib'
-else
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-z,origin,-rpath='$$ORIGIN/lib'
-endif
-endif
 endif
 
 ifeq ($(WITH_XDG),yes)
@@ -1064,6 +1061,30 @@ ifeq ($(METAL_SHADERS), yes)
 $(BINDIR)/ref_metal.dylib : $(BINDIR)/ref_metal.metallib
 endif
 
+# METAL_FAST_MATH as the compiler's math mode (TASK261). The default, yes,
+# passes no option, so the commands are the ones it always ran. A stamp per
+# mode rebuilds the metallib whenever the mode changes, as ref_gl1's mode
+# stamp relinks its dylib.
+ifeq ($(METAL_FAST_MATH), yes)
+REFMETAL_MATH_MODE := fast
+REFMETAL_MATH_FLAGS :=
+else ifeq ($(METAL_FAST_MATH), relaxed)
+REFMETAL_MATH_MODE := relaxed
+REFMETAL_MATH_FLAGS := -fmetal-math-mode=relaxed
+else ifeq ($(METAL_FAST_MATH), no)
+REFMETAL_MATH_MODE := safe
+REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe
+else
+$(error METAL_FAST_MATH must be yes, relaxed or no, not "$(METAL_FAST_MATH)")
+endif
+
+$(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
+
+$(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode:
+	${Q}mkdir -p $(@D)
+	${Q}rm -f $(BUILDDIR)/ref_metal.math-*.mode
+	${Q}touch $@
+
 $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/rm_rt.metal \
 		src/client/refresh/metal/rm_gbuf.metal \
@@ -1101,31 +1122,34 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/common/mtl_rtm_math.h \
 		src/client/refresh/metal/common/mtl_rtmt_math.h \
 		src/client/refresh/metal/common/mtl_retro_math.h \
-		src/client/refresh/metal/common/mtl_hdr_math.h
+		src/client/refresh/metal/common/mtl_hdr_math.h \
+		src/client/refresh/metal/common/mtl_iq_math.h \
+		src/client/refresh/metal/common/rm_rts_stages.h \
+		src/client/refresh/metal/common/rm_rtao_stages.h
 	@echo "===> METAL $<"
 	${Q}command -v xcrun >/dev/null 2>&1 || { echo "ref_metal needs xcrun and the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}xcrun -f metal >/dev/null 2>&1 || { echo "ref_metal needs the Metal compiler (xcrun metal); install the Xcode Metal toolchain" >&2; exit 1; }
 	${Q}mkdir -p $(BUILDDIR)/ref_metal $(@D)
-	${Q}xcrun -sdk $(METAL_SDK) metal -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
-	${Q}xcrun -sdk $(METAL_SDK) metal -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c $< -o $(BUILDDIR)/ref_metal/rm_shaders.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rt.metal -o $(BUILDDIR)/ref_metal/rm_rt.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_gbuf.metal -o $(BUILDDIR)/ref_metal/rm_gbuf.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_temporal.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtshadow_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtshadow_rs.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao.metal -o $(BUILDDIR)/ref_metal/rm_rtao.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmodel.metal -o $(BUILDDIR)/ref_metal/rm_rtmodel.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtmtemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtmtemporal.air
 	${Q}xcrun -sdk $(METAL_SDK) metallib $(BUILDDIR)/ref_metal/rm_shaders.air $(BUILDDIR)/ref_metal/rm_rt.air \
 		$(BUILDDIR)/ref_metal/rm_gbuf.air $(BUILDDIR)/ref_metal/rm_rtshadow.air \
 		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \
@@ -1292,6 +1316,7 @@ CLIENT_OBJS_ := \
 	src/client/keybind.o \
 	src/client/cl_lights.o \
 	src/client/cl_main.o \
+	src/client/cl_md5import.o \
 	src/client/cl_pins.o \
 	src/client/cl_network.o \
 	src/client/cl_parse.o \
@@ -1555,6 +1580,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/common/mtl_ring.o \
 	src/client/refresh/files/common.o \
 	src/client/refresh/files/models.o \
+	src/client/refresh/files/md5.o \
 	src/client/refresh/files/pcx.o \
 	src/client/refresh/files/pvs.o \
 	src/client/refresh/files/image.o \
@@ -1782,6 +1808,57 @@ endif
 
 # ----------
 
+# The macOS app bundle (TASK247, docs/runbook/TASK247.md): Quake2.app,
+# so that the system knows the engine is a game (Info.plist from
+# stuff/macos/Info.plist.in: LSApplicationCategoryType, GCSupportsGameMode,
+# LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
+# Contents/MacOS/ holds what release/ holds, where the loaders look (the
+# binary's own directory): quake2, the ref_*.dylib and .metallib files
+# that were built, and baseq2/game.dylib. It is built from the dynamic
+# modules of the default build and written to
+# build/<release|debug>/Quake2.app, never to release/. The bundle is not
+# signed beyond the linker's ad hoc signature, so that -portable can
+# write beside the executable. A rebuild never removes the bundle or a
+# directory in it: with -portable, Contents/MacOS/baseq2/ holds the
+# player's config.cfg and saves. Each file the target writes is replaced
+# by its exact name (removed first, so that the new copy is a new file and
+# the kernel does not check it against the old one's signature).
+# MACOS_BUNDLE_ID, MACOS_MIN: CFBundleIdentifier and LSMinimumSystemVersion.
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_MIN ?= 14.0
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(MACOS_MIN))
+$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
+endif
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
+$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
+endif
+MACOS_APP := $(BUILDDIR)/Quake2.app
+MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
+
+.PHONY : macos-app
+
+macos-app: client game ref_metal
+	@echo "===> APP $(MACOS_APP)"
+	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
+	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
+		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
+	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
+		if [ -f "$$f" ]; then \
+			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
+		fi; \
+	done
+endif
+endif
+
+# ----------
+
 # quake2
 ifeq ($(YQ2_OSTYPE), Windows)
 $(BINDIR)/yquake2.exe : $(CLIENT_OBJS) icon
@@ -1902,15 +1979,17 @@ endif
 # binary links the dedicated server's own objects (SERVER_OBJS_ below,
 # built with q2ded's flags into a tree of their own) except the unix
 # main.c; tests/unit/main.c supplies main(). The client objects
-# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse,
+# (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
+# the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, the sound
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
 # and stub_client_full.c, and three renderer objects, refresh/files/imgscale.c, refresh/files/surf.c
-# and soft/sw_view.c, which need only shared.c; none of it includes SDL. Needs no SDL and no game
+# and soft/sw_view.c, which need only shared.c, and the MD5 parser refresh/files/md5.c, which
+# needs only the C library; none of it includes SDL. Needs no SDL and no game
 # data. `make test` builds and runs it; UPDATE_PINS=1 (exactly 1, any
 # other value is ignored) rewrites the pins under tests/pins/unit/
 # instead of comparing; TEST_ARGS passes options or test-name filters to
@@ -1949,8 +2028,11 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_conback.o \
 	$(TESTDIR)/src/client/cl_download.o \
 	$(TESTDIR)/src/client/cl_entities.o \
+	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
+	$(TESTDIR)/src/client/cl_prediction.o \
 	$(TESTDIR)/src/client/cl_screen.o \
 	$(TESTDIR)/src/client/cl_upscale.o \
 	$(TESTDIR)/src/client/input/ingate.o \
@@ -1964,6 +2046,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/sound/wave.o \
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
+	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))

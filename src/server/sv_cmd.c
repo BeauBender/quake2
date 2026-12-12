@@ -193,7 +193,11 @@ SV_GameMap_f(void)
 
 	Com_DPrintf("%s(%s)\n", __func__, Cmd_Argv(1));
 
-	FS_CreatePath(va("%s/save/current/", FS_Gamedir()));
+	if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+	{
+		Com_Printf("gamemap: cannot make the save directory\n");
+		return;
+	}
 
 	/* check for clearing the current savegame */
 	strcpy(mapvalue, Cmd_Argv(1));
@@ -313,6 +317,15 @@ SV_Map_f(void)
 			Com_Printf("Can't find %s\n", expanded);
 			return;
 		}
+	}
+
+	/* check before anything is changed: a refusal must leave the
+	   running game as it was (SV_GameMap_f checks again for its other
+	   callers) */
+	if (!FS_CreatePathTry(va("%s/save/current/", FS_Gamedir())))
+	{
+		Com_Printf("map: cannot make the save directory\n");
+		return;
 	}
 
 	sv.state = ss_dead; /* don't save current level when changing */
@@ -587,7 +600,13 @@ SV_ServerRecord_f(void)
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
+
+	if (!FS_CreatePathTry(name))
+	{
+		Com_Printf("ERROR: couldn't make the directory.\n");
+		return;
+	}
+
 	svs.demofile = Q_fopen(name, "wb");
 
 	if (!svs.demofile)

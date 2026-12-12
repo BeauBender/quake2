@@ -327,12 +327,12 @@ RM_HdrProbeCancel(void)
 static void
 R_HdrHeadroomReport(float potential)
 {
-	const float v = (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+	const float v = rm_hdr_headroom_value(potential);
 	char buf[32];
 
-	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]))
+	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]) &&
+			rm_hdr_headroom_text(potential, buf, sizeof(buf)))
 	{
-		snprintf(buf, sizeof(buf), "%g", (double)v);
 		ri.Cvar_Set("r_hdr_headroom", buf);
 	}
 }
@@ -394,6 +394,14 @@ R_HdrFrame(void)
 	}
 
 	rmb_hdr_set(active);
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
+	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+#endif
 
 	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
 	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))
@@ -668,6 +676,7 @@ RI_Init(void)
 {
 	rmb_caps_t caps, rtcaps;
 	char err[256], families[64], line[256];
+	int families_whole;
 
 	R_Printf(PRINT_ALL, "Refresh: " REF_VERSION "\n");
 	R_Printf(PRINT_ALL, "Client: " YQ2VERSION "\n\n");
@@ -694,9 +703,14 @@ RI_Init(void)
 	rm_rate_frames = 0;
 
 	/* the capability report, once per context */
-	rm_caps_family_list(caps.families, families, sizeof(families));
+	/* a list the buffer cut short ends in "..." and is said so: never a cut name taken for a whole one (FIX251) */
+	families_whole = rm_caps_family_report(caps.families, families, sizeof(families));
 	R_Printf(PRINT_ALL, "Metal device: %s\n", caps.device);
-	R_Printf(PRINT_ALL, "Metal supportsFamily (apple5 to apple9): %s\n", families);
+	R_Printf(PRINT_ALL, "Metal supportsFamily (apple%d to apple%d): %s\n", RMB_FAMILY_FLOOR, RMB_FAMILY_LAST, families);
+	if (!families_whole)
+	{
+		R_Printf(PRINT_ALL, "ref_metal: the GPU family list was cut short\n");
+	}
 	R_Printf(PRINT_ALL, "Metal supportsRaytracing: %s, supportsRaytracingFromRender: %s\n",
 			caps.raytracing ? "yes" : "no", caps.raytracing_render ? "yes" : "no");
 

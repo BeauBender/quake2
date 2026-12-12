@@ -739,6 +739,7 @@ scripts/bench/bench.sh compare rt-ao-gpu-1920x1080 --before HEAD~1 --after HEAD
 | `BENCH_Q2_BUILDS` | the build cache, one export and build per inputs id, outside any repository, owned by you and writable by no one else; default `<cache home>/<repository>-bench-builds` (below) |
 | `BENCH_Q2_JOBS` | `make -j` of a build; default the number of CPUs |
 | `BENCH_Q2_LOGS` | a directory, outside any repository, that keeps each run's engine log (text only); default unset |
+| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into the run's `release/baseq2/demos/` and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
 | `BENCH_Q2_CAPS` | a file of capability lines (`physical-gpu=yes`, `raytracing=no`, `metalfx=yes`, `metalfx-temporal=yes`, `display-hz=60`) read in place of the system probe; `physical-gpu` is still checked against `kern.hv_vmm_present`, and a `display-hz` requirement is refused with a file |
 
 Before a measurement the adapter checks the case's settings and its
@@ -757,6 +758,16 @@ did not start. Each run starts without a saved `config.cfg`, plays with
 sound off, is sent TERM `seconds=` after launch and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
 line (for a temporal case, the temporal scaler's).
+
+A full-screen case that should run with Game Mode takes `fullscreen=1
+bundle=1` in its settings and `macos-app` in its targets (TASK247): the
+build then keeps `build/release/Quake2.app` beside `release/`, and the run
+starts the engine from its `Contents/MacOS/quake2` (directly, so the run
+stays bounded and its log kept). After the run the adapter reads what
+`gamepolicyd` logged between the launch and the exit and records
+`pre.game_mode=on`, `off` or `unknown` (no status line, or no readable log).
+It says the system had Game Mode on in that time, not that this process
+caused it. See `docs/runbook/TASK247.md`.
 
 The build cache is `$XDG_CACHE_HOME/<repository>-bench-builds`, else
 `~/.cache/<repository>-bench-builds`, where `<repository>` is the name
@@ -779,6 +790,28 @@ that inputs id exports and builds it again.
 | `rt-shadows-gpu-<size>[-entities]`: 4 | TASK131 | `rts_ms`, the shadow pass's GPU time, median of the frames numbered past 100 | scenario `rt-shadows` or `rt-shadows-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `rt-ao-gpu-<size>[-entities]`: 4 | TASK57 | `rtao_ms`, the AO pass's GPU time, past the first 100 lines | scenario `rt-ao` or `rt-ao-entities`, `pins_seed 1`, timedemo, `r_rt_stats 2` |
 | `metalfx-scaler-<size>-<spatial or temporal>-<scale>`: 12, 1920x1080 windowed and 5120x2880 fullscreen, scales 0.75, 0.5 and 0.34 | TASK111 | `scaler_ms`, the scaler pass's GPU time per view, past the first 60 lines | scenario `world`, the engine's own pace, display sync off, `vid_maxfps 300`, `metal_stats 2` |
+
+The `rtcost-5k-*` cases (30, TASK243, `docs/runbook/TASK243.md`) measure
+`gpu_frame_ms`, the GPU time of a whole frame, at 5120x2880 for the
+ray-traced configurations and the Retro pass. A case asks for it with
+`env.MTL_GPU_TIME=1`, the one environment variable a case may set (so it
+is in the case's hash); the renderer then prints each command buffer's
+GPU time, and a frame is the sum of those lines up to the one that ends
+`frame`, for the frames past `skip=` and before the timedemo line.
+`MTL_GPU_TIME` set by the caller is refused. The metric has a p95 beside
+the median and p90. A log with `rt shadows` lines also gives the same
+frames split in `gpu_frame_ms_lit` (frames the shadow pass ran on) and
+`gpu_frame_ms_unlit`, each with `_p90`, `_p95` and `_n` (TASK265,
+`docs/runbook/TASK265.md`). `rtdt_ms`, `rtmodels_ms` and `rtwater_ms` are the RT7
+temporal, RT-primary model and water passes' times (`r_rt_stats 2`), and
+`stage_shadows` and `stage_ao` are 1 when the effect ran on the render
+stage (`r_rt_stage 1`) and 0 on the compute dispatch. The aid idles the
+GPU between frames, so these figures compare only inside one window.
+The cases run full screen (`fullscreen=1`, `vid_fullscreen 1`: an exclusive
+mode of 2560x1440 points, 5120x2880 pixels with `hidpi=1`); `fullscreen`,
+`drawable_w` and `drawable_h` are the window the engine made, read from its
+own `Setting mode` and `Drawable size` lines, and a run that asked for full
+screen and got a window fails.
 
 The ray-traced cases' 5120x2880 is a 2560x1440 window with
 `vid_highdpiaware 1`, as in TASK131. A case is one measurement, so each
@@ -828,6 +861,78 @@ in `docs/plans/bench-harness.md` ("Determinism").
 * `scripts/pins.sh selftest [case...]`: tests the driver and the comparator with
   generated frames and a stand-in engine. It needs no game data and runs
   as part of `scripts/test.sh`.
+
+## Per-card stores and pruning them
+
+A lane that records pins for one card sets `PINS_STORE` to a folder of
+that card, `<root>/<CARD-ID>/pins`, under a root of per-card folders
+outside every git work tree (say `/path/to/artifacts`). Each run writes
+uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
+itself is unchanged; the store is still whatever `PINS_STORE` names.
+
+`scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]` deletes the
+stores of closed cards. `ROOT` is the root of the per-card folders;
+without it the script reads `PINS_CARD_ROOT`, and with neither it stops
+with status 2, as it does for an empty `ROOT` argument. There is no other
+default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
+card id (capital letters then digits, `TASK319`) and the one GitHub issue
+labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
+does every folder whose name is no card id. Without `--apply` it is a dry
+run. It prints one line a store with its size (`would delete`, `deleted`,
+or `kept` and why) and a summary.
+
+It deletes nothing when the root is `/`, `$HOME`, a folder that holds
+`$HOME`, inside a git work tree, not owned by the user running it, or
+group- or other-writable. It keeps a store that is a symbolic link, holds
+one anywhere, is inside a git work tree or resolves outside
+`<ROOT>/<ID>/pins`; whose card folder or `pins` folder is not owned by
+the user or is group- or other-writable; or whose issue `gh` cannot read.
+Status: 0 done, 1 a store refused or a `gh` error, 2 a refused root or a
+usage error.
+
+The `gh` call is a network round trip, so the deletion does not trust a
+path it checked before it. Once `gh` says the card is closed, the script
+changes into `<ROOT>/<ID>` physically, checks there that the folder is
+where it was and has the owner and mode above, that `pins` is a real
+directory with that owner and mode and holds no link, and only then
+deletes `pins` relative to that folder. So another user who can write
+into no folder from the root down cannot turn the deletion onto
+something else, by a link or by a swap during the `gh` call. Two writers
+are out of scope: a process running as the same user, which can delete
+the files itself, and a writer in a folder above the root, which can move
+the whole root; keep the root under folders only you can write.
+
+`--settle SECONDS` (0 to 99) asks again about a store kept only because
+its card read open, every 2 seconds, until the card reads closed or the
+seconds have passed. GitHub closes a merged pull request's card a second
+or two after the merge, so a prune that runs right after it needs this.
+
+The repository whose issues it reads is the `origin` remote of its
+checkout; `PINS_PRUNE_REPO=owner/name` names another, and `gh`'s own
+variables (`GH_HOST`, `GH_TOKEN`) pick the host and account that answer.
+So whoever sets these in the environment decides which issues count as
+closed; that is the same user who could delete the stores by hand.
+
+On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
+`.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
+--apply --settle 10` after a successful Bash call in a Claude Code
+session whose command merges a pull request: `gh pr merge`, with `gh`
+bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
+-R owner/name merge 12`), or the dev-loop merge queue's `merge-queue.sh
+... process-one`, which runs its merge inside the script. The hook
+matches the command's text and does not parse the shell, so `gh pr merge
+--help`, or those words in an `echo` or a commit message, run the prune
+too. That is harmless: what the prune deletes depends only on which
+cards are closed, never on what ran it. The settle lets the merged card's
+store go on the same merge in the common case; a card still open after
+it waits for the next merge, and every run also catches up on any other
+closed card's store an earlier run missed. The prune has 90 s, the settle
+included (the hook's own timeout is 120 s); a failure prints one line and
+never changes the merge. A `gh` or `rm` the prune started that outlives
+the bound writes only to a pipe or to `/dev/null`, so it does not hold
+the hook's output open. With `PINS_CARD_ROOT` unset the hook does nothing.
+`tests/check-pins-prune.sh` tests the script and the hook.
 
 ## Evidence for a pull request
 

@@ -78,13 +78,16 @@ console_t con;
 viddef_t viddef;
 int anykeydown;
 int gun_frame;
+int abort_cinematic;
+int sys_frame_time;
 struct model_s *gun_model;
 
 cvar_t *cl_gun, *cl_kickangles, *cl_laseralpha, *cl_loadpaused, *cl_noskins;
-cvar_t *cl_paused, *cl_predict, *cl_r1q2_lightstyle, *cl_showclamp;
+cvar_t *cl_paused, *cl_predict, *cl_r1q2_lightstyle, *cl_showclamp, *cl_showmiss;
 cvar_t *cl_showfps, *cl_shownet, *cl_showspeed, *cl_timedemo, *cl_timeout;
 cvar_t *cl_vwep, *crosshair, *crosshair_color_b, *crosshair_color_g;
 cvar_t *crosshair_color_r, *crosshair_scale, *gl1_stereo, *gl1_stereo_separation;
+cvar_t *cl_lightlevel;
 cvar_t *horplus, *rcon_address, *rcon_client_password, *vid_renderer;
 
 void
@@ -92,11 +95,11 @@ stub_client_cvars(void)
 {
 	static int done;
 	cvar_t **all[] = { &cl_gun, &cl_kickangles, &cl_laseralpha, &cl_loadpaused,
-		&cl_noskins, &cl_paused, &cl_predict, &cl_r1q2_lightstyle, &cl_showclamp,
+		&cl_noskins, &cl_paused, &cl_predict, &cl_r1q2_lightstyle, &cl_showclamp, &cl_showmiss,
 		&cl_showfps, &cl_shownet, &cl_showspeed, &cl_timedemo, &cl_timeout,
 		&cl_vwep, &crosshair, &crosshair_color_b, &crosshair_color_g,
 		&crosshair_color_r, &crosshair_scale, &gl1_stereo, &gl1_stereo_separation,
-		&horplus, &rcon_address, &rcon_client_password, &vid_renderer };
+		&cl_lightlevel, &horplus, &rcon_address, &rcon_client_password, &vid_renderer };
 	size_t i;
 
 	for (i = 0; i < sizeof(all) / sizeof(all[0]); i++)
@@ -207,7 +210,6 @@ void CL_ClearState(void) { }
 void CL_Stop_f(void) { }
 void CL_WriteConfiguration(void) { }
 void CL_WriteDemoMessage(void) { }
-void CL_CheckPredictionError(void) { }
 void CL_ParseStatusMessage(void) { stub_not_reachable("CL_ParseStatusMessage"); }
 void CL_ParseInventory(void) { stub_not_reachable("CL_ParseInventory"); }
 void CL_DrawInventory(void) { }
@@ -263,6 +265,9 @@ V_AddEntity(entity_t *ent)
 		stub_calls.min_ent_frame = ent->frame;
 	}
 }
+void CL_FixUpGender(void) { }
+void IN_Move(usercmd_t *cmd) { }
+void SCR_FinishCinematic(void) { }
 void V_RenderView(float s) { }
 void R_BeginFrame(float s) { stub_calls.begins++; }
 void R_EndFrame(void) { stub_calls.ends++; }

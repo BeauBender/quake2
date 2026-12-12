@@ -16,13 +16,22 @@ ships with releases; `docs/` (this directory) is for working on the code.
   ends with `make test`, the unit-test suite.
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
-  macOS test build, CodeQL and Cppcheck. Both CodeQL analyses (C and
-  Actions) run on every push to `main`; a pull request skips them only when
-  it is documentation only, every changed file being Markdown under `doc/` or
-  `docs/` or at the top level, and anything else runs them
+  macOS test build, CodeQL and Cppcheck. The Actions analysis runs on every
+  push to `main`; a pull request skips both analyses only when it is
+  documentation only, every changed file being Markdown under `doc/` or
+  `docs/` or at the top level. The C analysis (a macOS runner) runs on a
+  pull request, and on a push of one commit to `main`, only when a changed
+  path is an input of its Build step (`src/`, `third_party/`, the makefiles,
+  `scripts/rt/`, `.github/`, `.gitattributes`) or one the trace in the
+  script's header cannot place; anything unexpected runs both
   (`.github/scripts/codeql-changes.sh`, tested by
-  `tests/check-codeql-changes.sh`). Cppcheck always runs. A newer push to a
-  pull request cancels the older run (`docs/runbook/FIX66.md`).
+  `tests/check-codeql-changes.sh`; PERF4). Cppcheck always runs. A newer
+  push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
+  The harness group of the invariants (`invariants_macos (harness)`) is a
+  job of its own: a pull request whose change selects no harness check
+  skips it, so it takes no macOS runner, decided on an `ubuntu-latest`
+  runner by `.github/scripts/harness-select.sh`; a push to `main` and the
+  nightly run always run it.
 - Card labels: `.github/workflows/card-close-labels.yml` runs when the owner
   closes an issue, by any route (the ship path, `gh issue close`, the web
   UI), and edits it only if it is still closed when the run starts. A card
@@ -58,7 +67,7 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `docs/plans/` | Plan anchors for multi-card work; cards cite them. The presentation modes of `ref_metal` (stock, enhanced, retro, RT-primary): [`docs/plans/presentation-modes.md`](plans/presentation-modes.md). HDR output on EDR displays (`r_hdr`): [`docs/plans/hdr-output.md`](plans/hdr-output.md). The settings optimizer (`optimize`, the player's ranked priorities and target; decision 0014): [`docs/plans/settings-optimizer.md`](plans/settings-optimizer.md) |
 | `docs/runbook/` | What each card measured, one file per card (`<CARD>.md`). A card writes its results there and adds only its one line to [`docs/runbook/INDEX.md`](runbook/INDEX.md), which is merged by union; the shared runbook, `docs/plans/metal-port-harness.md`, keeps the method; see its [README](runbook/README.md) |
 | `docs/decisions/` | Decision records: what was decided, why, and what it costs |
-| `docs/audits/` | Audit write-ups: the [small vendored files](audits/small-vendored.md), the [asset-loader malformed-input audit](audits/asset-loaders.md) and the [network message parser audit](audits/network-parsers.md) |
+| `docs/audits/` | Audit write-ups: the [small vendored files](audits/small-vendored.md), the [asset-loader malformed-input audit](audits/asset-loaders.md) the [network message parser audit](audits/network-parsers.md) and the [ray-traced effects' GPU time](audits/rt-performance.md) (a skeleton until the TASK243 window) |
 | `docs/analysis/` | Measured inventories of existing code that plans and cards cite |
 | `docs/reviews/` | Architecture reviews over a window of merges (`/dev-loop:arch-review`), one file per review; each finding has a stable `AR-##` id that its card cites |
 | `docs/DEPENDENCIES.md` | Every external library and vendored file, and its status |
