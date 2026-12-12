@@ -81,9 +81,12 @@ scenario through it. The cases each of them is held to are in
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: RT-primary traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler`, `r_rt_temporal 0`; the default scale as `rt-all-metalfx2`; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with the player's `r_metalfx 0`: the mode's overlay reads `r_metalfx` as 2, so RT-primary is traced at half the view's size and upscaled by `MTLFXTemporalScaler` with no scaler setting of the player's; at the default scale the harness's 480 lines are the view's own size and the mode runs no scaler of its own, so every other `rtprimary-*` pin is unchanged; where the device lacks the temporal scaler the overlay reads off; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK190 slice 3) |
 | `models` | world plus entities: alias models, sprites, beams, view weapon |
-| `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames; recorded with `PINS_SEED` (TASK270) |
-| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the MD5 files, and in the other renderers, it draws `rtprimary-models`' frames; recorded with `PINS_SEED` |
-| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the dynamic lights' shadows cast by the MD5's shape (TASK270 slice 2); without the MD5 files it draws `rt-shadows-entities`' frames; recorded with `PINS_SEED` |
+| `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames and `record` fails: its log must hold the soldier's `MD5 loaded` line (FIX357); recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the MD5 files, and in the other renderers, it draws `rtprimary-models`' frames and `record` fails as for `models-md5`; recorded with `PINS_SEED` |
+| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the dynamic lights' shadows cast by the MD5's shape (TASK270 slice 2); without the MD5 files it draws `rt-shadows-entities`' frames and `record` fails as for `models-md5`; recorded with `PINS_SEED` |
+| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's `MD5 loaded` line (FIX357) |
+| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's `MD5 loaded` line (FIX357) |
+| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's `MD5 loaded` line (FIX357) |
 | `particles` | everything, including particles, dynamic lights, screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the GL renderers' screen blend off (`gl_polyblend 0`, TASK82) |
 | `skywater` | world surfaces, sky and warped water, with the sky and water-warp settings fixed; no entities, particles, dynamic lights or blend; water needs `PINS_DEMO=water.dm2` from `make-demo water` |
@@ -118,6 +121,12 @@ Rules:
   and the cinematic have no line and are not checked. The line is in
   lower case and in the header; one in another case or below it is
   refused. A new scenario copies the line of the one it is derived from.
+- A scenario that shows something only when the engine took a path it may
+  silently not take names a text of that path in its header, `// log-line
+  <text>`, one a file: `record`, `replay` and `compare` fail when the run's
+  log does not hold it (FIX357, `doc/100_renderpins.md`, *The log line*).
+  Every scenario that sets `r_md5 1` names an `MD5 loaded` line, which the
+  selftest checks.
 
 ## Content
 
@@ -209,6 +218,9 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `dlights-lmcubic` | world,dynamic-lights | `particles` |
 | `models` | world,entities,alias-models | `-` |
 | `models-md5` | world,entities,alias-models | `-` |
+| `monster-md5` | world,entities,alias-models | `-` |
+| `item-md5` | world,entities,alias-models | `-` |
+| `weapon-md5` | world,entities,alias-models | `-` |
 | `particles` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `particles-cap` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `hud2d` | 2d | `models` |
@@ -325,6 +337,14 @@ area, under `r_rt_sun`'s 2 % threshold; the player stands at the level
 start and turns in place. `rt-sun` recorded from it with
 `PINS_DEMO=lowsky.dm2` draws `world`'s frames: on `ref_metal`, 7 of 7
 frames byte-identical with `PINS_SEED=1` (`docs/runbook/TASK56.md`).
+
+Added by FIX357: `scripts/pins.sh make-demo monster` and `make-demo item`
+run `scripts/pins/demos/monster.cfg` and `item.cfg` and leave
+`monster.dm2` and `item.dm2`: at `base1`'s start an infantry, and a jacket
+armor, spawned in front of the player, who does not move. The client cannot
+draw one entity alone (`cl_entities` is all or none), so the demos hold one
+in view. `monster-md5` and `item-md5` are recorded from them, and
+`weapon-md5` from `lowsky.dm2`, which shows the blaster and turns.
 
 Added by TASK91 (`ref_metal` N8): `dlights`. Unseeded, two `gl1-metal`
 records differ wherever a muzzle-flash or explosion light reaches (worst

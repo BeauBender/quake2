@@ -122,7 +122,28 @@ rm_alias_color(float l, const float *shadelight, int shell, const unsigned char 
 }
 
 /* the steps of a draw and of the scene after the skinned frames, which no test here takes: tests/metal/rm_md5_test.c does */
-cvar_t *r_lerpmodels;
+cvar_t *r_lerpmodels, *gl_shadows;
+
+int
+rmb_ring_hold(size_t n)
+{
+	(void)n;
+	return 1;
+}
+
+void
+rmb_ring_release(size_t n)
+{
+	(void)n;
+}
+
+int
+rm_shadow_drawn(int flags, float shadows)
+{
+	(void)flags;
+	(void)shadows;
+	return 0;
+}
 
 void
 rm_alias_frames(int *frame, int *oldframe, int numframes, int cull)
