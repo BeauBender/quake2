@@ -23,13 +23,16 @@ divided by two. Shards of one check move that work and take none away.
 For each named line of the map, and for each candidate, it looked the check's group up by a
 scan of the whole map in a subshell: 0.42 s a call. `check-ci-map` calls it some fifty times
 for each of 15 mutants. It now keeps the named checks and their groups in two arrays, built
-once. A check in two groups is still an error, with the same message, whatever the candidates.
+once. A check in two groups is still an error, whatever the candidates, with the same message for
+one conflict; of two conflicts it names the first in the map.
 
-The old and the new script were run on the same 786 calls: the real map and 12 changed ones
+The old and the new script were run on the same calls, 878 of them: the real map and 14 changed ones
 (a check in two groups, names that differ in letter case, a `mutants` line for a check in no
-group, a short line, `product *`, a carriage return, an empty map), lists of one to six tracked
+group, a short line, a `Mutants` line with a capital letter, `product *`, a carriage return, an empty map), lists of one to six tracked
 paths, odd names, an empty list, and every group with and without a list. Standard output,
-standard error and the exit code were the same in all.
+standard error and the exit code were the same in all. The review ran 7,000 random maps, with the
+same output and exit code; of 1,500 with kinds in other letter case it found some that differed,
+since the parser takes `Mutants` as `mutants` and the new table did not. It does now.
 
 ## `tests/check-ci-parity.sh`
 

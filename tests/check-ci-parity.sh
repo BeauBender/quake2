@@ -546,11 +546,11 @@ mkdir "$tmp/memo" || exit 1
 skips_once() {
 	_mm=$tmp/memo/${1##*/}
 	if [ -f "$_mm.out" ] && cmp -s "$1" "$_mm.src" && cmp -s "$2" "$_mm.al"; then
-		cat "$_mm.out"
+		cat "$_mm.out" || echo "0: the kept answer could not be read"
 		return
 	fi
 	skips "$1" "$2" > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
-	cat "$tmp/memo/new"
+	cat "$tmp/memo/new" || echo "0: the answer could not be read"
 	# the answer is moved into place last and whole, and only the first is kept
 	if [ ! -f "$_mm.out" ] && cp "$1" "$_mm.src" && cp "$2" "$_mm.al"; then
 		mv "$tmp/memo/new" "$_mm.out"

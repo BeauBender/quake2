@@ -141,7 +141,10 @@ group_of() {
 }
 # every named check's, so a conflict is an error whatever the candidates
 for ((j = 0; j < ${#c[@]}; j++)); do
-	[ -n "${c[j]}" ] && [ "${k[j]}" != mutants ] || continue
+	[ -n "${c[j]}" ] || continue
+	# (a case, not "[": the parser above takes a kind in any letter case, and a
+	# "Mutants" line is no group either)
+	case ${k[j]} in mutants) continue ;; esac
 	group_of "${c[j]}"
 	if [ -z "$_r" ]; then
 		gn[${#gn[@]}]=${c[j]}
