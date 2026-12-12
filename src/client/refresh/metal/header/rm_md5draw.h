@@ -25,20 +25,18 @@
  * - RM_MD5_Pick is the one decision of what an entity is drawn from, for
  *   the ray-traced scene and the raster alike: its model's MD5 with its
  *   skin's image in *skin, or NULL for the MD2 (no MD5, a custom skin, no
- *   image, or RM_MD5_Refuse said so in this view). The scene asks first;
- *   when it cannot take the MD5 it refuses the entity, and the raster
- *   draws the MD2 whose hull the rays meet. RM_MD5_Traced counts one it
- *   took.
+ *   image, or RM_MD5_Scene could not take it in this view).
  * - RM_MD5_Factors are the frames (bounded by the MD2's num_frames) and
  *   the factors of rm_alias_lerp_setup at a scale of 1 and a translate of
- *   0, from an entity's values. RM_MD5_Lerp writes the nverts positions
- *   they give, for the scene and the raster alike, so both hold the same
- *   bytes; 0 when a frame is refused. A shell is pushed out. RM_MD5_Hold
- *   skins the two frames alone: after a 1, RM_MD5_Lerp and RM_MD5_Emit of
- *   those frames are not refused in this view.
+ *   0, from an entity's values.
+ * - RM_MD5_Scene, before the raster, puts the positions RM_MD5_Emit draws
+ *   into the traced frame's vertices (rmb_rt_skin_take) for the instance l
+ *   of the back end's model mid, and grows the box to hold them, so a light
+ *   inside either shape is carried. 0, l as it was, when mid is 0 or the
+ *   frames or the vertices find no room: the instance stays the MD2's, and
+ *   RM_MD5_Pick gives the raster the MD2 too.
  * - The draw (R_DrawAliasModel): RM_MD5_Emit writes the vertices and
- *   indices rm_alias_emit would from RM_MD5_Lerp's positions: the vertex
- *   count, or -1. RM_MD5_Extra writes the G-buffer's data of those nv
+ *   indices rm_alias_emit would: the vertex count, or -1. RM_MD5_Extra writes the G-buffer's data of those nv
  *   vertices, after RM_MD5_Emit: the previous frame's positions (the
  *   matched entity's, or this frame's when p is NULL or its frames are
  *   refused) and the normals of RM_MD5_Emit's two frames lerped by
@@ -52,6 +50,7 @@
 
 #include "local.h"
 #include "rm_gbuf.h"
+#include "rm_rt.h"
 
 struct rm_md5_s;
 
@@ -68,13 +67,10 @@ void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_View(const refdef_t *fd);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);
-void RM_MD5_Refuse(const entity_t *e);
-void RM_MD5_Traced(void);
 const unsigned short *RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris);
 void RM_MD5_Factors(int flags, int frame, int oldframe, const float *origin, const float *oldorigin,
 		const float *angles, float backlerp, int num_frames, rm_md5_factors_t *l);
-int RM_MD5_Hold(const struct rm_md5_s *md5, const rm_md5_factors_t *l);
-int RM_MD5_Lerp(const struct rm_md5_s *md5, const rm_md5_factors_t *l, int shell, float (*out)[4]);
+int RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp_t *l, float *mins, float *maxs);
 long RM_MD5_Emit(const struct rm_md5_s *md5, const rm_md5_factors_t *l, int shell, int row, const float *shadelight,
 		int shell_rgb, const byte *minlight, const byte *gamma, byte alpha, rm_avert_t *out, long vcap,
 		unsigned short *idx, long icap, long *nidx);

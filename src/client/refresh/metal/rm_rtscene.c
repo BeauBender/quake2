@@ -506,48 +506,17 @@ RM_RT_Lerp(const entity_t *e, int mid, rmb_rt_lerp_t *l, float *mins, float *max
 	rm_rts_alias_box(frame->scale, frame->translate, oldframe->scale, oldframe->translate, mins, maxs);
 }
 
-/*
- * An entity the raster draws from its MD5 (TASK270): its positions, as
- * RM_MD5_Emit takes them, into the frame's skinned vertices, for the
- * instance RM_RT_Lerp made of the MD2; and the box grown to hold them, so
- * a light inside either shape is carried. Where the MD5 cannot be taken
- * the instance stays the MD2's, and so does the draw (RM_MD5_Refuse).
- */
+/* an entity the raster draws from its MD5 (TASK270): the instance RM_RT_Lerp made of the MD2 becomes the MD5's */
 static void
 RM_RT_Skin(const entity_t *e, rmb_rt_lerp_t *l, float *mins, float *maxs)
 {
 	const image_t *skin;
 	const struct rm_md5_s *md5 = RM_MD5_Pick(e, e->model, &skin);
-	rm_md5_factors_t f;
-	float (*out)[4] = NULL;
-	long nv, nt, ofs;
-	int mid;
 
-	if (!md5)
+	if (md5)
 	{
-		return;
+		RM_MD5_Scene(e, md5, RM_RT_SkinModel(e->model, md5), l, mins, maxs);
 	}
-
-	RM_MD5_Triangles(md5, &nv, &nt);
-	RM_MD5_Factors(e->flags, e->frame, e->oldframe, e->origin, e->oldorigin, e->angles, e->backlerp,
-			((const dmdl_t *)e->model->extradata)->num_frames, &f);
-	mid = RM_RT_SkinModel(e->model, md5);
-
-	if (mid && RM_MD5_Hold(md5, &f))
-	{
-		out = rmb_rt_skin_take(nv, nt, &ofs);
-	}
-
-	if (!out || !RM_MD5_Lerp(md5, &f, 0, out))
-	{
-		RM_MD5_Refuse(e);
-		return;
-	}
-
-	l->mid = mid;
-	l->skin = ofs;
-	rm_rt_box_grow((const float (*)[4])out, nv, mins, maxs);
-	RM_MD5_Traced();
 }
 
 /* the lights an alias instance of this frame carries, bit i light i (RM_RT_Carried) */
@@ -700,7 +669,7 @@ RM_RT_Frame(const refdef_t *fd)
 			float mins[3], maxs[3];
 
 			RM_RT_Lerp(&fd->entities[inst[i].ent], inst[i].model, &lerps[nl], mins, maxs);
-			RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);
+			RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);   /* the MD5 in the MD2's place (TASK270) */
 			inst[i].carry = rm_rts_carried(inst[i].xform, mins, maxs, lights, nlights);
 			rt_carried |= inst[i].carry;
 		}
