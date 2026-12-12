@@ -1498,7 +1498,8 @@ fi
 # TASK25, the water's pass (rm_rtwater_rs.metal, rmb_rtw_rs_ready, rmb_rtw_trace_rs): the two attachments'
 # formats in the order of rm_rtw_rs_out's colours, RGBA8Unorm and R32Float (watfmt0, watfmt1); the divisor
 # at 17 in both fragments and in the pass (watdiv, watdivws, watdivhost); and the counts of a fragment's
-# SIMD group: a helper lane not live (watlive), the adding lane the first live one (watfirst).
+# SIMD group: a helper lane not live (watlive), the adding lane the first live one (watfirst), a helper
+# lane's counts masked to 0 (watmask, wateyes, watls) and the listed pixels added (watlisted).
 # These are presence pins: each mutant edits its own pin's line, in that function alone, so it is
 # refused by construction; it shows the grep finds the line, not that the two sides agree on meaning.
 hp_count() { # <file> <function> <line>: how many lines of the function's body are line
@@ -1508,7 +1509,7 @@ hp_count() { # <file> <function> <line>: how many lines of the function's body a
 hp_pins=0 hp_mut=0
 mkdir "${tmp:?}/hp"
 for hk in rsfmtpipe rsfmttex aofmtpipe aofmttex raysfrag rayshost u16frag u16r u16g u16b u16a u16host divfrag divhost \
-	watfmt0 watfmt1 watdiv watdivws watdivhost watlive watfirst; do
+	watfmt0 watfmt1 watdiv watdivws watdivhost watlive watfirst watmask wateyes watls watlisted; do
 	case $hk in
 		rsfmtpipe) h_f=rmb_rtshadow.m h_fn=rmb_rts_rs_lo_ready h_line='d.colorAttachments[0].pixelFormat = MTLPixelFormatRG32Uint;'
 			h_from='MTLPixelFormatRG32Uint;' h_to='MTLPixelFormatRG32Float;' ;;
@@ -1550,6 +1551,17 @@ for hk in rsfmtpipe rsfmttex aofmtpipe aofmttex raysfrag rayshost u16frag u16r u
 		watfirst) h_f=rm_rtwater_rs.metal h_fn=rm_rtw_rs_end
 			h_line='const bool first = (simd_prefix_exclusive_sum(live ? 1u : 0u) == 0u) && live;'
 			h_from='(simd_prefix_exclusive_sum(live ? 1u : 0u) == 0u) && live' h_to='simd_is_first()' ;;
+		watmask) h_f=rm_rtwater.metal h_fn=rm_rtw_px_count
+			h_line='const uint water = live ? s.water : 0u, trans = live ? s.trans : 0u;'
+			h_from='water = live ? s.water : 0u' h_to='water = s.water' ;;
+		wateyes) h_f=rm_rtwater.metal h_fn=rm_rtw_px_count
+			h_line='const uint c_ey = simd_sum(live ? s.eyes : 0u), c_li = simd_sum((water && (s.from == MTL_RTW_LIT)) ? 1u : 0u);'
+			h_from='simd_sum(live ? s.eyes : 0u)' h_to='simd_sum(s.eyes)' ;;
+		watls) h_f=rm_rtwater_rs.metal h_fn=rm_rtw_rs_end h_line='const uint c_ls = simd_sum((live && listed) ? 1u : 0u);'
+			h_from='(live && listed)' h_to='listed' ;;
+		watlisted) h_f=rm_rtwater_rs.metal h_fn=rm_rtw_rs_end
+			h_line='atomic_fetch_add_explicit(&counts[RM_RTW_C_LISTED], c_ls, memory_order_relaxed);'
+			h_from='atomic_fetch_add_explicit(&counts[RM_RTW_C_LISTED], c_ls, memory_order_relaxed);' h_to='(void)c_ls;' ;;
 	esac
 	h_n=$(hp_count "$rm_dir/$h_f" "$h_fn" "$h_line")
 	if [ "$h_n" != 1 ]; then
@@ -1571,7 +1583,7 @@ for hk in rsfmtpipe rsfmttex aofmtpipe aofmttex raysfrag rayshost u16frag u16r u
 	fi
 	rm -f "${tmp:?}/hp/$h_f"
 done
-[ "$hp_pins" -eq 21 ] && [ "$hp_mut" -eq 21 ] || bad "the host/shader pins: $hp_pins of 21 lines pinned, $hp_mut of 21 mutants refused"
+[ "$hp_pins" -eq 25 ] && [ "$hp_mut" -eq 25 ] || bad "the host/shader pins: $hp_pins of 25 lines pinned, $hp_mut of 25 mutants refused"
 # Slice 4: the shadows' counts from the fragment stage (rm_rts_rs_count, rm_rtshadow_rs_count.h) are the
 # kernels' line for line: its four sums and four adds are rm_rts_finish's and rm_rts_lo_finish's
 # (rm_rtshadow.metal) with the kernels' "s." dropped (the fragment's copies are masked for helper lanes),
@@ -1684,11 +1696,15 @@ mkdir "${tmp:?}/wire"
 # TASK25, the water's: the scene asks the back end (watset) with the rule's answer for this view's divisor
 # (watrule) and says what it took (wattaken); the back end's answers for a closed pass and one it cannot make
 # (watclosed, watpass); the trace takes the request once (watonce) and, where the pass was not bound and the
-# compute dispatch ran, refuses the pass from then on (watrefuse).
+# compute dispatch ran, refuses the pass from then on (watrefuse). The request is stored with the answer YES
+# (watwant) and read by the trace (watasked), which draws the pass (wattrace), runs the compute dispatch only
+# where the pass did not draw (watcompute) and tells the slot's reader which it was (watslot); closing the pass
+# forgets a refusal (watclose).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
 	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key \
 	rtsrscnt rtslocnt rtsrstake rtslotake rtslotime rtsrsdone rtsrcmd \
-	wattaken watset watrule watclosed watpass watonce watrefuse; do
+	wattaken watset watrule watclosed watpass watonce watrefuse \
+	watwant watasked wattrace watcompute watslot watclose; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1769,6 +1785,18 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 		watonce) w_f=rmb_rtwater.m; w_line='traced = forward = shown = blurred = rs_want = 0;'; w_to='traced = forward = shown = blurred = 0;' ;;
 		watrefuse) w_f=rmb_rtwater.m; w_fn=rmb_rtw_trace; w_line='if (rs_asked && !rs)'
 			w_next='rmb_rtw_rs_refuse("the pass could not be bound", NULL);'; w_from=$w_next; w_to='(void)rs;' ;;
+		watwant) w_f=rmb_rtwater.m; w_fn=rmb_rtw_set_stage; w_line='rs_want = 1;'; w_next='return RM_RTG_STAGE_READY_YES;'
+			w_from=$w_line; w_to='rs_want = 0;' ;;
+		watasked) w_f=rmb_rtwater.m
+			w_line='const int rs_asked = rs_want;   /* TASK25: this view'\''s trace on the render stage (rmb_rtw_set_stage) */'
+			w_to='const int rs_asked = 0;' ;;
+		wattrace) w_f=rmb_rtwater.m
+			w_line='rs = rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material);'; w_to='rs = 0;' ;;
+		watcompute) w_f=rmb_rtwater.m
+			w_line='if ((rs < 0) || (!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,'
+			w_to='if ((rs < 0) || (!(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,' ;;
+		watslot) w_f=rmb_rtwater.m; w_line='slot_rs[slot] = rs;'; w_to='slot_rs[slot] = 0;' ;;
+		watclose) w_f=rmb_rtwater.m; w_line='rs_want = rs_refused = 0;'; w_to='rs_want = 0;' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
@@ -1819,7 +1847,7 @@ else
 	fi
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
-[ "$wire_pins" -eq 34 ] && [ "$wire_mut" -eq 34 ] || bad "the stage's wiring: $wire_pins of 34 lines pinned, $wire_mut of 34 mutants refused"
+[ "$wire_pins" -eq 40 ] && [ "$wire_mut" -eq 40 ] || bad "the stage's wiring: $wire_pins of 40 lines pinned, $wire_mut of 40 mutants refused"
 seg 10.15 "; shadows', AO's and water's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,

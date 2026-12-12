@@ -34,10 +34,10 @@ there, and the move would have hidden the change in the diff.
 ## The fallback
 
 A pipeline that cannot be made, or a pass that cannot be bound, says so once on stderr, releases its
-pipelines and is not tried again until the water pass closes (`vid_restart`, `r_rt_water 0`, a map
-without water). The compute dispatch draws that same frame. The console's line follows with the next
-view: `ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size
-could not be made; the reason is on stderr)`.
+pipelines and is not tried again until the water pass closes (`vid_restart`, `r_rt_water 0`). The
+compute dispatch draws that same frame. The console's line follows with the next view:
+`ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could
+not be made; the reason is on stderr)`.
 
 ## `r_rt_stats 2`
 
@@ -81,10 +81,18 @@ validation and in an ASAN and UBSAN build.
 Under the Metal API and shader validation both paths ran with no message. Under the API validation
 alone the frames are those without it. Under the **shader** validation neither path repeats its own
 frames: two runs of `main`'s compute path at `r_rt_water_hits 0` differ in up to some 3,800 pixels of a
-frame, and the render stage does so at `1` as well, where whole SIMD groups lose a ray's result. The
-cause was not found. Without the shader validation every frame repeated, the one above aside.
+frame, and the render stage does so at `1` as well. No ray's result is lost: the pixels hit the water,
+but the values set in the eye ray's loop before it ends are gone after it, for 224 to 428 pixels of the
+four frames counted on the render stage and 1,651 to 1,936 on compute, and for none without the
+validation. Which frames it spoils follows the kind of instrumentation that is on. That points to the
+instrumented pipeline and not to an input the engine gives; the compiled code was not read. Without the
+shader validation every frame repeated, the one above aside.
 
 No time is given: the host's screen was locked, and this slice measures none.
+
+The bench cases with every effect at `r_rt_stage 1` now trace the water there too, so their stored
+baselines are of another configuration. The adapter reports `stage_shadows` and `stage_ao` and has no
+`stage_water` yet; the slice that measures adds it.
 
 ## What the sun needs
 
