@@ -32,12 +32,14 @@ scratch repository, with the attribute (clean, both lines kept) and without
 it (conflict).
 
 Three checks keep this directory in shape, and the gate runs them first, as
-its quick stage:
+part of its quick stage:
 
 - `tests/check-runbook-index.sh`: every card file has exactly one index line,
-  and every index line names a file that exists. An index line is
-  a Markdown list item with the card id as link text, a link to `../runbook/<CARD>.md`, a colon and the title. It also refuses a bare runbook
-  pointer in any Markdown file under `docs/`.
+  and every index line names a file that exists. An index line is a Markdown
+  list item with the card id as link text, a link to `../runbook/<CARD>.md`,
+  a colon and the title. It also refuses the bare word pair "the" and
+  "runbook" in any Markdown file under `docs/`, unless it opens a link's text:
+  name or link the card file instead.
 - `tests/check-runbook-headings.sh`: no card file holds the same `## `
   heading twice (headings inside fenced blocks do not count).
 - `tests/check-runbook-dedupe.sh`: the self-test of
