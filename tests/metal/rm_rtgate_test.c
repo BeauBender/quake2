@@ -120,7 +120,7 @@ test_format(void)
 	/* apple9 with both flags: the gate's answer is render-stage, but by default the compute passes run
 	   (TASK61: r_rt_stage 1 moves the shadows' queries), so the line names compute and how to ask */
 	CHECK(fmt_is(UPTO(9), 1, 1,
-		"ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)"));
+		"ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO and the water)"));
 	CHECK(fmt_is(UPTO(9), 1, 0, "ref_metal: ray tracing: compute path (apple9, supportsRaytracing)"));
 	CHECK(fmt_is(UPTO(11), 1, 0, "ref_metal: ray tracing: compute path (apple11, supportsRaytracing)"));
 

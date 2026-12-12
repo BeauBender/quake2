@@ -1255,11 +1255,11 @@ rmb_rt_bind_materials_fragment(id<MTLRenderCommandEncoder> enc, int mat_at, int 
 	return 1;
 }
 
-int
-rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, int geom_at)
+/* the buffers and the four words of rmb_rt_bind_geometry and its fragment twin; 0 when the map has none */
+static int
+rmb_rt_geometry(__strong id<MTLBuffer> *verts, __strong id<MTLBuffer> *idx, uint32_t *g)
 {
 	id<MTLBuffer> vb = map_vbuf ? rmb_static_buffer(map_vbuf) : nil, ib = map_ibuf ? rmb_static_buffer(map_ibuf) : nil;
-	uint32_t g[4];
 
 	if (!rt_open || !map_ntris || !vb || !ib || (vb.length / RM_WVERT_STRIDE > 0xffffffffUL) ||
 		(ib.length / 12 > 0xffffffffUL))
@@ -1272,6 +1272,39 @@ rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, i
 	g[2] = RM_WVERT_STRIDE / 16;
 	/* FIX92: the world's instance's first word (rmb_rt_frame's ibase), which no inline model's has: mtl_rtw_brush */
 	g[3] = (map_as[0] && (map_first[0] < 0xffffffffUL)) ? (uint32_t)map_first[0] : 0xffffffffu;
+	*verts = vb;
+	*idx = ib;
+	return 1;
+}
+
+int
+rmb_rt_bind_geometry_fragment(id<MTLRenderCommandEncoder> enc, int vert_at, int idx_at, int geom_at)
+{
+	id<MTLBuffer> vb = nil, ib = nil;
+	uint32_t g[4];
+
+	if (!enc || !rmb_rt_geometry(&vb, &ib, g))
+	{
+		return 0;
+	}
+
+	[enc setFragmentBuffer:vb offset:0 atIndex:(NSUInteger)vert_at];
+	[enc setFragmentBuffer:ib offset:0 atIndex:(NSUInteger)idx_at];
+	[enc setFragmentBytes:g length:sizeof(g) atIndex:(NSUInteger)geom_at];
+	return 1;
+}
+
+int
+rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, int geom_at)
+{
+	id<MTLBuffer> vb = nil, ib = nil;
+	uint32_t g[4];
+
+	if (!rmb_rt_geometry(&vb, &ib, g))
+	{
+		return 0;
+	}
+
 	[ce setBuffer:vb offset:0 atIndex:(NSUInteger)vert_at];
 	[ce setBuffer:ib offset:0 atIndex:(NSUInteger)idx_at];
 	[ce setBytes:g length:sizeof(g) atIndex:(NSUInteger)geom_at];

@@ -283,6 +283,85 @@ rm_rtw_lo_src(uint2 p, uint div, uint w, uint h)
 #define RM_RTW_C_LISTED 9  /* the compaction's list: its length, then the trace's threadgroups (x, y, z) */
 #define RM_RTW_C_ARGS 10
 
+/*
+ * TASK25: what a pixel's trace gives, and the three functions the compute
+ * kernels and the render stage's fragments (rm_rtwater_rs.metal) both
+ * call: rm_rtw_px_listed (the world-space path's list), rm_rtw_ss_px and
+ * rm_rtw_ws_px (the two traces); rm_rtw_px_count adds the counts. Each is
+ * always inline: a kernel then compiles to what it was with the code in
+ * its own body (TASK262). In the lo unit and the render stage's they take
+ * the view's divisor first (RM_RTW_LO_P, given by RM_RTW_LO_A).
+ */
+#define RM_RTW_SHARED static inline __attribute__((always_inline))
+
+#ifdef RM_RTW_LO_TU
+#define RM_RTW_LO_P constant rm_rtw_lo &lo,
+#define RM_RTW_LO_A lo,
+#else
+#define RM_RTW_LO_P
+#define RM_RTW_LO_A
+#endif
+
+struct rm_rtw_px
+{
+	float4 refl;        /* the reflection and the pixel's class, as the RGBA8Unorm output stores them */
+	float wd;           /* translucent water's distance from the eye, else 0 */
+	uint water, trans, eyes, from;
+};
+
+RM_RTW_SHARED rm_rtw_px
+rm_rtw_px_out(float3 rc, float wd, uint water, uint trans, uint eyes, uint from)
+{
+	rm_rtw_px s;
+
+	s.refl = float4(rc, float(mtl_rtw_class(water != 0, trans != 0, from)) / 255.0f);
+	s.wd = trans ? wd : 0.0f;
+	s.water = water;
+	s.trans = trans;
+	s.eyes = eyes;
+	s.from = from;
+	return s;
+}
+
+/*
+ * The pixel's share of the frame's counts, one atomic per SIMD group and
+ * count: ws for the world-space path's two more. live is false on a
+ * fragment's helper lane, which counts nothing; first is true on the one
+ * lane that adds the group's sums.
+ */
+RM_RTW_SHARED void
+rm_rtw_px_count(thread const rm_rtw_px &s, bool ws, bool live, bool first, device atomic_uint *counts)
+{
+	const uint water = live ? s.water : 0u, trans = live ? s.trans : 0u;
+	const uint c_op = simd_sum((water && !trans) ? 1u : 0u), c_tr = simd_sum(trans);
+	const uint c_ey = simd_sum(live ? s.eyes : 0u), c_li = simd_sum((water && (s.from == MTL_RTW_LIT)) ? 1u : 0u);
+	const uint c_sk = simd_sum((water && (s.from == MTL_RTW_SKY)) ? 1u : 0u);
+	const uint c_mi = simd_sum((water && (s.from == MTL_RTW_MISS)) ? 1u : 0u);
+	uint c_wo = 0, c_sb = 0;
+
+	if (ws)
+	{
+		c_wo = simd_sum((water && (s.from == (MTL_RTW_LIT | MTL_RTW_WS))) ? 1u : 0u);
+		c_sb = simd_sum((water && (s.from == (MTL_RTW_SKY | MTL_RTW_WS))) ? 1u : 0u);
+	}
+
+	if (first)
+	{
+		if (ws)
+		{
+			atomic_fetch_add_explicit(&counts[RM_RTW_C_WORLD], c_wo, memory_order_relaxed);
+			atomic_fetch_add_explicit(&counts[RM_RTW_C_SKYBOX], c_sb, memory_order_relaxed);
+		}
+
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_OPAQUE], c_op, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_TRANS], c_tr, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_EYE], c_ey, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_LIT], c_li, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_SKY], c_sk, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTW_C_MISS], c_mi, memory_order_relaxed);
+	}
+}
+
 /* 1 when the pixel is inside the view's viewport and the target */
 static bool
 rm_rtw_in_view(constant rm_rtw_view &v, uint2 px, uint w, uint h)
@@ -376,25 +455,11 @@ rm_fragment_rtw_mark(rm_rtw_cand_v in [[stage_in]])
  * on the list alone and writes every listed pixel of the reflection
  * target, so the compaction writes the others 0 (no water).
  */
-#ifndef RM_RTW_LO_TU
-kernel void
-rm_rtw_compact(
-#else
-kernel void
-rm_rtw_compact_lo(constant rm_rtw_lo &lo [[buffer(17)]],
-#endif
-		texture2d<uint, access::read> mat [[texture(0)]],
-		texture2d<float, access::write> refl [[texture(1)]],
-		texture2d<float, access::read> normal [[texture(2)]],
-		constant rm_rtw_view &v [[buffer(0)]],
-		device uint *list [[buffer(1)]],
-		device atomic_uint *counts [[buffer(2)]],
-		constant uint &cap [[buffer(3)]],
-		uint2 px [[thread_position_in_grid]])
+RM_RTW_SHARED bool
+rm_rtw_px_listed(RM_RTW_LO_P uint2 px, uint w, uint h, texture2d<uint, access::read> mat,
+		texture2d<float, access::read> normal, constant rm_rtw_view &v)
 {
-	const uint w = RM_RTW_PIC(refl, mat).get_width(), h = RM_RTW_PIC(refl, mat).get_height();
 	bool listed = false;
-	uint base = 0, k, total;
 
 	if (rm_rtw_in_view(v, RM_RTW_AT(px), w, h) && (RM_RTW_AT(px).x < mat.get_width()) &&
 		(RM_RTW_AT(px).y < mat.get_height()) && (w <= normal.get_width()) && (h <= normal.get_height()))
@@ -417,6 +482,30 @@ rm_rtw_compact_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, marks);
 	}
 
+	return listed;
+}
+
+#ifndef RM_RTW_RS_TU
+#ifndef RM_RTW_LO_TU
+kernel void
+rm_rtw_compact(
+#else
+kernel void
+rm_rtw_compact_lo(constant rm_rtw_lo &lo [[buffer(17)]],
+#endif
+		texture2d<uint, access::read> mat [[texture(0)]],
+		texture2d<float, access::write> refl [[texture(1)]],
+		texture2d<float, access::read> normal [[texture(2)]],
+		constant rm_rtw_view &v [[buffer(0)]],
+		device uint *list [[buffer(1)]],
+		device atomic_uint *counts [[buffer(2)]],
+		constant uint &cap [[buffer(3)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	const uint w = RM_RTW_PIC(refl, mat).get_width(), h = RM_RTW_PIC(refl, mat).get_height();
+	const bool listed = rm_rtw_px_listed(RM_RTW_LO_A px, w, h, mat, normal, v);
+	uint base = 0, k, total;
+
 	k = simd_prefix_exclusive_sum(listed ? 1u : 0u);
 	total = simd_sum(listed ? 1u : 0u);
 
@@ -437,6 +526,7 @@ rm_rtw_compact_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		refl.write(float4(0.0f), px);
 	}
 }
+#endif /* RM_RTW_RS_TU */
 
 #ifndef RM_RTW_LO_TU
 /* TASK158: the list's length held to its size, and the trace's threadgroups for an indirect dispatch */
@@ -620,33 +710,13 @@ rm_rtw_ss_at(constant rm_rtw_view &v, depth2d<float, access::read> depth, textur
  * not show too (FIX92; at 1 that is shaded). r_rt_water_hits 1 is
  * rm_rtw_trace_ws below.
  */
-#ifndef RM_RTW_LO_TU
-kernel void
-rm_rtw_trace(
-#else
-kernel void
-rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
-#endif
-		depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> normal [[texture(1)]],
-		texture2d<uint, access::read> mat [[texture(2)]],
-		texture2d<float, access::read> lit [[texture(3)]],
-		texture2d<float, access::write> refl [[texture(4)]],
-		texture2d<float, access::write> wdist [[texture(5)]],
-		constant rm_rtw_view &v [[buffer(0)]],
-		constant float *turb [[buffer(1)]],
-		instance_acceleration_structure ias [[buffer(2)]],
-		device const uint *inst [[buffer(3)]],
-		device const uchar *tmat [[buffer(4)]],
-		constant uint &ntris [[buffer(5)]],
-		device atomic_uint *counts [[buffer(6)]],
-		device const float4 *verts [[buffer(7)]],
-		device const uint *idx [[buffer(8)]],
-		constant rm_rtw_geom &g [[buffer(9)]],
-		uint2 px [[thread_position_in_grid]])
+RM_RTW_SHARED rm_rtw_px
+rm_rtw_ss_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
+		depth2d<float, access::read> depth, texture2d<float, access::read> normal, texture2d<uint, access::read> mat,
+		texture2d<float, access::read> lit, constant rm_rtw_view &v, constant float *turb,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, constant uint &ntris,
+		device const float4 *verts, device const uint *idx, constant rm_rtw_geom &g)
 {
-	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
-	const bool inside = (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
 	const float2 pc = float2(RM_RTW_AT(px)) + 0.5f;
 	const bool in_view = inside && (pc.x >= v.vp.x) && (pc.x < v.vp.x + v.vp.z) && (pc.y >= v.vp.y) &&
 		(pc.y < v.vp.y + v.vp.w);
@@ -868,43 +938,16 @@ rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		}
 	}
 
-	if (inside)
-	{
-		refl.write(float4(rc, float(mtl_rtw_class(water != 0, trans != 0, from)) / 255.0f), px);
-		wdist.write(float4(trans ? wd : 0.0f, 0.0f, 0.0f, 0.0f), px);
-	}
-
-	/* the frame's counts, one atomic per SIMD group and count */
-	{
-		const uint c_op = simd_sum((water && !trans) ? 1u : 0u), c_tr = simd_sum(trans);
-		const uint c_ey = simd_sum(eyes), c_li = simd_sum((water && (from == MTL_RTW_LIT)) ? 1u : 0u);
-		const uint c_sk = simd_sum((water && (from == MTL_RTW_SKY)) ? 1u : 0u);
-		const uint c_mi = simd_sum((water && (from == MTL_RTW_MISS)) ? 1u : 0u);
-
-		if (simd_is_first())
-		{
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_OPAQUE], c_op, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_TRANS], c_tr, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_EYE], c_ey, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_LIT], c_li, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_SKY], c_sk, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_MISS], c_mi, memory_order_relaxed);
-		}
-	}
+	return rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 }
 
-/*
- * r_rt_water_hits 1 (TASK158): TASK58's kernel on the compaction's list,
- * one pixel a thread, with world-space shading of a hit the picture does
- * not show (mtl_rtw_choose_ws): an alias model it does not show passed
- * over (mtl_rtw_ws_next), a hidden brush model shaded.
- */
+#ifndef RM_RTW_RS_TU
 #ifndef RM_RTW_LO_TU
 kernel void
-rm_rtw_trace_ws(
+rm_rtw_trace(
 #else
 kernel void
-rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
+rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 #endif
 		depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
@@ -912,7 +955,6 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		texture2d<float, access::read> lit [[texture(3)]],
 		texture2d<float, access::write> refl [[texture(4)]],
 		texture2d<float, access::write> wdist [[texture(5)]],
-		texture2d_array<float> lm [[texture(6)]],
 		constant rm_rtw_view &v [[buffer(0)]],
 		constant float *turb [[buffer(1)]],
 		instance_acceleration_structure ias [[buffer(2)]],
@@ -923,17 +965,37 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const float4 *verts [[buffer(7)]],
 		device const uint *idx [[buffer(8)]],
 		constant rm_rtw_geom &g [[buffer(9)]],
-		constant rm_rtw_texs &texs [[buffer(12)]],
-		constant rm_rtw_light *lights [[buffer(13)]],
-		device const uint *shade [[buffer(14)]],
-		constant uint &nshade [[buffer(15)]],
-		device const uint *list [[buffer(16)]],
-		uint tid [[thread_position_in_grid]])
+		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
-	const bool live = tid < atomic_load_explicit(&counts[RM_RTW_C_LISTED], memory_order_relaxed);
-	const uint2 px = live ? uint2(list[tid] & 0xffffu, list[tid] >> 16) : uint2(0xffffu);
-	const bool inside = live && (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
+	const bool inside = (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
+	const rm_rtw_px s = rm_rtw_ss_px(RM_RTW_LO_A px, inside, w, h, depth, normal, mat, lit, v, turb, ias, inst, tmat,
+			ntris, verts, idx, g);
+
+	if (inside)
+	{
+		refl.write(s.refl, px);
+		wdist.write(float4(s.wd, 0.0f, 0.0f, 0.0f), px);
+	}
+
+	rm_rtw_px_count(s, false, true, simd_is_first(), counts);
+}
+#endif /* RM_RTW_RS_TU */
+
+/*
+ * r_rt_water_hits 1 (TASK158): TASK58's kernel on the compaction's list,
+ * one pixel a thread, with world-space shading of a hit the picture does
+ * not show (mtl_rtw_choose_ws): an alias model it does not show passed
+ * over (mtl_rtw_ws_next), a hidden brush model shaded.
+ */
+RM_RTW_SHARED rm_rtw_px
+rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
+		depth2d<float, access::read> depth, texture2d<float, access::read> normal, texture2d<uint, access::read> mat,
+		texture2d<float, access::read> lit, texture2d_array<float> lm, constant rm_rtw_view &v, constant float *turb,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, constant uint &ntris,
+		device const float4 *verts, device const uint *idx, constant rm_rtw_geom &g,
+		constant rm_rtw_texs &texs, constant rm_rtw_light *lights, device const uint *shade, constant uint &nshade)
+{
 	const float2 pc = float2(RM_RTW_AT(px)) + 0.5f;
 	const bool in_view = inside && (pc.x >= v.vp.x) && (pc.x < v.vp.x + v.vp.z) && (pc.y >= v.vp.y) &&
 		(pc.y < v.vp.y + v.vp.w);
@@ -1178,34 +1240,57 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		}
 	}
 
+	return rm_rtw_px_out(rc, wd, water, trans, eyes, from);
+}
+
+#ifndef RM_RTW_RS_TU
+#ifndef RM_RTW_LO_TU
+kernel void
+rm_rtw_trace_ws(
+#else
+kernel void
+rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
+#endif
+		depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> normal [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> lit [[texture(3)]],
+		texture2d<float, access::write> refl [[texture(4)]],
+		texture2d<float, access::write> wdist [[texture(5)]],
+		texture2d_array<float> lm [[texture(6)]],
+		constant rm_rtw_view &v [[buffer(0)]],
+		constant float *turb [[buffer(1)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *tmat [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		device atomic_uint *counts [[buffer(6)]],
+		device const float4 *verts [[buffer(7)]],
+		device const uint *idx [[buffer(8)]],
+		constant rm_rtw_geom &g [[buffer(9)]],
+		constant rm_rtw_texs &texs [[buffer(12)]],
+		constant rm_rtw_light *lights [[buffer(13)]],
+		device const uint *shade [[buffer(14)]],
+		constant uint &nshade [[buffer(15)]],
+		device const uint *list [[buffer(16)]],
+		uint tid [[thread_position_in_grid]])
+{
+	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
+	const bool live = tid < atomic_load_explicit(&counts[RM_RTW_C_LISTED], memory_order_relaxed);
+	const uint2 px = live ? uint2(list[tid] & 0xffffu, list[tid] >> 16) : uint2(0xffffu);
+	const bool inside = live && (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
+	const rm_rtw_px s = rm_rtw_ws_px(RM_RTW_LO_A px, inside, w, h, depth, normal, mat, lit, lm, v, turb, ias, inst,
+			tmat, ntris, verts, idx, g, texs, lights, shade, nshade);
+
 	if (inside)
 	{
-		refl.write(float4(rc, float(mtl_rtw_class(water != 0, trans != 0, from)) / 255.0f), px);
-		wdist.write(float4(trans ? wd : 0.0f, 0.0f, 0.0f, 0.0f), px);
+		refl.write(s.refl, px);
+		wdist.write(float4(s.wd, 0.0f, 0.0f, 0.0f), px);
 	}
 
-	/* the frame's counts, one atomic per SIMD group and count */
-	{
-		const uint c_op = simd_sum((water && !trans) ? 1u : 0u), c_tr = simd_sum(trans);
-		const uint c_ey = simd_sum(eyes), c_li = simd_sum((water && (from == MTL_RTW_LIT)) ? 1u : 0u);
-		const uint c_sk = simd_sum((water && (from == MTL_RTW_SKY)) ? 1u : 0u);
-		const uint c_mi = simd_sum((water && (from == MTL_RTW_MISS)) ? 1u : 0u);
-		const uint c_wo = simd_sum((water && (from == (MTL_RTW_LIT | MTL_RTW_WS))) ? 1u : 0u);
-		const uint c_sb = simd_sum((water && (from == (MTL_RTW_SKY | MTL_RTW_WS))) ? 1u : 0u);
-
-		if (simd_is_first())
-		{
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_WORLD], c_wo, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_SKYBOX], c_sb, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_OPAQUE], c_op, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_TRANS], c_tr, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_EYE], c_ey, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_LIT], c_li, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_SKY], c_sk, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTW_C_MISS], c_mi, memory_order_relaxed);
-		}
-	}
+	rm_rtw_px_count(s, true, true, simd_is_first(), counts);
 }
+#endif /* RM_RTW_RS_TU */
 
 #ifndef RM_RTW_LO_TU
 /*
@@ -1322,7 +1407,7 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 	return float4(c.r, c.g, c.b, c.a);
 }
 
-#else /* RM_RTW_LO_TU */
+#elif !defined(RM_RTW_RS_TU)
 
 /*
  * r_rt_water_scale below 1 (TASK126 slice 5), the kernels the lo unit adds

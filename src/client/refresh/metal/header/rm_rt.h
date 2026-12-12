@@ -416,6 +416,9 @@ int rmb_rt_bind_materials(id<MTLComputeCommandEncoder> ce, int mat_at, int n_at)
  * it). 0, with nothing bound, when the map has none.
  */
 int rmb_rt_bind_geometry(id<MTLComputeCommandEncoder> ce, int vert_at, int idx_at, int geom_at);
+
+/* TASK25: the same for a fragment function on enc (the water's render-stage pass); 0, with nothing bound, as above or for enc nil */
+int rmb_rt_bind_geometry_fragment(id<MTLRenderCommandEncoder> enc, int vert_at, int idx_at, int geom_at);
 #endif
 
 #endif /* RM_RT_H */
