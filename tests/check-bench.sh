@@ -46,9 +46,10 @@
 #     at <state>/bridge.log neither read nor written);
 #   - what it starts itself (FIX354): t_lock_stop ends every process it
 #     started when it ends, also early (t_lock_stop_end plants one that TERM
-#     does not end), and neither it nor the whole check leaves a process
+#     does not end) and when the gate stops the check (t_stopped, within
+#     the gate's 10 s), and neither it nor the whole check leaves a process
 #     with the scratch directory in its arguments: one that is left is a
-#     failure that names its pid;
+#     failure that names its pid (t_end_look);
 #   - the wall-time bound: it stops a grandchild, bounds a command that
 #     ignores TERM, stops the work a command leaves running, ends a
 #     stopped command and its group with 124 (HOW=wall) at its wall
@@ -113,9 +114,8 @@
 # comm, the probe's own reason lost, BENCH_GATE_POLL or BENCH_QUIET_TTL
 # unchecked, a gate nap not cut, the probe built after the gate, the
 # snapshot's reader not named, a stub reader not printed by drift; and
-# four to this test itself: its fixture gc.sh with its standard error left
-# open, and t_lock_stop's clean-up dropped, without its KILL, or with a
-# scan that sees nothing (FIX354).
+# seven to this test itself: its fixture gc.sh with its standard error left
+# open, and six to the clean-up of what a case leaves running (FIX354).
 #
 # CHECK_BENCH_MUTANTS=0 (TASK257) runs every test and leaves out the
 # mutants' runs: each mutant is still made in its copy, and one that no
@@ -291,29 +291,55 @@ listed_same() {
 # "<pid>@<start time>" for each pid the case recorded (record, and a pid
 # file of its own) and, from case_mark, for each process below it and each
 # member of a process group one of these is in. The check's own group is
-# never taken as one. A word stands for a process only while that pid has
-# that start time.
+# never taken as one. The children of the case's own subshell count too
+# (CASE_SELF is its pid), so one a signal finds started and not yet
+# recorded is ended as well. A word stands for a process only while that
+# pid has that start time.
 CASE_ON=
+CASE_SELF=
 CASE_PIDS=
 CASE_LIVE=
-# The signals case_end sends, in order, and how long it waits after each
-# but the last. The mutants end-dropped and end-no-kill change CASE_SIGS.
+# The signals case_end sends, in order, and the seconds it waits after
+# each; how long it, and the check's cleanup, then look for what is left.
+# The mutants end-dropped and end-no-kill change CASE_SIGS.
 CASE_SIGS='TERM KILL'
 CASE_WAIT=12
+CASE_LOOK=5
+END_LOOK=30
+# stop_soon: a signal ends this run, or comes while it already ends. The
+# gate sends the check's group TERM and KILL 10 s later (gate_grace in
+# scripts/gate-checks.sh), so the clean-up has to be through well before
+# that: these waits, also for one that has begun (left_over's _lo_s).
+stop_soon() {
+	CASE_WAIT=2 CASE_LOOK=1 END_LOOK=1 _lo_s=1
+}
+# on_signal: from here a signal ends this shell through its EXIT trap, with
+# those waits. The trap runs once the command in the foreground has ended:
+# for the check's main shell that is the case, which the gate signals too
+# and which cleans up first.
+on_signal() {
+	trap 'stop_soon; STOPPED=129; exit 129' HUP
+	trap 'stop_soon; STOPPED=130; exit 130' INT
+	trap 'stop_soon; STOPPED=143; exit 143' TERM
+}
+STOPPED=
 # case_walk [<pid>]: sets CASE_LIVE to the words of the case's processes
 # that run now, <pid> included, and adds them to CASE_PIDS. 2 when ps does
-# not list this shell, so it cannot tell.
+# not list this shell, so it cannot tell, and CASE_LIVE is then an older
+# walk's.
 case_walk() {
-	_cw=$(ps -axww -o pid=,ppid=,pgid=,stat=,lstart= 2> /dev/null) || _cw=
+	# exec: this ps is then itself a child of this shell, told by its name
+	_cw=$(exec ps -axww -o pid=,ppid=,pgid=,stat=,lstart=,ucomm= 2> /dev/null) || _cw=
 	_cr=0
-	_cw=$(printf '%s\n' "$_cw" | awk -v self="$$" -v add="${1:-}" -v have="$CASE_PIDS" '
+	_cw=$(printf '%s\n' "$_cw" | awk -v self="$CASE_SELF" -v add="${1:-}" -v have="$CASE_PIDS" '
 		function take(p) { mine[p] = 1; if (pg[p] != pg[self]) grp[pg[p]] = 1; more = 1 }
-		$1 ~ /^[0-9]+$/ && $4 !~ /^Z/ { pp[$1] = $2; pg[$1] = $3; id[$1] = $1 "@" $5 "_" $6 "_" $7 "_" $8 "_" $9 }
+		$1 ~ /^[0-9]+$/ && $4 !~ /^Z/ { pp[$1] = $2; pg[$1] = $3; id[$1] = $1 "@" $5 "_" $6 "_" $7 "_" $8 "_" $9; name[$1] = $10 }
 		END {
 			if (!(self in pp)) exit 2
 			n = split(have, h, " ")
 			for (i = 1; i <= n; i++) { p = h[i]; sub(/@.*/, "", p); if (p in id && id[p] == h[i]) take(p) }
 			if (add in pp && add != self) take(add)
+			for (p in pp) if (pp[p] == self && name[p] != "ps") take(p)
 			while (more) {
 				more = 0
 				for (p in pp) if (p != self && !(p in mine) && (pp[p] in mine || pg[p] in grp)) take(p)
@@ -329,6 +355,12 @@ case_walk() {
 		esac
 	done
 	return 0
+}
+# case_live: CASE_LIVE as ps confirms it now, and empty when it cannot: no
+# signal goes to a pid on an older walk's word. Twice, since the signal
+# that ends the case may have ended the first ps.
+case_live() {
+	case_walk || case_walk || CASE_LIVE=
 }
 # case_mark [<pid>]: puts <pid> and what runs below it on the case's list;
 # nothing outside such a case.
@@ -365,7 +397,7 @@ left_over() {
 	while :; do
 		_lo_p=$(ps -axww -o pid=,stat=,args= 2> /dev/null) || _lo_p=
 		_lo_st=0
-		LEFT=$(printf '%s\n' "$_lo_p" | awk -v self="$$" -v d="/${tmp##*/}/" -v w="$*" -v t="$tmp" -v b="$REAL" '
+		LEFT=$(printf '%s\n' "$_lo_p" | awk -v self="$$" -v d="/${tmp##*/}/" -v w="$*" -v t="$tmp" -v b="$REAL" -v c="${REAL%/scripts/bench}" '
 			function mask(s, p, r,   i) {
 				while ((i = index(s, p)) > 0) s = substr(s, 1, i - 1) r substr(s, i + length(p))
 				return s
@@ -379,7 +411,7 @@ left_over() {
 				if (!hit) next
 				p = $1
 				sub(/^[ \t]*[0-9]+[ \t]+[^ \t]+[ \t]+/, "")
-				print "pid " p ": " substr(mask(mask($0, t, "<tmp>"), b, "<bench>"), 1, 200)
+				print "pid " p ": " substr(mask(mask(mask($0, t, "<tmp>"), b, "<bench>"), c, "<repo>"), 1, 200)
 			}
 			END { if (!seen) exit 2 }') || _lo_st=2
 		[ "$_lo_st" -eq 0 ] && [ -z "$LEFT" ] && return 1
@@ -408,17 +440,17 @@ left_none() {
 case_start() {
 	CASE_ON=1
 	CASE_PIDS=
+	# $$ is the check's main shell, in a subshell too
+	CASE_SELF=$(exec sh -c 'echo "$PPID"')
 	trap case_end EXIT
-	# a subshell that a signal ends runs no EXIT trap without these
-	trap 'exit 129' HUP
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
+	on_signal # without it a subshell that a signal ends runs no EXIT trap
 }
-# case_gone <seconds>: waits until none of the case's processes runs
+# case_gone: waits, CASE_WAIT seconds at most, until none of the case's
+# processes runs
 case_gone() {
 	_cg=0
 	while ! case_walk || [ -n "$CASE_LIVE" ]; do
-		[ "$_cg" -lt $(($1 * 10)) ] || return 1
+		[ "$_cg" -lt $((CASE_WAIT * 10)) ] || return 1
 		sleep 0.1
 		_cg=$((_cg + 1))
 	done
@@ -433,17 +465,17 @@ case_end() {
 	_ce=$?
 	set +e
 	unset -f kill ps 2> /dev/null
-	trap '' INT TERM HUP
+	trap stop_soon INT TERM HUP
 	for _sg in $CASE_SIGS; do
 		case_mark_files "${E:?}"/gc.* "${E:?}/s2/pid" "${E:?}/l2/pid"
-		case_walk
+		case_live
 		for _cp in $CASE_LIVE; do kill -s "$_sg" "${_cp%%@*}" 2> /dev/null; done
-		if case_gone "$CASE_WAIT"; then break; fi
+		if case_gone; then break; fi
 	done
 	_cm=
 	[ "$R" = "$REAL" ] || _cm=${R##*/}
 	# shellcheck disable=SC2086 # no word for the real tree
-	left_none 5 "${E##*/}" "${E##*/}" $_cm || _ce=1
+	left_none "$CASE_LOOK" "${E##*/}" "${E##*/}" $_cm || _ce=1
 	exit "$_ce"
 }
 
@@ -451,16 +483,18 @@ cleanup() {
 	# A signal inside a decoy window runs this with decoy's kill and ps
 	# still defined, so they go first (FIX171, round 2; t_decoy_term).
 	unset -f kill ps 2> /dev/null || true
+	trap stop_soon INT TERM HUP
 	# Stop any process this check started that still runs; nothing else.
 	stop_listed "${tmp:?}/pids"
 	# Then none may be left (FIX354): one that is, is named, and not ended
 	# here, since nothing recorded it. A lock shell that TERM reached just
 	# now may give its command 20 s.
-	left_none 30 "at its end" || _ok=
+	left_none "$END_LOOK" "at its end" || _ok=
 	rm -rf "${tmp:?}"
-	[ "${_ok:-}" = 1 ] || exit 1
+	[ "${_ok:-}" = 1 ] || exit "${STOPPED:-1}"
 }
 trap cleanup EXIT
+on_signal
 
 R=$REAL
 MUTANT=
@@ -1392,6 +1426,11 @@ stop_plant() {
 t_lock_stop() {
 	fresh stop
 	case_start
+	# the event file of a lock shell that dies without its own clean-up (a
+	# mutant's, or one case_end sends KILL) stays in TMPDIR: in here it goes
+	# with the scratch directory
+	mkdir "${E:?}/tmp"
+	export TMPDIR="${E:?}/tmp"
 	grandchild "${E:?}"
 	: > "${E:?}/log"
 	[ -z "$STOP_PLANT" ] || stop_plant
@@ -1610,6 +1649,101 @@ t_lock_stop_end() {
 	done < "${tmp:?}/stop/plant"
 	[ -z "$_sr" ] || bad "stop-end: t_lock_stop ended and left what it started running: pid$_sr; it said: $(tr '\n' ' ' < "${tmp:?}/stop-end.out")"
 	[ "$_se" -eq 3 ] || bad "stop-end: wanted the planted early end's status 3 with nothing left, got $_se: $(tr '\n' ' ' < "${tmp:?}/stop-end.out")"
+	[ "$fails" -eq 0 ]
+}
+
+# t_stopped (FIX354): the gate stops the check, TERM to its group and KILL
+# 10 s later. A shell stands for the check's main shell (its own scratch
+# directory, cleanup and traps) and runs a case in the foreground that has
+# started a command which ignores TERM, in a process group of its own, so
+# neither signal of the gate reaches it. The case does not record it, so
+# only the walk over the case's own children finds it. Within the 10 s the command must be
+# gone and the scratch directory too. What is left is ended here.
+t_stopped() {
+	fresh stopped
+	grandchild "${E:?}"
+	_sd=${E:?}/${tmp##*/}-sub
+	set -m
+	(
+		set +m
+		tmp=$_sd
+		mkdir "${tmp:?}"
+		: > "${tmp:?}/pids"
+		trap cleanup EXIT
+		on_signal
+		(
+			E=${tmp:?}/case
+			mkdir "${E:?}"
+			case_start
+			set -m
+			sh "${E:?}/../../stubborn.sh" "${E:?}/plant.pid" "${E:?}/log" &
+			set +m
+			wait_file 10 "${E:?}/plant.pid" || exit 4
+			_pp=$(cat "${E:?}/plant.pid")
+			printf '%s %s\n' "$_pp" "$(pid_id "$_pp")" > "${E:?}/../../plant"
+			while :; do sleep 0.1; done
+		)
+	) > "${E:?}/out" 2>&1 &
+	_h=$!
+	set +m
+	record "$_h"
+	wait_file 15 "${E:?}/plant" || bad "stopped: the planted command never started: $(cat "${E:?}/out")"
+	kill -s TERM -- "-$_h"
+	_sr=
+	if ! wait_gone 10 "$_h"; then
+		kill -s KILL -- "-$_h"
+		_sr=" the check still ran 10 s after TERM;"
+		wait_gone 5 "$_h" || _sr="$_sr and 5 s after KILL;"
+	fi
+	_st=0
+	collect "$_h" 2> /dev/null || _st=$?
+	read -r _sp _si < "${E:?}/plant" || true
+	if pid_same "${_sp:-}" "${_si:-}"; then
+		kill -KILL "$_sp" 2> /dev/null || true
+		_sr="$_sr the planted command, pid $_sp, still ran;"
+	fi
+	[ ! -e "$_sd" ] || _sr="$_sr the scratch directory is left;"
+	[ -z "$_sr" ] || bad "stopped: after the gate's TERM and KILL:$_sr it said: $(tr '\n' ' ' < "${E:?}/out")"
+	[ "$_st" -eq 143 ] || bad "stopped: wanted exit 143 on TERM, got $_st: $(tr '\n' ' ' < "${E:?}/out")"
+	[ "$fails" -eq 0 ]
+}
+
+# t_end_look (FIX354): the check's cleanup fails the check, and names the
+# pid, when a process has the scratch directory in its arguments, with the
+# checkout's path not printed; and case_end signals nothing when ps gives no
+# answer, whatever an older walk found, and says that it cannot tell.
+t_end_look() {
+	fresh look
+	printf '%s\n' 'n=0' 'while [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done' > "${E:?}/loop.sh"
+	_sd=${E:?}/${tmp##*/}-sub
+	start sh "${E:?}/loop.sh" "${REAL%/scripts/bench}/zzq" "$_sd/zzq"
+	_v=$BG
+	_st=0
+	(
+		tmp=$_sd
+		mkdir "${tmp:?}"
+		: > "${tmp:?}/pids"
+		_ok=1 END_LOOK=0
+		trap cleanup EXIT
+		exit 0
+	) > "${E:?}/out" 2>&1 || _st=$?
+	[ "$_st" -eq 1 ] && grep -q "still runs with the scratch path in its arguments: pid $_v: " "${E:?}/out" ||
+		bad "look: the check's cleanup did not fail (status $_st) and name pid $_v, left with the scratch path: $(cat "${E:?}/out")"
+	if grep -qF -- "${REAL%/scripts/bench}" "${E:?}/out"; then bad "look: the cleanup printed the checkout's path"; fi
+	mkdir "${E:?}/bin"
+	printf '#!/bin/sh\nexit 1\n' > "${E:?}/bin/ps"
+	chmod +x "${E:?}/bin/ps"
+	_st=0
+	(
+		case_start
+		CASE_LIVE="$_v@an_older_walk" CASE_WAIT=0 CASE_LOOK=0
+		PATH=${E:?}/bin:$PATH
+		exit 0
+	) > "${E:?}/out" 2>&1 || _st=$?
+	pid_running "$_v" || bad "look: with no answer from ps, case_end signalled pid $_v on an older walk's word"
+	[ "$_st" -eq 1 ] && grep -q 'cannot tell whether a process was left running' "${E:?}/out" ||
+		bad "look: with no answer from ps, case_end did not fail (status $_st) and say that it cannot tell: $(cat "${E:?}/out")"
+	{ ended 0 "$_v" && collect "$_v"; } 2> /dev/null || true
 	[ "$fails" -eq 0 ]
 }
 
@@ -4108,7 +4242,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
@@ -4190,8 +4324,8 @@ else
 	echo "$me: mutant gc-notice: caught by t_lock_stop ($(grep -v "^$me:   " "${tmp:?}/mutant.gc-notice.out" | sed -n 1p | sed "s/^$me: //"))"
 fi
 # FIX354: the clean-up of t_lock_stop, of this file too: dropped, without
-# its KILL, and the scan for what is left seeing nothing. Each runs
-# t_lock_stop_end, whose planted command only that clean-up ends.
+# its KILL, the scan for what is left seeing nothing, the long waits kept
+# after a signal, a signal on an older walk's word, and the scan not made.
 # own_mutant <name> <function that makes it> <test> <text of the failure>
 own_mutant() {
 	if [ -n "$mskip" ]; then
@@ -4206,13 +4340,19 @@ own_mutant() {
 		echo "$me: mutant $1 failed $3 for another reason: $(sed -n 1p "${tmp:?}/mutant.$1.out")"
 		return 1
 	fi
-	echo "$me: mutant $1: caught by $3 ($(sed -n 1p "${tmp:?}/mutant.$1.out" | sed "s/^$me: //"))"
+	echo "$me: mutant $1: caught by $3 ($(grep -F -- "$4" "${tmp:?}/mutant.$1.out" | sed -n "1s/^$me: //p"))"
 }
 end_dropped() { CASE_SIGS=; }
 end_no_kill() { CASE_SIGS=TERM; }
 scan_blind() { left_over() { return 1; }; }
-own_mutant end-dropped end_dropped t_lock_stop_end 'left what it started running: pid' || mfail=1
-own_mutant end-no-kill end_no_kill t_lock_stop_end 'left what it started running: pid' || mfail=1
+long_waits() { stop_soon() { :; }; }
+stale_walk() { case_live() { case_walk || :; }; }
+look_dropped() { left_none() { :; }; }
+own_mutant end-dropped end_dropped t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
+own_mutant end-no-kill end_no_kill t_lock_stop_end 'still runs with the scratch path in its arguments: pid' || mfail=1
+own_mutant long-waits long_waits t_stopped 'still ran; the scratch directory is left;' || mfail=1
+own_mutant stale-walk stale_walk t_end_look "on an older walk's word" || mfail=1
+own_mutant look-dropped look_dropped t_end_look "the check's cleanup did not fail" || mfail=1
 own_mutant scan-blind scan_blind t_lock_stop_end 'the scan for what is left does not see pid' || mfail=1
 mutant drift-no-t core/stats.sh 'lo = mn - t; hi = mx + t' 'lo = mn; hi = mx' t_drift || mfail=1
 mutant core-names-game core/common.sh '' '# the Quake II adapter' t_generic || mfail=1
