@@ -39,6 +39,9 @@
  *   after the trace in the same encoder while r_rt_temporal is above 0;
  * - rm_fragment_rtsun_show, r_rt_sun_show's two views over the resolve.
  *
+ * rm_rtsun_rs.metal compiles this file again for the render stage's
+ * fragments (r_rt_stage 1, TASK25), which call the same trace.
+ *
  * =======================================================================
  */
 
