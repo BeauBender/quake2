@@ -11,12 +11,13 @@
 #       report and no atos under the options of that file, also with a
 #       UBSAN_OPTIONS of the command's own, and under the defaults the engine
 #       and yq2test carry (the block of src/backends/unix/system.c, compiled
-#       here with the engine's -fvisibility=hidden), each sanitizer alone included. atos is a stand-in, first in
-#       PATH, that says it was called and returns, so nothing here can hang
-#       and Developer mode does not matter. The same program with symbolize=1
-#       must call it: that shows the stand-in is found.
-# Mutants: a script without the source line, and one whose options lack the
-# word.
+#       here with the engine's -fvisibility=hidden), each sanitizer alone
+#       included. atos is a stand-in, first in PATH, that says it was called
+#       and returns, so nothing here can hang and Developer mode does not
+#       matter. The same program with symbolize=1 must call it: that shows the
+#       stand-in is found.
+# Mutants: a script without the source line, one whose options lack the word,
+# and a new one that builds and echoes on one line.
 #
 # Usage: tests/check-sanitizer-options.sh
 set -eu
@@ -30,7 +31,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-sanitizer-options.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 
 # (a)
-builds() { grep -v -e '^[[:space:]]*#' -e 'echo ' "$1" | grep -q -e '-fsanitize='; } # <script>: it builds with a sanitizer
+# <script>: it builds with a sanitizer. A comment or an echo line may name the flag; an echo after a command does not hide it
+builds() { grep -vE '^[[:space:]]*(#|echo )' "$1" | grep -q -e '-fsanitize='; }
 assert_script() # <script>: prints the first fault
 {
 	grep -v '^[[:space:]]*#' "$1" > "${tmp:?}/code" || :
@@ -59,6 +61,8 @@ grep -v '^\. tests/lib/sanitize\.sh$' tests/check-refrecord.sh > "${tmp:?}/m1.sh
 refused "no source line" "does not source" "${tmp:?}/m1.sh"
 sed 's/symbolize=0://' tests/check-refrecord.sh > "${tmp:?}/m2.sh"
 refused "options without the word" "without symbolize=0" "${tmp:?}/m2.sh"
+printf '%s\n' 'cc -fsanitize=address -o "$1/p" p.c || { echo "no build"; exit 1; }' '"$1/p"' > "${tmp:?}/m3.sh"
+refused "a build with an echo on its line" "does not source" "${tmp:?}/m3.sh"
 
 # (b)
 ran="not macOS, the programs were not run"

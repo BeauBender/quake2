@@ -77,7 +77,8 @@ static qboolean user_cfgdir = false;
 /*
  * The sanitizers' defaults. To name the frames of a report their runtime
  * starts atos on this process, which waits for ever where Developer mode
- * is off, the default on a Mac. ASAN_OPTIONS=symbolize=1 asks for it.
+ * is off, the default on a Mac. ASAN_OPTIONS=symbolize=1 asks for it
+ * (UBSAN_OPTIONS=symbolize=1 in a build with UBSAN=1 alone).
  * The runtime is a library, so it finds them only when they are exported.
  */
 __attribute__((visibility("default"))) const char *__asan_default_options(void);

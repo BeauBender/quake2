@@ -846,7 +846,8 @@ c_seq_hardlink() {
 
 CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
-# cases <grant binary> [case]: runs the cases (or one), each in a subshell
+# cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
+# to the first that fails), each in a subshell
 # with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL.
 # It runs in a subshell of its own: its output goes to a file, and a fail
 # here (say, a case directory that cannot be made) must end only this call,
@@ -863,6 +864,7 @@ cases() (
 			"c_$(printf '%s' "$cname" | tr - _)"
 			echo "PASS $cname"
 		) || _rc=1
+		[ "$_rc" = 0 ] || [ "${FIRST_FAIL:-0}" = 0 ] || break
 	done
 	return "$_rc"
 )
@@ -964,7 +966,14 @@ part=cases
 cases "$tmp/grant" > "$tmp/cases.out" 2>&1 || { cat "$tmp/cases.out" >&2; fail "a case failed"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/cases.out") cases pass"
 part="cases under -fsanitize=address,undefined"
+# A grant that dies of a sanitizer error sends no event, and each wait for one
+# lasts BOUND: one plain call first, whose status says it at once, and then no
+# case after the first that fails (FIX358).
+mkdir -m 700 "$tmp/san-state" || fail "cannot make the state of the first sanitizer call"
 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+	"$tmp/grant-san" --dir "$tmp/san-state" --cpu 1 --wait "$BOUND" -- /usr/bin/true < /dev/null > "$tmp/san.out" 2>&1 ||
+	{ cat "$tmp/san.out" >&2; fail "a plain call failed under -fsanitize=address,undefined"; }
+FIRST_FAIL=1 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/san.out") cases pass under -fsanitize=address,undefined"
 
