@@ -128,9 +128,12 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: the Ray traced presentation traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with `r_metalfx 0`: the Ray traced presentation's own scaler, the overlay reading `r_metalfx` as 2, traced at half the view's size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK190) |
 | `models` | the world plus entities: models, sprites, beams, the view weapon |
-| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames and still passes, so look for the `r_md5:` lines in the log; recorded with `PINS_SEED` (TASK270) |
-| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models the Ray traced presentation lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the files it draws `rtprimary-models`' frames, so look for the `r_md5:` lines in the log; recorded with `PINS_SEED` |
-| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the Metal renderer's shadows from dynamic lights cast by the MD5's shape (TASK270 slice 2); without the files it draws `rt-shadows-entities`' frames; recorded with `PINS_SEED` |
+| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames, its log lacks the `MD5 loaded` line the scenario names and `record` fails (*The log line* below); recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models the Ray traced presentation lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the files it draws `rtprimary-models`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
+| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the Metal renderer's shadows from dynamic lights cast by the MD5's shape (TASK270 slice 2); without the files it draws `rt-shadows-entities`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
+| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's `MD5 loaded` line (FIX357) |
+| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's `MD5 loaded` line (FIX357) |
+| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's `MD5 loaded` line (FIX357) |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
@@ -257,6 +260,38 @@ exited 0 and logged nothing unusual, and the record held other frames
   written in lower case, in the header comment; one in another case
   (`// Frames`, `DEMO1.dm2`) or below the first line that is not a
   comment is refused before an engine runs, never skipped.
+
+### The log line
+
+Some scenarios show something only when the engine took a path that it may
+leave without an error. With `r_md5 1` a model whose MD5 files are not there
+is drawn from its MD2, and a record of `models-md5` without the files held
+`models`' frames and passed (FIX357). Such a scenario names a text the run
+must log, in its header comment:
+
+```
+// log-line r_md5: models/monsters/infantry/tris.md2: MD5 loaded
+```
+
+- `record` fails when no line of the engine's log holds that text, with one
+  line that names the text and the scenario, and leaves the pin incomplete.
+  `replay` fails the same way on the replayed run's log. `compare` reads the
+  log beside the reference's frames and then the one beside the candidate's,
+  and refuses the pair when either lacks it.
+- The rule is the same for every renderer. `gl1`, `gl3` and `soft` draw no
+  MD5, so they cannot record a scenario that names one, and a host without the
+  imported files cannot either: the failure says which line is missing. Each
+  `record` is a command of its own, so the other scenarios of a round are not
+  affected. To run these, import the files first (`import_md5`,
+  `doc/040_cvarlist.md`, `r_md5`).
+- The text is matched as it stands, anywhere in a line, case included. It is
+  printable ASCII with single spaces. A file holds at most one such line, in
+  lower case and in the header; a second one, one in another case, an empty
+  one or one below the first line that is not a comment is refused before an
+  engine runs.
+- It says that the file was loaded, not that it was drawn in every frame. For
+  that, `metal_stats 1` prints how many entities were drawn from an MD5 and how
+  many from their MD2 for want of room (`doc/040_cvarlist.md`).
 
 A new scenario gets its count from the scenario it is derived from: all
 of them play the same demo, so it copies the `// frames demo1.dm2 689`
@@ -663,7 +698,12 @@ or the `demos/` in it, is by its physical path inside `PINS_BASEDIR` or a
 part of this repository git does not ignore, and refuses when the demo,
 the script copy or the log is a symbolic link.
 
-The one script so far, `water`, loads `base1`, puts the camera over its
+There are four scripts. `monster` and `item` (FIX357) spawn an infantry and a
+jacket armor in front of the player at `base1`'s start and record them from
+there, for `monster-md5` and `item-md5`; `lowsky` (TASK56) turns the player in
+place at `fact2`'s start, for `rt-sun` and `weapon-md5`.
+
+The first, `water`, loads `base1`, puts the camera over its
 large pool and then under the surface, and records `water.dm2`. A run
 took 17 to 47 seconds on a shared host (load average 6 to 232). Run it
 once:
