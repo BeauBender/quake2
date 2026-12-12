@@ -11,7 +11,8 @@
  * The pure part of ref_metal's MD5 models (TASK270),
  * src/client/refresh/metal/rm_md5pure.c: the file and skin names, the
  * decision to draw the MD5 or the MD2, the frame map, the index and
- * texture coordinate lists, the nearest light normal and the lerp. The
+ * texture coordinate lists, the points a texture seam splits and their
+ * normals, the nearest light normal and the lerp. The
  * models are built in memory; no game data is used.
  *
  * =======================================================================
@@ -221,6 +222,20 @@ TEST(rm_md5_accept_decisions)
 	}
 }
 
+TEST(rm_md5_file_reasons)
+{
+	T_EQ_INT(rm_md5_file_why(-1, RM_MD5_NOMESH), RM_MD5_NOMESH);
+	T_EQ_INT(rm_md5_file_why(-1, RM_MD5_NOANIM), RM_MD5_NOANIM);
+	T_EQ_INT(rm_md5_file_why(0, RM_MD5_NOMESH), RM_MD5_NODATA);
+	T_EQ_INT(rm_md5_file_why(1, RM_MD5_NOMESH), RM_MD5_OK);
+	T_EQ_INT(rm_md5_file_why(MD5_MAX_FILE, RM_MD5_NOMESH), RM_MD5_OK);
+	T_EQ_INT(rm_md5_file_why(MD5_MAX_FILE + 1, RM_MD5_NOMESH), RM_MD5_TOOBIG);
+
+	/* the text names the cap as a number */
+	T_EQ_INT(MD5_MAX_FILE, 16 * 1024 * 1024);
+	T_CHECK(strstr(rm_md5_why_text(RM_MD5_TOOBIG), "16 MB") != NULL);
+}
+
 TEST(rm_md5_frame_map)
 {
 	T_EQ_INT(rm_md5_frame(0, 1), 0);
@@ -264,6 +279,321 @@ TEST(rm_md5_index_list)
 	t_model_free(&m);
 }
 
+/* Two joints: 0 at the origin, 1 wherever a test puts it. Meshes over weights w, one weight a vertex: vertex k of
+ * mesh i has weight vw[i][k]. Every array is the caller's. */
+#define T_SEAM_VERTS 8
+
+typedef struct
+{
+	md5_joint_t joints[2];
+	md5_pose_t pose[2];
+	md5_mesh_t meshes[2];
+	md5_vert_t verts[2][T_SEAM_VERTS];
+	md5_model_t model;
+	float pos[2 * T_SEAM_VERTS * 3], own[2 * T_SEAM_VERTS * 3], nrm[2 * T_SEAM_VERTS * 3];
+	unsigned short same[2 * T_SEAM_VERTS], idx[64];
+	float sum[2 * T_SEAM_VERTS][4];
+	long nv, points;
+} t_seam_t;
+
+static void
+t_seam_mesh(t_seam_t *s, int i, md5_weight_t *w, int nw, const int *vw, int nv, int (*tris)[3], int nt)
+{
+	md5_mesh_t *m = &s->meshes[i];
+	int k;
+
+	for (k = 0; k < nv; k++)
+	{
+		s->verts[i][k].st[0] = k / 10.0f;
+		s->verts[i][k].start_weight = vw[k];
+		s->verts[i][k].num_weights = 1;
+	}
+
+	m->num_verts = nv;
+	m->verts = s->verts[i];
+	m->num_weights = nw;
+	m->weights = w;
+	m->num_tris = nt;
+	m->tris = tris;
+	s->model.num_meshes = i + 1;
+}
+
+static void
+t_seam_start(t_seam_t *s)
+{
+	memset(s, 0, sizeof(*s));
+	s->model.num_joints = 2;
+	s->model.joints = s->joints;
+	s->model.meshes = s->meshes;
+	s->pose[0].orient[3] = s->pose[1].orient[3] = 1.0f;
+}
+
+/* the model skinned as rm_md5.c skins it: own holds MD5_SkinMesh's normals, nrm the points' */
+static void
+t_seam_run(t_seam_t *s)
+{
+	long ni;
+	int i;
+
+	s->nv = 0;
+
+	for (i = 0; i < s->model.num_meshes; i++)
+	{
+		T_REQUIRE(MD5_SkinMesh(&s->model, i, s->pose, 2, s->pos + 3 * s->nv, s->own + 3 * s->nv, T_SEAM_VERTS,
+				NULL) == MD5_OK);
+		s->nv += s->meshes[i].num_verts;
+	}
+
+	ni = rm_md5_indices(&s->model, s->idx, 64);
+	T_REQUIRE(ni > 0);
+	s->points = rm_md5_points(&s->model, s->same, 2 * T_SEAM_VERTS);
+	memcpy(s->nrm, s->own, sizeof(s->nrm));
+	rm_md5_point_normals(s->nv, s->pos, s->idx, ni, s->same, s->sum, s->nrm);
+}
+
+/* how far apart the shell (four units out) puts vertices a and b, which are at one place */
+static double
+t_seam_gap(const t_seam_t *s, int a, int b)
+{
+	const float move[3] = { 0, 0, 0 }, front[3] = { 1, 1, 1 };
+	float out[2 * T_SEAM_VERTS][4];
+	double d = 0;
+	int k;
+
+	rm_md5_lerp(s->nv, s->pos, s->pos, s->nrm, 1, move, front, move, out);
+
+	for (k = 0; k < 3; k++)
+	{
+		d += (out[a][k] - out[b][k]) * (double)(out[a][k] - out[b][k]);
+	}
+
+	return sqrt(d);
+}
+
+/* vertex v's normal is the unit vector along (x, y, z) */
+static int
+t_seam_is(const float *nrm, int v, double x, double y, double z)
+{
+	const double l = sqrt(x * x + y * y + z * z);
+
+	return (fabs(nrm[3 * v] - x / l) < 1e-6) && (fabs(nrm[3 * v + 1] - y / l) < 1e-6) &&
+		   (fabs(nrm[3 * v + 2] - z / l) < 1e-6);
+}
+
+/* the corner points of a box: 0 to 2 the top's, 3 below 1 */
+static md5_weight_t t_box[] = {
+	{ 0, 1, { 0, 0, 10 } }, { 0, 1, { 10, 0, 10 } }, { 0, 1, { 10, 10, 10 } }, { 0, 1, { 10, 0, 0 } }
+};
+
+TEST(rm_md5_seam_one_normal)
+{
+	/* the top (up) and the side (along x) meet at a 90 degree edge, whose two points a texture seam splits: vertices
+	 * 1 and 4, 2 and 5 */
+	const int vw[] = { 0, 1, 2, 3, 1, 2 };
+	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+	t_seam_t s;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, t_box, 4, vw, 6, tris, 2);
+	t_seam_run(&s);
+
+	T_CHECK(t_seam_is(s.own, 1, 0, 0, 1));
+	T_CHECK(t_seam_is(s.own, 4, 1, 0, 0));
+	T_EQ_INT(s.points, 2);
+	T_EQ_INT(s.same[0], 0);
+	T_EQ_INT(s.same[1], 1);
+	T_EQ_INT(s.same[3], 3);
+	T_EQ_INT(s.same[4], 1);
+	T_EQ_INT(s.same[5], 2);
+	T_CHECK(t_seam_is(s.nrm, 1, 1, 0, 1));
+	T_CHECK(memcmp(&s.nrm[3 * 1], &s.nrm[3 * 4], 3 * sizeof(float)) == 0);
+	T_CHECK(memcmp(&s.nrm[3 * 2], &s.nrm[3 * 5], 3 * sizeof(float)) == 0);
+	T_EQ_FLT(t_seam_gap(&s, 1, 4), 0.0f);
+	T_EQ_FLT(t_seam_gap(&s, 2, 5), 0.0f);
+
+	/* the vertices of no seam keep theirs to the bit */
+	T_CHECK(memcmp(&s.nrm[0], &s.own[0], 3 * sizeof(float)) == 0);
+	T_CHECK(memcmp(&s.nrm[3 * 3], &s.own[3 * 3], 3 * sizeof(float)) == 0);
+
+	/* too little room */
+	T_EQ_INT(rm_md5_points(&s.model, s.same, 5), -1);
+}
+
+TEST(rm_md5_seam_area_weights)
+{
+	/* the side's triangle three times the top's area: the sum leans to it as one mesh's would */
+	md5_weight_t w[] = {
+		{ 0, 1, { 0, 0, 10 } }, { 0, 1, { 10, 0, 10 } }, { 0, 1, { 10, 10, 10 } }, { 0, 1, { 10, 0, -20 } }
+	};
+	const int vw[] = { 0, 1, 2, 3, 1, 2 };
+	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+	t_seam_t s;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, w, 4, vw, 6, tris, 2);
+	t_seam_run(&s);
+	T_CHECK(t_seam_is(s.nrm, 1, 3, 0, 1));
+	T_CHECK(t_seam_is(s.nrm, 4, 3, 0, 1));
+}
+
+TEST(rm_md5_seam_three_copies)
+{
+	/* the corner of a box, one vertex a face: up, along x, and against y */
+	md5_weight_t w[] = {
+		{ 0, 1, { 0, 0, 10 } }, { 0, 1, { 10, 0, 10 } }, { 0, 1, { 10, 10, 10 } }, { 0, 1, { 10, 0, 0 } }
+	};
+	const int vw[] = { 1, 0, 2, 1, 2, 3, 1, 3 };
+	int tris[][3] = { { 1, 2, 0 }, { 3, 4, 5 }, { 1, 6, 7 } };
+	t_seam_t s;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, w, 4, vw, 8, tris, 3);
+	t_seam_run(&s);
+	T_EQ_INT(s.points, 3);
+	T_EQ_INT(s.same[3], 0);
+	T_EQ_INT(s.same[6], 0);
+	T_CHECK(t_seam_is(s.nrm, 0, 1, -1, 1));
+	T_CHECK(memcmp(&s.nrm[0], &s.nrm[3 * 3], 3 * sizeof(float)) == 0);
+	T_CHECK(memcmp(&s.nrm[0], &s.nrm[3 * 6], 3 * sizeof(float)) == 0);
+	T_EQ_FLT(t_seam_gap(&s, 0, 3), 0.0f);
+	T_EQ_FLT(t_seam_gap(&s, 3, 6), 0.0f);
+}
+
+TEST(rm_md5_seam_other_weights)
+{
+	/* vertices 4 and 5 hang on joint 1, so they meet 1 and 2 only while it is at the origin: other points */
+	md5_weight_t w[] = {
+		{ 0, 1, { 0, 0, 10 } }, { 0, 1, { 10, 0, 10 } }, { 0, 1, { 10, 10, 10 } }, { 1, 1, { 10, 0, 0 } },
+		{ 1, 1, { 10, 0, 10 } }, { 1, 1, { 10, 10, 10 } }
+	};
+	const int vw[] = { 0, 1, 2, 3, 4, 5 };
+	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+	t_seam_t s;
+	int f, v;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, w, 6, vw, 6, tris, 2);
+
+	for (f = 0; f < 2; f++)
+	{
+		s.pose[1].pos[0] = 25.0f * f;
+		t_seam_run(&s);
+		T_EQ_INT(s.points, 0);
+
+		for (v = 0; v < 6; v++)
+		{
+			T_EQ_INT(s.same[v], v);
+		}
+
+		T_CHECK(memcmp(s.nrm, s.own, 6 * 3 * sizeof(float)) == 0);
+		T_EQ_FLT(s.pos[3 * 4] - s.pos[3 * 1], 25.0f * f);
+	}
+
+	/* each field of a weight, and the count, tells two points apart; the sign of a zero does not */
+	{
+		md5_weight_t two[] = { { 0, 1, { 0, 5, 5 } }, { 0, 1, { 0, 5, 5 } } };
+		const int one[] = { 0, 1, 1 };
+		int tri[][3] = { { 0, 1, 2 } };
+		const md5_weight_t w0 = two[0];
+		unsigned short same[3];
+
+		t_seam_start(&s);
+		t_seam_mesh(&s, 0, two, 2, one, 3, tri, 1);
+		T_EQ_INT(rm_md5_points(&s.model, same, 3), 1);
+		T_EQ_INT(same[1], 0);
+		T_EQ_INT(same[2], 0);
+		two[1].pos[0] = -0.0f;
+		rm_md5_points(&s.model, same, 3);
+		T_EQ_INT(same[1], 0);
+		two[1].joint = 1;
+		rm_md5_points(&s.model, same, 3);
+		T_EQ_INT(same[1], 1);
+		T_EQ_INT(same[2], 1);
+		two[1] = w0;
+		two[1].bias = 0.5f;
+		rm_md5_points(&s.model, same, 3);
+		T_EQ_INT(same[1], 1);
+
+		for (v = 0; v < 3; v++)
+		{
+			two[1] = w0;
+			two[1].pos[v] += 0.001f;
+			rm_md5_points(&s.model, same, 3);
+			T_EQ_INT(same[1], 1);
+		}
+
+		two[1] = w0;
+		s.verts[0][0].num_weights = 2;
+		rm_md5_points(&s.model, same, 3);
+		T_EQ_INT(same[1], 1);
+	}
+}
+
+TEST(rm_md5_seam_across_meshes)
+{
+	/* the same edge with the side in a mesh of its own, which has its own weights */
+	md5_weight_t side[] = { { 0, 1, { 10, 0, 0 } }, { 0, 1, { 10, 10, 10 } }, { 0, 1, { 10, 0, 10 } } };
+	const int top_vw[] = { 0, 1, 2 }, side_vw[] = { 0, 1, 2 };
+	int top[][3] = { { 0, 2, 1 } }, sides[][3] = { { 2, 1, 0 } };
+	t_seam_t s;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, t_box, 4, top_vw, 3, top, 1);
+	t_seam_mesh(&s, 1, side, 3, side_vw, 3, sides, 1);
+	t_seam_run(&s);
+	T_EQ_INT(s.points, 2);
+	T_EQ_INT(s.same[3], 3);
+	T_EQ_INT(s.same[4], 2);
+	T_EQ_INT(s.same[5], 1);
+	T_CHECK(t_seam_is(s.nrm, 1, 1, 0, 1));
+	T_EQ_FLT(t_seam_gap(&s, 1, 5), 0.0f);
+	T_EQ_FLT(t_seam_gap(&s, 2, 4), 0.0f);
+}
+
+TEST(rm_md5_seam_two_sides)
+{
+	/* a sheet with both sides drawn on the same points: the sum cancels, and both take the first side's, as an MD2,
+	 * whose point has one normal */
+	const int vw[] = { 0, 1, 2, 0, 1, 2 };
+	int tris[][3] = { { 0, 2, 1 }, { 4, 5, 3 } };
+	t_seam_t s;
+	int v;
+
+	t_seam_start(&s);
+	t_seam_mesh(&s, 0, t_box, 4, vw, 6, tris, 2);
+	t_seam_run(&s);
+	T_EQ_INT(s.points, 3);
+
+	for (v = 0; v < 3; v++)
+	{
+		T_CHECK(t_seam_is(s.own, v + 3, 0, 0, -1));
+		T_CHECK(t_seam_is(s.nrm, v, 0, 0, 1));
+		T_CHECK(t_seam_is(s.nrm, v + 3, 0, 0, 1));
+		T_EQ_FLT(t_seam_gap(&s, v, v + 3), 0.0f);
+	}
+}
+
+/* anorms.h itself, beside the copy rm_md5_anorm searches */
+static const float t_anorms[][3] = {
+#include "../../src/client/refresh/constants/anorms.h"
+};
+
+TEST(rm_md5_nearest_normal_table)
+{
+	int i;
+
+	T_EQ_INT(sizeof(t_anorms) / sizeof(t_anorms[0]), 162);
+
+	/* every entry is its own nearest, at any length */
+	for (i = 0; i < 162; i++)
+	{
+		const float n[3] = { 3 * t_anorms[i][0], 3 * t_anorms[i][1], 3 * t_anorms[i][2] };
+
+		T_EQ_INT(rm_md5_anorm(t_anorms[i]), i);
+		T_EQ_INT(rm_md5_anorm(n), i);
+	}
+}
+
 TEST(rm_md5_nearest_normal)
 {
 	/* anorms.h: 0 is (-0.525731, 0, 0.850651), 5 is (0, 0, 1), 52 is (1, 0, 0), 162 entries */
@@ -300,6 +630,17 @@ TEST(rm_md5_lerp_frames)
 	T_EQ_FLT(out[0][2], 3 + 0 + 9 + 4);
 	T_EQ_FLT(out[1][0], 1.25f + 4);
 	T_EQ_FLT(out[1][1], 2.25f);
+
+	/* each axis has its own weights (an MD2's come with its frames' scales) */
+	{
+		const float m[3] = { 10, 20, 30 }, fv[3] = { 1, 2, 3 }, bv[3] = { 5, 7, 11 };
+		const float c1[3] = { 2, 3, 4 }, o1[3] = { 1, 10, 100 };
+
+		rm_md5_lerp(1, c1, o1, curn, 0, m, fv, bv, out);
+		T_EQ_FLT(out[0][0], 10 + 5 + 2);
+		T_EQ_FLT(out[0][1], 20 + 70 + 6);
+		T_EQ_FLT(out[0][2], 30 + 1100 + 12);
+	}
 
 	/* the normals: halfway is unit length, opposite ones keep the current one */
 	rm_md5_normal_lerp(a, b, 0.5f, n);

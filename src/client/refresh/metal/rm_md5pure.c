@@ -49,6 +49,10 @@ rm_md5_why_text(rm_md5_why_t why)
 			return "no md5mesh";
 		case RM_MD5_NOANIM:
 			return "no md5anim";
+		case RM_MD5_NODATA:
+			return "an empty file";
+		case RM_MD5_TOOBIG:
+			return "a file over the MD5 parser's 16 MB";
 		case RM_MD5_PARSE:
 			return "refused by the MD5 parser";
 		case RM_MD5_EMPTY:
@@ -126,6 +130,12 @@ rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size)
 	}
 
 	return 1;
+}
+
+rm_md5_why_t
+rm_md5_file_why(long len, rm_md5_why_t none)
+{
+	return RM_MD5_OK;
 }
 
 int
@@ -278,6 +288,29 @@ rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap)
 	}
 
 	return nv;
+}
+
+long
+rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
+{
+	long nv = 0;
+	int i, k;
+
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		for (k = 0; k < model->meshes[i].num_verts; k++, nv++)
+		{
+			same[nv] = (unsigned short)nv;
+		}
+	}
+
+	return 0;
+}
+
+void
+rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
+		float (*sum)[4], float *nrm)
+{
 }
 
 int

@@ -16,8 +16,8 @@
  *
  * The pure part of ref_metal's MD5 models (TASK270, r_md5): the names of
  * a model's MD5 files and skins, the decision to draw the MD5 or fall
- * back to the MD2, the frame map, the nearest light normal and the frame
- * lerp. It needs the C library and files/md5.h alone, so the unit suite
+ * back to the MD2, the frame map, the normals of the points a texture
+ * seam splits, the nearest light normal and the frame lerp. It needs the C library and files/md5.h alone, so the unit suite
  * links it as it ships (tests/unit/test_rm_md5.c). rm_md5.c is the part
  * that loads and draws.
  *
@@ -38,6 +38,8 @@ typedef enum
 	RM_MD5_NAME,       /* the model's name is not <dir>/<base>.md2, or the MD5 names do not fit */
 	RM_MD5_NOMESH,     /* no md5mesh file */
 	RM_MD5_NOANIM,     /* no md5anim file */
+	RM_MD5_NODATA,     /* a file of no bytes */
+	RM_MD5_TOOBIG,     /* a file over MD5_MAX_FILE, which is not read */
 	RM_MD5_PARSE,      /* the parser refused a file, or the two disagree (md5_error_t says why) */
 	RM_MD5_EMPTY,      /* no mesh */
 	RM_MD5_FRAMES,     /* fewer animation frames than the MD2 has */
@@ -57,6 +59,12 @@ const char *rm_md5_why_text(rm_md5_why_t why);
  * case), has an empty base, or a name does not fit.
  */
 int rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size);
+
+/*
+ * Whether a file the filesystem gives len bytes for (negative: no such
+ * file) is read: none, RM_MD5_NODATA or RM_MD5_TOOBIG, else RM_MD5_OK.
+ */
+rm_md5_why_t rm_md5_file_why(long len, rm_md5_why_t none);
 
 /*
  * The MD5 skin of an MD2 skin: "<dir of md2>/md5/<base of skin><ext>",
@@ -93,6 +101,32 @@ int rm_md5_frame(int frame, int md5_frames);
  */
 long rm_md5_indices(const md5_model_t *model, unsigned short *idx, long icap);
 long rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap);
+
+/*
+ * The points of the model, found once at load. An md5mesh vertex has one
+ * texture coordinate, so a point on a texture seam is stored as several
+ * vertices with the same weights, and those are at the same place in
+ * every frame. same[v] is the first vertex, over all the meshes, whose
+ * weights (the count, and each one's joint, bias and position, in order)
+ * equal v's: v itself for a vertex with no earlier copy. Vertices that
+ * only meet in one pose have other weights and stay apart. The number of
+ * points with two vertices or more, or -1 when vcap is too small, a vertex
+ * does not fit 16 bits or an allocation (freed again) failed.
+ */
+long rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap);
+
+/*
+ * One normal a point, for one frame: nrm (three floats a vertex) comes in
+ * as MD5_SkinMesh left it, each vertex's normal over its own triangles,
+ * and leaves with every vertex of a point holding the unit sum over the
+ * triangles of all of them, weighted as MD5_SkinMesh weights them. Where
+ * the sum cancels (both sides of a sheet drawn on the same points) they all
+ * take the first vertex's own. A vertex with no copy keeps its normal. pos
+ * is the frame's positions, idx rm_md5_indices' list, same rm_md5_points',
+ * sum nv entries of scratch.
+ */
+void rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
+		float (*sum)[4], float *nrm);
 
 /* The light normal (anorms.h, 0 to 161) nearest to n, by the largest dot product; 0 for a zero or non-finite n. */
 int rm_md5_anorm(const float *n);
