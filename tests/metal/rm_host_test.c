@@ -5702,7 +5702,8 @@ test_ring_hold(void)
 	r.size = 4000;
 	r.used = 3900;
 	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
-	CHECK(RMB_RING_KEEP % MTL_RING_ALIGN == 0 && RMB_RING_KEEP < RMB_RING_BYTES);
+	/* over twice what the rest of a frame was measured to take (docs/runbook/FIX357.md), in whole regions */
+	CHECK(RMB_RING_KEEP % MTL_RING_ALIGN == 0 && RMB_RING_KEEP < RMB_RING_BYTES && RMB_RING_KEEP >= (2u << 20));
 }
 
 /* the per-entity regions of the frame ring: the layout of two models, and the oversized counts refused */

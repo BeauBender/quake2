@@ -957,6 +957,16 @@ test_ring(void)
 	t_view(2);
 	CHECK((t_held == 0) && !!RM_MD5_Pick(&t_ents[1], &t_mod, &skin) && !RM_MD5_Pick(&t_ents[0], &t_mod, &skin));
 
+	/* the view's end gives back what was held and not drawn, for the 2D drawing; a late give-back adds nothing */
+	t_ring_open(2 * (model + shadow) + RMB_RING_KEEP, 0);
+	t_view(2);
+	CHECK(RM_MD5_Pick(&t_ents[0], &t_mod, &skin) && (t_held == model + shadow));
+	RM_MD5_ViewEnd();
+	CHECK((t_held == 0) && (t_ring.size == 2 * (model + shadow) + RMB_RING_KEEP));
+	RM_MD5_Release(&t_ents[0], 0);
+	RM_MD5_Release(&t_ents[0], 1);
+	CHECK((t_held == 0) && (t_ring.size == 2 * (model + shadow) + RMB_RING_KEEP));
+
 	/* an entity of no list is asked each time and holds nothing */
 	{
 		const entity_t e = t_ents[0];

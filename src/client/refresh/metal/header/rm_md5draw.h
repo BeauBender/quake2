@@ -30,6 +30,8 @@
  *   the entity and of the shells around it, which are drawn from what it
  *   is, and holds the room. RM_MD5_Release gives back the model's part, or
  *   the shadow's, just before rmb_draw_alias takes it, whatever it draws.
+ *   RM_MD5_ViewEnd, once the view's entities are drawn, gives back what is
+ *   left: the room of those out of sight.
  * - RM_MD5_Factors are the frames (bounded by the MD2's num_frames) and
  *   the factors of rm_alias_lerp_setup at a scale of 1 and a translate of
  *   0, from an entity's values.
@@ -70,6 +72,7 @@ void RM_MD5_Load(model_t *mod);
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_View(const refdef_t *fd);
+void RM_MD5_ViewEnd(void);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);
 const unsigned short *RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris);
 void RM_MD5_Release(const entity_t *e, int shadow);

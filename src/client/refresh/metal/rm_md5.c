@@ -480,6 +480,17 @@ RM_MD5_Load(model_t *mod)
 	}
 }
 
+/*
+ * The view's entities are drawn: the room of those that were not (out of
+ * sight, held for the scene) goes back, for the 2D drawing that follows
+ */
+void
+RM_MD5_ViewEnd(void)
+{
+	memset(s_held, 0, sizeof(s_held));
+	rmb_ring_release((size_t)-1);
+}
+
 void
 RM_MD5_View(const refdef_t *fd)
 {
@@ -487,8 +498,7 @@ RM_MD5_View(const refdef_t *fd)
 	s_ents = fd ? fd->entities : NULL;
 	s_num_ents = s_ents ? rm_entity_count(fd->num_entities) : 0;
 	memset(s_choice, 0, sizeof(s_choice));
-	memset(s_held, 0, sizeof(s_held));
-	rmb_ring_release((size_t)-1);   /* what the view before it held and did not draw */
+	RM_MD5_ViewEnd();   /* a view that ended early may still hold some */
 }
 
 /* the entity's place in the view's list, -1 for one of no list */

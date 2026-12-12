@@ -341,10 +341,16 @@ fi
 if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
 	bad "rm_main.c does not call RM_MD5_View(fd) before RM_RT_Frame(fd)"
 fi
-# each draw takes the ring's room right after it is given back for it (FIX357)
-if [ "$(awk '/RM_MD5_Release\(currententity, [01]\);/ { r = NR } /rmb_draw_alias\(|!R_DrawAliasShadow\(/ { n++; if (r && (NR - r <= 2)) ok++; r = 0 }
-	END { print n, ok + 0 }' "$rm_dir/rm_mesh.c")" != "3 2" ]; then
-	bad "rm_mesh.c does not call RM_MD5_Release right before each of its two alias draws"
+# what is held and not drawn goes back once the view is drawn, on either path, before the 2D drawing (FIX357)
+if [ "$(awk '/^\tRM_MD5_ViewEnd\(\);/ { e = NR; n++ } /R_RenderView(GB)?\(fd/ { r = NR } /^\tif \(rm_presentation == RM_PRES_RETRO\)/ { p = NR }
+	END { print (n == 1 && r && (r < e) && (e < p)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
+	bad "rm_main.c does not call RM_MD5_ViewEnd() once, after the view's two draw paths"
+fi
+# each draw takes the ring's room right after its own is given back: the model's (0), then the shadow's (1) (FIX357)
+if [ "$(awk '/RM_MD5_Release\(currententity, [01]\);/ { r = NR; w = /, 0\)/ ? "m" : "s" }
+	/rmb_draw_alias\(|!R_DrawAliasShadow\(/ { n++; if (r && (NR - r <= 2)) ok = ok (/!R_DrawAliasShadow/ ? "S" : "M") w; r = 0 }
+	END { print n, ok }' "$rm_dir/rm_mesh.c")" != "3 MmSs" ]; then
+	bad "rm_mesh.c does not call RM_MD5_Release with its own room right before each of its two alias draws"
 fi
 for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);" \
 	"rm_rtscene.c|RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);" \
