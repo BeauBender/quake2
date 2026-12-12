@@ -124,27 +124,34 @@ while IFS= read -r line || [ -n "$line" ]; do
 	g[${#g[@]}]=$p
 done < "$map"
 
-# group_of <check>: fast, ios or harness from the map, or "" for none
+# The checks the map puts in a group and their groups, one entry a check, in
+# parallel arrays (PERF8: built once; a scan of the whole map in a subshell
+# for every line and every candidate was most of this script's time). Names
+# are compared with "[ = ]", which minds letter case whatever nocasematch says
+gn=()
+gk=()
+# group_of <check>: sets _r to fast, ios or harness, or "" for none
 group_of() {
 	_r=""
-	for ((i = 0; i < ${#k[@]}; i++)); do
-		[ "${c[i]}" = "$1" ] || continue
-		case ${k[i]} in
-			mutants) continue ;;
-			*) _w=${k[i]} ;;
-		esac
-		if [ -n "$_r" ] && [ "$_r" != "$_w" ]; then
-			die "the map puts $1 in two groups ($_r, $_w)"
-		fi
-		_r=$_w
+	for ((i = 0; i < ${#gn[@]}; i++)); do
+		[ "${gn[i]}" = "$1" ] || continue
+		_r=${gk[i]}
+		return 0
 	done
-	printf '%s' "$_r"
 }
-
-# the candidates' groups, in order (and every named check's, so a conflict
-# is an error whatever the candidates)
+# every named check's, so a conflict is an error whatever the candidates
 for ((j = 0; j < ${#c[@]}; j++)); do
-	[ -z "${c[j]}" ] || group_of "${c[j]}" > /dev/null || exit 2
+	[ -n "${c[j]}" ] || continue
+	# (a case, not "[": the parser above takes a kind in any letter case, and a
+	# "Mutants" line is no group either)
+	case ${k[j]} in mutants) continue ;; esac
+	group_of "${c[j]}"
+	if [ -z "$_r" ]; then
+		gn[${#gn[@]}]=${c[j]}
+		gk[${#gk[@]}]=${k[j]}
+	elif [ "$_r" != "${k[j]}" ]; then
+		die "the map puts ${c[j]} in two groups ($_r, ${k[j]})"
+	fi
 done
 # the checks that have a "mutants" line, each in a group (TASK310: a fast or
 # ios check may have one too: it runs on every change, and a mutants line only
@@ -152,7 +159,8 @@ done
 hasmut=" "
 for ((j = 0; j < ${#k[@]}; j++)); do
 	[ "${k[j]}" = mutants ] || continue
-	[ -n "$(group_of "${c[j]}")" ] || die "the map has a mutants line for ${c[j]}, which is in no group"
+	group_of "${c[j]}"
+	[ -n "$_r" ] || die "the map has a mutants line for ${c[j]}, which is in no group"
 	case $hasmut in *" ${c[j]} "*) ;; *) hasmut="$hasmut${c[j]} " ;; esac
 done
 cand=()
@@ -163,8 +171,9 @@ for n; do
 		check-*.sh) ;;
 		*) die "a candidate is not a check name" ;;
 	esac
+	group_of "$n"
 	cand[${#cand[@]}]=$n
-	cgrp[${#cgrp[@]}]=$(group_of "$n") || exit 2
+	cgrp[${#cgrp[@]}]=$_r
 done
 [ ${#cand[@]} -gt 0 ] || die "no candidate"
 

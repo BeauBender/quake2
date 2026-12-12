@@ -30,7 +30,10 @@
 # - argsame: the pins selftest's count (st_argcount) differs from argcount's
 #   for a scenario;
 # - mfxlimit: MAX_ENGINE_ARGS in scripts/metalfx-report/mfx.py is not
-#   MAX_NUM_ARGVS less one.
+#   MAX_NUM_ARGVS less one;
+# - logline: the pins selftest's case of the log-line key fails: a record, a
+#   replay or a compare passes though a log lacks the text its scenario names,
+#   or fails though the log holds it (FIX357).
 # Then it runs its mutants, each a change to a copy that the test named
 # must catch.
 #
@@ -403,10 +406,18 @@ t_mfxlimit() {
 	return 0
 }
 
+# t_logline <tree>: the pins selftest's case of the key that names a text the engine's log must hold (st_log_line)
+t_logline() {
+	bad=0
+	BENCH_LOCK=0 /bin/bash "$1/scripts/pins.sh" selftest log_line > "$tmp/logline.out" 2>&1 ||
+		fail "the pins selftest case log_line failed: $(grep -m1 'FAIL' "$tmp/logline.out")"
+	return $bad
+}
+
 # ---- the tree ----------------------------------------------------------
 tree "$tmp/real"
 failed=
-for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit; do
+for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit t_logline; do
 	if "$_test" "$tmp/real"; then
 		echo "$me: ok   $_test"
 	else
@@ -479,8 +490,15 @@ mutant argc-st-unseeded pins.sh 'line=$(PINS_SEED=1 PINS_DEMO=$d' 'line=$(PINS_D
 mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 130' t_mfxlimit
 mutant mfx-limit-doubled metalfx-report/mfx.py 'MAX_ENGINE_ARGS = 127' "$(printf '%s\n' 'MAX_ENGINE_ARGS = 127' 'MAX_ENGINE_ARGS = 127')" t_mfxlimit
 mutant argc-limit-doubled ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' "$(printf '%s\n' '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 128')" t_mfxlimit
+# FIX357: the log-line key
+mutant logline-record-passes pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_logline
+mutant logline-reference-unread pins.sh 'judge_log "$ref_dir/engine.log" "$scenario" "the reference $ref_dir"' ':' t_logline
+mutant logline-candidate-unread pins.sh '[ -n "$reason" ] || judge_log "$cand/engine.log" "$scenario" "the candidate $cand"' ':' t_logline
+mutant logline-pattern pins.sh 'grep -qF -e "$want" "$1"' 'grep -q -e "${want%%:*}" "$1"' t_logline
+mutant logline-refuses-all pins.sh 'grep -qF -e "$want" "$1"' 'grep -qxF -e "$want" "$1"' t_logline
+mutant logline-scenario-without pins/scenarios/models-md5.cfg '// log-line r_md5: ' '// r_md5: ' t_logline
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (7 tests, $nmut mutants caught)"
+echo "$me: ok (8 tests, $nmut mutants caught)"

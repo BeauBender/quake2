@@ -600,8 +600,9 @@ gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_
 	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
 	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
 }
-gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
-	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, a
+	# q2_game_mode without its branch for a failed log ends at the failure with no verdict, which reads as unknown, the
+	# right answer; so the missing branch would not be seen
 	set +e
 	gp_stub "${T:?}/gp-onfail"
 	: > "${BENCH_TMP:?}/pre"
@@ -1031,8 +1032,8 @@ fmt src/client/refresh/metal/rm_rtwater.c '"ref_metal: rt water: frame %lu: %lu 
 fmt src/client/refresh/metal/rm_rtwater.c '"%lu translucent water, %lu eye rays, %lu lit, %lu world, %lu sky, %lu sky box, %lu none, %s ms%s%s"'
 fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: render stage (r_rt_stage 1): %s%s"'
 fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: compute dispatch (r_rt_stage 0)"'
-fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);'
-fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", stage, why, div, 0, buf, len);'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", stage, why, div, 0, buf, len);'
 fmt src/backends/unix/signalhandler.c 'signal(SIGTERM, terminate);'
 
 # ---- the inputs paths ---------------------------------------------------------

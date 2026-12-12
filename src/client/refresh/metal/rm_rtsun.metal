@@ -39,6 +39,9 @@
  *   after the trace in the same encoder while r_rt_temporal is above 0;
  * - rm_fragment_rtsun_show, r_rt_sun_show's two views over the resolve.
  *
+ * rm_rtsun_rs.metal compiles this file again for the render stage's
+ * fragments (r_rt_stage 1, TASK25), which call the same trace.
+ *
  * =======================================================================
  */
 
@@ -147,6 +150,118 @@ rm_rtsun_hit(ray r, instance_acceleration_structure ias, device const uint *inst
 #define RM_RTSUN_C_RAYS 3
 #define RM_RTSUN_C_LIT 4
 
+/*
+ * TASK25 slice 2: a pixel's trace, its light and its counts, which the
+ * compute kernels and the render stage's fragments (rm_rtsun_rs.metal)
+ * both call. Each is always inline, as if the code were in the kernel's own
+ * body (TASK262). The reduced-size kernel gained the 8-bit rounding of the
+ * visibility, which is 0 or 1 and stays so.
+ */
+#define RM_RTSUN_SHARED static inline __attribute__((always_inline))
+
+struct rm_rtsun_px
+{
+	uint m, cls;        /* the material id; the class, MTL_RTSUN_C_* */
+	float vis, nl;      /* the ray's visibility, 0 without one; max(0, N.L) */
+};
+
+/* the class and the ray of a pixel from the G-buffer's sample and the lightmap at sp; not inside: no class, no read */
+RM_RTSUN_SHARED rm_rtsun_px
+rm_rtsun_px_trace(bool inside, uint2 sp, depth2d<float, access::read> depth, texture2d<float, access::read> normal,
+		texture2d<uint, access::read> mat, texture2d<float, access::read> lm, constant rm_rtsun_view &v,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris)
+{
+	rm_rtsun_px s;
+
+	s.m = MTL_GB_MAT_NONE;
+	s.cls = MTL_RTSUN_C_NONE;
+	s.vis = 0.0f;
+	s.nl = 0.0f;
+
+	if (inside)
+	{
+		s.m = mat.read(sp).r;
+	}
+
+	if (inside && (s.m == MTL_GB_MAT_WORLD))
+	{
+		const float d = depth.read(sp);
+		const float4 nn = normal.read(sp);
+
+		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
+		{
+			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
+			const float4 l = lm.read(sp);
+			mtl_rgba_t c;
+
+			c.r = l.r;
+			c.g = l.g;
+			c.b = l.b;
+			c.a = l.a;
+
+			if (!mtl_rtsun_gated(c, v.floor_))
+			{
+				s.cls = MTL_RTSUN_C_BRIGHT;
+			}
+			else
+			{
+				s.nl = mtl_rtsun_ndotl(mtl_rtao_v3(n.x, n.y, n.z), mtl_rtao_v3(v.dir.x, v.dir.y, v.dir.z));
+
+				if (!(s.nl > 0.0f))
+				{
+					s.cls = MTL_RTSUN_C_FACING;
+				}
+				else
+				{
+					const float3 p = rm_rtsun_position(v, sp, d);
+					const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
+
+					/* the 8-bit visibility; one ray, so 0 or 1 */
+					s.vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
+						255.0f;
+					s.cls = (s.vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
+				}
+			}
+		}
+	}
+
+	return s;
+}
+
+/* the light the resolve reads at a pixel: b, the one it would have read, with the term where the class is lit */
+RM_RTSUN_SHARED float4
+rm_rtsun_px_light(thread const rm_rtsun_px &s, float4 b, constant rm_rtsun_view &v)
+{
+	mtl_rgba_t c;
+
+	c.r = b.r;
+	c.g = b.g;
+	c.b = b.b;
+	c.a = b.a;
+	c = mtl_rtsun_light(c, s.m, s.cls, s.vis, s.nl, v.sun.x, v.sun.y, v.sun.z);
+	return float4(c.r, c.g, c.b, c.a);
+}
+
+/* the pixel's share of the frame's counts, one atomic per SIMD group and count, by the lane first is true on */
+RM_RTSUN_SHARED void
+rm_rtsun_px_count(uint cls, bool first, device atomic_uint *counts)
+{
+	const uint world = (cls != MTL_RTSUN_C_NONE) ? 1u : 0u, bright = (cls == MTL_RTSUN_C_BRIGHT) ? 1u : 0u;
+	const uint facing = (cls == MTL_RTSUN_C_FACING) ? 1u : 0u, lit = (cls == MTL_RTSUN_C_LIT) ? 1u : 0u;
+	const uint rays = ((cls == MTL_RTSUN_C_SHADOW) || lit) ? 1u : 0u;
+	const uint c_w = simd_sum(world), c_b = simd_sum(bright), c_f = simd_sum(facing);
+	const uint c_r = simd_sum(rays), c_l = simd_sum(lit);
+
+	if (first)
+	{
+		atomic_fetch_add_explicit(&counts[RM_RTSUN_C_WORLD], c_w, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTSUN_C_BRIGHT], c_b, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTSUN_C_FACING], c_f, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTSUN_C_RAYS], c_r, memory_order_relaxed);
+		atomic_fetch_add_explicit(&counts[RM_RTSUN_C_LIT], c_l, memory_order_relaxed);
+	}
+}
+
 #ifndef RM_RTSUN_LO_TU
 
 kernel void
@@ -166,87 +281,15 @@ rm_rtsun_trace(depth2d<float, access::read> depth [[texture(0)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const bool inside = (px.x < light_out.get_width()) && (px.y < light_out.get_height());
-	uint m = MTL_GB_MAT_NONE, cls = MTL_RTSUN_C_NONE;
-	float vis = 0.0f, nl = 0.0f;
+	const rm_rtsun_px s = rm_rtsun_px_trace(inside, px, depth, normal, mat, lm, v, ias, inst, tmat, ntris);
 
 	if (inside)
 	{
-		m = mat.read(px).r;
+		cls_out.write(uint4(s.cls, 0u, 0u, 0u), px);
+		light_out.write(rm_rtsun_px_light(s, base.read(px), v), px);
 	}
 
-	if (inside && (m == MTL_GB_MAT_WORLD))
-	{
-		const float d = depth.read(px);
-		const float4 nn = normal.read(px);
-
-		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-		{
-			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-			const float4 l = lm.read(px);
-			mtl_rgba_t c;
-
-			c.r = l.r;
-			c.g = l.g;
-			c.b = l.b;
-			c.a = l.a;
-
-			if (!mtl_rtsun_gated(c, v.floor_))
-			{
-				cls = MTL_RTSUN_C_BRIGHT;
-			}
-			else
-			{
-				nl = mtl_rtsun_ndotl(mtl_rtao_v3(n.x, n.y, n.z), mtl_rtao_v3(v.dir.x, v.dir.y, v.dir.z));
-
-				if (!(nl > 0.0f))
-				{
-					cls = MTL_RTSUN_C_FACING;
-				}
-				else
-				{
-					const float3 p = rm_rtsun_position(v, px, d);
-					const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-					/* the 8-bit visibility; one ray, so 0 or 1 */
-					vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
-						255.0f;
-					cls = (vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
-				}
-			}
-		}
-	}
-
-	if (inside)
-	{
-		const float4 b = base.read(px);
-		mtl_rgba_t c;
-
-		c.r = b.r;
-		c.g = b.g;
-		c.b = b.b;
-		c.a = b.a;
-		c = mtl_rtsun_light(c, m, cls, vis, nl, v.sun.x, v.sun.y, v.sun.z);
-		cls_out.write(uint4(cls, 0u, 0u, 0u), px);
-		light_out.write(float4(c.r, c.g, c.b, c.a), px);
-	}
-
-	/* the frame's counts, one atomic per SIMD group and count */
-	{
-		const uint world = (cls != MTL_RTSUN_C_NONE) ? 1u : 0u, bright = (cls == MTL_RTSUN_C_BRIGHT) ? 1u : 0u;
-		const uint facing = (cls == MTL_RTSUN_C_FACING) ? 1u : 0u, lit = (cls == MTL_RTSUN_C_LIT) ? 1u : 0u;
-		const uint rays = ((cls == MTL_RTSUN_C_SHADOW) || lit) ? 1u : 0u;
-		const uint c_w = simd_sum(world), c_b = simd_sum(bright), c_f = simd_sum(facing);
-		const uint c_r = simd_sum(rays), c_l = simd_sum(lit);
-
-		if (simd_is_first())
-		{
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_WORLD], c_w, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_BRIGHT], c_b, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_FACING], c_f, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_RAYS], c_r, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_LIT], c_l, memory_order_relaxed);
-		}
-	}
+	rm_rtsun_px_count(s.cls, simd_is_first(), counts);
 }
 
 /*
@@ -382,6 +425,8 @@ rm_rtsun_lo_src(uint2 px, uint div, uint fw, uint fh)
 	return uint2(mtl_rtup_src(px.x, div, fw), mtl_rtup_src(px.y, div, fh));
 }
 
+#ifndef RM_RTSUN_RS_TU
+
 /* a normal as the G-buffer stores it, as a unit vector */
 static mtl_rtao_v3_t
 rm_rtsun_lo_normal(float4 nv)
@@ -413,69 +458,16 @@ rm_rtsun_trace_lo(depth2d<float, access::read> depth [[texture(0)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const bool inside = (px.x < cls_lo.get_width()) && (px.y < cls_lo.get_height());
-	uint cls = MTL_RTSUN_C_NONE;
-	float vis = 0.0f;
+	const uint2 sp = rm_rtsun_lo_src(px, v.div, depth.get_width(), depth.get_height());
+	const rm_rtsun_px s = rm_rtsun_px_trace(inside, sp, depth, normal, mat, lm, v, ias, inst, tmat, ntris);
 
 	if (inside)
 	{
-		const uint2 sp = rm_rtsun_lo_src(px, v.div, depth.get_width(), depth.get_height());
-
-		if (mat.read(sp).r == MTL_GB_MAT_WORLD)
-		{
-			const float d = depth.read(sp);
-			const float4 nn = normal.read(sp);
-
-			if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-			{
-				const mtl_rtao_v3_t n = rm_rtsun_lo_normal(nn);
-				const float4 l = lm.read(sp);
-				mtl_rgba_t c;
-
-				c.r = l.r;
-				c.g = l.g;
-				c.b = l.b;
-				c.a = l.a;
-
-				if (!mtl_rtsun_gated(c, v.floor_))
-				{
-					cls = MTL_RTSUN_C_BRIGHT;
-				}
-				else if (!(mtl_rtsun_ndotl(n, mtl_rtao_v3(v.dir.x, v.dir.y, v.dir.z)) > 0.0f))
-				{
-					cls = MTL_RTSUN_C_FACING;
-				}
-				else
-				{
-					const float3 n3 = float3(n.x, n.y, n.z);
-					const float3 p = rm_rtsun_position(v, sp, d);
-					const float3 o = p + n3 * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-					vis = rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
-					cls = (vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
-				}
-			}
-		}
-
-		cls_lo.write(uint4(cls, 0u, 0u, 0u), px);
-		vis_lo.write(float4(vis, 0.0f, 0.0f, 0.0f), px);
+		cls_lo.write(uint4(s.cls, 0u, 0u, 0u), px);
+		vis_lo.write(float4(s.vis, 0.0f, 0.0f, 0.0f), px);
 	}
 
-	{
-		const uint world = (cls != MTL_RTSUN_C_NONE) ? 1u : 0u, bright = (cls == MTL_RTSUN_C_BRIGHT) ? 1u : 0u;
-		const uint facing = (cls == MTL_RTSUN_C_FACING) ? 1u : 0u, lit = (cls == MTL_RTSUN_C_LIT) ? 1u : 0u;
-		const uint rays = ((cls == MTL_RTSUN_C_SHADOW) || lit) ? 1u : 0u;
-		const uint c_w = simd_sum(world), c_b = simd_sum(bright), c_f = simd_sum(facing);
-		const uint c_r = simd_sum(rays), c_l = simd_sum(lit);
-
-		if (simd_is_first())
-		{
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_WORLD], c_w, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_BRIGHT], c_b, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_FACING], c_f, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_RAYS], c_r, memory_order_relaxed);
-			atomic_fetch_add_explicit(&counts[RM_RTSUN_C_LIT], c_l, memory_order_relaxed);
-		}
-	}
+	rm_rtsun_px_count(s.cls, simd_is_first(), counts);
 }
 
 /*
@@ -727,5 +719,7 @@ rm_rtsun_up(depth2d<float, access::read> depth [[texture(0)]],
 		}
 	}
 }
+
+#endif /* RM_RTSUN_RS_TU */
 
 #endif /* RM_RTSUN_LO_TU */

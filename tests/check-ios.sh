@@ -562,8 +562,8 @@ assert_mac_layout() # <make -n macos-app output> <root: release|debug>
 	# with -portable, Contents/MacOS/baseq2/ holds the player's config.cfg
 	# and saves: a rebuild replaces files by name, never a directory, so no
 	# rm with a recursive flag (-r, -R, in a combined flag, --recursive)
-	# names anything in the bundle, whatever its quoting or path
-	grep -E "(^|[[:space:];&|(])rm([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([[:space:]]|$)" "$1" |
+	# names anything in the bundle, whatever its quoting or path, nor rm's (/bin/rm)
+	grep -E "(^|[[:space:];&|(/])rm([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([[:space:]]|$)" "$1" |
 		grep -F Quake2.app >/dev/null &&
 		{ echo "the bundle or a directory in it is removed recursively (the -portable saves live there)"; rc=1; }
 	return $rc
@@ -598,7 +598,7 @@ refused "bundle also written into release/" "the bundle is written into release/
 for root in release debug; do
 	a=build/$root/Quake2.app
 	for l in "rm -rf '$a'" "rm -rf '$a/Contents'" "rm -rf '$a/Contents/MacOS'" "rm -rf \"$a\"" \
-		"rm -rf '$a'/Contents" "rm -rf '$a/Contents/MacOS/baseq2'" "rm --recursive --force '$a'" "rm -f -R '$a'"; do
+		"rm -rf '$a'/Contents" "rm -rf '$a/Contents/MacOS/baseq2'" "rm --recursive --force '$a'" "rm -f -R '$a'" "/bin/rm -rf '$a'"; do
 		{ printf '%s\n' "$l"; cat "${m:?}/mac-$root.make"; } > "${m:?}/mac-bad.make"
 		refused "bundle removed recursively: $l" "is removed recursively" assert_mac_layout "${m:?}/mac-bad.make" "$root"
 	done
