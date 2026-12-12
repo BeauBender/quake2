@@ -54,7 +54,7 @@ is an acceptance criterion.
   game still active), which is why the plaque's own test was changed and `Opt_EnginePlay` was not.
 - **Who uses the plaque.** It is raised by `SV_Map`, `SV_InitGame`, `CL_Changing_f`, the cinematic player and the
   `loading` command, and ended by `CL_ParseFrame`, `CL_Drop`, the console, the menu, the cinematic player and
-  `Qcommon_Init`. Only `CL_ParseFrame` reads what the plaque remembered (`CL_Drop` compares it with -1, which nothing
+  `Qcommon_Startup`. Only `CL_ParseFrame` reads what the plaque remembered (`CL_Drop` compares it with -1, which nothing
   sets). `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque that ended at another
   servercount still ends at the same frame. `disable_screen` is also read by the screen update, the mouse grab,
   Escape and the sound mixer, and `vid.c` sets it for a renderer change.
@@ -76,6 +76,10 @@ is an acceptance criterion.
 - The rework's, red before its fix: `optimize_probe_of_old_frames_only`, `optimize_error_in_play_after_a_frame`,
   `optimize_stop_in_probe_or_trial_restores`, `optimize_play_resets_the_servers_demo_end` (the server's own
   `SV_DemoEnd`) and `cl_plaque_ends_after_serverdata_of_the_same_servercount`.
+  `cl_serverdata_count_goes_up_by_one` and `optimize_menu_start_counts_the_demos_last_segment` were green on it and
+  hold the parts that were right. Fourteen mutants, each with its objects and the test binary built again, all fail the
+  suite: the reset of the demo's end (its call and its body), the count of serverdatas, each line of the frame count,
+  the two sides of the end check, the in-play return and the plaque's three.
 
 ## A real run
 
