@@ -66,13 +66,22 @@ static int s_toldscale;         /* the line on an import without the md5scales w
 /*
  * The skinned frames, positions then normals, shared by every draw of a
  * view and by the ray-traced scene, and kept for the views after it; and
- * the entities of this view the scene could not take as MD5s
+ * the entities of this view
  */
 static rm_md5_cache_t s_cache;
 static const entity_t *s_ents;
 static int s_num_ents;
-static byte s_refused[RM_MAX_ENTITIES];
 static unsigned long s_traced, s_traced_md2;   /* the scene's entities with an MD5, for the metal_stats line */
+
+/*
+ * What each entity of the view is drawn from, decided once, when the scene
+ * or the raster first asks, and the frame ring's bytes its draws hold until
+ * they are made: the model's, its shadow's (FIX357)
+ */
+typedef enum { RM_MD5_UNASKED = 0, RM_MD5_YES, RM_MD5_NO } rm_md5_choice_t;
+static rm_md5_choice_t s_choice[RM_MAX_ENTITIES];
+static size_t s_held[RM_MAX_ENTITIES][2];
+static unsigned long s_noroom;                  /* entities drawn from their MD2 for want of ring room, for that line */
 
 /* one draw: its lerped positions, its frames' normals in the cache, and the matched entity's positions */
 static float s_lerp[RM_ALIAS_MAX_VERTS][4], s_plerp[RM_ALIAS_MAX_VERTS][4];
@@ -477,7 +486,9 @@ RM_MD5_View(const refdef_t *fd)
 	rm_md5c_view(&s_cache);
 	s_ents = fd ? fd->entities : NULL;
 	s_num_ents = s_ents ? rm_entity_count(fd->num_entities) : 0;
-	memset(s_refused, 0, sizeof(s_refused));
+	memset(s_choice, 0, sizeof(s_choice));
+	memset(s_held, 0, sizeof(s_held));
+	rmb_ring_release((size_t)-1);   /* what the view before it held and did not draw */
 }
 
 /* the entity's place in the view's list, -1 for one of no list */
@@ -494,21 +505,129 @@ RM_MD5_Ent(const entity_t *e)
 	return (int)((at - base) / sizeof(entity_t));
 }
 
+/*
+ * 1 when entity j is drawn from what entity i is: itself, or a shell around
+ * it, which the client adds as an entity of its own in the same place
+ */
+static int
+RM_MD5_With(int i, int j)
+{
+	const entity_t *e = &s_ents[i], *f = &s_ents[j];
+
+	return (i == j) || ((f->flags & RM_RF_SHELLS) && (f->model == e->model) && (f->skin == e->skin) &&
+		(f->frame == e->frame) && (f->oldframe == e->oldframe) && !memcmp(f->origin, e->origin, sizeof(f->origin)));
+}
+
+/*
+ * The most the ring gives up for a draw of md5 (rmb_draw_alias): its
+ * vertices and indices and, but for a shadow, the G-buffer's data of each
+ * vertex, which a view without a G-buffer does not take
+ */
+static size_t
+RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
+{
+	const size_t part[3] = { (size_t)md5->nverts * RM_AVERT_STRIDE, (size_t)md5->nindices * sizeof(unsigned short),
+		shadow ? 0 : (size_t)md5->nverts * sizeof(rm_gb_avx_t) };
+
+	return ((part[0] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN + (part[1] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN +
+		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
+}
+
+/*
+ * Entity i and the shells around it are the MD2 in this view; held: what
+ * they hold goes back to the ring. Returns their number.
+ */
+static unsigned long
+RM_MD5_Refuse(int i, int held)
+{
+	unsigned long n = 0;
+	int j;
+
+	for (j = 0; j < s_num_ents; j++)
+	{
+		if ((s_choice[j] == RM_MD5_YES) && RM_MD5_With(i, j))
+		{
+			rmb_ring_release(held ? s_held[j][0] + s_held[j][1] : 0);
+			s_held[j][0] = s_held[j][1] = 0;
+			s_choice[j] = RM_MD5_NO;
+			n++;
+		}
+	}
+
+	return n;
+}
+
+/*
+ * Whether the frame ring has room for every draw of entity e, i in the
+ * view's list, and of the shells around it: asked once a view, before
+ * anything is skinned, and held for them, so all of them are the MD5 or
+ * all the MD2. An entity of no list (i is -1) has no place for the answer:
+ * it is asked each time, and holds nothing.
+ */
+static int
+RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
+{
+	const size_t model = RM_MD5_Bytes(md5, 0), shadow = RM_MD5_Bytes(md5, 1);
+	size_t n = 0;
+	int j, ok;
+
+	if (i < 0)
+	{
+		n = model + (rm_shadow_drawn(e->flags, gl_shadows->value) ? shadow : 0);
+		ok = rmb_ring_hold(n);
+		rmb_ring_release(ok ? n : 0);
+		return ok;
+	}
+
+	if (s_choice[i] != RM_MD5_UNASKED)
+	{
+		return s_choice[i] == RM_MD5_YES;
+	}
+
+	for (j = 0; j < s_num_ents; j++)
+	{
+		if ((s_choice[j] == RM_MD5_UNASKED) && RM_MD5_With(i, j))
+		{
+			s_choice[j] = RM_MD5_YES;
+			s_held[j][0] = model;
+			s_held[j][1] = rm_shadow_drawn(s_ents[j].flags, gl_shadows->value) ? shadow : 0;
+			n += s_held[j][0] + s_held[j][1];
+		}
+	}
+
+	if (!rmb_ring_hold(n))
+	{
+		s_noroom += RM_MD5_Refuse(i, 0);
+	}
+
+	return s_choice[i] == RM_MD5_YES;
+}
+
 const struct rm_md5_s *
 RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin)
 {
-	const int i = RM_MD5_Ent(e);
-
 	*skin = NULL;
 
 	/* a custom skin, a player's, is made for the MD2 */
-	if (!mod->md5 || e->skin || ((i >= 0) && s_refused[i]))
+	if (!mod->md5 || e->skin)
 	{
 		return NULL;
 	}
 
 	*skin = RM_MD5_Skin(mod->md5, rm_alias_skin(e->skinnum, (const void *const *)mod->skins));
-	return (*skin && ((*skin)->texnum > 0)) ? mod->md5 : NULL;
+	return (*skin && ((*skin)->texnum > 0) && RM_MD5_Room(e, RM_MD5_Ent(e), mod->md5)) ? mod->md5 : NULL;
+}
+
+void
+RM_MD5_Release(const entity_t *e, int shadow)
+{
+	const int i = RM_MD5_Ent(e);
+
+	if (i >= 0)
+	{
+		rmb_ring_release(s_held[i][shadow != 0]);
+		s_held[i][shadow != 0] = 0;
+	}
 }
 
 const unsigned short *
@@ -622,7 +741,7 @@ RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp
 
 		if (i >= 0)
 		{
-			s_refused[i] = 1;
+			RM_MD5_Refuse(i, 1);
 		}
 
 		s_traced_md2++;
@@ -717,10 +836,10 @@ RM_MD5_Stats(int print)
 {
 	char line[RM_STATS_LINE];
 
-	if (rm_md5c_format(&s_cache, s_traced, s_traced_md2, line, sizeof(line)) && print)
+	if (rm_md5c_format(&s_cache, s_traced, s_traced_md2, s_noroom, line, sizeof(line)) && print)
 	{
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
 
-	s_traced = s_traced_md2 = 0;
+	s_traced = s_traced_md2 = s_noroom = 0;
 }

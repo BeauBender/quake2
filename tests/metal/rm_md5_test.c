@@ -54,8 +54,8 @@ static int checks, failures;
 /* ---- the stubs ---- */
 
 refimport_t ri;
-static cvar_t t_lerpmodels, t_md5;
-cvar_t *r_lerpmodels = &t_lerpmodels;
+static cvar_t t_lerpmodels, t_md5, t_shadows;
+cvar_t *r_lerpmodels = &t_lerpmodels, *gl_shadows = &t_shadows;
 
 static char t_mesh[4 << 20], t_anim[1 << 20], t_line[2048];
 static image_t t_image;
@@ -127,6 +127,30 @@ float
 	t_ntris = ntris;
 	*ofs = t_no_room ? -1 : rm_rt_room(&t_room, t_frame, nv, ntris);
 	return (*ofs < 0) ? NULL : &t_verts[*ofs / 16];
+}
+
+/* the frame ring, as rmb_encode.m holds and gives back its room: t_ring_open starts a frame's */
+static mtl_ring_t t_ring;
+static size_t t_held;
+
+int
+rmb_ring_hold(size_t n)
+{
+	return rm_ring_hold(&t_ring, &t_held, n, RMB_RING_KEEP);
+}
+
+void
+rmb_ring_release(size_t n)
+{
+	rm_ring_release(&t_ring, &t_held, n);
+}
+
+static void
+t_ring_open(size_t size, size_t used)
+{
+	t_ring.size = size;
+	t_ring.used = used;
+	t_held = 0;
 }
 
 /* ---- the files ---- */
@@ -356,6 +380,8 @@ t_close(void)
 	t_mod.md5 = NULL;
 }
 
+static int t_ring_kept;         /* the test sets the ring itself */
+
 /* a view of the first n entities, each the model at rest until the test says otherwise */
 static void
 t_view(int n)
@@ -366,6 +392,12 @@ t_view(int n)
 	fd.entities = t_ents;
 	fd.num_entities = n;
 	t_frame++;
+
+	if (!t_ring_kept)
+	{
+		t_ring_open((size_t)1 << 30, 0);
+	}
+
 	RM_MD5_View(&fd);
 }
 
@@ -752,6 +784,191 @@ test_caps(void)
 	t_close();
 }
 
+/* bytes as the ring takes them */
+static size_t
+t_at(size_t n)
+{
+	return (n + 255) / 256 * 256;
+}
+
+/* a draw of the raster as rmb_draw_alias takes the ring for it, its G-buffer data first when extra: 1 when it fits */
+static int
+t_take(long nv, long ni, int extra)
+{
+	rm_region_t r;
+
+	return (!extra || (mtl_ring_alloc(&t_ring, (size_t)nv * sizeof(rm_gb_avx_t)) >= 0)) && rm_alias_region(&t_ring, nv, ni, &r);
+}
+
+/*
+ * The frame ring's room (FIX357): asked before anything is skinned, for every
+ * draw of the entity and of the shells around it, and kept for them, with
+ * RMB_RING_KEEP left for the rest of the frame. Without it the entity, its
+ * shells and its instance in the scene are the MD2.
+ */
+static void
+test_ring(void)
+{
+	const float (*v)[4];
+	const image_t *skin;
+	float mins[3], maxs[3];
+	size_t model, shadow;
+	long ni;
+	int i, pass;
+
+	t_model_text();
+	t_open(6);
+	t_reset();
+	t_view(1);
+	CHECK(t_raster(0, 0) == 57);
+	ni = t_ni;
+	model = t_at(57 * 48) + t_at((size_t)ni * 2) + t_at(57 * 32);
+	shadow = t_at(57 * 48) + t_at((size_t)ni * 2);
+	t_ring_kept = 1;
+	(void)t_stat("md5");
+
+	/* at the limit and one byte over it, from an empty ring and from one in use, whose next region starts on 256 */
+	for (pass = 0; pass < 4; pass++)
+	{
+		const size_t used = (pass & 2) ? 257 : 0, at = t_at(used);
+
+		t_entity(0, pass + 1, pass + 1, 0, 100, 75);     /* a frame no view had */
+		t_ring_open(at + model + RMB_RING_KEEP - (pass & 1), used);
+		t_view(1);
+		CHECK(t_scene(0, &v, mins, maxs) == !(pass & 1));
+		CHECK((t_raster(0, 0) == 57) == !(pass & 1));
+		CHECK(t_stat(" frames skinned") == !(pass & 1));       /* nothing is skinned without room */
+	}
+
+	/* the shadow is a draw of the entity; a translucent one, the weapon and RF_NOSHADOW have none */
+	t_shadows.value = 1;
+
+	for (pass = 0; pass < 8; pass++)
+	{
+		static const int flags[4] = { 0, RF_TRANSLUCENT, RF_WEAPONMODEL, RF_NOSHADOW };
+		const size_t need = model + ((pass >> 1) ? 0 : shadow);
+
+		t_ents[0].flags = flags[pass >> 1];
+		t_ring_open(need + RMB_RING_KEEP - (pass & 1), 0);
+		t_view(1);
+		CHECK((t_raster(0, 0) == 57) == !(pass & 1));
+	}
+
+	t_shadows.value = 0;
+
+	/* a model and the two shells around it, with one of another place: the three are one, whichever is asked first */
+	t_entity(0, 4, 1, 0.3f, 100, 75);
+	t_entity(1, 4, 1, 0.3f, 100, 75);
+	t_entity(2, 4, 1, 0.3f, 100, 75);
+	t_entity(3, 4, 1, 0.3f, 50, 75);
+	t_ents[0].flags = 0;
+	t_ents[1].flags = RF_TRANSLUCENT | RF_SHELL_RED;
+	t_ents[2].flags = RF_TRANSLUCENT | RF_SHELL_BLUE;
+	t_ents[3].flags = RF_TRANSLUCENT | RF_SHELL_BLUE;
+	(void)t_stat("md5");
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		t_ring_open(3 * model + RMB_RING_KEEP - pass, 0);
+		t_view(4);
+		CHECK(t_scene(0, &v, mins, maxs) == !pass);
+		CHECK((t_raster(0, 0) == 57) == !pass);
+		CHECK((t_raster(1, 1) == 57) == !pass);
+		CHECK((t_raster(2, 1) == 57) == !pass);
+		CHECK((t_raster(3, 1) == 57) == pass);          /* what the three did not take is the fourth's */
+		CHECK(t_stat(" entities drawn from the MD2 for want of room") == (pass ? 3 : 1));
+	}
+
+	/* a model the scene refuses takes its shells with it, and gives back what they held */
+	t_ring_open(3 * model + RMB_RING_KEEP, 0);
+	t_view(4);
+	t_no_room = 1;
+	CHECK(!t_scene(0, &v, mins, maxs) && (t_held == 0));
+	t_no_room = 0;
+	CHECK(!t_raster(0, 0) && !t_raster(1, 1) && !t_raster(2, 1) && (t_raster(3, 1) == 57));
+
+	/* two models in one place are two entities */
+	t_ents[1].flags = 0;
+	t_ring_open(model + RMB_RING_KEEP, 0);
+	t_view(2);
+	CHECK(t_scene(0, &v, mins, maxs) && !t_scene(1, &v, mins, maxs));
+	CHECK((t_raster(0, 0) == 57) && !t_raster(1, 0));
+
+	/*
+	 * Room for five of eight, with their shadows: the scene and the raster
+	 * agree on each, and what was said yes to is there at the draw although
+	 * the rest of the frame took all it was left. The shadows are drawn in a
+	 * pass of their own, after it took that.
+	 */
+	t_reset();
+	t_shadows.value = 1;
+
+	for (i = 0; i < 8; i++)
+	{
+		t_entity(i, i % 6, 1, 0.3f, 100.0f + i, 75);
+	}
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		t_ring_open(5 * (model + shadow) + RMB_RING_KEEP + 300, 100);
+		t_view(8);
+
+		for (i = 0; i < 8; i++)
+		{
+			CHECK(t_scene(i, &v, mins, maxs) == (i < 5));
+		}
+
+		while (mtl_ring_alloc(&t_ring, 1000) >= 0)
+		{
+		}
+
+		for (i = 0; i < 8; i++)
+		{
+			CHECK((t_raster(i, 0) == 57) == (i < 5));
+
+			if (i < 5)
+			{
+				CHECK(!t_take(57, ni, 1));
+				RM_MD5_Release(&t_ents[i], 0);
+				CHECK(t_take(57, ni, 1));
+				RM_MD5_Release(&t_ents[i], 0);  /* once */
+				CHECK(!t_take(57, ni, 1));
+			}
+		}
+
+		for (i = 0; i < 5; i++)
+		{
+			CHECK(t_raster(i, 0) == 57);
+			RM_MD5_Release(&t_ents[i], 1);
+			CHECK(t_take(57, ni, 0));
+		}
+
+		CHECK(t_held == 0);
+	}
+
+	/* a second view of one frame starts without what the first one held and did not draw */
+	t_ring_open(model + shadow + RMB_RING_KEEP, 0);
+	t_view(1);
+	CHECK(t_raster(0, 0) == 57);
+	t_view(2);
+	CHECK((t_held == 0) && !!RM_MD5_Pick(&t_ents[1], &t_mod, &skin) && !RM_MD5_Pick(&t_ents[0], &t_mod, &skin));
+
+	/* an entity of no list is asked each time and holds nothing */
+	{
+		const entity_t e = t_ents[0];
+
+		t_ring_open(model + shadow + RMB_RING_KEEP, 0);
+		t_view(1);
+		CHECK(RM_MD5_Pick(&e, &t_mod, &skin) && RM_MD5_Pick(&e, &t_mod, &skin) && (t_held == 0));
+		t_ring.size--;
+		CHECK(!RM_MD5_Pick(&e, &t_mod, &skin));
+	}
+
+	t_shadows.value = 0;
+	t_ring_kept = 0;
+	t_close();
+}
+
 /* the G-buffer's data: the matched entity's positions, this frame's without a match or room, the normals lerped */
 static void
 test_extra(void)
@@ -904,6 +1121,7 @@ main(void)
 	test_same_positions();
 	test_shell();
 	test_refused();
+	test_ring();
 	test_caps();
 	test_extra();
 	test_lives();

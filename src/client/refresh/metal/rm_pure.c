@@ -2989,6 +2989,42 @@ rm_alias_region(mtl_ring_t *ring, long nv, long ni, rm_region_t *r)
 	return 1;
 }
 
+int
+rm_ring_hold(mtl_ring_t *ring, size_t *held, size_t n, size_t keep)
+{
+	const size_t at = (ring->used + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+	const size_t free = (at < ring->size) ? ring->size - at : 0;
+
+	/* n is bounded before it is rounded up, so nothing wraps */
+	if ((n == 0) || (n > free))
+	{
+		return 0;
+	}
+
+	n = (n + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+
+	if ((n > free) || (keep > free - n))
+	{
+		return 0;
+	}
+
+	ring->size -= n;
+	*held += n;
+	return 1;
+}
+
+void
+rm_ring_release(mtl_ring_t *ring, size_t *held, size_t n)
+{
+	if (n > *held)
+	{
+		n = *held;
+	}
+
+	ring->size += n;
+	*held -= n;
+}
+
 /* ofs + cnt * size inside 0 .. end, in 64 bits (the loader's MD2_RANGE_BAD, negated) */
 static int
 rm_md2_range_ok(long ofs, long cnt, long size, long end)
