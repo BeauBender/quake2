@@ -23,8 +23,10 @@
 #                     trace). Default: unset, the logs go with the run
 #   BENCH_Q2_DEMOS    a directory that holds the demos a case names with demo=
 #                     that the game data lacks (anything but demo1.dm2 to
-#                     demo3.dm2): the file is copied into the run's
-#                     release/baseq2/demos/, and its sha256 is a pre. line.
+#                     demo3.dm2): the file is copied into baseq2/demos/
+#                     beside the engine the run starts (release/, or
+#                     Quake2.app/Contents/MacOS/ for bundle=1), and its
+#                     sha256 is a pre. line.
 #                     A demo that is named and not there refuses the case.
 #                     Local files, never committed. Default: unset
 #   BENCH_Q2_CAPS     a file of capability lines (physical-gpu=yes,
