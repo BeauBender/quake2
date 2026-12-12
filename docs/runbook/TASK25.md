@@ -182,7 +182,7 @@ those). Each run's log named the path. Two records of one build were byte-identi
 
 The shadows at scale 1 differ in up to 3,109 pixels of a frame by 1 level, and in 6 pixels of the 25
 frames together by more, up to 59. `rt-all-metalfx2`, after the scaler, differs in up to some 35,800
-pixels of its larger frame, up to 10 levels, all but 585 pixels of the 56 frames by 1. Slice 1's build,
+pixels of a frame, up to 10 levels, all but 585 pixels of the 56 frames by 1. Slice 1's build,
 whose sun is on compute, draws slice 2's frames to the byte in both, so they are TASK61's difference
 between the shadows' two paths in the lighting resolve and not the sun's.
 
