@@ -46,6 +46,14 @@
 #     standard output closed, with no byte of the answer written and with
 #     the answer cut short at its end, it exits 2 with one line on standard
 #     error; and it reads the map where no temporary file can be written.
+#     PERF5, in a scratch repository with --base: a change that only adds
+#     lines to the map and to tests/ci-checks.txt selects what the base's map
+#     selects and the checks the added lines name, with their mutants; a glob
+#     only an added line holds accounts for no path; a removed, an edited and
+#     a moved line of either list, an added "product", "all" or "full" line,
+#     a copy that is not HEAD's, a commit git does not have, no --base and
+#     a change to the selector beside it each run every harness check and
+#     every mutant. (d) and (e) hold that both callers pass the base.
 # (d) scripts/ci-checks.sh --select, in a scratch git repository with a
 #     merge commit as a pull request checkout is: the harness group reads
 #     HEAD^1..HEAD, a push or a HEAD that is not a merge commit runs every
@@ -893,6 +901,84 @@ SUPERVISE_CACHE=$tmp/svcache
 export SUPERVISE_CACHE
 (. scripts/lib/supervise.sh && sv_path > /dev/null) || bad "cannot build the process supervisor"
 
+# base_run <selector> <want harness> <want mutants> <label> [<path>...]: the
+# selector in $tmp/base on those paths, against the commit $BB; nothing when
+# $BONLY names another case
+base_run() {
+	[ -z "$BONLY" ] || [ "$BONLY" = "$4" ] || return 0
+	local s=$1 wh=$2 wm=$3 lb=$4 c=0 o n
+	# shellcheck disable=SC2206 # the names have no blank
+	local names=($CI_NAMES check-zz-new.sh) opt=(--base "$BB")
+	shift 4
+	[ -n "$BB" ] || opt=()
+	paths "$tmp/l" "$@"
+	for n in harness mutants; do
+		o=$(cd "$tmp/base" && bash "$s" tests/ci-map.txt $n "$tmp/l" ${opt[@]+"${opt[@]}"} "${names[@]}" 2> /dev/null) || o="STATUS$?"
+		o=$(printf '%s' "$o" | tr '\n' ' ' | sed 's/ $//')
+		if [ $n = harness ]; then expect "$lb" "$wh" "$o" || c=1; else expect "$lb:mutants" "$wm" "$o" || c=1; fi
+	done
+	return $c
+}
+
+# base_cases <selector> [<case>]: PERF5's cases of --base, or the one named
+base_cases() {
+	BONLY=${2-}
+	local s=$root/$SEL d=$tmp/base cf=0 rg=check-require-guards.sh new=check-zz-new.sh k hall mall l="tests/ci-map.txt tests/ci-checks.txt"
+	case $1 in /*) s=$1 ;; esac
+	# one line of each list, to remove, to edit and to move
+	local ml='harness check-bench.sh scripts/lib/grant*' cl=check-doc-links.sh
+	rm -rf "${d:?}"
+	mkdir -p "$d/tests"
+	cp tests/ci-checks.txt "$MAP" "$d/tests/"
+	g "$d" init -q -b main && g "$d" add -A && g "$d" commit -q -m base || { echo "cannot make the repository"; return 1; }
+	BB=$(g "$d" rev-parse HEAD)
+	# again <map line>...: the two lists of the base, the new check's name in
+	# one and the lines at the end of the other
+	again() {
+		cp tests/ci-checks.txt "$MAP" "$d/tests/"
+		echo "$new" >> "$d/tests/ci-checks.txt"
+		printf '%s\n' "$@" >> "$d/tests/ci-map.txt"
+	}
+	ci() { g "$d" commit -q -a --allow-empty -m lane; }
+	mall=$(minus "$MALL" check-ci-map.sh)
+	# a fast check added, its file beside the lists
+	again "fast $new" && ci
+	# shellcheck disable=SC2086 # the two paths of $l
+	base_run "$s" "$rg" "$mall" base-add-fast $l "tests/$new" || cf=1
+	# a harness check with mutants added, in the middle of the lists too, and
+	# a new line for a check the map has: both run, with their mutants
+	again "harness $new zz-new/*" "mutants $new tests/$new" '# a comment' '' 'mutants check-bench.sh scripts/bench/zz*'
+	awk '{ print } NR == 40 { print "# in the middle" }' "$d/tests/ci-map.txt" > "$d/m" && mv "$d/m" "$d/tests/ci-map.txt" && ci
+	base_run "$s" "check-bench.sh $rg $new" "$(minus "$mall" check-bench.sh)" base-add-harness $l "tests/$new" || cf=1
+	# a doubt: every harness check (the new one is in the lane's group) and
+	# every mutant
+	hall="$HALL $new"
+	base_run "$s" "$hall" "" base-added-glob $l zz-new/x || cf=1
+	base_run "$s" "$hall" "" base-selector $l scripts/ci-select.sh || cf=1
+	base_run "$s" "$hall" "" base-local-only $l tests/ci-local-only.txt || cf=1
+	base_run "$s" "$hall" "" base-spelling $l tests/CI-MAP.txt || cf=1
+	echo '# not committed' >> "$d/tests/ci-map.txt"
+	base_run "$s" "$hall" "" base-not-head $l || cf=1
+	g "$d" checkout -q -- tests
+	(BB=""; base_run "$s" "$hall" "" base-none $l) || cf=1
+	(BB=0123456789012345678901234567890123456789; base_run "$s" "$hall" "" base-unknown $l) || cf=1
+	for k in 'product zz-new/*' 'all zz-new/*' 'full zz-new/*'; do
+		again "fast $new" "$k" && ci
+		base_run "$s" "$HALL" "" "base-add-${k%% *}" $l || cf=1
+	done
+	for k in remove edit move; do
+		again "fast $new"
+		awk -v o="$ml" -v k="$k" '$0 == o { if (k == "edit") print o " # y"; next } { print } END { if (k == "move") print o }' "$d/tests/ci-map.txt" > "$d/m" &&
+			mv "$d/m" "$d/tests/ci-map.txt" && ci
+		base_run "$s" "$HALL" "" "base-$k-map" $l || cf=1
+		again "fast $new"
+		awk -v o="$cl" -v k="$k" '$0 == o { if (k == "edit") print o " # y"; next } { print } END { if (k == "move") print o }' "$d/tests/ci-checks.txt" > "$d/m" &&
+			mv "$d/m" "$d/tests/ci-checks.txt" && ci
+		base_run "$s" "$HALL" "" "base-$k-checks" $l || cf=1
+	done
+	return $cf
+}
+
 # repo <dir> <ci-checks.sh> <ci-select.sh>: a scratch repository whose HEAD
 # is a merge commit: main adds .github/x after the base, the branch pr adds
 # a file under src/client/refresh/metal/ and one with odd characters under
@@ -1037,6 +1123,15 @@ e2e_cases() {
 	expect mut-sel-twice "" "$(cm "$d" pull_request harness)" || cf=1
 	cp "$tmp/sel.keep" "$d/scripts/ci-select.sh"
 	rm -f "$d/scripts/ci-select-real.sh"
+	# PERF5: the branch pr adds a line to the map: the base's choice and the
+	# check the line names, with its mutants
+	g "$d" checkout -q -b pr-add main && echo 'mutants check-bench.sh scripts/bench/zz*' >> "$d/tests/ci-map.txt" &&
+		g "$d" commit -q -am add && g "$d" checkout -q -b merged main && g "$d" merge -q --no-ff -m merge pr-add ||
+		{ echo "cannot make the branch pr-add"; return 1; }
+	expect pr-add-line "check-bench.sh check-require-guards.sh" "$(cs "$d" pull_request harness)" || cf=1
+	expect pr-add-line:mutants CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
+	expect pr-add-line:push "$HALL" "$(cs "$d" push harness)" || cf=1
+	g "$d" checkout -q main
 	# a run through the scheduler, the long checks named first
 	local o n
 	o=$(cd "$d" && env GITHUB_EVENT_NAME=push CI_CHECKS_GROUP=harness GATE_JOBS=2 CHECK_BENCH_MUTANTS=0 sh scripts/ci-checks.sh 2>&1) ||
@@ -1066,6 +1161,9 @@ e2e_cases() {
 
 if ! command -v git > /dev/null 2>&1; then
 	bad "no git on PATH; the end-to-end cases were not run"
+elif ! base_cases "$SEL" > "$tmp/base.out" 2>&1; then
+	sed "s/^/$me: selector: /" "$tmp/base.out"
+	fail=1
 elif ! e2e_cases scripts/ci-checks.sh "$SEL" > "$tmp/e2e.out" 2>&1; then
 	sed "s/^/$me: ci-checks.sh: /" "$tmp/e2e.out"
 	fail=1
@@ -1116,6 +1214,7 @@ gt_repo() {
 	cp "$2" "$d/scripts/test.sh"
 	cp "$SEL" "$d/scripts/ci-select.sh"
 	cp "$MAP" "$d/tests/ci-map.txt"
+	cp tests/ci-checks.txt "$d/tests/"
 	cp "$tmp/gstub" "$d/scripts/gate-checks.sh"
 	for n in $GNAMES; do : > "$d/tests/$n"; done
 	echo base > "$d/README.md"
@@ -1260,6 +1359,21 @@ gt_cases() {
 		gt_run "$d"
 		gt_left self-test "$d" "$(minus "$HALL" "check-bench.sh $rg")" || cf=1
 		expect self-test:mutants "CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+	fi
+	# PERF5: a line added to the map: the base's choice and the check the
+	# line names, with its mutants, as CI chooses; a line removed: every one
+	if want add-line; then
+		mk add-line && echo 'mutants check-bench.sh scripts/bench/zz*' >> "$d/tests/ci-map.txt" && g "$d" commit -q -am add || return 1
+		gt_run "$d"
+		gt_left add-line "$d" "$(minus "$HALL" "check-bench.sh $rg")" || cf=1
+		expect add-line:mutants "CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
+	fi
+	if want remove-line; then
+		mk remove-line && grep -v '^product doc/' "$MAP" > "$d/tests/ci-map.txt" && g "$d" commit -q -am remove || return 1
+		gt_run "$d"
+		expect remove-line "$GNAMES" "$GR" || cf=1
+		expect remove-line:mutants "" "$GM" || cf=1
+		gt_clean remove-line || cf=1
 	fi
 	# a harness path changed: every check
 	if want harness-path; then
@@ -1528,6 +1642,11 @@ refused() {
 		static) o=$(static_ok "$tmp/mut" 2>&1) || st=1 ;;
 		sel) o=$(sel_cases "$tmp/mut/$SEL" "$MAP" 2>&1) || st=1 ;;
 		selmap) o=$(sel_cases "$SEL" "$tmp/mut/$MAP" 2>&1) || st=1 ;;
+		base)
+			# (the one case the mutant names: a whole pass for each is slow)
+			o=${3#case }
+			o=$(base_cases "$tmp/mut/$SEL" "${o%%:*}" 2>&1) || st=1
+			;;
 		e2e) o=$(e2e_cases "$tmp/mut/scripts/ci-checks.sh" "$SEL" 2>&1) || st=1 ;;
 	esac
 	if [ "$st" -eq 0 ]; then
@@ -1601,6 +1720,31 @@ mut "$SEL" 'if [ -z "$fwhy" ] && [ "$np" -eq 0 ]; then' 'if false; then'
 refused empty sel "case empty:"
 mut "$SEL" 'if [ -z "$fwhy" ] && [ -n "$p" ]; then' 'if false; then'
 refused unterminated sel "case unterminated:"
+# PERF5, the added lines: a removed line, a moved or an edited one, an added
+# "product" line or a copy that is not HEAD's taken for an added line; the
+# lane's globs used; the checks the lines name not run, or without their
+# mutants; another spelling of the path
+if command -v git > /dev/null 2>&1; then
+	mut "$SEL" '		[ "$i" -eq "${#bl[@]}" ] || return 1' '		:'
+	refused added-line-removed base "case base-remove-checks:"
+	mut "$SEL" '					*) return 1 ;;' '					*) continue ;;'
+	refused added-product base "case base-add-product:"
+	mut "$SEL" '		git cat-file blob "$h" 2> /dev/null | cmp -s - "$l" || return 1' '		:'
+	refused added-not-head base "case base-not-head:"
+	mut "$SEL" '		case $anew in *" ${e[i]} "*) k[i]=added ;; esac' '		:'
+	refused added-glob-used base "case base-added-glob:"
+	mut "$SEL" '	sel=$added' '	:'
+	refused added-unnamed base "case base-add-harness:"
+	mut "$SEL" '	msel=$added' '	:'
+	refused added-mutants-out base "case base-add-harness:mutants:"
+	mut "$SEL" '			if [ "$grown" != 1 ] || { [ "$p" != tests/ci-map.txt ] && [ "$p" != tests/ci-checks.txt ]; }; then' '			if [ "$grown" != 1 ]; then'
+	refused added-spelling base "case base-spelling:"
+	mut "$SEL" '			if [ "$grown" != 1 ] || { [ "$p" != tests/ci-map.txt ] && [ "$p" != tests/ci-checks.txt ]; }; then' '			if false; then'
+	refused added-always base "case base-edit-map:"
+	# the base taken from the lane: CI's caller
+	mut scripts/ci-checks.sh '			base=HEAD^1' '			base=HEAD'
+	refused added-base-lane e2e "case pr-add-line:"
+fi
 # letter case
 mut "$SEL" 'shopt -s nocasematch' ':'
 refused case-fold sel "case fold:"
@@ -1725,6 +1869,9 @@ tmut() {
 	fi
 }
 if command -v git > /dev/null 2>&1; then
+	# PERF5: the base taken from the lane, and none given
+	tmut gate-added-base-lane add-line 'elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/sel" 2> /dev/null ||' 'elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --base HEAD $gate_names > "$gate_tmp/sel" 2> /dev/null ||'
+	tmut gate-added-mutants-lane add-line '	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/mut" 2> /dev/null ||' '	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" --base HEAD $gate_names > "$gate_tmp/mut" 2> /dev/null ||'
 	# fail open: a missing merge base runs no harness check
 	tmut no-base-open no-base '	gate_why="no merge base of HEAD and origin/main"' '	gate_skip=$gate_hall'
 	tmut gate-all-ignored gate-all 'if [ "${GATE_ALL:-}" = 1 ]; then' 'if false; then'

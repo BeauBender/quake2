@@ -11,10 +11,10 @@
 #   all <glob>              a changed path that matches runs every harness
 #                           check
 #   full <glob>             a changed path that matches runs every harness
-#                           check and every mutant (the map itself,
-#                           tests/ci-checks.txt, tests/ci-local-only.txt,
+#                           check and every mutant (tests/ci-local-only.txt,
 #                           scripts/ci-checks.sh, scripts/ci-select.sh and
-#                           .github/ always do)
+#                           .github/ always do; so do this map and
+#                           tests/ci-checks.txt, but for added lines, below)
 #   mutants <check> <glob>  the mutants of a harness, fast or ios check run
 #                           when a changed path matches <glob> (and the
 #                           check runs then);
@@ -27,6 +27,14 @@
 # the whole path: "*" matches "/" too, and letter case is ignored. Every
 # check of tests/ci-checks.txt is in one group; a check no line names runs
 # in the fast job.
+#
+# Added lines (PERF5, docs/runbook/PERF5.md): a change that only adds lines
+# to this map and to tests/ci-checks.txt selects what the map at its base
+# selects, read from git (HEAD^1 in CI, the merge base in the local gate),
+# and the checks the added "fast", "ios", "harness" and "mutants" lines
+# name, with their mutants. A removed, edited or moved line, a comment too,
+# an added "all", "full" or "product" line, and any doubt run every harness
+# check and every mutant. So a new check goes in with added lines alone.
 #
 # The globs of a harness check are what can change its result: the files it
 # reads or runs, found by reading the check. Keep them wide: a missing glob
@@ -54,7 +62,8 @@
 #     matched.
 #  5. Everything, mutants included: a change to scripts/lib/supervise*,
 #     scripts/bench/core/lock.sh or scripts/gate-checks.sh ("full"), as to
-#     the selector, its lists and .github/, and on any doubt.
+#     the selector, its lists (but for added lines, above) and .github/, and
+#     on any doubt.
 # Accepted risk: a guard that rotted with no edit to a file its mutants read
 # is caught by main's push run or the nightly run, not before the merge.
 
@@ -252,8 +261,8 @@ mutants check-ref-metal.sh third_party/SDL3/include/*
 mutants check-ref-metal.sh third_party/sdl3.make
 mutants check-ref-metal.sh Makefile
 mutants check-ref-metal.sh scripts/rt/*
-# check-ci-map: its mutants edit the selector, the map, scripts/ci-checks.sh
-# and the workflows (all fixed or "full" paths), scripts/test.sh, and run in
+# check-ci-map: its mutants edit the selector, scripts/ci-checks.sh and the
+# workflows (all fixed paths), the map (under tests/), scripts/test.sh, and run in
 # trees that copy every tests/check-*.sh and the files the mutants of the
 # other checks change
 mutants check-ci-map.sh tests/check-ci-map.sh
