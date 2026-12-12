@@ -1,11 +1,13 @@
-# `r_md5 1` draws the re-release's MD5 models in ref_metal (TASK270, slice 1)
+# `r_md5 1` draws the re-release's MD5 models in ref_metal (TASK270, slices 1 and 2)
 
 Card: TASK270 (#944), part 3 of 3 of the MD5 models (P3 of
 [`docs/plans/high-resolution.md`](../plans/high-resolution.md)). Part 1 is the
 parser ([TASK268](TASK268.md)), part 2 the import command
-([TASK269](TASK269.md)). This slice is the raster path behind `r_md5`; the
-ray-traced scene still holds the MD2, so a model the Ray traced presentation
-lights is drawn from its MD2 (below), and the frame remap is left for slice 2.
+([TASK269](TASK269.md)). Slice 1 is the raster path behind `r_md5`. Slice 2 gives
+the ray-traced scene the MD5's shape, so a model casts its own shadow and the Ray
+traced presentation draws and lights it from its MD5; it is the section
+[Slice 2](#slice-2-the-ray-traced-scene-takes-the-md5) below, and the sections
+before it are slice 1's. The frame remap is left for a later slice.
 
 ## Change
 
@@ -204,47 +206,183 @@ same ring, and a shell is a draw of its own. A draw that does not fit is left
 out of that frame, with no console line: `metal_stats 1` counts it among the
 draws skipped. The MD2s take the same ring, with fewer vertices.
 
-The skinning is done again for every draw, on the CPU. A model at the caps
-(16384 vertices) costs about 2.6 ms for a draw, and 3.6 ms for the G-buffer's
+In slice 1 the skinning was done again for every draw, on the CPU. A model at the
+caps (16384 vertices) cost about 2.6 ms for a draw, and 3.6 ms for the G-buffer's
 previous positions and normals. The review measured both once, on a busy host,
-so they tell the size and no more. The cure is the cache of skinned frames in slice 2.
+so they tell the size and no more. Slice 2's cache skins a frame once and bounds
+the skinning of a view.
 
-No check in the gate notices if the calls to `rm_md5_drawn` (`rm_mesh.c`), or to
-`rm_md5_point_normals` or `rm_md5_sides` (`rm_md5.c`), are removed. The unit tests
-hold the functions, not their callers, and the `-md5` scenarios need the imported
-files, which the gate does not have.
+## Slice 2: the ray-traced scene takes the MD5
 
-## Ray tracing: the MD2
+In slice 1 the ray-traced scene held the MD2 under every MD5, and a model the Ray
+traced presentation lights was drawn from its MD2 (`rm_md5_drawn`), since a pixel
+of the MD5 inside the MD2's hull is in that hull's shadow. Now the scene holds the
+shape the raster draws, and that rule is gone.
 
-Chosen: the ray-traced scene keeps the MD2. `rm_rtscene.c` builds each alias
-model's bottom-level structure from `mod->extradata` (`RM_RT_AliasModel`, the
-MD2's frames and `dtriangle_t` list, checked against `mod->md2`) and lerps it
-per instance from the MD2's frames (`RM_RT_Lerp`); it is not a CPU ring the
-raster writes, as the card assumed. Giving it the MD5 would mean a second
-geometry kind in `rm_rt.c`'s upload and `rmb_rt.m`'s refit, which is the
-restructuring this slice must not do. The MD2 stays loaded under every MD5, so
-the RT scene is unchanged: an MD5 model casts the MD2's shadow, and the rays
-meet the MD2's shape.
+**One set of positions.** `RM_MD5_Pick` is the one decision, for the raster and the
+scene: the MD5 and its image, or NULL for the MD2. `RM_MD5_Lerp` is the one lerp, over
+the same cached frames with the same factors (`RM_MD5_Factors`). `RM_MD5_Scene` puts
+the entity's positions in the scene's buffer of the frame and `RM_MD5_Emit` in the
+raster's vertices. `tests/metal/rm_md5_test.c` links `rm_md5.c` as it ships and
+compares them byte for byte, for two entities of one model in different frames,
+turned and moved, at other lerps.
 
-**A model that RT-primary lights is drawn from its MD2** (`rm_md5_drawn`, in
-`R_DrawAliasModel`). Under the Ray traced presentation with
-`r_rt_direct_models 1` a model's pixels trace their own shadow rays. Where the
-MD5's surface lies inside the MD2's hull, the ray starts in the hull, meets it at
-once, and the pixel is black. A local
-build that drew the MD5s there showed it on `rtprimary-models-md5`: in frame 8
-the infantry's legs, half of its face and one shoulder are black with hard
-edges, in frame 12 a forearm, a cheek and a foot, where the MD2 and the stock-lit
-MD5 are lit. Over the 23 frames, of 124,716 model pixels, the traced light
-left 7,575 of the MD5's black whose stock light is not (a channel of 24 or
-more), against 3,150 of the MD2's, its own true shadows among them: 955
-against 139 in frame 8, 358 against 11 in frame 19.
-So while `RM_TracedModels` says the frame's models are traced, every
-alias model but the view weapon draws its MD2, its shells and translucent
-passes too, and looks as it does with `r_md5 0`. The view weapon keeps its MD5:
-it is left out of the traced scene in those frames (`rm_rtm_gunshadow`), so
-there is no hull for its rays to meet. With `r_rt_direct_models 0` the models are
-stock-lit and drawn from their MD5s. Slice 2 gives the scene the MD5's
-geometry, and then this rule goes.
+**The cache** (`rm_md5cache.c`, the C library alone). A skinned frame depends on the
+model and the frame number, so that pair is the key, not the entity: two entities,
+a shell over its model, the raster, the scene and the next view's previous
+positions all take the same one, and each does its own lerp. A frame asked for
+in a view is held until the next view begins (`RM_MD5_View`), so what the scene
+got the raster finds. Frames of older views go first, the oldest view's first. A
+refusal drops nothing. `Mod_Free` drops the model's frames, so a renderer restart or
+a new map leaves none.
+
+**The scene** (`rm_rtscene.c`, `rmb_rt.m`). The instance made of the MD2 becomes the
+MD5's: its own buffers and pool key, and its vertices at an offset in one shared
+buffer for each frame in flight, not in the raster's 8 MB ring, so the scene cannot
+leave the raster without room. The structure is built over those vertices once and
+refit after by the code that does so for an MD2, which keeps its GPU lerp. The box
+that tells which dynamic lights a model carries (`rm_rts_carried`) is the MD2's grown
+by the MD5's vertices.
+
+**Bounds.** The import reads files the engine did not make, so each cost of a frame
+has a limit, and a model past one is the MD2 in the raster and in the scene, never
+one of each:
+
+| What | Limit | What it holds |
+| --- | --- | --- |
+| skinned frames held | 512, and 16 MB | 4 frames for each of 128 entities |
+| skinning in a view | 2,097,152 units, one a vertex, a weight or a triangle | 7 frames of a model at every cap |
+| the scene's vertices in a frame | 4 MB (a buffer for each of 3 frames in flight) | 16 instances of 16384 vertices, or 128 of 2048, the MD2's cap |
+| the scene's MD5 triangles in a frame | 524,288 | what 128 MD2s at their cap hold |
+
+The raster's draws have no such limit of their own: the 8 MB ring bounds them, as
+in slice 1. Each limit has a test that fails without it.
+
+Two cases past the limits are not exact. A shell is an entity of its own and is
+not in the scene, so in a frame with no room for its model the shell may be the
+MD5's around an MD2. And the previous positions of a model whose older frames do
+not fit are this frame's, so it has no motion of its own in that frame.
+
+The pool of structures (256 entries, for MD2s and MD5s) keeps an entry after its
+model was last seen, as before. An MD5 at the caps has about four times the
+triangles of an MD2 at its cap, so the most the pool can hold grows by as much;
+it is freed with the map's models.
+
+### What each effect's rays do
+
+The offsets are unchanged. They were chosen for the true surface, which an MD5's
+pixel now is.
+
+| Effect | Where the ray starts | The model it starts on | The view weapon |
+| --- | --- | --- | --- |
+| dynamic-light shadows | 0.5 units and a depth term off the surface, world pixels only | not started on a model; a model that carries the light is passed | met only with `r_rt_gunshadow 1`, and then in the shape drawn |
+| AO, sun | the same, world pixels only | not started on a model | passed |
+| water reflections | the same, from the water | not started on a model; a model the picture does not show is passed, by the depth at the hit | passed |
+| Ray traced presentation, a model's pixels (lights, sky, sun, bounce) | the same, along the MD5's normal in the G-buffer | met, so the model shadows itself; for a dynamic light, not one it carries | passed |
+
+A translucent model is in the scene and stops a ray as a solid one, MD2 or MD5
+(`rm_rt_instances` leaves out shells, sprites, beams and the weapon, not these).
+That is as it was. The reflections take a model's colour from the picture where the
+hit is at the picture's depth, and that depth is now the same shape's.
+
+### Runs
+
+Recorded on 2026-12-12 by this branch's build at 192594533 (release) and the build
+of `origin/main` at 5521c0709, as slice 1's runs: `PINS_SEED=12345`, 640x480, 23 frames
+a scenario of `demo1.dm2`, the 605 imported files beside the binary for `r_md5 1`.
+
+**`r_md5 0`.** Every scenario that draws a model, sets an `r_rt_*`, `r_presentation` or
+`r_metalfx` cvar, and `world`, `dlights` and `hud2d`: 55 scenarios, 1265 frames, 0 differ in
+a byte from `main`'s. `iq-b` is one of them, and shows nothing: it is not repeatable
+(slice 1's runs), and here both records happened to agree.
+
+**`r_md5 1`:**
+
+| Scenario | Against | Frames that differ | Pixels that differ, of 7,065,600 |
+| --- | --- | --- | --- |
+| `models-md5` | slice 1's `models-md5` | 0 of 23 | 0 |
+| `rtprimary-models-md5` | `rtprimary-models` | 23 of 23 | 158,723 |
+| `rt-shadows-md5` (new) | `rt-shadows-entities` | 22 of 23 | 126,961 |
+
+*The black patches.* The same count as slice 1's, of the 124,716 model pixels of
+`rtprimary-models-md5`: those the traced light leaves black (every channel under 4) and
+the stock light does not (a channel of 24 or more).
+
+| | Black pixels | Frame 8 | Frame 12 | Frame 19 |
+| --- | --- | --- | --- | --- |
+| the MD5 drawn in the MD2's hull (before slice 1's rule) | 7,575 | 955 | not kept | 358 |
+| the MD2 (`r_md5 0`) | 3,150 | 139 | 91 | 11 |
+| the MD5 in its own shape | 3,082 | 183 | 36 | 12 |
+
+Frames 8, 12 and 19 were looked at beside the MD2's and the old patches: the
+infantry's legs, forearm and foot are lit, with no hard-edged black. The count is
+within the MD2's over the demo, but not in every frame. In frames 1 (749 against 640)
+and 14 (245 against 162), where the MD5 has the most more, the black is on the same
+parts of both models, the sides away from the light and the parts under the body: the
+model's own shadow.
+
+*The shadow follows the MD5.* In `rt-shadows-md5` 2,489 of the pixels that differ from
+`rt-shadows-entities` are on no model (the two stock-lit frames agree there), so the shadow
+alone changed there: 1,484 in frame 14, by 62 levels at most, 398 in frame 16 and
+373 in frame 10. Frames 14 and 16 were looked at: the outline on the floor and the wall
+follows the arm and the legs drawn. Under the Ray traced presentation the infantry of
+frame 8 holds its gun across the body in its MD5 and not in its MD2, and the floor
+shadow is now the first one's. The 40,387 such pixels of `rtprimary-models-md5` hold the
+light models bounce and block as well as their shadows.
+
+*Other paths*, each with `r_md5 1` and `metal_stats 1` in a local copy of the scenarios:
+`rt-water-entities`, `rt-ao-entities`, `rtprimary-weapon-gunshadow`,
+`rtprimary-models-temporal`, and `rt-shadows-md5` with the view weapon and
+`r_rt_gunshadow 1`, which puts 646 more MD5 instances in the scene, the weapon's. They ran to the end, clean
+in the passes below. Their frames were not looked at one by one.
+
+*The bounds against the game.* 689 frames of the demo skinned 508 frames (587 with the
+view weapon) and used a held one 75,422 times, with 0 refused. The busiest view took 26,295
+of the 2,097,152 units, and the cache held 11,423,928 of its
+16,777,216 bytes. With the weapon the 512
+slots filled, and 75 old frames went.
+
+*Sanitizers and the validation layer.* A `make ASAN=1 UBSAN=1` build ran the three `-md5`
+scenarios and the five other paths, the last five under `MTL_DEBUG_LAYER=1` too; the
+release build ran the three under the layer. No line from either sanitizer, none
+from the layer but its banner, 0 live objects at each teardown, and the 138 frames of
+the three scenarios are the release build's to the byte.
+
+### What a later timing run should measure
+
+No timing was measured: the screen was locked. A timing run should take, with
+`r_md5` 0 and 1 on the same build and scene:
+
+- the CPU time of a frame, first view and later ones apart (a frame not in the cache
+  is skinned, and most views reuse), and the worst frame, not only the median;
+- the alias lerps' and refits' GPU time (`r_rt_stats 1`): an MD5 has more triangles
+  than its MD2, and its lerp is on the CPU;
+- the GPU time of the effects' rays, which meet more triangles;
+- the first view after a map load, when every structure is built;
+- a file at the caps, to see what 2,097,152 units of skinning cost.
+
+`r_rt_stats` could not have given the second one before 192594533: in a frame where
+every model is an MD5 there is no lerp to run, the GPU skips the empty encoder, and
+the time was taken from a sample it never wrote (a p95 of 561 ms and a largest of
+150,533,915 ms on `rtprimary-models-md5`). Such a frame now starts at the refits.
+
+### What the gate holds
+
+`tests/check-ref-metal.sh` runs `rm_md5_test.c`, and holds by text that `rm_main.c`
+begins the view before the scene, and that the raster and the scene ask
+`RM_MD5_Pick` and `RM_MD5_Scene`. The calls of `rm_md5_point_normals` and
+`rm_md5_sides`, which slice 1 left unwatched, are in that test too. Nothing in the
+gate runs `rmb_rt.m`'s build and refit from the skinned buffer, or its times: only
+the recorded scenarios do, and they need the imported files.
+
+47 mutants of the cache, the work count, the one decision, the one lerp, the scene's step, the
+view's start, the room and the box were run against the unit tests and the two host
+tests: an input ignored (the model, the frame, the old frame, the lerp, the move, the
+turn, the weights, the second mesh, the entity's own place), each bound removed, a
+refusal not told to the raster, a free not told to the cache. 46 fail a test, one of
+them after the test of the G-buffer's normals was added for it. The one left is the same
+program: the eviction's test that a frame is not this view's, where the check before the
+loop has already left enough older ones to go.
 
 ## Readers and writers
 
@@ -258,9 +396,19 @@ Found by grep before the change.
 | `s_avx` (`rm_mesh.c`) | `rm_gb_alias_extra`, now also `RM_MD5_Extra` | `rmb_gbuf_set_alias_extra` |
 | `R_DrawAliasModel` | | `rm_main.c` (`R_DrawEntity`'s `mod_alias` case), the only caller |
 | `mod->extradata` of an alias model | `Mod_LoadMD2` | `R_DrawAliasModel`, `R_AliasMotion`, `R_CullAliasModel`, `RM_RT_AliasModel`, `RM_RT_Lerp`, now `RM_MD5_Load` (skin names, frame count) |
-| `mod->md5` | `RM_MD5_Load` (set, or NULL on a refusal), `Mod_Free` (freed, zeroed with the slot) | `R_DrawAliasModel`, `RI_RegisterModel` |
+| `mod->md5` | `RM_MD5_Load` (set, or NULL on a refusal), `Mod_Free` (freed, zeroed with the slot) | `RI_RegisterModel`, and since slice 2 `RM_MD5_Pick` for the raster and the scene |
 
-## The frame remap left for slice 2
+Slice 2's, found the same way:
+
+| Symbol | Writers | Readers |
+| --- | --- | --- |
+| `s_cache` (`rm_md5.c`) | `RM_MD5_View`, `RM_MD5_Frame`, `RM_MD5_Free` | `RM_MD5_Frame`, `RM_MD5_Stats` |
+| `s_refused` (`rm_md5.c`) | `RM_MD5_View` (cleared), `RM_MD5_Scene` (set) | `RM_MD5_Pick` |
+| `rt_amodel_t.skin` (`rm_rtscene.c`) | `RM_RT_SkinModel`, `RM_RT_ModelFree` | `RM_RT_Skin` |
+| `skin_buf`, `skin_room` (`rmb_rt.m`) | `rmb_rt_skin_take`, `rmb_rt_close` | the structures' builds and refits in `rmb_rt_frame` |
+| `rmb_rt_lerp_t.skin` | `RM_RT_Lerp` (-1), `RM_MD5_Scene` | `rmb_rt_frame` |
+
+## The frame remap left for a later slice
 
 The survey's frame boxes (each MD5 frame N skinned against MD2 frame N, a frame
 counted off when a side of the box moves more than 6 units) name the seven
@@ -278,7 +426,7 @@ models whose MD5 has more frames than the 1997 MD2:
 
 The gunner and the berserker match frame for frame (their new frames follow
 the old ones); the other five play another pose from the frame given, which
-the remap by frame name fixes. Slice 1 draws all seven with the identity map,
+the remap by frame name fixes. Until then the renderer draws all seven with the identity map,
 since only an animation with fewer frames falls back.
 
 Models with the same frame count whose boxes differ, likely the `.md5scale`
@@ -356,7 +504,7 @@ by the same binary at `r_md5 0`:
 | `models-md5` against `models` | 23 of 23 | 756,153 of 7,065,600 | 54,493 of 307,200 | 236 levels |
 | `rtprimary-models-md5` against `rtprimary-models` | 0 of 23 | 0 | 0 | 0 |
 
-`rtprimary-models-md5` draws its models from their MD2s (above) and no view
+`rtprimary-models-md5` drew its models from their MD2s in slice 1 and no view
 weapon (`cl_gun 0`), so it is `rtprimary-models` to the byte; before that rule
 22 of its frames differed, by 123,071 pixels. `rtprimary-weapon` with the MD5s,
 which no scenario asks for (a local build), differs from the stock one in 22
@@ -382,7 +530,7 @@ and dying, the infantry, the shotgun). The models stand where the MD2s stand, at
 their size, right side out, with their own skins, and the view weapon sits in
 the hand as before. In frame 8 the infantry holds another pose than its MD2. The
 trace has it at MD2 frame 194, one of the 8 infantry frames the survey counts
-off (185 to 188 and 191 to 194): the remap of slice 2 is for that.
+off (185 to 188 and 191 to 194): the remap is for that.
 
 **Shells**: the trace of `models-md5` holds no entity with a shell in its 23
 captured frames, 716 entities, so no scenario shows one. A local build that drew
@@ -428,7 +576,7 @@ report.
 
 - `make test`: `yq2test: 705 tests, 0 failed`, 23 of them this card's
   (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
-  decisions and the files' reasons, the frame map, the frames RT-primary lights,
+  decisions and the files' reasons, the frame map,
   the index list, the points and their normals (a 90 degree edge split by a
   seam, the area weights, a point with three copies, vertices at one place with
   other weights or another second weight, a seam between two meshes), the two
@@ -448,12 +596,8 @@ report.
 - No timing was measured for this record (the skinning cost under Limits is the
   review's).
 
-## Left for slice 2
+## Left
 
-- The MD5 models under the Ray traced presentation: they are drawn from their
-  MD2s there (above) until the ray-traced scene has the MD5's geometry, a second
-  geometry kind in `rm_rt.c`'s upload and the back end's refit. With it RT
-  shadows, AO and the direct light see the MD5's shape, and `rm_md5_drawn` goes.
 - The imported `_glow` images (141 of them, `skin_glow.png` beside `skin.png`)
   are not drawn: nothing in the renderer reads them yet.
 - The frame remap by MD2 frame name for the five models above whose frames
@@ -461,8 +605,7 @@ report.
   what the `.md5scale` files hold (part 2 skips them).
 - The pin scenarios the card asks for on a monster, a view weapon and an item,
   and the stills and video for the owner.
-- Joint-space blending (nlerp of the two frames' joints, then one skinning) in
-  place of skinning both frames, and a cache of skinned frames, if the CPU
-  cost shows in a bench.
+- Joint-space blending (nlerp of the two frames' joints, then one skinning), if
+  the CPU cost shows in a bench.
 - Player models (`players/**/md5/`, not imported by part 2).
 - The other renderers (their own cards).
