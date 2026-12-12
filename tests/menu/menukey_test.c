@@ -34,6 +34,8 @@ float SCR_GetMenuScale(void) { return SCALE; }
 cvar_t *Cvar_Get(const char *n, const char *v, int f) { (void)n; (void)v; (void)f; return &cvar; }
 float Cvar_VariableValue(const char *n) { (void)n; return 0; }
 const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
+static int unpaused; /* how often the game was let run again */
+cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
 void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Cbuf_InsertText(char *t) { snprintf(command, sizeof(command), "%s", t); }
 void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
@@ -255,6 +257,80 @@ test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, 
 	fake_present = false;
 }
 
+/* the save menu dropped with its question open, by a menu that was below it:
+   back in the load menu nothing is asked, so Enter loads */
+static void
+test_delete_dropped(void)
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	M_Menu_LoadGame_f();
+	M_Menu_Multiplayer_f();
+	M_Menu_Keys_f();
+	M_Menu_SaveGame_f();
+	s_savegame_menu.cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+	M_Menu_Keys_f();
+	CHECK(M_GetActiveMenu() == &s_keys_menu && !menukeyitem_delete);
+
+	for (int i = 0; (i < 4) && (M_GetActiveMenu() != &s_loadgame_menu); i++)
+	{
+		M_Keydown(K_ESCAPE);
+	}
+
+	removed[0] = command[0] = '\0';
+	s_loadgame_menu.cursor = 4;
+	CHECK(M_GetActiveMenu() == &s_loadgame_menu && s_loadgame_menu.statusbar == m_loadsave_statusbar);
+	M_Keydown(K_ENTER);
+	CHECK(!removed[0] && !strcmp(command, "load save3\n"));
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* asked in menu a, b opened over it and left again: the text went with the question */
+static void
+test_delete_text(menuframework_s *a, void (*open_a)(void), void (*open_b)(void))
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	open_a();
+	a->cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete && a->statusbar != m_loadsave_statusbar);
+	open_b();
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == a && !menukeyitem_delete && a->statusbar == m_loadsave_statusbar);
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* M_PushMenu: a menu that is in the stack is dropped back to (FIX360) */
+static void
+test_push_again(void)
+{
+	/* the bottom one: this did not end */
+	M_Menu_LoadGame_f();
+	M_Menu_SaveGame_f();
+	unpaused = 0;
+	M_Menu_LoadGame_f();
+	CHECK(m_menudepth == 1 && M_GetActiveMenu() == &s_loadgame_menu);
+	CHECK(!unpaused && cls.key_dest == key_menu);
+	M_ForceMenuOff();
+
+	/* one further up: the layers below it stay */
+	M_Menu_LoadGame_f();
+	M_Menu_Multiplayer_f();
+	M_Menu_Keys_f();
+	M_Menu_SaveGame_f();
+	unpaused = 0;
+	M_Menu_Keys_f();
+	CHECK(m_menudepth == 3 && m_layers[0] == &s_loadgame_menu);
+	CHECK(m_layers[1] == &s_multiplayer_menu && m_layers[2] == &s_keys_menu && !unpaused);
+	M_ForceMenuOff();
+	CHECK(unpaused == 1);
+}
+
 /* Create_Savestrings: a comment of 32 bytes that are not NUL still gives strings */
 static void
 test_savestrings_terminated(void (*open)(void))
@@ -306,9 +382,13 @@ main(void)
 	/* the menu forced off with the question open, then opened again */
 	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
 	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
+	test_delete_text(&s_loadgame_menu, M_Menu_LoadGame_f, M_Menu_SaveGame_f);
+	test_delete_text(&s_savegame_menu, M_Menu_SaveGame_f, M_Menu_LoadGame_f);
 	test_savestrings_terminated(M_Menu_LoadGame_f);
 	test_savestrings_terminated(M_Menu_SaveGame_f);
 	test_popup();
+	test_delete_dropped();
+	test_push_again();
 
 	printf("menukey_test: %d checks, %d failed\n", checks, failed);
 

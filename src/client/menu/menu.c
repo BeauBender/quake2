@@ -253,10 +253,12 @@ M_PushMenu(menuframework_s* menu)
 		}
 	}
 
-	/* menu was already opened further down the stack */
-	while (alreadyPresent && i <= m_menudepth)
+	/* menu was already opened further down the stack: close
+	   it and all above it. The last layer goes silently, or
+	   the game would run on behind the menu pushed below */
+	while (alreadyPresent && m_menudepth > i)
 	{
-		M_PopMenu(false);
+		M_PopMenu(m_menudepth == 1);
 	}
 
 	if (m_menudepth >= MAX_MENU_DEPTH)
@@ -3932,6 +3934,21 @@ static menuaction_s s_savegame_actions[MAX_SAVESLOTS + 1]; // One for quick
 
 static qboolean menukeyitem_delete = false;
 
+/*
+ * Forgets an open question, with its text: the answer is the next key of
+ * the menu it was asked in, or there is none. Both menus share the flag,
+ * so both are reset; called when either is opened, and as their close hook.
+ */
+static void
+LoadSave_DropQuestion(menuframework_s *m)
+{
+	(void)m;
+
+	menukeyitem_delete = false;
+	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
+	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
+}
+
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -4216,13 +4233,12 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 static void
 M_Menu_LoadGame_f(void)
 {
-	/* a question left open in either menu is not asked of this one; the
-	   status bar is set again by the init */
-	menukeyitem_delete = false;
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
 	s_loadgame_menu.draw = Default_MenuDraw;
 	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
 }
@@ -4372,11 +4388,12 @@ M_Menu_SaveGame_f(void)
 		return; /* not playing a game */
 	}
 
-	menukeyitem_delete = false;
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
 	s_savegame_menu.draw = Default_MenuDraw;
 	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
 }
