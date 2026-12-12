@@ -18,13 +18,16 @@
 #   (c) make -n: the plain build (all, ref_metal) writes no file the
 #       bundle's build writes, so neither can link the other's objects, and
 #       its commands carry no deployment target; every compile of the
-#       bundle's carries -Werror=unguarded-availability-new and no -w;
+#       bundle's carries -Werror=unguarded-availability-new and no -w; with
+#       MACOS_MIN=15.0 every compile and every shader compile names 15.0, and
+#       an empty MACOS_MIN is refused;
 #   (d) through the Makefile's own rules for the client, the renderer, the
 #       game and SDL, a function newer than MACOS_MIN fails to compile
 #       without a guard and compiles with one.
 # Mutants: the Makefile without the deployment target, with the game alone
 # built again (one Mach-O of the bundle, and its objects); a Metal library
-# for a newer system; an output both builds write. The next make macos-app
+# for a newer system; an output both builds write; a Makefile that gives the
+# compiles a version of its own, and one that leaves the shaders out. The next make macos-app
 # puts the bundle right, and removes a ref_*.dylib an older build left in it.
 #
 # Only macOS builds the bundle; on another OS the check says so and exits 0.
@@ -129,6 +132,13 @@ assert_apart() # <make -n of the plain build> <make -n of the bundle's>
 	return $rc
 }
 
+# every compile in a make -n output, the shaders' too, is for macOS <min>
+assert_target() # <make -n of the bundle's build> <min>
+{
+	awk -v want=" -mmacosx-version-min=$2 " '/ -c / { n++; if ($0 ~ / metal /) m++; if (!index($0 " ", want)) { print "a compile not for" want ": " substr($0, 1, 160); rc = 1; exit } }
+		END { if (!rc && (!n || !m)) { print n + 0 " compiles, " m + 0 " of them shaders"; rc = 1 } exit rc }' "$1"
+}
+
 accepted() # <name> <function> <arguments>...
 {
 	name=$1
@@ -169,6 +179,22 @@ mk -n -B VERBOSE=1 all ref_metal > "${tmp:?}/plain.n" 2>&1 || bad "make -n all r
 mk -n -B VERBOSE=1 macos-app > "${tmp:?}/bundle.n" 2>&1 || bad "make -n macos-app failed: $(tail -n 1 "${tmp:?}/bundle.n")"
 accepted "the two builds" assert_apart "${tmp:?}/plain.n" "${tmp:?}/bundle.n"
 { cat "${tmp:?}/plain.n"; echo "ar rcs $own/obj/sdl3/libSDL3.a x.o"; } > "${tmp:?}/bad.n"
+at15() # <Makefile>: the commands of a bundle for macOS 15.0
+{
+	mk -f "$1" -n -B VERBOSE=1 MAKE="make -f $1" METAL_SHADERS=yes MACOS_MIN=15.0 macos-app > "${tmp:?}/b15.n" 2>&1 ||
+		bad "make -n MACOS_MIN=15.0 macos-app failed: $(tail -n 1 "${tmp:?}/b15.n")"
+}
+at15 Makefile
+accepted "a bundle for macOS 15.0" assert_target "${tmp:?}/b15.n" 15.0
+sed -e 's/^MACOS_MIN_FLAGS := .*/MACOS_MIN_FLAGS := -mmacosx-version-min=14.0/' Makefile > "$tree/Makefile.const"
+! cmp -s Makefile "$tree/Makefile.const" || bad "the mutant with a constant version changed nothing"
+at15 Makefile.const
+refused "a constant version" "a compile not for -mmacosx-version-min=15.0" assert_target "${tmp:?}/b15.n" 15.0
+sed -e '/^REFMETAL_MATH_FLAGS += /s/ \$(MACOS_MIN_FLAGS)//' Makefile > "$tree/Makefile.shaders"
+! cmp -s Makefile "$tree/Makefile.shaders" || bad "the mutant without the shaders' version changed nothing"
+at15 Makefile.shaders
+refused "shaders without the version" " metal " assert_target "${tmp:?}/b15.n" 15.0
+refused "an empty MACOS_MIN" "MACOS_MIN must be a version" mk -n MACOS_MIN= macos-app
 refused "a plain build that writes the bundle's SDL" "both builds write $own/obj/sdl3/libSDL3.a" assert_apart "${tmp:?}/bad.n" "${tmp:?}/bundle.n"
 
 # (d): os_sync_wait_on_address is macOS 14.4's
