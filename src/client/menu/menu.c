@@ -3940,6 +3940,13 @@ static menuaction_s s_savegame_actions[MAX_SAVESLOTS + 1]; // One for quick
 static qboolean menukeyitem_delete = false;
 
 /*
+ * The menu that read the list of saves last. Both show one list and one
+ * page, but each has the slots of its own: where the other menu was open
+ * above, this one builds itself again before it takes a key.
+ */
+static const menuframework_s *m_loadsave_owner;
+
+/*
  * Forgets an open question, with its text: the answer is the next key of
  * the menu it was asked in, or there is none. Both menus share the flag,
  * so both are reset; called when either is opened, and as their close hook.
@@ -4134,6 +4141,7 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4184,6 +4192,11 @@ static const char *
 LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
 
 	if (menukeyitem_delete)
 	{
@@ -4294,6 +4307,7 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4328,6 +4342,11 @@ static const char *
 SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_savegame_menu)
+	{
+		SaveGame_MenuInit();
+	}
 
 	if (Menu_PopupActive(&m_popup))
 	{
