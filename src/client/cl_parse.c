@@ -30,6 +30,7 @@
 void CL_DownloadFileName(char *dest, int destlen, char *fn);
 void CL_ParseDownload(void);
 
+int cl_serverdata_count;
 static int bitcounts[32]; /* just for protocol profiling */
 
 static const char *svc_strings[] = {
@@ -915,7 +916,7 @@ CL_ParseFrame(void)
 			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2] * 0.125f;
 			VectorCopy(cl.frame.playerstate.viewangles, cl.predicted_angles);
 
-			if ((cls.disable_servercount != cl.servercount) && cl.refresh_prepped)
+			if ((cls.disable_serverdata != cl_serverdata_count) && cl.refresh_prepped)
 			{
 				SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 			}
@@ -976,6 +977,7 @@ CL_ParseServerData(void)
 		return;
 	}
 
+	cl_serverdata_count++;
 	cl.servercount = MSG_ReadLong(&net_message);
 	cl.attractloop = MSG_ReadByte(&net_message);
 

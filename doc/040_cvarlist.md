@@ -2148,9 +2148,9 @@ is.
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`; the settings optimizer reads it after a trial's warm-up and at its
-  end for the presented rate. Not saved, and it means nothing outside a
-  run.
+  `0`; the settings optimizer reads it with each frame it counts, for the
+  presented rate over the same frames as the frame times. Not saved, and
+  it means nothing outside a run.
 
 * **metal_rt_cost**: The settings optimizer's cost hints, written by the
   Metal renderer at the end of each frame only while `optimize_state` is
@@ -2164,7 +2164,9 @@ is.
 
 * **optimize_demo**: The demo the settings optimizer (`optimize run`)
   plays as its benchmark, a file under `demos/`. `demo1.dm2` (the
-  default) is the stock demo. The name is refused when it holds `..`, a
+  default) is the stock demo. A demo recorded across a level change holds
+  several serverdata messages: the probe and every trial time the frames
+  after the last one only. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a
@@ -2207,8 +2209,10 @@ is.
   the configuration.
 
 * **optimize_warmup**: The seconds at the start of each trial whose
-  frames are left out of its statistic, held to 0 to 30. Default `2`.
-  Saved with the configuration.
+  frames are left out of its statistic and its presented rate, held to 0
+  to 30, and at most the first half of the trial: a configuration that
+  ends the demo within the warm-up is still measured. Default `2`. Saved
+  with the configuration.
 
 ## Gamepad
 

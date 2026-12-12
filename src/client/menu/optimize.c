@@ -36,7 +36,7 @@
 #include <TargetConditionals.h>
 #endif
 
-#include "../../common/header/common.h"
+#include "../header/client.h"
 #include "header/vidrules.h"
 #include "header/optsearch.h"
 
@@ -71,6 +71,7 @@ static cvar_t *optimize_rank, *optimize_target, *optimize_stat, *optimize_rounds
 static void (*opt_play)(const char *demo);
 static int (*opt_exists)(const char *demo);
 static long long (*opt_clock)(void);
+static int (*opt_demoend)(void);
 
 static optsearch_t opt_s;
 static optinput_t opt_in;
@@ -88,8 +89,9 @@ static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
 static int opt_probe_frames;
-static float opt_pres_warm;      /* metal_presented after the warm-up, and when */
-static long long opt_t_warm;
+static int opt_played;           /* cl_serverdata_count at the play: a frame that still has it is the old game's */
+static int opt_serverdata;       /* cl_serverdata_count of the frames counted */
+static float opt_pres[OPT_FRAMES];   /* metal_presented at each counted frame */
 static float opt_pres_last;      /* metal_presented when last read: it only goes back when the renderer restarts */
 static rtpreset_state_t opt_saved;   /* the B side and A/B state before the run */
 static int opt_have_saved;
@@ -164,6 +166,12 @@ void
 Optimize_SetClock(long long (*now)(void))
 {
 	opt_clock = now;
+}
+
+void
+Optimize_SetDemoEnd(int (*end)(void))
+{
+	opt_demoend = end;
 }
 
 static long long
@@ -337,9 +345,6 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_Fail("the candidate could not be published");
 		return;
 	}
-	opt_nframes = 0;
-	opt_pres_warm = 0;
-	opt_t_warm = 0;
 	Opt_SetState(state);
 	opt_pending = 1;
 	if (now)
@@ -365,9 +370,12 @@ Opt_PlayQueued(void)
 		Opt_Fail(va("the demo demos/%s is missing", opt_demo));
 		return;
 	}
+	opt_nframes = 0;
+	opt_played = cl_serverdata_count;
 	/* a disconnect inside this call is the game the benchmark ends (SV_InitGame's CL_Drop). An
-	   ERR_DROP here jumps out of the call; the next Optimize_TickAt clears the flag then. */
+	   ERR_DROP here jumps out of the call with the flag set; the next Optimize_TickAt fails the run then. */
 	opt_in_play = 1;
+	SV_DemoEndReset();
 	(opt_play ? opt_play : Opt_EnginePlay)(opt_demo);
 	opt_in_play = 0;
 }
@@ -408,7 +416,14 @@ Optimize_TickAt(long long us)
 	{
 		return;
 	}
-	opt_in_play = 0;   /* CL_Frame never runs inside the play call */
+	/* CL_Frame never runs inside the play call: a flag still set is an error that jumped out of it
+	   (SV_Map's ERR_DROP), and no demo is coming */
+	if (opt_in_play)
+	{
+		opt_in_play = 0;
+		Opt_Fail("an error inside the play (the console has it), so no demo started");
+		return;
+	}
 	Opt_Check(us);
 }
 
@@ -422,29 +437,38 @@ Optimize_Tick(void)
 }
 
 void
-Optimize_FrameAt(long long us)
+Optimize_FrameAt(long long us, int serverdata)
 {
 	if (!Optimize_Running() || !Opt_Check(us))
 	{
 		return;
 	}
+	/* serverdata is cl_serverdata_count, the serverdata messages parsed, and not cl.servercount, which a
+	   demo takes from its file and which the attract loop's demo may share. A frame that has the count of
+	   the play is of the game the run began in (the loading plaque draws one inside the play). */
+	if (serverdata == opt_played)
+	{
+		return;
+	}
+	/* a demo with several serverdata messages is timed on its last segment */
+	if (serverdata != opt_serverdata)
+	{
+		opt_serverdata = serverdata;
+		opt_nframes = 0;
+	}
 	if (opt_nframes < OPT_FRAMES)
 	{
+		opt_pres[opt_nframes] = Cvar_VariableValue("metal_presented");
 		opt_frames[opt_nframes++] = us;
-	}
-	if (!opt_t_warm && us - opt_frames[0] > (long long)(opt_warmup * 1000000.0f))
-	{
-		opt_t_warm = us;
-		opt_pres_warm = Cvar_VariableValue("metal_presented");
 	}
 }
 
 void
-Optimize_Frame(void)
+Optimize_Frame(int serverdata)
 {
 	if (Optimize_Running())
 	{
-		Optimize_FrameAt(Opt_Now());
+		Optimize_FrameAt(Opt_Now(), serverdata);
 	}
 }
 
@@ -462,11 +486,17 @@ Opt_ReadHints(void)
 		{
 			if (!isfinite(h[i]) || h[i] < 0 || h[i] > 1000)
 			{
+				Com_Printf("optimize: the probe gave no cost hints\n");
 				return;
 			}
 			opt_in.hint_ms[i] = h[i];
 		}
 		opt_in.have_hints = 1;
+		Com_Printf("optimize: the probe's cost hints: %s\n", Cvar_VariableString("metal_rt_cost"));
+	}
+	else
+	{
+		Com_Printf("optimize: the probe gave no cost hints\n");
 	}
 }
 
@@ -475,18 +505,16 @@ Optimize_DemoEnd(void)
 {
 	optmeasure_t m;
 	optcand_t next;
+	float warm;
 	const long long t_end = opt_nframes ? opt_frames[opt_nframes - 1] : 0;
 
-	if (!Optimize_Running() || opt_pending)
+	/* inside the play call it is the game the benchmark ended */
+	if (!Optimize_Running() || opt_pending || opt_in_play)
 	{
 		return;
 	}
 	if (!opt_nframes)
 	{
-		if (opt_in_play)
-		{
-			return;   /* the game the benchmark ended, inside the play call */
-		}
 		/* the play ended with no frame drawn: its map is not installed, or it is not a demo the client can play */
 		Opt_Fail("the demo ended with no frame drawn (its map may be missing, or it is not a playable demo)");
 		return;
@@ -495,6 +523,23 @@ Optimize_DemoEnd(void)
 	{
 		Opt_Fail("the renderer changed");
 		return;
+	}
+
+	/* only a demo that reached its end marker is a probe or a trial (SV_DemoCompleted sets it, SV_DemoEnd
+	   tells); a disconnect or the demo's own text leaves none, and a file that ended early says so */
+	{
+		const int end = (opt_demoend ? opt_demoend : SV_DemoEnd)();
+
+		if (end == DEMOEND_CUT)
+		{
+			Opt_Fail("the demo file ended before its end marker");
+			return;
+		}
+		if (end != DEMOEND_MARKER)
+		{
+			Opt_Fail("a disconnect came before the demo's end");
+			return;
+		}
 	}
 
 	if (opt_state == OPT_STATE_PROBE)
@@ -518,19 +563,37 @@ Optimize_DemoEnd(void)
 		Opt_Fail("a disconnect came before the demo's end");
 		return;
 	}
-	if (!OptSearch_Stats(opt_frames, opt_nframes, opt_warmup, opt_in.stat, &m))
+	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 0.1 s
+	   against 2 s): the warm-up leaves out at most the first half of the trial */
+	{
+		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
+
+		warm = (opt_warmup < half) ? opt_warmup : half;
+	}
+	if (!OptSearch_Stats(opt_frames, opt_nframes, warm, opt_in.stat, &m))
 	{
 		Opt_Fail("no frame was left after the warm-up");
 		return;
 	}
+	/* the present rate covers the frame times OptSearch_Stats kept: from the frame before the first one
+	   past the same warm-up to the last */
 	m.presented_fps = 0;
-	if (opt_t_warm && t_end > opt_t_warm)
 	{
-		const float pres = Cvar_VariableValue("metal_presented") - opt_pres_warm;
+		const long long skip = (long long)(warm * 1000000.0f);
+		int j = 1;
 
-		if (pres > 0)
+		while (j < opt_nframes && opt_frames[j] - opt_frames[0] <= skip)
 		{
-			m.presented_fps = pres / ((float)(t_end - opt_t_warm) / 1000000.0f);
+			j++;
+		}
+		if (j < opt_nframes && opt_frames[opt_nframes - 1] > opt_frames[j - 1])
+		{
+			const float pres = opt_pres[opt_nframes - 1] - opt_pres[j - 1];
+
+			if (pres > 0)
+			{
+				m.presented_fps = pres / ((float)(opt_frames[opt_nframes - 1] - opt_frames[j - 1]) / 1000000.0f);
+			}
 		}
 	}
 	OptSearch_Record(&opt_s, &m);
