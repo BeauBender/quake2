@@ -15,8 +15,8 @@
  * =======================================================================
  *
  * The MD5 model parser (md5.h): a tokenizer over a buffer of known
- * length, the md5mesh and md5anim grammars over it, and the joint and
- * skinning arithmetic.
+ * length, the md5mesh, md5anim and md5scale grammars over it, and the
+ * joint and skinning arithmetic.
  *
  * The tokenizer knows four kinds of token: the punctuation marks { } ( ),
  * a quoted string (on one line), a word (a run of anything else that is
@@ -26,6 +26,10 @@
  * conversion of its own, not strtod, so the locale, hexadecimal, "nan"
  * and "inf" play no part; a value outside its range is refused, never
  * clamped.
+ *
+ * An md5scale is JSON, whose ':' and ',' are punctuation marks too (the
+ * lexer's json). Its strings have no escapes here: a backslash is an
+ * ordinary byte, and no joint's name has a quote.
  *
  * The grammar is the one Doom 3 writes, in its order: MD5Version 10, a
  * commandline string, the counts, then the blocks. Each count is read
@@ -79,6 +83,7 @@ typedef struct
 	const char *p;
 	const char *end;
 	int line;
+	int json;          /* ':' and ',' are punctuation marks */
 	md5_error_t *err;
 } md5_lex_t;
 
@@ -127,9 +132,10 @@ MD5_IsSpace(char c)
 }
 
 static int
-MD5_IsPunct(char c)
+MD5_IsPunct(const md5_lex_t *lex, char c)
 {
-	return c == '{' || c == '}' || c == '(' || c == ')';
+	return c == '{' || c == '}' || c == '(' || c == ')' ||
+		(lex->json && (c == ':' || c == ','));
 }
 
 /* A NUL or a control byte other than white space. */
@@ -227,7 +233,7 @@ MD5_Next(md5_lex_t *lex, md5_tok_t *tok)
 				"control byte %d", (unsigned char)*p);
 	}
 
-	if (MD5_IsPunct(*p))
+	if (MD5_IsPunct(lex, *p))
 	{
 		tok->kind = MD5_TOK_PUNCT;
 		tok->s = p;
@@ -278,7 +284,7 @@ MD5_Next(md5_lex_t *lex, md5_tok_t *tok)
 
 	tok->kind = MD5_TOK_WORD;
 	tok->s = p;
-	while (p < lex->end && !MD5_IsSpace(*p) && !MD5_IsPunct(*p) &&
+	while (p < lex->end && !MD5_IsSpace(*p) && !MD5_IsPunct(lex, *p) &&
 			*p != '"' && !MD5_IsBad(*p) && !MD5_StartsComment(lex, p))
 	{
 		if ((size_t)(p - tok->s) >= MD5_MAX_TOKEN)
@@ -1165,6 +1171,7 @@ MD5_StartParse(const char *buf, size_t len, md5_lex_t *lex, md5_error_t *err)
 	lex->p = buf;
 	lex->end = buf + len;
 	lex->line = 1;
+	lex->json = 0;
 	lex->err = err;
 	return MD5_OK;
 }
@@ -1219,6 +1226,229 @@ MD5_ParseAnim(const char *buf, size_t len, md5_anim_t *out, md5_error_t *err)
 		MD5_FreeAnim(out);
 	}
 	return st;
+}
+
+/* After an entry of a JSON object: *more is 1 for ',' and 0 for '}'. */
+static md5_status_t
+MD5_ReadMore(md5_lex_t *lex, int *more)
+{
+	md5_tok_t tok;
+	md5_status_t st = MD5_NextNotEof(lex, &tok, "',' or '}'");
+
+	if (st != MD5_OK)
+	{
+		return st;
+	}
+	if (tok.kind != MD5_TOK_PUNCT || (tok.s[0] != ',' && tok.s[0] != '}'))
+	{
+		return MD5_Fail(lex->err, lex->line, MD5_ERR_SYNTAX,
+				"expected ',' or '}', found '%.*s'", MD5_ShowLen(&tok), tok.s);
+	}
+
+	*more = tok.s[0] == ',';
+	return MD5_OK;
+}
+
+/* '{', and whether the object it opens has an entry: "{ }" is read whole. */
+static md5_status_t
+MD5_OpenObject(md5_lex_t *lex, int *more)
+{
+	md5_lex_t ahead;
+	md5_tok_t tok;
+	md5_status_t st;
+
+	if ((st = MD5_ExpectPunct(lex, '{')) != MD5_OK)
+	{
+		return st;
+	}
+
+	ahead = *lex;
+	if ((st = MD5_NextNotEof(&ahead, &tok, "a name or '}'")) != MD5_OK)
+	{
+		return st;
+	}
+
+	*more = tok.kind != MD5_TOK_PUNCT || tok.s[0] != '}';
+	if (!*more)
+	{
+		*lex = ahead;
+	}
+	return MD5_OK;
+}
+
+/* A quoted frame number below num_frames: digits alone. */
+static md5_status_t
+MD5_ReadFrameKey(md5_lex_t *lex, int num_frames, int *out)
+{
+	char name[MD5_MAX_NAME];
+	md5_status_t st = MD5_ReadName(lex, name, "frame number");
+	const char *p = name;
+	int n = 0;
+
+	if (st != MD5_OK)
+	{
+		return st;
+	}
+
+	/* num_frames is at most MD5_MAX_FRAMES, so n stays small. */
+	for (; *p >= '0' && *p <= '9' && n < num_frames; p++)
+	{
+		n = n * 10 + (*p - '0');
+	}
+	if (p == name || (*p && n < num_frames))
+	{
+		return MD5_Fail(lex->err, lex->line, MD5_ERR_NUMBER,
+				"not a frame number: '%.24s'", name);
+	}
+	if (n >= num_frames)
+	{
+		return MD5_Fail(lex->err, lex->line, MD5_ERR_INDEX,
+				"frame '%.24s' outside 0..%d", name, num_frames - 1);
+	}
+
+	*out = n;
+	return MD5_OK;
+}
+
+/* { "joint": { "frame": scale, ... }, ... }. An entry not read yet is -1. */
+static md5_status_t
+MD5_ReadScale(md5_lex_t *lex, const md5_anim_t *anim, md5_scale_t *out)
+{
+	const size_t n = (size_t)anim->num_frames * (size_t)anim->num_joints;
+	char seen[MD5_MAX_JOINTS] = { 0 };
+	md5_status_t st;
+	int joints, frames;
+	size_t i;
+
+	out->scale = MD5_Alloc(n, sizeof(float));
+	if (!out->scale)
+	{
+		return MD5_Fail(lex->err, 0, MD5_ERR_NOMEM, "out of memory");
+	}
+	out->num_frames = anim->num_frames;
+	out->num_joints = anim->num_joints;
+	for (i = 0; i < n; i++)
+	{
+		out->scale[i] = -1;
+	}
+
+	for (st = MD5_OpenObject(lex, &joints); st == MD5_OK && joints;
+			st = MD5_ReadMore(lex, &joints))
+	{
+		char name[MD5_MAX_NAME];
+		int j;
+
+		if ((st = MD5_ReadName(lex, name, "joint")) != MD5_OK)
+		{
+			return st;
+		}
+		for (j = 0; j < anim->num_joints &&
+				strcmp(anim->hierarchy[j].name, name) != 0; j++)
+		{
+		}
+		if (j == anim->num_joints)
+		{
+			return MD5_Fail(lex->err, lex->line, MD5_ERR_MISMATCH,
+					"no joint '%.24s' in the animation", name);
+		}
+		if (seen[j])
+		{
+			return MD5_Fail(lex->err, lex->line, MD5_ERR_INDEX,
+					"joint '%.24s' named twice", name);
+		}
+		seen[j] = 1;
+
+		if ((st = MD5_ExpectPunct(lex, ':')) != MD5_OK)
+		{
+			return st;
+		}
+		for (st = MD5_OpenObject(lex, &frames); st == MD5_OK && frames;
+				st = MD5_ReadMore(lex, &frames))
+		{
+			float *s;
+			int f;
+
+			if ((st = MD5_ReadFrameKey(lex, anim->num_frames, &f)) != MD5_OK)
+			{
+				return st;
+			}
+			s = &out->scale[(size_t)f * (size_t)anim->num_joints + (size_t)j];
+			if (*s >= 0)
+			{
+				return MD5_Fail(lex->err, lex->line, MD5_ERR_INDEX,
+						"frame %d given twice for joint '%.24s'", f, name);
+			}
+			if ((st = MD5_ExpectPunct(lex, ':')) != MD5_OK ||
+					(st = MD5_ReadFloat(lex, s, MD5_MAX_SCALE,
+						"a scale")) != MD5_OK)
+			{
+				return st;
+			}
+			if (*s < 0)
+			{
+				return MD5_Fail(lex->err, lex->line, MD5_ERR_NUMBER,
+						"a scale below 0");
+			}
+		}
+		if (st != MD5_OK)
+		{
+			return st;
+		}
+	}
+	if (st != MD5_OK)
+	{
+		return st;
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		if (out->scale[i] < 0)
+		{
+			out->scale[i] = 1;
+		}
+	}
+
+	return MD5_ExpectEof(lex, "joint");
+}
+
+md5_status_t
+MD5_ParseScale(const char *buf, size_t len, const md5_anim_t *anim,
+		md5_scale_t *out, md5_error_t *err)
+{
+	md5_lex_t lex;
+	md5_status_t st;
+
+	if (!out || !anim)
+	{
+		MD5_ClearError(err);
+		return MD5_Fail(err, 0, MD5_ERR_ARG, "no animation or no output");
+	}
+	memset(out, 0, sizeof(*out));
+
+	if ((st = MD5_StartParse(buf, len, &lex, err)) != MD5_OK)
+	{
+		return st;
+	}
+	lex.json = 1;
+
+	st = MD5_ReadScale(&lex, anim, out);
+	if (st != MD5_OK)
+	{
+		MD5_FreeScale(out);
+	}
+	return st;
+}
+
+void
+MD5_FreeScale(md5_scale_t *scale)
+{
+	if (!scale)
+	{
+		return;
+	}
+
+	free(scale->scale);
+	memset(scale, 0, sizeof(*scale));
 }
 
 void
@@ -1309,6 +1539,7 @@ MD5_BindPose(const md5_model_t *model, md5_pose_t *out, int capacity,
 	for (i = 0; i < model->num_joints; i++)
 	{
 		out[i] = model->joints[i].bind;
+		out[i].scale = 1;
 	}
 	return MD5_OK;
 }
@@ -1419,6 +1650,7 @@ MD5_FrameJoints(const md5_anim_t *anim, int frame, md5_pose_t *out,
 		}
 
 		MD5_CompleteQuat(q, orient);
+		out[i].scale = 1;
 
 		if (h->parent < 0)
 		{
@@ -1441,6 +1673,29 @@ MD5_FrameJoints(const md5_anim_t *anim, int frame, md5_pose_t *out,
 		}
 	}
 
+	return MD5_OK;
+}
+
+md5_status_t
+MD5_ScaleJoints(const md5_scale_t *scale, int frame, md5_pose_t *joints,
+		int num_joints, md5_error_t *err)
+{
+	int j;
+
+	MD5_ClearError(err);
+
+	if (!scale || !scale->scale || !joints || num_joints != scale->num_joints ||
+			frame < 0 || frame >= scale->num_frames)
+	{
+		return MD5_Fail(err, 0, MD5_ERR_ARG,
+				"no scales, or frame %d or %d joints outside them", frame,
+				num_joints);
+	}
+	for (j = 0; j < num_joints; j++)
+	{
+		joints[j].scale =
+			scale->scale[(size_t)frame * (size_t)num_joints + (size_t)j];
+	}
 	return MD5_OK;
 }
 
@@ -1503,9 +1758,11 @@ MD5_SkinMesh(const md5_model_t *model, int mesh, const md5_pose_t *joints,
 		{
 			const md5_weight_t *w = &m->weights[v->start_weight + j];
 			const md5_pose_t *jt = &joints[w->joint];
+			const float at[3] = { w->pos[0] * jt->scale,
+				w->pos[1] * jt->scale, w->pos[2] * jt->scale };
 			float turned[3];
 
-			MD5_QuatRotate(jt->orient, w->pos, turned);
+			MD5_QuatRotate(jt->orient, at, turned);
 			p[0] += w->bias * (jt->pos[0] + turned[0]);
 			p[1] += w->bias * (jt->pos[1] + turned[1]);
 			p[2] += w->bias * (jt->pos[2] + turned[2]);

@@ -407,14 +407,72 @@ test_bytes(void)
 	CHECK(rm_rt_instance_bytes(0) == 0);
 	CHECK(rm_rt_instance_bytes(RM_RT_MAX_INSTANCES + 1) == 0);
 	CHECK(rm_rt_instance_bytes(-1) == 0);
-	CHECK(rm_rt_avert_bytes(RM_MD2_MAX_VERTS) == (size_t)RM_MD2_MAX_VERTS * 16);
+	/* one alias draw's caps: an MD5 may be past MD2's */
+	CHECK(rm_rt_avert_bytes(RM_ALIAS_MAX_VERTS) == (size_t)RM_ALIAS_MAX_VERTS * 16);
 	CHECK(rm_rt_avert_bytes(1) == 16);
 	CHECK(rm_rt_avert_bytes(0) == 0);
-	CHECK(rm_rt_avert_bytes(RM_MD2_MAX_VERTS + 1) == 0);
-	CHECK(rm_rt_aindex_bytes(RM_RT_MD2_MAX_TRIS) == (size_t)RM_RT_MD2_MAX_TRIS * 6);
+	CHECK(rm_rt_avert_bytes(RM_ALIAS_MAX_VERTS + 1) == 0);
+	CHECK(rm_rt_avert_bytes(-1) == 0);
+	CHECK(rm_rt_aindex_bytes(RM_ALIAS_MAX_INDICES / 3) == (size_t)RM_ALIAS_MAX_INDICES * 2);
 	CHECK(rm_rt_aindex_bytes(1) == 6);
 	CHECK(rm_rt_aindex_bytes(0) == 0);
-	CHECK(rm_rt_aindex_bytes(RM_RT_MD2_MAX_TRIS + 1) == 0);
+	CHECK(rm_rt_aindex_bytes(RM_ALIAS_MAX_INDICES / 3 + 1) == 0);
+	CHECK(rm_rt_aindex_bytes(-1) == 0);
+}
+
+/* the skinned vertices' room of a frame, as a sequence of calls (TASK270) */
+static void
+test_room(void)
+{
+	rm_rt_room_t r;
+	long i, at, n;
+
+	memset(&r, 0, sizeof(r));
+	CHECK(rm_rt_room(&r, 1, 100, 10) == 0);
+	CHECK(rm_rt_room(&r, 1, 3, 1) == 1792);      /* after 1600 bytes, at the next 256 */
+	CHECK(rm_rt_room(&r, 1, 16, 1) == 2048);
+	CHECK(r.used == 2304 && r.tris == 12);
+	/* a count outside its limit takes nothing */
+	CHECK(rm_rt_room(&r, 1, 0, 1) == -1 && rm_rt_room(&r, 1, -1, 1) == -1 && rm_rt_room(&r, 1, 3, 0) == -1);
+	CHECK(rm_rt_room(&r, 1, RM_ALIAS_MAX_VERTS + 1, 1) == -1 && rm_rt_room(&r, 1, 3, -1) == -1);
+	CHECK(rm_rt_room(&r, 1, 3, RM_ALIAS_MAX_INDICES / 3 + 1) == -1);
+	CHECK(r.used == 2304 && r.tris == 12);
+	/* the next frame starts at the front, in its own buffer */
+	CHECK(rm_rt_room(&r, 2, 100, 10) == 0 && r.tris == 10);
+
+	/* the vertices' end: 16 instances at the cap fill the buffer, each inside it and after the one before */
+	for (i = 0, at = 0; i < 16; i++)
+	{
+		n = rm_rt_room(&r, 3, RM_ALIAS_MAX_VERTS, 1);
+		CHECK(n == at);
+		at = n + RM_ALIAS_MAX_VERTS * 16l;
+	}
+
+	CHECK((size_t)at == RM_RT_SKIN_BYTES);
+	CHECK(rm_rt_room(&r, 3, 1, 1) == -1 && r.tris == 16);
+
+	/* the triangles' end: what a frame of MD2s can hold, however few the vertices */
+	for (i = 0, n = 0; i < RM_MAX_ENTITIES; i++)
+	{
+		n += rm_rt_room(&r, 4, 3, RM_ALIAS_MAX_INDICES / 3) >= 0;
+	}
+
+	CHECK(n == 32 && r.tris == 128l * 4096);
+	CHECK(rm_rt_room(&r, 4, 3, 1) == -1);
+	CHECK(rm_rt_room(&r, 5, 3, 1) == 0);
+}
+
+static void
+test_box(void)
+{
+	static const float v[4][4] = { { 1, -2, 3, 99 }, { -5, 6, 0.5f, -99 }, { 2, 2, 9, 0 }, { 50, 50, 50, 0 } };
+	float mins[3] = { 0, 0, 1 }, maxs[3] = { 1, 1, 2 };
+
+	rm_rt_box_grow(v, 0, mins, maxs);
+	CHECK(mins[0] == 0 && maxs[2] == 2);
+	rm_rt_box_grow(v, 3, mins, maxs);   /* not the fourth */
+	CHECK(mins[0] == -5 && mins[1] == -2 && mins[2] == 0.5f);
+	CHECK(maxs[0] == 2 && maxs[1] == 6 && maxs[2] == 9);
 }
 
 static void
@@ -556,6 +614,8 @@ main(void)
 	test_transform();
 	test_instances();
 	test_bytes();
+	test_room();
+	test_box();
 	test_spread();
 	test_format();
 	test_cost_format();
