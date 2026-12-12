@@ -22,6 +22,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -35,6 +36,7 @@ static const float rm_md5_anorms[][3] = {
 #define RM_MD5_NUM_ANORMS ((int)(sizeof(rm_md5_anorms) / sizeof(rm_md5_anorms[0])))
 #define RM_MD5_POWERSUIT_SCALE 4.0f     /* rmb.h's RM_POWERSUIT_SCALE */
 #define RM_MD5_MAX_INDEXED 65535        /* the vertices a 16-bit index reaches */
+#define RM_MD5_CANCEL 1e-3      /* a point's normals cancel below this part of their summed lengths */
 
 const char *
 rm_md5_why_text(rm_md5_why_t why)
@@ -135,7 +137,17 @@ rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size)
 rm_md5_why_t
 rm_md5_file_why(long len, rm_md5_why_t none)
 {
-	return RM_MD5_OK;
+	if (len < 0)
+	{
+		return none;
+	}
+
+	if (!len)
+	{
+		return RM_MD5_NODATA;
+	}
+
+	return (len > MD5_MAX_FILE) ? RM_MD5_TOOBIG : RM_MD5_OK;
 }
 
 int
@@ -290,27 +302,164 @@ rm_md5_uvs(const md5_model_t *model, float (*uv)[2], long vcap)
 	return nv;
 }
 
-long
-rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
+/* a vertex and its weights, to sort the vertices of one point together */
+typedef struct
 {
-	long nv = 0;
+	const md5_weight_t *w;
+	int n, v;
+} rm_md5_key_t;
+
+/* two keys by their weights alone; the numbers are finite (the parser's word), and 0 equals -0 */
+static int
+rm_md5_weights_cmp(const rm_md5_key_t *a, const rm_md5_key_t *b)
+{
 	int i, k;
 
-	for (i = 0; i < model->num_meshes; i++)
+	if (a->n != b->n)
 	{
-		for (k = 0; k < model->meshes[i].num_verts; k++, nv++)
+		return (a->n > b->n) ? 1 : -1;
+	}
+
+	for (i = 0; i < a->n; i++)
+	{
+		const md5_weight_t *x = &a->w[i], *y = &b->w[i];
+
+		if (x->joint != y->joint)
 		{
-			same[nv] = (unsigned short)nv;
+			return (x->joint > y->joint) ? 1 : -1;
+		}
+
+		if (x->bias != y->bias)
+		{
+			return (x->bias > y->bias) ? 1 : -1;
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			if (x->pos[k] != y->pos[k])
+			{
+				return (x->pos[k] > y->pos[k]) ? 1 : -1;
+			}
 		}
 	}
 
 	return 0;
 }
 
+/* qsort's order: by the weights, the vertices of one point in their own order */
+static int
+rm_md5_key_cmp(const void *a, const void *b)
+{
+	const rm_md5_key_t *x = a, *y = b;
+	const int c = rm_md5_weights_cmp(x, y);
+
+	return c ? c : (x->v > y->v) - (x->v < y->v);
+}
+
+long
+rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
+{
+	rm_md5_key_t *keys;
+	long nv = 0, points = 0, first = 0, i;
+	int m, k;
+
+	for (m = 0; m < model->num_meshes; m++)
+	{
+		nv += model->meshes[m].num_verts;
+	}
+
+	if ((nv > vcap) || (nv > RM_MD5_MAX_INDEXED))
+	{
+		return -1;
+	}
+
+	keys = malloc((size_t)(nv ? nv : 1) * sizeof(*keys));
+
+	if (!keys)
+	{
+		return -1;
+	}
+
+	for (m = 0, i = 0; m < model->num_meshes; m++)
+	{
+		const md5_mesh_t *me = &model->meshes[m];
+
+		for (k = 0; k < me->num_verts; k++, i++)
+		{
+			/* the parser holds each vertex's weights inside the mesh's */
+			keys[i].w = &me->weights[me->verts[k].start_weight];
+			keys[i].n = me->verts[k].num_weights;
+			keys[i].v = (int)i;
+		}
+	}
+
+	qsort(keys, (size_t)nv, sizeof(*keys), rm_md5_key_cmp);
+
+	for (i = 0; i < nv; i++)
+	{
+		if (!i || rm_md5_weights_cmp(&keys[first], &keys[i]))
+		{
+			first = i;
+		}
+		else if (i == first + 1)
+		{
+			points++;
+		}
+
+		same[keys[i].v] = (unsigned short)keys[first].v;
+	}
+
+	free(keys);
+	return points;
+}
+
 void
 rm_md5_point_normals(long nv, const float *pos, const unsigned short *idx, long nidx, const unsigned short *same,
 		float (*sum)[4], float *nrm)
 {
+	long i;
+	int k;
+
+	memset(sum, 0, (size_t)nv * sizeof(*sum));
+
+	/* MD5_SkinMesh's sum, (c - a) x (b - a) of each triangle, over the points; and those normals' lengths */
+	for (i = 0; i + 2 < nidx; i += 3)
+	{
+		const float *a = pos + 3 * idx[i], *b = pos + 3 * idx[i + 1], *c = pos + 3 * idx[i + 2];
+		const float e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		const float e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		const float n[3] = { e2[1] * e1[2] - e2[2] * e1[1], e2[2] * e1[0] - e2[0] * e1[2],
+			e2[0] * e1[1] - e2[1] * e1[0] };
+		const float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+
+		for (k = 0; k < 3; k++)
+		{
+			float *s = sum[same[idx[i + k]]];
+
+			s[0] += n[0];
+			s[1] += n[1];
+			s[2] += n[2];
+			s[3] += len;
+		}
+	}
+
+	/* a point's first vertex comes before its copies, so a copy finds it done */
+	for (i = 0; i < nv; i++)
+	{
+		const float *s = sum[same[i]];
+		const double x = s[0], y = s[1], z = s[2], len = sqrt(x * x + y * y + z * z);
+
+		if (same[i] != i)
+		{
+			memcpy(&nrm[3 * i], &nrm[3 * same[i]], 3 * sizeof(float));
+		}
+		else if (isfinite(len) && (len > RM_MD5_CANCEL * s[3]))
+		{
+			nrm[3 * i] = (float)(x / len);
+			nrm[3 * i + 1] = (float)(y / len);
+			nrm[3 * i + 2] = (float)(z / len);
+		}
+	}
 }
 
 int

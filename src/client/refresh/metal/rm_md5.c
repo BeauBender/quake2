@@ -47,6 +47,7 @@ struct rm_md5_s
 	long nverts, nindices;
 	unsigned short *idx;    /* nindices: the meshes' triangles, after rm_md5_indices */
 	float (*uv)[2];         /* nverts */
+	unsigned short *same;   /* nverts: the first vertex of each one's point (rm_md5_points) */
 	int num_skins;
 	char skinnames[MAX_MD2SKINS][MAX_QPATH];   /* "" where the md5 directory has no image */
 	image_t *skins[MAX_MD2SKINS];
@@ -58,6 +59,7 @@ static float s_old[RM_ALIAS_MAX_VERTS * 3], s_oldn[RM_ALIAS_MAX_VERTS * 3];
 static float s_pcur[RM_ALIAS_MAX_VERTS * 3], s_pold[RM_ALIAS_MAX_VERTS * 3];
 static float s_pn[RM_ALIAS_MAX_VERTS * 3], s_pon[RM_ALIAS_MAX_VERTS * 3];
 static float s_lerp[RM_ALIAS_MAX_VERTS][4], s_plerp[RM_ALIAS_MAX_VERTS][4];
+static float s_sum[RM_ALIAS_MAX_VERTS][4];      /* rm_md5_point_normals' scratch */
 static md5_pose_t s_joints[MD5_MAX_JOINTS];
 
 _Static_assert(RM_ALIAS_MAX_VERTS <= 65535, "a 16-bit index reaches every vertex of one alias draw");
@@ -74,6 +76,7 @@ RM_MD5_Free(struct rm_md5_s *md5)
 	MD5_FreeAnim(&md5->anim);
 	free(md5->idx);
 	free(md5->uv);
+	free(md5->same);
 	free(md5);
 }
 
@@ -119,22 +122,23 @@ RM_MD5_Fallback(model_t *mod, rm_md5_why_t why, const md5_error_t *err, const ch
 	mod->md5 = NULL;
 }
 
-/* a file of the md5 directory through the engine's filesystem; NULL (with *len its size or -1) when none or too large */
+/* a file of the md5 directory through the engine's filesystem, *len bytes; NULL with *why (none: no such file) */
 static char *
-RM_MD5_File(const char *name, int *len)
+RM_MD5_File(const char *name, rm_md5_why_t none, int *len, rm_md5_why_t *why)
 {
 	void *buf = NULL;
 
+	/* the size alone first: a file too large is not read */
 	*len = ri.FS_LoadFile(name, NULL);
 
-	if ((*len <= 0) || (*len > MD5_MAX_FILE))
+	if ((*why = rm_md5_file_why(*len, none)) != RM_MD5_OK)
 	{
 		return NULL;
 	}
 
 	*len = ri.FS_LoadFile(name, &buf);
 
-	if (!buf || (*len <= 0))
+	if ((*why = rm_md5_file_why(buf ? *len : -1, none)) != RM_MD5_OK)
 	{
 		if (buf)
 		{
@@ -182,9 +186,9 @@ RM_MD5_Load(model_t *mod)
 	mod->md5 = md5;
 	memset(&err, 0, sizeof(err));
 
-	if (!(buf = RM_MD5_File(meshname, &len)))
+	if (!(buf = RM_MD5_File(meshname, RM_MD5_NOMESH, &len, &why)))
 	{
-		RM_MD5_Fallback(mod, (len > 0) ? RM_MD5_PARSE : RM_MD5_NOMESH, NULL, meshname);
+		RM_MD5_Fallback(mod, why, NULL, meshname);
 		return;
 	}
 
@@ -197,9 +201,9 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
-	if (!(buf = RM_MD5_File(animname, &len)))
+	if (!(buf = RM_MD5_File(animname, RM_MD5_NOANIM, &len, &why)))
 	{
-		RM_MD5_Fallback(mod, (len > 0) ? RM_MD5_PARSE : RM_MD5_NOANIM, NULL, animname);
+		RM_MD5_Fallback(mod, why, NULL, animname);
 		return;
 	}
 
@@ -229,8 +233,9 @@ RM_MD5_Load(model_t *mod)
 
 	md5->idx = malloc((size_t)md5->nindices * sizeof(md5->idx[0]));
 	md5->uv = malloc((size_t)md5->nverts * sizeof(md5->uv[0]));
+	md5->same = malloc((size_t)md5->nverts * sizeof(md5->same[0]));
 
-	if (!md5->idx || !md5->uv)
+	if (!md5->idx || !md5->uv || !md5->same || (rm_md5_points(&md5->model, md5->same, md5->nverts) < 0))
 	{
 		RM_MD5_Fallback(mod, RM_MD5_NOMEM, NULL, NULL);
 		return;
@@ -307,6 +312,8 @@ RM_MD5_SkinFrame(const struct rm_md5_s *md5, int frame, float *pos, float *nrm)
 		first += md5->model.meshes[i].num_verts;
 	}
 
+	/* one normal a point: MD5_SkinMesh sums a vertex's own triangles, and a texture seam splits a point's */
+	rm_md5_point_normals(md5->nverts, pos, md5->idx, md5->nindices, md5->same, s_sum, nrm);
 	return 1;
 }
 
