@@ -394,15 +394,16 @@ mkdir -p "$B/release/baseq2"
 cat > "$B/release/quake2" << 'EOF'
 #!/bin/sh
 trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
-[ -z "${FAKE_READY:-}" ] || : > "$FAKE_READY"
-[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
+[ -z "${FAKE_READY:-}" ] || { : > "$FAKE_READY"; echo up >> "$FAKE_READY.all"; }
+[ -z "${FAKE_LATE:-}" ] || while [ -z "${standin_term:-}" ]; do sleep 0.1; done
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
 [ -z "${FAKE_TD:-}" ] || echo "689 frames, 12.3 seconds: 56.0 fps"
 [ ! -f "$(dirname "$0")/baseq2/demos/water.dm2" ] || echo "demo water.dm2: $(cat "$(dirname "$0")/baseq2/demos/water.dm2")"
 [ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
-echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
+[ -n "${FAKE_NOLIB:-}" ] || echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"
+echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
 echo "ref_metal: MetalFX supportsDevice: spatial yes, temporal ${FAKE_TEMPORAL:-yes}, temporal denoised no, frame interpolator no (r_metalfx_modes 7)"
 [ -z "${FAKE_EXIT:-}" ] || exit "$FAKE_EXIT"
@@ -465,15 +466,13 @@ if run_fake "${T:?}/run.case"; then
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
-# the TERM trap is the stand-in's first command: an engine slow to start
-# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221);
-# run_fake tries again a run whose TERM came before the trap (FIX242)
-run_fake "${T:?}/run.case" FAKE_DELAY=2 > /dev/null 2>&1 || true
-[ -e "${T:?}/standin.ready" ] || bad "a stand-in with a TERM after its start was not seen in 5 tries: the TERM always came before the stand-in's trap"
-grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
-! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
+# an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
+rm -f "${T:?}/standin.ready.all"
+run_fake "${T:?}/run.case" FAKE_NOLIB=1 && bad "a run whose engine names no renderer was accepted"
+grep -q "ran the renderer 'none', not metal" "${T:?}/run.err" || bad "an engine that names no renderer is not refused as 'none': $(cat "${T:?}/run.err")"
+[ "$(grep -c '^up$' "${T:?}/standin.ready.all")" = 1 ] || bad "an engine that names no renderer was run again: $(grep -c '^up$' "${T:?}/standin.ready.all") runs"
 run_fake "${T:?}/run.case" FAKE_NORT=1 && bad "a run whose engine reports no ray tracing was accepted"
 grep -q 'reports no ray tracing' "${T:?}/run.err" || bad "the missing ray tracing line is not said: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_EXIT=3 && bad "an engine that exits 3 was accepted"
@@ -683,6 +682,39 @@ prewarm_test() {
 }
 prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
 unset Q2H_ROOT
+
+# ---- the TERM before the stand-in's lines (FIX348) -----------------------------
+
+# late_test <path>: a stand-in that FAKE_LATE holds after its trap until the
+# TERM has come, so before every line it writes, gives the same verdicts as
+# one that had the time. One path for each function that starts a stand-in:
+# run (run_fake), bundle (gp_run), prewarm (pw_run). Says the first fault; 1
+# when there is one.
+late_test() {
+	_ll=${T:?}/run.log _le=${T:?}/run.err _lr=0
+	case $1 in
+	run)
+		run_fake "${T:?}/run.case" FAKE_LATE=1 || _lr=$?
+		;;
+	bundle)
+		with_env FAKE_LATE=1 -- bundle_run "${T:?}/gp-on" || _lr=$?
+		;;
+	prewarm)
+		_ll=${T:?}/pw.log _le=${T:?}/pw.err
+		with_env FAKE_LATE=1 -- pw_run 1 1 || _lr=$?
+		;;
+	esac
+	[ -e "${T:?}/standin.ready" ] || { echo "the TERM came before the stand-in's trap in 5 tries"; return 1; }
+	[ "$_lr" -eq 0 ] || { echo "a run failed: $(cat "$_le")"; return 1; }
+	grep -q 'metal_stats: 10 frames' "$_ll" || { echo "the stand-in did not tear down"; return 1; }
+	[ "$1" = run ] || return 0
+	# the card's own case: the wrong renderer is named
+	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_gl1.dylib || { echo "a run on another renderer was accepted"; return 1; }
+	grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
+}
+for lp in run bundle prewarm; do
+	late_test "$lp" > "${T:?}/late.why" || bad "a TERM before the stand-in's lines ($lp): $(cat "${T:?}/late.why")"
+done
 
 # ---- the metrics --------------------------------------------------------------
 
@@ -1283,17 +1315,17 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	unset Q2H_ROOT
 done
 # the stand-in mutant (FIX221): the trap moved down one line, below the
-# FAKE_DELAY line (the only line that matches it, so it occurs once), is
+# FAKE_LATE line (the only line that matches it, so it occurs once), is
 # refused by the guard's own line and not by a non-zero exit alone
-sed '2{N;N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_READY:-}" \] .*\)\n\(\[ -z "\${FAKE_DELAY:-}" \] .*\)$/\2\n\3\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
+sed '2{N;N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_READY:-}" \] .*\)\n\(\[ -z "\${FAKE_LATE:-}" \] .*\)$/\2\n\3\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
 if cmp -s "$B/release/quake2" "${T:?}/standin.mut"; then
-	bad "the stand-in mutant (the TERM trap below the FAKE_DELAY line) did not apply"
+	bad "the stand-in mutant (the TERM trap below the FAKE_LATE line) did not apply"
 else
 	_sm=$(standin_trap_first "${T:?}/standin.mut" 2> /dev/null) && _smrc=0 || _smrc=$?
 	if [ "$_smrc" -ne 0 ] && [ "$_sm" = "the stand-in engine's first command is not its TERM trap" ]; then
-		echo "$me: mutant (the TERM trap below the FAKE_DELAY line): refused by the stand-in guard"
+		echo "$me: mutant (the TERM trap below the FAKE_LATE line): refused by the stand-in guard"
 	else
-		bad "the mutant (the TERM trap below the FAKE_DELAY line) was not refused by the stand-in guard"
+		bad "the mutant (the TERM trap below the FAKE_LATE line) was not refused by the stand-in guard"
 	fi
 fi
 
