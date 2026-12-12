@@ -59,9 +59,12 @@ struct rm_md5_s
 	int num_skins;
 	char skinnames[MAX_MD2SKINS][MAX_QPATH];   /* "" where the md5 directory has no image */
 	image_t *skins[MAX_MD2SKINS];
+	int drawn;              /* the line of its first draw was printed (RM_MD5_Drawn) */
 };
 
 static int s_toldscale;         /* the line on an import without the md5scales was printed */
+
+static int s_toldroom;          /* this map's line on a ring without room was printed (RM_MD5_NoRoom) */
 
 /*
  * The skinned frames, positions then normals, shared by every draw of a
@@ -543,6 +546,34 @@ RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
 		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
 }
 
+void
+RM_MD5_Map(void)
+{
+	s_toldroom = 0;
+}
+
+/* the ring has no room for e's draws: its MD2, and one line a map, at the first (FIX362) */
+static void
+RM_MD5_NoRoom(const entity_t *e)
+{
+	if (!s_toldroom)
+	{
+		s_toldroom = 1;
+		R_Printf(PRINT_ALL, "r_md5: %s: no room in the frame ring: drawn from its MD2, as every model without room on this map\n",
+				e->model->name);
+	}
+}
+
+void
+RM_MD5_Drawn(const model_t *mod)
+{
+	if (!mod->md5->drawn)
+	{
+		mod->md5->drawn = 1;
+		R_Printf(PRINT_ALL, "r_md5: %s: drawn from its MD5\n", mod->name);
+	}
+}
+
 /* the scene could not take entity i: it and the shells around it are the MD2 in this view, and what they hold goes back */
 static void
 RM_MD5_Refuse(int i)
@@ -581,6 +612,12 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 		n = model + (rm_shadow_drawn(e->flags, gl_shadows->value) ? shadow : 0);
 		ok = rmb_ring_hold(n);
 		rmb_ring_release(ok ? n : 0);
+
+		if (!ok)
+		{
+			RM_MD5_NoRoom(e);
+		}
+
 		return ok;
 	}
 
@@ -608,6 +645,11 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 			s_held[j][1] = (ok && rm_shadow_drawn(s_ents[j].flags, gl_shadows->value)) ? shadow : 0;
 			s_noroom += !ok;
 		}
+	}
+
+	if (!ok)
+	{
+		RM_MD5_NoRoom(e);
 	}
 
 	return ok;

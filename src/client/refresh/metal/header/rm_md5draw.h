@@ -47,6 +47,10 @@
  *   matched entity's, or this frame's when p is NULL or its frames are
  *   refused) and the normals of RM_MD5_Emit's two frames lerped by
  *   backlerp; 1 when written.
+ * - RM_MD5_Drawn, right after the back end took a model's draw of those
+ *   vertices, prints one line at the first for each loaded model: what a
+ *   pin scenario names, for a load says nothing of the draw. RM_MD5_Map, at
+ *   a map's load, lets its first draw without ring room print one (FIX362).
  *
  * =======================================================================
  */
@@ -71,6 +75,8 @@ extern cvar_t *r_md5;
 void RM_MD5_Load(model_t *mod);
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
+void RM_MD5_Map(void);
+void RM_MD5_Drawn(const model_t *mod);
 void RM_MD5_View(const refdef_t *fd);
 void RM_MD5_ViewEnd(void);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);

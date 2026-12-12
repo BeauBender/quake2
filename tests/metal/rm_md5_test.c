@@ -58,6 +58,7 @@ static cvar_t t_lerpmodels, t_md5, t_shadows;
 cvar_t *r_lerpmodels = &t_lerpmodels, *gl_shadows = &t_shadows;
 
 static char t_mesh[4 << 20], t_anim[1 << 20], t_line[2048];
+static int t_nroom, t_ndrawn;   /* the lines on a ring without room, and of a first draw (FIX362) */
 static image_t t_image;
 static int t_texnum = 7;
 
@@ -105,6 +106,8 @@ R_Printf(int level, const char *msg, ...)
 	va_start(ap, msg);
 	vsnprintf(t_line, sizeof(t_line), msg, ap);
 	va_end(ap);
+	t_nroom += strstr(t_line, "no room in the frame ring") != NULL;
+	t_ndrawn += strstr(t_line, ": drawn from its MD5") != NULL;
 }
 
 /* shared.c's, for what this test does not call */
@@ -801,6 +804,54 @@ t_take(long nv, long ni, int extra)
 }
 
 /*
+ * The lines a pin scenario and a player read (FIX362): one for a model's
+ * first draw from its MD5, none while it is the MD2; one for the first
+ * entity of a map the ring has no room for, on either way to ask it.
+ */
+static void
+test_lines(void)
+{
+	size_t model;
+	int pass;
+
+	t_model_text();
+	t_open(6);
+	t_reset();
+	t_view(1);
+	CHECK(t_raster(0, 0) == 57);
+	model = t_at(57 * 48) + t_at((size_t)t_ni * 2) + t_at(57 * 32);
+	t_ring_kept = 1;
+	t_nroom = t_ndrawn = 0;
+
+	/* the view's list, then an entity outside it (the menu's): a full ring says so once, and again after a map */
+	for (pass = 0; pass < 2; pass++)
+	{
+		RM_MD5_Map();
+		t_ring_open(model + RMB_RING_KEEP - 1, 0);
+		t_view(pass ? 0 : 1);
+		CHECK(!t_raster(0, 0) && (t_nroom == pass + 1));
+		CHECK(strstr(t_line, t_ents[0].model->name) != NULL);
+		t_view(pass ? 0 : 1);
+		CHECK(!t_raster(0, 0) && (t_nroom == pass + 1));
+	}
+
+	RM_MD5_Map();
+	t_ring_open(model + RMB_RING_KEEP, 0);
+	t_view(1);
+	CHECK((t_raster(0, 0) == 57) && (t_nroom == 2) && (t_ndrawn == 0));
+
+	RM_MD5_Drawn(t_ents[0].model);
+	CHECK((t_ndrawn == 1) && strstr(t_line, t_ents[0].model->name));
+	RM_MD5_Drawn(t_ents[0].model);
+	CHECK(t_ndrawn == 1);
+	RM_MD5_Map();           /* another map with the model still loaded: not again */
+	RM_MD5_Drawn(t_ents[0].model);
+	CHECK(t_ndrawn == 1);
+	t_ring_kept = 0;
+	t_close();
+}
+
+/*
  * The frame ring's room (FIX357): asked before anything is skinned, for every
  * draw of the entity and of the shells around it, and kept for them, with
  * RMB_RING_KEEP left for the rest of the frame. Without it the entity, its
@@ -1158,6 +1209,7 @@ main(void)
 	test_shell();
 	test_refused();
 	test_ring();
+	test_lines();
 	test_caps();
 	test_extra();
 	test_lives();

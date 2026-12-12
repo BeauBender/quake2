@@ -121,6 +121,7 @@ static int scale_reset;
  */
 static id<MTLRenderPipelineState> rs_pipe[2];
 static int rs_refused, rs_want;
+static int rs_drew;             /* FIX362: the view's fragments were drawn (rmb_rtsun_drew_rs) */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTSUN_SET(slot, obj) \
@@ -536,7 +537,7 @@ rmb_rtsun_rs_ready(void)
 int
 rmb_rtsun_set_stage(int render)
 {
-	rs_want = 0;
+	rs_want = rs_drew = 0;
 
 	if (!render)
 	{
@@ -555,6 +556,12 @@ rmb_rtsun_set_stage(int render)
 
 	rs_want = 1;
 	return RM_RTG_STAGE_READY_YES;
+}
+
+int
+rmb_rtsun_drew_rs(void)
+{
+	return rs_drew;
 }
 
 /* the counts and times of the slots whose frames completed since the last read */
@@ -819,7 +826,7 @@ rmb_rtsun_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ti
 	}
 
 	rmb_rtsun_slot_take(cmd, fno, slot, timed, lo, depth.width, depth.height);
-	traced = 1;
+	rs_drew = traced = 1;
 	return t_light;
 }
 

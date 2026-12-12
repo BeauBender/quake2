@@ -114,6 +114,7 @@ static int view_set, traced;
  * it, its frame (the scene the resolve binds), until a resolve draws it.
  */
 static int stage_want;
+static int rs_drew;             /* FIX362: the view's fragments were drawn (rmb_rtao_drew_rs) */
 static id<MTLRenderPipelineState> rs_pipe;      /* rm_fragment_resolve_ao_rs */
 static id<MTLRenderPipelineState> rs_rts_pipe;  /* rm_fragment_resolve_rts_ao_rs */
 static int rs_refused, rs_rts_refused;
@@ -593,7 +594,7 @@ rmb_rtao_rs_lo_ready(void)
 int
 rmb_rtao_set_stage(int render, int with_rts)
 {
-	stage_want = 0;
+	stage_want = rs_drew = 0;
 
 	if (!render)
 	{
@@ -622,6 +623,12 @@ rmb_rtao_set_stage(int render, int with_rts)
 
 	stage_want = 1;
 	return RM_RTG_STAGE_READY_YES;
+}
+
+int
+rmb_rtao_drew_rs(void)
+{
+	return rs_drew;
 }
 
 /* TASK61 slice 2: the AO's view, tile and material ids (or none) for a fragment function at at to at + 3 */
@@ -653,6 +660,12 @@ rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at, unsigned long fno)
 	rmb_rtao_rs_bind(enc, at);
 	rs_traced = 0;
 	return rs_rts_pipe;
+}
+
+void
+rmb_rtao_rs_joined(void)
+{
+	rs_drew = 1;
 }
 
 void
@@ -844,7 +857,7 @@ rmb_rtao_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		[ce endEncoding];
 	}
 
-	traced = 1;
+	rs_drew = traced = 1;
 	return t_light;
 }
 
@@ -1152,6 +1165,7 @@ rmb_rtao_fx_resolve(rmb_rtfx_io_t *io)
 	[enc setFragmentTexture:io->normal atIndex:4];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
+	rmb_rtao_rs_joined();
 	return 1;
 }
 

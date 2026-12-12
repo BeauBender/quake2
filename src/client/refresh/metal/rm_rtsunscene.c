@@ -76,6 +76,7 @@ static int sun_opened;              /* rmb_rtsun_open succeeded */
 static int sun_refused;             /* it failed in this context: not tried again */
 static int sun_active;              /* this frame traces the sun */
 static int sun_viewed;              /* RM_RTSun_View handed this frame's view to the back end */
+static int sun_stage, sun_why;      /* FIX362: that view's stage and reason, for the line (RM_RTSun_Drawn) */
 static int sun_path;                /* TASK25: the gate's path (rm_rtg_decide) */
 static int sun_stage_said;          /* TASK25: the key of the stage's line last printed (rm_rtg_stage_key) */
 static const rm_world_t *sun_world; /* the map measured */
@@ -378,23 +379,35 @@ RM_RTSun_View(const rm_view_t *view)
 			(unsigned long)mtl_rtup_size((unsigned)h, v.div));
 	sun_viewed = 1;
 
-	/* TASK25: the rays in a fragment pass, or the compute dispatch, as the back end took it, and a line when that changes */
+	/* TASK25: the rays in a fragment pass, or the compute dispatch, as the back end took it; RM_RTSun_Drawn says which */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
 		const int asked = rm_rtg_stage_sun(RM_Effect(r_rt_stage), sun_path, v.div, acc, &why);
 		const int ready = rmb_rtsun_set_stage(asked == RM_RTG_STAGE_RENDER);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
-		char line[RM_STATS_LINE];
 
-		if (rm_rtg_stage_key(stage, why, 1) != sun_stage_said)
-		{
-			sun_stage_said = rm_rtg_stage_key(stage, why, 1);
+		sun_stage = stage;
+		sun_why = why;
+	}
+}
 
-			if (rm_rtg_stage_sun_format(stage, why, line, sizeof(line)))
-			{
-				R_Printf(PRINT_ALL, "%s\n", line);
-			}
-		}
+/* the line of the view's stage, when it changes, after the resolve, as the shadows' (FIX362) */
+void
+RM_RTSun_Drawn(void)
+{
+	const int key = rm_rtg_stage_key(sun_stage, sun_why, 1);
+	char line[RM_STATS_LINE];
+
+	if (!sun_viewed || !rm_rtg_stage_due(sun_stage, rmb_rtsun_drew_rs(), key, sun_stage_said))
+	{
+		return;
+	}
+
+	sun_stage_said = key;
+
+	if (rm_rtg_stage_sun_format(sun_stage, sun_why, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
 	}
 }
 

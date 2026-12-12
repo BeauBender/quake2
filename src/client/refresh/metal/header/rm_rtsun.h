@@ -274,6 +274,7 @@ void rmb_rtsun_set_view(const rm_rtsun_view_t *v);
  * the compute dispatch traces that view and the next ones.
  */
 int rmb_rtsun_set_stage(int render);
+int rmb_rtsun_drew_rs(void);   /* FIX362: as rmb_rts_drew_rs (rm_rtshadow.h) */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtsun_stats(rm_rtsun_stats_t *s, int cap);
