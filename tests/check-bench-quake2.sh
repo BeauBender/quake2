@@ -1015,8 +1015,8 @@ fmt src/client/refresh/metal/rm_rtwater.c '"ref_metal: rt water: frame %lu: %lu 
 fmt src/client/refresh/metal/rm_rtwater.c '"%lu translucent water, %lu eye rays, %lu lit, %lu world, %lu sky, %lu sky box, %lu none, %s ms%s%s"'
 fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: render stage (r_rt_stage 1): %s%s"'
 fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: compute dispatch (r_rt_stage 0)"'
-fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);'
-fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", stage, why, div, 0, buf, len);'
+fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", stage, why, div, 0, buf, len);'
 fmt src/backends/unix/signalhandler.c 'signal(SIGTERM, terminate);'
 
 # ---- the inputs paths ---------------------------------------------------------

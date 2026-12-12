@@ -25,7 +25,13 @@
  * - RM_MD5_Pick is the one decision of what an entity is drawn from, for
  *   the ray-traced scene and the raster alike: its model's MD5 with its
  *   skin's image in *skin, or NULL for the MD2 (no MD5, a custom skin, no
- *   image, or RM_MD5_Scene could not take it in this view).
+ *   image, no room in the frame ring, or RM_MD5_Scene could not take it in
+ *   this view). The first call of a view asks the ring for every draw of
+ *   the entity and of the shells around it, which are drawn from what it
+ *   is, and holds the room. RM_MD5_Release gives back the model's part, or
+ *   the shadow's, just before rmb_draw_alias takes it, whatever it draws.
+ *   RM_MD5_ViewEnd, once the view's entities are drawn, gives back what is
+ *   left: the room of those out of sight.
  * - RM_MD5_Factors are the frames (bounded by the MD2's num_frames) and
  *   the factors of rm_alias_lerp_setup at a scale of 1 and a translate of
  *   0, from an entity's values.
@@ -66,8 +72,10 @@ void RM_MD5_Load(model_t *mod);
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_View(const refdef_t *fd);
+void RM_MD5_ViewEnd(void);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);
 const unsigned short *RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris);
+void RM_MD5_Release(const entity_t *e, int shadow);
 void RM_MD5_Factors(int flags, int frame, int oldframe, const float *origin, const float *oldorigin,
 		const float *angles, float backlerp, int num_frames, rm_md5_factors_t *l);
 int RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp_t *l, float *mins, float *maxs);
