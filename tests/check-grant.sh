@@ -967,11 +967,11 @@ cases "$tmp/grant" > "$tmp/cases.out" 2>&1 || { cat "$tmp/cases.out" >&2; fail "
 echo "check-grant: $(grep -c '^PASS ' "$tmp/cases.out") cases pass"
 part="cases under -fsanitize=address,undefined"
 # A grant that dies of a sanitizer error sends no event, and each wait for one
-# lasts BOUND: one plain call first, whose status says it at once, and then no
-# case after the first that fails (FIX358).
+# lasts BOUND: one plain call, with events, first, whose status says it at
+# once, and then no case after the first that fails (FIX358).
 mkdir -m 700 "$tmp/san-state" || fail "cannot make the state of the first sanitizer call"
 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-	"$tmp/grant-san" --dir "$tmp/san-state" --cpu 1 --wait "$BOUND" -- /usr/bin/true < /dev/null > "$tmp/san.out" 2>&1 ||
+	"$tmp/grant-san" --dir "$tmp/san-state" --cpu 1 --wait "$BOUND" --events 3 -- /usr/bin/true 3<> /dev/null < /dev/null > "$tmp/san.out" 2>&1 ||
 	{ cat "$tmp/san.out" >&2; fail "a plain call failed under -fsanitize=address,undefined"; }
 FIRST_FAIL=1 ASAN_OPTIONS=symbolize=0:detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
