@@ -607,6 +607,49 @@ TEST(rm_md5_place_every_axis)
 		t_shift(at, 1, (j == 0) ? 3.5 : 0, (j == 1) ? 3.5 : 0, (j == 2) ? 3.5 : 0);
 	}
 
+	/* 2 off between two moved 20: nearer to its place where it is, whichever axis it is */
+	for (j = 0; j < 3; j++)
+	{
+		t_boxes(0, md2, md5, (j == 0) ? 20 : 0, (j == 1) ? 20 : 0, (j == 2) ? 20 : 0, 0);
+		t_boxes(1, md2, md5, (j == 0) ? 2 : 0, (j == 1) ? 2 : 0, (j == 2) ? 2 : 0, 0);
+		t_boxes(2, md2, md5, (j == 0) ? 20 : 0, (j == 1) ? 20 : 0, (j == 2) ? 20 : 0, 0);
+		rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+		t_shift(at, 1, 0, 0, 0);
+	}
+
+	/* the last frame has no neighbour after it: at[2] still holds the moved one just placed */
+	t_boxes(0, md2, md5, 20, 0, 0, 0);
+	t_boxes(1, md2, md5, 19, 0, 0, 4);
+	rm_md5_place(2, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+	t_shift(at, 1, 0, 0, 0);
+
+	/* a pose moved along one axis all the way, and about the limit along another: neither drops back */
+	for (j = 0; j < 3; j++)
+	{
+		const float a[3][2] = { { 3.5f, 10 }, { 2.9f, 10 }, { 3.5f, 10 } };
+		int i;
+
+		for (i = 0; i < 3; i++)
+		{
+			t_boxes(i, md2, md5, a[i][(j == 0) ? 0 : 1] * (j != 2), a[i][(j == 1) ? 0 : 1] * (j != 0),
+					a[i][(j == 2) ? 0 : 1] * (j != 1), 0);
+		}
+
+		rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+		t_shift(at, 1, (j == 0) ? 3.5 : (j == 1) ? 10 : 0, (j == 1) ? 3.5 : (j == 2) ? 10 : 0,
+				(j == 2) ? 3.5 : (j == 0) ? 10 : 0);
+
+		/* along an axis only one neighbour is moved on, the one before or the one after, it stays */
+		for (i = 2; i >= 0; i -= 2)
+		{
+			t_boxes(2 - i, md2, md5, a[0][(j == 0) ? 0 : 1] * (j != 2), a[0][(j == 1) ? 0 : 1] * (j != 0),
+					a[0][(j == 2) ? 0 : 1] * (j != 1), 0);
+			t_boxes(i, md2, md5, 10 * (j == 1), 10 * (j == 2), 10 * (j == 0), 0);
+			rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+			t_shift(at, 1, 10 * (j == 1), 10 * (j == 2), 10 * (j == 0));
+		}
+	}
+
 	/* a middle past a float's range is no place to go to, though the sizes are equal */
 	for (j = 0; j < 3; j++)
 	{

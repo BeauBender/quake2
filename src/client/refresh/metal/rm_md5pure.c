@@ -428,32 +428,28 @@ rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_
 	}
 
 	/*
-	 * A frame that was not moved, between two that were: a pose held while
-	 * its box breathes about the limits above would jump back for a frame.
-	 * It goes with them, at the mean of their shifts; one whose box fits
-	 * only where that brings it nearer to its MD2's.
+	 * A frame that was not moved along an axis, between two that were: a
+	 * pose held while its box breathes about the limits above would jump
+	 * back for a frame. It goes with them, at the mean of their shifts: on
+	 * every axis when its box has another size, else on the axes where
+	 * that brings it nearer to its MD2's place.
 	 */
 	for (i = 1; i < n - 1; i++)
 	{
-		float mean[3], now = 0, then = 0;
-
-		if (rm_md5_moved(&at[i]) || !rm_md5_moved(&at[i - 1]) || !rm_md5_moved(&at[i + 1]))
+		if (!rm_md5_moved(&at[i - 1]) || !rm_md5_moved(&at[i + 1]))
 		{
 			continue;
 		}
 
 		for (j = 0; j < 3; j++)
 		{
+			const float a = at[i - 1].shift[j], b = at[i + 1].shift[j], mean = (a + b) / 2;
 			const float off = rm_md5_off(md2[i], md5[i], j);
 
-			mean[j] = (at[i - 1].shift[j] + at[i + 1].shift[j]) / 2;
-			now += off * off;
-			then += (off - mean[j]) * (off - mean[j]);
-		}
-
-		if (!at[i].fits || (then < now))
-		{
-			memcpy(at[i].shift, mean, sizeof(mean));
+			if (!at[i].fits || (!at[i].shift[j] && a && b && (fabsf(off - mean) < fabsf(off))))
+			{
+				at[i].shift[j] = mean;
+			}
 		}
 	}
 }

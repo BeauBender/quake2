@@ -33,7 +33,7 @@
 
 /* ---- the engine ---- */
 
-static char l_mesh[4096], l_anim[65536], l_scale[512];
+static char l_mesh[262144], l_anim[65536], l_scale[512];
 static const char *l_scalefile;         /* NULL: no such file */
 static int l_noskin;
 static char l_lines[2048];              /* what the load printed */
@@ -44,12 +44,15 @@ l_load(const char *name, void **buf)
 {
 	const char *text = NULL;
 
-	if (!strcmp(name, "models/monsters/infantry/md5/tris.md5mesh") || !strcmp(name, "models/monsters/tank/md5/tris.md5mesh"))
+	if (!strcmp(name, "models/monsters/infantry/md5/tris.md5mesh") ||
+		!strcmp(name, "models/monsters/tank/md5/tris.md5mesh") ||
+		!strcmp(name, "models/monsters/soldier/md5/tris.md5mesh"))
 	{
 		text = l_mesh;
 	}
 	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5anim") ||
-			 !strcmp(name, "models/monsters/tank/md5/tris.md5anim"))
+			 !strcmp(name, "models/monsters/tank/md5/tris.md5anim") ||
+			 !strcmp(name, "models/monsters/soldier/md5/tris.md5anim"))
 	{
 		text = l_anim;
 	}
@@ -193,6 +196,9 @@ static const float l_weights[2][4][3] = {
 
 #define L_PUT(buf, ...) snprintf((buf) + strlen(buf), sizeof(buf) - strlen(buf), __VA_ARGS__)
 
+/* 0, or the vertices a mesh has: copies of its four, each with 15 weights of no influence beside its own */
+static int l_fat;
+
 /* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
 static void
 l_files(void)
@@ -205,6 +211,30 @@ l_files(void)
 
 	for (i = 0; i < 2; i++)
 	{
+		if (l_fat)
+		{
+			size_t at = strlen(l_mesh);
+
+			at += (size_t)snprintf(l_mesh + at, sizeof(l_mesh) - at, "mesh {\nshader \"a\"\nnumverts %d\n", l_fat);
+
+			for (k = 0; k < l_fat; k++)
+			{
+				at += (size_t)snprintf(l_mesh + at, sizeof(l_mesh) - at, "vert %d ( 0 0 ) %d 16\n", k, 16 * (k % 4));
+			}
+
+			L_PUT(l_mesh, "numtris 2\ntri 0 0 1 3\ntri 1 1 2 3\nnumweights 64\n");
+
+			for (k = 0; k < 64; k++)
+			{
+				const float *w = l_weights[i][k / 16];
+
+				L_PUT(l_mesh, "weight %d %d %d ( %g %g %g )\n", k, i, k % 16 == 0, w[0], w[1], w[2]);
+			}
+
+			L_PUT(l_mesh, "}\n");
+			continue;
+		}
+
 		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts 4\n");
 
 		for (k = 0; k < 4; k++)
@@ -469,6 +499,38 @@ TEST(rm_md5load_cache_holds_the_placed_frames)
 	l_close();
 }
 
+/* a model past the load's work limit (2^24 weights and triangles times frames) gets its frames and no shift */
+TEST(rm_md5load_work_limit)
+{
+	static const int verts[2] = { 2000, 2600 };
+	int i, f, moved;
+
+	l_scalefile = l_scale;
+	l_noskin = 0;
+
+	for (i = 0; i < 2; i++)
+	{
+		l_fat = verts[i];
+		l_open("models/monsters/infantry/tris.md2", L_MD2);
+		l_fat = 0;
+
+		if (!l_mod.md5)
+		{
+			t_fail(__FILE__, __LINE__, "not loaded: %s", l_lines);
+			return;
+		}
+
+		for (f = 0, moved = 0; f < L_MD2; f++)
+		{
+			moved += l_mod.md5->at[f].shift[0] || l_mod.md5->at[f].shift[1] || l_mod.md5->at[f].shift[2];
+		}
+
+		T_CHECK(i ? (moved == 0) : (moved > 50));
+		T_EQ_INT(l_mod.md5->at[187].frame, 220);
+		l_close();
+	}
+}
+
 static int
 l_count(const char *word)
 {
@@ -501,6 +563,12 @@ TEST(rm_md5load_old_import_line)
 	T_CHECK(l_mod.md5 == NULL);
 	T_EQ_INT(l_count("drawn as MD2"), 1);
 	T_EQ_INT(l_count("\n"), 1);
+
+	/* a model the re-release has no md5scale for: nothing is missing */
+	l_open("models/monsters/soldier/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 != NULL);
+	T_EQ_INT(l_count("\n"), 1);
+	l_close();
 
 	/* accepted: the model, then the line */
 	l_open("models/monsters/infantry/tris.md2", L_MD2);

@@ -479,10 +479,11 @@ flyer's blades, the tesla mine and the grenade once thrown.
   frame is compared with the box of its skinned MD5 frame. Where both are the same
   size (each half side within 3 units) and the middles are more than 3 units
   apart, and at least twice as far as the sizes differ, the pose is moved back
-  along the axes that are off. A frame that is not moved, between two that are,
-  takes the mean of their shifts when its size is another, or when that brings it
-  nearer to its MD2's place, so a pose held while its box breathes about those
-  limits does not jump back for a frame. Since the MD2 that is loaded decides, a
+  along the axes that are off. A frame between two that are moved takes the mean
+  of their shifts: on every axis when its size is another, else on each axis both
+  are moved along and it is not, when that brings it nearer to its MD2's place. So
+  a pose held while its box breathes about those limits does not jump back for a
+  frame, on one axis or on several. Since the MD2 that is loaded decides, a
   mod's MD2 of the same name gets its own shifts or none. The load skins every
   frame once for it.
 
@@ -493,6 +494,8 @@ flyer's blades, the tesla mine and the grenade once thrown.
     and 59, Jorg's 53 and the flyer's 62), each inside one animation.
   - Only a single frame is filled. The soldier's 396 to 398 stay where they are,
     2.2 to 2.4 units off in a death, between frames moved by 3.3 and 6.2.
+  - A single moved frame between two that are not steps by its own shift, over 3
+    units. A limit has some such step whatever it is.
   - A model over 2^24 weights and triangles times frames is drawn unshifted, with
     no console line (the most in the import is 2,019,974).
   - A shift over 65,536 units along an axis, what the parser allows a position, is
@@ -813,10 +816,16 @@ report.
 
 With the three slices:
 
-- `make test`: `yq2test: 727 tests, 0 failed`. This card's are 31 in
-  `test_rm_md5.c`, 6 in `test_rm_md5cache.c`, 3 in `test_rm_md5load.c` and 5 more in
+- `make test`: `yq2test: 728 tests, 0 failed`. This card's are 31 in
+  `test_rm_md5.c`, 6 in `test_rm_md5cache.c`, 4 in `test_rm_md5load.c` and 5 more in
   `test_md5.c` (all in `tests/unit/`).
 - `tests/check-ref-metal.sh`: ok, `rm_md5_test: 94122 checks, 0 failed` among them.
+- The last review's change (the fill decided per axis) moves no frame of the import:
+  the survey of the 135 models prints the same rows with the rule before it. Each of
+  these fails a test: the scene clamping by the animation's count of frames, the hint
+  on a model the re-release has no scale for, a fill of the last frame, a fill that
+  takes a frame farther off, one that ignores either neighbour or that skips a frame
+  moved along another axis, and a load without its work limit.
 
 Slice 1 alone:
 

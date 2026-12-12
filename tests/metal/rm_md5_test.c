@@ -267,7 +267,7 @@ t_model_text(void)
 	}
 
 	MESH("}\n");
-	t_anim_text(6);
+	t_anim_text(120);   /* more than the MD2's six, so a count that is the animation's shows */
 }
 
 /* a model at every cap: 2 meshes of 8192 vertices, each with the same 16 weights, and 8192 triangles */
