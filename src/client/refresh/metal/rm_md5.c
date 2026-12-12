@@ -320,7 +320,7 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
-	R_Printf(PRINT_ALL, "r_md5: %s: drawn as MD5: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
+	R_Printf(PRINT_ALL, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
 			mod->name, md5->nverts, md5->nindices / 3, md5->model.num_meshes, md5->anim.num_frames,
 			h->num_frames);
 }

@@ -1002,7 +1002,10 @@ marked `(n/a)` and skipped.
   under the Ray traced presentation, while `r_rt_direct_models` lights the
   models, every model but the view weapon is drawn from its MD2 (an MD5
   point inside the MD2's shape would be in its shadow). The `_glow`
-  images that come with the MD5 skins are not drawn.
+  images that come with the MD5 skins are not drawn. Some models, the
+  flyer, Jorg and some of the soldier's frames among them, are still drawn
+  in another pose or size than their MD2, while a hit is still decided by
+  the server's box, which does not change.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration. Other renderers do not have it.

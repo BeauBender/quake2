@@ -17,9 +17,9 @@
  * The pure part of ref_metal's MD5 models (TASK270, r_md5): the names of
  * a model's MD5 files and skins, the decision to draw the MD5 or fall
  * back to the MD2, the frame map, the normals of the points a texture
- * seam splits, the nearest light normal and the frame lerp. It needs the C library and files/md5.h alone, so the unit suite
- * links it as it ships (tests/unit/test_rm_md5.c). rm_md5.c is the part
- * that loads and draws.
+ * seam splits, the nearest light normal and the frame lerp. It needs the
+ * C library and files/md5.h alone, so the unit suite links it as it ships
+ * (tests/unit/test_rm_md5.c). rm_md5.c is the part that loads and draws.
  *
  * =======================================================================
  */
@@ -134,10 +134,9 @@ long rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap);
  * vertices that face neither way (what the sheet stands on). Two faces
  * that only meet at an edge or a corner stay one point, and so does a
  * point of more than 64 vertices, which bounds what a file can make the
- * look cost. nrm is
- * MD5_SkinMesh's normals in one pose, idx rm_md5_indices' list, same comes
- * from rm_md5_points. The number of splits made, or -1 when an allocation
- * (freed again) failed.
+ * look cost. nrm is MD5_SkinMesh's normals in one pose, idx
+ * rm_md5_indices' list, same comes from rm_md5_points. The number of
+ * splits made, or -1 when an allocation (freed again) failed.
  */
 long rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same);
 

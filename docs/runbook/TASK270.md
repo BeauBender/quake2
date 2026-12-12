@@ -59,7 +59,7 @@ first skin the model draws its MD2. The images load through `R_FindImage`,
 the normal loader. Every refusal frees what was taken and prints one line,
 `r_md5: <model>: drawn as MD2: <why>`, a parser refusal with its file, its
 reason (printed with `"%s"`) and its line; an accepted model prints
-`r_md5: <model>: drawn as MD5: <vertices>, <triangles>, <meshes>, <frames>
+`r_md5: <model>: MD5 loaded: <vertices>, <triangles>, <meshes>, <frames>
 (MD2 <frames>)`. The MD5 is held by the slot from its allocation on, so a
 drop in `R_FindImage` frees it with the slot (`Mod_Free`).
 
@@ -147,9 +147,9 @@ product below 0) in some frame:
 | elsewhere | 16,436 | 16,436 |
 | all | 16,512 | 16,441 |
 
-- The load splits 81 points (two of them twice), 80 of the flipper and one of the gekk, and no other
-  model changes. At every other point the copies still hold the same normal to
-  the bit, so no seam opens there.
+- The load splits 81 points (two of them twice), 80 of the flipper and one of
+  the gekk, and no other model changes. At every other point the copies still
+  hold the same normal to the bit, so no seam opens there.
 - The two left on a sheet are the gekk's. One corner is at the split point, and
   another is at a point whose sides are 8 and 20 degrees from opposite, which is
   not split. The flipper's three are other faces, whose opposing corner is at a
@@ -185,7 +185,9 @@ against 25.3 with v flipped and 25.1 for a shuffled pairing; gunner 16.7, 31.3,
 37.1; armor jacket 13.9, 25.8, 22.4; barrels 12.6, 20.9, 14.9). The eighth, the
 large health box (a 12-triangle MD2), pairs too coarsely to say (55.9, 43.5,
 56.5). The positions are in the MD2's model space: frame 0's box of each MD5
-is within a few units of its MD2's.
+is within 6 units of its MD2's on every side, but for five models:
+`monsters/flyer`, `monsters/mutant`, `weapons/v_etf_rifle`, `weapons/g_shotx`
+and `ammo/am_flechette` (the survey below).
 
 **Limits**: the MD5 path never touches `s_lerped` (`RM_MD2_MAX_VERTS`, 2048):
 its own arrays are `RM_ALIAS_MAX_VERTS` long, the alias draw's own cap, which
