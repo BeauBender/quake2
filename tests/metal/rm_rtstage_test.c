@@ -720,6 +720,74 @@ test_t1(void)
 	}
 }
 
+/* TASK25: 1 when the water's rule gives stage and why */
+static int
+is_water(float asked, int path, unsigned div, int stage, int why)
+{
+	int w = -1;
+	const int s = rm_rtg_stage_water(asked, path, div, &w);
+
+	return (s == stage) && (w == why);
+}
+
+/* TASK25: the water's line for a stage, reason and divisor is want */
+static int
+water_fmt_is(int stage, int why, const char *want)
+{
+	char line[256];
+
+	return rm_rtg_stage_water_format(stage, why, line, sizeof(line)) && !strcmp(line, want);
+}
+
+/*
+ * TASK25: the water's rule (rm_rtg_stage_water): the request, the device
+ * and the divisor, and nothing else; its line, whose render stage is a
+ * fragment pass at the effect size at every divisor (the trace reads the
+ * resolved picture, so it cannot run in the resolve); what the back end
+ * refused.
+ */
+static void
+test_water(void)
+{
+	static const char *const device =
+		"ref_metal: rt water: compute dispatch (r_rt_stage 1: no render-stage ray tracing on this device "
+		"(apple9 and supportsRaytracingFromRender))";
+	char line[256];
+	unsigned d;
+	int w;
+
+	for (d = 1; d <= MTL_RTAO_DIV_MAX; d++)
+	{
+		/* not asked: the default, below 1 and a value that is not finite */
+		CHECK(is_water(0.0f, RM_RTG_RENDER, d, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		CHECK(is_water(0.99f, RM_RTG_RENDER, d, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		CHECK(is_water(NAN, RM_RTG_RENDER, d, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF));
+		/* asked: the render stage on its device alone */
+		CHECK(is_water(1.0f, RM_RTG_RENDER, d, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+		CHECK(is_water(1.0f, RM_RTG_COMPUTE, d, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+		CHECK(is_water(1.0f, RM_RTG_NONE, d, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE));
+	}
+
+	/* a divisor r_rt_water_scale never gives */
+	CHECK(is_water(1.0f, RM_RTG_RENDER, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(is_water(1.0f, RM_RTG_RENDER, MTL_RTAO_DIV_MAX + 1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE));
+	CHECK(rm_rtg_stage_water(1.0f, RM_RTG_RENDER, 1, NULL) == RM_RTG_STAGE_RENDER);
+
+	CHECK(water_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK,
+			"ref_metal: rt water: render stage (r_rt_stage 1): the queries in a fragment pass at the effect size"));
+	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, "ref_metal: rt water: compute dispatch (r_rt_stage 0)"));
+	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_DEVICE, device));
+	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
+			"ref_metal: rt water: compute dispatch (r_rt_stage 1: r_rt_water_scale's divisor is not 1 to " DIV_MAX_STR ")"));
+	CHECK(!rm_rtg_stage_water_format(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, line, 0));
+
+	/* the back end refused the pass: the line is the compute dispatch's, with the pass's reason */
+	w = -1;
+	CHECK(rm_rtg_stage_taken(rm_rtg_stage_water(1.0f, RM_RTG_RENDER, 2, &w), RM_RTG_STAGE_READY_PASS, &w) == RM_RTG_STAGE_COMPUTE);
+	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass "
+			"at the effect size could not be made; the reason is on stderr)"));
+}
+
 int
 main(void)
 {
@@ -741,6 +809,7 @@ main(void)
 	test_table();
 	test_rt7();
 	test_t1();
+	test_water();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

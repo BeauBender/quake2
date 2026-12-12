@@ -137,7 +137,21 @@ int rm_rtg_stage_hist(int stage, int acc);
 int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int show, int sun, int rts, int *why);
 
 /*
- * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage): it took
+ * TASK25: where a view's water reflections run their queries, the shadows'
+ * rule for the request, the device and the scale (div, mtl_rtup_div of
+ * r_rt_water_scale) and no condition of its own: the first that fails in
+ * *why (which may be NULL). The render stage is a fragment pass at the
+ * effect size at every divisor, 1 included: the trace reads the resolved
+ * picture at any pixel, so it runs after the lighting resolve. The blur of
+ * r_rt_temporal, the upsample and r_rt_water_show read the trace's
+ * textures, which the pass writes as the kernels do, so none of them
+ * keeps the compute dispatch.
+ */
+int rm_rtg_stage_water(float asked, int path, unsigned div, int *why);
+
+/*
+ * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage,
+ * rmb_rtw_set_stage): it took
  * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
  * not be made (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when
  * the render stage was not asked for); its pass is not open
@@ -198,6 +212,13 @@ int rm_rtg_stage_rt7_key(int stage, int why, unsigned div, int rt7);
  * "rt shadows" and the AO's reasons (r_rt_ao_scale, r_rt_ao_show).
  */
 int rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len);
+
+/*
+ * TASK25: the water's line, as rm_rtg_stage_format's with "rt water" and
+ * r_rt_water_scale; its render line is the pass's at every divisor, so it
+ * takes none (and its key, rm_rtg_stage_key, is given divisor 1).
+ */
+int rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len);
 
 /*
  * TASK61 slice 3: the key a view's line is said again by when it changes

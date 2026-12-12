@@ -251,6 +251,28 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
 }
 
+/* TASK25: the water's, scaffolding */
+int
+rm_rtg_stage_water(float asked, int path, unsigned div, int *why)
+{
+	(void)asked;
+	(void)path;
+	(void)div;
+
+	if (why)
+	{
+		*why = RM_RTG_STAGE_WHY_OFF;
+	}
+
+	return RM_RTG_STAGE_COMPUTE;
+}
+
+int
+rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
+{
+	return rm_rtg_stage_format(stage, why, 2, buf, len);
+}
+
 int
 rm_rtg_stage_taken(int stage, int ready, int *why)
 {
