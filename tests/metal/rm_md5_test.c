@@ -893,6 +893,10 @@ test_ring(void)
 	t_view(2);
 	CHECK(t_scene(0, &v, mins, maxs) && !t_scene(1, &v, mins, maxs));
 	CHECK((t_raster(0, 0) == 57) && !t_raster(1, 0));
+	/* and a shell around both is settled, and its room held, with the first */
+	t_ring_open(3 * model + RMB_RING_KEEP, 0);
+	t_view(3);
+	CHECK(t_raster(0, 0) && t_raster(1, 0) && t_raster(2, 1) && (t_held == 3 * model));
 
 	/*
 	 * Room for five of eight, with their shadows: the scene and the raster
