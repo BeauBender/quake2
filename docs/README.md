@@ -11,9 +11,15 @@ ships with releases; `docs/` (this directory) is for working on the code.
 - `scripts/test.sh`: the gate. Every commit must pass it. It runs
   `tests/check-*.sh` through `scripts/gate-checks.sh`, `GATE_JOBS` at a time
   (default half the CPUs; `GATE_JOBS=1` runs them one after another), each
-  check's log printed whole in the glob's order with its wall time (self-test
-  `tests/check-gate-parallel.sh`), then builds `q2ded` and the game module and
-  ends with `make test`, the unit-test suite.
+  check's log printed whole with its wall time, the quick checks' first and
+  each group in the glob's order (self-test `tests/check-gate-parallel.sh`), then builds `q2ded` and the game module and
+  ends with `make test`, the unit-test suite. The quick text checks run first
+  and a red one stops the gate before the slow stage (`gate_quick`); of the
+  slow harness self-tests it runs only those a changed path can affect, as a
+  pull request's CI does (`tests/ci-map.txt`; `GATE_ALL=1` runs them all). Each run appends one
+  line (wall time, outcome, selection, load) to `gate-times.jsonl` in the git
+  common directory, outside the tracked tree; `scripts/gate-times.sh --since
+  <time>` summarises it (`doc/085_unittests.md`).
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
   macOS test build, CodeQL and Cppcheck. The Actions analysis runs on every
@@ -74,10 +80,11 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `third_party/SDL3/` | SDL 3 source, byte-identical to the upstream release tarball and verified against `MANIFEST.sha256` by `scripts/check-vendored.sh`; built on macOS by `third_party/sdl3.make`. Provenance and update procedure in its `README.md` |
 | `scripts/ios-sim.sh` | The iOS simulator app on a throwaway device: `smoke` builds it with synthetic data and checks from the engine's log and frame that it reaches the console; see `doc/020_installation.md` |
 | `scripts/ios/` | `smokepak.py`, the synthetic pak of the iOS smoke run (a palette, a console font with transparent glyphs and a console background, made from formulas) |
-| `stuff/ios/` | `Info.plist.in`, the iOS app bundle's template, filled in by `make ios` |
+| `stuff/ios/` | `Info.plist.in`, `Info-tvos.plist.in` and `Info-visionos.plist.in`, the app bundles' templates for iPhone and iPad, Apple TV and Vision Pro, filled in by `make ios` |
+| `stuff/macos/` | `Info.plist.in`, the template of the bundle `make macos-app` builds |
 | `scripts/pins.sh`, `scripts/pins/` | The renderer pin harness: record frames per scenario, compare renderers, make and publish pull-request evidence (`evidence.py`); user page `doc/100_renderpins.md`, procedure in `docs/plans/metal-port-harness.md` |
-| `scripts/bench/` | The bench harness: `bench.sh`, its one entry point (a host-wide lock for heavy work, the host token and build-inputs id, a per-host store of measured baselines outside the repository, drift and compare); `core/` names no game, `adapters/` and `cases/` do (the `null` ones are for the self-test `tests/check-bench.sh`); plan [`docs/plans/bench-harness.md`](plans/bench-harness.md), commands in `doc/085_unittests.md` |
-| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts (a command in a process group of its own, stopped TERM first, KILL after a grace); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md` |
+| `scripts/bench/` | The bench harness: `bench.sh`, its one entry point (a host-wide lock for heavy work, granted by `scripts/lib/grant.c` for the resources a job declares ([record 0017](decisions/0017-declared-lock-needs.md)), the host token and build-inputs id, a per-host store of measured baselines outside the repository, drift and compare); `core/` names no game, `adapters/` and `cases/` do (the `null` ones are for the self-test `tests/check-bench.sh`); plan [`docs/plans/bench-harness.md`](plans/bench-harness.md), commands in `doc/085_unittests.md` |
+| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts (a command in a process group of its own, stopped TERM first, KILL after a grace); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md`. `outpath.py`, the one output-path refusal of the report tools. `supervise.c` and `supervise.sh`, the process supervisor, built on first use into a tool cache ([record 0016](decisions/0016-harness-supervision.md)). `grant.c` and `grant.sh`, the grant behind the bench lock, built the same way; self-test `tests/check-grant.sh` |
 | `scripts/metalfx-report.sh`, `scripts/metalfx-report/` | A local HTML report comparing the MetalFX scalers, frame generation and the denoiser on the Mac it runs on; never committed or uploaded; procedure in `docs/runbook/TASK114.md`, self-test `tests/check-metalfx-report.sh` |
 | `tests/` | Repo invariants (`check-*.sh`), run by the gate and each runnable on its own; `baselines/` freezes the upstream gaps they tolerate; `pins/` holds the C driver `check-pins-latch.sh` builds; `refrecord/` holds the record-format test `check-refrecord.sh` builds; `metal/` holds the Metal shim host test `check-metal-shim.sh` builds and the `ref_metal` host test `check-ref-metal.sh` builds; `image/` holds the image decoder host test `check-image-decoder.sh` builds; `menu/` holds the video menu host test `check-video-menu.sh` builds |
 | `tests/unit/` | The unit-test suite: hand-written runner (`test.h`, `main.c`), one `test_*.c` per area, the client stubs (`stub_client.c`, `stub_client_full.c`) that let `cl_download.c`, the message parser, handshake, entity, HUD and sound-frontend files link without SDL; built and run by `make test` (in the gate); see `doc/085_unittests.md` |
