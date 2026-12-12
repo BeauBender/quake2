@@ -72,7 +72,12 @@ extern id<MTLCommandQueue> rmb_queue;
 
 static id<MTLFXSpatialScaler> fx_spatial;
 static id<MTLFXTemporalScaler> fx_temporal;
+/* macOS 26's type, for a lower deployment target (FIX356): a protocol named as a type needs no symbol of the system,
+ * and the scaler is made behind rmb_fx_make's @available alone, so this is nil on an older system, as every use tests */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 static id<MTLFXTemporalDenoisedScaler> fx_denoised;
+#pragma clang diagnostic pop
 static id<MTLTexture> fx_out;       /* the output, the world view's rectangle */
 /* the denoised scaler's inputs at the render size, written by rm_fx_dn_inputs (rm_gbuf.metal) before each encode */
 static id<MTLTexture> fx_dn_normal, fx_dn_albedo, fx_dn_rough, fx_dn_spec;
