@@ -998,7 +998,11 @@ marked `(n/a)` and skipped.
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model drawn from its MD5 also gets a line. A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
-  bounding box, and the ray-traced effects still see the MD2's shape.
+  bounding box, and the ray-traced effects still see the MD2's shape. So
+  under the Ray traced presentation, while `r_rt_direct_models` lights the
+  models, every model but the view weapon is drawn from its MD2 (an MD5
+  point inside the MD2's shape would be in its shadow). The `_glow`
+  images that come with the MD5 skins are not drawn.
   Defaults to `0`. Read when a model loads, so a change applies after
   `vid_restart` (or on the next map for a model not yet loaded). Saved
   with the configuration. Other renderers do not have it.
