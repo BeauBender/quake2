@@ -134,7 +134,7 @@ long rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap);
  * vertices that face neither way (what the sheet stands on). Two faces
  * that only meet at an edge or a corner stay one point. nrm is
  * MD5_SkinMesh's normals in one pose, idx rm_md5_indices' list, same comes
- * from rm_md5_points. The number of points split, or -1 when an allocation
+ * from rm_md5_points. The number of splits made, or -1 when an allocation
  * (freed again) failed.
  */
 long rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same);

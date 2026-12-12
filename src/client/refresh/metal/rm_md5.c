@@ -151,6 +151,29 @@ RM_MD5_File(const char *name, rm_md5_why_t none, int *len, rm_md5_why_t *why)
 	return buf;
 }
 
+/* the positions and MD5_SkinMesh's normals of every mesh at s_joints, one after another */
+static md5_status_t
+RM_MD5_SkinJoints(const struct rm_md5_s *md5, float *pos, float *nrm, md5_error_t *err)
+{
+	long first = 0;
+	int i;
+
+	for (i = 0; i < md5->model.num_meshes; i++)
+	{
+		const md5_status_t st = MD5_SkinMesh(&md5->model, i, s_joints, md5->model.num_joints, pos + 3 * first,
+				nrm + 3 * first, (int)(RM_ALIAS_MAX_VERTS - first), err);
+
+		if (st != MD5_OK)
+		{
+			return st;
+		}
+
+		first += md5->model.meshes[i].num_verts;
+	}
+
+	return MD5_OK;
+}
+
 void
 RM_MD5_Load(model_t *mod)
 {
@@ -248,6 +271,20 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
+	/* the two sides of a sheet, told apart in the bind pose: two points from here on */
+	if ((MD5_BindPose(&md5->model, s_joints, MD5_MAX_JOINTS, &err) != MD5_OK) ||
+		(RM_MD5_SkinJoints(md5, s_cur, s_curn, &err) != MD5_OK))
+	{
+		RM_MD5_Fallback(mod, RM_MD5_PARSE, &err, meshname);
+		return;
+	}
+
+	if (rm_md5_sides(md5->nverts, s_curn, md5->idx, md5->nindices, md5->same) < 0)
+	{
+		RM_MD5_Fallback(mod, RM_MD5_NOMEM, NULL, NULL);
+		return;
+	}
+
 	/* each MD2 skin's image in the md5 directory (rm_md2_check holds the names terminated), png then tga */
 	md5->num_skins = (h->num_skins < MAX_MD2SKINS) ? h->num_skins : MAX_MD2SKINS;
 
@@ -293,23 +330,11 @@ static int
 RM_MD5_SkinFrame(const struct rm_md5_s *md5, int frame, float *pos, float *nrm)
 {
 	const int f = rm_md5_frame(frame, md5->anim.num_frames);
-	long first = 0;
-	int i;
 
-	if ((f < 0) || (MD5_FrameJoints(&md5->anim, f, s_joints, MD5_MAX_JOINTS, NULL) != MD5_OK))
+	if ((f < 0) || (MD5_FrameJoints(&md5->anim, f, s_joints, MD5_MAX_JOINTS, NULL) != MD5_OK) ||
+		(RM_MD5_SkinJoints(md5, pos, nrm, NULL) != MD5_OK))
 	{
 		return 0;
-	}
-
-	for (i = 0; i < md5->model.num_meshes; i++)
-	{
-		if (MD5_SkinMesh(&md5->model, i, s_joints, md5->anim.num_joints, pos + 3 * first, nrm + 3 * first,
-				(int)(RM_ALIAS_MAX_VERTS - first), NULL) != MD5_OK)
-		{
-			return 0;
-		}
-
-		first += md5->model.meshes[i].num_verts;
 	}
 
 	/* one normal a point: MD5_SkinMesh sums a vertex's own triangles, and a texture seam splits a point's */

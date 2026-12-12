@@ -717,7 +717,7 @@ TEST(rm_md5_seam_no_sheet)
 	/* two faces side by side along an edge, one up and one down: no sheet's two sides, so the seam stays closed. The
 	 * sum cancels, and both copies take the first one's own normal, turned too, when the sum is a rounding error */
 	md5_weight_t w[] = {
-		{ 0, 1, { 0, 0, 0 } }, { 0, 1, { 10, 0, 0 } }, { 0, 1, { 0, 10, 0 } }, { 0, 1, { 0, -10, 0 } }
+		{ 0, 1, { 0, 0, 0 } }, { 0, 1, { 10, 0, 0 } }, { 0, 1, { 1, 10, 0 } }, { 0, 1, { 3, -10, 0 } }
 	};
 	const int vw[] = { 0, 1, 2, 0, 1, 3 };
 	int tris[][3] = { { 0, 2, 1 }, { 3, 5, 4 } };

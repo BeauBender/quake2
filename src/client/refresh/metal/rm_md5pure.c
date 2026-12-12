@@ -36,6 +36,7 @@ static const float rm_md5_anorms[][3] = {
 #define RM_MD5_NUM_ANORMS ((int)(sizeof(rm_md5_anorms) / sizeof(rm_md5_anorms[0])))
 #define RM_MD5_POWERSUIT_SCALE 4.0f     /* rmb.h's RM_POWERSUIT_SCALE */
 #define RM_MD5_MAX_INDEXED 65535        /* the vertices a 16-bit index reaches */
+#define RM_MD5_OPPOSITE 0.999f  /* two unit normals are opposite below minus this dot product: 2.6 degrees */
 #define RM_MD5_CANCEL 1e-3      /* a point's normals cancel below this part of their summed lengths */
 
 const char *
@@ -61,6 +62,8 @@ rm_md5_why_text(rm_md5_why_t why)
 			return "no mesh";
 		case RM_MD5_FRAMES:
 			return "fewer MD5 frames than MD2 frames";
+		case RM_MD5_FEW:
+			return "fewer than three vertices";
 		case RM_MD5_VERTS:
 			return "more vertices than one alias draw holds";
 		case RM_MD5_TRIS:
@@ -217,6 +220,11 @@ rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, 
 	{
 		nv += model->meshes[i].num_verts;
 		ni += 3l * model->meshes[i].num_tris;
+	}
+
+	if (nv < 3)
+	{
+		return RM_MD5_FEW;
 	}
 
 	if ((nv > vcap) || (nv > RM_MD5_MAX_INDEXED))
@@ -419,10 +427,93 @@ rm_md5_points(const md5_model_t *model, unsigned short *same, long vcap)
 	return points;
 }
 
+/* 1 when vertex v's normal is vertex a's, -1 when it is the opposite one, else 0 */
+static int
+rm_md5_side(const float *nrm, long a, long v)
+{
+	const float d = nrm[3 * a] * nrm[3 * v] + nrm[3 * a + 1] * nrm[3 * v + 1] + nrm[3 * a + 2] * nrm[3 * v + 2];
+
+	return (d > RM_MD5_OPPOSITE) - (d < -RM_MD5_OPPOSITE);
+}
+
+/* whether the triangles at vertex a's point that face as a does and those that face the other way reach two points or
+ * more in common, as a sheet's two sides do however each is cut; reach holds nv entries of scratch */
+static int
+rm_md5_sheet(long nv, const float *nrm, const unsigned short *idx, long nidx, const unsigned short *point, long a,
+		unsigned short *reach)
+{
+	long i, both = 0;
+	int k;
+
+	memset(reach, 0, (size_t)nv * sizeof(*reach));
+
+	for (i = 0; i + 2 < nidx; i += 3)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			const int side = (point[idx[i + k]] == point[a]) ? rm_md5_side(nrm, a, idx[i + k]) : 0;
+
+			if (side)
+			{
+				reach[point[idx[i + (k + 1) % 3]]] |= (side > 0) ? 1 : 2;
+				reach[point[idx[i + (k + 2) % 3]]] |= (side > 0) ? 1 : 2;
+			}
+		}
+	}
+
+	for (i = 0; i < nv; i++)
+	{
+		both += reach[i] == 3;
+	}
+
+	return both >= 2;
+}
+
 long
 rm_md5_sides(long nv, const float *nrm, const unsigned short *idx, long nidx, unsigned short *same)
 {
-	return 0;
+	unsigned short *point = malloc((size_t)(nv ? nv : 1) * 2 * sizeof(*point));
+	long a, v, split = 0;
+
+	if (!point)
+	{
+		return -1;
+	}
+
+	/* the points as they came: a neighbour already split is still one point to both sides */
+	memcpy(point, same, (size_t)nv * sizeof(*point));
+
+	for (a = 0; a < nv; a++)
+	{
+		const unsigned short p = same[a];
+		long first[3] = { -1, -1, -1 };
+
+		for (v = a + 1; (v < nv) && ((same[v] != p) || (rm_md5_side(nrm, a, v) >= 0)); v++)
+		{
+		}
+
+		if ((v >= nv) || !rm_md5_sheet(nv, nrm, idx, nidx, point, a, point + nv))
+		{
+			continue;
+		}
+
+		/* those that face the other way, neither way and as a does: a point each, named by its first vertex */
+		for (v = p; v < nv; v++)
+		{
+			if (same[v] == p)
+			{
+				long *f = &first[rm_md5_side(nrm, a, v) + 1];
+
+				*f = (*f < 0) ? v : *f;
+				same[v] = (unsigned short)*f;
+			}
+		}
+
+		split++;
+	}
+
+	free(point);
+	return split;
 }
 
 void
