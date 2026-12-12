@@ -103,7 +103,8 @@ trial so the choice can be revisited.
 - `optimize_seconds`: the most wall-clock seconds a run takes, the probe
   (section 3.4) included. Default `300`.
 - `optimize_warmup`: the seconds at the start of each trial whose frames
-  are left out of its statistic. Default `2`.
+  are left out of its statistic, at most the first half of the trial
+  (TASK207). Default `2`.
 - `optimize_demo`: the demo played. Default `demo1.dm2`.
 
 These defaults are proposals that TASK203 may change with a reason in its
@@ -152,7 +153,8 @@ differs outside one, and every pin stays the same):
   (`src/backends/unix/system.c`), handed to
   `src/client/menu/optimize.c`. It keeps the differences between
   consecutive frames in a fixed array (no allocation per frame) and drops
-  those inside the first `optimize_warmup` seconds.
+  those inside the first `optimize_warmup` seconds, or the first half of
+  the trial when that is shorter (TASK207).
 - In `CL_Disconnect`, beside the timedemo line: the trial's end.
 
 ### 3.3 The presented rate and the cost hints, without `ref.h`
