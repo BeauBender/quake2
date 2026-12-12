@@ -1422,6 +1422,42 @@ TEST(md5_scale_skins)
 	free(text);
 }
 
+/* a scale sizes all three axes: one weight along each, the root at half size */
+TEST(md5_scale_every_axis)
+{
+	md5_pose_t joints[2];
+	int j;
+
+	for (j = 0; j < 3; j++)
+	{
+		md5_mesh_t mesh;
+		md5_model_t m;
+		md5_vert_t v;
+		md5_weight_t w;
+		float pos[3], nrm[3];
+		md5_error_t err;
+
+		memset(&m, 0, sizeof(m));
+		memset(&mesh, 0, sizeof(mesh));
+		memset(&v, 0, sizeof(v));
+		memset(&w, 0, sizeof(w));
+		memset(joints, 0, sizeof(joints));
+		m.num_joints = 1;
+		m.num_meshes = 1;
+		m.meshes = &mesh;
+		mesh.num_verts = mesh.num_weights = 1;
+		mesh.verts = &v;
+		mesh.weights = &w;
+		v.num_weights = 1;
+		w.bias = 1;
+		w.pos[j] = 4;
+		joints[0].orient[3] = 1;
+		joints[0].scale = 0.5f;
+		T_REQUIRE(MD5_SkinMesh(&m, 0, joints, 1, pos, nrm, 1, &err) == MD5_OK);
+		t_check_vec(pos, (j == 0) ? 2 : 0, (j == 1) ? 2 : 0, (j == 2) ? 2 : 0, "axis", j);
+	}
+}
+
 TEST(md5_scale_refusals)
 {
 	md5_scale_t s;

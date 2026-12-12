@@ -1,0 +1,397 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * ref_metal's load of an MD5 model (TASK270),
+ * src/client/refresh/metal/rm_md5.c, included whole: which animation
+ * frame, at which sizes and where, stands for each MD2 frame, from the
+ * files to the skinned positions. The files are made here, under the
+ * infantry's name and with its frame counts, so a shipped range, an
+ * md5scale and the shifts all apply at once. The positions are read
+ * through RM_MD5_Joints and RM_MD5_SkinJoints, which every reader of a
+ * frame goes through. The engine's filesystem, the console and the images
+ * are stubs; no game data is used.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "test.h"
+#include "../../src/client/refresh/metal/rm_md5.c"
+
+/* ---- the engine ---- */
+
+static char l_mesh[4096], l_anim[65536], l_scale[512];
+static const char *l_scalefile;         /* NULL: no such file */
+static int l_noskin;
+static char l_lines[2048];              /* what the load printed */
+static image_t l_image;
+
+static int
+l_load(const char *name, void **buf)
+{
+	const char *text = NULL;
+
+	if (!strcmp(name, "models/monsters/infantry/md5/tris.md5mesh") || !strcmp(name, "models/monsters/tank/md5/tris.md5mesh"))
+	{
+		text = l_mesh;
+	}
+	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5anim") ||
+			 !strcmp(name, "models/monsters/tank/md5/tris.md5anim"))
+	{
+		text = l_anim;
+	}
+	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5scale"))
+	{
+		text = l_scalefile;
+	}
+	else if (strstr(name, "/md5/skin.png") && !l_noskin)
+	{
+		text = "png";
+	}
+
+	if (buf)
+	{
+		*buf = text ? strdup(text) : NULL;
+	}
+
+	return text ? (int)strlen(text) : -1;
+}
+
+static void
+l_free(void *buf)
+{
+	free(buf);
+}
+
+image_t *
+R_FindImage(const char *name, imagetype_t type)
+{
+	(void)name;
+	(void)type;
+	return &l_image;
+}
+
+void
+R_Printf(int level, const char *msg, ...)
+{
+	const size_t n = strlen(l_lines);
+	va_list ap;
+
+	(void)level;
+	va_start(ap, msg);
+	vsnprintf(l_lines + n, sizeof(l_lines) - n, msg, ap);
+	va_end(ap);
+}
+
+/* the draw's colour (rm_pure.c), which no test here reads: the whole of rm_pure.c is tests/metal/rm_host_test.c's */
+float
+rm_shadedot(int row, int normal)
+{
+	(void)row;
+	(void)normal;
+	return 1;
+}
+
+void
+rm_alias_color(float l, const float *shadelight, int shell, const unsigned char *minlight, const unsigned char *gamma,
+		unsigned char alpha, float *rgba)
+{
+	(void)l;
+	(void)shadelight;
+	(void)shell;
+	(void)minlight;
+	(void)gamma;
+	(void)alpha;
+	(void)rgba;
+}
+
+/* ---- the model: a body on the root, an arm on its child ---- */
+
+#define L_MD2 207
+#define L_MD5 264
+
+static const float l_weights[2][4][3] = {
+	{ { -8, -6, 0 }, { 8, -6, 0 }, { 8, 6, 0 }, { 0, 0, 10 } },
+	{ { 0, 0, 0 }, { 0, 12, 0 }, { 12, 0, 3 }, { 4, 4, 9 } }
+};
+
+#define L_PUT(buf, ...) snprintf((buf) + strlen(buf), sizeof(buf) - strlen(buf), __VA_ARGS__)
+
+/* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
+static void
+l_files(void)
+{
+	int i, k;
+
+	l_mesh[0] = l_anim[0] = '\0';
+	L_PUT(l_mesh, "MD5Version 10\ncommandline \"\"\nnumJoints 2\nnumMeshes 2\njoints {\n"
+			"\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n\"arm\" 0 ( 0 0 20 ) ( 0 0 0 )\n}\n");
+
+	for (i = 0; i < 2; i++)
+	{
+		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts 4\n");
+
+		for (k = 0; k < 4; k++)
+		{
+			L_PUT(l_mesh, "vert %d ( 0 0 ) %d 1\n", k, k);
+		}
+
+		L_PUT(l_mesh, "numtris 2\ntri 0 0 1 3\ntri 1 1 2 3\nnumweights 4\n");
+
+		for (k = 0; k < 4; k++)
+		{
+			L_PUT(l_mesh, "weight %d %d 1 ( %g %g %g )\n", k, i, l_weights[i][k][0], l_weights[i][k][1],
+					l_weights[i][k][2]);
+		}
+
+		L_PUT(l_mesh, "}\n");
+	}
+
+	L_PUT(l_anim, "MD5Version 10\ncommandline \"\"\nnumFrames %d\nnumJoints 2\nframeRate 10\n"
+			"numAnimatedComponents 2\nhierarchy {\n\"root\" -1 1 0\n\"arm\" 0 4 1\n}\nbounds {\n", L_MD5);
+
+	for (i = 0; i < L_MD5; i++)
+	{
+		L_PUT(l_anim, "( 0 0 0 ) ( 0 0 0 )\n");
+	}
+
+	L_PUT(l_anim, "}\nbaseframe {\n( 0 0 0 ) ( 0 0 0 )\n( 0 0 20 ) ( 0 0 0 )\n}\n");
+
+	for (i = 0; i < L_MD5; i++)
+	{
+		L_PUT(l_anim, "frame %d {\n%d %d\n}\n", i, i, 20 + i % 4);
+	}
+
+	/* by the animation's numbers: 220 is MD2 frame 187, and 187 is none's */
+	strcpy(l_scale, "{ \"arm\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0 }, \"root\": { \"4\": 2, \"222\": 1.5 } }");
+}
+
+/* what the files above say of MD2 frame f: its animation frame, the two sizes, and how far the MD2 is from it */
+static int
+l_want(int f, float *size, float *shift)
+{
+	const int n = ((f >= 184) && (f <= 198)) ? f + 33 : f;
+
+	size[0] = (n == 4) ? 2 : (n == 222) ? 1.5f : 1;
+	size[1] = (n == 3) ? 0.5f : (n == 220) ? 0 : 1;
+	shift[0] = (f >= 186) && (f <= 190) ? 9 : 0;
+	shift[1] = (f >= 50) && (f < 100) ? -40 : 0;
+	shift[2] = (f >= 50) && (f < 100) ? 12 : (f == 3) ? -5 : 0;
+	return n;
+}
+
+static void
+l_vertex(int f, int mesh, int k, float *p)
+{
+	float size[2], shift[3];
+	const int n = l_want(f, size, shift);
+
+	p[0] = n + l_weights[mesh][k][0] * size[mesh] + shift[0];
+	p[1] = l_weights[mesh][k][1] * size[mesh] + shift[1];
+	p[2] = (mesh ? 20 + n % 4 : 0) + l_weights[mesh][k][2] * size[mesh] + shift[2];
+}
+
+/* the MD2: each frame the two ends of the box of what it should look like */
+static struct
+{
+	dmdl_t h;
+	char skin[MAX_SKINNAME];
+	struct
+	{
+		float scale[3], translate[3];
+		char name[16];
+		dtrivertx_t v[2];
+	} f[L_MD2];
+} l_md2;
+
+static model_t l_mod;
+static cvar_t l_on;
+
+static void
+l_open(const char *name, int md2_frames)
+{
+	int f, i, k, j;
+
+	_Static_assert(offsetof(daliasframe_t, verts) == offsetof(__typeof__(l_md2.f[0]), v), "an MD2 frame");
+	ri.FS_LoadFile = l_load;
+	ri.FS_FreeFile = l_free;
+	l_on.value = 1;
+	r_md5 = &l_on;
+	l_files();
+	l_lines[0] = '\0';
+	memset(&l_md2, 0, sizeof(l_md2));
+	l_md2.h.num_xyz = 2;
+	l_md2.h.num_frames = md2_frames;
+	l_md2.h.num_skins = 1;
+	l_md2.h.framesize = sizeof(l_md2.f[0]);
+	l_md2.h.ofs_skins = offsetof(__typeof__(l_md2), skin);
+	l_md2.h.ofs_frames = offsetof(__typeof__(l_md2), f);
+	strcpy(l_md2.skin, "models/monsters/infantry/skin.pcx");
+
+	for (f = 0; f < L_MD2; f++)
+	{
+		float lo[3] = { 9999, 9999, 9999 }, hi[3] = { -9999, -9999, -9999 }, p[3];
+
+		for (i = 0; i < 2; i++)
+		{
+			for (k = 0; k < 4; k++)
+			{
+				l_vertex(f, i, k, p);
+
+				for (j = 0; j < 3; j++)
+				{
+					lo[j] = fminf(lo[j], p[j]);
+					hi[j] = fmaxf(hi[j], p[j]);
+				}
+			}
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			l_md2.f[f].scale[j] = (hi[j] - lo[j]) / 200;
+			l_md2.f[f].translate[j] = lo[j];
+			l_md2.f[f].v[1].v[j] = 200;
+		}
+
+		snprintf(l_md2.f[f].name, sizeof(l_md2.f[f].name), "f%d", f);
+	}
+
+	strcpy(l_md2.f[184].name, "attak101");
+	strcpy(l_md2.f[198].name, "attak115");
+	memset(&l_mod, 0, sizeof(l_mod));
+	Q_strlcpy(l_mod.name, name, sizeof(l_mod.name));
+	l_mod.type = mod_alias;
+	l_mod.extradata = &l_md2;
+	RM_MD5_Load(&l_mod);
+}
+
+static void
+l_close(void)
+{
+	RM_MD5_Free(l_mod.md5);
+	l_mod.md5 = NULL;
+}
+
+/* every vertex of every MD2 frame: the range's frame, sized by its own number, moved to the MD2's place */
+TEST(rm_md5load_frames_sizes_and_shifts)
+{
+	float pos[8 * 3], nrm[8 * 3], p[3];
+	md5_error_t err;
+	int f, i, j, bad = 0;
+
+	memset(&err, 0, sizeof(err));
+	l_scalefile = l_scale;
+	l_noskin = 0;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+
+	if (!l_mod.md5)
+	{
+		t_fail(__FILE__, __LINE__, "not loaded: %s", l_lines);
+		return;
+	}
+
+	for (f = 0; f < L_MD2; f++)
+	{
+		if ((RM_MD5_Joints(l_mod.md5, f, &err) != MD5_OK) || (RM_MD5_SkinJoints(l_mod.md5, pos, nrm, &err) != MD5_OK))
+		{
+			t_fail(__FILE__, __LINE__, "frame %d is refused", f);
+			break;
+		}
+
+		for (i = 0; i < 8; i++)
+		{
+			l_vertex(f, i / 4, i % 4, p);
+
+			for (j = 0; j < 3; j++)
+			{
+				if (!(fabsf(pos[3 * i + j] - p[j]) < 1e-3f) && (bad++ < 4))
+				{
+					t_fail(__FILE__, __LINE__, "frame %d vertex %d axis %d: %g, want %g", f, i, j, pos[3 * i + j], p[j]);
+				}
+			}
+		}
+	}
+
+	T_EQ_INT(bad, 0);
+
+	/* a frame the MD2 does not have, though the animation does */
+	T_CHECK(RM_MD5_Joints(l_mod.md5, L_MD2, &err) != MD5_OK);
+	T_CHECK(RM_MD5_Joints(l_mod.md5, -1, &err) != MD5_OK);
+	l_close();
+}
+
+static int
+l_count(const char *word)
+{
+	const char *p;
+	int n = 0;
+
+	for (p = l_lines; (p = strstr(p, word)); p++)
+	{
+		n++;
+	}
+
+	return n;
+}
+
+/* an import without the md5scale: one line, once, and only for a model that is drawn from its MD5 */
+TEST(rm_md5load_old_import_line)
+{
+	s_toldscale = 0;
+	l_scalefile = NULL;
+
+	/* refused by the skin, then by the frames: the one line that says so, and the other is still to come */
+	l_noskin = 1;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 == NULL);
+	T_EQ_INT(l_count("drawn as MD2"), 1);
+	T_EQ_INT(l_count("\n"), 1);
+
+	l_noskin = 0;
+	l_open("models/monsters/infantry/tris.md2", L_MD5 + 1);
+	T_CHECK(l_mod.md5 == NULL);
+	T_EQ_INT(l_count("drawn as MD2"), 1);
+	T_EQ_INT(l_count("\n"), 1);
+
+	/* accepted: the model, then the line */
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 != NULL);
+	T_EQ_INT(l_count("MD5 loaded"), 1);
+	T_EQ_INT(l_count("run import_md5 again"), 1);
+	T_EQ_INT(l_count("\n"), 2);
+	l_close();
+
+	/* the next one of the nine says nothing more */
+	l_open("models/monsters/tank/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 != NULL);
+	T_EQ_INT(l_count("MD5 loaded"), 1);
+	T_EQ_INT(l_count("\n"), 1);
+	l_close();
+
+	/* with the file there is nothing to say, and a broken one keeps the MD2 */
+	s_toldscale = 0;
+	l_scalefile = l_scale;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 != NULL);
+	T_EQ_INT(l_count("\n"), 1);
+	l_close();
+
+	l_scalefile = "{ \"leg\": { } }";
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+	T_CHECK(l_mod.md5 == NULL);
+	T_EQ_INT(l_count("tris.md5scale: no joint 'leg'"), 1);
+	T_EQ_INT(l_count("\n"), 1);
+	T_EQ_INT(s_toldscale, 0);
+}

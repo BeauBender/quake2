@@ -2080,6 +2080,7 @@ $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
 # included headers, not the .c files that are included whole)
 $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
+$(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
 
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"

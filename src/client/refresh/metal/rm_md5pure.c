@@ -390,6 +390,13 @@ rm_md5_moved(const rm_md5_at_t *at)
 	return at->fits && (at->shift[0] || at->shift[1] || at->shift[2]);
 }
 
+/* how far MD2 frame's box is from its MD5 frame's along axis j, middle to middle */
+static float
+rm_md5_off(const rm_md5_box_t md2, const rm_md5_box_t md5, int j)
+{
+	return ((md2[0][j] - md5[0][j]) + (md2[1][j] - md5[1][j])) / 2;
+}
+
 void
 rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_t *at)
 {
@@ -406,12 +413,12 @@ rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_
 			const float lo = md2[i][0][j] - md5[i][0][j], hi = md2[i][1][j] - md5[i][1][j];
 			const float half = fabsf(hi - lo) / 2;
 
-			off[j] = (lo + hi) / 2;
+			off[j] = rm_md5_off(md2[i], md5[i], j);
 			far = fmaxf(far, fabsf(off[j]));
 			size = fmaxf(size, half);
 
-			/* not so for a number that is none (an MD2's scale is any float) */
-			at[i].fits = at[i].fits && (half <= RM_MD5_NEAR);
+			/* not so for a number that is none, nor past a float's range (an MD2's scale is any float) */
+			at[i].fits = at[i].fits && (half <= RM_MD5_NEAR) && isfinite(off[j]);
 		}
 
 		for (j = 0; j < 3; j++)
@@ -420,14 +427,33 @@ rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_
 		}
 	}
 
+	/*
+	 * A frame that was not moved, between two that were: a pose held while
+	 * its box breathes about the limits above would jump back for a frame.
+	 * It goes with them, at the mean of their shifts; one whose box fits
+	 * only where that brings it nearer to its MD2's.
+	 */
 	for (i = 1; i < n - 1; i++)
 	{
-		if (!at[i].fits && rm_md5_moved(&at[i - 1]) && rm_md5_moved(&at[i + 1]))
+		float mean[3], now = 0, then = 0;
+
+		if (rm_md5_moved(&at[i]) || !rm_md5_moved(&at[i - 1]) || !rm_md5_moved(&at[i + 1]))
 		{
-			for (j = 0; j < 3; j++)
-			{
-				at[i].shift[j] = (at[i - 1].shift[j] + at[i + 1].shift[j]) / 2;
-			}
+			continue;
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			const float off = rm_md5_off(md2[i], md5[i], j);
+
+			mean[j] = (at[i - 1].shift[j] + at[i + 1].shift[j]) / 2;
+			now += off * off;
+			then += (off - mean[j]) * (off - mean[j]);
+		}
+
+		if (!at[i].fits || (then < now))
+		{
+			memcpy(at[i].shift, mean, sizeof(mean));
 		}
 	}
 }

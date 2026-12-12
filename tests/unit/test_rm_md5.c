@@ -252,13 +252,33 @@ TEST(rm_md5_file_reasons)
 	T_CHECK(strstr(rm_md5_why_text(RM_MD5_TOOBIG), "16 MB") != NULL);
 }
 
-/* the models with an md5scale, so an import without one is told */
+/* the models with an md5scale, so an import without one is told: these nine, each by its whole name */
 TEST(rm_md5_scale_models)
 {
-	T_EQ_INT(rm_md5_has_scale("models/monsters/blackwidow2/tris.md2"), 1);
-	T_EQ_INT(rm_md5_has_scale("models/monsters/flyer/tris.md2"), 1);
-	T_EQ_INT(rm_md5_has_scale("models/weapons/v_tesla/tris.md2"), 1);
-	T_EQ_INT(rm_md5_has_scale("models/monsters/soldier/tris.md2"), 0);
+	static const char *const has[] = {
+		"monsters/blackwidow2", "monsters/boss3/rider", "monsters/brain", "monsters/flyer", "monsters/gunner",
+		"monsters/infantry", "monsters/tank", "weapons/v_handgr", "weapons/v_tesla"
+	};
+	static const char *const no[] = { "monsters/soldier", "monsters/boss3/jorg", "monsters/tan", "weapons/v_launch" };
+	char name[T_NAME];
+	size_t i;
+
+	for (i = 0; i < sizeof(has) / sizeof(has[0]); i++)
+	{
+		snprintf(name, sizeof(name), "models/%s/tris.md2", has[i]);
+
+		if (!rm_md5_has_scale(name))
+		{
+			t_fail(__FILE__, __LINE__, "%s has an md5scale", name);
+		}
+	}
+
+	for (i = 0; i < sizeof(no) / sizeof(no[0]); i++)
+	{
+		snprintf(name, sizeof(name), "models/%s/tris.md2", no[i]);
+		T_EQ_INT(rm_md5_has_scale(name), 0);
+	}
+
 	T_EQ_INT(rm_md5_has_scale("models/monsters/flyer/"), 0);
 	T_EQ_INT(rm_md5_has_scale(""), 0);
 }
@@ -374,6 +394,34 @@ TEST(rm_md5_map_shipped_ranges)
 	T_EQ_INT(n, 3);
 }
 
+/* the shipped ranges by their numbers, which the files gave (docs/runbook/TASK270.md) */
+TEST(rm_md5_map_shipped_frames)
+{
+	static const struct { const char *model; int md2, md5, first, last; const char *a, *b; int frame[4], want[4]; } t[] = {
+		{ "models/monsters/infantry/tris.md2", 207, 264, 184, 198, "attak101", "attak115",
+			{ 183, 184, 198, 199 }, { 183, 217, 231, 199 } },
+		{ "models/weapons/v_launch/tris.md2", 66, 66, 7, 17, "pow01", "pow11", { 6, 7, 17, 18 }, { 6, 6, 16, 18 } },
+		{ "models/weapons/v_plaunch/tris.md2", 66, 66, 7, 17, "pow01", "pow11", { 6, 7, 17, 18 }, { 6, 6, 16, 18 } }
+	};
+	static char names[207 * 16];
+	rm_md5_at_t at[207];
+	size_t i;
+	int k;
+
+	for (i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+	{
+		memset(names, 0, sizeof(names));
+		strcpy(&names[t[i].first * 16], t[i].a);
+		strcpy(&names[t[i].last * 16], t[i].b);
+		rm_md5_map(rm_md5_ranges, t[i].model, names, 16, t[i].md2, t[i].md5, at);
+
+		for (k = 0; k < 4; k++)
+		{
+			T_EQ_INT(at[t[i].frame[k]].frame, t[i].want[k]);
+		}
+	}
+}
+
 /* a frame's two boxes: the MD2's, and one off along each axis and larger by grow at both sides */
 static void
 t_boxes(int i, rm_md5_box_t *md2, rm_md5_box_t *md5, float x, float y, float z, float grow)
@@ -451,6 +499,113 @@ TEST(rm_md5_place_whole_animation)
 	T_EQ_INT(at[6].frame, 0x5a5a5a5a);
 	md2[8][1][2] = INFINITY;
 	rm_md5_place(1, (const rm_md5_box_t *)&md2[8], (const rm_md5_box_t *)&md5[8], at);
+	t_shift(at, 0, 0, 0, 0);
+}
+
+/* one frame off by (x y z) and half a size of (gx gy gz) more */
+static void
+t_boxes_by(int i, rm_md5_box_t *md2, rm_md5_box_t *md5, float x, float y, float z, float gx, float gy, float gz)
+{
+	const float g[3] = { gx, gy, gz };
+	int j;
+
+	t_boxes(i, md2, md5, x, y, z, 0);
+
+	for (j = 0; j < 3; j++)
+	{
+		md5[i][0][j] -= g[j];
+		md5[i][1][j] += g[j];
+	}
+}
+
+/* a pose held while its box breathes stays where it is: no frame of it alone goes back */
+TEST(rm_md5_place_held_pose)
+{
+	rm_md5_box_t md2[9], md5[9];
+	rm_md5_at_t at[9];
+	int i;
+
+	/* 5.5 back in every frame, the sizes 2.5 apart and once 2.9: less than twice, so that frame is not moved alone */
+	for (i = 0; i < 9; i++)
+	{
+		t_boxes_by(i, md2, md5, -5.5f, 0, 0, 0, 0, (i == 2) ? 2.9f : 2.5f);
+	}
+
+	rm_md5_place(9, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+
+	for (i = 0; i < 9; i++)
+	{
+		t_shift(at, i, -5.5, 0, 0);
+	}
+
+	/* about the limit: 2.9 and 3.1 in turn, the ends 3.1 */
+	for (i = 0; i < 9; i++)
+	{
+		t_boxes(i, md2, md5, 0, (i & 1) ? -2.9f : -3.1f, 0, 0);
+	}
+
+	rm_md5_place(9, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+
+	for (i = 0; i < 9; i++)
+	{
+		t_shift(at, i, 0, -3.1, 0);
+	}
+
+	/* a frame that does stand where its MD2 is stays there, between two that were moved far, or the other way */
+	t_boxes(0, md2, md5, 0, 0, 20, 0);
+	t_boxes(1, md2, md5, 0, 0, 2, 0);
+	t_boxes(2, md2, md5, 0, 0, 20, 0);
+	t_boxes(3, md2, md5, 0, 0, -2, 0);
+	t_boxes(4, md2, md5, 0, 0, 4, 0);
+	rm_md5_place(5, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+	t_shift(at, 1, 0, 0, 0);
+	t_shift(at, 3, 0, 0, 0);
+
+	/* two frames that went the opposite ways, the mean nowhere */
+	t_boxes(0, md2, md5, 0, 0, 8, 0);
+	t_boxes(1, md2, md5, 0, 0, 1, 0);
+	t_boxes(2, md2, md5, 0, 0, -8, 0);
+	rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+	t_shift(at, 1, 0, 0, 0);
+}
+
+/* each axis counts: the size that holds a frame in place, the shift that makes a neighbour moved, and the gain */
+TEST(rm_md5_place_every_axis)
+{
+	rm_md5_box_t md2[3], md5[3];
+	rm_md5_at_t at[3];
+	int j;
+
+	for (j = 0; j < 3; j++)
+	{
+		/* 5 off along x, less than twice 2.75 whichever axis that is on */
+		t_boxes_by(0, md2, md5, 5, 0, 0, (j == 0) ? 2.75f : 0, (j == 1) ? 2.75f : 0, (j == 2) ? 2.75f : 0);
+		rm_md5_place(1, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+		t_shift(at, 0, 0, 0, 0);
+
+		/* another pose between two moved along this axis alone */
+		t_boxes(0, md2, md5, (j == 0) ? 9 : 0, (j == 1) ? 9 : 0, (j == 2) ? 9 : 0, 0);
+		t_boxes(1, md2, md5, 0, 0, 0, 4);
+		t_boxes(2, md2, md5, (j == 0) ? 9 : 0, (j == 1) ? 9 : 0, (j == 2) ? 9 : 0, 0);
+		rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+		t_shift(at, 1, (j == 0) ? 9 : 0, (j == 1) ? 9 : 0, (j == 2) ? 9 : 0);
+
+		/* 2.9 off between two moved 3.5: nearer with them, whichever axis it is */
+		t_boxes(0, md2, md5, (j == 0) ? 3.5f : 0, (j == 1) ? 3.5f : 0, (j == 2) ? 3.5f : 0, 0);
+		t_boxes(1, md2, md5, (j == 0) ? 2.9f : 0, (j == 1) ? 2.9f : 0, (j == 2) ? 2.9f : 0, 0);
+		t_boxes(2, md2, md5, (j == 0) ? 3.5f : 0, (j == 1) ? 3.5f : 0, (j == 2) ? 3.5f : 0, 0);
+		rm_md5_place(3, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+		t_shift(at, 1, (j == 0) ? 3.5 : 0, (j == 1) ? 3.5 : 0, (j == 2) ? 3.5 : 0);
+	}
+
+	/* a middle past a float's range is no place to go to, though the sizes are equal */
+	for (j = 0; j < 3; j++)
+	{
+		md2[0][0][j] = md2[0][1][j] = 3e38f;
+		md5[0][0][j] = md5[0][1][j] = 0;
+	}
+
+	rm_md5_place(1, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
 	t_shift(at, 0, 0, 0, 0);
 }
 

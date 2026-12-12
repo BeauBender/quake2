@@ -359,12 +359,6 @@ RM_MD5_Load(model_t *mod)
 		RM_MD5_Fallback(mod, why, NULL, scalename);
 		return;
 	}
-	else if (rm_md5_has_scale(mod->name) && !s_toldscale)
-	{
-		s_toldscale = 1;
-		R_Printf(PRINT_ALL, "r_md5: %s: no %s: parts its MD2 hides are drawn; run import_md5 again to get the "
-				"models' .md5scale files\n", mod->name, scalename);
-	}
 
 	why = rm_md5_accept(&md5->model, &md5->anim, h->num_frames, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES,
 			&md5->nverts, &md5->nindices);
@@ -450,6 +444,14 @@ RM_MD5_Load(model_t *mod)
 	R_Printf(PRINT_ALL, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
 			mod->name, md5->nverts, md5->nindices / 3, md5->model.num_meshes, md5->anim.num_frames,
 			h->num_frames);
+
+	/* here, for a model that is drawn from its MD5 */
+	if (!md5->scale.scale && rm_md5_has_scale(mod->name) && !s_toldscale)
+	{
+		s_toldscale = 1;
+		R_Printf(PRINT_ALL, "r_md5: %s: no %s: parts its MD2 hides are drawn; run import_md5 again to get the "
+				"models' .md5scale files\n", mod->name, scalename);
+	}
 }
 
 /* MD2 frame frame's positions and normals of every mesh, one after another; 0 when the frame or a mesh is refused */

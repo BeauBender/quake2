@@ -145,8 +145,10 @@ void rm_md5_md2_box(long n, const unsigned char *v, const float *scale, const fl
  * whole, and the game still puts the model where the MD2 has it. A frame
  * of the MD2's size (each axis within 3 units a side) that is more than 3
  * units off along an axis, and twice as far as the sizes differ, is moved
- * back along such axes. One of another size between two moved frames
- * goes halfway between their shifts. Every other frame stays.
+ * back along such axes. A frame that is not, between two that are, goes
+ * halfway between their shifts when it has another size or comes nearer
+ * to its MD2's place by it. Every other frame stays. Neighbours are the
+ * frames before and after by number, of whatever animation.
  */
 void rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_t *at);
 
