@@ -117,6 +117,11 @@ it on and where it is documented; cvars are described in
   *Documents* folder (the Files app), a controller and pinch input. It is
   not run on a headset. See "Apple Vision Pro (simulator)" in
   [doc/020_installation.md](doc/020_installation.md).
+* **A macOS app, and Game Mode.** `make macos-app` builds `Quake2.app`, the
+  client, the game and `ref_metal` in one bundle. Its Info.plist, and those
+  of the iPhone, Apple TV and Vision Pro apps, carry the keys that let the
+  system's Game Mode apply. See
+  [doc/020_installation.md](doc/020_installation.md).
 * **No package manager, no system SDL.** On macOS the client builds SDL3 from the
   vendored source in `third_party/SDL3/` into a static library, so Xcode's
   toolchain is all the build needs. PNG, JPEG and TGA textures are decoded
@@ -149,9 +154,9 @@ loaders.
 Open cards for work that is started, or that waits on a device or a
 decision. None of this is described as working.
 
-* HDR on an iPhone: the video menu says the display's headroom is
-  unavailable ([#958](https://github.com/BeauBender/quake2/issues/958)); confirming it on an EDR iPhone ([#1033](https://github.com/BeauBender/quake2/issues/1033)); HDR in the
-  Metal renderer as a whole is card [#553](https://github.com/BeauBender/quake2/issues/553).
+* HDR on an iPhone: the display's headroom is read now; confirming it on an
+  EDR iPhone is [#1033](https://github.com/BeauBender/quake2/issues/1033). HDR in the Metal renderer as a whole is card
+  [#553](https://github.com/BeauBender/quake2/issues/553).
 * The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)), a portrait touch
   layout ([#800](https://github.com/BeauBender/quake2/issues/800)), the app turning to portrait ([#795](https://github.com/BeauBender/quake2/issues/795)).
 * iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)) and a
@@ -161,7 +166,7 @@ decision. None of this is described as working.
 * The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
   ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-ups ([#697](https://github.com/BeauBender/quake2/issues/697), [#718](https://github.com/BeauBender/quake2/issues/718)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as
-  `r_rt_stage 1`, a development setting off by default ([#104](https://github.com/BeauBender/quake2/issues/104), [#856](https://github.com/BeauBender/quake2/issues/856)).
+  `r_rt_stage 1`, a development setting off by default ([#856](https://github.com/BeauBender/quake2/issues/856)).
 * MD5 models drawn in `ref_metal` ([#944](https://github.com/BeauBender/quake2/issues/944)).
 
 ## Planned
@@ -172,12 +177,10 @@ Open backlog cards. Nothing here exists yet.
   verified. Apple Vision Pro: the target card is open ([#477](https://github.com/BeauBender/quake2/issues/477)); a run on a
   headset and the immersive modes are not done.
 * iPhone and iPad: touch, a controller and a run on a device ([#490](https://github.com/BeauBender/quake2/issues/490)); ray
-  tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)); the iPhone Duo's
-  second screen ([#581](https://github.com/BeauBender/quake2/issues/581)).
+  tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)).
 * Ray-tracing cost on modest hardware: an M1 Mac and an iPhone ([#249](https://github.com/BeauBender/quake2/issues/249),
   [#539](https://github.com/BeauBender/quake2/issues/539)); hardware-RT tuning on M3 or later ([#32](https://github.com/BeauBender/quake2/issues/32)); refit against rebuild
   of the acceleration structures ([#105](https://github.com/BeauBender/quake2/issues/105)).
-* Game Mode on every Apple target ([#877](https://github.com/BeauBender/quake2/issues/877)).
 
 ## Build and run
 
