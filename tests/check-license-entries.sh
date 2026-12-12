@@ -26,7 +26,7 @@ entries()
 {
 	awk '/^Parts of other Quake II Clients/ { exit }
 		/^- / { if (e != "") print e; e = $0; next }
-		/^  [^ ]/ && e != "" { sub(/^ +/, " "); e = e $0; next }
+		/^  +[^ ]/ && e != "" { sub(/^ +/, " "); e = e $0; next }
 		{ if (e != "") print e; e = "" }
 		END { if (e != "") print e }' "$1"
 }
@@ -40,7 +40,7 @@ paths()
 # vendored FILE: the paths of CLAUDE.md's line, {a,b} written out
 vendored()
 {
-	grep '^- \*\*Vendored third-party code\*\*' "$1" | grep -oE '`(src|third_party)/[^`]*`' | tr -d '`' |
+	grep '^- \*\*Vendored third-party code\*\*' "$1" | grep -oE '`(src|third_party|stuff)/[^`]*`' | tr -d '`' |
 		awk '{
 			if (match($0, /\{[^}]*\}/)) {
 				a = substr($0, 1, RSTART - 1); z = substr($0, RSTART + RLENGTH)
