@@ -23,8 +23,10 @@
 #                     trace). Default: unset, the logs go with the run
 #   BENCH_Q2_DEMOS    a directory that holds the demos a case names with demo=
 #                     that the game data lacks (anything but demo1.dm2 to
-#                     demo3.dm2): the file is copied into the run's
-#                     release/baseq2/demos/, and its sha256 is a pre. line.
+#                     demo3.dm2): the file is copied into baseq2/demos/
+#                     beside the engine the run starts (release/, or
+#                     Quake2.app/Contents/MacOS/ for bundle=1), and its
+#                     sha256 is a pre. line.
 #                     A demo that is named and not there refuses the case.
 #                     Local files, never committed. Default: unset
 #   BENCH_Q2_CAPS     a file of capability lines (physical-gpu=yes,
@@ -934,7 +936,7 @@ q2_run() {
 		# the demo is hashed where it is used (FIX248): the copy the engine
 		# plays must be the file the preflight hashed and recorded
 		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
-		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		_qr_h=$(shasum -a 256 < "$_qr_home/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
 		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
 			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
 			return 1

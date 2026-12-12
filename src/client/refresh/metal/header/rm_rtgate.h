@@ -98,12 +98,12 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_OFF      1   /* r_rt_stage below 1 (the default) */
 #define RM_RTG_STAGE_WHY_DEVICE   2   /* the gate's path is not render-stage */
 #define RM_RTG_STAGE_WHY_SCALE    3   /* a divisor outside 1 to MTL_RTAO_DIV_MAX (slice 3; before it, any but 1) */
-#define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the AO: its denoiser and history are the compute pass's (slice 4: not the shadows') */
+#define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the AO or the sun: its denoiser and history are the compute pass's (slice 4: not the shadows') */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
 #define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
 #define RM_RTG_STAGE_WHY_CLOSED   7   /* slice 2: the back end's pass is not open */
 #define RM_RTG_STAGE_WHY_DENOISE  8   /* slice 2, the AO: its denoiser runs on the compute pass's whole image */
-#define RM_RTG_STAGE_WHY_SUN      9   /* slice 2, the AO: r_rt_sun's compute pass adds to the AO's light */
+#define RM_RTG_STAGE_WHY_SUN      9   /* slice 2, the AO: r_rt_sun's pass, on either stage, adds to the AO's light */
 #define RM_RTG_STAGE_WHY_SHADOWS 10   /* slice 2, the AO: the shadows' compute resolve reads the AO's light */
 #define RM_RTG_STAGE_WHY_PASS    11   /* slice 3: the back end could not make the pass at the effect size */
 
@@ -125,8 +125,8 @@ int rm_rtg_stage_hist(int stage, int acc);
  * request, the device and the scale (div, rm_rtao_div of r_rt_ao_scale),
  * then the AO's own conditions: its denoiser does not run (dn 0), RT7
  * does not accumulate it (acc 0), r_rt_ao_show is 0 (show), the sun does
- * not trace this frame (sun 0: its compute pass adds its term to the
- * light the AO makes) and the shadows' queries are not on the compute
+ * not trace this frame (sun 0: its pass, TASK25's on the render stage
+ * too, adds its term to the light the AO makes, before the resolve) and the shadows' queries are not on the compute
  * path this view (rts 0: their compute resolve reads the AO's light);
  * the shadows on the render stage take the AO into their own resolve. The
  * first that fails in *why (which may be NULL), in that order. Slice 3:
@@ -150,8 +150,24 @@ int rm_rtg_stage_ao(float asked, int path, unsigned div, int dn, int acc, int sh
 int rm_rtg_stage_water(float asked, int path, unsigned div, int *why);
 
 /*
+ * TASK25 slice 2: where a view's sun rays run their queries, the shadows'
+ * rule for the request, the device and the scale (div, mtl_rtup_div of
+ * r_rt_sun_scale), then the sun's one condition: RT7 does not accumulate
+ * it (acc 0: the history, and the denoiser that runs only on it, are the
+ * compute pass's). The first that fails in *why (which may be NULL), in
+ * that order. The render stage is a fragment pass before the lighting
+ * resolve at every divisor, 1 included, that writes the textures the
+ * kernel writes: the class (which r_rt_sun_show draws, so that view is no
+ * condition) and the light the resolve reads, or below divisor 1 the
+ * reduced size's two, which the stock upsample reads. The AO and the
+ * shadows are no condition either: the AO's light is made before the pass
+ * reads it (rm_rtg_stage_ao), and the shadows add theirs after it.
+ */
+int rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why);
+
+/*
  * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage,
- * rmb_rtw_set_stage): it took
+ * rmb_rtsun_set_stage, rmb_rtw_set_stage): it took
  * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
  * not be made (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when
  * the render stage was not asked for); its pass is not open
@@ -220,6 +236,9 @@ int rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t l
  */
 int rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len);
 
+/* TASK25 slice 2: the sun's line, as the water's, with "rt sun" and r_rt_sun_scale */
+int rm_rtg_stage_sun_format(int stage, int why, char *buf, size_t len);
+
 /*
  * TASK61 slice 3: the key a view's line is said again by when it changes
  * (each scene keeps the last view's): stage * 16 + why, and 256 more for
@@ -245,13 +264,13 @@ const char *rm_rtg_why_text(int why);
 /*
  * The report line, printed at start-up and at vid_restart:
  *   ref_metal: ray tracing: compute path (apple7, supportsRaytracing)
- *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO and the water)
+ *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO, the sun and the water)
  *   ref_metal: ray tracing: none (apple5: <reason>); the ray-tracing effects read 0
  *   ref_metal: ray tracing: none (<reason>); the ray-tracing effects read 0
  * the second for RM_RTG_RENDER, where the compute passes run by default too and the
  * development cvar r_rt_stage 1 moves the dlight shadows' and the AO's queries into the lighting
- * resolve (TASK61 slices 1 and 2, rm_rtg_stage and rm_rtg_stage_ao) and the water's to a fragment
- * pass after it (TASK25, rm_rtg_stage_water); the last for no family. 1 when it fits, else 0 and buf
+ * resolve (TASK61 slices 1 and 2, rm_rtg_stage and rm_rtg_stage_ao), the sun's to a fragment pass
+ * before it and the water's to one after it (TASK25, rm_rtg_stage_sun and rm_rtg_stage_water); the last for no family. 1 when it fits, else 0 and buf
  * empty (len 0: 0).
  */
 int rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len);

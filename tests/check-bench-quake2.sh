@@ -444,8 +444,10 @@ tried_before_trap() { # <log> <ready file>: the TERM was sent and the trap was n
 # The core runs the preflight in the process that then runs the engine, and keeps its lines in
 # ${BENCH_TMP}/pre; the run reads the demo's hash from there (FIX248). A case with demo= gets the
 # real preflight first (its refusal is not the run's to hide: the run then says it has no hash);
-# with SWAP_DEMO set, the demo is replaced between the two.
+# with SWAP_DEMO set, the demo is replaced between the two. FAKE_GP is the log gp_stub puts in
+# the place of gamepolicyd's, for a bundle.
 pre_then_run() { # <case> <build dir> <log>
+	[ -z "${FAKE_GP:-}" ] || gp_stub "$FAKE_GP"
 	if [ -n "$(q2_word demo)" ]; then
 		adapter_preflight "$1" > "${BENCH_TMP:?}/pre" || true
 		[ -z "${SWAP_DEMO:-}" ] || printf 'a different demo' > "${BENCH_Q2_DEMOS:?}/$(q2_word demo)"
@@ -602,8 +604,9 @@ gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_
 	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
 	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
 }
-gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
-	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, a
+	# q2_game_mode without its branch for a failed log ends at the failure with no verdict, which reads as unknown, the
+	# right answer; so the missing branch would not be seen
 	set +e
 	gp_stub "${T:?}/gp-onfail"
 	: > "${BENCH_TMP:?}/pre"
@@ -660,7 +663,22 @@ bundle_test() { # says the first fault; 1 when there is one
 		return 1
 	fi
 	grep -q 'the build has no Quake2.app/Contents/MacOS/quake2' "${T:?}/run.err" || { echo "the missing bundle is not said: $(cat "${T:?}/run.err")"; return 1; }
+	# a demo is copied beside the bundle's quake2 and hashed there (FIX359): release/ holds no copy for the
+	# first run, and the preflight's own for the second, whose demo is replaced after the preflight
+	rm -f "$B/release/baseq2/demos/water.dm2"
+	printf 'a demo' > "${T:?}/demos/water.dm2"
+	run_fake "${T:?}/bdrun.case" BENCH_Q2_DEMOS="${T:?}/demos" FAKE_GP="${T:?}/gp-on" FAKE_FS=1 > /dev/null || { echo "a bundle run with a demo failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'demo water.dm2: a demo' "${T:?}/run.log" || { echo "the demo was not copied beside the bundle's quake2"; return 1; }
+	mkdir -p "$B/release/baseq2/demos"
+	printf 'a demo' > "$B/release/baseq2/demos/water.dm2"
+	_bt=0
+	run_fake "${T:?}/bdrun.case" BENCH_Q2_DEMOS="${T:?}/demos" FAKE_GP="${T:?}/gp-on" FAKE_FS=1 SWAP_DEMO=1 > /dev/null && _bt=1
+	printf 'a demo' > "${T:?}/demos/water.dm2"
+	rm -f "$B/release/baseq2/demos/water.dm2"
+	[ "$_bt" = 0 ] || { echo "a bundle run of a demo replaced after the preflight was accepted"; return 1; }
+	grep -q 'is not the one the preflight hashed' "${T:?}/run.err" || { echo "a bundle's replaced demo is refused without saying so: $(cat "${T:?}/run.err")"; return 1; }
 }
+mkcase bdrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1 demo=water.dm2' '' 40
 bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
 refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
 

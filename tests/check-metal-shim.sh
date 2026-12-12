@@ -24,6 +24,8 @@
 #     (the shim defines every one, the dylib leaves no _gl undefined).
 set -eu
 cd "$(dirname "$0")/.."
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 fail=0
 bad() { echo "check-metal-shim: $*"; fail=1; }
@@ -51,7 +53,7 @@ fi
 if ! $cc $flags -o "$tmp/mgl_host_test" $srcs -lm > "$tmp/cc.out" 2>&1; then
 	cat "$tmp/cc.out"
 	bad "tests/metal/mgl_host_test.c does not compile"
-elif ! ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/mgl_host_test" > "$tmp/out" 2>&1; then
+elif ! ASAN_OPTIONS=symbolize=0:detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/mgl_host_test" > "$tmp/out" 2>&1; then
 	cat "$tmp/out"
 	bad "tests/metal/mgl_host_test.c failed"
 else
