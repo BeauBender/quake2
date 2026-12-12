@@ -159,7 +159,22 @@ The old game's one frame was the whole probe, the demo's serverdata repeated the
 stayed up and the demo drew nothing, and the run went on to its trials. The other run began in the cinematic before
 `demo1`, whose servercount differs: the plaque ended and the probe had its 689 frames.
 
-**Not run:** the fixed code from the same start in an engine. The third run was meant to be that, but its scratch build
-had kept an object of the unfixed `cl_screen.c` and it started in the cinematic, so it proves nothing about the plaque.
-The fix rests on the unit tests above, which run the client's own `SCR_BeginLoadingPlaque`, `CL_Changing_f` and
-`CL_ParseServerMessage` over that sequence.
+**The same start after the fix** (the fixed code with the same trace lines, started in `demo1`, screen locked):
+
+```
+TRACE plaque begin: up 0 state 4 key_dest 0 cl.servercount 67012
+TRACE a frame of the old game left out, in_play 1
+TRACE changing
+TRACE plaque begin: up 1 state 4 key_dest 0 cl.servercount 67012
+TRACE serverdata 3: cl.servercount 67012
+TRACE first frame: plaque up 1, disable_serverdata 2, cl_serverdata_count 3, cl.servercount 67012, prepped 1
+TRACE plaque end: up 1
+TRACE optimizer's first frame of serverdata 3, in_play 0
+689 frames, 4.2 seconds: 164.6 fps
+TRACE optimizer demo end: state 2 in_play 0 frames 689 span 4.184 s end 1 ...
+optimize: the probe's cost hints: shadows=2.300 sun=1.637 ao=3.743 water=0.577
+```
+
+The old frame is left out, the plaque ends on the same servercount, and the probe and both trials have the demo's 689
+frames. An earlier third run proves nothing about this: its scratch build had kept an object of the unfixed
+`cl_screen.c`, and it started in the cinematic.
