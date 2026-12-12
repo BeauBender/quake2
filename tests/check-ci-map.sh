@@ -36,9 +36,10 @@
 # (c) The selector, run on lists of changed paths (NUL-ended, as git diff
 #     -z writes them): a path no map entry accounts for, a change to the
 #     map, the selector, scripts/ci-checks.sh, the two lists or .github/
-#     (even when a map says such a path is "product"), a harness check's own
-#     file, an empty list and a list not ended by a NUL all run every
-#     harness check; a Markdown file at the top runs none; a change under
+#     (even when a map says such a path is "product"), an "all" path, an
+#     empty list and a list not ended by a NUL all run every harness check;
+#     a harness check's own file runs that check and check-require-guards,
+#     the one that reads the others (PERF5); a Markdown file at the top runs none; a change under
 #     src/client/refresh/metal/ runs the harness checks whose globs match
 #     it; names with blanks, a newline, a leading "-" or glob characters
 #     are each one path; letter case does not hide a path. FIX320: with
@@ -437,6 +438,24 @@ fix316_static() {
 	return $ff
 }
 
+# perf5_static <root>: a harness self-test that names another one's file
+# outside a comment is run by a change to that file (PERF5: such a file is no
+# "all" path). The trace by reading is in docs/runbook/PERF5.md; this holds
+# the part of it that a name shows
+perf5_static() {
+	local r=$1 a b pf=0
+	for a in $REQ_HARNESS; do
+		[ -f "$r/tests/$a" ] || continue
+		for b in $REQ_HARNESS; do
+			[ "$a" != "$b" ] && grep -v '^[[:space:]]*#' "$r/tests/$a" | grep -qF "$b" || continue
+			printf '%s\0' "tests/$b" > "$tmp/s.one"
+			[ "$(bash "$r/$SEL" "$r/$MAP" harness "$tmp/s.one" "$a" 2> /dev/null)" = "$a" ] ||
+				{ echo "tests/$a names $b, but no line of $MAP runs it when tests/$b changes"; pf=1; }
+		done
+	done
+	return $pf
+}
+
 # ---- (a) and (b): static_ok <root> ----------------------------------------
 wf_prog='
 begin
@@ -600,6 +619,7 @@ static_ok() {
 		{ echo ".github/rulesets/main-protect.json requires invariants_macos, a job name the matrix no longer has"; sf=1; }
 	mut_static "$r" || sf=1
 	fix316_static "$r" || sf=1
+	perf5_static "$r" || sf=1
 	return $sf
 }
 
@@ -695,16 +715,23 @@ sel_cases() {
 	expect unmapped "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
 	paths "$l" .gitattributes
 	expect unmapped-top "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
-	local p
+	local p n
 	for p in .github/workflows/macos.yml tests/ci-map.txt tests/ci-checks.txt tests/ci-local-only.txt scripts/ci-checks.sh scripts/ci-select.sh; do
 		paths "$l" README.md "$p"
 		expect "fixed:$p" "$HALL" "$(sel "$s" "$tmp/m.product" harness "$l")" || cf=1
 	done
 	paths "$l" .GitHub/workflows/x.yml
 	expect fixed-case "$HALL" "$(sel "$s" "$tmp/m.product" harness "$l")" || cf=1
-	for p in tests/check-bench.sh tests/check-metalfx-report.sh scripts/bench/core/common.sh scripts/gate-checks.sh; do
+	for p in scripts/test.sh scripts/bench/core/common.sh scripts/gate-checks.sh; do
 		paths "$l" "$p"
 		expect "harness-script:$p" "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
+	done
+	# PERF5: a self-test's own file runs that self-test and
+	# check-require-guards, which reads every tests/check-*.sh, and no other
+	for n in $REQ_HARNESS; do
+		paths "$l" "tests/$n"
+		p=$(minus "$HALL" "$(minus "$HALL" "$n check-require-guards.sh")")
+		expect "self:$n" "$p" "$(sel "$s" "$m" harness "$l")" || cf=1
 	done
 	# one path each: a blank, a newline, a leading -, glob characters
 	paths "$l" 'README.md' 'src/a b.c' "src/x
@@ -729,7 +756,7 @@ sel_cases() {
 	expect ios check-ios.sh "$(sel "$s" "$m" ios -)" || cf=1
 	# fast: every candidate that is neither harness nor ios, a name the map
 	# does not have included
-	local want="" n
+	local want=""
 	for n in $CI_NAMES check-zz-new.sh; do
 		grep -qxF "harness $n" "$tmp/root.map" || [ "$n" = check-ios.sh ] || want="$want $n"
 	done
@@ -804,13 +831,13 @@ mut_cases() {
 		expect "full:$p" "$HALL" "$(sel "$s" "$m" harness "$l")" || cf=1
 		expect "full-mutants:$p" "" "$(sel "$s" "$m" mutants "$l")" || cf=1
 	done
-	# a check's own file turns its mutants on; an "all" path (each of them
-	# is one) does not turn on the others'
+	# a check's own file turns its mutants on; an "all" path turns on only
+	# the mutants a "mutants" glob matches
 	for n in $MUT_CHECKS $FAST_MUT_CHECKS; do
 		paths "$l" "tests/$n"
 		member "own:$n" "$(sel "$s" "$m" mutants "$l")" out "$n" || cf=1
 	done
-	paths "$l" tests/check-metalfx-report.sh
+	paths "$l" scripts/bench/zz-new.md
 	member all-not-full "$(sel "$s" "$m" mutants "$l")" in check-bench.sh check-bounded-run.sh check-require-guards.sh || cf=1
 	# a file the mutants change
 	paths "$l" scripts/bench/core/common.sh
@@ -1226,16 +1253,24 @@ gt_cases() {
 		gt_run "$d"
 		gt_left name-dash "$d" "$(minus "$HALL" $rg)" || cf=1
 	fi
+	# PERF5: a self-test's own file changed: that check, with its mutants, and
+	# check-require-guards, whose mutants read check-bench.sh; as CI chooses
+	if want self-test; then
+		mk self-test && echo '# y' >> "$d/tests/check-bench.sh" && g "$d" commit -q -am self || return 1
+		gt_run "$d"
+		gt_left self-test "$d" "$(minus "$HALL" "check-bench.sh $rg")" || cf=1
+		expect self-test:mutants "CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+	fi
 	# a harness path changed: every check
 	if want harness-path; then
-		mk harness-path && echo y > "$d/src/a.c" && echo '# y' >> "$d/tests/check-bench.sh" &&
-			g "$d" commit -q -am harness || return 1
+		mk harness-path && echo y > "$d/src/a.c" && mkdir -p "$d/scripts/bench" && echo y > "$d/scripts/bench/zz-new.md" &&
+			g "$d" add -A && g "$d" commit -q -m harness || return 1
 		gt_run "$d"
 		# (the selector chooses every harness check: none is left out)
 		expect harness-path "$GNAMES" "$GR" || cf=1
 		expect harness-path:first "$GFIRST" "$GF" || cf=1
-		# check-bench.sh is its own and check-require-guards' mutant path
-		expect harness-path:mutants "CHECK_BENCH_ENTRY_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0" "$GM" || cf=1
+		# only check-bench-entry's "mutants" lines take all of scripts/bench/
+		expect harness-path:mutants "CHECK_BENCH_MUTANTS=0 CHECK_BOUNDED_RUN_MUTANTS=0 CHECK_CI_MAP_MUTANTS=0 CHECK_GATE_PARALLEL_MUTANTS=0 CHECK_GRANT_MUTANTS=0 CHECK_IOS_MUTANTS=0 CHECK_METALFX_REPORT_MUTANTS=0 CHECK_REF_METAL_MUTANTS=0 CHECK_REQUIRE_GUARDS_MUTANTS=0" "$GM" || cf=1
 		printf '%s\n' "$GO" | grep -q '^test\.sh: no harness check is left out' ||
 			{ echo "case harness-path: no 'no harness check is left out' line"; cf=1; }
 		gt_clean harness-path || cf=1
@@ -1630,6 +1665,15 @@ for p in scripts/gate-checks.sh 'scripts/lib/supervise*' scripts/bench/core/lock
 done
 mut "$MAP" 'harness check-gate-parallel.sh tests/lib/*' 'harness check-gate-parallel.sh tests/check-*.sh'
 refused gate-parallel-wide selmap "case other-check:"
+# PERF5: a self-test's own file on an "all" line again, and the line of the
+# self-test that reads all of them dropped
+mut "$MAP" 'harness check-bounded-run.sh tests/check-bounded-run.sh' 'all tests/check-bounded-run.sh'
+refused self-test-all selmap "case self:check-bounded-run.sh:"
+mut "" "" ""
+echo 'sh tests/check-bench.sh t_freq' >> "$tmp/mut/tests/check-bounded-run.sh"
+refused self-test-new-reader static "tests/check-bounded-run.sh names check-bench.sh, but no line"
+mut "$MAP" 'harness check-require-guards.sh tests/*' ''
+refused self-test-reader-dropped selmap "case self:check-bounded-run.sh:"
 mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
 refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
 mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
