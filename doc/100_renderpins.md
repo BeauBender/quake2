@@ -817,6 +817,14 @@ stays bounded and its log kept). After the run the adapter reads what
 It says the system had Game Mode on in that time, not that this process
 caused it. See `docs/runbook/TASK247.md`.
 
+Each run also records `pre.metallib_target`, the system version the
+renderer's shader library was compiled for, read from the library beside
+the engine that ran (`unknown` when it cannot be read): `14.0` for the
+bundle's, the build host's version for `release/`'s. The Metal compiler
+picks the shader language by it, so `bench.sh compare` prints a `note=`
+line when the two sides differ in it, as for every other `pre.` line.
+See `docs/runbook/FIX363.md`.
+
 The build cache is `$XDG_CACHE_HOME/<repository>-bench-builds`, else
 `~/.cache/<repository>-bench-builds`, where `<repository>` is the name
 of the repository's directory (`quake2` for a clone of that name), or
