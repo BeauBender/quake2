@@ -588,6 +588,10 @@ Line numbers are of this slice's tree.
 `tests/check-tvos.sh` (d2) evaluates the guard for iOS, tvOS, macOS and visionOS, and `tests/check-visionos.sh`
 requires the call in the visionOS `sdl3.o` and refuses it in the iOS one.
 
+`sdl3.c` compiled with the same flags from `origin/main` (951a19829) and from this slice gives byte-identical objects
+for macOS and for the iOS simulator. `qmenu.c` and `menu.c` do change there: new functions, the knob's
+arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_pointer` in `M_Keydown`.
+
 ### The checks
 
 - `tests/check-video-menu.sh`: three new tests in `videomenu_test.c`. One has an item of every type at scales 1 to 4
@@ -601,6 +605,11 @@ requires the call in the visionOS `sdl3.o` and refuses it in the iOS one.
   not in the tree, so `M_PointerKey` has no standing test.
 - `tests/check-tvos.sh` (d2): the new site with nine mutants of its guard (widened to iOS, tvOS, macOS, every Apple
   platform, everything; `defined` alone; negated; the simulator only).
+- Results: `videomenu_test: 4027 checks, 0 failed` (4065 in its iOS build); `yq2test: 682 tests, 0 failed`;
+  `check-visionos: ok (195 objects for the visionOS simulator, platform 12, the iOS simulator's list)`;
+  `check-tvos: ok (195 objects for the tvOS simulator, platform 8, the iOS simulator's list)`;
+  `check-ios: ok (86 mutants refused; 211 smoke selftest cases; 65 device selftest cases; 195 objects for the
+  simulator; 195 for a device; ios_objects)`.
 
 ### Left for a person
 
