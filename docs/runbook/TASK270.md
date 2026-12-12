@@ -17,8 +17,8 @@ lights is drawn from its MD2 (below), and the frame remap is left for slice 2.
   pure part, the C library and `md5.h` alone, linked by the unit suite as it
   ships: the file names, the skin names, the decision to draw the MD5 or the
   MD2 and its reason, the frame map, the index and texture coordinate lists,
-  the points a texture seam splits and their normals, the nearest light normal
-  and the lerp.
+  the points a texture seam splits, the two sides of a sheet and their normals,
+  the nearest light normal and the lerp.
 - [`src/client/refresh/metal/rm_md5.c`](../../src/client/refresh/metal/rm_md5.c)
   and [`header/rm_md5draw.h`](../../src/client/refresh/metal/header/rm_md5draw.h):
   the load, the free, the skins' registration, and the draw's vertices.
@@ -47,8 +47,9 @@ asked first: an empty file and one over `MD5_MAX_FILE`, 16 MB, are not read, and
 each has its own reason, `rm_md5_file_why`), parses them with
 `MD5_ParseMesh` and `MD5_ParseAnim`, and pairs them with `MD5_CheckPair`.
 `rm_md5_accept` then refuses, in this order, a model with no mesh, an
-animation with fewer frames than the MD2, more vertices than one alias draw
-holds (`RM_ALIAS_MAX_VERTS`, 16384, and 65535 for the 16-bit index), or more
+animation with fewer frames than the MD2, fewer than three vertices (the alias
+draw, `rm_alias_region`, takes none under three, so the model would never be
+drawn), more vertices than one alias draw holds (`RM_ALIAS_MAX_VERTS`, 16384, and 65535 for the 16-bit index), or more
 indices (`RM_ALIAS_MAX_INDICES`, 49152). Each MD2 skin's name gives the MD5
 skin `<dir>/md5/<base of the skin name>.png` (then `.tga`), when the md5
 directory has it; the base is refused unless it is plain (`A-Z a-z 0-9 _ -
@@ -108,13 +109,53 @@ models show (a local probe over all 7858 frames, with the shipped functions):
   not of its mesh, so equal weights in two meshes are one point too. One
   imported model has two meshes (`weapons/g_rail`), and 16 of its points are
   in both: kept apart, its shell would open along that line.
-- Where the sum cancels, below a thousandth of the summed lengths, all the
-  copies take the first one's own normal. It is so at 57 points of the
-  flipper's fins, sheets whose two sides are drawn on the same points: both
-  sides are lit as the first is. An MD2 has one normal a point as well.
+- Where the sum cancels, below a thousandth of the summed lengths (two faces
+  folded back to back), all the copies take the first one's own normal. No
+  imported model does so in any frame, now that a sheet's sides are apart.
 
-The scratch is one static array of the draw's vertex cap, and the load's sort
-takes one allocation, freed before it returns.
+**Sheets drawn from both sides** (`rm_md5_sides`): a fin or a flap with a front
+and a back on the same points has two vertices a point with equal weights and
+opposite normals. One normal there is wrong for one side, and the side it was
+right for was chosen point by point, by the lowest-numbered vertex or the larger
+area, so the corners of one triangle could face opposite ways. `RM_MD5_Load`
+skins the bind pose once and splits such a point: one point for each side, and
+one for the vertices that face neither way (the body the fin stands on). Two
+vertices face opposite ways within 2.6 degrees (a dot product below -0.999), and
+the two sides must also reach two points or more in common. Two faces that only
+meet back to back at an edge or a corner, as five points of the imported models
+have them, are no sheet, and their seam stays closed. The two sides may be cut
+into triangles along other diagonals.
+
+Measured by a local probe over the same models and frames, with the shipped
+functions. A triangle opposes when its corners' `MD5_SkinMesh` normals agree
+(each pair's dot product above 0) and two of its final normals do not (a dot
+product below 0) in some frame:
+
+| Opposing triangles, of 111,166 | Before | After |
+| --- | --- | --- |
+| a side of a sheet, at a split point | 68 | 2 |
+| another face, at a split point | 8 | 3 |
+| elsewhere | 16,436 | 16,436 |
+| all | 16,512 | 16,441 |
+
+- The load splits 81 points, 80 of the flipper and one of the gekk, and no other
+  model changes. At every other point the copies still hold the same normal to
+  the bit, so no seam opens there.
+- The two left on a sheet are the gekk's. One corner is at the split point, and
+  another is at a point whose sides are 8 and 20 degrees from opposite, which is
+  not split. The flipper's three are other faces, whose opposing corner is at a
+  point that is not split.
+- The 16,436 elsewhere come with closing the seams, at hard edges and on thin
+  parts. A point takes the sum of its faces, so a box's corners lean out along
+  its diagonals, and two at the ends of one face's diagonal are 109 degrees apart.
+  Such a box cannot have both a closed shell and corners that agree on each face.
+  The closed shell was kept.
+- A split point's two sides part under a shell, each pushed out on its own side,
+  and part from the body at the fin's root.
+
+The scratch is one static array of the draw's vertex cap. The load's sort and
+its split take one allocation each, freed before they return, and a draw takes
+none.
 
 **The G-buffer** (`R_MD5Motion`, `RM_MD5_Extra`): the matched entity's
 frames, bounded as `R_AliasMotion` bounds them, skinned and lerped with its
@@ -151,6 +192,16 @@ times, or 31. The world's moving parts, the effects and the 2D drawing use the
 same ring, and a shell is a draw of its own. A draw that does not fit is left
 out of that frame, with no console line: `metal_stats 1` counts it among the
 draws skipped. The MD2s take the same ring, with fewer vertices.
+
+The skinning is done again for every draw, on the CPU. A model at the caps
+(16384 vertices) costs about 2.6 ms for a draw, and 3.6 ms for the G-buffer's
+previous positions and normals. The review measured both once, on a busy host,
+so they tell the size and no more. The cure is the cache of skinned frames in slice 2.
+
+No check in the gate notices if the calls to `rm_md5_drawn` (`rm_mesh.c`), or to
+`rm_md5_point_normals` or `rm_md5_sides` (`rm_md5.c`), are removed. The unit tests
+hold the functions, not their callers, and the `-md5` scenarios need the imported
+files, which the gate does not have.
 
 ## Ray tracing: the MD2
 
@@ -256,7 +307,10 @@ After the review's changes `models`, `rtprimary-models`, `particles`,
 23 of 23 frames byte-identical in each. The table below is the run before
 those changes. It stands for the rest: with `r_md5 0` no model has an MD5, and
 the review changed only functions that run for a model that has one, and the
-test of `mod->md5` in `R_DrawAliasModel`, which is as false as before.
+test of `mod->md5` in `R_DrawAliasModel`, which is as false as before. After the
+sheets' sides were told apart, `models` and `rtprimary-models` were recorded once
+more by this branch (c645a6950) and by `origin/main` (5521c0709): 23 of 23 frames
+byte-identical in each.
 
 Every scenario the scenarios' README tags `alias-models` (but the two
 `-md5` ones), and `world`, `dlights` and `hud2d`:
@@ -306,6 +360,12 @@ second record of `models-md5` was byte-identical to the first.
 One normal a point changed 546,360 pixels of `models-md5` against the record
 before it, in all 23 frames, the view weapon's shading most of all.
 
+Telling a sheet's sides apart changed none: `models-md5` recorded again at
+c645a6950 is byte-identical to the record before it, with the counts above, and
+frame 3 was looked at again. Only the flipper and the gekk have split points, and
+the demo's map has neither, so no frame here shows a sheet. The unit tests and
+the probe over every model and frame are what hold it.
+
 Frames 3 and 8 were looked at beside their stock frames (the soldier standing
 and dying, the infantry, the shotgun). The models stand where the MD2s stand, at
 their size, right side out, with their own skins, and the view weapon sits in
@@ -348,17 +408,22 @@ A `make ASAN=1 UBSAN=1 client ref_metal game` build ran `models-md5` and
 `rtprimary-models-md5` with the imported files, 689 frames each, after the
 review's changes: no AddressSanitizer or UndefinedBehaviorSanitizer line, 25
 models drawn as MD5 (under RT-primary loaded, and drawn as MD2), and all 46
-frames byte-identical to the release build's.
+frames byte-identical to the release build's. `models-md5` ran again in such a
+build at c645a6950, with the same result over its 23 frames, and the probe, built
+with both sanitizers, ran `rm_md5_sides` and every frame of the 135 models with no
+report.
 
 ## Tests and builds
 
-- `make test`: `yq2test: 698 tests, 0 failed`, 16 of them this card's
+- `make test`: `yq2test: 704 tests, 0 failed`, 22 of them this card's
   (`tests/unit/test_rm_md5.c`): the file names, the skin names, the fallback
   decisions and the files' reasons, the frame map, the frames RT-primary
   lights, the index list, the points and their normals (a 90 degree edge split
   by a seam, the area weights, a point with three copies, vertices at one place
-  with other weights, a seam between two meshes, the two sides of a sheet), the
-  nearest normal and the lerp with other weights on each axis. Each of the 162
+  with other weights or another second weight, a seam between two meshes), the
+  two sides of a sheet (the sides in turn, interleaved, cut along other diagonals,
+  with a texture seam in one side, and standing on a wall) and two faces back to
+  back that are no sheet, each at rest and turned, the nearest normal and the lerp with other weights on each axis. Each of the 162
   light normals is held to be its own nearest: a search that stops one entry
   early, reads only the first 60, starts at the third, or turns or drops y,
   fails it.
@@ -369,7 +434,8 @@ frames byte-identical to the release build's.
 - `check-metal-struct-copies.sh`, `check-create-path-callers.sh`,
   `check-scenario-parsers.sh`, `check-safe-names.sh`, `check-cvar-docs.sh`,
   `check-doc-links.sh` and the three `check-runbook-*.sh`: ok.
-- No timing was measured.
+- No timing was measured for this record (the skinning cost under Limits is the
+  review's).
 
 ## Left for slice 2
 
