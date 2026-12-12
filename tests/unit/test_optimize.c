@@ -15,6 +15,7 @@
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
+#include "../../src/server/header/server.h"
 
 extern int cl_serverdata_count;   /* cl_parse.c: each Play parses the demo's serverdata, so it counts up even when the
                                      demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
@@ -29,6 +30,7 @@ static long long now_us = 1000000;
 static char before[32][64];
 static int demo_end;           /* what SV_DemoEnd says of the demo that just ended */
 static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP does */
+static int frame_in_play;      /* Play draws one frame of the old game first, as SV_Map's loading plaque does */
 static jmp_buf err_jump;
 
 static int
@@ -41,7 +43,11 @@ static void
 Play(const char *demo)
 {
 	plays++;
-	cl_serverdata_count++;
+	if (frame_in_play)
+	{
+		now_us += 30000;
+		Optimize_FrameAt(now_us, cl_serverdata_count);
+	}
 	demo_end = DEMOEND_NONE;
 	snprintf(played, sizeof(played), "%s", demo);
 	if (err_in_play)
@@ -52,6 +58,7 @@ Play(const char *demo)
 	{
 		Optimize_DemoEnd();
 	}
+	cl_serverdata_count++;
 }
 
 static long long
@@ -105,6 +112,7 @@ Fresh(void)
 	demo_exists = 1;
 	drop_in_play = 0;
 	err_in_play = 0;
+	frame_in_play = 0;
 	demo_end = DEMOEND_NONE;
 	fast_when = "r_rt_ao=0;";
 }
@@ -340,6 +348,29 @@ TEST(optimize_error_in_play_fails_at_next_tick)
 	Restore();
 }
 
+/* the same error after the loading plaque drew a frame of the old game inside the call: CL_Drop's disconnect does
+   not take that frame as the probe (TASK207) */
+TEST(optimize_error_in_play_after_a_frame)
+{
+	Fresh();
+	err_in_play = frame_in_play = 1;
+	if (!setjmp(err_jump))
+	{
+		Cmd_ExecuteString("optimize run");
+		T_REQUIRE(0);   /* Play jumps out */
+	}
+	demo_end = DEMOEND_MARKER;   /* whatever the demo before it left */
+	Optimize_DemoEnd();
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "2");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("an error inside the play");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+	Restore();
+}
+
 /* a frame of the old game, drawn before the demo's own serverdata, is not in the probe's count (TASK207) */
 TEST(optimize_old_game_frames_not_counted)
 {
@@ -370,6 +401,117 @@ TEST(optimize_probe_of_old_frames_only)
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("no frame drawn");
 	Restore();
+}
+
+/* a run started from the menu while a demo plays: the plaque draws one frame of the old game inside the play, and the
+   probe is the demo's own frames, those after its last serverdata when it has several (TASK207) */
+TEST(optimize_menu_start_counts_the_demos_last_segment)
+{
+	Fresh();
+	frame_in_play = 1;
+	Cmd_ExecuteString("optimize run");
+	frame_in_play = 0;   /* a trial's play starts disconnected: no plaque */
+	Frames(50);
+	cl_serverdata_count++;   /* recorded across a level change */
+	Demo(100);   /* the probe: 100, not 150 */
+	Demo(100);
+	T_EQ_INT(Optimize_Running(), 1);
+	Demo(80);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("before the demo's end");
+	Restore();
+}
+
+/* a demo cut short is no probe and no trial: stopped in the probe, the first trial or a later one, by a disconnect or
+   by the file's end, the run fails with its reason, B, the A/B state and timedemo back (TASK207, TASK255) */
+TEST(optimize_stop_in_probe_or_trial_restores)
+{
+	static const struct
+	{
+		int end;
+		const char *why;
+	} cut[] = {
+		{ DEMOEND_NONE, "stopped: a disconnect came before the demo's end" },
+		{ DEMOEND_CUT, "stopped: the demo file ended before its end marker" },
+	};
+
+	for (int c = 0; c < 2; c++)
+	{
+		for (int done = 0; done < 3; done++)
+		{
+			Fresh();
+			RTPreset_AB();   /* B: stock, before the run */
+			OPT_REQUIRE(!strcmp(RTPreset_Side(), "B: stock"));
+			t_console_reset();
+			Cmd_ExecuteString("optimize run");
+			for (int i = 0; i < done; i++)
+			{
+				Demo(100);
+			}
+			OPT_REQUIRE(Optimize_Running());
+			T_EQ_STR(Cvar_VariableString("optimize_state"), done ? "1" : "2");
+			Frames(100);
+			demo_end = cut[c].end;
+			Optimize_DemoEnd();
+			T_EQ_INT(Optimize_Running(), 0);
+			T_CONSOLE_HAS(cut[c].why);
+			T_EQ_INT(plays, done + 1);
+			T_EQ_STR(RTPreset_Side(), "B: stock");
+			T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+			T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
+			T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+			CheckNoTuningCvarWritten();
+			RTPreset_AB();
+			Restore();
+		}
+	}
+}
+
+/* the server plays a demo file to its end marker: SV_DemoEnd says DEMOEND_MARKER from here */
+static void
+ServerDemoToMarker(void)
+{
+	static const unsigned char marker[4] = { 0xff, 0xff, 0xff, 0xff };
+	cvar_t *const kept_paused = sv_paused;
+
+	t_write_file("data/baseq2/t_opt_marker.dm2", marker, sizeof(marker));
+	FS_FOpenFile("t_opt_marker.dm2", &sv.demofile, false);
+	T_REQUIRE(sv.demofile != 0);
+	sv_paused = Cvar_Get("paused", "0", 0);
+	sv.state = ss_demo;
+	SV_SendClientMessages();
+	sv.state = ss_dead;
+	sv_paused = kept_paused;
+	T_REQUIRE(SV_DemoEnd() == DEMOEND_MARKER);
+}
+
+/* each play forgets how the demo before it ended, on the server's own SV_DemoEnd: a disconnect in the probe or in a
+   trial is not read as that demo's end marker (TASK207) */
+TEST(optimize_play_resets_the_servers_demo_end)
+{
+	for (int done = 0; done < 2; done++)
+	{
+		Fresh();
+		Optimize_SetDemoEnd(NULL);   /* the engine's */
+		t_console_reset();
+		ServerDemoToMarker();        /* the attract loop's demo, before the run */
+		Cmd_ExecuteString("optimize run");
+		if (done)
+		{
+			Frames(100);
+			ServerDemoToMarker();    /* the probe ends at its marker */
+			Optimize_DemoEnd();
+			Cbuf_Execute();
+			OPT_REQUIRE(plays == 2);
+		}
+		OPT_REQUIRE(Optimize_Running());
+		T_EQ_INT(SV_DemoEnd(), DEMOEND_NONE);
+		Frames(100);
+		Optimize_DemoEnd();          /* a disconnect: the server says nothing */
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS("stopped: a disconnect came before the demo's end");
+		Restore();
+	}
 }
 
 /* a trial shorter than optimize_warmup still reports a present rate: both measurements use the capped warm-up (TASK207) */

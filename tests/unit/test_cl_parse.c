@@ -494,6 +494,64 @@ TEST(cl_playernum_zero_joins)
 	T_CONSOLE_HAS("level");
 }
 
+/* TASK207: each serverdata parsed counts once. The optimizer tells the old game's frames from its demo's by it. */
+TEST(cl_serverdata_count_goes_up_by_one)
+{
+	int before;
+
+	reset_client();
+	before = cl_serverdata_count;
+
+	for (int i = 1; i <= 3; i++)
+	{
+		build_serverdata(0);
+		CL_ParseServerMessage();
+		T_EQ_INT(cl_serverdata_count, before + i);
+	}
+}
+
+/* TASK207: the loading plaque of a map change ends at the first frame after the new game's serverdata, also
+   when that serverdata repeats the old one's servercount (the attract loop's demo, played again: a demo
+   carries the servercount it was recorded with). A frame with no new serverdata leaves it up. */
+static void
+plaque_case(int old_servercount)
+{
+	reset_client();
+	cls.state = ca_active;
+	cl.servercount = old_servercount;
+	SCR_BeginLoadingPlaque();
+	T_REQUIRE(cls.disable_screen != 0);
+
+	cls.state = ca_connected;   /* "changing", then one more frame of the old demo */
+	cl.refresh_prepped = true;
+	build_frame(1);
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_active);
+	T_CHECK(cls.disable_screen != 0);
+
+	build_serverdata(0);        /* its servercount is 1 */
+	CL_ParseServerMessage();
+	T_EQ_INT(cl.servercount, 1);
+	T_CHECK(cls.disable_screen != 0);
+	cl.refresh_prepped = true;
+	build_frame(1);
+	MSG_BeginReading(&net_message);
+	CL_ParseServerMessage();
+	T_EQ_INT(cls.state, ca_active);
+	T_CHECK(cls.disable_screen == 0);
+}
+
+TEST(cl_plaque_ends_after_serverdata_of_another_servercount)
+{
+	plaque_case(7);
+}
+
+TEST(cl_plaque_ends_after_serverdata_of_the_same_servercount)
+{
+	plaque_case(1);
+}
+
 TEST(cl_playernum_last_client_joins)
 {
 	reset_client();
