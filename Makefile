@@ -55,6 +55,11 @@
 #   Never release/ or debug/ or under them, however spelled (symlinks
 #   and .. resolved, letter case ignored). IOS_ROOT and IOS_BUNDLE_DATA hold letters, digits
 #   and . _ / + @ - only: no make or shell metacharacter.
+# MACOS_MIN, MACOS_BUNDLE_ID
+#   For "make macos-app" (macOS only): the oldest macOS the bundle is
+#   built for (14.0) and its CFBundleIdentifier. MACOS_MIN is the
+#   deployment target of every program in the bundle and its
+#   LSMinimumSystemVersion. The plain build takes neither.
 # QUIET
 #   If defined, "===> CC ..." lines are silenced.
 # STATIC_MODULES
@@ -351,6 +356,37 @@ override BUILDDIR := $(IOS_ROOT)
 override STATIC_ROOT := $(IOS_ROOT)
 endif
 
+# The macOS app bundle (make macos-app, below) is built for MACOS_MIN, not
+# for the build host's system (FIX356). The macos-app target runs make again
+# with MACOS_APP_MODE=1 on the command line (the only place it is taken
+# from), and that make compiles and links everything, the vendored SDL too,
+# under a root of its own named after the version. So neither the plain
+# build nor a bundle for another MACOS_MIN ever links its objects.
+ifneq ($(origin MACOS_APP_MODE),command line)
+override MACOS_APP_MODE :=
+endif
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_MIN ?= 14.0
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(MACOS_MIN))
+$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
+endif
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
+$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
+endif
+MACOS_APP := $(BUILDDIR)/Quake2.app
+ifeq ($(MACOS_APP_MODE),1)
+MACOS_ROOT := $(BUILDROOT)/macos-$(MACOS_MIN)/$(notdir $(BUILDDIR))
+override BINDIR := $(MACOS_ROOT)/bin
+override BUILDDIR := $(MACOS_ROOT)/obj
+MACOS_MIN_FLAGS := -mmacosx-version-min=$(MACOS_MIN)
+# a symbol newer than MACOS_MIN needs an @available guard
+MACOS_CFLAGS := $(MACOS_MIN_FLAGS) -Werror=unguarded-availability-new
+endif
+endif
+endif
+
 # ----------
 
 # Base CFLAGS. These may be overridden by the environment.
@@ -400,6 +436,11 @@ endif
 # The iOS mode's target and SDK.
 ifeq ($(IOS_MODE),1)
 override CFLAGS += $(IOS_FLAGS)
+endif
+
+# The macOS app bundle's deployment target.
+ifeq ($(MACOS_APP_MODE),1)
+override CFLAGS += $(MACOS_CFLAGS)
 endif
 
 # ----------
@@ -544,6 +585,10 @@ ifeq ($(IOS_MODE),1)
 override LDFLAGS += $(IOS_FLAGS)
 endif
 
+ifeq ($(MACOS_APP_MODE),1)
+override LDFLAGS += $(MACOS_MIN_FLAGS)
+endif
+
 # Required libraries.
 ifeq ($(YQ2_OSTYPE),Linux)
 LDLIBS ?= -lm -ldl -rdynamic
@@ -597,6 +642,10 @@ ifeq ($(YQ2_OSTYPE), Darwin)
 include third_party/sdl3.make
 ifeq ($(IOS_MODE),1)
 SDL3_CFLAGS += $(IOS_FLAGS)
+endif
+ifeq ($(MACOS_APP_MODE),1)
+# -w would silence the availability error too
+SDL3_CFLAGS := $(filter-out -w,$(SDL3_CFLAGS)) -Wno-everything $(MACOS_CFLAGS)
 endif
 SDLLDFLAGS := -Wl,-force_load,$(SDL3_LIB) $(SDL3_LDLIBS)
 SDL_DYNAMIC_LOOKUP = $$(nm -u $(filter %.o,$^) | grep '^_SDL_' | sort -u | sed 's/^/-Wl,-U,/')
@@ -1076,6 +1125,13 @@ REFMETAL_MATH_MODE := safe
 REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe
 else
 $(error METAL_FAST_MATH must be yes, relaxed or no, not "$(METAL_FAST_MATH)")
+endif
+
+# The app bundle's shaders are for MACOS_MIN too: the compiler takes the
+# newest Metal language of its target, and an older system refuses a library
+# in a newer one, so the renderer would draw nothing.
+ifeq ($(MACOS_APP_MODE),1)
+REFMETAL_MATH_FLAGS += $(MACOS_MIN_FLAGS)
 endif
 
 $(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
@@ -1816,31 +1872,27 @@ endif
 # LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
 # Contents/MacOS/ holds what release/ holds, where the loaders look (the
 # binary's own directory): quake2, the ref_*.dylib and .metallib files
-# that were built, and baseq2/game.dylib. It is built from the dynamic
-# modules of the default build and written to
-# build/<release|debug>/Quake2.app, never to release/. The bundle is not
+# that were built, and baseq2/game.dylib. Its programs are built for
+# MACOS_MIN under build/macos-<MACOS_MIN>/ (MACOS_APP_MODE, at the top), and
+# it is written to build/<release|debug>/Quake2.app, never to release/. The
+# ref_* files an earlier make left in it go first: one that is not built for
+# this bundle may need a newer system (FIX356). The bundle is not
 # signed beyond the linker's ad hoc signature, so that -portable can
 # write beside the executable. A rebuild never removes the bundle or a
 # directory in it: with -portable, Contents/MacOS/baseq2/ holds the
 # player's config.cfg and saves. Each file the target writes is replaced
 # by its exact name (removed first, so that the new copy is a new file and
 # the kernel does not check it against the old one's signature).
-# MACOS_BUNDLE_ID, MACOS_MIN: CFBundleIdentifier and LSMinimumSystemVersion.
 ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
-MACOS_BUNDLE_ID ?= org.yquake2.quake2
-MACOS_MIN ?= 14.0
-ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(MACOS_MIN))
-$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
-endif
-ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
-$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
-endif
-MACOS_APP := $(BUILDDIR)/Quake2.app
 MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
 
 .PHONY : macos-app
 
+ifneq ($(MACOS_APP_MODE),1)
+macos-app:
+	$(MAKE) MACOS_APP_MODE=1 macos-app
+else
 macos-app: client game ref_metal
 	@echo "===> APP $(MACOS_APP)"
 	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
@@ -1851,11 +1903,13 @@ macos-app: client game ref_metal
 	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
 	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
 	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS'/ref_*.dylib '$(MACOS_APP)/Contents/MacOS'/ref_*.metallib
 	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
 		if [ -f "$$f" ]; then \
-			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
+			cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
 		fi; \
 	done
+endif
 endif
 endif
 

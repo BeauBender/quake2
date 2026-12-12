@@ -315,6 +315,7 @@ fast check-iqplan.sh
 fast check-keyboard-sites.sh
 fast check-input-gate.sh
 fast check-ios-screen.sh
+fast check-macos-app.sh
 fast check-memory-rules.sh
 fast check-metal-shim.sh
 fast check-metal-struct-copies.sh

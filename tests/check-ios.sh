@@ -552,8 +552,8 @@ assert_mac_layout() # <make -n macos-app output> <root: release|debug>
 {
 	rc=0
 	app=build/$2/Quake2.app
-	grep -F "cp '$2/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
-	grep -F "cp '$2/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
+	grep -F "cp 'build/macos-14.0/$2/bin/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
+	grep -F "cp 'build/macos-14.0/$2/bin/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
 	grep -F "$app/Contents/Info.plist" "$1" >/dev/null || { echo "no $app/Contents/Info.plist"; rc=1; }
 	grep -F "ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
 	grep -F "ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
