@@ -1699,12 +1699,12 @@ mkdir "${tmp:?}/wire"
 # compute dispatch ran, refuses the pass from then on (watrefuse). The request is stored with the answer YES
 # (watwant) and read by the trace (watasked), which draws the pass (wattrace), runs the compute dispatch only
 # where the pass did not draw (watcompute) and tells the slot's reader which it was (watslot); closing the pass
-# forgets a refusal (watclose).
+# forgets a refusal (watclose). Each of the two pipelines is made from its own path's fragment (watfrag).
 for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aoclosed rtsclosed \
 	aoinres rtsdivset rtslotrace aolotrace rtslopass aolopass rtshist rtsrt7key \
 	rtsrscnt rtslocnt rtsrstake rtslotake rtslotime rtsrsdone rtsrcmd \
 	wattaken watset watrule watclosed watpass watonce watrefuse \
-	watwant watasked wattrace watcompute watslot watclose; do
+	watwant watasked wattrace watcompute watslot watclose watfrag; do
 	w_fn= w_next= w_from=
 	case $wk in
 		rtstaken) w_f=rm_rtshadowscene.c; w_line='const int stage = rm_rtg_stage_taken(asked, ready, &why);'
@@ -1797,6 +1797,8 @@ for wk in rtstaken rtsset rtsready aotaken aoset aoready aorule join aocall aocl
 			w_to='if ((rs < 0) || (!(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,' ;;
 		watslot) w_f=rmb_rtwater.m; w_line='slot_rs[slot] = rs;'; w_to='slot_rs[slot] = 0;' ;;
 		watclose) w_f=rmb_rtwater.m; w_line='rs_want = rs_refused = 0;'; w_to='rs_want = 0;' ;;
+		watfrag) w_f=rmb_rtwater.m; w_line='NSString *fs = i ? @"rm_fragment_rtw_trace_ws_rs" : @"rm_fragment_rtw_trace_rs";'
+			w_to='NSString *fs = i ? @"rm_fragment_rtw_trace_rs" : @"rm_fragment_rtw_trace_ws_rs";' ;;
 	esac
 	[ -n "$w_from" ] || w_from=$w_line
 	w_fc=$(grep -cF "$w_from" "$rm_dir/$w_f")
@@ -1847,7 +1849,7 @@ else
 	fi
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
-[ "$wire_pins" -eq 40 ] && [ "$wire_mut" -eq 40 ] || bad "the stage's wiring: $wire_pins of 40 lines pinned, $wire_mut of 40 mutants refused"
+[ "$wire_pins" -eq 41 ] && [ "$wire_mut" -eq 41 ] || bad "the stage's wiring: $wire_pins of 41 lines pinned, $wire_mut of 41 mutants refused"
 seg 10.15 "; shadows', AO's and water's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 
 # TASK190 slice 3: the menu's copy of RT-primary's scaler rule (vidrules.c) against the renderer's (rm_rtgate.c,

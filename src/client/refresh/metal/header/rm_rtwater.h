@@ -305,7 +305,9 @@ void rmb_rtw_set_blur(int on);
  * back end's answer, one of rm_rtgate.h's RM_RTG_STAGE_READY_*. A pass
  * that cannot be made or encoded is refused until the water is closed
  * (said once on stderr, its pipelines released) and the compute dispatch
- * runs, in the same frame too.
+ * runs, in the same frame too. Where the dispatch cannot be bound either,
+ * or the upsample has no encoder, the frame has no reflections, nothing is
+ * refused and the next frame tries again.
  */
 int rmb_rtw_set_stage(int render);
 
