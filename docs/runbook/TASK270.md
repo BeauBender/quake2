@@ -284,7 +284,8 @@ identity. What moved is the pose behind a name:
 - *A pose kept under another number.* The infantry's 1997 attack, frames 184 to
   198, is the re-release's 217 to 231, and a new attack has the old numbers. The
   two launchers in the hand lost a duplicate frame before the shot, so MD2 7 to
-  17 is MD5 6 to 16.
+  17 is MD5 6 to 16. MD2 6 and 7 are the two copies, and both draw MD5 6: each of
+  their boxes is within 0.8 units of it, and MD2 6 is 2.7 from MD5 5.
 - *Another animation*, in the MD5 alone: the parasite's (below).
 
 **A `.md5scale`** is a JSON object. Each member names a joint, and holds an
@@ -317,17 +318,28 @@ flyer's blades, the tesla mine and the grenade once thrown.
   frame is compared with the box of its skinned MD5 frame. Where both are the same
   size (each half side within 3 units) and the middles are more than 3 units
   apart, and at least twice as far as the sizes differ, the pose is moved back
-  along the axes that are off. A frame of another size between two moved ones
-  takes the mean of their shifts, so it does not jump. Since the MD2 that is
-  loaded decides, a mod's MD2 of the same name gets its own shifts or none. The
-  load skins every frame once for it: a model over 2^24 weights and triangles
-  times frames is not moved (the most in the import is 2,019,974).
+  along the axes that are off. A frame that is not moved, between two that are,
+  takes the mean of their shifts when its size is another, or when that brings it
+  nearer to its MD2's place, so a pose held while its box breathes about those
+  limits does not jump back for a frame. Since the MD2 that is loaded decides, a
+  mod's MD2 of the same name gets its own shifts or none. The load skins every
+  frame once for it.
+
+  What this does not cover:
+  - The neighbours are the frames before and after by number. The first or last
+    frame of an animation could take the mean of two shifts that have nothing to
+    do with each other. In the import four frames are filled (the parasite's 34
+    and 59, Jorg's 53 and the flyer's 62), each inside one animation.
+  - Only a single frame is filled. The soldier's 396 to 398 stay where they are,
+    2.2 to 2.4 units off in a death, between frames moved by 3.3 and 6.2.
+  - A model over 2^24 weights and triangles times frames is drawn unshifted, with
+    no console line (the most in the import is 2,019,974).
 - **An MD2 frame with no MD5 pose of its own** (the parasite's, the barrel's)
   draws the MD5 frame of its number. Drawing the MD2 there would swap the model
   for one frame, and the two cannot be lerped into each other.
 - **A missing `.md5scale`** (an import from before this slice) draws the model as
-  before, and for the first of the nine models that should have one the console
-  says once to run `import_md5` again. A broken one refuses the whole MD5, with
+  before, and after the first of the nine models that should have one is loaded the
+  console says once to run `import_md5` again. A model that is refused does not. A broken one refuses the whole MD5, with
   its line, so nothing is drawn half hidden.
 
 ### The survey, before and after
@@ -361,6 +373,12 @@ changed its MD2 the same way.
 | `weapons/g_shotx` | 1 | 1 (7.6) | 1 | 1 | 0 (0.7) | 1 |
 | `ammo/am_flechette` | 1 | 1 (8.9) | 1 | 1 | 0 (0.0) | 1 |
 | all | | 565 | 371 | 361 | 99 | |
+
+No imported model has a held pose that twitched: with the rule as first written,
+which filled only a frame of another size, no unmoved frame stood alone between two
+moved ones, and the filling rule above changes no frame of the import. In the stands,
+idles and holds of the models that are moved, two neighbouring frames' shifts differ
+by at most 0.01 units.
 
 The other models have no frame off in any column. `gunner` and `v_tesla` have a
 `.md5scale` and no frame off before or after.
@@ -405,18 +423,26 @@ Frame 8 is the infantry at MD2 frame 194, the range's: it fires as its MD2 does,
 where slice 1 drew the other attack. Frame 17 is an infantry that lost its head:
 the sizes hide it, as the MD2 does. Both were looked at beside the MD2's frame.
 
-The import without `.md5scale` printed one line more than slice 1, for the first
+The import without `.md5scale` printed one line more than slice 1, after the first
 of the nine models the demo loads, and no other of them repeats it:
 
 ```
 r_md5: models/weapons/v_handgr/tris.md2: no models/weapons/v_handgr/md5/tris.md5scale: parts its MD2 hides are drawn; run import_md5 again to get the models' .md5scale files
 ```
 
+With that model's `skin.png` removed as well, it printed its refusal alone, and the
+line came after the gunner, the next of the nine to load.
+
 With the infantry's `.md5scale` cut in half, it alone went back to its MD2:
 
 ```
 r_md5: models/monsters/infantry/tris.md2: drawn as MD2: refused by the MD5 parser: models/monsters/infantry/md5/tris.md5scale: end of file, expected frame number (line 25)
 ```
+
+The runs of the table, the sanitizer run below and the one with the missing skin were
+made again with the fill and the line's place as they are now: the same numbers, and
+`models-md5` byte-identical to the records before that change, with and without the
+`.md5scale` files.
 
 Every run ended with 0 live objects at ref_metal's teardown. A `make ASAN=1
 UBSAN=1 client game ref_metal` build ran `models-md5` with the nine files: no
@@ -444,17 +470,23 @@ frame behind. The grenade hand looks the same in all three.
   name with another count, other names or another animation, which gets frame N for
   frame N; the shipped ranges inside their animations; the shift over 16 frames
   with each threshold at the limit and over it, a filled frame and a box that is no
-  number; the work limit at the limit and one over.
+  number; a pose held at each limit, a frame that stays because the mean is farther,
+  each axis alone; the work limit at the limit and one over; the ranges and the
+  nine names as literals.
+- `tests/unit/test_rm_md5load.c` includes `rm_md5.c` whole, over stubs of the
+  filesystem, the console and the images, and loads a model made under the
+  infantry's name with its frame counts, so a range, sizes and shifts meet: every
+  vertex of all 207 frames through `RM_MD5_Joints` and `RM_MD5_SkinJoints`, which a
+  draw reads, and the lines of each import. It fails without the call to
+  `RM_MD5_Place` or to `MD5_ScaleJoints`.
 - `tests/unit/test_md5import.c`: a `.md5scale` under `models/<...>/md5/` is copied,
   and one under `players/` or outside an md5 directory is skipped.
-- 42 changes to the parser and the pure part, and the import list without
-  `.md5scale`, each made in a copy and run against those tests, all fail at least
-  one of them. The two test files ran with both
-  sanitizers, and so did 180,000 random edits of the nine real files (4,880 taken,
-  175,120 refused, no report).
-- No check in the gate notices if the call to `RM_MD5_Place` or to
-  `MD5_ScaleJoints` in `rm_md5.c` is removed, as for slice 1's callers: the runs
-  and the stills above do, and need the imported files.
+- 71 changes to the parser, the pure part and the load, and the import list without
+  `.md5scale`, each made in a copy and run against those tests: all but one fail at
+  least one of them. The one left lets a size that is no number fit, and a shift
+  that is no number is refused beside it, so it changes nothing. The test files ran
+  with both sanitizers, and so did 180,000 random edits of the nine real files
+  (4,880 taken, 175,120 refused, no report).
 
 ## The survey
 
