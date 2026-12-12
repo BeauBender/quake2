@@ -10,7 +10,8 @@
 #    refused when a reached header defines a struct with the same field names
 #    in the same order (types ignored, so int for uint or uint32_t passes no
 #    copy; a comma declaration counts each name), which is how a renamed copy
-#    looks; when a reached header defines its name or <name>_t; or when any
+#    looks, if it has at least three fields (two, "x; y;" say, are too common
+#    to mean a copy); when a reached header defines its name or <name>_t; or when any
 #    header under src/client/refresh/metal/header/ or common/ declares
 #    <name>_t with a "typedef <T> <name>_t;", so a copy of an aliased struct
 #    is refused whatever its fields. "struct alignas(N) name" and
@@ -19,7 +20,8 @@
 #    include list.
 # 2. Assertions. Each row of ASSERTS below names a file under
 #    src/client/refresh/metal/ and the start of an assertion (white space
-#    left out) that must be there; the rows of one key must all say the
+#    left out) that must be there, outside a comment and outside "#if 0";
+#    the rows of one key must all say the
 #    same value after "==", so the C and the Metal side agree.
 #
 # Its mutants run on a scratch copy of src/client/refresh/metal/ and must
@@ -167,6 +169,16 @@ reach()
 	}' "${tmp:?}/files" "${tmp:?}/incs"
 }
 
+# live FILE: FILE without comments and without what "#if 0" leaves out, up to its #else, #elif or #endif
+live()
+{
+	uncomment "$1" | awk '
+	/^[ \t]*#[ \t]*if/ { d++; if (!off && ($0 ~ /^[ \t]*#[ \t]*if[ \t]+0[ \t]*$/)) { off = d; next } }
+	/^[ \t]*#[ \t]*(else|elif)/ { if (off == d) { off = 0; next } }
+	/^[ \t]*#[ \t]*endif/ { if (off == d) off = 0; d-- }
+	!off { print }'
+}
+
 # copies ROOT: one line per hand copy in ROOT's shaders, none when there is none
 copies()
 {
@@ -194,11 +206,11 @@ copies()
 	FILENAME ~ /aliases$/ { if (!($2 in al)) al[$2] = $1; next }
 	FILENAME ~ /hdefs$/ { nd[$1]++; dn[$1, nd[$1]] = $3; db[$1, nd[$1]] = $4; next }
 	{
-		m = $1; why = ""
+		m = $1; why = ""; f = $4; nf = gsub(/;/, "", f)
 		for (k = 1; k <= nh[m] && why == ""; k++) {
 			h = hl[m, k]
 			for (j = 1; j <= nd[h] && why == ""; j++) {
-				if ($4 != "" && db[h, j] == $4) why = " has the fields of " h "'"'"'s " dn[h, j]
+				if (nf >= 3 && db[h, j] == $4) why = " has the fields of " h "'"'"'s " dn[h, j]
 				else if (dn[h, j] == $3 || dn[h, j] == ($3 "_t")) why = ": " h " defines " dn[h, j]
 			}
 		}
@@ -213,7 +225,7 @@ asserts()
 {
 	printf '%s\n' "$ASSERTS" | awk 'NF == 3' | while read -r key file pre; do
 		f="$1/$MDIR/$file"
-		v=$( (tr -d ' \t' < "$f" 2>/dev/null || true) | awk -v p="$pre" '
+		v=$( (live "$f" 2>/dev/null || true) | tr -d ' \t' | awk -v p="$pre" '
 			index($0, p) == 1 { s = substr($0, length(p) + 1); if (sub(/^==/, "", s) && match(s, /^[0-9]+/)) { print substr(s, 1, RLENGTH); exit } }')
 		if [ -z "$v" ]; then
 			echo "$MDIR/$file: no $pre == N assertion ($key)"
@@ -257,6 +269,25 @@ mutant()
 		*"$want"*) echo "mutant $name: refused ($want)" ;;
 		*) echo "check-metal-struct-copies: mutant $name was not refused: $want"; fail=1 ;;
 	esac
+	rm -rf "${r:?}"
+}
+
+# a change that must be accepted: the verdict stays the tree's own
+accepted()
+{
+	r="${tmp:?}/a-$1"
+	mkdir -p "${r:?}/$(dirname "$MDIR")"
+	cp -R "$MDIR" "${r:?}/$MDIR"
+	sed -e "$3" "${r:?}/$MDIR/$2" > "${r:?}/edit"
+	if cmp -s "${r:?}/edit" "${r:?}/$MDIR/$2"; then echo "check-metal-struct-copies: case $1 changes nothing"; fail=1; fi
+	mv "${r:?}/edit" "${r:?}/$MDIR/$2"
+	got=$(verdict "$r")
+	if [ "$got" = "$out" ]; then
+		echo "case $1: accepted"
+	else
+		echo "check-metal-struct-copies: case $1 was refused: $got"
+		fail=1
+	fi
 	rm -rf "${r:?}"
 }
 
@@ -317,6 +348,30 @@ mutant assert-disagrees rm_rtdir.metal "dir-size is 192, rm_rtdir.metal says 208
 mutant copy-reordered rm_rtao.metal "struct rm_rtt_view: $MDIR/header/rm_rttemporal.h aliases rm_rtt_view_t" "$reordered"
 mutant copy-alignas rm_rtshadow.metal "struct rm_rta_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$aligned"
 mutant copy-int-types rm_rtsun.metal "struct rm_rti_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$inttypes"
+
+# two fields that happen to match a header's struct (mtl_mv_t's x and y) are no copy
+accepted two-fields rm_rtao.metal '$a\
+struct rm_pix { int x; int y; };
+'
+# an assertion that no compiler reads is no assertion
+n=0
+for dead in "if 0" "if 0 /* off */"; do
+	n=$((n + 1))
+	mutant "assert-dead-$n" common/mtl_rtt_math.h "no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion" \
+		'/_Static_assert(sizeof(mtl_rtt_view_t)/{
+i\
+#'"$dead"'
+a\
+#endif
+}'
+done
+accepted assert-else common/mtl_rtt_math.h '/_Static_assert(sizeof(mtl_rtt_view_t)/{
+i\
+#if 0\
+#else
+a\
+#endif
+}'
 
 # a header the include scan cannot read is a failure, not an empty include list
 r="${tmp:?}/m-unreadable"

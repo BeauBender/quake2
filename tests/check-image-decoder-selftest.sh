@@ -450,7 +450,7 @@ end_esc
 
 # (h) (i) (j) the mutants: the check with one guard taken out, each refused
 # by its own case. A mutant is a copy of the check in a tree that links
-# the real src, scripts and tests/image.
+# the real src, scripts, tests/image and tests/lib.
 # mutant <name> <sed script>: ${tmp}/<name>/tests/check-image-decoder.sh
 mutant()
 {
@@ -458,6 +458,7 @@ mutant()
 	ln -s "$PWD/src" "${tmp:?}/$1/src"
 	ln -s "$PWD/scripts" "${tmp:?}/$1/scripts"
 	ln -s "$PWD/tests/image" "${tmp:?}/$1/tests/image"
+	ln -s "$PWD/tests/lib" "${tmp:?}/$1/tests/lib"
 	sed "$2" "$check" > "${tmp:?}/$1/tests/check-image-decoder.sh"
 	if cmp -s "$check" "${tmp:?}/$1/tests/check-image-decoder.sh"; then
 		fail "($3) the mutation did not change the check"

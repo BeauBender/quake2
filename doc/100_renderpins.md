@@ -806,7 +806,7 @@ scripts/bench/bench.sh compare rt-ao-gpu-1920x1080 --before HEAD~1 --after HEAD
 | `BENCH_Q2_BUILDS` | the build cache, one export and build per inputs id, outside any repository, owned by you and writable by no one else; default `<cache home>/<repository>-bench-builds` (below) |
 | `BENCH_Q2_JOBS` | `make -j` of a build; default the number of CPUs |
 | `BENCH_Q2_LOGS` | a directory, outside any repository, that keeps each run's engine log (text only); default unset |
-| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into the run's `release/baseq2/demos/` and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
+| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into `baseq2/demos/` beside the engine the run starts (`release/`, or `Quake2.app/Contents/MacOS/` for `bundle=1`) and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
 | `BENCH_Q2_CAPS` | a file of capability lines (`physical-gpu=yes`, `raytracing=no`, `metalfx=yes`, `metalfx-temporal=yes`, `display-hz=60`) read in place of the system probe; `physical-gpu` is still checked against `kern.hv_vmm_present`, and a `display-hz` requirement is refused with a file |
 
 Before a measurement the adapter checks the case's settings and its
@@ -835,6 +835,14 @@ stays bounded and its log kept). After the run the adapter reads what
 `pre.game_mode=on`, `off` or `unknown` (no status line, or no readable log).
 It says the system had Game Mode on in that time, not that this process
 caused it. See `docs/runbook/TASK247.md`.
+
+Each run also records `pre.metallib_target`, the system version the
+renderer's shader library was compiled for, read from the library beside
+the engine that ran (`unknown` when it cannot be read): `14.0` for the
+bundle's, the build host's version for `release/`'s. The Metal compiler
+picks the shader language by it, so `bench.sh compare` prints a `note=`
+line when the two sides differ in it, as for every other `pre.` line.
+See `docs/runbook/FIX363.md`.
 
 The build cache is `$XDG_CACHE_HOME/<repository>-bench-builds`, else
 `~/.cache/<repository>-bench-builds`, where `<repository>` is the name
