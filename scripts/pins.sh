@@ -146,7 +146,11 @@
 # each line to the engine as a "+set" argument, then its own settings, then
 # starts the demo with +demomap. scenario-args is that reader alone: it prints
 # the accepted lines of a file as "<cvar> <value>", one a line, or refuses the
-# file with status 1 and the reason. The bench harness's quake2 adapter and
+# file with status 1 and the reason. Two kinds of comment above the first set
+# line say what a run must give, and a run that does not is left incomplete:
+# "// frames <demo> <count>", the frames the engine renders, and "// log-line
+# <text>", a text that a line of the engine's log must hold (record, replay,
+# and compare for both sides). The bench harness's quake2 adapter and
 # the MetalFX report generator read every scenario through it (FIX122). Nothing is written into the game data: with
 # -portable the engine writes beside its binary (qconsole.log,
 # console_history.txt), and with pin capture on it neither reads nor writes
@@ -589,17 +593,20 @@ judge_pin() {
         reason="the frames came from the Metal shim build of ref_gl1; record them as gl1-metal"
     fi
 }
-# ---- the rendered-frame count (FIX48) ----
-# cfg_frames <cfg> <demo>: the number of frames the scenario expects the
+# ---- what a scenario's header expects of a run (FIX48, FIX357) ----
+# cfg_expect <cfg> frames <demo>: the number of frames the scenario expects the
 # engine to render when it plays <demo>, from the "// frames <demo> <count>"
-# line of its header comment; empty when it names none for <demo>. A line
-# that looks like one ("//", "frames", then a word ending in .dm2 or .cin,
-# in any case) and does not parse, one below the header (after the first
-# line that is not a comment), or a second one for the same demo, is an
-# error, never skipped. The callers take the value with
-# "|| exit 1", so a death inside $(...) stops them as well.
-cfg_frames() {
-    local line want="" fr d c body=0
+# line of its header comment; empty when it names none for <demo>.
+# cfg_expect <cfg> log-line: the text the engine's log must hold, from the
+# "// log-line <text>" line of the same comment; empty when there is none.
+# Both keys are read on every call. A line that looks like one ("//", "frames",
+# then a word ending in .dm2 or .cin; "//" then "log-line"; in any case) and
+# does not parse, one below the header (after the first line that is not a
+# comment), or a second one (of frames: for the same demo) is an error, never
+# skipped. The callers take the value with "|| exit 1", so a death inside
+# $(...) stops them as well.
+cfg_expect() {
+    local line want="" log="" fr d c body=0
     while IFS= read -r line || [ -n "$line" ]; do
         case $line in
             ''|//*) ;;
@@ -611,13 +618,20 @@ cfg_frames() {
             [[ $line =~ ^//\ frames\ [a-z0-9_][a-z0-9_.-]*\.(dm2|cin)\ [1-9][0-9]{0,8}$ ]] && [[ $line != *..* ]] ||
                 die "$1: a frames line is '// frames <demo> <count>' in lower case with single spaces, got: $line"
             read -r fr fr d c <<< "$line"
-            if [ "$d" = "$2" ]; then
-                [ -z "$want" ] || die "$1: two frames lines for $2"
+            if [ "$d" = "${3:-}" ]; then
+                [ -z "$want" ] || die "$1: two frames lines for $3"
                 want=$c
             fi
+        elif [[ $line =~ ^[[:space:]]*//[[:space:]]*[Ll][Oo][Gg]-[Ll][Ii][Nn][Ee]([^A-Za-z0-9_-]|$) ]]; then
+            [ "$body" -eq 0 ] ||
+                die "$1: a log-line line belongs in the header comment, above the first line that is not a comment, got: $line"
+            [[ $line =~ ^//\ log-line\ [[:graph:]]([[:print:]]*[[:graph:]])?$ ]] ||
+                die "$1: a log-line line is '// log-line <text>' in lower case with single spaces, the text printable, got: $line"
+            [ -z "$log" ] || die "$1: two log-line lines"
+            log=${line#// log-line }
         fi
     done < "$1"
-    echo "$want"
+    case $2 in frames) printf '%s\n' "$want" ;; log-line) printf '%s\n' "$log" ;; esac
 }
 # rendered_frames <timedemo.txt>: the count of the one "<n> frames, <s>
 # seconds: <f> fps" line the engine printed when the demo ended (the
@@ -637,7 +651,7 @@ rendered_frames() {
 # on stderr says so.
 judge_frames() {
     local want got
-    want=$(cfg_frames "$scen_dir/$2.cfg" "$3") || exit 1
+    want=$(cfg_expect "$scen_dir/$2.cfg" frames "$3") || exit 1
     got=$(rendered_frames "$1")
     if [ -z "$want" ]; then
         echo "pins: $2.cfg names no rendered-frame count for $3 ('// frames $3 <count>'); the ${got:-uncounted} rendered frames are not checked" >&2
@@ -646,6 +660,17 @@ judge_frames() {
     elif [ "$got" -ne "$want" ]; then
         reason="$4 rendered $got frames, $2.cfg expects $want for $3 (input reached the run, or the demo paused)"
     fi
+}
+# judge_log <log> <scenario> <what>: sets reason when the scenario names a text
+# its engine log must hold ("// log-line") and no line of <log> holds it, byte
+# for byte, anywhere in the line: the engine's own progress words can stand
+# before it. <what> names the run in the reason. The renderer and the host make
+# no difference: what the scenario is for was not drawn there (FIX357).
+judge_log() {
+    local want; want=$(cfg_expect "$scen_dir/$2.cfg" log-line) || exit 1
+    [ -n "$want" ] || return 0
+    grep -qF -e "$want" "$1" 2>/dev/null ||
+        reason="$3 logged no '$want', which $2.cfg names (log-line): its frames do not show what the scenario is for"
 }
 # check_seed: PINS_SEED, when set, is 1 to 9 digits without a leading zero
 # (but 0 itself): 01 and 1 are one engine seed and would be two pin ids
@@ -678,8 +703,8 @@ cmd_record() {
     [ -f "$scen_dir/$scenario.cfg" ] || die "no scenario $scenario (see $scen_dir)"
     [ -z "${PINS_BIN:-}" ] || [ -f "$PINS_BIN" ] || die "no engine binary at $PINS_BIN (build the client, or set PINS_BIN)"
     check_store "$scenario" "$renderer"
-    # a frames line that does not parse stops the record before an engine runs (FIX48)
-    cfg_frames "$scen_dir/$scenario.cfg" "${PINS_DEMO:-demo1.dm2}" > /dev/null
+    # a frames or log-line line that does not parse stops the record before an engine runs (FIX48)
+    cfg_expect "$scen_dir/$scenario.cfg" frames "${PINS_DEMO:-demo1.dm2}" > /dev/null
     local rid; rid=$(run_id "$scenario" "$run") || exit 1
     local out; out=$(printf '%s' "$(store)/$scenario/$renderer/$rid" | tr -s /)
     check_arg "the pin store path" "$out" path
@@ -703,6 +728,7 @@ cmd_record() {
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
     if [ -z "$reason" ]; then judge_frames "$out/timedemo.txt" "$scenario" "${PINS_DEMO:-demo1.dm2}" "the engine"; fi
+    if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi
     if [ -z "$reason" ] && [ "${PINS_TRACE:-1}" != 0 ]; then
         # the engine exits 0 when it cannot open the trace; a record without one was not text-checked
         if [ ! -f "$out/trace.q2r" ]; then
@@ -756,6 +782,11 @@ cmd_compare() {
     fi
     [ "$ref_dir" != "$cand" ] || die "the reference and the candidate are the same directory ($cand)"
     [ -f "$ref_dir/complete" ] || die "the reference $ref_dir is incomplete (no 'complete' marker)"
+    # both sides, a record made before the scenario named its line among them (FIX357)
+    local reason=""
+    judge_log "$ref_dir/engine.log" "$scenario" "the reference $ref_dir"
+    [ -n "$reason" ] || judge_log "$cand/engine.log" "$scenario" "the candidate $cand"
+    [ -z "$reason" ] || die "$reason; nothing is compared"
     local diff; diff=$(difftool)
     local worst=0 worst_bad=0 fails=0 total=0 f base r out verdict score badf nref ncand
     nref=$(frame_count "$ref_dir"); ncand=$(frame_count "$cand")
@@ -898,7 +929,7 @@ cmd_replay() {
     local reason="" rdemo rwant fcheck="unchecked: the record names no demo (made before FIX48)"
     rdemo=$(sed -n 's/^demo \([A-Za-z0-9_][A-Za-z0-9_.-]*\)$/\1/p' "$tdir/settings.txt" 2>/dev/null | tail -n 1)
     if [ -n "$rdemo" ]; then
-        rwant=$(cfg_frames "$scen_dir/$scenario.cfg" "$rdemo") || exit 1
+        rwant=$(cfg_expect "$scen_dir/$scenario.cfg" frames "$rdemo") || exit 1
         if [ -n "$rwant" ]; then
             fcheck="$rdemo against $scenario.cfg ($rwant)"
         else
@@ -959,6 +990,7 @@ cmd_replay() {
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
     if [ -z "$reason" ] && [ "$n" -ne "$nlive" ]; then reason="the replay wrote $n frames, the record of the trace holds $nlive"; fi
+    if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi
     if [ -n "$reason" ]; then
         echo "$reason" > "$out/incomplete"
         die "$reason; the replay in $out is incomplete (see $out/engine.log)"
@@ -2760,19 +2792,69 @@ st_frame_count() { # FIX48: a run whose rendered-frame count is not the scenario
     for line in '// frames demo1.dm2' '// frames demo1.dm2 0' '// frames demo1.dm2 68x' '//frames demo1.dm2 689' '// frames  demo1.dm2 689' '// frames ../x.dm2 689' \
             '// Frames demo1.dm2 689' '// FRAMES demo1.dm2 689' '// frames DEMO1.dm2 689' '// frames demo1.DM2 689' '// frames demo1.Cin 689'; do
         { printf '%s\n' '// a scenario' "$line"; cat "$tmp/scen/world.cfg"; } > "$tmp/scen/badx.cfg"
-        rep=$( (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' must be refused"; return 1; }
+        rep=$( (cfg_expect "$tmp/scen/badx.cfg" frames demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' must be refused"; return 1; }
         case $rep in *"a frames line is '// frames <demo> <count>'"*) ;; *) st_fail "'$line' must be refused by name, got: $rep"; return 1;; esac
     done
     { printf '%s\n' '// frames demo1.dm2 689' '// frames demo1.dm2 690'; cat "$tmp/scen/world.cfg"; } > "$tmp/scen/badx.cfg"
-    if (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) >/dev/null 2>&1; then st_fail "two frames lines for one demo must be refused"; return 1; fi
-    [ "$(cfg_frames "$tmp/scen/badx.cfg" water.dm2)" = "" ] || st_fail "a demo with no line has no count" || return 1
+    if (cfg_expect "$tmp/scen/badx.cfg" frames demo1.dm2) >/dev/null 2>&1; then st_fail "two frames lines for one demo must be refused"; return 1; fi
+    [ "$(cfg_expect "$tmp/scen/badx.cfg" frames water.dm2)" = "" ] || st_fail "a demo with no line has no count" || return 1
     # a frames line below the header is refused, not skipped (r1 security N3, correctness N2)
     for line in '// frames demo1.dm2 689' '  // frames demo2.dm2 100' '// Frames demo1.dm2 689'; do
         { cat "$tmp/scen/world.cfg"; printf '%s\n' "$line"; } > "$tmp/scen/badx.cfg"
-        rep=$( (cfg_frames "$tmp/scen/badx.cfg" demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' below the header must be refused"; return 1; }
+        rep=$( (cfg_expect "$tmp/scen/badx.cfg" frames demo1.dm2) 2>&1 ) && { st_fail "the frames line '$line' below the header must be refused"; return 1; }
         case $rep in *"a frames line belongs in the header comment"*) ;; *) st_fail "'$line' below the header must be refused by name, got: $rep"; return 1;; esac
     done
     rm -f "$tmp/scen/badx.cfg" "$tmp/scen/world.cfg"
+}
+st_log_line() { # FIX357: a run whose log lacks the text its scenario names fails, and says which
+    mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" rep id d line
+    local want='r_md5: models/a[b]*/tris.md2: MD5 loaded'
+    { printf '%s\n' "// log-line $want"; cat "$root/scripts/pins/scenarios/world.cfg"; } > "$tmp/scen/world.cfg"
+    # the line present, after a progress word and a carriage return as the engine prints it
+    fake_engine "$tmp/fake-log" - 'printf "models\r%s: 12 vertices\n" "$FAKE_LOG"; exit 0'
+    export PINS_BIN="$tmp/fake-log" PINS_BASEDIR="$tmp/gd"
+    id=$(run_id world 1); d="$PINS_STORE/world/metal/$id"
+    (FAKE_LOG=$want cmd_record metal world) >/dev/null 2>&1 || st_fail "a record whose log holds the line must pass" || return 1
+    [ -f "$d/complete" ] || st_fail "the record must be complete" || return 1
+    # missing, cut short, and a line the text would match only as a pattern: the same failure, naming both
+    for line in '' 'r_md5: models/a[b]*/tris.md2: drawn as MD2' 'r_md5: models/ab/trisxmd2: MD5 loaded'; do
+        rep=$( (FAKE_LOG=$line cmd_record metal world --run 2) 2>&1 ) && { st_fail "a record whose log holds only '$line' must fail"; return 1; }
+        case $rep in *"pins: the engine logged no '$want', which world.cfg names (log-line)"*"the pin in $d-r2 is incomplete"*) ;;
+            *) st_fail "the failure must name the scenario and the missing line, got: $rep"; return 1;; esac
+        [ -f "$d-r2/incomplete" ] && [ ! -f "$d-r2/complete" ] || st_fail "the record must be left incomplete" || return 1
+    done
+    # compare: each side, and a side with no log
+    (FAKE_LOG=$want cmd_record metal world --run 3) >/dev/null 2>&1 || st_fail "the third record must pass" || return 1
+    (cmd_compare metal world --ref metal --ref-id "$id-r3") >/dev/null 2>&1 || st_fail "compare must pass when both logs hold the line" || return 1
+    cp "$d/engine.log" "$tmp/log-ok"
+    echo "other" > "$d/engine.log"
+    rep=$( (cmd_compare metal world --ref metal --ref-id "$id-r3") 2>&1 ) && { st_fail "compare must fail on a candidate without the line"; return 1; }
+    case $rep in *"the candidate $d logged no '$want', which world.cfg names"*) ;; *) st_fail "compare must name the candidate and the line, got: $rep"; return 1;; esac
+    cp "$tmp/log-ok" "$d/engine.log"; rm "$d-r3/engine.log"
+    rep=$( (cmd_compare metal world --ref metal --ref-id "$id-r3") 2>&1 ) && { st_fail "compare must fail on a reference without its log"; return 1; }
+    case $rep in *"the reference $d-r3 logged no '$want', which world.cfg names"*) ;; *) st_fail "compare must name the reference and the line, got: $rep"; return 1;; esac
+    # replay
+    trace_fixture metal rec1
+    (FAKE_LOG=$want cmd_replay metal world --ref-id rec1) >/dev/null 2>&1 || st_fail "a replay whose log holds the line must pass" || return 1
+    rep=$( (FAKE_LOG='' cmd_replay metal world --ref-id rec1 --run 2) 2>&1 ) && { st_fail "a replay whose log lacks the line must fail"; return 1; }
+    case $rep in *"the engine logged no '$want', which world.cfg names"*) ;; *) st_fail "the replay must name the line, got: $rep"; return 1;; esac
+    # a line that does not parse is an error, never skipped, and stops the record before the engine
+    for line in '// log-line' '// log-line ' '//log-line x' '// log-line  x' '// log-line x ' '// Log-Line x' $'// log-line x\ty'; do
+        { printf '%s\n' "$line"; cat "$root/scripts/pins/scenarios/world.cfg"; } > "$tmp/scen/world.cfg"
+        rep=$( (PINS_DRYRUN=1 cmd_record metal world) 2>&1 ) && { st_fail "the line '$line' must be refused"; return 1; }
+        case $rep in *"a log-line line is '// log-line <text>'"*) ;; *) st_fail "'$line' must be refused by name, got: $rep"; return 1;; esac
+    done
+    { printf '%s\n' '// log-line x' '// log-line y'; cat "$root/scripts/pins/scenarios/world.cfg"; } > "$tmp/scen/world.cfg"
+    rep=$( (cfg_expect "$tmp/scen/world.cfg" log-line) 2>&1 ) && { st_fail "two log-line lines must be refused"; return 1; }
+    case $rep in *"two log-line lines"*) ;; *) st_fail "two lines must be refused by name, got: $rep"; return 1;; esac
+    { cat "$root/scripts/pins/scenarios/world.cfg"; echo '// log-line x'; } > "$tmp/scen/world.cfg"
+    rep=$( (cfg_expect "$tmp/scen/world.cfg" log-line) 2>&1 ) && { st_fail "a log-line line below the header must be refused"; return 1; }
+    case $rep in *"a log-line line belongs in the header comment"*) ;; *) st_fail "a line below the header must be refused by name, got: $rep"; return 1;; esac
+    # every scenario that sets r_md5 1 names an MD5 that loads
+    for line in $(grep -l '^set r_md5 1$' "$root"/scripts/pins/scenarios/*.cfg); do
+        case $(cfg_expect "$line" log-line) in 'r_md5: models/'*'/tris.md2: MD5 loaded') ;; *) st_fail "$(basename "$line") sets r_md5 1 and names no 'MD5 loaded' line"; return 1;; esac
+    done
+    rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record
     if (PINS_BASEDIR="$tmp/gd" PINS_BIN="$tmp/fake-hang" PINS_TIMEOUT=2 cmd_record gl1 world) >/dev/null 2>&1; then st_fail "record must fail when the engine hangs until PINS_TIMEOUT"; return 1; fi
@@ -3655,7 +3737,7 @@ cmd_selftest() {
     tver=$(src_define src/client/vid/header/refrecord.h REFREC_VERSION); tapi=$(src_define src/client/vid/header/ref.h API_VERSION)
     [ -n "$tver" ] && [ -n "$tapi" ] || die "selftest: cannot read REFREC_VERSION and API_VERSION"
     local c failed="" cases="framediff framediff_block framediff_mask compare_basic compare_bad_threshold ref_mtime missing_frame self_compare
-        two_runs incomplete record_engine frame_count timeout fallback names cmdline thresholds scenarios argcount frame_failed list
+        two_runs incomplete record_engine frame_count log_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
         scenario_lines store_place fast_fail demo_name replace engine_id metal_shim usage hidpi
         replay_args replay_pick replay_refused replay_header replay_place replay_run replay_keep replay_fail replay_compare
         replay_tools
