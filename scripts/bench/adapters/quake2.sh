@@ -43,6 +43,12 @@
 # Its pre-warm workload (adapter_prewarm, for the core's prewarm=) is the
 # case's own run with vsync=0 and seconds= cut to the time left.
 #
+# Every run records pre.metallib_target, the system version the renderer's
+# shader library was compiled for, read from the library beside the engine
+# that runs (q2_metallib_target). The Metal compiler picks the language by
+# that version, and the bundle's is not release/'s (FIX356), so bench.sh
+# compare says when the two sides of a comparison differ in it (FIX363).
+#
 # The case keys it reads:
 #   targets      make targets, for example "client game ref_metal"
 #   build_flags  make variables, NAME=value words, for example
@@ -855,19 +861,39 @@ q2_game_mode() {
 	fi
 }
 
+# q2_pre_set <name> <value>: the run's pre.<name> line. The core keeps the
+# preflight's lines in BENCH_TMP/pre and writes them into every run's
+# record, so the line replaces any earlier one there.
+q2_pre_set() {
+	_qe_p=${BENCH_TMP:?}/pre
+	_qe_n=${BENCH_TMP:?}/pre.new
+	{ grep -v "^pre\.$1=" "$_qe_p" 2> /dev/null || true; } > "$_qe_n"
+	printf 'pre.%s=%s\n' "$1" "$2" >> "$_qe_n"
+	mv "$_qe_n" "$_qe_p"
+}
+
+# q2_metallib_target <dir>: the system version the shader library of the
+# case's renderer in <dir> was compiled for, <major>.<minor>: the 16-bit
+# little-endian words at bytes 12 and 14 of the library, whose first four
+# bytes are "MTLB" (tests/check-macos-app.sh reads the same). unknown for a
+# file that is missing, cut short or no Metal library.
+q2_metallib_target() {
+	case $(q2_word renderer) in gl1-metal) _qk_f=$1/ref_gl1.metallib ;; *) _qk_f=$1/ref_metal.metallib ;; esac
+	{ od -An -v -tu1 -N16 "$_qk_f" 2> /dev/null || true; } | awk '
+		{ for (i = 1; i <= NF; i++) b[++n] = $i }
+		END {
+			if (n == 16 && b[1] == 77 && b[2] == 84 && b[3] == 76 && b[4] == 66) printf "%d.%d\n", b[13] + 256 * b[14], b[15] + 256 * b[16]
+			else print "unknown"
+		}'
+}
+
 # q2_record_game_mode <start> <end>: the run's pre.game_mode line, on, off
 # or unknown (anything else q2_game_mode gives, nothing included, is
-# unknown). The core keeps the preflight's lines in BENCH_TMP/pre and
-# writes them into every run's record, so the line replaces any earlier one
-# there.
+# unknown).
 q2_record_game_mode() {
 	_qg_v=$(q2_game_mode "$1" "$2")
 	case $_qg_v in on | off | unknown) ;; *) _qg_v=unknown ;; esac
-	_qg_p=${BENCH_TMP:?}/pre
-	_qg_n=${BENCH_TMP:?}/pre.new
-	{ grep -v '^pre\.game_mode=' "$_qg_p" 2> /dev/null || true; } > "$_qg_n"
-	printf 'pre.game_mode=%s\n' "$_qg_v" >> "$_qg_n"
-	mv "$_qg_n" "$_qg_p"
+	q2_pre_set game_mode "$_qg_v"
 	q2_say "gamepolicyd: game_mode=$_qg_v between $1 and $2"
 }
 
@@ -895,6 +921,7 @@ q2_run() {
 		q2_say "the temporary directory's path holds a character the engine cannot take; set TMPDIR"
 		return 1
 	}
+	q2_pre_set metallib_target "$(q2_metallib_target "$_qr_home")"
 	# every run starts without a saved configuration: -portable keeps it
 	# beside the binary, and the previous run's would carry its cvars over
 	rm -f "${_qr_home:?}/baseq2/config.cfg"
