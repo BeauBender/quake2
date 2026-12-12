@@ -55,7 +55,7 @@ main(void)
 	const float pres[] = { 0.0f, 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 2.9f, 3.5f, 3.999f, -0.5f, -1.0f, 4.0f, 7.0f,
 		1e9f, NAN, INFINITY, -INFINITY };
 	const int paths[] = { RM_RTG_NONE, RM_RTG_COMPUTE, RM_RTG_RENDER };
-	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f };
+	const float users[] = { 0.0f, 1.0f, 0.5f, 2.0f, -1.0f, NAN, INFINITY, -INFINITY };
 	const char *const others[] = { "gl1", "gl3", "soft", "", NULL };
 	int decided = 0;
 
@@ -94,7 +94,11 @@ main(void)
 				for (size_t u = 0; u < sizeof(users) / sizeof(users[0]); u++)
 				{
 					const int me = VidRules_RTEffective(i, "metal", available, pres[p], users[u]);
-					const int re = rm_pres_value(mode, cvar, users[u]) != 0.0f;
+					/* the four effect switches reach the renderer through rm_rt_wanted, where a value that is not
+					   finite is off (FIX247); the gun shadow is read raw, RM_Effect(r_rt_gunshadow) != 0 in
+					   rm_rtscene.c, where it is on (round 2) */
+					const float rv = rm_pres_value(mode, cvar, users[u]);
+					const int re = (i < VIDTUNE_ACCUM_ROWS) ? (isfinite(rv) && (rv != 0.0f)) : (rv != 0.0f);
 
 					CHECK(me == re, "r_presentation %g, path %d (mode %d), %s %g: the menu runs %d, the renderer %d",
 						pres[p], paths[g], mode, cvar, users[u], me, re);

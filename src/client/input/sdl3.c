@@ -1113,15 +1113,67 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 }
 
 /*
- * What the overlay draws now (TASK151): the list, and the pixels a point
- * is. None unless the touch controls are attached, and none with a
- * physical gamepad in use.
+ * Tells the menu where a mouse button was pressed, for the M_Keydown of the
+ * key event that follows (TASK175). Only on visionOS: a pinch comes as the
+ * left button at the place that was looked at. Everywhere else a button in
+ * a menu stays Enter on the current item.
+ */
+static void
+IN_MenuPointer(const SDL_MouseButtonEvent *b)
+{
+#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
+	touch_rect_t at = {b->x, b->y, 1, 1};
+	int w, h, pw, ph;
+
+	/* a connected mouse that is grabbed points at nothing: Enter, as ever */
+	if (b->which != SDL_TOUCH_MOUSEID && SDL_GetWindowRelativeMouseMode(win))
+	{
+		M_PointerPos(false, 0, 0);
+		return;
+	}
+
+	/* window points to viddef pixels, as the touch overlay is placed */
+	if (IN_TouchSync(win, &w, &h) && SDL_GetWindowSizeInPixels(win, &pw, &ph))
+	{
+		at = Touch_ToViddef(at, touch.layout.safe, SDL_GetWindowPixelDensity(win), pw, ph,
+				viddef.width, viddef.height);
+	}
+	else
+	{
+		at.w = 0;
+	}
+
+	if (!(at.w > 0))
+	{
+		at.x = at.y = -1; /* no place: on no item */
+	}
+
+	if (b->down && cls.key_dest == key_menu)
+	{
+		Com_DPrintf("Menu press at %.0f %.0f of %dx%d (%.0f %.0f points).\n",
+				at.x, at.y, viddef.width, viddef.height, b->x, b->y);
+	}
+
+	M_PointerPos(true, at.x, at.y);
+#else
+	(void)b;
+#endif
+}
+
+/*
+ * What the overlay draws now (TASK151): the list, each rectangle already
+ * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
+ * with the safe rectangle's origin where ref_metal presents viddef), so
+ * the pixels a point is are given back as 1. None unless the touch
+ * controls are attached, and none with a physical gamepad in use.
  */
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 {
 	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, count = 0;
+	int w, h, pw, ph, i, n, count = 0;
+	float density;
 
 	/* in_touch is read at start: the overlay follows what is attached */
 	if (!touch_joy || !viddef.width)
@@ -1137,13 +1189,23 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		SDL_free(all);
 	}
 
-	if (!IN_TouchSync(win, &w, &h))
+	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{
 		return 0;
 	}
 
-	*pixels_per_point = (float)viddef.width / (float)w;
-	return Touch_Drawables(&touch, !touch_in_use, list, max);
+	/* the density ref_metal places the frame by */
+	density = SDL_GetWindowPixelDensity(win);
+	n = Touch_Drawables(&touch, !touch_in_use, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, touch.layout.safe, density, pw, ph,
+				viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
 }
 
 /*
@@ -1258,6 +1320,7 @@ IN_Update(void)
 						return;
 				}
 
+				IN_MenuPointer(&event.button);
 				IN_KeyEvent(key,
 					  (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN),
 					  true);
@@ -3363,6 +3426,7 @@ IN_MatchJoyPreset(void)
  *   in_probe key <name> <0|1>     pushes the key event of a scancode (Up,
  *                                 Down, Left, Right, Return, Escape: the
  *                                 Siri Remote as keys)
+ *   in_probe text <string>        types the characters as text input (a menu field)
  *   in_probe pads                 lists the joysticks SDL has, and which
  *                                 one is the engine's gamepad
  *   in_probe state                prints where input goes, the player's
@@ -3534,6 +3598,29 @@ IN_Probe_f(void)
 		ev.key.down = down;
 		SDL_PushEvent(&ev);
 		Com_Printf("in_probe: key %s %s\n", Cmd_Argv(2), down ? "down" : "up");
+	}
+	else if (!strcmp(what, "text"))
+	{
+		/* typed characters, as the text input of a keyboard (a menu field takes these, not key events); the
+		   text of an SDL text event is a pointer, which has to outlive the event: a ring of one character each */
+		static char ring[64][2];
+		static int next;
+		const char *s = Cmd_Argv(2);
+
+		for (; *s; s++)
+		{
+			SDL_Event ev;
+
+			ring[next][0] = *s;
+			ring[next][1] = '\0';
+			SDL_zero(ev);
+			ev.type = SDL_EVENT_TEXT_INPUT;
+			ev.text.timestamp = SDL_GetTicksNS();
+			ev.text.text = ring[next];
+			next = (next + 1) % 64;
+			SDL_PushEvent(&ev);
+		}
+		Com_Printf("in_probe: text %s\n", Cmd_Argv(2));
 	}
 	else if (!strcmp(what, "pads"))
 	{

@@ -11,18 +11,33 @@ ships with releases; `docs/` (this directory) is for working on the code.
 - `scripts/test.sh`: the gate. Every commit must pass it. It runs
   `tests/check-*.sh` through `scripts/gate-checks.sh`, `GATE_JOBS` at a time
   (default half the CPUs; `GATE_JOBS=1` runs them one after another), each
-  check's log printed whole in the glob's order with its wall time (self-test
-  `tests/check-gate-parallel.sh`), then builds `q2ded` and the game module and
-  ends with `make test`, the unit-test suite.
+  check's log printed whole with its wall time, the quick checks' first and
+  each group in the glob's order (self-test `tests/check-gate-parallel.sh`), then builds `q2ded` and the game module and
+  ends with `make test`, the unit-test suite. The quick text checks run first
+  and a red one stops the gate before the slow stage (`gate_quick`); of the
+  slow harness self-tests it runs only those a changed path can affect, as a
+  pull request's CI does (`tests/ci-map.txt`; `GATE_ALL=1` runs them all). Each run appends one
+  line (wall time, outcome, selection, load) to `gate-times.jsonl` in the git
+  common directory, outside the tracked tree; `scripts/gate-times.sh --since
+  <time>` summarises it (`doc/085_unittests.md`).
 - Platforms: only Apple platforms are built and tested; other platforms are
   unmaintained (`docs/decisions/0008-apple-platforms-only.md`). CI runs the
-  macOS test build, CodeQL and Cppcheck. Both CodeQL analyses (C and
-  Actions) run on every push to `main`; a pull request skips them only when
-  it is documentation only, every changed file being Markdown under `doc/` or
-  `docs/` or at the top level, and anything else runs them
+  macOS test build, CodeQL and Cppcheck. The Actions analysis runs on every
+  push to `main`; a pull request skips both analyses only when it is
+  documentation only, every changed file being Markdown under `doc/` or
+  `docs/` or at the top level. The C analysis (a macOS runner) runs on a
+  pull request, and on a push of one commit to `main`, only when a changed
+  path is an input of its Build step (`src/`, `third_party/`, the makefiles,
+  `scripts/rt/`, `.github/`, `.gitattributes`) or one the trace in the
+  script's header cannot place; anything unexpected runs both
   (`.github/scripts/codeql-changes.sh`, tested by
-  `tests/check-codeql-changes.sh`). Cppcheck always runs. A newer push to a
-  pull request cancels the older run (`docs/runbook/FIX66.md`).
+  `tests/check-codeql-changes.sh`; PERF4). Cppcheck always runs. A newer
+  push to a pull request cancels the older run (`docs/runbook/FIX66.md`).
+  The harness group of the invariants (`invariants_macos (harness)`) is a
+  job of its own: a pull request whose change selects no harness check
+  skips it, so it takes no macOS runner, decided on an `ubuntu-latest`
+  runner by `.github/scripts/harness-select.sh`; a push to `main` and the
+  nightly run always run it.
 - Card labels: `.github/workflows/card-close-labels.yml` runs when the owner
   closes an issue, by any route (the ship path, `gh issue close`, the web
   UI), and edits it only if it is still closed when the run starts. A card
@@ -58,17 +73,18 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `docs/plans/` | Plan anchors for multi-card work; cards cite them. The presentation modes of `ref_metal` (stock, enhanced, retro, RT-primary): [`docs/plans/presentation-modes.md`](plans/presentation-modes.md). HDR output on EDR displays (`r_hdr`): [`docs/plans/hdr-output.md`](plans/hdr-output.md). The settings optimizer (`optimize`, the player's ranked priorities and target; decision 0014): [`docs/plans/settings-optimizer.md`](plans/settings-optimizer.md) |
 | `docs/runbook/` | What each card measured, one file per card (`<CARD>.md`). A card writes its results there and adds only its one line to [`docs/runbook/INDEX.md`](runbook/INDEX.md), which is merged by union; the shared runbook, `docs/plans/metal-port-harness.md`, keeps the method; see its [README](runbook/README.md) |
 | `docs/decisions/` | Decision records: what was decided, why, and what it costs |
-| `docs/audits/` | Audit write-ups: the [small vendored files](audits/small-vendored.md), the [asset-loader malformed-input audit](audits/asset-loaders.md) and the [network message parser audit](audits/network-parsers.md) |
+| `docs/audits/` | Audit write-ups: the [small vendored files](audits/small-vendored.md), the [asset-loader malformed-input audit](audits/asset-loaders.md) the [network message parser audit](audits/network-parsers.md) and the [ray-traced effects' GPU time](audits/rt-performance.md) (a skeleton until the TASK243 window) |
 | `docs/analysis/` | Measured inventories of existing code that plans and cards cite |
 | `docs/reviews/` | Architecture reviews over a window of merges (`/dev-loop:arch-review`), one file per review; each finding has a stable `AR-##` id that its card cites |
 | `docs/DEPENDENCIES.md` | Every external library and vendored file, and its status |
 | `third_party/SDL3/` | SDL 3 source, byte-identical to the upstream release tarball and verified against `MANIFEST.sha256` by `scripts/check-vendored.sh`; built on macOS by `third_party/sdl3.make`. Provenance and update procedure in its `README.md` |
 | `scripts/ios-sim.sh` | The iOS simulator app on a throwaway device: `smoke` builds it with synthetic data and checks from the engine's log and frame that it reaches the console; see `doc/020_installation.md` |
 | `scripts/ios/` | `smokepak.py`, the synthetic pak of the iOS smoke run (a palette, a console font with transparent glyphs and a console background, made from formulas) |
-| `stuff/ios/` | `Info.plist.in`, the iOS app bundle's template, filled in by `make ios` |
+| `stuff/ios/` | `Info.plist.in`, `Info-tvos.plist.in` and `Info-visionos.plist.in`, the app bundles' templates for iPhone and iPad, Apple TV and Vision Pro, filled in by `make ios` |
+| `stuff/macos/` | `Info.plist.in`, the template of the bundle `make macos-app` builds |
 | `scripts/pins.sh`, `scripts/pins/` | The renderer pin harness: record frames per scenario, compare renderers, make and publish pull-request evidence (`evidence.py`); user page `doc/100_renderpins.md`, procedure in `docs/plans/metal-port-harness.md` |
-| `scripts/bench/` | The bench harness: `bench.sh`, its one entry point (a host-wide lock for heavy work, the host token and build-inputs id, a per-host store of measured baselines outside the repository, drift and compare); `core/` names no game, `adapters/` and `cases/` do (the `null` ones are for the self-test `tests/check-bench.sh`); plan [`docs/plans/bench-harness.md`](plans/bench-harness.md), commands in `doc/085_unittests.md` |
-| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts (a command in a process group of its own, stopped TERM first, KILL after a grace); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md` |
+| `scripts/bench/` | The bench harness: `bench.sh`, its one entry point (a host-wide lock for heavy work, granted by `scripts/lib/grant.c` for the resources a job declares ([record 0017](decisions/0017-declared-lock-needs.md)), the host token and build-inputs id, a per-host store of measured baselines outside the repository, drift and compare); `core/` names no game, `adapters/` and `cases/` do (the `null` ones are for the self-test `tests/check-bench.sh`); plan [`docs/plans/bench-harness.md`](plans/bench-harness.md), commands in `doc/085_unittests.md` |
+| `scripts/lib/` | `bounded.py`, the bounded-run primitive of the Python scripts (a command in a process group of its own, stopped TERM first, KILL after a grace); the guard and probe in `tests/check-bounded-run.sh`, see `docs/runbook/FIX186.md`. `outpath.py`, the one output-path refusal of the report tools. `supervise.c` and `supervise.sh`, the process supervisor, built on first use into a tool cache ([record 0016](decisions/0016-harness-supervision.md)). `grant.c` and `grant.sh`, the grant behind the bench lock, built the same way; self-test `tests/check-grant.sh` |
 | `scripts/metalfx-report.sh`, `scripts/metalfx-report/` | A local HTML report comparing the MetalFX scalers, frame generation and the denoiser on the Mac it runs on; never committed or uploaded; procedure in `docs/runbook/TASK114.md`, self-test `tests/check-metalfx-report.sh` |
 | `tests/` | Repo invariants (`check-*.sh`), run by the gate and each runnable on its own; `baselines/` freezes the upstream gaps they tolerate; `pins/` holds the C driver `check-pins-latch.sh` builds; `refrecord/` holds the record-format test `check-refrecord.sh` builds; `metal/` holds the Metal shim host test `check-metal-shim.sh` builds and the `ref_metal` host test `check-ref-metal.sh` builds; `image/` holds the image decoder host test `check-image-decoder.sh` builds; `menu/` holds the video menu host test `check-video-menu.sh` builds |
 | `tests/unit/` | The unit-test suite: hand-written runner (`test.h`, `main.c`), one `test_*.c` per area, the client stubs (`stub_client.c`, `stub_client_full.c`) that let `cl_download.c`, the message parser, handshake, entity, HUD and sound-frontend files link without SDL; built and run by `make test` (in the gate); see `doc/085_unittests.md` |

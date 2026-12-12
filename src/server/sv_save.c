@@ -111,7 +111,9 @@ CopyFile(char *src, char *dst)
 	fclose(f2);
 }
 
-void
+/* False, with a line, when dst's directory cannot be made (a file is
+   where it goes): nothing has been copied then. */
+qboolean
 SV_CopySaveGame(char *src, char *dst)
 {
 	char name[MAX_OSPATH], name2[MAX_OSPATH];
@@ -125,7 +127,13 @@ SV_CopySaveGame(char *src, char *dst)
 	/* copy the savegame over */
 	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), src);
 	Com_sprintf(name2, sizeof(name2), "%s/save/%s/server.ssv", FS_Gamedir(), dst);
-	FS_CreatePath(name2);
+
+	if (!FS_CreatePathTry(name2))
+	{
+		Com_Printf("Couldn't make the savegame directory for %s\n", dst);
+		return false;
+	}
+
 	CopyFile(name, name2);
 
 	Com_sprintf(name, sizeof(name), "%s/save/%s/game.ssv", FS_Gamedir(), src);
@@ -156,6 +164,8 @@ SV_CopySaveGame(char *src, char *dst)
 	}
 
 	Sys_FindClose();
+
+	return true;
 }
 
 void
@@ -459,7 +469,10 @@ SV_Loadgame_f(void)
 
 	fclose(f);
 
-	SV_CopySaveGame(Cmd_Argv(1), "current");
+	if (!SV_CopySaveGame(Cmd_Argv(1), "current"))
+	{
+		return;
+	}
 
 	SV_ReadServerFile();
 
@@ -523,7 +536,11 @@ SV_Savegame_f(void)
 	SV_WriteServerFile(false);
 
 	/* copy it off */
-	SV_CopySaveGame("current", dir);
+	if (!SV_CopySaveGame("current", dir))
+	{
+		Com_Printf("The save was not made.\n");
+		return;
+	}
 
 	Com_Printf("Done.\n");
 }

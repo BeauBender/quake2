@@ -19,7 +19,7 @@
  * Reads uncompressed 24/32-bit TGA (type 2), the format the engine's pin
  * capture writes; a frame with no pixels (width or height 0) is refused (3).
  * An image it writes is never written through a symbolic link or over
- * anything but a regular file, and is at most 65535 pixels each way. Portable C99, no dependencies: cc -O2 -o framediff framediff.c
+ * anything but a regular file, and is at most 65535 pixels each way. Portable C99, no dependencies: cc -std=gnu99 -O2 -Wall -Wextra -Werror -o framediff framediff.c -lm
  *
  *   framediff A.tga B.tga [--threshold T] [--bad-threshold B] [--mask M.tga]
  *                                             compare (default T = 0.02, B = 0.005)

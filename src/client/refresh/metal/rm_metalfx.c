@@ -32,16 +32,16 @@
 #include <string.h>
 
 #include "header/rm_metalfx.h"
+#include "common/rm_dn_reader.h"
+#include "common/rm_fx_reader.h"
+
+_Static_assert(RM_FX_READ_MAX == RM_FX_MAX, "the shared scaler reader clamps to RM_FX_MAX");
 
 int
 rm_fx_mode_of(float v)
 {
-	if (!isfinite(v) || (v < 0.0f))
-	{
-		return RM_FX_OFF;
-	}
-
-	return (v >= (float)RM_FX_MAX) ? RM_FX_MAX : (int)v;
+	/* the one reader, common/rm_fx_reader.h, which the video menu reads too */
+	return rm_fx_read(v);
 }
 
 int
@@ -432,12 +432,8 @@ rm_fx_fallback_format(const char *what, int asked, int got, const char *why, cha
 int
 rm_dn_of(float v)
 {
-	if (!isfinite(v) || (v < 1.0f))
-	{
-		return RM_DN_OFF;
-	}
-
-	return (v < 2.0f) ? RM_DN_BILATERAL : RM_DN_METALFX;
+	/* the one reader, common/rm_dn_reader.h, which the video menu reads too */
+	return rm_dn_read(v);
 }
 
 int

@@ -38,6 +38,14 @@ set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 
+# The gate (scripts/test.sh) runs this check once, under check-identity-env's
+# hostile git environment, which unsets this variable for its run (TASK305);
+# CI and a run by hand have it unset and run every case here.
+if [ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" = 1 ] && [ -x tests/check-identity-env.sh ]; then
+	echo "check-pre-push-hook: ok (left to check-identity-env in this gate, which runs every case under a hostile git environment)"
+	exit 0
+fi
+
 hook=$(pwd)/.githooks/pre-push
 [ -x "$hook" ] || { echo "check-pre-push-hook: .githooks/pre-push is missing or not executable"; exit 1; }
 

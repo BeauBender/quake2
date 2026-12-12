@@ -28,6 +28,7 @@
 #endif
 
 #include "header/touch.h"
+#include "../refresh/metal/common/rm_safe_area.h"
 
 /* Button zone to the gamepad button it presses; -1 for none. */
 static const int zone_button[TZ_ALL] = {
@@ -599,6 +600,34 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	}
 
 	return s;
+}
+
+touch_rect_t
+Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
+{
+	rm_inset_t in;
+	rm_present_t p;
+
+	if (!(density > 0.0f) || pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0)
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	/*
+	 * The renderer's rule, one copy (common/rm_safe_area.h): the insets
+	 * from the safe rectangle (none when refused), then the frame 1:1 on
+	 * the rectangle's bottom-left corner, cropped to it. A window pixel
+	 * (px, py) is frame pixel (px - dst_x, py - dst_y + src_y).
+	 */
+	rm_safe_area_insets(safe.x, safe.y, safe.w, safe.h, density, pw, ph, &in);
+
+	if (!rm_safe_area_region(vw, vh, pw, ph, &in, &p))
+	{
+		return Rect(0, 0, 0, 0);
+	}
+
+	return Rect(r.x * density - (float)p.dst_x, r.y * density - (float)(p.dst_y - p.src_y),
+			r.w * density, r.h * density);
 }
 
 int

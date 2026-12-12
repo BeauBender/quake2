@@ -51,6 +51,19 @@ if [ -n "$hits" ]; then
 	fail=1
 fi
 
+# WITH_RPATH put '@executable_path/lib' (or $ORIGIN/lib) on the client's
+# runpath, so a lib/ next to the binary shadowed a system library: a library
+# injection point. The switch and any -rpath linker flag stay out of the
+# Makefile.
+rc=0
+hits=$(git grep -nE 'WITH_RPATH|-rpath' -- Makefile 2>/dev/null) || rc=$?
+grep_status "$rc"
+if [ -n "$hits" ]; then
+	echo "check-removed-deps: an rpath (library injection point) in the Makefile:"
+	echo "$hits" | sed 's/^/  /'
+	fail=1
+fi
+
 # SDL2 has to be caught by every route, so this scan ignores case: the name
 # in any spelling (sdl2-config, libSDL2, -lSDL2, WITH_SDL2, glimp_sdl2,
 # input/sdl2, sdl2-compat), a version test written for 2.x

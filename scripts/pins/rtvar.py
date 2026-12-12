@@ -13,7 +13,7 @@
 #                  [--size WxH] [--bin PATH] [--replace] [--clip-ms N]
 #   rtvar.py selftest                                 no engine, no game data
 #
-# run refuses an --out inside a git work tree (scripts/metalfx-report/mfx.py check_out_path, called
+# run refuses an --out inside a git work tree (scripts/lib/outpath.py check_out_path, called
 # here in-process, and the path it returns is the one used), and so does pins.sh for the store,
 # which is <out>/store (so no view may be named store). A complete record of the same pin id already
 # in the store is used again unless --replace is given, so a run can be split by --views. Every check
@@ -27,10 +27,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-sys.path.insert(1, os.path.join(ROOT, "scripts", "metalfx-report"))
+sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))
 import evidence as ev  # noqa: E402
-import mfx  # noqa: E402  (check_out_path, sh_group, git_env)
-import bounded  # noqa: E402  (scripts/lib, on the path mfx put it on: the bounded-run primitive, FIX186)
+import outpath  # noqa: E402  (scripts/lib: check_out_path, sh_group, git_env, TASK289)
+import bounded  # noqa: E402  (scripts/lib: the bounded-run primitive, FIX186)
 
 PINS = os.path.join(ROOT, "scripts", "pins.sh")
 MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")
@@ -192,13 +192,13 @@ def check_validation(log, label):
 
 def record(a, key, scen):
     """The pin directory of one record, recorded now or found complete in the store. Each pins.sh
-    runs in a process group of its own (mfx.sh_group), stopped whole on a timeout or a signal: the
+    runs in a process group of its own (outpath.sh_group), stopped whole on a timeout or a signal: the
     engine under it included, not only the lock shell. The timeout counts from the start of pins.sh,
     the host-lock wait included: pins.sh takes the lock itself, so this side cannot tell when it is
     taken."""
     env = pins_env(a, key)
     dry = dict(env, PINS_DRYRUN="1")
-    rc, out = mfx.sh_group([PINS, "record", "metal", scen], env=dry, timeout=120)
+    rc, out = outpath.sh_group([PINS, "record", "metal", scen], env=dry, timeout=120)
     m = re.search(r"\+set pins_dir (\S+)", out)
     if rc != 0 or not m:
         raise Bad("pins.sh record %s (dry run) failed: %s" % (scen, out.strip()[-300:]))
@@ -208,7 +208,7 @@ def record(a, key, scen):
         print("rt-variations: %s: using the complete record %s" % (scen, rel))
     else:
         cmd = [PINS, "record", "metal", scen] + (["--replace"] if a.replace else [])
-        rc, out = mfx.sh_group(cmd, env=env, timeout=RECORD_TIMEOUT)
+        rc, out = outpath.sh_group(cmd, env=env, timeout=RECORD_TIMEOUT)
         if rc != 0:
             out = out.strip()  # the reason leads, the path after it: keep both ends of a long message
             raise Bad("pins.sh record %s failed: %s" % (scen, out if len(out) <= 700 else out[:350] + " ... " + out[-350:]))
@@ -282,14 +282,14 @@ def write(path, data):
 
 
 def out_path(path):
-    """The output folder a run writes to: the very path mfx.check_out_path checked and returned
+    """The output folder a run writes to: the very path outpath.check_out_path checked and returned
     (no whitespace trimmed, no second spelling), after a refusal of any whitespace or control
     character in it."""
     if OUT_BAD_RE.search(path):
         raise Bad("the output path must hold no whitespace or control character")
     try:
-        return mfx.check_out_path(path)
-    except mfx.Refuse as e:
+        return outpath.check_out_path(path)
+    except outpath.Refuse as e:
         raise Bad("the output path is refused: %s" % e)
 
 
@@ -561,6 +561,8 @@ def cmd_selftest(a):
         shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))
         os.makedirs(os.path.join(tree, "scripts", "lib"))  # the Python bounded-run primitive mfx.py imports
         shutil.copy2(os.path.join(ROOT, "scripts", "lib", "bounded.py"), os.path.join(tree, "scripts", "lib"))
+        # and the output-path refusal mfx.py and this file import (TASK289)
+        shutil.copy2(os.path.join(ROOT, "scripts", "lib", "outpath.py"), os.path.join(tree, "scripts", "lib"))
         # and the process supervisor bench_bounded runs the engine under (TASK221), beside the copy
         # of scripts/bench as in a checkout: without it pins.sh's record stops, "cannot find the
         # process supervisor"
@@ -605,8 +607,8 @@ def cmd_selftest(a):
             os.chmod(p, 0o755)
             return p
 
-        # the caller's git hook variables and git config never reach a run (mfx.git_env)
-        env = dict(mfx.git_env(), PINS_BIN=stub("quake2"), PINS_BASEDIR=os.path.join(tmp, "gd"), BENCH_LOCK="0")
+        # the caller's git hook variables and git config never reach a run (outpath.git_env)
+        env = dict(outpath.git_env(), PINS_BIN=stub("quake2"), PINS_BASEDIR=os.path.join(tmp, "gd"), BENCH_LOCK="0")
         for k in ("PINS_SEED", "PINS_STORE", "PINS_DEMO", "PINS_EVERY", "PINS_WIDTH", "PINS_HEIGHT", "MTL_DEBUG_LAYER"):
             env.pop(k, None)
         tool = os.path.join(tree, "scripts", "rt-variations.sh")
@@ -745,7 +747,7 @@ def cmd_selftest(a):
         repo = os.path.join(tmp, "repo")
         os.makedirs(repo)
         g = subprocess.run(["git", "init", "-q", repo], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           env=mfx.git_env())
+                           env=outpath.git_env())
         ok(g.returncode == 0, "git init")
         n = len(calls())
         for bad, what in ((os.path.join(repo, "x"), "inside a git work tree"), ("rel/out", "relative"),

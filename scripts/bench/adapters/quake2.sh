@@ -21,6 +21,12 @@
 #   BENCH_Q2_LOGS     a directory, outside any repository, that keeps a copy
 #                     of every run's engine log (text only: no frame, no
 #                     trace). Default: unset, the logs go with the run
+#   BENCH_Q2_DEMOS    a directory that holds the demos a case names with demo=
+#                     that the game data lacks (anything but demo1.dm2 to
+#                     demo3.dm2): the file is copied into the run's
+#                     release/baseq2/demos/, and its sha256 is a pre. line.
+#                     A demo that is named and not there refuses the case.
+#                     Local files, never committed. Default: unset
 #   BENCH_Q2_CAPS     a file of capability lines (physical-gpu=yes,
 #                     raytracing=no, metalfx=yes, metalfx-temporal=yes,
 #                     display-hz=60) read in place of the system probe, for
@@ -60,9 +66,30 @@
 #                                after launch, and quits at its next frame
 #     fullscreen=0|1             vid_fullscreen (0)
 #     hidpi=0|1                  vid_highdpiaware (0)
+#     bundle=0|1                 run the engine from the macOS app bundle
+#                                (make macos-app, TASK247) instead of
+#                                release/quake2, so that Game Mode can turn
+#                                on in a fullscreen=1 case; the targets must
+#                                include macos-app. The engine is started
+#                                directly (not through open), so the run
+#                                stays bounded and its output stays in the
+#                                log. The run records pre.game_mode=on, off
+#                                or unknown: what gamepolicyd logged between
+#                                the launch and the end ("Game mode status is
+#                                now on" or "Game mode is on"; off likewise;
+#                                "paused" alone, none, or no log, is
+#                                unknown). The log is always the system's:
+#                                no variable replaces it
+#                                (q2_gamepolicyd_log)
 #     pace=timedemo|own          timedemo 1 or 0 (timedemo)
 #     maxfps=<n>                 vid_maxfps
-#     demo=<name>.dm2            what +demomap plays (demo1.dm2)
+#     demo=<name>.dm2            what +demomap plays (demo1.dm2); one the game
+#                                data lacks comes from BENCH_Q2_DEMOS
+#     env.MTL_GPU_TIME=1         the engine runs with MTL_GPU_TIME set (the
+#                                renderer prints each command buffer's GPU
+#                                time), so it is in the case hash; the only
+#                                environment variable a case may set, and
+#                                one the caller may not set (preflight)
 #     scenario=<name>            the set lines of a pin scenario,
 #                                scripts/pins/scenarios/<name>.cfg of the
 #                                measured commit (part of the inputs id),
@@ -107,6 +134,43 @@
 #                                the frames that traced a ray
 #   rtao_ms, rtao_ms_p90, rtao_ms_n
 #                                the AO pass's GPU time per frame
+#   gpu_frame_ms, _p90, _p95, _n the GPU time of a frame (env.MTL_GPU_TIME=1):
+#                                the sum of the "ref_metal: gpu_ms" lines up
+#                                to and including each one that ends in
+#                                "frame" (a frame split around the MetalFX
+#                                scaler under metal_stats 2 is several
+#                                lines), for the frames past skip= and
+#                                before the timedemo line: the engine keeps
+#                                drawing after the demo ends, and those
+#                                frames are not the demo's. p95 is nearest
+#                                rank, as p90 is
+#   gpu_frame_ms_lit, gpu_frame_ms_unlit (each with _p90, _p95, _n)
+#                                (TASK265) the same frames split by whether the
+#                                shadow pass ran on them: a frame is lit when
+#                                an "rt shadows: frame" line comes after its
+#                                last gpu_ms line and before the next frame's
+#                                (the pass's line is printed during the next
+#                                frame, FIX235), only with r_rt_stats 2 and a
+#                                shadow line in the log; a line after the
+#                                timedemo line names no counted frame
+#   rtdt_ms, rtmodels_ms, rtwater_ms (each with _p90, _p95, _n)
+#                                the GPU time per frame of RT7's temporal
+#                                pass ("rt direct temporal"), of the
+#                                RT-primary model pass ("rt models") and of
+#                                the water pass ("rt water"), past skip=
+#                                lines and after_frame= frames (r_rt_stats 2)
+#   fullscreen, drawable_w, drawable_h
+#                                the window the engine made: vid_fullscreen
+#                                of its last "Setting mode" line (0 after a
+#                                fall back to a window) and its last
+#                                "Drawable size" line. A case with
+#                                fullscreen=1 whose engine did not make a
+#                                full screen window is refused (the run
+#                                fails), not measured in a window
+#   stage_shadows, stage_ao      1 when the last path line of the effect
+#                                says the render stage ("rt shadows: render
+#                                stage"), 0 for the compute dispatch; none
+#                                without such a line (r_rt_stage)
 # The engine prints no time per frame, so the counting window of the pass
 # times is in frames (skip, after_frame); the presented rate has its window
 # of seconds in the engine (metal_rate_start).
@@ -191,10 +255,11 @@ q2_check_settings() {
 		case $_qs_n in
 		renderer) case $_qs_v in metal | gl1-metal) ;; *) _qs_ok=0 ;; esac ;;
 		size) printf '%s\n' "$_qs_v" | grep -E -q '^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$' || _qs_ok=0 ;;
-		vsync | fullscreen | hidpi) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
+		vsync | fullscreen | hidpi | bundle) case $_qs_v in 0 | 1) ;; *) _qs_ok=0 ;; esac ;;
 		pace) case $_qs_v in timedemo | own) ;; *) _qs_ok=0 ;; esac ;;
 		seconds) q2_uint_in "$_qs_v" 1 3600 || _qs_ok=0 ;;
 		maxfps) q2_uint_in "$_qs_v" 1 100000 || _qs_ok=0 ;;
+		env.MTL_GPU_TIME) [ "$_qs_v" = 1 ] || _qs_ok=0 ;;
 		skip | after_frame) q2_uint_in "$_qs_v" 0 1000000 || _qs_ok=0 ;;
 		seed) printf '%s\n' "$_qs_v" | grep -E -q '^(0|[1-9][0-9]{0,8})$' || _qs_ok=0 ;;
 		demo) printf '%s\n' "$_qs_v" | grep -E -q '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.dm2$' && q2_safe "$_qs_v" || _qs_ok=0 ;;
@@ -421,6 +486,33 @@ q2_quiet() {
 	return "$_qz_bad"
 }
 
+# q2_demo_src: the file a case's demo= names in BENCH_Q2_DEMOS; prints its
+# path. Nothing for a demo the game data has (none named, or demo1.dm2 to
+# demo3.dm2). Says why and fails for a demo that is named and not there:
+# a missing demo is a refusal, never a quiet fall back to another demo.
+q2_demo_src() {
+	_qy=$(q2_word demo)
+	case $_qy in
+	'' | demo1.dm2 | demo2.dm2 | demo3.dm2) return 0 ;;
+	esac
+	if [ -z "${BENCH_Q2_DEMOS:-}" ]; then
+		q2_say "the case plays $_qy, which the game data lacks, and BENCH_Q2_DEMOS names no directory"
+		return 1
+	fi
+	case $BENCH_Q2_DEMOS in
+	/*) ;;
+	*)
+		q2_say "BENCH_Q2_DEMOS must be an absolute path"
+		return 1
+		;;
+	esac
+	if [ ! -f "$BENCH_Q2_DEMOS/$_qy" ]; then
+		q2_say "the case plays $_qy, and BENCH_Q2_DEMOS holds no such file"
+		return 1
+	fi
+	printf '%s/%s\n' "$BENCH_Q2_DEMOS" "$_qy"
+}
+
 adapter_inputs_paths() {
 	printf '%s\n' Makefile src third_party
 	git ls-tree --name-only "$1" 2> /dev/null | grep -E '^[A-Za-z0-9._-]+\.make$' || true
@@ -443,7 +535,28 @@ adapter_preflight() {
 		_qp_bad=1
 	fi
 	echo pre.metal_debug_layer=off
+	# the engine prints a line for each command buffer when MTL_GPU_TIME is
+	# set at all (whatever its value), and the aid idles the GPU between
+	# frames: a case asks for it with env.MTL_GPU_TIME=1, so it is in the
+	# case's hash, and a caller's own is refused
+	if [ -n "${MTL_GPU_TIME+x}" ]; then
+		q2_say "MTL_GPU_TIME is set: a case asks for it with env.MTL_GPU_TIME=1, so that it is in the case's hash"
+		_qp_bad=1
+	fi
+	if [ "$(q2_word env.MTL_GPU_TIME)" = 1 ]; then echo pre.mtl_gpu_time=on; else echo pre.mtl_gpu_time=off; fi
 	if q2_basedir > /dev/null; then echo pre.basedir=ok; else _qp_bad=1; fi
+	_qp_demo=$(q2_demo_src) || _qp_bad=1
+	if [ -n "$_qp_demo" ]; then
+		_qp_h=$(shasum -a 256 < "$_qp_demo" 2> /dev/null | awk '{ print $1 }')
+		case $_qp_h in
+		*[!0-9a-f]* | '') _qp_h=unknown ;;
+		esac
+		printf 'pre.demo=%s\npre.demo_sha256=%s\n' "$(q2_word demo)" "$_qp_h"
+		[ "$_qp_h" != unknown ] || {
+			q2_say "cannot hash the demo"
+			_qp_bad=1
+		}
+	fi
 	[ "$_qp_bad" -eq 0 ] || return 1
 	q2_quiet || return 1
 	printf 'pre.renderer=%s\n' "$(q2_word renderer)"
@@ -510,7 +623,7 @@ q2_builds() {
 # switches, and make's flags from a parent make.
 Q2_BUILD_ENV='CC CFLAGS CPPFLAGS LDFLAGS LDLIBS INCLUDE DEBUG ASAN UBSAN COVERAGE WERR
 METAL_SHADERS NO_SDL_GYRO PKG_CONFIG STATIC_MODULES STATIC_RENDERER STATIC_ROOT
-YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH
+YQ2_ARCH YQ2_OSTYPE MINGW_CHOST SOURCE_DATE_EPOCH MACOS_BUNDLE_ID MACOS_MIN
 MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKELEVEL MAKEOVERRIDES'
 
 adapter_build() {
@@ -580,8 +693,15 @@ adapter_build() {
 		q2_say "the build failed (status $_qb_st)"
 		return 1
 	fi
-	rm -rf "${_qb_d:?}/release"
+	rm -rf "${_qb_d:?}/release" "${_qb_d:?}/Quake2.app"
 	cp -R "$_qb_e/tree/release" "$_qb_d/release" || return 1
+	if [ "$(q2_word bundle)" = 1 ]; then
+		[ -d "$_qb_e/tree/build/release/Quake2.app" ] || {
+			q2_say "bundle=1, and the build made no build/release/Quake2.app (the targets need macos-app)"
+			return 1
+		}
+		cp -R "$_qb_e/tree/build/release/Quake2.app" "$_qb_d/Quake2.app" || return 1
+	fi
 	_qb_s=$(q2_word scenario)
 	if [ -n "$_qb_s" ]; then
 		git show "$_qb_c:scripts/pins/scenarios/$_qb_s.cfg" > "$_qb_d/scenario.cfg" 2> /dev/null || {
@@ -638,8 +758,12 @@ q2_scenario_args() {
 	done < "$_qa_out"
 }
 
-# q2_check_log <log>: the run used the case's renderer, and the engine
-# reports each capability the case requires; says what is missing.
+# q2_check_log <log> [prewarm]: the run used the case's renderer, and the engine
+# reports each capability the case requires; says what is missing. A timed run
+# of a timedemo (pace is not own) must have printed the timedemo line before
+# the TERM: with none, the demo did not end in seconds=, and a frame time over
+# part of it is not the demo's (FIX248). A pre-warm piece is cut short by
+# design, is not timed, and is not asked for the line.
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -659,6 +783,20 @@ q2_check_log() {
 	esac
 	if grep -q 'crashed! This should not happen' "$1"; then
 		q2_say "the engine crashed"
+		return 1
+	fi
+	if [ "${2:-}" != prewarm ] && [ "$(q2_word pace)" != own ] &&
+		! grep -Eq '(^|[^0-9.])[0-9]+ frames, [0-9]+(\.[0-9]+)? seconds: [0-9]+(\.[0-9]+)? fps$' "$1"; then
+		q2_say "the timedemo did not end before the TERM (seconds=$(q2_word seconds)): the log has no timedemo line, so a frame time would be over part of the demo; raise seconds="
+		return 1
+	fi
+	# the window the case asked for is the one the engine made: its last "Setting mode" line says
+	# vid_fullscreen (0 after a fall back to a window); a case that asks for full screen and finds
+	# none, or a 0, is refused rather than measured windowed
+	_ql_fs=$(sed -n 's/.*Setting mode -\{0,1\}[0-9]*: [0-9]*x[0-9]* (vid_fullscreen \([0-9]*\)).*/\1/p' "$1" | sed -n '$p')
+	_ql_want=$(q2_word fullscreen)
+	if [ "${_ql_want:-0}" = 1 ] && [ "${_ql_fs:-0}" != 1 ]; then
+		q2_say "the case asks for full screen (vid_fullscreen 1) and the engine's window was not: its last mode line says vid_fullscreen ${_ql_fs:-nothing}"
 		return 1
 	fi
 	for _ql_q in $(bench_case_get requires); do
@@ -687,14 +825,70 @@ q2_check_log() {
 	done
 }
 
+# q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
+# the two local times ("YYYY-MM-DD HH:MM:SS"; log show --start and --end).
+# Always the system's log: no variable names a file in its place, so an
+# inherited one cannot stand in for a real run's (the self-test redefines
+# this function inside its own subshell instead).
+q2_gamepolicyd_log() {
+	bench_bounded 120 /usr/bin/log show --start "$1" --end "$2" --predicate 'process == "gamepolicyd" AND eventMessage CONTAINS[c] "game mode"'
+}
+
+# q2_game_mode <start> <end>: on, off or unknown, from what gamepolicyd
+# logged between the two times (q2_gamepolicyd_log). "Game mode status is
+# now on" (macOS 26) or "Game mode is on" anywhere in the window is on;
+# else the same for off; anything else ("paused" alone, no line, a log that
+# cannot be read) is unknown. There is no public API for the state
+# (docs/runbook/TASK247.md).
+q2_game_mode() {
+	_qg_f=${BENCH_TMP:?}/quake2-gamepolicyd
+	q2_gamepolicyd_log "$1" "$2" > "$_qg_f" 2> /dev/null || {
+		echo unknown
+		return 0
+	}
+	if grep -q -i -e 'game mode status is now on' -e 'game mode is on' "$_qg_f"; then
+		echo on
+	elif grep -q -i -e 'game mode status is now off' -e 'game mode is off' "$_qg_f"; then
+		echo off
+	else
+		echo unknown
+	fi
+}
+
+# q2_record_game_mode <start> <end>: the run's pre.game_mode line, on, off
+# or unknown (anything else q2_game_mode gives, nothing included, is
+# unknown). The core keeps the preflight's lines in BENCH_TMP/pre and
+# writes them into every run's record, so the line replaces any earlier one
+# there.
+q2_record_game_mode() {
+	_qg_v=$(q2_game_mode "$1" "$2")
+	case $_qg_v in on | off | unknown) ;; *) _qg_v=unknown ;; esac
+	_qg_p=${BENCH_TMP:?}/pre
+	_qg_n=${BENCH_TMP:?}/pre.new
+	{ grep -v '^pre\.game_mode=' "$_qg_p" 2> /dev/null || true; } > "$_qg_n"
+	printf 'pre.game_mode=%s\n' "$_qg_v" >> "$_qg_n"
+	mv "$_qg_n" "$_qg_p"
+	q2_say "gamepolicyd: game_mode=$_qg_v between $1 and $2"
+}
+
 adapter_run() {
+	q2_run "$1" "$2" "$3" timed
+}
+
+# q2_run <case> <build dir> <log> <timed|prewarm>: one run of the engine.
+q2_run() {
 	_qr_d=$2
 	_qr_log=$3
 	q2_quiet > /dev/null || return 1
 	_qr_base=$(q2_basedir) || return 1
 	_qr_bin=$_qr_d/release/quake2
+	_qr_home=$_qr_d/release
+	if [ "$(q2_word bundle)" = 1 ]; then
+		_qr_home=$_qr_d/Quake2.app/Contents/MacOS
+		_qr_bin=$_qr_home/quake2
+	fi
 	[ -x "$_qr_bin" ] || {
-		q2_say "the build has no release/quake2"
+		q2_say "the build has no ${_qr_bin#"$_qr_d"/}"
 		return 1
 	}
 	q2_safe "$_qr_d" || {
@@ -703,7 +897,22 @@ adapter_run() {
 	}
 	# every run starts without a saved configuration: -portable keeps it
 	# beside the binary, and the previous run's would carry its cvars over
-	rm -f "${_qr_d:?}/release/baseq2/config.cfg"
+	rm -f "${_qr_home:?}/baseq2/config.cfg"
+	_qr_demosrc=$(q2_demo_src) || return 1
+	if [ -n "$_qr_demosrc" ]; then
+		mkdir -p "$_qr_home/baseq2/demos" && cp "$_qr_demosrc" "$_qr_home/baseq2/demos/$(q2_word demo)" || {
+			q2_say "cannot copy the demo into the run"
+			return 1
+		}
+		# the demo is hashed where it is used (FIX248): the copy the engine
+		# plays must be the file the preflight hashed and recorded
+		_qr_want=$(bench_file_kv "${BENCH_TMP:?}/pre" pre.demo_sha256 2> /dev/null)
+		_qr_h=$(shasum -a 256 < "$_qr_d/release/baseq2/demos/$(q2_word demo)" 2> /dev/null | awk '{ print $1 }')
+		if [ -z "$_qr_want" ] || [ "$_qr_h" != "$_qr_want" ]; then
+			q2_say "the demo $(q2_word demo) the run plays (sha256 ${_qr_h:-unknown}) is not the one the preflight hashed (${_qr_want:-no preflight hash}): it changed after the preflight"
+			return 1
+		fi
+	fi
 	_qr_run=$_qr_d/run-$BENCH_RUN_KIND-$BENCH_RUN_INDEX
 	rm -rf "${_qr_run:?}"
 	mkdir -p "$_qr_run"
@@ -752,10 +961,22 @@ adapter_run() {
 	_qr_st=0
 	BENCH_BOUNDED_QUIT=$(q2_word seconds)
 	BENCH_BOUNDED_TAG='quake2: '
+	# the engine's environment: MTL_GPU_TIME only when the case sets it
+	unset MTL_GPU_TIME
+	if [ "$(q2_word env.MTL_GPU_TIME)" = 1 ]; then
+		MTL_GPU_TIME=1
+		export MTL_GPU_TIME
+	fi
+	_qr_t0=$(date '+%Y-%m-%d %H:%M:%S')
 	bench_bounded "$(bench_case_wall)" "$_qr_bin" "$@" > "${_qr_log:?}" 2>&1 || _qr_st=$?
+	_qr_t1=$(date '+%Y-%m-%d %H:%M:%S')
+	unset MTL_GPU_TIME
 	BENCH_BOUNDED_QUIT=
 	BENCH_BOUNDED_TAG=
 	rm -rf "${_qr_run:?}"
+	if [ "$(q2_word bundle)" = 1 ]; then
+		q2_record_game_mode "$_qr_t0" "$_qr_t1"
+	fi
 	if [ -n "${BENCH_Q2_LOGS:-}" ]; then
 		_qr_keep=$(
 			bench_outside_repo "$BENCH_Q2_LOGS" "the log directory (BENCH_Q2_LOGS)"
@@ -768,7 +989,7 @@ adapter_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log"
+	q2_check_log "$_qr_log" "$4"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
@@ -798,7 +1019,7 @@ adapter_prewarm() {
 	_qw_keep=$BENCH_CASE_FILE
 	BENCH_CASE_FILE=$_qw_c
 	_qw_st=0
-	adapter_run "$_qw_c" "$2" "$3" || _qw_st=$?
+	q2_run "$_qw_c" "$2" "$3" prewarm || _qw_st=$?
 	BENCH_CASE_FILE=$_qw_keep
 	return "$_qw_st"
 }
@@ -855,6 +1076,9 @@ adapter_metrics() {
 		{ s = from("ref_metal: rt shadows: frame ") }
 		s ~ /^ref_metal: rt shadows: frame [0-9]+: / {
 			n = split(s, f, " ")
+			# TASK265: a shadow line printed after frame k completed and before frame k+1 does names frame k
+			# (the slot of the pass is read during the next frame); the demo frames only, so none after the timedemo line
+			if (!td && fits(n, 18)) { lit[gf] = 1; sl = 1 }
 			if (++rs > skip + 0 && f[5] + 0 > after + 0 && fits(n, 18) && num(f[17])) {
 				print f[17] > (d "/rts_ms")
 				if (f[11] + 0 > 0) print f[17] > (d "/rts_traced_ms")
@@ -865,7 +1089,62 @@ adapter_metrics() {
 			n = split(s, f, " ")
 			if (++ra > skip + 0 && f[5] + 0 > after + 0 && fits(n, 25) && num(f[24])) print f[24] > (d "/rtao_ms")
 		}
+		# the GPU time of a frame (MTL_GPU_TIME): the gpu_ms lines to the one that ends "frame", the frames past
+		# skip and before the timedemo line (the engine draws on after the demo; those frames are not the demo)
+		{ s = from("ref_metal: gpu_ms ") }
+		!td && s ~ /^ref_metal: gpu_ms [0-9]+(\.[0-9]+)?( frame)?$/ {
+			split(s, f, " ")
+			g += f[3]
+			if (f[4] == "frame") {
+				if (++gf > skip + 0) print g > (d "/gpu_frame_ms")
+				gt[gf] = g
+				g = 0
+			}
+		}
+		# the temporal, model and water passes (r_rt_stats 2): a "-" is a pass that was not timed
+		{ s = from("ref_metal: rt direct temporal: frame ") }
+		s ~ /^ref_metal: rt direct temporal: frame [0-9]+: / {
+			split(s, f, " ")
+			if (++rd > skip + 0 && f[6] + 0 > after + 0 && f[8] ~ /^ms,?$/ && num(f[7])) print f[7] > (d "/rtdt_ms")
+		}
+		{ s = from("ref_metal: rt models: frame ") }
+		s ~ /^ref_metal: rt models: frame [0-9]+: / {
+			split(s, h, " ")
+			if (++rm > skip + 0 && h[5] + 0 > after + 0 && match(s, /sky, sun and bounce rays, [0-9]+(\.[0-9]+)? ms/)) {
+				split(substr(s, RSTART, RLENGTH), f, " ")
+				print f[6] > (d "/rtmodels_ms")
+			}
+		}
+		{ s = from("ref_metal: rt water: frame ") }
+		s ~ /^ref_metal: rt water: frame [0-9]+: / {
+			split(s, h, " ")
+			if (++rw > skip + 0 && h[5] + 0 > after + 0 && match(s, /[0-9]+ none, [0-9]+(\.[0-9]+)? ms/)) {
+				split(substr(s, RSTART, RLENGTH), f, " ")
+				print f[3] > (d "/rtwater_ms")
+			}
+		}
+		# the path each effect took (r_rt_stage): the last path line says
+		{ s = from("ref_metal: rt shadows: ") }
+		s ~ /^ref_metal: rt shadows: render stage / { sts = 1 }
+		s ~ /^ref_metal: rt shadows: compute dispatch / { sts = 0 }
+		{ s = from("ref_metal: rt ao: ") }
+		s ~ /^ref_metal: rt ao: render stage / { sta = 1 }
+		s ~ /^ref_metal: rt ao: compute dispatch / { sta = 0 }
+		# the window the engine made: vid_fullscreen of the last "Setting mode" line (a fallback to a window
+		# prints a later line with 0) and the last "Drawable size" line (the live one of a rotation has a suffix)
+		{ s = from("Setting mode ") }
+		s ~ /^Setting mode -?[0-9]+: [0-9]+x[0-9]+ \(vid_fullscreen [0-9]+\)/ { split(s, f, " "); fsv = f[6] + 0 }
+		{ s = from("Drawable size: ") }
+		s ~ /^Drawable size: [0-9]+x[0-9]+$/ { split(s, f, " "); split(f[3], z, "x"); dw = z[1]; dh = z[2] }
 		END {
+			# the frames with and without the shadow pass, only for a log that has shadow lines at all
+			if (sl)
+				for (k = skip + 1; k <= gf; k++)
+					print gt[k] > (d (lit[k] ? "/gpu_frame_ms_lit" : "/gpu_frame_ms_unlit"))
+			if (fsv != "") printf "metric.fullscreen=%d\n", fsv
+			if (dw != "") printf "metric.drawable_w=%s\nmetric.drawable_h=%s\n", dw, dh
+			if (sts != "") printf "metric.stage_shadows=%d\n", sts
+			if (sta != "") printf "metric.stage_ao=%d\n", sta
 			if (td && num(tdf) && num(tds) && num(tdfps))
 				printf "metric.fps=%s\nmetric.td_frames=%s\nmetric.td_seconds=%s\n", tdfps, tdf, tds
 			if (st && num(fr) && num(nd) && num(sk)) {
@@ -881,6 +1160,21 @@ adapter_metrics() {
 		printf '%s\n' "$_qm_s" | awk -v m="$_qm_n" '{
 			for (i = 1; i <= NF; i++) { e = index($i, "="); f[substr($i, 1, e - 1)] = substr($i, e + 1) }
 			printf "metric.%s=%s\nmetric.%s_p90=%s\nmetric.%s_n=%s\n", m, f["median"], m, f["p90"], m, f["n"]
+		}'
+	done
+	# the new metrics also give p95 (nearest rank, ceil(0.95 n), as bench_stats' p90)
+	for _qm_n in gpu_frame_ms gpu_frame_ms_lit gpu_frame_ms_unlit rtdt_ms rtmodels_ms rtwater_ms; do
+		[ -s "$_qm_d/$_qm_n" ] || continue
+		_qm_s=$(bench_stats < "$_qm_d/$_qm_n") || return 1
+		_qm_p=$(awk "$BENCH_AWK_LIB"'
+			END {
+				if (bad || n == 0) exit 2
+				sortv(n)
+				printf "%s\n", fmt(v[int((19 * n + 19) / 20)])
+			}' "$_qm_d/$_qm_n") || return 1
+		printf '%s\n' "$_qm_s" | awk -v m="$_qm_n" -v p95="$_qm_p" '{
+			for (i = 1; i <= NF; i++) { e = index($i, "="); f[substr($i, 1, e - 1)] = substr($i, e + 1) }
+			printf "metric.%s=%s\nmetric.%s_p90=%s\nmetric.%s_p95=%s\nmetric.%s_n=%s\n", m, f["median"], m, f["p90"], m, p95, m, f["n"]
 		}'
 	done
 }

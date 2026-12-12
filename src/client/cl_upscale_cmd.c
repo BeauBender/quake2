@@ -280,6 +280,8 @@ typedef struct
 	upscale_backend_t backend;
 	const unsigned *table;
 	upscale_gitcache_t *git;
+	int made; /* the directory step succeeded, with there its answer */
+	size_t there;
 } upscale_job_t;
 
 static upscale_entry_t
@@ -293,12 +295,19 @@ CL_UpscaleStepEntry(void *ctx, const char *path)
 static int
 CL_UpscaleStepMakeDirs(void *ctx, const char *path)
 {
-	(void)ctx;
+	upscale_job_t *job = ctx;
 
-	/* the output name has no "..", so FS_CreatePath makes its directories */
-	FS_CreatePath(path);
+	/* FS_CreatePathChecked refuses a ".." below the write directory; one
+	   in the write directory itself is refused here, as FS_CreatePath
+	   refuses it */
+	if (strstr(path, ".."))
+	{
+		return 0;
+	}
 
-	return CL_UpscaleDirExists(path);
+	job->made = FS_CreatePathChecked(path, strlen(FS_Gamedir()), &job->there);
+
+	return job->made;
 }
 
 static int
@@ -409,6 +418,7 @@ CL_UpscaleOne(const char *name, const upscale_kind_t *kind, int factor,
 {
 	char outname[MAX_QPATH], path[MAX_OSPATH];
 	upscale_job_t job;
+	upscale_outcome_t outcome;
 
 	*bytes = 0;
 
@@ -425,8 +435,18 @@ CL_UpscaleOne(const char *name, const upscale_kind_t *kind, int factor,
 	job.backend = backend;
 	job.table = table;
 	job.git = git;
+	job.made = 0;
+	job.there = 0;
 
-	return CL_UpscaleWriteOut(path, force, &upscale_steps, &job, bytes);
+	outcome = CL_UpscaleWriteOut(path, force, &upscale_steps, &job, bytes);
+
+	/* a file that was not written leaves no directory made for it */
+	if (job.made && (outcome != UPSCALE_WRITTEN))
+	{
+		FS_RemoveCreatedPath(path, job.there);
+	}
+
+	return outcome;
 }
 
 /*

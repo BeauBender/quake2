@@ -72,8 +72,38 @@ Created-to-merged of the last ten merged PRs (#336, #335, #332, #323, #322,
 #320, #318, #315, #312, #311): 8.5, 12.3, 12.9, 15.8, 16.5, 16.8, 17.6, 19.9,
 23.1, 53.7 minutes; median 16.7 min.
 
-After numbers need ten PRs merged under the change; the orchestrator files that
-follow-up.
+## After numbers
+
+The first ten PRs merged after FIX66 (#344), read from the Actions API (TASK143, read only). Each row is the
+CodeQL `pull_request` run on the PR's head, attempt 1.
+
+| PR | Analysis | c-cpp job (s) | Created to merged (min) |
+|---|---|---|---|
+| #345 | ran | 838 | 14.5 |
+| #346 | skipped | - | 4.4 |
+| #343 | ran | 982 | 89.1 |
+| #347 | ran | 935 | 16.5 |
+| #348 | ran | 1022 | 52.6 |
+| #360 | skipped | - | 4.1 |
+| #365 | ran | 1007 | 18.6 |
+| #366 | ran | 861 | 35.2 |
+| #368 | ran | 493 | 9.2 |
+| #367 | ran | 989 | 58.2 |
+
+- **The c-cpp job**, over the eight runs that analysed: 493, 838, 861, 935, 982, 989, 1007 and 1022 seconds. The median is 958.5 s (15 min 59 s), against 899 s before. The job itself did not get shorter: the change saves the whole job on a documentation-only PR, and two of the ten were skipped.
+- **Created to merged:** 4.1, 4.4, 9.2, 14.5, 16.5, 18.6, 35.2, 52.6, 58.2 and 89.1 minutes. The median is 17.5 min, against 16.7 min before.
+  - The two skipped PRs merged in about 4 minutes each.
+  - The other eight waited on other work in the merge queue as much as on CodeQL, since the lanes merged one at a time. So the median is information only, not a measure of this change alone.
+
+**The check names of a skipped run** (PR #346, head `e53ade2`, from the commit's check runs). The skipped matrix job reports once, under its unexpanded name:
+
+| Check | Conclusion |
+|---|---|
+| `Analyze` | skipped |
+| `Changes` | success |
+| `Cppcheck` | success |
+
+`Analyze (actions, none, ubuntu-latest)` and `Analyze (c-cpp, manual, macos-latest)`, the names a run that analyses reports, are absent. So the warning under "Required checks" holds: a required check named after a matrix job would stay pending on every documentation-only PR.
 
 ## Validation
 

@@ -489,7 +489,7 @@ V_RenderView(float stereo_separation)
 		}
 
 		cl.timedemo_frames++;
-		Optimize_Frame();   /* the settings optimizer's frame time, only while a run is on (TASK203) */
+		Optimize_Frame(cl_serverdata_count);   /* the settings optimizer's frame time, only while a run is on (TASK203) */
 	}
 
 	/* an invalid frame will just use the exact previous refdef
@@ -570,7 +570,12 @@ V_RenderView(float stereo_separation)
 
 		if (!cl_add_blend->value)
 		{
-			VectorClear(cl.refdef.blend);
+			/* VectorClear leaves the alpha, and the
+			   renderers draw a black overlay at it */
+			cl.refdef.blend[0] = 0;
+			cl.refdef.blend[1] = 0;
+			cl.refdef.blend[2] = 0;
+			cl.refdef.blend[3] = 0;
 		}
 
 		cl.refdef.num_entities = r_numentities;

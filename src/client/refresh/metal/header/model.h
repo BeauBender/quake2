@@ -167,6 +167,7 @@ typedef struct model_s
 	/* for alias models and skins */
 	image_t *skins[MAX_MD2SKINS];
 	rm_md2_info_t md2;  /* an alias model's counts, from rm_md2_check before the loader ran (N7) */
+	struct rm_md5_s *md5;   /* its MD5 under r_md5 1 (rm_md5.c, TASK270), or NULL: the MD2 is drawn */
 
 	int extradatasize;
 	void *extradata;

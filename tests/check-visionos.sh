@@ -46,7 +46,9 @@
 #       is the other way round: the iOS simulator's system.o holds the
 #       iPhone's text and not the visionOS one. And sdl3.o holds "the
 #       visionOS simulator" (the skip line of the simulator's own gamepad,
-#       TASK175 slice 2b), which the iOS simulator's sdl3.o does not.
+#       TASK175 slice 2b), which the iOS simulator's sdl3.o does not, and
+#       needs _M_PointerPos (the place of a press, for the menus, slice
+#       2c-3), which the iOS simulator's sdl3.o does not either.
 # It does not compare the iOS build with an earlier one; that comparison is
 # the review's before and after of make -n (docs/runbook/TASK175.md).
 # Each assertion first runs on a mutant it must refuse (an object built for
@@ -543,11 +545,11 @@ ios_object()
 	fi
 }
 
-# pin <lacks|holds|both|need|no_need> <object name> <source> <text or symbol> <what>:
+# pin <lacks|holds|both|need|only|no_need> <object name> <source> <text or symbol> <what>:
 # every visionOS object called <name> (one at least) and the iOS
 # simulator's object of <source>, the control: lacks (iOS: holds), holds
 # (iOS: lacks, the text is visionOS's own), no_need (iOS: needs), need
-# (iOS: needs too)
+# (iOS: needs too), only (it needs, iOS does not: the code is visionOS's own)
 pin()
 {
 	awk -v n="/$2" 'substr($0, length($0) - length(n) + 1) == n' "${tmp:?}/objs" > "${tmp:?}/named"
@@ -561,7 +563,7 @@ pin()
 		lacks) assert_lacks "$obj" "$4" ;;
 		holds|both) assert_holds "$obj" "$4" ;;
 		no_need) assert_no_need "$obj" "$4" ;;
-		need) assert_need "$obj" "$4" ;;
+		need|only) assert_need "$obj" "$4" ;;
 		*) echo "pin: unknown kind $1"; false ;;
 		esac > "${tmp:?}/o" 2>&1 || { cat "${tmp:?}/o"; bad "(e) $5"; }
 	done < "${tmp:?}/named"
@@ -570,6 +572,7 @@ pin()
 	lacks) assert_holds "$(cat "${tmp:?}/ios_one")" "$4" ;;
 	holds) assert_lacks "$(cat "${tmp:?}/ios_one")" "$4" ;;
 	both) assert_holds "$(cat "${tmp:?}/ios_one")" "$4" ;;
+	only) assert_no_need "$(cat "${tmp:?}/ios_one")" "$4" ;;
 	*) assert_need "$(cat "${tmp:?}/ios_one")" "$4" ;;
 	esac > "${tmp:?}/o" 2>&1 || { cat "${tmp:?}/o"; bad "(e) the control failed: the pin on \"$4\" would pass whatever the visionOS build holds, or the iOS build has it too"; }
 }
@@ -577,6 +580,8 @@ pin()
 pin both sdl3.o src/client/input/sdl3.c SDL_RETURN_KEY_HIDES_IME "the visionOS build does not set the keyboard's Enter hint"
 pin need sdl3.o src/client/input/sdl3.c _Touch_TextInput "the visionOS build does not run the on-screen keyboard's follow-up"
 pin need sdl3.o src/client/input/sdl3.c _GLimp_TextInput "the visionOS build never starts or stops text input"
+# TASK175 slice 2c-3: a press in a menu is taken at its place, on visionOS alone
+pin only sdl3.o src/client/input/sdl3.c _M_PointerPos "the visionOS build does not tell the menus where a pinch was"
 pin lacks glimp_sdl3.o src/client/vid/glimp_sdl3.c SDL_ORIENTATIONS "the orientation hint is compiled into the visionOS build"
 pin lacks glimp_sdl3.o src/client/vid/glimp_sdl3.c SDL_IOS_HIDE_HOME_INDICATOR "the home indicator hint is compiled into the visionOS build"
 pin lacks vid.o src/client/vid/vid.c ios_orientation "the ios_orientation command is compiled into the visionOS build"

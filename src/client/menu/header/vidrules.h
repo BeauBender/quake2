@@ -128,7 +128,7 @@ int VidRules_ScaleIndex(float value);
 /* What the menu reads from cvars, as the index it shows. r_metalfx_modes as
    a mask (a value that is not one, or not finite, is no mode; a fraction is
    truncated); r_metalfx as a scaler index 0 to 3 (a fraction is truncated,
-   above 3 is 3, below 1 or not a number is 0); r_rt_denoiser as 0 to 2 in the same way. */
+   above 3 is 3, below 1 or not finite is 0); r_rt_denoiser as 0 to 2 in the same way. */
 int VidRules_ModeMask(float value);
 int VidRules_ScalerIndex(float value);
 int VidRules_DenoiserIndex(float value);
@@ -270,6 +270,29 @@ int VidRules_MetalFXOverridden(const char *renderer, float presentation);
 int VidRules_MetalFXDecided(const char *renderer, int available, float presentation, int modemask, float scale,
 	int debugview, const char **why);
 int VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user);
+/*
+ * TASK260: VidRules_MetalFXDecided with the denoiser's overlay on top
+ * (rm_main.c's RM_Effect): at r_rt_denoiser 2 the scaler reads 3, the
+ * denoised scaler, while an effect is wanted (wanted: VidRules_RTWanted of
+ * one of the four effects, as rm_rtfx_wanted) and no effect's debug view is
+ * drawn, on a GPU with it (VIDMFX_DENOISED in modemask).
+ * VidRules_DenoiserAccumOverridden: the accumulation (r_rt_temporal) reads
+ * 0 where the denoiser that runs is not bilateral, as rm_dn_run and
+ * rm_dn_temporal (rm_metalfx.c) have it: at r_rt_denoiser 0, and at 2 on a
+ * GPU with the denoised scaler (modemask; without it 2 runs as 1); *why
+ * gets the reason.
+ * VidRules_RTEffectWanted: whether an effect switch of value v, as the
+ * renderer runs it, asks for the traced structures, as rm_rt_wanted
+ * (rm_rt.c): only where the device traces rays (available) and only a
+ * finite value other than 0. VidRules_RTWanted: the same for switch i
+ * (the first VIDTUNE_ACCUM_ROWS rows), the mode's value where it decides
+ * it, else user; the menu's "an effect is wanted".
+ */
+int VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, float denoiser, int wanted, const char **why);
+int VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why);
+int VidRules_RTEffectWanted(float v, int available);
+int VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user);
 vidrule_t VidRules_RTRow(int i, const char *renderer, int available, float presentation, float effect_user);
 
 /*
@@ -408,6 +431,76 @@ typedef struct
 	char bname[VIDPRESET_MAXNAME + 1];
 	char bvals[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];
 } rtpreset_state_t;
+
+/*
+ * The settings optimizer's screen (TASK204; docs/plans/settings-optimizer.md),
+ * under Video options. Fourteen items, always shown, each live or greyed
+ * with its reason, never hidden (the house rule above, and the item count
+ * is the same under every renderer and capability). The first six are the
+ * priorities, numbered as optsearch.h's optpri_t (videomenu.c asserts it);
+ * a priority's row is a choice of its place in optimize_rank, 1st to 6th,
+ * or "off" (not turned).
+ *
+ * The rule reads only what vidopt_in_t gives it: the capabilities
+ * (rt_available is r_rt_available, modemask is VidRules_ModeMask of
+ * r_metalfx_modes, hdr_why is NULL where VidRules_Hdr enables "HDR" and its
+ * reason else, pres_why likewise NULL where the presentation in use can be
+ * chosen and VidRules_PresentationMode's reason else), target_err and
+ * name_err (NULL when the target and the preset name parse, else why not),
+ * running (Optimize_Running) and have_result (Optimize_Result: a run has
+ * finished and its result is still on B; a trial candidate or a preset the
+ * player put on B is none).
+ * Another renderer greys every item with "the optimizer turns the Metal
+ * renderer's settings". Run is greyed while a run is on and by a bad
+ * target or name; cancel while none is on; review, flip, save and accept
+ * while a run is on ("a run is on") and until a result exists; save also by
+ * a bad name.
+ */
+typedef enum
+{
+	VIDOPT_RESOLUTION,
+	VIDOPT_RT,
+	VIDOPT_HDR,
+	VIDOPT_UPSCALE,
+	VIDOPT_DENOISE,
+	VIDOPT_PRESENTATION,
+	VIDOPT_TARGET,
+	VIDOPT_NAME,
+	VIDOPT_RUN,
+	VIDOPT_CANCEL,
+	VIDOPT_REVIEW,
+	VIDOPT_FLIP,
+	VIDOPT_SAVE,
+	VIDOPT_ACCEPT,
+	VIDOPT_COUNT
+} vidopt_t;
+
+#define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
+
+typedef struct
+{
+	int rt_available;
+	int modemask;
+	const char *hdr_why;
+	const char *pres_why;
+	const char *target_err;
+	const char *name_err;
+	int running;
+	int have_result;
+} vidopt_in_t;
+
+int VidRules_OptimizeNum(void);
+/* the item's label, NULL out of range */
+const char *VidRules_OptimizeLabel(int item);
+vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in);
+/*
+ * Moves priority pri to place to of the ranked ones (rank[0..*n-1], highest
+ * first), or out of them for to == VIDOPT_NPRI ("off"); a place past the
+ * ranked ones is the end, the others keep their order. 0 and nothing
+ * changed for a priority out of 0 to VIDOPT_NPRI - 1 or a place out of 0
+ * to VIDOPT_NPRI.
+ */
+int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);

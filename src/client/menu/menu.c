@@ -625,6 +625,8 @@ InitMainMenu(void)
 	s_game.focuspic = "m_main_game_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_game.generic.name);
+	s_game.width = w;
+	s_game.height = h;
 	y += h + 8;
 
 	s_multiplayer.generic.type = MTYPE_BITMAP;
@@ -636,6 +638,8 @@ InitMainMenu(void)
 	s_multiplayer.focuspic = "m_main_multiplayer_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_multiplayer.generic.name);
+	s_multiplayer.width = w;
+	s_multiplayer.height = h;
 	y += h + 8;
 
 	s_options.generic.type = MTYPE_BITMAP;
@@ -647,6 +651,8 @@ InitMainMenu(void)
 	s_options.focuspic = "m_main_options_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_options.generic.name);
+	s_options.width = w;
+	s_options.height = h;
 	y += h + 8;
 
 	s_video.generic.type = MTYPE_BITMAP;
@@ -658,6 +664,8 @@ InitMainMenu(void)
 	s_video.focuspic = "m_main_video_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_video.generic.name);
+	s_video.width = w;
+	s_video.height = h;
 	y += h + 8;
 
 	s_quit.generic.type = MTYPE_BITMAP;
@@ -667,6 +675,10 @@ InitMainMenu(void)
 	s_quit.generic.name = "m_main_quit";
 	s_quit.generic.callback = QuitFunc;
 	s_quit.focuspic = "m_main_quit_sel";
+
+	Draw_GetPicSize(&w, &h, ( char * )s_quit.generic.name);
+	s_quit.width = w;
+	s_quit.height = h;
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	/* iOS has no quit: an app is closed from the app switcher. The entry
@@ -7077,6 +7089,49 @@ M_Draw(void)
 	}
 }
 
+/*
+ * Where the mouse button M_Keydown gets next was pressed, in viddef pixels.
+ * Set only where the platform gives a press a place to be taken at its word
+ * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
+ */
+static qboolean m_pointer;
+static float m_pointer_x, m_pointer_y;
+
+void
+M_PointerPos(qboolean known, float x, float y)
+{
+	m_pointer = known;
+	m_pointer_x = x;
+	m_pointer_y = y;
+}
+
+static const char *
+M_PointerKey(menuframework_s *menu, int key)
+{
+	/* a binding screen that waits for a key: the button is the answer */
+	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
+	{
+		return menu->key(menu, key);
+	}
+
+	if (Menu_PopupActive(&m_popup))
+	{
+		Menu_ClosePopup(&m_popup);
+		return NULL;
+	}
+
+	/* "are you sure you want to delete?" is about the current save: a press
+	   on it is yes, anywhere else no, and the cursor never moves off it */
+	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
+	{
+		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+
+		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
+	}
+
+	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+}
+
 void
 M_Keydown(int key)
 {
@@ -7088,7 +7143,14 @@ M_Keydown(int key)
 	{
 		const char *s;
 
-		s = menu->key(menu, key);
+		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
+		{
+			s = M_PointerKey(menu, key);
+		}
+		else
+		{
+			s = menu->key(menu, key);
+		}
 
 		if (s)
 		{

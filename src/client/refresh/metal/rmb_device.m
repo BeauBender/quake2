@@ -40,6 +40,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include <CoreGraphics/CGColorSpace.h>
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+#import <UIKit/UIKit.h>
+#endif
 
 #include <os/lock.h>
 #include <stdatomic.h>
@@ -766,7 +769,14 @@ rmb_open(rmb_caps_t *caps, char *err, size_t errlen)
 
 		for (n = RMB_FAMILY_FIRST; n <= RMB_FAMILY_LAST; n++)
 		{
-			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple9 are 1001 to 1009 */
+			/* MTLGPUFamilyApple1 to MTLGPUFamilyApple11 are 1001 to 1011. The
+			   value is computed from Apple1, so an SDK that does not define
+			   Apple10 and Apple11 still builds; a system that does not know
+			   them answers no, and the highest family it knows is the one
+			   reported. The effect gates also compare that number, always as
+			   "at least" (apple6, apple9), so apple10 and apple11 take
+			   apple9's path; the other gates read supportsRaytracing and
+			   the MetalFX checks. */
 			if ([rmb_device supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + n - 1)])
 			{
 				caps->families |= RMB_FAMILY_BIT(n);
@@ -973,16 +983,34 @@ rmb_hdr_on(void)
 }
 
 /*
- * The display's headroom now and its potential (the plan's section 2.4):
- * below 0, unavailable, until HD1 reads them (NSScreen on macOS, UIScreen
- * on iOS and iPadOS). The peak in force is then 1.0 (mtl_hdr_peak), and
- * r_hdr 1 is shown at SDR white.
+ * The display's headroom now and its potential (the plan's section 2.4),
+ * below 0 for none. iOS and iPadOS (FIX259): UIScreen's currentEDRHeadroom
+ * and potentialEDRHeadroom (iOS 16), of the screen of the window the layer
+ * is shown in (the layer's view, its window scene's screen: never
+ * UIScreen.main, tests/check-ios-screen.sh), -1 while the layer has no view,
+ * window or scene yet. On macOS (NSScreen) and elsewhere there is no reader
+ * yet and the headroom is unavailable. With none, the peak in force is 1.0
+ * (mtl_hdr_peak) and r_hdr 1 is shown at SDR white.
  */
 void
 rmb_hdr_headroom(float *now, float *potential)
 {
 	*now = -1.0f;
 	*potential = -1.0f;
+#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+	if (@available(iOS 16.0, *))
+	{
+		id delegate = rmb_layer ? rmb_layer.delegate : nil;
+		UIView *view = [delegate isKindOfClass:[UIView class]] ? (UIView *)delegate : nil;
+		UIScreen *screen = view.window.windowScene.screen;
+
+		if (screen)
+		{
+			*now = (float)screen.currentEDRHeadroom;
+			*potential = (float)screen.potentialEDRHeadroom;
+		}
+	}
+#endif
 }
 
 /* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_headroom) */

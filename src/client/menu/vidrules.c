@@ -17,6 +17,8 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "../refresh/metal/common/rm_dn_reader.h"
+#include "../refresh/metal/common/rm_fx_reader.h"
 #include "../refresh/metal/common/rm_pres_table.h"
 
 #define ARRSIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -397,28 +399,23 @@ VidRules_ModeMask(float value)
 	return (int)value;
 }
 
+/* mirror: rm_fx_mode_of */
 int
 VidRules_ScalerIndex(float value)
 {
-	if (!(value >= 1.0f))
-	{
-		return 0;
-	}
-
-	return (value >= 3.0f) ? 3 : (int)value;
+	/* the renderer's reader, one copy (common/rm_fx_reader.h) */
+	return rm_fx_read(value);
 }
 
+/* mirror: rm_dn_of */
 int
 VidRules_DenoiserIndex(float value)
 {
-	if (!(value >= 1.0f))
-	{
-		return 0;
-	}
-
-	return (value >= 2.0f) ? 2 : 1;
+	/* the renderer's reader, one copy (common/rm_dn_reader.h) */
+	return rm_dn_read(value);
 }
 
+/* mirror: rm_rtw_on */
 int
 VidRules_WaterOn(float value)
 {
@@ -426,6 +423,7 @@ VidRules_WaterOn(float value)
 	return isfinite(value) && (value != 0.0f);
 }
 
+/* mirror: rm_rtw_hits */
 int
 VidRules_WaterHitsIndex(float value)
 {
@@ -452,6 +450,7 @@ VidRules_AOScaleValue(int index)
 	return ao_scale_values[index];
 }
 
+/* mirror: rm_rtao_div */
 int
 VidRules_AOScaleIndex(float value)
 {
@@ -474,6 +473,7 @@ VidRules_AOScaleIndex(float value)
 	return (d <= 2.5f) ? 1 : 2;
 }
 
+/* mirror: rm_rtao_rays */
 int
 VidRules_AORaysIndex(float value)
 {
@@ -538,6 +538,158 @@ VidRules_RTEntry(const char *renderer)
 		return (vidrule_t){ 0, "needs the Metal renderer" };
 	}
 	return (vidrule_t){ 1, "shadows, sun, AO, water; applies live" };
+}
+
+/* TASK204: the settings optimizer's screen */
+static const char *const opt_labels[VIDOPT_COUNT] = {
+	"resolution", "ray tracing", "HDR", "AI upscaling", "denoising", "presentation",
+	"target", "preset name", "run", "cancel", "review", "flip A and B", "save result", "accept"
+};
+
+int
+VidRules_OptimizeNum(void)
+{
+	return VIDOPT_COUNT;
+}
+
+const char *
+VidRules_OptimizeLabel(int item)
+{
+	return (item >= 0 && item < VIDOPT_COUNT) ? opt_labels[item] : NULL;
+}
+
+vidrule_t
+VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
+{
+	const vidrule_t none = { 0, "no result yet: run the optimizer first" };
+	const vidrule_t busy = { 0, "a run is on: wait for its result, or cancel it" };
+
+	if (item < 0 || item >= VIDOPT_COUNT || !in)
+	{
+		return (vidrule_t){ 0, "not an optimizer item" };
+	}
+	if (VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "the optimizer turns the Metal renderer's settings" };
+	}
+
+	switch (item)
+	{
+		case VIDOPT_RESOLUTION:
+			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL | VIDMFX_DENOISED)) ?
+				(vidrule_t){ 1, "the 3D view's size under a scaler (r_metalfx_scale)" } :
+				(vidrule_t){ 0, "no MetalFX scaler on this device" };
+		case VIDOPT_RT:
+			return in->rt_available ? (vidrule_t){ 1, "the ray-traced effects and their costs" } :
+				(vidrule_t){ 0, "ray tracing is not available on this device" };
+		case VIDOPT_HDR:
+			return in->hdr_why ? (vidrule_t){ 0, in->hdr_why } : (vidrule_t){ 1, "HDR on or off (r_hdr)" };
+		case VIDOPT_UPSCALE:
+			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)) ?
+				(vidrule_t){ 1, "the MetalFX upscalers (r_metalfx 1 and 2)" } :
+				(vidrule_t){ 0, "no MetalFX upscaler on this device" };
+		case VIDOPT_DENOISE:
+			if (!in->rt_available)
+			{
+				return (vidrule_t){ 0, "ray tracing is not available on this device" };
+			}
+			return (in->modemask & VIDMFX_DENOISED) ?
+				(vidrule_t){ 1, "the MetalFX denoised scaler (r_metalfx 3)" } :
+				(vidrule_t){ 0, "no MetalFX denoised scaler on this device" };
+		case VIDOPT_PRESENTATION:
+			return in->pres_why ? (vidrule_t){ 0, in->pres_why } :
+				(vidrule_t){ 1, "reported only: the optimizer never turns the presentation" };
+		case VIDOPT_TARGET:
+			return (vidrule_t){ 1, "a frame rate (60) or a frame time (12ms)" };
+		case VIDOPT_NAME:
+			return (vidrule_t){ 1, "a preset's name: letters, digits, '_' and '-'" };
+		case VIDOPT_RUN:
+			if (in->running)
+			{
+				return (vidrule_t){ 0, "a run is on" };
+			}
+			if (in->target_err)
+			{
+				return (vidrule_t){ 0, in->target_err };
+			}
+			if (in->name_err)
+			{
+				return (vidrule_t){ 0, in->name_err };
+			}
+			return (vidrule_t){ 1, "plays the benchmark, which ends the current game" };
+		case VIDOPT_CANCEL:
+			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
+				(vidrule_t){ 0, "no run is on" };
+		case VIDOPT_REVIEW:
+			if (in->running)
+			{
+				return busy;
+			}
+			return in->have_result ? (vidrule_t){ 1, "prints the report in the console" } : none;
+		case VIDOPT_FLIP:
+			if (in->running)
+			{
+				return busy;
+			}
+			return in->have_result ? (vidrule_t){ 1, "shows your settings (A) or the result (B); writes none" } : none;
+		case VIDOPT_SAVE:
+			if (in->running)
+			{
+				return busy;
+			}
+			if (!in->have_result)
+			{
+				return none;
+			}
+			return in->name_err ? (vidrule_t){ 0, in->name_err } :
+				(vidrule_t){ 1, "saves the result as presets/rt-<name>.cfg; writes no setting" };
+		case VIDOPT_ACCEPT:
+			if (in->running)
+			{
+				return busy;
+			}
+			return in->have_result ? (vidrule_t){ 1, "makes the result your settings; the preset before-optimize undoes it" } :
+				none;
+		default:
+			break;
+	}
+	return (vidrule_t){ 0, "not an optimizer item" };
+}
+
+int
+VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to)
+{
+	int k = 0;
+
+	if (pri < 0 || pri >= VIDOPT_NPRI || to < 0 || to > VIDOPT_NPRI || *n < 0 || *n > VIDOPT_NPRI)
+	{
+		return 0;
+	}
+
+	/* out of the ranked ones, the others in order */
+	for (int i = 0; i < *n; i++)
+	{
+		if (rank[i] != pri)
+		{
+			rank[k++] = rank[i];
+		}
+	}
+	*n = k;
+	if (to == VIDOPT_NPRI)
+	{
+		return 1;
+	}
+	if (to > k)
+	{
+		to = k;
+	}
+	for (int i = k; i > to; i--)
+	{
+		rank[i] = rank[i - 1];
+	}
+	rank[to] = pri;
+	*n = k + 1;
+	return 1;
 }
 
 /* the switches' labels, for "turn on <effect> first" */
@@ -623,7 +775,12 @@ VidRules_RTOverridden(int i, const char *renderer, int available, float presenta
 	return PresDecides(i, renderer, available, presentation, NULL);
 }
 
-/* The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's. */
+/*
+ * The value of a switch as the renderer runs it: the mode's when it decides it, else the cvar's,
+ * read as the renderer reads it: the four effect switches as rm_rt_wanted does (a value that is not finite is off),
+ * the gun shadow raw (FIX247).
+ */
+/* mirror: rm_rt_wanted */
 int
 VidRules_RTEffective(int i, const char *renderer, int available, float presentation, float user)
 {
@@ -633,7 +790,8 @@ VidRules_RTEffective(int i, const char *renderer, int available, float presentat
 	{
 		return v != 0.0f;
 	}
-	return user != 0.0f;
+	/* the four effect switches reach the renderer through rm_rt_wanted; the gun shadow is read raw, != 0 */
+	return (i < VIDTUNE_ACCUM_ROWS) ? VidRules_RTEffectWanted(user, 1) : (user != 0.0f);
 }
 
 /* whether Retro reads the effects off, so a switch's tuning rows are no longer the user's to set (TASK197) */
@@ -738,6 +896,80 @@ VidRules_MetalFXDecided(const char *renderer, int available, float presentation,
 		*why = w;
 	}
 	return v;
+}
+
+/*
+ * TASK260: what the denoiser overlays, as RM_Effect (rm_main.c) reads it.
+ * At r_rt_denoiser 2 (MetalFX) r_metalfx reads as 3, the denoised scaler,
+ * while an effect is wanted and no development view is drawn (the view is
+ * unscaled) and the GPU has the denoised scaler (modemask); Retro reads
+ * every effect off first, so it keeps its own rule.
+ */
+/* mirror: rm_dn_metalfx */
+int
+VidRules_MetalFXDecidedDn(const char *renderer, int available, float presentation, int modemask, float scale,
+	int debugview, float denoiser, int wanted, const char **why)
+{
+	if (VidRules_Renderer(renderer) == VIDREF_METAL && !RTRetroInForce(renderer, presentation) &&
+		(VidRules_DenoiserIndex(denoiser) == 2) && (modemask & VIDMFX_DENOISED) && wanted &&
+		(DebugViewEffect(debugview) < 0))
+	{
+		if (why)
+		{
+			*why = "set by the denoiser: denoised";
+		}
+		return 3;
+	}
+
+	return VidRules_MetalFXDecided(renderer, available, presentation, modemask, scale, debugview, why);
+}
+
+/*
+ * TASK260: whether the denoiser reads r_rt_temporal as 0, the accumulation
+ * RT7 runs only under the bilateral denoiser (rm_dn_temporal), and 2 runs
+ * as bilateral on a GPU without the denoised scaler (rm_dn_run). *why,
+ * when not NULL, gets the reason the row shows.
+ */
+/* mirror: rm_dn_temporal */
+int
+VidRules_DenoiserAccumOverridden(const char *renderer, int modemask, float denoiser, const char **why)
+{
+	const int dn = VidRules_DenoiserIndex(denoiser);
+	const int over = (VidRules_Renderer(renderer) == VIDREF_METAL) &&
+		((dn == 0) || ((dn == 2) && (modemask & VIDMFX_DENOISED)));
+
+	if (why)
+	{
+		*why = !over ? NULL : (dn == 0) ? "off: the denoiser is off" : "off: the denoiser is MetalFX";
+	}
+	return over;
+}
+
+/* TASK260: whether an effect switch of value v asks for the traced structures, as rm_rt_wanted (rm_rt.c) */
+/* mirror: rm_rt_wanted */
+int
+VidRules_RTEffectWanted(float v, int available)
+{
+	if (!available || !isfinite(v))
+	{
+		return 0;
+	}
+
+	return v != 0.0f;
+}
+
+/* TASK260: whether switch i, as the renderer runs it (the mode's value where it decides it), is wanted */
+/* mirror: rm_rt_wanted */
+int
+VidRules_RTWanted(int i, const char *renderer, int available, float presentation, float user)
+{
+	float v = user;
+
+	if (!PresDecides(i, renderer, available, presentation, &v))
+	{
+		v = user;
+	}
+	return VidRules_RTEffectWanted(v, available);
 }
 
 /* TASK183: the names in the order of r_presentation's values, never renumbered */
@@ -858,7 +1090,7 @@ static const vidrt_control_t rt_tune[] = {
 	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f",
 		NULL, 0, 0 },
 	/* TASK203: the 3D view's size under a scaler, held in the presets and the A/B (the settings optimizer turns it) */
-	{ "r_metalfx_scale", "scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
+	{ "r_metalfx_scale", "MetalFX scale", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, 0 },
 };
 
 _Static_assert(sizeof(rt_tune) / sizeof(rt_tune[0]) <= VIDTUNE_MAX_ROWS,
@@ -1092,6 +1324,7 @@ VidRules_HdrItem(const char *cvar)
 	return -1;
 }
 
+/* mirror: rm_hdr_mode */
 int
 VidRules_HdrInForce(float hdr, float presentation)
 {

@@ -5,7 +5,7 @@
 #
 # Usage: scripts/ci-select.sh <map> <group> <changed> <check>...
 #   <map>      tests/ci-map.txt, or a copy of it
-#   <group>    fast, harness or ios
+#   <group>    fast, harness or ios; or mutants (below)
 #   <changed>  a file of the paths a pull request changes, each one ended by
 #              a NUL (git diff -z --name-only), or - for every path (a push,
 #              the nightly run, or a change that could not be read)
@@ -26,9 +26,18 @@
 #     not ended by a NUL, or when one path is the map, tests/ci-checks.txt,
 #     tests/ci-local-only.txt, scripts/ci-checks.sh, this script or under
 #     .github/ (those are fixed here, so a change to the map cannot remove
-#     them), or matches an "all" glob, or matches neither a "harness" glob
-#     nor a "product" glob (a path no harness check reads): fail closed;
-#   - otherwise the harness checks whose globs match a path.
+#     them), or matches a "full" or an "all" glob, or matches no "harness",
+#     "mutants" or "product" glob (a path no harness check reads): fail
+#     closed;
+#   - otherwise the harness checks whose "harness" or "mutants" globs match
+#     a path.
+# mutants (TASK257, TASK310) prints the candidates that have a "mutants" line
+# and whose mutants a change may leave out: those none of whose "mutants"
+# globs matches a path. It prints none (every mutant runs) with <changed> -
+# and on every fail-closed reason above but an "all" glob: no path, no NUL
+# at the end, a fixed path, a "full" glob, a path in no entry. The caller
+# sets CHECK_<NAME>_MUTANTS=0 for each name printed, and the check then runs
+# its plain cases alone; a failure or no output leaves every mutant on.
 # A glob is a shell case pattern over the whole path ("*" matches "/" too),
 # compared without regard to letter case: the macOS runner's file system
 # folds case, so scripts/PINS.sh would be checked out over scripts/pins.sh.
@@ -40,9 +49,12 @@
 # is refused:
 #   fast <check>            ios <check>
 #   harness <check> <glob>  all <glob>  product <glob>
+#   mutants <check> <glob>  full <glob>
 # A <check> is a tests/check-*.sh name (no "/"); a check is in one group
-# only, and a harness check may have many lines. A <glob> starts with a
-# letter, a digit, "." or "_", so no glob matches every path.
+# only, and a harness check may have many lines. A "mutants" line names a
+# check of any group, and puts it in no group; for a fast or ios check, which
+# runs on every change, it only says when its mutants run. A <glob> starts with a letter, a
+# digit, "." or "_", so no glob matches every path.
 #
 # Exits 2 on a usage error, an unreadable map or changes file, or a map that
 # breaks a rule above, and prints nothing on standard output then: the
@@ -63,8 +75,8 @@ group=$2
 changed=$3
 shift 3
 case $group in
-	fast | harness | ios) ;;
-	*) die "unknown group (fast, harness or ios)" ;;
+	fast | harness | ios | mutants) ;;
+	*) die "unknown group (fast, harness, ios or mutants)" ;;
 esac
 [ -f "$map" ] && [ -r "$map" ] || die "cannot read the map"
 cr=$(printf '\r')
@@ -84,14 +96,14 @@ while IFS= read -r line || [ -n "$line" ]; do
 	[ ${#f[@]} -gt 0 ] || continue
 	case ${f[0]} in
 		fast | ios) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <check>'" ;;
-		harness) [ ${#f[@]} -eq 3 ] || die "map line $ln: 'harness <check> <glob>'" ;;
-		all | product) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <glob>'" ;;
-		*) die "map line $ln: an unknown kind (fast, ios, harness, all, product)" ;;
+		harness | mutants) [ ${#f[@]} -eq 3 ] || die "map line $ln: '${f[0]} <check> <glob>'" ;;
+		all | product | full) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <glob>'" ;;
+		*) die "map line $ln: an unknown kind (fast, ios, harness, mutants, all, full, product)" ;;
 	esac
 	n="" p=""
 	case ${f[0]} in
 		fast | ios) n=${f[1]} ;;
-		harness) n=${f[1]} p=${f[2]} ;;
+		harness | mutants) n=${f[1]} p=${f[2]} ;;
 		*) p=${f[1]} ;;
 	esac
 	if [ -n "$n" ]; then
@@ -118,7 +130,7 @@ group_of() {
 	for ((i = 0; i < ${#k[@]}; i++)); do
 		[ "${c[i]}" = "$1" ] || continue
 		case ${k[i]} in
-			harness) _w=harness ;;
+			mutants) continue ;;
 			*) _w=${k[i]} ;;
 		esac
 		if [ -n "$_r" ] && [ "$_r" != "$_w" ]; then
@@ -133,6 +145,15 @@ group_of() {
 # is an error whatever the candidates)
 for ((j = 0; j < ${#c[@]}; j++)); do
 	[ -z "${c[j]}" ] || group_of "${c[j]}" > /dev/null || exit 2
+done
+# the checks that have a "mutants" line, each in a group (TASK310: a fast or
+# ios check may have one too: it runs on every change, and a mutants line only
+# says when its mutants run)
+hasmut=" "
+for ((j = 0; j < ${#k[@]}; j++)); do
+	[ "${k[j]}" = mutants ] || continue
+	[ -n "$(group_of "${c[j]}")" ] || die "the map has a mutants line for ${c[j]}, which is in no group"
+	case $hasmut in *" ${c[j]} "*) ;; *) hasmut="$hasmut${c[j]} " ;; esac
 done
 cand=()
 cgrp=()
@@ -164,15 +185,33 @@ emit() {
 	count=$_o
 }
 
+# mutes: prints the candidates (of any group) that have a "mutants" line and
+# are not in $msel
+mutes() {
+	_o=0
+	for ((j = 0; j < ${#cand[@]}; j++)); do
+		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac
+		case $msel in *" ${cand[j]} "*) continue ;; esac
+		printf '%s\n' "${cand[j]}"
+		_o=$((_o + 1))
+	done
+	count=$_o
+}
+
 every=1
 sel=" "
+msel=" "
 count=0
-if [ "$group" != harness ]; then
+if [ "$group" != harness ] && [ "$group" != mutants ]; then
 	emit "$group"
 	printf '%s: %s: %d checks\n' "$me" "$group" "$count" >&2
 	exit 0
 fi
 if [ "$changed" = - ]; then
+	if [ "$group" = mutants ]; then
+		printf '%s: mutants: every mutant runs: no list of changed paths (a push, the schedule, or a change that could not be read)\n' "$me" >&2
+		exit 0
+	fi
 	emit harness
 	printf '%s: harness: every harness check (%d): no list of changed paths (a push, the schedule, or a change that could not be read)\n' "$me" "$count" >&2
 	exit 0
@@ -180,17 +219,18 @@ fi
 [ -f "$changed" ] && [ -r "$changed" ] || die "cannot read the changed paths"
 
 # ---- The changed paths. ---------------------------------------------------
+# why: every harness check runs; fwhy: every harness check and every mutant
+# run (a fixed path, a "full" glob, a path in no entry, no path, no NUL)
 why=""
+fwhy=""
 np=0
-done_all=0
 p=""
 while IFS= read -r -d '' p; do
 	np=$((np + 1))
 	case $p in
 		tests/ci-map.txt | tests/ci-checks.txt | tests/ci-local-only.txt | \
 			scripts/ci-checks.sh | scripts/ci-select.sh | .github/*)
-			why="path $np changes the selector, its lists or .github/"
-			done_all=1
+			fwhy="path $np changes the selector, its lists or .github/"
 			break
 			;;
 	esac
@@ -201,34 +241,49 @@ while IFS= read -r -d '' p; do
 			*) continue ;;
 		esac
 		case ${k[i]} in
-			all)
-				why="path $np matches an \"all\" glob of the map (line kind all)"
-				done_all=1
+			full)
+				fwhy="path $np matches a \"full\" glob of the map (line kind full)"
 				break 2
+				;;
+			all)
+				[ -n "$why" ] || why="path $np matches an \"all\" glob of the map (line kind all)"
+				acc=1
 				;;
 			harness)
 				case $sel in *" ${c[i]} "*) ;; *) sel="$sel${c[i]} " ;; esac
+				acc=1
+				;;
+			mutants)
+				case $sel in *" ${c[i]} "*) ;; *) sel="$sel${c[i]} " ;; esac
+				case $msel in *" ${c[i]} "*) ;; *) msel="$msel${c[i]} " ;; esac
 				acc=1
 				;;
 			product) acc=1 ;;
 		esac
 	done
 	if [ "$acc" != 1 ]; then
-		why="path $np is in no map entry (fail closed)"
-		done_all=1
+		fwhy="path $np is in no map entry (fail closed)"
 		break
 	fi
 	p=""
 done < "$changed"
-if [ "$done_all" != 1 ] && [ -n "$p" ]; then
-	why="the list of changed paths is not ended by a NUL"
-	done_all=1
+if [ -z "$fwhy" ] && [ -n "$p" ]; then
+	fwhy="the list of changed paths is not ended by a NUL"
 fi
-if [ "$done_all" != 1 ] && [ "$np" -eq 0 ]; then
-	why="the change holds no path"
-	done_all=1
+if [ -z "$fwhy" ] && [ "$np" -eq 0 ]; then
+	fwhy="the change holds no path"
 fi
-if [ "$done_all" = 1 ]; then
+if [ "$group" = mutants ]; then
+	if [ -n "$fwhy" ]; then
+		printf '%s: mutants: every mutant runs: %s\n' "$me" "$fwhy" >&2
+		exit 0
+	fi
+	mutes
+	printf '%s: mutants: the mutants of %d checks left out for the %d changed paths\n' "$me" "$count" "$np" >&2
+	exit 0
+fi
+[ -z "$fwhy" ] || why=$fwhy
+if [ -n "$why" ]; then
 	every=1
 	emit harness
 	printf '%s: harness: every harness check (%d): %s\n' "$me" "$count" "$why" >&2

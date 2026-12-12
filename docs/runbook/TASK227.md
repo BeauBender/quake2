@@ -59,6 +59,7 @@ scheduler that records the checks and the long-check list it gets.
 | `env-globignore`, `allexport` | a commit under `src/`, with `GLOBIGNORE` or `SHELLOPTS=allexport` in the environment | as `src-only`, and the scheduler's environment has no `GLOBIGNORE` |
 | `gate-all`, `no-origin`, `no-base`, `git-error` | `GATE_ALL=1`; no origin/main; origin/main an orphan; a git whose `ls-files` fails | every check, with the reason |
 | `top-md` | `README.md` alone | every check (the selector picks none) |
+| (FIX312 changed it) | `top-md` and an empty selection are now trusted | see [FIX312](FIX312.md) |
 | `sel-fails-map`, `sel-fails`, `sel-stranger`, `sel-twice`, `sel-none` | a selector that fails, prints `check-nope.sh`, a name twice, or nothing | every check |
 | `map-empty`, `map-missing` | the map empty or removed | every check |
 
@@ -75,6 +76,7 @@ Fourteen mutants of `test.sh` are each refused by their own case:
 - `GATE_ALL` ignored (`gate-all`);
 - a git error ignored (`git-error`);
 - an empty selection trusted (`top-md`);
+  (FIX312 changed it: `top-md` and an empty selection are now trusted; see [FIX312](FIX312.md))
 - a selector's unknown name trusted (`sel-stranger`);
 - the paths of the commits since the base not read (`stale-base`);
 - the untracked, staged or unstaged files not read (`untracked`, `staged`, `unstaged`). Each of

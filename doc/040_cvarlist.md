@@ -438,6 +438,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to `2` the gun is drawn regardless of the FOV. This is the default
   in Portmanbeau Quake II.
 
+* **cl_blend**: Decides whether the screen blend is drawn: the tint of
+  pickups, damage, powerups and being under water. If set to `0` the
+  whole blend is dropped, its colour and its alpha, so no renderer
+  draws a tinted or darkened overlay. Before it also cleared only the
+  colour, and a renderer still drew a black overlay at the blend's
+  alpha. Defaults to `1`.
+
 * **fov**: Sets the field of view.
 
 * **r_gunfov**: The weapons are rendered with a custom field of view,
@@ -818,7 +825,12 @@ has) is not drawn.
   sprites, beams, null models and models whose draw it refused (a
   position or angle that is not a finite number, no room in the frame
   ring, a missing texture), the particles of the last 3D view it did not
-  draw, and translucent brush models. When a
+  draw, and translucent brush models. At shutdown, when a model was drawn
+  from its MD5 (`r_md5`), another line counts the animation frames that
+  were skinned, used again, dropped and refused, the most skinning of one
+  view and the most memory held, each beside its limit, and the models the
+  ray-traced scene took from their MD5 or, for want of room, from their
+  MD2. When a
   map is loaded it also prints the vertex, index and surface-record counts
   and bytes of the map's retained buffers, and the number of its lightmap
   slices. The
@@ -913,7 +925,8 @@ that the selected renderer or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars with `apply`, which restarts the renderer, and
 show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
-marked `(n/a)` and skipped.
+marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
+skips it too.
 
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the
@@ -979,6 +992,34 @@ marked `(n/a)` and skipped.
   from `1` to `16` in steps of `0.5` and shows the display's headroom in
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
+
+* **r_md5**: When set to `1`, the Metal renderer draws the re-release's
+  MD5 models in place of the 1997 MD2 models, from the files
+  `import_md5` copies into the write directory. A model
+  `models/<x>/tris.md2` is drawn from `models/<x>/md5/tris.md5mesh` and
+  `tris.md5anim` when both are there and are accepted, the animation has
+  at least the MD2's frames, the model fits one alias draw (16384
+  vertices, 16384 triangles) and the md5 directory holds a `.png` or
+  `.tga` of the MD2's first skin's name. A `tris.md5scale` beside them
+  hides the parts the MD2 hides in some frames (the flyer's blades, the
+  heads and arms shot off); a broken one keeps the MD2.
+  Otherwise the model is drawn from its MD2, and the console says why in
+  one line per model; a model drawn from its MD5 also gets a line. A
+  player's own skin keeps the MD2 model. The MD2 still gives the model's
+  bounding box. The ray-traced effects see the shape that is drawn: an MD5
+  casts its own shadow. In a frame with no room for another MD5 (many
+  large models at once, far past the game's own) a model is drawn and
+  traced from its MD2 for that frame; `metal_stats 1` counts them. The
+  `_glow` images that come with the MD5 skins are not drawn. Each frame is
+  drawn in its MD2 frame's pose, where the MD2 has it: poses the re-release
+  moved are moved back. A few frames still hold another pose or lack a
+  part (four of the parasite's, and the ETF rifle in the hand), and a hit
+  is decided by the server's box, which does not change. An import made
+  before `import_md5` copied `.md5scale` files draws the hidden parts, and
+  the console says once to run it again.
+  Defaults to `0`. Read when a model loads, so a change applies after
+  `vid_restart` (or on the next map for a model not yet loaded). Saved
+  with the configuration. Other renderers do not have it.
 
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
@@ -1090,8 +1131,11 @@ marked `(n/a)` and skipped.
   `r_rt_sun_angles` or the map's line of `scripts/rt/sun-angles.txt`,
   at `r_rt_sunscale`) and one bounce of indirect light
   (`r_rt_direct_bounce`, one ray a pixel that reads the stock lightmap
-  where it lands); the denoiser is later work, so the sky light and the
-  bounce are noisy (one ray a pixel each, no denoiser yet). Ray traced
+  where it lands); the sky light and the bounce are one ray a pixel each, so
+  they are noisy raw, and while `r_rt_temporal` is above `0` the light is
+  accumulated over frames and smoothed by a 5 x 5 filter on the world's
+  pixels (see `r_rt_temporal`; TASK190 and TASK191); the traced model
+  pixels are accumulated but not filtered. Ray traced
   also reads `r_metalfx` as `2`, `MTLFXTemporalScaler`, while the 3D
   view's internal size (`r_metalfx_scale`, whose value stays yours) is
   below its own; at the view's own size (a scale of `1`, or the default
@@ -1153,7 +1197,10 @@ out of view can still cast into it), which nothing reads. At start-up and
 at each `vid_restart` the renderer decides, from what the GPU reports,
 which ray-tracing path it takes, and says so in one line: the compute path
 (`ref_metal: ray tracing: compute path (apple7, supportsRaytracing)`) from
-the apple6 family on with `supportsRaytracing`; from apple9 on with
+the apple6 family on with `supportsRaytracing` (the family named is the
+highest the device reports, apple10 and apple11 included; the code compares
+the number only as "apple6 or later" and "apple9 or later", so apple10 and
+apple11 take apple9's path); from apple9 on with
 `supportsRaytracingFromRender` as well the render-stage path is available,
 but by default the compute path runs there too, and `r_rt_stage 1` moves
 the shadows' and the ambient occlusion's queries into the lighting resolve
@@ -1288,7 +1335,17 @@ is.
   what was set and return to it when the mode is left. Where the device
   lacks the denoised scaler, `2` reads as `1` and one line says so, and
   the video menu's item is greyed with that reason (it is also greyed
-  without ray tracing). With `metal_stats` on, a `metal_stats: denoiser`
+  without ray tracing). The menu shows what the denoiser overrides: at `2`
+  while an effect is on, the MetalFX scaler item shows the denoised scaler
+  and is greyed "set by the denoiser: denoised", and the accumulation row
+  of the ray-tracing tuning screen is greyed at `0`, and at `2` where the
+  device has the denoised scaler ("off: the denoiser is off" or "off: the
+  denoiser is MetalFX"; without the scaler `2` runs the accumulation as
+  `1` does, and the row stays the player's). A row greyed for its own
+  reason (no ray tracing, its effects off, the presentation) keeps that
+  reason. An effect counts as on as the renderer counts it: on a device
+  with ray tracing, at a finite value other than `0`. With `metal_stats`
+  on, a `metal_stats: denoiser`
   line names the denoiser that ran, and at `2` the `metalfx` line names
   the `temporal denoised` scaler.
 
@@ -2091,9 +2148,9 @@ is.
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`; the settings optimizer reads it after a trial's warm-up and at its
-  end for the presented rate. Not saved, and it means nothing outside a
-  run.
+  `0`; the settings optimizer reads it with each frame it counts, for the
+  presented rate over the same frames as the frame times. Not saved, and
+  it means nothing outside a run.
 
 * **metal_rt_cost**: The settings optimizer's cost hints, written by the
   Metal renderer at the end of each frame only while `optimize_state` is
@@ -2107,7 +2164,9 @@ is.
 
 * **optimize_demo**: The demo the settings optimizer (`optimize run`)
   plays as its benchmark, a file under `demos/`. `demo1.dm2` (the
-  default) is the stock demo. The name is refused when it holds `..`, a
+  default) is the stock demo. A demo recorded across a level change holds
+  several serverdata messages: the probe and every trial time the frames
+  after the last one only. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a
@@ -2150,8 +2209,10 @@ is.
   the configuration.
 
 * **optimize_warmup**: The seconds at the start of each trial whose
-  frames are left out of its statistic, held to 0 to 30. Default `2`.
-  Saved with the configuration.
+  frames are left out of its statistic and its presented rate, held to 0
+  to 30, and at most the first half of the trial: a configuration that
+  ends the demo within the warm-up is still measured. Default `2`. Saved
+  with the configuration.
 
 ## Gamepad
 

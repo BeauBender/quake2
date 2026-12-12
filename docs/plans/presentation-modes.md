@@ -11,8 +11,11 @@ on performance; it replaces the apple9-only limit below), and the cards TASK56
 TASK106 (apple7 costs, #249), TASK173 (RT variations in the harness, #475)
 and TASK175 (visionOS, #477).
 
-Status: proposed. Nothing here is built, and no card below is filed. This
-document changes no engine code, no pin and no default.
+Status: mostly built. Section 7's rows were filed as TASK183 to TASK193 (#530 to #540).
+Merged: PM1 to PM3 (TASK183 to TASK185) and PM5 to PM9 (TASK187 to TASK191). Open: PM4, the
+Retro frames for the owner (TASK186, #533); PM10, the optional cost on modest hardware
+(TASK192, #539); PM11, the owner's acceptance of the RT-primary look (TASK193, #540). This
+document itself changes no engine code, no pin and no default.
 
 Every cost below is either a number measured on the M6 (Apple GPU family 9,
 hardware ray tracing) with the section or runbook it comes from, or marked

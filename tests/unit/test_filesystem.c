@@ -25,6 +25,7 @@
  */
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -215,6 +216,284 @@ TEST(fs_read_handles)
 	T_EQ_INT(f, 0);
 
 	FS_BuildGameSpecificSearchPath("");
+}
+
+/* ---- FS_CreatePathChecked (FIX257): a failure is an answer, never a
+   quit, and leaves none of the directories the call made ---- */
+
+/* another process that gets in between the engine's look at a name and its
+   mkdir: the test binary's own mkdir, which the engine's objects link to,
+   makes something at race_path first, so the kernel's EEXIST is real */
+static char race_path[MAX_OSPATH];
+static int race_kind; /* 'd', 'l' (a link to race_target) or 'f' */
+static char race_target[MAX_OSPATH];
+static int race_hits;
+
+int
+mkdir(const char *path, mode_t mode)
+{
+	if (race_path[0] && !strcmp(path, race_path))
+	{
+		int fd;
+
+		race_hits++;
+
+		switch (race_kind)
+		{
+			case 'd':
+				(void)mkdirat(AT_FDCWD, path, mode);
+				break;
+
+			case 'l':
+				(void)symlink(race_target, path);
+				break;
+
+			default:
+				fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+
+				if (fd >= 0)
+				{
+					close(fd);
+				}
+
+				break;
+		}
+	}
+
+	return mkdirat(AT_FDCWD, path, mode);
+}
+
+/* base/rel, base a directory under the scratch directory */
+static qboolean
+checked_make(const char *base, const char *rel, size_t *there)
+{
+	char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/%s/%s", t_tmpdir(), base, rel);
+
+	return FS_CreatePathChecked(path, strlen(t_tmpdir()) + 1 + strlen(base),
+		there);
+}
+
+static int
+checked_kind(const char *base, const char *rel)
+{
+	struct stat st;
+
+	if (lstat(va("%s/%s/%s", t_tmpdir(), base, rel), &st) != 0)
+	{
+		return '-';
+	}
+
+	return S_ISDIR(st.st_mode) ? 'd' : S_ISLNK(st.st_mode) ? 'l' : 'f';
+}
+
+static void
+checked_undo(const char *base, const char *rel, size_t there)
+{
+	char path[MAX_OSPATH];
+
+	snprintf(path, sizeof(path), "%s/%s/%s", t_tmpdir(), base, rel);
+	FS_RemoveCreatedPath(path, there);
+}
+
+TEST(fs_checked_path_made)
+{
+	size_t there = 0;
+
+	t_write_file("chkok/old/.keep", "", 0);
+	T_EQ_INT(checked_make("chkok", "old/a/b/file", &there), true);
+	T_EQ_INT(checked_kind("chkok", "old/a/b"), 'd');
+	T_EQ_INT(checked_kind("chkok", "old/a/b/file"), '-');
+	T_EQ_INT((int)there, (int)(strlen(t_tmpdir()) + strlen("/chkok/old")));
+
+	/* the undo takes what was made and no more */
+	checked_undo("chkok", "old/a/b/file", there);
+	T_EQ_INT(checked_kind("chkok", "old/a"), '-');
+	T_EQ_INT(checked_kind("chkok", "old"), 'd');
+
+	/* and nothing that holds a file */
+	T_EQ_INT(checked_make("chkok", "n/m/file", &there), true);
+	t_write_file("chkok/n/kept", "", 0);
+	checked_undo("chkok", "n/m/file", there);
+	T_EQ_INT(checked_kind("chkok", "n/m"), '-');
+	T_EQ_INT(checked_kind("chkok", "n/kept"), 'f');
+
+	/* an empty directory that was there before the call stays */
+	T_EQ_INT(mkdir(va("%s/chkok/empty", t_tmpdir()), 0755), 0);
+	T_EQ_INT(checked_make("chkok", "empty/file", &there), true);
+	checked_undo("chkok", "empty/file", there);
+	T_EQ_INT(checked_kind("chkok", "empty"), 'd');
+
+	/* a file of the base itself, and no count asked for */
+	T_EQ_INT(checked_make("chkok", "file", &there), true);
+	T_EQ_INT(checked_make("chkok", "file", NULL), true);
+}
+
+TEST(fs_checked_path_file_fails)
+{
+	t_write_file("chkfile/a/b", "x", 1);
+	T_EQ_INT(checked_make("chkfile", "a/b/file", NULL), false);
+	T_EQ_INT(checked_make("chkfile", "a/b/c/file", NULL), false);
+	T_EQ_INT(checked_kind("chkfile", "a/b"), 'f');
+
+	/* the base is a file, or is not there */
+	T_EQ_INT(checked_make("chkfile/a/b", "c/file", NULL), false);
+	T_EQ_INT(checked_make("chkfile/none", "c/file", NULL), false);
+	T_EQ_INT(checked_kind("chkfile", "none"), '-');
+}
+
+TEST(fs_checked_path_dangling_link_fails)
+{
+	t_write_file("chkdang/.keep", "", 0);
+	T_EQ_INT(symlink("../chkdang_none", va("%s/chkdang/link", t_tmpdir())), 0);
+	T_EQ_INT(checked_make("chkdang", "link/a/file", NULL), false);
+	T_EQ_INT(checked_kind("chkdang", "link"), 'l');
+	T_EQ_INT(checked_kind(".", "chkdang_none"), '-');
+}
+
+TEST(fs_checked_path_link_to_dir_fails)
+{
+	t_write_file("chklink/.keep", "", 0);
+	t_write_file("chklink_out/.keep", "", 0);
+	T_EQ_INT(symlink("../chklink_out", va("%s/chklink/dir", t_tmpdir())), 0);
+	T_EQ_INT(checked_make("chklink", "dir/file", NULL), false);
+	T_EQ_INT(checked_make("chklink", "dir/a/file", NULL), false);
+	T_EQ_INT(checked_kind("chklink_out", "a"), '-');
+
+	/* the base is the caller's own and may be one */
+	T_EQ_INT(checked_make("chklink/dir", "a/file", NULL), true);
+	T_EQ_INT(checked_kind("chklink_out", "a"), 'd');
+}
+
+TEST(fs_checked_path_long_name_fails)
+{
+	char rel[400], longname[301];
+	char *path;
+
+	t_write_file("chklong/old/.keep", "", 0);
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1] = '\0';
+	snprintf(rel, sizeof(rel), "old/a/b/%s/file", longname);
+	T_EQ_INT(checked_make("chklong", rel, NULL), false);
+
+	/* a and b, made before it failed, are gone */
+	T_EQ_INT(checked_kind("chklong", "old"), 'd');
+	T_EQ_INT(checked_kind("chklong", "old/a"), '-');
+
+	/* longer than MAX_OSPATH: refused, not cut */
+	path = malloc(MAX_OSPATH + 64);
+	T_REQUIRE(path != NULL);
+	memset(path, 'n', MAX_OSPATH + 63);
+	path[MAX_OSPATH + 63] = '\0';
+	snprintf(rel, sizeof(rel), "%s/chklong/cut/", t_tmpdir());
+	memcpy(path, rel, strlen(rel));
+	T_EQ_INT(FS_CreatePathChecked(path,
+		strlen(t_tmpdir()) + strlen("/chklong"), NULL), false);
+	T_EQ_INT(checked_kind("chklong", "cut"), '-');
+	free(path);
+}
+
+TEST(fs_checked_path_unwritable_fails)
+{
+	char dir[MAX_OSPATH];
+
+	t_write_file("chkro/a/.keep", "", 0);
+	snprintf(dir, sizeof(dir), "%s/chkro/a", t_tmpdir());
+	T_EQ_INT(chmod(dir, 0555), 0);
+
+	/* a user no mode bit stops (root): nothing to show */
+	if (access(dir, W_OK) != 0)
+	{
+		T_EQ_INT(checked_make("chkro", "a/b/file", NULL), false);
+		T_EQ_INT(checked_kind("chkro", "a/b"), '-');
+	}
+
+	/* the suite's scratch directory is removed after the run */
+	T_EQ_INT(chmod(dir, 0755), 0);
+}
+
+/* a component appears between the lstat and the mkdir */
+static qboolean
+checked_raced(int kind, const char *at, const char *rel, size_t *there)
+{
+	qboolean made;
+
+	snprintf(race_path, sizeof(race_path), "%s/chkrace/%s", t_tmpdir(), at);
+	race_kind = kind;
+	race_hits = 0;
+	made = checked_make("chkrace", rel, there);
+	race_path[0] = '\0';
+	T_EQ_INT(race_hits, 1);
+
+	return made;
+}
+
+TEST(fs_checked_path_raced_dir_is_there)
+{
+	char rel[400], longname[301];
+	size_t there = 0;
+
+	t_write_file("chkrace/.keep", "", 0);
+
+	/* someone else's directory: success, and only what is below it is
+	   this call's to remove */
+	T_EQ_INT(checked_raced('d', "d/a", "d/a/b/file", &there), true);
+	T_EQ_INT(checked_kind("chkrace", "d/a/b"), 'd');
+	T_EQ_INT((int)there, (int)(strlen(t_tmpdir()) + strlen("/chkrace/d/a")));
+	checked_undo("chkrace", "d/a/b/file", there);
+	T_EQ_INT(checked_kind("chkrace", "d/a/b"), '-');
+	T_EQ_INT(checked_kind("chkrace", "d/a"), 'd');
+
+	/* it stays when a later component fails too */
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1] = '\0';
+	snprintf(rel, sizeof(rel), "e/a/b/%s/file", longname);
+	T_EQ_INT(checked_raced('d', "e/a", rel, NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "e/a/b"), '-');
+	T_EQ_INT(checked_kind("chkrace", "e/a"), 'd');
+}
+
+TEST(fs_checked_path_raced_other_fails)
+{
+	t_write_file("chkrace/.keep", "", 0);
+	snprintf(race_target, sizeof(race_target), "%s/chkrace_out", t_tmpdir());
+	t_write_file("chkrace_out/.keep", "", 0);
+
+	/* a link to a directory is not a directory itself */
+	T_EQ_INT(checked_raced('l', "l/a", "l/a/b/file", NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "l/a"), 'l');
+	T_EQ_INT(checked_kind("chkrace_out", "b"), '-');
+	T_EQ_INT(checked_raced('f', "f/a", "f/a/file", NULL), false);
+	T_EQ_INT(checked_kind("chkrace", "f/a"), 'f');
+}
+
+TEST(fs_checked_path_bad_names)
+{
+	static const char *const bad[] = {
+		"a/../b/file", "../file", "..", ".hid/file", "a//b/file", "/a/file",
+		"a/./b/file", "", "a/", "a/.", ".",
+	};
+	const char *path;
+	size_t i;
+
+	t_write_file("chkbad/.keep", "", 0);
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		T_EQ_INT(checked_make("chkbad", bad[i], NULL), false);
+	}
+
+	T_EQ_INT(checked_kind("chkbad", "a"), '-');
+
+	/* a base that does not end at a '/' of the path */
+	path = va("%s/chkbad/a/file", t_tmpdir());
+	T_EQ_INT(FS_CreatePathChecked(path, 0, NULL), false);
+	T_EQ_INT(FS_CreatePathChecked(path, strlen(t_tmpdir()) + 3, NULL), false);
+	T_EQ_INT(FS_CreatePathChecked(path, strlen(path), NULL), false);
+	T_EQ_INT(FS_CreatePathChecked(path, strlen(path) + 9, NULL), false);
+	T_EQ_INT(FS_CreatePathChecked(NULL, 1, NULL), false);
+	T_EQ_INT(checked_kind("chkbad", "a"), '-');
 }
 
 TEST(fs_refused_paths)

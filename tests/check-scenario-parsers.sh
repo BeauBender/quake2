@@ -25,7 +25,12 @@
 #   rules;
 # - argcount: the record of a scenario of the tree, seeded with the trace on,
 #   would start the engine with more arguments than MAX_NUM_ARGVS in
-#   src/common/argproc.c, which the engine refuses at once.
+#   src/common/argproc.c of the same tree, which the engine refuses at once,
+#   or the dry run prints fewer words than any real record line (FIX198);
+# - argsame: the pins selftest's count (st_argcount) differs from argcount's
+#   for a scenario;
+# - mfxlimit: MAX_ENGINE_ARGS in scripts/metalfx-report/mfx.py is not
+#   MAX_NUM_ARGVS less one.
 # Then it runs its mutants, each a change to a copy that the test named
 # must catch.
 #
@@ -36,7 +41,7 @@ set -u
 export LC_ALL=C
 
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-root=${1:-$here}
+root=$(cd "${1:-$here}" && pwd -P) || exit 1
 me=check-scenario-parsers
 cases=$here/scripts/pins/scenario-cases.txt
 tab=$(printf '\t')
@@ -70,11 +75,23 @@ lit() {
 		"$1" > "$1.new" && mv "$1.new" "$1"
 }
 
-# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ in <dir>
+# tree <dir> [<from>]: a copy of <from>'s (default: root's) scripts/ in <dir>, with links to its src/ and tests/
 tree() {
 	rm -rf "${1:?}"
 	mkdir -p "$1"
 	cp -R "${2:-$root}/scripts" "$1/scripts"
+	# src/ and tests/ are links to the source's, but for the files of src/common: lit
+	# replaces a file by a new one and never writes through a link, so a mutant of
+	# argproc.c changes the copy's link only. The pins selftest, which t_argsame runs
+	# on the copy, builds its trace scanner from them.
+	mkdir -p "$1/src/common"
+	for _e in "${2:-$root}"/src/*; do
+		[ "$(basename "$_e")" = common ] || ln -s "$_e" "$1/src/$(basename "$_e")"
+	done
+	for _e in "${2:-$root}"/src/common/*; do
+		ln -s "$_e" "$1/src/common/$(basename "$_e")"
+	done
+	ln -s "${2:-$root}/tests" "$1/tests"
 }
 
 # readers <tree> <list> <out>: runs each reader of <tree> on each file of
@@ -291,12 +308,18 @@ t_shared() {
 # most the driver adds (pins_record and pins_seed), from the words of the
 # command line the dry run prints (no word of it holds a space: a scenario
 # value cannot, and the scratch paths here hold none)
+# ARGC_FLOOR: the fewest words of any real record line, rounded down. The driver's
+# fixed words are the binary, the datadir, the demo, the trace and seed options
+# and the three words of each set line on top of the scenario's own; the shortest
+# seeded record line of the tree is 78 words (cinematic, dlights-lmcubic). A dry
+# run cut well below that (a silent one counts 0) fails here.
+ARGC_FLOOR=70
 t_argcount() {
 	bad=0
-	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$here/src/common/argproc.c")
+	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$1/src/common/argproc.c")
 	case $_lim in
 	'' | *[!0-9]*)
-		fail "cannot read MAX_NUM_ARGVS from src/common/argproc.c"
+		fail "cannot read MAX_NUM_ARGVS from $1/src/common/argproc.c"
 		return 1
 		;;
 	esac
@@ -306,6 +329,7 @@ t_argcount() {
 	printf '#!/bin/sh\nexit 0\n' > "$_a/eng"
 	chmod +x "$_a/eng"
 	_k=0 _worst=0 _wname=
+	: > "$_a/counts"
 	for _f in "$1"/scripts/pins/scenarios/*.cfg; do
 		[ -f "$_f" ] || continue
 		_k=$((_k + 1))
@@ -318,6 +342,12 @@ t_argcount() {
 			continue
 		fi
 		_n=$(awk '{ n += NF } END { print n + 0 }' "$_a/line")
+		# a dry run that prints nothing counts 0 words and would pass the limit: a real record line is never short
+		if [ "$_n" -lt "$ARGC_FLOOR" ]; then
+			fail "$_s.cfg: the dry run printed $_n words, fewer than the $ARGC_FLOOR of any real record line"
+			continue
+		fi
+		echo "$_s $_n" >> "$_a/counts"
 		[ "$_n" -le "$_lim" ] || fail "$_s.cfg: the record's command line has $_n words, MAX_NUM_ARGVS is $_lim (the engine stops with 'argc > MAX_NUM_ARGVS')"
 		if [ "$_n" -gt "$_worst" ]; then
 			_worst=$_n
@@ -329,10 +359,54 @@ t_argcount() {
 	return $bad
 }
 
+# t_argsame <tree>: the pins selftest's own count (st_argcount, which runs
+# on the tree's scripts/pins.sh) and t_argcount's give the same number of
+# words for every scenario
+t_argsame() {
+	t_argcount "$1" > /dev/null || return 1
+	_st=$tmp/argsame.out
+	if ! BENCH_LOCK=0 /bin/bash "$1/scripts/pins.sh" selftest argcount > "$_st" 2>&1; then
+		fail "the pins selftest case argcount failed: $(grep -m1 'FAIL' "$_st")"
+		return 1
+	fi
+	sed -n 's/^ *argc-count \([^ ]*\) \([0-9][0-9]*\)$/\1 \2/p' "$_st" > "$tmp/argsame.st"
+	if [ -s "$tmp/argsame.st" ] && cmp -s "$tmp/argsame.st" "$tmp/argc/counts"; then
+		return 0
+	fi
+	fail "st_argcount and t_argcount count differently: $(diff "$tmp/argsame.st" "$tmp/argc/counts" | head -n 3 | tr '\n' '|')"
+	return 1
+}
+
+# t_mfxlimit <tree>: the MetalFX generator's copy of the limit (MAX_ENGINE_ARGS,
+# the arguments after the engine's own name) is MAX_NUM_ARGVS less one, read
+# from the same tree
+t_mfxlimit() {
+	# each read must be exactly one number: a second definition or none is refused, never compared
+	_lim=$(sed -n 's/^#define MAX_NUM_ARGVS \([0-9][0-9]*\).*/\1/p' "$1/src/common/argproc.c")
+	_mfx=$(sed -n 's/^MAX_ENGINE_ARGS = \([0-9][0-9]*\).*/\1/p' "$1/scripts/metalfx-report/mfx.py")
+	case $_lim in
+	'' | *[!0-9]*)
+		fail "cannot read exactly one MAX_NUM_ARGVS from argproc.c ('$_lim')"
+		return 1
+		;;
+	esac
+	case $_mfx in
+	'' | *[!0-9]*)
+		fail "cannot read exactly one MAX_ENGINE_ARGS from mfx.py ('$_mfx')"
+		return 1
+		;;
+	esac
+	if [ "$_mfx" -ne $((_lim - 1)) ]; then
+		fail "mfx.py MAX_ENGINE_ARGS is $_mfx but argproc.c MAX_NUM_ARGVS is $_lim (it must be one less)"
+		return 1
+	fi
+	return 0
+}
+
 # ---- the tree ----------------------------------------------------------
 tree "$tmp/real"
 failed=
-for _test in t_refuse t_accept t_closed t_shared t_argcount; do
+for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit; do
 	if "$_test" "$tmp/real"; then
 		echo "$me: ok   $_test"
 	else
@@ -350,6 +424,10 @@ fi
 }
 
 # ---- the mutants: each must fail the test named ------------------------
+# A mutant's tree is a copy of scripts/ whose src/ and tests/ paths are links into
+# the real tree (see tree()). A mutant must replace a file by writing a new file and
+# running mv (lit does), never by editing in place (sed -i, >>): that would write
+# through the link into the real tree.
 # mutant <name> <file under scripts/> <old> <new> <test> [<copy of pins.sh>]
 mfail=0
 nmut=0
@@ -395,8 +473,14 @@ mutant argc-restated-defaults pins/scenarios/rt-all-metalfx2.cfg 'set r_rt_tempo
 	'set r_rt_shadows_show 0' 'set r_rt_ao_range 128' 'set r_rt_ao_min 0.4' 'set r_rt_ao_show 0' \
 	'set r_rt_sunscale 0.35' 'set r_rt_sunfloor 0.5' 'set r_rt_sun_show 0' 'set r_rt_water_normal 0.08' \
 	'set r_rt_water_reflect 0.5' 'set r_rt_water_show 0' 'set r_rt_temporal 0')" t_argcount
+mutant argc-dryrun-silent pins.sh 'if [ -n "${PINS_DRYRUN:-}" ]; then echo "$bin ${engine_args[*]}"; return 0; fi' \
+	'if [ -n "${PINS_DRYRUN:-}" ]; then return 0; fi' t_argcount
+mutant argc-st-unseeded pins.sh 'line=$(PINS_SEED=1 PINS_DEMO=$d' 'line=$(PINS_DEMO=$d' t_argsame
+mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 130' t_mfxlimit
+mutant mfx-limit-doubled metalfx-report/mfx.py 'MAX_ENGINE_ARGS = 127' "$(printf '%s\n' 'MAX_ENGINE_ARGS = 127' 'MAX_ENGINE_ARGS = 127')" t_mfxlimit
+mutant argc-limit-doubled ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' "$(printf '%s\n' '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 128')" t_mfxlimit
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (5 tests, $nmut mutants caught)"
+echo "$me: ok (7 tests, $nmut mutants caught)"

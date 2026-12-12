@@ -120,7 +120,7 @@ test_floor(void)
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(5)));
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(4) | RMB_FAMILY_BIT(5)));
 	CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(9)));
-	/* a bit past apple9 names no family this renderer knows */
+	/* a bit past the last family names no family this renderer knows */
 	CHECK(!rm_caps_floor_ok(1u << RMB_FAMILY_LAST));
 
 	for (n = RMB_FAMILY_FLOOR; n <= RMB_FAMILY_LAST; n++)
@@ -128,6 +128,9 @@ test_floor(void)
 		CHECK(rm_caps_floor_ok(RMB_FAMILY_BIT(n)));
 	}
 }
+
+/* every family from apple1 to RMB_FAMILY_LAST, as rmb_caps_t.families holds them */
+#define RMB_ALL_FAMILIES ((1u << RMB_FAMILY_LAST) - 1u)
 
 static void
 test_family_list(void)
@@ -140,6 +143,32 @@ test_family_list(void)
 	/* the report names 5 to 9 only, as the shim's does */
 	CHECK(rm_caps_family_list(RMB_FAMILY_BIT(4), buf, sizeof(buf)) && strcmp(buf, "none") == 0);
 	CHECK(rm_caps_family_list(0x1ff, buf, sizeof(buf)) && strcmp(buf, all) == 0);
+	/* FIX237: apple10 and apple11 are named, so an M6 does not read as apple9 */
+	CHECK(rm_caps_family_list(RMB_ALL_FAMILIES, buf, sizeof(buf)) && strcmp(buf, "apple5 apple6 apple7 apple8 apple9 apple10 apple11") == 0);
+
+	/* FIX251: every family up to RMB_FAMILY_LAST fits the 64-byte buffer rm_main.c uses, and says so */
+	{
+		char want[256] = "";
+		char main_buf[64];
+		size_t used = 0;
+		int f;
+
+		for (f = RMB_FAMILY_FLOOR; f <= RMB_FAMILY_LAST; f++)
+		{
+			used += (size_t)snprintf(want + used, sizeof(want) - used, "%sapple%d", used ? " " : "", f);
+		}
+
+		CHECK(used < sizeof(main_buf));
+		CHECK(rm_caps_family_list(RMB_ALL_FAMILIES, main_buf, sizeof(main_buf)) && strcmp(main_buf, want) == 0);
+		CHECK(rm_caps_family_report(RMB_ALL_FAMILIES, main_buf, sizeof(main_buf)) && strcmp(main_buf, want) == 0);
+
+		/* a buffer one byte short of the list: the report says it was cut, with "..." at its end */
+		memset(main_buf, 'x', sizeof(main_buf));
+		CHECK(!rm_caps_family_report(RMB_ALL_FAMILIES, main_buf, used) && strlen(main_buf) == used - 1);
+		CHECK(strcmp(main_buf + used - 4, "...") == 0 && strncmp(main_buf, want, used - 4) == 0);
+		CHECK(!rm_caps_family_report(RMB_ALL_FAMILIES, main_buf, 0));
+		CHECK(!rm_caps_family_report(RMB_ALL_FAMILIES, main_buf, 3) && strlen(main_buf) == 2);
+	}
 
 	/* exact fit, then one byte short: truncated, still terminated */
 	CHECK(rm_caps_family_list(0x1ff, buf, sizeof(all)) && strcmp(buf, all) == 0);
@@ -1099,6 +1128,7 @@ test_duo_viewports(void)
 		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
 		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
 		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+		{ 0, 0, 382, 644, 1398, 2034, 0, 0, 252, 102, 1146, 1932 },      /* outer, portrait, as UIKit gives it (FIX209): right 84 points, the frame stops short of the window's right */
 	};
 	size_t i;
 
@@ -8865,6 +8895,24 @@ test_hdr_tonemap(void)
 	CHECK(rm_hdr_peak_line(40.0f, 3.2f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
 	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
+
+	/*
+	 * FIX259: the potential headroom a display reports (UIScreen on iOS) as r_hdr_headroom's text: a
+	 * reading above 1 is published as it is (the menu turns HDR on), exactly 1 as 1 (greyed, no extended
+	 * range), none, below 0 or not finite as -1 (greyed, unavailable)
+	 */
+	CHECK(rm_hdr_headroom_value(2.0f) == 2.0f);
+	CHECK(rm_hdr_headroom_value(1.0f) == 1.0f);
+	CHECK(rm_hdr_headroom_value(0.0f) == 0.0f);
+	CHECK(rm_hdr_headroom_value(-1.0f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-0.5f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(NAN) == -1.0f);
+	CHECK(rm_hdr_headroom_value(INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
+	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
+	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
 
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);

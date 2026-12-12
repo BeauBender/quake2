@@ -81,6 +81,8 @@ struct rm_rtdir_view
 	float4 bounce;
 };
 
+static_assert(sizeof(rm_rtdir_view) == 192, "the view is rm_rtdir.h's 192 bytes (rmb_rtdir.m asserts the host's)");
+
 /* the map's buffers (rmb_rt_bind_geometry, rm_rtwater.metal's rm_rtw_geom): vertices, triangles, the stride in float4s */
 struct rm_rtdir_geom
 {

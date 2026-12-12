@@ -147,15 +147,6 @@ rm_rtsun_hit(ray r, instance_acceleration_structure ias, device const uint *inst
 #define RM_RTSUN_C_RAYS 3
 #define RM_RTSUN_C_LIT 4
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t) */
-struct rm_rtt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
-
 #ifndef RM_RTSUN_LO_TU
 
 kernel void
@@ -281,7 +272,7 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> hist_in [[texture(8)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
-		constant rm_rtt_view &t [[buffer(9)]],
+		constant mtl_rtt_view_t &t [[buffer(9)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
@@ -504,7 +495,7 @@ rm_rtsun_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<uint, access::read> cls_lo [[texture(10)]],
 		texture2d<float, access::write> vis_lo [[texture(11)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
-		constant rm_rtt_view &t [[buffer(9)]],
+		constant mtl_rtt_view_t &t [[buffer(9)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();

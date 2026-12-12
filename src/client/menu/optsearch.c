@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "header/optsearch.h"
+#include "../refresh/metal/common/rm_fx_reader.h"
 
 #define OPT_MAXFRAMES 8192
 #define OPT_BAND 0.03f   /* the noise band, a fraction of the target (plan, section 4.6) */
@@ -1045,4 +1046,11 @@ const char *
 OptSearch_Line(const optsearch_t *s, int i)
 {
 	return (i >= 0 && i < s->nlines) ? s->lines[i] : "";
+}
+
+/* the player's r_metalfx as player_metalfx (FIX254) */
+float
+OptSearch_PlayerScaler(float cvar_value)
+{
+	return (float)rm_fx_read(cvar_value);
 }

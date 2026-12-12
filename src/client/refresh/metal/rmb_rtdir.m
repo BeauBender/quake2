@@ -69,6 +69,10 @@ extern rmb_stats_t rmb_counts;
 #define RMB_RTDIR_C_REJECTED 17
 
 _Static_assert(sizeof(rm_rtdir_view_t) == 192, "the view is rm_rtdir.metal's 192 bytes");
+/* rm_rtptemporal.metal's rm_rtp_dirview is the view's start, with these offsets asserted there (TASK288) */
+_Static_assert(offsetof(rm_rtdir_view_t, inv) == 0, "rm_rtp_dirview's inv");
+_Static_assert(offsetof(rm_rtdir_view_t, vp) == 64, "rm_rtp_dirview's vp");
+_Static_assert(offsetof(rm_rtdir_view_t, eye) == 80, "rm_rtp_dirview's eye");
 _Static_assert(sizeof(rm_rtdir_light_t) == 48, "a light is rm_rtdir.metal's 48 bytes");
 _Static_assert(sizeof(rm_rtdir_dlight_t) == 32, "a dynamic light is rm_rtdir.metal's 32 bytes");
 /* the frame's dynamic lights go by setBytes, inside its 4 KB */

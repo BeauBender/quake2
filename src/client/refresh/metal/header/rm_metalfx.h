@@ -52,7 +52,7 @@
 #define RM_FX_HAS_INTERP (1u << 4)
 #define RM_FX_HAS_ALL (RM_FX_HAS(0) | RM_FX_HAS(1) | RM_FX_HAS(2) | RM_FX_HAS(3) | RM_FX_HAS_INTERP)
 
-/* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite */
+/* the mode r_metalfx's v asks for: v clamped to 0 to RM_FX_MAX, then truncated; 0 when not finite (common/rm_fx_reader.h) */
 int rm_fx_mode_of(float v);
 
 /* the best mode at or below m that has (RM_FX_HAS bits) holds; off when none does or m is out of range */
@@ -288,7 +288,9 @@ int rm_fx_fallback_format(const char *what, int asked, int got, const char *why,
  * TASK113: r_rt_denoiser, the denoiser of the ray-traced effects. The
  * menu reads the value as below 1 off, from 1 bilateral, from 2 MetalFX,
  * a value that is not finite as 0 (vidrules.c); the renderer reads it the
- * same way. A mode overlays the effective values of other settings and
+ * same way because both call the one reader, common/rm_dn_reader.h
+ * (TASK260; before it each side had its own copy, and +inf read as MetalFX
+ * in the menu and as off in the renderer). A mode overlays the effective values of other settings and
  * writes none (plan call P2): off and MetalFX read r_rt_temporal as 0
  * (no accumulation, no bilateral pass), MetalFX reads r_metalfx as 3 while
  * an effect is wanted.
@@ -298,7 +300,7 @@ int rm_fx_fallback_format(const char *what, int asked, int got, const char *why,
 #define RM_DN_METALFX 2         /* the denoised scaler in place of the accumulation, the bilateral pass and the upscale */
 #define RM_DN_MAX 2
 
-/* the denoiser v asks for, as the menu reads it */
+/* the denoiser v asks for (RM_DN_*), as the menu reads it */
 int rm_dn_of(float v);
 
 /* the denoiser that runs: v's, with MetalFX read as bilateral on a device without the denoised scaler (has) */

@@ -1,0 +1,76 @@
+#!/bin/sh
+# Invariant (TASK299): a caller that a player or a server can reach does not
+# end the engine on a directory it cannot make. FS_CreatePath and Sys_Mkdir
+# end in Com_Error(ERR_FATAL) for a file where a directory goes;
+# FS_CreatePathTry says false instead. This check counts the calls of the
+# two fatal ones in src/ per file and holds them to the table below, one line
+# a file with the reason it may stay fatal. A new call, or one more in a file,
+# fails until a decision is written here: use FS_CreatePathTry and say what
+# the caller does on false, or add the line with its reason.
+# A scratch tree with one new call must be refused. Needs no compiler, no SDL
+# and no game data.
+set -eu
+cd "$(dirname "$0")/.."
+
+# file function count reason
+ALLOW='
+src/backends/unix/system.c Sys_Mkdir 3 start-up: the home, data and config directories, before any player input
+src/common/filesystem.c FS_CreatePath 1 FS_AddDirToSearchPath: the search path is built whole or not at all (a half built one cannot be handed back)
+src/common/filesystem.c Sys_Mkdir 6 FS_CreatePath itself, the Windows branch of FS_CreatePathTry, and the game and scrnshot directories of the search path build
+src/server/sv_save.c Sys_Mkdir 2 save/current, written into a line earlier (its fopen succeeded), so the directory exists
+'
+
+fail=0
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/createpath.XXXXXX")
+trap 'rm -rf "${tmp:?}"' EXIT
+
+# scan DIR: "file function count" for every call in DIR/src, comments and
+# definitions left out (a call starts after leading white space)
+scan()
+{
+	(cd "$1" && grep -rnE '[[:space:]](FS_CreatePath|Sys_Mkdir)\(' src \
+		--include='*.c' --include='*.m' 2>/dev/null |
+		grep -v '^src/backends/windows/' |
+		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|/\*|//)' |
+		sed -E 's/^([^:]+):[0-9]+:.*[[:space:]](FS_CreatePath|Sys_Mkdir)\(.*/\1 \2/' |
+		sort | uniq -c | awk '{ print $2, $3, $1 }') || true
+}
+
+# verdict DIR: lines that differ from the table, none when it holds
+verdict()
+{
+	printf '%s\n' "$ALLOW" | awk 'NF { print $1, $2, $3 }' | sort > "${tmp:?}/want"
+	scan "$1" | sort > "${tmp:?}/got"
+	diff "${tmp:?}/want" "${tmp:?}/got" || true
+}
+
+out=$(verdict .)
+
+if [ -n "$out" ]; then
+	echo "check-create-path-callers: the fatal directory makers are called outside the table:"
+	echo "$out"
+	echo "'<' is in the table, '>' is in src/. Use FS_CreatePathTry, or add the call with a reason."
+	fail=1
+fi
+
+# the mutant: one more call in a scratch tree is refused
+mkdir -p "${tmp:?}/m/src/client"
+printf '%s\n' 'void' 'f(void)' '{' '	FS_CreatePath("x/y");' '}' > "${tmp:?}/m/src/client/x.c"
+if [ -z "$(verdict "${tmp:?}/m")" ]; then
+	echo "check-create-path-callers: a new FS_CreatePath call was not refused"
+	fail=1
+fi
+
+# every caller of FS_CreatePathTry that is not a test reads its result
+bare=$(grep -rnE '^[[:space:]]+FS_CreatePathTry\(' src || true)
+if [ -n "$bare" ]; then
+	echo "check-create-path-callers: FS_CreatePathTry with its result ignored:"
+	echo "$bare"
+	fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+	exit 1
+fi
+
+echo "check-create-path-callers: ok"

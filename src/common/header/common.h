@@ -800,6 +800,9 @@ strlist_t FS_ListMods(void);
 
 void FS_FreeFile(void *buffer);
 void FS_CreatePath(const char *path);
+qboolean FS_CreatePathTry(const char *path);
+qboolean FS_CreatePathChecked(const char *path, size_t baselen, size_t *there);
+void FS_RemoveCreatedPath(const char *path, size_t there);
 qboolean FS_SafeRelativeName(const char *name);
 
 /* MISC */
@@ -910,6 +913,7 @@ void SV_Frame(int usec);
 #define DEMOEND_MARKER 1
 #define DEMOEND_CUT 2
 int SV_DemoEnd(void);
+void SV_DemoEndReset(void);
 
 /* ======================================================================= */
 

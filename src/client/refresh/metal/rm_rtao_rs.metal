@@ -28,25 +28,28 @@
  * else the compute path runs as before.
  *
  * A translation unit of its own, linked into ref_metal.metallib beside
- * rm_rtao.metal and rm_rtshadow_rs.metal: rm_rtshadow.metal's helpers
- * and the shadows' trace's copy (rm_rts_shade) as rm_rtshadow_rs.metal
+ * rm_rtao.metal and rm_rtshadow_rs.metal: rm_rtshadow.metal's helpers,
+ * the shadows' trace's body (rm_rts_shade) and the pieces both of their
+ * stages call (common/rm_rts_stages.h), taken the way rm_rtshadow_rs.metal
  * takes them (RM_RTS_TEMPORAL_TU, RM_RTS_RS_TU), and rm_rtao.metal's
- * helpers without its kernels and its development view (RM_RTAO_RS_TU).
- * The stock units hold no new caller of their helpers, so the compute
- * path's frames stay byte-identical (TASK59 slice 1b's arrangement).
+ * helpers with the pieces both of the AO's stages call
+ * (common/rm_rtao_stages.h, TASK262), without its kernels and its
+ * development view (RM_RTAO_RS_TU). The stock units hold no new caller of
+ * their helpers, so the compute path's frames stay byte-identical (TASK59
+ * slice 1b's arrangement).
  *
- * rm_rtao_rs_light makes a pixel's light as rm_rtao_trace (or, at
- * r_rt_ao_rays 1, rm_rtao_trace1) writes it: its rays loop line for line
- * (tests/check-ref-metal.sh pins it to rm_rtao_trace's), the 8-bit AO,
- * the lightmap sample times the factor, and the RGBA16Unorm light
- * texture's rounding. Its two callers:
+ * rm_rtao_rs_light makes a pixel's light the way the AO's compute pass
+ * writes it: the 8-bit AO of its rays (rm_rtao_world_ao, the function
+ * rm_rtao_trace and, at r_rt_ao_rays 1, rm_rtao_trace1 call), the
+ * lightmap sample times the factor, and the RGBA16Unorm light texture's
+ * rounding. Its two callers:
  *
  * - rm_fragment_resolve_ao_rs, the stock resolve (rm_fragment_resolve)
  *   with that light, where the shadows' resolve draws none;
  * - rm_fragment_resolve_rts_ao_rs, rm_fragment_resolve_rts_rs with that
- *   light, the shadows' term added to it as rm_fragment_resolve_rts adds
- *   it to the AO's light texture: one resolve for both effects on the
- *   render stage (the shadows' back end draws it, rmb_rtao_rs_join).
+ *   light, the shadows' term added to it the way rm_fragment_resolve_rts
+ *   adds it to the AO's light texture: one resolve for both effects on
+ *   the render stage (the shadows' back end draws it, rmb_rtao_rs_join).
  *
  * No counts are taken (r_rt_stats 2 prints no AO line for such a view).
  *
@@ -72,59 +75,22 @@ rm_rtao_rs_u16(float x)
 }
 
 /*
- * The light of pixel px of material m whose light attachment holds l, as
- * the AO's compute pass writes it: a lightmapped world pixel's lightmap
- * sample times the factor of its 8-bit AO, every other pixel's as it was,
- * each rounded as the RGBA16Unorm texture stores it. The rays are
- * rm_rtao_trace's (two) or rm_rtao_trace1's (rm_rtao_rays, one).
+ * The light of pixel px of material m whose light attachment holds l, the
+ * way the AO's compute pass writes it: a lightmapped world pixel's
+ * lightmap sample times the factor of its 8-bit AO (rm_rtao_world_ao:
+ * rm_rtao_trace's two rays, or with r_rt_ao_rays 1 rm_rtao_trace1's one,
+ * the back end's choice of kernel), every other pixel's as it was, each
+ * rounded as the RGBA16Unorm texture stores it.
  */
 static mtl_rgba_t
 rm_rtao_rs_light(constant rm_rtao_view &v, uint2 px, uint m, mtl_rgba_t l, depth2d<float, access::read> depth,
 		texture2d<float, access::read> normal, device const ushort *tile, instance_acceleration_structure ias,
 		device const uint *inst, device const uchar *tmat, uint ntris)
 {
-	uint rays = 0, hits = 0;
-	float ao = 1.0f;
+	uint traced = 0, up = 0, rays = 0, hits = 0;
+	const float ao = rm_rtao_world_ao(v, px, m, v.rays >= 2u, depth, normal, tile, ias, inst, tmat, ntris, traced, up,
+			rays, hits);
 
-	if (m == MTL_GB_MAT_WORLD)
-	{
-		const float d = depth.read(px);
-		const float4 nn = normal.read(px);
-
-		if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-		{
-			const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-			const float3 p = rm_rtao_position(v, px, d);
-			const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-			if (v.rays >= 2u)
-			{
-				float occ[MTL_RTAO_RAYS];
-
-				/* rm_rtao_trace's rays, line for line */
-				for (uint k = 0; k < MTL_RTAO_RAYS; k++)
-				{
-					const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2 * k)], v.frame, 2 * k);
-					const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2 * k + 1)], v.frame, 2 * k + 1);
-					const mtl_rtao_v3_t dd = mtl_rtao_dir(mtl_rtao_v3(n.x, n.y, n.z), k, u, w);
-					const float t = rm_rtao_hit(ray(o, float3(dd.x, dd.y, dd.z), 0.0f, v.range), ias, inst, tmat, ntris);
-
-					occ[k] = mtl_rtao_occlusion(t >= 0.0f, t, v.range);
-					rays++;
-					hits += (t >= 0.0f) ? 1u : 0u;
-				}
-
-				ao = mtl_rtao_ao(occ[0], occ[1]);
-			}
-			else
-			{
-				ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);
-			}
-		}
-	}
-
-	/* the 8-bit AO, which the factor is taken from as the stored value */
-	ao = rint(ao * 255.0f) / 255.0f;
 	l = mtl_rtao_light(l, m, mtl_rtao_factor(ao, v.floor_));
 	l.r = rm_rtao_rs_u16(l.r);
 	l.g = rm_rtao_rs_u16(l.g);
@@ -156,7 +122,7 @@ rm_fragment_resolve_ao_rs(rm_fs_varying in [[stage_in]],
 		depth2d<float, access::read> depth [[texture(3)]],
 		texture2d<float, access::read> normal [[texture(4)]])
 {
-	const uint2 px = uint2(in.position.xy);
+	const uint2 px = rm_rts_stage_px(in.position);
 	const uint m = mat.read(px).r;
 	mtl_rgba_t l;
 
@@ -206,7 +172,7 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 		texture2d<float, access::read> normal [[texture(4)]],
 		texture2d<uint, access::read> gsurf [[texture(5)]])
 {
-	const uint2 px = uint2(in.position.xy);
+	const uint2 px = rm_rts_stage_px(in.position);
 	const uint m = mat.read(px).r;
 	mtl_rgba_t l;
 
@@ -222,20 +188,9 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
 	{
 		const rm_rts_px s = rm_rts_shade(true, px, depth, normal, mat, v, lights, ias, inst, transmit, ntris, tri_surf,
 				vecs, mapn, gsurf, vert_surf, ents);
-		const uint pidx = mtl_rts_pack_idx(s.top, s.flags), pvis = mtl_rts_pack_vis(s.vis[0], s.vis[1], s.vis[2], s.vis[3]);
-		float3 t = float3(0.0f);
+		/* the term (rm_rts_px_term, rm_rts_finish's); the compute path's passes through an RGBA16Float texture: its rounding */
+		const float3 t = float3(half3(rm_rts_px_term(s, rm_rts_px_words(s), lights)));
 
-		/* the term: each light's add, times its visibility where traced (1 past the four), as rm_rts_finish */
-		for (uint i = 0; i < s.nl; i++)
-		{
-			if (s.adds[i] > 0.0f)
-			{
-				t += mtl_rts_light_vis(pidx, pvis, i) * s.adds[i] * lights[i].color.rgb;
-			}
-		}
-
-		/* the compute path's term passes through an RGBA16Float texture: the same rounding here */
-		t = float3(half3(t));
 		l = mtl_rts_light(l, t.r, t.g, t.b);
 		/* slice 4: the shadows' counts of the pixel, at buffer 16 as the shadows' own resolve takes them */
 		rm_rts_rs_count(s, counts);
@@ -254,12 +209,11 @@ rm_fragment_resolve_rts_ao_rs(rm_fs_varying in [[stage_in]],
  * triangle over the reduced-size AO (an R8Unorm colour attachment,
  * rmb_rtao.m's t_ao_lo), which writes what rm_rtao_trace_lo writes: the
  * 8-bit AO of each traced pixel's rays, from the G-buffer sample of its
- * source pixel (mtl_rtao_lo_src), 1 where that is not a world pixel that
- * traces. rm_rtao_upsample then writes the render-size AO and light
- * unchanged. No counts are taken. tests/check-ref-metal.sh pins its lines
- * to rm_rtao_trace_lo's. The bindings are that kernel's without the
- * counts (buffer 6) and the reduced-size AO (texture 6, the colour
- * attachment here).
+ * source pixel (rm_rtao_lo_ao, the function that kernel calls), 1 where
+ * that is not a world pixel that traces. rm_rtao_upsample then writes the
+ * render-size AO and light unchanged. No counts are taken. The bindings
+ * are that kernel's without the counts (buffer 6) and the reduced-size AO
+ * (texture 6, the colour attachment here).
  */
 fragment float4
 rm_fragment_rtao_lo_rs(rm_fs_varying in [[stage_in]],
@@ -273,30 +227,9 @@ rm_fragment_rtao_lo_rs(rm_fs_varying in [[stage_in]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]])
 {
-	const uint2 px = uint2(in.position.xy);
+	const uint2 px = rm_rts_stage_px(in.position);
 	uint rays = 0, hits = 0;
-	float ao = 1.0f;
 
 	/* every pixel of the target is a traced pixel: the compute kernel's inside */
-	{
-		const uint2 sp = uint2(mtl_rtao_lo_src(px.x, v.div, depth.get_width()),
-				mtl_rtao_lo_src(px.y, v.div, depth.get_height()));
-
-		if (mat.read(sp).r == MTL_GB_MAT_WORLD)
-		{
-			const float d = depth.read(sp);
-			const float4 nn = normal.read(sp);
-
-			if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
-			{
-				const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
-				const float3 p = rm_rtao_position(v, sp, d);
-				const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
-
-				ao = rm_rtao_rays(v, px, o, n, tile, ias, inst, tmat, ntris, rays, hits);
-			}
-		}
-	}
-
-	return float4(rint(ao * 255.0f) / 255.0f, 0.0f, 0.0f, 1.0f);
+	return float4(rm_rtao_lo_ao(v, px, depth, normal, mat, tile, ias, inst, tmat, ntris, rays, hits), 0.0f, 0.0f, 1.0f);
 }

@@ -46,15 +46,6 @@
 #include "rm_rtmodel.metal"
 #include "common/mtl_rtmt_math.h"
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t), as the world's accumulation took it */
-struct rm_rtmt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
-
 /* the fourth count (rmb_rtmodel.m's RMB_RTM_COUNTS): the model pixels whose history was kept */
 enum
 {
@@ -91,7 +82,7 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *brec [[buffer(16)]],
 		constant rm_rtm_params &p [[buffer(17)]],
 		constant uchar *tabs [[buffer(18)]],
-		constant rm_rtmt_view &tv [[buffer(19)]],
+		constant mtl_rtt_view_t &tv [[buffer(19)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = light_out.get_width(), hh = light_out.get_height();

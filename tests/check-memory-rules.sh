@@ -30,8 +30,10 @@
 #    absolute path (~, $, % or /), or holds .. (a relative path that climbs
 #    can reach the home directory). One probe runs a store command through
 #    env; another wrapper (command, xargs, a shell's -c) can still pass
-#    this check, and the exact pin of the whole allow list in
-#    tests/check-checkout-current.sh is the backstop for it.
+#    this check, and the exact pin of the whole allow list is the backstop for
+#    it. The pin is one file, tests/pins/settings-allow.txt, read by this
+#    check (check_pin) and by tests/check-checkout-current.sh: the allow
+#    list must equal it, rule for rule and in order.
 # 3. Self-tests, in subshells with the GIT_* repository, configuration,
 #    editor, ssh and identity variables unset or fixed, no global or system
 #    configuration, hooks off (core.hooksPath=/dev/null), signing off and
@@ -127,6 +129,16 @@ allow_rules()
 		| if type == "string" and (test("[\n\r]") | not) then . else error("rule") end' \
 		"$1" > "${tmp:?}/allow" 2> /dev/null ||
 		{ say "cannot read permissions.allow (a parse error, a missing list, or an entry that is not a one-line string)"; return 1; }
+}
+
+# check_pin <settings>: the allow list equals tests/pins/settings-allow.txt.
+check_pin()
+{
+	allow_rules "$1" || return 1
+	[ -f tests/pins/settings-allow.txt ] ||
+		{ say "tests/pins/settings-allow.txt is missing"; return 1; }
+	cmp -s "${tmp:?}/allow" tests/pins/settings-allow.txt ||
+		{ say "permissions.allow in $1 is not the list pinned in tests/pins/settings-allow.txt"; return 1; }
 }
 
 # store_rule <tool> <body> <bare>: status 0 when the rule is a store rule
@@ -402,6 +414,12 @@ selftest_checks()
 	# docmut <what> <message> <sed script> <both|hook>: part 1 fails with
 	# <message> on copies of the documents, <sed script> applied to the hook
 	# and, with both, to CLAUDE.md too.
+	# the pin: the real allow list passes; one added rule, or one reordered, fails
+	check_pin .claude/settings.json || { say "selftest: the real allow list was rejected by the pin"; exit 1; }
+	jq '.permissions.allow += ["Bash(true)"]' .claude/settings.json > "${tmp:?}/s.json" || exit 1
+	expect "an allow rule added to settings" "is not the list pinned" check_pin "${tmp:?}/s.json"
+	jq '.permissions.allow |= (.[1:] + .[:1])' .claude/settings.json > "${tmp:?}/s.json" || exit 1
+	expect "the allow rules reordered" "is not the list pinned" check_pin "${tmp:?}/s.json"
 	docmut()
 	{
 		if [ "$4" = both ]; then
@@ -748,6 +766,7 @@ selftest_sync()
 check_docs CLAUDE.md .claude/hooks/session-context.sh .claude/settings.json || exit 1
 cp "${tmp:?}/doc" "${tmp:?}/cmds" && cp "${tmp:?}/codes" "${tmp:?}/rulecodes" || exit 1
 check_rules .claude/settings.json || exit 1
+check_pin .claude/settings.json || exit 1
 ( selftest_sync ) || exit 1
 ( selftest_checks ) || exit 1
 echo "$me: ok"

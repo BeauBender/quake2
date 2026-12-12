@@ -9,7 +9,7 @@
 # game (tests/check-bench.sh checks it), adapters and cases do.
 #
 # Usage:
-#   bench.sh lock run [--quiet] <label> -- <command> [args...]
+#   bench.sh lock run [--quiet] [--needs WORDS] <label> -- <command> [args...]
 #   bench.sh lock status
 #   bench.sh host [--facts]
 #   bench.sh inputs [--list] <commit> [<case>]
@@ -28,11 +28,26 @@
 # usage, case, commit or setting error; 3 the adapter refused or failed;
 # 75 the lock wait ran out; 125 the supervisor of a command run under the
 # lock could not empty its group (the lock is kept while it has a member);
-# a command run under the lock otherwise exits with its own status.
+# from the lock's grant (scripts/lib/grant.c): 69 a nested lock run that
+# needs more than its holder holds, 70 the grant's state cannot be used,
+# 78 BENCH_LOCK_CPU differs from the count in force, which is the record
+# while cpu units are held or an older tree's call waits for cpu units
+# (run it again once they end, or with it unset); a command
+# run under the lock otherwise exits with its own status. lock run's
+# WORDS (a blank apart) name the resources it holds: timing, display,
+# simulator, cpu, exclusive; none asks for cpu, and --quiet adds timing.
+# lock held is lock run's own command (core/lock.sh).
 #
 # Environment: BENCH_STATE (lock state directory), BENCH_STORE (result
-# store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_POLL (seconds,
-# default 2, at least 0.01), BENCH_LOCK_GRACE (seconds, default 10),
+# store), BENCH_LOCK_WAIT (seconds, default 3600), BENCH_LOCK_CPU (the
+# lock's cpu units, 1 to 16; unset, a lock run takes the count in force,
+# the record while cpu units are held or an older tree's call waits for
+# cpu units, or 1 when neither. So while no lock run, of this tree or an
+# older one, sets it, two cpu jobs never share the host until the callers
+# declare display and timing (TASK258 slice 4 raises it to 2); a lock run
+# that sets it to N, once granted, keeps N in force, and cpu jobs then
+# share the host N at a time until no cpu unit is held. The count belongs
+# to the holds, not to the state, and lock status shows it, FIX323),
 # BENCH_STOP_GRACE (seconds a stopped command gets between TERM and KILL,
 # default 10; the lock gives its command twice that, and at least that
 # plus 5), BENCH_LOCK_TOKEN (set
@@ -66,7 +81,6 @@ BENCH_SELF=$BENCH_ROOT/bench.sh
 bench_on_exit() {
 	_oe_st=$?
 	bench_lock_release
-	if [ -n "${BENCH_LOCK_GUARD:-}" ]; then rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true; fi
 	if [ -n "${BENCH_TMP:-}" ]; then rm -rf "${BENCH_TMP:?}"; fi
 	exit "$_oe_st"
 }
@@ -77,8 +91,9 @@ bench_on_exit() {
 # stop sends the supervisor TERM and waits for it (bench_stop_group), also
 # in sv_start's fork window (sv_pid), so the lock is never freed before the
 # supervisor's "reaped" event. A group it could not empty (its 126) is
-# recorded in the lock state first (FIX184), so the lock is kept while that
-# group has a member, whatever ends this shell.
+# recorded in the hold's records directory, <state>/held/<token>, first
+# (FIX184), so the lock shell's release keeps the lock while that group
+# has a member.
 bench_on_signal() {
 	trap '' INT TERM HUP
 	if [ -n "${BENCH_BOUNDED_PID:-}" ]; then bench_stop_group "$BENCH_BOUNDED_PID" || :; fi
@@ -108,19 +123,26 @@ if ! bench_is_dec "${BENCH_GATE_POLL:-1}" || ! awk -v p="${BENCH_GATE_POLL:-1}" 
 	bench_die 2 "BENCH_GATE_POLL is a number of seconds, at least 0.01"
 fi
 
-# need_lock <label> <args...>: unless this process holds the lock already,
-# becomes (exec) a quiet lock shell (lock run --quiet) that runs this
-# script with <args> under the lock, so a signal to this process reaches
-# the lock shell's trap. Under a hold of its own it writes the quiet
-# marker when no live one is there, and removes it when it exits.
+# need_lock <label> <args...>: unless this process runs under a hold of
+# its own that holds timing (bench_lock_covers, the grant's pass-through
+# rule), becomes (exec) a quiet lock run (lock run --quiet, a timing
+# grant) that runs this script with <args> under the lock, so a signal to
+# this process reaches the grant, which sends it on to the lock shell.
+# Under such a hold it writes the quiet marker when no live one is there,
+# and removes it when it exits; under a hold without timing it exits 69.
 need_lock() {
 	_nl_label=$1
 	shift
 	bench_lock_init
-	if bench_lock_mine; then
+	_nl_st=0
+	bench_lock_covers timing || _nl_st=$?
+	case $_nl_st in
+	0)
 		bench_quiet_mark "$_nl_label" "$$"
 		return 0
-	fi
+		;;
+	69) exit 69 ;;
+	esac
 	if [ -n "${BENCH_TMP:-}" ]; then
 		rm -rf "${BENCH_TMP:?}"
 		BENCH_TMP=
@@ -404,6 +426,7 @@ lock)
 	shift
 	case $_sub in
 	run) bench_lock_run "$@" ;;
+	held) bench_lock_held "$@" ;;
 	status) [ "$#" -eq 0 ] || usage; bench_lock_status ;;
 	*) usage ;;
 	esac
