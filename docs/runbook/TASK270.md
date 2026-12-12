@@ -625,6 +625,20 @@ slice 1 and as now. The first five stand, lie or point as the MD2 does, where sl
 the infantry in the other attack, the tank with the arm it lost and the launcher a
 frame behind. The grenade hand looks the same in all three.
 
+**The two slices together**, a release build at dee337ad9 with the 614 files:
+
+| Run | Against | Frames that differ | Pixels |
+| --- | --- | --- | --- |
+| `models`, `rtprimary-models`, `rt-shadows-entities`, `rtprimary-weapon`, `hud2d`, `r_md5 0` | `main` | 0 of 115 | 0 |
+| `models-md5` | slice 3 alone, the same files | 0 | 0 |
+| `models-md5` | slice 2 alone, no `.md5scale` | 2 (frames 8, 17) | 4,108 |
+| `rt-shadows-md5` | slice 2 alone, no `.md5scale` | 2 (frames 8, 17) | 4,111 |
+| `rtprimary-models-md5` | slice 2 alone, no `.md5scale` | 3 (frames 8, 16, 17) | 5,897, 7 of them in frame 16 |
+
+Frame 8 of `rtprimary-models-md5` was looked at beside the MD2's: the infantry stands
+in its MD2's pose with its gun up, and its shadow on the floor is the MD2's shape,
+where slice 2 alone had the other attack's.
+
 ### Tests
 
 - `tests/unit/test_md5.c`: the parser on a whole file; the skin of two meshes with
