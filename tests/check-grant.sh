@@ -109,7 +109,8 @@
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
 #   mutants   one one-line change to a copy of grant.c per case, each of
-#             which must fail its own case for its own reason.
+#             which must fail its own case for its own reason (the two of
+#             the burst cases in one of up to four runs, see mutant).
 #   helper    scripts/lib/grant.sh builds the grant into a scratch tool
 #             cache, finds it there again, and refuses a cache that group
 #             or others may write.
@@ -131,8 +132,14 @@ start=$SECONDS
 root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 src=$root/scripts/lib/grant.c
 BOUND=${CHECK_GRANT_BOUND:-60}
+# part: the part of the check that runs now. An exit with a status that is
+# not 0 and no FAIL line of this shell's own names it (the EXIT trap), so no
+# failure is silent (FIX335).
+part=start
+said=
 
 fail() {
+	said=1
 	echo "check-grant: FAIL: $*" >&2
 	exit 1
 }
@@ -140,7 +147,7 @@ fail() {
 command -v cc > /dev/null 2>&1 || fail "cc is not on PATH"
 [ -f "$src" ] || fail "scripts/lib/grant.c is missing"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-grant.XXXXXX") || fail "cannot make a temporary directory"
-trap 'rm -rf "${tmp:?}"' EXIT
+trap '_x=$?; [ "$_x" -eq 0 ] || [ -n "$said" ] || echo "check-grant: FAIL: exited $_x during $part" >&2; rm -rf "${tmp:?}"' EXIT
 tmp=$(cd "${tmp:?}" && pwd -P) || fail "cannot read the temporary directory's physical path"
 
 W="-Wall -Wextra -Werror"
@@ -838,8 +845,12 @@ c_seq_hardlink() {
 CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one), each in a subshell
-# with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL
-cases() {
+# with a state of its own; prints PASS or FAIL lines, status 1 on a FAIL.
+# It runs in a subshell of its own: its output goes to a file, and a fail
+# here (say, a case directory that cannot be made) must end only this call,
+# for its caller to print that file, not the check with the message in a
+# file the EXIT trap removes (FIX335).
+cases() (
 	G=$1
 	_rc=0
 	for cname in ${2:-$CASES}; do
@@ -852,7 +863,7 @@ cases() {
 		) || _rc=1
 	done
 	return "$_rc"
-}
+)
 
 # builds. The helper: "lockhold FILE" locks FILE (LOCK_EX), says "held"
 # and keeps it until a byte comes on its input; "lockhold -n FILE" exits 0
@@ -935,6 +946,7 @@ int main(int argc, char **argv) {
 	return read(0, &c, 1) < 0;
 }
 EOF
+part=builds
 # shellcheck disable=SC2086 # the flag lists
 {
 	cc -O2 $W -o "$tmp/grant" "$src" &&
@@ -946,28 +958,41 @@ EOF
 }
 echo "check-grant: grant.c builds clean with $W, and with -fsanitize=address,undefined"
 
+part=cases
 cases "$tmp/grant" > "$tmp/cases.out" 2>&1 || { cat "$tmp/cases.out" >&2; fail "a case failed"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/cases.out") cases pass"
+part="cases under -fsanitize=address,undefined"
 ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 	cases "$tmp/grant-san" > "$tmp/san.out" 2>&1 || { cat "$tmp/san.out" >&2; fail "a case failed under -fsanitize=address,undefined"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/san.out") cases pass under -fsanitize=address,undefined"
 
-# mutants: <name> <case> <reason> <sed expression>; each expression must
-# change exactly one line of grant.c
+# mutants: <name> <case> <reason> <sed expression> [runs]; each expression
+# must change exactly one line of grant.c. A mutant of a burst case, which
+# fails only when two calls race, is run up to <runs> times (1 when not
+# given) and must fail its case, for its reason, in one of them: unguarded,
+# the burst-mixed case passed 8 of 150 runs (3 of 30 alone, 5 of 120 four at
+# a time, load 7 to 15), the burst case 1 of 150 (FIX335). Four runs leave
+# about 1 in 10000 at the worst rate seen, 1 in 10.
 mutant() {
-	_mn=$1 _mc=$2 _mr=$3 _ms=$4
+	_mn=$1 _mc=$2 _mr=$3 _ms=$4 _mruns=${5:-1}
+	part="mutant $_mn (case $_mc)"
 	sed "$_ms" "$src" > "$tmp/m-$_mn.c" || fail "mutant $_mn: sed failed"
 	_md=$(diff "$src" "$tmp/m-$_mn.c" | grep -c '^>') || _md=0
 	[ "$_md" -eq 1 ] || fail "mutant $_mn changes $_md lines, not 1: its pattern no longer fits grant.c"
 	# shellcheck disable=SC2086
 	cc -O1 $W -o "$tmp/m-$_mn" "$tmp/m-$_mn.c" > "$tmp/m-$_mn.cc" 2>&1 ||
 		{ cat "$tmp/m-$_mn.cc" >&2; fail "mutant $_mn does not build"; }
-	_mst=0
 	_ob=$BOUND
 	BOUND=${CHECK_GRANT_MUTANT_BOUND:-10}
-	cases "$tmp/m-$_mn" "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
+	_mrun=0
+	while :; do
+		_mst=0
+		cases "$tmp/m-$_mn" "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
+		_mrun=$((_mrun + 1))
+		[ "$_mst" -eq 0 ] && [ "$_mrun" -lt "$_mruns" ] || break
+	done
 	BOUND=$_ob
-	[ "$_mst" -ne 0 ] || { cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn survived case $_mc"; }
+	[ "$_mst" -ne 0 ] || { cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn survived case $_mc ($_mrun runs)"; }
 	grep -F "FAIL $_mc: $_mr" "$tmp/m-$_mn.out" > /dev/null ||
 		{ cat "$tmp/m-$_mn.out" >&2; fail "mutant $_mn failed case $_mc, but not for its reason ($_mr)"; }
 	echo "check-grant: mutant $_mn fails $_mc: $_mr"
@@ -999,7 +1024,7 @@ if [ -z "$mskip" ]; then
 	mutant dead-ticket dead-waiter "a waiter ended with KILL kept its place in the queue" \
 		's/^		if (gone(fd))$/		if (0)/'
 	mutant no-guard burst "a grant in a burst of 16 exited" \
-		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/'
+		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/' 4
 	mutant no-deadline wait-bound "a display job with --wait 1 did not time out behind a display holder" \
 		's/^		if (now_ms() >= deadline)$/		if (0)/'
 	mutant blocking-guard guard-bound "a job with --wait 1 did not time out while the guard was held" \
@@ -1035,7 +1060,7 @@ if [ -z "$mskip" ]; then
 	mutant first-unguarded first-decision "the guard was free during a call's first decision" \
 		's/^	close(sfd);$/	close(sfd); unguard();/'
 	mutant burst-no-guard burst-mixed "a mixed burst: a grant exited" \
-		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/'
+		's/^		if (flock(g_guard, LOCK_EX | LOCK_NB) == 0)$/		if (1)/' 4
 	mutant alrm-blocked alarm-blocked "a call started with SIGALRM blocked did not time out" \
 		's/^	sigaddset(&unblk, SIGALRM);$/	(void)0;/'
 	mutant alrm-ignored alarm-ignored "a call started with SIGALRM ignored did not time out" \
@@ -1066,6 +1091,7 @@ else
 fi
 
 # helper: scripts/lib/grant.sh, in a subshell with a scratch tool cache
+part=helper
 (
 	SUPERVISE_CACHE=$tmp/cache
 	export SUPERVISE_CACHE
@@ -1083,6 +1109,7 @@ echo "check-grant: scripts/lib/grant.sh builds the grant once, finds it again, a
 
 # shape: no wait on time in the cases. The words are put together so that
 # this line does not match itself.
+part=shape
 s1=sle s2=ep
 pat="(^|[^A-Za-z_])(u|nano)?$s1$s2 *\\(|(^|[^A-Za-z_])$s1$s2 +[0-9]|(^|[^A-Za-z_./-])(/bin/)?p""s +-|/bin/p""s([^A-Za-z]|$)"
 if grep -nE "$pat" "$0"; then
