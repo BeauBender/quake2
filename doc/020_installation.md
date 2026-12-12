@@ -300,10 +300,10 @@ checks it with `otool` and `nm` (CI's macOS job runs it).
 
 ### A macOS app bundle, and Game Mode
 
-`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` from
-the default build into `build/release/` (`build/debug/` with `DEBUG=1`).
-`Contents/MacOS/` holds *quake2*, the *ref_\*.dylib* and *ref_\*.metallib*
-files that were built and *baseq2/game.dylib*, where the engine looks for
+`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` into
+`build/release/` (`build/debug/` with `DEBUG=1`).
+`Contents/MacOS/` holds *quake2*, *ref_metal.dylib*, *ref_metal.metallib*
+and *baseq2/game.dylib*, where the engine looks for
 them (the directory of the executable); *Contents/Info.plist* comes from
 *stuff/macos/Info.plist.in*. It declares the app a game
 (`LSApplicationCategoryType` `public.app-category.action-games`,
@@ -316,12 +316,19 @@ meant to be run where it was built, with `-datadir` and `-portable`:
 
 With `-portable`, *config.cfg* and the saves are written under
 *Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
-replaces only the files it copies and never removes the bundle. `make clean`
+replaces only the files it copies and the *ref_\** files beside the
+executable, and never removes the bundle. `make clean`
 removes *build/* and the bundle with it, including anything `-portable`
 wrote there.
 
-`MACOS_BUNDLE_ID` and `MACOS_MIN` (default 14.0) set the bundle identifier
-and the minimum system version. There is no public call that reads Game
+`MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
+the oldest macOS the bundle is built for: the engine, SDL, the game, the
+renderer and its shaders are compiled for it, and the Info.plist names it.
+These programs are built apart from the plain build, under
+`build/macos-<MACOS_MIN>/`, so `make macos-app` does not fill `release/`, and
+the plain `make` is not affected by `MACOS_MIN`: its programs need the
+macOS version they were built on. The bundle has not been run on an older
+macOS (`docs/runbook/FIX356.md`). There is no public call that reads Game
 Mode's state; `log show --last 2m --predicate 'process == "gamepolicyd"'`
 shows "Game mode status is now on". The iOS, tvOS and visionOS Info.plists
 carry the same three keys. The bench adapter's `bundle=1` case setting runs
