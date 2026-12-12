@@ -58,7 +58,9 @@
 #
 # Exits 2 on a usage error, an unreadable map or changes file, or a map that
 # breaks a rule above, and prints nothing on standard output then: the
-# caller runs every candidate.
+# caller runs every candidate. Exits 2 too when the answer cannot be written
+# (FIX320: a closed standard output, a full disk); part of it may be there
+# then, so a caller takes the status first.
 set -u
 set -f
 shopt -s nocasematch
@@ -80,6 +82,8 @@ case $group in
 esac
 [ -f "$map" ] && [ -r "$map" ] || die "cannot read the map"
 cr=$(printf '\r')
+nl='
+'
 
 # ---- The map, as parallel arrays: kind, check name (or ""), glob (or ""). --
 k=()
@@ -92,7 +96,11 @@ while IFS= read -r line || [ -n "$line" ]; do
 		*"$cr"*) die "map line $ln holds a carriage return" ;;
 	esac
 	line=${line%%#*}
-	IFS=$' \t' read -r -a f <<< "$line"
+	# split by the shell (set -f: no glob is expanded), not by a here-string:
+	# bash 3.2 writes one to a file, and on a full disk each line came back
+	# empty, a map of no checks (FIX320)
+	# shellcheck disable=SC2206
+	f=($line)
 	[ ${#f[@]} -gt 0 ] || continue
 	case ${f[0]} in
 		fast | ios) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <check>'" ;;
@@ -177,10 +185,21 @@ for n; do
 done
 [ ${#cand[@]} -gt 0 ] || die "no candidate"
 
+# answer: writes the collected names, $out, in one printf, and ends the run
+# when that fails (FIX320). bash flushes standard output before the printf
+# returns, so its status covers the last byte too. The subshell takes along
+# the bytes a failed write leaves in bash's buffer, which the next printf,
+# die's, would send to standard error; bash's own message is dropped
+answer() {
+	[ -n "$out" ] || return 0
+	(printf '%s' "$out") 2> /dev/null || die "cannot write the answer"
+}
+
 # emit <want>: prints the candidates whose group is <want> ("fast" also takes
 # those with none); for harness, only those in $sel unless $every is 1
 emit() {
 	_o=0
+	out=""
 	for ((j = 0; j < ${#cand[@]}; j++)); do
 		_w=${cgrp[j]}
 		[ -n "$_w" ] || _w=fast
@@ -188,9 +207,10 @@ emit() {
 		if [ "$1" = harness ] && [ "$every" != 1 ]; then
 			case $sel in *" ${cand[j]} "*) ;; *) continue ;; esac
 		fi
-		printf '%s\n' "${cand[j]}"
+		out=$out${cand[j]}$nl
 		_o=$((_o + 1))
 	done
+	answer
 	count=$_o
 }
 
@@ -198,12 +218,14 @@ emit() {
 # are not in $msel
 mutes() {
 	_o=0
+	out=""
 	for ((j = 0; j < ${#cand[@]}; j++)); do
 		case $hasmut in *" ${cand[j]} "*) ;; *) continue ;; esac
 		case $msel in *" ${cand[j]} "*) continue ;; esac
-		printf '%s\n' "${cand[j]}"
+		out=$out${cand[j]}$nl
 		_o=$((_o + 1))
 	done
+	answer
 	count=$_o
 }
 

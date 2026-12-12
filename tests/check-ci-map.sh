@@ -41,7 +41,10 @@
 #     harness check; a Markdown file at the top runs none; a change under
 #     src/client/refresh/metal/ runs the harness checks whose globs match
 #     it; names with blanks, a newline, a leading "-" or glob characters
-#     are each one path; letter case does not hide a path.
+#     are each one path; letter case does not hide a path. FIX320: with
+#     standard output closed, with no byte of the answer written and with
+#     the answer cut short at its end, it exits 2 with one line on standard
+#     error; and it reads the map where no temporary file can be written.
 # (d) scripts/ci-checks.sh --select, in a scratch git repository with a
 #     merge commit as a pull request checkout is: the harness group reads
 #     HEAD^1..HEAD, a push or a HEAD that is not a merge commit runs every
@@ -739,7 +742,35 @@ sel_cases() {
 	cp "$m" "$tmp/m.bad"
 	echo 'fast check-ios.sh' >> "$tmp/m.bad"
 	expect map-twice STATUS2 "$(sel "$s" "$tmp/m.bad" ios -)" || cf=1
+	write_cases "$s" "$m" || cf=1
 	mut_cases "$s" "$m" || cf=1
+	return $cf
+}
+
+# write_cases <selector> <map>: FIX320, an answer that cannot be written. No
+# /dev/full on macOS: a file size limit (SIGXFSZ ignored) makes the write
+# fail, at once (0) or, for the longer fast answer, after 1 KiB of it
+write_cases() {
+	local s=$1 m=$2 cf=0 o want="2 [ci-select: cannot write the answer]"
+	# shellcheck disable=SC2086 # the names have no blank
+	{
+		o=$(bash "$s" "$m" harness - $CI_NAMES 2>&1 >&-; echo " $?")
+		expect write-closed "$want" "${o##* } [${o%
+*}]" || cf=1
+		paths "$tmp/l" src/a.c
+		o=$(bash "$s" "$m" mutants "$tmp/l" $CI_NAMES 2>&1 >&-; echo " $?")
+		expect write-closed:mutants "$want" "${o##* } [${o%
+*}]" || cf=1
+		o=$( (trap '' XFSZ; ulimit -f 0; exec bash "$s" "$m" harness - $CI_NAMES) 2>&1 > "$tmp/w.out"; echo " $?")
+		expect write-none "$want" "${o##* } [${o%
+*}]" || cf=1
+		o=$( (trap '' XFSZ; ulimit -f 1; exec bash "$s" "$m" fast - $CI_NAMES) 2>&1 > "$tmp/w.out"; echo " $?")
+		expect write-cut "$want" "${o##* } [${o%
+*}]" || cf=1
+		[ -s "$tmp/w.out" ] || { echo "case write-cut: no part of the answer was written, so the case does not show a failure at the end"; cf=1; }
+		# the answer goes to a pipe: only a temporary file would fail here
+		expect no-temp-file "$HALL" "$( (trap '' XFSZ; ulimit -f 0; exec bash "$s" "$m" harness - $CI_NAMES) 2> /dev/null | tr '\n' ' ' | sed 's/ $//')" || cf=1
+	}
 	return $cf
 }
 
@@ -1538,6 +1569,12 @@ refused unterminated sel "case unterminated:"
 # letter case
 mut "$SEL" 'shopt -s nocasematch' ':'
 refused case-fold sel "case fold:"
+# FIX320: the status of the write not taken, and the map read through a
+# here-string, which is a temporary file
+mut "$SEL" '	(printf '"'%s'"' "$out") 2> /dev/null || die "cannot write the answer"' '	(printf '"'%s'"' "$out") 2> /dev/null'
+refused write-status-dropped sel "case write-cut:"
+mut "$SEL" '	f=($line)' '	f=(); IFS=$'"' \\t'"' read -r -a f <<< "$line"'
+refused map-temp-file sel "case no-temp-file:"
 # ci-checks.sh: the wrong parent, and a fallback that runs nothing
 mut scripts/ci-checks.sh "			git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD > \"\$tmp/changed\" 2> /dev/null; then" "			git diff --no-renames --no-relative --name-only -z 'HEAD^2' HEAD > \"\$tmp/changed\" 2> /dev/null; then"
 refused wrong-parent e2e "case pr-merge:"
