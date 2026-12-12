@@ -667,6 +667,9 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 	return 1;
 }
 
+/* the passes the last Retro pass took, as said (FIX362); 0 before the first and once the targets are released */
+static int retro_said;
+
 /*
  * The Retro pass over the rectangle of the target tgt (clipped to it) at
  * the post-process seat, with no copy of it (TASK201; rm_shaders.metal's
@@ -677,7 +680,8 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
  * use and again at a new size or format) and a second pass writes the
  * box of its bytes (or, with the filter off, its own) from there into
  * tgt. 0, tgt untouched, outside a frame, for an empty rectangle or when
- * a pipeline did not build.
+ * a pipeline did not build. Once drawn, one line says which of the two it
+ * was, at the first and when that changes.
  */
 static int
 rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int filter, int curve)
@@ -814,6 +818,13 @@ rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, i
 		[enc setFragmentBytes:p length:sizeof(p) atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 		[enc endEncoding];
+	}
+
+	if (retro_said != (one ? 1 : 2))
+	{
+		retro_said = one ? 1 : 2;
+		fprintf(stderr, "ref_metal: retro: drawn in %s\n", one ? "one pass, through framebuffer fetch" :
+				"two passes, through a scratch target");
 	}
 
 	return 1;
@@ -1436,6 +1447,7 @@ rmb_encode_release(void)
 		}
 
 		retro_timing = -1;
+		retro_said = 0;
 
 		/* metal_hdr_probe: its buffer, and the word idle in the next generation, so no completion still in flight matches a later probe */
 		probe_buf = nil;
@@ -2037,9 +2049,15 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 }
 
 int
+rmb_ring_open(void)
+{
+	return frame_open && !frame_skipped && (frame_ring != nil);
+}
+
+int
 rmb_ring_hold(size_t n)
 {
-	return frame_open && !frame_skipped && frame_ring && rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);
+	return rmb_ring_open() && rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);
 }
 
 void

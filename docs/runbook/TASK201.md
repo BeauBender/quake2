@@ -53,7 +53,8 @@ Traced in the source of `0736745d`, before any change:
     the target.
   - The same two passes, with the box off, also serve a device without framebuffer fetch: one outside the Apple
     GPU families, and the iOS simulator. The fetch pipeline is not tried there (`rmb_retro_pipe(RMB_RETRO_FETCH)`
-    returns nil).
+    returns nil). A fetch pipeline that fails to build takes them too, with one line on stderr since
+    [FIX362](FIX362.md).
 - **The filter.** Each pixel is quantized once, in the first pass. The box reads quantized bytes, so the filter
   makes 3 channel quantizes a pixel, not 12.
 - **Why not a tile or memoryless scheme.** The box needs the right and lower neighbours. At a tile's right and

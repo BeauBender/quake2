@@ -1005,12 +1005,14 @@ skips it too.
   hides the parts the MD2 hides in some frames (the flyer's blades, the
   heads and arms shot off); a broken one keeps the MD2.
   Otherwise the model is drawn from its MD2, and the console says why in
-  one line per model; a model drawn from its MD5 also gets a line. A
+  one line per model; a model whose MD5 loads also gets a line, and one
+  more when it is first drawn from it. A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
   bounding box. The ray-traced effects see the shape that is drawn: an MD5
   casts its own shadow. In a frame with no room for another MD5 (many
   large models at once, far past the game's own) a model is drawn and
-  traced from its MD2 for that frame; `metal_stats 1` counts them. The
+  traced from its MD2 for that frame; the console says so once a map, at
+  the first, and `metal_stats 1` counts them. The
   `_glow` images that come with the MD5 skins are not drawn. Each frame is
   drawn in its MD2 frame's pose, where the MD2 has it: poses the re-release
   moved are moved back. A few frames still hold another pose or lack a
@@ -1737,7 +1739,8 @@ is.
   water's line counts the same rays on both paths; on
   the render stage its time is the fragment pass's, and the three parts
   of it (compact, trace, span) are `-`. The renderer says which
-  path each effect takes whenever that changes:
+  path each effect took whenever that changes, once the view is drawn, and
+  names the render stage only when its pass drew there:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
   of `1`), or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`

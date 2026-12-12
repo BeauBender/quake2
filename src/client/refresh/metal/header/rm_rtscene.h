@@ -92,6 +92,7 @@ int RM_RTS_Active(void);
 int RM_RTS_ShowOnly(void);
 int RM_RTS_ShowAsked(void);   /* TASK190 slice 3: Wanted and the _show cvar on, known before Frame and View (rm_rtfx_show_asked) */
 void RM_RTS_View(const rm_view_t *view);
+void RM_RTS_Drawn(void);
 
 /*
  * TASK61 slice 2: the stage the last RM_RTS_View took for its shadows

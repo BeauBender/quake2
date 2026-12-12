@@ -672,6 +672,67 @@ judge_log() {
     grep -qF -e "$want" "$1" 2>/dev/null ||
         reason="$3 logged no '$want', which $2.cfg names (log-line): its frames do not show what the scenario is for"
 }
+# feature_lines: the features with a fallback that draws the same picture, or
+# one close to it, a row "<cvar> <rule>|<cvar> <rule>|<pattern>": where the
+# scenario's values hold both rules (cvar_reads; the second may be empty), it
+# names a line of the pattern, which the code that drew prints at the first frame
+# it draws. A line printed by a loader, or by the rule that chose the path,
+# holds when the fallback ran and is not one (FIX362). An "@" in a pattern is an
+# effect the scenario turns on (r_rt_@, the rule effect).
+feature_lines='r_md5 on||r_md5: models/*/tris.md2: drawn from its MD5
+r_rt_stage one||ref_metal: rt @: render stage (r_rt_stage 1): the queries in *
+r_presentation retro|r_retro_filter off|ref_metal: retro: drawn in one pass, *
+r_presentation retro|r_retro_filter on|ref_metal: retro: drawn in two passes, *'
+# cvar_reads <cfg> <cvar> <rule>: whether the engine reads the value the
+# scenario sets (none: 0, the default of every cvar of the table) that way. The
+# engine takes strtod of the text as a float, as printf does here: 1.0, 01 and
+# 0x1 are 1, and abc is 0. on: not 0 (a NaN is not); off: 0; one: 1 or more and
+# finite (rm_rtg_stage); retro: 2 and below 3 (rm_pres_decide); effect: not 0
+# and finite (rm_rt_wanted)
+cvar_reads() {
+    local v; v=$(LC_ALL=C printf '%.17g' "$(cfg_value "$1" "$2")" 2>/dev/null)
+    # shellcheck disable=SC2194  # the pair is what is matched
+    case "$3 $v" in
+        'on '*nan*|'on '*inf*) return 0;;
+        *nan*|*inf*) return 1;;
+    esac
+    awk -v r="$3" -v v="$v" '
+        # the float nearest to v, as the cvar holds it: 24 bits
+        function f32(v,  s, u) {
+            s = (v < 0) ? -1 : 1; v *= s
+            if (v < 7.1e-46) return 0
+            u = 1; while (v / u >= 16777216) u *= 2; while (v / u < 8388608 && u > 1.5e-45) u /= 2
+            return s * int(v / u + 0.5) * u }
+        BEGIN { v = f32(v + 0)
+        if (r == "on") exit !(v != 0)
+        if (r == "off") exit !(v == 0)
+        if (r == "one") exit !((v >= 1) && (v < 2 ^ 128))
+        if (r == "retro") exit !((v >= 2) && (v < 3))
+        if (r == "effect") exit !((v != 0) && (v < 2 ^ 128) && (v > -2 ^ 128))
+        exit 1 }'
+}
+# check_feature_lines <scenario dir>: each scenario for which a row of
+# feature_lines holds names a line (log-line) of its pattern
+check_feature_lines() {
+    local cfg row rule also pat want fx bad=0
+    for cfg in "$1"/*.cfg; do
+        [ -f "$cfg" ] || continue
+        while IFS= read -r row; do
+            rule=${row%%|*}; pat=${row##*|}; also=${row#*|}; also=${also%%|*}
+            cvar_reads "$cfg" "${rule% *}" "${rule#* }" || continue
+            [ -z "$also" ] || cvar_reads "$cfg" "${also% *}" "${also#* }" || continue
+            want=$(cfg_expect "$cfg" log-line) || { bad=1; continue; }
+            case $pat in *@*)
+                fx=${want#"${pat%%@*}"}; fx=${fx%%:*}
+                case $fx in shadows|ao|sun|water) ! cvar_reads "$cfg" "r_rt_$fx" effect || pat=${pat%%@*}$fx${pat#*@};; esac;;
+            esac
+            # shellcheck disable=SC2254  # the table's text is a pattern
+            case $want in ${pat}) ;;
+                *) echo "pins: $(basename "$cfg") sets ${rule% *} $(cfg_value "$cfg" "${rule% *}") and names no line '$pat' (log-line), got '${want:-none}'"; bad=1;; esac
+        done <<< "$feature_lines"
+    done
+    return $bad
+}
 # check_seed: PINS_SEED, when set, is 1 to 9 digits without a leading zero
 # (but 0 itself): 01 and 1 are one engine seed and would be two pin ids
 check_seed() {
@@ -2850,10 +2911,61 @@ st_log_line() { # FIX357: a run whose log lacks the text its scenario names fail
     { cat "$root/scripts/pins/scenarios/world.cfg"; echo '// log-line x'; } > "$tmp/scen/world.cfg"
     rep=$( (cfg_expect "$tmp/scen/world.cfg" log-line) 2>&1 ) && { st_fail "a log-line line below the header must be refused"; return 1; }
     case $rep in *"a log-line line belongs in the header comment"*) ;; *) st_fail "a line below the header must be refused by name, got: $rep"; return 1;; esac
-    # every scenario that sets r_md5 1 names an MD5 that loads
-    for line in $(grep -l '^set r_md5 1$' "$root"/scripts/pins/scenarios/*.cfg); do
-        case $(cfg_expect "$line" log-line) in 'r_md5: models/'*'/tris.md2: MD5 loaded') ;; *) st_fail "$(basename "$line") sets r_md5 1 and names no 'MD5 loaded' line"; return 1;; esac
-    done
+    # every scenario that asks for a feature with a fallback names the line of what drew, as feature_lines has it:
+    # no line, a loader's line, the fallback's, the other Retro route's, and the line of an effect the scenario
+    # does not turn on are each refused, whatever text the engine reads as on; a value it reads as off is free.
+    # The table knows the three cvars it lists, and one effect's line is enough where several are on
+    check_feature_lines "$root/scripts/pins/scenarios" >&2 || st_fail "a scenario names no line of the code that drew" || return 1
+    rm -rf "$tmp/feat"; mkdir -p "$tmp/feat"
+    local verdict sets one='ref_metal: retro: drawn in one pass, through framebuffer fetch' two='ref_metal: retro: drawn in two passes, through a scratch target'
+    local md5='r_md5: models/monsters/soldier/tris.md2: drawn from its MD5' rs='render stage (r_rt_stage 1): the queries in the lighting resolve'
+    while IFS='|' read -r verdict sets line; do
+        { [ -z "$line" ] || printf '// log-line %s\n' "$line"; printf '%s\n' "$sets" | tr , '\n' | sed 's/^/set /'; } > "$tmp/feat/x.cfg"
+        if check_feature_lines "$tmp/feat" > "$tmp/feat/out"; then rep=pass; else rep=refuse; fi
+        [ "$rep" = "$verdict" ] || st_fail "the scenario '$sets' with the line '${line:-none}' must ${verdict}, got: $rep $(cat "$tmp/feat/out")" || return 1
+        [ "$rep" = pass ] || grep -qF "x.cfg sets ${sets%%,*} and names no line" "$tmp/feat/out" || st_fail "the refusal must name the scenario and the cvar, got: $(cat "$tmp/feat/out")" || return 1
+    done <<< "refuse|r_md5 1|
+refuse|r_md5 1|r_md5: models/monsters/soldier/tris.md2: MD5 loaded
+pass|r_md5 1|$md5
+refuse|r_md5 2|
+refuse|r_md5 1.0|
+refuse|r_md5 01|
+refuse|r_md5 0x1|
+refuse|r_md5 0.5|
+refuse|r_md5 -1|
+refuse|r_md5 nan|
+pass|r_md5 01|$md5
+pass|r_md5 0|
+pass|r_md5 0.0|
+pass|r_md5 no|
+refuse|r_rt_stage 1,r_rt_water 1|
+refuse|r_rt_stage 1,r_rt_water 1|ref_metal: rt water: compute dispatch (r_rt_stage 0)
+pass|r_rt_stage 1,r_rt_water 1|ref_metal: rt water: $rs
+refuse|r_rt_stage 1,r_rt_water 1|ref_metal: rt shadows: $rs
+refuse|r_rt_stage 1,r_rt_water 1,r_rt_shadows 0|ref_metal: rt shadows: $rs
+pass|r_rt_stage 1,r_rt_water 1,r_rt_shadows 01|ref_metal: rt shadows: $rs
+refuse|r_rt_stage 1|ref_metal: rt sun: $rs
+refuse|r_rt_stage 2,r_rt_ao 1|
+refuse|r_rt_stage 0.99999999,r_rt_ao 1|
+refuse|r_rt_stage 1,r_rt_ao inf|ref_metal: rt ao: $rs
+refuse|r_rt_stage 1.0,r_rt_ao 1|
+refuse|r_rt_stage 01,r_rt_ao 1|
+pass|r_rt_stage 01,r_rt_ao 1|ref_metal: rt ao: $rs
+pass|r_rt_stage 0,r_rt_ao 1|
+pass|r_rt_stage 0.5,r_rt_ao 1|
+pass|r_rt_stage inf,r_rt_ao 1|
+refuse|r_presentation 2|
+refuse|r_presentation 2|r_presentation: retro
+pass|r_presentation 2|$one
+refuse|r_presentation 2|$two
+refuse|r_presentation 2,r_retro_filter 0|$two
+refuse|r_presentation 2,r_retro_filter 1|$one
+refuse|r_presentation 2,r_retro_filter 2|$one
+pass|r_presentation 2,r_retro_filter 1|$two
+refuse|r_presentation 2.5|
+refuse|r_presentation 02|
+pass|r_presentation 1|
+pass|r_presentation 3|"
     rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record

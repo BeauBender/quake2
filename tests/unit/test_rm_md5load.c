@@ -125,6 +125,12 @@ rm_alias_color(float l, const float *shadelight, int shell, const unsigned char 
 cvar_t *r_lerpmodels, *gl_shadows;
 
 int
+rmb_ring_open(void)
+{
+	return 1;
+}
+
+int
 rmb_ring_hold(size_t n)
 {
 	(void)n;

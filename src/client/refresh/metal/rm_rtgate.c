@@ -304,6 +304,12 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 	return RM_RTG_STAGE_RENDER;
 }
 
+int
+rm_rtg_stage_due(int stage, int drew, int key, int said)
+{
+	return (key != said) && ((stage != RM_RTG_STAGE_RENDER) || drew);
+}
+
 /* a reason's text; fx, the effect ("shadows", "ao", "sun" or "water"), names its cvars for the scale and the view */
 static const char *
 rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)

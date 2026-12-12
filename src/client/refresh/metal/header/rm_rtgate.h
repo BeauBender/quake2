@@ -199,6 +199,15 @@ int rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why);
 int rm_rtg_stage_taken(int stage, int ready, int *why);
 
 /*
+ * FIX362: 1 when a view's line is printed, asked once the view is resolved
+ * (an effect's _Drawn, rm_rtfx_drawn): its key is not the one said last,
+ * and on the render stage the pass also drew (drew, rmb_rts_drew_rs and its
+ * like: the back end sets it beside the draw). A pass that was taken and
+ * could not be encoded prints no render line, whatever ran in its place.
+ */
+int rm_rtg_stage_due(int stage, int drew, int key, int said);
+
+/*
  * The line printed when a view's stage, its reason or (slice 3) whether
  * its divisor div is above 1 changes from the last view's (never at
  * start-up with r_rt_stage 0), from rm_rtg_stage_taken's answer:

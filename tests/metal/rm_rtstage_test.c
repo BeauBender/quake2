@@ -871,6 +871,23 @@ test_sun(void)
 		ao_is(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 }
 
+/* FIX362: the line once the view is resolved: at a key not said yet, and on the render stage only where the pass drew */
+static void
+test_due(void)
+{
+	const int off = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);
+	const int rs = rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1);
+	const int pass = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PASS, 1);
+
+	CHECK(rm_rtg_stage_due(RM_RTG_STAGE_RENDER, 1, rs, off));
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, 1, rs, rs));       /* once */
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, 0, rs, off));      /* taken, and another path ran in its place */
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, 0, rs, rs));
+	CHECK(rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, 0, pass, rs));     /* the dispatch's needs no pass */
+	CHECK(rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, 0, pass, off));
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, 0, off, off));    /* the default says nothing */
+}
+
 int
 main(void)
 {
@@ -894,6 +911,7 @@ main(void)
 	test_t1();
 	test_water();
 	test_sun();
+	test_due();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
