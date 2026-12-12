@@ -11,7 +11,7 @@
 #       report and no atos under the options of that file, also with a
 #       UBSAN_OPTIONS of the command's own, and under the defaults the engine
 #       and yq2test carry (the block of src/backends/unix/system.c, compiled
-#       here), each sanitizer alone included. atos is a stand-in, first in
+#       here with the engine's -fvisibility=hidden), each sanitizer alone included. atos is a stand-in, first in
 #       PATH, that says it was called and returns, so nothing here can hang
 #       and Developer mode does not matter. The same program with symbolize=1
 #       must call it: that shows the stand-in is found.
@@ -74,9 +74,11 @@ if [ "$(uname -s)" = Darwin ]; then
 	sed -n '/^#if defined(USE_SANITIZER) && defined(__APPLE__)$/,/^#endif$/p' src/backends/unix/system.c > "${tmp:?}/engine.c"
 	grep -q __asan_default_options "${tmp:?}/engine.c" || bad "src/backends/unix/system.c has no default options for the sanitizers"
 	cat "${tmp:?}/plain.c" >> "${tmp:?}/engine.c"
+	# hidden, as the Makefile builds the engine: there the runtime sees an exported function only
+	grep -q -e '-fvisibility=hidden' Makefile || bad "the Makefile has no -fvisibility=hidden any more: build here as it does"
 	build() # <source> <sanitizers> <program>
 	{
-		"$cc" -g -O0 -DUSE_SANITIZER -fsanitize="$2" -fno-sanitize-recover=undefined -o "$3" "$1" > "${tmp:?}/cc.out" 2>&1 ||
+		"$cc" -g -O0 -fvisibility=hidden -DUSE_SANITIZER -fsanitize="$2" -fno-sanitize-recover=undefined -o "$3" "$1" > "${tmp:?}/cc.out" 2>&1 ||
 			{ cat "${tmp:?}/cc.out"; bad "$1 does not build with -fsanitize=$2"; }
 	}
 	run() # <name> <atos: no|yes> <report> <command...>: an error with its report, and atos called or not
