@@ -195,7 +195,12 @@ UBSAN=1 test` after a change to this code: the bounds tests rely on the
 sanitizers to report an out-of-bounds access. The test objects are built
 with `-fno-sanitize-recover=undefined` in that build, so a report of
 undefined behaviour ends the run with a failure; the shipped binaries
-keep the default and only print it. The gate and CI run that build on
+keep the default and only print it. On macOS a report names each frame by
+the program and its offset, `(.../yq2test:arm64+0x100012345)`, and not by
+its function: to find the names the sanitizer would start `atos` on the
+running program, which waits for ever on a Mac with Developer mode off.
+`atos -o <program> -arch arm64 0x100012345` prints the function and the
+line from the file. `ASAN_OPTIONS=symbolize=1` asks for the names again. The gate and CI run that build on
 every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
 
