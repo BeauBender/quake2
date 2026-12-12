@@ -1,13 +1,15 @@
-# The water reflections' queries on the render stage (TASK25, slice 1)
+# The water's and the sun's queries on the render stage (TASK25, slices 1 and 2)
 
 Card: TASK25 (#32). TASK61 moved the dlight shadows' and the ambient occlusion's ray queries into
 fragment shaders behind `r_rt_stage 1`, on a device whose gate says render-stage (apple9 with
-`supportsRaytracingFromRender`). This slice does the same for `r_rt_water`. `r_rt_stage 0`, the
-default, draws what it drew.
+`supportsRaytracingFromRender`). Slice 1 does the same for `r_rt_water`, slice 2 for `r_rt_sun` (its own
+section, *Slice 2: the sun*, at the end). `r_rt_stage 0`, the default, draws what it drew.
 
-Of the card's acceptance this slice covers the water's part of the first box: `water.dm2`, the demo of
-the comparisons below, plays on `base1`. The sun's queries, the times per effect and an apple7 machine
-are left, and the card stays open.
+Of the card's acceptance the two slices cover the picture: the same on both paths, for the water on
+`base1` (the map of `water.dm2`) and for the sun on `base2` (of `demo1.dm2`). The times per effect and
+an apple7 machine are left, and the card stays open.
+
+The sections from here to *Slice 2* are slice 1's.
 
 ## Where the query runs
 
@@ -100,19 +102,103 @@ The bench cases with every effect at `r_rt_stage 1` now trace the water there to
 baselines are of another configuration. The adapter reports `stage_shadows` and `stage_ao` and has no
 `stage_water` yet; the slice that measures adds it.
 
-## What the sun needs
+## Slice 2: the sun
 
-`r_rt_sun` is the one effect left on compute. Its pass is the resolve's input, not its output: it
-writes a class per pixel, for the counts, the show view, the accumulation and the upsample, and the
-light the resolve reads, which is the light the AO made plus the sun's term. On the render stage it
-would need:
+### Where the query runs
 
-- at `r_rt_sun_scale 1`, a fragment pass before the resolve over those two textures, or the term inside
-  the resolve. The second gives up the class texture, and the AO's rule, which keeps the AO on compute
-  while the sun traces because the sun adds to its light, would have to change with it;
-- below 1, a fragment pass at the traced size over the reduced class and visibility textures, with
-  `rm_rtsun_up` as it is;
-- its rule: `r_rt_temporal` above 0 and `r_rt_sun_show` keep it on compute, as they do the AO;
-- the trace shared by `rm_rtsun_trace`, `rm_rtsun_trace_lo` and the fragments, and its counts.
+In a fragment pass of its own between the G-buffer and the lighting resolve, where the dispatch is, at
+every `r_rt_sun_scale`: a full-screen triangle over the two textures the kernel writes. At scale 1 they
+are the class (R8Uint) and the light the resolve reads (RGBA16Unorm); below 1 the traced size's class
+and visibility (R32Float), and `rm_rtsun_up` follows as it follows the kernel.
 
-That is a slice of its own, not a few lines.
+The other shape was the term inside the resolve. It would cover scale 1 alone, so the pass would be
+needed below it all the same, and it gives up the class texture, which `r_rt_sun_show` draws.
+
+The pass reads no texture it writes. The light it reads is the one the resolve would have read, the
+AO's or the raster's; the one it writes is the sun's own, as in the kernel.
+
+The rule is `rm_rtg_stage_sun` (`rm_rtgate.c`): `r_rt_stage` asks, the device's path is render-stage,
+the scale's divisor is 1 to 3, and RT7 does not accumulate the sun (`r_rt_temporal` 0). The sun's
+denoiser runs only with that accumulation, so it has no condition of its own. `r_rt_sun_show` has none
+either, unlike what slice 1 expected here: its view reads the class, which the pass draws. On a map
+whose sky is under 2 % no sun is traced and no line is printed.
+
+### The other effects
+
+The order of `rm_rtfx_order` holds on both stages: the AO's light is made before the sun's pass reads
+it, or the AO is in the resolve and the sun is off. So the AO's rule is as it was:
+
+| `r_rt_ao_scale` | The AO, with the sun tracing on either stage | Why |
+|---|---|---|
+| 1 | compute | on the render stage the AO would be drawn in the resolve, after the sun's pass had read its light; only the reason's words changed, since the sun's pass is no longer always a compute one |
+| 0.5 (the default), 0.33 | the render stage | its own pass and upsample write the light before the sun's pass |
+
+So with every effect on at its default scale all four query their rays on the render stage. The shadows
+and the water read nothing of the sun's, and their rules do not ask for it.
+
+### One copy of the trace
+
+`rm_rtsun_px_trace` (class, visibility and N.L), `rm_rtsun_px_light` (the light) and
+`rm_rtsun_px_count` (the counts) in `rm_rtsun.metal` are `always_inline`; `rm_rtsun_trace`,
+`rm_rtsun_trace_lo` and the two fragments of `rm_rtsun_rs.metal` call them. Before, the two kernels
+each had a copy. `rm_rtsun_rs.metal` includes `rm_rtsun.metal` with `RM_RTSUN_LO_TU` and
+`RM_RTSUN_RS_TU`, as the water's does. In a fragment's SIMD group a helper lane counts nothing and the
+first lane that is not one adds the sums.
+
+### The fallback
+
+Both pipelines are made at the first view that asks. Where one cannot be, stderr says so once, both are
+released, nothing is tried again until the sun's pass closes (`vid_restart`), and the rule's answer for
+that same view is the compute dispatch, so the console's line and the frame agree:
+`ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could not
+be made; the reason is on stderr)`.
+
+A scene that cannot be bound is no fallback: `rmb_rt_bind_scene_fragment` refuses on the conditions
+`rmb_rt_bind_scene` refuses on, so the dispatch could not bind it either. That frame has no sun, as on
+the compute path, nothing is refused and the next frame tries again.
+
+### Results
+
+One apple9 host, `PINS_SEED=12345`, 640 x 480 unless said. `demo1.dm2` plays on `base2`, every 12th
+frame (58) unless said. The default `r_rt_sunfloor` (0.5) lets the sun reach a pixel in 37 of its 687
+frames, so most runs also have a copy with `r_rt_sunfloor 1`: there it does in 80 frames, up to 98,538
+of the 307,200 pixels, and in 21 of the 173 captures of every 4th frame (31,734 pixels on average over
+those). Each run's log named the path. Two records of one build were byte-identical on each path.
+
+| Compared | Result |
+|---|---|
+| `r_rt_stage 1` against `0`: `rt-sun`, `rt-sun-half`, `rt-all-e`, `rt-all-h` | byte-identical, 58 of 58 frames each |
+| the same, `rt-all-metalfx2` | 56 of 58 differ; not the sun's, see below |
+| the same at `r_rt_sunfloor 1`: scales 1, 0.5 and 0.33, with entities, `r_rt_sun_show 2` at 1 and 0.5, the AO at scale 1 and 0.5 with the sun at 1 and 0.5, the water, the shadows at 0.5, `rt-all-e`, `rt-all-h` | byte-identical |
+| the same, the shadows at scale 1, alone or with every effect at 1 | 25 of 58 differ; not the sun's, see below |
+| the same, every 4th frame: `rt-sun`; at `r_rt_sunfloor 1` scales 1 and 0.5 and their `r_rt_sun_show 2` | byte-identical, 173 of 173 each |
+| the same at 641 x 479, scales 1, 0.5, 0.33 and `rt-all-e` | byte-identical |
+| the same, `water.dm2` (`base1`, every 5th frame; its rays reach no sky), five of these | byte-identical, 24 of 24 each |
+| the same, `lowsky.dm2` (`fact2`, sky under 2 %) | byte-identical, no sun line |
+| the same, `r_rt_temporal 0.9`, scales 1 and 0.5 | byte-identical: the log says compute at both |
+| slice 1's build at `r_rt_stage 1` (sun on compute, the others on the render stage) against slice 2's at `1` | byte-identical, 58 of 58 in each of the six compared, those that differ above among them |
+| slice 1's build against slice 2's at `r_rt_stage 0`: sun, AO, shadow, water and all-effects scenarios | byte-identical |
+| the sun's counts (world, bright, facing away, rays, lit), `1` against `0`, every frame | equal |
+
+The shadows at scale 1 differ in up to 3,109 pixels of a frame by 1 level, and in 6 pixels of the 25
+frames together by more, up to 59. `rt-all-metalfx2`, after the scaler, differs in up to some 35,800
+pixels of its larger frame, up to 10 levels, all but 585 pixels of the 56 frames by 1. Slice 1's build,
+whose sun is on compute, draws slice 2's frames to the byte in both, so they are TASK61's difference
+between the shadows' two paths in the lighting resolve and not the sun's.
+
+A metallib without the sun's fragments drew the compute path's frames at scales 1 and 0.5 (173 of 173
+each), with the AO on the render stage and the sun on compute (58 of 58) and in `rt-all-e`, said each
+message once and left 0 live objects.
+
+A session on `base2` changed the scale, the AO and its scale, `r_rt_stage`, `r_rt_temporal`, `r_rt_sun`,
+the shadows and the water, then ran `vid_restart` and two map changes, one to a map without a sun. The
+stage lines followed each change and 0 live objects were left, also under the Metal API validation, with
+the shader validation and in an ASAN and UBSAN build, with no message.
+
+Under the API validation the frames are those without it, on both paths. Under the **shader** validation
+27 of 58 frames differ by a few pixels from those without it, on both paths alike, and the two paths
+still equal each other; no message.
+
+No time is given: the host's screen was locked, and this slice measures none. The bench adapter has no
+`stage_sun` or `stage_water` yet; the slice that measures adds both, and the cases with every effect at
+`r_rt_stage 1` now trace the sun there too, so their stored baselines are of another configuration.
