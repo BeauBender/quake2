@@ -925,7 +925,8 @@ that the selected renderer or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars with `apply`, which restarts the renderer, and
 show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
-marked `(n/a)` and skipped.
+marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
+skips it too.
 
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the

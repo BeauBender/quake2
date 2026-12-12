@@ -1115,14 +1115,21 @@ TuneChanged(void *self)
 {
 	menulist_s *l = (menulist_s *)self;
 	const vidrt_control_t *c = VidRules_TuneControl(l->generic.localdata[0]);
-	const float v = c ? c->min + c->step * (float)l->curvalue : 0.0f;
 	char buf[32];
-	float a, b;
+	float a, b, v;
 
 	if (!c)
 	{
 		return;
 	}
+	if (!strcmp(c->cvar, "r_metalfx"))
+	{
+		/* a mode the GPU lacks is skipped, as on the renderer's page: the renderer would put back a lower
+		   one at the next frame, and a step up would never get past it (TASK175) */
+		l->curvalue = VidRules_ScalerStep(MetalModeMask(), VidRules_ScalerIndex(Cvar_VariableValue(c->cvar)),
+				l->curvalue);
+	}
+	v = c->min + c->step * (float)l->curvalue;
 	if (c->part == 1 || c->part == 2)
 	{
 		TuneReadPair(c, &a, &b);
