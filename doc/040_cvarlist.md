@@ -438,6 +438,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   to `2` the gun is drawn regardless of the FOV. This is the default
   in Portmanbeau Quake II.
 
+* **cl_blend**: Decides whether the screen blend is drawn: the tint of
+  pickups, damage, powerups and being under water. If set to `0` the
+  whole blend is dropped, its colour and its alpha, so no renderer
+  draws a tinted or darkened overlay. Before it also cleared only the
+  colour, and a renderer still drew a black overlay at the blend's
+  alpha. Defaults to `1`.
+
 * **fov**: Sets the field of view.
 
 * **r_gunfov**: The weapons are rendered with a custom field of view,

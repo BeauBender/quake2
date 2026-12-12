@@ -8,6 +8,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX52](../runbook/FIX52.md): The 60 fps cap at 1920x1080 windowed
 - [FIX53](../runbook/FIX53.md): The opaque layer of `ref_metal` and the shim
 - [FIX58](../runbook/FIX58.md): `tests/check-pre-push-hook.sh` and a temporary directory that holds the login name
+- [FIX59](../runbook/FIX59.md): `cl_blend 0` clears the blend's alpha too
 - [FIX66](../runbook/FIX66.md): CodeQL analysis skipped for documentation-only pull requests
 - [FIX68](../runbook/FIX68.md): The shim's presented rate at 5120x2880 with display sync off
 - [FIX69](../runbook/FIX69.md): presents drained at teardown, and the shim's present wait bounded
@@ -235,3 +236,6 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX323](../runbook/FIX323.md): the cpu count of a grant is decided at every decision, and the record never changes under a live cpu waiter
 - [FIX198](../runbook/FIX198.md): the argc guards count the same words (seeded) from the same tree, have a floor, and `mfx.py`'s limit is checked against `argproc.c`; trace, three mutants
 - [TASK282](../runbook/TASK282.md): LICENSE names only software the tree ships, links or vendors
+- [FIX259](../runbook/FIX259.md): the HDR items on an iPhone were greyed because `rmb_hdr_headroom` was a stub returning -1 on every platform; it now reads `UIScreen` `potentialEDRHeadroom` of the layer's window scene on iOS 16, the pure value choice is host-tested, the layer is already put in EDR; the on-device steps and log line
+- [TASK288](../runbook/TASK288.md): the Metal shaders bind `mtl_rtt_view_t` from `common/mtl_rtt_math.h` instead of five hand copies; its size is asserted for Metal and C, `rm_rtdir_view`'s on both sides, `rm_rtp_dirview`'s prefix offsets against `rm_rtdir_view_t`; `tests/check-metal-struct-copies.sh` refuses a copy and a missing or disagreeing assertion, five mutants; 7 RT pins (161 frames) byte-identical to the parent
+- [FIX202](../runbook/FIX202.md): Cppcheck runs with `--check-level=exhaustive` so the `checkLevelNormal` notice (PRs 712, 719, 730) is gone; the fallback if the job nears its timeout is `--suppress=checkLevelNormal`

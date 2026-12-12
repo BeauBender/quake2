@@ -1128,6 +1128,7 @@ test_duo_viewports(void)
 		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
 		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
 		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+		{ 0, 0, 382, 644, 1398, 2034, 0, 0, 252, 102, 1146, 1932 },      /* outer, portrait, as UIKit gives it (FIX209): right 84 points, the frame stops short of the window's right */
 	};
 	size_t i;
 
@@ -8894,6 +8895,24 @@ test_hdr_tonemap(void)
 	CHECK(rm_hdr_peak_line(40.0f, 3.2f, line, sizeof(line)));
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
 	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
+
+	/*
+	 * FIX259: the potential headroom a display reports (UIScreen on iOS) as r_hdr_headroom's text: a
+	 * reading above 1 is published as it is (the menu turns HDR on), exactly 1 as 1 (greyed, no extended
+	 * range), none, below 0 or not finite as -1 (greyed, unavailable)
+	 */
+	CHECK(rm_hdr_headroom_value(2.0f) == 2.0f);
+	CHECK(rm_hdr_headroom_value(1.0f) == 1.0f);
+	CHECK(rm_hdr_headroom_value(0.0f) == 0.0f);
+	CHECK(rm_hdr_headroom_value(-1.0f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-0.5f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(NAN) == -1.0f);
+	CHECK(rm_hdr_headroom_value(INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
+	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
+	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
 
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);
