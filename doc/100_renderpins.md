@@ -270,7 +270,7 @@ is drawn from its MD2, and a record of `models-md5` without the files held
 must log, in its header comment:
 
 ```
-// log-line r_md5: models/monsters/infantry/tris.md2: MD5 loaded
+// log-line r_md5: models/monsters/soldier/tris.md2: MD5 loaded
 ```
 
 - `record` fails when no line of the engine's log holds that text, with one
@@ -289,6 +289,9 @@ must log, in its header comment:
   lower case and in the header; a second one, one in another case, an empty
   one or one below the first line that is not a comment is refused before an
   engine runs.
+- The text belongs to what the demo loads. The soldier's model is loaded by
+  `demo1.dm2` and `demo2.dm2` alike; a demo on a level without one cannot
+  record these three.
 - It says that the file was loaded, not that it was drawn in every frame. For
   that, `metal_stats 1` prints how many entities were drawn from an MD5 and how
   many from their MD2 for want of room (`doc/040_cvarlist.md`).
