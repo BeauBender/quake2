@@ -4042,6 +4042,7 @@ Create_Savestrings(void)
 		{
 			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
 			FS_FCloseFile(f);
+			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
 			m_savevalid[i] = true;
 		}
 	}
@@ -4215,6 +4216,9 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 static void
 M_Menu_LoadGame_f(void)
 {
+	/* a question left open in either menu is not asked of this one; the
+	   status bar is set again by the init */
+	menukeyitem_delete = false;
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
 	s_loadgame_menu.draw = Default_MenuDraw;
@@ -4368,6 +4372,7 @@ M_Menu_SaveGame_f(void)
 		return; /* not playing a game */
 	}
 
+	menukeyitem_delete = false;
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
 	s_savegame_menu.draw = Default_MenuDraw;
