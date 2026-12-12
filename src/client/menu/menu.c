@@ -254,11 +254,16 @@ M_PushMenu(menuframework_s* menu)
 	}
 
 	/* menu was already opened further down the stack: close
-	   it and all above it. The last layer goes silently, or
-	   the game would run on behind the menu pushed below */
-	while (alreadyPresent && m_menudepth > i)
+	   all above it. Its own layer goes without its close
+	   hook, which would free what the caller has just built */
+	while (alreadyPresent && m_menudepth > i + 1)
 	{
-		M_PopMenu(m_menudepth == 1);
+		M_PopMenu(false);
+	}
+
+	if (alreadyPresent)
+	{
+		m_menudepth = i;
 	}
 
 	if (m_menudepth >= MAX_MENU_DEPTH)

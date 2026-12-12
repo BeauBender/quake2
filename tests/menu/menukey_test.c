@@ -305,6 +305,15 @@ test_delete_text(menuframework_s *a, void (*open_a)(void), void (*open_b)(void))
 	fake_present = false;
 }
 
+static int closed;
+
+static void
+CountClose(menuframework_s *m)
+{
+	(void)m;
+	closed++;
+}
+
 /* M_PushMenu: a menu that is in the stack is dropped back to (FIX360) */
 static void
 test_push_again(void)
@@ -329,6 +338,28 @@ test_push_again(void)
 	CHECK(m_layers[1] == &s_multiplayer_menu && m_layers[2] == &s_keys_menu && !unpaused);
 	M_ForceMenuOff();
 	CHECK(unpaused == 1);
+
+	/* its close hook is for the state it was just built with: run when it goes, not when it is dropped back to */
+	static menuframework_s hooked;
+
+	hooked.close = CountClose;
+
+	for (int below = 0; below < 2; below++)
+	{
+		if (below)
+		{
+			M_Menu_Multiplayer_f();
+		}
+
+		closed = 0;
+		M_PushMenu(&hooked);
+		M_Menu_Keys_f();
+		M_Menu_LoadGame_f();
+		M_PushMenu(&hooked);
+		CHECK(!closed && m_menudepth == below + 1 && M_GetActiveMenu() == &hooked);
+		M_ForceMenuOff();
+		CHECK(closed == 1);
+	}
 }
 
 /* Create_Savestrings: a comment of 32 bytes that are not NUL still gives strings */
