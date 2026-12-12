@@ -988,6 +988,29 @@ skips it too.
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
 
+* **r_md5**: When set to `1`, the Metal renderer draws the re-release's
+  MD5 models in place of the 1997 MD2 models, from the files
+  `import_md5` copies into the write directory. A model
+  `models/<x>/tris.md2` is drawn from `models/<x>/md5/tris.md5mesh` and
+  `tris.md5anim` when both are there and are accepted, the animation has
+  at least the MD2's frames (MD5 frame N stands for MD2 frame N), the
+  model fits one alias draw (16384 vertices, 16384 triangles) and the md5
+  directory holds a `.png` or `.tga` of the MD2's first skin's name.
+  Otherwise the model is drawn from its MD2, and the console says why in
+  one line per model; a model drawn from its MD5 also gets a line. A
+  player's own skin keeps the MD2 model. The MD2 still gives the model's
+  bounding box, and the ray-traced effects still see the MD2's shape. So
+  under the Ray traced presentation, while `r_rt_direct_models` lights the
+  models, every model but the view weapon is drawn from its MD2 (an MD5
+  point inside the MD2's shape would be in its shadow). The `_glow`
+  images that come with the MD5 skins are not drawn. Some models, the
+  flyer, Jorg and some of the soldier's frames among them, are still drawn
+  in another pose or size than their MD2, while a hit is still decided by
+  the server's box, which does not change.
+  Defaults to `0`. Read when a model loads, so a change applies after
+  `vid_restart` (or on the next map for a model not yet loaded). Saved
+  with the configuration. Other renderers do not have it.
+
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
   `2` is `MTLFXTemporalScaler`, which also takes the depth, how far each

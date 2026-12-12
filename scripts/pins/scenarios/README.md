@@ -81,6 +81,8 @@ scenario through it. The cases each of them is held to are in
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: RT-primary traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler`, `r_rt_temporal 0`; the default scale as `rt-all-metalfx2`; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with the player's `r_metalfx 0`: the mode's overlay reads `r_metalfx` as 2, so RT-primary is traced at half the view's size and upscaled by `MTLFXTemporalScaler` with no scaler setting of the player's; at the default scale the harness's 480 lines are the view's own size and the mode runs no scaler of its own, so every other `rtprimary-*` pin is unchanged; where the device lacks the temporal scaler the overlay reads off; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK190 slice 3) |
 | `models` | world plus entities: alias models, sprites, beams, view weapon |
+| `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames; recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn from their MD2, since the ray-traced scene holds the MD2 shapes (TASK270 slice 1), so it draws `rtprimary-models`' frames, with or without the MD5 files; recorded with `PINS_SEED` |
 | `particles` | everything, including particles, dynamic lights, screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the GL renderers' screen blend off (`gl_polyblend 0`, TASK82) |
 | `skywater` | world surfaces, sky and warped water, with the sky and water-warp settings fixed; no entities, particles, dynamic lights or blend; water needs `PINS_DEMO=water.dm2` from `make-demo water` |
@@ -199,11 +201,13 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `rtprimary-weapon` | world,entities,alias-models | `-` |
 | `rtprimary-weapon-gunshadow` | world,entities,alias-models | `-` |
 | `rtprimary-models-temporal` | world,entities,alias-models | `-` |
+| `rtprimary-models-md5` | world,entities,alias-models | `-` |
 | `hdr` | world | `models` |
 | `hdr-metalfx2` | world | `models` |
 | `dlights` | world,dynamic-lights | `particles` |
 | `dlights-lmcubic` | world,dynamic-lights | `particles` |
 | `models` | world,entities,alias-models | `-` |
+| `models-md5` | world,entities,alias-models | `-` |
 | `particles` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `particles-cap` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `hud2d` | 2d | `models` |

@@ -39,6 +39,8 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtmodel.h"
+#include "header/rm_md5.h"
+#include "header/rm_md5draw.h"
 #include "common/mtl_matrix.h"
 
 /* gl1's s_lerped, and one draw's vertices and indices (the ring region's contents) */
@@ -199,6 +201,56 @@ R_AliasMotion(const entity_t *cur, const entity_t *e, const dmdl_t *paliashdr, i
 }
 
 /*
+ * R_AliasMotion for a model drawn from its MD5 (TASK270): the matched
+ * entity's frames, bounded as R_AliasMotion bounds them, skinned and
+ * lerped by RM_MD5_Extra (this frame's positions when there is no match),
+ * and the normals of the two frames RM_MD5_Emit skinned.
+ */
+static int
+R_MD5Motion(const entity_t *cur, const entity_t *e, const dmdl_t *paliashdr, const struct rm_md5_s *md5, int shell,
+		long nv, const float *vm, const float *wproj)
+{
+	static const float one[3] = { 1, 1, 1 }, zero[3] = { 0, 0, 0 };
+	const rm_gb_ent_t *p = RM_GB_Prev(cur);
+	vec3_t delta, vectors[3], move = { 0, 0, 0 }, frontv = { 0, 0, 0 }, backv = { 0, 0, 0 };
+	int prev = 0, f = 0, of = 0, extra;
+
+	if (p && rm_entity_floats_ok(p->origin, p->oldorigin, p->angles, p->backlerp, 1.0f))
+	{
+		float backlerp = r_lerpmodels->value ? p->backlerp : 0;
+
+		f = p->frame;
+		of = p->oldframe;
+
+		if (!(p->flags & RF_WEAPONMODEL))
+		{
+			rm_alias_frames(&f, &of, paliashdr->num_frames, 1);
+		}
+
+		rm_alias_frames(&f, &of, paliashdr->num_frames, 0);
+		VectorSubtract(p->oldorigin, p->origin, delta);
+		AngleVectors(p->angles, vectors[0], vectors[1], vectors[2]);
+		rm_alias_lerp_setup(one, zero, one, zero, backlerp, delta, vectors[0], vectors[1], vectors[2], move, frontv,
+				backv);
+		prev = 1;
+	}
+
+	extra = RM_MD5_Extra(md5, prev, f, of, shell, move, frontv, backv, e->backlerp, nv, s_avx);
+
+	if (extra)
+	{
+		rmb_gbuf_set_alias_extra(s_avx, (unsigned)nv);
+	}
+	else
+	{
+		rmb_gbuf_set_alias_extra(NULL, 0);
+	}
+
+	RM_GB_EntityMotion(cur, vm, 0, wproj);
+	return extra;
+}
+
+/*
  * from gl1_mesh.c and gl1_buffer.c (buf_alias): draws the entity, in the
  * pass whose depth writes are depth_write (gl1's glDepthMask). 0 when a
  * model or entity value is refused or the draw is (the caller counts it).
@@ -213,9 +265,10 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 	vec3_t shadelight, point, delta, vectors[3], move, frontv, backv;
 	float a[3], mv[16], wproj[16], wproj_u[16], mvp[16];
 	const float *proj = view->proj;
-	const image_t *skin;
+	const image_t *skin, *md5skin = NULL;
+	const struct rm_md5_s *md5 = NULL;
 	rmb_alias_draw_t d;
-	long nv, ni;
+	long nv = -1, ni;
 	int shell, row, ok;
 
 	/* the model is one rm_md2_check accepted (rm_model.c), whose counts the draw takes */
@@ -282,6 +335,21 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		const int si = rm_alias_skin(e.skinnum, (const void *const *)currentmodel->skins);
 
 		skin = ((si >= 0) && (si < MAX_MD2SKINS)) ? currentmodel->skins[si] : NULL;
+
+		/*
+		 * the MD5's image of the same skin (TASK270); a custom skin above keeps the MD2, as do a skin not loaded
+		 * and a model RT-primary lights (rm_md5_drawn)
+		 */
+		if (currentmodel->md5 && rm_md5_drawn(RM_TracedModels(), (e.flags & RF_WEAPONMODEL) != 0))
+		{
+			md5 = currentmodel->md5;
+			md5skin = RM_MD5_Skin(md5, si);
+
+			if (!md5skin || (md5skin->texnum <= 0))
+			{
+				md5 = NULL;
+			}
+		}
 	}
 
 	if (!skin || (skin->texnum <= 0))
@@ -303,15 +371,40 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 	VectorSubtract(e.oldorigin, e.origin, delta);
 	AngleVectors(e.angles, vectors[0], vectors[1], vectors[2]);
-	rm_alias_lerp_setup(frame->scale, frame->translate, oldframe->scale, oldframe->translate, e.backlerp, delta,
-			vectors[0], vectors[1], vectors[2], move, frontv, backv);
-	rm_alias_lerp(paliashdr->num_xyz, (const byte *)frame->verts, (const byte *)oldframe->verts, shell, move, frontv,
-			backv, s_lerped);
 
-	nv = rm_alias_emit((const int *)((const byte *)paliashdr + paliashdr->ofs_glcmds), paliashdr->num_glcmds,
-			(const float (*)[4])s_lerped, (const byte *)frame->verts, paliashdr->num_xyz, row, shadelight,
-			(e.flags & RM_RF_SHELLS_RGB) != 0, R_Minlight(), gammatable, rm_alias_alpha(e.flags, e.alpha), s_verts,
-			RM_ALIAS_MAX_VERTS, s_idx, RM_ALIAS_MAX_INDICES, &ni);
+	/* the MD5's skinned frames, lerped as the MD2's at a scale of 1 (TASK270); the MD2 when it cannot */
+	if (md5)
+	{
+		static const float one[3] = { 1, 1, 1 }, zero[3] = { 0, 0, 0 };
+
+		rm_alias_lerp_setup(one, zero, one, zero, e.backlerp, delta, vectors[0], vectors[1], vectors[2], move, frontv,
+				backv);
+		nv = RM_MD5_Emit(md5, e.frame, e.oldframe, shell, move, frontv, backv, row, shadelight,
+				(e.flags & RM_RF_SHELLS_RGB) != 0, R_Minlight(), gammatable, rm_alias_alpha(e.flags, e.alpha),
+				s_verts, RM_ALIAS_MAX_VERTS, s_idx, RM_ALIAS_MAX_INDICES, &ni);
+
+		if (nv < 0)
+		{
+			md5 = NULL;
+		}
+		else
+		{
+			skin = md5skin;
+		}
+	}
+
+	if (!md5)
+	{
+		rm_alias_lerp_setup(frame->scale, frame->translate, oldframe->scale, oldframe->translate, e.backlerp, delta,
+				vectors[0], vectors[1], vectors[2], move, frontv, backv);
+		rm_alias_lerp(paliashdr->num_xyz, (const byte *)frame->verts, (const byte *)oldframe->verts, shell, move,
+				frontv, backv, s_lerped);
+
+		nv = rm_alias_emit((const int *)((const byte *)paliashdr + paliashdr->ofs_glcmds), paliashdr->num_glcmds,
+				(const float (*)[4])s_lerped, (const byte *)frame->verts, paliashdr->num_xyz, row, shadelight,
+				(e.flags & RM_RF_SHELLS_RGB) != 0, R_Minlight(), gammatable, rm_alias_alpha(e.flags, e.alpha), s_verts,
+				RM_ALIAS_MAX_VERTS, s_idx, RM_ALIAS_MAX_INDICES, &ni);
+	}
 
 	if (nv <= 0)
 	{
@@ -353,7 +446,9 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 		if (RM_GB_Path() != RM_GB_PATH_FORWARD)
 		{
-			extra = R_AliasMotion(currententity, &e, paliashdr, shell, nv, mv,
+			extra = md5 ? R_MD5Motion(currententity, &e, paliashdr, md5, shell, nv, mv,
+					(e.flags & RF_WEAPONMODEL) ? wproj_u : NULL) :
+				R_AliasMotion(currententity, &e, paliashdr, shell, nv, mv,
 					(e.flags & RF_WEAPONMODEL) ? wproj_u : NULL);
 		}
 
