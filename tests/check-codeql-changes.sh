@@ -181,8 +181,11 @@ ch_path() { mkdir -p "$(dirname "$tpath")"; echo x >> "$tpath"; }
 # change's own commit, one parent), multi (HEAD is the change's commit, one
 # parent, on top of a commit that changes src/), root (HEAD is the base
 # commit, no parent, the change is not made), octopus (the change and a
-# second documentation change merged --no-ff into main at once, three
-# parents), nobase (a merge whose first parent's tree object is removed, so
+# second documentation change merged into main at once, three parents; git
+# merge with two heads runs the shell script git-merge-octopus, which on
+# macOS lies inside Xcode.app and was named in an app-modification denial,
+# so the tree comes of two plain merges and git commit-tree makes the commit,
+# FIX353), nobase (a merge whose first parent's tree object is removed, so
 # the diff fails). A failure here exits the check.
 build()
 {
@@ -216,7 +219,10 @@ build()
 			g add --all
 			g commit -q -m pr2
 			g checkout -q main
-			g merge -q --no-ff -m merge pr pr2 > /dev/null
+			main=$(g rev-parse HEAD)
+			g merge -q --no-ff -m merge pr
+			g merge -q --no-ff -m merge pr2
+			g reset -q --hard "$(g commit-tree -p "$main" -p pr -p pr2 -m merge 'HEAD^{tree}')"
 			;;
 		esac
 		if [ "$2" = nobase ]; then
