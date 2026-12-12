@@ -1,6 +1,6 @@
-# `optimize run` follow-ups (TASK207)
+# `optimize run` follow-ups (TASK207, TASK255)
 
-Card: TASK207 (#718). Plan: [the settings optimizer](../plans/settings-optimizer.md). Parent: [TASK203](TASK203.md).
+Cards: TASK207 (#718), TASK255 (#890). Plan: [the settings optimizer](../plans/settings-optimizer.md). Parent: [TASK203](TASK203.md).
 Decision: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md): no frame rate here
 is an acceptance criterion.
 
@@ -8,10 +8,14 @@ is an acceptance criterion.
 
 - **An error inside the play call** (`Optimize_TickAt`): a tick that still sees `opt_in_play` set fails the run with
   "an error inside the play (the console has it), so no demo started", B, the A/B state and `timedemo` put back.
-- **The old game's frames** (`Optimize_FrameAt(us, serverdata_count)`, `Optimize_Frame(cl_serverdata_count)`): the
-  count starts again when `cl_serverdata_count` changes (it counts the `svc_serverdata` messages `cl_parse.c` has
-  parsed), so frames drawn before the demo's own serverdata are dropped.
-- **A cut-short demo** (`Optimize_DemoEnd`): a trial counts only when `SV_DemoEnd()` says `DEMOEND_MARKER`;
+- **The old game's frames** (`Optimize_FrameAt(us, serverdata)`, `Optimize_Frame(cl_serverdata_count)`):
+  `cl_serverdata_count` counts the `svc_serverdata` messages `cl_parse.c` has parsed. `Opt_PlayQueued` keeps it at the
+  play, and a frame that still has that value is left out, so a probe or a trial is made only of frames drawn after
+  its own demo's serverdata. The count of frames starts again at each later serverdata.
+- **The loading plaque** (`cls.disable_serverdata`, was `disable_servercount`): the plaque ends at the first frame
+  after another serverdata message, not after another `cl.servercount`. A demo carries the servercount it was recorded
+  with, so the same demo played again never ended it and nothing was drawn until the demo's end or the plaque's 120 s.
+- **A cut-short demo** (`Optimize_DemoEnd`): the probe (TASK255) and a trial count only when `SV_DemoEnd()` says `DEMOEND_MARKER`;
   `DEMOEND_CUT` fails with "the demo file ended before its end marker", `DEMOEND_NONE` (a player `disconnect`, the
   demo's own text) with "a disconnect came before the demo's end". `SV_DemoEndReset()` (new, `sv_send.c`) runs before
   each play so an earlier trial's marker is not read. The 90 % band stays as a backstop.
@@ -29,8 +33,9 @@ is an acceptance criterion.
 
 - **ERR_DROP out of `Opt_PlayQueued`**: `Opt_PlayQueued` sets `opt_in_play = 1`, then calls `Opt_EnginePlay`, which
   calls `SV_Map`. `Com_Error(ERR_DROP)` (`src/common/clientserver.c`) runs `SV_Shutdown`, `CL_Drop` (so
-  `CL_Disconnect` and `Optimize_DemoEnd`, which returns at once: `opt_nframes` is 0 and `opt_in_play` is set) and then
-  `YQ2_LONGJMP(abortframe)`. The line `opt_in_play = 0` after the call never runs, so the flag stays set. The next
+  `CL_Disconnect` and `Optimize_DemoEnd`, which returns at once because `opt_in_play` is set) and then
+  `YQ2_LONGJMP(abortframe)`. Before the rework that return also needed `opt_nframes` to be 0, which it is not when the
+  plaque drew a frame of the old game first: that frame was then taken as the whole probe. The line `opt_in_play = 0` after the call never runs, so the flag stays set. The next
   `Optimize_Tick` (in `CL_Frame`, which never runs inside the play call) is the first code to see it.
 - **Where frames are counted**: `V_RenderView` (`cl_view.c`) calls `Optimize_Frame` in the `cl_timedemo` block, once
   `cls.state == ca_active` and `cl.refresh_prepped`. A frame of the game the run began in passes both while the demo
@@ -42,6 +47,17 @@ is an acceptance criterion.
   own first frame always differs from the old game's. A demo recorded across a level change holds more than one
   serverdata: the count starts again at each, and the probe and every trial time only the last segment, the same for
   all of them.
+- **A start from the menu during the attract loop**: `OptRun` queues `optimize run` and closes the menu, so
+  `key_dest` is `key_game`. `SV_Map` calls `SCR_BeginLoadingPlaque`, whose `SCR_UpdateScreen` draws one frame of the old
+  game inside the play call, then sets `disable_screen`. `CL_Changing_f` calls it again when the client reads
+  "changing": ending the plaque right after `SV_Map` would only let that second call raise it again (with the old
+  game still active), which is why the plaque's own test was changed and `Opt_EnginePlay` was not.
+- **Who uses the plaque.** It is raised by `SV_Map`, `SV_InitGame`, `CL_Changing_f`, the cinematic player and the
+  `loading` command, and ended by `CL_ParseFrame`, `CL_Drop`, the console, the menu, the cinematic player and
+  `Qcommon_Init`. Only `CL_ParseFrame` reads what the plaque remembered (`CL_Drop` compares it with -1, which nothing
+  sets). `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque that ended at another
+  servercount still ends at the same frame. `disable_screen` is also read by the screen update, the mouse grab,
+  Escape and the sound mixer, and `vid.c` sets it for a renderer change.
 - **A demo that ended and one cut short**: `SV_SendClientMessages` calls `SV_DemoCompleted(DEMOEND_MARKER)` on the
   end marker and `DEMOEND_CUT` on a file that ends early; it sets `sv_demoend` before `SV_Nextserver`, hence before the
   client's `CL_Disconnect`. A player `disconnect` or the demo's text goes through `CL_Disconnect` alone and leaves it
@@ -57,6 +73,9 @@ is an acceptance criterion.
   hook), `optimize_old_game_frames_not_counted`, `optimize_cut_short_demo_fails`, `optimize_trial_shorter_than_warmup`.
   Each failed first: the three of the card on the unchanged behaviour (still running, no reason; probe of 120 frames
   made the 100-frame trial "a disconnect"), the fourth with "no frame was left". `test_optimize.c` was already linked.
+- The rework's, red before its fix: `optimize_probe_of_old_frames_only`, `optimize_error_in_play_after_a_frame`,
+  `optimize_stop_in_probe_or_trial_restores`, `optimize_play_resets_the_servers_demo_end` (the server's own
+  `SV_DemoEnd`) and `cl_plaque_ends_after_serverdata_of_the_same_servercount`.
 
 ## A real run
 
@@ -84,7 +103,59 @@ Run 2 used `optimize_rank rt` and `optimize_rounds 4`. What it shows: `metal_rt_
 the probe and read (hints order the switches dearest first: ao, shadows, sun, water); trial 1 is RT at its top;
 trials 2 to 4 turn RT effects. The hint cost of a switch matches the trials: AO and shadows off took 8.9 ms to 4.1 ms.
 
-Trial 2 (every RT switch off) drew its 689 frames in 0.1 s and reported 0.0 presented fps. That is the warm-up cap
-above, now fixed: the present rate waited for the full 2 s warm-up and the trial was over before it. The run's output
-is as it was before the fix (no new engine run was made); a trial that short now reports a rate over the frames the
-statistics keep.
+Trial 2 (every RT switch off) drew its 689 frames in 0.1 s and reported 0.0 presented fps. The 0.0 is the warm-up cap
+above, fixed. The 0.1 s is the next section.
+
+## The 0.1 s trial and the menu start, traced (TASK255, the rework)
+
+Two runs of the unfixed code with trace lines added in a scratch copy, through the menu's own `OptRun`, on bare metal
+with the screen locked: `optimize_rank rt`, `optimize_target 200`, `optimize_rounds 2`, `r_vsync 0`, drawable 2048x1280,
+bounded to 130 s or less.
+
+**The 0.1 s is a real render.** Every RT switch off is the stock forward path. Trial 2 beside the engine's own
+`timedemo` line, and the renderer's counts over the trial (the differences between two trials' ends, 706 frames with
+the few around the demo):
+
+```
+689 frames, 0.1 seconds: 6821.8 fps
+trial 2: r_rt_shadows 0, r_rt_sun 0, r_rt_ao 0, r_rt_water 0, ...: stat 0.2 ms, mean 0.1 ms, p95 0.2 ms, presented 118.7 fps: meets
+```
+
+| Trial | Frames ended | Command buffers completed | Skipped | Without a drawable | Draws | GPU time |
+|---|---|---|---|---|---|---|
+| 1, RT at its top | 706 | 704 | 0 | 328 | 57,837 | 9.56 s |
+| 2, every RT switch off | 706 | 708 | 0 | 692 | 55,868 | 0.082 s |
+
+Both clocks agree, no frame was skipped, and trial 2 made about as many draws a frame as trial 1 (79 against 82), each
+frame's command buffer completing on the GPU in about 0.12 ms. (The GPU time is the sum of the command buffers' spans;
+with several frames in flight they overlap, so trial 1's is longer than the trial.) [TASK161](TASK161.md) recorded the same order for
+`ref_metal` without ray tracing (6,890 fps in the timedemo's 0.1 s at 1920x1080). So there is no fault in the
+optimizer's clock and nothing to fix here. With display sync off a frame that finds no drawable ready is drawn and not
+presented (FIX51), so most of these frames are never on the screen: `presented` is the rate a player sees.
+
+**The locked screen** stopped nothing that was counted: the window got drawables, frames were drawn and presented, and
+the trials ran to the demo's end marker. The same run with the screen unlocked was not made, so no difference in the
+rates is claimed.
+
+**The menu start during `demo1`, before the fix:**
+
+```
+TRACE plaque begin: up 0 state 4 key_dest 0 cl.servercount 67012
+TRACE optimizer's first frame of serverdata 2, in_play 1
+TRACE changing
+TRACE plaque begin: up 1 state 4 key_dest 0 cl.servercount 67012
+TRACE serverdata 3: cl.servercount 67012
+TRACE first frame: plaque up 1, disable_servercount 67012, cl.servercount 67012, prepped 1
+0 frames, 7.8 seconds: 0.0 fps
+TRACE optimizer demo end: state 2 in_play 0 frames 1 ...
+optimize: the probe gave no cost hints
+```
+
+The old game's one frame was the whole probe, the demo's serverdata repeated the servercount 67012, so the plaque
+stayed up and the demo drew nothing, and the run went on to its trials. The other run began in the cinematic before
+`demo1`, whose servercount differs: the plaque ended and the probe had its 689 frames.
+
+**Not run:** the fixed code from the same start in an engine. The third run was meant to be that, but its scratch build
+had kept an object of the unfixed `cl_screen.c` and it started in the cinematic, so it proves nothing about the plaque.
+The fix rests on the unit tests above, which run the client's own `SCR_BeginLoadingPlaque`, `CL_Changing_f` and
+`CL_ParseServerMessage` over that sequence.

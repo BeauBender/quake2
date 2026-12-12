@@ -513,6 +513,8 @@ TEST(cl_serverdata_count_goes_up_by_one)
 /* TASK207: the loading plaque of a map change ends at the first frame after the new game's serverdata, also
    when that serverdata repeats the old one's servercount (the attract loop's demo, played again: a demo
    carries the servercount it was recorded with). A frame with no new serverdata leaves it up. */
+void CL_Changing_f(void);   /* src/client/cl_network.c */
+
 static void
 plaque_case(int old_servercount)
 {
@@ -522,7 +524,8 @@ plaque_case(int old_servercount)
 	SCR_BeginLoadingPlaque();
 	T_REQUIRE(cls.disable_screen != 0);
 
-	cls.state = ca_connected;   /* "changing", then one more frame of the old demo */
+	CL_Changing_f();            /* the server's "changing", then one more frame of the old demo */
+	T_EQ_INT(cls.state, ca_connected);
 	cl.refresh_prepped = true;
 	build_frame(1);
 	MSG_BeginReading(&net_message);
