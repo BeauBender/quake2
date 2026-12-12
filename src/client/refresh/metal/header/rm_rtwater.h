@@ -232,7 +232,7 @@ typedef struct
 	 * the spans overlap.
 	 */
 	int ws;
-	double compact_ms, trace_ms, span_ms;
+	double compact_ms, trace_ms, span_ms;   /* TASK25: below 0 on the render stage, whose one pass ms times */
 
 	/*
 	 * TASK126 slice 5: the view's divisor (r_rt_water_scale); above 1 the
@@ -297,6 +297,17 @@ void rmb_rtw_set_view(const rm_rtw_view_t *v);
  * the blur's pipeline and output.
  */
 void rmb_rtw_set_blur(int on);
+
+/*
+ * TASK25: the view's queries in the render stage's fragment pass
+ * (rm_rtg_stage_water's answer), after rmb_rtw_prepare and
+ * rmb_rtw_set_view (which puts it back to the compute dispatch): the
+ * back end's answer, one of rm_rtgate.h's RM_RTG_STAGE_READY_*. A pass
+ * that cannot be made or encoded is refused until the water is closed
+ * (said once on stderr, its pipelines released) and the compute dispatch
+ * runs, in the same frame too.
+ */
+int rmb_rtw_set_stage(int render);
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtw_stats(rm_rtw_stats_t *s, int cap);

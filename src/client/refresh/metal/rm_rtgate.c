@@ -126,11 +126,11 @@ rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len)
 	}
 
 	/* the decision stays three-way for TASK25 (TASK61): the compute passes run there too by default, and
-	   r_rt_stage 1 moves the shadows' and the AO's queries into the resolve, so the line names the default's path */
+	   r_rt_stage 1 moves the shadows', the AO's and the water's queries to fragments, so the line names the default's path */
 	if (g->path == RM_RTG_RENDER)
 	{
 		return rtg_put(snprintf(buf, len,
-				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)",
+				"ref_metal: ray tracing: compute path (apple%d, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO and the water)",
 				g->family), buf, len);
 	}
 
@@ -251,26 +251,11 @@ rm_rtg_stage_ao(float asked, int path, unsigned div, int ao_dn, int ao_acc, int 
 	return (w == RM_RTG_STAGE_WHY_OK) ? RM_RTG_STAGE_RENDER : RM_RTG_STAGE_COMPUTE;
 }
 
-/* TASK25: the water's, scaffolding */
+/* TASK25: the water's has no condition but the request, the device and the scale (header/rm_rtgate.h says why) */
 int
 rm_rtg_stage_water(float asked, int path, unsigned div, int *why)
 {
-	(void)asked;
-	(void)path;
-	(void)div;
-
-	if (why)
-	{
-		*why = RM_RTG_STAGE_WHY_OFF;
-	}
-
-	return RM_RTG_STAGE_COMPUTE;
-}
-
-int
-rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
-{
-	return rm_rtg_stage_format(stage, why, 2, buf, len);
+	return rm_rtg_stage(asked, path, div, 0, why);
 }
 
 int
@@ -300,9 +285,9 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 	return RM_RTG_STAGE_RENDER;
 }
 
-/* a reason's text; ao picks the AO's cvars for the scale and the view */
+/* a reason's text; fx, the effect ("shadows", "ao" or "water"), names its cvars for the scale and the view */
 static const char *
-rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
+rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 {
 	switch (why)
 	{
@@ -310,12 +295,13 @@ rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 			return "no render-stage ray tracing on this device (apple9 and supportsRaytracingFromRender)";
 		case RM_RTG_STAGE_WHY_SCALE:
 			/* the range is the rule's: 1 to MTL_RTAO_DIV_MAX */
-			snprintf(scale, slen, "r_rt_%s_scale's divisor is not 1 to %d", ao ? "ao" : "shadows", MTL_RTAO_DIV_MAX);
-			return scale;
+			snprintf(name, nlen, "r_rt_%s_scale's divisor is not 1 to %d", fx, MTL_RTAO_DIV_MAX);
+			return name;
 		case RM_RTG_STAGE_WHY_TEMPORAL:
 			return "r_rt_temporal accumulates in the compute pass";
 		case RM_RTG_STAGE_WHY_SHOW:
-			return ao ? "r_rt_ao_show is drawn from the compute pass" : "r_rt_shadows_show is drawn from the compute pass";
+			snprintf(name, nlen, "r_rt_%s_show is drawn from the compute pass", fx);
+			return name;
 		case RM_RTG_STAGE_WHY_PIPE:
 			return "the render-stage resolve could not be made; the reason is on stderr";
 		case RM_RTG_STAGE_WHY_CLOSED:
@@ -336,11 +322,11 @@ rtg_stage_why_text(int ao, int why, char *scale, size_t slen)
 /* slice 4: the ending of the shadows' render line while r_rt_temporal is above 0 (design section 4) */
 #define RTG_STAGE_RT7_NOTE "; r_rt_temporal reads 0 for the shadows (no history on the render stage)"
 
-/* the line of an effect (fx, "shadows" or "ao"); rt7 (the shadows alone) ends the render line with the note */
+/* the line of an effect (fx, "shadows", "ao" or "water"); rt7 (the shadows alone) ends the render line with the note */
 static int
-rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
+rtg_stage_line(const char *fx, int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
-	char scale[64];
+	char name[64];
 
 	if (len == 0)
 	{
@@ -361,19 +347,26 @@ rtg_stage_line(const char *fx, int ao, int stage, int why, unsigned div, int rt7
 	}
 
 	return rtg_put(snprintf(buf, len, "ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)", fx,
-			rtg_stage_why_text(ao, why, scale, sizeof(scale))), buf, len);
+			rtg_stage_why_text(fx, why, name, sizeof(name))), buf, len);
 }
 
 int
 rm_rtg_stage_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("shadows", 0, stage, why, div, 0, buf, len);
+	return rtg_stage_line("shadows", stage, why, div, 0, buf, len);
 }
 
 int
 rm_rtg_stage_ao_format(int stage, int why, unsigned div, char *buf, size_t len)
 {
-	return rtg_stage_line("ao", 1, stage, why, div, 0, buf, len);
+	return rtg_stage_line("ao", stage, why, div, 0, buf, len);
+}
+
+int
+rm_rtg_stage_water_format(int stage, int why, char *buf, size_t len)
+{
+	/* TASK25: the pass's line at every divisor: 2 stands for any but the resolve's 1 */
+	return rtg_stage_line("water", stage, why, 2, 0, buf, len);
 }
 
 int
@@ -393,7 +386,7 @@ int
 rm_rtg_stage_rt7_format(int stage, int why, unsigned div, int rt7, char *buf, size_t len)
 {
 	/* the note ends the render line alone (rtg_stage_line) */
-	return rtg_stage_line("shadows", 0, stage, why, div, rt7, buf, len);
+	return rtg_stage_line("shadows", stage, why, div, rt7, buf, len);
 }
 
 int

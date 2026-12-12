@@ -245,12 +245,13 @@ const char *rm_rtg_why_text(int why);
 /*
  * The report line, printed at start-up and at vid_restart:
  *   ref_metal: ray tracing: compute path (apple7, supportsRaytracing)
- *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows and the AO)
+ *   ref_metal: ray tracing: compute path (apple9, supportsRaytracing; render-stage available: r_rt_stage 1 for the shadows, the AO and the water)
  *   ref_metal: ray tracing: none (apple5: <reason>); the ray-tracing effects read 0
  *   ref_metal: ray tracing: none (<reason>); the ray-tracing effects read 0
  * the second for RM_RTG_RENDER, where the compute passes run by default too and the
  * development cvar r_rt_stage 1 moves the dlight shadows' and the AO's queries into the lighting
- * resolve (TASK61 slices 1 and 2, rm_rtg_stage and rm_rtg_stage_ao); the last for no family. 1 when it fits, else 0 and buf
+ * resolve (TASK61 slices 1 and 2, rm_rtg_stage and rm_rtg_stage_ao) and the water's to a fragment
+ * pass after it (TASK25, rm_rtg_stage_water); the last for no family. 1 when it fits, else 0 and buf
  * empty (len 0: 0).
  */
 int rm_rtg_format(const rm_rtg_t *g, char *buf, size_t len);
