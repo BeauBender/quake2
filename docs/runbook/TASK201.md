@@ -195,3 +195,19 @@ All times are in ms. The load column gives the load at each scenario's record, i
 - **Pins.** No new `retro` or `retro-filter` run is needed. The test change is host-only, the timing change
   prints nothing a frame shows, and the slot's reuse test changes no drawn pixel (the usage test is false only
   when the tone map's texture is reused, which no scenario does).
+
+## After the merge with `main` (2026-12-12)
+
+The branch was merged with `main` at afeaa055a without a conflict. `main` had gained the MD5 models, the
+render-stage passes and the presentations' HDR path since the runs above, so the pins were taken again:
+afeaa055a against the merged tree (a51cd9a70), `demo1.dm2`, `PINS_SEED=1`, 23 frames a record, on the same host.
+Every pair of records is byte-identical:
+
+| Scenario | 640 x 480 (the frame target) | 1280 x 960 (the view is scaled) |
+| --- | --- | --- |
+| `retro` | 23 of 23 | 23 of 23 |
+| `retro-filter` | 23 of 23 | 23 of 23 |
+| `world` | 23 of 23 | 23 of 23 |
+| `hdr` | 23 of 23 | 23 of 23 |
+
+`tests/check-ref-metal.sh` passes on the merged tree. No time was taken: the screen was locked.
