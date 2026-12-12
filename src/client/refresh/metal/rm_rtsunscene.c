@@ -39,6 +39,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtscene.h"
+#include "header/rm_rtgate.h"
 #include "common/mtl_rtup_math.h"
 
 /*
@@ -65,6 +66,7 @@ static cvar_t *r_rt_sun_angles;
 static cvar_t *r_rt_sun_show;
 static cvar_t *r_rt_sun_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_stage;      /* TASK25: 1 asks for the render stage (development; default 0) */
 
 static rm_rtsun_entry_t sun_table[RM_RTSUN_TABLE_MAX];
 static int sun_ntable;
@@ -74,6 +76,9 @@ static int sun_opened;              /* rmb_rtsun_open succeeded */
 static int sun_refused;             /* it failed in this context: not tried again */
 static int sun_active;              /* this frame traces the sun */
 static int sun_viewed;              /* RM_RTSun_View handed this frame's view to the back end */
+static int sun_stage, sun_why;      /* FIX362: that view's stage and reason, for the line (RM_RTSun_Drawn) */
+static int sun_path;                /* TASK25: the gate's path (rm_rtg_decide) */
+static int sun_stage_said;          /* TASK25: the key of the stage's line last printed (rm_rtg_stage_key) */
 static const rm_world_t *sun_world; /* the map measured */
 static char sun_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int sun_sky_ok;              /* its sky is at least 2 % of its face area */
@@ -92,7 +97,10 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	r_rt_sun_show = ri.Cvar_Get("r_rt_sun_show", "0", 0);
 	r_rt_sun_scale = ri.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	sun_device = caps->raytracing != 0;
+	sun_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
+	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	sun_opened = sun_refused = sun_active = sun_viewed = sun_sky_ok = sun_angles_bad = 0;
 	sun_world = NULL;
 	sun_entry = NULL;
@@ -332,7 +340,7 @@ RM_RTSun_View(const rm_view_t *view)
 {
 	rm_rtsun_view_t v;
 	float pitch, yaw, dir[3], sky[3], means[6][3];
-	int have[6], w, h;
+	int have[6], w, h, acc;
 
 	sun_viewed = 0;
 
@@ -367,9 +375,40 @@ RM_RTSun_View(const rm_view_t *view)
 
 	rmb_rtsun_set_view(&v);
 	/* the histories at the traced size: the render size at divisor 1 */
-	rmb_rtsun_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, v.div),
+	acc = rmb_rtsun_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtup_size((unsigned)w, v.div),
 			(unsigned long)mtl_rtup_size((unsigned)h, v.div));
 	sun_viewed = 1;
+
+	/* TASK25: the rays in a fragment pass, or the compute dispatch, as the back end took it; RM_RTSun_Drawn says which */
+	{
+		int why = RM_RTG_STAGE_WHY_OFF;
+		const int asked = rm_rtg_stage_sun(RM_Effect(r_rt_stage), sun_path, v.div, acc, &why);
+		const int ready = rmb_rtsun_set_stage(asked == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+
+		sun_stage = stage;
+		sun_why = why;
+	}
+}
+
+/* the line of the view's stage, when it changes, after the resolve, as the shadows' (FIX362) */
+void
+RM_RTSun_Drawn(void)
+{
+	const int key = rm_rtg_stage_key(sun_stage, sun_why, 1);
+	char line[RM_STATS_LINE];
+
+	if (!sun_viewed || !rm_rtg_stage_due(sun_stage, rmb_rtsun_drew_rs(), key, sun_stage_said))
+	{
+		return;
+	}
+
+	sun_stage_said = key;
+
+	if (rm_rtg_stage_sun_format(sun_stage, sun_why, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
 }
 
 void

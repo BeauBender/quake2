@@ -46,12 +46,16 @@ static cvar_t *r_rt_water_show;
 static cvar_t *r_rt_water_hits;   /* TASK158: 0 TASK58's screen-space hits, 1 world space (rm_rtw_hits) */
 static cvar_t *r_rt_water_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
+static cvar_t *r_rt_stage;        /* TASK25: 1 asks for the render stage (development; default 0) */
 
 static int rtw_device;      /* rmb_caps_t.raytracing */
 static int rtw_opened;      /* rmb_rtw_open succeeded */
 static int rtw_refused;     /* it failed in this context: not tried again */
 static int rtw_active;      /* this frame traces the reflections */
 static int rtw_viewed;      /* RM_RTW_View handed this frame's view to the back end */
+static int rtw_stage, rtw_why;  /* FIX362: that view's stage and reason, for the line (RM_RTW_Drawn) */
+static int rtw_path;        /* TASK25: the gate's path (rm_rtg_decide) */
+static int rtw_stage_said;  /* TASK25: the key of the stage's line last printed (rm_rtg_stage_key) */
 static int rtw_ws_told;     /* TASK158: r_rt_water_hits 1's refusal was printed for this pass (rm_rtw_path) */
 
 /* TASK158: the world-space shading's records, built once a map (and again after the pass reopens) */
@@ -202,7 +206,10 @@ RM_RTW_Init(const rmb_caps_t *caps)
 	r_rt_water_hits = ri.Cvar_Get("r_rt_water_hits", "1", CVAR_ARCHIVE);   /* TASK158 */
 	r_rt_water_scale = ri.Cvar_Get("r_rt_water_scale", "1", CVAR_ARCHIVE);   /* TASK126 slice 5 */
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rtw_device = caps->raytracing != 0;
+	rtw_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
+	rtw_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	rtw_opened = rtw_refused = rtw_active = rtw_viewed = rtw_ws_told = 0;
 }
 
@@ -383,4 +390,39 @@ RM_RTW_View(const rm_view_t *view)
 
 	rmb_rtw_set_view(&v);
 	rtw_viewed = 1;
+
+	/* TASK25: the queries in a fragment pass, or the compute dispatch, as the back end took it; RM_RTW_Drawn says which */
+	{
+		int why = RM_RTG_STAGE_WHY_OFF;
+		const int asked = rm_rtg_stage_water(RM_Effect(r_rt_stage), rtw_path, div, &why);
+		const int ready = rmb_rtw_set_stage(asked == RM_RTG_STAGE_RENDER);
+		const int stage = rm_rtg_stage_taken(asked, ready, &why);
+
+		rtw_stage = stage;
+		rtw_why = why;
+	}
+}
+
+/*
+ * The line of the view's stage, when it changes, after the resolve, as the
+ * shadows' (FIX362): where the pass was taken and the compute dispatch ran
+ * in its place, nothing; the next view's says compute
+ */
+void
+RM_RTW_Drawn(void)
+{
+	const int key = rm_rtg_stage_key(rtw_stage, rtw_why, 1);
+	char line[RM_STATS_LINE];
+
+	if (!rtw_viewed || !rm_rtg_stage_due(rtw_stage, rmb_rtw_drew_rs(), key, rtw_stage_said))
+	{
+		return;
+	}
+
+	rtw_stage_said = key;
+
+	if (rm_rtg_stage_water_format(rtw_stage, rtw_why, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
 }

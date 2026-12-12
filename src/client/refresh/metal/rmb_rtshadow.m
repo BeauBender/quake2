@@ -141,6 +141,7 @@ static int stage_want;
 static id<MTLRenderPipelineState> rs_pipe;
 static int rs_refused;
 static int rs_traced;
+static int rs_drew;             /* FIX362: the view's fragments were drawn (rmb_rts_drew_rs) */
 static unsigned long rs_fno;
 static int rs_slot;
 static id<MTLTexture> rs_surface;
@@ -697,7 +698,7 @@ rmb_rts_rs_lo_ready(void)
 int
 rmb_rts_set_stage(int render)
 {
-	stage_want = 0;
+	stage_want = rs_drew = 0;
 
 	if (!render)
 	{
@@ -726,6 +727,12 @@ rmb_rts_set_stage(int render)
 
 	stage_want = 1;
 	return RM_RTG_STAGE_READY_YES;
+}
+
+int
+rmb_rts_drew_rs(void)
+{
+	return rs_drew;
 }
 
 /*
@@ -810,13 +817,13 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
 		timed = (samples != nil);
 
-		/* slice 4: the pass's start and, below, the upsample's end, in the slot's two samples */
+		/* slice 4: the fragment stage's start (rmb_rtsun.m says why) and, below, the upsample's end, in the slot's two samples */
 		if (timed)
 		{
 			rp.sampleBufferAttachments[0].sampleBuffer = samples;
-			rp.sampleBufferAttachments[0].startOfVertexSampleIndex = (NSUInteger)slot * 2;
+			rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
 			rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-			rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+			rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = (NSUInteger)slot * 2;
 			rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = MTLCounterDontSample;
 			cp.sampleBufferAttachments[0].sampleBuffer = samples;
 			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample;
@@ -893,7 +900,7 @@ rmb_rts_trace_rs_lo(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> 
 		rmb_rts_slot_done(cmd, slot, fno);
 	}
 
-	traced = 1;
+	rs_drew = traced = 1;
 	return 1;
 }
 
@@ -937,6 +944,7 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 		id<MTLTexture> light, id<MTLTexture> material, id<MTLTexture> depth, id<MTLTexture> normal)
 {
 	id<MTLTexture> surface = rs_surface;
+	int ao = 0;
 
 	rs_surface = nil;
 
@@ -957,6 +965,8 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 		{
 			return 1;   /* its float16 variant was not built: no resolve, the frame is not presented */
 		}
+
+		ao = (ao_pipe != nil);
 	}
 
 	[enc setFragmentBytes:resolve length:resolve_len atIndex:0];
@@ -976,6 +986,13 @@ rmb_rts_resolve_rs(id<MTLRenderCommandEncoder> enc, const void *resolve, size_t 
 	[enc setFragmentTexture:(surface ? surface : material) atIndex:5];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
+	rs_drew = 1;
+
+	if (ao)
+	{
+		rmb_rtao_rs_joined();
+	}
+
 	/*
 	 * slice 4: the counts the fragments add, read as the compute path's; no
 	 * time: the resolve's encoder is the G-buffer back end's and draws the

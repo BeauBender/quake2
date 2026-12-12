@@ -20,6 +20,8 @@
 # the check fails.
 set -eu
 cd "$(dirname "$0")/.."
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/video-menu.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT

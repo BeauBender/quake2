@@ -363,6 +363,7 @@ void rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *lights, int 
  * which rm_rtg_stage asked for. Such a view takes no counts and no time.
  */
 int rmb_rts_set_stage(int render);
+int rmb_rts_drew_rs(void);   /* FIX362: the view set_stage was last asked for had its queries drawn on the render stage */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rts_stats(rm_rts_stats_t *s, int cap);
