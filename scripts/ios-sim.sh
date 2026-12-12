@@ -167,6 +167,7 @@
 # tests/check-ios.sh runs it.
 #
 # Limits, in seconds (digits only, or the script refuses):
+# --background and IOS_SIM_SETTLE_SECONDS (at most 4 digits each),
 # IOS_SIM_BOOT_SECONDS (300), IOS_SIM_SMOKE_SECONDS (180, the app's run),
 # IOS_SIM_LIST_SECONDS (60, each "simctl list"), IOS_SIM_CREATE_SECONDS
 # (120), IOS_SIM_RUN_SECONDS (3600, each start of "run"), IOS_SIM_TOGGLE_SECONDS
@@ -1336,8 +1337,9 @@ EOF
 	# a wait too long to be meant is refused before a device is made
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-wait-too-long toggleok fail "IOS_SIM_TOGGLE_SECONDS must be a number of seconds of at most 4 digits" 5 IOS_SIM_TOGGLE_SECONDS=10000
 	ST_CMD="run --out @D@/out --no-data --shot 0 --background 10000" st_case run-background-too-long extra fail "--background must be a number of seconds of at most 4 digits" 5
-	# the toggles count against the start's limit: the third switch is not begun
-	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 2" st_case run-toggle-limit toggleok fail "the app did not quit within 3 s (IOS_SIM_RUN_SECONDS): at toggle 2/2; terminated it" 40 IOS_SIM_TOGGLE_SECONDS=2 IOS_SIM_RUN_SECONDS=3
+	# the toggles count against the start's limit: a wait as long as the limit, so the second switch is never begun,
+	# however the whole seconds of SECONDS fall
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-limit toggleok fail "the app did not quit within 3 s (IOS_SIM_RUN_SECONDS): at toggle 1/1; terminated it" 40 IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3
 	# the app that ends during a switch's wait (life 2 s, a wait of 8 s) fails that switch: the home
 	# screen is lit and the shot ended the start, so no other check sees it
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-app-ends toggleends fail "toggle 1/1: primary off: FAIL: the app has ended" 40 IOS_SIM_TOGGLE_SECONDS=8
@@ -1347,7 +1349,7 @@ EOF
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-compressed togglerle fail "a compressed BMP (compression 1)" 30 IOS_SIM_TOGGLE_SECONDS=0
 	# a pixel offset inside the header is refused: the header's own bytes would be counted as pixels
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-offset togglehdr fail "a BMP whose pixels start at byte 30, inside its header" 30 IOS_SIM_TOGGLE_SECONDS=0
-	# two mutants of the toggle, each a copy of this script with one marked line replaced, each caught by
+	# the mutants of the toggle, each a copy of this script with one marked line replaced, each caught by
 	# its own case for its own reason: a switch skipped (the outer display stays on, so the inner one
 	# shows nothing) fails run-toggle; a lit-pixel check that always passes lets run-toggle-dark pass
 	st_mutant toggle-power 'true' run-toggle toggleok ok "the smoke failed" "FAIL: the game drew nothing on primary-1" \
@@ -1361,8 +1363,8 @@ EOF
 	st_mutant toggle-alive ':' run-toggle-app-ends toggleends fail "the smoke passed" "toggle 1/1: primary off: primary-1 84 of 128 pixels lit" \
 		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=8
 	# no limit on the toggles' time lets a start run past IOS_SIM_RUN_SECONDS
-	st_mutant toggle-limit ':' run-toggle-limit toggleok fail "the smoke passed" "toggle 2/2: primary on: primary 84 of 128 pixels lit" \
-		"run --out @D@/out --no-data --shot 0 --toggle 2" IOS_SIM_TOGGLE_SECONDS=2 IOS_SIM_RUN_SECONDS=3
+	st_mutant toggle-limit ':' run-toggle-limit toggleok fail "the smoke passed" "toggle 1/1: primary on: primary 84 of 128 pixels lit" \
+		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3
 	if [ "$nfail" -ne 0 ]; then
 		echo "ios-sim: selftest: $nfail of $ncase cases failed"
 		exit 1
@@ -1471,7 +1473,7 @@ if [ -n "$data" ]; then
 	done
 	[ "$npak" -gt 0 ] || die "--data $data/baseq2 holds no .pak file"
 fi
-digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}"
+digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}" 4
 
 for tool in xcrun python3 make plutil; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool not found: a missing tool is a failure"

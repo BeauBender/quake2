@@ -41,8 +41,8 @@
 - A copy whose fields are renamed, or reordered under a name that no header has or aliases.
 - A copy with one or two fields, under such a name.
 - An assertion that another condition leaves out, a swapped `#ifdef __METAL_VERSION__` say. Both rows of
-  `rtt-size` are then still there, each on the wrong side. The build of the renderer's C files says so:
-  they are `gnu99`, where a bare `static_assert` is an error.
+  `rtt-size` are then still there, each on the wrong side. The build of `rm_rttemporal.c` says so: it
+  does not include `<assert.h>`, without which a bare `static_assert` is an error before C23.
 - A reorder of `rm_rtdir_view`'s scalars that keeps its size. Only its size and the offsets of its first
   three fields (the prefix `rm_rtp_dirview`) are asserted. The host's `rm_rtdir_view_t` beside it must be read by eye.
 
