@@ -35,6 +35,7 @@ check-ios-screen.sh
 check-ios.sh
 check-memory-rules.sh
 check-metal-shim.sh
+check-metal-struct-copies.sh
 check-metalfx-report.sh
 check-mode-size.sh
 check-no-tracked-memory.sh

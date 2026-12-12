@@ -759,6 +759,16 @@ sound off, is sent TERM `seconds=` after launch and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
 line (for a temporal case, the temporal scaler's).
 
+A full-screen case that should run with Game Mode takes `fullscreen=1
+bundle=1` in its settings and `macos-app` in its targets (TASK247): the
+build then keeps `build/release/Quake2.app` beside `release/`, and the run
+starts the engine from its `Contents/MacOS/quake2` (directly, so the run
+stays bounded and its log kept). After the run the adapter reads what
+`gamepolicyd` logged between the launch and the exit and records
+`pre.game_mode=on`, `off` or `unknown` (no status line, or no readable log).
+It says the system had Game Mode on in that time, not that this process
+caused it. See `docs/runbook/TASK247.md`.
+
 The build cache is `$XDG_CACHE_HOME/<repository>-bench-builds`, else
 `~/.cache/<repository>-bench-builds`, where `<repository>` is the name
 of the repository's directory (`quake2` for a clone of that name), or

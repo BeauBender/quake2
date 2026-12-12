@@ -32,7 +32,10 @@
 #     demo), TERM after seconds=, the saved configuration removed before
 #     the run, the scratch directory removed after it, a wrong renderer, a
 #     missing engine support line (ray tracing, the temporal scaler), a
-#     failing pgrep and a failing exit refused;
+#     failing pgrep and a failing exit refused; an engine that names no
+#     renderer refused as 'none' by its first run; a TERM that comes before
+#     the stand-in's lines changes no verdict (FIX348), and a stand-in
+#     without that property fails;
 #   - the build against the stand-in make: the export and its marker in the
 #     build cache, tree.tar removed, a cached export reused, a partial one
 #     made again, make's arguments (-C, -j, the case's flags, the targets)
@@ -68,6 +71,11 @@ for _v in $(env | sed -n 's/^\(BENCH_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(PINS_[A-Za-z0
 	unset "$_v"
 done
 unset MTL_DEBUG_LAYER XDG_CACHE_HOME
+# the scratch repository and the builds from it see none of the caller's git
+# (a hook's GIT_DIR or GIT_INDEX_FILE would send them to the caller's repository)
+for v in $(git rev-parse --local-env-vars 2> /dev/null || :); do
+	unset "$v"
+done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
 trap 'rm -rf "${T:?}"' EXIT
@@ -111,10 +119,11 @@ chmod +x "${T:?}/bin/sysctl"
 {
 	printf '#!/bin/sh\n'
 	printf 'if [ -z "${MAKE_LOG:-}" ]; then echo "make is not run by this check" >&2; exit 99; fi\n'
-	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\n'
+	printf 'printf "%%s\\n" "$@" >> "$MAKE_LOG"\nenv > "$MAKE_LOG.env"\nd=\na=" $* "\n'
 	printf 'while [ $# -gt 0 ]; do [ "$1" != -C ] || d=$2; shift; done\n'
 	printf '[ -f "$d/Makefile" ] || { echo "make: no Makefile in -C" >&2; exit 2; }\n'
 	printf 'mkdir -p "$d/release" && echo built > "$d/release/quake2"\n'
+	printf 'case "$a" in *" macos-app "*) mkdir -p "$d/build/release/Quake2.app/Contents/MacOS" && echo bundled > "$d/build/release/Quake2.app/Contents/MacOS/quake2" ;; esac\n'
 } > "${T:?}/bin/make"
 # id -u is STUB_UID when it is set
 real_id=$(command -v id 2> /dev/null || echo /usr/bin/id)
@@ -385,22 +394,30 @@ e2e_refusal "$REAL" > "${T:?}/e2e.why" || bad "bench.sh baseline put on a host w
 
 B=${T:?}/build
 mkdir -p "$B/release/baseq2"
+# The stand-in's TERM trap only notes the TERM, and the loop at its end reads
+# the note: so it writes every line before it quits, whenever the TERM comes
+# after the trap (FIX348; a trap that exits cuts the log at the line it
+# reached, and the adapter then reads the renderer 'none'). Up to that loop it
+# uses the shell's builtins alone: the TERM goes to the whole group, and would
+# kill a cat or a $(...) and leave its line without the text.
 cat > "$B/release/quake2" << 'EOF'
 #!/bin/sh
-trap 'echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"; exit 0' TERM
-[ -z "${FAKE_READY:-}" ] || : > "$FAKE_READY"
-[ -z "${FAKE_DELAY:-}" ] || sleep "$FAKE_DELAY"
+trap 'standin_term=1' TERM
+[ -z "${FAKE_READY:-}" ] || { : > "$FAKE_READY"; echo up >> "$FAKE_READY.all"; }
+[ -z "${FAKE_LATE:-}" ] || while [ -z "${standin_term:-}" ]; do sleep 0.1; done
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
 [ -z "${FAKE_TD:-}" ] || echo "689 frames, 12.3 seconds: 56.0 fps"
-[ ! -f "$(dirname "$0")/baseq2/demos/water.dm2" ] || echo "demo water.dm2: $(cat "$(dirname "$0")/baseq2/demos/water.dm2")"
-[ ! -f "$(dirname "$0")/baseq2/config.cfg" ] || echo "a saved configuration was read"
-echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"; echo "Loading library: game.dylib"
+[ ! -f "${0%/*}/baseq2/demos/water.dm2" ] || { IFS= read -r d < "${0%/*}/baseq2/demos/water.dm2"; echo "demo water.dm2: $d"; }
+[ ! -f "${0%/*}/baseq2/config.cfg" ] || echo "a saved configuration was read"
+[ -n "${FAKE_NOLIB:-}" ] || echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"
+echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
 echo "ref_metal: MetalFX supportsDevice: spatial yes, temporal ${FAKE_TEMPORAL:-yes}, temporal denoised no, frame interpolator no (r_metalfx_modes 7)"
 [ -z "${FAKE_EXIT:-}" ] || exit "$FAKE_EXIT"
-while :; do sleep 0.1; done
+while [ -z "${standin_term:-}" ]; do sleep 0.1; done
+echo "ref_metal: metal_stats: 10 frames, 2 without a drawable, 0 skipped, 0 failed command buffers, 0 readbacks"
 EOF
 chmod +x "$B/release/quake2"
 # the guard: line 2 of a stand-in is its TERM trap; says why on stdout if not
@@ -415,7 +432,8 @@ printf '// a comment\nset timedemo 1\nset cl_lights 1\n' > "$B/scenario.cfg"
 # before its trap (FIX242). The stand-in writes the file FAKE_READY after
 # its trap; a try whose log says a TERM was sent but whose file is missing
 # says nothing about the run, and is tried again, up to 5 tries. A try that
-# has the file is the answer, whatever its status.
+# has the file is the answer, whatever its status: its stand-in writes every
+# line whenever the TERM came (FIX348).
 tried_before_trap() { # <log> <ready file>: the TERM was sent and the trap was not yet set
 	[ ! -e "$2" ] && grep -q '^bench: quake2: TERM after ' "$1"
 }
@@ -459,15 +477,13 @@ if run_fake "${T:?}/run.case"; then
 else
 	bad "a run of the stand-in engine failed: $(cat "${T:?}/run.err")"
 fi
-# the TERM trap is the stand-in's first command: an engine slow to start
-# (FAKE_DELAY, longer than seconds=) still tears down and exits 0 (FIX221);
-# run_fake tries again a run whose TERM came before the trap (FIX242)
-run_fake "${T:?}/run.case" FAKE_DELAY=2 > /dev/null 2>&1 || true
-[ -e "${T:?}/standin.ready" ] || bad "a stand-in with a TERM after its start was not seen in 5 tries: the TERM always came before the stand-in's trap"
-grep -q 'metal_stats: 10 frames' "${T:?}/run.log" || bad "a stand-in still starting at the TERM did not tear down: $(cat "${T:?}/run.err")"
-! grep -q 'exited with status 143' "${T:?}/run.err" || bad "a stand-in still starting at the TERM died of it: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_LIB=ref_gl1.dylib && bad "a run on another renderer was accepted"
 grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || bad "a wrong renderer is not named: $(cat "${T:?}/run.err")"
+# an engine that names no renderer is refused as 'none', by its first run that was up (FIX348): never tried again
+rm -f "${T:?}/standin.ready.all"
+run_fake "${T:?}/run.case" FAKE_NOLIB=1 && bad "a run whose engine names no renderer was accepted"
+grep -q "ran the renderer 'none', not metal" "${T:?}/run.err" || bad "an engine that names no renderer is not refused as 'none': $(cat "${T:?}/run.err")"
+[ "$(grep -c '^up$' "${T:?}/standin.ready.all")" = 1 ] || bad "an engine that names no renderer was run again: $(grep -c '^up$' "${T:?}/standin.ready.all") runs"
 run_fake "${T:?}/run.case" FAKE_NORT=1 && bad "a run whose engine reports no ray tracing was accepted"
 grep -q 'reports no ray tracing' "${T:?}/run.err" || bad "the missing ray tracing line is not said: $(cat "${T:?}/run.err")"
 run_fake "${T:?}/run.case" FAKE_EXIT=3 && bad "an engine that exits 3 was accepted"
@@ -524,6 +540,128 @@ grep -q 'reports no temporal MetalFX scaler' "${T:?}/run.err" || bad "the missin
 mkcase fxrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own cvar.r_metalfx=1' 'metalfx'
 run_fake "${T:?}/fxrun.case" FAKE_TEMPORAL=no || bad "a spatial run on an engine without the temporal scaler failed: $(cat "${T:?}/run.err")"
 
+# ---- the bundle and Game Mode (TASK247) --------------------------------------
+
+# bundle=1 runs the engine from Quake2.app/Contents/MacOS/ of the build
+# directory (the saved configuration is removed there), and the run records
+# what gamepolicyd logged as pre.game_mode. The adapter always reads the
+# system's log (q2_gamepolicyd_log; no variable replaces it), so the
+# stand-in log is the function redefined inside the q2h subshell (gp_stub).
+BA=$B/Quake2.app/Contents/MacOS
+mkdir -p "$BA/baseq2"
+{
+	head -n 2 "$B/release/quake2"
+	echo 'echo "from the bundle"'
+	tail -n +3 "$B/release/quake2"
+} > "$BA/quake2"
+chmod +x "$BA/quake2"
+_sg=$(standin_trap_first "$BA/quake2") || bad "the bundle's $_sg"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now available.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now on.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-on"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is on, with 1 user game processes\n' > "${T:?}/gp-on-old"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now off.\n' > "${T:?}/gp-off"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Found game quake2 labelReason=LSSupportsGameMode (Info.plist)\nx gamepolicyd: [com.apple.gamepolicyd:Common] Game mode status is now paused.\n' > "${T:?}/gp-paused"
+printf 'x gamepolicyd: [com.apple.gamepolicyd:Common] Game mode is now unavailable.\n' > "${T:?}/gp-none"
+: > "${T:?}/gp-empty"
+cp "${T:?}/gp-on-old" "${T:?}/gp-onfail"
+: > "${T:?}/gp-onfail.fails"
+gp_stub() { # <gamepolicyd file>: the log is the file's lines (a missing file fails as an unreadable log; with <file>.fails beside it, the log fails after its lines)
+	_gs=$1
+	q2_gamepolicyd_log() { cat "$_gs" || return; [ ! -e "$_gs.fails" ]; }
+}
+gp_pre() { # <gamepolicyd file> <case>: adapter_run of B with the stand-in log, then the run's preflight file (empty when there is none)
+	gp_stub "$1"
+	adapter_run "$2" "$B" "${T:?}/run.log" || return
+	if [ -f "${BENCH_TMP:?}/pre" ]; then cp "${BENCH_TMP:?}/pre" "${T:?}/run.pre"; else : > "${T:?}/run.pre"; fi
+}
+gp_run() { # <gamepolicyd file> <case>: gp_pre, tried again as run_fake is when the TERM came before the stand-in's trap (FIX242)
+	for _bk in 1 2 3 4 5; do
+		rm -f "${T:?}/standin.ready" "${T:?}/run.pre"; : > "${T:?}/run.log"
+		: > "$BA/baseq2/config.cfg"
+		: > "$B/release/baseq2/config.cfg"
+		_brc=0
+		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" FAKE_FS=1 -- \
+			q2h "$2" gp_pre "$1" "$2" 2> "${T:?}/run.err" || _brc=$?
+		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
+	done
+	return "$_brc"
+}
+mkcase brun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1' '' 40
+mkcase nbrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1' '' 40
+bundle_run() { # <gamepolicyd file>: a bundle=1 run
+	gp_run "$1" "${T:?}/brun.case"
+}
+gp_twice() { # two verdicts recorded in one run's preflight that holds pre.game_mode=on: off, then unknown
+	printf 'pre.renderer=metal\npre.game_mode=on\n' > "${BENCH_TMP:?}/pre"
+	gp_stub "${T:?}/gp-off"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null || return
+	gp_stub "${T:?}/gp-none"
+	q2_record_game_mode '2026-01-01 00:00:01' '2026-01-01 00:00:02' 2> /dev/null || return
+	cp "${BENCH_TMP:?}/pre" "${T:?}/twice.pre"
+}
+gp_fail_after_on() { # the log prints an on line, then fails. Errexit is off, as in a caller without set -e: with it on, the
+	# failure ends the verdict's command substitution before q2_game_mode's own branch is reached, and so hides that branch
+	set +e
+	gp_stub "${T:?}/gp-onfail"
+	: > "${BENCH_TMP:?}/pre"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null
+	cp "${BENCH_TMP:?}/pre" "${T:?}/onfail.pre"
+}
+gp_no_verdict() { # q2_game_mode gives nothing (bench_bounded killed inside it, say)
+	q2_game_mode() { :; }
+	: > "${BENCH_TMP:?}/pre"
+	q2_record_game_mode '2026-01-01 00:00:00' '2026-01-01 00:00:01' 2> /dev/null || return
+	cp "${BENCH_TMP:?}/pre" "${T:?}/noverdict.pre"
+}
+bundle_test() { # says the first fault; 1 when there is one
+	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'from the bundle' "${T:?}/run.log" || { echo "the engine was not the bundle's"; return 1; }
+	grep -q 'a saved configuration was read' "${T:?}/run.log" && { echo "the bundle's saved configuration was kept"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "no pre.game_mode=on from a log with the status on: $(cat "${T:?}/run.pre" 2> /dev/null)"; return 1; }
+	bundle_run "${T:?}/gp-on-old" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=on' "${T:?}/run.pre" || { echo "the older 'Game mode is on' line is not on"; return 1; }
+	bundle_run "${T:?}/gp-off" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=off' "${T:?}/run.pre" || { echo "a log with the status off is not off"; return 1; }
+	bundle_run "${T:?}/gp-paused" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "a log with only 'paused' is not unknown: $(cat "${T:?}/run.pre")"; return 1; }
+	bundle_run "${T:?}/gp-none" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "a log with no status line is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-empty" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an empty log is not unknown"; return 1; }
+	bundle_run "${T:?}/gp-missing" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/run.pre" || { echo "an unreadable log is not unknown"; return 1; }
+	rm -f "${T:?}/onfail.pre"
+	q2h "${T:?}/brun.case" gp_fail_after_on 2> /dev/null || { echo "recording a failed log failed"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/onfail.pre" || { echo "a log that failed after an on line is not unknown: $(cat "${T:?}/onfail.pre")"; return 1; }
+	# one line: a second verdict replaces the first, which replaced the preflight's
+	rm -f "${T:?}/twice.pre"
+	q2h "${T:?}/brun.case" gp_twice 2> /dev/null || { echo "recording two verdicts failed"; return 1; }
+	[ "$(grep -c '^pre\.game_mode=' "${T:?}/twice.pre")" = 1 ] || { echo "more than one pre.game_mode line: $(tr '\n' ' ' < "${T:?}/twice.pre")"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/twice.pre" || { echo "the line is not the second verdict: $(tr '\n' ' ' < "${T:?}/twice.pre")"; return 1; }
+	grep -qx 'pre.renderer=metal' "${T:?}/twice.pre" || { echo "the preflight's other lines were lost"; return 1; }
+	# no verdict at all is unknown, never an empty value
+	rm -f "${T:?}/noverdict.pre"
+	q2h "${T:?}/brun.case" gp_no_verdict 2> /dev/null || { echo "recording no verdict failed"; return 1; }
+	grep -qx 'pre.game_mode=unknown' "${T:?}/noverdict.pre" || { echo "an empty verdict is not recorded as unknown: $(cat "${T:?}/noverdict.pre")"; return 1; }
+	# a case without bundle=1 runs release/quake2 and records no Game Mode line
+	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
+	! grep -qx 'from the bundle' "${T:?}/run.log" || { echo "a case without bundle=1 ran the bundle"; return 1; }
+	! grep -q '^pre\.game_mode=' "${T:?}/run.pre" || { echo "a case without bundle=1 recorded a Game Mode line"; return 1; }
+	# bundle=1 with no bundle in the build is refused
+	rm -rf "${T:?}/nobundle"
+	mkdir -p "${T:?}/nobundle/release"
+	cp "$B/release/quake2" "${T:?}/nobundle/release/quake2"
+	if with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" -- \
+		q2h "${T:?}/brun.case" adapter_run "${T:?}/brun.case" "${T:?}/nobundle" "${T:?}/run.log" 2> "${T:?}/run.err"; then
+		echo "a bundle=1 run of a build without the bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build has no Quake2.app/Contents/MacOS/quake2' "${T:?}/run.err" || { echo "the missing bundle is not said: $(cat "${T:?}/run.err")"; return 1; }
+}
+bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
+refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
+mkcase bgood "$ok_set bundle=1 fullscreen=1" '' 40
+q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 is refused: $(cat "${T:?}/set.err")"
+
 # ---- the pre-warm's piece (TASK166) -------------------------------------------
 
 # prewarm_test <bench root>: a piece is the case's own run with display
@@ -555,6 +693,39 @@ prewarm_test() {
 }
 prewarm_test "$REAL" > "${T:?}/pw.why" || bad "the pre-warm: $(cat "${T:?}/pw.why")"
 unset Q2H_ROOT
+
+# ---- the TERM before the stand-in's lines (FIX348) -----------------------------
+
+# late_test <path>: a stand-in that FAKE_LATE holds after its trap until the
+# TERM has come, so before every line it writes, gives the same verdicts as
+# one that had the time. One path for each function that starts a stand-in:
+# run (run_fake), bundle (gp_run), prewarm (pw_run). Says the first fault; 1
+# when there is one.
+late_test() {
+	_ll=${T:?}/run.log _le=${T:?}/run.err _lr=0
+	case $1 in
+	run)
+		run_fake "${T:?}/run.case" FAKE_LATE=1 || _lr=$?
+		;;
+	bundle)
+		with_env FAKE_LATE=1 -- bundle_run "${T:?}/gp-on" || _lr=$?
+		;;
+	prewarm)
+		_ll=${T:?}/pw.log _le=${T:?}/pw.err
+		with_env FAKE_LATE=1 -- pw_run 1 1 || _lr=$?
+		;;
+	esac
+	[ -e "${T:?}/standin.ready" ] || { echo "the TERM came before the stand-in's trap in 5 tries"; return 1; }
+	[ "$_lr" -eq 0 ] || { echo "a run failed: $(cat "$_le")"; return 1; }
+	grep -q 'metal_stats: 10 frames' "$_ll" || { echo "the stand-in did not tear down"; return 1; }
+	[ "$1" = run ] || return 0
+	# the card's own case: the wrong renderer is named
+	! run_fake "${T:?}/run.case" FAKE_LATE=1 FAKE_LIB=ref_gl1.dylib || { echo "a run on another renderer was accepted"; return 1; }
+	grep -q "ran the renderer 'ref_gl1', not metal" "${T:?}/run.err" || { echo "a wrong renderer is not named: $(cat "${T:?}/run.err")"; return 1; }
+}
+for lp in run bundle prewarm; do
+	late_test "$lp" > "${T:?}/late.why" || bad "a TERM before the stand-in's lines ($lp): $(cat "${T:?}/late.why")"
+done
 
 # ---- the metrics --------------------------------------------------------------
 
@@ -900,7 +1071,7 @@ build_test() {
 	mkdir -p "${T:?}/bd1" "${T:?}/bd2/release"
 	echo old > "${T:?}/bd2/release/stale"
 	# a caller whose environment would change the build
-	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no WITH_METAL_SHIM=no MAKEFLAGS=DEBUG=1 BENCH_Q2_JOBS=3"
+	BLD_ENV="CFLAGS=-DPOLLUTED CPPFLAGS=-DPOLLUTED LDFLAGS=-lpolluted CC=polluted-cc DEBUG=1 ASAN=1 UBSAN=1 WITH_XDG=no WITH_METAL_SHIM=no MAKEFLAGS=DEBUG=1 MACOS_BUNDLE_ID=polluted.id MACOS_MIN=1.0 BENCH_Q2_JOBS=3"
 	qb i-0123456789ab "${T:?}/bd1" client game ref_gl1 2> "${T:?}/bld.err" || { echo "the build failed: $(cat "${T:?}/bld.err")"; return 1; }
 	[ -f "$E/exported" ] && [ -f "$E/tree/Makefile" ] || { echo "no export with its exported marker in the build cache"; return 1; }
 	[ ! -e "$E/tree.tar" ] || { echo "the export's tree.tar was left behind"; return 1; }
@@ -910,7 +1081,7 @@ build_test() {
 	tr '\n' ' ' < "${T:?}/make.log" > "${T:?}/make.args"
 	[ "$(cat "${T:?}/make.args")" = "-C $E/tree -j3 WITH_METAL_SHIM=yes client game ref_gl1 " ] ||
 		{ echo "make's arguments: $(cat "${T:?}/make.args")"; return 1; }
-	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG WITH_METAL_SHIM MAKEFLAGS; do
+	for _bv in CFLAGS CPPFLAGS LDFLAGS CC DEBUG ASAN UBSAN WITH_XDG WITH_METAL_SHIM MAKEFLAGS MACOS_BUNDLE_ID MACOS_MIN; do
 		! grep -q "^$_bv=" "${T:?}/make.log.env" || { echo "make saw the caller's $_bv"; return 1; }
 	done
 	# a second build of the same inputs reuses the export, replaces release/
@@ -952,6 +1123,28 @@ build_test() {
 	qb i-0123456789ab "${T:?}/bd2" client 2> "${T:?}/bld.err" ||
 		{ echo "a private build cache was refused: $(cat "${T:?}/bld.err")"; return 1; }
 }
+bundle_build_test() { # <bench root>: says the first fault; 1 when there is one
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	rm -rf "${T:?}/bb1" "${T:?}/bb2" "${T:?}/builds/i-0123456789cd"
+	mkdir -p "${T:?}/bb1" "${T:?}/bb2"
+	{
+		printf 'adapter=quake2\ntargets=client game ref_metal macos-app\nruns=1\nmetric=fps\nabs_tol=1\nrel_tol=0\n'
+		printf 'settings=%s bundle=1 fullscreen=1\n' "$ok_set"
+	} > "${T:?}/bbl.case"
+	(cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789cd adapter_build "$GC" "${T:?}/bb1" client game ref_metal macos-app) 2> "${T:?}/bld.err" ||
+		{ echo "the bundle build failed: $(cat "${T:?}/bld.err")"; return 1; }
+	[ "$(cat "${T:?}/bb1/Quake2.app/Contents/MacOS/quake2" 2> /dev/null)" = bundled ] || { echo "Quake2.app was not copied into the build directory"; return 1; }
+	# the targets without macos-app build no bundle, and bundle=1 is refused
+	rm -rf "${T:?}/builds/i-0123456789ce"
+	if (cd "$G" && with_env MAKE_LOG="${T:?}/make.log" -- q2h "${T:?}/bbl.case" with_inputs i-0123456789ce adapter_build "$GC" "${T:?}/bb2" client game ref_metal) 2> "${T:?}/bld.err"; then
+		echo "bundle=1 with targets that build no bundle was accepted"
+		return 1
+	fi
+	grep -q 'the build made no build/release/Quake2.app' "${T:?}/bld.err" || { echo "the missing bundle is not said: $(cat "${T:?}/bld.err")"; return 1; }
+}
+bundle_build_test "$REAL" > "${T:?}/bbuild.why" || bad "the bundle build: $(cat "${T:?}/bbuild.why")"
+unset Q2H_ROOT
 build_test "$REAL" > "${T:?}/build.why" || bad "the build: $(cat "${T:?}/build.why")"
 unset Q2H_ROOT
 
@@ -1092,20 +1285,78 @@ for mu in 's/(lit\[k\] ? "\/gpu_frame_ms_lit" : "\/gpu_frame_ms_unlit")/"\/gpu_f
 	fi
 	unset Q2H_ROOT
 done
+# the bundle mutants (TASK247), <sed>@<what>@<the fault the tests must say>:
+# the bundle's engine not run, Game Mode read as on whatever the log says,
+# a log that says only "paused" read as off, the bundle's saved
+# configuration kept, the bundle not copied by the build, a second verdict
+# appended (not replacing the first), no verdict recorded empty, a log that
+# failed read for the lines it printed first, and a case
+# without bundle=1 given a Game Mode line
+for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bundle engine not run@the engine was not the bundle'"'"'s' \
+	's/^[[:space:]]*echo off$/echo on/@an off log read as on@a log with the status off is not off' \
+	's/^[[:space:]]*echo unknown$/echo on/@an unknown log read as on@a log with only '"'"'paused'"'"' is not unknown' \
+	"s/-e 'game mode status is now off'/-e 'game mode status is now'/@a paused log read as off@a log with only 'paused' is not unknown" \
+	's/rm -f "\${_qr_home:?}\/baseq2\/config.cfg"/true/@the saved configuration kept@the bundle'"'"'s saved configuration was kept' \
+	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
+	's/grep -v .\^pre\\\.game_mode=./cat/@a second verdict appended@more than one pre.game_mode line' \
+	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
+	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \
+	'/_qr_run:?/{n;s/if \[ "\$(q2_word bundle)" = 1 \]/if true/;}@the Game Mode line in every case@a case without bundle=1 recorded a Game Mode line'; do
+	_me=${mu%%@*}
+	_mr=${mu#*@}
+	_ml=${_mr%%@*}
+	_mw=${_mr#*@}
+	sed "$_me" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the bundle mutant ($_ml) did not apply"
+		continue
+	fi
+	Q2H_ROOT=$M
+	export Q2H_ROOT
+	_mc=0
+	bundle_test > "${T:?}/mut.why" 2>&1 || _mc=1
+	bundle_build_test "$M" >> "${T:?}/mut.why" 2>&1 || _mc=1
+	if [ "$_mc" -eq 0 ]; then
+		bad "the mutant ($_ml) passed the bundle tests"
+	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the mutant ($_ml) was caught without saying '$_mw': $(tr '\n' ' ' < "${T:?}/mut.why")"
+	else
+		echo "$me: mutant ($_ml): caught by the bundle tests ($_mw)"
+	fi
+	unset Q2H_ROOT
+done
 # the stand-in mutant (FIX221): the trap moved down one line, below the
-# FAKE_DELAY line (the only line that matches it, so it occurs once), is
+# FAKE_LATE line (the only line that matches it, so it occurs once), is
 # refused by the guard's own line and not by a non-zero exit alone
-sed '2{N;N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_READY:-}" \] .*\)\n\(\[ -z "\${FAKE_DELAY:-}" \] .*\)$/\2\n\3\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
+sed '2{N;N;s/^\(trap .*\)\n\(\[ -z "\${FAKE_READY:-}" \] .*\)\n\(\[ -z "\${FAKE_LATE:-}" \] .*\)$/\2\n\3\n\1/;}' "$B/release/quake2" > "${T:?}/standin.mut"
 if cmp -s "$B/release/quake2" "${T:?}/standin.mut"; then
-	bad "the stand-in mutant (the TERM trap below the FAKE_DELAY line) did not apply"
+	bad "the stand-in mutant (the TERM trap below the FAKE_LATE line) did not apply"
 else
 	_sm=$(standin_trap_first "${T:?}/standin.mut" 2> /dev/null) && _smrc=0 || _smrc=$?
 	if [ "$_smrc" -ne 0 ] && [ "$_sm" = "the stand-in engine's first command is not its TERM trap" ]; then
-		echo "$me: mutant (the TERM trap below the FAKE_DELAY line): refused by the stand-in guard"
+		echo "$me: mutant (the TERM trap below the FAKE_LATE line): refused by the stand-in guard"
 	else
-		bad "the mutant (the TERM trap below the FAKE_DELAY line) was not refused by the stand-in guard"
+		bad "the mutant (the TERM trap below the FAKE_LATE line) was not refused by the stand-in guard"
 	fi
 fi
+
+# the wait mutant (FIX348): a stand-in whose trap quits at once, not after its
+# lines, must fail each path of late_test with the renderer read as 'none'.
+# Both engines are edited in place, so this is the last test that runs one.
+for e in "$B/release/quake2" "$BA/quake2"; do
+	sed "2s/.*/trap 'exit 0' TERM/" "$e" > "${T:?}/standin.mut"
+	! cmp -s "$e" "${T:?}/standin.mut" || bad "the wait mutant did not apply"
+	cat "${T:?}/standin.mut" > "$e"
+done
+for lp in run bundle prewarm; do
+	if late_test "$lp" > "${T:?}/late.why"; then
+		bad "the mutant (the stand-in quits at the TERM, $lp) passed the late test"
+	elif ! grep -q "ran the renderer 'none', not metal" "${T:?}/late.why"; then
+		bad "the mutant (the stand-in quits at the TERM, $lp) was caught without the renderer 'none': $(tr '\n' ' ' < "${T:?}/late.why")"
+	else
+		echo "$me: mutant (the stand-in quits at the TERM, $lp): caught by the late test (the renderer 'none')"
+	fi
+done
 
 if [ "$fails" -ne 0 ]; then
 	printf '%s: %d failures\n' "$me" "$fails" >&2

@@ -868,15 +868,6 @@ rm_rts_finish(thread const rm_rts_px &s, bool inside, uint2 px, constant rm_rts_
 	}
 }
 
-/* rm_rttemporal.h's rm_rtt_view_t (common/mtl_rtt_math.h's mtl_rtt_view_t) */
-struct rm_rtt_view
-{
-	float alpha;
-	float move;
-	uint reset;
-	uint seq;
-};
-
 /* TASK61 slice 1: rm_rtshadow_rs.metal's unit takes the trace's copy above and none of the kernels below */
 #ifndef RM_RTS_RS_TU
 
@@ -925,7 +916,7 @@ rm_rts_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> vis_in [[texture(8)]],
 		texture2d<uint, access::write> rec_out [[texture(9)]],
 		texture2d<float, access::write> vis_out [[texture(10)]],
-		constant rm_rtt_view &t [[buffer(12)]],
+		constant mtl_rtt_view_t &t [[buffer(12)]],
 		constant uint &count [[buffer(14)]],
 		uint2 px [[thread_position_in_grid]])
 {
@@ -1107,7 +1098,7 @@ rm_rts_temporal_lo(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> vis_in [[texture(8)]],
 		texture2d<uint, access::write> rec_out [[texture(9)]],
 		texture2d<float, access::write> vis_out [[texture(10)]],
-		constant rm_rtt_view &t [[buffer(12)]],
+		constant mtl_rtt_view_t &t [[buffer(12)]],
 		constant rm_rts_lo &lo [[buffer(13)]],
 		constant uint &count [[buffer(14)]],
 		uint2 px [[thread_position_in_grid]])
