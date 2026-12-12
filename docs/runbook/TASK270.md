@@ -133,7 +133,7 @@ The look at one point costs the square of its vertices, so a point of more than
 64 is left whole. Without that bound a 743 KB file within every other cap, all
 its vertices at one point, held the load for 1.0 to 1.9 s (the review's
 measurement of the shipped function at -O2 on an M6); with it the worst shape
-found takes about 0.2 s. The imported models have at most 12 vertices at a point.
+found, 256 points of 64 vertices, takes about 0.3 s. The imported models have at most 12 vertices at a point.
 
 Measured by a local probe over the same models and frames, with the shipped
 functions. A triangle opposes when its corners' `MD5_SkinMesh` normals agree
