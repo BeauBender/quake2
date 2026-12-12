@@ -16,6 +16,9 @@
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/menu/header/optsearch.h"
 
+extern int cl_serverdata_count;   /* cl_parse.c: each Play parses the demo's serverdata, so it counts up even when the
+                                     demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
+
 static cvar_t *kept_vars;
 static int plays;
 static char played[64];
@@ -24,8 +27,6 @@ static int drop_in_play;       /* Play ends the old game first, as SV_InitGame's
 static const char *fast_when = "r_rt_ao=0;";
 static long long now_us = 1000000;
 static char before[32][64];
-static int servercount;        /* cl_serverdata_count: each Play parses the demo's serverdata, so it counts up even when the
-                                  demo's own cl.servercount equals the old game's (the attract loop's demo1.dm2) */
 static int demo_end;           /* what SV_DemoEnd says of the demo that just ended */
 static int err_in_play;        /* Play raises an error, as SV_Map's ERR_DROP does */
 static jmp_buf err_jump;
@@ -40,7 +41,7 @@ static void
 Play(const char *demo)
 {
 	plays++;
-	servercount++;
+	cl_serverdata_count++;
 	demo_end = DEMOEND_NONE;
 	snprintf(played, sizeof(played), "%s", demo);
 	if (err_in_play)
@@ -159,7 +160,7 @@ Frames(int n)
 	{
 		now_us += fast ? 10000 : 30000;
 		Optimize_TickAt(now_us);
-		Optimize_FrameAt(now_us, servercount);
+		Optimize_FrameAt(now_us, cl_serverdata_count);
 		CheckNoTuningCvarWritten();
 	}
 }
@@ -348,11 +349,26 @@ TEST(optimize_old_game_frames_not_counted)
 	for (int i = 0; i < 20; i++)
 	{
 		now_us += 30000;
-		Optimize_FrameAt(now_us, servercount - 1);   /* the game the run began in */
+		Optimize_FrameAt(now_us, cl_serverdata_count - 1);   /* the game the run began in */
 	}
 	Demo(100);   /* the probe: 100 frames of the demo */
 	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
 	T_EQ_INT(Optimize_Running(), 1);
+	Restore();
+}
+
+/* only a frame of the old game was drawn, inside the play (the loading plaque's), and none of the demo: the run
+   fails, it does not take that frame as the whole probe (TASK207) */
+TEST(optimize_probe_of_old_frames_only)
+{
+	Fresh();
+	Cmd_ExecuteString("optimize run");
+	now_us += 30000;
+	Optimize_FrameAt(now_us, cl_serverdata_count - 1);   /* the old game's, and no frame of the demo */
+	demo_end = DEMOEND_MARKER;
+	Optimize_DemoEnd();
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("no frame drawn");
 	Restore();
 }
 
