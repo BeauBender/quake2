@@ -93,6 +93,15 @@ rm_md5_why_t rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int
 int rm_md5_frame(int frame, int md5_frames);
 
 /*
+ * Whether a model that has an MD5 draws it in a frame: 0 while RT-primary
+ * lights the alias models (traced, RM_TracedModels) for all but the view
+ * weapon (weapon). The ray-traced scene holds the MD2, so a point of the
+ * MD5 inside that hull would be in its shadow. The weapon is not in that
+ * scene while the models are traced (rm_rtm_gunshadow).
+ */
+int rm_md5_drawn(int traced, int weapon);
+
+/*
  * The model's triangles as one index list: each mesh's after the
  * vertices of the meshes before it, in the parser's order (the MD2's
  * winding: docs/runbook/TASK270.md), and each vertex's texture

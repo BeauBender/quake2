@@ -240,6 +240,12 @@ rm_md5_frame(int frame, int md5_frames)
 	return ((frame >= 0) && (frame < md5_frames)) ? frame : -1;
 }
 
+int
+rm_md5_drawn(int traced, int weapon)
+{
+	return !traced || weapon;
+}
+
 long
 rm_md5_indices(const md5_model_t *model, unsigned short *idx, long icap)
 {

@@ -246,6 +246,15 @@ TEST(rm_md5_frame_map)
 	T_EQ_INT(rm_md5_frame(0, 0), -1);
 }
 
+TEST(rm_md5_traced_frames)
+{
+	/* lit by the rays, a world model is the MD2 the traced scene holds; the view weapon is in no traced scene */
+	T_EQ_INT(rm_md5_drawn(0, 0), 1);
+	T_EQ_INT(rm_md5_drawn(0, 1), 1);
+	T_EQ_INT(rm_md5_drawn(1, 0), 0);
+	T_EQ_INT(rm_md5_drawn(1, 1), 1);
+}
+
 TEST(rm_md5_index_list)
 {
 	md5_model_t m;

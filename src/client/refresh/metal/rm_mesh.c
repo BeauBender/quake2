@@ -39,6 +39,7 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtmodel.h"
+#include "header/rm_md5.h"
 #include "header/rm_md5draw.h"
 #include "common/mtl_matrix.h"
 
@@ -335,9 +336,13 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 		skin = ((si >= 0) && (si < MAX_MD2SKINS)) ? currentmodel->skins[si] : NULL;
 
-		/* the MD5's image of the same skin (TASK270); a custom skin above keeps the MD2, as does a skin not loaded */
-		if ((md5 = currentmodel->md5) != NULL)
+		/*
+		 * the MD5's image of the same skin (TASK270); a custom skin above keeps the MD2, as do a skin not loaded
+		 * and a model RT-primary lights (rm_md5_drawn)
+		 */
+		if (currentmodel->md5 && rm_md5_drawn(RM_TracedModels(), (e.flags & RF_WEAPONMODEL) != 0))
 		{
+			md5 = currentmodel->md5;
 			md5skin = RM_MD5_Skin(md5, si);
 
 			if (!md5skin || (md5skin->texnum <= 0))
