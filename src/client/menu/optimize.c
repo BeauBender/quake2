@@ -486,6 +486,7 @@ Opt_ReadHints(void)
 		{
 			if (!isfinite(h[i]) || h[i] < 0 || h[i] > 1000)
 			{
+				Com_Printf("optimize: the probe gave no cost hints\n");
 				return;
 			}
 			opt_in.hint_ms[i] = h[i];

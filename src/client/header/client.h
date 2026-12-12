@@ -227,6 +227,8 @@ typedef struct
 	int			disable_serverdata; /* cl_serverdata_count at the plaque: the first frame after another */
 									/* serverdata clears disable_screen. Not cl.servercount, which the */
 									/* attract loop's demo repeats when it is played again */
+	qboolean	disable_initial; /* the plaque of the initial game start (the menu's StartGame */
+								 /* sets cl.servercount to -1), which CL_Drop leaves up */
 
 	/* connection information */
 	char		servername[256]; /* name of server from original connect */

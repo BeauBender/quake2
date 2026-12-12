@@ -555,6 +555,12 @@ TEST(cl_plaque_ends_after_serverdata_of_the_same_servercount)
 	plaque_case(1);
 }
 
+/* the menu's StartGame sets servercount -1 at the initial game start: that plaque ends at the same frame */
+TEST(cl_plaque_ends_after_the_initial_game_start)
+{
+	plaque_case(-1);
+}
+
 TEST(cl_playernum_last_client_joins)
 {
 	reset_client();

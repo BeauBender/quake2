@@ -54,9 +54,11 @@ is an acceptance criterion.
   game still active), which is why the plaque's own test was changed and `Opt_EnginePlay` was not.
 - **Who uses the plaque.** It is raised by `SV_Map`, `SV_InitGame`, `CL_Changing_f`, the cinematic player and the
   `loading` command, and ended by `CL_ParseFrame`, `CL_Drop`, the console, the menu, the cinematic player and
-  `Qcommon_Startup`. Only `CL_ParseFrame` reads what the plaque remembered (`CL_Drop` compares it with -1, which nothing
-  sets). `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque that ended at another
-  servercount still ends at the same frame. `disable_screen` is also read by the screen update, the mouse grab,
+  `Qcommon_Startup`. Two read what the plaque remembered: `CL_ParseFrame`, and `CL_Drop`, which leaves the plaque of
+  the initial game start up. The menu's `StartGame` marks that start by setting `cl.servercount` to -1 before it
+  queues the new game, and the plaque keeps the mark in a field of its own, `cls.disable_initial`. Apart from that,
+  `cl.servercount` is set only where `cl_serverdata_count` goes up, so every plaque that ended at another servercount
+  still ends at the same frame. `disable_screen` is also read by the screen update, the mouse grab,
   Escape and the sound mixer, and `vid.c` sets it for a renderer change.
 - **A demo that ended and one cut short**: `SV_SendClientMessages` calls `SV_DemoCompleted(DEMOEND_MARKER)` on the
   end marker and `DEMOEND_CUT` on a file that ends early; it sets `sv_demoend` before `SV_Nextserver`, hence before the
@@ -80,6 +82,10 @@ is an acceptance criterion.
   hold the parts that were right. Fourteen mutants, each with its objects and the test binary built again, all fail the
   suite: the reset of the demo's end (its call and its body), the count of serverdatas, each line of the frame count,
   the two sides of the end check, the in-play return and the plaque's three.
+- The second review's, red before its fix: `cl_drop_leaves_the_plaque_of_the_initial_game_start` and
+  `optimize_refuses_cost_hints_out_of_range`. `cl_plaque_ends_after_the_initial_game_start` refuses the shorter fix,
+  -1 kept in `disable_serverdata` itself: that plaque would end at a late frame of the old game.
+- `make test`: `yq2test: 699 tests, 0 failed`.
 
 ## A real run
 

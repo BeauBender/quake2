@@ -633,6 +633,7 @@ SCR_BeginLoadingPlaque(void)
 	SCR_StopCinematic();
 	cls.disable_screen = Sys_Milliseconds();
 	cls.disable_serverdata = cl_serverdata_count;
+	cls.disable_initial = (cl.servercount == -1);
 }
 
 void

@@ -744,6 +744,21 @@ TEST(optimize_reads_cost_hints)
 	Restore();
 }
 
+/* hints out of range are not used, and the console says so */
+TEST(optimize_refuses_cost_hints_out_of_range)
+{
+	Fresh();
+	Cvar_Set("optimize_rank", "rt");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run");
+	Cvar_Get("metal_rt_cost", "", 0);
+	Cvar_Set("metal_rt_cost", "shadows=0.100 sun=-5.000 ao=0.200 water=0.300");
+	Demo(100);
+	T_CONSOLE_HAS("the probe gave no cost hints");
+	Cmd_ExecuteString("optimize cancel");
+	Restore();
+}
+
 TEST(optimize_refuses)
 {
 	static const char *const bad[] = {
