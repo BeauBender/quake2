@@ -672,6 +672,30 @@ judge_log() {
     grep -qF -e "$want" "$1" 2>/dev/null ||
         reason="$3 logged no '$want', which $2.cfg names (log-line): its frames do not show what the scenario is for"
 }
+# feature_lines: the features with a fallback that draws the same picture, or
+# one close to it: "<cvar> <value>|<pattern>", the pattern of the line the code
+# that drew prints at the first frame it draws. A line printed by a loader, or by
+# the rule that chose the path, holds when the fallback ran and is not one (FIX362).
+feature_lines='r_md5 1|r_md5: models/*/tris.md2: drawn from its MD5
+r_rt_stage 1|ref_metal: rt *: render stage (r_rt_stage 1): the queries in *
+r_presentation 2|ref_metal: retro: drawn in *'
+# check_feature_lines <scenario dir>: each scenario that sets a cvar of
+# feature_lines to its value names a line (log-line) of that pattern
+check_feature_lines() {
+    local cfg row want bad=0
+    for cfg in "$1"/*.cfg; do
+        [ -f "$cfg" ] || continue
+        while IFS= read -r row; do
+            want=${row%%|*}
+            [ "$(cfg_value "$cfg" "${want% *}")" = "${want#* }" ] || continue
+            want=$(cfg_expect "$cfg" log-line) || { bad=1; continue; }
+            # shellcheck disable=SC2254  # the table's text is a pattern
+            case $want in ${row#*|}) ;;
+                *) echo "pins: $(basename "$cfg") sets ${row%%|*} and names no line '${row#*|}' (log-line), got '${want:-none}'"; bad=1;; esac
+        done <<< "$feature_lines"
+    done
+    return $bad
+}
 # check_seed: PINS_SEED, when set, is 1 to 9 digits without a leading zero
 # (but 0 itself): 01 and 1 are one engine seed and would be two pin ids
 check_seed() {
@@ -2850,10 +2874,21 @@ st_log_line() { # FIX357: a run whose log lacks the text its scenario names fail
     { cat "$root/scripts/pins/scenarios/world.cfg"; echo '// log-line x'; } > "$tmp/scen/world.cfg"
     rep=$( (cfg_expect "$tmp/scen/world.cfg" log-line) 2>&1 ) && { st_fail "a log-line line below the header must be refused"; return 1; }
     case $rep in *"a log-line line belongs in the header comment"*) ;; *) st_fail "a line below the header must be refused by name, got: $rep"; return 1;; esac
-    # every scenario that sets r_md5 1 names an MD5 that loads
-    for line in $(grep -l '^set r_md5 1$' "$root"/scripts/pins/scenarios/*.cfg); do
-        case $(cfg_expect "$line" log-line) in 'r_md5: models/'*'/tris.md2: MD5 loaded') ;; *) st_fail "$(basename "$line") sets r_md5 1 and names no 'MD5 loaded' line"; return 1;; esac
-    done
+    # every scenario that asks for a feature with a fallback names the line of what drew (feature_lines); a
+    # scenario with no line, a loader's or the fallback's is refused, whichever row of the table it falls under
+    check_feature_lines "$root/scripts/pins/scenarios" >&2 || st_fail "a scenario names no line of the code that drew" || return 1
+    rm -rf "$tmp/feat"; mkdir -p "$tmp/feat"
+    while IFS='|' read -r line want; do
+        for rep in '' "// log-line $want"; do
+            { [ -z "$rep" ] || printf '%s\n' "$rep"; echo "set $line"; } > "$tmp/feat/x.cfg"
+            if check_feature_lines "$tmp/feat" > "$tmp/feat/out"; then st_fail "a scenario with 'set $line' and '${rep:-no log-line}' must be refused"; return 1; fi
+            grep -qF "x.cfg sets $line and names no line" "$tmp/feat/out" || st_fail "the refusal must name the scenario and the cvar, got: $(cat "$tmp/feat/out")" || return 1
+        done
+    done <<< 'r_md5 1|r_md5: models/monsters/soldier/tris.md2: MD5 loaded
+r_rt_stage 1|ref_metal: rt water: compute dispatch (r_rt_stage 0)
+r_presentation 2|r_presentation: retro'
+    { echo '// log-line r_md5: models/monsters/soldier/tris.md2: drawn from its MD5'; echo 'set r_md5 1'; } > "$tmp/feat/x.cfg"
+    check_feature_lines "$tmp/feat" >&2 || st_fail "a scenario that names the drawing code's line must pass" || return 1
     rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record

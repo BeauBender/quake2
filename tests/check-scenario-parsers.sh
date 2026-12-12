@@ -497,6 +497,13 @@ mutant logline-candidate-unread pins.sh '[ -n "$reason" ] || judge_log "$cand/en
 mutant logline-pattern pins.sh 'grep -qF -e "$want" "$1"' 'grep -q -e "${want%%:*}" "$1"' t_logline
 mutant logline-refuses-all pins.sh 'grep -qF -e "$want" "$1"' 'grep -qxF -e "$want" "$1"' t_logline
 mutant logline-scenario-without pins/scenarios/models-md5.cfg '// log-line r_md5: ' '// r_md5: ' t_logline
+# FIX362: the table of the lines that say what drew
+mutant feature-loader-line pins/scenarios/models-md5.cfg ': drawn from its MD5' ': MD5 loaded' t_logline
+mutant feature-stage-without pins/scenarios/rt-water-stage1.cfg '// log-line ref_metal' '// ref_metal' t_logline
+mutant feature-table-md5 pins.sh "feature_lines='r_md5 1|" "feature_lines='r_md5 9|" t_logline
+mutant feature-table-stage pins.sh 'r_rt_stage 1|ref_metal: rt *: render stage' 'r_rt_stage 9|ref_metal: rt *: render stage' t_logline
+mutant feature-table-retro pins.sh 'r_presentation 2|ref_metal: retro: drawn' 'r_presentation 9|ref_metal: retro: drawn' t_logline
+mutant feature-any-line pins.sh 'case $want in ${row#*|}) ;;' 'case $want in ?*) ;;' t_logline
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
