@@ -13,7 +13,10 @@
 #     model checks (N7) link files/models.c, the shared MD2 and SP2 loader.
 #     tests/metal/rm_rt_test.c, the pure part of the ray tracing (rm_rt.c,
 #     RT1, TASK53), is compiled and run the same way, with rm_pure.c, and
-#     so is tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
+#     so is tests/metal/rm_md5_test.c, the MD5 models (rm_md5.c as it
+#     ships, TASK270: the raster and the ray-traced scene draw one set of
+#     positions, or both the MD2), with eight text pins of their callers,
+#     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -316,6 +319,39 @@ else
 	case $rt in *", 0 failed") ;; *) bad "tests/metal/rm_rt_test.c printed no result line"; rt="";; esac
 fi
 seg 2 "; ray tracing ${rt:-host test}"
+
+# the MD5 models from the load to the raster's and the ray-traced scene's positions (TASK270): rm_md5.c as it
+# ships, with the parser, its pure parts, the cache and rm_rt.c's room for the vertices
+md5=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
+	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
+	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_md5_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_md5_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_md5_test.c failed"
+else
+	md5=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_md5_test: //')
+	case $md5 in *", 0 failed") ;; *) bad "tests/metal/rm_md5_test.c printed no result line"; md5="";; esac
+fi
+# its callers: a view starts before the scene and the raster ask, and the scene's instance asks as the raster does
+if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
+	bad "rm_main.c does not call RM_MD5_View(fd) before RM_RT_Frame(fd)"
+fi
+for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);" \
+	"rm_rtscene.c|RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);" \
+	"rm_rtscene.c|RM_MD5_Scene(e, md5, RM_RT_SkinModel(e->model, md5), l, mins, maxs);" \
+	"rm_mesh.c|RM_MD5_Factors(currententity->flags, currententity->frame, currententity->oldframe, currententity->origin," \
+	"rm_rtscene.c|rmb_rt_model_free(rt_amodels[i].skin);" \
+	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
+	"rmb_rt.m|rmb_rt_skin_buffer((int)(fno % RMB_FRAMES_IN_FLIGHT));" \
+	"rmb_rt.m|rmb_rt_prim(m->frames ? ent[i]->verts : skin_buf[slot], m->frames ? 0 : (NSUInteger)l->skin,"; do
+	[ "$(grep -cF -- "${pin#*|}" "$rm_dir/${pin%%|*}")" = 1 ] || bad "${pin%%|*} does not hold '${pin#*|}' once"
+done
+seg 2.5 "; MD5 models ${md5:-host test}"
 
 # the pure part of the G-buffer (RT2, TASK54): rm_gbuf.c and common/mtl_gbuf_math.h, with rm_pure.c for the alias stream
 gb=""

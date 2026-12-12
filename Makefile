@@ -1595,6 +1595,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
+	src/client/refresh/metal/rm_md5cache.o \
 	src/client/refresh/metal/rm_md5pure.o \
 	src/client/refresh/metal/rm_mesh.o \
 	src/client/refresh/metal/rm_misc.o \
@@ -2104,6 +2105,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
@@ -2135,6 +2137,7 @@ $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
 # included headers, not the .c files that are included whole)
 $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
+$(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
 
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"

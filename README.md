@@ -133,9 +133,9 @@ it on and where it is documented; cvars are described in
   code mod in a game directory is not loaded in that build.
 * **MD5 models in the Metal renderer.** `import_md5 <pak>` copies the
   re-release's MD5 models from your own copy of its `pak0.pak` into the
-  write directory, and `r_md5 1` (off by default) draws them. Under the Ray
-  traced presentation the models it lights are still the originals, and
-  some models are drawn in another pose or size (see In progress).
+  write directory, and `r_md5 1` (off by default) draws them, in the place
+  and pose of the originals but for a few frames, and in the ray-traced
+  scene too.
 
 Removed, to shrink what has to be trusted
 ([docs/plans/trust-boundary.md](docs/plans/trust-boundary.md),
@@ -169,8 +169,7 @@ decision. None of this is described as working.
   ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-ups ([#697](https://github.com/BeauBender/quake2/issues/697), [#718](https://github.com/BeauBender/quake2/issues/718)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as
   `r_rt_stage 1`, a development setting off by default ([#856](https://github.com/BeauBender/quake2/issues/856)).
-* MD5 models: the ray-traced scene, and the animation frames the re-release
-  moved ([#944](https://github.com/BeauBender/quake2/issues/944)).
+* MD5 models: the last of the card, pin scenarios and a video ([#944](https://github.com/BeauBender/quake2/issues/944)).
 
 ## Planned
 

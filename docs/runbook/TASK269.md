@@ -31,8 +31,9 @@ in [`doc/050_commands.md`](../../doc/050_commands.md).
   last extension (a trailing `.<digits>` run ignored, case ignored, as
   `CL_DownloadFilter` reads it) is `.dll`, `.dylib`, `.lib`, `.so`, `.a`,
   `.cfg`, `.pak` or `.tmp`. Copied: begins with `models/`, the file's own
-  directory is `md5`, the name ends in `.md5mesh`, `.md5anim`, `.png`,
-  `.tga`, `.pcx` or `.jpg`, and it passes `CL_UpscaleNameOk` (plain
+  directory is `md5`, the name ends in `.md5mesh`, `.md5anim`,
+  `.md5scale` (since [TASK270](TASK270.md)), `.png`, `.tga`, `.pcx` or
+  `.jpg`, and it passes `CL_UpscaleNameOk` (plain
   characters, no empty or dot-led component); that shape failing
   `CL_UpscaleNameOk` is refused. Everything else is skipped. A terminated
   name is at most 55 bytes, so it always fits `MAX_QPATH` (a static assert).
@@ -77,7 +78,7 @@ Read from the player's re-release copy (14,663 entries):
 | `.md5anim` | 135 |
 | `.png` | 334 |
 | `.tga` | 1 |
-| `.md5scale` | 9 (skipped: not on the card's list) |
+| `.md5scale` | 9 (skipped by this card's runs; copied since TASK270) |
 
 The brief's 199 meshes and 199 animations count `players/<...>/md5/` too:
 64 meshes, 64 animations, 5 `.md5scale` and 4 images live there, which the
@@ -266,5 +267,6 @@ same under `make ASAN=1 UBSAN=1 test`.
   the card's allowlist is `models/` only. Part 3 decides whether player
   models need it; widening the prefix is a one-line change to
   `CL_MD5ImportClassify` and its tests.
-- The nine `.md5scale` files under `models/` are skipped; if part 3 needs
-  them, they join the extension list.
+- The nine `.md5scale` files under `models/` were skipped here and joined
+  the extension list in [TASK270](TASK270.md), which needs them; the
+  runs above are from before that.

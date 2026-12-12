@@ -82,7 +82,8 @@ scenario through it. The cases each of them is held to are in
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with the player's `r_metalfx 0`: the mode's overlay reads `r_metalfx` as 2, so RT-primary is traced at half the view's size and upscaled by `MTLFXTemporalScaler` with no scaler setting of the player's; at the default scale the harness's 480 lines are the view's own size and the mode runs no scaler of its own, so every other `rtprimary-*` pin is unchanged; where the device lacks the temporal scaler the overlay reads off; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK190 slice 3) |
 | `models` | world plus entities: alias models, sprites, beams, view weapon |
 | `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames; recorded with `PINS_SEED` (TASK270) |
-| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn from their MD2, since the ray-traced scene holds the MD2 shapes (TASK270 slice 1), so it draws `rtprimary-models`' frames, with or without the MD5 files; recorded with `PINS_SEED` |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the MD5 files, and in the other renderers, it draws `rtprimary-models`' frames; recorded with `PINS_SEED` |
+| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the dynamic lights' shadows cast by the MD5's shape (TASK270 slice 2); without the MD5 files it draws `rt-shadows-entities`' frames; recorded with `PINS_SEED` |
 | `particles` | everything, including particles, dynamic lights, screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the GL renderers' screen blend off (`gl_polyblend 0`, TASK82) |
 | `skywater` | world surfaces, sky and warped water, with the sky and water-warp settings fixed; no entities, particles, dynamic lights or blend; water needs `PINS_DEMO=water.dm2` from `make-demo water` |
@@ -217,6 +218,7 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `cinematic` | cinematic | `models` |
 | `rt-shadows` | world,dynamic-lights | `rt-shadows-entities` |
 | `rt-shadows-entities` | world,entities,alias-models,dynamic-lights | `-` |
+| `rt-shadows-md5` | world,entities,alias-models,dynamic-lights | `-` |
 | `rt-shadows-half` | world,dynamic-lights | `particles` |
 | `rt-ao` | world | `rt-ao-entities` |
 | `rt-ao-entities` | world,entities,alias-models | `-` |
