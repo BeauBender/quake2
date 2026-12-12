@@ -591,6 +591,8 @@ RM_Close(void)
 		R_Printf(PRINT_ALL, "%s\n", line);
 	}
 
+	RM_MD5_Stats(metal_stats && metal_stats->value);   /* the skinned MD5 frames (TASK270), when there were any */
+
 	/* the presented rate over a window (TASK161), beside the totals */
 	if (metal_stats && metal_stats->value && rm_rate.seen &&
 		mtl_rate_format("ref_metal: metal_rate:", &rm_rate, rm_rate_start, s.present_held,
@@ -1479,6 +1481,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	RM_PresBelow(fd);
+	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */
 
 	/* the acceleration structures of the view, before the raster (design section 3, step 1; TASK53) */
 	RM_RT_Frame(fd);

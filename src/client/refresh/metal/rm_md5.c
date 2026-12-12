@@ -22,22 +22,25 @@
  * have at least the MD2's frames and fit one alias draw, and the md5
  * directory holds an image for the MD2's first skin. Otherwise the model
  * draws its MD2, with one console line saying why. The MD2 stays loaded
- * either way: its frames give the cull box, the ray-traced scene and the
+ * either way: its frames give the cull box, the place of each pose and the
  * frame count, so the server's frame numbers mean the same. An
  * ".md5scale" beside them, when there is one, sizes the joints it names.
  *
  * R_DrawAliasModel (rm_mesh.c) asks RM_MD5_Emit for the draw's vertices
  * and indices in place of rm_alias_emit's: both frames skinned on the
- * CPU, lerped as gl1 lerps an MD2's, lit with gl1's shade dots at the
+ * CPU, once for every reader of the view (rm_md5cache.c), lerped as gl1 lerps an MD2's, lit with gl1's shade dots at the
  * light normal nearest to the skinned normal. The rest of the draw (the
  * light, the matrix, the shells, the shadow, the G-buffer's motion) is
- * the MD2's.
+ * the MD2's. The ray-traced scene (rm_rtscene.c) takes the same positions
+ * from RM_MD5_Scene, so a ray that starts on the drawn surface starts on
+ * the traced one.
  *
  * =======================================================================
  */
 
 #include "header/rm_md5draw.h"
 #include "header/rm_md5.h"
+#include "header/rm_md5cache.h"
 
 cvar_t *r_md5;
 
@@ -49,6 +52,7 @@ struct rm_md5_s
 	int num_at;
 	rm_md5_at_t *at;        /* num_at, the MD2's frames: what stands for each, and where */
 	long nverts, nindices;
+	unsigned long work;     /* of skinning one frame (rm_md5_work) */
 	unsigned short *idx;    /* nindices: the meshes' triangles, after rm_md5_indices */
 	float (*uv)[2];         /* nverts */
 	unsigned short *same;   /* nverts: the first vertex of each one's point (rm_md5_points) */
@@ -59,12 +63,21 @@ struct rm_md5_s
 
 static int s_toldscale;         /* the line on an import without the md5scales was printed */
 
-/* one draw's skinned frames: the current and old frame, and the matched entity's two for the motion */
-static float s_cur[RM_ALIAS_MAX_VERTS * 3], s_curn[RM_ALIAS_MAX_VERTS * 3];
-static float s_old[RM_ALIAS_MAX_VERTS * 3], s_oldn[RM_ALIAS_MAX_VERTS * 3];
-static float s_pcur[RM_ALIAS_MAX_VERTS * 3], s_pold[RM_ALIAS_MAX_VERTS * 3];
-static float s_pn[RM_ALIAS_MAX_VERTS * 3], s_pon[RM_ALIAS_MAX_VERTS * 3];
+/*
+ * The skinned frames, positions then normals, shared by every draw of a
+ * view and by the ray-traced scene, and kept for the views after it; and
+ * the entities of this view the scene could not take as MD5s
+ */
+static rm_md5_cache_t s_cache;
+static const entity_t *s_ents;
+static int s_num_ents;
+static byte s_refused[RM_MAX_ENTITIES];
+static unsigned long s_traced, s_traced_md2;   /* the scene's entities with an MD5, for the metal_stats line */
+
+/* one draw: its lerped positions, its frames' normals in the cache, and the matched entity's positions */
 static float s_lerp[RM_ALIAS_MAX_VERTS][4], s_plerp[RM_ALIAS_MAX_VERTS][4];
+static const float *s_curn, *s_oldn;
+
 static float s_sum[RM_ALIAS_MAX_VERTS][4];      /* rm_md5_point_normals' scratch */
 static md5_pose_t s_joints[MD5_MAX_JOINTS];
 
@@ -78,6 +91,7 @@ RM_MD5_Free(struct rm_md5_s *md5)
 		return;
 	}
 
+	rm_md5c_drop(&s_cache, md5);
 	MD5_FreeModel(&md5->model);
 	MD5_FreeAnim(&md5->anim);
 	MD5_FreeScale(&md5->scale);
@@ -99,7 +113,7 @@ RM_MD5_Register(struct rm_md5_s *md5)
 	}
 }
 
-const image_t *
+static const image_t *
 RM_MD5_Skin(const struct rm_md5_s *md5, int si)
 {
 	const image_t *skin = ((si >= 0) && (si < md5->num_skins)) ? md5->skins[si] : NULL;
@@ -223,6 +237,7 @@ RM_MD5_Place(struct rm_md5_s *md5, const char *name, const dmdl_t *h, md5_error_
 	const byte *frames = (const byte *)h + h->ofs_frames;
 	rm_md5_why_t why = RM_MD5_OK;
 	rm_md5_box_t *box;
+	float *pos = s_lerp[0], *nrm = s_plerp[0];   /* a draw's scratch: no draw runs during a load */
 	int i;
 
 	md5->at = malloc((size_t)h->num_frames * sizeof(md5->at[0]));
@@ -252,14 +267,14 @@ RM_MD5_Place(struct rm_md5_s *md5, const char *name, const dmdl_t *h, md5_error_
 	{
 		const daliasframe_t *f = (const daliasframe_t *)(frames + (size_t)i * h->framesize);
 
-		if ((RM_MD5_Joints(md5, i, err) != MD5_OK) || (RM_MD5_SkinJoints(md5, s_cur, s_curn, err) != MD5_OK))
+		if ((RM_MD5_Joints(md5, i, err) != MD5_OK) || (RM_MD5_SkinJoints(md5, pos, nrm, err) != MD5_OK))
 		{
 			why = RM_MD5_PARSE;
 			break;
 		}
 
 		rm_md5_md2_box(h->num_xyz, (const byte *)f->verts, f->scale, f->translate, box[i]);
-		rm_md5_box(md5->nverts, s_cur, box[h->num_frames + i]);
+		rm_md5_box(md5->nverts, pos, box[h->num_frames + i]);
 	}
 
 	if (why == RM_MD5_OK)
@@ -386,15 +401,17 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
-	/* the two sides of a sheet, told apart in the bind pose: two points from here on */
+	md5->work = rm_md5_work(&md5->model);
+
+	/* the two sides of a sheet, told apart in the bind pose: two points from here on (in the draws' scratch) */
 	if ((MD5_BindPose(&md5->model, s_joints, MD5_MAX_JOINTS, &err) != MD5_OK) ||
-		(RM_MD5_SkinJoints(md5, s_cur, s_curn, &err) != MD5_OK))
+		(RM_MD5_SkinJoints(md5, s_lerp[0], s_plerp[0], &err) != MD5_OK))
 	{
 		RM_MD5_Fallback(mod, RM_MD5_PARSE, &err, meshname);
 		return;
 	}
 
-	if (rm_md5_sides(md5->nverts, s_curn, md5->idx, md5->nindices, md5->same) < 0)
+	if (rm_md5_sides(md5->nverts, s_plerp[0], md5->idx, md5->nindices, md5->same) < 0)
 	{
 		RM_MD5_Fallback(mod, RM_MD5_NOMEM, NULL, NULL);
 		return;
@@ -454,55 +471,182 @@ RM_MD5_Load(model_t *mod)
 	}
 }
 
-/* MD2 frame frame's positions and normals of every mesh, one after another; 0 when the frame or a mesh is refused */
-static int
-RM_MD5_SkinFrame(const struct rm_md5_s *md5, int frame, float *pos, float *nrm)
+void
+RM_MD5_View(const refdef_t *fd)
 {
-	if ((RM_MD5_Joints(md5, frame, NULL) != MD5_OK) || (RM_MD5_SkinJoints(md5, pos, nrm, NULL) != MD5_OK))
+	rm_md5c_view(&s_cache);
+	s_ents = fd ? fd->entities : NULL;
+	s_num_ents = s_ents ? rm_entity_count(fd->num_entities) : 0;
+	memset(s_refused, 0, sizeof(s_refused));
+}
+
+/* the entity's place in the view's list, -1 for one of no list */
+static int
+RM_MD5_Ent(const entity_t *e)
+{
+	const uintptr_t base = (uintptr_t)s_ents, at = (uintptr_t)e;
+
+	if (!s_ents || (at < base) || ((at - base) % sizeof(entity_t)) || ((at - base) / sizeof(entity_t) >= (size_t)s_num_ents))
+	{
+		return -1;
+	}
+
+	return (int)((at - base) / sizeof(entity_t));
+}
+
+const struct rm_md5_s *
+RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin)
+{
+	const int i = RM_MD5_Ent(e);
+
+	*skin = NULL;
+
+	/* a custom skin, a player's, is made for the MD2 */
+	if (!mod->md5 || e->skin || ((i >= 0) && s_refused[i]))
+	{
+		return NULL;
+	}
+
+	*skin = RM_MD5_Skin(mod->md5, rm_alias_skin(e->skinnum, (const void *const *)mod->skins));
+	return (*skin && ((*skin)->texnum > 0)) ? mod->md5 : NULL;
+}
+
+const unsigned short *
+RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris)
+{
+	*nverts = md5->nverts;
+	*ntris = md5->nindices / 3;
+	return md5->idx;
+}
+
+void
+RM_MD5_Factors(int flags, int frame, int oldframe, const float *origin, const float *oldorigin, const float *angles,
+		float backlerp, int num_frames, rm_md5_factors_t *l)
+{
+	static const float one[3] = { 1, 1, 1 }, zero[3] = { 0, 0, 0 };
+	vec3_t delta, vectors[3];
+
+	l->frame = frame;
+	l->oldframe = oldframe;
+
+	if (!(flags & RF_WEAPONMODEL))
+	{
+		rm_alias_frames(&l->frame, &l->oldframe, num_frames, 1);
+	}
+
+	rm_alias_frames(&l->frame, &l->oldframe, num_frames, 0);
+	VectorSubtract(oldorigin, origin, delta);
+	AngleVectors((float *)angles, vectors[0], vectors[1], vectors[2]);
+	rm_alias_lerp_setup(one, zero, one, zero, r_lerpmodels->value ? backlerp : 0, delta, vectors[0], vectors[1],
+			vectors[2], l->move, l->frontv, l->backv);
+}
+
+/* MD2 frame frame's positions and normals of every mesh, one after another, from the cache; 0 when they are refused */
+static int
+RM_MD5_Frame(const struct rm_md5_s *md5, int frame, const float **pos, const float **nrm)
+{
+	float *data;
+
+	/* keyed by the MD2's frame: two of them may be one animation frame in two places */
+	if ((frame < 0) || (frame >= md5->num_at))
 	{
 		return 0;
 	}
 
-	/* one normal a point: MD5_SkinMesh sums a vertex's own triangles, and a texture seam splits a point's */
-	rm_md5_point_normals(md5->nverts, pos, md5->idx, md5->nindices, md5->same, s_sum, nrm);
+	switch (rm_md5c_get(&s_cache, md5, frame, (size_t)md5->nverts * 6 * sizeof(float), md5->work, &data))
+	{
+		case RM_MD5C_FULL:
+			return 0;
+
+		case RM_MD5C_HIT:
+			break;
+
+		case RM_MD5C_MISS:
+			if ((RM_MD5_Joints(md5, frame, NULL) != MD5_OK) ||
+				(RM_MD5_SkinJoints(md5, data, data + 3 * md5->nverts, NULL) != MD5_OK))
+			{
+				rm_md5c_forget(&s_cache, data);
+				return 0;
+			}
+
+			/* one normal a point: MD5_SkinMesh sums a vertex's own triangles, and a texture seam splits a point's */
+			rm_md5_point_normals(md5->nverts, data, md5->idx, md5->nindices, md5->same, s_sum, data + 3 * md5->nverts);
+			break;
+	}
+
+	*pos = data;
+	*nrm = data + 3 * md5->nverts;
 	return 1;
 }
 
-/* the frame and the old frame skinned and lerped into lerp (shell: pushed out along the frame's normals) */
+/*
+ * The positions an entity is drawn at, from the two skinned frames, and
+ * the frames' normals: for the ray-traced scene and the raster alike, so
+ * both hold the same bytes. 0 when a frame is refused.
+ */
 static int
-RM_MD5_Lerp(const struct rm_md5_s *md5, int frame, int oldframe, int shell, const float *move, const float *frontv,
-		const float *backv, float *cur, float *curn, float *old, float *oldn, float (*lerp)[4])
+RM_MD5_Lerp(const struct rm_md5_s *md5, const rm_md5_factors_t *l, int shell, float (*out)[4], const float **curn,
+		const float **oldn)
 {
-	if (!RM_MD5_SkinFrame(md5, frame, cur, curn))
+	const float *cur, *old;
+
+	if (!RM_MD5_Frame(md5, l->frame, &cur, curn) || !RM_MD5_Frame(md5, l->oldframe, &old, oldn))
 	{
 		return 0;
 	}
 
-	if (oldframe == frame)
+	rm_md5_lerp(md5->nverts, cur, old, *curn, shell, l->move, l->frontv, l->backv, out);
+	return 1;
+}
+
+int
+RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp_t *l, float *mins, float *maxs)
+{
+	const dmdl_t *h = (const dmdl_t *)e->model->extradata;
+	const float *pos, *nrm;
+	float (*out)[4] = NULL;
+	rm_md5_factors_t f;
+	long ofs = -1;
+
+	RM_MD5_Factors(e->flags, e->frame, e->oldframe, e->origin, e->oldorigin, e->angles, e->backlerp, h->num_frames, &f);
+
+	/* the frames first, held for the view from here: then the vertices' room, and nothing after it can refuse */
+	if ((mid > 0) && RM_MD5_Frame(md5, f.frame, &pos, &nrm) && RM_MD5_Frame(md5, f.oldframe, &pos, &nrm))
 	{
-		memcpy(old, cur, (size_t)md5->nverts * 3 * sizeof(float));
-		memcpy(oldn, curn, (size_t)md5->nverts * 3 * sizeof(float));
+		out = rmb_rt_skin_take(md5->nverts, md5->nindices / 3, &ofs);
 	}
-	else if (!RM_MD5_SkinFrame(md5, oldframe, old, oldn))
+
+	if (!out || !RM_MD5_Lerp(md5, &f, 0, out, &pos, &nrm))
 	{
+		const int i = RM_MD5_Ent(e);
+
+		if (i >= 0)
+		{
+			s_refused[i] = 1;
+		}
+
+		s_traced_md2++;
 		return 0;
 	}
 
-	rm_md5_lerp(md5->nverts, cur, old, curn, shell, move, frontv, backv, lerp);
+	l->mid = mid;
+	l->skin = ofs;
+	rm_rt_box_grow((const float (*)[4])out, md5->nverts, mins, maxs);
+	s_traced++;
 	return 1;
 }
 
 long
-RM_MD5_Emit(const struct rm_md5_s *md5, int frame, int oldframe, int shell, const float *move, const float *frontv,
-		const float *backv, int row, const float *shadelight, int shell_rgb, const byte *minlight, const byte *gamma,
-		byte alpha, rm_avert_t *out, long vcap, unsigned short *idx, long icap, long *nidx)
+RM_MD5_Emit(const struct rm_md5_s *md5, const rm_md5_factors_t *l, int shell, int row, const float *shadelight,
+		int shell_rgb, const byte *minlight, const byte *gamma, byte alpha, rm_avert_t *out, long vcap,
+		unsigned short *idx, long icap, long *nidx)
 {
 	long i;
 
 	*nidx = 0;
 
 	if ((md5->nverts > vcap) || (md5->nindices > icap) ||
-		!RM_MD5_Lerp(md5, frame, oldframe, shell, move, frontv, backv, s_cur, s_curn, s_old, s_oldn, s_lerp))
+		!RM_MD5_Lerp(md5, l, shell, s_lerp, &s_curn, &s_oldn))
 	{
 		return -1;
 	}
@@ -537,10 +681,11 @@ RM_MD5_Emit(const struct rm_md5_s *md5, int frame, int oldframe, int shell, cons
 }
 
 int
-RM_MD5_Extra(const struct rm_md5_s *md5, int prev, int pframe, int poframe, int shell, const float *pmove,
-		const float *pfrontv, const float *pbackv, float backlerp, long nv, rm_gb_avx_t *out)
+RM_MD5_Extra(const struct rm_md5_s *md5, const rm_md5_factors_t *p, int shell, float backlerp, long nv,
+		rm_gb_avx_t *out)
 {
-	const float (*p)[4] = (const float (*)[4])s_lerp;
+	const float (*prev)[4] = (const float (*)[4])s_lerp;
+	const float *pn, *pon;
 	long i;
 
 	if (nv != md5->nverts)
@@ -548,26 +693,34 @@ RM_MD5_Extra(const struct rm_md5_s *md5, int prev, int pframe, int poframe, int 
 		return 0;
 	}
 
-	/* the matched entity's frames lerped as this frame's (RM_MD5_Emit's when there is no match) */
-	if (prev)
+	/* the matched entity's frames lerped as this frame's; RM_MD5_Emit's when there is no match or no room for them */
+	if (p && RM_MD5_Lerp(md5, p, shell, s_plerp, &pn, &pon))
 	{
-		if (!RM_MD5_Lerp(md5, pframe, poframe, shell, pmove, pfrontv, pbackv, s_pcur, s_pn, s_pold, s_pon, s_plerp))
-		{
-			return 0;
-		}
-
-		p = (const float (*)[4])s_plerp;
+		prev = (const float (*)[4])s_plerp;
 	}
 
 	for (i = 0; i < nv; i++)
 	{
-		out[i].prev[0] = p[i][0];
-		out[i].prev[1] = p[i][1];
-		out[i].prev[2] = p[i][2];
+		out[i].prev[0] = prev[i][0];
+		out[i].prev[1] = prev[i][1];
+		out[i].prev[2] = prev[i][2];
 		out[i].prev[3] = 1.0f;
 		rm_md5_normal_lerp(&s_curn[3 * i], &s_oldn[3 * i], backlerp, out[i].normal);
 		out[i].normal[3] = 0.0f;
 	}
 
 	return 1;
+}
+
+void
+RM_MD5_Stats(int print)
+{
+	char line[RM_STATS_LINE];
+
+	if (rm_md5c_format(&s_cache, s_traced, s_traced_md2, line, sizeof(line)) && print)
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+
+	s_traced = s_traced_md2 = 0;
 }

@@ -14,9 +14,10 @@
  * files to the skinned positions. The files are made here, under the
  * infantry's name and with its frame counts, so a shipped range, an
  * md5scale and the shifts all apply at once. The positions are read
- * through RM_MD5_Joints and RM_MD5_SkinJoints, which every reader of a
- * frame goes through. The engine's filesystem, the console and the images
- * are stubs; no game data is used.
+ * through RM_MD5_Joints and RM_MD5_SkinJoints, and through RM_MD5_Frame,
+ * the cache every draw and the ray-traced scene read. The engine's
+ * filesystem, the console, the images and the draw's own steps are stubs;
+ * no game data is used.
  *
  * =======================================================================
  */
@@ -115,6 +116,69 @@ rm_alias_color(float l, const float *shadelight, int shell, const unsigned char 
 	(void)gamma;
 	(void)alpha;
 	(void)rgba;
+}
+
+/* the steps of a draw and of the scene after the skinned frames, which no test here takes: tests/metal/rm_md5_test.c does */
+cvar_t *r_lerpmodels;
+
+void
+rm_alias_frames(int *frame, int *oldframe, int numframes, int cull)
+{
+	(void)frame;
+	(void)oldframe;
+	(void)numframes;
+	(void)cull;
+}
+
+int
+rm_entity_count(long n)
+{
+	return (int)n;
+}
+
+int
+rm_alias_skin(int skinnum, const void *const *skins)
+{
+	(void)skinnum;
+	(void)skins;
+	return 0;
+}
+
+void
+rm_alias_lerp_setup(const float *fscale, const float *ftranslate, const float *oscale, const float *otranslate,
+		float backlerp, const float *delta, const float *forward, const float *right, const float *up, float *move,
+		float *frontv, float *backv)
+{
+	(void)fscale;
+	(void)ftranslate;
+	(void)oscale;
+	(void)otranslate;
+	(void)backlerp;
+	(void)delta;
+	(void)forward;
+	(void)right;
+	(void)up;
+	(void)move;
+	(void)frontv;
+	(void)backv;
+}
+
+float
+(*rmb_rt_skin_take(long nv, long ntris, long *ofs))[4]
+{
+	(void)nv;
+	(void)ntris;
+	*ofs = -1;
+	return NULL;
+}
+
+void
+rm_rt_box_grow(const float (*v)[4], long n, float *mins, float *maxs)
+{
+	(void)v;
+	(void)n;
+	(void)mins;
+	(void)maxs;
 }
 
 /* ---- the model: a body on the root, an arm on its child ---- */
@@ -329,6 +393,79 @@ TEST(rm_md5load_frames_sizes_and_shifts)
 	/* a frame the MD2 does not have, though the animation does */
 	T_CHECK(RM_MD5_Joints(l_mod.md5, L_MD2, &err) != MD5_OK);
 	T_CHECK(RM_MD5_Joints(l_mod.md5, -1, &err) != MD5_OK);
+	l_close();
+}
+
+/* what the draws and the scene read is the same, skinned or found in the cache, and each MD2 frame has its own place there */
+TEST(rm_md5load_cache_holds_the_placed_frames)
+{
+	const float *pos, *nrm;
+	float p[3];
+	int f, i, j, pass, bad = 0;
+
+	l_scalefile = l_scale;
+	l_noskin = 0;
+	l_open("models/monsters/infantry/tris.md2", L_MD2);
+
+	if (!l_mod.md5)
+	{
+		t_fail(__FILE__, __LINE__, "not loaded: %s", l_lines);
+		return;
+	}
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		RM_MD5_View(NULL);
+
+		for (f = 0; f < L_MD2; f++)
+		{
+			if (!RM_MD5_Frame(l_mod.md5, f, &pos, &nrm))
+			{
+				t_fail(__FILE__, __LINE__, "frame %d is refused", f);
+				break;
+			}
+
+			for (i = 0; i < 8; i++)
+			{
+				l_vertex(f, i / 4, i % 4, p);
+
+				for (j = 0; j < 3; j++)
+				{
+					if (!(fabsf(pos[3 * i + j] - p[j]) < 1e-3f) && (bad++ < 4))
+					{
+						t_fail(__FILE__, __LINE__, "pass %d frame %d vertex %d axis %d: %g, want %g", pass, f, i, j,
+								pos[3 * i + j], p[j]);
+					}
+				}
+			}
+		}
+	}
+
+	T_EQ_INT(bad, 0);
+	T_EQ_INT((int)s_cache.skinned, L_MD2);
+	T_EQ_INT((int)s_cache.reused, L_MD2);
+	T_CHECK(!RM_MD5_Frame(l_mod.md5, L_MD2, &pos, &nrm));
+	T_CHECK(!RM_MD5_Frame(l_mod.md5, -1, &pos, &nrm));
+
+	/* two MD2 frames of one animation frame, as the launchers have, in two places */
+	RM_MD5_Free(l_mod.md5);
+	l_mod.md5 = NULL;
+	RM_MD5_Load(&l_mod);
+	T_CHECK(l_mod.md5 != NULL);
+
+	if (l_mod.md5)
+	{
+		float x;
+
+		l_mod.md5->at[11] = l_mod.md5->at[10];
+		l_mod.md5->at[11].shift[0] += 5;
+		RM_MD5_View(NULL);
+		T_CHECK(RM_MD5_Frame(l_mod.md5, 10, &pos, &nrm));
+		x = pos[0];
+		T_CHECK(RM_MD5_Frame(l_mod.md5, 11, &pos, &nrm));
+		T_CHECK(fabsf(pos[0] - x - 5) < 1e-3f);
+	}
+
 	l_close();
 }
 

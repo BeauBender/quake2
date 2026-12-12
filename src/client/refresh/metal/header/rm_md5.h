@@ -153,13 +153,11 @@ void rm_md5_md2_box(long n, const unsigned char *v, const float *scale, const fl
 void rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_t *at);
 
 /*
- * Whether a model that has an MD5 draws it in a frame: 0 while RT-primary
- * lights the alias models (traced, RM_TracedModels) for all but the view
- * weapon (weapon). The ray-traced scene holds the MD2, so a point of the
- * MD5 inside that hull would be in its shadow. The weapon is not in that
- * scene while the models are traced (rm_rtm_gunshadow).
+ * What skinning one frame of the model costs, for the cache's bound on a
+ * view (RM_MD5C_WORK, rm_md5cache.h): one for each vertex, each vertex's
+ * weights (two vertices may name the same ones) and each triangle.
  */
-int rm_md5_drawn(int traced, int weapon);
+unsigned long rm_md5_work(const md5_model_t *model);
 
 /*
  * The model's triangles as one index list: each mesh's after the

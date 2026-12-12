@@ -28,7 +28,9 @@ tested in `tests/unit/test_md5.c` on generated files), the Metal
 renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 (TASK270, the C library and `md5.h` alone, tested in
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
-`tests/unit/test_rm_md5load.c`), and the
+`tests/unit/test_rm_md5load.c`) and its cache of skinned frames
+`src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
+`tests/unit/test_rm_md5cache.c`), and the
 software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only

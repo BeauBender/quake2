@@ -663,13 +663,17 @@ TEST(rm_md5_place_bound)
 	t_model_free(&m);
 }
 
-TEST(rm_md5_traced_frames)
+TEST(rm_md5_work_counted)
 {
-	/* lit by the rays, a world model is the MD2 the traced scene holds; the view weapon is in no traced scene */
-	T_EQ_INT(rm_md5_drawn(0, 0), 1);
-	T_EQ_INT(rm_md5_drawn(0, 1), 1);
-	T_EQ_INT(rm_md5_drawn(1, 0), 0);
-	T_EQ_INT(rm_md5_drawn(1, 1), 1);
+	md5_model_t m;
+
+	/* three meshes of 4 vertices and 5 triangles, and two vertices' weights, the same ones named twice */
+	t_model(&m, 3, 4, 5);
+	T_EQ_INT(rm_md5_work(&m), 27);
+	m.meshes[0].verts[1].num_weights = 3;
+	m.meshes[2].verts[3].num_weights = 16;
+	T_EQ_INT(rm_md5_work(&m), 46);
+	t_model_free(&m);
 }
 
 TEST(rm_md5_index_list)
