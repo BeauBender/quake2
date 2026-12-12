@@ -163,16 +163,18 @@ rm_md5c_drop(rm_md5_cache_t *c, const void *model)
 }
 
 int
-rm_md5c_format(rm_md5_cache_t *c, unsigned long traced, unsigned long traced_md2, char *buf, size_t len)
+rm_md5c_format(rm_md5_cache_t *c, unsigned long traced, unsigned long traced_md2, unsigned long noroom, char *buf,
+		size_t len)
 {
 	int n = 0;
 
-	if (c->skinned || c->reused || c->refused)
+	if (c->skinned || c->reused || c->refused || noroom)
 	{
 		n = snprintf(buf, len, "ref_metal: metal_stats: md5: %lu frames skinned, %lu reused, %lu evicted, %lu refused; "
 				"busiest view %lu of %lu units of skinning, at most %zu of %zu bytes; "
-				"ray-traced scene: %lu from the MD5, %lu refused and from the MD2", c->skinned, c->reused, c->evicted,
-				c->refused, c->busiest, RM_MD5C_WORK, c->peak, RM_MD5C_BYTES, traced, traced_md2);
+				"ray-traced scene: %lu from the MD5, %lu refused and from the MD2; "
+				"%lu entities drawn from the MD2 for want of room in the frame ring", c->skinned, c->reused, c->evicted,
+				c->refused, c->busiest, RM_MD5C_WORK, c->peak, RM_MD5C_BYTES, traced, traced_md2, noroom);
 	}
 
 	c->skinned = c->reused = c->evicted = c->refused = c->busiest = 0;

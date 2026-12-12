@@ -1129,6 +1129,18 @@ typedef struct
 int rm_alias_region(mtl_ring_t *ring, long nv, long ni, rm_region_t *r);
 
 /*
+ * Room of the ring for a draw to come (FIX357). rm_ring_hold takes n bytes,
+ * rounded up to MTL_RING_ALIGN, off the end of ring, so no other allocation
+ * finds them, and adds them to *held: 1; or 0, with nothing changed, when n
+ * is 0 or less than n and keep are left after the next region's start.
+ * rm_ring_release gives n back, at most what is held, just before the draw
+ * takes them by rm_alias_region. n is the sum of the draw's regions, each
+ * rounded up the same way.
+ */
+int rm_ring_hold(mtl_ring_t *ring, size_t *held, size_t n, size_t keep);
+void rm_ring_release(mtl_ring_t *ring, size_t *held, size_t n);
+
+/*
  * The n regions of a file that a loader copies into its hunk at their own
  * offsets, region i bytes[i] long at ofs[i]: 1 when every one starts at
  * header or later (an empty one too) and no two share a byte (an empty one
@@ -1529,6 +1541,12 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  * against the most characters one frame can queue, a full console.
  */
 #define RMB_RING_BYTES (8u << 20)
+
+/*
+ * What the MD5 models (FIX357) leave of it for the rest of the frame: the
+ * world's indices, the MD2s, the effects and the 2D drawing.
+ */
+#define RMB_RING_KEEP (2u << 20)
 
 /* The device and the queue, and the capabilities. 0 with err filled on failure. */
 int rmb_open(rmb_caps_t *caps, char *err, size_t errlen);
@@ -2202,5 +2220,14 @@ typedef struct
  */
 int rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsigned long ni,
 		const rmb_alias_draw_t *d, const float *mvp, const rm_viewport_t *vp);
+
+/*
+ * n bytes of the open frame's ring held for a later rmb_draw_alias, with
+ * RMB_RING_KEEP left beside them (rm_ring_hold): 0 when there is no such
+ * room or no open frame. rmb_ring_release gives them back, the most that is
+ * held, just before that draw. A new frame holds nothing.
+ */
+int rmb_ring_hold(size_t n);
+void rmb_ring_release(size_t n);
 
 #endif /* RM_RMB_H */

@@ -430,15 +430,20 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 			rm_rtm_tag_verts(s_verts, nv, tf, extra);
 		}
 
+		RM_MD5_Release(currententity, 0);
 		ok = rmb_draw_alias(s_verts, (unsigned)nv, s_idx, (unsigned long)ni, &d, mvp, &view->vp);
 		RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	}
 
 	/* gl1 draws the shadow after the model, never for a translucent one or the view weapon */
-	if ((s_pass_mode != RM_ALIAS_MODEL) && rm_shadow_drawn(e.flags, gl_shadows->value) &&
-		!R_DrawAliasShadow(&e, view, nv, ni))
+	if ((s_pass_mode != RM_ALIAS_MODEL) && rm_shadow_drawn(e.flags, gl_shadows->value))
 	{
-		ok = 0;
+		RM_MD5_Release(currententity, 1);
+
+		if (!R_DrawAliasShadow(&e, view, nv, ni))
+		{
+			ok = 0;
+		}
 	}
 
 	return ok;

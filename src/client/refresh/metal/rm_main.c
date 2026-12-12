@@ -1528,6 +1528,8 @@ RI_RenderFrame(refdef_t *fd)
 		R_SetLightLevel(NULL);
 	}
 
+	RM_MD5_ViewEnd();
+
 	if (rm_presentation == RM_PRES_RETRO)
 	{
 		R_RetroFinish(fd);
