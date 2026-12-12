@@ -12,7 +12,11 @@
  *    for, not the one just selected;
  *  - a greyed item cannot be changed by Left, Right or Enter;
  *  - the scale item's "custom" entry exists only while the cvar holds a
- *    value that is not a step, and stepping never lands on it.
+ *    value that is not a step, and stepping never lands on it;
+ *  - the pointer (TASK175 slice 2c-3): a press finds the item drawn under
+ *    it, for every type of item and at any menu scale, and nothing between
+ *    or outside the items; it activates what Enter activates, and never a
+ *    greyed item.
  */
 
 #include <math.h>
@@ -184,7 +188,22 @@ Q_strlcpy(char *d, const char *s, int n)
 void Q_strdel(char *s, size_t i, size_t n) { (void)s; (void)i; (void)n; }
 size_t Q_strins(char *d, const char *s, size_t i, size_t n) { (void)d; (void)s; (void)i; (void)n; return 0; }
 qboolean Q_strisnum(const char *s) { (void)s; return false; }
-void Draw_CharScaled(int x, int y, int n, float s) { (void)x; (void)y; (void)n; (void)s; }
+/* TASK175: what was drawn, so the pointer's boxes are held to the drawing */
+static int drawn, drawn_x[512], drawn_y[512];
+void
+Draw_CharScaled(int x, int y, int n, float s)
+{
+	(void)n;
+	(void)s;
+
+	if (drawn < (int)(sizeof(drawn_x) / sizeof(drawn_x[0])))
+	{
+		drawn_x[drawn] = x;
+		drawn_y[drawn] = y;
+	}
+
+	drawn++;
+}
 void Draw_Fill(int x, int y, int w, int h, int c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 void Draw_PicScaled(int x, int y, const char *p, float s) { (void)x; (void)y; (void)p; (void)s; }
 void IN_GetClipboardText(char *o, size_t n) { (void)o; (void)n; }
@@ -2085,6 +2104,266 @@ test_optimizer_screen(void)
 	opt_state_b.side = 0;
 }
 
+/* ---- the pointer (TASK175 slice 2c-3) ---- */
+
+static menuframework_s pt_menu;
+static menuaction_s pt_left, pt_right, pt_bind, pt_grey;
+static menuseparator_s pt_sep;
+static menulist_s pt_spin, pt_greyspin, pt_list;
+static menuslider_s pt_slider;
+static menufield_s pt_field;
+static menubitmap_s pt_bitmap, pt_plaque;
+static int pt_calls, pt_lastkey;
+
+static void PtCall(void *self) { (void)self; pt_calls++; }
+static void PtOwner(void *self) { (void)self; }
+
+/* the key function: what the press sent; Enter selects, as Default_MenuKey does */
+static const char *
+PtKey(menuframework_s *m, int key)
+{
+	pt_lastkey = key;
+
+	return (key == K_ENTER && Menu_SelectItem(m)) ? menu_move_sound : NULL;
+}
+
+static void
+PtAdd(void *item, int type, unsigned flags, const char *name, int x, int y)
+{
+	menucommon_s *c = item;
+
+	c->type = type;
+	c->flags = flags;
+	c->name = name;
+	c->x = x;
+	c->y = y;
+	c->callback = PtCall;
+	Menu_AddItem(&pt_menu, item);
+}
+
+enum { PT_LEFT, PT_RIGHT, PT_SEP, PT_SPIN, PT_SLIDER, PT_FIELD, PT_BIND, PT_GREY, PT_GREYSPIN, PT_PLAQUE, PT_BITMAP, PT_LIST };
+
+/* one menu with an item of every type, at menu position 320 pixels, 10 units */
+static void
+PtOpen(float scale)
+{
+	static const char *choices[] = { "one", "two", "three", NULL };
+	static const char *rows[] = { "aa", "bbbb", NULL };
+
+	test_scale = scale;
+	memset(&pt_menu, 0, sizeof(pt_menu));
+	pt_menu.x = 320;
+	pt_menu.y = 10;
+	pt_menu.key = PtKey;
+	PtAdd(&pt_left, MTYPE_ACTION, QMF_LEFT_JUSTIFY, "left", 0, 0);
+	PtAdd(&pt_right, MTYPE_ACTION, 0, "right", 0, 10);
+	PtAdd(&pt_sep, MTYPE_SEPARATOR, 0, "title", 0, 20);
+	pt_spin.itemnames = choices;
+	pt_spin.curvalue = 0;
+	PtAdd(&pt_spin, MTYPE_SPINCONTROL, 0, "spin", 0, 40);
+	pt_slider.cvar = "pt_slide";
+	pt_slider.minvalue = 0;
+	pt_slider.maxvalue = 1;
+	SetCv("pt_slide", "0.5");
+	PtAdd(&pt_slider, MTYPE_SLIDER, 0, "slider", 0, 50);
+	pt_field.visible_length = 8;
+	pt_field.length = 8;
+	PtAdd(&pt_field, MTYPE_FIELD, 0, "field", 0, 70);
+	PtAdd(&pt_bind, MTYPE_ACTION, QMF_GRAYED, "bind", 0, 90);
+	pt_bind.generic.ownerdraw = PtOwner;
+	PtAdd(&pt_grey, MTYPE_ACTION, QMF_GRAYED, "grey", 0, 100);
+	pt_greyspin.itemnames = choices;
+	pt_greyspin.curvalue = 0;
+	PtAdd(&pt_greyspin, MTYPE_SPINCONTROL, QMF_GRAYED, "greyspin", 0, 110);
+	pt_plaque.width = 20;
+	pt_plaque.height = 40;
+	PtAdd(&pt_plaque, MTYPE_BITMAP, QMF_INACTIVE, "plaque", 10, 130);
+	pt_bitmap.width = 60;
+	pt_bitmap.height = 20;
+	PtAdd(&pt_bitmap, MTYPE_BITMAP, 0, "bitmap", 40, 130);
+	pt_list.itemnames = rows;
+	PtAdd(&pt_list, MTYPE_LIST, 0, "list", 0, 150);
+	pt_calls = pt_lastkey = 0;
+}
+
+/* The item at ux units right of the menu's x and uy units below its y. */
+static int
+PtHit(float ux, float uy)
+{
+	return Menu_HitTest(&pt_menu, pt_menu.x + ux * test_scale, (pt_menu.y + uy) * test_scale, test_scale);
+}
+
+static void
+test_pointer_hits_every_type(void)
+{
+	for (int scale = 1; scale <= 4; scale++)
+	{
+		PtOpen(scale);
+
+		/* left justified: from -16 to the right, 8 a letter; the edges */
+		CHECK(PtHit(-16, 0) == PT_LEFT, "scale %d: the first pixel of the text", scale);
+		CHECK(PtHit(-16.5f, 0) == -1, "scale %d: left of the text", scale);
+		CHECK(PtHit(15.5f, 7) == PT_LEFT, "scale %d: the last letter", scale);
+		CHECK(PtHit(16, 0) == -1, "scale %d: right of the text", scale);
+		CHECK(PtHit(0, -1) == PT_LEFT, "scale %d: half the gap above", scale);
+		CHECK(PtHit(0, -1.5f) == -1, "scale %d: above the first item", scale);
+
+		/* to the left of -8, 8 a letter */
+		CHECK(PtHit(-48, 14) == PT_RIGHT && PtHit(-8.5f, 14) == PT_RIGHT, "scale %d: right justified", scale);
+		CHECK(PtHit(-48.5f, 14) == -1 && PtHit(-8, 14) == -1, "scale %d: beside it", scale);
+
+		/* rows 10 apart meet in the middle of their gap */
+		CHECK(PtHit(-12, 8.5f) == PT_LEFT && PtHit(-12, 9) == PT_RIGHT, "scale %d: no dead line in a list", scale);
+
+		CHECK(PtHit(-12, 24) == -1, "scale %d: a separator is no item", scale);
+		CHECK(PtHit(-12, 34) == -1, "scale %d: the gap between two groups", scale);
+
+		CHECK(PtHit(-20, 44) == PT_SPIN && PtHit(0, 44) == PT_SPIN && PtHit(39, 44) == PT_SPIN, "scale %d: spin", scale);
+		CHECK(PtHit(40, 44) == -1, "scale %d: right of the spin's value", scale);
+		CHECK(PtHit(-20, 54) == PT_SLIDER && PtHit(100, 54) == PT_SLIDER, "scale %d: slider", scale);
+		CHECK(PtHit(160, 54) == -1, "scale %d: right of the slider's number", scale);
+		CHECK(PtHit(20, 65.5f) == PT_FIELD && PtHit(90, 82) == PT_FIELD, "scale %d: the field's frame", scale);
+		CHECK(PtHit(96, 74) == -1 && PtHit(20, 64) == -1, "scale %d: outside the field", scale);
+		CHECK(PtHit(60, 94) == PT_BIND, "scale %d: the binding drawn beside its action", scale);
+
+		/* greyed: found, so its reason can be shown */
+		CHECK(PtHit(-12, 104) == PT_GREY && PtHit(20, 114) == PT_GREYSPIN, "scale %d: greyed", scale);
+
+		CHECK(PtHit(-12, 154) == PT_LIST, "scale %d: list", scale);
+		CHECK(PtHit(-12, 220) == -1, "scale %d: below the menu", scale);
+
+		/* a bitmap does not move with its menu */
+		CHECK(Menu_HitTest(&pt_menu, 40 * scale, 130 * scale, scale) == PT_BITMAP &&
+			Menu_HitTest(&pt_menu, 99 * scale, 149 * scale, scale) == PT_BITMAP, "scale %d: bitmap", scale);
+		CHECK(Menu_HitTest(&pt_menu, 100 * scale, 140 * scale, scale) == -1, "scale %d: beside the bitmap", scale);
+		CHECK(Menu_HitTest(&pt_menu, 15 * scale, 140 * scale, scale) == -1, "scale %d: an inactive bitmap", scale);
+	}
+
+	/* a menu taller than the screen starts above it */
+	PtOpen(2);
+	pt_menu.y = -45;
+	CHECK(Menu_HitTest(&pt_menu, 320, 0, 2) == PT_SPIN, "the row at the top edge");
+	CHECK(Menu_HitTest(&pt_menu, 320 - 24, -86, 2) == PT_LEFT, "off the screen, the box is still the item's");
+
+	PtOpen(1);
+	CHECK(Menu_HitTest(&pt_menu, -1, -1, 1) == -1, "no position");
+	CHECK(Menu_HitTest(&pt_menu, -1e30f, 14, 1) == -1 && Menu_HitTest(&pt_menu, 1e30f, 1e30f, 1) == -1, "huge");
+	CHECK(Menu_HitTest(&pt_menu, NAN, NAN, 1) == -1, "not a number");
+	pt_menu.nitems = 0;
+	CHECK(PtHit(0, 0) == -1, "a menu that draws itself has no item");
+	test_scale = 1;
+}
+
+/* Every letter the real pages draw for an item is inside that item's box. */
+static void
+CheckDrawnIsHit(menuframework_s *m, float scale)
+{
+	for (int i = 0; i < m->nitems; i++)
+	{
+		const menucommon_s *c = m->items[i];
+		menuframework_s one = *m;
+		int miss = 0;
+
+		if (c->type == MTYPE_SEPARATOR || (c->flags & QMF_INACTIVE))
+		{
+			continue;
+		}
+
+		one.nitems = 1;
+		one.items[0] = m->items[i];
+		one.cursor = -1;
+		one.statusbar = NULL;
+		drawn = 0;
+		Menu_Draw(&one);
+		CHECK(drawn > 0 && drawn <= 512, "%s: %d letters", c->name ? c->name : "", drawn);
+
+		for (int k = 0; k < drawn && k < 512; k++)
+		{
+			miss += Menu_HitTest(m, drawn_x[k] + 4 * scale, drawn_y[k] + 4 * scale, scale) != i;
+		}
+
+		CHECK(miss == 0, "scale %g: %d of %d letters of \"%s\" are not its", scale, miss, drawn, c->name ? c->name : "");
+	}
+}
+
+static void
+test_pointer_boxes_are_what_is_drawn(void)
+{
+	const viddef_t was = viddef;
+
+	for (int scale = 1; scale <= 4; scale += 3)
+	{
+		test_scale = scale;
+		viddef.width = 640 * scale;
+		viddef.height = 360 * scale;
+		Reset();
+		Open("metal", "15");
+		CheckDrawnIsHit(main_menu, scale);
+		CheckDrawnIsHit(sub_menu, scale);
+	}
+
+	viddef = was;
+	test_scale = 1;
+}
+
+static const char *
+PtPress(float ux, float uy)
+{
+	pt_calls = pt_lastkey = 0;
+
+	return Menu_PointerPress(&pt_menu, pt_menu.x + ux * test_scale, (pt_menu.y + uy) * test_scale);
+}
+
+static void
+test_pointer_press(void)
+{
+	PtOpen(2);
+	pt_menu.cursor = PT_LEFT;
+
+	CHECK(PtPress(-12, 14) && pt_menu.cursor == PT_RIGHT && pt_lastkey == K_ENTER && pt_calls == 1, "an action is selected as by Enter");
+	CHECK(!PtPress(-12, 34) && pt_menu.cursor == PT_RIGHT && !pt_lastkey && !pt_calls, "no item: nothing, not the current item");
+	CHECK(!PtPress(-12, 24) && pt_menu.cursor == PT_RIGHT && !pt_lastkey && !pt_calls, "a separator: nothing");
+
+	/* greyed: the cursor goes there, for the reason, and nothing is done */
+	PtPress(-12, 104);
+	CHECK(pt_menu.cursor == PT_GREY && pt_calls == 0, "a greyed action is not activated");
+	PtPress(20, 114);
+	CHECK(pt_menu.cursor == PT_GREYSPIN && pt_calls == 0 && pt_greyspin.curvalue == 0, "a greyed spin control is not stepped");
+	pt_slider.generic.flags |= QMF_GRAYED;
+	PtPress(100, 54);
+	CHECK(pt_menu.cursor == PT_SLIDER && pt_calls == 0 && Writes("pt_slide") == 0, "a greyed slider is not moved");
+	pt_slider.generic.flags &= ~QMF_GRAYED;
+
+	/* a spin control: the next choice, and the first after the last */
+	for (int i = 1; i <= 3; i++)
+	{
+		CHECK(PtPress(20, 44) && pt_menu.cursor == PT_SPIN && pt_spin.curvalue == i % 3 && pt_calls == 1, "press %d: choice %d", i, pt_spin.curvalue);
+	}
+	{
+		static const char *none[] = { NULL };
+
+		pt_spin.itemnames = none;
+		CHECK(!Menu_PointerPress(&pt_menu, pt_menu.x - 40, (pt_menu.y + 44) * 2) && pt_spin.curvalue == 0, "no choices");
+		pt_spin.itemnames = NULL;
+		PtPress(-20, 44);
+		CHECK(pt_spin.curvalue == 0 && pt_calls == 0, "no list");
+	}
+
+	/* a slider: one step towards the press; its name only takes the cursor */
+	PtPress(100, 54);
+	CHECK(fabs(Cvar_VariableValue("pt_slide") - 0.6) < 0.001 && pt_calls == 1, "right of the knob: %g", Cvar_VariableValue("pt_slide"));
+	PtPress(20, 54);
+	PtPress(20, 54);
+	CHECK(fabs(Cvar_VariableValue("pt_slide") - 0.4) < 0.001, "left of the knob: %g", Cvar_VariableValue("pt_slide"));
+	PtPress(-20, 54);
+	CHECK(fabs(Cvar_VariableValue("pt_slide") - 0.4) < 0.001 && pt_calls == 0, "on the name: %g", Cvar_VariableValue("pt_slide"));
+
+	/* a field takes the cursor, so the keyboard is for it */
+	PtPress(40, 74);
+	CHECK(pt_menu.cursor == PT_FIELD && pt_lastkey == K_ENTER, "field");
+	test_scale = 1;
+}
+
 int
 main(void)
 {
@@ -2117,6 +2396,9 @@ main(void)
 	test_colorspace_choice_is_pending();
 	test_hdr_tuning_rows();
 	test_optimizer_screen();
+	test_pointer_hits_every_type();
+	test_pointer_boxes_are_what_is_drawn();
+	test_pointer_press();
 
 	printf("videomenu_test: %d checks, %d failed\n", checks, failed);
 
