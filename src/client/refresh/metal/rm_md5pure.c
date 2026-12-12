@@ -39,6 +39,31 @@ static const float rm_md5_anorms[][3] = {
 #define RM_MD5_OPPOSITE 0.999f  /* two unit normals are opposite below minus this dot product: 2.6 degrees */
 #define RM_MD5_SIDES_MAX 64     /* a point of more vertices is not looked at for a sheet: the look costs their square */
 #define RM_MD5_CANCEL 1e-3      /* a point's normals cancel below this part of their summed lengths */
+#define RM_MD5_NEAR 3.0f        /* units: a box's middle or half size this far off its MD2's is the same */
+#define RM_MD5_PLACE_MAX (1l << 24)     /* the weights and triangles the load skins to place a model's frames */
+
+/* the models that ship an md5scale */
+static const char *const rm_md5_scales[] = {
+	"models/monsters/blackwidow2/tris.md2",
+	"models/monsters/boss3/rider/tris.md2",
+	"models/monsters/brain/tris.md2",
+	"models/monsters/flyer/tris.md2",
+	"models/monsters/gunner/tris.md2",
+	"models/monsters/infantry/tris.md2",
+	"models/monsters/tank/tris.md2",
+	"models/weapons/v_handgr/tris.md2",
+	"models/weapons/v_tesla/tris.md2",
+	NULL
+};
+
+const rm_md5_range_t rm_md5_ranges[] = {
+	/* the first attack was animated anew, the old one kept as the third */
+	{ "models/monsters/infantry/tris.md2", 207, 264, 184, 15, 217, "attak101", "attak115" },
+	/* a frame before these is gone, and the last is there twice */
+	{ "models/weapons/v_launch/tris.md2", 66, 66, 7, 11, 6, "pow01", "pow11" },
+	{ "models/weapons/v_plaunch/tris.md2", 66, 66, 7, 11, 6, "pow01", "pow11" },
+	{ NULL, 0, 0, 0, 0, 0, NULL, NULL }
+};
 
 const char *
 rm_md5_why_text(rm_md5_why_t why)
@@ -57,6 +82,8 @@ rm_md5_why_text(rm_md5_why_t why)
 			return "an empty file";
 		case RM_MD5_TOOBIG:
 			return "a file over the MD5 parser's 16 MB";
+		case RM_MD5_NOSCALE:
+			return "no md5scale";
 		case RM_MD5_PARSE:
 			return "refused by the MD5 parser";
 		case RM_MD5_EMPTY:
@@ -113,13 +140,13 @@ rm_md5_join(char *out, size_t size, const char *dir, size_t dirlen, const char *
 }
 
 int
-rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size)
+rm_md5_paths(const char *md2, char *mesh, char *anim, char *scale, size_t size)
 {
 	size_t len = strlen(md2), dirlen = rm_md5_dirlen(md2);
 
 	if (size)
 	{
-		mesh[0] = anim[0] = '\0';
+		mesh[0] = anim[0] = scale[0] = '\0';
 	}
 
 	/* "<dir><base>.md2" with a base of one byte or more */
@@ -129,13 +156,30 @@ rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size)
 	}
 
 	if (!rm_md5_join(mesh, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5mesh") ||
-		!rm_md5_join(anim, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5anim"))
+		!rm_md5_join(anim, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5anim") ||
+		!rm_md5_join(scale, size, md2, dirlen, md2 + dirlen, len - 4 - dirlen, ".md5scale"))
 	{
-		mesh[0] = anim[0] = '\0';
+		mesh[0] = anim[0] = scale[0] = '\0';
 		return 0;
 	}
 
 	return 1;
+}
+
+int
+rm_md5_has_scale(const char *md2)
+{
+	int i;
+
+	for (i = 0; rm_md5_scales[i]; i++)
+	{
+		if (!strcmp(rm_md5_scales[i], md2))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
 }
 
 rm_md5_why_t
@@ -243,10 +287,149 @@ rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, 
 	return RM_MD5_OK;
 }
 
-int
-rm_md5_frame(int frame, int md5_frames)
+/* whether range r is for this model and animation: its counts, and the names at its two ends */
+static int
+rm_md5_range_is(const rm_md5_range_t *r, const char *model, const char *names, size_t stride, int md2_frames,
+		int md5_frames)
 {
-	return ((frame >= 0) && (frame < md5_frames)) ? frame : -1;
+	return !strcmp(r->model, model) && (r->md2_frames == md2_frames) && (r->md5_frames == md5_frames) &&
+		   !strncmp(names + (size_t)r->first * stride, r->first_name, 16) &&
+		   !strncmp(names + (size_t)(r->first + r->count - 1) * stride, r->last_name, 16);
+}
+
+void
+rm_md5_map(const rm_md5_range_t *ranges, const char *model, const char *names, size_t stride, int md2_frames,
+		int md5_frames, rm_md5_at_t *at)
+{
+	int i;
+
+	memset(at, 0, (size_t)md2_frames * sizeof(*at));
+
+	for (i = 0; i < md2_frames; i++)
+	{
+		at[i].frame = i;
+	}
+
+	for (; ranges->model; ranges++)
+	{
+		if (rm_md5_range_is(ranges, model, names, stride, md2_frames, md5_frames))
+		{
+			for (i = 0; i < ranges->count; i++)
+			{
+				at[ranges->first + i].frame = ranges->to + i;
+			}
+		}
+	}
+}
+
+int
+rm_md5_place_ok(const md5_model_t *model, int frames)
+{
+	long work = 0;
+	int i, k;
+
+	/* the parser's caps: 16 meshes of 8192 vertices of 16 weights, and 2048 frames */
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		work += model->meshes[i].num_tris;
+
+		for (k = 0; k < model->meshes[i].num_verts; k++)
+		{
+			work += model->meshes[i].verts[k].num_weights;
+		}
+	}
+
+	return work <= RM_MD5_PLACE_MAX / (frames ? frames : 1);
+}
+
+/* the box of no vertices, and one more in it */
+static void
+rm_md5_box_add(rm_md5_box_t box, const float *p)
+{
+	int j;
+
+	for (j = 0; j < 3; j++)
+	{
+		box[0][j] = p ? fminf(box[0][j], p[j]) : HUGE_VALF;
+		box[1][j] = p ? fmaxf(box[1][j], p[j]) : -HUGE_VALF;
+	}
+}
+
+void
+rm_md5_box(long n, const float *pos, rm_md5_box_t box)
+{
+	long i;
+
+	rm_md5_box_add(box, NULL);
+
+	for (i = 0; i < n; i++)
+	{
+		rm_md5_box_add(box, &pos[3 * i]);
+	}
+}
+
+void
+rm_md5_md2_box(long n, const unsigned char *v, const float *scale, const float *translate, rm_md5_box_t box)
+{
+	long i;
+
+	rm_md5_box_add(box, NULL);
+
+	for (i = 0; i < n; i++, v += 4)
+	{
+		const float p[3] = { v[0] * scale[0] + translate[0], v[1] * scale[1] + translate[1],
+			v[2] * scale[2] + translate[2] };
+
+		rm_md5_box_add(box, p);
+	}
+}
+
+static int
+rm_md5_moved(const rm_md5_at_t *at)
+{
+	return at->fits && (at->shift[0] || at->shift[1] || at->shift[2]);
+}
+
+void
+rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_t *at)
+{
+	int i, j;
+
+	for (i = 0; i < n; i++)
+	{
+		float off[3], far = 0, size = 0;
+
+		at[i].fits = 1;
+
+		for (j = 0; j < 3; j++)
+		{
+			const float lo = md2[i][0][j] - md5[i][0][j], hi = md2[i][1][j] - md5[i][1][j];
+			const float half = fabsf(hi - lo) / 2;
+
+			off[j] = (lo + hi) / 2;
+			far = fmaxf(far, fabsf(off[j]));
+			size = fmaxf(size, half);
+
+			/* not so for a number that is none (an MD2's scale is any float) */
+			at[i].fits = at[i].fits && (half <= RM_MD5_NEAR);
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			at[i].shift[j] = (at[i].fits && (far >= 2 * size) && (fabsf(off[j]) > RM_MD5_NEAR)) ? off[j] : 0;
+		}
+	}
+
+	for (i = 1; i < n - 1; i++)
+	{
+		if (!at[i].fits && rm_md5_moved(&at[i - 1]) && rm_md5_moved(&at[i + 1]))
+		{
+			for (j = 0; j < 3; j++)
+			{
+				at[i].shift[j] = (at[i - 1].shift[j] + at[i + 1].shift[j]) / 2;
+			}
+		}
+	}
 }
 
 int

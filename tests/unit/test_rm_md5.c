@@ -10,7 +10,8 @@
  *
  * The pure part of ref_metal's MD5 models (TASK270),
  * src/client/refresh/metal/rm_md5pure.c: the file and skin names, the
- * decision to draw the MD5 or the MD2, the frame map, the index and
+ * decision to draw the MD5 or the MD2, the frame that stands for each MD2
+ * frame and where it goes, the index and
  * texture coordinate lists, the points a texture seam splits and their
  * normals, the nearest light normal and the lerp. The
  * models are built in memory; no game data is used.
@@ -79,30 +80,32 @@ t_model_free(md5_model_t *m)
 
 TEST(rm_md5_paths_names)
 {
-	char mesh[T_NAME], anim[T_NAME];
+	char mesh[T_NAME], anim[T_NAME], scale[T_NAME];
 
-	T_EQ_INT(rm_md5_paths("models/monsters/soldier/tris.md2", mesh, anim, sizeof(mesh)), 1);
+	T_EQ_INT(rm_md5_paths("models/monsters/soldier/tris.md2", mesh, anim, scale, sizeof(mesh)), 1);
 	T_EQ_STR(mesh, "models/monsters/soldier/md5/tris.md5mesh");
 	T_EQ_STR(anim, "models/monsters/soldier/md5/tris.md5anim");
+	T_EQ_STR(scale, "models/monsters/soldier/md5/tris.md5scale");
 
 	/* the case of the extension, and a model at the top */
-	T_EQ_INT(rm_md5_paths("models/a/W_Gun.MD2", mesh, anim, sizeof(mesh)), 1);
+	T_EQ_INT(rm_md5_paths("models/a/W_Gun.MD2", mesh, anim, scale, sizeof(mesh)), 1);
 	T_EQ_STR(mesh, "models/a/md5/W_Gun.md5mesh");
-	T_EQ_INT(rm_md5_paths("tris.md2", mesh, anim, sizeof(mesh)), 1);
+	T_EQ_INT(rm_md5_paths("tris.md2", mesh, anim, scale, sizeof(mesh)), 1);
 	T_EQ_STR(anim, "md5/tris.md5anim");
 
-	/* refused: not an MD2, no base, a sprite, too long; both outputs emptied */
-	T_EQ_INT(rm_md5_paths("models/a/tris.sp2", mesh, anim, sizeof(mesh)), 0);
+	/* refused: not an MD2, no base, a sprite, too long; every output emptied */
+	T_EQ_INT(rm_md5_paths("models/a/tris.sp2", mesh, anim, scale, sizeof(mesh)), 0);
 	T_EQ_STR(mesh, "");
 	T_EQ_STR(anim, "");
-	T_EQ_INT(rm_md5_paths("models/a/.md2", mesh, anim, sizeof(mesh)), 0);
-	T_EQ_INT(rm_md5_paths("md2", mesh, anim, sizeof(mesh)), 0);
-	T_EQ_INT(rm_md5_paths("", mesh, anim, sizeof(mesh)), 0);
+	T_EQ_STR(scale, "");
+	T_EQ_INT(rm_md5_paths("models/a/.md2", mesh, anim, scale, sizeof(mesh)), 0);
+	T_EQ_INT(rm_md5_paths("md2", mesh, anim, scale, sizeof(mesh)), 0);
+	T_EQ_INT(rm_md5_paths("", mesh, anim, scale, sizeof(mesh)), 0);
 
-	/* the longest that fits: 63 bytes and the NUL */
+	/* the longest that fits, the md5scale's: 63 bytes and the NUL */
 	{
 		char name[T_NAME + 8], want[T_NAME + 8];
-		const char *tail = "/md5/t.md5mesh";
+		const char *tail = "/md5/t.md5scale";
 		size_t dir = (T_NAME - 1) - strlen(tail);
 
 		memset(name, 'a', dir);
@@ -110,14 +113,15 @@ TEST(rm_md5_paths_names)
 		memset(want, 'a', dir);
 		strcpy(want + dir, tail);
 		T_EQ_INT(strlen(want), T_NAME - 1);
-		T_EQ_INT(rm_md5_paths(name, mesh, anim, sizeof(mesh)), 1);
-		T_EQ_STR(mesh, want);
+		T_EQ_INT(rm_md5_paths(name, mesh, anim, scale, sizeof(mesh)), 1);
+		T_EQ_STR(scale, want);
 
 		/* one byte more does not fit */
 		memset(name, 'a', dir + 1);
 		strcpy(name + dir + 1, "/t.md2");
-		T_EQ_INT(rm_md5_paths(name, mesh, anim, sizeof(mesh)), 0);
+		T_EQ_INT(rm_md5_paths(name, mesh, anim, scale, sizeof(mesh)), 0);
 		T_EQ_STR(mesh, "");
+		T_EQ_STR(scale, "");
 	}
 }
 
@@ -237,6 +241,7 @@ TEST(rm_md5_file_reasons)
 {
 	T_EQ_INT(rm_md5_file_why(-1, RM_MD5_NOMESH), RM_MD5_NOMESH);
 	T_EQ_INT(rm_md5_file_why(-1, RM_MD5_NOANIM), RM_MD5_NOANIM);
+	T_EQ_INT(rm_md5_file_why(-1, RM_MD5_NOSCALE), RM_MD5_NOSCALE);
 	T_EQ_INT(rm_md5_file_why(0, RM_MD5_NOMESH), RM_MD5_NODATA);
 	T_EQ_INT(rm_md5_file_why(1, RM_MD5_NOMESH), RM_MD5_OK);
 	T_EQ_INT(rm_md5_file_why(MD5_MAX_FILE, RM_MD5_NOMESH), RM_MD5_OK);
@@ -247,14 +252,251 @@ TEST(rm_md5_file_reasons)
 	T_CHECK(strstr(rm_md5_why_text(RM_MD5_TOOBIG), "16 MB") != NULL);
 }
 
-TEST(rm_md5_frame_map)
+/* the models with an md5scale, so an import without one is told */
+TEST(rm_md5_scale_models)
 {
-	T_EQ_INT(rm_md5_frame(0, 1), 0);
-	T_EQ_INT(rm_md5_frame(474, 575), 474);
-	T_EQ_INT(rm_md5_frame(574, 575), 574);
-	T_EQ_INT(rm_md5_frame(575, 575), -1);
-	T_EQ_INT(rm_md5_frame(-1, 575), -1);
-	T_EQ_INT(rm_md5_frame(0, 0), -1);
+	T_EQ_INT(rm_md5_has_scale("models/monsters/blackwidow2/tris.md2"), 1);
+	T_EQ_INT(rm_md5_has_scale("models/monsters/flyer/tris.md2"), 1);
+	T_EQ_INT(rm_md5_has_scale("models/weapons/v_tesla/tris.md2"), 1);
+	T_EQ_INT(rm_md5_has_scale("models/monsters/soldier/tris.md2"), 0);
+	T_EQ_INT(rm_md5_has_scale("models/monsters/flyer/"), 0);
+	T_EQ_INT(rm_md5_has_scale(""), 0);
+}
+
+#define T_FRAMES 10     /* the made-up MD2 */
+#define T_STRIDE 44     /* its frames' size: the name and a vertex, at no round number */
+
+/* T_FRAMES names T_STRIDE apart, all 16 bytes used: "run____________0" to 3, then "die____________4" and on */
+static const char *
+t_names(void)
+{
+	static char names[T_FRAMES * T_STRIDE];
+	int i;
+
+	memset(names, 'x', sizeof(names));
+
+	for (i = 0; i < T_FRAMES; i++)
+	{
+		memset(names + i * T_STRIDE, '_', 16);
+		memcpy(names + i * T_STRIDE, (i < 4) ? "run" : "die", 3);
+		names[i * T_STRIDE + 15] = (char)('0' + i);
+	}
+
+	return names;
+}
+
+/* every frame of an animation with three frames before those of the MD2, two in their middle and two after them */
+TEST(rm_md5_map_whole_animation)
+{
+	static const rm_md5_range_t made[] = {
+		{ "models/other/tris.md2", 10, 17, 0, 10, 7, "run____________0", "die____________9" },
+		{ "models/made/up/tris.md2", 10, 17, 0, 6, 3, "run____________0", "die____________5" },
+		{ "models/made/up/tris.md2", 10, 17, 6, 4, 11, "die____________6", "die____________9" },
+		{ NULL, 0, 0, 0, 0, 0, NULL, NULL }
+	};
+	static const int want[T_FRAMES] = { 3, 4, 5, 6, 7, 8, 11, 12, 13, 14 };
+	rm_md5_at_t at[T_FRAMES + 1];
+	char other[T_FRAMES * T_STRIDE];
+	int i;
+
+	memset(at, 0x5a, sizeof(at));
+	rm_md5_map(made, "models/made/up/tris.md2", t_names(), T_STRIDE, T_FRAMES, 17, at);
+
+	for (i = 0; i < T_FRAMES; i++)
+	{
+		T_EQ_INT(at[i].frame, want[i]);
+		T_EQ_FLT(at[i].shift[0], 0.0f);
+		T_EQ_FLT(at[i].shift[1], 0.0f);
+		T_EQ_FLT(at[i].shift[2], 0.0f);
+	}
+
+	T_EQ_INT(at[T_FRAMES].frame, 0x5a5a5a5a);
+
+	/* a mod's MD2 of that name: one frame less, or the animation one more, and each frame is its own */
+	rm_md5_map(made, "models/made/up/tris.md2", t_names(), T_STRIDE, T_FRAMES - 1, 17, at);
+
+	for (i = 0; i < T_FRAMES - 1; i++)
+	{
+		T_EQ_INT(at[i].frame, i);
+	}
+
+	rm_md5_map(made, "models/made/up/tris.md2", t_names(), T_STRIDE, T_FRAMES, 18, at);
+
+	for (i = 0; i < T_FRAMES; i++)
+	{
+		T_EQ_INT(at[i].frame, i);
+	}
+
+	/* the same counts and other names, at either end of a range: that range is not taken */
+	memcpy(other, t_names(), sizeof(other));
+	other[0] = 'R';
+	other[9 * T_STRIDE + 15] = 'x';
+	rm_md5_map(made, "models/made/up/tris.md2", other, T_STRIDE, T_FRAMES, 17, at);
+
+	for (i = 0; i < T_FRAMES; i++)
+	{
+		T_EQ_INT(at[i].frame, i);
+	}
+
+	/* a model no range names */
+	rm_md5_map(made, "models/made/up2/tris.md2", t_names(), T_STRIDE, T_FRAMES, 17, at);
+	T_EQ_INT(at[0].frame, 0);
+	T_EQ_INT(at[9].frame, 9);
+}
+
+/* the shipped ranges: inside both animations, no MD2 frame twice for one model, and the names as long as a field */
+TEST(rm_md5_map_shipped_ranges)
+{
+	static char names[T_FRAMES * 100 * 16];
+	const rm_md5_range_t *r;
+	rm_md5_at_t at[T_FRAMES * 100];
+	int i, n = 0;
+
+	for (r = rm_md5_ranges; r->model; r++, n++)
+	{
+		T_REQUIRE((r->first >= 0) && (r->count > 0) && (r->to >= 0) && (r->md2_frames <= r->md5_frames));
+		T_REQUIRE((r->first + r->count <= r->md2_frames) && (r->to + r->count <= r->md5_frames));
+		T_REQUIRE((r->md2_frames <= T_FRAMES * 100) && (strlen(r->first_name) < 16) && (strlen(r->last_name) < 16));
+
+		memset(names, 0, sizeof(names));
+		strcpy(&names[r->first * 16], r->first_name);
+		strcpy(&names[(r->first + r->count - 1) * 16], r->last_name);
+		rm_md5_map(rm_md5_ranges, r->model, names, 16, r->md2_frames, r->md5_frames, at);
+
+		for (i = 0; i < r->md2_frames; i++)
+		{
+			const int in = (i >= r->first) && (i < r->first + r->count);
+
+			T_EQ_INT(at[i].frame, in ? r->to + i - r->first : i);
+		}
+	}
+
+	T_EQ_INT(n, 3);
+}
+
+/* a frame's two boxes: the MD2's, and one off along each axis and larger by grow at both sides */
+static void
+t_boxes(int i, rm_md5_box_t *md2, rm_md5_box_t *md5, float x, float y, float z, float grow)
+{
+	const float off[3] = { x, y, z };
+	int j;
+
+	for (j = 0; j < 3; j++)
+	{
+		md2[i][0][j] = -16.0f - i - j;
+		md2[i][1][j] = 20.0f + 2 * i + j;
+		md5[i][0][j] = md2[i][0][j] - off[j] - grow;
+		md5[i][1][j] = md2[i][1][j] - off[j] + grow;
+	}
+}
+
+static void
+t_shift(const rm_md5_at_t *at, int i, double x, double y, double z)
+{
+	if ((fabs(at[i].shift[0] - x) > 1e-4) || (fabs(at[i].shift[1] - y) > 1e-4) || (fabs(at[i].shift[2] - z) > 1e-4))
+	{
+		t_fail(__FILE__, __LINE__, "frame %d: moved (%g %g %g), want (%g %g %g)", i, at[i].shift[0], at[i].shift[1],
+				at[i].shift[2], x, y, z);
+	}
+}
+
+TEST(rm_md5_place_whole_animation)
+{
+	rm_md5_box_t md2[16], md5[16];
+	rm_md5_at_t at[17];
+	int i;
+
+	t_boxes(0, md2, md5, 0, 0, 0, 0);
+	t_boxes(1, md2, md5, 2, -2, 2, 0);            /* near enough */
+	t_boxes(2, md2, md5, 3, -3, 3, 0);            /* at the limit */
+	t_boxes(3, md2, md5, 3.25f, 0, 0, 0);         /* over it, an axis at a time */
+	t_boxes(4, md2, md5, 0, -3.25f, 0, 0);
+	t_boxes(5, md2, md5, 0, 0, 3.25f, 0);
+	t_boxes(6, md2, md5, -26, 1, -2, 0);          /* only along the axis that is off */
+	t_boxes(7, md2, md5, -26, 8, 0, 3);           /* another mesh: each side within 3 */
+	t_boxes(8, md2, md5, -20, 0, 0, 3.25f);       /* another pose between two moved ones */
+	t_boxes(9, md2, md5, -30, 4, 0, -3);
+	t_boxes(10, md2, md5, -30, 0, 0, 3.25f);      /* another pose beside one that is not moved */
+	t_boxes(11, md2, md5, 0, 0, 0, 0);
+	t_boxes(12, md2, md5, 5, 0, 0, 2.75f);        /* not twice as far as the sizes differ */
+	t_boxes(13, md2, md5, 5.5f, 0, 0, 2.75f);     /* twice */
+	t_boxes(14, md2, md5, 0, 0, 0, 0);
+	t_boxes(15, md2, md5, 9, 0, 0, 0);
+	md2[14][0][1] = NAN;                          /* a frame's scale is any float */
+
+	memset(at, 0x5a, sizeof(at));
+	rm_md5_place(16, (const rm_md5_box_t *)md2, (const rm_md5_box_t *)md5, at);
+
+	for (i = 0; i < 3; i++)
+	{
+		t_shift(at, i, 0, 0, 0);
+	}
+
+	t_shift(at, 3, 3.25, 0, 0);
+	t_shift(at, 4, 0, -3.25, 0);
+	t_shift(at, 5, 0, 0, 3.25);
+	t_shift(at, 6, -26, 0, 0);
+	t_shift(at, 7, -26, 8, 0);
+	t_shift(at, 8, -28, 6, 0);                    /* halfway between 7 and 9 */
+	t_shift(at, 9, -30, 4, 0);
+	t_shift(at, 10, 0, 0, 0);
+	t_shift(at, 11, 0, 0, 0);
+	t_shift(at, 12, 0, 0, 0);
+	t_shift(at, 13, 5.5, 0, 0);
+	t_shift(at, 14, 13.5 / 2 + 0.5, 0, 0);        /* no number, between 13 and 15 */
+	t_shift(at, 15, 9, 0, 0);
+	T_EQ_INT(at[16].frame, 0x5a5a5a5a);
+
+	/* the frame number is left as it is, and one frame has no neighbours */
+	T_EQ_INT(at[6].frame, 0x5a5a5a5a);
+	md2[8][1][2] = INFINITY;
+	rm_md5_place(1, (const rm_md5_box_t *)&md2[8], (const rm_md5_box_t *)&md5[8], at);
+	t_shift(at, 0, 0, 0, 0);
+}
+
+TEST(rm_md5_boxes)
+{
+	static const float pos[4][3] = { { 1, -2, 3 }, { -4, 5, -6 }, { 0, 0, 9 }, { 99, 99, 99 } };
+	static const unsigned char v[3][4] = { { 0, 10, 255, 7 }, { 4, 0, 1, 200 }, { 2, 20, 0, 161 } };
+	static const float scale[3] = { 0.5f, -1, 2 }, translate[3] = { -1, 3, 10 };
+	rm_md5_box_t box;
+
+	rm_md5_box(3, &pos[0][0], box);
+	T_EQ_FLT(box[0][0], -4.0f);
+	T_EQ_FLT(box[0][1], -2.0f);
+	T_EQ_FLT(box[0][2], -6.0f);
+	T_EQ_FLT(box[1][0], 1.0f);
+	T_EQ_FLT(box[1][1], 5.0f);
+	T_EQ_FLT(box[1][2], 9.0f);
+
+	rm_md5_md2_box(3, &v[0][0], scale, translate, box);
+	T_EQ_FLT(box[0][0], -1.0f);
+	T_EQ_FLT(box[1][0], 1.0f);
+	T_EQ_FLT(box[0][1], -17.0f);
+	T_EQ_FLT(box[1][1], 3.0f);
+	T_EQ_FLT(box[0][2], 10.0f);
+	T_EQ_FLT(box[1][2], 520.0f);
+}
+
+/* two meshes, 2^13 weights and triangles in all: 2^11 frames are the 2^24 the load takes on, and one more weight is not */
+TEST(rm_md5_place_bound)
+{
+	md5_model_t m;
+	int i;
+
+	t_model(&m, 2, 2048, 1024);
+
+	for (i = 0; i < 2048; i++)
+	{
+		m.meshes[0].verts[i].num_weights = 2;
+		m.meshes[1].verts[i].num_weights = 1;
+	}
+
+	T_EQ_INT(rm_md5_place_ok(&m, 2048), 1);
+	m.meshes[1].verts[2047].num_weights = 2;
+	T_EQ_INT(rm_md5_place_ok(&m, 2048), 0);
+	T_EQ_INT(rm_md5_place_ok(&m, 2047), 1);
+	t_model_free(&m);
 }
 
 TEST(rm_md5_traced_frames)

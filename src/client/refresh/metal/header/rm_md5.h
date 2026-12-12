@@ -16,7 +16,8 @@
  *
  * The pure part of ref_metal's MD5 models (TASK270, r_md5): the names of
  * a model's MD5 files and skins, the decision to draw the MD5 or fall
- * back to the MD2, the frame map, the normals of the points a texture
+ * back to the MD2, the frame that stands for each MD2 frame and where
+ * it goes, the normals of the points a texture
  * seam splits, the nearest light normal and the frame lerp. It needs the
  * C library and files/md5.h alone, so the unit suite links it as it ships
  * (tests/unit/test_rm_md5.c). rm_md5.c is the part that loads and draws.
@@ -40,6 +41,7 @@ typedef enum
 	RM_MD5_NOANIM,     /* no md5anim file */
 	RM_MD5_NODATA,     /* a file of no bytes */
 	RM_MD5_TOOBIG,     /* a file over MD5_MAX_FILE, which is not read */
+	RM_MD5_NOSCALE,    /* no md5scale file: few models have one, and the MD5 is drawn */
 	RM_MD5_PARSE,      /* the parser refused a file, or the two disagree (md5_error_t says why) */
 	RM_MD5_EMPTY,      /* no mesh */
 	RM_MD5_FRAMES,     /* fewer animation frames than the MD2 has */
@@ -54,12 +56,18 @@ typedef enum
 const char *rm_md5_why_text(rm_md5_why_t why);
 
 /*
- * The MD5 files of the MD2 model md2 ("<dir>/<base>.md2"): into mesh and
- * anim (size bytes each), "<dir>/md5/<base>.md5mesh" and ".md5anim". 1
- * when both fit; 0 (both empty) when md2 does not end in ".md2" (any
- * case), has an empty base, or a name does not fit.
+ * The MD5 files of the MD2 model md2 ("<dir>/<base>.md2"): into mesh,
+ * anim and scale (size bytes each), "<dir>/md5/<base>.md5mesh",
+ * ".md5anim" and ".md5scale". 1 when all fit; 0 (all empty) when md2 does
+ * not end in ".md2" (any case), has an empty base, or a name does not fit.
  */
-int rm_md5_paths(const char *md2, char *mesh, char *anim, size_t size);
+int rm_md5_paths(const char *md2, char *mesh, char *anim, char *scale, size_t size);
+
+/*
+ * Whether the re-release has an md5scale for the MD2 model md2. An
+ * import made before import_md5 took them lacks it.
+ */
+int rm_md5_has_scale(const char *md2);
 
 /*
  * Whether a file the filesystem gives len bytes for (negative: no such
@@ -86,12 +94,61 @@ int rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *o
 rm_md5_why_t rm_md5_accept(const md5_model_t *model, const md5_anim_t *anim, int md2_frames, long vcap, long icap,
 		long *nverts, long *nindices);
 
+/* A box: the smallest and the largest x, y and z. */
+typedef float rm_md5_box_t[2][3];
+
+/* What stands for an MD2 frame: an animation frame, every joint of it moved by shift. */
+typedef struct
+{
+	int frame;
+	int fits;          /* rm_md5_place: the two boxes have one size */
+	float shift[3];
+} rm_md5_at_t;
+
 /*
- * The MD5 animation frame that stands for MD2 frame frame: the same
- * number, while it is below md5_frames; -1 otherwise. (The frame-name
- * remap of the models whose frames moved is TASK270's slice 2.)
+ * Frames whose pose the re-release keeps under another number: frame
+ * first + i of the MD2 model, for i below count, is the animation's frame
+ * to + i. Taken only for an MD2 of md2_frames frames, whose frames first
+ * and first + count - 1 have these names, and an animation of md5_frames.
  */
-int rm_md5_frame(int frame, int md5_frames);
+typedef struct
+{
+	const char *model;
+	int md2_frames, md5_frames;
+	int first, count, to;
+	const char *first_name, *last_name;
+} rm_md5_range_t;
+
+/* The re-release's (docs/runbook/TASK270.md), ended by a NULL model. */
+extern const rm_md5_range_t rm_md5_ranges[];
+
+/*
+ * The animation frame of every MD2 frame into at[0 .. md2_frames - 1],
+ * nothing moved: its own number, but for the frames a range of ranges
+ * names. names is the first frame's name (16 bytes, the NUL not
+ * promised), the next one's stride bytes on. md2_frames is at most
+ * md5_frames (rm_md5_accept).
+ */
+void rm_md5_map(const rm_md5_range_t *ranges, const char *model, const char *names, size_t stride, int md2_frames,
+		int md5_frames, rm_md5_at_t *at);
+
+/* Whether the model skinned in that many frames is little enough work to do at load, to look where each goes. */
+int rm_md5_place_ok(const md5_model_t *model, int frames);
+
+/* The box of n vertices: three floats each, or an MD2 frame's four bytes at its scale and translate. */
+void rm_md5_box(long n, const float *pos, rm_md5_box_t box);
+void rm_md5_md2_box(long n, const unsigned char *v, const float *scale, const float *translate, rm_md5_box_t box);
+
+/*
+ * Where each of n frames goes, from the boxes of the MD2's frames and of
+ * the animation frames at names: the re-release moved some poses as a
+ * whole, and the game still puts the model where the MD2 has it. A frame
+ * of the MD2's size (each axis within 3 units a side) that is more than 3
+ * units off along an axis, and twice as far as the sizes differ, is moved
+ * back along such axes. One of another size between two moved frames
+ * goes halfway between their shifts. Every other frame stays.
+ */
+void rm_md5_place(int n, const rm_md5_box_t *md2, const rm_md5_box_t *md5, rm_md5_at_t *at);
 
 /*
  * Whether a model that has an MD5 draws it in a frame: 0 while RT-primary
