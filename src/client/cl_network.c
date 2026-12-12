@@ -164,7 +164,7 @@ CL_Drop(void)
 	CL_Disconnect();
 
 	/* drop loading plaque unless this is the initial game start */
-	if (cls.disable_servercount != -1)
+	if (cls.disable_serverdata != -1)
 	{
 		SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 	}

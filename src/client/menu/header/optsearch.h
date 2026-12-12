@@ -178,7 +178,7 @@ void OptSearch_Describe(const optsearch_t *s, const optcand_t *c, char *buf, siz
  * '.' or '/', ':', '\', and any character a console line could split on).
  */
 void Optimize_Init(void);
-void Optimize_Frame(int servercount);
+void Optimize_Frame(int serverdata);   /* cl_serverdata_count */
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
 int Optimize_Running(void);
@@ -186,7 +186,7 @@ int Optimize_Running(void);
 int Optimize_Result(char *name, size_t len);
 const char *Optimize_DemoError(const char *demo);
 /* the tests: the time of a frame, and what plays a demo and checks that it exists (NULL: the engine's) */
-void Optimize_FrameAt(long long us, int servercount);
+void Optimize_FrameAt(long long us, int serverdata);
 void Optimize_TickAt(long long us);
 void Optimize_SetHooks(void (*play)(const char *demo), int (*exists)(const char *demo));
 /* the tests: the clock the run's start and Optimize_Frame and Optimize_Tick read (NULL: Sys_Microseconds) */

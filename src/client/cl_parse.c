@@ -916,7 +916,7 @@ CL_ParseFrame(void)
 			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2] * 0.125f;
 			VectorCopy(cl.frame.playerstate.viewangles, cl.predicted_angles);
 
-			if ((cls.disable_servercount != cl.servercount) && cl.refresh_prepped)
+			if ((cls.disable_serverdata != cl_serverdata_count) && cl.refresh_prepped)
 			{
 				SCR_EndLoadingPlaque();  /* get rid of loading plaque */
 			}
