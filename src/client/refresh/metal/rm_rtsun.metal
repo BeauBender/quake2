@@ -153,8 +153,9 @@ rm_rtsun_hit(ray r, instance_acceleration_structure ias, device const uint *inst
 /*
  * TASK25 slice 2: a pixel's trace, its light and its counts, which the
  * compute kernels and the render stage's fragments (rm_rtsun_rs.metal)
- * both call. Each is always inline: a kernel then compiles to what it was
- * with the code in its own body (TASK262).
+ * both call. Each is always inline, as if the code were in the kernel's own
+ * body (TASK262). The reduced-size kernel gained the 8-bit rounding of the
+ * visibility, which is 0 or 1 and stays so.
  */
 #define RM_RTSUN_SHARED static inline __attribute__((always_inline))
 

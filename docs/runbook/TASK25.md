@@ -133,8 +133,9 @@ it, or the AO is in the resolve and the sun is off. So the AO's rule is as it wa
 | 1 | compute | on the render stage the AO would be drawn in the resolve, after the sun's pass had read its light; only the reason's words changed, since the sun's pass is no longer always a compute one |
 | 0.5 (the default), 0.33 | the render stage | its own pass and upsample write the light before the sun's pass |
 
-So with every effect on at its default scale all four query their rays on the render stage. The shadows
-and the water read nothing of the sun's, and their rules do not ask for it.
+So with every effect on at its default scale and `r_rt_temporal 0` all four query their rays on the
+render stage. At the default `r_rt_temporal`, 0.9, the AO and the sun stay on compute, for the history
+needs the compute pass's textures; only the shadows and the water move. The shadows and the water read nothing of the sun's, and their rules do not ask for it.
 
 ### One copy of the trace
 
@@ -148,7 +149,7 @@ first lane that is not one adds the sums.
 ### The fallback
 
 Both pipelines are made at the first view that asks. Where one cannot be, stderr says so once, both are
-released, nothing is tried again until the sun's pass closes (`vid_restart`), and the rule's answer for
+released, nothing is tried again until the sun's pass closes (`vid_restart`, `r_rt_sun 0`, a map under 2 % sky), and the rule's answer for
 that same view is the compute dispatch, so the console's line and the frame agree:
 `ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could not
 be made; the reason is on stderr)`.
@@ -173,7 +174,7 @@ those). Each run's log named the path. Two records of one build were byte-identi
 | the same, the shadows at scale 1, alone or with every effect at 1 | 25 of 58 differ; not the sun's, see below |
 | the same, every 4th frame: `rt-sun`; at `r_rt_sunfloor 1` scales 1 and 0.5 and their `r_rt_sun_show 2` | byte-identical, 173 of 173 each |
 | the same at 641 x 479, scales 1, 0.5, 0.33 and `rt-all-e` | byte-identical |
-| the same, `water.dm2` (`base1`, every 5th frame; its rays reach no sky), five of these | byte-identical, 24 of 24 each |
+| the same, `water.dm2` (`base1`, every 5th frame; its rays reach no sky): `rt-sun`; at `r_rt_sunfloor 1` scales 1 and 0.5, `rt-all-e`, and every effect with entities and the AO at scale 1 | byte-identical, 24 of 24 each |
 | the same, `lowsky.dm2` (`fact2`, sky under 2 %) | byte-identical, no sun line |
 | the same, `r_rt_temporal 0.9`, scales 1 and 0.5 | byte-identical: the log says compute at both |
 | slice 1's build at `r_rt_stage 1` (sun on compute, the others on the render stage) against slice 2's at `1` | byte-identical, 58 of 58 in each of the six compared, those that differ above among them |
@@ -200,5 +201,7 @@ Under the API validation the frames are those without it, on both paths. Under t
 still equal each other; no message.
 
 No time is given: the host's screen was locked, and this slice measures none. The bench adapter has no
-`stage_sun` or `stage_water` yet; the slice that measures adds both, and the cases with every effect at
-`r_rt_stage 1` now trace the sun there too, so their stored baselines are of another configuration.
+`stage_sun` or `stage_water` yet; the slice that measures adds both. The cases `rtcost-5k-a-all-s1` and
+`rtcost-5k-e-all-s1` now trace the sun there too, so their stored baselines are of another configuration;
+`rtcost-5k-d-all-s1` sets `r_rt_temporal 0.9` and keeps it on compute. At `r_rt_stage 0` the sun's
+textures can now be render targets too, as the other effects' already are; that slice should time it.
