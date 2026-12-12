@@ -897,6 +897,20 @@ test_ring(void)
 	t_ring_open(3 * model + RMB_RING_KEEP, 0);
 	t_view(3);
 	CHECK(t_raster(0, 0) && t_raster(1, 0) && t_raster(2, 1) && (t_held == 3 * model));
+	/* the second model's refusal leaves the shells of the first as they are, and what they hold with them */
+	t_ents[3] = t_ents[2];
+	t_ring_open(3 * model + RMB_RING_KEEP, 0);
+	(void)t_stat("md5");
+	t_view(4);
+	CHECK(t_raster(0, 0) && !t_raster(1, 0) && t_raster(2, 1) && t_raster(3, 1) && (t_held == 3 * model));
+	CHECK(t_stat(" entities drawn from the MD2 for want of room") == 1);
+
+	for (i = 0; i < 4; i++)
+	{
+		RM_MD5_Release(&t_ents[i], 0);
+	}
+
+	CHECK(t_held == 0);
 
 	/*
 	 * Room for five of eight, with their shadows: the scene and the raster

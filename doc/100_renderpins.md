@@ -261,6 +261,12 @@ exited 0 and logged nothing unusual, and the record held other frames
   (`// Frames`, `DEMO1.dm2`) or below the first line that is not a
   comment is refused before an engine runs, never skipped.
 
+A new scenario gets its count from the scenario it is derived from: all
+of them play the same demo, so it copies the `// frames demo1.dm2 689`
+line. A new demo gets its line from a clean record of it: record any
+scenario with it, read the count from `timedemo.txt` in the pin, and add
+`// frames <demo> <count>` to each scenario that plays it.
+
 ### The log line
 
 Some scenarios show something only when the engine took a path that it may
@@ -285,7 +291,7 @@ must log, in its header comment:
   affected. To run these, import the files first (`import_md5`,
   `doc/040_cvarlist.md`, `r_md5`).
 - The text is matched as it stands, anywhere in a line, case included. It is
-  printable ASCII with single spaces. A file holds at most one such line, in
+  printable ASCII, one space after `log-line`. A file holds at most one such line, in
   lower case and in the header; a second one, one in another case, an empty
   one or one below the first line that is not a comment is refused before an
   engine runs.
@@ -293,14 +299,10 @@ must log, in its header comment:
   `demo1.dm2` and `demo2.dm2` alike; a demo on a level without one cannot
   record these three.
 - It says that the file was loaded, not that it was drawn in every frame. For
-  that, `metal_stats 1` prints how many entities were drawn from an MD5 and how
-  many from their MD2 for want of room (`doc/040_cvarlist.md`).
-
-A new scenario gets its count from the scenario it is derived from: all
-of them play the same demo, so it copies the `// frames demo1.dm2 689`
-line. A new demo gets its line from a clean record of it: record any
-scenario with it, read the count from `timedemo.txt` in the pin, and add
-`// frames <demo> <count>` to each scenario that plays it.
+  that, `metal_stats 1` prints the MD5 frames skinned and reused, the
+  ray-traced scene's entities from an MD5, and the entities drawn from their
+  MD2 for want of room (`doc/040_cvarlist.md`). It has no count of the raster's
+  MD5 draws.
 
 ### Determinism
 

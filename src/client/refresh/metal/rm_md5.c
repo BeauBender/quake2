@@ -543,35 +543,29 @@ RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
 		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
 }
 
-/*
- * Entity i and the shells around it are the MD2 in this view; held: what
- * they hold goes back to the ring. Returns their number.
- */
-static unsigned long
-RM_MD5_Refuse(int i, int held)
+/* the scene could not take entity i: it and the shells around it are the MD2 in this view, and what they hold goes back */
+static void
+RM_MD5_Refuse(int i)
 {
-	unsigned long n = 0;
 	int j;
 
 	for (j = 0; j < s_num_ents; j++)
 	{
 		if ((s_choice[j] == RM_MD5_YES) && RM_MD5_With(i, j))
 		{
-			rmb_ring_release(held ? s_held[j][0] + s_held[j][1] : 0);
+			rmb_ring_release(s_held[j][0] + s_held[j][1]);
 			s_held[j][0] = s_held[j][1] = 0;
 			s_choice[j] = RM_MD5_NO;
-			n++;
 		}
 	}
-
-	return n;
 }
 
 /*
  * Whether the frame ring has room for every draw of entity e, i in the
  * view's list, and of the shells around it: asked once a view, before
  * anything is skinned, and held for them, so all of them are the MD5 or
- * all the MD2. An entity of no list (i is -1) has no place for the answer:
+ * all the MD2. A shell around two models is settled with the one asked
+ * first, and the other's answer leaves it alone. An entity of no list (i is -1) has no place for the answer:
  * it is asked each time, and holds nothing.
  */
 static int
@@ -598,19 +592,24 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 	{
 		if ((s_choice[j] == RM_MD5_UNASKED) && RM_MD5_With(i, j))
 		{
-			s_choice[j] = RM_MD5_YES;
-			s_held[j][0] = model;
-			s_held[j][1] = rm_shadow_drawn(s_ents[j].flags, gl_shadows->value) ? shadow : 0;
-			n += s_held[j][0] + s_held[j][1];
+			n += model + (rm_shadow_drawn(s_ents[j].flags, gl_shadows->value) ? shadow : 0);
 		}
 	}
 
-	if (!rmb_ring_hold(n))
+	ok = rmb_ring_hold(n);
+
+	for (j = 0; j < s_num_ents; j++)
 	{
-		s_noroom += RM_MD5_Refuse(i, 0);
+		if ((s_choice[j] == RM_MD5_UNASKED) && RM_MD5_With(i, j))
+		{
+			s_choice[j] = ok ? RM_MD5_YES : RM_MD5_NO;
+			s_held[j][0] = ok ? model : 0;
+			s_held[j][1] = (ok && rm_shadow_drawn(s_ents[j].flags, gl_shadows->value)) ? shadow : 0;
+			s_noroom += !ok;
+		}
 	}
 
-	return s_choice[i] == RM_MD5_YES;
+	return ok;
 }
 
 const struct rm_md5_s *
@@ -751,7 +750,7 @@ RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp
 
 		if (i >= 0)
 		{
-			RM_MD5_Refuse(i, 1);
+			RM_MD5_Refuse(i);
 		}
 
 		s_traced_md2++;
