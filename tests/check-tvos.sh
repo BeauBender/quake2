@@ -41,7 +41,9 @@
 #       follow-up in IN_Update, its Enter hint in IN_Init): the guard line is
 #       evaluated with cc -E under the macros of iOS and visionOS (true) and
 #       of tvOS and macOS (false), so a guard widened to TARGET_OS_IPHONE,
-#       or with an "|| TARGET_OS_TV", is refused whatever its spelling. It
+#       or with an "|| TARGET_OS_TV", is refused whatever its spelling. And
+#       the visionOS only site, where the menus are told the place of a press
+#       (IN_MenuPointer, TASK175 slice 2c-3): true on visionOS alone. It
 #       runs everywhere, before the skips.
 #   (d) also takes only a bare true test: a chain of && of names, !names
 #       and defined()s with TARGET_OS_IOS alone among them (TASK23 slice 2).
@@ -204,7 +206,9 @@ EOF
 # iOS and visionOS, not tvOS and not macOS. Their guard is an ||, so (d)'s
 # text rules do not apply; the guard line is evaluated with cc -E under the
 # macro sets of each platform (the macros are defined to 0 where false, as
-# the SDK does) and must be 1 on iOS and visionOS, 0 on tvOS and macOS.
+# the SDK does) and must be 1 on iOS and visionOS, 0 on tvOS and macOS. The
+# menu pointer's site (IN_MenuPointer) must be 1 on visionOS and 0 elsewhere:
+# on every other platform a mouse button in a menu stays Enter.
 
 if ! command -v cc >/dev/null 2>&1; then
 	bad "(d2) cc not found: the guards of the keyboard sites cannot be evaluated"
@@ -226,37 +230,81 @@ eval_guard()
 	echo "$r" | tr -d ' \t\n'
 }
 
-sets_true='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=1 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=0
--DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=1 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=1
--DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=1 -DTARGET_OS_SIMULATOR=0
+sets_ios='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=1 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=0
+-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=1 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=1'
+sets_vision='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=1 -DTARGET_OS_SIMULATOR=0
 -DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=1 -DTARGET_OS_SIMULATOR=1'
-sets_false='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=1 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=0
+sets_none='-DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=1 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=0
 -DTARGET_OS_IPHONE=1 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=1 -DTARGET_OS_VISION=0 -DTARGET_OS_SIMULATOR=1
 -DTARGET_OS_IPHONE=0 -DTARGET_OS_IOS=0 -DTARGET_OS_TV=0 -DTARGET_OS_VISION=0 -DTARGET_OS_OSX=1 -DTARGET_OS_SIMULATOR=0'
 
-# assert_meaning <file> <start> <anchor>
+# assert_meaning <file> <start> <anchor> <ios|vision>: that guard is true on
+# iOS and visionOS (ios) or on visionOS alone (vision), and false elsewhere
 assert_meaning()
 {
+	case $4 in
+	ios)
+		am_true="$sets_ios
+$sets_vision"
+		am_false=$sets_none
+		;;
+	vision)
+		am_true=$sets_vision
+		am_false="$sets_ios
+$sets_none"
+		;;
+	*) echo "assert_meaning: unknown kind $4"; return 1 ;;
+	esac
 	am_rc=0
 	while read -r am_set; do
 		[ "$(eval_guard "$1" "$2" "$3" "$am_set")" = 1 ] || { echo "$1: the guard of \"$3\" is not true under: $am_set"; am_rc=1; }
 	done <<SETS
-$sets_true
+$am_true
 SETS
 	while read -r am_set; do
 		[ "$(eval_guard "$1" "$2" "$3" "$am_set")" = 0 ] || { echo "$1: the guard of \"$3\" is not false under: $am_set"; am_rc=1; }
 	done <<SETS
-$sets_false
+$am_false
 SETS
 	return $am_rc
 }
 
+# mutants <ios|vision>: the edits of the guard line that (d2) must refuse
+mutants()
+{
+	if [ "$1" = vision ]; then
+		cat <<'MUTV'
+s/.*/#if defined(__APPLE__) \&\& TARGET_OS_IPHONE/@TARGET_OS_IPHONE
+s/.*/#if defined(__APPLE__)/@every Apple platform
+s/.*/#if 1/@every platform
+s/$/ || TARGET_OS_IOS/@or TARGET_OS_IOS
+s/$/ || TARGET_OS_TV/@or TARGET_OS_TV
+s/$/ || TARGET_OS_OSX/@or TARGET_OS_OSX
+s/ && TARGET_OS_VISION$//@defined only
+s/&& TARGET_OS_VISION$/\&\& !TARGET_OS_VISION/@negated
+s/$/ \&\& TARGET_OS_SIMULATOR/@the simulator only
+MUTV
+		return
+	fi
+	cat <<'MUTI'
+s/.*/#if defined(__APPLE__) \&\& TARGET_OS_IPHONE/@TARGET_OS_IPHONE
+s/))[ \t]*$/) || TARGET_OS_TV)/@or TARGET_OS_TV
+s/))[ \t]*$/) || 1)/@or 1
+s/(TARGET_OS_IOS/(!TARGET_OS_IOS/@negated iOS
+s/TARGET_OS_IOS ||/TARGET_OS_IOS || TARGET_OS_IPHONE ||/@or TARGET_OS_IPHONE
+s/TARGET_OS_IOS || //@no iOS term
+s/ || (defined(TARGET_OS_VISION) \&\& TARGET_OS_VISION)//@no visionOS term
+s/.*/#ifdef TARGET_OS_IOS/@ifdef
+s/(defined(TARGET_OS_VISION) \&\& TARGET_OS_VISION)/defined(TARGET_OS_VISION)/@defined only
+MUTI
+}
+
 m=0
-while IFS='|' read -r f s a; do
+while IFS='|' read -r k f s a; do
 	m=$((m + 1))
-	if ! assert_meaning "$f" "$s" "$a" > "${tmp:?}/o" 2>&1; then
+	if ! assert_meaning "$f" "$s" "$a" "$k" > "${tmp:?}/o" 2>&1; then
 		cat "${tmp:?}/o"
-		bad "(d2) site $m is not iOS and visionOS only"
+		bad "(d2) site $m is not true on its platforms alone ($k)"
 		continue
 	fi
 	l=$(guard_of "$f" "$s" "$a")
@@ -264,25 +312,18 @@ while IFS='|' read -r f s a; do
 		sed "${l%%:*}$ex" "$f" > "${tmp:?}/mut$m.c"
 		if cmp -s "$f" "${tmp:?}/mut$m.c"; then
 			bad "mutant: the guard of (d2) site $m is not changed by $ex ($why)"
-		elif assert_meaning "${tmp:?}/mut$m.c" "$s" "$a" > "${tmp:?}/o" 2>&1; then
+		elif assert_meaning "${tmp:?}/mut$m.c" "$s" "$a" "$k" > "${tmp:?}/o" 2>&1; then
 			bad "mutant: (d2) site $m ($f, $a) with its guard changed by $ex ($why) passed"
 		fi
 	done <<MUT
-s/.*/#if defined(__APPLE__) \&\& TARGET_OS_IPHONE/@TARGET_OS_IPHONE
-s/))[ \t]*\$/) || TARGET_OS_TV)/@or TARGET_OS_TV
-s/))[ \t]*\$/) || 1)/@or 1
-s/(TARGET_OS_IOS/(!TARGET_OS_IOS/@negated iOS
-s/TARGET_OS_IOS ||/TARGET_OS_IOS || TARGET_OS_IPHONE ||/@or TARGET_OS_IPHONE
-s/TARGET_OS_IOS || //@no iOS term
-s/ || (defined(TARGET_OS_VISION) \&\& TARGET_OS_VISION)//@no visionOS term
-s/.*/#ifdef TARGET_OS_IOS/@ifdef
-s/(defined(TARGET_OS_VISION) \&\& TARGET_OS_VISION)/defined(TARGET_OS_VISION)/@defined only
+$(mutants "$k")
 MUT
 done <<EOF
-src/client/input/sdl3.c|^IN_Update[(]void[)]|static int typing = -1
-src/client/input/sdl3.c|^IN_Init[(]void[)]|SDL_HINT_RETURN_KEY_HIDES_IME
+ios|src/client/input/sdl3.c|^IN_Update[(]void[)]|static int typing = -1
+ios|src/client/input/sdl3.c|^IN_Init[(]void[)]|SDL_HINT_RETURN_KEY_HIDES_IME
+vision|src/client/input/sdl3.c|^IN_MenuPointer[(]|M_PointerPos[(]true
 EOF
-[ "$m" = 2 ] || bad "(d2) $m sites, not 2"
+[ "$m" = 3 ] || bad "(d2) $m sites, not 3"
 if [ "$fail" != 0 ]; then
 	exit 1
 fi
