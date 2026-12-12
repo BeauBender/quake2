@@ -32,6 +32,20 @@
   include scan ignored a `grep` error. The check gained the ordered field-name rule, the alias rule, the
   attribute parsing and the fail-closed scan in round 1, with a mutant for each below.
 
+- **Later (TASK325).** The field-name rule takes a struct of at least three fields, so
+  `struct rm_pix { int x; int y; };` is no longer called a copy of `mtl_mv_t`. An assertion in a comment or
+  inside `#if 0` no longer counts.
+
+## What the check does not see
+
+- A copy whose fields are renamed, or reordered under a name that no header has or aliases.
+- A copy with one or two fields, under such a name.
+- An assertion that another condition leaves out, a swapped `#ifdef __METAL_VERSION__` say. Both rows of
+  `rtt-size` are then still there, each on the wrong side. The build of the renderer's C files says so:
+  they are `gnu99`, where a bare `static_assert` is an error.
+- A reorder of `rm_rtdir_view`'s scalars that keeps its size. Only its size and the offsets of its first
+  three fields (the prefix `rm_rtp_dirview`) are asserted. The host's `rm_rtdir_view_t` beside it must be read by eye.
+
 ## The check on the parent and its mutants
 
 On the parent tree (`86f292b6b`), before the fix, it exits 1 with these lines:
