@@ -400,8 +400,8 @@ The visionOS Info.plist (`stuff/ios/Info-visionos.plist.in`) gains `UIApplicatio
   maps `K_MOUSE1` to `K_ENTER`.
 
 So, from the code, a pinch on a menu item becomes a mouse button (`K_MOUSE1`, either as the indirect pointer's
-button or as the synthetic press of a touch), which the menu reads as Enter. The menu has no pointer hit test, so
-it activates the item the cursor is on, not the one looked at; motion in the menu is not read (`SDL_EVENT_MOUSE_MOTION`
+button or as the synthetic press of a touch), which the menu reads as Enter. The menu had no pointer hit test until slice
+2c-3, so it activated the item the cursor was on, not the one looked at; motion in the menu is not read (`SDL_EVENT_MOUSE_MOTION`
 counts only in `key_game`). Moving the cursor by look is therefore not there; the pad or the keyboard moves it.
 Nothing in the simulator can send a pinch from the command line (`simctl` has no touch, pointer or text command),
 so the check of a real pinch is left for a person.
@@ -512,6 +512,210 @@ then `s=KEEP_S; assert_meaning ...; echo s=$s`: before the change `s=` (empty), 
 - `tests/check-tvos.sh`
 - `docs/runbook/TASK175.md`
 
+## Slice 2c-3: the menus take a press at its place
+
+### The trace
+
+Line numbers are of this slice's tree.
+
+- **What a pinch is.** SDL's view gets a `UITouch` (`SDL_uikitview.m:332`, `touchesBegan`). Two ways lead to a
+  mouse button:
+  - A touch of type direct or indirect (`SDL_uikitview.m:295`) is `SDL_SendTouch` with the place in the view.
+    `SDL_touch.c:368` to `:385` makes of it a mouse motion to that place and then a left button
+    (`SDL_TOUCH_MOUSEID`), since the touch-to-mouse hint stays on: the engine turns it off only in
+    `IN_TouchAttach` (`sdl3.c:988`), after the `Touch_Supported()` return, which is 0 on visionOS.
+  - A touch of type indirect pointer is `indirectPointerPressed` (`SDL_uikitview.m:217`): a button and no motion,
+    and only while no `GCMouse` is connected (`:219`). Its place is the one of the last motion.
+  - The SDK's `UITouch.h` calls the indirect pointer "a button-based, indirect input device", a trackpad or a
+    mouse, so a pinch should come the first way. No header says which type a pinch has; only a run shows it.
+- **Which events carry a place.** `SDL_EVENT_MOUSE_BUTTON_DOWN` has `button.x`, `button.y` in window points, SDL's
+  mouse position, which the first way has just set. `SDL_EVENT_FINGER_DOWN` has it too, from 0 to 1, and goes to
+  `IN_TouchEvent` (`sdl3.c:1085`), which does nothing without the touch overlay.
+- **Hover.** Where a person looks is not delivered: Apple keeps it from the app until the pinch. SDL's hover
+  recognizer takes indirect pointers only (`SDL_uikitview.m:109`). With a trackpad or a mouse connected the
+  engine grabs it in the menus too (`vid_fullscreen` is 2 there, `sdl3.c:1701`; `GLimp_RelativeMouseWanted` is
+  true once there is a mouse), so there is no pointer on the screen. So no hover moves the cursor, and menu
+  motion is still not read (`sdl3.c:1329`).
+- **From the button to the menu.** `sdl3.c:1300` makes it `K_MOUSE1` to `K_MOUSE5`, `IN_KeyEvent` passes the input
+  gate, and `Key_Event` (`cl_keyboard.c:1341`) calls `M_Keydown` when the menu has the keys. In the attract loop
+  with no menu open a button is Escape (`cl_keyboard.c:1435`) and opens the main menu; that is unchanged.
+- **What the button did in each menu.** `Key_GetMenuKey` (`menu.c:279`) turns `K_MOUSE1` to `K_MOUSE5` into
+  `K_ENTER`. `Default_MenuKey` (`:347`) closes a popup, or selects the current item: an action or a main menu
+  entry runs, a slider or spin control runs its callback with its value unchanged, a field and a greyed item do
+  nothing. The four binding screens (`:1047`, `:1193`, `:1384`, `:1551`) begin to wait for a key, and while they
+  wait take the button itself. The save and load screens (`:4161`, `:4303`) load or save, and answer yes to
+  "are you sure you want to delete?" wherever the pinch was. Quit (`:6482`) quits. Credits (`:3415`) does nothing.
+- **Coordinates.** The button is in window points; the menus draw in `viddef` pixels, the safe rectangle of the
+  drawable (2560x1440 for a 1280x720-point window here). `Touch_ToViddef` (`touch.c:606`), the rule the touch
+  overlay and `ref_metal`'s present share, maps one to the other. In the menus an item's x is in pixels with the
+  scale already in it and its y is in units of the menu scale (`Action_Draw`, `qmenu.c:91`); a bitmap's x and y
+  are both in units and leave the menu's own out (`Bitmap_Draw`, `:67`). The scale is `SCR_GetMenuScale`
+  (`cl_screen.c:2122`), 4 at 2560x1440: a row is 40 pixels, 20 points, high. No menu scrolls; the save and load
+  screens turn pages.
+- **Which menus are lists of items.** All of them but two are a `menuframework_s` with items, whatever else they
+  draw: the main menu draws its own cursor beside bitmap items, the binding screens their keys beside action
+  items, the player setup its model beside spin controls, the address book is fields, the save and load screens
+  are actions. Quit and credits draw themselves and have no item.
+
+### What was built
+
+- `sdl3.c` `IN_MenuPointer`, under `TARGET_OS_VISION` alone, gives the menus the place of a button before
+  `IN_KeyEvent` sends it. The button still goes through the input gate and `Key_Event`. A button that cannot be
+  placed is put at -1, -1, which is on no item. The button of a grabbed mouse has no place to give and stays Enter.
+- `qmenu.c` `Menu_HitTest(menu, x, y, scale)`: the index of the item drawn there, or -1. Plain C over the items,
+  no SDL. An item reaches as far as its draw function covers, its name and its value, in the same arithmetic
+  (whole pixels, so a fractional menu scale is right too), and one unit more above and below, so the rows of a
+  list (10 units apart, 8 high) have no dead line between them. Where two items reach, the one whose letters are
+  nearer is meant: a field's frame is 16 high and the optimizer's two fields are 10 apart. Separators and
+  inactive items have no place. `InitMainMenu` now fills in the bitmaps' `width` and `height`, which nothing
+  used before.
+- `qmenu.c` `Menu_PointerPress`: no item, nothing. Otherwise the item becomes the current one, and:
+  - an action, a main menu entry and a field get the menu's own Enter, so a binding screen begins to wait and a
+    field brings up the keyboard;
+  - a slider takes one step towards the press, as Left or Right does; on its name it only takes the cursor;
+  - a spin control goes to its next choice, as Right does, and from the last to the first, which Right does not:
+    a pinch has no Left, and a yes/no would stick on yes. A choice the control's callback refuses (it puts the
+    value back: a scaler mode the GPU lacks, a presentation that does not apply, a place past the optimizer's
+    ranked ones) is passed, and the one after it is tried, until one is taken or all were refused. With one
+    choice a press does nothing and has no sound. After each callback only the control's own value and list are
+    read: the callback may change another control, or close the menu or build it again, but the items are
+    static, and a list that is another one ends the search;
+  - a greyed item takes the cursor, so its reason shows, and nothing else. The bindings are drawn grey but are
+    not greyed: their screens take Enter themselves, and so a press.
+- `menu.c` `M_PointerKey`: the states where the cursor must not move. A binding screen that waits takes the button
+  as the key to bind, as before. A popup is closed. The delete question is answered yes only by a press on the
+  save it is about; a press anywhere else is no. Before, any pinch was yes.
+- Menus that take the pointer: every one with items. Not: quit and credits, where a press now does nothing. Quit is
+  greyed in the main menu on visionOS, so only `menu_quit` opens that screen.
+- `videomenu.c` `TuneChanged`: the tuning screen's scaler skips a mode the GPU lacks, as the renderer's page does
+  (`VidRules_ScalerStep`). It wrote the mode, `ref_metal` put back a lower one at the next frame
+  (`rm_fx_supported`), and no press got past it. This one is not visionOS only: Left and Right skip too, where
+  Right stopped before the missing mode. `videomenu_test` holds both directions (`test_tuning_scaler_keys`).
+- Limit: at a fractional `r_menuscale` such as 1.25, which only a hand-set value gives, a strip under a pixel high
+  between two rows is on neither, because each row's top is cut to a whole pixel. A press there does nothing.
+- No new cvar or command. `developer 1` prints `Menu press at X Y of WxH` for each press in a menu.
+
+### Other platforms
+
+`M_PointerPos` is called from `IN_MenuPointer` only, and its body is compiled on visionOS only. Without that call
+`m_pointer` stays false and `M_Keydown` calls the menu's key function with `K_MOUSE1` as it always did.
+`tests/check-tvos.sh` (d2) evaluates the guard for iOS, tvOS, macOS and visionOS, and `tests/check-visionos.sh`
+requires the call in the visionOS `sdl3.o` and refuses it in the iOS one.
+
+`sdl3.c` compiled with the same flags from `origin/main` (951a19829) and from this slice gives byte-identical objects
+for macOS and for the iOS simulator. `qmenu.c` and `menu.c` do change there: new functions, the knob's
+arithmetic moved into `Slider_Knob`, the bitmaps' sizes, and the test of `m_pointer` in `M_Keydown`.
+
+### The checks
+
+- `tests/check-video-menu.sh`: five new tests in `videomenu_test.c`, two of them from the reviews (below). One has an item of every type at scales 1 to 4
+  (edges, gaps, greyed, a menu above the screen, negative, huge and NaN positions). One draws every item of the
+  real video menu and renderer pages and requires each letter drawn to hit its own item. One presses.
+- Fourteen mutants of `qmenu.c`, compiled from scratch copies and not kept in the tree, each failed the test (the
+  greyed test left out, a miss that fires the current item, separators or inactive items hit, no half gap, y in
+  pixels, bitmaps moved with the menu, no right column, no wrap, the slider always to the right, and so on).
+- `tests/menu/menukey_test.c`, run by the same check, links the real `menu.c` and `qmenu.c` against stubs
+  (`menukey_stubs.c`): the delete question on the load and the save screen (yes on that save, no on each other
+  one and beside them), a popup, a binding screen that waits, a press with no place (Enter), and the two longest
+  key names of a binding.
+- After the review: every spin control of the five menus `videomenu.c` builds is pressed round to where it was, the
+  scaler on both screens at `r_metalfx_modes` 3, 5, 7, 9 and 15 from each mode, the optimizer's priorities under
+  four rankings; and every letter and frame those menus draw selects its item at scales 1, 1.25, 1.5, 2, 2.6 and
+  4. 23 mutants of `qmenu.c`, `menu.c` and `videomenu.c` (the delete question always yes among them), from scratch
+  copies, each failed the check.
+- `tests/check-tvos.sh` (d2): the new site with nine mutants of its guard (widened to iOS, tvOS, macOS, every Apple
+  platform, everything; `defined` alone; negated; the simulator only).
+- After the second review: Left and Right on the tuning screen's scaler from each mode at six values of
+  `r_metalfx_modes` (`test_tuning_scaler_keys`). Reading the previous mode as 0 fails it five times, as 3 twice.
+- Results: `videomenu_test: 97555 checks, 0 failed` (97719 in its iOS build); `menukey_test: 73 checks, 0 failed`;
+  `yq2test: 682 tests, 0 failed`;
+  `check-visionos: ok (195 objects for the visionOS simulator, platform 12, the iOS simulator's list)`;
+  `check-tvos: ok (195 objects for the tvOS simulator, platform 8, the iOS simulator's list)`;
+  `check-ios: ok (86 mutants refused; 211 smoke selftest cases; 65 device selftest cases; 195 objects for the
+  simulator; 195 for a device; ios_objects)`.
+
+### Pressed in the simulator
+
+Run on 2026-12-11 on an Apple Vision Pro simulator (visionOS 27.2, window 1280x720 points, 2560x1440 pixels, real
+data) with a throwaway XCUITest bundle outside the repository that presses at a coordinate; `simctl` has no pointer
+command. Nothing was added to the product for it. `SIMCTL_CHILD_SDL_EVENT_LOGGING=2` before `scripts/ios-sim.sh`
+puts SDL's events in the console log beside the engine's lines.
+
+XCUITest has two traps on visionOS. A coordinate must be taken from the app's main window: from the app element it
+fails with `Received invalid scene ID (nil) from Accessibility`. And an offset of X, Y from that window's
+`coordinate(withNormalizedOffset: (0, 0))` is measured from the window's centre with y up, so a place x, y from the
+top left is the offset (x - width / 2, height / 2 - y). Before that was known, presses synthesized without an error
+and never reached the engine.
+
+26 presses, and for each one the `Menu press at` line had the place pressed, the first press of a run and a press
+elsewhere after it included. No place was stale or 0 0.
+
+| Pressed (points) | Result |
+| --- | --- |
+| an empty place of the main menu, 1089 300 | nothing |
+| `options`, not the current item, 642 351 | the options menu opens |
+| `always run` twice, 687 373 | no to yes, yes to no |
+| `mouse speed` right of the knob, 843 353; left of it twice, 690 353; on its name, 580 353 | 3.0 to 3.5; to 3.0, to 2.5; stays 2.5 |
+| `crosshair` four times, 700 453 | cross, dot, angle, none, cross |
+| an empty place of the options menu, 1100 453 | nothing |
+| `quit` (greyed), the first press of its run, 590 514 | the cursor goes there, the bar says "close Quake II from the app switcher", the app stays |
+| `video`, 600 433 | the video menu opens |
+| `multisampling` (greyed), 728 409 | stays off |
+| `texture filter` five times, 728 429 | standard, trilinear, custom, pixelated, linear, standard |
+| `ray tracing...`, 508 489 | the page opens, greyed, with its reason |
+| `AO scale` (greyed), 437 410 | takes the cursor, stays 1/2 |
+| `optimizer...`, 267 530 | the page opens |
+| `preset name`, 505 370, then `target`, 505 350 (the two frames that overlap) | each takes the cursor; the first brings the keyboard up |
+
+A synthetic press arrives as a direct touch: a `UIView` in the probe's own app gets `UITouch` type direct, and the
+engine's SDL log has a motion, a left button from the touch mouse and a finger down at the same place, the first of
+the two ways in the trace. It is not a look-and-pinch, and says nothing of which type a pinch has. The scaler and
+the optimizer's priorities, where the refused choices are, are greyed in the simulator (no MetalFX there), so only
+the host tests press those.
+
+### Left for a person
+
+In the simulator, with the pointer: the steps 1 and 2. The start below leaves the main menu up for ten minutes; open
+the Simulator app on the device it names, and read the lines in the engine's log afterwards (`engine.1.log` in
+`--out`; `developer` is not saved, so it is set on the command line). The script reports the start as failed when the
+time is up, because nothing quits the engine; that is expected here.
+
+```sh
+IOS_SIM_RUN_SECONDS=600 IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --data <data dir> \
+    --launch "+set vid_renderer metal +set logfile 2 +set developer 1 +menu_main" --out <a folder outside the repository>
+```
+
+On a headset, by looking and pinching: all three. These wait for a visionOS device build, which the Makefile does not
+have yet (`IOS_SDK` takes the simulator only), and step 3 can be done nowhere else, because the simulator has no
+MetalFX and greys the scaler.
+
+
+1. In the main menu pinch on `options`, which is not the current item, then on something else. The console, or the
+   log, must have a `Menu press at` line with each place. If it is the place of the pinch before, or 0 0, the pinch came as an
+   indirect pointer without a motion (the trace above): report it.
+2. A row is 20 points high, less than Apple's advice of 60 for a target, so say whether rows are missed;
+   `r_menuscale` makes them larger.
+3. A headset only. Video, renderer options: pinch the MetalFX scaler through all its choices and back to the first.
+
+There is no press for "back": leaving a menu takes Escape, the pad's B or the keyboard, as before this slice.
+
+### Files of this slice
+
+- `src/client/header/client.h`
+- `src/client/input/sdl3.c`
+- `src/client/menu/header/qmenu.h`
+- `src/client/menu/menu.c`
+- `src/client/menu/qmenu.c`
+- `src/client/menu/videomenu.c`
+- `tests/menu/videomenu_test.c`
+- `tests/menu/menukey_test.c`
+- `tests/menu/menukey_stubs.c`
+- `tests/check-video-menu.sh`
+- `tests/check-tvos.sh`
+- `tests/check-visionos.sh`
+- `doc/020_installation.md`
+- `docs/runbook/TASK175.md`
+
 ## Left for slice 2c
 
 - In-game pointer behaviour on visionOS is not checked yet: the plist key also turns on SDL's GCMouse
@@ -519,7 +723,8 @@ then `s=KEEP_S; assert_meaning ...; echo s=$s`: before the change `s=` (empty), 
   failed before.
 - A person's check of a real pinch and of typing on the visionOS keyboard (slice 2c-1's proof stops at the
   engine log and the plist).
-- Look-and-pinch moving the menu cursor: the menu has no pointer hit test, a pinch activates the current item.
+- A real pinch on a menu item on a headset, slice 2c-3's steps ("Left for a person"). Synthetic presses in the
+  simulator work since that slice.
 - A person's resize of the visionOS window (dragging its corner in a simulator or on a device). Slice 2c-2 shows
   the engine does not set the size and follows whatever the window has; nothing from the command line changes the
   window itself (`simctl` has no resize command).
