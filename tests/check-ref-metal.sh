@@ -341,12 +341,22 @@ fi
 if [ "$(awk '/RM_MD5_View\(fd\);/ { v = NR } /RM_RT_Frame\(fd\);/ { r = NR } END { print (v && r && (v < r)) ? 1 : 0 }' "$rm_dir/rm_main.c")" != 1 ]; then
 	bad "rm_main.c does not call RM_MD5_View(fd) before RM_RT_Frame(fd)"
 fi
+# each draw takes the ring's room right after it is given back for it (FIX357)
+if [ "$(awk '/RM_MD5_Release\(currententity, [01]\);/ { r = NR } /rmb_draw_alias\(|!R_DrawAliasShadow\(/ { n++; if (r && (NR - r <= 2)) ok++; r = 0 }
+	END { print n, ok + 0 }' "$rm_dir/rm_mesh.c")" != "3 2" ]; then
+	bad "rm_mesh.c does not call RM_MD5_Release right before each of its two alias draws"
+fi
 for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);" \
 	"rm_rtscene.c|RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);" \
 	"rm_rtscene.c|RM_MD5_Scene(e, md5, RM_RT_SkinModel(e->model, md5), l, mins, maxs);" \
 	"rm_mesh.c|RM_MD5_Factors(currententity->flags, currententity->frame, currententity->oldframe, currententity->origin," \
 	"rm_rtscene.c|rmb_rt_model_free(rt_amodels[i].skin);" \
 	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
+	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
+	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
+	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
+	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
+	"rmb_encode.m|ring_held = 0;" \
 	"rmb_rt.m|rmb_rt_skin_buffer((int)(fno % RMB_FRAMES_IN_FLIGHT));" \
 	"rmb_rt.m|rmb_rt_prim(m->frames ? ent[i]->verts : skin_buf[slot], m->frames ? 0 : (NSUInteger)l->skin,"; do
 	[ "$(grep -cF -- "${pin#*|}" "$rm_dir/${pin%%|*}")" = 1 ] || bad "${pin%%|*} does not hold '${pin#*|}' once"

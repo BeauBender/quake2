@@ -830,7 +830,8 @@ has) is not drawn.
   were skinned, used again, dropped and refused, the most skinning of one
   view and the most memory held, each beside its limit, and the models the
   ray-traced scene took from their MD5 or, for want of room, from their
-  MD2. When a
+  MD2, and the entities drawn from their MD2 because the frame ring had no
+  room for their MD5. When a
   map is loaded it also prints the vertex, index and surface-record counts
   and bytes of the map's retained buffers, and the number of its lightmap
   slices. The
