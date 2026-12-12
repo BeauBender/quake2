@@ -328,12 +328,12 @@ RM_HdrProbeCancel(void)
 static void
 R_HdrHeadroomReport(float potential)
 {
-	const float v = (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+	const float v = rm_hdr_headroom_value(potential);
 	char buf[32];
 
-	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]))
+	if (r_hdr_headroom && (r_hdr_headroom->value != v || !r_hdr_headroom->string[0]) &&
+			rm_hdr_headroom_text(potential, buf, sizeof(buf)))
 	{
-		snprintf(buf, sizeof(buf), "%g", (double)v);
 		ri.Cvar_Set("r_hdr_headroom", buf);
 	}
 }
@@ -395,6 +395,14 @@ R_HdrFrame(void)
 	}
 
 	rmb_hdr_set(active);
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	/* FIX259: one line, on a live change only, when the layer goes into EDR on iOS (the device log shows the format, colour space and headroom) */
+	if (live && active && rmb_hdr_on() && rmb_hdr_info(line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
+#endif
 
 	/* on a live change only, and "off" only from on (a Retro hold says its own line above) */
 	if (live && (active || (rm_hdr_applied > 0)) && rm_hdr_report(active, peak, now, potential, line, sizeof(line)))

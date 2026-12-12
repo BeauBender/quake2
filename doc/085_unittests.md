@@ -58,6 +58,69 @@ neither variable set in the environment reaches it: the gate always
 runs every test and only ever compares against the pins, it never
 rewrites them. `scripts/coverage.sh` does the same.
 
+### The gate's record
+
+Every run of `scripts/test.sh` appends one JSON line to
+`gate-times.jsonl` in the git common directory (`git rev-parse
+--git-common-dir`; `.git/gate-times.jsonl` in the main checkout). Every
+worktree of the checkout shares that file, and it is outside the tracked
+tree (TASK312, [runbook](../docs/runbook/TASK312.md)). The line is written
+on a pass, on a fail, and when a signal ends the run, once per run. A run
+that ends before it starts its clock writes nothing: the lock refused, or
+the lock shell was gone at the start. The record is written only when the
+file is absent or is a regular file that is not a symbolic link and can be
+written. Anything else (a FIFO, a link, a directory, a read-only file) gets
+one warning line on standard error and no write. So does a clock that
+cannot be read, or reads before the gate's start: the line would have no
+time or no wall seconds, and the reader below takes no such line. A failed
+write never changes the gate's exit status. No host or account name is
+written.
+
+The fields, in this order:
+
+- `v`: the format, 1.
+- `ts`: when the line was written, UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+- `head`, `tree`: the commit and its tree that the gate ran on (`null`
+  outside a commit). Uncommitted changes are not in them.
+- `outcome`: `pass`, `fail`, or `signal`. `signal` means that a signal
+  ended the run: TERM, INT or HUP through the gate's stop path (while the
+  checks run), one at a moment with no trap of its own (the selection, the
+  makes), or one that killed the scheduler or a make.
+- `status`: the gate's exit status, or `null` when a signal with no trap of
+  its own ended the run. bash 3.2 then hands the gate the status of the
+  command before the signal, not the signal's, so the gate cannot know it.
+- `wall_s`: whole seconds from the gate's clock start (after the host lock
+  is granted) to the line.
+- `failed`: the checks that failed. When a fail names no check, the step
+  that failed: `make server game`, `make test`, or `checks` (the scheduler
+  failed without naming a check, for example when it refused its
+  arguments). Empty on a pass. On a signal, the checks that had failed
+  before it, if any.
+- `selection`: the selection lines the gate printed (`every check runs:
+  ...`, `harness checks left out ...`, `mutants not run ...`).
+- `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
+  them, or `null` when unset.
+- `load_start`, `load_end`: the 1, 5 and 15-minute load averages
+  (`sysctl -n vm.loadavg`) at the clock start and at the line, or `null`.
+- `merge_gate`: `yes` when the gate ran in the worktree that the dev-loop
+  `merge-gate.sh` makes (a path ending in `/devloop-merge-gate.XXXXXX/wt`),
+  otherwise `unknown`. merge-gate.sh sets no marker, so a direct run is
+  never proven.
+- `checks`: each check that the scheduler printed, with its wall seconds
+  (`scripts/gate-checks.sh`, the seconds of its `gate: <check>: ok, N s`
+  line). After a signal, only the checks that had ended.
+
+Every string is escaped byte by byte, so every line parses as JSON:
+a quote, a backslash, and any byte below 32 or above 126 become `\u00XX`.
+
+```sh
+scripts/gate-times.sh --since 2026-12-08            # or 2026-12-08T09:30:00Z
+```
+
+prints the number of runs, and the median and maximum wall seconds of each
+outcome, for the lines at or after that time. It then counts the lines it
+skipped because they do not parse. A malformed time is refused (status 2).
+
 ## Pins
 
 A pin is a committed expected output: the bytes a message writer
@@ -150,6 +213,13 @@ The total must not fall below the floor recorded in
 `scripts/coverage-floor`. When it rises by a whole percent the script
 prints the new value; raise the floor in the same change so that it only
 ever goes up.
+A line `<tool> <directory> N` (for example `llvm-cov src/common 61`) adds a
+floor for the top-level directory row of that name; a directory with no
+line is not checked, and a line naming a directory the run did not measure
+fails, so a typo cannot disable a floor. The script prints a RATCHET hint
+for a directory that has risen a whole percent above its floor. It
+validates the whole floor file, for both tools, before the instrumented
+build starts, so a malformed file fails at once.
 
 ## Benchmarks and the host lock
 
@@ -172,27 +242,61 @@ scripts/bench/bench.sh drift null-sleep HEAD
 scripts/bench/bench.sh compare null-sleep --before HEAD~1 --after HEAD
 ```
 
-- `lock run <label> -- <command>` runs the command while holding the
-  lock. A second caller waits in the foreground, at most
-  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75 and names the
-  holder; `lock status` shows the holder. The lock is released however
-  the command ends, and a lock whose holder process is gone is taken
-  over, with a logged line. The command runs in its own process group:
-  on Ctrl-C, TERM or HUP, or when an adapter's run passes its wall time,
-  the whole group gets TERM, then KILL after a grace
+- `lock run [--quiet] [--needs WORDS] <label> -- <command>` runs the
+  command while holding the resources it names: `timing`, `display`,
+  `simulator`, `cpu` and `exclusive`, a blank apart. No `--needs` asks for
+  `cpu`, and `--quiet` adds `timing` (and writes the quiet marker);
+  `timing` and `exclusive` exclude every other job. The lock is the grant,
+  `scripts/lib/grant.c`, built on first use: it hands out the whole set at
+  once or none of it, in arrival order, and holds it by file locks of its
+  own process, so the kernel frees it however that process ends. There
+  are `BENCH_LOCK_CPU` cpu units (default 1, so two `cpu` jobs do not run
+  at once; every call on a state names the same count, else 78). A second caller waits in the foreground,
+  saying once what it needs and who holds the lock, at most
+  `BENCH_LOCK_WAIT` seconds (default 3600), then exits 75. `lock status`
+  shows each holder (its label, pid, needs and since) and each waiter in
+  the order they are served. While the bridge to an older tree's mkdir
+  lock lasts (FIX324, record 0017), it also shows an older tree's holder
+  of `<state>/lock` as `bridge=held ...` (then never `lock=free`, since
+  every `lock run` waits for it; for a tree older than 3b-1 it names, as
+  `untold=`, the recorded commands that may still run, and gives the
+  `rm -rf` that frees `<state>/lock` only once none does), a grant whose
+  lock shell still waits for `<state>/lock` as `lock=waiting ...` instead
+  of `lock=held`, and `bridge-older=<UTC>`, the last time a lock run or
+  lock shell met an older tree's holder (from `<state>/bridge.log`, read
+  only while it is a regular file; no such line: never), one of the
+  conditions for removing the bridge (meetings only, not every use: see
+  record 0017). `<state>/lock.log` (`<state>` is
+  `BENCH_STATE`) gets one line when a hold is granted (label, needs,
+  seconds waited) and one when it is freed (label, seconds held). The
+  command runs in its own process group: on Ctrl-C, TERM or HUP (`lock run`
+  then exits 143, or 130 on Ctrl-C), or when an adapter's run passes
+  its wall time, the whole group gets TERM, then KILL after a grace
   (`BENCH_STOP_GRACE`, default 10 s; the lock gives its command twice
   that, and at least that plus 5 s), and only then is the lock free.
   What the command leaves running in its group when it exits is stopped
-  the same way after 1 to 2 s. The lock reaches the process group only,
-  not a process that moves itself into another group or session.
+  the same way after 1 to 2 s. A group that could not be stopped is
+  recorded in `<state>/held/<token>/`, and `lock run` keeps the lock
+  until it is gone, or, when no group was named, until the record is
+  removed by hand with the `rm -f` line it prints. A `kill -9` of
+  `lock run` itself frees the lock at once, while its command may still
+  run. The lock reaches the process group only, not a process that moves
+  itself into another group or session.
   Being in the background of the terminal, the command gets `/dev/null`
   as standard input when that is a terminal, and a command that uses the
   terminal (reads it, sets it with `stty`, or writes to it under
   `stty tostop`) is stopped by it and stays stopped, holding the lock,
   until a signal (TERM or HUP) to `lock run` ends it and frees the lock,
-  so run anything that prompts without the lock. A command run under the lock gets `BENCH_LOCK_TOKEN`, so a
-  `bench.sh` it starts runs straight through instead of waiting for
-  itself.
+  so run anything that prompts without the lock. A command run under the
+  lock gets `BENCH_LOCK_TOKEN`, so a `bench.sh` it starts runs straight
+  through when it needs no more than its holder holds, and is refused at
+  once (69) when it needs more, instead of waiting for itself.
+  `lock run` exits with the command's own status, except: 75 the wait ran
+  out; 125 the supervisor could not empty the command's group (the lock is
+  kept while it has a member); 143 or 130 a stop by TERM, HUP or Ctrl-C;
+  and, from the grant, 69 a nested call that needs more than its holder
+  holds, 70 the grant's state cannot be used, 78 `BENCH_LOCK_CPU` differs
+  from the count the state records.
 - `host` prints the host token (`h-` and 12 hex digits) and the class
   line (CPU, GPU, OS version, physical or VM). Both come from system facts
   only and hold no host name, user name or home path, so they may be

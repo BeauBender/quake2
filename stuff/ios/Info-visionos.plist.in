@@ -24,6 +24,12 @@
 	<array>
 		<string>@PLATFORM@</string>
 	</array>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.action-games</string>
+	<key>GCSupportsGameMode</key>
+	<true/>
+	<key>LSSupportsGameMode</key>
+	<true/>
 	<key>MinimumOSVersion</key>
 	<string>@MIN_OS@</string>
 	<key>UIFileSharingEnabled</key>

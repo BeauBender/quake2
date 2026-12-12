@@ -91,11 +91,6 @@
 # crashes.
 WITH_EXECINFO:=yes
 
-# WITH_RPATH
-# Sets an RPATH to $ORIGIN/lib. It can be used to
-# inject custom libraries, e.g. a patches libSDL.so. Not supported on Windows.
-WITH_RPATH:=yes
-
 # WITH_SYSTEMWIDE
 # Enable systemwide installation of game assets.
 WITH_SYSTEMWIDE:=no
@@ -274,7 +269,6 @@ override CC := xcrun -sdk $(IOS_SDK) clang
 override LD := xcrun -sdk $(IOS_SDK) ld
 override STATIC_MODULES := 1
 override STATIC_RENDERER := metal
-override WITH_RPATH := no
 IOS_FLAGS := -target $(IOS_TARGET) -isysroot $(IOS_SDK_PATH)
 METAL_SDK := $(IOS_SDK)
 # the iOS device SDK has MetalFX, the simulator SDKs have not
@@ -674,7 +668,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -693,7 +687,6 @@ config:
 	@echo "Build configuration"
 	@echo "============================"
 	@echo "YQ2_ARCH = $(YQ2_ARCH), YQ2_OSTYPE = $(YQ2_OSTYPE), COMPILER = $(COMPILER)"
-	@echo "WITH_RPATH = $(WITH_RPATH)"
 	@echo "WITH_SYSTEMWIDE = $(WITH_SYSTEMWIDE)"
 	@echo "WITH_SYSTEMDIR = $(WITH_SYSTEMDIR)"
 	@echo "WITH_XDG = $(WITH_XDG)"
@@ -800,13 +793,6 @@ $(BINDIR)/quake2 : LDLIBS += -lexecinfo
 endif
 endif
 
-ifeq ($(WITH_RPATH),yes)
-ifeq ($(YQ2_OSTYPE), Darwin)
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-rpath,'@executable_path/lib'
-else
-$(BINDIR)/quake2 : LDFLAGS += -Wl,-z,origin,-rpath='$$ORIGIN/lib'
-endif
-endif
 endif
 
 ifeq ($(WITH_XDG),yes)
@@ -1819,6 +1805,57 @@ ifneq ($(IOS_BUNDLE_DATA),)
 endif
 ifneq ($(filter iphonesimulator appletvsimulator xrsimulator,$(IOS_SDK)),)
 	${Q}codesign --force --sign - --timestamp=none '$(IOS_APP)'
+endif
+endif
+
+# ----------
+
+# The macOS app bundle (TASK247, docs/runbook/TASK247.md): Quake2.app,
+# so that the system knows the engine is a game (Info.plist from
+# stuff/macos/Info.plist.in: LSApplicationCategoryType, GCSupportsGameMode,
+# LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
+# Contents/MacOS/ holds what release/ holds, where the loaders look (the
+# binary's own directory): quake2, the ref_*.dylib and .metallib files
+# that were built, and baseq2/game.dylib. It is built from the dynamic
+# modules of the default build and written to
+# build/<release|debug>/Quake2.app, never to release/. The bundle is not
+# signed beyond the linker's ad hoc signature, so that -portable can
+# write beside the executable. A rebuild never removes the bundle or a
+# directory in it: with -portable, Contents/MacOS/baseq2/ holds the
+# player's config.cfg and saves. Each file the target writes is replaced
+# by its exact name (removed first, so that the new copy is a new file and
+# the kernel does not check it against the old one's signature).
+# MACOS_BUNDLE_ID, MACOS_MIN: CFBundleIdentifier and LSMinimumSystemVersion.
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_MIN ?= 14.0
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(MACOS_MIN))
+$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
+endif
+ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
+$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
+endif
+MACOS_APP := $(BUILDDIR)/Quake2.app
+MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
+
+.PHONY : macos-app
+
+macos-app: client game ref_metal
+	@echo "===> APP $(MACOS_APP)"
+	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
+	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
+		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
+	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
+		if [ -f "$$f" ]; then \
+			rm -f '$(MACOS_APP)/Contents/MacOS/'"$${f##*/}" && cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
+		fi; \
+	done
 endif
 endif
 
