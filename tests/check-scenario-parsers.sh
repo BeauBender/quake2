@@ -573,7 +573,13 @@ mutant fallback-new-escape pins.sh 'gsub(/\\./, " ", l)' '' t_fallback
 mutant fallback-new-apart pins.sh '{ f = FILENAME;' '{ out(); f = FILENAME;' t_fallback
 mutant fallback-new-macro pins.sh 'if (substr(l, 1, RSTART - 1) ~ /[^A-Za-z0-9_@ \t]/) out()' 'if (substr(l, 1, RSTART - 1) ~ /[^@ \t]/) out()' t_fallback
 mutant fallback-new-spliced pins.sh 'if (sub(/\\$/, "", l)) { cut = l; next }' '' t_fallback
-mutant fallback-may-forgotten pins.sh 'skipping a frame|' 'skipping frames|' t_fallback
+mutant fallback-new-line-end pins.sh '{ if (l ~ /[^A-Za-z0-9_@ \t]/) out(); break }' 'break' t_fallback
+mutant fallback-new-words pins.sh 'nothing|cannot' 'cannot' t_fallback
+mutant fallback-new-case pins.sh 'l = tolower(substr($0, index($0, ": ") + 2));' 'l = substr($0, index($0, ": ") + 2);' t_fallback
+mutant fallback-new-left pins.sh 'word = "(^|[^a-z])(' 'word = "(' t_fallback
+mutant fallback-new-right pins.sh 'drawn as)([^a-z]|$)"' 'drawn as)"' t_fallback
+mutant fallback-may-inside pins.sh 'index($0, ": \"" may[i])' 'index($0, may[i])' t_fallback
+mutant fallback-may-forgotten pins.sh 'ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|' 'ref_metal: the GPU holds every frame slot|' t_fallback
 mutant fallback-may-unused pins.sh 'if (!used[i]) {' 'if (0) {' t_fallback
 mutant fallback-may-caught pins.sh 'if (r != "") { print' 'if (0) { print' t_fallback
 [ "$mfail" -eq 0 ] || {
