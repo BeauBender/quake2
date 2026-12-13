@@ -17,8 +17,9 @@
 # Anything else, an unticked box or a plain item with no marker among them,
 # has none. The markers are matched in any letter case.
 #
-# A pull request's title becomes the subject of the squash commit on main, so
-# it must say what changed (FIX351). The rule holds for a title whose first
+# A pull request's title becomes the subject of the squash commit on main (of a
+# pull request with one commit, that commit's own subject does), so it must say
+# what changed (FIX351). The rule holds for a title whose first
 # word is a card id (a letter, then letters, digits, "-" and "_", a digit
 # among them). What follows the id, or a list of ids "A1, B2", is refused:
 #   stock     when it, or what follows the title's first ":", is one of the
@@ -101,7 +102,7 @@ title()
 		gsub(/##/, "# # ", shown)
 		gsub(/ +/, " ", shown)
 		printf "%s: the title is refused: %s. It reads: %s\n", me, why, shown
-		printf "%s: write \"<ID>: \" and what the change does (%d characters or more); editing the title re-runs this check\n", me, min
+		printf "%s: write \"<ID>: \" and what the change does (%d characters or more); editing the title starts a new run, and \"gh run rerun\" clears this one\n", me, min
 		exit 1
 	}
 	{
