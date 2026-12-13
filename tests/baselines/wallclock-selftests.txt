@@ -6,7 +6,7 @@
 # was there on 2026-12-13, not an approval.
 scripts/ios-device.sh SECONDS 2
 scripts/ios-device.sh sleep 5
-scripts/ios-sim.sh SECONDS 9
+scripts/ios-sim.sh SECONDS 5
 scripts/ios-sim.sh date+%s 2
 scripts/ios-sim.sh ps 9
 scripts/ios-sim.sh sleep 27
