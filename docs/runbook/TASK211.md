@@ -1,5 +1,8 @@
 # TASK211: the invariants job split into fast, harness and ios
 
+Since this card the harness group became a job of its own (PERF4), and the fast group two jobs,
+`fast` and `fast2`, which holds `check-ci-map` ([PERF13](PERF13.md)). The text below is as of TASK211.
+
 In run 45683223193 (2026-11-25) the one invariants job of `.github/workflows/macos.yml` took
 65 minutes: 54 checks, 2 at a time, 7,307 s of check time. Six checks took 5,925 s of it:
 `check-metalfx-report` 2,352 s, `check-bench` 1,388 s, `check-require-guards` 584 s,
