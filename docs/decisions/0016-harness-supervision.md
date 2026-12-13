@@ -90,6 +90,14 @@ and #723.
    defect that leaves the gate or the bench lock unusable is fixed in place as
    usual. Its card names the replacement card that will retire the code.
 
+   *Amended 2026-12-02.* `bench_poll`, `bench_spawn`, `bench_watch` and
+   `bench_stop_groups` are gone (deleted by #758), and so are the `reap` and
+   watchdog of `tests/check-image-decoder.sh` (deleted by #770). The freeze
+   now covers only `scripts/lib/bounded.py` (retired by #762) and the lock's
+   identity code in `scripts/bench/core/lock.sh`, which since record 0017
+   is the mkdir bridge (retired by TASK316, #1125; #760 is re-planned as the
+   grant's slice).
+
 ## The migration cards
 
 | Card | What it does |
