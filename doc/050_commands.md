@@ -91,10 +91,10 @@ original clients (Vanilla Quake II) commands are still in place.
   not change the game. Only these entries are copied, under the same
   names: files in a directory named `md5` below `models/`
   (`models/<...>/md5/<file>`) that end in `.md5mesh`, `.md5anim`,
-  `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a name. A
-  name that is not a plain relative path (`..`, a leading `/` or `.`,
-  `:`, a backslash, a character other than letters, digits, `_`, `-`,
-  `+`, `.` and `/`, or a name that fills its 56-byte field with no
+  `.md5scale`, `.png`, `.tga`, `.pcx` or `.jpg`; no 1997 file has such a
+  name. A name that is not a plain relative path (`..`, a leading `/` or
+  `.`, `:`, a backslash, a character other than letters, digits, `_`,
+  `-`, `+`, `.` and `/`, or a name that fills its 56-byte field with no
   terminating NUL), and any name ending in `.cfg`, `.pak`, `.tmp` or a
   library extension, is refused. The pak's header and every directory
   entry are checked against the file's size first, and no two entries
@@ -185,7 +185,12 @@ original clients (Vanilla Quake II) commands are still in place.
   report again; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
-  not a finite number.
+  not a finite number. Run it with no local multiplayer
+  game on: the cheat check resets `timedemo` while the old game's
+  `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
+  and puts everything back. A demo that did not reach its end marker, or
+  an error while the demo starts, fails the run the same way, with its
+  own reason.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at

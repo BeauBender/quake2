@@ -191,5 +191,7 @@ void Optimize_TickAt(long long us);
 void Optimize_SetHooks(void (*play)(const char *demo), int (*exists)(const char *demo));
 /* the tests: the clock the run's start and Optimize_Frame and Optimize_Tick read (NULL: Sys_Microseconds) */
 void Optimize_SetClock(long long (*now)(void));
+/* the tests: what says how the demo that just ended ended, DEMOEND_* (NULL: SV_DemoEnd) */
+void Optimize_SetDemoEnd(int (*end)(void));
 
 #endif

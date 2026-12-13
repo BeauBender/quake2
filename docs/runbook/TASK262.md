@@ -77,6 +77,10 @@ The first round left them to the stage pins below, but those were recorded once,
 repository: `r_rt_stage` defaults to 0 and no committed scenario sets it, so no recurring check draws
 a render-stage fragment. Review round 1 pins them again in `tests/check-ref-metal.sh` (below).
 
+Correction, 2026-12-12: since [FIX362](FIX362.md) four committed scenarios set `r_rt_stage 1`
+(`rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1`). They need the game data,
+so the gate and CI still draw no render-stage fragment, and the pins stay.
+
 ## The pins
 
 Recorded with `PINS_SEED=12345`, 640x480, every 30th frame of `demo1.dm2`, `ref_metal`: before on
@@ -117,9 +121,10 @@ correspondences the removed pins held are not copies, and nothing recurring chec
 
 - **Host/shader pins (I1).** `tests/check-ref-metal.sh` pins each side as one line, once in its
   function (`grep -cxF` over the body, leading whitespace dropped), with no extractor and no `cmp`:
-  - the pass textures' colour formats: `MTLPixelFormatRG32Uint` in `rmb_rts_rs_lo_ready` (the
-    pipeline's colour attachment) and in `rmb_rts_prepare_lo` (`t_out_lo`), `MTLPixelFormatR8Unorm`
-    in `rmb_rtao_rs_lo_ready` and `rmb_rtao_prepare_lo` (`t_ao_lo`);
+  - the pass textures' colour formats: `MTLPixelFormatRG32Uint` for the pipeline's colour attachment and
+    in `rmb_rts_prepare_lo` (`t_out_lo`), `MTLPixelFormatR8Unorm` for the AO's and in
+    `rmb_rtao_prepare_lo` (`t_ao_lo`); the pipelines' side was then in two functions of each effect's own
+    and is since [FIX364](FIX364.md) in its `rmb_rtstage_t`;
   - the AO's rays: `v.rays >= 2u` in `rm_rtao_rs_light` and
     `(view.rays < 2) ? one_pipe : trace_pipe` in `rmb_rtao_trace`;
   - the light's rounding: `rm_rtao_rs_u16`'s return, its call on each of the four channels in

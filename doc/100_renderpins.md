@@ -92,17 +92,18 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `hud2d-sharp` | `hud2d` with `metal_2d_sharp 1`: the sharp-bilinear sample of the 2D pictures of the Metal renderer (the others draw it as `hud2d`). At the harness's default 640x480 the 2D scale is 1, so it draws exactly `hud2d`; it tests the switch only at another size: `PINS_WIDTH=2560 PINS_HEIGHT=1440 scripts/pins.sh record metal hud2d-sharp`, judged against `hud2d` at that size, from which it must differ |
 | `hud2d-scale8` | `hud2d` with `r_scale8bittextures 1` |
 | `world-scale8` | `world` with `r_scale8bittextures 1`: the 8-bit world textures scaled up and smoothed |
-| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
-| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
+| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames, and `record` refuses the fallback (*What the log says was not drawn* below). `world-metalfx3` names its own line: it is for mode 3 running as 2 without a ray-traced effect |
+| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames, and names the line that says so. A GPU without the frame interpolator logs another line ("is not supported on this device"), so `record` refuses the scenario there |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
+| `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Compare each with its twin: the shadows, both recorded with the same `PINS_SEED`, at `--threshold 0.005`; the AO at `--threshold 0.005`; the sun at 0; the water, both recorded with `PINS_DEMO=water.dm2`, at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
 | `rt-shadows-half` | `dlights` with `r_rt_shadows 1` and `r_rt_shadows_scale 0.5`: the Metal renderer's dynamic-light shadows traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel adding its own lights and taking only their shadow from the traced pixels next to it (the others draw it as `dlights`); recorded with `PINS_SEED` like `dlights`, its frames differ from those at `r_rt_shadows_scale 1` and are the same on every seeded run (TASK126) |
 | `rt-water-half` | `rt-water` with `r_rt_water_scale 0.5`: the Metal renderer's water reflections traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each water pixel taking the reflection of the traced pixels next to it that found water of its own kind on its own surface (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
 | `rt-water-entities-half` | `rt-water-entities` with `r_rt_water_scale 0.5`, as `rt-water-half`, with the models and brush entities the reflections meet; recorded with `PINS_SEED` (TASK126) |
 | `rt-water-ss-third` | `rt-water` with `r_rt_water_hits 0`, `r_rt_water_scale 0.33` and `r_rt_temporal 0.9`: the Metal renderer's water reflections on the screen-space path, traced at a ninth of the pixels (one of each 3 x 3 block), blurred at that size and upsampled to every drawn pixel, as `rt-water-half` (the others draw it as `skywater`); on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s and are the same on every run (TASK126) |
 | `particles-cap` | `particles` with `metal_particle_cap 1`: the particle size limit of the Metal renderer scaled by `height / 480` (the others draw it as `particles`); recorded with `PINS_SEED` like `particles` |
-| `retro` | `world` with `r_presentation 2`: the Metal renderer's Retro post-process, the 3D view in RGB565 with the 4 x 4 ordered dither, no filter and no curve, and since TASK185 the 16-bit textures, the 256 cap and, above 480 lines, the 480-line view (the others draw it as `world`); judged against the Metal renderer itself once the owner accepts the look (TASK184) |
-| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184) |
+| `retro` | `world` with `r_presentation 2`: the Metal renderer's Retro post-process, the 3D view in RGB565 with the 4 x 4 ordered dither, no filter and no curve, and since TASK185 the 16-bit textures, the 256 cap and, above 480 lines, the 480-line view (the others draw `world`); judged against the Metal renderer itself once the owner accepts the look (TASK184); its log must hold the one pass's line, so `record` fails in the other renderers and where the framebuffer-fetch pipeline did not build (FIX362) |
+| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184); its log must hold the two passes' line (FIX362) |
 | `rtprimary-world` | `world` with `r_presentation 3`: the Metal renderer's Ray traced presentation, the lightmap off at the visible world surface and the direct light of the map's light entities in its place, the 16 visible lights a pixel, the exposure fitted once at the map's load from a sample of its luxels, with no temporal accumulation (`r_rt_temporal 0`, set by every RT-primary scenario, TASK190) (the others draw it as `world`); deterministic, so a pin of the Metal renderer itself, judged byte for byte against the run before, provisional until the owner accepts the look (PM11), when it is recorded again and compared at 0.02 (`pins.sh compare`'s default `--threshold`; a scenario file cannot carry one), also with `PINS_DEMO=demo2.dm2 PINS_EVERY=7` for the lightstyles (TASK188) |
 | `rtprimary-direct`, `rtprimary-vis`, `rtprimary-noshadow` | `rtprimary-world` with `r_rt_direct_show` 1, 2 or 3: the direct term alone, the shadow visibility, and the direct term with no shadow ray; none of the three traces or adds the sky light or the sun, which only the picture adds (TASK188, TASK189) |
 | `rtprimary-sky`, `rtprimary-sun`, `rtprimary-bounce` | `rtprimary-world` with `r_rt_direct_show` 5, 6 or 7: the sky light's term alone, the sun's term alone and the bounce alone (the stock lightmap read at its hit, TASK189 slice 2), one ray a pixel each; every RT-primary scenario sets `r_rt_direct_seed 1`, so the sky's and the bounce's noise is the same run to run (TASK189) |
@@ -128,6 +129,12 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: the Ray traced presentation traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with `r_metalfx 0`: the Ray traced presentation's own scaler, the overlay reading `r_metalfx` as 2, traced at half the view's size and upscaled by `MTLFXTemporalScaler` (the others draw it as `world`); provisional as `rtprimary-world` (TASK190) |
 | `models` | the world plus entities: models, sprites, beams, the view weapon |
+| `models-md5` | `models` with `r_md5 1`: the Metal renderer draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files (the others from their MD2, one console line per model); without the files, and in the other renderers, it draws `models`' frames, its log lacks the line `drawn from its MD5` the scenario names and `record` fails (*The log line* below); recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models the Ray traced presentation lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the files it draws `rtprimary-models`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
+| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the Metal renderer's shadows from dynamic lights cast by the MD5's shape (TASK270 slice 2); without the files it draws `rt-shadows-entities`' frames and `record` fails, as for `models-md5`; recorded with `PINS_SEED` |
+| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's line `drawn from its MD5` (FIX357) |
+| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's line `drawn from its MD5` (FIX357) |
+| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's line `drawn from its MD5` (FIX357) |
 | `particles` | everything, including particles, dynamic lights and the screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the OpenGL renderers draw no screen blend there (`gl_polyblend 0`), the software renderer still darkens the screen on a pickup |
 | `skywater` | world surfaces and sky, with the sky and water-warp settings fixed |
@@ -260,6 +267,92 @@ of them play the same demo, so it copies the `// frames demo1.dm2 689`
 line. A new demo gets its line from a clean record of it: record any
 scenario with it, read the count from `timedemo.txt` in the pin, and add
 `// frames <demo> <count>` to each scenario that plays it.
+
+### The log line
+
+Some scenarios show something only when the engine took a path that it may
+leave without an error. With `r_md5 1` a model whose MD5 files are not there
+is drawn from its MD2, and a record of `models-md5` without the files held
+`models`' frames and passed (FIX357). Such a scenario names a text the run
+must log, in its header comment:
+
+```
+// log-line r_md5: models/monsters/soldier/tris.md2: drawn from its MD5
+```
+
+- `record` fails when no line of the engine's log holds that text, with one
+  line that names the text and the scenario, and leaves the pin incomplete.
+  `replay` fails the same way on the replayed run's log. `compare` reads the
+  log beside the reference's frames and then the one beside the candidate's,
+  and refuses the pair when either lacks it.
+- The rule is the same for every renderer. `gl1`, `gl3` and `soft` draw no
+  MD5, so they cannot record a scenario that names one, and a host without the
+  imported files cannot either: the failure says which line is missing. Each
+  `record` is a command of its own, so the other scenarios of a round are not
+  affected. To run these, import the files first (`import_md5`,
+  `doc/040_cvarlist.md`, `r_md5`).
+- The text is matched as it stands, anywhere in a line, case included. It is
+  printable ASCII, one space after `log-line`. A file holds at most one such line, in
+  lower case and in the header; a second one, one in another case, an empty
+  one or one below the first line that is not a comment is refused before an
+  engine runs.
+- The text belongs to what the demo loads. The soldier's model is loaded by
+  `demo1.dm2` and `demo2.dm2` alike; a demo on a level without one cannot
+  record these three.
+- The text is a line of the code that drew, printed at the first frame it
+  draws (FIX362). A line of a loader, or of the rule that chose a path, also
+  stands when the fallback drew, and the fallback draws the same picture or one
+  close to it. `feature_lines` in `scripts/pins.sh` lists the cvars this holds
+  for, with the line each wants, and the selftest refuses a scenario that sets
+  one and names no such line. The value is read as the engine reads it, so
+  `2`, `1.0` and `01` are no way around, and `0` is free:
+
+  | Scenario sets | Line | Printed by |
+  |---|---|---|
+  | `r_md5`, not 0 | `r_md5: <model>: drawn from its MD5` | the raster, after the model's first draw from its MD5 |
+  | `r_rt_stage`, 1 or more | `ref_metal: rt <effect>: render stage (r_rt_stage 1): the queries in ...`, of an effect the scenario turns on | the effect, once the view is resolved and its render-stage pass was encoded |
+  | `r_presentation 2`, `r_retro_filter 0` | `ref_metal: retro: drawn in one pass, ...` | the Retro pass, after its first draw |
+  | `r_presentation 2`, `r_retro_filter` not 0 | `ref_metal: retro: drawn in two passes, ...` | the same |
+
+- A file holds one line, so a scenario with several effects on the render stage
+  names one of them, and the others are not checked.
+- It says that the path drew once, not that it drew every frame. For the MD5s,
+  `metal_stats 1` prints the frames skinned and reused, the ray-traced scene's
+  entities from an MD5, and the entities drawn from their MD2 for want of room
+  (`doc/040_cvarlist.md`). It has no count of the raster's MD5 draws.
+- A pin recorded before a scenario's line changed has a log without the new
+  text, and `compare` refuses it: record the reference again.
+
+### What the log says was not drawn
+
+The Metal renderer says so when something a scenario asked for is not drawn, or is
+drawn another way: a MetalFX scaler that could not be made ("the view is
+stretched"), a device without ray tracing, an effect whose pipelines are missing.
+Such a run is refused by `record`, `replay` and `compare` (both sides), whatever line the scenario
+names and whether it names one (FIX365):
+
+```
+pins: the engine logged 'the view is stretched' (r_metalfx r_metalfx_scale): something world-metalfx2.cfg asks for was not drawn, or was drawn another way; ...
+```
+
+- `fallback_lines` in `scripts/pins.sh` is the table: the cvars, and a text as it
+  stands in the renderer's source. `docs/runbook/FIX365.md` lists lines that look
+  like one and that a run may hold, and why. A card that adds such a line adds its
+  row, and to `fallback_said` one logged line and how often the source prints the
+  text, which the selftest wants for each row.
+- A scenario that is for a fallback names the whole line of it (`// log-line`):
+  that line is then wanted, and any other text of the table still refuses the run.
+  `world-metalfx3` and `world-metalfx-interp` do. Other renderers log no such line, so
+  they cannot record these two.
+- A cvar that a scenario sets and a renderer's source names is in `fallback_lines`, in
+  `feature_lines`, or in `no_fallback` with the reason why it needs no line. The
+  selftest reads the cvars from the scenarios and refuses one that is in none.
+- A pin without its `engine.log` is refused: what it drew is not known.
+- The rule sees what the renderer says. A path that falls back and logs nothing is
+  not seen, nor is an effect that had nothing to draw on that map.
+- The log also holds what the level and the server print. A text printed there can
+  refuse a good run. It cannot hide a line of the renderer, but it can stand in for
+  a `log-line`: record with demos you know.
 
 ### Determinism
 
@@ -660,7 +753,12 @@ or the `demos/` in it, is by its physical path inside `PINS_BASEDIR` or a
 part of this repository git does not ignore, and refuses when the demo,
 the script copy or the log is a symbolic link.
 
-The one script so far, `water`, loads `base1`, puts the camera over its
+There are four scripts. `monster` and `item` (FIX357) spawn an infantry and a
+jacket armor in front of the player at `base1`'s start and record them from
+there, for `monster-md5` and `item-md5`; `lowsky` (TASK56) turns the player in
+place at `fact2`'s start, for `rt-sun` and `weapon-md5`.
+
+The first, `water`, loads `base1`, puts the camera over its
 large pool and then under the surface, and records `water.dm2`. A run
 took 17 to 47 seconds on a shared host (load average 6 to 232). Run it
 once:
@@ -739,7 +837,7 @@ scripts/bench/bench.sh compare rt-ao-gpu-1920x1080 --before HEAD~1 --after HEAD
 | `BENCH_Q2_BUILDS` | the build cache, one export and build per inputs id, outside any repository, owned by you and writable by no one else; default `<cache home>/<repository>-bench-builds` (below) |
 | `BENCH_Q2_JOBS` | `make -j` of a build; default the number of CPUs |
 | `BENCH_Q2_LOGS` | a directory, outside any repository, that keeps each run's engine log (text only); default unset |
-| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into the run's `release/baseq2/demos/` and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
+| `BENCH_Q2_DEMOS` | a directory of demos the game data lacks (`water.dm2`): a case's `demo=` other than `demo1.dm2` to `demo3.dm2` is copied from it into `baseq2/demos/` beside the engine the run starts (`release/`, or `Quake2.app/Contents/MacOS/` for `bundle=1`) and its sha256 is a `pre.demo_sha256` line; a demo that is not there refuses the case; local files, never committed; default unset |
 | `BENCH_Q2_CAPS` | a file of capability lines (`physical-gpu=yes`, `raytracing=no`, `metalfx=yes`, `metalfx-temporal=yes`, `display-hz=60`) read in place of the system probe; `physical-gpu` is still checked against `kern.hv_vmm_present`, and a `display-hz` requirement is refused with a file |
 
 Before a measurement the adapter checks the case's settings and its
@@ -757,7 +855,29 @@ while the screen is locked or while another `quake2` runs, and when
 did not start. Each run starts without a saved `config.cfg`, plays with
 sound off, is sent TERM `seconds=` after launch and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
-line (for a temporal case, the temporal scaler's).
+line (for a temporal case, the temporal scaler's). Its log is judged as a
+pin's is: `scripts/pins.sh judge-log` refuses a run that says that an
+effect or the scaler was not drawn, or was drawn another way, unless the
+case names that line in `fallback=` (FIX372, `docs/runbook/FIX372.md`). A
+pre-warm piece is not judged; the runs after it are.
+
+A full-screen case that should run with Game Mode takes `fullscreen=1
+bundle=1` in its settings and `macos-app` in its targets (TASK247): the
+build then keeps `build/release/Quake2.app` beside `release/`, and the run
+starts the engine from its `Contents/MacOS/quake2` (directly, so the run
+stays bounded and its log kept). After the run the adapter reads what
+`gamepolicyd` logged between the launch and the exit and records
+`pre.game_mode=on`, `off` or `unknown` (no status line, or no readable log).
+It says the system had Game Mode on in that time, not that this process
+caused it. See `docs/runbook/TASK247.md`.
+
+Each run also records `pre.metallib_target`, the system version the
+renderer's shader library was compiled for, read from the library beside
+the engine that ran (`unknown` when it cannot be read): `14.0` for the
+bundle's, the build host's version for `release/`'s. The Metal compiler
+picks the shader language by it, so `bench.sh compare` prints a `note=`
+line when the two sides differ in it, as for every other `pre.` line.
+See `docs/runbook/FIX363.md`.
 
 The build cache is `$XDG_CACHE_HOME/<repository>-bench-builds`, else
 `~/.cache/<repository>-bench-builds`, where `<repository>` is the name
@@ -860,24 +980,43 @@ outside every git work tree (say `/path/to/artifacts`). Each run writes
 uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
 itself is unchanged; the store is still whatever `PINS_STORE` names.
 
-`scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]` deletes the
+`scripts/pins-prune.sh [--apply] [ROOT]` deletes the
 stores of closed cards. `ROOT` is the root of the per-card folders;
 without it the script reads `PINS_CARD_ROOT`, and with neither it stops
 with status 2, as it does for an empty `ROOT` argument. There is no other
 default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
 card id (capital letters then digits, `TASK319`) and the one GitHub issue
-labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+labelled `id:<ID>` was closed as completed more than 30 minutes ago,
+which `gh issue list` tells it. Everything
 else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
 does every folder whose name is no card id. Without `--apply` it is a dry
 run. It prints one line a store with its size (`would delete`, `deleted`,
 or `kept` and why) and a summary.
+
+The 30 minutes are there because a close can be undone: the job of
+`.github/workflows/card-acceptance.yml`, which may run 5 minutes, reopens
+a card closed without verdicts. Only an account with triage or write
+access to the repository can set the `id:` label, so nobody else's issue
+counts. The other 25 minutes are a margin for its wait
+for a runner and for this host's clock. A card closed as not planned or
+as a duplicate keeps its store, as does a card with no issue or with more
+than one.
+
+A store that a pins run may be writing is kept too. `pins.sh record` and
+`replay` hold the host lock while they run, so each deletion takes that
+lock, for every resource and without waiting: while any job holds it, the
+store waits for a later prune. A run with `BENCH_LOCK=0` holds no lock;
+for that one, a store with anything written in it in the last 30 minutes
+is kept. A dry run checks neither, so it can name a store that `--apply`
+keeps.
 
 It deletes nothing when the root is `/`, `$HOME`, a folder that holds
 `$HOME`, inside a git work tree, not owned by the user running it, or
 group- or other-writable. It keeps a store that is a symbolic link, holds
 one anywhere, is inside a git work tree or resolves outside
 `<ROOT>/<ID>/pins`; whose card folder or `pins` folder is not owned by
-the user or is group- or other-writable; or whose issue `gh` cannot read.
+the user or is group- or other-writable; or whose issue, or its closing
+time, `gh` cannot read.
 Status: 0 done, 1 a store refused or a `gh` error, 2 a refused root or a
 usage error.
 
@@ -893,11 +1032,6 @@ are out of scope: a process running as the same user, which can delete
 the files itself, and a writer in a folder above the root, which can move
 the whole root; keep the root under folders only you can write.
 
-`--settle SECONDS` (0 to 99) asks again about a store kept only because
-its card read open, every 2 seconds, until the card reads closed or the
-seconds have passed. GitHub closes a merged pull request's card a second
-or two after the merge, so a prune that runs right after it needs this.
-
 The repository whose issues it reads is the `origin` remote of its
 checkout; `PINS_PRUNE_REPO=owner/name` names another, and `gh`'s own
 variables (`GH_HOST`, `GH_TOKEN`) pick the host and account that answer.
@@ -906,7 +1040,7 @@ closed; that is the same user who could delete the stores by hand.
 
 On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
 `.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
---apply --settle 10` after a successful Bash call in a Claude Code
+--apply` after a successful Bash call in a Claude Code
 session whose command merges a pull request: `gh pr merge`, with `gh`
 bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 -R owner/name merge 12`), or the dev-loop merge queue's `merge-queue.sh
@@ -914,14 +1048,20 @@ bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 matches the command's text and does not parse the shell, so `gh pr merge
 --help`, or those words in an `echo` or a commit message, run the prune
 too. That is harmless: what the prune deletes depends only on which
-cards are closed, never on what ran it. The settle lets the merged card's
-store go on the same merge in the common case; a card still open after
-it waits for the next merge, and every run also catches up on any other
-closed card's store an earlier run missed. The prune has 90 s, the settle
-included (the hook's own timeout is 120 s); a failure prints one line and
-never changes the merge. A `gh` or `rm` the prune started that outlives
-the bound writes only to a pipe or to `/dev/null`, so it does not hold
-the hook's output open. With `PINS_CARD_ROOT` unset the hook does nothing.
+cards are closed, never on what ran it. A merge by a command of another
+name runs no prune, and nothing says so. The merged card closed seconds
+ago, so its store goes at a later merge; every run takes the stores of all
+cards closed long enough.
+
+The hook runs the prune only from a main checkout (not a linked worktree)
+in which the hook, `scripts/pins-prune.sh`, `scripts/lib` and
+`scripts/bench` hold what `origin/main` holds, compared before any of them
+runs and again after a fetch, whatever the branch; otherwise it prints one line. So a checkout behind a `main` that
+changed one of them does not prune until it is updated. The prune has
+75 s (the hook's own timeout is 120 s) under the process supervisor,
+which then stops it and every `gh` or `rm` it started; a failure prints
+one line and never changes the merge. With `PINS_CARD_ROOT` unset the
+hook does nothing.
 `tests/check-pins-prune.sh` tests the script and the hook.
 
 ## Evidence for a pull request

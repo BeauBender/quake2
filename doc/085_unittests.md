@@ -18,13 +18,19 @@ This builds `build/release/test/yq2test` (or `build/debug/test/` with
 dedicated server `q2ded`, built with the same flags, plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the texture upscaler's checks, decisions and file write `cl_upscale.c`, the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
-code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`) (see "Client stubs" below),
+code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c`, the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and every renderer and tested in
 `tests/unit/test_imgscale.c`), the MD5 model parser
 `src/client/refresh/files/md5.c` (TASK268, which needs only the C library,
-tested in `tests/unit/test_md5.c` on generated files), and the
+tested in `tests/unit/test_md5.c` on generated files), the Metal
+renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
+(TASK270, the C library and `md5.h` alone, tested in
+`tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
+`tests/unit/test_rm_md5load.c`) and its cache of skinned frames
+`src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
+`tests/unit/test_rm_md5cache.c`), and the
 software renderer's SDL-free `src/client/refresh/soft/sw_view.c`; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
@@ -181,7 +187,13 @@ empty functions and the cvar pointers for the rest. A few stubs count
 what they were asked to draw (`V_AddLight`, `Draw_CharScaled`,
 `Draw_PicScaled`) so a test can see what the HUD or a light would have
 done, `Key_Event` and `Char_Event` record the keys and characters that reach them, and `CL_PinsRun` returns `stub_pins_run` (false unless a test sets it, as `test_ingate.c` does to stand in for a pin run), and `Key_KeynumToString` names a printable key by its character, for `keybind.c`'s config writer (`stub_client_full.c`); they are in `tests/unit/stub_client.h`, with `stub_client_cvars()`,
-which a test calls first to give the cvars a value. A test sets up
+which a test calls first to give the cvars a value.
+`tests/unit/stub_client_cmds.c` includes the real `cl_console.c` and
+`cl_main.c`, under other names for the functions that
+`stub_client_full.c` stubs, so the other tests still run against the
+stubs; `stub_client_cmds()` adds the real `condump`, `record` and `stop`
+commands and is called in a forked child. The file also stubs what the
+two call that nothing else in the suite defines. A test sets up
 `cls`, `cl` and `net_message` itself and reaches static functions
 through the public ones (`CL_ParseServerMessage`, `CL_ReadPackets`,
 `SCR_UpdateScreen`, `SV_ExecuteUserCommand`). Run `make ASAN=1
@@ -189,7 +201,12 @@ UBSAN=1 test` after a change to this code: the bounds tests rely on the
 sanitizers to report an out-of-bounds access. The test objects are built
 with `-fno-sanitize-recover=undefined` in that build, so a report of
 undefined behaviour ends the run with a failure; the shipped binaries
-keep the default and only print it. The gate and CI run that build on
+keep the default and only print it. On macOS a report names each frame by
+the program and its offset, `(.../yq2test:arm64+0x100012345)`, and not by
+its function: to find the names the sanitizer would start `atos` on the
+running program, which waits for ever on a Mac with Developer mode off.
+`atos -o <program> -arch arm64 0x100012345` prints the function and the
+line from the file. `ASAN_OPTIONS=symbolize=1` asks for the names again. The gate and CI run that build on
 every run, in a scratch copy of the tree, through
 `tests/check-unit-sanitizers.sh`.
 

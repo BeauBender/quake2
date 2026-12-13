@@ -90,7 +90,7 @@ case $tmp in
 	;;
 esac
 
-ASAN_OPTIONS="halt_on_error=1:abort_on_error=1:detect_leaks=0:log_path='${tmp:?}/run/asan'"
+ASAN_OPTIONS="symbolize=0:halt_on_error=1:abort_on_error=1:detect_leaks=0:log_path='${tmp:?}/run/asan'"
 UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1:print_stacktrace=1:log_path='${tmp:?}/run/ubsan'"
 TMPDIR="${tmp:?}/run"
 export ASAN_OPTIONS UBSAN_OPTIONS TMPDIR
