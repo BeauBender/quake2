@@ -653,7 +653,7 @@ c_hfail() {
 c_hslow() {
 	# the bound grows until the stub's gh had the time to start
 	_gp=
-	for _hb in 1 4 10; do
+	for _hb in 1 4 10; do # retry-loop: the stub's gh may not have started inside the bound
 		_keep=$HOOK
 		sed "s/^bound=75\$/bound=$_hb/" "$HOOK" > "$tmp/hslow.sh"
 		grep -qx "bound=$_hb" "$tmp/hslow.sh" || { say "hslow: the hook has no bound=75 line"; return 1; }
