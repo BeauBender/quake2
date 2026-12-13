@@ -69,9 +69,12 @@
 #             the year 1: kept, status 1 [time-unchecked]
 #   locked    a job holds the host lock (with the token of its hold in the
 #             prune's environment): kept, at once; deleted once the job
-#             ended [lock-not-taken, lock-token-kept]
+#             ended [lock-not-taken, lock-token-kept, lock-waited]; the same
+#             when the hold is of the display alone, which an ask for a cpu
+#             unit does not conflict with [needs-dropped]
 #   written   a file in the store written now, as by a record that runs
-#             with BENCH_LOCK=0: kept [write-ignored]
+#             with BENCH_LOCK=0, and one written 29 minutes and 10 seconds
+#             ago: kept [write-ignored]
 #   timeout   accept_min in the prune is at least the timeout-minutes of
 #             each job of card-acceptance.yml [accept-min-low,
 #             timeout-grown, timeout-gone]
@@ -87,13 +90,18 @@
 #             no run, exit 0 [linked-allowed]
 #   hstale    the prune changed and not committed, changed in a local commit,
 #             and changed on the origin since the last fetch; scripts/lib
-#             changed; an origin that is gone: the same [content-unchecked,
-#             lib-unchecked, fetch-skipped, fetch-failure-ignored]
+#             changed, scripts/bench, the hook; an origin that is gone: the
+#             same [content-unchecked, prune-unchecked, lib-unchecked,
+#             bench-unchecked, hook-unchecked, fetch-skipped,
+#             late-compare-dropped, fetch-failure-ignored]
+#   hearly    a supervise.sh that writes a file when sourced: refused, and
+#             there is no file; a git function in the environment does not
+#             answer for git [early-compare-dropped, git-function-used]
 #   hunset    PINS_CARD_ROOT unset, or empty: no run, no output
 #             [hook-ignores-root]
 #   hfail     the prune exits 1: the hook exits 0 with one stderr line;
 #             input that is not JSON: the same, no run [hook-passes-status]
-#   hslow     the prune outlives the bound (a copy with bound=1) in a gh it
+#   hslow     the prune outlives the bound (a copy with a short one) in a gh it
 #             started: one stderr line, exit 0, and that gh is gone
 #             [hook-unbounded, hook-leaves-gh]
 #   hother    gh pr view, git merge, gh pr mergeable, merge-queue.sh add,
@@ -133,6 +141,7 @@ BENCH_STATE=$tmp/lockstate
 SUPERVISE_CACHE=$(cd "$top" && . scripts/lib/supervise.sh && sv_path) && SUPERVISE_CACHE=${SUPERVISE_CACHE%/*} ||
 	{ echo "$me: no process supervisor" >&2; exit 1; }
 export BENCH_STATE SUPERVISE_CACHE
+GRANT=$(cd "$top" && . scripts/lib/grant.sh && gr_path) || { echo "$me: no grant" >&2; exit 1; }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/tpl"
 if ! (. "$top/scripts/bench/core/common.sh" && bench_outside_repo "$tmp" "the temporary folder") 2> /dev/null; then
 	echo "$me: the temporary folder is inside a git work tree; set TMPDIR outside one" >&2
@@ -496,35 +505,64 @@ c_badtime() {
 	kcase 1 "no readable closing time" "TASK20 CLOSED COMPLETED -" "TASK20 CLOSED COMPLETED 1970" \
 		"TASK20 CLOSED COMPLETED 0001-01-01T00:00:00Z"
 }
-# the job that holds the lock says so in a fifo and ends when the other one
-# is written; its supervisor and the lock are gone once lock run returns
-c_locked() {
+# lockcase <ID> <command...>: the store of <ID> is kept at once while that
+# command holds the lock for the job given to it, and goes once it ended.
+# The job says in a fifo that it runs, with its hold's token, and ends when
+# the other fifo is written
+lockcase() {
+	_lc=$1
+	shift
 	newcase || return 1
-	mkstore "$d/root" TASK21
+	mkstore "$d/root" "$_lc"
 	mkfifo "$d/up" "$d/down"
 	{
-		sh "$top/scripts/bench/bench.sh" lock run pins-record -- \
-			/bin/sh -c ': > "$1.held"; echo "$BENCH_LOCK_TOKEN" > "$1"; read -r _ < "$2"' sh "$d/up" "$d/down" ||
+		"$@" /bin/sh -c ': > "$1.held"; echo "${BENCH_LOCK_TOKEN:-unset}" > "$1"; read -r _ < "$2"' sh "$d/up" "$d/down" ||
 			{ [ -e "$d/up.held" ] || echo none > "$d/up"; exit 1; }
 	} > "$d/out/lock" 2>&1 &
 	_lp=$!
 	read -r _tok < "$d/up"
-	[ "$_tok" != none ] || { say "locked: no lock for the job: $(cat "$d/out/lock")"; return 1; }
-	rc=0
-	(BENCH_LOCK_TOKEN=$_tok; export BENCH_LOCK_TOKEN; prune --apply "$d/root"; exit "$rc") || rc=$?
+	[ "$_tok" != none ] || { say "$_lc: no lock for the job: $(cat "$d/out/lock")"; return 1; }
+	(
+		if [ "$_tok" != unset ]; then BENCH_LOCK_TOKEN=$_tok; export BENCH_LOCK_TOKEN; fi
+		prune --apply "$d/root"
+		echo "$rc" > "$d/out/rc"
+	) &
+	_pp=$!
+	# a prune that waits for the lock is still there after 15 s; the job's
+	# end below then ends it too
+	_ln=0
+	while [ ! -s "$d/out/rc" ] && [ "$_ln" -lt 150 ]; do sleep 0.1; _ln=$((_ln + 1)); done
 	_lr=0
-	keeps TASK21 0 "the host lock is held" || _lr=1
+	if [ -s "$d/out/rc" ]; then
+		rc=$(cat "$d/out/rc")
+		keeps "$_lc" 0 "the host lock is held" || _lr=1
+	else
+		say "$_lc: the prune waited for the lock"
+		_lr=1
+	fi
 	echo end > "$d/down"
-	wait "$_lp" || { say "locked: the job that held the lock failed: $(cat "$d/out/lock")"; return 1; }
+	wait "$_pp"
+	wait "$_lp" || { say "$_lc: the job that held the lock failed: $(cat "$d/out/lock")"; return 1; }
 	[ "$_lr" -eq 0 ] || return 1
 	prune --apply "$d/root"
-	[ "$rc" -eq 0 ] && [ ! -e "$d/root/TASK21/pins" ] || { say "locked: kept after the job ended: status $rc: $(show)"; return 1; }
+	[ "$rc" -eq 0 ] && [ ! -e "$d/root/$_lc/pins" ] || { say "$_lc: kept after the job ended: status $rc: $(show)"; return 1; }
+}
+c_locked() {
+	lockcase TASK21 sh "$top/scripts/bench/bench.sh" lock run pins-record -- || return 1
+	# the grant itself, as lock run would also leave the older tree's lock
+	# directory, which any ask conflicts with
+	lockcase TASK23 "$GRANT" --dir "$BENCH_STATE/grant" --needs display --wait 0 --
 }
 c_written() {
 	newcase || return 1
 	mkstore "$d/root" TASK22
 	echo frame > "$d/root/TASK22/pins/world/soft/run-1/f0002.tga"
 	touch -t 202001010000 "$d/root/TASK22/pins/world/soft/run-1"
+	prune --apply "$d/root"
+	keeps TASK22 0 "something in it was written in the last 30 minutes" || return 1
+	# find(1) says -mmin rounds an age up to a minute, which would let this one
+	# go; macOS's find does not
+	touch -t "$(date -v-1750S +%Y%m%d%H%M.%S)" "$d/root/TASK22/pins/world/soft/run-1/f0002.tga"
 	prune --apply "$d/root"
 	keeps TASK22 0 "something in it was written in the last 30 minutes"
 }
@@ -613,17 +651,23 @@ c_hfail() {
 		{ say "hfail: unreadable input gave status $rc, a run, or not one line"; return 1; }
 }
 c_hslow() {
-	_keep=$HOOK
-	sed 's/^bound=75$/bound=1/' "$HOOK" > "$tmp/hslow.sh"
-	grep -qx 'bound=1' "$tmp/hslow.sh" || { say "hslow: the hook has no bound=75 line"; return 1; }
-	HOOK=$tmp/hslow.sh
-	hookcase '_s=$(gh issue list < /dev/null 2> /dev/null)' || { HOOK=$_keep; return 1; }
-	HOOK=$_keep
-	mkdir "$d/bin"
-	printf '#!/bin/sh\necho $$ > "%s/gh.pid"\nexec sleep 15\n' "$d" > "$d/bin/gh"
-	chmod +x "$d/bin/gh"
-	hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root" PATH="$d/bin:$PATH"
-	_gp=$(cat "$d/gh.pid" 2> /dev/null) && [ -n "$_gp" ] || { say "hslow: the prune started no gh: $(cat "$d/out/e")"; return 1; }
+	# the bound grows until the stub's gh had the time to start
+	_gp=
+	for _hb in 1 4 10; do
+		_keep=$HOOK
+		sed "s/^bound=75\$/bound=$_hb/" "$HOOK" > "$tmp/hslow.sh"
+		grep -qx "bound=$_hb" "$tmp/hslow.sh" || { say "hslow: the hook has no bound=75 line"; return 1; }
+		HOOK=$tmp/hslow.sh
+		hookcase '_s=$(gh issue list < /dev/null 2> /dev/null)' || { HOOK=$_keep; return 1; }
+		HOOK=$_keep
+		mkdir "$d/bin"
+		printf '#!/bin/sh\necho $$ > "%s/gh.pid"\nexec sleep 15\n' "$d" > "$d/bin/gh"
+		chmod +x "$d/bin/gh"
+		hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root" PATH="$d/bin:$PATH"
+		_gp=$(cat "$d/gh.pid" 2> /dev/null) || _gp=
+		[ -z "$_gp" ] || break
+	done
+	[ -n "$_gp" ] || { say "hslow: the prune started no gh: $(cat "$d/out/e")"; return 1; }
 	# an ended gh, its parent gone, is there until launchd reaps it
 	_gn=0
 	while kill -0 "$_gp" 2> /dev/null && [ "$_gn" -lt 30 ]; do sleep 0.1; _gn=$((_gn + 1)); done
@@ -666,8 +710,24 @@ c_hstale() {
 	[ -e "$d/ran" ] || { say "hstale: no run once current: $(cat "$d/out/e")"; return 1; }
 	echo '# edited' >> "$d/tree/scripts/lib/supervise.sh"
 	refuses "hstale lib" "$_no" || return 1
+	g reset -q --hard origin/main || return 1
+	echo '# edited' >> "$d/tree/scripts/bench/bench.sh"
+	refuses "hstale bench" "$_no" || return 1
+	g reset -q --hard origin/main || return 1
+	echo '# edited' >> "$d/tree/.claude/hooks/pins-prune-after-merge.sh"
+	refuses "hstale hook" "$_no" || return 1
 	g reset -q --hard origin/main && mv "$d/origin" "$d/gone" || return 1
 	refuses "hstale no origin" "git fetch origin main failed"
+}
+c_hearly() {
+	hookcase || return 1
+	printf ': > "%s/sourced"\n' "$d" >> "$d/tree/scripts/lib/supervise.sh"
+	refuses hearly "is not origin/main's" || return 1
+	[ ! -e "$d/sourced" ] || { say "hearly: supervise.sh was sourced before it was compared"; return 1; }
+	json 'gh pr merge 12' > "$d/in"
+	PINS_CARD_ROOT=$d/root /bin/bash -c 'git() { return 0; }; export -f git; exec /bin/bash "$1"' sh \
+		"$d/tree/.claude/hooks/pins-prune-after-merge.sh" < "$d/in" > "$d/out/o" 2> "$d/out/e"
+	[ ! -e "$d/sourced" ] && [ ! -e "$d/ran" ] || { say "hearly: a git function answered for git"; return 1; }
 }
 c_hother() {
 	hookcase || return 1
@@ -689,7 +749,7 @@ c_hfailed() {
 	[ "$rc" -eq 0 ] && [ ! -e "$d/ran" ] || { say "hfailed: a PostToolUseFailure event ran the prune"; return 1; }
 }
 
-cases='closed open ghfail pinslink innerlink cardlink storegit rootgit slash home homeup dry noncard envroot slashhome perm race none multi reason recent badtime locked written timeout hrun hunset hfail hslow hlinked hstale hother hfailed'
+cases='closed open ghfail pinslink innerlink cardlink storegit rootgit slash home homeup dry noncard envroot slashhome perm race none multi reason recent badtime locked written timeout hrun hunset hfail hslow hlinked hstale hearly hother hfailed'
 tree=
 for _case in $cases; do
 	if "c_$_case"; then echo "  ok   $_case"; else echo "  FAIL $_case"; fail=1; fi
@@ -747,6 +807,8 @@ mutant margin-dropped recent PRUNE "$PRUNE" 'min_age=$((accept_min + 25))' 'min_
 mutant time-unchecked badtime PRUNE "$PRUNE" 'if ! [[ $at =~ $timere ]]; then' 'if false; then'
 mutant lock-not-taken locked PRUNE "$PRUNE" 'BENCH_LOCK_WAIT=0 sh "$_bench/bench.sh" lock run --needs exclusive pins-prune -- ' ''
 mutant lock-token-kept locked PRUNE "$PRUNE" 'BENCH_LOCK_TOKEN BENCH_LOCK_CPU' 'BENCH_LOCK_CPU'
+mutant lock-waited locked PRUNE "$PRUNE" 'BENCH_LOCK_WAIT=0 sh' 'sh'
+mutant needs-dropped locked PRUNE "$PRUNE" 'lock run --needs exclusive pins-prune' 'lock run pins-prune'
 mutant write-ignored written PRUNE "$PRUNE" '[ -z "$_new" ] || exit 9' 'true || exit 9'
 mutant accept-min-low timeout PRUNE "$PRUNE" 'accept_min=5' 'accept_min=4'
 mutant timeout-grown timeout WORKFLOW "$WORKFLOW" 'timeout-minutes: 5' 'timeout-minutes: 6'
@@ -758,10 +820,16 @@ mutant queue-missed hrun HOOK "$HOOK" 'or re.search(queue, cmd)' 'or False'
 mutant hook-ignores-root hunset HOOK "$HOOK" '[ -n "${PINS_CARD_ROOT:-}" ] || exit 0' 'true || exit 0'
 mutant hook-passes-status hfail HOOK "$HOOK" '*) say "the prune exited $rc;' '*) exit "$rc"; say "'
 mutant hook-unbounded hslow HOOK "$HOOK" 'sv_run --timeout "$bound" --grace 10 --' 'sv_run --grace 10 --'
-mutant hook-leaves-gh hslow HOOK "$HOOK" 'sv_run --timeout "$bound" --grace 10 --' "perl -e 'alarm shift; exec @ARGV or exit 127' 1"
+mutant hook-leaves-gh hslow HOOK "$HOOK" 'sv_run --timeout "$bound" --grace 10 --' "perl -e 'alarm shift; exec @ARGV or exit 127' \"\$bound\""
 mutant linked-allowed hlinked HOOK "$HOOK" '[ -d .git ] || say' 'true || say'
-mutant content-unchecked hstale HOOK "$HOOK" 'git --no-optional-locks diff --quiet' 'true'
-mutant lib-unchecked hstale HOOK "$HOOK" 'scripts/pins-prune.sh scripts/lib scripts/bench >' 'scripts/pins-prune.sh >'
+mutant content-unchecked hstale HOOK "$HOOK" 'command git --no-optional-locks diff --quiet' 'true'
+mutant prune-unchecked hstale HOOK "$HOOK" 'after-merge.sh scripts/pins-prune.sh scripts/lib' 'after-merge.sh scripts/lib'
+mutant lib-unchecked hstale HOOK "$HOOK" 'scripts/lib scripts/bench >' 'scripts/bench >'
+mutant bench-unchecked hstale HOOK "$HOOK" 'scripts/lib scripts/bench >' 'scripts/lib >'
+mutant hook-unchecked hstale HOOK "$HOOK" '.claude/hooks/pins-prune-after-merge.sh scripts/pins-prune.sh' 'scripts/pins-prune.sh'
+mutant late-compare-dropped hstale HOOK "$HOOK" 'current || say "$other" # against' ': # against'
+mutant early-compare-dropped hearly HOOK "$HOOK" 'current || say "$other" # nothing' ': # nothing'
+mutant git-function-used hearly HOOK "$HOOK" 'command git --no-opt' 'git --no-opt'
 mutant fetch-skipped hstale HOOK "$HOOK" '-- git -c core.hooksPath=/dev/null fetch -q' '-- true'
 mutant fetch-failure-ignored hstale HOOK "$HOOK" 'say "git fetch origin main failed' ': "'
 mutant any-command hother HOOK "$HOOK" 'or not (re.search(merge, cmd)' 'or False and (re.search(merge, cmd)'

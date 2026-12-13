@@ -960,7 +960,9 @@ or `kept` and why) and a summary.
 
 The 30 minutes are there because a close can be undone: the job of
 `.github/workflows/card-acceptance.yml`, which may run 5 minutes, reopens
-a card closed without verdicts. The other 25 are a margin for its wait
+a card closed without verdicts. Only an account with triage or write
+access to the repository can set the `id:` label, so nobody else's issue
+counts. The other 25 minutes are a margin for its wait
 for a runner and for this host's clock. A card closed as not planned or
 as a duplicate keeps its store, as does a card with no issue or with more
 than one.
@@ -1018,8 +1020,8 @@ cards closed long enough.
 
 The hook runs the prune only from a main checkout (not a linked worktree)
 in which the hook, `scripts/pins-prune.sh`, `scripts/lib` and
-`scripts/bench` hold what `origin/main` holds after a fetch, whatever the
-branch; otherwise it prints one line. So a checkout behind a `main` that
+`scripts/bench` hold what `origin/main` holds, compared before any of them
+runs and again after a fetch, whatever the branch; otherwise it prints one line. So a checkout behind a `main` that
 changed one of them does not prune until it is updated. The prune has
 75 s (the hook's own timeout is 120 s) under the process supervisor,
 which then stops it and every `gh` or `rm` it started; a failure prints

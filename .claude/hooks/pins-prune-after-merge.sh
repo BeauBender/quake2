@@ -30,7 +30,9 @@
 # every file the prune runs (scripts/lib, scripts/bench) hold what
 # origin/main holds, after a fetch, whatever HEAD and the branch are. So a
 # dirty script, and a checkout behind a main that changed one of them, do
-# not prune until the checkout is current. A failed fetch prunes nothing.
+# not prune until the checkout is current. The same comparison with the
+# origin/main of the last fetch comes first, before any file of the checkout
+# is sourced, built or run. A failed fetch prunes nothing.
 # Otherwise it prints one line. (A lane's copy of this hook could drop the
 # check; nothing here can stop that.)
 #
@@ -45,7 +47,9 @@
 # returns once the group is empty. So no gh, find or rm of the prune is
 # left running. At most 15 + 2 + 2 s for the fetch and 75 + 10 + 2 s for
 # the prune: 106 s of the 120 s the PostToolUse entry in
-# .claude/settings.json gives the hook.
+# .claude/settings.json gives the hook. The first run after a change of
+# supervise.c or of the compiler also builds the supervisor, with no bound
+# of its own.
 #
 # Usage: registered in .claude/settings.json; tested by
 # tests/check-pins-prune.sh.
@@ -120,14 +124,20 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
 [ -d .git ] || say "this is not the main checkout; no prune"
 [ -f scripts/pins-prune.sh ] && [ -f scripts/lib/supervise.sh ] ||
 	say "there is no scripts/pins-prune.sh or scripts/lib/supervise.sh beside this hook; no prune"
+# current: this hook, the prune and all it runs are origin/main's, as this
+# checkout knows it ("command": no shell function stands in for git)
+current() {
+	command git --no-optional-locks diff --quiet --no-ext-diff refs/remotes/origin/main -- \
+		.claude/hooks/pins-prune-after-merge.sh scripts/pins-prune.sh scripts/lib scripts/bench > /dev/null 2>&1
+}
+other="this checkout's prune, or a file it runs, is not origin/main's; no prune"
+current || say "$other" # nothing of the checkout has run yet
 # shellcheck source=../../scripts/lib/supervise.sh
 . scripts/lib/supervise.sh
 GIT_TERMINAL_PROMPT=0 sv_run --timeout 15 --grace 2 -- git -c core.hooksPath=/dev/null fetch -q --no-tags --no-auto-gc \
 	origin +refs/heads/main:refs/remotes/origin/main > /dev/null 2>&1 ||
 	say "git fetch origin main failed or could not run; no prune"
-git --no-optional-locks diff --quiet --no-ext-diff refs/remotes/origin/main -- .claude/hooks/pins-prune-after-merge.sh \
-	scripts/pins-prune.sh scripts/lib scripts/bench > /dev/null 2>&1 ||
-	say "this checkout's prune, or a file it runs, is not origin/main's; no prune"
+current || say "$other" # against the main just fetched
 
 rc=0
 sv_run --timeout "$bound" --grace 10 -- /bin/bash "$here/scripts/pins-prune.sh" --apply 2>&1 || rc=$?
