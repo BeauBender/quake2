@@ -2055,14 +2055,14 @@ ev_st_evidence() {
     mkdir -p "$a" "$b"
     for i in 0 1 2; do "$diff" --gen "$a/world-00000$i.tga" 64 48 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
     "$diff" --perturb "$a/world-000001.tga" "$b/world-000001.tga" 40
-    touch "$a/complete" "$b/complete"
+    touch "$a/complete" "$b/complete" "$a/engine.log" "$b/engine.log"
     local rep; rep=$(cmd_evidence soft world --ref soft --ref-id aaaa-1 --cand-id aaaa-1-r2 --card T1) || ev_fail "evidence over two fixture pins must pass: $rep" || return 1
     local o="$PINS_EVIDENCE_DIR/T1-aaaa-soft-world"
     [ -f "$o/T1-aaaa-soft-world-still.png" ] && [ -f "$o/T1-aaaa-soft-world-clip.png" ] && [ -f "$o/T1-aaaa-soft-world-clip.gif" ] || ev_fail "evidence must write the still, the clip and the GIF: $(ls "$o")" || return 1
     grep -q '^worst-frame world-000001.tga$' "$o/T1-aaaa-soft-world-evidence.txt" || ev_fail "the still must show the worst frame" || return 1
     grep -q '^reference world/soft/aaaa-1$' "$o/T1-aaaa-soft-world-evidence.txt" || ev_fail "the manifest must name the pins relative to the store" || return 1
     if grep -qF "$tmp" "$o"/*; then ev_fail "an output holds the scratch path"; return 1; fi
-    ls "$b" | grep -qv -e '\.tga$' -e '^complete$' && { ev_fail "evidence wrote into the pin store"; return 1; }
+    ls "$b" | grep -qv -e '\.tga$' -e '^complete$' -e '^engine\.log$' && { ev_fail "evidence wrote into the pin store"; return 1; }
     [ "$(ls "$PINS_STORE")" = world ] || ev_fail "evidence wrote into the pin store: $(ls "$PINS_STORE")" || return 1
     ev_td
     rep=$( (TMPDIR="$tmp/td" PINS_EVIDENCE_DIR="$PINS_STORE/ev" cmd_evidence soft world --ref soft --ref-id aaaa-1 --cand-id aaaa-1-r2) 2>&1 ) &&
@@ -2101,7 +2101,7 @@ cmd_evidence_selftest() {
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
     "$diff" --perturb "$a/world-000001.tga" "$b/world-000001.tga" 40
-    touch "$a/complete" "$b/complete"
+    touch "$a/complete" "$b/complete" "$a/engine.log" "$b/engine.log"
     cmd_evidence soft world --card T1 >/dev/null || die "evidence selftest failed: card_only (evidence soft world --card T1)"
     mv "$PINS_EVIDENCE_DIR"/* "$tmp/tpl/build/"
     rm -rf "${PINS_STORE:?}/world/gl1" "${b:?}"
