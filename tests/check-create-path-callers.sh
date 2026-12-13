@@ -2,9 +2,10 @@
 # Invariant (TASK299): a caller that a player or a server can reach does not
 # end the engine on a directory it cannot make. FS_CreatePath and Sys_Mkdir
 # end in Com_Error(ERR_FATAL) for a file where a directory goes;
-# FS_CreatePathTry says false instead. This check counts the calls of the
-# two fatal ones in src/ per file and holds them to the table below, one line
-# a file with the reason it may stay fatal. A new call, or one more in a file,
+# FS_CreatePathTry says false instead, and every caller reads its result.
+# This check counts the calls of the two fatal ones in src/ per file and
+# holds them to the table below, one line a file with the reason it may stay
+# fatal. A new call, or one more in a file,
 # fails until a decision is written here: use FS_CreatePathTry and say what
 # the caller does on false, or add the line with its reason.
 # A scratch tree with one new call must be refused. Needs no compiler, no SDL
@@ -61,11 +62,34 @@ if [ -z "$(verdict "${tmp:?}/m")" ]; then
 	fail=1
 fi
 
-# every caller of FS_CreatePathTry that is not a test reads its result
-bare=$(grep -rnE '^[[:space:]]+FS_CreatePathTry\(' src || true)
+# ignored DIR: each call of FS_CreatePathTry in DIR/src whose result is
+# dropped: a statement of its own, or cast to void (TASK326), which
+# warn_unused_result would let through, as clang takes the cast for an answer
+ignored()
+{
+	(cd "$1" && grep -rnE '(^[[:space:]]+|\([[:space:]]*void[[:space:]]*\)[[:space:](]*|[;{)][[:space:]]*)FS_CreatePathTry[[:space:]]*\(' src \
+		--include='*.c' --include='*.m' || true)
+}
+
+bare=$(ignored .)
 if [ -n "$bare" ]; then
 	echo "check-create-path-callers: FS_CreatePathTry with its result ignored:"
 	echo "$bare"
+	fail=1
+fi
+
+# the mutants: each way to drop the result is refused, a read one is not
+for call in 'FS_CreatePathTry(x);' '(void)FS_CreatePathTry(x);' '( void ) FS_CreatePathTry(x);' \
+	'(void)(FS_CreatePathTry(x));' 'if (x) FS_CreatePathTry(x);'; do
+	printf '\t%s\n' "$call" > "${tmp:?}/m/src/client/x.c"
+	if [ -z "$(ignored "${tmp:?}/m")" ]; then
+		echo "check-create-path-callers: an ignored result was not refused: $call"
+		fail=1
+	fi
+done
+printf '\t%s\n' 'if (!FS_CreatePathTry(x))' 'ok = y && FS_CreatePathTry(x);' 'return FS_CreatePathTry(x);' > "${tmp:?}/m/src/client/x.c"
+if [ -n "$(ignored "${tmp:?}/m")" ]; then
+	echo "check-create-path-callers: a result that is read was refused: $(ignored "${tmp:?}/m")"
 	fail=1
 fi
 
