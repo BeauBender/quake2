@@ -121,7 +121,8 @@ correspondences the removed pins held are not copies, and nothing recurring chec
 
 - **Host/shader pins (I1).** `tests/check-ref-metal.sh` pins each side as one line, once in its
   function (`grep -cxF` over the body, leading whitespace dropped), with no extractor and no `cmp`:
-  - the pass textures' colour formats: `MTLPixelFormatRG32Uint` in `rmb_rts_rs_lo_ready` (the
+  - the pass textures' colour formats (since [FIX364](FIX364.md) the pipelines' are in each effect's
+    `rmb_rtstage_t`): `MTLPixelFormatRG32Uint` in `rmb_rts_rs_lo_ready` (the
     pipeline's colour attachment) and in `rmb_rts_prepare_lo` (`t_out_lo`), `MTLPixelFormatR8Unorm`
     in `rmb_rtao_rs_lo_ready` and `rmb_rtao_prepare_lo` (`t_ao_lo`);
   - the AO's rays: `v.rays >= 2u` in `rm_rtao_rs_light` and
