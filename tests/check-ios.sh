@@ -38,7 +38,8 @@
 #       (assert_floor);
 #   (m) make refuses an IOS_ROOT under release/ or debug/ however it is
 #       spelled, and an IOS_ROOT or IOS_BUNDLE_DATA with a make or shell
-#       metacharacter, without evaluating it (make -n ios_objects);
+#       metacharacter, without evaluating it (make -n ios_objects), and an
+#       empty or blank IOS_BUNDLE_ID or IOS_MIN;
 #   (n) scripts/ios-sim.sh selftest: the smoke's device, list and limit
 #       rules against a fake xcrun and make (no simulator);
 #   (o) TASK152, with the device SDK (xcrun --sdk iphoneos): "make
@@ -768,6 +769,11 @@ mk_refused "IOS_BUNDLE_DATA with make text" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_D
 mk_refused "IOS_BUNDLE_DATA with a glob" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a?b"
 mk_refused "IOS_BUNDLE_DATA with a backquote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a\`b"
 mk_refused "IOS_BUNDLE_DATA with a quote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a'b"
+# an empty or blank one would give the Info.plist an empty value (TASK328)
+for blank in "" " "; do
+	mk_refused "an IOS_BUNDLE_ID of \"$blank\"" "IOS_BUNDLE_ID may hold letters" "IOS_BUNDLE_ID=$blank"
+	mk_refused "an IOS_MIN of \"$blank\"" "IOS_MIN must be a version" "IOS_MIN=$blank"
+done
 if ! mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no IOS_ROOT="$tmp/elsewhere/ios" IOS_BUNDLE_DATA="$tmp/data-ok" > "${tmp:?}/mk.out" 2>&1; then
 	bad "make refused an IOS_ROOT and IOS_BUNDLE_DATA outside the tree: $(tail -n 1 "${tmp:?}/mk.out")"
 fi

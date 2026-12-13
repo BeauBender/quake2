@@ -20,7 +20,7 @@
 #       its commands carry no deployment target; every compile of the
 #       bundle's carries -Werror=unguarded-availability-new and no -w; with
 #       MACOS_MIN=15.0 every compile and every shader compile names 15.0, and
-#       an empty MACOS_MIN is refused;
+#       an empty or blank MACOS_MIN or MACOS_BUNDLE_ID is refused;
 #   (d) through the Makefile's own rules for the client, the renderer, the
 #       game and SDL, a function newer than MACOS_MIN fails to compile
 #       without a guard and compiles with one.
@@ -37,7 +37,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C
-unset MAKEFLAGS GNUMAKEFLAGS MFLAGS STATIC_MODULES STATIC_RENDERER STATIC_ROOT MACOS_MIN MACOS_APP_MODE MACOSX_DEPLOYMENT_TARGET DEBUG ASAN UBSAN CFLAGS LDFLAGS
+unset MAKEFLAGS GNUMAKEFLAGS MFLAGS STATIC_MODULES STATIC_RENDERER STATIC_ROOT MACOS_MIN MACOS_BUNDLE_ID MACOS_APP_MODE MACOSX_DEPLOYMENT_TARGET DEBUG ASAN UBSAN CFLAGS LDFLAGS
 
 if [ "$(uname -s)" != Darwin ]; then
 	[ "${CHECK_MACOS_APP_REQUIRE:-0}" != 1 ] || { echo "check-macos-app: CHECK_MACOS_APP_REQUIRE=1 and this is not macOS"; exit 1; }
@@ -195,6 +195,9 @@ sed -e '/^REFMETAL_MATH_FLAGS += /s/ \$(MACOS_MIN_FLAGS)//' Makefile > "$tree/Ma
 at15 Makefile.shaders
 refused "shaders without the version" " metal " assert_target "${tmp:?}/b15.n" 15.0
 refused "an empty MACOS_MIN" "MACOS_MIN must be a version" mk -n MACOS_MIN= macos-app
+refused "a blank MACOS_MIN" "MACOS_MIN must be a version" mk -n "MACOS_MIN= " macos-app
+refused "an empty MACOS_BUNDLE_ID" "MACOS_BUNDLE_ID may hold letters" mk -n MACOS_BUNDLE_ID= macos-app
+refused "a blank MACOS_BUNDLE_ID" "MACOS_BUNDLE_ID may hold letters" mk -n "MACOS_BUNDLE_ID= " macos-app
 refused "a plain build that writes the bundle's SDL" "both builds write $own/obj/sdl3/libSDL3.a" assert_apart "${tmp:?}/bad.n" "${tmp:?}/bundle.n"
 
 # (d): os_sync_wait_on_address is macOS 14.4's
