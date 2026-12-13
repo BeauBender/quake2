@@ -213,7 +213,7 @@ rm -r "${tmp:?}/good/scripts/zz" "$tmp/good/tests/zz.sh" "$tmp/good/tests/check-
 	printf '%s\n' "$p \$x; $p aux; $p ux; $p x; $p u; $p e; $p eww 1; $p ww 1; $p p\$x" "while :; do $rl: why" "$rl" "x #${rl#* }"
 	printf '%s\n' "# $sl 1" "x # $sl 1" "x	# $sl 1" "x;# $sl 1" "(# $sl 1" "echo 'a\\' # $sl 1" "null-$sl 1" "\$$sl 1" "the $sl ended" "the $sl information"
 	printf '%s\n' "X_$sc=3" "${sc}_x=3" "${al}_case 3" "an $al shifted" "--$ti 5" "the $ti of 5" "a ${rl#* }" "$rl-x"
-	printf '%s\n' "$da +%Y" "no $da (+%s)" "$da; x +%s" "$da | x +%s" "no $p answer" "the $p we use" "$p axis" "$p use"
+	printf '%s\n' "$da +%Y" "no $da (+%s)" "$da; x +%s" "$da -u; x +%s" "$da | x +%s" "no $p answer" "the $p we use" "$p axis" "$p use"
 } > "$tmp/good/tests/check-zz-forms.sh"
 : > "$tmp/good/$base"
 judge "$tmp/good" list | grep '^tests/check-zz-forms.sh ' | cut -d' ' -f2- | tr '\n' ' ' > "$tmp/out" || :

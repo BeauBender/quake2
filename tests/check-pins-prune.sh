@@ -68,7 +68,7 @@
 #   badtime   a CLOSED card with no closing time, one that is no time, and
 #             the year 1: kept, status 1 [time-unchecked]
 #   locked    a job holds the host lock (with the token of its hold in the
-#             prune's environment): kept, at once; deleted once the job
+#             prune's environment): kept while it does; deleted once the job
 #             ended [lock-not-taken, lock-token-kept, lock-waited]; the same
 #             when the hold is of the display alone, which an ask for a cpu
 #             unit does not conflict with [needs-dropped]
@@ -138,7 +138,8 @@ unset PINS_CARD_ROOT PINS_PRUNE_REPO BENCH_LOCK BENCH_LOCK_TOKEN BENCH_LOCK_CPU 
 mkdir "$tmp/tpl"
 # a host lock of this run's own, and one tool cache for every HOME
 BENCH_STATE=$tmp/lockstate
-SUPERVISE_CACHE=$(cd "$top" && . scripts/lib/supervise.sh && sv_path) && SUPERVISE_CACHE=${SUPERVISE_CACHE%/*} ||
+. "$top/scripts/lib/supervise.sh"
+SV_BIN=$(sv_path) && SUPERVISE_CACHE=${SV_BIN%/*} ||
 	{ echo "$me: no process supervisor" >&2; exit 1; }
 export BENCH_STATE SUPERVISE_CACHE
 GRANT=$(cd "$top" && . scripts/lib/grant.sh && gr_path) || { echo "$me: no grant" >&2; exit 1; }
@@ -211,10 +212,12 @@ mkstore() {
 	echo png > "$1/$2/sent/a.png"
 	find "$1/$2/pins" -exec touch -t 202001010000 {} +
 }
-# prune [args...]: the script under test on the case's folder; out, rc
+# prune [args...]: the script under test on the case's folder; out, rc. The
+# supervisor's bound is against a hang: rc is 124 then
+prune_bound=120
 prune() {
 	rc=0
-	env -u PINS_CARD_ROOT PATH="$tmp/bin:$PATH" HOME="$d/home" PINS_PRUNE_REPO=o/r \
+	sv_run --timeout "$prune_bound" --grace 5 -- env -u PINS_CARD_ROOT PATH="$tmp/bin:$PATH" HOME="$d/home" PINS_PRUNE_REPO=o/r \
 		FAKE_STATES="$d/states" GH_LOG="$d/gh.log" /bin/bash "$PRUNE" "$@" > "$d/out/all" 2>&1 < /dev/null || rc=$?
 }
 # stubbed <home> [args...]: the same with the logging stubs first on PATH
@@ -505,7 +508,7 @@ c_badtime() {
 	kcase 1 "no readable closing time" "TASK20 CLOSED COMPLETED -" "TASK20 CLOSED COMPLETED 1970" \
 		"TASK20 CLOSED COMPLETED 0001-01-01T00:00:00Z"
 }
-# lockcase <ID> <command...>: the store of <ID> is kept at once while that
+# lockcase <ID> <command...>: the store of <ID> is kept while that
 # command holds the lock for the job given to it, and goes once it ended.
 # The job says in a fifo that it runs, with its hold's token, and ends when
 # the other fifo is written
@@ -522,26 +525,26 @@ lockcase() {
 	_lp=$!
 	read -r _tok < "$d/up"
 	[ "$_tok" != none ] || { say "$_lc: no lock for the job: $(cat "$d/out/lock")"; return 1; }
+	# the job ends only after the prune, so a prune that waits for the lock
+	# never ends by itself. Stopped at the bound, it leaves its ticket in the
+	# lock's queue, which tells a wait from any other hang
+	rc=0
 	(
 		if [ "$_tok" != unset ]; then BENCH_LOCK_TOKEN=$_tok; export BENCH_LOCK_TOKEN; fi
 		prune --apply "$d/root"
-		echo "$rc" > "$d/out/rc"
-	) &
-	_pp=$!
-	# a prune that waits for the lock is still there after 15 s; the job's
-	# end below then ends it too
-	_ln=0
-	while [ ! -s "$d/out/rc" ] && [ "$_ln" -lt 150 ]; do sleep 0.1; _ln=$((_ln + 1)); done
+		exit "$rc"
+	) || rc=$?
 	_lr=0
-	if [ -s "$d/out/rc" ]; then
-		rc=$(cat "$d/out/rc")
+	if [ "$rc" -ne 124 ]; then
 		keeps "$_lc" 0 "the host lock is held" || _lr=1
-	else
+	elif ls "$BENCH_STATE/grant/"q.[0-9]* > /dev/null 2>&1; then
 		say "$_lc: the prune waited for the lock"
+		_lr=1
+	else
+		say "$_lc: the prune did not end within $prune_bound s, and not in the lock's queue: $(show)"
 		_lr=1
 	fi
 	echo end > "$d/down"
-	wait "$_pp"
 	wait "$_lp" || { say "$_lc: the job that held the lock failed: $(cat "$d/out/lock")"; return 1; }
 	[ "$_lr" -eq 0 ] || return 1
 	prune --apply "$d/root"
@@ -652,7 +655,7 @@ c_hfail() {
 }
 c_hslow() {
 	# the bound grows until the stub's gh had the time to start
-	_gp=
+	_gl=
 	for _hb in 1 4 10; do # retry-loop: the stub's gh may not have started inside the bound
 		_keep=$HOOK
 		sed "s/^bound=75\$/bound=$_hb/" "$HOOK" > "$tmp/hslow.sh"
@@ -661,17 +664,20 @@ c_hslow() {
 		hookcase '_s=$(gh issue list < /dev/null 2> /dev/null)' || { HOOK=$_keep; return 1; }
 		HOOK=$_keep
 		mkdir "$d/bin"
-		printf '#!/bin/sh\necho $$ > "%s/gh.pid"\nexec sleep 15\n' "$d" > "$d/bin/gh"
+		# gh holds the fifo open while it runs, and writes its start and its
+		# own end there. Opened to read first, so that no open waits
+		mkfifo "$d/life"
+		exec 5<> "$d/life" 6< "$d/life" 5>&-
+		printf '#!/bin/sh\nexec 5> "%s/life"\necho start >&5\nsleep 15 && echo end >&5\n' "$d" > "$d/bin/gh"
 		chmod +x "$d/bin/gh"
 		hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root" PATH="$d/bin:$PATH"
-		_gp=$(cat "$d/gh.pid" 2> /dev/null) || _gp=
-		[ -z "$_gp" ] || break
+		# up to the end of file: no gh, and no sleep of its, is left then
+		_gl=$(tr '\n' ' ' <&6)
+		exec 6<&-
+		[ -z "$_gl" ] || break
 	done
-	[ -n "$_gp" ] || { say "hslow: the prune started no gh: $(cat "$d/out/e")"; return 1; }
-	# an ended gh, its parent gone, is there until launchd reaps it
-	_gn=0
-	while kill -0 "$_gp" 2> /dev/null && [ "$_gn" -lt 30 ]; do sleep 0.1; _gn=$((_gn + 1)); done
-	if kill -0 "$_gp" 2> /dev/null; then kill "$_gp"; say "hslow: the prune's gh outlived the hook"; return 1; fi
+	[ -n "$_gl" ] || { say "hslow: the prune started no gh: $(cat "$d/out/e")"; return 1; }
+	[ "$_gl" = "start " ] || { say "hslow: the prune's gh was not stopped: it ran to its own end"; return 1; }
 	[ "$rc" -eq 0 ] || { say "hslow: status $rc"; return 1; }
 	[ "$(lines "$d/out/e")" -eq 1 ] && grep -q 'did not finish' "$d/out/e" ||
 		{ say "hslow: no bound line: $(tr '\n' '|' < "$d/out/e")"; return 1; }
@@ -807,7 +813,9 @@ mutant margin-dropped recent PRUNE "$PRUNE" 'min_age=$((accept_min + 25))' 'min_
 mutant time-unchecked badtime PRUNE "$PRUNE" 'if ! [[ $at =~ $timere ]]; then' 'if false; then'
 mutant lock-not-taken locked PRUNE "$PRUNE" 'BENCH_LOCK_WAIT=0 sh "$_bench/bench.sh" lock run --needs exclusive pins-prune -- ' ''
 mutant lock-token-kept locked PRUNE "$PRUNE" 'BENCH_LOCK_TOKEN BENCH_LOCK_CPU' 'BENCH_LOCK_CPU'
+prune_bound=15 # the wait for the lock has no other end
 mutant lock-waited locked PRUNE "$PRUNE" 'BENCH_LOCK_WAIT=0 sh' 'sh'
+prune_bound=120
 mutant needs-dropped locked PRUNE "$PRUNE" 'lock run --needs exclusive pins-prune' 'lock run pins-prune'
 mutant write-ignored written PRUNE "$PRUNE" '[ -z "$_new" ] || exit 9' 'true || exit 9'
 mutant accept-min-low timeout PRUNE "$PRUNE" 'accept_min=5' 'accept_min=4'
