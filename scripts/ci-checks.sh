@@ -16,23 +16,23 @@
 # anywhere is refused. --list prints the names and runs nothing, for that
 # check to compare.
 #
-# The invariants jobs are a matrix of two, fast and ios, and the harness
-# job of its own (TASK211, PERF4): CI_CHECKS_GROUP is
-# fast, harness or ios, and the job runs the checks of tests/ci-checks.txt
+# The invariants jobs are a matrix of three, fast, fast2 and ios, and
+# the harness job of its own (TASK211, PERF4, PERF13): CI_CHECKS_GROUP is
+# fast, fast2, harness or ios, and the job runs the checks of tests/ci-checks.txt
 # that scripts/ci-select.sh chooses for that group from tests/ci-map.txt.
 # On a pull request (GITHUB_EVENT_NAME pull_request), in every group, it
 # passes the paths the change touches, HEAD^1..HEAD of the merge commit the
 # checkout is, NUL-delimited; any other event, a HEAD that is not a merge
 # commit or a git that fails passes "every path", so every check of the
 # group runs (for harness, every harness check). Fails closed: a selector that fails, or prints a name it was not
-# given or none for fast or ios, makes the job run every check of the list.
+# given or none for fast, fast2 or ios, makes the job run every check of the list.
 # Only the harness group may run none, and then the job passes. Unset, every
 # check runs, as before. --select prints the names the group would run and
 # runs nothing, for tests/check-ci-map.sh.
 #
 # The mutants (TASK257, TASK310): for that pull request, in any group, once
 # its checks were chosen from the change, the selector's mutants mode names
-# the checks, harness, fast or ios, whose mutants no changed path reaches
+# the checks, harness, fast, fast2 or ios, whose mutants no changed path reaches
 # (the "mutants" lines of tests/ci-map.txt), and each chosen one gets CHECK_<NAME>_MUTANTS=0: it
 # runs its plain cases alone. Any other event, group or fallback, and a
 # selector that fails or prints a name it was not given or one twice, sets
@@ -111,8 +111,8 @@ fi
 group=${CI_CHECKS_GROUP-}
 mvars=
 case $group in
-	"" | fast | harness | ios) ;;
-	*) echo "$me: CI_CHECKS_GROUP is fast, harness or ios, or unset" >&2; exit 2 ;;
+	"" | fast | fast2 | harness | ios) ;;
+	*) echo "$me: CI_CHECKS_GROUP is fast, fast2, harness or ios, or unset" >&2; exit 2 ;;
 esac
 if [ -n "$group" ]; then
 	set -f
@@ -199,12 +199,15 @@ if [ $# -eq 0 ]; then
 	echo "$me: harness: no harness check reads a path this change touches"
 	exit 0
 fi
-# The long checks start first, longest first by run 45683223193, so a group
-# ends near half its check time (the scheduler refuses a name it is not
+# The long checks start first, longest first by run 45683223193 and, for the
+# four PERF13 added, docs/runbook/PERF13.md, so a group ends near half its
+# check time (the scheduler refuses a name it is not
 # given, so only those given are named).
 first=
 for n in check-metalfx-report.sh check-bench.sh check-require-guards.sh \
-	check-bounded-run.sh check-gate-parallel.sh check-ref-metal.sh \
+	check-bounded-run.sh check-gate-parallel.sh check-ci-map.sh \
+	check-scenario-parsers.sh check-bench-quake2.sh \
+	check-image-decoder-selftest.sh check-ref-metal.sh \
 	check-bench-entry.sh check-pins.sh check-ci-parity.sh; do
 	case " $* " in *" tests/$n "*) first="$first${first:+ }$n" ;; esac
 done

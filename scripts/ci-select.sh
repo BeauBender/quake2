@@ -5,7 +5,7 @@
 #
 # Usage: scripts/ci-select.sh <map> <group> <changed> [--base <commit>] <check>...
 #   <map>      tests/ci-map.txt, or a copy of it
-#   <group>    fast, harness or ios; or mutants (below)
+#   <group>    fast, fast2, harness or ios; or mutants (below)
 #   <changed>  a file of the paths a pull request changes, each one ended by
 #              a NUL (git diff -z --name-only), or - for every path (a push,
 #              the nightly run, or a change that could not be read)
@@ -20,9 +20,11 @@
 #   ios      the checks named by an "ios" line (tests/check-ios.sh);
 #   harness  the checks named by a "harness" line, the slow self-tests of the
 #            harness, each with the path globs that can change its result;
+#   fast2    the checks named by a "fast2" line, the second half of the
+#            checks that run on every change (PERF13);
 #   fast     every other candidate, a "fast" line or no line at all, so a
 #            check the map does not name still runs, in the fast job.
-# fast and ios do not depend on the change. harness does:
+# fast, fast2 and ios do not depend on the change. harness does:
 #   - with <changed> -, every harness check;
 #   - otherwise every harness check when the list holds no path, when it is
 #     not ended by a NUL, or when one path is the map or tests/ci-checks.txt
@@ -60,12 +62,12 @@
 # The map, one entry a line; a "#" starts a comment, blanks (space, tab)
 # separate the fields, a blank line is skipped, a carriage return anywhere
 # is refused:
-#   fast <check>            ios <check>
+#   fast <check>            fast2 <check>    ios <check>
 #   harness <check> <glob>  all <glob>  product <glob>
 #   mutants <check> <glob>  full <glob>
 # A <check> is a tests/check-*.sh name (no "/"); a check is in one group
 # only, and a harness check may have many lines. A "mutants" line names a
-# check of any group, and puts it in no group; for a fast or ios check, which
+# check of any group, and puts it in no group; for a fast, fast2 or ios check, which
 # runs on every change, it only says when its mutants run. A <glob> starts with a letter, a
 # digit, "." or "_", so no glob matches every path.
 #
@@ -96,8 +98,8 @@ if [ "${1-}" = --base ]; then
 	shift 2
 fi
 case $group in
-	fast | harness | ios | mutants) ;;
-	*) die "unknown group (fast, harness, ios or mutants)" ;;
+	fast | fast2 | harness | ios | mutants) ;;
+	*) die "unknown group (fast, fast2, harness, ios or mutants)" ;;
 esac
 [ -f "$map" ] && [ -r "$map" ] || die "cannot read the map"
 cr=$(printf '\r')
@@ -124,14 +126,14 @@ while IFS= read -r line || [ -n "$line" ]; do
 	f=($line)
 	[ ${#f[@]} -gt 0 ] || continue
 	case ${f[0]} in
-		fast | ios) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <check>'" ;;
+		fast | fast2 | ios) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <check>'" ;;
 		harness | mutants) [ ${#f[@]} -eq 3 ] || die "map line $ln: '${f[0]} <check> <glob>'" ;;
 		all | product | full) [ ${#f[@]} -eq 2 ] || die "map line $ln: '${f[0]} <glob>'" ;;
-		*) die "map line $ln: an unknown kind (fast, ios, harness, mutants, all, full, product)" ;;
+		*) die "map line $ln: an unknown kind (fast, fast2, ios, harness, mutants, all, full, product)" ;;
 	esac
 	n="" p=""
 	case ${f[0]} in
-		fast | ios) n=${f[1]} ;;
+		fast | fast2 | ios) n=${f[1]} ;;
 		harness | mutants) n=${f[1]} p=${f[2]} ;;
 		*) p=${f[1]} ;;
 	esac
@@ -160,7 +162,7 @@ done < "$map"
 # are compared with "[ = ]", which minds letter case whatever nocasematch says
 gn=()
 gk=()
-# group_of <check>: sets _r to fast, ios or harness, or "" for none
+# group_of <check>: sets _r to fast, fast2, ios or harness, or "" for none
 group_of() {
 	_r=""
 	for ((i = 0; i < ${#gn[@]}; i++)); do
@@ -183,8 +185,8 @@ for ((j = 0; j < ${#c[@]}; j++)); do
 		die "the map puts ${c[j]} in two groups ($_r, ${k[j]})"
 	fi
 done
-# the checks that have a "mutants" line, each in a group (TASK310: a fast or
-# ios check may have one too: it runs on every change, and a mutants line only
+# the checks that have a "mutants" line, each in a group (TASK310: a fast,
+# fast2 or ios check may have one too: it runs on every change, and a mutants line only
 # says when its mutants run)
 hasmut=" "
 for ((j = 0; j < ${#k[@]}; j++)); do
@@ -237,7 +239,7 @@ lists_added() {
 			[ ${#f[@]} -gt 0 ] || continue
 			if [ "$l" = tests/ci-map.txt ]; then
 				case ${f[0]} in
-					fast | ios | harness | mutants) ;;
+					fast | fast2 | ios | harness | mutants) ;;
 					*) return 1 ;;
 				esac
 				f=("${f[1]}")

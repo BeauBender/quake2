@@ -1,14 +1,15 @@
 #!/bin/bash
 # Invariant (TASK211): the invariants job of .github/workflows/macos.yml runs
-# as a matrix of two groups, fast and ios, with the harness group a job of
+# as a matrix of three groups, fast, fast2 (PERF13: the checks that run on
+# every change, in two jobs) and ios, with the harness group a job of
 # its own that a pull request skips when its change selects no harness
 # check (PERF4), and a pull request still runs every check its change can
 # affect. scripts/ci-checks.sh runs a group's checks; scripts/ci-select.sh
 # chooses them from tests/ci-map.txt.
 #
-# (a) The map. Every tests/check-*.sh is in the map (a "fast", "harness" or
-#     "ios" line) or in tests/ci-local-only.txt, so a new check in neither
-#     group fails here. Every check the map names exists, is in
+# (a) The map. Every tests/check-*.sh is in the map (a "fast", "fast2",
+#     "harness" or "ios" line) or in tests/ci-local-only.txt, so a new check
+#     in no group fails here. Every check the map names exists, is in
 #     tests/ci-checks.txt and not in tests/ci-local-only.txt, and is in one
 #     group; every name of tests/ci-checks.txt is in the map. The harness
 #     group holds at least check-metalfx-report, check-bench,
@@ -17,7 +18,7 @@
 #     reads the map without an error.
 # (b) The workflows. macos.yml runs on a push to main, on a pull request and
 #     on a schedule; its invariants_macos job has the matrix group [fast,
-#     ios], with no include or exclude and fail-fast false, and the step
+#     fast2, ios], with no include or exclude and fail-fast false, and the step
 #     that runs scripts/ci-checks.sh sets CI_CHECKS_GROUP to the matrix
 #     group. The harness group is the job invariants_macos_harness (PERF4):
 #     named "invariants_macos (harness)", no strategy, on macos-latest, its
@@ -31,7 +32,7 @@
 #     push cancels the older main run; a pull request has a group of its own
 #     number, so only its own newer push cancels it; any other run (the
 #     schedule) has a group of its own run id. The committed ruleset
-#     requires the three groups' jobs by name. Read with ruby's yaml, as
+#     requires the four groups' jobs by name. Read with ruby's yaml, as
 #     tests/check-workflow-pins.sh reads the workflows.
 # (c) The selector, run on lists of changed paths (NUL-ended, as git diff
 #     -z writes them): a path no map entry accounts for, a change to the
@@ -159,7 +160,7 @@ SEL=scripts/ci-select.sh
 REQ_HARNESS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-gate-parallel.sh check-require-guards.sh check-bench-entry.sh"
 # the checks whose mutants run only on a change they read (TASK257)
 MUT_CHECKS="check-metalfx-report.sh check-bench.sh check-bounded-run.sh check-require-guards.sh check-gate-parallel.sh check-bench-entry.sh"
-# the fast and ios checks with a "mutants" line (TASK310): they run on every
+# the fast, fast2 and ios checks with a "mutants" line (TASK310): they run on every
 # change, so their lines are no trigger and need no "harness" glob over them
 FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh check-grant.sh"
 # of those, the ones whose mutated files mutfiles reads from the check, so
@@ -189,12 +190,12 @@ names() {
 		}' "$1"
 }
 
-# mapped <map>: "<group> <check>" for every fast, harness and ios line
+# mapped <map>: "<group> <check>" for every fast, fast2, harness and ios line
 mapped() {
 	awk '
 		{
 			sub(/#.*/, "")
-			if (($1 == "fast" || $1 == "ios" || $1 == "harness") && $2 != "")
+			if (($1 == "fast" || $1 == "fast2" || $1 == "ios" || $1 == "harness") && $2 != "")
 				print $1, $2
 		}' "$1" | sort -u
 }
@@ -513,7 +514,7 @@ if !job.is_a?(Hash)
 else
   st = map(job["strategy"])
   m = map(st["matrix"])
-  err(mac + ": invariants_macos: the matrix group is not [fast, ios]") unless m["group"] == ["fast", "ios"]
+  err(mac + ": invariants_macos: the matrix group is not [fast, fast2, ios]") unless m["group"] == ["fast", "fast2", "ios"]
   err(mac + ": invariants_macos: the matrix has other keys than group") unless m.keys.map(&:to_s) == ["group"]
   err(mac + ": invariants_macos: fail-fast is not false") unless st["fail-fast"] == false
   steps = job["steps"].is_a?(Array) ? job["steps"] : []
@@ -588,7 +589,7 @@ static_ok() {
 	for c in "$r"/tests/check-*.sh; do
 		n=${c##*/}
 		if ! grep -qxF "$n" "$tmp/s.lo" && ! awk -v n="$n" '$2 == n { f = 1 } END { exit !f }' "$tmp/s.map"; then
-			echo "tests/$n is in neither group: no fast, harness or ios line of $MAP, and not in tests/ci-local-only.txt"
+			echo "tests/$n is in no group: no fast, fast2, harness or ios line of $MAP, and not in tests/ci-local-only.txt"
 			sf=1
 		fi
 	done
@@ -619,7 +620,7 @@ static_ok() {
 		ruby --disable-gems -e "$wf_prog" -- "$GROUP" "$r/.github/workflows/macos.yml" "$r/.github/workflows/codeql.yml" "$POL_CANCEL" "$POL_STRICT" "$r/.github/rulesets/main-protect.json" || st=$?
 		[ "$st" -eq 0 ] || sf=1
 	fi
-	for g in fast harness ios; do
+	for g in fast fast2 harness ios; do
 		grep -qF "\"context\": \"invariants_macos ($g)\"" "$r/.github/rulesets/main-protect.json" ||
 			{ echo ".github/rulesets/main-protect.json does not require invariants_macos ($g)"; sf=1; }
 	done
@@ -762,11 +763,12 @@ sel_cases() {
 	expect every "$HALL" "$(sel "$s" "$m" harness -)" || cf=1
 	expect nofile STATUS2 "$(sel "$s" "$m" harness "$tmp/none")" || cf=1
 	expect ios check-ios.sh "$(sel "$s" "$m" ios -)" || cf=1
-	# fast: every candidate that is neither harness nor ios, a name the map
-	# does not have included
+	# fast2: the checks its lines name; fast: every candidate in no other
+	# group, a name the map does not have included
+	expect fast2 "$(for n in $CI_NAMES; do grep -qxF "fast2 $n" "$tmp/root.map" && printf '%s ' "$n"; done | sed 's/ $//')" "$(sel "$s" "$m" fast2 -)" || cf=1
 	local want=""
 	for n in $CI_NAMES check-zz-new.sh; do
-		grep -qxF "harness $n" "$tmp/root.map" || [ "$n" = check-ios.sh ] || want="$want $n"
+		grep -qxE "(harness|fast2|ios) $n" "$tmp/root.map" || want="$want $n"
 	done
 	# shellcheck disable=SC2086
 	expect fast "${want# }" "$(bash "$s" "$m" fast - $CI_NAMES check-zz-new.sh 2> /dev/null | tr '\n' ' ' | sed 's/ $//')" || cf=1
@@ -945,6 +947,9 @@ base_cases() {
 	again "fast $new" && ci
 	# shellcheck disable=SC2086 # the two paths of $l
 	base_run "$s" "$rg" "$mall" base-add-fast $l "tests/$new" || cf=1
+	again "fast2 $new" && ci
+	# shellcheck disable=SC2086
+	base_run "$s" "$rg" "$mall" base-add-fast2 $l "tests/$new" || cf=1
 	# a harness check with mutants added, in the middle of the lists too, and
 	# a new line for a check the map has: both run, with their mutants
 	again "harness $new zz-new/*" "mutants $new tests/$new" '# a comment' '' 'mutants check-bench.sh scripts/bench/zz*'
@@ -1079,7 +1084,7 @@ e2e_cases() {
 	expect pr-not-merge "$HALL" "$(cs "$d" pull_request harness)" || cf=1
 	g "$d" checkout -q main
 	# a selector that fails, prints a name it was not given, or prints none
-	# for fast: every check of the list
+	# for fast or fast2: every check of the list
 	cp "$d/scripts/ci-select.sh" "$tmp/sel.keep"
 	printf '#!/bin/bash\nexit 1\n' > "$d/scripts/ci-select.sh"
 	expect sel-fails "$all" "$(cs "$d" pull_request harness)" || cf=1
@@ -1087,6 +1092,7 @@ e2e_cases() {
 	expect sel-stranger "$all" "$(cs "$d" pull_request harness)" || cf=1
 	printf '#!/bin/bash\nexit 0\n' > "$d/scripts/ci-select.sh"
 	expect sel-none-fast "$all" "$(cs "$d" pull_request fast)" || cf=1
+	expect sel-none-fast2 "$all" "$(cs "$d" pull_request fast2)" || cf=1
 	# harness-select.sh (PERF4): false only for a pull request whose
 	# selection succeeds and chooses no harness check
 	expect hsel-none false "$(hs "$d" pull_request)" || cf=1
@@ -1110,9 +1116,11 @@ e2e_cases() {
 	expect mut-pr CHECK_REQUIRE_GUARDS_MUTANTS=0 "$(cm "$d" pull_request harness)" || cf=1
 	expect mut-push "" "$(cm "$d" push harness)" || cf=1
 	expect mut-schedule "" "$(cm "$d" schedule harness)" || cf=1
-	# (TASK310) the fast group's check-ci-map and the ios group's check-ios have
-	# a "mutants" line, and this change reaches neither's mutants
-	expect mut-fast "CHECK_CI_MAP_MUTANTS=0 CHECK_GRANT_MUTANTS=0" "$(cm "$d" pull_request fast)" || cf=1
+	# (TASK310) the fast group's check-grant, the fast2 group's check-ci-map
+	# and the ios group's check-ios have a "mutants" line, and this change
+	# reaches no mutant of theirs
+	expect mut-fast "CHECK_GRANT_MUTANTS=0" "$(cm "$d" pull_request fast)" || cf=1
+	expect mut-fast2 "CHECK_CI_MAP_MUTANTS=0" "$(cm "$d" pull_request fast2)" || cf=1
 	expect mut-ios "CHECK_IOS_MUTANTS=0" "$(cm "$d" pull_request ios)" || cf=1
 	printf '#!/bin/bash\n[ "$2" != mutants ] || exit 1\nexec bash "${0%%/*}/ci-select-real.sh" "$@"\n' > "$d/scripts/ci-select.sh"
 	cp "$tmp/sel.keep" "$d/scripts/ci-select-real.sh"
@@ -1695,9 +1703,23 @@ refused fix316-lib-catch-all static 'scripts/lib/zz-new.sh is claimed by no name
 # a fail-open selector: a path no entry accounts for runs nothing
 mut "$SEL" '	if [ "$acc" != 1 ]; then' '	if false; then'
 refused fail-open sel "case unmapped:"
-# a check in neither group
+# a check in no group, in either half of the fast checks (PERF13), one in
+# both halves, and one in a group that does not exist
 mut "$MAP" 'fast check-doc-links.sh' ''
-refused neither static "tests/check-doc-links.sh is in neither group"
+refused neither static "tests/check-doc-links.sh is in no group"
+mut "$MAP" 'fast2 check-scenario-parsers.sh' ''
+refused neither-fast2 static "tests/check-scenario-parsers.sh is in no group"
+mut "" "" ""
+echo 'fast2 check-doc-links.sh' >> "$tmp/mut/$MAP"
+refused both-halves static "tests/ci-map.txt puts check-doc-links.sh in more than one group"
+mut "$MAP" 'fast2 check-scenario-parsers.sh' 'fast3 check-scenario-parsers.sh'
+refused no-such-group static "an unknown kind (fast, fast2, ios"
+# a check the map does not name (a pull request of its own adds the line)
+# left out of both halves, and a fast2 job that runs the fast checks
+mut "$SEL" '		[ -n "$_w" ] || _w=fast' '		[ -n "$_w" ] || continue'
+refused unnamed-dropped sel "case fast:"
+mut "$SEL" '		[ "$_w" = "$1" ] || continue' '		[ "$_w" = "${1%2}" ] || continue'
+refused fast2-as-fast sel "case fast2:"
 # a map entry naming a check that does not exist
 mut "$MAP" 'fast check-doc-links.sh' 'fast check-doc-linkz.sh'
 refused no-such-check static "names check-doc-linkz.sh, which is not a check"
@@ -1727,6 +1749,8 @@ refused unterminated sel "case unterminated:"
 if command -v git > /dev/null 2>&1; then
 	mut "$SEL" '		[ "$i" -eq "${#bl[@]}" ] || return 1' '		:'
 	refused added-line-removed base "case base-remove-checks:"
+	mut "$SEL" '					fast | fast2 | ios | harness | mutants) ;;' '					fast | ios | harness | mutants) ;;'
+	refused added-fast2-refused base "case base-add-fast2:"
 	mut "$SEL" '					*) return 1 ;;' '					*) continue ;;'
 	refused added-product base "case base-add-product:"
 	mut "$SEL" '		git cat-file blob "$h" 2> /dev/null | cmp -s - "$l" || return 1' '		:'
@@ -1761,13 +1785,20 @@ mut scripts/ci-checks.sh '		for n in $cands; do set -- "$@" "tests/$n"; done' '	
 refused fallback-none e2e "case sel-fails:"
 mut scripts/ci-checks.sh '	case " $* " in *" tests/$n "*) first="$first${first:+ }$n" ;; esac' '	first="$first${first:+ }$n"'
 refused first-unfiltered e2e "case run-pr:"
-# the workflow: a group that cancels across events, a matrix without harness
+# the workflow: a group that cancels across events, the harness group in the
+# matrix, a group no job runs (PERF13) and a job for a group there is not
 mut .github/workflows/macos.yml "  group: $GROUP" '  group: ${{ github.workflow }}'
 refused group-workflow static "macos.yml: the concurrency group"
 mut .github/workflows/codeql.yml "  group: $GROUP" '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}'
 refused group-codeql static "codeql.yml: the concurrency group"
-mut .github/workflows/macos.yml '        group: [fast, ios]' '        group: [fast, harness, ios]'
+mut .github/workflows/macos.yml '        group: [fast, fast2, ios]' '        group: [fast, fast2, harness, ios]'
 refused matrix static "the matrix group is not"
+mut .github/workflows/macos.yml '        group: [fast, fast2, ios]' '        group: [fast, ios]'
+refused group-without-job static "the matrix group is not"
+mut .github/workflows/macos.yml '        group: [fast, fast2, ios]' '        group: [fast, fast2, fast3, ios]'
+refused job-without-group static "the matrix group is not"
+mut .github/rulesets/main-protect.json '          { "context": "invariants_macos (fast2)", "integration_id": 15368 },' ''
+refused fast2-not-required static "does not require invariants_macos (fast2)"
 # the harness job (PERF4): an if: that skips a push or a missing decision,
 # another group, a matrix name, a selection on macOS
 mut .github/workflows/macos.yml "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" "    if: \${{ needs.harness_select.outputs.run != 'false' }}"
@@ -1833,7 +1864,7 @@ refused mutants-other-check static 'the line "mutants check-bench.sh scripts/pin
 # a check whose switch is off when it is unset
 mut tests/check-bench.sh 'if [ "${CHECK_BENCH_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_BENCH_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
 refused default-off static "tests/check-bench.sh does not read CHECK_BENCH_MUTANTS"
-# TASK310: the same two rules for a fast or ios check with mutants: its
+# TASK310: the same two rules for a fast, fast2 or ios check with mutants: its
 # switch must run every mutant when unset, and its own-file line must exist
 mut tests/check-ios.sh 'if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi' 'if [ "${CHECK_IOS_MUTANTS:-0}" = 0 ]; then mskip=1; fi'
 refused ios-default-off static "tests/check-ios.sh does not read CHECK_IOS_MUTANTS"

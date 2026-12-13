@@ -24,7 +24,10 @@
 #     continue-on-error key, and no such job has either, but for the one
 #     if: of tests/check-ci-map.sh on the job invariants_macos_harness whose
 #     step sets CI_CHECKS_GROUP harness (PERF4: skipped only on a pull
-#     request whose selection chose no harness check). Every
+#     request whose selection chose no harness check). The matrix of
+#     invariants_macos is each group of tests/ci-map.txt but harness, once,
+#     and its step runs that group: check-ci-map holds this too, but runs in
+#     one of those jobs (PERF13). Every
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
 #     and persist-credentials false. CHECK_IOS_REQUIRE is 1 in the step's
@@ -441,7 +444,7 @@ skips() {
 }
 
 
-# jobs_ok <workflow>: the workflow, parsed by ruby's yaml as
+# jobs_ok <workflow> <map>: the workflow, parsed by ruby's yaml as
 # tests/check-workflow-pins.sh parses it, has one or two steps, in two jobs,
 # whose run is scripts/ci-checks.sh and nothing else; no such step or job has
 # an if or a continue-on-error key, but for the harness job's one if: (see
@@ -498,7 +501,14 @@ end
 # The one job-level if: allowed (PERF4): the harness job, skipped only on a
 # pull request whose selection chose no harness check
 HIF = "${{ !cancelled() && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+# The groups of the two-word lines "<group> <check>"; a harness line has three
+grp = File.readlines(ARGV[1]).map { |l| l.sub(/#.*/m, "").split }.select { |f| f.length == 2 && f[1].start_with?("check-") }.map(&:first).uniq.sort
 hits.length <= 2 && hits.each do |jn, job, st|
+  if jn == "invariants_macos"
+    m = map(map(job["strategy"])["matrix"])
+    err("the matrix of invariants_macos is not each group of tests/ci-map.txt but harness, once: " + grp.join(", ")) unless m.keys == ["group"] && m["group"].is_a?(Array) && m["group"].sort == grp
+    err("invariants_macos does not run the group of its matrix") unless map(st["env"])["CI_CHECKS_GROUP"] == "${{ matrix.group }}"
+  end
   p = "job " + jn + ": "
   if has(job, "if")
     jif = job.find { |k, _| k.to_s == "if" }[1]
@@ -527,7 +537,7 @@ jobs_ok() {
 		return 1
 	fi
 	_s=0
-	ruby --disable-gems -e "$jobs_prog" -- "$1" || _s=$?
+	ruby --disable-gems -e "$jobs_prog" -- "$1" "$2" || _s=$?
 	if [ "$_s" -gt 1 ]; then
 		echo "ruby failed (status $_s); the workflow was not checked"
 	fi
@@ -621,7 +631,7 @@ parity() {
 	if [ ! -f "$_wf" ]; then
 		echo "$me: .github/workflows/macos.yml is missing"
 		_pf=1
-	elif ! _jo=$(jobs_ok "$_wf"); then
+	elif ! _jo=$(jobs_ok "$_wf" "$_r/tests/ci-map.txt"); then
 		printf '%s\n' "$_jo" | sed "s|^|$me: .github/workflows/macos.yml: |"
 		_pf=1
 	fi
@@ -638,7 +648,7 @@ mutants=0
 # copy <dir>: the files parity reads, copied to <dir>
 copy() {
 	mkdir -p "${1:?}/tests" "$1/.github/workflows" "$1/scripts"
-	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt "$1/tests/"
+	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt tests/ci-map.txt "$1/tests/"
 	cp .github/workflows/macos.yml "$1/.github/workflows/"
 	cp scripts/ci-checks.sh "$1/scripts/"
 }
@@ -830,6 +840,14 @@ if [ "$fail" = 0 ]; then
 	copy "$tmp/stepcoeq"
 	after "$tmp/stepcoeq/$wf" '    - name: Invariants' "      'continue-on-error': true"
 	refused stepcoeq "step that runs scripts/ci-checks.sh has continue-on-error:"
+
+	# PERF13: no job for fast2, where check-ci-map runs, and one that runs fast
+	copy "$tmp/matrix"
+	swap "$tmp/matrix/$wf" '        group: [fast, fast2, ios]' '        group: [fast, ios]'
+	refused matrix "the matrix of invariants_macos is not each group"
+	copy "$tmp/matrixenv"
+	swap "$tmp/matrixenv/$wf" '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
+	refused matrixenv "does not run the group of its matrix"
 
 	# the harness job (PERF4): another if:, the if: on another group, and
 	# a third job that runs the checks
