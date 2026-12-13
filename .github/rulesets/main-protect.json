@@ -19,6 +19,7 @@
         "required_status_checks": [
           { "context": "build_macos_aarch64 (macos)", "integration_id": 15368 },
           { "context": "invariants_macos (fast)", "integration_id": 15368 },
+          { "context": "invariants_macos (fast2)", "integration_id": 15368 },
           { "context": "invariants_macos (harness)", "integration_id": 15368 },
           { "context": "invariants_macos (ios)", "integration_id": 15368 }
         ]

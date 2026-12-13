@@ -4,6 +4,8 @@
 # tests/check-ci-map.sh holds the rules; scripts/ci-select.sh has the
 # grammar. One entry a line:
 #   fast <check>            runs in every fast job
+#   fast2 <check>           runs in every fast2 job, the second half of the
+#                           fast checks (PERF13; how to divide: at the list)
 #   ios <check>             runs in every ios job
 #   harness <check> <glob>  runs in a pull request's harness job when a
 #                           changed path matches <glob>; a harness check
@@ -15,8 +17,8 @@
 #                           scripts/ci-checks.sh, scripts/ci-select.sh and
 #                           .github/ always do; so do this map and
 #                           tests/ci-checks.txt, but for added lines, below)
-#   mutants <check> <glob>  the mutants of a harness, fast or ios check run
-#                           when a changed path matches <glob> (and the
+#   mutants <check> <glob>  the mutants of a harness, fast, fast2 or ios
+#                           check run when a changed path matches <glob> (and the
 #                           check runs then);
 #                           otherwise the gate sets CHECK_<NAME>_MUTANTS=0
 #                           and the check runs its plain cases alone. A
@@ -31,8 +33,8 @@
 # Added lines (PERF5, docs/runbook/PERF5.md): a change that only adds lines
 # to this map and to tests/ci-checks.txt selects what the map at its base
 # selects, read from git (HEAD^1 in CI, the merge base in the local gate),
-# and the checks the added "fast", "ios", "harness" and "mutants" lines
-# name, with their mutants. A removed, edited or moved line, a comment too,
+# and the checks the added "fast", "fast2", "ios", "harness" and "mutants"
+# lines name, with their mutants. A removed, edited or moved line, a comment too,
 # an added "all", "full" or "product" line, and any doubt run every harness
 # check and every mutant. So a new check goes in with added lines alone.
 #
@@ -44,7 +46,7 @@
 # The rubric (TASK257, docs/runbook/TASK257.md): a check runs where its
 # record says it pays. A push to main and the nightly run (macos.yml) run
 # every check with every mutant, the backstop of every tier below.
-#  1. Every gate: the fast group (the invariants, check-ref-metal, the
+#  1. Every gate: the fast and fast2 groups (the invariants, check-ref-metal, the
 #     savegame, cvar, doc and pin checks), and check-ios (the ios group: its
 #     own job in CI; the rubric's path trigger for it is not made here). Their
 #     mutants, for check-ref-metal, check-ci-map and check-ios (TASK310) and
@@ -243,7 +245,7 @@ mutants check-require-guards.sh tests/check-ref-metal.sh
 mutants check-require-guards.sh tests/check-metal-shim.sh
 mutants check-require-guards.sh tests/check-image-decoder.sh
 
-# TASK310: three checks that run on every change (the fast and ios groups)
+# TASK310: three checks that run on every change (the fast, fast2 and ios groups)
 # and have a "mutants" line: a line here is no trigger, the check runs
 # anyway; it says when the check's mutants run. Each list is what the check's
 # mutants change or read, found by reading the check. A fourth, check-grant
@@ -292,14 +294,18 @@ product .shellcheckrc
 product doc/*
 product docs/*
 
-# The fast group: every other check of tests/ci-checks.txt.
+# The fast and fast2 groups: every other check of tests/ci-checks.txt, in two
+# jobs that should end at about the same time (PERF13, docs/runbook/PERF13.md
+# has the times). A new check goes in fast. When one job ends minutes after
+# the other ("gate: checks: all N passed in T s"), move a check of about that
+# difference in seconds: two run at a time, so it shifts each end by half.
 fast check-autorelease-pool.sh
-fast check-bench-quake2.sh
+fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
 fast check-card-acceptance.sh
 fast check-card-close-labels.sh
-fast check-ci-map.sh
+fast2 check-ci-map.sh
 fast check-checkout-current.sh
 fast check-ci-parity.sh
 fast check-codeql-changes.sh
@@ -322,7 +328,7 @@ fast check-grant.sh
 mutants check-grant.sh tests/check-grant.sh
 mutants check-grant.sh scripts/lib/grant.c
 mutants check-grant.sh scripts/lib/grant.sh
-fast check-image-decoder-selftest.sh
+fast2 check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
 fast check-iqcases.sh
@@ -332,7 +338,7 @@ fast check-input-gate.sh
 fast check-ios-screen.sh
 # builds the macOS bundle whole, SDL and the link included, in a scratch tree:
 # 31 s of wall time alone on the build host, 67 s of CPU time (FIX356)
-fast check-macos-app.sh
+fast2 check-macos-app.sh
 fast check-license-entries.sh
 fast check-memory-rules.sh
 fast check-metal-shim.sh
@@ -358,13 +364,13 @@ fast check-runbook-index.sh
 fast check-safe-names.sh
 fast check-sanitizer-options.sh
 fast check-savegame-tables.sh
-fast check-scenario-parsers.sh
+fast2 check-scenario-parsers.sh
 fast check-script-imports.sh
 fast check-static-modules.sh
 fast check-stop-invariants.sh
 fast check-supervise.sh
 fast check-title-fit.sh
-fast check-tvos.sh
+fast2 check-tvos.sh
 fast check-unit-sanitizers.sh
 fast check-unix-linebuf.sh
 fast check-upscale-metalfx.sh
@@ -372,5 +378,5 @@ fast check-upscale-report.sh
 fast check-upscale-vt.sh
 fast check-vendored.sh
 fast check-video-menu.sh
-fast check-visionos.sh
+fast2 check-visionos.sh
 fast check-workflow-pins.sh

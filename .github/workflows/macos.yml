@@ -94,8 +94,10 @@ jobs:
     # on the build host only, each with its reason; tests/check-ci-parity.sh
     # keeps the two lists equal to the checks.
     #
-    # Three jobs in parallel (TASK211), the groups of tests/ci-map.txt:
-    #   fast     every check that is not in the other two;
+    # Four jobs in parallel (TASK211), the groups of tests/ci-map.txt:
+    #   fast     every check that is in no other group;
+    #   fast2    the second half of the checks that run on every change,
+    #            divided by measured time (PERF13);
     #   harness  the slow self-tests of the harness: on a pull request those
     #            whose path globs match a changed path, and all of them when
     #            a path is in no map entry or is the map, the selector or
@@ -103,7 +105,7 @@ jobs:
     #   ios      tests/check-ios.sh: the client, game and ref_metal objects
     #            for the iOS simulator and the device, no SDL, no game data,
     #            no signing, no simulator booted.
-    # fast and ios are this matrix. harness is invariants_macos_harness
+    # fast, fast2 and ios are this matrix. harness is invariants_macos_harness
     # below, a job of its own so that a pull request whose change selects
     # no harness check skips it and takes no macOS runner (PERF4); it
     # reports as "invariants_macos (harness)", the name a leg of this matrix
@@ -111,7 +113,7 @@ jobs:
     # and the selector.
     strategy:
       matrix:
-        group: [fast, ios]
+        group: [fast, fast2, ios]
       fail-fast: false # a failing group stops no other
     runs-on: macos-latest
     permissions:
