@@ -193,6 +193,10 @@
 #     in its file, each refused by its own case's FAIL line; and fourteen
 #     wiring pins (the marking depth-stencil state, the reference's view and
 #     the denoisers' switch).
+# (l) Always: one render-stage pass for the ray-traced effects (FIX367), by source
+#     inspection of rmb_rt*.m: the pass descriptor, the encoder opened with one and the
+#     render-stage device test in rmb_rt.m alone, and what ran written where it is counted;
+#     eight scratch mutants, in rmb_rtdir.m and in a new file, must fail it.
 set -eu
 cd "$(dirname "$0")/.."
 # a sanitizer's report names no frame, so it never waits for atos (FIX358)
@@ -3062,6 +3066,96 @@ for point in "rm_main.c RI_RenderFrame rmb_pass_3d(" "rm_main.c RI_EndFrame rmb_
 done
 fi
 seg 17 "; 3 flush points, $flush_mutants flush mutants refused"
+
+# (l) FIX367 (AR-01 of docs/reviews/2026-12-13-window-7820a730.md): the ray-traced effects have one render-stage
+# pass, rmb_rt_stage_pass of rmb_rt.m. The rules run over the glob rmb_rt*.m, so a new file is counted from its
+# first line. Comments and literals are blanked (rmb_rt.m's second "supportsRaytracingFromRender" is its
+# message) and the lines joined, so a line break, a tab or a blank hides nothing.
+# The ways to spell a second pass, and the rule that refuses each:
+#   pass  the class named: [MTLRenderPassDescriptor renderPassDescriptor], [[MTLRenderPassDescriptor alloc] init],
+#         new, .new, a variable, parameter or cast of that type (today 2: the variable and the one that makes it)
+#   open  a descriptor from another file, as an id, or of a class looked up by name: the encoder opened with it
+#         ([cmd renderCommandEncoderWithDescriptor:], the parallel one, rmb_frame_open_pass)
+#   test  the device asked, or the caps' copy of its answer (raytracing_render)
+#   ran   .ran or ->ran assigned, also by |= and the like or in an initializer
+# Not seen: a pass opened by a function or macro of a file outside the glob, or by a selector made from a string;
+# the device asked through a key string, or by a function elsewhere; ran written through a pointer, memset, ++ or
+# a whole struct; and a "ran" flag of another name, which is refused only by the pass it needs.
+only_rule() { # <rule>: its pattern, where it may be and how often, and what it is
+	case $1 in
+		pass) or_pat='MTL4?RenderPassDescriptor' or_want='rmb_rt.m:2' or_what='a render pass descriptor' ;;
+		open) or_pat='[rR]enderCommandEncoderWithDescriptor|rmb_frame_open_pass' or_want='rmb_rt.m:1' or_what='a render pass opened' ;;
+		test) or_pat='supportsRaytracingFromRender|raytracing_render' or_want='rmb_rt.m:1' or_what='the render-stage device test' ;;
+		ran) or_pat='(\.|->)[[:space:]]*ran[[:space:]]*([-+*/%&|^]|<<|>>)?=([^=]|$)' or_what='what ran, written'
+			or_want='rmb_rt.m:4 rmb_rtao.m:2 rmb_rtshadow.m:2 rmb_rtsun.m:1 rmb_rtwater.m:1' ;;
+	esac
+}
+only_code() { # <file> <out>: its code on one line
+	strip "$1" > "${tmp:?}/only.code" && tr '\n' ' ' < "${tmp:?}/only.code" > "$2"
+}
+only_in() { # <directory of only_code's files>: a line for each rule that is broken; all are where no file is
+	LC_ALL=C
+	export LC_ALL
+	for or in pass open test ran; do
+		only_rule "$or"
+		or_got=
+		for or_f in "$1"/rmb_rt*.m; do
+			[ -f "$or_f" ] || continue
+			or_n=$(grep -oE -e "$or_pat" "$or_f" | wc -l | tr -d ' ')
+			[ "$or_n" = 0 ] || or_got="$or_got ${or_f##*/}:$or_n"
+		done
+		[ "${or_got# }" = "$or_want" ] || echo "$or: $or_what is in${or_got:- no file}, not in $or_want alone"
+	done
+}
+only_mut=0
+or_d=${tmp:?}/only
+mkdir "$or_d" "${tmp:?}/only.none"
+for f in "$rm_dir"/rmb_rt*.m; do
+	[ -f "$f" ] || continue
+	only_code "$f" "$or_d/${f##*/}" || bad "$f: its code could not be read for the render-stage rules"
+done
+or_out=$(only_in "$or_d")
+if [ -n "$or_out" ]; then
+	bad "rmb_rt*.m: the render stage has one pass, one device test and counted writes of what ran (docs/runbook/FIX367.md): $or_out"
+elif [ "$(only_in "${tmp:?}/only.none" | wc -l | tr -d ' ')" != 4 ]; then
+	bad "the render-stage rules pass a directory without a file rmb_rt*.m"
+elif [ "$mskip" != 1 ]; then
+	# each rule's fault in rmb_rtdir.m, behind a line that is there once, and in another spelling in a new file; "none" is no fault
+	or_at='	rmb_rtdir_show(io->enc);'
+	[ "$(grep -cxF "$or_at" "$rm_dir/rmb_rtdir.m")" = 1 ] || bad "rmb_rtdir.m: the render-stage mutants' line is not there once: $or_at"
+	for m in pass:dir pass:new open:dir open:new test:dir test:new ran:dir ran:new none:new; do
+		case $m in
+			pass:dir) or_t='MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];' or_n=2 ;;
+			pass:new) or_t='id rp = [[ MTLRenderPassDescriptor\n\talloc] init];' or_n=1 ;;
+			open:dir) or_t='id re = [cmd renderCommandEncoderWithDescriptor:rmb_gbuf_rp()];' or_n=1 ;;
+			open:new) or_t='id re = [cmd\n\trenderCommandEncoderWithDescriptor : rp];' or_n=1 ;;
+			test:dir) or_t='if (!rmb_device.supportsRaytracingFromRender) { refused = 1; }' or_n=1 ;;
+			test:new) or_t='refused = ![rmb_device\tsupportsRaytracingFromRender];' or_n=1 ;;
+			ran:dir) or_t='stage.ran = RM_RTG_STAGE_RENDER;' or_n=1 ;;
+			ran:new) or_t='s->ran\n\t\t= RM_RTG_STAGE_RENDER;' or_n=1 ;;
+			none:new) or_t='/* MTLRenderPassDescriptor, stage.ran = 1 */ if (s->ran == 1) puts("supportsRaytracingFromRender");' or_n=0 ;;
+		esac
+		or_f=rmb_rt${m#*:}.m
+		if [ "$or_f" = rmb_rtdir.m ]; then
+			awk -v at="$or_at" -v t="$or_t" '{ print } $0 == at { print "\t" t }' "$rm_dir/$or_f" > "${tmp:?}/only.m"
+		else
+			printf 'void\nrmb_rtnew_trace(void)\n{\n\t%b\n}\n' "$or_t" > "${tmp:?}/only.m"
+		fi
+		only_code "${tmp:?}/only.m" "$or_d/$or_f" || bad "the render-stage mutant ($m) could not be read"
+		or_out=$(only_in "$or_d")
+		# its own rule's line and no other, with the file and the count in it
+		case "$m $(printf '%s\n' "$or_out" | wc -l | tr -d ' ') $or_out " in
+			"none:new 1  ") ;;
+			"$m 1 ${m%:*}: "*" $or_f:$or_n"[,\ ]*) only_mut=$((only_mut + 1))
+				[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  render-stage mutant %s: refused (%s)\n' "$m" "$or_out" ;;
+			*) bad "the render-stage rules say \"$or_out\" of the mutant $m, not its own rule's line with $or_f:$or_n" ;;
+		esac
+		rm -f "$or_d/$or_f"
+		[ "$or_f" != rmb_rtdir.m ] || only_code "$rm_dir/$or_f" "$or_d/$or_f"
+	done
+	[ "$only_mut" -eq 8 ] || bad "the render-stage rules refused $only_mut of their 8 mutants"
+fi
+seg 17.5 "; 4 rules of the one render-stage pass over rmb_rt*.m, $only_mut mutants refused"
 
 # (g) the ray-tracing gate's call seats in rm_main.c (TASK60). seated <file>: after comments and
 # string literals are stripped, prints the broken rules, one word each, and returns 1 if any; 2 when
