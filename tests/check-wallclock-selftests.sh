@@ -14,8 +14,8 @@
 #   date+%s   date with a format that holds %s
 #   alarm     a call or a perl alarm with a number, a variable or shift
 #   timeout   the command with an option, a number or a variable
-#   ps        the command with an option (ax and p 1 too) or a variable, or
-#             "ps" in a list
+#   ps        the command with an option, a variable or one of a fixed list of
+#             letters (ax, aux, eww, p 1 ...), or "ps" in a list
 #   retry     a loop that runs a mutant or a case again because its first
 #             answer may be a matter of timing, marked on its line with a
 #             comment whose first word is retry-loop. No pattern finds such a
@@ -28,12 +28,12 @@
 # Refused: a count above its line (no line is 0), a line of a file that is
 # gone or no longer counted, a line that is malformed, out of order or there
 # twice, a baseline or a counted file that cannot be read, a name that holds
-# a blank, and a tree with no file to count. A count below its line passes, and the line to commit is
-# printed.
+# a blank, and a tree with no file to count. A count below its line passes,
+# and the line to commit is printed.
 #
 # The self-test runs the same code on a scratch copy of some counted files:
-# one fixture line for each spelling, then the mutants, each refused by its
-# own message. The primitives in this file are spelled in parts, so that it
+# fixture lines for each spelling, then the mutants, each refused by its own
+# message. The primitives in this file are spelled in parts, so that it
 # counts itself with the same rule as any other file, and finds none.
 #
 # Usage: tests/check-wallclock-selftests.sh
@@ -48,7 +48,9 @@ trap 'rm -rf "${tmp:?}"' EXIT
 trap 'exit 1' HUP INT TERM
 
 # covered <root>: the files that are counted, one a line; 1 when grep could
-# not read all of scripts/ (its words are then in $tmp/err)
+# not read all of scripts/: its status is then 2, also when it found some.
+# (Its words are in $tmp/err. They alone refuse nothing: the system's malloc
+# may write there too.)
 covered() {
 	(
 		cd "$1" || exit 1
@@ -57,9 +59,16 @@ covered() {
 		grep -rlE --include='*.sh' --include='*.py' \
 			'^[[:space:]]*((def|function)[[:space:]]+[[:alnum:]_]*self_?test|[[:alnum:]_]*self_?test[[:alnum:]_]*[[:space:]]*\(\))' \
 			scripts > "$tmp/found" 2> "$tmp/err" || _cs=$?
-		[ "$_cs" -le 1 ] && [ ! -s "$tmp/err" ] || exit 1
+		[ "$_cs" -le 1 ] || exit 1
 		sort "$tmp/found"
 	)
+}
+
+# no_blank <list>: 1 when a name in the list holds a blank
+no_blank() {
+	while IFS= read -r _nf; do
+		case $_nf in *[[:space:]]*) echo "$me: refused: the name \"$_nf\" holds a blank, which a line of $base cannot hold: rename the file"; return 1 ;; esac
+	done < "$1"
 }
 
 # judge <root> <mode>: with "judge", the counts of <root> against its
@@ -69,8 +78,8 @@ judge() {
 	covered "$1" > "${tmp:?}/files" || { echo "$me: refused: cannot search scripts/ for self-tests: $(sed -n 1p "$tmp/err")"; return 1; }
 	[ -s "$tmp/files" ] || { echo "$me: refused: no file to count"; return 1; }
 	[ -r "$1/$base" ] || { echo "$me: refused: cannot read $base"; return 1; }
+	no_blank "$tmp/files" || return 1
 	while IFS= read -r _jf; do
-		case $_jf in *[[:space:]]*) echo "$me: refused: the name \"$_jf\" holds a blank, which a line of $base cannot hold: rename the file"; return 1 ;; esac
 		[ -r "$1/$_jf" ] || { echo "$me: refused: cannot read $_jf"; return 1; }
 	done < "$tmp/files"
 	# (set -f: a name is one word, as checked above, and no pattern)
@@ -99,17 +108,17 @@ judge() {
 		b = "[ \t]+"
 		qt = "[\"" sq "]"
 		name[1] = "SECOND" "S"; re[1] = "(^|[^A-Za-z0-9_])SECOND[S]($|[^A-Za-z0-9_])"
-		name[2] = "alarm"; re[2] = w "alar[m]([(]|" b "([0-9$]|shift))"
-		name[3] = "date+%s"; re[3] = w "date" b "[^+|;]*([+][^ \t\"" sq "|;&()]*|\"[+][^\"]*|" sq "[+][^" sq "]*)%s"
-		name[4] = "ps"; re[4] = w "ps(" b "(-|" qt "?[$]|p[ \t]*" qt "?[0-9$]|(a[a-z]?x[a-z]*|[euwx]+)($|[^A-Za-z0-9_]))|" qt "[ \t]*,)"
-		name[5] = "sleep"; re[5] = w "slee[p]([(]|" b "([0-9.$%`\"" sq "\\\\]|--|inf)|" qt "[ \t]*,)|[.]slee[p]" b "[(]"
+		name[2] = "alarm"; re[2] = w "alar[m]([(]|" b "([0-9$]|shift($|[^A-Za-z0-9_])))"
+		name[3] = "date+%s"; re[3] = w "date" b "([^+|;]*[ \t\\\\])?([+][^ \t\"" sq "|;&()]*|\"[+][^\"]*|" sq "[+][^" sq "]*)%s"
+		name[4] = "ps"; re[4] = w "ps(" b "(-|" qt "?[$]|p[ \t]*" qt "?[0-9$]|(a?u?xu?e?w?w?[fjlmo]*|u|ew?w?|ww?)($|[^A-Za-z0-9_]))|" qt "[ \t]*,)"
+		name[5] = "sleep"; re[5] = w "slee[p]([(]|" b "([0-9.$%`\"" sq "\\\\]|--|inf(inity)?($|[^A-Za-z0-9_]))|" qt "[ \t]*,)|[.]slee[p]" b "[(]"
 		name[6] = "timeout"; re[6] = w "timeout" b "(-|[.]?[0-9]|" qt "?[$])"
 		for (i = 1; i <= 6; i++) any = any (i > 1 ? "|" : "") "(" re[i] ")"
 		name[7] = "retry"; mark = "#[ \t]*retry-loo[p]($|[^A-Za-z0-9_-])"
 		for (i = 2; i < ARGC; i++) here[ARGV[i]] = 1
 	}
 	FILENAME == base {
-		if ($0 ~ /^#/ || mode == "list") next
+		if ($0 ~ /^#/) next
 		key = $1 " " $2
 		why = index($0, " # ") ? substr($0, index($0, " # ")) : ""
 		for (i = 7; i > 0; i--) if (name[i] == $2) break
@@ -163,36 +172,58 @@ sl=${sl}ep sc=${sc}NDS al=${al}rm da=${da}e p=${p}s ti=${ti}out
 rl=retry-
 rl="# ${rl}loop"
 
-# the scratch copy (the scripts and ten checks, for speed), its baseline made from its own counts, so that no mutant
-# depends on the state of the real one. $a is planted and holds one use
-mkdir -p "$tmp/good/tests/baselines"
+# the scratch copy (the scripts and ten checks, for speed), its baseline made
+# from its own counts, so that no mutant depends on the state of the real one.
+# The check $a and the script $s are planted, and each use in them is known
 covered . > "$tmp/all" || die "cannot search scripts/: $(sed -n 1p "$tmp/err")"
+no_blank "$tmp/all" || exit 1
+mkdir -p "$tmp/good/tests/baselines" "$tmp/good/scripts/zz"
 { sed -n 1,10p "$tmp/all"; grep '^scripts/' "$tmp/all" || :; } > "$tmp/some"
 while IFS= read -r f; do
 	mkdir -p "$tmp/good/${f%/*}"
 	cp "$f" "$tmp/good/$f"
 done < "$tmp/some"
-a=tests/check-aaa-planted.sh b=$(sed -n 1p "$tmp/all") s=$(grep '^scripts/' "$tmp/all" | sed -n 1p) || die "no script under scripts/ has a self-test"
+a=tests/check-aaa-planted.sh s=scripts/aaa-planted.sh b=$(sed -n 1p "$tmp/all")
 echo "$sl 1" > "$tmp/good/$a"
+printf '%s\n' "selftest() {" "$p -A; $sl 1" "}" > "$tmp/good/$s"
 
-# one line for each spelling, and what is no use
+# which files are counted: the first three, and not the others
+(
+	cd "$tmp/good/scripts/zz"
+	echo "def x_self_test(t):" > a.py
+	echo "	my_selftest_all () {" > b.sh
+	echo "function selftest_x {" > c.sh
+	printf '%s\n' "# selftest()" "x; run_selftest 1" > d.sh
+	echo "selftest() {" > e.txt
+	echo "selftest() {" > ../../tests/zz.sh
+	mkdir ../../tests/check-zz-dir.sh
+)
+covered "$tmp/good" | grep zz | tr '\n' ' ' > "$tmp/out" || :
+[ "$(cat "$tmp/out")" = "scripts/zz/a.py scripts/zz/b.sh scripts/zz/c.sh " ] || die "the files to count are not scripts/zz/a.py, b.sh and c.sh"
+rm -r "${tmp:?}/good/scripts/zz" "$tmp/good/tests/zz.sh" "$tmp/good/tests/check-zz-dir.sh"
+
+# lines for each spelling, and (the last group) what is no use
 {
 	printf '%s\n' "$sl 1; $sl \"\$x\"" "'\\t$sl 0.1\\n'" "time.$sl(2)" "[\"$sl\", \"3\"]" "echo 'a # b'; $sl 4 # $sl 5"
-	printf '%s\n' "$sl infinity" "$sl -- 1" "$sl \`x\`" "time.$sl (1)"
-	printf '%s\n' "a=\$$sc b=\$(($sc - a))" "t=\$($da +%s)" "t=\$($da -u '+%s')" "$da '+%Y %s'; $da -d \"\$(x)\" +%s" "perl -e '$al shift; $al 3; $al(4)'"
-	printf '%s\n' "$ti 5 x; $ti -k 1 5 y" "$ti .5 x" "$p ax; $p axo pid; $p p 1" "while :; do $rl: why" "$rl" "x=\$($p -o stat= -p 1)" "command $p \"\$@\"; /bin/$p -A" "[\"$p\", \"-o\"]"
-	printf '%s\n' "# $sl 1" "x # $sl 1" "null-$sl 1" "X_$sc=3" "$da +%Y" "--$ti 5" "${al}_case 3" "the $sl ended" "no $p answer" "a ${rl#* }" "$rl-x"
+	printf '%s\n' "$sl infinity" "$sl -- 1" "$sl \`x\`" "time.$sl (1)" "$sl inf; $sl .5; $sl \$x; $sl '1'; $sl %s; $sl \\\"\$x\\\""
+	printf '%s\n' "echo \"a \\\" # b\"; $sl 1" "echo a#b; $sl 1"
+	printf '%s\n' "a=\$$sc b=\$(($sc - a))" "t=\$($da +%s)" "t=\$($da -u '+%s')" "$da '+%Y %s'; $da -d \"\$(x)\" +%s" "$da \"+%Y %s\"" "$da \\\"+%s\\\""
+	printf '%s\n' "perl -e '$al shift; $al 3; $al(4); $al \$x'" "$ti 5 x; $ti -k 1 5 y" "$ti .5 x; $ti \"\$x\" y; $ti \$x y"
+	printf '%s\n' "$p ax; $p axo pid; $p p 1" "x=\$($p -o stat= -p 1)" "command $p \"\$@\"; /bin/$p -A" "[\"$p\", \"-o\"]"
+	printf '%s\n' "$p \$x; $p aux; $p ux; $p x; $p u; $p e; $p eww 1; $p ww 1; $p p\$x" "while :; do $rl: why" "$rl" "x #${rl#* }"
+	printf '%s\n' "# $sl 1" "x # $sl 1" "x	# $sl 1" "x;# $sl 1" "(# $sl 1" "echo 'a\\' # $sl 1" "null-$sl 1" "\$$sl 1" "the $sl ended" "the $sl information"
+	printf '%s\n' "X_$sc=3" "${sc}_x=3" "${al}_case 3" "an $al shifted" "--$ti 5" "the $ti of 5" "a ${rl#* }" "$rl-x"
+	printf '%s\n' "$da +%Y" "no $da (+%s)" "$da; x +%s" "$da | x +%s" "no $p answer" "the $p we use" "$p axis" "$p use"
 } > "$tmp/good/tests/check-zz-forms.sh"
 : > "$tmp/good/$base"
 judge "$tmp/good" list | grep '^tests/check-zz-forms.sh ' | cut -d' ' -f2- | tr '\n' ' ' > "$tmp/out" || :
-[ "$(cat "$tmp/out")" = "$sc 2 $al 3 $da+%s 4 $p 7 $sl 10 $ti 3 retry 2 " ] || die "the spellings were not counted as $sc 2, $al 3, $da+%s 4, $p 7, $sl 10, $ti 3, retry 2"
+want="$sc 2 $al 4 $da+%s 6 $p 16 $sl 18 $ti 5 retry 3 "
+[ "$(cat "$tmp/out")" = "$want" ] || die "the spellings were not counted as $want"
 rm "$tmp/good/tests/check-zz-forms.sh"
 judge "$tmp/good" list | sort > "$tmp/lines"
 cp "$tmp/lines" "$tmp/good/$base"
-grep -qx "$a $sl 1" "$tmp/lines" || die "the planted use in $a was not counted"
 br=$(sed -n "s|^$b retry ||p" "$tmp/lines") br=${br:-0}
 bn=$(sed -n "s|^$b $sl ||p" "$tmp/lines") bn=${bn:-0}
-pn=$(sed -n "s|^$s $p ||p" "$tmp/lines") pn=${pn:-0}
 judge "$tmp/good" judge > "$tmp/out" || die "the unchanged copy was refused"
 
 # case_ <name> <refused|passes> <message> <edit>: the edit, run in a fresh
@@ -208,29 +239,51 @@ case_() {
 	[ "$(grep -c ': refused: ' "$tmp/out")" -eq "$([ "$2" = refused ] && echo 1 || echo 0)" ] || die "$1: refused for another reason too"
 	printf '%s: selftest: %s: %s%s\n' "$me" "$1" "$2" "${3:+: $3}"
 }
+# whole <name> <message> <edit>: the check itself, run in an edited copy, ends
+# with that message before its own self-test begins
+whole() {
+	rm -rf "${tmp:?}/m"
+	cp -R "$tmp/good" "$tmp/m"
+	cp "tests/$me.sh" "$tmp/m/tests/"
+	(cd "$tmp/m" && eval "$3")
+	! "$tmp/m/tests/$me.sh" > "$tmp/out" 2>&1 || die "$1: the whole check passes"
+	grep -qF -- "$2" "$tmp/out" || die "$1: no message \"$2\""
+	printf '%s: selftest: %s: refused: %s\n' "$me" "$1" "$2"
+}
 # (the edits are evaluated as they stand here: names stay in variables)
 # shellcheck disable=SC2016
 {
 	case_ added refused "$b: $sl: $bn -> $((bn + 1))" 'printf "\n$sl 1\n" >> "$b"'
 	case_ new-file refused "tests/check-zz-new.sh: $sc: 0 -> 1" 'echo "[ \$$sc -lt 5 ]" > tests/check-zz-new.sh'
-	case_ script refused "$s: $p: $pn -> $((pn + 1))" 'printf "\n$p -o stat= -p 1\n" >> "$s"'
+	case_ raised refused "$a: $sl: 1 -> 2" 'echo "$sl 1" >> "$a"'
+	case_ raised-script refused "$s: $p: 1 -> 2" 'printf "\n$p -o stat= -p 1\n" >> "$s"'
 	case_ retry-loop refused "$b: retry: $br -> $((br + 1))" 'printf "\nwhile :; do $rl: the first run may pass by luck\n" >> "$b"'
 	case_ moved refused "$b: $sl: $bn -> $((bn + 1))" ': > "$a"; printf "\n$sl 1\n" >> "$b"'
 	case_ line-deleted refused "$a: $sl: 0 -> 1" 'grep -v "^$a $sl " "$tmp/lines" > "$base"'
 	case_ file-gone refused "$a is in $base but is gone" 'rm "$a"'
+	case_ no-selftest refused "$s is in $base but is gone, or has no self-test now" ': > "$s"'
 	case_ line-twice refused "$a $sl is there twice or out of order" 'echo "$a $sl 99" | cat "$tmp/lines" - | sort > "$base"'
+	case_ line-order refused "$a $al is there twice or out of order" 'echo "$a $al 1" >> "$base"'
 	case_ bad-count refused " is not \"<file> <primitive> <count>" 'echo "$a $al 1e9" | cat "$tmp/lines" - | sort > "$base"'
+	case_ zero-count refused " is not \"<file> <primitive> <count>" 'echo "$a $al 0" | cat "$tmp/lines" - | sort > "$base"'
+	case_ bad-reason refused " is not \"<file> <primitive> <count>" 'echo "$a $al 1 why" | cat "$tmp/lines" - | sort > "$base"'
 	case_ bad-primitive refused " is not \"<file> <primitive> <count>" 'echo "$a nap 1" | cat "$tmp/lines" - | sort > "$base"'
 	case_ no-baseline refused "cannot read $base" 'rm "$base"'
-	case_ no-files refused "no file to count" 'while IFS= read -r f; do rm "$f"; done < "$tmp/some"; rm "$a"'
+	case_ no-files refused "no file to count" 'while IFS= read -r f; do rm "$f"; done < "$tmp/some"; rm "$a" "$s"'
 	case_ blank-name refused "the name \"tests/check-zz new.sh\" holds a blank" ': > "tests/check-zz new.sh"'
 	if [ "$(id -u)" -eq 0 ]; then
-		echo "$me: selftest: unreadable-check, unreadable-script: skipped: root reads a file of mode 000"
+		echo "$me: selftest: the cases of an unreadable file: skipped: root reads a file of mode 000"
 	else
+		case_ unreadable-baseline refused "cannot read $base" 'chmod 000 "$base"'
 		case_ unreadable-check refused "cannot read $b" 'chmod 000 "$b"'
 		case_ unreadable-script refused "cannot search scripts/ for self-tests" 'echo "selftest() { :; }" > scripts/zz.sh; chmod 000 scripts/zz.sh'
+		whole first-unreadable "cannot search scripts/: " 'echo "selftest() { :; }" > scripts/zz.sh; chmod 000 scripts/zz.sh'
 	fi
-	case_ lowered passes "lower: $a: $sl: 1 -> 0" ': > "$a"'
+	whole first-blank "the name \"tests/check-a b.sh\" holds a blank" ': > "tests/check-a b.sh"'
+	case_ lowered passes "lower: $a: $sl: 1 -> 0; delete this line" ': > "$a"'
+	case_ lowered-reason passes "  $a $sl 1 # why" 'sed "s|^$a $sl 1|$a $sl 3 # why|" "$tmp/lines" > "$base"'
+	case_ reason passes "" '{ echo "# words"; sed "s|^$a $sl 1|& # why|" "$tmp/lines"; } > "$base"'
+	case_ glob-name passes "" ': > "tests/check-[a]aa-planted.sh"'
 	case_ comment passes "" 'printf "\n# $sl 1\necho x # $sl 1\n" >> "$b"'
 }
 
