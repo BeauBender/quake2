@@ -533,8 +533,11 @@ mutant feature-table-md5 pins.sh "feature_lines='r_md5 on|" "feature_lines='r_md
 mutant feature-table-stage pins.sh 'r_rt_stage one||' 'r_rt_stagex one||' t_logline
 mutant feature-table-one pins.sh 'r_presentation retro|r_retro_filter off|' 'r_presentationx retro|r_retro_filter off|' t_logline
 mutant feature-table-two pins.sh 'r_presentation retro|r_retro_filter on|' 'r_presentationx retro|r_retro_filter on|' t_logline
-mutant feature-text-value pins.sh '    local v; v=$(LC_ALL=C printf '"'%.17g'"' "$(cfg_value "$1" "$2")" 2>/dev/null)' \
-	'    local v; v=$(cfg_value "$1" "$2"); case $v in 1|2) ;; *) v=0;; esac' t_logline
+mutant feature-text-value pins.sh 'if [[ $v =~ $num ]]; then' 'case $v in 1|2) ;; *) v=0;; esac; if [[ $v =~ $num ]]; then' t_logline
+# FIX368: the number a text starts with, not the whole text alone
+mutant feature-number-whole pins.sh '"${BASH_REMATCH[0]}"' '"$v"' t_logline
+mutant feature-number-inside pins.sh "num='^[-+]?(" "num='[-+]?(" t_logline
+mutant feature-number-hex-point pins.sh '[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)' '[.]?[0-9a-fA-F]*)' t_logline
 mutant feature-on-above-one pins.sh 'if (r == "on") exit !(v != 0)' 'if (r == "on") exit !(v >= 1)' t_logline
 mutant feature-stage-any pins.sh 'if (r == "one") exit !((v >= 1) &&' 'if (r == "one") exit !((v != 0) &&' t_logline
 mutant feature-effect-off pins.sh '! cvar_reads "$cfg" "r_rt_$fx" effect || pat=' 'pat=' t_logline

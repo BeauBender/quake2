@@ -71,6 +71,8 @@ struct rm_rtsun_view
 	uint div;           /* TASK126: r_rt_sun_scale's divisor; the stock kernels do not read it (they run at 1) */
 };
 
+static_assert(sizeof(rm_rtsun_view) == 144, "rm_rtsun_view_t's 144 bytes");
+
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
 {

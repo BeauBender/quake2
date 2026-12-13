@@ -750,12 +750,16 @@ r_presentation retro|r_retro_filter off|ref_metal: retro: drawn in one pass, *
 r_presentation retro|r_retro_filter on|ref_metal: retro: drawn in two passes, *'
 # cvar_reads <cfg> <cvar> <rule>: whether the engine reads the value the
 # scenario sets (none: 0, the default of every cvar of the table) that way. The
-# engine takes strtod of the text as a float, as printf does here: 1.0, 01 and
-# 0x1 are 1, and abc is 0. on: not 0 (a NaN is not); off: 0; one: 1 or more and
-# finite (rm_rtg_stage); retro: 2 and below 3 (rm_pres_decide); effect: not 0
-# and finite (rm_rt_wanted)
+# engine takes strtod of the text as a float (Cvar_SetVar, src/common/cvar.c), so
+# the number the text starts with counts and the rest of it does not: 1.0, 01,
+# 0x1 and 1abc are 1, 1e is 1, 0x is 0, and abc is 0. The shell's printf refuses
+# a text with such a rest, so it gets the number alone (FIX368). on: not 0 (a NaN
+# is not); off: 0; one: 1 or more and finite (rm_rtg_stage); retro: 2 and below
+# 3 (rm_pres_decide); effect: not 0 and finite (rm_rt_wanted)
 cvar_reads() {
-    local v; v=$(LC_ALL=C printf '%.17g' "$(cfg_value "$1" "$2")" 2>/dev/null)
+    local LC_ALL=C v num='^[-+]?(0[xX]([0-9a-fA-F]+[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)([pP][-+]?[0-9]+)?|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[iI][nN][fF]|[nN][aA][nN])'
+    v=$(cfg_value "$1" "$2")
+    if [[ $v =~ $num ]]; then v=$(printf '%.17g' "${BASH_REMATCH[0]}" 2>/dev/null); else v=0; fi
     # shellcheck disable=SC2194  # the pair is what is matched
     case "$3 $v" in
         'on '*nan*|'on '*inf*) return 0;;
@@ -3016,7 +3020,8 @@ st_log_line() { # FIX357: a run whose log lacks the text its scenario names fail
     # every scenario that asks for a feature with a fallback names the line of what drew, as feature_lines has it:
     # no line, a loader's line, the fallback's, the other Retro route's, and the line of an effect the scenario
     # does not turn on are each refused, whatever text the engine reads as on; a value it reads as off is free.
-    # The table knows the three cvars it lists, and one effect's line is enough where several are on
+    # The table knows the three cvars it lists, and one effect's line is enough where several are on.
+    # The number a text starts with is what strtod gives the engine, whatever follows it (FIX368)
     check_feature_lines "$root/scripts/pins/scenarios" >&2 || st_fail "a scenario names no line of the code that drew" || return 1
     rm -rf "$tmp/feat"; mkdir -p "$tmp/feat"
     local verdict sets one='ref_metal: retro: drawn in one pass, through framebuffer fetch' two='ref_metal: retro: drawn in two passes, through a scratch target'
@@ -3040,6 +3045,25 @@ pass|r_md5 01|$md5
 pass|r_md5 0|
 pass|r_md5 0.0|
 pass|r_md5 no|
+refuse|r_md5 1abc|
+refuse|r_md5 0x10|
+refuse|r_md5 1e2|
+refuse|r_md5 .5|
+pass|r_md5 -0|
+pass|r_md5 abc|
+pass|r_md5 |
+pass|r_md5 0abc|
+pass|r_md5 0x|
+pass|r_md5 x1|
+refuse|r_md5 0x.8|
+refuse|r_md5 infx|
+refuse|r_md5 nano|
+refuse|r_rt_stage 1e,r_rt_ao 1|
+refuse|r_rt_stage 0x1p,r_rt_ao 1|
+pass|r_rt_stage 0x.8,r_rt_ao 1|
+pass|r_rt_stage 1e-1x,r_rt_ao 1|
+refuse|r_presentation 2x|
+pass|r_presentation 2e1x|
 refuse|r_rt_stage 1,r_rt_water 1|
 refuse|r_rt_stage 1,r_rt_water 1|ref_metal: rt water: compute dispatch (r_rt_stage 0)
 pass|r_rt_stage 1,r_rt_water 1|ref_metal: rt water: $rs

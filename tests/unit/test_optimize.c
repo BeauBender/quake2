@@ -46,7 +46,7 @@ Play(const char *demo)
 	if (frame_in_play)
 	{
 		now_us += 30000;
-		Optimize_FrameAt(now_us, cl_serverdata_count);
+		Optimize_FrameAt(now_us);
 	}
 	demo_end = DEMOEND_NONE;
 	snprintf(played, sizeof(played), "%s", demo);
@@ -168,7 +168,7 @@ Frames(int n)
 	{
 		now_us += fast ? 10000 : 30000;
 		Optimize_TickAt(now_us);
-		Optimize_FrameAt(now_us, cl_serverdata_count);
+		Optimize_FrameAt(now_us);
 		CheckNoTuningCvarWritten();
 	}
 }
@@ -371,6 +371,15 @@ TEST(optimize_error_in_play_after_a_frame)
 	Restore();
 }
 
+/* a frame with the count of the game the run began in */
+static void
+OldFrameAt(long long us)
+{
+	cl_serverdata_count--;
+	Optimize_FrameAt(us);
+	cl_serverdata_count++;
+}
+
 /* a frame of the old game, drawn before the demo's own serverdata, is not in the probe's count (TASK207) */
 TEST(optimize_old_game_frames_not_counted)
 {
@@ -380,7 +389,7 @@ TEST(optimize_old_game_frames_not_counted)
 	for (int i = 0; i < 20; i++)
 	{
 		now_us += 30000;
-		Optimize_FrameAt(now_us, cl_serverdata_count - 1);   /* the game the run began in */
+		OldFrameAt(now_us);   /* the game the run began in */
 	}
 	Demo(100);   /* the probe: 100 frames of the demo */
 	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
@@ -395,7 +404,7 @@ TEST(optimize_probe_of_old_frames_only)
 	Fresh();
 	Cmd_ExecuteString("optimize run");
 	now_us += 30000;
-	Optimize_FrameAt(now_us, cl_serverdata_count - 1);   /* the old game's, and no frame of the demo */
+	OldFrameAt(now_us);   /* the old game's, and no frame of the demo */
 	demo_end = DEMOEND_MARKER;
 	Optimize_DemoEnd();
 	T_EQ_INT(Optimize_Running(), 0);
