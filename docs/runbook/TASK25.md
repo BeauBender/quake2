@@ -41,8 +41,9 @@ there, and the move would have hidden the change in the diff.
 
 A pipeline that cannot be made, or a pass or its upsample that cannot be bound or encoded, says so once
 on stderr, releases its pipelines and is not tried again until the water pass closes (`vid_restart`,
-`r_rt_water 0`). The compute dispatch draws that same frame. Where the dispatch cannot be bound either,
-the frame has no reflections, nothing is refused and the next frame tries again. The console's line comes
+`r_rt_water 0`). The compute dispatch draws that same frame. Where the dispatch cannot be bound either, or
+the counts of a pass that was drawn without its upsample cannot be zeroed before it, the frame has no
+reflections, nothing is refused and the next frame tries again. The console's line comes
 with that view for a pipeline and with the next for a pass that was not bound:
 `ref_metal: rt water: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is
 on stderr)`. The water's was the first; [FIX364](FIX364.md) made it the rule of all four effects, in one

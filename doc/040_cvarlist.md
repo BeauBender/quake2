@@ -1753,8 +1753,9 @@ is.
   render-stage pass cannot be made, bound or encoded, its compute pass
   draws that same frame, stderr says why once, the effect stays on its
   compute pass, whose line comes with the next frame, and the render
-  stage is tried again once the effect was off (`0`) or after a
-  `vid_restart`. A value that is not a
+  stage is tried again once the effect was off (`0`), after a
+  `vid_restart` and, for the sun, after a map whose sky is under 2 %. A
+  value that is not a
   finite number counts as `0`. Not saved; applies from the next frame.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its

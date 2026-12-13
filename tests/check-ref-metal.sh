@@ -2186,6 +2186,32 @@ else
 	fi
 	rm -f "${tmp:?}/wire/rmb_rtshadow.m"
 fi
+# FIX364 (the architecture audit): the pins above hold that each write of what ran is beside its draw; this one that
+# there is no other: every write in each back end counted (the shadows' and the AO's two, the pass and the resolve; the
+# sun's and the water's one). The mutant writes the render stage where the pass could not be bound.
+ran_writes() { # <file>: the writes of the effect's stage.ran
+	grep -cE 'stage\.ran[[:space:]]*=([^=]|$)' "$1" || true
+}
+for wk in rmb_rtshadow.m:2 rmb_rtao.m:2 rmb_rtsun.m:1 rmb_rtwater.m:1; do
+	w_f=${wk%:*}
+	w_n=$(ran_writes "$rm_dir/$w_f")
+	if [ "$w_n" != "${wk#*:}" ]; then
+		bad "$w_f: what ran is written $w_n times, not ${wk#*:}: only beside a draw of the render stage"
+		continue
+	fi
+	wire_pins=$((wire_pins + 1))
+	awk '{ print } a && $0 == "\t{" { print "\t\tstage.ran = RM_RTG_STAGE_RENDER;" } { a = ($0 == "\tif (!re)") }' \
+		"$rm_dir/$w_f" > "${tmp:?}/wire/$w_f"
+	if cmp -s "$rm_dir/$w_f" "${tmp:?}/wire/$w_f"; then
+		bad "the wiring mutant (ranwrites, $w_f) changed nothing"
+	elif [ "$(ran_writes "${tmp:?}/wire/$w_f")" = "${wk#*:}" ]; then
+		bad "the wiring pin passes the mutant (ranwrites, $w_f)"
+	else
+		wire_mut=$((wire_mut + 1))
+		[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  wiring mutant ranwrites: refused (%s)\n' "$w_f"
+	fi
+	rm -f "${tmp:?}/wire/$w_f"
+done
 # FIX364: r_rt_stage is registered, kept and read once in the whole renderer (rm_rtscene.c's RM_RT_StageAsked); the
 # mutant is a second file with a registration of its own.
 stage_reads() { # [file...]: the registrations, pointers and reads of r_rt_stage in the renderer's C and Objective-C and in the files
@@ -2231,7 +2257,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 117 ] && [ "$wire_mut" -eq 117 ] || bad "the stage's wiring: $wire_pins of 117 lines pinned, $wire_mut of 117 mutants refused"
+[ "$wire_pins" -eq 121 ] && [ "$wire_mut" -eq 121 ] || bad "the stage's wiring: $wire_pins of 121 lines pinned, $wire_mut of 121 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and
