@@ -28,6 +28,7 @@
 #include <errno.h>
 #include "header/client.h"
 #include "header/upscale.h"
+#include "header/md5import.h"
 #include "input/header/input.h"
 #include "menu/header/optsearch.h"
 
@@ -246,7 +247,13 @@ CL_Record_f(void)
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
+
+	if (!FS_CreatePathTry(name))
+	{
+		Com_Printf("ERROR: couldn't make the directory.\n");
+		return;
+	}
+
 	cls.demofile = Q_fopen(name, "wb");
 
 	if (!cls.demofile)
@@ -643,6 +650,7 @@ CL_InitLocal(void)
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
 	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+	Cmd_AddCommand("import_md5", CL_MD5Import_f);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);

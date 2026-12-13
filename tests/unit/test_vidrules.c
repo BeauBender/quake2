@@ -195,6 +195,87 @@ TEST(vidrules_metal_frame_generation_is_greyed_whatever_bit_16_says)
 	}
 }
 
+/*
+ * TASK260: what the denoiser overlays on the scaler and the accumulation
+ * (RM_Effect reads r_metalfx as 3 at r_rt_denoiser 2 while an effect is
+ * wanted, r_rt_temporal as 0 at 0 and 2): the rows are greyed with a
+ * reason, never hidden.
+ */
+TEST(vidrules_denoiser_overrides_the_scaler_and_the_accumulation)
+{
+	const char *w = NULL;
+
+	/* the scaler: 3 at denoiser 2 with an effect wanted, on a GPU with the denoised scaler */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, &w), 3);
+	T_REQUIRE(w != NULL);
+	T_CHECK(strstr(w, "denoiser") != NULL);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), 3);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 3.0f, 15, 0.5f, 0, 7.0f, 1, NULL), 3);   /* over RT-primary's temporal */
+	/* the other values of the denoiser, no effect wanted, no denoised scaler, a debug view: the user's (-1) */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 1.0f, 1, &w), -1);
+	T_CHECK(w == NULL);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 0.0f, 1, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, INFINITY, 1, NULL), -1);   /* off, as the renderer */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 0, 2.0f, 0, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 7, 0.0f, 0, 2.0f, 1, NULL), -1);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 1.0f, 15, 0.0f, 4, 2.0f, 1, NULL), -1);
+	/* Retro keeps its own rule, a gl1 menu has no denoiser */
+	T_EQ_INT(VidRules_MetalFXDecidedDn("metal", 1, 2.0f, 15, 0.0f, 0, 2.0f, 1, &w), 0);
+	T_CHECK(strstr(w, "presentation") != NULL);
+	T_EQ_INT(VidRules_MetalFXDecidedDn("gl1", 1, 1.0f, 15, 0.0f, 0, 2.0f, 1, NULL), -1);
+
+	/* the accumulation: only the bilateral denoiser runs it, and 2 runs as bilateral without the denoised scaler */
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 15, 1.0f, &w) && w == NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, 0.0f, &w) && w && strstr(w, "off") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 7, 0.0f, &w) && w && strstr(w, "off") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, 2.0f, &w) && w && strstr(w, "MetalFX") != NULL);
+	T_CHECK(VidRules_DenoiserAccumOverridden("metal", 15, INFINITY, NULL));
+	T_CHECK(!VidRules_DenoiserAccumOverridden("gl1", 15, 2.0f, &w) && w == NULL);
+	/* TASK260 review B1: denoiser 2 on a GPU without the denoised scaler runs the bilateral pass and the accumulation */
+	w = "";
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 7, 2.0f, &w) && w == NULL);
+	T_CHECK(!VidRules_DenoiserAccumOverridden("metal", 0, 7.0f, NULL));
+}
+
+/*
+ * TASK260 review I1: an effect is wanted as rm_rt_wanted has it, only on a
+ * device with ray tracing and only for a finite value other than 0, so a
+ * switch at inf or nan wants nothing and leaves the scaler the player's.
+ */
+TEST(vidrules_an_effect_is_wanted_as_the_renderer_has_it)
+{
+	T_CHECK(VidRules_RTEffectWanted(1.0f, 1));
+	T_CHECK(VidRules_RTEffectWanted(-1.0f, 1));
+	T_CHECK(!VidRules_RTEffectWanted(0.0f, 1));
+	T_CHECK(!VidRules_RTEffectWanted(INFINITY, 1));
+	T_CHECK(!VidRules_RTEffectWanted(-INFINITY, 1));
+	T_CHECK(!VidRules_RTEffectWanted(NAN, 1));
+	T_CHECK(!VidRules_RTEffectWanted(1.0f, 0));
+
+	/* each of the four switches, under Stock (the user's value) and Ray traced (the mode's water) */
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		T_CHECK(VidRules_RTWanted(k, "metal", 1, 0.0f, 1.0f));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, INFINITY));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 1, 0.0f, NAN));
+		T_CHECK(!VidRules_RTWanted(k, "metal", 0, 0.0f, 1.0f));
+
+		/* FIX247: the switch the menu shows reads a value that is not finite as off, as rm_rt_wanted */
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, -INFINITY));
+		T_CHECK(!VidRules_RTEffective(k, "metal", 1, 0.0f, NAN));
+		T_CHECK(VidRules_RTEffective(k, "metal", 1, 0.0f, 1.0f) && VidRules_RTEffective(k, "gl1", 1, 0.0f, -1.0f));
+	}
+	/* the gun shadow (row 4) is not read through rm_rt_wanted: rm_rtscene.c tests RM_Effect(r_rt_gunshadow) != 0 raw,
+	   so a value that is not finite is on there, and the menu shows it as the renderer runs it (FIX247 round 2) */
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, NAN));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, -INFINITY));
+	T_CHECK(VidRules_RTEffective(4, "metal", 1, 0.0f, 1.0f) && !VidRules_RTEffective(4, "metal", 1, 0.0f, 0.0f));
+	T_CHECK(VidRules_RTWanted(3, "metal", 1, 3.0f, 0.0f));
+	T_CHECK(!VidRules_RTWanted(0, "metal", 1, 3.0f, 1.0f));
+}
+
 TEST(vidrules_denoiser_follows_ray_tracing_and_the_denoised_scaler)
 {
 	static const int masks[] = { 1, 3, 7, 15, 31 };
@@ -488,6 +569,8 @@ TEST(vidrules_cvar_values_to_indexes)
 	T_EQ_INT(VidRules_ScalerIndex(1e30f), 3);
 	T_EQ_INT(VidRules_ScalerIndex(-2.0f), 0);
 	T_EQ_INT(VidRules_ScalerIndex(0.0f / 0.0f), 0);
+	T_EQ_INT(VidRules_ScalerIndex(INFINITY), 0);
+	T_EQ_INT(VidRules_ScalerIndex(-INFINITY), 0);
 
 	/* r_rt_denoiser */
 	T_EQ_INT(VidRules_DenoiserIndex(0.0f), 0);
@@ -498,6 +581,9 @@ TEST(vidrules_cvar_values_to_indexes)
 	T_EQ_INT(VidRules_DenoiserIndex(9.0f), 2);
 	T_EQ_INT(VidRules_DenoiserIndex(-1.0f), 0);
 	T_EQ_INT(VidRules_DenoiserIndex(0.0f / 0.0f), 0);
+	/* TASK260: a value that is not finite is off, as the renderer reads it (rm_dn_of) */
+	T_EQ_INT(VidRules_DenoiserIndex(INFINITY), 0);
+	T_EQ_INT(VidRules_DenoiserIndex(-INFINITY), 0);
 }
 
 /*

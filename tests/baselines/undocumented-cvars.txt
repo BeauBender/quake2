@@ -12,7 +12,6 @@ cddir
 cfg_unbindall
 cheats
 cl_anglespeedkey
-cl_blend
 cl_entities
 cl_footsteps
 cl_forwardspeed

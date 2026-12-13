@@ -14,13 +14,14 @@
 # For each variable, a case below forces the check's skip condition with a
 # stub ahead of PATH or a stripped PATH (uname printing Linux, an xcrun that
 # refuses one SDK or the Metal compiler, a git whose plain cat-file fails, a
-# PATH without python3, bash or shasum), runs the real check with the variable set
-# and wants a non-zero exit and the guard's own message ("<test>: NAME=1
-# and" for a case that names a test, "NAME=1 and" otherwise), then runs it
-# with the variable unset and wants exit 0. One run proves one guard: a case
-# that claims another number of guard lines, or names more than one test,
-# fails. Every other NAME_REQUIRE of the caller is unset first, so the
-# gate's own CHECK_REF_METAL_REQUIRE=1 reaches no case.
+# git that refuses archive, a PATH without python3, bash or shasum), runs
+# the real check with the variable set and wants a non-zero exit and the
+# guard's own message ("<test>: NAME=1 and" for a case that names a test,
+# "NAME=1 and" otherwise), then runs it with the variable unset and wants
+# exit 0. One run proves one guard: a case that claims another number of
+# guard lines, or names more than one test, fails. Every other NAME_REQUIRE
+# of the caller is unset first, so the gate's own CHECK_REF_METAL_REQUIRE=1
+# reaches no case.
 #
 # It fails when a variable CI or the gate sets has no case, when a case
 # names a variable neither sets, and when the lines of a check that read a
@@ -54,6 +55,15 @@
 # NAME=1 prefix of the run in the workflow, a : "${X:=1}" and an
 # unclassifiable token in scripts/test.sh, and a new $NAME guard in a check.
 #
+# CHECK_REQUIRE_GUARDS_MUTANTS=0 (TASK257) leaves out the runs of the
+# mutants above, the cases' runs against each mutated check: each mutant is
+# still written, and one that no longer applies still fails. The
+# accounting's mutants run whatever it is. Unset, or any other value, every
+# mutant runs. Only the gate's selection sets it (scripts/test.sh and
+# scripts/ci-checks.sh, from the "mutants" lines of tests/ci-map.txt), when
+# no file the mutants read changed; a push to main and the nightly run never
+# set it.
+#
 # Every run is bounded by perl's alarm (REQUIRE_GUARDS_WALL seconds, 600 by
 # default); a run that outlives it fails the check by name. The alarm kills
 # the check, not its process group: every run takes the check's skip path,
@@ -83,6 +93,8 @@ trap 'exit 1' HUP INT TERM
 fail=0
 bad() { echo "$me: $*"; fail=1; }
 t0=$(date +%s)
+mskip=
+if [ "${CHECK_REQUIRE_GUARDS_MUTANTS:-}" = 0 ]; then mskip=1; fi
 
 # ---- The cases. ---------------------------------------------------------
 # <variable>|<check>|<force>|<guard lines it proves, 1>|<test, or none>
@@ -97,9 +109,11 @@ printf '%s\n' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|nobash|1|t_snap_argv' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|noshasum|1|t_sv_path' \
 	'CHECK_BENCH_REQUIRE|check-bench.sh|linux|1|t_sv_path' \
+	'CHECK_BENCH_REQUIRE|check-bench.sh|noarchive|1|t_lock_bridge' \
 	'CHECK_CVAR_DOCS_SELFTEST_REQUIRE|check-cvar-docs-selftest.sh|nocatfile|1|' \
 	'CHECK_REF_METAL_REQUIRE|check-ref-metal.sh|linux|1|' \
 	'CHECK_METAL_SHIM_REQUIRE|check-metal-shim.sh|nometal|1|' \
+	'CHECK_IMAGE_DECODER_REQUIRE|check-image-decoder.sh|noleaks|1|' \
 	> "${tmp:?}/cases"
 
 # The guards not forced here: <check>|<variable>|<reason>. Each counts as one
@@ -108,6 +122,9 @@ printf '%s\n' \
 	'check-ios.sh|CHECK_IOS_REQUIRE|the device parts: the guard is reached only after the simulator build of the client, game and ref_metal objects, minutes of compiling (forced once in docs/runbook/FIX115.md)' \
 	'check-ref-metal.sh|CHECK_REF_METAL_DEVICE_REQUIRE|the colour-space probe without a Metal device needs a host that has none; neither CI nor the gate sets it' \
 	'check-upscale-metalfx.sh|UPSCALE_METALFX_REQUIRE|the no-Metal-device guard needs a host that has none; neither CI nor the gate sets it' \
+	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the not-Darwin guard: a uname that says Linux also changes the build flags and libraries of the check, so its host test does not build before the guard is reached; the no-leaks(1) guard beside it is forced here' \
+	'check-image-decoder.sh|CHECK_IMAGE_DECODER_REQUIRE|the guard of a leaks(1) probe that outlives its bound needs a host whose leaks(1) hangs; tests/check-image-decoder-selftest.sh forces it with a stub leaks(1)' \
+	'check-bench.sh|CHECK_BENCH_REQUIRE|the pre-3b-1 guard of t_lock_bridge needs a git that finds the 3b-1 tree but not the tree before it, and the case otherwise runs on every host with full history (CI fetches with depth 0)' \
 	'check-workflow-pins.sh|CHECK_WORKFLOW_PINS_REQUIRE|the self-test case of a mode 000 file needs root; neither CI nor the gate sets it' \
 	> "${tmp:?}/unforced"
 
@@ -276,6 +293,9 @@ stub "${tmp:?}/bin-nometal" xcrun metal "$real_xcrun"
 mkdir "${tmp:?}/bin-nocatfile"
 printf '#!/bin/sh\n[ "${1:-}" != cat-file ] || exit 1\nexec '\''%s'\'' "$@"\n' "$real_git" > "${tmp:?}/bin-nocatfile/git"
 chmod +x "${tmp:?}/bin-nocatfile/git"
+# A git that refuses archive, as check-bench.sh's t_lock_bridge asks for the
+# older tree's scripts; its other git calls pass.
+stub "${tmp:?}/bin-noarchive" git archive "$real_git"
 # A PATH of /usr/bin and /bin without one tool (and /usr/sbin, /sbin).
 stripped() { # stripped <dir> <tool>
 	mkdir "${1:?}"
@@ -286,6 +306,7 @@ stripped() { # stripped <dir> <tool>
 stripped "${tmp:?}/path-nopython" python3
 stripped "${tmp:?}/path-nobash" bash
 stripped "${tmp:?}/path-noshasum" shasum
+stripped "${tmp:?}/path-noleaks" leaks
 
 # run <log> <tree> <check> <force> <variable or -> [<test>]: the check's
 # status, 142 when it outlived the wall bound.
@@ -294,8 +315,8 @@ run() {
 	_log=$1 _tree=$2 _chk=$3 _force=$4 _var=$5
 	shift 5
 	case $_force in
-	linux | nosim | nometal | nocatfile) _path=${tmp:?}/bin-$_force:$PATH ;;
-	nopython | nobash | noshasum) _path=${tmp:?}/path-$_force:/usr/sbin:/sbin ;;
+	linux | nosim | nometal | nocatfile | noarchive) _path=${tmp:?}/bin-$_force:$PATH ;;
+	nopython | nobash | noshasum | noleaks) _path=${tmp:?}/path-$_force:/usr/sbin:/sbin ;;
 	*) echo "$me: unknown force '$_force'" > "$_log"; return 99 ;;
 	esac
 	n=$((n + 1))
@@ -308,6 +329,9 @@ run() {
 		if [ "$_var" != - ]; then
 			export "$_var=1"
 		fi
+		# check-ref-metal.sh decides its guard before its pins and stops there in this
+		# mode (FIX241): its full run outlived the wall bound on a loaded host
+		case $_chk in check-ref-metal.sh*) export CHECK_REF_METAL_GUARD_PROBE=1 ;; esac
 		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_tree/tests/$_chk" "$@"
 	) > "$_log" 2>&1 < /dev/null || _rs=$?
 	rm -rf "${tmp:?}/t.$n"
@@ -381,11 +405,17 @@ mutated() {
 	fi
 }
 nmut=0
+nskip=0
 # refused <name> <dir> <check> <force> <variable> [<test>]: the case accepts
 # the unmutated copy in the mutant's tree (the control) and refuses the
-# mutant.
+# mutant. With the mutants left out it counts the mutant, written, and runs
+# nothing.
 refused() {
 	_mn=$1 _md=$2 _mc=$3 _mf=$4 _mv=$5 _mt=${6:-}
+	if [ -n "$mskip" ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	nmut=$((nmut + 1))
 	# shellcheck disable=SC2086 # the test name, or none
 	_cs=0; run "$_md.control" "$_md" "$_mc.orig" "$_mf" "$_mv" $_mt || _cs=$?
@@ -430,9 +460,12 @@ tree "$_d" check-bench.sh
 sed '/t_probe_first: CHECK_BENCH_REQUIRE=1 and/s/|| { bad "[^"]*"; return 1; }$/|| echo "t_probe_first (prints only)"/' "$_d/tests/check-bench.sh.orig" > "$_d/tests/check-bench.sh"
 if mutated "$_d" check-bench.sh; then
 	refused "probe-first" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_probe_first
-	_st=0; run "$_d.both" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_freq t_probe_first || _st=$?
-	if [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
-		bad "mutant probe-first: run with t_freq too, it does not fail on t_freq's guard (status $_st); the old case's blind spot is not shown"
+	_st=0
+	if [ -z "$mskip" ]; then
+		run "$_d.both" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_freq t_probe_first || _st=$?
+		if [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
+			bad "mutant probe-first: run with t_freq too, it does not fail on t_freq's guard (status $_st); the old case's blind spot is not shown"
+		fi
 	fi
 else
 	bad "mutant probe-first does not apply to check-bench.sh"
@@ -543,4 +576,8 @@ if [ "$fail" -ne 0 ]; then
 fi
 nvar=$(wc -l < "${tmp:?}/vars" | tr -d ' ')
 nun=$(wc -l < "${tmp:?}/unforced" | tr -d ' ')
+if [ -n "$mskip" ]; then
+	echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused; $nskip mutants written and not run: CHECK_REQUIRE_GUARDS_MUTANTS=0, no file they read changed; $((t1 - t0))s)"
+	exit 0
+fi
 echo "$me: ok ($nvar variables, $ncase cases, $nun unforced guards, $nmut mutants refused, $((t1 - t0))s)"

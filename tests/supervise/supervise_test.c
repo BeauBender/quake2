@@ -8,7 +8,10 @@
  * tests/supervise/fake.c under it, so the caller is a real bash 3.2 or sh.
  * Every wait is on a line: an event on the supervisor's --events
  * descriptor (3), a line or end of file on a fake process's private
- * channel, or a fake's hello. A timeout is a byte on the test clock
+ * channel, or a fake's hello, which the runner answers with one byte on
+ * that channel once it holds the channel (FIX240); a fake waiting for that
+ * byte exits once the runner has closed the hello socket and with it the
+ * write end of the live pipe (FAKE_LIVE_FD, 6). A timeout is a byte on the test clock
  * (SUPERVISE_TEST_CLOCK_FD, 4), written only when the supervisor cannot
  * go on without it, and the byte P is a barrier: its "probe" event comes
  * once the supervisor has handled everything the kernel posted before it.
@@ -49,7 +52,7 @@ struct chan
 struct run
 {
 	pid_t shell;
-	int ev, clk, hel, err;
+	int ev, clk, hel, err, live;
 	char evq[4096];
 	size_t evqlen;
 	int ev_eof;
@@ -105,7 +108,7 @@ rd(int fd, void *b, size_t n)
 static int
 start(struct run *r, const char *form, const char **opts, const char *cmd, const char **args)
 {
-	int evp[2], clkp[2], errp[2], hs[2], i, n = 0;
+	int evp[2], clkp[2], errp[2], hs[2], lv[2], i, n = 0;
 	const char *argv[32];
 	const char *script = "exec \"$@\"";
 	/* the forms that set up a signal state a shell might change run the supervisor with no shell */
@@ -113,7 +116,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	int direct = chldign || pendterm, hold = strcmp(form, "bghold") == 0;
 
 	memset(r, 0, sizeof(*r));
-	r->ev = r->clk = r->hel = r->err = -1;
+	r->ev = r->clk = r->hel = r->err = r->live = -1;
 	if (strcmp(form, "intign") == 0)
 	{
 		script = "(trap '' INT; exec \"$@\") & wait \"$!\"";
@@ -161,7 +164,8 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 		argv[n++] = args[i];
 	}
 	argv[n] = NULL;
-	if (pipe(evp) < 0 || pipe(clkp) < 0 || pipe(errp) < 0 || socketpair(AF_UNIX, SOCK_DGRAM, 0, hs) < 0)
+	if (pipe(evp) < 0 || pipe(clkp) < 0 || pipe(errp) < 0 || socketpair(AF_UNIX, SOCK_DGRAM, 0, hs) < 0 ||
+		pipe(lv) < 0)
 	{
 		return fail(r, "pipe: %s", strerror(errno));
 	}
@@ -169,6 +173,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	cloexec(clkp[1]);
 	cloexec(errp[0]);
 	cloexec(hs[0]);
+	cloexec(lv[1]);
 	r->shell = fork();
 	if (r->shell < 0)
 	{
@@ -178,14 +183,14 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	{
 		int e = fcntl(evp[1], F_DUPFD, 20), c = fcntl(clkp[0], F_DUPFD, 20);
 		int h = fcntl(hs[1], F_DUPFD, 20), o = fcntl(errp[1], F_DUPFD, 20);
-		int z = open("/dev/null", O_RDONLY);
+		int v = fcntl(lv[0], F_DUPFD, 20), z = open("/dev/null", O_RDONLY);
 
-		if (e < 0 || c < 0 || h < 0 || o < 0 || z < 0 || dup2(z, 0) < 0 || dup2(o, 1) < 0 || dup2(o, 2) < 0 ||
-			dup2(e, 3) < 0 || dup2(c, 4) < 0 || dup2(h, 5) < 0)
+		if (e < 0 || c < 0 || h < 0 || o < 0 || v < 0 || z < 0 || dup2(z, 0) < 0 || dup2(o, 1) < 0 ||
+			dup2(o, 2) < 0 || dup2(e, 3) < 0 || dup2(c, 4) < 0 || dup2(h, 5) < 0 || dup2(v, 6) < 0)
 		{
 			_exit(120);
 		}
-		for (i = 6; i < 256; i++)
+		for (i = 7; i < 256; i++)
 		{
 			close(i);
 		}
@@ -198,6 +203,7 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 			unsetenv("SUPERVISE_TEST_CLOCK_FD");
 		}
 		setenv("FAKE_HELLO_FD", "5", 1);
+		setenv("FAKE_LIVE_FD", "6", 1);
 		if (hold)
 		{
 			/* the test build holds between its read of the caller's pid and the watch */
@@ -239,6 +245,8 @@ start(struct run *r, const char *form, const char **opts, const char *cmd, const
 	close(clkp[0]);
 	close(errp[1]);
 	close(hs[1]);
+	close(lv[0]);
+	r->live = lv[1];
 	r->ev = evp[0];
 	r->clk = clkp[1];
 	r->err = errp[0];
@@ -266,32 +274,44 @@ ev_fill(struct run *r)
 	return 1;
 }
 
+/* ev_line: the next whole event line of the queue into the log and r->last; 0 when the queue holds none */
+static int
+ev_line(struct run *r)
+{
+	char *nl = memchr(r->evq, '\n', r->evqlen);
+	size_t n;
+
+	if (nl == NULL)
+	{
+		return 0;
+	}
+	n = (size_t)(nl - r->evq);
+	if (r->loglen + n + 2 < sizeof(r->log))
+	{
+		memcpy(r->log + r->loglen, r->evq, n + 1);
+		r->loglen += n + 1;
+		r->log[r->loglen] = '\0';
+	}
+	snprintf(r->last, sizeof(r->last), "%.*s", (int)n, r->evq);
+	memmove(r->evq, nl + 1, r->evqlen - n - 1);
+	r->evqlen -= n + 1;
+	return 1;
+}
+
 /* ev_wait: the next event line that starts with the word w (logging every line), or NULL at end of file */
 static const char *
 ev_wait(struct run *r, const char *w)
 {
+	size_t wl = strlen(w);
+
 	for (;;)
 	{
-		char *nl = memchr(r->evq, '\n', r->evqlen);
-
-		if (nl != NULL)
+		while (ev_line(r))
 		{
-			size_t n = (size_t)(nl - r->evq), wl = strlen(w);
-
-			if (r->loglen + n + 2 < sizeof(r->log))
-			{
-				memcpy(r->log + r->loglen, r->evq, n + 1);
-				r->loglen += n + 1;
-				r->log[r->loglen] = '\0';
-			}
-			snprintf(r->last, sizeof(r->last), "%.*s", (int)n, r->evq);
-			memmove(r->evq, nl + 1, r->evqlen - n - 1);
-			r->evqlen -= n + 1;
 			if (strncmp(r->last, w, wl) == 0 && (r->last[wl] == ' ' || r->last[wl] == '\0'))
 			{
 				return r->last;
 			}
-			continue;
 		}
 		if (!ev_fill(r))
 		{
@@ -334,18 +354,81 @@ seen(struct run *r, const char *w)
 	return at(r, w) >= 0 || ev_wait(r, w) != NULL;
 }
 
+static void send_line(struct chan *c, const char *s);
+
+/*
+ * hel_close: the hello socket and the live pipe's write end, together. A
+ * fake waiting for its answer wakes when the live pipe has no writer left
+ * (its read end reports end of file), and exits; a poll asleep on the
+ * datagram socket itself is not woken when its peer closes (FIX240 review
+ * round 1). The runner never writes on the pipe, and its own exit closes it.
+ */
+static void
+hel_close(struct run *r)
+{
+	if (r->hel >= 0)
+	{
+		close(r->hel);
+		r->hel = -1;
+	}
+	if (r->live >= 0)
+	{
+		close(r->live);
+		r->live = -1;
+	}
+}
+
+/*
+ * take: a hello waiting on the hello socket into c, answered with one byte
+ * on its channel (FIX240): the fake closes its own copy of the channel's far
+ * end only once that byte comes, so the far end is never held by nothing
+ * but the hello in flight, which macOS's collector of descriptors in flight
+ * would take as unreachable and flush. -1 when no hello could be read.
+ */
+static int
+take(struct run *r, struct chan *c)
+{
+	char cbuf[CMSG_SPACE(sizeof(int))];
+	struct msghdr mh;
+	struct iovec iov;
+	struct cmsghdr *cm;
+	const char *p;
+	ssize_t n;
+
+	memset(c, 0, sizeof(*c));
+	c->fd = -1;
+	memset(&mh, 0, sizeof(mh));
+	iov.iov_base = c->hello;
+	iov.iov_len = sizeof(c->hello) - 1;
+	mh.msg_iov = &iov;
+	mh.msg_iovlen = 1;
+	mh.msg_control = cbuf;
+	mh.msg_controllen = sizeof(cbuf);
+	while ((n = recvmsg(r->hel, &mh, 0)) < 0 && errno == EINTR)
+	{
+	}
+	cm = CMSG_FIRSTHDR(&mh);
+	if (n <= 0 || cm == NULL || cm->cmsg_type != SCM_RIGHTS)
+	{
+		return -1;
+	}
+	memcpy(&c->fd, CMSG_DATA(cm), sizeof(int));
+	cloexec(c->fd);
+	c->hello[n] = '\0';
+	p = strstr(c->hello, " pid=");
+	c->pid = p != NULL ? (pid_t)atoi(p + 5) : 0;
+	p = strstr(c->hello, " ppid=");
+	c->ppid = p != NULL ? (pid_t)atoi(p + 6) : 0;
+	send_line(c, "+");
+	return 0;
+}
+
 /* hello: the next fake's hello and its channel; NULL when the supervisor ended with none sent */
 static struct chan *
 hello(struct run *r)
 {
 	struct chan *c;
-	char cbuf[CMSG_SPACE(sizeof(int))];
-	struct msghdr mh;
-	struct iovec iov;
-	struct cmsghdr *cm;
 	struct pollfd pf[2];
-	const char *p;
-	ssize_t n;
 
 	if (r->nch >= MAXCH)
 	{
@@ -381,28 +464,10 @@ hello(struct run *r)
 			break;
 		}
 	}
-	memset(&mh, 0, sizeof(mh));
-	iov.iov_base = c->hello;
-	iov.iov_len = sizeof(c->hello) - 1;
-	mh.msg_iov = &iov;
-	mh.msg_iovlen = 1;
-	mh.msg_control = cbuf;
-	mh.msg_controllen = sizeof(cbuf);
-	while ((n = recvmsg(r->hel, &mh, 0)) < 0 && errno == EINTR)
-	{
-	}
-	cm = CMSG_FIRSTHDR(&mh);
-	if (n <= 0 || cm == NULL || cm->cmsg_type != SCM_RIGHTS)
+	if (take(r, c) < 0)
 	{
 		return NULL;
 	}
-	memcpy(&c->fd, CMSG_DATA(cm), sizeof(int));
-	cloexec(c->fd);
-	c->hello[n] = '\0';
-	p = strstr(c->hello, " pid=");
-	c->pid = p != NULL ? (pid_t)atoi(p + 5) : 0;
-	p = strstr(c->hello, " ppid=");
-	c->ppid = p != NULL ? (pid_t)atoi(p + 6) : 0;
 	r->nch++;
 	return c;
 }
@@ -590,10 +655,54 @@ finish(struct run *r)
 			r->ch[i].fd = -1;
 		}
 	}
-	if (r->hel >= 0)
+	/*
+	 * a fake keeps its channel's far end until its hello is answered
+	 * (take), so a hello that comes while the events are read to their end
+	 * is answered and its channel closed, and its fake exits; the hello
+	 * socket is closed once the events have ended and no hello waits
+	 */
+	while (r->hel >= 0)
 	{
-		close(r->hel);
+		struct pollfd pf[2];
+		struct chan extra;
+
+		pf[0].fd = r->hel;
+		pf[0].events = POLLIN;
+		pf[1].fd = r->ev_eof ? -1 : r->ev;
+		pf[1].events = POLLIN;
+		if (poll(pf, 2, r->ev_eof ? 0 : -1) < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			break;
+		}
+		if (pf[0].revents & POLLIN)
+		{
+			if (take(r, &extra) < 0)
+			{
+				break;
+			}
+			close(extra.fd);
+			continue;
+		}
+		if (r->ev_eof)
+		{
+			break;
+		}
+		if (pf[1].revents & (POLLIN | POLLHUP))
+		{
+			while (ev_line(r))
+			{
+			}
+			if (!ev_fill(r))
+			{
+				r->ev_eof = 1;
+			}
+		}
 	}
+	hel_close(r);
 	while (ev_wait(r, "") != NULL)
 	{
 	}
@@ -1788,6 +1897,78 @@ c_signal_term_late(struct run *r)
 	return rc;
 }
 
+/*
+ * the leader's hello queued and the hello socket closed with it unread
+ * (FIX240 review round 1, correctness I1), as a finish() that gives up on a
+ * take() leaves it, or a runner that dies mid-case: the far end in flight
+ * goes with the hello, and the fake's own copy keeps its channel from end
+ * of file, so the fake must see the live pipe closed with the hello socket
+ * (hel_close) and exit with 75 rather than wait for its answer for ever.
+ * The hello is waited for as hello() waits, beside the events, so a
+ * supervisor that ends with no hello sent (a command that never says one)
+ * fails the case rather than leave it asleep on the hello socket (FIX240
+ * review round 2, security I1).
+ */
+static int
+c_hello_unread(struct run *r)
+{
+	struct pollfd pf[2];
+	char b;
+	ssize_t n;
+
+	if (start(r, "exec", NULL, NULL, NULL))
+	{
+		return 1;
+	}
+	for (;;)
+	{
+		pf[0].fd = r->hel;
+		pf[0].events = POLLIN;
+		pf[1].fd = r->ev_eof ? -1 : r->ev;
+		pf[1].events = POLLIN;
+		if (poll(pf, 2, -1) < 0)
+		{
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			return fail(r, "poll: %s", strerror(errno));
+		}
+		if (pf[0].revents & POLLIN)
+		{
+			break;
+		}
+		if ((pf[1].revents & (POLLIN | POLLHUP)) && !ev_fill(r))
+		{
+			pf[0].fd = r->hel;
+			if (poll(pf, 1, 0) != 1 || !(pf[0].revents & POLLIN))
+			{
+				return fail(r, "no hello came before the events ended");
+			}
+			break;
+		}
+	}
+	/*
+	 * the hello socket is readable too once every copy of its far end has
+	 * closed with no hello sent, so look at what is queued without taking
+	 * it: a hello left there keeps its far end in flight
+	 */
+	while ((n = recv(r->hel, &b, 1, MSG_PEEK | MSG_DONTWAIT)) < 0 && errno == EINTR)
+	{
+	}
+	if (n <= 0)
+	{
+		return fail(r, "no hello came");
+	}
+	hel_close(r);
+	finish(r);
+	if (at(r, "reaped status=75") < 0)
+	{
+		return fail(r, "the fake did not exit 75 once its hello was dropped unread (events: %s)", r->log);
+	}
+	return want_status(r, 75);
+}
+
 static const struct
 {
 	const char *name;
@@ -1822,6 +2003,7 @@ static const struct
 	{ "signal-term-late", c_signal_term_late, 1 },
 	{ "orphan", c_orphan, 0 },
 	{ "parent-race", c_parent_race, 1 },
+	{ "hello-unread", c_hello_unread, 0 },
 };
 
 int

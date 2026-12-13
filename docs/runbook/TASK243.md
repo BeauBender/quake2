@@ -9,7 +9,9 @@ after the window; it holds no number yet.
 
 The frame's GPU time, the passes' times and the render stage flags, as `doc/100_renderpins.md` ("Timings with
 bench.sh") lists them: `gpu_frame_ms` (median, p90, p95, count), `rtdt_ms`, `rtmodels_ms`, `rtwater_ms`,
-`stage_shadows` and `stage_ao`. `env.MTL_GPU_TIME=1` is a case setting, `BENCH_Q2_DEMOS` supplies `water.dm2`.
+`stage_shadows` and `stage_ao`. For the shadow cells it also reports `gpu_frame_ms_lit` and `gpu_frame_ms_unlit`
+(each with `_p90`, `_p95`, `_n`), the frames that ran the shadow pass apart from the frames that did not, so judge a
+shadow cell's spread on the lit set (TASK265, `docs/runbook/TASK265.md`). `env.MTL_GPU_TIME=1` is a case setting, `BENCH_Q2_DEMOS` supplies `water.dm2`.
 
 ## The cases
 

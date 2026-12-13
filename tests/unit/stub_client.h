@@ -51,6 +51,10 @@ extern int stub_pins_run;
 /* Creates the cvar pointers cl_*.c read without checking for NULL. */
 void stub_client_cvars(void);
 
+/* Adds the real condump, record and stop commands (stub_client_cmds.c).
+   For a forked child: the suite's own commands stay as they are. */
+void stub_client_cmds(void);
+
 /* A client connected to a remote server, for a file that cannot include
    client.h (server.h has its own client_state_t): an IP address with no
    open socket, so CL_Disconnect's goodbye sends nothing. */
