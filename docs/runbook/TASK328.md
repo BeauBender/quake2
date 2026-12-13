@@ -7,11 +7,16 @@ words and nothing says so. `docs/runbook/TASK288.md` describes the first version
 ## The rule
 
 `tests/check-metal-struct-copies.sh` finds the pairs by name. A struct `X` in a `.metal` file, or in a header a
-shader reaches, is paired with each struct of the renderer's headers, `.c` and `.m` files named `X`, `X_t`, or
-either with `rmb_` in place of `rm_`. A pair needs `static_assert(sizeof(X) == N` in the shader's file and
+shader reaches, is paired with each struct named `X`, `X_t`, or either with `rmb_` in place of `rm_`, in the headers, `.c`
+and `.m` files under every directory of `src/` that holds a shader: `src/client/refresh/metal` (`ref_metal`) and
+`src/client/refresh/gl1/metal` (the OpenGL shim). A pair needs `static_assert(sizeof(X) == N` in the shader's file and
 `_Static_assert(sizeof(X_t) == N` in one of the host's, with `N` a number and the same on both sides. A pair that
 differs on purpose is named in the check's `EXCEPT` list with its reason; an entry that matches no pair is refused,
-and so is a tree in which no pair is found. The two compilers check that each `N` is true.
+and so is a paired host struct whose name a second file defines. The two compilers check that each `N` is true.
+
+A directory with a shader and no pair is refused (`no struct pair found`). So a third Metal directory is read as soon as
+it has a `.metal` file, and if its host code is somewhere else the check fails until it is told where to look. A path
+with white space under `src/` is refused too.
 
 ## The pairs
 
@@ -39,6 +44,8 @@ expressions. No pair was wrong. `rm_rts_lo` is measured by its new assertion alo
 | `rm_uniforms3d` | `rm_shaders.metal`, `rm_gbuf.metal` | `rmb_uniforms3d_t` | 80 | by name |
 | `rm_uniforms_lm` | `rm_gbuf.metal` | `rmb_uniforms_lm_t` | 20 | by name |
 | `rm_uniforms_lm` | `rm_shaders.metal` | `rmb_uniforms_lm_t` | 16 of 20 | `EXCEPT`: it stops before `flat`, whose offset the host asserts as 16 |
+| `mgl_vertex` | `gl1/metal/shaders.metal` | `mgl_vertex_t` | 64 | by name |
+| `mgl_uniforms` | `gl1/metal/shaders.metal` | `mgl_uniforms_t` | 96 | by name |
 | `rm_vertex2d` | `rm_shaders.metal` | `rmb_vert2d_t` | 48 | a row of `ASSERTS` |
 | `rm_uniforms_mv` | `rm_gbuf.metal` | `rm_gb_uniforms_t` | 208 | a row of `ASSERTS` |
 | `rm_uniforms_resolve` | `rm_gbuf.metal`, `rm_rtshadow.metal` | `rm_gb_resolve_t` | 16 | a row of `ASSERTS` |
@@ -68,7 +75,11 @@ rule does not look at them; neither is named in the check.
 - Two fields of one size swapped on one side: the size stays. All field orders agreed when they were measured. No
   offset was added for this, apart from `flat`'s: to cover the twelve scalars of `rm_rtw_view` alone would take 24
   assertions.
-- A new pair whose names differ in another way, until it has its rows in `ASSERTS`.
+- A new pair whose names differ in another way, until it has its rows in `ASSERTS`. It is passed over if its directory
+  has another pair.
+- A struct defined inside another struct.
+- An `#include` that follows a block comment on its own line.
+- An `#elif` between `#ifndef __METAL_VERSION__` or `#if 0` and its `#else`: the lines after it are read as a shader's.
 - A struct the host fills as plain numbers or as an unnamed struct: `rm_uniforms2d`, `rm_params2d`, `rm_uniforms_blit`,
   `rm_uniforms_show`, `rm_rtdir_geom`, `rm_rtw_geom` and `rm_rts_mapn`. There is no host type to assert.
 - `rm_rtw_texs`, the argument buffer: the encoder that writes it is made from the shader's own function.
@@ -78,10 +89,13 @@ rule does not look at them; neither is named in the check.
 `make macos-app` refuses an empty or blank `MACOS_BUNDLE_ID`, and the iOS mode an empty or blank `IOS_BUNDLE_ID` or
 `IOS_MIN`, as `MACOS_MIN` has been since FIX356. An empty one gave an Info.plist with an empty value. The cases are in
 `tests/check-macos-app.sh` and `tests/check-ios.sh`. As with `MACOS_MIN`, an empty `MACOS_BUNDLE_ID` in the
-environment stops every `make` on macOS, not only `macos-app`.
+environment stops every `make` on macOS except the iOS ones, not only `macos-app`.
 
 ## The renderer is unchanged
 
 `make ref_metal` before and after the assertions gave the same bytes: the 68 objects, the 22 compiled shader units
 (125 functions), `ref_metal.metallib` and `ref_metal.dylib`. The release build holds no line numbers, so there is no
 difference to explain.
+
+The same holds for the shim, `make WITH_METAL_SHIM=yes ref_gl1`: the 35 objects, the shader unit,
+`ref_gl1.metallib` and `ref_gl1.dylib` are the same bytes.

@@ -24,23 +24,27 @@
 #    the rows of one key must all say the
 #    same value after "==", so the C and the Metal side agree.
 # 3. Pairs (TASK328). A struct X that a .metal file or a header it reaches
-#    defines is paired with each struct of the renderer's headers, .c and .m
-#    files named X, X_t, or either with rmb_ for rm_. Each needs a literal
+#    defines is paired with each struct named X, X_t, or either with rmb_ for
+#    rm_ in the headers, .c and .m files under every directory of src/ that
+#    holds a shader (ref_metal's and the shim's today). Each needs a literal
 #    sizeof assertion beside it, in the shader's file, and one for the host's
 #    in any of those files, with one value; EXCEPT names the pairs that are
-#    left out. A pair whose names differ otherwise has a row in ASSERTS. No
-#    pair at all is a failure.
+#    left out. A pair whose names differ otherwise has a row in ASSERTS. A
+#    directory with a shader and no pair is refused, so a new one whose host
+#    code is elsewhere is not passed over; so is a paired host struct whose
+#    name a second file defines, and white space in a path under src/.
 # 4. Includes (TASK328). A quoted #include that resolves to no shader or
 #    header under src/ is refused in a .metal file and in what it reaches,
 #    but not under "#ifndef __METAL_VERSION__", "#if 0" or the #else of
 #    "#ifdef __METAL_VERSION__", which no shader compiles.
 #
-# Its mutants run on a scratch copy of src/client/refresh/metal/ and must
+# Its mutants run on a scratch copy of the two shader directories and must
 # each be refused. Needs no GPU, no compiler and no game data.
 set -eu
 cd "$(dirname "$0")/.."
 
 MDIR=src/client/refresh/metal
+SHIM=src/client/refresh/gl1/metal
 
 # key file assertion-start: the rows of one key hold one value after "=="
 ASSERTS='
@@ -275,16 +279,19 @@ asserts()
 # apart; $tmp/paired then holds the pairs. Reads what copies left in $tmp.
 pairs()
 {
-	cat "$1/$MDIR"/*.[cm] > /dev/null 2>&1 || echo "$1/$MDIR: cannot read its .c and .m files"
-	(cd "$1" && structs $(find "$MDIR" -name '*.[chm]' | sort) /dev/null) > "${tmp:?}/host"
-	(cd "$1" && live $(find "$MDIR" -name '*.[chm]' -o -name '*.metal' | sort) /dev/null) | tr -d ' \t' | awk '
+	: > "${tmp:?}/paired"
+	dirs=$(cd "$1" && find src -name '*.metal' | sed 's|/[^/]*$||' | sort -u)
+	[ -n "$dirs" ] || { echo "$1/src: no shader found"; return 0; }
+	(cd "$1" && find $dirs -name '*.[chm]' | sort -u) > "${tmp:?}/hostfiles"
+	(cd "$1" && cat $(cat "${tmp:?}/hostfiles") /dev/null) > /dev/null 2>&1 || echo "$1: cannot read the host's files beside the shaders"
+	(cd "$1" && structs $(cat "${tmp:?}/hostfiles") /dev/null) > "${tmp:?}/host"
+	(cd "$1" && live $(cat "${tmp:?}/hostfiles") $(find src -name '*.metal' | sort) /dev/null) | tr -d ' \t' | awk '
 			/^#@/ { f = substr($0, 3) }
 			match($0, /^(_S|s)tatic_assert\(sizeof\([A-Za-z0-9_]+\)==[0-9]+[,)]/) {
 				s = substr($0, 1, RLENGTH - 1); n = s; sub(/.*==/, "", n)
 				sub(/^[^(]*\(sizeof\(/, "", s); sub(/\).*/, "", s); print f "\t" s "\t" n
 			}' > "${tmp:?}/sizes"
 	printf '%s\n' "$EXCEPT" | awk -v d="$MDIR/" 'NF > 2 { print d $1 "\t" $2 }' > "${tmp:?}/except"
-	: > "${tmp:?}/paired"
 	awk -F '\t' -v paired="${tmp:?}/paired" '
 	FILENAME ~ /except$/ { ex[$1, $2] = 1; exn[++nx] = $1 "\t" $2; next }
 	FILENAME ~ /sizes$/ { at[$1, $2] = $3; if ($1 !~ /\.metal$/ && !($2 in any)) { any[$2] = $3; in_[$2] = $1 } next }
@@ -295,22 +302,37 @@ pairs()
 			if (hf[c[k], j] == $1 && c[k] == $3) continue
 			if (($1, $3) in ex) { used[$1 "\t" $3] = 1; continue }
 			print $1 "\t" $3 "\t" hf[c[k], j] "\t" c[k] > paired
+			if (hf[c[k], j] != hf[c[k], 1]) print hf[c[k], j] ": " c[k] " is " $1 "'"'"'s " $3 ", and " hf[c[k], 1] " defines " c[k] " too"
 			if (!(($1, $3) in at)) print $1 ": struct " $3 " is " hf[c[k], j] "'"'"'s " c[k] ", with no static_assert(sizeof(" $3 ") == N) beside it"
-			if (!(c[k] in any)) print hf[c[k], j] ": " c[k] " is " $1 "'"'"'s " $3 ", with no _Static_assert(sizeof(" c[k] ") == N) in the renderer"
+			if (!(c[k] in any)) print hf[c[k], j] ": " c[k] " is " $1 "'"'"'s " $3 ", with no _Static_assert(sizeof(" c[k] ") == N) on the host'"'"'s side"
 			if ((($1, $3) in at) && (c[k] in any) && at[$1, $3] != any[c[k]])
 				print $1 ": " $3 " is " at[$1, $3] " bytes, " in_[c[k]] " says " c[k] " is " any[c[k]]
 		}
 	}
 	END { for (k = 1; k <= nx; k++) if (!(exn[k] in used)) { split(exn[k], e, "\t"); print e[1] ": " e[2] " is in EXCEPT and has no pair" } }
 	' "${tmp:?}/except" "${tmp:?}/sizes" "${tmp:?}/host" "${tmp:?}/own" "${tmp:?}/hdefs"
-	[ -s "${tmp:?}/paired" ] || echo "$1/$MDIR: no struct pair found"
+	for d in $dirs; do
+		grep "^$d/" "${tmp:?}/paired" > /dev/null || echo "$1/$d: no struct pair found"
+	done
 }
 
 verdict()
 {
+	if [ -n "$(cd "$1" && find src -path '*[[:space:]]*')" ]; then
+		echo "$1/src: a path with white space, which this check cannot read"
+		return 0
+	fi
 	copies "$1"
 	asserts "$1"
 	pairs "$1"
+}
+
+# scratch ROOT: a copy of the shader directories under ROOT
+scratch()
+{
+	mkdir -p "${1:?}/$MDIR" "${1:?}/$SHIM"
+	cp -R "$MDIR/" "${1:?}/$MDIR"
+	cp -R "$SHIM/" "${1:?}/$SHIM"
 }
 
 fail=0
@@ -324,14 +346,13 @@ if [ -n "$out" ]; then
 	fail=1
 fi
 
-# the mutants, each on a fresh scratch copy of the renderer's directory; each
+# the mutants, each on a fresh scratch copy of the shader directories; each
 # changes one place of its file, or as many as its fifth argument says
 mutant()
 {
 	name=$1 file=$2 want=$3 expr=$4
 	r="${tmp:?}/m-$name"
-	mkdir -p "${r:?}/$(dirname "$MDIR")"
-	cp -R "$MDIR" "${r:?}/$MDIR"
+	scratch "$r"
 	sed -e "$expr" "${r:?}/$MDIR/$file" > "${r:?}/edit"
 	if [ "$(diff "${r:?}/$MDIR/$file" "${r:?}/edit" | grep -c '^[0-9]')" != "${5:-1}" ]; then
 		echo "check-metal-struct-copies: mutant $name does not change exactly ${5:-1} place of $file"; fail=1
@@ -352,8 +373,7 @@ mutant()
 accepted()
 {
 	r="${tmp:?}/a-$1"
-	mkdir -p "${r:?}/$(dirname "$MDIR")"
-	cp -R "$MDIR" "${r:?}/$MDIR"
+	scratch "$r"
 	sed -e "$3" "${r:?}/$MDIR/$2" > "${r:?}/edit"
 	if cmp -s "${r:?}/edit" "${r:?}/$MDIR/$2"; then echo "check-metal-struct-copies: case $1 changes nothing"; fail=1; fi
 	mv "${r:?}/edit" "${r:?}/$MDIR/$2"
@@ -433,17 +453,34 @@ mutant pair-in-header common/rm_rts_stages.h "struct rm_rts_lo is $MDIR/rmb_rtsh
 mutant pair-new rm_rtao.metal "struct rm_surfrec is $MDIR/header/rmb.h's rm_surfrec_t, with no static_assert" '$a\
 struct rm_surfrec { uint4 w[3]; };
 '
+# the shim's shader, one float4 larger than the host's block
+mutant pair-shim ../gl1/metal/shaders.metal "mgl_uniforms is 112 bytes, $SHIM/mgl_internal.h says mgl_uniforms_t is 96" '/^	float rgb_scale1;$/a\
+	float4 extra;
+s/static_assert(sizeof(mgl_uniforms) == 96/static_assert(sizeof(mgl_uniforms) == 112/' 2
+mutant host-twice rm_rt.c "rm_rt.c: rm_gb_avx_t is $MDIR/rm_gbuf.metal's rm_gb_avx, and $MDIR/header/rm_gbuf.h defines rm_gb_avx_t too" '$a\
+typedef struct { float prev[4]; } rm_gb_avx_t;
+'
 mutant except-stale rm_shaders.metal "rm_uniforms_lm is in EXCEPT and has no pair" 's/^struct rm_uniforms_lm$/struct rm_uniforms_lx/'
 mutant include-broken rm_rtao.metal "rm_rtao.metal: #include \"common/mtl_rtao_mth.h\" does not resolve" 's|^#include "common/mtl_rtao_math.h"|#include "common/mtl_rtao_mth.h"|'
 mutant include-reached common/mtl_rtd_math.h "mtl_rtd_math.h: #include \"mtl_rtao_mth.h\" does not resolve" 's|^#include "mtl_rtao_math.h"|#include "mtl_rtao_mth.h"|'
-# a tree whose host structs are gone has no pair, which is no pass
+# a tree whose host structs are gone has no pair, which is no pass; nor has a
+# third directory whose shader has no host file beside it
 r="${tmp:?}/m-none"
 mkdir -p "${r:?}/$MDIR"
 cp -R "$MDIR"/*.metal "$MDIR/common" "${r:?}/$MDIR/"
+mkdir "${r:?}/src/third"
+echo 'struct t_view { float4 a; };' > "${r:?}/src/third/t.metal"
 got=$(verdict "$r")
+for d in "$MDIR" src/third; do
+	case "$got" in
+		*"$d: no struct pair found"*) echo "mutant pair-none: refused ($d: no struct pair found)" ;;
+		*) echo "check-metal-struct-copies: mutant pair-none was not refused: $d: no struct pair found"; fail=1 ;;
+	esac
+done
+got=$(touch "${r:?}/src/third/a b.h"; verdict "$r")
 case "$got" in
-	*": no struct pair found"*) echo "mutant pair-none: refused (no struct pair found)" ;;
-	*) echo "check-metal-struct-copies: mutant pair-none was not refused: no struct pair found"; fail=1 ;;
+	*"a path with white space"*) echo "mutant white-space: refused (a path with white space)" ;;
+	*) echo "check-metal-struct-copies: mutant white-space was not refused"; fail=1 ;;
 esac
 rm -rf "${r:?}"
 # what a shader does not compile may include what is not there
@@ -485,8 +522,7 @@ a\
 
 # a header the include scan cannot read is a failure, not an empty include list
 r="${tmp:?}/m-unreadable"
-mkdir -p "${r:?}/$(dirname "$MDIR")"
-cp -R "$MDIR" "${r:?}/$MDIR"
+scratch "$r"
 chmod 000 "${r:?}/$MDIR/common/mtl_rtt_math.h"
 want="$r/src: cannot list the shaders and headers or read their #includes"
 if [ -r "${r:?}/$MDIR/common/mtl_rtt_math.h" ]; then
