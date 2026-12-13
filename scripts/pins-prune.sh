@@ -5,20 +5,22 @@
 # Renderer lanes set PINS_STORE to a per-card folder, <root>/<ID>/pins,
 # outside the repository. This deletes <root>/<ID>/pins when <ID> is a card
 # id (^[A-Z]+[0-9]+$) and that card's GitHub issue (the one issue labelled
-# id:<ID>) is CLOSED. Everything else in <root>/<ID> stays (frames sent to
-# the owner, logs, tools), and so does every folder whose name is no card
-# id. It writes nothing but the deletion.
+# id:<ID>) was CLOSED as COMPLETED more than 30 minutes ago (FIX349).
+# Everything else in <root>/<ID> stays (frames sent to the owner, logs,
+# tools), and so does every folder whose name is no card id. It writes
+# nothing but the deletion (and the host lock's own state).
 #
-# Usage: scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]
+# A close is not final at once: the "Acceptance verdicts" job of
+# .github/workflows/card-acceptance.yml reopens a card closed as completed
+# whose criteria have no verdict. That job has timeout-minutes: 5
+# (accept_min below; tests/check-pins-prune.sh fails when the workflow's
+# grows past it). The margin of 25 minutes is for the job's wait for a
+# runner and for this host's clock.
+#
+# Usage: scripts/pins-prune.sh [--apply] [ROOT]
 #   ROOT      the folder of per-card folders; default $PINS_CARD_ROOT. There
 #             is no other default; an empty ROOT argument is a usage error.
 #   --apply   delete. Without it, a dry run: it prints what it would delete.
-#   --settle  0 to 99 (default 0). A store kept only because its card read
-#             OPEN is asked about again, every 2 s (every SECONDS when it is
-#             less), until the card reads CLOSED or SECONDS have passed; the
-#             last round may run one gh call past them. GitHub closes a
-#             merged pull request's card a second or two after the merge, so
-#             the after-merge hook passes 10.
 #
 # It prints one line a store, its size and what it did with it:
 #   would delete: <ID>/pins (<size>)
@@ -36,12 +38,25 @@
 #     inside a git work tree, or resolves to a path other than
 #     <root>/<ID>/pins (a link on the way); <ID> or <ID>/pins is not owned
 #     by the user or is group- or other-writable; gh fails, or prints a
-#     state that is neither OPEN nor CLOSED. That store is kept and the exit
-#     is 1.
-# A card with no issue, or more than one, is kept (exit 0 for that).
+#     state that is neither OPEN nor CLOSED, or no readable closing time;
+#     the host lock cannot be used. That store is kept and the exit is 1.
+# Kept by the rule, with exit 0: a card with no issue, or more than one; one
+# that is OPEN, closed as anything but COMPLETED, or closed less than 30
+# minutes ago or in the future; and, with --apply, a store while any job
+# holds the host lock, or with anything in it written in the last 30
+# minutes. A dry run does not look at the last two.
+#
+# A pins run may be writing the store (a card reworked after its close).
+# scripts/pins.sh record holds the host lock (scripts/bench/bench.sh lock
+# run) from before its first write to after its last, so each deletion runs
+# as a hold of that lock that needs every resource, asked for without
+# waiting: a held lock keeps the store for the next run. A record started
+# with BENCH_LOCK=0 holds no lock; the 30 minutes since the last write
+# are for that one (a record writes frames as it draws them, and is
+# stopped after PINS_TIMEOUT, 10 minutes by default).
 #
 # The deletion does not trust a path checked before the gh call (a network
-# round trip). After gh says CLOSED, a subshell changes into <root>/<ID>
+# round trip). After gh's answer, under the lock, a shell changes into <root>/<ID>
 # physically, checks that /bin/pwd -P is <root>/<ID>, that the folder and
 # ./pins are owned by the user and not group- or other-writable, that
 # ./pins is a real directory and holds no link, and only then runs
@@ -52,9 +67,9 @@
 # writer there can move the whole root; keep the root under folders only
 # the user can write).
 #
-# Every child that may still run when the after-merge hook's alarm ends
-# this shell (gh, git, find, du, rm, sleep) writes to a pipe of this shell
-# or to /dev/null, never to its stdout, so none holds the hook's output.
+# gh has no request timeout, so run by hand this can wait on one. The
+# after-merge hook runs it under scripts/lib/supervise.c, which stops this
+# shell and every child with it.
 #
 # Environment:
 #   PINS_CARD_ROOT   the root, when no ROOT argument is given
@@ -62,6 +77,9 @@
 #                    Default: the origin remote of this checkout, then
 #                    "gh repo view" in it. gh's own variables (GH_HOST,
 #                    GH_TOKEN) decide which host and account answer.
+#   BENCH_STATE      the host lock's state, as for pins.sh. The caller's
+#                    BENCH_LOCK_* are not used, so a hold of the caller's
+#                    own keeps the stores too.
 #
 # Exit: 0 every store done or kept by the rule, 1 a store refused or a gh
 # error, 2 a usage error or a refused root (nothing looked at).
@@ -70,18 +88,25 @@ LC_ALL=C
 export LC_ALL
 unset CDPATH LANGUAGE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
 	GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
-	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
+	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM \
+	BENCH_LOCK_TOKEN BENCH_LOCK_CPU
 me=pins-prune
 idre='^[A-Z]+[0-9]+$'
+# the minutes a close, and a write, must be old (see the top)
+accept_min=5
+min_age=$((accept_min + 25))
+# a closing time gh prints: UTC, to the second, from 2000 on
+timere='^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$'
 # The work-tree refusal is the shell one, bench_outside_repo (FIX308), from
 # scripts/bench/core/common.sh beside this script; without it nothing runs.
-_lib=${BASH_SOURCE[0]%/*}/bench/core/common.sh
+_bench=${BASH_SOURCE[0]%/*}/bench
+_lib=$_bench/core/common.sh
 [ -r "$_lib" ] || { echo "$me: refused: no $_lib; nothing deleted" >&2; exit 2; }
 # shellcheck source=bench/core/common.sh
 . "$_lib"
 
 usage() {
-	echo "usage: scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]   (ROOT defaults to \$PINS_CARD_ROOT)" >&2
+	echo "usage: scripts/pins-prune.sh [--apply] [ROOT]   (ROOT defaults to \$PINS_CARD_ROOT)" >&2
 	exit 2
 }
 refuse_root() {
@@ -117,20 +142,11 @@ owned_safe() {
 }
 
 apply=0
-settle=0
 root=
 nroot=0
 while [ $# -gt 0 ]; do
 	case $1 in
 	--apply) apply=1 ;;
-	--settle)
-		[ $# -ge 2 ] || usage
-		shift
-		case $1 in
-		[0-9] | [0-9][0-9]) settle=$((10#$1)) ;;
-		*) echo "$me: --settle takes 0 to 99 seconds" >&2; usage ;;
-		esac
-		;;
 	-h | --help) usage ;;
 	'') echo "$me: the ROOT argument is empty" >&2; usage ;;
 	-*) echo "$me: unknown option $1" >&2; usage ;;
@@ -143,6 +159,9 @@ done
 [ -n "$root" ] || { echo "$me: no root: pass ROOT or set PINS_CARD_ROOT" >&2; exit 2; }
 uid=$(id -u 2> /dev/null) || uid=
 case $uid in '' | *[!0-9]*) echo "$me: cannot tell the user id; nothing deleted" >&2; exit 2 ;; esac
+# two times of this form compare as text
+cutoff=$(date -u -v-"$min_age"M +%Y-%m-%dT%H:%M:%SZ 2> /dev/null) || cutoff=
+[[ $cutoff =~ $timere ]] || { echo "$me: cannot tell the time; nothing deleted" >&2; exit 2; }
 
 # ---- the root -----------------------------------------------------------
 [ -d "$root" ] || refuse_root "is not a directory"
@@ -181,7 +200,6 @@ fi
 
 # ---- the stores ---------------------------------------------------------
 ndel=0 nkept=0 nbad=0
-pending=
 if [ "$apply" = 1 ]; then verb=deleted sum=deleted; else verb='would delete' sum='to delete (dry run)'; fi
 # kept <rel> <size> <reason> [bad]
 kept() {
@@ -189,21 +207,22 @@ kept() {
 	nkept=$((nkept + 1))
 	[ -z "${4:-}" ] || nbad=$((nbad + 1))
 }
-# ask <id>: status 0 with the state of the card's one issue in $st (OPEN
-# or CLOSED); else status 1 with the reason in $why, and $isbad set when
-# that is an error rather than the rule
+# ask <id>: status 0 when the card's one issue was CLOSED as COMPLETED before
+# $cutoff; else status 1 with the reason in $why, and $isbad set when that
+# is an error rather than the rule
 ask() {
-	st= why= isbad=
-	_s=$(gh issue list -R "$repo" --state all --label "id:$1" --limit 10 --json state --jq '.[].state' < /dev/null 2> /dev/null) || {
+	why= isbad=
+	_s=$(gh issue list -R "$repo" --state all --label "id:$1" --limit 10 --json state,stateReason,closedAt \
+		--jq '.[] | [.state, .stateReason, .closedAt] | join(" ")' < /dev/null 2> /dev/null) || {
 		why="gh could not read the card's issue" isbad=bad
 		return 1
 	}
-	_n=0 _bad=
-	while IFS= read -r _l; do
-		[ -n "$_l" ] || continue
-		case $_l in OPEN | CLOSED) ;; *) _bad=1 ;; esac
+	_n=0 _bad= st= as= at=
+	while read -r _st _as _at; do
+		[ -n "$_st" ] || continue
+		case $_st in OPEN | CLOSED) ;; *) _bad=1 ;; esac
 		_n=$((_n + 1))
-		st=$_l
+		st=$_st as=$_as at=$_at
 	done <<EOF
 $_s
 EOF
@@ -219,34 +238,59 @@ EOF
 		why="$_n issues are labelled id:$1"
 		return 1
 	fi
+	if [ "$st" != CLOSED ]; then
+		why="the card is $st"
+		return 1
+	fi
+	if [ "$as" != COMPLETED ]; then
+		why="the card was closed as ${as:-nothing}, not as COMPLETED"
+		return 1
+	fi
+	if ! [[ $at =~ $timere ]]; then
+		why="gh printed no readable closing time" isbad=bad
+		return 1
+	fi
+	if ! [[ $at < $cutoff ]]; then
+		why="the card was closed less than $min_age minutes ago, or in the future"
+		return 1
+	fi
 	return 0
 }
 # remove <id>: delete <root>/<id>/pins without resolving that path again
-# after the gh call. A subshell changes into the card folder physically,
-# checks it there and deletes ./pins relative to it; its output goes to
-# /dev/null, so an rm still running after the hook's alarm holds none of
-# the hook's output. Status: 0 deleted; 3 the folder moved or is a link
-# now; 4 the folder is not owned or is writable by others; 5 ./pins is no
-# real directory; 6 ./pins is not owned or is writable by others; 7 it
-# holds a link or cannot be read through; 8 rm failed
+# after the gh call. It changes into the card folder physically, checks it
+# there and deletes ./pins relative to it. Status: 0 deleted; 3 the folder
+# moved or is a link now; 4 the folder is not owned or is writable by
+# others; 5 ./pins is no real directory; 6 ./pins is not owned or is
+# writable by others; 7 it holds a link or cannot be read through; 8 rm
+# failed; 9 something in it was written in the last $min_age minutes
 remove() {
-	(
-		cd -P -- "$rroot/${1:?}" || exit 3
-		[ "$(/bin/pwd -P)" = "$rroot/$1" ] || exit 3
-		owned_safe . || exit 4
-		[ -d ./pins ] && [ ! -L ./pins ] || exit 5
-		owned_safe ./pins || exit 6
-		_ln=$(find -P ./pins -type l -print) || exit 7
-		[ -z "$_ln" ] || exit 7
-		rm -rf -- ./pins || exit 8
-	) > /dev/null 2>&1 < /dev/null
+	cd -P -- "$rroot/${1:?}" || exit 3
+	[ "$(/bin/pwd -P)" = "$rroot/$1" ] || exit 3
+	owned_safe . || exit 4
+	[ -d ./pins ] && [ ! -L ./pins ] || exit 5
+	owned_safe ./pins || exit 6
+	_ln=$(find -P ./pins -type l -print) || exit 7
+	[ -z "$_ln" ] || exit 7
+	_new=$(find -P ./pins -mmin "-$min_age" -print) || exit 7
+	[ -z "$_new" ] || exit 9
+	rm -rf -- ./pins || exit 8
 }
-# drop <id> <size>: a CLOSED card's store: delete it (with --apply) and
+# locked_remove <id>: remove, in a shell of its own that holds the host
+# lock for it. The lock is asked for once, not waited for: 75 when any
+# other job holds it
+locked_remove() {
+	BENCH_LOCK_WAIT=0 sh "$_bench/bench.sh" lock run --needs exclusive pins-prune -- \
+		/bin/bash -c "$(declare -f owned_safe remove)"'
+set -u
+uid=$1 rroot=$2 min_age=$3
+remove "$4"' pins-prune "$uid" "$rroot" "$min_age" "$1" > /dev/null 2>&1 < /dev/null
+}
+# drop <id> <size>: a store whose card ask passed: delete it (with --apply) and
 # print its line
 drop() {
 	if [ "$apply" = 1 ]; then
 		_rc=0
-		remove "$1" || _rc=$?
+		locked_remove "$1" || _rc=$?
 		case $_rc in
 		0) ;;
 		3) kept "$1/pins" "$2" "refused after the gh call: $1 moved or is a symbolic link now" bad; return ;;
@@ -254,7 +298,10 @@ drop() {
 		5) kept "$1/pins" "$2" "refused after the gh call: pins is no longer a real directory" bad; return ;;
 		6) kept "$1/pins" "$2" "refused after the gh call: pins is not owned by you, or is group- or other-writable" bad; return ;;
 		7) kept "$1/pins" "$2" "refused after the gh call: it holds a symbolic link, or cannot be read through" bad; return ;;
-		*) kept "$1/pins" "$2" "rm failed; part of it may be gone" bad; return ;;
+		8) kept "$1/pins" "$2" "rm failed; part of it may be gone" bad; return ;;
+		9) kept "$1/pins" "$2" "something in it was written in the last $min_age minutes"; return ;;
+		75) kept "$1/pins" "$2" "the host lock is held, and a pins run may be writing it"; return ;;
+		*) kept "$1/pins" "$2" "the deletion under the host lock ended with status $_rc; part of it may be gone" bad; return ;;
 		esac
 	fi
 	echo "$verb: $1/pins ($2)"
@@ -304,44 +351,8 @@ for card in "$rroot"/*; do
 		kept "$rel" "$sz" "$why" $isbad
 		continue
 	fi
-	if [ "$st" != CLOSED ]; then
-		if [ "$settle" -gt 0 ]; then
-			pending="$pending $id"
-			continue
-		fi
-		kept "$rel" "$sz" "the card is $st"
-		continue
-	fi
 	drop "$id" "$sz"
 done
-
-# ---- the settle ---------------------------------------------------------
-# The stores kept only because their card read OPEN are asked about again,
-# every $step s, until none is left or $settle s have passed. A round that
-# starts in time asks about every store left, unless it runs $step s past
-# the end. A card id is one word, so the list splits on spaces.
-if [ -n "$pending" ]; then
-	step=2
-	[ "$settle" -ge "$step" ] || step=$settle
-	deadline=$((SECONDS + settle))
-	while [ -n "$pending" ] && [ "$SECONDS" -lt "$deadline" ]; do
-		_w=$((deadline - SECONDS))
-		[ "$_w" -le "$step" ] || _w=$step
-		sleep "$_w" > /dev/null 2>&1 < /dev/null
-		left=
-		for id in $pending; do
-			if [ "$SECONDS" -gt $((deadline + step)) ] || ! ask "$id" || [ "$st" != CLOSED ]; then
-				left="$left $id"
-				continue
-			fi
-			drop "$id" "$(size "$rroot/$id/pins")"
-		done
-		pending=$left
-	done
-	for id in $pending; do
-		kept "$id/pins" "$(size "$rroot/$id/pins")" "the card is OPEN"
-	done
-fi
 
 echo "$me: $ndel $sum, $nkept kept, $nbad refused or failed"
 [ "$nbad" -eq 0 ] || exit 1

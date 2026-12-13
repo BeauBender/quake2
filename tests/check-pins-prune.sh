@@ -1,13 +1,18 @@
 #!/bin/sh
 # Invariant (TASK319): scripts/pins-prune.sh deletes <root>/<ID>/pins only
-# for a card id whose issue is CLOSED, keeps everything else and fails
-# closed; the PostToolUse hook .claude/hooks/pins-prune-after-merge.sh runs
-# it after a successful `gh pr merge` when PINS_CARD_ROOT is set, does
-# nothing otherwise, and never fails.
+# for a card id whose one issue was CLOSED as COMPLETED more than 30
+# minutes ago, while no job holds the host lock and nothing in the store
+# was written in the last 30 minutes (FIX349); it keeps everything else and
+# fails closed. The PostToolUse hook .claude/hooks/pins-prune-after-merge.sh runs
+# it after a successful `gh pr merge` when PINS_CARD_ROOT is set, from a
+# main checkout whose files are origin/main's, does nothing otherwise, and
+# never fails.
 #
 # Each case runs on its own folder under one mktemp -d, with a fake gh on
-# PATH (it reads the cards' states from a file, answers CLOSED for a card it
-# does not list, and logs its calls) and HOME set to a folder of the case.
+# PATH (it reads the cards' issues from a file, answers CLOSED as COMPLETED
+# in 2020 for a card it does not list, and logs its calls), HOME set to a
+# folder of the case, and the host lock's state in a folder of this run.
+# The stores' files are dated 2020.
 #
 # The prune (a mutant that each case catches in brackets):
 #   closed    --apply on a CLOSED card: its pins go, its notes and sent
@@ -53,24 +58,44 @@
 #             the victim and the store stay [late-path-unchecked,
 #             late-card-mode-unchecked, late-pins-link-unchecked,
 #             late-pins-mode-unchecked, late-inner-link-unchecked]
-#   settle    a card that reads OPEN on the first gh call and CLOSED after:
-#             kept without --settle, deleted with --settle 1 (two calls);
-#             a card that stays OPEN with --settle 2: one kept line and
-#             exactly two calls [settle-skipped, settle-forgets-kept,
-#             settle-overruns]
-# The hook, copied beside a stub scripts/pins-prune.sh that logs its call:
+#   none      a card with no issue: kept for that reason [none-ignored]
+#   multi     a card with an OPEN and a CLOSED issue: kept [multi-ignored]
+#   reason    cards closed as NOT_PLANNED, as DUPLICATE and with no reason:
+#             kept [reason-ignored]
+#   recent    cards closed just now, 28 minutes ago and in a day: kept; one
+#             closed 32 minutes ago: deleted [recent-deleted,
+#             margin-dropped]
+#   badtime   a CLOSED card with no closing time, one that is no time, and
+#             the year 1: kept, status 1 [time-unchecked]
+#   locked    a job holds the host lock (with the token of its hold in the
+#             prune's environment): kept, at once; deleted once the job
+#             ended [lock-not-taken, lock-token-kept]
+#   written   a file in the store written now, as by a record that runs
+#             with BENCH_LOCK=0: kept [write-ignored]
+#   timeout   accept_min in the prune is at least the timeout-minutes of
+#             each job of card-acceptance.yml [accept-min-low,
+#             timeout-grown, timeout-gone]
+# The hook, in a git checkout with an origin of its own, beside the real
+# scripts/lib and a stub scripts/pins-prune.sh that logs its call:
 #   hrun      root set and a merge that succeeded, in each form: a compound
 #             command, gh by a path, flags between pr and merge, and the
-#             merge queue's process-one: the stub runs with --apply
-#             --settle 10 and the root, the hook exits 0 and writes nothing
-#             to stderr [hook-never-runs, hook-no-settle, gh-path-missed,
-#             gh-flags-missed, queue-missed]
+#             merge queue's process-one: the stub runs with --apply and the
+#             root, the hook exits 0 and writes nothing to stderr
+#             [hook-never-runs, gh-path-missed, gh-flags-missed,
+#             queue-missed]
+#   hlinked   the hook of a linked worktree at origin/main: one stderr line,
+#             no run, exit 0 [linked-allowed]
+#   hstale    the prune changed and not committed, changed in a local commit,
+#             and changed on the origin since the last fetch; scripts/lib
+#             changed; an origin that is gone: the same [content-unchecked,
+#             lib-unchecked, fetch-skipped, fetch-failure-ignored]
 #   hunset    PINS_CARD_ROOT unset, or empty: no run, no output
 #             [hook-ignores-root]
 #   hfail     the prune exits 1: the hook exits 0 with one stderr line;
 #             input that is not JSON: the same, no run [hook-passes-status]
-#   hslow     the prune outlives the bound (a copy with bound=1, a stub
-#             that sleeps 5 s): one stderr line, exit 0 [hook-unbounded]
+#   hslow     the prune outlives the bound (a copy with bound=1) in a gh it
+#             started: one stderr line, exit 0, and that gh is gone
+#             [hook-unbounded, hook-leaves-gh]
 #   hother    gh pr view, git merge, gh pr mergeable, merge-queue.sh add,
 #             merge-queue.sh process-one-x, a Read tool call: no run
 #             [any-command]
@@ -80,7 +105,7 @@
 # Then each mutant, a one-line change to a temp copy of the script or the
 # hook, must fail its case.
 #
-# Needs sh, bash, git, python3, perl, awk and find; no network.
+# Needs sh, bash, git, python3, perl, cc, awk and find; no network.
 # Usage: tests/check-pins-prune.sh
 set -u
 CDPATH='' cd "$(dirname "$0")/.." || exit 1
@@ -93,15 +118,21 @@ me=check-pins-prune
 top=$(pwd -P)
 PRUNE=$top/scripts/pins-prune.sh
 HOOK=$top/.claude/hooks/pins-prune-after-merge.sh
-for f in "$PRUNE" "$HOOK"; do
+WORKFLOW=$top/.github/workflows/card-acceptance.yml
+for f in "$PRUNE" "$HOOK" "$WORKFLOW"; do
 	[ -f "$f" ] || { echo "$me: missing $f" >&2; exit 1; }
 done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinsprune.XXXXXX") || exit 1
 tmp=$(cd "${tmp:?}" && /bin/pwd -P) || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT
 trap 'exit 1' HUP INT TERM
-unset PINS_CARD_ROOT PINS_PRUNE_REPO GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
+unset PINS_CARD_ROOT PINS_PRUNE_REPO BENCH_LOCK BENCH_LOCK_TOKEN BENCH_LOCK_CPU BENCH_LOCK_WAIT GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
 mkdir "$tmp/tpl"
+# a host lock of this run's own, and one tool cache for every HOME
+BENCH_STATE=$tmp/lockstate
+SUPERVISE_CACHE=$(cd "$top" && . scripts/lib/supervise.sh && sv_path) && SUPERVISE_CACHE=${SUPERVISE_CACHE%/*} ||
+	{ echo "$me: no process supervisor" >&2; exit 1; }
+export BENCH_STATE SUPERVISE_CACHE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/tpl"
 if ! (. "$top/scripts/bench/core/common.sh" && bench_outside_repo "$tmp" "the temporary folder") 2> /dev/null; then
 	echo "$me: the temporary folder is inside a git work tree; set TMPDIR outside one" >&2
@@ -110,10 +141,12 @@ fi
 fail=0
 say() { echo "$me: $*"; }
 
-# the fake gh: "issue list ... --label id:<ID> ...", the state from
-# $FAKE_STATES ("<ID> <STATE>" lines; FAIL prints CLOSED and exits 1, ODD
-# prints closed, LATE prints OPEN on the first call for <ID> and CLOSED
-# after; a card not listed is CLOSED); every call goes to $GH_LOG
+# the fake gh: "issue list ... --label id:<ID> ...", an issue for each line
+# "<ID> <STATE> [<reason> [<closing time>]]" of $FAKE_STATES, printed as
+# the prune's --jq prints it. A CLOSED with no reason was COMPLETED, with no
+# time on 2020-01-01; "-" is an empty field. NONE prints no issue, FAIL a
+# CLOSED one and exits 1, ODD the state closed; a card not listed is CLOSED.
+# Every call goes to $GH_LOG
 mkdir "$tmp/bin" "$tmp/stubs" "$tmp/racebin" "$tmp/idbin"
 cat > "$tmp/bin/gh" << 'EOF'
 #!/bin/sh
@@ -124,24 +157,28 @@ for a in "$@"; do
 	case $a in id:*) id=${a#id:} ;; esac
 done
 [ -n "$id" ] || exit 1
-st=$(awk -v i="$id" '$1 == i { print $2 }' "$FAKE_STATES")
-case $st in
-FAIL) echo CLOSED; exit 1 ;;
-ODD) echo closed ;;
-LATE)
-	if [ "$(grep -c -- "id:$id " "$GH_LOG")" -gt 1 ]; then echo CLOSED; else echo OPEN; fi
-	;;
-'') echo CLOSED ;;
-*) echo "$st" ;;
-esac
+case "$*" in *"--json state,stateReason,closedAt "*) ;; *) exit 1 ;; esac
+grep -q "^$id " "$FAKE_STATES" || echo "$id CLOSED" >> "$FAKE_STATES"
+awk -v i="$id" '
+	$1 != i || $2 == "NONE" { next }
+	$2 == "OPEN" { print "OPEN  "; next }
+	$2 == "ODD" { $2 = "closed" }
+	$2 == "FAIL" { $2 = "CLOSED"; bad = 1 }
+	{
+		w = $3 == "" ? "COMPLETED" : $3; t = $4 == "" ? "2020-01-01T00:00:00Z" : $4
+		print $2, (w == "-" ? "" : w), (t == "-" ? "" : t)
+	}
+	END { exit bad }' "$FAKE_STATES"
 EOF
 # the racing gh: runs the case's $RACE script, as a writer racing the
-# prune would act during the network call, then answers CLOSED
+# prune would act during the network call, dates what it left 2020, so that
+# only the check each race names can refuse it, then answers CLOSED
 cat > "$tmp/racebin/gh" << 'EOF'
 #!/bin/sh
 echo "gh $*" >> "$GH_LOG"
 /bin/sh "$RACE"
-echo CLOSED
+find "$R" "$V" -exec touch -h -t 202001010000 {} +
+echo CLOSED COMPLETED 2020-01-01T00:00:00Z
 EOF
 # a fake id: another user's uid
 printf '#!/bin/sh\necho 4242\n' > "$tmp/idbin/id"
@@ -163,6 +200,7 @@ mkstore() {
 	echo frame > "$1/$2/pins/world/soft/run-1/f0001.tga"
 	echo notes > "$1/$2/notes.txt"
 	echo png > "$1/$2/sent/a.png"
+	find "$1/$2/pins" -exec touch -t 202001010000 {} +
 }
 # prune [args...]: the script under test on the case's folder; out, rc
 prune() {
@@ -350,8 +388,7 @@ c_envroot() {
 c_slashhome() {
 	newcase || return 1
 	_keep=$PRUNE
-	mkdir -p "$d/bench/core" && cp "$top/scripts/bench/core/common.sh" "$d/bench/core/" ||
-		{ say "slashhome: cannot copy the shared library"; return 1; }
+	ln -s "$top/scripts/bench" "$d/bench"
 	lit "$PRUNE" '[ "$rroot" != / ] || refuse_root' 'true || refuse_root' > "$d/noslash.sh" ||
 		{ say "slashhome: the / guard is not one line"; return 1; }
 	PRUNE=$d/noslash.sh
@@ -419,39 +456,106 @@ c_race() {
 		"refused after the gh call: it holds a symbolic link" || return 1
 	[ -f "$d/root/TASK16/pins/world/soft/run-1/f0001.tga" ] || { say "race innerlink: the store went"; return 1; }
 }
-# calls <id>: how many gh calls asked about <id>
-calls() { grep -c -- "id:$1 " "$d/gh.log"; }
-c_settle() {
-	newcase || return 1
-	mkstore "$d/root" TASK13
-	echo "TASK13 LATE" > "$d/states"
+# keeps <ID> <status> <reason>: the store of <ID> is there, with that status
+# and reason
+keeps() {
+	[ "$rc" -eq "$2" ] || { say "$1: status $rc, not $2: $(show)"; return 1; }
+	[ -f "$d/root/$1/pins/world/soft/run-1/f0001.tga" ] || { say "$1: its store was deleted: $(show)"; return 1; }
+	grep -F -- "kept: $1/pins (" "$d/out/all" | grep -qF -- "$3" || { say "$1: not kept for '$3': $(show)"; return 1; }
+}
+# kcase <status> <reason> <issue line>...: each card's store is kept so
+kcase() {
+	_kr=$1 _kw=$2
+	shift 2
+	for _kl in "$@"; do
+		newcase || return 1
+		mkstore "$d/root" TASK20
+		printf '%b\n' "$_kl" > "$d/states"
+		prune --apply "$d/root"
+		keeps TASK20 "$_kr" "$_kw" || return 1
+	done
+}
+# ago <date -v adjustment>: that time, as gh prints one
+ago() { date -u -v"$1" +%Y-%m-%dT%H:%M:%SZ; }
+c_none() { kcase 0 "no issue is labelled id:TASK20" "TASK20 NONE"; }
+c_multi() { kcase 0 "2 issues are labelled id:TASK20" "TASK20 OPEN\nTASK20 CLOSED"; }
+c_reason() {
+	kcase 0 "closed as NOT_PLANNED, not as COMPLETED" "TASK20 CLOSED NOT_PLANNED" &&
+		kcase 0 "closed as DUPLICATE, not as COMPLETED" "TASK20 CLOSED DUPLICATE" &&
+		kcase 0 "not as COMPLETED" "TASK20 CLOSED -"
+}
+c_recent() {
+	kcase 0 "minutes ago, or in the future" "TASK20 CLOSED COMPLETED $(ago -0M)" \
+		"TASK20 CLOSED COMPLETED $(ago -28M)" "TASK20 CLOSED COMPLETED $(ago +1d)" || return 1
+	echo "TASK20 CLOSED COMPLETED $(ago -32M)" > "$d/states"
 	prune --apply "$d/root"
-	[ "$rc" -eq 0 ] && has "kept: TASK13/pins (" && has "the card is OPEN" && [ -d "$d/root/TASK13/pins" ] ||
-		{ say "settle: without --settle: status $rc: $(show)"; return 1; }
-	: > "$d/gh.log"
-	prune --apply --settle 1 "$d/root"
-	[ "$rc" -eq 0 ] && has "deleted: TASK13/pins (" && has "1 deleted, 0 kept" && [ ! -e "$d/root/TASK13/pins" ] ||
-		{ say "settle: --settle 1 did not delete a card that closed: status $rc: $(show)"; return 1; }
-	[ "$(calls TASK13)" -eq 2 ] || { say "settle: $(calls TASK13) gh calls, not 2"; return 1; }
-	mkstore "$d/root" TASK14
-	echo "TASK14 OPEN" > "$d/states"
-	: > "$d/gh.log"
-	prune --apply --settle 2 "$d/root"
-	[ "$rc" -eq 0 ] && [ "$(grep -c '^kept: TASK14/pins (.*): the card is OPEN$' "$d/out/all")" -eq 1 ] &&
-		has "0 deleted, 1 kept" && [ -d "$d/root/TASK14/pins" ] ||
-		{ say "settle: a card that stays OPEN: status $rc: $(show)"; return 1; }
-	[ "$(calls TASK14)" -eq 2 ] || { say "settle: --settle 2 made $(calls TASK14) gh calls, not 2"; return 1; }
+	[ "$rc" -eq 0 ] && [ ! -e "$d/root/TASK20/pins" ] ||
+		{ say "recent: a card closed 32 minutes ago: status $rc: $(show)"; return 1; }
+}
+c_badtime() {
+	kcase 1 "no readable closing time" "TASK20 CLOSED COMPLETED -" "TASK20 CLOSED COMPLETED 1970" \
+		"TASK20 CLOSED COMPLETED 0001-01-01T00:00:00Z"
+}
+# the job that holds the lock says so in a fifo and ends when the other one
+# is written; its supervisor and the lock are gone once lock run returns
+c_locked() {
+	newcase || return 1
+	mkstore "$d/root" TASK21
+	mkfifo "$d/up" "$d/down"
+	{
+		sh "$top/scripts/bench/bench.sh" lock run pins-record -- \
+			/bin/sh -c ': > "$1.held"; echo "$BENCH_LOCK_TOKEN" > "$1"; read -r _ < "$2"' sh "$d/up" "$d/down" ||
+			{ [ -e "$d/up.held" ] || echo none > "$d/up"; exit 1; }
+	} > "$d/out/lock" 2>&1 &
+	_lp=$!
+	read -r _tok < "$d/up"
+	[ "$_tok" != none ] || { say "locked: no lock for the job: $(cat "$d/out/lock")"; return 1; }
+	rc=0
+	(BENCH_LOCK_TOKEN=$_tok; export BENCH_LOCK_TOKEN; prune --apply "$d/root"; exit "$rc") || rc=$?
+	_lr=0
+	keeps TASK21 0 "the host lock is held" || _lr=1
+	echo end > "$d/down"
+	wait "$_lp" || { say "locked: the job that held the lock failed: $(cat "$d/out/lock")"; return 1; }
+	[ "$_lr" -eq 0 ] || return 1
+	prune --apply "$d/root"
+	[ "$rc" -eq 0 ] && [ ! -e "$d/root/TASK21/pins" ] || { say "locked: kept after the job ended: status $rc: $(show)"; return 1; }
+}
+c_written() {
+	newcase || return 1
+	mkstore "$d/root" TASK22
+	echo frame > "$d/root/TASK22/pins/world/soft/run-1/f0002.tga"
+	touch -t 202001010000 "$d/root/TASK22/pins/world/soft/run-1"
+	prune --apply "$d/root"
+	keeps TASK22 0 "something in it was written in the last 30 minutes"
+}
+c_timeout() {
+	_tt=$(sed -n 's/^ *timeout-minutes: *\([0-9][0-9]*\) *$/\1/p' "$WORKFLOW" | sort -n)
+	_ta=$(sed -n 's/^accept_min=\([0-9][0-9]*\)$/\1/p' "$PRUNE")
+	[ "$(echo "$_tt" | grep -c .)" -eq "$(grep -c '^ *runs-on:' "$WORKFLOW")" ] && [ -n "$_tt" ] && [ -n "$_ta" ] ||
+		{ say "timeout: a job of card-acceptance.yml has no timeout-minutes, or the prune no accept_min"; return 1; }
+	_tt=$(echo "$_tt" | tail -n 1)
+	[ "$_tt" -le "$_ta" ] ||
+		{ say "timeout: card-acceptance.yml may reopen a card for $_tt minutes, and accept_min is $_ta"; return 1; }
 }
 
 # ---- the hook -----------------------------------------------------------
-# hookcase [stub-body]: a tree with the hook under test and a stub prune
+# hookcase [stub-body]: a checkout, $d/tree, with the hook under test, the
+# real scripts/lib and a stub prune, on main at origin/main of $d/origin
 hookcase() {
 	newcase || return 1
-	mkdir -p "$d/tree/.claude/hooks" "$d/tree/scripts"
-	cp "$HOOK" "$d/tree/.claude/hooks/h.sh"
+	mkdir -p "$d/tree/.claude/hooks" "$d/tree/scripts/bench"
+	cp "$HOOK" "$d/tree/.claude/hooks/pins-prune-after-merge.sh"
+	cp -R "$top/scripts/lib" "$d/tree/scripts/lib"
+	echo bench > "$d/tree/scripts/bench/bench.sh"
 	printf '#!/bin/bash\necho "ran $* root=${PINS_CARD_ROOT-unset}" >> "%s/ran"\n%s\n' "$d" \
 		"${1:-exit 0}" > "$d/tree/scripts/pins-prune.sh"
+	{
+		git init -q "$d/tree" && g symbolic-ref HEAD refs/heads/main && g add . && g commit -q -m one &&
+			git clone -q --bare "$d/tree" "$d/origin" && g remote add origin "$d/origin" && g fetch -q origin
+	} > "$d/out/git" 2>&1 || { say "hookcase: git failed: $(cat "$d/out/git")"; return 1; }
 }
+# g [args...]: git in that checkout
+g() { git -C "$d/tree" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 # json <command> [response-json] [event] [tool]: the hook input; a
 # response of none leaves tool_response out
 okresp='{"stdout": "", "stderr": "", "interrupted": false}'
@@ -470,7 +574,7 @@ hook() {
 	_in=$1
 	shift
 	rc=0
-	printf '%s' "$_in" | env -u PINS_CARD_ROOT "$@" /bin/bash "$d/tree/.claude/hooks/h.sh" > "$d/out/o" 2> "$d/out/e" || rc=$?
+	printf '%s' "$_in" | env -u PINS_CARD_ROOT "$@" /bin/bash "${tree:-$d/tree}/.claude/hooks/pins-prune-after-merge.sh" > "$d/out/o" 2> "$d/out/e" || rc=$?
 }
 lines() { wc -l < "$1" | tr -d ' '; }
 
@@ -481,8 +585,8 @@ c_hrun() {
 		rm -f "$d/ran"
 		hook "$(json "$_hc")" PINS_CARD_ROOT="$d/root"
 		[ "$rc" -eq 0 ] || { say "hrun: '$_hc': status $rc"; return 1; }
-		grep -qxF "ran --apply --settle 10 root=$d/root" "$d/ran" 2> /dev/null ||
-			{ say "hrun: '$_hc' did not run the prune with --apply --settle 10"; return 1; }
+		grep -qxF "ran --apply root=$d/root" "$d/ran" 2> /dev/null ||
+			{ say "hrun: '$_hc' did not run the prune with --apply: $(cat "$d/out/e")"; return 1; }
 		[ ! -s "$d/out/e" ] || { say "hrun: '$_hc': stderr: $(cat "$d/out/e")"; return 1; }
 	done
 }
@@ -509,13 +613,61 @@ c_hfail() {
 		{ say "hfail: unreadable input gave status $rc, a run, or not one line"; return 1; }
 }
 c_hslow() {
-	hookcase 'exec sleep 5' || return 1
-	sed 's/^bound=90$/bound=1/' "$HOOK" > "$d/tree/.claude/hooks/h.sh"
-	grep -qx 'bound=1' "$d/tree/.claude/hooks/h.sh" || { say "hslow: the hook has no bound=90 line"; return 1; }
-	hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root"
+	_keep=$HOOK
+	sed 's/^bound=75$/bound=1/' "$HOOK" > "$tmp/hslow.sh"
+	grep -qx 'bound=1' "$tmp/hslow.sh" || { say "hslow: the hook has no bound=75 line"; return 1; }
+	HOOK=$tmp/hslow.sh
+	hookcase '_s=$(gh issue list < /dev/null 2> /dev/null)' || { HOOK=$_keep; return 1; }
+	HOOK=$_keep
+	mkdir "$d/bin"
+	printf '#!/bin/sh\necho $$ > "%s/gh.pid"\nexec sleep 15\n' "$d" > "$d/bin/gh"
+	chmod +x "$d/bin/gh"
+	hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root" PATH="$d/bin:$PATH"
+	_gp=$(cat "$d/gh.pid" 2> /dev/null) && [ -n "$_gp" ] || { say "hslow: the prune started no gh: $(cat "$d/out/e")"; return 1; }
+	# an ended gh, its parent gone, is there until launchd reaps it
+	_gn=0
+	while kill -0 "$_gp" 2> /dev/null && [ "$_gn" -lt 30 ]; do sleep 0.1; _gn=$((_gn + 1)); done
+	if kill -0 "$_gp" 2> /dev/null; then kill "$_gp"; say "hslow: the prune's gh outlived the hook"; return 1; fi
 	[ "$rc" -eq 0 ] || { say "hslow: status $rc"; return 1; }
 	[ "$(lines "$d/out/e")" -eq 1 ] && grep -q 'did not finish' "$d/out/e" ||
 		{ say "hslow: no bound line: $(tr '\n' '|' < "$d/out/e")"; return 1; }
+}
+# refuses <what> <reason>: the hook runs no prune, says why in one line of
+# stderr and exits 0
+refuses() {
+	rm -f "$d/ran"
+	hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root"
+	[ ! -e "$d/ran" ] || { say "$1: the prune ran"; return 1; }
+	[ "$rc" -eq 0 ] && [ "$(lines "$d/out/e")" -eq 1 ] && grep -qF -- "$2" "$d/out/e" ||
+		{ say "$1: status $rc, not refused for '$2': $(tr '\n' '|' < "$d/out/e")"; return 1; }
+}
+c_hlinked() {
+	hookcase || return 1
+	g worktree add -q --detach "$d/lane" origin/main > /dev/null 2>&1 || { say "hlinked: git worktree failed"; return 1; }
+	tree=$d/lane
+	_hl=0
+	refuses hlinked "this is not the main checkout" || _hl=1
+	tree=
+	return "$_hl"
+}
+c_hstale() {
+	hookcase || return 1
+	_no="is not origin/main's"
+	echo '# edited' >> "$d/tree/scripts/pins-prune.sh"
+	refuses "hstale dirty" "$_no" || return 1
+	g commit -q -a -m local || return 1
+	refuses "hstale local commit" "$_no" || return 1
+	# main moves on to another prune; this checkout has not heard of it
+	g push -q origin HEAD:main 2> /dev/null && g reset -q --hard HEAD~1 && g update-ref refs/remotes/origin/main HEAD ||
+		{ say "hstale: git failed"; return 1; }
+	refuses "hstale unfetched" "$_no" || return 1
+	g reset -q --hard origin/main || return 1
+	hook "$(json 'gh pr merge 12')" PINS_CARD_ROOT="$d/root"
+	[ -e "$d/ran" ] || { say "hstale: no run once current: $(cat "$d/out/e")"; return 1; }
+	echo '# edited' >> "$d/tree/scripts/lib/supervise.sh"
+	refuses "hstale lib" "$_no" || return 1
+	g reset -q --hard origin/main && mv "$d/origin" "$d/gone" || return 1
+	refuses "hstale no origin" "git fetch origin main failed"
 }
 c_hother() {
 	hookcase || return 1
@@ -537,7 +689,8 @@ c_hfailed() {
 	[ "$rc" -eq 0 ] && [ ! -e "$d/ran" ] || { say "hfailed: a PostToolUseFailure event ran the prune"; return 1; }
 }
 
-cases='closed open ghfail pinslink innerlink cardlink storegit rootgit slash home homeup dry noncard envroot slashhome perm race settle hrun hunset hfail hslow hother hfailed'
+cases='closed open ghfail pinslink innerlink cardlink storegit rootgit slash home homeup dry noncard envroot slashhome perm race none multi reason recent badtime locked written timeout hrun hunset hfail hslow hlinked hstale hother hfailed'
+tree=
 for _case in $cases; do
 	if "c_$_case"; then echo "  ok   $_case"; else echo "  FAIL $_case"; fail=1; fi
 done
@@ -545,12 +698,13 @@ done
 # mutants (lit is defined above, with the helpers)
 mutants=0
 mkdir "$tmp/mut"
-# a mutant copy sources bench/core/common.sh from beside itself, as the script does
-mkdir -p "$tmp/mut/bench/core" && cp "$top/scripts/bench/core/common.sh" "$tmp/mut/bench/core/" || exit 1
+# a mutant copy runs the bench core beside itself, as the script does, and
+# that one runs scripts/lib
+mkdir "$tmp/mut/scripts" && cp -R "$top/scripts/bench" "$top/scripts/lib" "$tmp/mut/scripts/" || exit 1
 # mutant <name> <case> <var> <file> <old> <new>: the case, run with <var>
 # naming the mutated copy of <file>, must fail
 mutant() {
-	_mf=$tmp/mut/$1.sh
+	_mf=$tmp/mut/scripts/$1.sh
 	lit "$4" "$5" "$6" > "$_mf" || { echo "$me: mutant $1 does not apply"; fail=1; return 0; }
 	if (eval "$3=\$_mf"; "c_$2") > "$tmp/mout" 2>&1; then
 		echo "$me: mutant $1 was not caught by case $2"
@@ -561,9 +715,9 @@ mutant() {
 	fi
 }
 mutant rm-card-folder closed PRUNE "$PRUNE" 'rm -rf -- ./pins || exit 8' 'rm -rf -- "$rroot/$1" || exit 8'
-mutant open-deleted open PRUNE "$PRUNE" 'if [ "$st" != CLOSED ]; then' 'if false; then'
-mutant gh-fail-ignored ghfail PRUNE "$PRUNE" "--jq '.[].state' < /dev/null 2> /dev/null) || {" "--jq '.[].state' < /dev/null 2> /dev/null) || true || {"
-mutant state-unchecked ghfail PRUNE "$PRUNE" 'case $_l in OPEN | CLOSED) ;; *) _bad=1 ;; esac' 'case $_l in *) _l=CLOSED ;; esac'
+mutant open-deleted open PRUNE "$PRUNE" 'if [ "$st" != CLOSED ]; then' 'if [ "$st" = OPEN ] && as=COMPLETED at=2020-01-01T00:00:00Z && false; then'
+mutant gh-fail-ignored ghfail PRUNE "$PRUNE" '| join(" ")'"'"' < /dev/null 2> /dev/null) || {' '| join(" ")'"'"' < /dev/null 2> /dev/null) || true || {'
+mutant state-unchecked ghfail PRUNE "$PRUNE" 'case $_st in OPEN | CLOSED) ;; *) _bad=1 ;; esac' 'case $_st in *) _st=CLOSED ;; esac'
 mutant pins-link-followed pinslink PRUNE "$PRUNE" 'if [ -L "$store" ]; then' 'if false; then'
 mutant inner-link-ignored innerlink PRUNE "$PRUNE" 'if [ -n "$links" ]; then' 'if false; then'
 mutant resolve-skipped cardlink PRUNE "$PRUNE" 'if [ "$real" != "$store" ]; then' 'if false; then'
@@ -585,17 +739,31 @@ mutant late-card-mode-unchecked race PRUNE "$PRUNE" 'owned_safe . || exit 4' 'tr
 mutant late-pins-link-unchecked race PRUNE "$PRUNE" '[ -d ./pins ] && [ ! -L ./pins ] || exit 5' 'true || exit 5'
 mutant late-pins-mode-unchecked race PRUNE "$PRUNE" 'owned_safe ./pins || exit 6' 'true || exit 6'
 mutant late-inner-link-unchecked race PRUNE "$PRUNE" '[ -z "$_ln" ] || exit 7' 'true || exit 7'
-mutant settle-skipped settle PRUNE "$PRUNE" 'while [ -n "$pending" ] && [ "$SECONDS" -lt "$deadline" ]; do' 'while false; do'
-mutant settle-forgets-kept settle PRUNE "$PRUNE" 'kept "$id/pins" "$(size "$rroot/$id/pins")" "the card is OPEN"' ':'
-mutant settle-overruns settle PRUNE "$PRUNE" 'deadline=$((SECONDS + settle))' 'deadline=$((SECONDS + settle + 4))'
+mutant none-ignored none PRUNE "$PRUNE" 'if [ "$_n" -eq 0 ]; then' 'if false; then'
+mutant multi-ignored multi PRUNE "$PRUNE" 'if [ "$_n" -gt 1 ]; then' 'if false; then'
+mutant reason-ignored reason PRUNE "$PRUNE" 'if [ "$as" != COMPLETED ]; then' 'if false; then'
+mutant recent-deleted recent PRUNE "$PRUNE" 'if ! [[ $at < $cutoff ]]; then' 'if false; then'
+mutant margin-dropped recent PRUNE "$PRUNE" 'min_age=$((accept_min + 25))' 'min_age=$accept_min'
+mutant time-unchecked badtime PRUNE "$PRUNE" 'if ! [[ $at =~ $timere ]]; then' 'if false; then'
+mutant lock-not-taken locked PRUNE "$PRUNE" 'BENCH_LOCK_WAIT=0 sh "$_bench/bench.sh" lock run --needs exclusive pins-prune -- ' ''
+mutant lock-token-kept locked PRUNE "$PRUNE" 'BENCH_LOCK_TOKEN BENCH_LOCK_CPU' 'BENCH_LOCK_CPU'
+mutant write-ignored written PRUNE "$PRUNE" '[ -z "$_new" ] || exit 9' 'true || exit 9'
+mutant accept-min-low timeout PRUNE "$PRUNE" 'accept_min=5' 'accept_min=4'
+mutant timeout-grown timeout WORKFLOW "$WORKFLOW" 'timeout-minutes: 5' 'timeout-minutes: 6'
+mutant timeout-gone timeout WORKFLOW "$WORKFLOW" 'timeout-minutes: 5' ''
 mutant hook-never-runs hrun HOOK "$HOOK" 'merge) ;;' 'merge) exit 0 ;;'
-mutant hook-no-settle hrun HOOK "$HOOK" '--apply --settle "$settle" <' '--apply <'
 mutant gh-path-missed hrun HOOK "$HOOK" '" + path + r"gh' '" + r"gh'
 mutant gh-flags-missed hrun HOOK "$HOOK" '" + flags + r"merge(' '" + r"merge('
 mutant queue-missed hrun HOOK "$HOOK" 'or re.search(queue, cmd)' 'or False'
 mutant hook-ignores-root hunset HOOK "$HOOK" '[ -n "${PINS_CARD_ROOT:-}" ] || exit 0' 'true || exit 0'
 mutant hook-passes-status hfail HOOK "$HOOK" '*) say "the prune exited $rc;' '*) exit "$rc"; say "'
-mutant hook-unbounded hslow HOOK "$HOOK" "perl -e 'alarm shift; exec @ARGV or exit 127'" "perl -e 'shift; exec @ARGV or exit 127'"
+mutant hook-unbounded hslow HOOK "$HOOK" 'sv_run --timeout "$bound" --grace 10 --' 'sv_run --grace 10 --'
+mutant hook-leaves-gh hslow HOOK "$HOOK" 'sv_run --timeout "$bound" --grace 10 --' "perl -e 'alarm shift; exec @ARGV or exit 127' 1"
+mutant linked-allowed hlinked HOOK "$HOOK" '[ -d .git ] || say' 'true || say'
+mutant content-unchecked hstale HOOK "$HOOK" 'git --no-optional-locks diff --quiet' 'true'
+mutant lib-unchecked hstale HOOK "$HOOK" 'scripts/pins-prune.sh scripts/lib scripts/bench >' 'scripts/pins-prune.sh >'
+mutant fetch-skipped hstale HOOK "$HOOK" '-- git -c core.hooksPath=/dev/null fetch -q' '-- true'
+mutant fetch-failure-ignored hstale HOOK "$HOOK" 'say "git fetch origin main failed' ': "'
 mutant any-command hother HOOK "$HOOK" 'or not (re.search(merge, cmd)' 'or False and (re.search(merge, cmd)'
 mutant interrupt-ignored hfailed HOOK "$HOOK" 'if r.get("interrupted") is True or r.get("is_error") is True or r.get("success") is False:' 'if False:'
 mutant exit-code-ignored hfailed HOOK "$HOOK" '    if r.get(k) not in (None, 0):' '    if False:'

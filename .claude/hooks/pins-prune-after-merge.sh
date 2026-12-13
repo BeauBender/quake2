@@ -1,10 +1,11 @@
 #!/bin/bash
 # PostToolUse hook (matcher: Bash, TASK319). After a Bash call that merges
 # a pull request, deletes the pin stores of closed cards on a host that
-# keeps per-card stores: it runs scripts/pins-prune.sh --apply --settle 10
-# of the checkout that holds this hook, on the root $PINS_CARD_ROOT names
-# (see doc/100_renderpins.md). The merged card's store goes, and so does
-# any other closed card's store an earlier run missed (the catch-up).
+# keeps per-card stores: it runs scripts/pins-prune.sh --apply of the
+# checkout that holds this hook, on the root $PINS_CARD_ROOT names (see
+# doc/100_renderpins.md). The prune takes only the stores of cards closed
+# as completed more than 30 minutes ago, so the merged card's own store
+# goes at a later merge (FIX349).
 #
 # With PINS_CARD_ROOT unset or empty it does nothing and prints nothing. It
 # acts only when the hook JSON on stdin is a PostToolUse event of the Bash
@@ -19,31 +20,36 @@
 # The match is on the command's text, not a shell parse: gh pr merge --help,
 # or the words inside an echo or a commit message, also run the prune.
 # That is harmless, because what it deletes depends only on which cards
-# are CLOSED, never on what ran it.
+# are closed, never on what ran it. A merge by a command of another name (a
+# renamed merge-queue.sh or process-one, say) runs no prune, and nothing
+# says so: the stores wait for the next merge the match knows.
 #
-# GitHub closes the merged card's issue a second or two after the merge,
-# often after this hook starts. So the prune asks again about a store kept
-# only because its card read OPEN, every 2 s for up to 10 s (--settle 10),
-# and the merged card's store goes on the same merge in the common case. A
-# card still OPEN then waits for the next merge.
+# It deletes only with reviewed code. The prune runs when this hook is in a
+# main checkout (.git is a directory; a linked worktree, where a lane's
+# unreviewed prune would run, has a file) and this hook, the prune and
+# every file the prune runs (scripts/lib, scripts/bench) hold what
+# origin/main holds, after a fetch, whatever HEAD and the branch are. So a
+# dirty script, and a checkout behind a main that changed one of them, do
+# not prune until the checkout is current. A failed fetch prunes nothing.
+# Otherwise it prints one line. (A lane's copy of this hook could drop the
+# check; nothing here can stop that.)
 #
 # It never changes the merge's outcome: the merge has run when a PostToolUse
 # hook starts, and every path here exits 0. A failure (the JSON cannot be
 # read, the prune exits non-zero, outlives its bound or cannot start) prints
 # one line to stderr. The prune's own lines go to stdout.
 #
-# The bound: the prune runs under perl's alarm (the bound below, in
-# seconds, which holds the up to 10 s of the settle), the wall-time idiom
-# the repository's tests already use; the SIGALRM ends the prune's shell.
-# A gh, find or rm it started finishes on its own, writing only to a pipe
-# of that shell or to /dev/null, so none holds this hook's output open. The
-# PostToolUse entry in .claude/settings.json gives the hook 120 s, 30 s
-# more than the bound.
+# The bound: the fetch and the prune each run under the process supervisor
+# (scripts/lib/supervise.c, record 0016), which stops the whole process
+# group of a command at its deadline, TERM then KILL after the grace, and
+# returns once the group is empty. So no gh, find or rm of the prune is
+# left running. At most 15 + 2 + 2 s for the fetch and 75 + 10 + 2 s for
+# the prune: 106 s of the 120 s the PostToolUse entry in
+# .claude/settings.json gives the hook.
 #
 # Usage: registered in .claude/settings.json; tested by
 # tests/check-pins-prune.sh.
-bound=90
-settle=10
+bound=75
 
 input=$(cat) || input=
 [ -n "${PINS_CARD_ROOT:-}" ] || exit 0
@@ -107,16 +113,27 @@ esac
 
 here=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../.." 2> /dev/null && /bin/pwd -P) ||
 	say "cannot find the checkout that holds this hook; no prune"
-prune=$here/scripts/pins-prune.sh
-[ -f "$prune" ] || say "there is no scripts/pins-prune.sh beside this hook; no prune"
+cd "$here" || say "cannot enter the checkout that holds this hook; no prune"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+	GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_CONFIG \
+	GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+[ -d .git ] || say "this is not the main checkout; no prune"
+[ -f scripts/pins-prune.sh ] && [ -f scripts/lib/supervise.sh ] ||
+	say "there is no scripts/pins-prune.sh or scripts/lib/supervise.sh beside this hook; no prune"
+# shellcheck source=../../scripts/lib/supervise.sh
+. scripts/lib/supervise.sh
+GIT_TERMINAL_PROMPT=0 sv_run --timeout 15 --grace 2 -- git -c core.hooksPath=/dev/null fetch -q --no-tags --no-auto-gc \
+	origin +refs/heads/main:refs/remotes/origin/main > /dev/null 2>&1 ||
+	say "git fetch origin main failed or could not run; no prune"
+git --no-optional-locks diff --quiet --no-ext-diff refs/remotes/origin/main -- .claude/hooks/pins-prune-after-merge.sh \
+	scripts/pins-prune.sh scripts/lib scripts/bench > /dev/null 2>&1 ||
+	say "this checkout's prune, or a file it runs, is not origin/main's; no prune"
 
-# (the group's stderr is /dev/null so that bash's own "Alarm clock" notice
-# is not a second line; the prune's stderr goes to stdout with its lines)
 rc=0
-{ perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" /bin/bash "$prune" --apply --settle "$settle" < /dev/null 2>&1 || rc=$?; } 2> /dev/null
+sv_run --timeout "$bound" --grace 10 -- /bin/bash "$here/scripts/pins-prune.sh" --apply 2>&1 || rc=$?
 case $rc in
 0) ;;
-142) say "the prune did not finish in $bound s; the rest waits for the next merge" ;;
+124) say "the prune did not finish in $bound s; the rest waits for the next merge" ;;
 *) say "the prune exited $rc; nothing it refused was deleted" ;;
 esac
 exit 0
