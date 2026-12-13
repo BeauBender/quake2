@@ -74,6 +74,8 @@ struct rm_rtao_view
 	uint pad[1];
 };
 
+static_assert(sizeof(rm_rtao_view) == 128, "rm_rtao_view_t's 128 bytes");
+
 /* TASK61 slice 2: rm_rtao_rs.metal's unit takes rm_rtshadow.metal's copy of this, and none of the kernels below */
 #ifndef RM_RTAO_RS_TU
 

@@ -103,12 +103,16 @@ struct rm_rtdir_light
 	float4 spot;    /* direction, cos(cone) or MTL_RTDIR_NOSPOT */
 };
 
+static_assert(sizeof(rm_rtdir_light) == 48, "rm_rtdir_light_t's 48 bytes");
+
 /* rm_rtdir.h's rm_rtdir_dlight_t (TASK188 slice 3b) */
 struct rm_rtdir_dlight
 {
 	float4 pos;     /* origin, intensity */
 	float4 color;   /* rgb, 0 */
 };
+
+static_assert(sizeof(rm_rtdir_dlight) == 32, "rm_rtdir_dlight_t's 32 bytes");
 
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying

@@ -273,12 +273,14 @@ mutants check-ci-map.sh scripts/test.sh
 mutants check-ci-map.sh scripts/bench/core/common.sh
 # check-ios: its mutants are scratch objects, plists and make arguments, run
 # through the assertions of the check itself (refused, mk_refused): they read
-# the Makefile's parse (make -n), the Info.plist template and the SDL 3 rules.
+# the Makefile's parse (make -n), the Info.plist templates and the SDL 3
+# rules.
 # The real builds, the self-tests of scripts/ios-sim.sh and ios-device.sh and
 # the good samples run whatever the switch says
 mutants check-ios.sh tests/check-ios.sh
 mutants check-ios.sh Makefile
 mutants check-ios.sh stuff/ios/*
+mutants check-ios.sh stuff/macos/*
 mutants check-ios.sh third_party/sdl3.make
 
 # Read by no harness check (each found by reading the six checks).
@@ -301,19 +303,22 @@ product docs/*
 # nightly run and a renderer change fast ends minutes later by design. When one
 # job of such a run ends minutes after the other ("gate: checks: all N passed
 # in T s"), move a check of about that difference in seconds: two run at a
-# time, so it shifts each end by half.
+# time, so it shifts each end by half. The lines of both groups are one list
+# in LC_ALL=C order of the check's name (tests/check-ci-map.sh); the comments
+# of a check and its "mutants" lines go with its line.
 fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
 fast check-card-acceptance.sh
 fast check-card-close-labels.sh
-fast2 check-ci-map.sh
 fast check-checkout-current.sh
+fast2 check-ci-map.sh
 fast check-ci-parity.sh
 fast check-codeql-changes.sh
 fast check-compat-names.sh
 fast check-coverage-floor.sh
+fast check-create-path-callers.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
@@ -334,15 +339,15 @@ mutants check-grant.sh scripts/lib/grant.sh
 fast2 check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
+fast check-input-gate.sh
+fast check-ios-screen.sh
 fast check-iqcases.sh
 fast check-iqplan.sh
 fast check-keyboard-sites.sh
-fast check-input-gate.sh
-fast check-ios-screen.sh
+fast check-license-entries.sh
 # builds the macOS bundle whole, SDL and the link included, in a scratch tree:
 # 31 s of wall time alone on the build host, 67 s of CPU time (FIX356)
 fast2 check-macos-app.sh
-fast check-license-entries.sh
 fast check-memory-rules.sh
 fast check-metal-shim.sh
 fast check-metal-struct-copies.sh
@@ -358,7 +363,6 @@ fast check-pre-push-hook.sh
 fast check-prune-branches.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
-fast check-create-path-callers.sh
 fast check-removed-deps.sh
 fast check-rt-variations.sh
 fast check-runbook-dedupe.sh

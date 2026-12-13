@@ -259,10 +259,11 @@ IOS_PLIST_IN := stuff/ios/Info-visionos.plist.in
 else
 $(error IOS_SDK must be iphonesimulator, iphoneos, appletvsimulator or xrsimulator, not "$(IOS_SDK)")
 endif
-ifneq ($(shell printf '%s' '$(subst ',,$(IOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(IOS_MIN))
+# the x keeps an empty value from passing as equal to no match
+ifneq (x$(shell printf '%s' '$(subst ',,$(IOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(if $(IOS_MIN),x$(IOS_MIN)))
 $(error IOS_MIN must be a version such as 17.0, not "$(IOS_MIN)")
 endif
-ifneq ($(shell printf '%s' '$(subst ',,$(IOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(IOS_BUNDLE_ID))
+ifneq (x$(shell printf '%s' '$(subst ',,$(IOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(if $(IOS_BUNDLE_ID),x$(IOS_BUNDLE_ID)))
 $(error IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(IOS_BUNDLE_ID)")
 endif
 IOS_SDK_PATH := $(shell xcrun --sdk $(IOS_SDK) --show-sdk-path 2>/dev/null)
@@ -369,11 +370,11 @@ ifeq ($(YQ2_OSTYPE), Darwin)
 ifneq ($(IOS_MODE),1)
 MACOS_BUNDLE_ID ?= org.yquake2.quake2
 MACOS_MIN ?= 14.0
-# the x keeps an empty version from passing as equal to no match
+# the x keeps an empty value from passing as equal to no match
 ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(if $(MACOS_MIN),x$(MACOS_MIN)))
 $(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
 endif
-ifneq ($(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(MACOS_BUNDLE_ID))
+ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(if $(MACOS_BUNDLE_ID),x$(MACOS_BUNDLE_ID)))
 $(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
 endif
 MACOS_APP := $(BUILDDIR)/Quake2.app

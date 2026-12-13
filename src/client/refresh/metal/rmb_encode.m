@@ -1507,6 +1507,9 @@ rmb_clear(const float *rgba)
 	rmb_pass(rgba, 0);
 }
 
+_Static_assert(sizeof(rmb_vert2d_t) == 48, "rm_shaders.metal's rm_vertex2d, 48 bytes");
+_Static_assert(sizeof(rm_avert_t) == 48, "rm_avert's 48 bytes (rm_shaders.metal, rm_gbuf.metal)");
+
 /* one indexed draw of n vertices with count indices (rm_fan_indices or rm_quad_indices made them) */
 static int
 rmb_draw_2d_idx(int pipe, int tex, int smp, int sharp, const rmb_vert2d_t *v, int n,
@@ -1617,6 +1620,8 @@ typedef struct
 	float mvp[16];
 	float color[4];
 } rmb_uniforms3d_t;
+
+_Static_assert(sizeof(rmb_uniforms3d_t) == 80, "rm_uniforms3d's 80 bytes (rm_shaders.metal, rm_gbuf.metal)");
 
 /* TASK110 slice 3a: set while a marked draw's non-zero stencil reference is the encoder's */
 static int rmb_ref_marked;
@@ -1738,6 +1743,9 @@ typedef struct
 	unsigned filter;
 	float flat;             /* TASK173: rmb_gbuf_flatlight, 0 the lightmap sample */
 } rmb_uniforms_lm_t;
+
+_Static_assert(sizeof(rmb_uniforms_lm_t) == 20, "rm_gbuf.metal's rm_uniforms_lm, 20 bytes");
+_Static_assert(offsetof(rmb_uniforms_lm_t, flat) == 16, "rm_shaders.metal's rm_uniforms_lm stops before flat");
 
 int
 rmb_draw_world_lm(int vbuf, const unsigned *idx, unsigned long count, const rmb_lm_draw_t *d,

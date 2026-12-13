@@ -35,6 +35,8 @@
 - **Later (TASK325).** The field-name rule takes a struct of at least three fields, so
   `struct rm_pix { int x; int y; };` is no longer called a copy of `mtl_mv_t`. An assertion in a comment or
   inside `#if 0` no longer counts.
+- **Later (TASK328).** The check finds the pairs by name and the `dir-size` rows are gone; `assert-disagrees` is
+  refused with the pair's message. See `docs/runbook/TASK328.md`.
 
 ## What the check does not see
 

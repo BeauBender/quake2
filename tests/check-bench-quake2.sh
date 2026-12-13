@@ -1241,8 +1241,9 @@ cmp_side() { # <bench root> <commit> <pre lines of run 1> <pre lines of run 2>: 
 		shift
 	done
 }
-cmp_notes() { # <bench root> <the note lines wanted, or nothing>: compare of the two sides prints exactly these
-	sh "$1/bench.sh" compare "${T:?}/cmp.case" --before "$GC" --after "$GC2" > "${T:?}/cmp.out" 2>&1 || { echo "compare failed: $(cat "${T:?}/cmp.out")"; return 1; }
+cmp_notes() { # <bench root> <the note lines wanted, or nothing>: compare of the two sides prints exactly these on its standard output, and nothing on its standard error
+	sh "$1/bench.sh" compare "${T:?}/cmp.case" --before "$GC" --after "$GC2" > "${T:?}/cmp.out" 2> "${T:?}/cmp.err" || { echo "compare failed: $(cat "${T:?}/cmp.out" "${T:?}/cmp.err")"; return 1; }
+	[ ! -s "${T:?}/cmp.err" ] || { echo "compare wrote on its standard error: $(cat "${T:?}/cmp.err")"; return 1; }
 	grep -q '^fps  *after  *2  *100 ' "${T:?}/cmp.out" || { echo "compare read no runs: $(cat "${T:?}/cmp.out")"; return 1; }
 	[ "$(grep '^note=' "${T:?}/cmp.out" || true)" = "$2" ]
 }
@@ -1254,11 +1255,13 @@ compare_test() { # <bench root>: says the first fault; 1 when there is one
 		_cd='note=the two sides differ in pre.'
 		_c14='pre.metallib_target=14.0'
 		_c27='pre.metallib_target=27.2'
+		# the equal sides first: a note for what is equal would also fail each case below
 		cmp_side "$1" "$GC" "$_c27" "$_c27"
+		cmp_side "$1" "$GC2" "$_c27" "$_c27"
+		cmp_notes "$1" '' || { echo "equal sides are said to differ: $(cat "${T:?}/cmp.out")"; exit 1; }
 		cmp_side "$1" "$GC2" "$_c14" "$_c14"
 		cmp_notes "$1" "${_cd}metallib_target: before=27.2 after=14.0" || { echo "two targets are not said: $(cat "${T:?}/cmp.out")"; exit 1; }
 		cmp_side "$1" "$GC2" "$_c27" "$_c27"
-		cmp_notes "$1" '' || { echo "equal sides are said to differ: $(cat "${T:?}/cmp.out")"; exit 1; }
 		# a side measured before the line existed
 		cmp_side "$1" "$GC" '' ''
 		cmp_notes "$1" "${_cd}metallib_target: before=none after=27.2" || { echo "a side without the line is not said: $(cat "${T:?}/cmp.out")"; exit 1; }
@@ -1455,8 +1458,9 @@ done
 # fault the tests must say>: release/'s library read for a bundle run,
 # ref_metal's read for ref_gl1, the magic not asked, a short file read, the
 # words read as bytes 8 and 10, the line appended to an earlier one; and in
-# compare: the notes not printed, a note for equal sides, a run without the
-# line passed over, the after side's names not read, only a set's first run read
+# compare: the notes not printed, printed on the standard error, a note for
+# equal sides, a run without the line passed over, the before side's names not
+# read, only a set's first run read
 for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_target "$_qr_d\/release"/@the library of release read for the bundle@library is not 14.0' \
 	'adapters/quake2.sh@s/ref_gl1\.metallib/ref_metal.metallib/@the library of ref_metal read for ref_gl1@library is not 26.1' \
 	'adapters/quake2.sh@s/ \&\& b\[1\] == 77//@the magic not asked@no Metal library is not unknown' \
@@ -1464,7 +1468,8 @@ for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_targ
 	'adapters/quake2.sh@s/b\[13\] + 256 \* b\[14\]/b[9] + 256 * b[10]/@another word read@library is not 14.0' \
 	'adapters/quake2.sh@s/grep -v .\^pre\\\.\$1=./cat/@the line appended@did not replace the first' \
 	'bench.sh@s/^	pre_differ "\$_cp_bd" "\$_cp_ad"$/	:/@the notes not printed@two targets are not said' \
-	'bench.sh@s/\[ "\$_pd_b" = "\$_pd_a" \] || //@a note for equal sides@two targets are not said' \
+	'bench.sh@s/^	pre_differ "\$_cp_bd" "\$_cp_ad"$/& >\&2/@the notes on the standard error@compare wrote on its standard error' \
+	'bench.sh@s/\[ "\$_pd_b" = "\$_pd_a" \] || //@a note for equal sides@equal sides are said to differ' \
 	'bench.sh@s/printf .%s\\n. "\${_po_v:-none}"/[ -z "$_po_v" ] || echo "$_po_v"/@a run without the line passed over@a side without the line is not said' \
 	'bench.sh@s/pre_names "\$1" "\$2"/pre_names "$2"/@the names of one side read@an after side without the line is not said' \
 	'bench.sh@s/^	bench_store_runs "\$2" | while/	bench_store_runs "$2" | head -n 1 | while/@only the first run read@a set with two values is not said'; do

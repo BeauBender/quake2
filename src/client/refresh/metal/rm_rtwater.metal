@@ -91,6 +91,8 @@ struct rm_rtw_view
 	float4 sky_rows[3];
 };
 
+static_assert(sizeof(rm_rtw_view) == 288, "rm_rtw_view_t's 288 bytes");
+
 /* TASK158: the frame's texture table (rmb_rtwater.m's argument buffer): the world's images, then the sky box's six */
 struct rm_rtw_texs
 {
@@ -103,6 +105,8 @@ struct rm_rtw_light
 	float4 origin;
 	float4 color;
 };
+
+static_assert(sizeof(rm_rtw_light) == 32, "rm_rts_light_t's 32 bytes");
 
 constexpr sampler rm_rtw_smp(filter::linear, mip_filter::linear, address::repeat);
 constexpr sampler rm_rtw_csmp(filter::linear, address::clamp_to_edge);
@@ -257,6 +261,8 @@ struct rm_rtw_lo
 	uint div;
 	uint pad[3];
 };
+
+static_assert(sizeof(rm_rtw_lo) == 16, "rmb_rtw_lo_t's 16 bytes");
 
 /* the render-size pixel traced pixel p takes its G-buffer sample from, of a w x h picture */
 static uint2
