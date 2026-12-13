@@ -298,6 +298,42 @@ objects of the mode and checks that each module exports only its entry
 point; `tests/check-static-modules.sh --full` also links the executable and
 checks it with `otool` and `nm` (CI's macOS job runs it).
 
+### A macOS app bundle, and Game Mode
+
+`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` into
+`build/release/` (`build/debug/` with `DEBUG=1`).
+`Contents/MacOS/` holds *quake2*, *ref_metal.dylib*, *ref_metal.metallib*
+and *baseq2/game.dylib*, where the engine looks for
+them (the directory of the executable); *Contents/Info.plist* comes from
+*stuff/macos/Info.plist.in*. It declares the app a game
+(`LSApplicationCategoryType` `public.app-category.action-games`,
+`GCSupportsGameMode`, `LSSupportsGameMode`), which macOS needs before it
+turns Game Mode on for a full screen, frontmost app on Apple silicon with
+macOS 14 or later. The bundle has only the linker's ad hoc signature and is
+meant to be run where it was built, with `-datadir` and `-portable`:
+
+    build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
+
+With `-portable`, *config.cfg* and the saves are written under
+*Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
+replaces only the files it copies and the *ref_\** files beside the
+executable, and never removes the bundle. `make clean`
+removes *build/* and the bundle with it, including anything `-portable`
+wrote there.
+
+`MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
+the oldest macOS the bundle is built for: the engine, SDL, the game, the
+renderer and its shaders are compiled for it, and the Info.plist names it.
+These programs are built apart from the plain build, under
+`build/macos-<MACOS_MIN>/`, so `make macos-app` does not fill `release/`, and
+the plain `make` is not affected by `MACOS_MIN`: its programs need the
+macOS version they were built on. The bundle has not been run on an older
+macOS (`docs/runbook/FIX356.md`). There is no public call that reads Game
+Mode's state; `log show --last 2m --predicate 'process == "gamepolicyd"'`
+shows "Game mode status is now on". The iOS, tvOS and visionOS Info.plists
+carry the same three keys. The bench adapter's `bundle=1` case setting runs
+a case from the bundle and records the verdict (`docs/runbook/TASK247.md`).
+
 ### iPhone and iPad (simulator)
 
 On a Mac with Xcode and its iOS platform, `make ios` builds an app for
@@ -429,12 +465,12 @@ controller walks the menus and plays on the simulator, which adds a
 controller of its own named `Gamepad` that the engine passes over while
 another is connected (slice 2b). Look-and-pinch input is wired from the
 code: the app's *Info.plist* asks for indirect input events, a pinch
-reaches the engine as a mouse button that the menus read as Enter, and the
-on-screen keyboard shows while the console takes text (slice 2c-1). The
-menus have no pointer hit test, so a pinch selects the item the cursor is
-on and does not move it; the pad or a keyboard moves the cursor. The
-window's size is the system's: the engine does not set it, and it follows
-a change of it live (slice 2c-2). Not done: nothing here has been run on a
+reaches the engine as a mouse button, and the on-screen keyboard shows
+while the console takes text (slice 2c-1). In a menu a pinch selects the
+item it is on, moves a slider one step towards it, and steps a spin
+control; on no item it does nothing (slice 2c-3). Leaving a menu takes a
+pad or a keyboard. The window's size is the system's: the engine does not
+set it, and it follows a change of it live (slice 2c-2). Not done: nothing here has been run on a
 headset; a real pinch, typing on the visionOS keyboard and a person's
 resize of the window were not tried, since `simctl` cannot send them
 (*docs/runbook/TASK175.md*, "Left for slice 2c").

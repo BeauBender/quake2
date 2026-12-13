@@ -743,6 +743,30 @@ rm_hdr_report(int active, float cvar, float now, float potential, char *buf, siz
 			(double)mtl_hdr_peak(cvar, now), (double)cvar, a, b);
 }
 
+float
+rm_hdr_headroom_value(float potential)
+{
+	return (isfinite(potential) && (potential >= 0.0f)) ? potential : -1.0f;
+}
+
+int
+rm_hdr_headroom_text(float potential, char *buf, size_t len)
+{
+	const int n = snprintf(buf, len, "%g", (double)rm_hdr_headroom_value(potential));
+
+	if (n < 0 || (size_t)n >= len)
+	{
+		if (len)
+		{
+			buf[0] = '\0';
+		}
+
+		return 0;
+	}
+
+	return 1;
+}
+
 int
 rm_hdr_peak_line(float cvar, float now, char *buf, size_t len)
 {
@@ -1143,7 +1167,8 @@ rm_tint_color(float *rgba, const float *rgb)
 /* ---- the world (N4) ------------------------------------------------------------- */
 
 _Static_assert(offsetof(rm_wvert_t, pos) == 0, "the position of a world vertex is at offset 0");
-_Static_assert(sizeof(rm_wvert_t) == RM_WVERT_STRIDE, "a world vertex is 48 bytes, no padding");
+_Static_assert(sizeof(rm_wvert_t) == 48, "a world vertex is 48 bytes, no padding");
+_Static_assert(RM_WVERT_STRIDE == 48, "the world vertex stride is its size");
 _Static_assert(offsetof(rm_wvert_t, uv) == 16, "the diffuse coordinates follow the position and its w");
 _Static_assert(offsetof(rm_wvert_t, lmrect) == 32, "the lightmap rectangle follows the lightmap coordinates");
 _Static_assert(RM_WVERT_STRIDE % 4 == 0, "the world vertex stride is a multiple of 4");
@@ -2963,6 +2988,42 @@ rm_alias_region(mtl_ring_t *ring, long nv, long ni, rm_region_t *r)
 	r->vbytes = (size_t)nv * RM_AVERT_STRIDE;
 	r->ibytes = (size_t)ni * sizeof(unsigned short);
 	return 1;
+}
+
+int
+rm_ring_hold(mtl_ring_t *ring, size_t *held, size_t n, size_t keep)
+{
+	const size_t at = (ring->used + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+	const size_t free = (at < ring->size) ? ring->size - at : 0;
+
+	/* n is bounded before it is rounded up, so nothing wraps */
+	if ((n == 0) || (n > free))
+	{
+		return 0;
+	}
+
+	n = (n + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN * MTL_RING_ALIGN;
+
+	if ((n > free) || (keep > free - n))
+	{
+		return 0;
+	}
+
+	ring->size -= n;
+	*held += n;
+	return 1;
+}
+
+void
+rm_ring_release(mtl_ring_t *ring, size_t *held, size_t n)
+{
+	if (n > *held)
+	{
+		n = *held;
+	}
+
+	ring->size += n;
+	*held -= n;
 }
 
 /* ofs + cnt * size inside 0 .. end, in 64 bits (the loader's MD2_RANGE_BAD, negated) */

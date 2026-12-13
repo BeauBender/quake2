@@ -30,7 +30,6 @@
 #endif
 
 #ifndef _WIN32
-#include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -189,8 +188,9 @@ FS_FileLength(FILE *f)
 /*
  * Returns true if a console argument may be used as a name below the
  * game directory: not empty, no "..", no leading '/' or '.', no ':' and
- * no backslash. FS_CreatePath refuses "..", but Q_fopen does not, so
- * commands that write a file named by an argument check it here first.
+ * no backslash. FS_CreatePathTry refuses a ".." component, but Q_fopen
+ * does not, so commands that write a file named by an argument check it
+ * here first.
  */
 qboolean
 FS_SafeRelativeName(const char *name)
@@ -205,46 +205,157 @@ FS_SafeRelativeName(const char *name)
 }
 
 /*
- * Creates any directories needed to store the given filename.
+ * Returns true if a name has a ".." component, separated by '/' or '\\'.
+ * Such a name would leave the search paths when joined onto one. "a..b"
+ * and "..foo" are ordinary names, not escapes.
+ */
+static qboolean
+FS_NameEscapes(const char *name)
+{
+	const char *c = name;
+
+	while (*c)
+	{
+		if (c[0] == '.' && c[1] == '.' && (c == name || c[-1] == '/' || c[-1] == '\\')
+				&& (c[2] == '\0' || c[2] == '/' || c[2] == '\\'))
+		{
+			return true;
+		}
+
+		c++;
+	}
+
+	return false;
+}
+
+#ifndef _WIN32
+/* a directory, or with nolink unset also a link to one */
+static qboolean
+FS_IsDirectory(const char *path, qboolean nolink)
+{
+	struct stat st;
+
+	return ((nolink ? lstat(path, &st) : stat(path, &st)) == 0) &&
+		S_ISDIR(st.st_mode);
+}
+#endif
+
+/*
+ * The one walker of the creators below: makes every directory of dir that
+ * ends after its byte from, the last component (the file's name) left out.
+ * False at the first one that is not there and cannot be made; dir is then
+ * cut after it. With nolink a link to a directory is not a directory. kept,
+ * when not NULL, gets the length of the part of dir that was there before
+ * the call, or that someone else made in between.
+ */
+static qboolean
+FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
+{
+	char *old = dir + from; /* Old '/'. */
+	char *cur; /* Current '/'. */
+#ifndef _WIN32
+	qboolean there;
+#endif
+
+	if (*old == '\0')
+	{
+		return true;
+	}
+
+	for ( ; (cur = strchr(old + 1, '/')) != NULL; old = cur)
+	{
+		if ((cur - old) == 1)
+		{
+			continue;
+		}
+
+		*cur = '\0';
+
+#ifdef _WIN32
+		(void)nolink;
+		(void)kept;
+		Sys_Mkdir(dir);
+#else
+		there = FS_IsDirectory(dir, nolink);
+
+		if (!there && (mkdir(dir, 0755) != 0))
+		{
+			/* someone else made it since the look: as if it had been
+			   there, and not this call's to remove */
+			there = FS_IsDirectory(dir, nolink);
+
+			if (!there)
+			{
+				return false;
+			}
+		}
+
+		if (there && kept)
+		{
+			*kept = (size_t)(cur - dir);
+		}
+#endif
+
+		*cur = '/';
+	}
+
+	return true;
+}
+
+/*
+ * Creates the directories needed to store the given filename, for a caller
+ * a player or a server can reach: a directory that cannot be made (a file
+ * or a dangling link is where it goes, the disk is full or read only) is an
+ * answer, false, never Com_Error(ERR_FATAL). That holds on Apple and Unix;
+ * on Windows, which is not a target (record 0008), the walker calls the
+ * fatal Sys_Mkdir. A path that does not fit in MAX_OSPATH is false too.
+ *
+ * The ".." rule of FS_CreatePath and FS_CreatePathTry is FS_NameEscapes: a
+ * path with a ".." component is refused with a warning, and "Quake II..v8"
+ * is a name. FS_CreatePathChecked takes fewer names, see there.
+ *
+ * Nothing is removed again: the directories made so far are empty and the
+ * caller's own file is not made. A caller says what failed and carries on
+ * (tests/check-create-path-callers.sh).
+ */
+qboolean
+FS_CreatePathTry(const char *path)
+{
+	char dir_path[MAX_OSPATH];
+
+	if (path == NULL)
+	{
+		return false;
+	}
+
+	FS_DPrintf("%s(%s)\n", __func__, path);
+
+	if (FS_NameEscapes(path))
+	{
+		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
+		return false;
+	}
+
+	if (Q_strlcpy(dir_path, path, sizeof(dir_path)) >= sizeof(dir_path))
+	{
+		return false;
+	}
+
+	return FS_MakeDirs(dir_path, 0, false, NULL);
+}
+
+/*
+ * FS_CreatePathTry for the build of the search path, at the start and again
+ * when the game cvar changes, which a server can do (FS_GameDirValid checks
+ * the name first): a directory that cannot be made ends the engine. A
+ * refused ".." component is the warning alone.
  */
 void
 FS_CreatePath(const char *path)
 {
-	char *cur; /* Current '/'. */
-	char *old; /* Old '/'. */
-	char dir_path[MAX_OSPATH];
-
-	FS_DPrintf("%s(%s)\n", __func__, path);
-
-	if (strstr(path, "..") != NULL)
+	if (!FS_CreatePathTry(path) && !FS_NameEscapes(path))
 	{
-		Com_Printf("WARNING: refusing to create relative path '%s'.\n", path);
-		return;
-	}
-
-	/* Nothing to create for an empty path or a single character:
-	   the scan below looks at old + 1 and must not pass the
-	   terminator. */
-	if (path[0] == '\0' || path[1] == '\0')
-	{
-		return;
-	}
-
-	Q_strlcpy(dir_path, path, sizeof(dir_path));
-
-	cur = old = dir_path;
-
-	while (cur != NULL)
-	{
-		if ((cur - old) > 1)
-		{
-			*cur = '\0';
-			Sys_Mkdir(dir_path);
-			*cur = '/';
-		}
-
-		old = cur;
-		cur = strchr(old + 1, '/');
+		Com_Error(ERR_FATAL, "Couldn't create dirs for %s\n", path);
 	}
 }
 
@@ -288,7 +399,8 @@ FS_RemoveCreatedPath(const char *path, size_t there)
  * directory itself, there before or made here. False for a link or a
  * file where a directory goes, for a directory that cannot be made, for
  * a path that does not fit, and for a name below the base that is not a
- * FS_SafeRelativeName or has an empty or "." component; then every
+ * FS_SafeRelativeName or has an empty or "." component (so "a..b" is
+ * refused here alone: these names come out of game data); then every
  * directory this call made is removed again. there, when not NULL, gets
  * the length of the part of path that was there, for
  * FS_RemoveCreatedPath when a later step of the caller fails.
@@ -305,7 +417,6 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 	return false;
 #else
 	char dir[MAX_OSPATH];
-	struct stat st;
 	size_t kept = baselen;
 	char *cur;
 
@@ -328,47 +439,19 @@ FS_CreatePathChecked(const char *path, size_t baselen, size_t *there)
 
 	dir[baselen] = '\0';
 
-	if ((stat(dir, &st) != 0) || !S_ISDIR(st.st_mode))
+	if (!FS_IsDirectory(dir, false))
 	{
 		return false;
 	}
 
 	dir[baselen] = '/';
 
-	for (cur = strchr(dir + baselen + 1, '/'); cur; cur = strchr(cur + 1, '/'))
+	if (!FS_MakeDirs(dir, baselen, true, &kept))
 	{
-		int ok;
-
-		*cur = '\0';
-
-		if (lstat(dir, &st) == 0)
-		{
-			ok = S_ISDIR(st.st_mode);
-			kept = (size_t)(cur - dir);
-		}
-		else
-		{
-			ok = (errno == ENOENT) && (mkdir(dir, 0755) == 0);
-
-			/* someone else made it since the lstat: as if it had been
-			   there, and not this call's to remove */
-			if (!ok && (errno == EEXIST) && (lstat(dir, &st) == 0) &&
-				S_ISDIR(st.st_mode))
-			{
-				ok = 1;
-				kept = (size_t)(cur - dir);
-			}
-		}
-
-		if (!ok)
-		{
-			/* dir ends at the component that failed, which was not made:
-			   it stands where the file's name would */
-			FS_RemoveCreatedPath(dir, kept);
-			return false;
-		}
-
-		*cur = '/';
+		/* dir ends at the component that failed, which was not made:
+		   it stands where the file's name would */
+		FS_RemoveCreatedPath(dir, kept);
+		return false;
 	}
 
 	if (there)
@@ -541,30 +624,6 @@ FS_TrackNameValid(const char *track)
 	}
 
 	return true;
-}
-
-/*
- * Returns true if a name has a ".." component, separated by '/' or '\\'.
- * Such a name would leave the search paths when joined onto one. "a..b"
- * and "..foo" are ordinary names, not escapes.
- */
-static qboolean
-FS_NameEscapes(const char *name)
-{
-	const char *c = name;
-
-	while (*c)
-	{
-		if (c[0] == '.' && c[1] == '.' && (c == name || c[-1] == '/' || c[-1] == '\\')
-				&& (c[2] == '\0' || c[2] == '/' || c[2] == '\\'))
-		{
-			return true;
-		}
-
-		c++;
-	}
-
-	return false;
 }
 
 /*
@@ -1824,6 +1883,12 @@ FS_AddDirToSearchPath(char *dir, qboolean create)
 
 	if (create)
 	{
+		/* Fatal on purpose: this runs while the search path is built, at
+		   start-up and from FS_BuildGameSpecificSearchPath, with the
+		   previous path already torn down, so a caller cannot be handed
+		   back a half built one. The game cvar's check leaves only a
+		   single name below the write directory, which a player would
+		   have to have made a file himself. */
 		FS_CreatePath(fs_gamedir);
 	}
 

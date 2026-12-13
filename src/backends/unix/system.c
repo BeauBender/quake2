@@ -73,6 +73,30 @@ extern FILE	*logfile;
 char cfgdir[MAX_OSPATH] = CFGDIRNAME;
 static qboolean user_cfgdir = false;
 
+#if defined(USE_SANITIZER) && defined(__APPLE__)
+/*
+ * The sanitizers' defaults. To name the frames of a report their runtime
+ * starts atos on this process, which waits for ever where Developer mode
+ * is off, the default on a Mac. ASAN_OPTIONS=symbolize=1 asks for it
+ * (UBSAN_OPTIONS=symbolize=1 in a build with UBSAN=1 alone).
+ * The runtime is a library, so it finds them only when they are exported.
+ */
+__attribute__((visibility("default"))) const char *__asan_default_options(void);
+__attribute__((visibility("default"))) const char *__ubsan_default_options(void);
+
+const char *
+__asan_default_options(void)
+{
+	return "symbolize=0";
+}
+
+const char *
+__ubsan_default_options(void)
+{
+	return "symbolize=0";
+}
+#endif
+
 /* ================================================================ */
 
 void setCustomCfgDir(const char* dir)
