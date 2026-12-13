@@ -186,10 +186,9 @@ shown()
 # paths replaced, names a signer is one fixed line instead: codesign names
 # there the
 # certificate it resolved, which an identity given as a hash or a part of
-# the name does not match. A line that says an identity is ambiguous lists the
-# full names of the certificates that match (codesign has three forms of it),
-# so it is one fixed line too. deploy's own values are replaced too, the data
-# folder in its resolved spelling and with %20 for a space as well.
+# the name does not match. deploy's own values are replaced too, the data
+# folder in its resolved spelling and with %20 for a space as well. codesign's
+# own output goes through forward_codesign instead.
 hide() { [ -z "$1" ] || line=${line//"$1"/"$2"}; } # <value> <placeholder>, in forward's line
 forward()
 {
@@ -201,8 +200,7 @@ forward()
 		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
 		case $line in
-		*': ambiguous '*) line='ios-device: more than one signing identity fits: name one with --identity (their names are not printed)' ;;
-		*[Ss][Ii][Gg][Nn][Ee][Rr]*) line='ios-device: (a line naming the signing certificate, not printed)' ;;
+		*': ambiguous '*|*': this identity cannot be used '*|*[Ss][Ii][Gg][Nn][Ee][Rr]*) line='ios-device: (a line naming the signing certificate, not printed)' ;;
 		*)
 			if [ -n "$identity" ]; then ph='<identity>'; line=${line//"$identity"/"$ph"}; fi
 			if [ -n "$team" ]; then ph='<team>'; line=${line//"$team"/"$ph"}; fi
@@ -215,6 +213,45 @@ forward()
 		printf '%s\n' "$line" >&2
 		n=$((n + 1))
 	done < "$1"
+}
+
+# forward_codesign <log>: codesign's output to stderr. Its lines may name a
+# certificate in ways nobody listed, so a line is shown only when its whole
+# text, after "<app>: " or "<identity>: ", is one of the messages below (codesign's
+# and Security's own). The two problems of an identity have a fixed line each,
+# and all other lines together have one.
+forward_codesign()
+{
+	local line text pre hidden=
+	while IFS= read -r line || [ -n "$line" ]; do
+		pre= text=$line
+		case $line in
+		'') continue ;;
+		"$app: "*) pre="$appn: " text=${line#"$app: "} ;;
+		"$identity: "*) pre='<identity>: ' text=${line#"$identity: "} ;;
+		esac
+		case $text in
+		'no identity found'|\
+		'errSecInternalComponent'|\
+		'User interaction is not allowed.'|\
+		'replacing existing signature'|\
+		'resource fork, Finder information, or similar detritus not allowed'|\
+		'bundle format unrecognized, invalid, or unsuitable'|\
+		'code object is not signed at all'|\
+		'a sealed resource is missing or invalid'|\
+		'invalid signature (code or signature have been modified)'|\
+		'The timestamp service is not available.'|\
+		'A timestamp was expected but was not found.')
+			echo "$pre$text" ;;
+		*'ambiguous (matches '*|*'ambiguous hash specification '*)
+			echo 'ios-device: more than one signing identity fits: "security find-identity -v -p codesigning" lists them, and --identity takes the SHA-1 of one' ;;
+		*'this identity cannot be used for signing code')
+			echo 'ios-device: the signing identity cannot be used for signing code' ;;
+		*)
+			[ -n "$hidden" ] || echo 'ios-device: codesign said something that is not shown, because it may name a certificate: run codesign by hand to see it'
+			hidden=1 ;;
+		esac
+	done < "$1" >&2
 }
 
 digits() # <name> <value>
@@ -289,16 +326,14 @@ signfail)
 	echo "$ent: the entitlements could not be applied" >&2
 	echo "the keychain $HOME/Library/Keychains/login.keychain-db is locked" >&2
 	exit 1 ;;
+# whatever the case says
+signsays) printf '%s\n' "$FAKE_SAYS" >&2; exit 1 ;;
 # an identity given as a hash or a part of the name: codesign names the
 # certificate it resolved, FAKE_SIGNER
 signchain)
 	echo "Warning: unable to build chain to self-signed root for signer \"$FAKE_SIGNER\"" >&2
 	echo "${*: -1}: errSecInternalComponent" >&2
 	exit 1 ;;
-# the three forms of the real codesign, with the full names of the certificates
-ambiguous1) echo "$sid: ambiguous (matches \"$FAKE_SIGNER\" and \"$FAKE_SIGNER 2\" in $HOME/Library/Keychains/login.keychain-db)" >&2; exit 1 ;;
-ambiguous2) echo "$sid: ambiguous (matches \"$FAKE_SIGNER\" in $HOME/a.keychain-db and \"$FAKE_SIGNER 2\" in $HOME/b.keychain-db)" >&2; exit 1 ;;
-ambiguous3) echo "$sid: ambiguous hash specification ($FAKE_SIGNER or $FAKE_SIGNER 2)" >&2; exit 1 ;;
 signhang) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
 signstuck) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; trap '' TERM; exec sleep 30 ;;
 esac
@@ -319,7 +354,10 @@ for a in "$@"; do
 done
 case $FAKE_SCENARIO in
 devhang) echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
-devfail) echo "ERROR: The specified device was not found. (DeviceIdentifier = $dev)" >&2; exit 1 ;;
+devfail)
+	echo "ERROR: The specified device was not found. (DeviceIdentifier = $dev)" >&2
+	echo "ERROR: a file in the home directory, $HOME/a, or in the scratch directory, $(echo "$TMPDIR"/ios-device.*)/b" >&2
+	exit 1 ;;
 devcopyfail) [ "$2 $3" != "device copy" ] || {
 	echo "ERROR: cannot copy: $*" >&2
 	# the source's folder as Apple's tools may spell it: a URL's, resolved, both
@@ -347,7 +385,7 @@ EOF
 # the fake xcodebuild: the profile the case prepared appears where Xcode keeps them
 { printf 'xcodebuild|'; prev=; for a in "$@"; do case $prev in -project|-derivedDataPath) printf 'OUT|' ;; *) printf '%s|' "$a" ;; esac; prev=$a; done; echo; } >> "$FAKE_STATE/calls"
 [ -f "$2/project.pbxproj" ] && [ -f "$2/../main.c" ] || { echo "error: no project" >&2; exit 1; }
-[ "$FAKE_SCENARIO" = devrenewfail ] && { echo "error: no account for person@example.org, $*" >&2; exit 65; }
+[ "$FAKE_SCENARIO" = devrenewfail ] && { echo "error: no account for person@example.org, $*" >&2; echo "error: Apple Development: ambiguous (matches \"Placeholder\")" >&2; exit 65; }
 [ ! -f "$FAKE_STATE/renewed" ] || cp "$FAKE_STATE/renewed" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/renewed.mobileprovision"
 EOF
 	chmod +x "${sroot:?}/bin"/* || die "cannot make the fakes executable"
@@ -475,7 +513,7 @@ EOF
 			why="it printed a path in the scratch root: $(grep -F -e "$sroot" -e "$sroot_p" "${d:?}/out" | head -n 1)"
 		elif [ -n "$(ls -A "${d:?}/tmp")" ]; then
 			why="it left its scratch files: $(ls -A "${d:?}/tmp" | head -n 3 | tr '\n' ' ')"
-		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$sc" = "${sc#ambig}" ] && [ "$sc" = "${sc#dev}" ] && grep -E -q '^(codesign|xcrun)\|' "${d:?}/state/calls"; then
+		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$sc" = "${sc#dev}" ] && grep -E -q '^(codesign|xcrun)\|' "${d:?}/state/calls"; then
 			why="it refused, but ran $(grep -E -o '^(codesign|xcrun)\|[^|]*' "${d:?}/state/calls" | head -n 1)"
 		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$app" = device.app ] && [ -e "${d:?}/Quake2.app/embedded.mobileprovision" ]; then
 			why="it refused, but embedded the profile"
@@ -651,36 +689,41 @@ codesign|--verify|--strict|@APP@|"
 	# with placeholders, and the bundle is left with no profile and no
 	# signature (a bundle signed before too)
 	unsigned_after='[ ! -e Quake2.app/embedded.mobileprovision ] && [ ! -e Quake2.app/_CodeSignature ] && [ ! -e Quake2.app/quake2.cstemp ] || echo "the bundle is left with a profile, a signature or a quake2.cstemp"'
-	# (the scratch path and the home path, raw, are caught by dt_case's
-	# check for a path in the scratch root)
-	paths_after='grep -q -F "<scratch>/entitlements.plist: the entitlements could not be applied" out || echo "the scratch path is not printed as <scratch>"
-		grep -q -F "the keychain <home>/Library/Keychains/login.keychain-db is locked" out || echo "the home path is not printed as <home>"'
+	# an identity that is a part of the paths ("case") does not break them
+	once_after='[ "$(grep -c "codesign said something that is not shown" out)" = 1 ] || echo "it does not say once that lines are not shown"'
 	dt_after="$unsigned_after
-		$paths_after"
-	dt_case sign-codesign-fails 1 "Quake2.app: the identity <identity> is not of team <team>" signfail device.app -- sign --identity "$who" --profile @P@/good
+		$once_after"
+	dt_case sign-codesign-fails 1 "<identity>: no identity found" signfail device.app -- sign --identity "$who" --profile @P@/good
 	dt_after="$unsigned_after
-		$paths_after"
+		$once_after"
 	dt_case sign-resign-fails 1 "<identity>: no identity found" signfail signed.app -- sign --identity "$who" --profile @P@/good
-	# an identity that is a part of the scratch and home paths ("case"):
-	# the paths are replaced first, so it cannot break their match
 	dt_after="$unsigned_after
-		$paths_after"
+		$once_after"
 	dt_case sign-identity-in-paths 1 "<identity>: no identity found" signfail device.app -- sign --identity case --profile @P@/good
-	# an identity as a SHA-1 hash: codesign names the certificate it
-	# resolved; a line that names a signer is not printed, one fixed line is
-	dt_after="$unsigned_after"'
-		grep -q -F "Quake2.app: errSecInternalComponent" out || echo "the line after the signer'"'"'s is not printed"'
-	dt_case sign-identity-hash-signer 1 "ios-device: (a line naming the signing certificate, not printed)" signchain device.app \
+	dt_after="$unsigned_after
+		$once_after"
+	dt_case sign-identity-hash-signer 1 "Quake2.app: errSecInternalComponent" signchain device.app \
 		FAKE_SIGNER="Apple Development: $who ($team)" -- sign --identity 0123456789ABCDEF0123456789ABCDEF01234567 --profile @P@/good
-	# several identities fit the name: nothing of their certificates is printed
-	local form
-	for form in 1 2 3; do
-		dt_after="$unsigned_after"'
-			grep -q -F "more than one signing identity fits: name one with --identity" out || [ "$(grep -c -i placeholder out)" != 0 ] || echo "it does not say that several fit"
-			grep -q -i -e "Placeholder" -e "example.org" out && echo "it printed a certificate'"'"'s name"'
-		dt_case sign-ambiguous-$form 1 "codesign failed on Quake2.app" ambiguous$form device.app \
-			FAKE_SIGNER="Apple Development: placeholder@example.org (PLACEHOLDR)" -- sign --identity "Apple Development" --profile @P@/good
+	# codesign's texts that name certificates, and one that nobody listed
+	# with an allowed text in it: a fixed line, and nothing of the name
+	local cert2="Apple Development: placeholder@example.org (PLACEHOLDR)" form=0 says
+	local several="more than one signing identity fits: \"security find-identity -v -p codesigning\" lists them"
+	noname_after='[ "$(grep -c -i placeholder out)" = 0 ] || echo "it printed a certificate'"'"'s name"'
+	for says in "ambiguous (matches \"$cert2\" and \"$cert2 2\" in login.keychain-db)" "ambiguous (matches \"$cert2\" in a.keychain-db and \"$cert2 2\" in b.keychain-db)" \
+		"ambiguous hash specification ($cert2 or $cert2 2)"; do
+		form=$((form + 1))
+		dt_after="$unsigned_after
+			$noname_after"
+		dt_case sign-ambiguous-$form 1 "$several" signsays device.app FAKE_SAYS="Apple Development: $says" -- sign --identity "Apple Development" --profile @P@/good
 	done
+	dt_after="$unsigned_after
+		$noname_after"
+	dt_case sign-unusable-identity 1 "the signing identity cannot be used for signing code" signsays device.app \
+		FAKE_SAYS="$cert2: this identity cannot be used for signing code" -- sign --identity "Apple Development" --profile @P@/good
+	dt_after="$noname_after
+		$once_after"
+	dt_case sign-unknown-text 1 "codesign failed on Quake2.app" signsays device.app FAKE_SAYS="a new text about $cert2
+Apple Development: no identity found, $cert2" -- sign --identity "Apple Development" --profile @P@/good
 	dt_after=$unsigned_after
 	dt_case sign-codesign-hangs 1 "timed out after 2 s" signhang device.app IOS_DEVICE_SIGN_SECONDS=2 -- sign --identity "$who" --profile @P@/good
 	dt_after=$unsigned_after
@@ -717,6 +760,7 @@ codesign|--verify|--strict|@APP@|"
 	# the default app, build/ios-iphoneos/release/Quake2.app in the repository, named relative to it
 	dt_default=1 dt_expect="xcrun|devicectl|device|install|app|--device|00000000-SELFTEST|@REPO@/build/ios-iphoneos/release/Quake2.app|"
 	dt_case install-ok-default-app 0 "ios-device: installed build/ios-iphoneos/release/Quake2.app ($id)" "" - -- install --device 00000000-SELFTEST
+	dt_after='grep -q -F "directory, <home>/a, or in the scratch directory, <scratch>/b" out || echo "the home or the scratch path is not printed as its placeholder"'
 	dt_case install-fails 1 "(DeviceIdentifier = <device>)" devfail signed.app -- install --device 00000000-SELFTEST
 	dt_case install-hangs 1 "timed out after 2 s" devhang signed.app IOS_DEVICE_INSTALL_SECONDS=2 -- install --device 00000000-SELFTEST
 	dt_case launch-no-device 2 "usage: scripts/ios-device.sh launch" "" signed.app -- launch +map base1
@@ -840,6 +884,8 @@ $(copied pak1.pak players video music)"
 	local noprofile="--renew-profile makes one through Xcode, which registers the device"
 	dt_after='grep -q -e xcodebuild -e codesign state/calls && echo "it renewed or signed"'
 	dep_case deploy-no-profile 1 "$noprofile" devok "expired otherdevice otherid" "$pads" -- deploy $opts --team "$team"
+	dep_case deploy-no-profile-of-team 1 "lists the device for the team given" devok fits-otherteam "$pads" -- deploy $opts --team "$team"
+	dep_case deploy-given-profile-other-team 1 "the given profile does not fit: it is not for the team given" devok fits "$pads" -- deploy $opts --team "$team" --profile @P@/fits-otherteam
 	dep_case deploy-given-profile-unfit 1 "the given profile does not fit" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --profile @P@/expired
 	dep_case deploy-renew-no-team 1 "needs the developer team's identifier" devok expired "$pads" -- deploy $opts --renew-profile
 	dep_renewed=fits dt_after='[ "$(grep -n "will be registered with your developer team" out | cut -d : -f 1)" = 2 ] || echo "it does not say first that the device will be registered"
@@ -848,6 +894,7 @@ $(copied pak1.pak players video music)"
 	dt_after='grep -q xcodebuild state/calls && echo "it renewed a valid profile"'
 	dep_case deploy-valid-not-renewed 0 "valid until $when" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --skip install --skip data
 	dep_case deploy-renews-nothing 1 "no profile that fits is there" devok expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	dt_after='grep -q -F "(matches" out && echo "it printed a certificate'"'"'s name"'
 	dep_case deploy-renew-fails 1 "error: no account for <account>" devrenewfail expired "$pads" -- deploy $opts --renew-profile --team "$team"
 	# the values, the build, the bundle and the copy
 	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
@@ -871,8 +918,16 @@ $(copied pak1.pak players video music)"
 	fi
 	dt_after='[ "$(grep -c -x "<data>" out)" = 3 ] || echo "a spelling of the data folder is printed"'
 	dep_case deploy-data-spellings 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy --bundle-id "$pid" --data "@D@/link dir" --skip sign --skip install
-	dep_case deploy-ambiguous-identity 1 "codesign failed on Quake2.app" ambiguous1 fits "$pads" \
-		FAKE_SIGNER="Apple Development: person@example.org (PLACEHOLDR)" -- deploy $opts
+	dt_after=$noname_after
+	dep_case deploy-unusable-identity 1 "the signing identity cannot be used for signing code" signsays fits "$pads" \
+		FAKE_SAYS="$cert2: this identity cannot be used for signing code" -- deploy $opts
+	# a relative data folder, whose name is a part of other words
+	mkdir -p "$sroot/cwd/a/baseq2" && : > "$sroot/cwd/a/baseq2/pak0.pak" && cd "$sroot/cwd" || die "cannot make the relative data folder"
+	dt_after=$noname_after
+	dep_case deploy-ambiguous-identity 1 "$several" signsays fits "$pads" FAKE_SAYS="Apple Development: ambiguous (matches \"$cert2\" and \"$cert2 2\" in x)" -- deploy --bundle-id "$pid" --data a
+	dt_after='grep -q -F -e "--source <data>/baseq2/pak0.pak --destination Documents/baseq2/pak0.pak" out || echo "the relative data folder garbles the line"'
+	dep_case deploy-relative-data 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy --bundle-id "$pid" --data a --skip sign --skip install
+	cd "$repo" || die "cannot go back to the repository"
 	# ended while codesign waits: nothing is left of the signing (dt_signal)
 	dep_case deploy-sign-hangs 1 "timed out after 2 s" signhang fits "$pads" IOS_DEVICE_SIGN_SECONDS=2 -- deploy $opts
 	[ -z "$dt_only" ] || return 0
@@ -1074,11 +1129,11 @@ do_sign()
 	rm -f "${app:?}/quake2.cstemp"
 	cp "$profile" "$app/embedded.mobileprovision" || die "cannot copy the profile into $appn"
 	if ! prompting "$sign_s" "${tmp:?}/codesign.out" codesign --force --sign "$identity" --entitlements "$ent" --timestamp=none "$app"; then
-		forward "${tmp:?}/codesign.out"
+		forward_codesign "${tmp:?}/codesign.out"
 		die "codesign failed on $appn"
 	fi
 	if ! bounded 60 "${tmp:?}/verify.out" codesign --verify --strict "$app"; then
-		forward "${tmp:?}/verify.out"
+		forward_codesign "${tmp:?}/verify.out"
 		die "codesign --verify failed on $appn"
 	fi
 	unsign=
@@ -1150,23 +1205,27 @@ pick_device()
 
 # find_profile <file>...: profile and profile_end become those of the profile
 # that fits and expires last; empty and false without one. With a team given,
-# one of another team does not fit.
+# one of another team does not fit, and other_team says that one would have.
 find_profile()
 {
 	local f end now dec=$tmp/found.plist
 	now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-	profile= profile_end=
+	profile= profile_end= other_team=
 	for f in "$@"; do
 		[ -f "$f" ] || continue
 		rm -f "${dec:?}"
 		bounded 60 "${tmp:?}/cms.out" security cms -D -i "$f" -o "$dec" || continue
 		end=$(plutil -extract Entitlements.application-identifier raw -o - "$dec" 2>/dev/null) || continue
 		[ "${end#*.}" = "$IOS_BUNDLE_ID" ] || continue
-		[ -z "$team" ] || [ "$(plutil -extract TeamIdentifier.0 raw -o - "$dec" 2>/dev/null)" = "$team" ] || continue
 		plutil -extract ProvisionedDevices xml1 -o - "$dec" 2>/dev/null | grep -F "<string>$device</string>" > /dev/null || continue
 		end=$(plutil -extract ExpirationDate raw -o - "$dec" 2>/dev/null) || continue
 		# both are UTC in one fixed form, so the order of the text is the order in time
-		if [[ "$end" > "$now" && "$end" > "$profile_end" ]]; then profile=$f profile_end=$end; fi
+		[[ "$end" > "$now" ]] || continue
+		if [ -n "$team" ] && [ "$(plutil -extract TeamIdentifier.0 raw -o - "$dec" 2>/dev/null)" != "$team" ]; then
+			other_team=' for the team given (one of another team does)'
+			continue
+		fi
+		if [[ "$end" > "$profile_end" ]]; then profile=$f profile_end=$end; fi
 	done
 	[ -n "$profile" ]
 }
@@ -1180,9 +1239,12 @@ xcode_profiles()
 choose_profile()
 {
 	if [ -n "$profile" ]; then
-		find_profile "$profile" || die "the given profile does not fit: it is for another bundle identifier or team, has expired or does not list the device"
+		if ! find_profile "$profile"; then
+			[ -z "$other_team" ] || die "the given profile does not fit: it is not for the team given"
+			die "the given profile does not fit: it is for another bundle identifier, has expired or does not list the device"
+		fi
 	elif ! xcode_profiles; then
-		[ -n "$renew" ] || die "no unexpired profile for the bundle identifier lists the device: --renew-profile makes one through Xcode, which registers the device with your developer team"
+		[ -n "$renew" ] || die "no unexpired profile for the bundle identifier lists the device$other_team: --renew-profile makes one through Xcode, which registers the device with your developer team"
 		case $team in
 		''|*[!A-Za-z0-9]*) die "--renew-profile needs the developer team's identifier (--team, IOS_TEAM)" ;;
 		esac
@@ -1193,7 +1255,7 @@ choose_profile()
 			"PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" "DEVELOPMENT_TEAM=$team" build; then
 			failed "${tmp:?}/renew.out" "xcodebuild did not renew the profile"
 		fi
-		xcode_profiles || die "xcodebuild ended well, but no profile that fits is there"
+		xcode_profiles || die "xcodebuild ended well, but no profile that fits is there$other_team"
 	fi
 	echo "ios-device: the profile is valid until $profile_end"
 }
@@ -1258,11 +1320,15 @@ deploy()
 	case $IOS_BUNDLE_ID in
 	''|[!A-Za-z0-9]*|*[!A-Za-z0-9.-]*) die "no bundle identifier of letters, digits, dots and hyphens (--bundle-id, IOS_BUNDLE_ID)" ;;
 	esac
-	if ! skipped data; then
+	if skipped data; then
+		data=
+	else
 		[ -n "$data" ] || die "no data folder (--data, IOS_DATA, or --skip data)"
 		set -- "$data/baseq2"/*.pak
 		[ -f "$1" ] || die "the data folder has no baseq2/ with a .pak in it (the name in lower case)"
 		data_p=$(cd "$data" && pwd -P) || die "the data folder cannot be opened"
+		# an absolute path from here: forward replaces it wherever it stands
+		case $data in /*) ;; *) data=$data_p ;; esac
 	fi
 	pick_device
 	skipped sign || choose_profile

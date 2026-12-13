@@ -840,8 +840,8 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	fi' '	fi'
 	dev_refused sign-says-prompt "its output does not hold" 'if ! prompting "$sign_s"' 'if ! bounded "$sign_s"'
 	dev_refused deploy-two-devices "its output does not hold" 'if [ "$found" != 1 ]; then' 'if [ "$found" = 0 ]; then'
-	dev_refused deploy-no-profile "it exited 0" '"$end" > "$now" && ' ''
-	dev_refused deploy-longest-profile "its output does not hold" ' && "$end" > "$profile_end" ]]' ' ]]'
+	dev_refused deploy-no-profile "it exited 0" '[[ "$end" > "$now" ]] || continue' ':'
+	dev_refused deploy-longest-profile "its output does not hold" 'if [[ "$end" > "$profile_end" ]]; then' 'if true; then'
 	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
 	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
 	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
@@ -849,11 +849,13 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
 	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
 	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'
-	for form in 1 2 3; do
-		dev_refused sign-ambiguous-$form "it printed a certificate's name" "*': ambiguous '*)" "*': no such text '*)"
-	done
-	dev_refused deploy-ambiguous-identity "it printed the identity" "*': ambiguous '*)" "*': no such text '*)"
-	dev_refused deploy-other-team "its output does not hold" '[ -z "$team" ] || [ "$(plutil' 'true || [ "$(plutil'
+	dev_refused sign-unknown-text "it printed a certificate's name" '[ -n "$hidden" ] || echo '"'ios-device: codesign said" 'echo "$line"; [ -n "$hidden" ] || echo '"'ios-device: codesign said"
+	dev_refused sign-resign-fails "its output does not hold" "'no identity found'|" ""
+	dev_refused sign-ambiguous-1 "its output does not hold" "*'ambiguous (matches '*|" ""
+	dev_refused deploy-unusable-identity "its output does not hold" "*'this identity cannot be used for signing code')" "'')"
+	dev_refused deploy-relative-data "the relative data folder garbles" 'case $data in /*) ;; *) data=$data_p ;; esac' ':'
+	dev_refused deploy-other-team "its output does not hold" 'if [ -n "$team" ] && [ "$(plutil' 'if false && [ "$(plutil'
+	dev_refused deploy-no-profile-of-team "its output does not hold" "other_team=' for the team" "unused=' for the team"
 	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
 }
 

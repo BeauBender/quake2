@@ -532,7 +532,9 @@ the check fails, or is interrupted, the profile and the signature are
 removed from the bundle again, so `install` refuses it. An identity that
 starts with a hyphen is refused (`-` is codesign's ad hoc identity).
 Nothing of the decoded profile, which holds the team's certificates, is
-printed; a failing tool's own lines are printed with the scratch
+printed; `codesign`'s own lines are printed only when they
+are one of a few known messages that name no certificate; another failing
+tool's lines are printed with the scratch
 directory, the home directory, the identity, the team and the device
 replaced by `<scratch>`, `<home>`, `<identity>`, `<team>` and `<device>`,
 and a line naming the signing certificate replaced by one fixed line; the
@@ -581,7 +583,8 @@ scripts/ios-device.sh deploy --renew-profile
   fits is used as it is, with or without the option. `--profile`
   (`IOS_PROFILE`) names a file to use instead.
 - **The signature.** The identity is the "Apple Development" one of your
-  login keychain. With several of them, name one with `--identity`
+  login keychain. With several of them, `security find-identity -v
+  -p codesigning` lists them; give the SHA-1 of one with `--identity`
   (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
   is used; after about 3 seconds of waiting the script says that a prompt may
   be on the screen.

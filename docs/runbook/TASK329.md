@@ -29,9 +29,11 @@ inference: the signing with a real identity was not repeated.
 - **Devices.** The list is read from `devicectl`'s JSON: a physical iPhone or iPad with a transport whose tunnel is not
   `unavailable`. The fields read are the older ones, which Xcode now calls deprecated and still writes. When a later Xcode
   drops them, the script says that no device is connected: read `properties.*` then.
-- **Several identities.** codesign then prints the full names of the certificates that match, in one of three forms (taken
-  from its text: `ambiguous (matches "..." and "..." in ...)`, the same with a keychain for each, and `ambiguous hash
-  specification (... or ...)`). `forward` prints one fixed line for each.
+- **What codesign says.** Its messages name certificates in more ways than one can list: two reviews each found one more. So
+  `forward_codesign` shows a line only when its whole text is in a short list of messages that name none (read from
+  `codesign` and from the messages of `Security.framework`). Several identities that fit, and one that cannot be used for
+  signing code, have a fixed line each. All other lines together become one line that says to run codesign by hand. A
+  message that people need often can be added to the list when its text is fixed.
 - **The shape.** `deploy` is a command of `scripts/ios-device.sh` and not a script of its own, since it uses that script's
   bounded run, signal cleanup, output filter and fake tools.
 - **Renewal.** `xcodebuild` builds a copy of `stuff/ios/profile-app`, an app with an empty `main`, with the bundle identifier
@@ -40,13 +42,17 @@ inference: the signing with a real identity was not repeated.
   a size is taken. A list that cannot be read means that each pak is copied; `devicectl`'s help says that it skips a file
   that was not modified.
 
-## Not shown
+## What a real run showed
 
-The self-test uses fake tools. Nothing here was run with a real identity, profile, account or device:
+On 2026-12-13, on an iPad that had the game already: the device was chosen, the existing profile taken, and the build, the
+signing, the install and the copy ended with 0 in 37 s. The line about the keychain prompt was printed. The real list of
+files was read, and the three paks were left out with "is on the device with the same size".
 
-- whether the real list of files is read (a second run then says "is on the device with the same size");
-- whether the copy makes `Documents/baseq2` before the app's first start. The help does not say. If it does not, the copy
-  fails and the message says to start the app once;
-- whether `xcodebuild` renews a profile with the template.
+Not shown yet:
 
+- whether `xcodebuild` renews a profile with the template;
+- the first copy to a device that never had the app: whether it makes `Documents/baseq2` before the app's first start. The
+  help does not say. If it does not, the copy fails and the message says to start the app once.
+
+The self-test uses fake tools.
 The template was built with `CODE_SIGNING_ALLOWED=NO`, which shows that the project is valid.
