@@ -63,7 +63,7 @@ typedef enum
  *
  * COPY when, besides, it begins with "models/", the directory it is
  * in is named "md5" ("models/<...>/md5/<file>"), it ends in .md5mesh,
- * .md5anim, .png, .tga, .pcx or .jpg (case ignored), it passes
+ * .md5anim, .md5scale, .png, .tga, .pcx or .jpg (case ignored), it passes
  * CL_UpscaleNameOk (letters, digits, '_', '-', '+', '.', '/', no empty
  * component and none that begins with '.'). A name of that shape that
  * fails CL_UpscaleNameOk is REFUSE. A name is at most

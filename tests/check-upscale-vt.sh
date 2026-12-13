@@ -50,6 +50,8 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/upscale-vt.XXXXXX") || exit 1
 trap 'chmod -R u+rwX "${tmp:?}" 2>/dev/null; rm -rf "${tmp:?}"' EXIT
@@ -500,7 +502,7 @@ fake_case()
 		*) echo "fake case $2: not in the table"; return 1 ;;
 	esac
 	fc_rc=0
-	UPSCALE_VT_ASK=0 UPSCALE_VT_REQUIRE=$5 ASAN_OPTIONS=abort_on_error=0 \
+	UPSCALE_VT_ASK=0 UPSCALE_VT_REQUIRE=$5 ASAN_OPTIONS=symbolize=0:abort_on_error=0 \
 		perl -e 'alarm shift; exec @ARGV or exit 127' "$bound" "$1" "$3" ${4:+"$4"} \
 		> "${tmp:?}/fake.out" 2>&1 || fc_rc=$?
 	if [ "$fc_rc" != "$6" ]; then
@@ -654,7 +656,7 @@ else
 fi
 
 status=0
-UPSCALE_VT_ASK=$vt_ask ASAN_OPTIONS=abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
+UPSCALE_VT_ASK=$vt_ask ASAN_OPTIONS=symbolize=0:abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
 	"$bound" "${tmp:?}/upscale_vt_test" > "${tmp:?}/run.out" 2>&1 || status=$?
 
 sed 's/^/upscale_vt_test: /' "${tmp:?}/run.out"

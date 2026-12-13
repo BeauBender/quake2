@@ -91,6 +91,17 @@ int rm_fx_run(int m, int rt_effect, unsigned has);
  */
 int rm_fx_view_mode(float asked_v, unsigned has, int rt_effect);
 
+/*
+ * FIX370: the line of a mode that runs as a lower one for want of a
+ * ray-traced effect. rm_fx_line_owed, when the mode is read: got (the mode
+ * kept) when mode (the one run) differs from it, else RM_FX_OFF.
+ * rm_fx_line_due, on every read: *owed, which it clears, so the line is
+ * said once; RM_FX_OFF, with *owed kept, while waits is not 0, that is
+ * while only a map not loaded yet can say whether an effect is on.
+ */
+int rm_fx_line_owed(int got, int mode);
+int rm_fx_line_due(int *owed, int waits);
+
 /* r_metalfx_interp's v: 1 when it is finite and not 0 and has holds the interpolator, else 0 */
 int rm_fx_interp(float v, unsigned has);
 
