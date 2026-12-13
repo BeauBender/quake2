@@ -331,12 +331,17 @@ verdict()
 scratch()
 {
 	mkdir -p "${1:?}/$MDIR" "${1:?}/$SHIM"
-	cp -R "$MDIR/" "${1:?}/$MDIR"
-	cp -R "$SHIM/" "${1:?}/$SHIM"
+	cp -R "$MDIR/." "${1:?}/$MDIR"
+	cp -R "$SHIM/." "${1:?}/$SHIM"
 }
 
 fail=0
+: > "${tmp:?}/paired"
 out=$(verdict .)
+# nothing was read, so there is no verdict to hold the mutants against
+case "$out" in
+	"./src: a path with white space"*) echo "check-metal-struct-copies: $out"; exit 1 ;;
+esac
 npairs=$(wc -l < "${tmp:?}/paired" | tr -d ' ')
 if [ -n "$out" ]; then
 	echo "check-metal-struct-copies: a shader copies a header's struct, or a shared struct's assertions are missing or disagree:"

@@ -77,9 +77,11 @@ rule does not look at them; neither is named in the check.
   assertions.
 - A new pair whose names differ in another way, until it has its rows in `ASSERTS`. It is passed over if its directory
   has another pair.
+- A host struct outside its shader's directory. It is passed over if that directory already has a pair.
 - A struct defined inside another struct.
 - An `#include` that follows a block comment on its own line.
-- An `#elif` between `#ifndef __METAL_VERSION__` or `#if 0` and its `#else`: the lines after it are read as a shader's.
+- An `#elif` between `#ifdef __METAL_VERSION__` and its `#else`: the lines after the `#else` are read, though no shader
+  compiles them, so an `#include` there that resolves to nothing is refused.
 - A struct the host fills as plain numbers or as an unnamed struct: `rm_uniforms2d`, `rm_params2d`, `rm_uniforms_blit`,
   `rm_uniforms_show`, `rm_rtdir_geom`, `rm_rtw_geom` and `rm_rts_mapn`. There is no host type to assert.
 - `rm_rtw_texs`, the argument buffer: the encoder that writes it is made from the shader's own function.
