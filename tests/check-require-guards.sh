@@ -514,6 +514,12 @@ mutated() {
 }
 nmut=0
 nskip=0
+# cutshort <name> <status>: the mutant's run ended by the supervisor, not by
+# the check: it neither accepts nor refuses the mutant, so it fails here.
+cutshort() {
+	_why=$(unsound "$2") || return 1
+	bad "mutant $1: $_why; the run proves nothing"
+}
 # refused <name> <dir> <check> <force> <variable> [<test>]: the case accepts
 # the unmutated copy in the mutant's tree (the control) and refuses the
 # mutant. With the mutants left out it counts the mutant, written, and runs
@@ -534,7 +540,9 @@ refused() {
 	fi
 	# shellcheck disable=SC2086
 	_st=0; run "$_md.log" "$_md" "$_mc" "$_mf" "$_mv" $_mt || _st=$?
-	if _why=$(judged "$_md.log" "$_st" "$_mv" "$_mt"); then
+	if cutshort "$_mn" "$_st"; then
+		return 0
+	elif _why=$(judged "$_md.log" "$_st" "$_mv" "$_mt"); then
 		tail -n 5 "$_md.log"
 		bad "mutant $_mn: the case accepts it (status $_st, with the guard's message)"
 	else
@@ -571,7 +579,9 @@ if mutated "$_d" check-bench.sh; then
 	_st=0
 	if [ -z "$mskip" ]; then
 		run "$_d.both" "$_d" check-bench.sh linux CHECK_BENCH_REQUIRE t_freq t_probe_first || _st=$?
-		if [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
+		if cutshort "probe-first (with t_freq)" "$_st"; then
+			:
+		elif [ "$_st" -eq 0 ] || ! grep -qF 't_freq: CHECK_BENCH_REQUIRE=1 and' "$_d.both"; then
 			bad "mutant probe-first: run with t_freq too, it does not fail on t_freq's guard (status $_st); the old case's blind spot is not shown"
 		fi
 	fi
@@ -636,7 +646,9 @@ else
 		bad "mutant probe-any: the control (the unmutated copy in the same tree) $_why; the tree, not the mutant, decides"
 	else
 		_ms=0; latch "$_d.log" "$_d" check-ref-metal.sh 1 - || _ms=$?
-		if _why=$(ignored "$_d.log" "$_ms"); then
+		if cutshort probe-any "$_ms"; then
+			:
+		elif _why=$(ignored "$_d.log" "$_ms"); then
 			tail -n 5 "$_d.log"
 			bad "mutant probe-any: the plain nonce case accepts it (status $_ms)"
 		else
