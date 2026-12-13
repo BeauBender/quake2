@@ -97,7 +97,7 @@ it on and where it is documented; cvars are described in
 * **iPhone and iPad.** `make ios` builds an app for the simulator and
   `make ios IOS_SDK=iphoneos` an unsigned device build that
   `scripts/ios-device.sh` signs with your own developer identity and
-  installs. The game, `ref_metal` and the vendored SDL3 are linked into one
+  installs; its `deploy` command does all of it and copies the game data. The game, `ref_metal` and the vendored SDL3 are linked into one
   executable. Touch controls (a move stick, a look stick and buttons, drawn
   inside the safe area), a physical gamepad, and the game data from the
   Files app are in; `in_touch` turns the touch controls on or off. The

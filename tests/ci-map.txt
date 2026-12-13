@@ -274,7 +274,7 @@ mutants check-ci-map.sh scripts/bench/core/common.sh
 # check-ios: its mutants are scratch objects, plists and make arguments, run
 # through the assertions of the check itself (refused, mk_refused): they read
 # the Makefile's parse (make -n), the Info.plist templates and the SDL 3
-# rules.
+# rules. The others are copies of scripts/ios-device.sh with one line changed.
 # The real builds, the self-tests of scripts/ios-sim.sh and ios-device.sh and
 # the good samples run whatever the switch says
 mutants check-ios.sh tests/check-ios.sh
@@ -282,6 +282,7 @@ mutants check-ios.sh Makefile
 mutants check-ios.sh stuff/ios/*
 mutants check-ios.sh stuff/macos/*
 mutants check-ios.sh third_party/sdl3.make
+mutants check-ios.sh scripts/ios-device.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
