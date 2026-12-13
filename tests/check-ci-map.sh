@@ -15,7 +15,12 @@
 #     group holds at least check-metalfx-report, check-bench,
 #     check-bounded-run, check-gate-parallel, check-require-guards and
 #     check-bench-entry; the ios group is check-ios.sh alone. The selector
-#     reads the map without an error.
+#     reads the map without an error. TASK326: the names of
+#     tests/ci-checks.txt, and those of the map's "fast" and "fast2" lines
+#     taken as the one list they are, are in LC_ALL=C order, so a missing or
+#     a second line is seen by eye. The map's "harness", "mutants", "all",
+#     "full" and "product" lines are not held to an order: they stand in
+#     sections, each under the comment that says why.
 # (b) The workflows. macos.yml runs on a push to main, on a pull request and
 #     on a schedule; its invariants_macos job has the matrix group [fast,
 #     fast2, ios], with no include or exclude and fail-fast false, and the step
@@ -98,7 +103,8 @@
 #     on one line, as [ "${CHECK_<NAME>_MUTANTS:-}" = 0 ] (unset runs every
 #     mutant), and every file its mutants change (read from the check) is
 #     matched by one of its "mutants" globs or a "full" glob; so is each
-#     file the mutants of the fast check-grant change (FIX316 round 1).
+#     file the mutants of check-grant (FIX316 round 1) and of check-ios
+#     (TASK326) change.
 #     FIX316: a check that reads its switch has a "mutants" line; one whose
 #     tests copy a scripts/lib/ file into a tree has a "mutants" or "full"
 #     glob for it; every file of scripts/lib/ is named by a glob of a named
@@ -166,7 +172,7 @@ FAST_MUT_CHECKS="check-ref-metal.sh check-ci-map.sh check-ios.sh check-grant.sh"
 # of those, the ones whose mutated files mutfiles reads from the check, so
 # that (f)'s glob rule holds for them as for MUT_CHECKS (FIX316 round 1);
 # the mutants of the others edit scratch copies, mapped by hand
-FAST_MUTFILES="check-grant.sh"
+FAST_MUTFILES="check-grant.sh check-ios.sh"
 # the one concurrency group of both workflows
 GROUP="\${{ github.workflow }}-\${{ github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}"
 
@@ -265,6 +271,21 @@ mutfiles() {
 		check-grant.sh)
 			# each mutant is a sed of $src, the grant's source (src=$root/...)
 			awk '/^src=\$root\// { s = substr($0, 11) } /^\tmutant / { print s }' "$r/tests/$n"
+			;;
+		check-ios.sh)
+			# the plist templates it fills or refuses, the SDL 3 rules it
+			# copies, and the Makefile mk_refused parses
+			awk '
+				/^[[:space:]]*#/ { next }
+				/^mk_refused / { print "Makefile" }
+				{
+					l = $0
+					while (match(l, /(stuff\/[A-Za-z0-9_.\/-]+\.plist\.in|third_party\/sdl3\.make)/)) {
+						print substr(l, RSTART, RLENGTH)
+						l = substr(l, RSTART + RLENGTH)
+					}
+				}
+			' "$r/tests/$n"
 			;;
 	esac | sort -u | while IFS= read -r f; do
 		# (a directory is one mutant's own scratch entry, not a file it changes)
@@ -580,6 +601,11 @@ static_ok() {
 	names "$r/tests/ci-checks.txt" ci > "$tmp/s.ci"
 	names "$r/tests/ci-local-only.txt" local > "$tmp/s.lo"
 	mapped "$m" > "$tmp/s.map"
+	# the order of the two lists (TASK326)
+	n=$(sed 's/#.*//' "$r/tests/ci-checks.txt" | awk 'NF { print $1 }' | LC_ALL=C sort -c 2>&1) ||
+		{ echo "tests/ci-checks.txt is not in LC_ALL=C order at ${n##*disorder: }"; sf=1; }
+	n=$(sed 's/#.*//' "$m" | awk '$1 == "fast" || $1 == "fast2" { print $2 }' | LC_ALL=C sort -c 2>&1) ||
+		{ echo "the fast and fast2 lines of $MAP are not in LC_ALL=C order at ${n##*disorder: }"; sf=1; }
 	# the selector reads the map
 	# shellcheck disable=SC2046 # the names have no blank
 	if ! bash "$r/$SEL" "$m" ios - $(cat "$tmp/s.ci") > /dev/null 2> "$tmp/s.err"; then
@@ -1636,7 +1662,8 @@ tree() {
 		mutfiles . "$n"
 	done | sort -u | while IFS= read -r f; do
 		case $f in missing:* | tests/*) continue ;; esac
-		mkdir -p "$1/${f%/*}" && cp "$f" "$1/$f"
+		case $f in */*) mkdir -p "$1/${f%/*}" ;; esac
+		cp "$f" "$1/$f"
 	done
 	cp .github/workflows/macos.yml .github/workflows/codeql.yml "$1/.github/workflows/"
 	cp .github/rulesets/main-protect.json "$1/.github/rulesets/"
@@ -1878,6 +1905,23 @@ mut tests/check-ios.sh 'if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi' '
 refused ios-default-off static "tests/check-ios.sh does not read CHECK_IOS_MUTANTS"
 mut "$MAP" 'mutants check-ios.sh tests/check-ios.sh' ''
 refused ios-own-file-dropped static 'no "mutants check-ios.sh tests/check-ios.sh" line'
+# TASK326: a file check-ios's mutants read that no glob matches, and each of
+# the two lists out of order (the map's two groups are one list)
+mut "$MAP" 'mutants check-ios.sh stuff/macos/*' ''
+refused ios-macos-unmapped static 'the mutants of check-ios.sh change stuff/macos/Info.plist.in, which no'
+mut "$MAP" 'mutants check-ios.sh Makefile' ''
+refused ios-makefile-unmapped static 'the mutants of check-ios.sh change Makefile, which no'
+# late <file> <line>: that one line moved to the end of the file
+late() {
+	mut "$1" "$2" ''
+	printf '%s\n' "$2" >> "$tmp/mut/$1"
+}
+late tests/ci-checks.txt check-autorelease-pool.sh
+refused checks-unsorted static 'tests/ci-checks.txt is not in LC_ALL=C order at check-autorelease-pool.sh'
+late "$MAP" 'fast check-autorelease-pool.sh'
+refused map-unsorted static 'are not in LC_ALL=C order at check-autorelease-pool.sh'
+late "$MAP" 'fast2 check-macos-app.sh'
+refused map-unsorted-fast2 static 'are not in LC_ALL=C order at check-macos-app.sh'
 # ci-checks.sh: the environment's switch kept, a stranger or a name twice
 # trusted
 mut scripts/ci-checks.sh '	unset "$v"' '	:'
