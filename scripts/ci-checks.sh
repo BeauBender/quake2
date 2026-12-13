@@ -121,18 +121,22 @@ if [ -n "$group" ]; then
 	cands=" $* "
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-checks.XXXXXX")
 	changed=-
+	base=
 	if [ "${GITHUB_EVENT_NAME-}" = pull_request ]; then
 		# the checkout of a pull request is the merge of its head into its
 		# base: HEAD^1 is the base, and the change is HEAD^1..HEAD
 		if git rev-parse -q --verify 'HEAD^2^{commit}' > /dev/null 2>&1 &&
 			git diff --no-renames --no-relative --name-only -z 'HEAD^1' HEAD > "$tmp/changed" 2> /dev/null; then
 			changed=$tmp/changed
+			base=HEAD^1
 		else
 			echo "$me: $group: the change cannot be read (HEAD is not a merge commit, or git failed); every check of the group runs" >&2
 		fi
 	fi
 	ok=1
-	if bash scripts/ci-select.sh tests/ci-map.txt "$group" "$changed" "$@" > "$tmp/sel"; then
+	# (--base: a change that only adds lines to the two lists is judged by the
+	# base's map, as in scripts/test.sh; PERF5)
+	if bash scripts/ci-select.sh tests/ci-map.txt "$group" "$changed" ${base:+--base "$base"} "$@" > "$tmp/sel"; then
 		set --
 		while IFS= read -r n || [ -n "$n" ]; do
 			case $cands in *" $n "*) ;; *) ok=0; break ;; esac
@@ -150,7 +154,7 @@ if [ -n "$group" ]; then
 	if [ "$ok" = 1 ] && [ "$changed" != - ]; then
 		# (the candidates go unquoted: set -f, and each holds no blank)
 		# shellcheck disable=SC2086
-		if bash scripts/ci-select.sh tests/ci-map.txt mutants "$changed" $cands > "$tmp/mut"; then
+		if bash scripts/ci-select.sh tests/ci-map.txt mutants "$changed" --base "$base" $cands > "$tmp/mut"; then
 			while IFS= read -r n || [ -n "$n" ]; do
 				case $cands in *" $n "*) ;; *) muts=-; break ;; esac
 				case " $muts " in *" $n "*) muts=-; break ;; esac

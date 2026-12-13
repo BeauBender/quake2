@@ -3,6 +3,8 @@
 `docs/runbook/TASK36.md` is not on `main` yet (it is on `origin/task36`), so the Info-ZIP and miniz entries are
 still in `LICENSE` here and are TASK36's. This card judged the entries TASK36 listed as stale.
 
+Info-ZIP's entry and licence text were removed later, with a check on the list: [FIX352](FIX352.md).
+
 ## Verdicts
 
 | Entry | Verdict | Reason | Proof |
