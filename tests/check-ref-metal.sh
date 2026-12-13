@@ -340,7 +340,8 @@ cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$
 #   mtl_later <what the failure says> <compile function> <file.metal>
 # starts the function on a copy of the file, with a directory of its own as $tmp, and mtl_wait waits for all
 # that were started, reads each status and reports a failure with the compiler's output. At most $jobs run
-# at a time, the number the build of ref_metal below gives to make. Every group ends with mtl_wait.
+# at a time, the number the build of ref_metal below gives to make. A group
+# calls mtl_wait after its mutants, before it compiles anything itself.
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 [ "$jobs" -le 4 ] || jobs=4
 ml_new=0 ml_old=0 ml_pids=""
@@ -5755,18 +5756,32 @@ seg 7.87 "; shadows at their scale $shlo_kpins kernel pins with $shlo_kmut kerne
 # the default 0.5, the divisor left at 1, divisor 1 passed).
 wlo_kpins=0 wlo_kmut=0 wlo_bmut=0 wlo_metal=""
 wlo_f=$rm_dir/rm_rtwater.metal
+# a unit whose preprocessed text is that of the clean file's, which compiled first, is not compiled again (PERF8):
+# a mutant of the reduced-size kernels changes nothing in the two other units
+wlo_clean=${tmp:?}/wlo-clean
 wlo_compile() { # <rm_rtwater.metal>: 0 when it compiles as the Makefile compiles rm_rtwater_lo.metal, rm_rtwater_rs.metal and itself
 	rm -rf "${tmp:?}/wlo"
 	mkdir -p "${tmp:?}/wlo"
 	cp "$1" "${tmp:?}/wlo/rm_rtwater.metal"
 	cp "$rm_dir/rm_rtwater_lo.metal" "$rm_dir/rm_rtwater_rs.metal" "${tmp:?}/wlo/"
-	xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater_lo.metal" -o "${tmp:?}/wlo.air" \
-		> "${tmp:?}/metal.out" 2>&1 &&
-		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater_rs.metal" -o "${tmp:?}/wlo-rs.air" \
-			>> "${tmp:?}/metal.out" 2>&1 &&
-		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater.metal" -o "${tmp:?}/wlo-stock.air" \
-			>> "${tmp:?}/metal.out" 2>&1
+	for wlo_u in rm_rtwater_lo rm_rtwater_rs rm_rtwater; do
+		if xcrun -sdk macosx metal -E -P -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" > "${tmp:?}/wlo/$wlo_u.i" 2> /dev/null &&
+			cmp -s "${tmp:?}/wlo/$wlo_u.i" "$wlo_clean/$wlo_u.i"; then
+			continue
+		fi
+		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" -o "${tmp:?}/wlo.air" \
+			> "${tmp:?}/metal.out" 2>&1 || return 1
+	done
 }
+if [ -n "$rtp_metal" ]; then
+	if wlo_compile "$wlo_f"; then
+		wlo_metal=1
+		mv "${tmp:?}/wlo" "$wlo_clean"
+	else
+		cat "${tmp:?}/metal.out"
+		bad "rm_rtwater_lo.metal or rm_rtwater.metal does not compile"
+	fi
+fi
 wlo_in() { # <function> <regex> <text>: stdin with the regex's first match on each line of the function's body replaced
 	awk -v fn="$1" -v from="$2" -v to="$3" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { sub(from, to) } { print }'
 }
@@ -5952,14 +5967,6 @@ if [ -z "$(wlo_rok "$wlo_f" rm_rtw_lo_rok)" ] ||
 	bad "rm_rtwater.metal: rm_rtw_lo_rok is not rm_rtwdenoise.metal's rm_rtd_rok"
 fi
 mtl_wait
-if [ -n "$rtp_metal" ]; then
-	if wlo_compile "$wlo_f"; then
-		wlo_metal=1
-	else
-		cat "${tmp:?}/metal.out"
-		bad "rm_rtwater_lo.metal or rm_rtwater.metal does not compile"
-	fi
-fi
 # the back end and the scene
 wlo_b=$rm_dir/rmb_rtwater.m wlo_s=$rm_dir/rm_rtwaterscene.c
 wlo_ln='const unsigned long ln = (div > 1) ? (unsigned long)mtl_rtup_size((unsigned)w, div) * mtl_rtup_size((unsigned)h, div) :'
@@ -6690,6 +6697,7 @@ iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
+mtl_wait
 if [ "$mskip" = 1 ]; then
 	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
 fi
