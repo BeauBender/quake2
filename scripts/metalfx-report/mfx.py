@@ -837,8 +837,25 @@ def diff_frames(ctx, a, b):
 PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
 
 
+# what the engine logs where r_metalfx 3 is asked for and no ray-traced effect is (RM_FX_Read), and the cvars that
+# turn one on, with the presentation that brings its own
+NO_EFFECT_LINE = "ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)"
+EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presentation")
+
+
+def declare_no_effect(body):
+    """body, naming NO_EFFECT_LINE as its log-line when it asks for r_metalfx 3 and turns on no effect: scripts/pins.sh
+    record refuses a run that logs a fallback its scenario does not name (FIX365), and this one is what the row measures.
+    A scenario that names a line of its own keeps it: the format takes one."""
+    sets = dict(m.groups() for m in map(SET_LINE_RE.fullmatch, body.splitlines()) if m)
+    if not same_value("3", sets.get("r_metalfx", "0")) or any(not same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS) \
+            or re.search(r"^// log-line ", body, re.M):
+        return body
+    return "// log-line " + NO_EFFECT_LINE + "\n" + body
+
+
 def scenario_body(scen_dir, scen_name, sets):
-    """The scratch scenario of one record: the scenario's file, then the option's cvars."""
+    """The scratch scenario of one record: the scenario's file, then the option's cvars, and the fallback the two ask for."""
     body = "// scratch scenario of scripts/metalfx-report.sh, deleted when it ends\n"
     with open(os.path.join(scen_dir, scen_name + ".cfg")) as f:
         body += f.read()
@@ -846,7 +863,7 @@ def scenario_body(scen_dir, scen_name, sets):
         body += "\n"
     for k, v in sets:
         body += "set %s %s\n" % (k, v)
-    return drop_overridden_sets(body)
+    return declare_no_effect(drop_overridden_sets(body))
 
 
 SET_LINE_RE = re.compile(r"set\s+(\S+)\s+(\S+)\s*")
@@ -923,7 +940,8 @@ def record(ctx, scen_name, base_sets, sets, tag):
         if cfg in ctx.scratch_cfgs:
             ctx.scratch_cfgs.remove(cfg)
     if rc != 0:
-        raise RuntimeError("pins.sh record %s failed: %s" % (name, out.strip()[-300:]))
+        out = out.strip()  # the reason leads, a path may follow it: a long message keeps both ends
+        raise RuntimeError("pins.sh record %s failed: %s" % (name, out if len(out) <= 300 else out[:200] + " ... " + out[-95:]))
     dirs = [d for d in sorted(os.listdir(os.path.join(ctx.store, name, "metal")))
             if os.path.isfile(os.path.join(ctx.store, name, "metal", d, "complete"))]
     if len(dirs) != 1:
@@ -1022,18 +1040,26 @@ def clear_scratch_cfgs(scen_dir):
             os.unlink(p)
 
 
+# what the engine logs where the device lacks what a cvar asks for, so that the cvar is read as another value. The cvar
+# itself may keep the value that was asked for (r_rt_denoiser does), so the read-back does not show it
+DEVICE_LACKS_RE = re.compile(r"ref_metal: [^\r\n]* is not supported on this device, it reads [^\r\n]*")
+
+
 def probe_options(ctx, options, rows, work):
-    """(ok_opts, skipped): the options of rows whose values the engine reads back as asked. An
-    option whose probe run fails is skipped with the reason, and the others go on."""
+    """(ok_opts, skipped): the options of rows whose values the engine reads back as asked and does not say that it reads
+    as others. An option whose probe run fails is skipped with the reason, and the others go on."""
     ok_opts, skipped, byid = {}, [], {o["id"]: o for o in options}
     for oid in sorted({r[0] for r in rows}, key=[o["id"] for o in options].index):
         o = byid[oid]
         try:
-            cv, _ = probe(ctx, o["set"], os.path.join(work, "probe-%s.log" % oid))
+            cv, text = probe(ctx, o["set"], os.path.join(work, "probe-%s.log" % oid))
         except RuntimeError as e:
             skipped.append((oid, "*", ("probe failed: %s" % e).replace("\t", " ").replace("\n", " ")[:300]))
             continue
         good, why = accepted(o["set"], cv)
+        lacks = DEVICE_LACKS_RE.search(text)
+        if good and lacks:
+            good, why = False, lacks.group(0).strip()
         if good:
             ok_opts[oid] = o
         else:
@@ -1225,9 +1251,17 @@ def _run(a, ctx, rdir, work, host, date, errors):
                         row[oid]["in"] = "%sx%s" % (st[-1][0], st[-1][1])
                         row[oid]["out"] = "%sx%s" % (st[-1][2], st[-1][3])
             # the quality: one seeded record of each, against the native record
+            # (an option whose record fails or is refused loses its own row; without the native one nothing can be compared)
             pins = {}
             for oid, sets in opts:
-                pins[oid] = record(ctx, sc, sc_sets, sets, oid)
+                try:
+                    pins[oid] = record(ctx, sc, sc_sets, sets, oid)
+                except RuntimeError as e:
+                    if oid == "native":
+                        raise
+                    errors.append("%s %s: %s" % (sc, oid, e))
+                    results[(oid, sc)] = {"error": str(e)}
+            opts = [o for o in opts if o[0] in pins]
             nat = frames_by_index(pins["native"])
             if not nat:
                 raise RuntimeError("the native record of %s holds no frames" % sc)
