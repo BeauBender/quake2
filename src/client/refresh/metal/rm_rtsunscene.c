@@ -66,7 +66,6 @@ static cvar_t *r_rt_sun_angles;
 static cvar_t *r_rt_sun_show;
 static cvar_t *r_rt_sun_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
-static cvar_t *r_rt_stage;      /* TASK25: 1 asks for the render stage (development; default 0) */
 
 static rm_rtsun_entry_t sun_table[RM_RTSUN_TABLE_MAX];
 static int sun_ntable;
@@ -97,7 +96,6 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	r_rt_sun_show = ri.Cvar_Get("r_rt_sun_show", "0", 0);
 	r_rt_sun_scale = ri.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
-	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	sun_device = caps->raytracing != 0;
 	sun_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	sun_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
@@ -382,7 +380,7 @@ RM_RTSun_View(const rm_view_t *view)
 	/* TASK25: the rays in a fragment pass, or the compute dispatch, as the back end took it; RM_RTSun_Drawn says which */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
-		const int asked = rm_rtg_stage_sun(RM_Effect(r_rt_stage), sun_path, v.div, acc, &why);
+		const int asked = rm_rtg_stage_sun(RM_RT_StageAsked(), sun_path, v.div, acc, &why);
 		const int ready = rmb_rtsun_set_stage(asked == RM_RTG_STAGE_RENDER);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 
@@ -398,7 +396,7 @@ RM_RTSun_Drawn(void)
 	const int key = rm_rtg_stage_key(sun_stage, sun_why, 1);
 	char line[RM_STATS_LINE];
 
-	if (!sun_viewed || !rm_rtg_stage_due(sun_stage, rmb_rtsun_drew_rs(), key, sun_stage_said))
+	if (!sun_viewed || !rm_rtg_stage_due(sun_stage, rmb_rtsun_ran(), key, sun_stage_said))
 	{
 		return;
 	}
