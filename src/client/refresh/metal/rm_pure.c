@@ -1167,7 +1167,8 @@ rm_tint_color(float *rgba, const float *rgb)
 /* ---- the world (N4) ------------------------------------------------------------- */
 
 _Static_assert(offsetof(rm_wvert_t, pos) == 0, "the position of a world vertex is at offset 0");
-_Static_assert(sizeof(rm_wvert_t) == RM_WVERT_STRIDE, "a world vertex is 48 bytes, no padding");
+_Static_assert(sizeof(rm_wvert_t) == 48, "a world vertex is 48 bytes, no padding");
+_Static_assert(RM_WVERT_STRIDE == 48, "the world vertex stride is its size");
 _Static_assert(offsetof(rm_wvert_t, uv) == 16, "the diffuse coordinates follow the position and its w");
 _Static_assert(offsetof(rm_wvert_t, lmrect) == 32, "the lightmap rectangle follows the lightmap coordinates");
 _Static_assert(RM_WVERT_STRIDE % 4 == 0, "the world vertex stride is a multiple of 4");

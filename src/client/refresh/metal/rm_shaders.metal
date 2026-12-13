@@ -48,6 +48,8 @@ struct rm_vertex2d
 	float4 color;
 };
 
+static_assert(sizeof(rm_vertex2d) == 48, "rmb_vert2d_t's 48 bytes");
+
 struct rm_uniforms2d
 {
 	float4x4 mvp;
@@ -136,12 +138,16 @@ struct rm_wvert
 	float4 lmrect;
 };
 
+static_assert(sizeof(rm_wvert) == 48, "rm_wvert_t's 48 bytes");
+
 /* rmb_uniforms3d_t */
 struct rm_uniforms3d
 {
 	float4x4 mvp;
 	float4 color;
 };
+
+static_assert(sizeof(rm_uniforms3d) == 80, "rmb_uniforms3d_t's 80 bytes");
 
 /* the shim's mgl_varying, member for member, so the interpolation is laid out as the shim's */
 struct rm_varying3d
@@ -189,6 +195,9 @@ struct rm_uniforms_lm
 	uint slice;
 	uint filter;     /* metal_lightmap_filter: 0 bilinear, 1 bicubic */
 };
+
+/* the start of rmb_uniforms_lm_t: its last field, flat, is rm_gbuf.metal's alone */
+static_assert(sizeof(rm_uniforms_lm) == 16, "rmb_uniforms_lm_t up to flat");
 
 static mtl_rgba_t
 rm_rgba(float4 v)
@@ -302,6 +311,8 @@ struct rm_avert
 	float2 pad;
 	float4 color;
 };
+
+static_assert(sizeof(rm_avert) == 48, "rm_avert_t's 48 bytes");
 
 vertex rm_varying3d
 rm_vertex_alias(uint vid [[vertex_id]],
