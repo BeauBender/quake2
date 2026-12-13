@@ -31,6 +31,10 @@ every box unticked, so a ticked box said nothing either.
    request, the loop's ship path, `gh issue close` or the web UI.
 4. A pull request that closes a card is red until that card's criteria all
    have verdicts, so the gap shows before the merge, not after.
+   The same check is red when the pull request's title is a card id followed
+   by a stock phrase ("swarm lane") or by fewer than 15 characters, since the
+   title becomes the commit's subject on `main` (FIX351,
+   [runbook](../runbook/FIX351.md)).
 5. A card closed as not planned or as a duplicate, a promoted card, and an
    issue with no `state:*` label are not checked.
 
