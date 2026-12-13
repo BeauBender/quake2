@@ -298,8 +298,8 @@ CL_UpscaleStepMakeDirs(void *ctx, const char *path)
 	upscale_job_t *job = ctx;
 
 	/* FS_CreatePathChecked refuses a ".." below the write directory; one
-	   in the write directory itself is refused here, as FS_CreatePath
-	   refuses it */
+	   in the write directory itself is refused here, "a..b" too, which
+	   FS_CreatePathTry takes */
 	if (strstr(path, ".."))
 	{
 		return 0;
