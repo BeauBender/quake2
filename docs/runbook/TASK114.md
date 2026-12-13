@@ -129,7 +129,7 @@ mode 3 where its cvars ask for `r_metalfx 3` and turn on no ray-traced effect, a
 file names, so `world-metalfx3` is measured with every mode. Where it would have to name that line and the scenario names
 another one, the option is skipped before the first run, since `scripts/pins.sh` takes one line. This is the generator's own
 reading of the cvars. With the sun as the only effect, a GPU with ray tracing logs the line only on a map with
-under 2 % sky ([FIX370](FIX370.md)), and `demo1.dm2` has more, so the mode 3 rows of `rt-sun`, `rt-sun-half` and `rt-sun-stage1` are
+under 2 % sky or with `r_rt_sun_show 1` ([FIX370](FIX370.md)). `demo1.dm2` has more sky and no scenario sets that cvar, so the mode 3 rows of `rt-sun`, `rt-sun-half` and `rt-sun-stage1` are
 measured. For `retro`, `retro-filter` and the `rtprimary-`
 scenarios the rows do not compare the modes. The verdict of each scenario is in [FIX368](FIX368.md).
 

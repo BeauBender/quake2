@@ -851,8 +851,8 @@ EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presenta
 def runs_as_two(body):
     """Whether body asks for r_metalfx 3 and turns on none of EFFECT_CVARS. This is the script's own model of where the mode
     runs as 2, read from the cvars, and not what the engine logs: with r_rt_sun as the only effect the engine logs
-    NO_EFFECT_LINE on a map with under 2 % sky (FIX370) and on a GPU without ray tracing, and this says False. The report's
-    demo1.dm2 has more sky."""
+    NO_EFFECT_LINE on a map with under 2 % sky (FIX370), with r_rt_sun_show 1 and on a GPU without ray tracing, and this
+    says False. The report's demo1.dm2 has more sky, and no scenario sets r_rt_sun_show."""
     sets = dict(m.groups() for m in map(SET_LINE_RE.fullmatch, body.splitlines()) if m)
     return same_value("3", sets.get("r_metalfx", "0")) and all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)
 
