@@ -281,6 +281,113 @@ else
 	echo "check-ref-metal: $cc cannot build with ASAN and UBSAN; running without them"
 fi
 
+# PERF8 (docs/runbook/PERF8.md): most test programs are built many times with one file changed, so
+#   cco <the arguments of $cc, with -o <program>, the sources and the libraries>
+# builds each source to an object and links them, and takes an object it built before for a source that
+# reads the same: the same options and, byte for byte, the same preprocessed text, which holds the source, every
+# header it includes and their paths. So a mutant of a source, of a header or of an included .c file is
+# always compiled, and so is all that reads it. Anything that fails is built again by $cc in one command,
+# whose messages and status are the answer; so is an argument with a blank in it.
+mkdir "${tmp:?}/obj"
+cco() {
+	co_want="" co_flags="" co_key="" co_in="" co_out="" co_objs=""
+	for co_a in "$@"; do
+		case $co_a in *[[:space:]]*) $cc "$@"; return ;; esac
+		case $co_want$co_a in
+			-o|-include|-framework|-weak_framework) co_want="$co_a " ;;
+			"-o "*) co_out=$co_a co_want="" ;;
+			"-include "*) co_flags="$co_flags $co_want$co_a" co_want="" ;;
+			*framework\ *) co_in="$co_in $co_want$co_a" co_want="" ;;
+			*.c|*.m|*.o|-l*) co_in="$co_in $co_a" ;;
+			# what -I finds is in the preprocessed text
+			-I*) co_flags="$co_flags $co_a" ;;
+			*) co_flags="$co_flags $co_a" co_key="$co_key $co_a" ;;
+		esac
+	done
+	for co_a in $co_in; do
+		case $co_a in
+			*.c|*.m)
+				echo "$co_key" > "${tmp:?}/obj/new.i"
+				# shellcheck disable=SC2086 # a word list
+				$cc $co_flags -E "$co_a" >> "${tmp:?}/obj/new.i" 2>/dev/null || { $cc "$@"; return; }
+				co_o=$(cksum < "${tmp:?}/obj/new.i" | tr ' ' '-')
+				co_o=${tmp:?}/obj/$co_o
+				if ! cmp -s "${tmp:?}/obj/new.i" "$co_o.i"; then
+					rm -f "$co_o.i"
+					# shellcheck disable=SC2086 # a word list
+					$cc $co_flags -c -o "$co_o.o" "$co_a" > /dev/null 2>&1 || { $cc "$@"; return; }
+					mv "${tmp:?}/obj/new.i" "$co_o.i"
+				fi
+				co_objs="$co_objs $co_o.o" ;;
+			*) co_objs="$co_objs $co_a" ;;
+		esac
+	done
+	# shellcheck disable=SC2086 # word lists
+	$cc $co_key -o "$co_out" $co_objs 2>/dev/null || $cc "$@"
+}
+# the rule above, held: an object is made again when an included file has changed
+printf '#include "k.h"\nint main(void){return K;}\n' > "${tmp:?}/obj/k.c"
+echo '#define K 0' > "${tmp:?}/obj/k.h"
+# shellcheck disable=SC2086 # flags is a word list
+cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || bad "cco does not build a program that returns 0"
+echo '#define K 3' > "${tmp:?}/obj/k.h"
+co_st=0
+# shellcheck disable=SC2086 # flags is a word list
+cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$?
+[ "$co_st" = 3 ] || bad "cco takes an old object for a source whose header has changed"
+
+# The shader compiles of the kernel mutants, side by side, as make's jobs (record 0016):
+#   mtl_later <1, or nothing without the Metal compiler> <what the failure says> <compile function> <file.metal>
+# keeps a copy of the file as one target of a makefile, which runs the function with a directory of its own as
+# $tmp and writes the status there. mtl_wait runs make and then reads the status of every target it expects: one
+# that failed or wrote none is reported. It sets ml_ok to the number of mutants that compiled (without the
+# compiler, of all that were given). At most $jobs run at a time, the number the build of ref_metal below gives to make.
+jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+[ "$jobs" -le 4 ] || jobs=4
+ml_n=0 ml_text=0 ml_ok=0
+# the compile functions, as they stand in this file
+sed -n '/^[a-z]*_compile() {/,/^}/p' "tests/${0##*/}" > "${tmp:?}/ml.sh"
+cat >> "${tmp:?}/ml.sh" <<'EOF'
+tmp=${tmp:?}/ml$1
+ml_st=0
+"$2" "$tmp/in.metal" || ml_st=$?
+echo "$ml_st" > "$tmp/status"
+exit "$ml_st"
+EOF
+mtl_later() {
+	if [ -z "$1" ]; then ml_text=$((ml_text + 1)); return; fi
+	case $3 in ""|*[!A-Za-z0-9._-]*) bad "mtl_later: '$3' is no name for a makefile"; return ;; esac
+	ml_n=$((ml_n + 1))
+	mkdir "${tmp:?}/ml$ml_n"
+	echo "$2" > "${tmp:?}/ml$ml_n/why"
+	cp "$4" "${tmp:?}/ml$ml_n/in.metal"
+	printf '.PHONY: all ml%d\nall: ml%d\nml%d:\n\t@sh "$$tmp/ml.sh" %d %s\n' "$ml_n" "$ml_n" "$ml_n" "$ml_n" "$3" >> "${tmp:?}/ml.mk"
+}
+mtl_wait() {
+	ml_ok=$ml_text ml_text=0 ml_i=0 ml_red="" ml_st=0
+	[ "$ml_n" != 0 ] || return 0
+	(
+		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
+		export tmp rm_dir wlo_clean
+		make -k -j"$jobs" -f "${tmp:?}/ml.mk" all
+	) > "${tmp:?}/ml.out" 2>&1 || ml_st=$?
+	while [ "$ml_i" != "$ml_n" ]; do
+		ml_i=$((ml_i + 1))
+		if [ "$(cat "${tmp:?}/ml$ml_i/status" 2>/dev/null)" = 0 ]; then
+			ml_ok=$((ml_ok + 1))
+		else
+			ml_red=1
+			cat "${tmp:?}/ml$ml_i/metal.out" 2>/dev/null || tail -n 30 "${tmp:?}/ml.out"
+			[ -f "${tmp:?}/ml$ml_i/status" ] || echo "its compile wrote no status:"
+			bad "$(cat "${tmp:?}/ml$ml_i/why")"
+		fi
+		rm -rf "${tmp:?}/ml$ml_i"
+	done
+	[ "$ml_st" = 0 ] || [ -n "$ml_red" ] || bad "make failed ($ml_st) on the kernel mutants, and each has the status 0"
+	rm -f "${tmp:?}/ml.mk"
+	ml_n=0
+}
+
 host=""
 # the world's tests (N4) also run what ref_metal takes from files/surf.c (with shared.c, which it
 # calls), hold the model checks to files/models.c (N7), and compare the 3D viewport with the shim's
@@ -294,7 +401,7 @@ if ! $cc $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -c -o 
 	cat "${tmp:?}/cc.out"
 	bad "src/client/refresh/files/models.c does not compile for the host test"
 # shellcheck disable=SC2086 # flags is a word list
-elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_host_test" \
+elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_host_test" \
 	tests/metal/rm_host_test.c tests/metal/rm_host_shim.c \
 	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 	src/client/refresh/gl1/metal/mgl_raster.c src/client/refresh/gl1/metal/mgl_state.c \
@@ -314,7 +421,7 @@ seg 1 "${host:-host test}"
 # the pure part of the ray tracing (RT1, TASK53): rm_rt.c with rm_pure.c, whose entity matrix it reuses
 rt=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rt_test" tests/metal/rm_rt_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rt_test" tests/metal/rm_rt_test.c \
 	"$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -332,7 +439,7 @@ seg 2 "; ray tracing ${rt:-host test}"
 # ships, with the parser, its pure parts, the cache and rm_rt.c's room for the vertices
 md5=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_md5_test" tests/metal/rm_md5_test.c \
 	"$rm_dir/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 	"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
@@ -372,7 +479,7 @@ if [ -n "$md5" ] && [ "$mskip" != 1 ]; then
 		if [ "$m_n" != 1 ]; then
 			bad "the MD5 line mutant ($mk)'s target is in rm_md5.c $m_n times, not once"
 		# shellcheck disable=SC2086 # flags is a word list
-		elif ! $cc $flags -I"$rm_dir" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/md5m/t" tests/metal/rm_md5_test.c \
+		elif ! cco $flags -I"$rm_dir" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/md5m/t" tests/metal/rm_md5_test.c \
 			"${tmp:?}/md5m/rm_md5.c" "$rm_dir/rm_md5pure.c" "$rm_dir/rm_md5cache.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
 			"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/md5.c \
 			src/common/shared/shared.c -lm > "${tmp:?}/md5m.out" 2>&1; then
@@ -424,7 +531,7 @@ seg 2.5 "; MD5 models ${md5:-host test}, $md5_mut line mutants refused"
 # the pure part of the G-buffer (RT2, TASK54): rm_gbuf.c and common/mtl_gbuf_math.h, with rm_pure.c for the alias stream
 gb=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_gbuf_test" tests/metal/rm_gbuf_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_gbuf_test" tests/metal/rm_gbuf_test.c \
 	"$rm_dir/rm_gbuf.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 	src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -442,7 +549,7 @@ seg 3 "; G-buffer ${gb:-host test}"
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
 rts=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtshadow_test" tests/metal/rm_rtshadow_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtshadow_test" tests/metal/rm_rtshadow_test.c \
 	"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -460,7 +567,7 @@ seg 4 "; shadows ${rts:-host test}"
 # rm_rtshadow.c for the view's inverse, rm_rt.c for the instances AO rays test and rm_pure.c
 ao=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtao_test" tests/metal/rm_rtao_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtao_test" tests/metal/rm_rtao_test.c \
 	"$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -490,7 +597,7 @@ rtt_tree() { # <dir>: a copy of the test and the two files, laid out as the test
 }
 rtt_build() { # <tree>: 0 when the tree's test builds
 	# shellcheck disable=SC2086 # flags is a word list
-	$cc $flags -o "$1/t" "$1/tests/metal/rm_rttemporal_test.c" "$1/src/client/refresh/metal/rm_rttemporal.c" -lm \
+	cco $flags -o "$1/t" "$1/tests/metal/rm_rttemporal_test.c" "$1/src/client/refresh/metal/rm_rttemporal.c" -lm \
 		> "${tmp:?}/cc.out" 2>&1
 }
 rtt_run() { # <tree>: 0 when the tree's test builds and passes
@@ -820,7 +927,7 @@ seg 5.5 "; temporal ${rtt:-host test}, $rtt_mutants rule mutants, $rtt_kpins ker
 # rm_rtshadow.c for the view's inverse, rm_rt.c for the instances the rays test and rm_pure.c for gl1's warp
 rtw=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtwater_test" tests/metal/rm_rtwater_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtwater_test" tests/metal/rm_rtwater_test.c \
 	"$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -840,7 +947,7 @@ seg 6 "; water ${rtw:-host test}"
 # from this directory
 rtsun=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtsun_test" tests/metal/rm_rtsun_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_rtsun_test" tests/metal/rm_rtsun_test.c \
 	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 	"$rm_dir/common/mtl_ring.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
@@ -861,7 +968,7 @@ rtdir=""
 rtdir_sky=0
 rtdir_bounce=0
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 	-o "${tmp:?}/rm_rtdir_test" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
 	"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 	"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
@@ -904,7 +1011,7 @@ if [ -n "$rtdir" ]; then
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
 			bad "the exposure-fit mutant ($dm) changed nothing"
 		# shellcheck disable=SC2086 # flags is a word list
-		elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "${tmp:?}/dirm/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
 			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
@@ -926,7 +1033,7 @@ if [ -n "$rtdir" ]; then
 	if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
 		bad "the reload mutant (lmtex-dropped) changed nothing"
 	# shellcheck disable=SC2086 # flags is a word list
-	elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+	elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 		-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "${tmp:?}/dirm/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
 		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 		"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
@@ -955,7 +1062,7 @@ rtm_tree() { # <dir>: the test, rm_rtmodel.c and the headers, laid out as the te
 }
 rtm_run() { # <tree>: 0 when the tree's test builds (1 when not) and passes (2 when not)
 	# shellcheck disable=SC2086 # flags is a word list
-	$cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_rtmodel_test.c" \
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_rtmodel_test.c" \
 		"$1/src/client/refresh/metal/rm_rtmodel.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" \
 		"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 		-lm > "${tmp:?}/cc.out" 2>&1 || return 1
@@ -1061,7 +1168,7 @@ seg 7.9 "; model light ${rtm:-host test}, $rtm_mutants of 18 mutants refused"
 rtl=""
 # no -fwrapv here: the lights parser must not overflow a signed integer, and UBSAN reports it only without it
 # shellcheck disable=SC2086 # psan is a word list
-if ! $cc -std=gnu99 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing ${psan:-} -o "${tmp:?}/rm_rtlights_test" tests/metal/rm_rtlights_test.c "$rm_dir/rm_rtlights.c" -lm \
+if ! cco -std=gnu99 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing ${psan:-} -o "${tmp:?}/rm_rtlights_test" tests/metal/rm_rtlights_test.c "$rm_dir/rm_rtlights.c" -lm \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_rtlights_test.c does not compile"
@@ -1077,7 +1184,7 @@ seg 8 "; RT data ${rtl:-host test}"
 # the pure part of the MetalFX scalers (TASK111): rm_metalfx.c alone
 fx=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_fx_test" tests/metal/rm_fx_test.c \
+if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_fx_test" tests/metal/rm_fx_test.c \
 	"$rm_dir/rm_metalfx.c" -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_fx_test.c does not compile"
@@ -1125,7 +1232,7 @@ if [ -n "$fx" ]; then
 			{ [ ! -f "${tmp:?}/fxr/common/rm_dn_reader.h" ] || cmp -s "$rm_dir/common/rm_dn_reader.h" "${tmp:?}/fxr/common/rm_dn_reader.h"; }; then
 			bad "the MetalFX mutant ($fxr) changed nothing"
 		# shellcheck disable=SC2086 # flags is a word list
-		elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/fxr/t" tests/metal/rm_fx_test.c \
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/fxr/t" tests/metal/rm_fx_test.c \
 			"${tmp:?}/fxr/rm_metalfx.c" -lm > "${tmp:?}/fxr.out" 2>&1; then
 			cat "${tmp:?}/fxr.out"
 			bad "the MetalFX mutant ($fxr) does not compile, so it tests nothing"
@@ -1163,7 +1270,7 @@ fxhost="-DYQ2OSTYPE=\"host\" -DYQ2ARCH=\"host\" -DRM_RTFX_HOST -Itests/metal"
 # the hardware gate of ray tracing (RT8, TASK60): rm_rtgate.c, with the effect table for its switches
 rtg=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags $fxhost -o "${tmp:?}/rm_rtgate_test" tests/metal/rm_rtgate_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
+if ! cco $flags $fxhost -o "${tmp:?}/rm_rtgate_test" tests/metal/rm_rtgate_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_rtgate_test.c does not compile"
@@ -1186,7 +1293,7 @@ seg 10 "; ray-tracing gate ${rtg:-host test}"
 fxg=""
 fxg_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
-if ! $cc $flags $fxhost -o "${tmp:?}/rm_fxgate_test" tests/metal/rm_fxgate_test.c "$rm_dir/rm_metalfx.c" "$rm_dir/rm_rtgate.c" \
+if ! cco $flags $fxhost -o "${tmp:?}/rm_fxgate_test" tests/metal/rm_fxgate_test.c "$rm_dir/rm_metalfx.c" "$rm_dir/rm_rtgate.c" \
 	"$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_fxgate_test.c does not compile"
@@ -1215,7 +1322,7 @@ if [ -n "$fxg" ]; then
 		if cmp -s "$rm_dir/rm_metalfx.c" "${tmp:?}/fxg/rm_metalfx.c" && cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/fxg/rm_rtgate.c"; then
 			bad "the scaler-decision mutant ($fgm) changed nothing"
 		# shellcheck disable=SC2086 # flags and fxhost are word lists
-		elif ! $cc $flags $fxhost -I"$rm_dir" -o "${tmp:?}/fxg/t" tests/metal/rm_fxgate_test.c "${tmp:?}/fxg/rm_metalfx.c" \
+		elif ! cco $flags $fxhost -I"$rm_dir" -o "${tmp:?}/fxg/t" tests/metal/rm_fxgate_test.c "${tmp:?}/fxg/rm_metalfx.c" \
 			"${tmp:?}/fxg/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/fxg.out" 2>&1; then
 			cat "${tmp:?}/fxg.out"
 			bad "the scaler-decision mutant ($fgm) does not compile, so it tests nothing"
@@ -1232,7 +1339,8 @@ fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 
 # TASK113 slice 2: the denoised scaler's wiring, pinned as text (the Objective-C has no host test): the
-# mode choice reads whether an effect is wanted, a view without an effect traced runs the temporal scaler,
+# mode choice reads whether an effect is wanted, the line of a mode 3 that runs as 2 waits for the map while only
+# the map can say whether the sun runs (FIX370), a view without an effect traced runs the temporal scaler,
 # rmb_fx_make makes the scaler with its inputs' formats, the kernel turns the G-buffer's normal and
 # albedo into its inputs, the view's camera and G-buffer reach the back end, the scaler is fed every input
 # and the inputs are the render size's, and the video menu writes the item. dn_wiring_ok <dir> reads a
@@ -1244,6 +1352,10 @@ rm_fxscene.c|fx_mode = rm_fx_view_mode(asked_v, fx_has, fx_rt);
 rm_fxscene.c|run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
 rm_fxscene.c|rmb_fx_prepare(run, &s, jitter[0]
 rm_fxscene.c|(RM_FX_EffectOn() != fx_rt)
+rm_fxscene.c|fx_owed = rm_fx_line_owed(got, fx_mode);
+rm_fxscene.c|rm_fx_line_due(&fx_owed, RM_FX_EffectWaits());
+rm_fxscene.c|return RM_RTSun_Waits() && !rm_rtfx_show_asked();
+rm_rtsunscene.c|return !r_worldmodel && r_rt_sun && rm_rtsun_wanted(
 rmb_metalfx.m|newTemporalDenoisedScalerWithDevice:rmb_device
 rmb_metalfx.m|d.normalTextureFormat = RMB_FX_DN_RGBA;
 rmb_metalfx.m|d.roughnessTextureFormat = RMB_FX_DN_ROUGH;
@@ -1282,7 +1394,7 @@ dn_menu_ok() { # <dir>: the video menu writes r_rt_denoiser from its item, and t
 dnw=0
 dn_needles > "${tmp:?}/needles.txt"
 mkdir "${tmp:?}/dnw"
-for f in rm_fxscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
+for f in rm_fxscene.c rm_rtsunscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
 cp src/client/menu/videomenu.c src/client/menu/vidrules.c "${tmp:?}/dnw/"
 if ! dn_wiring_ok "${tmp:?}/dnw" 2> "${tmp:?}/dnw.out"; then
 	cat "${tmp:?}/dnw.out"
@@ -1339,7 +1451,7 @@ seg 10.15 "; denoised scaler wiring, $dnw mutants refused"
 rst=""
 rst_mutants=0
 # shellcheck disable=SC2086 # flags and fxhost are word lists
-if ! $cc $flags $fxhost -o "${tmp:?}/rm_rtstage_test" tests/metal/rm_rtstage_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
+if ! cco $flags $fxhost -o "${tmp:?}/rm_rtstage_test" tests/metal/rm_rtstage_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm \
 	> "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_rtstage_test.c does not compile"
@@ -1438,7 +1550,7 @@ if [ -n "$rst" ]; then
 		if cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/rst/rm_rtgate.c"; then
 			bad "the stage mutant ($rsm) changed nothing"
 		# shellcheck disable=SC2086 # flags and fxhost are word lists
-		elif ! $cc $flags $fxhost -I"$rm_dir" -o "${tmp:?}/rst/t" tests/metal/rm_rtstage_test.c "${tmp:?}/rst/rm_rtgate.c" \
+		elif ! cco $flags $fxhost -I"$rm_dir" -o "${tmp:?}/rst/t" tests/metal/rm_rtstage_test.c "${tmp:?}/rst/rm_rtgate.c" \
 			"$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/rst.out" 2>&1; then
 			cat "${tmp:?}/rst.out"
 			bad "the stage mutant ($rsm) does not compile, so it tests nothing"
@@ -2366,7 +2478,7 @@ seg 10.16 "; $rp_groups Retro line groups in $rp_pins rows with $rp_mut mutants 
 pmbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	# (vidrules.c's control tables leave their trailing fields to zero, which -Wextra names)
-	$cc $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$3" tests/metal/rm_pres_menu_test.c "$1/rm_rtgate.c" \
+	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$3" tests/metal/rm_pres_menu_test.c "$1/rm_rtgate.c" \
 		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" -lm
 }
 pm=""
@@ -2431,7 +2543,7 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 # of a mode dropped from the renderer's rm_pres_decide, then from the menu's PresInForce
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
-	$cc $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
+	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
 		"$rm_dir/rm_rtfx.c" "$2" -lm
 }
 pp=""
@@ -2505,7 +2617,7 @@ seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutant
 # test without its finite test, and (FIX247) the renderer's scaler reader, common/rm_fx_reader.h, without its finite test
 rrpbuild() {
 	# shellcheck disable=SC2086 # flags is a word list
-	$cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
+	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
 		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 		src/common/shared/shared.c -lm
@@ -2591,7 +2703,7 @@ seg 10.26 "; menu and renderer value readers ${rrp:-host test}, $rrp_mutants one
 # frame sizes that include a frame that is not the safe rectangle
 rsap=""
 # shellcheck disable=SC2086 # flags is a word list
-if ! $cc $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" \
+if ! cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" \
 	-o "${tmp:?}/rm_safe_area_parity_test" tests/metal/rm_safe_area_parity_test.c src/client/input/touch.c \
 	"$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm \
 	> "${tmp:?}/cc.out" 2>&1; then
@@ -2685,7 +2797,7 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # <out>: the test built over rm_rtfx.c and rm_rtgate.c of <dir> (a scratch copy finds the headers by -I)
 fxbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
-	$cc $flags $fxhost -I"$rm_dir" -o "$2" tests/metal/rm_rtfx_test.c "$1/rm_rtfx.c" "$1/rm_rtgate.c" -lm
+	cco $flags $fxhost -I"$rm_dir" -o "$2" tests/metal/rm_rtfx_test.c "$1/rm_rtfx.c" "$1/rm_rtgate.c" -lm
 }
 rtfx=""
 if ! fxbuild "$rm_dir" "${tmp:?}/rm_rtfx_test" > "${tmp:?}/cc.out" 2>&1; then
@@ -2762,7 +2874,7 @@ elif ! "$pt" "$ptfix/good.cfg" > "${tmp:?}/pt.def" 2>&1 || ! grep -q '^r_rt_ao_r
 else
 	ptvals=$(sed -n 's/^set \([A-Za-z0-9_]*\) "\([0-9.]*\)"$/\1=\2/p' "$ptfix/good.cfg")
 	# shellcheck disable=SC2086 # flags is a word list; ptvals is name=value pairs without blanks
-	if ! $cc $flags $fxhost -include "${tmp:?}/pt.h" -o "${tmp:?}/rm_pres_table_test" tests/metal/rm_pres_table_test.c \
+	if ! cco $flags $fxhost -include "${tmp:?}/pt.h" -o "${tmp:?}/rm_pres_table_test" tests/metal/rm_pres_table_test.c \
 		"$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/cc.out" 2>&1; then
 		cat "${tmp:?}/cc.out"
 		bad "tests/metal/rm_pres_table_test.c does not compile with the rows of $pt"
@@ -3534,13 +3646,10 @@ for p in depth count nohist; do
 	esac > "${tmp:?}/rtd-kernel.metal"
 	if cmp -s "$dn" "${tmp:?}/rtd-kernel.metal"; then
 		bad "the denoiser kernel mutant ($p) changed nothing"
-	elif [ -n "$rtd_metal" ] && ! rtd_compile "${tmp:?}/rtd-kernel.metal"; then
-		cat "${tmp:?}/metal.out"
-		bad "the denoiser kernel mutant ($p) does not compile, so it tests nothing"
 	elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
 		bad "the denoiser's $p pin passes its mutant"
 	else
-		rtd_kmut=$((rtd_kmut + 1))
+		mtl_later "$rtd_metal" "the denoiser kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
 	fi
 done
 # slice 2b: the reflections' blur, rm_rtwdenoise.metal. Its call of mtl_rtd_rweight and the line that
@@ -3591,13 +3700,10 @@ for p in rdepth rdist histread histwrite rlayer rmiss; do
 	esac > "${tmp:?}/rtd-kernel.metal"
 	if cmp -s "$wdn" "${tmp:?}/rtd-kernel.metal"; then
 		bad "the reflections' blur's kernel mutant ($p) changed nothing"
-	elif [ -n "$rtd_metal" ] && ! rtd_compile "${tmp:?}/rtd-kernel.metal"; then
-		cat "${tmp:?}/metal.out"
-		bad "the reflections' blur's kernel mutant ($p) does not compile, so it tests nothing"
 	elif rtw_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
 		bad "the reflections' blur's $p pin passes its mutant"
 	else
-		rtd_kmut=$((rtd_kmut + 1))
+		mtl_later "$rtd_metal" "the reflections' blur's kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
 	fi
 done
 # TASK190 slice 2 (PM8, the card's default 10): the water scene turns the blur on with r_rt_temporal
@@ -3629,6 +3735,8 @@ else
 	fi
 fi
 [ "$mskip" = 1 ] || [ "$wsc_mut" = 2 ] || bad "the reflections' blur's presentation pin refused $wsc_mut of its 2 mutants"
+mtl_wait
+rtd_kmut=$((rtd_kmut + ml_ok))
 seg 5.6 "; denoiser ${rtd:-host test}, $rtd_mutants rule mutants, $rtd_kpins kernel pins with $rtd_kmut kernel mutants refused${rtd_metal:+ and compiled}, the blur under every presentation pinned with $wsc_mut mutants refused"
 # slice 2b, round 3: r_rt_temporal through the A/B layer. It is a tuning row, so r_rt_ab's B side carries
 # it, and both of its sites in rm_rtaoscene.c, the gate (RM_RTT_On) and the view's step (RM_RTT_ViewFor's
@@ -3658,7 +3766,7 @@ rttab_tree() { # <dir> <rm_rtaoscene.c> [<rm_main.c>]: rttab_body.c in <dir> fro
 }
 rttab_build() { # <dir>: 0 when the test builds over the dir's rttab_body.c
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
-	$cc $flags $fxhost -I"$1" -o "$1/t" tests/metal/rm_rttab_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" \
+	cco $flags $fxhost -I"$1" -o "$1/t" tests/metal/rm_rttab_test.c "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtfx.c" \
 		"$rm_dir/rm_rttemporal.c" "$rm_dir/rm_metalfx.c" -lm > "${tmp:?}/cc.out" 2>&1
 }
 rttab_run() { # <dir>: 0 when the test builds and passes
@@ -3722,7 +3830,7 @@ probe_run() {
 	# the sanitizers when (a) found the compiler has them, and the aliasing and overflow flags of the
 	# script's other builds; the warnings are -Wall -Wextra -Werror, stricter than rmb_device.m's real
 	# build on purpose (docs/runbook/TASK164.md, FIX99)
-	if ! $cc -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"${1:-$rm_dir}" -I"$rm_dir" -I"$rm_dir/header" -I. \
+	if ! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"${1:-$rm_dir}" -I"$rm_dir" -I"$rm_dir/header" -I. \
 		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_cs_probe.m "$rm_dir/rm_pure.c" "$rm_dir/rm_metalfx.c" \
 		"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1; then
@@ -3939,8 +4047,6 @@ else
 	mkdir "${tmp:?}/tree/scripts"
 	cp -R scripts/rt "${tmp:?}/tree/scripts/"
 	ln -s "$PWD/third_party/SDL3" "${tmp:?}/tree/third_party/SDL3"
-	jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
-	[ "$jobs" -le 4 ] || jobs=4
 	if ! (unset MAKEFLAGS GNUMAKEFLAGS MFLAGS; make -C "${tmp:?}/tree" -j"$jobs" ref_metal) > "${tmp:?}/build.out" 2>&1; then
 		tail -n 30 "${tmp:?}/build.out"
 		bad "make ref_metal failed"
@@ -4547,17 +4653,16 @@ for p in motion reset nolm writes; do
 		esac < "$rtp_k" > "${tmp:?}/rtp-kernel.metal"
 		if cmp -s "$rtp_k" "${tmp:?}/rtp-kernel.metal"; then
 			bad "the RT-primary temporal kernel mutant ($m) changed nothing"
-		elif [ -n "$rtp_metal" ] && ! rtp_compile "${tmp:?}/rtp-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the RT-primary temporal kernel mutant ($m) does not compile, so it tests nothing"
 		elif rtp_pin "${tmp:?}/rtp-kernel.metal" "$p"; then
 			bad "the accumulation's $p pin passes its mutant ($m)"
 		else
-			rtp_kmut=$((rtp_kmut + 1))
+			mtl_later "$rtp_metal" "the RT-primary temporal kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtp-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rtp_kmut=$((rtp_kmut + ml_ok))
 [ "$rtp_kpins" = 4 ] && { [ "$mskip" = 1 ] || [ "$rtp_kmut" = 7 ]; } ||
 	bad "rm_rtptemporal.metal holds $rtp_kpins of its 4 pins and refuses $rtp_kmut of its 7 mutants"
 # the back end, the effect row and the scene
@@ -4673,17 +4778,16 @@ for p in rename gate base nolm fit dot tagmat weapon pullback; do
 		esac < "$rtk_k" > "${tmp:?}/rtk-kernel.metal"
 		if cmp -s "$rtk_k" "${tmp:?}/rtk-kernel.metal"; then
 			bad "the model pass's kernel mutant ($m) changed nothing"
-		elif [ -n "$rtk_metal" ] && ! rtk_compile "${tmp:?}/rtk-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the model pass's kernel mutant ($m) does not compile, so it tests nothing"
 		elif rtk_pin "${tmp:?}/rtk-kernel.metal" "$p"; then
 			bad "the model pass's $p pin passes its mutant ($m)"
 		else
-			rtk_kmut=$((rtk_kmut + 1))
+			mtl_later "$rtk_metal" "the model pass's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rtk-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rtk_kmut=$((rtk_kmut + ml_ok))
 [ "$rtk_kpins" = 9 ] && { [ "$mskip" = 1 ] || [ "$rtk_kmut" = 14 ]; } ||
 	bad "rm_rtmodel.metal holds $rtk_kpins of its 9 pins and refuses $rtk_kmut of its 14 mutants"
 # the back end: the view bound with no own-light table (model-own-ray), and exactly the kernel's seven textures
@@ -4918,17 +5022,16 @@ for p in rename same gate key motion blend nolm; do
 		esac < "$rmt_k" > "${tmp:?}/rmt-kernel.metal"
 		if cmp -s "$rmt_k" "${tmp:?}/rmt-kernel.metal"; then
 			bad "the model accumulation's kernel mutant ($m) changed nothing"
-		elif [ -n "$rtk_metal" ] && ! rtk_compile "${tmp:?}/rmt-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the model accumulation's kernel mutant ($m) does not compile, so it tests nothing"
 		elif rmt_pin "${tmp:?}/rmt-kernel.metal" "$p"; then
 			bad "the model accumulation's $p pin passes its mutant ($m)"
 		else
-			rmt_kmut=$((rmt_kmut + 1))
+			mtl_later "$rtk_metal" "the model accumulation's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rmt-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rmt_kmut=$((rmt_kmut + ml_ok))
 [ "$rmt_kpins" = 7 ] && { [ "$mskip" = 1 ] || [ "$rmt_kmut" = 11 ]; } ||
 	bad "rm_rtmtemporal.metal holds $rmt_kpins of its 7 pins and refuses $rmt_kmut of its 11 mutants"
 # the back ends: rmb_rtmodel.m runs rm_rtm_temporal on the accumulated light alone and binds its inputs only
@@ -5098,17 +5201,16 @@ for p in weight hist bounds result writes; do
 		esac < "$rtpd_k" > "${tmp:?}/rtpd-kernel.metal"
 		if cmp -s "$rtpd_k" "${tmp:?}/rtpd-kernel.metal"; then
 			bad "the RT-primary filter kernel mutant ($m) changed nothing"
-		elif [ -n "$rtp_metal" ] && ! rtp_compile "${tmp:?}/rtpd-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the RT-primary filter kernel mutant ($m) does not compile, so it tests nothing"
 		elif rtpd_pin "${tmp:?}/rtpd-kernel.metal" "$p"; then
 			bad "the filter's $p pin passes its mutant ($m)"
 		else
-			rtpd_kmut=$((rtpd_kmut + 1))
+			mtl_later "$rtp_metal" "the RT-primary filter kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtpd-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rtpd_kmut=$((rtpd_kmut + ml_ok))
 [ "$rtpd_kpins" = 5 ] && { [ "$mskip" = 1 ] || [ "$rtpd_kmut" = 6 ]; } ||
 	bad "rm_rtpdenoise.metal holds $rtpd_kpins of its 5 pins and refuses $rtpd_kmut of its 6 mutants"
 # the back end: in rmb_rtdir_accumulate, the temporal dispatch, then a texture barrier, the filter's
@@ -5228,7 +5330,7 @@ for m in holdsguard holdsloop; do
 	# shellcheck disable=SC2086 # flags is a word list
 	if cmp -s "$rts_h" "$h"; then
 		bad "the shadows header mutant ($m) changed nothing"
-	elif ! $cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rtsm/t" "${tmp:?}/rtsm/tests/metal/rm_rtshadow_test.c" \
+	elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rtsm/t" "${tmp:?}/rtsm/tests/metal/rm_rtshadow_test.c" \
 		"$r/rm_rtshadow.c" "$r/rm_rt.c" "$r/rm_pure.c" "$r/common/mtl_matrix.c" "$r/common/mtl_ring.c" \
 		"${tmp:?}/rtsm/src/common/shared/shared.c" -lm > "${tmp:?}/cc.out" 2>&1; then
 		cat "${tmp:?}/cc.out"
@@ -5370,15 +5472,14 @@ for pin in "rm_rtsun_trace_lo|$sunlo_src|atpx" "rm_rtsun_temporal_lo|$sunlo_src|
 			bad "the sun's reduced-size kernel mutant ($m of $kn) changed nothing"
 		elif sunlo_pin "${tmp:?}/sunlo-kernel.metal" "$kn" "$kc"; then
 			bad "the sun's reduced-size kernel pin passes the mutant ($m of $kn)"
-		elif [ -n "$rtp_metal" ] && ! sunlo_compile "${tmp:?}/sunlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the sun's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing"
 		else
-			sunlo_kmut=$((sunlo_kmut + 1))
+			mtl_later "$rtp_metal" "the sun's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" sunlo_compile "${tmp:?}/sunlo-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+sunlo_kmut=$((sunlo_kmut + ml_ok))
 if [ -n "$rtp_metal" ]; then
 	if sunlo_compile "$sunlo_f"; then
 		sunlo_metal=1
@@ -5509,11 +5610,8 @@ else
 			bad "the shadows' rm_rts_lit mutant ($m) changed nothing"
 		elif shlo_lit "${tmp:?}/shlo-kernel.metal"; then
 			bad "the shadows' rm_rts_lit pin passes the mutant ($m)"
-		elif [ -n "$rtp_metal" ] && ! shlo_compile "${tmp:?}/shlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the shadows' rm_rts_lit mutant ($m) does not compile, so it tests nothing"
 		else
-			shlo_kmut=$((shlo_kmut + 1))
+			mtl_later "$rtp_metal" "the shadows' rm_rts_lit mutant ($m) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5575,15 +5673,14 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 			bad "the shadows' reduced-size kernel mutant ($m of $kn) changed nothing"
 		elif sunlo_pin "${tmp:?}/shlo-kernel.metal" "$kn" "$kc"; then
 			bad "the shadows' reduced-size kernel pin passes the mutant ($m of $kn)"
-		elif [ -n "$rtp_metal" ] && ! shlo_compile "${tmp:?}/shlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the shadows' reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing"
 		else
-			shlo_kmut=$((shlo_kmut + 1))
+			mtl_later "$rtp_metal" "the shadows' reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+shlo_kmut=$((shlo_kmut + ml_ok))
 if [ -n "$rtp_metal" ]; then
 	if shlo_compile "$shlo_f"; then
 		shlo_metal=1
@@ -5683,18 +5780,32 @@ seg 7.87 "; shadows at their scale $shlo_kpins kernel pins with $shlo_kmut kerne
 # the default 0.5, the divisor left at 1, divisor 1 passed).
 wlo_kpins=0 wlo_kmut=0 wlo_bmut=0 wlo_metal=""
 wlo_f=$rm_dir/rm_rtwater.metal
+# a unit whose preprocessed text is that of the clean file's, which compiled first, is not compiled again (PERF8):
+# a mutant of the reduced-size kernels changes nothing in the two other units
+wlo_clean=${tmp:?}/wlo-clean
 wlo_compile() { # <rm_rtwater.metal>: 0 when it compiles as the Makefile compiles rm_rtwater_lo.metal, rm_rtwater_rs.metal and itself
 	rm -rf "${tmp:?}/wlo"
 	mkdir -p "${tmp:?}/wlo"
 	cp "$1" "${tmp:?}/wlo/rm_rtwater.metal"
 	cp "$rm_dir/rm_rtwater_lo.metal" "$rm_dir/rm_rtwater_rs.metal" "${tmp:?}/wlo/"
-	xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater_lo.metal" -o "${tmp:?}/wlo.air" \
-		> "${tmp:?}/metal.out" 2>&1 &&
-		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater_rs.metal" -o "${tmp:?}/wlo-rs.air" \
-			>> "${tmp:?}/metal.out" 2>&1 &&
-		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/rm_rtwater.metal" -o "${tmp:?}/wlo-stock.air" \
-			>> "${tmp:?}/metal.out" 2>&1
+	for wlo_u in rm_rtwater_lo rm_rtwater_rs rm_rtwater; do
+		if xcrun -sdk macosx metal -E -P -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" > "${tmp:?}/wlo/$wlo_u.i" 2> /dev/null &&
+			cmp -s "${tmp:?}/wlo/$wlo_u.i" "$wlo_clean/$wlo_u.i"; then
+			continue
+		fi
+		xcrun -sdk macosx metal -c -I"$rm_dir" "${tmp:?}/wlo/$wlo_u.metal" -o "${tmp:?}/wlo.air" \
+			> "${tmp:?}/metal.out" 2>&1 || return 1
+	done
 }
+if [ -n "$rtp_metal" ]; then
+	if wlo_compile "$wlo_f"; then
+		wlo_metal=1
+		mv "${tmp:?}/wlo" "$wlo_clean"
+	else
+		cat "${tmp:?}/metal.out"
+		bad "rm_rtwater_lo.metal or rm_rtwater.metal does not compile"
+	fi
+fi
 wlo_in() { # <function> <regex> <text>: stdin with the regex's first match on each line of the function's body replaced
 	awk -v fn="$1" -v from="$2" -v to="$3" '$0 ~ "^" fn "\\(" { b = 1 } b && /^}/ { b = 0 } b { sub(from, to) } { print }'
 }
@@ -5738,11 +5849,8 @@ else
 			bad "the water's macro mutant ($m) changed nothing"
 		elif wlo_macros "${tmp:?}/wlo-kernel.metal"; then
 			bad "the water's macro pin passes the mutant ($m)"
-		elif [ -n "$rtp_metal" ] && ! wlo_compile "${tmp:?}/wlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the water's macro mutant ($m) does not compile, so it tests nothing"
 		else
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's macro mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5788,11 +5896,8 @@ else
 			bad "the water's traced-pixel mutant ($m) changed nothing"
 		elif wlo_atpx "${tmp:?}/wlo-kernel.metal"; then
 			bad "the water's traced-pixel check passes the mutant ($m)"
-		elif [ -n "$rtp_metal" ] && ! wlo_compile "${tmp:?}/wlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the water's traced-pixel mutant ($m) does not compile, so it tests nothing"
 		else
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's traced-pixel mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5867,11 +5972,8 @@ for pin in "rm_rtw_px_listed|listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, 
 			bad "the water's reduced-size kernel mutant ($m of $kn) changed nothing"
 		elif sunlo_pin "${tmp:?}/wlo-kernel.metal" "$kn" "$kc"; then
 			bad "the water's reduced-size kernel pin passes the mutant ($m of $kn)"
-		elif [ -n "$rtp_metal" ] && ! wlo_compile "${tmp:?}/wlo-kernel.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the water's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing"
 		else
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5885,14 +5987,8 @@ if [ -z "$(wlo_rok "$wlo_f" rm_rtw_lo_rok)" ] ||
 	[ "$(wlo_rok "$wlo_f" rm_rtw_lo_rok)" != "$(wlo_rok "$rm_dir/rm_rtwdenoise.metal" rm_rtd_rok)" ]; then
 	bad "rm_rtwater.metal: rm_rtw_lo_rok is not rm_rtwdenoise.metal's rm_rtd_rok"
 fi
-if [ -n "$rtp_metal" ]; then
-	if wlo_compile "$wlo_f"; then
-		wlo_metal=1
-	else
-		cat "${tmp:?}/metal.out"
-		bad "rm_rtwater_lo.metal or rm_rtwater.metal does not compile"
-	fi
-fi
+mtl_wait
+wlo_kmut=$((wlo_kmut + ml_ok))
 # the back end and the scene
 wlo_b=$rm_dir/rmb_rtwater.m wlo_s=$rm_dir/rm_rtwaterscene.c
 wlo_ln='const unsigned long ln = (div > 1) ? (unsigned long)mtl_rtup_size((unsigned)w, div) * mtl_rtup_size((unsigned)h, div) :'
@@ -5981,7 +6077,7 @@ seg 7.88 "; water at its scale $wlo_kpins kernel pins with $wlo_kmut kernel muta
 aofb_mut=0 aofb_pins=0 aofb_metal=""
 aofb_build() { # <mtl_rtao_math.h>: 0 when rm_rtao_test builds with mtl_shader_math.h and that header included first
 	# shellcheck disable=SC2086 # flags is a word list
-	$cc $flags -include "$rm_dir/common/mtl_shader_math.h" -include "$1" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/aofb_t" tests/metal/rm_rtao_test.c \
+	cco $flags -include "$rm_dir/common/mtl_shader_math.h" -include "$1" '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/aofb_t" tests/metal/rm_rtao_test.c \
 		"$rm_dir/rm_rtao.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
 		"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1
 }
@@ -6016,7 +6112,7 @@ sed 's/const float k = vis \* ndotl;/const float k = (vis + 0.001f) * ndotl;/' "
 # shellcheck disable=SC2086 # flags is a word list
 if cmp -s "$rm_dir/common/mtl_rtsun_math.h" "${tmp:?}/aofb_sun.h"; then
 	bad "the sun's double-count mutant changed nothing"
-elif ! $cc $flags -I"$rm_dir/common" -include "$rm_dir/common/mtl_shader_math.h" -include "${tmp:?}/aofb_sun.h" '-DYQ2OSTYPE="host"' \
+elif ! cco $flags -I"$rm_dir/common" -include "$rm_dir/common/mtl_shader_math.h" -include "${tmp:?}/aofb_sun.h" '-DYQ2OSTYPE="host"' \
 	'-DYQ2ARCH="host"' -o "${tmp:?}/aofb_s" tests/metal/rm_rtsun_test.c "$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" \
 	"$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 	"$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
@@ -6032,7 +6128,7 @@ sed 's/^		return neutral;$/		return neutral + 1.0f;/' "$rm_dir/common/mtl_rtup_m
 # shellcheck disable=SC2086 # flags is a word list
 if cmp -s "$rm_dir/common/mtl_rtup_math.h" "${tmp:?}/aofb_up.h"; then
 	bad "the sun upsample's double-count mutant changed nothing"
-elif ! $cc $flags -I"$rm_dir/common" -include "$rm_dir/common/mtl_shader_math.h" -include "${tmp:?}/aofb_up.h" '-DYQ2OSTYPE="host"' \
+elif ! cco $flags -I"$rm_dir/common" -include "$rm_dir/common/mtl_shader_math.h" -include "${tmp:?}/aofb_up.h" '-DYQ2OSTYPE="host"' \
 	'-DYQ2ARCH="host"' -o "${tmp:?}/aofb_s" tests/metal/rm_rtsun_test.c "$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" \
 	"$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 	"$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
@@ -6087,13 +6183,12 @@ else
 			bad "the AO count's kernel mutant ($m) changed nothing"
 		elif aofb_kernel "${tmp:?}/aofb.metal"; then
 			bad "the AO count's kernel pin passes the mutant ($m)"
-		elif [ -n "$rtp_metal" ] && ! aofb_compile "${tmp:?}/aofb.metal"; then
-			cat "${tmp:?}/metal.out"
-			bad "the AO count's kernel mutant ($m) does not compile, so it tests nothing"
 		else
-			aofb_mut=$((aofb_mut + 1))
+			mtl_later "$rtp_metal" "the AO count's kernel mutant ($m) does not compile, so it tests nothing" aofb_compile "${tmp:?}/aofb.metal"
 		fi
 	done
+	mtl_wait
+	aofb_mut=$((aofb_mut + ml_ok))
 	fi
 fi
 aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size (and TASK246's ninth, RT7's rejected, when counted)
@@ -6163,7 +6258,7 @@ sed 's/^	if (rm_rtg_traces(g))$/	if (0 \&\& rm_rtg_traces(g))/' "$rm_dir/rm_rtga
 # shellcheck disable=SC2086 # flags is a word list
 if cmp -s "$rm_dir/rm_rtgate.c" "${tmp:?}/aofb_rtgate.c"; then
 	bad "the device line's mutant (the device test dropped) changed nothing"
-elif ! $cc $flags $fxhost -I"$rm_dir" -o "${tmp:?}/aofb_g" tests/metal/rm_rtgate_test.c "${tmp:?}/aofb_rtgate.c" \
+elif ! cco $flags $fxhost -I"$rm_dir" -o "${tmp:?}/aofb_g" tests/metal/rm_rtgate_test.c "${tmp:?}/aofb_rtgate.c" \
 	"$rm_dir/rm_rtfx.c" -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	bad "the device line's mutant does not compile, so it tests nothing"
@@ -6486,7 +6581,7 @@ iq_cp() { # <dir>: a copy of the test and the files it builds from, laid out as 
 }
 iq_run() { # <tree>: 0 when the tree's test builds and passes; its output in iq.out
 	# shellcheck disable=SC2086 # flags is a word list
-	$cc $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_iqout_test.c" \
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$1/t" "$1/tests/metal/rm_iqout_test.c" \
 		"$1/$rm_dir/rm_gbuf.c" "$1/$rm_dir/rm_pure.c" "$1/$rm_dir/common/mtl_matrix.c" "$1/$rm_dir/common/mtl_ring.c" \
 		"$1/$rm_dir/rm_rttemporal.c" "$1/src/common/shared/shared.c" -lm > "${tmp:?}/cc.out" 2>&1 || return 2
 	UBSAN_OPTIONS=print_stacktrace=1 "$1/t" > "${tmp:?}/iq.out" 2>&1
@@ -6624,6 +6719,7 @@ iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
+[ "$ml_n$ml_text" = 00 ] || bad "a group gave mtl_later a kernel mutant and never called mtl_wait"
 if [ "$mskip" = 1 ]; then
 	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
 fi

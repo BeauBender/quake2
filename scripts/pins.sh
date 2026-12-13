@@ -665,8 +665,8 @@ judge_frames() {
 }
 # fallback_lines: what the Metal renderer logs where something a scenario asked
 # for is not drawn, or is drawn another way, a row "<cvars it is about>|<text>",
-# the text as it stands in the renderer's source (FIX365). docs/runbook/FIX365.md
-# lists lines that look like one and that a run may hold, and why.
+# the text as it stands in the renderer's source (FIX365). fallback_may, beside
+# the selftest, names the messages that look like one and that a run may hold.
 fallback_lines='r_metalfx r_metalfx_scale|the view is stretched
 r_metalfx r_metalfx_interp|is not supported on this device, it reads
 r_metalfx|runs without a ray-traced effect as
@@ -3143,18 +3143,81 @@ ref_metal: rt temporal 640x480: 4915200 bytes allocated
 ref_metal: the retro pass takes two passes for one: its rm_fragment_retro_fetch pipeline was not built
 ref_metal: no alpha pass (its pipeline was not built): the window shows the frame'"'"'s own alpha
 r_md5: models/a/tris.md2: drawn as MD2: no md5mesh: models/a/md5/tris.md5mesh'
+# fallback_may: the messages that check_fallback_strings takes for such a line
+# and that a run may hold, a row "<text>|<why>", the start of the message as it
+# stands in the source, from its prefix on; a quote at its end stands for the end of the literal (FIX373)
+fallback_may='ref_metal: retro: 3D layer drawn at |Retro draws without MetalFX and without anisotropy, and a scenario asks for Retro
+ref_metal: hdr: probe: no drawable was presented|about the window, which the command metal_hdr_probe reads, not the captured frame
+ref_metal: hdr: probe (%d, %d) of the drawable, %s: not read|the same
+ref_metal: hdr: off"|printed on a live change to r_hdr 0 or to Retro, which has its own line; float16 that failed has its own line
+ref_metal: hdr: on, shown at SDR: the display|about the display, not the captured frame, and printed on a live change only
+ref_metal: hdr: on, shown at SDR: this display|about the display, not the captured frame, and printed on a live change only
+ref_metal: cannot keep the module mapped|about the unloading of the library; everything is drawn
+ref_metal: the device floor (apple%d) is not checked in the simulator|about the GPU families; the renderer starts
+ref_metal: the Metal device supports no Apple GPU family from|the renderer does not start, so it draws no frame that could be taken for a good one
+r_md5: %s: drawn as MD2: |from the loader, for a model the view may not hold; the -md5 scenarios name the model they are for
+r_md5: %s: no %s: parts its MD2 hides are drawn|the same: the model is drawn from its MD5, without the file that hides its parts
+ref_metal: metal_stats: md5: %lu frames skinned, |counts, printed when they are 0 too
+ref_metal: metal_stats: %lu frames, |counts, printed when they are 0 too
+ref_metal: rt: frame %lu: %lu instances|counts of r_rt_stats, printed when they are 0 too
+ref_metal: rt water: frame %lu: %lu pixels, |counts of r_rt_stats, printed when they are 0 too
+ref_metal: rt direct: %s: %ld lights uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU
+ref_metal: rt direct: %s: %ld emissive faces uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU
+ref_metal: rt-data: %s: lights |counts, printed when they are 0 too; the map decides them, the same on every GPU
+ref_metal: ray tracing: none (|each start on such a device prints it; an effect that was asked for has its own line
+ref_metal: ray tracing: none on this device: |each start on such a device prints it; an effect that was asked for has its own line
+ref_metal: presentation: ray traced (r_presentation %d): the lightmap off at the visible world surface|what r_presentation 3 asks for
+ref_metal: presentation: %s; r_presentation %s reads 0: %s|the format alone; fallback_lines holds the two reasons that fill it
+ref_metal: A/B: %.*s (%d settings overlaid, no cvar written|names the side of the A/B switch
+ref_metal: rt sun: scripts/rt/sun-angles.txt: %d bad lines|a fault of the table compiled in; it does not say that the line of this map is one of them
+ref_metal: a frame is still on the GPU after %d ms, not presented|about the window, not the captured frame
+ref_metal: a command buffer failed|about the GPU, not about something a cvar turns on
+ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|about the GPU, not about something a cvar turns on
+ref_metal: MTL_RETRO_TIME: this device samples no timestamps |a time that a developer asks for in the environment; it draws nothing
+ref_metal: no alpha pass (|about the window, not the captured frame
+ref_metal: the retro pass %s: its %s pipeline was not built|the retro scenarios name the line of the pass that drew (feature_lines); retro-filter never uses the first pipeline
+ref_metal: metalfx: no denoised scaler input kernel|the line "the view is stretched" follows it'
 # source_strings <dir>: the string literals of the C and Objective-C files under
-# <dir>, one a line; what stands in a comment is not one
+# <dir>, one a line as <file>: "<text>", the escapes as they stand. Literals that
+# the compiler joins are one: between them stand only blanks, comments, an @ or a
+# macro, whose own text is left out. What stands in a comment is not a literal;
+# what stands under #if 0 is one, since no preprocessor runs.
 source_strings() {
     find "$1" -name '*.[cm]' -exec awk '
-        FNR == 1 { c = 0 }
-        { l = $0
+        function out() { if (f != "") print f ": \"" s "\""; f = s = "" }
+        FNR == 1 { out(); c = 0; cut = "" }
+        { l = cut $0; cut = ""
+            if (sub(/\\$/, "", l)) { cut = l; next }
             while (l != "") {
                 if (c) { if (!(p = index(l, "*/"))) break; l = substr(l, p + 2); c = 0; continue }
-                if (!match(l, /"([^"\\]|\\.)*"|'"'([^'\\\\]|\\\\.)*'"'|\/\*|\/\//)) break
+                if (!match(l, /"([^"\\]|\\.)*"|'"'([^'\\\\]|\\\\.)*'"'|\/\*|\/\//)) { if (l ~ /[^A-Za-z0-9_@ \t]/) out(); break }
+                if (substr(l, 1, RSTART - 1) ~ /[^A-Za-z0-9_@ \t]/) out()
                 t = substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH)
                 if (t == "//") break
-                if (t == "/*") c = 1; else if (t ~ /^"/) print t } }' {} +
+                if (t == "/*") c = 1; else if (t ~ /^"/) { f = FILENAME; sub(/.*\//, "", f); s = s substr(t, 2, length(t) - 2) } else out() } }
+        END { out() }' {} +
+}
+# check_fallback_strings <strings>: each message of the renderer in <strings>, the
+# output of source_strings, that says that something was not made or not drawn
+# holds a text of fallback_lines or starts with one of fallback_may (FIX373).
+# A message is a literal that holds "ref_metal: " or "r_md5: ", and it says so with one of the
+# words below. An entry of fallback_may that starts no such message is refused,
+# and so is one whose message holds a text of fallback_lines. Prints what is wrong.
+check_fallback_strings() {
+    rows=$fallback_lines may=$fallback_may awk '
+        BEGIN { word = "(^|[^a-z])(no|not|none|nothing|cannot|[a-z]+n\047t|without|missing|off|only|stays?|instead|refused|failed|skipped|skipping|unavailable|unsupported|disabled|unable|ignored|dropped|fails|failure|never|falls back|left out|reads 0|drawn as)([^a-z]|$)"
+            n = split(ENVIRON["rows"], row, "\n"); for (i = 1; i <= n; i++) row[i] = substr(row[i], index(row[i], "|") + 1)
+            m = split(ENVIRON["may"], may, "\n"); for (i = 1; i <= m; i++) sub(/\|.*/, "", may[i]) }
+        /(ref_metal|r_md5): / {
+            l = tolower(substr($0, index($0, ": ") + 2)); gsub(/\\./, " ", l)
+            if (l !~ word) next
+            r = ""; a = 0
+            for (i = 1; i <= n; i++) if (index($0, row[i])) r = row[i]
+            for (i = 1; i <= m; i++) if (index($0, ": \"" may[i])) { a = used[i] = 1
+                if (r != "") { print "pins: fallback_may names \047" may[i] "\047, but the row \047" r "\047 of fallback_lines catches " $0; bad = 1 } }
+            if (r == "" && !a) { print "pins: " $0 " says that something was not made or not drawn, and holds no text of fallback_lines and starts with none of fallback_may"; bad = 1 } }
+        END { for (i = 1; i <= m; i++) if (!used[i]) { print "pins: fallback_may names \047" may[i] "\047, which starts no such message of the renderer"; bad = 1 }
+            exit bad }' "$1"
 }
 st_fallback_line() { # FIX365: a run whose log says that something was not drawn fails, whatever its scenario names
     mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" rep id d line row n=0 reason prints found
@@ -3174,6 +3237,45 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
         n=$((n+1))
     done 3<<< "$fallback_lines" 4<<< "$fallback_said"
     [ "$n" -eq "$(printf '%s\n' "$fallback_said" | wc -l)" ] || st_fail "a line has no row: $n rows" || return 1
+    # and back: each message of the renderer that says so has a row or an entry of fallback_may (FIX373)
+    check_fallback_strings "$tmp/strings" >&2 || st_fail "a message of the renderer is in neither table, or an entry of fallback_may is wrong" || return 1
+    mkdir -p "$tmp/gi"
+    cat > "$tmp/gi/gi.m" <<'EOF'
+f("ref_metal: rt gi: no pipeline; no bounce light\n"); // "ref_metal: rt gi: no line comment"
+#define M @"ref_metal: rt gi: " /* "no" */ FMT \
+  @"no pipeline; no bounce light\n", "ref_metal: rt gi: 1 bounce"
+f("ref_metal: rt gi: the bounce light: its pipeline is\nmissing"); /* f("ref_metal: rt gi: no
+  block comment"); */
+#if 0
+f("ref_metal: rt gi: the bounce wasn't made");
+#endif
+p("ref_metal: rt gi: no sky",
+  "ref_metal: no alpha pass (its pipeline was not built)");
+f("ref_metal: rt sun: a command buffer failed; the sun is left out of this view");
+f("ref_metal: rt ao: the trace is not ready, skipping a frame of it");
+f(x ? "ref_metal: rt gi: " : "no reason");
+EOF
+    source_strings "$tmp/gi" > "$tmp/gi.strings"; cat "$tmp/strings" "$tmp/gi.strings" > "$tmp/both"
+    rep=$(check_fallback_strings "$tmp/both") && { st_fail "a new message in neither table must be refused"; return 1; }
+    line=' says that something was not made or not drawn, and holds no text of fallback_lines and starts with none of fallback_may'
+    d='pins: gi.m: "ref_metal: rt gi: '
+    [ "$rep" = "${d}no pipeline; no bounce light\\n\"$line
+${d}no pipeline; no bounce light\\n\"$line
+${d}the bounce light: its pipeline is\\nmissing\"$line
+${d}the bounce wasn't made\"$line
+${d}no sky\"$line
+${d/gi: /sun: }a command buffer failed; the sun is left out of this view\"$line
+${d/gi: /ao: }the trace is not ready, skipping a frame of it\"$line" ] || st_fail "the refusal must name the seven new messages, whole and joined, and no other, got: $rep" || return 1
+    rep=$(fallback_may="$fallback_may"$'\n''a command buffer failed|x'; check_fallback_strings "$tmp/strings") && { st_fail "an entry of fallback_may that starts no message must be refused"; return 1; }
+    [ "$rep" = "pins: fallback_may names 'a command buffer failed', which starts no such message of the renderer" ] || st_fail "the refusal must name the entry that starts no message, got: $rep" || return 1
+    rep=$(fallback_may="$fallback_may"$'\n''ref_metal: rt ao: %s; no|x'; check_fallback_strings "$tmp/strings") && { st_fail "an entry of fallback_may that a row catches must be refused"; return 1; }
+    case $rep in "pins: fallback_may names 'ref_metal: rt ao: %s; no', but the row 'no ambient occlusion' of fallback_lines catches rm_rtaoscene.c: "*) ;; *) st_fail "the refusal must name the entry and the row, got: $rep"; return 1;; esac
+    # each word, in capitals, is taken, and inside a longer word it is not
+    printf '%s\n' no not none nothing cannot without missing off only stay stays instead refused failed skipped skipping unavailable \
+        unsupported disabled unable ignored dropped fails failure never 'falls back' 'left out' 'reads 0' 'drawn as' > "$tmp/words"
+    awk '{ print "gi.m: \"ref_metal: a " toupper($0) "\""; print "gi.m: \"ref_metal: a x" $0 " " $0 "x\"" }' "$tmp/words" > "$tmp/both"
+    rep=$(fallback_may=; check_fallback_strings "$tmp/both")
+    [ "$rep" = "$(tr a-z A-Z < "$tmp/words" | sed "s/.*/pins: gi.m: \"ref_metal: a &\"$line/")" ] || st_fail "each word must be taken, and only as a word, got: $rep" || return 1
     printf '%s\n' "$fallback_free" > "$tmp/log"
     rep=$(said_fallback "$tmp/log" "")
     [ -z "$rep" ] || st_fail "a good run's lines must pass, caught by '$rep'" || return 1
