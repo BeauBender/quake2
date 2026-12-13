@@ -48,7 +48,6 @@ static cvar_t *r_rt_ao_show;
 static cvar_t *r_rt_ao_scale;   /* TASK157: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_ao_rays;    /* TASK157: the rays a traced pixel */
 static cvar_t *r_rt_stats_ref;
-static cvar_t *r_rt_stage;      /* TASK61 slice 2: 1 asks for the render stage (development; default 0) */
 
 static int ao_device;           /* rmb_caps_t.raytracing */
 static int ao_path;             /* TASK61: the gate's path for this device (rm_rtg_decide) */
@@ -171,7 +170,6 @@ RM_RTAO_Init(const rmb_caps_t *caps)
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_temporal = ri.Cvar_Get("r_rt_temporal", "0.9", CVAR_ARCHIVE);
 	r_rt_temporal_reference = ri.Cvar_Get("r_rt_temporal_reference", "0", 0);
-	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rm_rtt_state_reset(&rtt_state);
 	ao_device = caps->raytracing != 0;
 	ao_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
@@ -332,7 +330,7 @@ RM_RTAO_View(const rm_view_t *view)
 		 * AO's light), so the AO joins only a resolve that holds them
 		 */
 		const int rts_rs = rm_rtg_stage_in_resolve(rts, RM_RTS_StageDiv());
-		const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
+		const int asked = rm_rtg_stage_ao(RM_RT_StageAsked(), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
 				(int)v.show, RM_RTSun_Active(), (rts != RM_RTG_STAGE_NONE) && !rts_rs, &why);
 		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts_rs);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
@@ -357,7 +355,7 @@ RM_RTAO_Drawn(void)
 	const int key = rm_rtg_stage_key(ao_stage, ao_why, ao_div);
 	char line[RM_STATS_LINE];
 
-	if (!ao_viewed || !rm_rtg_stage_due(ao_stage, rmb_rtao_drew_rs(), key, ao_stage_said))
+	if (!ao_viewed || !rm_rtg_stage_due(ao_stage, rmb_rtao_ran(), key, ao_stage_said))
 	{
 		return;
 	}
