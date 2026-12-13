@@ -173,11 +173,12 @@ bodiless() # N: LICENSE without the body of notice N
 verdict LICENSE CLAUDE.md > /dev/null   # the tree's own lines again, after the mutants
 n=0
 : > "${tmp:?}/cut"
-while n=$((n + 1)); bodiless "$n" > "${tmp:?}/LICENSE"; ! cmp -s LICENSE "${tmp:?}/LICENSE"; do
+while n=$((n + 1)); [ "$n" -lt 50 ] && bodiless "$n" > "${tmp:?}/LICENSE"; ! cmp -s LICENSE "${tmp:?}/LICENSE"; do
 	got=$(lacking "${tmp:?}/LICENSE")
 	[ -n "$got" ] || { echo "check-license-entries: notice $n of LICENSE was accepted without its body"; fail=1; }
 	printf '%s\n' "$got" >> "${tmp:?}/cut"
 done
+[ "$n" -lt 50 ] || { echo "check-license-entries: cutting the notices did not end"; fail=1; }
 while IFS= read -r p; do
 	[ "$p" = src ] || grep -qF "the notice of $p lacks" "${tmp:?}/cut" ||
 		{ echo "check-license-entries: no case took away the notice of $p"; fail=1; }
