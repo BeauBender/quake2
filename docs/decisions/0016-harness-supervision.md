@@ -95,8 +95,8 @@ and #723.
    watchdog of `tests/check-image-decoder.sh` (deleted by #770). The freeze
    now covers only `scripts/lib/bounded.py` (retired by #762) and the lock's
    identity code in `scripts/bench/core/lock.sh`, which since record 0017
-   is the mkdir bridge (retired by the bridge-removal child card of FIX324,
-   #1117; #760 is re-planned as the grant's slice).
+   is the mkdir bridge (retired by TASK316, #1125; #760 is re-planned as the
+   grant's slice).
 
 ## The migration cards
 
