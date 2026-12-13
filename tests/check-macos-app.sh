@@ -195,9 +195,10 @@ sed -e '/^REFMETAL_MATH_FLAGS += /s/ \$(MACOS_MIN_FLAGS)//' Makefile > "$tree/Ma
 at15 Makefile.shaders
 refused "shaders without the version" " metal " assert_target "${tmp:?}/b15.n" 15.0
 refused "an empty MACOS_MIN" "MACOS_MIN must be a version" mk -n MACOS_MIN= macos-app
-refused "a blank MACOS_MIN" "MACOS_MIN must be a version" mk -n "MACOS_MIN= " macos-app
+# make drops a blank on its command line, so the blank comes from the environment
+MACOS_MIN=" " refused "a blank MACOS_MIN" "MACOS_MIN must be a version such as 14.0, not \" \"" mk -n macos-app
 refused "an empty MACOS_BUNDLE_ID" "MACOS_BUNDLE_ID may hold letters" mk -n MACOS_BUNDLE_ID= macos-app
-refused "a blank MACOS_BUNDLE_ID" "MACOS_BUNDLE_ID may hold letters" mk -n "MACOS_BUNDLE_ID= " macos-app
+MACOS_BUNDLE_ID=" " refused "a blank MACOS_BUNDLE_ID" "MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not \" \"" mk -n macos-app
 refused "a plain build that writes the bundle's SDL" "both builds write $own/obj/sdl3/libSDL3.a" assert_apart "${tmp:?}/bad.n" "${tmp:?}/bundle.n"
 
 # (d): os_sync_wait_on_address is macOS 14.4's

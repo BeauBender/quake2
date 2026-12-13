@@ -769,11 +769,12 @@ mk_refused "IOS_BUNDLE_DATA with make text" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_D
 mk_refused "IOS_BUNDLE_DATA with a glob" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a?b"
 mk_refused "IOS_BUNDLE_DATA with a backquote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a\`b"
 mk_refused "IOS_BUNDLE_DATA with a quote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a'b"
-# an empty or blank one would give the Info.plist an empty value (TASK328)
-for blank in "" " "; do
-	mk_refused "an IOS_BUNDLE_ID of \"$blank\"" "IOS_BUNDLE_ID may hold letters" "IOS_BUNDLE_ID=$blank"
-	mk_refused "an IOS_MIN of \"$blank\"" "IOS_MIN must be a version" "IOS_MIN=$blank"
-done
+# an empty or blank one would give the Info.plist an empty value (TASK328);
+# make drops a blank on its command line, so the blank comes from the environment
+mk_refused "an empty IOS_BUNDLE_ID" "IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not \"\"" IOS_BUNDLE_ID=
+mk_refused "an empty IOS_MIN" "IOS_MIN must be a version such as 17.0, not \"\"" IOS_MIN=
+IOS_BUNDLE_ID=" " mk_refused "a blank IOS_BUNDLE_ID" "IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not \" \""
+IOS_MIN=" " mk_refused "a blank IOS_MIN" "IOS_MIN must be a version such as 17.0, not \" \""
 if ! mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no IOS_ROOT="$tmp/elsewhere/ios" IOS_BUNDLE_DATA="$tmp/data-ok" > "${tmp:?}/mk.out" 2>&1; then
 	bad "make refused an IOS_ROOT and IOS_BUNDLE_DATA outside the tree: $(tail -n 1 "${tmp:?}/mk.out")"
 fi
