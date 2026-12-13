@@ -547,7 +547,8 @@ mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;
 mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
 mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_fallback
 mutant fallback-source-reworded src/client/refresh/metal/rm_metalfx.c '"%dx%d to %dx%d; the view is stretched"' '"%dx%d to %dx%d; the view is scaled"' t_fallback
-mutant fallback-source-comments pins.sh 'else if (t ~ /^"/) print t' 'else print t; if (c) print l' t_fallback
+mutant fallback-source-comments pins.sh 'if (t == "/*") c = 1; else if' 'if' t_fallback
+mutant fallback-source-line-comments pins.sh 'if (t == "//") break' '' t_fallback
 mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
 mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
 mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
@@ -563,6 +564,18 @@ mutant fallback-source-unsearched pins.sh '[ "$rc" -le 1 ] ||' '[ "$rc" -le 2 ] 
 mutant fallback-cvar-passed pins.sh 'and no reason in no_fallback"; bad=1' 'and no reason in no_fallback"' t_fallback
 mutant fallback-cvar-unset pins.sh 'which no scenario sets"; bad=1' 'which no scenario sets"' t_fallback
 mutant fallback-cvar-twice pins.sh 'and has a line too"; bad=1' 'and has a line too"' t_fallback
+# FIX373: a message of the renderer that says so is in one of the two tables
+mutant fallback-new-message src/client/refresh/metal/rm_rtgate.c '"ref_metal: A/B: A: your settings"' '"ref_metal: rt gi: " "no pipeline; no bounce light"' t_fallback
+mutant fallback-new-passed pins.sh 'if (r == "" && !a) {' 'if (0) {' t_fallback
+mutant fallback-new-status pins.sh 'exit bad }'"'"' "$1"' '}'"'"' "$1"' t_fallback
+mutant fallback-new-word pins.sh '[a-z]+n\047t|' '' t_fallback
+mutant fallback-new-escape pins.sh 'gsub(/\\./, " ", l)' '' t_fallback
+mutant fallback-new-apart pins.sh '{ f = FILENAME;' '{ out(); f = FILENAME;' t_fallback
+mutant fallback-new-macro pins.sh 'if (substr(l, 1, RSTART - 1) ~ /[^A-Za-z0-9_@ \t]/) out()' 'if (substr(l, 1, RSTART - 1) ~ /[^@ \t]/) out()' t_fallback
+mutant fallback-new-spliced pins.sh 'if (sub(/\\$/, "", l)) { cut = l; next }' '' t_fallback
+mutant fallback-may-forgotten pins.sh 'skipping a frame|' 'skipping frames|' t_fallback
+mutant fallback-may-unused pins.sh 'if (!used[i]) {' 'if (0) {' t_fallback
+mutant fallback-may-caught pins.sh 'if (r != "") { print' 'if (0) { print' t_fallback
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
