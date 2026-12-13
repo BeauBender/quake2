@@ -15,6 +15,7 @@
 #   pins.sh check-content                      the scenarios README's content tags, against the cfg files
 #   pins.sh check-text <trace> [demo [every]]  a captured frame with text the demo's table does not declare (FIX157)
 #   pins.sh scenario-args <file.cfg>           a scenario's cvars, "<cvar> <value>" a line, or its refusal (FIX122)
+#   pins.sh judge-log <file.cfg> <log> [line...]   whether the engine's log of a run of the scenario is accepted (FIX372)
 #   pins.sh make-demo <name> [--replace]       make demos/<name>.dm2 beside the binary
 #   pins.sh list                               what the store holds
 #   pins.sh selftest [case...]                 no engine, no game data
@@ -153,7 +154,12 @@
 # and compare for both sides). A log that says that something was not drawn, or
 # was drawn by a fallback (fallback_lines), is refused by the same three, unless
 # the log-line is that line (FIX365). The bench harness's quake2 adapter and
-# the MetalFX report generator read every scenario through it (FIX122). Nothing is written into the game data: with
+# the MetalFX report generator read every scenario through scenario-args (FIX122).
+# judge-log is that judgement alone, for the adapter: it prints "pins: the log is
+# accepted" with status 0, or the reason with status 3; any other status is a
+# failure of its own. Each further argument is one more line, or the start of
+# one, that the caller names as the log-line names its own, but the log need not
+# hold it. It takes no lock, and it builds and writes nothing. Nothing is written into the game data: with
 # -portable the engine writes beside its binary (qconsole.log,
 # console_history.txt), and with pin capture on it neither reads nor writes
 # config.cfg or autoexec.cfg. A demo that cannot be opened, or whose file
@@ -705,37 +711,50 @@ r_hdr|r_hdr is off
 r_hdr|hdr: off: Retro
 r_md5|no room in the frame ring: drawn from its MD2'
 # said_fallback <log> <text>: the first row of fallback_lines whose text <log>
-# holds, outside <text>, the line the scenario names (empty for none), which
-# counts only when it holds such a text itself. The
+# holds, outside <text>, the lines the scenario or the caller names (empty for
+# none), each of which counts only when it holds such a text itself. The
 # engine's console lines reach the log in blocks and its stderr lines at once,
 # so a stderr line can stand inside a console line: the two parts are read
 # together too, round stderr lines that start with "ref_metal: ".
 said_fallback() {
     rows=$fallback_lines want=$2 awk '
-        function look(l,  i, p) {
-            while (w != "" && (p = index(l, w))) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w))
+        function look(l,  i, j, p) {
+            for (j in w) while (p = index(l, w[j])) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w[j]))
             for (i = 1; i <= n; i++) if (index(l, t[i])) { print row[i]; exit } }
-        BEGIN { n = split(ENVIRON["rows"], row, "\n")
-            for (i = 1; i <= n; i++) { t[i] = substr(row[i], index(row[i], "|") + 1); if (index(ENVIRON["want"], t[i])) w = ENVIRON["want"] } }
+        BEGIN { n = split(ENVIRON["rows"], row, "\n"); m = split(ENVIRON["want"], x, "\n")
+            for (i = 1; i <= n; i++) { t[i] = substr(row[i], index(row[i], "|") + 1)
+                for (j = 1; j <= m; j++) if (index(x[j], t[i])) w[j] = x[j] } }
         { look($0); if (cut != "") look(cut $0)
             p = 0; while (q = index(substr($0, p + 1), "ref_metal: ")) p += q
             if (p > 1) cut = substr($0, 1, p - 1); else if (p == 0) cut = "" }' "$1"
 }
-# judge_log <log> <scenario> <what>: sets reason when the scenario names a text
+# judge_log <log> <scenario> <what> [lines]: sets reason when the scenario names a text
 # its engine log must hold ("// log-line") and no line of <log> holds it, byte
 # for byte, anywhere in the line: the engine's own progress words can stand
 # before it. Before that, when the log holds a text of fallback_lines (FIX365),
 # whatever the scenario's cvars are: a scenario that is for a fallback names that
-# line. <what> names the run in the reason. The renderer and the host make no
+# line; [lines] are more such lines, which need not be there. <what> names the
+# run in the reason. The renderer and the host make no
 # difference: what the scenario is for was not drawn there (FIX357).
 judge_log() {
     local want said; want=$(cfg_expect "$scen_dir/$2.cfg" log-line) || exit 1
     [ -f "$1" ] || { reason="$3 has no engine.log, so what it drew is not known"; return 0; }
-    said=$(said_fallback "$1" "$want") || die "cannot read $1"
+    said=$(said_fallback "$1" "$want"$'\n'"${4:-}") || die "cannot read $1"
     [ -z "$said" ] || { reason="$3 logged '${said#*|}' (${said%%|*}): something $2.cfg asks for was not drawn, or was drawn another way; a scenario that is for this fallback names the whole line (log-line)"; return 0; }
     [ -n "$want" ] || return 0
     grep -qF -e "$want" "$1" 2>/dev/null ||
         reason="$3 logged no '$want', which $2.cfg names (log-line): its frames do not show what the scenario is for"
+}
+# judge-log <file.cfg> <log> [line...]: judge_log for a caller that keeps no pin
+# (FIX372). The scenario is a file, since the bench's is the measured commit's.
+cmd_judge_log() {
+    local scen_dir log=$2 name reason=""
+    case $1 in *.cfg) ;; *) die "$1: a scenario file is named <name>.cfg";; esac
+    [ -f "$1" ] && [ -r "$1" ] || die "$1: not a readable file"
+    scen_dir=$(dirname "$1"); name=$(basename "$1" .cfg); shift 2
+    judge_log "$log" "$name" "the engine" "$(printf '%s\n' "$@")"
+    [ -z "$reason" ] || { echo "pins: $reason"; exit 3; }
+    echo "pins: the log is accepted"
 }
 # feature_lines: the features with a fallback that draws the same picture, or
 # one close to it, a row "<cvar> <rule>|<cvar> <rule>|<pattern>": where the
@@ -3291,6 +3310,15 @@ ${d/gi: /ao: }the trace is not ready, skipping a frame of it\"$line" ] || st_fai
     line='ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)'
     printf '%s%s\n' "$line" "$s" > "$tmp/log"
     [ "$(said_fallback "$tmp/log" "$line")" = "$(head -n 1 <<< "$fallback_lines")" ] || st_fail "another fallback beside the one the scenario names must be caught" || return 1
+    # judge-log (FIX372): the scenario is the file given; each named line passes where it is, alone or not, and nothing else does
+    set -- 'rt ao: compute dispatch (r_rt_stage 1: a' 'rt sun: compute dispatch (r_rt_stage 1: b'
+    printf 'ref_metal: %s)\nref_metal: %s)\n' "$@" > "$tmp/log"; echo '// log-line own text' > "$tmp/scen/own.cfg"
+    for n in "0|world|the log is accepted|$1|$2|no such line" "3|world|the engine logged 'compute dispatch (r_rt_stage 1:'|$1" "3|world|the engine logged 'comp|$2" \
+        "3|own|the engine logged no 'own text'|$1|$2" "1|none|not a readable file"; do
+        IFS='|' read -r -a line <<< "$n"; d=0
+        rep=$( (cmd_judge_log "$tmp/scen/${line[1]}.cfg" "$tmp/log" "${line[@]:3}") 2>&1 ) || d=$?
+        case "$d $rep" in "${line[0]} pins: "*"${line[2]}"*) ;; *) st_fail "judge-log must give ${line[0]}, '${line[2]}', got: $d $rep"; return 1;; esac
+    done
     # record, replay and both sides of compare
     id=$(run_id world 1); d="$PINS_STORE/world/metal/$id"
     for n in 1 2; do (FAKE_LOG=fine cmd_record metal world --run $n) >/dev/null 2>&1 || st_fail "a run that says nothing must pass" || return 1; done
@@ -4272,6 +4300,7 @@ case "${1:-}" in
     make-demo) [ $# -ge 2 ] || die "usage: pins.sh make-demo <name> [--replace]"; [ -n "${PINS_DRYRUN:-}" ] || lock_self pins-make-demo "$@"; shift; cmd_make_demo "$@";;
     check-text) shift; cmd_check_text "$@";;
     scenario-args) [ $# -eq 2 ] || die "usage: pins.sh scenario-args <scenario.cfg>"; scenario_sets "$2" "$2";;
+    judge-log) [ $# -ge 3 ] || die "usage: pins.sh judge-log <scenario.cfg> <log> [line...]"; shift; cmd_judge_log "$@";;
     list)     cmd_list;;
     selftest) lock_self pins-selftest "$@"; shift; cmd_selftest "$@";;
     evidence) lock_self pins-evidence "$@"; shift; cmd_evidence "$@";;

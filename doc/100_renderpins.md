@@ -855,7 +855,11 @@ while the screen is locked or while another `quake2` runs, and when
 did not start. Each run starts without a saved `config.cfg`, plays with
 sound off, is sent TERM `seconds=` after launch and must show the case's
 renderer and, for a ray-traced or MetalFX case, the engine's own support
-line (for a temporal case, the temporal scaler's).
+line (for a temporal case, the temporal scaler's). Its log is judged as a
+pin's is: `scripts/pins.sh judge-log` refuses a run that says that an
+effect or the scaler was not drawn, or was drawn another way, unless the
+case names that line in `fallback=` (FIX372, `docs/runbook/FIX372.md`). A
+pre-warm piece is not judged; the runs after it are.
 
 A full-screen case that should run with Game Mode takes `fullscreen=1
 bundle=1` in its settings and `macos-app` in its targets (TASK247): the
