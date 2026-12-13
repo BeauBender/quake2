@@ -523,8 +523,7 @@ mutant feature-double pins.sh 'BEGIN { v = f32(v + 0)' 'BEGIN { v += 0' t_loglin
 mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;' t_logline
 # FIX365: the lines that say that something was not drawn, and the cvars that need none
 mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
-mutant fallback-row-dropped pins.sh 'r_rt_sun|; no sun
-' '' t_fallback
+mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_fallback
 mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
 mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
 mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback

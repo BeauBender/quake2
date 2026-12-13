@@ -3178,7 +3178,7 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     echo "set r_vsync 1" >> "$tmp/feat/world.cfg"
     rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a renderer's cvar in no table must be refused"; return 1; }
     case $rep in *"a scenario sets r_vsync, a renderer's cvar with no line"*) ;; *) st_fail "the refusal must name the cvar, got: $rep"; return 1;; esac
-    rm "$tmp/feat"/rt-water*.cfg
+    cp "$root/scripts/pins/scenarios/world.cfg" "$tmp/feat/"; rm "$tmp/feat"/rt-water*.cfg
     rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a no_fallback cvar that no scenario sets must be refused"; return 1; }
     case $rep in *"no_fallback names r_rt_water_normal, which no scenario sets"*) ;; *) st_fail "the refusal must name the cvar no scenario sets, got: $rep"; return 1;; esac
     local no_fallback="$no_fallback"$'\n''r_md5|x'
