@@ -23,7 +23,8 @@
  * macOS 26 and later; VideoToolbox is weak-linked and every call is
  * behind @available, so a build with a lower deployment target reads
  * the backend as unsupported on an older macOS and still runs (the
- * Makefile sets none: a default build's minimum is the build host's).
+ * Makefile sets none for a plain build, whose minimum is the build
+ * host's, and MACOS_MIN for make macos-app).
  *
  * The scaler needs a model the operating system downloads once. Nothing
  * here asks for that download except the fetch further down, which only the menu

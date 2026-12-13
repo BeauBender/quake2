@@ -55,6 +55,7 @@
 #include "header/rm_rtdata.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_fxscene.h"
+#include "header/rm_md5draw.h"
 
 #define MAX_MOD_KNOWN 512
 
@@ -386,6 +387,9 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 
 			/* the skins the loader would have found, now that a drop frees the hunk with the slot */
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
+
+			/* its MD5 beside it under r_md5 1, or one line saying why not (TASK270) */
+			RM_MD5_Load(mod);
 			break;
 
 		case IDSPRITEHEADER:
@@ -1149,6 +1153,7 @@ Mod_Free(model_t *mod)
 	}
 
 	RM_FreeWorld(mod->world);
+	RM_MD5_Free(mod->md5);   /* an alias model's MD5 (TASK270) */
 
 	if (mod->extradata)
 	{
@@ -1194,6 +1199,7 @@ RI_BeginRegistration(const char *model)
 
 	R_BeginImageRegistration();   /* gl1's registration_sequence++, shared with the images */
 	r_oldviewcluster = -1; /* force markleafs */
+	RM_MD5_Map();          /* the map's own line on a frame ring without room (FIX362) */
 
 	Com_sprintf(fullname, sizeof(fullname), "maps/%s.bsp", model);
 
@@ -1241,6 +1247,11 @@ RI_RegisterModel(const char *name)
 			/* numframes is unused for SP2 but lets set it also */
 			mod->numframes = Mod_ReLoadSkins((struct image_s **)mod->skins,
 					(findimage_t)R_FindImage, mod->extradata, mod->type);
+
+			if (mod->md5)
+			{
+				RM_MD5_Register(mod->md5);   /* the MD5's skins too (TASK270) */
+			}
 		}
 	}
 

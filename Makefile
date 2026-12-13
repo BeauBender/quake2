@@ -55,6 +55,11 @@
 #   Never release/ or debug/ or under them, however spelled (symlinks
 #   and .. resolved, letter case ignored). IOS_ROOT and IOS_BUNDLE_DATA hold letters, digits
 #   and . _ / + @ - only: no make or shell metacharacter.
+# MACOS_MIN, MACOS_BUNDLE_ID
+#   For "make macos-app" (macOS only): the oldest macOS the bundle is
+#   built for (14.0) and its CFBundleIdentifier. MACOS_MIN is the
+#   deployment target of every program in the bundle and its
+#   LSMinimumSystemVersion. The plain build takes neither.
 # QUIET
 #   If defined, "===> CC ..." lines are silenced.
 # STATIC_MODULES
@@ -254,10 +259,11 @@ IOS_PLIST_IN := stuff/ios/Info-visionos.plist.in
 else
 $(error IOS_SDK must be iphonesimulator, iphoneos, appletvsimulator or xrsimulator, not "$(IOS_SDK)")
 endif
-ifneq ($(shell printf '%s' '$(subst ',,$(IOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(IOS_MIN))
+# the x keeps an empty value from passing as equal to no match
+ifneq (x$(shell printf '%s' '$(subst ',,$(IOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(if $(IOS_MIN),x$(IOS_MIN)))
 $(error IOS_MIN must be a version such as 17.0, not "$(IOS_MIN)")
 endif
-ifneq ($(shell printf '%s' '$(subst ',,$(IOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(IOS_BUNDLE_ID))
+ifneq (x$(shell printf '%s' '$(subst ',,$(IOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(if $(IOS_BUNDLE_ID),x$(IOS_BUNDLE_ID)))
 $(error IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(IOS_BUNDLE_ID)")
 endif
 IOS_SDK_PATH := $(shell xcrun --sdk $(IOS_SDK) --show-sdk-path 2>/dev/null)
@@ -351,6 +357,38 @@ override BUILDDIR := $(IOS_ROOT)
 override STATIC_ROOT := $(IOS_ROOT)
 endif
 
+# The macOS app bundle (make macos-app, below) is built for MACOS_MIN, not
+# for the build host's system (FIX356). The macos-app target runs make again
+# with MACOS_APP_MODE=1 on the command line (the only place it is taken
+# from), and that make compiles and links everything, the vendored SDL too,
+# under a root of its own named after the version. So neither the plain
+# build nor a bundle for another MACOS_MIN ever links its objects.
+ifneq ($(origin MACOS_APP_MODE),command line)
+override MACOS_APP_MODE :=
+endif
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_BUNDLE_ID ?= org.yquake2.quake2
+MACOS_MIN ?= 14.0
+# the x keeps an empty value from passing as equal to no match
+ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_MIN))' | LC_ALL=C grep -E -x '[0-9]+(\.[0-9]+){0,2}'),$(if $(MACOS_MIN),x$(MACOS_MIN)))
+$(error MACOS_MIN must be a version such as 14.0, not "$(MACOS_MIN)")
+endif
+ifneq (x$(shell printf '%s' '$(subst ',,$(MACOS_BUNDLE_ID))' | LC_ALL=C grep -E -x '[A-Za-z0-9][A-Za-z0-9.-]*'),$(if $(MACOS_BUNDLE_ID),x$(MACOS_BUNDLE_ID)))
+$(error MACOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not "$(MACOS_BUNDLE_ID)")
+endif
+MACOS_APP := $(BUILDDIR)/Quake2.app
+ifeq ($(MACOS_APP_MODE),1)
+MACOS_ROOT := $(BUILDROOT)/macos-$(MACOS_MIN)/$(notdir $(BUILDDIR))
+override BINDIR := $(MACOS_ROOT)/bin
+override BUILDDIR := $(MACOS_ROOT)/obj
+MACOS_MIN_FLAGS := -mmacosx-version-min=$(MACOS_MIN)
+# a symbol newer than MACOS_MIN needs an @available guard
+MACOS_CFLAGS := $(MACOS_MIN_FLAGS) -Werror=unguarded-availability-new
+endif
+endif
+endif
+
 # ----------
 
 # Base CFLAGS. These may be overridden by the environment.
@@ -400,6 +438,11 @@ endif
 # The iOS mode's target and SDK.
 ifeq ($(IOS_MODE),1)
 override CFLAGS += $(IOS_FLAGS)
+endif
+
+# The macOS app bundle's deployment target.
+ifeq ($(MACOS_APP_MODE),1)
+override CFLAGS += $(MACOS_CFLAGS)
 endif
 
 # ----------
@@ -544,6 +587,10 @@ ifeq ($(IOS_MODE),1)
 override LDFLAGS += $(IOS_FLAGS)
 endif
 
+ifeq ($(MACOS_APP_MODE),1)
+override LDFLAGS += $(MACOS_MIN_FLAGS)
+endif
+
 # Required libraries.
 ifeq ($(YQ2_OSTYPE),Linux)
 LDLIBS ?= -lm -ldl -rdynamic
@@ -597,6 +644,10 @@ ifeq ($(YQ2_OSTYPE), Darwin)
 include third_party/sdl3.make
 ifeq ($(IOS_MODE),1)
 SDL3_CFLAGS += $(IOS_FLAGS)
+endif
+ifeq ($(MACOS_APP_MODE),1)
+# -w would silence the availability error too
+SDL3_CFLAGS := $(filter-out -w,$(SDL3_CFLAGS)) -Wno-everything $(MACOS_CFLAGS)
 endif
 SDLLDFLAGS := -Wl,-force_load,$(SDL3_LIB) $(SDL3_LDLIBS)
 SDL_DYNAMIC_LOOKUP = $$(nm -u $(filter %.o,$^) | grep '^_SDL_' | sort -u | sed 's/^/-Wl,-U,/')
@@ -668,7 +719,7 @@ endif
 # ----------
 
 # Phony targets
-.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects
+.PHONY : all client game icon server ref_gl1 ref_gl3 ref_soft ref_metal static_modules ios ios_objects macos-app
 
 # ----------
 
@@ -1078,6 +1129,13 @@ else
 $(error METAL_FAST_MATH must be yes, relaxed or no, not "$(METAL_FAST_MATH)")
 endif
 
+# The app bundle's shaders are for MACOS_MIN too: the compiler takes the
+# newest Metal language of its target, and an older system refuses a library
+# in a newer one, so the renderer would draw nothing.
+ifeq ($(MACOS_APP_MODE),1)
+REFMETAL_MATH_FLAGS += $(MACOS_MIN_FLAGS)
+endif
+
 $(BINDIR)/ref_metal.metallib : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
 
 $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode:
@@ -1097,10 +1155,12 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		src/client/refresh/metal/rm_rtao_rs.metal \
 		src/client/refresh/metal/rm_rtsun.metal \
 		src/client/refresh/metal/rm_rtsun_lo.metal \
+		src/client/refresh/metal/rm_rtsun_rs.metal \
 		src/client/refresh/metal/rm_rtdenoise.metal \
 		src/client/refresh/metal/rm_rtwdenoise.metal \
 		src/client/refresh/metal/rm_rtwater.metal \
 		src/client/refresh/metal/rm_rtwater_lo.metal \
+		src/client/refresh/metal/rm_rtwater_rs.metal \
 		src/client/refresh/metal/rm_rtdir.metal \
 		src/client/refresh/metal/rm_rtptemporal.metal \
 		src/client/refresh/metal/rm_rtpdenoise.metal \
@@ -1141,10 +1201,12 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtao_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtao_rs.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun.metal -o $(BUILDDIR)/ref_metal/rm_rtsun.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtsun_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtsun_rs.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtdenoise.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtwdenoise.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater.metal -o $(BUILDDIR)/ref_metal/rm_rtwater.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_lo.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_lo.air
+	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtwater_rs.metal -o $(BUILDDIR)/ref_metal/rm_rtwater_rs.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtdir.metal -o $(BUILDDIR)/ref_metal/rm_rtdir.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtptemporal.metal -o $(BUILDDIR)/ref_metal/rm_rtptemporal.air
 	${Q}xcrun -sdk $(METAL_SDK) metal $(REFMETAL_MATH_FLAGS) -c src/client/refresh/metal/rm_rtpdenoise.metal -o $(BUILDDIR)/ref_metal/rm_rtpdenoise.air
@@ -1155,8 +1217,9 @@ $(BINDIR)/ref_metal.metallib : src/client/refresh/metal/rm_shaders.metal \
 		$(BUILDDIR)/ref_metal/rm_rtshadow_temporal.air $(BUILDDIR)/ref_metal/rm_rtshadow_lo.air \
 		$(BUILDDIR)/ref_metal/rm_rtshadow_rs.air $(BUILDDIR)/ref_metal/rm_rtao_rs.air \
 		$(BUILDDIR)/ref_metal/rm_rtao.air $(BUILDDIR)/ref_metal/rm_rtsun.air $(BUILDDIR)/ref_metal/rm_rtsun_lo.air \
-		$(BUILDDIR)/ref_metal/rm_rtdenoise.air \
+		$(BUILDDIR)/ref_metal/rm_rtsun_rs.air $(BUILDDIR)/ref_metal/rm_rtdenoise.air \
 		$(BUILDDIR)/ref_metal/rm_rtwdenoise.air $(BUILDDIR)/ref_metal/rm_rtwater.air $(BUILDDIR)/ref_metal/rm_rtwater_lo.air \
+		$(BUILDDIR)/ref_metal/rm_rtwater_rs.air \
 		$(BUILDDIR)/ref_metal/rm_rtdir.air $(BUILDDIR)/ref_metal/rm_rtptemporal.air \
 		$(BUILDDIR)/ref_metal/rm_rtpdenoise.air $(BUILDDIR)/ref_metal/rm_rtmodel.air \
 		$(BUILDDIR)/ref_metal/rm_rtmtemporal.air -o $@
@@ -1537,6 +1600,9 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_main.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
+	src/client/refresh/metal/rm_md5.o \
+	src/client/refresh/metal/rm_md5cache.o \
+	src/client/refresh/metal/rm_md5pure.o \
 	src/client/refresh/metal/rm_mesh.o \
 	src/client/refresh/metal/rm_misc.o \
 	src/client/refresh/metal/rm_model.o \
@@ -1808,6 +1874,55 @@ endif
 
 # ----------
 
+# The macOS app bundle (TASK247, docs/runbook/TASK247.md): Quake2.app,
+# so that the system knows the engine is a game (Info.plist from
+# stuff/macos/Info.plist.in: LSApplicationCategoryType, GCSupportsGameMode,
+# LSSupportsGameMode) and can turn Game Mode on when it runs full screen.
+# Contents/MacOS/ holds what release/ holds, where the loaders look (the
+# binary's own directory): quake2, the ref_*.dylib and .metallib files
+# that were built, and baseq2/game.dylib. Its programs are built for
+# MACOS_MIN under build/macos-<MACOS_MIN>/ (MACOS_APP_MODE, at the top), and
+# it is written to build/<release|debug>/Quake2.app, never to release/. The
+# ref_* files an earlier make left in it go first: one that is not built for
+# this bundle may need a newer system (FIX356). The bundle is not
+# signed beyond the linker's ad hoc signature, so that -portable can
+# write beside the executable. A rebuild never removes the bundle or a
+# directory in it: with -portable, Contents/MacOS/baseq2/ holds the
+# player's config.cfg and saves. Each file the target writes is replaced
+# by its exact name (removed first, so that the new copy is a new file and
+# the kernel does not check it against the old one's signature).
+ifeq ($(YQ2_OSTYPE), Darwin)
+ifneq ($(IOS_MODE),1)
+MACOS_VERSION := $(shell sed -n 's/^.define YQ2VERSION "\([0-9][0-9.]*\).*/\1/p' src/common/header/common.h)
+
+.PHONY : macos-app
+
+ifneq ($(MACOS_APP_MODE),1)
+macos-app:
+	$(MAKE) MACOS_APP_MODE=1 macos-app
+else
+macos-app: client game ref_metal
+	@echo "===> APP $(MACOS_APP)"
+	${Q}mkdir -p '$(MACOS_APP)/Contents/MacOS/baseq2'
+	${Q}sed -e 's/@BUNDLE_ID@/$(MACOS_BUNDLE_ID)/g' -e 's/@VERSION@/$(MACOS_VERSION)/g' \
+		-e 's/@MIN_OS@/$(MACOS_MIN)/g' stuff/macos/Info.plist.in > '$(MACOS_APP)/Contents/Info.plist'
+	${Q}plutil -lint -s '$(MACOS_APP)/Contents/Info.plist'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}cp '$(BINDIR)/quake2' '$(MACOS_APP)/Contents/MacOS/quake2'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}cp '$(BINDIR)/baseq2/game.dylib' '$(MACOS_APP)/Contents/MacOS/baseq2/game.dylib'
+	${Q}rm -f '$(MACOS_APP)/Contents/MacOS'/ref_*.dylib '$(MACOS_APP)/Contents/MacOS'/ref_*.metallib
+	${Q}for f in '$(BINDIR)'/ref_*.dylib '$(BINDIR)'/ref_*.metallib; do \
+		if [ -f "$$f" ]; then \
+			cp "$$f" '$(MACOS_APP)/Contents/MacOS/' || exit 1; \
+		fi; \
+	done
+endif
+endif
+endif
+
+# ----------
+
 # quake2
 ifeq ($(YQ2_OSTYPE), Windows)
 $(BINDIR)/yquake2.exe : $(CLIENT_OBJS) icon
@@ -1996,6 +2111,8 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/vid/glimp_hidpi.o \
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(TESTDIR)/src/client/refresh/soft/sw_view.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
@@ -2026,6 +2143,12 @@ $(TESTDIR)/tests/unit/test_pvs.o : src/client/refresh/files/pvs.c
 # included headers, not the .c files that are included whole)
 $(TESTDIR)/tests/unit/test_imgsize.o: src/client/refresh/files/pcx.c src/client/refresh/files/wal.c src/client/refresh/files/imgsize.h
 $(TESTDIR)/tests/unit/test_upscale_half.o: src/client/header/upscale_half.h
+$(TESTDIR)/tests/unit/test_rm_md5load.o: src/client/refresh/metal/rm_md5.c
+
+# The same for stub_client_cmds.c. -fcommon: the variables its two files
+# define are the ones of the other stubs, not a second definition
+$(TESTDIR)/tests/unit/stub_client_cmds.o: src/client/cl_console.c src/client/cl_main.c
+$(TESTDIR)/tests/unit/stub_client_cmds.o: TEST_CFLAGS += -fcommon
 
 $(TEST_BIN) : $(TEST_OBJS)
 	@echo "===> LD $@"
