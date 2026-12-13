@@ -8,7 +8,7 @@ Plans: [the bench harness plan](../plans/bench-harness.md) ("Language",
 superseded in part by this record). Card: #752.
 Amended by [record 0017](0017-declared-lock-needs.md) (the lock grants declared
 resources; points 3 and 5), and below by "Amendment: a self-test's last
-clean-up" (point 4).
+clean-up" (points 1 and 4).
 
 ## Context
 
@@ -148,18 +148,29 @@ record that names this one.
 
 ## Amendment: a self-test's last clean-up (FIX367, #1244)
 
-2026-12-13. Point 4 has one exception. The last clean-up of a self-test may
-use `sleep`, `ps` and `kill` outside the supervisor, because it ends what a
+2026-12-13. Points 1 and 4 have one exception. The last clean-up of a self-test may
+use `trap`, `kill`, `sleep` and `ps` outside the supervisor, because it ends what a
 broken lock or a broken supervisor left running and cannot rest on either.
-Today that is `case_end` and `cleanup` in `tests/check-bench.sh`
-([FIX354](../runbook/FIX354.md)). It keeps these limits:
+The exception is for two functions, `case_end` and `cleanup` in
+`tests/check-bench.sh` ([FIX354](../runbook/FIX354.md)), and no others. They
+keep these limits:
 
 - each wait is a loop with a fixed number of tries (a `ps` that never returns
   is not bounded);
 - a process is signalled only when the `ps` read just before shows the pid
   with its recorded start time, or shows it as a process of the case;
-- when `ps` gives no answer, nothing is signalled and the check fails;
-- it never turns a failed case into a passed one. It can fail a case that
-  passed, when a process still runs after the waits.
+- a pid that `ps` does not confirm gets no signal, and that alone fails
+  nothing;
+- the check fails when the last look cannot read `ps`, or finds a process with
+  the scratch directory in its arguments. Any other process left running is
+  not reported;
+- a failed case never becomes a passed one. A passed one can fail, on that last
+  look alone.
 
-The exception does not cover the waits inside a case, or a new helper.
+The exception does not cover the waits and signals inside a case, or a new
+helper. The clean-ups on exit of `tests/check-bench-entry.sh`,
+`tests/check-gate-parallel.sh`, `tests/check-gate-quick.sh`,
+`tests/check-grant.sh` and `tests/check-image-decoder-selftest.sh`, and
+`bridge_status_end` in `tests/check-bench.sh`, are older than this exception
+and not covered by it: the first and the last confirm the start time before a
+signal, the others do not.
