@@ -242,6 +242,7 @@ mkfake eng-noexec yes 0 yes noexec
   echo 'if [ -f "$d/baseq2/config.cfg" ]; then cat "$d/baseq2/config.cfg"; [ -z "${MFX_TRACE:-}" ] || sed "s/^/seen: /" "$d/baseq2/config.cfg" >> "$MFX_TRACE"; fi'
   echo '[ -z "${MFX_ARGC:-}" ] || echo "$# $(grep -c "^set " "$d/baseq2/mfx-run.cfg" 2>/dev/null)" >> "$MFX_ARGC"'
   echo '[ ! -f "$d/baseq2/mfx-run.cfg" ] || echo "execing mfx-run.cfg."'
+  echo '[ -z "${MFX_DEVICE:-}" ] || echo "Metal device: $MFX_DEVICE"'
   echo 'echo "Metal API Validation Enabled"'
   echo 'echo "Metal supportsFamily (apple5 to apple11): apple5 apple6 apple7 apple8 apple9 apple10 apple11"'
   echo 'mkdir -p "$d/baseq2"; : > "$d/baseq2/config.cfg.n"'
@@ -279,12 +280,12 @@ interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 has no frame generati
   echo 'echo "Metal API Validation Enabled" > "$d/engine.log"'
   # as the engine and the real record do (FIX365): mode 3 without an effect logs its line, which the scenario must name
   # word for word, and a scenario that names a line which is not logged is refused too. MFX_STUB_REFUSE: the records
-  # (a case pattern) whose scaler cannot be made
+  # (a case pattern) whose scaler cannot be made, with MFX_STUB_SAID for the words of the refusal
   echo 'cfg="$(dirname "$0")/pins/scenarios/$name.cfg"; want=$(sed -n "s|^// log-line ||p" "$cfg"); said='
   echo "if grep -q '^set r_metalfx 3\$' \"\$cfg\" && ! grep -q '^set r_rt_shadows 1\$' \"\$cfg\"; then said='$mode3_line'; fi"
   echo "if grep -q '^set r_metalfx_interp 1\$' \"\$cfg\"; then said=\"\${said:+\$said; }$interp_line\"; fi"
   echo '[ -z "$said" ] || echo "$said" >> "$d/engine.log"'
-  echo 'case $name in ${MFX_STUB_REFUSE:-/}) want=; said="the view is stretched";; esac'
+  echo 'case $name in ${MFX_STUB_REFUSE:-/}) want=; said=${MFX_STUB_SAID:-the view is stretched};; esac'
   echo 'if [ "$want" != "$said" ]; then'
   echo '    echo "pins: the engine logged '"'\$said'"', $name.cfg names '"'\$want'"' (log-line); $(printf "%0300d" 0)" >&2; exit 1'
   echo 'fi'
@@ -1059,6 +1060,19 @@ limit" "$out"
     want_has e2e-reason-tab "den2	*	unsupported: $n (bilateral)" "$(cat "$w"/ort/metalfx-t1-*/skipped.tsv 2>/dev/null)"
     want_has e2e-reason-tab "den1	rt-one	ok" "$(cut -f1-3 "$w"/ort/metalfx-t1-*/results.tsv 2>/dev/null)"
     fi
+    # and so is one in the device's name in meta.tsv
+    if on e2e-device-tab; then
+    mkeng "$w/dt" "$tmp/eng-cfg"; mkdir -p "$w/odt"
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_DEVICE="Apple	M0" e2e "$w/dt/quake2" "$w/odt" 2>&1); want_rc e2e-device-tab 0 $?
+    want_has e2e-device-tab "device	Apple M0" "$(cat "$w"/odt/metalfx-t1-*/meta.tsv 2>/dev/null)"
+    fi
+    # and a tab or a line end in the reason of an error row
+    if on e2e-error-tab; then
+    mkeng "$w/et" "$tmp/eng-cfg"; mkdir -p "$w/oet"
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_STUB_REFUSE='*-fx1-s50' MFX_STUB_SAID="the view	is
+stretched" e2e "$w/et/quake2" "$w/oet" --scenarios models --only fx1-s50 2>&1); want_rc e2e-error-tab 1 $?
+    want_has e2e-error-tab "fx1-s50	models	error	pins.sh record mfxr-models-fx1-s50 failed: pins: the engine logged 'the view is stretched'" "$(cut -f1-3,18 "$w"/oet/metalfx-t1-*/results.tsv 2>/dev/null)"
+    fi
     # (FIX368) the two scenarios of the tree whose own log-line is a fallback of the scaler: where an option sets another mode
     # the record does not name the line of mode 3, and where a record would need two lines the option is skipped before any run
     if on e2e-own-line; then
@@ -1596,6 +1610,8 @@ mutant mode3-any-mode e2e-mode3 py 'return same_value("3", sets.get("r_metalfx",
 mutant own-line-kept e2e-own-line py 'body = body.replace("// log-line " + NO_EFFECT_LINE + "\n", "")' 'pass'
 mutant own-line-two e2e-own-line py 'elif runs_as_two(body) and' 'elif False and'
 mutant reason-tab e2e-reason-tab py 'cell(why)' 'why'
+mutant error-tab e2e-error-tab py 'cell(r["error"][:300])' 'r["error"][:300]'
+mutant device-tab e2e-device-tab py 'cell(dm.group(1).strip())' 'dm.group(1).strip()'
 mutant mode3-line-stale e2e-mode3 py 'runs without a ray-traced effect as 2 (temporal)"' 'runs without an effect as 2 (temporal)"'
 mutant denoiser-unread e2e-no-denoiser py 'if good and lacks:' 'if False:'
 mutant denoiser-reason-lost e2e-no-denoiser py 'good, why = False, lacks.group(0).strip()' 'good, why = False, "the device"'

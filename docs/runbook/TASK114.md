@@ -114,14 +114,23 @@ reason) and not the scenario's others; without the native record the scenario ha
 ray-traced effect runs as 2: that is measured as before, the scratch scenario naming the engine's line for it. An option whose
 probe logs that the device does not support what it sets is skipped with that line ([FIX365](FIX365.md)).
 
-One failure costs more. A record may take 900 s, the engine 600 s of them. An engine that is stopped at its 600 s is a failed
-record and costs its option's row. A record that is itself stopped at 900 s costs its whole scenario: every row of it, the
-native one and those already measured too, is `error`.
+Some failures cost the whole scenario: every row of it, the native one and those already measured too, is `error`. One
+failure of one option is enough. They are:
+
+- a timed run or a GPU run that does not execute its console script, prints no timedemo line or is stopped at `--timeout`;
+- a GPU run whose log holds no frame line (`ref_metal: gpu_ms ... frame`);
+- a record that is itself stopped at 900 s. The engine may take 600 s of them, and an engine that is stopped at its 600 s is a
+  failed record, which costs its option's row alone;
+- a record whose frames are not the native record's, by their numbers;
+- a frame that cannot be read, or that `framediff` or `ssim` cannot compare.
 
 A scenario can be named that sets `r_metalfx` or names a line of the engine itself. The scratch scenario names the line of
-mode 3 only where the engine logs it, whatever the scenario's own file names, so `world-metalfx3` is measured with every mode.
-Where `r_metalfx 3` would log that line and the scenario names another one, the option is skipped before the first run, since
-`scripts/pins.sh` takes one line: the table is in [FIX368](FIX368.md).
+mode 3 where its cvars ask for `r_metalfx 3` and turn on no ray-traced effect, and nowhere else, whatever the scenario's own
+file names, so `world-metalfx3` is measured with every mode. Where it would have to name that line and the scenario names
+another one, the option is skipped before the first run, since `scripts/pins.sh` takes one line. This is the generator's own
+reading of the cvars. The engine also logs the line where the sun is the only effect, so the mode 3 rows of `rt-sun`,
+`rt-sun-half` and `rt-sun-stage1` are `error` until FIX370 (#1253). For `retro`, `retro-filter` and the `rtprimary-`
+scenarios the rows do not compare the modes. The verdict of each scenario is in [FIX368](FIX368.md).
 
 **One run per engine binary at a time.** The generator holds a non-blocking exclusive lock on
 the binary's `baseq2/` folder and on this checkout's `scripts/pins/scenarios/` folder for the

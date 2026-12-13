@@ -3054,6 +3054,8 @@ pass|r_md5 abc|
 pass|r_md5 |
 pass|r_md5 0abc|
 pass|r_md5 0x|
+pass|r_md5 x1|
+refuse|r_md5 0x.8|
 refuse|r_md5 infx|
 refuse|r_md5 nano|
 refuse|r_rt_stage 1e,r_rt_ao 1|

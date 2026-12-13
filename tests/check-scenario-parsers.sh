@@ -536,6 +536,8 @@ mutant feature-table-two pins.sh 'r_presentation retro|r_retro_filter on|' 'r_pr
 mutant feature-text-value pins.sh 'if [[ $v =~ $num ]]; then' 'case $v in 1|2) ;; *) v=0;; esac; if [[ $v =~ $num ]]; then' t_logline
 # FIX368: the number a text starts with, not the whole text alone
 mutant feature-number-whole pins.sh '"${BASH_REMATCH[0]}"' '"$v"' t_logline
+mutant feature-number-inside pins.sh "num='^[-+]?(" "num='[-+]?(" t_logline
+mutant feature-number-hex-point pins.sh '[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)' '[.]?[0-9a-fA-F]*)' t_logline
 mutant feature-on-above-one pins.sh 'if (r == "on") exit !(v != 0)' 'if (r == "on") exit !(v >= 1)' t_logline
 mutant feature-stage-any pins.sh 'if (r == "one") exit !((v >= 1) &&' 'if (r == "one") exit !((v != 0) &&' t_logline
 mutant feature-effect-off pins.sh '! cvar_reads "$cfg" "r_rt_$fx" effect || pat=' 'pat=' t_logline

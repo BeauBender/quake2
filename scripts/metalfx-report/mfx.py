@@ -796,9 +796,9 @@ def load_note(loads):
     return ""
 
 
-def cell(reason):
-    """A reason as one cell of a TSV file: a tab or a line end in it (the engine's log can hold one) is a space."""
-    return re.sub(r"[\t\r\n]", " ", reason)
+def cell(text):
+    """A reason or the device's name as one cell of a TSV file: a tab or a line end in it (the engine's log can hold one) is a space."""
+    return re.sub(r"[\t\r\n]", " ", text)
 
 
 def tsv_write(path, header, rows):
@@ -842,14 +842,16 @@ def diff_frames(ctx, a, b):
 PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
 
 
-# what the engine logs where r_metalfx 3 is asked for and no ray-traced effect is (RM_FX_Read), and the cvars that
-# turn one on, with the presentation that brings its own
+# what the engine logs when it reads r_metalfx 3 and no ray-traced effect is wanted at that moment (RM_FX_Read), and the
+# cvars that turn one on, with the presentation that brings its own
 NO_EFFECT_LINE = "ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)"
 EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presentation")
 
 
 def runs_as_two(body):
-    """Whether body asks for r_metalfx 3 and turns on no effect, so that the engine logs NO_EFFECT_LINE."""
+    """Whether body asks for r_metalfx 3 and turns on none of EFFECT_CVARS. This is the script's own model of where the mode
+    runs as 2, read from the cvars, and not what the engine logs: with r_rt_sun as the only effect the engine logs
+    NO_EFFECT_LINE at its start as well, before a map is loaded (FIX370), and this says False."""
     sets = dict(m.groups() for m in map(SET_LINE_RE.fullmatch, body.splitlines()) if m)
     return same_value("3", sets.get("r_metalfx", "0")) and all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)
 
@@ -861,10 +863,10 @@ def own_log_line(body):
 
 
 def declare_no_effect(body):
-    """body, naming NO_EFFECT_LINE as its log-line when the engine logs it (runs_as_two) and only then: scripts/pins.sh
-    record refuses a run that logs a fallback its scenario does not name (FIX365), and one that does not log the line it
-    names, as a scenario whose file names this line does once an option sets another mode (FIX368). A scenario that
-    names another line keeps it: the format takes one, and check_records skips the option where it would take two."""
+    """body, naming NO_EFFECT_LINE as its log-line where runs_as_two holds and nowhere else: scripts/pins.sh record refuses a run
+    that logs a fallback its scenario does not name (FIX365), and one that does not log the line it names, as a scenario
+    whose file names this line does once an option sets another mode (FIX368). A scenario that names another line keeps
+    it: the format takes one, and check_records skips the option where it would take two."""
     body = body.replace("// log-line " + NO_EFFECT_LINE + "\n", "")
     if not runs_as_two(body) or own_log_line(body):
         return body
@@ -916,8 +918,8 @@ def check_records(scen_dir, options, names):
     """The record of a scenario with no option puts every cvar of the scratch scenario on the engine's command line
     (pins.sh passes each as a +set pair, which this generator cannot change): when even that one is over the engine's 128
     arguments the scenario cannot be measured and the run is refused, naming the scenario. An option's record that is over
-    it is not: that row alone is skipped, and the (option, scenario, reason) of each is returned. So is a row whose
-    record would log NO_EFFECT_LINE while its scenario names another line, since pins.sh would refuse it (FIX368)."""
+    it is not: that row alone is skipped, and the (option, scenario, reason) of each is returned. So is a row for
+    which runs_as_two holds while its scenario names another line: the record would have to name both (FIX368)."""
     over = []
     for sc in names:
         n = record_argc(scenario_body(scen_dir, sc, [("r_metalfx", "0")]))
@@ -1224,7 +1226,7 @@ def _run(a, ctx, rdir, work, host, date, errors):
     # what the engine reports: its cvars (nothing set, so none is created by asking)
     base_cv, text = probe(ctx, [], os.path.join(work, "probe-base.log"))
     dm = re.search(r"Metal device: (.+)", text)
-    device = dm.group(1).strip() if dm else "unknown"
+    device = cell(dm.group(1).strip()) if dm else "unknown"
     # the line lists every family the device supports, lowest first: the report records the highest (FIX237)
     family = highest_family(text)
     load_start, uptime_start = load1()
