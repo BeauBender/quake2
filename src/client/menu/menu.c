@@ -253,10 +253,17 @@ M_PushMenu(menuframework_s* menu)
 		}
 	}
 
-	/* menu was already opened further down the stack */
-	while (alreadyPresent && i <= m_menudepth)
+	/* menu was already opened further down the stack: close
+	   all above it. Its own layer goes without its close
+	   hook, which would free what the caller has just built */
+	while (alreadyPresent && m_menudepth > i + 1)
 	{
 		M_PopMenu(false);
+	}
+
+	if (alreadyPresent)
+	{
+		m_menudepth = i;
 	}
 
 	if (m_menudepth >= MAX_MENU_DEPTH)
@@ -3932,6 +3939,28 @@ static menuaction_s s_savegame_actions[MAX_SAVESLOTS + 1]; // One for quick
 
 static qboolean menukeyitem_delete = false;
 
+/*
+ * The menu that read the list of saves last. Both show one list and one
+ * page, but each has the slots of its own: where the other menu was open
+ * above, this one builds itself again before it takes a key.
+ */
+static const menuframework_s *m_loadsave_owner;
+
+/*
+ * Forgets an open question, with its text: the answer is the next key of
+ * the menu it was asked in, or there is none. Both menus share the flag,
+ * so both are reset; called when either is opened, and as their close hook.
+ */
+static void
+LoadSave_DropQuestion(menuframework_s *m)
+{
+	(void)m;
+
+	menukeyitem_delete = false;
+	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
+	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
+}
+
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -4042,6 +4071,7 @@ Create_Savestrings(void)
 		{
 			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
 			FS_FCloseFile(f);
+			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
 			m_savevalid[i] = true;
 		}
 	}
@@ -4111,6 +4141,7 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4161,6 +4192,11 @@ static const char *
 LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
 
 	if (menukeyitem_delete)
 	{
@@ -4215,10 +4251,12 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 static void
 M_Menu_LoadGame_f(void)
 {
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
 	s_loadgame_menu.draw = Default_MenuDraw;
 	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
 }
@@ -4269,6 +4307,7 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4303,6 +4342,11 @@ static const char *
 SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_savegame_menu)
+	{
+		SaveGame_MenuInit();
+	}
 
 	if (Menu_PopupActive(&m_popup))
 	{
@@ -4368,10 +4412,12 @@ M_Menu_SaveGame_f(void)
 		return; /* not playing a game */
 	}
 
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
 	s_savegame_menu.draw = Default_MenuDraw;
 	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
 }

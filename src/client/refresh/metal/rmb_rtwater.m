@@ -166,6 +166,7 @@ static unsigned long slot_w[RMB_FRAMES_IN_FLIGHT], slot_h[RMB_FRAMES_IN_FLIGHT];
  */
 static id<MTLRenderPipelineState> rs_pipe[2];
 static int rs_refused, rs_want;
+static int rs_drew;                            /* FIX362: the view's trace was the pass (rmb_rtw_drew_rs) */
 static int slot_rs[RMB_FRAMES_IN_FLIGHT];      /* the slot's frame took the render stage */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
@@ -781,7 +782,7 @@ rmb_rtw_rs_ready(void)
 int
 rmb_rtw_set_stage(int render)
 {
-	rs_want = 0;
+	rs_want = rs_drew = 0;
 
 	if (!render)
 	{
@@ -800,6 +801,12 @@ rmb_rtw_set_stage(int render)
 
 	rs_want = 1;
 	return RM_RTG_STAGE_READY_YES;
+}
+
+int
+rmb_rtw_drew_rs(void)
+{
+	return rs_drew;
 }
 
 void
@@ -1332,13 +1339,13 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 		rp.colorAttachments[i].storeAction = MTLStoreActionStore;
 	}
 
-	/* the pass's start and end, or below divisor 1 its start and the upsample's end, in the slot's first two samples */
+	/* the fragment stage's start (rmb_rtsun.m says why) and end, or below divisor 1 the upsample's end, in the slot's first two samples */
 	if (timed)
 	{
 		rp.sampleBufferAttachments[0].sampleBuffer = samples;
-		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = sofs;
+		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
 		rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = sofs;
 		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = lo ? MTLCounterDontSample : sofs + 1;
 	}
 
@@ -1617,6 +1624,7 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		slot_timed[slot] = timed;
 		slot_ws[slot] = ws;
 		slot_rs[slot] = rs;
+		rs_drew = rs;
 		slot_frame[slot] = fno;
 		slot_pixels[slot] = (unsigned long)(w * h);
 		slot_div[slot] = prep_div;

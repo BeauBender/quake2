@@ -342,6 +342,11 @@ test_walks(void)
 	rm_rtfx_view(NULL);
 	CALLED("direct:view models:view shadows:view ao:view sun:view water:view");
 
+	/* FIX362: after the resolve, the four effects with a stage line */
+	said("");
+	rm_rtfx_drawn();
+	CALLED("shadows:drawn ao:drawn sun:drawn water:drawn");
+
 	asks("wanted", rm_rtfx_wanted);
 	asks("active", rm_rtfx_active);
 	asks("show_only", rm_rtfx_show_only);

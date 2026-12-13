@@ -1718,12 +1718,13 @@ int rmb_pass_2d(void);
 /*
  * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
  * of the frame's colour target, in pixels from its top left: the open
- * pass ends, the rectangle is copied, and one pass writes it back
- * quantized to RGB565 with the 4 x 4 dither, box-filtered when filter is
- * set, through the gamma curve (r_retro_gamma's 0 to 2;
- * common/mtl_retro_math.h). The rectangle is clipped to the target. 0,
- * the frame untouched, outside a frame, for an empty rectangle or when
- * the pipeline did not build.
+ * pass ends and the rectangle is written back quantized to RGB565 with
+ * the 4 x 4 dither, box-filtered when filter is set, through the gamma
+ * curve (r_retro_gamma's 0 to 2; common/mtl_retro_math.h), with no copy
+ * of it (TASK201): in place through framebuffer fetch with the filter
+ * off, else in two passes through a scratch target. The rectangle is
+ * clipped to the target. 0, the frame untouched, outside a frame, for an
+ * empty rectangle or when a pipeline did not build.
  */
 int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
 
@@ -2224,8 +2225,11 @@ int rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, 
  * n bytes of the open frame's ring held for a later rmb_draw_alias, with
  * RMB_RING_KEEP left beside them (rm_ring_hold): 0 when there is no such
  * room or no open frame. rmb_ring_release gives them back, the most that is
- * held, just before that draw. A new frame holds nothing.
+ * held, just before that draw. A new frame holds nothing. rmb_ring_open
+ * tells the two zeros apart: 0 in no frame and in a skipped one, which
+ * draws nothing, so there a refusal says nothing of the ring's room.
  */
+int rmb_ring_open(void);
 int rmb_ring_hold(size_t n);
 void rmb_ring_release(size_t n);
 

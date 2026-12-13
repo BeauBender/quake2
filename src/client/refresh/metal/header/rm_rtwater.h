@@ -310,6 +310,7 @@ void rmb_rtw_set_blur(int on);
  * refused and the next frame tries again.
  */
 int rmb_rtw_set_stage(int render);
+int rmb_rtw_drew_rs(void);   /* FIX362: as rmb_rts_drew_rs (rm_rtshadow.h) */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtw_stats(rm_rtw_stats_t *s, int cap);

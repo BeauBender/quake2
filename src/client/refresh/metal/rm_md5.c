@@ -59,9 +59,12 @@ struct rm_md5_s
 	int num_skins;
 	char skinnames[MAX_MD2SKINS][MAX_QPATH];   /* "" where the md5 directory has no image */
 	image_t *skins[MAX_MD2SKINS];
+	int drawn;              /* the line of its first draw was printed (RM_MD5_Drawn) */
 };
 
 static int s_toldscale;         /* the line on an import without the md5scales was printed */
+
+static int s_toldroom;          /* this map's line on a ring without room was printed (RM_MD5_NoRoom) */
 
 /*
  * The skinned frames, positions then normals, shared by every draw of a
@@ -543,6 +546,46 @@ RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow)
 		(part[2] + MTL_RING_ALIGN - 1) / MTL_RING_ALIGN) * MTL_RING_ALIGN;
 }
 
+void
+RM_MD5_Map(void)
+{
+	s_toldroom = 0;
+}
+
+/*
+ * The ring refused the draws of e, n entities of the view's list: their
+ * MD2s, counted, and one line a map, at the first (FIX362). In a skipped
+ * frame nothing is drawn and no ring was asked: neither, so the map's
+ * line is left for a ring that is full.
+ */
+static void
+RM_MD5_NoRoom(const entity_t *e, int n)
+{
+	if (!rmb_ring_open())
+	{
+		return;
+	}
+
+	s_noroom += n;
+
+	if (!s_toldroom)
+	{
+		s_toldroom = 1;
+		R_Printf(PRINT_ALL, "r_md5: %s: no room in the frame ring: drawn from its MD2, as every model without room on this map\n",
+				e->model->name);
+	}
+}
+
+void
+RM_MD5_Drawn(const model_t *mod)
+{
+	if (!mod->md5->drawn)
+	{
+		mod->md5->drawn = 1;
+		R_Printf(PRINT_ALL, "r_md5: %s: drawn from its MD5\n", mod->name);
+	}
+}
+
 /* the scene could not take entity i: it and the shells around it are the MD2 in this view, and what they hold goes back */
 static void
 RM_MD5_Refuse(int i)
@@ -574,13 +617,19 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 {
 	const size_t model = RM_MD5_Bytes(md5, 0), shadow = RM_MD5_Bytes(md5, 1);
 	size_t n = 0;
-	int j, ok;
+	int j, ok, none = 0;
 
 	if (i < 0)
 	{
 		n = model + (rm_shadow_drawn(e->flags, gl_shadows->value) ? shadow : 0);
 		ok = rmb_ring_hold(n);
 		rmb_ring_release(ok ? n : 0);
+
+		if (!ok)
+		{
+			RM_MD5_NoRoom(e, 0);
+		}
+
 		return ok;
 	}
 
@@ -606,8 +655,13 @@ RM_MD5_Room(const entity_t *e, int i, const struct rm_md5_s *md5)
 			s_choice[j] = ok ? RM_MD5_YES : RM_MD5_NO;
 			s_held[j][0] = ok ? model : 0;
 			s_held[j][1] = (ok && rm_shadow_drawn(s_ents[j].flags, gl_shadows->value)) ? shadow : 0;
-			s_noroom += !ok;
+			none += !ok;
 		}
+	}
+
+	if (!ok)
+	{
+		RM_MD5_NoRoom(e, none);
 	}
 
 	return ok;

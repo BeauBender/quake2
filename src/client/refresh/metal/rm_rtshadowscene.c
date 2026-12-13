@@ -52,6 +52,7 @@ static int rts_path;            /* TASK61: the gate's path for this device (rm_r
 static int rts_stage_said;      /* the last view's stage and reason, as stage * 16 + why: a line when it changes */
 static int rts_stage_view;      /* slice 2: this view's stage (RM_RTS_Stage), RM_RTG_STAGE_NONE until it traces */
 static unsigned rts_stage_div = 1;  /* slice 3: its divisor (RM_RTS_StageDiv), 1 until it traces */
+static int rts_stage_why, rts_stage_rt7;   /* FIX362: its reason and whether RT7 runs, for the line (RM_RTS_Drawn) */
 static int rts_opened;          /* rmb_rts_open succeeded */
 static int rts_refused;         /* it failed in this context: not tried again */
 static int rts_active;          /* this frame traces the shadows */
@@ -522,8 +523,8 @@ RM_RTS_View(const rm_view_t *view)
 
 	/*
 	 * TASK61 slice 1: the queries in the resolve, or the compute dispatch
-	 * (rm_rtg_stage), as the back end took it (rm_rtg_stage_taken), and a
-	 * line when that changes
+	 * (rm_rtg_stage), as the back end took it (rm_rtg_stage_taken); the
+	 * line when that changes is RM_RTS_Drawn's
 	 */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
@@ -534,6 +535,8 @@ RM_RTS_View(const rm_view_t *view)
 
 		rts_stage_view = stage;
 		rts_stage_div = div;
+		rts_stage_why = why;
+		rts_stage_rt7 = rt7;
 
 		/*
 		 * slice 4: the histories at the traced size (the render size at
@@ -542,24 +545,34 @@ RM_RTS_View(const rm_view_t *view)
 		 */
 		rmb_rts_temporal(rm_rtg_stage_hist(stage, rt7) ? tv : NULL, (unsigned long)mtl_rtup_size((unsigned)w, div),
 				(unsigned long)mtl_rtup_size((unsigned)h, div));
-
-		/*
-		 * slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the
-		 * queries ran; slice 4: and whether r_rt_temporal is above 0 on the render stage (rm_rtg_stage_rt7_key)
-		 */
-		if (rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7) != rts_stage_said)
-		{
-			char line[RM_STATS_LINE];
-
-			rts_stage_said = rm_rtg_stage_rt7_key(stage, why, (unsigned)div, rt7);
-
-			if (rm_rtg_stage_rt7_format(stage, why, div, rt7, line, sizeof(line)))
-			{
-				R_Printf(PRINT_ALL, "%s\n", line);
-			}
-		}
 	}
 
 	/* the dynamic-light term leaves the lightmaps: the resolve adds it back */
 	r_dlight_term = false;
+}
+
+/*
+ * The line of the view's stage, when it changes, after the resolve
+ * (FIX362: the render line only where its fragments were drawn). TASK61
+ * slice 3: and when the render line's divisor goes above 1 or back: it
+ * says where the queries ran; slice 4: and whether r_rt_temporal is above
+ * 0 on the render stage (rm_rtg_stage_rt7_key)
+ */
+void
+RM_RTS_Drawn(void)
+{
+	const int key = rm_rtg_stage_rt7_key(rts_stage_view, rts_stage_why, rts_stage_div, rts_stage_rt7);
+	char line[RM_STATS_LINE];
+
+	if ((rts_stage_view == RM_RTG_STAGE_NONE) || !rm_rtg_stage_due(rts_stage_view, rmb_rts_drew_rs(), key, rts_stage_said))
+	{
+		return;
+	}
+
+	rts_stage_said = key;
+
+	if (rm_rtg_stage_rt7_format(rts_stage_view, rts_stage_why, rts_stage_div, rts_stage_rt7, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
 }
