@@ -263,6 +263,9 @@ stub_reader="[ \"\${1:-}\" != scenario-args ] || exec /bin/bash '$root/scripts/p
 # the engine's line of r_metalfx 3 without an effect, as scripts/pins.sh holds it (its selftest holds the text to the source)
 mode3_line=$(sed -n 's/^1 \(ref_metal: r_metalfx 3 .* runs without a ray-traced effect as .*\)$/\1/p' "$root/scripts/pins.sh")
 [ -n "$mode3_line" ] || bad "scripts/pins.sh has no logged line of r_metalfx 3 without an effect"
+# and of frame generation, which world-metalfx-interp is for
+interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 has no frame generation .*\)$/\1/p' "$root/scripts/pins.sh")
+[ -n "$interp_line" ] || bad "scripts/pins.sh has no logged line of r_metalfx_interp 1"
 { echo '#!/bin/sh'
   echo "$stub_reader"
   echo '[ "$1" = record ] || exit 2'
@@ -279,6 +282,7 @@ mode3_line=$(sed -n 's/^1 \(ref_metal: r_metalfx 3 .* runs without a ray-traced 
   # (a case pattern) whose scaler cannot be made
   echo 'cfg="$(dirname "$0")/pins/scenarios/$name.cfg"; want=$(sed -n "s|^// log-line ||p" "$cfg"); said='
   echo "if grep -q '^set r_metalfx 3\$' \"\$cfg\" && ! grep -q '^set r_rt_shadows 1\$' \"\$cfg\"; then said='$mode3_line'; fi"
+  echo "if grep -q '^set r_metalfx_interp 1\$' \"\$cfg\"; then said=\"\${said:+\$said; }$interp_line\"; fi"
   echo '[ -z "$said" ] || echo "$said" >> "$d/engine.log"'
   echo 'case $name in ${MFX_STUB_REFUSE:-/}) want=; said="the view is stretched";; esac'
   echo 'if [ "$want" != "$said" ]; then'
@@ -1047,6 +1051,25 @@ limit" "$out"
     res=$(cat "$w"/ond/metalfx-t1-*/skipped.tsv 2>/dev/null)
     want_has e2e-no-denoiser "den2	*	unsupported: $n" "$res"; want_has e2e-no-denoiser "den2-s50	*	unsupported: $n" "$res"
     fi
+    # (FIX368) a tab in the engine's words is a space in skipped.tsv, and the report is written
+    if on e2e-reason-tab; then
+    mkeng "$w/rt" "$tmp/eng-cfg"; mkdir -p "$w/ort"
+    n='ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1'
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_NO_DENOISER="$n	(bilateral)" e2e "$w/rt/quake2" "$w/ort" --scenarios rt-one --only den1,den2 2>&1); want_rc e2e-reason-tab 0 $?
+    want_has e2e-reason-tab "den2	*	unsupported: $n (bilateral)" "$(cat "$w"/ort/metalfx-t1-*/skipped.tsv 2>/dev/null)"
+    want_has e2e-reason-tab "den1	rt-one	ok" "$(cut -f1-3 "$w"/ort/metalfx-t1-*/results.tsv 2>/dev/null)"
+    fi
+    # (FIX368) the two scenarios of the tree whose own log-line is a fallback of the scaler: where an option sets another mode
+    # the record does not name the line of mode 3, and where a record would need two lines the option is skipped before any run
+    if on e2e-own-line; then
+    mkeng "$w/ow" "$tmp/eng-cfg"; mkdir -p "$w/oow"
+    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ow/quake2" "$w/oow" --scenarios world-metalfx3,world-metalfx-interp --only fx1-s50,fx3-s50 2>&1); want_rc e2e-own-line 0 $?
+    res=$(cut -f1-3 "$w"/oow/metalfx-t1-*/results.tsv 2>/dev/null)
+    for n in native fx1-s50 fx3-s50; do want_has e2e-own-line "$n	world-metalfx3	ok" "$res"; done
+    for n in native fx1-s50; do want_has e2e-own-line "$n	world-metalfx-interp	ok" "$res"; done
+    want_not e2e-own-line "fx3-s50	world-metalfx-interp" "$res"
+    want_has e2e-own-line "fx3-s50	world-metalfx-interp	r_metalfx 3 runs as 2 there" "$(cat "$w"/oow/metalfx-t1-*/skipped.tsv 2>/dev/null)"
+    fi
     # a record that is refused costs its option's row, with the reason, and not the scenario's others; without the native record
     # the scenario has no row
     if on e2e-refused; then
@@ -1453,7 +1476,7 @@ mutant script-not-checked-timed timed-noexec py 'check_script_ran(text, log)
 mutant script-not-checked-run e2e-noexec py 'def check_script_ran(text, log):' 'def check_script_ran(text, log):
     return'
 mutant bin-relative e2e-relative py 'ctx.bin = os.path.abspath(a.bin or os.environ.get("PINS_BIN") or os.path.join(ROOT, "release", "quake2"))' 'ctx.bin = a.bin or os.environ.get("PINS_BIN") or os.path.join(ROOT, "release", "quake2")'
-mutant record-limit-unchecked e2e-record-limit py 'check_record_lengths(ctx.scen_dir, options, scen)' 'pass'
+mutant record-limit-unchecked e2e-record-limit py 'check_records(ctx.scen_dir, options, scen)' 'pass'
 mutant record-limit-lax e2e-record-limit py 'if n > RECORD_LIMIT:
             raise Refuse("the record' 'if n > 10 * RECORD_LIMIT:
             raise Refuse("the record'
@@ -1568,8 +1591,11 @@ mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
 mutant mode3-undeclared e2e-mode3 py 'return "// log-line " + NO_EFFECT_LINE + "\n" + body' 'return body'
-mutant mode3-any-effect e2e-mode3 py 'any(not same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)' 'False'
-mutant mode3-any-mode e2e-mode3 py 'if not same_value("3", sets.get("r_metalfx", "0")) or' 'if'
+mutant mode3-any-effect e2e-mode3 py 'all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)' 'True'
+mutant mode3-any-mode e2e-mode3 py 'return same_value("3", sets.get("r_metalfx", "0")) and' 'return'
+mutant own-line-kept e2e-own-line py 'body = body.replace("// log-line " + NO_EFFECT_LINE + "\n", "")' 'pass'
+mutant own-line-two e2e-own-line py 'elif runs_as_two(body) and' 'elif False and'
+mutant reason-tab e2e-reason-tab py 'cell(why)' 'why'
 mutant mode3-line-stale e2e-mode3 py 'runs without a ray-traced effect as 2 (temporal)"' 'runs without an effect as 2 (temporal)"'
 mutant denoiser-unread e2e-no-denoiser py 'if good and lacks:' 'if False:'
 mutant denoiser-reason-lost e2e-no-denoiser py 'good, why = False, lacks.group(0).strip()' 'good, why = False, "the device"'
