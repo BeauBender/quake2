@@ -874,6 +874,11 @@ mut_cases() {
 	paths "$l" zz-only/x
 	expect mut-runs "check-bench.sh" "$(sel "$s" "$tmp/m.mut" harness "$l")" || cf=1
 	member mut-runs:mutants "$(sel "$s" "$tmp/m.mut" mutants "$l")" out check-bench.sh || cf=1
+	# (PERF8) the kind is read in any letter case: such a line is no second group
+	cp "$m" "$tmp/m.kind"
+	echo 'Mutants check-bench.sh zz-only/*' >> "$tmp/m.kind"
+	paths "$l" src/game/g_main.c
+	expect map-kind-case "$MALL" "$(sel "$s" "$tmp/m.kind" mutants "$l")" || cf=1
 	# a "mutants" line for a check that is in no group, or short
 	cp "$m" "$tmp/m.bad"
 	echo 'mutants check-no-such.sh tests/x' >> "$tmp/m.bad"
@@ -1720,6 +1725,9 @@ mut "$SEL" '		[ -n "$_w" ] || _w=fast' '		[ -n "$_w" ] || continue'
 refused unnamed-dropped sel "case fast:"
 mut "$SEL" '		[ "$_w" = "$1" ] || continue' '		[ "$_w" = "${1%2}" ] || continue'
 refused fast2-as-fast sel "case fast2:"
+# the kind of a line compared as it is written (PERF8)
+mut "$SEL" '	case ${k[j]} in mutants) continue ;; esac' '	[ "${k[j]}" != mutants ] || continue'
+refused kind-as-written sel "case map-kind-case:"
 # a map entry naming a check that does not exist
 mut "$MAP" 'fast check-doc-links.sh' 'fast check-doc-linkz.sh'
 refused no-such-check static "names check-doc-linkz.sh, which is not a check"
