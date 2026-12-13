@@ -5,7 +5,8 @@
 #   scripts/ios-device.sh sign --identity NAME --profile FILE [--app DIR]
 #   scripts/ios-device.sh install --device ID [--app DIR]
 #   scripts/ios-device.sh launch --device ID [--app DIR] [ARG]...
-#   scripts/ios-device.sh --selftest
+#   scripts/ios-device.sh deploy [OPTION]...
+#   scripts/ios-device.sh --selftest [CASE]
 #
 # The app is the bundle "make ios IOS_SDK=iphoneos" leaves unsigned,
 # build/ios-iphoneos/release/Quake2.app (--app DIR or IOS_APP for another).
@@ -45,10 +46,49 @@
 # UDID or CoreDevice identifier), or IOS_DEVICE: letters, digits and
 # hyphens, not starting with a hyphen.
 #
+# deploy (TASK329): builds the app, signs it, installs it and copies the game
+# data, for a person who is at the Mac. A value comes from its option, else
+# from the environment, else from a line "NAME = value" of config.mk, the
+# untracked file the Makefile reads too (a plain value, no make text):
+#   --bundle-id ID   IOS_BUNDLE_ID      the app's bundle identifier
+#   --data DIR       IOS_DATA           the folder that holds baseq2/
+#   --device NAME    IOS_DEVICE         a name or an identifier; needed when
+#                                       not exactly one iPhone or iPad is
+#                                       connected
+#   --identity NAME  IOS_SIGN_IDENTITY  "Apple Development" without it, which
+#                                       codesign takes for the one certificate
+#                                       of that kind
+#   --profile FILE   IOS_PROFILE        the only profile looked at
+#   --team ID        IOS_TEAM           for --renew-profile
+#   --renew-profile  when no profile fits, builds a copy of
+#                    stuff/ios/profile-app with xcodebuild, which registers the
+#                    device with the team and fetches a profile. That app is
+#                    never installed: it would replace the game.
+#   --skip STEP      leaves out build, sign, install or data (repeatable)
+#   --app DIR        an app that is built already: the build is left out
+# A profile fits when it is for the bundle identifier, lists the device and
+# has not expired; of several the one that expires last is taken, from the two
+# directories Xcode keeps them in. Copied are baseq2/*.pak, but for a pak the
+# device has with the same size, and players/, video/ and music/, where
+# devicectl itself skips a file that is the same. Nothing is removed from the
+# device. What is checked first (the values, the device, the profile) is
+# refused before the build. The values above are not printed: an error names
+# "<bundle identifier>", "<data>", "<device>".
+#
+# A codesign that is killed, or ended by INT, while it waits on the
+# keychain's prompt leaves quake2.cstemp, its half-written copy of the
+# executable, in the bundle. The next codesign seals that file and then
+# renames it away, so its signature fails --verify ("a sealed resource is
+# missing or invalid"). sign removes that file before it signs, and on every
+# exit that did not sign.
+#
 # Limits, in seconds (digits only, or the script refuses):
 # IOS_DEVICE_SIGN_SECONDS (300: codesign may wait on the keychain's
 # prompt), IOS_DEVICE_INSTALL_SECONDS (300), IOS_DEVICE_LAUNCH_SECONDS
-# (120); security cms and codesign --verify have 60. A command past its
+# (120), and for deploy IOS_DEVICE_BUILD_SECONDS (1800),
+# IOS_DEVICE_RENEW_SECONDS (600) and IOS_DEVICE_COPY_SECONDS (900, for each
+# pak or folder); security cms, codesign --verify and devicectl's lists have
+# 60. A command past its
 # limit is killed (by its PID, which this script started) and fails. An
 # INT (Ctrl-C), QUIT (Ctrl-\) or TERM to the script ends the running
 # command the same way (TERM, then SIGKILL after 2 s; the command ignores INT
@@ -75,7 +115,8 @@
 # hanging step. The script is started with INT, QUIT and HUP at their default
 # (through perl), so these cases run where the selftest itself was started
 # with them ignored (a background job of a shell without job control, or
-# nohup).
+# nohup). With CASE only the case of that name runs (check-ios.sh's mutants).
+# deploy runs against a fake make and a fake xcodebuild too.
 # tests/check-ios.sh runs it.
 set -u
 set -o pipefail
@@ -90,7 +131,8 @@ usage()
 	sign) echo "usage: scripts/ios-device.sh sign --identity NAME --profile FILE [--app DIR]" >&2 ;;
 	install) echo "usage: scripts/ios-device.sh install --device ID [--app DIR]" >&2 ;;
 	launch) echo "usage: scripts/ios-device.sh launch --device ID [--app DIR] [ARG]..." >&2 ;;
-	*) echo "usage: scripts/ios-device.sh sign|install|launch ... | --selftest" >&2 ;;
+	deploy) echo "usage: scripts/ios-device.sh deploy [--bundle-id ID] [--data DIR] [--device NAME] [--identity NAME] [--profile FILE] [--team ID] [--renew-profile] [--skip build|sign|install|data]... [--app DIR]" >&2 ;;
+	*) echo "usage: scripts/ios-device.sh sign|install|launch|deploy ... | --selftest" >&2 ;;
 	esac
 	exit 2
 }
@@ -166,13 +208,16 @@ shown()
 # paths replaced, names a signer is one fixed line instead: codesign names
 # there the
 # certificate it resolved, which an identity given as a hash or a part of
-# the name does not match.
+# the name does not match. deploy's own values are replaced too.
+hide() { [ -z "$1" ] || line=${line//"$1"/"$2"}; } # <value> <placeholder>, in forward's line
 forward()
 {
 	local line n=0 ph
 	while [ "$n" -lt 5 ] && { IFS= read -r line || [ -n "$line" ]; }; do
 		ph='<scratch>'; line=${line//"$tmp"/"$ph"}
 		ph=$(shown "$app"); line=${line//"$app"/"$ph"}
+		hide "$data" '<data>'
+		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
 		case $line in
 		*[Ss][Ii][Gg][Nn][Ee][Rr]*) line='ios-device: (a line naming the signing certificate, not printed)' ;;
@@ -180,6 +225,9 @@ forward()
 			if [ -n "$identity" ]; then ph='<identity>'; line=${line//"$identity"/"$ph"}; fi
 			if [ -n "$team" ]; then ph='<team>'; line=${line//"$team"/"$ph"}; fi
 			if [ -n "$device" ]; then ph='<device>'; line=${line//"$device"/"$ph"}; fi
+			hide "$devname" '<device>'
+			hide "$devid" '<device>'
+			[ "$mode" != deploy ] || hide "$IOS_BUNDLE_ID" '<bundle identifier>'
 			;;
 		esac
 		printf '%s\n' "$line" >&2
@@ -240,6 +288,8 @@ EOF
 # its errors name the identity, the team and the bundle's path, as the real
 # codesign's do; a hanging one records its PID (exec keeps it)
 if [ "${1:-}" = --verify ]; then
+	# a half-written copy that was there when it signed is sealed, then gone
+	[ -e "$FAKE_STATE/sealed-cstemp" ] && { echo "${*: -1}: a sealed resource is missing or invalid" >&2; exit 1; }
 	[ "$FAKE_SCENARIO" = verifyfail ] && { echo "${*: -1}: a sealed resource is missing or invalid" >&2; exit 1; }
 	exit 0
 fi
@@ -263,16 +313,17 @@ signchain)
 	echo "Warning: unable to build chain to self-signed root for signer \"$FAKE_SIGNER\"" >&2
 	echo "${*: -1}: errSecInternalComponent" >&2
 	exit 1 ;;
-signhang) echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
-signstuck) echo $$ > "$FAKE_STATE/hang.pid"; trap '' TERM; exec sleep 30 ;;
+signhang) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
+signstuck) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; trap '' TERM; exec sleep 30 ;;
 esac
 app=${*: -1}
+[ ! -e "$app/quake2.cstemp" ] || mv "$app/quake2.cstemp" "$FAKE_STATE/sealed-cstemp"
 mkdir -p "$app/_CodeSignature" && : > "$app/_CodeSignature/CodeResources"
 EOF
 	cat > "${sroot:?}/bin/xcrun" <<'EOF'
 #!/bin/bash
 # the fake xcrun of "scripts/ios-device.sh --selftest": devicectl only
-{ printf 'xcrun|'; printf '%s|' "$@"; echo; } >> "$FAKE_STATE/calls"
+{ printf 'xcrun|'; prev=; for a in "$@"; do if [ "$prev" = --json-output ]; then printf 'OUT|'; out=$a; else printf '%s|' "$a"; fi; prev=$a; done; echo; } >> "$FAKE_STATE/calls"
 [ "${1:-}" = devicectl ] || { echo "fake xcrun: devicectl only" >&2; exit 1; }
 # its error names the device, as the real devicectl's does
 prev= dev=
@@ -283,10 +334,30 @@ done
 case $FAKE_SCENARIO in
 devhang) echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
 devfail) echo "ERROR: The specified device was not found. (DeviceIdentifier = $dev)" >&2; exit 1 ;;
+devcopyfail) [ "$2 $3" != "device copy" ] || { echo "ERROR: cannot copy: $*" >&2; exit 1; } ;;
 esac
-exit 0
+case "$2 $3" in
+"list devices") cp "$FAKE_STATE/devices.json" "$out" ;;
+"device info") cp "$FAKE_STATE/files.json" "$out" ;;
+esac
 EOF
-	chmod +x "${sroot:?}/bin/security" "${sroot:?}/bin/codesign" "${sroot:?}/bin/xcrun" || die "cannot make the fakes executable"
+	cat > "${sroot:?}/bin/make" <<'EOF'
+#!/bin/bash
+# the fake make: "make -C <repository> -j<n> ios ...", the bundle it leaves
+{ printf 'make|'; for a in "$@"; do case $a in -j*) ;; *) printf '%s|' "$a" ;; esac; done; echo; } >> "$FAKE_STATE/calls"
+[ "$FAKE_SCENARIO" = devmakefail ] && { echo "cc x.c"; echo "x.c:1: error: broken, $*" >&2; exit 2; }
+rm -rf "${2:?}/build/ios-iphoneos/release/Quake2.app"
+cp -R "$2/../person.app" "$2/build/ios-iphoneos/release/Quake2.app"
+EOF
+	cat > "${sroot:?}/bin/xcodebuild" <<'EOF'
+#!/bin/bash
+# the fake xcodebuild: the profile the case prepared appears where Xcode keeps them
+{ printf 'xcodebuild|'; prev=; for a in "$@"; do case $prev in -project|-derivedDataPath) printf 'OUT|' ;; *) printf '%s|' "$a" ;; esac; prev=$a; done; echo; } >> "$FAKE_STATE/calls"
+[ -f "$2/project.pbxproj" ] && [ -f "$2/../main.c" ] || { echo "error: no project" >&2; exit 1; }
+[ "$FAKE_SCENARIO" = devrenewfail ] && { echo "error: no account for person@example.org, $*" >&2; exit 65; }
+[ ! -f "$FAKE_STATE/renewed" ] || cp "$FAKE_STATE/renewed" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/renewed.mobileprovision"
+EOF
+	chmod +x "${sroot:?}/bin"/* || die "cannot make the fakes executable"
 
 	# the bundle make leaves (a device's Info.plist), and the profiles
 	local id=org.yquake2.quake2 team=SELFTEAM who="Selftest Identity Name" cert=U0VMRlRFU1QtQ0VSVElGSUNBVEU= dev=00000000-SELFTEST
@@ -301,7 +372,7 @@ EOF
 		: > "$1/quake2"
 		chmod +x "$1/quake2"
 	}
-	mkprofile() # <file> <application-identifier or -> <team or ->
+	mkprofile() # <file> <application-identifier or -> <team or -> [<expiry> <device>]
 	{
 		{
 			echo FAKE-CMS
@@ -309,6 +380,7 @@ EOF
 				'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
 				'<plist version="1.0"><dict>' "<key>DeveloperCertificates</key><array><data>$cert</data></array>"
 			[ "$3" = - ] || printf '%s\n' "<key>TeamIdentifier</key><array><string>$3</string></array>"
+			[ $# -lt 5 ] || printf '%s\n' "<key>ExpirationDate</key><date>$4</date>" "<key>ProvisionedDevices</key><array><string>00000000-ANOTHER</string><string>$5</string></array>"
 			printf '%s\n' '<key>Entitlements</key><dict>' '<key>get-task-allow</key><true/>'
 			[ "$2" = - ] || printf '%s\n' "<key>application-identifier</key><string>$2</string>"
 			printf '%s\n' '</dict></dict></plist>'
@@ -326,6 +398,14 @@ EOF
 	mkprofile "$p/teamchars" "SELF.TEAM.$id" SELF.TEAM
 	printf '%s\n' "not a CMS message" > "$p/garbage"
 	printf '%s\n' FAKE-CMS "not a property list" > "$p/notplist"
+	# deploy's: a bundle identifier of the person's own, and profiles for it
+	local pid=org.selftest.person when=2999-01-01T00:00:00Z
+	mkapp "$sroot/person.app" iPhoneOS "$pid"
+	mkprofile "$p/fits" "$team.$pid" "$team" "$when" "$dev"
+	mkprofile "$p/fits-longer" "$team.$pid" "$team" 2999-06-01T00:00:00Z "$dev"
+	mkprofile "$p/expired" "$team.$pid" "$team" 2001-01-01T00:00:00Z "$dev"
+	mkprofile "$p/otherdevice" "$team.$pid" "$team" "$when" 00000000-THIRD
+	mkprofile "$p/otherid" "$team.org.example.other" "$team" "$when" "$dev"
 	mkapp "$sroot/device.app" iPhoneOS "$id"
 	mkapp "$sroot/sim.app" iPhoneSimulator "$id"
 	mkapp "$sroot/nobid.app" iPhoneOS ""
@@ -345,6 +425,7 @@ EOF
 	# a copy of this script in a scratch repository, the signed bundle at its default path
 	mkdir -p "$sroot/repo/scripts/bench/core" "$sroot/repo/build/ios-iphoneos/release" || die "cannot create the scratch repository"
 	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp "$repo/scripts/bench/core/common.sh" "$sroot/repo/scripts/bench/core/common.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
+		&& mkdir -p "$sroot/repo/stuff/ios" && cp -R "$repo/stuff/ios/profile-app" "$sroot/repo/stuff/ios/" \
 		|| die "cannot fill the scratch repository"
 	# the scratch root as the script sees it (pwd -P); no message names it
 	sroot_p=$(cd "$sroot" && pwd -P) || die "cannot resolve the scratch root"
@@ -358,29 +439,29 @@ EOF
 	# certificate printed, and no path in the scratch root; the scratch
 	# directory gone. With dt_default set, the script is the scratch
 	# repository's copy and IOS_APP is not set (@REPO@ in dt_expect is
-	# that repository).
+	# that repository), but for dt_default=app, which sets it.
 	dt_case()
 	{
 		local name=$1 want=$2 text=$3 sc=$4 app=$5 d rc=0 why= a t0 script=$self
 		local -a envs=() args=() appenv=()
+		[ -z "$dt_only" ] || [ "$dt_only" = "$name" ] || { dt_expect= dt_after= dt_default=; return 0; }
 		shift 5
-		while [ $# -gt 0 ] && [ "$1" != -- ]; do a=${1//@P@/"$p"}; envs+=("$a"); shift; done
+		d=$sroot/case/$name
+		while [ $# -gt 0 ] && [ "$1" != -- ]; do a=${1//@P@/"$p"}; a=${a//@D@/"$d"}; envs+=("$a"); shift; done
 		[ $# -gt 0 ] && shift
 		ncase=$((ncase + 1))
-		d=$sroot/case/$name
 		mkdir -p "${d:?}/state" "${d:?}/tmp" || die "cannot create $d"
 		: > "${d:?}/state/calls"
 		if [ "$app" != - ]; then
 			cp -R "$sroot/$app" "${d:?}/Quake2.app" || die "cannot copy $app"
 		fi
-		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; args+=("$a"); done
-		if [ -n "${dt_default:-}" ]; then
-			script=$sroot/repo/scripts/ios-device.sh
-		else
+		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; a=${a//@D@/"$d"}; args+=("$a"); done
+		[ -z "${dt_default:-}" ] || script=$sroot/repo/scripts/ios-device.sh
+		if [ "${dt_default:-app}" = app ]; then
 			appenv=(IOS_APP="$d/Quake2.app")
 		fi
 		t0=$SECONDS
-		bounded 60 "${d:?}/out" env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP \
+		bounded 60 "${d:?}/out" env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP -u IOS_TEAM -u IOS_DATA \
 			PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" TMPDIR="$d/tmp" HOME="$d" \
 			${appenv[@]+"${appenv[@]}"} ${envs[@]+"${envs[@]}"} bash "$script" ${args[@]+"${args[@]}"} || rc=$?
 		t0=$((SECONDS - t0))
@@ -394,7 +475,7 @@ EOF
 			why="a usage error that is not one usage line"
 		elif [ "$t0" -gt 20 ]; then
 			why="it took $t0 s"
-		elif grep -F -e "$who" -e "$team" -e "$cert" -e SELFTEST-CERTIFICATE -e "$dev" "${d:?}/out" >/dev/null; then
+		elif grep -F -e "$who" -e "$team" -e "$cert" -e SELFTEST-CERTIFICATE -e "$dev" -e "$pid" -e person@example.org "${d:?}/out" >/dev/null; then
 			why="it printed the identity, the team, the device or the certificate"
 		elif grep -F -e "$sroot" -e "$sroot_p" "${d:?}/out" >/dev/null; then
 			why="it printed a path in the scratch root: $(grep -F -e "$sroot" -e "$sroot_p" "${d:?}/out" | head -n 1)"
@@ -406,7 +487,7 @@ EOF
 			why="it refused, but embedded the profile"
 		fi
 		if [ -z "$why" ] && [ "$rc" = 0 ] && [ -n "${dt_expect:-}" ]; then
-			if ! printf '%s\n' "$dt_expect" | sed -e "s|@APP@|$d/Quake2.app|g" -e "s|@P@|$p|g" -e "s|@REPO@|$sroot_p/repo|g" | cmp -s - "${d:?}/state/calls"; then
+			if ! printf '%s\n' "$dt_expect" | sed -e "s|@APP@|$d/Quake2.app|g" -e "s|@P@|$p|g" -e "s|@D@|$d|g" -e "s|@REPO@|$sroot_p/repo|g" | cmp -s - "${d:?}/state/calls"; then
 				why="its calls are not the expected ones: $(tr '\n' ' ' < "${d:?}/state/calls" | cut -c 1-300)"
 			fi
 		fi
@@ -452,19 +533,22 @@ EOF
 		local -a args=()
 		shift 4
 		[ "${1:-}" = -- ] && shift
+		[ -z "$dt_only" ] || [ "$dt_only" = "$name" ] || { dt_default=; return 0; }
+		[ -z "${dt_default:-}" ] || script=$sroot/repo/scripts/ios-device.sh
+		dt_default=
 		ncase=$((ncase + 1))
 		[ "$sig" = HUP ] && want=129
 		d=$sroot/case/$name
 		mkdir -p "${d:?}/state" "${d:?}/tmp" || die "cannot create $d"
 		: > "${d:?}/state/calls"
 		cp -R "$sroot/$app" "${d:?}/Quake2.app" || die "cannot copy $app"
-		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; args+=("$a"); done
+		for a in "$@"; do a=${a//@APP@/"$d/Quake2.app"}; a=${a//@P@/"$p"}; a=${a//@D@/"$d"}; args+=("$a"); done
 		# a foreground subshell: the script inherits this shell's INT, and
 		# set -m starts it in its own process group
 		(
 			set -m
 			perl -e '$SIG{INT} = $SIG{QUIT} = $SIG{HUP} = "DEFAULT"; exec { $ARGV[0] } @ARGV or exit 127' \
-				env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP \
+				env -u IOS_SIGN_IDENTITY -u IOS_PROFILE -u IOS_DEVICE -u IOS_BUNDLE_ID -u IOS_APP -u IOS_TEAM -u IOS_DATA \
 				PATH="$sroot/bin:$PATH" FAKE_STATE="$d/state" FAKE_SCENARIO="$sc" TMPDIR="$d/tmp" HOME="$d" \
 				IOS_APP="$d/Quake2.app" bash "$script" "${args[@]}" > "$d/out" 2>&1 &
 			spid=$!
@@ -505,8 +589,8 @@ EOF
 			why="it exited $rc, not $want"
 		elif [ -n "$(ls -A "${d:?}/tmp")" ]; then
 			why="it left its scratch files: $(ls -A "${d:?}/tmp" | head -n 3 | tr '\n' ' ')"
-		elif [ "$sc" != "${sc#sign}" ] && { [ -e "$d/Quake2.app/embedded.mobileprovision" ] || [ -e "$d/Quake2.app/_CodeSignature" ]; }; then
-			why="the interrupted sign left a profile or a signature in the bundle"
+		elif [ "$sc" != "${sc#sign}" ] && { [ -e "$d/Quake2.app/embedded.mobileprovision" ] || [ -e "$d/Quake2.app/_CodeSignature" ] || [ -e "$d/Quake2.app/quake2.cstemp" ]; }; then
+			why="the interrupted sign left a profile, a signature or a quake2.cstemp in the bundle"
 		elif [ "$sc" = "${sc#sign}" ] && ! { [ -f "$d/Quake2.app/embedded.mobileprovision" ] && [ -f "$d/Quake2.app/_CodeSignature/CodeResources" ]; }; then
 			why="the interrupted $sc step unsigned the bundle"
 		fi
@@ -572,7 +656,7 @@ codesign|--verify|--strict|@APP@|"
 	# errors it repeats the identity, the team and the path in are printed
 	# with placeholders, and the bundle is left with no profile and no
 	# signature (a bundle signed before too)
-	unsigned_after='[ ! -e Quake2.app/embedded.mobileprovision ] && [ ! -e Quake2.app/_CodeSignature ] || echo "the bundle is left with a profile or a signature"'
+	unsigned_after='[ ! -e Quake2.app/embedded.mobileprovision ] && [ ! -e Quake2.app/_CodeSignature ] && [ ! -e Quake2.app/quake2.cstemp ] || echo "the bundle is left with a profile, a signature or a quake2.cstemp"'
 	# (the scratch path and the home path, raw, are caught by dt_case's
 	# check for a path in the scratch root)
 	paths_after='grep -q -F "<scratch>/entitlements.plist: the entitlements could not be applied" out || echo "the scratch path is not printed as <scratch>"
@@ -596,6 +680,12 @@ codesign|--verify|--strict|@APP@|"
 		FAKE_SIGNER="Apple Development: $who ($team)" -- sign --identity 0123456789ABCDEF0123456789ABCDEF01234567 --profile @P@/good
 	dt_after=$unsigned_after
 	dt_case sign-codesign-hangs 1 "timed out after 2 s" signhang device.app IOS_DEVICE_SIGN_SECONDS=2 -- sign --identity "$who" --profile @P@/good
+	dt_after=$unsigned_after
+	dt_case sign-says-prompt 1 "a keychain prompt may be on the screen" signhang device.app IOS_DEVICE_SIGN_SECONDS=8 -- sign --identity "$who" --profile @P@/good
+	# a quake2.cstemp that a killed codesign left; every other file of the bundle stays
+	cp -R "$sroot/device.app" "$sroot/cstemp.app" && : > "$sroot/cstemp.app/quake2.cstemp" && : > "$sroot/cstemp.app/other.cstemp" || die "cannot make cstemp.app"
+	dt_after='[ -e Quake2.app/other.cstemp ] && [ -e Quake2.app/quake2 ] || echo "sign removed another file of the bundle"'
+	dt_case sign-after-killed-codesign 0 "ios-device: signed" "" cstemp.app -- sign --identity "$who" --profile @P@/good
 	dt_after=$unsigned_after
 	dt_case sign-verify-fails 1 "Quake2.app: a sealed resource is missing or invalid" verifyfail device.app -- sign --identity "$who" --profile @P@/good
 	# an interrupt during a step: TERM, QUIT (Ctrl-\) or HUP to the script,
@@ -635,6 +725,8 @@ codesign|--verify|--strict|@APP@|"
 	dt_case launch-fails 1 "(DeviceIdentifier = <device>)" devfail signed.app -- launch --device 00000000-SELFTEST
 	dt_case launch-hangs 1 "timed out after 2 s" devhang signed.app IOS_DEVICE_LAUNCH_SECONDS=2 -- launch --device 00000000-SELFTEST
 	dt_case no-command 2 "usage: scripts/ios-device.sh sign|install|launch" "" device.app --
+	selftest_deploy
+	[ "$ncase" -gt 0 ] || die "selftest: no case is named $dt_only"
 	if [ "$nfail" -ne 0 ]; then
 		echo "ios-device: selftest: $nfail of $ncase cases failed"
 		exit 1
@@ -643,7 +735,139 @@ codesign|--verify|--strict|@APP@|"
 	exit 0
 }
 
-if [ $# -eq 1 ] && [ "$1" = --selftest ]; then
+# deploy's cases, called by selftest (its variables are this function's too).
+# Their scenarios start with "dev": a refusal after the device was looked up
+# has called the fake xcrun.
+selftest_deploy()
+{
+	local list files cms sign install copy pads opts="--bundle-id $pid --data @D@/data"
+	device_json() # <name> <type> <reality> <transport> <tunnel> <udid> <identifier>
+	{
+		printf '{"connectionProperties":{"transportType":"%s","tunnelState":"%s"},"deviceProperties":{"name":"%s"},"hardwareProperties":{"deviceType":"%s","reality":"%s","udid":"%s"},"identifier":"%s"}' "$4" "$5" "$1" "$2" "$3" "$6" "$7"
+	}
+	# dep_case <name> <status> <text> <scenario> <profiles> <devices> [VAR=value]... -- <arguments>...:
+	# dt_case with the scratch repository's script, a data folder that holds
+	# more than may be copied, the named profiles where Xcode keeps them (the
+	# last in the older place), and the devices; dep_app is the bundle of
+	# IOS_APP, "-" for the one the fake make leaves; dep_files the device's
+	# list of files, dep_renewed the profile the fake xcodebuild makes
+	dep_case()
+	{
+		local name=$1 want=$2 text=$3 sc=$4 profiles=$5 devices=$6 app=${dep_app:-person.app} f d=$sroot/case/$1 to
+		shift 6
+		[ -z "$dt_only" ] || [ "$dt_only" = "$name" ] || { dt_expect= dt_after= dep_app= dep_files= dep_renewed=; return 0; }
+		mkdir -p "${d:?}/state" "${d:?}/data/baseq2/players" "${d:?}/data/baseq2/video" "${d:?}/data/baseq2/music" "${d:?}/data/baseq2/save" "${d:?}/empty" || die "cannot create $d"
+		for f in pak0.pak pak1.pak config.cfg autoexec.cfg game.dylib save/current; do echo data > "${d:?}/data/baseq2/$f"; done
+		to="$d/Library/Developer/Xcode/UserData/Provisioning Profiles"
+		mkdir -p "$to" "$d/Library/MobileDevice/Provisioning Profiles" || die "cannot create $d/Library"
+		for f in $profiles; do
+			cp "$p/$f" "$to/$f.mobileprovision" || die "cannot copy $f"
+			to="$d/Library/MobileDevice/Provisioning Profiles"
+		done
+		printf '{"result":{"devices":[%s]}}' "$devices" > "${d:?}/state/devices.json"
+		[ -z "${dep_files:-}" ] || printf '%s' "$dep_files" > "${d:?}/state/files.json"
+		[ -z "${dep_renewed:-}" ] || cp "$p/$dep_renewed" "${d:?}/state/renewed"
+		dt_default=app
+		[ "$app" != - ] || dt_default=1
+		dep_app= dep_files= dep_renewed=
+		dt_case "$name" "$want" "$text" "$sc" "$app" "$@"
+	}
+	pads="$(device_json 'Selftest Sim' iPhone simulated sameMachine disconnected SIM SIM),$(device_json 'Selftest Off' iPhone physical '' unavailable OFF OFF),$(device_json 'Selftest Watch' appleWatch physical localNetwork connected WATCH WATCH)"
+	local none=$pads
+	pads="$pads,$(device_json 'Selftest Pad' iPad physical wired connected "$dev" CORE-SELFTEST)"
+	local two="$pads,$(device_json 'Selftest Phone' iPhone physical localNetwork disconnected 00000000-PHONE CORE-PHONE)"
+	list="xcrun|devicectl|list|devices|--json-output|OUT|"
+	cms="security|cms|-D|-i|@D@/Library/Developer/Xcode/UserData/Provisioning Profiles/fits.mobileprovision|-o|OUT|"
+	sign="$cms
+codesign|--force|--sign|$who|--entitlements|ENT|--timestamp=none|@APP@|
+codesign|--verify|--strict|@APP@|"
+	install="xcrun|devicectl|device|install|app|--device|$dev|@APP@|"
+	files="xcrun|devicectl|device|info|files|--device|$dev|--domain-type|appDataContainer|--domain-identifier|$pid|--subdirectory|Documents/baseq2|--no-recurse|--json-output|OUT|"
+	copied() # <name>...: the calls that copy them
+	{
+		for f in "$@"; do
+			echo "xcrun|devicectl|device|copy|to|--device|$dev|--domain-type|appDataContainer|--domain-identifier|$pid|--source|@D@/data/baseq2/$f|--destination|Documents/baseq2/$f|--timeout|900|"
+		done
+	}
+	copy=$(copied pak0.pak pak1.pak players video music)
+
+	# the whole run: every step, in order, the values from the options, from
+	# the environment and from config.mk; nothing else of the data is copied
+	local whole="$list
+$cms
+make|-C|@REPO@|ios|IOS_SDK=iphoneos|IOS_BUNDLE_ID=$pid|
+${sign//@APP@/@REPO@/build/ios-iphoneos/release/Quake2.app}
+${install//@APP@/@REPO@/build/ios-iphoneos/release/Quake2.app}
+$files
+$copy"
+	dep_app=- dt_expect=$whole
+	dep_case deploy-ok 0 "ios-device: copied music" devok fits "$pads" -- deploy $opts --identity "$who"
+	dep_app=- dt_expect=$whole
+	dep_case deploy-ok-env 0 "ios-device: copied music" devok fits "$pads" IOS_BUNDLE_ID=$pid IOS_DATA=@D@/data IOS_SIGN_IDENTITY="$who" -- deploy
+	printf '%s\n' "IOS_BUNDLE_ID = org.example.older" "IOS_BUNDLE_ID = $pid" "IOS_DATA := $sroot/case/deploy-ok-config/data  " "IOS_SIGN_IDENTITY=$who" "IOS_TEAM ?= $team" > "$sroot/repo/config.mk"
+	dep_app=- dt_expect=$whole
+	dep_case deploy-ok-config 0 "ios-device: copied music" devok fits "$pads" -- deploy
+	rm -f "${sroot:?}/repo/config.mk"
+	# steps left out: nothing of them is called
+	dt_expect=$list
+	dep_case deploy-skip-all 0 "ios-device: data left out" devok "" "$pads" -- deploy --bundle-id "$pid" --skip build --skip sign --skip install --skip data
+	dt_expect="$list
+$files
+$copy" dt_after='for s in build sign install; do grep -q "^ios-device: $s left out\$" out || echo "it does not say that $s is left out"; done'
+	dep_case deploy-data-only 0 "ios-device: copied pak0.pak" devok "" "$pads" -- deploy $opts --skip sign --skip install
+	# a pak with the same size is not copied again, one with another size is
+	dep_files='{"result":{"files":[{"name":"pak0.pak","metadata":{"size":5},"x":null},{"relativePath":"Documents/baseq2/pak1.pak","size":4}]}}' dt_expect="$list
+$files
+$(copied pak1.pak players video music)"
+	dep_case deploy-same-size 0 "pak0.pak is on the device with the same size" devok "" "$pads" -- deploy $opts --skip sign --skip install
+	# the device
+	dep_case deploy-no-device 1 "no iPhone or iPad is connected" devok fits "$none" -- deploy $opts
+	dt_after='grep -q -F "  Selftest Pad (iPad)" out && grep -q -F "  Selftest Phone (iPhone)" out || echo "it does not list both"; grep -q -e Sim -e Off -e Watch out && echo "it lists a device that cannot be used"'
+	dep_case deploy-two-devices 1 "name one with --device" devok fits "$two" -- deploy $opts
+	dep_case deploy-unknown-device 1 "is the one --device names" devok fits "$two" -- deploy $opts --device "Selftest Off"
+	dt_expect=$list
+	dep_case deploy-device-by-name 0 "the device is the connected iPad" devok "" "$two" -- deploy --bundle-id "$pid" --device "Selftest Pad" --skip sign --skip install --skip data
+	dep_case deploy-list-fails 1 "devicectl list devices failed" devfail fits "$pads" -- deploy $opts
+	# the profile: the one that fits and expires last, from both directories
+	dt_after='cmp -s Quake2.app/embedded.mobileprovision "'"$p"'/fits-longer" || echo "it did not take the profile that expires last"'
+	dep_case deploy-longest-profile 0 "valid until 2999-06-01" devok "otherdevice fits fits-longer expired otherid garbage" "$pads" -- deploy $opts --skip install --skip data
+	local noprofile="--renew-profile makes one through Xcode, which registers the device"
+	dt_after='grep -q -e xcodebuild -e codesign state/calls && echo "it renewed or signed"'
+	dep_case deploy-no-profile 1 "$noprofile" devok "expired otherdevice otherid" "$pads" -- deploy $opts --team "$team"
+	dep_case deploy-given-profile-unfit 1 "the given profile does not fit" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --profile @P@/expired
+	dep_case deploy-renew-no-team 1 "needs the developer team's identifier" devok expired "$pads" -- deploy $opts --renew-profile
+	dep_renewed=fits dt_after='[ "$(grep -n "will be registered with your developer team" out | cut -d : -f 1)" = 2 ] || echo "it does not say first that the device will be registered"
+		grep -F "xcodebuild|-project|OUT|-scheme|Placeholder|-destination|id='"$dev"'|-derivedDataPath|OUT|-allowProvisioningUpdates|-allowProvisioningDeviceRegistration|PRODUCT_BUNDLE_IDENTIFIER='"$pid"'|DEVELOPMENT_TEAM='"$team"'|build|" state/calls > /dev/null || echo "xcodebuild was called in another way"'
+	dep_case deploy-renews 0 "valid until $when" devok expired "$pads" -- deploy $opts --renew-profile --team "$team" --skip install --skip data
+	dt_after='grep -q xcodebuild state/calls && echo "it renewed a valid profile"'
+	dep_case deploy-valid-not-renewed 0 "valid until $when" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --skip install --skip data
+	dep_case deploy-renews-nothing 1 "no profile that fits is there" devok expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	dep_case deploy-renew-fails 1 "error: no account for <account>" devrenewfail expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	# the values, the build, the bundle and the copy
+	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
+	dep_case deploy-no-bundle-id 1 "no bundle identifier" devok fits "$pads" -- deploy --data @D@/data
+	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
+	dep_case deploy-no-data 1 "no data folder" devok fits "$pads" -- deploy --bundle-id "$pid"
+	dep_case deploy-empty-data 1 "the data folder has no baseq2/" devok fits "$pads" -- deploy --bundle-id "$pid" --data @D@/empty
+	dep_case deploy-unknown-step 2 "usage: scripts/ios-device.sh deploy" devok fits "$pads" -- deploy $opts --skip launch
+	dep_case deploy-identity-ad-hoc 2 "usage: scripts/ios-device.sh deploy" devok fits "$pads" -- deploy $opts --identity -
+	dep_app=- dt_after='grep -q codesign state/calls && echo "it signed after a failed build"'
+	dep_case deploy-build-fails 1 "x.c:1: error: broken" devmakefail fits "$pads" -- deploy $opts
+	dep_app=device.app
+	dep_case deploy-other-app 1 "has another bundle identifier than the one given" devok fits "$pads" -- deploy $opts
+	dep_case deploy-unsigned 1 "is not signed" devok fits "$pads" -- deploy $opts --skip sign
+	dt_after='grep -q -F "<data>/baseq2/pak0.pak" out || echo "the data folder is not printed as <data>"'
+	dep_case deploy-copy-fails 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy $opts --skip sign --skip install
+	# ended while codesign waits: nothing is left of the signing (dt_signal)
+	dep_case deploy-sign-hangs 1 "timed out after 2 s" signhang fits "$pads" IOS_DEVICE_SIGN_SECONDS=2 -- deploy $opts
+	[ -z "$dt_only" ] || return 0
+	cp -R "$sroot/case/deploy-sign-hangs" "$sroot/case/deploy-int-hang" && rm -rf "${sroot:?}/case/deploy-int-hang/Quake2.app" "${sroot:?}/case/deploy-int-hang/state/hang.pid" || die "cannot make deploy-int-hang"
+	dt_default=app
+	dt_signal deploy-int-hang INT signhang person.app -- deploy $opts
+}
+
+if [ $# -ge 1 ] && [ $# -le 2 ] && [ "$1" = --selftest ]; then
+	dt_only=${2-}
 	selftest
 fi
 
@@ -652,7 +876,7 @@ fi
 mode=${1:-}
 [ $# -ge 1 ] && shift
 case $mode in
-sign|install|launch) ;;
+sign|install|launch|deploy) ;;
 *) usage ;;
 esac
 identity=${IOS_SIGN_IDENTITY-}
@@ -660,20 +884,53 @@ profile=${IOS_PROFILE-}
 device=${IOS_DEVICE-}
 team=
 tmp=
+data= devname= devid= renew=
+skip=${IOS_APP+ build}
 app=${IOS_APP-$repo/build/ios-iphoneos/release/Quake2.app}
 engine_args=()
 while [ $# -gt 0 ]; do
 	case $mode:$1 in
-	sign:--identity) [ $# -ge 2 ] || usage sign; identity=$2; shift 2 ;;
-	sign:--profile) [ $# -ge 2 ] || usage sign; profile=$2; shift 2 ;;
-	install:--device|launch:--device) [ $# -ge 2 ] || usage "$mode"; device=$2; shift 2 ;;
-	*:--app) [ $# -ge 2 ] || usage "$mode"; app=$2; shift 2 ;;
+	sign:--identity|deploy:--identity) [ $# -ge 2 ] || usage "$mode"; identity=$2; shift 2 ;;
+	sign:--profile|deploy:--profile) [ $# -ge 2 ] || usage "$mode"; profile=$2; shift 2 ;;
+	install:--device|launch:--device|deploy:--device) [ $# -ge 2 ] || usage "$mode"; device=$2; shift 2 ;;
+	deploy:--bundle-id) [ $# -ge 2 ] || usage deploy; IOS_BUNDLE_ID=$2; shift 2 ;;
+	deploy:--data) [ $# -ge 2 ] || usage deploy; data=$2; shift 2 ;;
+	deploy:--team) [ $# -ge 2 ] || usage deploy; team=$2; shift 2 ;;
+	deploy:--renew-profile) renew=1; shift ;;
+	deploy:--skip)
+		case ${2-} in
+		build|sign|install|data) skip="$skip $2"; shift 2 ;;
+		*) usage deploy ;;
+		esac ;;
+	*:--app) [ $# -ge 2 ] || usage "$mode"; app=$2; skip="$skip build"; shift 2 ;;
 	launch:--) shift; engine_args=("$@"); break ;;
 	launch:*) engine_args=("$@"); break ;;
 	*) usage "$mode" ;;
 	esac
 done
+# conf <NAME> <value>: the value when an option gave one, else the
+# environment's, else config.mk's last line for it
+conf()
+{
+	local v=${2:-${!1-}}
+	if [ -z "$v" ] && [ -f "$repo/config.mk" ]; then
+		v=$(sed -n "s/^$1[[:space:]]*[:?]*=[[:space:]]*//p" "$repo/config.mk" | sed -n '$s/[[:space:]]*$//p')
+	fi
+	printf '%s\n' "$v"
+}
+
 case $mode in
+deploy)
+	IOS_BUNDLE_ID=$(conf IOS_BUNDLE_ID "${IOS_BUNDLE_ID-}")
+	data=$(conf IOS_DATA "$data")
+	team=$(conf IOS_TEAM "$team")
+	device=$(conf IOS_DEVICE "$device")
+	profile=$(conf IOS_PROFILE "$profile")
+	identity=$(conf IOS_SIGN_IDENTITY "$identity")
+	identity=${identity:-Apple Development}
+	case $identity in
+	-*) usage deploy ;;
+	esac ;;
 sign)
 	[ -n "$identity" ] && [ -n "$profile" ] || usage sign
 	case $identity in
@@ -691,11 +948,17 @@ launch_s=${IOS_DEVICE_LAUNCH_SECONDS-120}
 digits IOS_DEVICE_SIGN_SECONDS "$sign_s"
 digits IOS_DEVICE_INSTALL_SECONDS "$install_s"
 digits IOS_DEVICE_LAUNCH_SECONDS "$launch_s"
+build_s=${IOS_DEVICE_BUILD_SECONDS-1800}
+renew_s=${IOS_DEVICE_RENEW_SECONDS-600}
+copy_s=${IOS_DEVICE_COPY_SECONDS-900}
+digits IOS_DEVICE_BUILD_SECONDS "$build_s"
+digits IOS_DEVICE_RENEW_SECONDS "$renew_s"
+digits IOS_DEVICE_COPY_SECONDS "$copy_s"
 
 for tool in plutil xcrun; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool not found: a missing tool is a failure"
 done
-if [ "$mode" = sign ]; then
+if [ "$mode" = sign ] || [ "$mode" = deploy ]; then
 	for tool in security codesign; do
 		command -v "$tool" >/dev/null 2>&1 || die "$tool not found: a missing tool is a failure"
 	done
@@ -703,11 +966,18 @@ fi
 
 # the app: a bundle with its Info.plist and executable
 appn=$(shown "$app")
-[ -f "$app/Info.plist" ] && [ -f "$app/quake2" ] || die "$appn is not an app bundle (make ios IOS_SDK=iphoneos)"
-bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist" 2>/dev/null) || bid=
-case $bid in
-''|*[!A-Za-z0-9.-]*) die "$appn/Info.plist has no CFBundleIdentifier of letters, digits, dots and hyphens" ;;
-esac
+read_app()
+{
+	[ -f "$app/Info.plist" ] && [ -f "$app/quake2" ] || die "$appn is not an app bundle (make ios IOS_SDK=iphoneos)"
+	bid=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist" 2>/dev/null) || bid=
+	case $bid in
+	''|*[!A-Za-z0-9.-]*) die "$appn/Info.plist has no CFBundleIdentifier of letters, digits, dots and hyphens" ;;
+	esac
+	[ "$mode" = deploy ] || return 0
+	[ "$bid" = "$IOS_BUNDLE_ID" ] || die "$appn has another bundle identifier than the one given"
+	bid='<bundle identifier>'
+}
+[ "$mode" = deploy ] || read_app
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ios-device.XXXXXX") || die "no scratch directory"
 chmod 700 "${tmp:?}" || die "cannot make the scratch directory private"
@@ -721,6 +991,7 @@ cleanup()
 	if [ -n "$unsign" ]; then
 		rm -f "${app:?}/embedded.mobileprovision"
 		rm -rf "${app:?}/_CodeSignature"
+		rm -f "${app:?}/quake2.cstemp"
 	fi
 	rm -rf "${tmp:?}"
 }
@@ -731,14 +1002,34 @@ trap 'on_signal 1' INT TERM QUIT
 # exits 129, as an untrapped HUP did through the EXIT cleanup
 trap 'on_signal 129' HUP
 
-if [ "$mode" = sign ]; then
+# prompting <seconds> <log> <command>...: bounded, for a command that may
+# wait on the keychain: its third poll, after about 3 s, says so
+# (BENCH_BOUNDED_UNTIL: a test that never ends the command)
+prompt_poll()
+{
+	polls=$((polls + 1))
+	[ "$polls" != 3 ] || echo "ios-device: still waiting: a keychain prompt may be on the screen"
+	return 1
+}
+prompting()
+{
+	local status=0
+	polls=0
+	BENCH_BOUNDED_UNTIL=prompt_poll
+	bounded "$@" || status=$?
+	BENCH_BOUNDED_UNTIL=
+	return $status
+}
+
+do_sign()
+{
 	plat=$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$app/Info.plist" 2>/dev/null) || plat=
 	case $plat in
 	iPhoneOS) ;;
 	''|*[!A-Za-z0-9.-]*) die "$appn/Info.plist names no CFBundleSupportedPlatforms of letters, digits, dots and hyphens, not iPhoneOS: make ios IOS_SDK=iphoneos" ;;
 	*) die "$appn is built for $plat, not iPhoneOS: make ios IOS_SDK=iphoneos" ;;
 	esac
-	if [ -n "${IOS_BUNDLE_ID-}" ] && [ "$bid" != "$IOS_BUNDLE_ID" ]; then
+	if [ "$mode" = sign ] && [ -n "${IOS_BUNDLE_ID-}" ] && [ "$bid" != "$IOS_BUNDLE_ID" ]; then
 		die "the app's CFBundleIdentifier is $bid, not IOS_BUNDLE_ID $IOS_BUNDLE_ID"
 	fi
 	[ -f "$profile" ] || die "the profile is not a file"
@@ -758,15 +1049,16 @@ if [ "$mode" = sign ]; then
 	"$team".*) ;;
 	*) die "the profile's application identifier does not start with its team identifier" ;;
 	esac
-	if [ "${appid#"$team".}" != "$bid" ]; then
+	if [ "$mode" = sign ] && [ "${appid#"$team".}" != "$bid" ]; then # deploy's find_profile did
 		die "the profile is for ${appid#"$team".}, not the app's $bid"
 	fi
 	ent=$tmp/entitlements.plist
 	plutil -extract Entitlements xml1 -o "$ent" "$dec" > /dev/null 2>&1 || die "the profile's entitlements cannot be written to the scratch directory"
 	# from here until "signed", any exit removes the profile and the signature again
 	unsign=1
+	rm -f "${app:?}/quake2.cstemp"
 	cp "$profile" "$app/embedded.mobileprovision" || die "cannot copy the profile into $appn"
-	if ! bounded "$sign_s" "${tmp:?}/codesign.out" codesign --force --sign "$identity" --entitlements "$ent" --timestamp=none "$app"; then
+	if ! prompting "$sign_s" "${tmp:?}/codesign.out" codesign --force --sign "$identity" --entitlements "$ent" --timestamp=none "$app"; then
 		forward "${tmp:?}/codesign.out"
 		die "codesign failed on $appn"
 	fi
@@ -776,10 +1068,10 @@ if [ "$mode" = sign ]; then
 	fi
 	unsign=
 	echo "ios-device: signed $appn for $bid (embedded.mobileprovision, the profile's entitlements)"
-	exit 0
-fi
+}
 
-if [ "$mode" = install ]; then
+do_install()
+{
 	[ -f "$app/embedded.mobileprovision" ] && [ -f "$app/_CodeSignature/CodeResources" ] \
 		|| die "$appn is not signed: scripts/ios-device.sh sign first"
 	if ! bounded "$install_s" "${tmp:?}/install.out" xcrun devicectl device install app --device "$device" "$app"; then
@@ -787,8 +1079,187 @@ if [ "$mode" = install ]; then
 		die "devicectl device install app failed"
 	fi
 	echo "ios-device: installed $appn ($bid)"
-	exit 0
-fi
+}
+
+# ---- deploy --------------------------------------------------------------
+
+# the named tool failed: its error lines, or else its last ones, without an
+# account's e-mail address
+failed()
+{
+	grep -E 'error:|\*\*\* ' "$1" > "${tmp:?}/errors" || tail -n 5 "$1" > "${tmp:?}/errors"
+	sed -E "s/[^[:space:]\"'<(]+@[^[:space:]\"'>)]+/<account>/g" "${tmp:?}/errors" > "${tmp:?}/errors.shown"
+	forward "${tmp:?}/errors.shown"
+	die "$2"
+}
+
+# pick_device: the one connected iPhone or iPad, or the one --device names, by
+# its name, its UDID or its CoreDevice identifier; device becomes the UDID
+dev() { plutil -extract "result.devices.$i.$1" raw -o - "$tmp/devices.json" 2>/dev/null | tr -d '[:cntrl:]'; }
+pick_device()
+{
+	local i=0 n found=0 udid= kind= list= type name id
+	if ! bounded 60 "${tmp:?}/list.out" xcrun devicectl list devices --json-output "${tmp:?}/devices.json"; then
+		failed "${tmp:?}/list.out" "devicectl list devices failed"
+	fi
+	n=$(plutil -extract result.devices raw -o - "${tmp:?}/devices.json" 2>/dev/null) || n=
+	bench_is_uint "$n" || die "the list of devicectl list devices cannot be read"
+	while [ "$i" -lt "$n" ]; do
+		type=$(dev hardwareProperties.deviceType) || type=
+		case $type:$(dev hardwareProperties.reality):$(dev connectionProperties.transportType):$(dev connectionProperties.tunnelState) in
+		*:unavailable) ;;
+		iPhone:physical:?*:*|iPad:physical:?*:*)
+			name=$(dev deviceProperties.name) || name=
+			id=$(dev identifier) || id=
+			list="$list  $name ($type)
+"
+			if [ -z "$device" ] || [ "$device" = "$name" ] || [ "$device" = "$id" ] || [ "$device" = "$(dev hardwareProperties.udid)" ]; then
+				found=$((found + 1)) devname=$name devid=$id kind=$type
+				udid=$(dev hardwareProperties.udid) || udid=
+			fi ;;
+		esac
+		i=$((i + 1))
+	done
+	[ -n "$list" ] || die "no iPhone or iPad is connected (a cable, the device unlocked and paired with this Mac)"
+	if [ "$found" != 1 ]; then
+		printf '%s' "$list" >&2
+		[ "$found" = 0 ] || die "more than one iPhone or iPad fits: name one with --device (or its identifier, xcrun devicectl list devices)"
+		die "no connected iPhone or iPad is the one --device names"
+	fi
+	case $udid in
+	''|-*|*[!A-Za-z0-9-]*) die "the $kind has no identifier of letters, digits and hyphens" ;;
+	esac
+	device=$udid
+	echo "ios-device: the device is the connected $kind"
+}
+
+# find_profile <file>...: profile and profile_end become those of the profile
+# that fits and expires last; empty and false without one
+find_profile()
+{
+	local f end now dec=$tmp/found.plist
+	now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	profile= profile_end=
+	for f in "$@"; do
+		[ -f "$f" ] || continue
+		rm -f "${dec:?}"
+		bounded 60 "${tmp:?}/cms.out" security cms -D -i "$f" -o "$dec" || continue
+		end=$(plutil -extract Entitlements.application-identifier raw -o - "$dec" 2>/dev/null) || continue
+		[ "${end#*.}" = "$IOS_BUNDLE_ID" ] || continue
+		plutil -extract ProvisionedDevices xml1 -o - "$dec" 2>/dev/null | grep -F "<string>$device</string>" > /dev/null || continue
+		end=$(plutil -extract ExpirationDate raw -o - "$dec" 2>/dev/null) || continue
+		# both are UTC in one fixed form, so the order of the text is the order in time
+		if [[ "$end" > "$now" && "$end" > "$profile_end" ]]; then profile=$f profile_end=$end; fi
+	done
+	[ -n "$profile" ]
+}
+
+xcode_profiles()
+{
+	find_profile "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision \
+		"$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision
+}
+
+choose_profile()
+{
+	if [ -n "$profile" ]; then
+		find_profile "$profile" || die "the given profile does not fit: it is for another bundle identifier, has expired or does not list the device"
+	elif ! xcode_profiles; then
+		[ -n "$renew" ] || die "no unexpired profile for the bundle identifier lists the device: --renew-profile makes one through Xcode, which registers the device with your developer team"
+		case $team in
+		''|*[!A-Za-z0-9]*) die "--renew-profile needs the developer team's identifier (--team, IOS_TEAM)" ;;
+		esac
+		echo "ios-device: renewing the profile through Xcode: the device will be registered with your developer team"
+		cp -R "$repo/stuff/ios/profile-app" "${tmp:?}/profile-app" || die "cannot copy stuff/ios/profile-app"
+		if ! prompting "$renew_s" "${tmp:?}/renew.out" xcodebuild -project "${tmp:?}/profile-app/Placeholder.xcodeproj" -scheme Placeholder \
+			-destination "id=$device" -derivedDataPath "${tmp:?}/derived" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+			"PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" "DEVELOPMENT_TEAM=$team" build; then
+			failed "${tmp:?}/renew.out" "xcodebuild did not renew the profile"
+		fi
+		xcode_profiles || die "xcodebuild ended well, but no profile that fits is there"
+	fi
+	echo "ios-device: the profile is valid until $profile_end"
+}
+
+do_build()
+{
+	if ! bounded "$build_s" "${tmp:?}/build.out" make -C "$repo" -j"$(sysctl -n hw.ncpu)" ios IOS_SDK=iphoneos "IOS_BUNDLE_ID=$IOS_BUNDLE_ID"; then
+		failed "${tmp:?}/build.out" "make ios IOS_SDK=iphoneos failed"
+	fi
+	echo "ios-device: built $appn"
+}
+
+# on_device: "<size> <name>" of each file in the app's Documents/baseq2. The
+# layout of devicectl's list is not documented, so every object that has a
+# name and, itself or one level down, a size is taken. A list that cannot be
+# had or read is empty, and then every pak is copied.
+on_device()
+{
+	bounded 60 "${tmp:?}/files.out" xcrun devicectl device info files --device "$device" --domain-type appDataContainer \
+		--domain-identifier "$IOS_BUNDLE_ID" --subdirectory Documents/baseq2 --no-recurse --json-output "${tmp:?}/files.json" || return 0
+	perl -MJSON::PP -e 'local $/; my @q = (decode_json(<STDIN>));
+		while (@q) {
+			my $o = shift @q;
+			if (ref $o eq "ARRAY") { push @q, @$o; next; }
+			next unless ref $o eq "HASH";
+			push @q, values %$o;
+			my ($n) = grep { defined && !ref } @$o{qw(relativePath path name)};
+			my ($s) = grep { defined && /^\d+$/ } map { @$_{qw(size fileSize)} } $o, grep { ref eq "HASH" } values %$o;
+			print "$s $1\n" if defined $n && defined $s && $n =~ m{([^/]+)$};
+		}' < "${tmp:?}/files.json" 2>/dev/null
+}
+
+do_data()
+{
+	local f name
+	on_device > "${tmp:?}/there" || :
+	for f in "$data/baseq2"/*.pak "$data/baseq2/players" "$data/baseq2/video" "$data/baseq2/music"; do
+		name=${f##*/}
+		case $name in
+		*.pak)
+			[ -f "$f" ] || continue
+			if grep -F -x -e "$(stat -L -f %z "$f") $name" "${tmp:?}/there" > /dev/null; then
+				echo "ios-device: $name is on the device with the same size"
+				continue
+			fi ;;
+		*) [ -d "$f" ] || continue ;;
+		esac
+		if ! bounded "$copy_s" "${tmp:?}/copy.out" xcrun devicectl device copy to --device "$device" --domain-type appDataContainer \
+			--domain-identifier "$IOS_BUNDLE_ID" --source "$f" --destination "Documents/baseq2/$name" --timeout "$copy_s"; then
+			failed "${tmp:?}/copy.out" "$name was not copied (an app that was never started may have no Documents/baseq2: start it once, then run this again with --skip build --skip sign --skip install)"
+		fi
+		echo "ios-device: copied $name"
+	done
+}
+
+skipped() { case "$skip " in *" $1 "*) ;; *) return 1 ;; esac; } # <step>
+# step <name> <function>: runs it, or says that it is left out
+step() { if skipped "$1"; then echo "ios-device: $1 left out"; else "$2"; fi; }
+
+deploy()
+{
+	case $IOS_BUNDLE_ID in
+	''|[!A-Za-z0-9]*|*[!A-Za-z0-9.-]*) die "no bundle identifier of letters, digits, dots and hyphens (--bundle-id, IOS_BUNDLE_ID)" ;;
+	esac
+	if ! skipped data; then
+		[ -n "$data" ] || die "no data folder (--data, IOS_DATA, or --skip data)"
+		set -- "$data/baseq2"/*.pak
+		[ -f "$1" ] || die "the data folder has no baseq2/ with a .pak in it (the name in lower case)"
+	fi
+	pick_device
+	skipped sign || choose_profile
+	step build do_build
+	{ skipped sign && skipped install; } || read_app
+	step sign do_sign
+	step install do_install
+	step data do_data
+}
+
+case $mode in
+sign) do_sign; exit 0 ;;
+install) do_install; exit 0 ;;
+deploy) deploy; exit 0 ;;
+esac
 
 if ! bounded "$launch_s" "${tmp:?}/launch.out" xcrun devicectl device process launch --device "$device" --terminate-existing "$bid" -- ${engine_args[@]+"${engine_args[@]}"}; then
 	forward "${tmp:?}/launch.out"

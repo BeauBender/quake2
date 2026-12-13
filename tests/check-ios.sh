@@ -50,7 +50,9 @@
 #       (l) is taken on its rm_main.o;
 #   (p) scripts/ios-device.sh --selftest: the signing seam's refusals and
 #       its codesign and devicectl calls against a fake security, codesign
-#       and xcrun (no keychain, no device, no real codesign).
+#       and xcrun (no keychain, no device, no real codesign), and those of
+#       its deploy (TASK329) against a fake make and xcodebuild too, with
+#       mutants of the script that one named case each must refuse.
 #   (r) TASK247, the macOS bundle: stuff/macos/Info.plist.in, filled as the
 #       Makefile does, carries the three game keys, NSHighResolutionCapable
 #       and a minimum of 14.0, and "make -n macos-app" (also with DEBUG=1)
@@ -809,6 +811,42 @@ else
 	grep -E 'FAIL|^    |cases failed|No such file' "${tmp:?}/devselftest.log" | head -n 30
 	bad "scripts/ios-device.sh --selftest failed"
 fi
+# deploy (TASK329): a copy of the script with one line changed, and the one
+# case of the self-test that must refuse it
+mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
+cp -R scripts/lib "${tmp:?}/dev/scripts/"
+cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
+cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
+devcase() { bash "${tmp:?}/dev/scripts/ios-device.sh" --selftest "$1"; }
+dev_refused() # <case> <text its cause must hold> <old text> <new text>
+{
+	python3 -I -c 'import sys
+s = open(sys.argv[1]).read()
+if s.count(sys.argv[3]) != 1: sys.exit("not once in the script: " + sys.argv[3])
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh" "$3" "$4" ||
+		bad "the mutant for $1 cannot be made"
+	refused "device: $1" "FAIL $1: $2" devcase "$1"
+}
+cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
+[ "$mskip" = 1 ] || accepted "device: one case" devcase deploy-ok
+# shellcheck disable=SC2016 # the script's text, not this one's variables
+{
+	dev_refused sign-after-killed-codesign "it exited 1" '	unsign=1
+	rm -f "${app:?}/quake2.cstemp"' '	unsign=1'
+	dev_refused sign-codesign-hangs "the bundle is left" '		rm -f "${app:?}/quake2.cstemp"
+	fi' '	fi'
+	dev_refused sign-says-prompt "its output does not hold" 'if ! prompting "$sign_s"' 'if ! bounded "$sign_s"'
+	dev_refused deploy-two-devices "its output does not hold" 'if [ "$found" != 1 ]; then' 'if [ "$found" = 0 ]; then'
+	dev_refused deploy-no-profile "it exited 0" '"$end" > "$now" && ' ''
+	dev_refused deploy-longest-profile "its output does not hold" ' && "$end" > "$profile_end" ]]' ' ]]'
+	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
+	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
+	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
+	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
+	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
+	dev_refused deploy-copy-fails "the data folder is not printed" "		hide \"\$data\" '<data>'
+" ''
+}
 
 # what the build is to write, and the commands ios would compile it with
 # shellcheck disable=SC2086 # extra is a word list
