@@ -336,35 +336,57 @@ co_st=0
 cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$?
 [ "$co_st" = 3 ] || bad "cco takes an old object for a source whose header has changed"
 
-# The shader compiles of the kernel mutants, side by side:
-#   mtl_later <what the failure says> <compile function> <file.metal>
-# starts the function on a copy of the file, with a directory of its own as $tmp, and mtl_wait waits for all
-# that were started, reads each status and reports a failure with the compiler's output. At most $jobs run
-# at a time, the number the build of ref_metal below gives to make. A group
-# calls mtl_wait after its mutants, before it compiles anything itself.
+# The shader compiles of the kernel mutants, side by side, as make's jobs (record 0016):
+#   mtl_later <1, or nothing without the Metal compiler> <what the failure says> <compile function> <file.metal>
+# keeps a copy of the file as one target of a makefile, which runs the function with a directory of its own as
+# $tmp and writes the status there. mtl_wait runs make and then reads the status of every target it expects: one
+# that failed or wrote none is reported. It sets ml_ok to the number of mutants that compiled (without the
+# compiler, of all that were given). At most $jobs run at a time, the number the build of ref_metal below gives to make.
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 [ "$jobs" -le 4 ] || jobs=4
-ml_new=0 ml_old=0 ml_pids=""
-mtl_first() { # waits for the compile started first
-	ml_old=$((ml_old + 1))
-	ml_pid=${ml_pids%% *}
-	ml_pids=${ml_pids#* }
-	if ! wait "$ml_pid"; then
-		cat "${tmp:?}/ml$ml_old/metal.out"
-		bad "$(cat "${tmp:?}/ml$ml_old/why")"
-	fi
-	rm -rf "${tmp:?}/ml$ml_old"
-}
+ml_n=0 ml_text=0 ml_ok=0
+# the compile functions, as they stand in this file
+sed -n '/^[a-z]*_compile() {/,/^}/p' "tests/${0##*/}" > "${tmp:?}/ml.sh"
+cat >> "${tmp:?}/ml.sh" <<'EOF'
+tmp=${tmp:?}/ml$1
+ml_st=0
+"$2" "$tmp/in.metal" || ml_st=$?
+echo "$ml_st" > "$tmp/status"
+exit "$ml_st"
+EOF
 mtl_later() {
-	[ $((ml_new - ml_old)) -lt "$jobs" ] || mtl_first
-	ml_new=$((ml_new + 1))
-	mkdir "${tmp:?}/ml$ml_new"
-	echo "$1" > "${tmp:?}/ml$ml_new/why"
-	cp "$3" "${tmp:?}/ml$ml_new/in.metal"
-	(tmp=${tmp:?}/ml$ml_new; "$2" "$tmp/in.metal") &
-	ml_pids="$ml_pids$! "
+	if [ -z "$1" ]; then ml_text=$((ml_text + 1)); return; fi
+	case $3 in ""|*[!A-Za-z0-9._-]*) bad "mtl_later: '$3' is no name for a makefile"; return ;; esac
+	ml_n=$((ml_n + 1))
+	mkdir "${tmp:?}/ml$ml_n"
+	echo "$2" > "${tmp:?}/ml$ml_n/why"
+	cp "$4" "${tmp:?}/ml$ml_n/in.metal"
+	printf '.PHONY: all ml%d\nall: ml%d\nml%d:\n\t@sh "$$tmp/ml.sh" %d %s\n' "$ml_n" "$ml_n" "$ml_n" "$ml_n" "$3" >> "${tmp:?}/ml.mk"
 }
-mtl_wait() { while [ "$ml_old" != "$ml_new" ]; do mtl_first; done; }
+mtl_wait() {
+	ml_ok=$ml_text ml_text=0 ml_i=0 ml_red="" ml_st=0
+	[ "$ml_n" != 0 ] || return 0
+	(
+		unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES
+		export tmp rm_dir wlo_clean
+		make -k -j"$jobs" -f "${tmp:?}/ml.mk" all
+	) > "${tmp:?}/ml.out" 2>&1 || ml_st=$?
+	while [ "$ml_i" != "$ml_n" ]; do
+		ml_i=$((ml_i + 1))
+		if [ "$(cat "${tmp:?}/ml$ml_i/status" 2>/dev/null)" = 0 ]; then
+			ml_ok=$((ml_ok + 1))
+		else
+			ml_red=1
+			cat "${tmp:?}/ml$ml_i/metal.out" 2>/dev/null || tail -n 30 "${tmp:?}/ml.out"
+			[ -f "${tmp:?}/ml$ml_i/status" ] || echo "its compile wrote no status:"
+			bad "$(cat "${tmp:?}/ml$ml_i/why")"
+		fi
+		rm -rf "${tmp:?}/ml$ml_i"
+	done
+	[ "$ml_st" = 0 ] || [ -n "$ml_red" ] || bad "make failed ($ml_st) on the kernel mutants, and each has the status 0"
+	rm -f "${tmp:?}/ml.mk"
+	ml_n=0
+}
 
 host=""
 # the world's tests (N4) also run what ref_metal takes from files/surf.c (with shared.c, which it
@@ -3622,8 +3644,7 @@ for p in depth count nohist; do
 	elif rtd_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
 		bad "the denoiser's $p pin passes its mutant"
 	else
-		[ -z "$rtd_metal" ] || mtl_later "the denoiser kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
-		rtd_kmut=$((rtd_kmut + 1))
+		mtl_later "$rtd_metal" "the denoiser kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
 	fi
 done
 # slice 2b: the reflections' blur, rm_rtwdenoise.metal. Its call of mtl_rtd_rweight and the line that
@@ -3648,7 +3669,6 @@ rtw_pin() { # <file> <pin>: 0 when the file holds the pin
 	esac
 }
 wdn=$rm_dir/rm_rtwdenoise.metal
-mtl_wait
 if [ -n "$rtd_metal" ] && ! rtd_compile "$wdn"; then
 	cat "${tmp:?}/metal.out"
 	bad "rm_rtwdenoise.metal does not compile"
@@ -3678,8 +3698,7 @@ for p in rdepth rdist histread histwrite rlayer rmiss; do
 	elif rtw_pin "${tmp:?}/rtd-kernel.metal" "$p"; then
 		bad "the reflections' blur's $p pin passes its mutant"
 	else
-		[ -z "$rtd_metal" ] || mtl_later "the reflections' blur's kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
-		rtd_kmut=$((rtd_kmut + 1))
+		mtl_later "$rtd_metal" "the reflections' blur's kernel mutant ($p) does not compile, so it tests nothing" rtd_compile "${tmp:?}/rtd-kernel.metal"
 	fi
 done
 # TASK190 slice 2 (PM8, the card's default 10): the water scene turns the blur on with r_rt_temporal
@@ -3712,6 +3731,7 @@ else
 fi
 [ "$mskip" = 1 ] || [ "$wsc_mut" = 2 ] || bad "the reflections' blur's presentation pin refused $wsc_mut of its 2 mutants"
 mtl_wait
+rtd_kmut=$((rtd_kmut + ml_ok))
 seg 5.6 "; denoiser ${rtd:-host test}, $rtd_mutants rule mutants, $rtd_kpins kernel pins with $rtd_kmut kernel mutants refused${rtd_metal:+ and compiled}, the blur under every presentation pinned with $wsc_mut mutants refused"
 # slice 2b, round 3: r_rt_temporal through the A/B layer. It is a tuning row, so r_rt_ab's B side carries
 # it, and both of its sites in rm_rtaoscene.c, the gate (RM_RTT_On) and the view's step (RM_RTT_ViewFor's
@@ -4631,12 +4651,13 @@ for p in motion reset nolm writes; do
 		elif rtp_pin "${tmp:?}/rtp-kernel.metal" "$p"; then
 			bad "the accumulation's $p pin passes its mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the RT-primary temporal kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtp-kernel.metal"
-			rtp_kmut=$((rtp_kmut + 1))
+			mtl_later "$rtp_metal" "the RT-primary temporal kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtp-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rtp_kmut=$((rtp_kmut + ml_ok))
 [ "$rtp_kpins" = 4 ] && { [ "$mskip" = 1 ] || [ "$rtp_kmut" = 7 ]; } ||
 	bad "rm_rtptemporal.metal holds $rtp_kpins of its 4 pins and refuses $rtp_kmut of its 7 mutants"
 # the back end, the effect row and the scene
@@ -4653,7 +4674,6 @@ if [ "$(grep -cF 'rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (un
 	[ "$(grep -cF 'ref_metal/rm_rtptemporal.air' Makefile)" != 2 ]; then
 	bad "the RT-primary accumulation is not stepped by rm_rtdirscene.c or not linked into ref_metal.metallib"
 fi
-mtl_wait
 seg 7.7 "; RT-primary temporal ${rtp:-host test}, $rtp_mutants rule mutants, ${rtg_pin:+history guards as integer tests with $rtg_mutants float-compare mutants refused,}${rtw_pin:+ the world-pixel test as integer tests with $rtw_mutants float-compare mutants refused by their own lines,} $rtp_kpins kernel pins with $rtp_kmut kernel mutants refused${rtp_metal:+ and compiled}"
 
 # RT-primary's light on rastered alias models (TASK191 slice 2): rm_rtmodel.metal pinned as text, each
@@ -4756,13 +4776,13 @@ for p in rename gate base nolm fit dot tagmat weapon pullback; do
 		elif rtk_pin "${tmp:?}/rtk-kernel.metal" "$p"; then
 			bad "the model pass's $p pin passes its mutant ($m)"
 		else
-			[ -z "$rtk_metal" ] || mtl_later "the model pass's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rtk-kernel.metal"
-			rtk_kmut=$((rtk_kmut + 1))
+			mtl_later "$rtk_metal" "the model pass's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rtk-kernel.metal"
 		fi
 	done
 	fi
 done
 mtl_wait
+rtk_kmut=$((rtk_kmut + ml_ok))
 [ "$rtk_kpins" = 9 ] && { [ "$mskip" = 1 ] || [ "$rtk_kmut" = 14 ]; } ||
 	bad "rm_rtmodel.metal holds $rtk_kpins of its 9 pins and refuses $rtk_kmut of its 14 mutants"
 # the back end: the view bound with no own-light table (model-own-ray), and exactly the kernel's seven textures
@@ -5000,13 +5020,13 @@ for p in rename same gate key motion blend nolm; do
 		elif rmt_pin "${tmp:?}/rmt-kernel.metal" "$p"; then
 			bad "the model accumulation's $p pin passes its mutant ($m)"
 		else
-			[ -z "$rtk_metal" ] || mtl_later "the model accumulation's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rmt-kernel.metal"
-			rmt_kmut=$((rmt_kmut + 1))
+			mtl_later "$rtk_metal" "the model accumulation's kernel mutant ($m) does not compile, so it tests nothing" rtk_compile "${tmp:?}/rmt-kernel.metal"
 		fi
 	done
 	fi
 done
 mtl_wait
+rmt_kmut=$((rmt_kmut + ml_ok))
 [ "$rmt_kpins" = 7 ] && { [ "$mskip" = 1 ] || [ "$rmt_kmut" = 11 ]; } ||
 	bad "rm_rtmtemporal.metal holds $rmt_kpins of its 7 pins and refuses $rmt_kmut of its 11 mutants"
 # the back ends: rmb_rtmodel.m runs rm_rtm_temporal on the accumulated light alone and binds its inputs only
@@ -5179,12 +5199,13 @@ for p in weight hist bounds result writes; do
 		elif rtpd_pin "${tmp:?}/rtpd-kernel.metal" "$p"; then
 			bad "the filter's $p pin passes its mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the RT-primary filter kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtpd-kernel.metal"
-			rtpd_kmut=$((rtpd_kmut + 1))
+			mtl_later "$rtp_metal" "the RT-primary filter kernel mutant ($m) does not compile, so it tests nothing" rtp_compile "${tmp:?}/rtpd-kernel.metal"
 		fi
 	done
 	fi
 done
+mtl_wait
+rtpd_kmut=$((rtpd_kmut + ml_ok))
 [ "$rtpd_kpins" = 5 ] && { [ "$mskip" = 1 ] || [ "$rtpd_kmut" = 6 ]; } ||
 	bad "rm_rtpdenoise.metal holds $rtpd_kpins of its 5 pins and refuses $rtpd_kmut of its 6 mutants"
 # the back end: in rmb_rtdir_accumulate, the temporal dispatch, then a texture barrier, the filter's
@@ -5198,7 +5219,6 @@ if [ "$(grep -cF 'ref_metal/rm_rtpdenoise.air' Makefile)" != 2 ] ||
 	[ "$(grep -cF '@"rm_rtp_denoise"' "$rm_dir/rmb_rtdir.m")" != 1 ]; then
 	bad "the RT-primary filter is not linked into ref_metal.metallib or its pipeline is not made by rmb_rtdir.m"
 fi
-mtl_wait
 seg 7.8 "; RT-primary filter ${rtpd:-host test}, $rtpd_mutants rule mutants, $rtpd_kpins kernel pins with $rtpd_kmut kernel mutants refused${rtp_metal:+ and compiled}"
 
 # The joint bilateral upsample of an effect traced below the drawn size (option E, RT13, TASK126 slice 1):
@@ -5448,13 +5468,13 @@ for pin in "rm_rtsun_trace_lo|$sunlo_src|atpx" "rm_rtsun_temporal_lo|$sunlo_src|
 		elif sunlo_pin "${tmp:?}/sunlo-kernel.metal" "$kn" "$kc"; then
 			bad "the sun's reduced-size kernel pin passes the mutant ($m of $kn)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the sun's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" sunlo_compile "${tmp:?}/sunlo-kernel.metal"
-			sunlo_kmut=$((sunlo_kmut + 1))
+			mtl_later "$rtp_metal" "the sun's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" sunlo_compile "${tmp:?}/sunlo-kernel.metal"
 		fi
 	done
 	fi
 done
 mtl_wait
+sunlo_kmut=$((sunlo_kmut + ml_ok))
 if [ -n "$rtp_metal" ]; then
 	if sunlo_compile "$sunlo_f"; then
 		sunlo_metal=1
@@ -5586,8 +5606,7 @@ else
 		elif shlo_lit "${tmp:?}/shlo-kernel.metal"; then
 			bad "the shadows' rm_rts_lit pin passes the mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the shadows' rm_rts_lit mutant ($m) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
-			shlo_kmut=$((shlo_kmut + 1))
+			mtl_later "$rtp_metal" "the shadows' rm_rts_lit mutant ($m) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5650,13 +5669,13 @@ for pin in "rm_rts_trace_lo|$shlo_src|atpx" "rm_rts_temporal_lo|$shlo_src|atpx" 
 		elif sunlo_pin "${tmp:?}/shlo-kernel.metal" "$kn" "$kc"; then
 			bad "the shadows' reduced-size kernel pin passes the mutant ($m of $kn)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the shadows' reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
-			shlo_kmut=$((shlo_kmut + 1))
+			mtl_later "$rtp_metal" "the shadows' reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" shlo_compile "${tmp:?}/shlo-kernel.metal"
 		fi
 	done
 	fi
 done
 mtl_wait
+shlo_kmut=$((shlo_kmut + ml_ok))
 if [ -n "$rtp_metal" ]; then
 	if shlo_compile "$shlo_f"; then
 		shlo_metal=1
@@ -5826,8 +5845,7 @@ else
 		elif wlo_macros "${tmp:?}/wlo-kernel.metal"; then
 			bad "the water's macro pin passes the mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the water's macro mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's macro mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5874,8 +5892,7 @@ else
 		elif wlo_atpx "${tmp:?}/wlo-kernel.metal"; then
 			bad "the water's traced-pixel check passes the mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the water's traced-pixel mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's traced-pixel mutant ($m) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5951,8 +5968,7 @@ for pin in "rm_rtw_px_listed|listed = mtl_rtw_listed(mat.read(RM_RTW_AT(px)).r, 
 		elif sunlo_pin "${tmp:?}/wlo-kernel.metal" "$kn" "$kc"; then
 			bad "the water's reduced-size kernel pin passes the mutant ($m of $kn)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the water's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
-			wlo_kmut=$((wlo_kmut + 1))
+			mtl_later "$rtp_metal" "the water's reduced-size kernel mutant ($m of $kn) does not compile, so it tests nothing" wlo_compile "${tmp:?}/wlo-kernel.metal"
 		fi
 	done
 	fi
@@ -5967,6 +5983,7 @@ if [ -z "$(wlo_rok "$wlo_f" rm_rtw_lo_rok)" ] ||
 	bad "rm_rtwater.metal: rm_rtw_lo_rok is not rm_rtwdenoise.metal's rm_rtd_rok"
 fi
 mtl_wait
+wlo_kmut=$((wlo_kmut + ml_ok))
 # the back end and the scene
 wlo_b=$rm_dir/rmb_rtwater.m wlo_s=$rm_dir/rm_rtwaterscene.c
 wlo_ln='const unsigned long ln = (div > 1) ? (unsigned long)mtl_rtup_size((unsigned)w, div) * mtl_rtup_size((unsigned)h, div) :'
@@ -6162,11 +6179,11 @@ else
 		elif aofb_kernel "${tmp:?}/aofb.metal"; then
 			bad "the AO count's kernel pin passes the mutant ($m)"
 		else
-			[ -z "$rtp_metal" ] || mtl_later "the AO count's kernel mutant ($m) does not compile, so it tests nothing" aofb_compile "${tmp:?}/aofb.metal"
-			aofb_mut=$((aofb_mut + 1))
+			mtl_later "$rtp_metal" "the AO count's kernel mutant ($m) does not compile, so it tests nothing" aofb_compile "${tmp:?}/aofb.metal"
 		fi
 	done
 	mtl_wait
+	aofb_mut=$((aofb_mut + ml_ok))
 	fi
 fi
 aofb_back() { # <rmb_rtao.m>: 0 when the back end reads the eighth word with the divisor and the traced size (and TASK246's ninth, RT7's rejected, when counted)
@@ -6697,7 +6714,7 @@ iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show
 rm -rf "${tmp:?}/iq"
 seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused by their own cases, $iq_pins wiring pins"
 
-mtl_wait
+[ "$ml_n$ml_text" = 00 ] || bad "a group gave mtl_later a kernel mutant and never called mtl_wait"
 if [ "$mskip" = 1 ]; then
 	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
 fi
