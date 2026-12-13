@@ -7,7 +7,8 @@ harness's language rule below.
 Plans: [the bench harness plan](../plans/bench-harness.md) ("Language",
 superseded in part by this record). Card: #752.
 Amended by [record 0017](0017-declared-lock-needs.md) (the lock grants declared
-resources; points 3 and 5).
+resources; points 3 and 5), and below by "Amendment: a self-test's last
+clean-up" (point 4).
 
 ## Context
 
@@ -144,3 +145,21 @@ measured evidence after #758 and #764.
 The supervisor lands alone and each caller moves in its own card, so a
 migration card is reverted on its own. Withdrawing the record means a new
 record that names this one.
+
+## Amendment: a self-test's last clean-up (FIX367, #1244)
+
+2026-12-13. Point 4 has one exception. The last clean-up of a self-test may
+use `sleep`, `ps` and `kill` outside the supervisor, because it ends what a
+broken lock or a broken supervisor left running and cannot rest on either.
+Today that is `case_end` and `cleanup` in `tests/check-bench.sh`
+([FIX354](../runbook/FIX354.md)). It keeps these limits:
+
+- each wait is a loop with a fixed number of tries (a `ps` that never returns
+  is not bounded);
+- a process is signalled only when the `ps` read just before shows the pid
+  with its recorded start time, or shows it as a process of the case;
+- when `ps` gives no answer, nothing is signalled and the check fails;
+- it never turns a failed case into a passed one. It can fail a case that
+  passed, when a process still runs after the waits.
+
+The exception does not cover the waits inside a case, or a new helper.
