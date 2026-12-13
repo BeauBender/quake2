@@ -5,10 +5,11 @@
 #
 #   (a) every script in tests/ and scripts/ that builds with -fsanitize=
 #       sources tests/lib/sanitize.sh above the first line with that flag and
-#       does not undo it (FIX366): it names ASAN_OPTIONS only to set or read
-#       it, so never in an unset, and gives env no option (env -i, env -u).
+#       does not undo it (FIX366): where its text spells ASAN_OPTIONS, that is
+#       ASAN_OPTIONS= or $ASAN_OPTIONS, so not an unset of it, and no "env" is
+#       followed directly, on its line, by an option (env -i, env -u).
 #       In every script there, a line that sets ASAN_OPTIONS says symbolize=0
-#       and no line gives symbolize= another value;
+#       and no line gives symbolize= another value. This file is not scanned;
 #   (b) on macOS: a heap overflow and an undefined overflow, each built as the
 #       checks build (address,undefined, not recovering), end with a status, a
 #       report and no atos under the options of that file, also with a
@@ -20,8 +21,8 @@
 #       matter. The same program with symbolize=1 must call it: that shows the
 #       stand-in is found.
 # Mutants: a script without the source line, one with it at the end, one whose
-# options lack the word, one that says symbolize=1 after it, one that unsets
-# the options, one that runs through env -i, and a new one that builds and
+# options lack the word, one that says symbolize=1 after it, two that unset
+# the options, two that run through env -i, and a new one that builds and
 # echoes on one line.
 # What (a) cannot see: docs/runbook/FIX366.md.
 #
@@ -53,11 +54,11 @@ assert_script() # <script>: prints the first fault
 			echo "$1 sources tests/lib/sanitize.sh below its first line with -fsanitize="
 			return 1
 		fi
-		if grep -E '(^|[^A-Za-z_${])ASAN_OPTIONS([^A-Za-z0-9_=]|$)' "${tmp:?}/code" > "${tmp:?}/set"; then
-			echo "$1 names ASAN_OPTIONS and does not set it: $(head -n 1 "${tmp:?}/set")"
+		if grep -E '(^|[^A-Za-z_${]|[^$]\{)ASAN_OPTIONS([^A-Za-z0-9_=]|$)' "${tmp:?}/code" > "${tmp:?}/set"; then
+			echo "$1 names ASAN_OPTIONS and does not set it (tests/lib/sanitize.sh exports it: drop an unset or an export of it): $(head -n 1 "${tmp:?}/set")"
 			return 1
 		fi
-		if grep -E '(^|[^A-Za-z0-9_])env[[:space:]]+-' "${tmp:?}/code" > "${tmp:?}/set"; then
+		if grep -E "(^|[^A-Za-z0-9_])env[[:space:]]+[\"']?-" "${tmp:?}/code" > "${tmp:?}/set"; then
 			echo "$1 gives env an option, which can drop ASAN_OPTIONS: $(head -n 1 "${tmp:?}/set")"
 			return 1
 		fi
@@ -97,6 +98,10 @@ refused "the source line at the end" "below its first line" "${tmp:?}/m4.sh"
 refused "unset among other names" "does not set it" "${tmp:?}/m5.sh"
 { cat tests/check-refrecord.sh; echo 'env -i "$tmp/refrecord"'; } > "${tmp:?}/m6.sh"
 refused "a run through env -i" "gives env an option" "${tmp:?}/m6.sh"
+{ cat tests/check-refrecord.sh; echo 'unset {ASAN_OPTIONS,UBSAN_OPTIONS}'; } > "${tmp:?}/m8.sh"
+refused "unset with braces" "does not set it" "${tmp:?}/m8.sh"
+{ cat tests/check-refrecord.sh; echo 'env "-i" "$tmp/refrecord"'; } > "${tmp:?}/m9.sh"
+refused "a run through env with a quoted -i" "gives env an option" "${tmp:?}/m9.sh"
 sed 's/symbolize=0:/&symbolize=1:/' tests/check-refrecord.sh > "${tmp:?}/m7.sh"
 refused "symbolize=1 after the word" "turns symbolize on" "${tmp:?}/m7.sh"
 
