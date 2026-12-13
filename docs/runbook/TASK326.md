@@ -63,9 +63,9 @@ Which command may make a directory where is the subject of #969, #973 and #976. 
 
 `tests/check-create-path-callers.sh` refuses `FS_CreatePathTry` at the start of a line, after `;`, `{`, `)`, `else`,
 `do` or the colon of a `case` or `default` label on the same line, and cast to void. A `? :` that reads the result is
-not refused. The check reads single lines, so it does not see a result that is dropped in another way, such as
-`y && FS_CreatePathTry(x);` or a variable that nobody reads. The attribute `warn_unused_result` was tried with Apple clang 21 and `-Werror=unused-result`: it
-refuses the plain statement and accepts the cast, so the check does the work.
+not refused. The check reads single lines, so it does not see a result that is dropped in another way, such as `y &&
+FS_CreatePathTry(x);` or a variable that nobody reads. The attribute `warn_unused_result` was tried with Apple clang
+21 and `-Werror=unused-result`: it refuses the plain statement and accepts the cast, so the check does the work.
 
 ## The two CI lists (AR-09)
 
