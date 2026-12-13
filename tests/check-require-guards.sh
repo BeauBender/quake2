@@ -76,13 +76,11 @@
 # no file the mutants read changed; a push to main and the nightly run never
 # set it.
 #
-# Every run is bounded by perl's alarm (REQUIRE_GUARDS_WALL seconds, 600 by
-# default); a run that outlives it fails the check by name. The alarm kills
-# the check, not its process group: every run takes the check's skip path,
-# which no check reaches after starting a long-lived child, and the logs are
-# files, so a child left behind cannot hold this check; a process group of
-# its own would also take the check out of the terminal's, and Ctrl-C would
-# no longer reach it.
+# Every run goes through the process supervisor (scripts/lib/supervise.sh),
+# bounded at REQUIRE_GUARDS_WALL seconds, 600 by default. A run that outlives
+# it (status 124) is stopped with its whole process group and fails the check
+# by name. The supervisor forwards INT, TERM and HUP, so Ctrl-C still reaches
+# the run.
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
@@ -101,6 +99,10 @@ esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/require-guards.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 trap 'exit 1' HUP INT TERM
+
+# built here, before a run's PATH hides a tool it needs
+. scripts/lib/supervise.sh
+sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
 
 fail=0
 bad() { echo "$me: $*"; fail=1; }
@@ -328,8 +330,22 @@ nonce() {
 	printf '%s\n' "$_nv"
 }
 
+# bounded <cmd> [<arg>...]: becomes the command under the supervisor; for a
+# subshell only (it execs).
+bounded() { exec "$sv" --name "$me" --timeout "$wall" -- "$@"; }
+# unsound <status>: the supervisor's own statuses, each of which says that
+# the run proves nothing; prints why, and fails for any other status.
+unsound() {
+	case $1 in
+	124) echo "outlived ${wall}s" ;;
+	125) echo "the supervisor could not run it" ;;
+	126) echo "the supervisor could not end its process group" ;;
+	*) return 1 ;;
+	esac
+}
+
 # run <log> <tree> <check> <force> <variable or -> [<test>]: the check's
-# status, 142 when it outlived the wall bound.
+# status, 124 when it outlived the wall bound.
 n=0
 run() {
 	_log=$1 _tree=$2 _chk=$3 _force=$4 _var=$5
@@ -359,7 +375,7 @@ run() {
 			export CHECK_REF_METAL_GUARD_PROBE
 			;;
 		esac
-		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_tree/tests/$_chk" "$@"
+		bounded "$_tree/tests/$_chk" "$@"
 	) > "$_log" 2>&1 < /dev/null || _rs=$?
 	rm -rf "${tmp:?}/t.$n"
 	return "$_rs"
@@ -369,10 +385,7 @@ run() {
 # a run with the variable set. It accepts a failure with a line that shows
 # the guard's own message, and otherwise prints why not and fails.
 judged() {
-	if [ "$2" -eq 142 ]; then
-		echo "outlived ${wall}s"
-		return 1
-	fi
+	if unsound "$2"; then return 1; fi
 	if [ "$2" -eq 0 ]; then
 		echo "passed: the guard does not fail"
 		return 1
@@ -409,7 +422,7 @@ done < "${tmp:?}/cases"
 # latch <log> <tree> <check> <value> <file content, or - for no file>: runs
 # check-ref-metal.sh (or its copy) with uname faked to Linux,
 # CC=/usr/bin/false and CHECK_REF_METAL_GUARD_PROBE=<value>; its status,
-# 142 past the bound. The file is ref-metal-guard-probe in the run's fresh
+# 124 past the bound. The file is ref-metal-guard-probe in the run's fresh
 # TMPDIR, <log>.tmp, kept for the caller to look at.
 latch() {
 	_ll=$1 _lt=$2 _lc=$3 _lv=$4 _lf=$5
@@ -422,7 +435,7 @@ latch() {
 		CC=/usr/bin/false
 		CHECK_REF_METAL_GUARD_PROBE=$_lv
 		export PATH TMPDIR CC CHECK_REF_METAL_GUARD_PROBE
-		exec perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$wall" "$_lt/tests/$_lc"
+		bounded "$_lt/tests/$_lc"
 	) > "$_ll" 2>&1 < /dev/null || _ls=$?
 	return "$_ls"
 }
@@ -430,10 +443,7 @@ latch() {
 # the value was ignored, the build's skip line, no probe-only line, and a
 # line that only the host tests after the probe print.
 ignored() {
-	if [ "$2" -eq 142 ]; then
-		echo "outlived ${wall}s"
-		return 1
-	fi
+	if unsound "$2"; then return 1; fi
 	if grep -qF 'guard probe only' "$1"; then
 		echo "stopped at the guard probe (status $2): the value was honoured"
 		return 1
