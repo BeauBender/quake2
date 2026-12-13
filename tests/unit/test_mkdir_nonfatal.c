@@ -21,8 +21,7 @@
  * with status 0 and the caller's own message, where the fatal error
  * would be status 1 and "Couldn't create dir".
  *
- * condump and record (cl_console.c, cl_main.c) are not linked into the
- * suite; tests/check-create-path-callers.sh holds them to FS_CreatePathTry.
+ * condump and record run as shipped through stub_client_cmds.c (TASK301).
  *
  * =======================================================================
  */
@@ -33,6 +32,7 @@
 #include <unistd.h>
 
 #include "test.h"
+#include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
 
@@ -395,4 +395,96 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 	Sys_Remove(va("%s/save/t299s", FS_Gamedir()));
 	Sys_Remove(va("%s/save", FS_Gamedir()));
 	FS_BuildGameSpecificSearchPath("");
+}
+
+/* ---- condump and record ---- */
+
+/* a client in a level, with two lines in its console, runs the command */
+static void
+clientcmd_child(void *arg)
+{
+	char text[] = "t301 one\nt301 two\n";
+	char stop[] = "stop";
+
+	stub_client_connect();
+	stub_client_cmds();
+	cls.state = ca_active;
+	cl.servercount = 301;
+	cl.playernum = 2;
+	cl_numentities = 0;
+	Q_strlcpy(cl.gamedir, "t301", sizeof(cl.gamedir));
+	Con_Print(text);
+
+	Cmd_ExecuteString(arg);
+	Cmd_ExecuteString(stop);
+}
+
+/* Runs the command, which writes dir/file in the game directory: first with
+   a regular file called dir, then with nothing there. The second run
+   leaves a file that starts with want. */
+static void
+clientcmd_case(char *cmd, const char *dir, const char *file, const void *want, size_t len)
+{
+	char path[MAX_OSPATH], name[MAX_OSPATH];
+	char out[4096];
+	char got[64] = "";
+	FILE *f;
+	int status;
+
+	FS_BuildGameSpecificSearchPath("t_301");
+	Com_sprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), dir);
+	Com_sprintf(name, sizeof(name), "%s/%s", path, file);
+	Sys_Remove(name);
+	Sys_Remove(path);
+
+	make_file(path);
+	status = t_expect_exit(clientcmd_child, cmd, out, sizeof(out));
+	survived(status, out, "ERROR: couldn't make the directory.");
+	survived(status, out, "Not recording a demo.");
+
+	/* the file in the way is as it was, so there is nothing below it */
+	f = fopen(path, "rb");
+	T_REQUIRE(f != NULL);
+	T_EQ_INT(fread(got, 1, sizeof(got), f), 1);
+	T_EQ_INT(got[0], 'x');
+	fclose(f);
+	Sys_Remove(path);
+
+	status = t_expect_exit(clientcmd_child, cmd, out, sizeof(out));
+	survived(status, out, name);
+	T_CHECK(strstr(out, "ERROR") == NULL);
+
+	f = fopen(name, "rb");
+	T_REQUIRE(f != NULL);
+	T_CHECK(fread(got, 1, sizeof(got), f) >= len);
+	T_EQ_MEM(got, want, len);
+	fclose(f);
+
+	Sys_Remove(name);
+	Sys_Remove(path);
+	FS_BuildGameSpecificSearchPath("");
+}
+
+TEST(mkdir_condump_directory_held_by_a_file)
+{
+	char cmd[] = "condump t301/dump";
+	static const char want[] = "t301 one\nt301 two\n";
+
+	clientcmd_case(cmd, "t301", "dump.txt", want, sizeof(want) - 1);
+}
+
+TEST(mkdir_record_directory_held_by_a_file)
+{
+	char cmd[] = "record t301";
+	/* the length of the one block, then the serverdata: the protocol,
+	   0x10000 + 301, an attract loop, the game directory, the player, no
+	   level name; then the precache command */
+	static const byte want[] = {
+		29, 0, 0, 0,
+		svc_serverdata, PROTOCOL_VERSION, 0, 0, 0, 0x2d, 1, 1, 0, 1,
+		't', '3', '0', '1', 0, 2, 0, 0,
+		svc_stufftext, 'p', 'r', 'e', 'c', 'a', 'c', 'h', 'e', '\n', 0
+	};
+
+	clientcmd_case(cmd, "demos", "t301.dm2", want, sizeof(want));
 }
