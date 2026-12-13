@@ -1235,7 +1235,8 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
  * triangle over the trace's two outputs at the traced size, with the
  * kernels' bindings (the list's, 16, apart: the fragment makes the list's
  * test itself), then below divisor 1 the blur and the upsample the
- * compute path dispatches. 0 when either could not be encoded.
+ * compute path dispatches. 0 when either could not be encoded, and the
+ * dispatch can take its place; -1 when it cannot either.
  */
 static int
 rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int timed, int ws, id<MTLTexture> target,
@@ -1290,9 +1291,14 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	{
 		id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs + 1);
 
+		/*
+		 * the dispatch's compaction appends to its list at the count the pass
+		 * raised (RM_RTW_C_LISTED): from there it would drop the pixels past
+		 * the list's end and trace what an earlier frame left at its start
+		 */
 		if (!ce)
 		{
-			return 0;
+			return rmb_rt_stage_undo(cmd, counts, cofs, RMB_RTW_SLOT * sizeof(uint32_t)) ? 0 : -1;
 		}
 
 		/* what the blur and the upsample read of the trace's bindings (rmb_rtw_bind_trace, rmb_rtw_lo_bind) */
@@ -1424,7 +1430,7 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 	const NSUInteger w = depth.width, h = depth.height;
 	const int ws = made_ws;
 	const int asked = rmb_rt_stage_begin(&stage);   /* TASK25: this view's trace on the render stage (rm_rtg_stage_water) */
-	int slot, timed;
+	int slot, timed, rs;
 
 	traced = forward = shown = blurred = 0;
 
@@ -1486,13 +1492,16 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		 */
 		memset((uint32_t *)counts.contents + slot * RMB_RTW_SLOT, 0, RMB_RTW_SLOT * sizeof(uint32_t));
 
-		if (!asked || !rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material))
-		{
-			if (!(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal, material))
-			{
-				return 0;
-			}
+		rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;
 
+		if ((rs < 0) || (!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,
+			material)))
+		{
+			return 0;
+		}
+
+		if (!rs)
+		{
 			rmb_rt_stage_dispatched(&stage, asked);
 		}
 

@@ -1879,6 +1879,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 	suntaken sunset sunrule sunacc suntrace sunpipe sunout0 sunout1 suncnt sunup sunslot sunret \
 	rtsfrag aofrag watfrag sunfrag rtsasked aoasked sunasked watasked rtsdisp aodisp sundisp watdisp \
 	rtsclose aoclose sunclose watclose rtsscene aoscene aofollow \
+	watundo watneither rtsundo sunundo undofill passscene rtspass rtspassend aopass watpass rtsup watup \
 	bindok setclosed setlatch setwant setran beginwant beginran disprefuse dispran latch unlatch out0 out1 stagetime \
 	rtsdrewlo rtsdrewres rtsjoinset rtsjoined aodrewlo aodrewres sundrew watdrew \
 	rtsdue aodue sundue watdue rtssaid aosaid sunsaid watsaid drawnorder \
@@ -1959,7 +1960,7 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			esac
 			w_from='rmb_rt_stage_begin(&stage);' ;;
 		wattrace) w_f=rmb_rtwater.m
-			w_line='if (!asked || !rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material))'; w_to='if (1)' ;;
+			w_line='rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;'; w_to='rs = 0;' ;;
 		watslot) w_f=rmb_rtwater.m; w_line='slot_rs[slot] = (stage.ran == RM_RTG_STAGE_RENDER);'; w_to='slot_rs[slot] = 0;' ;;
 		rtsfrag) w_f=rmb_rtshadow.m; w_line='.fs = { @"rm_fragment_resolve_rts_rs", @"rm_fragment_rts_lo_rs" },'
 			w_to='.fs = { @"rm_fragment_rts_lo_rs", @"rm_fragment_resolve_rts_rs" },' ;;
@@ -2054,7 +2055,39 @@ for wk in rtstaken rtsset aotaken aoset aorule join aocall \
 			w_next='rmb_rt_stage_dispatched(&stage, asked);'; w_from=$w_next; w_to='rmb_rt_stage_dispatched(&stage, 0);' ;;
 		sundisp) w_f=rmb_rtsun.m; w_fn=rmb_rtsun_trace; w_line='rmb_rtsun_slot_take(cmd, fno, slot, timed, lo, w, h);'
 			w_next='rmb_rt_stage_dispatched(&stage, asked);'; w_from=$w_next; w_to='rmb_rt_stage_dispatched(&stage, 0);' ;;
-		watdisp) w_f=rmb_rtwater.m; w_line='rmb_rt_stage_dispatched(&stage, asked);'; w_to='rmb_rt_stage_dispatched(&stage, 0);' ;;
+		watdisp) w_f=rmb_rtwater.m; w_fn=rmb_rtw_trace; w_line='if (!rs)'
+			w_next='rmb_rt_stage_dispatched(&stage, asked);'; w_from=$w_next; w_to='rmb_rt_stage_dispatched(&stage, 0);' ;;
+		# a pass drawn and its upsample not: the counts it raised zeroed before the dispatch (*undo, undofill), which
+		# in the water appends to its list by one of them: there a zeroing that could not be leaves the frame to neither
+		# (watundo, watneither)
+		watundo) w_f=rmb_rtwater.m; w_line='return rmb_rt_stage_undo(cmd, counts, cofs, RMB_RTW_SLOT * sizeof(uint32_t)) ? 0 : -1;'
+			w_to='return 0;' ;;
+		watneither) w_f=rmb_rtwater.m
+			w_line='if ((rs < 0) || (!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,'
+			w_to='if ((!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,' ;;
+		rtsundo) w_f=rmb_rtshadow.m
+			w_line='rmb_rt_stage_undo(cmd, counts, (NSUInteger)slot * RMB_RTS_COUNTS * sizeof(uint32_t), RMB_RTS_COUNTS * sizeof(uint32_t));'
+			w_to='' ;;
+		sunundo) w_f=rmb_rtsun.m; w_line='rmb_rt_stage_undo(cmd, counts, (NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t),'
+			w_to='(void)(' ;;
+		undofill) w_f=rmb_rt.m; w_line='[be fillBuffer:buf range:NSMakeRange(ofs, len) value:0];'; w_to='' ;;
+		# the pass's own arguments: the scene at 2, 3 and the effect's two (passscene), and each effect's pipeline,
+		# samples and that slot (the sun's: sunpipe, sunout1), and the upsample's end sample (rtsup, watup)
+		passscene) w_f=rmb_rt.m
+			w_line='if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))'
+			w_from='2, 3, trans_at, trans_at + 1'; w_to='3, 2, trans_at, trans_at + 1' ;;
+		rtspass) w_f=rmb_rtshadow.m
+			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 1, cmd, fno, t_out_lo, nil, samples, first,'
+			w_from='t_out_lo, nil, samples, first,'; w_to='t_out_lo, nil, samples, first + 1,' ;;
+		rtspassend) w_f=rmb_rtshadow.m; w_line='MTLCounterDontSample, 4);'; w_to='first + 1, 4);' ;;
+		aopass) w_f=rmb_rtao.m
+			w_line='id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, 2, cmd, fno, t_ao_lo, nil, nil, 0, 0, 7);'
+			w_from='nil, nil, 0, 0, 7'; w_to='nil, nil, 0, 0, 4' ;;
+		watpass) w_f=rmb_rtwater.m; w_line='lo ? t_wdist_lo : t_wdist, samples, sofs, lo ? MTLCounterDontSample : sofs + 1, 10);'
+			w_from='lo ? MTLCounterDontSample : sofs + 1, 10'; w_to='sofs + 1, 10' ;;
+		rtsup) w_f=rmb_rtshadow.m; w_line='ce = rmb_rt_stage_up(cmd, samples, first + 1);'; w_to='ce = rmb_rt_stage_up(cmd, samples, first);' ;;
+		watup) w_f=rmb_rtwater.m; w_line='id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs + 1);'
+			w_to='id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs);' ;;
 		rtsclose|aoclose|sunclose|watclose) w_line='rmb_rt_stage_close(&stage);'; w_to=''
 			case $wk in rts*) w_f=rmb_rtshadow.m ;; ao*) w_f=rmb_rtao.m ;; sun*) w_f=rmb_rtsun.m ;; *) w_f=rmb_rtwater.m ;; esac ;;
 		rtsscene) w_f=rmb_rtshadow.m; w_fn=rmb_rts_trace_rs; w_line='if (!rmb_rt_scene_ok(fno))'; w_next='return 0;'
@@ -2198,7 +2231,7 @@ for wk in rm_rtshadowscene.c:RM_RTS_View:rmb_rts rm_rtaoscene.c:RM_RTAO_View:rmb
 	fi
 	rm -f "${tmp:?}/wire/$w_f"
 done
-[ "$wire_pins" -eq 105 ] && [ "$wire_mut" -eq 105 ] || bad "the stage's wiring: $wire_pins of 105 lines pinned, $wire_mut of 105 mutants refused"
+[ "$wire_pins" -eq 117 ] && [ "$wire_mut" -eq 117 ] || bad "the stage's wiring: $wire_pins of 117 lines pinned, $wire_mut of 117 mutants refused"
 seg 10.15 "; shadows', AO's, water's and sun's stage ${rst:-host test}, $rst_mutants mutants refused, $cm_files shader files and $cm_hdrs headers with no copy marker outside the $cm_known_n known and $cm_mut mutants refused, $hp_pins host/shader pins with $hp_mut mutants refused, $ct_pins count pins with $ct_mut mutants refused, $wire_pins wiring pins with $wire_mut mutants refused"
 # FIX362: the Retro pass (TASK201). Its two routes draw the same bytes, so neither a frame nor a build shows an
 # edit of one: the shaders' shared helpers with their calls, and the host's lines that choose the route, make and

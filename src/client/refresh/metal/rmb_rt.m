@@ -1592,6 +1592,16 @@ rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInt
 	return [cmd computeCommandEncoderWithDescriptor:cp];
 }
 
+int
+rmb_rt_stage_undo(id<MTLCommandBuffer> cmd, id<MTLBuffer> buf, NSUInteger ofs, NSUInteger len)
+{
+	id<MTLBlitCommandEncoder> be = [cmd blitCommandEncoder];
+
+	[be fillBuffer:buf range:NSMakeRange(ofs, len) value:0];
+	[be endEncoding];
+	return be != nil;
+}
+
 void
 rmb_rt_stage_dispatched(rmb_rtstage_t *s, int asked)
 {

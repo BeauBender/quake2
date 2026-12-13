@@ -713,6 +713,8 @@ rmb_rtsun_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int ti
 
 		if (!ce)
 		{
+			rmb_rt_stage_undo(cmd, counts, (NSUInteger)slot * RMB_RTSUN_COUNTS * sizeof(uint32_t),
+					RMB_RTSUN_COUNTS * sizeof(uint32_t));
 			return 0;
 		}
 

@@ -706,6 +706,7 @@ rmb_rts_trace_rs_lo(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, id<MT
 	if (!ce || !rmb_rt_bind_scene(ce, fno, 2, 3, 4, 5))
 	{
 		[ce endEncoding];
+		rmb_rt_stage_undo(cmd, counts, (NSUInteger)slot * RMB_RTS_COUNTS * sizeof(uint32_t), RMB_RTS_COUNTS * sizeof(uint32_t));
 		return 0;
 	}
 

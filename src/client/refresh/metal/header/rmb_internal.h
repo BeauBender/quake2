@@ -157,6 +157,12 @@ id<MTLRenderCommandEncoder> rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<
 		NSUInteger end, int trans_at);
 /* the encoder of the upsample after a pass, its end sampled into smp; nil when there is none */
 id<MTLComputeCommandEncoder> rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInteger end);
+/*
+ * A pass that was drawn and whose upsample has no encoder: the slot of counts
+ * it added to (len bytes at ofs of buf) zeroed on the GPU, behind the pass,
+ * before the dispatch that takes its place adds its own; 0 when it cannot be.
+ */
+int rmb_rt_stage_undo(id<MTLCommandBuffer> cmd, id<MTLBuffer> buf, NSUInteger ofs, NSUInteger len);
 /* the view's compute dispatch is encoded; asked: in place of a pass that could not be, which is refused */
 void rmb_rt_stage_dispatched(rmb_rtstage_t *s, int asked);
 /* the effect's pass closes: the pipelines released, a refusal forgotten */
