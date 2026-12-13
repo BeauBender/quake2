@@ -943,6 +943,7 @@ adapter_run() {
 q2_run() {
 	_qr_d=$2
 	_qr_log=$3
+	_qr_kind=$4 # kept: the engine's arguments take the positional ones below
 	q2_quiet > /dev/null || return 1
 	_qr_base=$(q2_basedir) || return 1
 	_qr_bin=$_qr_d/release/quake2
@@ -1054,7 +1055,7 @@ q2_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log" "$4" "$_qr_d"
+	q2_check_log "$_qr_log" "$_qr_kind" "$_qr_d"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the

@@ -59,6 +59,12 @@
 #     compare says each pre. line in which the two sides differ; a mutant
 #     for each rule; a run of these tests whose TERM came before the
 #     stand-in's trap is tried again, up to 5 tries (FIX371);
+#   - the judge of what was drawn (FIX372): a run whose log holds a line of
+#     the table of scripts/pins.sh is refused with it, with a scenario and
+#     without; a line the case names in fallback= passes, and no other; the
+#     scenario is the measured commit's; a judge that is missing, fails or
+#     says nothing refuses; a pre-warm piece is not judged; a mutant for each,
+#     and the lines the cases name are the engine's;
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
 #     privacy check dropped and make run without the environment cleared
@@ -417,6 +423,7 @@ echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_TD:-}" ] || echo "689 frames, 12.3 seconds: 56.0 fps"
 [ ! -f "${0%/*}/baseq2/demos/water.dm2" ] || { IFS= read -r d < "${0%/*}/baseq2/demos/water.dm2"; echo "demo water.dm2: $d"; }
 [ ! -f "${0%/*}/baseq2/config.cfg" ] || echo "a saved configuration was read"
+[ -z "${FAKE_SAY:-}" ] || echo "$FAKE_SAY"
 [ -n "${FAKE_NOLIB:-}" ] || echo "Loading library: ${FAKE_LIB:-ref_metal.dylib}"
 echo "Loading library: game.dylib"
 [ -n "${FAKE_NORT:-}" ] || echo "Metal supportsRaytracing: yes, supportsRaytracingFromRender: yes"
@@ -809,6 +816,58 @@ for lp in run bundle prewarm; do
 	late_test "$lp" > "${T:?}/late.why" || bad "a TERM before the stand-in's lines ($lp): $(cat "${T:?}/late.why")"
 done
 
+# ---- what was not drawn (FIX372) ------------------------------------------------
+
+# judge_test <bench root>: says the first fault; 1 when there is one. The
+# judge is <bench root>/../pins.sh, so a copy of the bench needs one beside it.
+js='ref_metal: rt sun: no pipeline; no sun'
+jw='ref_metal: rt water: no pipelines; no water reflections'
+judge_run() { # <accepted, or the text the refusal must hold> <what> <settings> <fallback> [NAME=value...]
+	_jt=$1 _jn=$2
+	mkcase judge "renderer=metal size=640x480 vsync=0 seconds=1 pace=own $3"
+	[ -z "$4" ] || printf 'fallback=%s\n' "$4" >> "${T:?}/judge.case"
+	shift 4
+	if run_fake "${T:?}/judge.case" "$@"; then
+		[ "$_jt" = accepted ] || { echo "$_jn: accepted"; return 1; }
+	else
+		[ "$_jt" != accepted ] || { echo "$_jn: refused: $(cat "${T:?}/run.err")"; return 1; }
+		grep -qF -- "$_jt" "${T:?}/run.err" || { echo "$_jn: refused without '$_jt': $(cat "${T:?}/run.err")"; return 1; }
+	fi
+}
+judge_test() {
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	judge_run accepted 'a clean log' scenario=rt-sun '' || return 1
+	judge_run "the engine logged '; no sun'" 'a sun that is not drawn' scenario=rt-sun '' FAKE_SAY="$js" || return 1
+	judge_run "the engine logged '; no sun'" 'the same without a scenario' cvar.r_rt_sun=1 '' FAKE_SAY="$js" || return 1
+	judge_run accepted 'the lines the case names' scenario=rt-sun "$jw|$js" FAKE_SAY="$js $jw" || return 1
+	judge_run "the engine logged 'no water reflections'" 'a line beside the one the case names' scenario=rt-sun "$js" FAKE_SAY="$js $jw" || return 1
+	cp "$B/scenario.cfg" "${T:?}/scenario.keep"
+	printf '// log-line zzq drew\n' > "$B/scenario.cfg"
+	_jr=0
+	judge_run "the engine logged no 'zzq drew'" "the line the commit's scenario names" scenario=rt-sun '' || _jr=1
+	cp "${T:?}/scenario.keep" "$B/scenario.cfg"
+	[ "$_jr" -eq 0 ] || return 1
+	# the timedemo line is not asked of it either (FIX248)
+	mkcase pw 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo'
+	with_env FAKE_SAY="$js" -- pw_run 1 1 || { echo "a pre-warm piece was judged: $(cat "${T:?}/pw.err")"; return 1; }
+}
+judge_test "$REAL" > "${T:?}/judge.why" || bad "what was not drawn: $(cat "${T:?}/judge.why")"
+# judge_broken <bench root>: no judge, one that fails and one that is cut short each refuse a clean log
+judge_broken() {
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	for _jb in '' 'echo "pins: boom" >&2; exit 1' ':'; do
+		rm -f "$1/../pins.sh"
+		[ -z "$_jb" ] || echo "$_jb" > "$1/../pins.sh"
+		judge_run 'judge-log did not judge the log' "a judge that is '${_jb:-missing}'" cvar.r_rt_sun=1 '' || return 1
+	done
+}
+mkdir -p "${T:?}/broken"
+cp -R "$REAL" "${T:?}/broken/bench"
+judge_broken "${T:?}/broken/bench" > "${T:?}/judge.why" || bad "a broken judge: $(cat "${T:?}/judge.why")"
+unset Q2H_ROOT
+
 # ---- the metrics --------------------------------------------------------------
 
 L=${T:?}/metrics.log
@@ -1098,6 +1157,13 @@ fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: render stage (r_rt_
 fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: compute dispatch (r_rt_stage 0)"'
 fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("shadows", stage, why, div, 0, buf, len);'
 fmt src/client/refresh/metal/rm_rtgate.c 'return rtg_stage_line("ao", stage, why, div, 0, buf, len);'
+# the lines the cases name in fallback= (FIX372)
+fmt src/client/refresh/metal/rm_rtgate.c '"ref_metal: rt %s: compute dispatch (r_rt_stage 1: %s)"'
+for t in "r_rt_sun adds its term to the AO's light" "the AO's denoiser runs in the compute pass" 'r_rt_temporal accumulates in the compute pass' \
+	'the queries in the lighting resolve' '; r_rt_temporal reads 0 for the shadows (no history on the render stage)'; do
+	fmt src/client/refresh/metal/rm_rtgate.c "\"$t"
+	grep -qF -- "${t#; }" "$REAL"/cases/rtcost-5k-[ad]-all-s1.case || bad "no case names '$t'"
+done
 fmt src/backends/unix/signalhandler.c 'signal(SIGTERM, terminate);'
 
 # ---- the inputs paths ---------------------------------------------------------
@@ -1296,6 +1362,7 @@ compare_test "$REAL" > "${T:?}/cmp.why" || bad "compare: $(cat "${T:?}/cmp.why")
 M=${T:?}/mutant
 mkdir -p "$M"
 cp -R "$REAL/." "$M/"
+cp "$ROOT/scripts/pins.sh" "${T:?}/pins.sh" # where the mutants' adapter looks for the judge (FIX372)
 sed 's/q2_check_requires "$_qp_caps" || _qp_bad=1/q2_check_requires "$_qp_caps" || true/' "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
 if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
 	bad "the mutant did not apply"
@@ -1404,6 +1471,44 @@ for mu in 's/\[ "\${2:-}" != prewarm \] \&\& \[ "\$(q2_word pace)" != own \] \&\
 		echo "$me: mutant (${mu#*@}): caught by the refusal cases"
 	else
 		bad "the mutant (${mu#*@}) passed the refusal cases"
+	fi
+done
+# the judge mutants (FIX372), <sed>@<what>@<the fault the tests must say>: the call dropped, the line passed
+# over, every log without a scenario passed, fallback= not read, read as one line, today's scenario in
+# the place of the commit's, a pre-warm piece judged, or taken for a timed run, and a judge that gives no
+# verdict believed
+for mu in 's/ || q2_judge_log "\$1" "\${3:-}"$/ || :/@the judge not called@a sun that is not drawn: accepted' \
+	"s/^	'3 pins: '?\*) q2_say/	'3 pins: '?*) return 0; q2_say/@a refusal passed over@a sun that is not drawn: accepted" \
+	's/^		_qj_s=.*no-scenario.cfg$/		return 0/@a case without a scenario not judged@the same without a scenario: accepted' \
+	's/set -- \$(bench_case_get fallback)/set --/@fallback= not read@the lines the case names: refused' \
+	"s/IFS='|'/IFS=/@two lines read as one@the lines the case names: refused" \
+	's/_qj_s=\$2\/scenario.cfg/_qj_s=$ROOT\/scripts\/pins\/scenarios\/rt-sun.cfg/@the scenario of today@names: accepted' \
+	's/\[ "\${2:-}" = prewarm \] || q2_judge_log/q2_judge_log/@a pre-warm piece judged@a pre-warm piece was judged' \
+	's/"\$_qr_log" "\$_qr_kind"/"$_qr_log" "$4"/@the kind of run lost@a pre-warm piece was judged' \
+	"s/'0 pins: the log is accepted')/[!3]*)/@no verdict believed@a judge that is 'missing': accepted" \
+	"s/'0 pins: the log is accepted')/0*)/@the status alone believed@a judge that is ':': accepted"; do
+	_mr=${mu#*@}
+	_mw=${_mr#*@}
+	rm -rf "${M:?}"
+	cp -R "$REAL" "$M"
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the judge mutant (${_mr%%@*}) did not apply"
+		continue
+	fi
+	case $mu in
+	*believed*)
+		rm -rf "${T:?}/broken/bench"
+		cp -R "$M" "${T:?}/broken/bench"
+		judge_broken "${T:?}/broken/bench" > "${T:?}/mut.why" 2>&1 && _mc=0 || _mc=1
+		;;
+	*) judge_test "$M" > "${T:?}/mut.why" 2>&1 && _mc=0 || _mc=1 ;;
+	esac
+	unset Q2H_ROOT
+	if [ "$_mc" -eq 0 ] || ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the judge mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
+	else
+		echo "$me: mutant (${_mr%%@*}): caught by the judge tests ($_mw)"
 	fi
 done
 # the split mutants (TASK265): every frame counted as lit, and the line read as
