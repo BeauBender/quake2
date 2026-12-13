@@ -150,7 +150,9 @@
 # line say what a run must give, and a run that does not is left incomplete:
 # "// frames <demo> <count>", the frames the engine renders, and "// log-line
 # <text>", a text that a line of the engine's log must hold (record, replay,
-# and compare for both sides). The bench harness's quake2 adapter and
+# and compare for both sides). A log that says that something was not drawn, or
+# was drawn by a fallback (fallback_lines), is refused by the same three, unless
+# the log-line is that line (FIX365). The bench harness's quake2 adapter and
 # the MetalFX report generator read every scenario through it (FIX122). Nothing is written into the game data: with
 # -portable the engine writes beside its binary (qconsole.log,
 # console_history.txt), and with pin capture on it neither reads nor writes
@@ -799,7 +801,7 @@ check_feature_lines() {
 # no_fallback: the renderers' cvars of the scenarios that need no line, a row
 # "<cvars>|<why>" (FIX365)
 no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures sw_waterwarp|a value or a switch of the passes and images the renderer cannot start without
-metal_2d_sharp metal_lightmap_filter metal_particle_cap r_hdr_peak r_hudscale viewsize|the same: an amount, read where the frame is drawn anyway
+metal_2d_sharp metal_lightmap_filter metal_particle_cap r_hdr_peak|the same: an amount, read where the frame is drawn anyway
 metal_stats r_rt_stats|prints, and draws nothing
 r_retro_filter r_retro_gamma|read by the Retro pass, whose line names the route (feature_lines)
 r_rt_ao_min r_rt_ao_range r_rt_ao_seed r_rt_ao_show|read by the pass of r_rt_ao alone

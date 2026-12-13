@@ -92,8 +92,8 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `hud2d-sharp` | `hud2d` with `metal_2d_sharp 1`: the sharp-bilinear sample of the 2D pictures of the Metal renderer (the others draw it as `hud2d`). At the harness's default 640x480 the 2D scale is 1, so it draws exactly `hud2d`; it tests the switch only at another size: `PINS_WIDTH=2560 PINS_HEIGHT=1440 scripts/pins.sh record metal hud2d-sharp`, judged against `hud2d` at that size, from which it must differ |
 | `hud2d-scale8` | `hud2d` with `r_scale8bittextures 1` |
 | `world-scale8` | `world` with `r_scale8bittextures 1`: the 8-bit world textures scaled up and smoothed |
-| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
-| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
+| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames, and `record` refuses the fallback (*What the log says was not drawn* below). `world-metalfx3` names its own line: it is for mode 3 running as 2 without a ray-traced effect |
+| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU, and names the line that says so |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
 | `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Compare each with its twin: the shadows, both recorded with the same `PINS_SEED`, at `--threshold 0.005`; the AO at `--threshold 0.005`; the sun at 0; the water, both recorded with `PINS_DEMO=water.dm2`, at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
@@ -322,6 +322,36 @@ must log, in its header comment:
   (`doc/040_cvarlist.md`). It has no count of the raster's MD5 draws.
 - A pin recorded before a scenario's line changed has a log without the new
   text, and `compare` refuses it: record the reference again.
+
+### What the log says was not drawn
+
+The Metal renderer says so when something a scenario asked for is not drawn, or is
+drawn another way: a MetalFX scaler that could not be made ("the view is
+stretched"), a device without ray tracing, an effect whose pipelines are missing.
+Such a run is refused by `record`, `replay` and `compare` (both sides), whatever line the scenario
+names and whether it names one (FIX365):
+
+```
+pins: the engine logged 'the view is stretched' (r_metalfx r_metalfx_scale): something world-metalfx2.cfg asks for was not drawn, or was drawn another way; ...
+```
+
+- `fallback_lines` in `scripts/pins.sh` is the table: the cvars, and a text as it
+  stands in the renderer's source. `docs/runbook/FIX365.md` lists the lines that
+  a run may hold, and why. A card that adds such a line adds its row, and one
+  logged line to `fallback_said`, which the selftest wants for each row.
+- A scenario that is for a fallback names the whole line of it (`// log-line`):
+  that line is then wanted, and any other text of the table still refuses the run.
+  `world-metalfx3` and `world-metalfx-interp` do. Other renderers log no such line, so
+  they cannot record these two.
+- A cvar that a scenario sets and a renderer's source names is in `fallback_lines`, in
+  `feature_lines`, or in `no_fallback` with the reason why it needs no line. The
+  selftest reads the cvars from the scenarios and refuses one that is in none.
+- A pin without its `engine.log` is refused: what it drew is not known.
+- The rule sees what the renderer says. A path that falls back and logs nothing is
+  not seen, nor is an effect that had nothing to draw on that map.
+- The log also holds what the level and the server print. A text printed there can
+  refuse a good run. It cannot hide a line of the renderer, but it can stand in for
+  a `log-line`: record with demos you know.
 
 ### Determinism
 
