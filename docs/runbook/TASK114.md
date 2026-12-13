@@ -109,6 +109,11 @@ the reason in `skipped.tsv`, an option's row whose record would: `scripts/pins.s
 the record's scenario as three words (45 words of its own, 128 in all), so the generator keeps only the last
 `set` of a cvar in that scenario, an option's `r_metalfx` over the scenario's own costing nothing. See [FIX86](FIX86.md).
 
+A record that fails, or that `pins.sh` refuses since something was not drawn, costs its option's row (`error`, with the
+reason) and not the scenario's others; without the native record the scenario has none. `r_metalfx 3` in a scenario with no
+ray-traced effect runs as 2: that is measured as before, the scratch scenario naming the engine's line for it. An option whose
+probe logs that the device does not support what it sets is skipped with that line ([FIX365](FIX365.md)).
+
 **One run per engine binary at a time.** The generator holds a non-blocking exclusive lock on
 the binary's `baseq2/` folder and on this checkout's `scripts/pins/scenarios/` folder for the
 whole run, and a run that cannot take either is refused with exit 3, naming the one it found held.

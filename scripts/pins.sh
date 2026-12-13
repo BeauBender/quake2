@@ -150,7 +150,9 @@
 # line say what a run must give, and a run that does not is left incomplete:
 # "// frames <demo> <count>", the frames the engine renders, and "// log-line
 # <text>", a text that a line of the engine's log must hold (record, replay,
-# and compare for both sides). The bench harness's quake2 adapter and
+# and compare for both sides). A log that says that something was not drawn, or
+# was drawn by a fallback (fallback_lines), is refused by the same three, unless
+# the log-line is that line (FIX365). The bench harness's quake2 adapter and
 # the MetalFX report generator read every scenario through it (FIX122). Nothing is written into the game data: with
 # -portable the engine writes beside its binary (qconsole.log,
 # console_history.txt), and with pin capture on it neither reads nor writes
@@ -661,13 +663,76 @@ judge_frames() {
         reason="$4 rendered $got frames, $2.cfg expects $want for $3 (input reached the run, or the demo paused)"
     fi
 }
+# fallback_lines: what the Metal renderer logs where something a scenario asked
+# for is not drawn, or is drawn another way, a row "<cvars it is about>|<text>",
+# the text as it stands in the renderer's source (FIX365). docs/runbook/FIX365.md
+# lists lines that look like one and that a run may hold, and why.
+fallback_lines='r_metalfx r_metalfx_scale|the view is stretched
+r_metalfx r_metalfx_interp|is not supported on this device, it reads
+r_metalfx|runs without a ray-traced effect as
+r_metalfx_interp|has no frame generation in this build, it reads
+r_presentation|r_metalfx reads 0 (off): no MetalFX temporal scaler
+r_presentation|not in this build
+r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|reads 0: no ray tracing on this device
+r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|no acceleration structure is built
+r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|no structure is built
+r_presentation r_rt_ao r_rt_shadows r_rt_sun r_rt_water|the structures could not be built
+r_rt_gbuffer r_rt_gbuffer_show|pipeline cannot be made
+r_rt_gbuffer r_rt_gbuffer_scale|pipelines cannot be made
+r_presentation|no direct light
+r_presentation|the lights cannot be uploaded
+r_rt_direct_exposure|line tests passed
+r_rt_direct_models|models stay stock-lit
+r_rt_ao r_rt_ao_scale|no ambient occlusion
+r_rt_shadows r_rt_shadows_scale|the dynamic lights stay in the lightmaps
+r_rt_shadows|base axes only
+r_rt_shadows|the eye ray only
+r_rt_sun|; no sun
+r_rt_sun r_rt_sun_scale|the sun is not traced
+r_rt_sun_angles|(0 to 90, 0 to 360);
+r_rt_water r_rt_water_scale|no water reflections
+r_rt_water_hits|no world-space shading
+r_rt_water_hits|r_rt_water_hits 1 refused
+r_rt_temporal|no reflection blur pipeline
+r_rt_temporal|cannot make the reflection blur
+r_rt_temporal|rt temporal: no
+r_rt_temporal|histories cannot be made
+r_rt_temporal|model pixels are not accumulated
+r_rt_temporal|r_rt_temporal reads 0 for the shadows
+r_rt_stage|compute dispatch (r_rt_stage 1:
+r_rt_stage|the compute dispatch runs
+r_hdr|r_hdr is off
+r_hdr|hdr: off: Retro
+r_md5|no room in the frame ring: drawn from its MD2'
+# said_fallback <log> <text>: the first row of fallback_lines whose text <log>
+# holds, outside <text>, the line the scenario names (empty for none), which
+# counts only when it holds such a text itself. The
+# engine's console lines reach the log in blocks and its stderr lines at once,
+# so a stderr line can stand inside a console line: the two parts are read
+# together too, round stderr lines that start with "ref_metal: ".
+said_fallback() {
+    rows=$fallback_lines want=$2 awk '
+        function look(l,  i, p) {
+            while (w != "" && (p = index(l, w))) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w))
+            for (i = 1; i <= n; i++) if (index(l, t[i])) { print row[i]; exit } }
+        BEGIN { n = split(ENVIRON["rows"], row, "\n")
+            for (i = 1; i <= n; i++) { t[i] = substr(row[i], index(row[i], "|") + 1); if (index(ENVIRON["want"], t[i])) w = ENVIRON["want"] } }
+        { look($0); if (cut != "") look(cut $0)
+            p = 0; while (q = index(substr($0, p + 1), "ref_metal: ")) p += q
+            if (p > 1) cut = substr($0, 1, p - 1); else if (p == 0) cut = "" }' "$1"
+}
 # judge_log <log> <scenario> <what>: sets reason when the scenario names a text
 # its engine log must hold ("// log-line") and no line of <log> holds it, byte
 # for byte, anywhere in the line: the engine's own progress words can stand
-# before it. <what> names the run in the reason. The renderer and the host make
-# no difference: what the scenario is for was not drawn there (FIX357).
+# before it. Before that, when the log holds a text of fallback_lines (FIX365),
+# whatever the scenario's cvars are: a scenario that is for a fallback names that
+# line. <what> names the run in the reason. The renderer and the host make no
+# difference: what the scenario is for was not drawn there (FIX357).
 judge_log() {
-    local want; want=$(cfg_expect "$scen_dir/$2.cfg" log-line) || exit 1
+    local want said; want=$(cfg_expect "$scen_dir/$2.cfg" log-line) || exit 1
+    [ -f "$1" ] || { reason="$3 has no engine.log, so what it drew is not known"; return 0; }
+    said=$(said_fallback "$1" "$want") || die "cannot read $1"
+    [ -z "$said" ] || { reason="$3 logged '${said#*|}' (${said%%|*}): something $2.cfg asks for was not drawn, or was drawn another way; a scenario that is for this fallback names the whole line (log-line)"; return 0; }
     [ -n "$want" ] || return 0
     grep -qF -e "$want" "$1" 2>/dev/null ||
         reason="$3 logged no '$want', which $2.cfg names (log-line): its frames do not show what the scenario is for"
@@ -730,6 +795,43 @@ check_feature_lines() {
             case $want in ${pat}) ;;
                 *) echo "pins: $(basename "$cfg") sets ${rule% *} $(cfg_value "$cfg" "${rule% *}") and names no line '$pat' (log-line), got '${want:-none}'"; bad=1;; esac
         done <<< "$feature_lines"
+    done
+    return $bad
+}
+# no_fallback: the renderers' cvars of the scenarios that need no line, a row
+# "<cvars>|<why>" (FIX365)
+no_fallback='gl1_waterwarp gl_polyblend r_clear r_drawworld r_fixsurfsky r_fullbright r_scale8bittextures sw_waterwarp|a value or a switch of the passes and images the renderer cannot start without
+metal_2d_sharp metal_lightmap_filter metal_particle_cap r_hdr_peak|the same: an amount, read where the frame is drawn anyway
+metal_stats r_rt_stats|prints, and draws nothing
+r_retro_filter r_retro_gamma|read by the Retro pass, whose line names the route (feature_lines)
+r_rt_ao_min r_rt_ao_range r_rt_ao_seed r_rt_ao_show|read by the pass of r_rt_ao alone
+r_rt_direct_seed r_rt_direct_show|read by the direct light alone, which r_presentation 3 turns on
+r_rt_gunshadow|puts the weapon into the traced scene, whose own lines are in fallback_lines
+r_rt_shadows_show|read by the pass of r_rt_shadows alone
+r_rt_sun_show r_rt_sunfloor r_rt_sunscale|read by the pass of r_rt_sun alone
+r_rt_temporal_reference|read by the accumulation of r_rt_temporal alone
+r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_water alone'
+# check_fallback_cvars <scenario dir>: each cvar that a scenario there sets and
+# the source of the renderers or of the client's video code names is in
+# fallback_lines or feature_lines, or else in no_fallback, and in one of the two
+# alone; and no_fallback holds no cvar that no scenario sets
+check_fallback_cvars() {
+    local set name have none rc bad=0
+    set=$(sed -n 's/^set \([a-z0-9_]*\) .*/\1/p' "$1"/*.cfg | sort -u)
+    have=" $(printf '%s\n' "$fallback_lines" "$feature_lines" | sed 's/|.*//; s/ on$//; s/ one$//; s/ retro$//' | tr '\n' ' ') "
+    none=" $(printf '%s\n' "$no_fallback" | sed 's/|.*//' | tr '\n' ' ') "
+    for name in $set; do
+        case "$none" in *" $name "*)
+            case "$have" in *" $name "*) echo "pins: $name is in no_fallback and has a line too"; bad=1;; esac
+            continue;; esac
+        case "$have" in *" $name "*) continue;; esac
+        rc=0; grep -rqF "\"$name\"" "$root/src/client/refresh" "$root/src/client/vid" || rc=$?
+        [ "$rc" -le 1 ] || { echo "pins: cannot search the renderers' source for $name"; bad=1; continue; }
+        [ "$rc" -eq 0 ] || continue
+        echo "pins: a scenario sets $name, a renderer's cvar with no line in fallback_lines or feature_lines and no reason in no_fallback"; bad=1
+    done
+    for name in $none; do
+        case " $(echo $set) " in *" $name "*) ;; *) echo "pins: no_fallback names $name, which no scenario sets"; bad=1;; esac
     done
     return $bad
 }
@@ -1051,7 +1153,7 @@ cmd_replay() {
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
     if [ -z "$reason" ] && [ "$n" -ne "$nlive" ]; then reason="the replay wrote $n frames, the record of the trace holds $nlive"; fi
-    if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi
+    [ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"
     if [ -n "$reason" ]; then
         echo "$reason" > "$out/incomplete"
         die "$reason; the replay in $out is incomplete (see $out/engine.log)"
@@ -1955,14 +2057,14 @@ ev_st_evidence() {
     mkdir -p "$a" "$b"
     for i in 0 1 2; do "$diff" --gen "$a/world-00000$i.tga" 64 48 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
     "$diff" --perturb "$a/world-000001.tga" "$b/world-000001.tga" 40
-    touch "$a/complete" "$b/complete"
+    touch "$a/complete" "$b/complete" "$a/engine.log" "$b/engine.log"
     local rep; rep=$(cmd_evidence soft world --ref soft --ref-id aaaa-1 --cand-id aaaa-1-r2 --card T1) || ev_fail "evidence over two fixture pins must pass: $rep" || return 1
     local o="$PINS_EVIDENCE_DIR/T1-aaaa-soft-world"
     [ -f "$o/T1-aaaa-soft-world-still.png" ] && [ -f "$o/T1-aaaa-soft-world-clip.png" ] && [ -f "$o/T1-aaaa-soft-world-clip.gif" ] || ev_fail "evidence must write the still, the clip and the GIF: $(ls "$o")" || return 1
     grep -q '^worst-frame world-000001.tga$' "$o/T1-aaaa-soft-world-evidence.txt" || ev_fail "the still must show the worst frame" || return 1
     grep -q '^reference world/soft/aaaa-1$' "$o/T1-aaaa-soft-world-evidence.txt" || ev_fail "the manifest must name the pins relative to the store" || return 1
     if grep -qF "$tmp" "$o"/*; then ev_fail "an output holds the scratch path"; return 1; fi
-    ls "$b" | grep -qv -e '\.tga$' -e '^complete$' && { ev_fail "evidence wrote into the pin store"; return 1; }
+    ls "$b" | grep -qv -e '\.tga$' -e '^complete$' -e '^engine\.log$' && { ev_fail "evidence wrote into the pin store"; return 1; }
     [ "$(ls "$PINS_STORE")" = world ] || ev_fail "evidence wrote into the pin store: $(ls "$PINS_STORE")" || return 1
     ev_td
     rep=$( (TMPDIR="$tmp/td" PINS_EVIDENCE_DIR="$PINS_STORE/ev" cmd_evidence soft world --ref soft --ref-id aaaa-1 --cand-id aaaa-1-r2) 2>&1 ) &&
@@ -2001,7 +2103,7 @@ cmd_evidence_selftest() {
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done
     "$diff" --perturb "$a/world-000001.tga" "$b/world-000001.tga" 40
-    touch "$a/complete" "$b/complete"
+    touch "$a/complete" "$b/complete" "$a/engine.log" "$b/engine.log"
     cmd_evidence soft world --card T1 >/dev/null || die "evidence selftest failed: card_only (evidence soft world --card T1)"
     mv "$PINS_EVIDENCE_DIR"/* "$tmp/tpl/build/"
     rm -rf "${PINS_STORE:?}/world/gl1" "${b:?}"
@@ -2276,7 +2378,7 @@ fixture() {
     local d="$PINS_STORE/world/$1/$2" i=0; shift 2
     rm -rf "$d"; mkdir -p "$d"
     for f in "$@"; do cp "$f" "$d/world-00000$i.tga"; i=$((i+1)); done
-    touch "$d/complete"
+    touch "$d/complete" "$d/engine.log"
 }
 
 st_framediff() {
@@ -2893,7 +2995,7 @@ st_log_line() { # FIX357: a run whose log lacks the text its scenario names fail
     case $rep in *"the candidate $d logged no '$want', which world.cfg names"*) ;; *) st_fail "compare must name the candidate and the line, got: $rep"; return 1;; esac
     cp "$tmp/log-ok" "$d/engine.log"; rm "$d-r3/engine.log"
     rep=$( (cmd_compare metal world --ref metal --ref-id "$id-r3") 2>&1 ) && { st_fail "compare must fail on a reference without its log"; return 1; }
-    case $rep in *"the reference $d-r3 logged no '$want', which world.cfg names"*) ;; *) st_fail "compare must name the reference and the line, got: $rep"; return 1;; esac
+    case $rep in *"the reference $d-r3 has no engine.log"*) ;; *) st_fail "compare must name the reference and the log, got: $rep"; return 1;; esac
     # replay
     trace_fixture metal rec1
     (FAKE_LOG=$want cmd_replay metal world --ref-id rec1) >/dev/null 2>&1 || st_fail "a replay whose log holds the line must pass" || return 1
@@ -2966,6 +3068,141 @@ refuse|r_presentation 2.5|
 refuse|r_presentation 02|
 pass|r_presentation 1|
 pass|r_presentation 3|"
+    rm -f "$tmp/scen/world.cfg"
+}
+# the lines of the renderer, each as it is logged and caught by one row of
+# fallback_lines, in the order of the rows; then lines a good run may hold
+fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made; the view is stretched
+3 ref_metal: r_metalfx 3 (temporal denoised) is not supported on this device, it reads 2 (temporal)
+1 ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)
+1 ref_metal: r_metalfx_interp 1 has no frame generation in this build, it reads 0
+1 ref_metal: presentation: ray traced: r_metalfx reads 0 (off): no MetalFX temporal scaler on this device
+1 ref_metal: presentation: stock; r_presentation 4 reads 0: not in this build
+1 ref_metal: r_rt_sun reads 0: no ray tracing on this device (no supportsRaytracing)
+2 ref_metal: rt: no library; no acceleration structure is built
+2 ref_metal: rt: maps/base1.bsp: the surface records do not cover the index buffer; no structure is built
+1 ref_metal: rt: maps/base1.bsp: the structures could not be built
+1 ref_metal: the region view'"'"'s pipeline cannot be made: a function is missing
+2 ref_metal: the G-buffer'"'"'s pipelines cannot be made: a function is missing
+1 ref_metal: rt direct: no pipeline; no direct light
+1 ref_metal: rt direct: maps/base1.bsp: the lights cannot be uploaded; none
+1 ref_metal: rt direct: maps/base1.bsp: the exposure fit'"'"'s line tests passed 9 node visits; exposure 1
+1 ref_metal: rt models: no pipeline; models stay stock-lit
+1 ref_metal: rt ao: no pipeline; no ambient occlusion
+2 ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
+1 ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
+1 ref_metal: rt shadows: the surfaces do not map the vertex buffer; the eye ray only
+2 ref_metal: rt sun: no pipeline; no sun
+1 ref_metal: rt sun: no pipelines for r_rt_sun_scale below 1; the sun is not traced
+1 ref_metal: rt sun: r_rt_sun_angles "x" is not "pitch yaw" (0 to 90, 0 to 360); 45 90
+2 ref_metal: rt water: no pipeline; no water reflections
+1 ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
+1 ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
+1 ref_metal: rt water: no reflection blur pipeline
+1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
+7 ref_metal: rt temporal: no sun denoise pipeline
+4 ref_metal: rt temporal 640x480: the sun'"'"'s histories cannot be made
+1 ref_metal: rt models: no temporal pipeline; model pixels are not accumulated
+1 ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve; r_rt_temporal reads 0 for the shadows (no history on the render stage)
+1 ref_metal: rt water: compute dispatch (r_rt_stage 1: the pass is not open)
+1 ref_metal: rt water: no render-stage pass: the pass could not be bound; the compute dispatch runs
+2 ref_metal: hdr: the rm_fragment_tone pipeline was not built; r_hdr is off
+1 ref_metal: hdr: off: Retro is a 16-bit SDR look
+1 r_md5: models/a/tris.md2: no room in the frame ring: drawn from its MD2, as every model without room on this map'
+fallback_free='ref_metal: MetalFX supportsDevice: spatial yes, temporal no, temporal denoised no, frame interpolator no (r_metalfx_modes 3)
+ref_metal: ray tracing: none (apple5: no supportsRaytracing); the ray-tracing effects read 0
+ref_metal: ray tracing: none on this device: the effect scales do nothing
+ref_metal: rt sun: fact2: sky 12 of 5000 square units (0.2 %), under 2 %: the pass is skipped; the sun at pitch 45 yaw 90 (r_rt_sun_angles)
+ref_metal: rt sun: render stage (r_rt_stage 1): the queries in a fragment pass at the effect size
+ref_metal: presentation: ray traced: r_metalfx reads 2 (temporal) where the internal size is below the output, r_metalfx_scale the user'"'"'s
+ref_metal: rt temporal 640x480: 4915200 bytes allocated
+ref_metal: the retro pass takes two passes for one: its rm_fragment_retro_fetch pipeline was not built
+ref_metal: no alpha pass (its pipeline was not built): the window shows the frame'"'"'s own alpha
+r_md5: models/a/tris.md2: drawn as MD2: no md5mesh: models/a/md5/tris.md5mesh'
+# source_strings <dir>: the string literals of the C and Objective-C files under
+# <dir>, one a line; what stands in a comment is not one
+source_strings() {
+    find "$1" -name '*.[cm]' -exec awk '
+        FNR == 1 { c = 0 }
+        { l = $0
+            while (l != "") {
+                if (c) { if (!(p = index(l, "*/"))) break; l = substr(l, p + 2); c = 0; continue }
+                if (!match(l, /"([^"\\]|\\.)*"|'"'([^'\\\\]|\\\\.)*'"'|\/\*|\/\//)) break
+                t = substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH)
+                if (t == "//") break
+                if (t == "/*") c = 1; else if (t ~ /^"/) print t } }' {} +
+}
+st_fallback_line() { # FIX365: a run whose log says that something was not drawn fails, whatever its scenario names
+    mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" rep id d line row n=0 reason prints found
+    cp "$root/scripts/pins/scenarios/world.cfg" "$tmp/scen/world.cfg"
+    source_strings "$root/src/client/refresh/metal" > "$tmp/strings" || st_fail "cannot read the renderer's source" || return 1
+    fake_engine "$tmp/fake-log" - 'printf "models\r%b\n" "$FAKE_LOG"; exit 0'
+    export PINS_BIN="$tmp/fake-log" PINS_BASEDIR="$tmp/gd"
+    local s='ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made; the view is stretched'
+    # each line is caught by the row in its place, whose text the renderer prints as often as the list says; a good run's lines by none
+    while IFS= read -r row <&3; do
+        read -r prints line <&4 || { st_fail "the row '$row' has no line here"; return 1; }
+        printf 'other\n%s\nother\n' "$line" > "$tmp/log"
+        [ "$(said_fallback "$tmp/log" "")" = "$row" ] || { st_fail "'$line' must be caught by the row '$row', got '$(said_fallback "$tmp/log" "")'"; return 1; }
+        [ -z "$(said_fallback "$tmp/log" "$line")" ] || { st_fail "'$line' must pass when the scenario names it"; return 1; }
+        found=$(grep -cF -e "${row#*|}" "$tmp/strings")
+        [ "$found" = "$prints" ] || { st_fail "the renderer's source holds '${row#*|}' in $found strings, fallback_said says $prints: a print was reworded, added or removed"; return 1; }
+        n=$((n+1))
+    done 3<<< "$fallback_lines" 4<<< "$fallback_said"
+    [ "$n" -eq "$(printf '%s\n' "$fallback_said" | wc -l)" ] || st_fail "a line has no row: $n rows" || return 1
+    printf '%s\n' "$fallback_free" > "$tmp/log"
+    rep=$(said_fallback "$tmp/log" "")
+    [ -z "$rep" ] || st_fail "a good run's lines must pass, caught by '$rep'" || return 1
+    # a stderr line, or two, inside the console line; and no line made of two that only follow each other
+    printf 'x\rref_metal: cannot be made; the view is strref_metal: rt ao 1x1: 2 bytes allocated\nref_metal: more\netched\n' > "$tmp/log"
+    [ -n "$(said_fallback "$tmp/log" "")" ] || st_fail "a line cut in two by stderr lines must be caught" || return 1
+    printf 'the view is \nstretched\nthe view is ref_metal: a\nb\nstretched\n' > "$tmp/log"
+    [ -z "$(said_fallback "$tmp/log" "")" ] || st_fail "lines that only follow each other must pass" || return 1
+    # the scenario's own text hides nothing else on its line, and a part of the fallback's text is no declaration
+    printf '%s%s\n' 'own text' "$s" > "$tmp/log"
+    [ -n "$(said_fallback "$tmp/log" "own text")" ] && [ -n "$(said_fallback "$tmp/log" "the view is")" ] ||
+        st_fail "a fallback beside the scenario's text must be caught" || return 1
+    line='ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)'
+    printf '%s%s\n' "$line" "$s" > "$tmp/log"
+    [ "$(said_fallback "$tmp/log" "$line")" = "$(head -n 1 <<< "$fallback_lines")" ] || st_fail "another fallback beside the one the scenario names must be caught" || return 1
+    # record, replay and both sides of compare
+    id=$(run_id world 1); d="$PINS_STORE/world/metal/$id"
+    for n in 1 2; do (FAKE_LOG=fine cmd_record metal world --run $n) >/dev/null 2>&1 || st_fail "a run that says nothing must pass" || return 1; done
+    rep=$( (FAKE_LOG=$s cmd_record metal world --run 3) 2>&1 ) && { st_fail "a record whose log says that the view is stretched must fail"; return 1; }
+    case $rep in *"pins: the engine logged 'the view is stretched' (r_metalfx r_metalfx_scale): something world.cfg asks for"*) ;;
+        *) st_fail "the failure must name the text, the cvars and the scenario, got: $rep"; return 1;; esac
+    [ -f "$d-r3/incomplete" ] && [ ! -f "$d-r3/complete" ] || st_fail "the record must be left incomplete" || return 1
+    (cmd_compare metal world --ref metal --ref-id "$id-r2") >/dev/null 2>&1 || st_fail "compare must pass on two such runs" || return 1
+    for n in "$d" "$d-r2"; do
+        cp "$n/engine.log" "$tmp/log-ok"; echo "$s" >> "$n/engine.log"
+        rep=$( (cmd_compare metal world --ref metal --ref-id "$id-r2") 2>&1 ) && { st_fail "compare must refuse a side that says so: $n"; return 1; }
+        case $rep in *" $n logged 'the view is stretched'"*) ;; *) st_fail "compare must name the side $n, got: $rep"; return 1;; esac
+        rm "$n/engine.log"
+        rep=$( (cmd_compare metal world --ref metal --ref-id "$id-r2") 2>&1 ) && { st_fail "compare must refuse a side without its log: $n"; return 1; }
+        case $rep in *" $n has no engine.log"*) ;; *) st_fail "compare must name the side without a log, got: $rep"; return 1;; esac
+        cp "$tmp/log-ok" "$n/engine.log"
+    done
+    trace_fixture metal rec1
+    rep=$( (FAKE_LOG=$s cmd_replay metal world --ref-id rec1) 2>&1 ) && { st_fail "a replay whose log says so must fail"; return 1; }
+    case $rep in *"the engine logged 'the view is stretched'"*) ;; *) st_fail "the replay must name the text, got: $rep"; return 1;; esac
+    # the scenarios that are for a fallback name its line; a cvar that is in no table is refused, whichever it is
+    for n in "world-metalfx3|r_metalfx" "world-metalfx-interp|r_metalfx_interp"; do
+        line=$(cfg_expect "$root/scripts/pins/scenarios/${n%|*}.cfg" log-line); printf '%s\n' "$line" > "$tmp/log"
+        case $(said_fallback "$tmp/log" "") in "${n#*|}|"?*) ;; *) st_fail "${n%|*}.cfg must name its fallback, got '$line'"; return 1;; esac
+    done
+    check_fallback_cvars "$root/scripts/pins/scenarios" >&2 || st_fail "a cvar of a scenario is in no table, or in two" || return 1
+    rm -rf "$tmp/feat"; mkdir -p "$tmp/feat"; cp "$root"/scripts/pins/scenarios/*.cfg "$tmp/feat/"
+    echo "set r_vsync 1" >> "$tmp/feat/world.cfg"
+    rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a renderer's cvar in no table must be refused"; return 1; }
+    case $rep in *"a scenario sets r_vsync, a renderer's cvar with no line"*) ;; *) st_fail "the refusal must name the cvar, got: $rep"; return 1;; esac
+    rep=$(root="$tmp/none"; check_fallback_cvars "$tmp/feat" 2>/dev/null) && { st_fail "a source that cannot be searched must be refused"; return 1; }
+    case $rep in *"cannot search the renderers' source for r_vsync"*) ;; *) st_fail "the refusal must say that the source cannot be searched, got: $rep"; return 1;; esac
+    cp "$root/scripts/pins/scenarios/world.cfg" "$tmp/feat/"; rm "$tmp/feat"/rt-water*.cfg
+    rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a no_fallback cvar that no scenario sets must be refused"; return 1; }
+    case $rep in *"no_fallback names r_rt_water_normal, which no scenario sets"*) ;; *) st_fail "the refusal must name the cvar no scenario sets, got: $rep"; return 1;; esac
+    local no_fallback="$no_fallback"$'\n''r_md5|x'
+    rep=$(check_fallback_cvars "$root/scripts/pins/scenarios") && { st_fail "a cvar in two tables must be refused"; return 1; }
+    [ "$rep" = "pins: r_md5 is in no_fallback and has a line too" ] || st_fail "the refusal must name the cvar in both, got: $rep" || return 1
     rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record
@@ -3387,7 +3624,7 @@ st_replay_run() { # TASK46: a replay is a pin of its own, with its manifest, com
     grep -qx 'replay of world/gl1/rec1/trace.q2r' "$out/replay.txt" && grep -qx 'game-module absent' "$out/replay.txt" &&
         grep -qx "trace-cksum $(cksum < "${PINS_STORE:?}/world/gl1/rec1/trace.q2r" | awk '{print $1}')" "$out/replay.txt" ||
         st_fail "replay.txt must name the trace, its checksum and the absent game module: $(cat "$out/replay.txt")" || return 1
-    [ ! -e "${PINS_STORE:?}/world/gl1/rec1/replay.txt" ] && [ "$(ls "${PINS_STORE:?}/world/gl1/rec1" | wc -l | tr -d ' ')" -eq 3 ] ||
+    [ ! -e "${PINS_STORE:?}/world/gl1/rec1/replay.txt" ] && [ "$(ls "${PINS_STORE:?}/world/gl1/rec1" | wc -l | tr -d ' ')" -eq 4 ] ||
         st_fail "the record replayed must be left as it was" || return 1
     mkdir -p "${tmp:?}/baseq2"; : > "${tmp:?}/baseq2/game.dylib"
     PINS_BASEDIR="${tmp:?}/gd" replay_ok soft world --trace-of gl1 --run 2 || return 1
@@ -3849,7 +4086,7 @@ cmd_selftest() {
     tver=$(src_define src/client/vid/header/refrecord.h REFREC_VERSION); tapi=$(src_define src/client/vid/header/ref.h API_VERSION)
     [ -n "$tver" ] && [ -n "$tapi" ] || die "selftest: cannot read REFREC_VERSION and API_VERSION"
     local c failed="" cases="framediff framediff_block framediff_mask compare_basic compare_bad_threshold ref_mtime missing_frame self_compare
-        two_runs incomplete record_engine frame_count log_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
+        two_runs incomplete record_engine frame_count log_line fallback_line timeout fallback names cmdline thresholds scenarios argcount frame_failed list
         scenario_lines store_place fast_fail demo_name replace engine_id metal_shim usage hidpi
         replay_args replay_pick replay_refused replay_header replay_place replay_run replay_keep replay_fail replay_compare
         replay_tools
