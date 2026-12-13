@@ -842,7 +842,7 @@ def diff_frames(ctx, a, b):
 PINS_FIXED_WORDS = 1 + 3 + 33 + 3 + 3 + 2
 
 
-# what the engine logs when it reads r_metalfx 3 and no ray-traced effect is wanted at that moment (RM_FX_Read), and the
+# what the engine logs when r_metalfx 3 runs as 2, no ray-traced effect being wanted (RM_FX_Read), and the
 # cvars that turn one on, with the presentation that brings its own
 NO_EFFECT_LINE = "ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)"
 EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presentation")
@@ -851,7 +851,8 @@ EFFECT_CVARS = ("r_rt_ao", "r_rt_shadows", "r_rt_sun", "r_rt_water", "r_presenta
 def runs_as_two(body):
     """Whether body asks for r_metalfx 3 and turns on none of EFFECT_CVARS. This is the script's own model of where the mode
     runs as 2, read from the cvars, and not what the engine logs: with r_rt_sun as the only effect the engine logs
-    NO_EFFECT_LINE at its start as well, before a map is loaded (FIX370), and this says False."""
+    NO_EFFECT_LINE on a map with under 2 % sky (FIX370), with r_rt_sun_show on and on a GPU without ray tracing, and this
+    says False. The report's demo1.dm2 has more sky, and no scenario turns r_rt_sun_show on."""
     sets = dict(m.groups() for m in map(SET_LINE_RE.fullmatch, body.splitlines()) if m)
     return same_value("3", sets.get("r_metalfx", "0")) and all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)
 

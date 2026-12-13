@@ -996,7 +996,7 @@ mutant() {
 	_ob=$BOUND
 	BOUND=${CHECK_GRANT_MUTANT_BOUND:-10}
 	_mrun=0
-	while :; do
+	while :; do # retry-loop: a burst mutant fails only when two calls race (FIX335)
 		_mst=0
 		cases "$tmp/m-$_mn" "$_mc" > "$tmp/m-$_mn.out" 2>&1 || _mst=$?
 		_mrun=$((_mrun + 1))
