@@ -47,40 +47,18 @@
 # hyphens, not starting with a hyphen.
 #
 # deploy (TASK329): builds the app, signs it, installs it and copies the game
-# data, for a person who is at the Mac. A value comes from its option, else
-# from the environment, else from a line "NAME = value" of config.mk, the
-# untracked file the Makefile reads too (a plain value, no make text):
-#   --bundle-id ID   IOS_BUNDLE_ID      the app's bundle identifier
-#   --data DIR       IOS_DATA           the folder that holds baseq2/
-#   --device NAME    IOS_DEVICE         a name or an identifier; needed when
-#                                       not exactly one iPhone or iPad is
-#                                       connected
-#   --identity NAME  IOS_SIGN_IDENTITY  "Apple Development" without it, which
-#                                       codesign takes for the one certificate
-#                                       of that kind
-#   --profile FILE   IOS_PROFILE        the only profile looked at
-#   --team ID        IOS_TEAM           for --renew-profile
-#   --renew-profile  when no profile fits, builds a copy of
-#                    stuff/ios/profile-app with xcodebuild, which registers the
-#                    device with the team and fetches a profile. That app is
-#                    never installed: it would replace the game.
-#   --skip STEP      leaves out build, sign, install or data (repeatable)
-#   --app DIR        an app that is built already: the build is left out
-# A profile fits when it is for the bundle identifier, lists the device and
-# has not expired; of several the one that expires last is taken, from the two
-# directories Xcode keeps them in. Copied are baseq2/*.pak, but for a pak the
-# device has with the same size, and players/, video/ and music/, where
-# devicectl itself skips a file that is the same. Nothing is removed from the
-# device. What is checked first (the values, the device, the profile) is
-# refused before the build. The values above are not printed: an error names
-# "<bundle identifier>", "<data>", "<device>".
+# data, for a person who is at the Mac. doc/020_installation.md describes the
+# options ("Build, sign, install and copy the data in one command"). A value
+# comes from its option, else from the environment, else from a line
+# "NAME = value" of config.mk, the untracked file the Makefile reads too (a
+# plain value, no make text): IOS_BUNDLE_ID, IOS_DATA, IOS_TEAM, IOS_DEVICE,
+# IOS_PROFILE, IOS_SIGN_IDENTITY. --app names an app that is built already, so
+# the build is left out. The values, the device and the profile are checked
+# before the build. The values are not printed, and nothing is removed from
+# the device.
 #
-# A codesign that is killed, or ended by INT, while it waits on the
-# keychain's prompt leaves quake2.cstemp, its half-written copy of the
-# executable, in the bundle. The next codesign seals that file and then
-# renames it away, so its signature fails --verify ("a sealed resource is
-# missing or invalid"). sign removes that file before it signs, and on every
-# exit that did not sign.
+# sign removes the quake2.cstemp that a killed codesign leaves in the bundle,
+# which would break the next signature (docs/runbook/TASK329.md).
 #
 # Limits, in seconds (digits only, or the script refuses):
 # IOS_DEVICE_SIGN_SECONDS (300: codesign may wait on the keychain's
@@ -208,18 +186,22 @@ shown()
 # paths replaced, names a signer is one fixed line instead: codesign names
 # there the
 # certificate it resolved, which an identity given as a hash or a part of
-# the name does not match. deploy's own values are replaced too.
+# the name does not match. A line that says an identity is ambiguous lists the
+# full names of the certificates that match (codesign has three forms of it),
+# so it is one fixed line too. deploy's own values are replaced too, the data
+# folder in its resolved spelling and with %20 for a space as well.
 hide() { [ -z "$1" ] || line=${line//"$1"/"$2"}; } # <value> <placeholder>, in forward's line
 forward()
 {
-	local line n=0 ph
+	local line n=0 ph v
 	while [ "$n" -lt 5 ] && { IFS= read -r line || [ -n "$line" ]; }; do
 		ph='<scratch>'; line=${line//"$tmp"/"$ph"}
 		ph=$(shown "$app"); line=${line//"$app"/"$ph"}
-		hide "$data" '<data>'
+		for v in "$data_p" "${data_p// /%20}" "$data" "${data// /%20}"; do hide "$v" '<data>'; done
 		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
 		case $line in
+		*': ambiguous '*) line='ios-device: more than one signing identity fits: name one with --identity (their names are not printed)' ;;
 		*[Ss][Ii][Gg][Nn][Ee][Rr]*) line='ios-device: (a line naming the signing certificate, not printed)' ;;
 		*)
 			if [ -n "$identity" ]; then ph='<identity>'; line=${line//"$identity"/"$ph"}; fi
@@ -313,6 +295,10 @@ signchain)
 	echo "Warning: unable to build chain to self-signed root for signer \"$FAKE_SIGNER\"" >&2
 	echo "${*: -1}: errSecInternalComponent" >&2
 	exit 1 ;;
+# the three forms of the real codesign, with the full names of the certificates
+ambiguous1) echo "$sid: ambiguous (matches \"$FAKE_SIGNER\" and \"$FAKE_SIGNER 2\" in $HOME/Library/Keychains/login.keychain-db)" >&2; exit 1 ;;
+ambiguous2) echo "$sid: ambiguous (matches \"$FAKE_SIGNER\" in $HOME/a.keychain-db and \"$FAKE_SIGNER 2\" in $HOME/b.keychain-db)" >&2; exit 1 ;;
+ambiguous3) echo "$sid: ambiguous hash specification ($FAKE_SIGNER or $FAKE_SIGNER 2)" >&2; exit 1 ;;
 signhang) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
 signstuck) : > "${*: -1}/quake2.cstemp"; echo $$ > "$FAKE_STATE/hang.pid"; trap '' TERM; exec sleep 30 ;;
 esac
@@ -334,7 +320,14 @@ done
 case $FAKE_SCENARIO in
 devhang) echo $$ > "$FAKE_STATE/hang.pid"; exec sleep 30 ;;
 devfail) echo "ERROR: The specified device was not found. (DeviceIdentifier = $dev)" >&2; exit 1 ;;
-devcopyfail) [ "$2 $3" != "device copy" ] || { echo "ERROR: cannot copy: $*" >&2; exit 1; } ;;
+devcopyfail) [ "$2 $3" != "device copy" ] || {
+	echo "ERROR: cannot copy: $*" >&2
+	# the source's folder as Apple's tools may spell it: a URL's, resolved, both
+	while [ "$1" != --source ]; do shift; done
+	src=${2%/*/*} real=$(cd "${2%/*/*}" && pwd -P)
+	printf '%s\n' "${src// /%20}" "$real" "${real// /%20}" >&2
+	exit 1
+} ;;
 esac
 case "$2 $3" in
 "list devices") cp "$FAKE_STATE/devices.json" "$out" ;;
@@ -403,6 +396,7 @@ EOF
 	mkapp "$sroot/person.app" iPhoneOS "$pid"
 	mkprofile "$p/fits" "$team.$pid" "$team" "$when" "$dev"
 	mkprofile "$p/fits-longer" "$team.$pid" "$team" 2999-06-01T00:00:00Z "$dev"
+	mkprofile "$p/fits-otherteam" "OTHERTEAM.$pid" OTHERTEAM 2999-06-01T00:00:00Z "$dev"
 	mkprofile "$p/expired" "$team.$pid" "$team" 2001-01-01T00:00:00Z "$dev"
 	mkprofile "$p/otherdevice" "$team.$pid" "$team" "$when" 00000000-THIRD
 	mkprofile "$p/otherid" "$team.org.example.other" "$team" "$when" "$dev"
@@ -481,7 +475,7 @@ EOF
 			why="it printed a path in the scratch root: $(grep -F -e "$sroot" -e "$sroot_p" "${d:?}/out" | head -n 1)"
 		elif [ -n "$(ls -A "${d:?}/tmp")" ]; then
 			why="it left its scratch files: $(ls -A "${d:?}/tmp" | head -n 3 | tr '\n' ' ')"
-		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$sc" = "${sc#dev}" ] && grep -E -q '^(codesign|xcrun)\|' "${d:?}/state/calls"; then
+		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$sc" = "${sc#ambig}" ] && [ "$sc" = "${sc#dev}" ] && grep -E -q '^(codesign|xcrun)\|' "${d:?}/state/calls"; then
 			why="it refused, but ran $(grep -E -o '^(codesign|xcrun)\|[^|]*' "${d:?}/state/calls" | head -n 1)"
 		elif [ "$want" != 0 ] && [ "$sc" = "${sc#sign}" ] && [ "$sc" = "${sc#verify}" ] && [ "$app" = device.app ] && [ -e "${d:?}/Quake2.app/embedded.mobileprovision" ]; then
 			why="it refused, but embedded the profile"
@@ -678,6 +672,15 @@ codesign|--verify|--strict|@APP@|"
 		grep -q -F "Quake2.app: errSecInternalComponent" out || echo "the line after the signer'"'"'s is not printed"'
 	dt_case sign-identity-hash-signer 1 "ios-device: (a line naming the signing certificate, not printed)" signchain device.app \
 		FAKE_SIGNER="Apple Development: $who ($team)" -- sign --identity 0123456789ABCDEF0123456789ABCDEF01234567 --profile @P@/good
+	# several identities fit the name: nothing of their certificates is printed
+	local form
+	for form in 1 2 3; do
+		dt_after="$unsigned_after"'
+			grep -q -F "more than one signing identity fits: name one with --identity" out || [ "$(grep -c -i placeholder out)" != 0 ] || echo "it does not say that several fit"
+			grep -q -i -e "Placeholder" -e "example.org" out && echo "it printed a certificate'"'"'s name"'
+		dt_case sign-ambiguous-$form 1 "codesign failed on Quake2.app" ambiguous$form device.app \
+			FAKE_SIGNER="Apple Development: placeholder@example.org (PLACEHOLDR)" -- sign --identity "Apple Development" --profile @P@/good
+	done
 	dt_after=$unsigned_after
 	dt_case sign-codesign-hangs 1 "timed out after 2 s" signhang device.app IOS_DEVICE_SIGN_SECONDS=2 -- sign --identity "$who" --profile @P@/good
 	dt_after=$unsigned_after
@@ -741,9 +744,9 @@ codesign|--verify|--strict|@APP@|"
 selftest_deploy()
 {
 	local list files cms sign install copy pads opts="--bundle-id $pid --data @D@/data"
-	device_json() # <name> <type> <reality> <transport> <tunnel> <udid> <identifier>
+	device_json() # <name> <type> <reality> <transport> <tunnel> <udid> <identifier> [<pairing>]
 	{
-		printf '{"connectionProperties":{"transportType":"%s","tunnelState":"%s"},"deviceProperties":{"name":"%s"},"hardwareProperties":{"deviceType":"%s","reality":"%s","udid":"%s"},"identifier":"%s"}' "$4" "$5" "$1" "$2" "$3" "$6" "$7"
+		printf '{"connectionProperties":{"pairingState":"%s","transportType":"%s","tunnelState":"%s"},"deviceProperties":{"name":"%s"},"hardwareProperties":{"deviceType":"%s","reality":"%s","udid":"%s"},"identifier":"%s"}' "${8:-paired}" "$4" "$5" "$1" "$2" "$3" "$6" "$7"
 	}
 	# dep_case <name> <status> <text> <scenario> <profiles> <devices> [VAR=value]... -- <arguments>...:
 	# dt_case with the scratch repository's script, a data folder that holds
@@ -822,6 +825,8 @@ $(copied pak1.pak players video music)"
 	dep_case deploy-same-size 0 "pak0.pak is on the device with the same size" devok "" "$pads" -- deploy $opts --skip sign --skip install
 	# the device
 	dep_case deploy-no-device 1 "no iPhone or iPad is connected" devok fits "$none" -- deploy $opts
+	dep_case deploy-unpaired-device 1 "no iPhone or iPad is connected (a cable, the device unlocked and paired with this Mac)" devok fits \
+		"$none,$(device_json 'Selftest New' iPad physical wired disconnected 00000000-NEW CORE-NEW unpaired)" -- deploy $opts
 	dt_after='grep -q -F "  Selftest Pad (iPad)" out && grep -q -F "  Selftest Phone (iPhone)" out || echo "it does not list both"; grep -q -e Sim -e Off -e Watch out && echo "it lists a device that cannot be used"'
 	dep_case deploy-two-devices 1 "name one with --device" devok fits "$two" -- deploy $opts
 	dep_case deploy-unknown-device 1 "is the one --device names" devok fits "$two" -- deploy $opts --device "Selftest Off"
@@ -831,6 +836,7 @@ $(copied pak1.pak players video music)"
 	# the profile: the one that fits and expires last, from both directories
 	dt_after='cmp -s Quake2.app/embedded.mobileprovision "'"$p"'/fits-longer" || echo "it did not take the profile that expires last"'
 	dep_case deploy-longest-profile 0 "valid until 2999-06-01" devok "otherdevice fits fits-longer expired otherid garbage" "$pads" -- deploy $opts --skip install --skip data
+	dep_case deploy-other-team 0 "valid until $when" devok "fits fits-otherteam" "$pads" -- deploy $opts --team "$team" --skip install --skip data
 	local noprofile="--renew-profile makes one through Xcode, which registers the device"
 	dt_after='grep -q -e xcodebuild -e codesign state/calls && echo "it renewed or signed"'
 	dep_case deploy-no-profile 1 "$noprofile" devok "expired otherdevice otherid" "$pads" -- deploy $opts --team "$team"
@@ -858,6 +864,15 @@ $(copied pak1.pak players video music)"
 	dep_case deploy-unsigned 1 "is not signed" devok fits "$pads" -- deploy $opts --skip sign
 	dt_after='grep -q -F "<data>/baseq2/pak0.pak" out || echo "the data folder is not printed as <data>"'
 	dep_case deploy-copy-fails 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy $opts --skip sign --skip install
+	# a data folder with a space, behind a link: each spelling is hidden
+	if [ -z "$dt_only" ] || [ "$dt_only" = deploy-data-spellings ]; then
+		mkdir -p "$sroot/case/deploy-data-spellings/real data/baseq2" && : > "$sroot/case/deploy-data-spellings/real data/baseq2/pak0.pak" \
+			&& ln -s "real data" "$sroot/case/deploy-data-spellings/link dir" || die "cannot make the linked data folder"
+	fi
+	dt_after='[ "$(grep -c -x "<data>" out)" = 3 ] || echo "a spelling of the data folder is printed"'
+	dep_case deploy-data-spellings 1 "pak0.pak was not copied" devcopyfail fits "$pads" -- deploy --bundle-id "$pid" --data "@D@/link dir" --skip sign --skip install
+	dep_case deploy-ambiguous-identity 1 "codesign failed on Quake2.app" ambiguous1 fits "$pads" \
+		FAKE_SIGNER="Apple Development: person@example.org (PLACEHOLDR)" -- deploy $opts
 	# ended while codesign waits: nothing is left of the signing (dt_signal)
 	dep_case deploy-sign-hangs 1 "timed out after 2 s" signhang fits "$pads" IOS_DEVICE_SIGN_SECONDS=2 -- deploy $opts
 	[ -z "$dt_only" ] || return 0
@@ -884,7 +899,7 @@ profile=${IOS_PROFILE-}
 device=${IOS_DEVICE-}
 team=
 tmp=
-data= devname= devid= renew=
+data= data_p= devname= devid= renew=
 skip=${IOS_APP+ build}
 app=${IOS_APP-$repo/build/ios-iphoneos/release/Quake2.app}
 engine_args=()
@@ -1106,9 +1121,9 @@ pick_device()
 	bench_is_uint "$n" || die "the list of devicectl list devices cannot be read"
 	while [ "$i" -lt "$n" ]; do
 		type=$(dev hardwareProperties.deviceType) || type=
-		case $type:$(dev hardwareProperties.reality):$(dev connectionProperties.transportType):$(dev connectionProperties.tunnelState) in
-		*:unavailable) ;;
-		iPhone:physical:?*:*|iPad:physical:?*:*)
+		case $(dev connectionProperties.pairingState):$type:$(dev hardwareProperties.reality):$(dev connectionProperties.transportType):$(dev connectionProperties.tunnelState) in
+		unpaired:*|*:unavailable) ;;
+		*:iPhone:physical:?*:*|*:iPad:physical:?*:*)
 			name=$(dev deviceProperties.name) || name=
 			id=$(dev identifier) || id=
 			list="$list  $name ($type)
@@ -1134,7 +1149,8 @@ pick_device()
 }
 
 # find_profile <file>...: profile and profile_end become those of the profile
-# that fits and expires last; empty and false without one
+# that fits and expires last; empty and false without one. With a team given,
+# one of another team does not fit.
 find_profile()
 {
 	local f end now dec=$tmp/found.plist
@@ -1146,6 +1162,7 @@ find_profile()
 		bounded 60 "${tmp:?}/cms.out" security cms -D -i "$f" -o "$dec" || continue
 		end=$(plutil -extract Entitlements.application-identifier raw -o - "$dec" 2>/dev/null) || continue
 		[ "${end#*.}" = "$IOS_BUNDLE_ID" ] || continue
+		[ -z "$team" ] || [ "$(plutil -extract TeamIdentifier.0 raw -o - "$dec" 2>/dev/null)" = "$team" ] || continue
 		plutil -extract ProvisionedDevices xml1 -o - "$dec" 2>/dev/null | grep -F "<string>$device</string>" > /dev/null || continue
 		end=$(plutil -extract ExpirationDate raw -o - "$dec" 2>/dev/null) || continue
 		# both are UTC in one fixed form, so the order of the text is the order in time
@@ -1163,7 +1180,7 @@ xcode_profiles()
 choose_profile()
 {
 	if [ -n "$profile" ]; then
-		find_profile "$profile" || die "the given profile does not fit: it is for another bundle identifier, has expired or does not list the device"
+		find_profile "$profile" || die "the given profile does not fit: it is for another bundle identifier or team, has expired or does not list the device"
 	elif ! xcode_profiles; then
 		[ -n "$renew" ] || die "no unexpired profile for the bundle identifier lists the device: --renew-profile makes one through Xcode, which registers the device with your developer team"
 		case $team in
@@ -1245,6 +1262,7 @@ deploy()
 		[ -n "$data" ] || die "no data folder (--data, IOS_DATA, or --skip data)"
 		set -- "$data/baseq2"/*.pak
 		[ -f "$1" ] || die "the data folder has no baseq2/ with a .pak in it (the name in lower case)"
+		data_p=$(cd "$data" && pwd -P) || die "the data folder cannot be opened"
 	fi
 	pick_device
 	skipped sign || choose_profile

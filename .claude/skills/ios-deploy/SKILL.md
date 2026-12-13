@@ -12,6 +12,10 @@ the data in one command", and in the header of the script.
 
 Run it only when the person asks for it. It changes their device.
 
+On a host that other agents use, run it through the bench lock, which the
+script does not take itself: `scripts/bench/bench.sh lock run build --
+scripts/ios-device.sh deploy`, with the options after it.
+
 ## First-time setup
 
 The person writes `IOS_BUNDLE_ID`, `IOS_TEAM` and `IOS_DATA` into `config.mk`

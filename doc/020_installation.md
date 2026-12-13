@@ -573,8 +573,8 @@ scripts/ios-device.sh deploy --renew-profile
   the script lists them by name and ends; name one with `--device`
   (`IOS_DEVICE`). One that the Mac reaches over Wi-Fi counts as connected.
 - **The profile.** The script looks in the folders where Xcode keeps
-  provisioning profiles for one that is for the bundle identifier, lists the
-  device and has not expired. Without one it ends, unless `--renew-profile`
+  provisioning profiles for one that is for the bundle identifier (and for
+  `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
   is given: then Xcode makes one, which **registers the device with your
   developer team**; the script says so before it starts. Xcode needs your
   Apple account in its settings (Accounts) for that. A profile that still
@@ -588,13 +588,17 @@ scripts/ios-device.sh deploy --renew-profile
 - **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
   folders *players/*, *video/* and *music/*. A pak that the device has with
   the same size is left out. Your configuration and saved games on the
-  device are not touched, and nothing is deleted there.
+  device are not touched, and nothing is deleted there. If the first copy
+  fails, start the app once, so that it makes its *baseq2/* folder, then run
+  the command again with `--skip build --skip sign --skip install`.
 
 `--skip build`, `--skip sign`, `--skip install` and `--skip data` leave a
 step out, and can be given together: `--skip build --skip sign --skip
 install` copies the data alone. An option goes before the environment, and
 the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
 the options of the three values above. The script does not print the values.
+`--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
+leaves the build out.
 
 The first time, the device refuses to start the app until you trust the
 developer: Settings > General > VPN & Device Management. With a free team the

@@ -4,12 +4,6 @@ Card: TASK329 (#1266). The command is `scripts/ios-device.sh deploy`; how a pers
 `doc/020_installation.md`, "Build, sign, install and copy the data in one command". The skill
 `.claude/skills/ios-deploy/` names the command and holds no logic.
 
-## Why a subcommand
-
-A script of its own would need the bounded run, the stop of a running command, the filter for a failed tool's lines, the
-fake tools of the self-test, and a place among the callers that `tests/check-bounded-run.sh` knows. `deploy` uses
-what `scripts/ios-device.sh` has, and `sign` and `install` became functions that it calls.
-
 ## What an ended codesign leaves
 
 Measured on a scratch bundle with a 300 MB executable, signed ad hoc and ended at several moments:
@@ -35,6 +29,11 @@ inference: the signing with a real identity was not repeated.
 - **Devices.** The list is read from `devicectl`'s JSON: a physical iPhone or iPad with a transport whose tunnel is not
   `unavailable`. The fields read are the older ones, which Xcode now calls deprecated and still writes. When a later Xcode
   drops them, the script says that no device is connected: read `properties.*` then.
+- **Several identities.** codesign then prints the full names of the certificates that match, in one of three forms (taken
+  from its text: `ambiguous (matches "..." and "..." in ...)`, the same with a keychain for each, and `ambiguous hash
+  specification (... or ...)`). `forward` prints one fixed line for each.
+- **The shape.** `deploy` is a command of `scripts/ios-device.sh` and not a script of its own, since it uses that script's
+  bounded run, signal cleanup, output filter and fake tools.
 - **Renewal.** `xcodebuild` builds a copy of `stuff/ios/profile-app`, an app with an empty `main`, with the bundle identifier
   and the team as build settings. It is never installed.
 - **Sizes.** The layout of `devicectl device info files --json-output` is not documented, so each object that has a name and

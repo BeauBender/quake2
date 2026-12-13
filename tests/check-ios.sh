@@ -844,8 +844,14 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
 	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
 	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
-	dev_refused deploy-copy-fails "the data folder is not printed" "		hide \"\$data\" '<data>'
-" ''
+	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
+	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'
+	for form in 1 2 3; do
+		dev_refused sign-ambiguous-$form "it printed a certificate's name" "*': ambiguous '*)" "*': no such text '*)"
+	done
+	dev_refused deploy-ambiguous-identity "it printed the identity" "*': ambiguous '*)" "*': no such text '*)"
+	dev_refused deploy-other-team "its output does not hold" '[ -z "$team" ] || [ "$(plutil' 'true || [ "$(plutil'
+	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
 }
 
 # what the build is to write, and the commands ios would compile it with
