@@ -76,7 +76,8 @@ and #723.
    included, is decided later on #760, with its own amendment to this record.
 4. **Self-tests.** Harness self-tests synchronise on the supervisor's events
    or on the shared test helpers (#758). They do not use wall time, `sleep`
-   or `ps` state.
+   or `ps` state. `tests/check-wallclock-selftests.sh` enforces this (FIX350):
+   it refuses a use that `tests/baselines/wallclock-selftests.txt` does not count.
 5. **The freeze.** Until the migration cards below land, no new FIX card is
    filed to harden `bench_poll`, `bench_spawn`, `bench_watch`,
    `bench_stop_groups`, `scripts/lib/bounded.py`, the lock's identity code or
