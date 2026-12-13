@@ -1090,10 +1090,10 @@ gate_reap_body() {
 	while :; do'
 mutant indented-brace scripts/ios-device.sh "$K" '}
 
-if [ $# -eq 1 ] && [ "$1" = --selftest ]; then' '	}
+if [ $# -ge 1 ] && [ $# -le 2 ] && [ "$1" = --selftest ]; then' '	}
 kill -s KILL "$$"
 
-if [ $# -eq 1 ] && [ "$1" = --selftest ]; then'
+if [ $# -ge 1 ] && [ $# -le 2 ] && [ "$1" = --selftest ]; then'
 mutant heredoc-shapes scripts/gate-checks.sh "$K" '' '
 cat <<<"x"
 cat <<\EOF
