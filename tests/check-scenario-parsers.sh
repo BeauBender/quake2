@@ -447,7 +447,20 @@ fi
 # the real tree (see tree()). A mutant must replace a file by writing a new file and
 # running mv (lit does), never by editing in place (sed -i, >>): that would write
 # through the link into the real tree.
-# mutant <name> <file under scripts/> <old> <new> <test> [<copy of pins.sh>]
+# own <tree> <file>: the directories of <file>, a path under src/, become the tree's own, with links to
+# their entries, so that a file there is a link that lit replaces and not one of the real tree
+own() {
+	_d=$1/src
+	_p=${2#src/}
+	while [ "$_p" != "${_p#*/}" ]; do
+		_d=$_d/${_p%%/*}
+		_p=${_p#*/}
+		[ -L "$_d" ] || continue
+		_r=$(readlink "$_d")
+		rm "$_d" && mkdir "$_d" && ln -s "$_r"/* "$_d/" || return 1
+	done
+}
+# mutant <name> <file under scripts/, or src/...> <old> <new> <test> [<copy of pins.sh>]
 mfail=0
 nmut=0
 mutant() {
@@ -457,7 +470,13 @@ mutant() {
 	if [ -n "${6:-}" ]; then
 		cp "$_m/scripts/pins.sh" "$_m/scripts/$6"
 	fi
-	lit "$_m/scripts/$2" "$3" "$4" || {
+	_f=$_m/scripts/$2
+	case $2 in src/*)
+		own "$_m" "$2" || exit 1
+		_f=$_m/$2
+		;;
+	esac
+	lit "$_f" "$3" "$4" || {
 		echo "$me: FAIL: mutant $1 does not apply to $2"
 		mfail=1
 		return
@@ -524,6 +543,8 @@ mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;
 # FIX365: the lines that say that something was not drawn, and the cvars that need none
 mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
 mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_fallback
+mutant fallback-source-reworded src/client/refresh/metal/rm_metalfx.c '"%dx%d to %dx%d; the view is stretched"' '"%dx%d to %dx%d; the view is scaled"' t_fallback
+mutant fallback-source-comments pins.sh 'else if (t ~ /^"/) print t' 'else print t; if (c) print l' t_fallback
 mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
 mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
 mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
@@ -535,6 +556,7 @@ mutant fallback-line-skipped pins.sh 'while (w != "" && (p = index(l, w))) l = s
 mutant fallback-undeclared-mode pins/scenarios/world-metalfx3.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-undeclared-interp pins/scenarios/world-metalfx-interp.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-cvar-forgotten pins.sh 'r_rt_gunshadow|puts' 'r_rt_gunshadows|puts' t_fallback
+mutant fallback-source-unsearched pins.sh '[ "$rc" -le 1 ] ||' '[ "$rc" -le 2 ] ||' t_fallback
 mutant fallback-cvar-passed pins.sh 'and no reason in no_fallback"; bad=1' 'and no reason in no_fallback"' t_fallback
 mutant fallback-cvar-unset pins.sh 'which no scenario sets"; bad=1' 'which no scenario sets"' t_fallback
 mutant fallback-cvar-twice pins.sh 'and has a line too"; bad=1' 'and has a line too"' t_fallback

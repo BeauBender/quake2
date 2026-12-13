@@ -666,7 +666,7 @@ judge_frames() {
 # fallback_lines: what the Metal renderer logs where something a scenario asked
 # for is not drawn, or is drawn another way, a row "<cvars it is about>|<text>",
 # the text as it stands in the renderer's source (FIX365). docs/runbook/FIX365.md
-# lists the renderer's other lines, and why a run may hold each.
+# lists lines that look like one and that a run may hold, and why.
 fallback_lines='r_metalfx r_metalfx_scale|the view is stretched
 r_metalfx r_metalfx_interp|is not supported on this device, it reads
 r_metalfx|runs without a ray-traced effect as
@@ -709,7 +709,7 @@ r_md5|no room in the frame ring: drawn from its MD2'
 # counts only when it holds such a text itself. The
 # engine's console lines reach the log in blocks and its stderr lines at once,
 # so a stderr line can stand inside a console line: the two parts are read
-# together too.
+# together too, round stderr lines that start with "ref_metal: ".
 said_fallback() {
     rows=$fallback_lines want=$2 awk '
         function look(l,  i, p) {
@@ -816,7 +816,7 @@ r_rt_water_normal r_rt_water_reflect r_rt_water_show|read by the pass of r_rt_wa
 # fallback_lines or feature_lines, or else in no_fallback, and in one of the two
 # alone; and no_fallback holds no cvar that no scenario sets
 check_fallback_cvars() {
-    local set name have none bad=0
+    local set name have none rc bad=0
     set=$(sed -n 's/^set \([a-z0-9_]*\) .*/\1/p' "$1"/*.cfg | sort -u)
     have=" $(printf '%s\n' "$fallback_lines" "$feature_lines" | sed 's/|.*//; s/ on$//; s/ one$//; s/ retro$//' | tr '\n' ' ') "
     none=" $(printf '%s\n' "$no_fallback" | sed 's/|.*//' | tr '\n' ' ') "
@@ -825,7 +825,9 @@ check_fallback_cvars() {
             case "$have" in *" $name "*) echo "pins: $name is in no_fallback and has a line too"; bad=1;; esac
             continue;; esac
         case "$have" in *" $name "*) continue;; esac
-        grep -rqF "\"$name\"" "$root/src/client/refresh" "$root/src/client/vid" || continue
+        rc=0; grep -rqF "\"$name\"" "$root/src/client/refresh" "$root/src/client/vid" || rc=$?
+        [ "$rc" -le 1 ] || { echo "pins: cannot search the renderers' source for $name"; bad=1; continue; }
+        [ "$rc" -eq 0 ] || continue
         echo "pins: a scenario sets $name, a renderer's cvar with no line in fallback_lines or feature_lines and no reason in no_fallback"; bad=1
     done
     for name in $none; do
@@ -3070,43 +3072,43 @@ pass|r_presentation 3|"
 }
 # the lines of the renderer, each as it is logged and caught by one row of
 # fallback_lines, in the order of the rows; then lines a good run may hold
-fallback_said='ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made; the view is stretched
-ref_metal: r_metalfx 3 (temporal denoised) is not supported on this device, it reads 2 (temporal)
-ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)
-ref_metal: r_metalfx_interp 1 has no frame generation in this build, it reads 0
-ref_metal: presentation: ray traced: r_metalfx reads 0 (off): no MetalFX temporal scaler on this device
-ref_metal: presentation: stock; r_presentation 4 reads 0: not in this build
-ref_metal: r_rt_sun reads 0: no ray tracing on this device (no supportsRaytracing)
-ref_metal: rt: no library; no acceleration structure is built
-ref_metal: rt: maps/base1.bsp: the surface records do not cover the index buffer; no structure is built
-ref_metal: rt: maps/base1.bsp: the structures could not be built
-ref_metal: the region view'"'"'s pipeline cannot be made: a function is missing
-ref_metal: the G-buffer'"'"'s pipelines cannot be made: a function is missing
-ref_metal: rt direct: no pipeline; no direct light
-ref_metal: rt direct: maps/base1.bsp: the lights cannot be uploaded; none
-ref_metal: rt direct: maps/base1.bsp: the exposure fit'"'"'s line tests passed 9 node visits; exposure 1
-ref_metal: rt models: no pipeline; models stay stock-lit
-ref_metal: rt ao: no pipeline; no ambient occlusion
-ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
-ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
-ref_metal: rt shadows: the surfaces do not map the vertex buffer; the eye ray only
-ref_metal: rt sun: no pipeline; no sun
-ref_metal: rt sun: no pipelines for r_rt_sun_scale below 1; the sun is not traced
-ref_metal: rt sun: r_rt_sun_angles "x" is not "pitch yaw" (0 to 90, 0 to 360); 45 90
-ref_metal: rt water: no pipeline; no water reflections
-ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
-ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
-ref_metal: rt water: no reflection blur pipeline
-ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
-ref_metal: rt temporal: no sun denoise pipeline
-ref_metal: rt temporal 640x480: the sun'"'"'s histories cannot be made
-ref_metal: rt models: no temporal pipeline; model pixels are not accumulated
-ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve; r_rt_temporal reads 0 for the shadows (no history on the render stage)
-ref_metal: rt water: compute dispatch (r_rt_stage 1: the pass is not open)
-ref_metal: rt water: no render-stage pass: the pass could not be bound; the compute dispatch runs
-ref_metal: hdr: the rm_fragment_tone pipeline was not built; r_hdr is off
-ref_metal: hdr: off: Retro is a 16-bit SDR look
-r_md5: models/a/tris.md2: no room in the frame ring: drawn from its MD2, as every model without room on this map'
+fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made; the view is stretched
+3 ref_metal: r_metalfx 3 (temporal denoised) is not supported on this device, it reads 2 (temporal)
+1 ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)
+1 ref_metal: r_metalfx_interp 1 has no frame generation in this build, it reads 0
+1 ref_metal: presentation: ray traced: r_metalfx reads 0 (off): no MetalFX temporal scaler on this device
+1 ref_metal: presentation: stock; r_presentation 4 reads 0: not in this build
+1 ref_metal: r_rt_sun reads 0: no ray tracing on this device (no supportsRaytracing)
+2 ref_metal: rt: no library; no acceleration structure is built
+2 ref_metal: rt: maps/base1.bsp: the surface records do not cover the index buffer; no structure is built
+1 ref_metal: rt: maps/base1.bsp: the structures could not be built
+1 ref_metal: the region view'"'"'s pipeline cannot be made: a function is missing
+2 ref_metal: the G-buffer'"'"'s pipelines cannot be made: a function is missing
+1 ref_metal: rt direct: no pipeline; no direct light
+1 ref_metal: rt direct: maps/base1.bsp: the lights cannot be uploaded; none
+1 ref_metal: rt direct: maps/base1.bsp: the exposure fit'"'"'s line tests passed 9 node visits; exposure 1
+1 ref_metal: rt models: no pipeline; models stay stock-lit
+1 ref_metal: rt ao: no pipeline; no ambient occlusion
+2 ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
+1 ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
+1 ref_metal: rt shadows: the surfaces do not map the vertex buffer; the eye ray only
+2 ref_metal: rt sun: no pipeline; no sun
+1 ref_metal: rt sun: no pipelines for r_rt_sun_scale below 1; the sun is not traced
+1 ref_metal: rt sun: r_rt_sun_angles "x" is not "pitch yaw" (0 to 90, 0 to 360); 45 90
+2 ref_metal: rt water: no pipeline; no water reflections
+1 ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
+1 ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
+1 ref_metal: rt water: no reflection blur pipeline
+1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
+7 ref_metal: rt temporal: no sun denoise pipeline
+4 ref_metal: rt temporal 640x480: the sun'"'"'s histories cannot be made
+1 ref_metal: rt models: no temporal pipeline; model pixels are not accumulated
+1 ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve; r_rt_temporal reads 0 for the shadows (no history on the render stage)
+1 ref_metal: rt water: compute dispatch (r_rt_stage 1: the pass is not open)
+1 ref_metal: rt water: no render-stage pass: the pass could not be bound; the compute dispatch runs
+2 ref_metal: hdr: the rm_fragment_tone pipeline was not built; r_hdr is off
+1 ref_metal: hdr: off: Retro is a 16-bit SDR look
+1 r_md5: models/a/tris.md2: no room in the frame ring: drawn from its MD2, as every model without room on this map'
 fallback_free='ref_metal: MetalFX supportsDevice: spatial yes, temporal no, temporal denoised no, frame interpolator no (r_metalfx_modes 3)
 ref_metal: ray tracing: none (apple5: no supportsRaytracing); the ray-tracing effects read 0
 ref_metal: ray tracing: none on this device: the effect scales do nothing
@@ -3117,19 +3119,34 @@ ref_metal: rt temporal 640x480: 4915200 bytes allocated
 ref_metal: the retro pass takes two passes for one: its rm_fragment_retro_fetch pipeline was not built
 ref_metal: no alpha pass (its pipeline was not built): the window shows the frame'"'"'s own alpha
 r_md5: models/a/tris.md2: drawn as MD2: no md5mesh: models/a/md5/tris.md5mesh'
+# source_strings <dir>: the string literals of the C and Objective-C files under
+# <dir>, one a line; what stands in a comment is not one
+source_strings() {
+    find "$1" -name '*.[cm]' -exec awk '
+        FNR == 1 { c = 0 }
+        { l = $0
+            while (l != "") {
+                if (c) { if (!(p = index(l, "*/"))) break; l = substr(l, p + 2); c = 0; continue }
+                if (!match(l, /"([^"\\]|\\.)*"|'"'([^'\\\\]|\\\\.)*'"'|\/\*|\/\//)) break
+                t = substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH)
+                if (t == "//") break
+                if (t == "/*") c = 1; else if (t ~ /^"/) print t } }' {} +
+}
 st_fallback_line() { # FIX365: a run whose log says that something was not drawn fails, whatever its scenario names
-    mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" rep id d line row n=0 reason
+    mkdir -p "$tmp/scen"; local scen_dir="$tmp/scen" rep id d line row n=0 reason prints found
     cp "$root/scripts/pins/scenarios/world.cfg" "$tmp/scen/world.cfg"
+    source_strings "$root/src/client/refresh/metal" > "$tmp/strings" || st_fail "cannot read the renderer's source" || return 1
     fake_engine "$tmp/fake-log" - 'printf "models\r%b\n" "$FAKE_LOG"; exit 0'
     export PINS_BIN="$tmp/fake-log" PINS_BASEDIR="$tmp/gd"
     local s='ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 cannot be made; the view is stretched'
-    # each line is caught by the row in its place, whose text is in the renderer's source; a good run's lines by none
+    # each line is caught by the row in its place, whose text the renderer prints as often as the list says; a good run's lines by none
     while IFS= read -r row <&3; do
-        IFS= read -r line <&4 || { st_fail "the row '$row' has no line here"; return 1; }
+        read -r prints line <&4 || { st_fail "the row '$row' has no line here"; return 1; }
         printf 'other\n%s\nother\n' "$line" > "$tmp/log"
         [ "$(said_fallback "$tmp/log" "")" = "$row" ] || { st_fail "'$line' must be caught by the row '$row', got '$(said_fallback "$tmp/log" "")'"; return 1; }
         [ -z "$(said_fallback "$tmp/log" "$line")" ] || { st_fail "'$line' must pass when the scenario names it"; return 1; }
-        grep -rqF --include='*.c' --include='*.m' -e "${row#*|}" "$root/src/client/refresh/metal" || { st_fail "no line of the renderer holds '${row#*|}'"; return 1; }
+        found=$(grep -cF -e "${row#*|}" "$tmp/strings")
+        [ "$found" = "$prints" ] || { st_fail "the renderer's source holds '${row#*|}' in $found strings, fallback_said says $prints: a print was reworded, added or removed"; return 1; }
         n=$((n+1))
     done 3<<< "$fallback_lines" 4<<< "$fallback_said"
     [ "$n" -eq "$(printf '%s\n' "$fallback_said" | wc -l)" ] || st_fail "a line has no row: $n rows" || return 1
@@ -3178,6 +3195,8 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     echo "set r_vsync 1" >> "$tmp/feat/world.cfg"
     rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a renderer's cvar in no table must be refused"; return 1; }
     case $rep in *"a scenario sets r_vsync, a renderer's cvar with no line"*) ;; *) st_fail "the refusal must name the cvar, got: $rep"; return 1;; esac
+    rep=$(root="$tmp/none"; check_fallback_cvars "$tmp/feat" 2>/dev/null) && { st_fail "a source that cannot be searched must be refused"; return 1; }
+    case $rep in *"cannot search the renderers' source for r_vsync"*) ;; *) st_fail "the refusal must say that the source cannot be searched, got: $rep"; return 1;; esac
     cp "$root/scripts/pins/scenarios/world.cfg" "$tmp/feat/"; rm "$tmp/feat"/rt-water*.cfg
     rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a no_fallback cvar that no scenario sets must be refused"; return 1; }
     case $rep in *"no_fallback names r_rt_water_normal, which no scenario sets"*) ;; *) st_fail "the refusal must name the cvar no scenario sets, got: $rep"; return 1;; esac
