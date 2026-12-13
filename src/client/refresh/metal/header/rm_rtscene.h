@@ -46,6 +46,9 @@ void RM_RT_Frame(const refdef_t *fd);
 /* 1 when this frame's instance structure was built (RM_RT_Frame ran and encoded it) */
 int RM_RT_SceneReady(void);
 
+/* r_rt_stage, for the rules of the shadows', the AO's, the sun's and the water's views (rm_rtg_stage and its like) */
+float RM_RT_StageAsked(void);
+
 /*
  * RT3 (TASK55): the lights an alias instance of this frame carries, bit i
  * the view's light i (rm_rts_carried, with the shadows on; 0 otherwise)
