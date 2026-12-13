@@ -82,7 +82,7 @@ The hash is `shasum -a 256` when it is present and `cksum` otherwise (two CRC-32
 
 ### Case files
 
-A case is `key=value` lines; blank lines and `#` comments are ignored. The keys are `adapter`, `runs`, `metric`, `abs_tol` and `rel_tol` (required), `warmup`, `wall`, `better` (`lower` or `higher`), `accept`, `targets`, `build_flags`, `settings`, `requires`, `description`, `prewarm` and the quiet gate's `gate_gpu`, `gate_cpu`, `gate_hold`, `gate_wait` and `gate_settle` (under "Determinism"); any other key, or one given twice, refuses the case. The case hash is `c-` and 12 hex digits of the normalised content (kept lines, blanks squeezed, sorted), so comments, spacing and key order do not change it.
+A case is `key=value` lines; blank lines and `#` comments are ignored. The keys are `adapter`, `runs`, `metric`, `abs_tol` and `rel_tol` (required), `warmup`, `wall`, `better` (`lower` or `higher`), `accept`, `targets`, `build_flags`, `settings`, `requires`, `description`, `fallback` (for quake2: the lines of the engine's log that say that something is drawn another way, where the case is for that; a `|` between two), `prewarm` and the quiet gate's `gate_gpu`, `gate_cpu`, `gate_hold`, `gate_wait` and `gate_settle` (under "Determinism"); any other key, or one given twice, refuses the case. The case hash is `c-` and 12 hex digits of the normalised content (kept lines, blanks squeezed, sorted), so comments, spacing and key order do not change it.
 
 ### The result store
 

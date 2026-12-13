@@ -547,15 +547,18 @@ mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;
 mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
 mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_fallback
 mutant fallback-source-reworded src/client/refresh/metal/rm_metalfx.c '"%dx%d to %dx%d; the view is stretched"' '"%dx%d to %dx%d; the view is scaled"' t_fallback
-mutant fallback-source-comments pins.sh 'else if (t ~ /^"/) print t' 'else print t; if (c) print l' t_fallback
+mutant fallback-source-comments pins.sh 'if (t == "/*") c = 1; else if' 'if' t_fallback
+mutant fallback-source-line-comments pins.sh 'if (t == "//") break' '' t_fallback
 mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
 mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
 mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
 mutant fallback-replay pins.sh '[ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"' ':' t_fallback
 mutant fallback-cut pins.sh 'if (cut != "") look(cut $0)' '' t_fallback
 mutant fallback-cut-kept pins.sh 'else if (p == 0) cut = ""' '' t_fallback
-mutant fallback-any-part pins.sh 'if (index(ENVIRON["want"], t[i])) w = ' 'w = ' t_fallback
-mutant fallback-line-skipped pins.sh 'while (w != "" && (p = index(l, w))) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w))' 'if (w != "" && index(l, w)) return' t_fallback
+mutant fallback-any-part pins.sh 'if (index(x[j], t[i])) w[j] = ' 'w[j] = ' t_fallback
+mutant fallback-line-skipped pins.sh 'for (j in w) while (p = index(l, w[j])) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w[j]))' 'for (j in w) if (index(l, w[j])) return' t_fallback
+mutant fallback-one-line pins.sh 'for (j = 1; j <= m; j++) if' 'for (j = 1; j <= 2; j++) if' t_fallback
+mutant judgelog-status pins.sh '{ echo "pins: $reason"; exit 3; }' 'echo "pins: $reason"' t_fallback
 mutant fallback-undeclared-mode pins/scenarios/world-metalfx3.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-undeclared-interp pins/scenarios/world-metalfx-interp.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-cvar-forgotten pins.sh 'r_rt_gunshadow|puts' 'r_rt_gunshadows|puts' t_fallback
@@ -563,6 +566,24 @@ mutant fallback-source-unsearched pins.sh '[ "$rc" -le 1 ] ||' '[ "$rc" -le 2 ] 
 mutant fallback-cvar-passed pins.sh 'and no reason in no_fallback"; bad=1' 'and no reason in no_fallback"' t_fallback
 mutant fallback-cvar-unset pins.sh 'which no scenario sets"; bad=1' 'which no scenario sets"' t_fallback
 mutant fallback-cvar-twice pins.sh 'and has a line too"; bad=1' 'and has a line too"' t_fallback
+# FIX373: a message of the renderer that says so is in one of the two tables
+mutant fallback-new-message src/client/refresh/metal/rm_rtgate.c '"ref_metal: A/B: A: your settings"' '"ref_metal: rt gi: " "no pipeline; no bounce light"' t_fallback
+mutant fallback-new-passed pins.sh 'if (r == "" && !a) {' 'if (0) {' t_fallback
+mutant fallback-new-status pins.sh 'exit bad }'"'"' "$1"' '}'"'"' "$1"' t_fallback
+mutant fallback-new-word pins.sh '[a-z]+n\047t|' '' t_fallback
+mutant fallback-new-escape pins.sh 'gsub(/\\./, " ", l)' '' t_fallback
+mutant fallback-new-apart pins.sh '{ f = FILENAME;' '{ out(); f = FILENAME;' t_fallback
+mutant fallback-new-macro pins.sh 'if (substr(l, 1, RSTART - 1) ~ /[^A-Za-z0-9_@ \t]/) out()' 'if (substr(l, 1, RSTART - 1) ~ /[^@ \t]/) out()' t_fallback
+mutant fallback-new-spliced pins.sh 'if (sub(/\\$/, "", l)) { cut = l; next }' '' t_fallback
+mutant fallback-new-line-end pins.sh '{ if (l ~ /[^A-Za-z0-9_@ \t]/) out(); break }' 'break' t_fallback
+mutant fallback-new-words pins.sh 'nothing|cannot' 'cannot' t_fallback
+mutant fallback-new-case pins.sh 'l = tolower(substr($0, index($0, ": ") + 2));' 'l = substr($0, index($0, ": ") + 2);' t_fallback
+mutant fallback-new-left pins.sh 'word = "(^|[^a-z])(' 'word = "(' t_fallback
+mutant fallback-new-right pins.sh 'drawn as)([^a-z]|$)"' 'drawn as)"' t_fallback
+mutant fallback-may-inside pins.sh 'index($0, ": \"" may[i])' 'index($0, may[i])' t_fallback
+mutant fallback-may-forgotten pins.sh 'ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|' 'ref_metal: the GPU holds every frame slot|' t_fallback
+mutant fallback-may-unused pins.sh 'if (!used[i]) {' 'if (0) {' t_fallback
+mutant fallback-may-caught pins.sh 'if (r != "") { print' 'if (0) { print' t_fallback
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1

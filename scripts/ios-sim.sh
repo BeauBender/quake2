@@ -483,6 +483,8 @@ io)
 		if [ "${3:-}" = screenConfig ]; then
 			[ "${5:-}" = power ] && [ -n "${6:-}" ] || { echo "fake xcrun: screenConfig --display=<d> power <on|off> only" >&2; exit 1; }
 			echo "$6" > "$st/power.${4#--display=}"
+			# toggleends: the app ends at the power off, and the call returns once it has (end of file on app.end)
+			[ "$sc $6" != "toggleends off" ] || { mkfifo "$st/app.end" 2>/dev/null; cat "$st/app.end"; }
 			exit 0
 		fi
 		# io <udid> screenshot --type=bmp --display=<d> <file> (TASK200): the game draws on the display that
@@ -599,11 +601,20 @@ launch)
 		while [ ! -f "$st/background" ] && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done
 		exit 0
 	fi
+	# toggleends: the app that ends at a switch. The open waits until the power off call opens app.end to
+	# read; whichever of the two comes first makes it. No life of its own races the run's wait (FIX369)
+	if [ "$sc" = toggleends ]; then
+		echo "$4: $$"
+		echo "Metal API Validation Enabled"
+		mkfifo "$st/app.end" 2>/dev/null
+		exec 7> "$st/app.end"
+		exit 0
+	fi
 	# a run with --background (IOS_SIM_BACKGROUND_AFTER is set) keeps the app alive through the background
 	life=1
 	[ -n "${IOS_SIM_BACKGROUND_AFTER-}" ] && life=4
 	[ "$sc" = bgshot ] && life=5
-	case $sc in toggleok|toggledark|togglerle|togglehdr) life=20 ;; toggleends) life=2 ;; esac
+	case $sc in toggleok|toggledark|togglerle|togglehdr) life=20 ;; esac
 	sleep "$life.$$" &
 	p=$!
 	echo $p > "$st/app.pid"
@@ -843,7 +854,9 @@ EOF
 	# SIGINT ignored (docs/runbook/FIX131.md), so for INT the script is started through python3 with SIGINT
 	# reset to the default first, as a terminal's foreground job has it; the case is skipped, with its
 	# reason, only when that reset did not take, and fails when INT was deliverable but never sent. A third
-	# argument is the FAKE_LAUNCHER (hang1 when not given).
+	# argument is the FAKE_LAUNCHER (hang1 when not given). HUP is not reset: when the selftest was started
+	# with it ignored (under nohup, say), the script cannot trap it, and the case fails at once and says so
+	# (FIX369). It is no skip: tests/check-ios.sh shows nothing of a selftest that passed.
 	st_signal()
 	{
 		local name=$1 sig=$2 launcher=${3:-hang1} d spid hp hcmd w rc=0 why= sent= intdisp=default
@@ -852,6 +865,11 @@ signal.signal(signal.SIGINT, signal.SIG_DFL)
 open(sys.argv[1], "w").write("default\n" if signal.getsignal(signal.SIGINT) == signal.SIG_DFL else "ignored\n")
 os.execvp(sys.argv[2], sys.argv[2:])'
 		ncase=$((ncase + 1))
+		if [ "$sig" = HUP ] && [ "$(python3 -I -c 'import signal; print(signal.getsignal(signal.SIGHUP) == signal.SIG_IGN)')" = True ]; then
+			echo "ios-sim: selftest: FAIL $name: SIGHUP was ignored when this selftest started (as under nohup), so the script cannot trap it: start the selftest with SIGHUP at its default"
+			nfail=$((nfail + 1))
+			return 0
+		fi
 		d=$sroot/$name
 		mkdir -p "${d:?}/state" || die "cannot create $d"
 		printf '%s\n' "11111111-1111-1111-1111-111111111111 Owner iPhone" \
@@ -1340,9 +1358,10 @@ EOF
 	# the toggles count against the start's limit: a wait as long as the limit, so the second switch is never begun,
 	# however the whole seconds of SECONDS fall
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-limit toggleok fail "the app did not quit within 3 s (IOS_SIM_RUN_SECONDS): at toggle 1/1; terminated it" 40 IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3
-	# the app that ends during a switch's wait (life 2 s, a wait of 8 s) fails that switch: the home
-	# screen is lit and the shot ended the start, so no other check sees it
-	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-app-ends toggleends fail "toggle 1/1: primary off: FAIL: the app has ended" 40 IOS_SIM_TOGGLE_SECONDS=8
+	# the app that ends at a switch (the fake's power off returns once it has) fails that switch: the home
+	# screen is lit and the shot ended the start, so no other check sees it. The wait of 1 s, and the shot
+	# after it, are for the app's supervisor, which ends just after the app
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-app-ends toggleends fail "toggle 1/1: primary off: FAIL: the app has ended" 40 IOS_SIM_TOGGLE_SECONDS=1
 	# IOS_SIM_LAUNCHER_CRASH_OK=1 reports a launcher crash at a switch and lets it pass, as at the end
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-launcher-crash-ok toggleok ok "toggle 1/1: primary off: a launcher crash: com.apple.SpringBoard" 30 IOS_SIM_TOGGLE_SECONDS=0 FAKE_LAUNCHER=crash IOS_SIM_LAUNCHER_CRASH_OK=1
 	# a compressed BMP (BI_RLE8 in its header) is refused, not miscounted
@@ -1361,7 +1380,7 @@ EOF
 		"run --out @D@/out --no-data --shot 0 --toggle 99999999999999999999" IOS_SIM_TOGGLE_SECONDS=0
 	# no app check lets the ended app's lit home screen pass
 	st_mutant toggle-alive ':' run-toggle-app-ends toggleends fail "the smoke passed" "toggle 1/1: primary off: primary-1 84 of 128 pixels lit" \
-		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=8
+		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=1
 	# no limit on the toggles' time lets a start run past IOS_SIM_RUN_SECONDS
 	st_mutant toggle-limit ':' run-toggle-limit toggleok fail "the smoke passed" "toggle 1/1: primary on: primary 84 of 128 pixels lit" \
 		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3

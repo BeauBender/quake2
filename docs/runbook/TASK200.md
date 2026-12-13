@@ -173,7 +173,7 @@ Its selftest cases (`scripts/ios-sim.sh selftest`, against the fake `xcrun`, who
 display that is on): `run-toggle` passes with each state shot from the display that is on;
 `run-toggle-dark` (the game draws nothing after a switch) and `run-toggle-launcher-crash` (the launcher
 restarts at the first switch) fail with their own lines, and `run-toggle-launcher-crash-ok` passes it
-with `IOS_SIM_LAUNCHER_CRASH_OK=1`; `run-toggle-app-ends` (the app ends during a switch's wait) fails
+with `IOS_SIM_LAUNCHER_CRASH_OK=1`; `run-toggle-app-ends` (the app ends at the first switch) fails
 with "the app has ended"; `run-toggle-compressed` (a BMP with `BI_RLE8` in its header) fails with "a
 compressed BMP"; `--toggle` without `--shot`, `--toggle 0` and `--toggle 99999999999999999999`
 (`run-toggle-too-many`) are refused, and so are a wait over 4 digits (`run-toggle-wait-too-long`,
