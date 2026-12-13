@@ -41,7 +41,7 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   it after `rmb_rts_temporal` (whose answer is the accumulation), gives its answer to
   `rmb_rts_set_stage`, which takes the render stage only with the resolve's pipeline made, and says
   the path the back end took in one line when it changes (`rm_rtg_stage_taken`: a refusal is a
-  compute line with the back end's reason, `RM_RTG_STAGE_WHY_PIPE`, never the render-stage line). `rmb_rts_trace` then ends the raster and dispatches nothing; `rmb_rts_resolve` binds
+  compute line with the back end's reason, `RM_RTG_STAGE_WHY_PIPE` (`_WHY_REFUSED` since [FIX364](FIX364.md)), never the render-stage line). `rmb_rts_trace` then ends the raster and dispatches nothing; `rmb_rts_resolve` binds
   `rm_fragment_resolve_rts_rs` (`rm_rtshadow_rs.metal`, a unit of its own: `rm_rts_shade` in the
   fragment, the term made as `rm_rts_finish` makes it and rounded to half precision as the compute
   path's RGBA16Float term is) with the frame's scene bound for the fragment stage
@@ -183,8 +183,10 @@ default frame changes in none of slices 1 to 4: the render stage runs only with 
   does. Each `set_stage` answers render below scale 1 only with its pass's pipeline made
   (`rmb_rts_rs_lo_ready`, `rmb_rtao_rs_lo_ready`, latched, said once on stderr) and
   `RM_RTG_STAGE_READY_PASS` otherwise, whose line reason is its own
-  (`the render-stage pass at the effect size could not be made; the reason is on stderr`). The stock
-  units are untouched. `tests/check-ref-metal.sh` pins the fragments line by line to the `_lo` kernels
+  (`the render-stage pass at the effect size could not be made; the reason is on stderr`). Since
+  [FIX364](FIX364.md) the pipelines, the latch and the text are one helper's for the four effects
+  (`rmb_rt_stage_set`, `rmb_rt.m`), with one reason, and a pass that cannot be encoded leaves its frame to
+  the compute dispatch. The stock units are untouched. `tests/check-ref-metal.sh` pins the fragments line by line to the `_lo` kernels
   (21 pass pins: every line with a counterpart, once in its function on both sides, and each back end's
   colour attachment's format against its texture's), each with a mutant refused by its own pin, and six
   more wiring pins (17 in all). Slice 2's fragment mutants are now made in their function alone, since

@@ -432,6 +432,12 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 		RM_MD5_Release(currententity, 0);
 		ok = rmb_draw_alias(s_verts, (unsigned)nv, s_idx, (unsigned long)ni, &d, mvp, &view->vp);
+
+		if (ok && md5)
+		{
+			RM_MD5_Drawn(currentmodel);
+		}
+
 		RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	}
 

@@ -68,7 +68,8 @@ the normal loader. Every refusal frees what was taken and prints one line,
 `r_md5: <model>: drawn as MD2: <why>`, a parser refusal with its file, its
 reason (printed with `"%s"`) and its line; an accepted model prints
 `r_md5: <model>: MD5 loaded: <vertices>, <triangles>, <meshes>, <frames>
-(MD2 <frames>)`. The MD5 is held by the slot from its allocation on, so a
+(MD2 <frames>)`, and `r_md5: <model>: drawn from its MD5` after its first draw
+([FIX362](FIX362.md)). The MD5 is held by the slot from its allocation on, so a
 drop in `R_FindImage` frees it with the slot (`Mod_Free`).
 
 **Frames**: MD5 frame N stands for MD2 frame N (slice 3 changed this for three
@@ -854,6 +855,20 @@ Slice 1 alone:
   `check-doc-links.sh` and the three `check-runbook-*.sh`: ok.
 - No timing was measured for this record (the skinning cost under Limits is the
   review's).
+
+## What the scenarios check
+
+The six `-md5` scenarios (`models-md5`, `rtprimary-models-md5`, `rt-shadows-md5`,
+`monster-md5`, `item-md5`, `weapon-md5`) each name `r_md5: <model>: drawn from its MD5`
+for one model in the picture. The raster prints it after the back end took that model's
+first draw, so a run fails when the files are missing or refused, when the frame ring has
+no room for the model in any frame, and in the other renderers
+([FIX362](FIX362.md); the loader's `MD5 loaded`, named until then, stood in the second
+case too).
+
+They do not check that every frame, or every other model, is drawn from its MD5, nor that
+the ray-traced scene holds the MD5: that is in the frames of `rt-shadows-md5` and
+`rtprimary-models-md5`, compared with a reference, and in `metal_stats 1`.
 
 ## Left
 

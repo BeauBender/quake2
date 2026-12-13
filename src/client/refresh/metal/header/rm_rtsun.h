@@ -266,14 +266,12 @@ int rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 void rmb_rtsun_set_view(const rm_rtsun_view_t *v);
 
 /*
- * TASK25 slice 2: the view's rays in the render stage's fragment pass
- * (rm_rtg_stage_sun's answer), after rmb_rtsun_set_view (which puts it
- * back to the compute dispatch): the back end's answer, one of
- * rm_rtgate.h's RM_RTG_STAGE_READY_*. Pipelines that cannot be made are
- * refused until the pass is closed (said once on stderr, none kept), and
- * the compute dispatch traces that view and the next ones.
+ * TASK25 slice 2: as rmb_rts_set_stage (rm_rtshadow.h), with
+ * rm_rtg_stage_sun's answer, after rmb_rtsun_set_view: the view's rays in
+ * the render stage's fragment pass, at every divisor.
  */
 int rmb_rtsun_set_stage(int render);
+int rmb_rtsun_ran(void);   /* as rmb_rts_ran */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtsun_stats(rm_rtsun_stats_t *s, int cap);

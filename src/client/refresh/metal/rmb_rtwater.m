@@ -50,7 +50,7 @@
 
 #include "header/rm_gbuf.h"
 #include "header/rm_rt.h"
-#include "header/rm_rtgate.h"       /* TASK25: RM_RTG_STAGE_READY_* */
+#include "header/rm_rtgate.h"       /* TASK25: RM_RTG_STAGE_* */
 #include "header/rm_rtwater.h"
 #include "header/rm_rttemporal.h"   /* TASK110 slice 3a: rmb_rtt_denoise_on */
 #include "header/rmb_internal.h"
@@ -158,14 +158,15 @@ static unsigned long slot_tw[RMB_FRAMES_IN_FLIGHT], slot_th[RMB_FRAMES_IN_FLIGHT
 static unsigned long slot_w[RMB_FRAMES_IN_FLIGHT], slot_h[RMB_FRAMES_IN_FLIGHT];    /* TASK126 slice 6: the drawn size */
 
 /*
- * TASK25: the render stage (rm_rtwater_rs.metal): the trace as a fragment
- * pass over the two outputs at the traced size. Its pipelines, one for
- * each value of r_rt_water_hits, are made together at the first view that
- * asks; rs_refused latches a failure until the pass is closed. rs_want is
- * one view's (rmb_rtw_set_stage), taken by its trace.
+ * TASK25: the render stage (rm_rtwater_rs.metal; FIX364: rmb_rt.m's rule):
+ * the trace as a fragment pass over the two outputs at the traced size. Its
+ * pipelines, one for each value of r_rt_water_hits, are made together.
  */
-static id<MTLRenderPipelineState> rs_pipe[2];
-static int rs_refused, rs_want;
+static rmb_rtstage_t stage = {
+	.fx = "water",
+	.fs = { @"rm_fragment_rtw_trace_rs", @"rm_fragment_rtw_trace_ws_rs" },
+	.fmt = { { MTLPixelFormatRGBA8Unorm, MTLPixelFormatR32Float }, { MTLPixelFormatRGBA8Unorm, MTLPixelFormatR32Float } }
+};
 static int slot_rs[RMB_FRAMES_IN_FLIGHT];      /* the slot's frame took the render stage */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
@@ -526,11 +527,10 @@ rmb_rtw_close(void)
 		RMB_RTW_SET(compact_lo_pipe, nil);
 		RMB_RTW_SET(blur_lo_pipe, nil);
 		RMB_RTW_SET(up_pipe, nil);
-		RMB_RTW_SET(rs_pipe[0], nil);
-		RMB_RTW_SET(rs_pipe[1], nil);
 		rmb_rtw_close_ws();
 	}
 
+	rmb_rt_stage_close(&stage);
 	prep_div = 1;
 	lo_refused = 0;
 	blur_on = blur_bad = blurred = 0;
@@ -539,7 +539,6 @@ rmb_rtw_close(void)
 	made_ws = 0;
 	list_cap = shade_n = 0;
 	view_set = traced = forward = shown = marked = 0;
-	rs_want = rs_refused = 0;
 	tex_n = lm_tid = sky_set = nlights = 0;
 	ndone = 0;
 }
@@ -709,7 +708,7 @@ rmb_rtw_prepare(unsigned long w, unsigned long h, int ws, unsigned div)
 void
 rmb_rtw_set_view(const rm_rtw_view_t *v)
 {
-	view_set = shown = marked = rs_want = 0;
+	view_set = shown = marked = 0;
 
 	if (!rtw_open || !v)
 	{
@@ -720,86 +719,16 @@ rmb_rtw_set_view(const rm_rtw_view_t *v)
 	view_set = 1;
 }
 
-/* TASK25: refuses the render stage until the pass is closed: said once, the pipelines released */
-static void
-rmb_rtw_rs_refuse(const char *what, const char *why)
-{
-	rs_refused = 1;
-
-	@autoreleasepool
-	{
-		RMB_RTW_SET(rs_pipe[0], nil);
-		RMB_RTW_SET(rs_pipe[1], nil);
-	}
-
-	fprintf(stderr, "ref_metal: rt water: no render-stage pass: %s%s%s; the compute dispatch runs\n", what, why ? ": " : "",
-			why ? why : "");
-}
-
-/* TASK25: the render stage's two pipelines, made once; 0 when they cannot be */
-static int
-rmb_rtw_rs_ready(void)
-{
-	int i;
-
-	if (rs_refused || (rs_pipe[0] && rs_pipe[1]))
-	{
-		return !rs_refused;
-	}
-
-	if (!rmb_device.supportsRaytracingFromRender)
-	{
-		rmb_rtw_rs_refuse("the device has no supportsRaytracingFromRender", NULL);
-		return 0;
-	}
-
-	@autoreleasepool
-	{
-		for (i = 0; i < 2; i++)
-		{
-			NSString *fs = i ? @"rm_fragment_rtw_trace_ws_rs" : @"rm_fragment_rtw_trace_rs";
-			MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
-			NSError *e = nil;
-
-			d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_fullscreen"];
-			d.fragmentFunction = [rmb_library() newFunctionWithName:fs];
-			d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
-			d.colorAttachments[1].pixelFormat = MTLPixelFormatR32Float;
-			RMB_RTW_SET(rs_pipe[i], (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, &e) : nil);
-
-			if (!rs_pipe[i])
-			{
-				rmb_rtw_rs_refuse(fs.UTF8String, e ? e.localizedDescription.UTF8String : "no such function");
-				return 0;
-			}
-		}
-	}
-
-	return 1;
-}
-
 int
 rmb_rtw_set_stage(int render)
 {
-	rs_want = 0;
+	return rmb_rt_stage_set(&stage, render, rtw_open, 3u);
+}
 
-	if (!render)
-	{
-		return RM_RTG_STAGE_READY_NO;
-	}
-
-	if (!rtw_open)
-	{
-		return RM_RTG_STAGE_READY_CLOSED;
-	}
-
-	if (!rmb_rtw_rs_ready())
-	{
-		return RM_RTG_STAGE_READY_PASS;
-	}
-
-	rs_want = 1;
-	return RM_RTG_STAGE_READY_YES;
+int
+rmb_rtw_ran(void)
+{
+	return stage.ran;
 }
 
 void
@@ -1306,10 +1235,8 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
  * triangle over the trace's two outputs at the traced size, with the
  * kernels' bindings (the list's, 16, apart: the fragment makes the list's
  * test itself), then below divisor 1 the blur and the upsample the
- * compute path dispatches. 1 when it was encoded; 0 with nothing drawn,
- * the compute dispatch then running in its place; -1 when the pass was
- * drawn and the upsample could not be encoded: no reflections this frame
- * (the counts hold the pass's, which a dispatch would add to).
+ * compute path dispatches. 0 when either could not be encoded, and the
+ * dispatch can take its place; -1 when it cannot either.
  */
 static int
 rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int timed, int ws, id<MTLTexture> target,
@@ -1319,38 +1246,15 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	const rmb_rtw_lo_t lov = { prep_div, { 0, 0, 0 } };
 	const uint32_t ns = (uint32_t)shade_n;
 	const NSUInteger cofs = (NSUInteger)slot * RMB_RTW_SLOT * sizeof(uint32_t), sofs = (NSUInteger)slot * RMB_RTW_SAMPLES;
-	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-	id<MTLRenderCommandEncoder> re;
-	id<MTLComputeCommandEncoder> ce;
-
-	rp.colorAttachments[0].texture = lo ? t_refl_lo : t_refl;
-	rp.colorAttachments[1].texture = lo ? t_wdist_lo : t_wdist;
-
-	for (int i = 0; i < 2; i++)
-	{
-		rp.colorAttachments[i].loadAction = MTLLoadActionDontCare;
-		rp.colorAttachments[i].storeAction = MTLStoreActionStore;
-	}
-
-	/* the fragment stage's start (rmb_rtsun.m says why) and end, or below divisor 1 the upsample's end, in the slot's first two samples */
-	if (timed)
-	{
-		rp.sampleBufferAttachments[0].sampleBuffer = samples;
-		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
-		rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = sofs;
-		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = lo ? MTLCounterDontSample : sofs + 1;
-	}
-
-	re = [cmd renderCommandEncoderWithDescriptor:rp];
+	id<MTLRenderCommandEncoder> re = rmb_rt_stage_pass(&stage, ws, cmd, fno, lo ? t_refl_lo : t_refl,
+			lo ? t_wdist_lo : t_wdist, samples, sofs, lo ? MTLCounterDontSample : sofs + 1, 10);
 
 	if (!re)
 	{
 		return 0;
 	}
 
-	if (!rmb_fmt_bind(re, rs_pipe[ws]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, 10, 11) ||
-		!rmb_rt_bind_materials_fragment(re, 4, 5) || !rmb_rt_bind_geometry_fragment(re, 7, 8, 9))
+	if (!rmb_rt_bind_materials_fragment(re, 4, 5) || !rmb_rt_bind_geometry_fragment(re, 7, 8, 9))
 	{
 		[re endEncoding];
 		return 0;
@@ -1383,35 +1287,29 @@ rmb_rtw_trace_rs(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	rmb_counts.draws++;
 	[re endEncoding];
 
-	if (!lo)
+	if (lo)
 	{
-		return 1;
-	}
+		id<MTLComputeCommandEncoder> ce = rmb_rt_stage_up(cmd, samples, sofs + 1);
 
-	{
-		MTLComputePassDescriptor *cp = [MTLComputePassDescriptor computePassDescriptor];
-
-		if (timed)
+		/*
+		 * the dispatch's compaction appends to its list at the count the pass
+		 * raised (RM_RTW_C_LISTED): from there it would drop the pixels past
+		 * the list's end and trace what an earlier frame left at its start
+		 */
+		if (!ce)
 		{
-			cp.sampleBufferAttachments[0].sampleBuffer = samples;
-			cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample;
-			cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = sofs + 1;
+			return rmb_rt_stage_undo(cmd, counts, cofs, RMB_RTW_SLOT * sizeof(uint32_t)) ? 0 : -1;
 		}
 
-		ce = [cmd computeCommandEncoderWithDescriptor:cp];
+		/* what the blur and the upsample read of the trace's bindings (rmb_rtw_bind_trace, rmb_rtw_lo_bind) */
+		[ce setBytes:&view length:sizeof(view) atIndex:0];
+		[ce setBuffer:counts offset:cofs atIndex:6];
+		[ce setBytes:&lov length:sizeof(lov) atIndex:17];
+		rmb_rtw_lo_up(ce, depth, normal, material, depth.width, depth.height);
+		[ce endEncoding];
 	}
 
-	if (!ce)
-	{
-		return -1;
-	}
-
-	/* what the blur and the upsample read of the trace's bindings (rmb_rtw_bind_trace, rmb_rtw_lo_bind) */
-	[ce setBytes:&view length:sizeof(view) atIndex:0];
-	[ce setBuffer:counts offset:cofs atIndex:6];
-	[ce setBytes:&lov length:sizeof(lov) atIndex:17];
-	rmb_rtw_lo_up(ce, depth, normal, material, depth.width, depth.height);
-	[ce endEncoding];
+	stage.ran = RM_RTG_STAGE_RENDER;
 	return 1;
 }
 
@@ -1531,10 +1429,10 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 	id<MTLCommandBuffer> cmd;
 	const NSUInteger w = depth.width, h = depth.height;
 	const int ws = made_ws;
-	const int rs_asked = rs_want;   /* TASK25: this view's trace on the render stage (rmb_rtw_set_stage) */
-	int slot, timed, rs = 0;
+	const int asked = rmb_rt_stage_begin(&stage);   /* TASK25: this view's trace on the render stage (rm_rtg_stage_water) */
+	int slot, timed, rs;
 
-	traced = forward = shown = blurred = rs_want = 0;
+	traced = forward = shown = blurred = 0;
 
 	if (!rtw_open || !view_set || !target || !depth || !normal || !material)
 	{
@@ -1594,10 +1492,7 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		 */
 		memset((uint32_t *)counts.contents + slot * RMB_RTW_SLOT, 0, RMB_RTW_SLOT * sizeof(uint32_t));
 
-		if (rs_asked)
-		{
-			rs = rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material);
-		}
+		rs = asked ? rmb_rtw_trace_rs(cmd, fno, slot, timed, ws, target, depth, normal, material) : 0;
 
 		if ((rs < 0) || (!rs && !(ws ? rmb_rtw_trace_ws : rmb_rtw_trace_ss)(cmd, fno, slot, timed, target, depth, normal,
 			material)))
@@ -1605,10 +1500,9 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 			return 0;
 		}
 
-		/* TASK25: the compute dispatch ran where the pass could not; a frame neither can bind refuses neither */
-		if (rs_asked && !rs)
+		if (!rs)
 		{
-			rmb_rtw_rs_refuse("the pass could not be bound", NULL);
+			rmb_rt_stage_dispatched(&stage, asked);
 		}
 
 		/* TASK126 slice 5: below divisor 1 the blur ran at the traced size, before the upsample wrote t_refl */
@@ -1616,7 +1510,7 @@ rmb_rtw_trace(id<MTLTexture> target, id<MTLTexture> depth, id<MTLTexture> normal
 		slot_pending[slot] = 1;
 		slot_timed[slot] = timed;
 		slot_ws[slot] = ws;
-		slot_rs[slot] = rs;
+		slot_rs[slot] = (stage.ran == RM_RTG_STAGE_RENDER);
 		slot_frame[slot] = fno;
 		slot_pixels[slot] = (unsigned long)(w * h);
 		slot_div[slot] = prep_div;

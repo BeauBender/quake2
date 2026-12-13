@@ -48,7 +48,6 @@ static cvar_t *r_rt_ao_show;
 static cvar_t *r_rt_ao_scale;   /* TASK157: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_ao_rays;    /* TASK157: the rays a traced pixel */
 static cvar_t *r_rt_stats_ref;
-static cvar_t *r_rt_stage;      /* TASK61 slice 2: 1 asks for the render stage (development; default 0) */
 
 static int ao_device;           /* rmb_caps_t.raytracing */
 static int ao_path;             /* TASK61: the gate's path for this device (rm_rtg_decide) */
@@ -57,6 +56,8 @@ static int ao_opened;           /* rmb_rtao_open succeeded */
 static int ao_refused;          /* it failed in this context: not tried again */
 static int ao_active;           /* this frame traces the AO */
 static int ao_viewed;           /* RM_RTAO_View handed this frame's view to the back end */
+static int ao_stage, ao_why;    /* FIX362: that view's stage and reason, and its divisor, for the line (RM_RTAO_Drawn) */
+static unsigned ao_div;
 static unsigned long ao_count;  /* the views traced, the noise's frame without a seed */
 
 /*
@@ -169,7 +170,6 @@ RM_RTAO_Init(const rmb_caps_t *caps)
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_temporal = ri.Cvar_Get("r_rt_temporal", "0.9", CVAR_ARCHIVE);
 	r_rt_temporal_reference = ri.Cvar_Get("r_rt_temporal_reference", "0", 0);
-	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rm_rtt_state_reset(&rtt_state);
 	ao_device = caps->raytracing != 0;
 	ao_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
@@ -317,7 +317,8 @@ RM_RTAO_View(const rm_view_t *view)
 	/*
 	 * TASK61 slice 2: the queries in the resolve, or the compute dispatch
 	 * (rm_rtg_stage_ao, after the shadows' View chose theirs), as the back
-	 * end took it (rm_rtg_stage_taken), and a line when that changes
+	 * end took it (rm_rtg_stage_taken); the line when that changes is
+	 * RM_RTAO_Drawn's
 	 */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
@@ -329,25 +330,40 @@ RM_RTAO_View(const rm_view_t *view)
 		 * AO's light), so the AO joins only a resolve that holds them
 		 */
 		const int rts_rs = rm_rtg_stage_in_resolve(rts, RM_RTS_StageDiv());
-		const int asked = rm_rtg_stage_ao(RM_Effect(r_rt_stage), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
+		const int asked = rm_rtg_stage_ao(RM_RT_StageAsked(), ao_path, (unsigned)div, rmb_rtao_denoises(), acc,
 				(int)v.show, RM_RTSun_Active(), (rts != RM_RTG_STAGE_NONE) && !rts_rs, &why);
 		const int ready = rmb_rtao_set_stage(asked == RM_RTG_STAGE_RENDER, rts_rs);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 
-		/* slice 3: and when the render line's divisor goes above 1 or back (rm_rtg_stage_key): it says where the queries ran */
-		if (rm_rtg_stage_key(stage, why, (unsigned)div) != ao_stage_said)
-		{
-			char line[RM_STATS_LINE];
-
-			ao_stage_said = rm_rtg_stage_key(stage, why, (unsigned)div);
-
-			if (rm_rtg_stage_ao_format(stage, why, (unsigned)div, line, sizeof(line)))
-			{
-				R_Printf(PRINT_ALL, "%s\n", line);
-			}
-		}
+		ao_stage = stage;
+		ao_why = why;
+		ao_div = (unsigned)div;
 	}
 
 	ao_viewed = 1;
 	ao_count++;
+}
+
+/*
+ * The line of the view's stage, when it changes, after the resolve, as the
+ * shadows' (FIX362). TASK61 slice 3: and when the render line's divisor
+ * goes above 1 or back (rm_rtg_stage_key): it says where the queries ran
+ */
+void
+RM_RTAO_Drawn(void)
+{
+	const int key = rm_rtg_stage_key(ao_stage, ao_why, ao_div);
+	char line[RM_STATS_LINE];
+
+	if (!ao_viewed || !rm_rtg_stage_due(ao_stage, rmb_rtao_ran(), key, ao_stage_said))
+	{
+		return;
+	}
+
+	ao_stage_said = key;
+
+	if (rm_rtg_stage_ao_format(ao_stage, ao_why, ao_div, line, sizeof(line)))
+	{
+		R_Printf(PRINT_ALL, "%s\n", line);
+	}
 }
