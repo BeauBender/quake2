@@ -945,24 +945,41 @@ outside every git work tree (say `/path/to/artifacts`). Each run writes
 uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
 itself is unchanged; the store is still whatever `PINS_STORE` names.
 
-`scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]` deletes the
+`scripts/pins-prune.sh [--apply] [ROOT]` deletes the
 stores of closed cards. `ROOT` is the root of the per-card folders;
 without it the script reads `PINS_CARD_ROOT`, and with neither it stops
 with status 2, as it does for an empty `ROOT` argument. There is no other
 default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
 card id (capital letters then digits, `TASK319`) and the one GitHub issue
-labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+labelled `id:<ID>` was closed as completed more than 30 minutes ago,
+which `gh issue list` tells it. Everything
 else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
 does every folder whose name is no card id. Without `--apply` it is a dry
 run. It prints one line a store with its size (`would delete`, `deleted`,
 or `kept` and why) and a summary.
+
+The 30 minutes are there because a close can be undone: the job of
+`.github/workflows/card-acceptance.yml`, which may run 5 minutes, reopens
+a card closed without verdicts. The other 25 are a margin for its wait
+for a runner and for this host's clock. A card closed as not planned or
+as a duplicate keeps its store, as does a card with no issue or with more
+than one.
+
+A store that a pins run may be writing is kept too. `pins.sh record` and
+`replay` hold the host lock while they run, so each deletion takes that
+lock, for every resource and without waiting: while any job holds it, the
+store waits for a later prune. A run with `BENCH_LOCK=0` holds no lock;
+for that one, a store with anything written in it in the last 30 minutes
+is kept. A dry run checks neither, so it can name a store that `--apply`
+keeps.
 
 It deletes nothing when the root is `/`, `$HOME`, a folder that holds
 `$HOME`, inside a git work tree, not owned by the user running it, or
 group- or other-writable. It keeps a store that is a symbolic link, holds
 one anywhere, is inside a git work tree or resolves outside
 `<ROOT>/<ID>/pins`; whose card folder or `pins` folder is not owned by
-the user or is group- or other-writable; or whose issue `gh` cannot read.
+the user or is group- or other-writable; or whose issue, or its closing
+time, `gh` cannot read.
 Status: 0 done, 1 a store refused or a `gh` error, 2 a refused root or a
 usage error.
 
@@ -978,11 +995,6 @@ are out of scope: a process running as the same user, which can delete
 the files itself, and a writer in a folder above the root, which can move
 the whole root; keep the root under folders only you can write.
 
-`--settle SECONDS` (0 to 99) asks again about a store kept only because
-its card read open, every 2 seconds, until the card reads closed or the
-seconds have passed. GitHub closes a merged pull request's card a second
-or two after the merge, so a prune that runs right after it needs this.
-
 The repository whose issues it reads is the `origin` remote of its
 checkout; `PINS_PRUNE_REPO=owner/name` names another, and `gh`'s own
 variables (`GH_HOST`, `GH_TOKEN`) pick the host and account that answer.
@@ -991,7 +1003,7 @@ closed; that is the same user who could delete the stores by hand.
 
 On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
 `.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
---apply --settle 10` after a successful Bash call in a Claude Code
+--apply` after a successful Bash call in a Claude Code
 session whose command merges a pull request: `gh pr merge`, with `gh`
 bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 -R owner/name merge 12`), or the dev-loop merge queue's `merge-queue.sh
@@ -999,14 +1011,20 @@ bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 matches the command's text and does not parse the shell, so `gh pr merge
 --help`, or those words in an `echo` or a commit message, run the prune
 too. That is harmless: what the prune deletes depends only on which
-cards are closed, never on what ran it. The settle lets the merged card's
-store go on the same merge in the common case; a card still open after
-it waits for the next merge, and every run also catches up on any other
-closed card's store an earlier run missed. The prune has 90 s, the settle
-included (the hook's own timeout is 120 s); a failure prints one line and
-never changes the merge. A `gh` or `rm` the prune started that outlives
-the bound writes only to a pipe or to `/dev/null`, so it does not hold
-the hook's output open. With `PINS_CARD_ROOT` unset the hook does nothing.
+cards are closed, never on what ran it. A merge by a command of another
+name runs no prune, and nothing says so. The merged card closed seconds
+ago, so its store goes at a later merge; every run takes the stores of all
+cards closed long enough.
+
+The hook runs the prune only from a main checkout (not a linked worktree)
+in which the hook, `scripts/pins-prune.sh`, `scripts/lib` and
+`scripts/bench` hold what `origin/main` holds after a fetch, whatever the
+branch; otherwise it prints one line. So a checkout behind a `main` that
+changed one of them does not prune until it is updated. The prune has
+75 s (the hook's own timeout is 120 s) under the process supervisor,
+which then stops it and every `gh` or `rm` it started; a failure prints
+one line and never changes the merge. With `PINS_CARD_ROOT` unset the
+hook does nothing.
 `tests/check-pins-prune.sh` tests the script and the hook.
 
 ## Evidence for a pull request
