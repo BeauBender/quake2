@@ -204,7 +204,7 @@ printf 'set timedemo 1\nset r_rt_shadows 1\n' > "$tmp/scen/rt-shadows.cfg"
 cvl() { printf '%s\n' '*    r_metalfx "0"' "     r_metalfx_modes \"$1\"" '*    r_metalfx_scale "0"' '*    r_metalfx_interp "0"' \
     '     timedemo "0"' '     r_drawworld "1"'; }
 { cvl 3; echo 'ref_metal: warning r_rt_denoiser "1"'; echo 'Unknown command "r_rt_denoiser"'; echo '5 cvars'; } > "$tmp/cv-absent"
-{ cvl 31; echo '*    r_validation "0"'; echo '     r_rt_denoiser "0"'; echo '     r_rt_shadows "0"'; echo '12 cvars'; } > "$tmp/cv-present"
+{ cvl 31; echo '*    r_validation "0"'; echo '     r_rt_denoiser "0"'; echo '     r_rt_shadows "0"'; echo '     r_rt_sun "0"'; echo '13 cvars'; } > "$tmp/cv-present"
 { cvl 1099511627779; echo '12 cvars'; } > "$tmp/cv-big"
 { cvl 31; echo '     r_rt_shadows "0"'; for i in $(seq 1 70); do echo "     r_rt_w$i \"0\""; done; } > "$tmp/cv-wide"
 { cvl 31; echo '     r_rt_other "5"'; echo '*    r_rt_arch "2"'; echo '*    r_metalfx_modes "7"'; echo '*  - r_rt_fixed "1"'; echo '     r_rt_shadows "0"'; echo '     r_rt_denoiser "0"'; } > "$tmp/cv-defaults"
@@ -279,10 +279,12 @@ interp_line=$(sed -n 's/^1 \(ref_metal: r_metalfx_interp 1 has no frame generati
   echo 'for n in 60 120 180; do cp "$src" "$d/$name-$n.tga" || exit 1; done'
   echo 'echo "Metal API Validation Enabled" > "$d/engine.log"'
   # as the engine and the real record do (FIX365): mode 3 without an effect logs its line, which the scenario must name
-  # word for word, and a scenario that names a line which is not logged is refused too. MFX_STUB_REFUSE: the records
+  # word for word, and a scenario that names a line which is not logged is refused too. The sun is an effect (FIX370), but
+  # not on a map with too little sky: MFX_STUB_LOWSKY=1. MFX_STUB_REFUSE: the records
   # (a case pattern) whose scaler cannot be made, with MFX_STUB_SAID for the words of the refusal
   echo 'cfg="$(dirname "$0")/pins/scenarios/$name.cfg"; want=$(sed -n "s|^// log-line ||p" "$cfg"); said='
-  echo "if grep -q '^set r_metalfx 3\$' \"\$cfg\" && ! grep -q '^set r_rt_shadows 1\$' \"\$cfg\"; then said='$mode3_line'; fi"
+  echo 'sun="^set r_rt_sun 1\$"; [ -z "${MFX_STUB_LOWSKY:-}" ] || sun="^no sun"'
+  echo "if grep -q '^set r_metalfx 3\$' \"\$cfg\" && ! grep -q -e '^set r_rt_shadows 1\$' -e \"\$sun\" \"\$cfg\"; then said='$mode3_line'; fi"
   echo "if grep -q '^set r_metalfx_interp 1\$' \"\$cfg\"; then said=\"\${said:+\$said; }$interp_line\"; fi"
   echo '[ -z "$said" ] || echo "$said" >> "$d/engine.log"'
   echo 'case $name in ${MFX_STUB_REFUSE:-/}) want=; said=${MFX_STUB_SAID:-the view is stretched};; esac'
@@ -472,7 +474,7 @@ print(mfx.record_argc(b)); print(b.count("set r_metalfx_scale")); print([l for l
     if has engine; then
     mkdir -p "$w/logs"
     if on probe-ok; then
-    out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-good" "$w/logs" 2>&1); want_has probe-ok "ok 9 cvars" "$out"
+    out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-good" "$w/logs" 2>&1); want_has probe-ok "ok 10 cvars" "$out"
     fi
     if on probe-status; then
     out=$(python3 -I "$HELP" "$d" probe "$tmp/eng-fail" "$w/logs" 2>&1); want_has probe-status "error: the probe run exited with status 1" "$out"
@@ -1041,6 +1043,22 @@ limit" "$out"
     res=$(cut -f1-3 "$w"/om3/metalfx-t1-*/results.tsv 2>/dev/null)
     for n in models rt-one; do want_has e2e-mode3 "native	$n	ok" "$res"; want_has e2e-mode3 "fx3-s50	$n	ok" "$res"; done
     fi
+    # (FIX370) the sun as the only effect: no line is logged, none is named, and the row is measured
+    printf 'set timedemo 1\nset r_rt_sun 1\n' > "$d/../pins/scenarios/rt-sunonly.cfg"
+    if on e2e-mode3-sun; then
+    mkeng "$w/ms" "$tmp/eng-cfg"; mkdir -p "$w/oms"
+    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/ms/quake2" "$w/oms" --scenarios rt-sunonly --only fx3-s50 2>&1); want_rc e2e-mode3-sun 0 $?
+    res=$(cut -f1-3 "$w"/oms/metalfx-t1-*/results.tsv 2>/dev/null)
+    for n in native fx3-s50; do want_has e2e-mode3-sun "$n	rt-sunonly	ok" "$res"; done
+    fi
+    # on a map with too little sky the engine logs the line, which the scenario does not name: an error row with the line
+    if on e2e-mode3-lowsky; then
+    mkeng "$w/ml" "$tmp/eng-cfg"; mkdir -p "$w/oml"
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_STUB_LOWSKY=1 e2e "$w/ml/quake2" "$w/oml" --scenarios rt-sunonly --only fx3-s50 2>&1); want_rc e2e-mode3-lowsky 1 $?
+    res=$(cut -f1-3,18 "$w"/oml/metalfx-t1-*/results.tsv 2>/dev/null)
+    want_has e2e-mode3-lowsky "native	rt-sunonly	ok" "$res"
+    want_has e2e-mode3-lowsky "fx3-s50	rt-sunonly	error	pins.sh record mfxr-rt-sunonly-fx3-s50 failed: pins: the engine logged '$mode3_line'" "$res"
+    fi
     # a device without the denoised scaler reads r_rt_denoiser 2 as 1 and leaves the cvar at 2: that option alone is skipped, with
     # the engine's words
     if on e2e-no-denoiser; then
@@ -1607,6 +1625,8 @@ mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is 
 mutant mode3-undeclared e2e-mode3 py 'return "// log-line " + NO_EFFECT_LINE + "\n" + body' 'return body'
 mutant mode3-any-effect e2e-mode3 py 'all(same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)' 'True'
 mutant mode3-any-mode e2e-mode3 py 'return same_value("3", sets.get("r_metalfx", "0")) and' 'return'
+mutant mode3-sun-forgotten e2e-mode3-sun py '"r_rt_sun", ' ''
+mutant mode3-lowsky-named e2e-mode3-lowsky py '"r_rt_sun", ' ''
 mutant own-line-kept e2e-own-line py 'body = body.replace("// log-line " + NO_EFFECT_LINE + "\n", "")' 'pass'
 mutant own-line-two e2e-own-line py 'elif runs_as_two(body) and' 'elif False and'
 mutant reason-tab e2e-reason-tab py 'cell(why)' 'why'
