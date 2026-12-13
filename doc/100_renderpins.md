@@ -92,8 +92,8 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `hud2d-sharp` | `hud2d` with `metal_2d_sharp 1`: the sharp-bilinear sample of the 2D pictures of the Metal renderer (the others draw it as `hud2d`). At the harness's default 640x480 the 2D scale is 1, so it draws exactly `hud2d`; it tests the switch only at another size: `PINS_WIDTH=2560 PINS_HEIGHT=1440 scripts/pins.sh record metal hud2d-sharp`, judged against `hud2d` at that size, from which it must differ |
 | `hud2d-scale8` | `hud2d` with `r_scale8bittextures 1` |
 | `world-scale8` | `world` with `r_scale8bittextures 1`: the 8-bit world textures scaled up and smoothed |
-| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames |
-| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU |
+| `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames, and `record` refuses the fallback (*What the log says was not drawn* below). `world-metalfx3` names its own line: it is for mode 3 running as 2 without a ray-traced effect |
+| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames, and names the line that says so. A GPU without the frame interpolator logs another line ("is not supported on this device"), so `record` refuses the scenario there |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
 | `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Compare each with its twin: the shadows, both recorded with the same `PINS_SEED`, at `--threshold 0.005`; the AO at `--threshold 0.005`; the sun at 0; the water, both recorded with `PINS_DEMO=water.dm2`, at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
@@ -322,6 +322,37 @@ must log, in its header comment:
   (`doc/040_cvarlist.md`). It has no count of the raster's MD5 draws.
 - A pin recorded before a scenario's line changed has a log without the new
   text, and `compare` refuses it: record the reference again.
+
+### What the log says was not drawn
+
+The Metal renderer says so when something a scenario asked for is not drawn, or is
+drawn another way: a MetalFX scaler that could not be made ("the view is
+stretched"), a device without ray tracing, an effect whose pipelines are missing.
+Such a run is refused by `record`, `replay` and `compare` (both sides), whatever line the scenario
+names and whether it names one (FIX365):
+
+```
+pins: the engine logged 'the view is stretched' (r_metalfx r_metalfx_scale): something world-metalfx2.cfg asks for was not drawn, or was drawn another way; ...
+```
+
+- `fallback_lines` in `scripts/pins.sh` is the table: the cvars, and a text as it
+  stands in the renderer's source. `docs/runbook/FIX365.md` lists lines that look
+  like one and that a run may hold, and why. A card that adds such a line adds its
+  row, and to `fallback_said` one logged line and how often the source prints the
+  text, which the selftest wants for each row.
+- A scenario that is for a fallback names the whole line of it (`// log-line`):
+  that line is then wanted, and any other text of the table still refuses the run.
+  `world-metalfx3` and `world-metalfx-interp` do. Other renderers log no such line, so
+  they cannot record these two.
+- A cvar that a scenario sets and a renderer's source names is in `fallback_lines`, in
+  `feature_lines`, or in `no_fallback` with the reason why it needs no line. The
+  selftest reads the cvars from the scenarios and refuses one that is in none.
+- A pin without its `engine.log` is refused: what it drew is not known.
+- The rule sees what the renderer says. A path that falls back and logs nothing is
+  not seen, nor is an effect that had nothing to draw on that map.
+- The log also holds what the level and the server print. A text printed there can
+  refuse a good run. It cannot hide a line of the renderer, but it can stand in for
+  a `log-line`: record with demos you know.
 
 ### Determinism
 
@@ -945,24 +976,43 @@ outside every git work tree (say `/path/to/artifacts`). Each run writes
 uncompressed frames there, so these stores grow fast. `scripts/pins.sh`
 itself is unchanged; the store is still whatever `PINS_STORE` names.
 
-`scripts/pins-prune.sh [--apply] [--settle SECONDS] [ROOT]` deletes the
+`scripts/pins-prune.sh [--apply] [ROOT]` deletes the
 stores of closed cards. `ROOT` is the root of the per-card folders;
 without it the script reads `PINS_CARD_ROOT`, and with neither it stops
 with status 2, as it does for an empty `ROOT` argument. There is no other
 default. It deletes `<ROOT>/<ID>/pins` only when `<ID>` is a
 card id (capital letters then digits, `TASK319`) and the one GitHub issue
-labelled `id:<ID>` is closed, which `gh issue list` tells it. Everything
+labelled `id:<ID>` was closed as completed more than 30 minutes ago,
+which `gh issue list` tells it. Everything
 else in `<ROOT>/<ID>` (frames sent for review, logs, tools) stays, and so
 does every folder whose name is no card id. Without `--apply` it is a dry
 run. It prints one line a store with its size (`would delete`, `deleted`,
 or `kept` and why) and a summary.
+
+The 30 minutes are there because a close can be undone: the job of
+`.github/workflows/card-acceptance.yml`, which may run 5 minutes, reopens
+a card closed without verdicts. Only an account with triage or write
+access to the repository can set the `id:` label, so nobody else's issue
+counts. The other 25 minutes are a margin for its wait
+for a runner and for this host's clock. A card closed as not planned or
+as a duplicate keeps its store, as does a card with no issue or with more
+than one.
+
+A store that a pins run may be writing is kept too. `pins.sh record` and
+`replay` hold the host lock while they run, so each deletion takes that
+lock, for every resource and without waiting: while any job holds it, the
+store waits for a later prune. A run with `BENCH_LOCK=0` holds no lock;
+for that one, a store with anything written in it in the last 30 minutes
+is kept. A dry run checks neither, so it can name a store that `--apply`
+keeps.
 
 It deletes nothing when the root is `/`, `$HOME`, a folder that holds
 `$HOME`, inside a git work tree, not owned by the user running it, or
 group- or other-writable. It keeps a store that is a symbolic link, holds
 one anywhere, is inside a git work tree or resolves outside
 `<ROOT>/<ID>/pins`; whose card folder or `pins` folder is not owned by
-the user or is group- or other-writable; or whose issue `gh` cannot read.
+the user or is group- or other-writable; or whose issue, or its closing
+time, `gh` cannot read.
 Status: 0 done, 1 a store refused or a `gh` error, 2 a refused root or a
 usage error.
 
@@ -978,11 +1028,6 @@ are out of scope: a process running as the same user, which can delete
 the files itself, and a writer in a folder above the root, which can move
 the whole root; keep the root under folders only you can write.
 
-`--settle SECONDS` (0 to 99) asks again about a store kept only because
-its card read open, every 2 seconds, until the card reads closed or the
-seconds have passed. GitHub closes a merged pull request's card a second
-or two after the merge, so a prune that runs right after it needs this.
-
 The repository whose issues it reads is the `origin` remote of its
 checkout; `PINS_PRUNE_REPO=owner/name` names another, and `gh`'s own
 variables (`GH_HOST`, `GH_TOKEN`) pick the host and account that answer.
@@ -991,7 +1036,7 @@ closed; that is the same user who could delete the stores by hand.
 
 On a host whose environment sets `PINS_CARD_ROOT`, the PostToolUse hook
 `.claude/hooks/pins-prune-after-merge.sh` runs `scripts/pins-prune.sh
---apply --settle 10` after a successful Bash call in a Claude Code
+--apply` after a successful Bash call in a Claude Code
 session whose command merges a pull request: `gh pr merge`, with `gh`
 bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 -R owner/name merge 12`), or the dev-loop merge queue's `merge-queue.sh
@@ -999,14 +1044,20 @@ bare or by a path and with flags allowed between `pr` and `merge` (`gh pr
 matches the command's text and does not parse the shell, so `gh pr merge
 --help`, or those words in an `echo` or a commit message, run the prune
 too. That is harmless: what the prune deletes depends only on which
-cards are closed, never on what ran it. The settle lets the merged card's
-store go on the same merge in the common case; a card still open after
-it waits for the next merge, and every run also catches up on any other
-closed card's store an earlier run missed. The prune has 90 s, the settle
-included (the hook's own timeout is 120 s); a failure prints one line and
-never changes the merge. A `gh` or `rm` the prune started that outlives
-the bound writes only to a pipe or to `/dev/null`, so it does not hold
-the hook's output open. With `PINS_CARD_ROOT` unset the hook does nothing.
+cards are closed, never on what ran it. A merge by a command of another
+name runs no prune, and nothing says so. The merged card closed seconds
+ago, so its store goes at a later merge; every run takes the stores of all
+cards closed long enough.
+
+The hook runs the prune only from a main checkout (not a linked worktree)
+in which the hook, `scripts/pins-prune.sh`, `scripts/lib` and
+`scripts/bench` hold what `origin/main` holds, compared before any of them
+runs and again after a fetch, whatever the branch; otherwise it prints one line. So a checkout behind a `main` that
+changed one of them does not prune until it is updated. The prune has
+75 s (the hook's own timeout is 120 s) under the process supervisor,
+which then stops it and every `gh` or `rm` it started; a failure prints
+one line and never changes the merge. With `PINS_CARD_ROOT` unset the
+hook does nothing.
 `tests/check-pins-prune.sh` tests the script and the hook.
 
 ## Evidence for a pull request
