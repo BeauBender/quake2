@@ -414,10 +414,18 @@ t_logline() {
 	return $bad
 }
 
+# t_fallback <tree>: the pins selftest's case of the lines that say what was not drawn (st_fallback_line)
+t_fallback() {
+	bad=0
+	BENCH_LOCK=0 /bin/bash "$1/scripts/pins.sh" selftest fallback_line > "$tmp/fallback.out" 2>&1 ||
+		fail "the pins selftest case fallback_line failed: $(grep -m1 'FAIL' "$tmp/fallback.out")"
+	return $bad
+}
+
 # ---- the tree ----------------------------------------------------------
 tree "$tmp/real"
 failed=
-for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit t_logline; do
+for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit t_logline t_fallback; do
 	if "$_test" "$tmp/real"; then
 		echo "$me: ok   $_test"
 	else
@@ -513,8 +521,25 @@ mutant feature-stage-any pins.sh 'if (r == "one") exit !((v >= 1) &&' 'if (r == 
 mutant feature-effect-off pins.sh '! cvar_reads "$cfg" "r_rt_$fx" effect || pat=' 'pat=' t_logline
 mutant feature-double pins.sh 'BEGIN { v = f32(v + 0)' 'BEGIN { v += 0' t_logline
 mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;' t_logline
+# FIX365: the lines that say that something was not drawn, and the cvars that need none
+mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
+mutant fallback-row-dropped pins.sh 'r_rt_sun|; no sun
+' '' t_fallback
+mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
+mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
+mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
+mutant fallback-cut pins.sh 'if (cut != "") look(cut $0)' '' t_fallback
+mutant fallback-cut-kept pins.sh 'else if (p == 0) cut = ""' '' t_fallback
+mutant fallback-any-part pins.sh 'if (index(ENVIRON["want"], t[i])) w = ' 'w = ' t_fallback
+mutant fallback-line-skipped pins.sh 'while (w != "" && (p = index(l, w))) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w))' 'if (w != "" && index(l, w)) return' t_fallback
+mutant fallback-undeclared-mode pins/scenarios/world-metalfx3.cfg '// log-line ref_metal' '// ref_metal' t_fallback
+mutant fallback-undeclared-interp pins/scenarios/world-metalfx-interp.cfg '// log-line ref_metal' '// ref_metal' t_fallback
+mutant fallback-cvar-forgotten pins.sh 'r_rt_gunshadow|puts' 'r_rt_gunshadows|puts' t_fallback
+mutant fallback-cvar-passed pins.sh 'and no reason in no_fallback"; bad=1' 'and no reason in no_fallback"' t_fallback
+mutant fallback-cvar-unset pins.sh 'which no scenario sets"; bad=1' 'which no scenario sets"' t_fallback
+mutant fallback-cvar-twice pins.sh 'and has a line too"; bad=1' 'and has a line too"' t_fallback
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (8 tests, $nmut mutants caught)"
+echo "$me: ok (9 tests, $nmut mutants caught)"

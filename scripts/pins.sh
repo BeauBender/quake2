@@ -3143,6 +3143,9 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     printf '%s%s\n' 'own text' "$s" > "$tmp/log"
     [ -n "$(said_fallback "$tmp/log" "own text")" ] && [ -n "$(said_fallback "$tmp/log" "the view is")" ] ||
         st_fail "a fallback beside the scenario's text must be caught" || return 1
+    line='ref_metal: r_metalfx 3 (temporal denoised) runs without a ray-traced effect as 2 (temporal)'
+    printf '%s%s\n' "$line" "$s" > "$tmp/log"
+    [ "$(said_fallback "$tmp/log" "$line")" = "$(head -n 1 <<< "$fallback_lines")" ] || st_fail "another fallback beside the one the scenario names must be caught" || return 1
     # record, replay and both sides of compare
     id=$(run_id world 1); d="$PINS_STORE/world/metal/$id"
     for n in 1 2; do (FAKE_LOG=fine cmd_record metal world --run $n) >/dev/null 2>&1 || st_fail "a run that says nothing must pass" || return 1; done
@@ -3173,6 +3176,12 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     echo "set r_vsync 1" >> "$tmp/feat/world.cfg"
     rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a renderer's cvar in no table must be refused"; return 1; }
     case $rep in *"a scenario sets r_vsync, a renderer's cvar with no line"*) ;; *) st_fail "the refusal must name the cvar, got: $rep"; return 1;; esac
+    rm "$tmp/feat"/rt-water*.cfg
+    rep=$(check_fallback_cvars "$tmp/feat") && { st_fail "a no_fallback cvar that no scenario sets must be refused"; return 1; }
+    case $rep in *"no_fallback names r_rt_water_normal, which no scenario sets"*) ;; *) st_fail "the refusal must name the cvar no scenario sets, got: $rep"; return 1;; esac
+    local no_fallback="$no_fallback"$'\n''r_md5|x'
+    rep=$(check_fallback_cvars "$root/scripts/pins/scenarios") && { st_fail "a cvar in two tables must be refused"; return 1; }
+    [ "$rep" = "pins: r_md5 is in no_fallback and has a line too" ] || st_fail "the refusal must name the cvar in both, got: $rep" || return 1
     rm -f "$tmp/scen/world.cfg"
 }
 st_timeout() { # C-I2c: fake-hang exits 0 on TERM, like the engine; only the timeout flag can fail the record
