@@ -39,13 +39,15 @@ there, and the move would have hidden the change in the diff.
 
 ## The fallback
 
-A pipeline that cannot be made, or a pass that cannot be bound, says so once on stderr, releases its
-pipelines and is not tried again until the water pass closes (`vid_restart`, `r_rt_water 0`). The
-compute dispatch draws that same frame. Where the dispatch cannot be bound either, or the upsample has
-no encoder, the frame has no reflections, nothing is refused and the next frame tries again. The
-console's line comes with that view for a pipeline and with the next for a pass that was not bound:
-`ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could
-not be made; the reason is on stderr)`.
+A pipeline that cannot be made, or a pass or its upsample that cannot be bound or encoded, says so once
+on stderr, releases its pipelines and is not tried again until the water pass closes (`vid_restart`,
+`r_rt_water 0`). The compute dispatch draws that same frame. Where the dispatch cannot be bound either, or
+the counts of a pass that was drawn without its upsample cannot be zeroed before it, the frame has no
+reflections, nothing is refused and the next frame tries again. The console's line comes
+with that view for a pipeline and with the next for a pass that was not bound:
+`ref_metal: rt water: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is
+on stderr)`. The water's was the first; [FIX364](FIX364.md) made it the rule of all four effects, in one
+helper.
 
 ## `r_rt_stats 2`
 
@@ -151,8 +153,9 @@ first lane that is not one adds the sums.
 Both pipelines are made at the first view that asks. Where one cannot be, stderr says so once, both are
 released, nothing is tried again until the sun's pass closes (`vid_restart`, `r_rt_sun 0`, a map under 2 % sky), and the rule's answer for
 that same view is the compute dispatch, so the console's line and the frame agree:
-`ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size could not
-be made; the reason is on stderr)`.
+`ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on
+stderr)`. Since [FIX364](FIX364.md) a pass or an upsample that cannot be encoded ends the same way, with
+the dispatch drawing that frame; before, that frame had no sun and nothing was said.
 
 A scene that cannot be bound is no fallback: `rmb_rt_bind_scene_fragment` refuses on the conditions
 `rmb_rt_bind_scene` refuses on, so the dispatch could not bind it either. That frame has no sun, as on

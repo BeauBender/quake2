@@ -51,6 +51,7 @@ _Static_assert(offsetof(daliasframe_t, verts) == RM_MD2_FRAME_HEADER, "a frame's
 
 static cvar_t *r_rt_stats;
 static cvar_t *r_rt_gunshadow;
+static cvar_t *r_rt_stage;      /* 1 asks for the render stage (development; default 0), read by RM_RT_StageAsked alone (FIX364) */
 
 static int rt_device;           /* rmb_caps_t.raytracing */
 static int rt_opened;           /* rmb_rt_open succeeded */
@@ -132,6 +133,7 @@ RM_RT_Init(const rmb_caps_t *caps)
 {
 	r_rt_stats = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_gunshadow = ri.Cvar_Get("r_rt_gunshadow", "0", CVAR_ARCHIVE);
+	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rt_device = caps->raytracing != 0;
 	rt_told = 0;
 	rt_refused = 0;
@@ -144,6 +146,12 @@ RM_RT_Init(const rmb_caps_t *caps)
 	memset(rt_up, 0, sizeof(rt_up));
 	rt_scene_ready = 0;
 	rm_rtfx_init(caps);   /* each ray-traced effect's cvars, in the table's order (rm_rtfx.c, TASK179) */
+}
+
+float
+RM_RT_StageAsked(void)
+{
+	return RM_Effect(r_rt_stage);
 }
 
 /* the summary of the frames since the map's structures were built, when there were any; the counts start again */

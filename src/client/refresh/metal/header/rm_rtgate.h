@@ -100,12 +100,11 @@ int rm_rtg_traces(const rm_rtg_t *g);
 #define RM_RTG_STAGE_WHY_SCALE    3   /* a divisor outside 1 to MTL_RTAO_DIV_MAX (slice 3; before it, any but 1) */
 #define RM_RTG_STAGE_WHY_TEMPORAL 4   /* RT7 accumulates the AO or the sun: its denoiser and history are the compute pass's (slice 4: not the shadows') */
 #define RM_RTG_STAGE_WHY_SHOW     5   /* r_rt_shadows_show: the compute pass's classes */
-#define RM_RTG_STAGE_WHY_PIPE     6   /* the back end could not make the render-stage resolve */
+#define RM_RTG_STAGE_WHY_REFUSED  6   /* the back end could not make, bind or encode the render stage's pass (FIX364: until its pass closes) */
 #define RM_RTG_STAGE_WHY_CLOSED   7   /* slice 2: the back end's pass is not open */
 #define RM_RTG_STAGE_WHY_DENOISE  8   /* slice 2, the AO: its denoiser runs on the compute pass's whole image */
 #define RM_RTG_STAGE_WHY_SUN      9   /* slice 2, the AO: r_rt_sun's pass, on either stage, adds to the AO's light */
 #define RM_RTG_STAGE_WHY_SHADOWS 10   /* slice 2, the AO: the shadows' compute resolve reads the AO's light */
-#define RM_RTG_STAGE_WHY_PASS    11   /* slice 3: the back end could not make the pass at the effect size */
 
 int rm_rtg_stage(float asked, int path, unsigned div, int show, int *why);
 
@@ -168,21 +167,19 @@ int rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why);
 /*
  * The back end's answers (rmb_rts_set_stage, rmb_rtao_set_stage,
  * rmb_rtsun_set_stage, rmb_rtw_set_stage): it took
- * the render stage (RM_RTG_STAGE_READY_YES); its resolve's pipeline could
- * not be made (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when
- * the render stage was not asked for); its pass is not open
- * (RM_RTG_STAGE_READY_CLOSED); slice 3: below scale 1, the fragment pass
- * at the effect size could not be made (RM_RTG_STAGE_READY_PASS, said on
- * stderr).
+ * the render stage (RM_RTG_STAGE_READY_YES); it refused it
+ * (RM_RTG_STAGE_READY_NO, said on stderr, and the answer when the render
+ * stage was not asked for); its pass is not open
+ * (RM_RTG_STAGE_READY_CLOSED).
  */
 #define RM_RTG_STAGE_READY_NO     0
 #define RM_RTG_STAGE_READY_YES    1
 #define RM_RTG_STAGE_READY_CLOSED 2
-#define RM_RTG_STAGE_READY_PASS   3
 
 /*
  * RM_RTS_Stage's answer for a view that traces no shadows (the shadows
- * off, no dynamic light in it, or a view that cannot be traced).
+ * off, no dynamic light in it, or a view that cannot be traced), and the
+ * back end's for a view it drew no queries of (rmb_rts_ran and its like).
  */
 #define RM_RTG_STAGE_NONE (-1)
 
@@ -190,22 +187,21 @@ int rm_rtg_stage_sun(float asked, int path, unsigned div, int acc, int *why);
  * The stage the back end took: stage is the rule's answer and ready the
  * back end's. RM_RTG_STAGE_RENDER only when both say so; when the rule
  * asked for it and the back end did not take it, the compute dispatch
- * with *why (which may be NULL) RM_RTG_STAGE_WHY_CLOSED for a closed pass,
- * RM_RTG_STAGE_WHY_PASS for the pass at the effect size (slice 3) and
- * RM_RTG_STAGE_WHY_PIPE for any other answer; else stage, with *why
- * left as it is. The view's line is made from this answer, so it says
- * what ran, not what was asked.
+ * with *why (which may be NULL) RM_RTG_STAGE_WHY_CLOSED for a closed pass
+ * and RM_RTG_STAGE_WHY_REFUSED for any other answer; else stage, with *why
+ * left as it is.
  */
 int rm_rtg_stage_taken(int stage, int ready, int *why);
 
 /*
  * FIX362: 1 when a view's line is printed, asked once the view is resolved
  * (an effect's _Drawn, rm_rtfx_drawn): its key is not the one said last,
- * and on the render stage the pass also drew (drew, rmb_rts_drew_rs and its
- * like: the back end sets it beside the draw). A pass that was taken and
- * could not be encoded prints no render line, whatever ran in its place.
+ * and the stage it names is the one the queries ran on (ran, rmb_rts_ran
+ * and its like: the back end sets it beside the draw and the dispatch). So
+ * a view whose pass was refused prints nothing and the next one's line is
+ * the dispatch's (FIX364), and a frame that drew neither prints none.
  */
-int rm_rtg_stage_due(int stage, int drew, int key, int said);
+int rm_rtg_stage_due(int stage, int ran, int key, int said);
 
 /*
  * The line printed when a view's stage, its reason or (slice 3) whether

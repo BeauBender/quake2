@@ -4,8 +4,12 @@
 # "atos -p <pid>", and on a Mac with Developer mode off that waits for ever.
 #
 #   (a) every script in tests/ and scripts/ that builds with -fsanitize=
-#       sources tests/lib/sanitize.sh, and every line that sets ASAN_OPTIONS
-#       says symbolize=0;
+#       sources tests/lib/sanitize.sh above the first line with that flag and
+#       does not undo it (FIX366): where its text spells ASAN_OPTIONS, that is
+#       ASAN_OPTIONS= or $ASAN_OPTIONS, so not an unset of it, and no "env" is
+#       followed directly, on its line, by an option (env -i, env -u).
+#       In every script there, a line that sets ASAN_OPTIONS says symbolize=0
+#       and no line gives symbolize= another value. This file is not scanned;
 #   (b) on macOS: a heap overflow and an undefined overflow, each built as the
 #       checks build (address,undefined, not recovering), end with a status, a
 #       report and no atos under the options of that file, also with a
@@ -16,8 +20,11 @@
 #       and returns, so nothing here can hang and Developer mode does not
 #       matter. The same program with symbolize=1 must call it: that shows the
 #       stand-in is found.
-# Mutants: a script without the source line, one whose options lack the word,
-# and a new one that builds and echoes on one line.
+# Mutants: a script without the source line, one with it at the end, one whose
+# options lack the word, one that says symbolize=1 after it, two that unset
+# the options, two that run through env -i, and a new one that builds and
+# echoes on one line.
+# What (a) cannot see: docs/runbook/FIX366.md.
 #
 # Usage: tests/check-sanitizer-options.sh
 set -eu
@@ -36,8 +43,28 @@ builds() { grep -vE '^[[:space:]]*(#|echo )' "$1" | grep -q -e '-fsanitize='; }
 assert_script() # <script>: prints the first fault
 {
 	grep -v '^[[:space:]]*#' "$1" > "${tmp:?}/code" || :
-	if builds "$1" && ! grep -Eq '^\. ("\$root/)?tests/lib/sanitize\.sh"?$' "${tmp:?}/code"; then
-		echo "$1 builds with -fsanitize= and does not source tests/lib/sanitize.sh"
+	if builds "$1"; then
+		src=$(grep -nE '^\. ("\$root/)?tests/lib/sanitize\.sh"?$' "${tmp:?}/code" | head -n 1 | cut -d: -f1)
+		first=$(grep -n -e '-fsanitize=' "${tmp:?}/code" | grep -vE '^[0-9]+:[[:space:]]*echo ' | head -n 1 | cut -d: -f1)
+		if [ -z "$src" ]; then
+			echo "$1 builds with -fsanitize= and does not source tests/lib/sanitize.sh"
+			return 1
+		fi
+		if [ "$src" -gt "$first" ]; then
+			echo "$1 sources tests/lib/sanitize.sh below its first line with -fsanitize="
+			return 1
+		fi
+		if grep -E '(^|[^A-Za-z_${]|[^$]\{)ASAN_OPTIONS([^A-Za-z0-9_=]|$)' "${tmp:?}/code" > "${tmp:?}/set"; then
+			echo "$1 names ASAN_OPTIONS and does not set it (tests/lib/sanitize.sh exports it: drop an unset or an export of it): $(head -n 1 "${tmp:?}/set")"
+			return 1
+		fi
+		if grep -E "(^|[^A-Za-z0-9_])env[[:space:]]+[\"']?-" "${tmp:?}/code" > "${tmp:?}/set"; then
+			echo "$1 gives env an option, which can drop ASAN_OPTIONS: $(head -n 1 "${tmp:?}/set")"
+			return 1
+		fi
+	fi
+	if grep -E 'symbolize=([^0]|$)' "${tmp:?}/code" > "${tmp:?}/set"; then
+		echo "$1 turns symbolize on: $(head -n 1 "${tmp:?}/set")"
 		return 1
 	fi
 	if grep -E '(^|[^A-Za-z_])ASAN_OPTIONS=' "${tmp:?}/code" | grep -v 'symbolize=0' > "${tmp:?}/set"; then
@@ -46,7 +73,9 @@ assert_script() # <script>: prints the first fault
 	fi
 }
 n=0
-find tests scripts -name '*.sh' ! -path tests/check-sanitizer-options.sh | sort > "${tmp:?}/scripts"
+# the scripts that hold a word the rules look for
+find tests scripts -name '*.sh' ! -path tests/check-sanitizer-options.sh \
+	-exec grep -lE -e '-fsanitize=|ASAN_OPTIONS=|symbolize=' {} + | sort > "${tmp:?}/scripts"
 while IFS= read -r f; do
 	why=$(assert_script "$f") || bad "$why"
 	if builds "$f"; then n=$((n + 1)); fi
@@ -63,6 +92,18 @@ sed 's/symbolize=0://' tests/check-refrecord.sh > "${tmp:?}/m2.sh"
 refused "options without the word" "without symbolize=0" "${tmp:?}/m2.sh"
 printf '%s\n' 'cc -fsanitize=address -o "$1/p" p.c || { echo "no build"; exit 1; }' '"$1/p"' > "${tmp:?}/m3.sh"
 refused "a build with an echo on its line" "does not source" "${tmp:?}/m3.sh"
+{ cat "${tmp:?}/m1.sh"; echo '. tests/lib/sanitize.sh'; } > "${tmp:?}/m4.sh"
+refused "the source line at the end" "below its first line" "${tmp:?}/m4.sh"
+{ cat tests/check-refrecord.sh; echo 'unset CFLAGS ASAN_OPTIONS'; } > "${tmp:?}/m5.sh"
+refused "unset among other names" "does not set it" "${tmp:?}/m5.sh"
+{ cat tests/check-refrecord.sh; echo 'env -i "$tmp/refrecord"'; } > "${tmp:?}/m6.sh"
+refused "a run through env -i" "gives env an option" "${tmp:?}/m6.sh"
+{ cat tests/check-refrecord.sh; echo 'unset {ASAN_OPTIONS,UBSAN_OPTIONS}'; } > "${tmp:?}/m8.sh"
+refused "unset with braces" "does not set it" "${tmp:?}/m8.sh"
+{ cat tests/check-refrecord.sh; echo 'env "-i" "$tmp/refrecord"'; } > "${tmp:?}/m9.sh"
+refused "a run through env with a quoted -i" "gives env an option" "${tmp:?}/m9.sh"
+sed 's/symbolize=0:/&symbolize=1:/' tests/check-refrecord.sh > "${tmp:?}/m7.sh"
+refused "symbolize=1 after the word" "turns symbolize on" "${tmp:?}/m7.sh"
 
 # (b)
 ran="not macOS, the programs were not run"

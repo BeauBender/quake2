@@ -1744,13 +1744,18 @@ is.
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
   of `1`), or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`
-  with the condition that sent it there (or that the render-stage
-  resolve or the pass at the effect size could not be made, whose reason
-  goes to stderr, or that the pass is not open), and
+  with the condition that sent it there (or that the render stage's pass
+  was refused, or that the pass is not open), and
   `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
   back; the same three for the AO with `rt ao`, for the sun with `rt sun`
   and for the water with `rt water`, and the render-stage line of the last
-  two always names the pass at the effect size. A value that is not a
+  two always names the pass at the effect size. Where an effect's
+  render-stage pass cannot be made, bound or encoded, its compute pass
+  draws that same frame, stderr says why once, the effect stays on its
+  compute pass, whose line comes with the next frame, and the render
+  stage is tried again once the effect was off (`0`), after a
+  `vid_restart` and, for the sun, after a map whose sky is under 2 %. A
+  value that is not a
   finite number counts as `0`. Not saved; applies from the next frame.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its

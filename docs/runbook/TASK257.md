@@ -13,7 +13,7 @@ its real inputs changed in few merges.
 
   | Tier | When | Checks |
   |---|---|---|
-  | 1 | every gate | the fast group (the invariants, `check-ref-metal`, the savegame, cvar, doc and pin checks), and `check-ios` (the ios group; see Limits) |
+  | 1 | every gate | the fast group, in CI two jobs since [PERF13](PERF13.md) (the invariants, `check-ref-metal`, the savegame, cvar, doc and pin checks), and `check-ios` (the ios group; see Limits) |
   | 2 | path-triggered, whole | `check-gate-parallel` (narrowed), `check-bench-entry` |
   | 3 | plain cases on their `harness` globs, mutants on their `mutants` globs | `check-require-guards`, `check-bench`, `check-bounded-run`, `check-metalfx-report` |
   | 4 | main push and nightly only | the mutants of tier 3 when no `mutants` glob matched |

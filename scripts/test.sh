@@ -292,7 +292,9 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # check for every path (-). A selector that, with none of these doubts,
 # chooses no harness check for the change (each changed path a "product"
 # one) leaves every harness check out, as a pull request's CI does, with
-# one line that says so (FIX312, docs/runbook/FIX312.md). The
+# one line that says so (FIX312, docs/runbook/FIX312.md). A change that only
+# adds lines to tests/ci-map.txt and tests/ci-checks.txt is judged by the map
+# at the merge base, in CI by the one at HEAD^1 (--base, PERF5). The
 # checks left out are taken from the scheduler's glob below by GLOBIGNORE
 # (its line stays as it is) and from gate_first, since the scheduler
 # refuses a name it is not given; a shell that ignores GLOBIGNORE runs
@@ -300,7 +302,7 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 #
 # The mutants (TASK257, TASK310), as CI leaves them out: when the checks were
 # chosen with no doubt (no harness check included), the selector's mutants mode names the checks, harness,
-# fast or ios, whose mutants no changed path reaches (the "mutants" lines of
+# fast, fast2 or ios, whose mutants no changed path reaches (the "mutants" lines of
 # the map), and each one that runs gets CHECK_<NAME>_MUTANTS=0: it runs its
 # plain cases alone. Every mutant runs whenever every check does (each reason
 # above), and when that selector fails or prints a name that is not a
@@ -367,7 +369,7 @@ elif ! gate_base=$(git merge-base HEAD refs/remotes/origin/main 2> /dev/null) ||
 	gate_why="no merge base of HEAD and origin/main"
 elif ! gate_paths "$gate_base" > "$gate_tmp/changed" 2> /dev/null; then
 	gate_why="git failed to list the changed paths"
-elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
+elif ! bash scripts/ci-select.sh tests/ci-map.txt harness "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/sel" 2> /dev/null ||
 	! gate_hsel=$(gate_list "$gate_tmp/sel" "$gate_hall"); then
 	gate_why="the selector failed on the changed paths, or printed a name it was not given"
 elif [ -z "$gate_hsel" ]; then
@@ -376,7 +378,7 @@ fi
 gate_mut=
 # shellcheck disable=SC2086
 if [ -z "$gate_why" ] && [ -n "$gate_tmp" ]; then
-	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
+	if ! bash scripts/ci-select.sh tests/ci-map.txt mutants "$gate_tmp/changed" --base "$gate_base" $gate_names > "$gate_tmp/mut" 2> /dev/null ||
 		! gate_mut=$(gate_list "$gate_tmp/mut" "$gate_names"); then
 		gate_mut=
 	fi

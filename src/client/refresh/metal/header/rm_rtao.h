@@ -222,21 +222,13 @@ int rmb_rtao_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
 int rmb_rtao_denoises(void);
 
 /*
- * TASK61 slice 2: render not 0 asks the next traced view to run its AO
- * queries in the lighting resolve (rm_rtao_rs.metal) in place of the
- * compute dispatch: RM_RTAO_View calls it with rm_rtg_stage_ao's answer
- * after rmb_rtao_set_view and rmb_rtao_temporal, each view; with_rts not
- * 0 when the shadows took the render stage for the view, whose resolve
- * then draws both (rmb_rtao_rs_join). It takes the render stage only with
- * the pass open and the resolve's pipelines made (the AO's alone, and
- * with with_rts the one with the shadows; made at the first view that
- * asks, a failure said once on stderr and latched until the pass is
- * closed): RM_RTG_STAGE_READY_YES; else RM_RTG_STAGE_READY_CLOSED for a
- * closed pass and RM_RTG_STAGE_READY_NO otherwise, and the compute
- * dispatch runs. Such a view takes no counts and no time.
+ * TASK61: as rmb_rts_set_stage (rm_rtshadow.h), with rm_rtg_stage_ao's
+ * answer, after rmb_rtao_set_view and rmb_rtao_temporal; with_rts not 0
+ * when the shadows took the render stage for the view, whose resolve then
+ * draws both (rmb_rtao_rs_join). Such a view takes no counts and no time.
  */
 int rmb_rtao_set_stage(int render, int with_rts);
-int rmb_rtao_drew_rs(void);   /* FIX362: as rmb_rts_drew_rs */
+int rmb_rtao_ran(void);   /* as rmb_rts_ran */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtao_stats(rm_rtao_stats_t *s, int cap);

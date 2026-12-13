@@ -45,7 +45,6 @@ static cvar_t *r_rt_shadows;
 static cvar_t *r_rt_shadows_show;
 static cvar_t *r_rt_shadows_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
-static cvar_t *r_rt_stage;          /* TASK61 slice 1: 1 asks for the render stage (development; default 0) */
 
 static int rts_device;          /* rmb_caps_t.raytracing */
 static int rts_path;            /* TASK61: the gate's path for this device (rm_rtg_decide) */
@@ -105,7 +104,6 @@ RM_RTS_Init(const rmb_caps_t *caps)
 	r_rt_shadows_show = ri.Cvar_Get("r_rt_shadows_show", "0", 0);
 	r_rt_shadows_scale = ri.Cvar_Get("r_rt_shadows_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
-	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	rts_device = caps->raytracing != 0;
 	rts_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	rts_stage_said = RM_RTG_STAGE_COMPUTE * 16 + RM_RTG_STAGE_WHY_OFF;   /* the default says nothing */
@@ -528,7 +526,7 @@ RM_RTS_View(const rm_view_t *view)
 	 */
 	{
 		int why = RM_RTG_STAGE_WHY_OFF;
-		const int asked = rm_rtg_stage(RM_Effect(r_rt_stage), rts_path, div, (int)v.show, &why);
+		const int asked = rm_rtg_stage(RM_RT_StageAsked(), rts_path, div, (int)v.show, &why);
 		const int ready = rmb_rts_set_stage(asked == RM_RTG_STAGE_RENDER);
 		const int stage = rm_rtg_stage_taken(asked, ready, &why);
 		const int rt7 = (tv != NULL);
@@ -564,7 +562,7 @@ RM_RTS_Drawn(void)
 	const int key = rm_rtg_stage_rt7_key(rts_stage_view, rts_stage_why, rts_stage_div, rts_stage_rt7);
 	char line[RM_STATS_LINE];
 
-	if ((rts_stage_view == RM_RTG_STAGE_NONE) || !rm_rtg_stage_due(rts_stage_view, rmb_rts_drew_rs(), key, rts_stage_said))
+	if ((rts_stage_view == RM_RTG_STAGE_NONE) || !rm_rtg_stage_due(rts_stage_view, rmb_rts_ran(), key, rts_stage_said))
 	{
 		return;
 	}

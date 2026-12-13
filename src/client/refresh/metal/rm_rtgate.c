@@ -287,15 +287,14 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 
 	/*
 	 * the rule asked for it and the back end did not take it: the compute
-	 * dispatch ran, and the line says why (slice 2: a closed pass is not a
-	 * pipeline that could not be made, which is said on stderr)
+	 * dispatch runs, and the line says why (slice 2: a closed pass is not a
+	 * refusal, which is said on stderr)
 	 */
 	if (ready != RM_RTG_STAGE_READY_YES)
 	{
 		if (why)
 		{
-			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED :
-				(ready == RM_RTG_STAGE_READY_PASS) ? RM_RTG_STAGE_WHY_PASS : RM_RTG_STAGE_WHY_PIPE;
+			*why = (ready == RM_RTG_STAGE_READY_CLOSED) ? RM_RTG_STAGE_WHY_CLOSED : RM_RTG_STAGE_WHY_REFUSED;
 		}
 
 		return RM_RTG_STAGE_COMPUTE;
@@ -305,9 +304,9 @@ rm_rtg_stage_taken(int stage, int ready, int *why)
 }
 
 int
-rm_rtg_stage_due(int stage, int drew, int key, int said)
+rm_rtg_stage_due(int stage, int ran, int key, int said)
 {
-	return (key != said) && ((stage != RM_RTG_STAGE_RENDER) || drew);
+	return (key != said) && (ran == stage);
 }
 
 /* a reason's text; fx, the effect ("shadows", "ao", "sun" or "water"), names its cvars for the scale and the view */
@@ -327,8 +326,8 @@ rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 		case RM_RTG_STAGE_WHY_SHOW:
 			snprintf(name, nlen, "r_rt_%s_show is drawn from the compute pass", fx);
 			return name;
-		case RM_RTG_STAGE_WHY_PIPE:
-			return "the render-stage resolve could not be made; the reason is on stderr";
+		case RM_RTG_STAGE_WHY_REFUSED:
+			return "the render stage's pass was refused; the reason is on stderr";
 		case RM_RTG_STAGE_WHY_CLOSED:
 			return "the pass is not open";
 		case RM_RTG_STAGE_WHY_DENOISE:
@@ -337,8 +336,6 @@ rtg_stage_why_text(const char *fx, int why, char *name, size_t nlen)
 			return "r_rt_sun adds its term to the AO's light before the lighting resolve";
 		case RM_RTG_STAGE_WHY_SHADOWS:
 			return "the shadows' compute resolve reads the AO's light";
-		case RM_RTG_STAGE_WHY_PASS:
-			return "the render-stage pass at the effect size could not be made; the reason is on stderr";
 		default:
 			return "";
 	}

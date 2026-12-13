@@ -49,6 +49,7 @@
 #include <string.h>
 
 #include "header/rm_rt.h"
+#include "header/rm_rtgate.h"
 #include "header/rmb_internal.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"
@@ -1242,12 +1243,18 @@ rmb_rt_set_transmit(const unsigned char *t, unsigned long ntris)
 }
 
 int
+rmb_rt_scene_ok(unsigned long fno)
+{
+	return rt_open && scene_ok && (scene_frame == fno) && ias && scene_base && scene_structs.count;
+}
+
+int
 rmb_rt_bind_scene(id<MTLComputeCommandEncoder> ce, unsigned long fno, int ias_at, int base_at, int trans_at,
 		int ntris_at)
 {
 	uint32_t nt;
 
-	if (!rt_open || !scene_ok || (scene_frame != fno) || !ias || !scene_base || !scene_structs.count)
+	if (!rmb_rt_scene_ok(fno))
 	{
 		return 0;
 	}
@@ -1275,7 +1282,7 @@ rmb_rt_bind_scene_fragment(id<MTLRenderCommandEncoder> enc, unsigned long fno, i
 {
 	uint32_t nt;
 
-	if (!enc || !rt_open || !scene_ok || (scene_frame != fno) || !ias || !scene_base || !scene_structs.count)
+	if (!enc || !rmb_rt_scene_ok(fno))
 	{
 		return 0;
 	}
@@ -1425,4 +1432,183 @@ double
 rmb_rt_gpu_ms(uint64_t ticks)
 {
 	return rmb_rt_ticks_ms(ticks);
+}
+
+/* ---- FIX364: the render stage of the ray-traced effects (header/rmb_internal.h) ------- */
+
+void
+rmb_rt_stage_close(rmb_rtstage_t *s)
+{
+	int i;
+
+	@autoreleasepool
+	{
+		for (i = 0; i < RMB_RTSTAGE_PIPES; i++)
+		{
+			RMB_RT_SET(s->pipe[i], nil);
+		}
+	}
+
+	s->refused = s->want = 0;
+	s->ran = RM_RTG_STAGE_NONE;
+}
+
+/* no render stage until the effect's pass is closed: said once, the pipelines released */
+static void
+rmb_rt_stage_refuse(rmb_rtstage_t *s, const char *what, const char *why)
+{
+	rmb_rt_stage_close(s);
+	s->refused = 1;
+	fprintf(stderr, "ref_metal: rt %s: no render-stage pass: %s%s%s; the compute dispatch runs\n", s->fx, what,
+			why ? ": " : "", why ? why : "");
+}
+
+/* the pipelines of mask, each made once; 0, the render stage refused, when one cannot be */
+static int
+rmb_rt_stage_make(rmb_rtstage_t *s, unsigned mask)
+{
+	int i;
+
+	for (i = 0; i < RMB_RTSTAGE_PIPES; i++)
+	{
+		if (!(mask & (1u << i)) || s->pipe[i])
+		{
+			continue;
+		}
+
+		@autoreleasepool
+		{
+			MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+			NSError *e = nil;
+
+			d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_fullscreen"];
+			d.fragmentFunction = [rmb_library() newFunctionWithName:s->fs[i]];
+			d.colorAttachments[0].pixelFormat = s->fmt[i][0];
+			d.colorAttachments[1].pixelFormat = s->fmt[i][1];
+			RMB_RT_SET(s->pipe[i], (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, &e) : nil);
+
+			if (!s->pipe[i])
+			{
+				rmb_rt_stage_refuse(s, s->fs[i].UTF8String, e ? e.localizedDescription.UTF8String : "no such function");
+				return 0;
+			}
+		}
+	}
+
+	return 1;
+}
+
+int
+rmb_rt_stage_set(rmb_rtstage_t *s, int render, int open, unsigned mask)
+{
+	s->want = 0;
+	s->ran = RM_RTG_STAGE_NONE;
+
+	if (!render)
+	{
+		return RM_RTG_STAGE_READY_NO;
+	}
+
+	if (!open)
+	{
+		return RM_RTG_STAGE_READY_CLOSED;
+	}
+
+	if (!s->refused && !rmb_device.supportsRaytracingFromRender)
+	{
+		rmb_rt_stage_refuse(s, "the device has no supportsRaytracingFromRender", NULL);
+	}
+
+	if (s->refused || !rmb_rt_stage_make(s, mask))
+	{
+		return RM_RTG_STAGE_READY_NO;
+	}
+
+	s->want = 1;
+	return RM_RTG_STAGE_READY_YES;
+}
+
+int
+rmb_rt_stage_begin(rmb_rtstage_t *s)
+{
+	const int want = s->want;
+
+	s->want = 0;
+	s->ran = RM_RTG_STAGE_NONE;
+	return want;
+}
+
+id<MTLRenderCommandEncoder>
+rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd, unsigned long fno, id<MTLTexture> out0,
+		id<MTLTexture> out1, id<MTLCounterSampleBuffer> smp, NSUInteger start, NSUInteger end, int trans_at)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLRenderCommandEncoder> re;
+
+	rp.colorAttachments[0].texture = out0;
+	rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+	if (out1)
+	{
+		rp.colorAttachments[1].texture = out1;
+		rp.colorAttachments[1].loadAction = MTLLoadActionDontCare;
+		rp.colorAttachments[1].storeAction = MTLStoreActionStore;
+	}
+
+	/* not the vertex stage's start: the triangle waits for nothing and is done long before the work ahead of the fragments is */
+	if (smp)
+	{
+		rp.sampleBufferAttachments[0].sampleBuffer = smp;
+		rp.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
+		rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+		rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = start;
+		rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = end;
+	}
+
+	re = [cmd renderCommandEncoderWithDescriptor:rp];
+
+	if (!rmb_fmt_bind(re, s->pipe[i]) || !rmb_rt_bind_scene_fragment(re, fno, 2, 3, trans_at, trans_at + 1))
+	{
+		[re endEncoding];
+		return nil;
+	}
+
+	return re;
+}
+
+id<MTLComputeCommandEncoder>
+rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInteger end)
+{
+	MTLComputePassDescriptor *cp = [MTLComputePassDescriptor computePassDescriptor];
+
+	if (smp)
+	{
+		cp.sampleBufferAttachments[0].sampleBuffer = smp;
+		cp.sampleBufferAttachments[0].startOfEncoderSampleIndex = MTLCounterDontSample;
+		cp.sampleBufferAttachments[0].endOfEncoderSampleIndex = end;
+	}
+
+	return [cmd computeCommandEncoderWithDescriptor:cp];
+}
+
+int
+rmb_rt_stage_undo(id<MTLCommandBuffer> cmd, id<MTLBuffer> buf, NSUInteger ofs, NSUInteger len)
+{
+	id<MTLBlitCommandEncoder> be = [cmd blitCommandEncoder];
+
+	[be fillBuffer:buf range:NSMakeRange(ofs, len) value:0];
+	[be endEncoding];
+	return be != nil;
+}
+
+void
+rmb_rt_stage_dispatched(rmb_rtstage_t *s, int asked)
+{
+	if (asked)
+	{
+		rmb_rt_stage_refuse(s, "the pass could not be encoded", NULL);
+	}
+
+	s->ran = RM_RTG_STAGE_COMPUTE;
 }
