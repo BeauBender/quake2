@@ -119,6 +119,55 @@ struct rmb_rtfx_io_s
 
 int rmb_rtw_mark(id<MTLRenderCommandEncoder> enc, int surf);
 
+/*
+ * ---- rmb_rt.m (FIX364): the render stage of a ray-traced effect (r_rt_stage 1) ----
+ *
+ * The one rule of the shadows, the AO, the sun and the water: where a
+ * render-stage pass cannot be made, bound or encoded, the compute dispatch
+ * runs in the same frame, one line on stderr says why, and the effect stays
+ * on compute until its pass is closed (vid_restart, its switch at 0). A
+ * frame in which the dispatch cannot run either (a skipped one, or one
+ * without a scene) draws no effect, says nothing and refuses nothing.
+ */
+#define RMB_RTSTAGE_PIPES 3
+
+typedef struct
+{
+	const char *fx;                                  /* the effect's name in its line */
+	NSString *fs[RMB_RTSTAGE_PIPES];                 /* each pipeline's fragment function */
+	MTLPixelFormat fmt[RMB_RTSTAGE_PIPES][2];        /* and its outputs' formats (MTLPixelFormatInvalid: none) */
+	id<MTLRenderPipelineState> pipe[RMB_RTSTAGE_PIPES];   /* each made at the first view that asks for it */
+	int refused;                                     /* until the pass is closed */
+	int want;                                        /* the next trace's, taken by it (rmb_rt_stage_begin) */
+	int ran;                                         /* the stage this view's queries ran on, RM_RTG_STAGE_NONE so far */
+} rmb_rtstage_t;
+
+/* a view's request: render, the rule's answer; open, the effect's pass is; mask, the pipelines it needs. An RM_RTG_STAGE_READY_* */
+int rmb_rt_stage_set(rmb_rtstage_t *s, int render, int open, unsigned mask);
+/* the trace takes the request: 1 when this view is asked of the render stage */
+int rmb_rt_stage_begin(rmb_rtstage_t *s);
+/*
+ * The pass of pipeline i over out0 (and out1, or nil) on cmd, the scene of
+ * frame fno bound at 2, 3, trans_at and trans_at + 1, the fragment stage's
+ * start and end sampled into smp (nil: untimed); nil, with no encoder
+ * open, when it cannot be.
+ */
+id<MTLRenderCommandEncoder> rmb_rt_stage_pass(const rmb_rtstage_t *s, int i, id<MTLCommandBuffer> cmd,
+		unsigned long fno, id<MTLTexture> out0, id<MTLTexture> out1, id<MTLCounterSampleBuffer> smp, NSUInteger start,
+		NSUInteger end, int trans_at);
+/* the encoder of the upsample after a pass, its end sampled into smp; nil when there is none */
+id<MTLComputeCommandEncoder> rmb_rt_stage_up(id<MTLCommandBuffer> cmd, id<MTLCounterSampleBuffer> smp, NSUInteger end);
+/*
+ * A pass that was drawn and whose upsample has no encoder: the slot of counts
+ * it added to (len bytes at ofs of buf) zeroed on the GPU, behind the pass,
+ * before the dispatch that takes its place adds its own; 0 when it cannot be.
+ */
+int rmb_rt_stage_undo(id<MTLCommandBuffer> cmd, id<MTLBuffer> buf, NSUInteger ofs, NSUInteger len);
+/* the view's compute dispatch is encoded; asked: in place of a pass that could not be, which is refused */
+void rmb_rt_stage_dispatched(rmb_rtstage_t *s, int asked);
+/* the effect's pass closes: the pipelines released, a refusal forgotten */
+void rmb_rt_stage_close(rmb_rtstage_t *s);
+
 /* ---- rmb_rt.m (TASK158): the water raster's bindings ---- */
 
 unsigned long rmb_rt_bind_water_raster(id<MTLRenderCommandEncoder> enc, int list_at, int idx_at, int vert_at,
