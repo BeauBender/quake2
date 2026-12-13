@@ -817,7 +817,10 @@ mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
 cp -R scripts/lib "${tmp:?}/dev/scripts/"
 cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
 cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
-devcase() { bash "${tmp:?}/dev/scripts/ios-device.sh" --selftest "$1"; }
+# the resolved scratch directory: behind a link (/var) a path that a mutant
+# prints is named by another message of the self-test
+devtmp=$(cd "${tmp:?}" && pwd -P)
+devcase() { TMPDIR=$devtmp bash "${tmp:?}/dev/scripts/ios-device.sh" --selftest "$1"; }
 dev_refused() # <case> <text its cause must hold> <old text> <new text>
 {
 	python3 -I -c 'import sys
