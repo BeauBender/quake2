@@ -77,6 +77,10 @@ The first round left them to the stage pins below, but those were recorded once,
 repository: `r_rt_stage` defaults to 0 and no committed scenario sets it, so no recurring check draws
 a render-stage fragment. Review round 1 pins them again in `tests/check-ref-metal.sh` (below).
 
+Correction, 2026-12-12: since [FIX362](FIX362.md) four committed scenarios set `r_rt_stage 1`
+(`rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1`). They need the game data,
+so the gate and CI still draw no render-stage fragment, and the pins stay.
+
 ## The pins
 
 Recorded with `PINS_SEED=12345`, 640x480, every 30th frame of `demo1.dm2`, `ref_metal`: before on

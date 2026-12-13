@@ -161,9 +161,11 @@ ios-sim: toggle 1/1: primary off: FAIL: the game drew nothing on primary-1 (0 of
 
 A state with under 10% of its pixels lit, a launcher crash (reported and passed with
 `IOS_SIM_LAUNCHER_CRASH_OK=1`, as the run's own launcher line is) or an ended app fails the run ("a toggle
-line above fails the run"), after every state has been shot and the device deleted. N is at most 999, and
-a screenshot whose BMP header names a compression other than none (`BI_RGB`) or `BI_BITFIELDS` is refused,
-not counted. It switches only
+line above fails the run"), after every state has been shot and the device deleted. N is at most 999 and
+the wait at most 4 digits. The switches count against the start's limit (`IOS_SIM_RUN_SECONDS`, 3600):
+once it has passed before a switch, that switch does not begin and the run fails (TASK324). A screenshot
+whose pixel offset lies inside its header, and one whose BMP header names a compression other than none
+(`BI_RGB`) or `BI_BITFIELDS`, are refused, not counted. It switches only
 `primary`: switching `primary-1` off crashes the simulator's SpringBoard by itself (above), which would
 fail every run for the simulator's sake.
 
@@ -174,7 +176,9 @@ restarts at the first switch) fail with their own lines, and `run-toggle-launche
 with `IOS_SIM_LAUNCHER_CRASH_OK=1`; `run-toggle-app-ends` (the app ends during a switch's wait) fails
 with "the app has ended"; `run-toggle-compressed` (a BMP with `BI_RLE8` in its header) fails with "a
 compressed BMP"; `--toggle` without `--shot`, `--toggle 0` and `--toggle 99999999999999999999`
-(`run-toggle-too-many`) are refused. Four mutants, each a copy of the script with one marked line
+(`run-toggle-too-many`) are refused, and so are a wait over 4 digits (`run-toggle-wait-too-long`,
+`run-background-too-long`), switches past the limit (`run-toggle-limit`) and a pixel offset inside the
+header (`run-toggle-offset`). Five mutants, each a copy of the script with one marked line
 replaced, run from a tree of its own:
 
 | mutant | the line replaced | caught by | reason |
@@ -183,6 +187,7 @@ replaced, run from a tree of its own:
 | `toggle-lit` | the lit-pixel check, by `:` (always passes) | `run-toggle-dark` | the run passed: "primary-1 0 of 128 pixels lit" |
 | `toggle-cap` | the 3-digit cap on N, by `:` | `run-toggle-too-many` | the run passed: "run ok, 1 start(s)" (the cycle's test errs and no toggle runs) |
 | `toggle-alive` | the check that the app still runs, by `:` | `run-toggle-app-ends` | the run passed: "primary-1 84 of 128 pixels lit" (the ended app's home screen is lit) |
+| `toggle-limit` | the limit's check before each switch, by `:` | `run-toggle-limit` | the run passed: "toggle 1/1: primary on: primary 84 of 128 pixels lit" |
 
 ### On the simulator
 

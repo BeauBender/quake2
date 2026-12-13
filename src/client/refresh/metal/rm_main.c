@@ -1399,6 +1399,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_GB_Resolve();
+	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
 
 	/* an effect's development view (r_rt_shadows_show, r_rt_ao_show, ...) draws its pass alone, the forward pass left out */
@@ -1527,6 +1528,8 @@ RI_RenderFrame(refdef_t *fd)
 		R_RenderView(fd);
 		R_SetLightLevel(NULL);
 	}
+
+	RM_MD5_ViewEnd();
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

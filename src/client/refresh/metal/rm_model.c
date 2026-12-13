@@ -1199,6 +1199,7 @@ RI_BeginRegistration(const char *model)
 
 	R_BeginImageRegistration();   /* gl1's registration_sequence++, shared with the images */
 	r_oldviewcluster = -1; /* force markleafs */
+	RM_MD5_Map();          /* the map's own line on a frame ring without room (FIX362) */
 
 	Com_sprintf(fullname, sizeof(fullname), "maps/%s.bsp", model);
 

@@ -28,13 +28,17 @@ scenario through it. The cases each of them is held to are in
 | `dlights` | `world` with `cl_lights 1`: the dynamic lights on the world's lightmaps; not deterministic unseeded (the engine PRNG gives the lights their radii), so recorded with `PINS_SEED`, also with `PINS_DEMO=demo2.dm2 PINS_EVERY=7` for the animated lightstyles (TASK91, `ref_metal` N8) |
 | `world-lmcubic` | `world` with `metal_lightmap_filter 1`: the cubic lightmap filter of `ref_metal`; other renderers ignore the cvar (TASK120) |
 | `rt-shadows` | `dlights` with `r_rt_shadows 1`: the dynamic lights added in `ref_metal`'s resolve, each with a ray-traced shadow; other renderers ignore the cvar; temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the pass draws no noise, so the frames are stateless; recorded with `PINS_SEED`, as `dlights`, and judged against `ref_metal` itself once the owner accepts the look (TASK55) |
+| `rt-shadows-stage1` | `rt-shadows` with `r_rt_stage 1`: the shadow rays cast in the lighting resolve's fragments; recorded with `PINS_SEED` and compared with `rt-shadows` at `--threshold 0.005`; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-shadows-entities` | `rt-shadows` with `cl_entities 1`: the brush entities, which gl1 lights in their model's space with the light's world origin, and the alias models, which the pass never lights, in the double-count check; recorded with `PINS_SEED`, as `dlights` (TASK55) |
 | `rt-shadows-half` | `rt-shadows` with `r_rt_shadows_scale 0.5`: the shadow rays traced at one pixel of each 2 x 2 block and upsampled to every drawn pixel by the joint bilateral rule, each pixel's lights and their adds its own and only a light's visibility taken from the traced pixels whose light set holds it (TASK126, option E); stateless as `rt-shadows`, recorded with `PINS_SEED`, its frames differ from `rt-shadows`'s; no band of its own, so its companion is nominal, `particles` |
 | `rt-ao` | `world` with `r_rt_ao 1`: the world's lightmap term darkened by `ref_metal`'s ray-traced ambient occlusion, two hemisphere rays a pixel; other renderers ignore the cvars; temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the noise is fixed (`r_rt_ao_seed 1`), so the frames are stateless; judged against `ref_metal` itself once the owner accepts the look (TASK57) |
+| `rt-ao-stage1` | `rt-ao` with `r_rt_stage 1`: the ambient-occlusion rays cast in a fragment pass at half the view's size; compared with `rt-ao` at `--threshold 0.005`; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-ao-entities` | `rt-ao` with `cl_entities 1`: the brush entities and the alias models, which the rays meet and the pass never darkens; recorded with `PINS_SEED`, as `models` (TASK57) |
 | `rt-sun` | `world` with `r_rt_sun 1`: dim world surfaces lit by `ref_metal`'s ray-traced sun where a ray toward it reaches the sky (`r_rt_sunscale 0.35`, below `r_rt_sunfloor 0.5`, the direction from `scripts/rt/sun-angles.txt` or `r_rt_sun_angles`); a map under 2 % sky draws `world`'s frames; other renderers ignore the cvars; temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the pass draws no noise, so the frames are stateless; no footprint band yet, so its companion is `models`; judged against `ref_metal` itself once the owner accepts the look (TASK56) |
+| `rt-sun-stage1` | `rt-sun` with `r_rt_stage 1`: the sun rays cast in a fragment pass; its frames are `rt-sun`'s byte for byte; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the sun traced at one pixel of each 2 x 2 block and upsampled to every drawn pixel by the joint bilateral rule, each pixel's light composed with its own angle to the sun (TASK126, option E); stateless as `rt-sun`, its frames differ from `rt-sun`'s; its companion is `models` |
 | `rt-water` | `skywater` with `r_rt_water 1`: `ref_metal`'s ray-traced water reflections, one bounce, blended over the water (`r_rt_water_reflect 0.5`, the warp's tilt at `r_rt_water_normal 0.08`); other renderers ignore the cvars; recorded on `skywater`'s camera path (`PINS_DEMO=water.dm2`); temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the pass draws no noise; judged against `ref_metal` itself once the owner accepts the look (TASK58) |
+| `rt-water-stage1` | `rt-water` with `r_rt_stage 1`: the reflected rays cast in a fragment pass; recorded on `PINS_DEMO=water.dm2`, its frames are `rt-water`'s byte for byte; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-water-entities` | `rt-water` with `cl_entities 1`: the brush entities and the alias models, which the reflection rays meet and the pass never reflects on; recorded with `PINS_SEED` on `skywater`'s camera path (`PINS_DEMO=water.dm2`), as `models` (TASK58) |
 | `rt-water-half` | `rt-water` with `r_rt_water_scale 0.5`: the reflection rays traced at one pixel of each 2 x 2 block and upsampled to every drawn pixel by the joint bilateral rule on the water's class, each water pixel taking the reflection of the traced pixels next to it that found water of its own kind with a reflection, on its own surface (TASK126, option E); stateless as `rt-water`, on `skywater`'s camera path (`PINS_DEMO=water.dm2`), its frames differ from `rt-water`'s; no band of its own, so its companion is nominal, `models` |
 | `rt-water-entities-half` | `rt-water-entities` with `r_rt_water_scale 0.5`, as `rt-water-half`: the models and brush entities the reflection rays meet, at the traced size (TASK126); recorded with `PINS_SEED` on `skywater`'s camera path (`PINS_DEMO=water.dm2`); no band of its own |
@@ -46,8 +50,8 @@ scenario through it. The cases each of them is held to are in
 | `particles-cap` | `particles` with `metal_particle_cap 1`: the largest particle size of `ref_metal` scaled by `height / 480`; other renderers ignore the cvar; recorded with `PINS_SEED` (TASK122). At the harness's default height of 480 the factor is 1 and it draws exactly `particles`, so it tests the switch only at another height: `PINS_WIDTH=2560 PINS_HEIGHT=1440 PINS_SEED=1 scripts/pins.sh record metal particles-cap`, judged against a reference from a build with the switch, or against `particles` at 1440, from which it must differ |
 | `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1 (`MTLFXSpatialScaler`), 2 (`MTLFXTemporalScaler`) or 3 (`MTLFXTemporalDenoisedScaler`, run as 2 until a ray-traced effect exists) at `r_metalfx_scale 0.5`; other renderers ignore the cvars. A mode the GPU lacks falls back to the best one below with a line in `engine.log`: on the VM (spatial only) all three draw the frames of `world-metalfx1`, pixel for pixel (TASK111) |
 | `world-metalfx-interp` | `world` with `r_metalfx_interp 1`: frame generation is not built yet, so the cvar reads 0 with a line and the frames are `world`'s, pixel for pixel (TASK111) |
-| `retro` | `world` with `r_presentation 2`: `ref_metal`'s Retro post-process, the 3D view quantized to RGB565 with the 4 x 4 ordered dither, no filter and no curve (`r_retro_filter 0`, `r_retro_gamma 0`); since TASK185 also the 16-bit texels with the 256 cap, the nearest-mip filter and, above 480 lines, the 480-line view (at the harness default of 480 lines the view is unscaled); other renderers ignore the cvars and draw it as `world`; judged against `ref_metal` itself once the owner accepts the look (TASK184, PM4) |
-| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184) |
+| `retro` | `world` with `r_presentation 2`: `ref_metal`'s Retro post-process, the 3D view quantized to RGB565 with the 4 x 4 ordered dither, no filter and no curve (`r_retro_filter 0`, `r_retro_gamma 0`); since TASK185 also the 16-bit texels with the 256 cap, the nearest-mip filter and, above 480 lines, the 480-line view (at the harness default of 480 lines the view is unscaled); other renderers ignore the cvars and draw `world`; judged against `ref_metal` itself once the owner accepts the look (TASK184, PM4); its log must hold the one pass's line, so `record` fails in the other renderers and where the framebuffer-fetch pipeline did not build (FIX362) |
+| `retro-filter` | `retro` with `r_retro_filter 1`: the 2 x 2 box output filter over the dithered pixels (TASK184); its log must hold the two passes' line (FIX362) |
 | `rtprimary-world` | `world` with `r_presentation 3`: `ref_metal`'s Ray traced presentation (RT-primary), the lightmap off at the visible world surface and the direct light of the map's light entities in its place, one shadow ray a light, the 16 visible lights a pixel, the exposure fitted once at the map's load from a sample of its luxels (`r_rt_direct_exposure 0`), and the sky light and the sun (TASK189), one ray each a pixel; no temporal accumulation (`r_rt_temporal 0`, which every scenario of the mode sets, so that its records stay byte-identical now that `r_rt_temporal` also accumulates the mode's light, TASK190), each light traced and none sampled, the sky ray's noise fixed by `r_rt_direct_seed 1` (every scenario of the mode sets it), and the fit depends on the map alone, not on any frame, so the frames are the same run to run: a pin of `ref_metal` itself, judged byte for byte against the run before (the frames' hashes) and provisional until the owner accepts the look (PM11), when it is recorded again and compared at the plan's 0.02 (a scenario cannot carry a threshold: it is `pins.sh compare`'s `--threshold`, default 0.02), also recorded with `PINS_DEMO=demo2.dm2 PINS_EVERY=7` (89 frames, `waste2`, whose captures 61 and 67 show an animated lightstyle; its text in `scripts/pins/text/demo2.dm2-every7.txt`); other renderers ignore the cvars and draw it as `world`; the look is the owner's to accept (TASK188, PM6, PM11) |
 | `rtprimary-direct` | `rtprimary-world` with `r_rt_direct_show 1`: the direct term alone, without the sky light and the sun (only the picture adds them), on white albedo; a pin as `rtprimary-world` (TASK188) |
 | `rtprimary-vis` | `rtprimary-world` with `r_rt_direct_show 2`: the shadow visibility, grey by the share of the lights in range that their ray reached, dark blue where none is in range; a pin as `rtprimary-world` (TASK188) |
@@ -81,9 +85,12 @@ scenario through it. The cases each of them is held to are in
 | `rtprimary-metalfx2` | `rtprimary-world` with `r_metalfx 2` at the default `r_metalfx_scale 0`: RT-primary traced at the scaler's internal size and upscaled by `MTLFXTemporalScaler`, `r_rt_temporal 0`; the default scale as `rt-all-metalfx2`; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK109) |
 | `rtprimary-overlayfx` | `rtprimary-world` at `r_metalfx_scale 0.5` with the player's `r_metalfx 0`: the mode's overlay reads `r_metalfx` as 2, so RT-primary is traced at half the view's size and upscaled by `MTLFXTemporalScaler` with no scaler setting of the player's; at the default scale the harness's 480 lines are the view's own size and the mode runs no scaler of its own, so every other `rtprimary-*` pin is unchanged; where the device lacks the temporal scaler the overlay reads off; provisional as `rtprimary-world`; other renderers ignore the cvars and draw it as `world` (TASK190 slice 3) |
 | `models` | world plus entities: alias models, sprites, beams, view weapon |
-| `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames; recorded with `PINS_SEED` (TASK270) |
-| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the MD5 files, and in the other renderers, it draws `rtprimary-models`' frames; recorded with `PINS_SEED` |
-| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the dynamic lights' shadows cast by the MD5's shape (TASK270 slice 2); without the MD5 files it draws `rt-shadows-entities`' frames; recorded with `PINS_SEED` |
+| `models-md5` | `models` with `r_md5 1`: `ref_metal` draws each alias model whose re-release MD5 files `import_md5` copied into the write directory from those files, the others from their MD2, with one console line per model; without the files, and in the other renderers, it draws `models`' frames and `record` fails: its log must hold the soldier's line `drawn from its MD5` (FIX357); recorded with `PINS_SEED` (TASK270) |
+| `rtprimary-models-md5` | `rtprimary-models` with `r_md5 1`: the models RT-primary lights are drawn, lit and shadowed from their MD5, the shape the ray-traced scene holds for them (TASK270 slice 2); without the MD5 files, and in the other renderers, it draws `rtprimary-models`' frames and `record` fails as for `models-md5`; recorded with `PINS_SEED` |
+| `rt-shadows-md5` | `rt-shadows-entities` with `r_md5 1`: the dynamic lights' shadows cast by the MD5's shape (TASK270 slice 2); without the MD5 files it draws `rt-shadows-entities`' frames and `record` fails as for `models-md5`; recorded with `PINS_SEED` |
+| `monster-md5` | one monster drawn from its MD5 (`r_md5 1`): an infantry in its stand before a camera that does not move, no view weapon; needs `PINS_DEMO=monster.dm2` from `make-demo monster`; recorded with `PINS_SEED`; its log must hold the infantry's line `drawn from its MD5` (FIX357) |
+| `item-md5` | one item drawn from its MD5 (`r_md5 1`): a jacket armor turning on the floor, the camera as in `monster-md5`; needs `PINS_DEMO=item.dm2` from `make-demo item`; recorded with `PINS_SEED`; its log must hold the armor's line `drawn from its MD5` (FIX357) |
+| `weapon-md5` | one view weapon drawn from its MD5 (`r_md5 1`): the blaster in its idle while the player turns in place; needs `PINS_DEMO=lowsky.dm2` from `make-demo lowsky`; recorded with `PINS_SEED`; its log must hold the blaster's line `drawn from its MD5` (FIX357) |
 | `particles` | everything, including particles, dynamic lights, screen blend |
 | `hud2d` | 2D only: status bar, crosshair, console text; the GL renderers' screen blend off (`gl_polyblend 0`, TASK82) |
 | `skywater` | world surfaces, sky and warped water, with the sky and water-warp settings fixed; no entities, particles, dynamic lights or blend; water needs `PINS_DEMO=water.dm2` from `make-demo water` |
@@ -118,6 +125,17 @@ Rules:
   and the cinematic have no line and are not checked. The line is in
   lower case and in the header; one in another case or below it is
   refused. A new scenario copies the line of the one it is derived from.
+- A scenario that shows something only when the engine took a path it may
+  silently not take names a text of that path in its header, `// log-line
+  <text>`, one a file: `record`, `replay` and `compare` fail when the run's
+  log does not hold it (FIX357, `doc/100_renderpins.md`, *The log line*).
+  The text is a line the drawing code prints at the first frame it draws,
+  never a loader's or that of the rule that chose the path. Every scenario
+  that turns on `r_md5`, `r_rt_stage` or `r_presentation 2`, by any value the
+  engine reads so, names one, of an effect it turns on and of the Retro route
+  its filter takes, which
+  the selftest checks from one table (`feature_lines` in `scripts/pins.sh`,
+  FIX362); a card that adds a feature with a fallback adds its row.
 
 ## Content
 
@@ -209,6 +227,9 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `dlights-lmcubic` | world,dynamic-lights | `particles` |
 | `models` | world,entities,alias-models | `-` |
 | `models-md5` | world,entities,alias-models | `-` |
+| `monster-md5` | world,entities,alias-models | `-` |
+| `item-md5` | world,entities,alias-models | `-` |
+| `weapon-md5` | world,entities,alias-models | `-` |
 | `particles` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `particles-cap` | world,entities,alias-models,particles,dynamic-lights | `-` |
 | `hud2d` | 2d | `models` |
@@ -217,17 +238,21 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `skywater` | world | `models` |
 | `cinematic` | cinematic | `models` |
 | `rt-shadows` | world,dynamic-lights | `rt-shadows-entities` |
+| `rt-shadows-stage1` | world,dynamic-lights | `particles` |
 | `rt-shadows-entities` | world,entities,alias-models,dynamic-lights | `-` |
 | `rt-shadows-md5` | world,entities,alias-models,dynamic-lights | `-` |
 | `rt-shadows-half` | world,dynamic-lights | `particles` |
 | `rt-ao` | world | `rt-ao-entities` |
+| `rt-ao-stage1` | world | `models` |
 | `rt-ao-entities` | world,entities,alias-models | `-` |
 | `rt-water` | world | `rt-water-entities` |
+| `rt-water-stage1` | world | `models` |
 | `rt-water-entities` | world,entities,alias-models | `-` |
 | `rt-water-half` | world | `models` |
 | `rt-water-entities-half` | world,entities,alias-models | `-` |
 | `rt-water-ss-third` | world | `models` |
 | `rt-sun` | world | `models` |
+| `rt-sun-stage1` | world | `models` |
 | `rt-sun-half` | world | `models` |
 | `rt-all-metalfx2` | world,dynamic-lights | `particles` |
 | `rt-all-e` | world,dynamic-lights | `particles` |
@@ -325,6 +350,14 @@ area, under `r_rt_sun`'s 2 % threshold; the player stands at the level
 start and turns in place. `rt-sun` recorded from it with
 `PINS_DEMO=lowsky.dm2` draws `world`'s frames: on `ref_metal`, 7 of 7
 frames byte-identical with `PINS_SEED=1` (`docs/runbook/TASK56.md`).
+
+Added by FIX357: `scripts/pins.sh make-demo monster` and `make-demo item`
+run `scripts/pins/demos/monster.cfg` and `item.cfg` and leave
+`monster.dm2` and `item.dm2`: at `base1`'s start an infantry, and a jacket
+armor, spawned in front of the player, who does not move. The client cannot
+draw one entity alone (`cl_entities` is all or none), so the demos hold one
+in view. `monster-md5` and `item-md5` are recorded from them, and
+`weapon-md5` from `lowsky.dm2`, which shows the blaster and turns.
 
 Added by TASK91 (`ref_metal` N8): `dlights`. Unseeded, two `gl1-metal`
 records differ wherever a muzzle-flash or explosion light reaches (worst

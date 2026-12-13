@@ -10,7 +10,10 @@ traced presentation draws and lights it from its MD5; it is the section
 before it are slice 1's. Slice 3 draws each frame where the MD2 has it and hides the
 parts the re-release hides; it is the section
 [Slice 3](#slice-3-each-frame-where-its-md2-frame-is). The survey, the sheets' and
-the runs' sections after it are slice 1's.
+the runs' sections after it are slice 1's. [FIX357](FIX357.md) came after the three:
+the frame ring's room is asked for before a model is skinned, a pin scenario fails
+when its model was not drawn from an MD5, and the card's pins of a monster, an item
+and a view weapon, its custom skin and its video.
 
 ## Change
 
@@ -65,7 +68,8 @@ the normal loader. Every refusal frees what was taken and prints one line,
 `r_md5: <model>: drawn as MD2: <why>`, a parser refusal with its file, its
 reason (printed with `"%s"`) and its line; an accepted model prints
 `r_md5: <model>: MD5 loaded: <vertices>, <triangles>, <meshes>, <frames>
-(MD2 <frames>)`. The MD5 is held by the slot from its allocation on, so a
+(MD2 <frames>)`, and `r_md5: <model>: drawn from its MD5` after its first draw
+([FIX362](FIX362.md)). The MD5 is held by the slot from its allocation on, so a
 drop in `R_FindImage` frees it with the slot (`Mod_Free`).
 
 **Frames**: MD5 frame N stands for MD2 frame N (slice 3 changed this for three
@@ -207,9 +211,11 @@ more a vertex. The largest model drawn below (1413 vertices, 2072 triangles)
 takes 78 KB, 123 KB in a G-buffer view: about 100 such draws fill the ring, or
 66. The largest imported one (3089 vertices, 3258 triangles) fits about 50
 times, or 31. The world's moving parts, the effects and the 2D drawing use the
-same ring, and a shell is a draw of its own. A draw that does not fit is left
-out of that frame, with no console line: `metal_stats 1` counts it among the
-draws skipped. The MD2s take the same ring, with fewer vertices.
+same ring, and a shell is a draw of its own. The MD2s take it too, with fewer
+vertices. Until FIX357 a draw that did not fit was left out of that frame, an MD5
+like any other. Now an MD5 that has no room is its MD2 for that frame, and the
+MD5s leave the last 2 MB to the rest ([FIX357](FIX357.md)); `metal_stats 1`
+counts those entities, and the draws that still do not fit.
 
 In slice 1 the skinning was done again for every draw, on the CPU. A model at the
 caps (16384 vertices) cost about 2.6 ms for a draw, and 3.6 ms for the G-buffer's
@@ -251,7 +257,7 @@ by the MD5's vertices.
 
 **Bounds.** The import reads files the engine did not make, so each cost of a frame
 has a limit, and a model past one is the MD2 in the raster and in the scene, never
-one of each but for the shell named below:
+one of each:
 
 | What | Limit | What it holds |
 | --- | --- | --- |
@@ -259,19 +265,19 @@ one of each but for the shell named below:
 | skinning in a view | 2,097,152 units, one a vertex, a weight or a triangle | 7 frames of a model at every cap |
 | the scene's vertices in a frame | 4 MB (a buffer for each of 3 frames in flight) | 16 instances of 16384 vertices, or 128 of 2048, the MD2's cap |
 | the scene's MD5 triangles in a frame | 524,288 | what 128 MD2s at their cap hold |
+| the MD5 draws' part of the frame ring (FIX357) | 6 MB of its 8 MB | 50 draws of 1413 vertices, 4 at every cap |
 
-The raster's draws have no such limit of their own. The 8 MB ring bounds their
-memory and how many are drawn, as in slice 1, but not their CPU time: a draw's
-vertices are lerped and lit before the ring is asked for room. The review drew 128
-entities of one model at every cap, with no ray-traced scene, in 127 to 160 ms of CPU
-a view (single runs on a shared host); slice 1's cost a draw would make that about
-333 ms. With the scene on, its room for vertices leaves 16 such MD5s. Each limit of
-the table has a test that fails without it.
+The last is the raster's. Until FIX357 the raster had no limit of its own: a
+draw's vertices were lerped and lit before the ring was asked for room, and the
+review drew 128 entities of one model at every cap, with no ray-traced scene, in 127
+to 160 ms of CPU a view (single runs on a shared host). Now the ring is asked first
+and 4 of those are lerped and lit, the others drawn from their MD2; that view has
+not been timed again. Each limit of the table has a test that fails without it.
 
-Two cases past the limits are not exact. A shell is an entity of its own and is
-not in the scene, so in a frame with no room for its model the shell may be the
-MD5's around an MD2. And the previous positions of a model whose older frames do
-not fit are this frame's, so it has no motion of its own in that frame.
+One case past the limits is not exact: the previous positions of a model whose
+older frames do not fit are this frame's, so it has no motion of its own in that
+frame. A shell follows its model since FIX357: refused with it, by the scene or by
+the ring.
 
 The pool of structures (256 entries, for MD2s and MD5s) keeps an entry after its
 model was last seen, as before. An MD5 at the caps has about four times the
@@ -418,7 +424,7 @@ Slice 2's, found the same way:
 | Symbol | Writers | Readers |
 | --- | --- | --- |
 | `s_cache` (`rm_md5.c`) | `RM_MD5_View`, `RM_MD5_Frame`, `RM_MD5_Free` | `RM_MD5_Frame`, `RM_MD5_Stats` |
-| `s_refused` (`rm_md5.c`) | `RM_MD5_View` (cleared), `RM_MD5_Scene` (set) | `RM_MD5_Pick` |
+| `s_choice` (`rm_md5.c`), `s_refused` before [FIX357](FIX357.md) | `RM_MD5_View` (cleared), `RM_MD5_Scene` through `RM_MD5_Refuse`, `RM_MD5_Room` | `RM_MD5_Room`, for `RM_MD5_Pick` |
 | `rt_amodel_t.skin` (`rm_rtscene.c`) | `RM_RT_SkinModel`, `RM_RT_ModelFree` | `RM_RT_Skin` |
 | `skin_buf` (`rmb_rt.m`) | `rmb_rt_skin_buffer` (made), `rmb_rt_close` (cleared) | `rmb_rt_skin_take`, and the structures' builds and refits in `rmb_rt_frame` |
 | `skin_room` (`rmb_rt.m`) | `rmb_rt_skin_take` | the structures' builds and refits in `rmb_rt_frame` |
@@ -798,8 +804,8 @@ r_md5: models/monsters/infantry/tris.md2: drawn as MD2: a file over the MD5 pars
 r_md5: models/monsters/soldier/tris.md2: drawn as MD2: an empty file: models/monsters/soldier/md5/tris.md5mesh
 ```
 
-A custom skin keeping the MD2 was not checked by a run. It rests on
-`R_DrawAliasModel`, which takes the MD5 only in the branch without `e->skin`.
+A custom skin keeping the MD2 was checked by a run in [FIX357](FIX357.md): it rests
+on `RM_MD5_Pick`, which takes the MD5 only for an entity without `e->skin`.
 
 ### Sanitizers
 
@@ -850,12 +856,24 @@ Slice 1 alone:
 - No timing was measured for this record (the skinning cost under Limits is the
   review's).
 
+## What the scenarios check
+
+The six `-md5` scenarios (`models-md5`, `rtprimary-models-md5`, `rt-shadows-md5`,
+`monster-md5`, `item-md5`, `weapon-md5`) each name `r_md5: <model>: drawn from its MD5`
+for one model in the picture. The raster prints it after the back end took that model's
+first draw, so a run fails when the files are missing or refused, when the frame ring has
+no room for the model in any frame, and in the other renderers
+([FIX362](FIX362.md); the loader's `MD5 loaded`, named until then, stood in the second
+case too).
+
+They do not check that every frame, or every other model, is drawn from its MD5, nor that
+the ray-traced scene holds the MD5: that is in the frames of `rt-shadows-md5` and
+`rtprimary-models-md5`, compared with a reference, and in `metal_stats 1`.
+
 ## Left
 
 - The imported `_glow` images (141 of them, `skin_glow.png` beside `skin.png`)
   are not drawn: nothing in the renderer reads them yet.
-- The pin scenarios the card asks for on a monster, a view weapon and an item,
-  and the stills and video for the owner.
 - Joint-space blending (nlerp of the two frames' joints, then one skinning), if
   the CPU cost shows in a bench.
 - Player models (`players/**/md5/`, not imported by part 2).

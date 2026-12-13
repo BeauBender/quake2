@@ -54,6 +54,8 @@
 # against stub leaks(1).
 set -eu
 cd "$(dirname "$0")/.."
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/image-decoder.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT

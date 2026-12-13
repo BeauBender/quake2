@@ -37,10 +37,13 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include <mach/mach_time.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "header/rmb.h"
 #include "header/rm_gbuf.h"
@@ -63,6 +66,7 @@ extern rmb_stats_t rmb_counts;
 /* the frame ring of 2D vertices and indices (RMB_RING_BYTES): one shared buffer per frame in flight */
 static id<MTLBuffer> ring_buf[RMB_FRAMES_IN_FLIGHT];
 static mtl_ring_t ring;
+static size_t ring_held;        /* taken off ring.size for draws to come (rmb_ring_hold) */
 static unsigned long frames_begun;
 
 /*
@@ -76,8 +80,8 @@ unsigned long rmb_frame_serial = 1;
 static id<MTLTexture> color;     /* the frame's: own, or with display sync off a present slot's (FIX51) */
 static id<MTLTexture> own;       /* the frame's own colour target, private */
 static id<MTLTexture> depth;     /* depth32Float_stencil8, private */
-static id<MTLTexture> retro_src; /* TASK184: the copy of the frame the Retro pass reads, made at its first use */
-static id<MTLTexture> retro_view_src; /* TASK185: the copy of a view's render-size target the Retro pass reads at its seat in the view */
+static id<MTLTexture> retro_src; /* TASK184: the scratch target of the Retro pass over the frame (TASK201) and the tone map's copy, made at its first use */
+static id<MTLTexture> retro_view_src; /* TASK185: the Retro pass's scratch target over a view's render-size target at its seat in the view */
 static id<MTLBuffer> readbuf;    /* shared, for rmb_read */
 static id<MTLTexture> hdr_read;  /* TASK196: rmb_read's 8-bit copy of a float16 frame, made at its first use */
 static int color_defined;        /* a pass has written color since it was made */
@@ -301,6 +305,7 @@ rmb_frame_begin(int w, int h, int dw, int dh, const float *clear_rgba)
 		frames_begun++;
 		ring.size = RMB_RING_BYTES;
 		ring.used = 0;
+		ring_held = 0;
 
 		if (!color || !depth || !frame_cmd || !frame_ring)
 		{
@@ -408,7 +413,163 @@ rmb_pass_2d(void)
 }
 
 /*
- * The post-process seat (TASK184's Retro pass, TASK196's tone map): the
+ * MTL_RETRO_TIME set in the environment (a measuring aid, TASK201): one
+ * line on stderr for each Retro pass, "ref_metal: retro_ms <ms>", its GPU
+ * time from the start of its first encoder to the end of its last, read
+ * from timestamps sampled at the encoders' stage boundaries; nothing on a
+ * device that samples none there. A pass's two samples are a slot of a
+ * ring that the frames in flight never wrap at a view or two a frame.
+ * "timerefresh 1" draws 128 views in one frame: its lines repeat the last
+ * 32 passes' times.
+ */
+#define RMB_RETRO_TIME_SLOTS 32
+
+static int retro_timing = -1;   /* -1 not asked yet, 0 off, 1 on */
+static id<MTLCounterSampleBuffer> retro_samples;
+static MTLTimestamp retro_cal_cpu, retro_cal_gpu;
+static uint64_t retro_cal_ns, retro_cal_mach;
+static unsigned retro_slot;
+
+/* the slot of this pass's samples (indices 2 slot and 2 slot + 1), -1 when not timing */
+static int
+rmb_retro_time_slot(void)
+{
+	if (retro_timing < 0)
+	{
+		id<MTLCounterSet> ts = nil;
+
+		retro_timing = 0;
+
+		if (!getenv("MTL_RETRO_TIME") || !rmb_device)
+		{
+			return -1;
+		}
+
+		for (id<MTLCounterSet> cs in rmb_device.counterSets)
+		{
+			if ([cs.name isEqualToString:MTLCommonCounterSetTimestamp])
+			{
+				ts = cs;
+			}
+		}
+
+		if (ts && [rmb_device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary])
+		{
+			MTLCounterSampleBufferDescriptor *d = [MTLCounterSampleBufferDescriptor new];
+
+			d.counterSet = ts;
+			d.storageMode = MTLStorageModeShared;
+			d.sampleCount = RMB_RETRO_TIME_SLOTS * 2;
+			retro_samples = [rmb_device newCounterSampleBufferWithDescriptor:d error:NULL];
+			[rmb_device sampleTimestamps:&retro_cal_cpu gpuTimestamp:&retro_cal_gpu];
+			retro_cal_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+			retro_cal_mach = mach_absolute_time();
+		}
+
+		retro_timing = retro_samples ? 1 : 0;
+
+		if (retro_timing)
+		{
+			rm_ledger_create(&rmb_ledger, RM_OBJ_BUFFER);
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: MTL_RETRO_TIME: this device samples no timestamps at the stage boundaries\n");
+		}
+	}
+
+	return retro_timing ? (int)(retro_slot++ % RMB_RETRO_TIME_SLOTS) : -1;
+}
+
+/* GPU ticks in milliseconds, against the correlation taken at the first slot (rmb_rt.m's rmb_rt_ticks_ms) */
+static double
+rmb_retro_ticks_ms(uint64_t ticks)
+{
+	static mach_timebase_info_data_t tb;
+	MTLTimestamp cpu = 0, gpu = 0;
+	double ns_per_tick = 1.0;
+
+	if (tb.denom == 0)
+	{
+		mach_timebase_info(&tb);
+	}
+
+	[rmb_device sampleTimestamps:&cpu gpuTimestamp:&gpu];
+
+	/* no device by now (nil messages leave both at 0): no line for this pass */
+	if (!cpu && !gpu)
+	{
+		return -1.0;
+	}
+
+	if ((gpu > retro_cal_gpu) && (cpu > retro_cal_cpu))
+	{
+		const double dcpu = (double)(cpu - retro_cal_cpu);
+		const double dns = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - retro_cal_ns);
+		const double dmach = (double)(mach_absolute_time() - retro_cal_mach);
+		const double cpu_ns = (fabs(dcpu - dns) <= fabs(dcpu - dmach)) ? dcpu : dcpu * tb.numer / tb.denom;
+
+		ns_per_tick = cpu_ns / (double)(gpu - retro_cal_gpu);
+	}
+
+	return (double)ticks * ns_per_tick / 1.0e6;
+}
+
+/* a render pass of the slot: its first encoder samples at the start of its vertex stage, its last at the end of its fragment stage */
+static void
+rmb_retro_time_render(MTLRenderPassDescriptor *rp, int slot, int first, int last)
+{
+	if (slot < 0)
+	{
+		return;
+	}
+
+	rp.sampleBufferAttachments[0].sampleBuffer = retro_samples;
+	rp.sampleBufferAttachments[0].startOfVertexSampleIndex = first ? (NSUInteger)slot * 2 : MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+	rp.sampleBufferAttachments[0].endOfFragmentSampleIndex = last ? (NSUInteger)slot * 2 + 1 : MTLCounterDontSample;
+}
+
+/* the line of the slot, once the command buffer cmd that holds its encoders has completed */
+static void
+rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
+{
+	id<MTLCounterSampleBuffer> sb = retro_samples;
+
+	if ((slot < 0) || !sb)
+	{
+		return;
+	}
+
+	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+		NSData *d;
+		const MTLCounterResultTimestamp *t;
+
+		if (b.status != MTLCommandBufferStatusCompleted)
+		{
+			return;
+		}
+
+		d = [sb resolveCounterRange:NSMakeRange((NSUInteger)slot * 2, 2)];
+		t = d ? (const MTLCounterResultTimestamp *)d.bytes : NULL;
+
+		if (t && (d.length >= 2 * sizeof(*t)) && (t[0].timestamp != MTLCounterErrorValue) &&
+			(t[1].timestamp != MTLCounterErrorValue) && (t[1].timestamp >= t[0].timestamp))
+		{
+			const double ms = rmb_retro_ticks_ms(t[1].timestamp - t[0].timestamp);
+
+			if (ms >= 0.0)
+			{
+				fprintf(stderr, "ref_metal: retro_ms %.4f\n", ms);
+			}
+		}
+	}];
+}
+
+/*
+ * The post-process seat of TASK196's tone map (and, until TASK201, of
+ * TASK184's Retro pass, rmb_retro_pass_on below): the
  * open pass ends, the rectangle (clipped to the target) is copied, and
  * one pass of the pipeline pipe() gives writes it back, with bytes at the
  * fragment's buffer 0. 0, the target untouched, outside a frame, for an
@@ -506,26 +667,167 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 	return 1;
 }
 
-/* the Retro pass over the rectangle of the target tgt, its copy in the slot scratch */
+/* the passes the last Retro pass took, as said (FIX362); 0 before the first and once the targets are released */
+static int retro_said;
+
+/*
+ * The Retro pass over the rectangle of the target tgt (clipped to it) at
+ * the post-process seat, with no copy of it (TASK201; rm_shaders.metal's
+ * rm_fragment_retro_*): the open pass ends; with the filter off, where the
+ * device reads its framebuffer (RMB_RETRO_FETCH), one pass writes each
+ * pixel in place from its own value; otherwise each pixel is quantized
+ * once into the slot scratch (tgt's size and format, made at the first
+ * use and again at a new size or format) and a second pass writes the
+ * box of its bytes (or, with the filter off, its own) from there into
+ * tgt. 0, tgt untouched, outside a frame, for an empty rectangle or when
+ * a pipeline did not build. Once drawn, one line says which of the two it
+ * was, at the first and when that changes.
+ */
 static int
 rmb_retro_pass_on(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, int x, int y, int w, int h, int filter, int curve)
 {
-	/* the fragment's box filter holds to the far corner of the rectangle clipped to the target */
-	const int tw = tgt ? (int)tgt.width : 0, th = tgt ? (int)tgt.height : 0;
-	const int cx = (x < 0) ? 0 : x, cy = (y < 0) ? 0 : y;
-	int cw = (x < 0) ? w + x : w, ch = (y < 0) ? h + y : h;
-	int p[6];
+	id<MTLRenderPipelineState> one = nil, quant = nil, box = nil;
+	int tw, th, slot, p[6];
 
-	cw = (cx + cw > tw) ? tw - cx : cw;
-	ch = (cy + ch > th) ? th - cy : ch;
-	p[0] = cx;
-	p[1] = cy;
-	p[2] = cw;
-	p[3] = ch;
+	if (!frame_open || frame_skipped || !frame_cmd || !tgt)
+	{
+		return 0;
+	}
+
+	tw = (int)tgt.width;
+	th = (int)tgt.height;
+
+	/* clipped to the target; the box filter holds to the far corner of that rectangle */
+	if (x < 0)
+	{
+		w += x;
+		x = 0;
+	}
+
+	if (y < 0)
+	{
+		h += y;
+		y = 0;
+	}
+
+	w = (x + w > tw) ? tw - x : w;
+	h = (y + h > th) ? th - y : h;
+
+	if ((w <= 0) || (h <= 0))
+	{
+		return 0;
+	}
+
+	p[0] = x;
+	p[1] = y;
+	p[2] = w;
+	p[3] = h;
 	p[4] = filter ? 1 : 0;
 	p[5] = curve;
 
-	return rmb_post_pass(tgt, scratch, rmb_retro_pipe, x, y, w, h, p, sizeof(p));
+	if (!filter)
+	{
+		one = rmb_retro_pipe(RMB_RETRO_FETCH);
+	}
+
+	if (!one && (!(quant = rmb_retro_pipe(RMB_RETRO_QUANT)) || !(box = rmb_retro_pipe(RMB_RETRO_BOX))))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		MTLRenderPassDescriptor *rp;
+		id<MTLRenderCommandEncoder> enc;
+		MTLViewport vp = { (double)x, (double)y, (double)w, (double)h, 0.0, 1.0 };
+		MTLScissorRect sc = { (NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h };
+
+		if (!one && (!*scratch || ((*scratch).width != tgt.width) || ((*scratch).height != tgt.height)
+			|| ((*scratch).pixelFormat != tgt.pixelFormat)
+			|| ((*scratch).usage & (MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead))
+			!= (MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead)))
+		{
+			rmb_set_texture(scratch, rmb_new_target(tgt.pixelFormat, tw, th,
+					MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+
+			if (!*scratch)
+			{
+				return 0;
+			}
+		}
+
+		rmb_end_encoder();
+		slot = rmb_retro_time_slot();
+
+		/* the first of the two passes: the rectangle of tgt quantized into scratch, which holds nothing else that is read */
+		if (!one)
+		{
+			rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			rp.colorAttachments[0].texture = *scratch;
+			rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			rmb_retro_time_render(rp, slot, 1, 0);
+			enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+			if (!enc)
+			{
+				return 0;
+			}
+
+			if (!rmb_fmt_bind(enc, quant))
+			{
+				[enc endEncoding];
+				return 0;
+			}
+
+			[enc setViewport:vp];
+			[enc setScissorRect:sc];
+			[enc setFragmentTexture:tgt atIndex:0];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[enc endEncoding];
+		}
+
+		/* the pass into tgt: in place through framebuffer fetch, or the box from scratch */
+		rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		rp.colorAttachments[0].texture = tgt;
+		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+		rmb_retro_time_render(rp, slot, one != nil, 1);
+		enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+		if (!enc)
+		{
+			return 0;
+		}
+
+		if (!rmb_fmt_bind(enc, one ? one : box))
+		{
+			[enc endEncoding];
+			return 0;
+		}
+
+		rmb_retro_time_done(frame_cmd, slot);
+		[enc setViewport:vp];
+		[enc setScissorRect:sc];
+
+		if (!one)
+		{
+			[enc setFragmentTexture:*scratch atIndex:0];
+		}
+
+		[enc setFragmentBytes:p length:sizeof(p) atIndex:0];
+		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+		[enc endEncoding];
+	}
+
+	if (retro_said != (one ? 1 : 2))
+	{
+		retro_said = one ? 1 : 2;
+		fprintf(stderr, "ref_metal: retro: drawn in %s\n", one ? "one pass, through framebuffer fetch" :
+				"two passes, through a scratch target");
+	}
+
+	return 1;
 }
 
 int
@@ -534,7 +836,7 @@ rmb_retro_pass(int x, int y, int w, int h, int filter, int curve)
 	return rmb_retro_pass_on(color, &retro_src, x, y, w, h, filter, curve);
 }
 
-/* TASK185 (PM3): the same pass over a view's render-size target t, with a copy of its own (rmb_gbuf_view_end's seat) */
+/* TASK185 (PM3): the same pass over a view's render-size target t, with a scratch target of its own (rmb_gbuf_view_end's seat) */
 int
 rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int filter, int curve)
 {
@@ -1137,6 +1439,16 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
 
+		/* MTL_RETRO_TIME's, asked again on the next device */
+		if (retro_samples)
+		{
+			rm_ledger_destroy(&rmb_ledger, RM_OBJ_BUFFER);
+			retro_samples = nil;
+		}
+
+		retro_timing = -1;
+		retro_said = 0;
+
 		/* metal_hdr_probe: its buffer, and the word idle in the next generation, so no completion still in flight matches a later probe */
 		probe_buf = nil;
 		probe_x = probe_y = probe_fmt = 0;
@@ -1734,6 +2046,24 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	rmb_draw_3d_unmark();
 	rmb_counts.draws++;
 	return 1;
+}
+
+int
+rmb_ring_open(void)
+{
+	return frame_open && !frame_skipped && (frame_ring != nil);
+}
+
+int
+rmb_ring_hold(size_t n)
+{
+	return rmb_ring_open() && rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);
+}
+
+void
+rmb_ring_release(size_t n)
+{
+	rm_ring_release(&ring, &ring_held, n);
 }
 
 /*

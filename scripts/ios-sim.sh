@@ -159,16 +159,20 @@
 # runtime and a runtime that cannot be a candidate is skipped; --toggle shoots
 # the display that is on after each switch and fails on one that shows nothing,
 # a launcher crash (passes with IOS_SIM_LAUNCHER_CRASH_OK=1), an app that ended
-# during the switch's wait or a compressed BMP, refuses a count over 999, and
-# four mutants of it (a switch skipped, a lit-pixel check that always passes,
-# no cap on the count, no check of the app) are each caught by their own case.
+# during the switch's wait, a compressed BMP or one whose pixels start inside
+# its header, and switches that pass the run's limit; refuses a count over 999
+# and a wait over 4 digits; and five mutants of it (a switch skipped, a
+# lit-pixel check that always passes, no cap on the count, no check of the app,
+# no limit) are each caught by their own case.
 # tests/check-ios.sh runs it.
 #
 # Limits, in seconds (digits only, or the script refuses):
+# --background and IOS_SIM_SETTLE_SECONDS (at most 4 digits each),
 # IOS_SIM_BOOT_SECONDS (300), IOS_SIM_SMOKE_SECONDS (180, the app's run),
 # IOS_SIM_LIST_SECONDS (60, each "simctl list"), IOS_SIM_CREATE_SECONDS
 # (120), IOS_SIM_RUN_SECONDS (3600, each start of "run"), IOS_SIM_TOGGLE_SECONDS
-# (8, each --toggle switch's wait before its shot).
+# (8, at most 4 digits, each --toggle switch's wait before its shot; the
+# switches count against IOS_SIM_RUN_SECONDS).
 #
 # The launcher (TASK180, both modes, every SDK): before the device is deleted
 # the script prints one line about the device's launcher process (SpringBoard
@@ -307,6 +311,7 @@ on_signal()
 
 selftest()
 {
+	unset ST_SELF ST_CMD ST_CWD ST_OUTER # set by a case for its own run, never by the caller
 	sroot=$(mktemp -d "${TMPDIR:-/tmp}/ios-sim-selftest.XXXXXX") || die "no scratch directory"
 	trap 'rm -rf "${sroot:?}"' EXIT
 	mkdir -p "${sroot:?}/bin" || die "cannot create $sroot/bin"
@@ -492,6 +497,7 @@ io)
 			[ "$d" != "$g" ] || lit=lit
 			[ "$sc" != toggledark ] || ! ls "$st"/power.* >/dev/null 2>&1 || lit=dark
 			[ "$sc" != togglerle ] || [ "$lit" != lit ] || lit=rle
+			[ "$sc" != togglehdr ] || [ "$lit" != lit ] || lit=hdr
 			python3 -I "$(dirname "$0")/fakepix.py" bmp "$6" "$lit"
 			exit
 		fi
@@ -597,7 +603,7 @@ launch)
 	life=1
 	[ -n "${IOS_SIM_BACKGROUND_AFTER-}" ] && life=4
 	[ "$sc" = bgshot ] && life=5
-	case $sc in toggleok|toggledark|togglerle) life=20 ;; toggleends) life=2 ;; esac
+	case $sc in toggleok|toggledark|togglerle|togglehdr) life=20 ;; toggleends) life=2 ;; esac
 	sleep "$life.$$" &
 	p=$!
 	echo $p > "$st/app.pid"
@@ -760,10 +766,11 @@ elif mode == "bmp":
     px = bytearray()
     for y in range(sh - 1, -1, -1):
         for x in range(sw):
-            on = sc in ("lit", "rle") and L <= x < sw - R and T <= y < sh - B
+            on = sc in ("lit", "rle", "hdr") and L <= x < sw - R and T <= y < sh - B
             px += bytes((200, 180, 160, 255) if on else (0, 0, 0, 255))
-    # "rle": the same pixels with the header's compression field BI_RLE8 (1), which lit_count refuses
-    open(path, "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(px), 0, 0, 54)
+    # "rle": the same pixels with the header's compression field BI_RLE8 (1), which lit_count refuses;
+    # "hdr": the same file with the pixel offset inside the header, refused too
+    open(path, "wb").write(b"BM" + struct.pack("<IHHI", 54 + len(px), 0, 0, 30 if sc == "hdr" else 54)
                            + struct.pack("<IiiHHIIiiII", 40, sw, sh, 1, 32, 1 if sc == "rle" else 0, len(px), 2835, 2835, 0, 0) + bytes(px))
 else:
     sys.exit("fakepix: tga, png or bmp")
@@ -1327,14 +1334,22 @@ EOF
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 0" st_case run-toggle-not-a-count extra fail "--toggle must be a number of cycles" 5
 	# a count too big for a bash integer is refused at the parse, not run as no toggle at all
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 99999999999999999999" st_case run-toggle-too-many toggleok fail "--toggle must be at most 999 cycles" 5 IOS_SIM_TOGGLE_SECONDS=0
-	# the app that ends during a switch's wait (life 2 s, a wait of 4 s) fails that switch: the home
+	# a wait too long to be meant is refused before a device is made
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-wait-too-long toggleok fail "IOS_SIM_TOGGLE_SECONDS must be a number of seconds of at most 4 digits" 5 IOS_SIM_TOGGLE_SECONDS=10000
+	ST_CMD="run --out @D@/out --no-data --shot 0 --background 10000" st_case run-background-too-long extra fail "--background must be a number of seconds of at most 4 digits" 5
+	# the toggles count against the start's limit: a wait as long as the limit, so the second switch is never begun,
+	# however the whole seconds of SECONDS fall
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-limit toggleok fail "the app did not quit within 3 s (IOS_SIM_RUN_SECONDS): at toggle 1/1; terminated it" 40 IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3
+	# the app that ends during a switch's wait (life 2 s, a wait of 8 s) fails that switch: the home
 	# screen is lit and the shot ended the start, so no other check sees it
-	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-app-ends toggleends fail "toggle 1/1: primary off: FAIL: the app has ended" 40 IOS_SIM_TOGGLE_SECONDS=4
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-app-ends toggleends fail "toggle 1/1: primary off: FAIL: the app has ended" 40 IOS_SIM_TOGGLE_SECONDS=8
 	# IOS_SIM_LAUNCHER_CRASH_OK=1 reports a launcher crash at a switch and lets it pass, as at the end
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-launcher-crash-ok toggleok ok "toggle 1/1: primary off: a launcher crash: com.apple.SpringBoard" 30 IOS_SIM_TOGGLE_SECONDS=0 FAKE_LAUNCHER=crash IOS_SIM_LAUNCHER_CRASH_OK=1
 	# a compressed BMP (BI_RLE8 in its header) is refused, not miscounted
 	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-compressed togglerle fail "a compressed BMP (compression 1)" 30 IOS_SIM_TOGGLE_SECONDS=0
-	# two mutants of the toggle, each a copy of this script with one marked line replaced, each caught by
+	# a pixel offset inside the header is refused: the header's own bytes would be counted as pixels
+	ST_CMD="run --out @D@/out --no-data --shot 0 --toggle 1" st_case run-toggle-offset togglehdr fail "a BMP whose pixels start at byte 30, inside its header" 30 IOS_SIM_TOGGLE_SECONDS=0
+	# the mutants of the toggle, each a copy of this script with one marked line replaced, each caught by
 	# its own case for its own reason: a switch skipped (the outer display stays on, so the inner one
 	# shows nothing) fails run-toggle; a lit-pixel check that always passes lets run-toggle-dark pass
 	st_mutant toggle-power 'true' run-toggle toggleok ok "the smoke failed" "FAIL: the game drew nothing on primary-1" \
@@ -1346,7 +1361,10 @@ EOF
 		"run --out @D@/out --no-data --shot 0 --toggle 99999999999999999999" IOS_SIM_TOGGLE_SECONDS=0
 	# no app check lets the ended app's lit home screen pass
 	st_mutant toggle-alive ':' run-toggle-app-ends toggleends fail "the smoke passed" "toggle 1/1: primary off: primary-1 84 of 128 pixels lit" \
-		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=4
+		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=8
+	# no limit on the toggles' time lets a start run past IOS_SIM_RUN_SECONDS
+	st_mutant toggle-limit ':' run-toggle-limit toggleok fail "the smoke passed" "toggle 1/1: primary on: primary 84 of 128 pixels lit" \
+		"run --out @D@/out --no-data --shot 0 --toggle 1" IOS_SIM_TOGGLE_SECONDS=3 IOS_SIM_RUN_SECONDS=3
 	if [ "$nfail" -ne 0 ]; then
 		echo "ios-sim: selftest: $nfail of $ncase cases failed"
 		exit 1
@@ -1389,11 +1407,12 @@ run)
 esac
 [ -n "$out" ] || usage
 
-digits() # <name> <value>
+digits() # <name> <value> [most digits]
 {
 	case $2 in
 	''|*[!0-9]*) die "$1 must be a number of seconds, digits only, not \"$2\"" ;;
 	esac
+	[ -z "${3-}" ] || [ "${#2}" -le "$3" ] || die "$1 must be a number of seconds of at most $3 digits, not \"$2\""
 }
 boot_s=${IOS_SIM_BOOT_SECONDS-300}
 smoke_s=${IOS_SIM_SMOKE_SECONDS-180}
@@ -1406,7 +1425,8 @@ digits IOS_SIM_LIST_SECONDS "$list_s"
 digits IOS_SIM_CREATE_SECONDS "$create_s"
 digits IOS_SIM_RUN_SECONDS "$run_s"
 [ -z "$shot" ] || digits "--shot" "$shot"
-[ -z "$bg" ] || digits "--background" "$bg"
+# --background and IOS_SIM_TOGGLE_SECONDS are slept through in one piece, with no limit around the sleep
+[ -z "$bg" ] || digits "--background" "$bg" 4
 if [ -n "$toggle" ]; then
 	case $toggle in
 	''|*[!0-9]*|0*) die "--toggle must be a number of cycles from 1, digits only, not \"$toggle\"" ;;
@@ -1416,7 +1436,7 @@ if [ -n "$toggle" ]; then
 	[ "${#toggle}" -le 3 ] || die "--toggle must be at most 999 cycles, not \"$toggle\"" # TASK200 mutant toggle-cap
 	[ -n "$shot" ] || die "--toggle needs --shot: the screens are switched after the shot"
 	toggle_s=${IOS_SIM_TOGGLE_SECONDS-8}
-	digits IOS_SIM_TOGGLE_SECONDS "$toggle_s"
+	digits IOS_SIM_TOGGLE_SECONDS "$toggle_s" 4
 fi
 bgafter=${IOS_SIM_BACKGROUND_AFTER-15}
 digits IOS_SIM_BACKGROUND_AFTER "$bgafter"
@@ -1453,7 +1473,7 @@ if [ -n "$data" ]; then
 	done
 	[ "$npak" -gt 0 ] || die "--data $data/baseq2 holds no .pak file"
 fi
-digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}"
+digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}" 4
 
 for tool in xcrun python3 make plutil; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool not found: a missing tool is a failure"
@@ -1821,6 +1841,8 @@ if comp not in (0, 3):
     sys.exit("a compressed BMP (compression %d): only BI_RGB (0) and BI_BITFIELDS (3) are counted" % comp)
 if bpp not in (24, 32) or w <= 0 or h == 0:
     sys.exit("a BMP of %d bits a pixel, %dx%d" % (bpp, w, h))
+if off < 14 + max(40, struct.unpack("<I", b[14:18])[0]):
+    sys.exit("a BMP whose pixels start at byte %d, inside its header" % off)
 n, h = bpp // 8, abs(h)
 stride = (w * n + 3) & ~3
 if len(b) < off + stride * h:
@@ -1842,7 +1864,10 @@ EOF
 # "primary-1" with the outer off, "primary" with both on. Each state prints one line; it fails the run
 # (toggle_bad) when under 10% of the shot's pixels are lit (the game drew nothing there), when the
 # launcher's launchd line is not the boot's baseline (a crash at that switch; IOS_SIM_LAUNCHER_CRASH_OK=1
-# reports it and lets it pass, as launcher_report does), or when the app has ended
+# reports it and lets it pass, as launcher_report does), or when the app has ended. The toggles count
+# against the start's limit (launch_app's, IOS_SIM_RUN_SECONDS): no switch begins once it has passed
+toggle_in_time() { [ "$((SECONDS - t0))" -lt "$limit" ]; } # launch_app's start and limit
+
 toggle_screens()
 {
 	local n=$1 k=0 step d p shotd f res lit total why lw lok
@@ -1850,6 +1875,7 @@ toggle_screens()
 		k=$((k + 1))
 		for step in "primary off primary-1" "primary on primary"; do
 			read -r d p shotd <<< "$step"
+			toggle_in_time || { bounded 30 "${tmp:?}/term.out" xcrun simctl terminate "$udid" "$bid" || true; die "the app did not quit within $limit s ($what): at toggle $k/$toggle; terminated it"; } # TASK200 mutant toggle-limit
 			bounded 30 "${tmp:?}/power.out" xcrun simctl io "$udid" screenConfig --display="$d" power "$p" || die "simctl io screenConfig --display=$d power $p failed" # TASK200 mutant toggle-power
 			sleep "$toggle_s"
 			f=$out/toggle.$n.$k.$d-$p.$shotd.bmp

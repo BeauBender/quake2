@@ -236,6 +236,7 @@ int rmb_rtao_denoises(void);
  * dispatch runs. Such a view takes no counts and no time.
  */
 int rmb_rtao_set_stage(int render, int with_rts);
+int rmb_rtao_drew_rs(void);   /* FIX362: as rmb_rts_drew_rs */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtao_stats(rm_rtao_stats_t *s, int cap);
@@ -275,6 +276,7 @@ int rmb_rtao_show(id<MTLRenderCommandEncoder> enc, id<MTLTexture> material);
  * another frame, as rmb_rt_bind_scene_fragment refuses the standalone's.
  */
 id<MTLRenderPipelineState> rmb_rtao_rs_join(id<MTLRenderCommandEncoder> enc, int at, unsigned long fno);
+void rmb_rtao_rs_joined(void);   /* FIX362: the resolve with the AO in it was drawn, the shadows' or its own */
 #endif
 
 #endif /* RM_RTAO_H */
