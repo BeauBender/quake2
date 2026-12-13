@@ -32,8 +32,11 @@ inference: the signing with a real identity was not repeated.
 - **What codesign says.** Its messages name certificates in more ways than one can list: two reviews each found one more. So
   `forward_codesign` shows a line only when its whole text is in a short list of messages that name none (read from
   `codesign` and from the messages of `Security.framework`). Several identities that fit, and one that cannot be used for
-  signing code, have a fixed line each. All other lines together become one line that says to run codesign by hand. A
+  signing code, have a fixed line each. All other lines together become one line that says to sign by hand. A
   message that people need often can be added to the list when its text is fixed.
+- **What xcodebuild says.** It names the certificate, the profile and the account, so nothing of its text is printed.
+  `renew_failed` looks in it for a few causes (texts from Xcode's `IDEFoundation`) and prints a sentence of its own for each;
+  without one it prints the command to run by hand.
 - **The shape.** `deploy` is a command of `scripts/ios-device.sh` and not a script of its own, since it uses that script's
   bounded run, signal cleanup, output filter and fake tools.
 - **Renewal.** `xcodebuild` builds a copy of `stuff/ios/profile-app`, an app with an empty `main`, with the bundle identifier
@@ -42,7 +45,9 @@ inference: the signing with a real identity was not repeated.
   a size is taken. A list that cannot be read means that each pak is copied; `devicectl`'s help says that it skips a file
   that was not modified.
 
-## What a real run showed
+## What was shown, and how
+
+The self-test uses fake tools. The template was built with `CODE_SIGNING_ALLOWED=NO`, which shows that the project is valid.
 
 On 2026-12-13, on an iPad that had the game already: the device was chosen, the existing profile taken, and the build, the
 signing, the install and the copy ended with 0 in 37 s. The line about the keychain prompt was printed. The real list of
@@ -53,6 +58,3 @@ Not shown yet:
 - whether `xcodebuild` renews a profile with the template;
 - the first copy to a device that never had the app: whether it makes `Documents/baseq2` before the app's first start. The
   help does not say. If it does not, the copy fails and the message says to start the app once.
-
-The self-test uses fake tools.
-The template was built with `CODE_SIGNING_ALLOWED=NO`, which shows that the project is valid.

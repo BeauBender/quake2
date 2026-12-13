@@ -77,14 +77,12 @@
 # A usage error exits 2 with one usage line; a refusal or a failed step
 # exits 1. Messages name a path relative to the repository, or only its
 # last component when it is outside (never an absolute path: a refusal's
-# text may be posted to a public issue). A failed tool's first five lines
-# are printed with the scratch directory, the app's path, the home
-# directory, the identity, the team and the device replaced, in that
-# order (fixed strings, not patterns), by "<scratch>", the app as messages
-# name it, "<home>", "<identity>", "<team>" and "<device>"; a line that
-# names a signer (codesign's name for the certificate it resolved, which
-# an identity given as a SHA-1 hash or a part of the name does not match)
-# is printed as one fixed line instead.
+# text may be posted to a public issue). Of a failed make or devicectl five
+# lines are printed, with paths and the person's values replaced by "<scratch>",
+# "<home>", "<team>", "<device>" and the like (forward). codesign and
+# xcodebuild name certificates in their messages: of codesign only a few known
+# messages are printed, whole (forward_codesign), and of xcodebuild nothing
+# (renew_failed). In place of the rest stands a sentence of this script.
 #
 # --selftest: runs sign, install and launch against a fake security,
 # codesign and xcrun (no keychain, no device, no real codesign; seconds),
@@ -178,17 +176,13 @@ shown()
 	esac
 }
 
-# forward <log>: a failed tool's first five lines to stderr, with the
-# scratch directory, the app's path and the home directory replaced first
-# (so a value below cannot break their match), then the identity, the
-# team and the device (fixed strings; the real codesign and devicectl
-# repeat the identity and the device in their errors). A line that, its
-# paths replaced, names a signer is one fixed line instead: codesign names
-# there the
-# certificate it resolved, which an identity given as a hash or a part of
-# the name does not match. deploy's own values are replaced too, the data
-# folder in its resolved spelling and with %20 for a space as well. codesign's
-# own output goes through forward_codesign instead.
+# forward <log>: the first five lines of a failed make or devicectl to
+# stderr, with the scratch directory, the app's path, the data folder (also
+# resolved, and with %20 for a space), the repository and the home directory
+# replaced first (so a value below cannot break their match), then the team,
+# the device and deploy's bundle identifier (fixed strings). The two tools that
+# sign do not come here, since their lines name certificates: codesign's go
+# through forward_codesign, xcodebuild's through renew_failed.
 hide() { [ -z "$1" ] || line=${line//"$1"/"$2"}; } # <value> <placeholder>, in forward's line
 forward()
 {
@@ -199,17 +193,11 @@ forward()
 		for v in "$data_p" "${data_p// /%20}" "$data" "${data// /%20}"; do hide "$v" '<data>'; done
 		hide "$repo" '<repository>'
 		if [ -n "${HOME-}" ] && [ "$HOME" != / ]; then ph='<home>'; line=${line//"$HOME"/"$ph"}; fi
-		case $line in
-		*': ambiguous '*|*': this identity cannot be used '*|*[Ss][Ii][Gg][Nn][Ee][Rr]*) line='ios-device: (a line naming the signing certificate, not printed)' ;;
-		*)
-			if [ -n "$identity" ]; then ph='<identity>'; line=${line//"$identity"/"$ph"}; fi
-			if [ -n "$team" ]; then ph='<team>'; line=${line//"$team"/"$ph"}; fi
-			if [ -n "$device" ]; then ph='<device>'; line=${line//"$device"/"$ph"}; fi
-			hide "$devname" '<device>'
-			hide "$devid" '<device>'
-			[ "$mode" != deploy ] || hide "$IOS_BUNDLE_ID" '<bundle identifier>'
-			;;
-		esac
+		hide "$team" '<team>'
+		hide "$device" '<device>'
+		hide "$devname" '<device>'
+		hide "$devid" '<device>'
+		[ "$mode" != deploy ] || hide "$IOS_BUNDLE_ID" '<bundle identifier>'
 		printf '%s\n' "$line" >&2
 		n=$((n + 1))
 	done < "$1"
@@ -248,7 +236,7 @@ forward_codesign()
 		*'this identity cannot be used for signing code')
 			echo 'ios-device: the signing identity cannot be used for signing code' ;;
 		*)
-			[ -n "$hidden" ] || echo 'ios-device: codesign said something that is not shown, because it may name a certificate: run codesign by hand to see it'
+			[ -n "$hidden" ] || echo 'ios-device: codesign said something that is not shown, because it may name a certificate: sign the app by hand to see it'
 			hidden=1 ;;
 		esac
 	done < "$1" >&2
@@ -385,7 +373,11 @@ EOF
 # the fake xcodebuild: the profile the case prepared appears where Xcode keeps them
 { printf 'xcodebuild|'; prev=; for a in "$@"; do case $prev in -project|-derivedDataPath) printf 'OUT|' ;; *) printf '%s|' "$a" ;; esac; prev=$a; done; echo; } >> "$FAKE_STATE/calls"
 [ -f "$2/project.pbxproj" ] && [ -f "$2/../main.c" ] || { echo "error: no project" >&2; exit 1; }
-[ "$FAKE_SCENARIO" = devrenewfail ] && { echo "error: no account for person@example.org, $*" >&2; echo "error: Apple Development: ambiguous (matches \"Placeholder\")" >&2; exit 65; }
+case $FAKE_SCENARIO in
+devrenewfail) printf '%s\n' "$FAKE_SAYS"; exit 65 ;;
+# it waits on the keychain (the fake xcrun's wait)
+devrenewhang) printf '%s\n' "$FAKE_SAYS"; FAKE_SCENARIO=devhang exec xcrun devicectl ;;
+esac
 [ ! -f "$FAKE_STATE/renewed" ] || cp "$FAKE_STATE/renewed" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/renewed.mobileprovision"
 EOF
 	chmod +x "${sroot:?}/bin"/* || die "cannot make the fakes executable"
@@ -708,7 +700,7 @@ codesign|--verify|--strict|@APP@|"
 	# with an allowed text in it: a fixed line, and nothing of the name
 	local cert2="Apple Development: placeholder@example.org (PLACEHOLDR)" form=0 says
 	local several="more than one signing identity fits: \"security find-identity -v -p codesigning\" lists them"
-	noname_after='[ "$(grep -c -i placeholder out)" = 0 ] || echo "it printed a certificate'"'"'s name"'
+	noname_after='[ "$(grep -c -e placeholder@ -e PLACEHOLDR -e "Team Provisioning" out)" = 0 ] || echo "it printed a certificate'"'"'s name"'
 	for says in "ambiguous (matches \"$cert2\" and \"$cert2 2\" in login.keychain-db)" "ambiguous (matches \"$cert2\" in a.keychain-db and \"$cert2 2\" in b.keychain-db)" \
 		"ambiguous hash specification ($cert2 or $cert2 2)"; do
 		form=$((form + 1))
@@ -894,8 +886,21 @@ $(copied pak1.pak players video music)"
 	dt_after='grep -q xcodebuild state/calls && echo "it renewed a valid profile"'
 	dep_case deploy-valid-not-renewed 0 "valid until $when" devok fits "$pads" -- deploy $opts --renew-profile --team "$team" --skip install --skip data
 	dep_case deploy-renews-nothing 1 "no profile that fits is there" devok expired "$pads" -- deploy $opts --renew-profile --team "$team"
-	dt_after='grep -q -F "(matches" out && echo "it printed a certificate'"'"'s name"'
-	dep_case deploy-renew-fails 1 "error: no account for <account>" devrenewfail expired "$pads" -- deploy $opts --renew-profile --team "$team"
+	# nothing of a failed xcodebuild's text is printed
+	local renew="deploy $opts --renew-profile --team $team"
+	dt_after=$noname_after
+	dep_case deploy-renew-hangs 1 "not renewed: the time limit passed" devrenewhang expired "$pads" IOS_DEVICE_RENEW_SECONDS=2 FAKE_SAYS="Signing Identity:     \"$cert2\"
+Provisioning Profile: \"iOS Team Provisioning Profile: x\"
+                      (00000000-0000-0000-0000-000000000000)
+    /usr/bin/codesign --force --sign 0123 Placeholder.app" -- $renew
+	dt_after=$noname_after
+	dep_case deploy-renew-other-certificate 1 "To see it, run by hand: xcodebuild -project" devrenewfail expired "$pads" \
+		FAKE_SAYS="error: Provisioning profile \"iOS Team Provisioning Profile: x\" doesn't include signing certificate \"$cert2\"." -- $renew
+	dt_after=$noname_after
+	dep_case deploy-renew-unknown-text 1 "To see it, run by hand: xcodebuild -project" devrenewfail expired "$pads" FAKE_SAYS="a new text about $cert2" -- $renew
+	dt_after=$noname_after
+	dep_case deploy-renew-no-account 1 "Xcode has no working account for the team" devrenewfail expired "$pads" \
+		FAKE_SAYS="error: No Account for Team \"PLACEHOLDR\". Add a new account in Accounts settings or verify that your accounts have valid credentials." -- $renew
 	# the values, the build, the bundle and the copy
 	dt_after='[ ! -s state/calls ] || echo "it called a tool"'
 	dep_case deploy-no-bundle-id 1 "no bundle identifier" devok fits "$pads" -- deploy --data @D@/data
@@ -1153,13 +1158,11 @@ do_install()
 
 # ---- deploy --------------------------------------------------------------
 
-# the named tool failed: its error lines, or else its last ones, without an
-# account's e-mail address
+# the named tool failed: its error lines, or else its last ones
 failed()
 {
 	grep -E 'error:|\*\*\* ' "$1" > "${tmp:?}/errors" || tail -n 5 "$1" > "${tmp:?}/errors"
-	sed -E "s/[^[:space:]\"'<(]+@[^[:space:]\"'>)]+/<account>/g" "${tmp:?}/errors" > "${tmp:?}/errors.shown"
-	forward "${tmp:?}/errors.shown"
+	forward "${tmp:?}/errors"
 	die "$2"
 }
 
@@ -1236,6 +1239,25 @@ xcode_profiles()
 		"$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision
 }
 
+# renew_failed <status>: the cause, in words of this script. Nothing of
+# xcodebuild's text is printed: it names certificates and accounts.
+renew_failed()
+{
+	local log=$tmp/renew.out why
+	if [ "$1" = 124 ]; then
+		why="the time limit passed (IOS_DEVICE_RENEW_SECONDS): a keychain prompt may have waited on the screen"
+	elif grep -q -F -e 'No Account for Team' -e 'No Accounts' -e 'Add a new account in Accounts settings' "$log"; then
+		why="Xcode has no working account for the team: add yours in Xcode's settings, Accounts"
+	elif grep -q -F "registered in your developer account" "$log"; then
+		why="the device is not registered with the team, and Xcode could not register it"
+	elif grep -q -F "matching the provided destination specifier" "$log"; then
+		why="Xcode cannot use the device: connect it, unlock it and turn on Developer Mode"
+	else
+		why="xcodebuild's text is not shown, because it may name a certificate. To see it, run by hand: xcodebuild -project stuff/ios/profile-app/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE -derivedDataPath DIRECTORY -allowProvisioningUpdates -allowProvisioningDeviceRegistration PRODUCT_BUNDLE_IDENTIFIER=ID DEVELOPMENT_TEAM=TEAM build"
+	fi
+	die "the profile was not renewed: $why"
+}
+
 choose_profile()
 {
 	if [ -n "$profile" ]; then
@@ -1250,11 +1272,9 @@ choose_profile()
 		esac
 		echo "ios-device: renewing the profile through Xcode: the device will be registered with your developer team"
 		cp -R "$repo/stuff/ios/profile-app" "${tmp:?}/profile-app" || die "cannot copy stuff/ios/profile-app"
-		if ! prompting "$renew_s" "${tmp:?}/renew.out" xcodebuild -project "${tmp:?}/profile-app/Placeholder.xcodeproj" -scheme Placeholder \
+		prompting "$renew_s" "${tmp:?}/renew.out" xcodebuild -project "${tmp:?}/profile-app/Placeholder.xcodeproj" -scheme Placeholder \
 			-destination "id=$device" -derivedDataPath "${tmp:?}/derived" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-			"PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" "DEVELOPMENT_TEAM=$team" build; then
-			failed "${tmp:?}/renew.out" "xcodebuild did not renew the profile"
-		fi
+			"PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" "DEVELOPMENT_TEAM=$team" build || renew_failed $?
 		xcode_profiles || die "xcodebuild ended well, but no profile that fits is there$other_team"
 	fi
 	echo "ios-device: the profile is valid until $profile_end"

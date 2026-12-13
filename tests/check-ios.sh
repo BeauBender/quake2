@@ -852,6 +852,8 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused sign-unknown-text "it printed a certificate's name" '[ -n "$hidden" ] || echo '"'ios-device: codesign said" 'echo "$line"; [ -n "$hidden" ] || echo '"'ios-device: codesign said"
 	dev_refused sign-resign-fails "its output does not hold" "'no identity found'|" ""
 	dev_refused sign-ambiguous-1 "its output does not hold" "*'ambiguous (matches '*|" ""
+	dev_refused deploy-renew-other-certificate "it printed a certificate's name" '	local log=$tmp/renew.out why' '	local log=$tmp/renew.out why; cat "$log"'
+	dev_refused deploy-renew-hangs "it printed a certificate's name" '	local log=$tmp/renew.out why' '	local log=$tmp/renew.out why; cat "$log"'
 	dev_refused deploy-unusable-identity "its output does not hold" "*'this identity cannot be used for signing code')" "'')"
 	dev_refused deploy-relative-data "the relative data folder garbles" 'case $data in /*) ;; *) data=$data_p ;; esac' ':'
 	dev_refused deploy-other-team "its output does not hold" 'if [ -n "$team" ] && [ "$(plutil' 'if false && [ "$(plutil'

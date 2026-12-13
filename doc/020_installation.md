@@ -532,13 +532,12 @@ the check fails, or is interrupted, the profile and the signature are
 removed from the bundle again, so `install` refuses it. An identity that
 starts with a hyphen is refused (`-` is codesign's ad hoc identity).
 Nothing of the decoded profile, which holds the team's certificates, is
-printed; `codesign`'s own lines are printed only when they
-are one of a few known messages that name no certificate; another failing
-tool's lines are printed with the scratch
-directory, the home directory, the identity, the team and the device
-replaced by `<scratch>`, `<home>`, `<identity>`, `<team>` and `<device>`,
-and a line naming the signing certificate replaced by one fixed line; the
-script's messages name paths relative to the repository.
+printed. A line of `codesign` is printed only when it is one of a few known
+messages that name no certificate, with the identity replaced by
+`<identity>`. Of a failing `devicectl` (or `make`, see below) up to five
+lines are printed, with the scratch directory, the home directory, the team
+and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
+The script's messages name paths relative to the repository.
 
 `install` and `launch` take the device's identifier as `xcrun devicectl
 list devices` shows it (or `IOS_DEVICE`). `launch` passes any further
@@ -578,7 +577,9 @@ scripts/ios-device.sh deploy --renew-profile
   provisioning profiles for one that is for the bundle identifier (and for
   `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
   is given: then Xcode makes one, which **registers the device with your
-  developer team**; the script says so before it starts. Xcode needs your
+  developer team**; the script says so before it starts. When that fails, the
+  script names the cause if it knows it; it does not print Xcode's own text,
+  which may name your certificate, but the command that shows it. Xcode needs your
   Apple account in its settings (Accounts) for that. A profile that still
   fits is used as it is, with or without the option. `--profile`
   (`IOS_PROFILE`) names a file to use instead.
