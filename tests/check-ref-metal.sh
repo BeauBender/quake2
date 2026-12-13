@@ -3080,7 +3080,8 @@ seg 17 "; 3 flush points, $flush_mutants flush mutants refused"
 #   ran   .ran or ->ran assigned, also by |= and the like or in an initializer
 # Not seen: a pass opened by a function or macro of a file outside the glob, or by a selector made from a string;
 # the device asked through a key string, or by a function elsewhere; ran written through a pointer, memset, ++ or
-# a whole struct; and a "ran" flag of another name, which is refused only by the pass it needs.
+# a whole struct, or in parentheses ((stage.ran) = 1); a backslash line continuation inside a name or before the =;
+# and a "ran" flag of another name, which is refused only by the pass it needs.
 only_rule() { # <rule>: its pattern, where it may be and how often, and what it is
 	case $1 in
 		pass) or_pat='MTL4?RenderPassDescriptor' or_want='rmb_rt.m:2' or_what='a render pass descriptor' ;;
@@ -3128,9 +3129,9 @@ elif [ "$mskip" != 1 ]; then
 			pass:dir) or_t='MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];' or_n=2 ;;
 			pass:new) or_t='id rp = [[ MTLRenderPassDescriptor\n\talloc] init];' or_n=1 ;;
 			open:dir) or_t='id re = [cmd renderCommandEncoderWithDescriptor:rmb_gbuf_rp()];' or_n=1 ;;
-			open:new) or_t='id re = [cmd\n\trenderCommandEncoderWithDescriptor : rp];' or_n=1 ;;
+			open:new) or_t='re = rmb_frame_open_pass(rmb_gbuf_rp(),\n\t\t0, 0, 0);' or_n=1 ;;
 			test:dir) or_t='if (!rmb_device.supportsRaytracingFromRender) { refused = 1; }' or_n=1 ;;
-			test:new) or_t='refused = ![rmb_device\tsupportsRaytracingFromRender];' or_n=1 ;;
+			test:new) or_t='refused = !caps->raytracing_render;' or_n=1 ;;
 			ran:dir) or_t='stage.ran = RM_RTG_STAGE_RENDER;' or_n=1 ;;
 			ran:new) or_t='s->ran\n\t\t= RM_RTG_STAGE_RENDER;' or_n=1 ;;
 			none:new) or_t='/* MTLRenderPassDescriptor, stage.ran = 1 */ if (s->ran == 1) puts("supportsRaytracingFromRender");' or_n=0 ;;
