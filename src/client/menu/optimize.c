@@ -437,23 +437,24 @@ Optimize_Tick(void)
 }
 
 void
-Optimize_FrameAt(long long us, int serverdata)
+Optimize_FrameAt(long long us)
 {
 	if (!Optimize_Running() || !Opt_Check(us))
 	{
 		return;
 	}
-	/* serverdata is cl_serverdata_count, the serverdata messages parsed, and not cl.servercount, which a
-	   demo takes from its file and which the attract loop's demo may share. A frame that has the count of
-	   the play is of the game the run began in (the loading plaque draws one inside the play). */
-	if (serverdata == opt_played)
+	/* cl_serverdata_count, the serverdata messages parsed, and not cl.servercount, which a demo takes
+	   from its file and which the attract loop's demo may share. It is read here and at the play
+	   (Opt_PlayQueued) and nowhere else. A frame that has the count of the play is of the game the run
+	   began in (the loading plaque draws one inside the play). */
+	if (cl_serverdata_count == opt_played)
 	{
 		return;
 	}
 	/* a demo with several serverdata messages is timed on its last segment */
-	if (serverdata != opt_serverdata)
+	if (cl_serverdata_count != opt_serverdata)
 	{
-		opt_serverdata = serverdata;
+		opt_serverdata = cl_serverdata_count;
 		opt_nframes = 0;
 	}
 	if (opt_nframes < OPT_FRAMES)
@@ -464,11 +465,11 @@ Optimize_FrameAt(long long us, int serverdata)
 }
 
 void
-Optimize_Frame(int serverdata)
+Optimize_Frame(void)
 {
 	if (Optimize_Running())
 	{
-		Optimize_FrameAt(Opt_Now(), serverdata);
+		Optimize_FrameAt(Opt_Now());
 	}
 }
 
