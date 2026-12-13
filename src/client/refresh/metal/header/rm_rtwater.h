@@ -299,17 +299,12 @@ void rmb_rtw_set_view(const rm_rtw_view_t *v);
 void rmb_rtw_set_blur(int on);
 
 /*
- * TASK25: the view's queries in the render stage's fragment pass
- * (rm_rtg_stage_water's answer), after rmb_rtw_prepare and
- * rmb_rtw_set_view (which puts it back to the compute dispatch): the
- * back end's answer, one of rm_rtgate.h's RM_RTG_STAGE_READY_*. A pass
- * that cannot be made or encoded is refused until the water is closed
- * (said once on stderr, its pipelines released) and the compute dispatch
- * runs, in the same frame too. Where the dispatch cannot be bound either,
- * or the upsample has no encoder, the frame has no reflections, nothing is
- * refused and the next frame tries again.
+ * TASK25: as rmb_rts_set_stage (rm_rtshadow.h), with rm_rtg_stage_water's
+ * answer, after rmb_rtw_prepare and rmb_rtw_set_view: the view's queries in
+ * the render stage's fragment pass, at every divisor.
  */
 int rmb_rtw_set_stage(int render);
+int rmb_rtw_ran(void);   /* as rmb_rts_ran */
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtw_stats(rm_rtw_stats_t *s, int cap);

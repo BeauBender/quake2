@@ -98,6 +98,12 @@ RM_RTFX_HOST_SCENE(RM_RTW, "water")
 RM_RTFX_HOST_SCENE(RM_RTDir, "direct")
 RM_RTFX_HOST_SCENE(RM_RTModel, "models")
 
+/* FIX362: the line of the stage its queries ran on */
+RM_RTFX_HOST_VOID(RM_RTS_Drawn, "shadows:drawn")
+RM_RTFX_HOST_VOID(RM_RTAO_Drawn, "ao:drawn")
+RM_RTFX_HOST_VOID(RM_RTSun_Drawn, "sun:drawn")
+RM_RTFX_HOST_VOID(RM_RTW_Drawn, "water:drawn")
+
 /* the backend's, each under the entry it is in its row */
 RM_RTFX_HOST_IO(rmb_rts_fx_trace, "shadows:trace")
 RM_RTFX_HOST_IO_SAY(rmb_rts_fx_resolve, "shadows:resolve")

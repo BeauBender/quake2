@@ -54,6 +54,10 @@
 #     BENCH_Q2_DEMOS with its hash a pre. line, and a missing demo is
 #     refused; mutants: the frame cut, the timedemo cut, skip and p95;
 #   - the inputs paths name the case's pin scenario;
+#   - the shader library's target (FIX363): each run records the version in
+#     the header of the library beside the engine that ran, and bench.sh
+#     compare says each pre. line in which the two sides differ; a mutant
+#     for each rule;
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
 #     privacy check dropped and make run without the environment cleared
@@ -677,6 +681,52 @@ bundle_test() { # says the first fault; 1 when there is one
 mkcase bdrun 'renderer=metal size=640x480 vsync=0 seconds=1 pace=own fullscreen=1 bundle=1 demo=water.dm2' '' 40
 bundle_test > "${T:?}/bundle.why" || bad "the bundle: $(cat "${T:?}/bundle.why")"
 refuse_set bundle "$ok_set bundle=2" 'bundle has a value'
+
+# ---- the shader library's target (FIX363) --------------------------------------
+
+# lib_file <file> <byte 12> <byte 14> [first byte]: the start of a Metal
+# library for <byte 12>.<byte 14> (octal), as the compiler writes it: "MTLB"
+# and the two 16-bit words; another first byte makes it no library.
+lib_file() {
+	printf "\\${4:-115}TLB\\001\\200\\002\\000\\007\\000\\000\\201\\$2\\000\\$3\\000rest" > "$1"
+}
+lib_pre() { # <what the line must be>: the run's file has that pre.metallib_target line, and no other
+	[ "$(grep '^pre\.metallib_target=' "${T:?}/run.pre")" = "pre.metallib_target=$1" ]
+}
+lib_twice() { # a run whose preflight file holds a line of an earlier run
+	printf 'pre.metallib_target=1.0\npre.renderer=metal\n' > "${BENCH_TMP:?}/pre"
+	gp_pre "$@"
+}
+lib_test() { # says the first fault; 1 when there is one
+	lib_file "$BA/ref_metal.metallib" 016 000
+	lib_file "$B/release/ref_metal.metallib" 033 002
+	lib_file "$B/release/ref_gl1.metallib" 032 001
+	bundle_run "${T:?}/gp-on" || { echo "a bundle run failed: $(cat "${T:?}/run.err")"; return 1; }
+	lib_pre 14.0 || { echo "a bundle run's library is not 14.0: $(cat "${T:?}/run.pre")"; return 1; }
+	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
+	lib_pre 27.2 || { echo "a run of release/ has not its library's 27.2: $(cat "${T:?}/run.pre")"; return 1; }
+	# one line, whatever an earlier run of the set left
+	: > "${T:?}/run.pre"
+	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_FS=1 -- \
+		q2h "${T:?}/nbrun.case" lib_twice "${T:?}/gp-on" "${T:?}/nbrun.case" 2> "${T:?}/run.err" || true
+	lib_pre 27.2 || { echo "a second run's line did not replace the first's: $(tr '\n' ' ' < "${T:?}/run.pre")"; return 1; }
+	# the renderer's own library
+	mkcase glib 'renderer=gl1-metal size=640x480 vsync=0 seconds=1'
+	_lt=$(q2h "${T:?}/glib.case" q2_metallib_target "$B/release") || true
+	[ "$_lt" = 26.1 ] || { echo "the target of ref_gl1's library is not 26.1: $_lt"; return 1; }
+	# what is no library, cut short or missing is unknown
+	mkdir -p "${T:?}/lib"
+	lib_file "${T:?}/lib/ref_metal.metallib" 016 000 130
+	_lt=$(q2h "${T:?}/nbrun.case" q2_metallib_target "${T:?}/lib") || true
+	[ "$_lt" = unknown ] || { echo "a file that is no Metal library is not unknown: $_lt"; return 1; }
+	printf 'MTLB\001\200\002\000\007\000\000\201\016\000' > "${T:?}/lib/ref_metal.metallib"
+	_lt=$(q2h "${T:?}/nbrun.case" q2_metallib_target "${T:?}/lib") || true
+	[ "$_lt" = unknown ] || { echo "a library cut short is not unknown: $_lt"; return 1; }
+	rm -f "${T:?}/lib/ref_metal.metallib"
+	_lt=$(q2h "${T:?}/nbrun.case" q2_metallib_target "${T:?}/lib") || true
+	[ "$_lt" = unknown ] || { echo "a missing library is not unknown: $_lt"; return 1; }
+}
+lib_test > "${T:?}/lib.why" || bad "the shader library's target: $(cat "${T:?}/lib.why")"
 mkcase bgood "$ok_set bundle=1 fullscreen=1" '' 40
 q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 is refused: $(cat "${T:?}/set.err")"
 
@@ -1166,6 +1216,64 @@ unset Q2H_ROOT
 build_test "$REAL" > "${T:?}/build.why" || bad "the build: $(cat "${T:?}/build.why")"
 unset Q2H_ROOT
 
+# ---- compare and the pre. lines (FIX363) -------------------------------------------
+
+# A store with one set of two runs for each side of a comparison, written here
+# as baseline put writes it. The two commits differ in the Makefile, so they
+# have two inputs ids; the case's adapter is the real one.
+printf 'all: x\n' > "$G/Makefile"
+git -C "$G" add Makefile
+git -C "$G" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=bench -c user.email=bench@example.invalid \
+	commit -q -m second > /dev/null
+GC2=$(git -C "$G" rev-parse HEAD)
+mkcase cmp "$ok_set"
+cmp_side() { # <bench root> <commit> <pre lines of run 1> <pre lines of run 2>: the live set of the case at the commit
+	_cs=${T:?}/cstore/$(sh "$1/bench.sh" host | sed -n 1p)/$(sh "$1/bench.sh" inputs "$2" "${T:?}/cmp.case")/cmp/$(sh "$1/bench.sh" case "${T:?}/cmp.case" | sed -n '1s/.* hash=//p')/set-1
+	rm -rf "${_cs:?}"
+	mkdir -p "$_cs"
+	for _ck in 1 2; do
+		{
+			printf 'quiet=yes\nsnap.source=system\nfreq.source=system\npre.renderer=metal\n'
+			# shellcheck disable=SC2086 # the lines are words
+			printf '%s\n' $3
+			printf 'metric.fps=100\n'
+		} > "$_cs/r-20260101T000000Z-7-$_ck.run"
+		shift
+	done
+}
+cmp_notes() { # <bench root> <the note lines wanted, or nothing>: compare of the two sides prints exactly these
+	sh "$1/bench.sh" compare "${T:?}/cmp.case" --before "$GC" --after "$GC2" > "${T:?}/cmp.out" 2>&1 || { echo "compare failed: $(cat "${T:?}/cmp.out")"; return 1; }
+	grep -q '^fps  *after  *2  *100 ' "${T:?}/cmp.out" || { echo "compare read no runs: $(cat "${T:?}/cmp.out")"; return 1; }
+	[ "$(grep '^note=' "${T:?}/cmp.out" || true)" = "$2" ]
+}
+compare_test() { # <bench root>: says the first fault; 1 when there is one
+	(
+		cd "$G"
+		BENCH_STORE=${T:?}/cstore
+		export BENCH_STORE
+		_cd='note=the two sides differ in pre.'
+		_c14='pre.metallib_target=14.0'
+		_c27='pre.metallib_target=27.2'
+		cmp_side "$1" "$GC" "$_c27" "$_c27"
+		cmp_side "$1" "$GC2" "$_c14" "$_c14"
+		cmp_notes "$1" "${_cd}metallib_target: before=27.2 after=14.0" || { echo "two targets are not said: $(cat "${T:?}/cmp.out")"; exit 1; }
+		cmp_side "$1" "$GC2" "$_c27" "$_c27"
+		cmp_notes "$1" '' || { echo "equal sides are said to differ: $(cat "${T:?}/cmp.out")"; exit 1; }
+		# a side measured before the line existed
+		cmp_side "$1" "$GC" '' ''
+		cmp_notes "$1" "${_cd}metallib_target: before=none after=27.2" || { echo "a side without the line is not said: $(cat "${T:?}/cmp.out")"; exit 1; }
+		cmp_side "$1" "$GC" "$_c27" "$_c27"
+		cmp_side "$1" "$GC2" '' ''
+		cmp_notes "$1" "${_cd}metallib_target: before=27.2 after=none" || { echo "an after side without the line is not said: $(cat "${T:?}/cmp.out")"; exit 1; }
+		# one run of a side is enough, and every line is compared
+		cmp_side "$1" "$GC2" "$_c27 pre.game_mode=on" "$_c14 pre.game_mode=on"
+		cmp_side "$1" "$GC" "$_c27 pre.game_mode=off" "$_c27 pre.game_mode=on"
+		cmp_notes "$1" "${_cd}game_mode: before=off,on after=on
+${_cd}metallib_target: before=27.2 after=14.0,27.2" || { echo "a set with two values is not said: $(cat "${T:?}/cmp.out")"; exit 1; }
+	)
+}
+compare_test "$REAL" > "${T:?}/cmp.why" || bad "compare: $(cat "${T:?}/cmp.why")"
+
 # ---- the mutants ----------------------------------------------------------------
 
 M=${T:?}/mutant
@@ -1316,7 +1424,7 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	"s/-e 'game mode status is now off'/-e 'game mode status is now'/@a paused log read as off@a log with only 'paused' is not unknown" \
 	's/rm -f "\${_qr_home:?}\/baseq2\/config.cfg"/true/@the saved configuration kept@the bundle'"'"'s saved configuration was kept' \
 	's/cp -R "\$_qb_e\/tree\/build\/release\/Quake2.app" "\$_qb_d\/Quake2.app"/true/@the bundle not copied@Quake2.app was not copied into the build directory' \
-	's/grep -v .\^pre\\\.game_mode=./cat/@a second verdict appended@more than one pre.game_mode line' \
+	's/grep -v .\^pre\\\.\$1=./cat/@a second verdict appended@more than one pre.game_mode line' \
 	'/case \$_qg_v in on/d@no verdict recorded empty@an empty verdict is not recorded as unknown' \
 	'/q2_gamepolicyd_log "\$1" "\$2" > "\$_qg_f" 2> \/dev\/null || {/{N;N;N;s/ || {.*}$//;}@a failed log read for its lines@a log that failed after an on line is not unknown' \
 	'/_qr_run:?/{n;s/if \[ "\$(q2_word bundle)" = 1 \]/if true/;}@the Game Mode line in every case@a case without bundle=1 recorded a Game Mode line'; do
@@ -1342,6 +1450,54 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 		echo "$me: mutant ($_ml): caught by the bundle tests ($_mw)"
 	fi
 	unset Q2H_ROOT
+done
+# the library mutants (FIX363), <file under scripts/bench>@<sed>@<what>@<the
+# fault the tests must say>: release/'s library read for a bundle run,
+# ref_metal's read for ref_gl1, the magic not asked, a short file read, the
+# words read as bytes 8 and 10, the line appended to an earlier one; and in
+# compare: the notes not printed, a note for equal sides, a run without the
+# line passed over, the after side's names not read, only a set's first run read
+for mu in 'adapters/quake2.sh@s/q2_metallib_target "\$_qr_home"/q2_metallib_target "$_qr_d\/release"/@the library of release read for the bundle@library is not 14.0' \
+	'adapters/quake2.sh@s/ref_gl1\.metallib/ref_metal.metallib/@the library of ref_metal read for ref_gl1@library is not 26.1' \
+	'adapters/quake2.sh@s/ \&\& b\[1\] == 77//@the magic not asked@no Metal library is not unknown' \
+	'adapters/quake2.sh@s/n == 16 \&\& //@a short library read@cut short is not unknown' \
+	'adapters/quake2.sh@s/b\[13\] + 256 \* b\[14\]/b[9] + 256 * b[10]/@another word read@library is not 14.0' \
+	'adapters/quake2.sh@s/grep -v .\^pre\\\.\$1=./cat/@the line appended@did not replace the first' \
+	'bench.sh@s/^	pre_differ "\$_cp_bd" "\$_cp_ad"$/	:/@the notes not printed@two targets are not said' \
+	'bench.sh@s/\[ "\$_pd_b" = "\$_pd_a" \] || //@a note for equal sides@two targets are not said' \
+	'bench.sh@s/printf .%s\\n. "\${_po_v:-none}"/[ -z "$_po_v" ] || echo "$_po_v"/@a run without the line passed over@a side without the line is not said' \
+	'bench.sh@s/pre_names "\$1" "\$2"/pre_names "$2"/@the names of one side read@an after side without the line is not said' \
+	'bench.sh@s/^	bench_store_runs "\$2" | while/	bench_store_runs "$2" | head -n 1 | while/@only the first run read@a set with two values is not said'; do
+	_mf=${mu%%@*}
+	_mr=${mu#*@}
+	_me=${_mr%%@*}
+	_mr=${_mr#*@}
+	_ml=${_mr%%@*}
+	_mw=${_mr#*@}
+	rm -rf "${M:?}"
+	cp -R "$REAL" "$M"
+	sed "$_me" "$REAL/$_mf" > "$M/$_mf"
+	if cmp -s "$REAL/$_mf" "$M/$_mf"; then
+		bad "the library mutant ($_ml) did not apply"
+		continue
+	fi
+	_mc=0
+	case $_mf in
+	bench.sh) compare_test "$M" > "${T:?}/mut.why" 2>&1 || _mc=1 ;;
+	*)
+		Q2H_ROOT=$M
+		export Q2H_ROOT
+		lib_test > "${T:?}/mut.why" 2>&1 || _mc=1
+		unset Q2H_ROOT
+		;;
+	esac
+	if [ "$_mc" -eq 0 ]; then
+		bad "the mutant ($_ml) passed the library tests"
+	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the mutant ($_ml) was caught without saying '$_mw': $(tr '\n' ' ' < "${T:?}/mut.why")"
+	else
+		echo "$me: mutant ($_ml): caught by the library tests ($_mw)"
+	fi
 done
 # the stand-in mutant (FIX221): the trap moved down one line, below the
 # FAKE_LATE line (the only line that matches it, so it occurs once), is

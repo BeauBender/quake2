@@ -411,6 +411,9 @@ double rmb_rt_gpu_ms(uint64_t ticks);
 unsigned long rmb_rt_map_water(void);
 
 #ifdef __OBJC__
+/* FIX364: 1 when frame fno built its instance structure: rmb_rt_bind_scene and rmb_rt_bind_scene_fragment bind it */
+int rmb_rt_scene_ok(unsigned long fno);
+
 /*
  * RT3: binds frame fno's instance structure at buffer index ias_at (each
  * structure it holds marked used by ce), two words an instance at base_at:

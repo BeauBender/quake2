@@ -147,7 +147,7 @@ test_fallbacks(void)
 	CHECK(is(1.0f, RM_RTG_RENDER, 3, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 }
 
-/* the back end's answer: the render stage only when it took it; a refusal is the compute dispatch, why PIPE */
+/* the back end's answer: the render stage only when it took it; a refusal is the compute dispatch, why REFUSED */
 static int
 taken_is(int stage, int why_in, int ready, int want, int why_want)
 {
@@ -167,7 +167,7 @@ test_taken(void)
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
 	/* asked and not taken: the compute dispatch (readydrop's line), with the back end's reason (pipewhy's) */
 	CHECK(rm_rtg_stage_taken(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_READY_NO, NULL) == RM_RTG_STAGE_COMPUTE);
-	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED));
 	/* not asked: the compute dispatch with the rule's reason, whatever the back end says */
 	for (i = 0; i < 5; i++)
 		for (r = 0; r <= 1; r++)
@@ -185,14 +185,13 @@ test_taken(void)
 		const int s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 1, 0, &w), 0, &w);
 
 		CHECK(rm_rtg_stage_format(s, w, 1, line, sizeof(line)) &&
-			!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; "
-				"the reason is on stderr)"));
+			!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 	}
 }
 
 /*
- * Slice 2 (review note 2b): a closed pass is its own reason, not the
- * pipeline's (whose reason goes to stderr, where a closed pass says nothing)
+ * Slice 2 (review note 2b): a closed pass is its own reason, not a
+ * refusal's (whose reason goes to stderr, where a closed pass says nothing)
  */
 static void
 test_closed(void)
@@ -205,17 +204,12 @@ test_closed(void)
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_CLOSED, RM_RTG_STAGE_COMPUTE,
 		RM_RTG_STAGE_WHY_CLOSED));
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_NO, RM_RTG_STAGE_COMPUTE,
-		RM_RTG_STAGE_WHY_PIPE));
+		RM_RTG_STAGE_WHY_REFUSED));
 	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_YES, RM_RTG_STAGE_RENDER,
 		RM_RTG_STAGE_WHY_OK));
-	/* slice 3: the pass at the effect size could not be made, its own reason (passwhy's line) */
-	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, RM_RTG_STAGE_READY_PASS, RM_RTG_STAGE_COMPUTE,
-		RM_RTG_STAGE_WHY_PASS));
-	CHECK(taken_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_READY_PASS, RM_RTG_STAGE_COMPUTE,
-		RM_RTG_STAGE_WHY_OFF));
 	/* an answer the back end never gives is not the render stage */
-	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 4, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
-	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, -1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 3, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED));
+	CHECK(taken_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, -1, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED));
 	/* not asked: the rule's reason stays, closed or not */
 	CHECK(taken_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_READY_CLOSED, RM_RTG_STAGE_COMPUTE,
 		RM_RTG_STAGE_WHY_OFF));
@@ -227,17 +221,15 @@ test_closed(void)
 	s = rm_rtg_stage_taken(rm_rtg_stage_ao(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 0, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w);
 	CHECK(rm_rtg_stage_ao_format(s, w, 1, line, sizeof(line)) &&
 		!strcmp(line, "ref_metal: rt ao: compute dispatch (r_rt_stage 1: the pass is not open)"));
-	/* slice 3: the pass at the effect size refused, each effect's line with its reason */
+	/* slice 3, FIX364: the pass at the effect size refused, the line the resolve's refusal has */
 	w = RM_RTG_STAGE_WHY_OK;
-	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_PASS, &w);
+	s = rm_rtg_stage_taken(rm_rtg_stage(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_NO, &w);
 	CHECK(rm_rtg_stage_format(s, w, 2, line, sizeof(line)) &&
-		!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size "
-			"could not be made; the reason is on stderr)"));
+		!strcmp(line, "ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 	w = RM_RTG_STAGE_WHY_OK;
-	s = rm_rtg_stage_taken(rm_rtg_stage_ao(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 0, 0, &w), RM_RTG_STAGE_READY_PASS, &w);
+	s = rm_rtg_stage_taken(rm_rtg_stage_ao(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 0, 0, &w), RM_RTG_STAGE_READY_NO, &w);
 	CHECK(rm_rtg_stage_ao_format(s, w, 2, line, sizeof(line)) &&
-		!strcmp(line, "ref_metal: rt ao: compute dispatch (r_rt_stage 1: the render-stage pass at the effect size "
-			"could not be made; the reason is on stderr)"));
+		!strcmp(line, "ref_metal: rt ao: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 }
 
 /* the AO's stage and reason of one call */
@@ -369,9 +361,9 @@ test_ao_format(void)
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: r_rt_sun adds its term to the AO's light before the lighting resolve)"));
 	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHADOWS,
 		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the shadows' compute resolve reads the AO's light)"));
-	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE,
-		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; the reason is on stderr)"));
-	CHECK(!ao_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_PIPE,
+	CHECK(ao_fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED,
+		"ref_metal: rt ao: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
+	CHECK(!ao_fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_REFUSED,
 		"ref_metal: rt ao: render stage (r_rt_stage 1): the queries in the lighting resolve"));
 	/* the shadows' line keeps its own scale and view */
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SCALE,
@@ -387,7 +379,7 @@ test_ao_format(void)
 			for (p = RM_RTG_NONE; p <= RM_RTG_RENDER; p++)
 				for (d = 0; d <= 4; d++)
 					for (c = 0; c < 32; c++)
-						for (r = RM_RTG_STAGE_READY_NO; r <= RM_RTG_STAGE_READY_PASS; r++)
+						for (r = RM_RTG_STAGE_READY_NO; r <= RM_RTG_STAGE_READY_CLOSED; r++)
 						{
 							char line[256];
 							int w = -1;
@@ -429,10 +421,10 @@ test_format(void)
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_temporal accumulates in the compute pass)"));
 	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW,
 		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: r_rt_shadows_show is drawn from the compute pass)"));
-	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PIPE,
-		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render-stage resolve could not be made; the reason is on stderr)"));
+	CHECK(fmt_is(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED,
+		"ref_metal: rt shadows: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 	/* the render line only for the render stage: a render answer with a reason is not one */
-	CHECK(!fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_PIPE,
+	CHECK(!fmt_is(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_REFUSED,
 		"ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve"));
 
 	/* every pair the rule returns has its line */
@@ -517,8 +509,8 @@ test_key(void)
 
 	for (d = 0; d <= 4; d++)
 	{
-		CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PASS, d) ==
-			rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_PASS, 1));
+		CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED, d) ==
+			rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED, 1));
 		CHECK(rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_TEMPORAL, d) !=
 			rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SHOW, d));
 	}
@@ -643,7 +635,7 @@ test_rt7(void)
 	for (d = 0; d <= 4; d++)
 	{
 		static const int whys[] = { RM_RTG_STAGE_WHY_OFF, RM_RTG_STAGE_WHY_DEVICE, RM_RTG_STAGE_WHY_SCALE,
-			RM_RTG_STAGE_WHY_SHOW, RM_RTG_STAGE_WHY_PIPE, RM_RTG_STAGE_WHY_CLOSED, RM_RTG_STAGE_WHY_PASS };
+			RM_RTG_STAGE_WHY_SHOW, RM_RTG_STAGE_WHY_REFUSED, RM_RTG_STAGE_WHY_CLOSED };
 		char want[256];
 		int i, r;
 
@@ -784,9 +776,8 @@ test_water(void)
 
 	/* the back end refused the pass: the line is the compute dispatch's, with the pass's reason */
 	w = -1;
-	CHECK(rm_rtg_stage_taken(rm_rtg_stage_water(1.0f, RM_RTG_RENDER, 2, &w), RM_RTG_STAGE_READY_PASS, &w) == RM_RTG_STAGE_COMPUTE);
-	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt water: compute dispatch (r_rt_stage 1: the render-stage pass "
-			"at the effect size could not be made; the reason is on stderr)"));
+	CHECK(rm_rtg_stage_taken(rm_rtg_stage_water(1.0f, RM_RTG_RENDER, 2, &w), RM_RTG_STAGE_READY_NO, &w) == RM_RTG_STAGE_COMPUTE);
+	CHECK(water_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt water: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 }
 
 /* TASK25 slice 2: 1 when the sun's rule gives stage and why */
@@ -857,9 +848,8 @@ test_sun(void)
 
 	/* the back end refused the pass, or is not open: the compute dispatch's line, with that reason */
 	w = -1;
-	CHECK(rm_rtg_stage_taken(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_PASS, &w) == RM_RTG_STAGE_COMPUTE);
-	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render-stage pass "
-			"at the effect size could not be made; the reason is on stderr)"));
+	CHECK(rm_rtg_stage_taken(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 2, 0, &w), RM_RTG_STAGE_READY_NO, &w) == RM_RTG_STAGE_COMPUTE);
+	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: the render stage's pass was refused; the reason is on stderr)"));
 	w = -1;
 	CHECK(rm_rtg_stage_taken(rm_rtg_stage_sun(1.0f, RM_RTG_RENDER, 1, 0, &w), RM_RTG_STAGE_READY_CLOSED, &w) == RM_RTG_STAGE_COMPUTE);
 	CHECK(sun_fmt_is(RM_RTG_STAGE_COMPUTE, w, "ref_metal: rt sun: compute dispatch (r_rt_stage 1: the pass is not open)"));
@@ -869,6 +859,25 @@ test_sun(void)
 		ao_is(1.0f, RM_RTG_RENDER, 1, 0, 0, 0, 1, 0, RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_SUN));
 	CHECK(is_sun(1.0f, RM_RTG_RENDER, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK) &&
 		ao_is(1.0f, RM_RTG_RENDER, 2, 0, 0, 0, 1, 0, RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK));
+}
+
+/* FIX362, FIX364: the line once the view is resolved: at a key not said yet, where the stage it names is the one that ran */
+static void
+test_due(void)
+{
+	const int off = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);
+	const int rs = rm_rtg_stage_key(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_WHY_OK, 1);
+	const int refused = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_REFUSED, 1);
+
+	CHECK(rm_rtg_stage_due(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_RENDER, rs, off));
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_RENDER, rs, rs));            /* once */
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_COMPUTE, rs, off));          /* taken, and the dispatch ran in its place */
+	CHECK(rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_COMPUTE, refused, rs));      /* the next view's */
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_COMPUTE, off, off));        /* the default says nothing */
+	/* a frame that drew neither says nothing, whatever the view asked for, and leaves the line to the next (dueran's lines) */
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_RENDER, RM_RTG_STAGE_NONE, rs, off));
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_NONE, refused, rs));
+	CHECK(!rm_rtg_stage_due(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_NONE, refused, off));
 }
 
 int
@@ -894,6 +903,7 @@ main(void)
 	test_t1();
 	test_water();
 	test_sun();
+	test_due();
 
 	printf("rm_rtstage_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

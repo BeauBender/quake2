@@ -1102,10 +1102,10 @@ rmb_present_pipe(void)
  * passes of rm_fragment_retro_quant and rm_fragment_retro_box). Built at
  * the first frame that runs it, so a stock run builds nothing more; each
  * tried once until the pipelines are released, nil when it does not
- * build. QUANT and BOX say one line then; FETCH says nothing, since its
- * caller takes the two passes in its place, and is not tried on a device
- * that reads no framebuffer (one outside the Apple GPU families, and the
- * simulator).
+ * build, with one line then (FETCH's too since FIX362: its caller takes
+ * the two passes in its place, which draw the same). FETCH is not tried,
+ * and says nothing, on a device that reads no framebuffer (one outside the
+ * Apple GPU families, and the simulator).
  */
 id<MTLRenderPipelineState>
 rmb_retro_pipe(int which)
@@ -1149,10 +1149,11 @@ rmb_retro_pipe(int which)
 		{
 			rmb_counts.pipelines++;
 		}
-		else if (which != RMB_RETRO_FETCH)
+		else
 		{
-			fprintf(stderr, "ref_metal: the retro pass is off: its %s pipeline was not built%s%s\n",
-					fs[which].UTF8String, e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			fprintf(stderr, "ref_metal: the retro pass %s: its %s pipeline was not built%s%s\n",
+					(which == RMB_RETRO_FETCH) ? "takes two passes for one" : "is off", fs[which].UTF8String,
+					e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
 		}
 	}
 

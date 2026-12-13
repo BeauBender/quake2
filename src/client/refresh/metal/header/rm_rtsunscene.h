@@ -42,6 +42,7 @@ int RM_RTSun_Active(void);
 int RM_RTSun_ShowOnly(void);
 int RM_RTSun_ShowAsked(void);   /* TASK190 slice 3: Wanted and the _show cvar on, known before Frame and View (rm_rtfx_show_asked) */
 void RM_RTSun_View(const rm_view_t *view);
+void RM_RTSun_Drawn(void);
 
 /*
  * TASK189: the sun of RT-primary's light model (rm_rtdirscene.c), as RT2's
