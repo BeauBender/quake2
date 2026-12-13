@@ -9,11 +9,11 @@
 #             continuation lines, nested items, fenced code, other
 #             sections, heading variants, --- ends, CRLF, no section, and
 #             text holding shell syntax, which must never run;
-#   title     the title mode: a card id (or a list of ids, or an id and its
-#             slice) with a stock phrase in any letter case, spacing or
+#   title     the title mode: a card id (or a list of ids, an id and its
+#             slice, or any one word and a ":") with a stock phrase in any letter case, spacing or
 #             punctuation, with too little text, or with none is refused;
-#             the titles main has, one at the least length, and every title
-#             with no card id at its front pass; text holding shell syntax
+#             the titles main has, one at the least length, and any other
+#             title with no card id at its front pass; text holding shell syntax
 #             never runs, and what is printed is printable ASCII, with no
 #             workflow command;
 #   refs      the refs mode against pull-request bodies: every closing
@@ -213,6 +213,10 @@ TASK258 slice 2: swarm lane
 TASK258 slice 2: Swarm Lane.
 DOCS-regen-README-22fb7237: swarm lane
 TASK1: work in progress
+ARCH: swarm lane
+docs: Work in progress.
+FIX59-swarm lane
+FIX59 slice 2 - swarm lane
 FIX59: 12345678901234
 FIX59: éééééééééééééé
 FIX59 — fix it
@@ -232,6 +236,10 @@ TASK54 — G-buffer in ref_metal and a lighting resolve: RT2
 FIX261, FIX289: on a VM the leaks(1) run is skipped
 TASK258 slice 2: the native grant primitive
 FIX351: a pull request titled "swarm lane" is refused
+FIX351: refuse the title swarm lane
+TASK1: the stock phrase: swarm lane
+ARCH: swarm lanes are drawn on the board
+Refuse a stock title: swarm lane
 swarm lane
 README: typo
 docs: typo
@@ -244,10 +252,16 @@ title_cases "$script" || true
 # What a refusal prints: shell syntax is not run, and no line of it is a
 # workflow command ("::" first on a line, "##[" anywhere) or holds a byte
 # outside printable ASCII.
-texpect "$script" 1 'FIX1: $(touch '"$tmp"'/pwn): swarm lane' || true
-texpect "$script" 1 'FIX1: `>'"$tmp"'/pwn`: swarm lane' || true
+texpect "$script" 0 'FIX1: $(touch '"$tmp"'/pwn) `touch '"$tmp"'/pwn`' || true
+cp "$script" "$tmp/title.sh"
+for t in 'FIX1: $(>pwn)' 'FIX1: `>pwn`' 'FIX1: ;>pwn'; do
+	printf '%s\n' "$t" > "$tmp/title"
+	rc=0
+	(cd "${tmp:?}" && sh ./title.sh title title) > "$tmp/out" 2>&1 || rc=$?
+	[ "$rc" = 1 ] || bad "title: '$t': exit $rc, want 1"
+done
 [ ! -e "$tmp/pwn" ] || bad "title: text from a title was run"
-for t in '\r\n::error::x\033[1m' '\n##[error]\342\200\256' '\n::error::swarm lane'; do
+for t in '\r\n::error::x\033[1m' '\n##[error]\342\200\256'; do
 	# shellcheck disable=SC2059 # the format is the text above
 	texpect "$script" 1 "$(printf "FIX1:$t")" || true
 	grep -q 'It reads: FIX1: .*error' "$tmp/out" || bad "title: a refusal does not show the title"
@@ -542,7 +556,11 @@ mutant no-state-check 's/\[ "\$st" = closed \] ||/true ||/' closed_cases
 mutant no-fence '/^	\/\^\[ \\t\]\*(```|~~~)\/ {$/,/^	}$/d' parse_cases
 mutant no-stock "s/^stock=.*/stock='no such phrase'/" title_cases
 mutant stock-case 's/^		s = tolower(s)$//' title_cases
-mutant stock-after-colon 's/ || words(after) == phrase\[i\]//' title_cases
+mutant stock-after-colon 's/words(after) == phrase\[i\] || //' title_cases
+mutant stock-after-word-only-id 's/(!ids \&\& t !~ [^)]*)/!ids/' title_cases
+mutant stock-after-any-words 's/ || (!ids \&\& t !~ [^)]*)//' title_cases
+mutant stock-any-joint 's/"^\[a-z\]+\[0-9\]+( slice \[0-9\]+)? "/"^$"/' title_cases
+mutant stock-joint-no-slice 's/( slice \[0-9\]+)?//' title_cases
 mutant min-lower 's/^title_min=15$/title_min=14/' title_cases
 mutant min-higher 's/^title_min=15$/title_min=16/' title_cases
 mutant bytes-counted "s/ | tr -d '.200-.277'//" title_cases

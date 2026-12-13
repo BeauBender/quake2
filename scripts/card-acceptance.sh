@@ -21,14 +21,17 @@
 # it must say what changed (FIX351). The rule holds for a title whose first
 # word is a card id (a letter, then letters, digits, "-" and "_", a digit
 # among them). What follows the id, or a list of ids "A1, B2", is refused:
-#   stock     when it, or the part of it after its first ":", is one of the
+#   stock     when it, or what follows the title's first ":", is one of the
 #             phrases in $stock, in any letter case, with any space or
-#             punctuation around it or between its words;
+#             punctuation around it or between its words; also after an id
+#             and its slice with any joint ("FIX59-swarm lane", "FIX59
+#             slice 2 - swarm lane");
 #   short     when it has fewer than $title_min characters, not counting the
 #             ":" or dash that joins it to the id. A title with no ":" and no
 #             dash ("SDL3 to 3.4.2") is not taken for an id and its text, so
 #             only an id alone is short there.
-# Any other title passes.
+# A stock phrase after any one word and a ":" ("ARCH: swarm lane") is refused
+# too. Any other title passes.
 #
 # Usage:
 #   card-acceptance.sh title FILE      exit 0 when the pull-request title in
@@ -113,16 +116,17 @@ title()
 			if (rest !~ /^ ?, ?[A-Za-z]/) break
 			sub(/^ ?, ?/, "", rest)
 		}
+		after = t
+		if (!sub(/^[^:]*:/, "", after) || (!ids && t !~ /^[^ :]+ ?:/)) after = ""
+		n = split(stock, phrase, "|")
+		for (i = 1; i <= n; i++)
+			if (words(after) == phrase[i] || (ids && words(rest) == phrase[i]) ||
+				words(t) ~ ("^[a-z]+[0-9]+( slice [0-9]+)? " phrase[i] "$"))
+				refuse("\"" phrase[i] "\" is a stock phrase and does not say what changed")
 		if (!ids) exit 0
 		# "?" stands for a long dash here (see ascii).
 		joined = (rest == "" || rest ~ /:/ || rest ~ /^ ?[?-]/)
 		sub(/^[ :-]*([?] )?[ :-]*/, "", rest)
-		after = rest
-		sub(/^[^:]*:/, "", after)
-		n = split(stock, phrase, "|")
-		for (i = 1; i <= n; i++)
-			if (words(rest) == phrase[i] || words(after) == phrase[i])
-				refuse("\"" phrase[i] "\" is a stock phrase and does not say what changed")
 		if (joined && length(rest) < min)
 			refuse("it has " length(rest) " characters after the card id, and " min " is the least")
 	}' >&2

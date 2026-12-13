@@ -10,11 +10,13 @@ run-name: card-acceptance-pr
 # (docs/decisions/0015-acceptance-verdicts.md).
 #
 # No concurrency group, on purpose: a pull request edited right after it is
-# opened starts a run for each event, and every group cancels something (the
-# running run with cancel-in-progress, the pending one without). Each run
-# takes seconds and reads the title and the body as they are when it runs,
-# and GitHub evaluates only the newest run of a workflow on a commit, so an
-# older run that ends later decides nothing (docs/runbook/FIX351.md).
+# opened starts a run for each event, and by default a group cancels one of
+# them (the running run with cancel-in-progress, the pending one without).
+# Each run takes seconds and reads the title and the body as they are when it
+# runs. For a required check GitHub evaluates only the newest run of a
+# workflow on a commit. This check is not a required one, and the merge tool
+# reads every run on the commit, so a run that read a placeholder title stays
+# red there until it is re-run (docs/runbook/FIX351.md).
 # tests/check-card-acceptance.sh compares this file, comments aside, with the
 # text it expects.
 on:
