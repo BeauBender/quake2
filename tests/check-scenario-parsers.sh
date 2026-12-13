@@ -555,8 +555,10 @@ mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine
 mutant fallback-replay pins.sh '[ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"' ':' t_fallback
 mutant fallback-cut pins.sh 'if (cut != "") look(cut $0)' '' t_fallback
 mutant fallback-cut-kept pins.sh 'else if (p == 0) cut = ""' '' t_fallback
-mutant fallback-any-part pins.sh 'if (index(ENVIRON["want"], t[i])) w = ' 'w = ' t_fallback
-mutant fallback-line-skipped pins.sh 'while (w != "" && (p = index(l, w))) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w))' 'if (w != "" && index(l, w)) return' t_fallback
+mutant fallback-any-part pins.sh 'if (index(x[j], t[i])) w[j] = ' 'w[j] = ' t_fallback
+mutant fallback-line-skipped pins.sh 'for (j in w) while (p = index(l, w[j])) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w[j]))' 'for (j in w) if (index(l, w[j])) return' t_fallback
+mutant fallback-one-line pins.sh 'for (j = 1; j <= m; j++) if' 'for (j = 1; j <= 2; j++) if' t_fallback
+mutant judgelog-status pins.sh '{ echo "pins: $reason"; exit 3; }' 'echo "pins: $reason"' t_fallback
 mutant fallback-undeclared-mode pins/scenarios/world-metalfx3.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-undeclared-interp pins/scenarios/world-metalfx-interp.cfg '// log-line ref_metal' '// ref_metal' t_fallback
 mutant fallback-cvar-forgotten pins.sh 'r_rt_gunshadow|puts' 'r_rt_gunshadows|puts' t_fallback

@@ -65,6 +65,10 @@
 #                "Metal supportsRaytracing: yes" for raytracing, "MetalFX
 #                supportsDevice: spatial yes" for metalfx, "temporal yes" on
 #                that line for a temporal case
+#   fallback     lines of the engine's log, or the starts of lines, with a |
+#                and no blank between two: each says that something the case
+#                asks for is not drawn, or is drawn another way, and the case
+#                is for that (q2_judge_log); the log need not hold them
 #   settings     words name=value, each at most once:
 #     renderer=metal|gl1-metal   required; gl1-metal is ref_gl1 built with
 #                                WITH_METAL_SHIM=yes, checked in the log
@@ -766,12 +770,43 @@ q2_scenario_args() {
 	done < "$_qa_out"
 }
 
-# q2_check_log <log> [prewarm]: the run used the case's renderer, and the engine
+# q2_judge_log <log> <build dir>: "scripts/pins.sh judge-log", the one judge of
+# a pin's log and its one table of fall backs, accepts the log (FIX372). The
+# scenario is the measured commit's, so its log-line is of that engine; an
+# empty one stands for none. Only status 0 with the line that says so is a
+# pass: a judge that is missing, fails or is cut short refuses the run.
+q2_judge_log() {
+	_qj_s=$2/scenario.cfg
+	if [ -z "$(q2_word scenario)" ]; then
+		_qj_s=${BENCH_TMP:?}/no-scenario.cfg
+		: > "$_qj_s"
+	fi
+	_qj_l=$1
+	_qj_IFS=$IFS
+	set -f
+	IFS='|'
+	# shellcheck disable=SC2046 # the case's lines; globbing is off
+	set -- $(bench_case_get fallback)
+	IFS=$_qj_IFS
+	set +f
+	_qj_st=0
+	_qj_o=$(/bin/bash "${BENCH_ROOT:?}/../pins.sh" judge-log "$_qj_s" "$_qj_l" "$@" 2> "${BENCH_TMP:?}/quake2-judge") || _qj_st=$?
+	case "$_qj_st $_qj_o" in
+	'0 pins: the log is accepted') return 0 ;;
+	'3 pins: '?*) q2_say "the run is refused (fallback= of the case names a line it may hold): ${_qj_o#pins: }" ;;
+	*) q2_say "scripts/pins.sh judge-log did not judge the log (status $_qj_st), so the run is refused: $(sed -n '$p' "${BENCH_TMP:?}/quake2-judge")" ;;
+	esac
+	return 1
+}
+
+# q2_check_log <log> [prewarm | timed <build dir>]: the run used the case's renderer, and the engine
 # reports each capability the case requires; says what is missing. A timed run
 # of a timedemo (pace is not own) must have printed the timedemo line before
 # the TERM: with none, the demo did not end in seconds=, and a frame time over
 # part of it is not the demo's (FIX248). A pre-warm piece is cut short by
-# design, is not timed, and is not asked for the line.
+# design, is not timed, and is not asked for the line. Nor is it judged
+# (q2_judge_log), since it can end before the frame that prints a line its
+# scenario names; the warm-up and the counted runs after it all are.
 q2_check_log() {
 	_ql_r=$(q2_word renderer)
 	# the last renderer library loaded (the game module is loaded the same way)
@@ -831,6 +866,7 @@ q2_check_log() {
 			;;
 		esac
 	done
+	[ "${2:-}" = prewarm ] || q2_judge_log "$1" "${3:-}"
 }
 
 # q2_gamepolicyd_log <start> <end>: gamepolicyd's Game Mode lines between
@@ -1018,7 +1054,7 @@ q2_run() {
 		q2_say "the engine exited with status $_qr_st"
 		return 1
 	fi
-	q2_check_log "$_qr_log" "$4"
+	q2_check_log "$_qr_log" "$4" "$_qr_d"
 }
 
 # adapter_prewarm <case> <build dir> <log> <seconds>: one piece of the
