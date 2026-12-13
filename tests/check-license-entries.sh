@@ -1,17 +1,21 @@
 #!/bin/bash
-# Invariant: LICENSE names only what the tree ships, and credits everything
-# vendored (FIX352).
+# Invariant: LICENSE names only what the tree ships, and credits what CLAUDE.md
+# lists as vendored, each with a line of its notice (FIX352, FIX366).
 #
 #  - Each entry of LICENSE's first list (the "- " lines before "Parts of
 #    other Quake II Clients", with their continuation lines) names at least
 #    one path, and every path it names exists in the tree.
 #  - Each of those paths, or its last part, is named again below the lists,
 #    where the notices are ("Quake II (src/)" is the GPL itself).
+#  - The lines wanted() below gives for each of those paths, its copyright or
+#    author lines, stand there too, so a notice cut down to its heading is
+#    refused.
 #  - Each path of CLAUDE.md's "Vendored third-party code" line is named by an
 #    entry, or lies in a directory an entry names.
 #
-# What it cannot see: vendored code that CLAUDE.md does not list, and a
-# notice whose text is not the file's own.
+# What it cannot see: vendored code that CLAUDE.md does not list, a notice
+# that lost text other than those lines, and one that stands under another
+# heading. The GPL's text is not looked at.
 #
 # Usage: tests/check-license-entries.sh
 set -eu
@@ -50,6 +54,34 @@ vendored()
 		}' | sed 's|/$||' || true
 }
 
+# wanted PATH: the lines its notice must hold: the copyright or author lines of the file, or of a
+# directory's licence file; written out here for the two paths that do not hold LICENSE's lines
+wanted()
+{
+	case $1 in
+	*/glad)
+		printf '%s\n' 'Copyright (c) 2013-2022 David Herberth' 'Copyright (c) 2013-2020 The Khronos Group Inc.' \
+			'Copyright (c) 2007-2016 The Khronos Group Inc.'
+		return
+		;;
+	*/miniz.h) echo 'Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC'; return ;;
+	esac
+	for f in "$1" "$1/LICENSE-bsd.txt" "$1/LICENSE.txt" "$1/LICENSE"; do
+		[ -f "$f" ] || continue
+		sed -nE 's,^[ */]*((Copyright )?\([Cc]\) [0-9]{4}.*|Written by .*)$,\1,p' "$f"
+		return
+	done
+}
+
+# lacking LICENSE: one line per copyright line of ${tmp}/lines that is not in its notices
+lacking()
+{
+	text=$(awk 'p { print } /^=====/ { p = 1 }' "$1")
+	while IFS=$'\t' read -r p l; do
+		case $text in *"$l"*) ;; *) echo "LICENSE: the notice of $p lacks its line \"$l\"" ;; esac
+	done < "${tmp:?}/lines"
+}
+
 # verdict LICENSE CLAUDE.md: one line per fault
 verdict()
 {
@@ -57,6 +89,7 @@ verdict()
 	awk 'p { print } /^=====/ { p = 1 }' "$1" > "${tmp:?}/notices"
 	[ -s "${tmp:?}/entries" ] || echo "LICENSE: no entry found in its first list"
 	: > "${tmp:?}/named"
+	: > "${tmp:?}/lines"
 	while IFS= read -r e; do
 		printf '%s\n' "$e" | paths > "${tmp:?}/p"
 		[ -s "${tmp:?}/p" ] || echo "LICENSE: the entry \"$e\" names no path in the tree"
@@ -65,8 +98,13 @@ verdict()
 			printf '%s\n' "$p" >> "${tmp:?}/named"
 			[ "$p" != src ] || continue
 			grep -qiwF -e "${p##*/}" "${tmp:?}/notices" || echo "LICENSE: no notice names ${p##*/} ($p)"
+			[ -e "$p" ] || continue
+			wanted "$p" > "${tmp:?}/wanted"
+			[ -s "${tmp:?}/wanted" ] || echo "LICENSE: no copyright line found for $p: add one to wanted() in tests/check-license-entries.sh"
+			while IFS= read -r l; do printf '%s\t%s\n' "$p" "$l"; done < "${tmp:?}/wanted" >> "${tmp:?}/lines"
 		done < "${tmp:?}/p"
 	done < "${tmp:?}/entries"
+	lacking "$1"
 
 	vendored "$2" > "${tmp:?}/vendored"
 	[ -s "${tmp:?}/vendored" ] || echo "CLAUDE.md: no path found in its \"Vendored third-party code\" line"
@@ -119,6 +157,31 @@ mutant no-notice LICENSE 'no notice names HandmadeMath.h' '/^HandmadeMath.h (/d'
 mutant newly-vendored CLAUDE.md 'no entry names src/client/new/thing.c' \
 	'/^- \*\*Vendored third-party code/s|lives in |lives in `src/client/new/thing.c`, |'
 mutant list-renamed CLAUDE.md 'no path found in its "Vendored' 's/^- \*\*Vendored third-party code/- **Third-party code/'
+mutant line-lost LICENSE 'lacks its line "(C) 2016 Daniel Gibson"' '/^    (C) 2016 Daniel Gibson$/d'
+mutant no-line LICENSE 'no copyright line found for docs/README.md' '/^- miniz/i\
+- Docs (docs/README.md)
+'
+
+# Each notice after the GPL in turn loses what follows its first paragraph; a "The ...:" line starts a notice too
+bodiless() # N: LICENSE without the body of notice N
+{
+	awk -v n="$1" '/^=====/ || /^The .*:$/ { bar = 1; head = 0; cut = 0 }
+		/[^ ]/ && !/^=====/ { if (bar) { i++; bar = 0 } head = 1 }
+		/^ *$/ && head && i == n + 1 { cut = 1 }
+		!cut { print }' LICENSE
+}
+verdict LICENSE CLAUDE.md > /dev/null   # the tree's own lines again, after the mutants
+n=0
+: > "${tmp:?}/cut"
+while n=$((n + 1)); bodiless "$n" > "${tmp:?}/LICENSE"; ! cmp -s LICENSE "${tmp:?}/LICENSE"; do
+	got=$(lacking "${tmp:?}/LICENSE")
+	[ -n "$got" ] || { echo "check-license-entries: notice $n of LICENSE was accepted without its body"; fail=1; }
+	printf '%s\n' "$got" >> "${tmp:?}/cut"
+done
+while IFS= read -r p; do
+	[ "$p" = src ] || grep -qF "the notice of $p lacks" "${tmp:?}/cut" ||
+		{ echo "check-license-entries: no case took away the notice of $p"; fail=1; }
+done < "${tmp:?}/named"
 
 [ "$fail" = 0 ] || exit 1
-echo "check-license-entries: ok ($(wc -l < "${tmp:?}/entries" | tr -d ' ') entries, 6 mutants refused)"
+echo "check-license-entries: ok ($(wc -l < "${tmp:?}/entries" | tr -d ' ') entries, 8 mutants and $((n - 1)) notices without a body refused)"
