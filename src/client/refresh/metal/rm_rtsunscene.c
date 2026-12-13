@@ -231,6 +231,12 @@ RM_RTSun_Wanted(void)
 		rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, RM_RTSun_SkyOk());
 }
 
+int
+RM_RTSun_Waits(void)
+{
+	return !r_worldmodel && r_rt_sun && rm_rtsun_wanted(RM_Effect(r_rt_sun), sun_device, 1);
+}
+
 void
 RM_RTSun_Frame(const refdef_t *fd, int scene_ready)
 {

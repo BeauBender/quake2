@@ -57,7 +57,8 @@
 #   - the shader library's target (FIX363): each run records the version in
 #     the header of the library beside the engine that ran, and bench.sh
 #     compare says each pre. line in which the two sides differ; a mutant
-#     for each rule;
+#     for each rule; a run of these tests whose TERM came before the
+#     stand-in's trap is tried again, up to 5 tries (FIX371);
 #   - mutants: the preflight with its requires check dropped must fail the
 #     refusal test; adapter_build returning at once, the build cache's
 #     privacy check dropped and make run without the environment cleared
@@ -71,7 +72,7 @@ me=check-bench-quake2
 ROOT=$(pwd -P)
 REAL=$ROOT/scripts/bench
 
-for _v in $(env | sed -n 's/^\(BENCH_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(PINS_[A-Za-z0-9_]*\)=.*/\1/p'); do
+for _v in $(env | sed -n 's/^\(BENCH_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(PINS_[A-Za-z0-9_]*\)=.*/\1/p; s/^\(FAKE_[A-Za-z0-9_]*\)=.*/\1/p'); do
 	unset "$_v"
 done
 unset MTL_DEBUG_LAYER XDG_CACHE_HOME
@@ -409,6 +410,7 @@ cat > "$B/release/quake2" << 'EOF'
 trap 'standin_term=1' TERM
 [ -z "${FAKE_READY:-}" ] || { : > "$FAKE_READY"; echo up >> "$FAKE_READY.all"; }
 [ -z "${FAKE_LATE:-}" ] || while [ -z "${standin_term:-}" ]; do sleep 0.1; done
+[ -z "${FAKE_EARLY:-}" ] || { read -r e r < "$FAKE_EARLY"; echo "$r" > "$FAKE_EARLY"; [ "$e" != early ] || { rm -f "$FAKE_READY"; trap - TERM; kill -TERM $$; }; }
 for a; do printf 'arg %s\n' "$a"; done
 echo "env MTL_GPU_TIME=${MTL_GPU_TIME-unset}"
 [ -z "${FAKE_FS:-}" ] || echo "Setting mode -1: 640x480 (vid_fullscreen $FAKE_FS)"
@@ -579,14 +581,14 @@ gp_pre() { # <gamepolicyd file> <case>: adapter_run of B with the stand-in log, 
 	adapter_run "$2" "$B" "${T:?}/run.log" || return
 	if [ -f "${BENCH_TMP:?}/pre" ]; then cp "${BENCH_TMP:?}/pre" "${T:?}/run.pre"; else : > "${T:?}/run.pre"; fi
 }
-gp_run() { # <gamepolicyd file> <case>: gp_pre, tried again as run_fake is when the TERM came before the stand-in's trap (FIX242)
+gp_run() { # <gamepolicyd file> <case> [function in gp_pre's place]: gp_pre, tried again as run_fake is when the TERM came before the stand-in's trap (FIX242)
 	for _bk in 1 2 3 4 5; do # retry-loop: the TERM may come before the stand-in's trap (FIX242)
 		rm -f "${T:?}/standin.ready" "${T:?}/run.pre"; : > "${T:?}/run.log"
 		: > "$BA/baseq2/config.cfg"
 		: > "$B/release/baseq2/config.cfg"
 		_brc=0
 		with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" FAKE_FS=1 -- \
-			q2h "$2" gp_pre "$1" "$2" 2> "${T:?}/run.err" || _brc=$?
+			q2h "$2" "${3:-gp_pre}" "$1" "$2" 2> "${T:?}/run.err" || _brc=$?
 		tried_before_trap "${T:?}/run.log" "${T:?}/standin.ready" || break
 	done
 	return "$_brc"
@@ -706,9 +708,7 @@ lib_test() { # says the first fault; 1 when there is one
 	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" || { echo "a run without the bundle failed: $(cat "${T:?}/run.err")"; return 1; }
 	lib_pre 27.2 || { echo "a run of release/ has not its library's 27.2: $(cat "${T:?}/run.pre")"; return 1; }
 	# one line, whatever an earlier run of the set left
-	: > "${T:?}/run.pre"
-	with_env BENCH_RUN_KIND=run BENCH_RUN_INDEX=1 BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_FS=1 -- \
-		q2h "${T:?}/nbrun.case" lib_twice "${T:?}/gp-on" "${T:?}/nbrun.case" 2> "${T:?}/run.err" || true
+	gp_run "${T:?}/gp-on" "${T:?}/nbrun.case" lib_twice || { echo "a second run failed after $_bk tries: $(cat "${T:?}/run.err")"; return 1; }
 	lib_pre 27.2 || { echo "a second run's line did not replace the first's: $(tr '\n' ' ' < "${T:?}/run.pre")"; return 1; }
 	# the renderer's own library
 	mkcase glib 'renderer=gl1-metal size=640x480 vsync=0 seconds=1'
@@ -726,7 +726,21 @@ lib_test() { # says the first fault; 1 when there is one
 	_lt=$(q2h "${T:?}/nbrun.case" q2_metallib_target "${T:?}/lib") || true
 	[ "$_lt" = unknown ] || { echo "a missing library is not unknown: $_lt"; return 1; }
 }
-lib_test > "${T:?}/lib.why" || bad "the shader library's target: $(cat "${T:?}/lib.why")"
+# lib_early <word...>: lib_test with each start of the stand-in as its word says (FIX371)
+lib_early() {
+	echo "$@" > "${T:?}/early"
+	with_env FAKE_LATE=1 FAKE_EARLY="${T:?}/early" -- lib_test > "${T:?}/lib.why"
+}
+# the second run's first try ends early, and is tried again
+lib_early up up early up || bad "the shader library's target: $(cat "${T:?}/lib.why")"
+[ -z "$(cat "${T:?}/early")" ] || bad "the second run was not tried again: $(cat "${T:?}/early") left"
+# five early tries are the bound: the run failed, and no line is blamed. With
+# a sixth try the run would read the last word and pass
+if lib_early up up early early early early early up; then
+	bad "a second run whose 5 tries all got their TERM before the trap passed"
+elif ! grep -q '^a second run failed after 5 tries: ' "${T:?}/lib.why" || ! grep -q 'exited with status 143$' "${T:?}/lib.why"; then
+	bad "a second run whose 5 tries all ended early is not said to have failed after the fifth: $(cat "${T:?}/lib.why")"
+fi
 mkcase bgood "$ok_set bundle=1 fullscreen=1" '' 40
 q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 is refused: $(cat "${T:?}/set.err")"
 
