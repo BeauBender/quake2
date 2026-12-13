@@ -296,9 +296,12 @@ product docs/*
 
 # The fast and fast2 groups: every other check of tests/ci-checks.txt, in two
 # jobs that should end at about the same time (PERF13, docs/runbook/PERF13.md
-# has the times). A new check goes in fast. When one job ends minutes after
-# the other ("gate: checks: all N passed in T s"), move a check of about that
-# difference in seconds: two run at a time, so it shifts each end by half.
+# has the times). A new check goes in fast. Judge the halves by pull request
+# runs that leave the mutants of check-ref-metal out: in a push run, the
+# nightly run and a renderer change fast ends minutes later by design. When one
+# job of such a run ends minutes after the other ("gate: checks: all N passed
+# in T s"), move a check of about that difference in seconds: two run at a
+# time, so it shifts each end by half.
 fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh

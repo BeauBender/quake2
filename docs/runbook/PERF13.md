@@ -2,6 +2,9 @@
 
 Card: PERF13 (#1243). A pull request waited about 25 minutes for one CI job,
 `invariants_macos (fast)`. Its 68 checks now run in two jobs, `fast` (61) and `fast2` (7).
+In a simulation with measured times they end at 745 s and 754 s, where the one job ended at 1,529 s.
+In a model of the runners, a pull request that runs beside a push run of `main` can end later than before
+when its harness job is long or both change C files ("The runners" below).
 
 ## The division
 
@@ -29,7 +32,7 @@ pull request runs on the hosted runner (#1241: 49068226944, #1240: 49064533304, 
 | `check-tvos` | 64 | 67 | 62 | 64 | `fast2` |
 | `check-gate-quick` | 62 | 62 | 57 | 62 | `fast` |
 | `check-visionos` | 50 | 57 | 50 | 50 | `fast2` |
-| the 54 others | 521 | 525 | 691 | 543 | `fast` |
+| the 54 others (in the Median column the sum of their medians) | 521 | 525 | 691 | 543 | `fast` |
 
 The medians add up to 1,484 s in `fast` and 1,508 s in `fast2`.
 
@@ -55,30 +58,45 @@ On a renderer change, and when every mutant runs, the two are not even: `check-r
 `scripts/ci-checks.sh` starts four more checks first (`check-ci-map`, `check-scenario-parsers`,
 `check-bench-quake2`, `check-image-decoder-selftest`); without that `fast2` would end at 849 s.
 
-To keep the halves even, read the last line of each job (`gate: checks: all N passed in T s`) and
-move a check of about the difference in seconds. A move edits a line of the map, so that pull
+To keep the halves even, read the last line of each job (`gate: checks: all N passed in T s`) in pull
+request runs that leave the mutants of `check-ref-metal` out (the job's log names the mutants left
+out), and move a check of about the difference in seconds. Do not judge by a push run, the nightly run or a renderer
+change: they are uneven by design, and a move that evens them makes an ordinary pull request slower. A move edits a line of the map, so that pull
 request runs the harness group whole (`docs/runbook/PERF5.md`); an added `fast` or `fast2` line does not.
 
 ## The runners
 
-The account has five macOS runners at a time, for all its runs together. On #1241 the harness job
-waited two minutes with three macOS jobs of its own pull request running: the push run of the
-merge before it held the other two.
+GitHub gives an account on the Free, Pro or Team plan five macOS jobs at a time
+([limits](https://docs.github.com/en/actions/reference/limits)), for all its runs together. On #1241
+the harness job waited two minutes with three macOS jobs of its own pull request running: the push
+run of the merge before it held the other two.
 
 - **A pull request alone, no C change.** Build, `fast`, `fast2`, `ios` and, when selected, harness:
   five, none waits.
-- **A pull request alone, with a C change.** CodeQL's C analysis is the sixth. It can overlap only
-  while the build runs, about two minutes. The last of the six to be ready, as a rule the harness job, waits for the
-  build to end.
-- **Beside a push run of `main`.** The push run takes one more runner too. In a model of five
-  runners, first come first served, with these times, a pull request without a C change and with a
-  short harness selection (215 s) ends at 919 s in place of 1,549 s when it starts ten minutes after the push, and at 1,459 s
-  in place of 1,609 s one minute after it. Where both change C files and start a minute apart, it ends later
-  than before: 2,016 s for 1,729 s. In each case
-  of the model beside a push run the harness job starts later than before, so a pull request whose harness
-  job is the longest (1,380 s) ends later too: 1,976 s for 1,549 s ten minutes after the push.
+- **A pull request alone, with a C change.** CodeQL's C analysis is the sixth. Six can be ready only
+  while the build runs, about two minutes. The last to be ready, the harness job or the analysis,
+  waits for the build to end.
+- **Beside a push run of `main`.** The push run takes one more runner too, so more jobs wait.
 
-These are a model's numbers. The pull request of this card shows the real ones.
+A model of five runners, first come first served, gives the time from the start of a pull request to
+the end of its last macOS job. It assumes the medians above and 20 s for a job's own steps; build
+120 s, `ios` 700 s, the C analysis 980 s (the rounded median of eight runs, 868 to 1,224 s); the harness job 215 s, or 1,380 s
+for the longest; on the push run every mutant and a harness job of 2,060 s. A range is the two orders in
+which the analysis and the harness job can become ready; on #1239 they were two seconds apart.
+
+| Pull request | Before | After |
+| --- | --- | --- |
+| alone, no C change | 1,549 s | 774 s |
+| alone, a C change | 1,549 s | 990 to 1,100 s |
+| 1 min after a push, no C change in either | 1,609 s | 1,459 s |
+| 10 min after it | 1,549 s | 919 s |
+| 1 min after a push, no C change, the longest harness job | 2,020 s | 2,325 s, later |
+| 10 min after it | 1,549 s | 1,976 s, later |
+| 1 min after a push, both change C | 1,910 to 2,125 s | 2,116 to 2,331 s, later |
+| 10 min after it | 1,649 s | 1,576 to 1,791 s, earlier or later |
+
+In each row beside a push the harness job starts later than before. The pull request of this card
+shows real times.
 
 ## The same checks
 
@@ -102,6 +120,10 @@ and the choice of each half. New mutants: a `fast2` check in no group, a check i
 check in a group `fast3`, a check the map does not name dropped, `fast2` running the checks of
 `fast`, an added `fast2` line refused, a group without a job, a job without a group, and the new
 context not in `.github/rulesets/main-protect.json`.
+
+`check-ci-map` itself runs in `fast2`, so in CI it cannot see that its own job is gone.
+`tests/check-ci-parity.sh`, in `fast`, refuses a matrix that is not the groups of the map without
+harness, and a step that does not run the matrix's group, each with a mutant.
 
 ## The ruleset
 

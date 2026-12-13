@@ -99,9 +99,9 @@ jobs:
     #   fast2    the second half of the checks that run on every change,
     #            divided by measured time (PERF13);
     #   harness  the slow self-tests of the harness: on a pull request those
-    #            whose path globs match a changed path, and all of them when
-    #            a path is in no map entry or is the map, the selector or
-    #            under .github/; on a push and the nightly run, all of them;
+    #            whose path globs match a changed path, and all of them in the
+    #            cases that the header of tests/ci-map.txt lists; on a push
+    #            and the nightly run, all of them;
     #   ios      tests/check-ios.sh: the client, game and ref_metal objects
     #            for the iOS simulator and the device, no SDL, no game data,
     #            no signing, no simulator booted.
