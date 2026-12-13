@@ -527,6 +527,7 @@ mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_f
 mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
 mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
 mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
+mutant fallback-replay pins.sh '[ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"' ':' t_fallback
 mutant fallback-cut pins.sh 'if (cut != "") look(cut $0)' '' t_fallback
 mutant fallback-cut-kept pins.sh 'else if (p == 0) cut = ""' '' t_fallback
 mutant fallback-any-part pins.sh 'if (index(ENVIRON["want"], t[i])) w = ' 'w = ' t_fallback

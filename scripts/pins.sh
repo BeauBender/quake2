@@ -1151,7 +1151,7 @@ cmd_replay() {
     run_engine "$bin" "$out" "$limit"
     judge_pin "$out" "$renderer" "$limit"
     if [ -z "$reason" ] && [ "$n" -ne "$nlive" ]; then reason="the replay wrote $n frames, the record of the trace holds $nlive"; fi
-    if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi
+    [ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"
     if [ -n "$reason" ]; then
         echo "$reason" > "$out/incomplete"
         die "$reason; the replay in $out is incomplete (see $out/engine.log)"
