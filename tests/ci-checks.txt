@@ -77,4 +77,5 @@ check-upscale-vt.sh
 check-vendored.sh
 check-video-menu.sh
 check-visionos.sh
+check-wallclock-selftests.sh
 check-workflow-pins.sh

@@ -457,7 +457,7 @@ pre_then_run() { # <case> <build dir> <log>
 run_fake() { # <case> [NAME=value...]: adapter_run (after the preflight, for demo=) into T/run.log
 	_fc=$1
 	shift
-	for _fk in 1 2 3 4 5; do
+	for _fk in 1 2 3 4 5; do # retry-loop: the TERM may come before the stand-in's trap (FIX242)
 		# a run refused before the engine starts writes no log: the last run's would say TERM
 		rm -f "${T:?}/standin.ready"; : > "${T:?}/run.log"
 		: > "$B/release/baseq2/config.cfg"
@@ -580,7 +580,7 @@ gp_pre() { # <gamepolicyd file> <case>: adapter_run of B with the stand-in log, 
 	if [ -f "${BENCH_TMP:?}/pre" ]; then cp "${BENCH_TMP:?}/pre" "${T:?}/run.pre"; else : > "${T:?}/run.pre"; fi
 }
 gp_run() { # <gamepolicyd file> <case>: gp_pre, tried again as run_fake is when the TERM came before the stand-in's trap (FIX242)
-	for _bk in 1 2 3 4 5; do
+	for _bk in 1 2 3 4 5; do # retry-loop: the TERM may come before the stand-in's trap (FIX242)
 		rm -f "${T:?}/standin.ready" "${T:?}/run.pre"; : > "${T:?}/run.log"
 		: > "$BA/baseq2/config.cfg"
 		: > "$B/release/baseq2/config.cfg"
@@ -736,7 +736,7 @@ q2h "${T:?}/bgood.case" q2_check_settings 2> "${T:?}/set.err" || bad "bundle=1 i
 # sync off and seconds= cut to the time left; with more time left than
 # seconds=, it keeps seconds=.
 pw_run() { # <run index> <seconds left>: adapter_prewarm, tried again as run_fake does (FIX242)
-	for _pk in 1 2 3 4 5; do
+	for _pk in 1 2 3 4 5; do # retry-loop: the TERM may come before the stand-in's trap (FIX242)
 		rm -f "${T:?}/standin.ready"
 		_prc=0
 		with_env BENCH_RUN_KIND=prewarm BENCH_RUN_INDEX="$1" BENCH_Q2_CAPS="${T:?}/caps-all" FAKE_READY="${T:?}/standin.ready" -- \
