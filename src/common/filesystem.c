@@ -188,8 +188,9 @@ FS_FileLength(FILE *f)
 /*
  * Returns true if a console argument may be used as a name below the
  * game directory: not empty, no "..", no leading '/' or '.', no ':' and
- * no backslash. FS_CreatePathTry refuses "..", but Q_fopen does not, so
- * commands that write a file named by an argument check it here first.
+ * no backslash. FS_CreatePathTry refuses a ".." component, but Q_fopen
+ * does not, so commands that write a file named by an argument check it
+ * here first.
  */
 qboolean
 FS_SafeRelativeName(const char *name)
@@ -309,8 +310,9 @@ FS_MakeDirs(char *dir, size_t from, qboolean nolink, size_t *kept)
  * on Windows, which is not a target (record 0008), the walker calls the
  * fatal Sys_Mkdir. A path that does not fit in MAX_OSPATH is false too.
  *
- * The ".." rule of every creator is FS_NameEscapes: a path with a ".."
- * component is refused with a warning, and "Quake II..v8" is a name.
+ * The ".." rule of FS_CreatePath and FS_CreatePathTry is FS_NameEscapes: a
+ * path with a ".." component is refused with a warning, and "Quake II..v8"
+ * is a name. FS_CreatePathChecked takes fewer names, see there.
  *
  * Nothing is removed again: the directories made so far are empty and the
  * caller's own file is not made. A caller says what failed and carries on
@@ -343,8 +345,10 @@ FS_CreatePathTry(const char *path)
 }
 
 /*
- * FS_CreatePathTry for the start-up: a directory that cannot be made ends
- * the engine. A refused ".." is the warning alone.
+ * FS_CreatePathTry for the build of the search path, at the start and again
+ * when the game cvar changes, which a server can do (FS_GameDirValid checks
+ * the name first): a directory that cannot be made ends the engine. A
+ * refused ".." component is the warning alone.
  */
 void
 FS_CreatePath(const char *path)

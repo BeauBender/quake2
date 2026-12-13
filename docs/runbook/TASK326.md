@@ -3,7 +3,7 @@
 Card: TASK326 (#1194). The findings are AR-06 to AR-10 of `docs/reviews/2026-12-11-window-be1c5cc8.md`, and three
 from the card's comments.
 
-## One walker and one `..` rule (AR-06)
+## One walker, and one `..` rule for two of its callers (AR-06)
 
 `FS_MakeDirs` in `src/common/filesystem.c` is the only loop that makes the directories of a path. Its three callers:
 
@@ -11,8 +11,9 @@ from the card's comments.
 - `FS_CreatePath` is `FS_CreatePathTry` plus the fatal error. A refused `..` stays a warning there, as before.
 - `FS_CreatePathChecked` walks below a base, takes no link for a directory and removes what it made when it fails.
 
-The `..` rule is `FS_NameEscapes`, which `FS_FOpenFile` already used: a path with a `..` component, between `/` or `\`,
-is refused.
+The `..` rule of `FS_CreatePath` and `FS_CreatePathTry` is `FS_NameEscapes`, which `FS_FOpenFile` already used: a path
+with a `..` component, between `/` or `\`, is refused with a warning. `FS_CreatePathChecked` keeps its own rule,
+`FS_SafeRelativeName`: any `..` in the part below the base is refused, and no warning is printed.
 
 Verdicts for each name below an existing directory, in the order `FS_CreatePath`, `FS_CreatePathTry`,
 `FS_CreatePathChecked`. "Refused" is the warning, "fails" is the fatal error or false.
@@ -60,8 +61,10 @@ Which command may make a directory where is the subject of #969, #973 and #976. 
 
 ## A dropped result (AR-07)
 
-`tests/check-create-path-callers.sh` refuses `FS_CreatePathTry` as a statement of its own, after `;`, `{` or `)`, and
-cast to void. The attribute `warn_unused_result` was tried with Apple clang 21 and `-Werror=unused-result`: it
+`tests/check-create-path-callers.sh` refuses `FS_CreatePathTry` at the start of a line, after `;`, `{`, `)`, `else`,
+`do` or the colon of a `case` or `default` label on the same line, and cast to void. A `? :` that reads the result is
+not refused. The check reads single lines, so it does not see a result that is dropped in another way, such as
+`y && FS_CreatePathTry(x);` or a variable that nobody reads. The attribute `warn_unused_result` was tried with Apple clang 21 and `-Werror=unused-result`: it
 refuses the plain statement and accepts the cast, so the check does the work.
 
 ## The two CI lists (AR-09)
@@ -98,5 +101,4 @@ the plugin, so a merge from the GitHub page or from a session without the plugin
 - The settings optimizer reads `cl_serverdata_count` itself at the play and at each frame. `Optimize_Frame` no longer
   takes it as an argument.
 
-Left for later are the comments on `scripts/pins.sh`, `scripts/metalfx-report/mfx.py` and the stream cases of
-`tests/check-bench-quake2.sh`.
+The other comments are left for card FIX368 (#1248).
