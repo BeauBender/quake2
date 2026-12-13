@@ -81,6 +81,8 @@ struct rm_rts_light
 	float4 color;
 };
 
+static_assert(sizeof(rm_rts_light) == 32, "rm_rts_light_t's 32 bytes");
+
 struct rm_rts_view
 {
 	float4x4 inv;
@@ -96,6 +98,8 @@ struct rm_rts_view
 	uint gsurf;         /* the G-buffer's surface attachment is at texture 5 (TASK131) */
 };
 
+static_assert(sizeof(rm_rts_view) == 128, "rm_rts_view_t's 128 bytes");
+
 /* rm_gbuf.metal's rm_uniforms_resolve and rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_uniforms_resolve
 {
@@ -103,6 +107,8 @@ struct rm_uniforms_resolve
 	float scale;
 	uint pad[2];
 };
+
+static_assert(sizeof(rm_uniforms_resolve) == 16, "rm_gb_resolve_t's 16 bytes");
 
 struct rm_fs_varying
 {

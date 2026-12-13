@@ -248,6 +248,8 @@ mkfake eng-noexec yes 0 yes noexec
   echo 'while [ $# -gt 0 ]; do if [ "$1" = +set ]; then echo "set $2 \"$3\"" >> "$d/baseq2/config.cfg.n"; shift 3; elif [ "$1" = +exec ]; then sed -n "s/^set \([^ ]*\) \(.*\)\$/set \1 \"\2\"/p" "$d/baseq2/$2" >> "$d/baseq2/config.cfg.n"; shift 2; else shift; fi; done'
   # the cvarlist reports each cvar at the value the arguments set, as the engine does
   echo "awk 'NR==FNR { v[\$2] = \$3; next } { n = substr(\$0, 6); sub(/ .*/, \"\", n); if (n in v && substr(\$0, 5, 1) == \" \") \$0 = substr(\$0, 1, 5) n \" \" v[n]; print }' \"\$d/baseq2/config.cfg.n\" '$tmp/cv-present'"
+  # a device without the denoised scaler (FIX365): the engine says so and leaves r_rt_denoiser at 2
+  echo 'if [ -n "${MFX_NO_DENOISER:-}" ] && grep -q "^set r_rt_denoiser \"2\"" "$d/baseq2/config.cfg.n"; then echo "$MFX_NO_DENOISER"; fi'
   echo 'echo "689 frames, 6.0 seconds: 114.9 fps"'
   echo 'echo "ref_metal: gpu_ms 1.250 frame"'
   echo 'mv "$d/baseq2/config.cfg.n" "$d/baseq2/config.cfg"'
@@ -258,6 +260,9 @@ chmod +x "$tmp/eng-failopt" "$tmp/eng-cfg" "$tmp/eng-slow"
 # validation line) and three frames, 60, 120 and 180, that differ between the native record and an option.
 # scenario-args, the one reader of the scenario format that the generator calls (FIX122), is the real one
 stub_reader="[ \"\${1:-}\" != scenario-args ] || exec /bin/bash '$root/scripts/pins.sh' \"\$@\""
+# the engine's line of r_metalfx 3 without an effect, as scripts/pins.sh holds it (its selftest holds the text to the source)
+mode3_line=$(sed -n 's/^1 \(ref_metal: r_metalfx 3 .* runs without a ray-traced effect as .*\)$/\1/p' "$root/scripts/pins.sh")
+[ -n "$mode3_line" ] || bad "scripts/pins.sh has no logged line of r_metalfx 3 without an effect"
 { echo '#!/bin/sh'
   echo "$stub_reader"
   echo '[ "$1" = record ] || exit 2'
@@ -269,6 +274,16 @@ stub_reader="[ \"\${1:-}\" != scenario-args ] || exec /bin/bash '$root/scripts/p
   echo 'case $name in *-native) src=$MFX_NATIVE_TGA;; *) src=$MFX_OPT_TGA;; esac'
   echo 'for n in 60 120 180; do cp "$src" "$d/$name-$n.tga" || exit 1; done'
   echo 'echo "Metal API Validation Enabled" > "$d/engine.log"'
+  # as the engine and the real record do (FIX365): mode 3 without an effect logs its line, which the scenario must name
+  # word for word, and a scenario that names a line which is not logged is refused too. MFX_STUB_REFUSE: the records
+  # (a case pattern) whose scaler cannot be made
+  echo 'cfg="$(dirname "$0")/pins/scenarios/$name.cfg"; want=$(sed -n "s|^// log-line ||p" "$cfg"); said='
+  echo "if grep -q '^set r_metalfx 3\$' \"\$cfg\" && ! grep -q '^set r_rt_shadows 1\$' \"\$cfg\"; then said='$mode3_line'; fi"
+  echo '[ -z "$said" ] || echo "$said" >> "$d/engine.log"'
+  echo 'case $name in ${MFX_STUB_REFUSE:-/}) want=; said="the view is stretched";; esac'
+  echo 'if [ "$want" != "$said" ]; then'
+  echo '    echo "pins: the engine logged '"'\$said'"', $name.cfg names '"'\$want'"' (log-line); $(printf "%0300d" 0)" >&2; exit 1'
+  echo 'fi'
   echo 'echo complete > "$d/complete"'; } > "$tmp/pins-stub"
 # the same stub run the way scripts/pins.sh runs itself: as the command of the real host lock
 # (scripts/bench/bench.sh lock run pins-record, the bench harness copied into the tree). Under a generator
@@ -1012,6 +1027,40 @@ limit" "$out"
     ! grep -qs "^fx1-s75	edge" "$w"/oed/metalfx-t1-*/results.tsv 2>/dev/null || ko e2e-record-skip "the skipped option has a row"
     rm -f "$d/../pins/scenarios/edge.cfg"
     fi
+    # (FIX365) r_metalfx 3 runs as 2 in a scenario with no ray-traced effect: the scratch scenario names the engine's line, so
+    # the record is made; with an effect, and in the native record, no line is logged and none is named
+    printf 'set timedemo 1\nset r_rt_shadows 1\n' > "$d/../pins/scenarios/rt-one.cfg"
+    if on e2e-mode3; then
+    mkeng "$w/m3" "$tmp/eng-cfg"; mkdir -p "$w/om3"
+    out=$(PATH="$tmp/maketrue:$PATH" e2e "$w/m3/quake2" "$w/om3" --scenarios models,rt-one --only fx3-s50 2>&1); want_rc e2e-mode3 0 $?
+    res=$(cut -f1-3 "$w"/om3/metalfx-t1-*/results.tsv 2>/dev/null)
+    for n in models rt-one; do want_has e2e-mode3 "native	$n	ok" "$res"; want_has e2e-mode3 "fx3-s50	$n	ok" "$res"; done
+    fi
+    # a device without the denoised scaler reads r_rt_denoiser 2 as 1 and leaves the cvar at 2: that option alone is skipped, with
+    # the engine's words
+    if on e2e-no-denoiser; then
+    mkeng "$w/nd" "$tmp/eng-cfg"; mkdir -p "$w/ond"
+    n='ref_metal: r_rt_denoiser 2 (MetalFX) is not supported on this device, it reads 1 (bilateral)'
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_NO_DENOISER="$n" e2e "$w/nd/quake2" "$w/ond" --scenarios rt-one --only den1,den2,den2-s50 2>&1); want_rc e2e-no-denoiser 0 $?
+    res=$(cut -f1-3 "$w"/ond/metalfx-t1-*/results.tsv 2>/dev/null)
+    want_has e2e-no-denoiser "native	rt-one	ok" "$res"; want_has e2e-no-denoiser "den1	rt-one	ok" "$res"; want_not e2e-no-denoiser "den2" "$res"
+    res=$(cat "$w"/ond/metalfx-t1-*/skipped.tsv 2>/dev/null)
+    want_has e2e-no-denoiser "den2	*	unsupported: $n" "$res"; want_has e2e-no-denoiser "den2-s50	*	unsupported: $n" "$res"
+    fi
+    # a record that is refused costs its option's row, with the reason, and not the scenario's others; without the native record
+    # the scenario has no row
+    if on e2e-refused; then
+    mkeng "$w/rf" "$tmp/eng-cfg"; mkdir -p "$w/orf" "$w/orn"
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_STUB_REFUSE='*-fx1-s50' e2e "$w/rf/quake2" "$w/orf" --scenarios models --only fx1-s50,fx2-s50 2>&1); want_rc e2e-refused 1 $?
+    want_has e2e-refused "error: models fx1-s50: pins.sh record" "$out"
+    res=$(cut -f1-3,18 "$w"/orf/metalfx-t1-*/results.tsv 2>/dev/null)
+    want_has e2e-refused "native	models	ok" "$res"; want_has e2e-refused "fx2-s50	models	ok" "$res"
+    want_has e2e-refused "fx1-s50	models	error	pins.sh record mfxr-models-fx1-s50 failed: pins: the engine logged 'the view is stretched'" "$res"
+    out=$(PATH="$tmp/maketrue:$PATH" MFX_STUB_REFUSE='*-native' e2e "$w/rf/quake2" "$w/orn" --scenarios models --only fx2-s50 2>&1); want_rc e2e-refused 1 $?
+    res=$(cut -f1-3 "$w"/orn/metalfx-t1-*/results.tsv 2>/dev/null)
+    want_has e2e-refused "native	models	error" "$res"; want_has e2e-refused "fx2-s50	models	error" "$res"
+    fi
+    rm -f "$d/../pins/scenarios/rt-one.cfg"
     # an engine that does not execute the run's console script is an error, never a measured row
     if on e2e-noexec; then
     mkeng "$w/nx" "$tmp/eng-noexec"; mkdir -p "$w/onx"
@@ -1518,6 +1567,20 @@ mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'
 mutant lock-self-off e2e-lock-wait py 'os.execv("/bin/sh", cmd)' 'off = "mutant"'
 mutant lock-lc-all-lost e2e-lock-wait py 'lc = ["LC_ALL=" + e["LC_ALL"]] if "LC_ALL" in e else ["-u", "LC_ALL"]' 'lc = []'
 mutant lock-off-silent e2e-lock-off py 'print("metalfx-report: the host lock is off: " + off, file=sys.stderr)' 'pass'
+mutant mode3-undeclared e2e-mode3 py 'return "// log-line " + NO_EFFECT_LINE + "\n" + body' 'return body'
+mutant mode3-any-effect e2e-mode3 py 'any(not same_value("0", sets.get(c, "0")) for c in EFFECT_CVARS)' 'False'
+mutant mode3-any-mode e2e-mode3 py 'if not same_value("3", sets.get("r_metalfx", "0")) or' 'if'
+mutant mode3-line-stale e2e-mode3 py 'runs without a ray-traced effect as 2 (temporal)"' 'runs without an effect as 2 (temporal)"'
+mutant denoiser-unread e2e-no-denoiser py 'if good and lacks:' 'if False:'
+mutant denoiser-reason-lost e2e-no-denoiser py 'good, why = False, lacks.group(0).strip()' 'good, why = False, "the device"'
+mutant refused-takes-all e2e-refused py 'if oid == "native":
+                        raise' 'if True:
+                        raise'
+mutant refused-native-kept e2e-refused py 'if oid == "native":
+                        raise' 'if False:
+                        raise'
+mutant refused-unsaid e2e-refused py 'errors.append("%s %s: %s" % (sc, oid, e))' 'pass'
+mutant refused-tail-only e2e-refused py 'out[:200] + " ... " + out[-95:]' 'out[-300:]'
 mutant pins-no-group e2e-group py 'rc, out = sh_group([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env, timeout=900)' 'rc, out = sh([os.path.join(ROOT, "scripts", "pins.sh"), "record", "metal", name], cwd=ROOT, env=env)'
 
 if [ -n "$msk" ]; then

@@ -23,20 +23,44 @@
 #    left out) that must be there, outside a comment and outside "#if 0";
 #    the rows of one key must all say the
 #    same value after "==", so the C and the Metal side agree.
+# 3. Pairs (TASK328). A struct X that a .metal file or a header it reaches
+#    defines is paired with each struct named X, X_t, or either with rmb_ for
+#    rm_ in the headers, .c and .m files under every directory of src/ that
+#    holds a shader (ref_metal's and the shim's today). Each needs a literal
+#    sizeof assertion beside it, in the shader's file, and one for the host's
+#    in any of those files, with one value; EXCEPT names the pairs that are
+#    left out. A pair whose names differ otherwise has a row in ASSERTS. A
+#    directory with a shader and no pair is refused, so a new one whose host
+#    code is elsewhere is not passed over; so is a paired host struct whose
+#    name a second file defines, and white space in a path under src/.
+# 4. Includes (TASK328). A quoted #include that resolves to no shader or
+#    header under src/ is refused in a .metal file and in what it reaches,
+#    but not under "#ifndef __METAL_VERSION__", "#if 0" or the #else of
+#    "#ifdef __METAL_VERSION__", which no shader compiles.
 #
-# Its mutants run on a scratch copy of src/client/refresh/metal/ and must
+# Its mutants run on a scratch copy of the two shader directories and must
 # each be refused. Needs no GPU, no compiler and no game data.
 set -eu
 cd "$(dirname "$0")/.."
 
 MDIR=src/client/refresh/metal
+SHIM=src/client/refresh/gl1/metal
 
 # key file assertion-start: the rows of one key hold one value after "=="
 ASSERTS='
 rtt-size common/mtl_rtt_math.h static_assert(sizeof(mtl_rtt_view_t)
 rtt-size common/mtl_rtt_math.h _Static_assert(sizeof(mtl_rtt_view_t)
-dir-size rm_rtdir.metal static_assert(sizeof(rm_rtdir_view)
-dir-size rmb_rtdir.m _Static_assert(sizeof(rm_rtdir_view_t)
+vert2d-size rm_shaders.metal static_assert(sizeof(rm_vertex2d)
+vert2d-size rmb_encode.m _Static_assert(sizeof(rmb_vert2d_t)
+mv-size rm_gbuf.metal static_assert(sizeof(rm_uniforms_mv)
+mv-size rmb_gbuf.m _Static_assert(sizeof(rm_gb_uniforms_t)
+resolve-size rm_gbuf.metal static_assert(sizeof(rm_uniforms_resolve)
+resolve-size rm_rtshadow.metal static_assert(sizeof(rm_uniforms_resolve)
+resolve-size rmb_gbuf.m _Static_assert(sizeof(rm_gb_resolve_t)
+light-size rm_rtwater.metal static_assert(sizeof(rm_rtw_light)
+light-size rmb_rtshadow.m _Static_assert(sizeof(rm_rts_light_t)
+lm-prefix rm_shaders.metal static_assert(sizeof(rm_uniforms_lm)
+lm-prefix rmb_encode.m _Static_assert(offsetof(rmb_uniforms_lm_t,flat)
 dir-inv rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,inv)
 dir-inv rm_rtptemporal.metal static_assert(__builtin_offsetof(rm_rtp_dirview,inv)
 dir-vp rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,vp)
@@ -45,13 +69,19 @@ dir-eye rmb_rtdir.m _Static_assert(offsetof(rm_rtdir_view_t,eye)
 dir-eye rm_rtptemporal.metal static_assert(__builtin_offsetof(rm_rtp_dirview,eye)
 '
 
+# shader-file struct reason: the pairs whose two sizes differ on purpose
+EXCEPT='
+rm_shaders.metal rm_uniforms_lm it stops before flat, which rm_gbuf.metal alone reads (lm-prefix above)
+'
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/metalstructs.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 
-# uncomment FILE: FILE with its /* */ and // comments blanked, one output line an input line
+# uncomment FILE...: each FILE after a line "#@ FILE", with its /* */ and // comments blanked, one output line an input line
 uncomment()
 {
 	awk '
+	FNR == 1 { print "#@ " FILENAME; inc = 0 }
 	{
 		line = $0; out = ""
 		while (length(line) > 0) {
@@ -66,13 +96,13 @@ uncomment()
 			out = out substr(line, 1, i - 1) " "; line = substr(line, i + 2); inc = 1
 		}
 		print out
-	}' "$1"
+	}' "$@"
 }
 
-# structs FILE: "line<TAB>name<TAB>field names" for each struct FILE defines, under its tag and each typedef name
+# structs FILE...: "file<TAB>line<TAB>name<TAB>field names" for each struct a FILE defines, under its tag and each typedef name
 structs()
 {
-	uncomment "$1" | awk '
+	uncomment "$@" | awk '
 	function emit(   o, c, tag, body, tail, n, f, k, fl, t, names, nd, d, e)
 	{
 		o = index(buf, "{")
@@ -93,10 +123,10 @@ structs()
 				fl = fl t ";"
 			}
 		}
-		if (tag != "") print start "\t" tag "\t" fl
+		if (tag != "") print file "\t" start "\t" tag "\t" fl
 		gsub(/[*,]/, " ", tail)
 		n = split(tail, names, " ")
-		for (k = 1; k <= n; k++) if (names[k] != "") print start "\t" names[k] "\t" fl
+		for (k = 1; k <= n; k++) if (names[k] != "") print file "\t" start "\t" names[k] "\t" fl
 	}
 	# alignas(N) and __attribute__((...)) left out, so "struct alignas(16) name {" reads as "struct name {"
 	function noattr(s)
@@ -105,9 +135,10 @@ structs()
 		gsub(/__attribute__[ \t]*\(\(([^()]|\([^()]*\))*\)\)/, " ", s)
 		return s
 	}
+	/^#@ / { file = substr($0, 4); base = NR; cap = 0; next }
 	{ s = noattr($0) }
 	!cap && s ~ /^[ \t]*(typedef[ \t]+)?struct([ \t]+[A-Za-z_][A-Za-z0-9_]*)?[ \t]*(\{.*)?$/ {
-		cap = 1; buf = ""; start = NR; depth = 0; seen = 0
+		cap = 1; buf = ""; start = NR - base; depth = 0; seen = 0
 	}
 	cap {
 		buf = buf " " s
@@ -124,15 +155,23 @@ structs()
 
 # reach ROOT: "metal<TAB>header" for each .metal file under ROOT/src and each
 # header its quoted #includes reach, followed through included files; paths
-# are relative to ROOT, an #include resolved against its file's directory
+# are relative to ROOT, an #include resolved against its file's directory;
+# "!<TAB>file<TAB>include" for one that does not resolve
 reach()
 {
-	# fail closed: a find or grep error, or no file at all, returns 1; grep
-	# finding no #include (its exit 1) is not an error
+	# fail closed: a find or awk error, or no file at all, returns 1
 	(cd "$1" && find src \( -name '*.metal' -o -name '*.h' \) > "${tmp:?}/found") || return 1
 	sort "${tmp:?}/found" > "${tmp:?}/files" || return 1
 	[ -s "${tmp:?}/files" ] || return 1
-	(cd "$1" && xargs sh -c 'grep -H "^[[:space:]]*#[[:space:]]*include[[:space:]]*\"" "$@"; [ $? -le 1 ]' sh \
+	# the includes a shader compiles: off is the depth of the #if that leaves the line out
+	(cd "$1" && xargs awk '
+	FNR == 1 { d = 0; off = 0 }
+	!/^[ \t]*#/ { next }
+	{ s = $0; gsub(/[ \t]/, "", s); sub(/\/[\/*].*/, "", s) }
+	s ~ /^#if/ { d++; neg[d] = (s == "#ifdef__METAL_VERSION__"); if (!off && (s == "#if0" || s == "#ifndef__METAL_VERSION__")) off = d; next }
+	s ~ /^#el/ { if (off == d) off = 0; else if (!off && neg[d]) off = d; next }
+	s ~ /^#endif/ { if (off == d) off = 0; d--; next }
+	!off && s ~ /^#include"/ { print FILENAME ":" $0 }' \
 		< "${tmp:?}/files" > "${tmp:?}/incs") || return 1
 	awk '
 	function norm(p,   n, a, o, k, top)
@@ -153,13 +192,13 @@ reach()
 		i = $0; sub(/^[^"]*"/, "", i); sub(/".*/, "", i)
 		d = f; sub(/\/[^\/]*$/, "", d)
 		p = norm(d "/" i)
-		if (p in known) { ne[f]++; edge[f, ne[f]] = p }
+		if (p in known) { ne[f]++; edge[f, ne[f]] = p } else lost[f] = lost[f] "!\t" f "\t" i "\n"
 	}
 	END {
 		for (k = 1; k <= nm; k++) {
 			m = metal[k]; split("", seen); q[1] = m; nq = 1; seen[m] = 1
 			for (j = 1; j <= nq; j++) {
-				f = q[j]
+				f = q[j]; printf "%s", lost[f]; lost[f] = ""
 				for (e = 1; e <= ne[f]; e++) {
 					g = edge[f, e]
 					if (!(g in seen)) { seen[g] = 1; q[++nq] = g; if (g ~ /\.h$/) print m "\t" g }
@@ -169,10 +208,11 @@ reach()
 	}' "${tmp:?}/files" "${tmp:?}/incs"
 }
 
-# live FILE: FILE without comments and without what "#if 0" leaves out, up to its #else, #elif or #endif
+# live FILE...: uncomment's lines without what "#if 0" leaves out, up to its #else, #elif or #endif
 live()
 {
-	uncomment "$1" | awk '
+	uncomment "$@" | awk '
+	/^#@ / { d = 0; off = 0; print; next }
 	/^[ \t]*#[ \t]*if/ { d++; if (!off && ($0 ~ /^[ \t]*#[ \t]*if[ \t]+0[ \t]*$/)) { off = d; next } }
 	/^[ \t]*#[ \t]*(else|elif)/ { if (off == d) { off = 0; next } }
 	/^[ \t]*#[ \t]*endif/ { if (off == d) off = 0; d-- }
@@ -186,6 +226,7 @@ copies()
 		echo "$1/src: cannot list the shaders and headers or read their #includes"
 		return 0
 	fi
+	awk -F '\t' '$1 == "!" { print $2 ": #include \"" $3 "\" does not resolve, and a shader compiles it" }' "${tmp:?}/reach"
 	# "file<TAB>alias" for each "typedef <T> <alias>_t;" in the renderer's headers
 	for h in "$1/$MDIR"/header/*.h "$1/$MDIR"/common/*.h; do
 		[ -f "$h" ] || continue
@@ -195,12 +236,9 @@ copies()
 		}'
 	done > "${tmp:?}/aliases"
 	: > "${tmp:?}/hdefs"
-	cut -f 2 "${tmp:?}/reach" | sort -u | while IFS= read -r h; do
-		structs "$1/$h" | awk -v h="$h" '{ print h "\t" $0 }'
-	done > "${tmp:?}/hdefs"
-	(cd "$1" && find src -name '*.metal' | sort) | while IFS= read -r m; do
-		structs "$1/$m" | awk -v m="$m" '{ print m "\t" $0 }'
-	done > "${tmp:?}/own"
+	awk -F '\t' '$1 != "!" { print $2 }' "${tmp:?}/reach" | sort -u > "${tmp:?}/reached"
+	(cd "$1" && structs $(cat "${tmp:?}/reached") /dev/null) > "${tmp:?}/hdefs"
+	(cd "$1" && structs $(find src -name '*.metal' | sort) /dev/null) > "${tmp:?}/own"
 	awk -F '\t' '
 	FILENAME ~ /reach$/ { r[$1, $2] = 1; nh[$1]++; hl[$1, nh[$1]] = $2; next }
 	FILENAME ~ /aliases$/ { if (!($2 in al)) al[$2] = $1; next }
@@ -237,29 +275,93 @@ asserts()
 	{ print }'
 }
 
+# pairs ROOT: one line per pair with an assertion missing or the two sizes
+# apart; $tmp/paired then holds the pairs. Reads what copies left in $tmp.
+pairs()
+{
+	: > "${tmp:?}/paired"
+	dirs=$(cd "$1" && find src -name '*.metal' | sed 's|/[^/]*$||' | sort -u)
+	[ -n "$dirs" ] || { echo "$1/src: no shader found"; return 0; }
+	(cd "$1" && find $dirs -name '*.[chm]' | sort -u) > "${tmp:?}/hostfiles"
+	(cd "$1" && cat $(cat "${tmp:?}/hostfiles") /dev/null) > /dev/null 2>&1 || echo "$1: cannot read the host's files beside the shaders"
+	(cd "$1" && structs $(cat "${tmp:?}/hostfiles") /dev/null) > "${tmp:?}/host"
+	(cd "$1" && live $(cat "${tmp:?}/hostfiles") $(find src -name '*.metal' | sort) /dev/null) | tr -d ' \t' | awk '
+			/^#@/ { f = substr($0, 3) }
+			match($0, /^(_S|s)tatic_assert\(sizeof\([A-Za-z0-9_]+\)==[0-9]+[,)]/) {
+				s = substr($0, 1, RLENGTH - 1); n = s; sub(/.*==/, "", n)
+				sub(/^[^(]*\(sizeof\(/, "", s); sub(/\).*/, "", s); print f "\t" s "\t" n
+			}' > "${tmp:?}/sizes"
+	printf '%s\n' "$EXCEPT" | awk -v d="$MDIR/" 'NF > 2 { print d $1 "\t" $2 }' > "${tmp:?}/except"
+	awk -F '\t' -v paired="${tmp:?}/paired" '
+	FILENAME ~ /except$/ { ex[$1, $2] = 1; exn[++nx] = $1 "\t" $2; next }
+	FILENAME ~ /sizes$/ { at[$1, $2] = $3; if ($1 !~ /\.metal$/ && !($2 in any)) { any[$2] = $3; in_[$2] = $1 } next }
+	FILENAME ~ /host$/ { nh[$3]++; hf[$3, nh[$3]] = $1; next }
+	{
+		b = $3; sub(/^rm_/, "rmb_", b); split($3 " " $3 "_t " b " " b "_t", c, " ")
+		for (k = 1; k <= (b == $3 ? 2 : 4); k++) for (j = 1; j <= nh[c[k]]; j++) {
+			if (hf[c[k], j] == $1 && c[k] == $3) continue
+			if (($1, $3) in ex) { used[$1 "\t" $3] = 1; continue }
+			print $1 "\t" $3 "\t" hf[c[k], j] "\t" c[k] > paired
+			if (hf[c[k], j] != hf[c[k], 1]) print hf[c[k], j] ": " c[k] " is " $1 "'"'"'s " $3 ", and " hf[c[k], 1] " defines " c[k] " too"
+			if (!(($1, $3) in at)) print $1 ": struct " $3 " is " hf[c[k], j] "'"'"'s " c[k] ", with no static_assert(sizeof(" $3 ") == N) beside it"
+			if (!(c[k] in any)) print hf[c[k], j] ": " c[k] " is " $1 "'"'"'s " $3 ", with no _Static_assert(sizeof(" c[k] ") == N) on the host'"'"'s side"
+			if ((($1, $3) in at) && (c[k] in any) && at[$1, $3] != any[c[k]])
+				print $1 ": " $3 " is " at[$1, $3] " bytes, " in_[c[k]] " says " c[k] " is " any[c[k]]
+		}
+	}
+	END { for (k = 1; k <= nx; k++) if (!(exn[k] in used)) { split(exn[k], e, "\t"); print e[1] ": " e[2] " is in EXCEPT and has no pair" } }
+	' "${tmp:?}/except" "${tmp:?}/sizes" "${tmp:?}/host" "${tmp:?}/own" "${tmp:?}/hdefs"
+	for d in $dirs; do
+		grep "^$d/" "${tmp:?}/paired" > /dev/null || echo "$1/$d: no struct pair found"
+	done
+}
+
 verdict()
 {
+	if [ -n "$(cd "$1" && find src -path '*[[:space:]]*')" ]; then
+		echo "$1/src: a path with white space, which this check cannot read"
+		return 0
+	fi
 	copies "$1"
 	asserts "$1"
+	pairs "$1"
+}
+
+# scratch ROOT: a copy of the shader directories under ROOT
+scratch()
+{
+	mkdir -p "${1:?}/$MDIR" "${1:?}/$SHIM"
+	cp -R "$MDIR/." "${1:?}/$MDIR"
+	cp -R "$SHIM/." "${1:?}/$SHIM"
 }
 
 fail=0
+: > "${tmp:?}/paired"
 out=$(verdict .)
+# nothing was read, so there is no verdict to hold the mutants against
+case "$out" in
+	"./src: a path with white space"*) echo "check-metal-struct-copies: $out"; exit 1 ;;
+esac
+npairs=$(wc -l < "${tmp:?}/paired" | tr -d ' ')
 if [ -n "$out" ]; then
 	echo "check-metal-struct-copies: a shader copies a header's struct, or a shared struct's assertions are missing or disagree:"
 	printf '%s\n' "$out"
-	echo "Use the header's type in the shader (mtl_rtt_view_t, say); keep each ASSERTS row's assertion, with one value per key."
+	echo "Use the header's type in the shader (mtl_rtt_view_t, say); keep each ASSERTS row's assertion, with one value per key;"
+	echo "assert a shared struct's size on both sides (docs/runbook/TASK328.md)."
 	fail=1
 fi
 
-# the mutants, each on a fresh scratch copy of the renderer's directory
+# the mutants, each on a fresh scratch copy of the shader directories; each
+# changes one place of its file, or as many as its fifth argument says
 mutant()
 {
 	name=$1 file=$2 want=$3 expr=$4
 	r="${tmp:?}/m-$name"
-	mkdir -p "${r:?}/$(dirname "$MDIR")"
-	cp -R "$MDIR" "${r:?}/$MDIR"
+	scratch "$r"
 	sed -e "$expr" "${r:?}/$MDIR/$file" > "${r:?}/edit"
+	if [ "$(diff "${r:?}/$MDIR/$file" "${r:?}/edit" | grep -c '^[0-9]')" != "${5:-1}" ]; then
+		echo "check-metal-struct-copies: mutant $name does not change exactly ${5:-1} place of $file"; fail=1
+	fi
 	mv "${r:?}/edit" "${r:?}/$MDIR/$file"
 	got=$(verdict "$r")
 	case "$out" in
@@ -276,8 +378,7 @@ mutant()
 accepted()
 {
 	r="${tmp:?}/a-$1"
-	mkdir -p "${r:?}/$(dirname "$MDIR")"
-	cp -R "$MDIR" "${r:?}/$MDIR"
+	scratch "$r"
 	sed -e "$3" "${r:?}/$MDIR/$2" > "${r:?}/edit"
 	if cmp -s "${r:?}/edit" "${r:?}/$MDIR/$2"; then echo "check-metal-struct-copies: case $1 changes nothing"; fail=1; fi
 	mv "${r:?}/edit" "${r:?}/$MDIR/$2"
@@ -344,10 +445,61 @@ mutant copy-readded rm_rtao.metal "struct rm_rtt_view has the fields of $MDIR/co
 mutant name-taken rm_rtptemporal.metal "struct mtl_rtt_view: $MDIR/common/mtl_rtt_math.h defines mtl_rtt_view_t" "$taken"
 mutant copy-renamed rm_rtsun.metal "struct rm_rtx_view has the fields of" "$renamed"
 mutant assert-removed common/mtl_rtt_math.h "no _Static_assert(sizeof(mtl_rtt_view_t) == N assertion" '/_Static_assert(sizeof(mtl_rtt_view_t)/d'
-mutant assert-disagrees rm_rtdir.metal "dir-size is 192, rm_rtdir.metal says 208" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
+mutant assert-disagrees rm_rtdir.metal "rm_rtdir_view is 208 bytes, $MDIR/rmb_rtdir.m says rm_rtdir_view_t is 192" 's/static_assert(sizeof(rm_rtdir_view) == 192/static_assert(sizeof(rm_rtdir_view) == 208/'
+mutant row-disagrees rm_rtshadow.metal "rm_rtshadow.metal: resolve-size is 32, rm_gbuf.metal says 16" 's/static_assert(sizeof(rm_uniforms_resolve) == 16/static_assert(sizeof(rm_uniforms_resolve) == 32/'
 mutant copy-reordered rm_rtao.metal "struct rm_rtt_view: $MDIR/header/rm_rttemporal.h aliases rm_rtt_view_t" "$reordered"
 mutant copy-alignas rm_rtshadow.metal "struct rm_rta_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$aligned"
 mutant copy-int-types rm_rtsun.metal "struct rm_rti_view has the fields of $MDIR/common/mtl_rtt_math.h's mtl_rtt_view_t" "$inttypes"
+
+# TASK328: the pairs the check finds, and the includes
+mutant pair-shader rm_rtao.metal "struct rm_rtao_view is $MDIR/header/rm_rtao.h's rm_rtao_view_t, with no static_assert" '/^static_assert(sizeof(rm_rtao_view)/d'
+mutant pair-host rmb_encode.m "rmb_uniforms3d_t is $MDIR/rm_gbuf.metal's rm_uniforms3d, with no _Static_assert" '/^_Static_assert(sizeof(rmb_uniforms3d_t)/d'
+mutant pair-in-header common/rm_rts_stages.h "struct rm_rts_lo is $MDIR/rmb_rtshadow.m's rmb_rts_lo_t, with no static_assert" '/^static_assert(sizeof(rm_rts_lo)/d'
+mutant pair-new rm_rtao.metal "struct rm_surfrec is $MDIR/header/rmb.h's rm_surfrec_t, with no static_assert" '$a\
+struct rm_surfrec { uint4 w[3]; };
+'
+# the shim's shader, one float4 larger than the host's block
+mutant pair-shim ../gl1/metal/shaders.metal "mgl_uniforms is 112 bytes, $SHIM/mgl_internal.h says mgl_uniforms_t is 96" '/^	float rgb_scale1;$/a\
+	float4 extra;
+s/static_assert(sizeof(mgl_uniforms) == 96/static_assert(sizeof(mgl_uniforms) == 112/' 2
+mutant host-twice rm_rt.c "rm_rt.c: rm_gb_avx_t is $MDIR/rm_gbuf.metal's rm_gb_avx, and $MDIR/header/rm_gbuf.h defines rm_gb_avx_t too" '$a\
+typedef struct { float prev[4]; } rm_gb_avx_t;
+'
+mutant except-stale rm_shaders.metal "rm_uniforms_lm is in EXCEPT and has no pair" 's/^struct rm_uniforms_lm$/struct rm_uniforms_lx/'
+mutant include-broken rm_rtao.metal "rm_rtao.metal: #include \"common/mtl_rtao_mth.h\" does not resolve" 's|^#include "common/mtl_rtao_math.h"|#include "common/mtl_rtao_mth.h"|'
+mutant include-reached common/mtl_rtd_math.h "mtl_rtd_math.h: #include \"mtl_rtao_mth.h\" does not resolve" 's|^#include "mtl_rtao_math.h"|#include "mtl_rtao_mth.h"|'
+# a tree whose host structs are gone has no pair, which is no pass; nor has a
+# third directory whose shader has no host file beside it
+r="${tmp:?}/m-none"
+mkdir -p "${r:?}/$MDIR"
+cp -R "$MDIR"/*.metal "$MDIR/common" "${r:?}/$MDIR/"
+mkdir "${r:?}/src/third"
+echo 'struct t_view { float4 a; };' > "${r:?}/src/third/t.metal"
+got=$(verdict "$r")
+for d in "$MDIR" src/third; do
+	case "$got" in
+		*"$d: no struct pair found"*) echo "mutant pair-none: refused ($d: no struct pair found)" ;;
+		*) echo "check-metal-struct-copies: mutant pair-none was not refused: $d: no struct pair found"; fail=1 ;;
+	esac
+done
+got=$(touch "${r:?}/src/third/a b.h"; verdict "$r")
+case "$got" in
+	*"a path with white space"*) echo "mutant white-space: refused (a path with white space)" ;;
+	*) echo "check-metal-struct-copies: mutant white-space was not refused"; fail=1 ;;
+esac
+rm -rf "${r:?}"
+# what a shader does not compile may include what is not there
+accepted include-ifndef common/mtl_rtd_math.h '$a\
+#ifndef __METAL_VERSION__\
+#include "not_there.h"\
+#endif
+'
+accepted include-ifdef-else common/mtl_rtd_math.h '$a\
+#ifdef __METAL_VERSION__\
+#else\
+#include "not_there.h"\
+#endif
+'
 
 # two fields that happen to match a header's struct (mtl_mv_t's x and y) are no copy
 accepted two-fields rm_rtao.metal '$a\
@@ -363,7 +515,7 @@ i\
 #'"$dead"'
 a\
 #endif
-}'
+}' 2
 done
 accepted assert-else common/mtl_rtt_math.h '/_Static_assert(sizeof(mtl_rtt_view_t)/{
 i\
@@ -375,8 +527,7 @@ a\
 
 # a header the include scan cannot read is a failure, not an empty include list
 r="${tmp:?}/m-unreadable"
-mkdir -p "${r:?}/$(dirname "$MDIR")"
-cp -R "$MDIR" "${r:?}/$MDIR"
+scratch "$r"
 chmod 000 "${r:?}/$MDIR/common/mtl_rtt_math.h"
 want="$r/src: cannot list the shaders and headers or read their #includes"
 if [ -r "${r:?}/$MDIR/common/mtl_rtt_math.h" ]; then
@@ -395,4 +546,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-echo "check-metal-struct-copies: ok"
+echo "check-metal-struct-copies: ok ($npairs pairs found by name)"
