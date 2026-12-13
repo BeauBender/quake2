@@ -93,7 +93,7 @@ scenario plays `PINS_DEMO`, so all of them follow the same camera path.
 | `hud2d-scale8` | `hud2d` with `r_scale8bittextures 1` |
 | `world-scale8` | `world` with `r_scale8bittextures 1`: the 8-bit world textures scaled up and smoothed |
 | `world-metalfx1`, `world-metalfx2`, `world-metalfx3` | `world` with `r_metalfx` 1, 2 or 3 at `r_metalfx_scale 0.5`: the 3D view drawn at half size and upscaled by a MetalFX scaler (the others draw it as `world`). Where the GPU lacks a mode it falls back to the best one below, so on a GPU with only the spatial scaler all three draw `world-metalfx1`'s frames, and `record` refuses the fallback (*What the log says was not drawn* below). `world-metalfx3` names its own line: it is for mode 3 running as 2 without a ray-traced effect |
-| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames on every GPU, and names the line that says so |
+| `world-metalfx-interp` | `world` with `r_metalfx_interp 1`; frame generation is not built yet, so it draws `world`'s frames, and names the line that says so. A GPU without the frame interpolator logs another line ("is not supported on this device"), so `record` refuses the scenario there |
 | `rt-sun` | `world` with `r_rt_sun 1`: the Metal renderer's ray-traced sun and sky shadow, new light on the world's dim surfaces where a ray toward the sun reaches the sky (the others draw it as `world`, and so does the Metal renderer on a map whose sky is under 2 % of its face area or on a GPU without ray tracing); its pin is recorded once the owner accepts the look (TASK56) |
 | `rt-shadows-stage1`, `rt-ao-stage1`, `rt-sun-stage1`, `rt-water-stage1` | `rt-shadows`, `rt-ao`, `rt-sun` and `rt-water` with `r_rt_stage 1`: the effect's rays cast in a fragment pass, not in a compute dispatch. The picture is the same on either, so each names the render-stage line, and `record` fails where the dispatch ran and in the other renderers (*The log line* below). Compare each with its twin: the shadows, both recorded with the same `PINS_SEED`, at `--threshold 0.005`; the AO at `--threshold 0.005`; the sun at 0; the water, both recorded with `PINS_DEMO=water.dm2`, at 0 (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the Metal renderer's sun traced at a quarter of the pixels (one of each 2 x 2 block) and upsampled to every drawn pixel, each pixel lit with its own angle to the sun (the others draw it as `world`); its frames differ from `rt-sun`'s and are the same on every run (TASK126) |
@@ -336,9 +336,10 @@ pins: the engine logged 'the view is stretched' (r_metalfx r_metalfx_scale): som
 ```
 
 - `fallback_lines` in `scripts/pins.sh` is the table: the cvars, and a text as it
-  stands in the renderer's source. `docs/runbook/FIX365.md` lists the lines that
-  a run may hold, and why. A card that adds such a line adds its row, and one
-  logged line to `fallback_said`, which the selftest wants for each row.
+  stands in the renderer's source. `docs/runbook/FIX365.md` lists lines that look
+  like one and that a run may hold, and why. A card that adds such a line adds its
+  row, and to `fallback_said` one logged line and how often the source prints the
+  text, which the selftest wants for each row.
 - A scenario that is for a fallback names the whole line of it (`// log-line`):
   that line is then wanted, and any other text of the table still refuses the run.
   `world-metalfx3` and `world-metalfx-interp` do. Other renderers log no such line, so
