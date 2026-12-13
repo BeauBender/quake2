@@ -1020,6 +1020,15 @@ test_effect_line(void)
 	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, NO_MAP));
 	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, SKY));
 
+	/* without a map: r_metalfx to 2, then 3: the line is owed again, and a map under 2 % gets it, once */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 2, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+	CHECK(r.mode == RM_FX_TEMPORAL);
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+
 	/* without a map: r_metalfx written to 2 while the line waits drops it */
 	r = start;
 	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));

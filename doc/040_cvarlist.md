@@ -1034,8 +1034,8 @@ skips it too.
   specular albedo `0`) and replaces the accumulation and the bilateral
   pass of `r_rt_temporal`; it runs while a ray-traced effect is on, and
   with none it runs as `2` and says so (`r_rt_denoiser 2` reads `3`).
-  With `r_rt_sun` alone it says so once a map is loaded, if that map has
-  too little sky for the sun.
+  With `r_rt_sun` alone, on a GPU with ray tracing, it says so once a map
+  is loaded, if that map has too little sky for the sun.
   A mode
   the GPU lacks is set back to the best mode below it that the GPU has,
   with a line in the console (`r_metalfx_modes` says which it has). A

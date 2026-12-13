@@ -1232,7 +1232,8 @@ fi
 seg 10.1 "; scaler decision ${fxg:-host test}, $fxg_mutants mutants refused"
 
 # TASK113 slice 2: the denoised scaler's wiring, pinned as text (the Objective-C has no host test): the
-# mode choice reads whether an effect is wanted, a view without an effect traced runs the temporal scaler,
+# mode choice reads whether an effect is wanted, the line of a mode 3 that runs as 2 waits for the map while only
+# the map can say whether the sun runs (FIX370), a view without an effect traced runs the temporal scaler,
 # rmb_fx_make makes the scaler with its inputs' formats, the kernel turns the G-buffer's normal and
 # albedo into its inputs, the view's camera and G-buffer reach the back end, the scaler is fed every input
 # and the inputs are the render size's, and the video menu writes the item. dn_wiring_ok <dir> reads a
@@ -1244,6 +1245,10 @@ rm_fxscene.c|fx_mode = rm_fx_view_mode(asked_v, fx_has, fx_rt);
 rm_fxscene.c|run = rm_fx_run(fx_mode, rm_rtfx_active(), fx_has);
 rm_fxscene.c|rmb_fx_prepare(run, &s, jitter[0]
 rm_fxscene.c|(RM_FX_EffectOn() != fx_rt)
+rm_fxscene.c|fx_owed = rm_fx_line_owed(got, fx_mode);
+rm_fxscene.c|rm_fx_line_due(&fx_owed, RM_FX_EffectWaits());
+rm_fxscene.c|return RM_RTSun_Waits() && !rm_rtfx_show_asked();
+rm_rtsunscene.c|return !r_worldmodel && r_rt_sun && rm_rtsun_wanted(
 rmb_metalfx.m|newTemporalDenoisedScalerWithDevice:rmb_device
 rmb_metalfx.m|d.normalTextureFormat = RMB_FX_DN_RGBA;
 rmb_metalfx.m|d.roughnessTextureFormat = RMB_FX_DN_ROUGH;
@@ -1282,7 +1287,7 @@ dn_menu_ok() { # <dir>: the video menu writes r_rt_denoiser from its item, and t
 dnw=0
 dn_needles > "${tmp:?}/needles.txt"
 mkdir "${tmp:?}/dnw"
-for f in rm_fxscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
+for f in rm_fxscene.c rm_rtsunscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
 cp src/client/menu/videomenu.c src/client/menu/vidrules.c "${tmp:?}/dnw/"
 if ! dn_wiring_ok "${tmp:?}/dnw" 2> "${tmp:?}/dnw.out"; then
 	cat "${tmp:?}/dnw.out"

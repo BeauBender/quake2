@@ -128,8 +128,9 @@ A scenario can be named that sets `r_metalfx` or names a line of the engine itse
 mode 3 where its cvars ask for `r_metalfx 3` and turn on no ray-traced effect, and nowhere else, whatever the scenario's own
 file names, so `world-metalfx3` is measured with every mode. Where it would have to name that line and the scenario names
 another one, the option is skipped before the first run, since `scripts/pins.sh` takes one line. This is the generator's own
-reading of the cvars. The engine also logs the line where the sun is the only effect, so the mode 3 rows of `rt-sun`,
-`rt-sun-half` and `rt-sun-stage1` are `error` until FIX370 (#1253). For `retro`, `retro-filter` and the `rtprimary-`
+reading of the cvars. With the sun as the only effect the engine logs the line on a map with under 2 % sky alone
+([FIX370](FIX370.md)), and `demo1.dm2` has more, so the mode 3 rows of `rt-sun`, `rt-sun-half` and `rt-sun-stage1` are
+measured. For `retro`, `retro-filter` and the `rtprimary-`
 scenarios the rows do not compare the modes. The verdict of each scenario is in [FIX368](FIX368.md).
 
 **One run per engine binary at a time.** The generator holds a non-blocking exclusive lock on
