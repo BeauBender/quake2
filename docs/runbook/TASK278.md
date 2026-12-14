@@ -35,8 +35,10 @@ this card's rule for the overlay. The runs below are of the task278 branch, befo
    (`S/video/SDL_video.c:6225-6238`), and losing it queues a release of each held key before
    `SDL_EVENT_WINDOW_FOCUS_LOST` (`S/events/SDL_keyboard.c:348-355`, and `:224`). The releases run the `-`
    commands (`Key_Event`), which `Key_MarkAllUp` (`src/client/cl_keyboard.c:1610`) does not. The driver:
-   `focus lost while held: down(which 7) up(which 0) focus_lost`. The UIKit code calls nothing of SDL's when
-   the app is only inactive: owner step 6.
+   `focus lost while held: down(which 7) up(which 0) focus_lost`. The same happens when the app is only
+   inactive: the resign-active observer (`S/video/uikit/SDL_uikitevents.m:59,81-83`) and `sceneWillResignActive`
+   (`S/video/uikit/SDL_uikitappdelegate.m:493-498`) call `SDL_OnApplicationWillEnterBackground`, which takes the
+   keyboard focus as above. Owner step 6 confirms it on a device.
 4. **And when the keyboard is disconnected?** They were not: `SDL_RemoveKeyboard`
    (`S/events/SDL_keyboard.c:150-170`) resets nothing (driver: `down(which 7) removed`). On iOS
    `SDL_EVENT_KEYBOARD_REMOVED` now calls `SDL_ResetKeyboard` (driver: `down(which 7) removed up(which 0)`).

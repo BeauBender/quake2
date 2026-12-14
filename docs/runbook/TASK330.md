@@ -19,7 +19,9 @@ Hidden (`Touch_SetShown`): not drawn, every finger is let go, and one that goes 
 control is released, and a finger already on the glass presses nothing when the controls return.
 
 - **The virtual gamepad** is not a controller here: the fact is `touch_in_use`, set when the pad the engine opened
-  is the touch pad. If SDL lists a controller and the engine does not open it, the controls stay.
+  is the touch pad. If SDL lists a controller that `IN_Controller_Init` never handles (the #1133 case), the
+  controls stay. When it runs and `SDL_OpenGamepad` fails, it still skips the touch pad because a physical
+  gamepad is listed (`src/client/input/sdl3.c`, "Skipping the touch controls"), so no controls are shown, as on main.
 - **The on-screen keyboard** does not count. On iOS `SDL_HasKeyboard` is true only for an entry of
   `SDL_AddKeyboard` (`S/events/SDL_keyboard.c:120,172`), and the UIKit driver adds one only for a `GCKeyboard`
   (`S/video/uikit/SDL_uikitevents.m:188`). The on-screen keyboard sends its keys as `SDL_GLOBAL_KEYBOARD_ID`
