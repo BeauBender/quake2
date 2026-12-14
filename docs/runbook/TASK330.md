@@ -85,7 +85,8 @@ No test reaches these branches of `sdl3.c`: that `keyboard` is asked for and the
 ## Owner's steps, on an iPad with a keyboard
 
 1. Start with no keyboard and load a level: the controls are drawn and work.
-2. Attach the keyboard: they go. Tap the glass and click the trackpad: nothing happens and they stay away.
+2. Attach the keyboard: they go. Tap the glass: nothing happens and they stay away. A click of the trackpad fires
+   ([FIX374](FIX374.md)).
 3. Open the menu: its d-pad, OK and Back are drawn and can be touched. Go back to the game: they are gone.
 4. Detach the keyboard: they are back at once. Do steps 2 and 4 again with the app in the background in between.
 5. Hold the move stick and fire while someone attaches the keyboard: the player stops and the weapon too.

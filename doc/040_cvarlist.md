@@ -249,7 +249,8 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   window. If set to `0` the mouse is never grabbed and if set to `1`
   it's always grabbed. If set to `2` (the default) the mouse is grabbed
   during gameplay and released otherwise (in menu, videos, console or if
-  game is paused).
+  game is paused). In fullscreen `2` grabs it always, and so does `0`,
+  except on iPhone and iPad, where fullscreen does not count.
 
 * **singleplayer**: Only available in the dedicated server. Vanilla
   Quake II enforced that either `coop` or `deathmatch` is set to `1`

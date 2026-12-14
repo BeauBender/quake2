@@ -702,6 +702,13 @@ opens it too, where the keyboard has one. A Command key you have bound
 never taken for this, so bind another key to `menu_main` then. There is no stand-in for the function keys: save and
 load from the menu, or bind their commands to other keys.
 
+A trackpad or a mouse on an iPad turns the view, and a click is a mouse
+button, as on a desktop. The pointer is hidden in the game. In a menu it is
+shown, and a click takes the item under it; the on-screen d-pad, OK and
+Back take fingers only. iPadOS keeps the pointer inside the game only while
+the app has the whole screen: in a smaller window the view may stop turning
+where the pointer reaches the edge (*docs/runbook/FIX374.md*).
+
 #### The iPhone Duo
 
 The iPhone Duo is a foldable with an outer and a larger inner display. The
