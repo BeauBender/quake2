@@ -1147,15 +1147,14 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 
 /*
  * Tells the menu where a mouse button was pressed, for the M_Keydown of the
- * key event that follows (TASK175). On visionOS a pinch comes as the left
- * button at the place that was looked at, and on an iPad the pointer of a
- * trackpad is seen in a menu, over the touch controls too (FIX374).
- * Everywhere else a button in a menu stays Enter on the current item.
+ * key event that follows (TASK175). Only on visionOS: a pinch comes as the
+ * left button at the place that was looked at. Everywhere else a button in
+ * a menu stays Enter on the current item.
  */
 static void
 IN_MenuPointer(const SDL_MouseButtonEvent *b)
 {
-#if defined(__APPLE__) && (TARGET_OS_IOS || (defined(TARGET_OS_VISION) && TARGET_OS_VISION))
+#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
 	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
 	touch_rect_t at = {b->x, b->y, 1, 1};
 	int w, h, pw, ph;

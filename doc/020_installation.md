@@ -704,8 +704,8 @@ load from the menu, or bind their commands to other keys.
 
 A trackpad or a mouse on an iPad turns the view, and a click is a mouse
 button, as on a desktop. The pointer is hidden in the game. In a menu it is
-shown, and a click takes the item under it; the on-screen d-pad, OK and
-Back take fingers only. iPadOS keeps the pointer inside the game only while
+shown, and a click anywhere is Enter on the current item, as on a Mac; the
+on-screen d-pad, OK and Back take fingers only. iPadOS keeps the pointer inside the game only while
 the app has the whole screen: in a smaller window the view may stop turning
 where the pointer reaches the edge (*docs/runbook/FIX374.md*).
 

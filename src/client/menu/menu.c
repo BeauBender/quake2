@@ -7138,7 +7138,7 @@ M_Draw(void)
 /*
  * Where the mouse button M_Keydown gets next was pressed, in viddef pixels.
  * Set only where the platform gives a press a place to be taken at its word
- * (visionOS and iOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
+ * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
  */
 static qboolean m_pointer;
 static float m_pointer_x, m_pointer_y;
