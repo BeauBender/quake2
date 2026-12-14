@@ -44,7 +44,6 @@ tests/check-metalfx-report.sh sleep 38
 tests/check-pins-prune.sh alarm 1
 tests/check-pins-prune.sh retry 1
 tests/check-pins-prune.sh sleep 1
-tests/check-require-guards.sh alarm 1
 tests/check-require-guards.sh date+%s 2
 tests/check-sanitizer-options.sh alarm 1
 tests/check-static-modules.sh date+%s 2
