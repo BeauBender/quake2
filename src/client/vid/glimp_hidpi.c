@@ -280,3 +280,16 @@ GLimp_PointerChanged(int *last, const int *now)
 	memcpy(last, now, GLIMP_POINTER_INTS * sizeof(*now));
 	return true;
 }
+
+qboolean
+GLimp_LookMove(glimp_look_t *l, qboolean unlocked, qboolean delta, float x, float y, float *dx, float *dy)
+{
+	*dx = *dy = 0;
+	return false;
+}
+
+qboolean
+GLimp_ButtonChanged(unsigned *held, int button, qboolean down)
+{
+	return true;
+}

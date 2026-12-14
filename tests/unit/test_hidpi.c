@@ -428,3 +428,116 @@ TEST(hidpi_the_pointer_line_comes_once_per_change)
 		T_CHECK(!GLimp_PointerChanged(last, now));
 	}
 }
+
+/*
+ * FIX374: the view of an iPad whose pointer is grabbed but not locked. One
+ * frame: whether the mouse sent a difference, and where the pointer is.
+ * What is added to the view is checked.
+ */
+static void
+look(glimp_look_t *l, qboolean unlocked, qboolean delta, float x, float y, float wx, float wy, int source)
+{
+	float dx = -1, dy = -1;
+	const qboolean moved = GLimp_LookMove(l, unlocked, delta, x, y, &dx, &dy);
+
+	T_CHECK(moved == (wx != 0 || wy != 0));
+	T_CHECK(dx == wx);
+	T_CHECK(dy == wy);
+	T_CHECK(l->source == source);
+}
+
+TEST(hidpi_look_by_places_without_lock_and_differences)
+{
+	glimp_look_t l = {0};
+
+	look(&l, true, false, 500, 300, 0, 0, GLIMP_LOOK_WAIT);
+	look(&l, true, false, 500, 300, 0, 0, GLIMP_LOOK_WAIT);
+
+	/* the first move may be a jump from where a locked pointer was counted to */
+	look(&l, true, false, 20, 30, 0, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 25, 30, 5, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 25, 27, 0, -3, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 25, 27, 0, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 22, 29, -3, 2, GLIMP_LOOK_PLACES);
+}
+
+TEST(hidpi_look_by_the_events_with_a_lock)
+{
+	glimp_look_t l = {0};
+
+	look(&l, false, true, 10, 10, 0, 0, GLIMP_LOOK_EVENTS);
+	look(&l, false, false, 50, 10, 0, 0, GLIMP_LOOK_EVENTS);
+
+	/* lost: no jump, though a last difference of the lock is in the queue */
+	look(&l, true, true, 90, 10, 0, 0, GLIMP_LOOK_WAIT);
+	look(&l, true, false, 400, 200, 0, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 401, 200, 1, 0, GLIMP_LOOK_PLACES);
+
+	/* held again: the events alone, and the next loss starts anew */
+	look(&l, false, false, 405, 200, 0, 0, GLIMP_LOOK_EVENTS);
+	look(&l, true, false, 405, 200, 0, 0, GLIMP_LOOK_WAIT);
+	look(&l, true, false, 10, 200, 0, 0, GLIMP_LOOK_PLACES);
+}
+
+TEST(hidpi_look_never_counts_a_difference_twice)
+{
+	glimp_look_t l = {0};
+	int i;
+
+	look(&l, true, false, 100, 100, 0, 0, GLIMP_LOOK_WAIT);
+	look(&l, true, false, 101, 100, 0, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 103, 100, 2, 0, GLIMP_LOOK_PLACES);
+
+	/* the differences came as events: the places add nothing, also in the frames between */
+	for (i = 0; i < 10 * GLIMP_LOOK_STALE; i++)
+	{
+		look(&l, true, i % GLIMP_LOOK_STALE == 0, 110 + i, 100, 0, 0, GLIMP_LOOK_DELTAS);
+	}
+}
+
+/* one late difference, or a mouse that was replaced, must not stop the view */
+TEST(hidpi_look_goes_back_to_the_places)
+{
+	glimp_look_t l = {0};
+	int i;
+
+	look(&l, true, false, 100, 100, 0, 0, GLIMP_LOOK_WAIT);
+	look(&l, true, true, 101, 100, 0, 0, GLIMP_LOOK_DELTAS);
+
+	/* a pointer at rest says nothing */
+	for (i = 0; i < 10 * GLIMP_LOOK_STALE; i++)
+	{
+		look(&l, true, false, 101, 100, 0, 0, GLIMP_LOOK_DELTAS);
+	}
+
+	for (i = 1; i < GLIMP_LOOK_STALE; i++)
+	{
+		look(&l, true, false, 101 + i, 100, 0, 0, GLIMP_LOOK_DELTAS);
+	}
+
+	look(&l, true, false, 200, 100, 0, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, false, 203, 100, 3, 0, GLIMP_LOOK_PLACES);
+	look(&l, true, true, 209, 100, 0, 0, GLIMP_LOOK_DELTAS);
+	look(&l, true, false, 212, 100, 0, 0, GLIMP_LOOK_DELTAS);
+}
+
+/*
+ * FIX374: the engine is told each press and each release once: a button let
+ * go because the mouse went away is not let go again by a late release, and
+ * one that is not held is never let go.
+ */
+TEST(hidpi_mouse_button_released_once)
+{
+	unsigned held = 0;
+
+	T_CHECK(!GLimp_ButtonChanged(&held, 0, false));
+	T_CHECK(GLimp_ButtonChanged(&held, 0, true));
+	T_CHECK(!GLimp_ButtonChanged(&held, 0, true));
+	T_CHECK(!GLimp_ButtonChanged(&held, 4, false));
+	T_CHECK(GLimp_ButtonChanged(&held, 4, true));
+	T_CHECK(GLimp_ButtonChanged(&held, 0, false));
+	T_CHECK(!GLimp_ButtonChanged(&held, 0, false));
+	T_CHECK(GLimp_ButtonChanged(&held, 4, false));
+	T_CHECK(held == 0);
+	T_CHECK(GLimp_ButtonChanged(&held, 0, true));
+}
