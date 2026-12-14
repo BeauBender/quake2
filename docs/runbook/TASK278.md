@@ -102,8 +102,9 @@ opened. With the inventory open a Command tap closed it, and the next one opened
 opened the console and closed it again, and the forward key walked after that. W is not bound by `default.cfg`
 and did nothing. The run ended with no launcher crash.
 
-A click of a trackpad or a mouse is a finger to the app (its `Info.plist` does not ask for pointer events): with
-a keyboard connected it does nothing in the game. [FIX374](FIX374.md) changed that: it is a mouse button.
+A click of a trackpad or a mouse was, on iOS 17 and later, a mouse button and a finger that SDL makes of it as well
+(UIKit takes a missing `UIApplicationSupportsIndirectInputEvents` as `YES`). Since [FIX374](FIX374.md) it is the
+mouse button alone.
 
 **Not run here:** one `Key_Event` down and up per press on a real keyboard; the keyboard-removed case in the app
 (the driver shows SDL's part). No test reaches the

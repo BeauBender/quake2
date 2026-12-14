@@ -2,8 +2,8 @@
 
 Asked for by the owner on an iPad with a hardware keyboard: the on-screen controls stayed drawn over the game.
 `S` below is `third_party/SDL3/src`. It landed together with [TASK278](TASK278.md), whose rule (a key pressed
-hides the overlay, a finger brings it back) it replaces: a trackpad click is a finger on an iPad, and what counts
-is what is connected.
+hides the overlay, a finger brings it back) it replaces: a trackpad click was a mouse button and a finger as well on
+an iPad (the button alone since [FIX374](FIX374.md)), and what counts is what is connected.
 
 ## The rule
 
