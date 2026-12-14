@@ -280,3 +280,15 @@ GLimp_PointerChanged(int *last, const int *now)
 	memcpy(last, now, GLIMP_POINTER_INTS * sizeof(*now));
 	return true;
 }
+
+/*
+ * FIX374: whether to ask the system for the pointer lock once more, at a
+ * change of those values: SDL wants it, the system has not given it, and the
+ * scene is active (0). SDL asks once, when the mode or a mouse changes; after
+ * a return from the background that is too early, and the lock never comes.
+ */
+qboolean
+GLimp_PointerAskAgain(const int *now)
+{
+	return false;
+}
