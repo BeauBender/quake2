@@ -130,6 +130,9 @@ typedef struct
 } glimp_look_t;
 qboolean GLimp_LookMove(glimp_look_t *l, qboolean unlocked, qboolean delta, float x, float y, float *dx, float *dy);
 
+/* iOS only (glimp_sdl3.c): GLimp_LookMove for the window, after GLimp_GrabInput; restart: the place may jump. */
+qboolean GLimp_PointerLook(qboolean restart, qboolean delta, float *dx, float *dy);
+
 /* Whether the engine is to be told that mouse button (0 to 31) went down or up; *held is what it was told (FIX374). */
 qboolean GLimp_ButtonChanged(unsigned *held, int button, qboolean down);
 

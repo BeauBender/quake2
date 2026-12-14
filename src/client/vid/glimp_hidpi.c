@@ -281,15 +281,71 @@ GLimp_PointerChanged(int *last, const int *now)
 	return true;
 }
 
+/*
+ * FIX374: what the view of an iPad turns by while the mouse is grabbed and
+ * the system does not lock the pointer (unlocked). SDL drops the pointer's
+ * motion events then, but still keeps its place, x and y. Asked every
+ * frame: true when *dx, *dy, the way the pointer went, is to be added to
+ * the view. Once the mouse sends differences as events (delta, one came in
+ * this frame) these turn the view alone, so nothing counts twice, until the
+ * pointer moved GLIMP_LOOK_STALE times without one: a late event of a lock
+ * just lost, or a mouse that is gone, does not stop the view. The first
+ * move of the pointer is left out, because the place before it may be one
+ * that SDL added up from differences.
+ */
 qboolean
 GLimp_LookMove(glimp_look_t *l, qboolean unlocked, qboolean delta, float x, float y, float *dx, float *dy)
 {
+	const float mx = x - l->x, my = y - l->y;
+	const qboolean moved = mx || my;
+
 	*dx = *dy = 0;
+	l->x = x;
+	l->y = y;
+
+	if (!unlocked)
+	{
+		l->source = GLIMP_LOOK_EVENTS;
+	}
+	else if (l->source == GLIMP_LOOK_EVENTS)
+	{
+		l->source = GLIMP_LOOK_WAIT;
+	}
+	else if (delta)
+	{
+		l->source = GLIMP_LOOK_DELTAS;
+		l->stale = 0;
+	}
+	else if (moved && l->source == GLIMP_LOOK_PLACES)
+	{
+		*dx = mx;
+		*dy = my;
+		return true;
+	}
+	else if (moved && (l->source == GLIMP_LOOK_WAIT || ++l->stale >= GLIMP_LOOK_STALE))
+	{
+		l->source = GLIMP_LOOK_PLACES;
+	}
+
 	return false;
 }
 
+/*
+ * FIX374: true when the engine is to be told that a mouse button went down
+ * or up. *held has a bit for each button it was told is down, so a button
+ * let go because the mouse went away is let go once, and its own release,
+ * should it come later, is dropped.
+ */
 qboolean
 GLimp_ButtonChanged(unsigned *held, int button, qboolean down)
 {
+	const unsigned bit = 1u << button;
+
+	if (((*held & bit) != 0) == (down != 0))
+	{
+		return false;
+	}
+
+	*held ^= bit;
 	return true;
 }
