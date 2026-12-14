@@ -1761,7 +1761,7 @@ SCR_PrepRefreshDue(void)
  * that it shows on a bright wall), a filled square for a button held and
  * for a knob, and the label in the menu's character size where it fits.
  * Only the 2D calls the renderers have. Nothing is drawn unless the
- * touch controls are on and no physical gamepad is in use.
+ * touch controls are on and shown (Touch_Shown).
  */
 static void
 SCR_TouchOutline(int x, int y, int w, int h, int color)
