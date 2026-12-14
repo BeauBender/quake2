@@ -987,6 +987,9 @@ IN_TouchAttach(void)
 
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 
+	/* nor is a click a touch as well, which is SDL's default here: it would press a control too (FIX374) */
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+
 	if (!SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
 	{
 		if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
@@ -1323,6 +1326,49 @@ IN_TouchSend(void)
 	touch_sent_valid = true;
 }
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+static unsigned mouse_held;	/* the mouse buttons Key_Event was told are down, from K_MOUSE1 on */
+static qboolean look_restart;	/* since the last frame: the pointer may be at another place */
+static qboolean look_delta;	/* and: the mouse sent a difference */
+
+/*
+ * FIX374: looks at each event before IN_Update does. Every mouse button that
+ * is held is let go when the mouse or trackpad is disconnected, for which
+ * SDL sends no release, and when the focus is lost, after which none may come.
+ */
+static void
+IN_PointerEvent(const SDL_Event *event)
+{
+	int i;
+
+	if (event->type == SDL_EVENT_MOUSE_MOTION)
+	{
+		/* UIKit's moves come from mouse 0, a GCMouse's differences from its own */
+		look_delta |= event->motion.which != 0;
+	}
+
+	if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+	{
+		look_restart = true;
+	}
+
+	if (event->type != SDL_EVENT_MOUSE_REMOVED && event->type != SDL_EVENT_WINDOW_FOCUS_LOST)
+	{
+		return;
+	}
+
+	look_restart = true;
+
+	for (i = 0; i <= K_MOUSE5 - K_MOUSE1; i++)
+	{
+		if (GLimp_ButtonChanged(&mouse_held, i, false))
+		{
+			IN_KeyEvent(K_MOUSE1 + i, false, true);
+		}
+	}
+}
+#endif
+
 /*
  * Updates the input queue state. Called every
  * frame by the client and does nearly all the
@@ -1344,6 +1390,9 @@ IN_Update(void)
 	/* Get and process an event */
 	while (SDL_PollEvent(&event))
 	{
+#if defined(__APPLE__) && TARGET_OS_IOS
+		IN_PointerEvent(&event);
+#endif
 
 		switch (event.type)
 		{
@@ -1374,6 +1423,13 @@ IN_Update(void)
 					default:
 						return;
 				}
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+				if (!GLimp_ButtonChanged(&mouse_held, key - K_MOUSE1, event.button.down))
+				{
+					break;
+				}
+#endif
 
 				IN_MenuPointer(&event.button);
 				IN_KeyEvent(key,
@@ -1761,19 +1817,27 @@ IN_Update(void)
 	}
 
 	/* Grab and ungrab the mouse if the console or the menu is opened */
-	if (in_grab->value == 3)
-	{
-		want_grab = windowed_mouse->value;
-	}
-	else
-	{
-		want_grab = (vid_fullscreen->value || in_grab->value == 1 ||
-			(in_grab->value == 2 && windowed_mouse->value));
-	}
+	want_grab = GLimp_GrabWanted(Touch_Supported(), vid_fullscreen->value,
+			in_grab->value, windowed_mouse->value);
 
 	// calling GLimp_GrabInput() each frame is a bit ugly but simple and should work.
 	// The called SDL functions return after a cheap check, if there's nothing to do.
 	GLimp_GrabInput(want_grab);
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+	{
+		float dx, dy;
+
+		if (GLimp_PointerLook(look_restart, look_delta, &dx, &dy) &&
+			cls.key_dest == key_game && (int)cl_paused->value == 0)
+		{
+			mouse_x += dx;
+			mouse_y += dy;
+		}
+
+		look_restart = look_delta = false;
+	}
+#endif
 
 	// We need to save the frame time so other subsystems
 	// know the exact time of the last input events.

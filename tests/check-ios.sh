@@ -24,7 +24,9 @@
 #       CFBundleExecutable, iPhoneSimulator and 17.0, and holds no
 #       template key, and holds UIFileSharingEnabled and
 #       LSSupportsOpeningDocumentsInPlace as true (TASK149: the Files
-#       app shows the app's Documents folder only with them);
+#       app shows the app's Documents folder only with them), and
+#       UIApplicationSupportsIndirectInputEvents as a boolean true (FIX374:
+#       SDL asks for a trackpad's pointer lock only with it);
 #   (e) "make -n -B VERBOSE=1 client ref_metal" without the iOS mode
 #       prints no -target, iPhone or ios token (assert_macos_cmds);
 #   (f) the objects of ios_objects are compiled with the commands ios
@@ -234,6 +236,13 @@ assert_plist() # <Info.plist> [iPhoneOS]
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
 		[ "$v" = true ] || { echo "$1: $key is $v, not true (the Files app shows Documents only with it)"; rc=1; }
 	done
+	# FIX374: without this key SDL takes no GCMouse and never asks for the
+	# pointer lock
+	key=UIApplicationSupportsIndirectInputEvents
+	v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+	[ "$v" = true ] || { echo "$1: $key is $v, not true (SDL asks for the pointer lock only with it)"; rc=1; }
+	t=$(plutil -type "$key" "$1" 2>/dev/null) || t="(none)"
+	[ "$t" = bool ] || { echo "$1: $key is of type $t, not bool"; rc=1; }
 	# TASK247: the keys that let the system know this is a game (Game Mode)
 	for key in GCSupportsGameMode LSSupportsGameMode; do
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
@@ -501,6 +510,15 @@ refused "Info.plist without GCSupportsGameMode" "GCSupportsGameMode is (none)" a
 cp "${m:?}/good.app/Info.plist" "${m:?}/nolsgm.plist"
 plutil -replace LSSupportsGameMode -bool NO "${m:?}/nolsgm.plist"
 refused "Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_plist "${m:?}/nolsgm.plist"
+for how in none false string; do
+	cp "${m:?}/good.app/Info.plist" "${m:?}/indirect.plist"
+	case $how in
+	none) plutil -remove UIApplicationSupportsIndirectInputEvents "${m:?}/indirect.plist" >/dev/null 2>&1 || true; want="is (none), not true" ;;
+	false) plutil -replace UIApplicationSupportsIndirectInputEvents -bool NO "${m:?}/indirect.plist"; want="is false, not true" ;;
+	string) plutil -replace UIApplicationSupportsIndirectInputEvents -string true "${m:?}/indirect.plist"; want="is of type string, not bool" ;;
+	esac
+	refused "Info.plist, indirect input events: $how" "UIApplicationSupportsIndirectInputEvents $want" assert_plist "${m:?}/indirect.plist"
+done
 cp "${m:?}/good.app/Info.plist" "${m:?}/nocat.plist"
 plutil -replace LSApplicationCategoryType -string public.app-category.utilities "${m:?}/nocat.plist"
 refused "Info.plist with a non-game category" "LSApplicationCategoryType is public.app-category.utilities" assert_plist "${m:?}/nocat.plist"

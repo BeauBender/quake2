@@ -1267,6 +1267,106 @@ GLimp_ShutdownGraphics(void)
 	ShutdownGraphics();
 }
 
+#if defined(__APPLE__) && TARGET_OS_IOS && defined(__OBJC__)
+static qboolean pointer_locked;	/* what the system said last */
+
+/*
+ * FIX374: the pointer of an iPad's trackpad or mouse. SDL asks the system to
+ * lock it, which hides it, but the system refuses that where the app does not
+ * have the whole screen. So it is hidden by its style too: SDL's view gives
+ * the hidden one while SDL's cursor is hidden, and is asked for it again
+ * when its interaction is invalidated. What the system answered is logged.
+ */
+static void
+PointerState(qboolean grab)
+{
+	static int last[GLIMP_POINTER_INTS] = {-2};
+
+	pointer_locked = false;
+
+	@autoreleasepool
+	{
+		UIWindow *uiw = window ? (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+				SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL) : nil;
+		UIWindowScene *scene = uiw.windowScene;
+		UIViewController *vc = uiw.rootViewController;
+
+		if (!scene)
+		{
+			return;
+		}
+
+		if (SDL_CursorVisible() == (grab ? true : false))
+		{
+			if (grab)
+			{
+				SDL_HideCursor();
+			}
+			else
+			{
+				SDL_ShowCursor();
+			}
+
+			for (id<UIInteraction> i in vc.view.interactions)
+			{
+				if ([i isKindOfClass:[UIPointerInteraction class]])
+				{
+					[(UIPointerInteraction *)i invalidate];
+				}
+			}
+		}
+
+		const CGSize size = uiw.bounds.size, screen = scene.screen.bounds.size;
+		const int now[GLIMP_POINTER_INTS] = {
+			grab ? 1 : 0,
+			vc.prefersPointerLocked,
+			SDL_HasMouse(),
+			scene.pointerLockState ? scene.pointerLockState.locked : -1,
+			(int)scene.activationState,
+			(int)size.width, (int)size.height,
+			(int)screen.width, (int)screen.height
+		};
+
+		pointer_locked = now[3] == 1;
+
+		if (GLimp_PointerChanged(last, now))
+		{
+			Com_DPrintf("Pointer: grab %d, lock asked %d, mouse %d, locked %d, scene state %d, window %dx%d of %dx%d.\n",
+					now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8]);
+		}
+	}
+}
+
+/*
+ * FIX374: the way the pointer went, to be added to the view, where SDL's
+ * relative mode is on, so that it drops the pointer's motion events, and
+ * the system did not lock the pointer. What turns the view is logged once
+ * per change.
+ */
+qboolean
+GLimp_PointerLook(qboolean restart, qboolean delta, float *dx, float *dy)
+{
+	static const char *const names[] = {
+		"motion events", "nothing yet, no lock", "the pointer's places, no lock", "the mouse's differences, no lock"
+	};
+	static glimp_look_t look;
+	const int was = look.source;
+	const qboolean unlocked = !restart && !pointer_locked && window && SDL_GetWindowRelativeMouseMode(window);
+	qboolean moved;
+	float x, y;
+
+	SDL_GetMouseState(&x, &y);
+	moved = GLimp_LookMove(&look, unlocked, delta, x, y, dx, dy);
+
+	if (look.source != was)
+	{
+		Com_DPrintf("Pointer: the view turns by %s.\n", names[look.source]);
+	}
+
+	return moved;
+}
+#endif
+
 /*
  * (Un)grab Input
  */
@@ -1278,11 +1378,7 @@ GLimp_GrabInput(qboolean grab)
 		SDL_SetWindowMouseGrab(window, grab ? true : false);
 	}
 
-	if (!GLimp_RelativeMouseWanted(SDL_GetCurrentVideoDriver(), SDL_HasMouse(), grab))
-	{
-		return;
-	}
-
+	if (GLimp_RelativeMouseWanted(SDL_GetCurrentVideoDriver(), SDL_HasMouse(), grab))
 	{
 		static qboolean reported;
 		qboolean ok = SDL_SetWindowRelativeMouseMode(window, grab ? true : false);
@@ -1292,6 +1388,10 @@ GLimp_GrabInput(qboolean grab)
 			Com_Printf("WARNING: Setting Relative Mousemode failed, reason: %s\n", SDL_GetError());
 		}
 	}
+
+#if defined(__APPLE__) && TARGET_OS_IOS && defined(__OBJC__)
+	PointerState(grab);
+#endif
 }
 
 /*

@@ -2,8 +2,8 @@
 
 Asked for by the owner on an iPad with a hardware keyboard: the on-screen controls stayed drawn over the game.
 `S` below is `third_party/SDL3/src`. It landed together with [TASK278](TASK278.md), whose rule (a key pressed
-hides the overlay, a finger brings it back) it replaces: a trackpad click is a finger on an iPad, and what counts
-is what is connected.
+hides the overlay, a finger brings it back) it replaces: a trackpad click was a mouse button and a finger as well on
+an iPad (the button alone since [FIX374](FIX374.md)), and what counts is what is connected.
 
 ## The rule
 
@@ -85,7 +85,8 @@ No test reaches these branches of `sdl3.c`: that `keyboard` is asked for and the
 ## Owner's steps, on an iPad with a keyboard
 
 1. Start with no keyboard and load a level: the controls are drawn and work.
-2. Attach the keyboard: they go. Tap the glass and click the trackpad: nothing happens and they stay away.
+2. Attach the keyboard: they go. Tap the glass: nothing happens and they stay away. A click of the trackpad fires
+   ([FIX374](FIX374.md)).
 3. Open the menu: its d-pad, OK and Back are drawn and can be touched. Go back to the game: they are gone.
 4. Detach the keyboard: they are back at once. Do steps 2 and 4 again with the app in the background in between.
 5. Hold the move stick and fire while someone attaches the keyboard: the player stops and the weapon too.
