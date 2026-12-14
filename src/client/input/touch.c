@@ -203,6 +203,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	/* a finger down again without a lift starts fresh */
 	Touch_Up(t, id);
 
+	if (t->hidden)
+	{
+		return;
+	}
+
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
 	 * an infinity (every comparison with a NaN is false, and an infinite x
@@ -431,8 +436,12 @@ Touch_SetMode(touch_t *t, int menu)
 void
 Touch_SetShown(touch_t *t, int shown)
 {
-	(void)t;
-	(void)shown;
+	if (!shown)
+	{
+		Touch_Reset(t);
+	}
+
+	t->hidden = !shown;
 }
 
 static float
@@ -695,10 +704,7 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 int
 Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu)
 {
-	(void)pad_coming;
-	(void)keyboard;
-	(void)in_menu;
-	return pad_used;
+	return pad_used && !pad_coming && (!keyboard || in_menu);
 }
 
 touch_tap_result_t
