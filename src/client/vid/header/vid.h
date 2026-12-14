@@ -115,7 +115,6 @@ qboolean GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, 
 /* iOS, for the log: grab wanted, lock asked, mice, locked, scene state, window w, h, screen w, h (points). */
 #define GLIMP_POINTER_INTS 9
 qboolean GLimp_PointerChanged(int *last, const int *now);
-qboolean GLimp_PointerAskAgain(const int *now);
 
 /* iOS only (glimp_sdl3.c): text input and the on-screen keyboard on or off; the window does not start it there. */
 void GLimp_TextInput(qboolean on);

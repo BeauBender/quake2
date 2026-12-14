@@ -428,28 +428,3 @@ TEST(hidpi_the_pointer_line_comes_once_per_change)
 		T_CHECK(!GLimp_PointerChanged(last, now));
 	}
 }
-
-/*
- * FIX374: the lock is asked for again when it is wanted and missing and the
- * scene is active, the only state in which the system grants it.
- */
-TEST(hidpi_the_pointer_lock_is_asked_again_when_active)
-{
-	/* grab, asked, mouse, locked, scene state, window, screen */
-	int now[GLIMP_POINTER_INTS] = {1, 1, 1, 0, 0, 1180, 820, 1180, 820};
-
-	T_CHECK(GLimp_PointerAskAgain(now));
-
-	now[4] = 1; /* inactive */
-	T_CHECK(!GLimp_PointerAskAgain(now));
-	now[4] = 0;
-
-	now[3] = 1; /* it has the lock */
-	T_CHECK(!GLimp_PointerAskAgain(now));
-	now[3] = -1; /* the scene does not say */
-	T_CHECK(GLimp_PointerAskAgain(now));
-	now[3] = 0;
-
-	now[1] = 0; /* a menu, or no mouse: nothing is wanted */
-	T_CHECK(!GLimp_PointerAskAgain(now));
-}
