@@ -428,6 +428,13 @@ Touch_SetMode(touch_t *t, int menu)
 	}
 }
 
+void
+Touch_SetShown(touch_t *t, int shown)
+{
+	(void)t;
+	(void)shown;
+}
+
 static float
 ClampF(float v, float lo, float hi)
 {
@@ -555,12 +562,12 @@ static const button_def_t menu_buttons[] = {
 #define NUM_BUTTONS_SHOWN 7
 
 int
-Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max)
+Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
 	int i, n = 0;
 
-	if (physical || !out || !(t->layout.safe.w > 0))
+	if (t->hidden || !out || !(t->layout.safe.w > 0))
 	{
 		return 0;
 	}
@@ -686,20 +693,12 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 }
 
 int
-Touch_KeysInUse(int now, int finger_down, int key_down, int hardware, int in_game, int open)
+Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu)
 {
-	if (finger_down)
-	{
-		return 0;
-	}
-
-	return now || (key_down && hardware && in_game && open);
-}
-
-int
-Touch_OverlayHidden(int touch_is_controller, int keys_in_use)
-{
-	return !touch_is_controller || keys_in_use;
+	(void)pad_coming;
+	(void)keyboard;
+	(void)in_menu;
+	return pad_used;
 }
 
 touch_tap_result_t

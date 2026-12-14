@@ -317,7 +317,6 @@ static touch_t touch;
 static SDL_JoystickID touch_joy_id;	// the virtual joystick, 0 when not attached
 static SDL_Joystick *touch_joy;		// our handle on it, to set its axes and buttons
 static qboolean touch_in_use;		// it is the controller in use
-static int touch_keys_in_use;		// a hardware keyboard is (TASK278): the overlay is not drawn
 
 // What was last handed to the virtual joystick
 static int touch_sent_axes[TOUCH_NUM_AXES];
@@ -1082,12 +1081,38 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	return true;
 }
 
+/*
+ * Shows or hides the touch controls by the devices connected now (TASK330,
+ * Touch_Shown). Asked on every use, never kept from an event, so a device
+ * that changed while the app was in the background is seen too.
+ */
+static void
+IN_TouchShown(void)
+{
+	const int was = touch.hidden;
+	int keyboard = 0;
+
+	/* a controller was plugged in: the swap comes when the countdown of IN_Update ends */
+	const int coming = !first_init && updates_countdown && countdown_reason == REASON_CONTROLLERINIT;
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+	/* SDL lists only a GCKeyboard here, never the on-screen keyboard. A pin run (FIX48) asks for no device. */
+	keyboard = IN_InputOpen() && SDL_HasKeyboard();
+#endif
+
+	Touch_SetShown(&touch, Touch_Shown(touch_in_use, coming, keyboard, cls.key_dest == key_menu));
+
+	if (touch.hidden != was)
+	{
+		Com_DPrintf("Touch controls %s: keyboard %d, controller %d.\n", touch.hidden ? "hidden" : "shown",
+				keyboard, !touch_in_use || coming);
+	}
+}
+
 static void
 IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
 	int w, h;
-
-	touch_keys_in_use = Touch_KeysInUse(touch_keys_in_use, type == SDL_EVENT_FINGER_DOWN, 0, 0, 0, 0);
 
 	if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED)
 	{
@@ -1095,10 +1120,12 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 		return;
 	}
 
-	if (!touch_joy || !touch_in_use)
+	if (!touch_joy)
 	{
 		return;
 	}
+
+	IN_TouchShown();
 
 	if (!IN_TouchSync(SDL_GetWindowFromID(f->windowID), &w, &h))
 	{
@@ -1169,8 +1196,7 @@ IN_MenuPointer(const SDL_MouseButtonEvent *b)
  * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
  * with the safe rectangle's origin where ref_metal presents viddef), so
  * the pixels a point is are given back as 1. None unless the touch
- * controls are attached, and none with a physical gamepad or a hardware
- * keyboard in use.
+ * controls are attached and shown (IN_TouchShown).
  */
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
@@ -1200,7 +1226,8 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 
 	/* the density ref_metal places the frame by */
 	density = SDL_GetWindowPixelDensity(win);
-	n = Touch_Drawables(&touch, Touch_OverlayHidden(touch_in_use, touch_keys_in_use), list, max);
+	IN_TouchShown();
+	n = Touch_Drawables(&touch, list, max);
 
 	for (i = 0; i < n; i++)
 	{
@@ -1214,9 +1241,8 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 
 #if defined(__APPLE__) && TARGET_OS_IOS
 /*
- * A key event of a hardware keyboard on iOS (TASK278): it hides the
- * overlay, and a tap of the Command key alone is Esc. True when the key
- * goes no further.
+ * A key event of a hardware keyboard on iOS (TASK278): a tap of the
+ * Command key alone is Esc. True when the key goes no further.
  */
 static qboolean
 IN_HardwareKey(const SDL_KeyboardEvent *k)
@@ -1225,9 +1251,6 @@ IN_HardwareKey(const SDL_KeyboardEvent *k)
 	const int hardware = k->which != 0 && SDL_GetKeyboardFocus() != NULL;
 	const char *bind = keybindings[K_COMMAND];
 	touch_tap_result_t r;
-
-	touch_keys_in_use = Touch_KeysInUse(touch_keys_in_use, 0, k->down, hardware,
-			cls.key_dest == key_game, IN_InputOpen());
 
 	r = Touch_CommandTap(&tap, Touch_Supported(), k->key == SDLK_LGUI || k->key == SDLK_RGUI,
 			hardware, k->down, bind && bind[0], k->timestamp / SDL_NS_PER_MS);
@@ -1244,8 +1267,8 @@ IN_HardwareKey(const SDL_KeyboardEvent *k)
 
 /*
  * Hands the state of the fingers to the virtual joystick, once a
- * frame, the values that changed. While a physical gamepad is the
- * controller the fingers are let go and the pad rests.
+ * frame, the values that changed. While the controls are hidden no finger
+ * is followed and the pad rests.
  */
 static void
 IN_TouchSend(void)
@@ -1259,15 +1282,13 @@ IN_TouchSend(void)
 		return;
 	}
 
-	if (touch_in_use)
+	IN_TouchShown();
+	Touch_Output(&touch, axes, &buttons);
+
+	if (touch.hidden && touch_in_use)
 	{
-		Touch_Output(&touch, axes, &buttons);
-	}
-	else
-	{
-		Touch_Reset(&touch);
-		memset(axes, 0, sizeof(axes));
-		buttons = 0;
+		/* IN_Update drops a stick's return to rest in a menu or a pause, and no finger would send another */
+		joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
 	}
 
 	for (i = 0; i < TOUCH_NUM_AXES; i++)

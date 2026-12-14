@@ -843,7 +843,7 @@ TEST(touch_drawables_at_rest_lie_in_the_safe_rectangle_and_do_not_overlap)
 
 					t_setup(screens[s], scales[k], swap);
 					Touch_SetMode(&T, mode);
-					n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 					/* the game: seven buttons and two rings; a menu: the pad and the console button */
 					T_EQ_INT(n, mode ? 7 : 9);
@@ -870,15 +870,15 @@ TEST(touch_drawables_are_bounded_by_the_room_given)
 	touch_draw_t d[TOUCH_MAX_DRAW];
 
 	t_setup(screens[0], 1.0f, 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, 3), 3);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, 0), 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, -4), 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, NULL, 5), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, 3), 3);
+	T_EQ_INT(Touch_Drawables(&T, d, 0), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, -4), 0);
+	T_EQ_INT(Touch_Drawables(&T, NULL, 5), 0);
 
 	/* two sticks held: still within the largest list */
 	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
 	Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
-	T_CHECK(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW) <= TOUCH_MAX_DRAW);
+	T_CHECK(Touch_Drawables(&T, d, TOUCH_MAX_DRAW) <= TOUCH_MAX_DRAW);
 }
 
 TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
@@ -898,7 +898,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 			t_setup(screens[0], 1.0f, 0);
 			Touch_SetMode(&T, mode);
 			Touch_Down(&T, 1, cx(zs[i]), cy(zs[i]));
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 			at = t_find(d, n, T.layout.zone[zs[i]]);
 			T_REQUIRE(at >= 0);
 
@@ -909,7 +909,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 
 			/* a finger that slid off its button: the button is released */
 			Touch_Motion(&T, 1, T.layout.safe.x - 5.0f, T.layout.safe.y - 5.0f);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (j = 0; j < n; j++)
 			{
@@ -917,7 +917,7 @@ TEST(touch_a_pressed_button_is_marked_and_released_after_the_finger_lifts)
 			}
 
 			Touch_Up(&T, 1);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (j = 0; j < n; j++)
 			{
@@ -943,7 +943,7 @@ TEST(touch_a_held_stick_draws_its_ring_where_the_finger_went_down_and_a_knob)
 		Touch_Down(&T, 1, ox, oy);
 		Touch_Motion(&T, 1, ox + r * 0.5f, oy);
 
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		rings = knobs = held = 0;
 
 		for (i = 0; i < n; i++)
@@ -978,7 +978,7 @@ TEST(touch_a_held_stick_draws_its_ring_where_the_finger_went_down_and_a_knob)
 		T_EQ_INT(knobs, 1);
 
 		Touch_Up(&T, 1);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_EQ_INT(n, 9);
 
 		for (i = 0; i < n; i++)
@@ -998,7 +998,7 @@ TEST(touch_a_ring_held_at_the_edge_stays_inside_the_safe_rectangle)
 		t_setup(screens[s], 2.0f, 0);
 		Touch_Down(&T, 1, T.layout.zone[TZ_MOVE].x, T.layout.zone[TZ_MOVE].y);
 		Touch_Motion(&T, 1, T.layout.zone[TZ_MOVE].x - 500.0f, T.layout.zone[TZ_MOVE].y - 500.0f);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_CHECK(n > 0);
 
 		for (i = 0; i < n; i++)
@@ -1008,57 +1008,191 @@ TEST(touch_a_ring_held_at_the_edge_stays_inside_the_safe_rectangle)
 	}
 }
 
-TEST(touch_a_physical_gamepad_in_use_empties_the_list_in_both_modes)
+/* TASK330: the controls are shown while touch is the only input. */
+TEST(touch_shown_only_while_touch_is_the_only_input)
 {
-	touch_draw_t d[TOUCH_MAX_DRAW];
-	int mode;
-
-	for (mode = 0; mode < 2; mode++)
+	static const struct
 	{
-		t_setup(screens[0], 1.0f, 0);
-		Touch_SetMode(&T, mode);
-		T_CHECK(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW) > 0);
-		T_EQ_INT(Touch_Drawables(&T, 1, d, TOUCH_MAX_DRAW), 0);
-		T_EQ_INT(Touch_Drawables(&T, -1, d, TOUCH_MAX_DRAW), 0);
+		int pad_used, pad_coming, keyboard, in_menu, shown;
+	} rows[16] = {
+		/* a physical controller is in use, or none is: never, as before */
+		{ 0, 0, 0, 0, 0 }, { 0, 0, 0, 1, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0 },
+		{ 0, 1, 0, 0, 0 }, { 0, 1, 0, 1, 0 }, { 0, 1, 1, 0, 0 }, { 0, 1, 1, 1, 0 },
+		/* touch alone: in the game and in a menu */
+		{ 1, 0, 0, 0, 1 }, { 1, 0, 0, 1, 1 },
+		/* a keyboard: in a menu only */
+		{ 1, 0, 1, 0, 0 }, { 1, 0, 1, 1, 1 },
+		/* a controller about to take over: nowhere */
+		{ 1, 1, 0, 0, 0 }, { 1, 1, 0, 1, 0 }, { 1, 1, 1, 0, 0 }, { 1, 1, 1, 1, 0 }
+	};
+	int i;
+
+	for (i = 0; i < 16; i++)
+	{
+		T_EQ_INT(Touch_Shown(rows[i].pad_used, rows[i].pad_coming, rows[i].keyboard, rows[i].in_menu),
+				rows[i].shown);
 	}
 }
 
-/* TASK278: the keyboard hides the overlay as a controller does, and a finger brings it back. */
-TEST(touch_keyboard_a_hardware_key_in_the_game_hides_the_overlay_and_a_finger_shows_it)
+/* what sdl3.c does once a frame: the devices connected now, and where the keys go */
+static int
+t_devices(int keyboards, int controllers, int menu)
 {
 	touch_draw_t d[TOUCH_MAX_DRAW];
-	int bits, keys = 0;
 
-	t_setup(screens[1], 1.0f, 0);
-	T_CHECK(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW) > 0);
+	Touch_SetMode(&T, menu);
+	Touch_SetShown(&T, Touch_Shown(controllers == 0, 0, keyboards > 0, menu));
+	return Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
+}
 
-	keys = Touch_KeysInUse(keys, 0, 1, 1, 1, 1);
-	T_EQ_INT(keys, 1);
-	T_EQ_INT(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW), 0);
+/* a finger goes down on a zone and lifts: whether anything was pressed */
+static int
+t_presses(int zone)
+{
+	int axes[TOUCH_NUM_AXES], i, any;
+	uint32_t buttons;
 
-	/* the release keeps it hidden, also in a menu */
-	keys = Touch_KeysInUse(keys, 0, 0, 1, 1, 1);
-	T_EQ_INT(keys, 1);
-	T_EQ_INT(Touch_KeysInUse(keys, 0, 1, 1, 0, 1), 1);
+	Touch_Down(&T, 77, cx(zone), cy(zone));
+	Touch_Motion(&T, 77, cx(zone) + 4.0f, cy(zone));
+	Touch_Output(&T, axes, &buttons);
+	Touch_Up(&T, 77);
 
-	keys = Touch_KeysInUse(keys, 1, 0, 0, 1, 1);
-	T_EQ_INT(keys, 0);
-	T_CHECK(Touch_Drawables(&T, Touch_OverlayHidden(1, keys), d, TOUCH_MAX_DRAW) > 0);
-
-	/* every one of the four (a press, hardware, in the game, the gate open) is needed */
-	for (bits = 0; bits < 16; bits++)
+	for (i = 0, any = buttons != 0; i < TOUCH_NUM_AXES; i++)
 	{
-		T_EQ_INT(Touch_KeysInUse(0, 0, bits & 1, bits & 2, bits & 4, bits & 8), bits == 15);
+		any |= axes[i] != 0;
 	}
 
-	/* a finger wins over a key */
-	T_EQ_INT(Touch_KeysInUse(1, 1, 1, 1, 1, 1), 0);
+	return any;
+}
 
-	/* a physical gamepad hides it whatever the keyboard does */
-	T_EQ_INT(Touch_OverlayHidden(0, 0), 1);
-	T_EQ_INT(Touch_OverlayHidden(0, 1), 1);
-	T_EQ_INT(Touch_OverlayHidden(1, 1), 1);
-	T_EQ_INT(Touch_OverlayHidden(1, 0), 0);
+TEST(touch_shown_follows_each_device_that_is_connected_or_removed)
+{
+	static const struct
+	{
+		const char *what;
+		int keyboards, controllers, shown;
+	} steps[] = {
+		{ "start with a keyboard", 1, 0, 0 },
+		{ "the keyboard removed", 0, 0, 1 },
+		{ "a keyboard connected later", 1, 0, 0 },
+		{ "a second keyboard", 2, 0, 0 },
+		{ "one of two keyboards removed", 1, 0, 0 },
+		{ "the other one removed", 0, 0, 1 },
+		{ "a controller connected", 0, 1, 0 },
+		{ "a keyboard beside it", 1, 1, 0 },
+		{ "the controller removed, the keyboard stays", 1, 0, 0 },
+		{ "the controller back", 1, 1, 0 },
+		{ "the keyboard removed, the controller stays", 0, 1, 0 },
+		{ "both gone in the background", 0, 0, 1 },
+		{ "both connected in the background", 1, 1, 0 },
+		{ "touch alone again", 0, 0, 1 }
+	};
+	size_t i;
+
+	t_setup(screens[1], 1.0f, 0);
+
+	for (i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
+	{
+		/* a menu is touched with or without a keyboard, not beside a controller */
+		const int in_menu = steps[i].controllers == 0;
+		char got[128], want[128];
+		int z, game, menu, pressed = 0, menu_pressed = 0;
+
+		game = t_devices(steps[i].keyboards, steps[i].controllers, 0) > 0;
+
+		for (z = 0; z < TZ_COUNT; z++)
+		{
+			pressed += t_presses(z);
+		}
+
+		menu = t_devices(steps[i].keyboards, steps[i].controllers, 1) > 0;
+
+		for (z = TZ_CONSOLE; z < TZ_ALL; z++)
+		{
+			menu_pressed += t_presses(z);
+		}
+
+		snprintf(got, sizeof(got), "%s: game drawn %d, %d react; menu drawn %d, %d react",
+				steps[i].what, game, pressed, menu, menu_pressed);
+		snprintf(want, sizeof(want), "%s: game drawn %d, %d react; menu drawn %d, %d react",
+				steps[i].what, steps[i].shown, steps[i].shown ? TZ_COUNT : 0,
+				in_menu, in_menu ? TZ_ALL - TZ_CONSOLE : 0);
+		T_EQ_STR(got, want);
+	}
+}
+
+/* nothing pressed, no axis off its rest */
+static int
+t_at_rest(void)
+{
+	int axes[TOUCH_NUM_AXES], i;
+	uint32_t buttons;
+
+	Touch_Output(&T, axes, &buttons);
+
+	for (i = 0; i < TOUCH_NUM_AXES; i++)
+	{
+		if (axes[i])
+		{
+			return 0;
+		}
+	}
+
+	return buttons == 0;
+}
+
+TEST(touch_hidden_a_held_control_is_released_and_its_finger_presses_nothing_on_return)
+{
+	t_setup(screens[1], 1.0f, 0);
+	T_CHECK(t_devices(0, 0, 0) > 0);
+
+	/* run, look, fire and jump */
+	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+	Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 50.0f);
+	Touch_Down(&T, 2, cx(TZ_LOOK), cy(TZ_LOOK));
+	Touch_Motion(&T, 2, cx(TZ_LOOK) + 50.0f, cy(TZ_LOOK));
+	Touch_Down(&T, 3, cx(TZ_FIRE), cy(TZ_FIRE));
+	Touch_Down(&T, 4, cx(TZ_JUMP), cy(TZ_JUMP));
+	T_CHECK(!t_at_rest());
+
+	/* shown on every frame: a held control stays held */
+	T_CHECK(t_devices(0, 0, 0) > 0);
+	T_CHECK(!t_at_rest());
+
+	T_EQ_INT(t_devices(1, 0, 0), 0);
+	T_CHECK(t_at_rest());
+
+	/* a finger that goes down while they are hidden */
+	Touch_Down(&T, 5, cx(TZ_CROUCH), cy(TZ_CROUCH));
+	T_CHECK(t_at_rest());
+
+	/* they are back, all five still on the glass, and move */
+	T_CHECK(t_devices(0, 0, 0) > 0);
+	T_CHECK(t_at_rest());
+	Touch_Motion(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE) - 20.0f);
+	Touch_Motion(&T, 3, cx(TZ_FIRE) + 1.0f, cy(TZ_FIRE));
+	Touch_Motion(&T, 5, cx(TZ_CROUCH) + 1.0f, cy(TZ_CROUCH));
+	T_CHECK(t_at_rest());
+
+	/* lifted and put down again: pressed */
+	Touch_Up(&T, 3);
+	Touch_Down(&T, 3, cx(TZ_FIRE), cy(TZ_FIRE));
+	T_CHECK(!t_at_rest());
+}
+
+TEST(touch_hidden_a_menu_control_held_with_a_keyboard_is_released_in_the_game)
+{
+	t_setup(screens[1], 1.0f, 0);
+	T_CHECK(t_devices(1, 0, 1) > 0);
+	Touch_Down(&T, 1, cx(TZM_OK), cy(TZM_OK));
+	T_CHECK(!t_at_rest());
+
+	T_EQ_INT(t_devices(1, 0, 0), 0);
+	T_CHECK(t_at_rest());
+
+	T_CHECK(t_devices(1, 0, 1) > 0);
+	Touch_Motion(&T, 1, cx(TZM_OK) + 1.0f, cy(TZM_OK));
+	T_CHECK(t_at_rest());
 }
 
 static touch_tap_t tap;
@@ -1164,9 +1298,9 @@ TEST(touch_without_a_layout_nothing_is_drawn)
 	touch_rect_t none = { 0, 0, 0, 0 };
 
 	t_setup(none, 1.0f, 0);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 0);
 	Touch_SetMode(&T, 1);
-	T_EQ_INT(Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW), 0);
+	T_EQ_INT(Touch_Drawables(&T, d, TOUCH_MAX_DRAW), 0);
 }
 
 TEST(touch_every_label_fits_its_rectangle_at_the_smallest_scale)
@@ -1181,7 +1315,7 @@ TEST(touch_every_label_fits_its_rectangle_at_the_smallest_scale)
 
 			t_setup(screens[s], 0.5f, 0);
 			Touch_SetMode(&T, mode);
-			n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+			n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 			for (i = 0; i < n; i++)
 			{
@@ -1436,7 +1570,7 @@ TEST(touch_a_ring_at_rest_is_centred_in_its_zone_and_held_to_the_zone)
 	for (s = 0; s < NSCREENS; s++)
 	{
 		t_setup(screens[s], 0.5f, 0);
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 
 		for (zone = TZ_MOVE; zone <= TZ_LOOK; zone++)
 		{
@@ -1459,7 +1593,7 @@ TEST(touch_a_ring_at_rest_is_centred_in_its_zone_and_held_to_the_zone)
 		/* a zone narrower or lower than two radii holds its ring */
 		T.layout.zone[TZ_MOVE].w = 12.0f;
 		T.layout.zone[TZ_LOOK].h = 9.0f;
-		n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+		n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 		T_REQUIRE(n >= 2 && d[0].kind == TD_RING && d[1].kind == TD_RING);
 		T_CHECK(d[0].r.w <= 12.01f && d[0].r.h <= 12.01f);
 		T_CHECK(d[1].r.w <= 9.01f && d[1].r.h <= 9.01f);
