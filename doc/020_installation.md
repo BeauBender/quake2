@@ -499,7 +499,8 @@ holds the signing identity. What the owner needs:
   Privacy & Security > Developer Mode);
 - Xcode, whose `xcrun devicectl` installs and starts the app.
 
-The three commands, from the checkout:
+One command does the whole of it, "Build, sign, install and copy the data in
+one command" below. Its steps one by one, from the checkout:
 
 ```sh
 make ios IOS_SDK=iphoneos
@@ -531,11 +532,12 @@ the check fails, or is interrupted, the profile and the signature are
 removed from the bundle again, so `install` refuses it. An identity that
 starts with a hyphen is refused (`-` is codesign's ad hoc identity).
 Nothing of the decoded profile, which holds the team's certificates, is
-printed; a failing tool's own lines are printed with the scratch
-directory, the home directory, the identity, the team and the device
-replaced by `<scratch>`, `<home>`, `<identity>`, `<team>` and `<device>`,
-and a line naming the signing certificate replaced by one fixed line; the
-script's messages name paths relative to the repository.
+printed. A line of `codesign` is printed only when it is one of a few known
+messages that name no certificate, with the identity replaced by
+`<identity>`. Of a failing `devicectl` (or `make`, see below) up to five
+lines are printed, with the scratch directory, the home directory, the team
+and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
+The script's messages name paths relative to the repository.
 
 `install` and `launch` take the device's identifier as `xcrun devicectl
 list devices` shows it (or `IOS_DEVICE`). `launch` passes any further
@@ -545,6 +547,67 @@ arguments to the engine, for example `scripts/ios-device.sh launch
 the running `codesign` or `devicectl` before the script exits. The
 script's header describes the rest. The game data then goes into the
 app's folder as described below; the app finds it there with no option.
+
+#### Build, sign, install and copy the data in one command
+
+`scripts/ios-device.sh deploy` builds the app, signs it, installs it on the
+connected iPhone or iPad and copies the game data into it. Put your own
+values into *config.mk* at the top of the checkout, a file git ignores and
+`make` reads too, one plain value to a line:
+
+```make
+IOS_BUNDLE_ID = com.example.yourname.quake2
+IOS_TEAM = YOURTEAMID
+IOS_DATA = /path/to/quake2
+```
+
+`IOS_BUNDLE_ID` is a bundle identifier of your own, `IOS_TEAM` the
+identifier of your developer team (10 letters and digits), and `IOS_DATA`
+the folder that holds *baseq2/*. Then, with the device connected and
+unlocked:
+
+```sh
+scripts/ios-device.sh deploy --renew-profile
+```
+
+- **The device.** The only connected iPhone or iPad is taken. With several,
+  the script lists them by name and ends; name one with `--device`
+  (`IOS_DEVICE`). One that the Mac reaches over Wi-Fi counts as connected.
+- **The profile.** The script looks in the folders where Xcode keeps
+  provisioning profiles for one that is for the bundle identifier (and for
+  `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
+  is given: then Xcode makes one, which **registers the device with your
+  developer team**; the script says so before it starts. When that fails, the
+  script names the cause if it knows it; it does not print Xcode's own text,
+  which may name your certificate, but the command that shows it. Xcode needs your
+  Apple account in its settings (Accounts) for that. A profile that still
+  fits is used as it is, with or without the option. `--profile`
+  (`IOS_PROFILE`) names a file to use instead.
+- **The signature.** The identity is the "Apple Development" one of your
+  login keychain. With several of them, `security find-identity -v
+  -p codesigning` lists them; give the SHA-1 of one with `--identity`
+  (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
+  is used; after about 3 seconds of waiting the script says that a prompt may
+  be on the screen.
+- **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
+  folders *players/*, *video/* and *music/*. A pak that the device has with
+  the same size is left out. Your configuration and saved games on the
+  device are not touched, and nothing is deleted there. If the first copy
+  fails, start the app once, so that it makes its *baseq2/* folder, then run
+  the command again with `--skip build --skip sign --skip install`.
+
+`--skip build`, `--skip sign`, `--skip install` and `--skip data` leave a
+step out, and can be given together: `--skip build --skip sign --skip
+install` copies the data alone. An option goes before the environment, and
+the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
+the options of the three values above. The script does not print the values.
+`--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
+leaves the build out.
+
+The first time, the device refuses to start the app until you trust the
+developer: Settings > General > VPN & Device Management. With a free team the
+profile ends after 7 days and the app no longer starts: run the command
+again.
 
 Distribution through the App Store or TestFlight is not covered: the
 build is for the owner's own devices.
