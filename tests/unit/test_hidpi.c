@@ -374,3 +374,57 @@ TEST(hidpi_relative_mouse_failure_reported_once)
 
 	T_CHECK(!GLimp_RelativeMouseReport(false, NULL));
 }
+
+/*
+ * FIX374: on an iPhone or iPad, whose vid_fullscreen is always 2, the mouse
+ * is grabbed in the game and free in a menu and the console. Elsewhere the
+ * rule is what it was.
+ */
+TEST(hidpi_ios_the_mouse_is_free_in_a_menu)
+{
+	/* own_screen, vid_fullscreen, in_grab, windowed_mouse */
+	T_CHECK(GLimp_GrabWanted(true, 2, 2, 1));
+	T_CHECK(!GLimp_GrabWanted(true, 2, 2, 0));
+	T_CHECK(!GLimp_GrabWanted(true, 2, 0, 1));
+	T_CHECK(GLimp_GrabWanted(true, 2, 1, 0));
+	T_CHECK(GLimp_GrabWanted(true, 2, 3, 1));
+	T_CHECK(!GLimp_GrabWanted(true, 2, 3, 0));
+}
+
+TEST(hidpi_the_grab_rule_of_every_other_system)
+{
+	T_CHECK(GLimp_GrabWanted(false, 2, 2, 0));
+	T_CHECK(GLimp_GrabWanted(false, 1, 0, 0));
+	T_CHECK(!GLimp_GrabWanted(false, 2, 3, 0));
+	T_CHECK(GLimp_GrabWanted(false, 2, 3, 1));
+	T_CHECK(!GLimp_GrabWanted(false, 0, 2, 0));
+	T_CHECK(GLimp_GrabWanted(false, 0, 2, 1));
+	T_CHECK(!GLimp_GrabWanted(false, 0, 0, 1));
+	T_CHECK(GLimp_GrabWanted(false, 0, 1, 0));
+}
+
+/*
+ * FIX374: the state of the pointer lock is logged once per change, the
+ * first one too, whichever value changed.
+ */
+TEST(hidpi_the_pointer_line_comes_once_per_change)
+{
+	int last[GLIMP_POINTER_INTS];
+	int now[GLIMP_POINTER_INTS] = {0};
+	int i;
+
+	for (i = 0; i < GLIMP_POINTER_INTS; i++)
+	{
+		last[i] = -2;
+	}
+
+	T_CHECK(GLimp_PointerChanged(last, now));
+	T_CHECK(!GLimp_PointerChanged(last, now));
+
+	for (i = 0; i < GLIMP_POINTER_INTS; i++)
+	{
+		now[i]++;
+		T_CHECK(GLimp_PointerChanged(last, now));
+		T_CHECK(!GLimp_PointerChanged(last, now));
+	}
+}

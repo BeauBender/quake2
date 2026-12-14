@@ -109,6 +109,13 @@ void GLimp_RequestOrientation(int bits);
 qboolean GLimp_RelativeMouseWanted(const char *driver, qboolean have_mouse, qboolean grab);
 qboolean GLimp_RelativeMouseReport(qboolean ok, qboolean *reported);
 
+/* Whether the mouse is grabbed (in_grab, vid_fullscreen, windowed_mouse); own_screen: an iPhone or iPad (FIX374). */
+qboolean GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float windowed_mouse);
+
+/* iOS, for the log: grab wanted, lock asked, mice, locked, scene state, window w, h, screen w, h (points). */
+#define GLIMP_POINTER_INTS 9
+qboolean GLimp_PointerChanged(int *last, const int *now);
+
 /* iOS only (glimp_sdl3.c): text input and the on-screen keyboard on or off; the window does not start it there. */
 void GLimp_TextInput(qboolean on);
 qboolean GLimp_TextInputActive(void);

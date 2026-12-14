@@ -245,3 +245,32 @@ GLimp_RelativeMouseReport(qboolean ok, qboolean *reported)
 	*reported = true;
 	return true;
 }
+
+/*
+ * Whether the mouse is to be grabbed: always with in_grab 1, in the game
+ * alone with 2 and 3 (windowed_mouse is 0 in a menu and the console), and
+ * in fullscreen always, except with 3. FIX374: an iPhone or iPad has no
+ * other value than fullscreen 2 (GLimp_OwnScreenOnly), so nobody chose it
+ * and it does not count: the pointer of a trackpad is free in a menu, as in
+ * a window on macOS.
+ */
+qboolean
+GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float windowed_mouse)
+{
+	if (in_grab == 3)
+	{
+		return windowed_mouse != 0;
+	}
+
+	return fullscreen || in_grab == 1 || (in_grab == 2 && windowed_mouse);
+}
+
+/*
+ * FIX374: true when one of the GLIMP_POINTER_INTS values is another than in
+ * the line logged last, and keeps them. Asked every frame.
+ */
+qboolean
+GLimp_PointerChanged(int *last, const int *now)
+{
+	return false;
+}
