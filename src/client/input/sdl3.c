@@ -987,6 +987,9 @@ IN_TouchAttach(void)
 
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 
+	/* nor is a click a touch as well, which is SDL's default here: it would press a control too (FIX374) */
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+
 	if (!SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
 	{
 		if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
@@ -1144,14 +1147,15 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 
 /*
  * Tells the menu where a mouse button was pressed, for the M_Keydown of the
- * key event that follows (TASK175). Only on visionOS: a pinch comes as the
- * left button at the place that was looked at. Everywhere else a button in
- * a menu stays Enter on the current item.
+ * key event that follows (TASK175). On visionOS a pinch comes as the left
+ * button at the place that was looked at, and on an iPad the pointer of a
+ * trackpad is seen in a menu, over the touch controls too (FIX374).
+ * Everywhere else a button in a menu stays Enter on the current item.
  */
 static void
 IN_MenuPointer(const SDL_MouseButtonEvent *b)
 {
-#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+#if defined(__APPLE__) && (TARGET_OS_IOS || (defined(TARGET_OS_VISION) && TARGET_OS_VISION))
 	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
 	touch_rect_t at = {b->x, b->y, 1, 1};
 	int w, h, pw, ph;
@@ -1761,15 +1765,8 @@ IN_Update(void)
 	}
 
 	/* Grab and ungrab the mouse if the console or the menu is opened */
-	if (in_grab->value == 3)
-	{
-		want_grab = windowed_mouse->value;
-	}
-	else
-	{
-		want_grab = (vid_fullscreen->value || in_grab->value == 1 ||
-			(in_grab->value == 2 && windowed_mouse->value));
-	}
+	want_grab = GLimp_GrabWanted(Touch_Supported(), vid_fullscreen->value,
+			in_grab->value, windowed_mouse->value);
 
 	// calling GLimp_GrabInput() each frame is a bit ugly but simple and should work.
 	// The called SDL functions return after a cheap check, if there's nothing to do.

@@ -262,7 +262,7 @@ GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float win
 		return windowed_mouse != 0;
 	}
 
-	return fullscreen || in_grab == 1 || (in_grab == 2 && windowed_mouse);
+	return (fullscreen && !own_screen) || in_grab == 1 || (in_grab == 2 && windowed_mouse);
 }
 
 /*
@@ -272,5 +272,11 @@ GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float win
 qboolean
 GLimp_PointerChanged(int *last, const int *now)
 {
-	return false;
+	if (memcmp(last, now, GLIMP_POINTER_INTS * sizeof(*now)) == 0)
+	{
+		return false;
+	}
+
+	memcpy(last, now, GLIMP_POINTER_INTS * sizeof(*now));
+	return true;
 }
