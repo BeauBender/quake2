@@ -73,8 +73,8 @@ void IN_CharEvent(int key);
 /*
  * The touch overlay (TASK151): what to draw now, at most max entries, each
  * rectangle in viddef pixels over the zone a finger hits (FIX210), and a
- * scale for them, 1. 0 when the touch controls are off or a physical
- * gamepad is in use.
+ * scale for them, 1. 0 when the touch controls are off, or a physical
+ * gamepad or (TASK278) a hardware keyboard is in use.
  */
 int IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point);
 
