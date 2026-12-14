@@ -3,7 +3,8 @@
 With a keyboard attached to an iPad the game takes the bindings of the player's own `default.cfg`, as on a
 desktop, with nothing to configure. Most of it was there already. Three things were missing: the touch overlay
 stayed drawn, a keyboard that was disconnected left its held keys down, and a keyboard with no Esc key could not
-open the menu. `S` below is `third_party/SDL3/src`.
+open the menu. `S` below is `third_party/SDL3/src`. It landed together with [TASK330](TASK330.md), which replaced
+this card's rule for the overlay. The runs below are of the task278 branch, before that merge.
 
 ## The open questions
 
@@ -28,7 +29,7 @@ open the menu. `S` below is `third_party/SDL3/src`.
 2. **Do keys work while no text input is active, and after the console closed?** Key events do not depend on
    text input: the `GCKeyboard` handler sends them itself (`SDL_uikitevents.m:190-193`). Typed characters do
    (`SDL_uikitviewcontroller.m:604`), and text input is wanted only in the console, a message or a menu's text
-   field (`Touch_WantText`, `src/client/input/touch.c:677`). In the simulator run below text input was off and
+   field (`Touch_WantText`, `src/client/input/touch.c`). In the simulator run below text input was off and
    the bound keys ran, before and after a menu. The console of a running game was not opened and closed there.
 3. **Are held keys released when the app goes to the background?** Yes, by SDL: the background takes the focus
    (`S/video/SDL_video.c:6225-6238`), and losing it queues a release of each held key before
@@ -44,19 +45,17 @@ open the menu. `S` below is `third_party/SDL3/src`.
    on a full keyboard (`` ` ``) is the console too, where a keyboard has it (`src/client/input/sdl3.c`, the
    `SDL_SCANCODE_GRAVE` case). The function keys have no stand-in: the menu loads and saves, and any command
    can be bound to another key or typed in the console.
-6. **Should the overlay stay drawn?** No: a hardware key pressed in the game hides it and a finger brings it
-   back. The finger that brings it back works as a touch as well.
+6. **Should the overlay stay drawn?** No. This card hid it at the first key pressed and brought it back at a
+   touch. TASK330 replaced that: a connected keyboard hides it, a touch never brings it back.
 
 ## The change
 
-- `Touch_KeysInUse` and `Touch_OverlayHidden` (`touch.c`): the overlay's rule. A key counts when its event
-  names a keyboard (`which` not 0; the on-screen keyboard's is 0) and the window has the focus, the game has
-  the keys, and the input gate is open, so a pin run draws what it drew.
 - `Touch_CommandTap` (`touch.c`): press and release within 500 ms with no other key pressed between, on iOS
-  only, and never when the Command key is bound. The press is taken too: in a demo of the attract loop
+  only, and never when the Command key is bound. A key counts when its event names a keyboard (`which` not 0; the
+  on-screen keyboard's is 0) and the window has the focus. The press is taken too: in a demo of the attract loop
   `Key_Event` turns any key into Esc, and the tap would close the menu again. A release SDL makes up when the
   focus goes names no keyboard, so Cmd+Tab and Cmd+H are no tap; nor is a release read once the focus is gone.
-- `sdl3.c`: `IN_HardwareKey` hands each key event to them, in `TARGET_OS_IOS` builds only.
+- `sdl3.c`: `IN_HardwareKey` hands each key event to it, in `TARGET_OS_IOS` builds only.
 - `in_probe key` (test builds) names keyboard 1.
 
 Known limits: the Controls menu cannot capture the Command key on iOS (the console's `bind COMMAND` can). A
@@ -65,14 +64,12 @@ when the player comes back (owner step 6).
 
 ## Proof
 
-`make test TEST_ARGS=touch_keyboard` on 98e50829 (the tests, with stubs): `yq2test: 5 tests, 5 failed`. Two of
-the red lines:
+`make test TEST_ARGS=touch_keyboard` on 98e50829 (the tests, with stubs): `yq2test: 5 tests, 5 failed` (four of
+them are left, the fifth was the overlay's). One of the red lines:
 
-    touch_keyboard_a_hardware_key_in_the_game_hides_the_overlay_and_a_finger_shows_it: keys == 1: got 0, want 1
     touch_keyboard_a_command_tap_alone_is_escape: t_command(0, 1000 + TOUCH_TAP_MS) == TOUCH_TAP_ESCAPE: got 0, want 2
 
-With the functions: `yq2test: 5 tests, 0 failed`. 28 mutants of the three functions (each condition dropped,
-each assignment removed, both edges of the time limit) were built and run in a scratch copy: 28 killed.
+With the functions: `yq2test: 5 tests, 0 failed`. The mutants of `Touch_CommandTap` are in TASK330's table.
 
 Simulator, iPad Air 11-inch (M3), iOS 27.2, `scripts/ios-sim.sh run` with `CFLAGS="-O2 -Wall -pipe
 -DYQ2_INPUT_PROBE"`, `IOS_SIM_TYPE` and `--data` on a generated directory: the smoke's pictures, a generated
@@ -103,11 +100,11 @@ opened. With the inventory open a Command tap closed it, and the next one opened
 opened the console and closed it again, and the forward key walked after that. W is not bound by `default.cfg`
 and did nothing. The run ended with no launcher crash.
 
-A click of a trackpad or a mouse is a finger to the app (its `Info.plist` does not ask for pointer events), so
-it brings the overlay back until the next key.
+A click of a trackpad or a mouse is a finger to the app (its `Info.plist` does not ask for pointer events): with
+a keyboard connected it does nothing in the game.
 
-**Not run here:** one `Key_Event` down and up per press on a real keyboard; `IN_HardwareKey`'s effect on the drawn overlay (the rule
-is unit-tested); the keyboard-removed case in the app (the driver shows SDL's part). No test reaches the
+**Not run here:** one `Key_Event` down and up per press on a real keyboard; the keyboard-removed case in the app
+(the driver shows SDL's part). No test reaches the
 branches left in `sdl3.c`: the `TOUCH_TAP_ESCAPE` branch and the taken-key return were reached by the simulator
 run, the `SDL_EVENT_KEYBOARD_REMOVED` case by nothing.
 
@@ -115,7 +112,7 @@ run, the `SDL_EVENT_KEYBOARD_REMOVED` case by nothing.
 
 1. Delete *config.cfg* from *Documents/baseq2*, start the game and load a level. Move, strafe, jump, fire and
    change weapon with the keys of `default.cfg`. Each press of a weapon key changes the weapon once.
-2. The overlay disappears at the first key and comes back at the first touch.
+2. The touch controls: the steps of [TASK330](TASK330.md).
 3. On a keyboard without Esc: a Command tap opens the menu, another leaves it; Shift+Command opens the console
    and closes it. Type in the console, close it, and move again.
 4. In the menu press an arrow, Return and (if there is one) Esc, quickly and slowly: the cursor moves one line,

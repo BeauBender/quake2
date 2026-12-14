@@ -2411,9 +2411,8 @@ is.
 The touch controls drive a virtual gamepad named "Touch controls" with
 the fingers, so the gamepad cvars above (sticks, deadzones, the
 bindings of the gamepad keys) apply to them as to a physical
-controller. `in_initjoy 0` also turns them off. When a physical gamepad
-is connected it is used instead, the touch controls are idle until it
-is disconnected.
+controller. `in_initjoy 0` also turns them off. They are shown and
+pressed only while touch is the only input, see `in_touch`.
 
 The layout is made inside the screen's safe area, in landscape. The left
 half is the move stick and the right half the look stick, both floating:
@@ -2428,10 +2427,14 @@ the console or a chat message a d-pad, OK and Back (the d-pad buttons,
 button. A button that is held is filled. Nothing is drawn when the touch
 controls are not attached (`in_touch` was `0` at start, so changing it
 in the game changes the overlay and the touch pad only after a restart),
-or a physical gamepad is in use.
+or while a keyboard or a physical gamepad hides them (`in_touch`).
 
 * **in_touch**: Turns the touch controls on. Default `1` on iOS and `0`
-  elsewhere. Read at start. On iOS touches are never mouse clicks while
+  elsewhere. Read at start. The controls are shown while touch is the only
+  input: a connected hardware keyboard hides them in the game, the console
+  and a chat message but not in a menu, a connected physical gamepad, which
+  is used instead, hides them everywhere, and they come back when it is
+  disconnected. Hidden controls take no touch. On iOS touches are never mouse clicks while
   it is on. Where there is no touch screen (everywhere but iOS) it does
   nothing: a `1` is said once in the console and the controls stay off.
   The "touch controls" item of the controller page shows it, greyed with

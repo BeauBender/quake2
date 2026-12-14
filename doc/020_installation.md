@@ -678,21 +678,28 @@ virtual gamepad, which the menus read as they read a controller. The
 console button is there too; it raises the on-screen keyboard, which is
 shown only while text is typed. The size and the side of the controls are
 the "touch size" and "left-handed" items of the controller page of the
-controls menu. When a physical controller is connected it is used
-instead, the controls are not drawn, and they come back when it is
-disconnected. Elsewhere `in_touch` does nothing, and the three items are
+controls menu. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
+
+The controls are shown only while touch is the only input. While a
+hardware keyboard is connected they are not drawn in the game, the console
+or a chat message, and a touch there does nothing; a menu still has its
+d-pad, OK and Back. A physical controller is used instead of them, and
+then they are not drawn anywhere. Both count from the moment they are
+connected, at the start or later, and the controls come back without a
+restart when the last of them is disconnected. A control that is held when
+they go is released, and a finger that is down when they come back has to
+be lifted first.
 
 A hardware keyboard works with nothing to configure: the keys are those of
 the game's own *default.cfg*, and of *config.cfg* once there is one, as on
-a desktop, and the controls menu changes them. The first key pressed in
-the game hides the touch controls, and a touch brings them back. On a
-keyboard without an Esc key, press and release the Command key alone,
+a desktop, and the controls menu changes them. On a keyboard without an
+Esc key, press and release the Command key alone,
 within half a second: that is Esc, which opens the menu and goes back in
 it. Hold Shift and do the same for the console; the backquote key, left of 1,
 opens it too, where the keyboard has one. A Command key you have bound
 (`bind COMMAND` in the console; the controls menu cannot capture it) is
-never taken for this. There is no stand-in for the function keys: save and
+never taken for this, so bind another key to `menu_main` then. There is no stand-in for the function keys: save and
 load from the menu, or bind their commands to other keys.
 
 #### The iPhone Duo
