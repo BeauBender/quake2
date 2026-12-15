@@ -225,6 +225,48 @@ The game data is searched for, in this order, in:
 Mods given with the `game` cvar are searched before *baseq2/*.
 
 
+## Controllers
+
+A controller works as soon as it is connected, on macOS and on the Apple
+devices. The left stick moves and the right stick looks (`joy_layout`),
+and Start (Menu, Options) opens the game menu. The first time a
+physical controller is opened while none of its buttons is bound by the
+person, the buttons below that are unbound get these commands, and
+`joy_autobind` turns to `0` (*040_cvarlist.md*), so a button unbound on
+purpose later stays unbound. A binding is never replaced; a button that
+already holds its own default does not count as the person's. The
+bindings are saved in `config.cfg` like any other. The table is in
+*src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
+
+| button (Xbox) | PlayStation | command | action |
+|---|---|---|---|
+| RT | R2 | `+attack` | attack |
+| LT | L2 | `+speed` | run or walk |
+| A | cross | `+moveup` | jump |
+| B | circle | `+movedown` | crouch |
+| X | square | `invuse` | use the selected item |
+| Y | triangle | `weapnext` | next weapon |
+| LB | L1 | `weapprev` | previous weapon |
+| RB | R1 | `weapnext` | next weapon |
+| View | Create | `inven` | inventory |
+| d-pad left | d-pad left | `invprev` | previous item |
+| d-pad right | d-pad right | `invnext` | next item |
+| d-pad up | d-pad up | `cmd help` | the help computer |
+| d-pad down | d-pad down | `weaplast` | the last weapon |
+| RS (press) | R3 | `centerview` | level the view |
+| Share | Mic | `toggleconsole` | console |
+
+On iOS, tvOS and visionOS a fresh start binds the keys the touch
+controls press (A, B, X, Y, RT, LB, RB, View and Share) with the same
+commands, and the rest is filled when a physical controller is opened.
+
+The binding pages and the menus name the buttons as printed on the
+controller: an Xbox controller A, B, X, Y, LB, RT and so on, a
+PlayStation one cross, circle, square, triangle, L1, R2, a Nintendo one
+its own. A controller of another kind gets the Xbox names. The touch
+controls and a page shown with no controller keep the SDL names
+(`BTN_SOUTH`); `joy_labels` chooses the names by hand.
+
 ## Compiling from source
 
 The build is GNU Make with the toolchain that comes with Xcode (or the Xcode
