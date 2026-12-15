@@ -229,7 +229,7 @@ TEST(upscale_run_world_ends)
 			case 0: Q_strlcpy(now.gamedir, "/q2/mymod", sizeof(now.gamedir)); break;
 			case 1: now.demo = 1; break;
 			case 2: now.state = ca_connected; break;
-			case 3: now.state = ca_connecting; now.local = 1; break;
+			case 3: now.state = ca_connecting; break;
 			case 4: now.server = 2; break;
 			case 5: now.serverdata = 1; break;
 			default: now.local = 1; break;

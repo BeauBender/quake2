@@ -695,9 +695,9 @@ CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 		upscale_backend_t *backend, int *force, int *quit)
 {
 	upscale_backend_t b = UPSCALE_SCALE2X;
-	int f, fo = 0, i = 2, k;
+	int f, fo = 0, q = 0, i = 2, k;
 
-	if (!argv || (argc < 2) || (argc > 4) || !argv[1])
+	if (!argv || (argc < 2) || (argc > 5) || !argv[1])
 	{
 		return 0;
 	}
@@ -732,6 +732,12 @@ CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 		i++;
 	}
 
+	if ((i < argc) && argv[i] && !strcmp(argv[i], "quit"))
+	{
+		q = 1;
+		i++;
+	}
+
 	/* anything else, a bad backend name included, is refused */
 	if (i != argc)
 	{
@@ -741,7 +747,7 @@ CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 	*factor = f;
 	*backend = b;
 	*force = fo;
-	*quit = 0;
+	*quit = q;
 
 	return 1;
 }

@@ -652,6 +652,7 @@ CL_InitLocal(void)
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
 	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+	Cmd_AddCommand("upscale_cancel", CL_UpscaleCancel_f);
 	Cmd_AddCommand("import_md5", CL_MD5Import_f);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
@@ -1061,6 +1062,9 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 			CL_PrepRefresh();
 		}
 
+		/* an upscale_textures run's files of this frame (TASK331) */
+		CL_UpscaleTick();
+
 		/* update the screen */
 		if (host_speeds->value)
 		{
@@ -1170,6 +1174,9 @@ CL_Shutdown(void)
 	}
 
 	isdown = true;
+
+	/* before the renderer and its device go */
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 
 	CL_WriteConfiguration();
 
