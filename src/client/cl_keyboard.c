@@ -829,7 +829,7 @@ Key_KeynumToString(int keynum)
 /*
  * Same as Key_KeynumToString(), but for joystick/gamepad buttons.
  */
-char *
+const char *
 Key_KeynumToString_Joy(int key)
 {
 	extern gamepad_labels_t joy_current_lbls;
@@ -849,7 +849,7 @@ Key_KeynumToString_Joy(int key)
 	/* the name printed on the controller, else the SDL one */
 	name = PadMap_StyleName(key, (int)joy_current_lbls);
 
-	return name ? (char *)name : gamepadbtns[key - K_JOY_FIRST_BTN];
+	return name ? name : gamepadbtns[key - K_JOY_FIRST_BTN];
 }
 
 static void
