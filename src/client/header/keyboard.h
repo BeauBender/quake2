@@ -293,6 +293,8 @@ void Key_WriteBindings(FILE *f);
 void Key_ReadConsoleHistory();
 void Key_WriteConsoleHistory();
 void Key_SetBinding(int keynum, char *binding);
+void Key_PadAutoBind(qboolean physical);
+void Key_PadAutoBindPending(qboolean pad, qboolean physical);
 /* keybind.c: who wrote each binding (FIX156) */
 qboolean Key_BindingIsServer(int keynum);
 void Key_ClearForPlayer(int keynum);
