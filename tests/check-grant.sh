@@ -962,6 +962,15 @@ part=builds
 }
 echo "check-grant: grant.c builds clean with $W, and with -fsanitize=address,undefined"
 
+part="a case directory name already taken"
+# A name the old scheme (case-<name>-<pid>-<RANDOM>) could make, with RANDOM
+# held at one value, is there before the pass: the pass must still run (FIX380).
+(
+	unset RANDOM
+	RANDOM=77
+	mkdir "${tmp:?}/case-status-$$-$RANDOM" || fail "cannot plant a taken case directory"
+	cases "$tmp/grant" status
+) > "$tmp/taken.out" 2>&1 || { cat "$tmp/taken.out" >&2; fail "a taken case directory name stopped a pass"; }
 part=cases
 cases "$tmp/grant" > "$tmp/cases.out" 2>&1 || { cat "$tmp/cases.out" >&2; fail "a case failed"; }
 echo "check-grant: $(grep -c '^PASS ' "$tmp/cases.out") cases pass"
