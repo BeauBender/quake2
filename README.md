@@ -31,9 +31,9 @@ at upstream commit `9dbf6992` (2026-10-15); see [FORK.md](FORK.md).
 
 This fork is built with [Maxine](https://maxine.run), which runs coding
 agents in their own virtual machines on a Mac. Its plugin plans, builds,
-reviews and ships the work as a small engineering team would: each change
-here came from a card, was reviewed, passed the gate in `scripts/test.sh`,
-and landed through a pull request.
+reviews and ships the work as a small engineering team would: changes come
+from cards, are reviewed, pass the gate in `scripts/test.sh`, and land
+through pull requests.
 
 Game data is not in this repository and is required to run anything; see
 [Build and run](#build-and-run) and
