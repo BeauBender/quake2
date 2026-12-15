@@ -472,9 +472,11 @@ SetScreenRule(menucommon_s *item, vidscr_t id, const char **names)
 static int s_mfx_scaler_prev;
 
 /* The scale item's choices: the steps, and "custom" while the cvar holds
-   a value that is not a step. */
-static const char *s_scale_names[] = { "auto", "1/3", "1/2", "2/3", "3/4", "full", NULL };
-static const char *s_scale_names_custom[] = { "auto", "1/3", "1/2", "2/3", "3/4", "full", "custom", NULL };
+   a value that is not a step. Their names are VidRules_ScaleName's, which
+   the optimizer's result screen shows too (ScaleNamesInit). */
+#define SCALE_STEPS 6
+static const char *s_scale_names[SCALE_STEPS + 1];
+static const char *s_scale_names_custom[SCALE_STEPS + 2];
 static const char *s_scale_na_names[] = { "n/a", NULL };
 
 /*
@@ -483,8 +485,19 @@ static const char *s_scale_na_names[] = { "n/a", NULL };
  * the menu is built and whenever the scaler item moves.
  */
 static void
+ScaleNamesInit(void)
+{
+	for (int i = 0; i < SCALE_STEPS; i++)
+	{
+		s_scale_names[i] = s_scale_names_custom[i] = VidRules_ScaleName(i);
+	}
+	s_scale_names_custom[SCALE_STEPS] = "custom";
+}
+
+static void
 ScaleItemUpdate(int scaler)
 {
+	ScaleNamesInit();
 	SetRule(&s_mfx_scale_list.generic, VIDITEM_MFX_SCALE, scaler);
 
 	if (s_mfx_scale_list.generic.flags & QMF_GRAYED)
@@ -2546,7 +2559,6 @@ VID_MenuInit(void)
 	{
 		const int mask = MetalModeMask();
 		float v = Cvar_VariableValue("r_metalfx");
-		static const char *scaler_base[] = { "off", "spatial", "temporal", "temporal denoised" };
 		static char scaler_text[4][40];
 		static const char *scaler_names[5];
 		static const char *denoiser_names[] = { "off", "bilateral", "MetalFX", NULL };
@@ -2561,11 +2573,11 @@ VID_MenuInit(void)
 		{
 			if (VidRules_ScalerModeAvailable(mask, i))
 			{
-				scaler_names[i] = scaler_base[i];
+				scaler_names[i] = VidRules_ScalerName(i);
 			}
 			else
 			{
-				Com_sprintf(scaler_text[i], sizeof(scaler_text[i]), "%s (n/a)", scaler_base[i]);
+				Com_sprintf(scaler_text[i], sizeof(scaler_text[i]), "%s (n/a)", VidRules_ScalerName(i));
 				scaler_names[i] = scaler_text[i];
 			}
 		}

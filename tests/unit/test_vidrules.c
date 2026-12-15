@@ -1584,8 +1584,8 @@ TEST(vidrules_optimize_result_changes)
 	a[scale] = "0.75";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
 	T_EQ_STR(l[0], "ambient occlusion: on -> off");
-	T_EQ_STR(l[1], "scaler: none -> temporal");
-	T_EQ_STR(l[2], "MetalFX scale: 0.50 -> 0.75");
+	T_EQ_STR(l[1], "MetalFX scaler: off -> temporal");
+	T_EQ_STR(l[2], "MetalFX scale: 1/2 -> 3/4");
 
 	/* the AO scale and rays rows name their steps as their menus do */
 	b[aos] = "1";
@@ -1704,5 +1704,68 @@ TEST(vidrules_optimize_result_change_past_the_steps)
 	b[fx] = "4";
 	a[fx] = "-1";
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
-	T_EQ_STR(l[0], "scaler: 4 -> -1");
+	T_EQ_STR(l[0], "MetalFX scaler: 4 -> -1");
+}
+
+/* TASK332 review: the MetalFX rows read as the Video options menu names them; a scale off its steps as a number */
+TEST(vidrules_optimize_result_video_menu_names)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0 && scale >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "3";
+	b[scale] = "0";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[0], "MetalFX scaler: temporal denoised -> spatial");
+	T_EQ_STR(l[1], "MetalFX scale: auto -> full");
+	b[scale] = "0.6";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[1], "MetalFX scale: 0.60 -> full");
+	for (int i = 0; i < VidRules_NumScales(); i++)
+	{
+		T_CHECK(VidRules_ScaleName(i) != NULL);
+	}
+	T_CHECK(VidRules_ScaleName(VidRules_NumScales()) == NULL);
+	T_EQ_STR(VidRules_ScalerName(3), "temporal denoised");
+	T_CHECK(VidRules_ScalerName(4) == NULL);
+}
+
+/* TASK332 review: a value too large for an int is shown as it is, not converted (undefined) */
+TEST(vidrules_optimize_result_huge_value)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[rays] = "1e30";
+	a[rays] = "-1e30";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "AO rays: 1e30 -> -1e30");
+}
+
+/* TASK332 review: a failed run that saved its closest result says so, with the preset's name */
+TEST(vidrules_optimize_result_text_failed_saved)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the time cap ended it";
+	in.saved = "optimized";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "the time cap ended it");
+	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
+	T_EQ_STR(l[3], "your settings are as they were");
 }

@@ -388,6 +388,24 @@ VidRules_ScaleIndex(float value)
 	return ARRSIZE(scale_values);
 }
 
+/* the Video options menu's names of the scale steps (scale_values) and of the scalers */
+static const char *const scale_names[] = { "auto", "1/3", "1/2", "2/3", "3/4", "full" };
+static const char *const scaler_names[] = { "off", "spatial", "temporal", "temporal denoised" };
+
+_Static_assert(ARRSIZE(scale_names) == ARRSIZE(scale_values), "a scale step without its name");
+
+const char *
+VidRules_ScaleName(int index)
+{
+	return (index >= 0 && index < ARRSIZE(scale_names)) ? scale_names[index] : NULL;
+}
+
+const char *
+VidRules_ScalerName(int index)
+{
+	return (index >= 0 && index < ARRSIZE(scaler_names)) ? scaler_names[index] : NULL;
+}
+
 int
 VidRules_ModeMask(float value)
 {
@@ -1474,6 +1492,11 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 		case VIDOPTRES_FAILED:
 			OptResLine(lines, &n, "the run failed:");
 			OptResLine(lines, &n, in->why);
+			if (in->saved)
+			{
+				snprintf(buf, sizeof(buf), "the closest result is saved as preset %s", in->saved);
+				OptResLine(lines, &n, buf);
+			}
 			OptResLine(lines, &n, "your settings are as they were");
 			return n;
 		case VIDOPTRES_CANCELLED:
@@ -1500,7 +1523,15 @@ OptResNumber(const char *v, float *f)
 	return *end == '\0' && isfinite(*f);
 }
 
-/* a row's value as its menu shows it: on/off for a switch, the step's name for a choice, else its format */
+/* a row's menu label; the MetalFX scaler as the Video options menu names it */
+static const char *
+OptResLabel(const vidrt_control_t *c)
+{
+	return !strcmp(c->cvar, "r_metalfx") ? "MetalFX scaler" : c->label;
+}
+
+/* a row's value as its menu shows it: on/off for a switch, the step's name for a choice, else its format; the
+   MetalFX scaler and scale as the Video options menu names them */
 static void
 OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
 {
@@ -1512,9 +1543,14 @@ OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
 		snprintf(buf, len, "%s", v ? v : "");
 		return;
 	}
+	if (!strcmp(c->cvar, "r_metalfx_scale") && VidRules_ScaleIndex(f) < VidRules_NumScales())
+	{
+		snprintf(buf, len, "%s", VidRules_ScaleName(VidRules_ScaleIndex(f)));
+		return;
+	}
 	if (c->choices)
 	{
-		int i;
+		int i = -1;
 
 		while (c->choices[count])
 		{
@@ -1525,13 +1561,16 @@ OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
 		{
 			i = VidRules_AOScaleIndex(f);
 		}
-		else
+		else if (f > c->min - 1.0f && f < c->min + (float)count)
 		{
+			/* range-checked first: a float out of int's range (a server may set 1e30) is undefined to convert */
 			i = (int)floorf(f - c->min + 0.5f);
 		}
 		if (i >= 0 && i < count)
 		{
-			snprintf(buf, len, "%s", c->choices[i]);
+			const char *name = !strcmp(c->cvar, "r_metalfx") ? VidRules_ScalerName(i) : NULL;
+
+			snprintf(buf, len, "%s", name ? name : c->choices[i]);
 			return;
 		}
 	}
@@ -1573,7 +1612,7 @@ VidRules_OptimizeChanges(const char *const *before, const char *const *after, in
 		{
 			OptResValue(c, before[i], b, sizeof(b));
 			OptResValue(c, after[i], a, sizeof(a));
-			snprintf(lines[count], VIDOPTRES_LINELEN, "%s: %s -> %s", c->label, b, a);
+			snprintf(lines[count], VIDOPTRES_LINELEN, "%s: %s -> %s", OptResLabel(c), b, a);
 		}
 		count++;
 	}
