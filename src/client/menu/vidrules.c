@@ -1378,27 +1378,68 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 	return (vidrule_t){ 1, "the display's extended range; next frame" };
 }
 
+/* TASK334: the performance display, see header/vidrules.h */
 int
 VidRules_PerfIndex(float showfps, float hud)
 {
-	return 0;
+	if (hud == 1.0f)
+	{
+		return VIDPERF_HUD;
+	}
+	if (!isfinite(showfps) || showfps < 1)
+	{
+		return VIDPERF_OFF;
+	}
+	return (showfps < 2) ? VIDPERF_FPS : VIDPERF_DETAILS;
 }
 
 void
 VidRules_PerfValues(int index, float *showfps, float *hud)
 {
-	*showfps = 0;
-	*hud = 0;
+	static const float values[VIDPERF_COUNT][2] = {
+		{ 0, 0 },	/* off */
+		{ 1, 0 },	/* FPS */
+		{ 3, 0 },	/* FPS with details: the frame rates and the frame times */
+		{ 0, 1 }	/* Metal HUD */
+	};
+
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		index = VIDPERF_OFF;
+	}
+	*showfps = values[index][0];
+	*hud = values[index][1];
 }
 
 vidrule_t
 VidRules_PerfMode(int index, const char *renderer)
 {
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		return (vidrule_t){ 0, "unknown value" };
+	}
+	if (index == VIDPERF_HUD && VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "ref_metal only" };
+	}
 	return (vidrule_t){ 1, NULL };
 }
 
 int
 VidRules_PerfNext(int index, const char *renderer)
 {
-	return 0;
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		index = VIDPERF_OFF;
+	}
+	for (int i = 1; i < VIDPERF_COUNT; i++)
+	{
+		const int next = (index + i) % VIDPERF_COUNT;
+
+		if (VidRules_PerfMode(next, renderer).enabled)
+		{
+			return next;
+		}
+	}
+	return VIDPERF_OFF;
 }
