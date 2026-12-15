@@ -1467,6 +1467,16 @@ TEST(vidrules_perf_values_round_trip)
 	T_EQ_FLT(hud, 0);
 }
 
+TEST(vidrules_perf_names)
+{
+	T_EQ_STR(VidRules_PerfName(VIDPERF_OFF), "off");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_FPS), "FPS");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_DETAILS), "FPS with details");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_HUD), "Metal HUD");
+	T_CHECK(VidRules_PerfName(VIDPERF_COUNT) == NULL);
+	T_CHECK(VidRules_PerfName(-1) == NULL);
+}
+
 TEST(vidrules_perf_mode_availability)
 {
 	for (int r = 0; r < NREFS; r++)

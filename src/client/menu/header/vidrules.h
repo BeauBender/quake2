@@ -521,6 +521,8 @@ int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 #define VIDPERF_COUNT 4
 
 int VidRules_PerfIndex(float showfps, float hud);
+/* the name of value index as the menu and perfdisplay_next show it, NULL out of range */
+const char *VidRules_PerfName(int index);
 /* the cvars of value index; an index out of range is off */
 void VidRules_PerfValues(int index, float *showfps, float *hud);
 /* whether value index can be chosen under renderer, and the reason when

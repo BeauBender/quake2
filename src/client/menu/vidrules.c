@@ -1393,6 +1393,14 @@ VidRules_PerfIndex(float showfps, float hud)
 	return (showfps < 2) ? VIDPERF_FPS : VIDPERF_DETAILS;
 }
 
+const char *
+VidRules_PerfName(int index)
+{
+	static const char *const names[VIDPERF_COUNT] = { "off", "FPS", "FPS with details", "Metal HUD" };
+
+	return (index < 0 || index >= VIDPERF_COUNT) ? NULL : names[index];
+}
+
 void
 VidRules_PerfValues(int index, float *showfps, float *hud)
 {
