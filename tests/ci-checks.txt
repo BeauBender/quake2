@@ -1,7 +1,8 @@
 # The tests/check-*.sh that the invariants job of .github/workflows/macos.yml
 # runs on a free standard macOS runner (scripts/ci-checks.sh), one name per
 # line. Every check is here or in tests/ci-local-only.txt, never in both
-# (tests/check-ci-parity.sh).
+# (tests/check-ci-parity.sh). The names are in LC_ALL=C order
+# (tests/check-ci-map.sh).
 check-autorelease-pool.sh
 check-bench-entry.sh
 check-bench-quake2.sh
@@ -11,32 +12,41 @@ check-bsp-loader.sh
 check-build-deps.sh
 check-card-acceptance.sh
 check-card-close-labels.sh
-check-ci-map.sh
 check-checkout-current.sh
+check-ci-map.sh
 check-ci-parity.sh
 check-codeql-changes.sh
 check-compat-names.sh
+check-coverage-floor.sh
+check-create-path-callers.sh
 check-cvar-docs-selftest.sh
 check-cvar-docs.sh
 check-doc-links.sh
 check-evidence.sh
 check-gate-parallel.sh
+check-gate-quick.sh
+check-grant.sh
 check-image-decoder-selftest.sh
 check-image-decoder.sh
 check-imgq.sh
-check-iqcases.sh
-check-iqplan.sh
-check-keyboard-sites.sh
 check-input-gate.sh
 check-ios-screen.sh
 check-ios.sh
+check-iqcases.sh
+check-iqplan.sh
+check-keyboard-sites.sh
+check-license-entries.sh
+check-macos-app.sh
 check-memory-rules.sh
 check-metal-shim.sh
+check-metal-struct-copies.sh
 check-metalfx-report.sh
 check-mode-size.sh
 check-no-tracked-memory.sh
+check-outpath-refusal.sh
 check-pin-chars.sh
 check-pins-latch.sh
+check-pins-prune.sh
 check-pins.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
@@ -50,8 +60,10 @@ check-runbook-dedupe.sh
 check-runbook-headings.sh
 check-runbook-index.sh
 check-safe-names.sh
+check-sanitizer-options.sh
 check-savegame-tables.sh
 check-scenario-parsers.sh
+check-script-imports.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
@@ -65,4 +77,5 @@ check-upscale-vt.sh
 check-vendored.sh
 check-video-menu.sh
 check-visionos.sh
+check-wallclock-selftests.sh
 check-workflow-pins.sh

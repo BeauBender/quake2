@@ -24,7 +24,9 @@
 #       CFBundleExecutable, iPhoneSimulator and 17.0, and holds no
 #       template key, and holds UIFileSharingEnabled and
 #       LSSupportsOpeningDocumentsInPlace as true (TASK149: the Files
-#       app shows the app's Documents folder only with them);
+#       app shows the app's Documents folder only with them), and
+#       UIApplicationSupportsIndirectInputEvents as a boolean true (FIX374:
+#       SDL asks for a trackpad's pointer lock only with it);
 #   (e) "make -n -B VERBOSE=1 client ref_metal" without the iOS mode
 #       prints no -target, iPhone or ios token (assert_macos_cmds);
 #   (f) the objects of ios_objects are compiled with the commands ios
@@ -38,7 +40,8 @@
 #       (assert_floor);
 #   (m) make refuses an IOS_ROOT under release/ or debug/ however it is
 #       spelled, and an IOS_ROOT or IOS_BUNDLE_DATA with a make or shell
-#       metacharacter, without evaluating it (make -n ios_objects);
+#       metacharacter, without evaluating it (make -n ios_objects), and an
+#       empty or blank IOS_BUNDLE_ID or IOS_MIN;
 #   (n) scripts/ios-sim.sh selftest: the smoke's device, list and limit
 #       rules against a fake xcrun and make (no simulator);
 #   (o) TASK152, with the device SDK (xcrun --sdk iphoneos): "make
@@ -49,7 +52,20 @@
 #       (l) is taken on its rm_main.o;
 #   (p) scripts/ios-device.sh --selftest: the signing seam's refusals and
 #       its codesign and devicectl calls against a fake security, codesign
-#       and xcrun (no keychain, no device, no real codesign).
+#       and xcrun (no keychain, no device, no real codesign), and those of
+#       its deploy (TASK329) against a fake make and xcodebuild too, with
+#       mutants of the script that one named case each must refuse.
+#   (r) TASK247, the macOS bundle: stuff/macos/Info.plist.in, filled as the
+#       Makefile does, carries the three game keys, NSHighResolutionCapable
+#       and a minimum of 14.0, and "make -n macos-app" (also with DEBUG=1)
+#       lays Quake2.app out under build/<release|debug>/ with quake2,
+#       baseq2/game.dylib and the ref_* libraries in Contents/MacOS/ and
+#       never in release/, and never removes the bundle, Contents or
+#       Contents/MacOS recursively (a -portable player's saves are there);
+#       the default make names no Quake2.app; with the default
+#       MACOS_BUNDLE_ID and MACOS_MIN it runs, and a quote in either is
+#       refused (both go into the sed that fills Info.plist). The tvOS
+#       and visionOS templates carry the game keys too (the iOS one, in (d)).
 # --full (by hand): additionally "make ios" (the
 # vendored SDL3 for the simulator, the link, the bundle, the ad hoc
 # signature; METAL_SHADERS from the environment, default yes) and:
@@ -123,6 +139,12 @@ dsdk=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null) || dsdk=
 
 fail=0
 bad() { echo "check-ios: $*"; fail=1; }
+# CHECK_IOS_MUTANTS=0 (TASK310) runs every assertion on its good sample and
+# every real build and self-test, and leaves out the scratch mutants that each
+# assertion must refuse (refused and mk_refused); unset runs them all
+mskip=0
+if [ "${CHECK_IOS_MUTANTS:-}" = 0 ]; then mskip=1; fi
+nskip=0
 
 tools="make nm otool plutil awk sort comm find grep sed strings bash python3"
 [ "$full" = 1 ] && tools="$tools codesign"
@@ -214,6 +236,20 @@ assert_plist() # <Info.plist> [iPhoneOS]
 		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
 		[ "$v" = true ] || { echo "$1: $key is $v, not true (the Files app shows Documents only with it)"; rc=1; }
 	done
+	# FIX374: without this key SDL takes no GCMouse and never asks for the
+	# pointer lock
+	key=UIApplicationSupportsIndirectInputEvents
+	v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+	[ "$v" = true ] || { echo "$1: $key is $v, not true (SDL asks for the pointer lock only with it)"; rc=1; }
+	t=$(plutil -type "$key" "$1" 2>/dev/null) || t="(none)"
+	[ "$t" = bool ] || { echo "$1: $key is of type $t, not bool"; rc=1; }
+	# TASK247: the keys that let the system know this is a game (Game Mode)
+	for key in GCSupportsGameMode LSSupportsGameMode; do
+		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || { echo "$1: $key is $v, not true (Game Mode)"; rc=1; }
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "$1" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || { echo "$1: LSApplicationCategoryType is $cat, not public.app-category.action-games"; rc=1; }
 	# TASK147: ProMotion phones present above 60 Hz, and the screen is held in landscape, either way up
 	fr=$(plutil -extract CADisableMinimumFrameDurationOnPhone raw -o - "$1" 2>/dev/null) || fr="(none)"
 	[ "$fr" = true ] || { echo "$1: CADisableMinimumFrameDurationOnPhone is $fr, not true"; rc=1; }
@@ -374,6 +410,10 @@ refused() # <name> <text its cause must hold> <assertion> <args>...
 	name=$1
 	want=$2
 	shift 2
+	if [ "$mskip" = 1 ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	mutants=$((mutants + 1))
 	if "$@" > "${tmp:?}/mut.out" 2>&1; then
 		bad "mutant $name passed $1"
@@ -464,6 +504,24 @@ sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e "s/@PLATFOR
 cp "${m:?}/good.app/Info.plist" "${m:?}/noexe.plist"
 plutil -remove CFBundleExecutable "${m:?}/noexe.plist"
 refused "Info.plist without CFBundleExecutable" "CFBundleExecutable is (none)" assert_plist "${m:?}/noexe.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/nogm.plist"
+plutil -remove GCSupportsGameMode "${m:?}/nogm.plist"
+refused "Info.plist without GCSupportsGameMode" "GCSupportsGameMode is (none)" assert_plist "${m:?}/nogm.plist"
+cp "${m:?}/good.app/Info.plist" "${m:?}/nolsgm.plist"
+plutil -replace LSSupportsGameMode -bool NO "${m:?}/nolsgm.plist"
+refused "Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_plist "${m:?}/nolsgm.plist"
+for how in none false string; do
+	cp "${m:?}/good.app/Info.plist" "${m:?}/indirect.plist"
+	case $how in
+	none) plutil -remove UIApplicationSupportsIndirectInputEvents "${m:?}/indirect.plist" >/dev/null 2>&1 || true; want="is (none), not true" ;;
+	false) plutil -replace UIApplicationSupportsIndirectInputEvents -bool NO "${m:?}/indirect.plist"; want="is false, not true" ;;
+	string) plutil -replace UIApplicationSupportsIndirectInputEvents -string true "${m:?}/indirect.plist"; want="is of type string, not bool" ;;
+	esac
+	refused "Info.plist, indirect input events: $how" "UIApplicationSupportsIndirectInputEvents $want" assert_plist "${m:?}/indirect.plist"
+done
+cp "${m:?}/good.app/Info.plist" "${m:?}/nocat.plist"
+plutil -replace LSApplicationCategoryType -string public.app-category.utilities "${m:?}/nocat.plist"
+refused "Info.plist with a non-game category" "LSApplicationCategoryType is public.app-category.utilities" assert_plist "${m:?}/nocat.plist"
 cp "${m:?}/good.app/Info.plist" "${m:?}/nosharing.plist"
 plutil -remove UIFileSharingEnabled "${m:?}/nosharing.plist"
 refused "Info.plist without UIFileSharingEnabled" "UIFileSharingEnabled is (none)" assert_plist "${m:?}/nosharing.plist"
@@ -480,6 +538,115 @@ refused "Info.plist without CADisableMinimumFrameDurationOnPhone" "CADisableMini
 cp "${m:?}/good.app/Info.plist" "${m:?}/fr0.plist"
 plutil -replace CADisableMinimumFrameDurationOnPhone -bool NO "${m:?}/fr0.plist"
 refused "Info.plist with CADisableMinimumFrameDurationOnPhone false" "CADisableMinimumFrameDurationOnPhone is false" assert_plist "${m:?}/fr0.plist"
+# (r) TASK247, the macOS bundle (make macos-app): its Info.plist, made from
+# stuff/macos/Info.plist.in as the Makefile does, names the game and says
+# the system may turn Game Mode on, and the Makefile lays the bundle out
+# as the loaders expect (Contents/MacOS/ is the binary's directory:
+# quake2, baseq2/game.dylib, ref_*.dylib and .metallib), under
+# build/<release|debug>/, never in release/
+assert_mac_plist() # <Info.plist>
+{
+	if ! plutil -lint -s "$1" > "${tmp:?}/lint" 2>&1; then
+		echo "$1 fails plutil -lint: $(head -n 1 "${tmp:?}/lint")"
+		return 1
+	fi
+	rc=0
+	exe=$(plutil -extract CFBundleExecutable raw -o - "$1" 2>/dev/null) || exe="(none)"
+	[ "$exe" = quake2 ] || { echo "$1: CFBundleExecutable is $exe, not quake2"; rc=1; }
+	plat=$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$1" 2>/dev/null) || plat="(none)"
+	[ "$plat" = MacOSX ] || { echo "$1: CFBundleSupportedPlatforms is $plat, not MacOSX"; rc=1; }
+	min=$(plutil -extract LSMinimumSystemVersion raw -o - "$1" 2>/dev/null) || min="(none)"
+	[ "$min" = 14.0 ] || { echo "$1: LSMinimumSystemVersion is $min, not 14.0 (Game Mode needs macOS 14)"; rc=1; }
+	for key in GCSupportsGameMode LSSupportsGameMode NSHighResolutionCapable; do
+		v=$(plutil -extract "$key" raw -o - "$1" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || { echo "$1: $key is $v, not true"; rc=1; }
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "$1" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || { echo "$1: LSApplicationCategoryType is $cat, not public.app-category.action-games"; rc=1; }
+	if grep -E '@[A-Z_]+@' "$1" >/dev/null; then
+		echo "$1 holds a template key: $(grep -E -o '@[A-Z_]+@' "$1" | sort -u | tr '\n' ' ')"
+		rc=1
+	fi
+	return $rc
+}
+assert_mac_layout() # <make -n macos-app output> <root: release|debug>
+{
+	rc=0
+	app=build/$2/Quake2.app
+	grep -F "cp 'build/macos-14.0/$2/bin/quake2' '$app/Contents/MacOS/quake2'" "$1" >/dev/null || { echo "the bundle's executable is not copied to $app/Contents/MacOS/quake2"; rc=1; }
+	grep -F "cp 'build/macos-14.0/$2/bin/baseq2/game.dylib' '$app/Contents/MacOS/baseq2/game.dylib'" "$1" >/dev/null || { echo "baseq2/game.dylib is not copied to $app/Contents/MacOS/baseq2/"; rc=1; }
+	grep -F "$app/Contents/Info.plist" "$1" >/dev/null || { echo "no $app/Contents/Info.plist"; rc=1; }
+	# the copy names the build's directory; the removal before it, the bundle's
+	grep -F "'build/macos-14.0/$2/bin'/ref_*.dylib" "$1" >/dev/null || { echo "the renderer libraries are not copied beside the executable"; rc=1; }
+	grep -F "'build/macos-14.0/$2/bin'/ref_*.metallib" "$1" >/dev/null || { echo "the shader library is not copied beside the executable"; rc=1; }
+	grep -E "(^|[^/a-z])(release|debug)/Quake2\.app" "$1" >/dev/null && { echo "the bundle is written into release/ or debug/"; rc=1; }
+	# with -portable, Contents/MacOS/baseq2/ holds the player's config.cfg
+	# and saves: a rebuild replaces files by name, never a directory, so no
+	# rm with a recursive flag (-r, -R, in a combined flag, --recursive)
+	# names anything in the bundle, whatever its quoting or path, nor rm's (/bin/rm)
+	grep -E "(^|[[:space:];&|(/])rm([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([[:space:]]|$)" "$1" |
+		grep -F Quake2.app >/dev/null &&
+		{ echo "the bundle or a directory in it is removed recursively (the -portable saves live there)"; rc=1; }
+	return $rc
+}
+sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@MIN_OS@/14.0/g' stuff/macos/Info.plist.in > "${m:?}/mac.plist"
+accepted "macOS Info.plist" assert_mac_plist "${m:?}/mac.plist"
+for key in GCSupportsGameMode LSSupportsGameMode LSApplicationCategoryType NSHighResolutionCapable; do
+	cp "${m:?}/mac.plist" "${m:?}/mac-no.plist"
+	plutil -remove "$key" "${m:?}/mac-no.plist"
+	refused "macOS Info.plist without $key" "$key is (none)" assert_mac_plist "${m:?}/mac-no.plist"
+done
+cp "${m:?}/mac.plist" "${m:?}/mac-off.plist"
+plutil -replace LSSupportsGameMode -bool NO "${m:?}/mac-off.plist"
+refused "macOS Info.plist with LSSupportsGameMode off" "LSSupportsGameMode is false" assert_mac_plist "${m:?}/mac-off.plist"
+refused "macOS Info.plist template unfilled" "template key: @BUNDLE_ID@" assert_mac_plist stuff/macos/Info.plist.in
+cp "${m:?}/mac.plist" "${m:?}/mac-min.plist"
+plutil -remove LSMinimumSystemVersion "${m:?}/mac-min.plist"
+refused "macOS Info.plist without LSMinimumSystemVersion" "LSMinimumSystemVersion is (none)" assert_mac_plist "${m:?}/mac-min.plist"
+for root in release debug; do
+	dbg=
+	[ "$root" = debug ] && dbg=DEBUG=1
+	if ! make -n $dbg macos-app > "${m:?}/mac-$root.make" 2>&1; then
+		bad "make -n macos-app $dbg failed: $(tail -n 1 "${m:?}/mac-$root.make")"
+		continue
+	fi
+	accepted "make -n $dbg macos-app" assert_mac_layout "${m:?}/mac-$root.make" "$root"
+done
+sed -e "s|'build/release/Quake2.app/Contents/MacOS/quake2'|'release/Quake2.app/Contents/MacOS/quake2'|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle written into release/" "the bundle's executable is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+{ cat "${m:?}/mac-release.make"; echo "cp 'release/quake2' 'release/Quake2.app/Contents/MacOS/quake2'"; } > "${m:?}/mac-bad.make"
+refused "bundle also written into release/" "the bundle is written into release/ or debug/" assert_mac_layout "${m:?}/mac-bad.make" release
+for root in release debug; do
+	a=build/$root/Quake2.app
+	for l in "rm -rf '$a'" "rm -rf '$a/Contents'" "rm -rf '$a/Contents/MacOS'" "rm -rf \"$a\"" \
+		"rm -rf '$a'/Contents" "rm -rf '$a/Contents/MacOS/baseq2'" "rm --recursive --force '$a'" "rm -f -R '$a'" "/bin/rm -rf '$a'"; do
+		{ printf '%s\n' "$l"; cat "${m:?}/mac-$root.make"; } > "${m:?}/mac-bad.make"
+		refused "bundle removed recursively: $l" "is removed recursively" assert_mac_layout "${m:?}/mac-bad.make" "$root"
+	done
+done
+sed -e "s|baseq2/game.dylib' 'build|baseq2/other.dylib' 'build|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without game.dylib" "baseq2/game.dylib is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+# the copy alone loses its file; the removal of an older one stays
+sed -e "s|/bin'/ref_\*\.metallib|/bin'/ref_x.metallib|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without the shader library" "the shader library is not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+sed -e "s|/bin'/ref_\*\.dylib|/bin'/ref_x.dylib|" "${m:?}/mac-release.make" > "${m:?}/mac-bad.make"
+refused "bundle without the renderers" "the renderer libraries are not copied" assert_mac_layout "${m:?}/mac-bad.make" release
+# both go into a single-quoted sed expression: a quote would end it
+refused "MACOS_BUNDLE_ID with a quote" "MACOS_BUNDLE_ID may hold letters" make -n macos-app "MACOS_BUNDLE_ID=x'y"
+refused "MACOS_MIN with a quote" "MACOS_MIN must be a version" make -n macos-app "MACOS_MIN=14.0'"
+for t in Info-tvos Info-visionos; do
+	sed -e 's/@BUNDLE_ID@/org.example.check/g' -e 's/@VERSION@/1.0/g' -e 's/@PLATFORM@/x/g' -e 's/@MIN_OS@/1.0/g' "stuff/ios/$t.plist.in" > "${m:?}/$t.plist"
+	for key in GCSupportsGameMode LSSupportsGameMode; do
+		v=$(plutil -extract "$key" raw -o - "${m:?}/$t.plist" 2>/dev/null) || v="(none)"
+		[ "$v" = true ] || bad "$t.plist.in: $key is $v, not true"
+	done
+	cat=$(plutil -extract LSApplicationCategoryType raw -o - "${m:?}/$t.plist" 2>/dev/null) || cat="(none)"
+	[ "$cat" = public.app-category.action-games ] || bad "$t.plist.in: LSApplicationCategoryType is $cat"
+done
+make -n > "${m:?}/default.make" 2>&1 || bad "make -n failed: $(tail -n 1 "${m:?}/default.make")"
+if grep -F Quake2.app "${m:?}/default.make" >/dev/null; then
+	bad "the default make mentions Quake2.app"
+fi
 cp "${m:?}/good.app/Info.plist" "${m:?}/portrait.plist"
 plutil -insert UISupportedInterfaceOrientations.2 -string UIInterfaceOrientationPortrait "${m:?}/portrait.plist"
 refused "Info.plist offering portrait" "not landscape left and right only" assert_plist "${m:?}/portrait.plist"
@@ -512,7 +679,10 @@ printf '%s\n' "x:" "	/System/Library/Frameworks/UIKit.framework/UIKit (compatibi
 refused "executable linking AppKit" "/AppKit.framework/" assert_libs "${m:?}/appkit.L"
 refused "executable linking ref_metal.dylib" "ref_metal.dylib" assert_libs "${m:?}/ref.L"
 accepted "executable linking UIKit" assert_libs "${m:?}/uikit.L"
-# (i): a bundle signed as the Makefile signs it, then changed
+# (i): a bundle signed as the Makefile signs it, and the same bundle changed
+# after signing. macOS guards a signed app against being modified, so nothing
+# writes into signed.app: changed.app is put together from a plist that is
+# already altered and the first bundle's signature and executable (FIX353)
 cp "${m:?}/good.app/Info.plist" "${m:?}/signed.app/Info.plist"
 if ! codesign --force --sign - --timestamp=none "${m:?}/signed.app" > "${m:?}/sign.out" 2>&1; then
 	head -n 3 "${m:?}/sign.out"
@@ -520,8 +690,13 @@ if ! codesign --force --sign - --timestamp=none "${m:?}/signed.app" > "${m:?}/si
 	exit 1
 fi
 accepted "bundle signed ad hoc" assert_signed "${m:?}/signed.app"
-plutil -replace CFBundleName -string changed "${m:?}/signed.app/Info.plist"
-refused "bundle changed after signing" "fails codesign --verify --strict" assert_signed "${m:?}/signed.app"
+cp "${m:?}/good.app/Info.plist" "${m:?}/changed.plist"
+plutil -replace CFBundleName -string changed "${m:?}/changed.plist"
+mkdir "${m:?}/changed.app"
+cp "${m:?}/changed.plist" "${m:?}/changed.app/Info.plist"
+cp -R "${m:?}/signed.app/_CodeSignature" "${m:?}/signed.app/quake2" "${m:?}/changed.app/"
+refused "bundle changed after signing" "invalid Info.plist (plist or signature have been modified)" assert_signed "${m:?}/changed.app"
+accepted "signed bundle, not written to after signing" assert_signed "${m:?}/signed.app"
 # (j)
 : > "${m:?}/data.app/baseq2/smoke.pak"
 refused "bundle with a .pak but no IOS_BUNDLE_DATA" "smoke.pak" assert_no_data "${m:?}/data.app"
@@ -582,6 +757,10 @@ mk_refused() # <name> <text its cause must hold> <make arguments>...
 	name=$1
 	want=$2
 	shift 2
+	if [ "$mskip" = 1 ]; then
+		nskip=$((nskip + 1))
+		return 0
+	fi
 	mutants=$((mutants + 1))
 	if mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no "$@" > "${tmp:?}/mk.out" 2>&1; then
 		bad "make accepted $name: $*"
@@ -618,6 +797,17 @@ mk_refused "IOS_BUNDLE_DATA with make text" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_D
 mk_refused "IOS_BUNDLE_DATA with a glob" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a?b"
 mk_refused "IOS_BUNDLE_DATA with a backquote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a\`b"
 mk_refused "IOS_BUNDLE_DATA with a quote" "IOS_BUNDLE_DATA $meta" IOS_BUNDLE_DATA="$tmp/a'b"
+# an empty or blank one would give the Info.plist an empty value (TASK328);
+# make drops a blank on its command line, so the blank comes from the environment;
+# unset after the case, since sh keeps an assignment in front of a function call
+mk_refused "an empty IOS_BUNDLE_ID" "IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not \"\"" IOS_BUNDLE_ID=
+mk_refused "an empty IOS_MIN" "IOS_MIN must be a version such as 17.0, not \"\"" IOS_MIN=
+export IOS_BUNDLE_ID=" "
+mk_refused "a blank IOS_BUNDLE_ID" "IOS_BUNDLE_ID may hold letters, digits, dots and hyphens only, not \" \""
+unset IOS_BUNDLE_ID
+export IOS_MIN=" "
+mk_refused "a blank IOS_MIN" "IOS_MIN must be a version such as 17.0, not \" \""
+unset IOS_MIN
 if ! mk -n ios_objects IOS_SDK=iphonesimulator METAL_SHADERS=no IOS_ROOT="$tmp/elsewhere/ios" IOS_BUNDLE_DATA="$tmp/data-ok" > "${tmp:?}/mk.out" 2>&1; then
 	bad "make refused an IOS_ROOT and IOS_BUNDLE_DATA outside the tree: $(tail -n 1 "${tmp:?}/mk.out")"
 fi
@@ -639,6 +829,55 @@ else
 	grep -E 'FAIL|^    |cases failed|No such file' "${tmp:?}/devselftest.log" | head -n 30
 	bad "scripts/ios-device.sh --selftest failed"
 fi
+# deploy (TASK329): a copy of the script with one line changed, and the one
+# case of the self-test that must refuse it
+mkdir -p "${tmp:?}/dev/scripts/bench/core" "${tmp:?}/dev/stuff/ios"
+cp -R scripts/lib "${tmp:?}/dev/scripts/"
+cp scripts/bench/core/common.sh "${tmp:?}/dev/scripts/bench/core/"
+cp -R stuff/ios/profile-app "${tmp:?}/dev/stuff/ios/"
+# the resolved scratch directory: behind a link (/var) a path that a mutant
+# prints is named by another message of the self-test
+devtmp=$(cd "${tmp:?}" && pwd -P)
+devcase() { TMPDIR=$devtmp bash "${tmp:?}/dev/scripts/ios-device.sh" --selftest "$1"; }
+dev_refused() # <case> <text its cause must hold> <old text> <new text>
+{
+	python3 -I -c 'import sys
+s = open(sys.argv[1]).read()
+if s.count(sys.argv[3]) != 1: sys.exit("not once in the script: " + sys.argv[3])
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))' scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh" "$3" "$4" ||
+		bad "the mutant for $1 cannot be made"
+	refused "device: $1" "FAIL $1: $2" devcase "$1"
+}
+cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
+[ "$mskip" = 1 ] || accepted "device: one case" devcase deploy-ok
+# shellcheck disable=SC2016 # the script's text, not this one's variables
+{
+	dev_refused sign-after-killed-codesign "it exited 1" '	unsign=1
+	rm -f "${app:?}/quake2.cstemp"' '	unsign=1'
+	dev_refused sign-codesign-hangs "the bundle is left" '		rm -f "${app:?}/quake2.cstemp"
+	fi' '	fi'
+	dev_refused sign-says-prompt "its output does not hold" 'if ! prompting "$sign_s"' 'if ! bounded "$sign_s"'
+	dev_refused deploy-two-devices "its output does not hold" 'if [ "$found" != 1 ]; then' 'if [ "$found" = 0 ]; then'
+	dev_refused deploy-no-profile "it exited 0" '[[ "$end" > "$now" ]] || continue' ':'
+	dev_refused deploy-longest-profile "its output does not hold" 'if [[ "$end" > "$profile_end" ]]; then' 'if true; then'
+	dev_refused deploy-no-profile "its output does not hold" '[ -n "$renew" ] || die "no unexpired' 'true || die "no unexpired'
+	dev_refused deploy-same-size "its output does not hold" '"$(stat -L -f %z "$f") $name"' '"0 $name"'
+	dev_refused deploy-ok "its calls are not the expected ones" '"$data/baseq2"/*.pak "$data/baseq2/players"' '"$data/baseq2"/*.pak "$data/baseq2/save" "$data/baseq2/players"'
+	dev_refused deploy-skip-all "it exited" 'if skipped "$1"; then' 'if false; then'
+	dev_refused deploy-build-fails "it printed the identity" ' || hide "$IOS_BUNDLE_ID" '"'<bundle identifier>'" ''
+	dev_refused deploy-copy-fails "the data folder is not printed" "do hide \"\$v\" '<data>'; done" 'do :; done'
+	dev_refused deploy-data-spellings "a spelling of the data folder is printed" 'for v in "$data_p" "${data_p// /%20}" "$data"' 'for v in "$data"'
+	dev_refused sign-unknown-text "it printed a certificate's name" '[ -n "$hidden" ] || echo '"'ios-device: codesign said" 'echo "$line"; [ -n "$hidden" ] || echo '"'ios-device: codesign said"
+	dev_refused sign-resign-fails "its output does not hold" "'no identity found'|" ""
+	dev_refused sign-ambiguous-1 "its output does not hold" "*'ambiguous (matches '*|" ""
+	dev_refused deploy-renew-other-certificate "it printed a certificate's name" '	local log=$tmp/renew.out why' '	local log=$tmp/renew.out why; cat "$log"'
+	dev_refused deploy-renew-hangs "it printed a certificate's name" '	local log=$tmp/renew.out why' '	local log=$tmp/renew.out why; cat "$log"'
+	dev_refused deploy-unusable-identity "its output does not hold" "*'this identity cannot be used for signing code')" "'')"
+	dev_refused deploy-relative-data "the relative data folder garbles" 'case $data in /*) ;; *) data=$data_p ;; esac' ':'
+	dev_refused deploy-other-team "its output does not hold" 'if [ -n "$team" ] && [ "$(plutil' 'if false && [ "$(plutil'
+	dev_refused deploy-no-profile-of-team "its output does not hold" "other_team=' for the team" "unused=' for the team"
+	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
+}
 
 # what the build is to write, and the commands ios would compile it with
 # shellcheck disable=SC2086 # extra is a word list
@@ -782,4 +1021,8 @@ echo "check-ios: build $elapsed s, device $delapsed s ($goal)"
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
-echo "check-ios: ok ($mutants mutants refused; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"
+mtext="$mutants mutants refused"
+if [ "$mskip" = 1 ]; then
+	mtext="every test; $nskip mutants made and not run: CHECK_IOS_MUTANTS=0, no file they edit changed"
+fi
+echo "check-ios: ok ($mtext; $nself smoke selftest cases; $ndev device selftest cases; $nobj objects for the simulator; $ndevobj for a device; $goal)"

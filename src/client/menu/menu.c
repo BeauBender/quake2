@@ -253,10 +253,17 @@ M_PushMenu(menuframework_s* menu)
 		}
 	}
 
-	/* menu was already opened further down the stack */
-	while (alreadyPresent && i <= m_menudepth)
+	/* menu was already opened further down the stack: close
+	   all above it. Its own layer goes without its close
+	   hook, which would free what the caller has just built */
+	while (alreadyPresent && m_menudepth > i + 1)
 	{
 		M_PopMenu(false);
+	}
+
+	if (alreadyPresent)
+	{
+		m_menudepth = i;
 	}
 
 	if (m_menudepth >= MAX_MENU_DEPTH)
@@ -625,6 +632,8 @@ InitMainMenu(void)
 	s_game.focuspic = "m_main_game_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_game.generic.name);
+	s_game.width = w;
+	s_game.height = h;
 	y += h + 8;
 
 	s_multiplayer.generic.type = MTYPE_BITMAP;
@@ -636,6 +645,8 @@ InitMainMenu(void)
 	s_multiplayer.focuspic = "m_main_multiplayer_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_multiplayer.generic.name);
+	s_multiplayer.width = w;
+	s_multiplayer.height = h;
 	y += h + 8;
 
 	s_options.generic.type = MTYPE_BITMAP;
@@ -647,6 +658,8 @@ InitMainMenu(void)
 	s_options.focuspic = "m_main_options_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_options.generic.name);
+	s_options.width = w;
+	s_options.height = h;
 	y += h + 8;
 
 	s_video.generic.type = MTYPE_BITMAP;
@@ -658,6 +671,8 @@ InitMainMenu(void)
 	s_video.focuspic = "m_main_video_sel";
 
 	Draw_GetPicSize(&w, &h, ( char * )s_video.generic.name);
+	s_video.width = w;
+	s_video.height = h;
 	y += h + 8;
 
 	s_quit.generic.type = MTYPE_BITMAP;
@@ -667,6 +682,10 @@ InitMainMenu(void)
 	s_quit.generic.name = "m_main_quit";
 	s_quit.generic.callback = QuitFunc;
 	s_quit.focuspic = "m_main_quit_sel";
+
+	Draw_GetPicSize(&w, &h, ( char * )s_quit.generic.name);
+	s_quit.width = w;
+	s_quit.height = h;
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	/* iOS has no quit: an app is closed from the app switcher. The entry
@@ -3920,6 +3939,28 @@ static menuaction_s s_savegame_actions[MAX_SAVESLOTS + 1]; // One for quick
 
 static qboolean menukeyitem_delete = false;
 
+/*
+ * The menu that read the list of saves last. Both show one list and one
+ * page, but each has the slots of its own: where the other menu was open
+ * above, this one builds itself again before it takes a key.
+ */
+static const menuframework_s *m_loadsave_owner;
+
+/*
+ * Forgets an open question, with its text: the answer is the next key of
+ * the menu it was asked in, or there is none. Both menus share the flag,
+ * so both are reset; called when either is opened, and as their close hook.
+ */
+static void
+LoadSave_DropQuestion(menuframework_s *m)
+{
+	(void)m;
+
+	menukeyitem_delete = false;
+	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
+	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
+}
+
 static void
 PromptDeleteSaveFunc(menuframework_s *m)
 {
@@ -4030,6 +4071,7 @@ Create_Savestrings(void)
 		{
 			FS_Read(m_savestrings[i], sizeof(m_savestrings[i]), f);
 			FS_FCloseFile(f);
+			m_savestrings[i][sizeof(m_savestrings[i]) - 1] = 0;
 			m_savevalid[i] = true;
 		}
 	}
@@ -4099,6 +4141,7 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4149,6 +4192,11 @@ static const char *
 LoadGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_loadgame_menu)
+	{
+		LoadGame_MenuInit();
+	}
 
 	if (menukeyitem_delete)
 	{
@@ -4203,10 +4251,12 @@ LoadGame_MenuKey(menuframework_s *m, int key)
 static void
 M_Menu_LoadGame_f(void)
 {
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	LoadGame_MenuInit();
 	s_loadgame_menu.draw = Default_MenuDraw;
 	s_loadgame_menu.key  = LoadGame_MenuKey;
+	s_loadgame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_loadgame_menu);
 }
@@ -4257,6 +4307,7 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 
+	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
 
 	// The quicksave slot...
@@ -4291,6 +4342,11 @@ static const char *
 SaveGame_MenuKey(menuframework_s *m, int key)
 {
 	int menu_key = Key_GetMenuKey(key);
+
+	if (m_loadsave_owner != &s_savegame_menu)
+	{
+		SaveGame_MenuInit();
+	}
 
 	if (Menu_PopupActive(&m_popup))
 	{
@@ -4356,10 +4412,12 @@ M_Menu_SaveGame_f(void)
 		return; /* not playing a game */
 	}
 
+	LoadSave_DropQuestion(NULL);
 	LoadSave_AdjustPage(0);
 	SaveGame_MenuInit();
 	s_savegame_menu.draw = Default_MenuDraw;
 	s_savegame_menu.key  = SaveGame_MenuKey;
+	s_savegame_menu.close = LoadSave_DropQuestion;
 
 	M_PushMenu(&s_savegame_menu);
 }
@@ -7077,6 +7135,49 @@ M_Draw(void)
 	}
 }
 
+/*
+ * Where the mouse button M_Keydown gets next was pressed, in viddef pixels.
+ * Set only where the platform gives a press a place to be taken at its word
+ * (visionOS, IN_MenuPointer in sdl3.c); without it a button is Enter.
+ */
+static qboolean m_pointer;
+static float m_pointer_x, m_pointer_y;
+
+void
+M_PointerPos(qboolean known, float x, float y)
+{
+	m_pointer = known;
+	m_pointer_x = x;
+	m_pointer_y = y;
+}
+
+static const char *
+M_PointerKey(menuframework_s *menu, int key)
+{
+	/* a binding screen that waits for a key: the button is the answer */
+	if (menukeyitem_bind && menu->cursordraw == KeyCursorDrawFunc)
+	{
+		return menu->key(menu, key);
+	}
+
+	if (Menu_PopupActive(&m_popup))
+	{
+		Menu_ClosePopup(&m_popup);
+		return NULL;
+	}
+
+	/* "are you sure you want to delete?" is about the current save: a press
+	   on it is yes, anywhere else no, and the cursor never moves off it */
+	if (menukeyitem_delete && (menu == &s_loadgame_menu || menu == &s_savegame_menu))
+	{
+		const int hit = Menu_HitTest(menu, m_pointer_x, m_pointer_y, SCR_GetMenuScale());
+
+		return menu->key(menu, (hit >= 0 && hit == menu->cursor) ? K_ENTER : K_ESCAPE);
+	}
+
+	return Menu_PointerPress(menu, m_pointer_x, m_pointer_y);
+}
+
 void
 M_Keydown(int key)
 {
@@ -7088,7 +7189,14 @@ M_Keydown(int key)
 	{
 		const char *s;
 
-		s = menu->key(menu, key);
+		if (m_pointer && key >= K_MOUSE1 && key <= K_MOUSE5)
+		{
+			s = M_PointerKey(menu, key);
+		}
+		else
+		{
+			s = menu->key(menu, key);
+		}
 
 		if (s)
 		{

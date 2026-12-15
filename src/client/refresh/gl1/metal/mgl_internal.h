@@ -255,6 +255,8 @@ typedef struct
 	float pt[4];
 } mgl_vertex_t;
 
+_Static_assert(sizeof(mgl_vertex_t) == 64, "mgl_vertex's 64 bytes (shaders.metal)");
+
 /* The uniform block of a draw (shaders.metal, struct mgl_uniforms): 96 bytes. */
 typedef struct
 {
@@ -268,6 +270,8 @@ typedef struct
 	float rgb_scale0;             /* GL_RGB_SCALE of GL_COMBINE: 1, 2 or 4 */
 	float rgb_scale1;
 } mgl_uniforms_t;
+
+_Static_assert(sizeof(mgl_uniforms_t) == 96, "mgl_uniforms's 96 bytes (shaders.metal)");
 
 /* Bounds of one draw: a GL_UNSIGNED_SHORT index reaches 65535. */
 #define MGL_MAX_DRAW_VERTICES 65536

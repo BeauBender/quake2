@@ -17,10 +17,17 @@
 #     reads, and they must be the names read here.
 # (b) .github/workflows/macos.yml, parsed by ruby's yaml as
 #     tests/check-workflow-pins.sh parses it (so every quoting of a key
-#     counts as YAML reads it), has exactly one step whose run, stripped, is
-#     scripts/ci-checks.sh and nothing else (no "|| true", no env prefix, no
-#     comment); a run that names it with anything else is refused. Neither
-#     that step nor its job has an if or a continue-on-error key. Every
+#     counts as YAML reads it), has one or two steps, each in a job of its
+#     own, whose run, stripped, is scripts/ci-checks.sh and nothing else (no
+#     "|| true", no env prefix, no comment); a run that names it with
+#     anything else is refused. No such step has an if or a
+#     continue-on-error key, and no such job has either, but for the one
+#     if: of tests/check-ci-map.sh on the job invariants_macos_harness whose
+#     step sets CI_CHECKS_GROUP harness (PERF4: skipped only on a pull
+#     request whose selection chose no harness check). The matrix of
+#     invariants_macos is each group of tests/ci-map.txt but harness, once,
+#     and its step runs that group: check-ci-map holds this too, but runs in
+#     one of those jobs (PERF13). Every
 #     actions/checkout step of the job has fetch-depth 0 (tests/check-cvar-
 #     docs.sh reads the upstream base commit and fails on a shallow clone)
 #     and persist-credentials false. CHECK_IOS_REQUIRE is 1 in the step's
@@ -437,10 +444,11 @@ skips() {
 }
 
 
-# jobs_ok <workflow>: the workflow, parsed by ruby's yaml as
-# tests/check-workflow-pins.sh parses it, has exactly one step whose run is
-# scripts/ci-checks.sh and nothing else; neither that step nor its job has an
-# if or a continue-on-error key; every actions/checkout step of the job has
+# jobs_ok <workflow> <map>: the workflow, parsed by ruby's yaml as
+# tests/check-workflow-pins.sh parses it, has one or two steps, in two jobs,
+# whose run is scripts/ci-checks.sh and nothing else; no such step or job has
+# an if or a continue-on-error key, but for the harness job's one if: (see
+# (b) above); every actions/checkout step of the job has
 # fetch-depth 0 and persist-credentials false; CHECK_IOS_REQUIRE is 1 in the
 # step's env (or, when the step does not set it, the job's). No ruby, or a
 # ruby that cannot load yaml or parse the file, is a failure.
@@ -485,12 +493,28 @@ map(map(tree)["jobs"]).each do |jn, job|
 end
 if hits.empty?
   err("no job runs " + RUN + " (a step whose run is that line alone)")
-elsif hits.length > 1
-  err(hits.length.to_s + " steps run " + RUN + "; exactly one must")
-else
-  jn, job, st = hits[0]
+elsif hits.length > 2
+  err(hits.length.to_s + " steps run " + RUN + "; one or two must (invariants_macos and invariants_macos_harness)")
+elsif hits.map { |h| h[0] }.uniq.length != hits.length
+  err("two steps of one job run " + RUN)
+end
+# The one job-level if: allowed (PERF4): the harness job, skipped only on a
+# pull request whose selection chose no harness check
+HIF = "${{ !cancelled() && (github.event_name != \x27pull_request\x27 || needs.harness_select.outputs.run != \x27false\x27) }}"
+# The groups of the two-word lines "<group> <check>"; a harness line has three
+grp = File.readlines(ARGV[1]).map { |l| l.sub(/#.*/m, "").split }.select { |f| f.length == 2 && f[1].start_with?("check-") }.map(&:first).uniq.sort
+hits.length <= 2 && hits.each do |jn, job, st|
+  if jn == "invariants_macos"
+    m = map(map(job["strategy"])["matrix"])
+    err("the matrix of invariants_macos is not each group of tests/ci-map.txt but harness, once: " + grp.join(", ")) unless m.keys == ["group"] && m["group"].is_a?(Array) && m["group"].sort == grp
+    err("invariants_macos does not run the group of its matrix") unless map(st["env"])["CI_CHECKS_GROUP"] == "${{ matrix.group }}"
+  end
   p = "job " + jn + ": "
-  err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") if has(job, "if")
+  if has(job, "if")
+    jif = job.find { |k, _| k.to_s == "if" }[1]
+    hok = jn == "invariants_macos_harness" && jif == HIF && map(st["env"])["CI_CHECKS_GROUP"] == "harness"
+    err(p + "runs " + RUN + " under a job-level if: (a condition can skip it)") unless hok
+  end
   err(p + "runs " + RUN + " with a job-level continue-on-error: (its failure would not fail the run)") if has(job, "continue-on-error")
   err(p + "the step that runs " + RUN + " has an if: (a condition can skip it)") if has(st, "if")
   err(p + "the step that runs " + RUN + " has continue-on-error: (its failure would not fail the job)") if has(st, "continue-on-error")
@@ -513,11 +537,34 @@ jobs_ok() {
 		return 1
 	fi
 	_s=0
-	ruby --disable-gems -e "$jobs_prog" -- "$1" || _s=$?
+	ruby --disable-gems -e "$jobs_prog" -- "$1" "$2" || _s=$?
 	if [ "$_s" -gt 1 ]; then
 		echo "ruby failed (status $_s); the workflow was not checked"
 	fi
 	[ "$_s" -eq 0 ]
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX") || exit 1
+trap 'rm -rf "${tmp:?}"' EXIT
+mkdir "$tmp/memo" || exit 1
+
+# skips_once <file> <allow-list>: what skips prints. skips reads the file's
+# name, its text and the allow list and nothing else, so for a name whose
+# text and list are byte for byte those it was first asked about here the
+# first answer is printed again (PERF8: each of the self-test's copies
+# changes one file of some 75); anything else is read
+skips_once() {
+	_mm=$tmp/memo/${1##*/}
+	if [ -f "$_mm.out" ] && cmp -s "$1" "$_mm.src" && cmp -s "$2" "$_mm.al"; then
+		cat "$_mm.out" || echo "0: the kept answer could not be read"
+		return
+	fi
+	skips "$1" "$2" > "$tmp/memo/new" || { echo "0: the reader of the skips failed"; return; }
+	cat "$tmp/memo/new" || echo "0: the answer could not be read"
+	# the answer is moved into place last and whole, and only the first is kept
+	if [ ! -f "$_mm.out" ] && cp "$1" "$_mm.src" && cp "$2" "$_mm.al"; then
+		mv "$tmp/memo/new" "$_mm.out"
+	fi
 }
 
 # parity <root>: prints every problem of the tree at <root>; fails on any
@@ -574,7 +621,7 @@ parity() {
 			_pf=1
 		fi
 		[ "$_n" != "$me.sh" ] || continue
-		_s=$(skips "$_f" "$_al")
+		_s=$(skips_once "$_f" "$_al")
 		if [ -n "$_s" ]; then
 			printf '%s\n' "$_s" | sed "s|^allow: |tests/ci-skip-allow.txt: tests/$_n: |; s|^\([0-9]\)|tests/$_n:\1|; s|^tests/$_n:\([1-9][0-9]*:.*\)|tests/$_n:\1 (a skip with no <NAME>_REQUIRE guard that fails it, and not in tests/ci-skip-allow.txt)|; s|^|$me: |"
 			_pf=1
@@ -584,7 +631,7 @@ parity() {
 	if [ ! -f "$_wf" ]; then
 		echo "$me: .github/workflows/macos.yml is missing"
 		_pf=1
-	elif ! _jo=$(jobs_ok "$_wf"); then
+	elif ! _jo=$(jobs_ok "$_wf" "$_r/tests/ci-map.txt"); then
 		printf '%s\n' "$_jo" | sed "s|^|$me: .github/workflows/macos.yml: |"
 		_pf=1
 	fi
@@ -597,13 +644,11 @@ if ! parity .; then
 fi
 
 # the self-test, on scratch copies
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ci-parity.XXXXXX")
-trap 'rm -rf "${tmp:?}"' EXIT
 mutants=0
 # copy <dir>: the files parity reads, copied to <dir>
 copy() {
 	mkdir -p "${1:?}/tests" "$1/.github/workflows" "$1/scripts"
-	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt "$1/tests/"
+	cp tests/check-*.sh tests/ci-checks.txt tests/ci-local-only.txt tests/ci-skip-allow.txt tests/ci-map.txt "$1/tests/"
 	cp .github/workflows/macos.yml "$1/.github/workflows/"
 	cp scripts/ci-checks.sh "$1/scripts/"
 }
@@ -796,17 +841,42 @@ if [ "$fail" = 0 ]; then
 	after "$tmp/stepcoeq/$wf" '    - name: Invariants' "      'continue-on-error': true"
 	refused stepcoeq "step that runs scripts/ci-checks.sh has continue-on-error:"
 
-	# the run line is scripts/ci-checks.sh alone
+	# PERF13: no job for fast2, where check-ci-map runs, and one that runs fast
+	copy "$tmp/matrix"
+	swap "$tmp/matrix/$wf" '        group: [fast, fast2, ios]' '        group: [fast, ios]'
+	refused matrix "the matrix of invariants_macos is not each group"
+	copy "$tmp/matrixenv"
+	swap "$tmp/matrixenv/$wf" '        CI_CHECKS_GROUP: ${{ matrix.group }}' '        CI_CHECKS_GROUP: fast'
+	refused matrixenv "does not run the group of its matrix"
+
+	# the harness job (PERF4): another if:, the if: on another group, and
+	# a third job that runs the checks
+	copy "$tmp/harnessif"
+	swap "$tmp/harnessif/$wf" "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.harness_select.outputs.run != 'false') }}" '    if: false'
+	refused harnessif "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/harnessgroup"
+	swap "$tmp/harnessgroup/$wf" '        CI_CHECKS_GROUP: harness' '        CI_CHECKS_GROUP: fast'
+	refused harnessgroup "job invariants_macos_harness: runs scripts/ci-checks.sh under a job-level if:"
+	copy "$tmp/thirdjob"
+	printf '%s\n' '  third:' '    runs-on: macos-latest' '    steps:' '    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' \
+		'      with:' '        fetch-depth: 0' '        persist-credentials: false' '    - env:' '        CHECK_IOS_REQUIRE: 1' \
+		'      run: scripts/ci-checks.sh' >> "$tmp/thirdjob/$wf"
+	refused thirdjob "3 steps run scripts/ci-checks.sh"
+
+	# the run line is scripts/ci-checks.sh alone, in both jobs (PERF4)
 	copy "$tmp/ortrue"
-	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
+	swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true' &&
+		swap "$tmp/ortrue/$wf" '        scripts/ci-checks.sh' '        scripts/ci-checks.sh || true'
 	refused ortrue "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/commented"
-	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
+	swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh' &&
+		swap "$tmp/commented/$wf" '        scripts/ci-checks.sh' '        true # scripts/ci-checks.sh'
 	refused commented "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/envprefix"
-	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
+	swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh' &&
+		swap "$tmp/envprefix/$wf" '        scripts/ci-checks.sh' '        CHECK_IOS_REQUIRE=0 scripts/ci-checks.sh'
 	refused envprefix "its run is not that line alone" "no job runs scripts/ci-checks.sh"
 
 	copy "$tmp/nopersist"

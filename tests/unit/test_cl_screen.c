@@ -332,3 +332,35 @@ TEST(suspend_flag_is_boolean)
 	SCR_SetSuspended(0);
 	T_EQ_INT(SCR_IsSuspended(), 0);
 }
+
+/* TASK334: perfdisplay_next steps cl_showfps and metal_hud through the performance display's values */
+extern cvar_t *cl_showfps;   /* stub_client_full.c's */
+
+static void
+perf_step(float want_fps, float want_hud)
+{
+	Cmd_ExecuteString("perfdisplay_next");
+	T_EQ_FLT(cl_showfps->value, want_fps);
+	T_EQ_FLT(Cvar_VariableValue("metal_hud"), want_hud);
+}
+
+TEST(perfdisplay_next_cycles)
+{
+	stub_client_cvars();
+	Cvar_Set("vid_renderer", "metal");
+	Cvar_SetValue(cl_showfps->name, 0);
+	Cvar_Set("metal_hud", "0");
+
+	perf_step(1, 0);
+	perf_step(3, 0);
+	perf_step(0, 1);
+	perf_step(0, 0);
+
+	/* off ref_metal the HUD is skipped, and a HUD set there steps to off */
+	Cvar_Set("vid_renderer", "gl3");
+	Cvar_SetValue(cl_showfps->name, 2);
+	perf_step(0, 0);
+	Cvar_Set("metal_hud", "1");
+	Cvar_SetValue(cl_showfps->name, 3);
+	perf_step(0, 0);
+}

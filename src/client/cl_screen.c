@@ -27,6 +27,7 @@
 
 #include "header/client.h"
 #include "input/header/input.h"
+#include "menu/header/vidrules.h"
 
 static float scr_con_current; /* aproaches scr_conlines at scr_conspeed */
 static float scr_conlines; /* 0.0 to 1.0 lines of console to display */
@@ -425,6 +426,24 @@ SCR_Sky_f(void)
 	R_SetSky(Cmd_Argv(1), rotate, axis);
 }
 
+/*
+ * TASK334: steps the performance display, the video menu's item, to its
+ * next value (vidrules.h), skipping the Metal HUD off ref_metal, so that
+ * a key or a button can be bound to it. Writes cl_showfps and metal_hud.
+ */
+static void
+SCR_PerfDisplayNext_f(void)
+{
+	const int next = VidRules_PerfNext(VidRules_PerfIndex(cl_showfps->value,
+			Cvar_VariableValue("metal_hud")), Cvar_VariableString("vid_renderer"));
+	float showfps, hud;
+
+	VidRules_PerfValues(next, &showfps, &hud);
+	Cvar_SetValue(cl_showfps->name, showfps);   /* cl_showfps; the unit tests give it another name */
+	Cvar_SetValue("metal_hud", hud);
+	Com_Printf("performance display: %s\n", VidRules_PerfName(next));
+}
+
 void
 SCR_Init(void)
 {
@@ -450,6 +469,7 @@ SCR_Init(void)
 	Cmd_AddCommand("sizeup", SCR_SizeUp_f);
 	Cmd_AddCommand("sizedown", SCR_SizeDown_f);
 	Cmd_AddCommand("sky", SCR_Sky_f);
+	Cmd_AddCommand("perfdisplay_next", SCR_PerfDisplayNext_f);
 
 	scr_initialized = true;
 }
@@ -632,7 +652,8 @@ SCR_BeginLoadingPlaque(void)
 
 	SCR_StopCinematic();
 	cls.disable_screen = Sys_Milliseconds();
-	cls.disable_servercount = cl.servercount;
+	cls.disable_serverdata = cl_serverdata_count;
+	cls.disable_initial = (cl.servercount == -1);
 }
 
 void
@@ -1760,7 +1781,7 @@ SCR_PrepRefreshDue(void)
  * that it shows on a bright wall), a filled square for a button held and
  * for a knob, and the label in the menu's character size where it fits.
  * Only the 2D calls the renderers have. Nothing is drawn unless the
- * touch controls are on and no physical gamepad is in use.
+ * touch controls are on and shown (Touch_Shown).
  */
 static void
 SCR_TouchOutline(int x, int y, int w, int h, int color)

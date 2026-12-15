@@ -49,6 +49,8 @@ struct mgl_vertex
 	float4 pt;          /* a smooth point's offset from its centre in pixels, its radius, 1 */
 };
 
+static_assert(sizeof(mgl_vertex) == 64, "mgl_vertex_t's 64 bytes");
+
 /* mgl_uniforms_t in mgl_internal.h: 96 bytes. */
 struct mgl_uniforms
 {
@@ -62,6 +64,8 @@ struct mgl_uniforms
 	float rgb_scale0;   /* GL_RGB_SCALE of GL_COMBINE */
 	float rgb_scale1;
 };
+
+static_assert(sizeof(mgl_uniforms) == 96, "mgl_uniforms_t's 96 bytes");
 
 struct mgl_varying
 {

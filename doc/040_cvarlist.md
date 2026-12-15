@@ -232,7 +232,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the Vanilla Quake II colors. Defaults to `1`.
 
 * **cl_showfps**: Shows the framecounter. Set to `2` for more and to
-  `3` for even more informations.
+  `3` for even more informations. The video menu's "performance
+  display" (off, FPS, FPS with details, Metal HUD) writes `0`, `1`, `3`
+  and `0` here, and `metal_hud` `1` for the last.
   
 * **cl_showspeed**:  Shows the players speed. Set to `1` to display both
   overall speed and (horizontal speed) in Quake Units (QU) respectfully
@@ -249,7 +251,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   window. If set to `0` the mouse is never grabbed and if set to `1`
   it's always grabbed. If set to `2` (the default) the mouse is grabbed
   during gameplay and released otherwise (in menu, videos, console or if
-  game is paused).
+  game is paused). In fullscreen `2` grabs it always, and so does `0`,
+  except on iPhone and iPad, where fullscreen does not count. `3` grabs it
+  during gameplay only, in fullscreen too.
 
 * **singleplayer**: Only available in the dedicated server. Vanilla
   Quake II enforced that either `coop` or `deathmatch` is set to `1`
@@ -437,6 +441,13 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   or smaller than 90. This was the default with Vanilla Quake II. If set
   to `2` the gun is drawn regardless of the FOV. This is the default
   in Portmanbeau Quake II.
+
+* **cl_blend**: Decides whether the screen blend is drawn: the tint of
+  pickups, damage, powerups and being under water. If set to `0` the
+  whole blend is dropped, its colour and its alpha, so no renderer
+  draws a tinted or darkened overlay. Before it also cleared only the
+  colour, and a renderer still drew a black overlay at the blend's
+  alpha. Defaults to `1`.
 
 * **fov**: Sets the field of view.
 
@@ -818,7 +829,13 @@ has) is not drawn.
   sprites, beams, null models and models whose draw it refused (a
   position or angle that is not a finite number, no room in the frame
   ring, a missing texture), the particles of the last 3D view it did not
-  draw, and translucent brush models. When a
+  draw, and translucent brush models. At shutdown, when a model was drawn
+  from its MD5 (`r_md5`), another line counts the animation frames that
+  were skinned, used again, dropped and refused, the most skinning of one
+  view and the most memory held, each beside its limit, and the models the
+  ray-traced scene took from their MD5 or, for want of room, from their
+  MD2, and the entities drawn from their MD2 because the frame ring had no
+  room for their MD5. When a
   map is loaded it also prints the vertex, index and surface-record counts
   and bytes of the map's retained buffers, and the number of its lightmap
   slices. The
@@ -884,6 +901,19 @@ has) is not drawn.
   is in force, which sets the layer's colour space, the video menu's
   "colour space" item is greyed with "set by HDR".
 
+* **metal_hud**: Apple's Metal performance HUD on the Metal renderer's
+  layer (`CAMetalLayer.developerHUDProperties`). `1` shows it, `0` (the
+  default) turns off a HUD this setting turned on; any other value is
+  `0`. A layer the setting never turned on is left as it is, so the HUD
+  of `MTL_HUD_ENABLED=1` still shows. Saved with the configuration (kept
+  under every renderer, used by the Metal renderer only); applies from
+  the next frame, without a restart. The HUD shows the GPU model, the
+  resolution and frame timings, so it appears in screenshots the system
+  takes of the window and in streams or recordings of it. The engine's
+  `screenshot` command and the pins read the renderer's own colour
+  target, and pins taken with it on showed no change. The video menu's "performance display" and the
+  `perfdisplay_next` command set it together with `cl_showfps`.
+
 * **metal_particle_cap**: How the Metal renderer limits the size of a
   particle point (`gl1_particle_max_size`, 40 pixels by default). `0`
   (the default) is the limit every renderer uses, and draws what it drew
@@ -913,7 +943,8 @@ that the selected renderer or the GPU does not have is greyed out, cannot be
 changed, and shows the reason in the status bar when the cursor is on it.
 The items write their cvars with `apply`, which restarts the renderer, and
 show what the renderer kept. A scaler mode that `r_metalfx_modes` lacks is
-marked `(n/a)` and skipped.
+marked `(n/a)` and skipped; the scaler of the ray tracing "tuning..." page
+skips it too.
 
 * **r_hdr**: The Metal renderer's high dynamic range output. `0` (the
   default) draws as before, in 8 bits, byte for byte. `1` draws the
@@ -980,6 +1011,36 @@ marked `(n/a)` and skipped.
   the status bar; it is greyed with "HDR is off" while `r_hdr` is not
   `1`, and with `r_hdr`'s reasons. Held by a preset and the A/B toggle.
 
+* **r_md5**: When set to `1`, the Metal renderer draws the re-release's
+  MD5 models in place of the 1997 MD2 models, from the files
+  `import_md5` copies into the write directory. A model
+  `models/<x>/tris.md2` is drawn from `models/<x>/md5/tris.md5mesh` and
+  `tris.md5anim` when both are there and are accepted, the animation has
+  at least the MD2's frames, the model fits one alias draw (16384
+  vertices, 16384 triangles) and the md5 directory holds a `.png` or
+  `.tga` of the MD2's first skin's name. A `tris.md5scale` beside them
+  hides the parts the MD2 hides in some frames (the flyer's blades, the
+  heads and arms shot off); a broken one keeps the MD2.
+  Otherwise the model is drawn from its MD2, and the console says why in
+  one line per model; a model whose MD5 loads also gets a line, and one
+  more when it is first drawn from it. A
+  player's own skin keeps the MD2 model. The MD2 still gives the model's
+  bounding box. The ray-traced effects see the shape that is drawn: an MD5
+  casts its own shadow. In a frame with no room for another MD5 (many
+  large models at once, far past the game's own) a model is drawn and
+  traced from its MD2 for that frame; the console says so once a map, at
+  the first, and `metal_stats 1` counts them. The
+  `_glow` images that come with the MD5 skins are not drawn. Each frame is
+  drawn in its MD2 frame's pose, where the MD2 has it: poses the re-release
+  moved are moved back. A few frames still hold another pose or lack a
+  part (four of the parasite's, and the ETF rifle in the hand), and a hit
+  is decided by the server's box, which does not change. An import made
+  before `import_md5` copied `.md5scale` files draws the hidden parts, and
+  the console says once to run it again.
+  Defaults to `0`. Read when a model loads, so a change applies after
+  `vid_restart` (or on the next map for a model not yet loaded). Saved
+  with the configuration. Other renderers do not have it.
+
 * **r_metalfx**: The scaler. `0` (the default) is none. `1` is
   `MTLFXSpatialScaler`, which scales the colour of each frame on its own.
   `2` is `MTLFXTemporalScaler`, which also takes the depth, how far each
@@ -990,6 +1051,8 @@ marked `(n/a)` and skipped.
   specular albedo `0`) and replaces the accumulation and the bilateral
   pass of `r_rt_temporal`; it runs while a ray-traced effect is on, and
   with none it runs as `2` and says so (`r_rt_denoiser 2` reads `3`).
+  With `r_rt_sun` alone, on a GPU with ray tracing, it says so once a map
+  is loaded, if that map has too little sky for the sun.
   A mode
   the GPU lacks is set back to the best mode below it that the GPU has,
   with a line in the console (`r_metalfx_modes` says which it has). A
@@ -1090,8 +1153,11 @@ marked `(n/a)` and skipped.
   `r_rt_sun_angles` or the map's line of `scripts/rt/sun-angles.txt`,
   at `r_rt_sunscale`) and one bounce of indirect light
   (`r_rt_direct_bounce`, one ray a pixel that reads the stock lightmap
-  where it lands); the denoiser is later work, so the sky light and the
-  bounce are noisy (one ray a pixel each, no denoiser yet). Ray traced
+  where it lands); the sky light and the bounce are one ray a pixel each, so
+  they are noisy raw, and while `r_rt_temporal` is above `0` the light is
+  accumulated over frames and smoothed by a 5 x 5 filter on the world's
+  pixels (see `r_rt_temporal`; TASK190 and TASK191); the traced model
+  pixels are accumulated but not filtered. Ray traced
   also reads `r_metalfx` as `2`, `MTLFXTemporalScaler`, while the 3D
   view's internal size (`r_metalfx_scale`, whose value stays yours) is
   below its own; at the view's own size (a scale of `1`, or the default
@@ -1160,9 +1226,11 @@ apple11 take apple9's path); from apple9 on with
 `supportsRaytracingFromRender` as well the render-stage path is available,
 but by default the compute path runs there too, and `r_rt_stage 1` moves
 the shadows' and the ambient occlusion's queries into the lighting resolve
-(below an effect scale of `1`, into a fragment pass at the effect's size)
+(below an effect scale of `1`, into a fragment pass at the effect's size),
+the sun's into a fragment pass before it and the water reflections' into
+one after it
 (`ref_metal: ray tracing: compute path (apple9, supportsRaytracing;
-render-stage available: r_rt_stage 1 for the shadows and the AO)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
+render-stage available: r_rt_stage 1 for the shadows, the AO, the sun and the water)`); or none, with the reason (`ref_metal: ray tracing: none (apple5: no supportsRaytracing); the
 ray-tracing effects read 0` on the build VM). With none, the effect
 switches `r_rt_ao`, `r_rt_shadows`, `r_rt_sun` and `r_rt_water` read `0`, even when the
 configuration or the command line set them, and one set at the console
@@ -1636,11 +1704,14 @@ is.
   and a fraction is cut to the whole number below it. Cheat-protected:
   reset to `0` in multiplayer. Applies from the next frame.
 
-* **r_rt_stage**: Development (TASK61): where the Metal renderer's
-  ray-traced shadows (`r_rt_shadows`) and ambient occlusion (`r_rt_ao`)
-  query their rays. `0` (the default) is each effect's compute pass
-  between the G-buffer raster and the lighting resolve, on every device.
-  `1` (any value from `1` up) moves the queries into the lighting
+* **r_rt_stage**: Development (TASK61, TASK25): where the Metal renderer's
+  ray-traced shadows (`r_rt_shadows`), ambient occlusion (`r_rt_ao`), sun
+  (`r_rt_sun`) and water reflections (`r_rt_water`) query their rays. `0` (the default) is
+  each effect's compute pass, on every device (the shadows', the
+  ambient occlusion's and the sun's between the G-buffer raster and the
+  lighting resolve, the water's after it).
+  `1` (any value from `1` up) moves the shadows' and the ambient
+  occlusion's queries into the lighting
   resolve's fragment shader, at the resolve's size, on a device whose
   ray-tracing path is render-stage (apple9 with
   `supportsRaytracingFromRender`, M3 and later). Below an effect scale
@@ -1656,11 +1727,24 @@ is.
   goes there only while `r_rt_temporal` is `0` (so neither its
   accumulation nor its denoiser runs) and `r_rt_ao_show` is `0`; at
   `r_rt_ao_scale 1` also only while the sun (`r_rt_sun`) does not trace
-  (its pass adds its term to the light the AO makes) and the shadows are
+  (its pass, on either path, adds its term to the light the AO makes
+  before the lighting resolve) and the shadows are
   either not traced in the view or in the lighting resolve too (the
   shadows' compute resolve, which also draws them at a scale below `1`,
   reads the AO's light); with both in the lighting resolve one resolve
-  draws both. Otherwise each effect's compute pass runs as before. Both
+  draws both. The water reflections go there whatever the other effects
+  do, at every `r_rt_water_scale` and at every value of `r_rt_temporal`
+  and `r_rt_water_show`: their queries run in a fragment pass of their
+  own after the lighting resolve, at the traced size, since a reflection
+  takes its colour from the resolved picture; what follows the trace (the
+  reduced sizes' blur and upsample, the blend) is the same on both paths.
+  The sun's queries run in a fragment pass of their own before the
+  lighting resolve, at every `r_rt_sun_scale`, over the same two textures
+  the compute pass writes; below a scale of `1` the sun's upsample
+  follows as it does there. The sun goes there only while `r_rt_temporal`
+  is `0` (its accumulation and denoiser run in the compute pass),
+  whatever the other effects do and at every value of `r_rt_sun_show`.
+  Otherwise each effect's compute pass runs as before. Both
   paths draw the same picture (the card's pins compare them
   within 0.005; TASK61's runbook, `docs/runbook/TASK61.md`, records the
   comparison). The shadows on the render stage take their ray counts
@@ -1669,16 +1753,28 @@ is.
   upsample below a scale of `1`, and `-` in the lighting resolve, whose
   time is not the shadows' alone. The ambient occlusion on the render
   stage takes no ray counts and no GPU time (`r_rt_stats 2` prints no AO
-  line for it). The renderer says which
-  path each effect takes whenever that changes:
+  line for it). The sun's line counts the same rays on both paths, and its
+  time on the render stage is the fragment pass's with the upsample. The
+  water's line counts the same rays on both paths; on
+  the render stage its time is the fragment pass's, and the three parts
+  of it (compact, trace, span) are `-`. The renderer says which
+  path each effect took whenever that changes, once the view is drawn, and
+  names the render stage only when its pass drew there:
   `ref_metal: rt shadows: render stage (r_rt_stage 1): the queries in the lighting resolve`
   (`... the queries in a fragment pass at the effect size` below a scale
   of `1`), or `ref_metal: rt shadows: compute dispatch (r_rt_stage 1: <reason>)`
-  with the condition that sent it there (or that the render-stage
-  resolve or the pass at the effect size could not be made, whose reason
-  goes to stderr, or that the pass is not open), and
+  with the condition that sent it there (or that the render stage's pass
+  was refused, or that the pass is not open), and
   `ref_metal: rt shadows: compute dispatch (r_rt_stage 0)` when it is set
-  back; the same three for the AO with `rt ao`. A value that is not a
+  back; the same three for the AO with `rt ao`, for the sun with `rt sun`
+  and for the water with `rt water`, and the render-stage line of the last
+  two always names the pass at the effect size. Where an effect's
+  render-stage pass cannot be made, bound or encoded, its compute pass
+  draws that same frame, stderr says why once, the effect stays on its
+  compute pass, whose line comes with the next frame, and the render
+  stage is tried again once the effect was off (`0`), after a
+  `vid_restart` and, for the sun, after a map whose sky is under 2 %. A
+  value that is not a
   finite number counts as `0`. Not saved; applies from the next frame.
 
 * **r_rt_stats**: When set to `1`, the Metal renderer builds its
@@ -1807,6 +1903,8 @@ is.
   (the default) nothing is traced or allocated and the picture is as
   without ray tracing. Saved with the configuration; applies from the
   next frame.
+  Its rays run in a compute pass, or, for development, in a fragment
+  pass (`r_rt_stage`), with the same picture.
   Can be set from Video options > Ray tracing (TASK194), live.
 
 * **r_rt_sun_angles**: The direction of `r_rt_sun`'s sun on a map that
@@ -1995,7 +2093,8 @@ is.
   drawn as with `r_rt_gbuffer 1`: within one level of a colour channel of
   the picture without the effect. On a map without water it does nothing.
   With `r_rt_shadows_show` or `r_rt_ao_show` on, that view is shown without
-  the reflections. With `0`
+  the reflections. `r_rt_stage 1` moves its rays from the compute pass into
+  a fragment pass that draws the same picture. With `0`
   (the default) nothing is traced or allocated and the picture is as
   without ray tracing. Saved with the configuration; applies from the
   next frame.
@@ -2104,9 +2203,9 @@ is.
 * **metal_presented**: The frames the Metal renderer has presented since
   it started (those without a drawable left out), written by the
   renderer at the end of each frame only while `optimize_state` is not
-  `0`; the settings optimizer reads it after a trial's warm-up and at its
-  end for the presented rate. Not saved, and it means nothing outside a
-  run.
+  `0`; the settings optimizer reads it with each frame it counts, for the
+  presented rate over the same frames as the frame times. Not saved, and
+  it means nothing outside a run.
 
 * **metal_rt_cost**: The settings optimizer's cost hints, written by the
   Metal renderer at the end of each frame only while `optimize_state` is
@@ -2120,7 +2219,9 @@ is.
 
 * **optimize_demo**: The demo the settings optimizer (`optimize run`)
   plays as its benchmark, a file under `demos/`. `demo1.dm2` (the
-  default) is the stock demo. The name is refused when it holds `..`, a
+  default) is the stock demo. A demo recorded across a level change holds
+  several serverdata messages: the probe and every trial time the frames
+  after the last one only. The name is refused when it holds `..`, a
   colon or a backslash, starts with a dot or a slash, holds a character
   other than a letter, a digit, `_`, `-`, `.` or `/`, or does not end in
   `.dm2`; it is handed to the demo playback as a name, never put into a
@@ -2163,8 +2264,10 @@ is.
   the configuration.
 
 * **optimize_warmup**: The seconds at the start of each trial whose
-  frames are left out of its statistic, held to 0 to 30. Default `2`.
-  Saved with the configuration.
+  frames are left out of its statistic and its presented rate, held to 0
+  to 30, and at most the first half of the trial: a configuration that
+  ends the demo within the warm-up is still measured. Default `2`. Saved
+  with the configuration.
 
 ## Gamepad
 
@@ -2175,11 +2278,28 @@ is.
 * **joy_labels**: Defines style of button labels in binding menus. Note
   that binding through console only uses the SDL nomenclature (`0`).
   Default is `-1`, which is autodetected.
-  - `-1`: *Autodetect*, sets to `0` if gamepad type isn't detected
+  - `-1`: *Autodetect*: an Xbox, PlayStation or Switch controller gets
+    its own names, any other controller the Xbox ones (`1`); with no
+    controller, or with the iOS touch controls, `0`
   - `0`: *SDL*, face buttons appear as cardinal points
   - `1`: *Xbox*, with One / Series X / S labels
   - `2`: *Playstation*, 4 & 5 format
   - `3`: *Switch*, traditional Nintendo button format
+
+* **joy_autobind**: When `1` (default), the first physical controller
+  opened while no controller button is bound by the person (each one is
+  unbound or holds its own default) gets the default mapping of
+  [doc/020_installation.md](020_installation.md#controllers) on the
+  buttons that are unbound, and this cvar turns to `0`. So it happens
+  once: a button unbound later stays unbound, and a binding is never
+  replaced. Setting it to `1` again fills the defaults at the next
+  connect only while no controller button holds a binding of the
+  person's; with one, nothing is filled. To get the defaults back,
+  unbind the controller buttons (`unbind` each, or delete their `bind`
+  lines from `config.cfg`), set `joy_autobind 1` and connect the
+  controller again. A "restore defaults" entry in the controls menu is
+  planned (TASK337). The iOS touch controls do not count as a
+  controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
   with the previous one, `-1` autodetects.
@@ -2325,9 +2445,8 @@ is.
 The touch controls drive a virtual gamepad named "Touch controls" with
 the fingers, so the gamepad cvars above (sticks, deadzones, the
 bindings of the gamepad keys) apply to them as to a physical
-controller. `in_initjoy 0` also turns them off. When a physical gamepad
-is connected it is used instead, the touch controls are idle until it
-is disconnected.
+controller. `in_initjoy 0` also turns them off. They are shown and
+pressed only while touch is the only input, see `in_touch`.
 
 The layout is made inside the screen's safe area, in landscape. The left
 half is the move stick and the right half the look stick, both floating:
@@ -2342,10 +2461,14 @@ the console or a chat message a d-pad, OK and Back (the d-pad buttons,
 button. A button that is held is filled. Nothing is drawn when the touch
 controls are not attached (`in_touch` was `0` at start, so changing it
 in the game changes the overlay and the touch pad only after a restart),
-or a physical gamepad is in use.
+or while a keyboard or a physical gamepad hides them (`in_touch`).
 
 * **in_touch**: Turns the touch controls on. Default `1` on iOS and `0`
-  elsewhere. Read at start. On iOS touches are never mouse clicks while
+  elsewhere. Read at start. The controls are shown while touch is the only
+  input: a connected hardware keyboard hides them in the game, the console
+  and a chat message but not in a menu, a connected physical gamepad, which
+  is used instead, hides them everywhere, and they come back when it is
+  disconnected. Hidden controls take no touch. On iOS touches are never mouse clicks while
   it is on. Where there is no touch screen (everywhere but iOS) it does
   nothing: a `1` is said once in the console and the controls stay off.
   The "touch controls" item of the controller page shows it, greyed with
@@ -2516,6 +2639,18 @@ are not cvars. They belong to the Metal renderers.
   time in milliseconds, with ` frame` appended for the frame's last
   buffer; the frame's drawing is then committed on its own, so its time
   leaves out the wait for a drawable. A measuring aid. Read once.
+
+* **MTL_RETRO_TIME**: When set (to anything, even empty) before the
+  native Metal renderer draws its first Retro frame (`r_presentation
+  2`), it prints one line to standard error for each Retro
+  post-process pass, `ref_metal: retro_ms <ms>`, the pass's GPU time in
+  milliseconds from timestamps sampled at its encoders' stage
+  boundaries (the span from the start of its first encoder to the end
+  of its last, which can overlap the work before it); on a device that
+  samples none there it says so once and prints nothing more. Under
+  `timerefresh 1`, which draws 128 views in one frame, the lines repeat
+  the last 32 passes' times. A measuring aid. Read once per renderer
+  start.
 
 * **MGL_READBACK_DUMP**: Read once by the OpenGL 1.4 renderer when it
   runs on the Metal layer. Set to an absolute path of `A-Z`, `a-z`,
