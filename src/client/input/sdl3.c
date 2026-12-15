@@ -45,6 +45,7 @@
 #include "SDL3/SDL_stdinc.h"
 #include "header/input.h"
 #include "header/gyro.h"
+#include "header/padmap.h"
 #include "header/touch.h"
 #include "../header/keyboard.h"
 #include "../header/client.h"
@@ -658,38 +659,42 @@ IN_IsTVSimulatorPad(SDL_JoystickID id)
 static void
 IN_GamepadLabels_Changed(void)
 {
-	const int requested = (int)joy_labels->value;
-	joy_labels->modified = false;
-	joy_current_lbls = LBL_SDL;
+	int kind = LBL_SDL;
 
-	if (requested < 0 && controller) // try to autodetect...
+	joy_labels->modified = false;
+
+	if (controller)
 	{
 		switch (SDL_GetGamepadType(controller))
 		{
 			case SDL_GAMEPAD_TYPE_XBOX360:
 			case SDL_GAMEPAD_TYPE_XBOXONE:
-				joy_current_lbls = LBL_XBOX;
-				return;
-			default:
+				kind = LBL_XBOX;
 				break;
-		}
-
-		// Getting type based on label detected by SDL3
-		switch (SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH))
-		{
-			case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-				joy_current_lbls = LBL_PLAYSTATION;
-				return;
-			case SDL_GAMEPAD_BUTTON_LABEL_B:
-				joy_current_lbls = LBL_SWITCH;
+			case SDL_GAMEPAD_TYPE_PS3:
+			case SDL_GAMEPAD_TYPE_PS4:
+			case SDL_GAMEPAD_TYPE_PS5:
+				kind = LBL_PLAYSTATION;
+				break;
 			default:
-				return;
+				// Getting type based on label detected by SDL3
+				switch (SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH))
+				{
+					case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+						kind = LBL_PLAYSTATION;
+						break;
+					case SDL_GAMEPAD_BUTTON_LABEL_B:
+						kind = LBL_SWITCH;
+						break;
+					default:
+						break;
+				}
 		}
 	}
-	else if (requested >= LBL_SDL && requested < LBL_MAX_COUNT)
-	{
-		joy_current_lbls = (gamepad_labels_t)requested;
-	}
+
+	/* an unknown controller is named as an Xbox one (TASK333) */
+	joy_current_lbls = (gamepad_labels_t)PadMap_LabelStyle((int)joy_labels->value,
+		controller != NULL, touch_in_use, kind);
 }
 
 /*
@@ -1386,6 +1391,9 @@ IN_Update(void)
 	static qboolean left_stick[4] = {false, false, false, false};   // left, right, up, down virtual keys
 
 	static int consoleKeyCode = 0;
+
+	/* a controller opened during server text gets its default mapping now (TASK333) */
+	Key_PadAutoBindPending(controller != NULL, !touch_in_use);
 
 	/* Get and process an event */
 	while (SDL_PollEvent(&event))
@@ -3477,6 +3485,13 @@ next_joy:
 	while (i != joy_num);
 
 	SDL_free((void *)joysticks);
+
+	/* a physical controller with no binding of the person's gets the defaults (TASK333) */
+	if (controller)
+	{
+		Key_PadAutoBind(!touch_in_use);
+	}
+
 	IN_GamepadLabels_Changed();
 	IN_GamepadConfirm_Changed();
 	IN_GamepadTrigger_Changed();
@@ -3962,6 +3977,8 @@ IN_Init(void)
 
 	joy_labels = Cvar_Get("joy_labels", "-1", CVAR_ARCHIVE);
 	joy_confirm = Cvar_Get("joy_confirm", "-1", CVAR_ARCHIVE);
+	/* TASK333: the controller's default mapping, once (Key_PadAutoBind) */
+	Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
 	joy_layout = Cvar_Get("joy_layout", "0", CVAR_ARCHIVE);
 	joy_left_expo = Cvar_Get("joy_left_expo", "2.0", CVAR_ARCHIVE);
 	joy_left_snapaxis = Cvar_Get("joy_left_snapaxis", "0.15", CVAR_ARCHIVE);

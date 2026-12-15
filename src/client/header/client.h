@@ -506,7 +506,7 @@ typedef enum
 } gamepad_labels_t;
 
 char *Key_KeynumToString (int keynum);
-char *Key_KeynumToString_Joy (int key);
+const char *Key_KeynumToString_Joy (int key);
 
 int CL_MaxClients(void);
 void CL_WriteDemoMessage (void);
