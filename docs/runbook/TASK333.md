@@ -21,9 +21,11 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
   saves it as a `bind` line). A bound key is never replaced. Then `joy_autobind` turns to `0`.
 - **Once**: `joy_autobind` is archived, so the fill happens once per configuration, not at every connect. A
   button the person unbinds later stays unbound, even when the rest still holds the defaults. Deleting
-  `config.cfg` resets the bindings and the cvar together; `joy_autobind 1` asks for the fill again. The plain
-  rule "fill while nothing is bound" was not taken: it would undo a person who unbound one default and kept the
-  others.
+  `config.cfg` resets the bindings and the cvar together. `joy_autobind 1` asks for the fill again, but the
+  fill still needs `PadMap_Untouched`: while any controller key holds a binding of the person's, nothing is
+  filled. To get the defaults back today: unbind the controller keys, `joy_autobind 1`, reconnect the
+  controller. "Restore defaults" in the controls menu comes with TASK337 (#1281). The plain rule "fill while
+  nothing is bound" was not taken: it would undo a person who unbound one default and kept the others.
 - **Not from a server line**: when the controller is opened while server text runs (a stuffed `vid_restart`),
   nothing is filled, since the bindings would be the server's; the next open does it.
 - **The configs run first**: `Qcommon_ExecConfigs` (`exec default.cfg`, `config.cfg`, `autoexec.cfg`) runs
@@ -34,7 +36,8 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
 They stay separate and unchanged: `Touch_DefaultBind` still binds, on a fresh start of iOS, tvOS and visionOS
 (`Key_DefaultPadBinds`), the nine keys the touch controls press. The controller table holds those nine keys with
 the same commands (a test), so a start that has them is "untouched", and a physical controller opened later
-fills the rest (the d-pad, LT, the right stick's press). With the touch pad only, nothing is filled: an iPad
+fills the rest (the d-pad, LT, the right stick's press), as long as no controller key holds a binding of the person's by
+then. With the touch pad only, nothing is filled: an iPad
 with the touch controls is unchanged.
 
 ### The names

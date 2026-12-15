@@ -238,6 +238,13 @@ already holds its own default does not count as the person's. The
 bindings are saved in `config.cfg` like any other. The table is in
 *src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
 
+Setting `joy_autobind 1` again does not by itself bring the defaults
+back: nothing is filled while any controller button holds a binding of
+the person's. To get them back, unbind the controller buttons, set
+`joy_autobind 1` and connect the controller again; the unbound buttons
+of the table get their commands. A "restore defaults" entry in the
+controls menu is planned (TASK337).
+
 | button (Xbox) | PlayStation | command | action |
 |---|---|---|---|
 | RT | R2 | `+attack` | attack |
@@ -258,7 +265,9 @@ bindings are saved in `config.cfg` like any other. The table is in
 
 On iOS, tvOS and visionOS a fresh start binds the keys the touch
 controls press (A, B, X, Y, RT, LB, RB, View and Share) with the same
-commands, and the rest is filled when a physical controller is opened.
+commands. Those count as defaults, not as the person's, so the rest of
+the table is filled when a physical controller is first opened, as long
+as no controller button has been bound to something else by then.
 
 The binding pages and the menus name the buttons as printed on the
 controller: an Xbox controller A, B, X, Y, LB, RT and so on, a

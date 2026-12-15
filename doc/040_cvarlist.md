@@ -2277,8 +2277,14 @@ is.
   [doc/020_installation.md](020_installation.md#controllers) on the
   buttons that are unbound, and this cvar turns to `0`. So it happens
   once: a button unbound later stays unbound, and a binding is never
-  replaced. Set it to `1` again to have the defaults filled in at the
-  next connect. The iOS touch controls do not count as a controller.
+  replaced. Setting it to `1` again fills the defaults at the next
+  connect only while no controller button holds a binding of the
+  person's; with one, nothing is filled. To get the defaults back,
+  unbind the controller buttons (`unbind` each, or delete their `bind`
+  lines from `config.cfg`), set `joy_autobind 1` and connect the
+  controller again. A "restore defaults" entry in the controls menu is
+  planned (TASK337). The iOS touch controls do not count as a
+  controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
   with the previous one, `-1` autodetects.
