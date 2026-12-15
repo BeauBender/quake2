@@ -2278,11 +2278,28 @@ is.
 * **joy_labels**: Defines style of button labels in binding menus. Note
   that binding through console only uses the SDL nomenclature (`0`).
   Default is `-1`, which is autodetected.
-  - `-1`: *Autodetect*, sets to `0` if gamepad type isn't detected
+  - `-1`: *Autodetect*: an Xbox, PlayStation or Switch controller gets
+    its own names, any other controller the Xbox ones (`1`); with no
+    controller, or with the iOS touch controls, `0`
   - `0`: *SDL*, face buttons appear as cardinal points
   - `1`: *Xbox*, with One / Series X / S labels
   - `2`: *Playstation*, 4 & 5 format
   - `3`: *Switch*, traditional Nintendo button format
+
+* **joy_autobind**: When `1` (default), the first physical controller
+  opened while no controller button is bound by the person (each one is
+  unbound or holds its own default) gets the default mapping of
+  [doc/020_installation.md](020_installation.md#controllers) on the
+  buttons that are unbound, and this cvar turns to `0`. So it happens
+  once: a button unbound later stays unbound, and a binding is never
+  replaced. Setting it to `1` again fills the defaults at the next
+  connect only while no controller button holds a binding of the
+  person's; with one, nothing is filled. To get the defaults back,
+  unbind the controller buttons (`unbind` each, or delete their `bind`
+  lines from `config.cfg`), set `joy_autobind 1` and connect the
+  controller again. A "restore defaults" entry in the controls menu is
+  planned (TASK337). The iOS touch controls do not count as a
+  controller.
 
 * **joy_confirm**: Style of *confirm* and *cancel* buttons in menus. As
   with the previous one, `-1` autodetects.
