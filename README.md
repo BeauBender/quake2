@@ -29,6 +29,12 @@ The project's home is <https://github.com/BeauBender/quake2>. Bug reports
 and patches are not accepted there. The fork was taken from Yamagi Quake II
 at upstream commit `9dbf6992` (2026-10-15); see [FORK.md](FORK.md).
 
+This fork is built with [Maxine](https://maxine.run), which runs coding
+agents in their own virtual machines on a Mac. Its plugin plans, builds,
+reviews and ships the work as a small engineering team would: each change
+here came from a card, was reviewed, passed the gate in `scripts/test.sh`,
+and landed through a pull request.
+
 Game data is not in this repository and is required to run anything; see
 [Build and run](#build-and-run) and
 [doc/020_installation.md](doc/020_installation.md).
