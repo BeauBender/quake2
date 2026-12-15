@@ -737,7 +737,6 @@ Opt_Refuse(int menu, const char *reason)
 	}
 }
 
-
 static void
 Opt_Run(const char *name)
 {
