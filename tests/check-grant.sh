@@ -857,8 +857,7 @@ cases() (
 	G=$1
 	_rc=0
 	for cname in ${2:-$CASES}; do
-		cd=$tmp/case-$cname-$$-$RANDOM
-		mkdir "${cd:?}" || fail "cannot make $cd"
+		cd=$(mktemp -d "${tmp:?}/case-$cname.XXXXXX") || fail "cannot make a directory for case $cname"
 		(
 			trap cleanup EXIT
 			"c_$(printf '%s' "$cname" | tr - _)"
