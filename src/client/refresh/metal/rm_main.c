@@ -457,7 +457,7 @@ R_Register(void)
 	rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));   /* applied when the layer is attached */
 	metal_colorspace->modified = false;
 	metal_hud = ri.Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
-	rmb_hud_set(metal_hud->value == 1.0f);   /* applied when the layer is attached */
+	rmb_hud_set(rm_hud_mode(metal_hud->value));   /* applied when the layer is attached */
 	metal_hud->modified = false;
 	r_hdr = ri.Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
 	r_hdr_peak = ri.Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
@@ -853,7 +853,7 @@ RI_BeginFrame(float camera_separation)
 	if (metal_hud->modified)
 	{
 		metal_hud->modified = false;
-		rmb_hud_set(metal_hud->value == 1.0f);
+		rmb_hud_set(rm_hud_mode(metal_hud->value));
 	}
 
 	/* r_hdr (TASK196): the layer and, at this frame, the colour targets and pipelines */

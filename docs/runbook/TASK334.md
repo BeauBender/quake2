@@ -15,6 +15,8 @@ Asked for by the owner: an easy switch for the frame counter, or for Apple's Met
   same place it applies `metal_colorspace` between frames, applies it when the cvar's `modified` flag is set: one
   flag test per frame. At attach it puts the wanted state on the new layer; at detach it turns off a HUD it turned
   on. A layer it never turned on is left alone, so `MTL_HUD_ENABLED=1` still works. No module API struct changed.
+  The renderer reads the cvar through `rm_hud_mode` (`rm_pure.c`), which `tests/metal/rm_reader_parity_test.c`
+  holds equal to the menu's reading (`VidRules_PerfIndex`, tagged `mirror: rm_hud_mode`) over the sweep of values.
 - **`perfdisplay_next`** (`cl_screen.c`) steps off, FPS, FPS with details, Metal HUD, off; it skips the HUD
   unless `vid_renderer` is `metal`. It can be bound to a key or a controller button.
 - **Kept.** Both cvars are `CVAR_ARCHIVE`; the client registers `metal_hud` too, so it is kept under every renderer.

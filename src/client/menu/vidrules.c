@@ -1379,6 +1379,7 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 }
 
 /* TASK334: the performance display, see header/vidrules.h */
+/* mirror: rm_hud_mode */
 int
 VidRules_PerfIndex(float showfps, float hud)
 {

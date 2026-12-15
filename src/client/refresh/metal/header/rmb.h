@@ -1856,6 +1856,9 @@ int rm_colorspace_mode(float cvar);
  */
 int rm_hdr_mode(float cvar);
 
+/* metal_hud (TASK334): 1 when the cvar is exactly 1; 0 for every other value, a value that is not finite included */
+int rm_hud_mode(float cvar);
+
 /* the float16 path is taken: r_hdr's mode on, and not under Retro, a 16-bit SDR look (the plan's H5) */
 int rm_hdr_active(int mode, int retro);
 

@@ -606,6 +606,12 @@ rm_colorspace_mode(float cvar)
 }
 
 int
+rm_hud_mode(float cvar)
+{
+	return (cvar == 1.0f) ? 1 : 0;
+}
+
+int
 rm_hdr_mode(float cvar)
 {
 	return (cvar == 1.0f) ? 1 : 0;

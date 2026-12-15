@@ -520,7 +520,7 @@ int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 #define VIDPERF_HUD 3
 #define VIDPERF_COUNT 4
 
-int VidRules_PerfIndex(float showfps, float hud);
+int VidRules_PerfIndex(float showfps, float hud);   /* metal_hud as rm_hud_mode reads it */
 /* the name of value index as the menu and perfdisplay_next show it, NULL out of range */
 const char *VidRules_PerfName(int index);
 /* the cvars of value index; an index out of range is off */
