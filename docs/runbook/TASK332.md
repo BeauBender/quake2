@@ -13,7 +13,9 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
 - `CL_Frame` (`cl_main.c`) runs `Cbuf_Execute` and then `Optimize_Tick` on every client frame, in every
   connection state. The screen is opened there, on the first tick after the run ended (`opt_show_due`).
 - A key during the demo is Esc (`cl.attractloop`, `cl_keyboard.c`), and Esc in the game opens the main menu
-  (`M_Menu_Main_f`); while a run is on, the result screen in its running state is pushed over it.
+  (`M_Menu_Main_f`); while the menu's run is on, the result screen in its running state is pushed over it. Not
+  during a console run: `CL_Disconnect` at its end calls `M_ForceMenuOff` right after `Optimize_DemoEnd`, and
+  the screen's close hook would take that run's result off B.
 - `r_rt_ab` is created without `CVAR_ARCHIVE` and `RTPreset_Init` empties it at every start, so the B side never
   outlives the process; the tuning cvars are written only by `RTPreset_Load`.
 
@@ -25,7 +27,8 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
   `VidRules_OptimizeChoice` (the four items' greying and reasons).
 - **The run's end** (`optimize.c`): `Optimize_FromMenu` marks the next run; `Opt_End` records how a run ended,
   a refusal of the menu's run included; `Optimize_View` gives the screen its input and the rows taken when the
-  result was published; `Optimize_Choose` is open (the result on B again), keep (`RTPreset_Load`, then B as
+  result was published; `Optimize_Choose` is open (the result on B again, and the rows taken again), keep
+  (`RTPreset_LoadSet`: the result's own rows as B shows them, every other row left as it is now; then B as
   before the run), flip (`RTPreset_AB`) and back (B and A/B as before the run), each only while the result is
   on B. The console lines are unchanged: `Opt_Inputs` returns its reason and `Opt_Refuse` prints the same line.
 - **The screen** (`videomenu.c`, `M_Menu_OptimizeResult_f`): its lines, at most six changed settings and "and
@@ -41,6 +44,49 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
 - "before" is the first timed trial, every ranked setting at its top, not the player's own settings: the
   optimizer never times those. Timing them needs one more play of the demo per run (a new card).
 - The in-run line is drawn over the timed frames; it costs every trial the same.
+
+## The review's findings
+
+Fixed after the review, each with a failing test first:
+
+- **Keep after a later review.** Keep loaded the whole result file (`RTPreset_Load`), so a row the player
+  changed after the run and the optimizer does not turn (`r_rt_temporal`) went back to its value at the run's
+  end, though flip had shown the new one and the list never named it. Keep now writes only the result's own
+  rows as B shows them (`RTPreset_LoadSet`), and OPEN takes the rows again, so the list compares with the
+  settings as they are (`optimize_keep_after_review_leaves_a_later_change`; red: "got 0.9, want 0.5", and AO
+  listed though it was off on both sides).
+- **The rows before** are read as `RTPreset_PublishSet` reads them (`RTPreset_ValueOk`): a value a preset may
+  not hold is the default, so the list cannot name a row keep would not change
+  (`optimize_rows_before_read_as_b_reads_them`).
+- **A console run with the menu open at its end** lost its result on B: Esc had pushed the screen over the
+  main menu during any run, and `M_ForceMenuOff` in `CL_Disconnect` ran its close hook. Only the menu's run
+  pushes it now (`Optimize_MenuRunning`; `optimize_menu_running_is_the_menus_run`, and `menukey_test` in
+  `tests/check-video-menu.sh`).
+- **A full menu stack** refused the screen, which was marked open all the same, so review did nothing until a
+  restart. It is marked open only when it is the active menu (`M_GetActiveMenu`, no longer static), and a
+  refused push takes the result off B again (`videomenu_test`).
+- **A huge value** (a server may set `1e30`) was converted to `int` before any range check, which is
+  undefined. The choice index is computed only within the row's steps (`vidrules_optimize_result_huge_value`;
+  red under `-fsanitize=undefined`: "1e+30 is outside the range of representable values of type 'int'"; a
+  plain build saturates and passes).
+- **A failed run that had trials** saved its closest result as a preset without saying so on the screen: one
+  line now names it, "the closest result is saved as preset NAME" (`vidrules_optimize_result_text_failed_saved`,
+  `optimize_failed_run_names_the_saved_preset`).
+- **The Video options names**: the MetalFX scaler reads "MetalFX scaler", off to temporal denoised, and the
+  scale auto to full (a value off the steps as its number), from `VidRules_ScaleName` and
+  `VidRules_ScalerName` in `vidrules.c`, which the Video options menu now takes its own names from
+  (`vidrules_optimize_result_video_menu_names`). The other rows keep their tuning screen's names, the only
+  menu that shows them.
+
+Mutants of these fixes, each applied, built a second after the edit and run (`TEST_ARGS="vidrules_optimize
+optimize"`, `tests/check-video-menu.sh`, or for the conversion a `-fsanitize=undefined` build of `vidrules.c`
+with the test's input); all 21 killed: `Optimize_MenuRunning` without the menu's mark; the rows before without
+`RTPreset_ValueOk`; OPEN not taking the rows again; keep loading the whole file; the saved name not recorded,
+and not cleared by the next run; `RTPreset_ValueOk` accepting anything; `RTPreset_LoadSet` writing nothing;
+no saved line; no range check before the conversion, its high bound short by one, its low bound past the
+minimum; the scale, the scaler's values and its label by the tuning names; `M_Menu_Main_f` over a console run;
+a refused push leaving the result on B, or marked open; the scale's "custom", the scaler's names and the
+scale's names not taken from `vidrules.c`.
 
 ## Proof
 
@@ -80,7 +126,8 @@ and deleted; none is kept.
   the main menu already pauses a demo).
 - At the end the screen opened by itself (`key_dest 3, depth 1, cursor 0 'keep the result'`): "target 60 fps
   (16.7 ms, p95): met", start and result 1.1 ms, "it changes 2 settings; in use: the result (after)",
-  "scaler: none -> spatial", "MetalFX scale: 0.00 -> 1.00". Flip gave `rt_ab: A: your settings` and "in use:
+  "scaler: none -> spatial", "MetalFX scale: 0.00 -> 1.00" (since the review these read "MetalFX scaler:
+  off -> spatial" and "MetalFX scale: auto -> full"). Flip gave `rt_ab: A: your settings` and "in use:
   your settings (before)"; Esc left `r_rt_ab` empty, as before the run.
 - A console run opened nothing. "review" on the optimizer's page opened the screen and put the result on B
   again; keep printed `rt_preset: loaded optimized, 2 changed`, left `r_rt_ab` empty, and the screen said
