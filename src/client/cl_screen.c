@@ -508,7 +508,8 @@ SCR_DrawOptimize(void)
 	n = VidRules_OptimizeText(&in, lines);
 	for (int i = 0; i < n; i++)
 	{
-		DrawStringScaled(scale * 8, scale * (8 + 10 * i), lines[i], scale);
+		/* below the console's notify lines */
+		DrawStringScaled(scale * 8, scale * (48 + 10 * i), lines[i], scale);
 	}
 }
 

@@ -1553,8 +1553,8 @@ OptRes_Build(void)
 		s_optres_items[i].generic.y = 10 * (n + 1 + i);
 		RTSetRule(&s_optres_items[i].generic, VidRules_OptimizeChoice(i, &in));
 	}
-	/* flipping shows the difference in the view behind, where there is one */
-	s_optres_menu.keepview = (cls.state == ca_active);
+	/* flipping shows the difference in the view behind, where there is one; dimmed for the rest, to be read */
+	s_optres_menu.keepview = (cls.state == ca_active) && rows && !in.kept;
 }
 
 static void
