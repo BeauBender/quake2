@@ -1896,6 +1896,55 @@ PresentationInit(int y)
 	PresentationRule();
 }
 
+/*
+ * The performance display (TASK334, vidrules.h): live, never at apply.
+ * Every value is shown; the Metal HUD off ref_metal carries its reason in
+ * its name and the status bar, and choosing it writes nothing.
+ */
+static menulist_s s_perf_list;
+static char s_perf_text[VIDPERF_COUNT][48];
+static const char *s_perf_names[VIDPERF_COUNT + 1];
+
+static void
+PerfDisplayChanged(void *unused)
+{
+	const vidrule_t r = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer);
+	float showfps, hud;
+
+	s_perf_list.generic.statusbar = r.text;
+	if (r.enabled)
+	{
+		VidRules_PerfValues(s_perf_list.curvalue, &showfps, &hud);
+		Cvar_SetValue("cl_showfps", showfps);
+		Cvar_SetValue("metal_hud", hud);
+	}
+}
+
+static void
+PerfDisplayInit(int y)
+{
+	for (int m = 0; m < VIDPERF_COUNT; m++)
+	{
+		const vidrule_t r = VidRules_PerfMode(m, s_built_renderer);
+
+		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
+			VidRules_PerfName(m), r.text);
+		s_perf_names[m] = s_perf_text[m];
+	}
+	s_perf_names[VIDPERF_COUNT] = NULL;
+
+	memset(&s_perf_list, 0, sizeof(s_perf_list));
+	s_perf_list.generic.type = MTYPE_SPINCONTROL;
+	s_perf_list.generic.name = "performance display";
+	s_perf_list.generic.x = 0;
+	s_perf_list.generic.y = y;
+	s_perf_list.generic.callback = PerfDisplayChanged;
+	s_perf_list.itemnames = s_perf_names;
+	s_perf_list.curvalue = VidRules_PerfIndex(Cvar_VariableValue("cl_showfps"),
+			Cvar_VariableValue("metal_hud"));
+	s_perf_list.generic.statusbar = VidRules_PerfMode(s_perf_list.curvalue, s_built_renderer).text;
+}
+
 /* the presentation at apply: written when it changed to a mode that applies, then a vid_restart */
 static qboolean
 PresentationApply(void)
@@ -2597,6 +2646,9 @@ VID_MenuInit(void)
 	/* the presentation (TASK183): every mode shown, greyed with its reason */
 	PresentationInit(y += 10);
 
+	/* the performance display (TASK334): every value shown, the Metal HUD greyed with its reason off ref_metal */
+	PerfDisplayInit(y += 10);
+
 	s_defaults_action.generic.type = MTYPE_ACTION;
 	s_defaults_action.generic.name = "reset to default";
 	s_defaults_action.generic.x = 0;
@@ -2634,6 +2686,7 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_opengl_menu, (void *)&s_ropts_action);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_rt_action);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_pres_list);
+	Menu_AddItem(&s_opengl_menu, (void *)&s_perf_list);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_defaults_action);
 	Menu_AddItem(&s_opengl_menu, (void *)&s_apply_action);
 
