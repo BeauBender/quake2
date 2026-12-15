@@ -3,12 +3,13 @@
 Decision record: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md).
 Cards: TASK202 (#694, this plan), TASK203 (#695, the search and the
 `optimize` command), TASK204 (#696, the menu screen), TASK205 (#697,
-starting points per device class, waiting on the owner). Related plans:
+starting points per device class, waiting on the owner), TASK332 (#1270,
+the result screen). Related plans:
 [HDR output](hdr-output.md), [the presentation modes](presentation-modes.md)
 and [the ray-tracing design](metal-raytracing-design.md) (section 8).
 
 Status: partly built. Merged: the search and the `optimize` command (TASK203, #695) and the
-menu screen (TASK204, #696), and the result screen (TASK332, section 5.4). Open: the starting points by device class (TASK205, #697) and the
+menu screen (TASK204, #696), and the result screen (TASK332, #1270, section 5.4). Open: the starting points by device class (TASK205, #697) and the
 command's follow-ups (TASK207, #718). This document itself changes no code, no pin and no default.
 Every pointer below names a file and a symbol, checked on `main` at
 `ad159234`. Line numbers are left out on purpose: they move.
@@ -530,18 +531,24 @@ are pure, `VidRules_OptimizeText`, `VidRules_OptimizeChanges` and
   and marks the screen due; the next `Optimize_Tick` (`CL_Frame`, after
   `Cbuf_Execute`, in every connection state) calls the show hook that
   `M_Init` set. A refusal of the menu's run, a failure and a cancel open
-  the same screen with the reason. A console run opens nothing.
+  the same screen with the reason; a failure that had trials also names
+  the preset its closest result was saved as. A console run opens nothing.
 - **What it shows.** The target and whether it was met; the first timed
   trial's statistic (every ranked setting at its top, section 4.1) as
   "start" and the result's, each as a frame time and a rate. The
   player's own settings are not timed, so the start is not their frame
   rate. Then each preset row the result changes, by its menu label,
   with the player's value and the result's as the menu names them
-  (on/off, a choice's step, a value's format), or "nothing to change".
-  The rows are taken when the result is published: A as `PublishSet`
-  reads it, B as published.
-- **The choices.** "keep the result" is `rt_preset load <name>` and then
-  the B side and A/B state from before the run; "flip before / after" is
+  (on/off, a choice's step, a value's format; the MetalFX scaler and
+  scale as Video options names them, "MetalFX scaler", "auto" to "full"),
+  or "nothing to change". The rows are taken when the result is published
+  and again at each "review": A as `PublishSet` reads it (a value a preset
+  may not hold is the row's default), B as published.
+- **The choices.** "keep the result" writes the result's own rows (those
+  the optimizer turned) as B shows them, as `rt_preset load <name>` would,
+  but leaves every other row as it is now, which may differ from the file
+  after a later change (`RTPreset_LoadSet`), and then puts back the B side
+  and A/B state from before the run; "flip before / after" is
   `rt_ab`; "go back" puts back the B side and A/B state from before the
   run (`Optimize_Choose`). The screen says which side is in use. Every
   way out but keep (Esc, the console, a disconnect, a new menu stack) runs
@@ -550,13 +557,17 @@ are pure, `VidRules_OptimizeText`, `VidRules_OptimizeChanges` and
   archived and A was never written.
 - **During a run.** A line at the top left of the 3D view gives the
   trial, the cap and how to cancel, drawn alike in the probe and every
-  trial. Esc opens the main menu with this screen over it, showing the
-  same and "cancel the run".
+  trial. During the menu's run Esc opens the main menu with this screen
+  over it, showing the same and "cancel the run" (`Optimize_MenuRunning`);
+  during a console run only the main menu, for the screen's close hook at
+  the run's end would take that run's result off B.
 - **Opening it again.** "review" on the optimizer's page opens it while
   a run has ended (`have_ended`), and puts the result on B again unless
   it was kept. The last result is held in memory only, not written: the
   B side it flips is not saved over a restart either (`RTPreset_Init`
-  starts on A), and `rt_preset load <name>` still accepts it then.
+  starts on A), and `rt_preset load <name>` still accepts it then. A
+  menu stack that is full refuses the screen; it is then not open, and
+  the result is taken off B again.
 - **The console** prints the same lines as before.
 
 ## 6. Applying the result without overwriting the player's settings
@@ -684,8 +695,9 @@ The question decides TASK205, and only TASK205:
 | Stage | Card | Files | Tests | Acceptance |
 |---|---|---|---|---|
 | 1. The search and the command | TASK203 (#695) | `src/client/menu/optsearch.c`, `header/optsearch.h` (new: the pure search); `src/client/menu/optimize.c` (new: the command, the cvars, the trials); `rtpreset.c` and `header/vidrules.h` (publish a given set as B; save a given set); `vidrules.c` (`r_metalfx_scale` as a preset row); `rm_fxscene.c` (`r_metalfx_scale` through `RM_Effect`); `rm_main.c` (`metal_presented`, `metal_rt_cost`); `cl_view.c`, `cl_network.c` (one call each, only while a run is on); `menu.c` (the init beside `RTPreset_Init`); `Makefile` (the client and `TEST_OBJS`, beside `rtpreset.o` and `vidrules.o`, against `tests/unit/stub_client.c`); `doc/040_cvarlist.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_optsearch.c`, `test_optimize.c` (new), `test_rtpreset.c` (the row list), `test_vidrules.c` (the tuning item count grows by one, for the `r_metalfx_scale` row), pins in `tests/pins/unit/`: meeting the target keeps the most of the highest-ranked; missing gives up the lowest first, the dearest step first by the hints; nothing meets gives the closest with its limit line; the first candidate meeting the target ends the run at one round; a `resolution` step below 1 forces `r_metalfx` to 1 and a candidate is looked up by its coupled values; the worked trace of section 4.2 gives its ten rows; a trial passes when `stat <= target`; deterministic run twice; each cap stops with the best so far; warm-up frames are left out; a false capability is never tried and the report says why; under each presentation (Enhanced, Retro and Ray traced) the rows of its table are left untried with the reason "set by the presentation", Ray traced's being `r_rt_direct` 1, `r_rt_shadows`, `r_rt_sun` and `r_rt_ao` 0 and `r_rt_water` 1; cancel and each failure put back B and A/B, and no tuning cvar is written; a preset without the `r_metalfx_scale` line loads as before | the tests first and failing; one manual run on a bare-metal Mac with the report's lines in `docs/runbook/TASK203.md` and A unchanged; every pin unchanged; no frame rate is a criterion |
-| 2. The menu | TASK204 (#696) | `src/client/menu/videomenu.c` (the Optimize screen and its entry under Video options); `vidrules.c`, `header/vidrules.h` (its rules) | `tests/unit/test_vidrules.c`: each item's rule; a false capability greys its priority with its reason; another renderer greys every item with "the optimizer turns the Metal renderer's settings"; run greyed during a run, cancel when none; review, save, flip and accept greyed until a result exists; the item count is the same under every renderer and capability | a manual walk on a bare-metal Mac: rank, set a target, run, cancel, run again, review, flip A and B, save under a name, accept; console lines in its runbook, no frames committed; A unchanged before accept |
+| 2. The menu | TASK204 (#696) | `src/client/menu/videomenu.c` (the Optimize screen and its entry under Video options); `vidrules.c`, `header/vidrules.h` (its rules) | `tests/unit/test_vidrules.c`: each item's rule; a false capability greys its priority with its reason; another renderer greys every item with "the optimizer turns the Metal renderer's settings"; run greyed during a run, cancel when none; save, flip and accept greyed until a result exists, and review until a run has ended (live after any end since TASK332); the item count is the same under every renderer and capability | a manual walk on a bare-metal Mac: rank, set a target, run, cancel, run again, review, flip A and B, save under a name, accept; console lines in its runbook, no frames committed; A unchanged before accept |
 | 3. Starting points per device class | TASK205 (#697) | waits on section 9; if the answer is yes: the table in `optsearch.c` or a data file beside it, its source rows here | `tests/unit/test_optsearch.c`: with an entry the search starts from it; without one as before; the same inputs give the same result | the owner's answer recorded in the card and this plan first; nothing greyed or hidden by device class |
+| 4. The result screen | TASK332 (#1270) | `src/client/menu/optimize.c` (how a run ended, `Optimize_View`, `Optimize_Choose`, `Optimize_MenuRunning`); `videomenu.c` (`M_Menu_OptimizeResult_f`); `vidrules.c`, `header/vidrules.h` (its texts, the rows it changes, its items); `menu.c` (the screen over the main menu during the menu's run); `cl_screen.c` (the in-run line); `doc/030_configuration.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_vidrules.c`: the lines of each outcome, a failed run naming the preset it saved, the changed rows by their Video options names, a value past the steps or too large for an int shown as it is, the four items; `tests/unit/test_optimize.c`: the menu's run shows its screen on the next tick and a console run does not, back and keep and open, keep after a later review leaving a row the player changed, before read as B reads it; `tests/menu/`: the screen's items and close hook, a refused push, the screen over the main menu only for the menu's run | the tests first and failing; a run from the menu on a Mac ends on the screen, flip shows the difference, back puts back B, keep writes the result's rows; console lines and what was seen in `docs/runbook/TASK332.md` |
 
 Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.

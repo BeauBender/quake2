@@ -52,19 +52,23 @@ Ray tracing > optimizer... ranks what matters to you and sets a target
 frame rate, then "run" plays a benchmark that ends the current game
 (the `optimize` command in `050_commands.md`). While it runs, a line at
 the top left says which trial is playing and the most there will be;
-Esc opens the optimizer's screen over the main menu, where "cancel the
-run" stops it and changes nothing. When the run ends, the result screen
+Esc opens the optimizer's screen over the main menu (for a run started
+from this page; a run typed at the console shows only the main menu),
+where "cancel the run" stops it and changes nothing. When the run ends, the result screen
 opens by itself. It shows the target and whether it was met, the frame
 time and rate of the first trial (every ranked setting at its top) and
 of the result, and each setting the result changes, with its menu name,
 your value and the result's, or "nothing to change". "flip before /
 after" shows your settings or the result, and the screen says which is
-in use; "keep the result" makes it your settings (the preset
+in use; "keep the result" writes the settings the result changes, as
+flip showed them, and leaves the others as they are (the preset
 `before-optimize` undoes that); "go back", Esc, or leaving the screen
 any other way puts everything back as it was before the run, and a quit
 keeps nothing either. A run that failed or was cancelled opens the same
-screen with the reason, and your settings as they were. "review" on the
-optimizer's page opens the last result again until the game quits.
+screen with the reason, and your settings as they were; a failed run
+that had timed trials names the preset its closest result was saved as.
+"review" on the optimizer's page opens the last result again until the
+game quits.
 
 
 ## Choosing a Sound System
