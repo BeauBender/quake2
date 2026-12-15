@@ -276,6 +276,57 @@ its own. A controller of another kind gets the Xbox names. The touch
 controls and a page shown with no controller keep the SDL names
 (`BTN_SOUTH`); `joy_labels` chooses the names by hand.
 
+## Keyboard
+
+The controls menu is to offer two keyboard presets (TASK337); this section
+is their tables, which *src/client/input/keypreset.c* holds and
+*tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
+and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
+as before. It covers the keyboard and mouse keys, but not Esc, `` ` ``, `~`
+and `^` (the menu and the console), nor the controller's buttons.
+
+WASD with mouse look:
+
+| key | command | action |
+|---|---|---|
+| `w` | `+forward` | walk forward |
+| `s` | `+back` | walk back |
+| `a` | `+moveleft` | strafe left |
+| `d` | `+moveright` | strafe right |
+| Space | `+moveup` | jump |
+| `c` | `+movedown` | crouch |
+| Mouse 1 | `+attack` | attack |
+| Shift | `+speed` | run or walk |
+| wheel up | `weapnext` | next weapon |
+| wheel down | `weapprev` | previous weapon |
+| `q` | `weaplast` | the last weapon |
+| `e` | `invuse` | use the selected item |
+| Tab | `inven` | inventory |
+| `[` | `invprev` | previous item |
+| `]` | `invnext` | next item |
+
+Classic Quake II, the keys of the original `default.cfg` (the file is game
+data and is not copied here):
+
+| key | command | action |
+|---|---|---|
+| up arrow | `+forward` | walk forward |
+| down arrow | `+back` | walk back |
+| left arrow | `+left` | turn left |
+| right arrow | `+right` | turn right |
+| `,` | `+moveleft` | strafe left |
+| `.` | `+moveright` | strafe right |
+| `a` | `+moveup` | jump |
+| `c` | `+movedown` | crouch |
+| Ctrl | `+attack` | attack |
+| Shift | `+speed` | run or walk |
+| Alt | `+strafe` | strafe with the arrows |
+| `/` | `weapnext` | next weapon |
+| Tab | `inven` | inventory |
+| Enter | `invuse` | use the selected item |
+| `[` | `invprev` | previous item |
+| `]` | `invnext` | next item |
+
 ## Compiling from source
 
 The build is GNU Make with the toolchain that comes with Xcode (or the Xcode
