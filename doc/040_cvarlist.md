@@ -907,9 +907,11 @@ has) is not drawn.
   `0`. A layer the setting never turned on is left as it is, so the HUD
   of `MTL_HUD_ENABLED=1` still shows. Saved with the configuration (kept
   under every renderer, used by the Metal renderer only); applies from
-  the next frame, without a restart. The HUD is drawn when the frame is
-  presented, after the readback, so screenshots and the pins do not show
-  it. The video menu's "performance display" and the
+  the next frame, without a restart. The HUD shows the GPU model, the
+  resolution and frame timings, so it appears in screenshots the system
+  takes of the window and in streams or recordings of it. The engine's
+  `screenshot` command and the pins read the renderer's own colour
+  target, and pins taken with it on showed no change. The video menu's "performance display" and the
   `perfdisplay_next` command set it together with `cl_showfps`.
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
