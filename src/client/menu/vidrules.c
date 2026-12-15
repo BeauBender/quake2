@@ -1378,7 +1378,258 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 	return (vidrule_t){ 1, "the display's extended range; next frame" };
 }
 
-int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]) { return 0; }
-int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n, char lines[][VIDOPTRES_LINELEN], int max) { return 0; }
-const char *VidRules_OptimizeChoiceLabel(int choice) { return NULL; }
-vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in) { return (vidrule_t){ 0, "" }; }
+/* TASK332: the optimizer's result screen */
+static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
+	"keep the result", "flip before / after", "cancel the run", "go back"
+};
+
+/* text from line *n on, wrapped at the last space that fits; *n is the next line after */
+static void
+OptResLine(char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN], int *n, const char *text)
+{
+	while (*n < VIDOPTRES_LINES && text && *text)
+	{
+		size_t len = strlen(text);
+
+		if (len >= VIDOPTRES_LINELEN)
+		{
+			len = VIDOPTRES_LINELEN - 1;
+			while (len > 0 && text[len] != ' ')
+			{
+				len--;
+			}
+			if (!len)
+			{
+				len = VIDOPTRES_LINELEN - 1;
+			}
+		}
+		memcpy(lines[*n], text, len);
+		lines[*n][len] = '\0';
+		(*n)++;
+		text += len;
+		while (*text == ' ')
+		{
+			text++;
+		}
+	}
+}
+
+int
+VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
+{
+	char buf[160], stat[8];
+	int n = 0;
+
+	switch (in ? in->outcome : VIDOPTRES_NONE)
+	{
+		case VIDOPTRES_RUNNING:
+			if (in->trial > 0)
+			{
+				snprintf(buf, sizeof(buf), "optimizer: trial %d of at most %d", in->trial, in->rounds);
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "optimizer: the probe (untimed), then at most %d trials", in->rounds);
+			}
+			OptResLine(lines, &n, buf);
+			OptResLine(lines, &n, "to stop it: Esc, then cancel the run; nothing changes");
+			return n;
+		case VIDOPTRES_MET:
+		case VIDOPTRES_NOTMET:
+			if (in->stat > 0)
+			{
+				snprintf(stat, sizeof(stat), "p%d", in->stat);
+			}
+			else
+			{
+				snprintf(stat, sizeof(stat), "mean");
+			}
+			snprintf(buf, sizeof(buf), "target %.0f fps (%.1f ms, %s): %s", 1000.0f / in->target_ms, in->target_ms,
+				stat, (in->outcome == VIDOPTRES_MET) ? "met" : "not met; the closest");
+			OptResLine(lines, &n, buf);
+			if (in->start_ms > 0)
+			{
+				snprintf(buf, sizeof(buf), "start: %.1f ms (%.0f fps), all ranked at their top", in->start_ms,
+					1000.0f / in->start_ms);
+				OptResLine(lines, &n, buf);
+			}
+			snprintf(buf, sizeof(buf), "result: %.1f ms (%.0f fps)", in->result_ms,
+				(in->result_ms > 0) ? 1000.0f / in->result_ms : 0.0f);
+			OptResLine(lines, &n, buf);
+			if (in->kept)
+			{
+				OptResLine(lines, &n, "kept; the preset before-optimize undoes it");
+			}
+			else if (!in->nchanges)
+			{
+				OptResLine(lines, &n, "nothing to change: the result is your settings");
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "it changes %d setting%s; in use: %s", in->nchanges,
+					(in->nchanges == 1) ? "" : "s", in->side ? "the result (after)" : "your settings (before)");
+				OptResLine(lines, &n, buf);
+			}
+			return n;
+		case VIDOPTRES_FAILED:
+			OptResLine(lines, &n, "the run failed:");
+			OptResLine(lines, &n, in->why);
+			OptResLine(lines, &n, "your settings are as they were");
+			return n;
+		case VIDOPTRES_CANCELLED:
+			OptResLine(lines, &n, "the run was cancelled");
+			OptResLine(lines, &n, "your settings are as they were");
+			return n;
+		default:
+			OptResLine(lines, &n, "no run has ended yet");
+			return n;
+	}
+}
+
+/* a value read as a number, 0 when it is not one */
+static int
+OptResNumber(const char *v, float *f)
+{
+	char *end;
+
+	if (!v || !v[0])
+	{
+		return 0;
+	}
+	*f = strtof(v, &end);
+	return *end == '\0' && isfinite(*f);
+}
+
+/* a row's value as its menu shows it: on/off for a switch, the step's name for a choice, else its format */
+static void
+OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
+{
+	float f;
+	int count = 0;
+
+	if (!OptResNumber(v, &f))
+	{
+		snprintf(buf, len, "%s", v ? v : "");
+		return;
+	}
+	if (c->choices)
+	{
+		int i;
+
+		while (c->choices[count])
+		{
+			count++;
+		}
+		if (!strcmp(c->cvar, "r_rt_ao_scale"))
+		{
+			i = VidRules_AOScaleIndex(f);
+		}
+		else if (!strcmp(c->cvar, "r_rt_ao_rays"))
+		{
+			i = VidRules_AORaysIndex(f);
+		}
+		else
+		{
+			i = (int)floorf(f - c->min + 0.5f);
+		}
+		if (i >= 0 && i < count)
+		{
+			snprintf(buf, len, "%s", c->choices[i]);
+			return;
+		}
+	}
+	else if (c->effect < 0 && c->max == 0)
+	{
+		snprintf(buf, len, "%s", (f != 0) ? "on" : "off");
+		return;
+	}
+	else if (c->format)
+	{
+		snprintf(buf, len, c->format, f);
+		return;
+	}
+	snprintf(buf, len, "%s", v);
+}
+
+int
+VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
+	char lines[][VIDOPTRES_LINELEN], int max)
+{
+	int count = 0;
+
+	for (int i = 0; i < n; i++)
+	{
+		const vidrt_control_t *c = PresetRow(i);
+		char b[RTPRESET_MAXVALUE], a[RTPRESET_MAXVALUE];
+		float fb, fa;
+
+		if (!c || !before[i] || !after[i])
+		{
+			continue;
+		}
+		if ((OptResNumber(before[i], &fb) && OptResNumber(after[i], &fa)) ? (fabsf(fb - fa) < 1e-4f) :
+			!strcmp(before[i], after[i]))
+		{
+			continue;
+		}
+		if (count < max)
+		{
+			OptResValue(c, before[i], b, sizeof(b));
+			OptResValue(c, after[i], a, sizeof(a));
+			snprintf(lines[count], VIDOPTRES_LINELEN, "%s: %s -> %s", c->label, b, a);
+		}
+		count++;
+	}
+	return count;
+}
+
+const char *
+VidRules_OptimizeChoiceLabel(int choice)
+{
+	return (choice >= 0 && choice < VIDOPTRES_NCHOICES) ? optres_labels[choice] : NULL;
+}
+
+vidrule_t
+VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
+{
+	const int result = in && (in->outcome == VIDOPTRES_MET || in->outcome == VIDOPTRES_NOTMET);
+
+	if (!in || choice < 0 || choice >= VIDOPTRES_NCHOICES)
+	{
+		return (vidrule_t){ 0, "not an item of this screen" };
+	}
+	switch (choice)
+	{
+		case VIDOPTRES_CANCEL:
+			return (in->outcome == VIDOPTRES_RUNNING) ? (vidrule_t){ 1, "stops the run; nothing changes" } :
+				(vidrule_t){ 0, "no run is on" };
+		case VIDOPTRES_BACK:
+			if (in->outcome == VIDOPTRES_RUNNING)
+			{
+				return (vidrule_t){ 1, "back to the run" };
+			}
+			return (result && !in->kept) ? (vidrule_t){ 1, "puts back your settings as before the run" } :
+				(vidrule_t){ 1, "closes this screen" };
+		default:
+			break;
+	}
+	/* keep and flip */
+	if (in->outcome == VIDOPTRES_RUNNING)
+	{
+		return (vidrule_t){ 0, "a run is on" };
+	}
+	if (!result)
+	{
+		return (vidrule_t){ 0, "no result to keep" };
+	}
+	if (in->kept)
+	{
+		return (vidrule_t){ 0, "kept; the preset before-optimize undoes it" };
+	}
+	if (!in->nchanges)
+	{
+		return (vidrule_t){ 0, "nothing to change" };
+	}
+	return (choice == VIDOPTRES_KEEP) ? (vidrule_t){ 1, "makes the result your settings" } :
+		(vidrule_t){ 1, "shows your settings or the result; writes none" };
+}
