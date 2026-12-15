@@ -25,6 +25,18 @@ Asked for by the owner: an easy switch for the frame counter, or for Apple's Met
   `tests/unit/test_cl_screen.c`; the menu item in `tests/menu/videomenu_test.c`.
 - Nothing is gated on performance (decision 0014): the HUD only shows numbers.
 
+## Proof
+
+Red, 13114f6d4 (the tests against stubs), `make test TEST_ARGS=vidrules_perf`: `yq2test: 4 tests, 4 failed`.
+Green from the next commit.
+
+15 mutants of the rules in `vidrules.c`, each built and run with `make test TEST_ARGS=perf`; 14 killed: the HUD
+for any non-zero `metal_hud`; the HUD test dropped; the finite test dropped; each boundary of `cl_showfps` (`<= 1`,
+`<= 2`); the name's range test dropped; FPS with details writing 2; the HUD keeping the FPS text; the values'
+range clamp dropped; the mode's range test and its renderer test dropped; the step's range clamp dropped, the
+availability ignored, and the step that stays put. The survivor changes `VidRules_PerfNext`'s last return, which
+is not reached: off is always available, so the loop returns first.
+
 ## What Apple documents
 
 From Apple's documentation (developer.apple.com, read 2026-12-15):
