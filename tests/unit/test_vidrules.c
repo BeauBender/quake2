@@ -1668,3 +1668,17 @@ TEST(vidrules_optimize_result_choices)
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
 }
+
+/* TASK332: review opens the last run's result screen, also once its result is off B (a run ended, failed or cancelled) */
+TEST(vidrules_optimize_review_opens_the_last_result)
+{
+	vidopt_in_t in = opt_caps();
+
+	in.have_ended = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
+	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "opens the last run's result screen");
+	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 0);   /* flip, save and accept still need the result on B */
+	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 0);
+	in.running = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
+}

@@ -225,6 +225,7 @@ void M_ForceMenuOff(void) { }
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
+void M_Menu_OptimizeResult_f(void);
 
 /* TASK204: the optimizer screen's view of the B side and its save (rtpreset.c), which the test sets and reads */
 static rtpreset_state_t opt_state_b;
@@ -243,6 +244,23 @@ Optimize_Result(char *name, size_t len)
 	}
 	return opt_result[0] != '\0';
 }
+/* TASK332: optimize.c's side of the result screen, which the test sets and reads */
+static vidoptres_in_t res_view;
+static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
+static int res_rows, res_from_menu, res_choices[4];
+void Optimize_FromMenu(void) { res_from_menu++; }
+int
+Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
+{
+	*in = res_view;
+	for (int i = 0; i < res_rows; i++)
+	{
+		before[i] = res_before[i];
+		after[i] = res_after[i];
+	}
+	return res_rows;
+}
+int Optimize_Choose(int choice) { res_choices[choice]++; return 1; }
 int
 RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
 {
@@ -2011,6 +2029,7 @@ test_optimizer_screen(void)
 		"the benchmark ENDS the current game: select run again to start, Esc to stay"), "no warning");
 	Menu_SelectItem(om);
 	CHECK(!strcmp(cbuf_last, "optimize run optimized\n"), "the second select queued %s", cbuf_last);
+	CHECK(res_from_menu == 1, "the run was not marked as the menu's (%d)", res_from_menu);
 	CHECK(Writes("optimize_target") == 1, "the target was written %d times", Writes("optimize_target"));
 
 	/* a run on: run greyed, cancel live and queues the command */
@@ -2074,10 +2093,14 @@ test_optimizer_screen(void)
 	{
 		CHECK(!(OptItem(om, names[i])->flags & QMF_GRAYED), "%s greyed with a result", names[i]);
 	}
+	/* TASK332: review opens the result screen, and its result on B again */
 	cbuf_last[0] = '\0';
 	(void)OptItem(om, "review");
 	Menu_SelectItem(om);
-	CHECK(!strcmp(cbuf_last, "optimize report\n"), "review queued %s", cbuf_last);
+	CHECK(menu != om && !cbuf_last[0] && res_choices[OPTCHOICE_OPEN] == 1, "review: %s, open %d", cbuf_last,
+		res_choices[OPTCHOICE_OPEN]);
+	menu->close(menu);
+	menu = om;
 	(void)OptItem(om, "flip A and B");
 	Menu_SelectItem(om);
 	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "flip queued %s", cbuf_last);
@@ -2105,6 +2128,80 @@ test_optimizer_screen(void)
 	CHECK(OptItem(om, "run")->flags & QMF_GRAYED && OptItem(om, "save result")->flags & QMF_GRAYED, "a bad name");
 	opt_state_b.bname[0] = '\0';
 	opt_state_b.side = 0;
+}
+
+/*
+ * TASK332: the result screen. Its four items greyed by the rules, keep and flip as optimize.c's choices, cancel
+ * queued, and the close hook (every way out) going back; it is pushed once however often it is asked for.
+ */
+static void
+test_optimizer_result_screen(void)
+{
+	menuframework_s *rm;
+	char buf[VIDOPTRES_LINELEN];
+
+	memset(res_choices, 0, sizeof(res_choices));
+	memset(&res_view, 0, sizeof(res_view));
+	res_view.outcome = VIDOPTRES_MET;
+	res_view.target_ms = 16.0f;
+	res_view.result_ms = 10.0f;
+	res_view.nchanges = 1;
+	res_view.side = 1;
+	res_rows = VidRules_PresetNum();
+	for (int i = 0; i < res_rows; i++)
+	{
+		res_before[i] = res_after[i] = "1";
+	}
+	res_after[0] = "0";
+
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	rm = menu;
+	CHECK(rm && rm->nitems == VIDOPTRES_NCHOICES && rm->close, "the result screen did not open");
+	CHECK(res_choices[OPTCHOICE_OPEN] == 1, "opening did not put the result on B");
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == NULL, "the screen was pushed twice");
+	rm->draw(rm);
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		const menucommon_s *c = rm->items[i];
+		const vidrule_t r = VidRules_OptimizeChoice(i, &res_view);
+
+		CHECK(!strcmp(c->name, VidRules_OptimizeChoiceLabel(i)) && !(c->flags & QMF_GRAYED) == r.enabled &&
+			!strcmp(c->statusbar, r.text), "item %d: %s", i, c->name);
+	}
+	snprintf(buf, sizeof(buf), "%s", VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP));
+	(void)OptItem(rm, buf);
+	Menu_SelectItem(rm);
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP));
+	Menu_SelectItem(rm);
+	CHECK(res_choices[OPTCHOICE_KEEP] == 1 && res_choices[OPTCHOICE_FLIP] == 1, "keep %d, flip %d",
+		res_choices[OPTCHOICE_KEEP], res_choices[OPTCHOICE_FLIP]);
+	/* cancel is greyed with no run on: nothing queued */
+	cbuf_last[0] = '\0';
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL));
+	Menu_SelectItem(rm);
+	CHECK(!cbuf_last[0], "a greyed cancel queued %s", cbuf_last);
+
+	/* a run on: cancel live and queued; keep greyed and not called */
+	res_view.outcome = VIDOPTRES_RUNNING;
+	rm->draw(rm);
+	Menu_SelectItem(rm);
+	CHECK(!strcmp(cbuf_last, "optimize cancel\n"), "cancel queued %s", cbuf_last);
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP));
+	Menu_SelectItem(rm);
+	CHECK(res_choices[OPTCHOICE_KEEP] == 1, "a greyed keep was chosen");
+
+	/* every way out goes back; then it opens again */
+	rm->close(rm);
+	CHECK(res_choices[OPTCHOICE_BACK] == 1, "leaving did not go back");
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == rm, "the screen did not open again");
+	rm->close(rm);
+	res_rows = 0;
+	memset(&res_view, 0, sizeof(res_view));
 }
 
 /* ---- the pointer (TASK175 slice 2c-3) ---- */
@@ -2776,6 +2873,7 @@ main(void)
 	test_colorspace_choice_is_pending();
 	test_hdr_tuning_rows();
 	test_optimizer_screen();
+	test_optimizer_result_screen();
 	test_pointer_hits_every_type();
 	test_pointer_boxes_are_what_is_drawn();
 	test_pointer_press();

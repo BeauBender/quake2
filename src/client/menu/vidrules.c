@@ -625,7 +625,7 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			{
 				return busy;
 			}
-			return in->have_result ? (vidrule_t){ 1, "prints the report in the console" } : none;
+			return (in->have_result || in->have_ended) ? (vidrule_t){ 1, "opens the last run's result screen" } : none;
 		case VIDOPT_FLIP:
 			if (in->running)
 			{

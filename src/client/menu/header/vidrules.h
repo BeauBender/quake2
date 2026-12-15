@@ -447,9 +447,10 @@ typedef struct
  * reason else, pres_why likewise NULL where the presentation in use can be
  * chosen and VidRules_PresentationMode's reason else), target_err and
  * name_err (NULL when the target and the preset name parse, else why not),
- * running (Optimize_Running) and have_result (Optimize_Result: a run has
+ * running (Optimize_Running), have_result (Optimize_Result: a run has
  * finished and its result is still on B; a trial candidate or a preset the
- * player put on B is none).
+ * player put on B is none) and have_ended (TASK332: a run has ended, so
+ * review opens its result screen).
  * Another renderer greys every item with "the optimizer turns the Metal
  * renderer's settings". Run is greyed while a run is on and by a bad
  * target or name; cancel while none is on; review, flip, save and accept
@@ -487,6 +488,7 @@ typedef struct
 	const char *name_err;
 	int running;
 	int have_result;
+	int have_ended;   /* TASK332: a run has ended (or was refused), so its result screen has something to show */
 } vidopt_in_t;
 
 int VidRules_OptimizeNum(void);

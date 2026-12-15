@@ -8,7 +8,7 @@ starting points per device class, waiting on the owner). Related plans:
 and [the ray-tracing design](metal-raytracing-design.md) (section 8).
 
 Status: partly built. Merged: the search and the `optimize` command (TASK203, #695) and the
-menu screen (TASK204, #696). Open: the starting points by device class (TASK205, #697) and the
+menu screen (TASK204, #696), and the result screen (TASK332, section 5.4). Open: the starting points by device class (TASK205, #697) and the
 command's follow-ups (TASK207, #718). This document itself changes no code, no pin and no default.
 Every pointer below names a file and a symbol, checked on `main` at
 `ad159234`. Line numbers are left out on purpose: they move.
@@ -514,6 +514,51 @@ A failure after at least one trial reports the best result so far, and
 saves it only when one met the target or a closest result exists. A run
 never leaves a candidate on the B side.
 
+### 5.4 The result screen (TASK332)
+
+A run started from the menu ends on a screen, not at the console
+(`M_Menu_OptimizeResult_f` in `src/client/menu/videomenu.c`; its texts
+are pure, `VidRules_OptimizeText`, `VidRules_OptimizeChanges` and
+`VidRules_OptimizeChoice` in `vidrules.c`, tested in
+`tests/unit/test_vidrules.c`).
+
+- **When it opens.** The menu's run button calls `Optimize_FromMenu`
+  before it queues `optimize run`, so the next run is the menu's. The
+  benchmark ends in `CL_Disconnect` (`cl_network.c`), which calls
+  `Optimize_DemoEnd` and then `M_ForceMenuOff`, so a screen pushed there
+  would close at once. `Opt_End` (`optimize.c`) records how the run ended
+  and marks the screen due; the next `Optimize_Tick` (`CL_Frame`, after
+  `Cbuf_Execute`, in every connection state) calls the show hook that
+  `M_Init` set. A refusal of the menu's run, a failure and a cancel open
+  the same screen with the reason. A console run opens nothing.
+- **What it shows.** The target and whether it was met; the first timed
+  trial's statistic (every ranked setting at its top, section 4.1) as
+  "start" and the result's, each as a frame time and a rate. The
+  player's own settings are not timed, so the start is not their frame
+  rate. Then each preset row the result changes, by its menu label,
+  with the player's value and the result's as the menu names them
+  (on/off, a choice's step, a value's format), or "nothing to change".
+  The rows are taken when the result is published: A as `PublishSet`
+  reads it, B as published.
+- **The choices.** "keep the result" is `rt_preset load <name>` and then
+  the B side and A/B state from before the run; "flip before / after" is
+  `rt_ab`; "go back" puts back the B side and A/B state from before the
+  run (`Optimize_Choose`). The screen says which side is in use. Every
+  way out but keep (Esc, the console, a disconnect, a new menu stack) runs
+  the screen's close hook, which goes back. Nothing writes a setting but
+  keep. A quit with the screen open keeps nothing: `r_rt_ab` is not
+  archived and A was never written.
+- **During a run.** A line at the top left of the 3D view gives the
+  trial, the cap and how to cancel, drawn alike in the probe and every
+  trial. Esc opens the main menu with this screen over it, showing the
+  same and "cancel the run".
+- **Opening it again.** "review" on the optimizer's page opens it while
+  a run has ended (`have_ended`), and puts the result on B again unless
+  it was kept. The last result is held in memory only, not written: the
+  B side it flips is not saved over a restart either (`RTPreset_Init`
+  starts on A), and `rt_preset load <name>` still accepts it then.
+- **The console** prints the same lines as before.
+
 ## 6. Applying the result without overwriting the player's settings
 
 The precedent is TASK195's `rt_preset` (`src/client/menu/rtpreset.c`,
@@ -538,7 +583,8 @@ The optimizer:
 - **Saves the result as a named preset** in the `rt_preset save` format,
   and makes it B. The player flips A and B with `rt_ab`. That is the A/B.
 - **Accepting is the player's own `rt_preset load <name>`.** The optimizer
-  never calls it.
+  calls it only when the player picks "keep the result" on the result
+  screen (section 5.4).
 - **The undo.** `optimize undo` puts back the B side and A/B state from
   before the last run. The preset `before-optimize` (step 3) holds the
   player's values as they were, so `rt_preset load before-optimize` undoes

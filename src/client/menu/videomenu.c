@@ -1441,6 +1441,13 @@ OptMenu_Rules(void)
 	}
 	in.running = (Cvar_VariableValue("optimize_state") != 0);
 	in.have_result = OptResult(NULL, 0);
+	{
+		const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+		vidoptres_in_t res;
+
+		Optimize_View(&res, b, a);
+		in.have_ended = (res.outcome != VIDOPTRES_NONE && res.outcome != VIDOPTRES_RUNNING);
+	}
 
 	for (int i = 0; i < VIDOPT_COUNT; i++)
 	{
@@ -1498,12 +1505,153 @@ OptRun(void *unused)
 	s_opt_armed = 0;
 	Cvar_Set("optimize_target", s_opt_target.buffer);
 	Com_sprintf(cmd, sizeof(cmd), "optimize run %s\n", s_opt_name.buffer);
+	Optimize_FromMenu();   /* its end opens the result screen (TASK332) */
 	Cbuf_AddText(cmd);
 	M_ForceMenuOff();
 }
 
+/*
+ * The optimizer's result screen (TASK332; vidrules.h's vidoptres_t). It
+ * shows what the last run left, live: while a run is on, the trial and
+ * the cap; at its end, the target, the start and the result, and each
+ * setting the result changes. Keep is rt_preset load of the result, flip
+ * is rt_ab, and every way out but keep puts back the B side and A/B state
+ * from before the run (the close hook), so nothing is kept unchosen.
+ */
+#define OPTRES_SHOWN 6   /* the changed settings listed; more is one line "and N more" */
+
+static menuframework_s s_optres_menu;
+static menuaction_s s_optres_items[VIDOPTRES_NCHOICES];
+static char s_optres_lines[VIDOPTRES_LINES + OPTRES_SHOWN + 1][VIDOPTRES_LINELEN];
+static int s_optres_nlines;
+static int s_optres_open;
+
+/* the lines and the items' greying from the run as it is now; the items below the lines */
+static void
+OptRes_Build(void)
+{
+	const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
+	vidoptres_in_t in;
+	const int rows = Optimize_View(&in, before, after);
+	int n = VidRules_OptimizeText(&in, s_optres_lines);
+
+	if (rows && in.nchanges && !in.kept)
+	{
+		VidRules_OptimizeChanges(before, after, rows, &s_optres_lines[n], OPTRES_SHOWN);
+		if (in.nchanges > OPTRES_SHOWN)
+		{
+			snprintf(s_optres_lines[n + OPTRES_SHOWN], VIDOPTRES_LINELEN, "and %d more", in.nchanges - OPTRES_SHOWN);
+		}
+		n += (in.nchanges > OPTRES_SHOWN) ? OPTRES_SHOWN + 1 : in.nchanges;
+	}
+	s_optres_nlines = n;
+
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		/* past LCOLUMN_OFFSET: the labels start where the lines do */
+		s_optres_items[i].generic.x = (int)(-LCOLUMN_OFFSET * SCR_GetMenuScale());
+		s_optres_items[i].generic.y = 10 * (n + 1 + i);
+		RTSetRule(&s_optres_items[i].generic, VidRules_OptimizeChoice(i, &in));
+	}
+	/* flipping shows the difference in the view behind, where there is one */
+	s_optres_menu.keepview = (cls.state == ca_active);
+}
+
+static void
+OptResDo(void *self)
+{
+	const menuaction_s *a = (const menuaction_s *)self;
+
+	if (a->generic.flags & QMF_GRAYED)
+	{
+		return;
+	}
+	switch (a->generic.localdata[0])
+	{
+		case VIDOPTRES_KEEP:
+			Optimize_Choose(OPTCHOICE_KEEP);
+			break;
+		case VIDOPTRES_FLIP:
+			Optimize_Choose(OPTCHOICE_FLIP);
+			break;
+		case VIDOPTRES_CANCEL:
+			Cbuf_AddText("optimize cancel\n");
+			break;
+		default:
+			/* the close hook puts back the state before the run */
+			Default_MenuKey(&s_optres_menu, K_ESCAPE);
+			break;
+	}
+}
+
+static void
+OptResClose(menuframework_s *m)
+{
+	/* any way out but keep: the B side and A/B state as before the run (nothing when kept or none is on B) */
+	Optimize_Choose(OPTCHOICE_BACK);
+	s_optres_open = 0;
+}
+
+static void
+OptResDraw(menuframework_s *m)
+{
+	const float scale = SCR_GetMenuScale();
+	int x;
+
+	OptRes_Build();
+	Menu_Center(m);
+	x = (int)((viddef.width - VIDOPTRES_LINELEN * 8 * scale) / 2);
+	m->x = (x > 0) ? x : 0;
+	for (int i = 0; i < s_optres_nlines; i++)
+	{
+		Menu_DrawString(m->x, m->y + 10 * i, s_optres_lines[i]);
+	}
+	Default_MenuDraw(m);
+}
+
+/* the screen, from the optimizer's page, at the end of the menu's run (optimize.c's show hook) and while a run is on */
+void
+M_Menu_OptimizeResult_f(void)
+{
+	if (s_optres_open)
+	{
+		return;   /* shown already: it draws the run as it is now */
+	}
+	memset(&s_optres_menu, 0, sizeof(s_optres_menu));
+	s_optres_menu.banner = "m_banner_video";
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		menuaction_s *a = &s_optres_items[i];
+
+		memset(a, 0, sizeof(*a));
+		a->generic.type = MTYPE_ACTION;
+		a->generic.flags = QMF_LEFT_JUSTIFY;
+		a->generic.name = VidRules_OptimizeChoiceLabel(i);
+		a->generic.localdata[0] = i;
+		a->generic.callback = OptResDo;
+		Menu_AddItem(&s_optres_menu, (void *)a);
+	}
+	/* opened again: the result on B again, to flip and keep */
+	Optimize_Choose(OPTCHOICE_OPEN);
+	OptRes_Build();
+	/* the cursor on the first item that is live */
+	for (int i = VIDOPTRES_NCHOICES - 1; i >= 0; i--)
+	{
+		if (!(s_optres_items[i].generic.flags & QMF_GRAYED))
+		{
+			s_optres_menu.cursor = i;
+		}
+	}
+	Menu_Center(&s_optres_menu);
+	s_optres_menu.draw = OptResDraw;
+	s_optres_menu.key = Default_MenuKey;
+	s_optres_menu.close = OptResClose;
+	M_PushMenu(&s_optres_menu);
+	s_optres_open = 1;
+}
+
 static void OptCancel(void *unused) { if (!(s_opt_cancel.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize cancel\n"); } }
-static void OptReview(void *unused) { if (!(s_opt_review.generic.flags & QMF_GRAYED)) { Cbuf_AddText("optimize report\n"); } }
+static void OptReview(void *unused) { if (!(s_opt_review.generic.flags & QMF_GRAYED)) { M_Menu_OptimizeResult_f(); } }
 static void OptFlip(void *unused) { if (!(s_opt_flip.generic.flags & QMF_GRAYED)) { Cbuf_AddText("rt_ab\n"); } }
 
 /* the result, B, saved under the name in the field: the rows of B as they are, written to no setting */

@@ -68,6 +68,7 @@ static void M_Menu_AddressBook_f(void);
 static void M_Menu_StartServer_f(void);
 static void M_Menu_DMOptions_f(void);
 void M_Menu_Video_f(void);
+void M_Menu_OptimizeResult_f(void);   /* videomenu.c: the optimizer's result screen (TASK332) */
 static void M_Menu_Options_f(void);
 static void M_Menu_Keys_f(void);
 static void M_Menu_Joy_f(void);
@@ -732,6 +733,12 @@ M_Menu_Main_f(void)
 	Menu_AdjustCursor(&s_main, 1);
 
 	M_PushMenu(&s_main);
+
+	/* while the optimizer runs, its screen over the main menu: the trial, the cap and its cancel (TASK332) */
+	if (Optimize_Running() && (M_GetActiveMenu() == &s_main))
+	{
+		M_Menu_OptimizeResult_f();
+	}
 }
 
 /*
@@ -7045,6 +7052,7 @@ M_Init(void)
 	Cmd_AddCommand("playermodels", ListModels_f);
 	RTPreset_Init();   /* rt_preset and rt_ab (TASK195) */
 	Optimize_Init();   /* the settings optimizer's command and cvars (TASK203) */
+	Optimize_SetShow(M_Menu_OptimizeResult_f);   /* the end of the menu's run opens its result screen (TASK332) */
 
 	Cmd_AddCommand("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand("menu_game", M_Menu_Game_f);

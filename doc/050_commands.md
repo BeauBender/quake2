@@ -190,7 +190,8 @@ original clients (Vanilla Quake II) commands are still in place.
   `maxclients` is above 1, so the run fails at once ("timedemo is not 1")
   and puts everything back. A demo that did not reach its end marker, or
   an error while the demo starts, fails the run the same way, with its
-  own reason.
+  own reason. A run started from the menu ends on its result screen
+  (`030_configuration.md`); the console lines are the same either way.
 
 * **rt_ab [stock]**: Flips the Metal renderer between A, the player's
   own ray-tracing settings, and B, a second set: every tuning setting at
