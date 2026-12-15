@@ -1392,6 +1392,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_view.o \
 	src/client/input/gyro.o \
 	src/client/input/ingate.o \
+	src/client/input/keypreset.o \
 	src/client/input/padmap.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
@@ -2047,6 +2048,7 @@ endif
 # (cl_cinsize, cl_conback, cl_download, cl_entities, cl_network, cl_parse, cl_prediction,
 # cl_screen, the input gate input/ingate.c, the touch layer input/touch.c,
 # the controller's default mapping and button names input/padmap.c,
+# the keyboard presets' tables input/keypreset.c,
 # the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
 # the upscaler's checks and pixel arithmetic cl_upscale, the sound
@@ -2102,6 +2104,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_screen.o \
 	$(TESTDIR)/src/client/cl_upscale.o \
 	$(TESTDIR)/src/client/input/ingate.o \
+	$(TESTDIR)/src/client/input/keypreset.o \
 	$(TESTDIR)/src/client/input/padmap.o \
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
