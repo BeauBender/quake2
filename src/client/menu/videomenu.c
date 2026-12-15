@@ -1647,6 +1647,12 @@ M_Menu_OptimizeResult_f(void)
 	s_optres_menu.key = Default_MenuKey;
 	s_optres_menu.close = OptResClose;
 	M_PushMenu(&s_optres_menu);
+	if (M_GetActiveMenu() != &s_optres_menu)
+	{
+		/* refused (a full menu stack): not open, so its close hook will not run; the result off B again */
+		Optimize_Choose(OPTCHOICE_BACK);
+		return;
+	}
 	s_optres_open = 1;
 }
 

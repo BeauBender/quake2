@@ -87,7 +87,7 @@ static int m_menudepth;
 
 static menupopup_s m_popup;
 
-static menuframework_s *
+menuframework_s *
 M_GetActiveMenu(void)
 {
 	return ((m_menudepth > 0) && (m_menudepth < MAX_MENU_DEPTH)) ?

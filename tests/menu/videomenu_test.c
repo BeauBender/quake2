@@ -220,7 +220,9 @@ qboolean VID_HasRenderer(const char *r) { return strcmp(r, "vk") != 0; }
 
 static menuframework_s *menu;
 
-void M_PushMenu(menuframework_s *m) { menu = m; }
+static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing */
+void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
+menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void) { }
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
@@ -2199,6 +2201,18 @@ test_optimizer_result_screen(void)
 	menu = NULL;
 	M_Menu_OptimizeResult_f();
 	CHECK(menu == rm, "the screen did not open again");
+	rm->close(rm);
+
+	/* TASK332 review: a full menu stack refuses the screen: the result taken off B again, and review opens
+	   it later */
+	push_refused = 1;
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == NULL && res_choices[OPTCHOICE_OPEN] == 3 && res_choices[OPTCHOICE_BACK] == 3,
+		"a refused screen: open %d, back %d", res_choices[OPTCHOICE_OPEN], res_choices[OPTCHOICE_BACK]);
+	push_refused = 0;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == rm, "the screen did not open after a refused push");
 	rm->close(rm);
 	res_rows = 0;
 	memset(&res_view, 0, sizeof(res_view));
