@@ -183,7 +183,7 @@ typedef enum
 	UPSCALE_VT		/* VideoToolbox's super-resolution scaler of the RGBA (macOS 26, TASK167) */
 } upscale_backend_t;
 
-#define UPSCALE_USAGE "usage: upscale_textures <2|4> [scale2x|metalfx|vt] [force]\n"
+#define UPSCALE_USAGE "usage: upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]\n"
 
 /* "scale2x", "metalfx" or "vt"; NULL for any other value */
 const char *CL_UpscaleBackendName(int backend);
@@ -193,12 +193,13 @@ int CL_UpscaleBackendRGBA(int backend);
 
 /*
  * The command's words, argv[0] its name: <2|4>, then a backend name,
- * then force, the last two optional and in that order. 1 with *factor,
- * *backend (UPSCALE_SCALE2X when none is given) and *force set; 0, and
+ * then force, then quit (the engine quits when the run ends), the last
+ * three optional and in that order. 1 with *factor, *backend
+ * (UPSCALE_SCALE2X when none is given), *force and *quit set; 0, and
  * nothing set, for any other line.
  */
 int CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
-		upscale_backend_t *backend, int *force);
+		upscale_backend_t *backend, int *force, int *quit);
 
 /*
  * The backend a run uses: asked when it is scale2x or supported is 1;
@@ -456,7 +457,119 @@ void CL_UpscaleSummary(const upscale_count_t *n, int factor,
 		upscale_backend_t backend, const char *dir, char *out,
 		size_t outsize);
 
-/* the upscale_textures console command */
+/* ---- the run across frames (TASK331): cl_upscale_run.c ---- */
+
+typedef enum
+{
+	UPSCALE_RUN_IDLE,	/* never started */
+	UPSCALE_RUN_RUNNING,
+	UPSCALE_RUN_ENDED
+} upscale_run_state_t;
+
+/* how a run ended */
+typedef enum
+{
+	UPSCALE_END_DONE,	/* every file was looked at */
+	UPSCALE_END_CANCELLED,	/* upscale_cancel */
+	UPSCALE_END_MAP,	/* the client or the local server changed state */
+	UPSCALE_END_VID_RESTART,
+	UPSCALE_END_QUIT,
+	UPSCALE_END_CONNECTED,	/* connected to a remote server */
+	UPSCALE_END_DEMO,	/* a demo plays */
+	UPSCALE_END_GAMEDIR	/* the game directory changed */
+} upscale_end_t;
+
+/* what the world check compares, at the start and at each step */
+typedef struct
+{
+	int state;	/* cls.state */
+	int local;	/* the client's server is the local one */
+	int demo;	/* cl.attractloop */
+	int server;	/* Com_ServerState() */
+	int serverdata;	/* cl_serverdata_count, which a demo does not repeat */
+	char gamedir[MAX_OSPATH];	/* FS_Gamedir() */
+} upscale_world_t;
+
+/* what a run calls; cl_upscale_cmd.c has the real ones */
+typedef struct
+{
+	/* the source at position i of the run: its outcome, *bytes if written */
+	upscale_outcome_t (*one)(void *ctx, int i, size_t *bytes);
+	/* the run ended (state and how set): the backend ends; once a run */
+	void (*end)(void *ctx);
+	/* a clock in milliseconds */
+	int (*clock)(void *ctx);
+	void *ctx;
+} upscale_run_calls_t;
+
+typedef struct
+{
+	upscale_run_state_t state;
+	upscale_end_t how;
+	int pos, total;	/* sources looked at, and in the run */
+	upscale_count_t n;
+	int factor;
+	upscale_backend_t backend;
+	int started;	/* the clock at the start */
+	upscale_world_t world;	/* at the start */
+	upscale_run_calls_t calls;
+} upscale_run_t;
+
+/* about what a step spends, in milliseconds; it always does one file */
+#define UPSCALE_STEP_MS 12
+
+/*
+ * A run of total sources, with the counts n of the listing (cut,
+ * baddirs), started in world: 1. 0, and nothing changed, when run is
+ * running.
+ */
+int CL_UpscaleRunStart(upscale_run_t *run, const upscale_run_calls_t *calls,
+		int total, const upscale_count_t *n, int factor,
+		upscale_backend_t backend, const upscale_world_t *world);
+
+/*
+ * One frame's step of a running run: ended with how when now is not
+ * the world it started in (CL_UpscaleRunWorld); else files, one at
+ * least, until budget milliseconds have passed, the run ends (done) or
+ * it is ended (cancelled) during a file, which is the last one.
+ */
+void CL_UpscaleRunStep(upscale_run_t *run, const upscale_world_t *now,
+		int budget);
+
+/* ends a running run with how (calls.end, once); else nothing */
+void CL_UpscaleRunEnd(upscale_run_t *run, upscale_end_t how);
+
+/* 1, with *how, when now differs from was; else 0 */
+int CL_UpscaleRunWorld(const upscale_world_t *was, const upscale_world_t *now,
+		upscale_end_t *how);
+
+/*
+ * The lines a running run shows (with newlines): "N of M (P%)", the
+ * counts, the backend and about how long is left at the clock now.
+ * "" when it is not running.
+ */
+void CL_UpscaleRunProgress(const upscale_run_t *run, int now, char *out,
+		size_t size);
+
+/*
+ * The lines an ended run prints: done, the summary (CL_UpscaleSummary)
+ * alone; else first a line that says why it stopped and how to go on.
+ */
+void CL_UpscaleRunEndText(const upscale_run_t *run, char *out, size_t size);
+
+/* the upscale_textures console command: starts a run */
 void CL_UpscaleTextures_f(void);
+
+/* the upscale_cancel console command */
+void CL_UpscaleCancel_f(void);
+
+/* the running run's step; once a drawn frame */
+void CL_UpscaleTick(void);
+
+/* ends a running run with how (quit, vid_restart) */
+void CL_UpscaleShutdown(upscale_end_t how);
+
+/* the running run's progress lines (CL_UpscaleRunProgress): 0 when none */
+int CL_UpscaleProgress(char *out, size_t size);
 
 #endif /* CL_HEADER_UPSCALE_H */
