@@ -990,6 +990,9 @@ Key_DefaultPadBinds(void)
 #endif
 }
 
+/* a controller was opened while server text ran; Key_PadAutoBindPending fills later */
+static qboolean pad_autobind_pending;
+
 /*
  * TASK333: a physical controller is open. When joy_autobind is on and no
  * controller button is bound by the person (every gamepad key unbound or
@@ -997,6 +1000,11 @@ Key_DefaultPadBinds(void)
  * the unbound keys, and joy_autobind is turned off: it happens once, and
  * a key the person unbinds later stays unbound. A bound key is never
  * replaced. The bindings are the player's own and saved in config.cfg.
+ *
+ * A controller opened while server text runs (the precache of a level
+ * load reaches IN_Update, and so IN_Controller_Init) is not filled then,
+ * since the bindings would be the server's: the fill is left pending for
+ * Key_PadAutoBindPending, which IN_Update calls outside server text.
  */
 void
 Key_PadAutoBind(qboolean physical)
@@ -1006,9 +1014,15 @@ Key_PadAutoBind(qboolean physical)
 	char buf[64];
 	int i, k;
 
-	/* a server line (a stuffed vid_restart) would make the bindings the server's */
-	if (Cbuf_ExecutingServerText() ||
-		!PadMap_AutoWanted(autobind->value != 0, physical, keybindings))
+	if (Cbuf_ExecutingServerText())
+	{
+		pad_autobind_pending = true;
+		return;
+	}
+
+	pad_autobind_pending = false;
+
+	if (!PadMap_AutoWanted(autobind->value != 0, physical, keybindings))
 	{
 		return;
 	}
@@ -1024,6 +1038,28 @@ Key_PadAutoBind(qboolean physical)
 
 	Cvar_Set("joy_autobind", "0");
 	Com_Printf("The controller has the default mapping (joy_autobind).\n");
+}
+
+/*
+ * Called by IN_Update each frame: a fill left pending by Key_PadAutoBind
+ * runs once server text is no longer running, when a controller is still
+ * open (pad) and the rule still holds. With no controller open, the
+ * pending fill is dropped; the next open asks again.
+ */
+void
+Key_PadAutoBindPending(qboolean pad, qboolean physical)
+{
+	if (!pad_autobind_pending || Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
+	pad_autobind_pending = false;
+
+	if (pad)
+	{
+		Key_PadAutoBind(physical);
+	}
 }
 
 /*

@@ -1392,6 +1392,9 @@ IN_Update(void)
 
 	static int consoleKeyCode = 0;
 
+	/* a controller opened during server text gets its default mapping now (TASK333) */
+	Key_PadAutoBindPending(controller != NULL, !touch_in_use);
+
 	/* Get and process an event */
 	while (SDL_PollEvent(&event))
 	{

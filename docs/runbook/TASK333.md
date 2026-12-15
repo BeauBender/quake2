@@ -26,8 +26,13 @@ it opened a controller, with the pure parts in `src/client/input/padmap.c`:
   filled. To get the defaults back today: unbind the controller keys, `joy_autobind 1`, reconnect the
   controller. "Restore defaults" in the controls menu comes with TASK337 (#1281). The plain rule "fill while
   nothing is bound" was not taken: it would undo a person who unbound one default and kept the others.
-- **Not from a server line**: when the controller is opened while server text runs (a stuffed `vid_restart`),
-  nothing is filled, since the bindings would be the server's; the next open does it.
+- **Not from a server line, but later**: a controller can be opened while server text runs: a server's
+  `precache` runs `CL_RegisterSounds`, which calls `IN_Update` (`cl_parse.c`), and the countdown there runs
+  `IN_Controller_Init`. Filling then would make the bindings the server's, so `Key_PadAutoBind` only marks the
+  fill pending. `Key_PadAutoBindPending`, called at the start of every `IN_Update`, runs it at the first call
+  outside server text, if a controller is still open (the physical test and `PadMap_AutoWanted` are asked
+  again then); with no controller open the pending fill is dropped, and the next open asks again.
+  (`vid_restart` does not reopen input, so it is not such a path.)
 - **The configs run first**: `Qcommon_ExecConfigs` (`exec default.cfg`, `config.cfg`, `autoexec.cfg`) runs
   before `CL_Init`, and so before the first `IN_Controller_Init`.
 
@@ -71,8 +76,8 @@ With the module: `yq2test: 8 tests, 0 failed`.
 
 ## What was not shown
 
-There is no controller on this machine, so the engine was not run with one. No test reaches `Key_PadAutoBind`
-(its `cl_keyboard.c` is not linked into the unit suite) or the detection switch in `IN_GamepadLabels_Changed`.
+There is no controller on this machine, so the engine was not run with one. No test reaches `Key_PadAutoBind` or
+`Key_PadAutoBindPending` (their `cl_keyboard.c` is not linked into the unit suite) or the detection switch in `IN_GamepadLabels_Changed`.
 
 A run with a real controller should check, with `-portable` and no `config.cfg`:
 
