@@ -44,4 +44,56 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
 
 ## Proof
 
-PROOF_PLACEHOLDER
+Red, 3a77c3123 (the tests against stubs), `make test TEST_ARGS="vidrules_optimize_result optimize_menu_run"`:
+`yq2test: 9 tests, 9 failed`. Green from d3c7efc09 on; the whole suite and the checks are pasted in the pull
+request from its last commit.
+
+45 mutants, each applied to the tree, built (with a second between the edit and the build, so make sees it) and
+run with `TEST_ARGS="vidrules_optimize optimize"`; all killed:
+
+- `VidRules_OptimizeText`: the probe line for a trial, the running second line, mean and `pN`, met and not met,
+  the start line at 0, the kept line, nothing to change, the plural, the side, the failure's reason, the
+  cancelled line; the wrap at a non-space, with no limit, without skipping the space.
+- `VidRules_OptimizeChanges` and its helpers: a number with text after it, compared as text only, as numbers
+  only, a line written past `max`; the AO scale as a plain choice, on and off swapped, the format ignored, a
+  step past the last.
+- `VidRules_OptimizeChoice` and its label: the first label, cancel, back during a run and after a result,
+  keep and flip live while running, with no result, once kept and with nothing to change, an item it has not.
+- `optimize.c`: never shown, a console run shown, the menu's mark kept for a later run, a refusal not shown,
+  a cancel told as a failure, met not told, back that does not restore or repeats, keep that loads nothing,
+  open over a keep, a choice with the result off B, the trial number off by one, the side without B.
+
+A first pass wrote the next mutant in the same second as the build and reported three survivors from stale
+objects; the rerun with the pause killed all three, and two tests were added for what they showed
+(`optimize_back_once_with_the_same_name_on_b`, `vidrules_optimize_result_change_past_the_steps`).
+
+## Shown on macOS
+
+The build host (Metal on `apple5`: no ray tracing, MetalFX spatial only), the game data as
+`doc/020_installation.md` gives it, a client built with `-DYQ2_INPUT_PROBE` and an `in_probe script` that
+presses the keys, `optimize_rounds 2`, `optimize_warmup 0`, a window of 640x480. Screenshots were looked at
+and deleted; none is kept.
+
+- From the menu (Video options > ray tracing... > optimizer... > run, twice): the probe and two trials played;
+  the line at the top left read "optimizer: the probe (untimed), then at most 2 trials". `menu_main` during
+  the run put the screen over the main menu with "cancel the run" live (the run paused under the menu, as
+  the main menu already pauses a demo).
+- At the end the screen opened by itself (`key_dest 3, depth 1, cursor 0 'keep the result'`): "target 60 fps
+  (16.7 ms, p95): met", start and result 1.1 ms, "it changes 2 settings; in use: the result (after)",
+  "scaler: none -> spatial", "MetalFX scale: 0.00 -> 1.00". Flip gave `rt_ab: A: your settings` and "in use:
+  your settings (before)"; Esc left `r_rt_ab` empty, as before the run.
+- A console run opened nothing. "review" on the optimizer's page opened the screen and put the result on B
+  again; keep printed `rt_preset: loaded optimized, 2 changed`, left `r_rt_ab` empty, and the screen said
+  "kept; the preset before-optimize undoes it"; `rt_preset load before-optimize` put both back.
+
+Not shown: a run that failed, the rows of the ray-traced effects (this GPU has none), "not met", the screen on
+iOS (built by `tests/check-ios.sh`, not run), and a quit with the screen open (argued from `r_rt_ab` and
+`RTPreset_Init` above). Over the console of a disconnected client the screen's text is legible but busy.
+
+## Owner's steps, on a Mac with ray tracing
+
+1. Video options > ray tracing... > optimizer..., set a target your Mac cannot reach with every effect, run.
+2. Watch the line at the top left; press Esc once: the screen with "cancel the run"; Esc again to go on.
+3. At the end: the screen shows not met or met, the changes by name. Flip a few times and watch the view.
+4. Go back: every setting as before. Review: the same result; keep: the result is your settings.
+5. Run again and cancel it: the screen says it was cancelled and nothing changed.
