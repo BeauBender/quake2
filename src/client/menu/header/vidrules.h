@@ -619,9 +619,10 @@ vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in);
  * benchmark, which closes every menu). Optimize_View fills in and the
  * preset rows before the run and in the result (n rows, 0 when no run has
  * ended with a result). Optimize_Choose acts on the result: OPEN puts it
- * on B again, KEEP is rt_preset load of it, FLIP is rt_ab, BACK puts back
- * the B side and A/B state from before the run; each only while the
- * result is on B. 1 when it did something.
+ * on B again, KEEP writes the result's own rows as B shows them
+ * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
+ * puts back the B side and A/B state from before the run; each only while
+ * the result is on B. 1 when it did something.
  */
 enum
 {

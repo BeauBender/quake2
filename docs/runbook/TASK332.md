@@ -31,8 +31,8 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
   (`RTPreset_LoadSet`: the result's own rows as B shows them, every other row left as it is now; then B as
   before the run), flip (`RTPreset_AB`) and back (B and A/B as before the run), each only while the result is
   on B. The console lines are unchanged: `Opt_Inputs` returns its reason and `Opt_Refuse` prints the same line.
-- **The screen** (`videomenu.c`, `M_Menu_OptimizeResult_f`): its lines, at most six changed settings and "and
-  N more", then keep, flip, cancel the run and go back. Its close hook, which `M_PopMenu` and `M_ForceMenuOff`
+- **The screen** (`videomenu.c`, `M_Menu_OptimizeResult_f`): its lines, every changed setting (at most
+  `OPT_NCV`, eleven), then keep, flip, cancel the run and go back, below the banner and above the status bar. Its close hook, which `M_PopMenu` and `M_ForceMenuOff`
   run for every way out, chooses back. "review" on the optimizer's page opens it once a run has ended.
 - **During a run**: one line at the top left of the 3D view (`SCR_DrawOptimize`, `cl_screen.c`), the running
   text, drawn in the probe and every trial alike; not under a menu.
@@ -42,7 +42,7 @@ Reported by the owner: a run "dumps to a console with no feedback on what it cha
 ## What is not done
 
 - "before" is the first timed trial, every ranked setting at its top, not the player's own settings: the
-  optimizer never times those. Timing them needs one more play of the demo per run (a new card).
+  optimizer never times those. Timing them needs one more play of the demo per run (TASK338, #1282).
 - The in-run line is drawn over the timed frames; it costs every trial the same.
 
 ## The review's findings
