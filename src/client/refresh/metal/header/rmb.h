@@ -1568,6 +1568,16 @@ int rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen);
 void rmb_colorspace_set(int mode);
 
 /*
+ * metal_hud (TASK334): Apple's Metal performance HUD on the layer
+ * (CAMetalLayer.developerHUDProperties, mode "default") or off (mode
+ * "disabled"). Kept across a detach and applied at the next attach; with a
+ * layer attached it applies now. A layer it never turned on is left as
+ * found, so the HUD of MTL_HUD_ENABLED=1 stays; one it turned on is turned
+ * off at detach.
+ */
+void rmb_hud_set(int on);
+
+/*
  * r_hdr (TASK196, HD2): the float16 path on (1) or off, applied to the
  * layer between frames and at rmb_attach; the frame's colour targets,
  * the present slots and the pipelines follow at the next frame. While

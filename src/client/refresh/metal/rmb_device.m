@@ -74,6 +74,8 @@ rmb_stats_t rmb_counts;
 static int rmb_cs_mode;
 static CGColorSpaceRef rmb_cs;
 static CGColorSpaceRef rmb_cs_own;   /* the layer's own colour space, kept while ours is on it (may be NULL) */
+/* metal_hud (TASK334): the HUD asked for, and whether this layer's properties are ours */
+static int rmb_hud_want, rmb_hud_layer;
 /*
  * r_hdr (TASK196, HD2): the float16 path asked for, whether the layer is
  * set for it (RGBA16Float, extended linear sRGB, EDR), and that colour
@@ -855,6 +857,26 @@ rmb_cs_apply(void)
 	}
 }
 
+/* Puts the HUD asked for on the layer: on, or off once it was turned on here (TASK334). */
+static void
+rmb_hud_apply(void)
+{
+	if (!rmb_layer || (!rmb_hud_want && !rmb_hud_layer))
+	{
+		return;
+	}
+
+	rmb_layer.developerHUDProperties = @{ @"mode" : rmb_hud_want ? @"default" : @"disabled" };
+	rmb_hud_layer = rmb_hud_want;
+}
+
+void
+rmb_hud_set(int on)
+{
+	rmb_hud_want = on ? 1 : 0;
+	rmb_hud_apply();
+}
+
 void
 rmb_colorspace_set(int mode)
 {
@@ -1092,6 +1114,7 @@ rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 		rmb_layer.opaque = rmb_sync ? YES : NO;
 		rmb_cs_apply();
 		rmb_hdr_apply();   /* r_hdr (TASK196) */
+		rmb_hud_apply();   /* metal_hud (TASK334) */
 	}
 
 	return 1;
@@ -1159,6 +1182,15 @@ rmb_detach(void)
 		if (rmb_cs)
 		{
 			rmb_cs_release();   /* the view's layer is left as found */
+		}
+		if (rmb_hud_layer)
+		{
+			const int want = rmb_hud_want;
+
+			/* the HUD this layer got here is turned off (TASK334); asked for again at the next attach */
+			rmb_hud_want = 0;
+			rmb_hud_apply();
+			rmb_hud_want = want;
 		}
 		rmb_layer = nil;        /* the SDL Metal view owns it */
 	}
