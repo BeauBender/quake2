@@ -1541,6 +1541,56 @@ test_presentation_item(void)
 	SetCv("r_rt_available", "1");
 }
 
+/* TASK334: the performance display: live, every value shown, the Metal HUD written on Metal only */
+static void
+test_perf_display_item(void)
+{
+	menulist_s *l;
+
+	SetCv("cl_showfps", "0");
+	SetCv("metal_hud", "0");
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(!Greyed("performance display"), "performance display greyed under Metal");
+	l = List("performance display");
+	CHECK(NumChoices(l) == 4 && !strcmp(l->itemnames[3], "Metal HUD"), "performance display under Metal: %d, %s",
+		NumChoices(l), l->itemnames[3]);
+	CHECK(l->curvalue == 0, "performance display shows %d at off", l->curvalue);
+
+	/* live, no apply: FPS, FPS with details, then the HUD with cl_showfps back at 0 */
+	Slide("performance display", 1);
+	CHECK(!strcmp(Str("cl_showfps"), "1") && !strcmp(Str("metal_hud"), "0"), "FPS wrote %s, %s",
+		Str("cl_showfps"), Str("metal_hud"));
+	Slide("performance display", 1);
+	CHECK(!strcmp(Str("cl_showfps"), "3"), "FPS with details wrote cl_showfps %s", Str("cl_showfps"));
+	Slide("performance display", 1);
+	CHECK(!strcmp(Str("cl_showfps"), "0") && !strcmp(Str("metal_hud"), "1"), "Metal HUD wrote %s, %s",
+		Str("cl_showfps"), Str("metal_hud"));
+
+	/* opened again, it shows what the cvars hold */
+	Open("metal", "7");
+	menu = main_menu;
+	CHECK(List("performance display")->curvalue == 3, "Metal HUD reads back as %d",
+		List("performance display")->curvalue);
+
+	/* off Metal the HUD is shown with its reason, and choosing it writes nothing */
+	SetCv("cl_showfps", "3");
+	SetCv("metal_hud", "0");
+	Open("soft", "7");
+	menu = main_menu;
+	CHECK(!Greyed("performance display"), "performance display greyed off Metal");
+	l = List("performance display");
+	CHECK(!strcmp(l->itemnames[3], "Metal HUD (ref_metal only)"), "the HUD off Metal is %s", l->itemnames[3]);
+	CHECK(l->curvalue == 2, "cl_showfps 3 shows %d", l->curvalue);
+	Slide("performance display", 1);
+	CHECK(Item("performance display")->statusbar &&
+		!strcmp(Item("performance display")->statusbar, "ref_metal only"), "the HUD off Metal says %s",
+		Item("performance display")->statusbar);
+	CHECK(!strcmp(Str("cl_showfps"), "3") && !strcmp(Str("metal_hud"), "0"), "the HUD off Metal wrote %s, %s",
+		Str("cl_showfps"), Str("metal_hud"));
+	SetCv("cl_showfps", "0");
+}
+
 /* TASK195: the tuning screen: every row present and live or greyed with its reason, one debug view
    at a time, the A/B and preset actions queue their commands, apply (restart) only after the
    presentation changed */
@@ -2878,6 +2928,7 @@ main(void)
 	test_ray_tracing_entry_is_always_present();
 	test_ray_tracing_screen();
 	test_presentation_item();
+	test_perf_display_item();
 	test_rt_screen_under_presentation();
 	test_screens_under_retro();
 	test_rt_screen_under_rtprimary();

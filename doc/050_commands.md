@@ -151,6 +151,12 @@ original clients (Vanilla Quake II) commands are still in place.
   number of files and every directory, in the order they are searched,
   then the raw search paths, then the files that are open.
 
+* **perfdisplay_next**: Steps the performance display, the video menu's
+  item, to its next value: off, FPS, FPS with details, Metal HUD, then
+  off again. It writes `cl_showfps` and `metal_hud`; the Metal HUD is
+  skipped unless `vid_renderer` is `metal`. Bind a key or a controller
+  button to it, e.g. `bind F11 perfdisplay_next`.
+
 * **playermodels**: Lists available multiplayer models.
 
 * **prefweap <weapons>**: Similar to the cycleweap command, this will

@@ -1669,3 +1669,80 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 	return (choice == VIDOPTRES_KEEP) ? (vidrule_t){ 1, "makes the result your settings" } :
 		(vidrule_t){ 1, "shows your settings or the result; writes none" };
 }
+
+/* TASK334: the performance display, see header/vidrules.h */
+/* mirror: rm_hud_mode */
+int
+VidRules_PerfIndex(float showfps, float hud)
+{
+	if (hud == 1.0f)
+	{
+		return VIDPERF_HUD;
+	}
+	/* as SCR_Framecounter (cl_screen.c) draws it: 1 the counter, from 2 up
+	   the details; any other value draws nothing and reads as off */
+	if (showfps == 1.0f)
+	{
+		return VIDPERF_FPS;
+	}
+	return (showfps >= 2) ? VIDPERF_DETAILS : VIDPERF_OFF;
+}
+
+const char *
+VidRules_PerfName(int index)
+{
+	static const char *const names[VIDPERF_COUNT] = { "off", "FPS", "FPS with details", "Metal HUD" };
+
+	return (index < 0 || index >= VIDPERF_COUNT) ? NULL : names[index];
+}
+
+void
+VidRules_PerfValues(int index, float *showfps, float *hud)
+{
+	static const float values[VIDPERF_COUNT][2] = {
+		{ 0, 0 },	/* off */
+		{ 1, 0 },	/* FPS */
+		{ 3, 0 },	/* FPS with details: the frame rates and the frame times */
+		{ 0, 1 }	/* Metal HUD */
+	};
+
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		index = VIDPERF_OFF;
+	}
+	*showfps = values[index][0];
+	*hud = values[index][1];
+}
+
+vidrule_t
+VidRules_PerfMode(int index, const char *renderer)
+{
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		return (vidrule_t){ 0, "unknown value" };
+	}
+	if (index == VIDPERF_HUD && VidRules_Renderer(renderer) != VIDREF_METAL)
+	{
+		return (vidrule_t){ 0, "ref_metal only" };
+	}
+	return (vidrule_t){ 1, NULL };
+}
+
+int
+VidRules_PerfNext(int index, const char *renderer)
+{
+	if (index < 0 || index >= VIDPERF_COUNT)
+	{
+		index = VIDPERF_OFF;
+	}
+	for (int i = 1; i < VIDPERF_COUNT; i++)
+	{
+		const int next = (index + i) % VIDPERF_COUNT;
+
+		if (VidRules_PerfMode(next, renderer).enabled)
+		{
+			return next;
+		}
+	}
+	return VIDPERF_OFF;
+}

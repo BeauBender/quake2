@@ -82,6 +82,7 @@ cvar_t *r_2D_unfiltered;
 cvar_t *r_videos_unfiltered;
 cvar_t *r_scale8bittextures;
 cvar_t *metal_colorspace;
+cvar_t *metal_hud;   /* TASK334: Apple's Metal performance HUD, 1 on */
 cvar_t *metal_2d_sharp;
 cvar_t *r_retexturing;
 cvar_t *r_validation;
@@ -455,6 +456,9 @@ R_Register(void)
 	metal_colorspace = ri.Cvar_Get("metal_colorspace", "0", CVAR_ARCHIVE);
 	rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));   /* applied when the layer is attached */
 	metal_colorspace->modified = false;
+	metal_hud = ri.Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
+	rmb_hud_set(rm_hud_mode(metal_hud->value));   /* applied when the layer is attached */
+	metal_hud->modified = false;
 	r_hdr = ri.Cvar_Get("r_hdr", "0", CVAR_ARCHIVE);
 	r_hdr_peak = ri.Cvar_Get("r_hdr_peak", "4", CVAR_ARCHIVE);
 	r_hdr_headroom = ri.Cvar_Get("r_hdr_headroom", "-1", 0);
@@ -843,6 +847,13 @@ RI_BeginFrame(float camera_separation)
 	{
 		metal_colorspace->modified = false;
 		rmb_colorspace_set(rm_colorspace_mode(metal_colorspace->value));
+	}
+
+	/* metal_hud (TASK334): the layer's developerHUDProperties, between frames */
+	if (metal_hud->modified)
+	{
+		metal_hud->modified = false;
+		rmb_hud_set(rm_hud_mode(metal_hud->value));
 	}
 
 	/* r_hdr (TASK196): the layer and, at this frame, the colour targets and pipelines */

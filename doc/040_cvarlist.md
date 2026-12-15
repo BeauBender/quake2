@@ -232,7 +232,9 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   the Vanilla Quake II colors. Defaults to `1`.
 
 * **cl_showfps**: Shows the framecounter. Set to `2` for more and to
-  `3` for even more informations.
+  `3` for even more informations. The video menu's "performance
+  display" (off, FPS, FPS with details, Metal HUD) writes `0`, `1`, `3`
+  and `0` here, and `metal_hud` `1` for the last.
   
 * **cl_showspeed**:  Shows the players speed. Set to `1` to display both
   overall speed and (horizontal speed) in Quake Units (QU) respectfully
@@ -898,6 +900,19 @@ has) is not drawn.
   layer's colour space comes into it and does not change. While `r_hdr 1`
   is in force, which sets the layer's colour space, the video menu's
   "colour space" item is greyed with "set by HDR".
+
+* **metal_hud**: Apple's Metal performance HUD on the Metal renderer's
+  layer (`CAMetalLayer.developerHUDProperties`). `1` shows it, `0` (the
+  default) turns off a HUD this setting turned on; any other value is
+  `0`. A layer the setting never turned on is left as it is, so the HUD
+  of `MTL_HUD_ENABLED=1` still shows. Saved with the configuration (kept
+  under every renderer, used by the Metal renderer only); applies from
+  the next frame, without a restart. The HUD shows the GPU model, the
+  resolution and frame timings, so it appears in screenshots the system
+  takes of the window and in streams or recordings of it. The engine's
+  `screenshot` command and the pins read the renderer's own colour
+  target, and pins taken with it on showed no change. The video menu's "performance display" and the
+  `perfdisplay_next` command set it together with `cl_showfps`.
 
 * **metal_particle_cap**: How the Metal renderer limits the size of a
   particle point (`gl1_particle_max_size`, 40 pixels by default). `0`
