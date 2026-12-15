@@ -29,6 +29,7 @@
 #include "src/client/header/client.h"
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
+#include "src/client/menu/header/optsearch.h"
 
 /* ---- stubs the two files link against ---- */
 
@@ -2268,6 +2269,176 @@ test_optimizer_result_screen(void)
 	memset(&res_view, 0, sizeof(res_view));
 }
 
+/* the text drawn since num_drawn was 0, as lines: a new line where y changes or x jumps; line i's y (units) in ys */
+#define DRAWN_LINES 64
+static int
+DrawnLines(char lines[DRAWN_LINES][VIDOPTRES_LINELEN], float ys[DRAWN_LINES], float scale)
+{
+	int n = 0, len = 0;
+
+	for (int i = 0; i < num_drawn && i < MAXDRAWN; i++)
+	{
+		const int next = n && len && drawn[i].y == drawn[i - 1].y && drawn[i].x == drawn[i - 1].x + (int)(8 * scale);
+
+		if (!next)
+		{
+			if (n == DRAWN_LINES)
+			{
+				break;
+			}
+			n++;
+			len = 0;
+			ys[n - 1] = drawn[i].y / scale;
+		}
+		if (len < VIDOPTRES_LINELEN - 1)
+		{
+			lines[n - 1][len++] = (char)drawn[i].num;
+		}
+		lines[n - 1][len] = '\0';
+	}
+	return n;
+}
+
+/*
+ * TASK332 review: the result screen lists every setting the result changes, by its menu name with its old and
+ * new value, however many: a result sets at most OPT_NCV settings (optimize.c's Opt_Set), so here every one of
+ * them changes. The lines start below the banner (M_Banner) and the last item ends above the status bar, down
+ * to the smallest virtual height, 240.
+ */
+static void
+test_optimizer_result_lists_every_change(void)
+{
+	/* each cvar a result may set, a change of it, and the line the screen shows for it */
+	static const struct { const char *cvar, *before, *after, *line; } changes[] = {
+		{ "r_rt_shadows", "0", "1", "shadows: off -> on" },
+		{ "r_rt_sun", "1", "0", "sun: on -> off" },
+		{ "r_rt_ao", "0", "1", "ambient occlusion: off -> on" },
+		{ "r_rt_water", "1", "0", "water reflections: on -> off" },
+		{ "r_rt_gunshadow", "0", "1", "gun shadow: off -> on" },
+		{ "r_rt_ao_rays", "2", "1", "AO rays: 2 rays -> 1 ray" },
+		{ "r_rt_ao_scale", "1", "0.5", "AO scale: full -> 1/2" },
+		{ "r_rt_water_hits", "1", "0", "water hits: map surfaces -> picture only" },
+		{ "r_hdr", "1", "0", "HDR: on -> off" },
+		{ "r_metalfx", "2", "1", "MetalFX scaler: temporal -> spatial" },
+		{ "r_metalfx_scale", "1", "0.5", "MetalFX scale: full -> 1/2" },
+	};
+	static const struct { int w, h; float scale; } screens[] = {
+		{ 320, 240, 1 },
+		{ 640, 240, 1 },	/* r_menuscale auto's smallest virtual screen */
+		{ 640, 480, 2 },
+		{ 640, 360, 1 },	/* the iOS screens' virtual height (test_pointer_boxes_are_what_is_drawn) */
+		{ 1280, 960, 4 },
+	};
+	char lines[DRAWN_LINES][VIDOPTRES_LINELEN], header[VIDOPTRES_LINELEN];
+	float ys[DRAWN_LINES];
+	menuframework_s *rm;
+
+	CHECK(sizeof(changes) / sizeof(changes[0]) == OPT_NCV, "the test changes %d settings, a result may set %d",
+		(int)(sizeof(changes) / sizeof(changes[0])), OPT_NCV);
+	memset(res_choices, 0, sizeof(res_choices));
+	memset(&res_view, 0, sizeof(res_view));
+	res_view.outcome = VIDOPTRES_MET;
+	res_view.target_ms = 16.0f;
+	res_view.start_ms = 20.0f;
+	res_view.result_ms = 10.0f;
+	res_view.nchanges = OPT_NCV;
+	res_view.side = 1;
+	res_rows = VidRules_PresetNum();
+	for (int i = 0; i < res_rows; i++)
+	{
+		res_before[i] = res_after[i] = "1";
+	}
+	for (int cv = 0; cv < OPT_NCV; cv++)
+	{
+		int row = -1;
+
+		CHECK(!strcmp(changes[cv].cvar, OptSearch_CvarName(cv)), "change %d is %s, the result's cvar %s", cv,
+			changes[cv].cvar, OptSearch_CvarName(cv));
+		for (int i = 0; i < res_rows; i++)
+		{
+			if (!strcmp(VidRules_PresetCvar(i, NULL), changes[cv].cvar))
+			{
+				row = i;
+			}
+		}
+		CHECK(row >= 0, "%s is no preset row", changes[cv].cvar);
+		if (row >= 0)
+		{
+			res_before[row] = changes[cv].before;
+			res_after[row] = changes[cv].after;
+		}
+	}
+	snprintf(header, sizeof(header), "it changes %d settings; in use: the result (after)", OPT_NCV);
+
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	rm = menu;
+	CHECK(rm != NULL, "the result screen did not open");
+	if (!rm)
+	{
+		return;
+	}
+	for (size_t s = 0; s < sizeof(screens) / sizeof(screens[0]); s++)
+	{
+		const float vh = screens[s].h / screens[s].scale;
+		int bw, bh, n, found_header = 0, last_line = -1;
+		float banner_bottom, first_item, last_bottom;
+
+		viddef.width = screens[s].w;
+		viddef.height = screens[s].h;
+		test_scale = screens[s].scale;
+		num_drawn = 0;
+		rm->draw(rm);
+		n = DrawnLines(lines, ys, test_scale);
+		Draw_GetPicSize(&bw, &bh, "m_banner_video");
+		banner_bottom = vh / 2 - 110 + bh;
+		first_item = rm->y + ((const menucommon_s *)rm->items[0])->y;
+		last_bottom = rm->y + ((const menucommon_s *)rm->items[rm->nitems - 1])->y + 10;
+
+		for (int i = 0; i < n; i++)
+		{
+			found_header |= !strcmp(lines[i], header);
+			CHECK(!strstr(lines[i], "more"), "%dx%d: a line folds the list: \"%s\"", screens[s].w, screens[s].h,
+				lines[i]);
+		}
+		CHECK(found_header, "%dx%d: no line \"%s\"", screens[s].w, screens[s].h, header);
+		for (int cv = 0; cv < OPT_NCV; cv++)
+		{
+			int at = -1;
+
+			for (int i = 0; i < n; i++)
+			{
+				if (!strcmp(lines[i], changes[cv].line))
+				{
+					at = i;
+				}
+			}
+			CHECK(at >= 0, "%dx%d: the change of %s is not listed as \"%s\"", screens[s].w, screens[s].h,
+				changes[cv].cvar, changes[cv].line);
+			if (at > last_line)
+			{
+				last_line = at;
+			}
+		}
+		printf("%dx%d scale %g, result screen: %d lines, banner bottom %g, first line %g, last line %g, "
+			"first item %g, last item bottom %g of %g (status bar at %g)\n", screens[s].w, screens[s].h,
+			test_scale, n, banner_bottom, n ? ys[0] : 0.0f, (last_line >= 0) ? ys[last_line] : 0.0f, first_item,
+			last_bottom, vh, vh - 8);
+		CHECK(n > 0 && ys[0] >= banner_bottom, "%dx%d: the first line (%g) is over the banner (bottom %g)",
+			screens[s].w, screens[s].h, n ? ys[0] : 0.0f, banner_bottom);
+		CHECK(last_line >= 0 && ys[last_line] + 10 <= first_item, "%dx%d: the items (%g) are over the list",
+			screens[s].w, screens[s].h, first_item);
+		CHECK(last_bottom <= vh - 8, "%dx%d: the last item ends at %g, over the status bar at %g", screens[s].w,
+			screens[s].h, last_bottom, vh - 8);
+	}
+	rm->close(rm);
+	viddef.width = 640;
+	viddef.height = 480;
+	test_scale = 1;
+	res_rows = 0;
+	memset(&res_view, 0, sizeof(res_view));
+}
+
 /* ---- the pointer (TASK175 slice 2c-3) ---- */
 
 static menuframework_s pt_menu;
@@ -2939,6 +3110,7 @@ main(void)
 	test_hdr_tuning_rows();
 	test_optimizer_screen();
 	test_optimizer_result_screen();
+	test_optimizer_result_lists_every_change();
 	test_pointer_hits_every_type();
 	test_pointer_boxes_are_what_is_drawn();
 	test_pointer_press();

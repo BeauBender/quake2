@@ -1527,17 +1527,52 @@ OptRun(void *unused)
  * The optimizer's result screen (TASK332; vidrules.h's vidoptres_t). It
  * shows what the last run left, live: while a run is on, the trial and
  * the cap; at its end, the target, the start and the result, and each
- * setting the result changes. Keep is rt_preset load of the result, flip
- * is rt_ab, and every way out but keep puts back the B side and A/B state
+ * setting the result changes. Keep writes the result's own rows as B shows
+ * them (RTPreset_LoadSet; every other setting stays as it is), flip is
+ * rt_ab, and every way out but keep puts back the B side and A/B state
  * from before the run (the close hook), so nothing is kept unchosen.
+ *
+ * Every changed setting is listed, one line each. A result sets at most
+ * OPT_NCV settings (optimize.c's Opt_Set), and B differs from A only
+ * there: RTPreset_PublishSet reads every other row as Opt_KeepRows reads
+ * A, at the same moment. So the lines are the text's and OPT_NCV more. At
+ * the smallest virtual height, 240, the longest list (four lines of text
+ * and OPT_NCV changes) and the four items are 19 rows, 190 units, and the
+ * room between the banner (32 tall) and the status bar is 190 (OptResPlace):
+ * tests/menu/videomenu_test.c draws it.
  */
-#define OPTRES_SHOWN 6   /* the changed settings listed; more is one line "and N more" */
+#define OPTRES_MAXCHANGES OPT_NCV
 
 static menuframework_s s_optres_menu;
 static menuaction_s s_optres_items[VIDOPTRES_NCHOICES];
-static char s_optres_lines[VIDOPTRES_LINES + OPTRES_SHOWN + 1][VIDOPTRES_LINELEN];
+static char s_optres_lines[VIDOPTRES_LINES + OPTRES_MAXCHANGES][VIDOPTRES_LINELEN];
 static int s_optres_nlines;
 static int s_optres_open;
+
+_Static_assert(sizeof(s_optres_lines) / sizeof(s_optres_lines[0]) >= VIDOPTRES_LINES + OPT_NCV,
+	"the result screen lists every setting a result may set");
+
+/* the screen's place, in the menu's units: the lines, a blank row and the items, centred, but never over the
+   banner (M_Banner: 110 above the middle, as tall as its picture) and ending above the status bar, the last 8;
+   without the blank row where it would not fit. Returns the rows from the first line to the first item */
+static int
+OptResPlace(menuframework_s *m, int nlines)
+{
+	const float vh = viddef.height / SCR_GetMenuScale();
+	int bw = 0, bh = 0, gap = 1, h;
+	float y, top;
+
+	Draw_GetPicSize(&bw, &bh, m->banner);
+	top = vh / 2 - 110 + bh;
+	if (top + 10 * (nlines + 1 + VIDOPTRES_NCHOICES) > vh - 8)
+	{
+		gap = 0;
+	}
+	h = 10 * (nlines + gap + VIDOPTRES_NCHOICES);
+	y = (vh - h) / 2;
+	m->y = (int)((y < top) ? top : y);
+	return nlines + gap;
+}
 
 /* the lines and the items' greying from the run as it is now; the items below the lines */
 static void
@@ -1547,23 +1582,23 @@ OptRes_Build(void)
 	vidoptres_in_t in;
 	const int rows = Optimize_View(&in, before, after);
 	int n = VidRules_OptimizeText(&in, s_optres_lines);
+	int first;
 
 	if (rows && in.nchanges && !in.kept)
 	{
-		VidRules_OptimizeChanges(before, after, rows, &s_optres_lines[n], OPTRES_SHOWN);
-		if (in.nchanges > OPTRES_SHOWN)
-		{
-			snprintf(s_optres_lines[n + OPTRES_SHOWN], VIDOPTRES_LINELEN, "and %d more", in.nchanges - OPTRES_SHOWN);
-		}
-		n += (in.nchanges > OPTRES_SHOWN) ? OPTRES_SHOWN + 1 : in.nchanges;
+		/* every one: no more than OPTRES_MAXCHANGES differ (above) */
+		const int k = VidRules_OptimizeChanges(before, after, rows, &s_optres_lines[n], OPTRES_MAXCHANGES);
+
+		n += (k < OPTRES_MAXCHANGES) ? k : OPTRES_MAXCHANGES;
 	}
 	s_optres_nlines = n;
+	first = OptResPlace(&s_optres_menu, n);
 
 	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
 	{
 		/* past LCOLUMN_OFFSET: the labels start where the lines do */
 		s_optres_items[i].generic.x = (int)(-LCOLUMN_OFFSET * SCR_GetMenuScale());
-		s_optres_items[i].generic.y = 10 * (n + 1 + i);
+		s_optres_items[i].generic.y = 10 * (first + i);
 		RTSetRule(&s_optres_items[i].generic, VidRules_OptimizeChoice(i, &in));
 	}
 	/* flipping shows the difference in the view behind, where there is one; dimmed for the rest, to be read */
@@ -1611,8 +1646,7 @@ OptResDraw(menuframework_s *m)
 	const float scale = SCR_GetMenuScale();
 	int x;
 
-	OptRes_Build();
-	Menu_Center(m);
+	OptRes_Build();   /* and its place */
 	x = (int)((viddef.width - VIDOPTRES_LINELEN * 8 * scale) / 2);
 	m->x = (x > 0) ? x : 0;
 	for (int i = 0; i < s_optres_nlines; i++)
@@ -1655,7 +1689,6 @@ M_Menu_OptimizeResult_f(void)
 			s_optres_menu.cursor = i;
 		}
 	}
-	Menu_Center(&s_optres_menu);
 	s_optres_menu.draw = OptResDraw;
 	s_optres_menu.key = Default_MenuKey;
 	s_optres_menu.close = OptResClose;
