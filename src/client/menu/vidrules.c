@@ -1520,13 +1520,10 @@ OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
 		{
 			count++;
 		}
+		/* the AO scale's steps are sizes (VidRules_AOScaleIndex); every other choice counts from its minimum */
 		if (!strcmp(c->cvar, "r_rt_ao_scale"))
 		{
 			i = VidRules_AOScaleIndex(f);
-		}
-		else if (!strcmp(c->cvar, "r_rt_ao_rays"))
-		{
-			i = VidRules_AORaysIndex(f);
 		}
 		else
 		{

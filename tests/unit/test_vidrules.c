@@ -1598,7 +1598,9 @@ TEST(vidrules_optimize_result_changes)
 	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
 
 	/* counted past max, written up to it; text that is no number compares as text */
+	l[1][0] = '\0';
 	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 1), 5);
+	T_EQ_STR(l[1], "");
 	a[ao] = "1";
 	b[scale] = "x";
 	a[scale] = "x";
