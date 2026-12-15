@@ -1668,6 +1668,9 @@ TEST(vidrules_optimize_result_choices)
 	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "back to the run");
 
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
+	in = res_in(VIDOPTRES_MET);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).text, "not an item of this screen");
+	T_EQ_STR(VidRules_OptimizeChoice(-1, &in).text, "not an item of this screen");
 	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
 }
 

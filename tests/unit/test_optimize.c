@@ -1003,3 +1003,22 @@ TEST(optimize_menu_run_failed_or_cancelled_shows_why)
 	Optimize_SetShow(NULL);
 	Restore();
 }
+
+/* B held a preset of the result's own name before the run: go back once, and then the result is off B */
+TEST(optimize_back_once_with_the_same_name_on_b)
+{
+	rtpreset_state_t same = { 1 };
+
+	Fresh();
+	snprintf(same.bname, sizeof(same.bname), "best");
+	RTPreset_SetState(&same);
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_FLIP), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);   /* and opened again, it is put back on B */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	CheckNoTuningCvarWritten();
+	Restore();
+}
