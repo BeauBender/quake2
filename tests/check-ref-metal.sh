@@ -159,6 +159,8 @@
 #     must fail it. It includes rmb_metalfx.m too (TASK196 HD4): the
 #     MetalFX scalers' formats and modes under r_hdr 0 and 1, the refusal
 #     in float16, the toggle; scratch mutants of it must fail it as well.
+#     And metal_hud (TASK334): rmb_hud_set and rmb_detach put the HUD on the
+#     layer and take off only one they turned on; two mutants must fail it.
 # (g) Always: the call seats of the ray-tracing gate (TASK60), by source
 #     inspection, as for the flush points. In rm_main.c, comments and string
 #     literals stripped: RI_BeginFrame's first statement after its
@@ -3893,7 +3895,10 @@ else
 		# r_hdr 1 (fxtemporal8), a scaler refused in float16 tells no note (fxnonote). Each fx mutant
 		# runs only when the unmutated probe ran the half of its MetalFX case it needs: fxlinear and
 		# fxnonote the spatial half (the spatial scaler; fxnonote is caught by its refusal case),
-		# fxtemporal8 the temporal scaler made in RGBA16Float (the build VM has the spatial scaler alone)
+		# fxtemporal8 the temporal scaler made in RGBA16Float (the build VM has the spatial scaler alone);
+		# TASK334, metal_hud: the "only turn off what we turned on" guard dropped from rmb_hud_apply and
+		# rmb_detach (hudguard: a HUD set elsewhere is turned off), detach leaves the HUD on (hudleft).
+		# The guard dropped from rmb_detach alone is no mutant: rmb_hud_apply's own test stops it
 		probe_mutants=0
 		probe_skipped=0
 		probe_skip_why=
@@ -3926,7 +3931,7 @@ else
 			[ -n "$fx_why16" ] || bad "tests/metal/rmb_cs_probe.m printed neither a run nor a skipped line for the temporal scaler in RGBA16Float"
 		fi
 		if [ "$mskip" != 1 ]; then
-		for m in nulled kept detached unretained fmtstock unwritten failframe hdrattach hdrkept fxlinear fxtemporal8 fxnonote; do
+		for m in nulled kept detached unretained fmtstock unwritten failframe hdrattach hdrkept fxlinear fxtemporal8 fxnonote hudguard hudleft; do
 			why=
 			case $m in
 				fxlinear|fxnonote) [ "$fx_spatial_ran" = 1 ] || why=${fx_spatial_why:-unexplained} ;;
@@ -3964,6 +3969,8 @@ else
 				fxlinear) sed 's|MTLFXSpatialScalerColorProcessingModeHDR;|MTLFXSpatialScalerColorProcessingModeLinear;|' "$rm_dir/$mf" ;;
 				fxtemporal8) sed 's|d.outputTextureFormat = f;   /\* the temporal output|d.outputTextureFormat = RMB_FX_COLOR;   /* the temporal output|' "$rm_dir/$mf" ;;
 				fxnonote) sed 's|rmb_fx_tell(rm_hdr_fx_note((int)f), mode, s);|(void)0;|' "$rm_dir/$mf" ;;
+				hudguard) sed -e 's/(!rmb_hud_want \&\& !rmb_hud_layer)/0/' -e 's/if (rmb_hud_layer)$/if (1)/' "$rm_dir/$mf" ;;
+				hudleft) sed 's|rmb_hud_want = 0;|(void)0;|' "$rm_dir/$mf" ;;
 			esac > "${tmp:?}/csmut/$mf"
 			if cmp -s "$rm_dir/$mf" "${tmp:?}/csmut/$mf"; then
 				bad "the colour-space mutant ($m) of $mf changed nothing"
