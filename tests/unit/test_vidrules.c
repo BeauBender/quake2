@@ -1687,3 +1687,22 @@ TEST(vidrules_optimize_review_opens_the_last_result)
 	in.running = 1;
 	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
 }
+
+/* TASK332: a choice row's value past its steps is shown as it is */
+TEST(vidrules_optimize_result_change_past_the_steps)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "4";
+	a[fx] = "-1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "scaler: 4 -> -1");
+}
