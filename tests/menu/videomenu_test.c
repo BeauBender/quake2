@@ -29,6 +29,7 @@
 #include "src/client/header/client.h"
 #include "src/client/menu/header/qmenu.h"
 #include "src/client/menu/header/vidrules.h"
+#include "src/client/menu/header/optsearch.h"
 
 /* ---- stubs the two files link against ---- */
 
@@ -220,11 +221,14 @@ qboolean VID_HasRenderer(const char *r) { return strcmp(r, "vk") != 0; }
 
 static menuframework_s *menu;
 
-void M_PushMenu(menuframework_s *m) { menu = m; }
+static int push_refused;   /* the menu stack is full: M_PushMenu pushes nothing */
+void M_PushMenu(menuframework_s *m) { if (!push_refused) { menu = m; } }
+menuframework_s *M_GetActiveMenu(void) { return menu; }
 void M_ForceMenuOff(void) { }
 const char *Default_MenuKey(menuframework_s *m, int k) { (void)m; (void)k; return NULL; }
 void Default_MenuDraw(menuframework_s *m) { (void)m; }
 void M_Menu_Video_f(void);
+void M_Menu_OptimizeResult_f(void);
 
 /* TASK204: the optimizer screen's view of the B side and its save (rtpreset.c), which the test sets and reads */
 static rtpreset_state_t opt_state_b;
@@ -243,6 +247,23 @@ Optimize_Result(char *name, size_t len)
 	}
 	return opt_result[0] != '\0';
 }
+/* TASK332: optimize.c's side of the result screen, which the test sets and reads */
+static vidoptres_in_t res_view;
+static const char *res_before[RTPRESET_MAXROWS], *res_after[RTPRESET_MAXROWS];
+static int res_rows, res_from_menu, res_choices[4];
+void Optimize_FromMenu(void) { res_from_menu++; }
+int
+Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
+{
+	*in = res_view;
+	for (int i = 0; i < res_rows; i++)
+	{
+		before[i] = res_before[i];
+		after[i] = res_after[i];
+	}
+	return res_rows;
+}
+int Optimize_Choose(int choice) { res_choices[choice]++; return 1; }
 int
 RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n)
 {
@@ -2061,6 +2082,7 @@ test_optimizer_screen(void)
 		"the benchmark ENDS the current game: select run again to start, Esc to stay"), "no warning");
 	Menu_SelectItem(om);
 	CHECK(!strcmp(cbuf_last, "optimize run optimized\n"), "the second select queued %s", cbuf_last);
+	CHECK(res_from_menu == 1, "the run was not marked as the menu's (%d)", res_from_menu);
 	CHECK(Writes("optimize_target") == 1, "the target was written %d times", Writes("optimize_target"));
 
 	/* a run on: run greyed, cancel live and queues the command */
@@ -2124,10 +2146,14 @@ test_optimizer_screen(void)
 	{
 		CHECK(!(OptItem(om, names[i])->flags & QMF_GRAYED), "%s greyed with a result", names[i]);
 	}
+	/* TASK332: review opens the result screen, and its result on B again */
 	cbuf_last[0] = '\0';
 	(void)OptItem(om, "review");
 	Menu_SelectItem(om);
-	CHECK(!strcmp(cbuf_last, "optimize report\n"), "review queued %s", cbuf_last);
+	CHECK(menu != om && !cbuf_last[0] && res_choices[OPTCHOICE_OPEN] == 1, "review: %s, open %d", cbuf_last,
+		res_choices[OPTCHOICE_OPEN]);
+	menu->close(menu);
+	menu = om;
 	(void)OptItem(om, "flip A and B");
 	Menu_SelectItem(om);
 	CHECK(!strcmp(cbuf_last, "rt_ab\n"), "flip queued %s", cbuf_last);
@@ -2155,6 +2181,262 @@ test_optimizer_screen(void)
 	CHECK(OptItem(om, "run")->flags & QMF_GRAYED && OptItem(om, "save result")->flags & QMF_GRAYED, "a bad name");
 	opt_state_b.bname[0] = '\0';
 	opt_state_b.side = 0;
+}
+
+/*
+ * TASK332: the result screen. Its four items greyed by the rules, keep and flip as optimize.c's choices, cancel
+ * queued, and the close hook (every way out) going back; it is pushed once however often it is asked for.
+ */
+static void
+test_optimizer_result_screen(void)
+{
+	menuframework_s *rm;
+	char buf[VIDOPTRES_LINELEN];
+
+	memset(res_choices, 0, sizeof(res_choices));
+	memset(&res_view, 0, sizeof(res_view));
+	res_view.outcome = VIDOPTRES_MET;
+	res_view.target_ms = 16.0f;
+	res_view.result_ms = 10.0f;
+	res_view.nchanges = 1;
+	res_view.side = 1;
+	res_rows = VidRules_PresetNum();
+	for (int i = 0; i < res_rows; i++)
+	{
+		res_before[i] = res_after[i] = "1";
+	}
+	res_after[0] = "0";
+
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	rm = menu;
+	CHECK(rm && rm->nitems == VIDOPTRES_NCHOICES && rm->close, "the result screen did not open");
+	CHECK(res_choices[OPTCHOICE_OPEN] == 1, "opening did not put the result on B");
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == NULL, "the screen was pushed twice");
+	rm->draw(rm);
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		const menucommon_s *c = rm->items[i];
+		const vidrule_t r = VidRules_OptimizeChoice(i, &res_view);
+
+		CHECK(!strcmp(c->name, VidRules_OptimizeChoiceLabel(i)) && !(c->flags & QMF_GRAYED) == r.enabled &&
+			!strcmp(c->statusbar, r.text), "item %d: %s", i, c->name);
+	}
+	snprintf(buf, sizeof(buf), "%s", VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP));
+	(void)OptItem(rm, buf);
+	Menu_SelectItem(rm);
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP));
+	Menu_SelectItem(rm);
+	CHECK(res_choices[OPTCHOICE_KEEP] == 1 && res_choices[OPTCHOICE_FLIP] == 1, "keep %d, flip %d",
+		res_choices[OPTCHOICE_KEEP], res_choices[OPTCHOICE_FLIP]);
+	/* cancel is greyed with no run on: nothing queued */
+	cbuf_last[0] = '\0';
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL));
+	Menu_SelectItem(rm);
+	CHECK(!cbuf_last[0], "a greyed cancel queued %s", cbuf_last);
+
+	/* a run on: cancel live and queued; keep greyed and not called */
+	res_view.outcome = VIDOPTRES_RUNNING;
+	rm->draw(rm);
+	Menu_SelectItem(rm);
+	CHECK(!strcmp(cbuf_last, "optimize cancel\n"), "cancel queued %s", cbuf_last);
+	(void)OptItem(rm, VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP));
+	Menu_SelectItem(rm);
+	CHECK(res_choices[OPTCHOICE_KEEP] == 1, "a greyed keep was chosen");
+
+	/* every way out goes back; then it opens again */
+	rm->close(rm);
+	CHECK(res_choices[OPTCHOICE_BACK] == 1, "leaving did not go back");
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == rm, "the screen did not open again");
+	rm->close(rm);
+
+	/* TASK332 review: a full menu stack refuses the screen: the result taken off B again, and review opens
+	   it later */
+	push_refused = 1;
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == NULL && res_choices[OPTCHOICE_OPEN] == 3 && res_choices[OPTCHOICE_BACK] == 3,
+		"a refused screen: open %d, back %d", res_choices[OPTCHOICE_OPEN], res_choices[OPTCHOICE_BACK]);
+	push_refused = 0;
+	M_Menu_OptimizeResult_f();
+	CHECK(menu == rm, "the screen did not open after a refused push");
+	rm->close(rm);
+	res_rows = 0;
+	memset(&res_view, 0, sizeof(res_view));
+}
+
+/* the text drawn since num_drawn was 0, as lines: a new line where y changes or x jumps; line i's y (units) in ys */
+#define DRAWN_LINES 64
+static int
+DrawnLines(char lines[DRAWN_LINES][VIDOPTRES_LINELEN], float ys[DRAWN_LINES], float scale)
+{
+	int n = 0, len = 0;
+
+	for (int i = 0; i < num_drawn && i < MAXDRAWN; i++)
+	{
+		const int next = n && len && drawn[i].y == drawn[i - 1].y && drawn[i].x == drawn[i - 1].x + (int)(8 * scale);
+
+		if (!next)
+		{
+			if (n == DRAWN_LINES)
+			{
+				break;
+			}
+			n++;
+			len = 0;
+			ys[n - 1] = drawn[i].y / scale;
+		}
+		if (len < VIDOPTRES_LINELEN - 1)
+		{
+			lines[n - 1][len++] = (char)drawn[i].num;
+		}
+		lines[n - 1][len] = '\0';
+	}
+	return n;
+}
+
+/*
+ * TASK332 review: the result screen lists every setting the result changes, by its menu name with its old and
+ * new value, however many: a result sets at most OPT_NCV settings (optimize.c's Opt_Set), so here every one of
+ * them changes. The lines start below the banner (M_Banner) and the last item ends above the status bar, down
+ * to the smallest virtual height, 240.
+ */
+static void
+test_optimizer_result_lists_every_change(void)
+{
+	/* each cvar a result may set, a change of it, and the line the screen shows for it */
+	static const struct { const char *cvar, *before, *after, *line; } changes[] = {
+		{ "r_rt_shadows", "0", "1", "shadows: off -> on" },
+		{ "r_rt_sun", "1", "0", "sun: on -> off" },
+		{ "r_rt_ao", "0", "1", "ambient occlusion: off -> on" },
+		{ "r_rt_water", "1", "0", "water reflections: on -> off" },
+		{ "r_rt_gunshadow", "0", "1", "gun shadow: off -> on" },
+		{ "r_rt_ao_rays", "2", "1", "AO rays: 2 rays -> 1 ray" },
+		{ "r_rt_ao_scale", "1", "0.5", "AO scale: full -> 1/2" },
+		{ "r_rt_water_hits", "1", "0", "water hits: map surfaces -> picture only" },
+		{ "r_hdr", "1", "0", "HDR: on -> off" },
+		{ "r_metalfx", "2", "1", "MetalFX scaler: temporal -> spatial" },
+		{ "r_metalfx_scale", "1", "0.5", "MetalFX scale: full -> 1/2" },
+	};
+	static const struct { int w, h; float scale; } screens[] = {
+		{ 320, 240, 1 },
+		{ 640, 240, 1 },	/* r_menuscale auto's smallest virtual screen */
+		{ 640, 480, 2 },
+		{ 640, 360, 1 },	/* the iOS screens' virtual height (test_pointer_boxes_are_what_is_drawn) */
+		{ 1280, 960, 4 },
+	};
+	char lines[DRAWN_LINES][VIDOPTRES_LINELEN], header[VIDOPTRES_LINELEN];
+	float ys[DRAWN_LINES];
+	menuframework_s *rm;
+
+	CHECK(sizeof(changes) / sizeof(changes[0]) == OPT_NCV, "the test changes %d settings, a result may set %d",
+		(int)(sizeof(changes) / sizeof(changes[0])), OPT_NCV);
+	memset(res_choices, 0, sizeof(res_choices));
+	memset(&res_view, 0, sizeof(res_view));
+	res_view.outcome = VIDOPTRES_MET;
+	res_view.target_ms = 16.0f;
+	res_view.start_ms = 20.0f;
+	res_view.result_ms = 10.0f;
+	res_view.nchanges = OPT_NCV;
+	res_view.side = 1;
+	res_rows = VidRules_PresetNum();
+	for (int i = 0; i < res_rows; i++)
+	{
+		res_before[i] = res_after[i] = "1";
+	}
+	for (int cv = 0; cv < OPT_NCV; cv++)
+	{
+		int row = -1;
+
+		CHECK(!strcmp(changes[cv].cvar, OptSearch_CvarName(cv)), "change %d is %s, the result's cvar %s", cv,
+			changes[cv].cvar, OptSearch_CvarName(cv));
+		for (int i = 0; i < res_rows; i++)
+		{
+			if (!strcmp(VidRules_PresetCvar(i, NULL), changes[cv].cvar))
+			{
+				row = i;
+			}
+		}
+		CHECK(row >= 0, "%s is no preset row", changes[cv].cvar);
+		if (row >= 0)
+		{
+			res_before[row] = changes[cv].before;
+			res_after[row] = changes[cv].after;
+		}
+	}
+	snprintf(header, sizeof(header), "it changes %d settings; in use: the result (after)", OPT_NCV);
+
+	menu = NULL;
+	M_Menu_OptimizeResult_f();
+	rm = menu;
+	CHECK(rm != NULL, "the result screen did not open");
+	if (!rm)
+	{
+		return;
+	}
+	for (size_t s = 0; s < sizeof(screens) / sizeof(screens[0]); s++)
+	{
+		const float vh = screens[s].h / screens[s].scale;
+		int bw, bh, n, found_header = 0, last_line = -1;
+		float banner_bottom, first_item, last_bottom;
+
+		viddef.width = screens[s].w;
+		viddef.height = screens[s].h;
+		test_scale = screens[s].scale;
+		num_drawn = 0;
+		rm->draw(rm);
+		n = DrawnLines(lines, ys, test_scale);
+		Draw_GetPicSize(&bw, &bh, "m_banner_video");
+		banner_bottom = vh / 2 - 110 + bh;
+		first_item = rm->y + ((const menucommon_s *)rm->items[0])->y;
+		last_bottom = rm->y + ((const menucommon_s *)rm->items[rm->nitems - 1])->y + 10;
+
+		for (int i = 0; i < n; i++)
+		{
+			found_header |= !strcmp(lines[i], header);
+			CHECK(!strstr(lines[i], "more"), "%dx%d: a line folds the list: \"%s\"", screens[s].w, screens[s].h,
+				lines[i]);
+		}
+		CHECK(found_header, "%dx%d: no line \"%s\"", screens[s].w, screens[s].h, header);
+		for (int cv = 0; cv < OPT_NCV; cv++)
+		{
+			int at = -1;
+
+			for (int i = 0; i < n; i++)
+			{
+				if (!strcmp(lines[i], changes[cv].line))
+				{
+					at = i;
+				}
+			}
+			CHECK(at >= 0, "%dx%d: the change of %s is not listed as \"%s\"", screens[s].w, screens[s].h,
+				changes[cv].cvar, changes[cv].line);
+			if (at > last_line)
+			{
+				last_line = at;
+			}
+		}
+		printf("%dx%d scale %g, result screen: %d lines, banner bottom %g, first line %g, last line %g, "
+			"first item %g, last item bottom %g of %g (status bar at %g)\n", screens[s].w, screens[s].h,
+			test_scale, n, banner_bottom, n ? ys[0] : 0.0f, (last_line >= 0) ? ys[last_line] : 0.0f, first_item,
+			last_bottom, vh, vh - 8);
+		CHECK(n > 0 && ys[0] >= banner_bottom, "%dx%d: the first line (%g) is over the banner (bottom %g)",
+			screens[s].w, screens[s].h, n ? ys[0] : 0.0f, banner_bottom);
+		CHECK(last_line >= 0 && ys[last_line] + 10 <= first_item, "%dx%d: the items (%g) are over the list",
+			screens[s].w, screens[s].h, first_item);
+		CHECK(last_bottom <= vh - 8, "%dx%d: the last item ends at %g, over the status bar at %g", screens[s].w,
+			screens[s].h, last_bottom, vh - 8);
+	}
+	rm->close(rm);
+	viddef.width = 640;
+	viddef.height = 480;
+	test_scale = 1;
+	res_rows = 0;
+	memset(&res_view, 0, sizeof(res_view));
 }
 
 /* ---- the pointer (TASK175 slice 2c-3) ---- */
@@ -2827,6 +3109,8 @@ main(void)
 	test_colorspace_choice_is_pending();
 	test_hdr_tuning_rows();
 	test_optimizer_screen();
+	test_optimizer_result_screen();
+	test_optimizer_result_lists_every_change();
 	test_pointer_hits_every_type();
 	test_pointer_boxes_are_what_is_drawn();
 	test_pointer_press();
