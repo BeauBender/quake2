@@ -28,6 +28,7 @@
 #include "header/client.h"
 #include "input/header/input.h"
 #include "menu/header/vidrules.h"
+#include "menu/header/optsearch.h"
 
 static float scr_con_current; /* aproaches scr_conlines at scr_conspeed */
 static float scr_conlines; /* 0.0 to 1.0 lines of console to display */
@@ -505,6 +506,30 @@ SCR_DrawPause(void)
 
 	Draw_GetPicSize(&w, &h, "pause");
 	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
+}
+
+/* TASK332: while the settings optimizer runs, which trial, its cap and how to stop it; drawn alike in every
+   trial and the probe, so each pays the same for it, and not under a menu */
+static void
+SCR_DrawOptimize(void)
+{
+	const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
+	char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	const float scale = SCR_GetConsoleScale();
+	vidoptres_in_t in;
+	int n;
+
+	if (!Optimize_Running() || (cls.key_dest == key_menu))
+	{
+		return;
+	}
+	Optimize_View(&in, before, after);
+	n = VidRules_OptimizeText(&in, lines);
+	for (int i = 0; i < n; i++)
+	{
+		/* below the console's notify lines */
+		DrawStringScaled(scale * 8, scale * (48 + 10 * i), lines[i], scale);
+	}
 }
 
 static void
@@ -1994,6 +2019,8 @@ SCR_UpdateScreen(void)
 			}
 
 			SCR_DrawPause();
+
+			SCR_DrawOptimize();
 
 			SCR_DrawConsole();
 
