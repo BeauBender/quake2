@@ -486,7 +486,7 @@ CL_UpscaleTextures_f(void)
 	upscale_gitcache_t git;
 	upscale_backend_t backend;
 	unsigned table[256];
-	int argc, factor, force, len, k, supported;
+	int argc, factor, force, quit, len, k, supported;
 
 	argc = Cmd_Argc();
 
@@ -496,7 +496,7 @@ CL_UpscaleTextures_f(void)
 	}
 
 	if ((argc > 4) ||
-		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force))
+		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force, &quit))
 	{
 		Com_Printf("%s", UPSCALE_USAGE);
 		return;
@@ -603,4 +603,32 @@ CL_UpscaleTextures_f(void)
 
 	CL_UpscaleSummary(&n, factor, backend, FS_Gamedir(), line, sizeof(line));
 	Com_Printf("%s", line);
+}
+
+/* the red phase's stand-ins */
+static upscale_run_t upscale_run;
+static int upscale_step_ms = UPSCALE_STEP_MS;
+
+void
+CL_UpscaleCancel_f(void)
+{
+}
+
+void
+CL_UpscaleTick(void)
+{
+}
+
+void
+CL_UpscaleShutdown(upscale_end_t how)
+{
+	(void)how;
+}
+
+int
+CL_UpscaleProgress(char *out, size_t size)
+{
+	(void)out;
+	(void)size;
+	return 0;
 }

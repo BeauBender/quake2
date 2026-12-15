@@ -324,6 +324,13 @@ the item is greyed with that run's reason afterwards.
   of it was written, so a failed write leaves the earlier file, or
   none. A file whose directory cannot be made, or has no real path, is
   not written and counts as failed.
+* The run goes on across frames, so the game keeps drawing; the
+  screen shows how many files are done, of how many, and about how
+  long is left. `upscale_cancel` stops it after the texture it is on:
+  the files written stay, none is left half written, and the same
+  command without `force` goes on from there, skipping what is done. A
+  map change, a connection, a demo, another game directory,
+  `vid_restart` or quitting stops it the same way.
 * One line reports the files written, skipped, refused and failed and
   the bytes written. It says so when a listing stopped at its limit
   (4096 directories or 65536 files of a kind), and it counts the loose

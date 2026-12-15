@@ -692,7 +692,7 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 
 int
 CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
-		upscale_backend_t *backend, int *force)
+		upscale_backend_t *backend, int *force, int *quit)
 {
 	upscale_backend_t b = UPSCALE_SCALE2X;
 	int f, fo = 0, i = 2, k;
@@ -741,6 +741,7 @@ CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 	*factor = f;
 	*backend = b;
 	*force = fo;
+	*quit = 0;
 
 	return 1;
 }
