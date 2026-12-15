@@ -502,6 +502,34 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
  */
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
+/*
+ * The performance display (TASK334): one item of the video menu and the
+ * command perfdisplay_next, over two cvars that keep their own meaning:
+ * cl_showfps (0 to 3, the frame counter cl_screen.c draws) and metal_hud
+ * (1 shows Apple's Metal performance HUD on ref_metal's layer, any other
+ * value is off, as rm_main.c reads it). The item's four values: off
+ * (cl_showfps 0, metal_hud 0), FPS (1, 0), FPS with details (3, 0) and
+ * Metal HUD (0, 1). Choosing one writes both cvars, so the item always
+ * shows what they hold: metal_hud 1 reads as Metal HUD whatever
+ * cl_showfps is, else cl_showfps below 1 (or not finite) as off, below 2
+ * as FPS, from 2 up as FPS with details.
+ */
+#define VIDPERF_OFF 0
+#define VIDPERF_FPS 1
+#define VIDPERF_DETAILS 2
+#define VIDPERF_HUD 3
+#define VIDPERF_COUNT 4
+
+int VidRules_PerfIndex(float showfps, float hud);
+/* the cvars of value index; an index out of range is off */
+void VidRules_PerfValues(int index, float *showfps, float *hud);
+/* whether value index can be chosen under renderer, and the reason when
+   not: the Metal HUD is ref_metal's only; an index out of range is greyed */
+vidrule_t VidRules_PerfMode(int index, const char *renderer);
+/* the value after index that can be chosen, in the order of the values,
+   back to off after the last; an index out of range steps from off */
+int VidRules_PerfNext(int index, const char *renderer);
+
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);

@@ -1377,3 +1377,28 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 	}
 	return (vidrule_t){ 1, "the display's extended range; next frame" };
 }
+
+int
+VidRules_PerfIndex(float showfps, float hud)
+{
+	return 0;
+}
+
+void
+VidRules_PerfValues(int index, float *showfps, float *hud)
+{
+	*showfps = 0;
+	*hud = 0;
+}
+
+vidrule_t
+VidRules_PerfMode(int index, const char *renderer)
+{
+	return (vidrule_t){ 1, NULL };
+}
+
+int
+VidRules_PerfNext(int index, const char *renderer)
+{
+	return 0;
+}
