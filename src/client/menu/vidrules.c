@@ -1377,3 +1377,8 @@ VidRules_Hdr(int item, const char *renderer, vidhdrplat_t plat, float headroom, 
 	}
 	return (vidrule_t){ 1, "the display's extended range; next frame" };
 }
+
+int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]) { return 0; }
+int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n, char lines[][VIDOPTRES_LINELEN], int max) { return 0; }
+const char *VidRules_OptimizeChoiceLabel(int choice) { return NULL; }
+vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in) { return (vidrule_t){ 0, "" }; }

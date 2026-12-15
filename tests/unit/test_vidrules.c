@@ -1419,3 +1419,252 @@ TEST(vidrules_optimize_rank_move)
 	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, -1), 0);
 	T_EQ_INT(n, 6);
 }
+
+/*
+ * TASK332: the optimizer's result screen. Its lines for each outcome, the
+ * rows a result changes with their menu names, and its four items.
+ */
+static vidoptres_in_t
+res_in(int outcome)
+{
+	vidoptres_in_t in;
+
+	memset(&in, 0, sizeof(in));
+	in.outcome = outcome;
+	in.target_ms = 1000.0f / 60.0f;
+	in.stat = 95;
+	in.start_ms = 25.0f;
+	in.result_ms = 12.5f;
+	in.nchanges = 2;
+	in.side = 1;
+	in.rounds = 10;
+	return in;
+}
+
+static int
+res_text(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
+{
+	memset(lines, 0, VIDOPTRES_LINES * VIDOPTRES_LINELEN);
+	return VidRules_OptimizeText(in, lines);
+}
+
+TEST(vidrules_optimize_result_text_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
+	T_EQ_STR(l[1], "start: 25.0 ms (40 fps), all ranked at their top");
+	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: the result (after)");
+
+	in.side = 0;
+	in.nchanges = 1;
+	in.stat = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, mean): met");
+	T_EQ_STR(l[3], "it changes 1 setting; in use: your settings (before)");
+
+	/* kept: the player's settings are the result now */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+
+	/* no start measured: that line is left out */
+	in = res_in(VIDOPTRES_MET);
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[1], "result: 12.5 ms (80 fps)");
+}
+
+TEST(vidrules_optimize_result_text_not_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_NOTMET);
+
+	in.result_ms = 20.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met; the closest");
+	T_EQ_STR(l[2], "result: 20.0 ms (50 fps)");
+}
+
+TEST(vidrules_optimize_result_text_nothing_to_change)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+}
+
+TEST(vidrules_optimize_result_text_failed_and_cancelled)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the demo demos/demo1.dm2 is missing";
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[0], "the run failed:");
+	T_EQ_STR(l[1], "the demo demos/demo1.dm2 is missing");
+	T_EQ_STR(l[2], "your settings are as they were");
+
+	/* a long reason is wrapped at a space, nothing lost */
+	in.why = "timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check resets it in a multiplayer");
+	T_EQ_STR(l[2], "game or demo, or the demo's text set it)");
+	T_EQ_STR(l[3], "your settings are as they were");
+
+	/* no reason given */
+	in.why = NULL;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_CANCELLED);
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "the run was cancelled");
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_NONE);
+	T_EQ_INT(res_text(&in, l), 1);
+	T_EQ_STR(l[0], "no run has ended yet");
+}
+
+TEST(vidrules_optimize_result_text_running)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
+
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: the probe (untimed), then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	in.trial = 3;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: trial 3 of at most 10");
+}
+
+static int
+row_of(const char *cvar)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+TEST(vidrules_optimize_result_changes)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[4][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int ao = row_of("r_rt_ao"), fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+	const int aos = row_of("r_rt_ao_scale"), rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && ao >= 0 && fx >= 0 && scale >= 0 && aos >= 0 && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+
+	/* nothing differs; the same number written another way is no change */
+	b[scale] = "0.5";
+	a[scale] = "0.50";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 0);
+
+	/* a switch, a choice row and a value, each with its menu name, in row order */
+	a[ao] = "0";
+	b[fx] = "0";
+	a[fx] = "2";
+	a[scale] = "0.75";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "scaler: none -> temporal");
+	T_EQ_STR(l[2], "MetalFX scale: 0.50 -> 0.75");
+
+	/* the AO scale and rays rows name their steps as their menus do */
+	b[aos] = "1";
+	a[aos] = "0.33";
+	b[rays] = "2";
+	a[rays] = "1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 5);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "AO scale: full -> 1/3");
+	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
+
+	/* counted past max, written up to it; text that is no number compares as text */
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 1), 5);
+	a[ao] = "1";
+	b[scale] = "x";
+	a[scale] = "x";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	a[scale] = "y";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 4);
+	T_EQ_STR(l[3], "MetalFX scale: x -> y");
+}
+
+TEST(vidrules_optimize_result_choices)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP), "keep the result");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP), "flip before / after");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL), "cancel the run");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_BACK), "go back");
+	T_CHECK(VidRules_OptimizeChoiceLabel(VIDOPTRES_NCHOICES) == NULL);
+	T_CHECK(VidRules_OptimizeChoiceLabel(-1) == NULL);
+
+	/* a result to choose on: keep, flip and back live, cancel not */
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back your settings as before the run");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "no run is on");
+	in.outcome = VIDOPTRES_NOTMET;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+
+	/* nothing to change: nothing to keep or flip */
+	in.nchanges = 0;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).text, "nothing to change");
+
+	/* kept: done; back only closes */
+	in = res_in(VIDOPTRES_MET);
+	in.kept = 1;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
+
+	/* failed, cancelled or none: nothing to keep */
+	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
+	{
+		if (o == VIDOPTRES_FAILED || o == VIDOPTRES_CANCELLED || o == VIDOPTRES_NONE)
+		{
+			in = res_in(o);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+			T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "no result to keep");
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+		}
+	}
+
+	/* a run on: cancel live, keep and flip greyed */
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "stops the run; nothing changes");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "a run is on");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "back to the run");
+
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
+}

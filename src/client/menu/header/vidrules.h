@@ -507,4 +507,85 @@ int RTPreset_SaveSet(const char *name, const char *const *names, const char *con
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
 
+/*
+ * The optimizer's result screen (TASK332; docs/plans/settings-optimizer.md,
+ * section 5.4). Pure: VidRules_OptimizeText gives its lines from what the
+ * last run left (vidoptres_in_t), VidRules_OptimizeChanges the rows the
+ * result changes, each "<menu name>: <before> -> <after>", and
+ * VidRules_OptimizeChoice greys its four items with their reasons.
+ * start_ms is the first timed trial's statistic (every ranked setting at
+ * its top), result_ms the result's; <= 0 is none. side is 1 while the
+ * result (B) is in use, kept 1 once "keep" made it the player's settings,
+ * trial 0 the probe and rounds the most timed trials.
+ */
+typedef enum
+{
+	VIDOPTRES_NONE,
+	VIDOPTRES_RUNNING,
+	VIDOPTRES_MET,
+	VIDOPTRES_NOTMET,
+	VIDOPTRES_FAILED,
+	VIDOPTRES_CANCELLED
+} vidoptres_outcome_t;
+
+typedef enum
+{
+	VIDOPTRES_KEEP,
+	VIDOPTRES_FLIP,
+	VIDOPTRES_CANCEL,
+	VIDOPTRES_BACK,
+	VIDOPTRES_NCHOICES
+} vidoptres_choice_t;
+
+#define VIDOPTRES_LINES 8
+#define VIDOPTRES_LINELEN 64
+
+typedef struct
+{
+	int outcome;
+	float target_ms;
+	int stat;
+	float start_ms;
+	float result_ms;
+	int nchanges;
+	int side;
+	int kept;
+	int trial;
+	int rounds;
+	const char *why;
+} vidoptres_in_t;
+
+/* the lines, at most VIDOPTRES_LINES; returns how many */
+int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]);
+/* the n preset rows whose after differs from before (as numbers where both are, else as text): all of them
+   counted, the first max written */
+int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
+	char lines[][VIDOPTRES_LINELEN], int max);
+const char *VidRules_OptimizeChoiceLabel(int choice);
+vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in);
+
+/*
+ * optimize.c's side of the screen. Optimize_FromMenu marks the next
+ * optimize run as the menu's: its end, or its refusal, calls the show hook
+ * on the next Optimize_Tick (never inside the disconnect that ends the
+ * benchmark, which closes every menu). Optimize_View fills in and the
+ * preset rows before the run and in the result (n rows, 0 when no run has
+ * ended with a result). Optimize_Choose acts on the result: OPEN puts it
+ * on B again, KEEP is rt_preset load of it, FLIP is rt_ab, BACK puts back
+ * the B side and A/B state from before the run; each only while the
+ * result is on B. 1 when it did something.
+ */
+enum
+{
+	OPTCHOICE_OPEN,
+	OPTCHOICE_KEEP,
+	OPTCHOICE_FLIP,
+	OPTCHOICE_BACK
+};
+
+void Optimize_FromMenu(void);
+void Optimize_SetShow(void (*show)(void));
+int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
+int Optimize_Choose(int choice);
+
 #endif

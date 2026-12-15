@@ -796,3 +796,8 @@ Optimize_Init(void)
 		added = true;
 	}
 }
+
+void Optimize_FromMenu(void) { }
+void Optimize_SetShow(void (*show)(void)) { }
+int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]) { memset(in, 0, sizeof(*in)); return 0; }
+int Optimize_Choose(int choice) { return 0; }

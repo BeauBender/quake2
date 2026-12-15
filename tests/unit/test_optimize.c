@@ -844,3 +844,162 @@ TEST(optimize_refuses)
 	CheckNoTuningCvarWritten();
 	Restore();
 }
+
+/*
+ * TASK332: the result screen. A run from the menu shows it on the next tick after it ends, never inside the
+ * disconnect; a run from the console does not. Leaving it any way but keep puts back the state before the run.
+ */
+static int shows;
+
+static void
+Show(void)
+{
+	shows++;
+}
+
+/* a whole run of fast trials to its result */
+static void
+RunToEnd(void)
+{
+	int guard = 0;
+
+	Cvar_Set("optimize_rounds", "6");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run best");
+	while (Optimize_Running() && guard++ < 20)
+	{
+		Demo(100);
+	}
+}
+
+TEST(optimize_menu_run_shows_its_result)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	const rtpreset_state_t stock = { 1 };
+	char l[8][VIDOPTRES_LINELEN];
+	int n;
+
+	Fresh();
+	shows = 0;
+	Optimize_SetShow(Show);
+	T_EQ_INT(Optimize_View(&in, b, a), 0);
+	T_EQ_INT(in.outcome, VIDOPTRES_NONE);
+
+	/* a console run: no screen */
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 0);
+
+	/* the menu's run: the screen on the next tick, once; while it runs, the trial and the cap */
+	RTPreset_SetState(&stock);   /* B: stock in use before the run */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	Frames(5);
+	n = Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_RUNNING);
+	T_EQ_INT(in.trial, 1);
+	T_EQ_INT(in.rounds, 6);
+	T_EQ_INT(shows, 0);
+	while (Optimize_Running())
+	{
+		Demo(100);
+	}
+	T_EQ_INT(shows, 0);   /* not inside the disconnect, which closes every menu */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+
+	/* what it shows: met, the start and the result, the rows it changes, the result in use */
+	n = Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_MET);
+	T_CHECK(in.start_ms > in.result_ms && in.result_ms > 0);
+	T_EQ_INT(in.side, 1);
+	T_EQ_INT(n, VidRules_PresetNum());
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 8), in.nchanges);
+	T_CHECK(in.nchanges >= 1);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+
+	/* flip and back: the state before the run, no tuning cvar written */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_FLIP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.side, 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);   /* once */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 0);   /* nothing on B to keep */
+	CheckNoTuningCvarWritten();
+
+	/* opened again: the result on B again; keep writes it and puts B back */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset best|", 15) == 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: stock|", 9) == 0);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.kept, 1);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);   /* kept: not put on B again */
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 0);
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+
+	Cvar_Set("r_rt_ao", "1");
+	Optimize_SetShow(NULL);
+	Restore();
+}
+
+TEST(optimize_menu_run_failed_or_cancelled_shows_why)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	shows = 0;
+	Optimize_SetShow(Show);
+
+	/* cancelled from the menu */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 1);
+	T_EQ_INT(Optimize_View(&in, b, a), 0);
+	T_EQ_INT(in.outcome, VIDOPTRES_CANCELLED);
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 0);
+
+	/* failed: the reason in plain words */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	demo_exists = 0;
+	Demo(100);   /* the probe; the next play finds the demo gone */
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 2);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_EQ_STR(in.why, "the demo demos/demo1.dm2 is missing");
+
+	/* refused before it started: the same screen, the refusal's reason */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 3);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_EQ_STR(in.why, "the demo demos/demo1.dm2 is missing");
+	T_CONSOLE_HAS("optimize run: refused: the demo demos/demo1.dm2 is missing");
+
+	/* the mark is for one run: a console run after it shows nothing */
+	demo_exists = 1;
+	Cmd_ExecuteString("optimize run");
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_TickAt(now_us);
+	T_EQ_INT(shows, 3);
+	CheckNoTuningCvarWritten();
+	Optimize_SetShow(NULL);
+	Restore();
+}
