@@ -108,6 +108,7 @@ static int opt_menu_run;         /* the run on is the menu's */
 static int opt_show_due;         /* the menu's run ended: the screen opens on the next tick */
 static int opt_outcome;          /* VIDOPTRES_*, of the last run */
 static char opt_why[160];        /* why it failed */
+static char opt_failsave[VIDPRESET_MAXNAME + 1];   /* a failed run: the preset its closest result was saved as */
 static float opt_start_ms, opt_result_ms;
 static float opt_target_ms;      /* the last run's target and statistic: a refused run's inputs do not replace them */
 static int opt_stat;
@@ -211,6 +212,12 @@ int
 Optimize_Running(void)
 {
 	return opt_state != OPT_STATE_NONE;
+}
+
+int
+Optimize_MenuRunning(void)
+{
+	return Optimize_Running() && opt_menu_run;
 }
 
 int
@@ -334,9 +341,9 @@ Opt_Fail(const char *reason)
 		OptSearch_Stop(&opt_s, why);
 		Opt_PrintReport();
 		opt_have_report = 1;
-		if (strcmp(why, "cancelled"))
+		if (strcmp(why, "cancelled") && Opt_SaveResult())
 		{
-			Opt_SaveResult();
+			Q_strlcpy(opt_failsave, opt_name, sizeof(opt_failsave));
 		}
 	}
 	Com_Printf("optimize: the B side is as it was: %s\n", RTPreset_Side());
@@ -344,7 +351,8 @@ Opt_Fail(const char *reason)
 	Opt_End(strcmp(why, "cancelled") ? VIDOPTRES_FAILED : VIDOPTRES_CANCELLED, why);
 }
 
-/* the rows before the run (A, as RTPreset_PublishSet reads them) and in the result (B, just published) */
+/* the rows of A, as RTPreset_PublishSet reads them, and of the result on B, just published: at the run's end and
+   at each OPEN, so the list compares with the settings as they are when it is shown */
 static void
 Opt_KeepRows(void)
 {
@@ -357,7 +365,7 @@ Opt_KeepRows(void)
 		const char *def;
 		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
 
-		Q_strlcpy(opt_rowa[i], v[0] ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
 		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
 		opt_rows++;
 	}
@@ -743,6 +751,7 @@ Opt_Run(const char *name)
 		Com_Printf("optimize run: refused: a run is on (optimize cancel stops it)\n");
 		return;
 	}
+	opt_failsave[0] = '\0';
 	if (VidRules_Renderer(Cvar_VariableString("vid_renderer")) != VIDREF_METAL)
 	{
 		Opt_Refuse(menu, "the optimizer turns the Metal renderer's settings");
@@ -883,6 +892,7 @@ Optimize_Init(void)
 	opt_menu_next = opt_menu_run = opt_show_due = 0;
 	opt_outcome = VIDOPTRES_NONE;
 	opt_why[0] = '\0';
+	opt_failsave[0] = '\0';
 	opt_onb = opt_kept = opt_rows = 0;
 
 	if (!added)
@@ -902,6 +912,22 @@ void
 Optimize_SetShow(void (*show)(void))
 {
 	opt_show = show;
+}
+
+/* writes the rows candidate c sets (RTPreset_LoadSet) */
+static int
+Opt_Keep(const optcand_t *c)
+{
+	const char *names[OPT_NCV];
+	const char *vp[OPT_NCV];
+	char vals[OPT_NCV][16];
+	const int n = Opt_Set(c, names, vals);
+
+	for (int i = 0; i < n; i++)
+	{
+		vp[i] = vals[i];
+	}
+	return RTPreset_LoadSet(opt_result, names, vp, n);
 }
 
 /* the result is on B as the run or OPEN put it there */
@@ -929,6 +955,7 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 	in->trial = (opt_state == OPT_STATE_TRIAL) ? opt_s.ntrials + 1 : 0;
 	in->rounds = opt_in.rounds;
 	in->why = opt_why[0] ? opt_why : NULL;
+	in->saved = opt_failsave[0] ? opt_failsave : NULL;   /* set only by a failure, cleared at each run */
 	RTPreset_GetState(&st);
 	in->side = st.side && Opt_OnB();
 	if (in->outcome != VIDOPTRES_MET && in->outcome != VIDOPTRES_NOTMET)
@@ -962,6 +989,7 @@ Optimize_Choose(int choice)
 			return 0;
 		}
 		opt_onb = 1;
+		Opt_KeepRows();   /* the player may have changed a setting since the run */
 		return 1;
 	}
 	if (!Opt_OnB())
@@ -974,8 +1002,10 @@ Optimize_Choose(int choice)
 			RTPreset_AB();
 			return 1;
 		case OPTCHOICE_KEEP:
-			/* the player's choice: rt_preset load of the result, then B as before the run */
-			if (!RTPreset_Load(opt_result))
+			/* the player's choice: the result's own rows, as B shows them, written (rt_preset load of the
+			   result, but every other row left as it is now, which may differ from the file), then B as
+			   before the run */
+			if (!(r = OptSearch_Result(&opt_s, &met)) || !Opt_Keep(r))
 			{
 				return 0;
 			}

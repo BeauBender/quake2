@@ -124,6 +124,10 @@ int VidRules_ScalerStep(int modemask, int prev, int cur);
 int VidRules_NumScales(void);
 float VidRules_ScaleValue(int index);
 int VidRules_ScaleIndex(float value);
+/* TASK332: the names the Video options menu gives the scale steps (auto to full) and the scalers (off to
+   temporal denoised); NULL past the last */
+const char *VidRules_ScaleName(int index);
+const char *VidRules_ScalerName(int index);
 
 /* What the menu reads from cvars, as the index it shows. r_metalfx_modes as
    a mask (a value that is not one, or not finite, is no mode; a fraction is
@@ -454,8 +458,9 @@ typedef struct
  * Another renderer greys every item with "the optimizer turns the Metal
  * renderer's settings". Run is greyed while a run is on and by a bad
  * target or name; cancel while none is on; review, flip, save and accept
- * while a run is on ("a run is on") and until a result exists; save also by
- * a bad name.
+ * while a run is on ("a run is on"); flip, save and accept until a result
+ * exists, and review until a run has ended (any end: met, not met, failed,
+ * cancelled or refused, TASK332); save also by a bad name.
  */
 typedef enum
 {
@@ -505,6 +510,11 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
+/* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
+   them); the other rows stay as they are. 0, with a line, when the set is refused */
+int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
+/* a value a preset or the B side may hold (RTPreset_PublishSet reads any other as the row's default) */
+int RTPreset_ValueOk(const char *v);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
@@ -555,6 +565,7 @@ typedef struct
 	int trial;
 	int rounds;
 	const char *why;
+	const char *saved;   /* a failed run: the preset its closest result was saved as, NULL for none */
 } vidoptres_in_t;
 
 /* the lines, at most VIDOPTRES_LINES; returns how many */

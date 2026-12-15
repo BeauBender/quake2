@@ -182,6 +182,8 @@ void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
 int Optimize_Running(void);
+/* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
+int Optimize_MenuRunning(void);
 /* the name of the preset a finished run published as its result (B), copied to name; 0 and "" when no run has finished since the last began */
 int Optimize_Result(char *name, size_t len);
 const char *Optimize_DemoError(const char *demo);

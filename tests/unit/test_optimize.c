@@ -1022,3 +1022,145 @@ TEST(optimize_back_once_with_the_same_name_on_b)
 	CheckNoTuningCvarWritten();
 	Restore();
 }
+
+/* whether cvar is one the optimizer turns (OptSearch_CvarName) */
+static int
+Turned(const char *cvar)
+{
+	for (int cv = 0; cv < OPT_NCV; cv++)
+	{
+		if (!strcmp(OptSearch_CvarName(cv), cvar))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* whether a line of the change list names label */
+static int
+Listed(const char *label)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[RTPRESET_MAXROWS][VIDOPTRES_LINELEN];
+	vidoptres_in_t in;
+	const int n = Optimize_View(&in, b, a);
+	const int c = VidRules_OptimizeChanges(b, a, n, l, RTPRESET_MAXROWS);
+
+	for (int i = 0; i < c && i < RTPRESET_MAXROWS; i++)
+	{
+		if (!strncmp(l[i], label, strlen(label)))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * TASK332 review: keep after a later review applies what flip showed as after and the change list names, the
+ * result's own rows, and leaves a row the player changed since the run as it is now.
+ */
+TEST(optimize_keep_after_review_leaves_a_later_change)
+{
+	Fresh();
+	OPT_REQUIRE(!Turned("r_rt_temporal"));
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_BACK), 1);
+
+	/* after the run: a row the optimizer does not turn, and one it does, set by the player */
+	Cvar_Set("r_rt_temporal", "0.5");
+	Cvar_Set("r_rt_ao", "0");
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_OPEN), 1);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_temporal=0.5;") != NULL);
+	/* the list compares with the settings now: AO is off on both sides */
+	T_EQ_INT(Listed("ambient occlusion"), 0);
+	T_EQ_INT(Listed("accumulate"), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0.5");
+	T_EQ_STR(Cvar_VariableString("r_rt_ao"), "0");
+
+	Cvar_Set("r_rt_temporal", "0.9");
+	Cvar_Set("r_rt_ao", "1");
+	Restore();
+}
+
+/* TASK332 review: a value a preset may not hold is no change: before is the default there, as on B */
+TEST(optimize_rows_before_read_as_b_reads_them)
+{
+	int row = -1;
+
+	Fresh();
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), "r_rt_temporal"))
+		{
+			row = i;
+		}
+	}
+	OPT_REQUIRE(row >= 0 && !Turned("r_rt_temporal"));
+	Cvar_Set("r_rt_temporal", "0;5");
+	snprintf(before[row], sizeof(before[row]), "0;5");
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_EQ_INT(Listed("accumulate"), 0);
+	T_EQ_INT(Optimize_Choose(OPTCHOICE_KEEP), 1);
+	T_EQ_STR(Cvar_VariableString("r_rt_temporal"), "0;5");
+
+	Cvar_Set("r_rt_temporal", "0.9");
+	Cvar_Set("r_rt_ao", "1");
+	Cvar_Set("r_metalfx_scale", "0.75");
+	Restore();
+}
+
+/* TASK332 review: only the menu's run puts its screen over the main menu, whose close at the end goes back */
+TEST(optimize_menu_running_is_the_menus_run)
+{
+	Fresh();
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Cmd_ExecuteString("optimize cancel");
+
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run");
+	OPT_REQUIRE(Optimize_Running());
+	T_EQ_INT(Optimize_MenuRunning(), 1);
+	Cmd_ExecuteString("optimize cancel");
+	T_EQ_INT(Optimize_MenuRunning(), 0);
+	Restore();
+}
+
+/* TASK332 review: a failed run that had trials saved the closest result as a preset; the screen names it */
+TEST(optimize_failed_run_names_the_saved_preset)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	fast_when = "no candidate is fast";   /* none meets the target: the run goes on past two trials */
+	Optimize_FromMenu();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	Demo(100);   /* the first trial, not met */
+	OPT_REQUIRE(Optimize_Running());
+	demo_exists = 0;
+	Demo(100);   /* the second; the next play finds the demo gone */
+	OPT_REQUIRE(!Optimize_Running());
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_FAILED);
+	T_CHECK(in.saved && !strcmp(in.saved, "best"));
+
+	/* cancelled: nothing saved */
+	demo_exists = 1;
+	Cmd_ExecuteString("optimize run best2");
+	Demo(100);
+	Demo(100);
+	Cmd_ExecuteString("optimize cancel");
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_CANCELLED);
+	T_CHECK(in.saved == NULL);
+	Restore();
+}

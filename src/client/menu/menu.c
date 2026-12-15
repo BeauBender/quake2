@@ -734,8 +734,10 @@ M_Menu_Main_f(void)
 
 	M_PushMenu(&s_main);
 
-	/* while the optimizer runs, its screen over the main menu: the trial, the cap and its cancel (TASK332) */
-	if (Optimize_Running() && (M_GetActiveMenu() == &s_main))
+	/* while the menu's optimizer run is on, its screen over the main menu: the trial, the cap and its cancel
+	   (TASK332). Not over a console run: the disconnect at its end closes every menu, and the screen's close
+	   hook would take that run's result off B. */
+	if (Optimize_MenuRunning() && (M_GetActiveMenu() == &s_main))
 	{
 		M_Menu_OptimizeResult_f();
 	}
