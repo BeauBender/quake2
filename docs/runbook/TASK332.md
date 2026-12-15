@@ -77,6 +77,14 @@ Fixed after the review, each with a failing test first:
   `VidRules_ScalerName` in `vidrules.c`, which the Video options menu now takes its own names from
   (`vidrules_optimize_result_video_menu_names`). The other rows keep their tuning screen's names, the only
   menu that shows them.
+- **Every change listed** (the spec review): the list stopped at six with "and N more", though criterion 3,
+  `doc/030_configuration.md` and section 5.4 say each. A result sets at most `OPT_NCV` (eleven) settings and B
+  differs from A only there, so the screen's line array holds its text and `OPT_NCV` more (a static assert),
+  every change is listed and "and N more" is gone. The screen is placed below the banner and above the status
+  bar, without the blank row before the items where it would not fit: at a virtual height of 240 the longest
+  list and the items are 19 rows, 190 units, the room there (`test_optimizer_result_lists_every_change` in
+  `videomenu_test`, eleven changes at five screens; red: five not listed, "and 5 more", the first line at 40,
+  over the banner, which ends at 42).
 
 Mutants of these fixes, each applied, built a second after the edit and run (`TEST_ARGS="vidrules_optimize
 optimize"`, `tests/check-video-menu.sh`, or for the conversion a `-fsanitize=undefined` build of `vidrules.c`
