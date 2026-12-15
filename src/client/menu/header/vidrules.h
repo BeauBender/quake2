@@ -509,10 +509,15 @@ int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
  * (1 shows Apple's Metal performance HUD on ref_metal's layer, any other
  * value is off, as rm_main.c reads it). The item's four values: off
  * (cl_showfps 0, metal_hud 0), FPS (1, 0), FPS with details (3, 0) and
- * Metal HUD (0, 1). Choosing one writes both cvars, so the item always
- * shows what they hold: metal_hud 1 reads as Metal HUD whatever
- * cl_showfps is, else cl_showfps below 1 (or not finite) as off, below 2
- * as FPS, from 2 up as FPS with details.
+ * Metal HUD (0, 1). Choosing a value that can be chosen writes both
+ * cvars, so the item shows what they hold, read as drawn: metal_hud 1
+ * reads as Metal HUD whatever cl_showfps is, else cl_showfps 1 as FPS,
+ * from 2 up as FPS with details, and any other value, which
+ * SCR_Framecounter draws nothing for (1.5, say), as off. The one
+ * exception: off ref_metal the item may rest on the greyed Metal HUD,
+ * which writes nothing, while the cvars still hold the value before it;
+ * it stays there so its status bar shows why, and the next value or the
+ * menu's next opening reads the cvars again.
  */
 #define VIDPERF_OFF 0
 #define VIDPERF_FPS 1
