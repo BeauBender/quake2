@@ -1387,11 +1387,13 @@ VidRules_PerfIndex(float showfps, float hud)
 	{
 		return VIDPERF_HUD;
 	}
-	if (!isfinite(showfps) || showfps < 1)
+	/* as SCR_Framecounter (cl_screen.c) draws it: 1 the counter, from 2 up
+	   the details; any other value draws nothing and reads as off */
+	if (showfps == 1.0f)
 	{
-		return VIDPERF_OFF;
+		return VIDPERF_FPS;
 	}
-	return (showfps < 2) ? VIDPERF_FPS : VIDPERF_DETAILS;
+	return (showfps >= 2) ? VIDPERF_DETAILS : VIDPERF_OFF;
 }
 
 const char *

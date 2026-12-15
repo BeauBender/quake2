@@ -1428,10 +1428,14 @@ TEST(vidrules_perf_index)
 	T_EQ_INT(VidRules_PerfIndex(-1, 0), VIDPERF_OFF);
 	T_EQ_INT(VidRules_PerfIndex(NAN, 0), VIDPERF_OFF);
 	T_EQ_INT(VidRules_PerfIndex(1, 0), VIDPERF_FPS);
-	T_EQ_INT(VidRules_PerfIndex(1.5f, 0), VIDPERF_FPS);
+	/* what SCR_Framecounter draws: between 1 and 2 nothing, so off; from 2 up, infinity
+	   included, the details */
+	T_EQ_INT(VidRules_PerfIndex(1.5f, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(1.999f, 0), VIDPERF_OFF);
 	T_EQ_INT(VidRules_PerfIndex(2, 0), VIDPERF_DETAILS);
 	T_EQ_INT(VidRules_PerfIndex(3, 0), VIDPERF_DETAILS);
-	T_EQ_INT(VidRules_PerfIndex(INFINITY, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(INFINITY, 0), VIDPERF_DETAILS);
+	T_EQ_INT(VidRules_PerfIndex(-INFINITY, 0), VIDPERF_OFF);
 
 	/* metal_hud 1 is the HUD whatever cl_showfps holds; any other value is off, as rm_main.c reads it */
 	T_EQ_INT(VidRules_PerfIndex(0, 1), VIDPERF_HUD);
