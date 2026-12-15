@@ -32,6 +32,7 @@
 #endif
 
 #include "header/client.h"
+#include "input/header/padmap.h"
 #include "input/header/touch.h"
 
 void Key_ClearTyping(void);
@@ -278,81 +279,6 @@ static char *gamepadbtns[] =
 	"BTN_MISC6_ALT",
 	"TRIG_LEFT_ALT",
 	"TRIG_RIGHT_ALT"
-};
-
-static char *gpbtns_face[] =
-{
-	// Xbox
-	"A",
-	"B",
-	"X",
-	"Y",
-	"VIEW",	// BACK
-	"XBOX",
-	"",	// MENU / START
-	"LS",
-	"RS",
-	"LB",
-	"RB",
-	// Playstation
-	"CROSS",
-	"CIRCLE",
-	"SQUARE",
-	"TRIANGLE",
-	"CREATE",	// SELECT
-	"PS",
-	"",	// OPTIONS / START
-	"L3",
-	"R3",
-	"L1",
-	"R1",
-	// Nintendo Switch
-	"B",
-	"A",
-	"Y",
-	"X",
-	"-",
-	"HOME",
-	"",	// "+"
-	"L stick",
-	"R stick",
-	"L btn",
-	"R btn",
-};
-
-static char *gpbtns_paddles[] =
-{
-	// Xbox
-	"SHARE",
-	"P1",
-	"P3",
-	"P2",
-	"P4",
-	// Playstation
-	"MIC",
-	"RB",
-	"LB",
-	"Right Fn",
-	"Left Fn",
-	// Switch
-	"CAPTURE",
-	"Right SR",
-	"Left SL",
-	"Right SL",
-	"Left SR" // JoyCon btn positions suck
-};
-
-static char *gpbtns_triggers[] =
-{
-	// Xbox
-	"LT",
-	"RT",
-	// Playstation
-	"L2",
-	"R2",
-	// Switch
-	"ZL",
-	"ZR"
 };
 
 /* ------------------------------------------------------------------ */
@@ -907,7 +833,7 @@ char *
 Key_KeynumToString_Joy(int key)
 {
 	extern gamepad_labels_t joy_current_lbls;
-	const int lbl_style = (int)joy_current_lbls - 1;
+	const char *name;
 
 	if (key < K_JOY_FIRST_BTN)
 	{
@@ -920,27 +846,10 @@ Key_KeynumToString_Joy(int key)
 		key -= K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
 	}
 
-	if (lbl_style < 0) // was SDL
-	{
-		goto exit_sdl;
-	}
+	/* the name printed on the controller, else the SDL one */
+	name = PadMap_StyleName(key, (int)joy_current_lbls);
 
-	// Alter this logic if new gamepad buttons are added in SDL
-	if (key < K_DPAD_UP) // face & shoulder buttons
-	{
-		return gpbtns_face[lbl_style * (K_DPAD_UP - K_BTN_SOUTH) + key - K_BTN_SOUTH];
-	}
-	else if (key >= K_TRIG_LEFT) // triggers
-	{
-		return gpbtns_triggers[lbl_style * (K_JOY_FIRST_BTN_ALT - K_TRIG_LEFT) + key - K_TRIG_LEFT];
-	}
-	else if (key > K_DPAD_RIGHT && key < K_TOUCHPAD) // paddles & misc1
-	{
-		return gpbtns_paddles[lbl_style * (K_TOUCHPAD - K_BTN_MISC1) + key - K_BTN_MISC1];
-	}
-
-exit_sdl:
-	return gamepadbtns[key - K_JOY_FIRST_BTN];
+	return name ? (char *)name : gamepadbtns[key - K_JOY_FIRST_BTN];
 }
 
 static void
@@ -1079,6 +988,42 @@ Key_DefaultPadBinds(void)
 		Key_SetBinding(k, buf);
 	}
 #endif
+}
+
+/*
+ * TASK333: a physical controller is open. When joy_autobind is on and no
+ * controller button is bound by the person (every gamepad key unbound or
+ * holding its own default, PadMap_Untouched), the default mapping fills
+ * the unbound keys, and joy_autobind is turned off: it happens once, and
+ * a key the person unbinds later stays unbound. A bound key is never
+ * replaced. The bindings are the player's own and saved in config.cfg.
+ */
+void
+Key_PadAutoBind(qboolean physical)
+{
+	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+	const char *cmd;
+	char buf[64];
+	int i, k;
+
+	/* a server line (a stuffed vid_restart) would make the bindings the server's */
+	if (Cbuf_ExecutingServerText() ||
+		!PadMap_AutoWanted(autobind->value != 0, physical, keybindings))
+	{
+		return;
+	}
+
+	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
+	{
+		if (!keybindings[k] || !keybindings[k][0])
+		{
+			Q_strlcpy(buf, cmd, sizeof(buf));
+			Key_SetBinding(k, buf);
+		}
+	}
+
+	Cvar_Set("joy_autobind", "0");
+	Com_Printf("The controller has the default mapping (joy_autobind).\n");
 }
 
 /*
