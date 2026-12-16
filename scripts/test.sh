@@ -272,10 +272,13 @@ gate_serial=""
 # not among the checks is skipped. Wall seconds of each, run alone with
 # BENCH_LOCK=0 on the 6-core build VM at load 6 to 7 (docs/runbook/FIX303.md):
 # memory-rules 14, runbook-index 10, runbook-dedupe 5, workflow-pins 4,
-# card-close-labels 4, keyboard-sites 3, no-tracked-memory 3, removed-deps
-# 2, doc-links 2, runbook-headings 2, script-imports 1, vendored,
-# safe-names and compat-names under 1. On the M6 host, wallclock-selftests 2
-# (FIX350). tests/check-gate-quick.sh holds the rules for this list.
+# card-close-labels 4, keyboard-sites 3, input-sites 3, no-tracked-memory
+# 3, removed-deps 2, doc-links 2, runbook-headings 2, script-imports 1,
+# unittest-doc 1, vendored, safe-names and compat-names under 1
+# (input-sites and unittest-doc: TASK344, run alone on an 8-core host at
+# load 5, where keyboard-sites took 2). On the M6 host,
+# wallclock-selftests 2 (FIX350). tests/check-gate-quick.sh holds the
+# rules for this list.
 gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-input-sites.sh check-unittest-doc.sh"
 gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
