@@ -2494,7 +2494,7 @@ t_lock_bridge() {
 	fi
 	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" != none ] && awk -v d="$_d" 'BEGIN { exit !(d <= 7) }' ||
 		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s from its wait's start, not 75 within BENCH_LOCK_WAIT (5 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
-	echo "$me: bridge: the bounded wait took $_d s from its start (at most 7)"
+	[ -n "${MUTANT:-}" ] || echo "$me: bridge: the bounded wait took $_d s from its start (at most 7)"
 	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
