@@ -619,6 +619,7 @@ TEST(upscale_cmd_last_text)
 	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 2);
 	T_CHECK(strstr(text, "upscale_textures: cancelled after 1 of 2;") == text);
 	T_CHECK(strstr(text, "upscale_textures: 1 written, 0 skipped") != NULL);
+	T_CHECK(strstr(text, "\n" UPSCALE_SAY_SHOW) != NULL);
 
 	/* a second line during a run: its refusal is what it came to */
 	upc_cmd("upscale_textures 2");

@@ -600,8 +600,12 @@ void CL_UpscalePlan(int factor, int force, upscale_plan_t *plan);
 /*
  * The upscale_textures lines run so far; into out (when not NULL) what
  * the last one came to: its refusal line, or its run's end text
- * (CL_UpscaleRunEndText) once the run ended; "" before either.
+ * (CL_UpscaleRunEndText) once the run ended, with UPSCALE_SAY_SHOW after
+ * it when a file was written; "" before either.
  */
 int CL_UpscaleLast(char *out, size_t size);
+
+/* the line CL_UpscaleLast adds to an end text when a file was written */
+#define UPSCALE_SAY_SHOW "with r_retexturing 1 they show after a vid_restart\n"
 
 #endif /* CL_HEADER_UPSCALE_H */
