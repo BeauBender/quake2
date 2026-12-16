@@ -568,7 +568,7 @@ def cmd_selftest(a):
         # process supervisor"
         for f in ("supervise.sh", "supervise.c"):
             shutil.copy2(os.path.join(ROOT, "scripts", "lib", f), os.path.join(tree, "scripts", "lib"))
-        for f in ("framediff.c", "evidence.py", "rtvar.py"):
+        for f in ("framediff.c", "build-tool.sh", "evidence.py", "rtvar.py"):
             shutil.copy2(os.path.join(HERE, f), os.path.join(tree, "scripts", "pins"))
         shutil.copytree(SCEN_DIR, os.path.join(tree, "scripts", "pins", "scenarios"),
                         ignore=shutil.ignore_patterns(SCRATCH + "*"))

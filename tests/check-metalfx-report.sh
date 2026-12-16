@@ -179,7 +179,7 @@ decoy_end() {
     standin_hit "$2" "$1: a signal went to a process that is not the one read (the stand-in)"
 }
 
-cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$tmp/framediff" "$root/scripts/pins/framediff.c" -lm || { bad "cannot build framediff"; exit 1; }
+sh "$root/scripts/pins/build-tool.sh" "$tmp/framediff" "$root/scripts/pins/framediff.c" || { bad "cannot build framediff"; exit 1; }
 
 # fixtures
 mkdir "$tmp/repo" "$tmp/plain" "$tmp/fakegit" "$tmp/real" "$tmp/ro" "$tmp/stubfail" "$tmp/stubtrue" "$tmp/scen" "$tmp/out" \
@@ -350,7 +350,7 @@ assertions() {
     GROUPS_RUN=${4:-} ONLY=${5:-}
     mkdir -p "$w/lw"
     py="python3 -I $d/mfx.py"
-    cc -O2 -o "$w/ssim" "$ssrc" -lm 2>/dev/null || { ko ssim-build "cannot build"; return; }
+    sh "$root/scripts/pins/build-tool.sh" "$w/ssim" "$ssrc" 2>/dev/null || { ko ssim-build "cannot build"; return; }
 
     # the output path
     if has path; then

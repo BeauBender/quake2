@@ -385,25 +385,33 @@ need_tools() {
 # missing make skips the staleness check, compare alone builds framediff)
 pins_tools="awk basename cat cksum date dirname find git grep head ls mkdir ps rm sleep tr wc"
 # build_tool <name> <what> <source>...: prints the path of <name> in the store's
-# bin/, built with cc when missing or older than any source (the first is the
-# program). It builds to a temporary name and moves it into place, so a
-# concurrent first build never runs a half-written binary. Dies if cc fails.
+# bin/, built with cc when missing, older than any source (the first is the
+# program) or built with other flags than these: the flags are kept beside it
+# in <name>.flags (FIX309). It builds to a temporary name and moves it into
+# place, so a concurrent first build never runs a half-written binary. Dies if
+# cc fails.
+charscan_flags="-std=gnu99 -O1"
 build_tool() {
-    local name=$1 what=$2 bin tmp s stale=0; shift 2
+    local name=$1 what=$2 bin tmp s flags stale=0; shift 2
     bin="$(store)/bin/$name"
+    if [ "$name" = charscan ]; then flags=$charscan_flags
+    else flags=$(sh "$root/scripts/pins/build-tool.sh" --flags) && [ -n "$flags" ] || die "cannot read the flags of $what"; fi
     [ -x "$bin" ] || stale=1
     for s in "$@"; do if [ "$s" -nt "$bin" ]; then stale=1; fi; done
+    [ "$(cat "$bin.flags" 2>/dev/null)" = "$flags" ] || stale=1
     if [ "$stale" = 1 ]; then
         mkdir -p "$(dirname "$bin")"
         tmp="$bin.$$.tmp"
         if [ "$name" = charscan ]; then
-            cc -std=gnu99 -O1 -DYQ2OSTYPE='"pins"' -DYQ2ARCH='"pins"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||
+            cc $charscan_flags -DYQ2OSTYPE='"pins"' -DYQ2ARCH='"pins"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||
                 { rm -f "$tmp"; die "cannot build $what"; }
         else
-            # framediff decides whether a pin passes, so it is built with warnings as errors; cc builds it, make is not needed
-            cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$tmp" "$1" -lm || { rm -f "$tmp"; die "cannot build $what"; }
+            # framediff decides whether a pin passes: scripts/pins/build-tool.sh builds it with warnings as errors; make is not needed
+            sh "$root/scripts/pins/build-tool.sh" "$tmp" "$1" || { rm -f "$tmp"; die "cannot build $what"; }
         fi
-        mv -f "$tmp" "$bin" || { rm -f "$tmp"; die "cannot move $what into place"; }
+        printf '%s\n' "$flags" > "$tmp.flags" || { rm -f "$tmp" "$tmp.flags"; die "cannot write the flags of $what"; }
+        mv -f "$tmp" "$bin" || { rm -f "$tmp" "$tmp.flags"; die "cannot move $what into place"; }
+        mv -f "$tmp.flags" "$bin.flags" || { rm -f "$tmp.flags"; die "cannot move the flags of $what into place"; }
     fi
     echo "$bin"
 }
@@ -1570,7 +1578,7 @@ cmd_evidence() (
     local cmp rc=0 diffbin=${PINS_DIFF:-}
     wd=$(mktemp -d "${TMPDIR:-/tmp}/pins-evidence.XXXXXX"); cmp="$wd/compare.txt"
     if [ -z "$diffbin" ]; then
-        diffbin="$wd/framediff"; cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$diffbin" "$root/scripts/pins/framediff.c" -lm || { rm -rf "${wd:?}"; die "cannot build framediff"; }
+        diffbin="$wd/framediff"; sh "$root/scripts/pins/build-tool.sh" "$diffbin" "$root/scripts/pins/framediff.c" || { rm -rf "${wd:?}"; die "cannot build framediff"; }
     fi
     # ${a[@]+"${a[@]}"}: bash 3.2 under set -u calls an empty array unbound
     ( PINS_DIFF=$diffbin cmd_compare "$renderer" "$scenario" --ref "$ref" ${cmp_args[@]+"${cmp_args[@]}"} ) > "$cmp" || rc=$?
@@ -2121,7 +2129,7 @@ cmd_evidence_selftest() {
     # the templates: a synthetic set, and a built set from "evidence" with no option beyond --card,
     # over a fixture store holding the default reference (gl1) and this checkout's candidate
     local diff="$tmp/framediff" id i a b q=T1-c0ffee000000-synthetic-pattern
-    cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$diff" "$root/scripts/pins/framediff.c" -lm
+    sh "$root/scripts/pins/build-tool.sh" "$diff" "$root/scripts/pins/framediff.c" || die "cannot build framediff"
     id=$(run_id world 1); a="$PINS_STORE/world/gl1/ref-1"; b="$PINS_STORE/world/soft/$id"
     mkdir -p "$a" "$b" "$tmp/tpl/build" "$tmp/tpl/synth"
     for i in 0 1; do "$diff" --gen "$a/world-00000$i.tga" 32 24 "$i"; cp "$a/world-00000$i.tga" "$b/"; done

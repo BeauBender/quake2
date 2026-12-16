@@ -38,5 +38,5 @@ done
 python3 -I "$here/metalfx-report/mfx.py" check-out "$out" >/dev/null || exit 1
 tools=$(mktemp -d "${TMPDIR:-/tmp}/rtvartools.XXXXXX")
 trap 'rm -rf "${tools:?}"' EXIT
-cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "${tools:?}/framediff" "$here/pins/framediff.c" -lm
+sh "$here/pins/build-tool.sh" "${tools:?}/framediff" "$here/pins/framediff.c" || exit 1
 python3 -I "$rtvar" run "$@" --framediff "${tools:?}/framediff"

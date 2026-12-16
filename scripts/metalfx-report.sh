@@ -40,6 +40,6 @@ if [ -z "$host" ]; then
 fi
 tools=$(mktemp -d "${TMPDIR:-/tmp}/mfxtools.XXXXXX")
 trap 'rm -rf "${tools:?}"' EXIT
-cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "$tools/framediff" "$here/pins/framediff.c" -lm
-cc -O2 -o "$tools/ssim" "$here/metalfx-report/ssim.c" -lm
+sh "$here/pins/build-tool.sh" "$tools/framediff" "$here/pins/framediff.c" || exit 1
+sh "$here/pins/build-tool.sh" "$tools/ssim" "$here/metalfx-report/ssim.c" || exit 1
 python3 -I "$mfx" run "$@" --framediff "$tools/framediff" --ssim "$tools/ssim"

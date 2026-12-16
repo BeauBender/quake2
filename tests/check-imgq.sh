@@ -62,9 +62,8 @@ bounded() {
 
 SRC=$root/scripts/pins/imgq.c
 TEST=$root/tests/imgq/imgq_test.c
-CFLAGS="-std=c99 -O1 -Wall -Wextra"
 
-cc -std=gnu99 -O2 -Wall -Wextra -Werror -o "${tmp:?}/framediff" "$root/scripts/pins/framediff.c" -lm || { echo "$me: framediff does not build"; exit 1; }
+sh "$root/scripts/pins/build-tool.sh" "${tmp:?}/framediff" "$root/scripts/pins/framediff.c" || { echo "$me: framediff does not build"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f64.tga" 64 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f32.tga" 32 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --block "${tmp:?}/f64.tga" "${tmp:?}/z64.tga" 0 0 64 48 0 > /dev/null || { echo "$me: framediff --block failed"; exit 1; }
@@ -78,8 +77,8 @@ suite() {
 	d=$2
 	mkdir -p "${d:?}/run" || return 1
 	# shellcheck disable=SC2086
-	if ! cc $CFLAGS -o "${d:?}/imgq" "$s" -lm 2> "${d:?}/build.log" ||
-		! cc $CFLAGS -DIMGQ_NO_MAIN -include "$s" -o "${d:?}/imgq_test" "$TEST" -lm 2>> "${d:?}/build.log"; then
+	if ! sh "$root/scripts/pins/build-tool.sh" "${d:?}/imgq" "$s" 2> "${d:?}/build.log" ||
+		! sh "$root/scripts/pins/build-tool.sh" "${d:?}/imgq_test" -DIMGQ_NO_MAIN -include "$s" "$TEST" 2>> "${d:?}/build.log"; then
 		echo BUILD-FAIL
 		return 0
 	fi
