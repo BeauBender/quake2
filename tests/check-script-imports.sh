@@ -4,8 +4,8 @@
 #
 # In every file under scripts/ and tests/, a sys.path line is one with
 # sys.path.insert(, sys.path.append(, sys.path.extend( (spaces or tabs may
-# stand before the paren), a slice assignment to sys.path (sys.path[:0] = ...,
-# sys.path[0:0]=...; spaces or tabs before the [, and before and after the
+# stand before the paren), a subscript assignment to sys.path (a slice such as
+# sys.path[:0] = ... or an index such as sys.path[0] = ...; spaces or tabs before the [, and before and after the
 # ]; a == compare is not one) or sys.path += (spaces or tabs before the +=).
 # The pattern is one variable (spat, built from sp_call, sp_slice and sp_plus)
 # that the prefilter grep and the awk rule both read, so they cannot drift.
