@@ -69,6 +69,7 @@ check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
 check-title-fit.sh
+check-tool-builds.sh
 check-tvos.sh
 check-unit-sanitizers.sh
 check-unix-linebuf.sh
