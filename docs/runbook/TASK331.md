@@ -95,9 +95,11 @@ by the orchestrator.
 - **Confirm page.** The upscale page's backend items (scale2x, MetalFX, and VideoToolbox once its model is
   there; a press that fetches the model is unchanged) open a confirm page. It shows `CL_UpscalePlan`
   (`cl_upscale_cmd.c`): the sources a run would write (the run's own listing, `CL_UpscaleSources`, shared with
-  the start; a source counts when `CL_UpscaleAction` of its output says write, so present files only with
-  force), about how much space they need (each source's size, asked with `FS_LoadFile(name, NULL)`, times the
-  factor squared; it errs high, as PNG compresses), the free space of `FS_Gamedir()`'s file system
+  the start; a source counts unless `CL_UpscaleAction` of its output says skip, so present files only with
+  force), the most space they need (FIX391 made this an upper bound, from each source's header: the size of an
+  uncompressed RGBA8 PNG at the factor, 4 bytes a pixel and one a row, 1/256 more and 1024 bytes a file; before
+  it, each source's file size times the factor squared, which a PNG that does not compress exceeds; see
+  [FIX391](FIX391.md)), the free space of `FS_Gamedir()`'s file system
   (`statvfs`, "not known" when it fails) and that it can take minutes. `start` is greyed with both sizes when
   the estimate is larger than the free space; `back` returns.
 - **Progress page.** `start` queues the same command line the item queued before and opens a progress page in
