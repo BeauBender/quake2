@@ -163,11 +163,19 @@ fi
 # A marker whose reason is not listed, a listed reason no line carries, a
 # reason on two lines, and a marker on a line no rule refuses each fail.
 # There is no whole-file entry.
-# The list is the body of a quoted here-document (FIX301), so no character
+# The list is the body of a quoted here-document (FIX299), so no character
 # in an entry can end it or run: only a line that is exactly MARKED_END
 # ends it. The here-document sits in a function body, not inside $( ),
 # which a shell as old as macOS's bash 3.2 (sh here) parses safely; the
 # function's output is read into MARKED.
+# A line that is exactly MARKED_END ends the here-document, and the lines
+# after it would run as commands on every call. This read of this file's own
+# text, before the function is defined or called, refuses a second one.
+_ends=$(awk '$0 == "MARKED_END" { n++ } END { print n + 0 }' "$0")
+if [ "$_ends" != 1 ]; then
+	echo "$me: FAIL: the MARKED list needs exactly one line MARKED_END, found $_ends" >&2
+	exit 1
+fi
 marked_list() {
 	cat <<'MARKED_END'
 scripts/bench/core/common.sh the primitive: bench_pid_alive
@@ -1039,10 +1047,11 @@ else
 	fails="$fails guard"
 fi
 
-# 1b. MARKED is data (FIX301): an entry holding ' " $( a backquote or a
+# 1b. MARKED is data (FIX299): an entry holding ' " $( a backquote or a
 # backslash is read as plain text; nothing in it runs, and pinned returns
 # the reason as written. The function marked_list and pinned are taken from
-# this file, with the entries added before the end of the list, and run in a
+# this file, as is the MARKED= line that reads it, with the entries added
+# before the end of the list, and run in a
 # fresh sh in a directory of their own, where a command that ran would
 # leave a sentinel file.
 _d=$W/data
@@ -1069,7 +1078,8 @@ awk -v ent="$_d/entries" '
 	/^pinned\(\) \{/ { pn = 1 }
 	pn { print }
 	pn && /^\}/ { pn = 0 }
-	END { print "MARKED=$(marked_list)"; print "pinned scripts/zz.sh" }' "$0" > "$_d/probe.sh"
+	/^MARKED=/ && !mk { mk = 1; mline = $0 }
+	END { print mline; print "pinned scripts/zz.sh" }' "$0" > "$_d/probe.sh"
 if (cd "$_d" && sh probe.sh > got 2> err) && cmp -s "$_d/got" "$_d/want" \
 	&& ! ls "$_d"/s-* > /dev/null 2>&1; then
 	echo "$me: ok   MARKED is data"
