@@ -20,6 +20,8 @@
 #     is included;
 #   - with no fixture, a gh shim that prints one page and fails ends the run
 #     with exit 2 and no split;
+#   - a failed per-card lookup ends the run with exit 2, and a mutant that
+#     sends it back to the labelling path must be caught;
 #   - a TERM during a gh call ends the run with 143 and no scratch left.
 set -u
 
@@ -50,6 +52,7 @@ printf '%s\n' '#!/bin/sh' \
 	'	esac' \
 	'	shift' \
 	'done' \
+	'[ "${GH_MODE:-}" = idfail ] && case $ep in *labels=id:*) exit 1 ;; esac' \
 	'case $ep in' \
 	'*labels=id:*) x=${ep#*labels=id:}; f=labelled-${x%%&*}.json ;;' \
 	'*/labels*) f=labels.json ;;' \
@@ -225,6 +228,19 @@ rc=$?
 out=$(PATH="${tmp:?}/bin:$PATH" GH_FIXTURE=$good "$script" --repo fixture/repo --last 10 2>&1)
 rc=$?
 { [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'due: fix'; } || bad "the gh shim run without failure did not give the split (rc=$rc): $out"
+
+# 10b. a failed per-card lookup is a gh failure (exit 2), not a labelling one.
+out=$(PATH="${tmp:?}/bin:$PATH" GH_FIXTURE=$good GH_MODE=idfail "$script" --repo fixture/repo --last 10 2>&1)
+rc=$?
+{ [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q 'gh api failed' && ! printf '%s\n' "$out" | grep -q '^due:'; } ||
+	bad "a failed card lookup was not a gh failure (rc=$rc): $out"
+mut3=${tmp:?}/capacity-split-mutant3.sh
+sed 's/^\t\t\[ "\$st" -ne 2 \] || ghfail "issues?labels=id:.*$/\t\t:/' "$script" > "$mut3"
+chmod +x "$mut3"
+cmp -s "$script" "$mut3" && bad "the lookup mutant is the script itself"
+out=$(PATH="${tmp:?}/bin:$PATH" GH_FIXTURE=$good GH_MODE=idfail "$mut3" --repo fixture/repo --last 10 2>&1)
+rc=$?
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q 'gh api failed'; then bad "the mutant that drops the lookup failure was not caught"; fi
 
 # 11. a TERM during a gh call: exit 143 and the scratch directory removed.
 # TERM, not INT: the merge gate starts the gate with INT ignored.

@@ -141,20 +141,20 @@ fi
 # labels_of <issue number>: the label names, one a line.
 labels_of() {
 	if [ -n "$fixture" ]; then
-		jq -r '.labels[].name' < "${fixture:?}/issue-$1.json"
+		jq -r '.labels[].name' < "${fixture:?}/issue-$1.json" || return 1
 	else
-		gh api "repos/$repo/issues/$1" > "${tmp:?}/issue" </dev/null || return 1
-		jq -r '.labels[].name' < "${tmp:?}/issue"
+		gh api "repos/$repo/issues/$1" > "${tmp:?}/issue" </dev/null || return 2
+		jq -r '.labels[].name' < "${tmp:?}/issue" || return 1
 	fi
 }
 # labels_of_id <card id>: the labels of the issue that carries id:<card id>.
 labels_of_id() {
 	if [ -n "$fixture" ]; then
 		[ -f "${fixture:?}/labelled-$1.json" ] || return 0
-		jq -r '.[0].labels[].name' < "${fixture:?}/labelled-$1.json"
+		jq -r '(.[0].labels // [])[].name' < "${fixture:?}/labelled-$1.json" || return 1
 	else
-		gh api "repos/$repo/issues?labels=id:$1&state=all&per_page=1" > "${tmp:?}/issue" </dev/null || return 1
-		jq -r '.[0].labels[].name' < "${tmp:?}/issue"
+		gh api "repos/$repo/issues?labels=id:$1&state=all&per_page=1" > "${tmp:?}/issue" </dev/null || return 2
+		jq -r '[.[] | select(.pull_request == null)] | (.[0].labels // [])[].name' < "${tmp:?}/issue" || return 1
 	fi
 }
 
@@ -163,9 +163,13 @@ tab=$(printf '\t')
 : > "${tmp:?}/classes"
 while IFS="$tab" read -r pr merged title_id issue; do
 	if [ "$title_id" != "-" ]; then
-		labels=$(labels_of_id "$title_id") || labels=""
+		labels=$(labels_of_id "$title_id"); st=$?
+		[ "$st" -ne 2 ] || ghfail "issues?labels=id:$title_id"
+		[ "$st" -eq 0 ] || labels=""
 	elif [ "$issue" != "-" ]; then
-		labels=$(labels_of "$issue") || labels=""
+		labels=$(labels_of "$issue"); st=$?
+		[ "$st" -ne 2 ] || ghfail "issues/$issue"
+		[ "$st" -eq 0 ] || labels=""
 	else
 		echo "PR #$pr  (no card)  UNCLASSED"
 		echo "PR #$pr names no card (no Closes/Part of #N, no card id in the title)" >> "${tmp:?}/errors"

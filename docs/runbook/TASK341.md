@@ -19,6 +19,8 @@ card's `kind:` and `origin:` labels, classes it, prints one line a merge, the co
 percentages against 70/15/15 and the class due, the one furthest below its share (a tie goes to
 feature, fix, follow-up in that order). One PR is one merge with one class: a PR that closes
 several cards counts once, as its own card.
+A title card id whose card is not found is refused, and does not fall back to the body's `#N`.
+The id lookup ignores pull requests.
 
 It never guesses. Each of these ends the run with exit 1, named by PR and card, and no split is
 printed: a PR that names no card; a card with no `id:` label; a card with no `kind:` label, more
