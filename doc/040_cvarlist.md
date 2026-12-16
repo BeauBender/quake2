@@ -2289,13 +2289,17 @@ is.
 
 * **joy_autobind**: When `1` (default), the first physical controller
   opened while no controller button is bound by the person (each one is
-  unbound or holds its own default) gets the default mapping of
+  unbound or holds its own default, in the person's own bindings, the
+  ones `config.cfg` saves) gets the default mapping of
   [doc/020_installation.md](020_installation.md#controllers) on the
-  buttons that are unbound, and this cvar turns to `0`. So it happens
-  once: a button unbound later stays unbound, and a binding is never
-  replaced. Setting it to `1` again fills the defaults at the next
-  connect only while no controller button holds a binding of the
-  person's; with one, nothing is filled. To get the defaults back,
+  buttons the person left unbound; a button a server bound keeps the
+  server's binding. Either way this cvar turns to `0` once that first
+  controller is opened. So it happens once: a button unbound later
+  stays unbound, a binding of the person's is never replaced, and a
+  server's `unbindall` does not count as unbinding. Setting it to `1`
+  again fills the defaults at the next connect only while no
+  controller button holds a binding of the person's; with one, nothing
+  is filled. To get the defaults back,
   unbind the controller buttons (`unbind` each, or delete their `bind`
   lines from `config.cfg`), set `joy_autobind 1` and connect the
   controller again. A "restore defaults" entry in the controls menu is

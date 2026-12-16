@@ -3,6 +3,7 @@
 # line. Every check is here or in tests/ci-local-only.txt, never in both
 # (tests/check-ci-parity.sh). The names are in LC_ALL=C order
 # (tests/check-ci-map.sh).
+check-allowed-drift.sh
 check-autorelease-pool.sh
 check-bench-entry.sh
 check-bench-quake2.sh

@@ -312,6 +312,7 @@ product docs/*
 # time, so it shifts each end by half. The lines of both groups are one list
 # in LC_ALL=C order of the check's name (tests/check-ci-map.sh); the comments
 # of a check and its "mutants" lines go with its line.
+fast check-allowed-drift.sh
 fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
