@@ -39,6 +39,28 @@ extern sizebuf_t cmd_text;
 /* the PNG stub's answer */
 static int upc_encode_fails;
 
+/* 1: the stub's PNG is as long as a real one of pixels that do not
+   compress (upc_png_stored), not 4 bytes */
+static int upc_encode_stored;
+
+/*
+ * The length of a w by h RGBA8 PNG whose deflate stream is stored, not
+ * compressed: what an encoder falls back to when the pixels do not
+ * compress, so the most a real one writes for them. The chunks are the
+ * ones ImageIO writes (signature, IHDR, sRGB, a 68-byte eXIf, IDAT, IEND;
+ * docs/runbook/FIX391.md); the scanlines carry one filter byte each; zlib
+ * adds 2 + 4 bytes and a stored block 5 for each 65535; an IDAT chunk 12
+ * for each 8192 bytes of the stream.
+ */
+static size_t
+upc_png_stored(size_t w, size_t h)
+{
+	size_t raw = h * (4 * w + 1);
+	size_t z = 2 + raw + 5 * ((raw + 65534) / 65535) + 4;
+
+	return 8 + 25 + 13 + (12 + 68) + z + 12 * ((z + 8191) / 8192) + 12;
+}
+
 void
 SCR_LoadImageWithPalette(char *filename, byte **pic, byte **palette,
 		int *width, int *height, int *bits)
@@ -55,11 +77,11 @@ imgdec_result_t
 IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 		unsigned char **out, size_t *outlen)
 {
-	(void)rgba;
-	(void)width;
-	(void)height;
+	size_t len = upc_encode_stored ? upc_png_stored(width, height) : 4;
 
-	*out = upc_encode_fails ? NULL : malloc(4);
+	(void)rgba;
+
+	*out = upc_encode_fails ? NULL : calloc(1, len);
 
 	if (!*out)
 	{
@@ -67,7 +89,7 @@ IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
 	}
 
 	memcpy(*out, "png!", 4);
-	*outlen = 4;
+	*outlen = len;
 
 	return IMGDEC_OK;
 }
@@ -165,6 +187,7 @@ upc_done(void)
 	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 	upscale_step_ms = UPSCALE_STEP_MS;
 	upc_encode_fails = 0;
+	upc_encode_stored = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/c.wal", t_tmpdir()));
@@ -791,6 +814,116 @@ TEST(upscale_cmd_plan)
 	T_EQ_INT(plan.files, 2);
 	upc_done();
 }
+
+#ifdef __APPLE__
+/* ---- the plan against a run of the same tree (FIX391) ---- */
+
+/* textures/fix257/sub/<c>.wal, w by h with its three mip levels, of
+   indices that vary from texel to texel (no 255: no flood fill) */
+static void
+upc_wal(int c, int w, int h)
+{
+	size_t size = sizeof(miptex_t), i;
+	miptex_t mt;
+	byte *wal;
+	int m;
+
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(w);
+	mt.height = LittleLong(h);
+
+	for (m = 0; m < 4; m++)
+	{
+		mt.offsets[m] = LittleLong((int)size);
+		size += (size_t)(w >> m) * (h >> m);
+	}
+
+	wal = calloc(1, size);
+	T_REQUIRE(wal != NULL);
+	memcpy(wal, &mt, sizeof(mt));
+
+	for (i = sizeof(mt); i < size; i++)
+	{
+		wal[i] = (byte)((i * 151 + (i >> 3) * 37 + c) % 255);
+	}
+
+	t_write_file(va("data/baseq2/textures/fix257/sub/%c.wal", c), wal, size);
+	free(wal);
+}
+
+/* the size of the file name in the game directory, 0 when there is none */
+static unsigned long long
+upc_size(const char *name)
+{
+	struct stat st;
+
+	if (lstat(va("%s/%s", FS_Gamedir(), name), &st) != 0)
+	{
+		return 0;
+	}
+
+	return (unsigned long long)st.st_size;
+}
+
+/*
+ * The plan of a new game directory, then a run with the same factor: a
+ * 16 by 16 and a 32 by 8 source are written, and c.wal, whose header says
+ * 2048 by 2, is refused. The plan counts the files the run wrote or
+ * refused, and needs at least the bytes the run wrote.
+ */
+static void
+upc_plan_then_run(const char *dir, int factor)
+{
+	unsigned long long written;
+	upscale_plan_t plan;
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+	char line[64];
+
+	upc_game(dir);
+	upc_wal('a', 16, 16);
+	upc_wal('b', 32, 8);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2048);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+	t_write_file("data/baseq2/textures/fix257/sub/c.wal", wal, sizeof(wal));
+	upc_encode_stored = 1;
+
+	CL_UpscalePlan(factor, 0, &plan);
+	snprintf(line, sizeof(line), "upscale_textures %d", factor);
+	upc_cmd(line);
+	upc_steps();
+
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 2);
+	T_EQ_INT(upscale_run.n.refused, 1);
+	T_EQ_INT(upscale_run.n.failed, 0);
+	T_EQ_INT(upc_size("textures/fix257/sub/a.png"),
+		upc_png_stored(16 * factor, 16 * factor));
+	T_EQ_INT(upc_kind("textures/fix257/sub/c.png"), '-');
+	written = upc_size("textures/fix257/sub/a.png") +
+		upc_size("textures/fix257/sub/b.png");
+	T_EQ_INT(written, upscale_run.n.bytes);
+
+	T_EQ_INT(plan.files, upscale_run.n.written + upscale_run.n.refused);
+
+	if (plan.bytes < written)
+	{
+		t_fail(__FILE__, __LINE__, "factor %d: the plan needs %llu bytes, the run wrote %llu",
+			factor, plan.bytes, written);
+	}
+
+	upc_done();
+}
+
+TEST(upscale_cmd_plan_bounds_run)
+{
+	upc_plan_then_run("upcbound2", 2);
+	upc_plan_then_run("upcbound4", 4);
+}
+#endif
 
 /* ENAMETOOLONG: no source name is long enough for it (MAX_QPATH), and the
    entry step's lstat would stop it first, so the directory step alone */
