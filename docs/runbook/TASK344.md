@@ -64,3 +64,41 @@ Both checks are in `gate_quick` of `scripts/test.sh`, in `tests/ci-checks.txt`, 
 The checks read source text: they do not build `sdl3.c` or run the engine, and a site rewritten into a form the
 rules do not foresee (a helper that wraps the call, say) is refused and needs its rule widened. `scripts/test.sh` was
 not run by the implementer.
+
+## Round 1
+
+The three-pass review of `6da3f96` found two Important items and some notes; security was clean. Each fix is a commit
+of its own.
+
+- **A site compiled out passed (correctness I1).** `IN_PointerEvent(&event)` and the `IN_HardwareKey` test in
+  `IN_Update` sit under `#if defined(__APPLE__) && TARGET_OS_IOS`. The `#` lines were kept by the flattening but read
+  by no rule, so `#ifdef NEVER_DEFINED` in place of the guard passed. Rules 3 and 4 now require that guard as the line
+  right before each call and `#endif` right after it (the loop's brace, guard, call, `#endif`, `switch`; in the key
+  case no other preprocessor line between the case's brace and the guard). The mutants `pointer-compiled-out` and
+  `hardware-key-compiled-out` find the guard by pattern (the guard line whose next line holds the call) and turn it
+  into `#ifdef NEVER_DEFINED`; the check of `6da3f96` passes both copies, this one refuses them.
+- **The autobind fill under a dead condition (spec I1, the owner's comment on #1313).** Rule 6 of
+  `tests/check-keyboard-sites.sh` accepted `if (0) Key_PadDefaultsFill(physical);`. It now requires the call to follow
+  a `;` or `}` and to be the last statement of the flattened body. New mutant `autobind-fill-dead`. Only rule 6 and
+  its mutant changed (TASK342 adds a rule 7 to that file).
+- **Dead-code forms (spec N2, correctness N5).** Rule 7 of `tests/check-input-sites.sh` reads the eight held bodies
+  in one pass and refuses `if (0)` and `#if 0`, with any spacing, in any of them. Mutants `dead-if-0` (in
+  `IN_TouchSend`) and `dead-hash-if-0` (around the hint in `IN_TouchAttach`). Its header says what it does not catch:
+  a `return;` or `goto` before a site, `if (false)`, `while (0)`, an `#if` on an undefined macro, a branch that makes
+  a call unreachable.
+- **The doc check (correctness N1 to N3, security N2).** A name now ends at a non-name character on the right as on
+  the left, in the check and the mutant `sed` alike, so `sw_view.cfg` does not name `sw_view.c`.
+  `src/backends/unix/main.o` is skipped by its full path, so a `main.o` elsewhere is required as `main.c`. Every
+  assignment to `TEST_OBJS` is read, `+=` included (the choice was to read them, not to refuse them). Three cases
+  are refused: a `.cfg` name in a copy of the doc, a `src/client/main.o` line and a `TEST_OBJS +=` line in copies of
+  the `Makefile`; the check of `6da3f96` passes all three.
+- **Times (spec N4).** The `gate_quick` comment in `scripts/test.sh` lists `input-sites 3` and `unittest-doc 1`,
+  measured alone on an 8-core host at load 5, where `keyboard-sites` took 2; the list stays in order of time.
+
+```
+check-input-sites: ok, 28 mutants refused
+check-unittest-doc: ok, 30 files named, 33 mutants and cases refused
+check-keyboard-sites: ok, 31 mutants refused
+```
+
+`scripts/test.sh` was not run by the implementer of this round.
