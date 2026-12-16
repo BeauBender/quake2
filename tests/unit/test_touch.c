@@ -1755,3 +1755,27 @@ TEST(touch_overlay_follows_the_renderers_placement_when_viddef_is_not_the_safe_r
 	d = Touch_ToViddef(safe, safe, W->density, pw, ph, 0, ph);
 	T_CHECK(d.w == 0 && d.h == 0);
 }
+
+TEST(touch_a_stick_without_a_finger_keeps_no_value)
+{
+	int axes[TOUCH_NUM_AXES];
+	uint32_t btn;
+	int kept;
+
+	/* the move stick is held, the menu opens: the finger goes, the 0 is dropped by IN_Update, the old value stays kept */
+	t_setup(screens[0], 1.0f, 0);
+	Touch_Down(&T, 1, cx(TZ_MOVE), cy(TZ_MOVE));
+	Touch_Motion(&T, 1, cx(TZ_MOVE) + 40.0f, cy(TZ_MOVE));
+	t_out(axes, &btn);
+	T_CHECK(axes[TOUCH_AXIS_LEFTX] > 0);
+	kept = axes[TOUCH_AXIS_LEFTX];
+	T_EQ_INT(Touch_StickKept(1, axes[TOUCH_AXIS_LEFTX], kept), kept);
+
+	Touch_SetMode(&T, 1);
+	t_out(axes, &btn);
+	T_EQ_INT(axes[TOUCH_AXIS_LEFTX], 0);
+	T_EQ_INT(Touch_StickKept(1, axes[TOUCH_AXIS_LEFTX], kept), 0);
+
+	/* a physical pad in use keeps its value */
+	T_EQ_INT(Touch_StickKept(0, 0, kept), kept);
+}
