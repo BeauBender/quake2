@@ -228,7 +228,8 @@ rc=$?
 { [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'due: fix'; } || bad "the gh shim run without failure did not give the split (rc=$rc): $out"
 
 # 11. a TERM during a gh call: exit 143 and the scratch directory removed.
-if sh -c 'kill -TERM $$; exit 0' 2>/dev/null; then
+term_rc=$( (sh -c 'kill -TERM $$; exit 0'; echo $?) 2>/dev/null)
+if [ "$term_rc" = 0 ]; then
 	echo "$me: skip: TERM is ignored here, the trap case cannot run"
 else
 	mkdir -p "${tmp:?}/td"

@@ -5,18 +5,25 @@
 #   scripts/capacity-split.sh [--repo owner/name] [--last N] [--range FROM..TO]
 #
 # It lists the merged pull requests of the default branch, oldest to newest
-# (the last N, default 20; or every merge numbered FROM..TO), finds the card
-# each one closes or names, classes the card as feature, fix or follow-up,
-# prints one line a merge, the counts against 70/15/15 and the class that is
-# due (the one furthest below its share).
+# by merged_at: the last N (default 20), or with --range every merge whose
+# merged_at lies from that of PR FROM through that of PR TO, both included
+# (a merge-time window, so an older-numbered PR merged inside it is in). It
+# finds each one's card (the card id at the start of the title, else the
+# issue the body closes or is part of), classes the card as feature, fix or
+# follow-up, prints one line a merge, the counts against 70/15/15 and the
+# class that is due (the one furthest below its share). One PR is one merge
+# with one class, however many cards it closes.
 #
-# It never guesses: a merged card with no kind: or no origin: label, a PR
-# that names no card, or a card with no id: label ends the run non-zero with
-# the PR and card named, and no split is printed.
+# It never guesses: a PR that names no card, a card with no id: label, a
+# card with no kind: label, more than one, or one the table does not class
+# (kind:decision, even beside origin:review), or a card with no origin:
+# label or one not in the repository's label set ends the run with exit 1,
+# the PR and card named, and no split is printed. A failed gh call ends it
+# with exit 2.
 #
 # CAPACITY_SPLIT_FIXTURE_DIR (used by tests/check-capacity-split.sh alone)
 # replaces every gh call with recorded JSON files from that directory:
-# repo.json, pulls.json, issue-<N>.json, labelled-<ID>.json.
+# repo.json, labels.json, pulls.json, issue-<N>.json, labelled-<ID>.json.
 
 # THE MAPPING. One table; the runbook says where it comes from.
 # A card's class is the first row whose label is on the card, rows in order.
@@ -31,8 +38,9 @@ kind:chore              fix
 kind:harness            fix
 kind:docs               fix
 '
-# A card with a kind: or origin: value that no row classes (kind:decision, say)
-# is refused, not guessed. The target shares, percent:
+# A card's one kind: value must have a row here (kind:decision has none, so it
+# is refused, not guessed); its origin: values must be labels the repository
+# has. The target shares, percent:
 SHARE_feature=70
 SHARE_fix=15
 SHARE_followup=15
@@ -62,46 +70,66 @@ fi
 
 fixture=${CAPACITY_SPLIT_FIXTURE_DIR:-}
 
-# items <fixture-file> <gh api args...>: the elements of an array response,
-# one compact JSON object a line.
-items() {
-	f=$1; shift
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-split.XXXXXX") || exit 2
+trap 'rm -rf "${tmp:?}"' EXIT
+trap 'rm -rf "${tmp:?}"; exit 129' HUP
+trap 'rm -rf "${tmp:?}"; exit 130' INT
+trap 'rm -rf "${tmp:?}"; exit 143' TERM
+
+# fetch <fixture-file> <out> <gh api args...>: the response, every page of it,
+# into <out>; non-zero when gh fails, whatever it printed before failing.
+fetch() {
+	f=$1; o=$2; shift 2
 	if [ -n "$fixture" ]; then
-		jq -c '.[]' < "${fixture:?}/$f"
+		cat "${fixture:?}/$f" > "$o"
 	else
-		gh api "$@" --jq '.[]' </dev/null
+		gh api "$@" > "$o" </dev/null
 	fi
+}
+ghfail() {
+	echo "capacity-split: gh api failed: $*" >&2
+	exit 2
 }
 
 if [ -z "$repo" ]; then
 	if [ -n "$fixture" ]; then
 		repo=fixture/repo
 	else
-		repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner </dev/null) || exit 2
+		gh repo view --json nameWithOwner > "${tmp:?}/repo-name" </dev/null || ghfail "gh repo view"
+		repo=$(jq -r .nameWithOwner < "${tmp:?}/repo-name") || exit 2
 	fi
 fi
 
-if [ -n "$fixture" ]; then
-	default_branch=$(jq -r '.default_branch' < "${fixture:?}/repo.json") || exit 2
-else
-	default_branch=$(gh api "repos/$repo" --jq .default_branch </dev/null) || exit 2
-fi
+fetch repo.json "${tmp:?}/repo" "repos/$repo" || ghfail "repos/$repo"
+default_branch=$(jq -r '.default_branch' < "${tmp:?}/repo") || exit 2
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-split.XXXXXX") || exit 2
-trap 'rm -rf "${tmp:?}"' EXIT HUP INT TERM
+# The accepted origin: values: the origin: labels the repository has.
+fetch labels.json "${tmp:?}/labelset" --paginate "repos/$repo/labels?per_page=100" || ghfail "repos/$repo/labels"
+jq -r '.[].name | select(startswith("origin:"))' < "${tmp:?}/labelset" > "${tmp:?}/origins" || exit 2
+# The kind: values the table classes.
+printf '%s\n' "$CLASS_TABLE" | awk '$1 ~ /^kind:/ { print $1 }' > "${tmp:?}/kinds"
 
 # The merged pull requests of the default branch: number, merged_at, the card
-# id at the start of the title, the issue the body closes or names.
-items pulls.json --paginate "repos/$repo/pulls?state=closed&per_page=100" |
-	jq -r --arg b "$default_branch" '
-		select(.merged_at != null and .base.ref == $b)
-		| [.number, .merged_at,
-		   ((.title | capture("^(?<id>[A-Z]+[0-9]+):") | .id) // "-"),
-		   (((.body // "") | capture("(?i)(closes|fixes|resolves|part of) #(?<n>[0-9]+)") | .n) // "-")]
-		| @tsv' | sort -t "$(printf '\t')" -k2,2 -k1,1n > "${tmp:?}/merged" || exit 2
+# id at the start of the title, the issue the body closes or is part of.
+fetch pulls.json "${tmp:?}/pulls" --paginate "repos/$repo/pulls?state=closed&per_page=100" ||
+	ghfail "repos/$repo/pulls"
+jq -r --arg b "$default_branch" '
+	.[]
+	| select(.merged_at != null and .base.ref == $b)
+	| [.number, .merged_at,
+	   ((.title | capture("^(?<id>[A-Z]+[0-9]+):") | .id) // "-"),
+	   (((.body // "") | capture("(?i)\\b(closes|fixes|resolves|part of) #(?<n>[0-9]+)") | .n) // "-")]
+	| @tsv' < "${tmp:?}/pulls" > "${tmp:?}/merged-raw" || exit 2
+sort -t "$(printf '\t')" -k2,2 -k1,1n "${tmp:?}/merged-raw" > "${tmp:?}/merged" || exit 2
 
 if [ -n "$range" ]; then
-	awk -F '\t' -v a="$range_from" -v b="$range_to" '$1 >= a && $1 <= b' "${tmp:?}/merged" > "${tmp:?}/sel"
+	at_from=$(awk -F '\t' -v n="$range_from" '$1 == n { print $2 }' "${tmp:?}/merged")
+	at_to=$(awk -F '\t' -v n="$range_to" '$1 == n { print $2 }' "${tmp:?}/merged")
+	if [ -z "$at_from" ] || [ -z "$at_to" ]; then
+		echo "capacity-split: --range: #$range_from and #$range_to must both be merges to $default_branch" >&2
+		exit 2
+	fi
+	awk -F '\t' -v a="$at_from" -v b="$at_to" '($2 "") >= (a "") && ($2 "") <= (b "")' "${tmp:?}/merged" > "${tmp:?}/sel"
 else
 	tail -n "$last" "${tmp:?}/merged" > "${tmp:?}/sel"
 fi
@@ -115,7 +143,8 @@ labels_of() {
 	if [ -n "$fixture" ]; then
 		jq -r '.labels[].name' < "${fixture:?}/issue-$1.json"
 	else
-		gh api "repos/$repo/issues/$1" --jq '.labels[].name' </dev/null
+		gh api "repos/$repo/issues/$1" > "${tmp:?}/issue" </dev/null || return 1
+		jq -r '.labels[].name' < "${tmp:?}/issue"
 	fi
 }
 # labels_of_id <card id>: the labels of the issue that carries id:<card id>.
@@ -124,7 +153,8 @@ labels_of_id() {
 		[ -f "${fixture:?}/labelled-$1.json" ] || return 0
 		jq -r '.[0].labels[].name' < "${fixture:?}/labelled-$1.json"
 	else
-		gh api "repos/$repo/issues?labels=id:$1&state=all&per_page=1" --jq '.[0].labels[].name' </dev/null
+		gh api "repos/$repo/issues?labels=id:$1&state=all&per_page=1" > "${tmp:?}/issue" </dev/null || return 1
+		jq -r '.[0].labels[].name' < "${tmp:?}/issue"
 	fi
 }
 
@@ -132,10 +162,10 @@ tab=$(printf '\t')
 : > "${tmp:?}/errors"
 : > "${tmp:?}/classes"
 while IFS="$tab" read -r pr merged title_id issue; do
-	if [ "$issue" != "-" ]; then
-		labels=$(labels_of "$issue") || labels=""
-	elif [ "$title_id" != "-" ]; then
+	if [ "$title_id" != "-" ]; then
 		labels=$(labels_of_id "$title_id") || labels=""
+	elif [ "$issue" != "-" ]; then
+		labels=$(labels_of "$issue") || labels=""
 	else
 		echo "PR #$pr  (no card)  UNCLASSED"
 		echo "PR #$pr names no card (no Closes/Part of #N, no card id in the title)" >> "${tmp:?}/errors"
@@ -149,18 +179,24 @@ while IFS="$tab" read -r pr merged title_id issue; do
 		echo "PR #$pr: card $card has no id: label or cannot be read" >> "${tmp:?}/errors"
 		continue
 	fi
-	haskind=$(printf '%s\n' "$labels" | grep -c '^kind:')
-	hasorigin=$(printf '%s\n' "$labels" | grep -c '^origin:')
-	if [ "$haskind" -eq 0 ] || [ "$hasorigin" -eq 0 ]; then
+	printf '%s\n' "$labels" > "${tmp:?}/labels"
+	kinds=$(grep '^kind:' "${tmp:?}/labels")
+	nkind=$(grep -c '^kind:' "${tmp:?}/labels")
+	norigin=$(grep -c '^origin:' "${tmp:?}/labels")
+	why=""
+	[ "$nkind" -ne 0 ] || why="no kind: label"
+	[ "$nkind" -le 1 ] || why="more than one kind: label ($(printf '%s' "$kinds" | tr '\n' ' '))"
+	[ "$nkind" -ne 1 ] || grep -qxF "$kinds" "${tmp:?}/kinds" || why="$kinds, which the table does not class" # the unclassed refusal
+	[ "$norigin" -ne 0 ] || why="${why:+$why and }no origin: label"
+	for o in $(grep '^origin:' "${tmp:?}/labels"); do
+		grep -qxF "$o" "${tmp:?}/origins" || why="${why:+$why and }$o, which is not a label of $repo"
+	done
+	if [ -n "$why" ]; then
 		echo "PR #$pr  $card  UNCLASSED"
-		missing=""
-		[ "$haskind" -eq 0 ] && missing="kind:"
-		[ "$hasorigin" -eq 0 ] && missing="${missing:+$missing and }origin:"
-		echo "PR #$pr: card $card has no $missing label" >> "${tmp:?}/errors"
+		echo "PR #$pr: card $card has $why" >> "${tmp:?}/errors"
 		continue
 	fi
 	class=""
-	printf '%s\n' "$labels" > "${tmp:?}/labels"
 	while read -r lab cls; do
 		[ -n "$cls" ] || continue
 		if grep -qxF "$lab" "${tmp:?}/labels"; then class=$cls; break; fi
