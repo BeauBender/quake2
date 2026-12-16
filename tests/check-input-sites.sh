@@ -14,10 +14,15 @@
 #  3. FIX374: IN_PointerEvent goes on only for SDL_EVENT_MOUSE_REMOVED and
 #     SDL_EVENT_WINDOW_FOCUS_LOST, and then releases every held button
 #     (GLimp_ButtonChanged(..., false), then a K_MOUSE1 + n release), and
-#     IN_Update's event loop calls IN_PointerEvent first, before its switch;
+#     IN_Update's event loop calls IN_PointerEvent first, before its switch,
+#     with "#if defined(__APPLE__) && TARGET_OS_IOS" the line right before
+#     the call and "#endif" right after it;
 #  4. TASK278: IN_HardwareKey asks Touch_CommandTap, sends an Esc press and
 #     release, and returns the tap's result against TOUCH_TAP_PASS; IN_Update
-#     calls it first in its key case and breaks when it says so;
+#     calls it first in its key case and breaks when it says so, with that
+#     same guard the line right before the if and "#endif" right after its
+#     block, and no other preprocessor line between the case's brace and
+#     the guard;
 #  5. TASK333: IN_Controller_Init calls Key_PadAutoBind(!touch_in_use) when
 #     a controller is open, and IN_Update calls
 #     Key_PadAutoBindPending(controller != NULL, !touch_in_use);
@@ -98,6 +103,9 @@ has() {
 }
 
 id='[A-Za-z_][A-Za-z0-9_]*'
+# the guard that compiles the iOS sites in: a different condition (#if 0,
+# #ifdef NEVER_DEFINED) compiles them out
+ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
 
 check() { # file: prints a line per broken rule, returns 1 if any
 	f=$1
@@ -133,14 +141,14 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	fi
 
 	b=$(body "$f" IN_Update)
-	if ! has "$b" "while ?\( ?SDL_PollEvent ?\( ?&$id ?\) ?\) ?\{[^{}]*IN_PointerEvent ?\( ?&$id ?\) ?;[^{}]*switch"; then
-		echo "check-input-sites: IN_Update's event loop does not call IN_PointerEvent before its switch"
+	if ! has "$b" "while ?\( ?SDL_PollEvent ?\( ?&$id ?\) ?\) ?\{ ?$ios ?IN_PointerEvent ?\( ?&$id ?\) ?; ?# ?endif ?switch"; then
+		echo "check-input-sites: IN_Update's event loop does not call IN_PointerEvent, under the iOS guard alone, before its switch"
 		bad=1
 	fi
 
 	# 4. a hardware Command tap is Esc
-	if ! has "$b" "case SDL_EVENT_KEY_UP ?: ?\{[^{}]*if ?\( ?IN_HardwareKey ?\( ?&$id ?\. ?key ?\) ?\) ?\{ ?break ?; ?\}"; then
-		echo "check-input-sites: IN_Update's key case does not first ask IN_HardwareKey and break"
+	if ! has "$b" "case SDL_EVENT_KEY_UP ?: ?\{[^{}#]*$ios ?if ?\( ?IN_HardwareKey ?\( ?&$id ?\. ?key ?\) ?\) ?\{ ?break ?; ?\} ?# ?endif"; then
+		echo "check-input-sites: IN_Update's key case does not first ask IN_HardwareKey, under the iOS guard alone, and break"
 		bad=1
 	fi
 
@@ -226,6 +234,8 @@ mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, f
 mutant pointer-no-focus-lost '/^IN_PointerEvent(/,/^}/s/ && event->type != SDL_EVENT_WINDOW_FOCUS_LOST//'
 mutant pointer-first-button-only '/^IN_PointerEvent(/,/^}/s/i <= K_MOUSE5 - K_MOUSE1/i < 1/'
 mutant pointer-not-called '/^IN_Update(/,/^}/s/IN_PointerEvent(&event);//'
+mutant pointer-compiled-out '/^IN_Update(/,/^}/{/^#if defined(__APPLE__) && TARGET_OS_IOS$/{N;/IN_PointerEvent(/s/^#if defined(__APPLE__) && TARGET_OS_IOS/#ifdef NEVER_DEFINED/;};}'
+mutant hardware-key-compiled-out '/^IN_Update(/,/^}/{/^#if defined(__APPLE__) && TARGET_OS_IOS$/{N;/IN_HardwareKey(/s/^#if defined(__APPLE__) && TARGET_OS_IOS/#ifdef NEVER_DEFINED/;};}'
 mutant hardware-key-not-asked '/^IN_Update(/,/^}/s/if (IN_HardwareKey(&event.key))/if (0)/'
 mutant hardware-key-no-break '/^IN_Update(/,/^}/{/if (IN_HardwareKey(&event.key))/{n;n;s/break;/;/;};}'
 mutant hardware-key-no-tap '/^IN_HardwareKey(/,/^}/s/r = Touch_CommandTap(/r = TOUCH_TAP_PASS; (void)(/'
