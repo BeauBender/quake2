@@ -24,9 +24,11 @@
 # and no check outside whole_tree_reason runs a whole-tree git grep or
 # git ls-files. What it does not prove: a reader with another pathspec
 # (a glob such as '*.md'), a ".." spelling, a case variant or a path built at
-# run time is reviewed by hand. The three known readers of an allowed path's
+# run time is reviewed by hand. Part (e) also skips a line holding "echo", so a
+# one-line "git ls-files | while read f; do echo ..." goes unflagged, and it
+# does not look at "find .", "grep -r ." or "git ls-tree -r". The three known readers of an allowed path's
 # content are check-doc-links.sh (every *.md), check-removed-deps.sh (the
-# Homebrew scan) and check-no-local-identity.sh (every blob); see
+# package-manager scan) and check-no-local-identity.sh (every blob); see
 # docs/runbook/FIX377.md, "Readers of an allowed path".
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
 #
@@ -145,7 +147,7 @@ done < "${T:?}/named"
 # check-doc-links.sh is the one check part (b) leaves out, as it reads every *.md.
 whole_tree_reason() { # check
 	case "$1" in
-	tests/check-removed-deps.sh) echo "Homebrew scan of every tracked text file, line by line" ;;
+	tests/check-removed-deps.sh) echo "Package-manager scan of every tracked text file, line by line" ;;
 	tests/check-no-local-identity.sh) echo "scan of every blob for the host and account names, blob by blob" ;;
 	tests/check-no-tracked-memory.sh) echo "index paths and modes only" ;;
 	tests/check-runbook-index.sh) echo "file names only, for the union-merge attribute" ;;
