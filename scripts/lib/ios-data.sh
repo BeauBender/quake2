@@ -12,8 +12,10 @@ ios_data_dirs() { echo "players video music"; }
 # not copied, or nothing and status 1 when it is (a pak or one of the folders)
 ios_data_refusal()
 {
-	local d
+	local d nl='
+'
 	case ${1:?} in
+	*"$nl"*) echo "a name with a line break in it is not copied"; return 0 ;;
 	*.pak) return 1 ;;
 	*.[Pp][Aa][Kk]) echo "a pak is copied only with a lower case name"; return 0 ;;
 	*.cfg) echo "a config file is not game data"; return 0 ;;
@@ -25,23 +27,31 @@ ios_data_refusal()
 	echo "only the paks and the folders $(ios_data_dirs) are copied"
 }
 
-# ios_data_has_pak <data>: status 0 when <data>/baseq2 holds a .pak file
+# ios_data_has_pak <data>: status 0 when <data>/baseq2 holds a .pak file that
+# is copied
 ios_data_has_pak()
 {
 	local f
 	for f in "${1:?}"/baseq2/*.pak; do
-		[ -f "$f" ] && return 0
+		[ -f "$f" ] && ! ios_data_refusal "${f##*/}" > /dev/null && return 0
 	done
 	return 1
 }
 
 # ios_data_list <data>: the names under <data>/baseq2 to copy, one a line: the
-# paks that are files, then the folders that exist
+# paks that are files, then the folders that exist. A pak whose name is
+# refused (one with a line break, which would read as several lines) is left
+# out, and the reason printed on stderr.
 ios_data_list()
 {
-	local f d
+	local f d why
 	for f in "${1:?}"/baseq2/*.pak; do
-		[ -f "$f" ] && echo "${f##*/}"
+		[ -f "$f" ] || continue
+		if why=$(ios_data_refusal "${f##*/}"); then
+			printf 'ios-data: %q is not copied: %s\n' "${f##*/}" "$why" >&2
+			continue
+		fi
+		echo "${f##*/}"
 	done
 	for d in $(ios_data_dirs); do
 		[ -d "$1/baseq2/$d" ] && echo "$d"

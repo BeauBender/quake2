@@ -865,13 +865,21 @@ $copy" dt_after='for s in build sign install; do grep -q "^ios-device: $s left o
 	for rule_n in pak0.pak players video music; do
 		ios_data_refusal "$rule_n" > /dev/null 2>&1 && rule_bad="$rule_bad, refuses $rule_n"
 	done
-	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt; do
+	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt $'pak0.pak\n..\npak1.pak'; do
 		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
 	done
 	ncase=$((ncase + 1))
 	if [ -n "$rule_bad" ]; then
 		nfail=$((nfail + 1)); echo "ios-device: selftest: FAIL data-rule: $rule_bad"
 	fi
+	# a pak whose name holds line breaks is refused and nothing outside baseq2/ is copied: read as lines
+	# it would name "..", the data folder, and copy pak0.pak and pak1.pak twice (TASK345)
+	mkdir -p "$sroot/case/deploy-data-newline/data/baseq2" && echo data > "$sroot/case/deploy-data-newline/data/baseq2/"$'pak0.pak\n..\npak1.pak' ||
+		die "cannot make the pak with line breaks"
+	dt_expect="$list
+$files
+$copy" dt_after='grep -q -F "is not copied: a name with a line break in it is not copied" out || echo "it does not refuse the name with line breaks"'
+	dep_case deploy-data-newline 0 "ios-device: copied pak0.pak" devok "" "$pads" -- deploy $opts --skip sign --skip install
 	# a pak with the same size is not copied again, one with another size is
 	dep_files='{"result":{"files":[{"name":"pak0.pak","metadata":{"size":5},"x":null},{"relativePath":"Documents/baseq2/pak1.pak","size":4}]}}' dt_expect="$list
 $files

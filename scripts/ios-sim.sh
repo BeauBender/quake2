@@ -1177,13 +1177,22 @@ EOF
 	for rule_n in pak0.pak players video music; do
 		ios_data_refusal "$rule_n" > /dev/null 2>&1 && rule_bad="$rule_bad, refuses $rule_n"
 	done
-	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt; do
+	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt $'pak0.pak\n..\npak1.pak'; do
 		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
 	done
 	ncase=$((ncase + 1))
 	if [ -n "$rule_bad" ]; then
 		nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL data-rule: $rule_bad"
 	fi
+	# a pak whose name holds line breaks is refused, and nothing outside baseq2/ is copied: read as
+	# lines it would name "..", the data folder (TASK345)
+	mkdata run-data-nl-src
+	printf 'pak' > "$sroot/run-data-nl-src/baseq2/"$'pak0.pak\n..\npak1.pak' || die "cannot make the pak with line breaks"
+	ST_CMD="run --out @D@/out --data $sroot/run-data-nl-src" st_case run-data-newline extra ok "is not copied: a name with a line break in it is not copied" 30
+	st_has run-data-newline file state/container/Documents/baseq2/pak0.pak
+	st_has run-data-newline nofile state/container/Documents/stray.pak
+	st_has run-data-newline nofile state/container/Documents/baseq2/stray.cfg
+	st_has run-data-newline nofile state/container/Documents/baseq2/maps
 	# run --no-data: no data in the bundle, the engine alone
 	ST_CMD="run --out @D@/out --no-data --shot 0" st_case run-no-data extra ok "run ok, 1 start(s)" 30
 	st_has run-no-data nogrep out/build/make.args IOS_BUNDLE_DATA=
