@@ -14,8 +14,10 @@ and failed or was cancelled. It calls `.github/scripts/capacity-rerun.sh` with
 the run id, which reads the latest attempt's jobs and the annotations of each
 failed or cancelled job through `gh api`, and decides:
 
-- `rerun` when there is at least one failed or cancelled job and every one of
-  them was not acquired by a runner: it has no steps, its `runner_id` is 0
+- `rerun` when there is at least one job whose conclusion is not `success`,
+  `skipped` or `neutral` (`failure`, `cancelled`, `timed_out`: every job that
+  `gh run rerun --failed` re-runs; a job not yet completed counts as doubt)
+  and every one of them was not acquired by a runner: it has no steps, its `runner_id` is 0
   and its `runner_name` is empty, and it carries an annotation at path
   `.github`, of level `failure`, whose message contains "was not acquired by
   Runner". Code a job runs can write that text into an annotation itself
@@ -72,8 +74,8 @@ failed` and the step fails, so the failure shows in the Actions list.
 `gh` that serves the fixtures in `tests/fixtures/capacity-rerun/` through the
 script's own `--jq` filters and records every call. It covers one and two
 capacity jobs (one re-run call each), a failed step, a mix, a job that ran on
-a runner and carries the marker, a marker at another path or level, a job
+a runner and carries the marker, a `timed_out` job beside a capacity job, a marker at another path or level, a job
 without the annotation, no failed job, a run at attempt 2, a newer run, an empty runs listing, a
 refused branch name, an API read failure and run ids that are not digits.
 Its mutants remove the runner and step test, the annotation test, both
-(re-run any failure) and the own-id test of the listing; each must fail a case.
+(re-run any failure) the own-id test of the listing and the job filter narrowed to failure and cancelled; each must fail a case.

@@ -6,7 +6,8 @@
 # checks it against a stub gh.
 #
 # The decision is "rerun" only when the run's latest attempt has at least one
-# failed or cancelled job and every such job was not acquired by a runner:
+# job that is not success, skipped or neutral (failure, cancelled, timed_out,
+# or not completed) and every such job was not acquired by a runner:
 #   - it has no steps,
 #   - its runner_id is 0 (or absent) and its runner_name is empty (or
 #     absent), and
@@ -66,10 +67,12 @@ say()
 	fi
 }
 
-# The failed or cancelled jobs of the latest attempt, one line each:
+# Every job of the latest attempt whose conclusion is not success, skipped or
+# neutral (what "gh run rerun --failed" re-runs: failure, cancelled, timed_out,
+# and a job not yet completed, which is doubt), one line each:
 # "<job id> none" for a job with no steps and no runner, "<job id> ran"
 # for any other.
-jobs_jq='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(if ((.steps // []) | length) == 0 and (.runner_id // 0) == 0 and (.runner_name // "") == "" then "none" else "ran" end)"'
+jobs_jq='.jobs[] | select((.conclusion // "") as $c | $c != "success" and $c != "skipped" and $c != "neutral") | "\(.id) \(if (.conclusion // "") != "" and ((.steps // []) | length) == 0 and (.runner_id // 0) == 0 and (.runner_name // "") == "" then "none" else "ran" end)"'
 ann_jq='.[] | select(.path == ".github" and .annotation_level == "failure") | .message'
 if ! gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" \
 	--jq "$jobs_jq" > "$tmp/jobs" < /dev/null; then

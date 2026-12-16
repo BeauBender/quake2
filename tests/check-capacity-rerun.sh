@@ -28,6 +28,8 @@
 #                         itself): skip
 #               badbranch a branch name outside [A-Za-z0-9._/-]: skip, with
 #                         no runs read
+#               timedout  a capacity job and a timed_out job that has steps
+#                         and a runner (gh run rerun --failed re-runs it): skip
 #               nofailed  no failed or cancelled job: skip
 #               apifail   the jobs cannot be read: skip
 #             each prints one line with the run id, the decision and the
@@ -36,7 +38,8 @@
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
 #             .github/workflows/macos.yml and runs on attempt 1 only;
 #   mutants   copies of the script with the runner and step test, the
-#             annotation test, both (re-run any failure), or the own-id test of the listing removed must
+#             annotation test, both (re-run any failure), or the own-id test of the listing removed,
+#             or the job filter narrowed back to failure and cancelled, must
 #             each fail a case.
 #
 # Every write stays under one mktemp -d directory, removed on exit.
@@ -159,6 +162,7 @@ cases()
 	expect "$1" emptyruns skip "the run is not in its workflow's listing"
 	expect "$1" badbranch skip "the run's branch name is refused"
 	grep -q '/workflows/' "$tmp/log" && bad "badbranch: the runs were read: $log"
+	expect "$1" timedout skip "job 92 got a runner or has steps"
 	expect "$1" nofailed skip "no failed or cancelled job"
 	expect "$1" apifail skip "the jobs could not be read"
 	for id in 12a -1 '' '1;x' ' 1' 0x10; do
@@ -213,6 +217,19 @@ own_pat='if \[ "$seen" != 1 \]; then'
 mutant_sed no-own-id-test "$own_test" "$own_pat"
 mutant_sed no-runner-step-test "$step_plain" "$step_test"
 mutant_sed no-annotation-test "$ann_plain" "$ann_test"
+# narrow-filter: the job filter sees only failure and cancelled.
+c=$(grep -cF 'select((.conclusion // "") as $c | $c != "success" and $c != "skipped" and $c != "neutral")' "$script" || true)
+[ "$c" -eq 1 ] || bad "mutant narrow-filter: filter found $c times, want 1"
+sed 's/select((.conclusion \/\/ "") as $c | $c != "success" and $c != "skipped" and $c != "neutral")/select(.conclusion == "failure" or .conclusion == "cancelled")/' "$script" > "${tmp:?}/n.sh"
+cmp -s "$script" "$tmp/n.sh" && bad "mutant narrow-filter: no change made"
+before=$fails
+cases "$tmp/n.sh" 2> /dev/null
+if [ "$fails" -eq "$before" ]; then
+	bad "mutant narrow-filter: not caught"
+else
+	fails=$before
+	echo "$me: mutant narrow-filter caught"
+fi
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
 if [ "$fails" -ne 0 ]; then
