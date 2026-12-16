@@ -1584,7 +1584,7 @@ mutant crops-kept crops-stale py '            os.unlink(f)
     return rdir'
 mutant config-not-restored e2e-restored py 'ctx.cfg.restore()' 'pass'
 mutant no-sigterm-handler e2e-sigterm py 'for s in (signal.SIGTERM, signal.SIGHUP):' 'for s in ():'
-mutant ssim-no-covariance ssim-one c 's = ((2 * ma * mb + c1) * (2 * cov + c2))' 's = ((2 * ma * mb + c1) * (2 * 0 + c2))'
+mutant ssim-no-covariance ssim-one c 's = ((2 * ma * mb + c1) * (2 * cov + c2))' 's = ((2 * ma * mb + c1) * (2 * cov * 0 + c2))'
 mutant ssim-always-one ssim-less c 'sum += s;' 'sum += 1.0;'
 mutant ssim-size-ignored ssim-mismatch c 'size mismatch %dx%d vs %dx%d\n", a.w, a.h, b.w, b.h); return 3;' 'size mismatch %dx%d vs %dx%d\n", a.w, a.h, b.w, b.h); return 0;'
 mutant ssim-missing-ok ssim-missing c 'if (!read_luma(argv[1], &a) || !read_luma(argv[2], &b)) return 3;' 'if (!read_luma(argv[1], &a) || !read_luma(argv[2], &b)) return 0;'
