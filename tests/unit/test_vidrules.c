@@ -24,8 +24,8 @@
 #include "test.h"
 #include "../../src/client/menu/header/vidrules.h"
 
-#define NREFS 7
-static const char *refs[NREFS] = { "metal", "gl1", "gl3", "gl4", "vk", "soft", "mylib" };
+#define NREFS 5
+static const char *refs[NREFS] = { "metal", "gl1", "gl3", "soft", "mylib" };
 
 static int
 on(viditem_t item, const char *ref, int mask, int scaler)
@@ -60,14 +60,40 @@ TEST(vidrules_renderer_names)
 	T_EQ_INT(VidRules_Renderer("metal"), VIDREF_METAL);
 	T_EQ_INT(VidRules_Renderer("gl1"), VIDREF_GL1);
 	T_EQ_INT(VidRules_Renderer("gl3"), VIDREF_GL3);
-	T_EQ_INT(VidRules_Renderer("gl4"), VIDREF_GL4);
-	T_EQ_INT(VidRules_Renderer("vk"), VIDREF_VK);
 	T_EQ_INT(VidRules_Renderer("soft"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("SOFT"), VIDREF_SOFT);
 	T_EQ_INT(VidRules_Renderer("softx"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer("mylib"), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(""), VIDREF_UNKNOWN);
 	T_EQ_INT(VidRules_Renderer(NULL), VIDREF_UNKNOWN);
+}
+
+/* TASK335: an old configuration's vid_renderer vk or gl4 is a renderer the
+   menu does not know, the same as any other unknown name: every item is
+   greyed with a reason and names no cvar, so the menu writes none of the
+   old renderers' cvars. */
+TEST(vidrules_old_renderer_names_are_unknown)
+{
+	static const char *old[] = { "vk", "gl4", "VK", "mylib", NULL };
+
+	for (int r = 0; old[r]; r++)
+	{
+		T_EQ_INT(VidRules_Renderer(old[r]), VIDREF_UNKNOWN);
+		for (int i = 0; i < VIDITEM_COUNT; i++)
+		{
+			const vidrule_t v = VidRules_Item((viditem_t)i, old[r], 31, 1);
+			const vidrule_t u = VidRules_Item((viditem_t)i, "mylib", 31, 1);
+
+			T_EQ_INT(v.enabled, u.enabled);
+			T_CHECK((v.text == NULL) == (u.text == NULL));
+			T_CHECK(!v.text || !strcmp(v.text, u.text));
+			if (i != VIDITEM_MSAA)
+			{
+				T_EQ_INT(v.enabled, 0);
+				T_CHECK(VidRules_Cvar((viditem_t)i, old[r]) == NULL);
+			}
+		}
+	}
 }
 
 /* every greyed item has a one-line reason that fits the status bar */
@@ -382,27 +408,13 @@ TEST(vidrules_renderer_specific_settings)
 		T_EQ_INT(on(VIDITEM_OVERBRIGHT, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_MINLIGHT, refs[r], 1, 0), 1);
 		T_EQ_INT(on(VIDITEM_COLORLIGHT, refs[r], 1, 0), 0);
-		T_EQ_INT(on(VIDITEM_BLOOM, refs[r], 1, 0), 0);
-		T_EQ_INT(on(VIDITEM_DYNLIGHT, refs[r], 1, 0), 0);
 		T_EQ_INT(on(VIDITEM_FILTER, refs[r], 1, 0), 1);
 	}
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "gl3", 1, 0), 1);
 	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl3", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl3", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_BLOOM, "gl3", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_FILTER, "gl3", 1, 0), 1);
-
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "gl4", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_BLOOM, "gl4", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_MINLIGHT, "gl4", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_FILTER, "gl4", 1, 0), 0);
-
-	T_EQ_INT(on(VIDITEM_DYNLIGHT, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_COLORLIGHT, "vk", 1, 0), 0);
-	T_EQ_INT(on(VIDITEM_INTENSITY, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "vk", 1, 0), 1);
-	T_EQ_INT(on(VIDITEM_FILTER, "vk", 1, 0), 0);
 
 	T_EQ_INT(on(VIDITEM_INTENSITY, "soft", 1, 0), 0);
 	T_EQ_INT(on(VIDITEM_OVERBRIGHT, "soft", 1, 0), 0);
@@ -432,26 +444,17 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl1"), "gl1_intensity");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "metal"), "gl1_intensity");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl3"), "gl3_intensity");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "gl4"), "gl4_intensity");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_INTENSITY, "vk"), "vk_intensity");
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "soft") == NULL);
 	T_CHECK(VidRules_Cvar(VIDITEM_INTENSITY, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl1"), "gl1_overbrightbits");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "metal"), "gl1_overbrightbits");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl3"), "gl3_overbrightbits");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "gl4"), "gl4_overbrightbits");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_OVERBRIGHT, "vk"), "vk_overbrightbits");
 	T_CHECK(VidRules_Cvar(VIDITEM_OVERBRIGHT, "soft") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "metal"), "gl1_minlight");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MINLIGHT, "gl1"), "gl1_minlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_MINLIGHT, "gl3") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl3"), "gl3_colorlight");
-	T_EQ_STR(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl4"), "gl4_colorlight");
 	T_CHECK(VidRules_Cvar(VIDITEM_COLORLIGHT, "gl1") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_BLOOM, "gl4"), "r_bloom");
-	T_CHECK(VidRules_Cvar(VIDITEM_BLOOM, "gl3") == NULL);
-	T_EQ_STR(VidRules_Cvar(VIDITEM_DYNLIGHT, "vk"), "vk_dynamic");
-	T_CHECK(VidRules_Cvar(VIDITEM_DYNLIGHT, "gl1") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "gl1"), "r_msaa_samples");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MSAA, "soft"), "r_msaa_samples");
 	T_CHECK(VidRules_Cvar(VIDITEM_MSAA, "metal") == NULL);
@@ -459,7 +462,7 @@ TEST(vidrules_cvar_names)
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "metal"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "gl3"), "gl_texturemode");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_FILTER, "soft"), "sw_texture_filtering");
-	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "vk") == NULL);
+	T_CHECK(VidRules_Cvar(VIDITEM_FILTER, "mylib") == NULL);
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALER, "metal"), "r_metalfx");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_SCALE, "metal"), "r_metalfx_scale");
 	T_EQ_STR(VidRules_Cvar(VIDITEM_MFX_INTERP, "metal"), "r_metalfx_interp");
@@ -475,7 +478,7 @@ TEST(vidrules_cvar_and_enabled_agree_for_renderer_items)
 {
 	for (int r = 0; r < NREFS; r++)
 	{
-		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_DYNLIGHT; i++)
+		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_COLORLIGHT; i++)
 		{
 			T_EQ_INT(on((viditem_t)i, refs[r], 31, 1),
 				VidRules_Cvar((viditem_t)i, refs[r]) != NULL);
@@ -1267,7 +1270,7 @@ TEST(vidrules_optimize_priorities_grey_by_capability)
 
 TEST(vidrules_optimize_other_renderers_grey_everything)
 {
-	const char *others[] = { "gl1", "gl3", "gl4", "vk", "soft", "mylib", "", NULL };
+	const char *others[] = { "gl1", "gl3", "soft", "mylib", "", NULL };
 
 	for (int r = 0; others[r]; r++)
 	{

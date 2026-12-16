@@ -1,0 +1,54 @@
+# TASK335: Vulkan and OpenGL 4.6 leave the menus, slice A
+
+The owner asked on 2026-12-13 (card #1273) that every menu setting apply without quitting the app, and that the
+settings for renderers this fork does not have be removed. The card is split: this slice removes the two renderers
+the fork does not build, upstream's OpenGL 4.6 (`gl4`) and Vulkan (`vk`), from the menus. The engine is unchanged.
+
+## What was removed
+
+- The renderer list of the video menu (`Renderer_FillRenderdef` in `src/client/menu/videomenu.c`) no longer has
+  `[OpenGL 4.6]` and `[Vulkan    ]`; `MAXRENDERERS` is 4 (gl1, gl3, soft and, on Apple platforms, metal), and the
+  menu's `renderer_type` and `CurrentRendererByCvar` lose `ref_gl4` and `ref_vk`.
+- The rules (`src/client/menu/vidrules.c`, `header/vidrules.h`) lose `VIDREF_GL4` and `VIDREF_VK`, and with them the
+  `gl4_*` and `vk_*` cvar names of the intensity, overbright and color light items. Color light is "OpenGL 3.2 only".
+- Two items of the renderer page existed only for those renderers and are gone with their rules, their cvars'
+  reads and their apply: "bloom" (`VIDITEM_BLOOM`, `r_bloom`, OpenGL 4.6 only) and "dynamic light"
+  (`VIDITEM_DYNLIGHT`, `vk_dynamic`, greyed "Vulkan only" under every other renderer). The intensity slider's Vulkan
+  range went too. Every other item serves gl1, gl3, soft or metal and stays.
+- `doc/040_cvarlist.md`: `vid_gamma` names the OpenGL 3.2 renderer alone; `vid_renderer` says what an old `gl4` or
+  `vk` does; the `gl4_*`/`vk_*` entry says nothing reads them. `tests/baselines/undocumented-cvars.txt` loses
+  `gl4_colorlight`, `r_bloom` and `vk_dynamic`, as `tests/check-cvar-docs.sh` asked once nothing in `src` names
+  them. `tests/baselines/upstream-names.txt` is upstream's frozen list and keeps its rows; the check asks nothing
+  of it.
+
+No module API, savegame field, network message or engine cvar registration changed; `VID_LoadRenderer` and the
+fallback in `VID_CheckChanges` (`src/client/vid/vid.c`) are untouched.
+
+## What an old configuration does now
+
+A `config.cfg` with `vid_renderer vk` or `vid_renderer gl4`: in the default build no `ref_vk` or `ref_gl4` library
+is found and `VID_CheckChanges` tries its order from `gl3` and writes the one that loads, as before. When the menu
+still meets such a name (a static build, which never rewrites `vid_renderer`, or a name typed in the console), it
+is unknown to the menu like any other: the renderer item opens on its last entry, `[Custom    ]` (on iOS the one
+greyed entry, `metal`), never an index out of the list; the renderer's items are greyed with their reasons; apply
+leaves `vid_renderer` as it was and writes none of the old renderers' cvars. The `gl4_*` and `vk_*` cvars of such a
+file load as unused cvars.
+
+The tests:
+
+- `test_old_renderer_names` in `tests/menu/videomenu_test.c` (run by `tests/check-video-menu.sh`, desktop and iOS
+  builds) opens the menu with `vk`, `gl4` and `mylib`, with every renderer library present. On main it failed 21
+  checks: `vk` opened on index 3 of 7, `[Vulkan    ]`, with intensity and overbrights enabled, and the list offered
+  both renderers and the bloom and dynamic light items. On main an unknown name already landed on `[Custom    ]`,
+  in range; only the two old names were special. At this slice's head it passes.
+- `vidrules_old_renderer_names_are_unknown` in `tests/unit/test_vidrules.c` (`make test TEST_ARGS=vidrules`):
+  `vk`, `gl4` and `VK` are `VIDREF_UNKNOWN`, with the rules and cvars of an unknown name.
+
+## Slices still to come
+
+- The audit table: each item of each menu page, its cvar, when it is read, how it is applied, and a check that a
+  new item without an entry fails.
+- `in_touch` switched at once, without quitting the app.
+- One slice for each way of applying: at once, a renderer restart by itself, and "apply" only where a change can
+  leave an unusable screen, with the old setting back unless confirmed; a change that could not be applied says why
+  in the menu; `doc/040_cvarlist.md` says for each menu setting when it applies.
