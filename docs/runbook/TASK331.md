@@ -140,6 +140,9 @@ by the orchestrator.
   `check-ios.sh` (201 objects for the simulator and a device), `check-cvar-docs.sh`,
   `check-create-path-callers.sh`, `check-doc-links.sh`, `check-runbook-index.sh`, `check-runbook-headings.sh`:
   all ok.
+- **The files written are the same.** `scripts/upscale-report.sh run --factor 2 --runs 1 --backends scale2x`
+  over the stock data (release `quake2` and `ref_soft`): `2432 written, 0 skipped, 2 refused, 0 failed,
+  50227150 bytes, 2x`, the first card's figure to the byte.
 - **Mutants, each killed.** Of `cl_upscale_cmd.c`, by `make test TEST_ARGS=upscale_cmd`, 1.2 s between
   writes: the cancel ignored (`CL_UpscaleCancel_f` ends nothing: `upscale_cmd_cancel_five_resume`, how 0 not
   1, and slice A's cancel tests), the cancel removing the finished files (the end call removes the outputs of
