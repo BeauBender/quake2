@@ -155,7 +155,8 @@ rebuild() {
 		'. "$root/bt.sh"' 'build_tool framediff framediff "$root/scripts/pins/framediff.c"' > "${d:?}/run.sh"
 	b=$(bash "${d:?}/run.sh" "$d") && [ -x "$b" ] || { echo "the first build failed"; return; }
 	i1=$(ls -i "$b" | awk '{ print $1 }')
-	[ "$(cat "$b.flags" 2> /dev/null)" = "$WANT" ] || { echo "the first build kept no flags $WANT beside $b"; return; }
+	h="${d:?}/scripts/pins/build-tool.sh"
+	[ "$(cat "$b.key" 2> /dev/null)" = "$(cksum < "$h")" ] || { echo "the first build kept no checksum of the helper beside $b"; return; }
 	bash "${d:?}/run.sh" "$d" > /dev/null || { echo "the second run failed"; return; }
 	i2=$(ls -i "$b" | awk '{ print $1 }')
 	[ "$i1" = "$i2" ] || { echo "nothing changed, yet framediff was built again"; return; }
@@ -166,7 +167,15 @@ rebuild() {
 	bash "${d:?}/run.sh" "$d" > /dev/null || { echo "the third run failed"; return; }
 	i3=$(ls -i "$b" | awk '{ print $1 }')
 	[ "$i3" != "$i2" ] || { echo "the flags changed, yet framediff was not built again"; return; }
-	[ "$(cat "$b.flags")" = "-std=gnu99 -O2 -Wall -Wextra" ] || { echo "the new flags are not kept beside $b"; return; }
+	[ "$(cat "$b.key")" = "$(cksum < "$h")" ] || { echo "the new helper's checksum is not kept beside $b"; return; }
+	# the helper's command alone changes, its flags do not: -pipe added
+	sed 's/"[$]@" -lm$/"$@" -lm -pipe/' "$h" > "${d:?}/helper" && mv "${d:?}/helper" "$h" || { echo "cannot change the command"; return; }
+	grep -q '"[$]@" -lm -pipe$' "$h" || { echo "the command did not change"; return; }
+	[ "$(sh "$h" --flags)" = "-std=gnu99 -O2 -Wall -Wextra" ] || { echo "the flags changed with the command"; return; }
+	bash "${d:?}/run.sh" "$d" > /dev/null || { echo "the fourth run failed"; return; }
+	i4=$(ls -i "$b" | awk '{ print $1 }')
+	[ "$i4" != "$i3" ] || { echo "the helper's command changed, yet framediff was not built again"; return; }
+	[ "$(cat "$b.key")" = "$(cksum < "$h")" ] || { echo "the changed helper's checksum is not kept beside $b"; return; }
 	echo ok
 }
 
@@ -253,7 +262,7 @@ else
 fi
 
 # no-rekey: build_tool without its flag comparison
-target='[ "$(cat "$bin.flags" 2>/dev/null)" = "$flags" ] || stale=1'
+target='[ "$(cat "$bin.key" 2>/dev/null)" = "$key" ] || stale=1'
 n=$(grep -c -F -x "    $target" scripts/pins.sh)
 if [ "$n" != 1 ]; then
 	bad "the target of the mutant no-rekey does not occur exactly once in scripts/pins.sh: $target"

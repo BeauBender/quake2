@@ -386,19 +386,21 @@ need_tools() {
 pins_tools="awk basename cat cksum date dirname find git grep head ls mkdir ps rm sleep tr wc"
 # build_tool <name> <what> <source>...: prints the path of <name> in the store's
 # bin/, built with cc when missing, older than any source (the first is the
-# program) or built with other flags than these: the flags are kept beside it
-# in <name>.flags (FIX309). It builds to a temporary name and moves it into
+# program) or built by another scripts/pins/build-tool.sh: the helper's
+# checksum, which covers its flags and its whole command, is kept beside it in
+# <name>.key (FIX309; charscan keys on charscan_flags). It builds to a
+# temporary name and moves the binary, then the key, into
 # place, so a concurrent first build never runs a half-written binary. Dies if
 # cc fails.
 charscan_flags="-std=gnu99 -O1"
 build_tool() {
-    local name=$1 what=$2 bin tmp s flags stale=0; shift 2
+    local name=$1 what=$2 bin tmp s key stale=0; shift 2
     bin="$(store)/bin/$name"
-    if [ "$name" = charscan ]; then flags=$charscan_flags
-    else flags=$(sh "$root/scripts/pins/build-tool.sh" --flags) && [ -n "$flags" ] || die "cannot read the flags of $what"; fi
+    if [ "$name" = charscan ]; then key=$charscan_flags
+    else key=$(cksum < "$root/scripts/pins/build-tool.sh") && [ -n "$key" ] || die "cannot read the build helper of $what"; fi
     [ -x "$bin" ] || stale=1
     for s in "$@"; do if [ "$s" -nt "$bin" ]; then stale=1; fi; done
-    [ "$(cat "$bin.flags" 2>/dev/null)" = "$flags" ] || stale=1
+    [ "$(cat "$bin.key" 2>/dev/null)" = "$key" ] || stale=1
     if [ "$stale" = 1 ]; then
         mkdir -p "$(dirname "$bin")"
         tmp="$bin.$$.tmp"
@@ -409,9 +411,9 @@ build_tool() {
             # framediff decides whether a pin passes: scripts/pins/build-tool.sh builds it with warnings as errors; make is not needed
             sh "$root/scripts/pins/build-tool.sh" "$tmp" "$1" || { rm -f "$tmp"; die "cannot build $what"; }
         fi
-        printf '%s\n' "$flags" > "$tmp.flags" || { rm -f "$tmp" "$tmp.flags"; die "cannot write the flags of $what"; }
-        mv -f "$tmp" "$bin" || { rm -f "$tmp" "$tmp.flags"; die "cannot move $what into place"; }
-        mv -f "$tmp.flags" "$bin.flags" || { rm -f "$tmp.flags"; die "cannot move the flags of $what into place"; }
+        printf '%s\n' "$key" > "$tmp.key" || { rm -f "$tmp" "$tmp.key"; die "cannot write the build key of $what"; }
+        mv -f "$tmp" "$bin" || { rm -f "$tmp" "$tmp.key"; die "cannot move $what into place"; }
+        mv -f "$tmp.key" "$bin.key" || { rm -f "$tmp.key"; die "cannot move the build key of $what into place"; }
     fi
     echo "$bin"
 }
