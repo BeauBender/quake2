@@ -1063,8 +1063,11 @@ if [ "$fail" = 0 ]; then
 
 	# FIX307: an exit 0 keyed on the environment, with no skip text, in the
 	# then and the else branch of an if, behind a || and in a { } group
-	# after one, is a skip line; inside a function, keyed on a
-	# <NAME>_REQUIRE variable or with an allow-list entry it passes
+	# after one, is a skip line, and so is one keyed on a <NAME>_REQUIRE
+	# variable, one nested a level deeper (an inner if, a { } group, a do
+	# loop, an elif or else chain), a while condition, a bare exit and an
+	# exit 00; inside a function, keyed on a variable the file assigns
+	# first (FAILS=0) or with an allow-list entry it passes
 	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
 	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
 	check envelse 'if [ -z "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'else' '	exit 0' 'fi'
@@ -1076,7 +1079,25 @@ if [ "$fail" = 0 ]; then
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
-	passes envreq
+	refused envreq "tests/check-y.sh:2:" "keyed on the environment"
+	check envreqchain '[ "${CHECK_Y_REQUIRE:-}" = 1 ] || exit 0' 'echo "check-y: ok"'
+	refused envreqchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnested 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	if [ -x tests/check-z.sh ] && grep -q y tests/check-z.sh; then' '		echo "check-y: ok (left to check-z)"' '		exit 0' '	fi' 'fi'
+	refused envnested "tests/check-y.sh:2:" "keyed on the environment"
+	check envthengroup 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	{ echo "check-y: ok"; exit 0; }' 'fi'
+	refused envthengroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envloop 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	for i in 1; do' '		exit 0' '	done' 'fi'
+	refused envloop "tests/check-y.sh:2:" "keyed on the environment"
+	check envelif 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'elif true; then' '	:' 'else' '	exit 0' 'fi'
+	refused envelif "tests/check-y.sh:2:" "keyed on the environment"
+	check envwhile 'while [ -n "${CHECK_Y_ELSEWHERE:-}" ]; do' '	exit 0' 'done'
+	refused envwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envbare '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit' 'echo "check-y: ok"'
+	refused envbare "tests/check-y.sh:2:" "keyed on the environment"
+	check env00 '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit 00' 'echo "check-y: ok"'
+	refused env00 "tests/check-y.sh:2:" "keyed on the environment"
+	check envown 'FAILS=0' 'echo "check-y: a case"' '[ "$FAILS" -ne 0 ] || exit 0' 'exit 1'
+	passes envown
 	check envallowed 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
 	echo 'check-y.sh|"${CHECK_Y_ELSEWHERE:-}" = 1 ]|a reason' >> "$tmp/envallowed/tests/ci-skip-allow.txt"
 	passes envallowed
