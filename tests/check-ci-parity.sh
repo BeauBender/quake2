@@ -492,9 +492,11 @@ skips() {
 						sd--
 					}
 				} else if (!fd && ET[e] == "c" && word(EX[e]) == "exit") {
-					# exit, exit 0 or exit 00, a redirection after it aside
+					# exit, exit 0 or exit 00, quoted or not, a redirection
+					# after it aside
 					t = EX[e]
 					sub(/[ \t\n]+[0-9]*[<>].*/, "", t)
+					gsub(/["\047]/, "", t)
 					if (t ~ /^exit([ \t\n]+0+)?[ \t\n]*$/ && (g = envkey(e)))
 						K[g] = 1
 				}
