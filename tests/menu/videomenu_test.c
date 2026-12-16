@@ -1786,6 +1786,12 @@ test_tuning_screen(void)
 	SetCv("r_rt_water", "1");
 	tm->draw(tm);
 	CHECK(!RTGreyed("accumulate"), "accumulate greyed with the water on");
+	/* the A/B side reads the water off: the row says whose switch did it */
+	SetCv("r_rt_ab", "x|r_rt_water=0;");
+	tm->draw(tm);
+	CHECK(RTGreyed("accumulate") && !strcmp(RTItem("accumulate")->statusbar, "effects off: set by the A/B side (r_rt_ab)"),
+		"accumulate under B says %s", RTItem("accumulate")->statusbar);
+	SetCv("r_rt_ab", "");
 	SetCv("r_rt_water", "0");
 	tm->draw(tm);
 	CHECK(RTGreyed("accumulate"), "accumulate live with every effect off");
