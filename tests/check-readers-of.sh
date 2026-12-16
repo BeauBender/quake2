@@ -94,7 +94,7 @@ mutant() {
 	r=$(cases "$tmp/m-$n")
 	[ -n "$r" ] || bad "mutant $n: every case passes with the matcher broken"
 }
-if [ "${CHECK_READERS_OF_MUTANTS:-}" != 0 ]; then
+if true; then
 	mutant file 's/match file "\$p"/: file "$p"/'
 	mutant dir 's/match file "\$d\/"/: file "$d\/"/'
 	mutant bound 's/(^|\[^A-Za-z0-9_.-\])\$(esc "\$b")/$(esc "$b")/'
