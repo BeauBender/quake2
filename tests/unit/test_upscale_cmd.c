@@ -166,6 +166,9 @@ upc_done(void)
 	upc_encode_fails = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/c.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/d.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/e.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
 	memset(&cls, 0, sizeof(cls));
 	FS_BuildGameSpecificSearchPath("");
@@ -539,6 +542,92 @@ TEST(upscale_cmd_usage_no_quit)
 	upc_done();
 }
 
+/* ---- the menu's view of a run (TASK331 slice B) ---- */
+
+/* five sources, a to e, one file a frame */
+static void
+upc_five(const char *dir)
+{
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+	const char *c;
+
+	upc_game(dir);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+
+	for (c = "bcde"; *c; c++)
+	{
+		t_write_file(va("data/baseq2/textures/fix257/sub/%c.wal", *c), wal,
+			sizeof(wal));
+	}
+
+	upscale_step_ms = 0;
+}
+
+/* cancelled after two frames of five: two kept, no temporary file, and
+   the same command again writes the other three and skips the two */
+TEST(upscale_cmd_cancel_five_resume)
+{
+	upc_five("upcfive");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_CANCELLED);
+	T_EQ_INT(upscale_run.n.written, 2);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	T_EQ_INT(upc_kind("textures/fix257/sub/a.png"), 'f');
+	T_EQ_INT(upc_kind("textures/fix257/sub/b.png"), 'f');
+	T_EQ_INT(upc_kind("textures/fix257/sub/c.png"), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
+
+	upc_cmd("upscale_textures 2");
+	upc_steps();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 3);
+	T_EQ_INT(upscale_run.n.skipped, 2);
+	T_EQ_INT(upc_kind("textures/fix257/sub/e.png"), 'f');
+	T_EQ_INT(upc_tmp_left(), 0);
+	upc_done();
+}
+
+/* the menu's page reads what the last line came to: a refusal, or the
+   run's end text once it ended */
+TEST(upscale_cmd_last_text)
+{
+	char text[MAX_OSPATH + 1024];
+	int t0;
+
+	upc_game("upclast");
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	t0 = CL_UpscaleLast(NULL, 0);
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 1);
+	T_EQ_STR(text, "upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	upc_done();
+
+	upc_two("upclast2");
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 2);
+	T_EQ_STR(text, "");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 2);
+	T_CHECK(strstr(text, "upscale_textures: cancelled after 1 of 2;") == text);
+	T_CHECK(strstr(text, "upscale_textures: 1 written, 0 skipped") != NULL);
+
+	/* a second line during a run: its refusal is what it came to */
+	upc_cmd("upscale_textures 2");
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 4);
+	T_EQ_STR(text, "upscale_textures: a run is under way (0 of 2); upscale_cancel ends it\n");
+	upc_done();
+}
+
 /* a later step fails: the directories the run made go, others stay */
 TEST(upscale_cmd_failure_leaves_no_dirs)
 {
@@ -551,6 +640,41 @@ TEST(upscale_cmd_failure_leaves_no_dirs)
 	upc_done();
 }
 #endif
+
+/* the confirm page's facts: the sources a run would write, about what
+   they need (their sizes times factor squared) and the free space */
+TEST(upscale_cmd_plan)
+{
+	const unsigned long long src = sizeof(miptex_t) + 4;
+	upscale_plan_t plan;
+
+	upc_two("upcplan");
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * src * 4);
+	T_EQ_INT(plan.freeknown, 1);
+	T_CHECK(plan.freebytes > 0);
+
+	/* a.png is there: without force it is not counted, with force it is */
+	t_write_file("upcplan/" UPC_OUT, "png!", 4);
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.files, 1);
+	T_EQ_INT(plan.bytes, src * 4);
+	CL_UpscalePlan(4, 1, &plan);
+	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * src * 16);
+
+	/* nothing was written, and no run was started */
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+
+	/* a game directory statvfs cannot find: free space not known */
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcplan-none", t_tmpdir());
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.freeknown, 0);
+	T_EQ_INT(plan.files, 2);
+	upc_done();
+}
 
 /* ENAMETOOLONG: no source name is long enough for it (MAX_QPATH), and the
    entry step's lstat would stop it first, so the directory step alone */

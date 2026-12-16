@@ -578,4 +578,30 @@ void CL_UpscaleShutdown(upscale_end_t how);
 /* the running run's progress lines (CL_UpscaleRunProgress): 0 when none */
 int CL_UpscaleProgress(char *out, size_t size);
 
+/* ---- what the menu shows before and after a run (TASK331 slice B) ---- */
+
+/* what upscale_textures would write, for the menu's confirm page */
+typedef struct
+{
+	int files;	/* sources a run would write: not there yet, or all with force */
+	unsigned long long bytes;	/* about what they need: the sources' sizes times factor squared */
+	unsigned long long freebytes;	/* free to the user where FS_Gamedir() is */
+	int freeknown;	/* 0 when statvfs cannot tell */
+} upscale_plan_t;
+
+/*
+ * What upscale_textures factor (with force) would write into FS_Gamedir(),
+ * from the run's own listing: a source counts when CL_UpscaleAction of its
+ * output says write. Only the sources' sizes are asked, nothing is read or
+ * written, and a run under way is not touched.
+ */
+void CL_UpscalePlan(int factor, int force, upscale_plan_t *plan);
+
+/*
+ * The upscale_textures lines run so far; into out (when not NULL) what
+ * the last one came to: its refusal line, or its run's end text
+ * (CL_UpscaleRunEndText) once the run ended; "" before either.
+ */
+int CL_UpscaleLast(char *out, size_t size);
+
 #endif /* CL_HEADER_UPSCALE_H */

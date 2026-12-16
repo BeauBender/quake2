@@ -766,3 +766,22 @@ CL_UpscaleProgress(char *out, size_t size)
 
 	return 1;
 }
+
+void
+CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
+{
+	(void)factor;
+	(void)force;
+	memset(plan, 0, sizeof(*plan));
+}
+
+int
+CL_UpscaleLast(char *out, size_t size)
+{
+	if (out)
+	{
+		Q_strlcpy(out, "", size);
+	}
+
+	return 0;
+}
