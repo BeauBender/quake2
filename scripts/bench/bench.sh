@@ -187,6 +187,33 @@ source_of() {
 	done | awk '$0 == "stub" { st = 1 } $0 != "stub" && $0 != "system" { un = 1 } END { print (st ? "stub" : (un ? "unknown" : "system")) }'
 }
 
+# pre_names <set...>: the names of the pre.* lines the sets hold, sorted,
+# once each.
+pre_names() {
+	for _pn_s in "$@"; do bench_store_runs "$_pn_s"; done | while IFS= read -r _pn_f; do
+		sed -n 's/^pre\.\([A-Za-z0-9._-]*\)=.*/\1/p' "$_pn_f"
+	done | sort -u
+}
+
+# pre_of <name> <set>: the values of pre.<name> over the runs of the set,
+# sorted, once each, joined by commas; none for a run without the line.
+pre_of() {
+	bench_store_runs "$2" | while IFS= read -r _po_f; do
+		_po_v=$(bench_file_kv "$_po_f" "pre.$1")
+		printf '%s\n' "${_po_v:-none}"
+	done | sort -u | paste -s -d , -
+}
+
+# pre_differ <before set> <after set>: a note= line for each pre.* line in
+# which the two sides of a comparison differ. It changes no verdict.
+pre_differ() {
+	for _pd_n in $(pre_names "$1" "$2"); do
+		_pd_b=$(pre_of "$_pd_n" "$1")
+		_pd_a=$(pre_of "$_pd_n" "$2")
+		[ "$_pd_b" = "$_pd_a" ] || printf 'note=the two sides differ in pre.%s: before=%s after=%s\n' "$_pd_n" "$_pd_b" "$_pd_a"
+	done
+}
+
 # setup <case> <commit>: loads the case and its adapter, the host, the
 # commit, its inputs and the store; sets DIR, the baseline directory, and
 # LIVE, its live set (empty when there is none). A reader resolves LIVE
@@ -350,6 +377,7 @@ cmd_compare() {
 	[ "$_cp_bi" != "$_cp_ai" ] || echo "note=the two commits have the same inputs, so one baseline"
 	printf 'quiet before=%s after=%s\n' "$(quiet_of "$_cp_bd")" "$(quiet_of "$_cp_ad")"
 	printf 'source before=%s after=%s\n' "$(source_of "$_cp_bd")" "$(source_of "$_cp_ad")"
+	pre_differ "$_cp_bd" "$_cp_ad"
 	printf '%-16s %-6s %4s %12s %12s %12s %12s\n' metric side runs median p90 min max
 	_cp_bm=
 	_cp_am=

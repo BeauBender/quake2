@@ -913,6 +913,7 @@ void SV_Frame(int usec);
 #define DEMOEND_MARKER 1
 #define DEMOEND_CUT 2
 int SV_DemoEnd(void);
+void SV_DemoEndReset(void);
 
 /* ======================================================================= */
 

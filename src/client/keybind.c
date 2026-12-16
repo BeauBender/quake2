@@ -32,6 +32,7 @@
  */
 
 #include "header/client.h"
+#include "input/header/padmap.h"
 
 char *keybindings[K_LAST];
 /* the player's own last binding of each key: what config.cfg saves */
@@ -219,4 +220,50 @@ Key_FreeBindings(void)
 
 		keybindserver[i] = false;
 	}
+}
+
+/*
+ * TASK333, FIX383: the controller's default mapping, for a physical
+ * controller opened while joy_autobind is on; Key_PadAutoBind
+ * (cl_keyboard.c) calls it and defers it while server text runs. The
+ * judge and the fill read the player's own bindings, what config.cfg
+ * saves, never the ones in effect, which a server's unbindall or bind
+ * changed without the player: when no controller button is bound by
+ * the player (each unbound or holding its own default,
+ * PadMap_Untouched), the default fills each key the player left
+ * unbound and the server does not own now, as the player's binding.
+ * Either way joy_autobind turns off: it happens once, and a key the
+ * player unbinds later stays unbound. Under server text it does
+ * nothing.
+ */
+void
+Key_PadDefaultsFill(qboolean physical)
+{
+	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+	const char *cmd;
+	char buf[64];
+	int i, k;
+
+	if (Cbuf_ExecutingServerText() || !physical || !autobind->value)
+	{
+		return;
+	}
+
+	Cvar_Set("joy_autobind", "0");
+
+	if (!PadMap_Untouched(keybindplayer))
+	{
+		return;
+	}
+
+	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
+	{
+		if ((!keybindplayer[k] || !keybindplayer[k][0]) && !keybindserver[k])
+		{
+			Q_strlcpy(buf, cmd, sizeof(buf));
+			Key_SetBinding(k, buf);
+		}
+	}
+
+	Com_Printf("The controller has the default mapping (joy_autobind).\n");
 }

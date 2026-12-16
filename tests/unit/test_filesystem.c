@@ -500,7 +500,7 @@ TEST(fs_refused_paths)
 {
 	char path[MAX_OSPATH];
 
-	/* FS_CreatePath refuses anything with "..". */
+	/* FS_CreatePath refuses a ".." component. */
 	Com_sprintf(path, sizeof(path), "%s/a/../b/file", t_tmpdir());
 	t_console_reset();
 	FS_CreatePath(path);

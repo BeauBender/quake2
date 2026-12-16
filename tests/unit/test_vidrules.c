@@ -1419,3 +1419,548 @@ TEST(vidrules_optimize_rank_move)
 	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, -1), 0);
 	T_EQ_INT(n, 6);
 }
+
+/*
+ * TASK332: the optimizer's result screen. Its lines for each outcome, the
+ * rows a result changes with their menu names, and its four items.
+ */
+static vidoptres_in_t
+res_in(int outcome)
+{
+	vidoptres_in_t in;
+
+	memset(&in, 0, sizeof(in));
+	in.outcome = outcome;
+	in.target_ms = 1000.0f / 60.0f;
+	in.stat = 95;
+	in.start_ms = 25.0f;
+	in.result_ms = 12.5f;
+	in.nchanges = 2;
+	in.side = 1;
+	in.rounds = 10;
+	return in;
+}
+
+static int
+res_text(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
+{
+	memset(lines, 0, VIDOPTRES_LINES * VIDOPTRES_LINELEN);
+	return VidRules_OptimizeText(in, lines);
+}
+
+TEST(vidrules_optimize_result_text_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
+	T_EQ_STR(l[1], "before: 25.0 ms (40 fps), your settings");
+	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: the result (after)");
+
+	in.side = 0;
+	in.nchanges = 1;
+	in.stat = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, mean): met");
+	T_EQ_STR(l[3], "it changes 1 setting; in use: your settings (before)");
+
+	/* kept: the player's settings are the result now */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+
+	/* your settings not timed: that line is left out */
+	in = res_in(VIDOPTRES_MET);
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[1], "result: 12.5 ms (80 fps)");
+}
+
+TEST(vidrules_optimize_result_text_not_met)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_NOTMET);
+
+	in.result_ms = 20.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met; the closest");
+	T_EQ_STR(l[2], "result: 20.0 ms (50 fps)");
+}
+
+TEST(vidrules_optimize_result_text_nothing_to_change)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+}
+
+TEST(vidrules_optimize_result_text_failed_and_cancelled)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the demo demos/demo1.dm2 is missing";
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[0], "the run failed:");
+	T_EQ_STR(l[1], "the demo demos/demo1.dm2 is missing");
+	T_EQ_STR(l[2], "your settings are as they were");
+
+	/* a long reason is wrapped at a space, nothing lost */
+	in.why = "timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check resets it in a multiplayer");
+	T_EQ_STR(l[2], "game or demo, or the demo's text set it)");
+	T_EQ_STR(l[3], "your settings are as they were");
+
+	/* no reason given */
+	in.why = NULL;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_CANCELLED);
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "the run was cancelled");
+	T_EQ_STR(l[1], "your settings are as they were");
+
+	in = res_in(VIDOPTRES_NONE);
+	T_EQ_INT(res_text(&in, l), 1);
+	T_EQ_STR(l[0], "no run has ended yet");
+}
+
+TEST(vidrules_optimize_result_text_running)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
+
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: the probe, then your settings and at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
+	in.yours = 1;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: your settings (timed), then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	in.yours = 0;
+	in.trial = 3;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: trial 3 of at most 10");
+}
+
+/*
+ * TASK338: "before" is your settings, timed after the probe. When they meet the target (the search's own rule,
+ * the statistic at most the target), the screen says so, recommends no change and the cursor goes to "go back";
+ * keep stays live.
+ */
+TEST(vidrules_optimize_result_your_settings_meet_the_target)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.target_ms = 12.0f;
+	in.result_ms = 10.0f;
+
+	/* equal meets */
+	in.start_ms = 12.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	in.side = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "no change is recommended; in use: your settings (before)");
+
+	/* a hundredth over misses */
+	in.start_ms = 12.01f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not timed: no claim */
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[2], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not met by the result: your settings still meet it, and the screen still says so */
+	in = res_in(VIDOPTRES_NOTMET);
+	in.target_ms = 12.0f;
+	in.start_ms = 11.0f;
+	in.result_ms = 13.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* after a keep: the time was of the settings before it; nothing left to recommend */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* nothing to change */
+	in.kept = 0;
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+}
+
+/* TASK338: the cursor's first item is the first live one elsewhere */
+TEST(vidrules_optimize_result_cursor)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in.start_ms = 1.0f;   /* a run on: no result, no recommendation */
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in = res_in(VIDOPTRES_FAILED);
+	in.start_ms = 1.0f;
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	T_EQ_INT(VidRules_OptimizeCursor(NULL), VIDOPTRES_BACK);
+}
+
+/* TASK338: the menu says, before the start, that the run adds one more play, as long as one trial */
+TEST(vidrules_optimize_run_states_the_added_play)
+{
+	vidopt_in_t in = opt_caps();
+
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; one more play, as long as a trial, times your settings");
+	T_EQ_STR(VIDOPT_ARMED, "ENDS the game; one more play, as long as a trial: select run again to start");
+	T_CHECK(strlen(VIDOPT_ARMED) <= 76);
+	T_CHECK(strlen(opt(VIDOPT_RUN, "metal", &in).text) <= 76);
+}
+
+static int
+row_of(const char *cvar)
+{
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+TEST(vidrules_optimize_result_changes)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[4][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int ao = row_of("r_rt_ao"), fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+	const int aos = row_of("r_rt_ao_scale"), rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && ao >= 0 && fx >= 0 && scale >= 0 && aos >= 0 && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+
+	/* nothing differs; the same number written another way is no change */
+	b[scale] = "0.5";
+	a[scale] = "0.50";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 0);
+
+	/* a switch, a choice row and a value, each with its menu name, in row order */
+	a[ao] = "0";
+	b[fx] = "0";
+	a[fx] = "2";
+	a[scale] = "0.75";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "MetalFX scaler: off -> temporal");
+	T_EQ_STR(l[2], "MetalFX scale: 1/2 -> 3/4");
+
+	/* the AO scale and rays rows name their steps as their menus do */
+	b[aos] = "1";
+	a[aos] = "0.33";
+	b[rays] = "2";
+	a[rays] = "1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 5);
+	T_EQ_STR(l[0], "ambient occlusion: on -> off");
+	T_EQ_STR(l[1], "AO scale: full -> 1/3");
+	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
+
+	/* counted past max, written up to it; text that is no number compares as text */
+	l[1][0] = '\0';
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 1), 5);
+	T_EQ_STR(l[1], "");
+	a[ao] = "1";
+	b[scale] = "x";
+	a[scale] = "x";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
+	a[scale] = "y";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 4);
+	T_EQ_STR(l[3], "MetalFX scale: x -> y");
+}
+
+TEST(vidrules_optimize_result_choices)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP), "keep the result");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP), "flip before / after");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL), "cancel the run");
+	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_BACK), "go back");
+	T_CHECK(VidRules_OptimizeChoiceLabel(VIDOPTRES_NCHOICES) == NULL);
+	T_CHECK(VidRules_OptimizeChoiceLabel(-1) == NULL);
+
+	/* a result to choose on: keep, flip and back live, cancel not */
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back your settings as before the run");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "no run is on");
+	in.outcome = VIDOPTRES_NOTMET;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+
+	/* nothing to change: nothing to keep or flip */
+	in.nchanges = 0;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).text, "nothing to change");
+
+	/* kept: done; back only closes */
+	in = res_in(VIDOPTRES_MET);
+	in.kept = 1;
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
+
+	/* failed, cancelled or none: nothing to keep */
+	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
+	{
+		if (o == VIDOPTRES_FAILED || o == VIDOPTRES_CANCELLED || o == VIDOPTRES_NONE)
+		{
+			in = res_in(o);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+			T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "no result to keep");
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
+			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+		}
+	}
+
+	/* a run on: cancel live, keep and flip greyed */
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "stops the run; nothing changes");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "a run is on");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "back to the run");
+
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
+	in = res_in(VIDOPTRES_MET);
+	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).text, "not an item of this screen");
+	T_EQ_STR(VidRules_OptimizeChoice(-1, &in).text, "not an item of this screen");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
+}
+
+/* TASK332: review opens the last run's result screen, also once its result is off B (a run ended, failed or cancelled) */
+TEST(vidrules_optimize_review_opens_the_last_result)
+{
+	vidopt_in_t in = opt_caps();
+
+	in.have_ended = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
+	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "opens the last run's result screen");
+	T_EQ_INT(opt(VIDOPT_FLIP, "metal", &in).enabled, 0);   /* flip, save and accept still need the result on B */
+	T_EQ_INT(opt(VIDOPT_ACCEPT, "metal", &in).enabled, 0);
+	in.running = 1;
+	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
+}
+
+/* TASK332: a choice row's value past its steps is shown as it is */
+TEST(vidrules_optimize_result_change_past_the_steps)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "4";
+	a[fx] = "-1";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "MetalFX scaler: 4 -> -1");
+}
+
+/* TASK332 review: the MetalFX rows read as the Video options menu names them; a scale off its steps as a number */
+TEST(vidrules_optimize_result_video_menu_names)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0 && scale >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[fx] = "3";
+	b[scale] = "0";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[0], "MetalFX scaler: temporal denoised -> spatial");
+	T_EQ_STR(l[1], "MetalFX scale: auto -> full");
+	b[scale] = "0.6";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
+	T_EQ_STR(l[1], "MetalFX scale: 0.60 -> full");
+	for (int i = 0; i < VidRules_NumScales(); i++)
+	{
+		T_CHECK(VidRules_ScaleName(i) != NULL);
+	}
+	T_CHECK(VidRules_ScaleName(VidRules_NumScales()) == NULL);
+	T_EQ_STR(VidRules_ScalerName(3), "temporal denoised");
+	T_CHECK(VidRules_ScalerName(4) == NULL);
+}
+
+/* TASK332 review: a value too large for an int is shown as it is, not converted (undefined) */
+TEST(vidrules_optimize_result_huge_value)
+{
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[2][VIDOPTRES_LINELEN];
+	const int n = VidRules_PresetNum();
+	const int rays = row_of("r_rt_ao_rays");
+
+	T_REQUIRE(n <= RTPRESET_MAXROWS && rays >= 0);
+	for (int i = 0; i < n; i++)
+	{
+		b[i] = a[i] = "1";
+	}
+	b[rays] = "1e30";
+	a[rays] = "-1e30";
+	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
+	T_EQ_STR(l[0], "AO rays: 1e30 -> -1e30");
+}
+
+/* TASK332 review: a failed run that saved its closest result says so, with the preset's name */
+TEST(vidrules_optimize_result_text_failed_saved)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
+
+	in.why = "the time cap ended it";
+	in.saved = "optimized";
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "the time cap ended it");
+	T_EQ_STR(l[2], "the closest result is saved as preset optimized");
+	T_EQ_STR(l[3], "your settings are as they were");
+}
+
+/* TASK334: the performance display's values read from the two cvars and written back */
+TEST(vidrules_perf_index)
+{
+	T_EQ_INT(VidRules_PerfIndex(0, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(0.5f, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(-1, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(NAN, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(1, 0), VIDPERF_FPS);
+	/* what SCR_Framecounter draws: between 1 and 2 nothing, so off; from 2 up, infinity
+	   included, the details */
+	T_EQ_INT(VidRules_PerfIndex(1.5f, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(1.999f, 0), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(2, 0), VIDPERF_DETAILS);
+	T_EQ_INT(VidRules_PerfIndex(3, 0), VIDPERF_DETAILS);
+	T_EQ_INT(VidRules_PerfIndex(INFINITY, 0), VIDPERF_DETAILS);
+	T_EQ_INT(VidRules_PerfIndex(-INFINITY, 0), VIDPERF_OFF);
+
+	/* metal_hud 1 is the HUD whatever cl_showfps holds; any other value is off, as rm_main.c reads it */
+	T_EQ_INT(VidRules_PerfIndex(0, 1), VIDPERF_HUD);
+	T_EQ_INT(VidRules_PerfIndex(3, 1), VIDPERF_HUD);
+	T_EQ_INT(VidRules_PerfIndex(1, 2), VIDPERF_FPS);
+	T_EQ_INT(VidRules_PerfIndex(0, 0.5f), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfIndex(0, NAN), VIDPERF_OFF);
+}
+
+TEST(vidrules_perf_values_round_trip)
+{
+	static const float want[VIDPERF_COUNT][2] = { { 0, 0 }, { 1, 0 }, { 3, 0 }, { 0, 1 } };
+	float fps, hud;
+
+	for (int i = 0; i < VIDPERF_COUNT; i++)
+	{
+		fps = hud = -7;
+		VidRules_PerfValues(i, &fps, &hud);
+		T_EQ_FLT(fps, want[i][0]);
+		T_EQ_FLT(hud, want[i][1]);
+		/* what is written reads back as the value chosen */
+		T_EQ_INT(VidRules_PerfIndex(fps, hud), i);
+	}
+
+	/* out of range is off */
+	fps = hud = -7;
+	VidRules_PerfValues(VIDPERF_COUNT, &fps, &hud);
+	T_EQ_FLT(fps, 0);
+	T_EQ_FLT(hud, 0);
+	fps = hud = -7;
+	VidRules_PerfValues(-1, &fps, &hud);
+	T_EQ_FLT(fps, 0);
+	T_EQ_FLT(hud, 0);
+}
+
+TEST(vidrules_perf_names)
+{
+	T_EQ_STR(VidRules_PerfName(VIDPERF_OFF), "off");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_FPS), "FPS");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_DETAILS), "FPS with details");
+	T_EQ_STR(VidRules_PerfName(VIDPERF_HUD), "Metal HUD");
+	T_CHECK(VidRules_PerfName(VIDPERF_COUNT) == NULL);
+	T_CHECK(VidRules_PerfName(-1) == NULL);
+}
+
+TEST(vidrules_perf_mode_availability)
+{
+	for (int r = 0; r < NREFS; r++)
+	{
+		const int metal = !strcmp(refs[r], "metal");
+
+		for (int i = 0; i < VIDPERF_HUD; i++)
+		{
+			T_EQ_INT(VidRules_PerfMode(i, refs[r]).enabled, 1);
+		}
+		T_EQ_INT(VidRules_PerfMode(VIDPERF_HUD, refs[r]).enabled, metal);
+		if (!metal)
+		{
+			T_EQ_STR(VidRules_PerfMode(VIDPERF_HUD, refs[r]).text, "ref_metal only");
+		}
+	}
+	T_EQ_INT(VidRules_PerfMode(VIDPERF_HUD, NULL).enabled, 0);
+	T_EQ_INT(VidRules_PerfMode(VIDPERF_COUNT, "metal").enabled, 0);
+	T_EQ_INT(VidRules_PerfMode(-1, "metal").enabled, 0);
+}
+
+TEST(vidrules_perf_next_cycles)
+{
+	/* metal: every value, in order, then back to off */
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_OFF, "metal"), VIDPERF_FPS);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_FPS, "metal"), VIDPERF_DETAILS);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_DETAILS, "metal"), VIDPERF_HUD);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_HUD, "metal"), VIDPERF_OFF);
+
+	/* another renderer skips the HUD, and leaves it for off when it is set */
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_DETAILS, "gl3"), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_HUD, "gl3"), VIDPERF_OFF);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_OFF, "soft"), VIDPERF_FPS);
+
+	/* out of range steps from off */
+	T_EQ_INT(VidRules_PerfNext(-1, "metal"), VIDPERF_FPS);
+	T_EQ_INT(VidRules_PerfNext(VIDPERF_COUNT, "gl1"), VIDPERF_FPS);
+}

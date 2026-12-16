@@ -40,8 +40,10 @@
 #           it): status 143 and one signal line with status null; a make
 #           that SIGTERM kills: status 143 and one signal line with 143;
 #   rwatch  under a faked lock, a gate that passes stops the watcher of its
-#           parent before it exits: no process outlives it seeing another
-#           parent;
+#           parent before it exits: when it writes its record it has no
+#           child left but the writer, whose parent is test.sh itself (an
+#           event, not a sample: FIX333), and no process outlives it seeing
+#           another parent;
 #   rrefuse the record's path a FIFO, a symbolic link, a directory or an
 #           unwritable file: status 0, one warning line that names no path,
 #           nothing written;
@@ -65,7 +67,8 @@
 # pass lines dropped, a second writer in the stop path, a signal with no
 # trap taken for a fail (the step guard dropped, a killed step counted as a
 # fail, the checks step not marked), the watcher left running at the exit,
-# a failed write that changes the status, GATE_TIMES passed to the checks,
+# the record's writer run from a subshell, a failed write that changes the
+# status, GATE_TIMES passed to the checks,
 # not written, or taken when it is a link or a FIFO, a link followed, a
 # FIFO written, a warning or the reader's refusal that prints the record's
 # path, a quote or a control byte left raw, a line with no wall seconds or
@@ -488,9 +491,33 @@ c_rsig() {
 # that logs what it printed: the watcher and the scheduler) is gone at
 # once, and none of them ever saw another parent. A watcher left running
 # sees launchd as its parent on its next poll, within 0.5 s, and exits.
+# Those two are samples, and a watcher left running can miss both: if
+# test.sh exits and is reaped while the watcher is between its ps calls and
+# its kill -0, it exits on that kill -0 with no ps that saw launchd (FIX333).
+# So the decision is an event: the record's writer, which gate_exit runs
+# after gate_unwatch and while test.sh is still alive (its watcher cannot
+# exit then), is a probe that lists test.sh's children before it runs the
+# real writer. Any child but the probe is a watcher left running; a probe
+# that did not run, or whose listing does not show the probe itself, fails
+# the case. The probe also writes its own parent, which must be test.sh:
+# a writer run from a subshell (mutant record-in-subshell) would list the
+# subshell's children, never the watcher, and make the event vacuous.
 rwatch_bad='$1 == "-o" && $2 == "ppid=" && $3 == "-p" && $5 == "->" { if ($6 == p) c[$4] = 1; else if ($6 != "") o[$4] = 1 }'
 c_rwatch() {
 	rlay 0 0 2
+	mv "$d/tree/scripts/gate-times.sh" "$d/tree/scripts/gate-times-real.sh"
+	cat > "$d/tree/scripts/gate-times.sh" << 'EOF'
+#!/bin/sh
+{
+	echo "ppid $PPID"
+	/bin/ps -ax -o pid=,ppid=,command= 2> /dev/null | awk -v s="$$" -v p="$PPID" '
+		$1 == s && $2 == p { me = 1; next }
+		$2 == p { print "child " $0 }
+		END { if (me) print "self" }'
+} > "${GQ_DIR:?}/probe.tmp"
+mv "${GQ_DIR:?}/probe.tmp" "${GQ_DIR:?}/probe"
+exec sh "${0%/*}/gate-times-real.sh" "$@"
+EOF
 	cat > "$d/bin/ps" << 'EOF'
 #!/bin/sh
 o=$(/bin/ps "$@")
@@ -504,6 +531,14 @@ EOF
 	[ "$rc" -eq 0 ] || { say "rwatch: the gate under a faked lock gave status $rc"; return 1; }
 	rjs 1 pass 0 "" || { say "rwatch: the pass line under a faked lock is wrong"; return 1; }
 	_rwp=$(cat "$d/pid")
+	[ -f "$d/probe" ] || { say "rwatch: the record step's probe did not run"; return 1; }
+	grep -qx "ppid $_rwp" "$d/probe" ||
+		{ say "rwatch: the record step's probe was not run by test.sh itself: $(sed -n 's/^ppid //p' "$d/probe")"; return 1; }
+	grep -qx self "$d/probe" || { say "rwatch: the record step's probe could not list test.sh's children"; return 1; }
+	if grep -q '^child ' "$d/probe"; then
+		say "rwatch: test.sh still had a child (the watcher) when it wrote its record: $(sed -n 's/^child  *\([0-9]*\).*/\1/p' "$d/probe" | tr '\n' ' ' | sed 's/ $//')"
+		return 1
+	fi
 	_rwc=$(awk -v p="$_rwp" "$rwatch_bad"' END { for (x in c) print x }' "$d/ps.log")
 	[ -n "$_rwc" ] || { say "rwatch: no process asked ps for its parent while the gate ran"; return 1; }
 	_rwi=0
@@ -744,6 +779,9 @@ mutant step-unguarded rsig RTEST "$TESTSH" 'elif [ -z "$gate_step" ] || [ "$_gx"
 mutant killed-is-fail rsig RTEST "$TESTSH" 'elif [ "$_gx" -gt 128 ]; then' 'elif false; then'
 mutant checks-unmarked rfail RTEST "$TESTSH" 'gate_step=checks' ':'
 mutant unwatch-dropped rwatch RTEST "$TESTSH" '	gate_unwatch # (the lock' '	: # (the lock'
+mutant record-in-subshell rwatch RTEST "$TESTSH" \
+	'sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null || :' \
+	'(sh scripts/gate-times.sh record "$1" "$2" "$gate_t0" "$gate_load0" "$gate_ctimes" "$gate_step" "$gate_sel" < /dev/null; :) || :'
 mutant pass-line-dropped rpass RTEST "$TESTSH" 'gate_passed=1' ':'
 mutant write-fail-status rrefuse RTEST "$TESTSH" '"$gate_sel" < /dev/null || :' '"$gate_sel" < /dev/null'
 mutant times-leak rpass RSCHED "$SCHED" '	unset GATE_TIMES' '	:'

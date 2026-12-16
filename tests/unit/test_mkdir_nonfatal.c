@@ -21,8 +21,7 @@
  * with status 0 and the caller's own message, where the fatal error
  * would be status 1 and "Couldn't create dir".
  *
- * condump and record (cl_console.c, cl_main.c) are not linked into the
- * suite; tests/check-create-path-callers.sh holds them to FS_CreatePathTry.
+ * condump and record run as shipped through stub_client_cmds.c (TASK301).
  *
  * =======================================================================
  */
@@ -33,6 +32,7 @@
 #include <unistd.h>
 
 #include "test.h"
+#include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/vidrules.h"
 
@@ -124,6 +124,137 @@ TEST(mkdir_try_refuses_only_a_dotdot_segment)
 	T_CHECK(is_dir(va("%s/t299dots/a..b/c", t_tmpdir())));
 	T_EQ_INT(FS_CreatePathTry(va("%s/t299dots/x/Quake II..v8/y/", t_tmpdir())), true);
 	T_CHECK(is_dir(va("%s/t299dots/x/Quake II..v8/y", t_tmpdir())));
+}
+
+/* ---- one table of names through every creator (TASK326) ---- */
+
+static void
+create_child(void *arg)
+{
+	FS_CreatePath(arg);
+}
+
+/* 'o' made, 'r' refused with the warning, 'f' failed; FS_CreatePath fails
+   with the fatal error, so it runs in a child */
+static int
+create_verdict(char *path)
+{
+	char out[4 * MAX_OSPATH];
+	int status = t_expect_exit(create_child, path, out, sizeof(out));
+
+	if (status != 0)
+	{
+		T_CHECK(strstr(out, "Couldn't create dir") != NULL);
+		return 'f';
+	}
+
+	return strstr(out, "refusing to create relative path") ? 'r' : 'o';
+}
+
+static int
+try_verdict(const char *path)
+{
+	t_console_reset();
+
+	if (FS_CreatePathTry(path))
+	{
+		return 'o';
+	}
+
+	return strstr(t_console(), "refusing to create relative path") ? 'r' : 'f';
+}
+
+TEST(mkdir_names_have_one_verdict)
+{
+	/* both: FS_CreatePath and FS_CreatePathTry. checked: FS_CreatePathChecked,
+	   which answers true or false and whose names are FS_SafeRelativeName
+	   with a file name at the end, so it takes fewer. dir: what a made
+	   path leaves. */
+	static const struct
+	{
+		const char *name;
+		int both, checked;
+		const char *dir;
+	} names[] = {
+		{"..", 'r', 'f', NULL},
+		{"../x/f", 'r', 'f', NULL},
+		{"a/../b/f", 'r', 'f', NULL},
+		{"a/..", 'r', 'f', NULL},
+		{"a\\..\\b/f", 'r', 'f', NULL},
+		{"a..b/f", 'o', 'f', "a..b"},
+		{"..a/f", 'o', 'f', "..a"},
+		{"a../f", 'o', 'f', "a.."},
+		{"a/b..c", 'o', 'f', "a"},
+		{"./f", 'o', 'f', NULL},
+		{"/a/f", 'o', 'f', "a"},
+		{"a//b/f", 'o', 'f', "a/b"},
+		{"a/b/", 'o', 'f', "a/b"},
+		{"", 'o', 'f', NULL},
+		{"file/f", 'f', 'f', NULL},
+		{"file/a/f", 'f', 'f', NULL},
+		{"a/b/f", 'o', 'o', "a/b"},
+		{"f", 'o', 'o', NULL},
+	};
+	static const char *const bare[] = {"..", "a..b", "./", "", "x", "/"};
+	char path[MAX_OSPATH + 1], base[MAX_OSPATH];
+	size_t i, len;
+	int c, got, want;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		for (c = 0; c < 3; c++)
+		{
+			/* a directory of its own, so that each starts from nothing */
+			snprintf(base, sizeof(base), "%s/t326/%d/%d", t_tmpdir(), c, (int)i);
+			t_write_file(va("t326/%d/%d/file", c, (int)i), "x", 1);
+			snprintf(path, sizeof(path), "%s/%s", base, names[i].name);
+			want = (c == 2) ? names[i].checked : names[i].both;
+			got = (c == 0) ? create_verdict(path) : (c == 1) ? try_verdict(path) :
+				FS_CreatePathChecked(path, strlen(base), NULL) ? 'o' : 'f';
+
+			if (got != want)
+			{
+				t_fail(__FILE__, __LINE__, "creator %d, \"%s\": '%c', wanted '%c'",
+					c, names[i].name, got, want);
+			}
+
+			if (names[i].dir && (want == 'o'))
+			{
+				T_CHECK(is_dir(va("%s/%s", base, names[i].dir)));
+			}
+
+			T_CHECK(want == 'o' || !is_dir(va("%s/a", base)));
+		}
+	}
+
+	/* whole paths, the first two creators: none of these makes anything */
+	for (i = 0; i < sizeof(bare) / sizeof(bare[0]); i++)
+	{
+		Q_strlcpy(path, bare[i], sizeof(path));
+		want = i ? 'o' : 'r';
+		T_EQ_INT(create_verdict(path), want);
+		T_EQ_INT(try_verdict(path), want);
+	}
+
+	/* the longest path that fits, and one byte more: refused, not cut */
+	for (len = MAX_OSPATH - 1; len <= MAX_OSPATH; len++)
+	{
+		want = (len < MAX_OSPATH) ? 'o' : 'f';
+
+		for (c = 0; c < 3; c++)
+		{
+			snprintf(base, sizeof(base), "%s/t326/%d/%d", t_tmpdir(), c, (int)len);
+			t_write_file(va("t326/%d/%d/file", c, (int)len), "x", 1);
+			memset(path, 'n', len);
+			path[len] = '\0';
+			got = snprintf(path, sizeof(path), "%s/a/", base);
+			path[got] = 'n';
+			got = (c == 0) ? create_verdict(path) : (c == 1) ? try_verdict(path) :
+				FS_CreatePathChecked(path, strlen(base), NULL) ? 'o' : 'f';
+			T_EQ_INT(got, want);
+			T_EQ_INT(is_dir(va("%s/a", base)), want == 'o');
+		}
+	}
 }
 
 /* ---- downloads ---- */
@@ -264,4 +395,96 @@ TEST(mkdir_loadgame_save_held_by_a_file)
 	Sys_Remove(va("%s/save/t299s", FS_Gamedir()));
 	Sys_Remove(va("%s/save", FS_Gamedir()));
 	FS_BuildGameSpecificSearchPath("");
+}
+
+/* ---- condump and record ---- */
+
+/* a client in a level, with two lines in its console, runs the command */
+static void
+clientcmd_child(void *arg)
+{
+	char text[] = "t301 one\nt301 two\n";
+	char stop[] = "stop";
+
+	stub_client_connect();
+	stub_client_cmds();
+	cls.state = ca_active;
+	cl.servercount = 301;
+	cl.playernum = 2;
+	cl_numentities = 0;
+	Q_strlcpy(cl.gamedir, "t301", sizeof(cl.gamedir));
+	Con_Print(text);
+
+	Cmd_ExecuteString(arg);
+	Cmd_ExecuteString(stop);
+}
+
+/* Runs the command, which writes dir/file in the game directory: first with
+   a regular file called dir, then with nothing there. The second run
+   leaves a file that starts with want. */
+static void
+clientcmd_case(char *cmd, const char *dir, const char *file, const void *want, size_t len)
+{
+	char path[MAX_OSPATH], name[MAX_OSPATH];
+	char out[4096];
+	char got[64] = "";
+	FILE *f;
+	int status;
+
+	FS_BuildGameSpecificSearchPath("t_301");
+	Com_sprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), dir);
+	Com_sprintf(name, sizeof(name), "%s/%s", path, file);
+	Sys_Remove(name);
+	Sys_Remove(path);
+
+	make_file(path);
+	status = t_expect_exit(clientcmd_child, cmd, out, sizeof(out));
+	survived(status, out, "ERROR: couldn't make the directory.");
+	survived(status, out, "Not recording a demo.");
+
+	/* the file in the way is as it was, so there is nothing below it */
+	f = fopen(path, "rb");
+	T_REQUIRE(f != NULL);
+	T_EQ_INT(fread(got, 1, sizeof(got), f), 1);
+	T_EQ_INT(got[0], 'x');
+	fclose(f);
+	Sys_Remove(path);
+
+	status = t_expect_exit(clientcmd_child, cmd, out, sizeof(out));
+	survived(status, out, name);
+	T_CHECK(strstr(out, "ERROR") == NULL);
+
+	f = fopen(name, "rb");
+	T_REQUIRE(f != NULL);
+	T_CHECK(fread(got, 1, sizeof(got), f) >= len);
+	T_EQ_MEM(got, want, len);
+	fclose(f);
+
+	Sys_Remove(name);
+	Sys_Remove(path);
+	FS_BuildGameSpecificSearchPath("");
+}
+
+TEST(mkdir_condump_directory_held_by_a_file)
+{
+	char cmd[] = "condump t301/dump";
+	static const char want[] = "t301 one\nt301 two\n";
+
+	clientcmd_case(cmd, "t301", "dump.txt", want, sizeof(want) - 1);
+}
+
+TEST(mkdir_record_directory_held_by_a_file)
+{
+	char cmd[] = "record t301";
+	/* the length of the one block, then the serverdata: the protocol,
+	   0x10000 + 301, an attract loop, the game directory, the player, no
+	   level name; then the precache command */
+	static const byte want[] = {
+		29, 0, 0, 0,
+		svc_serverdata, PROTOCOL_VERSION, 0, 0, 0, 0x2d, 1, 1, 0, 1,
+		't', '3', '0', '1', 0, 2, 0, 0,
+		svc_stufftext, 'p', 'r', 'e', 'c', 'a', 'c', 'h', 'e', '\n', 0
+	};
+
+	clientcmd_case(cmd, "demos", "t301.dm2", want, sizeof(want));
 }
