@@ -1293,11 +1293,11 @@ IN_TouchSend(void)
 	IN_TouchShown();
 	Touch_Output(&touch, axes, &buttons);
 
-	if (touch.hidden && touch_in_use)
-	{
-		/* IN_Update drops a stick's return to rest in a menu or a pause, and no finger would send another */
-		joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
-	}
+	/* IN_Update drops a stick's return to rest in a menu or a pause, and no finger would send another */
+	joystick_left_x = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_LEFTX], joystick_left_x);
+	joystick_left_y = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_LEFTY], joystick_left_y);
+	joystick_right_x = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_RIGHTX], joystick_right_x);
+	joystick_right_y = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_RIGHTY], joystick_right_y);
 
 	for (i = 0; i < TOUCH_NUM_AXES; i++)
 	{

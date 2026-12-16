@@ -144,6 +144,15 @@ void Touch_SetMode(touch_t *t, int menu);
  */
 void Touch_SetShown(touch_t *t, int shown);
 
+/*
+ * The value the game keeps for a stick axis (what IN_Update stored from the
+ * virtual pad). While the touch controls are the pad in use and no finger
+ * holds the axis (touch_axis is 0), it is 0: IN_Update drops the return to
+ * rest in a menu, the console, a message or a pause, and nothing would send
+ * another. A physical pad in use (in_use 0) keeps its own value.
+ */
+int Touch_StickKept(int in_use, int touch_axis, int kept);
+
 /* What the overlay draws: a rectangle, its label, whether it is held. */
 typedef enum
 {
