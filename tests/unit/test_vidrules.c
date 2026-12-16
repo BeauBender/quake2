@@ -1537,16 +1537,14 @@ TEST(vidrules_optimize_result_text_running)
 	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
 	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
 
-	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[0], "optimizer: the probe (untimed)");
-	T_EQ_STR(l[1], "next: your settings, then at most 10 trials");
-	T_EQ_STR(l[2], "to stop it: Esc, then cancel the run; nothing changes");
-	/* TASK338: your settings, timed after the probe */
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: the probe, then your settings and at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
 	in.yours = 1;
-	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[0], "optimizer: your settings, timed as a trial");
-	T_EQ_STR(l[1], "next: at most 10 trials");
-	T_EQ_STR(l[2], "to stop it: Esc, then cancel the run; nothing changes");
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: your settings (timed), then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
 	in.yours = 0;
 	in.trial = 3;
 	T_EQ_INT(res_text(&in, l), 2);

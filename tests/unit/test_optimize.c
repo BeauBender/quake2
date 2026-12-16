@@ -1242,6 +1242,8 @@ TEST(optimize_your_settings_meet_the_target)
 TEST(optimize_your_settings_failure_restores_b)
 {
 	static const int ends[] = { DEMOEND_NONE, DEMOEND_CUT, DEMOEND_MARKER };
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
 
 	for (int c = 0; c < 3; c++)
 	{
@@ -1251,6 +1253,8 @@ TEST(optimize_your_settings_failure_restores_b)
 		Cmd_ExecuteString("optimize run");
 		Demo(100);   /* the probe */
 		OPT_REQUIRE(Optimize_Running() && plays == 2);
+		Optimize_View(&in, b, a);
+		T_EQ_INT(in.yours, 1);
 		Frames((c == 2) ? 85 : 100);   /* the last: at its end marker, but well under the probe's frames */
 		demo_end = ends[c];
 		Optimize_DemoEnd();
