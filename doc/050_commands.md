@@ -265,7 +265,9 @@ original clients (Vanilla Quake II) commands are still in place.
   the menu item fetches it (Options, "upscale textures", "VideoToolbox
   ML"; a key press, which a server's stuffed commands cannot make): a
   first press says so in one line and starts the fetch, which runs
-  while the game stays responsive, the item greyed until it is done.
+  while the game stays responsive, the item greyed until it is done;
+  meanwhile the page says that macOS is downloading the model, with how
+  much of it is there when macOS reports that.
   The command with the model missing refuses in one line, says to fetch
   it from the menu, and writes nothing (decision 0013). Where `metalfx` or `vt` is unsupported (on
   iOS, an older macOS, or a Mac VideoToolbox does not support) the
@@ -281,7 +283,8 @@ original clients (Vanilla Quake II) commands are still in place.
   Options menu's "upscale textures" page runs it. The run goes on
   across frames, about 12 ms of each (one file at least), so the game
   keeps drawing and reading keys; it shows how many files are done, of
-  how many, and about how long is left. `upscale_cancel` ends it, and so
+  how many, and about how long is left (once: on the menu's progress
+  page, the page alone shows it). `upscale_cancel` ends it, and so
   do a map change, a connection to a server, a demo, a change of the
   game directory, `vid_restart`, quitting and an error during a file
   (which is not tried again), each with a line that says

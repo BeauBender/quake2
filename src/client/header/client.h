@@ -550,6 +550,8 @@ void M_Keydown (int key);
 void M_PointerPos (qboolean known, float x, float y);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
+/* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
+qboolean M_UpscalePageShown (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);

@@ -691,6 +691,36 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 }
 
 int
+CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
+		size_t size)
+{
+	char none[1];
+
+	if (!text || (size == 0))
+	{
+		text = none;
+		size = sizeof(none);
+	}
+
+	if (fetch != UPSCALE_VT_FETCH_RUNNING)
+	{
+		text[0] = '\0';
+		return 0;
+	}
+
+	if ((percent >= 0) && (percent <= 100))
+	{
+		snprintf(text, size, "%s: %d%%", UPSCALE_SAY_VT_FETCHING, percent);
+	}
+	else
+	{
+		snprintf(text, size, "%s", UPSCALE_SAY_VT_FETCHING);
+	}
+
+	return 1;
+}
+
+int
 CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 		upscale_backend_t *backend, int *force, int *quit)
 {
