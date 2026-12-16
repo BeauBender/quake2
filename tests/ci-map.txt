@@ -357,6 +357,7 @@ fast check-license-entries.sh
 # 31 s of wall time alone on the build host, 67 s of CPU time (FIX356)
 fast2 check-macos-app.sh
 fast check-memory-rules.sh
+fast check-menu-audit.sh
 fast check-metal-shim.sh
 fast check-metal-struct-copies.sh
 fast check-mode-size.sh
