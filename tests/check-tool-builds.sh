@@ -80,52 +80,72 @@ for s in $SRCS; do
 	names="$names${names:+|}$n"
 done
 
-# The compiler lines that build no tool and stay, each "<file><TAB><logical
-# line>" with the line's runs of blanks made one space and the compiler's name
-# written @CC@ (so that this file holds no such line itself):
+# The lines that hold a compiler's name in a file that builds a tool and
+# stay, each "<file><TAB><logical line>" with the line's runs of blanks made
+# one space and the compiler's name written @CC@ (so that this file holds no
+# such line itself). Each lets one line through, once. Four build no tool:
 #   pins.sh build_tool builds the charscan scanner from tests/refrecord/ and
 #   src/client/vid/, which is not a report tool and keeps its own flags;
 #   rtvar.py's self-test builds the same scanner into its scratch tree;
 #   iqdrive.sh builds its iqcases driver from tests/refrecord/.
+# Four run no compiler: the two need_tools lines of pins.sh and the two
+# "command -v" lines, with their message, of metalfx-report.sh and
+# rt-variations.sh. The (needed) case requires each entry to be needed.
 allowed() {
 	printf '%s\t%s\n' \
 		scripts/pins.sh '@CC@ $charscan_flags -DYQ2OSTYPE='"'"'"pins"'"'"' -DYQ2ARCH='"'"'"pins"'"'"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||' \
+		scripts/pins.sh 'need_tools check-text @CC@ diff grep' \
+		scripts/pins.sh 'if [ "${PINS_TRACE:-1}" != 0 ]; then need_tools record @CC@ diff; fi' \
 		scripts/iqdrive.sh '@CC@ $cflags -DYQ2OSTYPE='"'"'"test"'"'"' -DYQ2ARCH='"'"'"test"'"'"' -iquote tests/refrecord -c -o "${scratch:?}/refrecord.o" src/client/vid/refrecord.c ||' \
 		scripts/iqdrive.sh '@CC@ $cflags -DYQ2OSTYPE='"'"'"test"'"'"' -DYQ2ARCH='"'"'"test"'"'"' -iquote tests/refrecord -o "${scratch:?}/iqcases" tests/refrecord/iqcases.c \ "${scratch:?}/refrecord.o" -lm || die "tests/refrecord/iqcases.c does not build"' \
+		scripts/metalfx-report.sh 'command -v @CC@ >/dev/null 2>&1 || { echo "metalfx-report: @CC@ is not on PATH" >&2; exit 1; }' \
+		scripts/rt-variations.sh 'command -v @CC@ >/dev/null 2>&1 || { echo "rt-variations: @CC@ is not on PATH" >&2; exit 1; }' \
 		scripts/pins/rtvar.py 'ok(subprocess.run(["@CC@", "-std=gnu99", "-O1", "-DYQ2OSTYPE=\"pins\"", "-DYQ2ARCH=\"pins\"", "-o", scan, os.path.join(tree, "tests/refrecord/charscan.c"), os.path.join(tree, "src/client/vid/refrecord.c"), "-lm"]).returncode == 0, "charscan must build")'
 }
 allowed > "${tmp:?}/allowed"
 
-# scan <file>...: prints "<file>:<line>: <text>" for each logical line that
-# runs a compiler outside the helper (the helper itself is skipped) and
-# either names a tool source or is in a file that builds a tool: one that
-# names a tool source or the helper anywhere. In such a file every compiler
-# command word but the helper is refused, whatever names the source, unless
-# the line is in the list above. A compiler command word: cc, gcc or clang
-# (with a version suffix, a directory before it or quotes around it), $cc,
-# $CC, ${CC}, ${CC:-...}, $(CC), or one of those names quoted in a Python
-# list; at the start of a command, or after a blank or a quote.
+# scan <allowed> <file>...: prints "<file>:<line>: <text>" for each logical
+# line, not a comment, that holds a compiler's name as a whole word and is in
+# a file that builds a tool: one that names a tool source or the helper
+# anywhere (so a line that names a tool source is always in one). The helper
+# itself is skipped. The scan reads text, not calls: where the name stands on
+# the line (a command word, an argument of timeout, xcrun, env, eval, xargs,
+# a workflow's run:, a string) does not matter. A compiler's name: cc, gcc or
+# clang, with a version suffix, a directory before it or quotes around it,
+# and $CC, ${CC}, ${CC:-...} or $(CC) ($cc and ${cc} hold the name). Each
+# line of <allowed> ("<file><TAB><text>") lets one such line through, once:
+# a second copy of an allowed line is refused. With RAW=1 the lines are
+# printed "<file><TAB><text>", the form of <allowed>.
 scan() {
+	af=$1
+	shift
 	for f in "$@"; do
 		case $f in "$HELPER" | */"$HELPER") continue ;; esac
-		awk -v names="$names" -v cc="$C2" -v file="$f" -v allowf="${tmp:?}/allowed" '
+		awk -v names="$names" -v cn="$C2" -v file="$f" -v allowf="$af" -v raw="${RAW:-0}" '
 		function brackets(s,  t, o, c) {
 			t = s; o = gsub(/[([{]/, "", t); t = s; c = gsub(/[])}]/, "", t); return o - c
 		}
+		function check(  n, k, t, p, mine) {
+			if (buf ~ word && (tooly || buf ~ src)) {
+				n = buf; gsub(/[[:space:]]+/, " ", n); sub(/^ /, "", n); sub(/ $/, "", n)
+				mine = ""
+				for (k in left) { t = index(k, "\t"); p = substr(k, 1, t - 1)
+					if (left[k] > 0 && substr(k, t + 1) == n && (file == p || substr(file, length(file) - length(p)) == "/" p)) mine = k }
+				if (mine != "") left[mine]--
+				else if (raw) print file "\t" n
+				else print file ":" start ": " n
+			}
+			buf = ""; depth = 0
+		}
 		BEGIN {
 			py = (file ~ /[.]py$/)
-			comp = "(" cc "|g" cc "|cl" "ang)(-[0-9][0-9.]*)?"
-			# where a command word stands: the start of a line or of a
-			# command, after a keyword or a command that runs its
-			# arguments, and after assignments to the environment
-			pos = "(^|[;&|({!`]|[$][(]|(^|[^A-Za-z0-9_])(then|do|else|elif|if|while|until|exec|xcrun|env|time|nice|command|builtin)[[:space:]])[[:space:]]*[@+-]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*"
-			word = pos "[\"\x27]?([^[:space:];&|\"\x27]*/)?(" comp "|[$]" cc "|[$][{]" cc "[}]|[$]CC|[$][{]CC([:]?[-=+?][^}]*)?[}]|[$][(]CC[)])[\"\x27]?([[:space:]]|$)"
-			pyword = "[\"\x27](" comp "|/[^\"\x27]*/" comp ")[\"\x27]"
-			src = "(^|[^A-Za-z0-9_])(" names ")([^A-Za-z0-9_]|$)|(scripts|[$][{]?[A-Za-z_]+[}]?)/(pins|metalfx-report)/[^[:space:]\"\x27]*[.]c([^A-Za-z0-9_]|$)"
+			b = "[^A-Za-z0-9_]"; before = "[^A-Za-z0-9_.-]"; after = "[^A-Za-z0-9_.]"
+			word = "(^|" before ")(" cn "|g" cn "|cl" "ang)(-[0-9][0-9.]*)?(" after "|$)|[$][{(]?CC(" b "|$)"
+			src = "(^|" b ")(" names ")(" b "|$)|(scripts|[$][{]?[A-Za-z_]+[}]?)/(pins|metalfx-report)/[^[:space:]\"\x27]*[.]c(" b "|$)"
 			helper = "build-tool[.]sh"
 			while ((getline a < allowf) > 0) {
 				t = index(a, "\t"); p = substr(a, 1, t - 1); a = substr(a, t + 1)
-				gsub(/@CC@/, cc, a); ok[p "\t" a] = 1
+				gsub(/@CC@/, cn, a); left[p "\t" a]++
 			}
 			buf = ""; depth = 0; tooly = 0
 		}
@@ -137,15 +157,9 @@ scan() {
 			buf = buf " " line
 			if (!py && line ~ /\\$/) next
 			if (py) { depth += brackets(line); if (depth > 0) next }
-			if ((buf ~ word || (py && buf ~ pyword)) && (tooly || buf ~ src)) {
-				n = buf; gsub(/[[:space:]]+/, " ", n); sub(/^ /, "", n); sub(/ $/, "", n)
-				mine = 0
-				for (k in ok) { t = index(k, "\t"); p = substr(k, 1, t - 1)
-					if (substr(k, t + 1) == n && (file == p || substr(file, length(file) - length(p)) == "/" p)) mine = 1 }
-				if (!mine) print file ":" start ": " n
-			}
-			buf = ""; depth = 0
-		}' "$f" "$f"
+			check()
+		}
+		END { if (buf != "") check() }' "$f" "$f"
 	done
 }
 
@@ -194,12 +208,23 @@ rebuild() {
 # (scan)
 files=$( (find scripts tests .github -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' \)
 	find .githooks .claude/hooks -type f; echo Makefile; echo third_party/sdl3.make) | sort)
-hits=$(scan $files)
+hits=$(scan "${tmp:?}/allowed" $files)
 if [ -n "$hits" ]; then
 	bad "a tool source is built outside $HELPER:"
 	printf '%s\n' "$hits"
 else
 	echo "ok scan ($(printf '%s\n' "$files" | wc -l | tr -d ' ') files)"
+fi
+# (needed) with no line allowed, the scan finds exactly the allowed lines, so
+# each entry is needed and none is missing
+: > "${tmp:?}/none"
+RAW=1 scan "${tmp:?}/none" $files | sort > "${tmp:?}/found"
+sed "s/@CC@/$C2/g" "${tmp:?}/allowed" | sort > "${tmp:?}/want"
+if cmp -s "${tmp:?}/found" "${tmp:?}/want"; then
+	echo "ok needed ($(wc -l < "${tmp:?}/want" | tr -d ' ') allowed lines)"
+else
+	bad "(needed) with no line allowed, the scan does not find exactly the allowed lines (< found, > allowed):"
+	diff "${tmp:?}/found" "${tmp:?}/want"
 fi
 # the scan sees the sites that use the helper as calls of it
 for f in scripts/pins.sh scripts/iqdrive.sh scripts/metalfx-report.sh scripts/rt-variations.sh tests/check-imgq.sh tests/check-metalfx-report.sh; do
@@ -234,29 +259,49 @@ refused() {
 
 # scan_mutant <name> <copy>: the scan must refuse the mutated copy
 scan_mutant() {
-	if [ -n "$(scan "$2")" ]; then refused "$1" scan; else bad "the mutant $1 is not refused by (scan)"; fi
+	if [ -n "$(scan "${tmp:?}/allowed" "$2")" ]; then refused "$1" scan; else bad "the mutant $1 is not refused by (scan)"; fi
 }
-# append_mutant <name> <file> <line>: a direct build appended to a copy of
-# <file>, which keeps its name
+# append_mutant <name> <file> <line>: <line> appended to a copy of <file>,
+# which keeps its path; the scan must refuse the appended line itself
 append_mutant() {
-	mkdir -p "${tmp:?}/m-$1" || exit 1
-	cp "$2" "${tmp:?}/m-$1/" || exit 1
-	printf '%s\n' "$3" >> "${tmp:?}/m-$1/$(basename "$2")"
-	scan_mutant "$1" "${tmp:?}/m-$1/$(basename "$2")"
+	mkdir -p "${tmp:?}/m-$1/$(dirname "$2")" || exit 1
+	cp "$2" "${tmp:?}/m-$1/$2" || exit 1
+	printf '%s\n' "$3" >> "${tmp:?}/m-$1/$2"
+	last=$(wc -l < "${tmp:?}/m-$1/$2" | tr -d ' ')
+	case $(scan "${tmp:?}/allowed" "${tmp:?}/m-$1/$2") in
+		*"/$2:$last: "*) refused "$1" scan ;;
+		*) bad "the mutant $1 is not refused by (scan): $3" ;;
+	esac
 }
 # the compiler's other names, spelled in parts like C2
 CL=cl
 CL=${CL}ang
 GC=g$C2
+UC=C
+UC=$UC$UC
 fd='-std=gnu99 -O2 -o "$tools/framediff" "$here/pins/framediff.c" -lm'
 # direct-cc and its spellings: a direct build of framediff.c added to a copy
 # of scripts/rt-variations.sh, which names the source on the line
 append_mutant direct-cc scripts/rt-variations.sh "$C2 $fd"
 append_mutant direct-path scripts/rt-variations.sh "/usr/bin/$C2 $fd"
 append_mutant direct-quoted scripts/rt-variations.sh "\"$C2\" $fd"
-append_mutant direct-quoted-var scripts/rt-variations.sh "\"\$CC\" $fd"
+append_mutant direct-quoted-var scripts/rt-variations.sh "\"\$$UC\" $fd"
 append_mutant direct-clang scripts/rt-variations.sh "$CL $fd"
 append_mutant direct-gcc scripts/rt-variations.sh "$GC $fd"
+# a compiler that is not the command word: after timeout or xcrun
+append_mutant direct-timeout scripts/rt-variations.sh "timeout 60 $C2 $fd"
+append_mutant direct-xcrun scripts/rt-variations.sh "xcrun --sdk macosx $CL $fd"
+# direct-workflow: a workflow step that builds framediff.c, appended to a copy
+# of .github/workflows/macos.yml, which builds no tool
+append_mutant direct-workflow .github/workflows/macos.yml "      - run: $C2 -O2 -o fd scripts/pins/framediff.c -lm"
+# dup-allowed: a second copy of the allowed charscan line of scripts/pins.sh,
+# which would build whatever "$1" names with charscan's flags
+dup=$(grep -F "$C2 \$charscan_flags" scripts/pins.sh)
+if [ "$(printf '%s\n' "$dup" | grep -c .)" != 1 ]; then
+	bad "the target of the mutant dup-allowed does not occur exactly once in scripts/pins.sh"
+else
+	append_mutant dup-allowed scripts/pins.sh "$dup"
+fi
 # direct-var: a direct build of a source named only through a variable,
 # appended to a copy of tests/check-imgq.sh, which builds a tool
 append_mutant direct-var tests/check-imgq.sh "	$C2 -std=c99 -O2 -o \"\${d:?}/imgq2\" \"\$s\" -lm"
