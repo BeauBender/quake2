@@ -133,6 +133,9 @@ mutants check-metalfx-report.sh scripts/bench/bench.sh
 mutants check-metalfx-report.sh scripts/bench/core/*
 mutants check-metalfx-report.sh scripts/pins.sh
 mutants check-metalfx-report.sh scripts/pins/framediff.c
+# its four ssim mutants build ssim.c through the build helper, so a change
+# of the helper's flags runs them (FIX309 round 1)
+mutants check-metalfx-report.sh scripts/pins/build-tool.sh
 mutants check-metalfx-report.sh scripts/pins/text/*
 mutants check-metalfx-report.sh scripts/pins/scenarios/world.cfg
 mutants check-metalfx-report.sh scripts/pins/scenarios/models.cfg
