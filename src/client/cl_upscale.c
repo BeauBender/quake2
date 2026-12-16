@@ -702,8 +702,22 @@ CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
 		size = sizeof(none);
 	}
 
-	text[0] = '\0';
-	return 0;
+	if (fetch != UPSCALE_VT_FETCH_RUNNING)
+	{
+		text[0] = '\0';
+		return 0;
+	}
+
+	if ((percent >= 0) && (percent <= 100))
+	{
+		snprintf(text, size, "%s: %d%%", UPSCALE_SAY_VT_FETCHING, percent);
+	}
+	else
+	{
+		snprintf(text, size, "%s", UPSCALE_SAY_VT_FETCHING);
+	}
+
+	return 1;
 }
 
 int

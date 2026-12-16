@@ -170,6 +170,10 @@ void CL_UpscaleVTEnd(void);
 	"will now download VideoToolbox's super-resolution model (once, from " \
 	"Apple)\n"
 
+/* the menu's message while the model downloads (CL_UpscaleVTFetchText) */
+#define UPSCALE_SAY_VT_FETCHING "macOS is downloading VideoToolbox's " \
+	"super-resolution model, once"
+
 /* the longest wait for the model's download, in seconds */
 #define UPSCALE_VT_FETCH_SECONDS 900
 
