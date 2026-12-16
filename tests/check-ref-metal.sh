@@ -2506,7 +2506,7 @@ pmbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	# (vidrules.c's control tables leave their trailing fields to zero, which -Wextra names)
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$3" tests/metal/rm_pres_menu_test.c "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" -lm
+		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_metalfx.c" "$2" src/client/menu/optsearch.c -lm
 }
 pm=""
 pm_mutants=0
@@ -2572,7 +2572,7 @@ seg 10.2 "; menu and renderer scaler rule ${pm:-host test}, $pm_mutants parity m
 ppbuild() {
 	# shellcheck disable=SC2086 # flags and fxhost are word lists
 	cco $flags $fxhost -Wno-missing-field-initializers -I"$rm_dir" -Isrc/client/menu -o "$4" "$3" "$1/rm_rtgate.c" \
-		"$rm_dir/rm_rtfx.c" "$2" -lm
+		"$rm_dir/rm_rtfx.c" "$2" src/client/menu/optsearch.c -lm
 }
 pp=""
 pp_mutants=0
@@ -2653,7 +2653,7 @@ rrpbuild() {
 	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
 		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
-		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c src/client/menu/optsearch.c -lm
 }
 rrp=""
 rrp_mutants=0
