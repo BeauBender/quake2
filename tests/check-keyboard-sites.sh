@@ -18,7 +18,8 @@
 #     K_LAST and above;
 #  6. the controller autobind (FIX383): Key_PadAutoBind's first statement
 #     leaves the fill pending and returns while server text runs, and only
-#     then calls Key_PadDefaultsFill(physical) (keybind.c, unit-tested);
+#     then calls Key_PadDefaultsFill(physical) (keybind.c, unit-tested), as
+#     its last statement and under no condition (TASK344);
 #     Key_PadAutoBindPending's first statement returns while server text
 #     runs.
 #
@@ -154,8 +155,10 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-keyboard-sites: Key_PadAutoBind does not first defer and return under server text"
 		bad=1
 	fi
-	if ! printf '%s' "$b" | grep -qE 'Key_PadDefaultsFill ?\( ?physical ?\) ?;'; then
-		echo "check-keyboard-sites: Key_PadAutoBind does not call Key_PadDefaultsFill(physical)"
+	# the fill is the body's last statement, after a ';' or a '}', so no
+	# condition (an 'if (0)', say) or other block holds it
+	if ! printf '%s' "$b" | grep -qE '[;}] ?Key_PadDefaultsFill ?\( ?physical ?\) ?; ?\} ?$'; then
+		echo "check-keyboard-sites: Key_PadAutoBind does not end with an unconditional Key_PadDefaultsFill(physical)"
 		bad=1
 	fi
 
@@ -231,6 +234,7 @@ mutant autobind-no-defer '/^Key_PadAutoBind(/,/^}/s/if (Cbuf_ExecutingServerText
 mutant autobind-defer-no-return '/^Key_PadAutoBind(/,/^}/{/pad_autobind_pending = true;/{n;s/return;/;/;};}'
 mutant autobind-fill-first '/^Key_PadAutoBind(/,/^}/s/^{$/{ Key_PadDefaultsFill(physical);/'
 mutant autobind-no-fill '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/;/'
+mutant autobind-fill-dead '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/if (0) Key_PadDefaultsFill(physical);/'
 mutant pending-no-check '/^Key_PadAutoBindPending(/,/^}/s/ || Cbuf_ExecutingServerText()//'
 
 # equivalent forms must pass
