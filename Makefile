@@ -1389,6 +1389,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_tempentities.o \
 	src/client/cl_upscale.o \
 	src/client/cl_upscale_cmd.o \
+	src/client/cl_upscale_run.o \
 	src/client/cl_view.o \
 	src/client/input/gyro.o \
 	src/client/input/ingate.o \
@@ -2051,7 +2052,8 @@ endif
 # the keyboard presets' tables input/keypreset.c,
 # the re-release MD5 import cl_md5import,
 # the key bindings and who wrote them keybind.c,
-# the upscaler's checks and pixel arithmetic cl_upscale, the sound
+# the upscaler's checks and pixel arithmetic cl_upscale, its run across
+# frames cl_upscale_run (TASK331), the sound
 # frontend sound.c, the window code's SDL-free part vid/glimp_hidpi.c and
 # the video menu's rules menu/vidrules.c)
 # are linked against the stubs in tests/unit/stub_client.c
@@ -2103,6 +2105,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_prediction.o \
 	$(TESTDIR)/src/client/cl_screen.o \
 	$(TESTDIR)/src/client/cl_upscale.o \
+	$(TESTDIR)/src/client/cl_upscale_run.o \
 	$(TESTDIR)/src/client/input/ingate.o \
 	$(TESTDIR)/src/client/input/keypreset.o \
 	$(TESTDIR)/src/client/input/padmap.o \

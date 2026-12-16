@@ -26,6 +26,7 @@
  */
 
 #include "header/client.h"
+#include "header/upscale.h"
 #include "input/header/input.h"
 #include "menu/header/vidrules.h"
 #include "menu/header/optsearch.h"
@@ -506,6 +507,38 @@ SCR_DrawPause(void)
 
 	Draw_GetPicSize(&w, &h, "pause");
 	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
+}
+
+/* an upscale_textures run's progress, centred (TASK331) */
+static void
+SCR_DrawUpscale(void)
+{
+	char text[512], *line, *next;
+	float scale = SCR_GetConsoleScale();
+	int y = viddef.height / 3;
+
+	if (!CL_UpscaleProgress(text, sizeof(text)))
+	{
+		return;
+	}
+
+	for (line = text; *line; line = next)
+	{
+		next = strchr(line, '\n');
+
+		if (next)
+		{
+			*next++ = '\0';
+		}
+		else
+		{
+			next = line + strlen(line);
+		}
+
+		DrawStringScaled((viddef.width - (int)(strlen(line) * CHAR_SIZE * scale)) / 2,
+			y, line, scale);
+		y += (int)(CHAR_SIZE * 2 * scale);
+	}
 }
 
 /* TASK332: while the settings optimizer runs, which trial, its cap and how to stop it; drawn alike in every
@@ -2025,6 +2058,8 @@ SCR_UpdateScreen(void)
 			SCR_DrawConsole();
 
 			M_Draw();
+
+			SCR_DrawUpscale();
 
 			SCR_DrawLoading();
 		}

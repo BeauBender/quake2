@@ -56,7 +56,11 @@ game=; up=; f=; b=
 while [ $# -gt 0 ]; do
 	case $1 in
 		+set) [ "$2" = game ] && game=$3; shift 3 ;;
-		+upscale_textures) f=$2; b=$3; up=1; shift 4 ;;
+		+upscale_textures) f=$2; b=$3; up=1
+			# TASK331: the run's own quit word, and no +quit after it
+			[ "${5:-}" = quit ] || { echo "fake engine: no quit word"; exit 3; }
+			[ $# -eq 5 ] || { echo "fake engine: +quit after a run"; exit 3; }
+			shift 5 ;;
 		*) shift ;;
 	esac
 done
