@@ -65,24 +65,30 @@
 #     fails by its status) are refused. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
 #     FIX307: an exit outside a function with status 0 (exit, exit 0,
-#     exit 00) that a [, [[ or test reading a variable in capitals keys
-#     skips the rest of its check, every case when it comes first, whatever
-#     it prints: the line of that test is a skip line that only an
-#     allow-list entry lets through. A <NAME>_REQUIRE variable is a key like
-#     any other (a REQUIRE guard that skips needs its entry, as
-#     check-image-decoder's FIX289 leaks guard has). The test keys it on any
-#     level that holds it, walking outward to the top level: before it on
-#     its && or || chain; before a { } group that holds it after a && or
-#     ||; in the condition of an if or elif whose then branch holds it, or
-#     of one before the elif or else branch that holds it; in the condition
-#     of a while or until loop whose body holds it. A variable in capitals
-#     that the file assigns before it reads it, to a value that does not
-#     name it (FAILS=0; not X=${X:-}), belongs to the file and is no key.
+#     exit 00, the status quoted or not) that a [, [[ or test reading a
+#     variable in capitals keys skips the rest of its check, every case
+#     when it comes first, whatever it prints: the line of that test is a
+#     skip line that only an allow-list entry lets through. A
+#     <NAME>_REQUIRE variable is a key like any other (a REQUIRE guard that
+#     skips needs its entry, as check-image-decoder's FIX289 leaks guard
+#     has), and so is a variable in capitals wherever the file assigns it.
+#     The test keys it on any level that holds it, walking outward to the
+#     top level: before it on its && or || chain, a line that ends in && or
+#     || included; before a { } group that holds it after a && or ||; in
+#     the condition of an if or elif whose then branch holds it, or of one
+#     before the elif or else branch that holds it; in the condition of a
+#     while or until loop whose body holds it.
 #     Not seen: a key read through a variable of the file (skip=$X, or
-#     Y=$X, then [ -n "$skip" ]), in lower case or in capitals; a key in a
-#     command other than [, [[ or test (if grep -q y "$X"), and a case word;
-#     an exit inside a function that the top level calls; and an exit whose
-#     status is not literal (exit $rc).
+#     Y=$X, then [ -n "$skip" ]), in lower case or in capitals; a key in
+#     lower case ([ -n "${ci:-}" ]); a key in a command other than [, [[
+#     or test (if grep -q y "$X"), and a case word; an exit inside a
+#     function that the top level calls; and an exit whose status is not
+#     literal (exit $rc).
+#     Flagged though it is no skip keyed on the environment, so each needs
+#     an allow entry: a test of a variable in capitals that only the file
+#     sets (FAILS=0, then [ "$FAILS" -ne 0 ] || exit 0), and an exit 0
+#     inside a subshell or a command substitution under such a test
+#     (( exit 0 ), or r=$( ... exit 0 )), which ends only the subshell.
 #     What the lint does not see: a message held in a variable (msg=skipped;
 #     echo "$msg"), text printed by cat from a here-document, a skip piped to
 #     another command, a helper that prints through another helper, and a
