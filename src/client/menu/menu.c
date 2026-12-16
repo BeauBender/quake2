@@ -2603,7 +2603,7 @@ ConsoleFunc(void *unused)
 /*
  * UPSCALE TEXTURES MENU (TASK124): upscale_textures from the menu. The
  * factor, whether files already there are written again, and one item
- * per backend, which runs the command in the console. A backend that
+ * per backend, which opens its confirm page (below). A backend that
  * is not available here is shown greyed with its reason, never hidden.
  * Opening the page makes no Metal or MetalFX object (decision 0012): it
  * asks CL_UpscaleMetalFXAvailable, and a run finds the rest out itself.
@@ -2622,19 +2622,251 @@ static char s_upscale_metalfx_reason[160];
 static menuaction_s s_upscale_vt_action;
 static char s_upscale_vt_reason[192];
 
+/*
+ * TASK331 slice B. A backend item opens the confirm page: how many files
+ * the run would write, about how much space they need and how much is
+ * free (CL_UpscalePlan), and that it can take minutes. Start is greyed
+ * with its reason when they need more than is free. Start runs the
+ * command and opens the progress page: the run's progress while it goes,
+ * where Escape or "cancel" ends it after the texture it is on, then what
+ * the line came to (CL_UpscaleLast): the end text, or the refusal. A run
+ * started from the console opens no page. While a run is under way the
+ * backend items are greyed with that reason.
+ */
+#define UPSCALE_SAY_BUSY "greyed: a run is under way"
+
+static menuframework_s s_upscale_confirm_menu;
+static menuaction_s s_upscale_start_action;
+static menuaction_s s_upscale_back_action;
+static char s_upscale_confirm_text[256];
+static char s_upscale_start_reason[128];
+static upscale_backend_t s_upscale_backend;
+
+static menuframework_s s_upscale_progress_menu;
+static menuaction_s s_upscale_cancel_action;
+static int s_upscale_lines;	/* CL_UpscaleLast when Start was pressed */
+
+/* text's lines, centred and wrapped to the screen, from y down, 10 apart: the y after them */
+static int
+UpscaleDrawLines(const char *text, int y)
+{
+	const float scale = SCR_GetMenuScale();
+	int width = (int)(viddef.width / (8 * scale)) - 2;
+	char line[128];
+
+	/* a screen narrower than three letters: one a line, never none */
+	if (width < 1)
+	{
+		width = 1;
+	}
+
+	while (*text)
+	{
+		int n = 0, cut = 0;
+
+		/* up to the newline, or the last space that fits */
+		while (text[n] && (text[n] != '\n') && (n < width) &&
+			(n < (int)sizeof(line) - 1))
+		{
+			if (text[n] == ' ')
+			{
+				cut = n;
+			}
+
+			n++;
+		}
+
+		if (text[n] && (text[n] != '\n') && cut)
+		{
+			n = cut;
+		}
+
+		memcpy(line, text, n);
+		line[n] = '\0';
+		Menu_DrawString((int)((viddef.width - n * 8 * scale) / 2), y, line);
+		y += 10;
+		text += n;
+
+		if ((*text == '\n') || (*text == ' '))
+		{
+			text++;
+		}
+	}
+
+	return y;
+}
+
 static void
-UpscaleRun(upscale_backend_t backend)
+UpscaleProgressFunc(void *unused)
+{
+	char text[512];
+
+	if (CL_UpscaleProgress(text, sizeof(text)))
+	{
+		CL_UpscaleCancel_f();
+	}
+	else
+	{
+		M_PopMenu(false);
+	}
+}
+
+/* the run's progress, then what its line came to; the item cancels, then goes back */
+static void
+UpscaleProgress_MenuDraw(menuframework_s *m)
+{
+	char text[MAX_OSPATH + 1024];
+	const float scale = SCR_GetMenuScale();
+	int y = (int)(viddef.height / scale / 2);
+
+	if (CL_UpscaleProgress(text, sizeof(text)))
+	{
+		s_upscale_cancel_action.generic.name = "cancel";
+		s_upscale_cancel_action.generic.statusbar = "stops after the texture it is on; the files written stay";
+	}
+	else
+	{
+		if (CL_UpscaleLast(text, sizeof(text)) == s_upscale_lines)
+		{
+			Q_strlcpy(text, "starting...\n", sizeof(text));
+		}
+
+		s_upscale_cancel_action.generic.name = "back";
+		s_upscale_cancel_action.generic.statusbar = NULL;
+	}
+
+	/* below the progress the screen draws over every menu (SCR_DrawUpscale) */
+	m->y = UpscaleDrawLines(text, y) + 10;
+	Default_MenuDraw(m);
+}
+
+static const char *
+UpscaleProgress_MenuKey(menuframework_s *m, int key)
+{
+	char text[512];
+
+	/* Escape ends a run under way and stays; else it goes back */
+	if ((Key_GetMenuKey(key) == K_ESCAPE) &&
+		CL_UpscaleProgress(text, sizeof(text)))
+	{
+		CL_UpscaleCancel_f();
+		return NULL;
+	}
+
+	return Default_MenuKey(m, key);
+}
+
+static void
+UpscaleStartFunc(void *unused)
 {
 	char cmd[64];
 
 	Com_sprintf(cmd, sizeof(cmd), "upscale_textures %d %s%s\n",
 		s_upscale_factor_list.curvalue ? 4 : 2,
-		CL_UpscaleBackendName(backend),
+		CL_UpscaleBackendName(s_upscale_backend),
 		s_upscale_force_box.curvalue ? " force" : "");
 
-	/* the console shows the run's lines */
-	ConsoleFunc(NULL);
+	s_upscale_lines = CL_UpscaleLast(NULL, 0);
 	Cbuf_AddText(cmd);
+
+	s_upscale_progress_menu.x = viddef.width / 2;
+	s_upscale_progress_menu.nitems = 0;
+	s_upscale_progress_menu.cursor = 0;
+	s_upscale_cancel_action.generic.type = MTYPE_ACTION;
+	s_upscale_cancel_action.generic.x = 0;
+	s_upscale_cancel_action.generic.y = 0;
+	s_upscale_cancel_action.generic.name = "cancel";
+	s_upscale_cancel_action.generic.callback = UpscaleProgressFunc;
+	Menu_AddItem(&s_upscale_progress_menu, (void *)&s_upscale_cancel_action);
+	s_upscale_progress_menu.draw = UpscaleProgress_MenuDraw;
+	s_upscale_progress_menu.key = UpscaleProgress_MenuKey;
+
+	/* the confirm page goes; Back from the progress page is the upscale page */
+	M_PopMenu(true);
+	M_PushMenu(&s_upscale_progress_menu);
+}
+
+static void
+UpscaleBackFunc(void *unused)
+{
+	M_PopMenu(false);
+}
+
+static void
+UpscaleConfirm_MenuDraw(menuframework_s *m)
+{
+	UpscaleDrawLines(s_upscale_confirm_text, m->y - 50);
+	Default_MenuDraw(m);
+}
+
+/* the confirm page of a run with backend, at the factor and force chosen */
+static void
+UpscaleRun(upscale_backend_t backend)
+{
+	const int factor = s_upscale_factor_list.curvalue ? 4 : 2;
+	const unsigned long long mb = 1024 * 1024;
+	upscale_plan_t plan;
+	char freetext[64];
+
+	CL_UpscalePlan(factor, s_upscale_force_box.curvalue, &plan);
+	s_upscale_backend = backend;
+
+	if (plan.freeknown)
+	{
+		Com_sprintf(freetext, sizeof(freetext), "%llu MB free", plan.freebytes / mb);
+	}
+	else
+	{
+		Q_strlcpy(freetext, "free space not known", sizeof(freetext));
+	}
+
+	Com_sprintf(s_upscale_confirm_text, sizeof(s_upscale_confirm_text),
+		"%d files to write, %dx with %s\n"
+		"about %llu MB needed, %s\n"
+		"this can take minutes; Escape cancels it\n",
+		plan.files, factor, CL_UpscaleBackendName(backend),
+		(plan.bytes + mb - 1) / mb, freetext);
+
+	s_upscale_confirm_menu.x = viddef.width / 2;
+	s_upscale_confirm_menu.nitems = 0;
+	s_upscale_confirm_menu.cursor = 0;
+
+	s_upscale_start_action.generic.type = MTYPE_ACTION;
+	s_upscale_start_action.generic.x = 0;
+	s_upscale_start_action.generic.y = 0;
+	s_upscale_start_action.generic.name = "start";
+	s_upscale_start_action.generic.callback = UpscaleStartFunc;
+
+	/* greyed with its reason, never hidden */
+	if (plan.freeknown && (plan.bytes > plan.freebytes))
+	{
+		s_upscale_start_action.generic.flags |= QMF_GRAYED;
+		Com_sprintf(s_upscale_start_reason, sizeof(s_upscale_start_reason),
+			"greyed: about %llu MB are needed and %llu MB are free",
+			(plan.bytes + mb - 1) / mb, plan.freebytes / mb);
+		s_upscale_start_action.generic.statusbar = s_upscale_start_reason;
+	}
+	else
+	{
+		s_upscale_start_action.generic.flags &= ~QMF_GRAYED;
+		s_upscale_start_action.generic.statusbar = "writes the files now";
+	}
+
+	s_upscale_back_action.generic.type = MTYPE_ACTION;
+	s_upscale_back_action.generic.x = 0;
+	s_upscale_back_action.generic.y = 10;
+	s_upscale_back_action.generic.name = "back";
+	s_upscale_back_action.generic.callback = UpscaleBackFunc;
+
+	Menu_AddItem(&s_upscale_confirm_menu, (void *)&s_upscale_start_action);
+	Menu_AddItem(&s_upscale_confirm_menu, (void *)&s_upscale_back_action);
+	Menu_SetStatusBar(&s_upscale_confirm_menu, NULL);
+	Menu_Center(&s_upscale_confirm_menu);
+	Menu_AdjustCursor(&s_upscale_confirm_menu, 1);
+	s_upscale_confirm_menu.draw = UpscaleConfirm_MenuDraw;
+	s_upscale_confirm_menu.key = Default_MenuKey;
+
+	M_PushMenu(&s_upscale_confirm_menu);
 }
 
 static void
@@ -2697,10 +2929,47 @@ UpscaleVTFunc(void *unused)
 	UpscaleRun(UPSCALE_VT);
 }
 
+/* the backend items: as they apply here, and greyed while a run is under way */
+static int s_upscale_metalfx_ok;
+
+static void
+UpscaleItemsUpdate(void)
+{
+	char text[512];
+	const int busy = CL_UpscaleProgress(text, sizeof(text));
+
+	UpscaleVTUpdate();
+
+	if (busy)
+	{
+		s_upscale_scale2x_action.generic.flags |= QMF_GRAYED;
+		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
+		s_upscale_vt_action.generic.flags |= QMF_GRAYED;
+		s_upscale_scale2x_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		s_upscale_metalfx_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		s_upscale_vt_action.generic.statusbar = UPSCALE_SAY_BUSY;
+		return;
+	}
+
+	s_upscale_scale2x_action.generic.flags &= ~QMF_GRAYED;
+	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
+
+	if (s_upscale_metalfx_ok)
+	{
+		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
+		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
+	}
+	else
+	{
+		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
+		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
+	}
+}
+
 static void
 Upscale_MenuDraw(menuframework_s *m)
 {
-	UpscaleVTUpdate();
+	UpscaleItemsUpdate();
 	Default_MenuDraw(m);
 }
 
@@ -2709,7 +2978,7 @@ Upscale_MenuInit(void)
 {
 	static const char *factor_names[] = { "2x", "4x", NULL };
 	static const char *again_names[] = { "no", "yes", NULL };
-	char reason[128];
+	char reason[128] = "";
 	int y = 0;
 
 	s_upscale_menu.x = viddef.width / 2;
@@ -2735,7 +3004,6 @@ Upscale_MenuInit(void)
 	s_upscale_scale2x_action.generic.y = (y += 10);
 	s_upscale_scale2x_action.generic.name = "scale2x";
 	s_upscale_scale2x_action.generic.callback = UpscaleScale2xFunc;
-	s_upscale_scale2x_action.generic.statusbar = "keeps pixel-art edges, adds no detail";
 
 	s_upscale_metalfx_action.generic.type = MTYPE_ACTION;
 	s_upscale_metalfx_action.generic.x = 0;
@@ -2743,18 +3011,9 @@ Upscale_MenuInit(void)
 	s_upscale_metalfx_action.generic.name = "MetalFX spatial";
 	s_upscale_metalfx_action.generic.callback = UpscaleMetalFXFunc;
 
-	if (CL_UpscaleMetalFXAvailable(reason, sizeof(reason)))
-	{
-		s_upscale_metalfx_action.generic.flags &= ~QMF_GRAYED;
-		s_upscale_metalfx_action.generic.statusbar = "Apple's spatial scaler; scale2x if unsupported";
-	}
-	else
-	{
-		s_upscale_metalfx_action.generic.flags |= QMF_GRAYED;
-		Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
-			"greyed: %s", reason);
-		s_upscale_metalfx_action.generic.statusbar = s_upscale_metalfx_reason;
-	}
+	s_upscale_metalfx_ok = CL_UpscaleMetalFXAvailable(reason, sizeof(reason));
+	Com_sprintf(s_upscale_metalfx_reason, sizeof(s_upscale_metalfx_reason),
+		"greyed: %s", reason);
 
 	s_upscale_vt_action.generic.type = MTYPE_ACTION;
 	s_upscale_vt_action.generic.x = 0;
@@ -2763,7 +3022,7 @@ Upscale_MenuInit(void)
 	s_upscale_vt_action.generic.callback = UpscaleVTFunc;
 
 	/* greyed with its reason where it does not apply, never hidden */
-	UpscaleVTUpdate();
+	UpscaleItemsUpdate();
 
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_factor_list);
 	Menu_AddItem(&s_upscale_menu, (void *)&s_upscale_force_box);

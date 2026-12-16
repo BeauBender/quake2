@@ -9,7 +9,7 @@
 #define V(name) extern long name; long name;
 
 F(CalcFov) F(Cbuf_Execute) F(CL_Disconnect) F(CL_PingServers_f) F(CL_Quit_f)
-F(CL_UpscaleBackendName) F(CL_UpscaleMetalFXAvailable) F(CL_UpscaleVTAvailable)
+F(CL_UpscaleMetalFXAvailable) F(CL_UpscaleVTAvailable)
 F(CL_UpscaleVTFacts) F(CL_UpscaleVTFetchStart) F(CL_UpscaleVTFetchState)
 F(CL_UpscaleVTItem) F(CL_UpscaleVTState) F(Cmd_AddCommand) F(COM_Parse)
 F(Com_Printf) F(COM_StripExtension2) F(Con_ClearNotify)
