@@ -41,7 +41,8 @@ jobs:
         # The c-cpp base of a push is the commit of main's last analysis
         # (FIX322), which can lie far back, so a push needs the whole
         # history; a treeless fetch keeps it cheap (a diff reads trees).
-        fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+        # Strings: in an expression 0 is falsy, so a bare 0 here gives 2.
+        fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
         filter: ${{ github.event_name == 'push' && 'blob:none' || '' }}
         # The script reads only git; it needs no token after the checkout.
         persist-credentials: false
@@ -59,8 +60,9 @@ jobs:
         # The commit main was at before the push (github.event.before): the
         # c-cpp analysis is left out of a push only when it is HEAD^1.
         CODEQL_PUSH_BEFORE: ${{ github.event.before }}
-        # For gh api (FIX322): the job's token, security-events: read.
-        GH_TOKEN: ${{ github.token }}
+        # For gh api (FIX322): the job's token, security-events: read, on a
+        # push only; a pull request needs no gh and gets none.
+        GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
       run: bash .github/scripts/codeql-changes.sh
   analyze:
     name: Analyze

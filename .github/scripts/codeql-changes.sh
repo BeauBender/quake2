@@ -71,8 +71,10 @@
 #       -f ref=refs/heads/main -f tool_name=CodeQL -f per_page=100
 # (GET /repos/{owner}/{repo}/code-scanning/analyses, newest first; the
 # entry whose category is /language:c-cpp). The call needs the token to
-# have security-events: read, the one permission the changes job adds. Every doubt analyses: gh failing or missing (GITHUB_REPOSITORY unset
-# too), no c-cpp analysis in the list, an answer that is not a 40-digit
+# have security-events: read, the one permission the changes job adds; the
+# workflow gives it the token on a push only, so a pull request run, which
+# never calls it, has none. Every doubt analyses: gh failing or missing
+# (GITHUB_REPOSITORY unset or no gh auth too), no c-cpp analysis in the list, an answer that is not a 40-digit
 # hexadecimal commit, a commit the checkout does not hold (the workflow
 # fetches the full history), a commit that is not an ancestor of HEAD^1, or
 # an empty diff. A pull request run still diffs HEAD^1..HEAD and so

@@ -522,12 +522,35 @@ grep -qxF '        CODEQL_PUSH_BEFORE: ${{ github.event.before }}' "$wf" ||
 awk '/^  changes:/ {on=1; next} /^  analyze:/ {on=0} on' "$wf" > "$tmp/changes.yml"
 grep -qxF '      security-events: read' "$tmp/changes.yml" ||
 	bad "$wf: the changes job does not hold security-events: read"
-grep -qxF '        GH_TOKEN: ${{ github.token }}' "$tmp/changes.yml" ||
-	bad "$wf: the changes step does not pass the token to gh"
 grep -qE '^ +(security-events|actions|packages|pull-requests|issues|checks|statuses): write' "$tmp/changes.yml" &&
 	bad "$wf: the changes job holds a write permission"
-grep -qE 'fetch-depth: .*push.* 0 ' "$tmp/changes.yml" ||
-	bad "$wf: a push does not fetch the full history"
+# The push-only lines: fetch-depth must be the strings '0' and '2' (a bare 0
+# is falsy in an expression, which gives 2), and the token only on a push.
+depth="        fetch-depth: \${{ github.event_name == 'push' && '0' || '2' }}"
+tokln="        GH_TOKEN: \${{ github.event_name == 'push' && github.token || '' }}"
+wfpins()
+{
+	grep -qxF -- "$depth" "$1" || echo "a push does not fetch the full history ('0' as a string)"
+	grep -qxF -- "$tokln" "$1" || echo "the changes step gives the token on a pull request, or not on a push"
+}
+wfmsg=$(wfpins "$tmp/changes.yml")
+[ -z "$wfmsg" ] || bad "$wf: $wfmsg"
+# Mutants of the workflow: each must be refused by wfpins.
+wfmutant()
+{
+	mutants=$((mutants + 1))
+	OLD=$2 NEW=$3 awk '$0 == ENVIRON["OLD"] { print ENVIRON["NEW"]; next } { print }' \
+		"$tmp/changes.yml" > "$tmp/wfmut.yml"
+	if cmp -s "$tmp/changes.yml" "$tmp/wfmut.yml"; then
+		bad "workflow mutant $1: changed nothing"
+	elif [ -z "$(wfpins "$tmp/wfmut.yml")" ]; then
+		bad "workflow mutant $1 passed"
+	else
+		echo "$me: workflow mutant $1 refused"
+	fi
+}
+wfmutant bare-zero "$depth" "        fetch-depth: \${{ github.event_name == 'push' && 0 || 2 }}"
+wfmutant token-always "$tokln" "        GH_TOKEN: \${{ github.token }}"
 
 # The mutants. mutant <name> <case> <old line> <new line>: a copy of the
 # script with the one line <old> swapped for <new> must make <case> write
