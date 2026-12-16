@@ -1,0 +1,4 @@
+{"total_count":2,"jobs":[
+{"id":41,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"failure","steps":[]},
+{"id":42,"name":"invariants_macos (fast)","status":"completed","conclusion":"failure","steps":[{"name":"Invariants","conclusion":"failure"}]}
+]}

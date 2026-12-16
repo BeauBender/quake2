@@ -11,6 +11,7 @@ check-bench.sh
 check-bounded-run.sh
 check-bsp-loader.sh
 check-build-deps.sh
+check-capacity-rerun.sh
 check-card-acceptance.sh
 check-card-close-labels.sh
 check-checkout-current.sh
