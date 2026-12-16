@@ -168,6 +168,12 @@ skips() {
 			return t
 		}
 		function endseg(term, t, w, out, op, sf, kw) {
+			# a line that ends in && or || continues the chain on the next
+			# line: the separator stays for the next command
+			if (term == "n" && cur ~ /^[ \t\n]*$/ && (pop == "&&" || pop == "||")) {
+				cur = ""
+				return
+			}
 			t = cur
 			cur = ""
 			out = !rd && !pipe
