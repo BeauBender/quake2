@@ -2301,8 +2301,9 @@ bridge_pre() {
 # even one level waits); an older holder whose pid= and child= are gone is
 # reclaimed by the next lock run, with its lock.log row, and <state>/lock
 # is gone (bridge-no-reclaim); with a grant of the test's own holding the
-# set and the older tree holding for 3 s, a lock run with
-# BENCH_LOCK_WAIT=4 gives up (75) within that bound and 2 s
+# set and the older tree holding for 4 s, a lock run with
+# BENCH_LOCK_WAIT=5 gives up (75) within that bound and 2 s, timed from the
+# wait's own start (FIX347)
 # (bridge-wait-twice: the grant gets the whole wait again).
 # Review round 3: under the older tree's hold, a drift of this tree ends
 # at once with the adapter's status (covers-no-old-hold: need_lock's lock
@@ -2467,24 +2468,33 @@ t_lock_bridge() {
 	grep -q 'reclaimed a stale lock: label=deadmine ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder of the caller's token"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder of the caller's token left <state>/lock"
 	# one bound: a grant of the test's own holds the set, the older tree
-	# holds for 3 s
+	# holds for 4 s. The wait is timed from its own start, the row the
+	# lock run writes to <state>/bridge.log as it meets the older holder,
+	# to the end a wrapper marks with a builtin as the run exits, both by
+	# file times (FIX347): not from this shell's spawn of the run to its
+	# poll of the end, which a loaded host stretches.
 	start bridge_grant
 	_g=$BG
 	# a grant with no lock shell takes no <state>/lock: lock=waiting (FIX324)
 	wait_line 10 '^lock=waiting label=gq ' || bad "bridge: the test's own grant never held the set"
 	rm -f "${E:?}/olds.pid"
-	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 3' x "${E:?}/olds.pid"
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 4' x "${E:?}/olds.pid"
 	_h=$BG
 	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
-	rm -f "${E:?}/ran"
-	_t0=$(date +%s)
-	start env BENCH_LOCK_WAIT=4 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
+	rm -f "${E:?}/ran" "${E:?}/bound.end"
+	_n=0
+	[ ! -f "${E:?}/state/bridge.log" ] || _n=$(($(wc -l < "${E:?}/state/bridge.log")))
+	start sh -c '"$@"; _s=$?; : > "$0"; exit "$_s"' "${E:?}/bound.end" env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
 	_w=$BG
 	_st=0
 	if ended 30 "$_w" "bridge: the lock run behind the older tree and the grant did not end"; then collect "$_w" || _st=$?; fi
-	_d=$(($(date +%s) - _t0))
-	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" -le 6 ] ||
-		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s, not 75 within BENCH_LOCK_WAIT (4 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	_d=none
+	if [ -f "${E:?}/bound.end" ] && [ "$(($(wc -l < "${E:?}/state/bridge.log")))" -eq $((_n + 1)) ]; then
+		_d=$(printf '%s %s\n' "$(stat -f %Fm "${E:?}/state/bridge.log")" "$(stat -f %Fm "${E:?}/bound.end")" | awk '{ printf "%.2f", $2 - $1 }')
+	fi
+	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" != none ] && awk -v d="$_d" 'BEGIN { exit !(d <= 7) }' ||
+		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s from its wait's start, not 75 within BENCH_LOCK_WAIT (5 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
+	echo "$me: bridge: the bounded wait took $_d s from its start (at most 7)"
 	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
