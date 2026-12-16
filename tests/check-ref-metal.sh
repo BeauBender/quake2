@@ -3427,24 +3427,22 @@ rm_rtshadow.metal:rm_rts_temporal = rm_rtshadow.metal:rm_rts_temporal_lo | RT7's
 rm_rtshadow.metal:rm_rts_up = rm_rtsun.metal:rm_rtsun_up | the joint bilateral upsample's four taps (mtl_rtup_*), set up in each effect's upsample kernel; the rule is common/mtl_rtup_math.h's
 rm_rtshadow.metal:rm_rts_up = rm_rtwater.metal:rm_rtw_up | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up)
 rm_rtsun.metal:rm_rtsun_temporal = rm_rtsun.metal:rm_rtsun_temporal_lo | the sun's history read at the drawn and the traced size, two kernels
-rm_rtsun.metal:rm_rtsun_trace = rm_rtsun.metal:rm_rtsun_trace_lo | the sun's lightmap gate (the texel to mtl_rgba_t, mtl_rtsun_gated) at the drawn and the traced size
-rm_rtsun.metal:rm_rtsun_trace = rm_rtsun.metal:rm_rtsun_up | the sun's lightmap gate in its trace and its upsample (as rm_rtsun_trace = rm_rtsun_trace_lo)
-rm_rtsun.metal:rm_rtsun_trace_lo = rm_rtsun.metal:rm_rtsun_up | the sun's lightmap gate in two kernels (as rm_rtsun_trace = rm_rtsun_trace_lo)
 rm_rtsun.metal:rm_rtsun_up = rm_rtwater.metal:rm_rtw_up | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up)
 rm_rtwater.metal:rm_rtw_denoise_lo = rm_rtwdenoise.metal:rm_rtw_denoise | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units
 rm_rtwater.metal:rm_rtw_rgba = rm_shaders.metal:rm_rgba | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba)
-rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_trace | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the kernels keep their loops' own (segment (e) pins the loops' helpers)
-rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_trace_ws | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_trace)
-rm_rtwater.metal:rm_rtw_trace = rm_rtwater.metal:rm_rtw_trace_ws | r_rt_water_hits 0 and 1: rm_rtw_trace_ws is rm_rtw_trace's loop with world-space shading of a hit the picture does not show (its comment); segment (e) pins each loop's helpers
+rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ss_px | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the pixel helpers keep their loops' own (segment (e) pins the loops' helpers); TASK25 moved it out of rm_rtw_trace
+rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_ss_px); TASK25 moved it out of rm_rtw_trace_ws
+rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=44 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=41 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 2 | the generic slider's value text, any cvar a slider names
-(by-name) qmenu.c 2 | the generic slider's value, any cvar a slider names (the menu framework)
-(by-name) rtpreset.c 5 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar); no rule is applied
-(by-name) videomenu.c 18 | 15 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, and TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 3 are the color light, bloom and dynamic light rows (VidRules_Cvar, gl3, gl4 and vk cvars, r_bloom for gl4), each the item's shown value, with no ref_metal reader
+(by-name) optimize.c 1 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side; no rule is applied
+(by-name) qmenu.c 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider)
+(by-name) rtpreset.c 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied
+(by-name) videomenu.c 17 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader
 r_anisotropic videomenu.c 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_hdr optimize.c 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce)
@@ -3650,14 +3648,14 @@ else
 			again) mm_new 'return Cvar_VariableValue ( "r_presentation" );'; mm_more r_presentation 13 ;;
 			getval) mm_f=optimize.c; mm_new 'return Cvar_Get("r_rt_sun", "0", 0)->value;'; mm_one r_rt_sun ;;
 			# a name that is not a literal, with the parentheses of a call in the arguments
-			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 18 ;;
+			getname) mm_new 'return Cvar_Get(Name(name), va("%d)", 1), CVAR_ARCHIVE)->value;'; mm_more '(by-name)' 17 ;;
 			findval) mm_new 'return atof(Cvar_FindVar("r_rt_sun")->string);'; mm_one r_rt_sun ;;
 			derefget) mm_new 'return (*Cvar_Get("r_rt_sun", "0", 0)).value;'; mm_one r_rt_sun ;;
 			indexget) mm_new 'return Cvar_Get("r_rt_sun", "0", 0)[0].value;'; mm_one r_rt_sun ;;
 			cached) mm_new 'return r_vsync->value;'; mm_more r_vsync 2 ;;
 			deref) mm_new 'return (*r_vsync).value;'; mm_more r_vsync 2 ;;
 			member) mm_new 's.cv = Cvar_Get("r_rt_sun", "0", 0); return s.cv->value;'; mm_one r_rt_sun ;;
-			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 18 ;;
+			byname) mm_new 'return Cvar_VariableValue(name);'; mm_more '(by-name)' 17 ;;
 			# a reader is its own cvar's alone
 			wrongreader) mm_f=vidrules.c; mm_new 'return rm_fx_read(Cvar_VariableValue("r_rt_denoiser"));'; mm_one r_rt_denoiser ;;
 			stale) grep -vF 'Cvar_VariableValue("r_metalfx_interp")' src/client/menu/$mm_f > "${tmp:?}/menu/$mm_f" || :
