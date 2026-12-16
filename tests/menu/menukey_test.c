@@ -106,9 +106,31 @@ int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "u
 void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
 int CL_UpscaleLast(char *o, size_t n) { if (o) { snprintf(o, n, "%s", up_last); } return up_lines; }
 
+/* TASK331 slice C: the model's download as cl_upscale_vt.m says it, and its message */
+static upscale_vt_fetch_t vt_fetch = UPSCALE_VT_FETCH_IDLE;
+static int vt_percent = -1;
+upscale_vt_fetch_t
+CL_UpscaleVTFetchState(char *r, size_t n)
+{
+	if (r && n)
+	{
+		r[0] = '\0';
+	}
+
+	return vt_fetch;
+}
+int CL_UpscaleVTFetchPercent(void) { return vt_percent; }
+int
+CL_UpscaleVTFetchText(upscale_vt_fetch_t f, int p, char *t, size_t n)
+{
+	snprintf(t, n, "%s", "");
+	return (f == UPSCALE_VT_FETCH_RUNNING) && (snprintf(t, n, "fetching the model: %d%%", p) > 0);
+}
+
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
 static char drawn[4096];	/* the letters themselves, since the test emptied it */
+static int drawn_x[4096], drawn_y[4096];	/* and where each was drawn */
 
 void
 Draw_CharScaled(int x, int y, int n, float s)
@@ -119,6 +141,8 @@ Draw_CharScaled(int x, int y, int n, float s)
 	{
 		drawn[len] = (char)n;
 		drawn[len + 1] = '\0';
+		drawn_x[len] = x;
+		drawn_y[len] = y;
 	}
 
 	letters++;
@@ -604,6 +628,42 @@ test_upscale_pages(void)
 	M_ForceMenuOff();
 }
 
+/* TASK331 slice C: while the model downloads, the upscale page draws its line, clear of the rest */
+static void
+test_upscale_fetch_line(void)
+{
+	const char *want = "fetching the model: 42%";
+	const char *line;
+	int i, at, top, bottom, astray = 0;
+
+	up_running = 0;
+	UpscaleTexturesFunc(NULL);
+	vt_fetch = UPSCALE_VT_FETCH_RUNNING;
+	vt_percent = 42;
+	drawn[0] = '\0';
+	s_upscale_menu.draw(&s_upscale_menu);
+	line = strstr(drawn, want);
+	CHECK(line != NULL);
+
+	/* each letter below the last item's, above the status bar, and on no item */
+	top = (s_upscale_menu.y + s_upscale_vt_action.generic.y + 8) * SCALE;
+	bottom = viddef.height - 8 * SCALE;
+	for (at = line ? (int)(line - drawn) : 0, i = at; line && (i < at + (int)strlen(want)); i++)
+	{
+		astray += (drawn_y[i] < top) || (drawn_y[i] + 8 * SCALE > bottom) ||
+			(Menu_HitTest(&s_upscale_menu, drawn_x[i] + 4 * SCALE, drawn_y[i] + 4 * SCALE, SCALE) >= 0);
+	}
+	CHECK(line && !astray);
+
+	/* no download running: no line */
+	vt_fetch = UPSCALE_VT_FETCH_IDLE;
+	drawn[0] = '\0';
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK(!strstr(drawn, "fetching the model"));
+	vt_percent = -1;
+	M_ForceMenuOff();
+}
+
 int
 main(void)
 {
@@ -631,6 +691,7 @@ main(void)
 	test_delete_dropped();
 	test_push_again();
 	test_upscale_pages();
+	test_upscale_fetch_line();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
