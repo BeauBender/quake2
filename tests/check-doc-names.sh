@@ -42,8 +42,14 @@
 # the sed anchor of a self-case no longer matches the text it edits (a header
 # of bench.sh was reworded): then fix the self-case.
 #
+# The self-cases never write through a link: the copy dereferences links, and
+# every write replaces the copy's file with a new regular file. A self-case
+# runs the check on a tree whose docs/README.md is a symlink to a scratch
+# file and fails if that file changes.
+#
 # Usage: tests/check-doc-names.sh
 # Test hooks: DOCNAMES_ROOT (the tree to read, default: this repository),
+# DOCNAMES_NOLINK (skip the symlink self-case, set by its own inner run),
 # DOCNAMES_NOSELF (skip the self-cases).
 set -eu
 LC_ALL=C
@@ -144,18 +150,21 @@ if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 	root=$(pwd)
 	mkdir "$tmp/copy"
 	mkdir "$tmp/copy/docs" "$tmp/copy/doc"
-	cp -R scripts "$tmp/copy/"
-	cp -R docs/plans docs/README.md "$tmp/copy/docs/"
-	cp doc/085_unittests.md "$tmp/copy/doc/"
+	cp -RL scripts "$tmp/copy/"
+	cp -RL docs/plans docs/README.md "$tmp/copy/docs/"
+	cp -L doc/085_unittests.md "$tmp/copy/doc/"
 	# selfcase <ok|fail> <label> <file> <sed-expr|-> <text|-> <words in the output>:
 	# edit the file of the copy (append the text when the sed expression is
 	# "-"), run the check on the copy, restore the file.
 	selfcase() {
 		want=$1; label=$2; file=$3; pat=$4; edit=$5; shift 5
-		if [ "$pat" = - ]; then printf '%s\n' "$edit" >> "$tmp/copy/$file"
-		else sed "$pat" "$tmp/copy/$file" > "$tmp/edit" && cp "$tmp/edit" "$tmp/copy/$file"; fi
+		# every write is to a new regular file, never through a link
+		if [ "$pat" = - ]; then
+			cat "$tmp/copy/$file" > "$tmp/edit"; printf '%s\n' "$edit" >> "$tmp/edit"
+		else sed "$pat" "$tmp/copy/$file" > "$tmp/edit"; fi
+		rm -f "$tmp/copy/$file"; cat "$tmp/edit" > "$tmp/copy/$file"
 		out=$(DOCNAMES_NOSELF=1 DOCNAMES_ROOT="$tmp/copy" sh "$self" 2>&1) && rc=0 || rc=$?
-		cp "$root/$file" "$tmp/copy/$file"
+		rm -f "$tmp/copy/$file"; cat "$root/$file" > "$tmp/copy/$file"
 		if [ "$want" = ok ]; then
 			[ "$rc" -eq 0 ] || bad "self-case \"$label\" must pass and failed: $out"
 		else
@@ -179,6 +188,20 @@ BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH
 	selfcase fail 'exit code 75 changed' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# 75 the lock gave out;/' - 'exit code 75 a different meaning'
 	selfcase fail 'extra code' scripts/bench/bench.sh 's/^# 75 the lock wait/# 99 x; 75 the lock wait/' - 'exit code 99'
 	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
+	# a doc that is a symlink is not written through: the victim stays as it was
+	# (the inner run skips this case, DOCNAMES_NOLINK, or it would recurse)
+	if [ -z "${DOCNAMES_NOLINK:-}" ]; then
+	ln_root="$tmp/ln"
+	mkdir "$ln_root" "$ln_root/docs" "$ln_root/doc"
+	cp -RL scripts "$ln_root/"
+	cp -RL docs/plans "$ln_root/docs/"
+	cp -L doc/085_unittests.md "$ln_root/doc/"
+	cat docs/README.md > "$tmp/victim"; cp "$tmp/victim" "$tmp/victim.orig"
+	ln -s "$tmp/victim" "$ln_root/docs/README.md"
+	out=$(DOCNAMES_NOLINK=1 DOCNAMES_ROOT="$ln_root" sh "$self" 2>&1) && rc=0 || rc=$?
+	[ "$rc" -eq 0 ] || bad "self-case \"symlinked doc\" must pass and failed: $out"
+	cmp -s "$tmp/victim" "$tmp/victim.orig" || bad "self-case \"symlinked doc\": the file a doc links to was written"
+	fi
 fi
 
 [ "$fail" -eq 0 ] || exit 1
