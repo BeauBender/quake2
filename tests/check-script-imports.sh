@@ -3,9 +3,13 @@
 # scripts/lib only, never by putting another scripts/ directory on its path.
 #
 # In every file under scripts/ and tests/, a sys.path line is one with
-# sys.path.insert(, sys.path.append(, sys.path.extend(, a slice assignment to
-# sys.path (sys.path[:0] = ..., sys.path[0:0]=..., any spacing; a == compare
-# is not one) or sys.path += (any spacing). Such a line is refused when
+# sys.path.insert(, sys.path.append(, sys.path.extend( (spaces or tabs may
+# stand before the paren), a slice assignment to sys.path (sys.path[:0] = ...,
+# sys.path[0:0]=...; spaces or tabs before the [, and before and after the
+# ]; a == compare is not one) or sys.path += (spaces or tabs before the +=).
+# The pattern is one variable (spat, built from sp_call, sp_slice and sp_plus)
+# that the prefilter grep and the awk rule both read, so they cannot drift.
+# Such a line is refused when
 # - other: it names a scripts/ directory other than scripts/lib
 #   (scripts/<dir> or "scripts", "<dir>", either quote, any spacing),
 #   whatever the file;
@@ -34,6 +38,12 @@
 # did, while sys.path_hooks, sys.pathsep and sys.path[0] == x are not matched.
 #
 # Known limits (a text lint cannot see these; review them by eye):
+# - sys . path split by spaces, or sys.path split over two lines;
+# - a nested bracket: sys.path[a[0]] = x (the [^]]* stops at the first ]);
+# - sys.path[0] += x (an augmented assignment to one element);
+# - a plain sys.path = [...] + sys.path (an assignment to the whole list), and
+#   sys.path.insert reached through an alias (P = sys.path; P.append(x));
+# - sys.path.remove( and .pop( (they take a directory off, not put one on);
 # - a base variable: SC = join(ROOT, "scripts") then join(SC, "<dir>");
 # - pathlib: ROOT / "scripts" / "<dir>", or Path("scripts") / "<dir>";
 # - a directory built by string pieces, a join over a list, or a path read
@@ -99,7 +109,11 @@ scan() {
 	fi
 	pct=1  # rule: percent
 	trail=1  # rule: trailing
-	spat='sys\.path\.(insert|append|extend)\(|sys\.path\[[^]]*\] *=([^=]|$)|sys\.path *\+='  # rule: syspath
+	tb=$(printf '\t')  # a tab, which grep -E does not read as \t
+	sp_call='sys\.path\.(insert|append|extend)['"$tb"' ]*\('  # rule: syspath
+	sp_slice='sys\.path['"$tb"' ]*\[[^]]*\]['"$tb"' ]*=([^=]|$)'  # rule: syspath
+	sp_plus='sys\.path['"$tb"' ]*\+='  # rule: syspath
+	spat="$sp_call|$sp_slice|$sp_plus"  # the one source of the sys.path line pattern: grep here, awk through SPAT
 	pat="$spat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *\\)|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *(\\)|\$)"
 	[ "$pct" = 1 ] && pat="$pat|[\"'/]scripts/[A-Za-z0-9_-]+/?[\"'] *%"
 	[ "$trail" = 1 ] && pat="$pat|[\"']scripts[\"'] *, *[\"'][^\"']*[\"'] *, *(\"\"|''|\"\\.\"|'\\.')|[\"'/]scripts/[A-Za-z0-9_-]+/\\.[\"'] *(\\)|\$)"
@@ -110,9 +124,10 @@ scan() {
 		return 2
 	fi
 	printf '%s\n' "$hits" |
-	ALLOW=$allow awk '
+	ALLOW=$allow SPAT=$spat awk '
 	BEGIN {
 		n = split(ENVIRON["ALLOW"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); ok[f[1]] = 1 }
+		spre = ENVIRON["SPAT"]
 		q = "[\047\"]"  # rule: quote
 		anyline = 1  # rule: anyline
 		weak = 0  # rule: lib
@@ -158,7 +173,7 @@ scan() {
 	{
 		file = $0; sub(/:.*/, "", file)
 		line = $0; sub(/^[^:]*:/, "", line); ln = line; sub(/:.*/, "", ln); sub(/^[^:]*:/, "", line)
-		sp = (line ~ /sys\.path\.(insert|append|extend)\(|sys\.path\[[^]]*\] *=([^=]|$)|sys\.path *\+=/)  # rule: syspath
+		sp = (line ~ spre)
 		if (!sp) {
 			# any line of an allow-listed Python file: a directory of another scripts/ tree is refused
 			# (a line that copies or makes files names the tree it works on, not a path to import from)
@@ -213,6 +228,7 @@ revert() {
 }
 
 # the self-cases
+tb=$(printf '\t')
 refused plain scripts/tool/a.py other 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "metalfx-report"))'
 refused allowed scripts/pins/rtvar.py other 'import os, sys' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "metalfx-report"))'
 revert allowed 's/other = 1  # rule: other/other = 0/'
@@ -256,10 +272,22 @@ refused extend scripts/tool/a.py other 'import os, sys' 'sys.path.extend([os.pat
 revert extend 's/|extend)/)/'
 refused slice scripts/tool/a.py other 'import os, sys' 'sys.path[:0] = [os.path.join(ROOT, "scripts", "metalfx-report")]'
 refused slice2 scripts/tool/a.py other 'import os, sys' 'sys.path[0:0]=[os.path.join(ROOT, "scripts", "metalfx-report")]'
-revert slice 's/|sys\\.path\\\[\[^]\]\*\\\] \*=(\[^=\]|\$)//'
+revert slice 's/^\([[:space:]]*sp_slice=\).*/\1NOMATCH/'
 refused pluseq scripts/tool/a.py other 'import os, sys' 'sys.path += [os.path.join(ROOT, "scripts", "metalfx-report")]'
 refused pluseq2 scripts/tool/a.py other 'import os, sys' 'sys.path+=[os.path.join(ROOT, "scripts", "metalfx-report")]'
-revert pluseq 's/|sys\\.path \*\\+=//'
+revert pluseq 's/^\([[:space:]]*sp_plus=\).*/\1NOMATCH/'
+# a prefilter alternative alone: the line names no directory, so only the sys.path pattern can refuse it
+refused uextend tests/c.py unnamed 'import sys' 'sys.path.extend(sys.argv[1:])'
+revert uextend 's/|extend)/)/;s/^\([[:space:]]*sp_call=\).*/\1NOMATCH/'
+refused uslice tests/c.py unnamed 'import sys' 'sys.path[:0] = [sys.argv[1]]'
+revert uslice 's/^\([[:space:]]*sp_slice=\).*/\1NOMATCH/'
+refused uplus tests/c.py unnamed 'import sys' 'sys.path += [sys.argv[1]]'
+revert uplus 's/^\([[:space:]]*sp_plus=\).*/\1NOMATCH/'
+refused utabplus tests/c.py unnamed 'import sys' "sys.path$tb+= [sys.argv[1]]"
+refused utabslice tests/c.py unnamed 'import sys' "sys.path$tb[:0] = [sys.argv[1]]"
+refused uspslice tests/c.py unnamed 'import sys' 'sys.path [:0] = [sys.argv[1]]'
+refused uspeq tests/c.py unnamed 'import sys' "sys.path[:0]$tb= [sys.argv[1]]"
+refused uspext tests/c.py unnamed 'import sys' 'sys.path.extend (sys.argv[1:])'
 refused argument tests/c.py unnamed 'import sys' 'sys.path.append(sys.argv[1])'
 # an allow-listed file may name a file under another scripts/ directory (a copy, a path to a script)
 mk filename scripts/pins/rtvar.py 'import os, sys' 'MFX = os.path.join(ROOT, "scripts", "metalfx-report", "mfx.py")' 'for d in ("scripts/metalfx-report", "scripts/bench/core"):' 'shutil.copy2(MFX, os.path.join(tree, "scripts", "metalfx-report"))' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
@@ -270,7 +298,7 @@ out=$(scan "${tmp:?}/mkok") || bad "self-case mkok: a path inside os.makedirs ( 
 # a trailing one-character element other than a dot is not a trailing element (the dot is literal)
 mk dotlit scripts/pins/rtvar.py 'import os, sys' 'MF = os.path.join(ROOT, "scripts", "metalfx-report", "a")' 'sys.path.insert(1, os.path.join(ROOT, "scripts", "lib"))'
 out=$(scan "${tmp:?}/dotlit") || bad "self-case dotlit: a one-character last element was refused: $out"
-mk libext scripts/tool/b.py 'import os, sys, HERE' 'sys.path.extend([os.path.join(ROOT, "scripts", "lib")])' 'sys.path[:0] = [os.path.join(ROOT, "scripts", "lib")]' 'sys.path += [os.path.join(ROOT, "scripts", "lib")]' 'if sys.path[0] == "x": pass' 'H = sys.path_hooks, sys.pathsep'
+mk libext scripts/tool/b.py 'import os, sys, HERE' 'sys.path.extend([os.path.join(ROOT, "scripts", "lib")])' 'sys.path[:0] = [os.path.join(ROOT, "scripts", "lib")]' 'sys.path += [os.path.join(ROOT, "scripts", "lib")]' 'if sys.path[0] == "x": pass' 'if sys.path[0] != "x" and sys.path[0]=="s": pass' 'H = sys.path_hooks, sys.pathsep'
 out=$(scan "${tmp:?}/libext") || bad "self-case libext: scripts/lib or a look-alike was refused: $out"
 mk lib scripts/tool/b.py 'import os, sys' 'sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))' 'sys.path.insert(0, "/x/scripts/lib")' "sys.path.insert(0, os.path.join(ROOT, 'scripts', 'lib'))"
 out=$(scan "${tmp:?}/lib") || bad "self-case: scripts/lib was refused: $out"
