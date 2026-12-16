@@ -215,3 +215,10 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   passed, 0 failed)`, its status guard refusing the new mutants (`client percentage`, `menu percentage`,
   `no progress read`). `make client` builds with no new warning.
 
+- **The files written are the same.** `scripts/upscale-report.sh run --factor 2 --runs 1 --backends <b>`
+  over the stock data (release `quake2` and `ref_soft`), this branch and `origin/main` (34a24f9c4) built
+  side by side: `scale2x` wrote `2432 written, 0 skipped, 2 refused, 0 failed, 50227150 bytes, 2x` (the
+  first card's figure to the byte) and `metalfx` `2432 written, 0 skipped, 2 refused, 0 failed, 163007343
+  bytes, 2x with metalfx`, on both; the SHA-256 of every PNG, by name, is the same in both trees for
+  both backends. `vt` was not run: this host is a virtual machine, where its session cannot start
+  (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261).
