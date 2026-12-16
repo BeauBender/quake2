@@ -2477,13 +2477,17 @@ t_lock_bridge() {
 	_g=$BG
 	# a grant with no lock shell takes no <state>/lock: lock=waiting (FIX324)
 	wait_line 10 '^lock=waiting label=gq ' || bad "bridge: the test's own grant never held the set"
-	rm -f "${E:?}/olds.pid"
-	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; exec sleep 4' x "${E:?}/olds.pid"
-	_h=$BG
-	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
-	rm -f "${E:?}/ran" "${E:?}/bound.end"
+	# The older tree's 4 s run from the bound run's own bridge.log row,
+	# not from its own start (FIX347 rework): the bound run's start-up,
+	# which a loaded host stretches, then shortens no pre-wait, and the
+	# bridge-wait-twice mutant still takes about 9 s. The poll is capped
+	# at 30 s; ended 30 below still bounds the run.
+	rm -f "${E:?}/olds.pid" "${E:?}/ran" "${E:?}/bound.end"
 	_brows=0
 	[ ! -f "${E:?}/state/bridge.log" ] || _brows=$(($(wc -l < "${E:?}/state/bridge.log")))
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; n=0; while [ "$(($(wc -l 2> /dev/null < "$2")))" -le "$3" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; exec sleep 4' x "${E:?}/olds.pid" "${E:?}/state/bridge.log" "$_brows"
+	_h=$BG
+	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
 	start sh -c '"$@"; _s=$?; : > "$0"; exit "$_s"' "${E:?}/bound.end" env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
 	_w=$BG
 	_st=0
@@ -4403,12 +4407,16 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # this check started with SIGINT ignored (INT_OK empty): a background job
 # of a script without job control, as FIX347's parallel runs were, though
 # not the gate's, whose supervisor gives each check SIGINT at its default.
-# There the lock shell inherits the ignore, and the mutant is not run
-# (FIX393, docs/runbook/FIX393.md).
+# There the lock shell inherits the ignore, and the mutant is made, so a
+# stale pattern still fails, and not run (FIX393, docs/runbook/FIX393.md).
 if [ -n "$INT_OK" ] || [ -n "$mskip" ]; then
 	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
 else
-	echo "$me: SIGINT is ignored where this check runs, so the mutant int-trap-gone, which only the INT tests of t_lock_stop can catch, is not run"
+	_ns=$nskip
+	mskip=1
+	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+	mskip= nskip=$_ns
+	echo "$me: SIGINT is ignored where this check runs, so the mutant int-trap-gone, which only the INT tests of t_lock_stop can catch, is made and not run"
 fi
 # The bridge's leading-zero guard (review round 1, security I1): an older
 # holder's child= of 00 or 01 taken for a process group, so it is live for
