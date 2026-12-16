@@ -1455,7 +1455,7 @@ TEST(vidrules_optimize_result_text_met)
 
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
-	T_EQ_STR(l[1], "start: 25.0 ms (40 fps), all ranked at their top");
+	T_EQ_STR(l[1], "before: 25.0 ms (40 fps), your settings");
 	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
 	T_EQ_STR(l[3], "it changes 2 settings; in use: the result (after)");
 
@@ -1471,7 +1471,7 @@ TEST(vidrules_optimize_result_text_met)
 	T_EQ_INT(res_text(&in, l), 4);
 	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
 
-	/* no start measured: that line is left out */
+	/* your settings not timed: that line is left out */
 	in = res_in(VIDOPTRES_MET);
 	in.start_ms = 0;
 	T_EQ_INT(res_text(&in, l), 3);
@@ -1538,11 +1538,106 @@ TEST(vidrules_optimize_result_text_running)
 	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
 
 	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "optimizer: the probe (untimed), then at most 10 trials");
+	T_EQ_STR(l[0], "optimizer: the probe, then your settings and at most 10 trials");
 	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
+	in.yours = 1;
+	T_EQ_INT(res_text(&in, l), 2);
+	T_EQ_STR(l[0], "optimizer: your settings (timed), then at most 10 trials");
+	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run; nothing changes");
+	in.yours = 0;
 	in.trial = 3;
 	T_EQ_INT(res_text(&in, l), 2);
 	T_EQ_STR(l[0], "optimizer: trial 3 of at most 10");
+}
+
+/*
+ * TASK338: "before" is your settings, timed after the probe. When they meet the target (the search's own rule,
+ * the statistic at most the target), the screen says so, recommends no change and the cursor goes to "go back";
+ * keep stays live.
+ */
+TEST(vidrules_optimize_result_your_settings_meet_the_target)
+{
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	in.target_ms = 12.0f;
+	in.result_ms = 10.0f;
+
+	/* equal meets */
+	in.start_ms = 12.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	in.side = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "no change is recommended; in use: your settings (before)");
+
+	/* a hundredth over misses */
+	in.start_ms = 12.01f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 12.0 ms (83 fps), your settings");
+	T_EQ_STR(l[3], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not timed: no claim */
+	in.start_ms = 0;
+	T_EQ_INT(res_text(&in, l), 3);
+	T_EQ_STR(l[2], "it changes 2 settings; in use: your settings (before)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+
+	/* not met by the result: your settings still meet it, and the screen still says so */
+	in = res_in(VIDOPTRES_NOTMET);
+	in.target_ms = 12.0f;
+	in.start_ms = 11.0f;
+	in.result_ms = 13.0f;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "no change is recommended; in use: the result (after)");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* after a keep: the time was of the settings before it; nothing left to recommend */
+	in.kept = 1;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[1], "before: 11.0 ms (91 fps), your settings: they meet the target");
+	T_EQ_STR(l[3], "kept; the preset before-optimize undoes it");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+
+	/* nothing to change */
+	in.kept = 0;
+	in.nchanges = 0;
+	T_EQ_INT(res_text(&in, l), 4);
+	T_EQ_STR(l[3], "nothing to change: the result is your settings");
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+}
+
+/* TASK338: the cursor's first item is the first live one elsewhere */
+TEST(vidrules_optimize_result_cursor)
+{
+	vidoptres_in_t in = res_in(VIDOPTRES_MET);
+
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
+	in = res_in(VIDOPTRES_RUNNING);
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in.start_ms = 1.0f;   /* a run on: no result, no recommendation */
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
+	in = res_in(VIDOPTRES_FAILED);
+	in.start_ms = 1.0f;
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	T_EQ_INT(VidRules_OptimizeCursor(NULL), VIDOPTRES_BACK);
+}
+
+/* TASK338: the menu says, before the start, that the run adds one more play, as long as one trial */
+TEST(vidrules_optimize_run_states_the_added_play)
+{
+	vidopt_in_t in = opt_caps();
+
+	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; one more play, as long as a trial, times your settings");
+	T_EQ_STR(VIDOPT_ARMED, "ENDS the game; one more play, as long as a trial: select run again to start");
+	T_CHECK(strlen(VIDOPT_ARMED) <= 76);
+	T_CHECK(strlen(opt(VIDOPT_RUN, "metal", &in).text) <= 76);
 }
 
 static int

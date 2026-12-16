@@ -171,24 +171,28 @@ original clients (Vanilla Quake II) commands are still in place.
 * **optimize run [name] | cancel | report | undo**: The settings
   optimizer (docs/plans/settings-optimizer.md), Metal renderer only. `run`
   plays the benchmark, `timedemo 1` on `optimize_demo`, which ends the
-  current game: once untimed (the probe), then once per trial, each
-  with its candidate as the B side of `rt_ab`. Over at most
+  current game: once untimed (the probe), once with the player's own
+  settings as they are (timed as a trial is, but no trial: one more play,
+  as long as one trial, that counts in `optimize_seconds` and not in
+  `optimize_rounds`), then once per trial, each with its candidate as the
+  B side of `rt_ab`. Over at most
   `optimize_rounds` trials and `optimize_seconds` seconds it gives up the
   lowest-ranked of `optimize_rank` first and keeps the configuration
   that best meets `optimize_target`, or the closest one. It saves the
   player's values as the preset `before-optimize` first, saves the
   result as the preset `name` (default `optimized`, the name checked as
   `rt_preset`'s is; the report says when it replaced one), makes it B,
-  and prints a report: each trial, each change and why, and when nothing
-  met the target, what limits it. It never writes a setting: accepting
+  and prints a report: the player's settings' line (`your settings: stat
+  ...: meets` or `misses`, printed too when they are timed), each trial,
+  each change and why, and when nothing met the target, what limits it. It never writes a setting: accepting
   the result is the player's own `rt_preset load <name>`, and
-  `rt_preset load before-optimize` undoes that. `cancel`, or a trial that
+  `rt_preset load before-optimize` undoes that. `cancel`, or a play that
   fails (the renderer changed or restarted, a disconnect before the
   demo's end, a demo that ends with no frame drawn or is gone, `timedemo`
   reset, the time cap), stops the run and puts back the B side and A/B
   state from before it; after a trial, the report then ends with the best
   result so far, its limit and what it gave up. `report` prints the last
-  report again; `undo` puts back the B side and A/B state from before the
+  report again, the player's settings' line first; `undo` puts back the B side and A/B state from before the
   last run. Refused under another renderer, with a run on, for the name
   `before-optimize`, or when an `optimize_*` value does not parse or is
   not a finite number. Run it with no local multiplayer
@@ -243,7 +247,14 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force]**: Writes PNG
+* **upscale_cancel**: Ends the `upscale_textures` run under way after
+  the texture it is on. The files it finished stay, none is left half
+  written, and the command without `force` goes on from there. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again.
+
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
@@ -267,8 +278,19 @@ original clients (Vanilla Quake II) commands are still in place.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  Options menu's "upscale textures" page runs it. See "Textures
-  upscaled on your own machine" in `030_configuration.md`.
+  Options menu's "upscale textures" page runs it. The run goes on
+  across frames, about 12 ms of each (one file at least), so the game
+  keeps drawing and reading keys; it shows how many files are done, of
+  how many, and about how long is left. `upscale_cancel` ends it, and so
+  do a map change, a connection to a server, a demo, a change of the
+  game directory, `vid_restart`, quitting and an error during a file
+  (which is not tried again), each with a line that says
+  why and how far it got. A second `upscale_textures` while one runs is
+  refused. With `quit`, last, the engine quits when the run ends, or at
+  once when the command refuses to start one; so a second start with
+  `quit` while a run is under way ends that run as stopped by quit. A
+  line the command cannot read prints the usage line and does not quit. See
+  "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
   client's next check for video changes, not at once: it stops all

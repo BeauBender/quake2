@@ -1874,8 +1874,8 @@ TEST(upscale_backend_name)
 
 /* CL_UpscaleParseArgs of one line: 1 with what it set, else 0 */
 static int
-upscale_parse(const char *line, int *factor, upscale_backend_t *backend,
-		int *force)
+upscale_parse_quit(const char *line, int *factor, upscale_backend_t *backend,
+		int *force, int *quit)
 {
 	const char *argv[8];
 	char buf[128];
@@ -1892,8 +1892,21 @@ upscale_parse(const char *line, int *factor, upscale_backend_t *backend,
 	*factor = -7;
 	*backend = (upscale_backend_t)-7;
 	*force = -7;
+	*quit = -7;
 
-	return CL_UpscaleParseArgs(argc, argv, factor, backend, force);
+	return CL_UpscaleParseArgs(argc, argv, factor, backend, force, quit);
+}
+
+/* as above, and quit was not given when it was accepted */
+static int
+upscale_parse(const char *line, int *factor, upscale_backend_t *backend,
+		int *force)
+{
+	int quit, ok = upscale_parse_quit(line, factor, backend, force, &quit);
+
+	T_EQ_INT(quit, ok ? 0 : -7);
+
+	return ok;
 }
 
 TEST(upscale_parse_args_accepts)
@@ -1974,9 +1987,57 @@ TEST(upscale_parse_args_refuses)
 		T_EQ_INT((int)backend, -7);
 	}
 
-	T_EQ_INT(CL_UpscaleParseArgs(0, NULL, NULL, NULL, NULL), 0);
+	T_EQ_INT(CL_UpscaleParseArgs(0, NULL, NULL, NULL, NULL, NULL), 0);
 	T_EQ_STR(UPSCALE_USAGE,
-		"usage: upscale_textures <2|4> [scale2x|metalfx|vt] [force]\n");
+		"usage: upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]\n");
+}
+
+/* TASK331: quit, last, quits the engine when the run ends */
+TEST(upscale_parse_args_quit)
+{
+	static const struct
+	{
+		const char *line;
+		int factor, backend, force;
+	} ok[] = {
+		{ "upscale_textures 2 quit", 2, UPSCALE_SCALE2X, 0 },
+		{ "upscale_textures 4 force quit", 4, UPSCALE_SCALE2X, 1 },
+		{ "upscale_textures 2 metalfx quit", 2, UPSCALE_METALFX, 0 },
+		{ "upscale_textures 4 vt force quit", 4, UPSCALE_VT, 1 },
+	};
+	static const char *bad[] = {
+		"upscale_textures quit",
+		"upscale_textures 2 quit force",
+		"upscale_textures 2 quit metalfx",
+		"upscale_textures 2 quit quit",
+		"upscale_textures 2 vt force quit extra",
+		"upscale_textures 2 QUIT",
+		"upscale_textures 2 +quit",
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+	{
+		int factor, force, quit;
+		upscale_backend_t backend;
+
+		T_EQ_INT(upscale_parse_quit(ok[i].line, &factor, &backend, &force,
+			&quit), 1);
+		T_EQ_INT(factor, ok[i].factor);
+		T_EQ_INT((int)backend, ok[i].backend);
+		T_EQ_INT(force, ok[i].force);
+		T_EQ_INT(quit, 1);
+	}
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		int factor, force, quit;
+		upscale_backend_t backend;
+
+		T_EQ_INT(upscale_parse_quit(bad[i], &factor, &backend, &force,
+			&quit), 0);
+		T_EQ_INT(quit, -7);
+	}
 }
 
 /* every check passes at both factors: a vt run may scale */
