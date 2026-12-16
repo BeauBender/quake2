@@ -1009,11 +1009,6 @@ static qboolean pad_autobind_pending;
 void
 Key_PadAutoBind(qboolean physical)
 {
-	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
-	const char *cmd;
-	char buf[64];
-	int i, k;
-
 	if (Cbuf_ExecutingServerText())
 	{
 		pad_autobind_pending = true;
@@ -1021,23 +1016,7 @@ Key_PadAutoBind(qboolean physical)
 	}
 
 	pad_autobind_pending = false;
-
-	if (!PadMap_AutoWanted(autobind->value != 0, physical, keybindings))
-	{
-		return;
-	}
-
-	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
-	{
-		if (!keybindings[k] || !keybindings[k][0])
-		{
-			Q_strlcpy(buf, cmd, sizeof(buf));
-			Key_SetBinding(k, buf);
-		}
-	}
-
-	Cvar_Set("joy_autobind", "0");
-	Com_Printf("The controller has the default mapping (joy_autobind).\n");
+	Key_PadDefaultsFill(physical);
 }
 
 /*

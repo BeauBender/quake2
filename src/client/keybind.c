@@ -32,6 +32,7 @@
  */
 
 #include "header/client.h"
+#include "input/header/padmap.h"
 
 char *keybindings[K_LAST];
 /* the player's own last binding of each key: what config.cfg saves */
@@ -219,4 +220,35 @@ Key_FreeBindings(void)
 
 		keybindserver[i] = false;
 	}
+}
+
+/*
+ * TASK333, FIX383: the controller's default mapping, for
+ * Key_PadAutoBind, which defers it while server text runs. (The
+ * origin/main judge and fill, moved unchanged: the red run.)
+ */
+void
+Key_PadDefaultsFill(qboolean physical)
+{
+	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+	const char *cmd;
+	char buf[64];
+	int i, k;
+
+	if (!PadMap_AutoWanted(autobind->value != 0, physical, keybindings))
+	{
+		return;
+	}
+
+	for (i = 0; PadMap_Default(i, &k, &cmd); i++)
+	{
+		if (!keybindings[k] || !keybindings[k][0])
+		{
+			Q_strlcpy(buf, cmd, sizeof(buf));
+			Key_SetBinding(k, buf);
+		}
+	}
+
+	Cvar_Set("joy_autobind", "0");
+	Com_Printf("The controller has the default mapping (joy_autobind).\n");
 }
