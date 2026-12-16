@@ -6,18 +6,30 @@
 # checks it against a stub gh.
 #
 # The decision is "rerun" only when the run's latest attempt has at least one
-# failed or cancelled job and every such job
-#   - has no step whose conclusion is failure, and
-#   - carries an annotation containing "was not acquired by Runner".
-# Anything else is "skip": a failed step, a job without that annotation, a
-# mix of the two, no failed job, and any failure to read the API. It never
-# re-runs on doubt. On "rerun" it calls "gh run rerun <id> --failed" once.
+# failed or cancelled job and every such job was not acquired by a runner:
+#   - it has no steps,
+#   - its runner_id is 0 (or absent) and its runner_name is empty (or
+#     absent), and
+#   - it carries an annotation at path ".github", of level "failure", whose
+#     message contains "was not acquired by Runner".
+# A job's own code can write that text into an annotation (::error::), but
+# only a job that got a runner runs code, and such a job fails the first two
+# tests. Before the re-run, the run must still be at attempt 1, and no newer
+# run of the same workflow for the same branch and event may exist
+# ("superseded": a re-run would re-enter the concurrency group and could
+# cancel that newer run). Anything else is "skip": a job that got a runner or
+# has steps, a job without that annotation, a mix, no failed job, a later
+# attempt, a newer run, a branch name outside [A-Za-z0-9._/-], and any
+# failure to read the API. It never re-runs on doubt. On "rerun" it calls
+# "gh run rerun <id> --failed" once.
 # Either way it prints one line, "capacity-rerun: run <id>: <decision>:
 # <reason>", and appends it to $GITHUB_STEP_SUMMARY when that is set.
 #
-# Needs gh (GH_TOKEN, GH_REPO), sh, mktemp, grep and rm.
+# Needs gh (GH_TOKEN, GH_REPO), sh, mktemp, grep, sed and rm.
 # Usage: .github/scripts/capacity-rerun.sh RUN_ID
 set -u
+LC_ALL=C
+export LC_ALL
 me=capacity-rerun
 marker='was not acquired by Runner'
 
@@ -55,8 +67,10 @@ say()
 }
 
 # The failed or cancelled jobs of the latest attempt, one line each:
-# "<job id> <number of failed steps>".
-jobs_jq='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \([.steps[]? | select(.conclusion == "failure")] | length)"'
+# "<job id> none" for a job with no steps and no runner, "<job id> ran"
+# for any other.
+jobs_jq='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(if ((.steps // []) | length) == 0 and (.runner_id // 0) == 0 and (.runner_name // "") == "" then "none" else "ran" end)"'
+ann_jq='.[] | select(.path == ".github" and .annotation_level == "failure") | .message'
 if ! gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" \
 	--jq "$jobs_jq" > "$tmp/jobs" < /dev/null; then
 	say skip "the jobs could not be read"
@@ -64,24 +78,19 @@ if ! gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_p
 fi
 
 n=0
-while read -r job steps rest; do
+while read -r job acq rest; do
 	case $job in '' | *[!0-9]*)
 		say skip "a job line could not be read"
 		exit 0
 		;;
 	esac
-	case $steps in '' | *[!0-9]*)
-		say skip "job $job: its steps could not be read"
-		exit 0
-		;;
-	esac
-	if [ "$steps" -ne 0 ]; then
-		say skip "job $job has a failed step"
+	if [ "$acq" != none ] || [ -n "$rest" ]; then
+		say skip "job $job got a runner or has steps"
 		exit 0
 	fi
 	# A job's id is the id of its check run, which holds the annotations.
 	if ! gh api --paginate "repos/$GH_REPO/check-runs/$job/annotations?per_page=100" \
-		--jq '.[].message' > "$tmp/ann" < /dev/null; then
+		--jq "$ann_jq" > "$tmp/ann" < /dev/null; then
 		say skip "job $job: its annotations could not be read"
 		exit 0
 	fi
@@ -96,8 +105,69 @@ if [ "$n" -eq 0 ]; then
 	say skip "no failed or cancelled job"
 	exit 0
 fi
+
+# The run as it is now: its attempt, workflow, event and branch, one
+# tab-separated line (@tsv escapes a tab or newline inside a value, and the
+# checks below refuse the backslash).
+tab=$(printf '\t')
+run_jq='[.run_attempt, .workflow_id, .event, (.head_branch // "")] | @tsv'
+if ! gh api "repos/$GH_REPO/actions/runs/$id" --jq "$run_jq" \
+	> "$tmp/run" < /dev/null; then
+	say skip "the run could not be read"
+	exit 0
+fi
+IFS=$tab read -r attempt wf event branch rest < "$tmp/run" || true
+case $attempt in '' | *[!0-9]*)
+	say skip "the run could not be read"
+	exit 0
+	;;
+esac
+case $wf in '' | *[!0-9]*)
+	say skip "the run could not be read"
+	exit 0
+	;;
+esac
+if [ "$attempt" -ne 1 ]; then
+	say skip "the run is at attempt $attempt"
+	exit 0
+fi
+case $event in '' | *[!a-z_]*)
+	say skip "the run's event is refused"
+	exit 0
+	;;
+esac
+case $branch in '' | *[!A-Za-z0-9._/-]*)
+	say skip "the run's branch name is refused"
+	exit 0
+	;;
+esac
+if [ -n "${rest:-}" ]; then
+	say skip "the run could not be read"
+	exit 0
+fi
+qbranch=$(printf '%s' "$branch" | sed 's,/,%2F,g')
+
+# A newer run of the same workflow, branch and event: run ids grow, so any
+# listed id above this one is newer.
+if ! gh api "repos/$GH_REPO/actions/workflows/$wf/runs?branch=$qbranch&event=$event&per_page=5" \
+	--jq '.workflow_runs[].id' > "$tmp/runs" < /dev/null; then
+	say skip "the newer runs could not be read"
+	exit 0
+fi
+while read -r other rest; do
+	case $other in '' | *[!0-9]*)
+		say skip "the newer runs could not be read"
+		exit 0
+		;;
+	esac
+	if [ "$other" -gt "$id" ]; then
+		say skip "superseded by run $other"
+		exit 0
+	fi
+done < "$tmp/runs"
+
 if ! gh run rerun "$id" --failed < /dev/null; then
 	say skip "gh run rerun failed"
 	exit 1
 fi
-say rerun "$n job(s) not acquired by a hosted runner, no failed step"
+say rerun "$n job(s) not acquired by a hosted runner, no steps"
