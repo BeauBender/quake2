@@ -275,8 +275,8 @@ gate_serial=""
 # card-close-labels 4, keyboard-sites 3, no-tracked-memory 3, removed-deps
 # 2, doc-links 2, runbook-headings 2, script-imports 1, vendored,
 # safe-names and compat-names under 1. On the M6 host, wallclock-selftests 2
-# (FIX350). tests/check-gate-quick.sh holds the rules for this list.
-gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh"
+# (FIX350). allowed-drift 6 (FIX377). tests/check-gate-quick.sh holds the rules for this list.
+gate_quick="check-runbook-index.sh check-runbook-headings.sh check-runbook-dedupe.sh check-doc-links.sh check-removed-deps.sh check-workflow-pins.sh check-no-tracked-memory.sh check-memory-rules.sh check-compat-names.sh check-safe-names.sh check-script-imports.sh check-vendored.sh check-card-close-labels.sh check-keyboard-sites.sh check-wallclock-selftests.sh check-allowed-drift.sh"
 gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate-parallel.sh check-ios.sh check-ci-map.sh check-identity-env.sh check-pins.sh check-ci-parity.sh check-image-decoder-selftest.sh"
 
 # The harness checks a change cannot affect are left out (TASK227), as a

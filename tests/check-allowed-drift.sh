@@ -15,8 +15,7 @@
 #       repository: a head behind main only on README.md is accepted, one
 #       behind main on src/ is refused;
 #   (e) mutants, each refused.
-# CHECK_ALLOWED_DRIFT_MUTANTS=0 skips (e). ALLOWED_DRIFT_CONFIG names another
-# config file (used by the mutants).
+# ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
 #
 # Usage: tests/check-allowed-drift.sh
 
@@ -91,23 +90,36 @@ names() { # line path
 
 git ls-files > "${T:?}/tracked"
 
-# (b)
-ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
+# (b) the tracked files the list matches (the guard's case matching), then a
+# fixed-string search of each check for each of them (str.find, no pattern),
+# line by line, a comment line left out, and a hit counts when no path
+# character stands before it
+: > "${T:?}/matched"
 while IFS= read -r p; do
-	hit=0
 	while IFS= read -r g; do
-		matches "$p" "$g" && { hit=1; break; }
+		matches "$p" "$g" && { printf '%s\n' "$p" >> "${T:?}/matched"; break; }
 	done < "${T:?}/globs"
-	[ "$hit" = 1 ] || continue
-	while IFS= read -r c; do
-		[ -n "$c" ] || continue
-		exempt "$p" "$c" && continue
-		while IFS= read -r line; do
-			case "$line" in [[:space:]]*"#"* | "#"*) continue ;; esac
-			names "$line" "$p" && { fail "the list matches $p, which $c names"; break; }
-		done < <(grep -F -- "$p" "$c")
-	done < <(grep -lF -- "$p" $(cat "${T:?}/checks"))
 done < "${T:?}/tracked"
+ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
+/usr/bin/python3 -I -c '
+import sys
+paths = open(sys.argv[1]).read().split("\n")[:-1]
+for c in open(sys.argv[2]).read().split("\n")[:-1]:
+    lines = [l for l in open(c, errors="replace").read().split("\n") if not l.lstrip().startswith("#")]
+    for p in paths:
+        for l in lines:
+            i = l.find(p)
+            while i >= 0:
+                if i == 0 or l[i - 1] not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-":
+                    print(p + " " + c)
+                    break
+                i = l.find(p, i + 1)
+            else:
+                continue
+            break' "${T:?}/matched" "${T:?}/checks" > "${T:?}/named" || fail "the search of the checks failed"
+while read -r p c; do
+	exempt "$p" "$c" || fail "the list matches $p, which $c names"
+done < "${T:?}/named"
 
 # (c)
 grep -qxF 'README.md' "${T:?}/globs" || fail "the list lacks README.md"
@@ -134,7 +146,7 @@ out=$(drift README.md)
 out=$(drift src/a.c)
 [ "$out" = src/a.c ] && echo "ok: behind main on src/ is refused" || fail "src/a.c drift gave '$out'"
 
-if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ] && [ "${CHECK_ALLOWED_DRIFT_MUTANTS:-1}" != 0 ]; then
+if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	# (e) each mutant of the list is refused, with the line it must print
 	mutant() { # name pattern sed-expression
 		sed -e "$3" "$CFG" > "${T:?}/m.json"
