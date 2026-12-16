@@ -7,6 +7,8 @@
 # the comment-stripped, whitespace-collapsed body of the function that holds
 # the call, so a reformat or a renamed local passes and a revert fails:
 #
+#  0. each function a rule reads ($held_fns) starts exactly one column-0
+#     "NAME(" line, so a decoy copy above the real one is refused;
 #  1. TASK330: IN_TouchEvent, IN_TouchOverlay and IN_TouchSend each call
 #     IN_TouchShown() before they use the controls (Touch_Down,
 #     Touch_Drawables, Touch_Output);
@@ -113,12 +115,27 @@ body() {
 	flat "${tmpd:?}/body"
 }
 
+# grepto OUT ARGS...: grep ARGS into OUT; no match is fine, an error (exit
+# 2 or more) is reported and sets bad
+grepto() {
+	o=$1
+	shift
+	rc=0
+	grep "$@" > "$o" || rc=$?
+	if [ "$rc" -gt 1 ]; then
+		echo "check-input-sites: grep failed ($rc) reading the held bodies"
+		bad=1
+	fi
+}
+
 # has BODY ERE: the body matches
 has() {
 	printf '%s' "$1" | grep -qE "$2"
 }
 
 id='[A-Za-z_][A-Za-z0-9_]*'
+# the functions whose bodies the rules read (rule 0)
+held_fns='IN_TouchEvent IN_TouchOverlay IN_TouchSend IN_TouchAttach IN_PointerEvent IN_Update IN_HardwareKey IN_Controller_Init'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
@@ -135,6 +152,17 @@ guards='#if defined(__APPLE__) && TARGET_OS_IOS
 check() { # file: prints a line per broken rule, returns 1 if any
 	f=$1
 	bad=0
+
+	# 0. each held function is defined once: a second column-0 "NAME(" line
+	# (a decoy under "#ifdef NEVER_DEFINED" above the real one, say) would
+	# be the body the rules read
+	for fn in $held_fns; do
+		n=$(grep -c "^$fn(" "$f") || true
+		if [ "$n" != 1 ]; then
+			echo "check-input-sites: $fn( starts $n lines in column 0, not exactly one"
+			bad=1
+		fi
+	done
 
 	# 1. the shown state is updated before the controls are used
 	for site in IN_TouchEvent:Touch_Down IN_TouchOverlay:Touch_Drawables IN_TouchSend:Touch_Output; do
@@ -216,21 +244,25 @@ check() { # file: prints a line per broken rule, returns 1 if any
 
 	# 7. no plain dead-code form in a body the rules read
 	# (the bodies are read in one pass, each flattened to a line of its own)
-	awk '
-	/^(IN_TouchEvent|IN_TouchOverlay|IN_TouchSend|IN_TouchAttach|IN_PointerEvent|IN_Update|IN_HardwareKey|IN_Controller_Init)\(/ { on = 1 }
+	if ! awk -v re="^($(printf '%s' "$held_fns" | tr ' ' '|'))[(]" '
+	$0 ~ re { on = 1 }
 	on { print }
-	on && /^}/ { on = 0; print "\001" }' "$f" > "${tmpd:?}/held"
+	on && /^}/ { on = 0; print "\001" }' "$f" > "${tmpd:?}/held"; then
+		echo "check-input-sites: awk failed reading the held bodies"
+		bad=1
+	fi
 	flat "${tmpd:?}/held" | tr '\001' '\n' > "${tmpd:?}/heldflat"
-	held=$(grep -E '(^|[^A-Za-z0-9_])if ?\( ?0 ?\)' "${tmpd:?}/heldflat" | grep -oE '^ ?[A-Za-z0-9_]+' | tr -d ' ' | tr '\n' ' ' | sed 's/ $//') || true
+	grepto "${tmpd:?}/if0" -E '(^|[^A-Za-z0-9_])if ?\( ?0 ?\)' "${tmpd:?}/heldflat"
+	held=$(sed -n 's/^ \{0,1\}\([A-Za-z0-9_][A-Za-z0-9_]*\).*/\1/p' "${tmpd:?}/if0" | tr '\n' ' ' | sed 's/ $//')
 	if [ -n "$held" ]; then
 		echo "check-input-sites: if (0) in $held"
 		bad=1
 	fi
 	# and no preprocessor conditional but the listed guards
 	printf '%s\n' "$guards" > "${tmpd:?}/guards"
-	uncomment "${tmpd:?}/held" | tr '\t' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' -e 's/^# /#/' |
-		grep -E '^#(if|ifdef|ifndef|elif)([^A-Za-z0-9_]|$)' |
-		grep -Fxv -f "${tmpd:?}/guards" > "${tmpd:?}/unlisted" || true
+	uncomment "${tmpd:?}/held" | tr '\t' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' -e 's/^# /#/' > "${tmpd:?}/heldlines"
+	grepto "${tmpd:?}/conds" -E '^#(if|ifdef|ifndef|elif)([^A-Za-z0-9_]|$)' "${tmpd:?}/heldlines"
+	grepto "${tmpd:?}/unlisted" -Fxv -f "${tmpd:?}/guards" "${tmpd:?}/conds"
 	while IFS= read -r line; do
 		echo "check-input-sites: a preprocessor conditional that is not a listed guard: $line"
 		bad=1
@@ -306,6 +338,16 @@ mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(S
 mutant hint-compiled-out '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#ifdef NEVER_DEFINED\
 \1\2\
 #endif/'
+mutant decoy-above-real '/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/
+/^static void$/{N;/\nIN_TouchAttach(/s/^/#ifdef NEVER_DEFINED\
+static void\
+IN_TouchAttach(void)\
+{\
+\tSDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\
+}\
+#endif\
+\
+/;}'
 mutant hidden-by-comment '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\t\/* IN_TouchShown(); *\//'
 
 # equivalent forms must pass
