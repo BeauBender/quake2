@@ -49,7 +49,7 @@ The columns:
 | Game | mods | `s_game_menu/s_mods_action` | opens Mods | - | at once | no change |
 | Load game | (quick save slot) | `s_loadgame_menu/s_loadgame_actions[0]` | `load quick` | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
 | Load game | (save slots) | `s_loadgame_menu/s_loadgame_actions[i + 1]` | `load save<n>` | `server/sv_cmd.c:SV_Loadgame_f` | at once | no change |
-| Save game | (quick save slot) | `s_savegame_menu/s_savegame_actions[0]` | `save save<n>` (`SaveGameCallback`, with the slot's number) | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
+| Save game | (quick save slot) | `s_savegame_menu/s_savegame_actions[0]` | - (refuses: `SaveGameCallback` shows a popup, the slot is reserved for quicksaves, and writes nothing) | - | not a setting | no change |
 | Save game | (save slots) | `s_savegame_menu/s_savegame_actions[i + 1]` | `save save<n>` | `server/sv_cmd.c:SV_Savegame_f` | at once | no change |
 | Mods | mod | `s_mods_menu/s_mods_list` | (choice held for apply) | - | apply | no change |
 | Mods | apply | `s_mods_menu/s_mods_apply_action` | `game <mod>` | `common/filesystem.c:FS_BuildGameSpecificSearchPath` | at once (the server stops, the demo loop starts) | no change |
@@ -113,7 +113,7 @@ The columns:
 | page | item label | key | cvar or command | read | applied today | should |
 |---|---|---|---|---|---|---|
 | Options | effects volume | `s_options_menu/s_options_sfxvolume_slider` | `s_volume` | `client/sound/sdl.c:SDL_Update` (each frame) | at once | no change |
-| Options | OGG volume | `s_options_menu/s_options_oggvolume_slider` | `ogg_volume` | `client/sound/ogg.c:OGG_InitTrackList`; the mixer each frame | at once | no change |
+| Options | OGG volume | `s_options_menu/s_options_oggvolume_slider` | `ogg_volume` | `client/sound/ogg.c:OGG_Read` (each streamed block) | at once | no change |
 | Options | OGG music | `s_options_menu/s_options_oggenable_box` | `ogg_enable` | `client/sound/ogg.c:OGG_Init` (the item calls it, or `OGG_Shutdown`) | at once | no change |
 | Options | OGG playback mode | `s_options_menu/s_options_oggshuffle_box` | `ogg_shuffle` | `client/sound/ogg.c:OGG_Stream` (each frame), `OGG_PlayTrack` | at once | no change |
 | Options | mouse speed | `s_options_menu/s_options_sensitivity_slider` | `sensitivity` | `client/input/sdl3.c:IN_Move` (each frame) | at once | no change |
@@ -266,7 +266,7 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Optimizer | presentation | `s_opt_menu/opt_labels:presentation` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | target | `s_opt_menu/s_opt_target` | `optimize_target` | `client/menu/optimize.c:Opt_Inputs` (at run) | at run | no change |
 | Optimizer | preset name | `s_opt_menu/s_opt_name` | (the name for save and accept) | - | at once | no change |
-| Optimizer | run | `s_opt_menu/s_opt_run` | starts a run (asked twice: `OptRun` arms, then runs) | not traced | at once | no change |
+| Optimizer | run | `s_opt_menu/s_opt_run` | `optimize_target`, then `optimize run <name>` (asked twice: `OptRun` arms, then sets the cvar, runs the command and closes the menu) | `client/menu/optimize.c:Optimize_f` (`Opt_Run`, which reads `optimize_target` in `Opt_Inputs`) | at once | no change |
 | Optimizer | cancel | `s_opt_menu/s_opt_cancel` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
 | Optimizer | review | `s_opt_menu/s_opt_review` | opens Optimizer result | - | at once | no change |
 | Optimizer | flip A and B | `s_opt_menu/s_opt_flip` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |

@@ -23,18 +23,36 @@
 #                            optres_labels;
 #   <page>/<item>            an item a helper adds (TuneAddAction,
 #                            OptAddAction, OptAddField): the helper's first
-#                            argument;
+#                            argument at each call; a call whose first
+#                            argument is not a plain &<identifier> fails;
 #   <page>/<expression>      any other loop, as written in the call (the save
 #                            and load slots, the server list, the address
 #                            book): one row for the whole loop.
 #
-# What it cannot see: an item added any other way than a Menu_AddItem
-# statement at the start of a line (one is refused: any other Menu_AddItem( in
-# a .c file but the definition fails the check); whether an item is built
-# only under some condition (#ifdef, a mod, a platform: the table has a row
-# for each); a new entry of a table the loop of the fourth kind reads (a save
-# slot is one row); and whether the other cells of a row (the cvar, its
-# reader, how it applies) are true: only the key column is compared.
+# It fails closed on what it cannot read:
+#   - any mention of Menu_AddItem in a .c file but the definition that is not
+#     a statement Menu_AddItem(&<page>, <item>); alone on its line;
+#   - a second Menu_AddItem with the page and argument of one of the loops or
+#     helpers above (s_rt_menu and g, s_opt_menu and a, ...): its items would
+#     be read from the first one's table or helper and need no row of their
+#     own, so it must use its own variable;
+#   - a helper the check does not know: a function whose Menu_AddItem adds
+#     one of its own parameters. A new helper would otherwise be one row for
+#     every item it adds, like a loop; name it in the check instead;
+#   - a row of rt_controls or rt_tune whose opening brace is not followed, on
+#     the same line, by its first two strings (or a line with two rows).
+#
+# What it cannot see: an item added through a function other than
+# Menu_AddItem; a helper that adds a local copy of its parameter, not the
+# parameter itself; whether an item is built only under some condition
+# (#ifdef, a mod, a platform: the table has a row for each); a new entry of a
+# table the loop of the fourth kind reads (a save slot is one row); and
+# whether the other cells of a row (the cvar, its reader, how it applies) are
+# true: only the key column is compared.
+#
+# Each run ends with self-tests: three mutated copies of the menu sources (a
+# second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
+# space before its parenthesis) must each fail with their message.
 #
 # Usage: tests/check-menu-audit.sh [menu-source-dir] [table]
 set -eu
@@ -114,14 +132,33 @@ if [ -z "$npri" ]; then
 	exit 1
 fi
 
-# every Menu_AddItem( of a .c file: a statement (page TAB argument) or the definition
+# every mention of Menu_AddItem in a .c file: a statement (page TAB argument
+# TAB enclosing function TAB 1 when the argument is one of its parameters TAB
+# file:line), or BAD; and every call of a known helper that is not
+# helper(&<identifier>, ...
 : > "$tmpd/sites"
 for f in "$dir"/*.c; do
 	awk -v f="$f" '
-	/Menu_AddItem\(/ {
+	/^[A-Za-z_]/ && /[A-Za-z_0-9][ \t]*\(/ && !/;[ \t]*$/ {
+		s = $0
+		sub(/[ \t]*\(.*$/, "", s)
+		sub(/^.*[^A-Za-z_0-9]/, "", s)
+		fname = s
+		params = $0
+		sub(/^[^(]*\(/, "", params)
+		inparams = ($0 !~ /\)/)
+		next
+	}
+	inparams { params = params " " $0; if ($0 ~ /\)/) { inparams = 0 } }
+	/(TuneAddAction|OptAddAction|OptAddField)/ && !/^(TuneAddAction|OptAddAction|OptAddField)\(/ {
+		if ($0 !~ /^[ \t]*(TuneAddAction|OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
+			printf "BAD\t%s:%d: %s\n", f, FNR, $0
+		}
+	}
+	/Menu_AddItem/ {
 		if ($0 ~ /^Menu_AddItem\(menuframework_s \*menu, void \*item\)$/) { next }
 		s = $0
-		if (s !~ /^[ \t]*Menu_AddItem\(&[A-Za-z_][A-Za-z_0-9]*, .*\);[ \t]*$/) {
+		if (s !~ /^[ \t]*Menu_AddItem\(&[A-Za-z_][A-Za-z_0-9]*, .*\);[ \t]*$/ || s ~ /Menu_AddItem.*Menu_AddItem/) {
 			printf "BAD\t%s:%d: %s\n", f, FNR, s
 			next
 		}
@@ -132,13 +169,62 @@ for f in "$dir"/*.c; do
 		arg = s
 		sub(/^[^,]*, */, "", arg)
 		sub(/^\(void \*\) */, "", arg)
-		printf "%s\t%s\n", page, arg
+		id = arg
+		sub(/^[&( \t]*/, "", id)
+		sub(/[^A-Za-z_0-9].*$/, "", id)
+		isparam = (id != "" && (" " params " ") ~ ("[^A-Za-z_0-9]" id "[^A-Za-z_0-9]"))
+		printf "%s\t%s\t%s\t%d\t%s:%d\n", page, arg, fname, isparam, f, FNR
 	}' "$f" >> "$tmpd/sites"
 done
 
 bad=0
 if grep -q '^BAD	' "$tmpd/sites"; then
-	sed -n 's/^BAD	/check-menu-audit: not a Menu_AddItem statement it can read: /p' "$tmpd/sites"
+	sed -n 's/^BAD	/check-menu-audit: not a Menu_AddItem statement or helper call it can read: /p' "$tmpd/sites"
+	bad=1
+fi
+grep -v '^BAD	' "$tmpd/sites" > "$tmpd/stmts" || :
+
+# the pairs whose items come from a table or a helper, not from the argument
+printf '%s\t%s\n' \
+	s_keys_menu '&s_keys_actions[i]' \
+	s_multiplayer_keys_menu '&s_multiplayer_keys_actions[i]' \
+	s_controller_buttons_menu '&s_controller_buttons_actions[i]' \
+	s_controller_alt_buttons_menu '&s_controller_alt_buttons_actions[i]' \
+	s_rt_menu g s_tune_menu g s_opt_menu l s_optres_menu a \
+	s_tune_menu a s_opt_menu a s_opt_menu f > "$tmpd/special"
+cut -f1,2 "$tmpd/stmts" | sort | uniq -d | grep -Fx -f "$tmpd/special" > "$tmpd/dup" || :
+while IFS='	' read -r page arg; do
+	echo "check-menu-audit: a second Menu_AddItem(&$page, $arg): its items would need no row; give it its own variable or name it in the check"
+	bad=1
+done < "$tmpd/dup"
+
+# a helper: a function whose Menu_AddItem adds one of its parameters
+while IFS='	' read -r page arg func isparam loc; do
+	[ "$isparam" = 1 ] || continue
+	case "$func|$page|$arg" in
+	"TuneAddAction|s_tune_menu|a"|"OptAddAction|s_opt_menu|a"|"OptAddField|s_opt_menu|f") ;;
+	*)
+		echo "check-menu-audit: a helper the check does not know: $func adds its parameter $arg to $page ($loc); name it in the check"
+		bad=1 ;;
+	esac
+done < "$tmpd/stmts"
+
+# rt_controls and rt_tune: a line with a brace has one row's opener and its two strings
+for t in rt_controls rt_tune; do
+	awk -v name="$t" -v f="$dir/vidrules.c" '
+	$0 ~ "^static const vidrt_control_t " name "\\[\\] = \\{" { on = 1; next }
+	on && /^};/ { on = 0 }
+	on {
+		s = $0
+		gsub(/\/\*.*\*\//, "", s)
+		n = gsub(/\{/, "{", s)
+		if (n > 1 || (n == 1 && s !~ /^[ \t]*\{ *"[^"]*", *"[^"]*"/)) {
+			printf "check-menu-audit: a row of %s it cannot read (its strings must follow the brace on its line): %s:%d: %s\n", name, f, FNR, $0
+		}
+	}' "$dir/vidrules.c"
+done > "$tmpd/rtbad"
+if [ -s "$tmpd/rtbad" ]; then
+	cat "$tmpd/rtbad"
 	bad=1
 fi
 
@@ -150,7 +236,7 @@ addkeys() {
 	done >> "$tmpd/code"
 }
 
-grep -v '^BAD	' "$tmpd/sites" | while IFS='	' read -r page arg; do
+cut -f1,2 "$tmpd/stmts" | while IFS='	' read -r page arg; do
 	case "$page|$arg" in
 	"s_keys_menu|&s_keys_actions[i]")
 		bindlabels bindnames | sed 's/^/bindnames:/' | addkeys "$page" ;;
@@ -204,8 +290,35 @@ if [ -n "$(comm -3 "$tmpd/code.s" "$tmpd/rows.u")" ]; then
 	bad=1
 fi
 
+# selfcase NAME FILE TEXT MESSAGE: a copy of the sources with TEXT appended
+# to FILE must fail with MESSAGE
+nself=0
+selfcase() {
+	rm -rf "${tmpd:?}/self"
+	cp -R "$dir" "${tmpd:?}/self"
+	printf '%s\n' "$3" >> "${tmpd:?}/self/$2"
+	rc=0
+	MENU_AUDIT_SELFTEST=1 sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
+		echo "check-menu-audit: self-test $1 did not fail with: $4 (rc $rc)"
+		sed 's/^/  | /' "$tmpd/self.out"
+		bad=1
+	fi
+	nself=$((nself + 1))
+}
+if [ -z "${MENU_AUDIT_SELFTEST:-}" ]; then
+	nl='
+'
+	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *a = &s_opt_more[0];${nl}${nl}	Menu_AddItem(&s_opt_menu, (void *)a);${nl}}" \
+		'a second Menu_AddItem(&s_opt_menu, a)'
+	selfcase new-helper videomenu.c "${nl}static void${nl}TuneAddSlider(menuaction_s *x, int y)${nl}{${nl}	Menu_AddItem(&s_tune_menu, (void *)x);${nl}}" \
+		'a helper the check does not know: TuneAddSlider adds its parameter x'
+	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_opengl_menu, (void *)&s_new_box);${nl}}" \
+		'not a Menu_AddItem statement or helper call it can read'
+fi
+
 if [ "$bad" -ne 0 ]; then
 	echo "check-menu-audit: FAIL"
 	exit 1
 fi
-echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row"
+echo "check-menu-audit: ok, $(wc -l < "$tmpd/code.s" | tr -d ' ') menu items, each with one row; $nself self-tests refused"
