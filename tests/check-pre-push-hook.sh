@@ -40,8 +40,12 @@ export LC_ALL=C
 
 # The gate (scripts/test.sh) runs this check once, under check-identity-env's
 # hostile git environment, which unsets this variable for its run (TASK305);
-# CI and a run by hand have it unset and run every case here.
-if [ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" = 1 ] && [ -x tests/check-identity-env.sh ]; then
+# CI and a run by hand have it unset and run every case here. The gate sets
+# it only when check-identity-env.sh is among the checks it runs (FIX307),
+# and the hand-off also needs that check to run this one (its loop names
+# it): a check-identity-env that does not runs every case here.
+if [ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" = 1 ] && [ -x tests/check-identity-env.sh ] &&
+	grep -q '^for check in .*tests/check-pre-push-hook\.sh; do$' tests/check-identity-env.sh; then
 	echo "check-pre-push-hook: ok (left to check-identity-env in this gate, which runs every case under a hostile git environment)"
 	exit 0
 fi
