@@ -21,7 +21,7 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 ## The duplicate-body detector (segment 10.28)
 
 - **Sources:** every `.metal` file under `src/client/refresh/metal/`, each header one includes (its own includes
-  followed) and every `common/*.h`, so a header no shader reaches yet is read: 22 shader files and 30 headers today.
+  followed) and every `common/*.h`, so a header no shader reaches yet is read: 22 shader files and 31 headers today.
   An `#include` whose path, normalized, starts with `..` or `/` leaves the metal directory: it is refused by its own
   line (`dup: an #include leaves the metal directory, not followed: <file>: "<path>"`) and not followed (FIX260).
 - **Functions:** a definition's head is a function's by its shape, a `(` (outside `__attribute__((...))`) before
@@ -42,8 +42,8 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 
   So a copy with renamed locals hashes the same, and a copy that calls another function or uses another constant
   does not.
-- **Hashes:** a body of 4 or more statements is hashed whole (246 today). Every run of 8 consecutive statements of
-  any body is hashed too (1759 today), so a block copied into a larger function is found.
+- **Hashes:** a body of 4 or more statements is hashed whole (247 today). Every run of 8 consecutive statements of
+  any body is hashed too (1770 today), so a block copied into a larger function is found.
 - **Parameters:** two equal hashes count only when every parameter they use has the same place in both
   signatures. So `f(a, b)` and the same text with `a` and `b` swapped in the signature are no pair, while a copy
   with renamed parameters is. The places are compared only when the two parameter lists are the same but for the
@@ -77,21 +77,21 @@ functions with different parameter lists use at swapped places.
 Each mutant is refused by its own line alone, and each control passes (`RM_CHECK_VERBOSE=1`):
 
 ```
-  duplicate-body mutant copy: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
-  duplicate-body mutant renamed: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
+  duplicate-body mutant copy: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 177, 1 hash)
+  duplicate-body mutant renamed: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 177, 1 hash)
   duplicate-body mutant run: dup: a repeated run of 8 statements: common/rm_rtao_stages.h:rm_rtao_px = rm_rtshadow_rs.metal:rm_rtao_fresh_run (lines 87 and 181, 4 hashes)
   duplicate-body mutant gone: dup: a listed pair is gone, strike it off dup_known: common/mtl_rtm_math.h:mtl_rtm_bits = common/mtl_rtt_math.h:mtl_rtt_bits
-  duplicate-body mutant grown: dup: dup_known holds 45 lines, not dup_cap's 44: the list never grows, and dup_cap is lowered with each line struck off
+  duplicate-body mutant grown: dup: dup_known holds 42 lines, not dup_cap's 41: the list never grows, and dup_cap is lowered with each line struck off
   duplicate-body control swapped: passes
   duplicate-body control swaprun: passes
-  duplicate-body mutant addparam: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_added_term (lines 93 and 177, 1 hash)
-  duplicate-body mutant header: dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (lines 4 and 93, 1 hash)
-  duplicate-body mutant rtdirrun: dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (lines 404 and 178, 2 hashes)
+  duplicate-body mutant addparam: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_added_term (lines 95 and 177, 1 hash)
+  duplicate-body mutant header: dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (lines 4 and 95, 1 hash)
+  duplicate-body mutant rtdirrun: dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (lines 410 and 178, 2 hashes)
   duplicate-body mutant dupkey: dup: a dup_known key is listed twice: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term | twice
-  duplicate-body mutant structret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
-  duplicate-body mutant swallow: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 185, 1 hash)
-  duplicate-body mutant enumret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 177, 1 hash)
-  duplicate-body mutant structdef: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 93 and 179, 1 hash)
+  duplicate-body mutant structret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 177, 1 hash)
+  duplicate-body mutant swallow: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 185, 1 hash)
+  duplicate-body mutant enumret: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 177, 1 hash)
+  duplicate-body mutant structdef: dup: a repeated function body: common/rm_rts_stages.h:rm_rts_px_term = rm_rtshadow_rs.metal:rm_rts_fresh_term (lines 95 and 179, 1 hash)
   duplicate-body mutant include: dup: an #include leaves the metal directory, not followed: rm_rtshadow_rs.metal: "../rm_fresh_outside.h"
 ```
 
@@ -148,8 +148,9 @@ check-ref-metal: the duplicate-body mutant (include) is refused by another line 
 check-ref-metal: the duplicate-body check refused 9 of its 13 mutants
 ```
 
-On the tree the shape rule changes nothing: both `rs.py`s count 20 shader files and 30 headers, 233 bodies and
-1835 runs of 8, 44 repeated pairs.
+On the tree the shape rule changes nothing: both `rs.py`s count 22 shader files and 31 headers, 247 bodies and
+1770 runs of 8, 41 repeated pairs (measured at the merge of FIX260 into TASK266; 20 and 30, 233 and 1835, 44 when
+FIX260 came in).
 
 ### The allowlist: 41 pairs, `dup_cap` 41
 
@@ -211,9 +212,9 @@ change frames. So each one moves only with a pin run, under a card of its own.
 | 36 | `rm_rtsun.metal:rm_rtsun_up` | `rm_rtwater.metal:rm_rtw_up` | the upsample's four taps in two effects' kernels (as rm_rts_up = rm_rtsun_up) |
 | 37 | `rm_rtwater.metal:rm_rtw_denoise_lo` | `rm_rtwdenoise.metal:rm_rtw_denoise` | the water's 3 x 3 blur (mtl_rtd_rweight's) at the traced and the drawn size, two kernels in two units |
 | 38 | `rm_rtwater.metal:rm_rtw_rgba` | `rm_shaders.metal:rm_rgba` | the float4 to mtl_rgba_t adapter of two units (as rm_gb_rgba = rm_rts_rgba) |
-| 39 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ss_px` | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the traces keep their loops' own (segment (e) pins the loops' helpers); TASK25 moved the loops out of the kernels into rm_rtw_ss_px and rm_rtw_ws_px |
-| 40 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ws_px` | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_ss_px) |
-| 41 | `rm_rtwater.metal:rm_rtw_ss_px` | `rm_rtwater.metal:rm_rtw_ws_px` | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show (its comment); segment (e) pins each loop's helpers |
+| 39 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ss_px` | the screen position of a hit and its viewport test; rm_rtw_ss_at is the first hit's, the pixel helpers keep their loops' own (segment (e) pins the loops' helpers); TASK25 moved it out of rm_rtw_trace |
+| 40 | `rm_rtwater.metal:rm_rtw_ss_at` | `rm_rtwater.metal:rm_rtw_ws_px` | the screen position of a hit (as rm_rtw_ss_at = rm_rtw_ss_px); TASK25 moved it out of rm_rtw_trace_ws |
+| 41 | `rm_rtwater.metal:rm_rtw_ss_px` | `rm_rtwater.metal:rm_rtw_ws_px` | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws |
 
 ## Menu reads of renderer cvars (segment 10.29)
 
@@ -232,13 +233,16 @@ change frames. So each one moves only with a pin run, under a card of its own.
 - **Reads that pass:** a read that is the whole argument of its own cvar's reader, defined in a
   `common/rm_*_reader.h` (`rm_fx_read` for `r_metalfx`, `rm_dn_read` for `r_rt_denoiser`, `rm_ao_read` for
   `r_rt_ao`), is the renderer's own reader and passes. The check fails if those headers define a reader it has no
-  cvar for, or lack one it names. One passes today, `videomenu.c`'s `r_rt_ao` (FIX260); otherwise the menu reaches
-  the readers through `VidRules_ScalerIndex`, `VidRules_DenoiserIndex` and `OptSearch_PlayerScaler`.
+  cvar for, or lack one it names. None passes today: FIX260 read `videomenu.c`'s `r_rt_ao` through `rm_ao_read`,
+  and FIX270 moved that read into `VidRules_AOOn` (`vidrules.c`), whose `rm_ao_read` takes the value after the A/B
+  side and the presentation, not a cvar read. The menu reaches the readers through `VidRules_ScalerIndex`,
+  `VidRules_DenoiserIndex`, `VidRules_AOOn` and `OptSearch_PlayerScaler`.
 - **The rule:** every other read is counted per cvar and file. The count must equal `menu_exempt`'s count for that
   cvar and file, and every line of the list gives a reason. A new read is refused, even of a cvar already on the
-  list. So is a count left above the reads, which must be lowered or struck off. 113 reads today, 18 of
-  them `(by-name)` in `videomenu.c`: 15 table rows, and the color light, bloom and dynamic light rows, which read
-  `Cvar_Get(cv, ...)->value` of `VidRules_Cvar`'s name.
+  list. So is a count left above the reads, which must be lowered or struck off. 118 reads today, 17 of
+  them `(by-name)` in `videomenu.c`: 16 table rows (TASK266's debug views and TASK175's scaler step among them), and
+  the color light row, which reads `Cvar_Get(cv, ...)->value` of `VidRules_Cvar`'s name (TASK335 took out the
+  bloom and dynamic light rows).
 
 ### What it misses
 
@@ -255,18 +259,18 @@ change frames. So each one moves only with a pin run, under a card of its own.
 ### Mutants
 
 ```
-  menu-reader mutant newcvar: menu: videomenu.c reads r_rt_sunscale 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant again: menu: videomenu.c reads r_presentation 13 times (lines 386, 411, 790, 910, 1024, 1182, 1215, 1408, 1638, 1702, 1712, 1830, 2683), 12 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant getval: menu: optimize.c reads r_rt_sun 1 time (line 739), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant getname: menu: videomenu.c reads (by-name) 18 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2188, 2197, 2206, 2683), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant findval: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant derefget: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant indexget: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant cached: menu: videomenu.c reads r_vsync 3 times (lines 623, 2280, 2683), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant deref: menu: videomenu.c reads r_vsync 3 times (lines 623, 2280, 2683), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant member: menu: videomenu.c reads r_rt_sun 1 time (line 2683), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant byname: menu: videomenu.c reads (by-name) 18 times (lines 359, 393, 541, 947, 1000, 1034, 1050, 1146, 1646, 1697, 1703, 1722, 1888, 1901, 2188, 2197, 2206, 2683), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
-  menu-reader mutant wrongreader: menu: vidrules.c reads r_rt_denoiser 1 time (line 1384), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant newcvar: menu: videomenu.c reads r_rt_sunscale 1 time (line 2934), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant again: menu: videomenu.c reads r_presentation 14 times (lines 408, 427, 817, 937, 1051, 1209, 1242, 1435, 1854, 1918, 1928, 2046, 2736, 2934), 13 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant getval: menu: optimize.c reads r_rt_sun 1 time (line 1074), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant getname: menu: videomenu.c reads (by-name) 18 times (lines 345, 380, 395, 396, 570, 974, 1027, 1061, 1149, 1173, 1862, 1913, 1919, 1938, 2104, 2166, 2446, 2934), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant findval: menu: videomenu.c reads r_rt_sun 1 time (line 2934), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant derefget: menu: videomenu.c reads r_rt_sun 1 time (line 2934), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant indexget: menu: videomenu.c reads r_rt_sun 1 time (line 2934), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant cached: menu: videomenu.c reads r_vsync 3 times (lines 652, 2518, 2934), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant deref: menu: videomenu.c reads r_vsync 3 times (lines 652, 2518, 2934), 2 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant member: menu: videomenu.c reads r_rt_sun 1 time (line 2934), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant byname: menu: videomenu.c reads (by-name) 18 times (lines 345, 380, 395, 396, 570, 974, 1027, 1061, 1149, 1173, 1862, 1913, 1919, 1938, 2104, 2166, 2446, 2934), 17 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
+  menu-reader mutant wrongreader: menu: vidrules.c reads r_rt_denoiser 1 time (line 1938), 0 exempt: a read of a renderer cvar not through a common/rm_*_reader.h reader
   menu-reader mutant stale: menu: videomenu.c reads r_metalfx_interp 0 times, menu_exempt says 1: lower its count or strike it off
   menu-reader mutant dupkey: menu: a menu_exempt key is listed twice: r_rt_sunscale videomenu.c 1 | twice
   menu-reader control reader: passes, 1 read through a reader
@@ -294,15 +298,15 @@ Against the program before this rework, with its count of 14, `getname`, `findva
 `member`, `wrongreader` and `otherfile` each fail the check. With an existing count off by one, or the program
 failing or writing no counts, the check fails too.
 
-### The exempt list: 33 lines, 113 reads
+### The exempt list: 34 lines, 118 reads
 
 | Cvar | File | Reads | Why it is allowed |
 | --- | --- | --- | --- |
 | `(by-name)` | `menu.c` | 2 | the generic slider's value text, any cvar a slider names |
-| `(by-name)` | `optimize.c` | 1 | the optimizer's preset rows take each preset cvar's string as row A (VidRules_PresetCvar), checked by RTPreset_ValueOk; no rule is applied (as rtpreset.c's) |
-| `(by-name)` | `qmenu.c` | 3 | the generic slider's value, any cvar a slider names (the menu framework): drawn, keyed and, since TASK175, pressed with the pointer |
-| `(by-name)` | `rtpreset.c` | 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar), the overrides and the preset's values alike; no rule is applied |
-| `(by-name)` | `videomenu.c` | 18 | 15 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27; the tuning page's r_metalfx row steps through VidRules_ScalerIndex, which returns rm_fx_read, TASK175), or is the row's shown value; 3 are the color light, bloom and dynamic light rows (VidRules_Cvar, gl3, gl4 and vk cvars, r_bloom for gl4), each the item's shown value, with no ref_metal reader |
+| `(by-name)` | `optimize.c` | 1 | TASK332's result screen shows each preset cvar's string (VidRules_PresetCvar) as the player's side; no rule is applied |
+| `(by-name)` | `qmenu.c` | 3 | the generic slider's value, any cvar a slider names (the menu framework; TASK175's press on a slider) |
+| `(by-name)` | `rtpreset.c` | 7 | the RT presets save, compare and print each preset cvar as a string (VidRules_PresetCvar, and TASK332's overrides); no rule is applied |
+| `(by-name)` | `videomenu.c` | 17 | 16 are the RT and tuning tables' rows (VidRules_RTControl, c->cvar, e->cvar, p->cvar, the debug views, TASK266's VidRules_ViewSwitch and VidRules_ViewCvar into VidRules_ViewAsked, and TASK175's scaler step through VidRules_ScalerIndex): each goes into a VidRules_* function, mirrored ones held by the parity tests (segments 10.25 to 10.27), or is the row's shown value; 1 is the color light row (VidRules_Cvar, a gl3 cvar; TASK335 took out the gl4 and vk bloom and dynamic light rows), the item's shown value, with no ref_metal reader |
 | `r_anisotropic` | `videomenu.c` | 4 | gl_anisotropic: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader |
 | `r_consolescale` | `videomenu.c` | 1 | the UI scale item compares the scales with each other; no renderer rule |
 | `r_hdr` | `optimize.c` | 1 | into VidRules_Hdr (mirror_exempt's reason: its PEAK branch tests hdr != 1.0f itself, the rule of the tagged HdrInForce) |
@@ -321,12 +325,13 @@ failing or writing no counts, the check fails too.
 | `r_mode` | `videomenu.c` | 3 | the mode item's shown value (GetModePos); no renderer rule |
 | `r_msaa_samples` | `videomenu.c` | 4 | gl_msaa_samples: the item's shown value and Apply's compare with it; a gl renderer's cvar, no ref_metal reader |
 | `r_presentation` | `optimize.c` | 1 | into the optimizer's search and VidRules_Hdr; the presentation's overlay is held by rm_pres_parity_test.c (segment 10.25) |
-| `r_presentation` | `videomenu.c` | 12 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), and the tuning page's open value |
-| `r_rt_ab` | `videomenu.c` | 1 | the A/B harness's spec string, shown as which side the tuning page edits; no renderer rule |
+| `r_presentation` | `videomenu.c` | 13 | into VidRules_* functions over the presentation, held by rm_pres_parity_test.c (segment 10.25), VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), and the tuning page's open value |
+| `r_rt_ab` | `videomenu.c` | 4 | the A/B harness's spec string, shown as which side the tuning page edits, and into VidRules_AOOn (tagged mirror of rm_rtao_on, FIX270), which parses it with the renderer's common/rm_ab_value.h; TASK266: into VidRules_EffectsWanted and VidRules_ViewAsked (the scaler and the accumulation row), which read it as VidRules_AOOn does |
+| `r_rt_ao` | `videomenu.c` | 1 | into VidRules_AOOn (FIX270), tagged mirror of rm_rtao_on over RM_Effect's overlays (the A/B side, then the presentation), which reads the result through rm_ao_read |
 | `r_rt_ao_rays` | `videomenu.c` | 2 | through VidRules_AORaysIndex, tagged mirror of rm_rtao_rays |
 | `r_rt_ao_scale` | `videomenu.c` | 2 | through VidRules_AOScaleIndex, tagged mirror of rm_rtao_div |
 | `r_rt_available` | `optimize.c` | 1 | written by the renderer's gate (rm_main.c, "1" or "0"), read back |
-| `r_rt_available` | `videomenu.c` | 12 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items |
+| `r_rt_available` | `videomenu.c` | 13 | written by the renderer's gate (rm_main.c, "1" or "0"), read back to grey the RT items |
 | `r_rt_denoiser` | `videomenu.c` | 4 | through VidRules_DenoiserIndex, tagged mirror of rm_dn_of (rm_dn_read), and DenoiserValue's empty-string default |
 | `r_rt_water` | `videomenu.c` | 1 | through VidRules_WaterOn, tagged mirror of rm_rtw_on |
 | `r_rt_water_hits` | `videomenu.c` | 2 | through VidRules_WaterHitsIndex, tagged mirror of rm_rtw_hits |
@@ -335,16 +340,20 @@ failing or writing no counts, the check fails too.
 The classes:
 
 - **Menu-only.** The item's shown value, or Apply's compare with it: the UI scales, the mode, vsync, anisotropy,
-  MSAA, the interpolation switch and the A/B spec. No `ref_metal` reader applies to these.
+  MSAA, the interpolation switch and the A/B spec's shown side. No `ref_metal` reader applies to these.
 - **Written by the renderer and read back.** `r_rt_available`, `r_metalfx_modes` and `r_hdr_headroom`.
-- **Through a tagged mirror held by the parity test.** The `VidRules_*` index functions of segment 10.27, and the
-  presentation of segment 10.25.
+- **Through a tagged mirror held by the parity test.** The `VidRules_*` index functions of segment 10.27,
+  `VidRules_AOOn` (FIX270), and the presentation of segment 10.25. `r_rt_ab`'s other reads go into `VidRules_AOOn`,
+  `VidRules_EffectsWanted` and `VidRules_ViewAsked` (TASK266), held against the renderer's readers by
+  `rm_reader_parity_test.c` (segment 10.26).
 - **Read through the renderer's reader in another function.** `optimize.c`'s `r_metalfx`, a raw read when the check
   came in, goes through `OptSearch_PlayerScaler` since FIX254, which returns `rm_fx_read`.
 - **One known split when the check came in**, closed by FIX260:
   - `videomenu.c`'s `r_rt_ao != 0`, which greyed the AO trace size and rays lists. It read a NaN or infinite
     switch as on, while the renderer's `rm_rt_wanted` reads it as off. This card found it and reported it; FIX260
     reads it through `rm_ao_read` (`common/rm_ao_reader.h`), as `rm_rtao_on` does, and struck its exempt line.
+    FIX270 then moved the read into `VidRules_AOOn`, the tagged mirror of `rm_rtao_on` (the A/B side, then the
+    presentation, then `rm_ao_read`), so `r_rt_ao videomenu.c 1` is back on the list with that reason.
 
 ## Results
 
@@ -355,9 +364,10 @@ The classes:
 10.29	; 10 menu files, 109 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 33 lines, 14 mutants refused, 2 controls passed
 ```
 
-And after FIX260 and the merge of main (TASK25's water and sun, TASK175's menu reads), with the lists above:
+And after FIX260, FIX270, TASK266 and the merges of main (TASK25's water and sun, TASK175's, TASK332's and
+TASK335's menu changes), with the lists above, at the merge of FIX260 into TASK266:
 
 ```
-10.28	; 22 shader files and 30 headers, 246 bodies and 1759 runs of 8 hashed, 41 repeated pairs, 41 on dup_known (dup_cap 41), 13 mutants refused, 3 controls passed
-10.29	; 10 menu files, 113 reads of an r_* cvar or of a name not a literal, 1 through a reader, all on menu_exempt's 33 lines, 14 mutants refused, 2 controls passed
+10.28	; 22 shader files and 31 headers, 247 bodies and 1770 runs of 8 hashed, 41 repeated pairs, 41 on dup_known (dup_cap 41), 13 mutants refused, 3 controls passed
+10.29	; 10 menu files, 118 reads of an r_* cvar or of a name not a literal, 0 through a reader, all on menu_exempt's 34 lines, 14 mutants refused, 2 controls passed
 ```
