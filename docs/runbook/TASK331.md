@@ -116,11 +116,16 @@ by the orchestrator.
   `*.tmp`, cancelled and not under way; the same command again writes three and skips two), `upscale_cmd_last_text`
   (a refusal, then a run's end text with the hint, then the refusal of a second line during a run),
   `upscale_cmd_plan` (count and bytes with and without force, at 2x and 4x; no file written, no run started;
-  free space not known for a missing directory).
+  free space not known for a missing directory), `upscale_cmd_long_gamedir_refusal_whole` (a write directory
+  over 1000 bytes: the git-tree refusal kept for the page ends with its own end, as the refusal is formatted
+  into a buffer the size of the kept text and not through `va`'s 1024 bytes).
 - `tests/menu/menukey_test.c` (`tests/check-video-menu.sh`): `test_upscale_pages`, with the run's calls
   defined in the test: the confirm text, Start greyed with its reason when short of space (and Enter on it does
   nothing), Start's command and the progress page, Escape during a run cancels and stays, Escape after it goes
-  back, the three items greyed with the reason during a run and ungreyed after.
+  back, the three items greyed with the reason during a run and ungreyed after. `Draw_CharScaled` keeps the
+  letters drawn and the test sets `CL_UpscaleLast`'s text, so the page's own text is checked: "starting..."
+  before the line has run, the end text after a cancel, and a refusal when the line ran and started no run
+  (the page's line-count condition replaced by `if (1)` fails two checks).
 
 ### Slice B proof
 
