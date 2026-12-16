@@ -16,6 +16,8 @@
 #           check runs once and is printed once, the quick ones first, and
 #           no other check starts before both quick ones have ended; the
 #           same with GATE_JOBS=1;
+#   noleak  under a run that has GATE_QUICK set, no check sees it (a fake
+#           prints ${GATE_QUICK-unset}; FIX304);
 #   red     scripts/test.sh, on a copy of the gate's layout whose checks are
 #           fakes (one for each name of its quick and first lists and
 #           check-zz.sh), one quick check failing and every other check a
@@ -143,7 +145,7 @@ bounded() {
 # fake <file> <kind> <status> [<sleep>]: a fake check that logs its start
 # and end to $GQ_EVENTS, sleeps, and exits with <status>
 fake() {
-	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
+	printf '#!/bin/sh\necho "start %s ${0##*/}" >> "$GQ_EVENTS"\necho "gt ${GATE_TIMES-unset}" >> "$GQ_EVENTS"\necho "gq ${GATE_QUICK-unset}" >> "$GQ_EVENTS"\nsleep %s\necho "end %s ${0##*/}" >> "$GQ_EVENTS"\necho "output of ${0##*/}"\nexit %s\n' \
 		"$2" "${4:-0}" "$2" "$3" > "$1"
 	chmod +x "$1"
 }
@@ -221,6 +223,16 @@ c_union() {
 		_uq=$(awk '/^end quick /{e++} /^start slow /{if (e < 2) bad = 1} END {print bad + 0}' "$d/events")
 		[ "$_uq" = 0 ] || { say "union: GATE_JOBS=$_uj: a slow check started before the quick stage ended"; return 1; }
 	done
+}
+
+# ---- noleak --------------------------------------------------------------
+# GATE_QUICK is the scheduler's own: under a run that has it set, no check
+# sees it (FIX304)
+c_noleak() {
+	union_run 3
+	[ "$rc" -eq 0 ] || { say "noleak: the scheduler gave status $rc"; return 1; }
+	[ "$(grep -c '^gq ' "$d/events")" -eq 5 ] || { say "noleak: not every check recorded GATE_QUICK"; return 1; }
+	if grep '^gq ' "$d/events" | grep -vqx 'gq unset'; then say "noleak: a check saw GATE_QUICK"; return 1; fi
 }
 
 # ---- red -----------------------------------------------------------------
@@ -735,7 +747,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
+for c in list whole union noleak red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -769,6 +781,7 @@ mutant moved-to-slow red RED "$TESTSH" 'gate_quick="check-runbook-index.sh ' 'ga
 mutant quick-unset red RED "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK='
 mutant no-stop red REDSCHED "$SCHED" '		if [ "$_gnf" -ne 0 ]; then' '		if false; then'
 mutant quick-twice union SCHED "$SCHED" '		if gate_in "$_gquick" "${_gc##*/}"; then continue; fi' '		:'
+mutant quick-leak noleak SCHED "$SCHED" '	unset GATE_QUICK' '	export GATE_QUICK'
 mutant overlap-allowed overlap SCHED "$SCHED" '		if gate_in "$_gserial $_gfirst" "$_gw"; then' '		if false; then'
 mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="$gate_quick check-x.sh"'
 # the gate's record (TASK312)
@@ -806,4 +819,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
