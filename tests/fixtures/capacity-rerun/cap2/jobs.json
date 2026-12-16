@@ -1,4 +1,4 @@
 {"total_count":2,"jobs":[
-{"id":21,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"failure","steps":[]},
-{"id":22,"name":"invariants_macos (fast)","status":"completed","conclusion":"cancelled","steps":[]}
+{"id":21,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"failure","runner_id":0,"runner_name":"","steps":[]},
+{"id":22,"name":"invariants_macos (fast)","status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}
 ]}

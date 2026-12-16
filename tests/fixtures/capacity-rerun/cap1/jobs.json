@@ -1,5 +1,5 @@
 {"total_count":3,"jobs":[
 {"id":10,"name":"harness_select","status":"completed","conclusion":"success","steps":[{"name":"Select","conclusion":"success"}]},
-{"id":11,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"failure","steps":[]},
-{"id":12,"name":"invariants_macos (harness)","status":"completed","conclusion":"skipped","steps":[]}
+{"id":11,"name":"build_macos_aarch64 (macos)","status":"completed","conclusion":"failure","runner_id":0,"runner_name":"","steps":[]},
+{"id":12,"name":"invariants_macos (harness)","status":"completed","conclusion":"skipped","runner_id":0,"runner_name":"","steps":[]}
 ]}

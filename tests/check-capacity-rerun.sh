@@ -1,8 +1,10 @@
 #!/bin/sh
 # Invariant (PERF9): .github/scripts/capacity-rerun.sh re-runs a CI run only
 # when every failed or cancelled job of it failed because no hosted runner
-# took it (no failed step, the "was not acquired by Runner" annotation), and
-# then exactly once; any other failure, and any doubt, is not re-run.
+# took it (no steps, no runner, the "was not acquired by Runner" annotation
+# at path ".github" of level failure), the run is still at attempt 1 and no
+# newer run of its workflow, branch and event exists, and then exactly
+# once; any other failure, and any doubt, is not re-run.
 #
 #   cases     against a stub gh first on PATH, which serves the API reads
 #             from tests/fixtures/capacity-rerun/<case>/ through the
@@ -12,8 +14,18 @@
 #               cap2      two capacity jobs (one failed, one cancelled): one
 #                         re-run call
 #               step      a job with a failed step: skip
-#               mix       a capacity job and a job with a failed step: skip
+#               mix       a capacity job and a job with steps: skip
+#               ran       a job that ran on a runner, was cancelled and
+#                         carries the marker (as ::error:: can write it, at
+#                         path .github and elsewhere): skip
+#               elsewhere the marker at another path or level only: skip
 #               noann     a failed job without the annotation: skip
+#               attempt2  the run is already at attempt 2: skip
+#               superseded a newer run of the branch and event: skip (and
+#                         the branch "feature/x" reaches the URL as
+#                         feature%2Fx)
+#               badbranch a branch name outside [A-Za-z0-9._/-]: skip, with
+#                         no runs read
 #               nofailed  no failed or cancelled job: skip
 #               apifail   the jobs cannot be read: skip
 #             each prints one line with the run id, the decision and the
@@ -21,7 +33,7 @@
 #             is not digits only is refused (status 2) with no gh call;
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
 #             .github/workflows/macos.yml and runs on attempt 1 only;
-#   mutants   copies of the script with the failed-step test, the
+#   mutants   copies of the script with the runner and step test, the
 #             annotation test, or both (re-run any failure) removed must
 #             each fail a case.
 #
@@ -70,6 +82,8 @@ api)
 	done
 	case $url in
 	repos/o/r/actions/runs/*/jobs\?*) f=jobs.json ;;
+	repos/o/r/actions/runs/*) f=run.json ;;
+	repos/o/r/actions/workflows/*/runs\?*) f=runs.json ;;
 	repos/o/r/check-runs/*/annotations\?*)
 		j=${url#repos/o/r/check-runs/}
 		f=annotations-${j%%/*}.json
@@ -129,11 +143,19 @@ expect()
 # cases SCRIPT: every case against SCRIPT.
 cases()
 {
-	expect "$1" cap1 rerun "1 job(s) not acquired by a hosted runner, no failed step"
-	expect "$1" cap2 rerun "2 job(s) not acquired by a hosted runner, no failed step"
-	expect "$1" step skip "job 31 has a failed step"
-	expect "$1" mix skip "job 42 has a failed step"
+	expect "$1" cap1 rerun "1 job(s) not acquired by a hosted runner, no steps"
+	expect "$1" cap2 rerun "2 job(s) not acquired by a hosted runner, no steps"
+	expect "$1" step skip "job 31 got a runner or has steps"
+	expect "$1" mix skip "job 42 got a runner or has steps"
+	expect "$1" ran skip "job 71 got a runner or has steps"
+	expect "$1" elsewhere skip "job 81 failed without the runner annotation"
 	expect "$1" noann skip "job 51 failed without the runner annotation"
+	expect "$1" attempt2 skip "the run is at attempt 2"
+	expect "$1" superseded skip "superseded by run 48612686300"
+	grep -Fq '/workflows/7001/runs?branch=feature%2Fx&event=pull_request&' "$tmp/log" ||
+		bad "superseded: the branch did not reach the URL encoded: $log"
+	expect "$1" badbranch skip "the run's branch name is refused"
+	grep -q '/workflows/' "$tmp/log" && bad "badbranch: the runs were read: $log"
 	expect "$1" nofailed skip "no failed or cancelled job"
 	expect "$1" apifail skip "the jobs could not be read"
 	for id in 12a -1 '' '1;x' ' 1' 0x10; do
@@ -153,10 +175,10 @@ grep -Fq 'github.event.workflow_run.run_attempt == 1 &&' "$wf" || bad "workflow:
 grep -q 'pull_request_target' "$wf" && bad "workflow: $wf runs on pull_request_target"
 
 # ── mutants ─────────────────────────────────────────────────────────────
-step_test='if \[ "$steps" -ne 0 \]; then'
+step_test='if \[ "$acq" != none \] || \[ -n "$rest" \]; then'
 ann_test='if ! grep -Fq "$marker" "$tmp\/ann"; then'
 # grep -F sees the text without sed's escapes.
-step_plain='if [ "$steps" -ne 0 ]; then'
+step_plain='if [ "$acq" != none ] || [ -n "$rest" ]; then'
 ann_plain='if ! grep -Fq "$marker" "$tmp/ann"; then'
 # mutant_sed NAME PLAIN PATTERN [PLAIN PATTERN]: SCRIPT with each test
 # (PLAIN, found exactly once; PATTERN, its sed form) made "if false" must
@@ -183,7 +205,7 @@ mutant_sed()
 		echo "$me: mutant $m caught"
 	fi
 }
-mutant_sed no-step-test "$step_plain" "$step_test"
+mutant_sed no-runner-step-test "$step_plain" "$step_test"
 mutant_sed no-annotation-test "$ann_plain" "$ann_test"
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"
 
