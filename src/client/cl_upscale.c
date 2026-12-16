@@ -691,6 +691,22 @@ CL_UpscaleVTItem(int available, const char *why, upscale_vt_fetch_t fetch,
 }
 
 int
+CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
+		size_t size)
+{
+	char none[1];
+
+	if (!text || (size == 0))
+	{
+		text = none;
+		size = sizeof(none);
+	}
+
+	text[0] = '\0';
+	return 0;
+}
+
+int
 CL_UpscaleParseArgs(int argc, const char *const *argv, int *factor,
 		upscale_backend_t *backend, int *force, int *quit)
 {

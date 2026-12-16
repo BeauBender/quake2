@@ -678,6 +678,8 @@ main(int argc, char **argv)
 			"a reason cut to the menu's buffer");
 		check((CL_UpscaleVTFetchState(reason, sizeof(reason)) == UPSCALE_VT_FETCH_IDLE) &&
 			!reason[0], "nothing was fetched: the test never starts a download");
+		check(CL_UpscaleVTFetchPercent() == -1,
+			"no download's progress: none was started by this process");
 	}
 
 	printf("%d passed, %d failed\n", passed, failed);

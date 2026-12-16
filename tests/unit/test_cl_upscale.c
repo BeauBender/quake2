@@ -2197,6 +2197,43 @@ TEST(upscale_vt_item)
 	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, "", NULL, 0), 1);
 }
 
+/*
+ * TASK331 slice C: the model's download has its own message, with its
+ * progress when the system reports it, and none when no fetch runs
+ */
+TEST(upscale_vt_fetch_text)
+{
+	const char *running = "macOS is downloading VideoToolbox's super-resolution "
+		"model, once";
+	char s[160];
+
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 42%%", running));
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 0, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 0%%", running));
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 100, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 100%%", running));
+
+	/* the system reports none: the message, without a number */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, -1, s, sizeof(s)), 1);
+	T_EQ_STR(s, running);
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 101, s, sizeof(s)), 1);
+	T_EQ_STR(s, running);
+
+	/* no fetch running: no message */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_IDLE, 42, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_DONE, 100, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_FAILED, 42, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+
+	/* a short or no buffer */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, s, 6), 1);
+	T_EQ_STR(s, "macOS");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, NULL, 0), 1);
+}
+
 TEST(upscale_choose_backend)
 {
 	char line[256];

@@ -2740,6 +2740,16 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 	Default_MenuDraw(m);
 }
 
+/*
+ * 1 while the progress page is the menu drawn: it shows the run's progress
+ * itself, so the screen's overlay (SCR_DrawUpscale) does not draw it again
+ */
+qboolean
+M_UpscalePageShown(void)
+{
+	return false;
+}
+
 static const char *
 UpscaleProgress_MenuKey(menuframework_s *m, int key)
 {

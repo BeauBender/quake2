@@ -36,8 +36,10 @@
  *
  * Objects are made only between CL_UpscaleVTBegin and CL_UpscaleVTEnd;
  * CL_UpscaleVTFacts makes one configuration to read the model's status
- * and keeps nothing, and CL_UpscaleVTAvailable and
- * CL_UpscaleVTFetchState, which the menu asks each frame, make none. The padding, the crop and the alpha are cl_upscale.c's
+ * and keeps nothing, and CL_UpscaleVTAvailable, CL_UpscaleVTFetchState
+ * and CL_UpscaleVTFetchPercent (the progress of a fetch the menu started,
+ * read from that fetch's configuration), which the menu asks each frame,
+ * make none. The padding, the crop and the alpha are cl_upscale.c's
  * (CL_UpscaleRGBA), shared with metalfx.
  *
  * =======================================================================
@@ -364,6 +366,37 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 	}
 
 	return state;
+}
+
+int
+CL_UpscaleVTFetchPercent(void)
+{
+	__block id config = nil;
+	int percent = -1;
+
+	if (@available(macOS 26.0, *))
+	{
+		/* only the configuration of a fetch the menu started, while it runs */
+		dispatch_sync(CL_UpscaleVTFetchQueue(), ^{
+			if (vt_fetch_state == UPSCALE_VT_FETCH_RUNNING)
+			{
+				config = vt_fetch_config;
+			}
+		});
+
+		if (config)
+		{
+			/* a fraction, 0 to 1; 0, as before any report, or out of range: none */
+			const float f = ((VTSuperResolutionScalerConfiguration *)config).configurationModelPercentageAvailable;
+
+			if ((f > 0.0f) && (f <= 1.0f))
+			{
+				percent = (int)(f * 100.0f);
+			}
+		}
+	}
+
+	return percent;
 }
 
 void

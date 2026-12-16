@@ -536,6 +536,8 @@ test_upscale_pages(void)
 	M_Keydown(K_ENTER);
 	CHECK(!strcmp(command, "upscale_textures 2 scale2x\n"));
 	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
+	/* slice C: the page draws the progress, so the screen's overlay stands aside */
+	CHECK(M_UpscalePageShown());
 
 	/* before the line has run, the page says it is starting */
 	up_last = "upscale_textures: the last line's text\n";
@@ -568,6 +570,7 @@ test_upscale_pages(void)
 	/* ended: Escape goes back, and cancels nothing */
 	M_Keydown(K_ESCAPE);
 	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(!M_UpscalePageShown());
 
 	/* a line that never started a run (a refusal): the page shows the refusal */
 	up_lines = 0;

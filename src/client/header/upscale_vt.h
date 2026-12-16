@@ -116,6 +116,24 @@ int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size);
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t size);
 
 /*
+ * How much of the model the fetch CL_UpscaleVTFetchStart started has
+ * downloaded, 0 to 100, as the operating system reports it, read once a
+ * call from the configuration that fetch holds and only while it runs;
+ * else -1, as when the system reports nothing yet. It starts nothing and
+ * makes no object: the menu asks it each frame while the model downloads.
+ */
+int CL_UpscaleVTFetchPercent(void);
+
+/*
+ * The fetch's own message, which the menu draws while the model
+ * downloads: 1, with the text in text, when fetch is
+ * UPSCALE_VT_FETCH_RUNNING, its progress shown when percent is 0 to 100
+ * and left out otherwise; else 0 and "". In cl_upscale.c.
+ */
+int CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
+		size_t size);
+
+/*
  * What the menu's vt item shows: 1 when it may be pressed, else 0
  * (greyed); its status-bar line into status. available and why are
  * CL_UpscaleVTAvailable's at the selected factor, fetch and fetchwhy

@@ -132,6 +132,12 @@ CL_UpscaleVTFetchState(char *reason, size_t size)
 }
 
 int
+CL_UpscaleVTFetchPercent(void)
+{
+	return -1;
+}
+
+int
 CL_UpscaleVTBegin(int factor, char *reason, size_t size)
 {
 	(void)factor;

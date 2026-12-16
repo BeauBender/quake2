@@ -10,7 +10,8 @@
 
 F(CalcFov) F(Cbuf_Execute) F(CL_Disconnect) F(CL_PingServers_f) F(CL_Quit_f)
 F(CL_UpscaleMetalFXAvailable) F(CL_UpscaleVTAvailable)
-F(CL_UpscaleVTFacts) F(CL_UpscaleVTFetchStart) F(CL_UpscaleVTFetchState)
+F(CL_UpscaleVTFacts) F(CL_UpscaleVTFetchPercent) F(CL_UpscaleVTFetchStart)
+F(CL_UpscaleVTFetchState) F(CL_UpscaleVTFetchText)
 F(CL_UpscaleVTItem) F(CL_UpscaleVTState) F(Cmd_AddCommand) F(COM_Parse)
 F(Com_Printf) F(COM_StripExtension2) F(Con_ClearNotify)
 F(Cvar_ForceSet) F(Cvar_SetValue) F(Draw_FadeScreen) F(Draw_Fill)
