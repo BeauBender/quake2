@@ -2468,7 +2468,7 @@ t_lock_bridge() {
 	grep -q 'reclaimed a stale lock: label=deadmine ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge: no reclaimed row in lock.log for the dead older holder of the caller's token"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge: the dead older holder of the caller's token left <state>/lock"
 	# one bound: a grant of the test's own holds the set, the older tree
-	# holds for 4 s. The wait is timed from its own start, the row the
+	# holds for 3 s. The wait is timed from its own start, the row the
 	# lock run writes to <state>/bridge.log as it meets the older holder,
 	# to the end a wrapper marks with a builtin as the run exits, both by
 	# file times (FIX347): not from this shell's spawn of the run to its
@@ -2477,15 +2477,18 @@ t_lock_bridge() {
 	_g=$BG
 	# a grant with no lock shell takes no <state>/lock: lock=waiting (FIX324)
 	wait_line 10 '^lock=waiting label=gq ' || bad "bridge: the test's own grant never held the set"
-	# The older tree's 4 s run from the bound run's own bridge.log row,
+	# The older tree's 3 s run from the bound run's own bridge.log row,
 	# not from its own start (FIX347 rework): the bound run's start-up,
 	# which a loaded host stretches, then shortens no pre-wait, and the
-	# bridge-wait-twice mutant still takes about 9 s. The poll is capped
-	# at 30 s; ended 30 below still bounds the run.
+	# bridge-wait-twice mutant still takes about 8 s. 3 s, not 4 (rework
+	# round 2): the pre-wait's give-up test counts whole seconds from the
+	# run's start, so a 4 s hold let a run started late in a second give
+	# up in the pre-wait, never reach the grant, and pass that mutant.
+	# The poll is capped at 30 s; ended 30 below still bounds the run.
 	rm -f "${E:?}/olds.pid" "${E:?}/ran" "${E:?}/bound.end"
 	_brows=0
 	[ ! -f "${E:?}/state/bridge.log" ] || _brows=$(($(wc -l < "${E:?}/state/bridge.log")))
-	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; n=0; while [ "$(($(wc -l 2> /dev/null < "$2")))" -le "$3" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; exec sleep 4' x "${E:?}/olds.pid" "${E:?}/state/bridge.log" "$_brows"
+	start sh "$_o" lock run oldshort -- sh -c 'echo $$ > "$1"; n=0; while [ "$(($(wc -l 2> /dev/null < "$2")))" -le "$3" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; exec sleep 3' x "${E:?}/olds.pid" "${E:?}/state/bridge.log" "$_brows"
 	_h=$BG
 	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
 	start sh -c '"$@"; _s=$?; : > "$0"; exit "$_s"' "${E:?}/bound.end" env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
@@ -2500,6 +2503,10 @@ t_lock_bridge() {
 		bad "bridge: the lock run behind the older tree and the grant exited $_st after $_d s from its wait's start, not 75 within BENCH_LOCK_WAIT (5 s) and 2 s: $(tr '\n' '|' < "${E:?}/bound.out")"
 	[ -n "${MUTANT:-}" ] || echo "$me: bridge: the bounded wait took $_d s from its start (at most 7)"
 	grep -q 'older tree' "${E:?}/bound.out" || bad "bridge: the bound case did not wait for the older holder first: $(tr '\n' '|' < "${E:?}/bound.out")"
+	# the grant's own waiting line: a run that gave up in the pre-wait
+	# never asked the grant, so it cannot have passed for the
+	# bridge-wait-twice mutant (FIX347 rework round 2)
+	grep -q 'waiting for the lock (needs cpu) held by gq ' "${E:?}/bound.out" || bad "bridge: the bound run gave up before the grant: $(tr '\n' '|' < "${E:?}/bound.out")"
 	finish bridge "$_h" 0
 	kill -TERM "$_g" 2> /dev/null || :
 	if ended 10 "$_g" "bridge: the test's own grant did not end"; then collect "$_g" || :; fi
