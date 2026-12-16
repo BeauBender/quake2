@@ -2079,7 +2079,7 @@ test_optimizer_screen(void)
 	CHECK(!cbuf_last[0], "the first select of run queued %s", cbuf_last);
 	CHECK(Writes("optimize_target") == 0, "the target was written before the run");
 	CHECK(!strcmp(((menucommon_s *)OptItem(om, "run: ends the game"))->statusbar,
-		"the benchmark ENDS the current game: select run again to start, Esc to stay"), "no warning");
+		"ENDS the game; one more play, as long as a trial: select run again to start"), "no warning");
 	Menu_SelectItem(om);
 	CHECK(!strcmp(cbuf_last, "optimize run optimized\n"), "the second select queued %s", cbuf_last);
 	CHECK(res_from_menu == 1, "the run was not marked as the menu's (%d)", res_from_menu);
@@ -2212,6 +2212,7 @@ test_optimizer_result_screen(void)
 	rm = menu;
 	CHECK(rm && rm->nitems == VIDOPTRES_NCHOICES && rm->close, "the result screen did not open");
 	CHECK(res_choices[OPTCHOICE_OPEN] == 1, "opening did not put the result on B");
+	CHECK(rm && rm->cursor == VIDOPTRES_KEEP, "the cursor opened on %d", rm ? rm->cursor : -1);
 	menu = NULL;
 	M_Menu_OptimizeResult_f();
 	CHECK(menu == NULL, "the screen was pushed twice");
@@ -2246,13 +2247,19 @@ test_optimizer_result_screen(void)
 	Menu_SelectItem(rm);
 	CHECK(res_choices[OPTCHOICE_KEEP] == 1, "a greyed keep was chosen");
 
-	/* every way out goes back; then it opens again */
+	/* every way out goes back; then it opens again, and with your settings meeting the target (TASK338) the
+	   cursor is on "go back", keep still live */
 	rm->close(rm);
 	CHECK(res_choices[OPTCHOICE_BACK] == 1, "leaving did not go back");
+	res_view.outcome = VIDOPTRES_MET;
+	res_view.start_ms = 16.0f;
 	menu = NULL;
 	M_Menu_OptimizeResult_f();
 	CHECK(menu == rm, "the screen did not open again");
+	CHECK(rm->cursor == VIDOPTRES_BACK, "your settings meet the target: the cursor on %d", rm->cursor);
+	CHECK(!(OptItem(rm, "keep the result")->flags & QMF_GRAYED), "your settings meet the target: keep greyed");
 	rm->close(rm);
+	res_view.start_ms = 0;
 
 	/* TASK332 review: a full menu stack refuses the screen: the result taken off B again, and review opens
 	   it later */
@@ -2368,7 +2375,6 @@ test_optimizer_result_lists_every_change(void)
 			res_after[row] = changes[cv].after;
 		}
 	}
-	snprintf(header, sizeof(header), "it changes %d settings; in use: the result (after)", OPT_NCV);
 
 	menu = NULL;
 	M_Menu_OptimizeResult_f();
@@ -2378,12 +2384,24 @@ test_optimizer_result_lists_every_change(void)
 	{
 		return;
 	}
-	for (size_t s = 0; s < sizeof(screens) / sizeof(screens[0]); s++)
+	/* each screen twice: your settings miss the target, then (TASK338) they meet it, still four lines of text */
+	for (size_t v = 0; v < 2 * sizeof(screens) / sizeof(screens[0]); v++)
 	{
+		const size_t s = v % (sizeof(screens) / sizeof(screens[0]));
+		const int meets = v >= sizeof(screens) / sizeof(screens[0]);
 		const float vh = screens[s].h / screens[s].scale;
 		int bw, bh, n, found_header = 0, last_line = -1;
 		float banner_bottom, first_item, last_bottom;
 
+		res_view.start_ms = meets ? 12.0f : 20.0f;
+		if (meets)
+		{
+			snprintf(header, sizeof(header), "no change is recommended; in use: the result (after)");
+		}
+		else
+		{
+			snprintf(header, sizeof(header), "it changes %d settings; in use: the result (after)", OPT_NCV);
+		}
 		viddef.width = screens[s].w;
 		viddef.height = screens[s].h;
 		test_scale = screens[s].scale;
