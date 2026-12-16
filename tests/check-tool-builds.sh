@@ -4,21 +4,36 @@
 # scripts/pins/build-tool.sh, with one set of flags, and the pins harness
 # rebuilds a stored tool when the helper changes.
 #
-# (scan)    Scanned: the .sh, .py and .yml files under scripts/, tests/ and
-#           .github/, every file under .githooks/ and .claude/hooks/, the
-#           Makefile and third_party/sdl3.make. A shell line ending in a
-#           backslash and a Python line inside open brackets are joined with
-#           the next first; a comment line does not count. Refused: a logical
-#           line with a compiler command word (cc, gcc or clang, by a path or
-#           quoted, $cc, $CC, ${CC}, ${CC:-...}, $(CC), or one of the names
-#           quoted in a Python list) that names one of those sources (by its
-#           name, or by its directory after scripts/ or a variable), and, in a
-#           file that builds a tool (one that names such a source or the
-#           helper anywhere), any line with a compiler command word, whatever
-#           names its source, so a source named only through a variable
-#           ("$s", "$ssrc") is covered too. The lines that build no tool in
-#           such files (the charscan and iqcases builds) are listed exactly,
-#           in allowed(); the helper itself is not scanned.
+# (scan)    The scan reads text, not calls. Scanned: the .sh, .py and .yml
+#           files under scripts/, tests/ and .github/, every file under
+#           .githooks/ and .claude/hooks/, the Makefile and
+#           third_party/sdl3.make; the helper itself is not scanned. A shell
+#           line ending in a backslash and a Python line inside open brackets
+#           are joined with the next first; a comment line does not count. A
+#           file builds a tool if it names one of those sources (by its name,
+#           or by its directory after scripts/ or a variable) or the helper
+#           anywhere, so a line that names a source is always in one. In such
+#           a file every logical line that holds a compiler's name as a whole
+#           word is refused, wherever the name stands (a command word, after
+#           timeout, xcrun, env, nice, eval or xargs, in a workflow's run:, in
+#           a string): cc, gcc or clang, with a version suffix, a directory
+#           before it or quotes around it, $cc, $CC, ${CC}, ${CC:-...} and
+#           $(CC). The exceptions are eight exact lines, in allowed(): four
+#           builds of no tool (charscan, iqcases) and four lines that run no
+#           compiler (need_tools, command -v). Each lets one line through
+#           once, so a second copy of one is refused.
+#           Not seen, by design of a text scan: a build inside a function or
+#           script defined in a file that names no tool source and no helper
+#           (called from elsewhere with a source); a compiler held in a
+#           variable not named cc or CC, or reached through an alias defined
+#           in such a file; "build_tool charscan" in scripts/pins.sh pointed
+#           at a tool source (it reaches the allowed charscan line); a name
+#           joined to a dot after it or to a dot or hyphen before it
+#           (x86_64-apple-darwin-clang); and the files the scan does not read
+#           (.yaml, .bash, files with no extension under scripts/ and tests/,
+#           C sources).
+# (needed)  The scan with no line allowed finds exactly the allowed lines, so
+#           every entry is needed.
 # (flags)   The helper prints exactly "-std=gnu99 -O2 -Wall -Wextra -Werror".
 # (clean)   Every one of those sources builds through the helper (no warning,
 #           since a warning is an error).
@@ -28,21 +43,26 @@
 #           only the helper's flags changed (-Werror dropped), and again when
 #           only its command changed (-pipe added).
 #
-# Mutants, each run here on a scratch copy and required to be refused:
+# Mutants, each run here on a scratch copy and required to be refused (an
+# appended line by the scan on that very line):
 #   direct-cc, direct-path, direct-quoted, direct-quoted-var, direct-clang,
-#   direct-gcc  scripts/rt-variations.sh with a direct build of framediff.c
-#              added, by cc, /usr/bin/cc, "cc", "$CC", clang and gcc:
-#              refused by (scan);
-#   direct-var tests/check-imgq.sh with a direct cc of "$s" added: refused by
-#              (scan);
+#   direct-gcc, direct-timeout, direct-xcrun
+#              scripts/rt-variations.sh with a direct build of framediff.c
+#              added, by cc, /usr/bin/cc, "cc", "$CC", clang, gcc,
+#              "timeout 60 cc" and "xcrun --sdk macosx clang": (scan);
+#   direct-workflow .github/workflows/macos.yml with a step
+#              "- run: cc ... scripts/pins/framediff.c" added: (scan);
+#   dup-allowed scripts/pins.sh with its allowed charscan line copied to its
+#              end: (scan);
+#   direct-var tests/check-imgq.sh with a direct cc of "$s" added: (scan);
 #   pre-fix309 tests/check-metalfx-report.sh with its direct cc of "$ssrc"
-#              from before FIX309 restored: refused by (scan);
+#              from before FIX309 restored: (scan);
 #   no-rekey   build_tool with its key comparison deleted, so dropping
-#              -Werror from the helper skips the rebuild: refused by (rebuild);
-#   warning    ssim.c with an unused variable planted: refused by (clean).
+#              -Werror from the helper skips the rebuild: (rebuild);
+#   warning    ssim.c with an unused variable planted: (clean).
 #
 # Reads files only; writes nothing outside its scratch directory. Needs cc.
-# bash 3.2 (as sh) and BSD tools.
+# bash 3.2 (as sh), BSD awk and BSD tools.
 #
 # Usage: tests/check-tool-builds.sh
 set -u
@@ -210,7 +230,7 @@ files=$( (find scripts tests .github -type f \( -name '*.sh' -o -name '*.py' -o 
 	find .githooks .claude/hooks -type f; echo Makefile; echo third_party/sdl3.make) | sort)
 hits=$(scan "${tmp:?}/allowed" $files)
 if [ -n "$hits" ]; then
-	bad "a tool source is built outside $HELPER:"
+	bad "a compiler is named outside $HELPER in a file that builds a tool:"
 	printf '%s\n' "$hits"
 else
 	echo "ok scan ($(printf '%s\n' "$files" | wc -l | tr -d ' ') files)"
