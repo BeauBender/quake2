@@ -23,8 +23,12 @@ jobs:
     name: Changes
     runs-on: ubuntu-latest
     permissions:
-      # actions/checkout reads the repository; the script reads only git.
+      # actions/checkout reads the repository. security-events: read, on
+      # this job only (FIX322), lets the script list main's code scanning
+      # analyses (GET /repos/{owner}/{repo}/code-scanning/analyses, which
+      # asks for security_events read and nothing else).
       contents: read
+      security-events: read
     outputs:
       analyze: ${{ steps.diff.outputs.analyze }}
       matrix: ${{ steps.diff.outputs.matrix }}
@@ -34,7 +38,11 @@ jobs:
       with:
         # The pull request checkout is a merge commit: HEAD^1 is the base.
         # A push to main is the squash commit: HEAD^1 is main before it.
-        fetch-depth: 2
+        # The c-cpp base of a push is the commit of main's last analysis
+        # (FIX322), which can lie far back, so a push needs the whole
+        # history; a treeless fetch keeps it cheap (a diff reads trees).
+        fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+        filter: ${{ github.event_name == 'push' && 'blob:none' || '' }}
         # The script reads only git; it needs no token after the checkout.
         persist-credentials: false
     - name: Which analyses the change needs
@@ -51,6 +59,8 @@ jobs:
         # The commit main was at before the push (github.event.before): the
         # c-cpp analysis is left out of a push only when it is HEAD^1.
         CODEQL_PUSH_BEFORE: ${{ github.event.before }}
+        # For gh api (FIX322): the job's token, security-events: read.
+        GH_TOKEN: ${{ github.token }}
       run: bash .github/scripts/codeql-changes.sh
   analyze:
     name: Analyze

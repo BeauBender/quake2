@@ -12,7 +12,8 @@
 #   paths the Build step does not read (and none is scripts/rt/ or a .mk or
 #   .make file);
 #   matrix holds the actions leg, and the c-cpp leg unless cpp is false.
-# Every other case writes true and true.
+# On a push the diff starts from the commit of main's last c-cpp analysis, read
+# through a stub gh (FIX322). Every other case writes true and true.
 #
 # Each case builds a throwaway repository under a private mktemp -d with the
 # GIT_* repository and configuration variables unset, no global or system
@@ -199,6 +200,11 @@ build()
 		if [ "$2" = root ]; then
 			exit 0
 		fi
+		g checkout -q -b side
+		echo s > side.txt
+		g add side.txt
+		g commit -q -m side
+		g checkout -q main
 		g checkout -q -b pr
 		if [ "$2" = multi ]; then
 			ch_src
@@ -234,6 +240,28 @@ build()
 	)
 }
 
+# The gh stub (no network): `gh api` for main's c-cpp analyses answers what
+# FAKE_GH_MODE says: fail (status 1), empty, junk, or a commit sha in
+# FAKE_GH_SHA; it fails on any other arguments, so the API path, the ref and
+# the tool the script asks for are pinned here.
+mkdir "${tmp:?}/fakegh"
+cat > "${tmp:?}/fakegh/gh" <<'GHEOF'
+#!/bin/sh
+want="api -X GET repos/o/r/code-scanning/analyses -f ref=refs/heads/main -f tool_name=CodeQL -f per_page=100 --jq"
+case "$*" in
+"$want "*) ;;
+*) echo "fake gh: unexpected arguments" >&2; exit 1 ;;
+esac
+case ${FAKE_GH_MODE:-} in
+fail) exit 1 ;;
+empty) exit 0 ;;
+junk) echo 'not a sha'; exit 0 ;;
+sha) echo "$FAKE_GH_SHA"; exit 0 ;;
+esac
+exit 1
+GHEOF
+chmod 755 "${tmp:?}/fakegh/gh"
+
 # The stubs: a git whose diff writes its list and then fails, and a grep
 # that fails (status 2) without reading.
 mkdir "${tmp:?}/failgit" "${tmp:?}/failgrep"
@@ -244,7 +272,7 @@ printf '%s\n' '#!/bin/sh' "real='$realgit'" 'for a in "$@"; do' \
 printf '%s\n' '#!/bin/sh' 'exit 2' > "${tmp:?}/failgrep/grep"
 chmod 755 "${tmp:?}/failgit/git" "${tmp:?}/failgrep/grep"
 
-# run <dir> <event> <output> <before> <stub>: run $script in <dir>, its
+# run <dir> <event> <output> <before> <stub> [<ghmode> [<ghsha>]]: run $script in <dir>, its
 # stdout and stderr into $log. "-" as <event>, <output> or <before> leaves
 # GITHUB_EVENT_NAME, GITHUB_OUTPUT or CODEQL_PUSH_BEFORE unset; <stub> is
 # failgit, failgrep or "-".
@@ -268,6 +296,11 @@ run()
 			PATH=$tmp/$5:$PATH
 			export PATH
 		fi
+		PATH=$tmp/fakegh:$PATH
+		GITHUB_REPOSITORY=o/r
+		FAKE_GH_MODE=${6:-fail}
+		FAKE_GH_SHA=${7:-}
+		export PATH GITHUB_REPOSITORY FAKE_GH_MODE FAKE_GH_SHA
 		TMPDIR=$tmp/scratch
 		export TMPDIR
 		exec bash "$script"
@@ -285,10 +318,12 @@ want_lines()
 	printf 'analyze=%s\ncpp=%s\nmatrix=%s' "$1" "$2" "$m"
 }
 
-# verify <name> <analyze> <cpp> <event> <before> <stub>: run $script on the
+# verify <name> <analyze> <cpp> <event> <before> <stub> <last>: run $script on the
 # repository of case <name> and print what is wrong, one line each; the
 # status is 1 when anything is. <before> is p1 (HEAD^1), p2 (HEAD^1^1),
-# zero (forty zeros) or "-".
+# zero (forty zeros) or "-". <last> is the commit the stub gh names as main's
+# last c-cpp analysis: p1, p2 (as above), zero, side (a commit on another
+# branch, a non-ancestor), or fail, empty or junk (the stub's other modes).
 verify()
 {
 	vd=$tmp/repo.$1
@@ -301,8 +336,16 @@ verify()
 	zero) vb=0000000000000000000000000000000000000000 ;;
 	*) vb=- ;;
 	esac
+	gm=sha
+	case $7 in
+	p1) gs=$(git -C "$vd" rev-parse 'HEAD^1') ;;
+	p2) gs=$(git -C "$vd" rev-parse 'HEAD^1^1') ;;
+	zero) gs=0000000000000000000000000000000000000000 ;;
+	side) gs=$(git -C "$vd" rev-parse side) ;;
+	*) gm=$7; gs= ;;
+	esac
 	vs=0
-	run "$vd" "$4" "$out" "$vb" "$6" || vs=$?
+	run "$vd" "$4" "$out" "$vb" "$6" "$gm" "$gs" || vs=$?
 	vr=0
 	if [ "$vs" -ne 0 ]; then
 		echo "case $1: exit status $vs"
@@ -325,13 +368,14 @@ verify()
 	return $vr
 }
 
-# check <name> <analyze> <cpp> <event> <shape> <change> [<before> [<stub>]]
+# check <name> <analyze> <cpp> <event> <shape> <change> [<before> [<stub> [<last>]]]
+# <last> defaults to p1 (the commit before HEAD).
 check()
 {
 	cases=$((cases + 1))
 	build "$tmp/repo.$1" "$5" "$6"
-	printf '%s %s %s %s %s %s\n' "$1" "$2" "$3" "$4" "${7:--}" "${8:--}" >> "$tmp/cases"
-	if ! o=$(verify "$1" "$2" "$3" "$4" "${7:--}" "${8:--}"); then
+	printf '%s %s %s %s %s %s %s\n' "$1" "$2" "$3" "$4" "${7:--}" "${8:--}" "${9:-p1}" >> "$tmp/cases"
+	if ! o=$(verify "$1" "$2" "$3" "$4" "${7:--}" "${8:--}" "${9:-p1}"); then
 		bad "$o"
 	fi
 }
@@ -379,7 +423,7 @@ check empty true true pull_request merge ch_empty
 
 # The shape of a pull request's HEAD, and a diff that fails.
 check not-merge true true pull_request commit ch_scripts
-check root true true pull_request root ch_docs
+check root true true pull_request root ch_docs - - fail
 check octopus true true pull_request octopus ch_docs
 check diff-fails true true pull_request nobase ch_docs
 check diff-partial true true pull_request merge ch_docs - failgit
@@ -395,8 +439,24 @@ check push-multi true true push multi ch_scripts p2
 check push-no-before true true push commit ch_scripts
 check push-zero-before true true push commit ch_scripts zero
 check push-merge true true push merge ch_scripts p1
-check push-root true true push root ch_docs
+check push-root true true push root ch_docs - - fail
 check push-empty true true push commit ch_empty p1
+
+# The cancelled-push sequence (FIX322): push A changed src/ and its run was
+# cancelled by push B, which changed scripts/ only. B's HEAD^1 is A, so the
+# diff from HEAD^1 leaves c-cpp out; the base is main's last analysed commit,
+# the one before A (p2), so c-cpp runs. The multi shape is A then B.
+check push-cancelled true true push multi ch_scripts p1 - p2
+# The last analysis is A's own commit (HEAD^1): the diff is B alone.
+check push-analysed true false push multi ch_scripts p1 - p1
+# Every doubt analyses.
+check push-gh-fails true true push commit ch_scripts p1 - fail
+check push-gh-empty true true push commit ch_scripts p1 - empty
+check push-gh-junk true true push commit ch_scripts p1 - junk
+check push-gh-unknown true true push commit ch_scripts p1 - zero
+check push-gh-side true true push commit ch_scripts p1 - side
+# A pull request never asks the API: a failing gh changes nothing.
+check pr-no-gh true false pull_request merge ch_scripts - - fail
 
 # Any other event, and none.
 check schedule true true schedule commit ch_scripts p1
@@ -457,6 +517,18 @@ grep -qF "outputs.matrix || '$both')" "$wf" ||
 grep -qxF '        CODEQL_PUSH_BEFORE: ${{ github.event.before }}' "$wf" ||
 	bad "$wf: the changes step does not pass CODEQL_PUSH_BEFORE from github.event.before"
 
+# The workflow: the changes job asks for security-events: read, and the
+# analyze job does not get it from this job's permissions.
+awk '/^  changes:/ {on=1; next} /^  analyze:/ {on=0} on' "$wf" > "$tmp/changes.yml"
+grep -qxF '      security-events: read' "$tmp/changes.yml" ||
+	bad "$wf: the changes job does not hold security-events: read"
+grep -qxF '        GH_TOKEN: ${{ github.token }}' "$tmp/changes.yml" ||
+	bad "$wf: the changes step does not pass the token to gh"
+grep -qE '^ +(security-events|actions|packages|pull-requests|issues|checks|statuses): write' "$tmp/changes.yml" &&
+	bad "$wf: the changes job holds a write permission"
+grep -qE 'fetch-depth: .*push.* 0 ' "$tmp/changes.yml" ||
+	bad "$wf: a push does not fetch the full history"
+
 # The mutants. mutant <name> <case> <old line> <new line>: a copy of the
 # script with the one line <old> swapped for <new> must make <case> write
 # the wrong decision.
@@ -474,7 +546,7 @@ mutant()
 	# shellcheck disable=SC2086
 	set -- "$1" $ml
 	script=$tmp/mut.sh
-	if mo=$(verify "$2" "$3" "$4" "$5" "$6" "$7"); then
+	if mo=$(verify "$2" "$3" "$4" "$5" "$6" "$7" "$8"); then
 		bad "mutant $1 passed case $2"
 	else
 		case $mo in
@@ -494,6 +566,13 @@ mutant pr-shape not-merge "${T}pull_request) shape=\$merge ;;" "${T}pull_request
 mutant push-shape push-merge "${T}push) shape=\$single ;;" "${T}push) shape='.*' ;;"
 # a push added exactly HEAD: its before is HEAD^1
 mutant push-before push-multi "if [ \"\$GITHUB_EVENT_NAME\" = push ] && [ \"\${CODEQL_PUSH_BEFORE:-}\" != \"\$base\" ]; then" "if false; then"
+# a push's c-cpp diff starts from main's last analysed commit, not HEAD^1
+mutant head1-base push-cancelled "${T}diffbase=\$last" "${T}diffbase='HEAD^1'"
+# every doubt about that commit analyses
+mutant gh-unusable push-gh-junk "${T}if ! [[ \$last =~ ^[0-9a-f]{40}\$ ]]; then" "${T}if ! last=\$(git rev-parse 'HEAD^1'); then"
+mutant gh-unknown push-gh-unknown "${T}if ! git cat-file -e \"\$last^{commit}\" 2>/dev/null; then" "${T}if ! last=\$(git rev-parse 'HEAD^1'); then"
+mutant gh-side push-gh-side "${T}if ! git merge-base --is-ancestor \"\$last\" 'HEAD^1' 2>/dev/null; then" "${T}if ! last=\$(git rev-parse 'HEAD^1'); then"
+mutant gh-fails push-gh-fails "${T}${T}2>/dev/null) || last=" "${T}${T}2>/dev/null) || last=\$(git rev-parse 'HEAD^1')"
 # a diff that fails analyses, whatever it wrote
 mutant diff-fails diff-partial "${T}${T}> \"\$list\" 2>/dev/null; then" "${T}${T}> \"\$list\" 2>/dev/null && false; then"
 # an empty diff analyses
