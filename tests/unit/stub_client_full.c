@@ -168,7 +168,8 @@ qboolean CL_PinsRun(void) { return stub_pins_run ? true : false; }
 stub_keys_t stub_keys;
 
 /* The writer's key names (keybind.c, test_keybind.c): a printable
-   character is itself, as in cl_keyboard.c; the tests bind no other. */
+   character is itself, as in cl_keyboard.c; any other key, a gamepad
+   one say (FIX383), a name config.cfg could write back. */
 char *
 Key_KeynumToString(int keynum)
 {
@@ -181,7 +182,7 @@ Key_KeynumToString(int keynum)
 	}
 	else
 	{
-		snprintf(name, sizeof(name), "<KEY %d>", keynum);
+		snprintf(name, sizeof(name), "KEY%d", keynum);
 	}
 
 	return name;
@@ -218,6 +219,8 @@ void IN_Update(void) { }
 int IN_TouchOverlay(touch_draw_t *list, int max, float *ppp) { return 0; }
 void M_ForceMenuOff(void) { }
 void M_Draw(void) { }
+int stub_upscale_page;
+qboolean M_UpscalePageShown(void) { return stub_upscale_page; }
 void Con_CheckResize(void) { }
 void Con_ClearNotify(void) { }
 void Con_DrawConsole(float frac) { }
@@ -282,7 +285,7 @@ void Draw_Fill(int x, int y, int w, int h, int c) { }
 void Draw_PicScaledCol(int x, int y, const char *p, float f, const float c[3]) { }
 void Draw_TileClear(int x, int y, int w, int h, const char *n) { }
 void DrawAltStringScaled(int x, int y, const char *s, float f) { }
-void DrawStringScaled(int x, int y, const char *s, float f) { }
+void DrawStringScaled(int x, int y, const char *s, float f) { stub_calls.strings++; }
 
 /* ---- sound: the frontend sound.c is linked, the mixer is not ---- */
 

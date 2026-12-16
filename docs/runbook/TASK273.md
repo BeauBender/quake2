@@ -9,7 +9,7 @@ shader and no menu source.
 
 ## Where the checks live
 
-Segments 10.28 and 10.29 of `tests/check-ref-metal.sh`, after FIX247's mirror check (10.27), and item (l) of its
+Segments 10.28 and 10.29 of `tests/check-ref-metal.sh`, after FIX247's mirror check (10.27), and item (m) of its
 header. `check-ref-metal` already runs on every gate and in CI's `fast` group. A new `tests/check-*.sh` would also
 be in the `fast` group, so it would run just as often, but it would add a process and its start-up, a line in
 `tests/ci-checks.txt` and in `tests/ci-map.txt`, and its own mutants switch. The two segments add about 10 seconds of CPU to a
