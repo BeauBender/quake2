@@ -249,16 +249,12 @@ skips() {
 			return 0
 		}
 		# isenv <event>: a [, [[ or test command that reads a variable in
-		# capitals ($NAME or ${NAME), as the environment sets it; a name the
-		# file assigns before it reads it, to a value that does not name it
-		# (FAILS=0), belongs to the file (LOC) and not the environment
-		function isenv(e, t, n) {
+		# capitals ($NAME or ${NAME), as the environment may set it, wherever
+		# the file assigns it
+		function isenv(e) {
 			if (ET[e] != "c" || (word(EX[e]) != "[" && word(EX[e]) != "[[" && word(EX[e]) != "test"))
 				return 0
-			t = EX[e]
-			for (n in LOC)
-				gsub("\\$\\{?" n "([^A-Za-z0-9_]|$)", "", t)
-			return t ~ /\$\{?[A-Z][A-Z0-9_]*/
+			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
 		# envkey <event>: the line of a test that reads the environment and
 		# keys the exit at <event> (FIX307), on any level that holds it: one
@@ -449,23 +445,6 @@ skips() {
 				print "0: a quote opened here is never closed, so the skip lines cannot be read"
 			if (hd != "")
 				print "0: a here-document (<<" hd ") is never closed, so the skip lines cannot be read"
-			# the names in capitals that belong to the file: assigned before any read of
-			# them, to a value that does not name them (FAILS=0)
-			for (i = 1; i <= nl; i++) {
-				if (match(L[i], /^[ \t]*(export[ \t]+)?[A-Z][A-Z0-9_]*=/)) {
-					nm = substr(L[i], RSTART, RLENGTH - 1)
-					sub(/^[ \t]*(export[ \t]+)?/, "", nm)
-					if (!(nm in SEEN) && !index(substr(L[i], RSTART + RLENGTH), nm))
-						LOC[nm] = 1
-				}
-				t = L[i]
-				while (match(t, /\$\{?[A-Z][A-Z0-9_]*/)) {
-					nm = substr(t, RSTART, RLENGTH)
-					sub(/^\$\{?/, "", nm)
-					SEEN[nm] = 1
-					t = substr(t, RSTART + RLENGTH)
-				}
-			}
 			# the functions that fail: name() { ... } with a literal failure
 			# on the level of its body
 			for (e = 2; e <= ne; e++)
