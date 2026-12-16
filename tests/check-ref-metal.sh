@@ -2955,7 +2955,7 @@ RSAPOLD
 	done
 	[ "$rsap_mut" -eq 2 ] || bad "the safe-area parity test refused $rsap_mut of its 2 mutants"
 fi
-seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}"
+seg 10.265 "; touch overlay and renderer safe area ${rsap:-host test}${rsap:+, ${rsap_mut:-0} mutants refused}"
 
 # FIX247: no mirrored reader is left out of the parity test. Every VidRules_* function of vidrules.c that mirrors a
 # renderer reader carries a "/* mirror: <rm_fn> */" line above its return type, and the test must name both; every
