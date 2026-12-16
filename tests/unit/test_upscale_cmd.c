@@ -26,6 +26,7 @@
 #include "test.h"
 #include "../../src/client/cl_upscale_cmd.c"
 #include "../../src/client/header/md5import.h"
+#include "stub_client.h"
 
 void CL_ParseDownload(void);
 
@@ -383,6 +384,38 @@ TEST(upscale_cmd_progress_spans_frames)
 	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 0);
 	T_EQ_INT(upc_kind(UPC_OUT2), 'f');
 	T_CONSOLE_HAS("upscale_textures: 2 written, 0 skipped, 0 refused, 0 failed, 8 bytes, 2x, in ");
+	upc_done();
+}
+
+/* the screen's strings drawn by one SCR_UpdateScreen, with the progress page shown or not */
+static int
+upc_screen_strings(int page)
+{
+	stub_client_cvars();
+	con.initialized = true;
+	viddef.width = 640;
+	viddef.height = 480;
+	stub_upscale_page = page;
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	SCR_UpdateScreen();
+	stub_upscale_page = 0;
+	con.initialized = false;
+
+	return stub_calls.strings;
+}
+
+/*
+ * TASK331 slice C: the screen draws the run's progress over every menu but
+ * the progress page, which draws it itself; so it is drawn once there
+ */
+TEST(upscale_cmd_overlay_once)
+{
+	const int idle = upc_screen_strings(0);
+
+	upc_two("upcoverlay");
+	upc_cmd("upscale_textures 2");
+	T_CHECK(upc_screen_strings(0) > idle);
+	T_EQ_INT(upc_screen_strings(1), idle);
 	upc_done();
 }
 

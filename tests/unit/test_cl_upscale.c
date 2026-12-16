@@ -24,6 +24,7 @@
  */
 
 #include <limits.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2195,6 +2196,60 @@ TEST(upscale_vt_item)
 	T_EQ_INT(CL_UpscaleVTItem(0, "abcdef", UPSCALE_VT_FETCH_IDLE, "", s, 8), 0);
 	T_EQ_STR(s, "greyed:");
 	T_EQ_INT(CL_UpscaleVTItem(1, "", UPSCALE_VT_FETCH_IDLE, "", NULL, 0), 1);
+}
+
+/*
+ * TASK331 slice C: the model's download has its own message, with its
+ * progress when the system reports it, and none when no fetch runs
+ */
+TEST(upscale_vt_fetch_text)
+{
+	const char *running = "macOS is downloading VideoToolbox's super-resolution "
+		"model, once";
+	char s[160];
+
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 42%%", running));
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 0, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 0%%", running));
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 100, s, sizeof(s)), 1);
+	T_EQ_STR(s, va("%s: 100%%", running));
+
+	/* the system reports none: the message, without a number */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, -1, s, sizeof(s)), 1);
+	T_EQ_STR(s, running);
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 101, s, sizeof(s)), 1);
+	T_EQ_STR(s, running);
+
+	/* no fetch running: no message */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_IDLE, 42, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_DONE, 100, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_FAILED, 42, s, sizeof(s)), 0);
+	T_EQ_STR(s, "");
+
+	/* a short or no buffer */
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, s, 6), 1);
+	T_EQ_STR(s, "macOS");
+	T_EQ_INT(CL_UpscaleVTFetchText(UPSCALE_VT_FETCH_RUNNING, 42, NULL, 0), 1);
+}
+
+/*
+ * TASK331 slice C: the fraction macOS reports for the model's download as
+ * the number the message shows: 1 to 100, else -1 (no number). A fraction
+ * under 0.01, which would show 0%, gives none, as 0 does.
+ */
+TEST(upscale_vt_percent_of)
+{
+	T_EQ_INT(CL_UpscaleVTPercentOf(0.0f), -1);
+	T_EQ_INT(CL_UpscaleVTPercentOf(0.005f), -1);
+	T_EQ_INT(CL_UpscaleVTPercentOf(0.01f), 1);
+	T_EQ_INT(CL_UpscaleVTPercentOf(0.42f), 42);
+	T_EQ_INT(CL_UpscaleVTPercentOf(1.0f), 100);
+	T_EQ_INT(CL_UpscaleVTPercentOf(1.5f), -1);
+	T_EQ_INT(CL_UpscaleVTPercentOf(NAN), -1);
+	T_EQ_INT(CL_UpscaleVTPercentOf(-0.1f), -1);
 }
 
 TEST(upscale_choose_backend)

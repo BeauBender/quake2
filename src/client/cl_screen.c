@@ -509,7 +509,7 @@ SCR_DrawPause(void)
 	Draw_PicScaled((viddef.width - w * scale) / 2, viddef.height / 2 + 8 * scale, "pause", scale);
 }
 
-/* an upscale_textures run's progress, centred (TASK331) */
+/* an upscale_textures run's progress, centred (TASK331); the menu's progress page draws its own */
 static void
 SCR_DrawUpscale(void)
 {
@@ -517,7 +517,7 @@ SCR_DrawUpscale(void)
 	float scale = SCR_GetConsoleScale();
 	int y = viddef.height / 3;
 
-	if (!CL_UpscaleProgress(text, sizeof(text)))
+	if (M_UpscalePageShown() || !CL_UpscaleProgress(text, sizeof(text)))
 	{
 		return;
 	}
