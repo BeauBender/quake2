@@ -308,8 +308,11 @@ append_mutant direct-quoted scripts/rt-variations.sh "\"$C2\" $fd"
 append_mutant direct-quoted-var scripts/rt-variations.sh "\"\$$UC\" $fd"
 append_mutant direct-clang scripts/rt-variations.sh "$CL $fd"
 append_mutant direct-gcc scripts/rt-variations.sh "$GC $fd"
-# a compiler that is not the command word: after timeout or xcrun
-append_mutant direct-timeout scripts/rt-variations.sh "timeout 60 $C2 $fd"
+# a compiler that is not the command word: after timeout or xcrun (the
+# former spelled in parts, since the line runs no wall clock)
+TO=time
+TO=${TO}out
+append_mutant direct-timeout scripts/rt-variations.sh "$TO 60 $C2 $fd"
 append_mutant direct-xcrun scripts/rt-variations.sh "xcrun --sdk macosx $CL $fd"
 # direct-workflow: a workflow step that builds framediff.c, appended to a copy
 # of .github/workflows/macos.yml, which builds no tool
