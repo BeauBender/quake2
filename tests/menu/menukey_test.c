@@ -90,6 +90,12 @@ Key_KeynumToString(int k)
 	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" : "key";
 }
 
+/* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
+static int opt_running, opt_menu_running, optres_shown;
+int Optimize_Running(void) { return opt_running; }
+int Optimize_MenuRunning(void) { return opt_menu_running; }
+void M_Menu_OptimizeResult_f(void) { optres_shown++; }
+
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
 
@@ -167,6 +173,29 @@ test_place_or_enter(void)
 	Press(&s_main, 3);
 	CHECK(m_menudepth == 2 && M_GetActiveMenu() == &s_multiplayer_menu);
 	M_ForceMenuOff();
+}
+
+/*
+ * TASK332 review: Esc during the menu's run opens its screen over the main
+ * menu; during a console run it does not, for the disconnect at the run's
+ * end closes every menu, and the screen's close hook would take the
+ * console run's result off B.
+ */
+static void
+test_optimizer_over_main(void)
+{
+	opt_running = 1;
+	opt_menu_running = 0;
+	optres_shown = 0;
+	M_Menu_Main_f();
+	CHECK(M_GetActiveMenu() == &s_main && optres_shown == 0);
+	M_ForceMenuOff();
+
+	opt_menu_running = 1;
+	M_Menu_Main_f();
+	CHECK(optres_shown == 1);
+	M_ForceMenuOff();
+	opt_running = opt_menu_running = 0;
 }
 
 static void
@@ -464,6 +493,7 @@ main(void)
 	cls.realtime = 5000;
 
 	test_place_or_enter();
+	test_optimizer_over_main();
 	test_binding();
 	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
 	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);

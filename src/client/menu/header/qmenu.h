@@ -145,6 +145,8 @@ typedef struct
 } menuseparator_s;
 
 void M_PushMenu(menuframework_s* menu);
+/* the menu on top, NULL for none: whether M_PushMenu pushed (it refuses a full stack) */
+menuframework_s *M_GetActiveMenu(void);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
