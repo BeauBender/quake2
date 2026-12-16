@@ -1,0 +1,49 @@
+name: CI capacity re-run
+run-name: ci-capacity-rerun
+# A run of the macOS build workflow whose first attempt failed only because
+# no hosted runner took a job ("The job was not acquired by Runner of type
+# hosted even after multiple attempts", no step started) is re-run once,
+# its failed jobs only (PERF9, docs/runbook/PERF9.md). The rules and the gh
+# calls are in .github/scripts/capacity-rerun.sh, which
+# tests/check-capacity-rerun.sh checks; every run prints one line with the
+# run id, the decision and the reason, also in the step summary.
+#
+# workflow_run runs this file as it is on the default branch, never a pull
+# request's copy. Only the run id comes from the event, as a number; no code
+# of the pull request is checked out or run.
+on:
+  workflow_run:
+    workflows: [Testbuild for MacOS]
+    types: [completed]
+permissions: {}
+jobs:
+  rerun:
+    name: Re-run a job no runner took
+    # Attempt 1 only, so a run is re-run at most once by this workflow.
+    if: >-
+      github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Read the run's jobs and re-run its failed ones.
+      actions: write
+      # Read a job's annotations (a job's check run).
+      checks: read
+      # actions/checkout of the default branch, for the script.
+      contents: read
+    steps:
+    - name: Check out repository code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        persist-credentials: false
+    - name: Decide and re-run
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RUN: ${{ github.event.workflow_run.id }}
+      shell: sh
+      run: |
+        sh .github/scripts/capacity-rerun.sh "$RUN"
