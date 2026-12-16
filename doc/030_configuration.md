@@ -353,7 +353,9 @@ free. `back` returns. While the run goes, a progress page shows its
 progress; Escape, or `cancel`, stops it after the texture it is on, as
 `upscale_cancel` does. When it ends the page shows the end lines (what
 was written, or why it stopped) and, when a file was written, that with
-`r_retexturing 1` they show after a `vid_restart`. A line the command
+`r_retexturing 1` they show after a `vid_restart`, then the line that
+said a backend was unsupported and scale2x was used, and the first file
+that failed and why (the others are counted). A line the command
 refuses (the model not downloaded yet, a git work tree, ...) is shown
 there too. While a run is under way, one from the console included, the
 backend items are greyed with "a run is under way"; a run started from

@@ -104,8 +104,11 @@ by the orchestrator.
   place of the console. While the run goes it shows `CL_UpscaleRunProgress`'s lines below the overlay that
   `SCR_DrawUpscale` still draws; Escape or `cancel` calls `CL_UpscaleCancel_f` (the run ends after the texture
   it is on, slice A's cancel) and the page stays. Then it shows `CL_UpscaleLast`: the end text, with
-  "with r_retexturing 1 they show after a vid_restart" when a file was written, or the line's refusal (the
-  refusals keep their text; each is printed as before and also kept). Escape or `back` returns.
+  "with r_retexturing 1 they show after a vid_restart" when a file was written, then the backend's fallback
+  line (`CL_UpscaleChooseBackend` swapped it for scale2x) and the reason line of the first file the console
+  was told about (`CL_UpscaleStepSay`; the later ones are only counted), both appended after the whole end
+  text so a cut falls in them; or the line's refusal (the refusals keep their text; each is printed as before
+  and also kept). Escape or `back` returns.
 - **Greyed during a run.** While a run is under way, one from the console included, the three backend items
   are greyed with "a run is under way". A run started from the console opens no page.
 - **Not changed.** No new cvar or command; the refusals, the summary line and the file write are as they were.
@@ -118,10 +121,14 @@ by the orchestrator.
   `upscale_cmd_plan` (count and bytes with and without force, at 2x and 4x; no file written, no run started;
   free space not known for a missing directory), `upscale_cmd_long_gamedir_refusal_whole` (a write directory
   over 1000 bytes: the git-tree refusal kept for the page ends with its own end, as the refusal is formatted
-  into a buffer the size of the kept text and not through `va`'s 1024 bytes).
+  into a buffer the size of the kept text and not through `va`'s 1024 bytes), `upscale_cmd_last_first_failure`
+  (two files whose directory is not writable: the kept text starts with the end text, `2 failed`, and holds
+  the first file's "cannot be written" line and not the second's), `upscale_cmd_last_fallback` (`metalfx`
+  with its stub unsupported: the kept text holds the fallback line after the end text).
 - `tests/menu/menukey_test.c` (`tests/check-video-menu.sh`): `test_upscale_pages`, with the run's calls
   defined in the test: the confirm text, Start greyed with its reason when short of space (and Enter on it does
-  nothing), Start's command and the progress page, Escape during a run cancels and stays, Escape after it goes
+  nothing), Start's command and the progress page, Enter on `cancel` and Escape during a run each cancel
+  once and stay, Escape after it goes
   back, the three items greyed with the reason during a run and ungreyed after. `Draw_CharScaled` keeps the
   letters drawn and the test sets `CL_UpscaleLast`'s text, so the page's own text is checked: "starting..."
   before the line has run, the end text after a cancel, and a refusal when the line ran and started no run
@@ -138,9 +145,11 @@ by the orchestrator.
   (`CL_UpscaleLast(text, sizeof(text)) == t0 + 1: got 0, want 1`, ...). `upscale_cmd_cancel_five_resume`
   passed at once: the cancel and the resume are slice A's (`upscale_cancel`), and the test pins them for five
   files; the mutants below show what it catches.
-- **Green.** `make test`: `yq2test: 831 tests, 0 failed` (the `runner_expect_exit_signalled` line is the
+  The two kept-line tests, written before the page kept the lines, ended `make test TEST_ARGS=upscale_cmd_last`
+  with `yq2test: 3 tests, 2 failed` (`strstr(text, first) != NULL`, `strstr(text, line) != NULL`).
+- **Green.** `make test`: `yq2test: 839 tests, 0 failed` (the `runner_expect_exit_signalled` line is the
   runner's own self-test). `make client` builds with no new warning.
-- **Checks.** `tests/check-video-menu.sh` (`menukey_test: 180 checks, 0 failed`), `check-upscale-vt.sh`
+- **Checks.** `tests/check-video-menu.sh` (`menukey_test: 188 checks, 0 failed`), `check-upscale-vt.sh`
   (9 passed), `check-upscale-metalfx.sh` (27 passed), `check-upscale-report.sh`, `check-static-modules.sh`,
   `check-ios.sh` (201 objects for the simulator and a device), `check-cvar-docs.sh`,
   `check-create-path-callers.sh`, `check-doc-links.sh`, `check-runbook-index.sh`, `check-runbook-headings.sh`:
