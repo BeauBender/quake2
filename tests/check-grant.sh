@@ -1205,6 +1205,8 @@ if [ -z "$mskip" ]; then
 		's/^	signal_stop(SIGHUP);$/	signal_set(SIGHUP, on_stop);/'
 	mutant passthrough-raw passthrough-signals "a passed-through command did not get its caller's signal state" \
 		'/ev("passthrough/,/execvp/s/^			signals_for_cmd(0);$/			(void)0;/'
+	mutant spawn-raw passthrough-signals "a command the grant started did not get its caller's signal state" \
+		's/^		signals_for_cmd(1);$/		(void)0;/'
 	mutant dir-follow dir-link "a state directory given as a symbolic link was not refused" \
 		's/^	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0)$/	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0)/'
 	mutant status-dead status "--status listed a dead ticket or holder file" \
@@ -1215,6 +1217,8 @@ if [ -z "$mskip" ]; then
 		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
 	mutant term-kept term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
 		's/^	sigaddset(&unblk, SIGTERM);$/	(void)0;/'
+	mutant cmd-term-blocked term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
+		's/^		sigdelset(&mask, SIGTERM);$/		(void)0;/'
 	mutant stop-term term-ignored "a HUP to a call started with TERM ignored did not end its command" \
 		's/ ? SIGKILL : SIGTERM);$/ ? SIGTERM : SIGTERM);/'
 	mutant c1-utf8 label-c1 "a C1 control in a label was not shown as '?'" \
