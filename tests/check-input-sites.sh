@@ -1,0 +1,260 @@
+#!/bin/sh
+# Invariant (TASK344): the call sites in src/client/input/sdl3.c that apply
+# the unit-tested rules of TASK330, TASK278, FIX374, TASK333 and FIX376 stay
+# in place. The unit suite cannot link sdl3.c (it needs SDL), so the sites
+# are held here, as source rules over the real file, in the manner of
+# tests/check-keyboard-sites.sh (which holds cl_keyboard.c). Each rule reads
+# the comment-stripped, whitespace-collapsed body of the function that holds
+# the call, so a reformat or a renamed local passes and a revert fails:
+#
+#  1. TASK330: IN_TouchEvent, IN_TouchOverlay and IN_TouchSend each call
+#     IN_TouchShown() before they use the controls (Touch_Down,
+#     Touch_Drawables, Touch_Output);
+#  2. FIX374: IN_TouchAttach sets SDL_HINT_MOUSE_TOUCH_EVENTS to "0";
+#  3. FIX374: IN_PointerEvent goes on only for SDL_EVENT_MOUSE_REMOVED and
+#     SDL_EVENT_WINDOW_FOCUS_LOST, and then releases every held button
+#     (GLimp_ButtonChanged(..., false), then a K_MOUSE1 + n release), and
+#     IN_Update's event loop calls IN_PointerEvent first, before its switch;
+#  4. TASK278: IN_HardwareKey asks Touch_CommandTap, sends an Esc press and
+#     release, and returns the tap's result against TOUCH_TAP_PASS; IN_Update
+#     calls it first in its key case and breaks when it says so;
+#  5. TASK333: IN_Controller_Init calls Key_PadAutoBind(!touch_in_use) when
+#     a controller is open, and IN_Update calls
+#     Key_PadAutoBindPending(controller != NULL, !touch_in_use);
+#  6. FIX376: IN_TouchSend passes each of the four stick values through
+#     Touch_StickKept(touch_in_use, <axes>[TOUCH_AXIS_...], <the value>)
+#     after Touch_Output.
+#
+# It then copies the file, reverts each site in the copy, and requires the
+# rules to refuse every copy, and requires equivalent forms (a call split
+# over lines with a comment, renamed locals) to pass; the number of mutants
+# is printed.
+#
+# Usage: tests/check-input-sites.sh [file]
+set -eu
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+
+src=${1:-src/client/input/sdl3.c}
+
+if [ ! -f "$src" ]; then
+	echo "check-input-sites: $src is missing"
+	exit 1
+fi
+
+tmpd=$(mktemp -d "${TMPDIR:-/tmp}/insites.XXXXXX")
+trap 'rm -rf "${tmpd:?}"' EXIT
+trap 'exit 1' INT TERM
+
+# flat FILE: the file with comments removed and every run of white space a
+# single space, as one line (as in tests/check-keyboard-sites.sh)
+flat() {
+	awk '
+	{
+		line = $0
+		n = length(line)
+		out = ""
+		i = 1
+		while (i <= n) {
+			c = substr(line, i, 1)
+			if (incom) {
+				if (substr(line, i, 2) == "*/") { incom = 0; i += 2 } else { i++ }
+			} else if (c == "\"" || c == "\047") {
+				# a string or character literal: kept, and no comment opens in it
+				q = c; out = out c; i++
+				while (i <= n) {
+					d = substr(line, i, 1)
+					out = out d
+					if (d == "\\") { out = out substr(line, i + 1, 1); i += 2; continue }
+					i++
+					if (d == q) break
+				}
+			} else if (substr(line, i, 2) == "//") {
+				# a line comment: the rest of the line goes, before any /* in it
+				i = n + 1
+			} else if (substr(line, i, 2) == "/*") {
+				out = out " "; incom = 1; i += 2
+			} else {
+				out = out c; i++
+			}
+		}
+		print out
+	}' "$1" | tr '\n\t' '  ' | sed 's/  */ /g'
+}
+
+# body FILE NAME: the flattened body of the function NAME, which starts at a
+# line "NAME(" in column 0 and ends at the next line "}" in column 0
+body() {
+	awk -v n="$2" '
+	index($0, n "(") == 1 { on = 1 }
+	on { print }
+	on && /^}/ { exit }' "$1" > "${tmpd:?}/body"
+	flat "${tmpd:?}/body"
+}
+
+# has BODY ERE: the body matches
+has() {
+	printf '%s' "$1" | grep -qE "$2"
+}
+
+id='[A-Za-z_][A-Za-z0-9_]*'
+
+check() { # file: prints a line per broken rule, returns 1 if any
+	f=$1
+	bad=0
+
+	# 1. the shown state is updated before the controls are used
+	for site in IN_TouchEvent:Touch_Down IN_TouchOverlay:Touch_Drawables IN_TouchSend:Touch_Output; do
+		fn=${site%%:*}
+		use=${site#*:}
+		b=$(body "$f" "$fn")
+		if ! has "$b" "IN_TouchShown ?\( ?\) ?;.*$use ?\("; then
+			echo "check-input-sites: $fn does not call IN_TouchShown() before $use"
+			bad=1
+		fi
+	done
+
+	# 2. a click is not a touch as well
+	b=$(body "$f" IN_TouchAttach)
+	if ! has "$b" 'SDL_SetHint ?\( ?SDL_HINT_MOUSE_TOUCH_EVENTS ?, ?"0" ?\) ?;'; then
+		echo "check-input-sites: IN_TouchAttach does not set SDL_HINT_MOUSE_TOUCH_EVENTS to \"0\""
+		bad=1
+	fi
+
+	# 3. held buttons are let go on a removed mouse and a lost focus
+	b=$(body "$f" IN_PointerEvent)
+	if ! has "$b" "if ?\( ?$id ?-> ?type ?!= ?SDL_EVENT_MOUSE_REMOVED ?&& ?$id ?-> ?type ?!= ?SDL_EVENT_WINDOW_FOCUS_LOST ?\) ?\{ ?return ?; ?\}"; then
+		echo "check-input-sites: IN_PointerEvent does not go on for exactly a removed mouse and a lost focus"
+		bad=1
+	fi
+	if ! has "$b" "for ?\([^;]*; ?$id ?<= ?K_MOUSE5 ?- ?K_MOUSE1 ?;[^{]*\{ ?if ?\( ?GLimp_ButtonChanged ?\([^;{}]*, ?false ?\) ?\) ?\{ ?IN_KeyEvent ?\( ?K_MOUSE1 ?\+ ?$id ?, ?false ?, ?true ?\) ?; ?\}"; then
+		echo "check-input-sites: IN_PointerEvent does not release every held mouse button"
+		bad=1
+	fi
+
+	b=$(body "$f" IN_Update)
+	if ! has "$b" "while ?\( ?SDL_PollEvent ?\( ?&$id ?\) ?\) ?\{[^{}]*IN_PointerEvent ?\( ?&$id ?\) ?;[^{}]*switch"; then
+		echo "check-input-sites: IN_Update's event loop does not call IN_PointerEvent before its switch"
+		bad=1
+	fi
+
+	# 4. a hardware Command tap is Esc
+	if ! has "$b" "case SDL_EVENT_KEY_UP ?: ?\{[^{}]*if ?\( ?IN_HardwareKey ?\( ?&$id ?\. ?key ?\) ?\) ?\{ ?break ?; ?\}"; then
+		echo "check-input-sites: IN_Update's key case does not first ask IN_HardwareKey and break"
+		bad=1
+	fi
+
+	# 5. the controller autobind, at once or when server text has ended
+	if ! has "$b" 'Key_PadAutoBindPending ?\( ?controller ?!= ?NULL ?, ?! ?touch_in_use ?\) ?;'; then
+		echo "check-input-sites: IN_Update does not call Key_PadAutoBindPending(controller != NULL, !touch_in_use)"
+		bad=1
+	fi
+
+	b=$(body "$f" IN_HardwareKey)
+	if ! has "$b" 'Touch_CommandTap ?\('; then
+		echo "check-input-sites: IN_HardwareKey does not ask Touch_CommandTap"
+		bad=1
+	fi
+	if ! has "$b" 'IN_KeyEvent ?\( ?K_ESCAPE ?, ?true ?, ?true ?\) ?; ?IN_KeyEvent ?\( ?K_ESCAPE ?, ?false ?, ?true ?\) ?;'; then
+		echo "check-input-sites: IN_HardwareKey does not send an Esc press and release"
+		bad=1
+	fi
+	if ! has "$b" "return ?$id ?!= ?TOUCH_TAP_PASS ?;"; then
+		echo "check-input-sites: IN_HardwareKey does not return the tap's result against TOUCH_TAP_PASS"
+		bad=1
+	fi
+
+	b=$(body "$f" IN_Controller_Init)
+	if ! has "$b" 'if ?\( ?controller ?\) ?\{ ?Key_PadAutoBind ?\( ?! ?touch_in_use ?\) ?; ?\}'; then
+		echo "check-input-sites: IN_Controller_Init does not call Key_PadAutoBind(!touch_in_use) for an open controller"
+		bad=1
+	fi
+
+	# 6. a stick with no finger on it rests
+	b=$(body "$f" IN_TouchSend)
+	for v in left_x:LEFTX left_y:LEFTY right_x:RIGHTX right_y:RIGHTY; do
+		var=joystick_${v%%:*}
+		axis=TOUCH_AXIS_${v#*:}
+		if ! has "$b" "Touch_Output ?\(.*$var ?= ?Touch_StickKept ?\( ?touch_in_use ?, ?$id ?\[ ?$axis ?\] ?, ?$var ?\) ?;"; then
+			echo "check-input-sites: IN_TouchSend does not pass $var through Touch_StickKept after Touch_Output"
+			bad=1
+		fi
+	done
+
+	return $bad
+}
+
+fail=0
+check "$src" || fail=1
+
+m=0
+mutant() { # name, sed script: the copy must be refused
+	m=$((m + 1))
+	cp "$src" "${tmpd:?}/mut.c"
+	sed -i.bak -e "$2" "${tmpd:?}/mut.c"
+	if cmp -s "$src" "${tmpd:?}/mut.c"; then
+		echo "check-input-sites: mutant $1 did not change the file"
+		fail=1
+	elif check "${tmpd:?}/mut.c" >/dev/null; then
+		echo "check-input-sites: mutant $1 was NOT refused"
+		fail=1
+	fi
+}
+
+accept() { # name, sed script: an equivalent form, the copy must pass
+	cp "$src" "${tmpd:?}/acc.c"
+	sed -i.bak -e "$2" "${tmpd:?}/acc.c"
+	if cmp -s "$src" "${tmpd:?}/acc.c"; then
+		echo "check-input-sites: form $1 did not change the file"
+		fail=1
+	elif ! check "${tmpd:?}/acc.c" >/dev/null; then
+		echo "check-input-sites: equivalent form $1 was refused"
+		fail=1
+	fi
+}
+
+# The self-check mutates the real file only: a file argument (a reflowed
+# input, say) is checked against the rules alone.
+if [ -z "${1:-}" ]; then
+mutant shown-event-gone '/^IN_TouchEvent(/,/^}/s/IN_TouchShown();//'
+mutant shown-overlay-gone '/^IN_TouchOverlay(/,/^}/s/IN_TouchShown();//'
+mutant shown-send-gone '/^IN_TouchSend(/,/^}/s/IN_TouchShown();//'
+mutant shown-overlay-late '/^IN_TouchOverlay(/,/^}/{s/^\tIN_TouchShown();$/\t;/;s/^\(\t.*Touch_Drawables(.*\)$/\1 IN_TouchShown();/;}'
+mutant mouse-touch-hint-gone '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/;/'
+mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");/SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");/'
+mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'
+mutant pointer-no-focus-lost '/^IN_PointerEvent(/,/^}/s/ && event->type != SDL_EVENT_WINDOW_FOCUS_LOST//'
+mutant pointer-first-button-only '/^IN_PointerEvent(/,/^}/s/i <= K_MOUSE5 - K_MOUSE1/i < 1/'
+mutant pointer-not-called '/^IN_Update(/,/^}/s/IN_PointerEvent(&event);//'
+mutant hardware-key-not-asked '/^IN_Update(/,/^}/s/if (IN_HardwareKey(&event.key))/if (0)/'
+mutant hardware-key-no-break '/^IN_Update(/,/^}/{/if (IN_HardwareKey(&event.key))/{n;n;s/break;/;/;};}'
+mutant hardware-key-no-tap '/^IN_HardwareKey(/,/^}/s/r = Touch_CommandTap(/r = TOUCH_TAP_PASS; (void)(/'
+mutant hardware-key-no-escape '/^IN_HardwareKey(/,/^}/s/IN_KeyEvent(K_ESCAPE, true, true);/;/'
+mutant hardware-key-passes '/^IN_HardwareKey(/,/^}/s/return r != TOUCH_TAP_PASS;/return false;/'
+mutant autobind-not-called '/^IN_Controller_Init(/,/^}/s/Key_PadAutoBind(!touch_in_use);/;/'
+mutant autobind-always-physical '/^IN_Controller_Init(/,/^}/s/Key_PadAutoBind(!touch_in_use);/Key_PadAutoBind(true);/'
+mutant autobind-pending-not-called '/^IN_Update(/,/^}/s/Key_PadAutoBindPending(controller != NULL, !touch_in_use);/;/'
+mutant stick-kept-left-x-gone '/^IN_TouchSend(/,/^}/{/joystick_left_x = Touch_StickKept/d;}'
+mutant stick-kept-left-y-gone '/^IN_TouchSend(/,/^}/{/joystick_left_y = Touch_StickKept/d;}'
+mutant stick-kept-right-x-gone '/^IN_TouchSend(/,/^}/{/joystick_right_x = Touch_StickKept/d;}'
+mutant stick-kept-right-y-gone '/^IN_TouchSend(/,/^}/{/joystick_right_y = Touch_StickKept/d;}'
+mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], joystick_right_y/axes[TOUCH_AXIS_RIGHTX], joystick_right_y/'
+mutant hidden-by-comment '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\t\/* IN_TouchShown(); *\//'
+
+# equivalent forms must pass
+accept stick-call-reflowed '/^IN_TouchSend(/,/^}/s/Touch_StickKept(touch_in_use, axes\[TOUCH_AXIS_LEFTX\]/Touch_StickKept( \/* the move stick *\/ touch_in_use,\
+\t\t\taxes[TOUCH_AXIS_LEFTX]/'
+accept locals-renamed '/^IN_TouchSend(/,/^}/s/axes/ax/g
+/^IN_Update(/,/^}/s/[[:<:]]event[[:>:]]/ev/g
+/^IN_HardwareKey(/,/^}/s/[[:<:]]r[[:>:]]/res/g
+/^IN_PointerEvent(/,/^}/s/[[:<:]]i[[:>:]]/b/g'
+fi
+
+if [ "$fail" != 0 ]; then
+	exit 1
+fi
+if [ -z "${1:-}" ]; then
+	echo "check-input-sites: ok, $m mutants refused"
+else
+	echo "check-input-sites: ok, rules only"
+fi
