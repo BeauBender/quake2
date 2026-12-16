@@ -134,6 +134,22 @@ int CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
 		size_t size);
 
 /*
+ * CL_UpscaleVTFetchPercent's number for the fraction f the system
+ * reports (0 to 1). Here, not in cl_upscale.c, so the backend, which the
+ * host test builds alone, has it and the unit tests reach it.
+ */
+static inline int
+CL_UpscaleVTPercentOf(float f)
+{
+	if ((f > 0.0f) && (f <= 1.0f))
+	{
+		return (int)(f * 100.0f);
+	}
+
+	return -1;
+}
+
+/*
  * What the menu's vt item shows: 1 when it may be pressed, else 0
  * (greyed); its status-bar line into status. available and why are
  * CL_UpscaleVTAvailable's at the selected factor, fetch and fetchwhy
