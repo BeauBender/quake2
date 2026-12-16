@@ -174,7 +174,7 @@ skips() {
 					X[cl] = 1
 				if (match(t, /^(then|else|elif|do|if|while|until|!)([ \t\n]|$)/)) {
 					kw = word(t)
-					if (kw != "!" && kw != "while" && kw != "until")
+					if (kw != "!")
 						ev("k", kw, op)
 					t = substr(t, RLENGTH + 1)
 				} else if (match(t, /^[0-9]*[<>]+&?[0-9-]*[ \t]+/))
@@ -238,20 +238,25 @@ skips() {
 			return 0
 		}
 		# isenv <event>: a [, [[ or test command that reads a variable in
-		# capitals ($NAME or ${NAME), as the environment sets it, other than
-		# a <NAME>_REQUIRE one (the guard of a skip, held to its own rule)
-		function isenv(e, t) {
+		# capitals ($NAME or ${NAME), as the environment sets it; a name the
+		# file assigns before it reads it, to a value that does not name it
+		# (FAILS=0), belongs to the file (LOC) and not the environment
+		function isenv(e, t, n) {
 			if (ET[e] != "c" || (word(EX[e]) != "[" && word(EX[e]) != "[[" && word(EX[e]) != "test"))
 				return 0
 			t = EX[e]
-			gsub(/\$\{?[A-Z][A-Z0-9_]*_REQUIRE[^A-Z0-9_]/, "", t)
+			for (n in LOC)
+				gsub("\\$\\{?" n "([^A-Za-z0-9_]|$)", "", t)
 			return t ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
 		# envkey <event>: the line of a test that reads the environment and
-		# keys the exit 0 at <event> (FIX307): one before it on its && or ||
-		# chain, before the { } group it is in when that group follows a &&
-		# or ||, or in the condition of the if whose then or else branch
-		# holds it; 0 when there is none
+		# keys the exit at <event> (FIX307), on any level that holds it: one
+		# before it on its && or || chain, before a { } group that holds it
+		# after a && or ||, in the condition of an if or elif whose then
+		# branch holds it or of one before the elif or else branch that
+		# holds it, or in the condition of a while or until loop whose body
+		# holds it; the walk goes outward to the top level and stops at a
+		# function body; 0 when there is none
 		function envkey(x, e, d) {
 			for (e = x; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
 				if (isenv(e - 1))
@@ -267,19 +272,23 @@ skips() {
 						d--
 						continue
 					}
-					if (ET[e] != "{" || (EO[e] != "&&" && EO[e] != "||"))
-						return 0
-					for (; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
-						if (isenv(e - 1))
-							return EL[e - 1]
-					return 0
+					if (ET[e] == "{") {
+						if (EO[e] == ")")
+							return 0
+						for (; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
+							if (isenv(e - 1))
+								return EL[e - 1]
+					} else if (EX[e] == "do")
+						for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "while" || EX[e] == "until")) && !(ET[e] == "c" && word(EX[e]) == "for"); e--)
+							if (isenv(e))
+								return EL[e]
+					continue
 				}
 				if (d || ET[e] != "k" || EX[e] != "then")
 					continue
 				for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "if" || EX[e] == "elif")); e--)
 					if (isenv(e))
 						return EL[e]
-				return 0
 			}
 			return 0
 		}
@@ -429,6 +438,23 @@ skips() {
 				print "0: a quote opened here is never closed, so the skip lines cannot be read"
 			if (hd != "")
 				print "0: a here-document (<<" hd ") is never closed, so the skip lines cannot be read"
+			# the names in capitals that belong to the file: assigned before any read of
+			# them, to a value that does not name them (FAILS=0)
+			for (i = 1; i <= nl; i++) {
+				if (match(L[i], /^[ \t]*(export[ \t]+)?[A-Z][A-Z0-9_]*=/)) {
+					nm = substr(L[i], RSTART, RLENGTH - 1)
+					sub(/^[ \t]*(export[ \t]+)?/, "", nm)
+					if (!(nm in SEEN) && !index(substr(L[i], RSTART + RLENGTH), nm))
+						LOC[nm] = 1
+				}
+				t = L[i]
+				while (match(t, /\$\{?[A-Z][A-Z0-9_]*/)) {
+					nm = substr(t, RSTART, RLENGTH)
+					sub(/^\$\{?/, "", nm)
+					SEEN[nm] = 1
+					t = substr(t, RSTART + RLENGTH)
+				}
+			}
 			# the functions that fail: name() { ... } with a literal failure
 			# on the level of its body
 			for (e = 2; e <= ne; e++)
@@ -469,8 +495,13 @@ skips() {
 						fd -= fs[sd]
 						sd--
 					}
-				} else if (!fd && ET[e] == "c" && EX[e] ~ /^exit[ \t]+0([ \t\n;)]|$)/ && (g = envkey(e)))
-					K[g] = 1
+				} else if (!fd && ET[e] == "c" && word(EX[e]) == "exit") {
+					# exit, exit 0 or exit 00, a redirection after it aside
+					t = EX[e]
+					sub(/[ \t\n]+[0-9]*[<>].*/, "", t)
+					if (t ~ /^exit([ \t\n]+0+)?[ \t\n]*$/ && (g = envkey(e)))
+						K[g] = 1
+				}
 			}
 			for (k = 1; k <= na; k++) {
 				nm = 0
