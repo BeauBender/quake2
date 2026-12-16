@@ -2603,7 +2603,7 @@ ConsoleFunc(void *unused)
 /*
  * UPSCALE TEXTURES MENU (TASK124): upscale_textures from the menu. The
  * factor, whether files already there are written again, and one item
- * per backend, which runs the command in the console. A backend that
+ * per backend, which opens its confirm page (below). A backend that
  * is not available here is shown greyed with its reason, never hidden.
  * Opening the page makes no Metal or MetalFX object (decision 0012): it
  * asks CL_UpscaleMetalFXAvailable, and a run finds the rest out itself.
