@@ -44,3 +44,25 @@ Mutants, each run on a scratch copy and each killed by the `data-rule` case of b
 - the library accepting `config.cfg`: `FAIL data-rule: , accepts config.cfg`;
 - a script not sourcing the library: `FAIL data-rule: copies "scripts/ios-sim.sh: line 1137: ios_data_list:
   command not found "` (and the same for ios-device).
+
+### Review round 1
+
+Two findings of the correctness review, each fixed with a case that is red on `99c7f5b` (the new cases on the old
+code, in a scratch copy) and green after:
+
+- A pak that is a link: the library's loop ran `cp -R` on every name, and `cp -R` copies a linked pak as the link,
+  which dangles in the app container. `ios-sim.sh` copies a pak with `cp` again (the link followed) and a folder with
+  `cp -R`, links inside it kept, as `origin/main` did. The `run-data` case links `pak2.pak` to a file outside
+  `baseq2/` and checks that `Documents/baseq2/pak2.pak` is a file, not a link, with that file's bytes. Red:
+  `FAIL run-data: pak2.pak, a link to a pak, is not a file with its bytes in Documents/baseq2`. `ios-device.sh`
+  needs no case: it passes `devicectl` the same `--source` path as before the library, `$data/baseq2/<name>`.
+- A name with a line break: `ios_data_list` prints a name a line, so a pak named `pak0.pak`, `..`, `pak1.pak` on
+  three lines read as three entries, one of them `..`. `ios_data_refusal` now refuses a name with a line break,
+  `ios_data_list` leaves such a pak out and prints `ios-data: <name> is not copied: a name with a line break in it is
+  not copied` on stderr, and `ios_data_has_pak` counts only a pak that is copied. Red, both `data-rule` cases:
+  `FAIL data-rule: , accepts pak0.pak` (the name continues on the next lines). Red, ios-device
+  `deploy-data-newline`: `FAIL deploy-data-newline: its calls are not the expected ones`, its output
+  `copied pak0.pak`, `copied pak0.pak`, `copied ..`, `copied pak1.pak` (a `devicectl` copy with the source
+  `<data>/baseq2/..`). Red, ios-sim `run-data-newline`: `FAIL run-data-newline: the smoke failed (1)`, after
+  `cp: <container>/Documents/baseq2/..: File exists` and `ios-sim: cannot copy .. into <container>/Documents/baseq2`
+  (macOS `cp` refused to copy the data folder over `Documents`, so the run failed instead).
