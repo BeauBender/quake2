@@ -15,7 +15,7 @@
  * =======================================================================
  *
  * The controller's default mapping and the names printed on its buttons
- * (TASK333). Pure C, no SDL: sdl3.c says what is connected, cl_keyboard.c
+ * (TASK333). Pure C, no SDL: sdl3.c says what is connected, keybind.c
  * writes the bindings, the unit tests check the tables.
  *
  * =======================================================================
@@ -33,6 +33,13 @@ int PadMap_Default(int i, int *key, const char **cmd);
 
 /* The default command of a key, or NULL when the table has none. */
 const char *PadMap_DefaultFor(int key);
+
+/*
+ * The keys the iOS touch overlay presses, the ones its first start binds:
+ * *keys gets the list, in the order they are bound, and the count is
+ * returned. Each has a row in the default mapping.
+ */
+int PadMap_TouchKeys(const int **keys);
 
 /*
  * Whether no controller button is bound by the person: every gamepad key,

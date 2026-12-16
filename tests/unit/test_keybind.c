@@ -26,7 +26,6 @@
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/input/header/padmap.h"
-#include "../../src/client/input/header/touch.h"
 
 extern sizebuf_t cmd_text;      /* src/common/cmdparser.c */
 extern char defer_text_buf[];   /* src/common/cmdparser.c */
@@ -824,8 +823,8 @@ TEST(keybind_pad_autobind_not_under_server_text)
  * overlay's nine keys, each key its default command as the player's
  * own; a key bound before is kept. The iOS first start itself
  * (cl_keyboard.c's Key_DefaultPadBinds) is compiled only under
- * TARGET_OS_IPHONE, so kb_first_start runs what it runs: its keys and
- * its consent rule, Touch_WantBind over the bindings in effect.
+ * TARGET_OS_IPHONE, so kb_first_start makes the call it makes:
+ * Key_PadDefaultsWrite over PadMap_TouchKeys with PADDEF_FIRST_START.
  */
 typedef struct
 {
@@ -914,41 +913,10 @@ kb_expect_rows(const kb_row_t *rows, int n, int kept, const char *kept_body)
 static void
 kb_first_start(qboolean have_config)
 {
-	static const struct
-	{
-		const char *name;
-		int key;
-	} names[] = {
-		{ "TRIG_RIGHT", K_TRIG_RIGHT }, { "BTN_SOUTH", K_BTN_SOUTH },
-		{ "BTN_EAST", K_BTN_EAST }, { "BTN_NORTH", K_BTN_NORTH },
-		{ "BTN_WEST", K_BTN_WEST }, { "SHOULDR_LEFT", K_SHOULDER_LEFT },
-		{ "SHOULDR_RIGHT", K_SHOULDER_RIGHT }, { "BTN_BACK", K_BTN_BACK },
-		{ "BTN_MISC1", K_BTN_MISC1 }
-	};
-	const char *key, *cmd;
-	char buf[64];
-	int i, j;
+	const int *keys;
+	int n = PadMap_TouchKeys(&keys);
 
-	for (i = 0; Touch_DefaultBind(i, &key, &cmd); i++)
-	{
-		int k = -1;
-
-		for (j = 0; j < KB_NROWS(names); j++)
-		{
-			if (!strcmp(names[j].name, key))
-			{
-				k = names[j].key;
-			}
-		}
-
-		if (k < 0 || k >= K_LAST || !Touch_WantBind(have_config, keybindings[k] && keybindings[k][0]))
-		{
-			continue;
-		}
-
-		Q_strlcpy(buf, cmd, sizeof(buf));
-		Key_SetBinding(k, buf);
-	}
+	Key_PadDefaultsWrite(keys, n, PADDEF_FIRST_START, have_config);
 }
 
 TEST(keybind_pad_defaults_autobind_rows)

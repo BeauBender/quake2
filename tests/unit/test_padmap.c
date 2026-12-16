@@ -21,7 +21,7 @@
  * - Every action of the card is reached by a button: attack, jump,
  *   crouch, the weapons, the inventory, use; the menu is Start, which
  *   the table never binds. No key is in the table twice.
- * - The iOS touch defaults (Touch_DefaultBind) are a part of the table,
+ * - The iOS touch defaults (PadMap_TouchKeys) are a part of the table,
  *   with the same commands, so an iPad that has them is "untouched".
  * - "No controller button bound": every gamepad key, _ALT included, is
  *   unbound or holds its own default. One other binding, anywhere, and
@@ -36,7 +36,6 @@
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/input/header/padmap.h"
-#include "../../src/client/input/header/touch.h"
 
 static int
 T_Pm_Count(void)
@@ -174,34 +173,51 @@ TEST(padmap_no_key_twice_and_each_key_found)
 
 TEST(padmap_holds_the_touch_defaults)
 {
+	const int *keys;
+	int i, j, n = PadMap_TouchKeys(&keys);
+
+	T_EQ_INT(n, 9);
+
+	for (i = 0; i < n; i++)
+	{
+		T_CHECK(PadMap_DefaultFor(keys[i]) != NULL);
+
+		for (j = 0; j < i; j++)
+		{
+			T_CHECK(keys[j] != keys[i]);
+		}
+	}
+}
+
+/* TASK342: moved from test_touch.c (touch_default_bindings_are_the_gamepad_set),
+   the key names as their K_ codes, in the same order */
+TEST(padmap_touch_defaults_are_the_gamepad_set)
+{
 	static const struct
 	{
-		const char *name;
 		int key;
-	} names[] = {
-		{ "TRIG_RIGHT", K_TRIG_RIGHT }, { "BTN_SOUTH", K_BTN_SOUTH },
-		{ "BTN_EAST", K_BTN_EAST }, { "BTN_NORTH", K_BTN_NORTH },
-		{ "BTN_WEST", K_BTN_WEST }, { "SHOULDR_LEFT", K_SHOULDER_LEFT },
-		{ "SHOULDR_RIGHT", K_SHOULDER_RIGHT }, { "BTN_BACK", K_BTN_BACK },
-		{ "BTN_MISC1", K_BTN_MISC1 }
+		const char *cmd;
+	} want[] = {
+		{ K_TRIG_RIGHT, "+attack" },
+		{ K_BTN_SOUTH, "+moveup" },
+		{ K_BTN_EAST, "+movedown" },
+		{ K_BTN_NORTH, "weapnext" },
+		{ K_BTN_WEST, "invuse" },
+		{ K_SHOULDER_LEFT, "weapprev" },
+		{ K_SHOULDER_RIGHT, "weapnext" },
+		{ K_BTN_BACK, "inven" },
+		{ K_BTN_MISC1, "toggleconsole" }
 	};
-	const char *key, *cmd;
-	int i, j, found;
+	const int *keys;
+	int i, n = (int)(sizeof(want) / sizeof(want[0]));
 
-	for (i = 0; Touch_DefaultBind(i, &key, &cmd); i++)
+	T_EQ_INT(PadMap_TouchKeys(&keys), n);
+
+	for (i = 0; i < n; i++)
 	{
-		found = 0;
-
-		for (j = 0; j < (int)(sizeof(names) / sizeof(names[0])); j++)
-		{
-			if (!strcmp(names[j].name, key))
-			{
-				found = 1;
-				T_EQ_STR(PadMap_DefaultFor(names[j].key), cmd);
-			}
-		}
-
-		T_CHECK(found);
+		T_EQ_INT(keys[i], want[i].key);
+		T_REQUIRE(PadMap_DefaultFor(keys[i]) != NULL);
+		T_EQ_STR(PadMap_DefaultFor(keys[i]), want[i].cmd);
 	}
 }
 
