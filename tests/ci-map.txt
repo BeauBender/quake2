@@ -344,6 +344,7 @@ fast2 check-image-decoder-selftest.sh
 fast check-image-decoder.sh
 fast check-imgq.sh
 fast check-input-gate.sh
+fast check-input-sites.sh
 fast check-ios-screen.sh
 fast check-iqcases.sh
 fast check-iqplan.sh
@@ -383,6 +384,7 @@ fast check-supervise.sh
 fast check-title-fit.sh
 fast2 check-tvos.sh
 fast check-unit-sanitizers.sh
+fast check-unittest-doc.sh
 fast check-unix-linebuf.sh
 fast check-upscale-metalfx.sh
 fast check-upscale-report.sh
