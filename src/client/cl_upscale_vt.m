@@ -386,13 +386,10 @@ CL_UpscaleVTFetchPercent(void)
 
 		if (config)
 		{
-			/* a fraction, 0 to 1; 0, as before any report, or out of range: none */
+			/* a fraction, 0 to 1, as the number shown (CL_UpscaleVTPercentOf) */
 			const float f = ((VTSuperResolutionScalerConfiguration *)config).configurationModelPercentageAvailable;
 
-			if ((f > 0.0f) && (f <= 1.0f))
-			{
-				percent = (int)(f * 100.0f);
-			}
+			percent = CL_UpscaleVTPercentOf(f);
 		}
 	}
 

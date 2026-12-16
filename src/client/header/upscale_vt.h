@@ -117,8 +117,9 @@ upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t size);
 
 /*
  * How much of the model the menu's fetch (the start above) has
- * downloaded, 0 to 100, as the operating system reports it, read once a
- * call from the configuration that fetch holds and only while it runs;
+ * downloaded, 1 to 100 (CL_UpscaleVTPercentOf), as the operating system
+ * reports it, read once a call from the configuration that fetch holds
+ * and only while it runs;
  * else -1, as when the system reports nothing yet. It starts nothing and
  * makes no object: the menu asks it each frame while the model downloads.
  */
@@ -135,13 +136,15 @@ int CL_UpscaleVTFetchText(upscale_vt_fetch_t fetch, int percent, char *text,
 
 /*
  * CL_UpscaleVTFetchPercent's number for the fraction f the system
- * reports (0 to 1). Here, not in cl_upscale.c, so the backend, which the
- * host test builds alone, has it and the unit tests reach it.
+ * reports (0 to 1): 1 to 100, else -1. 0, as before any report, a
+ * fraction under 0.01, which would show 0%, or one out of range (NaN
+ * included) gives none. Here, not in cl_upscale.c, so the backend, which
+ * the host test builds alone, has it and the unit tests reach it.
  */
 static inline int
 CL_UpscaleVTPercentOf(float f)
 {
-	if ((f > 0.0f) && (f <= 1.0f))
+	if ((f >= 0.01f) && (f <= 1.0f))
 	{
 		return (int)(f * 100.0f);
 	}
