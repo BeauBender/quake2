@@ -39,6 +39,7 @@ check-keyboard-sites.sh
 check-license-entries.sh
 check-macos-app.sh
 check-memory-rules.sh
+check-menu-audit.sh
 check-metal-shim.sh
 check-metal-struct-copies.sh
 check-metalfx-report.sh
