@@ -23,6 +23,7 @@ check-create-path-callers.sh
 check-cvar-docs-selftest.sh
 check-cvar-docs.sh
 check-doc-links.sh
+check-doc-names.sh
 check-evidence.sh
 check-gate-parallel.sh
 check-gate-quick.sh

@@ -330,6 +330,7 @@ fast check-create-path-callers.sh
 fast check-cvar-docs-selftest.sh
 fast check-cvar-docs.sh
 fast check-doc-links.sh
+fast check-doc-names.sh
 fast check-evidence.sh
 fast check-gate-quick.sh
 fast check-grant.sh
