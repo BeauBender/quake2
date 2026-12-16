@@ -94,6 +94,15 @@
 #                               its command's status
 #               int-kept        an inherited ignore on INT is kept for the
 #                               command; a default INT stays default
+#               ttou-kept       the same for TTOU, which the grant never
+#                               changes (the gate ignores it: FIX313)
+#               hup-kept        the same for HUP (nohup), and a holder
+#                               started with HUP ignored catches no HUP
+#               quit-kept       the same for QUIT
+#               passthrough-signals  a command the grant starts and one a
+#                               nested call passes through both get their
+#                               caller's ignored set and mask (USR1
+#                               blocked; PIPE not ignored)
 #               dir-link        a state directory given as a link is refused
 #               status          --status lists the holder (pid, command pid,
 #                               since) and the live waiters in queue order,
@@ -738,11 +747,45 @@ c_chld_ignored() {
 	[ "$_st" -eq 3 ] || bad "a call started with SIGCHLD ignored did not return its command's status (it exited $_st, want 3)"
 }
 
-c_int_kept() {
-	_o=$("$LH" sig ign-int "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show < /dev/null)
-	[ "$_o" = ign ] || bad "an inherited ignore on INT was not kept for the command (it saw '$_o')"
-	_o=$("$LH" sig dfl-int "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show < /dev/null)
-	[ "$_o" = dfl ] || bad "a default INT was not default for the command (it saw '$_o')"
+# kept <NAME>: an ignore on NAME given to the grant is kept for its
+# command, and a default NAME stays default
+kept() {
+	_o=$("$LH" sig "ign-$1" "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show "$1" < /dev/null)
+	[ "$_o" = ign ] || bad "an inherited ignore on $1 was not kept for the command (it saw '$_o')"
+	_o=$("$LH" sig "dfl-$1" "$G" --dir "${cd:?}/state" --wait "$BOUND" -- "$LH" show "$1" < /dev/null)
+	[ "$_o" = dfl ] || bad "a default $1 was not default for the command (it saw '$_o')"
+}
+c_int_kept() { kept INT; }
+c_ttou_kept() { kept TTOU; }
+c_quit_kept() { kept QUIT; }
+
+# and a holder started with HUP ignored has no handler on HUP, so a HUP
+# sent to it is never sent on to its command as a TERM (read from the
+# kernel while the command runs, so the handlers are in place)
+c_hup_kept() {
+	kept HUP
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the HUP case"
+	exec 7<> "${cd:?}/up"
+	JP=ign-HUP
+	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted display" "a display job was not granted"
+	line7 up "the display job's command did not start"
+	_o=$("$LH" caught "${pids[1]}" HUP)
+	[ "$_o" = no ] || bad "a call started with HUP ignored put a handler over it (caught: '$_o')"
+	end 1
+}
+
+# the caller's state (USR1 blocked), as its own probe sees it; then that of
+# a command the grant starts, and of one a nested call passes through
+c_passthrough_signals() {
+	_c=$("$LH" sig block-USR1 "$LH" state < /dev/null)
+	_s=$("$LH" sig block-USR1 "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- "$LH" state < /dev/null)
+	_p=$("$LH" sig block-USR1 "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- \
+		"$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" --events 3 -- "$LH" state 3> "${cd:?}/pt" < /dev/null)
+	[ "$(cat "${cd:?}/pt")" = "passthrough display" ] || bad "the nested call was not passed through ($(cat "$cd/pt"))"
+	[ -n "$_c" ] && [ "$_s" = "$_c" ] || bad "a command the grant started did not get its caller's signal state (caller '$_c', command '$_s')"
+	[ "$_p" = "$_c" ] || bad "a passed-through command did not get its caller's signal state (caller '$_c', command '$_p')"
 }
 
 c_dir_link() {
@@ -844,7 +887,7 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -874,20 +917,34 @@ cases() (
 # (which this file holds open) until it is full, "drain FIFO" reads it
 # empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
-# cmd..." execs cmd with SIGALRM blocked or ignored, SIGCHLD ignored, INT
-# ignored or default, or TERM blocked (block-alrm, ign-alrm, ign-chld,
-# ign-int, dfl-int, block-term, none); "show" says whether INT is ignored (ign) or not (dfl).
+# cmd..." execs cmd with one signal ignored, default or blocked (MODE
+# ign-NAME, dfl-NAME or block-NAME, NAME one of the table's in either
+# case; none for no change); "show NAME" says whether NAME is ignored (ign)
+# or not (dfl); "state" prints its own ignored set and mask, as two words of hex
+# bits (bit n-1 for signal n); "caught PID NAME" says whether the process
+# PID catches NAME (yes or no), as the kernel reports it.
 LH=$tmp/lockhold
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <sys/event.h>
 #include <sys/file.h>
+#include <sys/sysctl.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
+static const struct { const char *n; int s; } sigs[] = {
+	{ "ALRM", SIGALRM }, { "CHLD", SIGCHLD }, { "HUP", SIGHUP }, { "INT", SIGINT }, { "PIPE", SIGPIPE },
+	{ "QUIT", SIGQUIT }, { "TERM", SIGTERM }, { "TTOU", SIGTTOU }, { "USR1", SIGUSR1 },
+};
+static int signo(const char *n) {
+	size_t i;
+	for (i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) if (strcasecmp(sigs[i].n, n) == 0) return sigs[i].s;
+	return 0;
+}
 int main(int argc, char **argv) {
 	char c, buf[4096], want[32], q[64], s[32];
 	int fd, d, kq, n, nb = argc == 3 && strcmp(argv[1], "-n") == 0;
@@ -895,21 +952,37 @@ int main(int argc, char **argv) {
 	struct kevent ke;
 	struct timespec ts;
 	sigset_t set;
-	if (argc == 2 && strcmp(argv[1], "show") == 0) {
-		sigaction(SIGINT, NULL, &o);
+	if (argc == 3 && strcmp(argv[1], "show") == 0) {
+		if ((n = signo(argv[2])) == 0) return 64;
+		sigaction(n, NULL, &o);
 		printf("%s\n", o.sa_handler == SIG_IGN ? "ign" : "dfl");
+		return 0;
+	}
+	if (argc == 2 && strcmp(argv[1], "state") == 0) {
+		unsigned ign = 0, blk = 0;
+		sigprocmask(SIG_BLOCK, NULL, &set);
+		for (n = 1; n < 32; n++) {
+			if (sigaction(n, NULL, &o) == 0 && o.sa_handler == SIG_IGN) ign |= 1u << (n - 1);
+			if (sigismember(&set, n) == 1) blk |= 1u << (n - 1);
+		}
+		printf("ign=%08x blk=%08x\n", ign, blk);
+		return 0;
+	}
+	if (argc == 4 && strcmp(argv[1], "caught") == 0) {
+		struct kinfo_proc kp;
+		size_t len = sizeof(kp);
+		int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, atoi(argv[2]) };
+		if ((n = signo(argv[3])) == 0 || sysctl(mib, 4, &kp, &len, NULL, 0) != 0 || len != sizeof(kp)) return 70;
+		printf("%s\n", (kp.kp_proc.p_sigcatch & (1u << (n - 1))) ? "yes" : "no");
 		return 0;
 	}
 	if (argc >= 4 && strcmp(argv[1], "sig") == 0) {
 		sigemptyset(&set);
-		sigaddset(&set, SIGALRM);
-		if (strcmp(argv[2], "block-alrm") == 0) sigprocmask(SIG_BLOCK, &set, NULL);
-		else if (strcmp(argv[2], "ign-alrm") == 0) signal(SIGALRM, SIG_IGN);
-		else if (strcmp(argv[2], "ign-chld") == 0) signal(SIGCHLD, SIG_IGN);
-		else if (strcmp(argv[2], "ign-int") == 0) signal(SIGINT, SIG_IGN);
-		else if (strcmp(argv[2], "dfl-int") == 0) signal(SIGINT, SIG_DFL);
-		else if (strcmp(argv[2], "block-term") == 0) { sigdelset(&set, SIGALRM); sigaddset(&set, SIGTERM); sigprocmask(SIG_BLOCK, &set, NULL); }
-		else if (strcmp(argv[2], "none") != 0) return 64;
+		if (strcmp(argv[2], "none") == 0) {}
+		else if (strncmp(argv[2], "ign-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_IGN);
+		else if (strncmp(argv[2], "dfl-", 4) == 0 && (n = signo(argv[2] + 4)) != 0) signal(n, SIG_DFL);
+		else if (strncmp(argv[2], "block-", 6) == 0 && (n = signo(argv[2] + 6)) != 0) { sigaddset(&set, n); sigprocmask(SIG_BLOCK, &set, NULL); }
+		else return 64;
 		execv(argv[3], argv + 3);
 		return 127;
 	}
@@ -1083,12 +1156,21 @@ if [ -z "$mskip" ]; then
 	mutant alrm-blocked alarm-blocked "a call started with SIGALRM blocked did not time out" \
 		's/^	sigaddset(&unblk, SIGALRM);$/	(void)0;/'
 	mutant alrm-ignored alarm-ignored "a call started with SIGALRM ignored did not time out" \
-		's/^	sigaction(SIGALRM, &sa, NULL);$/	(void)0;/'
+		's/^	signal_set(SIGALRM, on_tick);$/	(void)0;/'
 	# chld-ignored has no mutant: macOS drops the auto-reaping of an
 	# inherited SIGCHLD ignore at exec, so without the reset it passes too;
 	# the reset is for kernels that keep it
 	mutant int-caught int-kept "an inherited ignore on INT was not kept for the command" \
-		's/^	if (!int_ign)$/	if (1)/'
+		's/^		sigaction(i, NULL, &g_entry\[i\]);$/		if (i != SIGINT) sigaction(i, NULL, \&g_entry[i]);/'
+	# the command gets every signal at its default, as before FIX313
+	mutant reset-all-ttou ttou-kept "an inherited ignore on TTOU was not kept for the command" \
+		's/^		if (sigismember(&g_changed, i) == 1)$/		if (i != SIGKILL \&\& i != SIGSTOP \&\& (g_entry[i].sa_handler = SIG_DFL) == SIG_DFL)/'
+	mutant reset-all-quit quit-kept "an inherited ignore on QUIT was not kept for the command" \
+		's/^		if (sigismember(&g_changed, i) == 1)$/		if (i != SIGKILL \&\& i != SIGSTOP \&\& (g_entry[i].sa_handler = SIG_DFL) == SIG_DFL)/'
+	mutant hup-caught hup-kept "a call started with HUP ignored put a handler over it" \
+		's/^	signal_stop(SIGHUP);$/	signal_set(SIGHUP, on_stop);/'
+	mutant passthrough-raw passthrough-signals "a passed-through command did not get its caller's signal state" \
+		'/ev("passthrough/,/execvp/s/^			signals_for_cmd();$/			(void)0;/'
 	mutant dir-follow dir-link "a state directory given as a symbolic link was not refused" \
 		's/^	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0)$/	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0)/'
 	mutant status-dead status "--status listed a dead ticket or holder file" \
