@@ -876,6 +876,14 @@ cp scripts/ios-device.sh "${tmp:?}/dev/scripts/ios-device.sh"
 	dev_refused deploy-relative-data "the relative data folder garbles" 'case $data in /*) ;; *) data=$data_p ;; esac' ':'
 	dev_refused deploy-other-team "its output does not hold" 'if [ -n "$team" ] && [ "$(plutil' 'if false && [ "$(plutil'
 	dev_refused deploy-no-profile-of-team "its output does not hold" "other_team=' for the team" "unused=' for the team"
+	dev_refused deploy-renew-unregistered "its output does not hold" 'elif grep -q -F "registered in your developer account" "$log"' 'elif false'
+	dev_refused deploy-renew-no-device "its output does not hold" 'elif grep -q -F "matching the provided destination specifier" "$log"' 'elif false'
+	dev_refused deploy-renew-unregistered "its output does not hold" 'die "the profile was not renewed: $why. $by_hand"' 'die "the profile was not renewed: $why"'
+	dev_refused deploy-renew-by-hand "the printed command wrote into the template" 'xcodebuild -project DIRECTORY/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE' 'xcodebuild -project stuff/ios/profile-app/Placeholder.xcodeproj -scheme Placeholder -destination id=DEVICE'
+	dev_refused deploy-install-names-team "it printed the identity" "hide \"\$team\" '<team>'" ':'
+	dev_refused deploy-install-names-device "its output does not hold" "hide \"\$devname\" '<device>'" ':'
+	dev_refused deploy-install-names-device-id "its output does not hold" "hide \"\$devid\" '<device>'" ':'
+	dev_refused deploy-install-over-other-team "its output does not hold" '|| [ -z "$IOS_BUNDLE_ID" ] || hide_app_team' '|| :'
 	dev_refused deploy-unpaired-device "its output does not hold" 'unpaired:*|' ''
 }
 

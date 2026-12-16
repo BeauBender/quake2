@@ -660,7 +660,7 @@ printed. A line of `codesign` is printed only when it is one of a few known
 messages that name no certificate, with the identity replaced by
 `<identity>`. Of a failing `devicectl` (or `make`, see below) up to five
 lines are printed, with the scratch directory, the home directory, the team
-and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
+(in `deploy` only) and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
 The script's messages name paths relative to the repository.
 
 `install` and `launch` take the device's identifier as `xcrun devicectl
@@ -702,8 +702,10 @@ scripts/ios-device.sh deploy --renew-profile
   `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
   is given: then Xcode makes one, which **registers the device with your
   developer team**; the script says so before it starts. When that fails, the
-  script names the cause if it knows it; it does not print Xcode's own text,
-  which may name your certificate, but the command that shows it. Xcode needs your
+  script names the cause if it knows it, and after every cause, not only an
+  unknown one, it prints the command that shows Xcode's own text, which may
+  name your certificate and so is not printed; the command works on a copy of
+  `stuff/ios/profile-app`. Xcode needs your
   Apple account in its settings (Accounts) for that. A profile that still
   fits is used as it is, with or without the option. `--profile`
   (`IOS_PROFILE`) names a file to use instead.
