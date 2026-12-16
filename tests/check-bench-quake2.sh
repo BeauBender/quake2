@@ -90,6 +90,9 @@ done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
 trap 'rm -rf "${T:?}"' EXIT
+# the working directory's listing before the run: the check must leave no file
+# in it (FIX385), the end of the check compares
+find . -path ./.git -prune -o -print | sort > "${T:?}/cwd.before"
 fails=0
 bad() {
 	printf '%s: FAIL: %s\n' "$me" "$*" >&2
@@ -1622,8 +1625,10 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	Q2H_ROOT=$M
 	export Q2H_ROOT
 	_mc=0
-	bundle_test > "${T:?}/mut.why" 2>&1 || _mc=1
-	bundle_build_test "$M" >> "${T:?}/mut.why" 2>&1 || _mc=1
+	# run inside the check's own temp directory: a mutated quoting that
+	# redirects to a literal name (FIX385) writes there, not into the checkout
+	(cd "${T:?}" && bundle_test) > "${T:?}/mut.why" 2>&1 || _mc=1
+	(cd "${T:?}" && bundle_build_test "$M") >> "${T:?}/mut.why" 2>&1 || _mc=1
 	if [ "$_mc" -eq 0 ]; then
 		bad "the mutant ($_ml) passed the bundle tests"
 	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
@@ -1715,6 +1720,13 @@ for lp in run bundle prewarm; do
 		echo "$me: mutant (the stand-in quits at the TERM, $lp): caught by the late test (the renderer 'none')"
 	fi
 done
+
+# no file appeared in the working directory during the run (FIX385)
+find . -path ./.git -prune -o -print | sort > "${T:?}/cwd.after"
+comm -13 "${T:?}/cwd.before" "${T:?}/cwd.after" > "${T:?}/cwd.new"
+while IFS= read -r _nf; do
+	bad "the run left a new file in the working directory: $_nf"
+done < "${T:?}/cwd.new"
 
 if [ "$fails" -ne 0 ]; then
 	printf '%s: %d failures\n' "$me" "$fails" >&2
