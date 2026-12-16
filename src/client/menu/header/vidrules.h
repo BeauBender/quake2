@@ -124,6 +124,10 @@ int VidRules_ScalerStep(int modemask, int prev, int cur);
 int VidRules_NumScales(void);
 float VidRules_ScaleValue(int index);
 int VidRules_ScaleIndex(float value);
+/* TASK332: the names the Video options menu gives the scale steps (auto to full) and the scalers (off to
+   temporal denoised); NULL past the last */
+const char *VidRules_ScaleName(int index);
+const char *VidRules_ScalerName(int index);
 
 /* What the menu reads from cvars, as the index it shows. r_metalfx_modes as
    a mask (a value that is not one, or not finite, is no mode; a fraction is
@@ -447,14 +451,16 @@ typedef struct
  * reason else, pres_why likewise NULL where the presentation in use can be
  * chosen and VidRules_PresentationMode's reason else), target_err and
  * name_err (NULL when the target and the preset name parse, else why not),
- * running (Optimize_Running) and have_result (Optimize_Result: a run has
+ * running (Optimize_Running), have_result (Optimize_Result: a run has
  * finished and its result is still on B; a trial candidate or a preset the
- * player put on B is none).
+ * player put on B is none) and have_ended (TASK332: a run has ended, so
+ * review opens its result screen).
  * Another renderer greys every item with "the optimizer turns the Metal
  * renderer's settings". Run is greyed while a run is on and by a bad
  * target or name; cancel while none is on; review, flip, save and accept
- * while a run is on ("a run is on") and until a result exists; save also by
- * a bad name.
+ * while a run is on ("a run is on"); flip, save and accept until a result
+ * exists, and review until a run has ended (any end: met, not met, failed,
+ * cancelled or refused, TASK332); save also by a bad name.
  */
 typedef enum
 {
@@ -477,6 +483,10 @@ typedef enum
 
 #define VIDOPT_NPRI 6   /* the priorities: the first VIDOPT_NPRI items */
 
+/* TASK338: run's warning after its first select (videomenu.c), at most 76 characters: the run plays the demo once
+   more than the probe and the trials, to time the player's own settings */
+#define VIDOPT_ARMED "ENDS the game; one more play, as long as a trial: select run again to start"
+
 typedef struct
 {
 	int rt_available;
@@ -487,6 +497,7 @@ typedef struct
 	const char *name_err;
 	int running;
 	int have_result;
+	int have_ended;   /* TASK332: a run has ended (or was refused), so its result screen has something to show */
 } vidopt_in_t;
 
 int VidRules_OptimizeNum(void);
@@ -502,9 +513,139 @@ vidrule_t VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in
  */
 int VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to);
 
+/*
+ * The performance display (TASK334): one item of the video menu and the
+ * command perfdisplay_next, over two cvars that keep their own meaning:
+ * cl_showfps (0 to 3, the frame counter cl_screen.c draws) and metal_hud
+ * (1 shows Apple's Metal performance HUD on ref_metal's layer, any other
+ * value is off, as rm_main.c reads it). The item's four values: off
+ * (cl_showfps 0, metal_hud 0), FPS (1, 0), FPS with details (3, 0) and
+ * Metal HUD (0, 1). Choosing a value that can be chosen writes both
+ * cvars, so the item shows what they hold, read as drawn: metal_hud 1
+ * reads as Metal HUD whatever cl_showfps is, else cl_showfps 1 as FPS,
+ * from 2 up as FPS with details, and any other value, which
+ * SCR_Framecounter draws nothing for (1.5, say), as off. The one
+ * exception: off ref_metal the item may rest on the greyed Metal HUD,
+ * which writes nothing, while the cvars still hold the value before it;
+ * it stays there so its status bar shows why, and the next value or the
+ * menu's next opening reads the cvars again.
+ */
+#define VIDPERF_OFF 0
+#define VIDPERF_FPS 1
+#define VIDPERF_DETAILS 2
+#define VIDPERF_HUD 3
+#define VIDPERF_COUNT 4
+
+int VidRules_PerfIndex(float showfps, float hud);   /* metal_hud as rm_hud_mode reads it */
+/* the name of value index as the menu and perfdisplay_next show it, NULL out of range */
+const char *VidRules_PerfName(int index);
+/* the cvars of value index; an index out of range is off */
+void VidRules_PerfValues(int index, float *showfps, float *hud);
+/* whether value index can be chosen under renderer, and the reason when
+   not: the Metal HUD is ref_metal's only; an index out of range is greyed */
+vidrule_t VidRules_PerfMode(int index, const char *renderer);
+/* the value after index that can be chosen, in the order of the values,
+   back to off after the last; an index out of range steps from off */
+int VidRules_PerfNext(int index, const char *renderer);
+
 int RTPreset_PublishSet(const char *label, const char *const *names, const char *const *vals, int n);
+/* TASK332: rt_preset load of preset name, but only the given set's rows (the optimizer's keep: what B showed of
+   them); the other rows stay as they are. 0, with a line, when the set is refused */
+int RTPreset_LoadSet(const char *name, const char *const *names, const char *const *vals, int n);
+/* a value a preset or the B side may hold (RTPreset_PublishSet reads any other as the row's default) */
+int RTPreset_ValueOk(const char *v);
 int RTPreset_SaveSet(const char *name, const char *const *names, const char *const *vals, int n);
 void RTPreset_GetState(rtpreset_state_t *st);
 void RTPreset_SetState(const rtpreset_state_t *st);
+
+/*
+ * The optimizer's result screen (TASK332; docs/plans/settings-optimizer.md,
+ * section 5.4). Pure: VidRules_OptimizeText gives its lines from what the
+ * last run left (vidoptres_in_t), VidRules_OptimizeChanges the rows the
+ * result changes, each "<menu name>: <before> -> <after>", and
+ * VidRules_OptimizeChoice greys its four items with their reasons.
+ * start_ms is the statistic of the player's own settings (side A, timed
+ * after the probe and before the first trial, TASK338), result_ms the
+ * result's; <= 0 is none. side is 1 while the result (B) is in use, kept
+ * 1 once "keep" made it the player's settings, yours 1 while the player's
+ * settings play, trial the trial playing (0 in the probe and while yours
+ * is 1) and rounds the most timed trials. VidRules_OptimizeCursor is the
+ * item the screen opens on: "go back" when the player's settings meet the
+ * target (start_ms at most target_ms, the search's rule), else the first
+ * live one.
+ */
+typedef enum
+{
+	VIDOPTRES_NONE,
+	VIDOPTRES_RUNNING,
+	VIDOPTRES_MET,
+	VIDOPTRES_NOTMET,
+	VIDOPTRES_FAILED,
+	VIDOPTRES_CANCELLED
+} vidoptres_outcome_t;
+
+typedef enum
+{
+	VIDOPTRES_KEEP,
+	VIDOPTRES_FLIP,
+	VIDOPTRES_CANCEL,
+	VIDOPTRES_BACK,
+	VIDOPTRES_NCHOICES
+} vidoptres_choice_t;
+
+#define VIDOPTRES_LINES 8
+#define VIDOPTRES_LINELEN 64
+
+typedef struct
+{
+	int outcome;
+	float target_ms;
+	int stat;
+	float start_ms;
+	float result_ms;
+	int nchanges;
+	int side;
+	int kept;
+	int trial;
+	int yours;
+	int rounds;
+	const char *why;
+	const char *saved;   /* a failed run: the preset its closest result was saved as, NULL for none */
+} vidoptres_in_t;
+
+/* the lines, at most VIDOPTRES_LINES; returns how many */
+int VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN]);
+/* the n preset rows whose after differs from before (as numbers where both are, else as text): all of them
+   counted, the first max written */
+int VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
+	char lines[][VIDOPTRES_LINELEN], int max);
+const char *VidRules_OptimizeChoiceLabel(int choice);
+vidrule_t VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in);
+int VidRules_OptimizeCursor(const vidoptres_in_t *in);
+
+/*
+ * optimize.c's side of the screen. Optimize_FromMenu marks the next
+ * optimize run as the menu's: its end, or its refusal, calls the show hook
+ * on the next Optimize_Tick (never inside the disconnect that ends the
+ * benchmark, which closes every menu). Optimize_View fills in and the
+ * preset rows before the run and in the result (n rows, 0 when no run has
+ * ended with a result). Optimize_Choose acts on the result: OPEN puts it
+ * on B again, KEEP writes the result's own rows as B shows them
+ * (RTPreset_LoadSet; every other row stays as it is), FLIP is rt_ab, BACK
+ * puts back the B side and A/B state from before the run; each only while
+ * the result is on B. 1 when it did something.
+ */
+enum
+{
+	OPTCHOICE_OPEN,
+	OPTCHOICE_KEEP,
+	OPTCHOICE_FLIP,
+	OPTCHOICE_BACK
+};
+
+void Optimize_FromMenu(void);
+void Optimize_SetShow(void (*show)(void));
+int Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS]);
+int Optimize_Choose(int choice);
 
 #endif

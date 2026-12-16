@@ -18,6 +18,7 @@
  * =======================================================================
  */
 
+#include <dirent.h>
 #include <stddef.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -30,6 +31,9 @@ void CL_ParseDownload(void);
 
 /* filesystem.c's write directory */
 extern char fs_gamedir[MAX_OSPATH];
+
+/* cmdparser.c's command buffer, where quit is queued */
+extern sizebuf_t cmd_text;
 
 /* the PNG stub's answer */
 static int upc_encode_fails;
@@ -156,8 +160,12 @@ upc_game(const char *dir)
 static void
 upc_done(void)
 {
+	/* a run a test left running ends before its game directory goes */
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	upscale_step_ms = UPSCALE_STEP_MS;
 	upc_encode_fails = 0;
 	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
 	memset(&cls, 0, sizeof(cls));
 	FS_BuildGameSpecificSearchPath("");
@@ -177,12 +185,37 @@ upc_kind(const char *name)
 	return S_ISDIR(st.st_mode) ? 'd' : S_ISLNK(st.st_mode) ? 'l' : 'f';
 }
 
+/* the command line, run as typed: a run starts, nothing more */
+static void
+upc_cmd(char *line)
+{
+	Cmd_TokenizeString(line, false);
+	t_console_reset();
+	CL_UpscaleTextures_f();
+}
+
+/* the frames' steps until the run ends: how many there were */
+static int
+upc_steps(void)
+{
+	int frames = 0;
+
+	while ((upscale_run.state == UPSCALE_RUN_RUNNING) && (frames < 1000))
+	{
+		CL_UpscaleTick();
+		frames++;
+	}
+
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+
+	return frames;
+}
+
 static void
 upc_run(void)
 {
-	Cmd_TokenizeString("upscale_textures 2", false);
-	t_console_reset();
-	CL_UpscaleTextures_f();
+	upc_cmd("upscale_textures 2");
+	upc_steps();
 }
 
 #define UPC_OUT "textures/fix257/sub/a.png"
@@ -281,6 +314,228 @@ TEST(upscale_cmd_unwritable_dir_fails)
 	}
 
 	T_EQ_INT(chmod(dir, 0755), 0);
+	upc_done();
+}
+
+/* ---- the run across frames (TASK331) ---- */
+
+#define UPC_OUT2 "textures/fix257/sub/b.png"
+
+/* a second source, after a.wal, and one file a frame */
+static void
+upc_two(const char *dir)
+{
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+
+	upc_game(dir);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+	t_write_file("data/baseq2/textures/fix257/sub/b.wal", wal, sizeof(wal));
+	upscale_step_ms = 0;
+}
+
+/* 1 when the directory of UPC_OUT holds a name with .tmp in it */
+static int
+upc_tmp_left(void)
+{
+	DIR *d = opendir(va("%s/textures/fix257/sub", FS_Gamedir()));
+	struct dirent *e;
+	int found = 0;
+
+	if (!d)
+	{
+		return 0;
+	}
+
+	while ((e = readdir(d)) != NULL)
+	{
+		found |= (strstr(e->d_name, ".tmp") != NULL);
+	}
+
+	closedir(d);
+
+	return found;
+}
+
+TEST(upscale_cmd_progress_spans_frames)
+{
+	char text[512];
+
+	upc_two("upcframes");
+	upc_cmd("upscale_textures 2");
+	/* the command's own frame writes nothing */
+	T_EQ_INT(upc_kind(UPC_OUT), '-');
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 1);
+	T_CHECK(strstr(text, "upscaling textures: 0 of 2 (0%)\n") == text);
+	CL_UpscaleTick();
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 1);
+	T_CHECK(strstr(text, "upscaling textures: 1 of 2 (50%)\n1 written,") == text);
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_steps(), 1);
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 0);
+	T_EQ_INT(upc_kind(UPC_OUT2), 'f');
+	T_CONSOLE_HAS("upscale_textures: 2 written, 0 skipped, 0 refused, 0 failed, 8 bytes, 2x, in ");
+	upc_done();
+}
+
+/* cancelled after the first file: it stays, the second is not begun */
+TEST(upscale_cmd_cancel_keeps_finished)
+{
+	upc_two("upccancel");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2;");
+	T_CONSOLE_HAS("upscale_textures: 1 written, 0 skipped");
+	CL_UpscaleTick();
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
+
+	/* with no run, cancel says so */
+	t_console_reset();
+	CL_UpscaleCancel_f();
+	T_CONSOLE_HAS("upscale_cancel: no upscale_textures run is under way");
+	upc_done();
+}
+
+/* a forced run cancelled: the rest keep their earlier copies, and the
+   end text gives the forced command, not the plain one */
+TEST(upscale_cmd_cancel_force_text)
+{
+	upc_two("upcforce");
+	upc_cmd("upscale_textures 2 force");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2; the files it did not reach keep their earlier copies, and upscale_textures 2 scale2x force writes them all again\n");
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	upc_done();
+}
+
+TEST(upscale_cmd_resume_after_cancel)
+{
+	upc_two("upcresume");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	upc_cmd("upscale_textures 2");
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 1 written, 1 skipped, 0 refused, 0 failed, 4 bytes, 2x, in ");
+	T_EQ_INT(upc_kind(UPC_OUT2), 'f');
+	upc_done();
+}
+
+TEST(upscale_cmd_second_run_refused)
+{
+	upc_two("upcsecond");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	upc_cmd("upscale_textures 4 force");
+	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	T_EQ_INT(upscale_run.factor, 2);
+	T_EQ_INT(upc_steps(), 1);
+	T_CONSOLE_HAS("upscale_textures: 2 written");
+	upc_done();
+}
+
+TEST(upscale_cmd_gamedir_change_ends)
+{
+	char was[MAX_OSPATH];
+
+	upc_two("upcgamedir");
+	Q_strlcpy(was, fs_gamedir, sizeof(was));
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcgamedir2", t_tmpdir());
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_EQ_INT(upscale_run.how, UPSCALE_END_GAMEDIR);
+	T_CONSOLE_HAS("upscale_textures: stopped: the game directory changed after 1 of 2;");
+	T_CONSOLE_HAS(va(", in %s\n", was));
+	Q_strlcpy(fs_gamedir, was, sizeof(fs_gamedir));
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	upc_done();
+}
+
+/* quit (CL_Shutdown) and vid_restart end it; quit, the word, quits after */
+TEST(upscale_cmd_shutdown_ends)
+{
+	upc_two("upcquit");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2 quit");
+	CL_UpscaleTick();
+	CL_UpscaleShutdown(UPSCALE_END_VID_RESTART);
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: stopped by vid_restart after 1 of 2;");
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_REQUIRE(cmd_text.cursize >= 5);
+	T_EQ_MEM(cmd_text.data + cmd_text.cursize - 5, "quit\n", 5);
+	SZ_Clear(&cmd_text);
+
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	T_CONSOLE_HAS("upscale_textures: stopped by quit after 0 of 2;");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a start the command refuses, with quit: the engine quits at once */
+TEST(upscale_cmd_refused_quits)
+{
+	upc_game("upcrefq");
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+
+	/* without quit, the refusal queues nothing */
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* refused while a run is under way, with quit: quit is queued, and
+   running it (CL_Shutdown) ends the run under way as stopped by quit */
+TEST(upscale_cmd_refused_under_way_quits)
+{
+	upc_two("upcbusyq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+	SZ_Clear(&cmd_text);
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	T_CONSOLE_HAS("upscale_textures: stopped by quit after 1 of 2;");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a line the command cannot read prints the usage and does not quit */
+TEST(upscale_cmd_usage_no_quit)
+{
+	upc_game("upcusageq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 3 quit");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	upc_cmd("upscale_textures 2 quit force");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
 	upc_done();
 }
 

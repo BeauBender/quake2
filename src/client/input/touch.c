@@ -203,6 +203,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 	/* a finger down again without a lift starts fresh */
 	Touch_Up(t, id);
 
+	if (t->hidden)
+	{
+		return;
+	}
+
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
 	 * an infinity (every comparison with a NaN is false, and an infinite x
@@ -428,6 +433,23 @@ Touch_SetMode(touch_t *t, int menu)
 	}
 }
 
+void
+Touch_SetShown(touch_t *t, int shown)
+{
+	if (!shown)
+	{
+		Touch_Reset(t);
+	}
+
+	t->hidden = !shown;
+}
+
+int
+Touch_StickKept(int in_use, int touch_axis, int kept)
+{
+	return (in_use && touch_axis == 0) ? 0 : kept;
+}
+
 static float
 ClampF(float v, float lo, float hi)
 {
@@ -555,12 +577,12 @@ static const button_def_t menu_buttons[] = {
 #define NUM_BUTTONS_SHOWN 7
 
 int
-Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max)
+Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
 	int i, n = 0;
 
-	if (physical || !out || !(t->layout.safe.w > 0))
+	if (t->hidden || !out || !(t->layout.safe.w > 0))
 	{
 		return 0;
 	}
@@ -683,4 +705,63 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 	}
 
 	return -1;
+}
+
+int
+Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu)
+{
+	return pad_used && !pad_coming && (!keyboard || in_menu);
+}
+
+touch_tap_result_t
+Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware, int down, int bound, uint64_t ms)
+{
+	if (!supported)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	if (!command)
+	{
+		/* a chord; a key let go is none */
+		if (down)
+		{
+			t->armed = 0;
+		}
+
+		return TOUCH_TAP_PASS;
+	}
+
+	if (down)
+	{
+		if (t->held)
+		{
+			/* the other Command key, or a repeat */
+			t->armed = 0;
+			return TOUCH_TAP_TAKE;
+		}
+
+		if (bound || !hardware)
+		{
+			return TOUCH_TAP_PASS;
+		}
+
+		t->held = t->armed = 1;
+		t->ms = ms;
+		return TOUCH_TAP_TAKE;
+	}
+
+	if (!t->held)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	t->held = 0;
+
+	if (t->armed && hardware && !bound && ms >= t->ms && ms - t->ms <= TOUCH_TAP_MS)
+	{
+		return TOUCH_TAP_ESCAPE;
+	}
+
+	return TOUCH_TAP_TAKE;
 }

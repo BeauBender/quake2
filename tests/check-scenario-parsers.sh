@@ -30,7 +30,10 @@
 # - argsame: the pins selftest's count (st_argcount) differs from argcount's
 #   for a scenario;
 # - mfxlimit: MAX_ENGINE_ARGS in scripts/metalfx-report/mfx.py is not
-#   MAX_NUM_ARGVS less one.
+#   MAX_NUM_ARGVS less one;
+# - logline: the pins selftest's case of the log-line key fails: a record, a
+#   replay or a compare passes though a log lacks the text its scenario names,
+#   or fails though the log holds it (FIX357).
 # Then it runs its mutants, each a change to a copy that the test named
 # must catch.
 #
@@ -403,10 +406,26 @@ t_mfxlimit() {
 	return 0
 }
 
+# t_logline <tree>: the pins selftest's case of the key that names a text the engine's log must hold (st_log_line)
+t_logline() {
+	bad=0
+	BENCH_LOCK=0 /bin/bash "$1/scripts/pins.sh" selftest log_line > "$tmp/logline.out" 2>&1 ||
+		fail "the pins selftest case log_line failed: $(grep -m1 'FAIL' "$tmp/logline.out")"
+	return $bad
+}
+
+# t_fallback <tree>: the pins selftest's case of the lines that say what was not drawn (st_fallback_line)
+t_fallback() {
+	bad=0
+	BENCH_LOCK=0 /bin/bash "$1/scripts/pins.sh" selftest fallback_line > "$tmp/fallback.out" 2>&1 ||
+		fail "the pins selftest case fallback_line failed: $(grep -m1 'FAIL' "$tmp/fallback.out")"
+	return $bad
+}
+
 # ---- the tree ----------------------------------------------------------
 tree "$tmp/real"
 failed=
-for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit; do
+for _test in t_refuse t_accept t_closed t_shared t_argcount t_argsame t_mfxlimit t_logline t_fallback; do
 	if "$_test" "$tmp/real"; then
 		echo "$me: ok   $_test"
 	else
@@ -428,7 +447,20 @@ fi
 # the real tree (see tree()). A mutant must replace a file by writing a new file and
 # running mv (lit does), never by editing in place (sed -i, >>): that would write
 # through the link into the real tree.
-# mutant <name> <file under scripts/> <old> <new> <test> [<copy of pins.sh>]
+# own <tree> <file>: the directories of <file>, a path under src/, become the tree's own, with links to
+# their entries, so that a file there is a link that lit replaces and not one of the real tree
+own() {
+	_d=$1/src
+	_p=${2#src/}
+	while [ "$_p" != "${_p#*/}" ]; do
+		_d=$_d/${_p%%/*}
+		_p=${_p#*/}
+		[ -L "$_d" ] || continue
+		_r=$(readlink "$_d")
+		rm "$_d" && mkdir "$_d" && ln -s "$_r"/* "$_d/" || return 1
+	done
+}
+# mutant <name> <file under scripts/, or src/...> <old> <new> <test> [<copy of pins.sh>]
 mfail=0
 nmut=0
 mutant() {
@@ -438,7 +470,13 @@ mutant() {
 	if [ -n "${6:-}" ]; then
 		cp "$_m/scripts/pins.sh" "$_m/scripts/$6"
 	fi
-	lit "$_m/scripts/$2" "$3" "$4" || {
+	_f=$_m/scripts/$2
+	case $2 in src/*)
+		own "$_m" "$2" || exit 1
+		_f=$_m/$2
+		;;
+	esac
+	lit "$_f" "$3" "$4" || {
 		echo "$me: FAIL: mutant $1 does not apply to $2"
 		mfail=1
 		return
@@ -479,8 +517,75 @@ mutant argc-st-unseeded pins.sh 'line=$(PINS_SEED=1 PINS_DEMO=$d' 'line=$(PINS_D
 mutant argc-limit-moved ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 130' t_mfxlimit
 mutant mfx-limit-doubled metalfx-report/mfx.py 'MAX_ENGINE_ARGS = 127' "$(printf '%s\n' 'MAX_ENGINE_ARGS = 127' 'MAX_ENGINE_ARGS = 127')" t_mfxlimit
 mutant argc-limit-doubled ../src/common/argproc.c '#define MAX_NUM_ARGVS 128' "$(printf '%s\n' '#define MAX_NUM_ARGVS 128' '#define MAX_NUM_ARGVS 128')" t_mfxlimit
+# FIX357: the log-line key
+mutant logline-record-passes pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_logline
+mutant logline-reference-unread pins.sh 'judge_log "$ref_dir/engine.log" "$scenario" "the reference $ref_dir"' ':' t_logline
+mutant logline-candidate-unread pins.sh '[ -n "$reason" ] || judge_log "$cand/engine.log" "$scenario" "the candidate $cand"' ':' t_logline
+mutant logline-pattern pins.sh 'grep -qF -e "$want" "$1"' 'grep -q -e "${want%%:*}" "$1"' t_logline
+mutant logline-refuses-all pins.sh 'grep -qF -e "$want" "$1"' 'grep -qxF -e "$want" "$1"' t_logline
+mutant logline-scenario-without pins/scenarios/models-md5.cfg '// log-line r_md5: ' '// r_md5: ' t_logline
+# FIX362: the table of the lines that say what drew
+mutant feature-loader-line pins/scenarios/models-md5.cfg ': drawn from its MD5' ': MD5 loaded' t_logline
+mutant feature-stage-without pins/scenarios/rt-water-stage1.cfg '// log-line ref_metal' '// ref_metal' t_logline
+mutant feature-other-effect pins/scenarios/rt-water-stage1.cfg '// log-line ref_metal: rt water' '// log-line ref_metal: rt shadows' t_logline
+mutant feature-other-route pins/scenarios/retro.cfg 'drawn in one pass, through framebuffer fetch' 'drawn in two passes, through a scratch target' t_logline
+mutant feature-table-md5 pins.sh "feature_lines='r_md5 on|" "feature_lines='r_md5x on|" t_logline
+mutant feature-table-stage pins.sh 'r_rt_stage one||' 'r_rt_stagex one||' t_logline
+mutant feature-table-one pins.sh 'r_presentation retro|r_retro_filter off|' 'r_presentationx retro|r_retro_filter off|' t_logline
+mutant feature-table-two pins.sh 'r_presentation retro|r_retro_filter on|' 'r_presentationx retro|r_retro_filter on|' t_logline
+mutant feature-text-value pins.sh 'if [[ $v =~ $num ]]; then' 'case $v in 1|2) ;; *) v=0;; esac; if [[ $v =~ $num ]]; then' t_logline
+# FIX368: the number a text starts with, not the whole text alone
+mutant feature-number-whole pins.sh '"${BASH_REMATCH[0]}"' '"$v"' t_logline
+mutant feature-number-inside pins.sh "num='^[-+]?(" "num='[-+]?(" t_logline
+mutant feature-number-hex-point pins.sh '[.]?[0-9a-fA-F]*|[.][0-9a-fA-F]+)' '[.]?[0-9a-fA-F]*)' t_logline
+mutant feature-on-above-one pins.sh 'if (r == "on") exit !(v != 0)' 'if (r == "on") exit !(v >= 1)' t_logline
+mutant feature-stage-any pins.sh 'if (r == "one") exit !((v >= 1) &&' 'if (r == "one") exit !((v != 0) &&' t_logline
+mutant feature-effect-off pins.sh '! cvar_reads "$cfg" "r_rt_$fx" effect || pat=' 'pat=' t_logline
+mutant feature-double pins.sh 'BEGIN { v = f32(v + 0)' 'BEGIN { v += 0' t_logline
+mutant feature-any-line pins.sh 'case $want in ${pat}) ;;' 'case $want in ?*) ;;' t_logline
+# FIX365: the lines that say that something was not drawn, and the cvars that need none
+mutant fallback-row-first pins.sh "fallback_lines='r_metalfx r_metalfx_scale|the view is stretched" "fallback_lines='r_metalfx r_metalfx_scale|the view was stretched" t_fallback
+mutant fallback-row-changed pins.sh 'r_rt_sun|; no sun' 'r_rt_sun|; no suns' t_fallback
+mutant fallback-source-reworded src/client/refresh/metal/rm_metalfx.c '"%dx%d to %dx%d; the view is stretched"' '"%dx%d to %dx%d; the view is scaled"' t_fallback
+mutant fallback-source-comments pins.sh 'if (t == "/*") c = 1; else if' 'if' t_fallback
+mutant fallback-source-line-comments pins.sh 'if (t == "//") break' '' t_fallback
+mutant fallback-unread pins.sh '[ -z "$said" ] || { reason=' '[ -n "" ] || : || { reason=' t_fallback
+mutant fallback-no-log pins.sh '[ -f "$1" ] || { reason="$3 has no engine.log' '[ -f "$1" ] || return 0 || { reason="$3 has no engine.log' t_fallback
+mutant fallback-record pins.sh 'if [ -z "$reason" ]; then judge_log "$out/engine.log" "$scenario" "the engine"; fi' ':' t_fallback
+mutant fallback-replay pins.sh '[ -n "$reason" ] || judge_log "$out/engine.log" "$scenario" "the engine"' ':' t_fallback
+mutant fallback-cut pins.sh 'if (cut != "") look(cut $0)' '' t_fallback
+mutant fallback-cut-kept pins.sh 'else if (p == 0) cut = ""' '' t_fallback
+mutant fallback-any-part pins.sh 'if (index(x[j], t[i])) w[j] = ' 'w[j] = ' t_fallback
+mutant fallback-line-skipped pins.sh 'for (j in w) while (p = index(l, w[j])) l = substr(l, 1, p - 1) "\n" substr(l, p + length(w[j]))' 'for (j in w) if (index(l, w[j])) return' t_fallback
+mutant fallback-one-line pins.sh 'for (j = 1; j <= m; j++) if' 'for (j = 1; j <= 2; j++) if' t_fallback
+mutant judgelog-status pins.sh '{ echo "pins: $reason"; exit 3; }' 'echo "pins: $reason"' t_fallback
+mutant fallback-undeclared-mode pins/scenarios/world-metalfx3.cfg '// log-line ref_metal' '// ref_metal' t_fallback
+mutant fallback-undeclared-interp pins/scenarios/world-metalfx-interp.cfg '// log-line ref_metal' '// ref_metal' t_fallback
+mutant fallback-cvar-forgotten pins.sh 'r_rt_gunshadow|puts' 'r_rt_gunshadows|puts' t_fallback
+mutant fallback-source-unsearched pins.sh '[ "$rc" -le 1 ] ||' '[ "$rc" -le 2 ] ||' t_fallback
+mutant fallback-cvar-passed pins.sh 'and no reason in no_fallback"; bad=1' 'and no reason in no_fallback"' t_fallback
+mutant fallback-cvar-unset pins.sh 'which no scenario sets"; bad=1' 'which no scenario sets"' t_fallback
+mutant fallback-cvar-twice pins.sh 'and has a line too"; bad=1' 'and has a line too"' t_fallback
+# FIX373: a message of the renderer that says so is in one of the two tables
+mutant fallback-new-message src/client/refresh/metal/rm_rtgate.c '"ref_metal: A/B: A: your settings"' '"ref_metal: rt gi: " "no pipeline; no bounce light"' t_fallback
+mutant fallback-new-passed pins.sh 'if (r == "" && !a) {' 'if (0) {' t_fallback
+mutant fallback-new-status pins.sh 'exit bad }'"'"' "$1"' '}'"'"' "$1"' t_fallback
+mutant fallback-new-word pins.sh '[a-z]+n\047t|' '' t_fallback
+mutant fallback-new-escape pins.sh 'gsub(/\\./, " ", l)' '' t_fallback
+mutant fallback-new-apart pins.sh '{ f = FILENAME;' '{ out(); f = FILENAME;' t_fallback
+mutant fallback-new-macro pins.sh 'if (substr(l, 1, RSTART - 1) ~ /[^A-Za-z0-9_@ \t]/) out()' 'if (substr(l, 1, RSTART - 1) ~ /[^@ \t]/) out()' t_fallback
+mutant fallback-new-spliced pins.sh 'if (sub(/\\$/, "", l)) { cut = l; next }' '' t_fallback
+mutant fallback-new-line-end pins.sh '{ if (l ~ /[^A-Za-z0-9_@ \t]/) out(); break }' 'break' t_fallback
+mutant fallback-new-words pins.sh 'nothing|cannot' 'cannot' t_fallback
+mutant fallback-new-case pins.sh 'l = tolower(substr($0, index($0, ": ") + 2));' 'l = substr($0, index($0, ": ") + 2);' t_fallback
+mutant fallback-new-left pins.sh 'word = "(^|[^a-z])(' 'word = "(' t_fallback
+mutant fallback-new-right pins.sh 'drawn as)([^a-z]|$)"' 'drawn as)"' t_fallback
+mutant fallback-may-inside pins.sh 'index($0, ": \"" may[i])' 'index($0, may[i])' t_fallback
+mutant fallback-may-forgotten pins.sh 'ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|' 'ref_metal: the GPU holds every frame slot|' t_fallback
+mutant fallback-may-unused pins.sh 'if (!used[i]) {' 'if (0) {' t_fallback
+mutant fallback-may-caught pins.sh 'if (r != "") { print' 'if (0) { print' t_fallback
 [ "$mfail" -eq 0 ] || {
 	echo "$me: a mutant survived or did not apply"
 	exit 1
 }
-echo "$me: ok (7 tests, $nmut mutants caught)"
+echo "$me: ok (9 tests, $nmut mutants caught)"
