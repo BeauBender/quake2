@@ -112,5 +112,4 @@ titled `T2: b` whose body reads `This prefixes #13 in names. Closes #12`, classe
 same body with no title card, classed by #12; a PR numbered below the window but merged inside it,
 which `--range` includes. With the fixture unset, the shim serves the recorded files instead: a
 `gh` that prints one page of pull requests and exits 1 must end the run with exit 2 and no `due:`
-line, and a TERM sent during a `gh` call must end it with 143 and leave no scratch directory (the
-case is skipped where TERM is ignored on entry).
+line, and a TERM sent during a `gh` call must end it with 143 and leave no scratch directory.

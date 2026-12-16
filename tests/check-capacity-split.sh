@@ -20,8 +20,7 @@
 #     is included;
 #   - with no fixture, a gh shim that prints one page and fails ends the run
 #     with exit 2 and no split;
-#   - a TERM during a gh call ends the run with 143 and no scratch left
-#     (skipped when TERM is ignored on entry, as a gate may start it).
+#   - a TERM during a gh call ends the run with 143 and no scratch left.
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -228,16 +227,12 @@ rc=$?
 { [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'due: fix'; } || bad "the gh shim run without failure did not give the split (rc=$rc): $out"
 
 # 11. a TERM during a gh call: exit 143 and the scratch directory removed.
-term_rc=$( (sh -c 'kill -TERM $$; exit 0'; echo $?) 2>/dev/null)
-if [ "$term_rc" = 0 ]; then
-	echo "$me: skip: TERM is ignored here, the trap case cannot run"
-else
-	mkdir -p "${tmp:?}/td"
-	out=$(PATH="${tmp:?}/bin:$PATH" TMPDIR="${tmp:?}/td" GH_FIXTURE=$good GH_MODE=term "$script" --repo fixture/repo 2>&1)
-	rc=$?
-	[ "$rc" -eq 143 ] || bad "TERM did not end the run with 143 (rc=$rc): $out"
-	[ -z "$(ls -A "${tmp:?}/td")" ] || bad "TERM left the scratch directory: $(ls -A "${tmp:?}/td")"
-fi
+# TERM, not INT: the merge gate starts the gate with INT ignored.
+mkdir -p "${tmp:?}/td"
+out=$(PATH="${tmp:?}/bin:$PATH" TMPDIR="${tmp:?}/td" GH_FIXTURE=$good GH_MODE=term "$script" --repo fixture/repo 2>&1)
+rc=$?
+[ "$rc" -eq 143 ] || bad "TERM did not end the run with 143 (rc=$rc): $out"
+[ -z "$(ls -A "${tmp:?}/td")" ] || bad "TERM left the scratch directory: $(ls -A "${tmp:?}/td")"
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
 exit "$fail"
