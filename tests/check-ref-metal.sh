@@ -3157,7 +3157,7 @@ def scan(t):
 		elif s == '{':
 			hdr, j = t[h:i], match(t, i, '{', '}')
 			body, kinds = t[i + 1:j], [x[0] for x in hdr]
-			# a function by its shape: a ( outside __attribute__((...)), alignas(...) and [[...]] before its { (fn_name finds it), which a tag's
+			# a function by its shape: a ( outside __attribute__((...)) before its { (fn_name finds it), which a tag's
 			# definition has not, so a head of a struct, enum or union return type is a function's
 			name = fn_name(hdr)
 			lead = kinds[:kinds.index('(')] if '(' in kinds else kinds
@@ -3625,11 +3625,7 @@ else
 		elif [ -z "$dup_pre" ]; then
 			if [ -s "${tmp:?}/dup-mut.out" ]; then
 				cat "${tmp:?}/dup-mut.out"
-				if [ "$dm" = alignasdef ]; then
-					bad "the duplicate-body check took two equal alignas or [[...]] definitions for a repeated function body ($dm)"
-				else
-					bad "the duplicate-body check refuses the same text with its parameters swapped ($dm)"
-				fi
+				bad "the duplicate-body check refuses the same text with its parameters swapped ($dm)"
 			else
 				dup_ctl=$((dup_ctl + 1))
 				[ -n "${RM_CHECK_VERBOSE:-}" ] && printf '  duplicate-body control %s: passes\n' "$dm"
