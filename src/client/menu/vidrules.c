@@ -1065,6 +1065,21 @@ VidRules_EffectsWanted(const char *renderer, int available, float presentation, 
 }
 
 /*
+ * TASK266: the accumulation row's reason when the B side of r_rt_ab (ab_spec) alone reads every effect off: one is
+ * wanted without it and none with it (VidRules_EffectsWanted both ways); else NULL, and the row keeps its own reason
+ */
+const char *
+VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw)
+{
+	if (ab_spec && ab_spec[0] && !VidRules_EffectsWanted(renderer, available, presentation, ab_spec, sw, NULL) &&
+		VidRules_EffectsWanted(renderer, available, presentation, NULL, sw, NULL))
+	{
+		return "effects off: set by the A/B side (r_rt_ab)";
+	}
+	return NULL;
+}
+
+/*
  * TASK266: the development views the renderer counts in rm_rtfx_show_asked (rm_rtfx.c), each the _show cvar of a row
  * of its effect table, with the switch whose effect it shows: the tuning screen's four effect views and the direct
  * light's (r_rt_direct_show, Ray traced's). The G-buffer's view is no row of the table.

@@ -367,16 +367,21 @@ DenoiserValue(void)
 
 /*
  * TASK266: whether one of the four effect switches is wanted as the renderer reads them (rm_rtfx_wanted: RM_Effect's
- * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's
+ * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's; *abwhy (when not
+ * NULL) VidRules_EffectsOffByAB's reason
  */
 static int
-EffectsWanted(int available, float pres, const char *ab, int *over)
+EffectsWanted(int available, float pres, const char *ab, int *over, const char **abwhy)
 {
 	float sw[VIDTUNE_ACCUM_ROWS];
 
 	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
 	{
 		sw[k] = Cvar_VariableValue(VidRules_RTControl(k)->cvar);
+	}
+	if (abwhy)
+	{
+		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw);
 	}
 	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over);
 }
@@ -406,7 +411,7 @@ MetalFXDecided(const char **why)
 	/* TASK260, TASK266: the denoised scaler while an effect is wanted and no development view is asked */
 	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
 			Cvar_VariableValue("r_metalfx_scale"), ViewAsked(available, pres, ab), DenoiserValue(),
-			EffectsWanted(available, pres, ab, NULL), why);
+			EffectsWanted(available, pres, ab, NULL, NULL), why);
 }
 
 /* Greys an item with its reason, or enables it with its note. */
@@ -1055,6 +1060,7 @@ TuneMenu_Rules(void)
 		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
 				Cvar_VariableValue(e->cvar)) : 1;
 		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+		const char *abwhy = NULL;
 		vidrule_t rule;
 
 		/*
@@ -1065,7 +1071,7 @@ TuneMenu_Rules(void)
 		if (c->effect == VIDTUNE_EFFECT_ACCUM)
 		{
 			/* TASK266: the effects as the renderer reads them, the A/B side and the finite test included */
-			on = EffectsWanted(available, pres, Cvar_VariableString("r_rt_ab"), &over);
+			on = EffectsWanted(available, pres, Cvar_VariableString("r_rt_ab"), &over, &abwhy);
 		}
 
 		if (VidRules_HdrItem(c->cvar) >= 0)
@@ -1089,6 +1095,7 @@ TuneMenu_Rules(void)
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
 		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
+			abwhy ? (vidrule_t){ 0, abwhy } : /* TASK266: the B side alone reads the effects off, as AO's lists say */
 			VidRules_TuneItem(i, s_built_renderer, available, on);
 		/*
 		 * TASK260: the accumulation is RT7's, which only the bilateral denoiser runs; the denoiser's other

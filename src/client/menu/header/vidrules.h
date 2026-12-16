@@ -314,6 +314,8 @@ int VidRules_RTWanted(int i, const char *renderer, int available, float presenta
  * the four effect switches (sw[0] to sw[VIDTUNE_ACCUM_ROWS - 1], the
  * user's values) is wanted, as rm_rtfx_wanted; *over (when not NULL) 1
  * when none is and the presentation reads one off.
+ * VidRules_EffectsOffByAB: the accumulation row's reason when the B side
+ * alone reads every effect off (one wanted without it), else NULL.
  * The views: VIDRT_NUM_VIEWS of them, each with its _show cvar
  * (VidRules_ViewCvar) and the switch of its effect (VidRules_ViewSwitch).
  * VidRules_ShowRead: whether a _show value asks for its view (a finite
@@ -333,6 +335,8 @@ enum { VIDRT_VIEW_SHADOWS, VIDRT_VIEW_SUN, VIDRT_VIEW_AO, VIDRT_VIEW_WATER, VIDR
 int VidRules_RTWantedAB(int i, const char *renderer, int available, float presentation, const char *ab_spec, float user);
 int VidRules_EffectsWanted(const char *renderer, int available, float presentation, const char *ab_spec, const float *sw,
 	int *over);
+const char *VidRules_EffectsOffByAB(const char *renderer, int available, float presentation, const char *ab_spec,
+	const float *sw);
 const char *VidRules_ViewCvar(int view);
 const char *VidRules_ViewSwitch(int view);
 int VidRules_ShowRead(float v);

@@ -412,6 +412,29 @@ TEST(vidrules_the_ab_side_decides_the_effects_as_the_renderer_reads_them)
 }
 
 /*
+ * TASK266 rework: when the B side alone reads every effect off, the accumulation's row says so, not "turn on shadows,
+ * sun, AO or water first"; the user's own switches off, the presentation's or no ray tracing keep their reasons.
+ */
+TEST(vidrules_the_accumulation_row_names_the_ab_side_that_reads_the_effects_off)
+{
+	const float shadows[VIDTUNE_ACCUM_ROWS] = { 1.0f, 0.0f, 0.0f, 0.0f };
+	const float none[VIDTUNE_ACCUM_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", shadows),
+		"effects off: set by the A/B side (r_rt_ab)");
+	T_EQ_STR(VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=nan;", shadows),
+		"effects off: set by the A/B side (r_rt_ab)");
+	/* the B side leaves an effect on, or there is none */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "", shadows));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, NULL, shadows));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_sun=0;", shadows));
+	/* off by the user's own switches, by the presentation (Retro) or with no ray tracing: not the B side's */
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 0.0f, "x|r_rt_shadows=0;", none));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 1, 2.0f, "x|r_rt_shadows=0;", shadows));
+	T_CHECK(!VidRules_EffectsOffByAB("metal", 0, 0.0f, "x|r_rt_shadows=0;", shadows));
+}
+
+/*
  * TASK266: without r_rt_ab and with no debug view, the answers are the ones before: the accumulation's row on as any
  * switch reads on (VidRules_RTEffective, the menu's rule before), greyed by the presentation where it reads one off and
  * none on, the scaler's wanted as VidRules_RTWanted's, and no view asked.
