@@ -28,6 +28,12 @@ read until the last one was written. The card is done in three slices (#1269); t
   at once when the command refuses. `scripts/upscale-report/report.py` passes it instead of appending
   `+quit`, which would now quit before the first file; `tests/check-upscale-report.sh`'s fake engine requires
   the word and refuses a `+quit` after it.
+- **A step cut short by an error.** A `Com_Error` longjmps out of a step. The run marks the file it is on
+  (`stepping`), and the next step ends the run as `UPSCALE_END_ERROR` ("stopped by an error after N of M")
+  instead of trying that file again every frame.
+- **`force` is kept.** The run holds the command's `force`. After a forced run that stopped early, the end text
+  says the files it did not reach keep their earlier copies and gives the command that writes them all again;
+  after a plain run it says the command without `force` goes on from there.
 - **Backends alike.** The run only names the backend; each file goes through `CL_UpscaleOne` as before, and
   the backend's `End` is called once, when the run ends, however it ends. The files written are the same.
 - **Not changed.** No module API, savegame or protocol change; no new cvar (one new command, `upscale_cancel`,
@@ -37,11 +43,12 @@ read until the last one was written. The card is done in three slices (#1269); t
 
 - `tests/unit/test_upscale_run.c` (new), a stand-in with a clock the test moves: `upscale_run_progress_counts`,
   `upscale_run_one_file_minimum`, `upscale_run_cancel_next_texture`, `upscale_run_world_ends` (each leg changed
-  alone), `upscale_run_second_start_refused`, `upscale_run_backends_alike`, `upscale_run_end_text`.
+  alone), `upscale_run_second_start_refused`, `upscale_run_backends_alike`, `upscale_run_end_text` (now also the forced text), `upscale_run_error_ends` (a stand-in file that longjmps).
 - `tests/unit/test_upscale_cmd.c`: `upc_run` now steps the run until it ends, so the FIX257 tests are
   unchanged; new `upscale_cmd_progress_spans_frames`, `upscale_cmd_cancel_keeps_finished` (no second PNG, no
   `*.tmp`), `upscale_cmd_resume_after_cancel` ("1 written, 1 skipped"), `upscale_cmd_second_run_refused`,
-  `upscale_cmd_gamedir_change_ends`, `upscale_cmd_shutdown_ends`.
+  `upscale_cmd_gamedir_change_ends`, `upscale_cmd_shutdown_ends`; added by the rework `upscale_cmd_refused_quits`,
+  `upscale_cmd_refused_under_way_quits`, `upscale_cmd_usage_no_quit` and `upscale_cmd_cancel_force_text`.
 - `tests/unit/test_cl_upscale.c`: `upscale_parse_args_quit`.
 
 ## Proof
@@ -67,6 +74,11 @@ by the orchestrator.
   `upscale_run_progress_counts`), the backend's end never called, a finished run never ended, a second start
   accepted (`upscale_run_second_start_refused` fails its first checks, then the stand-in crashes), the
   percentage wrong, the done end text given a reason line (`upscale_run_end_text`) and the count dropped.
+
+- **Rework.** Five new tests: `upscale_cmd_refused_quits`, `upscale_cmd_refused_under_way_quits`,
+  `upscale_cmd_usage_no_quit`, `upscale_cmd_cancel_force_text` and `upscale_run_error_ends`. Four mutants of the
+  rework, A to D, each killed: `make test TEST_ARGS=upscale` ended `yq2test: 90 tests, 6 failed`. The full suite:
+  `yq2test: 816 tests, 0 failed`.
 
 ## Chosen differently from the plan
 
