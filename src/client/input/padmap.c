@@ -207,12 +207,6 @@ PadMap_Untouched(char *const *bindings)
 	return 1;
 }
 
-int
-PadMap_AutoWanted(int autobind, int physical, char *const *bindings)
-{
-	return autobind && physical && PadMap_Untouched(bindings);
-}
-
 const char *
 PadMap_StyleName(int key, int style)
 {

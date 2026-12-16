@@ -49,13 +49,6 @@ int PadMap_TouchKeys(const int **keys);
 int PadMap_Untouched(char *const *bindings);
 
 /*
- * Whether the default mapping fills the unbound controller keys now:
- * joy_autobind is on (autobind), the controller opened is a physical one,
- * not the iOS touch pad (physical), and PadMap_Untouched holds.
- */
-int PadMap_AutoWanted(int autobind, int physical, char *const *bindings);
-
-/*
  * The name printed on key (a gamepad key, not an _ALT one) in the label
  * style (LBL_XBOX, LBL_PLAYSTATION, LBL_SWITCH), or NULL when the style
  * has none for it (LBL_SDL, the d-pad, the touchpad, the extra buttons):

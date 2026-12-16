@@ -276,20 +276,6 @@ TEST(padmap_untouched_definition)
 	T_CHECK(!PadMap_Untouched(t_binds));
 }
 
-TEST(padmap_auto_wanted)
-{
-	T_Pm_Clear();
-	T_CHECK(PadMap_AutoWanted(1, 1, t_binds));
-	/* joy_autobind off: done once already, or the person's choice */
-	T_CHECK(!PadMap_AutoWanted(0, 1, t_binds));
-	/* the iOS touch pad: the touch overlay keeps its own defaults */
-	T_CHECK(!PadMap_AutoWanted(1, 0, t_binds));
-	/* a binding of the person's */
-	t_binds[K_DPAD_UP] = "echo mine";
-	T_CHECK(!PadMap_AutoWanted(1, 1, t_binds));
-	T_Pm_Clear();
-}
-
 TEST(padmap_face_names_as_printed)
 {
 	static const char *const xbox[] = { "A", "B", "X", "Y" };

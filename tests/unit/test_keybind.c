@@ -722,7 +722,8 @@ TEST(keybind_pad_autobind_after_server_unbindall_keeps_player)
 }
 
 /* No pad binding: every default, as the player's, and joy_autobind off.
-   The touch pad (not physical) fills nothing and leaves it on. */
+   The touch pad (not physical) fills nothing and leaves it on; with
+   joy_autobind off nothing is filled either. */
 TEST(keybind_pad_autobind_fresh_gets_defaults)
 {
 	int total, n;
@@ -732,6 +733,12 @@ TEST(keybind_pad_autobind_fresh_gets_defaults)
 	Key_PadDefaultsFill(false);
 	T_EQ_INT(kb_pad_defaults(&total), 0);
 	T_EQ_STR(Cvar_VariableString("joy_autobind"), "1");
+
+	Cvar_Set("joy_autobind", "0");
+	Key_PadDefaultsFill(true);
+	T_EQ_INT(kb_pad_defaults(&total), 0);
+	T_EQ_STR(Cvar_VariableString("joy_autobind"), "0");
+	Cvar_Set("joy_autobind", "1");
 
 	Key_PadDefaultsFill(true);
 	n = kb_pad_defaults(&total);
