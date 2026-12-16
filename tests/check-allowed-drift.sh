@@ -52,14 +52,21 @@ exempt() { # path check
 		"tests/check-ci-map.sh docs/runbook/INDEX.md") return 0 ;;
 	"tests/check-codeql-changes.sh README.md" | "tests/check-identity-env.sh README.md" | \
 		"tests/check-pre-push-hook.sh README.md" | "tests/check-runbook-dedupe.sh docs/runbook/README.md") return 0 ;;
-	# the text of a mutant, or a path in a message
+	"tests/ci-map.txt README.md") return 0 ;;
+	# a README.md of another directory: third_party/SDL3, scripts/pins/scenarios
+	"scripts/check-vendored.sh README.md" | "scripts/pins.sh README.md") return 0 ;;
+	# the text of a mutant, or a path in a message or a docstring
+	"scripts/card-acceptance.sh docs/decisions/0015-acceptance-verdicts.md" | \
+		"scripts/metalfx-report/mfx.py docs/plans/bench-harness.md" | \
+		"scripts/upscale-report/report.py docs/plans/high-resolution.md") return 0 ;;
 	"tests/check-license-entries.sh docs/README.md" | "tests/check-image-decoder-selftest.sh docs/runbook/FIX201.md" | \
 		"tests/check-metal-struct-copies.sh docs/runbook/TASK328.md" | "tests/check-require-guards.sh docs/runbook/FIX115.md" | \
 		"tests/check-ref-metal.sh docs/plans/hdr-output.md" | "tests/check-ref-metal.sh docs/runbook/FIX367.md" | \
 		"tests/check-wallclock-selftests.sh docs/decisions/0016-harness-supervision.md") return 0 ;;
 	# real reads, accepted by FIX233 (docs/runbook/FIX233.md, "Risks")
 	"tests/check-runbook-dedupe.sh docs/runbook/INDEX.md" | \
-		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md") return 0 ;;
+		"tests/check-runbook-index.sh docs/plans/metal-port-harness.md" | \
+		"scripts/dedupe-runbook-index.sh docs/runbook/INDEX.md") return 0 ;;
 	esac
 	return 1
 }
@@ -121,7 +128,9 @@ def use(l, i):
     return before in ("}", ")") and run == "/"
 paths = open(sys.argv[1]).read().split("\n")[:-1]
 for c in open(sys.argv[2]).read().split("\n")[:-1]:
-    lines = [l for l in open(c, errors="replace").read().split("\n") if not l.lstrip().startswith("#")]
+    cf = c.endswith((".c", ".h", ".m"))
+    lines = [l for l in open(c, errors="replace").read().split("\n")
+             if not l.lstrip().startswith(("#", "//", "/*")) and not (cf and l.lstrip().startswith("*"))]
     text = "\n".join(lines)
     for p in paths:
         if p not in text:
@@ -134,8 +143,25 @@ for c in open(sys.argv[2]).read().split("\n")[:-1]:
                 print(p + "\t" + c)
                 break' "$1" "$2"
 }
+# The files part (b) leaves out of its search, each with its reason. A gate
+# check also reads files through helpers it runs (tests/metal/shim-coverage.sh
+# for tests/check-metal-shim.sh), so every tracked file under tests/ and
+# scripts/ and the Makefile is searched, not only tests/check-*.sh.
+not_searched() { # file
+	case "$1" in
+	tests/check-doc-links.sh) echo "reads every *.md; a known reader (docs/runbook/FIX377.md)" ;;
+	tests/check-allowed-drift.sh) echo "this check: its globs, mutants and scratch paths" ;;
+	scripts/pins/scenarios/README.md) echo "prose: a path it names is a link, which check-doc-links.sh reads" ;;
+	*) return 1 ;;
+	esac
+}
+{ git ls-files -- tests scripts; echo Makefile; } > "${T:?}/files" || fail "cannot list tests/ and scripts/"
+: > "${T:?}/searched"
+while IFS= read -r f; do
+	not_searched "$f" > /dev/null || printf '%s\n' "$f" >> "${T:?}/searched"
+done < "${T:?}/files"
+search "${T:?}/matched" "${T:?}/searched" > "${T:?}/named" || fail "the search of tests/, scripts/ and the Makefile failed"
 ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
-search "${T:?}/matched" "${T:?}/checks" > "${T:?}/named" || fail "the search of the checks failed"
 while IFS=$'\t' read -r p c; do
 	exempt "$p" "$c" || fail "the list matches $p, which $c names"
 done < "${T:?}/named"
