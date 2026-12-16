@@ -4,8 +4,11 @@
 #
 # Rule 1. docs/plans/*.md, docs/README.md and doc/085_unittests.md name no
 # BENCH_* variable and no bench_* function that nothing under scripts/
-# defines. A line that says the name is gone, removed or superseded
-# (those words, any case) is exempt.
+# defines. A name is exempt when its own clause says it is gone, removed
+# or superseded (those words, any case). A clause is the text of a line
+# between ";" and a sentence-ending "." (a dot followed by a space or the
+# end of the line, so the dot of a file name does not end one): in
+# "BENCH_A and BENCH_B; BENCH_C is removed." only BENCH_C is exempt.
 #   - A variable is defined when its name appears anywhere under scripts/
 #     (assigned, defaulted as ${BENCH_X:-...}, exported or read). A name
 #     ending in "_" (BENCH_LOCK_*) is a prefix: one definition that
@@ -28,11 +31,19 @@
 # outside 64..125 (0 1 2 3 127 130 143 differ by passage on purpose), and a
 # meaning changed without changing the keyword.
 #
+# Self-cases: unless DOCNAMES_NOSELF is set, the check ends by running
+# itself on a scratch copy of the tree with one mutation at a time (a
+# stale name, a name exempted by its own clause or not by a neighbour's, a
+# missing exit code, a changed meaning) and fails if a rule did not fire,
+# or fired on a line it must pass.
+#
 # Usage: tests/check-doc-names.sh
-# Test hooks: DOCNAMES_ROOT (the tree to read, default: this repository).
+# Test hooks: DOCNAMES_ROOT (the tree to read, default: this repository),
+# DOCNAMES_NOSELF (skip the self-cases).
 set -eu
 LC_ALL=C
 export LC_ALL
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "${DOCNAMES_ROOT:-$(dirname "$0")/..}"
 
 fail=0
@@ -48,14 +59,21 @@ grep -rhoE '\\?"bench_[a-z0-9_]+\\?":' scripts | tr -d '\\":' | sort -u >> "$tmp
 
 docs=$(ls docs/plans/*.md docs/README.md doc/085_unittests.md 2>/dev/null)
 for f in $docs; do
-	grep -nE 'BENCH_[A-Z0-9_]+|bench_[a-z0-9_]+' "$f" |
-		grep -viE '\b(gone|removed|superseded)\b' |
-		while IFS= read -r l; do
-			n=${l%%:*}
-			printf '%s\n' "${l#*:}" | grep -oE 'BENCH_[A-Z0-9_]+|bench_[a-z0-9_]+' | sort -u |
-				while IFS= read -r w; do printf '%s\t%s\t%s\n' "$f" "$n" "$w"; done
-		done
-done > "$tmp/names" || true
+	awk -v f="$f" '
+		/BENCH_[A-Z0-9_]+|bench_[a-z0-9_]+/ {
+			l = $0
+			gsub(/;|\.( |$)/, "\n", l)
+			m = split(l, cl, "\n")
+			for (i = 1; i <= m; i++) {
+				c = cl[i]
+				if (tolower(c) ~ /(^|[^a-z0-9_])(gone|removed|superseded)([^a-z0-9_]|$)/) continue
+				while (match(c, /BENCH_[A-Z0-9_]+|bench_[a-z0-9_]+/)) {
+					printf "%s\t%d\t%s\n", f, NR, substr(c, RSTART, RLENGTH)
+					c = substr(c, RSTART + RLENGTH)
+				}
+			}
+		}' "$f"
+done | sort -u > "$tmp/names"
 
 while IFS='	' read -r f n w; do
 	case $w in
@@ -70,7 +88,7 @@ while IFS='	' read -r f n w; do
 		*) grep -qx "$w" "$tmp/funcs" && continue ;;
 		esac ;;
 	esac
-	bad "$f:$n names $w, which nothing under scripts/ defines (say it is gone or superseded on that line, or fix the name)"
+	bad "$f:$n names $w, which nothing under scripts/ defines (say it is gone or superseded in its clause, or fix the name)"
 done < "$tmp/names"
 
 # ---- Rule 2
@@ -115,6 +133,46 @@ for p in doc bench lock; do
 		case $n in 69|70|75|78|125) ;; *) bad "the $p list names exit code $n, which the others do not" ;; esac
 	done
 done
+
+# ---- Self-cases: each mutation of a scratch copy must give the verdict named.
+if [ -z "${DOCNAMES_NOSELF:-}" ]; then
+	root=$(pwd)
+	mkdir "$tmp/copy"
+	mkdir "$tmp/copy/docs" "$tmp/copy/doc"
+	cp -R scripts "$tmp/copy/"
+	cp -R docs/plans docs/README.md "$tmp/copy/docs/"
+	cp doc/085_unittests.md "$tmp/copy/doc/"
+	# selfcase <ok|fail> <label> <file> <sed-expr|-> <text|-> <words in the output>:
+	# edit the file of the copy (append the text when the sed expression is
+	# "-"), run the check on the copy, restore the file.
+	selfcase() {
+		want=$1; label=$2; file=$3; pat=$4; edit=$5; shift 5
+		if [ "$pat" = - ]; then printf '%s\n' "$edit" >> "$tmp/copy/$file"
+		else sed "$pat" "$tmp/copy/$file" > "$tmp/edit" && cp "$tmp/edit" "$tmp/copy/$file"; fi
+		out=$(DOCNAMES_NOSELF=1 DOCNAMES_ROOT="$tmp/copy" sh "$self" 2>&1) && rc=0 || rc=$?
+		cp "$root/$file" "$tmp/copy/$file"
+		if [ "$want" = ok ]; then
+			[ "$rc" -eq 0 ] || bad "self-case \"$label\" must pass and failed: $out"
+		else
+			[ "$rc" -ne 0 ] || bad "self-case \"$label\" must fail and passed"
+			for w in "$@"; do
+				case $out in *"$w"*) ;; *) bad "self-case \"$label\" did not report $w" ;; esac
+			done
+		fi
+	}
+	# Rule 1 in one run: the lines that must be refused name the words after
+	# the "fail" marker, the lines that must pass name BENCH_OLD_THING.
+	selfcase fail 'rule 1 lines' docs/README.md - 'BENCH_NOSUCH is used.
+call bench_nofunc here.
+BENCH_OLD_THING is removed.
+BENCH_NOPE_X and BENCH_OTHER_Y; BENCH_LOCK is removed.
+BENCH_OLD_THING is removed. BENCH_NOPE_Z remains.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH_NOPE_Z
+	case $out in *BENCH_OLD_THING*) bad "self-case \"rule 1 lines\": a name whose own clause says it is removed was refused" ;; esac
+	case $out in *BENCH_LOCK[!_]*|*BENCH_LOCK) bad "self-case \"rule 1 lines\": BENCH_LOCK was refused" ;; esac
+	selfcase fail 'exit code 75 missing' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# the lock wait ran out;/' - 'exit code 75'
+	selfcase fail 'exit code 75 changed' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# 75 the lock gave out;/' - 'exit code 75 a different meaning'
+	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
+fi
 
 [ "$fail" -eq 0 ] || exit 1
 echo "check-doc-names: ok"

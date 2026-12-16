@@ -27,10 +27,12 @@ stale name and no disagreement.
 ## Limits
 
 It cannot see a name built at run time, a name in a comment only (counted as defined), a name
-defined outside `scripts/`, a doc outside the three sets, or a meaning changed with its keyword
+defined outside `scripts/` (a variable only `tests/` defines, such as `BENCH_MUTANTS`, is not credited), a doc outside the three sets, or a meaning changed with its keyword
 kept. `DOCNAMES_ROOT` points it at a scratch copy of the tree.
 
 ## Proof
 
-Mutants, made in a scratch copy and refused: `BENCH_NOSUCH` added to `docs/plans/bench-harness.md`;
-code 75 removed from the `bench.sh` header; code 75 given another meaning there.
+Mutants, made in a scratch copy and refused: `BENCH_NOSUCH` added to a doc; code 75 removed from the
+`bench.sh` header; code 75 given another meaning there; `BENCH_NOPE_X and BENCH_OTHER_Y; BENCH_LOCK is
+removed.` (both names refused); `BENCH_OLD_THING is removed.` passes. These now run as self-cases at
+the end of the check itself (about 1 s), through `DOCNAMES_ROOT`; `DOCNAMES_NOSELF=1` skips them.
