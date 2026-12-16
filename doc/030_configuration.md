@@ -343,6 +343,23 @@ not available; the menu finds that out without making a Metal or
 MetalFX object, so on a machine where a run then finds it unsupported,
 the item is greyed with that run's reason afterwards.
 
+A backend item opens a confirm page first. It says how many files the
+run would write (those not there yet, or all of them when "write again"
+is yes), about how much disk space they need (the sources' sizes times
+the factor squared, which errs high: PNG compresses), how much is free
+where they are written, and that it can take minutes. `start` runs the
+command; it is greyed, with both sizes, when they need more than is
+free. `back` returns. While the run goes, a progress page shows its
+progress; Escape, or `cancel`, stops it after the texture it is on, as
+`upscale_cancel` does. When it ends the page shows the end lines (what
+was written, or why it stopped) and, when a file was written, that with
+`r_retexturing 1` they show after a `vid_restart`. A line the command
+refuses (the model not downloaded yet, a git work tree, ...) is shown
+there too. While a run is under way, one from the console included, the
+backend items are greyed with "a run is under way"; a run started from
+the console opens no page, and its progress shows over the screen as
+before.
+
 * A file that exists is left alone; `upscale_textures 2 force` writes
   every file again. A link, or anything else that is not a regular
   file, at an output name is never written through: it is left alone,

@@ -2,7 +2,7 @@
 
 Reported by the owner: after "ML VideoToolbox" was chosen the game seemed to freeze, with no way out. It was
 not stuck: `upscale_textures` did all of its 2,432 files inside one frame, so nothing was drawn and no key was
-read until the last one was written. The card is done in three slices (#1269); this runbook has slice A.
+read until the last one was written. The card is done in three slices (#1269); this runbook has slices A and B.
 
 ## Slice A: the run across frames
 
@@ -89,3 +89,62 @@ by the orchestrator.
 - No "refused" way to end: a run is either refused before it starts, with the existing lines, or started.
 - `upscale_cancel` ends the run at once. Commands run between frames, so no file is ever in progress then:
   that is "at the next texture".
+
+## Slice B: the menu
+
+- **Confirm page.** The upscale page's backend items (scale2x, MetalFX, and VideoToolbox once its model is
+  there; a press that fetches the model is unchanged) open a confirm page. It shows `CL_UpscalePlan`
+  (`cl_upscale_cmd.c`): the sources a run would write (the run's own listing, `CL_UpscaleSources`, shared with
+  the start; a source counts when `CL_UpscaleAction` of its output says write, so present files only with
+  force), about how much space they need (each source's size, asked with `FS_LoadFile(name, NULL)`, times the
+  factor squared; it errs high, as PNG compresses), the free space of `FS_Gamedir()`'s file system
+  (`statvfs`, "not known" when it fails) and that it can take minutes. `start` is greyed with both sizes when
+  the estimate is larger than the free space; `back` returns.
+- **Progress page.** `start` queues the same command line the item queued before and opens a progress page in
+  place of the console. While the run goes it shows `CL_UpscaleRunProgress`'s lines below the overlay that
+  `SCR_DrawUpscale` still draws; Escape or `cancel` calls `CL_UpscaleCancel_f` (the run ends after the texture
+  it is on, slice A's cancel) and the page stays. Then it shows `CL_UpscaleLast`: the end text, with
+  "with r_retexturing 1 they show after a vid_restart" when a file was written, or the line's refusal (the
+  refusals keep their text; each is printed as before and also kept). Escape or `back` returns.
+- **Greyed during a run.** While a run is under way, one from the console included, the three backend items
+  are greyed with "a run is under way". A run started from the console opens no page.
+- **Not changed.** No new cvar or command; the refusals, the summary line and the file write are as they were.
+
+### Slice B tests
+
+- `tests/unit/test_upscale_cmd.c`: `upscale_cmd_cancel_five_resume` (two frames of five, cancel: two PNGs, no
+  `*.tmp`, cancelled and not under way; the same command again writes three and skips two), `upscale_cmd_last_text`
+  (a refusal, then a run's end text with the hint, then the refusal of a second line during a run),
+  `upscale_cmd_plan` (count and bytes with and without force, at 2x and 4x; no file written, no run started;
+  free space not known for a missing directory).
+- `tests/menu/menukey_test.c` (`tests/check-video-menu.sh`): `test_upscale_pages`, with the run's calls
+  defined in the test: the confirm text, Start greyed with its reason when short of space (and Enter on it does
+  nothing), Start's command and the progress page, Escape during a run cancels and stays, Escape after it goes
+  back, the three items greyed with the reason during a run and ungreyed after.
+
+### Slice B proof
+
+Run on macOS, every `make` under `scripts/bench/bench.sh lock run build`. The gate (`scripts/test.sh`) is run
+by the orchestrator.
+
+- **Red first.** With the tests written and `CL_UpscalePlan` and `CL_UpscaleLast` stub bodies (empty plan,
+  0 and ""), `make test TEST_ARGS=upscale_cmd` ended `yq2test: 22 tests, 2 failed`: `upscale_cmd_plan`
+  (`plan.files == 2: got 0, want 2`, `plan.freeknown == 1: got 0, want 1`, ...) and `upscale_cmd_last_text`
+  (`CL_UpscaleLast(text, sizeof(text)) == t0 + 1: got 0, want 1`, ...). `upscale_cmd_cancel_five_resume`
+  passed at once: the cancel and the resume are slice A's (`upscale_cancel`), and the test pins them for five
+  files; the mutants below show what it catches.
+- **Green.** `make test`: `yq2test: 831 tests, 0 failed` (the `runner_expect_exit_signalled` line is the
+  runner's own self-test). `make client` builds with no new warning.
+- **Checks.** `tests/check-video-menu.sh` (`menukey_test: 180 checks, 0 failed`), `check-upscale-vt.sh`
+  (9 passed), `check-upscale-metalfx.sh` (27 passed), `check-upscale-report.sh`, `check-static-modules.sh`,
+  `check-ios.sh` (201 objects for the simulator and a device), `check-cvar-docs.sh`,
+  `check-create-path-callers.sh`, `check-doc-links.sh`, `check-runbook-index.sh`, `check-runbook-headings.sh`:
+  all ok.
+- **Mutants, each killed.** Of `cl_upscale_cmd.c`, by `make test TEST_ARGS=upscale_cmd`, 1.2 s between
+  writes: the cancel ignored (`CL_UpscaleCancel_f` ends nothing: `upscale_cmd_cancel_five_resume`, how 0 not
+  1, and slice A's cancel tests), the cancel removing the finished files (the end call removes the outputs of
+  the sources it reached: `a.png` gone, then 5 written instead of 3), the plan counting present files without
+  force (`plan.files == 1: got 2`), the plan's bytes times the factor once (`got 416, want 832`), the end text
+  not kept and a refusal not kept (`upscale_cmd_last_text`). Of `menu.c`, by `tests/check-video-menu.sh`:
+  Start not greyed when short of space (3 checks fail, Enter on it queues the command), the start items not
+  greyed during a run (4 fail), and Escape on the progress page not cancelling (3 fail).
