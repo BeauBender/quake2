@@ -266,7 +266,7 @@ and writes the others without one. Metal reads gl1's cvars by gl1's names (`Curr
 | Optimizer | presentation | `s_opt_menu/opt_labels:presentation` | `optimize_rank` | `client/menu/optimize.c:Opt_Inputs` (at run) | at once (read at the next run) | no change |
 | Optimizer | target | `s_opt_menu/s_opt_target` | `optimize_target` | `client/menu/optimize.c:Opt_Inputs` (at run) | at run | no change |
 | Optimizer | preset name | `s_opt_menu/s_opt_name` | (the name for save and accept) | - | at once | no change |
-| Optimizer | run | `s_opt_menu/s_opt_run` | `optimize run` (asked twice) | `client/menu/optimize.c:Optimize_f` | at once | no change |
+| Optimizer | run | `s_opt_menu/s_opt_run` | starts a run (asked twice: `OptRun` arms, then runs) | not traced | at once | no change |
 | Optimizer | cancel | `s_opt_menu/s_opt_cancel` | `optimize cancel` | `client/menu/optimize.c:Optimize_f` | at once | no change |
 | Optimizer | review | `s_opt_menu/s_opt_review` | opens Optimizer result | - | at once | no change |
 | Optimizer | flip A and B | `s_opt_menu/s_opt_flip` | `rt_ab` | `client/menu/rtpreset.c:RTAB_f` | at once | no change |

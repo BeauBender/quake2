@@ -44,10 +44,28 @@ The tests:
 - `vidrules_old_renderer_names_are_unknown` in `tests/unit/test_vidrules.c` (`make test TEST_ARGS=vidrules`):
   `vk`, `gl4` and `VK` are `VIDREF_UNKNOWN`, with the rules and cvars of an unknown name.
 
+
+## Slice B: the audit table
+
+[`docs/menus/AUDIT.md`](../menus/AUDIT.md) has one row for each of the 297 items the menu code builds (29 pages): its
+cvar or command, the `file:function` that reads it, how it is applied today and what the card asks for. Where a
+reader is not in this repository (the CTF, rogue and xatrix game modules) or was not found, the cell says "not
+traced". `tests/check-menu-audit.sh` (in `gate_quick` and the `fast` CI group) reads the items from the
+`Menu_AddItem` statements of `src/client/menu/*.c`, expands the loops over the key-binding, ray-tracing, tuning and
+optimizer tables into one item per entry, and fails, naming the item, on an item with no row, a row with no item,
+two rows for one item, or a `Menu_AddItem` call it cannot read. Shown failing on a new `Menu_AddItem` with no row
+(`s_options_menu/s_options_new_box`) and on a deleted row (`s_rt_menu/rt_controls:sun floor`). No menu behaviour
+changed.
+
+What the table found, for the slices to come: besides `in_touch` (read at start), five settings show only after a
+renderer restart that the item does not start: brightness under gl1 and Metal and "min. light level" say "apply
+required" in the status bar alone, "color intensity" (gl1 and Metal) says nothing, and multisampling and the
+presentation wait for "apply" or "apply (restart)". Several items behind "apply" are read each frame and could
+apply at once (ui scale, vertical sync, aniso filtering, color light, the MetalFX, denoiser, water and AO lists,
+colour space).
+
 ## Slices still to come
 
-- The audit table: each item of each menu page, its cvar, when it is read, how it is applied, and a check that a
-  new item without an entry fails.
 - `in_touch` switched at once, without quitting the app.
 - One slice for each way of applying: at once, a renderer restart by itself, and "apply" only where a change can
   leave an unusable screen, with the old setting back unless confirmed; a change that could not be applied says why
