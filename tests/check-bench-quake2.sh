@@ -868,6 +868,41 @@ cp -R "$REAL" "${T:?}/broken/bench"
 judge_broken "${T:?}/broken/bench" > "${T:?}/judge.why" || bad "a broken judge: $(cat "${T:?}/judge.why")"
 unset Q2H_ROOT
 
+# ---- a timed run whose GPU dropped a frame is refused (FIX384) ---------------
+# pins.sh lets three GPU-failure lines through its log audit (fallback_may), and
+# a dropped frame biases a frame time, so the bench's own table refuses them in
+# a timed run. The pins judge still accepts them.
+gpu_lines='ref_metal: a command buffer failed: 4
+ref_metal: the GPU still holds every frame slot after 250 ms, skipping a frame
+ref_metal: a frame is still on the GPU after 250 ms, not presented'
+gpu_test() {
+	Q2H_ROOT=$1
+	export Q2H_ROOT
+	judge_run accepted 'a clean log' scenario=rt-sun '' || return 1
+	_gn=0 _gr=0
+	while IFS= read -r _gl; do
+		_gn=$((_gn + 1))
+		judge_run "ref_metal: ${_gl#ref_metal: }" "GPU line $_gn" scenario=rt-sun '' FAKE_SAY="$_gl" || _gr=1
+	done << EOT
+$gpu_lines
+EOT
+	[ "$_gr" -eq 0 ] || return 1
+	# a text beside the three is not one of them (a regex would take the x for any character)
+	judge_run accepted 'a decoy' scenario=rt-sun '' FAKE_SAY='ref_metal: a command buffer fxiled' || return 1
+	# a pre-warm piece is not measured, so it is not refused
+	mkcase pw 'renderer=metal size=640x480 vsync=0 seconds=1 pace=timedemo'
+	with_env FAKE_SAY="$(sed -n 2p << EOT
+$gpu_lines
+EOT
+)" -- pw_run 1 1 || { echo "a pre-warm piece was refused for a GPU line: $(cat "${T:?}/pw.err")"; return 1; }
+}
+gpu_test "$REAL" > "${T:?}/gpu.why" || bad "the GPU lines: $(cat "${T:?}/gpu.why")"
+unset Q2H_ROOT
+# the pins judge still accepts the three, for pins
+printf 'Loading library: ref_metal.dylib\n%s\n' "$gpu_lines" > "${T:?}/gpu-pins.log"
+_gj=$(/bin/bash "$ROOT/scripts/pins.sh" judge-log "$ROOT/scripts/pins/scenarios/rt-sun.cfg" "${T:?}/gpu-pins.log" 2>&1) && [ "$_gj" = 'pins: the log is accepted' ] ||
+	bad "scripts/pins.sh judge-log no longer accepts the GPU lines: $_gj"
+
 # ---- the metrics --------------------------------------------------------------
 
 L=${T:?}/metrics.log
@@ -1165,6 +1200,10 @@ for t in "r_rt_sun adds its term to the AO's light" "the AO's denoiser runs in t
 	grep -qF -- "${t#; }" "$REAL"/cases/rtcost-5k-[ad]-all-s1.case || bad "no case names '$t'"
 done
 fmt src/backends/unix/signalhandler.c 'signal(SIGTERM, terminate);'
+# the texts of the bench's table of GPU lines (FIX384)
+fmt src/client/refresh/metal/rmb_device.m '"ref_metal: a command buffer failed: %s\n"'
+fmt src/client/refresh/metal/rmb_encode.m '"ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame\n"'
+fmt src/client/refresh/metal/rmb_device.m '"ref_metal: a frame is still on the GPU after %d ms, not presented\n"'
 
 # ---- the inputs paths ---------------------------------------------------------
 
@@ -1509,6 +1548,27 @@ for mu in 's/ || q2_judge_log "\$1" "\${3:-}"$/ || :/@the judge not called@a sun
 		bad "the judge mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
 	else
 		echo "$me: mutant (${_mr%%@*}): caught by the judge tests ($_mw)"
+	fi
+done
+# the GPU-line mutants (FIX384), <sed>@<what>@<the fault the tests must say>: the table empty, a
+# pre-warm piece refused too, one text's first word changed, and the match a regex on a text with a .
+for mu in 's/q2_timing_refusals | grep -F -f -/: | grep -F -f -/@the table empty@GPU line 1: accepted' \
+	's/^	if \[ "\${2:-}" != prewarm \]; then$/	if :; then/@a pre-warm piece refused too@a pre-warm piece was refused' \
+	"s/'ref_metal: a frame is still/'refmetal: a frame is still/@a first word changed@GPU line 3: accepted" \
+	"s/grep -F -f -/grep -f -/;s/'ref_metal: a command buffer failed'/'ref_metal: a command buffer f.iled'/@a regex on a text with a dot@a decoy: refused"; do
+	_mr=${mu#*@}
+	_mw=${_mr#*@}
+	sed "${mu%%@*}" "$REAL/adapters/quake2.sh" > "$M/adapters/quake2.sh"
+	if cmp -s "$REAL/adapters/quake2.sh" "$M/adapters/quake2.sh"; then
+		bad "the GPU-line mutant (${_mr%%@*}) did not apply"
+		continue
+	fi
+	gpu_test "$M" > "${T:?}/mut.why" 2>&1 && _mc=0 || _mc=1
+	unset Q2H_ROOT
+	if [ "$_mc" -eq 0 ] || ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
+		bad "the GPU-line mutant (${_mr%%@*}) was not caught with '$_mw': $(cat "${T:?}/mut.why")"
+	else
+		echo "$me: mutant (${_mr%%@*}): caught by the GPU-line tests ($_mw)"
 	fi
 done
 # the split mutants (TASK265): every frame counted as lit, and the line read as
