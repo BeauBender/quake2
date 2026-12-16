@@ -370,6 +370,10 @@ fast check-pins.sh
 fast check-pre-commit-hook.sh
 fast check-pre-push-hook.sh
 fast check-prune-branches.sh
+fast check-readers-of.sh
+# its mutants edit scripts/readers-of.sh (FIX378)
+mutants check-readers-of.sh tests/check-readers-of.sh
+mutants check-readers-of.sh scripts/readers-of.sh
 fast check-ref-metal.sh
 fast check-refrecord.sh
 fast check-removed-deps.sh
