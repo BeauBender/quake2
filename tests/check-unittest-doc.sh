@@ -5,11 +5,16 @@
 # come in as $(SERVER_OBJS_), which the doc covers as "the same objects as
 # the dedicated server q2ded") must have its source's basename, NAME.c,
 # in the doc, not as the tail of a longer name (md5.c in rm_md5.c does not
-# count). CLAUDE.md points at the doc for the rule "write the failing test
-# first" in those files, so a file missing here is a file that rule misses.
+# count, nor does sw_view.cfg for sw_view.c). Every assignment to
+# TEST_OBJS is read, "+=" included; src/backends/unix/main.o, which it
+# filters out, is skipped by its full path. CLAUDE.md points at the doc for
+# the rule "write the failing test first" in those files, so a file missing
+# here is a file that rule misses.
 #
-# It then removes each name in turn from a copy of the doc and requires the
-# check to refuse every copy; the number of mutants is printed.
+# It then removes each name in turn from a copy of the doc, writes a longer
+# name for one, adds a src/client/main.o and a "TEST_OBJS +=" line to
+# copies of the Makefile, and requires the check to refuse every copy; the
+# number of mutants and cases is printed.
 #
 # Usage: tests/check-unittest-doc.sh [Makefile doc]
 set -eu
@@ -30,65 +35,104 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/utdoc.XXXXXX")
 trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
-# the basenames of the src/**.o of TEST_OBJS, one a line: the assignment
-# and its continuation lines
-awk '
-/^TEST_OBJS[ \t]*:?=/ { on = 1 }
-on {
-	line = $0
-	while (match(line, /src\/[A-Za-z0-9_\/.-]*\.o/)) {
-		o = substr(line, RSTART, RLENGTH)
-		n = split(o, part, "/")
-		print part[n]
-		line = substr(line, RSTART + RLENGTH)
-	}
-	if ($0 !~ /\\$/) exit
-}' "$mk" | sed 's/\.o$//' | sort -u > "${tmpd:?}/names"
+# names MAKEFILE OUT: the basenames of the src/**.o of TEST_OBJS, one a
+# line, into OUT: every assignment to it (=, :=, ?= and +=) and the
+# continuation lines of each; src/backends/unix/main.o, which TEST_OBJS
+# filters out of the server objects, is skipped by its full path, so a
+# main.c anywhere else counts
+names() {
+	awk '
+	/^TEST_OBJS[ \t]*[:?+]?=/ { on = 1 }
+	on {
+		line = $0
+		while (match(line, /src\/[A-Za-z0-9_\/.-]*\.o/)) {
+			print substr(line, RSTART, RLENGTH)
+			line = substr(line, RSTART + RLENGTH)
+		}
+		if ($0 !~ /\\$/) on = 0
+	}' "$1" | grep -vxF src/backends/unix/main.o | sed 's|.*/||; s/\.o$//' | sort -u > "$2" || true
+}
 
-# src/backends/unix/main.o is filtered out of the server objects, not linked
-grep -vx main "${tmpd:?}/names" > "${tmpd:?}/linked" || true
+# a name in the doc: NAME.c whole, not the tail of a longer name (md5.c in
+# rm_md5.c) and not the head of one (sw_view.c in sw_view.cfg)
+left='(^|[^A-Za-z0-9_])'
+right='([^A-Za-z0-9_]|$)'
 
+check() { # doc names: prints a line per missing name, returns 1 if any
+	bad=0
+	while read -r n; do
+		if ! grep -qE "$left$n\\.c$right" "$1"; then
+			echo "check-unittest-doc: $1 does not name $n.c, which TEST_OBJS links into the unit suite"
+			bad=1
+		fi
+	done < "$2"
+	return $bad
+}
+
+names "$mk" "${tmpd:?}/linked"
 count=$(wc -l < "${tmpd:?}/linked" | tr -d ' ')
 if [ "$count" -lt 1 ]; then
 	echo "check-unittest-doc: no src/**.o found in TEST_OBJS of $mk"
 	exit 1
 fi
 
-check() { # doc: prints a line per missing name, returns 1 if any
-	bad=0
-	while read -r n; do
-		if ! grep -qE "(^|[^A-Za-z0-9_])$n\\.c" "$1"; then
-			echo "check-unittest-doc: $1 does not name $n.c, which TEST_OBJS links into the unit suite"
-			bad=1
-		fi
-	done < "${tmpd:?}/linked"
-	return $bad
+fail=0
+check "$doc" "${tmpd:?}/linked" || fail=1
+
+# refused DESC DOC NAMES: the check must refuse the pair
+m=0
+refused() {
+	m=$((m + 1))
+	if check "$2" "$3" >/dev/null; then
+		echo "check-unittest-doc: $1 was NOT refused"
+		fail=1
+	fi
 }
 
-fail=0
-check "$doc" || fail=1
-
-# The self-check mutates the real doc only: arguments are checked alone.
-m=0
+# The self-check mutates the real files only: arguments are checked alone.
 if [ -z "${1:-}" ]; then
+	# each name removed from the doc in turn
 	while read -r n; do
-		m=$((m + 1))
-		sed -E "s/(^|[^A-Za-z0-9_])$n\\.c/\\1REMOVED/g" "$doc" > "${tmpd:?}/mut.md"
+		sed -E "s/$left$n\\.c$right/\\1REMOVED\\2/g" "$doc" > "${tmpd:?}/mut.md"
 		if cmp -s "$doc" "${tmpd:?}/mut.md"; then
 			echo "check-unittest-doc: mutant without $n.c did not change the doc"
 			fail=1
-		elif check "${tmpd:?}/mut.md" >/dev/null; then
-			echo "check-unittest-doc: mutant without $n.c was NOT refused"
-			fail=1
+		else
+			refused "mutant without $n.c" "${tmpd:?}/mut.md" "${tmpd:?}/linked"
 		fi
 	done < "${tmpd:?}/linked"
+
+	# a longer name does not count for a linked one: NAME.cfg for NAME.c
+	n=$(head -n 1 "${tmpd:?}/linked")
+	sed -E "s/$left$n\\.c$right/\\1$n.cfg\\2/g" "$doc" > "${tmpd:?}/mut.md"
+	refused "mutant $n.cfg for $n.c" "${tmpd:?}/mut.md" "${tmpd:?}/linked"
+
+	# a main.o other than the server's own main is required by name
+	sed 's|^\(TEST_OBJS[^\\]*\\\)$|\1\
+	$(TESTDIR)/src/client/main.o \\|' "$mk" > "${tmpd:?}/mut.mk"
+	names "${tmpd:?}/mut.mk" "${tmpd:?}/mut.names"
+	if ! grep -qx main "${tmpd:?}/mut.names"; then
+		echo "check-unittest-doc: case src/client/main.o did not add main"
+		fail=1
+	fi
+	refused "case src/client/main.o in TEST_OBJS" "$doc" "${tmpd:?}/mut.names"
+
+	# a file added with TEST_OBJS += is read
+	cp "$mk" "${tmpd:?}/mut.mk"
+	printf '%s\n' 'TEST_OBJS += $(TESTDIR)/src/client/cl_unnamed.o' >> "${tmpd:?}/mut.mk"
+	names "${tmpd:?}/mut.mk" "${tmpd:?}/mut.names"
+	if ! grep -qx cl_unnamed "${tmpd:?}/mut.names"; then
+		echo "check-unittest-doc: case TEST_OBJS += did not add cl_unnamed"
+		fail=1
+	fi
+	refused "case TEST_OBJS += cl_unnamed.o" "$doc" "${tmpd:?}/mut.names"
 fi
 
 if [ "$fail" != 0 ]; then
 	exit 1
 fi
 if [ -z "${1:-}" ]; then
-	echo "check-unittest-doc: ok, $count files named, $m mutants refused"
+	echo "check-unittest-doc: ok, $count files named, $m mutants and cases refused"
 else
 	echo "check-unittest-doc: ok, $count files named, rules only"
 fi
