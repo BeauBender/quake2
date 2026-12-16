@@ -303,8 +303,10 @@ skips() {
 		# before <event> on its &&, || or | chain, the chain read through a
 		# compound command in it (a { } group, a ( ) subshell, an if, case
 		# or loop, a pipeline stage, FIX392); 0 when there is none. The
-		# left side of a | is no test of the chain, its start is walked past
-		function chainenv(e, p, s, pp) {
+		# left side of a | is no test of the chain, its start is walked past.
+		# A { } group or ( ) subshell, nested or not, exits with the status
+		# of its last command: a test there keys the chain
+		function chainenv(e, p, s, pp, q) {
 			while (e > 1 && (EO[e] == "&&" || EO[e] == "||" || EO[e] == "|")) {
 				pp = (EO[e] == "|")
 				p = e - 1
@@ -312,8 +314,16 @@ skips() {
 					if (!pp && isenv(p))
 						return EL[p]
 					s = p
-				} else if (!(s = unitstart(p)))
-					return 0
+				} else {
+					if (!pp && (ET[p] == ")" || ET[p] == "}")) {
+						for (q = p; q > 1 && (ET[q] == ")" || ET[q] == "}"); q--)
+							;
+						if (isenv(q))
+							return EL[q]
+					}
+					if (!(s = unitstart(p)))
+						return 0
+				}
 				e = s
 			}
 			return 0
@@ -1173,6 +1183,16 @@ if [ "$fail" = 0 ]; then
 	refused envchaincase "tests/check-y.sh:2:" "keyed on the environment"
 	check envchainpipe '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && { echo x; } | cat && exit 0' 'echo "check-y: ok"'
 	refused envchainpipe "tests/check-y.sh:2:" "keyed on the environment"
+	# a test as the last command of a ( ) subshell or { } group keys the
+	# chain: the group exits with its status
+	check envchainsubtest '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubtest "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubtestor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] ) || exit 0' 'echo "check-y: ok"'
+	refused envchainsubtestor "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubtestnest '( ( [ -n "${CHECK_Y_ELSEWHERE:-}" ] ) ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubtestnest "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaingrouptest '{ [ -n "${CHECK_Y_ELSEWHERE:-}" ]; } && exit 0' 'echo "check-y: ok"'
+	refused envchaingrouptest "tests/check-y.sh:2:" "keyed on the environment"
 	check envchainnone 'true && { echo x; } && exit 0' 'echo "check-y: ok"'
 	passes envchainnone
 	check envchainnonesub 'true && ( echo x ) | cat && exit 0' 'echo "check-y: ok"'
