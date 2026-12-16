@@ -15,9 +15,10 @@
  * =======================================================================
  *
  * The keyboard presets (TASK337): WASD with mouse look and classic
- * Quake II, as tables. The classic one follows the keys the player's
- * default.cfg binds (docs/runbook/TASK278.md); that file is game data and
- * is not copied here. doc/020_installation.md shows both tables.
+ * Quake II, as tables. The classic one follows default.cfg as the engine
+ * binds it (read with bindlist after +unbindall +exec default.cfg; the
+ * probe is in docs/runbook/TASK337.md); that file is game data and is not
+ * copied here. doc/020_installation.md shows both tables.
  *
  * =======================================================================
  */
@@ -47,7 +48,10 @@ static const struct row wasd_rows[] = {
 	{ 'e', "invuse" },
 	{ K_TAB, "inven" },
 	{ '[', "invprev" },
-	{ ']', "invnext" }
+	{ ']', "invnext" },
+	{ K_F1, "cmd help" },
+	{ K_BACKSPACE, "invdrop" },
+	{ 'x', "centerview" }
 };
 
 static const struct row classic_rows[] = {
@@ -57,16 +61,26 @@ static const struct row classic_rows[] = {
 	{ K_RIGHTARROW, "+right" },
 	{ ',', "+moveleft" },
 	{ '.', "+moveright" },
-	{ 'a', "+moveup" },
+	{ K_SPACE, "+moveup" },
 	{ 'c', "+movedown" },
+	{ 'a', "+lookup" },
+	{ 'z', "+lookdown" },
+	{ K_PGDN, "+lookup" },
+	{ K_DEL, "+lookdown" },
+	{ K_END, "centerview" },
+	{ '\\', "+mlook" },
+	{ K_INS, "+klook" },
+	{ K_MOUSE1, "+attack" },
 	{ K_CTRL, "+attack" },
 	{ K_SHIFT, "+speed" },
 	{ K_ALT, "+strafe" },
 	{ '/', "weapnext" },
 	{ K_TAB, "inven" },
 	{ K_ENTER, "invuse" },
+	{ K_BACKSPACE, "invdrop" },
 	{ '[', "invprev" },
-	{ ']', "invnext" }
+	{ ']', "invnext" },
+	{ K_F1, "cmd help" }
 };
 
 #define NUM(t) ((int)(sizeof(t) / sizeof((t)[0])))

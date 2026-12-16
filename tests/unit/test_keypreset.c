@@ -16,9 +16,10 @@
  *
  * The keyboard presets' tables (TASK337, src/client/input/keypreset.c).
  *
- * - Both presets reach every core action with a key below
- *   K_JOY_FIRST_BTN; classic also turns (+left, +right), WASD also has
- *   w a s d and MOUSE1.
+ * - Both presets reach every command of the controls menu's Keys page
+ *   with a key below K_JOY_FIRST_BTN, except the omissions the test
+ *   lists with their reasons (classic: weapprev; WASD: turning and
+ *   looking by key).
  * - No key is in a table twice, and every row is in scope.
  * - No row binds Escape, the grave, tilde or caret characters or
  *   K_CONSOLE, and a gamepad key is never in a keyboard table.
@@ -50,18 +51,50 @@ T_Kp_KeyOf(int preset, const char *cmd)
 
 TEST(keypreset_every_action_is_reached)
 {
+	/* The controls menu's Keys page: bindnames in src/client/menu/menu.c. */
 	static const char *const core[] = {
-		"+forward", "+back", "+moveleft", "+moveright",
-		"+moveup", "+movedown", "+attack", "+speed",
-		"weapnext", "inven", "invuse", "invprev", "invnext"
+		"+attack", "weapnext", "weapprev", "+forward", "+back", "+left",
+		"+right", "+speed", "+moveleft", "+moveright", "+strafe",
+		"+lookup", "+lookdown", "centerview", "+mlook", "+klook",
+		"+moveup", "+movedown", "inven", "invuse", "invdrop", "invprev",
+		"invnext", "cmd help"
 	};
-	int p, i;
+	/*
+	 * The omissions, each with its reason (doc/020 and the runbook say
+	 * the same): classic binds no previous-weapon key in the original
+	 * default.cfg; WASD turns and looks with the mouse (free look is on
+	 * by default), so it has no key for these.
+	 */
+	static const char *const classic_omits[] = { "weapprev" };
+	static const char *const wasd_omits[] = {
+		"+left", "+right", "+lookup", "+lookdown", "+mlook", "+klook",
+		"+strafe"
+	};
+	int p, i, j;
 
 	for (p = KEYPRESET_WASD; p <= KEYPRESET_CLASSIC; p++)
 	{
+		const char *const *omits = p == KEYPRESET_WASD ? wasd_omits :
+			classic_omits;
+		int nomits = p == KEYPRESET_WASD ?
+			(int)(sizeof(wasd_omits) / sizeof(wasd_omits[0])) :
+			(int)(sizeof(classic_omits) / sizeof(classic_omits[0]));
+
 		for (i = 0; i < (int)(sizeof(core) / sizeof(core[0])); i++)
 		{
 			int key = T_Kp_KeyOf(p, core[i]);
+			int omitted = 0;
+
+			for (j = 0; j < nomits; j++)
+			{
+				omitted |= !strcmp(core[i], omits[j]);
+			}
+
+			if (omitted)
+			{
+				T_EQ_INT(key, -1);
+				continue;
+			}
 
 			T_CHECK(key >= 0 && key < K_JOY_FIRST_BTN);
 			T_CHECK(KeyPreset_InScope(p, key));
@@ -71,11 +104,17 @@ TEST(keypreset_every_action_is_reached)
 	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+left") == K_LEFTARROW);
 	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+right") == K_RIGHTARROW);
 	T_CHECK(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+forward") == K_UPARROW);
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+moveup"), K_SPACE);
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "+lookup"), 'a');
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_CLASSIC, "cmd help"), K_F1);
 	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+forward"), 'w');
 	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+moveleft"), 'a');
 	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+back"), 's');
 	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+moveright"), 'd');
 	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "+attack"), K_MOUSE1);
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "cmd help"), K_F1);
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "invdrop"), K_BACKSPACE);
+	T_EQ_INT(T_Kp_KeyOf(KEYPRESET_WASD, "centerview"), 'x');
 }
 
 TEST(keypreset_no_key_twice)
@@ -189,7 +228,10 @@ TEST(keypreset_tables_are_the_documented_ones)
 		{ 'e', "invuse" },
 		{ K_TAB, "inven" },
 		{ '[', "invprev" },
-		{ ']', "invnext" }
+		{ ']', "invnext" },
+		{ K_F1, "cmd help" },
+		{ K_BACKSPACE, "invdrop" },
+		{ 'x', "centerview" }
 	}, classic[] = {
 		{ K_UPARROW, "+forward" },
 		{ K_DOWNARROW, "+back" },
@@ -197,25 +239,35 @@ TEST(keypreset_tables_are_the_documented_ones)
 		{ K_RIGHTARROW, "+right" },
 		{ ',', "+moveleft" },
 		{ '.', "+moveright" },
-		{ 'a', "+moveup" },
+		{ K_SPACE, "+moveup" },
 		{ 'c', "+movedown" },
+		{ 'a', "+lookup" },
+		{ 'z', "+lookdown" },
+		{ K_PGDN, "+lookup" },
+		{ K_DEL, "+lookdown" },
+		{ K_END, "centerview" },
+		{ '\\', "+mlook" },
+		{ K_INS, "+klook" },
+		{ K_MOUSE1, "+attack" },
 		{ K_CTRL, "+attack" },
 		{ K_SHIFT, "+speed" },
 		{ K_ALT, "+strafe" },
 		{ '/', "weapnext" },
 		{ K_TAB, "inven" },
 		{ K_ENTER, "invuse" },
+		{ K_BACKSPACE, "invdrop" },
 		{ '[', "invprev" },
-		{ ']', "invnext" }
+		{ ']', "invnext" },
+		{ K_F1, "cmd help" }
 	};
 	int i;
 
-	T_EQ_INT((int)(sizeof(wasd) / sizeof(wasd[0])), 15);
-	T_EQ_INT((int)(sizeof(classic) / sizeof(classic[0])), 16);
-	T_EQ_INT(KeyPreset_Count(KEYPRESET_WASD), 15);
-	T_EQ_INT(KeyPreset_Count(KEYPRESET_CLASSIC), 16);
+	T_EQ_INT((int)(sizeof(wasd) / sizeof(wasd[0])), 18);
+	T_EQ_INT((int)(sizeof(classic) / sizeof(classic[0])), 26);
+	T_EQ_INT(KeyPreset_Count(KEYPRESET_WASD), 18);
+	T_EQ_INT(KeyPreset_Count(KEYPRESET_CLASSIC), 26);
 
-	for (i = 0; i < 15; i++)
+	for (i = 0; i < 18; i++)
 	{
 		const char *cmd;
 		int key;
@@ -225,7 +277,7 @@ TEST(keypreset_tables_are_the_documented_ones)
 		T_EQ_STR(cmd, wasd[i].cmd);
 	}
 
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < 26; i++)
 	{
 		const char *cmd;
 		int key;

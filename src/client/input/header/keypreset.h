@@ -38,7 +38,8 @@ int KeyPreset_Count(int preset);
 int KeyPreset_Row(int preset, int i, int *key, const char **cmd);
 
 /*
- * Whether the preset replaces key: keyboard and mouse keys below
+ * The keys a preset may change or clear (the clearing rule is slice 2's,
+ * the card's amended Plan): keyboard and mouse keys below
  * K_JOY_FIRST_BTN except Escape, the grave, tilde and caret characters
  * and K_CONSOLE (the keys that open the console and the menu); for
  * KEYPRESET_PAD the gamepad keys, the _ALT ones too.
@@ -46,8 +47,10 @@ int KeyPreset_Row(int preset, int i, int *key, const char **cmd);
 int KeyPreset_InScope(int preset, int key);
 
 /*
- * The command the preset gives key, or NULL for none (a key in scope
- * the preset leaves unbound, or a key out of scope).
+ * The command the preset gives key, or NULL when the preset does not set
+ * this key (a key its table does not name, or a key out of scope). NULL
+ * does not mean "leave unbound": a preset keeps every binding it does not
+ * set, and which other keys it clears is slice 2's rule.
  */
 const char *KeyPreset_Target(int preset, int key);
 
