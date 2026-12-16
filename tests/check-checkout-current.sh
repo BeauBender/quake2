@@ -33,9 +33,11 @@
 # Stop hooks and the PostToolUse pin-store prune of TASK319
 # (pins-prune-after-merge.sh on Bash, timeout 120, tested by
 # tests/check-pins-prune.sh), and its allow and deny lists are exactly
-# the ones main had before the hook (this card adds no permission rule); and it parses as
-# JSON when python3 is present. It never runs the hook on this checkout,
-# so it needs no network.
+# the ones main had before the hook (this card adds no permission rule),
+# each read with jq too, as a JSON value equal to its pin; and python3
+# parses it as JSON with NaN, Infinity and -Infinity refused, as
+# ECMAScript's JSON.parse refuses them (FIX296). It never runs the hook on
+# this checkout, so it needs no network.
 #
 # Usage: tests/check-checkout-current.sh
 set -eu
@@ -410,20 +412,21 @@ pin=tests/pins/settings-allow.txt
 want=$(sed 's/.*/"&"/' "$pin") || fail "cannot read $pin"
 [ "$(list allow)" = "$want" ] || fail "permissions.allow in $settings is not the expected list"
 # Claude Code and jq read a duplicate key as its last value, but list() above
-# takes the first. So the deny list is read with jq and compared, as a whole
-# JSON value, with tests/pins/settings-deny.txt (one rule per line), the only
-# place it is written: it must be an array of one-line strings equal to the
-# pin. The allow list, read with jq, must also be what list() reads. A second
-# "deny" or "allow" key, which would empty or replace the list Claude Code
-# applies, fails one of them, whatever its value (an empty array, one element
-# with newlines in it, an object of strings).
+# takes the first. So each list is also read with jq and compared, as a whole
+# JSON value, with its pin (one rule per line): tests/pins/settings-deny.txt,
+# the only place the deny list is written, and the allow pin above. It must
+# be an array of one-line strings equal to the pin. A second "deny" or
+# "allow" key, which would empty or replace the list Claude Code applies,
+# fails it whatever its value (an empty array, one element with newlines in
+# it, an object of strings).
 command -v jq > /dev/null 2>&1 || fail "jq is needed to read $settings the way Claude Code does"
 deny_pin=tests/pins/settings-deny.txt
 [ -f "$deny_pin" ] || fail "$deny_pin is missing"
-# deny_ok <file>: status 0 when permissions.deny, as jq decodes it, is exactly the pin.
-deny_ok()
+# pin_ok <file> <key> <pin>: status 0 when permissions.<key>, as jq decodes
+# it, is exactly the rules in <pin>.
+pin_ok()
 {
-	jq -e --rawfile p "$deny_pin" '.permissions.deny | type == "array"
+	jq -e --arg k "$2" --rawfile p "$3" '.permissions[$k] | type == "array"
 		and all(type == "string" and (test("[\r\n]") | not))
 		and . == ($p | rtrimstr("\n") | split("\n"))' "$1" > /dev/null 2>&1
 }
@@ -432,20 +435,21 @@ jq_list()
 {
 	jq -r --arg k "$2" '.permissions[$k][] | "\"" + . + "\""' "$1"
 }
-# lists_ok <file> <key>: status 0 when jq's read of the list is what list() reads.
-lists_ok()
-{
-	[ "$(jq_list "$1" "$2")" = "$(settings=$1 list "$2")" ]
-}
-# json_ok <file>: status 0 when python3 parses <file> as JSON.
+# json_ok <file>: status 0 when python3 parses <file> as JSON, refusing the
+# bare constants NaN, Infinity and -Infinity, which its json module and jq
+# accept and ECMAScript's JSON.parse refuses.
 json_ok()
 {
-	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" > /dev/null 2>&1
+	python3 -I -c 'import json, sys
+def refuse(c):
+	raise ValueError("not JSON: " + c)
+with open(sys.argv[1], encoding="utf-8") as f:
+	json.load(f, parse_constant=refuse)' "$1" > /dev/null 2>&1
 }
-deny_ok "$settings" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
-lists_ok "$settings" allow || fail "permissions.allow as jq reads it in $settings differs from the list read above (a duplicate \"allow\" key?)"
+pin_ok "$settings" deny "$deny_pin" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
+pin_ok "$settings" allow "$pin" || fail "permissions.allow as jq reads it in $settings is not an array equal to the list pinned in $pin (a duplicate \"allow\" key?)"
 command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
-json_ok "$settings" || fail "$settings is not valid JSON"
+json_ok "$settings" || fail "$settings is not valid JSON (a parse error, or a bare NaN, Infinity or -Infinity)"
 
 # Self-cases on copies of $settings, each built at one anchor.
 # at_anchor <in> <line> <out>: <in> with <line> inserted before its one line
@@ -493,11 +497,7 @@ for key in deny allow; do
 	jq -e --arg k "$key" '.permissions[$k] | type == "object"' "${tmp:?}/obj$key.json" > /dev/null ||
 		fail "selftest: obj$key.json is not an object $key"
 	for c in dup smug obj; do
-		if [ "$key" = deny ]; then
-			! deny_ok "${tmp:?}/$c$key.json" || fail "selftest: a duplicate $key key ($c) was accepted"
-		else
-			! lists_ok "${tmp:?}/$c$key.json" allow || fail "selftest: a duplicate $key key ($c) was accepted"
-		fi
+		! pin_ok "${tmp:?}/$c$key.json" "$key" "$p" || fail "selftest: a duplicate $key key ($c) was accepted"
 	done
 done
 # A bare NaN, Infinity or -Infinity, which jq reads as a number and
