@@ -121,7 +121,10 @@
  * an older tree's call that waits for cpu units (it ends when they end);
  * 127 when cmd
  * cannot be run. INT, TERM and HUP (each unless it was ignored) are sent on to cmd as
- * TERM once it runs; before that they end this program.
+ * TERM once it runs; before that they end this program. When TERM was
+ * ignored on entry, cmd keeps that ignore (no handler is put over it), so
+ * a stop (INT or HUP) is sent on to cmd as KILL instead, the one signal it
+ * cannot ignore: a stop always ends cmd, and the status is then 137.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
  * busy" (the first decision that did not grant: an earlier waiter, or a
@@ -532,13 +535,14 @@ on_tick(int sig)
 	(void)sig;
 }
 
+/* the stop: TERM to cmd, or KILL when TERM was ignored on entry (cmd keeps that ignore) */
 static void
 on_stop(int sig)
 {
 	g_stop = sig;
 	if (g_child > 0)
 	{
-		kill(g_child, SIGTERM);
+		kill(g_child, g_entry[SIGTERM].sa_handler == SIG_IGN ? SIGKILL : SIGTERM);
 	}
 }
 

@@ -113,6 +113,9 @@
 #                               nothing is written there
 #               term-blocked    a call started with TERM blocked passes a
 #                               TERM on to its command
+#               term-ignored    a call started with TERM ignored, sent a
+#                               HUP while its command runs, ends that
+#                               command (KILL) and exits 137
 #               label-c1        a C1 control in a label, as a stray byte or
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
@@ -862,6 +865,29 @@ c_term_blocked() {
 	[ "$_st" -eq 143 ] || bad "a call started with TERM blocked did not pass TERM on to its command (it exited $_st, want 143)"
 }
 
+# a holder started with TERM ignored, its command too: a HUP still ends
+# the command (the grant sends it KILL, the one signal it cannot ignore),
+# and the grant's status says a stop came (137)
+c_term_ignored() {
+	mkfifo "${cd:?}/up" || fail "cannot make the fifo of the TERM-ignored case"
+	exec 7<> "${cd:?}/up"
+	JP=ign-TERM
+	job 1 display /bin/sh -c 'echo up > "$1"; read x < "$0"' "${cd:?}/c1" "${cd:?}/up"
+	JP=
+	ev 1 "granted display" "a display job was not granted"
+	line7 up "the display job's command did not start"
+	kill -s HUP "${pids[1]}"
+	IFS= read -r -t "$BOUND" _l <&3 || _l=
+	if [ "$_l" != freed ]; then
+		printf 'x\n' 1<> "${cd:?}/c1"
+		bad "a HUP to a call started with TERM ignored did not end its command (it said '$_l')"
+	fi
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 137 ] || bad "a HUP to a call started with TERM ignored did not end its command (it exited $_st, want 137)"
+}
+
 # a label with U+009B as UTF-8 and a stray 0x9b byte; U+00E9 stays
 c_label_c1() {
 	mkfifo "${cd:?}/e1" "${cd:?}/c1" || fail "cannot make the fifos of the label case"
@@ -887,7 +913,7 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept ttou-kept hup-kept quit-kept passthrough-signals dir-link status dir-dot term-blocked term-ignored label-c1 seq-hardlink"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1181,6 +1207,8 @@ if [ -z "$mskip" ]; then
 		's/^	if (strcmp(strrchr(g_dir, .\/.) + 1, ".") == 0 || .*$/	if (0)/'
 	mutant term-kept term-blocked "a call started with TERM blocked did not pass TERM on to its command" \
 		's/^	sigaddset(&unblk, SIGTERM);$/	(void)0;/'
+	mutant stop-term term-ignored "a HUP to a call started with TERM ignored did not end its command" \
+		's/ ? SIGKILL : SIGTERM);$/ ? SIGTERM : SIGTERM);/'
 	mutant c1-utf8 label-c1 "a C1 control in a label was not shown as '?'" \
 		's/^		if (n == 2 \&\& u\[i\] == 0xc2 \&\& u\[i + 1\] <= 0x9f)$/		if (0)/'
 	mutant c1-stray label-c1 "a C1 control in a label was not shown as '?'" \
