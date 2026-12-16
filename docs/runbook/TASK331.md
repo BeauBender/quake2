@@ -177,7 +177,8 @@ by the orchestrator.
 - **The percentage.** `CL_UpscaleVTFetchPercent` (`cl_upscale_vt.m`) reads the configuration's
   percentage once a call, and only from the configuration the running fetch holds (`vt_fetch_config`,
   taken on the fetch queue while the state is running), so it starts nothing and makes no object; a value
-  of 0 (before any report) or outside 0 to 1 reads as none (-1). Elsewhere, iOS included, the stub in
+  under 0.01 (0 before any report, or one that would show 0%) or above 1 reads as none (-1), through
+  `CL_UpscaleVTPercentOf` (`upscale_vt.h`). Elsewhere, iOS included, the stub in
   `cl_upscale_cmd.c` gives -1. `tests/check-upscale-vt.sh`'s status guard, which before allowed the
   percentage nowhere under `src`, now allows it exactly once, inside `CL_UpscaleVTFetchPercent` in
   `cl_upscale_vt.m`, and refuses a read in another function, in `menu.c`, or none.
@@ -222,3 +223,23 @@ Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh loc
   bytes, 2x with metalfx`, on both; the SHA-256 of every PNG, by name, is the same in both trees for
   both backends. `vt` was not run: this host is a virtual machine, where its session cannot start
   (`kern.hv_vmm_present` 1), and its status read can make macOS fetch the model (FIX261).
+
+### Slice C review round 1
+
+- **The percentage has a test that can fail.** The mapping from macOS's fraction to the number shown is
+  `CL_UpscaleVTPercentOf`, a `static inline` in `upscale_vt.h` rather than a function in `cl_upscale.c`:
+  `tests/check-upscale-vt.sh` builds `cl_upscale_vt.m` with its host test alone, and a call into
+  `cl_upscale.c` would not link there. `CL_UpscaleVTFetchPercent` calls it on the value it reads; the one
+  read stays where the status guard pins it. `upscale_vt_percent_of` (`test_cl_upscale.c`) wants 0, 0.005,
+  1.5, -0.1 and NaN to give -1, 0.01 to give 1, 0.42 to give 42 and 1.0 to give 100.
+- **Settled: a fraction under 0.01 gives none (-1).** It truncated to 0 and showed ": 0%", while 0 already
+  meant "no number"; now the number shown is 1 to 100 or absent. Red against the old mapping:
+  `CL_UpscaleVTPercentOf(0.005f) == -1: got 0, want -1`. The mutants `f >= 0.0f`, `f > 0.01f`, `(int)f` and
+  no upper bound each fail it.
+- **The page's line has a test that can fail.** `tests/menu/menukey_stubs.c` no longer stubs
+  `CL_UpscaleVTFetchState`, `CL_UpscaleVTFetchPercent` and `CL_UpscaleVTFetchText` to give 0;
+  `menukey_test.c` fakes them, and `test_upscale_fetch_line` draws the upscale page with a fetch running at
+  42% and requires the line, every letter below the last item, above the status bar and on no item, and
+  no line once the fetch is idle. Red: with the draw block removed from `Upscale_MenuDraw`,
+  `menukey_test: 193 checks, 2 failed`; with the line drawn at `m->y + 40` (over the items) or on the
+  status bar, `1 failed`.
