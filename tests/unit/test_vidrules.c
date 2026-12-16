@@ -478,7 +478,7 @@ TEST(vidrules_cvar_and_enabled_agree_for_renderer_items)
 {
 	for (int r = 0; r < NREFS; r++)
 	{
-		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_DYNLIGHT; i++)
+		for (int i = VIDITEM_INTENSITY; i <= VIDITEM_COLORLIGHT; i++)
 		{
 			T_EQ_INT(on((viditem_t)i, refs[r], 31, 1),
 				VidRules_Cvar((viditem_t)i, refs[r]) != NULL);
