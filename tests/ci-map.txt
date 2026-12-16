@@ -169,6 +169,7 @@ mutants check-bounded-run.sh scripts/bench/core/*
 mutants check-bounded-run.sh scripts/bench/adapters/quake2.sh
 mutants check-bounded-run.sh scripts/ios-device.sh
 mutants check-bounded-run.sh scripts/ios-sim.sh
+mutants check-bounded-run.sh scripts/lib/ios-data.sh
 mutants check-bounded-run.sh scripts/metalfx-report/mfx.py
 mutants check-bounded-run.sh scripts/pins.sh
 mutants check-bounded-run.sh scripts/pins/evidence.py
@@ -286,6 +287,7 @@ mutants check-ios.sh stuff/ios/*
 mutants check-ios.sh stuff/macos/*
 mutants check-ios.sh third_party/sdl3.make
 mutants check-ios.sh scripts/ios-device.sh
+mutants check-ios.sh scripts/lib/ios-data.sh
 
 # Read by no harness check (each found by reading the six checks).
 product README.md
