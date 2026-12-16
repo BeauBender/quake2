@@ -2,30 +2,42 @@
 # Invariant (FIX309): the report tools, scripts/pins/*.c and
 # scripts/metalfx-report/*.c, are built by one helper,
 # scripts/pins/build-tool.sh, with one set of flags, and the pins harness
-# rebuilds a stored tool when those flags change.
+# rebuilds a stored tool when the helper changes.
 #
-# (scan)    No line of a .sh, .py or .yml file under scripts/, tests/ or
-#           .github/, nor the Makefile, runs cc (as a command word, $cc, $CC,
-#           ${CC}, $(CC), or "cc" in a Python list) on one of those sources
-#           outside the helper. A shell line ending in a backslash and a
-#           Python line inside open brackets are joined with the next first.
-#           A comment line does not count. Seen: the source by its name, or
-#           by its directory after scripts/ or a variable ("$here/pins/*.c"),
-#           on the same logical line. Not seen: a source named only
-#           through a variable set elsewhere (tests/check-imgq.sh's "$s", for
-#           one); those sites call the helper, and a reviewer keeps it so.
+# (scan)    Scanned: the .sh, .py and .yml files under scripts/, tests/ and
+#           .github/, every file under .githooks/ and .claude/hooks/, the
+#           Makefile and third_party/sdl3.make. A shell line ending in a
+#           backslash and a Python line inside open brackets are joined with
+#           the next first; a comment line does not count. Refused: a logical
+#           line with a compiler command word (cc, gcc or clang, by a path or
+#           quoted, $cc, $CC, ${CC}, ${CC:-...}, $(CC), or one of the names
+#           quoted in a Python list) that names one of those sources (by its
+#           name, or by its directory after scripts/ or a variable), and, in a
+#           file that builds a tool (one that names such a source or the
+#           helper anywhere), any line with a compiler command word, whatever
+#           names its source, so a source named only through a variable
+#           ("$s", "$ssrc") is covered too. The lines that build no tool in
+#           such files (the charscan and iqcases builds) are listed exactly,
+#           in allowed(); the helper itself is not scanned.
 # (flags)   The helper prints exactly "-std=gnu99 -O2 -Wall -Wextra -Werror".
 # (clean)   Every one of those sources builds through the helper (no warning,
 #           since a warning is an error).
 # (rebuild) build_tool, cut from scripts/pins.sh, run in a scratch tree:
-#           builds framediff, does not build it again when nothing changed,
-#           and builds it again when only the helper's flags changed (here
-#           -Werror dropped), keeping the new flags beside it.
+#           builds framediff and keeps the helper's checksum beside it, does
+#           not build it again when nothing changed, and builds it again when
+#           only the helper's flags changed (-Werror dropped), and again when
+#           only its command changed (-pipe added).
 #
 # Mutants, each run here on a scratch copy and required to be refused:
-#   direct-cc  scripts/rt-variations.sh with a direct cc of framediff.c added:
+#   direct-cc, direct-path, direct-quoted, direct-quoted-var, direct-clang,
+#   direct-gcc  scripts/rt-variations.sh with a direct build of framediff.c
+#              added, by cc, /usr/bin/cc, "cc", "$CC", clang and gcc:
 #              refused by (scan);
-#   no-rekey   build_tool with its flag comparison deleted, so dropping
+#   direct-var tests/check-imgq.sh with a direct cc of "$s" added: refused by
+#              (scan);
+#   pre-fix309 tests/check-metalfx-report.sh with its direct cc of "$ssrc"
+#              from before FIX309 restored: refused by (scan);
+#   no-rekey   build_tool with its key comparison deleted, so dropping
 #              -Werror from the helper skips the rebuild: refused by (rebuild);
 #   warning    ssim.c with an unused variable planted: refused by (clean).
 #

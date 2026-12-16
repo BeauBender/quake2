@@ -3,8 +3,8 @@
 # scripts/metalfx-report/*.c, with the one set of flags they share (FIX309).
 # Those tools decide whether a pin or a report passes, so a warning is an
 # error. Every build of them goes through this file, and the pins harness
-# keeps "--flags" in the rebuild key of its stored tools (build_tool in
-# scripts/pins.sh), so a change of a flag here rebuilds them.
+# keeps this file's checksum in the rebuild key of its stored tools
+# (build_tool in scripts/pins.sh), so any change here rebuilds them.
 # tests/check-tool-builds.sh refuses a build of them anywhere else.
 #
 # Usage: build-tool.sh <output> <cc argument>...   runs cc <flags> -o <output> <cc argument>... -lm
