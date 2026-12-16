@@ -2,7 +2,7 @@
 
 Reported by the owner: after "ML VideoToolbox" was chosen the game seemed to freeze, with no way out. It was
 not stuck: `upscale_textures` did all of its 2,432 files inside one frame, so nothing was drawn and no key was
-read until the last one was written. The card is done in three slices (#1269); this runbook has slices A and B.
+read until the last one was written. The card is done in three slices (#1269); this runbook has slices A, B and C.
 
 ## Slice A: the run across frames
 
@@ -165,3 +165,53 @@ by the orchestrator.
   not kept and a refusal not kept (`upscale_cmd_last_text`). Of `menu.c`, by `tests/check-video-menu.sh`:
   Start not greyed when short of space (3 checks fail, Enter on it queues the command), the start items not
   greyed during a run (4 fail), and Escape on the progress page not cancelling (3 fail).
+
+## Slice C: the model's download has its own message
+
+- **The message.** While the VideoToolbox model downloads (the fetch only the menu item starts, decision
+  0013, unchanged), the upscale page draws its own line below the items: "macOS is downloading
+  VideoToolbox's super-resolution model, once", followed by ": N%" when macOS reports how much is there.
+  `CL_UpscaleVTFetchText` (`cl_upscale.c`) makes it from `CL_UpscaleVTFetchState` and
+  `CL_UpscaleVTFetchPercent`; with no fetch running it gives no line, and with no percentage the line has
+  no number.
+- **The percentage.** `CL_UpscaleVTFetchPercent` (`cl_upscale_vt.m`) reads the configuration's
+  percentage once a call, and only from the configuration the running fetch holds (`vt_fetch_config`,
+  taken on the fetch queue while the state is running), so it starts nothing and makes no object; a value
+  of 0 (before any report) or outside 0 to 1 reads as none (-1). Elsewhere, iOS included, the stub in
+  `cl_upscale_cmd.c` gives -1. `tests/check-upscale-vt.sh`'s status guard, which before allowed the
+  percentage nowhere under `src`, now allows it exactly once, inside `CL_UpscaleVTFetchPercent` in
+  `cl_upscale_vt.m`, and refuses a read in another function, in `menu.c`, or none.
+- **The progress drawn once.** Slice B's progress page drew the run's progress, and `SCR_DrawUpscale`
+  drew it again over the page. `M_UpscalePageShown` (`menu.c`) is true while the menu is shown and the
+  progress page is its page; `SCR_DrawUpscale` draws nothing then. Over any other page, or with no menu,
+  the overlay is as before.
+- **Not changed.** When and whether the model is fetched; the refusals, the summary line and the file
+  write; no new cvar or command; no module API.
+
+### Slice C tests
+
+- `tests/unit/test_cl_upscale.c`: `upscale_vt_fetch_text` (42, 0 and 100 with the number; -1 and 101
+  without; idle, done and failed give no line; a short buffer and none).
+- `tests/unit/test_upscale_cmd.c`: `upscale_cmd_overlay_once` runs `SCR_UpdateScreen` with no run, with a
+  run under way and the page not shown (more strings drawn), and with the page shown (as many as with no
+  run). The stubs count `DrawStringScaled` and give `M_UpscalePageShown` from `stub_upscale_page`.
+- `tests/menu/menukey_test.c` (`test_upscale_pages`): `M_UpscalePageShown()` is true on the progress page
+  and false after Escape goes back.
+- `tests/metal/upscale_vt_test.m`: with no fetch started, `CL_UpscaleVTFetchPercent()` is -1.
+
+### Slice C proof
+
+Run on macOS (a virtual machine), every `make` under `scripts/bench/bench.sh lock run build`. The gate
+(`scripts/test.sh`) is run by the orchestrator.
+
+- **Red first.** With the tests written and stub bodies (`CL_UpscaleVTFetchText` giving 0 and "",
+  `M_UpscalePageShown` false, `SCR_DrawUpscale` unchanged), `make test TEST_ARGS="upscale_vt_fetch_text
+  upscale_cmd_overlay_once"` ended `yq2test: 2 tests, 2 failed` (`upscale_cmd_overlay_once`:
+  `upc_screen_strings(1) == idle: got 3, want 0`), and `tests/check-video-menu.sh` failed
+  `M_UpscalePageShown()` (`menukey_test: 190 checks, 1 failed`). `tests/check-upscale-vt.sh` refused the
+  new read (`the model status is read`) until its guard was changed.
+- **Green.** `make test`: `yq2test: 841 tests, 0 failed`; `make test TEST_ARGS=upscale`: `98 tests, 0
+  failed`; `check-video-menu.sh`: `menukey_test: 190 checks, 0 failed`; `check-upscale-vt.sh`: `OK (10
+  passed, 0 failed)`, its status guard refusing the new mutants (`client percentage`, `menu percentage`,
+  `no progress read`). `make client` builds with no new warning.
+
