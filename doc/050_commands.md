@@ -245,7 +245,10 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **upscale_cancel**: Ends the `upscale_textures` run under way after
   the texture it is on. The files it finished stay, none is left half
-  written, and the same command without `force` goes on from there.
+  written, and the command without `force` goes on from there. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again.
 
 * **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
@@ -276,9 +279,13 @@ original clients (Vanilla Quake II) commands are still in place.
   keeps drawing and reading keys; it shows how many files are done, of
   how many, and about how long is left. `upscale_cancel` ends it, and so
   do a map change, a connection to a server, a demo, a change of the
-  game directory, `vid_restart` and quitting, each with a line that says
+  game directory, `vid_restart`, quitting and an error during a file
+  (which is not tried again), each with a line that says
   why and how far it got. A second `upscale_textures` while one runs is
-  refused. With `quit`, last, the engine quits when the run ends. See
+  refused. With `quit`, last, the engine quits when the run ends, or at
+  once when the command refuses to start one; so a second start with
+  `quit` while a run is under way ends that run as stopped by quit. A
+  line the command cannot read prints the usage line and does not quit. See
   "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the

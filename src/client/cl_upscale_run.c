@@ -36,7 +36,7 @@
 int
 CL_UpscaleRunStart(upscale_run_t *run, const upscale_run_calls_t *calls,
 		int total, const upscale_count_t *n, int factor,
-		upscale_backend_t backend, const upscale_world_t *world)
+		upscale_backend_t backend, int force, const upscale_world_t *world)
 {
 	if (run->state == UPSCALE_RUN_RUNNING)
 	{
@@ -49,6 +49,7 @@ CL_UpscaleRunStart(upscale_run_t *run, const upscale_run_calls_t *calls,
 	run->n = *n;
 	run->factor = factor;
 	run->backend = backend;
+	run->force = force;
 	run->world = *world;
 	run->started = calls->clock(calls->ctx);
 	run->state = UPSCALE_RUN_RUNNING;
@@ -110,6 +111,13 @@ CL_UpscaleRunStep(upscale_run_t *run, const upscale_world_t *now, int budget)
 		return;
 	}
 
+	/* a Com_Error longjmp out of a file: that file is not tried again */
+	if (run->stepping)
+	{
+		CL_UpscaleRunEnd(run, UPSCALE_END_ERROR);
+		return;
+	}
+
 	if (CL_UpscaleRunWorld(&run->world, now, &how))
 	{
 		CL_UpscaleRunEnd(run, how);
@@ -134,8 +142,10 @@ CL_UpscaleRunStep(upscale_run_t *run, const upscale_world_t *now, int budget)
 			break;
 		}
 
+		run->stepping = 1;
 		CL_UpscaleCount(&run->n, run->calls.one(run->calls.ctx, run->pos,
 			&bytes), bytes);
+		run->stepping = 0;
 		run->pos++;
 		done = 1;
 	}
@@ -195,7 +205,8 @@ CL_UpscaleRunEndText(const upscale_run_t *run, char *out, size_t size)
 		"stopped by quit",
 		"stopped: connected to a server",
 		"stopped: a demo plays",
-		"stopped: the game directory changed"
+		"stopped: the game directory changed",
+		"stopped by an error"
 	};
 	char summary[MAX_OSPATH + 512];
 	size_t len;
@@ -209,10 +220,25 @@ CL_UpscaleRunEndText(const upscale_run_t *run, char *out, size_t size)
 		return;
 	}
 
-	snprintf(out, size, "upscale_textures: %s after %d of %d; "
-		"the command without force goes on from there\n",
+	snprintf(out, size, "upscale_textures: %s after %d of %d; ",
 		((unsigned)run->how < sizeof(why) / sizeof(why[0])) ?
 		why[run->how] : "stopped", run->pos, run->total);
+	len = strlen(out);
+
+	/* force rewrote what it reached: the rest still holds the old copies */
+	if (run->force)
+	{
+		snprintf(out + len, size - len, "the files it did not reach keep "
+			"their earlier copies, and upscale_textures %d %s force writes "
+			"them all again\n", run->factor,
+			CL_UpscaleBackendName(run->backend));
+	}
+	else
+	{
+		Q_strlcpy(out + len, "the command without force goes on from there\n",
+			size - len);
+	}
+
 	len = strlen(out);
 	Q_strlcpy(out + len, summary, size - len);
 }

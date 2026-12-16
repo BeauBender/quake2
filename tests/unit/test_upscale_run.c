@@ -15,6 +15,8 @@
  * =======================================================================
  */
 
+#include <setjmp.h>
+
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/header/upscale.h"
@@ -26,9 +28,12 @@ typedef struct
 	int files;	/* files done */
 	int ends;	/* end calls */
 	int cancel_at;	/* the file during which the run is cancelled, or -1 */
+	int jump_at;	/* the file that longjmps out, as Com_Error does, or -1 */
 	upscale_outcome_t outcome;
 	upscale_run_t *run;
 } urs_t;
+
+static jmp_buf urs_jmp;
 
 static upscale_outcome_t
 urs_one(void *ctx, int i, size_t *bytes)
@@ -37,6 +42,11 @@ urs_one(void *ctx, int i, size_t *bytes)
 
 	s->clock += s->cost;
 	s->files++;
+
+	if (i == s->jump_at)
+	{
+		longjmp(urs_jmp, 1);
+	}
 
 	if (i == s->cancel_at)
 	{
@@ -61,6 +71,7 @@ urs_clock(void *ctx)
 }
 
 static upscale_world_t urs_world;
+static int urs_force;	/* the force of the runs urs_start starts */
 
 /* a run of total files, each taking cost ms */
 static void
@@ -78,11 +89,12 @@ urs_start(upscale_run_t *run, urs_t *s, int total, int cost,
 	s->clock = 1000;
 	s->cost = cost;
 	s->cancel_at = -1;
+	s->jump_at = -1;
 	s->outcome = UPSCALE_WRITTEN;
 	s->run = run;
 	calls.ctx = s;
 	T_EQ_INT(CL_UpscaleRunStart(run, &calls, total, &n, 2, backend,
-		&urs_world), 1);
+		urs_force, &urs_world), 1);
 }
 
 static void
@@ -257,7 +269,7 @@ TEST(upscale_run_second_start_refused)
 	memset(&n, 0, sizeof(n));
 	n.written = 99;
 	calls.ctx = &s2;
-	T_EQ_INT(CL_UpscaleRunStart(&run, &calls, 9, &n, 4, UPSCALE_VT,
+	T_EQ_INT(CL_UpscaleRunStart(&run, &calls, 9, &n, 4, UPSCALE_VT, 0,
 		&urs_world), 0);
 	T_EQ_INT(run.total, 4);
 	T_EQ_INT(run.pos, 3);
@@ -268,7 +280,7 @@ TEST(upscale_run_second_start_refused)
 	/* an ended run may be started again */
 	urs_step(&run);
 	T_EQ_INT(s.ends, 1);
-	T_EQ_INT(CL_UpscaleRunStart(&run, &calls, 9, &n, 4, UPSCALE_VT,
+	T_EQ_INT(CL_UpscaleRunStart(&run, &calls, 9, &n, 4, UPSCALE_VT, 0,
 		&urs_world), 1);
 	T_EQ_INT(run.pos, 0);
 	T_EQ_INT(run.n.written, 99);
@@ -328,4 +340,50 @@ TEST(upscale_run_end_text)
 	/* a short buffer is cut, not overrun */
 	CL_UpscaleRunEndText(&run, text, 8);
 	T_EQ_STR(text, "upscale");
+
+	/* with force: the files it did not reach still hold their old copies */
+	urs_force = 1;
+	urs_start(&run, &s, 5, 20, UPSCALE_METALFX);
+	urs_force = 0;
+	T_EQ_INT(run.force, 1);
+	urs_step(&run);
+	CL_UpscaleRunEnd(&run, UPSCALE_END_CANCELLED);
+	CL_UpscaleRunEndText(&run, text, sizeof(text));
+	T_EQ_STR(text, "upscale_textures: cancelled after 1 of 5; the files it did not reach keep their earlier copies, and upscale_textures 2 metalfx force writes them all again\n"
+		"upscale_textures: 1 written, 0 skipped, 0 refused, 0 failed, 10 bytes, 2x with metalfx, in /q2/baseq2\n");
+}
+
+/* a file cut short by an error (a Com_Error longjmp) ends the run at the
+   next step, as an error; the file is not tried again */
+TEST(upscale_run_error_ends)
+{
+	/* static: what a longjmp leaves of a changed local is not defined */
+	static upscale_run_t run;
+	static urs_t s;
+	char text[MAX_OSPATH + 1024];
+
+	urs_start(&run, &s, 5, 1, UPSCALE_SCALE2X);
+	s.jump_at = 1;
+
+	if (!setjmp(urs_jmp))
+	{
+		urs_step(&run);
+	}
+
+	T_EQ_INT(s.files, 2);
+	T_EQ_INT(run.pos, 1);
+	T_EQ_INT(run.state, UPSCALE_RUN_RUNNING);
+	T_EQ_INT(s.ends, 0);
+
+	if (!setjmp(urs_jmp))
+	{
+		urs_step(&run);
+	}
+
+	T_EQ_INT(s.files, 2);
+	T_EQ_INT(run.state, UPSCALE_RUN_ENDED);
+	T_EQ_INT(run.how, UPSCALE_END_ERROR);
+	T_EQ_INT(s.ends, 1);
+	CL_UpscaleRunEndText(&run, text, sizeof(text));
+	T_CHECK(!strncmp(text, "upscale_textures: stopped by an error after 1 of 5; the command without force goes on from there\n", 97));
 }

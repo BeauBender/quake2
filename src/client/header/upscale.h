@@ -476,7 +476,8 @@ typedef enum
 	UPSCALE_END_QUIT,
 	UPSCALE_END_CONNECTED,	/* connected to a remote server */
 	UPSCALE_END_DEMO,	/* a demo plays */
-	UPSCALE_END_GAMEDIR	/* the game directory changed */
+	UPSCALE_END_GAMEDIR,	/* the game directory changed */
+	UPSCALE_END_ERROR	/* an error (Com_Error) cut a step short */
 } upscale_end_t;
 
 /* what the world check compares, at the start and at each step */
@@ -510,6 +511,8 @@ typedef struct
 	upscale_count_t n;
 	int factor;
 	upscale_backend_t backend;
+	int force;	/* files that exist are written again */
+	int stepping;	/* set during a file: still set at a step, an error cut it */
 	int started;	/* the clock at the start */
 	upscale_world_t world;	/* at the start */
 	upscale_run_calls_t calls;
@@ -525,11 +528,12 @@ typedef struct
  */
 int CL_UpscaleRunStart(upscale_run_t *run, const upscale_run_calls_t *calls,
 		int total, const upscale_count_t *n, int factor,
-		upscale_backend_t backend, const upscale_world_t *world);
+		upscale_backend_t backend, int force, const upscale_world_t *world);
 
 /*
- * One frame's step of a running run: ended with how when now is not
- * the world it started in (CL_UpscaleRunWorld); else files, one at
+ * One frame's step of a running run: ended as an error when the last
+ * step's file never returned (a Com_Error longjmp), with how when now
+ * is not the world it started in (CL_UpscaleRunWorld); else files, one at
  * least, until budget milliseconds have passed, the run ends (done) or
  * it is ended (cancelled) during a file, which is the last one.
  */
@@ -553,7 +557,9 @@ void CL_UpscaleRunProgress(const upscale_run_t *run, int now, char *out,
 
 /*
  * The lines an ended run prints: done, the summary (CL_UpscaleSummary)
- * alone; else first a line that says why it stopped and how to go on.
+ * alone; else first a line that says why it stopped and how to go on:
+ * without force, the same command; with force, which keeps the files it
+ * did not reach as they were, the command with force again.
  */
 void CL_UpscaleRunEndText(const upscale_run_t *run, char *out, size_t size);
 

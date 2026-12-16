@@ -480,7 +480,7 @@ typedef struct
 	strlist_t sources;	/* sorted */
 	unsigned table[256];
 	upscale_gitcache_t git;
-	int force, quit, supported;
+	int quit, supported;
 } upscale_cmd_run_t;
 
 static upscale_run_t upscale_run;
@@ -509,7 +509,8 @@ CL_UpscaleRunOne(void *ctx, int i, size_t *bytes)
 		if (CL_UpscaleIsSource(CL_UpscaleKind(k), name))
 		{
 			return CL_UpscaleOne(name, CL_UpscaleKind(k), upscale_run.factor,
-				upscale_run.backend, cur->force, cur->table, &cur->git, bytes);
+				upscale_run.backend, upscale_run.force, cur->table, &cur->git,
+				bytes);
 		}
 	}
 
@@ -657,7 +658,6 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	memset(&n, 0, sizeof(n));
 	memset(&upscale_cur.git, 0, sizeof(upscale_cur.git));
 	StrList_Init(&upscale_cur.sources, 0);
-	upscale_cur.force = force;
 	upscale_cur.quit = quit;
 	upscale_cur.supported = supported;
 
@@ -691,7 +691,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	CL_UpscaleWorldNow(&world);
 
 	return CL_UpscaleRunStart(&upscale_run, &calls, upscale_cur.sources.num,
-		&n, factor, backend, &world);
+		&n, factor, backend, force, &world);
 }
 
 void

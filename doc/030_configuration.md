@@ -349,8 +349,11 @@ the item is greyed with that run's reason afterwards.
 * The run goes on across frames, so the game keeps drawing; the
   screen shows how many files are done, of how many, and about how
   long is left. `upscale_cancel` stops it after the texture it is on:
-  the files written stay, none is left half written, and the same
-  command without `force` goes on from there, skipping what is done. A
+  the files written stay, none is left half written, and the command
+  without `force` goes on from there, skipping what is done. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again. A
   map change, a connection, a demo, another game directory,
   `vid_restart` or quitting stops it the same way.
 * One line reports the files written, skipped, refused and failed and

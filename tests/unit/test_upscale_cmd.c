@@ -405,6 +405,19 @@ TEST(upscale_cmd_cancel_keeps_finished)
 	upc_done();
 }
 
+/* a forced run cancelled: the rest keep their earlier copies, and the
+   end text gives the forced command, not the plain one */
+TEST(upscale_cmd_cancel_force_text)
+{
+	upc_two("upcforce");
+	upc_cmd("upscale_textures 2 force");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2; the files it did not reach keep their earlier copies, and upscale_textures 2 scale2x force writes them all again\n");
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	upc_done();
+}
+
 TEST(upscale_cmd_resume_after_cancel)
 {
 	upc_two("upcresume");
@@ -469,6 +482,60 @@ TEST(upscale_cmd_shutdown_ends)
 	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 	T_CONSOLE_HAS("upscale_textures: stopped by quit after 0 of 2;");
 	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a start the command refuses, with quit: the engine quits at once */
+TEST(upscale_cmd_refused_quits)
+{
+	upc_game("upcrefq");
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+
+	/* without quit, the refusal queues nothing */
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* refused while a run is under way, with quit: quit is queued, and
+   running it (CL_Shutdown) ends the run under way as stopped by quit */
+TEST(upscale_cmd_refused_under_way_quits)
+{
+	upc_two("upcbusyq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+	SZ_Clear(&cmd_text);
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	T_CONSOLE_HAS("upscale_textures: stopped by quit after 1 of 2;");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a line the command cannot read prints the usage and does not quit */
+TEST(upscale_cmd_usage_no_quit)
+{
+	upc_game("upcusageq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 3 quit");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	upc_cmd("upscale_textures 2 quit force");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
 	upc_done();
 }
 
