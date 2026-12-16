@@ -16,6 +16,7 @@
 #   pins.sh check-text <trace> [demo [every]]  a captured frame with text the demo's table does not declare (FIX157)
 #   pins.sh scenario-args <file.cfg>           a scenario's cvars, "<cvar> <value>" a line, or its refusal (FIX122)
 #   pins.sh judge-log <file.cfg> <log> [line...]   whether the engine's log of a run of the scenario is accepted (FIX372)
+#   pins.sh timing-refusals                    the renderer lines that a timed run of the bench refuses, a text a line (FIX388)
 #   pins.sh make-demo <name> [--replace]       make demos/<name>.dm2 beside the binary
 #   pins.sh list                               what the store holds
 #   pins.sh selftest [case...]                 no engine, no game data
@@ -3173,39 +3174,52 @@ ref_metal: the retro pass takes two passes for one: its rm_fragment_retro_fetch 
 ref_metal: no alpha pass (its pipeline was not built): the window shows the frame'"'"'s own alpha
 r_md5: models/a/tris.md2: drawn as MD2: no md5mesh: models/a/md5/tris.md5mesh'
 # fallback_may: the messages that check_fallback_strings takes for such a line
-# and that a run may hold, a row "<text>|<why>", the start of the message as it
-# stands in the source, from its prefix on; a quote at its end stands for the end of the literal (FIX373)
-fallback_may='ref_metal: retro: 3D layer drawn at |Retro draws without MetalFX and without anisotropy, and a scenario asks for Retro
-ref_metal: hdr: probe: no drawable was presented|about the window, which the command metal_hdr_probe reads, not the captured frame
-ref_metal: hdr: probe (%d, %d) of the drawable, %s: not read|the same
-ref_metal: hdr: off"|printed on a live change to r_hdr 0 or to Retro, which has its own line; float16 that failed has its own line
-ref_metal: hdr: on, shown at SDR: the display|about the display, not the captured frame, and printed on a live change only
-ref_metal: hdr: on, shown at SDR: this display|about the display, not the captured frame, and printed on a live change only
-ref_metal: cannot keep the module mapped|about the unloading of the library; everything is drawn
-ref_metal: the device floor (apple%d) is not checked in the simulator|about the GPU families; the renderer starts
-ref_metal: the Metal device supports no Apple GPU family from|the renderer does not start, so it draws no frame that could be taken for a good one
-r_md5: %s: drawn as MD2: |from the loader, for a model the view may not hold; the -md5 scenarios name the model they are for
-r_md5: %s: no %s: parts its MD2 hides are drawn|the same: the model is drawn from its MD5, without the file that hides its parts
-ref_metal: metal_stats: md5: %lu frames skinned, |counts, printed when they are 0 too
-ref_metal: metal_stats: %lu frames, |counts, printed when they are 0 too
-ref_metal: rt: frame %lu: %lu instances|counts of r_rt_stats, printed when they are 0 too
-ref_metal: rt water: frame %lu: %lu pixels, |counts of r_rt_stats, printed when they are 0 too
-ref_metal: rt direct: %s: %ld lights uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU
-ref_metal: rt direct: %s: %ld emissive faces uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU
-ref_metal: rt-data: %s: lights |counts, printed when they are 0 too; the map decides them, the same on every GPU
-ref_metal: ray tracing: none (|each start on such a device prints it; an effect that was asked for has its own line
-ref_metal: ray tracing: none on this device: |each start on such a device prints it; an effect that was asked for has its own line
-ref_metal: presentation: ray traced (r_presentation %d): the lightmap off at the visible world surface|what r_presentation 3 asks for
-ref_metal: presentation: %s; r_presentation %s reads 0: %s|the format alone; fallback_lines holds the two reasons that fill it
-ref_metal: A/B: %.*s (%d settings overlaid, no cvar written|names the side of the A/B switch
-ref_metal: rt sun: scripts/rt/sun-angles.txt: %d bad lines|a fault of the table compiled in; it does not say that the line of this map is one of them
-ref_metal: a frame is still on the GPU after %d ms, not presented|about the window, not the captured frame
-ref_metal: a command buffer failed|about the GPU, not about something a cvar turns on
-ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|about the GPU, not about something a cvar turns on
-ref_metal: MTL_RETRO_TIME: this device samples no timestamps |a time that a developer asks for in the environment; it draws nothing
-ref_metal: no alpha pass (|about the window, not the captured frame
-ref_metal: the retro pass %s: its %s pipeline was not built|the retro scenarios name the line of the pass that drew (feature_lines); retro-filter never uses the first pipeline
-ref_metal: metalfx: no denoised scaler input kernel|the line "the view is stretched" follows it'
+# and that a run may hold, a row "<text>|<why>|<timing>", the start of the message as it
+# stands in the source, from its prefix on; a quote at its end stands for the end of the literal (FIX373).
+# <timing> is refuse or ok (FIX388): refuse for a line that says the GPU dropped or did not present a
+# frame, which a pin accepts but a timed run of the bench refuses, since a frame time is then biased.
+# The bench reads the refuse rows through "pins.sh timing-refusals", and a row with no verdict fails it.
+fallback_may='ref_metal: retro: 3D layer drawn at |Retro draws without MetalFX and without anisotropy, and a scenario asks for Retro|ok
+ref_metal: hdr: probe: no drawable was presented|about the window, which the command metal_hdr_probe reads, not the captured frame|ok
+ref_metal: hdr: probe (%d, %d) of the drawable, %s: not read|the same|ok
+ref_metal: hdr: off"|printed on a live change to r_hdr 0 or to Retro, which has its own line; float16 that failed has its own line|ok
+ref_metal: hdr: on, shown at SDR: the display|about the display, not the captured frame, and printed on a live change only|ok
+ref_metal: hdr: on, shown at SDR: this display|about the display, not the captured frame, and printed on a live change only|ok
+ref_metal: cannot keep the module mapped|about the unloading of the library; everything is drawn|ok
+ref_metal: the device floor (apple%d) is not checked in the simulator|about the GPU families; the renderer starts|ok
+ref_metal: the Metal device supports no Apple GPU family from|the renderer does not start, so it draws no frame that could be taken for a good one|ok
+r_md5: %s: drawn as MD2: |from the loader, for a model the view may not hold; the -md5 scenarios name the model they are for|ok
+r_md5: %s: no %s: parts its MD2 hides are drawn|the same: the model is drawn from its MD5, without the file that hides its parts|ok
+ref_metal: metal_stats: md5: %lu frames skinned, |counts, printed when they are 0 too|ok
+ref_metal: metal_stats: %lu frames, |counts, printed when they are 0 too|ok
+ref_metal: rt: frame %lu: %lu instances|counts of r_rt_stats, printed when they are 0 too|ok
+ref_metal: rt water: frame %lu: %lu pixels, |counts of r_rt_stats, printed when they are 0 too|ok
+ref_metal: rt direct: %s: %ld lights uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU|ok
+ref_metal: rt direct: %s: %ld emissive faces uploaded (|counts, printed when they are 0 too; the map decides them, the same on every GPU|ok
+ref_metal: rt-data: %s: lights |counts, printed when they are 0 too; the map decides them, the same on every GPU|ok
+ref_metal: ray tracing: none (|each start on such a device prints it; an effect that was asked for has its own line|ok
+ref_metal: ray tracing: none on this device: |each start on such a device prints it; an effect that was asked for has its own line|ok
+ref_metal: presentation: ray traced (r_presentation %d): the lightmap off at the visible world surface|what r_presentation 3 asks for|ok
+ref_metal: presentation: %s; r_presentation %s reads 0: %s|the format alone; fallback_lines holds the two reasons that fill it|ok
+ref_metal: A/B: %.*s (%d settings overlaid, no cvar written|names the side of the A/B switch|ok
+ref_metal: rt sun: scripts/rt/sun-angles.txt: %d bad lines|a fault of the table compiled in; it does not say that the line of this map is one of them|ok
+ref_metal: a frame is still on the GPU after %d ms, not presented|about the window, not the captured frame|refuse
+ref_metal: a command buffer failed|about the GPU, not about something a cvar turns on|refuse
+ref_metal: the GPU still holds every frame slot after %ld ms, skipping a frame|about the GPU, not about something a cvar turns on|refuse
+ref_metal: MTL_RETRO_TIME: this device samples no timestamps |a time that a developer asks for in the environment; it draws nothing|ok
+ref_metal: no alpha pass (|about the window, not the captured frame|ok
+ref_metal: the retro pass %s: its %s pipeline was not built|the retro scenarios name the line of the pass that drew (feature_lines); retro-filter never uses the first pipeline|ok
+ref_metal: metalfx: no denoised scaler input kernel|the line "the view is stretched" follows it|ok'
+# fallback_timing: the text of each refuse row of fallback_may up to its first %, a line each, the
+# fixed part that the bench looks for in a timed run's log (FIX388); fails, naming the row, for a row
+# that is not <text>|<why>|refuse or ok, and for none that is refuse
+fallback_timing() {
+    printf '%s\n' "$fallback_may" | awk -F'|' '
+        NF == 0 { next }
+        NF != 3 || ($3 != "refuse" && $3 != "ok") { print "pins: fallback_may row \047" $1 "\047 does not end in |<why>|refuse or |<why>|ok, the timing verdict of the bench" > "/dev/stderr"; bad = 1; next }
+        $3 == "refuse" { t = $1; sub(/%.*/, "", t); print t; n++ }
+        END { if (!n) { print "pins: no row of fallback_may says refuse" > "/dev/stderr"; bad = 1 }; exit bad }'
+}
 # source_strings <dir>: the string literals of the C and Objective-C files under
 # <dir>, one a line as <file>: "<text>", the escapes as they stand. Literals that
 # the compiler joins are one: between them stand only blanks, comments, an @ or a
@@ -3268,6 +3282,13 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     [ "$n" -eq "$(printf '%s\n' "$fallback_said" | wc -l)" ] || st_fail "a line has no row: $n rows" || return 1
     # and back: each message of the renderer that says so has a row or an entry of fallback_may (FIX373)
     check_fallback_strings "$tmp/strings" >&2 || st_fail "a message of the renderer is in neither table, or an entry of fallback_may is wrong" || return 1
+    # every row has a timing verdict, and the refuse rows are the three GPU lines the bench refuses (FIX388)
+    rep=$(fallback_timing 2>&1) || st_fail "a row of fallback_may has no timing verdict: $rep" || return 1
+    [ "$rep" = "ref_metal: a frame is still on the GPU after 
+ref_metal: a command buffer failed
+ref_metal: the GPU still holds every frame slot after " ] || st_fail "the refuse rows must be the three GPU lines, got: $rep" || return 1
+    rep=$(fallback_may="$fallback_may"$'\n''ref_metal: a frame is lost|about the GPU' fallback_timing 2>&1) && { st_fail "a row of fallback_may with no timing verdict must be refused"; return 1; }
+    [ "$rep" = "pins: fallback_may row 'ref_metal: a frame is lost' does not end in |<why>|refuse or |<why>|ok, the timing verdict of the bench" ] || st_fail "the refusal must name the row, got: $rep" || return 1
     mkdir -p "$tmp/gi"
     cat > "$tmp/gi/gi.m" <<'EOF'
 f("ref_metal: rt gi: no pipeline; no bounce light\n"); // "ref_metal: rt gi: no line comment"
@@ -4311,6 +4332,7 @@ case "${1:-}" in
     check-text) shift; cmd_check_text "$@";;
     scenario-args) [ $# -eq 2 ] || die "usage: pins.sh scenario-args <scenario.cfg>"; scenario_sets "$2" "$2";;
     judge-log) [ $# -ge 3 ] || die "usage: pins.sh judge-log <scenario.cfg> <log> [line...]"; shift; cmd_judge_log "$@";;
+    timing-refusals) [ $# -eq 1 ] || die "usage: pins.sh timing-refusals"; fallback_timing;;
     list)     cmd_list;;
     selftest) lock_self pins-selftest "$@"; shift; cmd_selftest "$@";;
     evidence) lock_self pins-evidence "$@"; shift; cmd_evidence "$@";;
