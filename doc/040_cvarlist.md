@@ -2253,7 +2253,8 @@ is.
   the configuration.
 
 * **optimize_state**: The settings optimizer's run, read only: `0` no
-  run, `1` a timed trial, `2` the probe (the first, untimed play). The
+  run, `1` a timed play (a trial, or the play of the player's own
+  settings after the probe), `2` the probe (the first, untimed play). The
   console cannot set it. The Metal renderer reads it and changes nothing
   while it is `0`.
 

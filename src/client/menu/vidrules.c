@@ -634,7 +634,7 @@ VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
 			{
 				return (vidrule_t){ 0, in->name_err };
 			}
-			return (vidrule_t){ 1, "plays the benchmark, which ends the current game" };
+			return (vidrule_t){ 1, "ends the game; one more play, as long as a trial, times your settings" };
 		case VIDOPT_CANCEL:
 			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
 				(vidrule_t){ 0, "no run is on" };
@@ -1401,6 +1401,14 @@ static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
 	"keep the result", "flip before / after", "cancel the run", "go back"
 };
 
+/* TASK338: the player's settings, timed before the first trial, meet the target by the search's rule (optsearch.c's
+   Pass, stat <= target); none timed claims nothing */
+static int
+OptResYoursMeet(const vidoptres_in_t *in)
+{
+	return in->start_ms > 0 && in->start_ms <= in->target_ms;
+}
+
 /* text from line *n on, wrapped at the last space that fits; *n is the next line after */
 static void
 OptResLine(char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN], int *n, const char *text)
@@ -1441,13 +1449,19 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 	switch (in ? in->outcome : VIDOPTRES_NONE)
 	{
 		case VIDOPTRES_RUNNING:
+			/* as many lines in the play of the player's settings as in a trial, which pays the same for them */
 			if (in->trial > 0)
 			{
 				snprintf(buf, sizeof(buf), "optimizer: trial %d of at most %d", in->trial, in->rounds);
 			}
+			else if (in->yours)
+			{
+				snprintf(buf, sizeof(buf), "optimizer: your settings (timed), then at most %d trials", in->rounds);
+			}
 			else
 			{
-				snprintf(buf, sizeof(buf), "optimizer: the probe (untimed), then at most %d trials", in->rounds);
+				snprintf(buf, sizeof(buf), "optimizer: the probe, then your settings and at most %d trials",
+					in->rounds);
 			}
 			OptResLine(lines, &n, buf);
 			OptResLine(lines, &n, "to stop it: Esc, then cancel the run; nothing changes");
@@ -1467,8 +1481,8 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			OptResLine(lines, &n, buf);
 			if (in->start_ms > 0)
 			{
-				snprintf(buf, sizeof(buf), "start: %.1f ms (%.0f fps), all ranked at their top", in->start_ms,
-					1000.0f / in->start_ms);
+				snprintf(buf, sizeof(buf), "before: %.1f ms (%.0f fps), your settings%s", in->start_ms,
+					1000.0f / in->start_ms, OptResYoursMeet(in) ? ": they meet the target" : "");
 				OptResLine(lines, &n, buf);
 			}
 			snprintf(buf, sizeof(buf), "result: %.1f ms (%.0f fps)", in->result_ms,
@@ -1481,6 +1495,12 @@ VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDO
 			else if (!in->nchanges)
 			{
 				OptResLine(lines, &n, "nothing to change: the result is your settings");
+			}
+			else if (OptResYoursMeet(in))
+			{
+				snprintf(buf, sizeof(buf), "no change is recommended; in use: %s",
+					in->side ? "the result (after)" : "your settings (before)");
+				OptResLine(lines, &n, buf);
 			}
 			else
 			{
@@ -1668,6 +1688,24 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 	}
 	return (choice == VIDOPTRES_KEEP) ? (vidrule_t){ 1, "makes the result your settings" } :
 		(vidrule_t){ 1, "shows your settings or the result; writes none" };
+}
+
+int
+VidRules_OptimizeCursor(const vidoptres_in_t *in)
+{
+	/* TASK338: no change recommended, so not on keep */
+	if (in && (in->outcome == VIDOPTRES_MET || in->outcome == VIDOPTRES_NOTMET) && OptResYoursMeet(in))
+	{
+		return VIDOPTRES_BACK;
+	}
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		if (VidRules_OptimizeChoice(i, in).enabled)
+		{
+			return i;
+		}
+	}
+	return VIDOPTRES_BACK;
 }
 
 /* TASK334: the performance display, see header/vidrules.h */
