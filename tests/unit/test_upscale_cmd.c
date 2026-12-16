@@ -671,6 +671,57 @@ TEST(upscale_cmd_failure_leaves_no_dirs)
 	T_EQ_INT(upc_kind("textures/fix257"), '-');
 	upc_done();
 }
+
+/* two files that cannot be written: the page keeps the end text and the
+   first one's reason line, as the console got it; the second is counted */
+TEST(upscale_cmd_last_first_failure)
+{
+	char text[MAX_OSPATH + 1024], first[MAX_OSPATH + 128];
+	char second[MAX_OSPATH + 128], dir[MAX_OSPATH];
+
+	upc_two("upcfirst");
+	snprintf(dir, sizeof(dir), "%s/textures/fix257/sub", FS_Gamedir());
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(dir, 0555), 0);
+
+	/* a user no mode bit stops (root): nothing to show */
+	if (access(dir, W_OK) != 0)
+	{
+		snprintf(first, sizeof(first), "upscale_textures: %s/" UPC_OUT ": "
+			UPSCALE_SAY_WRITE "\n", FS_Gamedir());
+		snprintf(second, sizeof(second), "upscale_textures: %s/" UPC_OUT2
+			": " UPSCALE_SAY_WRITE "\n", FS_Gamedir());
+		upc_run();
+		T_CONSOLE_HAS(first);
+		T_CONSOLE_HAS(second);
+		CL_UpscaleLast(text, sizeof(text));
+		T_CHECK(strstr(text, "upscale_textures: 0 written, 0 skipped, 0 refused, 2 failed, ") == text);
+		T_CHECK(strstr(text, first) != NULL);
+		T_CHECK(strstr(text, second) == NULL);
+	}
+
+	T_EQ_INT(chmod(dir, 0755), 0);
+	upc_done();
+}
+
+#if TARGET_OS_OSX
+/* metalfx unsupported (its stub): the fallback line is kept with the end text */
+TEST(upscale_cmd_last_fallback)
+{
+	const char *line = "upscale_textures: metalfx is unsupported here (stub); using scale2x\n";
+	char text[MAX_OSPATH + 1024];
+
+	upc_game("upcfallback");
+	upc_cmd("upscale_textures 2 metalfx");
+	upc_steps();
+	T_CONSOLE_HAS(line);
+	CL_UpscaleLast(text, sizeof(text));
+	T_CHECK(strstr(text, "upscale_textures: 1 written, 0 skipped, 0 refused, 0 failed, ") == text);
+	T_CHECK(strstr(text, line) != NULL);
+	upc_done();
+}
+#endif
 #endif
 
 /* the confirm page's facts: the sources a run would write, about what
