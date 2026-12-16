@@ -2735,9 +2735,20 @@ UpscaleProgress_MenuDraw(menuframework_s *m)
 		s_upscale_cancel_action.generic.statusbar = NULL;
 	}
 
-	/* below the progress the screen draws over every menu (SCR_DrawUpscale) */
+	/* the screen's overlay (SCR_DrawUpscale) stands aside for this page */
 	m->y = UpscaleDrawLines(text, y) + 10;
 	Default_MenuDraw(m);
+}
+
+/*
+ * 1 while the progress page is the menu drawn: it shows the run's progress
+ * itself, so the screen's overlay (SCR_DrawUpscale) does not draw it again
+ */
+qboolean
+M_UpscalePageShown(void)
+{
+	return (cls.key_dest == key_menu) &&
+		(M_GetActiveMenu() == &s_upscale_progress_menu);
 }
 
 static const char *
@@ -2969,8 +2980,17 @@ UpscaleItemsUpdate(void)
 static void
 Upscale_MenuDraw(menuframework_s *m)
 {
+	char text[256], why[8];
+
 	UpscaleItemsUpdate();
 	Default_MenuDraw(m);
+
+	/* the model's download, once: its own message, with its progress if macOS reports it */
+	if (CL_UpscaleVTFetchText(CL_UpscaleVTFetchState(why, sizeof(why)),
+		CL_UpscaleVTFetchPercent(), text, sizeof(text)))
+	{
+		UpscaleDrawLines(text, m->y + 70);
+	}
 }
 
 static void

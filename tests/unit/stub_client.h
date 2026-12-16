@@ -23,6 +23,7 @@ typedef struct
 	float last_light; /* the intensity of the last one */
 	int chars;        /* Draw_CharScaled calls */
 	int pics;         /* Draw_PicScaled calls */
+	int strings;      /* DrawStringScaled calls */
 	int begins;       /* R_BeginFrame calls */
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
@@ -30,6 +31,9 @@ typedef struct
 } stub_calls_t;
 
 extern stub_calls_t stub_calls;
+
+/* what M_UpscalePageShown says: the menu's upscale progress page is drawn */
+extern int stub_upscale_page;
 
 /* The calls of Key_Event and Char_Event, in order (test_ingate.c). */
 #define STUB_MAX_KEYS 16
