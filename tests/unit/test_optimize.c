@@ -1164,3 +1164,130 @@ TEST(optimize_failed_run_names_the_saved_preset)
 	T_CHECK(in.saved == NULL);
 	Restore();
 }
+
+/*
+ * TASK338: after the probe the run times your settings (side A, put on B with no candidate) with the same demo and
+ * measure as a trial; optimize_state stays 1, and the play is no trial: optimize_rounds 1 still times one. Its
+ * statistic is "before" on the result screen, and the console and the report name it.
+ */
+TEST(optimize_times_your_settings_after_the_probe)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+
+	Fresh();
+	Cvar_Set("optimize_rounds", "1");
+	Cvar_Set("optimize_warmup", "0");
+	t_console_reset();
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	OPT_REQUIRE(Optimize_Running() && plays == 2);
+	T_EQ_STR(Cvar_VariableString("optimize_state"), "1");
+	T_CHECK(strncmp(Cvar_VariableString("r_rt_ab"), "B: preset optimize|", 19) == 0);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_rt_ao=1;") != NULL);
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx_scale=0.75;") != NULL);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.outcome, VIDOPTRES_RUNNING);
+	T_EQ_INT(in.yours, 1);
+	T_EQ_INT(in.trial, 0);
+
+	Demo(100);   /* your settings */
+	T_CONSOLE_HAS("optimize: your settings: stat 30.0 ms, mean 30.0 ms, p95 30.0 ms");
+	OPT_REQUIRE(Optimize_Running() && plays == 3);
+	Optimize_View(&in, b, a);
+	T_EQ_INT(in.yours, 0);
+	T_EQ_INT(in.trial, 1);
+
+	Demo(100);   /* the one trial */
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 3);
+	Optimize_View(&in, b, a);
+	T_CHECK(in.start_ms > 29.9f && in.start_ms < 30.1f);
+	CheckNoTuningCvarWritten();
+
+	t_console_reset();
+	Cmd_ExecuteString("optimize report");
+	T_CONSOLE_HAS("your settings: stat 30.0 ms");
+	T_CONSOLE_HAS(": misses");
+	Restore();
+}
+
+/* TASK338: your settings meet the target (the search's rule): the screen says so, no change recommended, the cursor
+   on "go back", keep live */
+TEST(optimize_your_settings_meet_the_target)
+{
+	vidoptres_in_t in;
+	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
+	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
+
+	Fresh();
+	Cvar_Set("optimize_target", "30");   /* 33.3 ms: your settings' 30 ms meet it */
+	t_console_reset();
+	RunToEnd();
+	OPT_REQUIRE(!Optimize_Running());
+	T_CONSOLE_HAS("your settings: stat 30.0 ms");
+	Optimize_View(&in, b, a);
+	T_CHECK(in.start_ms > 29.9f && in.start_ms <= in.target_ms);
+	memset(l, 0, sizeof(l));
+	T_EQ_INT(VidRules_OptimizeText(&in, l), 4);
+	T_EQ_STR(l[1], "before: 30.0 ms (33 fps), your settings: they meet the target");
+	T_CHECK(!strncmp(l[3], "no change is recommended", 24));
+	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
+	T_CHECK(in.nchanges > 0);
+	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
+	Restore();
+}
+
+/* TASK338: a play of your settings that fails is handled as a failed probe: no trial, B and the A/B state back */
+TEST(optimize_your_settings_failure_restores_b)
+{
+	static const int ends[] = { DEMOEND_NONE, DEMOEND_CUT, DEMOEND_MARKER };
+
+	for (int c = 0; c < 3; c++)
+	{
+		Fresh();
+		RTPreset_AB();   /* B: stock, before the run */
+		t_console_reset();
+		Cmd_ExecuteString("optimize run");
+		Demo(100);   /* the probe */
+		OPT_REQUIRE(Optimize_Running() && plays == 2);
+		Frames((c == 2) ? 85 : 100);   /* the last: at its end marker, but well under the probe's frames */
+		demo_end = ends[c];
+		Optimize_DemoEnd();
+		T_EQ_INT(Optimize_Running(), 0);
+		T_CONSOLE_HAS((c == 1) ? "end marker" : "before the demo's end");
+		T_EQ_INT(strstr(t_console(), "your settings: stat") != NULL, 0);
+		T_EQ_INT(strstr(t_console(), "closest:") != NULL, 0);
+		T_EQ_INT(plays, 2);
+		T_EQ_STR(RTPreset_Side(), "B: stock");
+		T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
+		T_EQ_STR(Cvar_VariableString("timedemo"), "0");
+		CheckNoTuningCvarWritten();
+		RTPreset_AB();
+		Restore();
+	}
+}
+
+/* TASK338: the search's time cap counts the play of your settings, as it counts the probe's */
+TEST(optimize_time_cap_counts_your_settings)
+{
+	long long start;
+
+	Fresh();
+	Cvar_Set("optimize_seconds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	t_console_reset();
+	start = now_us;
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe: 2.97 s from its first frame to its last */
+	Demo(200);   /* your settings: 5.97 s */
+	OPT_REQUIRE(Optimize_Running() && plays == 3);
+	now_us = start;   /* the clock held back: only the search's own count can end the run */
+	Demo(100);   /* trial 1: 2.97 s, 11.91 s in all */
+	T_EQ_INT(Optimize_Running(), 0);
+	T_EQ_INT(plays, 3);
+	T_CONSOLE_HAS("trial 1:");
+	T_EQ_INT(strstr(t_console(), "trial 2:") != NULL, 0);
+	T_CONSOLE_HAS("the time cap ended the search");
+	Restore();
+}

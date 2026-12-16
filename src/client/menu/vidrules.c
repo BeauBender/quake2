@@ -1670,6 +1670,19 @@ VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
 		(vidrule_t){ 1, "shows your settings or the result; writes none" };
 }
 
+int
+VidRules_OptimizeCursor(const vidoptres_in_t *in)
+{
+	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
+	{
+		if (VidRules_OptimizeChoice(i, in).enabled)
+		{
+			return i;
+		}
+	}
+	return VIDOPTRES_BACK;
+}
+
 /* TASK334: the performance display, see header/vidrules.h */
 /* mirror: rm_hud_mode */
 int
