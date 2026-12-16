@@ -994,12 +994,10 @@ Key_DefaultPadBinds(void)
 static qboolean pad_autobind_pending;
 
 /*
- * TASK333: a physical controller is open. When joy_autobind is on and no
- * controller button is bound by the person (every gamepad key unbound or
- * holding its own default, PadMap_Untouched), the default mapping fills
- * the unbound keys, and joy_autobind is turned off: it happens once, and
- * a key the person unbinds later stays unbound. A bound key is never
- * replaced. The bindings are the player's own and saved in config.cfg.
+ * TASK333: a physical controller is open. Key_PadDefaultsFill (keybind.c,
+ * FIX383) fills the default mapping when joy_autobind is on and no
+ * controller button is bound by the person, from the person's own
+ * bindings, and turns joy_autobind off.
  *
  * A controller opened while server text runs (the precache of a level
  * load reaches IN_Update, and so IN_Controller_Init) is not filled then,
