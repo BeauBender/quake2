@@ -79,6 +79,8 @@ ships with releases; `docs/` (this directory) is for working on the code.
 | `docs/DEPENDENCIES.md` | Every external library and vendored file, and its status |
 | `third_party/SDL3/` | SDL 3 source, byte-identical to the upstream release tarball and verified against `MANIFEST.sha256` by `scripts/check-vendored.sh`; built on macOS by `third_party/sdl3.make`. Provenance and update procedure in its `README.md` |
 | `scripts/ios-sim.sh` | The iOS simulator app on a throwaway device: `smoke` builds it with synthetic data and checks from the engine's log and frame that it reaches the console; see `doc/020_installation.md` |
+| `scripts/ios-device.sh`, `.claude/skills/ios-deploy/` | The iPhone or iPad app: `deploy` builds, signs, installs and launches it and copies the game data (`sign`, `install` and `launch` do one step each); the `ios-deploy` skill runs it; procedure in `doc/020_installation.md`, self-test `scripts/ios-device.sh --selftest` |
+| `scripts/upscale-report.sh`, `scripts/upscale-report/` | Compares the `upscale_textures` backends (scale2x, MetalFX, VideoToolbox) on the Mac it runs on; procedure in `docs/runbook/TASK167.md` |
 | `scripts/ios/` | `smokepak.py`, the synthetic pak of the iOS smoke run (a palette, a console font with transparent glyphs and a console background, made from formulas) |
 | `stuff/ios/` | `Info.plist.in`, `Info-tvos.plist.in` and `Info-visionos.plist.in`, the app bundles' templates for iPhone and iPad, Apple TV and Vision Pro, filled in by `make ios` |
 | `stuff/macos/` | `Info.plist.in`, the template of the bundle `make macos-app` builds |
