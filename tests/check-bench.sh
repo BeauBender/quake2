@@ -2482,14 +2482,14 @@ t_lock_bridge() {
 	_h=$BG
 	wait_file 10 "${E:?}/olds.pid" || bad "bridge: the older tree's short hold never ran its command"
 	rm -f "${E:?}/ran" "${E:?}/bound.end"
-	_n=0
-	[ ! -f "${E:?}/state/bridge.log" ] || _n=$(($(wc -l < "${E:?}/state/bridge.log")))
+	_brows=0
+	[ ! -f "${E:?}/state/bridge.log" ] || _brows=$(($(wc -l < "${E:?}/state/bridge.log")))
 	start sh -c '"$@"; _s=$?; : > "$0"; exit "$_s"' "${E:?}/bound.end" env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run bound -- touch "${E:?}/ran" > "${E:?}/bound.out" 2>&1
 	_w=$BG
 	_st=0
 	if ended 30 "$_w" "bridge: the lock run behind the older tree and the grant did not end"; then collect "$_w" || _st=$?; fi
 	_d=none
-	if [ -f "${E:?}/bound.end" ] && [ "$(($(wc -l < "${E:?}/state/bridge.log")))" -eq $((_n + 1)) ]; then
+	if [ -f "${E:?}/bound.end" ] && [ "$(($(wc -l < "${E:?}/state/bridge.log")))" -eq $((_brows + 1)) ]; then
 		_d=$(printf '%s %s\n' "$(stat -f %Fm "${E:?}/state/bridge.log")" "$(stat -f %Fm "${E:?}/bound.end")" | awk '{ printf "%.2f", $2 - $1 }')
 	fi
 	[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] && [ "$_d" != none ] && awk -v d="$_d" 'BEGIN { exit !(d <= 7) }' ||
