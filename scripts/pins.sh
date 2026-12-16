@@ -397,7 +397,7 @@ build_tool() {
     local name=$1 what=$2 bin tmp s key stale=0; shift 2
     bin="$(store)/bin/$name"
     if [ "$name" = charscan ]; then key=$charscan_flags
-    else key=$(cksum < "$root/scripts/pins/build-tool.sh") && [ -n "$key" ] || die "cannot read the build helper of $what"; fi
+    else key=$(cksum < "$root/scripts/pins/build-tool.sh") && [ -n "$key" ] || die "cannot build $what: cannot read scripts/pins/build-tool.sh"; fi
     [ -x "$bin" ] || stale=1
     for s in "$@"; do if [ "$s" -nt "$bin" ]; then stale=1; fi; done
     [ "$(cat "$bin.key" 2>/dev/null)" = "$key" ] || stale=1
