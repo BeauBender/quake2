@@ -90,9 +90,16 @@ done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
 trap 'rm -rf "${T:?}"' EXIT
-# the working directory's listing before the run: the check must leave no file
-# in it (FIX385), the end of the check compares
-find . -path ./.git -prune -o -print | sort > "${T:?}/cwd.before"
+# the working directory's top-level files before the run (FIX385); the end of
+# the check compares. The assertion catches what a stray mutant write looks
+# like: a new regular file at the top level whose name has a `$` in it or is
+# one of this script's own temp variables (`_xx`), as `> $_qg_f` makes. It does
+# not catch a write under a subdirectory, a changed existing file, or a file
+# with a plain name: builds and other checks run beside this one and write
+# there (`build/`, `release/`, objects), and that is not a fault of this check.
+# The check's own temp directory is a directory, so the listing never has it,
+# even when TMPDIR points inside the checkout.
+find . -maxdepth 1 -type f | sort > "${T:?}/cwd.before"
 fails=0
 bad() {
 	printf '%s: FAIL: %s\n' "$me" "$*" >&2
@@ -1721,11 +1728,21 @@ for lp in run bundle prewarm; do
 	fi
 done
 
-# no file appeared in the working directory during the run (FIX385)
-find . -path ./.git -prune -o -print | sort > "${T:?}/cwd.after"
+# no stray file appeared at the top of the working directory (FIX385, see the
+# note at the top of the run for what it does and does not catch)
+find . -maxdepth 1 -type f | sort > "${T:?}/cwd.after"
 comm -13 "${T:?}/cwd.before" "${T:?}/cwd.after" > "${T:?}/cwd.new"
+grep -o '\b_[a-z][a-z]*=' "$0" | sed 's/=$//' | sort -u > "${T:?}/cwd.vars"
 while IFS= read -r _nf; do
-	bad "the run left a new file in the working directory: $_nf"
+	_nb=${_nf#./}
+	case $_nb in
+	*'$'*) bad "the run left a new file in the working directory: $_nf" ;;
+	*)
+		if grep -qxF "$_nb" "${T:?}/cwd.vars"; then
+			bad "the run left a new file in the working directory: $_nf"
+		fi
+		;;
+	esac
 done < "${T:?}/cwd.new"
 
 if [ "$fails" -ne 0 ]; then
