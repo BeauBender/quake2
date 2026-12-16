@@ -16,8 +16,18 @@
 #   (d) the guard's decision, emulated with its case matching on a scratch
 #       repository: a head behind main only on README.md is accepted, one
 #       behind main on src/ is refused;
-#   (e) mutants, each refused; the search planted with scratch checks, each
+#   (e) a search for whole-tree readers (git grep or git ls-files with no
+#       pathspec or "-- ."), each one listed in whole_tree_reason;
+#   (f) mutants, each refused; the search planted with scratch checks, each
 #       spelling named and "docs/README.md" not named as "README.md".
+# What this proves: no check names an allowed path in the spellings (b) lists,
+# and no check outside whole_tree_reason runs a whole-tree git grep or
+# git ls-files. What it does not prove: a reader with another pathspec
+# (a glob such as '*.md'), a ".." spelling, a case variant or a path built at
+# run time is reviewed by hand. The three known readers of an allowed path's
+# content are check-doc-links.sh (every *.md), check-removed-deps.sh (the
+# Homebrew scan) and check-no-local-identity.sh (every blob); see
+# docs/runbook/FIX377.md, "Readers of an allowed path".
 # ALLOWED_DRIFT_CONFIG names another config file (used by the mutants).
 #
 # Usage: tests/check-allowed-drift.sh (from any directory)
@@ -90,7 +100,6 @@ while IFS= read -r p; do
 		matches "$p" "$g" && { printf '%s\n' "$p" >> "${T:?}/matched"; break; }
 	done < "${T:?}/globs"
 done < "${T:?}/tracked"
-ls tests/check-*.sh | grep -vxF -e tests/check-doc-links.sh -e tests/check-allowed-drift.sh > "${T:?}/checks"
 # search PATHS CHECKS: "path<TAB>check" for each check that names a path. A hit
 # counts when nothing, "./", "$var/", "${var}/" or "$(cmd)/" stands before it.
 search() { # file of paths, file of checks
@@ -129,6 +138,39 @@ while IFS=$'\t' read -r p c; do
 	exempt "$p" "$c" || fail "the list matches $p, which $c names"
 done < "${T:?}/named"
 
+# Whole-tree readers: a check that runs git grep or git ls-files with no
+# pathspec, or with "-- .", reads every tracked file, an allowed path too,
+# without naming it. Each is listed here with its reason (docs/runbook/FIX377.md,
+# "Whole-tree readers"); a new one fails until it is reviewed and listed.
+# check-doc-links.sh is the one check part (b) leaves out, as it reads every *.md.
+whole_tree_reason() { # check
+	case "$1" in
+	tests/check-removed-deps.sh) echo "Homebrew scan of every tracked text file, line by line" ;;
+	tests/check-no-local-identity.sh) echo "scan of every blob for the host and account names, blob by blob" ;;
+	tests/check-no-tracked-memory.sh) echo "index paths and modes only" ;;
+	tests/check-runbook-index.sh) echo "file names only, for the union-merge attribute" ;;
+	tests/check-ci-map.sh | tests/check-pre-commit-hook.sh) echo "a scratch repository or the text of a mutant" ;;
+	*) return 1 ;;
+	esac
+}
+wide() { # file of checks
+/usr/bin/python3 -I -c '
+import re, sys
+cmd = re.compile(r"(?<![\w-])git((\s+-\S+)(\s+[^-\s]\S*)?)*\s+(grep|ls-files)\b(.*)")
+for c in open(sys.argv[1]).read().split("\n")[:-1]:
+    for l in open(c, errors="replace").read().split("\n"):
+        if l.lstrip().startswith("#") or "echo" in l:
+            continue
+        m = cmd.search(l)
+        if m and (re.search(r"\s--\s+\.(?![\w./-])", m.group(5)) or " -- " not in m.group(5) and "*" not in m.group(5)):
+            print(c)
+            break' "$1"
+}
+wide "${T:?}/checks" > "${T:?}/wide" || fail "the search for whole-tree readers failed"
+while IFS= read -r c; do
+	whole_tree_reason "$c" > /dev/null || fail "$c runs git grep or git ls-files over the whole tree: review it against merge.allowedDrift, then list it in whole_tree_reason"
+done < "${T:?}/wide"
+
 # (c)
 grep -qxF 'README.md' "${T:?}/globs" || fail "the list lacks README.md"
 for p in CLAUDE.md LICENSE doc/040_cvarlist.md doc/050_commands.md; do
@@ -160,22 +202,47 @@ plant check-dot.sh 'cat ./README.md' named
 plant check-docs.sh 'cat docs/README.md' not
 plant check-var-docs.sh 'cat "$here/docs/README.md"' not
 
+# the whole-tree search, on scratch checks
+wplant() { # check name, line, expected: flagged or not
+	printf '%s\n' "$2" > "${T:?}/plant/$1"
+	printf '%s\n' "${T:?}/plant/$1" > "${T:?}/plant/list"
+	local got
+	got=$(wide "${T:?}/plant/list")
+	case "$3 $got" in
+	"flagged ${T:?}/plant/$1" | "not ") echo "ok: the whole-tree search ($3) $1" ;;
+	*) fail "the whole-tree search of $1 ($2) gave '$got', expected $3" ;;
+	esac
+}
+wplant check-w-dot.sh 'out=$(git grep -n foo -- .)' flagged
+wplant check-w-none.sh 'git ls-files | wc -l' flagged
+wplant check-w-opt.sh 'git -C "$d" grep -n foo -- . > "$o"' flagged
+wplant check-w-spec.sh 'git grep -n foo -- src tests' not
+wplant check-w-msg.sh 'echo "git grep failed"' not
+
 # (d) a scratch repository: main moves ahead of the merge base
 R="${T:?}/repo"
 G() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
 git init -q "$R" && mkdir "$R/src" && : > "$R/README.md" && : > "$R/src/a.c" &&
 	G add . && G commit -q -m base && G tag base || fail "scratch repository"
-drift() { # path
-	printf 'x\n' >> "$R/$1"
-	G commit -q -m "$1" -- "$1"
-	git -C "$R" diff --no-renames --name-only base HEAD > "${T:?}/changed"
-	first_outside "${T:?}/changed"
-	G reset -q --hard base
+drift() { # path, file for the paths outside the list; a failed scratch step returns 1
+	printf 'x\n' >> "$R/$1" || return 1
+	G commit -q -m "$1" -- "$1" || return 1
+	git -C "$R" diff --no-renames --name-only base HEAD > "${T:?}/changed" || return 1
+	first_outside "${T:?}/changed" > "$2"
+	G reset -q --hard base || return 1
 }
-out=$(drift README.md)
-[ -z "$out" ] && echo "ok: behind main only on README.md is accepted" || fail "README.md drift refused at $out"
-out=$(drift src/a.c)
-[ "$out" = src/a.c ] && echo "ok: behind main on src/ is refused" || fail "src/a.c drift gave '$out'"
+if drift README.md "${T:?}/out1"; then
+	out=$(cat "${T:?}/out1")
+	[ -z "$out" ] && echo "ok: behind main only on README.md is accepted" || fail "README.md drift refused at $out"
+else
+	fail "the scratch commit for README.md drift failed"
+fi
+if drift src/a.c "${T:?}/out2"; then
+	out=$(cat "${T:?}/out2")
+	[ "$out" = src/a.c ] && echo "ok: behind main on src/ is refused" || fail "src/a.c drift gave '$out'"
+else
+	fail "the scratch commit for src/a.c drift failed"
+fi
 
 if [ "$fails" -eq 0 ] && [ -z "$ALLOWED_DRIFT_CONFIG" ]; then
 	# (e) each mutant of the list is refused, with the line it must print
