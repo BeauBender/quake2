@@ -16,7 +16,9 @@
 #          $NAME, ${NAME, export NAME, NAME=, "NAME: " (YAML), getenv("NAME"),
 #          environ["NAME"]
 #   func   a shell name() or "function name", a python "def name(", a C
-#          definition "name(" in column 0 (the house style), names of 4+ letters
+#          definition "name(", each in column 0 only (an indented one is a local
+#          helper), names of 4+ letters, minus a short stoplist of names every
+#          check has (check, fail, bad, usage, main, die, TEST, scan, ...)
 #   cvar   the string of Cvar_Get/Set/ForceSet/Variable*("name"
 #
 # The readers searched: tests/check-*.sh, tests/*selftest*, scripts/*selftest*
@@ -32,6 +34,9 @@
 # within the next two lines (a continued command): it copies or relocates that
 # file, so it reads it too. A reader never lists itself for its own path.
 #
+# A name (func, env, cvar) that more than 15 readers match prints one line,
+# "<name><TAB><kind><TAB>N readers, too common to list", in place of the rows.
+#
 # Output: one line per reader, "<reader><TAB><kind><TAB><matched name>", sorted
 # and unique, repo-relative paths only. Exit 0 whatever the count; 2 on a usage
 # error. macOS bash 3.2: no associative arrays, no GNU flags.
@@ -45,6 +50,14 @@ cd "$root" || exit 2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readers-of.XXXXXX") || exit 2
 trap 'rm -rf "${tmp:?}"' EXIT
 : > "$tmp/paths"; : > "$tmp/names"   # names: kind<TAB>name
+
+# Function names that nearly every check defines or contains as a word, so a match says
+# nothing: test-harness helpers (check, fail, bad, ok, pass, die, usage, main, TEST, scan,
+# mutant, refused, run, setup, cleanup) and generic verbs. A name given with --name is
+# never dropped.
+stoplist='check|fail|bad|pass|usage|main|die|TEST|scan|mutant|refused|setup|cleanup|test|tests|help|skip|warn|info|error|fatal|log|run|runs|case|cases'
+# a name that more than this many readers match is one summary line, not a list
+toocommon=15
 
 range=''
 explicit=0
@@ -71,23 +84,28 @@ if [ -n "$range" ]; then
 		{ echo "readers-of: cannot diff $range" >&2; exit 2; }
 	cat "$tmp/diffpaths" >> "$tmp/paths"
 	# changed lines of code files: "<path><TAB><text>"
+	# a diff header counts only between a "diff --git" line and the first "@@" of that file, so a
+	# changed line whose text starts with "-- " or "++ " is a line, not a header
 	git diff --no-renames -U0 --no-color "$range" -- 2>/dev/null | awk '
-		/^\+\+\+ b\// { f = substr($0, 7); next }
-		/^--- a\// { f = substr($0, 7); next }
-		/^(\+\+\+|---) / { next }
+		/^diff --git / { hdr = 1; f = ""; next }
+		hdr && /^@@/ { hdr = 0; next }
+		hdr && /^\+\+\+ b\// { f = substr($0, 7); next }
+		hdr && /^--- a\// { if (f == "") f = substr($0, 7); next }
+		hdr { next }
 		/^[+-]/ { if (f != "") print f "\t" substr($0, 2) }' > "$tmp/lines"
 	grep -vE '^[^	]*\.(md|txt)	' "$tmp/lines" > "$tmp/code" || :
 	envctx='(\$\{?|export[[:space:]]+|getenv\("|environ\["|environ\.get\(")[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]|[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9](=|:[[:space:]])'
 	cut -f2- "$tmp/code" | grep -oE "$envctx" | grep -oE '[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]' |
 		sed 's/^/env	/' >> "$tmp/names" || :
+	# function definitions in column 0 only (shell, python, C): an indented name() is a local helper
 	{
-		cut -f2- "$tmp/code" | grep -E '^[[:space:]]*(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)' |
-			sed -E 's/^[[:space:]]*(function[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*).*/\2/'
-		cut -f2- "$tmp/code" | grep -E '^[[:space:]]*def[[:space:]]+[A-Za-z_]' |
-			sed -E 's/^[[:space:]]*def[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\1/'
+		cut -f2- "$tmp/code" | grep -E '^(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)' |
+			sed -E 's/^(function[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*).*/\2/'
+		cut -f2- "$tmp/code" | grep -E '^def[[:space:]]+[A-Za-z_]' |
+			sed -E 's/^def[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\1/'
 		grep -E '^[^	]*\.(c|h|m)	[A-Za-z_][A-Za-z0-9_]*\(' "$tmp/code" | cut -f2- |
 			sed -E 's/^([A-Za-z_][A-Za-z0-9_]*)\(.*/\1/'
-	} | grep -E '^.{4,}$' | sed 's/^/func	/' >> "$tmp/names" || :
+	} | grep -E '^.{4,}$' | grep -vxE "$stoplist" | sed 's/^/func	/' >> "$tmp/names" || :
 	cut -f2- "$tmp/code" | grep -oE 'Cvar_(Get|Set|ForceSet|Variable[A-Za-z]*)[[:space:]]*\([[:space:]]*"[^"]+"' |
 		sed -E 's/^[^"]*"//; s/"$//' | grep -E '^.{4,}$' | sed 's/^/cvar	/' >> "$tmp/names" || :
 fi
@@ -109,14 +127,22 @@ esc() { printf '%s' "$1" | sed -e 's/[][\.*^$/+?(){}|]/\\&/g'; }
 } | sort -u > "$tmp/copiers"
 
 : > "$tmp/out"
-# match <kind> <label> <ere> <self>: every reader with a line matching the ERE
+# match <kind> <label> <ere> <self> [limit]: every reader with a line matching the ERE; with a
+# limit, more readers than that are one "<label><TAB><kind><TAB>N readers, too common to list" line
 match() {
-	local r
+	local r n
 	[ -s "$tmp/readers" ] || return 0
+	: > "$tmp/m.cand"
 	while IFS= read -r r; do
 		[ "$r" != "$4" ] || continue
-		printf '%s\t%s\t%s\n' "$r" "$1" "$2" >> "$tmp/out.cand"
+		printf '%s\t%s\t%s\n' "$r" "$1" "$2" >> "$tmp/m.cand"
 	done < <(xargs grep -lE -e "$3" < "$tmp/readers" 2>/dev/null)
+	n=$(wc -l < "$tmp/m.cand" | tr -d ' ')
+	if [ -n "${5:-}" ] && [ "$n" -gt "$5" ]; then
+		printf '%s\t%s\t%s readers, too common to list\n' "$2" "$1" "$n" >> "$tmp/out.cand"
+	else
+		cat "$tmp/m.cand" >> "$tmp/out.cand"
+	fi
 }
 : > "$tmp/out.cand"
 
@@ -139,7 +165,7 @@ done < "$tmp/paths.u"
 
 while IFS="	" read -r k n; do
 	[ -n "$n" ] || continue
-	match "$k" "$n" "(^|[^A-Za-z0-9_])$(esc "$n")([^A-Za-z0-9_]|\$)" ""
+	match "$k" "$n" "(^|[^A-Za-z0-9_])$(esc "$n")([^A-Za-z0-9_]|\$)" "" "$toocommon"
 done < "$tmp/names.u"
 
 sort -u "$tmp/out.cand"

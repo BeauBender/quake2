@@ -17,10 +17,17 @@
 #   (bound)   check-pins.sh is not a reader of pins.sh
 #   (clean)   the output holds no absolute path and no home directory; a
 #             sorted, unique, three-field line each; an absolute --path is a usage error
-# Mutants, each of which must make a case fail: the file matcher dropped, the
-# directory matcher dropped, the name boundary dropped, the env matcher dropped, the
-# function matcher dropped, the cvar matcher dropped, the copier matcher dropped.
-# A mutant that passes the cases is a case that does not test its matcher.
+#   (indent)  an indented function definition is not a name to look for
+#   (stop)    a stoplist name (check) is not a name to look for
+#   (many)    a name that 16 readers match is one summary line, not 16 rows
+#   (hdr)     a removed line that starts with "-- " is a line, not a diff header
+# Mutants, each of which must make its own case fail (its tag among the failure
+# messages; failing only other cases is "not caught"): the file matcher dropped,
+# the directory matcher dropped, the name boundary dropped, the env matcher
+# dropped, the function matcher dropped, the cvar matcher dropped, the copier
+# matcher dropped, the column-0 rule dropped, the stoplist dropped, the reader
+# limit dropped, the header rule dropped. The mutant copy is executable, so it
+# runs. A mutant that passes the cases is a case that does not test its matcher.
 # No network, no build, no lock; needs git.
 set -u
 me=check-readers-of
@@ -34,12 +41,13 @@ bad() { echo "$me: $*"; fail=1; }
 mktree() {
 	local d=$1
 	mkdir -p "${d:?}/scripts" "${d:?}/tests" "${d:?}/.github/workflows" "${d:?}/docs/runbook"
-	cp "$2" "${d:?}/scripts/readers-of.sh"
+	install -m 755 "$2" "${d:?}/scripts/readers-of.sh"
 	printf '%s\n' 'x=scripts/pins.sh' > "${d:?}/tests/check-file.sh"
 	printf '%s\n' 'ls docs/runbook/' > "${d:?}/tests/check-dir.sh"
 	printf '%s\n' 'echo "${SAMPLE_REQUIRE:-}"' > "${d:?}/tests/check-env.sh"
 	printf '%s\n' 'sample_fn arg' 'grep r_sample_cvar x' > "${d:?}/tests/check-func.sh"
 	printf '%s\n' 'x=check-pins.sh' > "${d:?}/tests/check-pins.sh"
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do printf '%s\n' 'common_fn' > "${d:?}/tests/check-many-$i.sh"; done
 	printf '%s\n' 'cp "$root/scripts/tool.sh" "$tmp/"' > "${d:?}/scripts/run-copy.sh"
 	printf '%s\n' 'jobs:' ' a:' '  steps:' '   - run: x' '     env:' '       SAMPLE_REQUIRE: 1' > "${d:?}/.github/workflows/w.yml"
 }
@@ -70,14 +78,22 @@ cases() {
 		cd "$d" || exit 1
 		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 		git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -q -m base || exit 1
-		printf '%s\n' 'added_fn() { :; }' 'export NEWVAR_FLAG=1' > scripts/new.sh
+		printf '%s\n' 'added_fn() { :; }' 'export NEWVAR_FLAG=1' 'check() { :; }' '	indented_helper() { :; }' 'common_fn() { :; }' > scripts/new.sh
+		printf '%s\n' '-- a/x.md' > scripts/hdr.sh
+		git add -A && git -c user.name=t -c user.email=t@t commit -q -m hdr || exit 1
+		printf '%s\n' 'export HDRVAR_FLAG=1' > scripts/hdr.sh
 		printf '%s\n' 'x = Cvar_Get("r_sample_cvar", "0", 0);' > scripts/new.c
-		printf '%s\n' 'added_fn' 'echo "${NEWVAR_FLAG}"' >> tests/check-func.sh
+		printf '%s\n' 'added_fn' 'echo "${NEWVAR_FLAG}"' 'indented_helper' 'echo "${HDRVAR_FLAG}"' >> tests/check-func.sh
 		git add -A && git -c user.name=t -c user.email=t@t commit -q -m change || exit 1
-		o=$(scripts/readers-of.sh HEAD~1..HEAD 2>&1)
+		o=$(scripts/readers-of.sh HEAD~2..HEAD 2>&1)
 		case $o in *"tests/check-func.sh	func	added_fn"*) :;; *) echo "(func) the range's added function is not found";; esac
 		case $o in *"tests/check-func.sh	env	NEWVAR_FLAG"*) :;; *) echo "(env) the range's added variable is not found";; esac
 		case $o in *"tests/check-func.sh	cvar	r_sample_cvar"*) :;; *) echo "(cvar) the range's added cvar is not found";; esac
+		case $o in *"tests/check-func.sh	env	HDRVAR_FLAG"*) :;; *) echo "(hdr) a removed line that starts with -- is read as a diff header";; esac
+		case $o in *"	func	check"*|*"check	func	"*) echo "(stop) a stoplist name (check) is listed as a function";; esac
+		case $o in *indented_helper*) echo "(indent) an indented function is listed";; esac
+		case $o in *"common_fn	func	16 readers, too common to list"*) :;; *) echo "(many) a name with 16 readers is not one summary line";; esac
+		case $o in *"tests/check-many-1.sh	func	common_fn"*) echo "(many) a too-common name still lists its readers";; esac
 	)
 }
 
@@ -89,10 +105,14 @@ out=$(cases "$tmp/real")
 mutant() {
 	local n=$1 s=$2 m="$tmp/mut-$1.sh" r
 	sed "$s" "$root/scripts/readers-of.sh" > "$m"
+	chmod 755 "$m"
 	if cmp -s "$m" "$root/scripts/readers-of.sh"; then bad "mutant $n: the sed script changed nothing"; return; fi
 	mktree "$tmp/m-$n" "$m"
 	r=$(cases "$tmp/m-$n")
-	[ -n "$r" ] || bad "mutant $n: every case passes with the matcher broken"
+	[ -n "$r" ] || { bad "mutant $n: every case passes with the matcher broken"; return; }
+	# the failure must be the mutant's own case, not every case failing for another reason
+	case $r in *"($n)"*) :;; *) bad "mutant $n: not caught by its own case ($n); it failed only: $(printf '%s' "$r" | sed -n 's/^(\([a-z]*\)).*/\1/p' | sort -u | tr '\n' ' ')";; esac
+	[ -z "${CHECK_READERS_OF_VERBOSE:-}" ] || echo "$me: mutant $n fails: $(printf '%s\n' "$r" | sed -n 's/^(\([a-z]*\)).*/\1/p' | sort | uniq -c | tr -s ' \n' ' ')"
 }
 if true; then
 	mutant file 's/match file "\$p"/: file "$p"/'
@@ -102,6 +122,10 @@ if true; then
 	mutant func 's/\[ -n "\$n" \] || continue$/[ -n "$n" ] || continue; [ "$k" != func ] || continue/'
 	mutant cvar 's/\[ -n "\$n" \] || continue$/[ -n "$n" ] || continue; [ "$k" != cvar ] || continue/'
 	mutant copier "s/printf '%s\\\\tcopier\\\\t%s\\\\n'/: '%s'/"
+	mutant indent 's/\^(function/^[[:space:]]*(function/'
+	mutant stop 's/ | grep -vxE "\$stoplist"//'
+	mutant many 's/^toocommon=15/toocommon=9999/'
+	mutant hdr 's/hdr \&\& \/^@@\/ { hdr = 0; next }/hdr \&\& \/^@@\/ { next }/'
 fi
 
 [ "$fail" = 0 ] || exit 1
