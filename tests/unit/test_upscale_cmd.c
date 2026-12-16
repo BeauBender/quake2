@@ -780,17 +780,19 @@ TEST(upscale_cmd_last_fallback)
 #endif
 #endif
 
-/* the confirm page's facts: the sources a run would write, about what
-   they need (their sizes times factor squared) and the free space */
+/* the confirm page's facts: the sources a run would write, the most they
+   need (from each 2 by 2 header: 4 bytes a texel and one a row at the
+   factor, 1/256 more, 1024 a file) and the free space */
 TEST(upscale_cmd_plan)
 {
-	const unsigned long long src = sizeof(miptex_t) + 4;
+	const unsigned long long at2 = 4 * (4 * 4 + 1) + 0 + 1024;
+	const unsigned long long at4 = 8 * (4 * 8 + 1) + 1 + 1024;
 	upscale_plan_t plan;
 
 	upc_two("upcplan");
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * src * 4);
+	T_EQ_INT(plan.bytes, 2 * at2);
 	T_EQ_INT(plan.freeknown, 1);
 	T_CHECK(plan.freebytes > 0);
 
@@ -798,10 +800,10 @@ TEST(upscale_cmd_plan)
 	t_write_file("upcplan/" UPC_OUT, "png!", 4);
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 1);
-	T_EQ_INT(plan.bytes, src * 4);
+	T_EQ_INT(plan.bytes, at2);
 	CL_UpscalePlan(4, 1, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * src * 16);
+	T_EQ_INT(plan.bytes, 2 * at4);
 
 	/* nothing was written, and no run was started */
 	T_EQ_INT(upc_kind(UPC_OUT2), '-');
