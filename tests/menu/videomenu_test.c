@@ -217,7 +217,8 @@ static float test_scale = 1;
 float SCR_GetMenuScale(void) { return test_scale; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 232; *h = 32; }
 int Sys_Milliseconds(void) { return 0; }
-qboolean VID_HasRenderer(const char *r) { return strcmp(r, "vk") != 0; }
+/* every library is there: the list holds only what the menu offers (TASK335) */
+qboolean VID_HasRenderer(const char *r) { (void)r; return true; }
 
 static menuframework_s *menu;
 
@@ -522,6 +523,75 @@ test_apply_uses_the_built_renderer(void)
 	CHECK(!strcmp(Str("gl4_colorlight"), "1"), "gl4_colorlight %s, the choice went to the wrong cvar",
 		Str("gl4_colorlight"));
 	CHECK(Writes("gl4_colorlight") == 0, "gl4_colorlight written");
+}
+
+/* Whether either page has an item of this name (Find fails the run when not). */
+static int
+HasItem(const char *name)
+{
+	menuframework_s *pages[2] = { main_menu, sub_menu };
+
+	for (int p = 0; p < 2; p++)
+	{
+		for (int i = 0; pages[p] && i < pages[p]->nitems; i++)
+		{
+			const menucommon_s *c = pages[p]->items[i];
+
+			if (c->name && !strcmp(c->name, name))
+			{
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* TASK335: an old configuration names Vulkan, OpenGL 4.6 or a renderer the
+   menu does not know. The menu opens on its last entry, "[Custom    ]",
+   offers neither of the two, greys every renderer item, and apply leaves
+   vid_renderer as it was. */
+static void
+test_old_renderer_names(void)
+{
+	static const char *names[] = { "vk", "gl4", "mylib" };
+	static const char *items[] = { "color intensity", "overbrights", "min. light level", "color light" };
+
+	for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+	{
+		menulist_s *l;
+		int count;
+
+		Reset();
+		Open(names[n], "0");
+		l = List("renderer");
+		count = NumChoices(l);
+
+		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
+		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
+			Shown("renderer"));
+
+		for (int i = 0; i < count; i++)
+		{
+			CHECK(!strstr(l->itemnames[i], "Vulkan") && !strstr(l->itemnames[i], "4.6"),
+				"%s: renderer choice %s", names[n], l->itemnames[i]);
+		}
+
+		for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		{
+			CHECK(Greyed(items[i]), "%s: %s is not greyed", names[n], items[i]);
+		}
+
+		CHECK(!HasItem("bloom"), "%s: a bloom item", names[n]);
+		CHECK(!HasItem("dynamic light"), "%s: a dynamic light item", names[n]);
+
+		Apply();
+		CHECK(!strcmp(Str("vid_renderer"), names[n]), "%s: apply set vid_renderer %s", names[n],
+			Str("vid_renderer"));
+		CHECK(Writes("vk_intensity") == 0 && Writes("gl4_intensity") == 0 &&
+			Writes("gl4_colorlight") == 0 && Writes("vk_dynamic") == 0 && Writes("r_bloom") == 0,
+			"%s: apply wrote an old renderer's cvar", names[n]);
+	}
 }
 
 /* Frame generation is greyed under Metal whatever bit 16 says (the renderer
@@ -3104,6 +3174,7 @@ main(void)
 	test_screen_items();
 	test_scale_item_follows_the_scaler();
 	test_apply_uses_the_built_renderer();
+	test_old_renderer_names();
 	test_frame_generation_is_greyed_and_not_written();
 	test_water_hits_item();
 	test_apply_reads_r_metalfx_as_an_index();
