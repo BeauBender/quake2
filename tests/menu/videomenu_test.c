@@ -448,7 +448,6 @@ Reset(void)
 	SetCv("r_metalfx_scale", "0.5");
 	SetCv("r_metalfx_interp", "0");
 	SetCv("gl3_colorlight", "1");
-	SetCv("gl4_colorlight", "1");
 	SetCv("r_rt_ao", "0");
 }
 
@@ -507,22 +506,21 @@ test_apply_uses_the_built_renderer(void)
 	Reset();
 	Open("gl3", "0");
 
-	if (!PickRenderer("OpenGL 4.6"))
-	{
-		printf("skip: no gl4 in the renderer list\n");
-		return;
-	}
-
 	/* the menu's choice: color light off, the cvar said on */
 	CHECK(!Greyed("color light"), "color light is greyed under gl3");
 	CHECK(Slide("color light", -1), "color light Left");
+
+#ifdef TEST_IOS
+	/* the renderer is greyed on iOS: there is no other to pick */
+	return;
+#endif
+	/* then OpenGL 1.4, which has no color light */
+	CHECK(PickRenderer("OpenGL 1.4"), "no OpenGL 1.4 in the renderer list");
 	Apply();
 
-	CHECK(!strcmp(Str("vid_renderer"), "gl4"), "vid_renderer %s", Str("vid_renderer"));
-	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s", Str("gl3_colorlight"));
-	CHECK(!strcmp(Str("gl4_colorlight"), "1"), "gl4_colorlight %s, the choice went to the wrong cvar",
-		Str("gl4_colorlight"));
-	CHECK(Writes("gl4_colorlight") == 0, "gl4_colorlight written");
+	CHECK(!strcmp(Str("vid_renderer"), "gl1"), "vid_renderer %s", Str("vid_renderer"));
+	CHECK(!strcmp(Str("gl3_colorlight"), "0"), "gl3_colorlight %s, the choice went to the wrong cvar",
+		Str("gl3_colorlight"));
 }
 
 /* Whether either page has an item of this name (Find fails the run when not). */
@@ -548,7 +546,8 @@ HasItem(const char *name)
 }
 
 /* TASK335: an old configuration names Vulkan, OpenGL 4.6 or a renderer the
-   menu does not know. The menu opens on its last entry, "[Custom    ]",
+   menu does not know. The menu opens on its last entry, "[Custom    ]"
+   (on iOS the one entry, "metal", greyed),
    offers neither of the two, greys every renderer item, and apply leaves
    vid_renderer as it was. */
 static void
@@ -568,8 +567,14 @@ test_old_renderer_names(void)
 		count = NumChoices(l);
 
 		CHECK(l->curvalue == count - 1, "%s: renderer index %d of %d", names[n], l->curvalue, count);
+#ifdef TEST_IOS
+		/* greyed, with the one renderer linked in */
+		CHECK(Greyed("renderer") && !strcmp(Shown("renderer"), "metal"), "%s: renderer shows %s",
+			names[n], Shown("renderer"));
+#else
 		CHECK(!strcmp(Shown("renderer"), "[Custom    ]"), "%s: renderer shows %s", names[n],
 			Shown("renderer"));
+#endif
 
 		for (int i = 0; i < count; i++)
 		{
@@ -709,7 +714,7 @@ CheckStatus(const char *what, const char *text)
 static void
 test_status_text_fits_the_screen(void)
 {
-	static const char *renderers[] = { "gl1", "gl3", "gl4", "vk", "soft", "metal", "mylib" };
+	static const char *renderers[] = { "gl1", "gl3", "soft", "metal", "mylib" };
 	static const int masks[] = { 1, 3, 15, 31 };
 	static const char *mnames[] = { "1", "3", "15", "31" };
 
@@ -746,8 +751,8 @@ static void
 test_greyed_items_cannot_be_changed(void)
 {
 	static const char *const names[] = {
-		"color intensity", "min. light level", "overbrights", "color light", "bloom",
-		"dynamic light", "MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
+		"color intensity", "min. light level", "overbrights", "color light",
+		"MetalFX scaler", "MetalFX scale", "frame generation", "denoiser",
 		"water reflections",
 		"AO trace size", "AO rays", "colour space"
 	};
