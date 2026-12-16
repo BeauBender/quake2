@@ -50,15 +50,20 @@ the status bar. The cvars are described in `040_cvarlist.md`, under
 
 Ray tracing > optimizer... ranks what matters to you and sets a target
 frame rate, then "run" plays a benchmark that ends the current game
-(the `optimize` command in `050_commands.md`). While it runs, a line at
+(the `optimize` command in `050_commands.md`); besides its trials it
+plays the demo once more, as long as one trial, to time your settings
+as they are, and the run item says so before the start. While it runs, a line at
 the top left says which trial is playing and the most there will be;
 Esc opens the optimizer's screen over the main menu (for a run started
 from this page; a run typed at the console shows only the main menu),
 where "cancel the run" stops it and changes nothing. When the run ends, the result screen
 opens by itself. It shows the target and whether it was met, the frame
-time and rate of the first trial (every ranked setting at its top) and
-of the result, and each setting the result changes, with its menu name,
-your value and the result's, or "nothing to change". "flip before /
+time and rate of your settings, timed before the first trial ("before"),
+and of the result, and each setting the result changes, with its menu name,
+your value and the result's, or "nothing to change". When your settings
+already meet the target, the screen says so and that no change is
+recommended, and its cursor starts on "go back"; keep is still there, for
+a result that also meets it with more of what you ranked. "flip before /
 after" shows your settings or the result, and the screen says which is
 in use; "keep the result" writes the settings the result changes, as
 flip showed them, and leaves the others as they are (the preset
