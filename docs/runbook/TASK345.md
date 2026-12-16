@@ -32,8 +32,15 @@ Each self-test has a `data-rule` case: a data folder with `pak0.pak`, `pak1.pak`
 `maps/`, `config.cfg`, `game.dylib` and `PAK2.PAK`; it must list exactly `pak0.pak pak1.pak players video music`, and
 refuse `config.cfg`, `game.dylib`, `PAK2.PAK`, `maps` and `other`.
 
-Red (before the library, ios-device): `FAIL data-rule: copies "scripts/ios-device.sh: line 861: ios_data_list:
-command not found "`, `1 of 114 cases failed`. Green: `ios-device: selftest: ok (114 cases)`.
+Red (before the library), ios-device: `FAIL data-rule: copies "scripts/ios-device.sh: line 861: ios_data_list:
+command not found "`, `1 of 114 cases failed`. Green: `ios-device: selftest: ok (114 cases)`. The ios-sim case, run alone
+in a scratch copy without the library call: `FAIL data-rule: copies "scripts/ios-sim.sh: line 1137: ios_data_list:
+command not found "`.
 
-Mutants, each killed: the copy list missing `music`; the library accepting `config.cfg`; a script no longer sourcing
-the library.
+Mutants, each run on a scratch copy and each killed by the `data-rule` case of both self-tests:
+
+- the library's list without `music`: `FAIL data-rule: copies "pak0.pak pak1.pak players video ", refuses music`
+  (ios-device's `deploy-ok` fails too);
+- the library accepting `config.cfg`: `FAIL data-rule: , accepts config.cfg`;
+- a script not sourcing the library: `FAIL data-rule: copies "scripts/ios-sim.sh: line 1137: ios_data_list:
+  command not found "` (and the same for ios-device).
