@@ -139,6 +139,7 @@ fi
 : > "$tmpd/sites"
 for f in "$dir"/*.c; do
 	awk -v f="$f" '
+	inparams { params = params " " $0; if ($0 ~ /\)/) { inparams = 0 } }
 	/^[A-Za-z_]/ && /[A-Za-z_0-9][ \t]*\(/ && !/;[ \t]*$/ {
 		s = $0
 		sub(/[ \t]*\(.*$/, "", s)
@@ -147,9 +148,7 @@ for f in "$dir"/*.c; do
 		params = $0
 		sub(/^[^(]*\(/, "", params)
 		inparams = ($0 !~ /\)/)
-		next
 	}
-	inparams { params = params " " $0; if ($0 ~ /\)/) { inparams = 0 } }
 	/(TuneAddAction|OptAddAction|OptAddField)/ && !/^(TuneAddAction|OptAddAction|OptAddField)\(/ {
 		if ($0 !~ /^[ \t]*(TuneAddAction|OptAddAction|OptAddField)\(&[A-Za-z_][A-Za-z_0-9]*,/) {
 			printf "BAD\t%s:%d: %s\n", f, FNR, $0

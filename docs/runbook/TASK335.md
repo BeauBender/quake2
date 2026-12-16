@@ -52,9 +52,26 @@ reader is not in this repository (the CTF, rogue and xatrix game modules) or was
 traced". `tests/check-menu-audit.sh` (in the `fast` CI group and run by the gate through `tests/ci-checks.txt`) reads the items from the
 `Menu_AddItem` statements of `src/client/menu/*.c`, expands the loops over the key-binding, ray-tracing, tuning and
 optimizer tables into one item per entry, and fails, naming the item, on an item with no row, a row with no item,
-two rows for one item, or a `Menu_AddItem` call it cannot read. Shown failing on a new `Menu_AddItem` with no row
-(`s_options_menu/s_options_new_box`) and on a deleted row (`s_rt_menu/rt_controls:sun floor`). No menu behaviour
-changed.
+or two rows for one item. Shown failing on a new `Menu_AddItem` with no row (`s_options_menu/s_options_new_box`) and
+on a deleted row (`s_rt_menu/rt_controls:sun floor`). No menu behaviour changed.
+
+It fails closed where it could miss a new item:
+
+- any mention of `Menu_AddItem` (outside its definition) that is not a statement `Menu_AddItem(&<page>, <item>);`
+  alone on its line, a space before the parenthesis included;
+- a second `Menu_AddItem` with the page and argument of one of the table loops or of the three helpers
+  (`TuneAddAction`, `OptAddAction`, `OptAddField`), such as a second loop that adds `g` to `s_rt_menu`: its items
+  would be read from the first one's table and need no row;
+- a function, other than those three helpers, whose `Menu_AddItem` adds one of its own parameters: a new helper
+  would be one row for every item it adds, so it has to be named in the check;
+- a call of a known helper whose first argument is not a plain `&<identifier>`, and a row of `rt_controls` or
+  `rt_tune` whose two strings do not follow its brace on the same line.
+
+Each run ends with three self-tests on a copy of `src/client/menu` in a temporary directory, which must fail with
+their messages: a second `Menu_AddItem(&s_opt_menu, a)`, a new helper `TuneAddSlider`, and a `Menu_AddItem` with a
+space before its parenthesis. The check, self-tests included, takes under a second. It still cannot see an item
+added through another function, a helper that adds a local copy of its parameter, or whether the cells other than
+the key are true.
 
 What the table found, for the slices to come: besides `in_touch` (read at start), five settings show only after a
 renderer restart that the item does not start: brightness under gl1 and Metal and "min. light level" say "apply
