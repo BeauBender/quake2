@@ -3287,7 +3287,7 @@ st_fallback_line() { # FIX365: a run whose log says that something was not drawn
     [ "$rep" = "ref_metal: a frame is still on the GPU after 
 ref_metal: a command buffer failed
 ref_metal: the GPU still holds every frame slot after " ] || st_fail "the refuse rows must be the three GPU lines, got: $rep" || return 1
-    rep=$(fallback_may="$fallback_may"$'\n''ref_metal: a frame is lost|about the GPU' fallback_timing 2>&1) && { st_fail "a row of fallback_may with no timing verdict must be refused"; return 1; }
+    rep=$(fallback_may="$fallback_may"$'\n''ref_metal: a frame is lost|about the GPU' fallback_timing 2>&1 >/dev/null) && { st_fail "a row of fallback_may with no timing verdict must be refused"; return 1; }
     [ "$rep" = "pins: fallback_may row 'ref_metal: a frame is lost' does not end in |<why>|refuse or |<why>|ok, the timing verdict of the bench" ] || st_fail "the refusal must name the row, got: $rep" || return 1
     mkdir -p "$tmp/gi"
     cat > "$tmp/gi/gi.m" <<'EOF'
