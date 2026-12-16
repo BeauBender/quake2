@@ -253,17 +253,23 @@ mutfiles() {
 			}' "$r/tests/$n"
 			;;
 		check-gate-parallel.sh)
+			# (AR-10: a call of a *mut* function that no rule names is
+			# unknown-shape, not a file nobody checks; intmut wraps a mutant)
 			awk '
-				/^mutant / { print "scripts/gate-checks.sh" }
-				/^cmutant / { print "scripts/lib/supervise.c" }
-				/^wmut / { print "scripts/test.sh" }
-				/^smut / { print "tests/check-gate-parallel.sh" }
+				/^mutant / { print "scripts/gate-checks.sh"; next }
+				/^cmutant / { print "scripts/lib/supervise.c"; next }
+				/^wmut / { print "scripts/test.sh"; next }
+				/^smut / { print "tests/check-gate-parallel.sh"; next }
+				/^intmut mutant / { print "scripts/gate-checks.sh"; next }
+				/^[ \t]*[A-Za-z_]*mut[A-Za-z_]*[ \t]/ && !/^[ \t]*#/ { print "unknown-shape-" NR }
 			' "$r/tests/$n"
 			;;
 		check-bench-entry.sh)
 			awk '
-				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh" }
-				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3 }
+				/^\tmutant "\$_f-/ { print "scripts/test.sh"; print "scripts/coverage.sh"; print "scripts/pins.sh"; next }
+				/^\tmutant "pins-\$_c-no-lock" pins\.sh / { print "scripts/pins.sh"; next }
+				/^mutant / && $3 ~ /^[a-z.-]+\.sh$/ { print "scripts/" $3; next }
+				/^[ \t]*[A-Za-z_]*mut[A-Za-z_]*[ \t]/ && !/^[ \t]*#/ { print "unknown-shape-" NR }
 			' "$r/tests/$n"
 			;;
 		check-require-guards.sh)
@@ -357,6 +363,7 @@ mutfiles_reached() {
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
 		case $f in
+			missing:unknown-shape-*) echo "tests/$n line ${f#missing:unknown-shape-}: unknown-shape: a *mut* call that no rule of mutfiles matched"; rf=1; continue ;;
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
 		mut_reached "$r/$MAP" "$n" "$f" ||
@@ -1737,6 +1744,15 @@ refused fix316-grant-src-unmapped static 'the mutants of check-grant.sh change s
 mut "" "" ""
 printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
 refused fix316-lib-unclaimed static 'scripts/lib/zz-new.sh is claimed by no named check'
+# TASK309 (AR-10): a *mut* call that no mutfiles rule names is unknown-shape,
+# not a line that prints nothing: a bench-entry mutant on a path with a "/",
+# and a gate-parallel mutant keyword with no rule
+mut "" "" ""
+printf '%s\n' "mutant zz-slash scripts/lib/zz.sh 'old' 'new' t_gate" >> "$tmp/mut/tests/check-bench-entry.sh"
+refused ar10-bench-entry-slash static 'tests/check-bench-entry.sh line '
+mut "" "" ""
+printf '%s\n' "zmut zz-keyword scripts/gate-checks.sh 'old' 'new'" >> "$tmp/mut/tests/check-gate-parallel.sh"
+refused ar10-gate-parallel-keyword static 'tests/check-gate-parallel.sh line '
 mut "" "" ""
 printf '%s\n' 'harness check-gate-parallel.sh scripts/lib/*' >> "$tmp/mut/$MAP"
 printf '%s\n' '#!/bin/sh' > "$tmp/mut/scripts/lib/zz-new.sh"
