@@ -799,6 +799,16 @@ q2_judge_log() {
 	return 1
 }
 
+# q2_timing_refusals: the GPU lines of the Metal renderer that a timed run
+# must not hold (FIX384), each as the fixed part before its number. scripts/
+# pins.sh lets them through its audit (fallback_may, FIX373), since a pin's
+# image is still right; a frame dropped or not presented biases a frame time.
+q2_timing_refusals() {
+	printf '%s\n' 'ref_metal: a command buffer failed' \
+		'ref_metal: the GPU still holds every frame slot after ' \
+		'ref_metal: a frame is still on the GPU after '
+}
+
 # q2_check_log <log> [prewarm | timed <build dir>]: the run used the case's renderer, and the engine
 # reports each capability the case requires; says what is missing. A timed run
 # of a timedemo (pace is not own) must have printed the timedemo line before
@@ -866,6 +876,14 @@ q2_check_log() {
 			;;
 		esac
 	done
+	# a pre-warm piece is not measured, so a dropped frame in it does not matter
+	if [ "${2:-}" != prewarm ]; then
+		_ql_gpu=$(q2_timing_refusals | grep -F -f - -m1 -- "$1") || :
+		if [ -n "$_ql_gpu" ]; then
+			q2_say "the engine logged a dropped frame, which biases a frame time, so the run is refused: $_ql_gpu"
+			return 1
+		fi
+	fi
 	[ "${2:-}" = prewarm ] || q2_judge_log "$1" "${3:-}"
 }
 

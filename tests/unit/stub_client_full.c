@@ -168,7 +168,8 @@ qboolean CL_PinsRun(void) { return stub_pins_run ? true : false; }
 stub_keys_t stub_keys;
 
 /* The writer's key names (keybind.c, test_keybind.c): a printable
-   character is itself, as in cl_keyboard.c; the tests bind no other. */
+   character is itself, as in cl_keyboard.c; any other key, a gamepad
+   one say (FIX383), a name config.cfg could write back. */
 char *
 Key_KeynumToString(int keynum)
 {
@@ -181,7 +182,7 @@ Key_KeynumToString(int keynum)
 	}
 	else
 	{
-		snprintf(name, sizeof(name), "<KEY %d>", keynum);
+		snprintf(name, sizeof(name), "KEY%d", keynum);
 	}
 
 	return name;

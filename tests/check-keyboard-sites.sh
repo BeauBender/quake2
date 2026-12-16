@@ -15,7 +15,12 @@
 #  3. Key_Unbindall_f calls Key_UnbindAll();
 #  4. Key_StringToKeynum's single-character return casts to unsigned char;
 #  5. Key_Bind_f and Key_Unbind_f each refuse a key number below 0 or at
-#     K_LAST and above.
+#     K_LAST and above;
+#  6. the controller autobind (FIX383): Key_PadAutoBind's first statement
+#     leaves the fill pending and returns while server text runs, and only
+#     then calls Key_PadDefaultsFill(physical) (keybind.c, unit-tested);
+#     Key_PadAutoBindPending's first statement returns while server text
+#     runs.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
@@ -144,6 +149,22 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		fi
 	done
 
+	b=$(body "$f" Key_PadAutoBind)
+	if ! printf '%s' "$b" | grep -qE '^Key_PadAutoBind ?\( ?qboolean physical ?\) ?\{ ?if ?\( ?Cbuf_ExecutingServerText ?\( ?\) ?\) ?\{ ?pad_autobind_pending ?= ?true ?; ?return ?; ?\}'; then
+		echo "check-keyboard-sites: Key_PadAutoBind does not first defer and return under server text"
+		bad=1
+	fi
+	if ! printf '%s' "$b" | grep -qE 'Key_PadDefaultsFill ?\( ?physical ?\) ?;'; then
+		echo "check-keyboard-sites: Key_PadAutoBind does not call Key_PadDefaultsFill(physical)"
+		bad=1
+	fi
+
+	b=$(body "$f" Key_PadAutoBindPending)
+	if ! printf '%s' "$b" | grep -qE '^Key_PadAutoBindPending ?\([^)]*\) ?\{ ?if ?\( ?! ?pad_autobind_pending ?\|\| ?Cbuf_ExecutingServerText ?\( ?\) ?\) ?\{ ?return ?; ?\}'; then
+		echo "check-keyboard-sites: Key_PadAutoBindPending does not first return under server text"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -206,6 +227,11 @@ mutant release-key-zero '/"-%s %i %i/{n;s/Key_AddBindingText(key, cmd);/Key_AddB
 mutant newline-key-zero 's/Key_AddBindingText(key, "\\n");/Key_AddBindingText(0, "\\n");/'
 mutant hidden-by-string-literal 's/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); Cbuf_AddText("\/*"); Cbuf_AddText(kb); Cbuf_AddText("*\/");/'
 mutant hidden-by-char-literal "s/Key_AddBindingText(key, kb);/Key_AddBindingText(key, kb); if (key == '\"') {} Cbuf_AddText(\"\/*\"); Cbuf_AddText(kb); Cbuf_AddText(\"*\/\");/"
+mutant autobind-no-defer '/^Key_PadAutoBind(/,/^}/s/if (Cbuf_ExecutingServerText())/if (0)/'
+mutant autobind-defer-no-return '/^Key_PadAutoBind(/,/^}/{/pad_autobind_pending = true;/{n;s/return;/;/;};}'
+mutant autobind-fill-first '/^Key_PadAutoBind(/,/^}/s/^{$/{ Key_PadDefaultsFill(physical);/'
+mutant autobind-no-fill '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/;/'
+mutant pending-no-check '/^Key_PadAutoBindPending(/,/^}/s/ || Cbuf_ExecutingServerText()//'
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
