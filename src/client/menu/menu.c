@@ -2651,8 +2651,14 @@ static int
 UpscaleDrawLines(const char *text, int y)
 {
 	const float scale = SCR_GetMenuScale();
-	const int width = (int)(viddef.width / (8 * scale)) - 2;
+	int width = (int)(viddef.width / (8 * scale)) - 2;
 	char line[128];
+
+	/* a screen narrower than three letters: one a line, never none */
+	if (width < 1)
+	{
+		width = 1;
+	}
 
 	while (*text)
 	{
