@@ -46,4 +46,34 @@ read until the last one was written. The card is done in three slices (#1269); t
 
 ## Proof
 
-PROOF_PLACEHOLDER
+Run on macOS, every `make` under `scripts/bench/bench.sh lock run build`. The gate (`scripts/test.sh`) is run
+by the orchestrator.
+
+- **Red first.** With the tests written and the command still doing its work in one call, `make test
+  TEST_ARGS=upscale` ended `yq2test: 85 tests, 7 failed`: the six new `upscale_cmd_*` tests (for example
+  `upscale_cmd_progress_spans_frames`: `upc_kind(UPC_OUT) == '-': got 102, want 45`, the file was written in
+  the command's own frame) and `upscale_parse_args_quit` (`quit` refused as an extra word).
+- **Green.** `make test`: `yq2test: 792 tests, 0 failed`; `make test TEST_ARGS=upscale`: `85 tests, 0 failed`.
+- **Checks.** `tests/check-upscale-vt.sh` (9 passed), `check-upscale-metalfx.sh` (27 passed),
+  `check-upscale-report.sh`, `check-cvar-docs.sh`, `check-create-path-callers.sh`, `check-doc-links.sh`,
+  `check-runbook-index.sh`, `check-runbook-headings.sh`, `check-ios.sh` (200 objects for the simulator and a
+  device) and `check-static-modules.sh`: all ok. `make ASAN=1 client` (with `ASAN_OPTIONS=symbolize=0`) builds
+  with no new warning.
+- **Mutants of `cl_upscale_run.c`, 17, each killed** by `make test TEST_ARGS=upscale_run`, with 1.2 s between
+  writes because make compares modification times to the second: the cancel ignored (the step loop no longer
+  stops on an ended run), each of the seven world legs dropped (game directory, demo, connected, state,
+  local, server state, serverdata count; `upscale_run_world_ends`), the one-file minimum dropped
+  (`upscale_run_one_file_minimum`), the budget ignored, the end guard dropped (End twice:
+  `upscale_run_progress_counts`), the backend's end never called, a finished run never ended, a second start
+  accepted (`upscale_run_second_start_refused` fails its first checks, then the stand-in crashes), the
+  percentage wrong, the done end text given a reason line (`upscale_run_end_text`) and the count dropped.
+
+## Chosen differently from the plan
+
+- The run's functions are named `CL_UpscaleRun*` and take the run, so the tests drive their own; the command
+  file keeps the one run of the client and exposes `CL_UpscaleTick`, `CL_UpscaleCancel_f`,
+  `CL_UpscaleShutdown(how)` (quit and `vid_restart` both) and `CL_UpscaleProgress` for the overlay. The start
+  is the command file's static `CL_UpscaleStart`, which holds the refusals.
+- No "refused" way to end: a run is either refused before it starts, with the existing lines, or started.
+- `upscale_cancel` ends the run at once. Commands run between frames, so no file is ever in progress then:
+  that is "at the next texture".
