@@ -18,6 +18,9 @@
 #           same with GATE_JOBS=1;
 #   noleak  under a run that has GATE_QUICK set, no check sees it (a fake
 #           prints ${GATE_QUICK-unset}; FIX304);
+#   nested  scripts/ci-checks.sh, in a copy of the tree with fake checks,
+#           run with GATE_QUICK set to a name of its first list: not refused
+#           (status 0), no quick stage, and no check sees GATE_QUICK (FIX304);
 #   red     scripts/test.sh, on a copy of the gate's layout whose checks are
 #           fakes (one for each name of its quick and first lists and
 #           check-zz.sh), one quick check failing and every other check a
@@ -65,7 +68,8 @@
 # Then each case is shown failing against a mutant: the red check moved back
 # to the slow stage (out of gate_quick), GATE_QUICK left empty, the
 # scheduler's stop after a red quick stage dropped, quick checks run twice,
-# and the overlap refusal dropped; and for the record: the fail, signal and
+# the scheduler's unset of GATE_QUICK dropped (quick-leak), scripts/ci-checks.sh's
+# unset of GATE_QUICK dropped (nested-leak), and the overlap refusal dropped; and for the record: the fail, signal and
 # pass lines dropped, a second writer in the stop path, a signal with no
 # trap taken for a fail (the step guard dropped, a killed step counted as a
 # fail, the checks step not marked), the watcher left running at the exit,
@@ -270,6 +274,28 @@ c_red() {
 	if grep -q -e '^start slow ' -e '^make ' "$d/events"; then say "red: a slow check or a build started"; return 1; fi
 	say "red: the gate failed in $_rw s, naming check-runbook-index.sh" > /dev/null
 	RED_WALL=$_rw
+}
+
+# ---- nested (FIX304) ----------------------------------------------------
+# scripts/ci-checks.sh execs the scheduler: a GATE_QUICK that reached it would
+# be read as a quick list (here a name of its first list: refused, status 2)
+c_nested() {
+	d=$(newcase)
+	mkdir -p "$d/tree/scripts/bench/core" "$d/tree/scripts/lib" "$d/tree/tests"
+	cp "${CIS:-$top/scripts/ci-checks.sh}" "$d/tree/scripts/ci-checks.sh"
+	cp "$SCHED" "$d/tree/scripts/gate-checks.sh"
+	cp scripts/bench/core/common.sh "$d/tree/scripts/bench/core/common.sh"
+	cp scripts/lib/supervise.sh scripts/lib/supervise.c "$d/tree/scripts/lib/"
+	chmod +x "$d/tree/scripts/ci-checks.sh" "$d/tree/scripts/gate-checks.sh"
+	printf 'check-ci-map.sh\ncheck-b.sh\n' > "$d/tree/tests/ci-checks.txt"
+	fake "$d/tree/tests/check-ci-map.sh" slow 0 0
+	fake "$d/tree/tests/check-b.sh" slow 0 0
+	bounded 60 "$d" env GATE_JOBS=2 GATE_QUICK="check-ci-map.sh" GQ_EVENTS="$d/events" TMPDIR="$d/td" \
+		sh "$d/tree/scripts/ci-checks.sh"
+	[ "$rc" -eq 0 ] || { say "nested: ci-checks.sh with GATE_QUICK set gave status $rc"; return 1; }
+	if grep -q 'quick' "$d/out"; then say "nested: a quick stage ran under ci-checks.sh"; return 1; fi
+	[ "$(grep -c '^gq ' "$d/events")" -eq 2 ] || { say "nested: not every check ran"; return 1; }
+	if grep '^gq ' "$d/events" | grep -vqx 'gq unset'; then say "nested: a check saw GATE_QUICK"; return 1; fi
 }
 
 # ---- overlap -------------------------------------------------------------
@@ -747,7 +773,7 @@ gate-times: 2 lines skipped: they do not parse'
 }
 
 RED_WALL=
-for c in list whole union noleak red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
+for c in list whole union noleak nested red overlap rpass rfail rterm rsig rwatch rrefuse rtimes rjson rreader; do
 	if "c_$c"; then echo "  ok   $c"; else echo "  FAIL $c"; fail=1; fi
 done
 [ -z "$RED_WALL" ] || echo "$me: red: the gate failed in $RED_WALL s with a red quick check beside 90 s slow ones"
@@ -782,6 +808,7 @@ mutant quick-unset red RED "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK='
 mutant no-stop red REDSCHED "$SCHED" '		if [ "$_gnf" -ne 0 ]; then' '		if false; then'
 mutant quick-twice union SCHED "$SCHED" '		if gate_in "$_gquick" "${_gc##*/}"; then continue; fi' '		:'
 mutant quick-leak noleak SCHED "$SCHED" '	unset GATE_QUICK' '	export GATE_QUICK'
+mutant nested-leak nested CIS "$top/scripts/ci-checks.sh" 'GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_QUICK GATE_TIMES' 'GATE_PRE_PUSH_IN_IDENTITY_ENV GATE_TIMES'
 mutant overlap-allowed overlap SCHED "$SCHED" '		if gate_in "$_gserial $_gfirst" "$_gw"; then' '		if false; then'
 mutant whole-subset whole WHOLE "$TESTSH" 'GATE_QUICK=$gate_quick' 'GATE_QUICK="$gate_quick check-x.sh"'
 # the gate's record (TASK312)
@@ -819,4 +846,4 @@ if [ "$fail" -ne 0 ]; then
 	echo "$me: FAILED"
 	exit 1
 fi
-echo "$me: ok (list, whole, union, noleak, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
+echo "$me: ok (list, whole, union, noleak, nested, red, overlap, rpass, rfail, rterm, rsig, rwatch, rrefuse, rtimes, rjson, rreader; $mutants mutants caught)"
