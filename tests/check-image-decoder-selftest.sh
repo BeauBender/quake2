@@ -694,8 +694,14 @@ apart_stand()
 # (end_groups) leave it running. Refuses the mutant that has end_apart
 # signal the recorded group by number (kill -KILL -- -$apart, the shape
 # before FIX205).
+# The leader is detached into a group of its own and blocks on a fifo that
+# nothing writes, so a self-test killed with SIGKILL would leave it running
+# for good. It bounds itself with an alarm of 120 s, far above case (n)'s
+# normal run (a few seconds: the pid read is under a 20 s alarm), so it
+# ends on its own when nobody releases it (TASK307).
 cat > "${tmp:?}/leader.pl" << 'EOF'
 setpgrp(0, 0) or exit 2;
+alarm 120;
 open(F, ">", $ARGV[0]) or exit 2;
 print F "$$\n";
 close F;
