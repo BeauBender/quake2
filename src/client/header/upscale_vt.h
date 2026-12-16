@@ -116,7 +116,7 @@ int CL_UpscaleVTFetchStart(int factor, char *reason, size_t size);
 upscale_vt_fetch_t CL_UpscaleVTFetchState(char *reason, size_t size);
 
 /*
- * How much of the model the fetch CL_UpscaleVTFetchStart started has
+ * How much of the model the menu's fetch (the start above) has
  * downloaded, 0 to 100, as the operating system reports it, read once a
  * call from the configuration that fetch holds and only while it runs;
  * else -1, as when the system reports nothing yet. It starts nothing and
