@@ -163,7 +163,13 @@ fi
 # A marker whose reason is not listed, a listed reason no line carries, a
 # reason on two lines, and a marker on a line no rule refuses each fail.
 # There is no whole-file entry.
-MARKED='
+# The list is the body of a quoted here-document (FIX301), so no character
+# in an entry can end it or run: only a line that is exactly MARKED_END
+# ends it. The here-document sits in a function body, not inside $( ),
+# which a shell as old as macOS's bash 3.2 (sh here) parses safely; the
+# function's output is read into MARKED.
+marked_list() {
+	cat <<'MARKED_END'
 scripts/bench/core/common.sh the primitive: bench_pid_alive
 scripts/bench/core/lock.sh the lock: a recorded group still has a member; it signals none
 scripts/bench/core/lock.sh the lock bridge: the holder group of an older tree still has a member; it signals none
@@ -193,7 +199,9 @@ scripts/ios-device.sh selftest: ends the script under test that hung
 scripts/ios-device.sh selftest: the fake hanging step outlived the script
 scripts/ios-device.sh selftest: ends the fake hanging step
 scripts/lib/bounded.py the helper: stop, the KILL after the grace
-'
+MARKED_END
+}
+MARKED=$(marked_list)
 
 W=
 cleanup() { if [ -n "$W" ]; then chmod -R u+rwx "$W" 2> /dev/null; rm -rf "$W"; fi; }
@@ -1029,6 +1037,45 @@ if out=$(guard "$here"); then
 else
 	printf '%s\n' "$out" | sed "s/^/$me: FAIL: /"
 	fails="$fails guard"
+fi
+
+# 1b. MARKED is data (FIX301): an entry holding ' " $( a backquote or a
+# backslash is read as plain text; nothing in it runs, and pinned returns
+# the reason as written. The function marked_list and pinned are taken from
+# this file, with the entries added before the end of the list, and run in a
+# fresh sh in a directory of their own, where a command that ran would
+# leave a sentinel file.
+_d=$W/data
+mkdir -p "$_d" || exit 1
+cat > "$_d/entries" << 'ENTRIES_END'
+scripts/zz.sh apos it's; touch s-apos; echo 'x
+scripts/zz.sh dq say "hi"; touch s-dq; echo "x
+scripts/zz.sh dollar $(touch s-dollar) ${x}
+scripts/zz.sh btick `touch s-btick` end
+scripts/zz.sh bslash a\b\n\$x\\ \'
+ENTRIES_END
+cat > "$_d/want" << 'WANT_END'
+apos it's; touch s-apos; echo 'x
+dq say "hi"; touch s-dq; echo "x
+dollar $(touch s-dollar) ${x}
+btick `touch s-btick` end
+bslash a\b\n\$x\\ \'
+WANT_END
+awk -v ent="$_d/entries" '
+	/^marked_list\(\) \{/ { on = 1 }
+	on && (/^MARKED_END$/ || /^'"'"'$/) { while ((getline l < ent) > 0) print l }
+	on { print }
+	on && /^\}/ { on = 0 }
+	/^pinned\(\) \{/ { pn = 1 }
+	pn { print }
+	pn && /^\}/ { pn = 0 }
+	END { print "MARKED=$(marked_list)"; print "pinned scripts/zz.sh" }' "$0" > "$_d/probe.sh"
+if (cd "$_d" && sh probe.sh > got 2> err) && cmp -s "$_d/got" "$_d/want" \
+	&& ! ls "$_d"/s-* > /dev/null 2>&1; then
+	echo "$me: ok   MARKED is data"
+else
+	echo "$me: FAIL: MARKED is data: an entry holding a quote, a dollar, a backquote or a backslash was not read as plain text (ran: $(cd "$_d" && ls s-* 2> /dev/null | tr '\n' ' '); sh said: $(head -n 1 "$_d/err"))"
+	fails="$fails marked-data"
 fi
 
 # 2. the mutants: each must be refused in its file, for its rule
