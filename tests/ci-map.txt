@@ -318,6 +318,7 @@ fast check-autorelease-pool.sh
 fast2 check-bench-quake2.sh
 fast check-bsp-loader.sh
 fast check-build-deps.sh
+fast check-capacity-split.sh
 fast check-card-acceptance.sh
 fast check-card-close-labels.sh
 fast check-checkout-current.sh
