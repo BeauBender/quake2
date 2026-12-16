@@ -19,7 +19,7 @@
 # ("superseded": a re-run would re-enter the concurrency group and could
 # cancel that newer run). Anything else is "skip": a job that got a runner or
 # has steps, a job without that annotation, a mix, no failed job, a later
-# attempt, a newer run, a branch name outside [A-Za-z0-9._/-], and any
+# attempt, a newer run, a listing without the run itself, a branch name outside [A-Za-z0-9._/-], and any
 # failure to read the API. It never re-runs on doubt. On "rerun" it calls
 # "gh run rerun <id> --failed" once.
 # Either way it prints one line, "capacity-rerun: run <id>: <decision>:
@@ -148,23 +148,31 @@ fi
 qbranch=$(printf '%s' "$branch" | sed 's,/,%2F,g')
 
 # A newer run of the same workflow, branch and event: run ids grow, so any
-# listed id above this one is newer.
+# listed id above this one is newer. The listing must contain this run's own
+# id, or the answer is skip.
 if ! gh api "repos/$GH_REPO/actions/workflows/$wf/runs?branch=$qbranch&event=$event&per_page=5" \
 	--jq '.workflow_runs[].id' > "$tmp/runs" < /dev/null; then
 	say skip "the newer runs could not be read"
 	exit 0
 fi
+seen=0
 while read -r other rest; do
 	case $other in '' | *[!0-9]*)
 		say skip "the newer runs could not be read"
 		exit 0
 		;;
 	esac
+	[ "$other" = "$id" ] && seen=1
 	if [ "$other" -gt "$id" ]; then
 		say skip "superseded by run $other"
 		exit 0
 	fi
 done < "$tmp/runs"
+# An empty or partial listing is doubt: it must hold the run itself.
+if [ "$seen" != 1 ]; then
+	say skip "the run is not in its workflow's listing"
+	exit 0
+fi
 
 if ! gh run rerun "$id" --failed < /dev/null; then
 	say skip "gh run rerun failed"

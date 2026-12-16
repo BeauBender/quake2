@@ -24,6 +24,8 @@
 #               superseded a newer run of the branch and event: skip (and
 #                         the branch "feature/x" reaches the URL as
 #                         feature%2Fx)
+#               emptyruns the runs listing is empty (it lacks the run
+#                         itself): skip
 #               badbranch a branch name outside [A-Za-z0-9._/-]: skip, with
 #                         no runs read
 #               nofailed  no failed or cancelled job: skip
@@ -34,7 +36,7 @@
 #   workflow  .github/workflows/ci-capacity-rerun.yml names the workflow of
 #             .github/workflows/macos.yml and runs on attempt 1 only;
 #   mutants   copies of the script with the runner and step test, the
-#             annotation test, or both (re-run any failure) removed must
+#             annotation test, both (re-run any failure), or the own-id test of the listing removed must
 #             each fail a case.
 #
 # Every write stays under one mktemp -d directory, removed on exit.
@@ -154,6 +156,7 @@ cases()
 	expect "$1" superseded skip "superseded by run 48612686300"
 	grep -Fq '/workflows/7001/runs?branch=feature%2Fx&event=pull_request&' "$tmp/log" ||
 		bad "superseded: the branch did not reach the URL encoded: $log"
+	expect "$1" emptyruns skip "the run is not in its workflow's listing"
 	expect "$1" badbranch skip "the run's branch name is refused"
 	grep -q '/workflows/' "$tmp/log" && bad "badbranch: the runs were read: $log"
 	expect "$1" nofailed skip "no failed or cancelled job"
@@ -205,6 +208,9 @@ mutant_sed()
 		echo "$me: mutant $m caught"
 	fi
 }
+own_test='if [ "$seen" != 1 ]; then'
+own_pat='if \[ "$seen" != 1 \]; then'
+mutant_sed no-own-id-test "$own_test" "$own_pat"
 mutant_sed no-runner-step-test "$step_plain" "$step_test"
 mutant_sed no-annotation-test "$ann_plain" "$ann_test"
 mutant_sed rerun-any-failure "$step_plain" "$step_test" "$ann_plain" "$ann_test"

@@ -21,13 +21,13 @@ failed or cancelled job through `gh api`, and decides:
   Runner". Code a job runs can write that text into an annotation itself
   (`::error::`), but only a job that got a runner runs code, and such a job
   has a runner and steps. Before re-running, the script reads the run again:
-  it must still be at attempt 1, and no newer run of the same workflow for
-  the same branch and event may exist (a re-run re-enters the concurrency
+  it must still be at attempt 1, and the listing of runs of the same workflow for
+  the same branch and event must contain the run itself and no newer run (a re-run re-enters the concurrency
   group of `macos.yml`, which would cancel that newer run). It then calls
   `gh run rerun <id> --failed` once, so only the failed jobs run again.
 - `skip` otherwise: a job that got a runner or has steps, a job without the
   annotation (or with it at another path or level), a mix, no failed job, a
-  later attempt, a newer run ("superseded"), a branch name outside
+  later attempt, a newer run ("superseded"), a listing that lacks the run itself (empty or partial), a branch name outside
   `[A-Za-z0-9._/-]` (the branch goes into the API URL, its `/` encoded), or
   any failure to read the API. It never re-runs on doubt.
 
@@ -73,7 +73,7 @@ failed` and the step fails, so the failure shows in the Actions list.
 script's own `--jq` filters and records every call. It covers one and two
 capacity jobs (one re-run call each), a failed step, a mix, a job that ran on
 a runner and carries the marker, a marker at another path or level, a job
-without the annotation, no failed job, a run at attempt 2, a newer run, a
+without the annotation, no failed job, a run at attempt 2, a newer run, an empty runs listing, a
 refused branch name, an API read failure and run ids that are not digits.
-Its mutants remove the runner and step test, the annotation test and both
-(re-run any failure); each must fail a case.
+Its mutants remove the runner and step test, the annotation test, both
+(re-run any failure) and the own-id test of the listing; each must fail a case.
