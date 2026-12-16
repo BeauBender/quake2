@@ -1077,7 +1077,10 @@ if [ "$fail" = 0 ]; then
 	# after one, is a skip line, and so is one keyed on a <NAME>_REQUIRE
 	# variable, one nested a level deeper (an inner if, a { } group, a do
 	# loop, an elif or else chain), a while condition, a bare exit and an
-	# exit 00; inside a function, keyed on a variable the file assigns
+	# exit 00, a chain or group continued on the next line, a quoted status,
+	# and a key the file assigns (FAILS=0, a prefix, a here-document line:
+	# a capital variable is a key wherever it is assigned); not inside a
+	# function, nor with an allow entry
 	# first (FAILS=0) or with an allow-list entry it passes
 	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
 	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
@@ -1107,8 +1110,20 @@ if [ "$fail" = 0 ]; then
 	refused envbare "tests/check-y.sh:2:" "keyed on the environment"
 	check env00 '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit 00' 'echo "check-y: ok"'
 	refused env00 "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlchain '[ -n "${ZZ_E:-}" ] &&' '	exit 0' 'echo case'
+	refused envnlchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlgroup '[ -z "${ZZ_E:-}" ] ||' '	{ echo "check-y: ok"; exit 0; }' 'echo case'
+	refused envnlgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envquoted '[ -n "${ZZ_E:-}" ] && exit "0"' 'echo case'
+	refused envquoted "tests/check-y.sh:2:" "keyed on the environment"
+	check envsquoted "[ -n \"\${ZZ_E:-}\" ] && exit '0'" 'echo case'
+	refused envsquoted "tests/check-y.sh:2:" "keyed on the environment"
 	check envown 'FAILS=0' 'echo "check-y: a case"' '[ "$FAILS" -ne 0 ] || exit 0' 'exit 1'
-	passes envown
+	refused envown "tests/check-y.sh:4:" "keyed on the environment"
+	check envownprefix 'ZZ_E=1 true' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownprefix "tests/check-y.sh:3:" "keyed on the environment"
+	check envownheredoc 'cat <<EOF' 'ZZ_E=0' 'EOF' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownheredoc "tests/check-y.sh:5:" "keyed on the environment"
 	check envallowed 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
 	echo 'check-y.sh|"${CHECK_Y_ELSEWHERE:-}" = 1 ]|a reason' >> "$tmp/envallowed/tests/ci-skip-allow.txt"
 	passes envallowed
