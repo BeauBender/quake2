@@ -67,9 +67,11 @@ It fails closed where it could miss a new item:
 - a call of a known helper whose first argument is not a plain `&<identifier>`, and a row of `rt_controls` or
   `rt_tune` whose two strings do not follow its brace on the same line.
 
-Each run ends with three self-tests on a copy of `src/client/menu` in a temporary directory, which must fail with
+Each run ends with four self-tests on a copy of `src/client/menu` in a temporary directory, which must fail with
 their messages: a second `Menu_AddItem(&s_opt_menu, a)`, a new helper `TuneAddSlider`, and a `Menu_AddItem` with a
-space before its parenthesis. The check, self-tests included, takes under a second. It still cannot see an item
+space before its parenthesis, and a helper that casts its parameter with `(void*)`. The copies are made with
+`cp -RL` and rewritten before the append, so a symlink never leads a write into the real sources, and the self-tests run
+even when `MENU_AUDIT_SELFTEST` is set in the environment. The check, self-tests included, takes under a second. It still cannot see an item
 added through another function, a helper that adds a local copy of its parameter, or whether the cells other than
 the key are true.
 

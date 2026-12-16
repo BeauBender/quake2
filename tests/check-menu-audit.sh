@@ -50,9 +50,14 @@
 # whether the other cells of a row (the cvar, its reader, how it applies) are
 # true: only the key column is compared.
 #
-# Each run ends with self-tests: three mutated copies of the menu sources (a
+# Each run ends with self-tests: four mutated copies of the menu sources (a
 # second Menu_AddItem(&s_opt_menu, a), a new helper, a Menu_AddItem with a
-# space before its parenthesis) must each fail with their message.
+# space before its parenthesis, a helper that casts its parameter with
+# (void*)) must each fail with their message. The copies are made with cp -RL
+# and the appended file is rewritten, so no write follows a symlink into the
+# real sources; the child run is told apart by a value only its parent sets
+# (child-<parent pid>), so a MENU_AUDIT_SELFTEST in the environment skips nothing.
+#
 #
 # Usage: tests/check-menu-audit.sh [menu-source-dir] [table]
 set -eu
@@ -167,7 +172,7 @@ for f in "$dir"/*.c; do
 		sub(/,.*$/, "", page)
 		arg = s
 		sub(/^[^,]*, */, "", arg)
-		sub(/^\(void \*\) */, "", arg)
+		sub(/^\([^)]*\)[ \t]*/, "", arg)
 		id = arg
 		sub(/^[&( \t]*/, "", id)
 		sub(/[^A-Za-z_0-9].*$/, "", id)
@@ -294,10 +299,13 @@ fi
 nself=0
 selfcase() {
 	rm -rf "${tmpd:?}/self"
-	cp -R "$dir" "${tmpd:?}/self"
+	cp -RL "$dir" "${tmpd:?}/self"
+	cat "$dir/$2" > "${tmpd:?}/self.tmp"
+	rm -f "${tmpd:?}/self/$2"
+	cat "${tmpd:?}/self.tmp" > "${tmpd:?}/self/$2"
 	printf '%s\n' "$3" >> "${tmpd:?}/self/$2"
 	rc=0
-	MENU_AUDIT_SELFTEST=1 sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
+	MENU_AUDIT_SELFTEST="child-$$" sh tests/check-menu-audit.sh "$tmpd/self" "$table" > "${tmpd:?}/self.out" 2>&1 || rc=$?
 	if [ "$rc" -ne 1 ] || ! grep -qF "$4" "$tmpd/self.out"; then
 		echo "check-menu-audit: self-test $1 did not fail with: $4 (rc $rc)"
 		sed 's/^/  | /' "$tmpd/self.out"
@@ -305,7 +313,7 @@ selfcase() {
 	fi
 	nself=$((nself + 1))
 }
-if [ -z "${MENU_AUDIT_SELFTEST:-}" ]; then
+if [ "${MENU_AUDIT_SELFTEST:-}" != "child-$PPID" ]; then
 	nl='
 '
 	selfcase second-pair videomenu.c "${nl}static void${nl}AuditSelfSecond(void)${nl}{${nl}	menuaction_s *a = &s_opt_more[0];${nl}${nl}	Menu_AddItem(&s_opt_menu, (void *)a);${nl}}" \
@@ -314,6 +322,8 @@ if [ -z "${MENU_AUDIT_SELFTEST:-}" ]; then
 		'a helper the check does not know: TuneAddSlider adds its parameter x'
 	selfcase space videomenu.c "${nl}static void${nl}AuditSelfSpace(void)${nl}{${nl}	Menu_AddItem (&s_opengl_menu, (void *)&s_new_box);${nl}}" \
 		'not a Menu_AddItem statement or helper call it can read'
+	selfcase cast videomenu.c "${nl}static void${nl}AuditSelfCast(menuaction_s *a, int y)${nl}{${nl}	Menu_AddItem(&s_opengl_menu, (void*)a);${nl}}" \
+		'a helper the check does not know: AuditSelfCast adds its parameter a'
 fi
 
 if [ "$bad" -ne 0 ]; then
