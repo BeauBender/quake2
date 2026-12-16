@@ -76,3 +76,29 @@ Green after it (commit ff4103dae): the same four `ok` lines and `yq2test: 4 test
 - `make client` and `make ios` build; the iOS simulator executable links `Key_DefaultPadBinds` (its `done`
   flag, so the `TARGET_OS_IPHONE` branch), `Key_PadDefaultsWrite` and `PadMap_TouchKeys`. The app was not run.
 - `grep -rn 'default_binds\|Touch_DefaultBind' src tests` is empty.
+
+## Round 1
+
+The review of d11abd6 left one Important finding (I1) and one note (N2).
+
+- **I1 (a), `PadMap_AutoWanted` removed.** It had no caller since FIX383 moved the judge into
+  `Key_PadDefaultsFill` (`keybind.c`). It, its declaration in `padmap.h` and its test `padmap_auto_wanted` are
+  gone. Of the test's three cases, the touch pad (`keybind_pad_autobind_fresh_gets_defaults`) and a binding of
+  the player's (`keybind_pad_autobind_own_binding_refused`) were already held against the real function;
+  `joy_autobind` off is now asserted in `keybind_pad_autobind_fresh_gets_defaults`: with it `0`, a physical
+  controller fills nothing. A mutant of `Key_PadDefaultsFill` that ignores `joy_autobind` makes that test
+  fail. The TASK333 runbook notes the three removed mutants. `git grep PadMap_AutoWanted -- src tests` is
+  empty.
+- **I1 (b), doc/020's controllers paragraph** now says what `Key_PadDefaultsFill` does: the judge reads the
+  person's own saved bindings, not the ones in effect; a button a server bound keeps the server's binding;
+  `joy_autobind` turns to `0` whether or not the defaults were written.
+- **N2, rule 7 of `tests/check-keyboard-sites.sh`.** `Key_DefaultPadBinds` (`cl_keyboard.c`) is compiled only
+  under `TARGET_OS_IPHONE`, so no unit test reaches it. The rule requires its body to hand
+  `PadMap_TouchKeys`'s list to `Key_PadDefaultsWrite` with `PADDEF_FIRST_START`, with no loop and no
+  `PadMap_Default` call of its own. Three mutants are refused: `first-start-autobind-rule`
+  (`PADDEF_AUTOBIND`), `first-start-null-keys` (`NULL` keys) and `first-start-own-loop` (a loop over
+  `PadMap_Default` after the call, refused by the loop clause alone).
+
+Proof: `make test`: `yq2test: 836 tests, 0 failed` (837 before, less `padmap_auto_wanted`; the lone `FAIL
+runner_expect_exit_signalled` line is the runner's self-test). `tests/check-keyboard-sites.sh`:
+`check-keyboard-sites: ok, 33 mutants refused` (30 before).
