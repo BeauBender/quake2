@@ -111,9 +111,8 @@
  * the pass-through, gives back the recorded disposition of each signal
  * this program changed, and the recorded mask but for TERM, which stays
  * unblocked, since it is how this program stops cmd (a TERM blocked there
- * would keep it waiting); a signal it never changed
- * (an ignored TTOU or QUIT, say) is never touched, and goes through exec as
- * it came.
+ * would keep it waiting); a signal it never changed (an ignored TTOU or
+ * QUIT, say) is never touched, and goes through exec as it came.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
