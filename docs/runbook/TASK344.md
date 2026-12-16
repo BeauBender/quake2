@@ -102,3 +102,31 @@ check-keyboard-sites: ok, 31 mutants refused
 ```
 
 `scripts/test.sh` was not run by the implementer of this round.
+
+## Round 2
+
+The review of `aac52db` found spec clean, one correctness Important item and a security note. Each fix is a commit
+of its own, in `tests/check-input-sites.sh`.
+
+- **Two rules looser than the header (correctness I1).** Rule 4 matched the Esc press and release without their
+  condition, so deleting `if (r == TOUCH_TAP_ESCAPE)` passed; it now requires the two `IN_KeyEvent(K_ESCAPE, ...)`
+  calls as the block of `if (<result> == TOUCH_TAP_ESCAPE)`. Rule 3 did not hold the loop's start or the index passed
+  to `GLimp_ButtonChanged`; it now requires `for (<i> = 0; ...` and `GLimp_ButtonChanged(..., <i>, false)`. New
+  mutants `hardware-key-escape-unconditional`, `pointer-from-second-button` and `pointer-releases-button-zero`; the
+  check of `aac52db` passes all three copies, this one refuses each by its own rule.
+- **Preprocessor conditionals (correctness N2).** Rule 7 refuses any `#if`, `#ifdef`, `#ifndef` or `#elif` in the
+  held bodies that is not one of the six guards they hold today, listed once in `$guards` and compared after comments
+  are removed and white space collapsed; `#if 0` is now one case of that rule. New mutant `hint-compiled-out` wraps
+  the mouse-touch hint in `#ifdef NEVER_DEFINED`. The header lists what rule 7 still does not catch, now including a
+  listed guard moved around a site and an `#else` branch of a listed guard.
+- **A decoy definition (security N1).** `body()` read the first column-0 `NAME(` line, so a copy of a held function
+  above the real one (under `#ifdef NEVER_DEFINED`, outside every body the rules read) became the body every rule
+  read. Rule 0 requires exactly one such line for each held function (`$held_fns`, which rule 7 reads too). New
+  mutant `decoy-above-real` adds a decoy `IN_TouchAttach` and blanks the real hint. A `grep` or `awk` error in rule 7
+  now fails the check, where `|| true` read it as no match.
+
+```
+check-input-sites: ok, 33 mutants refused
+```
+
+`scripts/test.sh` was not run by the implementer of this round.
