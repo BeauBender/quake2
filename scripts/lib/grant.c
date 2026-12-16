@@ -47,7 +47,7 @@
  * LOCK_EX) on a descriptor of this process, so the kernel frees it when
  * this process ends, however it ends (KILL included), with no pid read and
  * no ps. Every descriptor this program opens is opened close-on-exec, and
- * cmd is started with posix_spawn, so only this process holds the grant:
+ * cmd is started with fork and exec, so only this process holds the grant:
  * cmd, and anything that escapes from it, holds none of it.
  *
  * The guard. One file, "guard", is locked (LOCK_EX) for the whole of each
@@ -98,13 +98,22 @@
  * (N the count in force); it removes nothing, and prints nothing when
  * STATE is not there.
  *
- * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
- * SIGCHLD is set to its default, whatever was inherited, so neither an
- * inherited mask nor an inherited ignore can stop the timer or the wait for
- * cmd. TERM, HUP and INT (unless INT is ignored) are unblocked there too, so
- * an inherited mask cannot keep them from being sent on to cmd. An
- * inherited ignore on INT is kept, here and in cmd (the merge gate runs the
- * gate with INT ignored).
+ * Signals. At start-up, before it changes any, the disposition of every
+ * signal and the mask are recorded. Then SIGALRM (the timer) is unblocked
+ * and caught, SIGCHLD is set to its default and SIGPIPE is ignored,
+ * whatever was inherited, so neither an inherited mask nor an inherited
+ * ignore can stop the timer or the wait for cmd. TERM, HUP and INT are
+ * unblocked there too, so an inherited mask cannot keep them from being
+ * sent on to cmd. An inherited ignore on INT, TERM or HUP is kept: no
+ * handler is put over it (the merge gate runs the gate with INT ignored,
+ * and nohup ignores HUP). cmd starts with the signal state its caller gave
+ * this program (FIX313): one function, on the path that starts cmd and on
+ * the pass-through, gives back the recorded disposition of each signal
+ * this program changed, and the recorded mask but for TERM, which stays
+ * unblocked, since it is how this program stops cmd (a TERM blocked there
+ * would keep it waiting); a signal it never changed
+ * (an ignored TTOU or QUIT, say) is never touched, and goes through exec as
+ * it came.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
@@ -112,7 +121,7 @@
  * names another count than the holds of cpu units running now, or than
  * an older tree's call that waits for cpu units (it ends when they end);
  * 127 when cmd
- * cannot be run. INT (unless it was ignored), TERM and HUP are sent on to cmd as
+ * cannot be run. INT, TERM and HUP (each unless it was ignored) are sent on to cmd as
  * TERM once it runs; before that they end this program.
  *
  * Events, with --events FD, one line each: "waiting behind" or "waiting
@@ -130,15 +139,12 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-
-extern char **environ;
 
 #define GRANT_TICK_MS 200
 #define GRANT_MAXCPU 16
@@ -179,6 +185,10 @@ static int g_held[NRES * GRANT_MAXCPU];
 static int g_nheld;
 static volatile sig_atomic_t g_child;
 static volatile sig_atomic_t g_stop;
+/* the signal state this program was given (FIX313), and the signals it changed */
+static struct sigaction g_entry[NSIG];
+static sigset_t g_entry_mask;
+static sigset_t g_changed;
 
 static void
 ev(const char *fmt, ...)
@@ -531,6 +541,72 @@ on_stop(int sig)
 	{
 		kill(g_child, SIGTERM);
 	}
+}
+
+/* records the state of every signal, before this program changes any */
+static void
+signals_record(void)
+{
+	int i;
+
+	sigprocmask(SIG_BLOCK, NULL, &g_entry_mask);
+	sigemptyset(&g_changed);
+	for (i = 1; i < NSIG; i++)
+	{
+		sigaction(i, NULL, &g_entry[i]);
+	}
+}
+
+/* was sig ignored when this program started */
+static int
+ignored(int sig)
+{
+	return g_entry[sig].sa_handler == SIG_IGN;
+}
+
+/* sets sig's disposition for this program, and marks it changed */
+static void
+signal_set(int sig, void (*handler)(int))
+{
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = handler;
+	sigaction(sig, &sa, NULL);
+	sigaddset(&g_changed, sig);
+}
+
+/* sends sig on to cmd, unless it was ignored on entry: no handler over an inherited ignore */
+static void
+signal_stop(int sig)
+{
+	if (!ignored(sig))
+	{
+		signal_set(sig, on_stop);
+	}
+}
+
+/*
+ * the command's signal state, on both paths (the start of cmd and the
+ * pass-through): each signal this program changed as it was on entry, and
+ * the mask it was given but for TERM, which stays unblocked, since it is
+ * how this program stops cmd; a signal it never changed is never touched
+ */
+static void
+signals_for_cmd(void)
+{
+	sigset_t mask = g_entry_mask;
+	int i;
+
+	for (i = 1; i < NSIG; i++)
+	{
+		if (sigismember(&g_changed, i) == 1)
+		{
+			sigaction(i, &g_entry[i], NULL);
+		}
+	}
+	sigdelset(&mask, SIGTERM);
+	sigprocmask(SIG_SETMASK, &mask, NULL);
 }
 
 /* the tick: SIGALRM every GRANT_TICK_MS while on, which cuts a blocked flock short */
@@ -1040,13 +1116,11 @@ main(int argc, char **argv)
 	const char *label = "", *t;
 	long long seq = 0, deadline, since;
 	long wait_s = 3600;
-	int need = 0, held, i, k, sfd, tfd, hfd, first = 1, status, cpu_given = 0, cpu_mine = 0, idle = 1, show = 0, int_ign;
+	int need = 0, held, i, k, sfd, tfd, hfd, first = 1, status, cpu_given = 0, cpu_mine = 0, idle = 1, show = 0;
 	size_t dl;
 	unsigned char rnd[8];
-	struct sigaction sa, old;
-	posix_spawnattr_t at;
-	sigset_t none, all, unblk;
-	pid_t pid;
+	sigset_t all, unblk, was;
+	pid_t pid = -1;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
@@ -1126,21 +1200,16 @@ main(int argc, char **argv)
 		cpu_mine = g_res[3].count;
 	}
 
-	/* the signals, whatever was inherited; an ignored INT stays ignored */
-	signal(SIGPIPE, SIG_IGN);
-	signal(SIGCHLD, SIG_DFL);
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = on_tick;
-	sigaction(SIGALRM, &sa, NULL);
-	int_ign = sigaction(SIGINT, NULL, &old) == 0 && old.sa_handler == SIG_IGN;
+	/* the signals, whatever was inherited, once what was inherited is recorded for cmd */
+	signals_record();
+	signal_set(SIGPIPE, SIG_IGN);
+	signal_set(SIGCHLD, SIG_DFL);
+	signal_set(SIGALRM, on_tick);
 	sigemptyset(&unblk);
 	sigaddset(&unblk, SIGALRM);
 	sigaddset(&unblk, SIGTERM);
 	sigaddset(&unblk, SIGHUP);
-	if (int_ign == 0)
-	{
-		sigaddset(&unblk, SIGINT);
-	}
+	sigaddset(&unblk, SIGINT);
 	sigprocmask(SIG_UNBLOCK, &unblk, NULL);
 	deadline = now_ms() + wait_s * 1000;
 
@@ -1156,6 +1225,7 @@ main(int argc, char **argv)
 		if ((need & ~expand(held)) == 0)
 		{
 			ev("passthrough %s", words(need, w, sizeof(w)));
+			signals_for_cmd();
 			execvp(argv[0], argv);
 			die(127, "cannot run the command");
 		}
@@ -1245,34 +1315,31 @@ main(int argc, char **argv)
 	ev("granted %s", words(need, w, sizeof(w)));
 
 	setenv("GRANT_TOKEN", tok, 1);
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_handler = on_stop;
-	if (!int_ign)
-	{
-		sigaction(SIGINT, &sa, NULL);
-	}
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGHUP, &sa, NULL);
-	sigemptyset(&none);
+	signal_stop(SIGINT);
+	signal_stop(SIGTERM);
+	signal_stop(SIGHUP);
+	/*
+	 * cmd: every signal blocked from before the fork until its pid is
+	 * known here, so a stop that comes meanwhile is sent on to it, and in
+	 * cmd until its signal state is set
+	 */
 	sigfillset(&all);
-	sigdelset(&all, SIGKILL);
-	sigdelset(&all, SIGSTOP);
-	if (int_ign)
+	sigprocmask(SIG_BLOCK, &all, &was);
+	if (!g_stop && (pid = fork()) == 0)
 	{
-		sigdelset(&all, SIGINT);
+		signals_for_cmd();
+		execvp(argv[0], argv);
+		dprintf(2, "grant: cannot run the command\n");
+		_exit(127);
 	}
-	posix_spawnattr_init(&at);
-	posix_spawnattr_setsigmask(&at, &none);
-	posix_spawnattr_setsigdefault(&at, &all);
-	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-	status = 127;
-	if (!g_stop && posix_spawnp(&pid, argv[0], NULL, &at, argv, environ) == 0)
+	if (pid > 0)
 	{
 		g_child = pid;
-		if (g_stop)
-		{
-			kill(pid, SIGTERM);
-		}
+	}
+	sigprocmask(SIG_SETMASK, &was, NULL);
+	status = 127;
+	if (pid > 0)
+	{
 		(void)holder_write(hfd, need, pid, since, lab);
 		while (waitpid(pid, &status, 0) < 0)
 		{
