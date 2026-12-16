@@ -437,42 +437,73 @@ lists_ok()
 {
 	[ "$(jq_list "$1" "$2")" = "$(settings=$1 list "$2")" ]
 }
+# json_ok <file>: status 0 when python3 parses <file> as JSON.
+json_ok()
+{
+	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" > /dev/null 2>&1
+}
 deny_ok "$settings" || fail "permissions.deny as jq reads it in $settings is not an array equal to the list pinned in $deny_pin (a duplicate \"deny\" key?)"
 lists_ok "$settings" allow || fail "permissions.allow as jq reads it in $settings differs from the list read above (a duplicate \"allow\" key?)"
-# dup_deny <value> <out>: a copy of $settings with a second "deny": <value> after the real one.
-dup_deny()
+command -v python3 > /dev/null 2>&1 || fail "python3 is needed to parse $settings strictly"
+json_ok "$settings" || fail "$settings is not valid JSON"
+
+# Self-cases on copies of $settings, each built at one anchor.
+# at_anchor <in> <line> <out>: <in> with <line> inserted before its one line
+# "  }," (the end of "permissions"), so a key on <line> comes after the real
+# one; jq must still read the copy. The anchor on no line or on more than
+# one fails, so a change of layout cannot make a case insert twice or not
+# at all.
+at_anchor()
 {
-	DUP=$1 awk '!done && $0 == "    ]" { print "    ], \"deny\": " ENVIRON["DUP"]; done = 1; next } { print }' "$settings" > "$2" ||
-		fail "awk failed"
-	jq -e . "$2" > /dev/null 2>&1 || fail "selftest: $2 is not valid JSON"
+	n=$(grep -c '^  },$' "$1") || n=0
+	[ "$n" -eq 1 ] || fail "selftest anchor not found: \"  },\" is on $n lines of $1, not one"
+	INS=$2 awk '$0 == "  }," { print ENVIRON["INS"] } { print }' "$1" > "$3" || fail "awk failed"
+	jq -e . "$3" > /dev/null 2>&1 || fail "selftest: $3 is not valid JSON to jq"
 }
-# Self-cases on copies: a second key after the real one is refused. The last
-# two values decode, element by element and quoted as list() quotes them, to
-# the pinned rules' lines, so a check that compares text lines rather than
-# JSON values passes them.
-dup_deny '[]' "${tmp:?}/dupdeny.json"
-! deny_ok "${tmp:?}/dupdeny.json" || fail "selftest: a duplicate, empty deny key was accepted"
-smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$deny_pin") ||
-	fail "cannot read $deny_pin"
-obj=$(awk 'BEGIN { printf "{" } NR > 1 { printf ", " } { printf "\"%d\": \"%s\"", NR - 1, $0 } END { printf "}" }' "$deny_pin") ||
-	fail "cannot read $deny_pin"
-dup_deny "$smug" "${tmp:?}/dupsmug.json"
-dup_deny "$obj" "${tmp:?}/dupobj.json"
-for f in "${tmp:?}/dupsmug.json" "${tmp:?}/dupobj.json"; do
-	[ "$(jq_list "$f" deny)" = "$(sed 's/.*/"&"/' "$deny_pin")" ] ||
-		fail "selftest: $f does not decode to the pinned rules' text"
+printf '%s\n' '{' '  "a": {' '  },' '  "b": {' '  },' '  "c": 1' '}' > "${tmp:?}/two.json"
+printf '{}\n' > "${tmp:?}/none.json"
+for f in two none; do
+	out=$( (at_anchor "${tmp:?}/$f.json" '    , "x": 1' "${tmp:?}/$f.out") 2>&1) &&
+		fail "selftest: the anchor was taken in $f.json"
+	case $out in
+	*"selftest anchor not found"*) ;;
+	*) fail "selftest: $f.json: expected \"selftest anchor not found\", got: $out" ;;
+	esac
 done
-jq -e '.permissions.deny | type == "array" and length == 1' "${tmp:?}/dupsmug.json" > /dev/null ||
-	fail "selftest: dupsmug.json is not a one-element deny array"
-jq -e '.permissions.deny | type == "object"' "${tmp:?}/dupobj.json" > /dev/null ||
-	fail "selftest: dupobj.json is not an object deny"
-! deny_ok "${tmp:?}/dupsmug.json" || fail "selftest: a duplicate deny key of one element with newlines was accepted"
-! deny_ok "${tmp:?}/dupobj.json" || fail "selftest: a duplicate deny key holding an object of strings was accepted"
-sed 's/^    \],$/    ], "allow": [],/' "$settings" > "${tmp:?}/dupallow.json" || fail "sed failed"
-cmp -s "$settings" "${tmp:?}/dupallow.json" && fail "selftest: the duplicate allow key was not added"
-! lists_ok "${tmp:?}/dupallow.json" allow || fail "selftest: a duplicate allow key was accepted"
-if command -v python3 > /dev/null 2>&1; then
-	python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$settings" ||
-		fail "$settings is not valid JSON"
-fi
+# A second key after the real one is refused, for each list: an empty
+# array; one element with newlines in it; an object of strings. The last
+# two decode, element by element and quoted as list() quotes them, to the
+# pinned rules' lines, so a check that compares text lines rather than JSON
+# values passes them.
+for key in deny allow; do
+	[ "$key" = deny ] && p=$deny_pin || p=$pin
+	smug=$(awk 'BEGIN { printf "[\"" } NR > 1 { printf "\\\"\\n\\\"" } { printf "%s", $0 } END { printf "\"]" }' "$p") ||
+		fail "cannot read $p"
+	obj=$(awk 'BEGIN { printf "{" } NR > 1 { printf ", " } { printf "\"%d\": \"%s\"", NR - 1, $0 } END { printf "}" }' "$p") ||
+		fail "cannot read $p"
+	at_anchor "$settings" "    , \"$key\": []" "${tmp:?}/dup$key.json"
+	at_anchor "$settings" "    , \"$key\": $smug" "${tmp:?}/smug$key.json"
+	at_anchor "$settings" "    , \"$key\": $obj" "${tmp:?}/obj$key.json"
+	for f in "${tmp:?}/smug$key.json" "${tmp:?}/obj$key.json"; do
+		[ "$(jq_list "$f" "$key")" = "$(sed 's/.*/"&"/' "$p")" ] ||
+			fail "selftest: $f does not decode to the pinned rules' text"
+	done
+	jq -e --arg k "$key" '.permissions[$k] | type == "array" and length == 1' "${tmp:?}/smug$key.json" > /dev/null ||
+		fail "selftest: smug$key.json is not a one-element $key array"
+	jq -e --arg k "$key" '.permissions[$k] | type == "object"' "${tmp:?}/obj$key.json" > /dev/null ||
+		fail "selftest: obj$key.json is not an object $key"
+	for c in dup smug obj; do
+		if [ "$key" = deny ]; then
+			! deny_ok "${tmp:?}/$c$key.json" || fail "selftest: a duplicate $key key ($c) was accepted"
+		else
+			! lists_ok "${tmp:?}/$c$key.json" allow || fail "selftest: a duplicate $key key ($c) was accepted"
+		fi
+	done
+done
+# A bare NaN, Infinity or -Infinity, which jq reads as a number and
+# ECMAScript's JSON.parse refuses, is refused.
+for v in NaN Infinity -Infinity; do
+	at_anchor "$settings" "    , \"x\": $v" "${tmp:?}/const.json"
+	! json_ok "${tmp:?}/const.json" || fail "selftest: a bare $v in a copy of $settings was accepted"
+done
 echo "$me: ok"
