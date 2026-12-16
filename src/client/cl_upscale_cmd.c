@@ -389,6 +389,11 @@ CL_UpscaleStepWrite(void *ctx, const char *path, const unsigned char *data,
 	return CL_UpscaleWriteFile(path, data, len);
 }
 
+/* the run's lines the menu's page shows after its end text (CL_UpscaleLast):
+   the first file's reason the console got, and the backend's fallback */
+static char upscale_first[MAX_OSPATH + 128];
+static char upscale_fallback[MAX_OSPATH + 512];
+
 static void
 CL_UpscaleStepSay(void *ctx, int developer, const char *path,
 		const char *text)
@@ -402,6 +407,13 @@ CL_UpscaleStepSay(void *ctx, int developer, const char *path,
 	else
 	{
 		Com_Printf("upscale_textures: %s: %s\n", path, text);
+
+		/* the later ones are counted in the summary */
+		if (!upscale_first[0])
+		{
+			snprintf(upscale_first, sizeof(upscale_first),
+				"upscale_textures: %s: %s\n", path, text);
+		}
 	}
 }
 
@@ -550,6 +562,10 @@ CL_UpscaleRunEnded(void *ctx)
 		Q_strlcat(upscale_last, UPSCALE_SAY_SHOW, sizeof(upscale_last));
 	}
 
+	/* after the end text, which stays whole: a cut falls in these */
+	Q_strlcat(upscale_last, upscale_fallback, sizeof(upscale_last));
+	Q_strlcat(upscale_last, upscale_first, sizeof(upscale_last));
+
 	/* quitting already: nothing to queue */
 	if (cur->quit && (upscale_run.how != UPSCALE_END_QUIT))
 	{
@@ -633,7 +649,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	const char *colormap = "pics/colormap.pcx";
 	const unsigned char *palette;
 	unsigned char *raw = NULL;
-	char line[MAX_OSPATH + 512], reason[192];
+	char reason[192];
 	upscale_run_calls_t calls = { CL_UpscaleRunOne, CL_UpscaleRunEnded,
 		CL_UpscaleRunClock, &upscale_cur };
 	upscale_world_t world;
@@ -708,12 +724,14 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 		}
 	}
 
-	backend = CL_UpscaleChooseBackend(backend, supported, reason, line,
-		sizeof(line));
+	/* this run's own lines: the chooser empties the fallback first */
+	upscale_first[0] = '\0';
+	backend = CL_UpscaleChooseBackend(backend, supported, reason,
+		upscale_fallback, sizeof(upscale_fallback));
 
-	if (line[0])
+	if (upscale_fallback[0])
 	{
-		Com_Printf("%s", line);
+		Com_Printf("%s", upscale_fallback);
 	}
 
 	memset(&n, 0, sizeof(n));
