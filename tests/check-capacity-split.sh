@@ -10,7 +10,18 @@
 #   - --last and --range pick the merges they name;
 #   - a card with no kind: or no origin: exits non-zero naming PR and card;
 #   - a PR naming no card exits non-zero naming the PR;
-#   - a mutant that guesses a class for an unlabelled card must be caught.
+#   - a mutant that guesses a class for an unlabelled card must be caught;
+#   - a kind: the table does not class (kind:decision, even with
+#     origin:review), two kind: labels, and an origin: not in the live label
+#     set are refused; a mutant without the unclassed refusal must be caught;
+#   - a card id at the start of the title wins over the body, and the body's
+#     keyword needs a word boundary ("prefixes #13" is not "fixes #13");
+#   - --range is a merge-time window: an older-numbered PR merged inside it
+#     is included;
+#   - with no fixture, a gh shim that prints one page and fails ends the run
+#     with exit 2 and no split;
+#   - a TERM during a gh call ends the run with 143 and no scratch left
+#     (skipped when TERM is ignored on entry, as a gate may start it).
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,16 +32,44 @@ fail=0
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capacity-split-check.XXXXXX") || exit 1
 trap 'rm -rf "${tmp:?}"' EXIT HUP INT TERM
 
+# The gh shim: it logs every call; with GH_FIXTURE unset it fails (exit 99).
+# With GH_FIXTURE set it serves the recorded files for the endpoint, applies
+# --jq as gh does, and GH_MODE=pagefail makes the pulls call fail after its
+# page, GH_MODE=term sends TERM to its caller.
 mkdir -p "${tmp:?}/bin"
-printf '#!/bin/sh\necho called >> "%s/gh-called"\nexit 99\n' "$tmp" > "${tmp:?}/bin/gh"
+printf '%s\n' '#!/bin/sh' \
+	"echo called >> \"$tmp/gh-called\"" \
+	'[ -n "${GH_FIXTURE:-}" ] || exit 99' \
+	'[ "${GH_MODE:-}" = term ] && { kill -TERM "$PPID"; exit 0; }' \
+	'ep=""; jqx=""' \
+	'while [ $# -gt 0 ]; do' \
+	'	case $1 in' \
+	'	api|--paginate) ;;' \
+	'	--jq) jqx=$2; shift ;;' \
+	'	-*) ;;' \
+	'	*) [ -n "$ep" ] || ep=$1 ;;' \
+	'	esac' \
+	'	shift' \
+	'done' \
+	'case $ep in' \
+	'*labels=id:*) x=${ep#*labels=id:}; f=labelled-${x%%&*}.json ;;' \
+	'*/labels*) f=labels.json ;;' \
+	'*/pulls\?*) f=pulls.json ;;' \
+	'*/issues/*) f=issue-${ep##*/}.json ;;' \
+	'repos/*) f=repo.json ;;' \
+	'*) exit 98 ;;' \
+	'esac' \
+	'if [ -n "$jqx" ]; then jq -r "$jqx" < "$GH_FIXTURE/$f"; else cat "$GH_FIXTURE/$f"; fi' \
+	'case $ep in */pulls\?*) [ "${GH_MODE:-}" = pagefail ] && exit 1 ;; esac' \
+	'exit 0' > "${tmp:?}/bin/gh"
 chmod +x "${tmp:?}/bin/gh"
 
 bad() { echo "$me: FAIL: $*"; fail=1; }
 
 # mkfix <dir>: ten merges. Cards: C1..C7 feature, C8 fix, C9 and C10 follow-up.
-# #101..#103 close by body, #104 names its card in the body "Part of", #105 by
-# the title alone; one closed-unmerged PR and one merge to another branch
-# that must be ignored.
+# #101..#103 close by body, #104 names its card in the body "Part of", #105 to
+# #110 by the title; one closed-unmerged PR and one merge to another branch
+# that must be ignored. labels.json is the repository's label set.
 mkfix() {
 	d=$1
 	mkdir -p "${d:?}"
@@ -46,7 +85,8 @@ mkfix() {
 			*) body="Closes #$((200 + i))" ;;
 			esac
 			[ $i -eq 1 ] || printf ','
-			printf '{"number":%d,"merged_at":"2026-12-01T00:%02d:00Z","base":{"ref":"main"},"title":"C%d: title %d","body":"%s"}' "$pr" "$i" "$i" "$i" "$body"
+			case $i in [1-4]) title="title $i" ;; *) title="C$i: title $i" ;; esac
+			printf '{"number":%d,"merged_at":"2026-12-01T00:%02d:00Z","base":{"ref":"main"},"title":"%s","body":"%s"}' "$pr" "$i" "$title" "$body"
 			i=$((i + 1))
 		done
 		printf ',{"number":150,"merged_at":null,"base":{"ref":"main"},"title":"X1: closed","body":"Closes #299"}'
@@ -65,6 +105,7 @@ mkfix() {
 		printf '[{"labels":[%s]}]\n' "$lab" > "${d:?}/labelled-C$i.json"
 		i=$((i + 1))
 	done
+	printf '[{"name":"origin:owner"},{"name":"origin:ci"},{"name":"origin:review"},{"name":"kind:fix"}]\n' > "${d:?}/labels.json"
 }
 
 # run <script> <fixture dir> <args...>: sets rc and out (stdout and stderr).
@@ -125,13 +166,77 @@ run "$script" "$nocard" --last 10
 # 6. the mutant: a script that guesses a class for an unlabelled card must be
 # caught by case 4's assertion.
 mut=${tmp:?}/capacity-split-mutant.sh
-sed -e 's/^\tif \[ "\$haskind" -eq 0 \] || \[ "\$hasorigin" -eq 0 \]; then$/\tif false; then/' \
+sed -e 's/^\tif \[ -n "\$why" \]; then$/\tif false; then/' \
 	-e 's/^\tclass=""$/\tclass=fix/' "$script" > "$mut"
 chmod +x "$mut"
 cmp -s "$script" "$mut" && bad "the guessing mutant is the script itself"
 run "$mut" "$unl" --last 10
 [ "$rc" -eq 0 ] || bad "the guessing mutant did not guess (rc=$rc): $out"
 if check_unlabelled "$mut"; then bad "the guessing mutant was not refused: the check cannot tell"; fi
+
+# 7. unclassed and conflicting labels are refused, naming PR and card.
+cls=${tmp:?}/cls
+mkfix "$cls"
+check_refused() { # <script> <label json list> <what> -> 0 when refused as it must
+	nolabel "$cls" 203 "$2"
+	run "$1" "$cls" --last 10
+	[ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'PR #103' && printf '%s\n' "$out" | grep -q 'C3' && ! printf '%s\n' "$out" | grep -q '^due:'
+}
+decision='{"name":"id:C3"},{"name":"kind:decision"},{"name":"origin:review"}'
+check_refused "$script" "$decision" || bad "kind:decision with origin:review was not refused (rc=$rc): $out"
+check_refused "$script" '{"name":"id:C3"},{"name":"kind:feature"},{"name":"kind:fix"},{"name":"origin:owner"}' ||
+	bad "a card with two kind: labels was not refused (rc=$rc): $out"
+check_refused "$script" '{"name":"id:C3"},{"name":"kind:feature"},{"name":"origin:nowhere"}' ||
+	bad "an origin: not in the label set was not refused (rc=$rc): $out"
+mut2=${tmp:?}/capacity-split-mutant2.sh
+sed '/the unclassed refusal/d' "$script" > "$mut2"
+chmod +x "$mut2"
+cmp -s "$script" "$mut2" && bad "the unclassed-refusal mutant is the script itself"
+if check_refused "$mut2" "$decision"; then bad "the mutant without the unclassed refusal was not caught"; fi
+
+# 8. the title's card id wins, and "prefixes #13" is no keyword.
+ttl=${tmp:?}/ttl
+mkfix "$ttl"
+jq -c '. + [{"number":111,"merged_at":"2026-12-01T00:11:00Z","base":{"ref":"main"},"title":"T2: b","body":"This prefixes #13 in names. Closes #12"}]' \
+	"${good:?}/pulls.json" > "${ttl:?}/pulls.json"
+printf '[{"labels":[{"name":"id:T2"},{"name":"kind:feature"},{"name":"origin:owner"}]}]\n' > "${ttl:?}/labelled-T2.json"
+printf '{"labels":[{"name":"id:X12"},{"name":"kind:fix"},{"name":"origin:ci"}]}\n' > "${ttl:?}/issue-12.json"
+printf '{"labels":[{"name":"id:X13"},{"name":"kind:fix"},{"name":"origin:ci"}]}\n' > "${ttl:?}/issue-13.json"
+run "$script" "$ttl" --last 1
+{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'PR #111  T2  feature'; } || bad "PR #111 was not classed by its title card T2 (rc=$rc): $out"
+printf '%s\n' '{"number":112,"merged_at":"2026-12-01T00:12:00Z","base":{"ref":"main"},"title":"b","body":"This prefixes #13 in names. Closes #12"}' > "${tmp:?}/p112"
+jq -c --slurpfile p "${tmp:?}/p112" '. + $p' "${ttl:?}/pulls.json" > "${tmp:?}/pulls" && mv "${tmp:?}/pulls" "${ttl:?}/pulls.json"
+run "$script" "$ttl" --last 1
+{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'PR #112  X12  fix'; } || bad "PR #112 was not classed by Closes #12 (rc=$rc): $out"
+
+# 9. --range is a merge-time window: #90, merged between #102 and #103, is in.
+rng=${tmp:?}/rng
+mkfix "$rng"
+jq -c '. + [{"number":90,"merged_at":"2026-12-01T00:02:30Z","base":{"ref":"main"},"title":"C1: late","body":""}]' \
+	"${good:?}/pulls.json" > "${rng:?}/pulls.json"
+run "$script" "$rng" --range 101..104
+{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'merges: 5' && printf '%s\n' "$out" | grep -qx 'PR #90  C1  feature'; } ||
+	bad "--range 101..104 did not include #90, merged inside the window (rc=$rc): $out"
+
+# 10. with no fixture, gh failing after one page ends the run: exit 2, no split.
+out=$(PATH="${tmp:?}/bin:$PATH" GH_FIXTURE=$good GH_MODE=pagefail "$script" --repo fixture/repo --last 10 2>&1)
+rc=$?
+{ [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q 'capacity-split: gh api failed' && ! printf '%s\n' "$out" | grep -q '^due:'; } ||
+	bad "a failed paginated gh call was not refused (rc=$rc): $out"
+out=$(PATH="${tmp:?}/bin:$PATH" GH_FIXTURE=$good "$script" --repo fixture/repo --last 10 2>&1)
+rc=$?
+{ [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qx 'due: fix'; } || bad "the gh shim run without failure did not give the split (rc=$rc): $out"
+
+# 11. a TERM during a gh call: exit 143 and the scratch directory removed.
+if sh -c 'kill -TERM $$; exit 0' 2>/dev/null; then
+	echo "$me: skip: TERM is ignored here, the trap case cannot run"
+else
+	mkdir -p "${tmp:?}/td"
+	out=$(PATH="${tmp:?}/bin:$PATH" TMPDIR="${tmp:?}/td" GH_FIXTURE=$good GH_MODE=term "$script" --repo fixture/repo 2>&1)
+	rc=$?
+	[ "$rc" -eq 143 ] || bad "TERM did not end the run with 143 (rc=$rc): $out"
+	[ -z "$(ls -A "${tmp:?}/td")" ] || bad "TERM left the scratch directory: $(ls -A "${tmp:?}/td")"
+fi
 
 [ "$fail" -eq 0 ] && echo "$me: ok"
 exit "$fail"
