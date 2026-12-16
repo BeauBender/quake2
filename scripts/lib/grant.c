@@ -109,10 +109,12 @@
  * and nohup ignores HUP). cmd starts with the signal state its caller gave
  * this program (FIX313): one function, on the path that starts cmd and on
  * the pass-through, gives back the recorded disposition of each signal
- * this program changed, and the recorded mask but for TERM, which stays
- * unblocked, since it is how this program stops cmd (a TERM blocked there
- * would keep it waiting); a signal it never changed (an ignored TTOU or
- * QUIT, say) is never touched, and goes through exec as it came.
+ * this program changed, and the recorded mask; on the path that starts
+ * cmd alone TERM stays unblocked, since it is how this program stops cmd
+ * (a TERM blocked there would keep it waiting), while a passed-through
+ * cmd, which this program never stops, gets the mask exactly as it came.
+ * A signal it never changed (an ignored TTOU or QUIT, say) is never
+ * touched, and goes through exec as it came.
  *
  * Status: cmd's own (128+n when signal n ended it); 64 for a usage error;
  * 69 for a refused nested call; 70 when the state cannot be used; 75 when
@@ -590,13 +592,14 @@ signal_stop(int sig)
 }
 
 /*
- * the command's signal state, on both paths (the start of cmd and the
- * pass-through): each signal this program changed as it was on entry, and
- * the mask it was given but for TERM, which stays unblocked, since it is
- * how this program stops cmd; a signal it never changed is never touched
+ * the command's signal state, on both paths (spawn 1 for the start of
+ * cmd, 0 for the pass-through): each signal this program changed as it
+ * was on entry, and the mask it was given; on the start of cmd alone TERM
+ * stays unblocked, since it is how this program stops cmd. A signal it
+ * never changed is never touched
  */
 static void
-signals_for_cmd(void)
+signals_for_cmd(int spawn)
 {
 	sigset_t mask = g_entry_mask;
 	int i;
@@ -608,7 +611,10 @@ signals_for_cmd(void)
 			sigaction(i, &g_entry[i], NULL);
 		}
 	}
-	sigdelset(&mask, SIGTERM);
+	if (spawn)
+	{
+		sigdelset(&mask, SIGTERM);
+	}
 	sigprocmask(SIG_SETMASK, &mask, NULL);
 }
 
@@ -1228,7 +1234,7 @@ main(int argc, char **argv)
 		if ((need & ~expand(held)) == 0)
 		{
 			ev("passthrough %s", words(need, w, sizeof(w)));
-			signals_for_cmd();
+			signals_for_cmd(0);
 			execvp(argv[0], argv);
 			die(127, "cannot run the command");
 		}
@@ -1330,7 +1336,7 @@ main(int argc, char **argv)
 	sigprocmask(SIG_BLOCK, &all, &was);
 	if (!g_stop && (pid = fork()) == 0)
 	{
-		signals_for_cmd();
+		signals_for_cmd(1);
 		execvp(argv[0], argv);
 		dprintf(2, "grant: cannot run the command\n");
 		_exit(127);

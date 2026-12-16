@@ -101,8 +101,10 @@
 #               quit-kept       the same for QUIT
 #               passthrough-signals  a command the grant starts and one a
 #                               nested call passes through both get their
-#                               caller's ignored set and mask (USR1
-#                               blocked; PIPE not ignored)
+#                               caller's ignored set and mask (USR1 and
+#                               TERM blocked; PIPE not ignored), but for
+#                               TERM, unblocked in the started command
+#                               alone
 #               dir-link        a state directory given as a link is refused
 #               status          --status lists the holder (pid, command pid,
 #                               since) and the live waiters in queue order,
@@ -779,15 +781,21 @@ c_hup_kept() {
 	end 1
 }
 
-# the caller's state (USR1 blocked), as its own probe sees it; then that of
-# a command the grant starts, and of one a nested call passes through
+# the caller's state (USR1 and TERM blocked), as its own probe sees it;
+# then that of a command the grant starts, which is the caller's but for
+# TERM, unblocked (_e, a caller that blocks USR1 alone), and of one a
+# nested call passes through, which is its caller's own: TERM blocked
+# (blocked again in the outer command, which the outer grant started with
+# TERM unblocked)
 c_passthrough_signals() {
-	_c=$("$LH" sig block-USR1 "$LH" state < /dev/null)
-	_s=$("$LH" sig block-USR1 "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- "$LH" state < /dev/null)
-	_p=$("$LH" sig block-USR1 "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- \
-		"$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" --events 3 -- "$LH" state 3> "${cd:?}/pt" < /dev/null)
+	_c=$("$LH" sig block-USR1 "$LH" sig block-TERM "$LH" state < /dev/null)
+	_e=$("$LH" sig block-USR1 "$LH" state < /dev/null)
+	_s=$("$LH" sig block-USR1 "$LH" sig block-TERM "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- "$LH" state < /dev/null)
+	_p=$("$LH" sig block-USR1 "$LH" sig block-TERM "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" -- \
+		"$LH" sig block-TERM "$G" --dir "${cd:?}/state" --needs display --wait "$BOUND" --events 3 -- "$LH" state 3> "${cd:?}/pt" < /dev/null)
 	[ "$(cat "${cd:?}/pt")" = "passthrough display" ] || bad "the nested call was not passed through ($(cat "$cd/pt"))"
-	[ -n "$_c" ] && [ "$_s" = "$_c" ] || bad "a command the grant started did not get its caller's signal state (caller '$_c', command '$_s')"
+	[ -n "$_c" ] && [ -n "$_e" ] && [ "$_c" != "$_e" ] || bad "the probe did not see TERM blocked (caller '$_c', without TERM '$_e')"
+	[ "$_s" = "$_e" ] || bad "a command the grant started did not get its caller's signal state, TERM unblocked (caller '$_c', command '$_s', want '$_e')"
 	[ "$_p" = "$_c" ] || bad "a passed-through command did not get its caller's signal state (caller '$_c', command '$_p')"
 }
 
@@ -1196,7 +1204,7 @@ if [ -z "$mskip" ]; then
 	mutant hup-caught hup-kept "a call started with HUP ignored put a handler over it" \
 		's/^	signal_stop(SIGHUP);$/	signal_set(SIGHUP, on_stop);/'
 	mutant passthrough-raw passthrough-signals "a passed-through command did not get its caller's signal state" \
-		'/ev("passthrough/,/execvp/s/^			signals_for_cmd();$/			(void)0;/'
+		'/ev("passthrough/,/execvp/s/^			signals_for_cmd(0);$/			(void)0;/'
 	mutant dir-follow dir-link "a state directory given as a symbolic link was not refused" \
 		's/^	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) < 0)$/	if ((g_dfd = open(g_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) < 0)/'
 	mutant status-dead status "--status listed a dead ticket or holder file" \
