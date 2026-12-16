@@ -302,6 +302,7 @@ void Key_AddBindingText(int key, const char *text);
 void Key_UnbindAll(void);
 void Key_WriteBindingLines(FILE *f);
 void Key_FreeBindings(void);
+void Key_PadDefaultsFill(qboolean physical);
 void Key_MarkAllUp(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);
