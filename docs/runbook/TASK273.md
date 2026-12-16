@@ -42,15 +42,15 @@ directory as `rs.py`. Nothing is installed or built. With no `python3` the check
 
   So a copy with renamed locals hashes the same, and a copy that calls another function or uses another constant
   does not.
-- **Hashes:** a body of 4 or more statements is hashed whole (230 today). Every run of 8 consecutive statements of
-  any body is hashed too (1818 today), so a block copied into a larger function is found.
+- **Hashes:** a body of 4 or more statements is hashed whole (246 today). Every run of 8 consecutive statements of
+  any body is hashed too (1759 today), so a block copied into a larger function is found.
 - **Parameters:** two equal hashes count only when every parameter they use has the same place in both
   signatures. So `f(a, b)` and the same text with `a` and `b` swapped in the signature are no pair, while a copy
   with renamed parameters is. The places are compared only when the two parameter lists are the same but for the
   names. Under a list that differs in its types or by an added parameter, the texts count whatever the places are:
   a block copied into another function finds its names at other places, or as locals. Comparing every place always
-  would drop 18 of the 44 listed pairs (measured). With the rule as it is, 44 pairs are found, the same ones, none
-  gone and none added.
+  would drop 18 of the 44 listed pairs (measured when the check came in). With the rule as it is, 41 pairs are found
+  today (44 when the check came in, the same ones, none gone and none added by the rule).
 - **Pairs:** such a hash met in two places is a pair `<file>:<function> = <file>:<function>`. A pair inside one
   function is possible too: the same run twice. Every pair must be on `dup_known` with its reason, and every listed
   pair must still be found. `dup_known` must hold exactly `dup_cap` lines. `dup_cap` is lowered with each line
@@ -63,6 +63,7 @@ What it misses, by design:
 - a copy with one statement changed in every run of 8 (a body below 4 statements is not hashed whole);
 - a copy whose calls or constants differ;
 - a function inside a struct;
+- a copy that writes a struct's member where the other writes a local (`s.cls = ...` against `cls = ...`);
 - a copy of a body, or of a run, between two functions of one parameter list with the places reordered, where
   the text is the same: the places are compared, so it is no pair (the swapped-parameter controls hold this);
 - a second copied block between two functions already listed as a pair: the list is per pair, not per hash, so
@@ -153,7 +154,10 @@ On the tree the shape rule changes nothing: both `rs.py`s count 20 shader files 
 ### The allowlist: 41 pairs, `dup_cap` 41
 
 The pairs found when the check came in were 44. Main's TASK25 then folded the sun's lightmap gate into the shared
-`rm_rtsun_px_trace`, which struck its three pairs (`dup_cap` 44 to 41), and moved the water's two trace loops out
+`rm_rtsun_px_trace`, which struck its three pairs (for `rm_rtsun_trace` and `rm_rtsun_trace_lo`; `rm_rtsun_up` still
+keeps its own copy of the gate, at about :641-652 of `rm_rtsun.metal`, which matches `rm_rtsun_px_trace`'s at about
+:195-206 except that the latter writes `s.cls = ...` where `up` writes `cls = ...`, which breaks the only matching run
+of 8, so it is not found) (`dup_cap` 44 to 41), and moved the water's two trace loops out
 of `rm_rtw_trace` and `rm_rtw_trace_ws` into `rm_rtw_ss_px` and `rm_rtw_ws_px`, where its three pairs are listed
 now under the new names with the same reasons. In `dup_known` today:
 

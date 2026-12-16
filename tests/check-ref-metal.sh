@@ -2840,7 +2840,7 @@ seg 10.27 "; every mirrored reader has a parity check, $mir_mutants mutants refu
 # the list holds exactly dup_cap lines, lowered with each line struck off and never raised, as cm_cap, and a key
 # is listed once (as menu_exempt's). What it misses: a copy with one statement changed in every run of 8 (a body
 # below 4 statements is not hashed whole), a copy whose calls or constants differ, a function inside a struct,
-# and a second copy between a pair already on the list. The runbook (docs/runbook/TASK273.md) lists the rest.
+# a copy that writes a struct's member where the other writes a local, and a second copy between a pair already on the list. The runbook (docs/runbook/TASK273.md) lists the rest.
 # Mutants, each refused by its own line alone: rm_rts_px_term's body under a new name in rm_rtshadow_rs.metal
 # (copy), the same with every local and parameter renamed (renamed), rm_rtao_px's body with a statement before it
 # (run: only its runs match), a listed pair's body changed (gone), a copy with its pair added to the list (grown),
