@@ -50,7 +50,7 @@ The tests:
 [`docs/menus/AUDIT.md`](../menus/AUDIT.md) has one row for each of the 297 items the menu code builds (29 pages): its
 cvar or command, the `file:function` that reads it, how it is applied today and what the card asks for. Where a
 reader is not in this repository (the CTF, rogue and xatrix game modules) or was not found, the cell says "not
-traced". `tests/check-menu-audit.sh` (in `gate_quick` and the `fast` CI group) reads the items from the
+traced". `tests/check-menu-audit.sh` (in the `fast` CI group and run by the gate through `tests/ci-checks.txt`) reads the items from the
 `Menu_AddItem` statements of `src/client/menu/*.c`, expands the loops over the key-binding, ray-tracing, tuning and
 optimizer tables into one item per entry, and fails, naming the item, on an item with no row, a row with no item,
 two rows for one item, or a `Menu_AddItem` call it cannot read. Shown failing on a new `Menu_AddItem` with no row
