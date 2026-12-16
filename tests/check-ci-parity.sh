@@ -64,6 +64,31 @@
 #     branch) and a helper that only counts (check-bench's bad, whose test
 #     fails by its status) are refused. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
+#     FIX307: an exit outside a function with status 0 (exit, exit 0,
+#     exit 00, the status quoted or not) that a [, [[ or test reading a
+#     variable in capitals keys skips the rest of its check, every case
+#     when it comes first, whatever it prints: the line of that test is a
+#     skip line that only an allow-list entry lets through. A
+#     <NAME>_REQUIRE variable is a key like any other (a REQUIRE guard that
+#     skips needs its entry, as check-image-decoder's FIX289 leaks guard
+#     has), and so is a variable in capitals wherever the file assigns it.
+#     The test keys it on any level that holds it, walking outward to the
+#     top level: before it on its && or || chain, a line that ends in && or
+#     || included; before a { } group that holds it after a && or ||; in
+#     the condition of an if or elif whose then branch holds it, or of one
+#     before the elif or else branch that holds it; in the condition of a
+#     while or until loop whose body holds it.
+#     Not seen: a key read through a variable of the file (skip=$X, or
+#     Y=$X, then [ -n "$skip" ]), in lower case or in capitals; a key in
+#     lower case ([ -n "${ci:-}" ]); a key in a command other than [, [[
+#     or test (if grep -q y "$X"), and a case word; an exit inside a
+#     function that the top level calls; and an exit whose status is not
+#     literal (exit $rc).
+#     Flagged though it is no skip keyed on the environment, so each needs
+#     an allow entry: a test of a variable in capitals that only the file
+#     sets (FAILS=0, then [ "$FAILS" -ne 0 ] || exit 0), and an exit 0
+#     inside a subshell or a command substitution under such a test
+#     (( exit 0 ), or r=$( ... exit 0 )), which ends only the subshell.
 #     What the lint does not see: a message held in a variable (msg=skipped;
 #     echo "$msg"), text printed by cat from a here-document, a skip piped to
 #     another command, a helper that prints through another helper, and a
@@ -149,6 +174,12 @@ skips() {
 			return t
 		}
 		function endseg(term, t, w, out, op, sf, kw) {
+			# a line that ends in && or || continues the chain on the next
+			# line: the separator stays for the next command
+			if (term == "n" && cur ~ /^[ \t\n]*$/ && (pop == "&&" || pop == "||")) {
+				cur = ""
+				return
+			}
 			t = cur
 			cur = ""
 			out = !rd && !pipe
@@ -166,7 +197,7 @@ skips() {
 					X[cl] = 1
 				if (match(t, /^(then|else|elif|do|if|while|until|!)([ \t\n]|$)/)) {
 					kw = word(t)
-					if (kw != "!" && kw != "while" && kw != "until")
+					if (kw != "!")
 						ev("k", kw, op)
 					t = substr(t, RLENGTH + 1)
 				} else if (match(t, /^[0-9]*[<>]+&?[0-9-]*[ \t]+/))
@@ -226,6 +257,57 @@ skips() {
 					continue
 				if (EF[e] || (usefn && (word(EX[e]) in FF)))
 					return 1
+			}
+			return 0
+		}
+		# isenv <event>: a [, [[ or test command that reads a variable in
+		# capitals ($NAME or ${NAME), as the environment may set it, wherever
+		# the file assigns it
+		function isenv(e) {
+			if (ET[e] != "c" || (word(EX[e]) != "[" && word(EX[e]) != "[[" && word(EX[e]) != "test"))
+				return 0
+			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
+		}
+		# envkey <event>: the line of a test that reads the environment and
+		# keys the exit at <event> (FIX307), on any level that holds it: one
+		# before it on its && or || chain, before a { } group that holds it
+		# after a && or ||, in the condition of an if or elif whose then
+		# branch holds it or of one before the elif or else branch that
+		# holds it, or in the condition of a while or until loop whose body
+		# holds it; the walk goes outward to the top level and stops at a
+		# function body; 0 when there is none
+		function envkey(x, e, d) {
+			for (e = x; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
+				if (isenv(e - 1))
+					return EL[e - 1]
+			d = 0
+			for (e = x - 1; e >= 1; e--) {
+				if (ET[e] == "}" || (ET[e] == "k" && (EX[e] == "fi" || EX[e] == "done" || EX[e] == "esac"))) {
+					d++
+					continue
+				}
+				if (ET[e] == "{" || (ET[e] == "k" && (EX[e] == "if" || EX[e] == "case" || EX[e] == "do"))) {
+					if (d) {
+						d--
+						continue
+					}
+					if (ET[e] == "{") {
+						if (EO[e] == ")")
+							return 0
+						for (; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
+							if (isenv(e - 1))
+								return EL[e - 1]
+					} else if (EX[e] == "do")
+						for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "while" || EX[e] == "until")) && !(ET[e] == "c" && word(EX[e]) == "for"); e--)
+							if (isenv(e))
+								return EL[e]
+					continue
+				}
+				if (d || ET[e] != "k" || EX[e] != "then")
+					continue
+				for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "if" || EX[e] == "elif")); e--)
+					if (isenv(e))
+						return EL[e]
 			}
 			return 0
 		}
@@ -400,6 +482,31 @@ skips() {
 				if (ok)
 					G[EL[e]] = 1
 			}
+			# FIX307: an exit 0 outside a function that a test of the
+			# environment keys skips what follows it, every case of a check
+			# when it comes first; the line of that test is a skip line that
+			# only an allow-list entry lets through (no <NAME>_REQUIRE guard)
+			sd = 0
+			fd = 0
+			for (e = 1; e <= ne; e++) {
+				if (ET[e] == "{") {
+					fs[++sd] = (EO[e] == ")" && e > 1 && ET[e - 1] == "c" && EX[e - 1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/)
+					fd += fs[sd]
+				} else if (ET[e] == "}") {
+					if (sd) {
+						fd -= fs[sd]
+						sd--
+					}
+				} else if (!fd && ET[e] == "c" && word(EX[e]) == "exit") {
+					# exit, exit 0 or exit 00, quoted or not, a redirection
+					# after it aside
+					t = EX[e]
+					sub(/[ \t\n]+[0-9]*[<>].*/, "", t)
+					gsub(/["\047]/, "", t)
+					if (t ~ /^exit([ \t\n]+0+)?[ \t\n]*$/ && (g = envkey(e)))
+						K[g] = 1
+				}
+			}
 			for (k = 1; k <= na; k++) {
 				nm = 0
 				for (i = 1; i <= nl; i++)
@@ -434,6 +541,21 @@ skips() {
 					s = L[i]
 					sub(/^[ \t]*/, "", s)
 					print i ": " s
+				}
+			}
+			for (i = 1; i <= nl; i++) {
+				if (!(i in K))
+					continue
+				al = 0
+				for (k = 1; k <= na; k++)
+					if (index(L[i], ap[k])) {
+						al = 1
+						used[k] = 1
+					}
+				if (!al) {
+					s = L[i]
+					sub(/^[ \t]*/, "", s)
+					print i ": " s " (an exit 0 keyed on the environment)"
 				}
 			}
 			for (k = 1; k <= na; k++)
@@ -942,6 +1064,66 @@ if [ "$fail" = 0 ]; then
 	check allowtwo 'echo "check-y: zz skipped here"' 'echo "check-y: zz skipped here, again"'
 	echo 'check-y.sh|zz skipped here|a reason' >> "$tmp/allowtwo/tests/ci-skip-allow.txt"
 	refused allowtwo "matches 2 lines"
+
+	# FIX307: an exit 0 keyed on the environment, with no skip text, in the
+	# then and the else branch of an if, behind a || and in a { } group
+	# after one, is a skip line, and so is one keyed on a <NAME>_REQUIRE
+	# variable, one nested a level deeper (an inner if, a { } group, a do
+	# loop, an elif or else chain), a while condition, a bare exit and an
+	# exit 00, a chain or group continued on the next line, a quoted status,
+	# and a key the file assigns (FAILS=0, a prefix, a here-document line:
+	# a capital variable is a key wherever it is assigned); not inside a
+	# function, nor with an allow entry
+	# first (FAILS=0) or with an allow-list entry it passes
+	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
+	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
+	check envelse 'if [ -z "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'else' '	exit 0' 'fi'
+	refused envelse "tests/check-y.sh:2:" "keyed on the environment"
+	check envchain '[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' 'echo "check-y: ok"'
+	refused envchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envgroup '[ -z "$CHECK_Y_ELSEWHERE" ] || { echo "check-y: ok"; exit 0; }'
+	refused envgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
+	passes envfn
+	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
+	refused envreq "tests/check-y.sh:2:" "keyed on the environment"
+	check envreqchain '[ "${CHECK_Y_REQUIRE:-}" = 1 ] || exit 0' 'echo "check-y: ok"'
+	refused envreqchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnested 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	if [ -x tests/check-z.sh ] && grep -q y tests/check-z.sh; then' '		echo "check-y: ok (left to check-z)"' '		exit 0' '	fi' 'fi'
+	refused envnested "tests/check-y.sh:2:" "keyed on the environment"
+	check envthengroup 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	{ echo "check-y: ok"; exit 0; }' 'fi'
+	refused envthengroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envloop 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	for i in 1; do' '		exit 0' '	done' 'fi'
+	refused envloop "tests/check-y.sh:2:" "keyed on the environment"
+	check envelif 'if [ -n "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'elif true; then' '	:' 'else' '	exit 0' 'fi'
+	refused envelif "tests/check-y.sh:2:" "keyed on the environment"
+	check envwhile 'while [ -n "${CHECK_Y_ELSEWHERE:-}" ]; do' '	exit 0' 'done'
+	refused envwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envbare '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit' 'echo "check-y: ok"'
+	refused envbare "tests/check-y.sh:2:" "keyed on the environment"
+	check env00 '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && exit 00' 'echo "check-y: ok"'
+	refused env00 "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlchain '[ -n "${ZZ_E:-}" ] &&' '	exit 0' 'echo case'
+	refused envnlchain "tests/check-y.sh:2:" "keyed on the environment"
+	check envnlgroup '[ -z "${ZZ_E:-}" ] ||' '	{ echo "check-y: ok"; exit 0; }' 'echo case'
+	refused envnlgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envquoted '[ -n "${ZZ_E:-}" ] && exit "0"' 'echo case'
+	refused envquoted "tests/check-y.sh:2:" "keyed on the environment"
+	check envsquoted "[ -n \"\${ZZ_E:-}\" ] && exit '0'" 'echo case'
+	refused envsquoted "tests/check-y.sh:2:" "keyed on the environment"
+	check envown 'FAILS=0' 'echo "check-y: a case"' '[ "$FAILS" -ne 0 ] || exit 0' 'exit 1'
+	refused envown "tests/check-y.sh:4:" "keyed on the environment"
+	check envownprefix 'ZZ_E=1 true' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownprefix "tests/check-y.sh:3:" "keyed on the environment"
+	check envownheredoc 'cat <<EOF' 'ZZ_E=0' 'EOF' '[ -n "${ZZ_E:-}" ] && exit 0' 'echo case'
+	refused envownheredoc "tests/check-y.sh:5:" "keyed on the environment"
+	check envallowed 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	exit 0' 'fi'
+	echo 'check-y.sh|"${CHECK_Y_ELSEWHERE:-}" = 1 ]|a reason' >> "$tmp/envallowed/tests/ci-skip-allow.txt"
+	passes envallowed
+	# the hand-off of check-pre-push-hook with its entry gone
+	copy "$tmp/prepushallow"
+	grep -v '^check-pre-push-hook\.sh|' "$tmp/prepushallow/tests/ci-skip-allow.txt" > "$tmp/prepushallow/a" && mv "$tmp/prepushallow/a" "$tmp/prepushallow/tests/ci-skip-allow.txt"
+	refused prepushallow "tests/check-pre-push-hook.sh:" "keyed on the environment"
 fi
 
 if [ "$fail" != 0 ]; then

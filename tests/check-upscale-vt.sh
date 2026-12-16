@@ -195,7 +195,10 @@ echo "check-upscale-vt: the fetch guard refused its mutants (${fg_refused#, })"
 # makes no configuration. What it proves, by the function each line is in
 # (from a line at column 0 with a "(" and no ";" to the "}" at column 0):
 # - configurationModelStatus is named once under src, in
-#   CL_UpscaleVTFacts, and configurationModelPercentageAvailable nowhere;
+#   CL_UpscaleVTFacts, and configurationModelPercentageAvailable once, in
+#   CL_UpscaleVTFetchPercent in cl_upscale_vt.m (TASK331 slice C: it reads
+#   the download's progress from the configuration of the fetch the menu
+#   started, while that fetch runs, which the code shows and this does not);
 # - the configuration is allocated once under src, in CL_UpscaleVTConfig,
 #   which only CL_UpscaleVTFacts, CL_UpscaleVTFetchStart and
 #   CL_UpscaleVTSession call;
@@ -245,7 +248,11 @@ sg_awk='
 	test && /no_session[ \t]*\(/ && !def && (fn != "asked") {
 		bad("the host test tries a session elsewhere")
 	}
-	!test && /configurationModelPercentageAvailable/ { bad("the model status is read") }
+	!test && /configurationModelPercentageAvailable/ {
+		pcts++
+		if ((FILENAME != "src/client/cl_upscale_vt.m") || (fn != "CL_UpscaleVTFetchPercent"))
+			bad("the download progress is read outside CL_UpscaleVTFetchPercent")
+	}
 	!test && /configurationModelStatus/ {
 		reads++
 		if ((FILENAME != "src/client/cl_upscale_vt.m") || (fn != "CL_UpscaleVTFacts"))
@@ -270,8 +277,9 @@ sg_awk='
 	END {
 		if (test && (calls != 1)) { print "the asked cases are called " calls + 0 " times"; found = 1 }
 		if (test && (nask != 2)) { print "the host test sets ask in " nask + 0 " lines, not its two"; found = 1 }
-		if (!test && ((reads != 1) || (allocs != 1))) {
-			print "the model status is named " reads + 0 " times and a configuration made in " allocs + 0 " places"
+		if (!test && ((reads != 1) || (allocs != 1) || (pcts != 1))) {
+			print "the model status is named " reads + 0 " times, its download progress " pcts + 0 \
+				" times and a configuration made in " allocs + 0 " places"
 			found = 1
 		}
 		exit found
@@ -328,6 +336,10 @@ sg_mutant()
 			sed 's/configurationModelStatus/hash/' "${tmp:?}/ctl/src/client/cl_upscale_vt.m" \
 				> "${tmp:?}/mut/src/client/cl_upscale_vt.m" || exit 1
 			;;
+		"no progress read")
+			sed 's/configurationModelPercentageAvailable/hash/' "${tmp:?}/ctl/src/client/cl_upscale_vt.m" \
+				> "${tmp:?}/mut/src/client/cl_upscale_vt.m" || exit 1
+			;;
 		*) printf '%s\n' "$5" >> "${tmp:?}/mut/$4" || exit 1 ;;
 	esac
 	status_guard "${tmp:?}/mut" > "${tmp:?}/sg.out" 2>&1
@@ -363,7 +375,9 @@ sg_mutant "test session" 1 'the host test tries a session elsewhere' $t \
 	'static int other(const int *s) { return no_session(s); }'
 sg_mutant "client status" 1 'the model status is read outside CL_UpscaleVTFacts' src/client/cl_upscale_cmd.c \
 	'static int other(id c) { return (int)[c configurationModelStatus]; }'
-sg_mutant "client percentage" 1 'the model status is read' src/client/cl_upscale_vt.m \
+sg_mutant "client percentage" 1 'the download progress is read outside CL_UpscaleVTFetchPercent' src/client/cl_upscale_vt.m \
+	'static float other(id c) { return [c configurationModelPercentageAvailable]; }'
+sg_mutant "menu percentage" 1 'the download progress is read outside CL_UpscaleVTFetchPercent' $m \
 	'static float other(id c) { return [c configurationModelPercentageAvailable]; }'
 sg_mutant "client configuration" 1 'a configuration is made outside CL_UpscaleVTConfig' src/client/cl_upscale_vt.m \
 	'static id other(void) { return [VTSuperResolutionScalerConfiguration alloc]; }'
@@ -381,6 +395,7 @@ UpscaleVTUpdate(void)
 	CL_UpscaleVTFacts(4, &facts);
 }'
 sg_mutant "no status read" 1 'the model status is named 0 times' - ''
+sg_mutant "no progress read" 1 'its download progress 0 times' - ''
 sg_mutant "unreadable file" 2 'grep failed' - ''
 sg_mutant "unreadable test" 2 'awk failed' - ''
 

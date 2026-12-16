@@ -38,14 +38,6 @@ VidRules_Renderer(const char *name)
 	{
 		return VIDREF_GL3;
 	}
-	if (Q_stricmp(name, "gl4") == 0)
-	{
-		return VIDREF_GL4;
-	}
-	if (Q_stricmp(name, "vk") == 0)
-	{
-		return VIDREF_VK;
-	}
 	if (Q_stricmp(name, "soft") == 0)
 	{
 		return VIDREF_SOFT;
@@ -151,23 +143,14 @@ VidRules_Cvar(viditem_t item, const char *renderer)
 	{
 		case VIDITEM_INTENSITY:
 			return (r == VIDREF_GL1) ? "gl1_intensity" :
-				(r == VIDREF_GL3) ? "gl3_intensity" :
-				(r == VIDREF_GL4) ? "gl4_intensity" :
-				(r == VIDREF_VK) ? "vk_intensity" : NULL;
+				(r == VIDREF_GL3) ? "gl3_intensity" : NULL;
 		case VIDITEM_OVERBRIGHT:
 			return (r == VIDREF_GL1) ? "gl1_overbrightbits" :
-				(r == VIDREF_GL3) ? "gl3_overbrightbits" :
-				(r == VIDREF_GL4) ? "gl4_overbrightbits" :
-				(r == VIDREF_VK) ? "vk_overbrightbits" : NULL;
+				(r == VIDREF_GL3) ? "gl3_overbrightbits" : NULL;
 		case VIDITEM_MINLIGHT:
 			return (r == VIDREF_GL1) ? "gl1_minlight" : NULL;
 		case VIDITEM_COLORLIGHT:
-			return (r == VIDREF_GL3) ? "gl3_colorlight" :
-				(r == VIDREF_GL4) ? "gl4_colorlight" : NULL;
-		case VIDITEM_BLOOM:
-			return (r == VIDREF_GL4) ? "r_bloom" : NULL;
-		case VIDITEM_DYNLIGHT:
-			return (r == VIDREF_VK) ? "vk_dynamic" : NULL;
+			return (r == VIDREF_GL3) ? "gl3_colorlight" : NULL;
 		case VIDITEM_MSAA:
 			return metal ? NULL : "r_msaa_samples";
 		case VIDITEM_FILTER:
@@ -205,7 +188,7 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 	{
 		case VIDITEM_INTENSITY:
 		case VIDITEM_OVERBRIGHT:
-			if (r == VIDREF_GL1 || r == VIDREF_GL3 || r == VIDREF_GL4 || r == VIDREF_VK)
+			if (r == VIDREF_GL1 || r == VIDREF_GL3)
 			{
 				return ok;
 			}
@@ -219,25 +202,11 @@ VidRules_Item(viditem_t item, const char *renderer, int modemask, int scaler)
 			return (vidrule_t){ 0, "OpenGL 1.4 and Metal only" };
 
 		case VIDITEM_COLORLIGHT:
-			if (r == VIDREF_GL3 || r == VIDREF_GL4)
+			if (r == VIDREF_GL3)
 			{
 				return ok;
 			}
-			return (vidrule_t){ 0, "OpenGL 3.2 and 4.6 only" };
-
-		case VIDITEM_BLOOM:
-			if (r == VIDREF_GL4)
-			{
-				return ok;
-			}
-			return (vidrule_t){ 0, "OpenGL 4.6 only" };
-
-		case VIDITEM_DYNLIGHT:
-			if (r == VIDREF_VK)
-			{
-				return ok;
-			}
-			return (vidrule_t){ 0, "Vulkan only" };
+			return (vidrule_t){ 0, "OpenGL 3.2 only" };
 
 		case VIDITEM_MSAA:
 			if (ref == VIDREF_METAL)

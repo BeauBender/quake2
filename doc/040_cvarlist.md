@@ -573,7 +573,7 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   has 59.95hz.
 
 * **vid_gamma**: The value used for gamma correction. Higher values look
-  brighter. The OpenGL 3.2 and Vulkan renderers apply this to
+  brighter. The OpenGL 3.2 renderer applies this to
   the window in realtime via shaders (on all platforms). The
   OpenGL 1.4 renderer requires a
   `vid_restart` since gamma values are precomputed at renderer start
@@ -628,7 +628,11 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
   on macOS also `metal` for the native Metal renderer, when it is built
   (`make ref_metal`). When the selected renderer fails to load the next
   one is tried, in the order `gl3`, `gl1`, `soft`; on macOS `gl3`,
-  `metal`, `gl1`, `soft`.
+  `metal`, `gl1`, `soft`. A configuration from upstream Yamagi Quake II
+  may name `gl4` (OpenGL 4.6) or `vk` (Vulkan), which this fork does not
+  build: no library is found and the order above is tried from `gl3`;
+  the video menu shows such a name as `[Custom]`, with the renderer's
+  settings greyed.
 
 
 ## Graphics (GL renderers only)
@@ -775,10 +779,10 @@ it's `+set busywait 0` (setting the `busywait` cvar) and `-portable`
 
 * **gl4_intensity**, **gl4_overbrightbits**, **vk_intensity**,
   **vk_overbrightbits**: The colour intensity and overbright bits of
-  the OpenGL 4 and Vulkan renderers of upstream Yamagi Quake II. This
-  fork builds neither renderer, so nothing creates them; the video
-  menu names them for those renderers, with the meaning of
-  `gl3_intensity` and `gl3_overbrightbits`.
+  the OpenGL 4 and Vulkan renderers of upstream Yamagi Quake II, with
+  the meaning of `gl3_intensity` and `gl3_overbrightbits`. This fork
+  builds neither renderer and nothing reads them: a configuration that
+  holds them loads them as unused cvars.
 
 
 ## Graphics (Software only)

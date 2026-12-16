@@ -69,8 +69,6 @@ static menuslider_s s_intensity_slider;
 static menuslider_s s_overbrightbits_slider;
 static menuslider_s s_minlight_slider;
 static menulist_s s_colorlight_list;
-static menulist_s s_bloom_list;
-static menulist_s s_dynlight_list;
 static menulist_s s_mfx_scaler_list;
 static menulist_s s_mfx_scale_list;
 static menulist_s s_mfx_interp_list;
@@ -92,16 +90,14 @@ static menuaction_s s_apply_action;
 
 // --------
 
-// gl1, gl3, gl4, vk, soft and, on macOS, metal
-#define MAXRENDERERS 6
+// gl1, gl3, soft and, on macOS, metal
+#define MAXRENDERERS 4
 
 typedef enum
 {
 	ref_custom,
 	ref_gl1,
 	ref_gl3,
-	ref_gl4,
-	ref_vk,
 	ref_soft
 } renderer_type;
 
@@ -120,8 +116,6 @@ Renderer_FillRenderdef(void)
 	static const renderer fulllist[] = {
 		{"[OpenGL 1.4]", "gl1"},
 		{"[OpenGL 3.2]", "gl3"},
-		{"[OpenGL 4.6]", "gl4"},
-		{"[Vulkan    ]", "vk"},
 		{"[Software  ]", "soft"},
 #ifdef __APPLE__
 		// The native Metal renderer, macOS only.
@@ -275,14 +269,6 @@ CurrentRendererByCvar(void)
 	if (Q_stricmp(vid_renderer->string, "soft") == 0)
 	{
 		return ref_soft;
-	}
-	if (Q_stricmp(vid_renderer->string, "gl4") == 0)
-	{
-		return ref_gl4;
-	}
-	if (Q_stricmp(vid_renderer->string, "vk") == 0)
-	{
-		return ref_vk;
 	}
 #ifdef __APPLE__
 	// Metal reads gl1's cvars by gl1's names: gl1's settings apply.
@@ -653,8 +639,6 @@ ApplyChanges(void *unused)
 	}
 
 	ApplyList(&s_colorlight_list, VIDITEM_COLORLIGHT);
-	ApplyList(&s_bloom_list, VIDITEM_BLOOM);
-	ApplyList(&s_dynlight_list, VIDITEM_DYNLIGHT);
 
 	/* The MetalFX options: the renderer reads them at the restart below
 	   and writes back what the GPU kept. */
@@ -2417,13 +2401,6 @@ VID_MenuInit(void)
 			s_overbrightbits_slider.slidestep = 1;
 			s_overbrightbits_slider.printformat = "%.0f";
 		}
-		else if (ref == VIDREF_VK)
-		{
-			s_intensity_slider.minvalue = 0;
-			s_intensity_slider.maxvalue = 5;
-			s_intensity_slider.slidestep = 1;
-			s_intensity_slider.printformat = "%.0f";
-		}
 
 		s_minlight_slider.generic.type = MTYPE_SLIDER;
 		s_minlight_slider.generic.name = "min. light level";
@@ -2436,7 +2413,7 @@ VID_MenuInit(void)
 		s_minlight_slider.slidestep = 4;
 		s_minlight_slider.printformat = "%.0f";
 
-		/* color light: gl3 and gl4 */
+		/* color light: gl3 */
 		s_colorlight_list.generic.type = MTYPE_SPINCONTROL;
 		s_colorlight_list.generic.name = "color light";
 		s_colorlight_list.generic.x = 0;
@@ -2445,34 +2422,14 @@ VID_MenuInit(void)
 		cv = VidRules_Cvar(VIDITEM_COLORLIGHT, rname);
 		s_colorlight_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
 
-		/* bloom: gl4 */
-		s_bloom_list.generic.type = MTYPE_SPINCONTROL;
-		s_bloom_list.generic.name = "bloom";
-		s_bloom_list.generic.x = 0;
-		s_bloom_list.generic.y = (sy += 10);
-		s_bloom_list.itemnames = yesno_names;
-		cv = VidRules_Cvar(VIDITEM_BLOOM, rname);
-		s_bloom_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
-
-		/* dynamic light: vk */
-		s_dynlight_list.generic.type = MTYPE_SPINCONTROL;
-		s_dynlight_list.generic.name = "dynamic light";
-		s_dynlight_list.generic.x = 0;
-		s_dynlight_list.generic.y = (sy += 10);
-		s_dynlight_list.itemnames = yesno_names;
-		cv = VidRules_Cvar(VIDITEM_DYNLIGHT, rname);
-		s_dynlight_list.curvalue = cv ? (Cvar_Get(cv, "1", CVAR_ARCHIVE)->value != 0) : 0;
-
 		SetRule(&s_intensity_slider.generic, VIDITEM_INTENSITY, 0);
 		SetRule(&s_overbrightbits_slider.generic, VIDITEM_OVERBRIGHT, 0);
 		SetRule(&s_minlight_slider.generic, VIDITEM_MINLIGHT, 0);
 		SetRule(&s_colorlight_list.generic, VIDITEM_COLORLIGHT, 0);
-		SetRule(&s_bloom_list.generic, VIDITEM_BLOOM, 0);
-		SetRule(&s_dynlight_list.generic, VIDITEM_DYNLIGHT, 0);
 
 		/* A greyed list shows that it has no value here. */
 		static const char *na_names[] = { "n/a", NULL };
-		menulist_s *lists[] = { &s_colorlight_list, &s_bloom_list, &s_dynlight_list };
+		menulist_s *lists[] = { &s_colorlight_list };
 		for (int i = 0; i < ARRLEN(lists); i++)
 		{
 			if (lists[i]->generic.flags & QMF_GRAYED)
@@ -2905,8 +2862,6 @@ VID_MenuInit(void)
 	Menu_AddItem(&s_ropts_menu, (void *)&s_overbrightbits_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_minlight_slider);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_colorlight_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_bloom_list);
-	Menu_AddItem(&s_ropts_menu, (void *)&s_dynlight_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scaler_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_scale_list);
 	Menu_AddItem(&s_ropts_menu, (void *)&s_mfx_interp_list);

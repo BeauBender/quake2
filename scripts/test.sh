@@ -469,7 +469,18 @@ fi
 # it under a hostile git environment, the stricter of its two runs, so the
 # gate leaves its standalone run to that check (it says so and passes); CI,
 # which does not run identity-env, and a run by hand still run it whole.
-export GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+# FIX307: the hand-off holds only when check-identity-env.sh is one of the
+# checks the scheduler is given below, read from the same glob after the
+# harness selection's GLOBIGNORE (gate_skip goes nowhere else) and
+# executable; otherwise the variable is cleared, a caller's value included,
+# and check-pre-push-hook runs whole.
+unset GATE_PRE_PUSH_IN_IDENTITY_ENV
+for gate_t in tests/check-*.sh; do
+	if [ "$gate_t" = tests/check-identity-env.sh ] && [ -f "$gate_t" ] && [ -x "$gate_t" ]; then
+		GATE_PRE_PUSH_IN_IDENTITY_ENV=1
+		export GATE_PRE_PUSH_IN_IDENTITY_ENV
+	fi
+done
 # the quick stage (gate_quick above): the scheduler runs these first, and
 # none of the others when one fails
 GATE_QUICK=$gate_quick
