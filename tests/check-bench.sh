@@ -4399,7 +4399,17 @@ mutant status-label-last core/lock.sh 'i = index($0, " label=")' 'i = index($0, 
 # A records directory with no live grant not listed by lock status.
 # bench.sh's INT trap gone: an INT to the lock shell alone kills it with
 # no release (correctness N1; the group INT may take the TERM trap).
-mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+# Only t_lock_stop's INT tests reach that trap, and they are skipped where
+# this check started with SIGINT ignored (INT_OK empty): a background job
+# of a script without job control, as FIX347's parallel runs were, though
+# not the gate's, whose supervisor gives each check SIGINT at its default.
+# There the lock shell inherits the ignore, and the mutant is not run
+# (FIX393, docs/runbook/FIX393.md).
+if [ -n "$INT_OK" ] || [ -n "$mskip" ]; then
+	mutant int-trap-gone bench.sh "trap 'bench_on_signal 130' INT" ':' t_lock_stop || mfail=1
+else
+	echo "$me: SIGINT is ignored where this check runs, so the mutant int-trap-gone, which only the INT tests of t_lock_stop can catch, is not run"
+fi
 # The bridge's leading-zero guard (review round 1, security I1): an older
 # holder's child= of 00 or 01 taken for a process group, so it is live for
 # ever. It needs no older tree, so it runs everywhere.
