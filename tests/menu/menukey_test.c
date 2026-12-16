@@ -98,20 +98,29 @@ void M_Menu_OptimizeResult_f(void) { optres_shown++; }
 
 /* TASK331 slice B: the run as cl_upscale_cmd.c says it */
 static int up_running, up_cancels, up_lines;
+static const char *up_last = "";	/* what the last line came to */
 static upscale_plan_t up_plan;
 const char *CL_UpscaleBackendName(int b) { return (b == UPSCALE_SCALE2X) ? "scale2x" : (b == UPSCALE_METALFX) ? "metalfx" : "vt"; }
 void CL_UpscalePlan(int f, int force, upscale_plan_t *p) { (void)f; (void)force; *p = up_plan; }
 int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "upscaling textures: 1 of 5 (20%)\n" : ""); return up_running; }
 void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
-int CL_UpscaleLast(char *o, size_t n) { if (o) { snprintf(o, n, "upscale_textures: cancelled after 1 of 5;\n"); } return up_lines; }
+int CL_UpscaleLast(char *o, size_t n) { if (o) { snprintf(o, n, "%s", up_last); } return up_lines; }
 
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
+static char drawn[4096];	/* the letters themselves, since the test emptied it */
 
 void
 Draw_CharScaled(int x, int y, int n, float s)
 {
-	(void)n;
+	size_t len = strlen(drawn);
+
+	if (len + 1 < sizeof(drawn))
+	{
+		drawn[len] = (char)n;
+		drawn[len + 1] = '\0';
+	}
+
 	letters++;
 	missed += Menu_HitTest(M_GetActiveMenu(), x + 4 * s, y + 4 * s, s) != hit_item;
 }
@@ -528,19 +537,47 @@ test_upscale_pages(void)
 	CHECK(!strcmp(command, "upscale_textures 2 scale2x\n"));
 	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
 
+	/* before the line has run, the page says it is starting */
+	up_last = "upscale_textures: the last line's text\n";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(strstr(drawn, "starting...") && !strstr(drawn, "the last line's text"));
+
 	/* during the run Escape cancels it, and the page stays for the end text */
 	up_lines++;
 	up_running = 1;
+	up_last = "";
+	drawn[0] = '\0';
 	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
 	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "cancel"));
+	CHECK(strstr(drawn, "upscaling textures: 1 of 5 (20%)") != NULL);
 	M_Keydown(K_ESCAPE);
 	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_last = "upscale_textures: cancelled after 1 of 5;\n";
+	drawn[0] = '\0';
 	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
 	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
+	CHECK(strstr(drawn, "upscale_textures: cancelled after 1 of 5;") && !strstr(drawn, "starting..."));
 
 	/* ended: Escape goes back, and cancels nothing */
 	M_Keydown(K_ESCAPE);
 	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_menu);
+
+	/* a line that never started a run (a refusal): the page shows the refusal */
+	up_lines = 0;
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_lines++;
+	up_last = "upscale_textures: no 8-bit palette in pics/colormap.pcx\n";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(strstr(drawn, "upscale_textures: no 8-bit palette in pics/colormap.pcx") && !strstr(drawn, "starting..."));
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
 
 	/* a run under way (from the console too): the start items are greyed with the reason */
 	up_running = 1;
