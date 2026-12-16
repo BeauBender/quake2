@@ -662,8 +662,12 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 
 	if (CL_UpscaleDirInGitTree(FS_Gamedir()))
 	{
-		CL_UpscaleRefuse(va("upscale_textures: refusing to write: %s is inside a git work tree, or its real path is unknown\n",
-			FS_Gamedir()));
+		/* not va: its 1024 bytes would cut a long write directory's line */
+		char msg[sizeof(upscale_last)];
+
+		Com_sprintf(msg, sizeof(msg), "upscale_textures: refusing to write: %s is inside a git work tree, or its real path is unknown\n",
+			FS_Gamedir());
+		CL_UpscaleRefuse(msg);
 		return 0;
 	}
 

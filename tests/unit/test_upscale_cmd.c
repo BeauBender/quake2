@@ -629,6 +629,37 @@ TEST(upscale_cmd_last_text)
 	upc_done();
 }
 
+/* a write directory over 1000 bytes: the git-tree refusal keeps its end */
+TEST(upscale_cmd_long_gamedir_refusal_whole)
+{
+	const char *end = "is inside a git work tree, or its real path is unknown\n";
+	char text[MAX_OSPATH + 1024];
+	size_t len;
+	int i;
+
+	upc_game("upclonggame");
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upclonggame", t_tmpdir());
+
+	/* twelve directories of 99 letters each, none of them made */
+	for (i = 0; i < 12; i++)
+	{
+		Q_strlcat(fs_gamedir, "/", sizeof(fs_gamedir));
+		len = strlen(fs_gamedir);
+		memset(fs_gamedir + len, 'a' + i, 99);
+		fs_gamedir[len + 99] = '\0';
+	}
+
+	T_CHECK(strlen(FS_Gamedir()) > 1000);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleLast(text, sizeof(text));
+	len = strlen(text);
+	T_CHECK(len > strlen(end));
+	T_CHECK(strstr(text, "upscale_textures: refusing to write: ") == text);
+	T_CHECK(strstr(text, FS_Gamedir()) != NULL);
+	T_EQ_STR(text + len - strlen(end), end);
+	upc_done();
+}
+
 /* a later step fails: the directories the run made go, others stay */
 TEST(upscale_cmd_failure_leaves_no_dirs)
 {
