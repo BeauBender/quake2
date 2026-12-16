@@ -225,7 +225,7 @@ TEST(optimize_run_writes_no_tuning_cvar)
 		Demo(100);
 	}
 	T_EQ_INT(Optimize_Running(), 0);
-	T_CHECK(guard <= 8);   /* the probe and at most six trials */
+	T_CHECK(guard <= 9);   /* the probe, your settings and at most six trials */
 	T_EQ_STR(Cvar_VariableString("optimize_state"), "0");
 	T_EQ_STR(Cvar_VariableString("timedemo"), "0");
 	T_CHECK(FileExists("best"));
@@ -268,6 +268,7 @@ TEST(optimize_failed_trial_restores_b_side)
 	Fresh();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);    /* the probe */
+	Demo(100);    /* your settings (TASK338) */
 	Demo(10);     /* a disconnect before the demo's end */
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CONSOLE_HAS("before the demo's end");
@@ -278,6 +279,7 @@ TEST(optimize_failed_trial_restores_b_side)
 	/* the renderer changed */
 	Cmd_ExecuteString("optimize run");
 	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
 	Cvar_Set("vid_renderer", "soft");
 	Demo(100);
 	T_EQ_INT(Optimize_Running(), 0);
@@ -315,6 +317,7 @@ TEST(optimize_demo_without_frames_fails)
 	t_console_reset();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1 */
 	OPT_REQUIRE(Optimize_Running());
 	Optimize_DemoEnd();
@@ -392,6 +395,7 @@ TEST(optimize_old_game_frames_not_counted)
 		OldFrameAt(now_us);   /* the game the run began in */
 	}
 	Demo(100);   /* the probe: 100 frames of the demo */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* a trial of 100: against a probe of 120 it would look cut short */
 	T_EQ_INT(Optimize_Running(), 1);
 	Restore();
@@ -431,8 +435,9 @@ TEST(optimize_menu_start_counts_the_demos_last_segment)
 	Restore();
 }
 
-/* a demo cut short is no probe and no trial: stopped in the probe, the first trial or a later one, by a disconnect or
-   by the file's end, the run fails with its reason, B, the A/B state and timedemo back (TASK207, TASK255) */
+/* a demo cut short is no probe and no trial: stopped in the probe, the play of your settings (TASK338), the first
+   trial or a later one, by a disconnect or by the file's end, the run fails with its reason, B, the A/B state and
+   timedemo back (TASK207, TASK255) */
 TEST(optimize_stop_in_probe_or_trial_restores)
 {
 	static const struct
@@ -446,7 +451,7 @@ TEST(optimize_stop_in_probe_or_trial_restores)
 
 	for (int c = 0; c < 2; c++)
 	{
-		for (int done = 0; done < 3; done++)
+		for (int done = 0; done < 4; done++)
 		{
 			Fresh();
 			RTPreset_AB();   /* B: stock, before the run */
@@ -532,6 +537,7 @@ TEST(optimize_short_trial_reports_presented)
 	Cvar_Set("metal_presented", "0");
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	for (int i = 1; i <= 100; i++)
 	{
 		Cvar_Set("metal_presented", va("%d", i));
@@ -541,7 +547,14 @@ TEST(optimize_short_trial_reports_presented)
 	Optimize_DemoEnd();
 	Cbuf_Execute();
 	T_CONSOLE_HAS("trial 1:");
-	T_EQ_INT(strstr(t_console(), "presented 0.0 fps") != NULL, 0);
+	{
+		/* the trial's line: your settings' (TASK338) played with no present count */
+		const char *t1 = strstr(t_console(), "trial 1:");
+		const char *eol = t1 ? strchr(t1, '\n') : NULL;
+		const char *zero = t1 ? strstr(t1, "presented 0.0 fps") : NULL;
+
+		T_CHECK(t1 && (!zero || (eol && zero > eol)));
+	}
 	Restore();
 }
 
@@ -554,6 +567,7 @@ TEST(optimize_present_window_matches_stats)
 	Cvar_Set("metal_presented", "0");
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	/* frames 0..249. The capped window starts at frame 124 (the first past 1.25 s is 125) and ends at 249.
 	   metal_presented rises by 3 a frame over frames 125 to 200 and by 1 a frame elsewhere: the capped window
 	   reads (76 * 3 + 49) / 1.25 s = 221.6 fps; one that began at the uncapped 2 s (frame 201) would read 100.0 */
@@ -576,6 +590,7 @@ TEST(optimize_cut_short_demo_fails)
 	Fresh();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Frames(100);
 	demo_end = DEMOEND_CUT;   /* the file ended before the marker */
 	Optimize_DemoEnd();
@@ -585,6 +600,7 @@ TEST(optimize_cut_short_demo_fails)
 	t_console_reset();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
 	Frames(100);
 	demo_end = DEMOEND_NONE;   /* a player disconnect, or the demo's own text */
 	Optimize_DemoEnd();
@@ -600,6 +616,7 @@ TEST(optimize_trial_shorter_than_warmup)
 	fast_when = "";   /* every candidate is fast: 100 frames of 10 ms, 1 s, against the default 2 s warm-up */
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1 */
 	T_CONSOLE_HAS("trial 1:");
 	T_EQ_INT(strstr(t_console(), "no frame was left") != NULL, 0);
@@ -613,6 +630,7 @@ TEST(optimize_failure_reports_best_so_far)
 	Cvar_Set("optimize_warmup", "0");
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1, slow: misses */
 	Demo(100);   /* trial 2 */
 	Demo(100);   /* trial 3: none has met the target */
@@ -664,6 +682,7 @@ TEST(optimize_timedemo_reset_fails)
 	t_console_reset();
 	Cmd_ExecuteString("optimize run");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* trial 1 */
 	Frames(40);  /* trial 2, playing */
 	OPT_REQUIRE(Optimize_Running());
@@ -687,6 +706,7 @@ TEST(optimize_vid_restart_fails)
 	Cmd_ExecuteString("optimize run");
 	Cvar_Set("metal_presented", "300");    /* the renderer's real count: not a restart */
 	Demo(100);
+	Demo(100);   /* your settings (TASK338) */
 	OPT_REQUIRE(Optimize_Running());
 	Cvar_Set("metal_presented", "420");
 	Frames(20);  /* trial 1, playing */
@@ -897,6 +917,7 @@ TEST(optimize_menu_run_shows_its_result)
 	Optimize_FromMenu();
 	Cmd_ExecuteString("optimize run best");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Frames(5);
 	n = Optimize_View(&in, b, a);
 	T_EQ_INT(in.outcome, VIDOPTRES_RUNNING);
@@ -1144,6 +1165,7 @@ TEST(optimize_failed_run_names_the_saved_preset)
 	Optimize_FromMenu();
 	Cmd_ExecuteString("optimize run best");
 	Demo(100);   /* the probe */
+	Demo(100);   /* your settings (TASK338) */
 	Demo(100);   /* the first trial, not met */
 	OPT_REQUIRE(Optimize_Running());
 	demo_exists = 0;

@@ -17,11 +17,13 @@
  * The settings optimizer's command (TASK203; docs/plans/settings-optimizer.md,
  * section 5): optimize run|cancel|report|undo and the optimize_* cvars. A
  * run plays the benchmark (timedemo 1 on optimize_demo) once as the
- * probe and once per trial, each with its candidate published as the B
- * side (rtpreset.c), and hands each trial's frame times to the search
- * (optsearch.c). At the end it saves the result as a preset and makes it
- * the B side. It never writes a tuning cvar: the player's settings (A)
- * stay as they are, and accepting is the player's own rt_preset load.
+ * probe, once with the player's own settings (side A put on B with no
+ * candidate, TASK338: the result screen's "before") and once per trial,
+ * each with its candidate published as the B side (rtpreset.c), and hands
+ * each trial's frame times to the search (optsearch.c). At the end it
+ * saves the result as a preset and makes it the B side. It never writes
+ * a tuning cvar: the player's settings (A) stay as they are, and
+ * accepting is the player's own rt_preset load.
  *
  * A run the menu started ends on the result screen (TASK332): the end,
  * a failure or a refusal is recorded (Opt_End) and the screen is shown on
@@ -110,6 +112,10 @@ static int opt_outcome;          /* VIDOPTRES_*, of the last run */
 static char opt_why[160];        /* why it failed */
 static char opt_failsave[VIDPRESET_MAXNAME + 1];   /* a failed run: the preset its closest result was saved as */
 static float opt_start_ms, opt_result_ms;
+/* TASK338: the play of the player's settings, after the probe and before the first trial (optimize_state 1) */
+static int opt_yours;            /* it is playing */
+static int opt_have_yours;       /* opt_yours_m is its measure, this run */
+static optmeasure_t opt_yours_m;
 static float opt_target_ms;      /* the last run's target and statistic: a refused run's inputs do not replace them */
 static int opt_stat;
 static int opt_onb;              /* the result was put on B and not taken off by a choice */
@@ -278,9 +284,22 @@ Opt_Save(const char *name, const optcand_t *c)
 	return RTPreset_SaveSet(name, names, vp, n);
 }
 
+/* the player's settings' line, as a trial's */
+static const char *
+Opt_YoursLine(void)
+{
+	return va("your settings: stat %.1f ms, mean %.1f ms, p95 %.1f ms, presented %.1f fps: %s",
+		(double)opt_yours_m.stat_ms, (double)opt_yours_m.mean_ms, (double)opt_yours_m.p95_ms,
+		(double)opt_yours_m.presented_fps, (opt_yours_m.stat_ms <= opt_target_ms) ? "meets" : "misses");
+}
+
 static void
 Opt_PrintReport(void)
 {
+	if (opt_have_yours)
+	{
+		Com_Printf("%s\n", Opt_YoursLine());
+	}
 	for (int i = 0; i < OptSearch_NumLines(&opt_s); i++)
 	{
 		Com_Printf("%s\n", OptSearch_Line(&opt_s, i));
@@ -303,6 +322,7 @@ Opt_Stop(void)
 {
 	Cvar_Set("timedemo", opt_timedemo);
 	opt_pending = 0;
+	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
 }
 
@@ -386,7 +406,7 @@ Opt_Finish(void)
 		Com_Printf("optimize: B is preset %s; rt_ab flips; rt_preset load %s keeps it\n", opt_name, opt_name);
 		opt_onb = 1;
 		Opt_KeepRows();
-		opt_start_ms = opt_s.meas[0].stat_ms;
+		opt_start_ms = opt_have_yours ? opt_yours_m.stat_ms : 0;
 		opt_result_ms = opt_s.meas[r - opt_s.trial].stat_ms;
 		Opt_Stop();
 		Opt_End(met ? VIDOPTRES_MET : VIDOPTRES_NOTMET, NULL);
@@ -574,12 +594,61 @@ Opt_ReadHints(void)
 	}
 }
 
+/* a timed play's measure, a trial's or the player's settings' (TASK338), from the frames counted: 0 when it
+   failed the run */
+static int
+Opt_Measure(optmeasure_t *m)
+{
+	float warm;
+	const long long t_end = opt_frames[opt_nframes - 1];
+
+	/* a timedemo of the same demo draws about the probe's count; well short of it is a disconnect */
+	if ((long long)opt_nframes * 10 < (long long)opt_probe_frames * 9)
+	{
+		Opt_Fail("a disconnect came before the demo's end");
+		return 0;
+	}
+	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 0.1 s
+	   against 2 s): the warm-up leaves out at most the first half of the play */
+	{
+		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
+
+		warm = (opt_warmup < half) ? opt_warmup : half;
+	}
+	if (!OptSearch_Stats(opt_frames, opt_nframes, warm, opt_in.stat, m))
+	{
+		Opt_Fail("no frame was left after the warm-up");
+		return 0;
+	}
+	/* the present rate covers the frame times OptSearch_Stats kept: from the frame before the first one
+	   past the same warm-up to the last */
+	m->presented_fps = 0;
+	{
+		const long long skip = (long long)(warm * 1000000.0f);
+		int j = 1;
+
+		while (j < opt_nframes && opt_frames[j] - opt_frames[0] <= skip)
+		{
+			j++;
+		}
+		if (j < opt_nframes && opt_frames[opt_nframes - 1] > opt_frames[j - 1])
+		{
+			const float pres = opt_pres[opt_nframes - 1] - opt_pres[j - 1];
+
+			if (pres > 0)
+			{
+				m->presented_fps = pres / ((float)(opt_frames[opt_nframes - 1] - opt_frames[j - 1]) / 1000000.0f);
+			}
+		}
+	}
+	return 1;
+}
+
 void
 Optimize_DemoEnd(void)
 {
 	optmeasure_t m;
 	optcand_t next;
-	float warm;
 	const long long t_end = opt_nframes ? opt_frames[opt_nframes - 1] : 0;
 
 	/* inside the play call it is the game the benchmark ended */
@@ -618,59 +687,35 @@ Optimize_DemoEnd(void)
 
 	if (opt_state == OPT_STATE_PROBE)
 	{
+		const optcand_t none = { { 0 } };
+
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
+		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
+		opt_yours = 1;
+		Opt_Begin(OPT_STATE_TRIAL, &none, 0);
+		return;
+	}
+
+	if (!Opt_Measure(&m))
+	{
+		return;
+	}
+	if (opt_yours)
+	{
+		/* no trial: the search counts its time with the probe's, before the first trial */
+		opt_yours = 0;
+		opt_yours_m = m;
+		opt_have_yours = 1;
+		Com_Printf("optimize: %s\n", Opt_YoursLine());
+		opt_in.probe_seconds += m.seconds;
 		OptSearch_Init(&opt_s, &opt_in);
-		if (!OptSearch_Next(&opt_s, &next))
-		{
-			Opt_Finish();
-			return;
-		}
-		Opt_Begin(OPT_STATE_TRIAL, &next, 0);
-		return;
 	}
-
-	/* a timedemo of the same demo draws about the probe's count; well short of it is a disconnect */
-	if ((long long)opt_nframes * 10 < (long long)opt_probe_frames * 9)
+	else
 	{
-		Opt_Fail("a disconnect came before the demo's end");
-		return;
+		OptSearch_Record(&opt_s, &m);
 	}
-	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 0.1 s
-	   against 2 s): the warm-up leaves out at most the first half of the trial */
-	{
-		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
-
-		warm = (opt_warmup < half) ? opt_warmup : half;
-	}
-	if (!OptSearch_Stats(opt_frames, opt_nframes, warm, opt_in.stat, &m))
-	{
-		Opt_Fail("no frame was left after the warm-up");
-		return;
-	}
-	/* the present rate covers the frame times OptSearch_Stats kept: from the frame before the first one
-	   past the same warm-up to the last */
-	m.presented_fps = 0;
-	{
-		const long long skip = (long long)(warm * 1000000.0f);
-		int j = 1;
-
-		while (j < opt_nframes && opt_frames[j] - opt_frames[0] <= skip)
-		{
-			j++;
-		}
-		if (j < opt_nframes && opt_frames[opt_nframes - 1] > opt_frames[j - 1])
-		{
-			const float pres = opt_pres[opt_nframes - 1] - opt_pres[j - 1];
-
-			if (pres > 0)
-			{
-				m.presented_fps = pres / ((float)(opt_frames[opt_nframes - 1] - opt_frames[j - 1]) / 1000000.0f);
-			}
-		}
-	}
-	OptSearch_Record(&opt_s, &m);
 	if (!OptSearch_Next(&opt_s, &next))
 	{
 		Opt_Finish();
@@ -791,9 +836,11 @@ Opt_Run(const char *name)
 	opt_why[0] = '\0';
 	opt_onb = opt_kept = opt_rows = 0;
 	opt_start_ms = opt_result_ms = 0;
+	opt_yours = opt_have_yours = 0;
 	opt_target_ms = opt_in.target_ms;
 	opt_stat = opt_in.stat;
-	Com_Printf("optimize: the benchmark plays demos/%s and ends the current game\n", opt_demo);
+	Com_Printf("optimize: the benchmark plays demos/%s and ends the current game; after the probe, one more play, "
+		"as long as one trial, times your settings\n", opt_demo);
 
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
@@ -951,7 +998,8 @@ Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const ch
 	in->start_ms = opt_start_ms;
 	in->result_ms = opt_result_ms;
 	in->kept = opt_kept;
-	in->trial = (opt_state == OPT_STATE_TRIAL) ? opt_s.ntrials + 1 : 0;
+	in->yours = Optimize_Running() && opt_yours;
+	in->trial = (opt_state == OPT_STATE_TRIAL && !opt_yours) ? opt_s.ntrials + 1 : 0;
 	in->rounds = opt_in.rounds;
 	in->why = opt_why[0] ? opt_why : NULL;
 	in->saved = opt_failsave[0] ? opt_failsave : NULL;   /* set only by a failure, cleared at each run */
