@@ -444,6 +444,12 @@ Touch_SetShown(touch_t *t, int shown)
 	t->hidden = !shown;
 }
 
+int
+Touch_StickKept(int in_use, int touch_axis, int kept)
+{
+	return (in_use && touch_axis == 0) ? 0 : kept;
+}
+
 static float
 ClampF(float v, float lo, float hi)
 {
