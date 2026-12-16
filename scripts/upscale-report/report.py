@@ -1,6 +1,6 @@
 """upscale-report: compare the upscale_textures backends (TASK167).
 
-Runs each backend's `upscale_textures <factor> <backend> force` in a copy of
+Runs each backend's `upscale_textures <factor> <backend> force quit` in a copy of
 the engine outside every git work tree, times it over several runs, and
 writes one self-contained HTML report: the times per backend as a range, the
 lines each run printed (a fallback to scale2x among them), and matched crops
@@ -140,10 +140,15 @@ def sysinfo():
 
 
 def engine_run(eng, game, args, basedir, renderer, bound, log=None):
-    """One engine process: its wall time and the lines it printed (all into log)."""
+    """One engine process: its wall time and the lines it printed (all into log).
+
+    An upscale_textures run goes on across frames (TASK331), so its own last
+    word, quit, ends the engine when the run ends; anything else gets +quit."""
     cmd = [os.path.join(eng, "quake2"), "-portable", "+set", "basedir", basedir,
            "+set", "game", game, "+set", "vid_renderer", renderer,
-           "+set", "vid_fullscreen", "0", "+set", "s_initsound", "0"] + args + ["+quit"]
+           "+set", "vid_fullscreen", "0", "+set", "s_initsound", "0"] + args
+    if not (args and args[0] == "+upscale_textures"):
+        cmd += ["+quit"]
     t0 = time.monotonic()
     try:
         p = bounded.run(cmd, timeout=bound, cwd=eng, capture_output=True, text=True, errors="replace")
@@ -245,7 +250,7 @@ def run(a):
         times["start-up"].append(wall)
         for b in backends:
             wall, rc, got = engine_run(eng, "up-" + b,
-                                       ["+upscale_textures", str(a.factor), b, "force"],
+                                       ["+upscale_textures", str(a.factor), b, "force", "quit"],
                                        a.basedir, a.renderer, a.bound,
                                        os.path.join(logs, "%s-%d.log" % (b, k + 1)))
             if b == "vt" and any(ln.startswith(VT_NO_MODEL) and ln.endswith(VT_NOTHING)

@@ -247,7 +247,14 @@ original clients (Vanilla Quake II) commands are still in place.
 
 * **teleport <x y z>**: Teleports the player to the given coordinates.
 
-* **upscale_textures <2|4> [scale2x|metalfx|vt] [force]**: Writes PNG
+* **upscale_cancel**: Ends the `upscale_textures` run under way after
+  the texture it is on. The files it finished stay, none is left half
+  written, and the command without `force` goes on from there. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again.
+
+* **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
   faces of the skies and the model and player skin images of the game
   data into the write directory, where `r_retexturing 1` loads them.
@@ -271,8 +278,19 @@ original clients (Vanilla Quake II) commands are still in place.
   nothing is written inside a git work tree, and the command is refused
   while a demo plays or while connected to a remote server (a server
   that first ends the connection itself can still start it). The
-  Options menu's "upscale textures" page runs it. See "Textures
-  upscaled on your own machine" in `030_configuration.md`.
+  Options menu's "upscale textures" page runs it. The run goes on
+  across frames, about 12 ms of each (one file at least), so the game
+  keeps drawing and reading keys; it shows how many files are done, of
+  how many, and about how long is left. `upscale_cancel` ends it, and so
+  do a map change, a connection to a server, a demo, a change of the
+  game directory, `vid_restart`, quitting and an error during a file
+  (which is not tried again), each with a line that says
+  why and how far it got. A second `upscale_textures` while one runs is
+  refused. With `quit`, last, the engine quits when the run ends, or at
+  once when the command refuses to start one; so a second start with
+  `quit` while a run is under way ends that run as stopped by quit. A
+  line the command cannot read prints the usage line and does not quit. See
+  "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
   client's next check for video changes, not at once: it stops all
