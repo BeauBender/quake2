@@ -1143,6 +1143,8 @@ EOF
 	st_has run-synthetic nogrep state/launches -cfgdir
 	# run --data: the paks and the three folders land in Documents/baseq2
 	mkdir -p "$sroot/run-data" && mkdata run-data-src
+	# a pak that is a link to a file is copied as that file, not as the link (TASK345)
+	printf 'linked pak' > "$sroot/run-data-src/linked.bin" && ln -s "$sroot/run-data-src/linked.bin" "$sroot/run-data-src/baseq2/pak2.pak" || die "cannot link pak2.pak"
 	ST_CMD="run --out @D@/out --data $sroot/run-data-src" st_case run-data extra ok "run ok, 1 start(s)" 30
 	st_has run-data nogrep out/build/make.args IOS_BUNDLE_DATA=
 	st_has run-data file state/container/Documents/baseq2/pak0.pak
@@ -1156,6 +1158,11 @@ EOF
 	st_has run-data nofile state/container/Documents/stray.pak
 	st_has run-data nofile state/container/Documents/baseq2/baseq2
 	st_has run-data grep out/documents.1.list "pak0.pak"
+	ncase=$((ncase + 1))
+	rule_f=$sroot/run-data/state/container/Documents/baseq2/pak2.pak
+	if [ -L "$rule_f" ] || [ ! -f "$rule_f" ] || ! cmp -s "$rule_f" "$sroot/run-data-src/linked.bin"; then
+		nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL run-data: pak2.pak, a link to a pak, is not a file with its bytes in Documents/baseq2"
+	fi
 	# the data is in no other place of the case: not in the build, the bundle
 	if [ -n "$(find "$sroot/run-data/out/build" -name '*.pak' 2>/dev/null)" ]; then
 		ncase=$((ncase + 1)); nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL run-data: a pak in the build tree"
@@ -2088,8 +2095,12 @@ if [ -n "$data" ]; then
 	data_container
 	docs=$container/Documents/baseq2
 	mkdir -p "$docs" || die "cannot make $docs"
+	# a pak is copied as a file, a link followed; a folder as it is, the links in it kept
 	while IFS= read -r -u 3 f; do
-		cp -R "$data/baseq2/$f" "$docs/" || die "cannot copy $f into $docs"
+		case $f in
+		*.pak) cp "$data/baseq2/$f" "$docs/" || die "cannot copy $f into $docs" ;;
+		*) cp -R "$data/baseq2/$f" "$docs/" || die "cannot copy $f/ into $docs" ;;
+		esac
 	done 3< <(ios_data_list "$data")
 fi
 
