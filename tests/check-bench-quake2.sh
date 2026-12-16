@@ -90,6 +90,16 @@ done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-bench-quake2.XXXXXX")
 trap 'rm -rf "${T:?}"' EXIT
+# the working directory's top-level files before the run (FIX385); the end of
+# the check compares. The assertion catches what a stray mutant write looks
+# like: a new regular file at the top level whose name has a `$` in it or is
+# one of this script's own temp variables (`_xx`), as `> $_qg_f` makes. It does
+# not catch a write under a subdirectory, a changed existing file, or a file
+# with a plain name: builds and other checks run beside this one and write
+# there (`build/`, `release/`, objects), and that is not a fault of this check.
+# The check's own temp directory is a directory, so the listing never has it,
+# even when TMPDIR points inside the checkout.
+find . -maxdepth 1 -type f | sort > "${T:?}/cwd.before"
 fails=0
 bad() {
 	printf '%s: FAIL: %s\n' "$me" "$*" >&2
@@ -1622,8 +1632,10 @@ for mu in 's/_qr_bin=\$_qr_home\/quake2/_qr_bin=$_qr_d\/release\/quake2/@the bun
 	Q2H_ROOT=$M
 	export Q2H_ROOT
 	_mc=0
-	bundle_test > "${T:?}/mut.why" 2>&1 || _mc=1
-	bundle_build_test "$M" >> "${T:?}/mut.why" 2>&1 || _mc=1
+	# run inside the check's own temp directory: a mutated quoting that
+	# redirects to a literal name (FIX385) writes there, not into the checkout
+	(cd "${T:?}" && bundle_test) > "${T:?}/mut.why" 2>&1 || _mc=1
+	(cd "${T:?}" && bundle_build_test "$M") >> "${T:?}/mut.why" 2>&1 || _mc=1
 	if [ "$_mc" -eq 0 ]; then
 		bad "the mutant ($_ml) passed the bundle tests"
 	elif ! grep -qF -- "$_mw" "${T:?}/mut.why"; then
@@ -1715,6 +1727,23 @@ for lp in run bundle prewarm; do
 		echo "$me: mutant (the stand-in quits at the TERM, $lp): caught by the late test (the renderer 'none')"
 	fi
 done
+
+# no stray file appeared at the top of the working directory (FIX385, see the
+# note at the top of the run for what it does and does not catch)
+find . -maxdepth 1 -type f | sort > "${T:?}/cwd.after"
+comm -13 "${T:?}/cwd.before" "${T:?}/cwd.after" > "${T:?}/cwd.new"
+grep -o '\b_[a-z][a-z]*=' "$0" | sed 's/=$//' | sort -u > "${T:?}/cwd.vars"
+while IFS= read -r _nf; do
+	_nb=${_nf#./}
+	case $_nb in
+	*'$'*) bad "the run left a new file in the working directory: $_nf" ;;
+	*)
+		if grep -qxF "$_nb" "${T:?}/cwd.vars"; then
+			bad "the run left a new file in the working directory: $_nf"
+		fi
+		;;
+	esac
+done < "${T:?}/cwd.new"
 
 if [ "$fails" -ne 0 ]; then
 	printf '%s: %d failures\n' "$me" "$fails" >&2
