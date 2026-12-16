@@ -551,6 +551,12 @@ test_upscale_pages(void)
 	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
 	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "cancel"));
 	CHECK(strstr(drawn, "upscaling textures: 1 of 5 (20%)") != NULL);
+	/* Enter on "cancel" cancels it once, and the page stays */
+	s_upscale_progress_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_cancels = 0;
+	up_running = 1;
 	M_Keydown(K_ESCAPE);
 	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
 	up_last = "upscale_textures: cancelled after 1 of 5;\n";
