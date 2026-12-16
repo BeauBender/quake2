@@ -209,6 +209,7 @@ export LC_ALL=C
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0") || exit 1
+. "$repo/scripts/lib/ios-data.sh" || exit 1
 die() { echo "ios-sim: $*" >&2; exit 1; }
 usage()
 {
@@ -1159,6 +1160,23 @@ EOF
 	if [ -n "$(find "$sroot/run-data/out/build" -name '*.pak' 2>/dev/null)" ]; then
 		ncase=$((ncase + 1)); nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL run-data: a pak in the build tree"
 	fi
+	# the rule of which data is copied, scripts/lib/ios-data.sh (TASK345): the paks and the three folders,
+	# and a config file, a game library, a stray or upper case pak and the other folders refused
+	mkdata rule-src
+	: > "$sroot/rule-src/baseq2/config.cfg"; : > "$sroot/rule-src/baseq2/game.dylib"; : > "$sroot/rule-src/baseq2/PAK2.PAK"
+	rule_got=$(ios_data_list "$sroot/rule-src" 2>&1 | tr '\n' ' ')
+	rule_bad=
+	[ "$rule_got" = "pak0.pak pak1.pak players video music " ] || rule_bad="copies \"$rule_got\""
+	for rule_n in pak0.pak players video music; do
+		ios_data_refusal "$rule_n" > /dev/null 2>&1 && rule_bad="$rule_bad, refuses $rule_n"
+	done
+	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt; do
+		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
+	done
+	ncase=$((ncase + 1))
+	if [ -n "$rule_bad" ]; then
+		nfail=$((nfail + 1)); echo "ios-sim: selftest: FAIL data-rule: $rule_bad"
+	fi
 	# run --no-data: no data in the bundle, the engine alone
 	ST_CMD="run --out @D@/out --no-data --shot 0" st_case run-no-data extra ok "run ok, 1 start(s)" 30
 	st_has run-no-data nogrep out/build/make.args IOS_BUNDLE_DATA=
@@ -1567,11 +1585,7 @@ fi
 if [ -n "$data" ]; then
 	[ -d "$data/baseq2" ] || die "--data $data holds no baseq2/ directory"
 	data=$(cd "$data" && pwd -P) || die "cannot enter --data"
-	npak=0
-	for f in "$data"/baseq2/*.pak; do
-		[ -f "$f" ] && npak=$((npak + 1))
-	done
-	[ "$npak" -gt 0 ] || die "--data $data/baseq2 holds no .pak file"
+	ios_data_has_pak "$data" || die "--data $data/baseq2 holds no .pak file"
 fi
 digits IOS_SIM_SETTLE_SECONDS "${IOS_SIM_SETTLE_SECONDS-3}" 4
 
@@ -2074,14 +2088,9 @@ if [ -n "$data" ]; then
 	data_container
 	docs=$container/Documents/baseq2
 	mkdir -p "$docs" || die "cannot make $docs"
-	for f in "$data"/baseq2/*.pak; do
-		[ -f "$f" ] || continue
-		cp "$f" "$docs/" || die "cannot copy $(basename "$f") into $docs"
-	done
-	for d in players video music; do
-		[ -d "$data/baseq2/$d" ] || continue
-		cp -R "$data/baseq2/$d" "$docs/" || die "cannot copy $d/ into $docs"
-	done
+	while IFS= read -r -u 3 f; do
+		cp -R "$data/baseq2/$f" "$docs/" || die "cannot copy $f into $docs"
+	done 3< <(ios_data_list "$data")
 fi
 
 if [ "$mode" = run ]; then

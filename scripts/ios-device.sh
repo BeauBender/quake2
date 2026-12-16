@@ -100,6 +100,7 @@ export LC_ALL=C
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 self=$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0") || exit 1
+. "$repo/scripts/lib/ios-data.sh" || exit 1
 die() { echo "ios-device: $*" >&2; exit 1; }
 usage()
 {
@@ -447,8 +448,8 @@ EOF
 		&& : > "$sroot/signed.app/_CodeSignature/CodeResources" || die "cannot make the signed bundle"
 	mkapp "$sroot/platchars.app" "iPhone;OS" "$id"
 	# a copy of this script in a scratch repository, the signed bundle at its default path
-	mkdir -p "$sroot/repo/scripts/bench/core" "$sroot/repo/build/ios-iphoneos/release" || die "cannot create the scratch repository"
-	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp "$repo/scripts/bench/core/common.sh" "$sroot/repo/scripts/bench/core/common.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
+	mkdir -p "$sroot/repo/scripts/bench/core" "$sroot/repo/scripts/lib" "$sroot/repo/build/ios-iphoneos/release" || die "cannot create the scratch repository"
+	cp "$self" "$sroot/repo/scripts/ios-device.sh" && cp "$repo/scripts/bench/core/common.sh" "$sroot/repo/scripts/bench/core/common.sh" && cp "$repo/scripts/lib/ios-data.sh" "$sroot/repo/scripts/lib/ios-data.sh" && cp -R "$sroot/signed.app" "$sroot/repo/build/ios-iphoneos/release/Quake2.app" \
 		&& mkdir -p "$sroot/repo/stuff/ios" && cp -R "$repo/stuff/ios/profile-app" "$sroot/repo/stuff/ios/" \
 		|| die "cannot fill the scratch repository"
 	# the scratch root as the script sees it (pwd -P); no message names it
@@ -854,6 +855,23 @@ $copy"
 $files
 $copy" dt_after='for s in build sign install; do grep -q "^ios-device: $s left out\$" out || echo "it does not say that $s is left out"; done'
 	dep_case deploy-data-only 0 "ios-device: copied pak0.pak" devok "" "$pads" -- deploy $opts --skip sign --skip install
+	# the rule of which data is copied, scripts/lib/ios-data.sh (TASK345): the paks and the three folders,
+	# and a config file, a game library, a stray or upper case pak and the other folders refused
+	mkdir -p "$sroot/rule-src/baseq2/players" "$sroot/rule-src/baseq2/video" "$sroot/rule-src/baseq2/music" "$sroot/rule-src/baseq2/maps" && : > "$sroot/rule-src/baseq2/pak0.pak" && : > "$sroot/rule-src/baseq2/pak1.pak"
+	: > "$sroot/rule-src/baseq2/config.cfg"; : > "$sroot/rule-src/baseq2/game.dylib"; : > "$sroot/rule-src/baseq2/PAK2.PAK"
+	rule_got=$(ios_data_list "$sroot/rule-src" 2>&1 | tr '\n' ' ')
+	rule_bad=
+	[ "$rule_got" = "pak0.pak pak1.pak players video music " ] || rule_bad="copies \"$rule_got\""
+	for rule_n in pak0.pak players video music; do
+		ios_data_refusal "$rule_n" > /dev/null 2>&1 && rule_bad="$rule_bad, refuses $rule_n"
+	done
+	for rule_n in config.cfg game.dylib PAK2.PAK maps other stray.pak.txt; do
+		[ -n "$(ios_data_refusal "$rule_n" 2>&1)" ] || rule_bad="$rule_bad, accepts $rule_n"
+	done
+	ncase=$((ncase + 1))
+	if [ -n "$rule_bad" ]; then
+		nfail=$((nfail + 1)); echo "ios-device: selftest: FAIL data-rule: $rule_bad"
+	fi
 	# a pak with the same size is not copied again, one with another size is
 	dep_files='{"result":{"files":[{"name":"pak0.pak","metadata":{"size":5},"x":null},{"relativePath":"Documents/baseq2/pak1.pak","size":4}]}}' dt_expect="$list
 $files
@@ -1312,23 +1330,21 @@ do_data()
 {
 	local f name
 	on_device > "${tmp:?}/there" || :
-	for f in "$data/baseq2"/*.pak "$data/baseq2/players" "$data/baseq2/video" "$data/baseq2/music"; do
-		name=${f##*/}
+	while IFS= read -r -u 3 name; do
+		f=$data/baseq2/$name
 		case $name in
 		*.pak)
-			[ -f "$f" ] || continue
 			if grep -F -x -e "$(stat -L -f %z "$f") $name" "${tmp:?}/there" > /dev/null; then
 				echo "ios-device: $name is on the device with the same size"
 				continue
 			fi ;;
-		*) [ -d "$f" ] || continue ;;
 		esac
 		if ! bounded "$copy_s" "${tmp:?}/copy.out" xcrun devicectl device copy to --device "$device" --domain-type appDataContainer \
 			--domain-identifier "$IOS_BUNDLE_ID" --source "$f" --destination "Documents/baseq2/$name" --timeout "$copy_s"; then
 			failed "${tmp:?}/copy.out" "$name was not copied (an app that was never started may have no Documents/baseq2: start it once, then run this again with --skip build --skip sign --skip install)"
 		fi
 		echo "ios-device: copied $name"
-	done
+	done 3< <(ios_data_list "$data")
 }
 
 skipped() { case "$skip " in *" $1 "*) ;; *) return 1 ;; esac; } # <step>
@@ -1344,8 +1360,7 @@ deploy()
 		data=
 	else
 		[ -n "$data" ] || die "no data folder (--data, IOS_DATA, or --skip data)"
-		set -- "$data/baseq2"/*.pak
-		[ -f "$1" ] || die "the data folder has no baseq2/ with a .pak in it (the name in lower case)"
+		ios_data_has_pak "$data" || die "the data folder has no baseq2/ with a .pak in it (the name in lower case)"
 		data_p=$(cd "$data" && pwd -P) || die "the data folder cannot be opened"
 		# an absolute path from here: forward replaces it wherever it stands
 		case $data in /*) ;; *) data=$data_p ;; esac
