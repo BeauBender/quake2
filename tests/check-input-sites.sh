@@ -28,7 +28,13 @@
 #     Key_PadAutoBindPending(controller != NULL, !touch_in_use);
 #  6. FIX376: IN_TouchSend passes each of the four stick values through
 #     Touch_StickKept(touch_in_use, <axes>[TOUCH_AXIS_...], <the value>)
-#     after Touch_Output.
+#     after Touch_Output;
+#  7. no body the rules above read holds "if (0)" or "#if 0" (any spacing),
+#     the two plain ways to keep a site in the text and out of the code.
+#     It does not catch other dead code: a "return;" or a "goto" before a
+#     site, "if (false)", "if (1 == 2)", "while (0)", "#if FOO" with FOO
+#     undefined, a call made unreachable by a branch, and so on. The guard
+#     rules in 3 and 4 hold the two iOS sites' "#if" exactly.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -189,6 +195,21 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		fi
 	done
 
+	# 7. no plain dead-code form in a body the rules read
+	# (the bodies are read in one pass, each flattened to a line of its own)
+	awk '
+	/^(IN_TouchEvent|IN_TouchOverlay|IN_TouchSend|IN_TouchAttach|IN_PointerEvent|IN_Update|IN_HardwareKey|IN_Controller_Init)\(/ { on = 1 }
+	on { print }
+	on && /^}/ { on = 0; print "\001" }' "$f" > "${tmpd:?}/held"
+	flat "${tmpd:?}/held" | tr '\001' '\n' > "${tmpd:?}/heldflat"
+	for form in 'if (0):(^|[^A-Za-z0-9_])if ?\( ?0 ?\)' '#if 0:# ?if 0([^A-Za-z0-9_]|$)'; do
+		held=$(grep -E "${form#*:}" "${tmpd:?}/heldflat" | grep -oE '^ ?[A-Za-z0-9_]+' | tr -d ' ' | tr '\n' ' ' | sed 's/ $//') || true
+		if [ -n "$held" ]; then
+			echo "check-input-sites: ${form%%:*} in $held"
+			bad=1
+		fi
+	done
+
 	return $bad
 }
 
@@ -249,6 +270,10 @@ mutant stick-kept-left-y-gone '/^IN_TouchSend(/,/^}/{/joystick_left_y = Touch_St
 mutant stick-kept-right-x-gone '/^IN_TouchSend(/,/^}/{/joystick_right_x = Touch_StickKept/d;}'
 mutant stick-kept-right-y-gone '/^IN_TouchSend(/,/^}/{/joystick_right_y = Touch_StickKept/d;}'
 mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], joystick_right_y/axes[TOUCH_AXIS_RIGHTX], joystick_right_y/'
+mutant dead-if-0 '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\tif (0) IN_TouchShown();/'
+mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#if 0\
+\1\2\
+#endif/'
 mutant hidden-by-comment '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\t\/* IN_TouchShown(); *\//'
 
 # equivalent forms must pass
