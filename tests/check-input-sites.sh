@@ -30,12 +30,16 @@
 #  6. FIX376: IN_TouchSend passes each of the four stick values through
 #     Touch_StickKept(touch_in_use, <axes>[TOUCH_AXIS_...], <the value>)
 #     after Touch_Output;
-#  7. no body the rules above read holds "if (0)" or "#if 0" (any spacing),
-#     the two plain ways to keep a site in the text and out of the code.
-#     It does not catch other dead code: a "return;" or a "goto" before a
-#     site, "if (false)", "if (1 == 2)", "while (0)", "#if FOO" with FOO
-#     undefined, a call made unreachable by a branch, and so on. The guard
-#     rules in 3 and 4 hold the two iOS sites' "#if" exactly.
+#  7. no body the rules above read holds "if (0)" (any spacing), or a
+#     preprocessor conditional ("#if", "#ifdef", "#ifndef", "#elif") other
+#     than the guards listed in $guards below, compared after comments are
+#     removed and white space collapsed: "#if 0" and "#ifdef NEVER_DEFINED"
+#     are refused, and so is a listed guard reworded. It does not catch other
+#     dead code: a "return;" or a "goto" before a site, "if (false)",
+#     "if (1 == 2)", "while (0)", a listed guard (a "#ifdef YQ2_INPUT_PROBE",
+#     say) moved around a site, an "#else" branch of a listed guard, a call
+#     made unreachable by a branch, and so on. The guard rules in 3 and 4
+#     hold the two iOS sites' "#if" exactly.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy, and requires equivalent forms (a call split
@@ -58,9 +62,8 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/insites.XXXXXX")
 trap 'rm -rf "${tmpd:?}"' EXIT
 trap 'exit 1' INT TERM
 
-# flat FILE: the file with comments removed and every run of white space a
-# single space, as one line (as in tests/check-keyboard-sites.sh)
-flat() {
+# uncomment FILE: the file with comments removed, line by line
+uncomment() {
 	awk '
 	{
 		line = $0
@@ -91,7 +94,13 @@ flat() {
 			}
 		}
 		print out
-	}' "$1" | tr '\n\t' '  ' | sed 's/  */ /g'
+	}' "$1"
+}
+
+# flat FILE: the file with comments removed and every run of white space a
+# single space, as one line (as in tests/check-keyboard-sites.sh)
+flat() {
+	uncomment "$1" | tr '\n\t' '  ' | sed 's/  */ /g'
 }
 
 # body FILE NAME: the flattened body of the function NAME, which starts at a
@@ -113,6 +122,15 @@ id='[A-Za-z_][A-Za-z0-9_]*'
 # the guard that compiles the iOS sites in: a different condition (#if 0,
 # #ifdef NEVER_DEFINED) compiles them out
 ios='# ?if defined ?\( ?__APPLE__ ?\) ?&& ?TARGET_OS_IOS'
+# every preprocessor conditional the held bodies may hold, as it reads with
+# comments removed and white space collapsed (rule 7): another one, or one of
+# these reworded, is refused
+guards='#if defined(__APPLE__) && TARGET_OS_IOS
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#if defined(__APPLE__) && (TARGET_OS_IOS || (defined(TARGET_OS_VISION) && TARGET_OS_VISION))
+#if defined(__APPLE__) && (TARGET_OS_TV || (defined(TARGET_OS_VISION) && TARGET_OS_VISION && TARGET_OS_SIMULATOR))
+#ifndef NO_SDL_GYRO
+#ifdef YQ2_INPUT_PROBE'
 
 check() { # file: prints a line per broken rule, returns 1 if any
 	f=$1
@@ -203,13 +221,20 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	on { print }
 	on && /^}/ { on = 0; print "\001" }' "$f" > "${tmpd:?}/held"
 	flat "${tmpd:?}/held" | tr '\001' '\n' > "${tmpd:?}/heldflat"
-	for form in 'if (0):(^|[^A-Za-z0-9_])if ?\( ?0 ?\)' '#if 0:# ?if 0([^A-Za-z0-9_]|$)'; do
-		held=$(grep -E "${form#*:}" "${tmpd:?}/heldflat" | grep -oE '^ ?[A-Za-z0-9_]+' | tr -d ' ' | tr '\n' ' ' | sed 's/ $//') || true
-		if [ -n "$held" ]; then
-			echo "check-input-sites: ${form%%:*} in $held"
-			bad=1
-		fi
-	done
+	held=$(grep -E '(^|[^A-Za-z0-9_])if ?\( ?0 ?\)' "${tmpd:?}/heldflat" | grep -oE '^ ?[A-Za-z0-9_]+' | tr -d ' ' | tr '\n' ' ' | sed 's/ $//') || true
+	if [ -n "$held" ]; then
+		echo "check-input-sites: if (0) in $held"
+		bad=1
+	fi
+	# and no preprocessor conditional but the listed guards
+	printf '%s\n' "$guards" > "${tmpd:?}/guards"
+	uncomment "${tmpd:?}/held" | tr '\t' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' -e 's/^# /#/' |
+		grep -E '^#(if|ifdef|ifndef|elif)([^A-Za-z0-9_]|$)' |
+		grep -Fxv -f "${tmpd:?}/guards" > "${tmpd:?}/unlisted" || true
+	while IFS= read -r line; do
+		echo "check-input-sites: a preprocessor conditional that is not a listed guard: $line"
+		bad=1
+	done < "${tmpd:?}/unlisted"
 
 	return $bad
 }
@@ -276,6 +301,9 @@ mutant stick-kept-right-y-gone '/^IN_TouchSend(/,/^}/{/joystick_right_y = Touch_
 mutant stick-kept-wrong-axis '/^IN_TouchSend(/,/^}/s/axes\[TOUCH_AXIS_RIGHTY\], joystick_right_y/axes[TOUCH_AXIS_RIGHTX], joystick_right_y/'
 mutant dead-if-0 '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\tif (0) IN_TouchShown();/'
 mutant dead-hash-if-0 '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#if 0\
+\1\2\
+#endif/'
+mutant hint-compiled-out '/^IN_TouchAttach(/,/^}/s/^\([[:space:]]*\)\(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");\)$/#ifdef NEVER_DEFINED\
 \1\2\
 #endif/'
 mutant hidden-by-comment '/^IN_TouchSend(/,/^}/s/^\tIN_TouchShown();$/\t\/* IN_TouchShown(); *\//'
