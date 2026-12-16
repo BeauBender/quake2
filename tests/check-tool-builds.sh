@@ -68,33 +68,72 @@ for s in $SRCS; do
 	names="$names${names:+|}$n"
 done
 
+# The compiler lines that build no tool and stay, each "<file><TAB><logical
+# line>" with the line's runs of blanks made one space and the compiler's name
+# written @CC@ (so that this file holds no such line itself):
+#   pins.sh build_tool builds the charscan scanner from tests/refrecord/ and
+#   src/client/vid/, which is not a report tool and keeps its own flags;
+#   rtvar.py's self-test builds the same scanner into its scratch tree;
+#   iqdrive.sh builds its iqcases driver from tests/refrecord/.
+allowed() {
+	printf '%s\t%s\n' \
+		scripts/pins.sh '@CC@ $charscan_flags -DYQ2OSTYPE='"'"'"pins"'"'"' -DYQ2ARCH='"'"'"pins"'"'"' -o "$tmp" "$1" "$root/src/client/vid/refrecord.c" -lm ||' \
+		scripts/iqdrive.sh '@CC@ $cflags -DYQ2OSTYPE='"'"'"test"'"'"' -DYQ2ARCH='"'"'"test"'"'"' -iquote tests/refrecord -c -o "${scratch:?}/refrecord.o" src/client/vid/refrecord.c ||' \
+		scripts/iqdrive.sh '@CC@ $cflags -DYQ2OSTYPE='"'"'"test"'"'"' -DYQ2ARCH='"'"'"test"'"'"' -iquote tests/refrecord -o "${scratch:?}/iqcases" tests/refrecord/iqcases.c \ "${scratch:?}/refrecord.o" -lm || die "tests/refrecord/iqcases.c does not build"' \
+		scripts/pins/rtvar.py 'ok(subprocess.run(["@CC@", "-std=gnu99", "-O1", "-DYQ2OSTYPE=\"pins\"", "-DYQ2ARCH=\"pins\"", "-o", scan, os.path.join(tree, "tests/refrecord/charscan.c"), os.path.join(tree, "src/client/vid/refrecord.c"), "-lm"]).returncode == 0, "charscan must build")'
+}
+allowed > "${tmp:?}/allowed"
+
 # scan <file>...: prints "<file>:<line>: <text>" for each logical line that
-# runs the compiler on a tool source; the helper itself is skipped
+# runs a compiler outside the helper (the helper itself is skipped) and
+# either names a tool source or is in a file that builds a tool: one that
+# names a tool source or the helper anywhere. In such a file every compiler
+# command word but the helper is refused, whatever names the source, unless
+# the line is in the list above. A compiler command word: cc, gcc or clang
+# (with a version suffix, a directory before it or quotes around it), $cc,
+# $CC, ${CC}, ${CC:-...}, $(CC), or one of those names quoted in a Python
+# list; at the start of a command, or after a blank or a quote.
 scan() {
 	for f in "$@"; do
 		case $f in "$HELPER" | */"$HELPER") continue ;; esac
-		awk -v names="$names" -v cc="$C2" -v file="$f" '
+		awk -v names="$names" -v cc="$C2" -v file="$f" -v allowf="${tmp:?}/allowed" '
 		function brackets(s,  t, o, c) {
 			t = s; o = gsub(/[([{]/, "", t); t = s; c = gsub(/[])}]/, "", t); return o - c
 		}
 		BEGIN {
 			py = (file ~ /[.]py$/)
-			word = "(^|[[:space:];&|({!`]|[$][(])(" cc "|[$]" cc "|[$][{]" cc "[}]|[$]CC|[$][{]CC[}]|[$][(]CC[)])[[:space:]]"
-			pyword = "[\"\x27]" cc "[\"\x27]"
+			comp = "(" cc "|g" cc "|cl" "ang)(-[0-9][0-9.]*)?"
+			# where a command word stands: the start of a line or of a
+			# command, after a keyword or a command that runs its
+			# arguments, and after assignments to the environment
+			pos = "(^|[;&|({!`]|[$][(]|(^|[^A-Za-z0-9_])(then|do|else|elif|if|while|until|exec|xcrun|env|time|nice|command|builtin)[[:space:]])[[:space:]]*[@+-]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*"
+			word = pos "[\"\x27]?([^[:space:];&|\"\x27]*/)?(" comp "|[$]" cc "|[$][{]" cc "[}]|[$]CC|[$][{]CC([:]?[-=+?][^}]*)?[}]|[$][(]CC[)])[\"\x27]?([[:space:]]|$)"
+			pyword = "[\"\x27](" comp "|/[^\"\x27]*/" comp ")[\"\x27]"
 			src = "(^|[^A-Za-z0-9_])(" names ")([^A-Za-z0-9_]|$)|(scripts|[$][{]?[A-Za-z_]+[}]?)/(pins|metalfx-report)/[^[:space:]\"\x27]*[.]c([^A-Za-z0-9_]|$)"
-			buf = ""; depth = 0
+			helper = "build-tool[.]sh"
+			while ((getline a < allowf) > 0) {
+				t = index(a, "\t"); p = substr(a, 1, t - 1); a = substr(a, t + 1)
+				gsub(/@CC@/, cc, a); ok[p "\t" a] = 1
+			}
+			buf = ""; depth = 0; tooly = 0
 		}
+		# the first reading: does the file build a tool?
+		NR == FNR { if ($0 ~ src || $0 ~ helper) tooly = 1; next }
 		{
 			line = $0
-			if (buf == "") { start = NR; if (line ~ /^[[:space:]]*#/) next }
+			if (buf == "") { start = FNR; if (line ~ /^[[:space:]]*#/) next }
 			buf = buf " " line
 			if (!py && line ~ /\\$/) next
 			if (py) { depth += brackets(line); if (depth > 0) next }
-			if ((buf ~ word || (py && buf ~ pyword)) && buf ~ src) {
-				sub(/^[[:space:]]+/, "", buf); print file ":" start ": " buf
+			if ((buf ~ word || (py && buf ~ pyword)) && (tooly || buf ~ src)) {
+				n = buf; gsub(/[[:space:]]+/, " ", n); sub(/^ /, "", n); sub(/ $/, "", n)
+				mine = 0
+				for (k in ok) { t = index(k, "\t"); p = substr(k, 1, t - 1)
+					if (substr(k, t + 1) == n && (file == p || substr(file, length(file) - length(p)) == "/" p)) mine = 1 }
+				if (!mine) print file ":" start ": " n
 			}
 			buf = ""; depth = 0
-		}' "$f"
+		}' "$f" "$f"
 	done
 }
 
@@ -132,7 +171,8 @@ rebuild() {
 }
 
 # (scan)
-files=$( (find scripts tests .github -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' \); echo Makefile) | sort)
+files=$( (find scripts tests .github -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' \)
+	find .githooks .claude/hooks -type f; echo Makefile; echo third_party/sdl3.make) | sort)
 hits=$(scan $files)
 if [ -n "$hits" ]; then
 	bad "a tool source is built outside $HELPER:"
