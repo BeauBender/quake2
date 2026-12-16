@@ -96,6 +96,15 @@ int Optimize_Running(void) { return opt_running; }
 int Optimize_MenuRunning(void) { return opt_menu_running; }
 void M_Menu_OptimizeResult_f(void) { optres_shown++; }
 
+/* TASK331 slice B: the run as cl_upscale_cmd.c says it */
+static int up_running, up_cancels, up_lines;
+static upscale_plan_t up_plan;
+const char *CL_UpscaleBackendName(int b) { return (b == UPSCALE_SCALE2X) ? "scale2x" : (b == UPSCALE_METALFX) ? "metalfx" : "vt"; }
+void CL_UpscalePlan(int f, int force, upscale_plan_t *p) { (void)f; (void)force; *p = up_plan; }
+int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "upscaling textures: 1 of 5 (20%)\n" : ""); return up_running; }
+void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
+int CL_UpscaleLast(char *o, size_t n) { if (o) { snprintf(o, n, "upscale_textures: cancelled after 1 of 5;\n"); } return up_lines; }
+
 /* the letters drawn, and those a press on would not find as item hit_item */
 static int letters, missed, hit_item;
 
@@ -485,6 +494,70 @@ test_popup(void)
 	M_ForceMenuOff();
 }
 
+/* TASK331 slice B: the confirm page, the progress page and the greyed start items */
+static void
+test_upscale_pages(void)
+{
+	const char *busy = "greyed: a run is under way";
+
+	/* more needed than is free: Start is greyed with the reason and does nothing */
+	up_plan = (upscale_plan_t){ 7, 3ull << 30, 1ull << 30, 1 };
+	up_running = up_cancels = up_lines = 0;
+	UpscaleTexturesFunc(NULL);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu);
+	CHECK(strstr(s_upscale_confirm_text, "7 files to write, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
+	CHECK(strstr(s_upscale_confirm_text, "can take minutes") != NULL);
+	CHECK(s_upscale_start_action.generic.flags & QMF_GRAYED);
+	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "greyed: about 3072 MB are needed and 1024 MB are free"));
+	command[0] = '\0';
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(!command[0] && M_GetActiveMenu() == &s_upscale_confirm_menu);
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+
+	/* enough free: Start runs the command and opens the progress page */
+	up_plan.freebytes = 4ull << 30;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && !(s_upscale_start_action.generic.flags & QMF_GRAYED));
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, "upscale_textures 2 scale2x\n"));
+	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
+
+	/* during the run Escape cancels it, and the page stays for the end text */
+	up_lines++;
+	up_running = 1;
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "cancel"));
+	M_Keydown(K_ESCAPE);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
+
+	/* ended: Escape goes back, and cancels nothing */
+	M_Keydown(K_ESCAPE);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_menu);
+
+	/* a run under way (from the console too): the start items are greyed with the reason */
+	up_running = 1;
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK((s_upscale_scale2x_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_scale2x_action.generic.statusbar, busy));
+	CHECK((s_upscale_metalfx_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_metalfx_action.generic.statusbar, busy));
+	CHECK((s_upscale_vt_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_vt_action.generic.statusbar, busy));
+	command[0] = '\0';
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	up_running = 0;
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK(!(s_upscale_scale2x_action.generic.flags & QMF_GRAYED));
+	M_ForceMenuOff();
+}
+
 int
 main(void)
 {
@@ -511,6 +584,7 @@ main(void)
 	test_popup();
 	test_delete_dropped();
 	test_push_again();
+	test_upscale_pages();
 
 	for (int draw = 0; draw < 2; draw++)
 	{
