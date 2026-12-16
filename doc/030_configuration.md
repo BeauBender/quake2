@@ -353,7 +353,8 @@ needed is an upper bound, worked out from each source's width and
 height at the factor: 4 bytes a pixel and one a row, the PNG's image
 data when its pixels do not compress at all, then 1/256 of that for
 its deflate blocks and chunk headers, and 1024 bytes a file for the
-PNG's other chunks. An image that compresses is written smaller.
+PNG's other chunks, each file rounded up to whole blocks of the disk.
+An image that compresses is written smaller.
 While the run goes, a progress page shows its
 progress; Escape, or `cancel`, stops it after the texture it is on, as
 `upscale_cancel` does. When it ends the page shows the end lines (what

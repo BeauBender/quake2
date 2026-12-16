@@ -583,8 +583,8 @@ int CL_UpscaleProgress(char *out, size_t size);
 /* what upscale_textures would write, for the menu's confirm page */
 typedef struct
 {
-	int files;	/* sources a run would not skip: it writes or refuses them */
-	unsigned long long bytes;	/* the most the written ones need: CL_UpscalePlanBytes of each */
+	int files;	/* sources a run would not skip: most it writes or refuses */
+	unsigned long long bytes;	/* the most the ones to write need: CL_UpscalePlanBytes of each */
 	unsigned long long freebytes;	/* free to the user where FS_Gamedir() is */
 	int freeknown;	/* 0 when statvfs cannot tell */
 } upscale_plan_t;
@@ -593,8 +593,10 @@ typedef struct
  * What upscale_textures factor (with force) would write into FS_Gamedir(),
  * from the run's own listing: a source counts unless CL_UpscaleAction of
  * its output says skip, and its bytes count when it says write and the
- * run's header check of the source passes. Only the sources' headers are
- * read, nothing is written, and a run under way is not touched.
+ * run's header check of the source passes. What the plan does not see is
+ * still counted: an output in a git work tree, which the run refuses, and
+ * a step that fails. Only the sources' headers are read, nothing is
+ * written, and a run under way is not touched.
  */
 void CL_UpscalePlan(int factor, int force, upscale_plan_t *plan);
 

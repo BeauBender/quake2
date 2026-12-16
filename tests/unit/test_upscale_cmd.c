@@ -782,9 +782,25 @@ TEST(upscale_cmd_last_fallback)
 #endif
 #endif
 
+/* b rounded up to whole blocks of the game directory's disk, as the plan
+   counts a file (4096 when statvfs cannot tell) */
+static unsigned long long
+upc_blocks(unsigned long long b)
+{
+	unsigned long long block = 4096;
+	struct statvfs fs;
+
+	if ((statvfs(FS_Gamedir(), &fs) == 0) && (fs.f_frsize > 0))
+	{
+		block = fs.f_frsize;
+	}
+
+	return (b + block - 1) / block * block;
+}
+
 /* the confirm page's facts: the sources a run would write, the most they
    need (from each 2 by 2 header: 4 bytes a texel and one a row at the
-   factor, 1/256 more, 1024 a file) and the free space */
+   factor, 1/256 more, 1024 a file, in whole blocks) and the free space */
 TEST(upscale_cmd_plan)
 {
 	const unsigned long long at2 = 4 * (4 * 4 + 1) + 0 + 1024;
@@ -794,7 +810,7 @@ TEST(upscale_cmd_plan)
 	upc_two("upcplan");
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * at2);
+	T_EQ_INT(plan.bytes, 2 * upc_blocks(at2));
 	T_EQ_INT(plan.freeknown, 1);
 	T_CHECK(plan.freebytes > 0);
 
@@ -802,10 +818,10 @@ TEST(upscale_cmd_plan)
 	t_write_file("upcplan/" UPC_OUT, "png!", 4);
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.files, 1);
-	T_EQ_INT(plan.bytes, at2);
+	T_EQ_INT(plan.bytes, upc_blocks(at2));
 	CL_UpscalePlan(4, 1, &plan);
 	T_EQ_INT(plan.files, 2);
-	T_EQ_INT(plan.bytes, 2 * at4);
+	T_EQ_INT(plan.bytes, 2 * upc_blocks(at4));
 
 	/* nothing was written, and no run was started */
 	T_EQ_INT(upc_kind(UPC_OUT2), '-');
@@ -816,6 +832,7 @@ TEST(upscale_cmd_plan)
 	CL_UpscalePlan(2, 0, &plan);
 	T_EQ_INT(plan.freeknown, 0);
 	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * ((at2 + 4095) / 4096 * 4096));
 	upc_done();
 }
 
@@ -926,6 +943,27 @@ TEST(upscale_cmd_plan_bounds_run)
 {
 	upc_plan_then_run("upcbound2", 2);
 	upc_plan_then_run("upcbound4", 4);
+}
+
+/* the plan of the largest source at 4x: at least a stored PNG of 4096 by
+   4096, in whole blocks; its 1/256 term is what covers the stored blocks
+   and IDAT headers there */
+TEST(upscale_cmd_plan_largest)
+{
+	upscale_plan_t plan;
+
+	upc_game("upclarge");
+	upc_wal('a', 1024, 1024);
+	CL_UpscalePlan(4, 0, &plan);
+	T_EQ_INT(plan.files, 1);
+
+	if (plan.bytes < upc_blocks(upc_png_stored(4096, 4096)))
+	{
+		t_fail(__FILE__, __LINE__, "the plan needs %llu bytes, a stored PNG is %llu",
+			plan.bytes, upc_blocks(upc_png_stored(4096, 4096)));
+	}
+
+	upc_done();
 }
 
 /*

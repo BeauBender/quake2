@@ -541,7 +541,7 @@ test_upscale_pages(void)
 	s_upscale_menu.cursor = 2;
 	M_Keydown(K_ENTER);
 	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu);
-	CHECK(strstr(s_upscale_confirm_text, "7 files to write, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
+	CHECK(strstr(s_upscale_confirm_text, "7 files to make, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
 	CHECK(strstr(s_upscale_confirm_text, "can take minutes") != NULL);
 	CHECK(s_upscale_start_action.generic.flags & QMF_GRAYED);
 	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "greyed: about 3072 MB are needed and 1024 MB are free"));

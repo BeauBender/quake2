@@ -97,7 +97,8 @@ by the orchestrator.
   (`cl_upscale_cmd.c`): the sources a run would write (the run's own listing, `CL_UpscaleSources`, shared with
   the start; a source counts unless `CL_UpscaleAction` of its output says skip, so present files only with
   force), the most space they need (FIX391 made this an upper bound, from each source's header: the size of an
-  uncompressed RGBA8 PNG at the factor, 4 bytes a pixel and one a row, 1/256 more and 1024 bytes a file; before
+  uncompressed RGBA8 PNG at the factor, 4 bytes a pixel and one a row, 1/256 more and 1024 bytes a file, in
+  whole disk blocks; before
   it, each source's file size times the factor squared, which a PNG that does not compress exceeds; see
   [FIX391](FIX391.md)), the free space of `FS_Gamedir()`'s file system
   (`statvfs`, "not known" when it fails) and that it can take minutes. `start` is greyed with both sizes when

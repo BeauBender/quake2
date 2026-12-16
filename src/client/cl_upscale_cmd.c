@@ -884,16 +884,18 @@ CL_UpscaleSourceSize(const char *name, int *w, int *h)
  * more), together under 1/600; and 1024 bytes a file for the signature,
  * IHDR, the zlib wrapper, IEND and what else an encoder adds (ImageIO's
  * sRGB and eXIf: about 160 bytes in all, docs/runbook/FIX391.md). An
- * encoder that compresses writes less.
+ * encoder that compresses writes less. The disk keeps a file in whole
+ * blocks, so the bound is rounded up to block bytes.
  */
 static unsigned long long
-CL_UpscalePlanBytes(int w, int h, int factor)
+CL_UpscalePlanBytes(int w, int h, int factor, unsigned long long block)
 {
 	unsigned long long ow = (unsigned long long)w * factor;
 	unsigned long long oh = (unsigned long long)h * factor;
 	unsigned long long raw = oh * (4 * ow + 1);
+	unsigned long long most = raw + raw / 256 + 1024;
 
-	return raw + raw / 256 + 1024;
+	return (most + block - 1) / block * block;
 }
 
 void
@@ -901,6 +903,8 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 {
 	strlist_t sources;
 	upscale_count_t n;
+	/* the disk's block, when statvfs does not tell it */
+	unsigned long long block = 4096;
 	int i;
 #ifndef _WIN32
 	struct statvfs fs;
@@ -908,6 +912,20 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 
 	memset(plan, 0, sizeof(*plan));
 	memset(&n, 0, sizeof(n));
+
+#ifndef _WIN32
+	if (statvfs(FS_Gamedir(), &fs) == 0)
+	{
+		plan->freebytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
+		plan->freeknown = 1;
+
+		if (fs.f_frsize > 0)
+		{
+			block = fs.f_frsize;
+		}
+	}
+#endif
+
 	CL_UpscaleSources(&sources, &n);
 
 	for (i = 0; i < sources.num; i++)
@@ -938,19 +956,11 @@ CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 		if ((action == UPSCALE_WRITE) &&
 			CL_UpscaleSourceSize(sources.data[i], &w, &h))
 		{
-			plan->bytes += CL_UpscalePlanBytes(w, h, factor);
+			plan->bytes += CL_UpscalePlanBytes(w, h, factor, block);
 		}
 	}
 
 	StrList_Free(&sources);
-
-#ifndef _WIN32
-	if (statvfs(FS_Gamedir(), &fs) == 0)
-	{
-		plan->freebytes = (unsigned long long)fs.f_bavail * fs.f_frsize;
-		plan->freeknown = 1;
-	}
-#endif
 }
 
 int
