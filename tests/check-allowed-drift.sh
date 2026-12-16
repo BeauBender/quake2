@@ -166,7 +166,9 @@ not_searched() { # file
 	*) return 1 ;;
 	esac
 }
-{ git ls-files -- tests scripts; echo Makefile; } > "${T:?}/files" || fail "cannot list tests/ and scripts/"
+git ls-files -- tests scripts > "${T:?}/files" || fail "cannot list tests/ and scripts/"
+echo Makefile >> "${T:?}/files"
+grep -q '^tests/check-' "${T:?}/files" || fail "the listing of tests/ and scripts/ is empty or names no tests/check- file"
 : > "${T:?}/searched"
 while IFS= read -r f; do
 	not_searched "$f" > /dev/null || printf '%s\n' "$f" >> "${T:?}/searched"
@@ -265,13 +267,22 @@ wplant check-w-msg.sh 'echo "git grep failed"' not
 # sourced here, in the checkout, before the scratch repository exists: the
 # library defines functions and runs no git.
 matcher=own
-if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/lib/doc-only.sh" ]; then
+plugin_root=${CLAUDE_PLUGIN_ROOT:-}
+case $plugin_root in
+/*) ;;
+"") ;;
+*)
+	echo "ok: CLAUDE_PLUGIN_ROOT is not an absolute path, so it is not read from the checkout: part (d) uses this check's own copy"
+	plugin_root=
+	;;
+esac
+if [ -n "$plugin_root" ] && [ -f "$plugin_root/lib/doc-only.sh" ]; then
 	# shellcheck source=/dev/null
-	if . "$CLAUDE_PLUGIN_ROOT/lib/doc-only.sh" && declare -F _devloop_first_non_doc_with > /dev/null; then
+	if . "$plugin_root/lib/doc-only.sh" && declare -F _devloop_first_non_doc_with > /dev/null; then
 		matcher=plugin
-		echo "ok: part (d) runs the plugin's _devloop_first_non_doc_with ($CLAUDE_PLUGIN_ROOT/lib/doc-only.sh)"
+		echo "ok: part (d) runs the plugin's _devloop_first_non_doc_with ($plugin_root/lib/doc-only.sh)"
 	else
-		fail "$CLAUDE_PLUGIN_ROOT/lib/doc-only.sh has no _devloop_first_non_doc_with: the guard's matcher moved, review part (d)"
+		fail "$plugin_root/lib/doc-only.sh has no _devloop_first_non_doc_with: the guard's matcher moved, review part (d)"
 	fi
 else
 	echo "ok: part (d) runs this check's copy of the matcher (no lib/doc-only.sh under CLAUDE_PLUGIN_ROOT)"
