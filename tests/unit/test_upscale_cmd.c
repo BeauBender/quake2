@@ -176,6 +176,7 @@ upc_game(const char *dir)
 	memset(&cls, 0, sizeof(cls));
 	memset(&cl, 0, sizeof(cl));
 	upc_encode_fails = 0;
+	upc_encode_stored = 0;
 	t_write_file(va("%s/.keep", dir), "", 0);
 	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
 }
@@ -193,6 +194,7 @@ upc_done(void)
 	unlink(va("%s/data/baseq2/textures/fix257/sub/c.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/d.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/textures/fix257/sub/e.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/x y.wal", t_tmpdir()));
 	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
 	memset(&cls, 0, sizeof(cls));
 	FS_BuildGameSpecificSearchPath("");
@@ -924,6 +926,39 @@ TEST(upscale_cmd_plan_bounds_run)
 {
 	upc_plan_then_run("upcbound2", 2);
 	upc_plan_then_run("upcbound4", 4);
+}
+
+/*
+ * The plan counts what a forced run refuses as the run does: x y.wal,
+ * whose name the run refuses, and b.wal, whose output is a directory.
+ * Both are counted as files, and neither adds bytes.
+ */
+TEST(upscale_cmd_plan_counts_refused)
+{
+	upscale_plan_t plan;
+
+	upc_game("upcrefuse");
+	upc_wal('b', 16, 16);
+	t_write_file("data/baseq2/textures/fix257/sub/x y.wal", "", 0);
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257/sub", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257/sub/b.png", FS_Gamedir()), 0755), 0);
+	upc_encode_stored = 1;
+
+	CL_UpscalePlan(2, 1, &plan);
+	upc_cmd("upscale_textures 2 force");
+	upc_steps();
+
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 1);
+	T_EQ_INT(upscale_run.n.refused, 2);
+	T_EQ_INT(upscale_run.n.failed, 0);
+	T_EQ_INT(upc_kind("textures/fix257/sub/b.png"), 'd');
+	T_EQ_INT(plan.files, upscale_run.n.written + upscale_run.n.refused);
+	T_CHECK(plan.bytes >= upscale_run.n.bytes);
+
+	upc_done();
 }
 #endif
 
