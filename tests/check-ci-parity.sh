@@ -241,11 +241,11 @@ skips() {
 		function fails(s, usefn, e, d) {
 			d = 0
 			for (e = s; e <= ne; e++) {
-				if (ET[e] == "{" || (ET[e] == "k" && (EX[e] == "if" || EX[e] == "case" || EX[e] == "do"))) {
+				if (ET[e] == "{" || ET[e] == "(" || (ET[e] == "k" && (EX[e] == "if" || EX[e] == "case" || EX[e] == "do"))) {
 					d++
 					continue
 				}
-				if (ET[e] == "}" || (ET[e] == "k" && (EX[e] == "fi" || EX[e] == "esac" || EX[e] == "done"))) {
+				if (ET[e] == "}" || ET[e] == ")" || (ET[e] == "k" && (EX[e] == "fi" || EX[e] == "esac" || EX[e] == "done"))) {
 					if (!d)
 						return 0
 					d--
@@ -268,29 +268,53 @@ skips() {
 				return 0
 			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
+		# unitstart <event>: where the compound command that ends at <event>
+		# starts: a { } group, a ( ) subshell, an if, case or loop that ends
+		# at its fi, esac or done; 0 when <event> ends none of them
+		function unitstart(p, d, q) {
+			d = 0
+			if (ET[p] == "}" || ET[p] == ")") {
+				for (; p >= 1; p--) {
+					if (ET[p] == "}" || ET[p] == ")")
+						d++
+					else if ((ET[p] == "{" || ET[p] == "(") && !--d)
+						return p
+				}
+				return 0
+			}
+			if (ET[p] != "k" || !(EX[p] == "fi" || EX[p] == "esac" || EX[p] == "done"))
+				return 0
+			for (; p >= 1; p--) {
+				if (ET[p] == "k" && (EX[p] == "fi" || EX[p] == "esac" || EX[p] == "done"))
+					d++
+				else if (ET[p] == "k" && (EX[p] == "if" || EX[p] == "case" || EX[p] == "do") && !--d)
+					break
+			}
+			if (p < 1)
+				return 0
+			if (EX[p] != "do")
+				return p
+			for (q = p - 1; q >= 1; q--)
+				if ((ET[q] == "k" && (EX[q] == "while" || EX[q] == "until")) || (ET[q] == "c" && word(EX[q]) == "for"))
+					return q
+			return p
+		}
 		# chainenv <event>: the line of a test that reads the environment
-		# before <event> on its && or || chain, the chain read through a { }
-		# group in it (FIX392); 0 when there is none
-		function chainenv(e, p, d) {
-			while (e > 1 && (EO[e] == "&&" || EO[e] == "||")) {
+		# before <event> on its &&, || or | chain, the chain read through a
+		# compound command in it (a { } group, a ( ) subshell, an if, case
+		# or loop, a pipeline stage, FIX392); 0 when there is none. The
+		# left side of a | is no test of the chain, its start is walked past
+		function chainenv(e, p, s, pp) {
+			while (e > 1 && (EO[e] == "&&" || EO[e] == "||" || EO[e] == "|")) {
+				pp = (EO[e] == "|")
 				p = e - 1
 				if (ET[p] == "c") {
-					if (isenv(p))
+					if (!pp && isenv(p))
 						return EL[p]
-					e = p
-				} else if (ET[p] == "}") {
-					d = 0
-					for (; p >= 1; p--) {
-						if (ET[p] == "}")
-							d++
-						else if (ET[p] == "{" && !--d)
-							break
-					}
-					if (p < 1)
-						return 0
-					e = p
-				} else
+					s = p
+				} else if (!(s = unitstart(p)))
 					return 0
+				e = s
 			}
 			return 0
 		}
@@ -376,6 +400,7 @@ skips() {
 			q = ""
 			hd = ""
 			cur = ""
+			np = 0
 			pop = "n"
 			cl = 0
 			for (i = 1; i <= nl; i++) {
@@ -463,8 +488,18 @@ skips() {
 					}
 					if (index(";|&(){}", c)) {
 						o = pop
+						sb = (cur ~ /^[ \t\n]*$/)
 						endseg(c)
 						if (c == "{" || c == "}")
+							ev(c, "", o)
+						else if (c == "(") {
+							# a ( at the start of a command is a subshell
+							# (FIX392); one after a word is a function
+							# or a $( ), no event
+							sp[++np] = sb
+							if (sb)
+								ev(c, "", o)
+						} else if (c == ")" && np && sp[np--])
 							ev(c, "", o)
 						continue
 					}
@@ -495,7 +530,7 @@ skips() {
 				if (e < ne && (EO[e + 1] == "||" || EO[e + 1] == "&&")) {
 					if (ET[e + 1] == "c")
 						ok = EF[e + 1] || (word(EX[e + 1]) in FF)
-					else if (ET[e + 1] == "{")
+					else if (ET[e + 1] == "{" || ET[e + 1] == "(")
 						ok = fails(e + 2, 1)
 				} else if (e > 1 && ET[e - 1] == "k" && (EX[e - 1] == "if" || EX[e - 1] == "elif")) {
 					for (t = e + 1; t <= ne && !(ET[t] == "k" && EX[t] == "then"); t++)
@@ -1098,8 +1133,9 @@ if [ "$fail" = 0 ]; then
 	# and a key the file assigns (FAILS=0, a prefix, a here-document line:
 	# a capital variable is a key wherever it is assigned); not inside a
 	# function, nor with an allow entry; FIX392: and a chain that runs through
-	# a { } group before the exit (a test, a group, then the exit) is read
-	# through the group
+	# a compound command before the exit (a test, a { } group, a ( ) subshell,
+	# an if, a loop, a case or a pipeline stage, then the exit) is read
+	# through it; with no test of the environment in the chain it passes
 	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
 	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
 	check envelse 'if [ -z "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'else' '	exit 0' 'fi'
@@ -1112,6 +1148,20 @@ if [ "$fail" = 0 ]; then
 	refused envchaingroup "tests/check-y.sh:2:" "keyed on the environment"
 	check envchaingroupor '[ -z "${CHECK_Y_ELSEWHERE:-}" ] || { echo x; } || exit 0' 'echo "check-y: ok"'
 	refused envchaingroupor "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsub '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsub "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainif '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && if true; then :; fi && exit 0' 'echo "check-y: ok"'
+	refused envchainif "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainloop '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && while false; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainloop "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaincase '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && case x in y) :;; esac && exit 0' 'echo "check-y: ok"'
+	refused envchaincase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainpipe '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && { echo x; } | cat && exit 0' 'echo "check-y: ok"'
+	refused envchainpipe "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainnone 'true && { echo x; } && exit 0' 'echo "check-y: ok"'
+	passes envchainnone
+	check envchainnonesub 'true && ( echo x ) | cat && exit 0' 'echo "check-y: ok"'
+	passes envchainnonesub
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
