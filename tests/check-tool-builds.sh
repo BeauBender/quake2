@@ -211,11 +211,46 @@ refused() {
 	echo "ok mutant $1 refused by $2"
 }
 
-# direct-cc: a direct build of framediff.c added to a copy of a script
-mkdir -p "${tmp:?}/m-direct" || exit 1
-cp scripts/rt-variations.sh "${tmp:?}/m-direct/rt-variations.sh" || exit 1
-printf '%s -std=gnu99 -O2 -o "$tools/framediff" "$here/pins/framediff.c" -lm\n' "$C2" >> "${tmp:?}/m-direct/rt-variations.sh"
-if [ -n "$(scan "${tmp:?}/m-direct/rt-variations.sh")" ]; then refused direct-cc scan; else bad "the mutant direct-cc is not refused by (scan)"; fi
+# scan_mutant <name> <copy>: the scan must refuse the mutated copy
+scan_mutant() {
+	if [ -n "$(scan "$2")" ]; then refused "$1" scan; else bad "the mutant $1 is not refused by (scan)"; fi
+}
+# append_mutant <name> <file> <line>: a direct build appended to a copy of
+# <file>, which keeps its name
+append_mutant() {
+	mkdir -p "${tmp:?}/m-$1" || exit 1
+	cp "$2" "${tmp:?}/m-$1/" || exit 1
+	printf '%s\n' "$3" >> "${tmp:?}/m-$1/$(basename "$2")"
+	scan_mutant "$1" "${tmp:?}/m-$1/$(basename "$2")"
+}
+# the compiler's other names, spelled in parts like C2
+CL=cl
+CL=${CL}ang
+GC=g$C2
+fd='-std=gnu99 -O2 -o "$tools/framediff" "$here/pins/framediff.c" -lm'
+# direct-cc and its spellings: a direct build of framediff.c added to a copy
+# of scripts/rt-variations.sh, which names the source on the line
+append_mutant direct-cc scripts/rt-variations.sh "$C2 $fd"
+append_mutant direct-path scripts/rt-variations.sh "/usr/bin/$C2 $fd"
+append_mutant direct-quoted scripts/rt-variations.sh "\"$C2\" $fd"
+append_mutant direct-quoted-var scripts/rt-variations.sh "\"\$CC\" $fd"
+append_mutant direct-clang scripts/rt-variations.sh "$CL $fd"
+append_mutant direct-gcc scripts/rt-variations.sh "$GC $fd"
+# direct-var: a direct build of a source named only through a variable,
+# appended to a copy of tests/check-imgq.sh, which builds a tool
+append_mutant direct-var tests/check-imgq.sh "	$C2 -std=c99 -O2 -o \"\${d:?}/imgq2\" \"\$s\" -lm"
+# pre-fix309: the direct build of ssim.c that tests/check-metalfx-report.sh
+# held before FIX309, restored in a copy
+from='sh "$root/scripts/pins/build-tool.sh" "$w/ssim" "$ssrc" 2>/dev/null'
+to="$C2 -O2 -o \"\$w/ssim\" \"\$ssrc\" -lm 2>/dev/null"
+if [ "$(grep -c -F "$from" tests/check-metalfx-report.sh)" != 1 ]; then
+	bad "the target of the mutant pre-fix309 does not occur exactly once in tests/check-metalfx-report.sh: $from"
+else
+	mkdir -p "${tmp:?}/m-pre" || exit 1
+	awk -v from="$from" -v to="$to" '{ i = index($0, from); if (i) $0 = substr($0, 1, i - 1) to substr($0, i + length(from)); print }' \
+		tests/check-metalfx-report.sh > "${tmp:?}/m-pre/check-metalfx-report.sh"
+	scan_mutant pre-fix309 "${tmp:?}/m-pre/check-metalfx-report.sh"
+fi
 
 # no-rekey: build_tool without its flag comparison
 target='[ "$(cat "$bin.flags" 2>/dev/null)" = "$flags" ] || stale=1'
