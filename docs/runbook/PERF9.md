@@ -15,12 +15,21 @@ the run id, which reads the latest attempt's jobs and the annotations of each
 failed or cancelled job through `gh api`, and decides:
 
 - `rerun` when there is at least one failed or cancelled job and every one of
-  them has no step whose conclusion is `failure` and carries an annotation
-  containing "was not acquired by Runner". It then calls
+  them was not acquired by a runner: it has no steps, its `runner_id` is 0
+  and its `runner_name` is empty, and it carries an annotation at path
+  `.github`, of level `failure`, whose message contains "was not acquired by
+  Runner". Code a job runs can write that text into an annotation itself
+  (`::error::`), but only a job that got a runner runs code, and such a job
+  has a runner and steps. Before re-running, the script reads the run again:
+  it must still be at attempt 1, and no newer run of the same workflow for
+  the same branch and event may exist (a re-run re-enters the concurrency
+  group of `macos.yml`, which would cancel that newer run). It then calls
   `gh run rerun <id> --failed` once, so only the failed jobs run again.
-- `skip` otherwise: a failed step, a job without the annotation, a mix of the
-  two, no failed job, or any failure to read the API. It never re-runs on
-  doubt.
+- `skip` otherwise: a job that got a runner or has steps, a job without the
+  annotation (or with it at another path or level), a mix, no failed job, a
+  later attempt, a newer run ("superseded"), a branch name outside
+  `[A-Za-z0-9._/-]` (the branch goes into the API URL, its `/` encoded), or
+  any failure to read the API. It never re-runs on doubt.
 
 A run id that is not digits only is refused. The workflow runs on attempt 1
 only, so a run is re-run at most once by it: when the second attempt fails
@@ -45,8 +54,9 @@ too, that failure stays for a person to read.
 The step prints one line, and adds the same line to the run's step summary:
 
 ```
-capacity-rerun: run 48612686288: rerun: 1 job(s) not acquired by a hosted runner, no failed step
-capacity-rerun: run 48612686288: skip: job 42 has a failed step
+capacity-rerun: run 48612686288: rerun: 1 job(s) not acquired by a hosted runner, no steps
+capacity-rerun: run 48612686288: skip: job 42 got a runner or has steps
+capacity-rerun: run 48612686288: skip: superseded by run 48612686300
 capacity-rerun: run 48612686288: skip: the jobs could not be read
 ```
 
@@ -61,7 +71,9 @@ failed` and the step fails, so the failure shows in the Actions list.
 `tests/check-capacity-rerun.sh` (the fast group) runs the script against a stub
 `gh` that serves the fixtures in `tests/fixtures/capacity-rerun/` through the
 script's own `--jq` filters and records every call. It covers one and two
-capacity jobs (one re-run call each), a failed step, a mix, a job without the
-annotation, no failed job, an API read failure and run ids that are not
-digits. Its mutants remove the failed-step test, the annotation test and both
+capacity jobs (one re-run call each), a failed step, a mix, a job that ran on
+a runner and carries the marker, a marker at another path or level, a job
+without the annotation, no failed job, a run at attempt 2, a newer run, a
+refused branch name, an API read failure and run ids that are not digits.
+Its mutants remove the runner and step test, the annotation test and both
 (re-run any failure); each must fail a case.
