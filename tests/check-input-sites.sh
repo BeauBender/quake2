@@ -13,12 +13,13 @@
 #  2. FIX374: IN_TouchAttach sets SDL_HINT_MOUSE_TOUCH_EVENTS to "0";
 #  3. FIX374: IN_PointerEvent goes on only for SDL_EVENT_MOUSE_REMOVED and
 #     SDL_EVENT_WINDOW_FOCUS_LOST, and then releases every held button
-#     (GLimp_ButtonChanged(..., false), then a K_MOUSE1 + n release), and
+#     (a loop from 0 to K_MOUSE5 - K_MOUSE1 whose GLimp_ButtonChanged(...,
+#     <index>, false) is followed by a K_MOUSE1 + <index> release), and
 #     IN_Update's event loop calls IN_PointerEvent first, before its switch,
 #     with "#if defined(__APPLE__) && TARGET_OS_IOS" the line right before
 #     the call and "#endif" right after it;
 #  4. TASK278: IN_HardwareKey asks Touch_CommandTap, sends an Esc press and
-#     release, and returns the tap's result against TOUCH_TAP_PASS; IN_Update
+#     release under "if (<result> == TOUCH_TAP_ESCAPE)", and returns the tap's result against TOUCH_TAP_PASS; IN_Update
 #     calls it first in its key case and breaks when it says so, with that
 #     same guard the line right before the if and "#endif" right after its
 #     block, and no other preprocessor line between the case's brace and
@@ -141,7 +142,7 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-input-sites: IN_PointerEvent does not go on for exactly a removed mouse and a lost focus"
 		bad=1
 	fi
-	if ! has "$b" "for ?\([^;]*; ?$id ?<= ?K_MOUSE5 ?- ?K_MOUSE1 ?;[^{]*\{ ?if ?\( ?GLimp_ButtonChanged ?\([^;{}]*, ?false ?\) ?\) ?\{ ?IN_KeyEvent ?\( ?K_MOUSE1 ?\+ ?$id ?, ?false ?, ?true ?\) ?; ?\}"; then
+	if ! has "$b" "for ?\( ?$id ?= ?0 ?; ?$id ?<= ?K_MOUSE5 ?- ?K_MOUSE1 ?;[^{]*\{ ?if ?\( ?GLimp_ButtonChanged ?\([^;{},]*, ?$id ?, ?false ?\) ?\) ?\{ ?IN_KeyEvent ?\( ?K_MOUSE1 ?\+ ?$id ?, ?false ?, ?true ?\) ?; ?\}"; then
 		echo "check-input-sites: IN_PointerEvent does not release every held mouse button"
 		bad=1
 	fi
@@ -169,8 +170,8 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		echo "check-input-sites: IN_HardwareKey does not ask Touch_CommandTap"
 		bad=1
 	fi
-	if ! has "$b" 'IN_KeyEvent ?\( ?K_ESCAPE ?, ?true ?, ?true ?\) ?; ?IN_KeyEvent ?\( ?K_ESCAPE ?, ?false ?, ?true ?\) ?;'; then
-		echo "check-input-sites: IN_HardwareKey does not send an Esc press and release"
+	if ! has "$b" "if ?\( ?$id ?== ?TOUCH_TAP_ESCAPE ?\) ?\{ ?IN_KeyEvent ?\( ?K_ESCAPE ?, ?true ?, ?true ?\) ?; ?IN_KeyEvent ?\( ?K_ESCAPE ?, ?false ?, ?true ?\) ?; ?\}"; then
+		echo "check-input-sites: IN_HardwareKey does not send an Esc press and release on TOUCH_TAP_ESCAPE"
 		bad=1
 	fi
 	if ! has "$b" "return ?$id ?!= ?TOUCH_TAP_PASS ?;"; then
@@ -254,6 +255,8 @@ mutant mouse-touch-hint-on '/^IN_TouchAttach(/,/^}/s/SDL_SetHint(SDL_HINT_MOUSE_
 mutant pointer-no-release '/^IN_PointerEvent(/,/^}/s/IN_KeyEvent(K_MOUSE1 + i, false, true);/;/'
 mutant pointer-no-focus-lost '/^IN_PointerEvent(/,/^}/s/ && event->type != SDL_EVENT_WINDOW_FOCUS_LOST//'
 mutant pointer-first-button-only '/^IN_PointerEvent(/,/^}/s/i <= K_MOUSE5 - K_MOUSE1/i < 1/'
+mutant pointer-from-second-button '/^IN_PointerEvent(/,/^}/s/for (i = 0;/for (i = 1;/'
+mutant pointer-releases-button-zero '/^IN_PointerEvent(/,/^}/s/GLimp_ButtonChanged(\(.*\), i, false)/GLimp_ButtonChanged(\1, 0, false)/'
 mutant pointer-not-called '/^IN_Update(/,/^}/s/IN_PointerEvent(&event);//'
 mutant pointer-compiled-out '/^IN_Update(/,/^}/{/^#if defined(__APPLE__) && TARGET_OS_IOS$/{N;/IN_PointerEvent(/s/^#if defined(__APPLE__) && TARGET_OS_IOS/#ifdef NEVER_DEFINED/;};}'
 mutant hardware-key-compiled-out '/^IN_Update(/,/^}/{/^#if defined(__APPLE__) && TARGET_OS_IOS$/{N;/IN_HardwareKey(/s/^#if defined(__APPLE__) && TARGET_OS_IOS/#ifdef NEVER_DEFINED/;};}'
@@ -261,6 +264,7 @@ mutant hardware-key-not-asked '/^IN_Update(/,/^}/s/if (IN_HardwareKey(&event.key
 mutant hardware-key-no-break '/^IN_Update(/,/^}/{/if (IN_HardwareKey(&event.key))/{n;n;s/break;/;/;};}'
 mutant hardware-key-no-tap '/^IN_HardwareKey(/,/^}/s/r = Touch_CommandTap(/r = TOUCH_TAP_PASS; (void)(/'
 mutant hardware-key-no-escape '/^IN_HardwareKey(/,/^}/s/IN_KeyEvent(K_ESCAPE, true, true);/;/'
+mutant hardware-key-escape-unconditional '/^IN_HardwareKey(/,/^}/s/if (r == TOUCH_TAP_ESCAPE)//'
 mutant hardware-key-passes '/^IN_HardwareKey(/,/^}/s/return r != TOUCH_TAP_PASS;/return false;/'
 mutant autobind-not-called '/^IN_Controller_Init(/,/^}/s/Key_PadAutoBind(!touch_in_use);/;/'
 mutant autobind-always-physical '/^IN_Controller_Init(/,/^}/s/Key_PadAutoBind(!touch_in_use);/Key_PadAutoBind(true);/'
