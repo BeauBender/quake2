@@ -522,16 +522,21 @@ skips() {
 				if (ET[e] == "{" && EO[e] == ")" && ET[e - 1] == "c" && EX[e - 1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && fails(e + 1, 0))
 					FF[EX[e - 1]] = 1
 			# the guards: a [ or test that reads a <NAME>_REQUIRE variable and
-			# gates a branch that fails (after || or &&, or the then of an if)
+			# gates a branch that fails (after || or &&, or the then of an if).
+			# A test in a ( ) subshell is read after its ), the subshell
+			# exits with the test status; a ( ) subshell is never the branch
+			# that fails, its exit 1 ends the subshell, not the check (FIX392)
 			for (e = 1; e <= ne; e++) {
 				if (!(e in EG))
 					continue
 				ok = 0
-				if (e < ne && (EO[e + 1] == "||" || EO[e + 1] == "&&")) {
-					if (ET[e + 1] == "c")
-						ok = EF[e + 1] || (word(EX[e + 1]) in FF)
-					else if (ET[e + 1] == "{" || ET[e + 1] == "(")
-						ok = fails(e + 2, 1)
+				for (f = e; f < ne && ET[f + 1] == ")"; f++)
+					;
+				if (f < ne && (EO[f + 1] == "||" || EO[f + 1] == "&&")) {
+					if (ET[f + 1] == "c")
+						ok = EF[f + 1] || (word(EX[f + 1]) in FF)
+					else if (ET[f + 1] == "{")
+						ok = fails(f + 2, 1)
 				} else if (e > 1 && ET[e - 1] == "k" && (EX[e - 1] == "if" || EX[e - 1] == "elif")) {
 					for (t = e + 1; t <= ne && !(ET[t] == "k" && EX[t] == "then"); t++)
 						;
@@ -1085,6 +1090,16 @@ if [ "$fail" = 0 ]; then
 
 	check bareexit 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused bareexit "tests/check-y.sh:4:"
+
+	# FIX392: a ( ) subshell is never the branch that fails, its exit 1
+	# ends the subshell and the skip still exits 0; a test in a subshell
+	# is a guard, the subshell exits with its status
+	check subguard 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || ( echo "check-y: required"; exit 1 )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused subguard "tests/check-y.sh:4:"
+	check subguardsplit 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || (' '		echo "check-y: required"' '		exit 1' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused subguardsplit "tests/check-y.sh:7:"
+	check subtestguard 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes subtestguard
 
 	check inverted 'if [ "${CHECK_Y_REQUIRE:-0}" = 1 ]; then' '	echo "check-y: skipped: no zz"' 'fi'
 	refused inverted "tests/check-y.sh:3:"
