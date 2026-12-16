@@ -1467,11 +1467,12 @@ OptMenu_Rules(void)
 		RTSetRule(gen[i], VidRules_Optimize(items[i], s_built_renderer, &in));
 	}
 
-	/* the warning, before anything is run: the benchmark ends the current game */
+	/* the warning, before anything is run: the benchmark ends the current game, and plays once more to time the
+	   player's settings (TASK338) */
 	if (s_opt_armed && !(s_opt_run.generic.flags & QMF_GRAYED))
 	{
 		snprintf(s_opt_run_text, sizeof(s_opt_run_text), "run: ends the game");
-		s_opt_run.generic.statusbar = "the benchmark ENDS the current game: select run again to start, Esc to stay";
+		s_opt_run.generic.statusbar = VIDOPT_ARMED;
 	}
 	else
 	{
@@ -1526,7 +1527,8 @@ OptRun(void *unused)
 /*
  * The optimizer's result screen (TASK332; vidrules.h's vidoptres_t). It
  * shows what the last run left, live: while a run is on, the trial and
- * the cap; at its end, the target, the start and the result, and each
+ * the cap; at its end, the target, the player's settings as timed before
+ * the first trial (TASK338) and the result, and each
  * setting the result changes. Keep writes the result's own rows as B shows
  * them (RTPreset_LoadSet; every other setting stays as it is), flip is
  * rt_ab, and every way out but keep puts back the B side and A/B state
@@ -1681,13 +1683,13 @@ M_Menu_OptimizeResult_f(void)
 	/* opened again: the result on B again, to flip and keep */
 	Optimize_Choose(OPTCHOICE_OPEN);
 	OptRes_Build();
-	/* the cursor on the first item that is live */
-	for (int i = VIDOPTRES_NCHOICES - 1; i >= 0; i--)
+	/* the cursor on the first live item, or on "go back" when the player's settings meet the target (TASK338) */
 	{
-		if (!(s_optres_items[i].generic.flags & QMF_GRAYED))
-		{
-			s_optres_menu.cursor = i;
-		}
+		vidoptres_in_t in;
+		const char *before[RTPRESET_MAXROWS], *after[RTPRESET_MAXROWS];
+
+		Optimize_View(&in, before, after);
+		s_optres_menu.cursor = VidRules_OptimizeCursor(&in);
 	}
 	s_optres_menu.draw = OptResDraw;
 	s_optres_menu.key = Default_MenuKey;

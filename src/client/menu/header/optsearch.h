@@ -86,7 +86,8 @@ typedef struct
 	int stat;                 /* OPT_STAT_MEAN or a percentile */
 	int rounds;               /* the most timed trials */
 	float seconds;            /* the most seconds, the probe included */
-	float probe_seconds;      /* the probe's duration */
+	float probe_seconds;      /* the seconds before the first trial: the probe's play and the
+	                             player's settings' (TASK338) */
 	int have_hints;           /* the probe gave metal_rt_cost (ref_metal, rm_main.c) */
 	float hint_ms[4];         /* shadows, sun, ao, water: mean GPU ms per frame */
 } optinput_t;
