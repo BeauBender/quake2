@@ -517,3 +517,12 @@ TEST(optsearch_parse_inputs)
 		T_EQ_FLT(OptSearch_PlayerScaler(7.0f), 3.0f);
 	}
 }
+
+/* FIX389: the one rule that a measurement meets the target, which the search, the result screen and the report all call */
+TEST(optsearch_meets_boundary)
+{
+	T_CHECK(OptSearch_Meets(16.67f, 16.67f));
+	T_CHECK(OptSearch_Meets(10.0f, 16.67f));
+	T_CHECK(!OptSearch_Meets(16.68f, 16.67f));
+	T_CHECK(!OptSearch_Meets(10.01f, 10.0f));
+}

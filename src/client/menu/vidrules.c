@@ -18,6 +18,7 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
+#include "header/optsearch.h"
 #include "../refresh/metal/common/rm_ab_value.h"
 #include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
@@ -1553,7 +1554,7 @@ static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
 static int
 OptResYoursMeet(const vidoptres_in_t *in)
 {
-	return in->start_ms > 0 && in->start_ms <= in->target_ms;
+	return in->start_ms > 0 && OptSearch_Meets(in->start_ms, in->target_ms);
 }
 
 /* text from line *n on, wrapped at the last space that fits; *n is the next line after */
