@@ -14,7 +14,9 @@
 #     group; every name of tests/ci-checks.txt is in the map. The harness
 #     group holds at least check-metalfx-report, check-bench,
 #     check-bounded-run, check-gate-parallel, check-require-guards and
-#     check-bench-entry; the ios group is check-ios.sh alone. The selector
+#     check-bench-entry; the ios group is check-ios.sh alone; the harness
+#     group never holds check-identity-env (FIX307: the gate's selection
+#     could leave it out, and check-pre-push-hook hands it its cases). The selector
 #     reads the map without an error. TASK326: the names of
 #     tests/ci-checks.txt, and those of the map's "fast" and "fast2" lines
 #     taken as the one list they are, are in LC_ALL=C order, so a missing or
@@ -633,6 +635,11 @@ static_ok() {
 	for n in $REQ_HARNESS; do
 		grep -qxF "harness $n" "$tmp/s.map" || { echo "$n is not in the harness group of $MAP"; sf=1; }
 	done
+	# FIX307: check-pre-push-hook leaves its cases to check-identity-env in
+	# the gate, which hands them off only when identity-env is scheduled; a
+	# harness line would let the selection leave it out of a gate
+	! awk '$1 == "harness" && $2 == "check-identity-env.sh" { f = 1 } END { exit !f }' "$tmp/s.map" ||
+		{ echo "check-identity-env.sh is in the harness group of $MAP: the gate's selection could leave it out, and check-pre-push-hook leaves its cases to it"; sf=1; }
 	if [ "$(awk '$1 == "ios" { print $2 }' "$tmp/s.map")" != check-ios.sh ]; then
 		echo "the ios group of $MAP is not check-ios.sh alone"
 		sf=1
@@ -1746,6 +1753,10 @@ refused neither-fast2 static "tests/check-scenario-parsers.sh is in no group"
 mut "" "" ""
 echo 'fast2 check-doc-links.sh' >> "$tmp/mut/$MAP"
 refused both-halves static "tests/ci-map.txt puts check-doc-links.sh in more than one group"
+# FIX307: check-identity-env in the harness group
+mut "" "" ""
+echo 'harness check-identity-env.sh' >> "$tmp/mut/$MAP"
+refused identity-env-harness static "check-identity-env.sh is in the harness group of"
 mut "$MAP" 'fast2 check-scenario-parsers.sh' 'fast3 check-scenario-parsers.sh'
 refused no-such-group static "an unknown kind (fast, fast2, ios"
 # a check the map does not name (a pull request of its own adds the line)
