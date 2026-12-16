@@ -1156,7 +1156,7 @@ if [ -z "$mskip" ]; then
 	mutant alrm-blocked alarm-blocked "a call started with SIGALRM blocked did not time out" \
 		's/^	sigaddset(&unblk, SIGALRM);$/	(void)0;/'
 	mutant alrm-ignored alarm-ignored "a call started with SIGALRM ignored did not time out" \
-		's/^	signal_set(SIGALRM, on_tick);$/	(void)0;/'
+		's/^	signal_set(SIGALRM, on_tick);$/	(void)on_tick;/'
 	# chld-ignored has no mutant: macOS drops the auto-reaping of an
 	# inherited SIGCHLD ignore at exec, so without the reset it passes too;
 	# the reset is for kernels that keep it
