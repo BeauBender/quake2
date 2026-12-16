@@ -29,13 +29,18 @@
 # that scripts/ only mentions in a comment (counted as defined), a name
 # defined only outside scripts/, a doc outside the three sets, a code
 # outside 64..125 (0 1 2 3 127 130 143 differ by passage on purpose), and a
-# meaning changed without changing the keyword.
+# meaning changed without changing the keyword. About clauses: "e.g. " before
+# the keyword splits the clause (a name before it is not exempted by a
+# keyword after it, the safe side: reword the doc); a keyword inside a file
+# name (removed.sh) exempts its clause; negation ("not removed") is not read.
 #
 # Self-cases: unless DOCNAMES_NOSELF is set, the check ends by running
 # itself on a scratch copy of the tree with one mutation at a time (a
 # stale name, a name exempted by its own clause or not by a neighbour's, a
 # missing exit code, a changed meaning) and fails if a rule did not fire,
-# or fired on a line it must pass.
+# or fired on a line it must pass. "must fail and passed" can also mean that
+# the sed anchor of a self-case no longer matches the text it edits (a header
+# of bench.sh was reworded): then fix the self-case.
 #
 # Usage: tests/check-doc-names.sh
 # Test hooks: DOCNAMES_ROOT (the tree to read, default: this repository),
@@ -154,7 +159,7 @@ if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 		if [ "$want" = ok ]; then
 			[ "$rc" -eq 0 ] || bad "self-case \"$label\" must pass and failed: $out"
 		else
-			[ "$rc" -ne 0 ] || bad "self-case \"$label\" must fail and passed"
+			[ "$rc" -ne 0 ] || bad "self-case \"$label\" must fail and passed (or its sed anchor no longer matches: fix the self-case)"
 			for w in "$@"; do
 				case $out in *"$w"*) ;; *) bad "self-case \"$label\" did not report $w" ;; esac
 			done
@@ -166,11 +171,13 @@ if [ -z "${DOCNAMES_NOSELF:-}" ]; then
 call bench_nofunc here.
 BENCH_OLD_THING is removed.
 BENCH_NOPE_X and BENCH_OTHER_Y; BENCH_LOCK is removed.
-BENCH_OLD_THING is removed. BENCH_NOPE_Z remains.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH_NOPE_Z
+BENCH_OLD_THING is removed. BENCH_NOPE_Z remains.
+BENCH_ZZZ_* is used.' BENCH_NOSUCH bench_nofunc BENCH_NOPE_X BENCH_OTHER_Y BENCH_NOPE_Z BENCH_ZZZ_
 	case $out in *BENCH_OLD_THING*) bad "self-case \"rule 1 lines\": a name whose own clause says it is removed was refused" ;; esac
 	case $out in *BENCH_LOCK[!_]*|*BENCH_LOCK) bad "self-case \"rule 1 lines\": BENCH_LOCK was refused" ;; esac
 	selfcase fail 'exit code 75 missing' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# the lock wait ran out;/' - 'exit code 75'
 	selfcase fail 'exit code 75 changed' scripts/bench/bench.sh 's/^# 75 the lock wait ran out;/# 75 the lock gave out;/' - 'exit code 75 a different meaning'
+	selfcase fail 'extra code' scripts/bench/bench.sh 's/^# 75 the lock wait/# 99 x; 75 the lock wait/' - 'exit code 99'
 	selfcase fail 'anchor phrase moved' scripts/bench/bench.sh 's/Exit status:/Exit codes:/' - 'was not found'
 fi
 

@@ -34,5 +34,5 @@ kept. `DOCNAMES_ROOT` points it at a scratch copy of the tree.
 
 Mutants, made in a scratch copy and refused: `BENCH_NOSUCH` added to a doc; code 75 removed from the
 `bench.sh` header; code 75 given another meaning there; `BENCH_NOPE_X and BENCH_OTHER_Y; BENCH_LOCK is
-removed.` (both names refused); `BENCH_OLD_THING is removed.` passes. These now run as self-cases at
+removed.` (both names refused); `BENCH_ZZZ_* is used.` (an undefined prefix); `# 99 x;` added before code 75 in the `bench.sh` header (code 99 named by one list only); `BENCH_OLD_THING is removed.` passes. These now run as self-cases at
 the end of the check itself (about 1 s), through `DOCNAMES_ROOT`; `DOCNAMES_NOSELF=1` skips them.
