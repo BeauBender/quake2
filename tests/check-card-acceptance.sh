@@ -51,13 +51,16 @@
 #             removed, a concurrency group back, or the job made skippable
 #             must each be refused;
 #   yaml      card-acceptance.yml as macOS's ruby and its yaml parse it,
-#             the way tests/check-workflow-pins.sh does: no job or step
-#             "if" names github.actor, so a close by anyone is checked
-#             (TASK286); the top-level concurrency group is card-close-
-#             labels.yml's name, "-" and the issue number, with
-#             cancel-in-progress: false, and no job has its own; copies of
-#             the workflow with the actor condition re-added, cancel-in-
-#             progress true and the group renamed must each fail.
+#             the way tests/check-workflow-pins.sh does: no job and no step
+#             has an "if", and no job has "needs", so a close by anyone is
+#             checked (TASK286); the top-level concurrency group is card-
+#             close-labels.yml's name, "-" and the issue number, with
+#             cancel-in-progress: false, written as that literal line, and
+#             no job has its own; copies of the workflow with a job "if"
+#             (the actor condition, the sender condition, false), a step
+#             "if", "needs", a job concurrency, cancel-in-progress true or
+#             no, and the group renamed must each fail with their own
+#             refusal.
 #
 # Needs sh, awk, sed, grep, sort and ruby with its yaml library (no
 # network, no gh). No ruby, or a yaml that cannot load, fails the check.
@@ -577,20 +580,28 @@ else
   refuse(file, "concurrency group is not " + group) unless cc["group"] == group
   refuse(file, "cancel-in-progress is not false") unless cc["cancel-in-progress"] == false
 end
+# The text too: this yaml is 1.1, which reads "no" or "off" as false, and
+# the one cancel-in-progress line must be the literal the policy names.
+cip = File.readlines(file).map(&:chomp).grep(/^\s*cancel-in-progress\s*:/)
+unless cip == ["  cancel-in-progress: false"]
+  refuse(file, "cancel-in-progress is not written as the one line \"  cancel-in-progress: false\"")
+end
 doc["jobs"].each do |name, job|
   unless job.is_a?(Hash)
     refuse(file, "job " + name.to_s + " is not a map")
     next
   end
   refuse(file, "job " + name.to_s + " has its own concurrency") if job.key?("concurrency")
-  conds = [["job " + name.to_s, job["if"]]]
+  # A skipped job or step counts as passing, so no condition of any kind
+  # may stand between a close and the check (TASK286), as for
+  # card-acceptance-pr.yml.
+  skip = "; a skipped job counts as passing, so every close must be checked"
+  refuse(file, "job " + name.to_s + " has an if" + skip) if job.key?("if")
+  refuse(file, "job " + name.to_s + " has needs" + skip) if job.key?("needs")
   steps = job["steps"].is_a?(Array) ? job["steps"] : []
   steps.each_with_index do |st, i|
-    conds << ["job " + name.to_s + " step " + i.to_s, st["if"]] if st.is_a?(Hash)
-  end
-  conds.each do |where, c|
-    if c.to_s.include?("github.actor")
-      refuse(file, where + " has a github.actor condition; a close by anyone must be checked")
+    if st.is_a?(Hash) && st.key?("if")
+      refuse(file, "job " + name.to_s + " step " + i.to_s + " has an if" + skip)
     end
   end
 end
@@ -723,7 +734,7 @@ wf_mutant job-needs "$(addline '^    timeout-minutes: 5$' '    needs: [other]')"
 wf_mutant job-concurrency "$(addline '^    steps:$' '    concurrency: x')" \
 	'job acceptance has its own concurrency'
 wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' \
-	'cancel-in-progress is not written'
+	'cancel-in-progress is not false'
 wf_mutant cancel-in-progress-no 's/^  cancel-in-progress: false$/  cancel-in-progress: no/' \
 	'cancel-in-progress is not written'
 wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/' \
