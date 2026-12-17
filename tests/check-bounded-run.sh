@@ -29,7 +29,7 @@
 #   mutants each one literal change to a copy of scripts/ must be refused,
 #           in its own file and for its own rule.
 #   pyprobe the same for the Python helper, scripts/lib/bounded.py (a wrapper
-#           of the supervisor, TASK225), and four mutants of it, each
+#           of the supervisor, TASK225), and nine mutants of it, each
 #           failing its own case (part 4 below).
 #   probe   the disposition probe, the behavioural proof: each caller runs
 #           a stand-in (a child that starts a grandchild; both live while a
@@ -716,8 +716,15 @@ EOF
 # stand-in acting on TERM or ignoring it), partial (a timeout's Result holds
 # what was written; the command blocks in the open of a FIFO no one writes
 # until the deadline stops it), kinds (a normal exit and a signal told
-# apart), caller (bounded.run with a long timeout, for the shell to signal
-# this process).
+# apart), exit124 and exit126 (a command's own 124 and 126, the supervisor's
+# timeout and untold statuses, are the command's exit), int (a command that
+# INT ends, the supervisor's status for a forwarded INT, is the signal 2),
+# missing (a program that is not there raises FileNotFoundError, as Popen
+# does), escaped (a process that left the group by setsid holds the output
+# open until the probe closes its pipe after the run: the run ends AFTER_KILL
+# after the supervisor's exit; the holder's own 30 s bound only ends a hang),
+# caller (bounded.run with a long timeout, for the shell to signal this
+# process).
 mk_pyprobe() {
 	cat > "$1" << 'EOF'
 import os, sys, time
@@ -742,6 +749,29 @@ elif case == "kinds":
     a = bounded.run(["sh", "-c", "exit 3"])
     b = bounded.run(["sh", "-c", "kill -USR1 $$"])
     print("exit %s %s, signal %s %s" % (a.returncode, a.how, b.signal, b.how))
+elif case in ("exit124", "exit126"):
+    r = bounded.run(["sh", "-c", "exit " + case[4:]], timeout=600)
+    print("how %s, rc %s" % (r.how, r.returncode))
+elif case == "int":
+    r = bounded.run(["sh", "-c", "kill -INT $$"], timeout=600)
+    print("how %s, signal %s" % (r.how, r.signal))
+elif case == "missing":
+    try:
+        r = bounded.run([os.path.join(d, "no-such-program")], capture_output=True)
+        print("how %s, rc %s" % (r.how, r.returncode))
+    except OSError as e:
+        print("raised %s" % type(e).__name__)
+elif case == "escaped":
+    ready = os.path.join(d, "ready")
+    os.mkfifo(ready)
+    hold, release = os.pipe()
+    esc = "import os, select, sys; os.setsid(); open(sys.argv[2], 'w').close(); select.select([int(sys.argv[1])], [], [], 30)"
+    t0 = time.monotonic()
+    r = bounded.run(["sh", "-c", 'python3 -I -c "$1" "$2" "$3" & read x < "$3"; echo done', "sh", esc, str(hold), ready],
+                    timeout=600, capture_output=True, text=True, pass_fds=(hold,))
+    took = time.monotonic() - t0
+    os.close(release)
+    print("how %s, stdout %r, took %d s" % (r.how, r.stdout, int(took)))
 elif case == "caller":
     bounded.run([st, d, "0"], timeout=600)
 EOF
@@ -830,7 +860,7 @@ os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])' "$_y_d/probe.py
 	pyend "$_y_d"
 }
 
-PYCASES='timeout ignore partial kinds caller-TERM caller-INT'
+PYCASES='timeout ignore partial kinds exit124 exit126 int missing escaped caller-TERM caller-INT'
 
 # pyprobe <root> [<cases>]: the cases (all of PYCASES by default), one line each
 pyprobe() {
@@ -852,6 +882,16 @@ pyjudge() {
 		echo "py-partial(the output written before a timeout must be in the Result)"
 	printf '%s\n' "$1" | grep -E '^py kinds: exit 3 exit, signal 30 signal, ' > /dev/null ||
 		echo "py-kinds(a normal exit and a signal must be told apart)"
+	printf '%s\n' "$1" | grep -E '^py exit124: how exit, rc 124, ' > /dev/null ||
+		echo "py-exit124(a command's own 124 is its exit, not a timeout: 124 is the deadline's only with a deadline event)"
+	printf '%s\n' "$1" | grep -E '^py exit126: how exit, rc 126, ' > /dev/null ||
+		echo "py-exit126(a command's own 126 is its exit: 126 is the supervisor's only with no reaped event)"
+	printf '%s\n' "$1" | grep -E '^py int: how signal, signal 2, ' > /dev/null ||
+		echo "py-int(a command that INT ends must be reported as the signal 2)"
+	printf '%s\n' "$1" | grep -E '^py missing: raised FileNotFoundError, ' > /dev/null ||
+		echo "py-missing(a program that is not there must raise FileNotFoundError, as Popen does)"
+	printf '%s\n' "$1" | grep -E "^py escaped: how exit, stdout 'done\\\\n', took [0-3] s, " > /dev/null ||
+		echo "py-escaped(a pipe an escaped process holds must end the read AFTER_KILL after the supervisor's exit)"
 	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
 		echo "py-caller-TERM(a SIGTERM to the caller must stop the group, TERM first)"
 	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
@@ -2555,9 +2595,12 @@ fi
 # 4. the Python helper's probe (scripts/lib/bounded.py, a wrapper of the
 # supervisor, TASK225): TERM first to the group on a timeout and on the
 # caller's own TERM or INT, KILL after the grace to what ignores TERM, a
-# timeout's output kept, an exit and a signal told apart; then its mutants,
-# each failing its own case, run on that case alone (run-unbounded hangs up
-# to the probe's 60 s bound, grace-stretched takes its 31 s grace)
+# timeout's output kept, an exit and a signal told apart, the supervisor's
+# statuses told from the command's own by its events (review round 1, I1),
+# and a pipe held by an escaped process bounded (I2); then its mutants, each
+# failing its own case, run on that case alone (run-unbounded hangs up to the
+# probe's 60 s bound, grace-stretched takes its 31 s grace, escaped-unbounded
+# the holder's own 30 s bound)
 yout=$(pyprobe "$here")
 printf '%s\n' "$yout" | sed "s/^/$me: pyprobe: /"
 yj=$(pyjudge "$yout")
@@ -2569,6 +2612,12 @@ pymutant run-unbounded py-timeout '        a += ["--timeout", _secs(timeout)]' '
 pymutant grace-stretched py-ignore '"--grace", _secs(grace)' '"--grace", _secs(grace + 30)' ignore
 pymutant partial-unread py-partial '                pipes[fd].extend(data)' '                pass' partial
 pymutant signal-unmapped py-kinds '    if rc > 128 and rc - 128 < signal.NSIG:' '    if False:' kinds
+pymutant own124-timeout py-exit124 '    if rc == TIMEOUT_STATUS and _said(events, "deadline"):' '    if rc == TIMEOUT_STATUS:' exit124
+pymutant own126-untold py-exit126 '    if rc == 126 and not _said(events, "reaped"):' '    if rc == 126:' exit126
+# the status the supervisor gives a forwarded INT, taken as its own
+pymutant int-unmapped py-int '    if rc > 128 and rc - 128 < signal.NSIG:' '    if rc > 128 + signal.SIGINT and rc - 128 < signal.NSIG:' int
+pymutant missing-unraised py-missing '    if rc == 125 and not _said(events, "spawned"):' '    if False:' missing
+pymutant escaped-unbounded py-escaped '                    end = time.monotonic() + AFTER_KILL' '                    end = None' escaped
 
 if [ -n "$fails" ]; then
 	echo "$me: failed:$fails"
@@ -2578,4 +2627,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 4 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 9 mutants)"
