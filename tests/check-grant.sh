@@ -108,6 +108,12 @@
 #                               as UTF-8, shows as '?' in --status
 #               seq-hardlink    a hard link planted as seq is refused (70),
 #                               and the file it links to is left alone
+#             and that of FIX314:
+#               escapee         a timing job whose command leaves a process
+#                               behind it (which ignores TERM and holds a
+#                               lock) frees its grant only once that
+#                               process is gone: a second timing job, asked
+#                               while the first holds, finds the lock free
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -844,7 +850,32 @@ c_seq_hardlink() {
 		bad "a hard link planted as seq was written through (it exited $_st, want 70; the file holds '$(cat "$cd/victim")')"
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink"
+# a command that leaves a process behind it and exits (FIX314): the
+# process ignores TERM, holds the lock of $cd/held and keeps it until a line
+# comes on its fifo; the command exits once it says "held". The grant must
+# stop the command's process group (TERM, then KILL after its grace) before
+# it frees the timing unit, so the second timing job, which waits for that
+# unit, finds the lock free: its command, "lockhold -n", exits 0.
+c_escapee() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the escapee case"
+	escaped=1
+	job 1 timing /bin/sh -c 'exec 9<> "$3"; "$0" sig ign-term "$0" "$1" 0<> "$2" >&9 & IFS= read -r x <&9; [ "$x" = held ]' \
+		"$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/hq"
+	ev 1 "granted timing" "a timing job was not granted"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 1 freed "the timing job did not free its grant when its command ended"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 0 ] || bad "the timing job exited $_st, want 0 (its command's status)"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a second timing job ran while the first one's escaped process still held its lock (it exited $_st, want 0)"
+	escaped=
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink escapee"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -875,8 +906,8 @@ cases() (
 # empty; "gap DIR SEQ BOUND" waits (kqueue on DIR, at most BOUND s between
 # its changes) until DIR/seq says SEQ and DIR/q.SEQ is not there; "sig MODE
 # cmd..." execs cmd with SIGALRM blocked or ignored, SIGCHLD ignored, INT
-# ignored or default, or TERM blocked (block-alrm, ign-alrm, ign-chld,
-# ign-int, dfl-int, block-term, none); "show" says whether INT is ignored (ign) or not (dfl).
+# ignored or default, TERM blocked or ignored (block-alrm, ign-alrm,
+# ign-chld, ign-int, dfl-int, block-term, ign-term, none); "show" says whether INT is ignored (ign) or not (dfl).
 LH=$tmp/lockhold
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <sys/event.h>
@@ -908,6 +939,7 @@ int main(int argc, char **argv) {
 		else if (strcmp(argv[2], "ign-chld") == 0) signal(SIGCHLD, SIG_IGN);
 		else if (strcmp(argv[2], "ign-int") == 0) signal(SIGINT, SIG_IGN);
 		else if (strcmp(argv[2], "dfl-int") == 0) signal(SIGINT, SIG_DFL);
+		else if (strcmp(argv[2], "ign-term") == 0) signal(SIGTERM, SIG_IGN);
 		else if (strcmp(argv[2], "block-term") == 0) { sigdelset(&set, SIGALRM); sigaddset(&set, SIGTERM); sigprocmask(SIG_BLOCK, &set, NULL); }
 		else if (strcmp(argv[2], "none") != 0) return 64;
 		execv(argv[3], argv + 3);
@@ -1105,6 +1137,8 @@ if [ -z "$mskip" ]; then
 		's/ || (u\[i\] >= 0x80 \&\& u\[i\] <= 0x9f)) ? /) ? /'
 	mutant nlink-ok seq-hardlink "a hard link planted as seq was written through" \
 		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
+	mutant release-first escapee "a second timing job ran while the first one's escaped process still held its lock" \
+		's/^	stop_group(pgid);$/	release(); stop_group(pgid);/' 2
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
