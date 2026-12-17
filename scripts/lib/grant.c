@@ -3,7 +3,7 @@
  * (TASK258 slices 2 and 3a, record 0017 sections 1 to 3).
  *
  *   grant --dir STATE [--needs "WORDS"] [--cpu N | --cpu-default N] [--wait S]
- *         [--label L] [--events FD] -- cmd args...
+ *         [--grace S] [--label L] [--events FD] -- cmd args...
  *   grant --dir STATE --status [--wait S]
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
@@ -103,9 +103,17 @@
  * (POSIX_SPAWN_SETPGROUP, pgroup 0), so what cmd leaves running when it
  * exits (a "sleep &", say) is still in that group. Once cmd is reaped,
  * however it ended (a stop included), the group is stopped before the
- * units are freed: TERM to the group, up to GRANT_GRACE_MS for it to be
- * gone, then KILL to the group and up to GRANT_GRACE_MS again. A group
- * that is gone already (ESRCH) is stopped. A group id of 0 or 1, or the
+ * units are freed: TERM to the group, up to --grace S seconds (1 to
+ * GRANT_MAXGRACE, default 2) for it to be gone, then KILL to the group and
+ * up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
+ * its own in the group gives a --grace longer than that supervisor's, so
+ * the KILL does not end the supervisor before its own stop is done (the
+ * lock passes its grace plus 5). cmd is waited for without being reaped
+ * (waitid, WNOWAIT) and reaped only after the stop, so while the group is
+ * stopped its id is still held by cmd and cannot name another group. A
+ * group that is gone already (ESRCH), or holds nothing this program may
+ * signal (EPERM: cmd, not yet reaped, is all that is left), is stopped. A
+ * group id of 0 or 1, or the
  * grant's own group, is never signalled. A process that leaves the group
  * (setsid, setpgid) is not followed, and a grant ended by KILL stops
  * nothing: its units are freed by the kernel at once, as before. Being in
@@ -161,6 +169,7 @@ extern char **environ;
 #define GRANT_CREATE_TRIES 100
 /* the grace of each step of the group's stop, TERM then KILL, and its poll (FIX314) */
 #define GRANT_GRACE_MS 2000
+#define GRANT_MAXGRACE 3600
 #define GRANT_POLL_MS 20
 /* the mark on the set's line of this grant's tickets (FIX323): its waiter decides its count at each decision */
 #define GRANT_MARK "recounts"
@@ -197,6 +206,8 @@ static int g_held[NRES * GRANT_MAXCPU];
 static int g_nheld;
 static volatile sig_atomic_t g_child;
 static volatile sig_atomic_t g_stop;
+/* --grace in ms: the wait between the group's TERM and its KILL (FIX314) */
+static long g_grace_ms = GRANT_GRACE_MS;
 
 static void
 ev(const char *fmt, ...)
@@ -287,6 +298,22 @@ parse_wait(const char *s)
 		die(64, "--wait is not 0 to 999999999");
 	}
 	return v;
+}
+
+/* --grace: decimal digits, 1 to GRANT_MAXGRACE seconds; in ms */
+static long
+parse_grace(const char *s)
+{
+	char *end;
+	long v;
+
+	errno = 0;
+	v = strtol(s, &end, 10);
+	if (s[0] < '0' || s[0] > '9' || *end != '\0' || errno != 0 || v < 1 || v > GRANT_MAXGRACE)
+	{
+		die(64, "--grace is not 1 to 3600");
+	}
+	return v * 1000;
 }
 
 /* a state file's name */
@@ -589,16 +616,19 @@ now_ms(void)
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/* waits up to GRANT_GRACE_MS for the group pgid to be gone; 1 when it is */
+/*
+ * waits up to ms for the group pgid to be gone (ESRCH), or to hold only
+ * what cannot be signalled (EPERM: the unreaped cmd); 1 when it is
+ */
 static int
-group_gone(pid_t pgid)
+group_gone(pid_t pgid, long ms)
 {
 	struct timespec ts = { 0, GRANT_POLL_MS * 1000000L };
-	long long end = now_ms() + GRANT_GRACE_MS;
+	long long end = now_ms() + ms;
 
 	for (;;)
 	{
-		if (kill(-pgid, 0) != 0 && errno == ESRCH)
+		if (kill(-pgid, 0) != 0 && (errno == ESRCH || errno == EPERM))
 		{
 			return 1;
 		}
@@ -611,8 +641,8 @@ group_gone(pid_t pgid)
 }
 
 /*
- * Stops cmd's process group, whose id is cmd's pid (FIX314): TERM, a grace,
- * then KILL and a grace. Never a group id of 0 or 1 (kill(-0) is this
+ * Stops cmd's process group, whose id is cmd's pid (FIX314): TERM, the
+ * --grace, then KILL and GRANT_GRACE_MS. Never a group id of 0 or 1 (kill(-0) is this
  * program's own group, kill(-1) every process it may signal), nor this
  * program's own group. ESRCH, the group gone, is done.
  */
@@ -623,13 +653,13 @@ stop_group(pid_t pgid)
 	{
 		return;
 	}
-	if (kill(-pgid, SIGTERM) != 0 || group_gone(pgid))
+	if (kill(-pgid, SIGTERM) != 0 || group_gone(pgid, g_grace_ms))
 	{
 		return;
 	}
 	if (kill(-pgid, SIGKILL) == 0)
 	{
-		(void)group_gone(pgid);
+		(void)group_gone(pgid, GRANT_GRACE_MS);
 	}
 }
 
@@ -1109,6 +1139,7 @@ main(int argc, char **argv)
 	posix_spawnattr_t at;
 	sigset_t none, all, unblk;
 	pid_t pid, pgid = 0;
+	siginfo_t si;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
@@ -1151,6 +1182,10 @@ main(int argc, char **argv)
 		{
 			wait_s = parse_wait(argv[i + 1]);
 		}
+		else if (strcmp(argv[i], "--grace") == 0)
+		{
+			g_grace_ms = parse_grace(argv[i + 1]);
+		}
 		else if (strcmp(argv[i], "--label") == 0)
 		{
 			label = argv[i + 1];
@@ -1165,14 +1200,14 @@ main(int argc, char **argv)
 		}
 		else
 		{
-			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
+			die(64, "usage: grant --dir STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--label L] [--events FD] -- cmd args... | grant --dir STATE --status [--wait S]");
 		}
 		i++;
 	}
 	dl = g_dir ? strlen(g_dir) : 0;
 	if (g_dir == NULL || g_dir[0] != '/' || (dl > 1 && g_dir[dl - 1] == '/') || (show ? i < argc : i + 1 >= argc))
 	{
-		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
+		die(64, "usage: grant --dir /STATE [--needs WORDS] [--cpu N | --cpu-default N] [--wait S] [--grace S] [--label L] [--events FD] -- cmd args... | grant --dir /STATE --status [--wait S]");
 	}
 	if (strcmp(strrchr(g_dir, '/') + 1, ".") == 0 || strcmp(strrchr(g_dir, '/') + 1, "..") == 0)
 	{
@@ -1338,15 +1373,16 @@ main(int argc, char **argv)
 			kill(pid, SIGTERM);
 		}
 		(void)holder_write(hfd, need, pid, since, lab);
-		while (waitpid(pid, &status, 0) < 0)
+		/* not reaped yet: cmd keeps its group's id until its group is stopped */
+		memset(&si, 0, sizeof(si));
+		while (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0)
 		{
 			if (errno != EINTR)
 			{
 				die(70, "cannot wait for the command");
 			}
 		}
-		g_child = 0;
-		status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+		status = si.si_code == CLD_EXITED ? si.si_status : 128 + si.si_status;
 	}
 	else if (g_stop)
 	{
@@ -1357,8 +1393,15 @@ main(int argc, char **argv)
 		fprintf(stderr, "grant: cannot run the command\n");
 	}
 
-	/* freed once the command is reaped and its group is stopped */
+	/* freed once the command's group is stopped and the command is reaped */
 	stop_group(pgid);
+	if (pgid > 0)
+	{
+		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+		{
+		}
+		g_child = 0;
+	}
 	unlinkat(g_dfd, hp, 0);
 	close(hfd);
 	release();
