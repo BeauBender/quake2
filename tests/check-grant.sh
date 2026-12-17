@@ -114,6 +114,13 @@
 #                               lock) frees its grant only once that
 #                               process is gone: a second timing job, asked
 #                               while the first holds, finds the lock free
+#               supervised-escapee  a timing job (--grace 6) whose command
+#                               runs the supervisor (supervise.c, --grace
+#                               3) over a process that ignores TERM and
+#                               holds a lock, and is then KILLed: the
+#                               supervisor's KILL ends the process before
+#                               the grant's KILL ends the supervisor, so a
+#                               second timing job finds the lock free
 #   mutants   one one-line change to a copy of grant.c per case, each of
 #             which must fail its own case for its own reason (the two of
 #             the burst cases in one of up to four runs, see mutant).
@@ -173,12 +180,13 @@ OLD_GRANT=f4e1638685e2c4c201fb563aedb90134e43ac04d
 # cases 7 and 8.) JW, when set, is the job's --wait instead of the bound;
 # JP, when set, the helper's signal set-up the grant is started under (it
 # execs the grant, so the job's pid is the grant's); JC and JD, when set,
-# its --cpu and its --cpu-default.
+# its --cpu and its --cpu-default; JG, when set, its --grace.
 # shellcheck disable=SC2034 # pids is read by the cleanup
 pids=()
 escaped=
 JW=
 JP=
+JG=
 
 # job <slot> <needs or -> [cmd args...]: starts a grant on the slot
 job() {
@@ -193,9 +201,9 @@ job() {
 	esac
 	[ $# -gt 0 ] || set -- /bin/sh -c 'read x < "$0"' "${cd:?}/c$_s"
 	if [ "$_n" = - ]; then
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} ${JG:+--grace "$JG"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	else
-		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
+		"$LH" sig "${JP:-none}" "$G" --dir "${cd:?}/state" --needs "$_n" --wait "$_w" ${JC:+--cpu "$JC"} ${JD:+--cpu-default "$JD"} ${JG:+--grace "$JG"} --events 3 -- "$@" 3> "${cd:?}/e$_s" 4<&- 5<&- 6<&- 7<&- 8<&- < /dev/null &
 	fi
 	pids[$_s]=$!
 }
@@ -875,7 +883,35 @@ c_escapee() {
 	escaped=
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink escapee"
+# the lock's shape (FIX314): the command (the lock shell) runs the
+# supervisor in its own group, over a process that ignores TERM, holds the
+# lock of $cd/held and keeps it until a line comes on its fifo; once it
+# says "held" the command KILLs itself. The grant stops the group: the
+# supervisor takes the TERM and starts its own stop (TERM, its --grace of
+# 3 s, KILL). Given --grace 6, the grant's KILL comes after the
+# supervisor's, so the process is gone before the timing unit is freed and
+# the second timing job, "lockhold -n", exits 0. A grant that KILLs the
+# group at 2 s ends the supervisor in its grace and the process runs on.
+c_supervised_escapee() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the supervised-escapee case"
+	escaped=1
+	JG=6 job 1 timing /bin/sh -c 'exec 9<> "$4"; "$0" --grace 3 -- "$1" sig ign-term "$1" "$2" 0<> "$3" >&9 2> /dev/null & IFS= read -r x <&9; [ "$x" = held ] && kill -KILL $$' \
+		"$SV" "$LH" "${cd:?}/held" "${cd:?}/c1" "${cd:?}/hq"
+	ev 1 "granted timing" "a timing job was not granted"
+	job 2 timing "$LH" -n "${cd:?}/held"
+	ev 1 freed "the timing job did not free its grant when its command was KILLed"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 137 ] || bad "the timing job exited $_st, want 137 (its command was KILLed)"
+	_st=0
+	wait "${pids[2]}" 2> /dev/null || _st=$?
+	pids[2]=
+	[ "$_st" -eq 0 ] || bad "a second timing job ran while the supervised process still held its lock (it exited $_st, want 0)"
+	escaped=
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink escapee supervised-escapee"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -909,6 +945,7 @@ cases() (
 # ignored or default, TERM blocked or ignored (block-alrm, ign-alrm,
 # ign-chld, ign-int, dfl-int, block-term, ign-term, none); "show" says whether INT is ignored (ign) or not (dfl).
 LH=$tmp/lockhold
+SV=$tmp/supervise
 cat > "$tmp/lockhold.c" << 'EOF' || fail "cannot write the helper"
 #include <sys/event.h>
 #include <sys/file.h>
@@ -986,7 +1023,8 @@ part=builds
 {
 	cc -O2 $W -o "$tmp/grant" "$src" &&
 		cc -O1 $W $SAN -o "$tmp/grant-san" "$src" &&
-		cc -O2 $W -o "$LH" "$tmp/lockhold.c"
+		cc -O2 $W -o "$LH" "$tmp/lockhold.c" &&
+		cc -O2 $W -o "$SV" "${src%/grant.c}/supervise.c"
 } > "$tmp/cc.log" 2>&1 || {
 	cat "$tmp/cc.log" >&2
 	fail "a build is not clean with $W"
@@ -1139,6 +1177,8 @@ if [ -z "$mskip" ]; then
 		's/ \&\& st\.st_nlink != 1)$/ \&\& 0)/'
 	mutant release-first escapee "a second timing job ran while the first one's escaped process still held its lock" \
 		's/^	stop_group(pgid);$/	release(); stop_group(pgid);/' 2
+	mutant grace-ignored supervised-escapee "a second timing job ran while the supervised process still held its lock" \
+		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi

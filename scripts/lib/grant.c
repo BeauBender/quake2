@@ -304,12 +304,11 @@ parse_wait(const char *s)
 static long
 parse_grace(const char *s)
 {
-	char *end;
 	long v;
 
 	errno = 0;
-	v = strtol(s, &end, 10);
-	if (s[0] < '0' || s[0] > '9' || *end != '\0' || errno != 0 || v < 1 || v > GRANT_MAXGRACE)
+	v = strtol(s, NULL, 10);
+	if (s[0] == '\0' || s[strspn(s, "0123456789")] != '\0' || errno != 0 || v < 1 || v > GRANT_MAXGRACE)
 	{
 		die(64, "--grace is not 1 to 3600");
 	}
