@@ -245,6 +245,18 @@ mutant cvar-dropped fail src/common/cvar.c '
 mutant registry-gone fail src/common/cmdparser.c '
 { sub(/if \(Cbuf_ExecutingServerText\(\) &&/, "if (0 \\&\\&"); print }'
 
+# a one-line definition after a baseline reader (review round 1, I1)
+mutant one-line-reader fail src/common/cvar.c '
+{ print }
+/^Cvar_RefusedFromServer\(/ { want = 1 }
+want && /^}/ { print "static qboolean Cvar_Leak(void) { return Cbuf_ExecutingServerText(); }"; want = 0 }'
+
+# a second call inside a reader the baseline lists (review round 1, N3)
+mutant second-call fail src/common/cmdparser.c '
+{ print }
+/^Cmd_ExecuteLine\(/ { want = 1; next }
+want && /^\{/ { print "\tif (Cbuf_ExecutingServerText())"; print "\t\treturn;"; want = 0 }'
+
 # a comment that names the call is no reader
 mutant comment-only pass src/client/keybind.c '
 { print }
