@@ -2118,7 +2118,7 @@ static const char *s_perf_names[VIDPERF_COUNT + 1];
 static void
 PerfDisplayChanged(void *unused)
 {
-	const vidrule_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
+	const perfmode_t r = PerfDisplay_Mode(s_perf_list.curvalue, s_built_renderer);
 	float showfps, hud;
 
 	s_perf_list.generic.statusbar = r.text;
@@ -2135,7 +2135,7 @@ PerfDisplayInit(int y)
 {
 	for (int m = 0; m < VIDPERF_COUNT; m++)
 	{
-		const vidrule_t r = PerfDisplay_Mode(m, s_built_renderer);
+		const perfmode_t r = PerfDisplay_Mode(m, s_built_renderer);
 
 		snprintf(s_perf_text[m], sizeof(s_perf_text[m]), r.enabled ? "%s" : "%s (%s)",
 			PerfDisplay_Name(m), r.text);

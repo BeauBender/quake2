@@ -1,0 +1,40 @@
+# TASK343: an include-edge check, and the perf display's rule moves out of the menu's rules header
+
+From the architecture review of the window to 91e8af0aa (AR-03 and AR-08).
+
+## What changed
+
+- **The perf display's rule is client level.** `PerfDisplay_Index`, `_Name`, `_Values`, `_Mode` and `_Next` (were
+  `VidRules_Perf*` in `src/client/menu/vidrules.c`) are in `src/client/perfdisplay.c`, declared in
+  `src/client/header/perfdisplay.h`. The file is pure: `_Mode` returns a `perfmode_t` (the same two fields as
+  `vidrule_t`) and tests the renderer name itself (`metal`, case folded), where it called `VidRules_Renderer`.
+  Behaviour is unchanged. Its tests moved with it to `tests/unit/test_perfdisplay.c`; the file is in the client
+  and the unit suite's object lists in the `Makefile`. `cl_screen.c` and `menu/videomenu.c` call the new names;
+  `tests/metal/rm_reader_parity_test.c` still holds `PerfDisplay_Index` equal to the renderer's `rm_hud_mode`
+  (`tests/check-ref-metal.sh` builds `perfdisplay.c` into that test, and its mirror-tag check reads
+  `perfdisplay.c` as well as `vidrules.c`).
+- **`cl_screen.c` includes no menu header.** The optimizer's in-run text is behind one client-side query,
+  `M_OptimizeText` (declared in `header/client.h` beside `M_UpscalePageShown`, defined in the new
+  `src/client/menu/optdisplay.c`, over `Optimize_Running`, `Optimize_View` and `VidRules_OptimizeText`).
+  `SCR_DrawOptimize` draws what it returns. `M_UpscalePageShown` is the same kind of query (TASK331): declared in
+  `header/client.h`, so it is a client-side call, not a menu-only symbol.
+- **`tests/check-include-edges.sh`** (in `gate_quick`, `tests/ci-checks.txt` and `tests/ci-map.txt`'s `fast`
+  group: a quick text check with no build).
+  - *Edges.* Every quoted `#include` under `src/client` (but `refresh/`, read as a target only) that crosses
+    from one layer (core, `input/`, `menu/`, `sound/`, `vid/`) to another must be on the list at the top of the
+    script, with its reason (an include of `src/common` needs none). A new edge fails; so does a listed edge no
+    file has, and a line with no reason.
+  - *vidrules.h.* `src/client/*.c` and `src/client/vid/*.c` may not include `menu/header/vidrules.h`, listed or not.
+  - *Calls.* `src/client/cl_*.c` may not call an `M_*` function that a menu header declares and `header/client.h`
+    does not, unless the call is on the `#call` list with its reason (empty today).
+  - *Mutants,* run in a scratch copy, six, each refused: `vidrules.h` included by `cl_view.c`, and by `vid/vid.c`; a
+    menu-only `M_PushMenu` call in `cl_view.c`; a new unlisted edge; a list line with its reason cut; a stale line.
+- **Left listed.** The vid layer's include of `header/upscale.h` (`VID_CheckChanges` calls `CL_UpscaleShutdown`,
+  TASK331) stays on the list with its reason; the client job seam that would remove it (AR-08) is a later card.
+  `cl_main.c`, `cl_network.c` and `cl_view.c` include `menu/header/optsearch.h` for `Optimize_Running`, listed.
+
+## How to add an edge
+
+Add a `#allow <from> | <to> | <reason>` line to `tests/check-include-edges.sh`. The reason says why the layer
+needs the file; if the answer is "it is convenient", move the function to a client-level header instead, as this card
+did for the perf display.
