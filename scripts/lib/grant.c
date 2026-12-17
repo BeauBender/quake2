@@ -104,7 +104,7 @@
  * exits (a "sleep &", say) is still in that group. Once cmd is reaped,
  * however it ended (a stop included), the group is stopped before the
  * units are freed: TERM to the group, up to --grace S seconds (1 to
- * GRANT_MAXGRACE, default 2) for it to be gone, then KILL to the group and
+ * 999999999, default 2) for it to be gone, then KILL to the group and
  * up to GRANT_GRACE_MS again. A caller whose command runs a supervisor of
  * its own in the group gives a --grace longer than that supervisor's, so
  * the KILL does not end the supervisor before its own stop is done (the
@@ -169,7 +169,7 @@ extern char **environ;
 #define GRANT_CREATE_TRIES 100
 /* the grace of each step of the group's stop, TERM then KILL, and its poll (FIX314) */
 #define GRANT_GRACE_MS 2000
-#define GRANT_MAXGRACE 3600
+#define GRANT_MAXGRACE 999999999L
 #define GRANT_POLL_MS 20
 /* the mark on the set's line of this grant's tickets (FIX323): its waiter decides its count at each decision */
 #define GRANT_MARK "recounts"
@@ -310,7 +310,7 @@ parse_grace(const char *s)
 	v = strtol(s, NULL, 10);
 	if (s[0] == '\0' || s[strspn(s, "0123456789")] != '\0' || errno != 0 || v < 1 || v > GRANT_MAXGRACE)
 	{
-		die(64, "--grace is not 1 to 3600");
+		die(64, "--grace is not 1 to 999999999");
 	}
 	return v * 1000;
 }

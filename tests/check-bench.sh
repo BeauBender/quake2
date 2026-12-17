@@ -1486,7 +1486,9 @@ t_lock_stop() {
 		{ pid_same "$_sl" "$_id" && kill -TERM "$_sl"; } || [ "$_how" != own ] || bad "stop: the stubborn command's lock shell is not running, or is not the process read (FIX171)"
 		decoy_end "$_how" "stop: the TERM to the stubborn command's lock shell"
 	done
-	# Ctrl-C at a terminal: INT to the lock shell's process group.
+	# Ctrl-C at a terminal: INT to the lock run's process group, which
+	# holds the grant (the lock run's pid) but not the lock shell, which
+	# runs in a group of its own (FIX314).
 	if [ -n "$INT_OK" ]; then
 		set -m
 		sh "$R/bench.sh" lock run cc -- sh "${E:?}/gc.sh" "${E:?}/gc.int" "${E:?}/log" int > "${E:?}/int.out" 2>&1 &
@@ -1498,9 +1500,10 @@ t_lock_stop() {
 		kill -s INT -- "-$_h"
 		_st=0
 		if ended 15 "$_h" "stop: the lock shell did not exit on INT to its group"; then collect "$_h" 2> /dev/null || _st=$?; fi
-		# the lock shell gets the group's INT and the grant's TERM (which it
-		# sends on for its own INT) at once, and exits by whichever trap runs
-		# first (TASK258 slice 3b-2)
+		# the group's INT reaches only the grant, which sends it on to the
+		# lock shell as TERM, so the lock shell exits 143 by its TERM trap
+		# (FIX314); the test still takes 130, as before the lock shell left the
+		# group (TASK258 slice 3b-2)
 		[ "$_st" -eq 130 ] || [ "$_st" -eq 143 ] || bad "stop: wanted exit 130 or 143 on INT, got $_st"
 		[ "$(B lock status)" = lock=free ] || bad "stop: INT did not release the lock"
 		outlived "$(cat "${E:?}/gc.int")" "stop: a grandchild of the command outlived the lock (INT)"
