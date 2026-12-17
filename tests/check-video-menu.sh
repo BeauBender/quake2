@@ -56,7 +56,7 @@ fi
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! $cc $sflags $inc $defs -Wno-unused-parameter -Wno-sign-compare -o "${tmp:?}/videomenu_test" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build"
 	exit 1
@@ -67,7 +67,7 @@ fi
 if ! $cc $sflags $inc $defs -DTEST_IOS=1 -DVID_PLATFORM=VIDPLAT_IOS -Wno-unused-parameter -Wno-sign-compare \
 	-o "${tmp:?}/videomenu_test_ios" \
 	tests/menu/videomenu_test.c src/client/menu/videomenu.c src/client/menu/qmenu.c \
-	src/client/menu/vidrules.c src/client/menu/optsearch.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	src/client/menu/vidrules.c src/client/menu/optsearch.c src/client/perfdisplay.c -lm > "${tmp:?}/cc.out" 2>&1; then
 	cat "${tmp:?}/cc.out"
 	echo "check-video-menu: the host test does not build for iOS"
 	exit 1
