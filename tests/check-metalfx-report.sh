@@ -1181,14 +1181,16 @@ stretched" e2e "$w/et/quake2" "$w/oet" --scenarios models --only fx1-s50 2>&1); 
     # lands it before the first read of the console, "read" between that read and the append of what it read,
     # and "free" after the engine has exited and the pty is closed, before the log is written (red on the code
     # before TASK225: there a TERM outside a hold raised at once, and the log was never written). The engine
-    # writes its line and then blocks in the open of a FIFO no one writes, until it is stopped; in "free" it exits
+    # writes its line and then blocks in the open of a FIFO no one writes, until it is stopped; in "free" it exits.
+    # Each probe runs under the process supervisor with a wall time of 60 s of its own (review round 1, N4)
     if has engine; then
+    esv=$(SV_SRC_DIR="$d/../lib" && . "$d/../lib/supervise.sh" && sv_path) || ko engine-held-log "no process supervisor"
     if on engine-held-log; then
     for how in hold read free; do
     rm -rf "$w/held"; mkdir -p "$w/held"; mkfifo "$w/held/eng.fifo"
     printf '%s\n' '#!/bin/sh' 'echo engine-ready' '[ "$1" != free ] || exit 0' 'exec cat "$0.fifo"' > "$w/held/eng"
     chmod +x "$w/held/eng"
-    python3 -I -c 'import os, signal, sys, types
+    "$esv" --timeout 60 -- python3 -I -c 'import os, signal, sys, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 def h(s, f):
@@ -1231,9 +1233,47 @@ except SystemExit as e:
     print("exit %s" % e.code)
 if staged[0]:
     print("unsent")' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1
+    [ $? -ne 124 ] || ko engine-held-log "$how: the probe outlived its 60 s"
     grep -qx 'exit 143' "$w/held/out" || ko engine-held-log "$how: the run did not end on its TERM: $(cat "$w/held/out")"
     ! grep -qx unsent "$w/held/out" || ko engine-held-log "$how: the TERM was never sent at its point"
     grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a TERM: $(cat "$w/held/out")"
+    done
+    fi
+    # review round 1, N1: run_engine puts its two handlers in inside its try, one at a time, each read before it is
+    # replaced, so a TERM whose old handler raises between the two (staged from a shim of signal, when the second
+    # is put in) leaves both handlers as they were. The run ends before the engine is started
+    if on engine-install-term; then
+    rm -rf "$w/inst"; mkdir -p "$w/inst"
+    "$esv" --timeout 60 -- python3 -I -c 'import os, signal, sys, types
+sys.path.insert(0, sys.argv[1])
+import mfx
+def h(s, f):
+    raise SystemExit(143)
+signal.signal(signal.SIGTERM, h)
+class Ctx:
+    bin, cfg = sys.argv[2], None
+staged = [True]
+def staged_signal(s, handler):
+    if s == signal.SIGTERM and handler is not h and staged[0]:
+        staged[0] = False
+        os.kill(os.getpid(), signal.SIGTERM)
+    return signal.signal(s, handler)
+shim = types.ModuleType("signal")
+shim.__dict__.update(signal.__dict__)
+shim.signal = staged_signal
+mfx.signal = shim
+try:
+    mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False)
+    print("no exit")
+except SystemExit as e:
+    print("exit %s" % e.code)
+if staged[0]:
+    print("unsent")
+print("int " + ("kept" if signal.getsignal(signal.SIGINT) is signal.default_int_handler else "changed"))
+print("term " + ("kept" if signal.getsignal(signal.SIGTERM) is h else "changed"))' "$d" "$w/inst/none" "$w/inst/log" < /dev/null > "$w/inst/out" 2>&1
+    [ $? -ne 124 ] || ko engine-install-term "the probe outlived its 60 s"
+    for l in 'exit 143' 'int kept' 'term kept'; do
+        grep -qx "$l" "$w/inst/out" || ko engine-install-term "no '$l' after a TERM between the two installs: $(tr '\n' ' ' < "$w/inst/out")"
     done
     fi
     # FIX186 slice 2, round 2; TASK225: an engine that has exited before the first read of its console still has
@@ -1280,24 +1320,34 @@ print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=Fal
     grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before its console was read: $out"
     fi
     # FIX191: what run_engine reads after the engine exits ends within ENGINE_DRAIN however long a writer that left the
-    # engine's session (its own setsid) keeps writing to the pty. The writer ends on state: when its write fails
+    # engine's session (its own setsid) keeps writing to the pty. It writes with no pause, and the drain's look at the
+    # pty (its select with no wait) waits, from a shim of select, for the writer's next line, so the pty is never
+    # empty for the drain and only the drain's bound ends it (review round 1, I2: a writer alone races that look,
+    # and the mutant engine-drain-unbounded survived it). The probe has a wall time of 40 s of its own, under the
+    # process supervisor, past which it is stopped and leaves no .done. The writer ends on state: when its write fails
     # (the master closed) or when the stop file appears; the check makes the file after 15 s at the latest, so it is
     # never left running, and sends it no signal (FIX193: by then its pid may no longer be its). ENGINE_DRAIN is 1 s
     # here: the two reads take 2 s at most, and the run must end within 10 s, with the engine's own line in the log
     if on engine-escaped-log; then
     rm -rf "$w/esc"; mkdir -p "$w/esc"
-    printf '%s\n' 'import os, sys, time' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
+    printf '%s\n' 'import os, sys' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
         'while not os.path.exists(sys.argv[1] + ".stop"):' '    try:' '        os.write(1, b"escaped-writer\n")' \
-        '    except OSError:' '        break' '    time.sleep(0.02)' > "$w/esc/writer.py"
+        '    except OSError:' '        break' > "$w/esc/writer.py"
     printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' \
         'while [ ! -e "$0.up" ] && [ ! -e "$0.stop" ]; do sleep 0.1; done' 'exit 0' > "$w/esc/eng"
     mv "$w/esc/writer.py" "$w/esc/eng.py"; chmod +x "$w/esc/eng"
-    python3 -I -c 'import sys, time
+    "$esv" --timeout 40 -- python3 -I -c 'import select, sys, time, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 class Ctx:
     bin, cfg = sys.argv[2], None
 mfx.ENGINE_DRAIN = 1
+def look(r, w, x, t=None):
+    return select.select(r, w, x, None if t == 0 else t)
+shim = types.ModuleType("select")
+shim.__dict__.update(select.__dict__)
+shim.select = look
+mfx.select = shim
 t = time.monotonic()
 st = mfx.run_engine(Ctx(), [], sys.argv[3], timeout=60, debug=False)
 open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monotonic() - t))' "$d" "$w/esc/eng" "$w/esc/log" < /dev/null > "$w/esc/out" 2>&1 &
@@ -1607,7 +1657,19 @@ mutant engine-slave-closed-early engine-exit-log py '            p.send_signal(s
         slave = os.open(os.devnull, os.O_RDONLY)
 '
 mutant engine-log-unguarded engine-held-log py '        finally:  # the log is written, and a signal noted is raised, on any way out' '        except KeyboardInterrupt:  # the log is written on a Ctrl-C alone'
-mutant engine-signal-raised engine-held-log py '    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}' '    old = {}'
+mutant engine-signal-raised engine-held-log py '            signal.signal(s, on_signal)
+' '            pass
+'
+# review round 1: the handlers put in before the try (N1), and the drain with no bound but an empty pty (I2)
+mutant engine-install-outside-try engine-install-term py '    old = {}
+    try:
+' '    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+' '            old[s] = signal.getsignal(s)
+            signal.signal(s, on_signal)
+' '            pass
+'
+mutant engine-drain-unbounded engine-escaped-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while select.select([master], [], [], 0)[0]:'
 mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
 mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
 mutant stop-wait-cap9 e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'

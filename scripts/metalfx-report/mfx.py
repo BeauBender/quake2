@@ -626,8 +626,14 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 pass  # the engine closed its side
         return p.exit_fd in r and not os.read(p.exit_fd, 4096)
 
-    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}
+    old = {}
     try:
+        # inside the try, one at a time, each handler read before it is replaced: a signal whose old handler
+        # raises between the two installs still leaves through the finally, which puts back every one
+        # (review round 1, N1)
+        for s in (signal.SIGINT, signal.SIGTERM):
+            old[s] = signal.getsignal(s)
+            signal.signal(s, on_signal)
         if ctx.cfg is not None:
             ctx.cfg.clear()  # the run starts from the engine's defaults, not from what the last run saved
         # a process group of its own, under the supervisor; the pty is not made its controlling terminal
