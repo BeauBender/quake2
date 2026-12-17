@@ -157,13 +157,38 @@ skips() {
 	awk -v name="${1##*/}" '
 		# ev <type> <text> <op>: one event of the file: "c" a command, "k" a
 		# keyword (if then else elif fi do done case esac), "{" or "}"; <op>
-		# is the separator before it
+		# is the separator before it. FIX396: ED is the number of ( )
+		# subshells open around it, ES the innermost one (0 for none), and EP
+		# its separator on its chain: for the first command of a subshell, the
+		# separator before the subshell
 		function ev(type, txt, op) {
 			ne++
 			ET[ne] = type
 			EX[ne] = txt
 			EO[ne] = op
 			EL[ne] = cl
+			ED[ne] = nsub
+			ES[ne] = ssub
+			EP[ne] = (op == "(" && ssub && SF[ssub] == ne) ? SO[ssub] : op
+		}
+		# subshell <blank> <op>: a ( opens a subshell; <op> is the separator
+		# before it when nothing comes between them on its line, else "w" (a
+		# $( or a name(), which starts no chain)
+		function subshell(b, o) {
+			ns++
+			SF[ns] = ne + 1
+			SO[ns] = !b ? "w" : (o == "(" && ssub && SF[ssub] == ne + 1) ? SO[ssub] : o
+			SP[ns] = ssub
+			UK[++nu] = "s"
+			nsub++
+			ssub = ns
+		}
+		# within <a> <b>: subshell <a> is <b> or one around it (0 is the top)
+		function within(a, b) {
+			for (; b; b = SP[b])
+				if (b == a)
+					return 1
+			return !a
 		}
 		# a literal failure: exit or return 1 to 9, or fail*= a non-zero number
 		function isfail(t) {
@@ -212,10 +237,17 @@ skips() {
 				F[cl] = 1
 			if (t ~ /^(fi|done|esac)([ \t\n;]|$)/) {
 				ev("k", word(t), op)
+				if (word(t) == "esac" && nu && UK[nu] == "c")
+					nu--
 				return
 			}
-			if (t ~ /^case[ \t]/)
+			# a case: its patterns, each up to the ) that ends it, come
+			# next (the first is in this segment when a ) ends it)
+			if (t ~ /^case[ \t]/) {
 				ev("k", "case", op)
+				UK[++nu] = "c"
+				UC[nu] = term != ")"
+			}
 			if (t == "" && !sf)
 				return
 			ev("c", t == "" ? "fail" : t, op)
@@ -237,7 +269,8 @@ skips() {
 		# fails <event> <with-functions>: the branch that starts at <event>
 		# (up to the else, elif, fi or } that ends it) fails unconditionally:
 		# a literal failure, or with <with-functions> a call to a function of
-		# FF, on its own level and not behind a && or ||
+		# FF, on its own level, not behind a && or || and not in a ( ) subshell
+		# (FIX396: its exit ends only the subshell)
 		function fails(s, usefn, e, d) {
 			d = 0
 			for (e = s; e <= ne; e++) {
@@ -253,7 +286,7 @@ skips() {
 				}
 				if (ET[e] == "k" && !d && (EX[e] == "else" || EX[e] == "elif"))
 					return 0
-				if (ET[e] != "c" || d || ((EO[e] == "&&" || EO[e] == "||") && e != s))
+				if (ET[e] != "c" || d || ED[e] || ((EO[e] == "&&" || EO[e] == "||") && e != s))
 					continue
 				if (EF[e] || (usefn && (word(EX[e]) in FF)))
 					return 1
@@ -269,11 +302,29 @@ skips() {
 			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
 		# chainenv <event>: the line of a test that reads the environment
-		# before <event> on its && or || chain, the chain read through a { }
-		# group in it (FIX392); 0 when there is none
-		function chainenv(e, p, d) {
-			while (e > 1 && (EO[e] == "&&" || EO[e] == "||")) {
+		# before <event> on its &&, || or | chain, the chain read through a
+		# { } group (FIX392), a ( ) subshell, an if, a loop or a case in it
+		# (FIX396), and the chain inside a subshell before it as well; 0 when
+		# there is none
+		function chainenv(e, p, d, g, op, id) {
+			op = EP[e]
+			while (op == "&&" || op == "||" || op == "|") {
 				p = e - 1
+				if (p < 1)
+					return 0
+				if (!within(ES[p], ES[e])) {
+					# p ends a subshell closed before e: the chain in it,
+					# then the one before the outermost such subshell
+					if (isenv(p))
+						return EL[p]
+					if (g = chainenv(p))
+						return g
+					for (id = ES[p]; !within(SP[id], ES[e]); id = SP[id])
+						;
+					e = SF[id]
+					op = SO[id]
+					continue
+				}
 				if (ET[p] == "c") {
 					if (isenv(p))
 						return EL[p]
@@ -289,10 +340,34 @@ skips() {
 					if (p < 1)
 						return 0
 					e = p
-				} else
+				} else if (ET[p] == "k" && (e = opener(p)))
+					;
+				else
 					return 0
+				op = EP[e]
 			}
 			return 0
+		}
+		# opener <event>: the if, case, while, until or for that the fi, esac
+		# or done at <event> closes; 0 when there is none
+		function opener(p, c, o, d) {
+			c = EX[p]
+			o = c == "fi" ? "if" : c == "esac" ? "case" : c == "done" ? "do" : ""
+			if (o == "")
+				return 0
+			d = 0
+			for (p--; p >= 1; p--) {
+				if (ET[p] != "k")
+					continue
+				if (EX[p] == c)
+					d++
+				else if (EX[p] == o && !d--)
+					break
+			}
+			if (o == "do")
+				for (p--; p >= 1 && !(ET[p] == "k" && (EX[p] == "while" || EX[p] == "until")) && !(ET[p] == "c" && word(EX[p]) == "for"); p--)
+					;
+			return p >= 1 ? p : 0
 		}
 		# envkey <event>: the line of a test that reads the environment and
 		# keys the exit at <event> (FIX307), on any level that holds it: one
@@ -463,9 +538,26 @@ skips() {
 					}
 					if (index(";|&(){}", c)) {
 						o = pop
+						# FIX396: a ( opens a subshell and a ) closes it, but
+						# for the ( and the ) around a case pattern
+						b = cur
+						sub(/^[ \t\n]+/, "", b)
+						cp = nu && UK[nu] == "c" && UC[nu]
+						if (c == ")")
+							cp = b ~ /^((then|else|elif|do|if|while|until|!)[ \t\n]+)*case[ \t\n]/ || (cp && b !~ /^esac([ \t\n]|$)/)
 						endseg(c)
 						if (c == "{" || c == "}")
 							ev(c, "", o)
+						else if (c == "(" && !(cp && b == ""))
+							subshell(b == "", o)
+						else if (c == ")" && cp)
+							UC[nu] = 0
+						else if (c == ")" && nu && UK[nu] == "s") {
+							nu--
+							nsub--
+							ssub = SP[ssub]
+						} else if (c == ";" && nu && UK[nu] == "c" && index(";&", substr(s, k + 1, 1)))
+							UC[nu] = 1
 						continue
 					}
 					cur = cur c
@@ -488,13 +580,17 @@ skips() {
 					FF[EX[e - 1]] = 1
 			# the guards: a [ or test that reads a <NAME>_REQUIRE variable and
 			# gates a branch that fails (after || or &&, or the then of an if)
+			# and starts its chain (FIX396: after a && or || it may never run;
+			# in a subshell, the chain the subshell starts)
 			for (e = 1; e <= ne; e++) {
 				if (!(e in EG))
+					continue
+				if (EP[e] == "&&" || EP[e] == "||")
 					continue
 				ok = 0
 				if (e < ne && (EO[e + 1] == "||" || EO[e + 1] == "&&")) {
 					if (ET[e + 1] == "c")
-						ok = EF[e + 1] || (word(EX[e + 1]) in FF)
+						ok = !ED[e + 1] && (EF[e + 1] || (word(EX[e + 1]) in FF))
 					else if (ET[e + 1] == "{")
 						ok = fails(e + 2, 1)
 				} else if (e > 1 && ET[e - 1] == "k" && (EX[e - 1] == "if" || EX[e - 1] == "elif")) {
