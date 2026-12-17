@@ -1325,6 +1325,9 @@ if [ "$fail" = 0 ]; then
 	# (round 2) and so it is when the ( ends its line
 	check reqnotfirstinml 'if ! command -v zz >/dev/null 2>&1; then' '	true || (' '		[ "${CHECK_Y_REQUIRE:-0}" != 1 ]' '	) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirstinml "tests/check-y.sh:6:"
+	# and a subshell that opens a subshell takes its separator on to it
+	check reqnotfirstinin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinin "tests/check-y.sh:4:"
 	check reqnotfirstgrp 'if ! command -v zz >/dev/null 2>&1; then' '	true || { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirstgrp "tests/check-y.sh:4:"
 	check reqnotfirstgrpand 'if ! command -v zz >/dev/null 2>&1; then' '	false && { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
@@ -1351,6 +1354,11 @@ if [ "$fail" = 0 ]; then
 	# ... and "$(echo "it's")" left a quote open
 	check dqsubquote 'x="$(echo "it'"'"'s")"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	passes dqsubquote
+	# (round 2) a single quote in a ${ } in a double-quoted string is a plain
+	# character, as POSIX sh (dash) reads it; read as a quote it would run on
+	# to the 'a}' and leave the string open
+	check dqlitsq 'x="${y:-'"'"'}"; echo '"'"'a}'"'"'' 'echo "check-y: ok"'
+	passes dqlitsq
 	# a quoted assignment is not read as the word after it (x="a case"
 	# opened a case), and a <<< is no here-document
 	check asgcase 'x="a case b"' 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
