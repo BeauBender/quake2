@@ -55,11 +55,12 @@ The workflow shares the group `Card close labels-<number>` with
 `card-close-labels.yml`, with `cancel-in-progress: false`, so the two runs
 for one close never interleave. That policy is kept and now asserted:
 `tests/check-card-acceptance.sh` parses the workflow with macOS's `ruby` and
-its `yaml` (as `tests/check-workflow-pins.sh` does) and refuses a job or
-step `if` that names `github.actor`, a group other than card-close-labels's
-name, `-` and the issue number, `cancel-in-progress` other than `false`, and
-a job-level `concurrency`. Three workflow mutants must each fail: the actor
-condition re-added, `cancel-in-progress: true`, and the group renamed.
+its `yaml` (as `tests/check-workflow-pins.sh` does) and refuses any `if` on
+the job or one of its steps, any `needs` on the job, a group other than
+card-close-labels's name, `-` and the issue number, `cancel-in-progress`
+other than `false` or written other than as the line
+`  cancel-in-progress: false`, and a job-level `concurrency`. Nine workflow
+mutants must each fail with their own refusal (see Review round 1).
 
 ## Pending: the close, reopen, close experiment
 
@@ -112,7 +113,8 @@ Reading the result:
 ## Not decided here
 
 Whether "Acceptance verdicts" becomes a required check in the repository's
-ruleset belongs to the INFORM card for that question, not to this one.
+ruleset belongs to INFORM19 (#1008), the INFORM card for that question, not
+to this one.
 
 ## Merge of main
 
@@ -125,3 +127,58 @@ keeping both descriptions and dropping the owner-only wording for this
 workflow. The closed mode, which this workflow runs, is unchanged, so the
 trace above holds; its title row now names FIX351's title mode. The two
 workflows of this card were not changed on main.
+
+## Review round 1
+
+The panel at `9d4c4cd` found one Important (security I1) and notes
+(correctness N1 to N4, spec N2). Fixed in
+`tests/check-card-acceptance.sh` and this runbook only; the workflow is
+unchanged, and it has no `if` and no `needs` on its job or its steps
+(`grep -nE '^\s*(if|needs):'` on it finds nothing).
+
+- **Any condition is refused (I1).** The yaml leg refused only an `if`
+  whose text named `github.actor`, so `github.event.sender.login`, `false`
+  or any other condition could skip the job, and a skipped job counts as
+  passing. It now refuses any `if` key on the job and on each step, and
+  any `needs` on the job, as `card-acceptance-pr.yml` is held to no `if`.
+- **A mutant counts only with its own refusal (N1).** `wf_mutant` takes the
+  refusal text as its third argument and counts a mutant as caught only
+  when the yaml leg's output holds that text, not on any non-zero exit.
+- **A silent ruby failure is named (N2).** When ruby exits non-zero with no
+  output, the check prints `ruby failed (status N); the workflow was not
+  checked`, as `tests/check-workflow-pins.sh` does.
+- **The mutants (N3).** Each is a copy of the workflow, and its expected
+  refusal:
+
+  | Mutant | Edit | Refusal it must give |
+  | --- | --- | --- |
+  | actor-condition | job `if: github.actor == github.repository_owner` | job acceptance has an if |
+  | sender-condition | job `if: github.event.sender.login == github.repository_owner` | job acceptance has an if |
+  | if-false | job `if: false` | job acceptance has an if |
+  | step-condition | `if: always()` on the second step | job acceptance step 1 has an if |
+  | job-needs | job `needs: [other]` | job acceptance has needs |
+  | job-concurrency | job `concurrency: x` | job acceptance has its own concurrency |
+  | cancel-in-progress | `cancel-in-progress: true` | cancel-in-progress is not false |
+  | cancel-in-progress-no | `cancel-in-progress: no` | cancel-in-progress is not written |
+  | group-renamed | group `Card acceptance-...` | concurrency group is not |
+
+- **`no` is refused (N4).** Ruby's yaml is 1.1 and reads
+  `cancel-in-progress: no` as `false`, so the parsed value alone passed it.
+  The file's one `cancel-in-progress` line must now be the literal
+  `  cancel-in-progress: false`.
+- **INFORM19 is named (spec N2)** in "Not decided here".
+
+Proofs, run in this worktree:
+
+- The red commit (the mutants and their texts, the yaml leg unchanged)
+  fails as intended, with 7 failures: actor-condition and cancel-in-progress
+  refused with the old texts (`has a github.actor condition`,
+  `cancel-in-progress is not false`), and sender-condition, if-false,
+  step-condition, job-needs and cancel-in-progress-no not caught.
+  job-concurrency and group-renamed were already caught with their texts.
+- The fix commit: `check-card-acceptance: ok`, so the unmutated workflow
+  passes and every mutant is refused with its own text.
+- A stub `ruby` that exits 1 with no output, first on `PATH`: the first
+  line is `check-card-acceptance: check-card-acceptance: ruby failed
+  (status 1); the workflow was not checked|`, and every mutant reports
+  `refused, but not with '<its text>'`, so the check fails closed.
