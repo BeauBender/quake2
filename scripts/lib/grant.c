@@ -8,7 +8,8 @@
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
  * cpu, exclusive; none, or no --needs, means cpu), all at once, runs cmd
- * once it holds all of them, and frees them when cmd has been reaped.
+ * once it holds all of them, and frees them when cmd has been reaped and
+ * cmd's process group is gone (FIX314, below).
  *
  * The state is STATE, a directory owned by this user and not writable by
  * group or others (made with mode 0700 when it is not there). STATE is an
@@ -98,6 +99,20 @@
  * (N the count in force); it removes nothing, and prints nothing when
  * STATE is not there.
  *
+ * The group (FIX314). cmd is started in a process group of its own
+ * (POSIX_SPAWN_SETPGROUP, pgroup 0), so what cmd leaves running when it
+ * exits (a "sleep &", say) is still in that group. Once cmd is reaped,
+ * however it ended (a stop included), the group is stopped before the
+ * units are freed: TERM to the group, up to GRANT_GRACE_MS for it to be
+ * gone, then KILL to the group and up to GRANT_GRACE_MS again. A group
+ * that is gone already (ESRCH) is stopped. A group id of 0 or 1, or the
+ * grant's own group, is never signalled. A process that leaves the group
+ * (setsid, setpgid) is not followed, and a grant ended by KILL stops
+ * nothing: its units are freed by the kernel at once, as before. Being in
+ * a group of its own, cmd is not in the terminal's foreground group: a
+ * terminal's INT reaches it only as the TERM this program sends on, and a
+ * read from the terminal stops it (SIGTTIN).
+ *
  * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
  * SIGCHLD is set to its default, whatever was inherited, so neither an
  * inherited mask nor an inherited ignore can stop the timer or the wait for
@@ -144,6 +159,9 @@ extern char **environ;
 #define GRANT_MAXCPU 16
 #define GRANT_MAXWAIT 999999999L
 #define GRANT_CREATE_TRIES 100
+/* the grace of each step of the group's stop, TERM then KILL, and its poll (FIX314) */
+#define GRANT_GRACE_MS 2000
+#define GRANT_POLL_MS 20
 /* the mark on the set's line of this grant's tickets (FIX323): its waiter decides its count at each decision */
 #define GRANT_MARK "recounts"
 
@@ -569,6 +587,50 @@ now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* waits up to GRANT_GRACE_MS for the group pgid to be gone; 1 when it is */
+static int
+group_gone(pid_t pgid)
+{
+	struct timespec ts = { 0, GRANT_POLL_MS * 1000000L };
+	long long end = now_ms() + GRANT_GRACE_MS;
+
+	for (;;)
+	{
+		if (kill(-pgid, 0) != 0 && errno == ESRCH)
+		{
+			return 1;
+		}
+		if (now_ms() >= end)
+		{
+			return 0;
+		}
+		nanosleep(&ts, NULL);
+	}
+}
+
+/*
+ * Stops cmd's process group, whose id is cmd's pid (FIX314): TERM, a grace,
+ * then KILL and a grace. Never a group id of 0 or 1 (kill(-0) is this
+ * program's own group, kill(-1) every process it may signal), nor this
+ * program's own group. ESRCH, the group gone, is done.
+ */
+static void
+stop_group(pid_t pgid)
+{
+	if (pgid <= 1 || pgid == getpgrp())
+	{
+		return;
+	}
+	if (kill(-pgid, SIGTERM) != 0 || group_gone(pgid))
+	{
+		return;
+	}
+	if (kill(-pgid, SIGKILL) == 0)
+	{
+		(void)group_gone(pgid);
+	}
 }
 
 /* the wait bound passed: the ticket (if any) goes, 75 */
@@ -1046,7 +1108,7 @@ main(int argc, char **argv)
 	struct sigaction sa, old;
 	posix_spawnattr_t at;
 	sigset_t none, all, unblk;
-	pid_t pid;
+	pid_t pid, pgid = 0;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
@@ -1264,11 +1326,13 @@ main(int argc, char **argv)
 	posix_spawnattr_init(&at);
 	posix_spawnattr_setsigmask(&at, &none);
 	posix_spawnattr_setsigdefault(&at, &all);
-	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+	posix_spawnattr_setpgroup(&at, 0);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
 	status = 127;
 	if (!g_stop && posix_spawnp(&pid, argv[0], NULL, &at, argv, environ) == 0)
 	{
 		g_child = pid;
+		pgid = pid;
 		if (g_stop)
 		{
 			kill(pid, SIGTERM);
@@ -1281,6 +1345,7 @@ main(int argc, char **argv)
 				die(70, "cannot wait for the command");
 			}
 		}
+		g_child = 0;
 		status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 	}
 	else if (g_stop)
@@ -1292,7 +1357,8 @@ main(int argc, char **argv)
 		fprintf(stderr, "grant: cannot run the command\n");
 	}
 
-	/* freed once the command is reaped */
+	/* freed once the command is reaped and its group is stopped */
+	stop_group(pgid);
 	unlinkat(g_dfd, hp, 0);
 	close(hfd);
 	release();
