@@ -911,7 +911,28 @@ c_supervised_escapee() {
 	escaped=
 }
 
-CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink escapee supervised-escapee"
+# a command that is stopped and then continued (FIX314): XNU's waitid
+# reports the stop though the grant asks only for an exit. The command's
+# child stops it (its TERM ignored, so a grant that stops the group at
+# once cannot end it before it speaks), then says the command's pid; the
+# case continues the command, which exits 3. The grant must not free its
+# unit before that end and must exit 3, the command's own status.
+c_stopped() {
+	mkfifo "${cd:?}/hq" || fail "cannot make the fifo of the stopped case"
+	exec 9<> "${cd:?}/hq"
+	job 1 cpu /bin/sh -c 'exec 9<> "$0"; /bin/sh -c "trap \"\" TERM; kill -STOP \$PPID; echo \$PPID >&9"; exit 3' "${cd:?}/hq"
+	ev 1 "granted cpu" "a cpu job was not granted"
+	IFS= read -r -t "$BOUND" _p <&9 || bad "the stopped job's command did not say its pid"
+	kill -CONT "$_p" 2> /dev/null
+	ev 1 freed "the stopped job did not free its grant once continued and ended"
+	_st=0
+	wait "${pids[1]}" 2> /dev/null || _st=$?
+	pids[1]=
+	[ "$_st" -eq 3 ] || bad "a job whose command was stopped and continued exited $_st, want 3 (a stop is not an end)"
+	exec 9<&-
+}
+
+CASES="cpu-together timing-drains display-serial undeclared-cpu nested-pass nested-refused kill-frees order dead-waiter burst wait-bound guard-bound cpu-mismatch cpu-overlap cpu-requeue cpu-older cpu-stale cpu-junk fifo-planted token-hex wait-zero wait-cap first-decision burst-mixed alarm-blocked alarm-ignored chld-ignored int-kept dir-link status dir-dot term-blocked label-c1 seq-hardlink escapee supervised-escapee stopped"
 
 # cases <grant binary> [case]: runs the cases (or one; with FIRST_FAIL=1 up
 # to the first that fails), each in a subshell
@@ -1179,6 +1200,8 @@ if [ -z "$mskip" ]; then
 		's/^	stop_group(pgid);$/	release(); stop_group(pgid);/' 2
 	mutant grace-ignored supervised-escapee "a second timing job ran while the supervised process still held its lock" \
 		's/^			g_grace_ms = parse_grace(argv\[i + 1\]);$/			(void)parse_grace(argv[i + 1]);/'
+	mutant stop-ends stopped "a job whose command was stopped and continued exited" \
+		's/^			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)$/			if (1)/'
 else
 	echo "check-grant: the mutants are neither made nor run (CHECK_GRANT_MUTANTS=0)"
 fi
