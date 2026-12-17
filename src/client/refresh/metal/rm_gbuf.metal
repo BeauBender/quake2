@@ -69,6 +69,8 @@ struct rm_wvert
 	float4 lmrect;
 };
 
+static_assert(sizeof(rm_wvert) == 48, "rm_wvert_t's 48 bytes");
+
 struct rm_avert
 {
 	float4 pos;
@@ -77,17 +79,23 @@ struct rm_avert
 	float4 color;
 };
 
+static_assert(sizeof(rm_avert) == 48, "rm_avert_t's 48 bytes");
+
 struct rm_gb_avx
 {
 	float4 prev;
 	float4 normal;
 };
 
+static_assert(sizeof(rm_gb_avx) == 32, "rm_gb_avx_t's 32 bytes");
+
 struct rm_uniforms3d
 {
 	float4x4 mvp;
 	float4 color;
 };
+
+static_assert(sizeof(rm_uniforms3d) == 80, "rmb_uniforms3d_t's 80 bytes");
 
 struct rm_uniforms_lm
 {
@@ -97,6 +105,8 @@ struct rm_uniforms_lm
 	uint filter;
 	float flat;   /* TASK173: r_rt_flatlight, the raster's light in place of the lightmap sample; 0 the sample */
 };
+
+static_assert(sizeof(rm_uniforms_lm) == 20, "rmb_uniforms_lm_t's 20 bytes");
 
 struct rm_uniforms_mv
 {
@@ -108,6 +118,8 @@ struct rm_uniforms_mv
 	uint ent;           /* the surface attachment's entity (rm_gb_uniforms_t); read by rmb_gbuf_bind_world, not here */
 };
 
+static_assert(sizeof(rm_uniforms_mv) == 208, "rm_gb_uniforms_t's 208 bytes");
+
 struct rm_uniforms_resolve
 {
 	int env;
@@ -115,6 +127,8 @@ struct rm_uniforms_resolve
 	uint pad0;
 	uint pad1;
 };
+
+static_assert(sizeof(rm_uniforms_resolve) == 16, "rm_gb_resolve_t's 16 bytes");
 
 /* rm_shaders.metal's rm_varying3d, member for member, then the G-buffer's */
 struct rm_varying_gb

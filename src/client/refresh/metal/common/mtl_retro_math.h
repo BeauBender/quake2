@@ -19,11 +19,13 @@
  *
  * The per-pixel arithmetic of ref_metal's Retro post-process (TASK184,
  * PM2; docs/plans/presentation-modes.md, section 5.1) that the fragment
- * shader (rm_fragment_retro in rm_shaders.metal) and the host test
- * (tests/metal/rm_rtgate_test.c) share: the 4 x 4 ordered (Bayer)
- * threshold of a pixel, a channel of 8 bits quantized to 5 or 6 bits with
- * it (RGB565, as a 16-bit frame buffer stored it), the 2 x 2 box output
- * filter's average and the gamma curve's exponent. Integer arithmetic on
+ * shaders (rm_fragment_retro_fetch, _quant and _box in rm_shaders.metal,
+ * TASK201) and the host test (tests/metal/rm_rtgate_test.c) share: the
+ * 4 x 4 ordered (Bayer) threshold of a pixel, a channel of 8 bits
+ * quantized to 5 or 6 bits with it (RGB565, as a 16-bit frame buffer
+ * stored it), the byte read back from the filter's scratch target, the
+ * 2 x 2 box output filter's average and the gamma curve's exponent.
+ * Integer arithmetic on
  * 8-bit values, so the shader and the test give the same bytes. Plain C99
  * and Metal Shading Language alike.
  *
@@ -68,6 +70,20 @@ static inline unsigned
 mtl_retro_box(unsigned a, unsigned b, unsigned c, unsigned d)
 {
 	return (a + b + c + d + 2u) / 4u;
+}
+
+/*
+ * TASK201: the byte of a channel read back as its 0 to 1 value v, the
+ * nearest of v * 255 with v clamped. The filter's first pass stores each
+ * quantized byte k as k / 255 in a target of the frame's format and its
+ * second pass reads it back with this, so k comes back exact.
+ */
+static inline unsigned
+mtl_retro_byte(float v)
+{
+	const float s = (v < 0.0f) ? 0.0f : (v > 1.0f) ? 1.0f : v;
+
+	return (unsigned)(s * 255.0f + 0.5f);
 }
 
 /* the exponent the curve applies to a byte's 0 to 1 value: 1 for none (0) and a curve out of range */

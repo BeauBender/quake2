@@ -225,6 +225,130 @@ The game data is searched for, in this order, in:
 Mods given with the `game` cvar are searched before *baseq2/*.
 
 
+## Controllers
+
+A controller works as soon as it is connected, on macOS and on the Apple
+devices. The left stick moves and the right stick looks (`joy_layout`),
+and Start (Menu, Options) opens the game menu. The first time a
+physical controller is opened while none of its buttons is bound by the
+person, the buttons below that are unbound get these commands, and
+`joy_autobind` turns to `0` (*040_cvarlist.md*), so a button unbound on
+purpose later stays unbound. A binding is never replaced; a button that
+already holds its own default does not count as the person's. The
+bindings are saved in `config.cfg` like any other. The table is in
+*src/client/input/padmap.c* and unit-tested (*tests/unit/test_padmap.c*).
+
+Setting `joy_autobind 1` again does not by itself bring the defaults
+back: nothing is filled while any controller button holds a binding of
+the person's. To get them back, unbind the controller buttons, set
+`joy_autobind 1` and connect the controller again; the unbound buttons
+of the table get their commands. A "restore defaults" entry in the
+controls menu is planned (TASK337).
+
+| button (Xbox) | PlayStation | command | action |
+|---|---|---|---|
+| RT | R2 | `+attack` | attack |
+| LT | L2 | `+speed` | run or walk |
+| A | cross | `+moveup` | jump |
+| B | circle | `+movedown` | crouch |
+| X | square | `invuse` | use the selected item |
+| Y | triangle | `weapnext` | next weapon |
+| LB | L1 | `weapprev` | previous weapon |
+| RB | R1 | `weapnext` | next weapon |
+| View | Create | `inven` | inventory |
+| d-pad left | d-pad left | `invprev` | previous item |
+| d-pad right | d-pad right | `invnext` | next item |
+| d-pad up | d-pad up | `cmd help` | the help computer |
+| d-pad down | d-pad down | `weaplast` | the last weapon |
+| RS (press) | R3 | `centerview` | level the view |
+| Share | Mic | `toggleconsole` | console |
+
+On iOS, tvOS and visionOS a fresh start binds the keys the touch
+controls press (A, B, X, Y, RT, LB, RB, View and Share) with the same
+commands. Those count as defaults, not as the person's, so the rest of
+the table is filled when a physical controller is first opened, as long
+as no controller button has been bound to something else by then.
+
+The binding pages and the menus name the buttons as printed on the
+controller: an Xbox controller A, B, X, Y, LB, RT and so on, a
+PlayStation one cross, circle, square, triangle, L1, R2, a Nintendo one
+its own. A controller of another kind gets the Xbox names. The touch
+controls and a page shown with no controller keep the SDL names
+(`BTN_SOUTH`); `joy_labels` chooses the names by hand.
+
+## Keyboard
+
+The controls menu is to offer two keyboard presets (TASK337); this section
+is their tables, which *src/client/input/keypreset.c* holds and
+*tests/unit/test_keypreset.c* checks row for row. A preset binds keys only
+and sets no cvar; the mouse turns the view by `freelook` and `sensitivity`
+as before. It covers the keyboard and mouse keys, but not Esc, `` ` ``, `~`
+and `^` (the menu and the console), nor the controller's buttons. A preset
+sets the keys its table names and keeps every other binding, so the weapon
+number keys and the function keys are in no table.
+
+WASD with mouse look:
+
+| key | command | action |
+|---|---|---|
+| `w` | `+forward` | walk forward |
+| `s` | `+back` | walk back |
+| `a` | `+moveleft` | strafe left |
+| `d` | `+moveright` | strafe right |
+| Space | `+moveup` | jump |
+| `c` | `+movedown` | crouch |
+| Mouse 1 | `+attack` | attack |
+| Shift | `+speed` | run or walk |
+| wheel up | `weapnext` | next weapon |
+| wheel down | `weapprev` | previous weapon |
+| `q` | `weaplast` | the last weapon |
+| `e` | `invuse` | use the selected item |
+| Tab | `inven` | inventory |
+| `[` | `invprev` | previous item |
+| `]` | `invnext` | next item |
+| F1 | `cmd help` | help computer |
+| Backspace | `invdrop` | drop the selected item |
+| `x` | `centerview` | center the view |
+
+WASD turns and looks with the mouse (free look is on by default), so it has no
+key for `+left`, `+right`, `+lookup`, `+lookdown`, `+mlook`, `+klook` or
+`+strafe`. F1 and Backspace are the original help and drop keys; `x` is a free
+key beside `w a s d` that re-centers the view after a look.
+
+Classic Quake II, the keys of the original `default.cfg` as the engine binds
+them (the file is game data and is not copied here):
+
+| key | command | action |
+|---|---|---|
+| up arrow | `+forward` | walk forward |
+| down arrow | `+back` | walk back |
+| left arrow | `+left` | turn left |
+| right arrow | `+right` | turn right |
+| `,` | `+moveleft` | strafe left |
+| `.` | `+moveright` | strafe right |
+| Space | `+moveup` | jump |
+| `c` | `+movedown` | crouch |
+| `a` | `+lookup` | look up |
+| `z` | `+lookdown` | look down |
+| Page Down | `+lookup` | look up |
+| Delete | `+lookdown` | look down |
+| End | `centerview` | center the view |
+| `\` | `+mlook` | mouse look while held |
+| Insert | `+klook` | keyboard look while held |
+| Mouse 1 | `+attack` | attack |
+| Ctrl | `+attack` | attack |
+| Shift | `+speed` | run or walk |
+| Alt | `+strafe` | strafe with the arrows |
+| `/` | `weapnext` | next weapon |
+| Tab | `inven` | inventory |
+| Enter | `invuse` | use the selected item |
+| Backspace | `invdrop` | drop the selected item |
+| `[` | `invprev` | previous item |
+| `]` | `invnext` | next item |
+| F1 | `cmd help` | help computer |
+
+The original binds no previous-weapon key, so classic has no `weapprev` row.
+
 ## Compiling from source
 
 The build is GNU Make with the toolchain that comes with Xcode (or the Xcode
@@ -298,6 +422,42 @@ objects of the mode and checks that each module exports only its entry
 point; `tests/check-static-modules.sh --full` also links the executable and
 checks it with `otool` and `nm` (CI's macOS job runs it).
 
+### A macOS app bundle, and Game Mode
+
+`make macos-app` (macOS only; not part of `all`) builds `Quake2.app` into
+`build/release/` (`build/debug/` with `DEBUG=1`).
+`Contents/MacOS/` holds *quake2*, *ref_metal.dylib*, *ref_metal.metallib*
+and *baseq2/game.dylib*, where the engine looks for
+them (the directory of the executable); *Contents/Info.plist* comes from
+*stuff/macos/Info.plist.in*. It declares the app a game
+(`LSApplicationCategoryType` `public.app-category.action-games`,
+`GCSupportsGameMode`, `LSSupportsGameMode`), which macOS needs before it
+turns Game Mode on for a full screen, frontmost app on Apple silicon with
+macOS 14 or later. The bundle has only the linker's ad hoc signature and is
+meant to be run where it was built, with `-datadir` and `-portable`:
+
+    build/release/Quake2.app/Contents/MacOS/quake2 -datadir /path/to/quake2 -portable +set vid_fullscreen 1
+
+With `-portable`, *config.cfg* and the saves are written under
+*Contents/MacOS/baseq2/*. Running `make macos-app` again keeps them: it
+replaces only the files it copies and the *ref_\** files beside the
+executable, and never removes the bundle. `make clean`
+removes *build/* and the bundle with it, including anything `-portable`
+wrote there.
+
+`MACOS_BUNDLE_ID` sets the bundle identifier. `MACOS_MIN` (default 14.0) is
+the oldest macOS the bundle is built for: the engine, SDL, the game, the
+renderer and its shaders are compiled for it, and the Info.plist names it.
+These programs are built apart from the plain build, under
+`build/macos-<MACOS_MIN>/`, so `make macos-app` does not fill `release/`, and
+the plain `make` is not affected by `MACOS_MIN`: its programs need the
+macOS version they were built on. The bundle has not been run on an older
+macOS (`docs/runbook/FIX356.md`). There is no public call that reads Game
+Mode's state; `log show --last 2m --predicate 'process == "gamepolicyd"'`
+shows "Game mode status is now on". The iOS, tvOS and visionOS Info.plists
+carry the same three keys. The bench adapter's `bundle=1` case setting runs
+a case from the bundle and records the verdict (`docs/runbook/TASK247.md`).
+
 ### iPhone and iPad (simulator)
 
 On a Mac with Xcode and its iOS platform, `make ios` builds an app for
@@ -363,8 +523,12 @@ for a device (`IOS_SDK=iphoneos`, below), and they run
 simulator (`arm64-apple-tvos17.0-simulator`, Xcode's tvOS platform needed),
 with its own *Info.plist* (*stuff/ios/Info-tvos.plist.in*). It is the
 iPhone build with the touch overlay, the on-screen keyboard and the
-iPhone's window hints left out. Where the game data lives on a device is
-not decided yet (*docs/runbook/TASK23.md*).
+iPhone's window hints left out. An Apple TV has no Files app, so there is
+no place a person can copy game data to on a device, and the way to put it
+there is not settled. The app says so when it finds no game data (the text
+is in `Sys_MissingDataMessage`). On the simulator the game data goes into
+the app's *Documents/baseq2*, which `scripts/ios-sim.sh run --data` does
+for you (*docs/runbook/TASK23.md*, "The missing-data text").
 
 To play, pair a controller (an MFi, Xbox or PlayStation one) with the
 Apple TV. Shown in the simulator, with a test build's virtual controller:
@@ -413,9 +577,27 @@ simulator (`arm64-apple-xros1.0-simulator`, Xcode's visionOS platform
 needed), with its own *Info.plist* (*stuff/ios/Info-visionos.plist.in*,
 the Apple Vision device family). It runs in a window, on `ref_metal`
 (visionOS has no OpenGL), and is the iPhone build with the touch overlay,
-the on-screen keyboard and the iPhone's window hints left out. Controller
-and look-and-pinch input, resizing and where the game data lives are not
-done yet (*docs/runbook/TASK175.md*).
+the on-screen keyboard and the iPhone's window hints left out (the
+on-screen keyboard is back, below). The game data goes where it does on an
+iPhone: the app's *Documents* is meant to show in the Files app under
+"On My Apple Vision Pro" > "Quake II" (the app's missing-data text names
+that place; the Files app itself was not driven), and the engine finds
+*baseq2* there with no option. On the simulator the paks were copied into
+*Documents/baseq2*, where the Files app would put them, and the engine
+found them (TASK175 slices 2a and 2b). A
+controller walks the menus and plays on the simulator, which adds a
+controller of its own named `Gamepad` that the engine passes over while
+another is connected (slice 2b). Look-and-pinch input is wired from the
+code: the app's *Info.plist* asks for indirect input events, a pinch
+reaches the engine as a mouse button, and the on-screen keyboard shows
+while the console takes text (slice 2c-1). In a menu a pinch selects the
+item it is on, moves a slider one step towards it, and steps a spin
+control; on no item it does nothing (slice 2c-3). Leaving a menu takes a
+pad or a keyboard. The window's size is the system's: the engine does not
+set it, and it follows a change of it live (slice 2c-2). Not done: nothing here has been run on a
+headset; a real pinch, typing on the visionOS keyboard and a person's
+resize of the window were not tried, since `simctl` cannot send them
+(*docs/runbook/TASK175.md*, "Left for slice 2c").
 `IOS_SIM_SDK=xrsimulator scripts/ios-sim.sh run --out DIR --data DATA`
 runs it on an Apple Vision Pro simulator device (DIR outside the
 checkout, as for the smoke); `tests/check-visionos.sh` builds its objects
@@ -441,7 +623,8 @@ holds the signing identity. What the owner needs:
   Privacy & Security > Developer Mode);
 - Xcode, whose `xcrun devicectl` installs and starts the app.
 
-The three commands, from the checkout:
+One command does the whole of it, "Build, sign, install and copy the data in
+one command" below. Its steps one by one, from the checkout:
 
 ```sh
 make ios IOS_SDK=iphoneos
@@ -473,11 +656,12 @@ the check fails, or is interrupted, the profile and the signature are
 removed from the bundle again, so `install` refuses it. An identity that
 starts with a hyphen is refused (`-` is codesign's ad hoc identity).
 Nothing of the decoded profile, which holds the team's certificates, is
-printed; a failing tool's own lines are printed with the scratch
-directory, the home directory, the identity, the team and the device
-replaced by `<scratch>`, `<home>`, `<identity>`, `<team>` and `<device>`,
-and a line naming the signing certificate replaced by one fixed line; the
-script's messages name paths relative to the repository.
+printed. A line of `codesign` is printed only when it is one of a few known
+messages that name no certificate, with the identity replaced by
+`<identity>`. Of a failing `devicectl` (or `make`, see below) up to five
+lines are printed, with the scratch directory, the home directory, the team
+and the device replaced by `<scratch>`, `<home>`, `<team>` and `<device>`.
+The script's messages name paths relative to the repository.
 
 `install` and `launch` take the device's identifier as `xcrun devicectl
 list devices` shows it (or `IOS_DEVICE`). `launch` passes any further
@@ -487,6 +671,67 @@ arguments to the engine, for example `scripts/ios-device.sh launch
 the running `codesign` or `devicectl` before the script exits. The
 script's header describes the rest. The game data then goes into the
 app's folder as described below; the app finds it there with no option.
+
+#### Build, sign, install and copy the data in one command
+
+`scripts/ios-device.sh deploy` builds the app, signs it, installs it on the
+connected iPhone or iPad and copies the game data into it. Put your own
+values into *config.mk* at the top of the checkout, a file git ignores and
+`make` reads too, one plain value to a line:
+
+```make
+IOS_BUNDLE_ID = com.example.yourname.quake2
+IOS_TEAM = YOURTEAMID
+IOS_DATA = /path/to/quake2
+```
+
+`IOS_BUNDLE_ID` is a bundle identifier of your own, `IOS_TEAM` the
+identifier of your developer team (10 letters and digits), and `IOS_DATA`
+the folder that holds *baseq2/*. Then, with the device connected and
+unlocked:
+
+```sh
+scripts/ios-device.sh deploy --renew-profile
+```
+
+- **The device.** The only connected iPhone or iPad is taken. With several,
+  the script lists them by name and ends; name one with `--device`
+  (`IOS_DEVICE`). One that the Mac reaches over Wi-Fi counts as connected.
+- **The profile.** The script looks in the folders where Xcode keeps
+  provisioning profiles for one that is for the bundle identifier (and for
+  `IOS_TEAM`, when that is set), lists the device and has not expired. Without one it ends, unless `--renew-profile`
+  is given: then Xcode makes one, which **registers the device with your
+  developer team**; the script says so before it starts. When that fails, the
+  script names the cause if it knows it; it does not print Xcode's own text,
+  which may name your certificate, but the command that shows it. Xcode needs your
+  Apple account in its settings (Accounts) for that. A profile that still
+  fits is used as it is, with or without the option. `--profile`
+  (`IOS_PROFILE`) names a file to use instead.
+- **The signature.** The identity is the "Apple Development" one of your
+  login keychain. With several of them, `security find-identity -v
+  -p codesigning` lists them; give the SHA-1 of one with `--identity`
+  (`IOS_SIGN_IDENTITY`). macOS may ask for the login password before the key
+  is used; after about 3 seconds of waiting the script says that a prompt may
+  be on the screen.
+- **The data.** Copied are *baseq2/\*.pak* (names in lower case) and the
+  folders *players/*, *video/* and *music/*. A pak that the device has with
+  the same size is left out. Your configuration and saved games on the
+  device are not touched, and nothing is deleted there. If the first copy
+  fails, start the app once, so that it makes its *baseq2/* folder, then run
+  the command again with `--skip build --skip sign --skip install`.
+
+`--skip build`, `--skip sign`, `--skip install` and `--skip data` leave a
+step out, and can be given together: `--skip build --skip sign --skip
+install` copies the data alone. An option goes before the environment, and
+the environment before *config.mk*; `--bundle-id`, `--team` and `--data` are
+the options of the three values above. The script does not print the values.
+`--app DIR` (`IOS_APP`) signs and installs an app that is built already, and
+leaves the build out.
+
+The first time, the device refuses to start the app until you trust the
+developer: Settings > General > VPN & Device Management. With a free team the
+profile ends after 7 days and the app no longer starts: run the command
+again.
 
 Distribution through the App Store or TestFlight is not covered: the
 build is for the owner's own devices.
@@ -557,7 +802,65 @@ virtual gamepad, which the menus read as they read a controller. The
 console button is there too; it raises the on-screen keyboard, which is
 shown only while text is typed. The size and the side of the controls are
 the "touch size" and "left-handed" items of the controller page of the
-controls menu. When a physical controller is connected it is used
-instead, the controls are not drawn, and they come back when it is
-disconnected. Elsewhere `in_touch` does nothing, and the three items are
+controls menu. Elsewhere `in_touch` does nothing, and the three items are
 greyed.
+
+The controls are shown only while touch is the only input. While a
+hardware keyboard is connected they are not drawn in the game, the console
+or a chat message, and a touch there does nothing; a menu still has its
+d-pad, OK and Back. A physical controller is used instead of them, and
+then they are not drawn anywhere. Both count from the moment they are
+connected, at the start or later, and the controls come back without a
+restart when the last of them is disconnected. A control that is held when
+they go is released, and a finger that is down when they come back has to
+be lifted first.
+
+A hardware keyboard works with nothing to configure: the keys are those of
+the game's own *default.cfg*, and of *config.cfg* once there is one, as on
+a desktop, and the controls menu changes them. On a keyboard without an
+Esc key, press and release the Command key alone,
+within half a second: that is Esc, which opens the menu and goes back in
+it. Hold Shift and do the same for the console; the backquote key, left of 1,
+opens it too, where the keyboard has one. A Command key you have bound
+(`bind COMMAND` in the console; the controls menu cannot capture it) is
+never taken for this, so bind another key to `menu_main` then. There is no stand-in for the function keys: save and
+load from the menu, or bind their commands to other keys.
+
+A trackpad or a mouse on an iPad turns the view, and a click is a mouse
+button, as on a desktop. The pointer is hidden in the game. In a menu it is
+shown, and a click anywhere is Enter on the current item, as on a Mac; the
+on-screen d-pad, OK and Back take fingers only. With the whole screen, iPadOS
+can lock the pointer, and the view turns without end. Where it does not, as
+in a smaller window, the game follows the mouse's own movement if iPadOS
+passes it on, and else the hidden pointer: the view then turns until the
+pointer reaches the edge (*docs/runbook/FIX374.md*).
+
+#### The iPhone Duo
+
+The iPhone Duo is a foldable with an outer and a larger inner display. The
+window follows a change of its size or of its safe area (the part of the
+screen clear of the sensor housing, the status bar and the home indicator)
+while the game runs, with no `vid_restart`: the drawable, the 3D view, the
+HUD, the console, the menus and the touch controls are laid out again on
+the next frame, and each inset is taken on its own, since the two sides
+need not be equal. The view is never narrower than `fov` across, so in a
+tall window the whole 4:3 view stays in the picture and more shows above
+and below it (*docs/runbook/TASK172.md*). The same path runs on an iPad
+when the home indicator's inset moves after a turn between the two
+landscape orientations.
+
+Not supported yet:
+
+* A fold has not been shown on the simulator or a device. The simulator
+  has no fold command and puts the app on the outer display. What was
+  checked is the path a fold shares with a rotation (TASK172, TASK239).
+* The game sees one display. Moving to the inner display when the outer
+  one powers off, and a crash of the system's home screen when the second
+  display powers on under the game, are card
+  [#581](https://github.com/BeauBender/quake2/issues/581).
+* The app does not turn to portrait. *Info.plist* lists the two landscape
+  orientations and the view controller allows only the window's own aspect
+  (card [#795](https://github.com/BeauBender/quake2/issues/795)).
+* The touch controls have one layout, written for landscape. In a portrait
+  window the sticks sit at mid-height and the buttons cover the weapon
+  (card [#800](https://github.com/BeauBender/quake2/issues/800)).
