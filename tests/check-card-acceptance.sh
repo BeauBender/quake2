@@ -604,7 +604,14 @@ wf_yaml()
 		echo "$me: no ruby on PATH (its yaml parses the workflow); nothing was checked"
 		return 1
 	fi
-	ruby --disable-gems -e "$yaml_prog" -- "$1" "$cl_name-\${{ github.event.issue.number }}"
+	_s=0
+	ruby --disable-gems -e "$yaml_prog" -- "$1" "$cl_name-\${{ github.event.issue.number }}" \
+		> "$tmp/yaml.raw" 2>&1 || _s=$?
+	cat "$tmp/yaml.raw"
+	if [ "$_s" -ne 0 ] && [ ! -s "$tmp/yaml.raw" ]; then
+		echo "$me: ruby failed (status $_s); the workflow was not checked"
+	fi
+	return "$_s"
 }
 # yaml_cases FILE: 0 when FILE passes; reports only for the real workflow.
 yaml_cases()
@@ -686,8 +693,10 @@ wmutant job-skipped "$(addline '^    steps:' "    if: github.event.action != 'ed
 wmutant step-forgiven "$(addline '^      shell: sh' '      continue-on-error: true')"
 wmutant paths-filter "$(addline '^permissions: ' '    paths-ignore: [docs/**]')"
 
-# wf_mutant TAG SED-EXPR: a copy of the acceptance workflow edited by
-# SED-EXPR must fail yaml_cases.
+# wf_mutant TAG SED-EXPR TEXT: a copy of the acceptance workflow edited by
+# SED-EXPR must fail yaml_cases with the refusal TEXT, so a mutant that
+# breaks the yaml, or is refused for another reason, is not counted as
+# caught.
 wf_mutant()
 {
 	sed "$2" "$wf" > "$tmp/mutant.yml"
@@ -697,11 +706,28 @@ wf_mutant()
 	fi
 	if yaml_cases "$tmp/mutant.yml"; then
 		bad "mutant $1: not caught"
+	elif ! grep -Fq -- "$3" "$tmp/yaml.out"; then
+		bad "mutant $1: refused, but not with '$3': $(tr '\n' '|' < "$tmp/yaml.out")"
 	fi
 }
-wf_mutant actor-condition 's/^    timeout-minutes: 5$/    if: github.actor == github.repository_owner/'
-wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/'
-wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/'
+wf_mutant actor-condition 's/^    timeout-minutes: 5$/    if: github.actor == github.repository_owner/' \
+	'job acceptance has an if'
+wf_mutant sender-condition "$(addline '^    timeout-minutes: 5$' '    if: github.event.sender.login == github.repository_owner')" \
+	'job acceptance has an if'
+wf_mutant if-false "$(addline '^    timeout-minutes: 5$' '    if: false')" \
+	'job acceptance has an if'
+wf_mutant step-condition "$(addline '^      shell: sh$' '      if: always()')" \
+	'job acceptance step 1 has an if'
+wf_mutant job-needs "$(addline '^    timeout-minutes: 5$' '    needs: [other]')" \
+	'job acceptance has needs'
+wf_mutant job-concurrency "$(addline '^    steps:$' '    concurrency: x')" \
+	'job acceptance has its own concurrency'
+wf_mutant cancel-in-progress 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' \
+	'cancel-in-progress is not written'
+wf_mutant cancel-in-progress-no 's/^  cancel-in-progress: false$/  cancel-in-progress: no/' \
+	'cancel-in-progress is not written'
+wf_mutant group-renamed 's/^  group: Card close labels-/  group: Card acceptance-/' \
+	'concurrency group is not'
 
 if [ "$fails" -ne 0 ]; then
 	echo "$me: $fails failure(s)" >&2
