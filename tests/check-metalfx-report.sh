@@ -1324,17 +1324,21 @@ print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=Fal
     # pty (its select with no wait) waits, from a shim of select, for the writer's next line, so the pty is never
     # empty for the drain and only the drain's bound ends it (review round 1, I2: a writer alone races that look,
     # and the mutant engine-drain-unbounded survived it). The probe has a wall time of 40 s of its own, under the
-    # process supervisor, past which it is stopped and leaves no .done. The writer ends on state: when its write fails
-    # (the master closed) or when the stop file appears; the check makes the file after 15 s at the latest, so it is
-    # never left running, and sends it no signal (FIX193: by then its pid may no longer be its). ENGINE_DRAIN is 1 s
-    # here: the two reads take 2 s at most, and the run must end within 10 s, with the engine's own line in the log
+    # process supervisor, past which it is stopped and leaves no .done; the check waits for the probe's exit, under
+    # that bound, and polls for nothing (review round 2, I2). The stand-in engine exits once the writer has left its
+    # session, which it reads from a FIFO the writer opens. The writer ends on state: when its write fails (the
+    # master closed), when the stop file appears (the check makes it once the probe has exited), or after 15 s of
+    # its own, so it is never left running and the drain's buffer stays as small as before; the check sends it no
+    # signal (FIX193: by then its pid may no longer be its), and opens the FIFO itself at the end, which frees a
+    # writer that no engine read. ENGINE_DRAIN is 1 s here: the two reads take 2 s at most, and the run must end
+    # within 10 s, with the engine's own line in the log
     if on engine-escaped-log; then
-    rm -rf "$w/esc"; mkdir -p "$w/esc"
-    printf '%s\n' 'import os, sys' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
-        'while not os.path.exists(sys.argv[1] + ".stop"):' '    try:' '        os.write(1, b"escaped-writer\n")' \
-        '    except OSError:' '        break' > "$w/esc/writer.py"
-    printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' \
-        'while [ ! -e "$0.up" ] && [ ! -e "$0.stop" ]; do sleep 0.1; done' 'exit 0' > "$w/esc/eng"
+    rm -rf "$w/esc"; mkdir -p "$w/esc"; mkfifo "$w/esc/eng.up"
+    printf '%s\n' 'import os, sys, time' 'os.setsid()' 'open(sys.argv[1] + ".up", "w").close()' \
+        'end = time.monotonic() + 15' \
+        'while time.monotonic() < end and not os.path.exists(sys.argv[1] + ".stop"):' '    try:' \
+        '        os.write(1, b"escaped-writer\n")' '    except OSError:' '        break' > "$w/esc/writer.py"
+    printf '%s\n' '#!/bin/sh' 'echo engine-ready' 'python3 -I "$0.py" "$0" &' ': < "$0.up"' 'exit 0' > "$w/esc/eng"
     mv "$w/esc/writer.py" "$w/esc/eng.py"; chmod +x "$w/esc/eng"
     "$esv" --timeout 40 -- python3 -I -c 'import select, sys, time, types
 sys.path.insert(0, sys.argv[1])
@@ -1352,9 +1356,9 @@ t = time.monotonic()
 st = mfx.run_engine(Ctx(), [], sys.argv[3], timeout=60, debug=False)
 open(sys.argv[2] + ".done", "w").write("status %s in %.1f\n" % (st, time.monotonic() - t))' "$d" "$w/esc/eng" "$w/esc/log" < /dev/null > "$w/esc/out" 2>&1 &
     ep=$!
-    n=0; while [ ! -e "$w/esc/eng.done" ] && [ $n -lt 150 ]; do sleep 0.1; n=$((n+1)); done
-    : > "$w/esc/eng.stop"
     wait $ep 2>/dev/null
+    : > "$w/esc/eng.stop"
+    : <> "$w/esc/eng.up"
     awk -v s="$(sed -n 's/.* in \([0-9.]*\)$/\1/p' "$w/esc/eng.done" 2>/dev/null)" 'BEGIN { exit !(s != "" && s < 10.0) }' || ko engine-escaped-log "the run did not end within its bound with a writer outside the engine's session: $(cat "$w/esc/eng.done" 2>/dev/null) $(cat "$w/esc/out")"
     grep -qx 'engine-ready' "$w/esc/log" 2>/dev/null || ko engine-escaped-log "no log, or not the engine's line, with an escaped writer"
     fi
