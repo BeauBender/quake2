@@ -62,7 +62,14 @@
 #     whose body holds one. So a guard that only prints (|| echo required), a
 #     bare exit, an inverted guard (= 1 ] && <skip>, a skip in the then
 #     branch) and a helper that only counts (check-bench's bad, whose test
-#     fails by its status) are refused. An allow-list entry must match
+#     fails by its status) are refused. FIX396: the guard starts its chain
+#     (one after a && or ||, or in a subshell after one, may never run),
+#     and its failure is in no ( ) subshell (whose exit ends only the
+#     subshell: ( exit 1 ), or the whole guard inside one); a guard test in
+#     a subshell, ( [ ... ] ) || { exit 1; }, still counts. A ( opens a
+#     subshell and a ) closes it, but for the ( and ) of a case pattern; a
+#     $( ) inside a double-quoted string is read with its own quotes, on
+#     its line. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
 #     FIX307: an exit outside a function with status 0 (exit, exit 0,
 #     exit 00, the status quoted or not) that a [, [[ or test reading a
@@ -73,8 +80,10 @@
 #     skips needs its entry, as check-image-decoder's FIX289 leaks guard
 #     has), and so is a variable in capitals wherever the file assigns it.
 #     The test keys it on any level that holds it, walking outward to the
-#     top level: before it on its && or || chain, a line that ends in && or
-#     || included; before a { } group that holds it after a && or ||; in
+#     top level: before it on its &&, || or | chain, a line that ends in &&
+#     or || included, the chain read over a { } group, a ( ) subshell (and
+#     along the chain inside it), an if, a loop or a case on it (FIX396);
+#     before a { } group that holds it after a && or ||; in
 #     the condition of an if or elif whose then branch holds it, or of one
 #     before the elif or else branch that holds it; in the condition of a
 #     while or until loop whose body holds it.
