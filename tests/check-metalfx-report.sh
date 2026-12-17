@@ -319,9 +319,11 @@ INTDFL='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os
 # a tree copy for the generator: its own scripts/pins/scenarios and a stub scripts/pins.sh, so that a run
 # writes and deletes nothing in the caller's checkout
 mktree() { # <tree> <mfx.py>: the generator imports the Python bounded-run primitive (scripts/lib/bounded.py) of its
-    # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator
+    # own tree, copied from the tree <mfx.py> is in, so that a mutant of it reaches every tree made from its generator,
+    # and the process supervisor it runs commands under (supervise.sh and supervise.c, TASK225)
     mkdir -p "$1/scripts/metalfx-report" "$1/scripts/pins" "$1/scripts/lib" || return 1
-    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$1/scripts/lib/" || return 1
+    cp "$(dirname "$2")/../lib/bounded.py" "$(dirname "$2")/../lib/outpath.py" "$(dirname "$2")/../lib/supervise.sh" \
+        "$(dirname "$2")/../lib/supervise.c" "$1/scripts/lib/" || return 1
     cp "$SRC/options.tsv" "$1/scripts/metalfx-report/"; cp "$2" "$1/scripts/metalfx-report/mfx.py"
     cp -R "$root/scripts/pins/scenarios" "$1/scripts/pins/scenarios"; cp "$tmp/pins-stub" "$1/scripts/pins.sh"
 }
@@ -1196,28 +1198,32 @@ class Ctx:
     bin, cfg = sys.argv[2], None
 mfx.ENGINE_GRACE = 1
 how = sys.argv[4]
-real_read, real_close = os.read, os.close
-staged, read_fds = [True], set()
+real_read, real_close, real_openpty = os.read, os.close, mfx.pty.openpty
+staged, pty = [True], []
+def openpty():
+    pty[:] = real_openpty()
+    return tuple(pty)
 def term():
     staged[0] = False
     os.kill(os.getpid(), signal.SIGTERM)
-def staged_read(fd, n):
-    if how == "hold" and staged[0]:
+def staged_read(fd, n):  # the console is pty[0]
+    if how == "hold" and staged[0] and fd == pty[0]:
         term()
     data = real_read(fd, n)
-    if data:
-        read_fds.add(fd)
-        if how == "read" and staged[0]:
-            term()
+    if how == "read" and staged[0] and fd == pty[0] and data:
+        term()
     return data
 def staged_close(fd):
     real_close(fd)
-    if how == "free" and staged[0] and fd in read_fds:
+    if how == "free" and staged[0] and fd == pty[0]:
         term()
 shim = types.ModuleType("os")
 shim.__dict__.update(os.__dict__)
 shim.read, shim.close = staged_read, staged_close
 mfx.os = shim
+ptyshim = types.ModuleType("pty")
+ptyshim.openpty = openpty
+mfx.pty = ptyshim
 try:
     mfx.run_engine(Ctx(), [how], sys.argv[3], timeout=30, debug=False)
     print("no exit")
@@ -1230,36 +1236,48 @@ if staged[0]:
     grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a TERM: $(cat "$w/held/out")"
     done
     fi
-    # FIX186 slice 2, round 2: an engine that has exited before spawn returns (spawn's proc_start waits
-    # until it is a zombie, so its side of the pty is closed) still has its line in the log: run_engine
-    # keeps its copy of the slave open until it has read the pty, since the last close of a slave drops
-    # what the master has not read
+    # FIX186 slice 2, round 2; TASK225: an engine that has exited before the first read of its console still has
+    # its line in the log: run_engine keeps its copy of the slave open until it has read the pty, since the last
+    # close of a slave drops what the master has not read; and what the pty holds once the supervisor has exited
+    # is read by the drain. The first read of the console waits for the supervisor's exit (the end of its event
+    # pipe, read here, which stays at its end for run_engine), and every read of the console returns 5 bytes at
+    # most, so the line is read in pieces and its end only by the drain
     if on engine-exit-log; then
     rm -rf "$w/gone"; mkdir -p "$w/gone"
     printf '%s\n' '#!/bin/sh' 'echo engine-done' > "$w/gone/eng"; chmod +x "$w/gone/eng"
-    out=$(python3 -I -c 'import subprocess, sys, time
+    out=$(python3 -I -c 'import os, sys, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 class Ctx:
     bin, cfg = sys.argv[2], None
-real = mfx.bounded.proc_start
-first = [True]
-def gone_start(pid):  # spawn calls it before it returns: there it waits for the engine to have exited
+real_read, real_openpty, real_spawn = os.read, mfx.pty.openpty, mfx.bounded.spawn
+pty, ev, first = [], [], [True]
+def openpty():
+    pty[:] = real_openpty()
+    return tuple(pty)
+def spawn(*a, **k):
+    p = real_spawn(*a, **k)
+    ev.append(p.exit_fd)
+    return p
+def short_read(fd, n):
+    if fd != pty[0]:
+        return real_read(fd, n)
     if first[0]:
         first[0] = False
-        end = time.monotonic() + 10
-        while time.monotonic() < end:
-            st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-            if st.startswith("Z") or st == "":
-                break
-            time.sleep(0.02)
-        else:
-            print("not exited")
-    return real(pid)
-mfx.bounded.proc_start = gone_start
+        while real_read(ev[0], 4096):
+            pass
+    return real_read(fd, min(n, 5))
+shim = types.ModuleType("os")
+shim.__dict__.update(os.__dict__)
+shim.read = short_read
+mfx.os = shim
+ptyshim = types.ModuleType("pty")
+ptyshim.openpty = openpty
+mfx.pty = ptyshim
+mfx.bounded.spawn = spawn
 print("status %s" % mfx.run_engine(Ctx(), [], sys.argv[3], timeout=30, debug=False))' "$d" "$w/gone/eng" "$w/gone/log" < /dev/null 2>&1)
     [ "$out" = "status 0" ] || ko engine-exit-log "the run of an engine that exited at once: $out"
-    grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before spawn returned: $out"
+    grep -qx 'engine-done' "$w/gone/log" 2>/dev/null || ko engine-exit-log "no log, or not the engine's line, from an engine that exited before its console was read: $out"
     fi
     # FIX191: what run_engine reads after the engine exits ends within ENGINE_DRAIN however long a writer that left the
     # engine's session (its own setsid) keeps writing to the pty. The writer ends on state: when its write fails
@@ -1582,24 +1600,15 @@ mutant lock-fails-open run-lock-bin py 'raise Refuse("another run holds %s (%s),
 mutant quality-vs-itself e2e-quality py 'diff_frames(ctx, nat[k], fr[k])' 'diff_frames(ctx, nat[k], nat[k])'
 mutant crop-is-native e2e-crop py 'img = nimg if oid == "native" else read_tga(frames_by_index(pins[oid])[mid])' 'img = nimg'
 mutant crop-frame-first e2e-index py 'mid = nkeys[len(nkeys) // 2]' 'mid = nkeys[0]'
-mutant pins-not-in-group e2e-group lib '        os.killpg(c.pid, sig)' '        os.kill(c.pid, sig)'
-mutant engine-leftover-unbounded engine-escaped-log py 'while time.monotonic() < left_end and select.select(
-                            [master], [], [], max(0, min(0.2, left_end - time.monotonic())))[0]:' 'while select.select([master], [], [], 0.2)[0]:'
-mutant engine-read-unheld engine-held-log py "take()  # the engine's console, read and kept with the stop signals held (FIX193)" 'buf.extend(os.read(master, 65536))  # the read and append without the stop signals held'
-mutant engine-drain-dropped engine-held-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while False:'
-mutant engine-slave-closed-early engine-exit-log py '        p = c.popen
-' '        p = c.popen
+mutant engine-drain-dropped engine-exit-log py 'while time.monotonic() < end and select.select([master], [], [], 0)[0]:' 'while False:'
+mutant engine-slave-closed-early engine-exit-log py '            p.send_signal(signal.SIGTERM)  # a signal that came before p was set
+' '            p.send_signal(signal.SIGTERM)  # a signal that came before p was set
         os.close(slave)
-        slave = -1
+        slave = os.open(os.devnull, os.O_RDONLY)
 '
-mutant engine-log-unguarded engine-held-log py '        finally:  # a signal the stop held is raised as it ends' '        except KeyboardInterrupt:  # a signal the stop held is raised as it ends'
-mutant pins-kill-first e2e-lock lib '        if not signal_group(c, signal.SIGTERM):' '        if not signal_group(c, signal.SIGKILL):'
+mutant engine-log-unguarded engine-held-log py '        finally:  # the log is written, and the caller's handler gets its signal, on any way out' '        except KeyboardInterrupt:  # the log is written on a Ctrl-C alone'
+mutant engine-signal-raised engine-held-log py '    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}' '    old = {}'
 mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
-mutant stop-unheld e2e-lock lib '    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
-    try:
-        if not signal_group' '    held = signal.pthread_sigmask(signal.SIG_BLOCK, [])
-    try:
-        if not signal_group'
 mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'
 mutant stop-wait-cap9 e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"(0|[1-9][0-9]*)\Z", g)'
 mutant stop-wait-outlives-lock e2e-lock out 'if LOCK_HELD:' 'if False:'
