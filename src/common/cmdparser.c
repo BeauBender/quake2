@@ -950,10 +950,8 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	}
 }
 
-/* links a command in: Cmd_AddCommand and Cmd_AddPlayerCommand; false
-   when the name is already a command and nothing was linked */
-static qboolean
-Cmd_AddFunction(const char *cmd_name, xcommand_t function)
+void
+Cmd_AddCommand(const char *cmd_name, xcommand_t function)
 {
 	cmd_function_t *cmd;
 	cmd_function_t **pos;
@@ -970,7 +968,7 @@ Cmd_AddFunction(const char *cmd_name, xcommand_t function)
 		if (!strcmp(cmd_name, cmd->name))
 		{
 			Com_Printf("Cmd_AddCommand: %s already defined\n", cmd_name);
-			return false;
+			return;
 		}
 	}
 
@@ -986,14 +984,6 @@ Cmd_AddFunction(const char *cmd_name, xcommand_t function)
 	}
 	cmd->next = *pos;
 	*pos = cmd;
-
-	return true;
-}
-
-void
-Cmd_AddCommand(const char *cmd_name, xcommand_t function)
-{
-	Cmd_AddFunction(cmd_name, function);
 }
 
 /*
@@ -1070,19 +1060,18 @@ Cmd_RemovePlayerOnly(const char *cmd_name)
 
 /*
  * Registers a command that only the player's text may run: a line that
- * holds a server's bytes prints refusal instead (Cmd_ExecuteLine). When
- * the name is already a command, the add is refused and marks nothing:
- * the command there keeps its own function and its own entries, and
- * function, which is not linked, never runs.
+ * holds a server's bytes prints refusal instead (Cmd_ExecuteLine). The
+ * name is marked whether or not the add links function, as with
+ * Cmd_AddPlayerSubcommand, so it fails closed: when the name is already a
+ * command, that command keeps its own function ("already defined" is
+ * printed), but a server's line may no longer run it.
  */
 void
 Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal)
 {
-	if (Cmd_AddFunction(cmd_name, function))
-	{
-		Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
-	}
+	Cmd_AddCommand(cmd_name, function);
+	Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
 }
 
 /*
@@ -1123,7 +1112,10 @@ Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1)
  * Removing a command drops its player-only entries too
  * (Cmd_RemovePlayerOnly): the same name added again with Cmd_AddCommand
  * is open to a server's line, so a command that must stay refused is
- * added again with Cmd_AddPlayerCommand.
+ * added again with Cmd_AddPlayerCommand. A plain Cmd_AddCommand over a
+ * player-only command leaves it refused, except when the name is also a
+ * cvar: Cmd_AddCommand then removes the command, and with it the entries,
+ * before it links the plain function.
  */
 void
 Cmd_RemoveCommand(const char *cmd_name)

@@ -191,24 +191,34 @@ TEST(cmd_playeronly_removed_with_the_command)
 	Cmd_RemoveCommand("t_po");
 }
 
-/* an add that is refused marks nothing: a name that is already a plain
-   command keeps its own function and stays open to a server's line, and
-   a plain add over a player-only command leaves it refused */
-TEST(cmd_playeronly_refused_add_marks_nothing)
+/* an add that is refused still marks the name, as
+   Cmd_AddPlayerSubcommand does: a name that is already a plain command
+   keeps its own function, which a server's line may no longer run and
+   the player's still runs; and a plain add over a player-only command
+   leaves it refused (unless the name is also a cvar: then
+   Cmd_AddCommand removes the command, and with it the entry, first) */
+TEST(cmd_playeronly_refused_add_still_marks)
 {
 	po_setup();
 	Cmd_AddPlayerCommand("t_plain", T_Po_f, PO_REFUSAL);
-	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) == NULL);
+	T_CHECK(Cmd_PlayerOnlyRefusal("t_plain", NULL) != NULL);
 	run_server("t_plain\n");
+	T_EQ_INT(plain_runs, 0);
+	T_EQ_INT(po_runs, 0);
+	T_CONSOLE_HAS(PO_REFUSAL);
+	run_player("t_plain\n");
 	T_EQ_INT(plain_runs, 1);
 	T_EQ_INT(po_runs, 0);
-	T_CHECK(!strstr(t_console(), PO_REFUSAL));
 
+	t_console_reset();
 	Cmd_AddCommand("t_po", T_Plain_f);
 	run_server("t_po\n");
 	T_EQ_INT(po_runs, 0);
 	T_EQ_INT(plain_runs, 1);
 	T_CONSOLE_HAS(PO_REFUSAL);
+
+	/* po_setup adds it back plain for the tests that follow */
+	Cmd_RemoveCommand("t_plain");
 }
 
 /*
