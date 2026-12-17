@@ -198,9 +198,10 @@ TEST(cmd_playeronly_removed_with_the_command)
  * src/, is refused from server text with the line it printed before the
  * registry (docs/runbook/TASK284.md), and a sample of other commands
  * still runs from server text. import_md5 is the real command, as
- * CL_InitLocal registers it; cl_upscale_cmd.c and input/sdl3.c are not
- * in the suite, so upscale_textures and in_probe are stand-ins
- * registered with the same calls and lines as src/.
+ * CL_InitLocal registers it; upscale_textures and in_probe are stand-ins
+ * registered with the same calls and lines as src/ (input/sdl3.c is not
+ * in the suite; the real upscale_textures, from cl_upscale_cmd.c, is
+ * refused from a server's line in test_upscale_cmd.c).
  */
 
 /* the lines traced before the change, as the commands printed them */
