@@ -1606,7 +1606,7 @@ mutant engine-slave-closed-early engine-exit-log py '            p.send_signal(s
         os.close(slave)
         slave = os.open(os.devnull, os.O_RDONLY)
 '
-mutant engine-log-unguarded engine-held-log py '        finally:  # the log is written, and the caller's handler gets its signal, on any way out' '        except KeyboardInterrupt:  # the log is written on a Ctrl-C alone'
+mutant engine-log-unguarded engine-held-log py '        finally:  # the log is written, and a signal noted is raised, on any way out' '        except KeyboardInterrupt:  # the log is written on a Ctrl-C alone'
 mutant engine-signal-raised engine-held-log py '    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}' '    old = {}'
 mutant stop-wait-unfloored e2e-lock-grace out 'return max(2 * g, g + 5) + 5' 'return 2 * g + 5'
 mutant stop-wait-leading-zero e2e-lock-grace out 're.match(r"(0|[1-9][0-9]{0,8})\Z", g)' 're.match(r"[0-9]{1,9}\Z", g)'

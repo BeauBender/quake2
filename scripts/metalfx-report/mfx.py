@@ -662,7 +662,7 @@ def run_engine(ctx, args, log, until=None, timeout=120, extra_env=None, debug=Tr
                 buf.extend(data)
         except OSError:
             pass
-        finally:  # the log is written, and the caller's handler gets its signal, on any way out
+        finally:  # the log is written, and a signal noted is raised, on any way out
             if p is not None and p.exit_fd >= 0:
                 os.close(p.exit_fd)
                 p.exit_fd = -1
