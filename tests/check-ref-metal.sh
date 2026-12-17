@@ -3082,12 +3082,22 @@ def match(t, i, o, c):
 	return len(t) - 1
 
 
+def attr_end(hdr, i):
+	"""the index after the attribute at i of a definition's head: __attribute__((...)), alignas(...) or [[...]];
+	i when none starts there"""
+	if i + 1 < len(hdr) and hdr[i][0] in ('__attribute__', 'alignas') and hdr[i + 1][0] == '(':
+		return match(hdr, i + 1, '(', ')') + 1
+	if i + 1 < len(hdr) and hdr[i][0] == '[' and hdr[i + 1][0] == '[':
+		return match(hdr, i, '[', ']') + 1
+	return i
+
+
 def fn_name(hdr):
-	"""the name before the parameter list of a definition's head, skipping __attribute__((...))"""
+	"""the name before the parameter list of a definition's head, skipping __attribute__((...)), alignas(...) and [[...]]"""
 	i = 0
 	while i < len(hdr):
-		if hdr[i][0] == '__attribute__' and i + 1 < len(hdr) and hdr[i + 1][0] == '(':
-			i = match(hdr, i + 1, '(', ')') + 1
+		if attr_end(hdr, i) != i:
+			i = attr_end(hdr, i)
 		elif hdr[i][0] == '(':
 			return hdr[i - 1][0] if i and hdr[i - 1][1] == 'id' else None
 		else:
@@ -3100,7 +3110,7 @@ def params(hdr):
 	name is the last of each piece of the list between commas outside brackets and <>, before its [...] or default"""
 	i = 0
 	while i < len(hdr) and hdr[i][0] != '(':
-		i = match(hdr, i + 1, '(', ')') + 1 if hdr[i][0] == '__attribute__' else i + 1
+		i = attr_end(hdr, i) if attr_end(hdr, i) != i else i + 1
 	out, d, name, done = [], 0, None, False
 	for x in hdr[i + 1:match(hdr, i, '(', ')')]:
 		if x[0] == ',' and d == 0:
@@ -3534,7 +3544,7 @@ else
 		awk -v n="$1" 'BEGIN { for (i = 0; i < n - 3; i++) printf "\tx += b * %d.0f;\n", i + 3 }'
 		printf '\treturn x - y;\n}\n'
 	}
-	for dm in copy renamed run gone grown swapped swaprun addparam header rtdirrun dupkey structret swallow enumret structdef include; do
+	for dm in copy renamed run gone grown swapped swaprun addparam header rtdirrun dupkey structret swallow enumret structdef alignasdef include; do
 		rm -rf "${tmp:?}/dup"
 		cp -R "$rm_dir" "${tmp:?}/dup"
 		cp "${tmp:?}/dup-known" "${tmp:?}/dup-known-mut"
@@ -3577,6 +3587,13 @@ else
 					printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
 			# a control, refused by the copy's line: a tag's definition, then the copy, which is still read
 			structdef) { printf '\nstruct rm_fresh_s { float v; };\n\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f" ;;
+			# a control (FIX392): two equal tag definitions with alignas(...) and [[...]] in the head are no function
+			# bodies, and no line names them
+			alignasdef) for dn in rm_fresh_x rm_fresh_y; do
+					printf '\nstruct alignas(16) %s { float a; float b; float c; float d; };\n' "$dn"
+					printf '\nstruct [[clang::aligned(16)]] %s_at { float a; float b; float c; float d; };\n' "$dn"
+				done >> "${tmp:?}/dup/$dm_f"
+				dup_pre="" ;;
 			# an include out of the metal directory, of a header that holds the copy: refused, and not followed
 			include) printf '\n#include "../rm_fresh_outside.h"\n' >> "${tmp:?}/dup/$dm_f"
 				{ printf 'static inline float3\n'; cat "${tmp:?}/dup-copy"; } > "${tmp:?}/rm_fresh_outside.h"
@@ -3629,7 +3646,7 @@ else
 	done
 	rm -rf "${tmp:?}/dup" "${tmp:?}/dup-known-mut" "${tmp:?}/rm_fresh_outside.h"
 	[ "$dup_mut" -eq 13 ] || bad "the duplicate-body check refused $dup_mut of its 13 mutants"
-	[ "$dup_ctl" -eq 3 ] || bad "the duplicate-body check passed $dup_ctl of its 3 controls"
+	[ "$dup_ctl" -eq 4 ] || bad "the duplicate-body check passed $dup_ctl of its 4 controls"
 fi
 seg 10.28 "; ${dup_stats:-no duplicate-body count}, $dup_known_n on dup_known (dup_cap $dup_cap), $dup_mut mutants refused, $dup_ctl controls passed"
 if ! command -v python3 > /dev/null 2>&1; then
