@@ -119,7 +119,10 @@
  * nothing: its units are freed by the kernel at once, as before. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
  * terminal's INT reaches it only as the TERM this program sends on, and a
- * read from the terminal stops it (SIGTTIN).
+ * read from the terminal stops it (SIGTTIN) and leaves it stopped. A
+ * stop is not an end (XNU's waitid reports one even when only WEXITED is
+ * asked; it is taken with WSTOPPED and the wait goes on): this program
+ * waits on, bounded only by its caller's TERM, and kills nothing.
  *
  * Signals. At start-up SIGALRM (the timer) is unblocked and caught, and
  * SIGCHLD is set to its default, whatever was inherited, so neither an
@@ -1138,7 +1141,7 @@ main(int argc, char **argv)
 	posix_spawnattr_t at;
 	sigset_t none, all, unblk;
 	pid_t pid, pgid = 0;
-	siginfo_t si;
+	siginfo_t si, si2;
 
 	for (i = 1; i < argc && strcmp(argv[i], "--") != 0; i++)
 	{
@@ -1373,12 +1376,27 @@ main(int argc, char **argv)
 		}
 		(void)holder_write(hfd, need, pid, since, lab);
 		/* not reaped yet: cmd keeps its group's id until its group is stopped */
-		memset(&si, 0, sizeof(si));
-		while (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0)
+		for (;;)
 		{
-			if (errno != EINTR)
+			memset(&si, 0, sizeof(si));
+			if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0)
 			{
-				die(70, "cannot wait for the command");
+				if (errno != EINTR)
+				{
+					die(70, "cannot wait for the command");
+				}
+				continue;
+			}
+			if (si.si_code == CLD_EXITED || si.si_code == CLD_KILLED || si.si_code == CLD_DUMPED)
+			{
+				break;
+			}
+			/* XNU reports a stop (and keeps reporting it) though only
+			   WEXITED is asked: a stop is not an end, so it is taken
+			   and the wait goes on */
+			memset(&si2, 0, sizeof(si2));
+			while (waitid(P_PID, (id_t)pid, &si2, WSTOPPED | WCONTINUED | WNOHANG) < 0 && errno == EINTR)
+			{
 			}
 		}
 		status = si.si_code == CLD_EXITED ? si.si_status : 128 + si.si_status;
