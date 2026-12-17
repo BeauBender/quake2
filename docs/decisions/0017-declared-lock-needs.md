@@ -112,7 +112,8 @@ An entry point that runs several declared jobs in one hold (the gate,
    lines 121-125 and 810-813).
    The grant (`scripts/lib/grant.c`) runs its job in a process group of
    its own and frees the grant only once that group is gone: when the job
-   is reaped, it sends TERM to the group, then KILL after a grace, and
+   has exited, it sends TERM to the group, then KILL after a grace
+   (`--grace`, which `lock run` sets past its supervisor's own grace), and
    frees the grant after that (FIX314), so a process the job left behind
    in its group holds the grant until it ends.
 5. **Quiet.** A `timing` grant writes the quiet marker as `lock run

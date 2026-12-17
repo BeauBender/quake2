@@ -8,7 +8,7 @@
  *
  * Asks for the set of resources WORDS names (timing, display, simulator,
  * cpu, exclusive; none, or no --needs, means cpu), all at once, runs cmd
- * once it holds all of them, and frees them when cmd has been reaped and
+ * once it holds all of them, and frees them when cmd has exited and
  * cmd's process group is gone (FIX314, below).
  *
  * The state is STATE, a directory owned by this user and not writable by
@@ -101,7 +101,7 @@
  *
  * The group (FIX314). cmd is started in a process group of its own
  * (POSIX_SPAWN_SETPGROUP, pgroup 0), so what cmd leaves running when it
- * exits (a "sleep &", say) is still in that group. Once cmd is reaped,
+ * exits (a "sleep &", say) is still in that group. Once cmd has exited,
  * however it ended (a stop included), the group is stopped before the
  * units are freed: TERM to the group, up to --grace S seconds (1 to
  * 999999999, default 2) for it to be gone, then KILL to the group and
@@ -113,8 +113,8 @@
  * stopped its id is still held by cmd and cannot name another group. A
  * group that is gone already (ESRCH), or holds nothing this program may
  * signal (EPERM: cmd, not yet reaped, is all that is left), is stopped. A
- * group id of 0 or 1, or the
- * grant's own group, is never signalled. A process that leaves the group
+ * group id of 0 or 1, or the grant's own group, is never signalled. A
+ * process that leaves the group
  * (setsid, setpgid) is not followed, and a grant ended by KILL stops
  * nothing: its units are freed by the kernel at once, as before. Being in
  * a group of its own, cmd is not in the terminal's foreground group: a
