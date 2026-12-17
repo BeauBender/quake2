@@ -43,8 +43,9 @@
 #     shown only by a forced-skip run: the check run with the tool it needs
 #     missing and the variable set (docs/runbook/FIX115.md).
 #     A skip line is a command line, not a comment and not in a here-document
-#     (a <<WORD outside quotes and comments; one never closed is refused, as
-#     is a quote never closed), that prints text holding "skip" in any case
+#     (a <<WORD outside quotes and comments, not a <<< here-string; one never
+#     closed is refused, as is a quote, a subshell or a case never closed),
+#     that prints text holding "skip" in any case
 #     through echo, printf or a function of the file that prints its
 #     arguments, whatever redirection comes first (>&2 echo), to the terminal
 #     (not into a file or a pipe; >/dev/stderr, >/dev/tty and >&N are the
@@ -63,13 +64,14 @@
 #     bare exit, an inverted guard (= 1 ] && <skip>, a skip in the then
 #     branch) and a helper that only counts (check-bench's bad, whose test
 #     fails by its status) are refused. FIX396: the guard starts its chain
-#     (one after a && or ||, or in a subshell after one, may never run),
-#     and its failure is in no ( ) subshell (whose exit ends only the
-#     subshell: ( exit 1 ), or the whole guard inside one); a guard test in
-#     a subshell, ( [ ... ] ) || { exit 1; }, still counts. A ( opens a
-#     subshell and a ) closes it, but for the ( and ) of a case pattern; a
-#     $( ) inside a double-quoted string is read with its own quotes, on
-#     its line. An allow-list entry must match
+#     (one after a && or ||, or in a subshell or a { } group after one, may
+#     never run), and its failure is in no ( ) subshell (whose exit ends
+#     only the subshell: ( exit 1 ), or the whole guard inside one); a guard
+#     test in a subshell, ( [ ... ] ) || { exit 1; }, still counts. A ( opens
+#     a subshell and a ) closes it, but for the ( and ) of a case pattern; a
+#     ${ } outside or inside a double-quoted string, and a $( ) inside one,
+#     is read with its own quotes, on its line (${x%"${x#?}"}), and so is
+#     the value of an assignment. An allow-list entry must match
 #     exactly one line of its check: none (stale) or two or more is refused.
 #     FIX307: an exit outside a function with status 0 (exit, exit 0,
 #     exit 00, the status quoted or not) that a [, [[ or test reading a
