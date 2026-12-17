@@ -2650,8 +2650,8 @@ seg 10.25 "; menu and renderer presentation overlay ${pp:-host test}, $pp_mutant
 # (mviewdirect), the switches without the A/B step (mviewab), and the text pins of the views (viewpin below)
 rrpbuild() {
 	# shellcheck disable=SC2086 # flags is a word list
-	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu \
-		-o "$4" tests/metal/rm_reader_parity_test.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
+	cco $flags -Wno-missing-field-initializers '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -Isrc/client/menu -Isrc/client \
+		-o "$4" tests/metal/rm_reader_parity_test.c src/client/perfdisplay.c "$1" "${5:-$rm_dir/rm_metalfx.c}" "$2" "$rm_dir/rm_rtao.c" \
 		"$rm_dir/rm_rtshadow.c" "$3" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
 		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rttemporal.c" src/common/shared/shared.c -lm
 }
@@ -2885,7 +2885,7 @@ mirror_exempt() {
 		VidRules_EffectsWanted | VidRules_ViewAsked)
 			echo "TASK266: copies of rm_rtfx_wanted and an effect's _ShowAsked, which read cvars and link the scenes; built of the tagged RTWantedAB, RTEffectWanted and ShowRead, and held against the renderer's readers by rm_reader_parity_test.c's TASK266 block (segment 10.26)" ;;
 		VidRules_EffectsOffByAB) echo "TASK266: a reason line only, VidRules_EffectsWanted with and without the B side; no renderer reader of its own" ;;
-		VidRules_PerfValues) echo "writes cl_showfps and metal_hud; what the renderer reads back is the tagged PerfIndex's rm_hud_mode" ;;
+		PerfDisplay_Values) echo "writes cl_showfps and metal_hud; what the renderer reads back is the tagged PerfIndex's rm_hud_mode" ;;
 		VidRules_Hdr) echo "a display rule over the HDR items; its PEAK branch tests hdr != 1.0f itself, the same rule as the tagged HdrInForce" ;;
 		*) return 1 ;;
 	esac
@@ -2894,7 +2894,7 @@ mirrorcheck() {
 	awk '
 		/^\/\* mirror: [a-z0-9_]+ \*\/$/ { tag = $3; next }
 		/^}/ { if (tag != "") { print "O " tag }; tag = "" }
-		/^VidRules_[A-Za-z0-9_]*\(/ {
+		/^(VidRules|PerfDisplay)_[A-Za-z0-9_]*\(/ {
 			name = $0; sub(/\(.*/, "", name); sig = $0
 			while (sig !~ /\)/) { if ((getline l) <= 0) { break }; sig = sig l }
 			if (tag != "") { print "T " name " " tag } else if (sig ~ /float/) { print "U " name }
@@ -2905,11 +2905,12 @@ mirrorcheck() {
 				grep -q "$b(" "$2" || echo "$a: the renderer reader $b is not called in $2"
 				grep -q "CHECK(.*\($b(.*$a(\|$a(.*$b(\)" "$2" || echo "$a: $a and $b are not compared in one CHECK( on one line of $2" ;;
 			U) mirror_exempt "$a" > /dev/null || echo "$a takes a float and has neither a mirror tag nor an exemption" ;;
-			O) echo "the tag mirror: $a precedes no VidRules_ definition" ;;
+			O) echo "the tag mirror: $a precedes no VidRules_ or PerfDisplay_ definition" ;;
 		esac
 	done
 }
-mir=$(mirrorcheck src/client/menu/vidrules.c tests/metal/rm_reader_parity_test.c)
+cat src/client/menu/vidrules.c src/client/perfdisplay.c > "${tmp:?}/mirsrc.c"
+mir=$(mirrorcheck "${tmp:?}/mirsrc.c" tests/metal/rm_reader_parity_test.c)
 mir_mutants=0
 if [ -n "$mir" ]; then
 	printf '%s\n' "$mir"

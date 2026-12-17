@@ -5,7 +5,7 @@
  * VidRules_AOScaleIndex, VidRules_AORaysIndex, VidRules_HdrInForce) over
  * rm_metalfx.c (rm_fx_mode_of, rm_dn_of), rm_rtwater.c (rm_rtw_on, rm_rtw_hits),
  * rm_rtao.c (rm_rtao_div, rm_rtao_rays) and rm_pure.c (rm_hdr_mode; rm_hud_mode
- * against VidRules_PerfIndex's Metal HUD, TASK334).
+ * against PerfDisplay_Index's Metal HUD, TASK334).
  * The review of TASK260 adds the denoiser's overlays and the effects' wanted
  * test: VidRules_DenoiserAccumOverridden against rm_dn_temporal over
  * rm_dn_run, VidRules_MetalFXDecidedDn's denoised scaler against
@@ -42,6 +42,7 @@
 #include "header/rm_rtwater.h"
 #include "header/rmb.h"
 #include "header/vidrules.h"
+#include "header/perfdisplay.h"
 
 /* the one engine symbol shared.c, which rm_pure.c and vidrules.c link, leaves out */
 void
@@ -390,7 +391,7 @@ main(void)
 			rm_rtao_rays(v), VidRules_AORaysIndex(v));
 		CHECK(rm_hdr_mode(v) == VidRules_HdrInForce(v, 0.0f), "r_hdr %g: renderer %d, menu %d", v, rm_hdr_mode(v),
 			VidRules_HdrInForce(v, 0.0f));
-		CHECK(rm_hud_mode(v) == (VidRules_PerfIndex(0.0f, v) == VIDPERF_HUD), "metal_hud %g: renderer %d", v, rm_hud_mode(v));
+		CHECK(rm_hud_mode(v) == (PerfDisplay_Index(0.0f, v) == VIDPERF_HUD), "metal_hud %g: renderer %d", v, rm_hud_mode(v));
 
 		/* the denoiser's overlays, as RM_Effect (rm_main.c) runs them, the user's scaler and accumulation 0 and 1 */
 		for (size_t m = 0; m < sizeof(masks) / sizeof(masks[0]); m++)

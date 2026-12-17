@@ -552,6 +552,10 @@ qboolean M_TextFieldActive (void);
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
 qboolean M_UpscalePageShown (void);
+/* TASK343: the settings optimizer's in-run text (menu/optdisplay.c), the lines and how many; 0 when no run is on */
+#define M_OPTIMIZE_LINES 8
+#define M_OPTIMIZE_LINELEN 64
+int M_OptimizeText (char lines[M_OPTIMIZE_LINES][M_OPTIMIZE_LINELEN]);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);
