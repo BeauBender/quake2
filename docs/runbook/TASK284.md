@@ -93,3 +93,66 @@ is: `yq2test: 1 tests, 0 failed`. With `command echo` added to it: `a baseline
 entry with no traced line: command echo` and `entries == PO_BEFORE_N: got 6,
 want 5`, `1 tests, 1 failed`. `tests/check-player-only-commands.sh` holds the
 baseline equal to the registrations in `src/`, so before equals after.
+
+## Resumed: main merged at `ef026dc2`
+
+The lane was resumed two weeks after its base (`4833118b`) and `origin/main`
+(`ef026dc2`) merged into it, a merge and not a rebase. Three files conflicted:
+
+- `CLAUDE.md`: the branch's `svc_stufftext` sentence (naming
+  `Cbuf_AddServerText` and the registry) is kept, followed by main's new
+  sentence on `FS_CreatePathTry` and `FS_CreatePathChecked`.
+- `src/client/cl_main.c`: main added `upscale_cancel`. It refused nothing from
+  server text on main, so it stays a plain `Cmd_AddCommand` between the two
+  player-only registrations.
+- `src/client/cl_upscale_cmd.c`: main split the command into
+  `CL_UpscaleTextures_f` and `CL_UpscaleStart` (TASK331), with every refusal
+  printed through `CL_UpscaleRefuse`, which also records it for the menu. The
+  merge keeps main's shape and its new run-under-way refusal, and prints
+  `UPSCALE_SERVER_REFUSAL` (the same text main spelled inline) through
+  `CL_UpscaleRefuse` for the demo and remote-server states.
+
+### What main added that reads the server-text state
+
+`git grep -n Cbuf_ExecutingServerText origin/main -- src`, against the
+readers listed above, finds three new ones, all from the controller's default
+mapping (TASK333, FIX383):
+
+| Reader | What it does under server text |
+| --- | --- |
+| `Key_PadAutoBind` (`src/client/cl_keyboard.c`) | defers the fill: sets a pending flag and returns |
+| `Key_PadAutoBindPending` (`src/client/cl_keyboard.c`) | waits: runs the pending fill only once no server line runs |
+| `Key_PadDefaultsFill` (`src/client/keybind.c`) | does nothing |
+
+None of them is a command or a subcommand: `IN_Update` reaches them when a
+controller opens, which a server line's precache can cause. So none refuses a
+line the registry could refuse; they keep a server's bindings out of the
+player's, like `Key_SetBinding`. They join the baseline as `reader` lines.
+Main added no refusal of a command: the other idioms the trace used
+(`CL_UpscaleAllowed`, `a server may not`, `may not be set by the server`,
+`refused from a server`) appear in main's diff only in `CL_UpscaleStart`'s
+existing refusal above. The five refusals of the "before" table are main's
+five, unchanged.
+
+Two output differences come with main's new code, and no change in what is
+refused. A server's `upscale_textures` line no longer counts in
+`CL_UpscaleLast` nor replaces the menu's last result, since it never reaches
+the command. And main's `quit` argument (`upscale_textures 2 quit`) queued
+`quit` when the run did not start, a server's line included; refused by the
+registry, that line queues nothing.
+
+### Proofs at the merged head
+
+- `make test`: `yq2test: 857 tests, 0 failed`.
+- `tests/check-player-only-commands.sh`: `ok (5 registrations, 9 readers, 9 mutants)`;
+  before the three readers joined the baseline it failed with
+  `not in the baseline: reader src/client/cl_keyboard.c Key_PadAutoBind` (and
+  the other two).
+- `tests/check-cvar-docs.sh`: `ok`.
+- The equality proof, `make test TEST_ARGS=cmd_playeronly_baseline_equals_before`:
+  `yq2test: 1 tests, 0 failed`; with `command echo` added to the baseline,
+  `a baseline entry with no traced line: command echo` and
+  `entries == PO_BEFORE_N: got 6, want 5`, `1 tests, 1 failed`. The whole
+  `cmd_playeronly` suite: `9 tests, 0 failed`.
+- `git diff --stat origin/main...HEAD -- src/game/header src/client/vid/header/ref.h src/common/header/shared.h`
+  prints nothing.
