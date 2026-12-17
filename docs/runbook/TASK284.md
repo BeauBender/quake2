@@ -156,3 +156,69 @@ registry, that line queues nothing.
   `cmd_playeronly` suite: `9 tests, 0 failed`.
 - `git diff --stat origin/main...HEAD -- src/game/header src/client/vid/header/ref.h src/common/header/shared.h`
   prints nothing.
+
+## Review round 1
+
+The panel at `85b85f5` (correctness, spec and security) accepted with
+findings. Each is answered here.
+
+- **Correctness I1, spec N3: the check missed readers.** The check named a
+  function only from a line starting `name(`, and never ended one, so a
+  definition on one line was credited to the function above it, and it
+  compared readers by function, so a second call inside a listed reader could
+  not be seen. Now a column-0 line names the function by its first `name(`, a
+  `}` at column 0 ends it, and every `reader` line of the baseline carries the
+  number of calls (each is `1`). Two mutants were added first and failed the
+  selftest before the fix (`mutant one-line-reader: want fail, got pass`,
+  `mutant second-call: want fail, got pass`): `one-line-reader` is the
+  reviewer's reproduction, `static qboolean Cvar_Leak(void) { return
+  Cbuf_ExecutingServerText(); }` after `Cvar_RefusedFromServer`; `second-call`
+  adds an inline refusal at the top of `Cmd_ExecuteLine`. After the fix both
+  are refused and the check passes with 11 mutants.
+- **Spec I1: documented behaviour.** A server's or a demo's line naming
+  `upscale_textures` or `import_md5` is refused before the command reads it.
+  `doc/050_commands.md` now says so in both entries: the line prints the
+  refusal, copies or writes nothing, never quits whatever its arguments, and
+  does not change the menu's last result. The `in_probe` entry does not
+  describe the server case, so it is unchanged. What is refused is unchanged.
+- **Spec I2: files outside the touch set.** Recorded in the spec report; each
+  is a registration site, the refusal text, the check's wiring or this
+  runbook. This round adds `doc/050_commands.md` and
+  `tests/unit/test_upscale_cmd.c`, which the rework brief allows.
+- **Spec N1, N2, N4, N5.** No change: size and the cvar table's place are
+  explained above; N4 is answered in part by the test below, which runs the
+  real `CL_UpscaleTextures_f` (the real `in_probe` stays held by the text
+  check only, since `input/sdl3.c` is not in the suite).
+- **Correctness N1: no test of the real command.** `upscale_cmd_server_line_refused`
+  (`tests/unit/test_upscale_cmd.c`) registers the real `CL_UpscaleTextures_f`
+  with `Cmd_AddPlayerCommand` and sends `upscale_textures 2 quit` as server
+  text: the refusal prints, `cmd_text` stays empty after `Cbuf_Execute`, and
+  `CL_UpscaleLast` is unchanged. With the registry's check disabled it fails
+  three ways: no refusal, `CL_UpscaleLast(NULL, 0) == last: got 1, want 0`,
+  and the run starts. The stale comment above
+  `cmd_playeronly_baseline_equals_before` is corrected.
+- **Correctness N2, security N2: a refused add.** `Cmd_AddFunction` now
+  returns whether it linked the command, and `Cmd_AddPlayerCommand` adds the
+  registry entry only then. Direction chosen: a refused add marks nothing and
+  clears nothing. The command already under that name keeps its own function
+  and its own entries, so a plain command stays as open as it was and a
+  player-only one stays refused (a plain `Cmd_AddCommand` over it is refused
+  too and leaves its entry). Why: the function the refused add named is never
+  linked, so it never runs from any text, and nothing new is opened to a
+  server; marking would have silently changed what another caller registered.
+  The fail-closed part kept is that no add, refused or not, removes an entry.
+  The real registrations do not reach this case: the check holds each to a
+  literal name in the baseline, and each names a new command.
+  `cmd_playeronly_refused_add_marks_nothing` covers both halves; it failed
+  before the change (`plain_runs == 1: got 0, want 1`).
+- **Security N1: removal drops the flag.** A comment at `Cmd_RemoveCommand`
+  says that removing a command drops its player-only entries, so a command
+  added again must be added with `Cmd_AddPlayerCommand` to stay refused.
+- **Security N3, correctness N4.** No change needed.
+
+### Proofs at the round-1 head
+
+- `make test`: `yq2test: 859 tests, 0 failed` (the `runner_expect_exit_signalled`
+  FAIL line is the runner's own expected output).
+- `tests/check-player-only-commands.sh`: `ok (5 registrations, 9 readers, 11 mutants)`.
+- `tests/check-cvar-docs.sh`: `ok`.
