@@ -146,4 +146,17 @@ The correctness review of a9003e7 found two Importants and five notes.
 
 ### The checks on the final commit
 
-RESULTS
+Each in the foreground under `timeout 1500`, one after another, every
+mutant included, on bc17d34ed (the commit after it changes this runbook
+alone), on 2026-12-16:
+
+- `tests/check-bounded-run.sh`, 7 min 37 s: `check-bounded-run: ok (guard,
+  66 mutants refused, probe, the supervisor cases and their 19 mutants,
+  pyprobe and its 9 mutants)`. Its pyprobe lines include `py exit124: how
+  exit, rc 124`, `py exit126: how exit, rc 126`, `py int: how signal, signal
+  2`, `py missing: raised FileNotFoundError` and `py escaped: how exit,
+  stdout 'done\n', took 2 s`; `escaped-unbounded` took 30 s, its holder's own
+  bound.
+- `tests/check-metalfx-report.sh`, 5 min 56 s (100.9 s user, 60.9 s sys):
+  `check-metalfx-report: ok (147 mutants killed)`, the 145 of round 0 and
+  `engine-install-outside-try` and `engine-drain-unbounded`.
