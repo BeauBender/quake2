@@ -63,4 +63,16 @@ its line is read only by the drain. The mutants `engine-drain-dropped` and
 
 ## Times
 
-TIMES
+One run each of `tests/check-metalfx-report.sh`, every mutant included, in
+the foreground under `timeout 1500`, on 2026-12-16. Another lane's gate was
+running on the host the whole time, so the two loads differ and the two times
+are not a measure of this change alone.
+
+| Tree | Result | Real | User | Sys | 1-minute load, start to end |
+|---|---|---|---|---|---|
+| before: an extract of main at ef026dc21 | ok (149 mutants killed) | 881.1 s | 104.8 s | 62.0 s | 41.4 to 19.7 |
+| after: this branch at 7f2cbfeac | ok (145 mutants killed) | 320.6 s | 95.7 s | 56.6 s | 20.1 to 14.7 |
+
+The CPU time, which the other load affects less, fell by about 9 % (user)
+and 9 % (sys). The four fewer mutants are the five of deleted lines less the
+new `engine-signal-raised`.
