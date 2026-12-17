@@ -168,8 +168,8 @@ skips() {
 		# keyword (if then else elif fi do done case esac), "{" or "}"; <op>
 		# is the separator before it. FIX396: ED is the number of ( )
 		# subshells open around it, ES the innermost one (0 for none), and EP
-		# its separator on its chain: for the first command of a subshell, the
-		# separator before the subshell
+		# its separator on its chain: for the first command of a subshell or a
+		# { } group, the separator before the subshell or the group
 		function ev(type, txt, op) {
 			ne++
 			ET[ne] = type
@@ -178,7 +178,9 @@ skips() {
 			EL[ne] = cl
 			ED[ne] = nsub
 			ES[ne] = ssub
-			EP[ne] = (op == "(" && ssub && SF[ssub] == ne) ? SO[ssub] : op
+			EP[ne] = (op == "(" && ssub && SF[ssub] == ne) ? SO[ssub] : (op == "{" && lg) ? EP[lg] : op
+			if (type == "{")
+				lg = ne
 		}
 		# subshell <blank> <op>: a ( opens a subshell; <op> is the separator
 		# before it when nothing comes between them on its line, else "w" (a
@@ -1274,8 +1276,8 @@ if [ "$fail" = 0 ]; then
 	check envsubechoor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] || echo hi ) || exit 0' 'echo "check-y: ok"'
 	refused envsubechoor "tests/check-y.sh:2:" "keyed on the environment"
 	# FIX396: a REQUIRE guard counts only when its exit 1 ends the check: not
-	# a test after a && or || (it may never run), on its own or in a
-	# subshell, nor a failure in a ( ) subshell, as the then branch or
+	# a test after a && or || (it may never run), on its own, in a subshell
+	# or in a { } group, nor a failure in a ( ) subshell, as the then branch or
 	# around the whole guard; a test in a subshell before the || still counts
 	check reqnotfirst 'if ! command -v zz >/dev/null 2>&1; then' '	true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirst "tests/check-y.sh:4:"
@@ -1283,6 +1285,10 @@ if [ "$fail" = 0 ]; then
 	refused reqnotfirstsub "tests/check-y.sh:4:"
 	check reqnotfirstin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirstin "tests/check-y.sh:4:"
+	check reqnotfirstgrp 'if ! command -v zz >/dev/null 2>&1; then' '	true || { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrp "tests/check-y.sh:4:"
+	check reqnotfirstgrpand 'if ! command -v zz >/dev/null 2>&1; then' '	false && { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstgrpand "tests/check-y.sh:4:"
 	check reqthensub 'if ! command -v zz >/dev/null 2>&1; then' '	if [ "${CHECK_Y_REQUIRE:-0}" = 1 ]; then ( exit 1 ); fi' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqthensub "tests/check-y.sh:4:"
 	check reqinsub 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
