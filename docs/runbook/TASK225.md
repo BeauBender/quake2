@@ -13,6 +13,9 @@ FIX194 (#723), whose signal holds it deletes.
   the event pipe is at its end, which is the supervisor's exit, then for at
   most 2 s more. The status is told from the command's own by the
   supervisor's events (review round 1, below).
+  `run` uses `Popen` and a `select` read, not `subprocess.run`, because
+  `subprocess.run` KILLs its child, here the supervisor, on an exception, and
+  a KILLed supervisor cannot stop the command's group TERM first.
   `spawn` returns a `Popen` of the supervisor, with `exit_fd`, the read end of
   that pipe. `stop` sends it TERM and waits. The `ps lstart` identity check,
   `signal_group`, `alive`, the signal holds and the KILL are gone: the
@@ -144,7 +147,7 @@ The correctness review of a9003e7 found two Importants and five notes.
 | Correct the FIX191 runbook sentence | Met | [FIX191](FIX191.md), The proof |
 | `tests/check-metalfx-report.sh`, `tests/check-bounded-run.sh` and `scripts/test.sh` green | The two checks: met, below. `scripts/test.sh`: the orchestrator's gate | below |
 
-### The checks on the final commit
+### The checks on round 1's final commit
 
 Each in the foreground under `timeout 1500`, one after another, every
 mutant included, on bc17d34ed (the commit after it changes this runbook
@@ -160,3 +163,67 @@ alone), on 2026-12-16:
 - `tests/check-metalfx-report.sh`, 5 min 56 s (100.9 s user, 60.9 s sys):
   `check-metalfx-report: ok (147 mutants killed)`, the 145 of round 0 and
   `engine-install-outside-try` and `engine-drain-unbounded`.
+
+## Review round 2
+
+The spec review of 46f1d3b found four Importants; the correctness and
+security reviews found notes only.
+
+- **I1, `run`'s TERM handler.** The pymutant `caller-term-unhandled`
+  (`old[s] = signal.signal(s, _raise_exit)` made `pass`) had gone with the
+  deleted code, but its line is still in `run`, and the supervisor's
+  parent-gone watch stops the group with or without it. What the handler
+  gives is the unwind: a TERM raises `SystemExit(143)` through the caller's
+  `finally` blocks instead of ending the process at once. The pyprobe
+  `caller` case now prints `finally ran` from a `finally` around its
+  `bounded.run`, and the `caller-TERM` and `caller-INT` lines must carry it
+  with status 143 and 130. The mutant is back and fails `caller-TERM` with
+  `py caller TERM: status 143, finally not run, ...`. The handler stays.
+- **I2, the polls.** `engine-escaped-log` no longer polls. The check waits
+  for the probe's exit under its 40 s supervisor bound, then makes the stop
+  file. The stand-in engine exits once it has read a FIFO that the writer
+  opens after its `setsid`. The writer stops after 15 s of its own, the time
+  the check's poll gave it before, so under `engine-drain-unbounded` the
+  drain's buffer grows no more than it did. The polls left in
+  `tests/check-bounded-run.sh` decide no verdict. Each one only bounds a
+  wait, and a wait that runs out fails its case:
+  - `pyprobe_one`, for any case but `caller`: a `kill -0` loop of 60 s on
+    the probe. The line comes from the probe's log once it has exited. Past
+    60 s the line says `hung`, which every pyjudge pattern refuses.
+  - `pyprobe_one`, for `caller`: a loop of 60 s for the stand-in's
+    `child.pid`, which is the moment to send the signal. Then a `kill -0`
+    loop of 60 s on the caller. The verdict is the caller's status and the
+    stand-ins' records, and past 60 s the line says `hung`.
+  - `pyend`: a loop of 10 s, after the line is printed, for the stand-ins to
+    end once their flag is gone. It is cleanup only.
+
+  Replacing them with waits is not a small change. The supervisor path
+  (`sv_bin`) is built after the `pyprobe` subcommand dispatches. The hung
+  branch reads the stand-ins' records before it removes their flag, and a
+  supervisor's stop would change those records.
+- **I3, files outside the touch set.** Each one is deliberate and changes
+  no behaviour:
+  - `docs/runbook/FIX191.md`: #723's third criterion, the sentence that
+    names the 10 s bound.
+  - `scripts/lib/outpath.py`: the `sh_group` docstring only (round 1, N3).
+    The code is unchanged.
+  - `tests/check-bounded-run.sh` beyond its Python probe part: the guard's
+    `MARKED` entry for `bounded.py`'s KILL goes, since the guard fails on a
+    listed reason that no line carries, and that line is deleted.
+  - `docs/README.md`: the `scripts/lib/` row calls `bounded.py` a wrapper
+    over the supervisor (round 2, N4).
+- **I4, the risk tier.** `risk-tier.sh classify` gives tier H for
+  `invariant-weakened(tests/check-bounded-run.sh)` and
+  `invariant-touched(tests/check-metalfx-report.sh)`. The weakening is the
+  removal of the cases and mutants of deleted code (`recycled`, `reaped`,
+  `spawnwin`, `nostart`, `pshang`, `PARTIAL_DELAY`, and the metalfx mutants
+  listed under Tests), which the card's Tests section asks for. The one
+  dropped mutant that the spec review found whose line remains,
+  `caller-term-unhandled`, is restored (I1). All three review passes run at
+  tier H.
+- **Notes.** N2 of the spec review: `run` reads through `Popen` and
+  `select` (What changed). Security N1: `supervisor()` notes that its
+  first-use build has the same unbounded wait as the shell callers of
+  `sv_path`. Spec N3 (the `PARTIAL_DELAY` text in the FIX321 runbook) and the
+  `CLAUDE.md` line that still lists `bounded.py` among the frozen primitives
+  are left for after the merge: both are outside the touch set.

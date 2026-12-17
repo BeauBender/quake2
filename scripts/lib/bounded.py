@@ -54,6 +54,8 @@ _SV = []
 def supervisor():
     """The supervisor's path: sv_path of supervise.sh beside this file, which builds it on first use."""
     if not _SV:
+        # no bound of its own: the first-use build (cc, in sv_path) waits as long as it does for the
+        # shell callers of sv_path
         r = subprocess.run(["/bin/sh", "-c", '. "$1/supervise.sh" && SV_SRC_DIR=$1 && sv_path', "sh", HERE],
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, universal_newlines=True)
         path = r.stdout.strip()
