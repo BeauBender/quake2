@@ -265,6 +265,14 @@ int rmb_rtsun_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 /* the view the next G-buffer view traces with (copied); NULL turns the pass off for that view */
 void rmb_rtsun_set_view(const rm_rtsun_view_t *v);
 
+/*
+ * TASK25 slice 2: as rmb_rts_set_stage (rm_rtshadow.h), with
+ * rm_rtg_stage_sun's answer, after rmb_rtsun_set_view: the view's rays in
+ * the render stage's fragment pass, at every divisor.
+ */
+int rmb_rtsun_set_stage(int render);
+int rmb_rtsun_ran(void);   /* as rmb_rts_ran */
+
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rtsun_stats(rm_rtsun_stats_t *s, int cap);
 

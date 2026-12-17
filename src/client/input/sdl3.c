@@ -45,6 +45,7 @@
 #include "SDL3/SDL_stdinc.h"
 #include "header/input.h"
 #include "header/gyro.h"
+#include "header/padmap.h"
 #include "header/touch.h"
 #include "../header/keyboard.h"
 #include "../header/client.h"
@@ -658,38 +659,42 @@ IN_IsTVSimulatorPad(SDL_JoystickID id)
 static void
 IN_GamepadLabels_Changed(void)
 {
-	const int requested = (int)joy_labels->value;
-	joy_labels->modified = false;
-	joy_current_lbls = LBL_SDL;
+	int kind = LBL_SDL;
 
-	if (requested < 0 && controller) // try to autodetect...
+	joy_labels->modified = false;
+
+	if (controller)
 	{
 		switch (SDL_GetGamepadType(controller))
 		{
 			case SDL_GAMEPAD_TYPE_XBOX360:
 			case SDL_GAMEPAD_TYPE_XBOXONE:
-				joy_current_lbls = LBL_XBOX;
-				return;
-			default:
+				kind = LBL_XBOX;
 				break;
-		}
-
-		// Getting type based on label detected by SDL3
-		switch (SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH))
-		{
-			case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-				joy_current_lbls = LBL_PLAYSTATION;
-				return;
-			case SDL_GAMEPAD_BUTTON_LABEL_B:
-				joy_current_lbls = LBL_SWITCH;
+			case SDL_GAMEPAD_TYPE_PS3:
+			case SDL_GAMEPAD_TYPE_PS4:
+			case SDL_GAMEPAD_TYPE_PS5:
+				kind = LBL_PLAYSTATION;
+				break;
 			default:
-				return;
+				// Getting type based on label detected by SDL3
+				switch (SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH))
+				{
+					case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+						kind = LBL_PLAYSTATION;
+						break;
+					case SDL_GAMEPAD_BUTTON_LABEL_B:
+						kind = LBL_SWITCH;
+						break;
+					default:
+						break;
+				}
 		}
 	}
-	else if (requested >= LBL_SDL && requested < LBL_MAX_COUNT)
-	{
-		joy_current_lbls = (gamepad_labels_t)requested;
-	}
+
+	/* an unknown controller is named as an Xbox one (TASK333) */
+	joy_current_lbls = (gamepad_labels_t)PadMap_LabelStyle((int)joy_labels->value,
+		controller != NULL, touch_in_use, kind);
 }
 
 /*
@@ -987,6 +992,9 @@ IN_TouchAttach(void)
 
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 
+	/* nor is a click a touch as well, which is SDL's default here: it would press a control too (FIX374) */
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+
 	if (!SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
 	{
 		if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
@@ -1081,6 +1089,34 @@ IN_TouchSync(SDL_Window *win, int *w, int *h)
 	return true;
 }
 
+/*
+ * Shows or hides the touch controls by the devices connected now (TASK330,
+ * Touch_Shown). Asked on every use, never kept from an event, so a device
+ * that changed while the app was in the background is seen too.
+ */
+static void
+IN_TouchShown(void)
+{
+	const int was = touch.hidden;
+	int keyboard = 0;
+
+	/* a controller was plugged in: the swap comes when the countdown of IN_Update ends */
+	const int coming = !first_init && updates_countdown && countdown_reason == REASON_CONTROLLERINIT;
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+	/* SDL lists only a GCKeyboard here, never the on-screen keyboard. A pin run (FIX48) asks for no device. */
+	keyboard = IN_InputOpen() && SDL_HasKeyboard();
+#endif
+
+	Touch_SetShown(&touch, Touch_Shown(touch_in_use, coming, keyboard, cls.key_dest == key_menu));
+
+	if (touch.hidden != was)
+	{
+		Com_DPrintf("Touch controls %s: keyboard %d, controller %d.\n", touch.hidden ? "hidden" : "shown",
+				keyboard, !touch_in_use || coming);
+	}
+}
+
 static void
 IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 {
@@ -1092,10 +1128,12 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 		return;
 	}
 
-	if (!touch_joy || !touch_in_use)
+	if (!touch_joy)
 	{
 		return;
 	}
+
+	IN_TouchShown();
 
 	if (!IN_TouchSync(SDL_GetWindowFromID(f->windowID), &w, &h))
 	{
@@ -1113,15 +1151,67 @@ IN_TouchEvent(const SDL_TouchFingerEvent *f, Uint32 type)
 }
 
 /*
- * What the overlay draws now (TASK151): the list, and the pixels a point
- * is. None unless the touch controls are attached, and none with a
- * physical gamepad in use.
+ * Tells the menu where a mouse button was pressed, for the M_Keydown of the
+ * key event that follows (TASK175). Only on visionOS: a pinch comes as the
+ * left button at the place that was looked at. Everywhere else a button in
+ * a menu stays Enter on the current item.
+ */
+static void
+IN_MenuPointer(const SDL_MouseButtonEvent *b)
+{
+#if defined(__APPLE__) && defined(TARGET_OS_VISION) && TARGET_OS_VISION
+	SDL_Window *win = SDL_GetWindowFromID(b->windowID);
+	touch_rect_t at = {b->x, b->y, 1, 1};
+	int w, h, pw, ph;
+
+	/* a connected mouse that is grabbed points at nothing: Enter, as ever */
+	if (b->which != SDL_TOUCH_MOUSEID && SDL_GetWindowRelativeMouseMode(win))
+	{
+		M_PointerPos(false, 0, 0);
+		return;
+	}
+
+	/* window points to viddef pixels, as the touch overlay is placed */
+	if (IN_TouchSync(win, &w, &h) && SDL_GetWindowSizeInPixels(win, &pw, &ph))
+	{
+		at = Touch_ToViddef(at, touch.layout.safe, SDL_GetWindowPixelDensity(win), pw, ph,
+				viddef.width, viddef.height);
+	}
+	else
+	{
+		at.w = 0;
+	}
+
+	if (!(at.w > 0))
+	{
+		at.x = at.y = -1; /* no place: on no item */
+	}
+
+	if (b->down && cls.key_dest == key_menu)
+	{
+		Com_DPrintf("Menu press at %.0f %.0f of %dx%d (%.0f %.0f points).\n",
+				at.x, at.y, viddef.width, viddef.height, b->x, b->y);
+	}
+
+	M_PointerPos(true, at.x, at.y);
+#else
+	(void)b;
+#endif
+}
+
+/*
+ * What the overlay draws now (TASK151): the list, each rectangle already
+ * in viddef pixels, over the zone a finger hits (FIX210: Touch_ToViddef,
+ * with the safe rectangle's origin where ref_metal presents viddef), so
+ * the pixels a point is are given back as 1. None unless the touch
+ * controls are attached and shown (IN_TouchShown).
  */
 int
 IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 {
 	SDL_Window *win = SDL_GetKeyboardFocus();
-	int w, h, count = 0;
+	int w, h, pw, ph, i, n, count = 0;
+	float density;
 
 	/* in_touch is read at start: the overlay follows what is attached */
 	if (!touch_joy || !viddef.width)
@@ -1137,19 +1227,56 @@ IN_TouchOverlay(touch_draw_t *list, int max, float *pixels_per_point)
 		SDL_free(all);
 	}
 
-	if (!IN_TouchSync(win, &w, &h))
+	if (!IN_TouchSync(win, &w, &h) || !SDL_GetWindowSizeInPixels(win, &pw, &ph))
 	{
 		return 0;
 	}
 
-	*pixels_per_point = (float)viddef.width / (float)w;
-	return Touch_Drawables(&touch, !touch_in_use, list, max);
+	/* the density ref_metal places the frame by */
+	density = SDL_GetWindowPixelDensity(win);
+	IN_TouchShown();
+	n = Touch_Drawables(&touch, list, max);
+
+	for (i = 0; i < n; i++)
+	{
+		list[i].r = Touch_ToViddef(list[i].r, touch.layout.safe, density, pw, ph,
+				viddef.width, viddef.height);
+	}
+
+	*pixels_per_point = 1.0f;
+	return n;
 }
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+/*
+ * A key event of a hardware keyboard on iOS (TASK278): a tap of the
+ * Command key alone is Esc. True when the key goes no further.
+ */
+static qboolean
+IN_HardwareKey(const SDL_KeyboardEvent *k)
+{
+	static touch_tap_t tap;
+	const int hardware = k->which != 0 && SDL_GetKeyboardFocus() != NULL;
+	const char *bind = keybindings[K_COMMAND];
+	touch_tap_result_t r;
+
+	r = Touch_CommandTap(&tap, Touch_Supported(), k->key == SDLK_LGUI || k->key == SDLK_RGUI,
+			hardware, k->down, bind && bind[0], k->timestamp / SDL_NS_PER_MS);
+
+	if (r == TOUCH_TAP_ESCAPE)
+	{
+		IN_KeyEvent(K_ESCAPE, true, true);
+		IN_KeyEvent(K_ESCAPE, false, true);
+	}
+
+	return r != TOUCH_TAP_PASS;
+}
+#endif
 
 /*
  * Hands the state of the fingers to the virtual joystick, once a
- * frame, the values that changed. While a physical gamepad is the
- * controller the fingers are let go and the pad rests.
+ * frame, the values that changed. While the controls are hidden no finger
+ * is followed and the pad rests.
  */
 static void
 IN_TouchSend(void)
@@ -1163,16 +1290,14 @@ IN_TouchSend(void)
 		return;
 	}
 
-	if (touch_in_use)
-	{
-		Touch_Output(&touch, axes, &buttons);
-	}
-	else
-	{
-		Touch_Reset(&touch);
-		memset(axes, 0, sizeof(axes));
-		buttons = 0;
-	}
+	IN_TouchShown();
+	Touch_Output(&touch, axes, &buttons);
+
+	/* IN_Update drops a stick's return to rest in a menu or a pause, and no finger would send another */
+	joystick_left_x = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_LEFTX], joystick_left_x);
+	joystick_left_y = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_LEFTY], joystick_left_y);
+	joystick_right_x = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_RIGHTX], joystick_right_x);
+	joystick_right_y = Touch_StickKept(touch_in_use, axes[TOUCH_AXIS_RIGHTY], joystick_right_y);
 
 	for (i = 0; i < TOUCH_NUM_AXES; i++)
 	{
@@ -1206,6 +1331,49 @@ IN_TouchSend(void)
 	touch_sent_valid = true;
 }
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+static unsigned mouse_held;	/* the mouse buttons Key_Event was told are down, from K_MOUSE1 on */
+static qboolean look_restart;	/* since the last frame: the pointer may be at another place */
+static qboolean look_delta;	/* and: the mouse sent a difference */
+
+/*
+ * FIX374: looks at each event before IN_Update does. Every mouse button that
+ * is held is let go when the mouse or trackpad is disconnected, for which
+ * SDL sends no release, and when the focus is lost, after which none may come.
+ */
+static void
+IN_PointerEvent(const SDL_Event *event)
+{
+	int i;
+
+	if (event->type == SDL_EVENT_MOUSE_MOTION)
+	{
+		/* UIKit's moves come from mouse 0, a GCMouse's differences from its own */
+		look_delta |= event->motion.which != 0;
+	}
+
+	if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+	{
+		look_restart = true;
+	}
+
+	if (event->type != SDL_EVENT_MOUSE_REMOVED && event->type != SDL_EVENT_WINDOW_FOCUS_LOST)
+	{
+		return;
+	}
+
+	look_restart = true;
+
+	for (i = 0; i <= K_MOUSE5 - K_MOUSE1; i++)
+	{
+		if (GLimp_ButtonChanged(&mouse_held, i, false))
+		{
+			IN_KeyEvent(K_MOUSE1 + i, false, true);
+		}
+	}
+}
+#endif
+
 /*
  * Updates the input queue state. Called every
  * frame by the client and does nearly all the
@@ -1224,9 +1392,15 @@ IN_Update(void)
 
 	static int consoleKeyCode = 0;
 
+	/* a controller opened during server text gets its default mapping now (TASK333) */
+	Key_PadAutoBindPending(controller != NULL, !touch_in_use);
+
 	/* Get and process an event */
 	while (SDL_PollEvent(&event))
 	{
+#if defined(__APPLE__) && TARGET_OS_IOS
+		IN_PointerEvent(&event);
+#endif
 
 		switch (event.type)
 		{
@@ -1258,6 +1432,14 @@ IN_Update(void)
 						return;
 				}
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+				if (!GLimp_ButtonChanged(&mouse_held, key - K_MOUSE1, event.button.down))
+				{
+					break;
+				}
+#endif
+
+				IN_MenuPointer(&event.button);
 				IN_KeyEvent(key,
 					  (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN),
 					  true);
@@ -1288,6 +1470,13 @@ IN_Update(void)
 			case SDL_EVENT_KEY_UP :
 			{
 				qboolean down = (event.type == SDL_EVENT_KEY_DOWN);
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+				if (IN_HardwareKey(&event.key))
+				{
+					break;
+				}
+#endif
 
 				/* workaround for AZERTY-keyboards, which don't have 1, 2, ..., 9, 0 in first row:
 				 * always map those physical keys (scancodes) to those keycodes anyway
@@ -1352,6 +1541,13 @@ IN_Update(void)
 
 				break;
 			}
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+			case SDL_EVENT_KEYBOARD_REMOVED:
+				/* SDL keeps its held keys down: their releases come as key events (TASK278) */
+				SDL_ResetKeyboard();
+				break;
+#endif
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 			{
@@ -1629,19 +1825,27 @@ IN_Update(void)
 	}
 
 	/* Grab and ungrab the mouse if the console or the menu is opened */
-	if (in_grab->value == 3)
-	{
-		want_grab = windowed_mouse->value;
-	}
-	else
-	{
-		want_grab = (vid_fullscreen->value || in_grab->value == 1 ||
-			(in_grab->value == 2 && windowed_mouse->value));
-	}
+	want_grab = GLimp_GrabWanted(Touch_Supported(), vid_fullscreen->value,
+			in_grab->value, windowed_mouse->value);
 
 	// calling GLimp_GrabInput() each frame is a bit ugly but simple and should work.
 	// The called SDL functions return after a cheap check, if there's nothing to do.
 	GLimp_GrabInput(want_grab);
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+	{
+		float dx, dy;
+
+		if (GLimp_PointerLook(look_restart, look_delta, &dx, &dy) &&
+			cls.key_dest == key_game && (int)cl_paused->value == 0)
+		{
+			mouse_x += dx;
+			mouse_y += dy;
+		}
+
+		look_restart = look_delta = false;
+	}
+#endif
 
 	// We need to save the frame time so other subsystems
 	// know the exact time of the last input events.
@@ -3281,6 +3485,13 @@ next_joy:
 	while (i != joy_num);
 
 	SDL_free((void *)joysticks);
+
+	/* a physical controller with no binding of the person's gets the defaults (TASK333) */
+	if (controller)
+	{
+		Key_PadAutoBind(!touch_in_use);
+	}
+
 	IN_GamepadLabels_Changed();
 	IN_GamepadConfirm_Changed();
 	IN_GamepadTrigger_Changed();
@@ -3530,6 +3741,7 @@ IN_Probe_f(void)
 		SDL_zero(ev);
 		ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
 		ev.key.timestamp = SDL_GetTicksNS();
+		ev.key.which = 1; /* a keyboard's: 0 is the on-screen one, or a release SDL made up */
 		ev.key.scancode = sc;
 		ev.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
 		ev.key.down = down;
@@ -3764,6 +3976,8 @@ IN_Init(void)
 
 	joy_labels = Cvar_Get("joy_labels", "-1", CVAR_ARCHIVE);
 	joy_confirm = Cvar_Get("joy_confirm", "-1", CVAR_ARCHIVE);
+	/* TASK333: the controller's default mapping, once (Key_PadAutoBind) */
+	Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
 	joy_layout = Cvar_Get("joy_layout", "0", CVAR_ARCHIVE);
 	joy_left_expo = Cvar_Get("joy_left_expo", "2.0", CVAR_ARCHIVE);
 	joy_left_snapaxis = Cvar_Get("joy_left_snapaxis", "0.15", CVAR_ARCHIVE);

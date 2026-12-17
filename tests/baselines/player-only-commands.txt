@@ -14,6 +14,9 @@ command upscale_textures
 subcommand in_probe script
 cvar nextdemo
 cvar nextserver
+reader src/client/cl_keyboard.c Key_PadAutoBind
+reader src/client/cl_keyboard.c Key_PadAutoBindPending
+reader src/client/keybind.c Key_PadDefaultsFill
 reader src/client/keybind.c Key_SetBinding
 reader src/common/cmdparser.c Cmd_Alias_f
 reader src/common/cmdparser.c Cmd_ExecuteLine
