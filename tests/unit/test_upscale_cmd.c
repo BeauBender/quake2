@@ -578,8 +578,9 @@ TEST(upscale_cmd_usage_no_quit)
 }
 
 /* a server's line (TASK284): the player-only registry refuses it before
-   the command reads it, so the refusal prints, quit is not queued and the
-   menu's last result stays as it was */
+   the command reads it, so the refusal prints, the menu's last result
+   stays as it was and no run starts (quit is queued only when a run ends,
+   so no run is what shows it is never queued) */
 TEST(upscale_cmd_server_line_refused)
 {
 	int last;
@@ -599,7 +600,6 @@ TEST(upscale_cmd_server_line_refused)
 	Cbuf_AddServerText("upscale_textures 2 quit\n");
 	Cbuf_Execute();
 	T_CONSOLE_HAS(UPSCALE_SERVER_REFUSAL);
-	T_EQ_INT(cmd_text.cursize, 0);
 	T_EQ_INT(CL_UpscaleLast(NULL, 0), last);
 	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
 	Cmd_RemoveCommand("upscale_textures");

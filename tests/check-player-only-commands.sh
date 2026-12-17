@@ -22,7 +22,11 @@
 #     the registry itself and the provenance marks that refuse nothing (an
 #     alias, a bind, a cvar's value a server wrote). A function is named
 #     by the first name( on a line that starts at column 0, a definition
-#     on one line included, and ends at a } in column 0.
+#     on one line included, and ends at a } in column 0;
+#  4. the name Cbuf_ExecutingServerText appears, with or without a (, in
+#     any form other than a call with its ( and ) on one line or its own
+#     declaration and definition (column 0, "(void)"): a call split over
+#     lines, a macro or a function pointer, which 3 could not count.
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
@@ -100,9 +104,26 @@ scan() {
 
 			# each call counts, so a second call in a listed reader fails
 			rest = code
+			ncall = 0
 			while (match(rest, /Cbuf_ExecutingServerText[ \t]*\([ \t]*\)/)) {
 				calls[file " " fn]++
+				ncall++
 				rest = substr(rest, RSTART + RLENGTH)
+			}
+
+			# every other use of the name is an error: only its
+			# declaration and definition, at column 0, take (void)
+			if (code ~ /^[A-Za-z_]/ && code ~ /Cbuf_ExecutingServerText[ \t]*\([ \t]*void[ \t]*\)/) {
+				ncall++
+			}
+			rest = code
+			ntok = 0
+			while (match(rest, /(^|[^A-Za-z0-9_])Cbuf_ExecutingServerText([^A-Za-z0-9_]|$)/)) {
+				ntok++
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+			if (ntok > ncall) {
+				print "error " file ":" NR ": Cbuf_ExecutingServerText not called on one line (a split call, a macro or a pointer)"
 			}
 
 			if (code ~ /^}/) {
@@ -269,6 +290,16 @@ mutant second-call fail src/common/cmdparser.c '
 { print }
 /^Cmd_ExecuteLine\(/ { want = 1; next }
 want && /^\{/ { print "\tif (Cbuf_ExecutingServerText())"; print "\t\treturn;"; want = 0 }'
+
+# a call split over two lines (review round 2, N2)
+mutant split-call fail src/client/keybind.c '
+{ print }
+END { print "static int"; print "T_Split_f(void)"; print "{"; print "\treturn Cbuf_ExecutingServerText("; print "\t\t);"; print "}" }'
+
+# a call through a macro (review round 2, N2)
+mutant macro-call fail src/client/keybind.c '
+{ print }
+END { print "#define T_SRV Cbuf_ExecutingServerText"; print "static int"; print "T_Macro_f(void)"; print "{"; print "\treturn T_SRV();"; print "}" }'
 
 # a comment that names the call is no reader
 mutant comment-only pass src/client/keybind.c '
