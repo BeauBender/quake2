@@ -222,3 +222,50 @@ findings. Each is answered here.
   FAIL line is the runner's own expected output).
 - `tests/check-player-only-commands.sh`: `ok (5 registrations, 9 readers, 11 mutants)`.
 - `tests/check-cvar-docs.sh`: `ok`.
+
+## Review round 2
+
+- **Security N1: a refused add fails closed (option a).** Round 1's
+  direction is reversed. `Cmd_AddPlayerCommand` calls `Cmd_AddFunction` and
+  then marks the name whether or not the add linked, as
+  `Cmd_AddPlayerSubcommand` always has. So a plain command that already holds
+  the name keeps its own function (and the "already defined" line), but a
+  server's line may no longer run it; the player's line still does.
+  `Cmd_AddFunction` returns `void` again: nothing reads the result. It stays
+  a static helper because `tests/check-cvar-docs.sh` refuses a
+  `Cmd_AddCommand(cmd_name, ...)` call, whose name is a variable. The test is renamed
+  `cmd_playeronly_refused_add_still_marks`: it asserts that the server line
+  prints the refusal and runs nothing, and that the player line runs the plain
+  function. With round 2's conditional it failed five ways, among them
+  `Cmd_PlayerOnlyRefusal("t_plain", NULL) != NULL` and
+  `plain_runs == 0: got 1, want 0`; with the fix it passes. It removes
+  `t_plain` at the end, so the tests after it see a plain command again.
+- **Correctness N4: the cvar-name exception.** The comment at
+  `Cmd_RemoveCommand` and the test's comment now say it: a plain
+  `Cmd_AddCommand` over a player-only command leaves it refused, except when
+  the name is also a cvar. Then `Cmd_AddFunction` removes the command, and with
+  it the entries, before it links the plain function. No code in `src/`
+  adds those names again after `CL_InitLocal`, so it cannot be reached today.
+- **Correctness N5: an assertion that cannot fail.** `T_EQ_INT(cmd_text.cursize, 0)`
+  is dropped from `upscale_cmd_server_line_refused`: under the registry-off
+  mutant it still held, because `quit` is queued only when a run ends. The
+  comment now puts the "no quit" claim on the assertion that no run is
+  `UPSCALE_RUN_RUNNING`.
+- **Correctness N2: forms the scan did not count.** The check now reports
+  every `Cbuf_ExecutingServerText` token, with or without a `(`, that is not
+  a call with its `(` and `)` on one line, apart from its own declaration and
+  definition (column 0, `(void)`). Two mutants were added first:
+  `split-call` (the call over two lines) and `macro-call`
+  (`#define T_SRV Cbuf_ExecutingServerText`, then `T_SRV()`). The round-2
+  scan let both through (`mutant split-call: want fail, got pass`, the same
+  for `macro-call`). With the new rule each fails with
+  `Cbuf_ExecutingServerText not called on one line (a split call, a macro or a pointer)`,
+  and the check passes with 13 mutants.
+
+### Proofs at the round-2 head
+
+- `make test`: `yq2test: 859 tests, 0 failed` (the `runner_expect_exit_signalled`
+  FAIL line is the runner's own expected output).
+- `tests/check-player-only-commands.sh`: `ok (5 registrations, 9 readers, 13 mutants)`.
+- `tests/check-cvar-docs.sh`: `ok`.
+- `tests/check-doc-links.sh` and `tests/check-runbook-index.sh`: `ok`.
