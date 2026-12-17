@@ -1112,6 +1112,49 @@ if [ "$fail" = 0 ]; then
 	refused envchaingroup "tests/check-y.sh:2:" "keyed on the environment"
 	check envchaingroupor '[ -z "${CHECK_Y_ELSEWHERE:-}" ] || { echo x; } || exit 0' 'echo "check-y: ok"'
 	refused envchaingroupor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a chain read through a ( ) subshell (a case in it too), an if,
+	# a loop, a case and a pipeline stage before the exit
+	check envchainsub '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsub "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubtwo '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && ( true; true ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubtwo "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainsubcase '[ -n "$CHECK_Y_ELSEWHERE" ] && ( case x in y) :;; esac ) && exit 0' 'echo "check-y: ok"'
+	refused envchainsubcase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainif '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && if true; then :; fi && exit 0' 'echo "check-y: ok"'
+	refused envchainif "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainfor '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && for i in 1; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainfor "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainwhile '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && while false; do :; done && exit 0' 'echo "check-y: ok"'
+	refused envchainwhile "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaincase '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && case x in y) :;; esac && exit 0' 'echo "check-y: ok"'
+	refused envchaincase "tests/check-y.sh:2:" "keyed on the environment"
+	check envchainpipe '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && true | true && exit 0' 'echo "check-y: ok"'
+	refused envchainpipe "tests/check-y.sh:2:" "keyed on the environment"
+	# and still: a test in a subshell before the exit, alone or chained in it
+	check envsubtest '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] ) && exit 0' 'echo "check-y: ok"'
+	refused envsubtest "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubtestor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] ) || exit 0' 'echo "check-y: ok"'
+	refused envsubtestor "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubecho '( [ -n "${CHECK_Y_ELSEWHERE:-}" ] && echo hi ) && exit 0' 'echo "check-y: ok"'
+	refused envsubecho "tests/check-y.sh:2:" "keyed on the environment"
+	check envsubechoor '( [ -z "${CHECK_Y_ELSEWHERE:-}" ] || echo hi ) || exit 0' 'echo "check-y: ok"'
+	refused envsubechoor "tests/check-y.sh:2:" "keyed on the environment"
+	# FIX396: a REQUIRE guard counts only when its exit 1 ends the check: not
+	# a test after a && or || (it may never run), on its own or in a
+	# subshell, nor a failure in a ( ) subshell, as the then branch or
+	# around the whole guard; a test in a subshell before the || still counts
+	check reqnotfirst 'if ! command -v zz >/dev/null 2>&1; then' '	true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirst "tests/check-y.sh:4:"
+	check reqnotfirstsub 'if ! command -v zz >/dev/null 2>&1; then' '	( true || [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; } )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstsub "tests/check-y.sh:4:"
+	check reqnotfirstin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstin "tests/check-y.sh:4:"
+	check reqthensub 'if ! command -v zz >/dev/null 2>&1; then' '	if [ "${CHECK_Y_REQUIRE:-0}" = 1 ]; then ( exit 1 ); fi' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqthensub "tests/check-y.sh:4:"
+	check reqinsub 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqinsub "tests/check-y.sh:6:"
+	check reqsubtest 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo required; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes reqsubtest
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
