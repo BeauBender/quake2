@@ -227,3 +227,17 @@ security reviews found notes only.
   `sv_path`. Spec N3 (the `PARTIAL_DELAY` text in the FIX321 runbook) and the
   `CLAUDE.md` line that still lists `bounded.py` among the frozen primitives
   are left for after the merge: both are outside the touch set.
+
+### The checks on round 2's final commit
+
+Each in the foreground under `timeout 1500`, one after another, every
+mutant included, on f1c2c0048 (the commit after it changes this runbook
+alone), on 2026-12-16:
+
+- `tests/check-bounded-run.sh`: `check-bounded-run: ok (guard, 66 mutants
+  refused, probe, the supervisor cases and their 19 mutants, pyprobe and its
+  10 mutants)`. Its caller lines are `py caller TERM: status 143, finally
+  ran, ...` and `py caller INT: status 130, finally ran, ...`, and
+  `caller-term-unhandled` is refused with `finally not run`.
+- `tests/check-metalfx-report.sh`, 283 s: `check-metalfx-report: ok (147
+  mutants killed)`.
