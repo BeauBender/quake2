@@ -110,7 +110,9 @@ original clients (Vanilla Quake II) commands are still in place.
   `upscale_textures`, it writes nothing inside a git work tree (each
   file's directory is checked before any directory is made), and it is
   refused from a server's text, while a demo plays and while connected
-  to a remote server.
+  to a remote server. A server's or a demo's line that names it is
+  refused before the command reads it: it prints the refusal and copies
+  nothing.
 
 * **ios_orientation <name>**: iOS (iPhone and iPad) only; not registered on tvOS or visionOS. Asks the window
   scene for an interface orientation, the way turning the device does, so
@@ -292,7 +294,10 @@ original clients (Vanilla Quake II) commands are still in place.
   refused. With `quit`, last, the engine quits when the run ends, or at
   once when the command refuses to start one; so a second start with
   `quit` while a run is under way ends that run as stopped by quit. A
-  line the command cannot read prints the usage line and does not quit. See
+  line the command cannot read prints the usage line and does not quit.
+  A server's or a demo's line that names the command is refused before
+  the command reads it: it prints the refusal, never quits, whatever its
+  arguments, and does not change the menu's last result. See
   "Textures upscaled on your own machine" in `030_configuration.md`.
 
 * **vid_restart**: Restarts the renderer. The restart runs at the
