@@ -1174,26 +1174,19 @@ stretched" e2e "$w/et/quake2" "$w/oet" --scenarios models --only fx1-s50 2>&1); 
 
     fi
 
-    # FIX186 slice 2: run_engine's finally closes the pty and writes the log even when its stop
-    # raises a signal it held. The fake engine sends the generator a TERM once it has written its
-    # line, and another on the stop's TERM, which it ignores; ENGINE_GRACE is 1 s here. FIX186 slice 2,
-    # round 2: where that first TERM lands is the runner's speed, so the case runs twice: "hold" lands it
-    # in spawn's hold window, every time (spawn's proc_start waits until the engine says it has sent it),
-    # before run_engine has read anything, and "free" leaves it to the runner. Either way the status is
-    # the TERM's and the log has the engine's line, which the drain in run_engine's finally reads.
-    # FIX193: "read" lands it between run_engine's first read and the append of what it read, every time:
-    # the engine waits for the .go file the staged read makes, and that read returns only once the
-    # engine says it has sent the TERM. The log keeps the line only if run_engine holds the stop signals
-    # around its read and append
+    # TASK225: run_engine writes the log, with the engine's line, wherever a TERM to the generator lands. The
+    # generator sends the TERM to itself from a shim of os, at a staged point, so no leg waits on time: "hold"
+    # lands it before the first read of the console, "read" between that read and the append of what it read,
+    # and "free" after the engine has exited and the pty is closed, before the log is written (red on the code
+    # before TASK225: there a TERM outside a hold raised at once, and the log was never written). The engine
+    # writes its line and then blocks in the open of a FIFO no one writes, until it is stopped; in "free" it exits
     if has engine; then
     if on engine-held-log; then
-    for how in hold free read; do
-    rm -rf "$w/held"; mkdir -p "$w/held"
-    printf '%s\n' '#!/bin/sh' 'trap "kill -s TERM \$PPID" TERM' 'echo engine-ready' \
-        'while [ "$1" = read ] && [ ! -e "$0.go" ] && [ -e "$0.flag" ]; do sleep 0.05; done' 'kill -s TERM $PPID' ': > "$0.sent"' \
-        'while [ -e "$0.flag" ]; do sleep 0.1; done' > "$w/held/eng"
-    chmod +x "$w/held/eng"; : > "$w/held/eng.flag"
-    python3 -I -c 'import os, signal, sys, time, types
+    for how in hold read free; do
+    rm -rf "$w/held"; mkdir -p "$w/held"; mkfifo "$w/held/eng.fifo"
+    printf '%s\n' '#!/bin/sh' 'echo engine-ready' '[ "$1" != free ] || exit 0' 'exec cat "$0.fifo"' > "$w/held/eng"
+    chmod +x "$w/held/eng"
+    python3 -I -c 'import os, signal, sys, types
 sys.path.insert(0, sys.argv[1])
 import mfx
 def h(s, f):
@@ -1202,48 +1195,39 @@ signal.signal(signal.SIGTERM, h)
 class Ctx:
     bin, cfg = sys.argv[2], None
 mfx.ENGINE_GRACE = 1
-real = mfx.bounded.proc_start
-first = [sys.argv[4] == "hold"]
-def held_start(pid):  # spawn calls it inside its hold window: there it waits for the engine TERM
-    if first[0]:
-        first[0] = False
-        end = time.monotonic() + 10
-        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
-            time.sleep(0.02)
-        if not os.path.exists(sys.argv[2] + ".sent"):
-            print("unsent")
-    return real(pid)
-mfx.bounded.proc_start = held_start
-staged = [sys.argv[4] == "read"]
-real_read = os.read
-def staged_read(fd, n):  # "read": the first read with data returns once the engine has sent its TERM
+how = sys.argv[4]
+real_read, real_close = os.read, os.close
+staged, read_fds = [True], set()
+def term():
+    staged[0] = False
+    os.kill(os.getpid(), signal.SIGTERM)
+def staged_read(fd, n):
+    if how == "hold" and staged[0]:
+        term()
     data = real_read(fd, n)
-    if data and staged[0]:
-        staged[0] = False
-        open(sys.argv[2] + ".go", "w").close()
-        end = time.monotonic() + 10
-        while not os.path.exists(sys.argv[2] + ".sent") and time.monotonic() < end:
-            time.sleep(0.02)
-        if not os.path.exists(sys.argv[2] + ".sent"):
-            print("unsent")
+    if data:
+        read_fds.add(fd)
+        if how == "read" and staged[0]:
+            term()
     return data
+def staged_close(fd):
+    real_close(fd)
+    if how == "free" and staged[0] and fd in read_fds:
+        term()
 shim = types.ModuleType("os")
 shim.__dict__.update(os.__dict__)
-shim.read = staged_read
+shim.read, shim.close = staged_read, staged_close
 mfx.os = shim
 try:
-    mfx.run_engine(Ctx(), [sys.argv[4]], sys.argv[3], timeout=30, debug=False)
+    mfx.run_engine(Ctx(), [how], sys.argv[3], timeout=30, debug=False)
     print("no exit")
 except SystemExit as e:
-    print("exit %s" % e.code)' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1 &
-    hp=$!
-    n=0; while kill -0 $hp 2>/dev/null && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
-    rm -f "$w/held/eng.flag"
-    if kill -0 $hp 2>/dev/null; then ko engine-held-log "$how: the run outlived 30 s"; kill -s KILL $hp; fi
-    wait $hp 2>/dev/null
+    print("exit %s" % e.code)
+if staged[0]:
+    print("unsent")' "$d" "$w/held/eng" "$w/held/log" $how < /dev/null > "$w/held/out" 2>&1
     grep -qx 'exit 143' "$w/held/out" || ko engine-held-log "$how: the run did not end on its TERM: $(cat "$w/held/out")"
-    if [ "$how" != free ] && grep -qx unsent "$w/held/out"; then ko engine-held-log "$how: the TERM never landed in its window"; fi
-    grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a held TERM: $(cat "$w/held/out")"
+    ! grep -qx unsent "$w/held/out" || ko engine-held-log "$how: the TERM was never sent at its point"
+    grep -qx 'engine-ready' "$w/held/log" 2>/dev/null || ko engine-held-log "$how: no log, or not the engine's line, after a TERM: $(cat "$w/held/out")"
     done
     fi
     # FIX186 slice 2, round 2: an engine that has exited before spawn returns (spawn's proc_start waits
