@@ -180,7 +180,7 @@ skips() {
 			EL[ne] = cl
 			ED[ne] = nsub
 			ES[ne] = ssub
-			EP[ne] = (op == "(" && ssub && SF[ssub] == ne) ? SO[ssub] : (op == "{" && lg) ? EP[lg] : op
+			EP[ne] = (ssub && SF[ssub] == ne) ? SO[ssub] : (op == "{" && lg) ? EP[lg] : op
 			if (type == "{")
 				lg = ne
 		}
@@ -1322,6 +1322,9 @@ if [ "$fail" = 0 ]; then
 	refused reqnotfirstsub "tests/check-y.sh:4:"
 	check reqnotfirstin 'if ! command -v zz >/dev/null 2>&1; then' '	true || ( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirstin "tests/check-y.sh:4:"
+	# (round 2) and so it is when the ( ends its line
+	check reqnotfirstinml 'if ! command -v zz >/dev/null 2>&1; then' '	true || (' '		[ "${CHECK_Y_REQUIRE:-0}" != 1 ]' '	) || { echo req; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqnotfirstinml "tests/check-y.sh:6:"
 	check reqnotfirstgrp 'if ! command -v zz >/dev/null 2>&1; then' '	true || { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	refused reqnotfirstgrp "tests/check-y.sh:4:"
 	check reqnotfirstgrpand 'if ! command -v zz >/dev/null 2>&1; then' '	false && { [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo req; exit 1; }; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
