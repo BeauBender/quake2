@@ -11,7 +11,8 @@ FIX194 (#723), whose signal holds it deletes.
   [--timeout T] --events FD -- cmd` (the binary `sv_path` of
   `scripts/lib/supervise.sh` builds on first use) and reads the output until
   the event pipe is at its end, which is the supervisor's exit, then for at
-  most 2 s more. Status 124 is `how == "timeout"`, and 128+n is the signal n.
+  most 2 s more. The status is told from the command's own by the
+  supervisor's events (review round 1, below).
   `spawn` returns a `Popen` of the supervisor, with `exit_fd`, the read end of
   that pipe. `stop` sends it TERM and waits. The `ps lstart` identity check,
   `signal_group`, `alive`, the signal holds and the KILL are gone: the
@@ -76,3 +77,73 @@ are not a measure of this change alone.
 The CPU time, which the other load affects less, fell by about 9 % (user)
 and 9 % (sys). The four fewer mutants are the five of deleted lines less the
 new `engine-signal-raised`.
+
+## Review round 1
+
+The correctness review of a9003e7 found two Importants and five notes.
+
+- **I1, the status.** `_collect` keeps the supervisor's event lines, and
+  `run` tells its statuses from the command's as `bench_bounded_ours`
+  (`scripts/bench/core/common.sh`) does: 124 is a timeout only with a
+  `deadline` event; 125 with no `spawned` event raises the `OSError` Popen
+  raised on main (`FileNotFoundError` when the program is not found where
+  `posix_spawnp` looks); 126 with no `reaped` event is `"timeout"` with a
+  `deadline` event and otherwise the new `how == "untold"` (the group was not
+  emptied: the command may still run; the callers take its 126 as a failure);
+  any other status comes from `reaped status=`. An exit of 128+n by itself
+  still reads as the signal n: the supervisor's events cannot tell the two
+  apart. The review's status probe on the head after the fix:
+
+  ```
+  exit 124 gives exit 124 None
+  exit 126 gives exit 126 None
+  exit 130 gives signal -2 2
+  missing cmd raises OSError [Errno 2] No such file or directory: '/nonexistent/quake2'
+  ```
+
+  New pyprobe cases, each with its pymutant: `exit124` (`own124-timeout`,
+  the deadline event check dropped), `exit126` (`own126-untold`, the reaped
+  event check dropped), `int`, a command that INT ends (`int-unmapped`, 130
+  taken as the supervisor's own), and `missing` (`missing-unraised`).
+- **I2, the bounds after the supervisor's exit.**
+  - pyprobe `escaped`: a process that left the group by `setsid` holds the
+    output pipe and waits on a pipe the probe closes only after the run, so
+    `run` must end the read `AFTER_KILL` after the supervisor's exit. Its
+    holder's own 30 s bound only ends a hang. The mutant `escaped-unbounded`
+    (`end = None`) fails it.
+  - `engine-escaped-log`: the escaped writer writes with no pause. A writer
+    alone still races the drain's `select` with no wait (the restored mutant
+    `engine-drain-unbounded`, the drain without its time bound, survived it
+    in the first try), so the leg's shim of `select` makes that look wait for
+    the writer's next line: the pty is never empty for the drain, and only
+    its bound ends it. The probe runs under the supervisor with 40 s of its
+    own. `engine-drain-unbounded` is killed.
+- **N1.** `run_engine` puts its two handlers in inside its `try`, one at a
+  time, each read with `signal.getsignal` before it is replaced, so the
+  `finally` puts back every one. The new leg `engine-install-term` stages a
+  TERM from a shim of `signal` just before the second handler goes in, with
+  a caller's TERM handler that raises; both handlers must be as they were.
+  The mutant `engine-install-outside-try` (main's dict before the `try`)
+  fails it. `engine-signal-raised` now drops the handler's install.
+- **N2** (an exception inside the supervisor's Popen leaves the command to
+  the parent-gone watch) is not changed: it matters only to a caller that
+  catches the exception and goes on, and none does.
+- **N3.** The `sh_group` docstring (`scripts/lib/outpath.py`) no longer says
+  a second signal is held during the stop: the supervisor carries the stop
+  out, and a second signal can end only the caller's wait for it.
+- **N4.** Each `engine-held-log` probe runs under the supervisor with a wall
+  time of 60 s of its own; a status 124 fails the leg.
+- **N5.** The FIX191 runbook's sentence now names the 10 s bound.
+
+### FIX194 (#723), criterion by criterion
+
+| #723 criterion | Verdict | Evidence |
+|---|---|---|
+| Each hold reads the current mask first and blocks inside the `try`; a probe shows the mask restored when the handler raises at the block | No longer applicable: the holds are deleted. Its one remaining analogue, `run_engine`'s handler install, now reads first and installs inside the `try`, pinned by `engine-install-term` | `git grep -n -E 'pthread_sigmask\|STOP_SIGNALS\|def take\(\|signal_group' -- scripts tests` prints nothing (status 1) |
+| A pinned `left` leg (leftover `take()`), and the `finally` drain's | The leftover loop and `take()` are deleted (the grep above, and `git grep -n -i leftover -- scripts/metalfx-report/mfx.py` prints nothing). The drain that remains is pinned by `engine-exit-log` (`engine-drain-dropped`) and its bound by `engine-escaped-log` (`engine-drain-unbounded`) | the mutant lines below |
+| Correct the FIX191 runbook sentence | Met | [FIX191](FIX191.md), The proof |
+| `tests/check-metalfx-report.sh`, `tests/check-bounded-run.sh` and `scripts/test.sh` green | The two checks: met, below. `scripts/test.sh`: the orchestrator's gate | below |
+
+### The checks on the final commit
+
+RESULTS
