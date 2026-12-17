@@ -410,6 +410,32 @@ skips() {
 			}
 			return 0
 		}
+		# csub <line> <at>: the ) that closes the $( whose ( is at <at> in a
+		# double-quoted string, on the same line, its own quotes read
+		# (FIX396: "$(a "$b" | c)" is one string, not two strings and a $b
+		# between them); 0 when it does not close on that line
+		function csub(s, p, d, c, qq) {
+			d = 0
+			qq = ""
+			for (; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (qq == "\047") {
+					if (c == "\047")
+						qq = ""
+				} else if (c == "\\")
+					p++
+				else if (qq == "\"") {
+					if (c == "\"")
+						qq = ""
+				} else if (c == "\047" || c == "\"")
+					qq = c
+				else if (c == "(")
+					d++
+				else if (c == ")" && !--d)
+					return p
+			}
+			return 0
+		}
 		function isclose(s) {
 			return s ~ /^[ \t]*(fi|done|esac|\}|;;)([ \t;)]|$)/ || s ~ /;;[ \t]*$/
 		}
@@ -481,6 +507,9 @@ skips() {
 						if (c == "\\") {
 							k++
 							cur = cur substr(s, k, 1)
+						} else if (c == "$" && substr(s, k + 1, 1) == "(" && (j = csub(s, k + 1))) {
+							cur = cur substr(s, k + 1, j - k)
+							k = j
 						} else if (c == "\"")
 							q = ""
 						continue
