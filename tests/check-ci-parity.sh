@@ -238,7 +238,7 @@ skips() {
 					t = substr(t, RLENGTH + 1)
 				} else if (match(t, /^[0-9]*[<>]+&?[0-9-]*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
-				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=[^ \t\n]*[ \t]+/))
+				else if (match(t, /^[A-Za-z_][A-Za-z0-9_]*=("(\\.|[^"\\])*"|\047[^\047]*\047|[^ \t\n"\047])*[ \t]+/))
 					t = substr(t, RLENGTH + 1)
 				else
 					break
@@ -421,29 +421,56 @@ skips() {
 			}
 			return 0
 		}
-		# csub <line> <at>: the ) that closes the $( whose ( is at <at> in a
-		# double-quoted string, on the same line, its own quotes read
-		# (FIX396: "$(a "$b" | c)" is one string, not two strings and a $b
-		# between them); 0 when it does not close on that line
-		function csub(s, p, d, c, qq) {
+		# nest <line> <at> <lit>: the ) or } that closes the $( or ${ whose (
+		# or { is at <at>, on the same line, read with its own quotes and the
+		# $( ), $(( )) and ${ } in it (FIX396: "$(a "$b" | c)" is one string,
+		# not two strings and a $b between them, and so are ${x%"${x#?}"} and
+		# "${p%%"("*}"); with <lit>, a single quote in a ${ } is a plain
+		# character, as in a double-quoted string; 0 when it does not close on
+		# that line
+		function nest(s, p, lit, o, x, d, c, j) {
+			o = substr(s, p, 1)
+			x = o == "(" ? ")" : "}"
+			lit = lit && o == "{"
 			d = 0
-			qq = ""
 			for (; p <= length(s); p++) {
 				c = substr(s, p, 1)
-				if (qq == "\047") {
-					if (c == "\047")
-						qq = ""
-				} else if (c == "\\")
+				if (c == "\\")
 					p++
-				else if (qq == "\"") {
-					if (c == "\"")
-						qq = ""
-				} else if (c == "\047" || c == "\"")
-					qq = c
-				else if (c == "(")
+				else if (c == "\047" && !lit) {
+					if (!(j = index(substr(s, p + 1), "\047")))
+						return 0
+					p += j
+				} else if (c == "\"") {
+					if (!(j = dquote(s, p)))
+						return 0
+					p = j
+				} else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, lit)))
+						return 0
+					p = j
+				} else if (c == o)
 					d++
-				else if (c == ")" && !--d)
+				else if (c == x && !--d)
 					return p
+			}
+			return 0
+		}
+		# dquote <line> <at>: the " that closes the double-quoted string whose
+		# " is at <at>, on the same line, its $( ) and ${ } read by nest; 0
+		# when it does not close on that line
+		function dquote(s, p, c, j) {
+			for (p++; p <= length(s); p++) {
+				c = substr(s, p, 1)
+				if (c == "\\")
+					p++
+				else if (c == "\"")
+					return p
+				else if (c == "$" && substr(s, p + 1, 1) ~ /[({]/) {
+					if (!(j = nest(s, p + 1, 1)))
+						return 0
+					p = j
+				}
 			}
 			return 0
 		}
@@ -518,7 +545,7 @@ skips() {
 						if (c == "\\") {
 							k++
 							cur = cur substr(s, k, 1)
-						} else if (c == "$" && substr(s, k + 1, 1) == "(" && (j = csub(s, k + 1))) {
+						} else if (c == "$" && substr(s, k + 1, 1) ~ /[({]/ && (j = nest(s, k + 1, 1))) {
 							cur = cur substr(s, k + 1, j - k)
 							k = j
 						} else if (c == "\"")
@@ -541,14 +568,20 @@ skips() {
 					}
 					if (c == "#" && (cur == "" || cur ~ /[ \t\n]$/))
 						break
-					if (c == "$" && substr(s, k + 1, 1) == "{" && (j = index(substr(s, k), "}"))) {
-						cur = cur substr(s, k, j)
-						k += j - 1
+					if (c == "$" && substr(s, k + 1, 1) == "{" && ((j = nest(s, k + 1, 0)) || (j = index(substr(s, k), "}") + k - 1) >= k)) {
+						cur = cur substr(s, k, j - k + 1)
+						k = j
+						continue
+					}
+					# a here-string (<<<) is no here-document (FIX396)
+					if (c == "<" && substr(s, k + 1, 2) == "<<") {
+						cur = cur "<<<"
+						k += 2
 						continue
 					}
 					# a here-document, outside quotes and comments: its body
 					# starts on the next line
-					if (c == "<" && substr(s, k + 1, 1) == "<" && substr(s, k + 2, 1) != "<") {
+					if (c == "<" && substr(s, k + 1, 1) == "<") {
 						r = substr(s, k + 2)
 						if (hp == "" && match(r, /^-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*/)) {
 							hp = substr(r, 1, RLENGTH)
@@ -613,6 +646,8 @@ skips() {
 				print "0: a quote opened here is never closed, so the skip lines cannot be read"
 			if (hd != "")
 				print "0: a here-document (<<" hd ") is never closed, so the skip lines cannot be read"
+			if (nu)
+				print "0: a " (UK[nu] == "c" ? "case" : "( subshell") " is never closed, so the skip lines cannot be read"
 			# the functions that fail: name() { ... } with a literal failure
 			# on the level of its body
 			for (e = 2; e <= ne; e++)
@@ -1295,6 +1330,32 @@ if [ "$fail" = 0 ]; then
 	refused reqinsub "tests/check-y.sh:6:"
 	check reqsubtest 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] ) || { echo required; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
 	passes reqsubtest
+	# and its exit 1 is in no subshell when the guard is: ( [ ... ] || exit 1 )
+	check reqsubexit 'if ! command -v zz >/dev/null 2>&1; then' '	( [ "${CHECK_Y_REQUIRE:-0}" != 1 ] || exit 1 )' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused reqsubexit "tests/check-y.sh:4:"
+	# FIX396 round 1: the reader keeps its subshell and case units only while
+	# it reads the quotes right. A ${ } and a $( ) are read with their own
+	# quotes, in a double-quoted string and out of one, so a quote inside
+	# them does not flip the state: a case word ${x%"${x#?}"} left a case
+	# open, and the guard in a subshell below it counted (fail-open) ...
+	check leakcase 'x=ab' 'case ${x%"${x#?}"} in' '	a) echo "a'"'"'s" ;;' 'esac' "# the lock's grace (10 s), so" 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused leakcase "tests/check-y.sh:11:"
+	# ... "${p%%"("*}" left a subshell open, and a right guard did not count
+	check leakparen 'p=a kp=a' '[ "${p%%"("*}" = "$kp" ] || true' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes leakparen
+	# ... and "$(echo "it's")" left a quote open
+	check dqsubquote 'x="$(echo "it'"'"'s")"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes dqsubquote
+	# a quoted assignment is not read as the word after it (x="a case"
+	# opened a case), and a <<< is no here-document
+	check asgcase 'x="a case b"' 'if ! command -v zz >/dev/null 2>&1; then' '	(' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo required; exit 1; }' '	)' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	refused asgcase "tests/check-y.sh:7:"
+	check herestr 'read -r x <<< "a"' 'if ! command -v zz >/dev/null 2>&1; then' '	[ "${CHECK_Y_REQUIRE:-0}" != 1 ] || { echo "check-y: required"; exit 1; }' '	echo "check-y: skipped: no zz"' '	exit 0' 'fi'
+	passes herestr
+	# a subshell or a case still open at the end of the file is refused, as a
+	# quote or a here-document is
+	check subopen '(' 'echo "check-y: ok"'
+	refused subopen "tests/check-y.sh:0:" "is never closed"
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'
