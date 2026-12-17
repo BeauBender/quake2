@@ -724,7 +724,9 @@ EOF
 # open until the probe closes its pipe after the run: the run ends AFTER_KILL
 # after the supervisor's exit; the holder's own 30 s bound only ends a hang),
 # caller (bounded.run with a long timeout, for the shell to signal this
-# process).
+# process; its finally block prints "finally ran", so the line tells a
+# caller's signal that unwinds through it, as run() makes a TERM or HUP
+# whose handler is the default do, from one that ends the process at once).
 mk_pyprobe() {
 	cat > "$1" << 'EOF'
 import os, sys, time
@@ -773,7 +775,10 @@ elif case == "escaped":
     os.close(release)
     print("how %s, stdout %r, took %d s" % (r.how, r.stdout, int(took)))
 elif case == "caller":
-    bounded.run([st, d, "0"], timeout=600)
+    try:
+        bounded.run([st, d, "0"], timeout=600)
+    finally:
+        print("finally ran", flush=True)
 EOF
 }
 
@@ -856,7 +861,9 @@ os.execv(sys.executable, [sys.executable, "-I"] + sys.argv[1:])' "$_y_d/probe.py
 	fi
 	_y_rc=0
 	wait "$_y_c" 2> /dev/null || _y_rc=$?
-	printf 'py caller %s: status %s%s, %s\n' "$3" "$_y_rc" "$_y_h" "$(pyverdict "$_y_d")"
+	_y_f="finally not run"
+	! grep -qx 'finally ran' "$_y_d/log" || _y_f="finally ran"
+	printf 'py caller %s: status %s%s, %s, %s\n' "$3" "$_y_rc" "$_y_h" "$_y_f" "$(pyverdict "$_y_d")"
 	pyend "$_y_d"
 }
 
@@ -892,10 +899,10 @@ pyjudge() {
 		echo "py-missing(a program that is not there must raise FileNotFoundError, as Popen does)"
 	printf '%s\n' "$1" | grep -E "^py escaped: how exit, stdout 'done\\\\n', took [0-3] s, " > /dev/null ||
 		echo "py-escaped(a pipe an escaped process holds must end the read AFTER_KILL after the supervisor's exit)"
-	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-caller-TERM(a SIGTERM to the caller must stop the group, TERM first)"
-	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
-		echo "py-caller-INT(a SIGINT to the caller must stop the group, TERM first)"
+	printf '%s\n' "$1" | grep -E '^py caller TERM: status 143, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
+		echo "py-caller-TERM(a SIGTERM to the caller must unwind through its finally blocks and stop the group, TERM first)"
+	printf '%s\n' "$1" | grep -E '^py caller INT: status 130, finally ran, child got: TERM , grandchild got: TERM , left: none$' > /dev/null ||
+		echo "py-caller-INT(a SIGINT to the caller must unwind through its finally blocks and stop the group, TERM first)"
 }
 
 # pymutant <name> <expected case> <old> <new> [only | <cases>]: a copy of
@@ -2618,6 +2625,10 @@ pymutant own126-untold py-exit126 '    if rc == 126 and not _said(events, "reape
 pymutant int-unmapped py-int '    if rc > 128 and rc - 128 < signal.NSIG:' '    if rc > 128 + signal.SIGINT and rc - 128 < signal.NSIG:' int
 pymutant missing-unraised py-missing '    if rc == 125 and not _said(events, "spawned"):' '    if False:' missing
 pymutant escaped-unbounded py-escaped '                    end = time.monotonic() + AFTER_KILL' '                    end = None' escaped
+# the caller's TERM left at its default: the supervisor's parent watch still
+# stops the group, but the process ends at once, past its finally blocks
+# (review round 2, I1)
+pymutant caller-term-unhandled py-caller-TERM '                old[s] = signal.signal(s, _raise_exit)' '                pass' caller-TERM
 
 if [ -n "$fails" ]; then
 	echo "$me: failed:$fails"
@@ -2627,4 +2638,4 @@ if [ -n "$mskip" ]; then
 	echo "$me: ok (guard, probe, the supervisor cases, pyprobe; $nskip mutants made and not run: CHECK_BOUNDED_RUN_MUTANTS=0, no file they edit changed)"
 	exit 0
 fi
-echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 9 mutants)"
+echo "$me: ok (guard, $nmut mutants refused, probe, the supervisor cases and their $nsvmut mutants, pyprobe and its 10 mutants)"
