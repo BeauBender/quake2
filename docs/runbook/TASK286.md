@@ -65,7 +65,7 @@ condition re-added, `cancel-in-progress: true`, and the group renamed.
 
 Not run here. `issues` events run the default branch's copy of a workflow,
 so the experiment means nothing until this workflow is on `main`, and it is
-an outward action on the public repository. It moves to a follow-up card.
+an outward action on the public repository. It is left to TASK347 (#1356).
 Until it is run the shared group is kept.
 
 The question. One close of a card queues two runs in the group
