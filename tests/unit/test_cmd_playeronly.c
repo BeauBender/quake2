@@ -196,7 +196,7 @@ TEST(cmd_playeronly_removed_with_the_command)
    keeps its own function, which a server's line may no longer run and
    the player's still runs; and a plain add over a player-only command
    leaves it refused (unless the name is also a cvar: then
-   Cmd_AddCommand removes the command, and with it the entry, first) */
+   Cmd_AddFunction removes the command, and with it the entry, first) */
 TEST(cmd_playeronly_refused_add_still_marks)
 {
 	po_setup();

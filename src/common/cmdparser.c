@@ -950,8 +950,9 @@ Cmd_TokenizeString(char *text, qboolean macroExpand)
 	}
 }
 
-void
-Cmd_AddCommand(const char *cmd_name, xcommand_t function)
+/* links a command in: Cmd_AddCommand and Cmd_AddPlayerCommand */
+static void
+Cmd_AddFunction(const char *cmd_name, xcommand_t function)
 {
 	cmd_function_t *cmd;
 	cmd_function_t **pos;
@@ -984,6 +985,12 @@ Cmd_AddCommand(const char *cmd_name, xcommand_t function)
 	}
 	cmd->next = *pos;
 	*pos = cmd;
+}
+
+void
+Cmd_AddCommand(const char *cmd_name, xcommand_t function)
+{
+	Cmd_AddFunction(cmd_name, function);
 }
 
 /*
@@ -1070,7 +1077,7 @@ void
 Cmd_AddPlayerCommand(const char *cmd_name, xcommand_t function,
 		const char *refusal)
 {
-	Cmd_AddCommand(cmd_name, function);
+	Cmd_AddFunction(cmd_name, function);
 	Cmd_AddPlayerOnly(cmd_name, NULL, refusal);
 }
 
@@ -1114,7 +1121,7 @@ Cmd_PlayerOnlyRefusal(const char *cmd_name, const char *arg1)
  * is open to a server's line, so a command that must stay refused is
  * added again with Cmd_AddPlayerCommand. A plain Cmd_AddCommand over a
  * player-only command leaves it refused, except when the name is also a
- * cvar: Cmd_AddCommand then removes the command, and with it the entries,
+ * cvar: Cmd_AddFunction then removes the command, and with it the entries,
  * before it links the plain function.
  */
 void
