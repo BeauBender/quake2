@@ -17,9 +17,12 @@
 #  2. a registration does not name its command (and argument) as a string
 #     literal on the call's own line, so the check cannot read it;
 #  3. a function calls Cbuf_ExecutingServerText() and is not a reader line
-#     of the baseline: a refusal written inline, outside the registry. The
-#     reader lines are the registry itself and the provenance marks that
-#     refuse nothing (an alias, a bind, a cvar's value a server wrote).
+#     of the baseline, or calls it more times than its line counts: a
+#     refusal written inline, outside the registry. The reader lines are
+#     the registry itself and the provenance marks that refuse nothing (an
+#     alias, a bind, a cvar's value a server wrote). A function is named
+#     by the first name( on a line that starts at column 0, a definition
+#     on one line included, and ends at a } in column 0.
 #
 # It then copies src/ to a scratch directory, applies each mutant below to
 # the copy, requires the check to refuse it, restores the file and requires
@@ -59,7 +62,7 @@ scan() {
 
 	# one awk over every file; a failed awk is an error line, never a pass
 	if ! (cd "$1" && xargs awk '
-		FNR == 1 { incom = 0; fn = ""; intable = 0; file = FILENAME }
+		FNR == 1 { incom = 0; fn = "?"; intable = 0; file = FILENAME }
 		{
 			line = $0
 			n = length(line)
@@ -87,14 +90,23 @@ scan() {
 				}
 			}
 
-			# a definition starts at column 0: name( or type name(
-			if (code ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
-				fn = code
-				sub(/[ \t]*\(.*/, "", fn)
+			# a definition starts at column 0, and its name is the first
+			# name( on that line, so a definition on one line is its own
+			# reader; a } at column 0 ends it
+			if (code ~ /^[A-Za-z_]/ && match(code, /[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/)) {
+				fn = substr(code, RSTART, RLENGTH)
+				sub(/[ \t]*\($/, "", fn)
 			}
 
-			if (code ~ /Cbuf_ExecutingServerText[ \t]*\([ \t]*\)/) {
-				print "reader " file " " fn
+			# each call counts, so a second call in a listed reader fails
+			rest = code
+			while (match(rest, /Cbuf_ExecutingServerText[ \t]*\([ \t]*\)/)) {
+				calls[file " " fn]++
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+
+			if (code ~ /^}/) {
+				fn = "?"
 			}
 
 			# calls are indented; a declaration or definition is not
@@ -133,7 +145,8 @@ scan() {
 					intable = 0
 				}
 			}
-		}' < "${tmpd:?}/files") > "${tmpd:?}/scan"; then
+		}
+		END { for (k in calls) print "reader " k " " calls[k] }' < "${tmpd:?}/files") > "${tmpd:?}/scan"; then
 		echo "error $1: the scan failed"
 		return 0
 	fi
