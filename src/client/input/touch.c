@@ -123,7 +123,9 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	 * The floor and the scale must leave the layout inside the rectangle:
 	 * the strip's two buttons span 2.5 top and are a quarter of the height
 	 * at most; below the strip the right column and the d-pad span 3.1 b
-	 * (2 p + b) and the menu's row spans 4.1 b (the d-pad and OK).
+	 * (2 p + b); and the look zone, 0.5 w - 2 p = 0.5 w - 2.1 b, stays a
+	 * button wide, so b is at most w / 6.2 (landscape only: portrait is
+	 * laid out as it was).
 	 */
 	if (top > 0.25f * safe.h)
 	{
@@ -140,9 +142,9 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 		b = (safe.h - top) / 3.1f;
 	}
 
-	if (b > safe.w / 4.1f)
+	if (floor_pt > 0.0f && b > safe.w / 6.2f)
 	{
-		b = safe.w / 4.1f;
+		b = safe.w / 6.2f;
 	}
 
 	p = 1.05f * b;				/* the pitch of the grid */

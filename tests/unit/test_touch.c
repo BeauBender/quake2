@@ -2043,7 +2043,7 @@ TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
 				Touch_MakeLayout(&l, small[r], sc[k], swap);
 
 				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
-				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w))
+				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w - 0.001f))
 				{
 					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
 						small[r].w, small[r].h, sc[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
