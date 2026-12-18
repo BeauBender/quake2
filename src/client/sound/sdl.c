@@ -1341,15 +1341,21 @@ SDL_BackendInit(void)
 	int sndchans = (Cvar_Get("sndchannels", "2", CVAR_ARCHIVE))->value;
 	cvar_t *s_sdldriver = (Cvar_Get("s_sdldriver", "auto", CVAR_ARCHIVE));
 
+	/* A hint, not the environment: SDL copies its environment once, at
+	   its first init, and this engine never calls SDL_Quit, so a later
+	   setenv would be ignored by snd_restart. SDL_SetHint copies the
+	   value, so the cvar string need not outlive this call. */
 	if (strcmp(s_sdldriver->string, "auto") != 0)
 	{
-		/* setenv copies; putenv would keep a pointer
-		   into this function's stack frame */
-		if (setenv("SDL_AUDIODRIVER", s_sdldriver->string, 1))
+		if (!SDL_SetHint(SDL_HINT_AUDIO_DRIVER, s_sdldriver->string))
 		{
-			Com_Printf("%s: putenv is failed: %s\n",
-				__func__, strerror(errno));
+			Com_Printf("%s: SDL_SetHint is failed: %s\n",
+				__func__, SDL_GetError());
 		}
+	}
+	else
+	{
+		SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
 	}
 
 	Com_Printf("Starting SDL audio callback.\n");
