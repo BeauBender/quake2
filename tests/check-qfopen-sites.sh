@@ -54,7 +54,11 @@
 # FS_CreatePath refuses "..", Q_fopen does not). Known limit, not seen: a
 # function name defined twice in one file (under #ifdef _WIN32 / #else, say)
 # is one function to the scan, so a guard in one definition counts for an
-# open in the other; TASK294 (#1010) carries it. The last three validators
+# open in the other; TASK294 (#1010) carries it, and these two, also not
+# seen: a "\" continuation on a directive line is not joined, so the next
+# line (an #endif, say) is read as a line of its own; and a macro that
+# redefines the validator (#define FS_SafeRelativeName(x) 1) is not seen,
+# like the "= fopen" alias above. The last three validators
 # cannot be checked by text and are what a person writes down.
 # The site list is compared with the baseline in both directions: a site
 # without a line and a line without a site both fail. Needs no compiler, no

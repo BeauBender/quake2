@@ -279,3 +279,66 @@ Revert proofs, on a copy of the tree with one rule reverted at a time:
 
 `docs/runbook/INDEX.md` still says 22 self-cases; it is outside this round's
 files.
+
+## Rework round 4 (2026-12-18)
+
+`origin/main` at `80d593145` (TASK342) was merged into the branch first, with
+no rebase and no conflicts. The correctness and security passes on `9c61a62`
+each accepted with findings; this round fixes the ones the orchestrator
+chose.
+
+**Correctness I1, code after a closing `*/`.** On the line where an open
+block comment closes, the scan marked the whole line as comment, so a write
+site after the `*/` was not seen. Round 3 introduced this for a block opened
+after code (`FILE *f; /* open` then `the file */ f = fopen(x, "w");`); round
+2 had caught it. The text after the `*/` is now stripped and scanned as code,
+and a `/*` that it leaves open re-opens the block. The same change fixes
+correctness I2 and security p3 (a guard inside a comment opened on the
+closing line of an earlier one, `/* note` then `*/ /* disabled:`) and
+security N2 (`/* open it` then ` */ f = Q_fopen(x, "w");`). Three
+self-cases, one for each shape.
+
+**Security p1, a directive after a comment.** A directive was recognised
+only when the trimmed raw line started with `#`, so `/**/ #if 0` before the
+guard opened no region. It is now recognised on the line with its comments
+removed. Self-case: `CL_Record_f` with `/**/ #if 0` before the guard and
+`#endif` after it.
+
+**Correctness N1, each half of the `#if` rule.** The round-3 self-case put
+the whole guard in the region, which either half refused. There are now two
+more cases. In the first, the guard's body and `return` sit in `#if 0` and
+its `if` line does not; only the return half refuses it. The body takes the
+`Com_Printf` too: with the `return` alone in the region, the line before it
+is the `#if 0` line, which does not end a statement, so the guard fails
+without the region test. In the second, the `if` line and its `{` sit in
+`#if 0`, and an `#else` gives a bare `{` with the same body; only the if-line
+half refuses it. Any other shape with a directive between the `if` and its
+body fails `guarded()` already.
+
+**Documented, not fixed.** Both are in the script header's known limits and
+go to TASK294 (#1010):
+
+- security p2: a `\` continuation on a directive line is not joined, so the
+  line after it (an `#endif`, say) is read as a line of its own and a region
+  can be left open or shut;
+- security N3: a macro that redefines the validator
+  (`#define FS_SafeRelativeName(x) 1`) is not seen by the text scan, like
+  the `= fopen` alias already listed.
+
+`docs/runbook/INDEX.md` now says 30 self-cases, the count the check prints.
+
+Revert proofs, on a copy of the tree with one rule reverted at a time:
+
+- the closing-line scan reverted to `cm[i] = 1` for the whole line:
+  `self-case 'code after the */ of a block opened after code' was accepted`,
+  `self-case 'code after the */ of a block opened on its own line' was
+  accepted` and `self-case 'guard in a block comment reopened after a */'
+  was accepted`;
+- the directive test back on the trimmed raw line:
+  `self-case 'guard inside a #if 0 after a comment' was accepted`;
+- `ppd[r] == 0 &&` dropped from `ret()`:
+  `self-case 'the guard's return inside #if 0' was accepted`;
+- `|| ppd[i] > 0` dropped from the guard loop:
+  `self-case 'the guard's if line inside #if 0' was accepted`;
+- head: `check-qfopen-sites: ok (25 write sites, each in the baseline with
+  its validator, 30 self-cases refused)`.
