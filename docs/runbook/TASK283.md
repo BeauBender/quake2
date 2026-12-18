@@ -35,7 +35,7 @@ that builds it.
 | `src/client/cl_keyboard.c` | `Key_WriteConsoleHistory` | w | fixed-name | `console_history.txt` |
 | `src/client/cl_main.c` | `CL_Record_f` | wb | `FS_SafeRelativeName` | `record <name>` |
 | `src/client/cl_main.c` | `CL_WriteConfiguration` | w | fixed-name | `config.cfg` |
-| `src/client/cl_upscale.c` | `CL_UpscaleWriteFile` | open | engine-path | `CL_UpscaleTempPath`, exclusive create, no symlink follow |
+| `src/client/cl_upscale.c` | `CL_UpscaleWriteFile` | open | engine-path | `CL_UpscaleTempPath`, exclusive create, no symlink follow; the name comes from game data, and the callers refuse a bad one first: `CL_UpscaleNameOk` (`src/client/cl_upscale.c:62`, refuses `..` and a leading `/`; called at lines 107 and 1016), the `strstr(path, "..")` refusal (`src/client/cl_upscale_cmd.c:313`) and `FS_SafeRelativeName` (`src/client/cl_md5import.c:134`) |
 | `src/client/menu/rtpreset.c` | `RTP_SaveRows` | w | `RTP_NameOk` | `rt_preset save <name>` |
 | `src/client/refresh/gl1/metal/mgl_frame.c` | `mgl_dump_open` | open | engine-path | pin harness directory, exclusive create, no symlink follow |
 | `src/client/refresh/gl1/metal/mgl_frame.c` | `mgl_dump_open` | ? | engine-path | `fdopen` of the descriptor the `open` above made, mode `append ? "ab" : "wb"` |
@@ -69,7 +69,7 @@ Two things for a person to judge, neither baselined as a defect:
 ## The check
 
 `tests/check-qfopen-sites.sh` runs the site scan, the two-way comparison and
-the validator rule, then self-cases (seventeen since rework round 1, twenty-two since round 2, twenty-four since round 3) on a scratch copy of the files the
+the validator rule, then 30 self-cases (the full list is the script's self-case table; round 4 brought it to 30) on a scratch copy of the files the
 baseline names, each refused for its own reason: an unlisted new site, a stale
 baseline line, a mode changed from `rb` to `wb` at an unlisted site, a mode
 changed at a listed one, the validator call deleted, its result ignored, moved
