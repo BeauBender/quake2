@@ -13,7 +13,9 @@
  * something that is not a directory holds the name of a directory it
  * writes into (FIX257): the file fails, the engine goes on and nothing
  * the run made is left. And a server's download that puts such a file
- * there, with upscale_textures and import_md5 run after it.
+ * there, with upscale_textures and import_md5 run after it. And a
+ * server's line naming the command, refused by the player-only registry
+ * (TASK284) before the command reads it.
  *
  * =======================================================================
  */
@@ -572,6 +574,36 @@ TEST(upscale_cmd_usage_no_quit)
 	T_CONSOLE_HAS(UPSCALE_USAGE);
 	T_EQ_INT(cmd_text.cursize, 0);
 	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	upc_done();
+}
+
+/* a server's line (TASK284): the player-only registry refuses it before
+   the command reads it, so the refusal prints, the menu's last result
+   stays as it was and no run starts (quit is queued only when a run ends,
+   so no run is what shows it is never queued) */
+TEST(upscale_cmd_server_line_refused)
+{
+	int last;
+
+	upc_game("upcserver");
+
+	if (Cmd_Exists("upscale_textures"))
+	{
+		Cmd_RemoveCommand("upscale_textures");
+	}
+
+	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+		UPSCALE_SERVER_REFUSAL);
+	last = CL_UpscaleLast(NULL, 0);
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("upscale_textures 2 quit\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(UPSCALE_SERVER_REFUSAL);
+	T_EQ_INT(CL_UpscaleLast(NULL, 0), last);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	Cmd_RemoveCommand("upscale_textures");
+	SZ_Clear(&cmd_text);
 	upc_done();
 }
 
