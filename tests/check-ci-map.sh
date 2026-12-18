@@ -1915,7 +1915,7 @@ refused read-test-sh-dropped static "the mutants of check-require-guards.sh chan
 mut "$MAP" 'mutants check-bench.sh scripts/lib/grant*' 'mutants check-bench.sh scripts/lib/grant.c'
 refused grant-sh-read static "the mutants of check-bench.sh change or read scripts/lib/grant.sh"
 # a file added to the list is refused: a mutant that edits a check no glob names
-mut tests/check-require-guards.sh 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh"' 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-doc-links.sh"'
+mut tests/check-require-guards.sh 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh"' 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh check-doc-links.sh"'
 refused list-grew static "the mutants of check-require-guards.sh change or read tests/check-doc-links.sh"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)

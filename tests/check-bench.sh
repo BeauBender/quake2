@@ -4576,13 +4576,32 @@ mutant crc-no-range ../lib/supervise.sh '[ "${#1}" -le 10 ] && [ "$1" -le 429496
 # Last: it writes into the throwaway repository's work tree.
 mutant store-in-repo core/store.sh 'bench_outside_repo "$BENCH_STORE_ROOT" "the store (BENCH_STORE)"' ':' t_store_guard || mfail=1
 [ "$mfail" -eq 0 ] || exit 1
-# --mutant-inputs names exactly the files the mutants edit
-_me=$(sort -u "${tmp:?}/mutant-edits" | tr '\n' ' ')
-_md=$(printf '%s\n' $MUTANT_EDITS | sort -u | tr '\n' ' ')
-if [ "$_me" != "$_md" ]; then
+# --mutant-inputs names exactly the files the mutants edit. edits_listed
+# <list>: <list> is the set of files the mutants above recorded
+edits_listed() {
+	_me=$(sort -u "${tmp:?}/mutant-edits" | tr '\n' ' ')
+	# shellcheck disable=SC2086 # a list of names
+	_md=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
+	[ "$_me" = "$_md" ] && return 0
 	echo "$me: MUTANT_EDITS (--mutant-inputs) is not the set of files the mutants edit: $_md, not $_me"
+	return 1
+}
+edits_listed "$MUTANT_EDITS" || exit 1
+# the comparison itself (review round, I3): MUTANT_EDITS without core/freq.c,
+# which the frequency mutants still edit, is refused. It runs with
+# CHECK_BENCH_MUTANTS=0 too, since each mutant is still made and recorded
+# shellcheck disable=SC2086 # a list of names
+if _o=$(edits_listed "$(printf '%s\n' $MUTANT_EDITS | grep -vx core/freq.c)"); then
+	echo "$me: mutant edits-dropped: MUTANT_EDITS without core/freq.c is accepted"
 	exit 1
 fi
+case $_o in
+*"is not the set of files the mutants edit"*) echo "$me: mutant edits-dropped: caught by the list's comparison (${_o#"$me: "})" ;;
+*)
+	echo "$me: mutant edits-dropped refused, but not by the list's comparison: $_o"
+	exit 1
+	;;
+esac
 
 _ok=1
 if [ -n "$mskip" ]; then

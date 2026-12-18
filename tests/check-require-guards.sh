@@ -100,10 +100,6 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/require-guards.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 trap 'exit 1' HUP INT TERM
 
-# built here, before a run's PATH hides a tool it needs
-. scripts/lib/supervise.sh
-sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
-
 fail=0
 bad() { echo "$me: $*"; fail=1; }
 t0=$(date +%s)
@@ -147,10 +143,11 @@ printf '%s\n' \
 # MUTANT_TREES below, each in a scratch tree) and every file they read (the
 # workflow and scripts/test.sh the accounting mutants rewrite, and this
 # check). tests/check-ci-map.sh compares it with this check's "mutants" and
-# "full" globs in tests/ci-map.txt. Each tree() call records its check, and
-# the end of the run fails when the recorded set is not the cases' checks and
-# MUTANT_TREES, so the list cannot drift from the mutants.
-MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh"
+# "full" globs in tests/ci-map.txt. Each tree() call records its check; the
+# cases' trees copy the case table's checks by construction, and the end of
+# the run fails when the checks the other mutants copy are not MUTANT_TREES,
+# so the list cannot drift from the mutants.
+MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{
@@ -160,6 +157,11 @@ if [ "${1:-}" = --mutant-inputs ]; then
 	} | sort -u
 	exit 0
 fi
+
+# built here, after --mutant-inputs (which builds nothing) and before a
+# run's PATH hides a tool it needs
+. scripts/lib/supervise.sh
+sv=$(sv_path) || { echo "$me: no process supervisor"; exit 1; }
 
 while IFS='|' read -r _v _c _f _g _a; do
 	case $_v in '' | *[!A-Z0-9_]*) bad "case table: bad variable '$_v'"; continue ;; esac
@@ -588,6 +590,9 @@ while IFS='|' read -r _v _c _f _g _a; do
 	# shellcheck disable=SC2086 # the test name, or none
 	refused "print-only ($_c${_a:+ $_a}, $_f)" "$_d" "$_c" "$_f" "$_v" $_a
 done < "${tmp:?}/cases"
+# the cases' trees are the case table's checks; from here tree() records the
+# checks the other mutants copy, which MUTANT_TREES must name
+: > "${tmp:?}/trees"
 
 # t_probe_first's guard alone print-only, run as the old two-test case ran
 # it: t_freq's guard still fails, so that case accepted the mutant.
@@ -735,10 +740,27 @@ else
 	bad "mutant dollar does not apply to check-evidence.sh"
 fi
 
-# --mutant-inputs names exactly the checks the mutants copy
-_tr=$(sort -u "${tmp:?}/trees" | tr '\n' ' ')
-_td=$( { cut -d'|' -f2 "${tmp:?}/cases"; printf '%s\n' $MUTANT_TREES; } | sort -u | tr '\n' ' ')
-[ "$_tr" = "$_td" ] || bad "--mutant-inputs: the checks the mutants copy are $_tr, not $_td"
+# --mutant-inputs names exactly the checks the mutants copy. trees_listed
+# <list>: <list> is the set of checks the mutants after the cases copied
+trees_listed() {
+	_tr=$(sort -u "${tmp:?}/trees" | tr '\n' ' ')
+	# shellcheck disable=SC2086 # a list of names
+	_td=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
+	[ "$_tr" = "$_td" ] || { echo "--mutant-inputs: the checks the mutants copy are $_tr, not $_td"; return 1; }
+}
+_o=$(trees_listed "$MUTANT_TREES") || bad "$_o"
+# the comparison itself (review round, I3): MUTANT_TREES without
+# check-metal-shim.sh, whose mutant piped-while still copies it, is refused
+nmut=$((nmut + 1))
+# shellcheck disable=SC2086 # a list of names
+if _o=$(trees_listed "$(printf '%s\n' $MUTANT_TREES | grep -vx check-metal-shim.sh)"); then
+	bad "mutant trees-dropped: MUTANT_TREES without check-metal-shim.sh is accepted"
+else
+	case $_o in
+	*"the checks the mutants copy are"*) echo "$me: mutant trees-dropped refused: $_o" ;;
+	*) bad "mutant trees-dropped refused, but not by the list's comparison: $_o" ;;
+	esac
+fi
 
 t1=$(date +%s)
 if [ "$fail" -ne 0 ]; then
