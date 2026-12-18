@@ -269,3 +269,13 @@ findings. Each is answered here.
 - `tests/check-player-only-commands.sh`: `ok (5 registrations, 9 readers, 13 mutants)`.
 - `tests/check-cvar-docs.sh`: `ok`.
 - `tests/check-doc-links.sh` and `tests/check-runbook-index.sh`: `ok`.
+
+## Gate at merge
+
+The full gate failed at head 78f32fc37 in `check-unit-sanitizers`:
+`FAIL cmd_playeronly_baseline_equals_before (tests/unit/test_cmd_playeronly.c:302): check failed: f != NULL`.
+The check builds the suite in a scratch tree that held only `Makefile`,
+`src/`, `third_party/sdl3.make`, `tests/unit/` and `tests/pins/unit/`, so
+`tests/baselines/player-only-commands.txt` was missing and the test's `fopen`
+returned NULL. The check now copies that file into the tree; a missing file
+still fails (the `cp` fails under `set -e`, and the test keeps its `T_CHECK`).
