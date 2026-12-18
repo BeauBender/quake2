@@ -1583,6 +1583,103 @@ TEST(md5_mutations)
 			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired);
 }
 
+/* The parsers md5_mutations feeds mutants to. md5_mutation_covers_header
+ * compares this table with the MD5_Parse* declarations of md5.h, so a
+ * parser added to the header fails until the case above calls it and
+ * lists it here. */
+static const char *t_fz_parsers[] =
+{
+	"MD5_ParseMesh",
+	"MD5_ParseAnim"
+};
+
+/* The names of the MD5_Parse* functions md5.h declares, found in the file
+ * at path (run from the source root, as the pins are): a name at the start of
+ * a line or after the return type, followed by an opening parenthesis. */
+static int
+t_fz_header_parsers(const char *path, char names[][64], int max)
+{
+	FILE *f = fopen(path, "rb");
+	char line[512];
+	int n = 0;
+
+	if (f == NULL)
+	{
+		return -1;
+	}
+	while (fgets(line, sizeof(line), f) != NULL)
+	{
+		const char *p = line;
+
+		while ((p = strstr(p, "MD5_Parse")) != NULL)
+		{
+			size_t k = 0;
+
+			while ((p[k] >= 'A' && p[k] <= 'Z') || (p[k] >= 'a' && p[k] <= 'z')
+					|| (p[k] >= '0' && p[k] <= '9') || p[k] == '_')
+			{
+				k++;
+			}
+			if (p[k] == '(' && (p == line || p[-1] == ' ' || p[-1] == '*')
+					&& k < 64 && n < max)
+			{
+				memcpy(names[n], p, k);
+				names[n][k] = '\0';
+				n++;
+			}
+			p += k ? k : 1;
+		}
+	}
+	fclose(f);
+	return n;
+}
+
+/* A parser the header declares and the table lacks, or -1 when the header
+ * has none to read. The header's path is a parameter so the mutant below
+ * can feed a changed copy. */
+static int
+t_fz_uncovered(const char *path, char *name, size_t namelen)
+{
+	char names[16][64];
+	int n = t_fz_header_parsers(path, names, 16), i, j, missing = 0;
+
+	if (n <= 0)
+	{
+		return -1;
+	}
+	for (i = 0; i < n; i++)
+	{
+		int found = 0;
+
+		for (j = 0; j < (int)(sizeof(t_fz_parsers) / sizeof(t_fz_parsers[0])); j++)
+		{
+			found |= strcmp(names[i], t_fz_parsers[j]) == 0;
+		}
+		if (!found)
+		{
+			if (!missing)
+			{
+				snprintf(name, namelen, "%s", names[i]);
+			}
+			missing++;
+		}
+	}
+	return missing;
+}
+
+TEST(md5_mutation_covers_header)
+{
+	char name[64] = "";
+	int r = t_fz_uncovered("src/client/refresh/files/md5.h", name, sizeof(name));
+
+	if (r != 0)
+	{
+		t_fail(__FILE__, __LINE__,
+				"md5.h declares %d MD5_Parse* function(s) that md5_mutations does not exercise (first: %s); add it to t_fz_parsers and to the case",
+				r, name);
+	}
+}
+
 /* ---- the md5scale ---- */
 
 /* t_anim_text's: the root (which has a child) at half size in frame 1,
