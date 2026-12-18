@@ -700,8 +700,11 @@ The question decides TASK205, and only TASK205:
   device class, built from the measured costs (#539, RT-primary on an
   apple7 Mac and an iPhone; #249, ray-query and MetalFX costs on apple7,
   if they are kept and run), read only when a run starts. The search then
-  starts from the table's entry where one exists, which saves rounds, and
-  as now where none does. The owner also picks which of the card's two
+  times the table's entry first where one exists, and runs as now where
+  none does. As built, an entry adds one trial, which counts toward
+  neither `optimize_rounds` nor `optimize_seconds`, and never saves one; its
+  result is never worse at any cap. Saving rounds needs a search seeded
+  from the entry and designed against the measured rows, a later card. The owner also picks which of the card's two
   readings applies. Under the first, the answer covers the shipped cvar
   defaults, so TASK205 may also set defaults by device class. Under the
   second, it covers only the optimizer's first candidate, and every

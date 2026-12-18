@@ -14,8 +14,11 @@ measured cost exists and the shipped table has no row.
   no table or no entry). It is read only when a run starts.
 - **The search**: the caller copies an entry to `optinput_t.start` and sets `have_start`. `OptSearch_Init` holds
   each position to its ladder (a priority with no ladder stays at 0), and `Search` times that candidate first.
-  It then runs from the top of every ladder exactly as with no entry, and the result is the best trial, so an
-  entry changes only the order and number of the trials, never a result for the worse (round 2). With
+  It then runs from the top of every ladder exactly as with no entry, and the result is the best trial. The
+  entry's trial counts toward neither `optimize_rounds` nor `optimize_seconds` (round 3), so the search after it
+  makes every trial it makes with none, and the result is never worse at any cap. An entry adds one trial and
+  never saves one: saving rounds, the card's Goal, needs a search seeded from the entry and designed against
+  measured rows, which is left to a follow-up card. With
   `have_start` 0, or an entry at the top of every ladder, the candidates, the report and the result are what
   they were. The same inputs still give the same result.
 - **No default changes**: `r_metalfx_scale 0` already picks 1080 or 720 lines by GPU family
@@ -36,11 +39,25 @@ here, and add a test that reads the row through `OptSearch_StartFor`.
 
 ## Tests
 
-`tests/unit/test_optsearch.c`, each against a test-only table: `optsearch_start_from_table_entry` (the search
-starts from the entry, held to the ladder), `optsearch_no_entry_starts_as_today` (unknown class, no class,
-empty table and the shipped table give today's candidates), `optsearch_start_deterministic`,
-`optsearch_start_greys_nothing`. Red first (a stub returned no entry: two tests failed, `got 0, want 2`),
-then green.
+Each against a test-only table. In `tests/unit/test_optsearch.c`:
+
+- `optsearch_start_from_table_entry`: the first trial is the entry, held to the ladder.
+- `optsearch_no_entry_starts_as_today`: an unknown class, no class, an empty table and the shipped table give
+  today's candidates.
+- `optsearch_start_deterministic`.
+- `optsearch_start_when_everything_meets` and `optsearch_start_bought_back_above_settled` (round 2): the result
+  with the entry equals the one with none.
+- `optsearch_start_no_worse_under_a_cap` (round 3): a cost grid at rounds 1, 2 and 10 and at a 40 s time cap.
+- `optsearch_start_greys_nothing`.
+- `optsearch_run_start_takes_entry`: `OptSearch_SetStart` takes the class's entry.
+
+In `tests/unit/test_optimize.c`:
+
+- `optimize_run_start_takes_the_class_entry` (round 2): a run started by `optimize run` times the entry first.
+- `optimize_time_cap_leaves_the_entry_out` (round 3): the time cap leaves the entry trial's play out.
+
+The first four failed first (a stub returned no entry: two tests failed, `got 0, want 2`), then passed; the
+rounds below give the red output of the others.
 
 Follow-up (review round 2): the plan paragraph now names reading (a) of section 9 (per-class shipped defaults come with #539 and #249). `OptSearch_StartTable` counts the rows above the NULL one (round 2, N2), so a row needs no count edited.
 
@@ -79,8 +96,8 @@ The correctness review of 0983a3a found two Important defects.
   (a trial equal to the entry is looked up, not timed again). The result is the best trial, so it holds at least
   as much of each priority, highest-ranked first, as the run with no entry, and the "gave up" lines are read off
   that result. The line that says nothing is given up names the trial that met (`trial %d`), which is trial 1
-  with no entry, so that run's report is byte for byte as before. A run held to one round by `optimize_rounds`
-  spends that round on the entry, which is the entry's purpose under a cap.
+  with no entry, so that run's report is byte for byte as before. Under a round or time cap this fix still
+  ended worse; round 3 settles that.
 - **I2, the wiring test passed without the wiring.** `optsearch_run_start_takes_entry` called
   `OptSearch_SetStart` itself. `OptSearch_SetStartTable` now lets a test replace the table that
   `OptSearch_StartTable` returns (NULL puts back the shipped one), and `test_optimize.c`'s
@@ -96,3 +113,30 @@ The correctness review of 0983a3a found two Important defects.
   ```
 - **N2**: `OptSearch_StartTable` counts the rows above the NULL one instead of returning 0. The shipped table
   stays empty.
+
+## Round 3
+
+The correctness review of 35415b1 found one Important defect, I1: the entry's trial counted against
+`optimize_rounds` and `optimize_seconds`. Under the default 10 rounds an entry could end with less of a
+higher-ranked priority than no entry (559 of the reviewer's 3125 cost cases), and with no cap it always cost one
+trial more and saved none.
+
+- **The decision** (the reviewer's option 1): the entry's trial is still timed and reported, but it counts toward
+  nothing that ends the search. `Measure` leaves trial 1 out of the round count and of the seconds when
+  `OptSearch_HasEntry` says it is the entry's, and the trial arrays hold one more (`OPT_MAXTRIALS`). A run
+  (`optimize.c`) moves its time-cap reference later by the entry trial's play, from the last frame of your
+  settings to the last frame of the entry, so the clock leaves it out too. The menu's "at most N trials" counts
+  the entry's. With no entry nothing changes: the same trials, report and round count.
+- **What it buys:** nothing but the order of the trials. The result is never worse at any cap; an entry adds one
+  trial and never saves one. Saving rounds needs a seeded search designed against measured rows, a follow-up card.
+- **Red first**: `optsearch_start_no_worse_under_a_cap`, the reviewer's probe on a smaller grid (weights 0, 5 and
+  14 ms, 243 cases at each of rounds 1, 2 and 10 and at a 40 s time cap), at 35415b1:
+
+  ```
+  FAIL optsearch_start_no_worse_under_a_cap (tests/unit/test_optsearch.c:686): worse == 0: got 75, want 0
+  yq2test: 1 tests, 1 failed
+  ```
+
+  (6, 9, 39 and 21 cases by cap.) `optimize_time_cap_leaves_the_entry_out` fails with either half of the time fix
+  reverted alone (`after_top == 1: got 0, want 1`); the grid test fails with the seconds half reverted
+  (`got 21, want 0`).
