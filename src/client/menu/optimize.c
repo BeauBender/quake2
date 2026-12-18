@@ -752,6 +752,13 @@ Opt_Inputs(void)
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
 	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
+	{
+		/* TASK205: the device class's starting candidate, if the table has one; else the run starts as before */
+		int nstart;
+		const optstart_t *start = OptSearch_StartTable(&nstart);
+
+		OptSearch_SetStart(&opt_in, start, nstart);
+	}
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
 	opt_in.hdr_why = hdr.enabled ? NULL : hdr.text;

@@ -393,7 +393,8 @@ BuildRT(optsearch_t *s)
  * yet (#539 and #249 are open), so the table is empty and every run starts
  * as section 4.1 says. A row is { "<class>", { [OPT_RT] = p, ... } }: the
  * position on each ladder the first candidate takes, with its source in
- * docs/plans/settings-optimizer.md. It is read only when a run starts.
+ * docs/plans/settings-optimizer.md. The class is OptSearch_SetStart's
+ * "rt<r_rt_available>-fx<r_metalfx_modes>". It is read only when a run starts.
  */
 static const optstart_t opt_start_table[] = {
 	/* The first real row replaces this placeholder, and OptSearch_StartTable must
@@ -428,9 +429,17 @@ OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
 void
 OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n)
 {
-	(void)table;
-	(void)n;
-	in->have_start = 0;
+	char cls[32];
+	const optstart_t *e;
+
+	snprintf(cls, sizeof(cls), "rt%d-fx%d", in->rt_available ? 1 : 0, in->metalfx_modes);
+	e = OptSearch_StartFor(cls, table, n);
+	memset(in->start, 0, sizeof(in->start));
+	in->have_start = e != NULL;
+	if (e)
+	{
+		memcpy(in->start, e->pos, sizeof(in->start));
+	}
 }
 
 void

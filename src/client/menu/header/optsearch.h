@@ -163,7 +163,7 @@ int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmea
  * The starting-candidate table (TASK205, plan section 9). The shipped table
  * has no row until measured costs exist (#539, #249). StartFor is the entry
  * of a device class in a table (the tests pass their own), NULL for no class,
- * no table or no entry; the caller copies it to optinput_t when a run starts.
+ * no table or no entry; OptSearch_SetStart copies it to optinput_t when a run starts.
  */
 const optstart_t *OptSearch_StartTable(int *n);
 const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
