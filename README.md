@@ -39,8 +39,8 @@ Game data is not in this repository and is required to run anything; see
 [Build and run](#build-and-run) and
 [doc/020_installation.md](doc/020_installation.md).
 
-Gameplay, the network protocol, savegames and the game module are unchanged
-in every mode. The look is unchanged in the default setup: the stock
+Gameplay, the network protocol and savegames are unchanged in every mode,
+and no mode changes the game module, whose API is unchanged. The look is unchanged in the default setup: the stock
 renderers, and the Metal renderer with its default presentation, Stock.
 Every other look and effect below is optional.
 
@@ -107,8 +107,8 @@ it on and where it is documented; cvars are described in
   [doc/040_cvarlist.md](doc/040_cvarlist.md). Run on a Mac; see
   In progress for the iPhone.
 * **A tuning harness.** `rt_preset` saves and loads presets of the
-  ray-tracing settings and `rt_ab` toggles between a preset and your own
-  settings ([doc/050_commands.md](doc/050_commands.md)).
+  ray-tracing settings and `rt_ab` toggles between your own settings and
+  the defaults, or a preset set with `rt_preset ab` ([doc/050_commands.md](doc/050_commands.md)).
 * **A settings optimizer.** `optimize run` plays a benchmark demo and
   suggests the ray-tracing and MetalFX settings that best meet a target
   you set (`optimize_target`); `optimize undo` puts back the B side and A/B
@@ -199,9 +199,11 @@ decision. None of this is described as working.
 
 Open backlog cards. Nothing here exists yet.
 
-* Apple TV and Apple Vision Pro: a real Apple TV is not verified, and a run
-  on a headset and the immersive modes are not done
+* Apple TV: where the game data lives on a real Apple TV, and a run on one
   ([#1215](https://github.com/BeauBender/quake2/issues/1215)).
+* Apple Vision Pro: a person's check of look-and-pinch menus, a window
+  resize and typing, on the simulator or a headset
+  ([#1288](https://github.com/BeauBender/quake2/issues/1288)).
 * iPhone and iPad: touch, a controller and a run on a device ([#490](https://github.com/BeauBender/quake2/issues/490)); ray
   tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)).
 * Ray-tracing cost on modest hardware: an M1 Mac and an iPhone ([#249](https://github.com/BeauBender/quake2/issues/249),
