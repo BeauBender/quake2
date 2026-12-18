@@ -43,6 +43,7 @@ int RM_RTAO_Active(void);
 int RM_RTAO_ShowOnly(void);
 int RM_RTAO_ShowAsked(void);   /* TASK190 slice 3: Wanted and the _show cvar on, known before Frame and View (rm_rtfx_show_asked) */
 void RM_RTAO_View(const rm_view_t *view);
+void RM_RTAO_Drawn(void);
 
 /*
  * RT7's history (TASK59): RM_RTT_Reset forgets the last view on a map

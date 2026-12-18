@@ -7,8 +7,8 @@
 #
 # The build is the Makefile's own: "make ASAN=1 UBSAN=1 test", in a scratch
 # copy of Makefile, third_party/sdl3.make, src/, tests/unit/ and
-# tests/pins/unit/ (third_party/SDL3 is linked, not copied; the suite does
-# not build it), so build/, release/ and debug/ of this checkout, and the
+# tests/pins/unit/ and tests/baselines/player-only-commands.txt
+# (third_party/SDL3 is linked, not copied; the suite does not build it), so build/, release/ and debug/ of this checkout, and the
 # objects of "make test", are not touched, and no config.mk of the checkout
 # changes the flags. UPDATE_PINS= TEST_ARGS= on the make command line: it
 # never rewrites a pin and always runs the whole suite. CFLAGS, CC and the
@@ -74,6 +74,8 @@ cp third_party/sdl3.make "${tree:?}/third_party/"
 ln -s "$PWD/third_party/SDL3" "${tree:?}/third_party/SDL3"
 cp -R tests/unit "${tree:?}/tests/"
 cp -R tests/pins/unit "${tree:?}/tests/pins/"
+mkdir -p "${tree:?}/tests/baselines"
+cp tests/baselines/player-only-commands.txt "${tree:?}/tests/baselines/"
 
 jobs=$(sysctl -n hw.ncpu 2> /dev/null || nproc 2> /dev/null || echo 4)
 case $jobs in '' | *[!0-9]*) jobs=4 ;; esac
@@ -90,7 +92,7 @@ case $tmp in
 	;;
 esac
 
-ASAN_OPTIONS="halt_on_error=1:abort_on_error=1:detect_leaks=0:log_path='${tmp:?}/run/asan'"
+ASAN_OPTIONS="symbolize=0:halt_on_error=1:abort_on_error=1:detect_leaks=0:log_path='${tmp:?}/run/asan'"
 UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1:print_stacktrace=1:log_path='${tmp:?}/run/ubsan'"
 TMPDIR="${tmp:?}/run"
 export ASAN_OPTIONS UBSAN_OPTIONS TMPDIR

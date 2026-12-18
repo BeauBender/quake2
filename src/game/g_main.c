@@ -46,12 +46,12 @@ edict_t *g_edicts;
 
 /*
  * shared/rand.c needs Sys_GetRandomBytes() to seed the PRNG.
- * On Linux the Makefile links the engine with -rdynamic, so
- * the module's call binds to the engine's definition by ELF
- * preemption. This copy is the definition actually used on
- * Windows and whenever the engine symbol is not exported.
- * Gameplay randomness is not security-relevant, so it only
- * has to differ between process starts.
+ * The module always uses this copy. The Makefile builds every
+ * object with -fvisibility=hidden, so the engine's definition
+ * is not exported, and a symbol the module defines itself binds
+ * inside the module in any case. (-rdynamic on Linux would not
+ * change that.) Gameplay randomness is not security-relevant,
+ * so it only has to differ between process starts.
  */
 void
 Sys_GetRandomBytes(void *buf, size_t len)
