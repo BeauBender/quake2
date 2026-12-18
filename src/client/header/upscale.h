@@ -578,6 +578,9 @@ void CL_UpscaleShutdown(upscale_end_t how);
 /* the running run's progress lines (CL_UpscaleRunProgress): 0 when none */
 int CL_UpscaleProgress(char *out, size_t size);
 
+/* 1 while a run is under way, whoever started it */
+int CL_UpscaleRunning(void);
+
 /* ---- what the menu shows before and after a run (TASK331 slice B) ---- */
 
 /* what upscale_textures would write, for the menu's confirm page */
@@ -604,6 +607,21 @@ void CL_UpscalePlan(int factor, int force, upscale_plan_t *plan);
  * it when a file was written; "" before either.
  */
 int CL_UpscaleLast(char *out, size_t size);
+
+/*
+ * The menu's token for its own run, as the optimizer's Optimize_FromMenu:
+ * the next upscale_textures line run is the menu's, and the menu's page
+ * follows that line alone (FIX390). What it came to so far is forgotten.
+ */
+void CL_UpscaleFromMenu(void);
+
+/*
+ * 1 once the menu's line has come to an end, with what it came to in out
+ * (as CL_UpscaleLast says it: its refusal, or its run's end text); 0
+ * before it ran and while its run is under way. A later line from the
+ * console does not change it.
+ */
+int CL_UpscaleMenuLast(char *out, size_t size);
 
 /* the line CL_UpscaleLast adds to an end text when a file was written */
 #define UPSCALE_SAY_SHOW "with r_retexturing 1 they show after a vid_restart\n"

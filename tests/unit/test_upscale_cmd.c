@@ -662,6 +662,42 @@ TEST(upscale_cmd_last_text)
 	upc_done();
 }
 
+/* FIX390: the menu's page follows the menu's own line: a refused line
+   from the console after its run ended leaves the page's end text */
+TEST(upscale_cmd_menu_token)
+{
+	char text[MAX_OSPATH + 1024], end[MAX_OSPATH + 1024];
+
+	upc_two("upcmenu");
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 2");
+	T_CHECK(CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_steps();
+	T_CHECK(!CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(end, sizeof(end)), 1);
+	T_CHECK(strstr(end, "upscale_textures: 2 written, 0 skipped") == end);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, end);
+
+	/* the console's refused line: the console's text changes, the page's not */
+	upc_cmd("upscale_textures 3");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	CL_UpscaleLast(text, sizeof(text));
+	T_EQ_STR(text, UPSCALE_USAGE);
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, end);
+
+	/* the menu's own line refused: the page shows that refusal */
+	CL_UpscaleFromMenu();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_cmd("upscale_textures 3");
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_EQ_STR(text, UPSCALE_USAGE);
+	upc_done();
+}
+
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */
 TEST(upscale_cmd_long_gamedir_refusal_whole)
 {

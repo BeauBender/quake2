@@ -826,6 +826,12 @@ CL_UpscaleProgress(char *out, size_t size)
 	return 1;
 }
 
+int
+CL_UpscaleRunning(void)
+{
+	return upscale_run.state == UPSCALE_RUN_RUNNING;
+}
+
 void
 CL_UpscalePlan(int factor, int force, upscale_plan_t *plan)
 {
@@ -879,4 +885,24 @@ CL_UpscaleLast(char *out, size_t size)
 	}
 
 	return upscale_lines;
+}
+
+/* FIX390 red: today's page, the newest line (the token comes next) */
+static int upscale_menu_lines;
+
+void
+CL_UpscaleFromMenu(void)
+{
+	upscale_menu_lines = CL_UpscaleLast(NULL, 0);
+}
+
+int
+CL_UpscaleMenuLast(char *out, size_t size)
+{
+	if (CL_UpscaleRunning() || (CL_UpscaleLast(out, size) == upscale_menu_lines))
+	{
+		return 0;
+	}
+
+	return 1;
 }
