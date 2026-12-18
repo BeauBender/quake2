@@ -398,3 +398,26 @@ TEST(cbuf_executing_server_text_false_after_error_drop)
 	T_EQ_INT(src_runs, 1);
 	T_EQ_INT(src_seen, 0);
 }
+
+/* TASK207: the menu's StartGame marks the initial game start with
+   servercount -1: CL_Drop leaves the plaque raised then up, and ends
+   any other. */
+TEST(cl_drop_leaves_the_plaque_of_the_initial_game_start)
+{
+	setup();
+	cl.servercount = -1;
+	SCR_BeginLoadingPlaque();
+	T_REQUIRE(cls.disable_screen != 0);
+	CL_Drop();
+	T_EQ_INT(cls.state, ca_disconnected);
+	T_CHECK(cls.disable_screen != 0);
+
+	setup();
+	cls.disable_screen = 0;
+	cl.servercount = 7;
+	SCR_BeginLoadingPlaque();
+	T_REQUIRE(cls.disable_screen != 0);
+	CL_Drop();
+	T_EQ_INT(cls.state, ca_disconnected);
+	T_CHECK(cls.disable_screen == 0);
+}

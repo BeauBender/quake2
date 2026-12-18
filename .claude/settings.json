@@ -53,6 +53,14 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pins-prune-after-merge.sh", "timeout": 120 }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

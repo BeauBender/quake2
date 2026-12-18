@@ -3,12 +3,13 @@
 Decision record: [0014, no feature is gated on performance](../decisions/0014-no-performance-gating.md).
 Cards: TASK202 (#694, this plan), TASK203 (#695, the search and the
 `optimize` command), TASK204 (#696, the menu screen), TASK205 (#697,
-starting points per device class, waiting on the owner). Related plans:
+starting points per device class, waiting on the owner), TASK332 (#1270,
+the result screen). Related plans:
 [HDR output](hdr-output.md), [the presentation modes](presentation-modes.md)
 and [the ray-tracing design](metal-raytracing-design.md) (section 8).
 
 Status: partly built. Merged: the search and the `optimize` command (TASK203, #695) and the
-menu screen (TASK204, #696). Open: the starting points by device class (TASK205, #697) and the
+menu screen (TASK204, #696), and the result screen (TASK332, #1270, section 5.4). Open: the starting points by device class (TASK205, #697) and the
 command's follow-ups (TASK207, #718). This document itself changes no code, no pin and no default.
 Every pointer below names a file and a symbol, checked on `main` at
 `ad159234`. Line numbers are left out on purpose: they move.
@@ -103,7 +104,8 @@ trial so the choice can be revisited.
 - `optimize_seconds`: the most wall-clock seconds a run takes, the probe
   (section 3.4) included. Default `300`.
 - `optimize_warmup`: the seconds at the start of each trial whose frames
-  are left out of its statistic. Default `2`.
+  are left out of its statistic, at most the first half of the trial
+  (TASK207). Default `2`.
 - `optimize_demo`: the demo played. Default `demo1.dm2`.
 
 These defaults are proposals that TASK203 may change with a reason in its
@@ -131,7 +133,11 @@ Settled: each trial is `timedemo 1` and `demomap demo1.dm2`.
 
 Its costs, said by the command and the menu before a run starts: it ends
 the current game (`demomap` is `SV_DemoMap_f` in `src/server/sv_cmd.c`,
-which calls `SV_Map`). `timedemo` is one of the cheat cvars that
+which calls `SV_Map`), and besides the probe and the trials it plays the
+demo once more, as long as one trial, to time the player's own settings
+(section 5.2, TASK338). The time is stated as that play, not in seconds:
+before the first play neither the frame rate nor the demo's length is
+known. `timedemo` is one of the cheat cvars that
 `CL_FixCvarCheats` (`src/client/cl_main.c`) puts back to `0` when
 `CS_MAXCLIENTS` is neither empty nor `1`; the pin harness's `timedemo`
 runs of `demo1.dm2` show that it holds there.
@@ -152,7 +158,8 @@ differs outside one, and every pin stays the same):
   (`src/backends/unix/system.c`), handed to
   `src/client/menu/optimize.c`. It keeps the differences between
   consecutive frames in a fixed array (no allocation per frame) and drops
-  those inside the first `optimize_warmup` seconds.
+  those inside the first `optimize_warmup` seconds, or the first half of
+  the trial when that is shorter (TASK207).
 - In `CL_Disconnect`, beside the timedemo line: the trial's end.
 
 ### 3.3 The presented rate and the cost hints, without `ref.h`
@@ -173,13 +180,15 @@ precedents: `r_rt_available` (`RM_RTG_Frame`, put back when written),
 uses the same pattern, with three names this plan confirms:
 
 - `optimize_state`, set by the client (`optimize.c`), read only, put back
-  when written: `0` no run, `1` a timed trial, `2` the probe. The renderer
+  when written: `0` no run, `1` a timed play (a trial, or the player's
+  own settings, TASK338), `2` the probe. The renderer
   reads it; it changes nothing in the renderer while `0`.
 - `metal_presented`, set by `ref_metal` in `RI_EndFrame` while
   `optimize_state` is not `0`: the frames presented since the renderer
   started (`rmb_rate_counts`' frames less those without a drawable), read
-  only. `optimize.c` reads it after the warm-up and at the trial's end, and
-  divides the difference by its own `Sys_Microseconds` time.
+  only. `optimize.c` reads it with each frame it counts, and takes the rate
+  over the same frames as the frame times, by its own `Sys_Microseconds`
+  time.
 - `metal_rt_cost`, set by `ref_metal` while `optimize_state` is `2`: the
   mean GPU time of each ray-traced pass so far in the probe, as
   `shadows=<ms> sun=<ms> ao=<ms> water=<ms>`. The per-pass GPU times are
@@ -486,8 +495,21 @@ the cvar's value).
 2. Say that the benchmark ends the current game.
 3. Save the B side and A/B state as they are (section 6). Save the
    player's values as the preset `before-optimize`.
-4. Play the probe (section 3.4), then the trials, each with its candidate
-   published as the B side.
+4. Play the probe (section 3.4), then the player's own settings, then the
+   trials, each with its candidate published as the B side. The player's
+   settings (TASK338) are side A, the settings keep replaces and the
+   result screen's "before" column reads: they are published as B with no
+   candidate, so a value a preset may not hold plays as the row's default,
+   as the list reads it. They play after the probe, so the probe's
+   start-of-process slow level stays out of their time, with
+   `optimize_state 1`, and are measured as a trial is (`Opt_Measure`: the
+   frame check against the probe, the warm-up, the statistic and the
+   presented rate). Their time counts in the time cap with the probe's
+   (`probe_seconds`); they are no trial, so `optimize_rounds` counts the
+   trials only. A failure in that play is handled as a failed probe: no
+   trial, B and the A/B state put back. The console prints their line
+   (`your settings: stat ...: meets` or `misses`), and the report starts
+   with it.
 5. At the end: save the result as the preset `name` (default `optimized`),
    make it the B side with `rt_ab` on B, print the report, and set
    `optimize_state 0`.
@@ -496,18 +518,80 @@ the cvar's value).
 
 `optimize cancel`, or a trial that fails, stops the run. It puts back the
 B side and A/B state saved in step 3, sets `optimize_state 0`, and says
-why. A trial fails when:
+why. The probe or a trial fails when:
 
 - the demo is missing (`demomap` brings no frame within the time cap);
 - the renderer changed (`vid_renderer` is not `metal`, or a `vid_restart`
   happened in the run);
-- a disconnect came before the demo's end (fewer frames than the probe
-  drew);
+- the demo did not reach its end marker: the file ends early, or a
+  disconnect came first (a trial with well under the probe's frames also
+  counts as one);
+- an error was raised while the demo started;
 - the time cap ended it.
 
 A failure after at least one trial reports the best result so far, and
 saves it only when one met the target or a closest result exists. A run
 never leaves a candidate on the B side.
+
+### 5.4 The result screen (TASK332)
+
+A run started from the menu ends on a screen, not at the console
+(`M_Menu_OptimizeResult_f` in `src/client/menu/videomenu.c`; its texts
+are pure, `VidRules_OptimizeText`, `VidRules_OptimizeChanges` and
+`VidRules_OptimizeChoice` in `vidrules.c`, tested in
+`tests/unit/test_vidrules.c`).
+
+- **When it opens.** The menu's run button calls `Optimize_FromMenu`
+  before it queues `optimize run`, so the next run is the menu's. The
+  benchmark ends in `CL_Disconnect` (`cl_network.c`), which calls
+  `Optimize_DemoEnd` and then `M_ForceMenuOff`, so a screen pushed there
+  would close at once. `Opt_End` (`optimize.c`) records how the run ended
+  and marks the screen due; the next `Optimize_Tick` (`CL_Frame`, after
+  `Cbuf_Execute`, in every connection state) calls the show hook that
+  `M_Init` set. A refusal of the menu's run, a failure and a cancel open
+  the same screen with the reason; a failure that had trials also names
+  the preset its closest result was saved as. A console run opens nothing.
+- **What it shows.** The target and whether it was met; the player's own
+  settings' statistic, timed before the first trial (section 5.2, step 4;
+  TASK338), as "before" and the result's, each as a frame time and a
+  rate. When the player's settings meet the target by the search's own
+  rule (the statistic at most the target), the "before" line says so,
+  the screen says that no change is recommended, and the cursor starts
+  on "go back"; keep stays live, for a result can meet the target too and
+  keep more of the ranked settings (section 4.1). Then each preset row the result changes, by its menu label,
+  with the player's value and the result's as the menu names them
+  (on/off, a choice's step, a value's format; the MetalFX scaler and
+  scale as Video options names them, "MetalFX scaler", "auto" to "full"),
+  or "nothing to change". The rows are taken when the result is published
+  and again at each "review": A as `PublishSet` reads it (a value a preset
+  may not hold is the row's default), B as published.
+- **The choices.** "keep the result" writes the result's own rows (those
+  the optimizer turned) as B shows them, as `rt_preset load <name>` would,
+  but leaves every other row as it is now, which may differ from the file
+  after a later change (`RTPreset_LoadSet`), and then puts back the B side
+  and A/B state from before the run; "flip before / after" is
+  `rt_ab`; "go back" puts back the B side and A/B state from before the
+  run (`Optimize_Choose`). The screen says which side is in use. Every
+  way out but keep (Esc, the console, a disconnect, a new menu stack) runs
+  the screen's close hook, which goes back. Nothing writes a setting but
+  keep. A quit with the screen open keeps nothing: `r_rt_ab` is not
+  archived and A was never written.
+- **During a run.** A line at the top left of the 3D view gives the
+  trial, the cap and how to cancel, drawn alike in the probe and every
+  trial; in the play of the player's settings it has as many lines as in
+  a trial, which pays the same for it. During the menu's run Esc opens the main menu with this screen
+  over it, showing the same and "cancel the run" (`Optimize_MenuRunning`);
+  during a console run only the main menu, for the screen's close hook at
+  the run's end would take that run's result off B.
+- **Opening it again.** "review" on the optimizer's page opens it while
+  a run has ended (`have_ended`), and puts the result on B again unless
+  it was kept. The last result is held in memory only, not written: the
+  B side it flips is not saved over a restart either (`RTPreset_Init`
+  starts on A), and `rt_preset load <name>` still accepts it then. A
+  menu stack that is full refuses the screen; it is then not open, and
+  the result is taken off B again.
+- **The console** prints the same lines as before, and the line of the
+  player's settings (section 5.2, step 4).
 
 ## 6. Applying the result without overwriting the player's settings
 
@@ -532,8 +616,11 @@ The optimizer:
   unchanged. A trial's candidate is never written to a tuning cvar.
 - **Saves the result as a named preset** in the `rt_preset save` format,
   and makes it B. The player flips A and B with `rt_ab`. That is the A/B.
-- **Accepting is the player's own `rt_preset load <name>`.** The optimizer
-  never calls it.
+- **Accepting is the player's own choice.** The optimizer page's accept
+  is `rt_preset load <name>`. On the result screen (section 5.4), only
+  "keep the result" writes a setting, and it writes only the result's own
+  rows as B shows them (`RTPreset_LoadSet`); every other row stays as it
+  is.
 - **The undo.** `optimize undo` puts back the B side and A/B state from
   before the last run. The preset `before-optimize` (step 3) holds the
   player's values as they were, so `rt_preset load before-optimize` undoes
@@ -633,8 +720,10 @@ The question decides TASK205, and only TASK205:
 | Stage | Card | Files | Tests | Acceptance |
 |---|---|---|---|---|
 | 1. The search and the command | TASK203 (#695) | `src/client/menu/optsearch.c`, `header/optsearch.h` (new: the pure search); `src/client/menu/optimize.c` (new: the command, the cvars, the trials); `rtpreset.c` and `header/vidrules.h` (publish a given set as B; save a given set); `vidrules.c` (`r_metalfx_scale` as a preset row); `rm_fxscene.c` (`r_metalfx_scale` through `RM_Effect`); `rm_main.c` (`metal_presented`, `metal_rt_cost`); `cl_view.c`, `cl_network.c` (one call each, only while a run is on); `menu.c` (the init beside `RTPreset_Init`); `Makefile` (the client and `TEST_OBJS`, beside `rtpreset.o` and `vidrules.o`, against `tests/unit/stub_client.c`); `doc/040_cvarlist.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_optsearch.c`, `test_optimize.c` (new), `test_rtpreset.c` (the row list), `test_vidrules.c` (the tuning item count grows by one, for the `r_metalfx_scale` row), pins in `tests/pins/unit/`: meeting the target keeps the most of the highest-ranked; missing gives up the lowest first, the dearest step first by the hints; nothing meets gives the closest with its limit line; the first candidate meeting the target ends the run at one round; a `resolution` step below 1 forces `r_metalfx` to 1 and a candidate is looked up by its coupled values; the worked trace of section 4.2 gives its ten rows; a trial passes when `stat <= target`; deterministic run twice; each cap stops with the best so far; warm-up frames are left out; a false capability is never tried and the report says why; under each presentation (Enhanced, Retro and Ray traced) the rows of its table are left untried with the reason "set by the presentation", Ray traced's being `r_rt_direct` 1, `r_rt_shadows`, `r_rt_sun` and `r_rt_ao` 0 and `r_rt_water` 1; cancel and each failure put back B and A/B, and no tuning cvar is written; a preset without the `r_metalfx_scale` line loads as before | the tests first and failing; one manual run on a bare-metal Mac with the report's lines in `docs/runbook/TASK203.md` and A unchanged; every pin unchanged; no frame rate is a criterion |
-| 2. The menu | TASK204 (#696) | `src/client/menu/videomenu.c` (the Optimize screen and its entry under Video options); `vidrules.c`, `header/vidrules.h` (its rules) | `tests/unit/test_vidrules.c`: each item's rule; a false capability greys its priority with its reason; another renderer greys every item with "the optimizer turns the Metal renderer's settings"; run greyed during a run, cancel when none; review, save, flip and accept greyed until a result exists; the item count is the same under every renderer and capability | a manual walk on a bare-metal Mac: rank, set a target, run, cancel, run again, review, flip A and B, save under a name, accept; console lines in its runbook, no frames committed; A unchanged before accept |
+| 2. The menu | TASK204 (#696) | `src/client/menu/videomenu.c` (the Optimize screen and its entry under Video options); `vidrules.c`, `header/vidrules.h` (its rules) | `tests/unit/test_vidrules.c`: each item's rule; a false capability greys its priority with its reason; another renderer greys every item with "the optimizer turns the Metal renderer's settings"; run greyed during a run, cancel when none; save, flip and accept greyed until a result exists, and review until a run has ended (live after any end since TASK332); the item count is the same under every renderer and capability | a manual walk on a bare-metal Mac: rank, set a target, run, cancel, run again, review, flip A and B, save under a name, accept; console lines in its runbook, no frames committed; A unchanged before accept |
 | 3. Starting points per device class | TASK205 (#697) | waits on section 9; if the answer is yes: the table in `optsearch.c` or a data file beside it, its source rows here | `tests/unit/test_optsearch.c`: with an entry the search starts from it; without one as before; the same inputs give the same result | the owner's answer recorded in the card and this plan first; nothing greyed or hidden by device class |
+| 4. The result screen | TASK332 (#1270) | `src/client/menu/optimize.c` (how a run ended, `Optimize_View`, `Optimize_Choose`, `Optimize_MenuRunning`); `videomenu.c` (`M_Menu_OptimizeResult_f`); `vidrules.c`, `header/vidrules.h` (its texts, the rows it changes, its items); `rtpreset.c` (`RTPreset_LoadSet`, keep's write of the result's rows); `header/qmenu.h` (`M_GetActiveMenu`); `header/optsearch.h` (`Optimize_MenuRunning`); `menu.c` (the screen over the main menu during the menu's run); `cl_screen.c` (the in-run line); `doc/030_configuration.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_vidrules.c`: the lines of each outcome, a failed run naming the preset it saved, the changed rows by their Video options names, a value past the steps or too large for an int shown as it is, the four items; `tests/unit/test_optimize.c`: the menu's run shows its screen on the next tick and a console run does not, back and keep and open, keep after a later review leaving a row the player changed, before read as B reads it; `tests/menu/`: the screen's items and close hook, a refused push, the screen over the main menu only for the menu's run | the tests first and failing; a run from the menu on a Mac ends on the screen, flip shows the difference, back puts back B, keep writes the result's rows; console lines and what was seen in `docs/runbook/TASK332.md` |
+| 5. "Before" is the player's settings | TASK338 (#1282) | `src/client/menu/optimize.c` (the play of the player's settings after the probe, `Opt_Measure` shared with the trials, its time in `probe_seconds`, its console and report line); `vidrules.c`, `header/vidrules.h` (the "before" line, no change recommended, `VidRules_OptimizeCursor`, the run item's text and `VIDOPT_ARMED`); `videomenu.c` (the warning and the cursor); `header/optsearch.h` (the `probe_seconds` comment); `doc/030_configuration.md`, `doc/040_cvarlist.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_optimize.c`: the player's settings timed after the probe and measured as a trial, not counted as one, a failure there putting back B, the time cap counting it, the report naming it, meeting the target; `tests/unit/test_vidrules.c`: the "before" line, no change recommended (equal meets, a hundredth over misses, none timed claims nothing, after a keep), the running texts, the run item's text and the warning (at most 76 characters), the cursor; `tests/menu/`: the warning, the cursor, the screen in 19 rows with the player's settings meeting the target | the tests first and failing; `docs/runbook/TASK338.md` |
 
 Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.

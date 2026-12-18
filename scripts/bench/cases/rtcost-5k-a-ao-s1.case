@@ -5,8 +5,8 @@
 # between frames, so the figures compare only within one window.
 adapter=quake2
 description=TASK243: configuration A, AO at full size, r_rt_stage 1
-targets=client game ref_metal
-settings=renderer=metal size=2560x1440 fullscreen=1 hidpi=1 vsync=1 seed=1 pace=timedemo seconds=30 skip=60 env.MTL_GPU_TIME=1 cvar.r_rt_stats=2 cvar.metal_stats=2 scenario=rt-ao cvar.r_metalfx=2 cvar.r_rt_ao_scale=1 cvar.r_rt_stage=1
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 hidpi=1 vsync=1 seed=1 pace=timedemo seconds=30 skip=60 env.MTL_GPU_TIME=1 cvar.r_rt_stats=2 cvar.metal_stats=2 scenario=rt-ao cvar.r_metalfx=2 cvar.r_rt_ao_scale=1 cvar.r_rt_stage=1
 requires=physical-gpu raytracing metalfx
 runs=3
 warmup=0
