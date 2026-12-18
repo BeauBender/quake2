@@ -45,3 +45,26 @@ animations): 0.18 s in the normal build, 1.9 s with `ASAN=1 UBSAN=1`.
   `ERROR: AddressSanitizer: heap-buffer-overflow ... READ of size 1 ... #0 in MD5_Next md5.c:162 #1 MD5_ExpectEof md5.c:357 #2 MD5_ReadAnimation md5.c:1147 #3 MD5_ParseAnim ... #4 t_fz_check_anim test_md5.c:1485 #5 md5_mutations`
 - **Suites.** `make test` and `make ASAN=1 UBSAN=1 test`: 626 tests, 0 failed.
 - **Findings.** The fuzz case found no defect in `md5.c`.
+
+## Round after main
+
+Main brought in `MD5_ParseScale` (TASK270), which `md5_mutations` did not
+call, so criterion 2 no longer held.
+
+- **Tripwire.** `md5_mutation_covers_header` reads
+  `src/client/refresh/files/md5.h` at run time (relative to the source root,
+  the working directory of `make test` and of the scratch tree of
+  `tests/check-unit-sanitizers.sh`, which copies `src/`) and compares each
+  declared `MD5_Parse*` name with `t_fz_parsers`, the case's own table of
+  mutated parsers. A declared parser the table lacks fails the test. Shown at
+  the old head, it failed with `md5.h declares 1 MD5_Parse* function(s) that
+  md5_mutations does not exercise (first: MD5_ParseScale)`. With a fake
+  `MD5_ParseFoo` declaration added to the header (not committed) it failed the
+  same way, naming `MD5_ParseFoo`.
+- **Scale family.** `md5_mutations` now also makes 100,000 mutants of the
+  md5scale text (one to six edits each, the same generator and fixed seed
+  stream, run after the mesh and animation families) for the plain
+  animation and feeds them to `MD5_ParseScale`. A refusal leaves the result
+  zeroed with a NUL-terminated reason. An accepted scale has the animation's
+  frame and joint counts and every value finite from 0 to `MD5_MAX_SCALE`.
+  The run asserts it accepted some (4,467 of 100,000).
