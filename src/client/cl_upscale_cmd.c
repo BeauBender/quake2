@@ -503,12 +503,16 @@ typedef struct
 	unsigned table[256];
 	upscale_gitcache_t git;
 	int quit, supported;
+	int menu;	/* the menu's run (CL_UpscaleFromMenu) */
 } upscale_cmd_run_t;
 
 static upscale_run_t upscale_run;
 static upscale_cmd_run_t upscale_cur;
 static int upscale_lines;	/* upscale_textures lines run (CL_UpscaleLast) */
 static char upscale_last[MAX_OSPATH + 1024];	/* what the last one came to */
+static int upscale_menu_next;	/* CL_UpscaleFromMenu: the next line is the menu's */
+static int upscale_menu_ended;	/* the menu's line came to upscale_menu_last */
+static char upscale_menu_last[sizeof(upscale_last)];
 static int upscale_step_ms = UPSCALE_STEP_MS;	/* the tests set 0: one file a step */
 
 static int
@@ -541,6 +545,14 @@ CL_UpscaleRunOne(void *ctx, int i, size_t *bytes)
 	return UPSCALE_REFUSED;
 }
 
+/* the menu's line came to what the last line came to */
+static void
+CL_UpscaleMenuEnd(void)
+{
+	Q_strlcpy(upscale_menu_last, upscale_last, sizeof(upscale_menu_last));
+	upscale_menu_ended = 1;
+}
+
 /* the run ended: its backend's objects go, the end text, then quit */
 static void
 CL_UpscaleRunEnded(void *ctx)
@@ -571,6 +583,12 @@ CL_UpscaleRunEnded(void *ctx)
 	/* after the end text, which stays whole: a cut falls in these */
 	Q_strlcat(upscale_last, upscale_fallback, sizeof(upscale_last));
 	Q_strlcat(upscale_last, upscale_first, sizeof(upscale_last));
+
+	if (cur->menu)
+	{
+		cur->menu = 0;
+		CL_UpscaleMenuEnd();
+	}
 
 	/* quitting already: nothing to queue */
 	if (cur->quit && (upscale_run.how != UPSCALE_END_QUIT))
@@ -650,7 +668,8 @@ CL_UpscaleSources(strlist_t *sources, upscale_count_t *n)
  * (CL_UpscaleTick).
  */
 static int
-CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
+CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit,
+		int menu)
 {
 	const char *colormap = "pics/colormap.pcx";
 	const unsigned char *palette;
@@ -743,6 +762,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	memset(&n, 0, sizeof(n));
 	memset(&upscale_cur.git, 0, sizeof(upscale_cur.git));
 	upscale_cur.quit = quit;
+	upscale_cur.menu = menu;
 	upscale_cur.supported = supported;
 	CL_UpscaleSources(&upscale_cur.sources, &n);
 	CL_UpscaleWorldNow(&world);
@@ -757,6 +777,14 @@ CL_UpscaleTextures_f(void)
 	const char *argv[5];
 	upscale_backend_t backend;
 	int argc, factor, force, quit, k;
+	/* a server's line never takes or clears the mark: it is not the menu's */
+	const int server = Cbuf_ExecutingServerText();
+	const int menu = upscale_menu_next && !server;
+
+	if (!server)
+	{
+		upscale_menu_next = 0;
+	}
 
 	argc = Cmd_Argc();
 	upscale_lines++;
@@ -771,13 +799,17 @@ CL_UpscaleTextures_f(void)
 		!CL_UpscaleParseArgs(argc, argv, &factor, &backend, &force, &quit))
 	{
 		CL_UpscaleRefuse(UPSCALE_USAGE);
-		return;
 	}
-
 	/* a run that does not start ends at once: quit is not left waiting */
-	if (!CL_UpscaleStart(factor, backend, force, quit) && quit)
+	else if (!CL_UpscaleStart(factor, backend, force, quit, menu) && quit)
 	{
 		Cbuf_AddText("quit\n");
+	}
+
+	/* the menu's line that left no run of its own going has come to its end */
+	if (menu && !(CL_UpscaleRunning() && upscale_cur.menu))
+	{
+		CL_UpscaleMenuEnd();
 	}
 }
 
@@ -824,6 +856,12 @@ CL_UpscaleProgress(char *out, size_t size)
 	CL_UpscaleRunProgress(&upscale_run, Sys_Milliseconds(), out, size);
 
 	return 1;
+}
+
+int
+CL_UpscaleRunning(void)
+{
+	return upscale_run.state == UPSCALE_RUN_RUNNING;
 }
 
 void
@@ -879,4 +917,24 @@ CL_UpscaleLast(char *out, size_t size)
 	}
 
 	return upscale_lines;
+}
+
+
+void
+CL_UpscaleFromMenu(void)
+{
+	upscale_menu_next = 1;
+	upscale_menu_ended = 0;
+	upscale_menu_last[0] = '\0';
+}
+
+int
+CL_UpscaleMenuLast(char *out, size_t size)
+{
+	if (out)
+	{
+		Q_strlcpy(out, upscale_menu_ended ? upscale_menu_last : "", size);
+	}
+
+	return upscale_menu_ended;
 }
