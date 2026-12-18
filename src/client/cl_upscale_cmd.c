@@ -545,7 +545,6 @@ CL_UpscaleRunOne(void *ctx, int i, size_t *bytes)
 	return UPSCALE_REFUSED;
 }
 
-/* the run ended: its backend's objects go, the end text, then quit */
 /* the menu's line came to what the last line came to */
 static void
 CL_UpscaleMenuEnd(void)
@@ -554,6 +553,7 @@ CL_UpscaleMenuEnd(void)
 	upscale_menu_ended = 1;
 }
 
+/* the run ended: its backend's objects go, the end text, then quit */
 static void
 CL_UpscaleRunEnded(void *ctx)
 {
@@ -777,9 +777,15 @@ CL_UpscaleTextures_f(void)
 	const char *argv[5];
 	upscale_backend_t backend;
 	int argc, factor, force, quit, k;
-	const int menu = upscale_menu_next;
+	/* a server's line never takes or clears the mark: it is not the menu's */
+	const int server = Cbuf_ExecutingServerText();
+	const int menu = upscale_menu_next && !server;
 
-	upscale_menu_next = 0;
+	if (!server)
+	{
+		upscale_menu_next = 0;
+	}
+
 	argc = Cmd_Argc();
 	upscale_lines++;
 	upscale_last[0] = '\0';
