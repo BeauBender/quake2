@@ -1128,6 +1128,7 @@ test_duo_viewports(void)
 		{ 0, 47, 669, 884, 2007, 2853, 0, 141, 0, 60, 2007, 2652 },      /* inner, portrait */
 		{ 47, 0, 872, 649, 2853, 2007, 141, 0, 96, 60, 2616, 1947 },     /* inner, landscape, status bar right */
 		{ 4.33f, 47, 645.67f, 884, 2007, 2853, 13, 141, 57, 60, 1937, 2652 }, /* every side its own */
+		{ 0, 0, 382, 644, 1398, 2034, 0, 0, 252, 102, 1146, 1932 },      /* outer, portrait, as UIKit gives it (FIX209): right 84 points, the frame stops short of the window's right */
 	};
 	size_t i;
 
@@ -5666,6 +5667,45 @@ test_weapon(void)
 	}
 }
 
+/* room of the ring held for a later draw (FIX357): at the limit and one over, what the others then find, and given back */
+static void
+test_ring_hold(void)
+{
+	mtl_ring_t r;
+	size_t held = 0;
+
+	r.size = 4096;
+	r.used = 0;
+	CHECK(!rm_ring_hold(&r, &held, 3073, 1024) && (held == 0) && (r.size == 4096));
+	CHECK(rm_ring_hold(&r, &held, 3072, 1024) && (held == 3072) && (r.size == 1024) && (r.used == 0));
+	/* the others have what was kept, and no more */
+	CHECK((mtl_ring_alloc(&r, 1) == 0) && (mtl_ring_alloc(&r, 769) == -1) && (mtl_ring_alloc(&r, 768) == 256));
+	CHECK(!rm_ring_hold(&r, &held, 256, 0));
+	rm_ring_release(&r, &held, 3072);
+	CHECK((held == 0) && (r.size == 4096) && (mtl_ring_alloc(&r, 3072) == 1024));
+
+	/* the next region starts on the alignment, so a byte in use costs 256, and a hold is in whole steps of them */
+	r.size = 4096;
+	r.used = 1;
+	CHECK(!rm_ring_hold(&r, &held, 3584, 257));
+	CHECK(!rm_ring_hold(&r, &held, 3841, 0) && rm_ring_hold(&r, &held, 3585, 0) && (held == 3840) && (r.size == 256));
+	/* more than is held gives back what is held, never a ring over its size */
+	rm_ring_release(&r, &held, (size_t)-1);
+	CHECK((held == 0) && (r.size == 4096));
+	rm_ring_release(&r, &held, 256);
+	CHECK((held == 0) && (r.size == 4096));
+
+	/* no wrap: a size no ring has, a keep over the ring, a ring that is full */
+	CHECK(!rm_ring_hold(&r, &held, (size_t)-1, 0) && !rm_ring_hold(&r, &held, 1, (size_t)-1) && !rm_ring_hold(&r, &held, 0, 0));
+	r.used = 4096;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	r.size = 4000;
+	r.used = 3900;
+	CHECK(!rm_ring_hold(&r, &held, 1, 0) && (held == 0));
+	/* over twice what the rest of a frame was measured to take (docs/runbook/FIX357.md), in whole regions */
+	CHECK(RMB_RING_KEEP % MTL_RING_ALIGN == 0 && RMB_RING_KEEP < RMB_RING_BYTES && RMB_RING_KEEP >= (2u << 20));
+}
+
 /* the per-entity regions of the frame ring: the layout of two models, and the oversized counts refused */
 static void
 test_alias_region(void)
@@ -8895,6 +8935,24 @@ test_hdr_tonemap(void)
 	CHECK(!strcmp(line, "ref_metal: hdr: peak 3.20 in force (r_hdr_peak 40.00, headroom 3.20)"));
 	CHECK(!rm_hdr_peak_line(4.0f, 3.2f, small, sizeof(small)) && small[0] == '\0');
 
+	/*
+	 * FIX259: the potential headroom a display reports (UIScreen on iOS) as r_hdr_headroom's text: a
+	 * reading above 1 is published as it is (the menu turns HDR on), exactly 1 as 1 (greyed, no extended
+	 * range), none, below 0 or not finite as -1 (greyed, unavailable)
+	 */
+	CHECK(rm_hdr_headroom_value(2.0f) == 2.0f);
+	CHECK(rm_hdr_headroom_value(1.0f) == 1.0f);
+	CHECK(rm_hdr_headroom_value(0.0f) == 0.0f);
+	CHECK(rm_hdr_headroom_value(-1.0f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-0.5f) == -1.0f);
+	CHECK(rm_hdr_headroom_value(NAN) == -1.0f);
+	CHECK(rm_hdr_headroom_value(INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_value(-INFINITY) == -1.0f);
+	CHECK(rm_hdr_headroom_text(3.2f, line, sizeof(line)) && !strcmp(line, "3.2"));
+	CHECK(rm_hdr_headroom_text(1.0f, line, sizeof(line)) && !strcmp(line, "1"));
+	CHECK(rm_hdr_headroom_text(NAN, line, sizeof(line)) && !strcmp(line, "-1"));
+	CHECK(!rm_hdr_headroom_text(3.2f, small, 3) && small[0] == '\0');
+
 	/* metal_hdr_probe: float16 from its bits, and its line */
 	CHECK(rm_hdr_half(0x3c00) == 1.0f);
 	CHECK(rm_hdr_half(0x4000) == 2.0f);
@@ -9109,6 +9167,7 @@ main(void)
 	test_alias_emit();
 	test_alias_cull();
 	test_weapon();
+	test_ring_hold();
 	test_alias_region();
 	test_md2_check();
 	test_md2_regions();

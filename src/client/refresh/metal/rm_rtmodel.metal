@@ -63,6 +63,8 @@ struct rm_rtm_params
 	uint pad1;
 };
 
+static_assert(sizeof(rm_rtm_params) == 80, "rm_rtm_params_t's 80 bytes");
+
 /* the counts, one word each (rmb_rtmodel.m's RMB_RTM_COUNTS): the model pixels traced, their shadow rays, their sky, sun and bounce rays */
 enum
 {

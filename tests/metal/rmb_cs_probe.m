@@ -15,7 +15,9 @@
  * supplies the ledger and rm_metalfx.c the MetalFX helpers (and both
  * are linked with what the other host tests link them with). A
  * standalone CAMetalLayer is set up as rmb_attach does (rmb_attach itself
- * runs on it), no window and no game data. With no Metal device the probe
+ * runs on it), no window and no game data. It also holds metal_hud's
+ * rmb_hud_set and rmb_detach to the layer's developerHUDProperties (TASK334,
+ * hud_case). With no Metal device the probe
  * prints one skip line and passes.
  *
  * Built and run by tests/check-ref-metal.sh on any Darwin (with the
@@ -871,6 +873,57 @@ run(const char *name, CGColorSpaceRef initial, int counted)
 	CGColorSpaceRelease(at_attach);
 }
 
+/* the HUD's mode on <layer>: NULL when the layer has no developerHUDProperties */
+static NSString *
+hud_mode(CAMetalLayer *layer)
+{
+	NSDictionary *d = layer.developerHUDProperties;
+
+	return d ? d[@"mode"] : nil;
+}
+
+/*
+ * metal_hud (TASK334): rmb_hud_set, rmb_hud_apply and rmb_detach. The HUD
+ * is put on the layer at attach and live, turned off at detach only when
+ * it was turned on here, and asked for again at the next attach; a layer
+ * whose HUD was set elsewhere (MTL_HUD_ENABLED, stood in for by a layer
+ * preset to mode default) is left alone while metal_hud stays 0.
+ */
+static void
+hud_case(void)
+{
+	char err[128];
+	CAMetalLayer *a = [CAMetalLayer layer], *b = [CAMetalLayer layer], *c = [CAMetalLayer layer];
+
+	fprintf(stderr, "rmb_cs_probe: metal_hud on a layer\n");
+
+	rmb_hud_set(0);
+	CHECK(rmb_attach((__bridge void *)a, 0, err, sizeof(err)));
+	CHECK(a.developerHUDProperties == nil);              /* metal_hud 0 at attach: not touched */
+	rmb_hud_set(1);
+	CHECK([hud_mode(a) isEqualToString:@"default"]);     /* 0 -> 1: on */
+	rmb_hud_set(0);
+	CHECK([hud_mode(a) isEqualToString:@"disabled"]);    /* 1 -> 0: off */
+	rmb_hud_set(1);
+	rmb_detach();
+	CHECK([hud_mode(a) isEqualToString:@"disabled"]);    /* 1 -> detach: off */
+
+	CHECK(rmb_attach((__bridge void *)b, 0, err, sizeof(err)));
+	CHECK([hud_mode(b) isEqualToString:@"default"]);     /* the wanted value outlasts the detach */
+	rmb_detach();
+	CHECK([hud_mode(b) isEqualToString:@"disabled"]);
+	rmb_hud_set(0);
+
+	/* a HUD this code did not turn on is left as found by attach and detach */
+	c.developerHUDProperties = @{ @"mode" : @"default" };
+	CHECK(rmb_attach((__bridge void *)c, 0, err, sizeof(err)));
+	CHECK([hud_mode(c) isEqualToString:@"default"]);
+	rmb_hud_set(0);
+	CHECK([hud_mode(c) isEqualToString:@"default"]);
+	rmb_detach();
+	CHECK([hud_mode(c) isEqualToString:@"default"]);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -905,6 +958,8 @@ main(int argc, char **argv)
 		CHECK(own != NULL);
 		run("layer tagged with a colour space of the probe's own, retain counts checked", own, 1);
 		CGColorSpaceRelease(own);
+
+		hud_case();
 
 		probe_cmd = nil;
 		rmb_queue = nil;

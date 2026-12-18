@@ -1,0 +1,57 @@
+# Uses of wall time in the harness self-tests, counted by
+# tests/check-wallclock-selftests.sh (FIX350): "<file> <primitive> <count>",
+# sorted as LC_ALL=C sort does. A count above its line is refused. Raise a
+# line only in the change that needs it, with the reason after " # "; lower it
+# when the check prints a lower line. A line without a reason is a use that
+# was there on 2026-12-13, not an approval.
+scripts/ios-device.sh SECONDS 2
+scripts/ios-device.sh sleep 5
+scripts/ios-sim.sh SECONDS 5
+scripts/ios-sim.sh date+%s 2
+scripts/ios-sim.sh ps 9
+scripts/ios-sim.sh sleep 27
+scripts/pins.sh SECONDS 4
+scripts/pins.sh sleep 3
+tests/check-bench-entry.sh ps 25
+tests/check-bench-entry.sh sleep 23
+tests/check-bench-quake2.sh date+%s 5
+tests/check-bench-quake2.sh retry 3
+tests/check-bench-quake2.sh sleep 2
+tests/check-bench.sh date+%s 26
+tests/check-bench.sh ps 23 # 3 are the clean-up of FIX354 (case_end and cleanup): it ends what a broken lock or supervisor left, the exception of record 0016
+tests/check-bench.sh sleep 56 # 2 are the waits of that clean-up (FIX354), the exception of record 0016; 3 more are commands its tests plant
+tests/check-bounded-run.sh date+%s 6
+tests/check-bounded-run.sh sleep 51
+tests/check-bounded-run.sh timeout 4
+tests/check-checkout-current.sh timeout 1 # a word in a message, not the command
+tests/check-gate-parallel.sh date+%s 14
+tests/check-gate-parallel.sh ps 23
+tests/check-gate-parallel.sh sleep 31
+tests/check-gate-quick.sh date+%s 6
+tests/check-gate-quick.sh ps 2 # FIX333: one listing of test.sh's children at the record step, an event, not a poll
+tests/check-gate-quick.sh sleep 7
+tests/check-grant.sh SECONDS 2
+tests/check-grant.sh retry 1
+tests/check-grant.sh timeout 1 # the name of an event (ev 2 timeout), not the command
+tests/check-image-decoder-selftest.sh alarm 11
+tests/check-image-decoder-selftest.sh date+%s 4
+tests/check-image-decoder-selftest.sh ps 7
+tests/check-image-decoder-selftest.sh sleep 1
+tests/check-ios.sh date+%s 4
+tests/check-macos-app.sh date+%s 2
+tests/check-metalfx-report.sh ps 4
+tests/check-metalfx-report.sh sleep 38
+tests/check-pins-prune.sh alarm 1
+tests/check-pins-prune.sh retry 1
+tests/check-pins-prune.sh sleep 1
+tests/check-require-guards.sh date+%s 2
+tests/check-sanitizer-options.sh alarm 1
+tests/check-static-modules.sh date+%s 2
+tests/check-stop-invariants.sh date+%s 1
+tests/check-stop-invariants.sh ps 3
+tests/check-stop-invariants.sh sleep 10
+tests/check-supervise.sh SECONDS 2
+tests/check-unit-sanitizers.sh date+%s 2
+tests/check-upscale-metalfx.sh alarm 1
+tests/check-upscale-vt.sh alarm 3
+tests/check-video-menu.sh sleep 1
