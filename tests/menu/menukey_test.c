@@ -1,0 +1,705 @@
+/*
+ * Host test of what a press at a place means to src/client/menu/menu.c
+ * while its cursor must not move (M_PointerKey, TASK175 slice 2c-3): the
+ * real menu.c and qmenu.c, driven through M_PointerPos and M_Keydown as
+ * sdl3.c drives them on visionOS. menu.c is included, for its screens are
+ * static. No SDL, no engine, no game data: menukey_stubs.c has the rest.
+ * Run by tests/check-video-menu.sh.
+ */
+
+#include <stdarg.h>
+#include <stdio.h>
+
+#include "src/client/menu/menu.c"
+
+#define SCALE 2
+
+viddef_t viddef;
+client_static_t cls;
+client_state_t cl;
+qboolean keydown[K_LAST];
+char *keybindings[K_LAST];
+int num_cl_weaponmodels;
+char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
+qboolean japanese_confirm;
+
+/* a server.ssv that is there (or not) and holds this comment; FS_Read gives it as it is */
+static qboolean fake_present;
+static char fake_comment[32];
+
+static cvar_t cvar = { .name = "", .string = "" };
+static char command[256], removed[256];
+
+float SCR_GetMenuScale(void) { return SCALE; }
+cvar_t *Cvar_Get(const char *n, const char *v, int f) { (void)n; (void)v; (void)f; return &cvar; }
+float Cvar_VariableValue(const char *n) { (void)n; return 0; }
+const char *Cvar_VariableString(const char *n) { (void)n; return ""; }
+static int unpaused; /* how often the game was let run again */
+cvar_t *Cvar_Set(const char *n, const char *v) { unpaused += !strcmp(n, "paused") && !strcmp(v, "0"); return &cvar; }
+void Cbuf_AddText(const char *t) { snprintf(command, sizeof(command), "%s", t); }
+void Cbuf_InsertText(char *t) { snprintf(command, sizeof(command), "%s", t); }
+void Sys_RemoveDir(const char *n) { snprintf(removed, sizeof(removed), "%s", n); }
+static qboolean fake_named; /* the comment is the name of the file it is read from */
+int
+FS_FOpenFile(const char *n, fileHandle_t *f, qboolean g)
+{
+	(void)g;
+
+	if (fake_named)
+	{
+		snprintf(fake_comment, sizeof(fake_comment), "%s", n);
+	}
+
+	*f = fake_present;
+	return 0;
+}
+void FS_FCloseFile(fileHandle_t f) { (void)f; }
+int FS_Read(void *b, int n, fileHandle_t f) { (void)f; memcpy(b, fake_comment, n); return n; }
+int Com_ServerState(void) { return 1; }
+const char *FS_Gamedir(void) { return "gd"; }
+void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 150; *h = 32; }
+int Q_strlcpy(char *d, const char *s, int n) { return snprintf(d, n, "%s", s); }
+
+void
+Com_sprintf(char *d, int s, const char *f, ...)
+{
+	va_list a;
+
+	va_start(a, f);
+	vsnprintf(d, s, f, a);
+	va_end(a);
+}
+
+char *
+va(const char *f, ...)
+{
+	static char b[1024];
+	va_list a;
+
+	va_start(a, f);
+	vsnprintf(b, sizeof(b), f, a);
+	va_end(a);
+
+	return b;
+}
+
+/* the two longest names of cl_keyboard.c's keynames, for two keys of one action */
+char *
+Key_KeynumToString(int k)
+{
+	return (k == 'a') ? "SC_THOUSANDSSEPARATOR" : (k == 'b') ? "SC_DECIMALSEPARATOR" : (k == K_MOUSE1) ? "MOUSE1" : "key";
+}
+
+/* TASK332: the optimizer's run as optimize.c says, and its screen's openings */
+static int opt_running, opt_menu_running, optres_shown;
+int Optimize_Running(void) { return opt_running; }
+int Optimize_MenuRunning(void) { return opt_menu_running; }
+void M_Menu_OptimizeResult_f(void) { optres_shown++; }
+
+/* TASK331 slice B: the run as cl_upscale_cmd.c says it */
+static int up_running, up_cancels, up_lines;
+static const char *up_last = "";	/* what the last line came to */
+static upscale_plan_t up_plan;
+const char *CL_UpscaleBackendName(int b) { return (b == UPSCALE_SCALE2X) ? "scale2x" : (b == UPSCALE_METALFX) ? "metalfx" : "vt"; }
+void CL_UpscalePlan(int f, int force, upscale_plan_t *p) { (void)f; (void)force; *p = up_plan; }
+int CL_UpscaleProgress(char *o, size_t n) { snprintf(o, n, "%s", up_running ? "upscaling textures: 1 of 5 (20%)\n" : ""); return up_running; }
+void CL_UpscaleCancel_f(void) { up_cancels++; up_running = 0; }
+int CL_UpscaleLast(char *o, size_t n) { if (o) { snprintf(o, n, "%s", up_last); } return up_lines; }
+
+/* TASK331 slice C: the model's download as cl_upscale_vt.m says it, and its message */
+static upscale_vt_fetch_t vt_fetch = UPSCALE_VT_FETCH_IDLE;
+static int vt_percent = -1;
+upscale_vt_fetch_t
+CL_UpscaleVTFetchState(char *r, size_t n)
+{
+	if (r && n)
+	{
+		r[0] = '\0';
+	}
+
+	return vt_fetch;
+}
+int CL_UpscaleVTFetchPercent(void) { return vt_percent; }
+int
+CL_UpscaleVTFetchText(upscale_vt_fetch_t f, int p, char *t, size_t n)
+{
+	snprintf(t, n, "%s", "");
+	return (f == UPSCALE_VT_FETCH_RUNNING) && (snprintf(t, n, "fetching the model: %d%%", p) > 0);
+}
+
+/* the letters drawn, and those a press on would not find as item hit_item */
+static int letters, missed, hit_item;
+static char drawn[4096];	/* the letters themselves, since the test emptied it */
+static int drawn_x[4096], drawn_y[4096];	/* and where each was drawn */
+
+void
+Draw_CharScaled(int x, int y, int n, float s)
+{
+	size_t len = strlen(drawn);
+
+	if (len + 1 < sizeof(drawn))
+	{
+		drawn[len] = (char)n;
+		drawn[len + 1] = '\0';
+		drawn_x[len] = x;
+		drawn_y[len] = y;
+	}
+
+	letters++;
+	missed += Menu_HitTest(M_GetActiveMenu(), x + 4 * s, y + 4 * s, s) != hit_item;
+}
+
+static int failed, checks;
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failed++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+/* A mouse button as IN_MenuPointer and IN_KeyEvent send it: its place, then its key. */
+static void
+PressAt(float x, float y)
+{
+	M_PointerPos(true, x, y);
+	M_Keydown(K_MOUSE1);
+}
+
+/* on item i of the menu, 20 pixels into its name */
+static void
+Press(const menuframework_s *m, int i)
+{
+	const menucommon_s *c = m->items[i];
+
+	if (c->type == MTYPE_BITMAP)
+	{
+		PressAt(c->x * SCALE + 20, c->y * SCALE + 20);
+	}
+	else if (c->flags & QMF_LEFT_JUSTIFY)
+	{
+		PressAt(m->x + c->x + LCOLUMN_OFFSET * SCALE + 20, (m->y + c->y + 4) * SCALE);
+	}
+	else
+	{
+		PressAt(m->x + c->x + LCOLUMN_OFFSET * SCALE - 20, (m->y + c->y + 4) * SCALE);
+	}
+}
+
+/* where no item is */
+static void
+PressNothing(void)
+{
+	PressAt(-1, -1);
+}
+
+static void
+test_place_or_enter(void)
+{
+	M_Menu_Main_f();
+	s_main.cursor = 3;
+	PressNothing();
+	CHECK(M_GetActiveMenu() == &s_main);
+
+	/* a button with no place is Enter on the current item, as on every other platform */
+	M_PointerPos(false, 0, 0);
+	M_Keydown(K_MOUSE1);
+	CHECK(m_menudepth == 2 && M_GetActiveMenu() == &s_multiplayer_menu);
+	M_ForceMenuOff();
+
+	M_Menu_Main_f();
+	s_main.cursor = 2;
+	Press(&s_main, 3);
+	CHECK(m_menudepth == 2 && M_GetActiveMenu() == &s_multiplayer_menu);
+	M_ForceMenuOff();
+}
+
+/*
+ * TASK332 review: Esc during the menu's run opens its screen over the main
+ * menu; during a console run it does not, for the disconnect at the run's
+ * end closes every menu, and the screen's close hook would take the
+ * console run's result off B.
+ */
+static void
+test_optimizer_over_main(void)
+{
+	opt_running = 1;
+	opt_menu_running = 0;
+	optres_shown = 0;
+	M_Menu_Main_f();
+	CHECK(M_GetActiveMenu() == &s_main && optres_shown == 0);
+	M_ForceMenuOff();
+
+	opt_menu_running = 1;
+	M_Menu_Main_f();
+	CHECK(optres_shown == 1);
+	M_ForceMenuOff();
+	opt_running = opt_menu_running = 0;
+}
+
+static void
+test_binding(void)
+{
+	M_Menu_Keys_f();
+	Press(&s_keys_menu, 2);
+	CHECK(menukeyitem_bind && s_keys_menu.cursor == 2);
+
+	/* waiting: the button is the key, wherever it was pressed */
+	command[0] = '\0';
+	Press(&s_keys_menu, 5);
+	CHECK(!menukeyitem_bind && s_keys_menu.cursor == 2);
+	CHECK(!strcmp(command, "bind \"MOUSE1\" \"weapprev\"\n"));
+
+	Press(&s_keys_menu, 2);
+	command[0] = '\0';
+	PressNothing();
+	CHECK(!menukeyitem_bind && !strcmp(command, "bind \"MOUSE1\" \"weapprev\"\n"));
+
+	command[0] = '\0';
+	PressNothing();
+	CHECK(!menukeyitem_bind && !command[0]);
+
+	/* both of the longest names are the action's */
+	keybindings['a'] = keybindings['b'] = "weapprev";
+	letters = missed = 0;
+	hit_item = 2;
+	DrawKeyBindingFunc(s_keys_menu.items[2]);
+	CHECK(letters == 21 + 2 + 19 && missed == 0);
+	keybindings['a'] = keybindings['b'] = NULL;
+	M_ForceMenuOff();
+}
+
+/* "are you sure you want to delete?": slot 4 of the list is save3 */
+static void
+test_delete_question(menuframework_s *m, void (*open)(void))
+{
+	open();
+
+	for (int i = 0; i < MAX_SAVESLOTS; i++)
+	{
+		strcpy(m_savestrings[i], "a saved game");
+		m_savevalid[i] = true;
+	}
+
+	for (int i = -1; i < m->nitems; i++)
+	{
+		if (i == 4)
+		{
+			continue;
+		}
+
+		m->cursor = 4;
+		removed[0] = command[0] = '\0';
+		M_Keydown(K_DEL);
+		CHECK(menukeyitem_delete);
+
+		if (i < 0)
+		{
+			PressNothing();
+		}
+		else
+		{
+			Press(m, i);
+		}
+
+		/* no: nothing deleted, nothing loaded or saved, the cursor and the menu as they were */
+		CHECK(!menukeyitem_delete && !removed[0] && !command[0] && m->cursor == 4 && M_GetActiveMenu() == m);
+	}
+
+	M_Keydown(K_DEL);
+	Press(m, 4);
+	CHECK(!menukeyitem_delete && !strcmp(removed, "gd/save/save3/") && M_GetActiveMenu() == m);
+	M_ForceMenuOff();
+}
+
+/* a question asked in menu a is not one in menu b, or in a again: slot 4 is save3 */
+static void
+test_delete_stale(menuframework_s *a, void (*open_a)(void), menuframework_s *b, void (*open_b)(void), int leave)
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	open_a();
+	a->cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+
+	if (leave)
+	{
+		M_ForceMenuOff();
+	}
+
+	removed[0] = command[0] = '\0';
+	open_b();
+	CHECK(!menukeyitem_delete && b->statusbar == m_loadsave_statusbar);
+	b->cursor = 4;
+	M_Keydown(K_ENTER);
+	CHECK(!removed[0] && !menukeyitem_delete);
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* the save menu dropped with its question open, by a menu that was below it:
+   back in the load menu nothing is asked, so Enter loads */
+static void
+test_delete_dropped(void)
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	M_Menu_LoadGame_f();
+	M_Menu_Multiplayer_f();
+	M_Menu_Keys_f();
+	M_Menu_SaveGame_f();
+	s_savegame_menu.cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+	M_Menu_Keys_f();
+	CHECK(M_GetActiveMenu() == &s_keys_menu && !menukeyitem_delete);
+
+	for (int i = 0; (i < 4) && (M_GetActiveMenu() != &s_loadgame_menu); i++)
+	{
+		M_Keydown(K_ESCAPE);
+	}
+
+	removed[0] = command[0] = '\0';
+	s_loadgame_menu.cursor = 4;
+	CHECK(M_GetActiveMenu() == &s_loadgame_menu && s_loadgame_menu.statusbar == m_loadsave_statusbar);
+	M_Keydown(K_ENTER);
+	CHECK(!removed[0] && !strcmp(command, "load save3\n"));
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* asked in menu a, b opened over it and left again: the text went with the question */
+static void
+test_delete_text(menuframework_s *a, void (*open_a)(void), void (*open_b)(void))
+{
+	fake_present = true;
+	strcpy(fake_comment, "a saved game");
+	open_a();
+	a->cursor = 4;
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete && a->statusbar != m_loadsave_statusbar);
+	open_b();
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == a && !menukeyitem_delete && a->statusbar == m_loadsave_statusbar);
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+/* Enter or Delete in menu a acts on the save that a shows at the cursor */
+static void
+CheckShown(menuframework_s *a)
+{
+	char want[64], dir[64];
+	int slot = 0;
+
+	a->cursor = 4;
+	a->draw(a);
+	const char *shown = ((menucommon_s *)a->items[4])->name;
+	CHECK(sscanf(shown, "save/save%d/", &slot) == 1);
+	removed[0] = command[0] = '\0';
+	M_Keydown(K_DEL);
+	CHECK(menukeyitem_delete);
+	M_Keydown(K_ENTER);
+	snprintf(dir, sizeof(dir), "gd/save/save%d/", slot);
+	CHECK(!strcmp(removed, dir));
+	M_Keydown(K_ENTER);
+	snprintf(want, sizeof(want), "%s save%d\n", a == &s_loadgame_menu ? "load" : "save", slot);
+	CHECK(!strcmp(command, want));
+}
+
+/* b over a, turned to another page and left: a shows what it acts on (FIX361) */
+static void
+test_page_under(menuframework_s *a, void (*open_a)(void), void (*open_b)(void), int draw)
+{
+	fake_present = fake_named = true;
+	open_a();
+	open_b();
+	M_Keydown(K_RIGHTARROW);
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == a);
+
+	if (!draw)
+	{
+		/* a key before the next frame */
+		a->cursor = 4;
+		M_Keydown(K_DEL);
+		CHECK(menukeyitem_delete);
+		M_Keydown(K_ESCAPE);
+	}
+
+	CheckShown(a);
+	M_ForceMenuOff();
+	fake_present = fake_named = false;
+	m_loadsave_page = 0;
+}
+
+static int closed;
+
+static void
+CountClose(menuframework_s *m)
+{
+	(void)m;
+	closed++;
+}
+
+/* M_PushMenu: a menu that is in the stack is dropped back to (FIX360) */
+static void
+test_push_again(void)
+{
+	/* the bottom one: this did not end */
+	M_Menu_LoadGame_f();
+	M_Menu_SaveGame_f();
+	unpaused = 0;
+	M_Menu_LoadGame_f();
+	CHECK(m_menudepth == 1 && M_GetActiveMenu() == &s_loadgame_menu);
+	CHECK(!unpaused && cls.key_dest == key_menu);
+	M_ForceMenuOff();
+
+	/* one further up: the layers below it stay */
+	M_Menu_LoadGame_f();
+	M_Menu_Multiplayer_f();
+	M_Menu_Keys_f();
+	M_Menu_SaveGame_f();
+	unpaused = 0;
+	M_Menu_Keys_f();
+	CHECK(m_menudepth == 3 && m_layers[0] == &s_loadgame_menu);
+	CHECK(m_layers[1] == &s_multiplayer_menu && m_layers[2] == &s_keys_menu && !unpaused);
+	M_ForceMenuOff();
+	CHECK(unpaused == 1);
+
+	/* its close hook is for the state it was just built with: run when it goes, not when it is dropped back to */
+	static menuframework_s hooked;
+
+	hooked.close = CountClose;
+
+	for (int below = 0; below < 2; below++)
+	{
+		if (below)
+		{
+			M_Menu_Multiplayer_f();
+		}
+
+		closed = 0;
+		M_PushMenu(&hooked);
+		M_Menu_Keys_f();
+		M_Menu_LoadGame_f();
+		M_PushMenu(&hooked);
+		CHECK(!closed && m_menudepth == below + 1 && M_GetActiveMenu() == &hooked);
+		M_ForceMenuOff();
+		CHECK(closed == 1);
+	}
+}
+
+/* Create_Savestrings: a comment of 32 bytes that are not NUL still gives strings */
+static void
+test_savestrings_terminated(void (*open)(void))
+{
+	fake_present = true;
+	memset(fake_comment, 'x', sizeof(fake_comment));
+	memset(m_savestrings, 'y', sizeof(m_savestrings));
+	open();
+
+	for (int i = 0; i < MAX_SAVESLOTS; i++)
+	{
+		CHECK(memchr(m_savestrings[i], '\0', sizeof(m_savestrings[i])) != NULL);
+	}
+
+	M_ForceMenuOff();
+	fake_present = false;
+}
+
+static void
+test_popup(void)
+{
+	M_Menu_LoadGame_f();
+	s_loadgame_menu.cursor = 3;
+	command[0] = '\0';
+	Menu_StartPopup(&m_popup, "a popup", 2000);
+	Press(&s_loadgame_menu, 7);
+	CHECK(!Menu_PopupActive(&m_popup) && s_loadgame_menu.cursor == 3 && !command[0]);
+	Menu_StartPopup(&m_popup, "a popup", 2000);
+	PressNothing();
+	CHECK(!Menu_PopupActive(&m_popup) && s_loadgame_menu.cursor == 3);
+	M_ForceMenuOff();
+}
+
+/* TASK331 slice B: the confirm page, the progress page and the greyed start items */
+static void
+test_upscale_pages(void)
+{
+	const char *busy = "greyed: a run is under way";
+
+	/* more needed than is free: Start is greyed with the reason and does nothing */
+	up_plan = (upscale_plan_t){ 7, 3ull << 30, 1ull << 30, 1 };
+	up_running = up_cancels = up_lines = 0;
+	UpscaleTexturesFunc(NULL);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu);
+	CHECK(strstr(s_upscale_confirm_text, "7 files to write, 2x with scale2x\nabout 3072 MB needed, 1024 MB free\n") == s_upscale_confirm_text);
+	CHECK(strstr(s_upscale_confirm_text, "can take minutes") != NULL);
+	CHECK(s_upscale_start_action.generic.flags & QMF_GRAYED);
+	CHECK(!strcmp(s_upscale_start_action.generic.statusbar, "greyed: about 3072 MB are needed and 1024 MB are free"));
+	command[0] = '\0';
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(!command[0] && M_GetActiveMenu() == &s_upscale_confirm_menu);
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+
+	/* enough free: Start runs the command and opens the progress page */
+	up_plan.freebytes = 4ull << 30;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_confirm_menu && !(s_upscale_start_action.generic.flags & QMF_GRAYED));
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(!strcmp(command, "upscale_textures 2 scale2x\n"));
+	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
+	/* slice C: the page draws the progress, so the screen's overlay stands aside */
+	CHECK(M_UpscalePageShown());
+
+	/* before the line has run, the page says it is starting */
+	up_last = "upscale_textures: the last line's text\n";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(strstr(drawn, "starting...") && !strstr(drawn, "the last line's text"));
+
+	/* during the run Escape cancels it, and the page stays for the end text */
+	up_lines++;
+	up_running = 1;
+	up_last = "";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "cancel"));
+	CHECK(strstr(drawn, "upscaling textures: 1 of 5 (20%)") != NULL);
+	/* Enter on "cancel" cancels it once, and the page stays */
+	s_upscale_progress_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_cancels = 0;
+	up_running = 1;
+	M_Keydown(K_ESCAPE);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_last = "upscale_textures: cancelled after 1 of 5;\n";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
+	CHECK(strstr(drawn, "upscale_textures: cancelled after 1 of 5;") && !strstr(drawn, "starting..."));
+
+	/* ended: Escape goes back, and cancels nothing */
+	M_Keydown(K_ESCAPE);
+	CHECK(up_cancels == 1 && M_GetActiveMenu() == &s_upscale_menu);
+	CHECK(!M_UpscalePageShown());
+
+	/* a line that never started a run (a refusal): the page shows the refusal */
+	up_lines = 0;
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	s_upscale_confirm_menu.cursor = 0;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_progress_menu);
+	up_lines++;
+	up_last = "upscale_textures: no 8-bit palette in pics/colormap.pcx\n";
+	drawn[0] = '\0';
+	s_upscale_progress_menu.draw(&s_upscale_progress_menu);
+	CHECK(strstr(drawn, "upscale_textures: no 8-bit palette in pics/colormap.pcx") && !strstr(drawn, "starting..."));
+	CHECK(!strcmp(s_upscale_cancel_action.generic.name, "back"));
+	M_Keydown(K_ESCAPE);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+
+	/* a run under way (from the console too): the start items are greyed with the reason */
+	up_running = 1;
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK((s_upscale_scale2x_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_scale2x_action.generic.statusbar, busy));
+	CHECK((s_upscale_metalfx_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_metalfx_action.generic.statusbar, busy));
+	CHECK((s_upscale_vt_action.generic.flags & QMF_GRAYED) && !strcmp(s_upscale_vt_action.generic.statusbar, busy));
+	command[0] = '\0';
+	s_upscale_menu.cursor = 2;
+	M_Keydown(K_ENTER);
+	CHECK(M_GetActiveMenu() == &s_upscale_menu);
+	up_running = 0;
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK(!(s_upscale_scale2x_action.generic.flags & QMF_GRAYED));
+	M_ForceMenuOff();
+}
+
+/* TASK331 slice C: while the model downloads, the upscale page draws its line, clear of the rest */
+static void
+test_upscale_fetch_line(void)
+{
+	const char *want = "fetching the model: 42%";
+	const char *line;
+	int i, at, top, bottom, astray = 0;
+
+	up_running = 0;
+	UpscaleTexturesFunc(NULL);
+	vt_fetch = UPSCALE_VT_FETCH_RUNNING;
+	vt_percent = 42;
+	drawn[0] = '\0';
+	s_upscale_menu.draw(&s_upscale_menu);
+	line = strstr(drawn, want);
+	CHECK(line != NULL);
+
+	/* each letter below the last item's, above the status bar, and on no item */
+	top = (s_upscale_menu.y + s_upscale_vt_action.generic.y + 8) * SCALE;
+	bottom = viddef.height - 8 * SCALE;
+	for (at = line ? (int)(line - drawn) : 0, i = at; line && (i < at + (int)strlen(want)); i++)
+	{
+		astray += (drawn_y[i] < top) || (drawn_y[i] + 8 * SCALE > bottom) ||
+			(Menu_HitTest(&s_upscale_menu, drawn_x[i] + 4 * SCALE, drawn_y[i] + 4 * SCALE, SCALE) >= 0);
+	}
+	CHECK(line && !astray);
+
+	/* no download running: no line */
+	vt_fetch = UPSCALE_VT_FETCH_IDLE;
+	drawn[0] = '\0';
+	s_upscale_menu.draw(&s_upscale_menu);
+	CHECK(!strstr(drawn, "fetching the model"));
+	vt_percent = -1;
+	M_ForceMenuOff();
+}
+
+int
+main(void)
+{
+	viddef.width = 640 * SCALE;
+	viddef.height = 360 * SCALE;
+	cls.realtime = 5000;
+
+	test_place_or_enter();
+	test_optimizer_over_main();
+	test_binding();
+	test_delete_question(&s_loadgame_menu, M_Menu_LoadGame_f);
+	test_delete_question(&s_savegame_menu, M_Menu_SaveGame_f);
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_savegame_menu, M_Menu_SaveGame_f, 0);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 0);
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 0);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_savegame_menu, M_Menu_SaveGame_f, 0);
+	/* the menu forced off with the question open, then opened again */
+	test_delete_stale(&s_loadgame_menu, M_Menu_LoadGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
+	test_delete_stale(&s_savegame_menu, M_Menu_SaveGame_f, &s_loadgame_menu, M_Menu_LoadGame_f, 1);
+	test_delete_text(&s_loadgame_menu, M_Menu_LoadGame_f, M_Menu_SaveGame_f);
+	test_delete_text(&s_savegame_menu, M_Menu_SaveGame_f, M_Menu_LoadGame_f);
+	test_savestrings_terminated(M_Menu_LoadGame_f);
+	test_savestrings_terminated(M_Menu_SaveGame_f);
+	test_popup();
+	test_delete_dropped();
+	test_push_again();
+	test_upscale_pages();
+	test_upscale_fetch_line();
+
+	for (int draw = 0; draw < 2; draw++)
+	{
+		test_page_under(&s_loadgame_menu, M_Menu_LoadGame_f, M_Menu_SaveGame_f, draw);
+		test_page_under(&s_savegame_menu, M_Menu_SaveGame_f, M_Menu_LoadGame_f, draw);
+	}
+
+	printf("menukey_test: %d checks, %d failed\n", checks, failed);
+
+	return failed != 0;
+}

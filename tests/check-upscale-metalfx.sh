@@ -23,6 +23,8 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
+# a sanitizer's report names no frame, so it never waits for atos (FIX358)
+. tests/lib/sanitize.sh
 
 if [ "$(uname -s)" != Darwin ]; then
 	[ "${UPSCALE_METALFX_REQUIRE:-0}" != 1 ] || { echo "check-upscale-metalfx: UPSCALE_METALFX_REQUIRE=1 and this is not macOS"; exit 1; }
@@ -67,7 +69,7 @@ fi
 # pid to signal after it was reaped.
 require=${UPSCALE_METALFX_REQUIRE:-0}
 status=0
-ASAN_OPTIONS=abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
+ASAN_OPTIONS=symbolize=0:abort_on_error=0 perl -e 'alarm shift; exec @ARGV or exit 127' \
 	"$bound" "${tmp:?}/upscale_metalfx_test" > "${tmp:?}/run.out" 2>&1 || status=$?
 
 cat "${tmp:?}/run.out"

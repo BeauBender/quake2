@@ -145,6 +145,8 @@ typedef struct
 } menuseparator_s;
 
 void M_PushMenu(menuframework_s* menu);
+/* the menu on top, NULL for none: whether M_PushMenu pushed (it refuses a full stack) */
+menuframework_s *M_GetActiveMenu(void);
 
 void Field_InitState(menufield_s *f, const char *s, int len, int vislen);
 void Field_ResetCursor(menuframework_s *m);
@@ -158,6 +160,15 @@ void *Menu_ItemAtCursor(menuframework_s *m);
 qboolean Menu_SelectItem(menuframework_s *s);
 void Menu_SetStatusBar(menuframework_s *s, const char *string);
 qboolean Menu_SlideItem(menuframework_s *s, int dir);
+
+/*
+ * The pointer (TASK175), in viddef pixels. Menu_HitTest gives the index of
+ * the item drawn at a position, at the menu scale given, and -1 where there
+ * is none to select. Menu_PointerPress makes that item the current one and
+ * activates it, and gives the sound to play, or NULL.
+ */
+int Menu_HitTest(const menuframework_s *m, float px, float py, float scale);
+const char *Menu_PointerPress(menuframework_s *m, float px, float py);
 
 void Menu_DrawCharacter(int cx, int cy, int num);
 void Menu_DrawString(int, int, const char *);
