@@ -1317,3 +1317,40 @@ TEST(optimize_time_cap_counts_your_settings)
 	T_CONSOLE_HAS("the time cap ended the search");
 	Restore();
 }
+
+/* TASK205 (review I2): a run started by the command takes its device class's entry ("rt1-fx15" here, Fresh's
+   capabilities) from the start table, so its first trial is the entry's candidate; with no entry it is the top */
+static void
+FirstTrial(const optstart_t *table, int n, char *ab, size_t len)
+{
+	Fresh();
+	OptSearch_SetStartTable(table, n);
+	Cvar_Set("optimize_rounds", "2");
+	Cvar_Set("optimize_warmup", "0");
+	Cmd_ExecuteString("optimize run best");
+	Demo(100);   /* the probe */
+	Demo(100);   /* your settings */
+	snprintf(ab, len, "%s", Cvar_VariableString("r_rt_ab"));
+	OptSearch_SetStartTable(NULL, 0);
+	Restore();
+}
+
+TEST(optimize_run_start_takes_the_class_entry)
+{
+	static const optstart_t table[] = {
+		{ "rt0-fx15", { [OPT_RT] = 1 } },
+		{ "rt1-fx15", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
+	};
+	char with[1024], without[1024];
+
+	FirstTrial(table, 2, with, sizeof(with));
+	FirstTrial(NULL, 0, without, sizeof(without));
+	/* rt's second step and resolution's first (the rt ladder's order is the probe's hints) */
+	T_CHECK(strstr(with, "r_rt_water_hits=0;") != NULL);
+	T_CHECK(strstr(with, "r_rt_ao_rays=1;") != NULL);
+	T_CHECK(strstr(with, "r_metalfx_scale=0.75;") != NULL);
+	/* with no entry, the top of every ladder */
+	T_CHECK(strstr(without, "r_rt_water_hits=1;") != NULL);
+	T_CHECK(strstr(without, "r_rt_ao_rays=2;") != NULL);
+	T_CHECK(strstr(without, "r_metalfx_scale=1;") != NULL);
+}

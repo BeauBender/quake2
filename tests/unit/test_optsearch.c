@@ -635,7 +635,8 @@ TEST(optsearch_start_greys_nothing)
 	T_EQ_INT(c.pos[OPT_RT], 0);   /* no rt ladder: the entry's rt position has nothing to point at */
 }
 
-/* the run-start path (optimize.c's Opt_Inputs): the class's entry is taken; with none, the run is as before */
+/* OptSearch_SetStart, which a run calls when it starts (test_optimize.c's optimize_run_start_takes_the_class_entry
+   holds that call): the class's entry is taken; with none, the run is as before */
 TEST(optsearch_run_start_takes_entry)
 {
 	static const optstart_t caps[] = {
