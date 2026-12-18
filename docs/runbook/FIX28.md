@@ -136,3 +136,18 @@ the bound stops it, on both trees.
 
 Result: stock maps, both stock demos and a save and load behave the same on the branch as
 on `main`.
+
+## Re-run at the merged head (2026-12-18)
+
+`origin/main` (`3a6d03bf6`) merged into the branch with no conflict (merge `f96e18778`).
+
+- `make server game client` builds. `make test` at the merged head: `yq2test: 872 tests, 0 failed`.
+- Red proof, each item's source change reverted alone, its test failing, then restored (tree clean):
+  H1 `strlen(tok) == MAX_TOKEN_CHARS - 1: got 0, want 1023`; H2 (the `cl_entities.c` sinks)
+  `watched_models_drawn(MAX_MODELS, slot) == 0: got 1, want 0`; H3
+  `strstr(start_sound_on(MAX_EDICTS), "incorrect channel") != NULL`; H7 `begins == 1: got 2, want 1`;
+  download offset `m->cursize == 4: got 1028, want 4`; download percentage `MSG_ReadByte(m) == 100: got 161, want 100`.
+  (H2's `client.h` hunk no longer reverses cleanly on main; the `cl_entities.c` part alone was reverted.)
+- Stock play, demos, save and load: the recipe of the section above, `origin/main` against the merged head, same
+  game data. Logs equal after normalization for `q2ded +map base1`, `+map q2dm1`, `demo1.dm2` (689 frames),
+  `demo2.dm2` (618 frames) and the `save`/`load` run; no error, no "already spawned" line.
