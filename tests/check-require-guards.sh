@@ -141,18 +141,26 @@ printf '%s\n' \
 # --mutant-inputs (TASK271): prints and runs nothing; one repo-relative path a
 # line, sorted: every file the mutants edit (the check of each case, and the
 # MUTANT_TREES below, each in a scratch tree) and every file they read (the
-# workflow and scripts/test.sh the accounting mutants rewrite, and this
-# check). tests/check-ci-map.sh compares it with this check's "mutants" and
-# "full" globs in tests/ci-map.txt. Each tree() call records its check; the
-# cases' trees copy the case table's checks by construction, and the end of
-# the run fails when the checks the other mutants copy are not MUTANT_TREES,
-# so the list cannot drift from the mutants.
+# workflow and scripts/test.sh the accounting mutants rewrite, this check,
+# and the checks account() reads: each check of the unforced table, and
+# every tests/check-*.sh, which its loop over the variables reads).
+# tests/check-ci-map.sh compares it with this check's "mutants" and "full"
+# globs in tests/ci-map.txt. Each tree() call records its check; the cases'
+# trees copy the case table's checks by construction, and the end of the run
+# fails when the checks the other mutants copy are not MUTANT_TREES; the
+# unforced checks come from their table and the rest from account()'s own
+# glob, so the list cannot drift from the mutants.
 MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh"
 if [ "${1:-}" = --mutant-inputs ]; then
 	[ "$#" -eq 1 ] || { echo "$me: --mutant-inputs takes no other argument" >&2; exit 2; }
 	{
 		cut -d'|' -f2 "${tmp:?}/cases" | sed 's|^|tests/|'
 		printf 'tests/%s\n' $MUTANT_TREES
+		cut -d'|' -f1 "${tmp:?}/unforced" | sed 's|^|tests/|'
+		# account()'s loop: "$_ad"/check-*.sh with <tests dir> tests
+		for _p in tests/check-*.sh; do
+			[ ! -f "$_p" ] || printf '%s\n' "$_p"
+		done
 		printf '%s\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh
 	} | sort -u
 	exit 0
