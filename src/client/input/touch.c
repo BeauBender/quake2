@@ -100,7 +100,7 @@ Rect(float x, float y, float w, float h)
 void
 Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 {
-	float u, top, b, p, right, bottom, cx;
+	float u, top, b, p, right, bottom, cx, floor_pt;
 	int i;
 
 	memset(l, 0, sizeof(*l));
@@ -112,8 +112,10 @@ Touch_MakeLayout(touch_layout_t *l, touch_rect_t safe, float scale, int swap)
 	}
 
 	u = safe.w < safe.h ? safe.w : safe.h;
-	top = TOUCH_MIN_TARGET > 0.1f * u ? TOUCH_MIN_TARGET : 0.1f * u;	/* the strip of the small buttons */
-	b = TOUCH_MIN_TARGET > 0.11f * u ? TOUCH_MIN_TARGET : 0.11f * u;	/* a button */
+	/* the floor is for landscape; a portrait rectangle is laid out as it was (TASK240) */
+	floor_pt = safe.w >= safe.h ? TOUCH_MIN_TARGET : 0.0f;
+	top = floor_pt > 0.1f * u ? floor_pt : 0.1f * u;	/* the strip of the small buttons */
+	b = floor_pt > 0.11f * u ? floor_pt : 0.11f * u;	/* a button */
 	top *= scale;
 	b *= scale;
 	p = 1.05f * b;				/* the pitch of the grid */

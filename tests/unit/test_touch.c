@@ -1974,6 +1974,38 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 	}
 }
 
+/*
+ * Portrait is not touched (TASK240, #800): FIX210's "iPhone Duo portrait"
+ * window, 466 x 678 points less the insets, is a 382 x 644 safe rectangle,
+ * and it is laid out by the unfloored formula, b = 0.11 u, top = 0.1 u.
+ */
+TEST(touch_portrait_is_laid_out_without_the_44_point_floor)
+{
+	static const float sc[] = { 1.0f, 1.5f, 2.0f };
+	const touch_rect_t safe = { 0, 0, 466 - 84, 678 - 34 };
+	const float u = 382.0f;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const float b = 0.11f * u * sc[k], top = 0.1f * u * sc[k], p = 1.05f * b;
+		const float right = safe.x + safe.w, bottom = safe.y + safe.h, cxm = safe.x + safe.w * 0.5f;
+
+		t_setup(safe, sc[k], 0);
+
+		T_CHECK(T.layout.zone[TZ_FIRE].x == right - b && T.layout.zone[TZ_FIRE].y == bottom - b);
+		T_CHECK(T.layout.zone[TZ_FIRE].w == b && T.layout.zone[TZ_FIRE].h == b);
+		T_CHECK(T.layout.zone[TZ_JUMP].y == bottom - p - b);
+		T_CHECK(T.layout.zone[TZ_CROUCH].x == right - p - b);
+		T_CHECK(T.layout.zone[TZ_MENU].w == top && T.layout.zone[TZ_MENU].h == top);
+		T_CHECK(T.layout.zone[TZ_MENU].x == cxm - top - 0.25f * top);
+		T_CHECK(T.layout.zone[TZ_MOVE].y == safe.y + top);
+		T_CHECK(T.layout.zone[TZ_LOOK].w == safe.w * 0.5f - 2.0f * p);
+		T_CHECK(T.layout.zone[TZM_UP].x == safe.x + p && T.layout.zone[TZM_UP].y == bottom - 2.0f * p - b);
+		T_CHECK(T.layout.zone[TZM_OK].w == b);
+	}
+}
+
 TEST(touch_a_stick_without_a_finger_keeps_no_value)
 {
 	int axes[TOUCH_NUM_AXES];
