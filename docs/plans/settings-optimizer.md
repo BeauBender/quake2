@@ -681,13 +681,15 @@ family. What differs comes in through the same capability cvars:
 | The command and cvar names | Confirmed, plus `optimize undo`, `optimize_stat`, `optimize_state`, `metal_presented`, `metal_rt_cost` | section 5.1 |
 | The statistic | `optimize_stat`, default `p95` | section 2.2; reversible, one default |
 | The starting point | The top of each ranked ladder the device can run | section 4.1; the player's values stay as A |
-| May default settings differ by device class? | **The owner's call**; not decided here | section 9 |
+| May default settings differ by device class? | **Yes**, the first reading of section 9 (the owner, 2026-11-24, recorded through TASK205, #697) | section 9 |
 
-## 9. The owner's open question
+## 9. The owner's question, answered
 
 Decision 0014 leaves one question open: "May default settings still differ
-by device class, as long as nothing is forced or hidden?" This plan does
-not answer it. Nothing in sections 1 to 8 depends on the answer:
+by device class, as long as nothing is forced or hidden?" The plan did not
+answer it. The owner answered it on 2026-11-24: yes, the first reading (the
+shipped cvar defaults may differ by device class, and so may the optimizer's
+starting point). Nothing in sections 1 to 8 depends on the answer:
 
 - The search starts from the top of each ladder (section 4.1), not from a
   default.
@@ -703,8 +705,8 @@ The question decides TASK205, and only TASK205:
   starts from the table's entry where one exists, which saves rounds, and
   as now where none does. As built (TASK205, #697) the table exists and is
   read by nothing: the seeded search moved to #1361, which waits for
-  measured rows. The owner also picks which of the card's two
-  readings applies. Under the first, the answer covers the shipped cvar
+  measured rows. The owner picked the first of the card's two
+  readings. Under the first, the answer covers the shipped cvar
   defaults, so TASK205 may also set defaults by device class. Under the
   second, it covers only the optimizer's first candidate, and every
   shipped default stays one value for every device. Either way nothing is
@@ -723,15 +725,16 @@ The question decides TASK205, and only TASK205:
 |---|---|---|---|---|
 | 1. The search and the command | TASK203 (#695) | `src/client/menu/optsearch.c`, `header/optsearch.h` (new: the pure search); `src/client/menu/optimize.c` (new: the command, the cvars, the trials); `rtpreset.c` and `header/vidrules.h` (publish a given set as B; save a given set); `vidrules.c` (`r_metalfx_scale` as a preset row); `rm_fxscene.c` (`r_metalfx_scale` through `RM_Effect`); `rm_main.c` (`metal_presented`, `metal_rt_cost`); `cl_view.c`, `cl_network.c` (one call each, only while a run is on); `menu.c` (the init beside `RTPreset_Init`); `Makefile` (the client and `TEST_OBJS`, beside `rtpreset.o` and `vidrules.o`, against `tests/unit/stub_client.c`); `doc/040_cvarlist.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_optsearch.c`, `test_optimize.c` (new), `test_rtpreset.c` (the row list), `test_vidrules.c` (the tuning item count grows by one, for the `r_metalfx_scale` row), pins in `tests/pins/unit/`: meeting the target keeps the most of the highest-ranked; missing gives up the lowest first, the dearest step first by the hints; nothing meets gives the closest with its limit line; the first candidate meeting the target ends the run at one round; a `resolution` step below 1 forces `r_metalfx` to 1 and a candidate is looked up by its coupled values; the worked trace of section 4.2 gives its ten rows; a trial passes when `stat <= target`; deterministic run twice; each cap stops with the best so far; warm-up frames are left out; a false capability is never tried and the report says why; under each presentation (Enhanced, Retro and Ray traced) the rows of its table are left untried with the reason "set by the presentation", Ray traced's being `r_rt_direct` 1, `r_rt_shadows`, `r_rt_sun` and `r_rt_ao` 0 and `r_rt_water` 1; cancel and each failure put back B and A/B, and no tuning cvar is written; a preset without the `r_metalfx_scale` line loads as before | the tests first and failing; one manual run on a bare-metal Mac with the report's lines in `docs/runbook/TASK203.md` and A unchanged; every pin unchanged; no frame rate is a criterion |
 | 2. The menu | TASK204 (#696) | `src/client/menu/videomenu.c` (the Optimize screen and its entry under Video options); `vidrules.c`, `header/vidrules.h` (its rules) | `tests/unit/test_vidrules.c`: each item's rule; a false capability greys its priority with its reason; another renderer greys every item with "the optimizer turns the Metal renderer's settings"; run greyed during a run, cancel when none; save, flip and accept greyed until a result exists, and review until a run has ended (live after any end since TASK332); the item count is the same under every renderer and capability | a manual walk on a bare-metal Mac: rank, set a target, run, cancel, run again, review, flip A and B, save under a name, accept; console lines in its runbook, no frames committed; A unchanged before accept |
-| 3. Starting points per device class | TASK205 (#697) | waits on section 9; if the answer is yes: the table in `optsearch.c` or a data file beside it, its source rows here | `tests/unit/test_optsearch.c`: with an entry the search starts from it; without one as before; the same inputs give the same result | the owner's answer recorded in the card and this plan first; nothing greyed or hidden by device class |
+| 3. Starting points per device class | TASK205 (#697) | the owner answered yes (section 9): the table in `optsearch.c` or a data file beside it, its source rows here | `tests/unit/test_optsearch.c`: with an entry the search starts from it; without one as before; the same inputs give the same result | the owner's answer recorded in the card and this plan first; nothing greyed or hidden by device class |
 | 4. The result screen | TASK332 (#1270) | `src/client/menu/optimize.c` (how a run ended, `Optimize_View`, `Optimize_Choose`, `Optimize_MenuRunning`); `videomenu.c` (`M_Menu_OptimizeResult_f`); `vidrules.c`, `header/vidrules.h` (its texts, the rows it changes, its items); `rtpreset.c` (`RTPreset_LoadSet`, keep's write of the result's rows); `header/qmenu.h` (`M_GetActiveMenu`); `header/optsearch.h` (`Optimize_MenuRunning`); `menu.c` (the screen over the main menu during the menu's run); `cl_screen.c` (the in-run line); `doc/030_configuration.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_vidrules.c`: the lines of each outcome, a failed run naming the preset it saved, the changed rows by their Video options names, a value past the steps or too large for an int shown as it is, the four items; `tests/unit/test_optimize.c`: the menu's run shows its screen on the next tick and a console run does not, back and keep and open, keep after a later review leaving a row the player changed, before read as B reads it; `tests/menu/`: the screen's items and close hook, a refused push, the screen over the main menu only for the menu's run | the tests first and failing; a run from the menu on a Mac ends on the screen, flip shows the difference, back puts back B, keep writes the result's rows; console lines and what was seen in `docs/runbook/TASK332.md` |
 | 5. "Before" is the player's settings | TASK338 (#1282) | `src/client/menu/optimize.c` (the play of the player's settings after the probe, `Opt_Measure` shared with the trials, its time in `probe_seconds`, its console and report line); `vidrules.c`, `header/vidrules.h` (the "before" line, no change recommended, `VidRules_OptimizeCursor`, the run item's text and `VIDOPT_ARMED`); `videomenu.c` (the warning and the cursor); `header/optsearch.h` (the `probe_seconds` comment); `doc/030_configuration.md`, `doc/040_cvarlist.md`, `doc/050_commands.md`; its runbook | `tests/unit/test_optimize.c`: the player's settings timed after the probe and measured as a trial, not counted as one, a failure there putting back B, the time cap counting it, the report naming it, meeting the target; `tests/unit/test_vidrules.c`: the "before" line, no change recommended (equal meets, a hundredth over misses, none timed claims nothing, after a keep), the running texts, the run item's text and the warning (at most 76 characters), the cursor; `tests/menu/`: the warning, the cursor, the screen in 19 rows with the player's settings meeting the target | the tests first and failing; `docs/runbook/TASK338.md` |
 
 Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.
-TASK205 does nothing until the owner answers.
+The owner answered on 2026-11-24 (yes, the first reading), and TASK205 built the table and its lookup; the
+seeded search is TASK348 (#1361).
 
-TASK205's data half (#697) is the part of reading (a) of section 9 (shipped defaults may differ by device
+TASK205's data half (#697) is the part of the first reading of section 9 (shipped defaults may differ by device
 class) that covers the optimizer's first candidate; per-class shipped defaults come with the measured
 rows (#539, #249). The table of starting candidates exists in `src/client/menu/optsearch.c`
 (`opt_start_table`, read through `OptSearch_StartTable` and `OptSearch_StartFor`, the class named by
