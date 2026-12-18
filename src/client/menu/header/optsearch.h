@@ -166,6 +166,8 @@ int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmea
  * no table or no entry; OptSearch_SetStart copies it to optinput_t when a run starts.
  */
 const optstart_t *OptSearch_StartTable(int *n);
+/* the tests: OptSearch_StartTable gives this table instead of the shipped one (NULL: the shipped one) */
+void OptSearch_SetStartTable(const optstart_t *table, int n);
 const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
 /*
  * When a run starts: the device class is the capabilities the renderer

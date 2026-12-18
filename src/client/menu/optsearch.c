@@ -397,15 +397,33 @@ BuildRT(optsearch_t *s)
  * "rt<r_rt_available>-fx<r_metalfx_modes>". It is read only when a run starts.
  */
 static const optstart_t opt_start_table[] = {
-	/* The first real row replaces this placeholder, and OptSearch_StartTable must
-	   then report the real count, or the row is never found. */
-	{ NULL, { 0 } }   /* keeps the array non-empty; never matched */
+	/* the rows go above this */
+	{ NULL, { 0 } }   /* ends the rows and keeps the array non-empty; never matched */
 };
+
+static const optstart_t *opt_start_test;   /* the tests' table, OptSearch_SetStartTable */
+static int opt_start_test_n;
+
+void
+OptSearch_SetStartTable(const optstart_t *table, int n)
+{
+	opt_start_test = table;
+	opt_start_test_n = table ? n : 0;
+}
 
 const optstart_t *
 OptSearch_StartTable(int *n)
 {
-	*n = 0;
+	if (opt_start_test)
+	{
+		*n = opt_start_test_n;
+		return opt_start_test;
+	}
+	/* the rows up to the NULL one (review N2) */
+	for (*n = 0; *n < (int)(sizeof(opt_start_table) / sizeof(opt_start_table[0])) &&
+		opt_start_table[*n].device_class; (*n)++)
+	{
+	}
 	return opt_start_table;
 }
 
@@ -967,10 +985,10 @@ End(optsearch_t *s, const optreplay_t *r)
 static int
 Search(optsearch_t *s, optreplay_t *r)
 {
-	int pos[OPT_NPRI];   /* all 0, or the device class's entry, held to each ladder by Init */
+	int pos[OPT_NPRI];
 	int settled = -1, t;
 
-	memcpy(pos, s->in.start, sizeof(pos));
+	memcpy(pos, s->in.start, sizeof(pos));   /* all 0, or the device class's entry, held to each ladder by Init */
 	s->nlines = 0;
 	s->best = -1;
 	s->met = 0;
@@ -980,10 +998,22 @@ Search(optsearch_t *s, optreplay_t *r)
 #define OPT_MEASURE(T) do { if (((T) = Measure(s, r, pos)) == OPT_NEED) { return 1; } \
 		if ((T) == OPT_CAPPED) { End(s, r); return 0; } } while (0)
 
+	/* TASK205: a device class's entry is timed first, then the search runs from the top of every ladder as it does
+	   with none; the result is the best trial, so the entry changes the order of the trials, never what the search
+	   reaches (review I1) */
+	for (int p = 0; p < OPT_NPRI; p++)
+	{
+		if (pos[p])
+		{
+			OPT_MEASURE(t);
+			memset(pos, 0, sizeof(pos));
+			break;
+		}
+	}
 	OPT_MEASURE(t);
 	if (Pass(s, t))
 	{
-		Line(s, "trial 1 meets the target: nothing is given up");
+		Line(s, "trial %d meets the target: nothing is given up", t + 1);
 		End(s, r);
 		return 0;
 	}
