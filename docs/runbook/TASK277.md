@@ -84,3 +84,48 @@ No device: every row is a simulator, whose insets can differ from a real device'
 iPhone 15 Pro Max has a bottom inset of 20 points as the simulators give). The overlay was not
 looked at in the simulator; the tests compare geometry. The simulators booted were the throwaway
 devices of `scripts/ios-sim.sh`, deleted by it; none is left booted. The launcher reported no crash on each run; SpringBoard's own log was not read.
+
+## Merge of main, 2026-12-18
+
+The branch was stacked on FIX210's own commits; FIX210 merged to main as a squash (3f533421c), and main
+then gained FIX293 (ref_metal's placement of the frame), TASK330 (the overlay shows only when touch is
+the only input) and TASK342 (the controller's default bindings). `origin/main` (80d593145) was merged
+into the branch, not rebased onto it.
+
+Conflicts, and how each was resolved:
+
+- `docs/runbook/FIX210.md`, `src/client/input/header/input.h`, `src/client/input/header/touch.h`,
+  `src/client/input/sdl3.c`: FIX210's original commits against main's squash and the later cards. Main's
+  side was taken whole; this card changes none of them.
+- `src/client/input/touch.c`: main's side taken whole, then this card's one change (afb2c2c08, the
+  44 point floor, `TOUCH_MIN_TARGET` in `Touch_MakeLayout`) applied on it again unchanged.
+- `tests/unit/test_touch.c`: two hunks were FIX210's original no-inset test against main's FIX293 form of
+  it (`touch_overlay_follows_the_renderers_placement_when_viddef_is_not_the_safe_rectangle`); main's was
+  kept. The third hunk was this card's table and three tests beside main's new
+  `touch_a_stick_without_a_finger_keeps_no_value`; both were kept.
+- `docs/runbook/INDEX.md` merged without a conflict marker but with FIX210's line twice (the branch's and
+  main's); the branch's copy was removed, so `tests/check-runbook-index.sh` passes and TASK277's line is
+  there once.
+- One adaptation where main's behaviour differs: TASK330 took the physical-pad argument out of
+  `Touch_Drawables`, so the draw-over-hit test calls `Touch_Drawables(&T, d, TOUCH_MAX_DRAW)`. The test
+  passed 0 there before, the overlay shown, which is what main's call returns. Nothing else changed in
+  the tests; the draw-over-hit test still maps back with the window's geometry (a drawn pixel plus the
+  inset in pixels, over the density), and with viddef the safe rectangle FIX293's placement puts the
+  frame at the same corner.
+
+Results on the merged tree:
+
+- `make test TEST_ARGS=touch_`: 56 tests, 0 failed. `make test`: 853 tests, 0 failed.
+- Red on main's layout without the floor (afb2c2c08 reverted in `touch.c` alone): only the size test
+  fails, with the same rows and sizes as the red run above (iPhone SE 41.25 and 37.50, iPhone 17 42.02
+  and 38.20, iPhone 18 Pro Max 42.00, iPhone Duo outer display 43.20; no iPad).
+- The shifted-rectangle mutant, rewritten for main's `Touch_ToViddef` (the `ox` variable is gone): the
+  drawn x without `- (float)p.dst_x`, so the rectangle moves by the left inset. The draw-over-hit test
+  fails 252 times (`iPhone 17, scale 0.5, swap 0, game: control Fire, point 0 (863.00, 371.00) hits zone
+  -1, not 2`, and every row with a left inset), and FIX210's two overlay tests fail with it.
+- The one-point-small mutant (`b *= scale` to `b = b * scale - 1.0f`): only the size test fails, 22
+  times (`iPhone SE (3rd generation), game: zone 2 is 43.00 x 43.00 points, below 44`).
+
+GNU Make 3.81 compares times to the second: a source restored in the same second as its object was
+built is not recompiled. Between mutant runs, delete the object
+(`build/release/test/src/client/input/touch.o`) before the next run.
