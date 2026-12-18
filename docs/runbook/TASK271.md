@@ -27,13 +27,18 @@ lanes merge.
   `check-metalfx-report`, with a comment saying slice 2 replaces it.
 - Three mutants: a read-only file of `check-bench` (the cases) with its glob
   dropped, `scripts/test.sh` of `check-require-guards` with its glob dropped,
-  and a check added to `MUTANT_TREES` that no glob names, each refused.
+  and a file added to `check-require-guards`' list that no glob names (the
+  `Makefile`), each refused.
 
 ## The lists
 
 `check-require-guards`: `.github/workflows/macos.yml`, `scripts/test.sh`,
-and `tests/check-{autorelease-pool,bench,cvar-docs-selftest,evidence,ios,
-metal-shim,ref-metal,require-guards,static-modules}.sh`.
+and every `tests/check-*.sh` (81 at this head, 83 paths in all). The case
+table's checks, `MUTANT_TREES` and this check are among them; so are the
+checks of the unforced table (`check-workflow-pins.sh`,
+`check-upscale-metalfx.sh` and four case checks), which the mode takes from
+that table, and the rest, which it takes from the glob the accounting's loop
+uses.
 
 `check-bench`: every file of `scripts/bench/` (the adapters, `bench.sh`,
 `core/`, 63 cases) as git tracks it, `scripts/lib/supervise.c` and
@@ -43,17 +48,23 @@ main) and `scripts/lib/grant.sh` (read, review round).
 
 ## Globs
 
-No glob was added: every file of both lists was already covered
-(`scripts/lib/supervise*` by a `full` line, `scripts/lib/grant*` by a
-`mutants check-bench.sh` line, `.github/workflows/macos.yml` by the
-selector's fixed `.github/` path).
+For `check-bench`, no glob was added: every file of its list was already
+covered (`scripts/lib/supervise*` by a `full` line, `scripts/lib/grant*` by a
+`mutants check-bench.sh` line). For `check-require-guards`, the nine
+`mutants check-require-guards.sh tests/check-<case>.sh` lines became one,
+`mutants check-require-guards.sh tests/check-*.sh` (review round 3). It is
+under `harness check-require-guards.sh tests/*`, so it runs nothing new, only
+the mutants. `.github/workflows/macos.yml` is covered by the selector's fixed
+`.github/` path.
 
 ## Not listed
 
-The accounting mutants of `check-require-guards` scan every `tests/check-*.sh`
-for its `_REQUIRE` variables; that read is of the whole directory, and any
-change under `tests/` already runs the check (a `harness` glob), so only the
-files its mutants edit or rewrite are listed.
+Nothing that the mutants read is left out. An earlier head left out the
+checks that the accounting mutants only read. It reasoned that any change
+under `tests/` already runs the check. That mixed up running the check with
+running its mutants: a `harness` glob runs the check with
+`CHECK_REQUIRE_GUARDS_MUTANTS=0`. Only a `mutants` glob turns the mutants on
+(the header of `tests/ci-map.txt`).
 
 ## Merge of main
 
@@ -125,3 +136,18 @@ The correctness pass at `35aa610` found three Important items and a note.
   `cc` and an empty `SUPERVISE_CACHE`, the mode exits 0. It prints the same 12
   paths as with the full `PATH` and leaves the cache empty. The previous head
   printed "supervise: cc is not on PATH" there.
+
+## Review round 3
+
+- I1: every `wfmut`, `shmut` and `dollar` mutant runs `account`, which reads
+  each check of the unforced table and, in its loop over the variables, every
+  `tests/check-*.sh`. `--mutant-inputs` now names them. With only
+  `tests/check-workflow-pins.sh` changed,
+  `bash scripts/ci-select.sh tests/ci-map.txt mutants <list> check-require-guards.sh`
+  printed `check-require-guards.sh` and "the mutants of 1 checks left out"
+  before. After the change it prints only "the mutants of 0 checks left
+  out", so the mutants run.
+- In `tests/check-ci-map.sh`, `case-check-dropped` now drops the new glob. A
+  check added to `MUTANT_TREES` is under that glob now, so `list-grew` adds the
+  `Makefile` to the list instead; both are refused.
+- N1: "The lists" above matches the mode's output.
