@@ -81,3 +81,18 @@ pass.
   copy of the tree with the `unsetenv` line deleted prints `check-sdl-dynapi: FAIL: SDL called
   SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named`.
 - Wall time: the one engine run is bounded by a perl alarm of 60 seconds, written in `tests/baselines/wallclock-selftests.txt` as one `alarm` use.
+
+## Gate fix, 2026-12-18
+
+- The merge gate failed `tests/check-unix-linebuf.sh`: `main()` must start with `setvbuf(stdout, ...)`,
+  and TASK64 had put `unsetenv("SDL3_DYNAMIC_API")` first. In `src/backends/unix/main.c` the two
+  `setvbuf` lines are first again and the `unsetenv` follows them. `setvbuf` makes no SDL call, and the
+  first SDL-reaching call in `main()` is `Qcommon_Init(argc, argv)`, after the argument loop, so the
+  variable is still cleared before SDL starts.
+- `tests/check-sdl-dynapi.sh` needed no change: it judges the behaviour (the marker file and the
+  refresher line), not the statement order, so it holds for any placement before the first SDL call.
+  `check-unix-linebuf.sh` is unchanged.
+- Proof, scratch edits of `main.c`, reverted after: with the `unsetenv` deleted, and with it moved to
+  just after `Qcommon_Init`, the check prints `check-sdl-dynapi: FAIL: SDL called SDL_DYNAPI_entry of
+  the library SDL3_DYNAMIC_API named`. No mutant case is added to the check: each would be a second
+  full client build, and the baseline of the wall-clock self-tests is unchanged.
