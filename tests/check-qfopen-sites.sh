@@ -49,7 +49,8 @@
 # function, before the open, whose own body returns (the single statement
 # after the condition, or a statement of its { } block); comment lines do
 # not count, and neither does a guard whose if line or return sits in an
-# #if, #ifdef or #ifndef region, which may not be compiled (CLAUDE.md:
+# #if, #ifdef or #ifndef region (a directive is read with its comments
+# removed, so /**/ #if 0 opens one), which may not be compiled (CLAUDE.md:
 # FS_CreatePath refuses "..", Q_fopen does not). Known limit, not seen: a
 # function name defined twice in one file (under #ifdef _WIN32 / #else, say)
 # is one function to the scan, so a guard in one definition counts for an
@@ -226,10 +227,12 @@ scan()
 					name = raw[i]; sub(/\(.*/, "", name); sub(/.*[ \t\*]/, "", name); cur = name
 				}
 				fn[i] = cur
-				# ppd[i]: how many #if, #ifdef or #ifndef regions line i is in
-				if (!cm[i] && t ~ /^#[ \t]*if/) pp++
+				# ppd[i]: how many #if, #ifdef or #ifndef regions line i is in;
+				# a directive is read with its comments removed
+				d = trim(code[i])
+				if (!cm[i] && d ~ /^#[ \t]*if/) pp++
 				ppd[i] = pp
-				if (!cm[i] && t ~ /^#[ \t]*endif/ && pp > 0) pp--
+				if (!cm[i] && d ~ /^#[ \t]*endif/ && pp > 0) pp--
 				if (raw[i] ~ /^}/) cur = ""
 			}
 			for (i = 1; i <= NR; i++) {
@@ -490,7 +493,14 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t}$/ { print "\t*/"; seen = 2 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
 	runcase "guard in a block comment reopened after a */" "without FS_SafeRelativeName"
 
-	selfmsg=", 27 self-cases refused"
+	# a directive is read with its comments removed: /**/ #if 0 opens a region
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { print "/**/ #if 0"; seen = 1 }
+		{ print }
+		seen == 1 && /^\t}$/ { print "#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "guard inside a #if 0 after a comment" "without FS_SafeRelativeName"
+
+	selfmsg=", 28 self-cases refused"
 else
 	selfmsg=""
 fi
