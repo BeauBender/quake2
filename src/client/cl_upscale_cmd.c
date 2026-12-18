@@ -665,7 +665,7 @@ CL_UpscaleStart(int factor, upscale_backend_t backend, int force, int quit)
 	if (!CL_UpscaleAllowed(cls.state >= ca_connected,
 		NET_IsLocalAddress(cls.netchan.remote_address), cl.attractloop))
 	{
-		CL_UpscaleRefuse("upscale_textures: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n");
+		CL_UpscaleRefuse(UPSCALE_SERVER_REFUSAL);
 		return 0;
 	}
 

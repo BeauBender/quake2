@@ -50,6 +50,7 @@ check-pin-chars.sh
 check-pins-latch.sh
 check-pins-prune.sh
 check-pins.sh
+check-player-only-commands.sh
 check-pre-commit-hook.sh
 check-pre-push-hook.sh
 check-prune-branches.sh
