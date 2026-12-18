@@ -618,37 +618,6 @@ TEST(touch_an_empty_safe_rectangle_gives_no_zone)
 	}
 }
 
-TEST(touch_default_bindings_are_the_gamepad_set)
-{
-	static const char *const want[][2] = {
-		{ "TRIG_RIGHT", "+attack" },
-		{ "BTN_SOUTH", "+moveup" },
-		{ "BTN_EAST", "+movedown" },
-		{ "BTN_NORTH", "weapnext" },
-		{ "BTN_WEST", "invuse" },
-		{ "SHOULDR_LEFT", "weapprev" },
-		{ "SHOULDR_RIGHT", "weapnext" },
-		{ "BTN_BACK", "inven" },
-		{ "BTN_MISC1", "toggleconsole" }
-	};
-	const char *key, *cmd;
-	int i, n = (int)(sizeof(want) / sizeof(want[0]));
-
-	for (i = 0; i < n; i++)
-	{
-		key = cmd = NULL;
-		T_REQUIRE(Touch_DefaultBind(i, &key, &cmd));
-		T_EQ_STR(key, want[i][0]);
-		T_EQ_STR(cmd, want[i][1]);
-	}
-
-	/* past the end, and before it: none, and the outputs untouched */
-	key = cmd = NULL;
-	T_CHECK(!Touch_DefaultBind(n, &key, &cmd));
-	T_CHECK(!Touch_DefaultBind(-1, &key, &cmd));
-	T_CHECK(key == NULL && cmd == NULL);
-}
-
 /*
  * ---- TASK151: the overlay, the menu mode, and the rules moved out of the iOS glue ----
  */
@@ -1470,7 +1439,7 @@ TEST(touch_a_position_that_is_not_a_number_is_ignored)
 	T_EQ_INT(axes[TOUCH_AXIS_RTRIG], TOUCH_AXIS_MAX);
 }
 
-TEST(touch_default_binds_are_made_only_without_a_config_and_over_no_binding)
+TEST(touch_default_bindings_are_made_only_without_a_config_and_over_no_binding)
 {
 	T_EQ_INT(Touch_WantBind(0, 0), 1);
 	T_EQ_INT(Touch_WantBind(1, 0), 0);

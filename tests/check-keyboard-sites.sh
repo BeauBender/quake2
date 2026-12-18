@@ -20,7 +20,12 @@
 #     leaves the fill pending and returns while server text runs, and only
 #     then calls Key_PadDefaultsFill(physical) (keybind.c, unit-tested);
 #     Key_PadAutoBindPending's first statement returns while server text
-#     runs.
+#     runs;
+#  7. the iOS first start (TASK342): Key_DefaultPadBinds, compiled only
+#     under TARGET_OS_IPHONE and so reached by no unit test, takes
+#     PadMap_TouchKeys's list and hands it to Key_PadDefaultsWrite with
+#     PADDEF_FIRST_START (keybind.c, unit-tested), and has no loop of its
+#     own and no PadMap_Default call.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
@@ -165,6 +170,16 @@ check() { # file: prints a line per broken rule, returns 1 if any
 		bad=1
 	fi
 
+	b=$(body "$f" Key_DefaultPadBinds)
+	if ! printf '%s' "$b" | grep -qE 'nkeys ?= ?PadMap_TouchKeys ?\( ?& ?keys ?\) ?; ?Key_PadDefaultsWrite ?\( ?keys ?, ?nkeys ?, ?PADDEF_FIRST_START ?, ?have_config ?\) ?;'; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not write PadMap_TouchKeys's list with Key_PadDefaultsWrite and PADDEF_FIRST_START"
+		bad=1
+	fi
+	if printf '%s' "$b" | grep -qE '(^|[^A-Za-z0-9_])(for|while|do|goto)([^A-Za-z0-9_]|$)|PadMap_Default ?\('; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds has a loop of its own"
+		bad=1
+	fi
+
 	return $bad
 }
 
@@ -232,6 +247,9 @@ mutant autobind-defer-no-return '/^Key_PadAutoBind(/,/^}/{/pad_autobind_pending 
 mutant autobind-fill-first '/^Key_PadAutoBind(/,/^}/s/^{$/{ Key_PadDefaultsFill(physical);/'
 mutant autobind-no-fill '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical);/;/'
 mutant pending-no-check '/^Key_PadAutoBindPending(/,/^}/s/ || Cbuf_ExecutingServerText()//'
+mutant first-start-autobind-rule '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START/PADDEF_AUTOBIND/'
+mutant first-start-null-keys '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys,/Key_PadDefaultsWrite(NULL,/'
+mutant first-start-own-loop '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/PADDEF_FIRST_START, have_config); for (i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }/'
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
