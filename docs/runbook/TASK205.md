@@ -22,12 +22,14 @@ measured cost exists and the shipped table has no row.
 - **Nothing greyed or hidden by device class**: the table changes no ladder and no "why" line. A capability
   (`r_rt_available`, `r_metalfx_modes`, extended range) stays the only reason an item is unavailable.
   `optsearch_start_greys_nothing` checks it.
-- **Not wired yet**: `optimize.c` leaves `have_start` 0. The source of the device class's name is picked with
-  the first measured row, which is the card that has numbers to put in it.
+- **Wired**: when a run starts, `Opt_Inputs` (`optimize.c`) calls `OptSearch_SetStart` with the shipped table.
+  The device class is the capabilities the renderer already publishes and the run already reads,
+  `rt<r_rt_available>-fx<r_metalfx_modes>` (`rt1-fx15`, say); its entry sets `start` and `have_start`, and with
+  none `have_start` is 0 and the run starts as before.
 
 ## Adding a row
 
-Put `{ "<class>", { [OPT_RT] = p, ... } }` in `opt_start_table`, give its measured source in the commit and
+Put `{ "rt1-fx15", { [OPT_RT] = p, ... } }` (the class as `OptSearch_SetStart` spells it) in `opt_start_table`, give its measured source in the commit and
 here, and add a test that reads the row through `OptSearch_StartFor`.
 
 ## Tests
@@ -39,3 +41,16 @@ empty table and the shipped table give today's candidates), `optsearch_start_det
 then green.
 
 Follow-up (review round 2): the plan paragraph now names reading (a) of section 9 (per-class shipped defaults come with #539 and #249), and `opt_start_table` carries a comment that the first real row replaces the placeholder and `OptSearch_StartTable` must then report the real count.
+
+## Round after main
+
+- The run-start path is wired: `optsearch_run_start_takes_entry` failed first against a stub of
+  `OptSearch_SetStart` that set no start (`in.have_start == 1: got 0, want 1`), then passed. It checks that a run
+  takes its class's entry, and that no entry, no table and the shipped table give today's candidates.
+- The device class is the published capability pair, not the GPU family: the family (`rmb_caps_t.families`) stays
+  inside `ref_metal`, and no cvar carries it to the client. A family key would need the renderer to publish one, a
+  new value outside this card's scope.
+- `doc/040_cvarlist.md` now says that shipped defaults may differ by device class, that the optimizer's starting
+  point comes from the table, empty until #539 and #249 have measured, and that nothing is greyed or hidden by class.
+- The table stays empty. Its rows wait on #539 (RT-primary on an apple7 Mac and an iPhone) and #249 (ray-query and
+  MetalFX costs on apple7), which need hardware this host does not have.

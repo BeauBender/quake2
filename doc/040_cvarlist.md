@@ -2060,10 +2060,14 @@ is.
   light it accumulates; greyed "turn on
   shadows, sun, AO or water first" while none of them runs, and "set by
   the presentation" under Retro; the
-  presets and the A/B hold it. The tuning screen has no rule by device
-  class: the row and its default are the same on every device (whether a
-  default may differ by device class is decision 0014's open question).
-  The settings optimizer does not search it.
+  presets and the A/B hold it. Nothing on the tuning screen is greyed or
+  hidden by device class: the row is the same on every device, and so is
+  this cvar's default. Shipped defaults may differ by device class (the
+  owner's answer to decision 0014's question, 2026-11-24), as
+  `r_metalfx_scale`'s does; the settings optimizer's starting point comes
+  from a table by device class (TASK205), which is empty until the
+  measurements of #539 and #249 exist. The settings optimizer does not
+  search it.
 
 * **r_rt_temporal_reference**: A development setting of the Metal
   renderer, the image-quality program's converged reference (TASK110

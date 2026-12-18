@@ -737,5 +737,6 @@ the measured costs of #539 and #249 land. No shipped default changes and nothing
 by device class. To add a row, put `{ "<class>", { [OPT_RT] = p, [OPT_RESOLUTION] = q, ... } }` in
 the table, each position held to that ladder when a run starts (an untried priority stays at 0), with
 the measured source of the row in the commit and TASK205.md; a class with no row starts as section
-4.1 says. The caller sets `optinput_t.start` and `have_start` from the entry, and the source of the
-device class's name is chosen with the first row. See [TASK205.md](../runbook/TASK205.md).
+4.1 says. When a run starts, `OptSearch_SetStart` sets `optinput_t.start` and `have_start` from the entry
+of the class `rt<r_rt_available>-fx<r_metalfx_modes>`, the capabilities the run already reads. See
+[TASK205.md](../runbook/TASK205.md).
