@@ -2927,6 +2927,87 @@ t_lock_bridge_log() {
 	[ "$fails" -eq 0 ]
 }
 
+# t_lock_bridge_dead_records (FIX336): a pre-3b-1 tree's dead holder in
+# <state>/lock whose records are dead, forged with no older tree, so it
+# runs everywhere: the holder's pid= and child=, an untold.* group record's
+# group and a bench-sv.* events file's spawned group are a process that has
+# ended (and was never a group's leader).
+#   - a lock run reclaims it at once and runs its command, with no waiting
+#     line; the holder and both records are gone, and lock.log has the
+#     reclaimed row (dead-records-refused: the reclaim refuses while a
+#     record is there, so the run gives up after BENCH_LOCK_WAIT);
+#   - beside the dead records, one whose command may still run (a group
+#     record of this test's own process group) or whose liveness cannot be
+#     proven (a record that cannot be read, a link to a dead record, an
+#     events file with no spawned line) keeps the lock: the lock run waits,
+#     exits 75 without running and leaves the record, and its waiting line
+#     calls the holder dead and names what keeps the lock, never "held by
+#     <the holder's label> (pid" (dead-records-unproven-gone: such a record
+#     taken as gone).
+dead_records_lock() {
+	rm -rf "${E:?}/state/lock"
+	mkdir -p "${E:?}/state/lock"
+	printf 'label=deadh\npid=%s\nchild=%s\nstart=2026-01-01T00:00:00Z\ntoken=t-8-8-8\n' "$1" "$1" > "${E:?}/state/lock/holder"
+	printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$1" "$1" > "${E:?}/state/lock/untold.$1"
+	printf 'spawned pid=%s pgid=%s\n' "$1" "$1" > "${E:?}/state/lock/bench-sv.$1.dead"
+}
+t_lock_bridge_dead_records() {
+	fresh bridgedead
+	sh -c 'exit 0' &
+	_dp=$!
+	wait "$_dp" || :
+	_pg=$(ps -o pgid= -p $$ | tr -d ' ')
+	dead_records_lock "$_dp"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run dr -- touch "${E:?}/ran" > "${E:?}/dr.out" 2>&1
+	finish bridge-dead "$BG" 0 15
+	[ -e "${E:?}/ran" ] || bad "bridge-dead: the lock run behind a dead holder with dead records did not run: $(tr '\n' '|' < "${E:?}/dr.out")"
+	! grep -q 'waiting for the lock' "${E:?}/dr.out" || bad "bridge-dead: the lock run waited for a dead holder with dead records: $(tr '\n' '|' < "${E:?}/dr.out")"
+	[ ! -e "${E:?}/state/lock" ] || bad "bridge-dead: <state>/lock was left: $(ls -A "${E:?}/state/lock" | tr '\n' ' ')"
+	grep -q "reclaimed a stale lock: label=deadh pid=$_dp (gone)" "${E:?}/state/lock.log" 2> /dev/null || bad "bridge-dead: no reclaimed row in lock.log: $(cat "${E:?}/state/lock.log" 2> /dev/null | tr '\n' '|')"
+	# each record that keeps the lock, beside the dead ones: <name> <what
+	# the waiting line names>
+	for _dk in live unreadable link nospawn; do
+		dead_records_lock "$_dp"
+		case $_dk in
+		live)
+			_dn=untold.$_pg _dw="untold=$_pg"
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\ngroup=%s\n' "$_pg" "$_pg" > "${E:?}/state/lock/$_dn"
+			;;
+		unreadable)
+			[ "$(id -u)" -ne 0 ] || continue
+			_dn=untold.999998 _dw=$_dn
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_dp" > "${E:?}/state/lock/$_dn"
+			chmod 000 "${E:?}/state/lock/$_dn"
+			;;
+		link)
+			_dn=untold.999997 _dw=$_dn
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_dp" > "${E:?}/dead.record"
+			ln -s "${E:?}/dead.record" "${E:?}/state/lock/$_dn"
+			;;
+		nospawn)
+			_dn=bench-sv.$_dp.nospawn _dw=$_dn
+			printf 'reaped status=0\n' > "${E:?}/state/lock/$_dn"
+			;;
+		esac
+		rm -f "${E:?}/ran"
+		start env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run dk -- touch "${E:?}/ran" > "${E:?}/dk.out" 2>&1
+		finish "bridge-dead ($_dk)" "$BG" 75 15
+		[ ! -e "${E:?}/ran" ] || bad "bridge-dead ($_dk): the lock run ran while a record keeps the lock: $(tr '\n' '|' < "${E:?}/dk.out")"
+		{ [ -e "${E:?}/state/lock/$_dn" ] || [ -h "${E:?}/state/lock/$_dn" ]; } && [ -f "${E:?}/state/lock/holder" ] ||
+			bad "bridge-dead ($_dk): the holder or the record that keeps the lock was removed: $(ls -A "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
+		_dl=$(grep '^bench: waiting for the lock' "${E:?}/dk.out") || _dl=
+		case $_dl in
+		*"held by deadh (pid"*) bad "bridge-dead ($_dk): the waiting line calls the dead holder the holder: $_dl" ;;
+		*"$_dw"*"dead holder deadh (pid $_dp,"*) ;;
+		*) bad "bridge-dead ($_dk): the waiting line does not call the holder dead and name what keeps the lock ($_dw): $(tr '\n' '|' < "${E:?}/dk.out")" ;;
+		esac
+		chmod 600 "${E:?}/state/lock/untold.999998" 2> /dev/null || :
+	done
+	rm -rf "${E:?}/state/lock"
+	[ "$fails" -eq 0 ]
+}
+
 t_lock_queue_status() {
 	fresh qstatus
 	qfix
@@ -4242,7 +4323,7 @@ t_cant_tell() {
 }
 
 # ---- The real tree. ---------------------------------------------------
-all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
+all="t_hygiene t_generic t_cleanup_id t_reap_id t_reap_wait t_decoy_term t_lock_exclusion t_lock_tokens t_lock_needs t_lock_cpu_idle t_lock_cpu_overlap t_lock_stop t_lock_stop_end t_stopped t_end_look t_spawn_stderr t_lock_defer t_bounded t_core_id t_lock_giveup t_lock_queue_status t_lock_bridge t_lock_bridge_zero t_lock_bridge_status t_lock_bridge_log t_lock_bridge_dead_records t_lock_state_dir t_store_guard t_host t_inputs t_sv_path t_case t_stats t_store t_drift t_compare t_leading_zero t_quiet_case t_gate t_put_refused t_prewarm t_quiet_marker t_freq t_snap_system t_snap_argv t_freq_reason t_drift_quiet t_gate_poll t_probe_first t_digit_cap t_settle t_cant_tell"
 only=
 if [ "$#" -gt 0 ]; then
 	all=$*
