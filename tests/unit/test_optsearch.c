@@ -513,9 +513,12 @@ TEST(optsearch_start_class_key)
 	in.metalfx_modes = 1;
 	OptSearch_StartClass(&in, cls, sizeof(cls));
 	T_EQ_STR(cls, "rt0-fx1");
+	in.rt_available = 2;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx1");
 }
 
-/* the shipped table has no effect on a run: nothing reads it, so a run is the same whatever it holds */
+/* a run is deterministic and starts at the top with the shipped table */
 TEST(optsearch_no_entry_starts_as_today)
 {
 	static optsearch_t a, b;

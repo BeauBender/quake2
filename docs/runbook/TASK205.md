@@ -27,7 +27,7 @@ here, and add a test that reads the row through `OptSearch_StartFor`.
 In `tests/unit/test_optsearch.c`, against a test-only table: `optsearch_start_lookup_by_class`,
 `optsearch_start_no_entry` (unknown class, empty table, no class, the shipped table with 0 rows),
 `optsearch_start_deterministic`, `optsearch_start_class_key`, and `optsearch_no_entry_starts_as_today`
-(a run is the same whatever the table holds; it needs no test seam, so `OptSearch_SetStartTable` is gone).
+(a run is deterministic and starts at the top with the shipped table; it needs no test seam, so `OptSearch_SetStartTable` is gone).
 
 ## Round 3 scope cut
 
