@@ -1903,7 +1903,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 				for (mode = 0; mode < 2; mode++)
 				{
 					touch_draw_t d[TOUCH_MAX_DRAW];
-					int n;
+					int n, rings = 0;
 
 					t_setup(safe, scales[k], swap);
 					Touch_SetMode(&T, mode);
@@ -1923,20 +1923,23 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 							continue;
 						}
 
-						/* the zone this control stands for: the one with its rectangle; a ring, the stick zone it lies in */
-						for (z = 0; z < TZ_ALL; z++)
+						/* the zone this control stands for: the one with its rectangle; a ring, the stick it is drawn for
+						 * (Touch_Drawables emits the move ring, then the look ring), which must hold the ring */
+						if (d[i].kind == TD_RING)
+						{
+							const int sz = rings++ == 0 ? TZ_MOVE : TZ_LOOK;
+
+							if (!mode && t_inside(d[i].r, T.layout.zone[sz]))
+							{
+								own = sz;
+							}
+						}
+
+						for (z = 0; z < TZ_ALL && d[i].kind != TD_RING; z++)
 						{
 							const touch_rect_t r = T.layout.zone[z];
 
-							if (d[i].kind == TD_RING)
-							{
-								if ((z == TZ_MOVE || z == TZ_LOOK) && !mode && t_inside(d[i].r, r))
-								{
-									own = z;
-									break;
-								}
-							}
-							else if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
+							if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
 								&& (mode ? z >= TZ_CONSOLE : z < TZ_COUNT))
 							{
 								own = z;
@@ -2023,12 +2026,13 @@ TEST(touch_portrait_is_laid_out_without_the_44_point_floor)
 TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
 {
 	static const touch_rect_t small[] = {
-		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 }
+		{ 0, 0, 667, 250 }, { 0, 0, 380, 354 }, { 0, 0, 360, 320 }, { 0, 0, 712, 354 },
+		{ 0, 0, 180, 180 }, { 0, 0, 365, 365 }
 	};
 	static const float sc[] = { 1.0f, 1.5f, 2.0f };
 	int r, k, swap, mode, i, j;
 
-	for (r = 0; r < 4; r++)
+	for (r = 0; r < 6; r++)
 	{
 		for (k = 0; k < 3; k++)
 		{
@@ -2037,6 +2041,13 @@ TEST(touch_small_landscape_rectangles_keep_every_button_inside_and_apart)
 				touch_layout_t l;
 
 				Touch_MakeLayout(&l, small[r], sc[k], swap);
+
+				/* the sticks keep a zone: the look zone is at least one button wide (main never gives it none) */
+				if (!(l.zone[TZ_MOVE].w > 0) || !(l.zone[TZ_LOOK].w >= l.zone[TZ_FIRE].w))
+				{
+					t_fail(__FILE__, __LINE__, "%.0fx%.0f, scale %.1f, swap %d: move zone %.2f wide, look zone %.2f wide, button %.2f",
+						small[r].w, small[r].h, sc[k], swap, l.zone[TZ_MOVE].w, l.zone[TZ_LOOK].w, l.zone[TZ_FIRE].w);
+				}
 
 				for (mode = 0; mode < 2; mode++)
 				{
