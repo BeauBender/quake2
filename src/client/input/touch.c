@@ -392,35 +392,6 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 	}
 }
 
-static const struct
-{
-	const char *key;
-	const char *cmd;
-} default_binds[] = {
-	{ "TRIG_RIGHT", "+attack" },
-	{ "BTN_SOUTH", "+moveup" },
-	{ "BTN_EAST", "+movedown" },
-	{ "BTN_NORTH", "weapnext" },
-	{ "BTN_WEST", "invuse" },
-	{ "SHOULDR_LEFT", "weapprev" },
-	{ "SHOULDR_RIGHT", "weapnext" },
-	{ "BTN_BACK", "inven" },
-	{ "BTN_MISC1", "toggleconsole" }
-};
-
-int
-Touch_DefaultBind(int i, const char **key, const char **cmd)
-{
-	if (i < 0 || i >= (int)(sizeof(default_binds) / sizeof(default_binds[0])))
-	{
-		return 0;
-	}
-
-	*key = default_binds[i].key;
-	*cmd = default_binds[i].cmd;
-	return 1;
-}
-
 void
 Touch_SetMode(touch_t *t, int menu)
 {
