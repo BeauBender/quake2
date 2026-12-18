@@ -433,22 +433,64 @@ bench_lock_old_recs_live() {
 	BENCH_LOCK_HOLD=$BENCH_LOCK_OLD
 	if bench_lock_untold_live; then BENCH_LOCK_OLDLIVE=$BENCH_LOCK_UNTOLD; fi
 	BENCH_LOCK_HOLD=$_rl_k
-	for _rl_f in "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+	# a record whose process or group kill -0 refuses as not permitted is
+	# another user's, there still (FIX336 review round 1, security N1)
+	for _rl_f in "${BENCH_LOCK_OLD:?}"/untold.[0-9]*; do
 		if [ ! -f "$_rl_f" ] || [ -h "$_rl_f" ]; then continue; fi
-		_rl_p=$(awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }' "$_rl_f" 2> /dev/null) || continue
-		# the arms in another order than bench_lock_untold_live's, whose
-		# exact text the mutant untold-zero-accepted of
-		# tests/check-bounded-run.sh edits
-		case $_rl_p in
-		'' | 1 | 0* | *[!0-9]*) continue ;;
-		esac
+		_rl_h=$(cat "$_rl_f" 2> /dev/null) || continue
+		_rl_p=$(bench_kv "$_rl_h" pid)
 		case " $BENCH_LOCK_OLDLIVE " in
 		*" $_rl_p "*) continue ;;
 		esac
-		bench_lock_old_live "child=$_rl_p" || continue
+		bench_lock_old_eperm "$_rl_p" || continue
 		BENCH_LOCK_OLDLIVE="${BENCH_LOCK_OLDLIVE:+$BENCH_LOCK_OLDLIVE }$_rl_p"
 	done
+	for _rl_f in "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+		if [ ! -f "$_rl_f" ] || [ -h "$_rl_f" ]; then continue; fi
+		# every spawned group, not only the last (round 1, security N2)
+		for _rl_p in $(bench_lock_old_spawned "$_rl_f"); do
+			# the arms in another order than bench_lock_untold_live's, whose
+			# exact text the mutant untold-zero-accepted of
+			# tests/check-bounded-run.sh edits
+			case $_rl_p in
+			'' | 1 | 0* | *[!0-9]*) continue ;;
+			esac
+			case " $BENCH_LOCK_OLDLIVE " in
+			*" $_rl_p "*) continue ;;
+			esac
+			bench_lock_old_live "child=$_rl_p" || bench_lock_old_eperm "$_rl_p" || continue
+			BENCH_LOCK_OLDLIVE="${BENCH_LOCK_OLDLIVE:+$BENCH_LOCK_OLDLIVE }$_rl_p"
+		done
+	done
 	[ -n "$BENCH_LOCK_OLDLIVE" ]
+}
+
+# bench_lock_old_spawned <events file>: the process group of each
+# "spawned" line of a pre-3b-1 tree's events file bench-sv.*, one blank
+# apart, in order; "-" for a line with no valid one (no pgid=, a leading
+# zero, 1, or not digits). Prints nothing for a file with no such line or
+# one it cannot read. The words are digits or "-" alone, so an unquoted
+# expansion neither splits one nor globs.
+bench_lock_old_spawned() {
+	awk '$1 == "spawned" { v = ""; for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6); if (v !~ /^[1-9][0-9]*$/ || v == "1") v = "-"; s = s (s == "" ? "" : " ") v } END { print s }' "$1" 2> /dev/null
+}
+
+# bench_lock_old_eperm <id> (FIX336 review round 1, security N1): kill -0
+# refuses the process <id> or the process group <id> as not permitted, so
+# it is there, another user's, and a pre-3b-1 tree's record naming it may
+# still run (fail closed). Read for those records alone (bench_pid_alive
+# counts it gone, as its other callers want). It signals nothing.
+bench_lock_old_eperm() {
+	case $1 in
+	'' | 0* | 1 | *[!0-9]*) return 1 ;;
+	esac
+	for _oe_i in "$1" "-$1"; do
+		_oe_e=$(LC_ALL=C kill -0 -- "$_oe_i" 2>&1) && continue # bounded-run: allowed: the lock bridge: a record of an older tree names a process of another user; it signals none
+		case $_oe_e in
+		*'not permitted'*) return 0 ;;
+		esac
+	done
+	return 1
 }
 
 # bench_lock_old_kept (FIX336): a pre-3b-1 tree's records in <state>/lock
@@ -471,23 +513,44 @@ bench_lock_old_kept() {
 	for _ok_f in "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
 		if [ ! -e "$_ok_f" ] && [ ! -h "$_ok_f" ]; then continue; fi
 		_ok_b=${_ok_f##*/}
-		_ok_p=
+		_ok_p= _ok_g=
 		if [ -f "$_ok_f" ] && [ ! -h "$_ok_f" ] && _ok_h=$(cat "$_ok_f" 2> /dev/null); then
 			case $_ok_b in
 			*[!A-Za-z0-9._-]*) ;;
 			untold.*)
 				case ${_ok_b#untold.} in
 				'' | *[!0-9]*) ;;
-				*) if [ -z "$(bench_kv "$_ok_h" hand)" ]; then _ok_p=$(bench_kv "$_ok_h" pid); fi ;;
+				*)
+					# an empty record names no command: the older tree writes
+					# a record to a temporary file, then renames it to
+					# untold.<pid>, so this one is no write in progress
+					# (FIX336 review round 1, spec I1)
+					if [ -z "$_ok_h" ] && [ ! -s "$_ok_f" ]; then
+						_ok_g=1
+					elif [ -z "$(bench_kv "$_ok_h" hand)" ]; then
+						_ok_p=$(bench_kv "$_ok_h" pid)
+					fi
+					;;
 				esac
 				;;
-			*) _ok_p=$(printf '%s\n' "$_ok_h" | awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }') ;;
+			*)
+				# every spawned group, each a valid id (round 1, security N2)
+				_ok_p=$(bench_lock_old_spawned "$_ok_f")
+				case $_ok_p in
+				*-*) _ok_p= ;;
+				esac
+				;;
 			esac
 		fi
 		case $_ok_p in
-		'' | 0* | 1 | *[!0-9]*) _ok_n="${_ok_n:+$_ok_n,}$_ok_b" ;;
-		*) BENCH_LOCK_OLDGONE="${BENCH_LOCK_OLDGONE:+$BENCH_LOCK_OLDGONE }$_ok_b" ;;
+		'' | 0* | 1 | *[!0-9\ ]*) ;;
+		*) _ok_g=1 ;;
 		esac
+		if [ -n "$_ok_g" ]; then
+			BENCH_LOCK_OLDGONE="${BENCH_LOCK_OLDGONE:+$BENCH_LOCK_OLDGONE }$_ok_b"
+		else
+			_ok_n="${_ok_n:+$_ok_n,}$_ok_b"
+		fi
 	done
 	if bench_lock_old_recs_live; then
 		BENCH_LOCK_OLDKEEP="recorded commands that may still run, untold=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,)"
@@ -497,6 +560,7 @@ bench_lock_old_kept() {
 		BENCH_LOCK_OLDKEEP="${BENCH_LOCK_OLDKEEP:+$BENCH_LOCK_OLDKEEP; }records not proven gone, $(printf '%s' "$_ok_n" | LC_ALL=C tr -c 'A-Za-z0-9._,-' '?')"
 	fi
 	if [ -z "$BENCH_LOCK_OLDKEEP" ]; then return 1; fi
+	BENCH_LOCK_OLDKEEP="a pre-3b-1 tree's records ($BENCH_LOCK_OLDKEEP)"
 	BENCH_LOCK_OLDGONE=
 	return 0
 }
@@ -571,16 +635,17 @@ bench_lock_old_busy() {
 }
 
 # bench_lock_old_who: "<label> (pid <pid>, since <start>)" of the holder
-# in BENCH_LOCK_OLDH, or what stands for it when there is none. When a
-# pre-3b-1 tree's records keep <state>/lock (BENCH_LOCK_OLDKEEP, set by
-# bench_lock_old_busy), they are named, and its holder as a dead one
+# in BENCH_LOCK_OLDH, or what stands for it when there is none. When
+# something else keeps <state>/lock (BENCH_LOCK_OLDKEEP: a pre-3b-1 tree's
+# records, set by bench_lock_old_busy, or a reclaim that cannot finish, set
+# by bench_lock_old_take), it is named, and the holder as a dead one
 # (FIX336): a dead pid is never called the holder.
 bench_lock_old_who() {
 	if [ -n "$BENCH_LOCK_OLDKEEP" ]; then
 		if [ -n "$BENCH_LOCK_OLDH" ]; then
-			printf "a pre-3b-1 tree's records (%s), left by the dead holder %s (pid %s, since %s),\n" "$BENCH_LOCK_OLDKEEP" "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
+			printf '%s, left by the dead holder %s (pid %s, since %s),\n' "$BENCH_LOCK_OLDKEEP" "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
 		else
-			printf "a pre-3b-1 tree's records (%s), with no holder file,\n" "$BENCH_LOCK_OLDKEEP"
+			printf '%s, with no holder file,\n' "$BENCH_LOCK_OLDKEEP"
 		fi
 	elif [ -n "$BENCH_LOCK_OLDH" ]; then
 		printf '%s (pid %s, since %s)\n' "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
@@ -725,7 +790,12 @@ bench_lock_old_take() {
 				[ "$_ot_miss" -lt 50 ] || bench_die 70 "cannot make the older tree's lock directory, <state>/lock"
 				continue
 			fi
-			if bench_lock_old_reclaim "$(bench_kv "$BENCH_LOCK_OLDH" token)"; then continue; fi
+			_ot_t=$(bench_kv "$BENCH_LOCK_OLDH" token)
+			if bench_lock_old_reclaim "$_ot_t"; then continue; fi
+			# the holder is dead and no record keeps the directory, but the
+			# reclaim cannot finish: the give-up line says so (FIX336 review
+			# round 1, correctness I2)
+			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish (a reclaim guard <state>/reclaim.$(printf '%s' "${_ot_t:-noholder}" | LC_ALL=C tr -c 'A-Za-z0-9-' '?') left, or an entry in <state>/lock that rmdir cannot remove)"
 		else
 			bench_lock_old_met
 		fi

@@ -2591,7 +2591,7 @@ t_lock_bridge() {
 		rm -f "${E:?}/state/lock/bench-sv.0.forged"
 		_s=$(B lock status 2>&1) || :
 		[ "$(printf '%s\n' "$_s" | sed -n 1p)" = lock=free ] || bad "bridge-pre: a dead holder whose record is proven gone is not shown free: $(printf '%s' "$_s" | tr '\n' '|')"
-		: > "${E:?}/state/lock/untold.1"
+		: > "${E:?}/state/lock/untold.tmp.Ab12Cd"
 		_s=$(B lock status 2>&1) || :
 		case $(printf '%s\n' "$_s" | sed -n 1p) in
 		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=none rm -rf '${E:?}/state/lock'") ;;
@@ -2942,14 +2942,26 @@ t_lock_bridge_log() {
 #     line; the holder and both records are gone, and lock.log has the
 #     reclaimed row (dead-records-refused: the reclaim refuses while a
 #     record is there, so the run gives up after BENCH_LOCK_WAIT);
+#   - so does an empty untold.<digits> beside them, which names no command
+#     (review round 1, spec I1; dead-records-empty-kept: it keeps the lock);
 #   - beside the dead records, one whose command may still run (a group
-#     record of this test's own process group) or whose liveness cannot be
-#     proven (a record that cannot be read, a link to a dead record, an
-#     events file with no spawned line) keeps the lock: the lock run waits,
-#     exits 75 without running and leaves the record, and its waiting line
-#     calls the holder dead and names what keeps the lock, never "held by
-#     <the holder's label> (pid" (dead-records-unproven-gone: such a record
-#     taken as gone).
+#     record of this test's own process group; another user's process,
+#     which kill -0 refuses as not permitted; an events file whose first
+#     spawned group is this test's, its last a dead one) or whose liveness
+#     cannot be proven (a record that cannot be read, a link to a dead
+#     record, an events file with no spawned line, an untold.tmp.* name, a
+#     name with a blank) keeps the lock: the lock run waits, exits 75
+#     without running and leaves the record, and its waiting line calls the
+#     holder dead and names what keeps the lock (a name shown with plain
+#     characters), never "held by <the holder's label> (pid"
+#     (dead-records-unproven-gone: such a record taken as gone;
+#     dead-records-tmpname, dead-records-oddname: the name guards dropped;
+#     dead-records-eperm-gone, dead-records-last-spawned: review round 1,
+#     security N1 and N2);
+#   - with every record dead but a reclaim guard left behind, the reclaim
+#     cannot finish: the lock shell gives up, and its line calls the holder
+#     dead and names the reclaim (review round 1, correctness I2;
+#     dead-records-reclaim-unnamed).
 dead_records_lock() {
 	rm -rf "${E:?}/state/lock"
 	mkdir -p "${E:?}/state/lock"
@@ -2971,9 +2983,20 @@ t_lock_bridge_dead_records() {
 	! grep -q 'waiting for the lock' "${E:?}/dr.out" || bad "bridge-dead: the lock run waited for a dead holder with dead records: $(tr '\n' '|' < "${E:?}/dr.out")"
 	[ ! -e "${E:?}/state/lock" ] || bad "bridge-dead: <state>/lock was left: $(ls -A "${E:?}/state/lock" | tr '\n' ' ')"
 	grep -q "reclaimed a stale lock: label=deadh pid=$_dp (gone)" "${E:?}/state/lock.log" 2> /dev/null || bad "bridge-dead: no reclaimed row in lock.log: $(cat "${E:?}/state/lock.log" 2> /dev/null | tr '\n' '|')"
+	# an empty record beside them is gone too
+	dead_records_lock "$_dp"
+	: > "${E:?}/state/lock/untold.999996"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=5 sh "$R/bench.sh" lock run dr -- touch "${E:?}/ran" > "${E:?}/dr.out" 2>&1
+	finish "bridge-dead (empty)" "$BG" 0 15
+	[ -e "${E:?}/ran" ] && ! grep -q 'waiting for the lock' "${E:?}/dr.out" && [ ! -e "${E:?}/state/lock" ] ||
+		bad "bridge-dead (empty): an empty record kept the lock: $(tr '\n' '|' < "${E:?}/dr.out") $(ls -A "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
+	# another user's live process (not root, which may signal any)
+	_de=
+	if [ "$(id -u)" -ne 0 ]; then _de=$(ps -A -o pid= -o uid= | awk '$2 == 0 && $1 > 1 { print $1; exit }'); fi
 	# each record that keeps the lock, beside the dead ones: <name> <what
 	# the waiting line names>
-	for _dk in live unreadable link nospawn; do
+	for _dk in live unreadable link nospawn tmpname oddname eperm twospawn; do
 		dead_records_lock "$_dp"
 		case $_dk in
 		live)
@@ -2995,6 +3018,23 @@ t_lock_bridge_dead_records() {
 			_dn=bench-sv.$_dp.nospawn _dw=$_dn
 			printf 'reaped status=0\n' > "${E:?}/state/lock/$_dn"
 			;;
+		tmpname)
+			_dn=untold.tmp.Ab12Cd _dw=$_dn
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_dp" > "${E:?}/state/lock/$_dn"
+			;;
+		oddname)
+			_dn='bench-sv.a b' _dw='bench-sv.a?b'
+			printf 'spawned pid=%s pgid=%s\n' "$_dp" "$_dp" > "${E:?}/state/lock/$_dn"
+			;;
+		eperm)
+			[ -n "$_de" ] || continue
+			_dn=untold.$_de _dw="untold=$_de"
+			printf 'pid=%s\nstart=-\nwritten=-\ntoken=t-0-0-0\n' "$_de" > "${E:?}/state/lock/$_dn"
+			;;
+		twospawn)
+			_dn=bench-sv.$_dp.two _dw="untold=$_pg"
+			printf 'spawned pid=%s pgid=%s\nspawned pid=%s pgid=%s\n' "$_pg" "$_pg" "$_dp" "$_dp" > "${E:?}/state/lock/$_dn"
+			;;
 		esac
 		rm -f "${E:?}/ran"
 		start env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run dk -- touch "${E:?}/ran" > "${E:?}/dk.out" 2>&1
@@ -3010,6 +3050,20 @@ t_lock_bridge_dead_records() {
 		esac
 		chmod 600 "${E:?}/state/lock/untold.999998" 2> /dev/null || :
 	done
+	# a reclaim guard left behind: the reclaim cannot finish
+	dead_records_lock "$_dp"
+	mkdir "${E:?}/state/reclaim.t-8-8-8"
+	rm -f "${E:?}/ran"
+	start env BENCH_LOCK_WAIT=1 sh "$R/bench.sh" lock run dg -- touch "${E:?}/ran" > "${E:?}/dg.out" 2>&1
+	finish "bridge-dead (guard)" "$BG" 75 15
+	[ ! -e "${E:?}/ran" ] && [ -f "${E:?}/state/lock/holder" ] || bad "bridge-dead (guard): the lock run ran, or the holder was removed: $(tr '\n' '|' < "${E:?}/dg.out")"
+	_dl=$(grep 'giving up' "${E:?}/dg.out") || _dl=
+	case $_dl in
+	*"held by deadh (pid"*) bad "bridge-dead (guard): the give-up line calls the dead holder the holder: $_dl" ;;
+	*"held by a reclaim that cannot finish"*"reclaim.t-8-8-8"*"dead holder deadh (pid $_dp,"*) ;;
+	*) bad "bridge-dead (guard): the give-up line does not call the holder dead and name the reclaim: $(tr '\n' '|' < "${E:?}/dg.out")" ;;
+	esac
+	rmdir "${E:?}/state/reclaim.t-8-8-8"
 	rm -rf "${E:?}/state/lock"
 	[ "$fails" -eq 0 ]
 }
@@ -4510,7 +4564,19 @@ mutant bridge-holder-read-any core/lock.sh '	if [ -f "$_oh_f" ] && [ ! -h "$_oh_
 # a record whose liveness cannot be proven (unreadable, a link, an events
 # file with no spawned line) taken as gone.
 mutant dead-records-refused core/lock.sh '! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then' '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' t_lock_bridge_dead_records || mfail=1
-mutant dead-records-unproven-gone core/lock.sh '		'"'"''"'"' | 0* | 1 | *[!0-9]*) _ok_n="${_ok_n:+$_ok_n,}$_ok_b" ;;' '		'"'"''"'"' | 0* | 1 | *[!0-9]*) ;;' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-unproven-gone core/lock.sh '		if [ -n "$_ok_g" ]; then' '		if :; then' t_lock_bridge_dead_records || mfail=1
+# Review round 1: an empty untold.<digits> kept (spec I1); the name guards
+# dropped, an untold.tmp.* record or a name with a blank taken as gone
+# (correctness I1); another user's process taken as gone (security N1);
+# an events file judged by its last spawned group alone (security N2); the
+# give-up line of a reclaim that cannot finish naming the dead holder as
+# the holder (correctness I2).
+mutant dead-records-empty-kept core/lock.sh '					if [ -z "$_ok_h" ] && [ ! -s "$_ok_f" ]; then' '					if false; then' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-tmpname core/lock.sh "				'' | *[!0-9]*) ;;" '' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-oddname core/lock.sh '			*[!A-Za-z0-9._-]*) ;;' '' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-eperm-gone core/lock.sh "		*'not permitted'*) return 0 ;;" "		*'not permitted'*) ;;" t_lock_bridge_dead_records || mfail=1
+mutant dead-records-last-spawned core/lock.sh '		for _rl_p in $(bench_lock_old_spawned "$_rl_f"); do' '		for _rl_p in $(bench_lock_old_spawned "$_rl_f" | awk '"'"'{ print $NF }'"'"'); do' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-reclaim-unnamed core/lock.sh '			BENCH_LOCK_OLDKEEP="a reclaim that cannot finish' '			_ot_x="a reclaim that cannot finish' t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
