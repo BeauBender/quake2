@@ -351,8 +351,10 @@ FS_CreatePathTry(const char *path)
 /*
  * FS_CreatePathTry for the build of the search path, at the start and again
  * when the game cvar changes, which a server can do (FS_GameDirValid checks
- * the name first): a directory that cannot be made ends the engine. A
- * refused ".." component is the warning alone.
+ * the name first). After start-up a game directory that cannot be made takes
+ * the FS_CreatePathTry branch in FS_BuildGameSpecificSearchPath; the fatal
+ * call remains only for a write root that has vanished. A refused ".."
+ * component is the warning alone.
  */
 void
 FS_CreatePath(const char *path)
