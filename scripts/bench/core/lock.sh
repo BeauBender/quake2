@@ -493,7 +493,8 @@ bench_lock_old_kept() {
 		BENCH_LOCK_OLDKEEP="recorded commands that may still run, untold=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,)"
 	fi
 	if [ -n "$_ok_n" ]; then
-		BENCH_LOCK_OLDKEEP="${BENCH_LOCK_OLDKEEP:+$BENCH_LOCK_OLDKEEP; }records not proven gone, $_ok_n"
+		# a name is shown with any character but a plain one as ?
+		BENCH_LOCK_OLDKEEP="${BENCH_LOCK_OLDKEEP:+$BENCH_LOCK_OLDKEEP; }records not proven gone, $(printf '%s' "$_ok_n" | LC_ALL=C tr -c 'A-Za-z0-9._,-' '?')"
 	fi
 	if [ -z "$BENCH_LOCK_OLDKEEP" ]; then return 1; fi
 	BENCH_LOCK_OLDGONE=
