@@ -350,19 +350,17 @@ int rmb_rts_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
 void rmb_rts_set_view(const rm_rts_view_t *v, const rm_rts_light_t *lights, int n);
 
 /*
- * TASK61 slice 1: render not 0 asks the next traced view to run its
- * queries in the lighting resolve (rm_rtshadow_rs.metal) in place of the
- * compute dispatch: RM_RTS_View calls it with rm_rtg_stage's answer after
- * rmb_rts_set_view and rmb_rts_temporal, each view. It takes the render
- * stage only with the pass open and the resolve's pipeline made (made
- * here at the first view that asks; a failure is said once on stderr and
- * latched until the pass is closed), and returns RM_RTG_STAGE_READY_YES
- * then; else RM_RTG_STAGE_READY_CLOSED for a closed pass and
- * RM_RTG_STAGE_READY_NO otherwise (slice 2): the compute dispatch runs,
- * and RM_RTS_View's line says so (rm_rtg_stage_taken). The trace takes it only at divisor 1 without RT7,
- * which rm_rtg_stage asked for. Such a view takes no counts and no time.
+ * TASK61: render not 0 asks the next traced view to run its queries on the
+ * render stage (rm_rtshadow_rs.metal) in place of the compute dispatch: in
+ * the lighting resolve, or below r_rt_shadows_scale 1 in a pass at the
+ * traced size. RM_RTS_View calls it with rm_rtg_stage's answer after
+ * rmb_rts_prepare, each view. The back end's answer is one of
+ * rm_rtgate.h's RM_RTG_STAGE_READY_*; a pass that cannot be made, bound or
+ * encoded follows the one rule of the four effects (FIX364, rmb_internal.h).
  */
 int rmb_rts_set_stage(int render);
+/* the stage the queries of the view set_stage was last asked for ran on: an RM_RTG_STAGE_*, NONE where neither drew */
+int rmb_rts_ran(void);
 
 /* the stats of the frames whose pass completed since the last call, at most cap; their number */
 int rmb_rts_stats(rm_rts_stats_t *s, int cap);

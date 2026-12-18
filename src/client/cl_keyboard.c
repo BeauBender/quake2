@@ -32,6 +32,7 @@
 #endif
 
 #include "header/client.h"
+#include "input/header/padmap.h"
 #include "input/header/touch.h"
 
 void Key_ClearTyping(void);
@@ -278,81 +279,6 @@ static char *gamepadbtns[] =
 	"BTN_MISC6_ALT",
 	"TRIG_LEFT_ALT",
 	"TRIG_RIGHT_ALT"
-};
-
-static char *gpbtns_face[] =
-{
-	// Xbox
-	"A",
-	"B",
-	"X",
-	"Y",
-	"VIEW",	// BACK
-	"XBOX",
-	"",	// MENU / START
-	"LS",
-	"RS",
-	"LB",
-	"RB",
-	// Playstation
-	"CROSS",
-	"CIRCLE",
-	"SQUARE",
-	"TRIANGLE",
-	"CREATE",	// SELECT
-	"PS",
-	"",	// OPTIONS / START
-	"L3",
-	"R3",
-	"L1",
-	"R1",
-	// Nintendo Switch
-	"B",
-	"A",
-	"Y",
-	"X",
-	"-",
-	"HOME",
-	"",	// "+"
-	"L stick",
-	"R stick",
-	"L btn",
-	"R btn",
-};
-
-static char *gpbtns_paddles[] =
-{
-	// Xbox
-	"SHARE",
-	"P1",
-	"P3",
-	"P2",
-	"P4",
-	// Playstation
-	"MIC",
-	"RB",
-	"LB",
-	"Right Fn",
-	"Left Fn",
-	// Switch
-	"CAPTURE",
-	"Right SR",
-	"Left SL",
-	"Right SL",
-	"Left SR" // JoyCon btn positions suck
-};
-
-static char *gpbtns_triggers[] =
-{
-	// Xbox
-	"LT",
-	"RT",
-	// Playstation
-	"L2",
-	"R2",
-	// Switch
-	"ZL",
-	"ZR"
 };
 
 /* ------------------------------------------------------------------ */
@@ -903,11 +829,11 @@ Key_KeynumToString(int keynum)
 /*
  * Same as Key_KeynumToString(), but for joystick/gamepad buttons.
  */
-char *
+const char *
 Key_KeynumToString_Joy(int key)
 {
 	extern gamepad_labels_t joy_current_lbls;
-	const int lbl_style = (int)joy_current_lbls - 1;
+	const char *name;
 
 	if (key < K_JOY_FIRST_BTN)
 	{
@@ -920,27 +846,10 @@ Key_KeynumToString_Joy(int key)
 		key -= K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
 	}
 
-	if (lbl_style < 0) // was SDL
-	{
-		goto exit_sdl;
-	}
+	/* the name printed on the controller, else the SDL one */
+	name = PadMap_StyleName(key, (int)joy_current_lbls);
 
-	// Alter this logic if new gamepad buttons are added in SDL
-	if (key < K_DPAD_UP) // face & shoulder buttons
-	{
-		return gpbtns_face[lbl_style * (K_DPAD_UP - K_BTN_SOUTH) + key - K_BTN_SOUTH];
-	}
-	else if (key >= K_TRIG_LEFT) // triggers
-	{
-		return gpbtns_triggers[lbl_style * (K_JOY_FIRST_BTN_ALT - K_TRIG_LEFT) + key - K_TRIG_LEFT];
-	}
-	else if (key > K_DPAD_RIGHT && key < K_TOUCHPAD) // paddles & misc1
-	{
-		return gpbtns_paddles[lbl_style * (K_TOUCHPAD - K_BTN_MISC1) + key - K_BTN_MISC1];
-	}
-
-exit_sdl:
-	return gamepadbtns[key - K_JOY_FIRST_BTN];
+	return name ? name : gamepadbtns[key - K_JOY_FIRST_BTN];
 }
 
 static void
@@ -1052,9 +961,8 @@ void
 Key_DefaultPadBinds(void)
 {
 #if defined(__APPLE__) && TARGET_OS_IPHONE
-	const char *key, *cmd;
-	char buf[64];
-	int i, have_config;
+	const int *keys;
+	int nkeys, have_config;
 	static qboolean done;
 
 	/* once per start: a game directory change runs the configs again, the keys are left as they are */
@@ -1066,19 +974,58 @@ Key_DefaultPadBinds(void)
 	done = true;
 	have_config = FS_LoadFile("config.cfg", NULL) >= 0;
 
-	for (i = 0; Touch_DefaultBind(i, &key, &cmd); i++)
-	{
-		int k = Key_StringToKeynum((char *)key);
-
-		if (k < 0 || k >= K_LAST || !Touch_WantBind(have_config, keybindings[k] && keybindings[k][0]))
-		{
-			continue;
-		}
-
-		Q_strlcpy(buf, cmd, sizeof(buf));
-		Key_SetBinding(k, buf);
-	}
+	nkeys = PadMap_TouchKeys(&keys);
+	Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);
 #endif
+}
+
+/* a controller was opened while server text ran; Key_PadAutoBindPending fills later */
+static qboolean pad_autobind_pending;
+
+/*
+ * TASK333: a physical controller is open. Key_PadDefaultsFill (keybind.c,
+ * FIX383) fills the default mapping when joy_autobind is on and no
+ * controller button is bound by the person, from the person's own
+ * bindings, and turns joy_autobind off.
+ *
+ * A controller opened while server text runs (the precache of a level
+ * load reaches IN_Update, and so IN_Controller_Init) is not filled then,
+ * since the bindings would be the server's: the fill is left pending for
+ * Key_PadAutoBindPending, which IN_Update calls outside server text.
+ */
+void
+Key_PadAutoBind(qboolean physical)
+{
+	if (Cbuf_ExecutingServerText())
+	{
+		pad_autobind_pending = true;
+		return;
+	}
+
+	pad_autobind_pending = false;
+	Key_PadDefaultsFill(physical);
+}
+
+/*
+ * Called by IN_Update each frame: a fill left pending by Key_PadAutoBind
+ * runs once server text is no longer running, when a controller is still
+ * open (pad) and the rule still holds. With no controller open, the
+ * pending fill is dropped; the next open asks again.
+ */
+void
+Key_PadAutoBindPending(qboolean pad, qboolean physical)
+{
+	if (!pad_autobind_pending || Cbuf_ExecutingServerText())
+	{
+		return;
+	}
+
+	pad_autobind_pending = false;
+
+	if (pad)
+	{
+		Key_PadAutoBind(physical);
+	}
 }
 
 /*

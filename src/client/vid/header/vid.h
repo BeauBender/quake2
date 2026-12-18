@@ -109,6 +109,33 @@ void GLimp_RequestOrientation(int bits);
 qboolean GLimp_RelativeMouseWanted(const char *driver, qboolean have_mouse, qboolean grab);
 qboolean GLimp_RelativeMouseReport(qboolean ok, qboolean *reported);
 
+/* Whether the mouse is grabbed (in_grab, vid_fullscreen, windowed_mouse); own_screen: an iPhone or iPad (FIX374). */
+qboolean GLimp_GrabWanted(qboolean own_screen, float fullscreen, float in_grab, float windowed_mouse);
+
+/* iOS, for the log: grab wanted, lock asked, mice, locked, scene state, window w, h, screen w, h (points). */
+#define GLIMP_POINTER_INTS 9
+qboolean GLimp_PointerChanged(int *last, const int *now);
+
+/* What turns the view of an iPad while the mouse is grabbed (FIX374): l->source, kept by GLimp_LookMove. */
+#define GLIMP_LOOK_EVENTS 0	/* SDL's motion events: the pointer is locked, or not grabbed */
+#define GLIMP_LOOK_WAIT 1	/* no lock: nothing moved yet */
+#define GLIMP_LOOK_PLACES 2	/* no lock and no differences: the places of the pointer */
+#define GLIMP_LOOK_DELTAS 3	/* no lock, but the mouse sends differences: the events */
+#define GLIMP_LOOK_STALE 15	/* moves of the pointer with no difference, after which those count as ended */
+typedef struct
+{
+	int source;
+	int stale;
+	float x, y;
+} glimp_look_t;
+qboolean GLimp_LookMove(glimp_look_t *l, qboolean unlocked, qboolean delta, float x, float y, float *dx, float *dy);
+
+/* iOS only (glimp_sdl3.c): GLimp_LookMove for the window, after GLimp_GrabInput; restart: the place may jump. */
+qboolean GLimp_PointerLook(qboolean restart, qboolean delta, float *dx, float *dy);
+
+/* Whether the engine is to be told that mouse button (0 to 31) went down or up; *held is what it was told (FIX374). */
+qboolean GLimp_ButtonChanged(unsigned *held, int button, qboolean down);
+
 /* iOS only (glimp_sdl3.c): text input and the on-screen keyboard on or off; the window does not start it there. */
 void GLimp_TextInput(qboolean on);
 qboolean GLimp_TextInputActive(void);
