@@ -118,9 +118,13 @@
 # first's holder in <state>/lock.
 # A tree older than 3b-1 keeps its records (untold.*, and its supervisor's
 # events files bench-sv.*) in <state>/lock and holds the lock while they
-# live, its holder's pids dead or not. The bridge does not read them: any
-# such entry keeps <state>/lock held, dead holder or none, and nothing here
-# removes one (bench_lock_old_records, FIX324: fail closed); lock status
+# live, its holder's pids dead or not. Such an entry keeps <state>/lock
+# held, dead holder or none, until each is proven gone by that tree's rules
+# (bench_lock_old_kept, FIX336): a regular file this process can read that
+# names a command by a valid id, which no longer runs. One that cannot be
+# read, a link, a hand record, or one that names no command keeps it for as
+# long as it is there (FIX324: fail closed). With the holder dead and every
+# record proven gone, the reclaim removes them with the holder; lock status
 # shows the recorded commands that may still run, and the removal for a
 # person to run once none does (bench_lock_old_recs_live).
 # The holder file is read only while it is a regular file and not a link
@@ -203,6 +207,8 @@ BENCH_LOCK_OLDWAITED=
 BENCH_LOCK_OLDMET=
 BENCH_LOCK_OLDREC=0
 BENCH_LOCK_OLDLIVE=
+BENCH_LOCK_OLDKEEP=
+BENCH_LOCK_OLDGONE=
 BENCH_LOCK_GUARD=
 
 # bench_lock_init: resolves and makes the state directory.
@@ -400,8 +406,8 @@ bench_lock_old_live() {
 # supervisor's events files there and holds the lock while they live, by
 # rules this tree does not read, even once its holder's pid= and child=
 # are gone; no tree from 3b-1 on writes them there. So they keep the
-# directory held (fail closed), and only a person removes them.
-# BENCH_LOCK_OLDREC is their count.
+# directory held until each is proven gone (bench_lock_old_kept, FIX336;
+# fail closed). BENCH_LOCK_OLDREC is their count.
 bench_lock_old_records() {
 	BENCH_LOCK_OLDREC=0
 	for _oc_f in "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
@@ -445,6 +451,55 @@ bench_lock_old_recs_live() {
 	[ -n "$BENCH_LOCK_OLDLIVE" ]
 }
 
+# bench_lock_old_kept (FIX336): a pre-3b-1 tree's records in <state>/lock
+# (bench_lock_old_records) keep it held: one is there and the commands they
+# name are not all proven gone. A record is proven gone only when it is a
+# regular file, not a link, that this process can read, its name of plain
+# characters (an untold.* one untold.<digits>), that names a command by a
+# valid id (an untold.* record's pid=, not a hand record, whose command
+# nothing tells gone; a bench-sv.* events file's "spawned ... pgid="), and
+# bench_lock_old_recs_live, by the older tree's own rules, names no command
+# among them that may still run. Anything else keeps it (fail closed,
+# FIX324). BENCH_LOCK_OLDKEEP says what keeps it, for the waiting lines
+# (bench_lock_old_who); BENCH_LOCK_OLDGONE is the names of the records
+# proven gone, one blank apart, which the reclaim removes. It only reads,
+# and signals nothing.
+bench_lock_old_kept() {
+	BENCH_LOCK_OLDKEEP= BENCH_LOCK_OLDGONE=
+	bench_lock_old_records || return 1
+	_ok_n=
+	for _ok_f in "${BENCH_LOCK_OLD:?}"/untold.* "${BENCH_LOCK_OLD:?}"/bench-sv.*; do
+		if [ ! -e "$_ok_f" ] && [ ! -h "$_ok_f" ]; then continue; fi
+		_ok_b=${_ok_f##*/}
+		_ok_p=
+		if [ -f "$_ok_f" ] && [ ! -h "$_ok_f" ] && _ok_h=$(cat "$_ok_f" 2> /dev/null); then
+			case $_ok_b in
+			*[!A-Za-z0-9._-]*) ;;
+			untold.*)
+				case ${_ok_b#untold.} in
+				'' | *[!0-9]*) ;;
+				*) if [ -z "$(bench_kv "$_ok_h" hand)" ]; then _ok_p=$(bench_kv "$_ok_h" pid); fi ;;
+				esac
+				;;
+			*) _ok_p=$(printf '%s\n' "$_ok_h" | awk '$1 == "spawned" { for (i = 2; i <= NF; i++) if (index($i, "pgid=") == 1) v = substr($i, 6) } END { print v }') ;;
+			esac
+		fi
+		case $_ok_p in
+		'' | 0* | 1 | *[!0-9]*) _ok_n="${_ok_n:+$_ok_n,}$_ok_b" ;;
+		*) BENCH_LOCK_OLDGONE="${BENCH_LOCK_OLDGONE:+$BENCH_LOCK_OLDGONE }$_ok_b" ;;
+		esac
+	done
+	if bench_lock_old_recs_live; then
+		BENCH_LOCK_OLDKEEP="recorded commands that may still run, untold=$(printf '%s' "$BENCH_LOCK_OLDLIVE" | tr ' ' ,)"
+	fi
+	if [ -n "$_ok_n" ]; then
+		BENCH_LOCK_OLDKEEP="${BENCH_LOCK_OLDKEEP:+$BENCH_LOCK_OLDKEEP; }records not proven gone, $_ok_n"
+	fi
+	if [ -z "$BENCH_LOCK_OLDKEEP" ]; then return 1; fi
+	BENCH_LOCK_OLDGONE=
+	return 0
+}
+
 # bench_lock_old_holder: prints the holder file of <state>/lock, read only
 # while it is a regular file and not a link (FIX324 review round 2,
 # security I1: an open of a FIFO there blocks lock status for ever, and a
@@ -473,7 +528,7 @@ bench_lock_old_holder() {
 # when it is live and its token is BENCH_LOCK_TOKEN, BENCH_LOCK_OLDODD 1
 # when it is not a regular file.
 bench_lock_old_busy() {
-	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN= BENCH_LOCK_OLDODD=
+	BENCH_LOCK_OLDH= BENCH_LOCK_OLDOWN= BENCH_LOCK_OLDODD= BENCH_LOCK_OLDKEEP=
 	if [ ! -d "${BENCH_LOCK_OLD:?}" ]; then
 		BENCH_LOCK_OLDBARE=
 		return 1
@@ -487,8 +542,9 @@ bench_lock_old_busy() {
 		BENCH_LOCK_OLDBARE=
 		if ! bench_lock_old_live "$BENCH_LOCK_OLDH"; then
 			# a dead holder that left a pre-3b-1 tree's records there is
-			# held, never the caller's own (FIX324: fail closed)
-			bench_lock_old_records || return 1
+			# held, never the caller's own, until each is proven gone
+			# (FIX324: fail closed; FIX336)
+			bench_lock_old_kept || return 1
 			return 0
 		fi
 		# a live holder of the caller's own hold (a stale token, whose holder
@@ -500,22 +556,32 @@ bench_lock_old_busy() {
 		return 0
 	fi
 	# no holder file with a token: held while one that is not a regular
-	# file is there (review round 2) or a pre-3b-1 tree's records are
-	# (FIX324), else for 10 s from when it was first seen
+	# file is there (review round 2) or a pre-3b-1 tree's records are, not
+	# all proven gone (FIX324, FIX336), else for 10 s from when it was
+	# first seen
 	if [ -n "$BENCH_LOCK_OLDODD" ]; then
 		BENCH_LOCK_OLDBARE=
 		return 0
 	fi
-	bench_lock_old_records && return 0
+	bench_lock_old_kept && return 0
 	_ob_n=$(date +%s)
 	: "${BENCH_LOCK_OLDBARE:=$_ob_n}"
 	[ $((_ob_n - BENCH_LOCK_OLDBARE)) -lt 10 ]
 }
 
 # bench_lock_old_who: "<label> (pid <pid>, since <start>)" of the holder
-# in BENCH_LOCK_OLDH, or what stands for it when there is none.
+# in BENCH_LOCK_OLDH, or what stands for it when there is none. When a
+# pre-3b-1 tree's records keep <state>/lock (BENCH_LOCK_OLDKEEP, set by
+# bench_lock_old_busy), they are named, and its holder as a dead one
+# (FIX336): a dead pid is never called the holder.
 bench_lock_old_who() {
-	if [ -n "$BENCH_LOCK_OLDH" ]; then
+	if [ -n "$BENCH_LOCK_OLDKEEP" ]; then
+		if [ -n "$BENCH_LOCK_OLDH" ]; then
+			printf "a pre-3b-1 tree's records (%s), left by the dead holder %s (pid %s, since %s),\n" "$BENCH_LOCK_OLDKEEP" "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
+		else
+			printf "a pre-3b-1 tree's records (%s), with no holder file,\n" "$BENCH_LOCK_OLDKEEP"
+		fi
+	elif [ -n "$BENCH_LOCK_OLDH" ]; then
 		printf '%s (pid %s, since %s)\n' "$(bench_kv "$BENCH_LOCK_OLDH" label)" "$(bench_kv "$BENCH_LOCK_OLDH" pid)" "$(bench_kv "$BENCH_LOCK_OLDH" start)"
 	elif [ -n "$BENCH_LOCK_OLDODD" ]; then
 		echo "a holder file that is not a regular file (a link, a FIFO or another type), which is not read,"
@@ -684,16 +750,20 @@ bench_lock_old_reclaim() {
 	fi
 	_or_st=1
 	_or_h=$(bench_lock_old_holder) || _or_h=
-	# A pre-3b-1 tree's records keep the directory (FIX324): nothing is
-	# removed while one is there, and they are never removed here, so one
-	# that comes between the test and the rmdir stays, with the directory.
+	# A pre-3b-1 tree's records keep the directory (FIX324) until each is
+	# proven gone (bench_lock_old_kept, FIX336): nothing is removed while
+	# one keeps it, and only the records proven gone are removed, by name,
+	# so one that comes between the test and the rmdir stays, with the
+	# directory.
 	if [ -n "$1" ]; then
-		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then
+		if [ "$(bench_kv "$_or_h" token)" = "$1" ] && ! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then
 			rm -f "${BENCH_LOCK_OLD:?}/holder" "${BENCH_LOCK_OLD:?}"/holder.tmp.*
+			for _or_g in $BENCH_LOCK_OLDGONE; do rm -f "${BENCH_LOCK_OLD:?}/$_or_g"; done
 			if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
 		fi
-	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ] && ! bench_lock_old_records; then
+	elif [ -d "${BENCH_LOCK_OLD:?}" ] && [ ! -e "${BENCH_LOCK_OLD:?}/holder" ] && ! bench_lock_old_kept; then
 		rm -f "${BENCH_LOCK_OLD:?}"/holder.tmp.*
+		for _or_g in $BENCH_LOCK_OLDGONE; do rm -f "${BENCH_LOCK_OLD:?}/$_or_g"; done
 		if rmdir "${BENCH_LOCK_OLD:?}" 2> /dev/null; then _or_st=0; fi
 	fi
 	rmdir "${BENCH_LOCK_GUARD:?}" 2> /dev/null || true
@@ -701,8 +771,10 @@ bench_lock_old_reclaim() {
 	if [ "$_or_st" -eq 0 ]; then
 		_or_l=$(bench_kv "$_or_h" label)
 		_or_p=$(bench_kv "$_or_h" pid)
-		bench_note "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
-		bench_lock_log "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone) by pid=$$"
+		_or_r=
+		if [ -n "$BENCH_LOCK_OLDGONE" ]; then _or_r=" records=$(printf '%s' "$BENCH_LOCK_OLDGONE" | tr ' ' ,) (gone)"; fi
+		bench_note "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone)$_or_r by pid=$$"
+		bench_lock_log "reclaimed a stale lock: label=${_or_l:-none} pid=${_or_p:-none} (gone)$_or_r by pid=$$"
 	fi
 	return "$_or_st"
 }

@@ -2543,7 +2543,7 @@ t_lock_bridge() {
 		_st=0
 		env BENCH_LOCK_WAIT=3 sh "$R/bench.sh" lock run prenew -- touch "${E:?}/ran" > "${E:?}/prenew.out" 2>&1 || _st=$?
 		[ "$_st" -eq 75 ] && [ ! -e "${E:?}/ran" ] || bad "bridge-pre: a lock run behind the older tree's records exited $_st, not 75 without running: $(tr '\n' '|' < "${E:?}/prenew.out")"
-		grep -q '^bench: waiting for the lock (needs cpu) held by preh .* older tree' "${E:?}/prenew.out" || bad "bridge-pre: the lock run did not wait for the older tree's holder: $(tr '\n' '|' < "${E:?}/prenew.out")"
+		grep -q "^bench: waiting for the lock (needs cpu) held by a pre-3b-1 tree's records (recorded commands that may still run, untold=[0-9,]*), left by the dead holder preh (pid .* older tree" "${E:?}/prenew.out" || bad "bridge-pre: the lock run did not wait for the older tree's records, naming its holder dead (FIX336): $(tr '\n' '|' < "${E:?}/prenew.out")"
 		[ -f "${E:?}/state/lock/untold.$_pg" ] && [ -f "${E:?}/state/lock/holder" ] || bad "bridge-pre: the older tree's holder or record was deleted: $(ls "${E:?}/state/lock" 2> /dev/null | tr '\n' ' ')"
 		! grep -q 'reclaimed a stale lock: label=preh ' "${E:?}/state/lock.log" 2> /dev/null || bad "bridge-pre: the older tree's holder was reclaimed while its record lives"
 		_st=0
@@ -4499,6 +4499,12 @@ mutant bridge-log-append-any core/lock.sh '	if [ -h "$_om_f" ] || { [ -e "$_om_f
 # FIX324 review round 2, security I1: <state>/lock/holder read whatever its
 # type (a FIFO there hangs lock status; a link is followed).
 mutant bridge-holder-read-any core/lock.sh '	if [ -f "$_oh_f" ] && [ ! -h "$_oh_f" ]; then' '	if :; then' t_lock_bridge_log || mfail=1
+# FIX336: a dead older holder whose records are dead, with no older tree:
+# the reclaim refusing while any record is there (the lock run gives up);
+# a record whose liveness cannot be proven (unreadable, a link, an events
+# file with no spawned line) taken as gone.
+mutant dead-records-refused core/lock.sh '! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then' '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' t_lock_bridge_dead_records || mfail=1
+mutant dead-records-unproven-gone core/lock.sh '		'"'"''"'"' | 0* | 1 | *[!0-9]*) _ok_n="${_ok_n:+$_ok_n,}$_ok_b" ;;' '		'"'"''"'"' | 0* | 1 | *[!0-9]*) ;;' t_lock_bridge_dead_records || mfail=1
 # The bridge to the older tree's mkdir lock (security I1): lock run asking
 # the grant at once while the older tree holds; the lock shell writing no
 # old-format holder. Run only where git gives the older tree: elsewhere
@@ -4523,8 +4529,8 @@ if bridge_old "${tmp:?}/bridge-probe" 2> /dev/null; then
 	# reclaim's own records test dropped (its holder file is deleted). Run
 	# only where git gives that tree too.
 	if bridge_pre "${tmp:?}/bridge-pre-probe" 2> /dev/null; then
-		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge || mfail=1
-		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_records || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_records; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
+		mutant bridge-records-ignored core/lock.sh '			bench_lock_old_kept || return 1' '			return 1' t_lock_bridge || mfail=1
+		mutant bridge-records-reclaimed core/lock.sh '			bench_lock_old_kept || return 1' '			return 1' t_lock_bridge '! bench_lock_old_live "$_or_h" && ! bench_lock_old_kept; then' '! bench_lock_old_live "$_or_h"; then' || mfail=1
 		# Review round 1 (security N1, correctness N2): the bridge=held
 		# line's rm -rf shown whatever runs, a live recorded group included.
 		mutant bridge-rm-beside-live core/lock.sh '		if [ "$_sb_a" = no ] && [ "$_sb_u" = none ]; then' '		if :; then' t_lock_bridge || mfail=1
