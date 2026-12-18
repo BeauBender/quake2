@@ -22,15 +22,28 @@
 #     Key_PadAutoBindPending's first statement returns while server text
 #     runs;
 #  7. the iOS first start (TASK342): Key_DefaultPadBinds, compiled only
-#     under TARGET_OS_IPHONE and so reached by no unit test, begins with
-#     if (done) { return; }; after that guard its body is straight-line, with no
-#     if, else, switch, case, ?, goto or return, no loop of its own and no
-#     PadMap_Default call; it assigns have_config once, as
-#     FS_LoadFile("config.cfg", NULL) >= 0, the count once, from
-#     PadMap_TouchKeys's list, and done once, to true; and it makes exactly one
-#     Key_PadDefaultsWrite call, which hands that list and count over with
-#     PADDEF_FIRST_START (keybind.c, unit-tested), whatever the names of the
-#     pointer and the count and whatever lies between the statements;
+#     under TARGET_OS_IPHONE and so reached by no unit test. Every test reads
+#     the whole body, with each string and character literal emptied (the
+#     string "config.cfg" alone is kept):
+#     - it is #if defined(__APPLE__) && TARGET_OS_IPHONE, declarations only
+#       (names, * and commas: no =, call or other operator), then
+#       if (done) { return; }, the rest, #endif;
+#       no other # is in the body (no #ifdef, #if 0 or #define);
+#     - that if and that return are its only if and return; it has no else,
+#       switch, case, ?, goto, for, while or do, and no PadMap_Default call;
+#     - the statements have_config = FS_LoadFile("config.cfg", NULL) >= 0;,
+#       C = PadMap_TouchKeys(&P); and done = true; are each in it once, as
+#       is Key_PadDefaultsWrite(P, C, PADDEF_FIRST_START, have_config);
+#       (keybind.c, unit-tested), the one Key_PadDefaultsWrite in the body;
+#       P and C are read from the body, differ, and neither is
+#       have_config or done; the have_config statement comes before the
+#       count, and the count before the call;
+#     - outside those four statements nothing writes have_config, done, P or
+#       C: no =, compound assignment, ++ or -- (either side), and no &.
+#     What a text rule cannot hold is left to review: a block that shadows
+#     one of the names, a call that never returns (Com_Error) before the
+#     write, a call through a function pointer, and a macro defined outside
+#     the body;
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
