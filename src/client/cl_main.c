@@ -339,19 +339,19 @@ CL_Setenv_f(void)
 
 	if (argc > 2)
 	{
-		char buffer[1000];
+		char value[1000];
 		int i;
 
-		Q_strlcpy(buffer, Cmd_Argv(1), sizeof(buffer));
-		Q_strlcat(buffer, "=", sizeof(buffer));
+		value[0] = '\0';
 
 		for (i = 2; i < argc; i++)
 		{
-			Q_strlcat(buffer, Cmd_Argv(i), sizeof(buffer));
-			Q_strlcat(buffer, " ", sizeof(buffer));
+			Q_strlcat(value, Cmd_Argv(i), sizeof(value));
+			Q_strlcat(value, " ", sizeof(value));
 		}
 
-		if (putenv(buffer))
+		/* setenv copies; putenv would keep a pointer to the stack */
+		if (setenv(Cmd_Argv(1), value, 1))
 		{
 			Com_Printf("%s: putenv is failed: %s\n",
 				__func__, strerror(errno));
