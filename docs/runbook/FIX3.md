@@ -136,3 +136,21 @@ Both builds ended `TOTAL 109 maps, 0 refused` and `TOTAL 230 models, 0 refused`,
 outputs is identical: every stock map and model loads on main and on the branch, the maps with the
 same area count, area portal count and area and portal hashes, the models with the same hash.
 The new refusals therefore turn away no stock asset.
+
+## Re-run at the merged head (2026-12-18)
+
+`fix3` was merged with `origin/main` (no conflict; `collision.c` and `models.c` differ from main
+by the FIX3 change alone, 115 added lines) and checked again.
+
+- `BENCH_LOCK=0 make -j8 server game client ref_soft ref_metal` builds.
+- `ASAN_OPTIONS=symbolize=0 BENCH_LOCK=0 make test`: `yq2test: 883 tests, 0 failed`.
+- `tests/check-ref-metal.sh`: `check-ref-metal: ok (13204 checks, 0 failed; ...)`.
+- Red: with main's `collision.c` and `models.c` back in place, `make test TEST_ARGS="cmarea_ md2_"`
+  ends `yq2test: 21 tests, 19 failed`, the same 19 cases as above (10 `cmarea_`, 9 `md2_`); the two
+  stock-shape cases pass.
+- Stock assets: a throwaway case appended to `tests/unit/test_bspgraph.c` (not committed) linked the
+  paks of `<datadir>` by path, ran `CM_LoadMap` on every `maps/*.bsp` and `Mod_LoadMD2` on every
+  `*.md2`, once with the branch's two files and once with main's, one pak per run, and the two
+  outputs were compared with `cmp`. They are identical for all six paks. Maps 109, none refused;
+  models 230, none refused (baseq2 pak0 39 and 119, pak1 8 and 0, pak2 0 and 0, xatrix 25 and 30,
+  rogue 32 and 70, ctf 5 and 11), the same totals as the first run.
