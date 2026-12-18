@@ -1318,6 +1318,34 @@ TEST(optimize_time_cap_counts_your_settings)
 	Restore();
 }
 
+/* TASK205 (review round 2, I1): a start entry's trial counts toward no cap, so the time cap, the search's own count
+   and the clock's, leaves its play out */
+TEST(optimize_time_cap_leaves_the_entry_out)
+{
+	static const optstart_t table[] = { { "rt1-fx15", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } } };
+	int after_entry, after_top;
+
+	Fresh();
+	OptSearch_SetStartTable(table, 1);
+	Cvar_Set("optimize_seconds", "10");
+	Cvar_Set("optimize_warmup", "0");
+	t_console_reset();
+	Cmd_ExecuteString("optimize run");
+	Demo(100);   /* the probe: 2.97 s */
+	Demo(100);   /* your settings: 5.94 s in all */
+	Demo(100);   /* trial 1, the entry's: its 2.97 s count toward no cap */
+	after_entry = Optimize_Running();
+	Demo(100);   /* trial 2, the top: 8.91 s in all, the entry left out */
+	after_top = Optimize_Running();
+	Demo(100);   /* trial 3: past 10 s */
+	OptSearch_SetStartTable(NULL, 0);
+	T_EQ_INT(after_entry, 1);
+	T_EQ_INT(after_top, 1);
+	T_EQ_INT(Optimize_Running(), 0);
+	T_CONSOLE_HAS("the time cap");
+	Restore();
+}
+
 /* TASK205 (review I2): a run started by the command takes its device class's entry ("rt1-fx15" here, Fresh's
    capabilities) from the start table, so its first trial is the entry's candidate; with no entry it is the top */
 static void
