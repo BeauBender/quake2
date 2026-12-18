@@ -1326,7 +1326,6 @@ SDL_SDL3Callback(void *userdata, SDL_AudioStream *stream, int additional_amount,
 qboolean
 SDL_BackendInit(void)
 {
-	char reqdriver[128];
 	SDL_AudioSpec spec;
 	int samples, tmp, val;
 
@@ -1344,8 +1343,9 @@ SDL_BackendInit(void)
 
 	if (strcmp(s_sdldriver->string, "auto") != 0)
 	{
-		snprintf(reqdriver, sizeof(reqdriver), "%s=%s", "SDL_AUDIODRIVER", s_sdldriver->string);
-		if (putenv(reqdriver))
+		/* setenv copies; putenv would keep a pointer
+		   into this function's stack frame */
+		if (setenv("SDL_AUDIODRIVER", s_sdldriver->string, 1))
 		{
 			Com_Printf("%s: putenv is failed: %s\n",
 				__func__, strerror(errno));
