@@ -137,7 +137,7 @@ before the loop's test (D12), that is the bug to look for.
 | `cl_parse.c` `CL_ParseConfigString` → `CL_LoadClientinfo` (`CS_PLAYERSKINS + n`) | configstring (< 64 bytes, checked above) | `Q_strlcpy` into `cinfo[64]`, `name[64]`, `model_name`/`skin_name[64]`; file names by `Com_sprintf` with `sizeof` | `name[t - s]` is inside `name` because `s` is inside `cinfo` of the same size; the skin pointer `s + strlen(model_name) + 1` stays inside `cinfo`; names are only looked up (`R_RegisterModel`, `R_RegisterSkin`, `Draw_FindPic`), never written | ok |
 | `cl_lights.c` `CL_SetLightstyle` `map[k]` | `CS_LIGHTS + n` configstring | `cl_lightstyle[n].map[k]`, `k < strlen(s)` | `n < MAX_LIGHTSTYLES` by the caller's range test; `strlen(s) < MAX_QPATH` enforced by `CL_ParseConfigString`, and `map` is `float[MAX_QPATH]` | ok |
 | `cl_parse.c` `CL_ParseStartSoundPacket` `sound_num` | `MSG_ReadByte` | `cl.sound_precache[sound_num]` | `sound_num < 0` drop; `>= MAX_SOUNDS` print+return | ok |
-| `cl_parse.c` `CL_ParseStartSoundPacket` `ent` | `channel = MSG_ReadShort; ent = channel>>3` | passed to `S_StartSound` | `ent < 0` or `ent >= MAX_EDICTS` print+return at the read (FIX28); `S_StartSound`/`S_PickChannel` clamp too — Hardening H3 | fixed (H3, FIX28) |
+| `cl_parse.c` `CL_ParseStartSoundPacket` `ent` | `channel = MSG_ReadShort; ent = channel>>3` | passed to `S_StartSound` | only `ent < 0` print+return; the server sends up to 4095 (`SND_MAX_ENTNUM`) and the sinks bound by `cl_numentities`; an `ent >= MAX_EDICTS` refusal broke the stream and was declined (FIX28, upstream `474b2d8d2`) — Hardening H3 | declined (H3, FIX28) |
 | `cl_parse.c` svc_layout `MSG_ReadString` | string | `Q_strlcpy` into `cl.layout[1024]` | truncates | ok |
 | `cl_parse.c` svc_print `i` | `MSG_ReadByte` | only compared to `PRINT_CHAT` | `i < 0` → break | ok |
 | `cl_parse.c` svc_print text | `MSG_ReadString` | `Com_Printf("%s", ...)` | string bounded 2048, printed as an argument | ok |
@@ -812,7 +812,7 @@ Fixed by FIX30 and FIX16: the server's IP filter.
 ## Hardening (low severity)
 
 Carried on FIX28 (#129) except D4, which is on FIX13 (#109). FIX28 closed
-H1, H2, H3, H4, H6 and H7 (see [FIX28](../runbook/FIX28.md)); the items below
+H1, H2, H4, H6 and H7 and declined H3 (see [FIX28](../runbook/FIX28.md)); the items below
 describe the code before it.
 
 - H1 `COM_Parse`: when a token reaches `MAX_TOKEN_CHARS` (1024) characters
@@ -854,7 +854,7 @@ unfixed finding above is on one of them.
 | FIX39 | #157 | client time from the server frame number: sign, range, the light-style step | medium |
 | FIX26 | #127 | D12, D13 | low |
 | FIX27 | #128 | D14 | high |
-| FIX28 | #129 | H1, H2, H3, H4, H6, H7 | low |
+| FIX28 | #129 | H1, H2, H4, H6, H7 (H3 declined) | low |
 | FIX29 | #130 | D15 | not reachable on the Apple builds (MAX_OSPATH 4096, record 0008); closed without a fix |
 | FIX30 | #131 | D17 | medium |
 
@@ -864,7 +864,7 @@ Fixed: FIX25 (D9, D10, D11, D16).
 
 Fixed: FIX16 (D7), FIX30 (D17).
 
-Fixed: FIX28 (H1, H2, H3, H4, H6, H7; and the download percentage and resume
+Fixed: FIX28 (H1, H2, H4, H6, H7; H3 declined; and the download percentage and resume
 offset range in `sv_user.c`).
 
 D9, D10, D11 and D16 share a card because they are one class (a server-supplied
