@@ -500,7 +500,22 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t}$/ { print "#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
 	runcase "guard inside a #if 0 after a comment" "without FS_SafeRelativeName"
 
-	selfmsg=", 28 self-cases refused"
+	# the guard's if line outside the region, its body and return inside
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { seen = 1 }
+		seen == 1 && /^\t}$/ { print "#endif"; seen = 2 }
+		{ print }
+		seen == 1 && /^\t{$/ { print "#if 0" }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "the guard's return inside #if 0" "without FS_SafeRelativeName"
+
+	# the guard's if line inside the region, its return outside
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { print "#if 0"; seen = 1 }
+		{ print }
+		seen == 1 && /^\t{$/ { print "#else\n\t{\n#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "the guard's if line inside #if 0" "without FS_SafeRelativeName"
+
+	selfmsg=", 30 self-cases refused"
 else
 	selfmsg=""
 fi
