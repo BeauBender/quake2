@@ -111,8 +111,9 @@ it on and where it is documented; cvars are described in
   settings ([doc/050_commands.md](doc/050_commands.md)).
 * **A settings optimizer.** `optimize run` plays a benchmark demo and
   suggests the ray-tracing and MetalFX settings that best meet a target
-  you set (`optimize_target`); `optimize undo` reverts it. It is never a
-  gate ([doc/050_commands.md](doc/050_commands.md),
+  you set (`optimize_target`); `optimize undo` puts back the B side and A/B
+  state from before the run (it reverts no setting, since `optimize` never writes
+  one). It is never a gate ([doc/050_commands.md](doc/050_commands.md),
   [decision 0014](docs/decisions/0014-no-performance-gating.md)).
 * **iPhone and iPad.** `make ios` builds an app for the simulator and
   `make ios IOS_SDK=iphoneos` an unsigned device build that
@@ -199,7 +200,8 @@ decision. None of this is described as working.
 Open backlog cards. Nothing here exists yet.
 
 * Apple TV and Apple Vision Pro: a real Apple TV is not verified, and a run
-  on a headset and the immersive modes are not done.
+  on a headset and the immersive modes are not done
+  ([#1215](https://github.com/BeauBender/quake2/issues/1215)).
 * iPhone and iPad: touch, a controller and a run on a device ([#490](https://github.com/BeauBender/quake2/issues/490)); ray
   tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)).
 * Ray-tracing cost on modest hardware: an M1 Mac and an iPhone ([#249](https://github.com/BeauBender/quake2/issues/249),
@@ -282,7 +284,8 @@ static modules executable (`tests/check-static-modules.sh --full`), runs the
 unit tests, the coverage check and the invariants in `tests/ci-checks.txt`.
 Those include `check-ios.sh`, which compiles the iOS simulator objects and,
 when the iPhone SDK is present, the device objects; `check-tvos.sh` and
-`check-visionos.sh`, which compile simulator objects only; and
+`check-visionos.sh`, which compile the tvOS and visionOS simulator objects
+when the runner image has those SDKs and otherwise report skipped; and
 `check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
 and Cppcheck analyses the source on a Linux runner.
 
