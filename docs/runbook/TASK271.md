@@ -59,12 +59,20 @@ the mutants. `.github/workflows/macos.yml` is covered by the selector's fixed
 
 ## Not listed
 
-Nothing that the mutants read is left out. An earlier head left out the
-checks that the accounting mutants only read. It reasoned that any change
-under `tests/` already runs the check. That mixed up running the check with
-running its mutants: a `harness` glob runs the check with
-`CHECK_REQUIRE_GUARDS_MUTANTS=0`. Only a `mutants` glob turns the mutants on
-(the header of `tests/ci-map.txt`).
+The listed paths cover what the mutants edit and what `account` reads. They
+do not cover every read: a case mutant or its control may read a file before
+its guard (`check-image-decoder.sh` compiles
+`src/client/refresh/files/imgdecode.c`; `check-cvar-docs-selftest.sh` reads
+`tests/baselines/upstream-names.txt`). Those reads are held by `harness`
+globs, as `docs/runbook/TASK257.md` rules for reads before a guard.
+
+A `harness` match runs `check-require-guards` with its switched mutants off
+(`CHECK_REQUIRE_GUARDS_MUTANTS=0`), but the accounting mutants (`unaccounted`,
+`wfmut`, `shmut`, `dollar`; they have no `mskip`) always run. So they already
+ran on every check change, through `harness check-require-guards.sh tests/*`.
+The `mutants check-require-guards.sh tests/check-*.sh` glob is a deliberate,
+conservative reading of criterion 1. What it adds is the 21 switched mutants,
+about 129 s, to any pull request that changes a `tests/check-*.sh`.
 
 ## Merge of main
 
@@ -158,3 +166,13 @@ The correctness pass at `35aa610` found three Important items and a note.
   accounting reads, so those cases now expect `check-require-guards`' mutants
   to run.
 - N1: "The lists" above matches the mode's output.
+
+## Review round 3 findings
+
+The round-3 spec report (I1, N1) found that the reason given above for the
+`mutants` glob was wrong: the accounting mutants always run, with or without
+the glob, and "Only a `mutants` glob turns the mutants on" is true only of the
+switched mutants. Decision (a): keep the glob, as stated in "Not listed", and
+correct the record. N1: "Nothing that the mutants read is left out" was too
+absolute and is replaced by the exact claim in "Not listed". The mutant count
+of `check-ci-map` is 106, not 105.
