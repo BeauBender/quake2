@@ -1327,6 +1327,11 @@ TEST(optimize_time_cap_leaves_the_entry_out)
 
 	Fresh();
 	OptSearch_SetStartTable(table, 1);
+	/* the defaults, which earlier tests change: every trial's 30 ms misses 16.7 ms, so only a cap ends the run */
+	Cvar_Set("optimize_rank", "rt resolution hdr upscale denoise presentation");
+	Cvar_Set("optimize_target", "60");
+	Cvar_Set("optimize_stat", "p95");
+	Cvar_Set("optimize_rounds", "10");
 	Cvar_Set("optimize_seconds", "10");
 	Cvar_Set("optimize_warmup", "0");
 	t_console_reset();
