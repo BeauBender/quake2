@@ -62,9 +62,8 @@ bounded() {
 
 SRC=$root/scripts/pins/imgq.c
 TEST=$root/tests/imgq/imgq_test.c
-CFLAGS="-std=c99 -O1 -Wall -Wextra"
 
-cc -O2 -o "${tmp:?}/framediff" "$root/scripts/pins/framediff.c" -lm || { echo "$me: framediff does not build"; exit 1; }
+sh "$root/scripts/pins/build-tool.sh" "${tmp:?}/framediff" "$root/scripts/pins/framediff.c" || { echo "$me: framediff does not build"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f64.tga" 64 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --gen "${tmp:?}/f32.tga" 32 48 7 > /dev/null || { echo "$me: framediff --gen failed"; exit 1; }
 bounded "${tmp:?}/framediff" --block "${tmp:?}/f64.tga" "${tmp:?}/z64.tga" 0 0 64 48 0 > /dev/null || { echo "$me: framediff --block failed"; exit 1; }
@@ -78,8 +77,8 @@ suite() {
 	d=$2
 	mkdir -p "${d:?}/run" || return 1
 	# shellcheck disable=SC2086
-	if ! cc $CFLAGS -o "${d:?}/imgq" "$s" -lm 2> "${d:?}/build.log" ||
-		! cc $CFLAGS -DIMGQ_NO_MAIN -include "$s" -o "${d:?}/imgq_test" "$TEST" -lm 2>> "${d:?}/build.log"; then
+	if ! sh "$root/scripts/pins/build-tool.sh" "${d:?}/imgq" "$s" 2> "${d:?}/build.log" ||
+		! sh "$root/scripts/pins/build-tool.sh" "${d:?}/imgq_test" -DIMGQ_NO_MAIN -include "$s" "$TEST" 2>> "${d:?}/build.log"; then
 		echo BUILD-FAIL
 		return 0
 	fi
@@ -241,7 +240,7 @@ mutant psnr-inf identical 'mse == 0 ? HUGE_VAL :' 'mse == 0 ? 0 :'
 mutant psnr-db offset '10 * log10(IQ_L * IQ_L / mse)' '20 * log10(IQ_L * IQ_L / mse)'
 mutant mad-abs mad 'r[k].abserr += d < 0 ? -d : d;' 'r[k].abserr += d;'
 mutant pixel-mask regions 'masks[k - 1], i)) continue;' 'masks[k - 1], 0)) continue;'
-mutant window-mask regions 'masks[k - 1], ic)) continue;' 'masks[k - 1], 0)) continue;'
+mutant window-mask regions 'masks[k - 1], ic)) continue;' 'masks[k - 1], ic * 0)) continue;'
 mutant material-tol material 'd > 4 || d < -4' 'd > 8 || d < -8'
 mutant material-grey material 'p[1] != p[0] || p[2] != p[0] || ' ''
 mutant edge-sides edge 'n >= 0 && n != id' 'n >= 0 && n > id'
@@ -262,7 +261,7 @@ mutant truncate cli-shrink 'if (ftruncate(fd, 0) != 0) {' 'if (0) {'
 mutant id-list matmask-ids 'if (!*s) return bits;' 'return bits;'
 mutant list-digit cli-badlist "if (*s < '0' || *s > '6') return 0;" "if (*s < '0') return 0;"
 mutant all-name cli-usage 'if (!strcmp(names[nm], "all")) {' 'if (0) {'
-mutant name-check cli-usage '!iq_valid_name(argv[i], (size_t)(eq - argv[i])) || ' ''
+mutant name-check cli-usage '!iq_valid_name(argv[i], (size_t)(eq - argv[i])) || ' '(iq_valid_name(argv[i], (size_t)(eq - argv[i])) && 0) || '
 mutant region-order cli-identical 'iq_print(names[k], &r[k + 1], a.w, a.h);' 'iq_print(names[k], &r[nm - k], a.w, a.h);'
 
 [ "$fail" = 0 ] || exit 1

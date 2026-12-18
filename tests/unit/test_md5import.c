@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -262,6 +263,7 @@ TEST(md5import_classify_copies_the_allowlist)
 {
 	T_EQ_INT(md5_class("models/monsters/soldier/md5/tris.md5mesh"), MD5IMPORT_COPY);
 	T_EQ_INT(md5_class("models/monsters/soldier/md5/tris.md5anim"), MD5IMPORT_COPY);
+	T_EQ_INT(md5_class("models/monsters/soldier/md5/tris.md5scale"), MD5IMPORT_COPY);
 	T_EQ_INT(md5_class("models/monsters/soldier/md5/skin.png"), MD5IMPORT_COPY);
 	T_EQ_INT(md5_class("models/monsters/soldier/md5/skin_glow.png"), MD5IMPORT_COPY);
 	T_EQ_INT(md5_class("models/items/x/md5/skin.tga"), MD5IMPORT_COPY);
@@ -286,7 +288,8 @@ TEST(md5import_classify_skips_the_rest)
 	T_EQ_INT(md5_class("models/x/md5/sub/tris.md5mesh"), MD5IMPORT_SKIP);
 	T_EQ_INT(md5_class("models/x/md5x/tris.md5mesh"), MD5IMPORT_SKIP);
 	T_EQ_INT(md5_class("models/x/amd5/tris.md5mesh"), MD5IMPORT_SKIP);
-	T_EQ_INT(md5_class("models/x/md5/tris.md5scale"), MD5IMPORT_SKIP);
+	T_EQ_INT(md5_class("players/male/md5/flag1.md5scale"), MD5IMPORT_SKIP);
+	T_EQ_INT(md5_class("models/x/tris.md5scale"), MD5IMPORT_SKIP);
 	T_EQ_INT(md5_class("models/x/md5/tris.md2"), MD5IMPORT_SKIP);
 	T_EQ_INT(md5_class("models/x/md5/notes.txt"), MD5IMPORT_SKIP);
 	T_EQ_INT(md5_class("models/x/md5/md5mesh"), MD5IMPORT_SKIP);
@@ -548,13 +551,14 @@ static const char md5_png[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR binary";
 static const t_md5ent_t md5_mixed[] = {
 	{ "models/monsters/m/md5/tris.md5mesh", 0, md5_mesh },
 	{ "models/monsters/m/md5/tris.md5anim", 0, md5_anim },
+	{ "models/monsters/m/md5/tris.md5scale", 0, "{}" },
 	{ "models/monsters/m/md5/skin.png", 0, md5_png, sizeof(md5_png) - 1 },
 	{ "models/monsters/m/md5/skin_glow.tga", 0, "tga!" },
 	{ "models/items/empty/md5/skin.png", 0, NULL },
 	/* skipped */
 	{ "models/monsters/m/tris.md2", 0, "IDP2" },
 	{ "models/monsters/m/skin.pcx", 0, "pcx" },
-	{ "models/monsters/m/md5/tris.md5scale", 0, "scale" },
+	{ "models/monsters/m/md5/tris.md5skin", 0, "other" },
 	{ "players/male/md5/tris.md5mesh", 0, md5_mesh },
 	{ "maps/base1.bsp", 0, "IBSP" },
 	{ "textures/e1u1/floor.wal", 0, "wal" },
@@ -583,15 +587,15 @@ TEST(md5import_copies_the_allowlist)
 
 	memset(&n, 0x55, sizeof(n));
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, &gits, &n, why, sizeof(why)), 1);
-	T_EQ_INT(n.copied, 5);
+	T_EQ_INT(n.copied, 6);
 	T_EQ_INT(n.unchanged, 0);
 	T_EQ_INT(n.skipped, 6);
 	T_EQ_INT(n.refused, 7);
 	T_EQ_INT(n.failed, 0);
 	T_EQ_INT((int)n.copiedbytes, (int)(strlen(md5_mesh) + strlen(md5_anim) +
-		sizeof(md5_png) - 1 + 4));
+		sizeof(md5_png) - 1 + 2 + 4));
 	T_EQ_INT((int)n.unchangedbytes, 0);
-	T_EQ_INT(gits, 5);
+	T_EQ_INT(gits, 6);
 
 	/* the bytes, intact */
 	T_EQ_INT(md5_read(game, "models/monsters/m/md5/tris.md5mesh", buf, sizeof(buf)),
@@ -600,6 +604,8 @@ TEST(md5import_copies_the_allowlist)
 	T_EQ_INT(md5_read(game, "models/monsters/m/md5/tris.md5anim", buf, sizeof(buf)),
 		(long)strlen(md5_anim));
 	T_EQ_MEM(buf, md5_anim, strlen(md5_anim));
+	T_EQ_INT(md5_read(game, "models/monsters/m/md5/tris.md5scale", buf, sizeof(buf)), 2);
+	T_EQ_MEM(buf, "{}", 2);
 	T_EQ_INT(md5_read(game, "models/monsters/m/md5/skin.png", buf, sizeof(buf)),
 		(long)sizeof(md5_png) - 1);
 	T_EQ_MEM(buf, md5_png, sizeof(md5_png) - 1);
@@ -609,7 +615,7 @@ TEST(md5import_copies_the_allowlist)
 	/* nothing else */
 	T_CHECK(!md5_exists(game, "models/monsters/m/tris.md2"));
 	T_CHECK(!md5_exists(game, "models/monsters/m/skin.pcx"));
-	T_CHECK(!md5_exists(game, "models/monsters/m/md5/tris.md5scale"));
+	T_CHECK(!md5_exists(game, "models/monsters/m/md5/tris.md5skin"));
 	T_CHECK(!md5_exists(game, "players"));
 	T_CHECK(!md5_exists(game, "maps"));
 	T_CHECK(!md5_exists(game, "textures"));
@@ -622,12 +628,12 @@ TEST(md5import_copies_the_allowlist)
 	T_CHECK(!md5_exists(game, "models/monsters/m/md5/pak1.pak"));
 	T_CHECK(!md5_exists(game, "models/monsters/m/md5/game.dylib"));
 
-	/* and no temporary file left: the five and the .keep */
-	T_EQ_INT(md5_count_files(game, 0), 6);
+	/* and no temporary file left: the six and the .keep */
+	T_EQ_INT(md5_count_files(game, 0), 7);
 
 	CL_MD5ImportSummary(&n, game, line, sizeof(line));
 	T_REQUIRE(strlen(line) > 0);
-	T_CHECK(strstr(line, "import_md5: copied 5 files (") != NULL);
+	T_CHECK(strstr(line, "import_md5: copied 6 files (") != NULL);
 	T_CHECK(strstr(line, ", unchanged 0 (0 bytes), skipped 6, refused 7, failed 0, into ") != NULL);
 	T_CHECK(line[strlen(line) - 1] == '\n');
 }
@@ -643,20 +649,20 @@ TEST(md5import_second_run_unchanged)
 	md5_gamedir("again/baseq2", game, sizeof(game));
 
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
-	T_EQ_INT(n.copied, 5);
+	T_EQ_INT(n.copied, 6);
 
 	snprintf(path, sizeof(path), "%s/models/monsters/m/md5/tris.md5mesh", game);
 	T_REQUIRE(stat(path, &before) == 0);
 
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
 	T_EQ_INT(n.copied, 0);
-	T_EQ_INT(n.unchanged, 5);
+	T_EQ_INT(n.unchanged, 6);
 	T_EQ_INT(n.skipped, 6);
 	T_EQ_INT(n.refused, 7);
 	T_EQ_INT(n.failed, 0);
 	T_EQ_INT((int)n.copiedbytes, 0);
 	T_EQ_INT((int)n.unchangedbytes, (int)(strlen(md5_mesh) + strlen(md5_anim) +
-		sizeof(md5_png) - 1 + 4));
+		sizeof(md5_png) - 1 + 2 + 4));
 	/* left alone: the same file, not one written again */
 	T_REQUIRE(stat(path, &after) == 0);
 	T_EQ_INT((int)(after.st_ino == before.st_ino), 1);
@@ -678,7 +684,7 @@ TEST(md5import_second_run_unchanged)
 
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
 	T_EQ_INT(n.copied, 2);
-	T_EQ_INT(n.unchanged, 3);
+	T_EQ_INT(n.unchanged, 4);
 	T_EQ_INT(md5_read(game, "models/monsters/m/md5/tris.md5mesh", buf, sizeof(buf)),
 		(long)strlen(md5_mesh));
 	T_EQ_MEM(buf, md5_mesh, strlen(md5_mesh));
@@ -726,7 +732,7 @@ TEST(md5import_git_refused)
 
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_inside, NULL, &n, why, sizeof(why)), 1);
 	T_EQ_INT(n.copied, 0);
-	T_EQ_INT(n.refused, 12);
+	T_EQ_INT(n.refused, 13);
 	T_CHECK(!md5_exists(game, "models/monsters/m/md5/tris.md5mesh"));
 	/* asked before any directory is made: none is left behind */
 	T_CHECK(!md5_exists(game, "models"));
@@ -798,6 +804,96 @@ TEST(md5import_dangling_link_dir_fails)
 	T_REQUIRE(lstat(path, &st) == 0);
 	T_CHECK(S_ISLNK(st.st_mode));
 	T_CHECK(lstat(target, &st) != 0);
+}
+
+/* a directory of the path is a link to one elsewhere: nothing is written
+   there (FIX257) */
+TEST(md5import_link_to_dir_fails)
+{
+	char game[MAX_OSPATH], path[MAX_OSPATH], target[MAX_OSPATH];
+
+	md5_gamedir("rvd/baseq2", game, sizeof(game));
+	t_write_file("md5imp/rvd/baseq2/models/.keep", "", 0);
+	snprintf(target, sizeof(target), "%s/md5imp/rvd/elsewhere", t_tmpdir());
+	T_REQUIRE(mkdir(target, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/models/monsters", game);
+	T_REQUIRE(symlink(target, path) == 0);
+
+	md5_one_fails("rvd", game);
+
+	/* rmdir takes only an empty directory */
+	T_EQ_INT(rmdir(target), 0);
+}
+
+/* a game directory such that the path of models/monsters/m/md5/a.png
+   in it is total bytes long */
+static void
+md5_long_gamedir(const char *rel, size_t total, char *out, size_t outsize)
+{
+	char dir[MAX_OSPATH];
+	size_t want = total - strlen("/models/monsters/m/md5/a.png");
+	size_t head = strlen(t_tmpdir()) + strlen("/md5imp/");
+	size_t len;
+
+	Q_strlcpy(dir, rel, sizeof(dir));
+	len = strlen(dir);
+	T_REQUIRE(head + len + 2 < want);
+
+	/* components of 100 bytes or fewer, none of them empty */
+	while (head + len < want)
+	{
+		size_t n = want - head - len - 1;
+
+		if (n > 100)
+		{
+			n = (n == 101) ? 50 : 100;
+		}
+
+		dir[len++] = '/';
+		memset(dir + len, 'n', n);
+		len += n;
+		dir[len] = '\0';
+	}
+
+	md5_gamedir(dir, out, outsize);
+	T_EQ_INT((int)strlen(out), (int)want);
+}
+
+/* the write fails after the directories were made: the path fits the
+   system, its temporary name, which is longer, does not (FIX257) */
+TEST(md5import_write_fails_leaves_no_dirs)
+{
+	char game[MAX_OSPATH];
+
+	md5_long_gamedir("rvw", PATH_MAX - 2, game, sizeof(game));
+	Cvar_Set("developer", "1");
+	t_console_reset();
+	md5_one_fails("rvw", game);
+	Cvar_Set("developer", "0");
+	T_CONSOLE_HAS(UPSCALE_SAY_WRITE);
+	T_CHECK(!md5_exists(game, "models"));
+}
+
+/* what is at the name cannot be told, after the directories were made:
+   they fit the system, the file's own path does not (FIX257). Where
+   PATH_MAX is MAX_OSPATH the path is refused before that. */
+TEST(md5import_unknown_entry_leaves_no_dirs)
+{
+	char game[MAX_OSPATH], pak[MAX_OSPATH], why[256];
+	md5import_count_t n;
+
+	md5_long_gamedir("rvu", PATH_MAX, game, sizeof(game));
+	md5_pak("rvu/pak0.pak", md5_one_png, 1, NULL, pak, sizeof(pak));
+	Cvar_Set("developer", "1");
+	t_console_reset();
+	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
+	Cvar_Set("developer", "0");
+	T_EQ_INT(n.refused, 1);
+	T_EQ_INT(n.copied + n.unchanged + n.failed, 0);
+#if PATH_MAX < MAX_OSPATH
+	T_CONSOLE_HAS(UPSCALE_SAY_UNKNOWN);
+#endif
+	T_CHECK(!md5_exists(game, "models"));
 }
 
 /* the control: a regular file at a directory above the md5 one */
@@ -1083,7 +1179,7 @@ TEST(md5import_pak_untouched)
 	T_REQUIRE(stat(pak, &before) == 0);
 
 	T_EQ_INT(CL_MD5ImportPak(pak, game, md5_git_outside, NULL, &n, why, sizeof(why)), 1);
-	T_EQ_INT(n.copied, 5);
+	T_EQ_INT(n.copied, 6);
 	T_REQUIRE(stat(pak, &after) == 0);
 	T_EQ_INT((int)(after.st_size == before.st_size), 1);
 	T_EQ_INT((int)(after.st_mtime == before.st_mtime), 1);

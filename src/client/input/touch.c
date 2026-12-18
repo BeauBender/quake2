@@ -28,6 +28,7 @@
 #endif
 
 #include "header/touch.h"
+#include "../refresh/metal/common/rm_safe_area.h"
 
 /* Button zone to the gamepad button it presses; -1 for none. */
 static const int zone_button[TZ_ALL] = {
@@ -210,6 +211,11 @@ Touch_Down(touch_t *t, uint64_t id, float x, float y)
 
 	/* a finger down again without a lift starts fresh */
 	Touch_Up(t, id);
+
+	if (t->hidden)
+	{
+		return;
+	}
 
 	/*
 	 * No check of the position here: Inside() is false for a NaN and for
@@ -395,35 +401,6 @@ Touch_Output(const touch_t *t, int *axes, uint32_t *buttons)
 	}
 }
 
-static const struct
-{
-	const char *key;
-	const char *cmd;
-} default_binds[] = {
-	{ "TRIG_RIGHT", "+attack" },
-	{ "BTN_SOUTH", "+moveup" },
-	{ "BTN_EAST", "+movedown" },
-	{ "BTN_NORTH", "weapnext" },
-	{ "BTN_WEST", "invuse" },
-	{ "SHOULDR_LEFT", "weapprev" },
-	{ "SHOULDR_RIGHT", "weapnext" },
-	{ "BTN_BACK", "inven" },
-	{ "BTN_MISC1", "toggleconsole" }
-};
-
-int
-Touch_DefaultBind(int i, const char **key, const char **cmd)
-{
-	if (i < 0 || i >= (int)(sizeof(default_binds) / sizeof(default_binds[0])))
-	{
-		return 0;
-	}
-
-	*key = default_binds[i].key;
-	*cmd = default_binds[i].cmd;
-	return 1;
-}
-
 void
 Touch_SetMode(touch_t *t, int menu)
 {
@@ -434,6 +411,23 @@ Touch_SetMode(touch_t *t, int menu)
 		Touch_Reset(t);
 		t->menu = menu;
 	}
+}
+
+void
+Touch_SetShown(touch_t *t, int shown)
+{
+	if (!shown)
+	{
+		Touch_Reset(t);
+	}
+
+	t->hidden = !shown;
+}
+
+int
+Touch_StickKept(int in_use, int touch_axis, int kept)
+{
+	return (in_use && touch_axis == 0) ? 0 : kept;
 }
 
 static float
@@ -563,12 +557,12 @@ static const button_def_t menu_buttons[] = {
 #define NUM_BUTTONS_SHOWN 7
 
 int
-Touch_Drawables(const touch_t *t, int physical, touch_draw_t *out, int max)
+Touch_Drawables(const touch_t *t, touch_draw_t *out, int max)
 {
 	const button_def_t *set = t->menu ? menu_buttons : game_buttons;
 	int i, n = 0;
 
-	if (physical || !out || !(t->layout.safe.w > 0))
+	if (t->hidden || !out || !(t->layout.safe.w > 0))
 	{
 		return 0;
 	}
@@ -610,60 +604,32 @@ Touch_LabelScale(const char *label, float w_px, int max_scale)
 	return s;
 }
 
-/*
- * v in points to the nearest pixel, held to 0 to side: as ref_metal
- * rounds each edge of the safe rectangle (rm_edge_px in rm_pure.c).
- */
-static int
-EdgePx(float v, float density, int side)
-{
-	const float px = v * density;
-
-	if (!(px > 0.0f))
-	{
-		return 0;
-	}
-
-	if (!(px < (float)side))
-	{
-		return side;
-	}
-
-	return (int)(px + 0.5f);
-}
-
 touch_rect_t
 Touch_ToViddef(touch_rect_t r, touch_rect_t safe, float density, int pw, int ph, int vw, int vh)
 {
-	float sx, sy, ox = 0.0f, oy = 0.0f;
-	int left, top, right, bottom;
+	rm_inset_t in;
+	rm_present_t p;
 
 	if (!(density > 0.0f) || pw <= 0 || ph <= 0 || vw <= 0 || vh <= 0)
 	{
 		return Rect(0, 0, 0, 0);
 	}
 
-	/* the insets ref_metal takes from the same rectangle (rm_safe_insets) */
-	left = EdgePx(safe.x, density, pw);
-	top = EdgePx(safe.y, density, ph);
-	right = pw - EdgePx(safe.x + safe.w, density, pw);
-	bottom = ph - EdgePx(safe.y + safe.h, density, ph);
+	/*
+	 * The renderer's rule, one copy (common/rm_safe_area.h): the insets
+	 * from the safe rectangle (none when refused), then the frame 1:1 on
+	 * the rectangle's bottom-left corner, cropped to it. A window pixel
+	 * (px, py) is frame pixel (px - dst_x, py - dst_y + src_y).
+	 */
+	rm_safe_area_insets(safe.x, safe.y, safe.w, safe.h, density, pw, ph, &in);
 
-	if (vw == pw - left - right && vh == ph - top - bottom)
+	if (!rm_safe_area_region(vw, vh, pw, ph, &in, &p))
 	{
-		/* viddef is the safe rectangle, presented at its place in the window */
-		sx = sy = density;
-		ox = (float)left;
-		oy = (float)top;
-	}
-	else
-	{
-		/* no inset placed: the frame covers the whole window */
-		sx = density * (float)vw / (float)pw;
-		sy = density * (float)vh / (float)ph;
+		return Rect(0, 0, 0, 0);
 	}
 
-	return Rect(r.x * sx - ox, r.y * sy - oy, r.w * sx, r.h * sy);
+	return Rect(r.x * density - (float)p.dst_x, r.y * density - (float)(p.dst_y - p.src_y),
+			r.w * density, r.h * density);
 }
 
 int
@@ -719,4 +685,63 @@ Touch_TextInput(int want, int applied, int active, int *asks)
 	}
 
 	return -1;
+}
+
+int
+Touch_Shown(int pad_used, int pad_coming, int keyboard, int in_menu)
+{
+	return pad_used && !pad_coming && (!keyboard || in_menu);
+}
+
+touch_tap_result_t
+Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware, int down, int bound, uint64_t ms)
+{
+	if (!supported)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	if (!command)
+	{
+		/* a chord; a key let go is none */
+		if (down)
+		{
+			t->armed = 0;
+		}
+
+		return TOUCH_TAP_PASS;
+	}
+
+	if (down)
+	{
+		if (t->held)
+		{
+			/* the other Command key, or a repeat */
+			t->armed = 0;
+			return TOUCH_TAP_TAKE;
+		}
+
+		if (bound || !hardware)
+		{
+			return TOUCH_TAP_PASS;
+		}
+
+		t->held = t->armed = 1;
+		t->ms = ms;
+		return TOUCH_TAP_TAKE;
+	}
+
+	if (!t->held)
+	{
+		return TOUCH_TAP_PASS;
+	}
+
+	t->held = 0;
+
+	if (t->armed && hardware && !bound && ms >= t->ms && ms - t->ms <= TOUCH_TAP_MS)
+	{
+		return TOUCH_TAP_ESCAPE;
+	}
+
+	return TOUCH_TAP_TAKE;
 }

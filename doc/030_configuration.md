@@ -48,6 +48,33 @@ tracing, and a slider while its effect is off, each with its reason on
 the status bar. The cvars are described in `040_cvarlist.md`, under
 `r_rt_`.
 
+Ray tracing > optimizer... ranks what matters to you and sets a target
+frame rate, then "run" plays a benchmark that ends the current game
+(the `optimize` command in `050_commands.md`); besides its trials it
+plays the demo once more, as long as one trial, to time your settings
+as they are, and the run item says so before the start. While it runs, a line at
+the top left says which trial is playing and the most there will be;
+Esc opens the optimizer's screen over the main menu (for a run started
+from this page; a run typed at the console shows only the main menu),
+where "cancel the run" stops it and changes nothing. When the run ends, the result screen
+opens by itself. It shows the target and whether it was met, the frame
+time and rate of your settings, timed before the first trial ("before"),
+and of the result, and each setting the result changes, with its menu name,
+your value and the result's, or "nothing to change". When your settings
+already meet the target, the screen says so and that no change is
+recommended, and its cursor starts on "go back"; keep is still there, for
+a result that also meets it with more of what you ranked. "flip before /
+after" shows your settings or the result, and the screen says which is
+in use; "keep the result" writes the settings the result changes, as
+flip showed them, and leaves the others as they are (the preset
+`before-optimize` undoes that); "go back", Esc, or leaving the screen
+any other way puts everything back as it was before the run, and a quit
+keeps nothing either. A run that failed or was cancelled opens the same
+screen with the reason, and your settings as they were; a failed run
+that had timed trials names the preset its closest result was saved as.
+"review" on the optimizer's page opens the last result again until the
+game quits.
+
 
 ## Choosing a Sound System
 
@@ -316,6 +343,25 @@ not available; the menu finds that out without making a Metal or
 MetalFX object, so on a machine where a run then finds it unsupported,
 the item is greyed with that run's reason afterwards.
 
+A backend item opens a confirm page first. It says how many files the
+run would write (those not there yet, or all of them when "write again"
+is yes), about how much disk space they need (the sources' sizes times
+the factor squared, which errs high: PNG compresses), how much is free
+where they are written, and that it can take minutes. `start` runs the
+command; it is greyed, with both sizes, when they need more than is
+free. `back` returns. While the run goes, a progress page shows its
+progress; Escape, or `cancel`, stops it after the texture it is on, as
+`upscale_cancel` does. When it ends the page shows the end lines (what
+was written, or why it stopped) and, when a file was written, that with
+`r_retexturing 1` they show after a `vid_restart`, then the line that
+said a backend was unsupported and scale2x was used, and the first file
+that failed and why (the others are counted). A line the command
+refuses (the model not downloaded yet, a git work tree, ...) is shown
+there too. While a run is under way, one from the console included, the
+backend items are greyed with "a run is under way"; a run started from
+the console opens no page, and its progress shows over the screen as
+before.
+
 * A file that exists is left alone; `upscale_textures 2 force` writes
   every file again. A link, or anything else that is not a regular
   file, at an output name is never written through: it is left alone,
@@ -324,6 +370,16 @@ the item is greyed with that run's reason afterwards.
   of it was written, so a failed write leaves the earlier file, or
   none. A file whose directory cannot be made, or has no real path, is
   not written and counts as failed.
+* The run goes on across frames, so the game keeps drawing; the
+  screen shows how many files are done, of how many, and about how
+  long is left. `upscale_cancel` stops it after the texture it is on:
+  the files written stay, none is left half written, and the command
+  without `force` goes on from there, skipping what is done. After a
+  run with `force`, the files it did not reach keep their earlier
+  copies; `upscale_textures <factor> [backend] force` writes them all
+  again. A
+  map change, a connection, a demo, another game directory,
+  `vid_restart` or quitting stops it the same way.
 * One line reports the files written, skipped, refused and failed and
   the bytes written. It says so when a listing stopped at its limit
   (4096 directories or 65536 files of a kind), and it counts the loose
