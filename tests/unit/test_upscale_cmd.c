@@ -1,0 +1,895 @@
+/*
+ * Copyright (C) 2026 Yamagi Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * The upscale_textures command (src/client/cl_upscale_cmd.c, included
+ * whole; its image, MetalFX and VideoToolbox calls are stubbed here) when
+ * something that is not a directory holds the name of a directory it
+ * writes into (FIX257): the file fails, the engine goes on and nothing
+ * the run made is left. And a server's download that puts such a file
+ * there, with upscale_textures and import_md5 run after it.
+ *
+ * =======================================================================
+ */
+
+#include <dirent.h>
+#include <stddef.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "../../src/client/cl_upscale_cmd.c"
+#include "../../src/client/header/md5import.h"
+#include "stub_client.h"
+
+void CL_ParseDownload(void);
+
+/* filesystem.c's write directory */
+extern char fs_gamedir[MAX_OSPATH];
+
+/* cmdparser.c's command buffer, where quit is queued */
+extern sizebuf_t cmd_text;
+
+/* the PNG stub's answer */
+static int upc_encode_fails;
+
+void
+SCR_LoadImageWithPalette(char *filename, byte **pic, byte **palette,
+		int *width, int *height, int *bits)
+{
+	(void)filename;
+	(void)width;
+	(void)height;
+	(void)bits;
+	*pic = NULL;
+	*palette = NULL;
+}
+
+imgdec_result_t
+IMGDEC_EncodePNG(const unsigned char *rgba, size_t width, size_t height,
+		unsigned char **out, size_t *outlen)
+{
+	(void)rgba;
+	(void)width;
+	(void)height;
+
+	*out = upc_encode_fails ? NULL : malloc(4);
+
+	if (!*out)
+	{
+		return IMGDEC_ERR_MEMORY;
+	}
+
+	memcpy(*out, "png!", 4);
+	*outlen = 4;
+
+	return IMGDEC_OK;
+}
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+int
+CL_UpscaleMetalFXBegin(char *reason, size_t size)
+{
+	Q_strlcpy(reason, "stub", size);
+	return 0;
+}
+
+int
+CL_UpscaleMetalFXScale(void *ctx, const unsigned char *in, int iw, int ih,
+		unsigned char *out, int ow, int oh)
+{
+	(void)ctx;
+	(void)in;
+	(void)iw;
+	(void)ih;
+	(void)out;
+	(void)ow;
+	(void)oh;
+	return 0;
+}
+
+void
+CL_UpscaleMetalFXEnd(void)
+{
+}
+
+void
+CL_UpscaleVTFacts(int factor, upscale_vt_facts_t *facts)
+{
+	(void)factor;
+	memset(facts, 0, sizeof(*facts));
+}
+
+int
+CL_UpscaleVTBegin(int factor, char *reason, size_t size)
+{
+	(void)factor;
+	Q_strlcpy(reason, "stub", size);
+	return 0;
+}
+
+int
+CL_UpscaleVTScale(void *ctx, const unsigned char *in, int iw, int ih,
+		unsigned char *out, int ow, int oh)
+{
+	return CL_UpscaleMetalFXScale(ctx, in, iw, ih, out, ow, oh);
+}
+
+void
+CL_UpscaleVTEnd(void)
+{
+}
+#endif
+
+/* a game directory of this name, new, with the sources in baseq2. It is
+   set directly: the suite's own write directory is build/, which is in a
+   git work tree, and the command refuses those. upc_done sets it back. */
+static void
+upc_game(const char *dir)
+{
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	byte pcx[sizeof(pcx_t) + 1 + 768] = {0};
+	miptex_t mt;
+
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+	t_write_file("data/baseq2/textures/fix257/sub/a.wal", wal, sizeof(wal));
+	/* manufacturer, version, encoding, bits, one plane: 1 by 1 */
+	pcx[0] = 10;
+	pcx[1] = 5;
+	pcx[2] = 1;
+	pcx[3] = 8;
+	pcx[offsetof(pcx_t, color_planes)] = 1;
+	t_write_file("data/baseq2/pics/colormap.pcx", pcx, sizeof(pcx));
+
+	memset(&cls, 0, sizeof(cls));
+	memset(&cl, 0, sizeof(cl));
+	upc_encode_fails = 0;
+	t_write_file(va("%s/.keep", dir), "", 0);
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/%s", t_tmpdir(), dir);
+}
+
+static void
+upc_done(void)
+{
+	/* a run a test left running ends before its game directory goes */
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	upscale_step_ms = UPSCALE_STEP_MS;
+	upc_encode_fails = 0;
+	unlink(va("%s/data/baseq2/textures/fix257/sub/a.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/b.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/c.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/d.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/textures/fix257/sub/e.wal", t_tmpdir()));
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	memset(&cls, 0, sizeof(cls));
+	FS_BuildGameSpecificSearchPath("");
+}
+
+/* what is at name in the game directory: 'd', 'l', 'f', or '-' */
+static int
+upc_kind(const char *name)
+{
+	struct stat st;
+
+	if (lstat(va("%s/%s", FS_Gamedir(), name), &st) != 0)
+	{
+		return '-';
+	}
+
+	return S_ISDIR(st.st_mode) ? 'd' : S_ISLNK(st.st_mode) ? 'l' : 'f';
+}
+
+/* the command line, run as typed: a run starts, nothing more */
+static void
+upc_cmd(char *line)
+{
+	Cmd_TokenizeString(line, false);
+	t_console_reset();
+	CL_UpscaleTextures_f();
+}
+
+/* the frames' steps until the run ends: how many there were */
+static int
+upc_steps(void)
+{
+	int frames = 0;
+
+	while ((upscale_run.state == UPSCALE_RUN_RUNNING) && (frames < 1000))
+	{
+		CL_UpscaleTick();
+		frames++;
+	}
+
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+
+	return frames;
+}
+
+static void
+upc_run(void)
+{
+	upc_cmd("upscale_textures 2");
+	upc_steps();
+}
+
+#define UPC_OUT "textures/fix257/sub/a.png"
+
+/* the real directory step on UPC_OUT's path */
+static int
+upc_makedirs(void)
+{
+	char path[MAX_OSPATH];
+	upscale_job_t job;
+
+	memset(&job, 0, sizeof(job));
+	snprintf(path, sizeof(path), "%s/" UPC_OUT, FS_Gamedir());
+
+	return CL_UpscaleStepMakeDirs(&job, path);
+}
+
+#ifdef __APPLE__
+/* elsewhere the command has no PNG encoder and stops first */
+
+static void
+upc_run_fails(void)
+{
+	upc_run();
+	T_CONSOLE_HAS(UPC_OUT ": " UPSCALE_SAY_NO_DIR);
+}
+
+TEST(upscale_cmd_writes)
+{
+	upc_game("upcok");
+	upc_run();
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	upc_done();
+}
+
+/* the entry step's lstat (ENOTDIR) refuses it before the directory step,
+   which is run on its own too */
+TEST(upscale_cmd_file_at_dir_fails)
+{
+	FILE *f;
+
+	upc_game("upcfile");
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	f = fopen(va("%s/textures/fix257", FS_Gamedir()), "wb");
+	T_REQUIRE(f != NULL);
+	fclose(f);
+	upc_run();
+	T_CONSOLE_HAS(UPC_OUT ": " UPSCALE_SAY_UNKNOWN);
+	T_EQ_INT(upc_makedirs(), 0);
+	T_EQ_INT(upc_kind("textures/fix257"), 'f');
+	upc_done();
+}
+
+TEST(upscale_cmd_dangling_link_fails)
+{
+	struct stat st;
+	char target[MAX_OSPATH];
+
+	upc_game("upclink");
+	snprintf(target, sizeof(target), "%s/upclink_target", t_tmpdir());
+	T_EQ_INT(symlink(target, va("%s/textures", FS_Gamedir())), 0);
+	upc_run_fails();
+	T_EQ_INT(upc_kind("textures"), 'l');
+	T_CHECK(lstat(target, &st) != 0);
+	upc_done();
+}
+
+/* a link to a directory elsewhere: nothing is written through it */
+TEST(upscale_cmd_link_to_dir_fails)
+{
+	char target[MAX_OSPATH];
+
+	upc_game("upcdirlink");
+	snprintf(target, sizeof(target), "%s/upcdirlink_target", t_tmpdir());
+	T_EQ_INT(mkdir(target, 0755), 0);
+	T_EQ_INT(symlink(target, va("%s/textures", FS_Gamedir())), 0);
+	upc_run_fails();
+	/* rmdir takes only an empty directory */
+	T_EQ_INT(rmdir(target), 0);
+	upc_done();
+}
+
+TEST(upscale_cmd_unwritable_dir_fails)
+{
+	char dir[MAX_OSPATH];
+
+	upc_game("upcro");
+	snprintf(dir, sizeof(dir), "%s/textures", FS_Gamedir());
+	T_EQ_INT(mkdir(dir, 0555), 0);
+
+	/* a user no mode bit stops (root): nothing to show */
+	if (access(dir, W_OK) != 0)
+	{
+		upc_run_fails();
+		T_EQ_INT(upc_kind("textures/fix257"), '-');
+	}
+
+	T_EQ_INT(chmod(dir, 0755), 0);
+	upc_done();
+}
+
+/* ---- the run across frames (TASK331) ---- */
+
+#define UPC_OUT2 "textures/fix257/sub/b.png"
+
+/* a second source, after a.wal, and one file a frame */
+static void
+upc_two(const char *dir)
+{
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+
+	upc_game(dir);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+	t_write_file("data/baseq2/textures/fix257/sub/b.wal", wal, sizeof(wal));
+	upscale_step_ms = 0;
+}
+
+/* 1 when the directory of UPC_OUT holds a name with .tmp in it */
+static int
+upc_tmp_left(void)
+{
+	DIR *d = opendir(va("%s/textures/fix257/sub", FS_Gamedir()));
+	struct dirent *e;
+	int found = 0;
+
+	if (!d)
+	{
+		return 0;
+	}
+
+	while ((e = readdir(d)) != NULL)
+	{
+		found |= (strstr(e->d_name, ".tmp") != NULL);
+	}
+
+	closedir(d);
+
+	return found;
+}
+
+TEST(upscale_cmd_progress_spans_frames)
+{
+	char text[512];
+
+	upc_two("upcframes");
+	upc_cmd("upscale_textures 2");
+	/* the command's own frame writes nothing */
+	T_EQ_INT(upc_kind(UPC_OUT), '-');
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 1);
+	T_CHECK(strstr(text, "upscaling textures: 0 of 2 (0%)\n") == text);
+	CL_UpscaleTick();
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 1);
+	T_CHECK(strstr(text, "upscaling textures: 1 of 2 (50%)\n1 written,") == text);
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_steps(), 1);
+	T_EQ_INT(CL_UpscaleProgress(text, sizeof(text)), 0);
+	T_EQ_INT(upc_kind(UPC_OUT2), 'f');
+	T_CONSOLE_HAS("upscale_textures: 2 written, 0 skipped, 0 refused, 0 failed, 8 bytes, 2x, in ");
+	upc_done();
+}
+
+/* the screen's strings drawn by one SCR_UpdateScreen, with the progress page shown or not */
+static int
+upc_screen_strings(int page)
+{
+	stub_client_cvars();
+	con.initialized = true;
+	viddef.width = 640;
+	viddef.height = 480;
+	stub_upscale_page = page;
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	SCR_UpdateScreen();
+	stub_upscale_page = 0;
+	con.initialized = false;
+
+	return stub_calls.strings;
+}
+
+/*
+ * TASK331 slice C: the screen draws the run's progress over every menu but
+ * the progress page, which draws it itself; so it is drawn once there
+ */
+TEST(upscale_cmd_overlay_once)
+{
+	const int idle = upc_screen_strings(0);
+
+	upc_two("upcoverlay");
+	upc_cmd("upscale_textures 2");
+	T_CHECK(upc_screen_strings(0) > idle);
+	T_EQ_INT(upc_screen_strings(1), idle);
+	upc_done();
+}
+
+/* cancelled after the first file: it stays, the second is not begun */
+TEST(upscale_cmd_cancel_keeps_finished)
+{
+	upc_two("upccancel");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2;");
+	T_CONSOLE_HAS("upscale_textures: 1 written, 0 skipped");
+	CL_UpscaleTick();
+	T_EQ_INT(upc_kind(UPC_OUT), 'f');
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
+
+	/* with no run, cancel says so */
+	t_console_reset();
+	CL_UpscaleCancel_f();
+	T_CONSOLE_HAS("upscale_cancel: no upscale_textures run is under way");
+	upc_done();
+}
+
+/* a forced run cancelled: the rest keep their earlier copies, and the
+   end text gives the forced command, not the plain one */
+TEST(upscale_cmd_cancel_force_text)
+{
+	upc_two("upcforce");
+	upc_cmd("upscale_textures 2 force");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2; the files it did not reach keep their earlier copies, and upscale_textures 2 scale2x force writes them all again\n");
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	upc_done();
+}
+
+TEST(upscale_cmd_resume_after_cancel)
+{
+	upc_two("upcresume");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	upc_cmd("upscale_textures 2");
+	upc_steps();
+	T_CONSOLE_HAS("upscale_textures: 1 written, 1 skipped, 0 refused, 0 failed, 4 bytes, 2x, in ");
+	T_EQ_INT(upc_kind(UPC_OUT2), 'f');
+	upc_done();
+}
+
+TEST(upscale_cmd_second_run_refused)
+{
+	upc_two("upcsecond");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	upc_cmd("upscale_textures 4 force");
+	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	T_EQ_INT(upscale_run.factor, 2);
+	T_EQ_INT(upc_steps(), 1);
+	T_CONSOLE_HAS("upscale_textures: 2 written");
+	upc_done();
+}
+
+TEST(upscale_cmd_gamedir_change_ends)
+{
+	char was[MAX_OSPATH];
+
+	upc_two("upcgamedir");
+	Q_strlcpy(was, fs_gamedir, sizeof(was));
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcgamedir2", t_tmpdir());
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_EQ_INT(upscale_run.how, UPSCALE_END_GAMEDIR);
+	T_CONSOLE_HAS("upscale_textures: stopped: the game directory changed after 1 of 2;");
+	T_CONSOLE_HAS(va(", in %s\n", was));
+	Q_strlcpy(fs_gamedir, was, sizeof(fs_gamedir));
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	upc_done();
+}
+
+/* quit (CL_Shutdown) and vid_restart end it; quit, the word, quits after */
+TEST(upscale_cmd_shutdown_ends)
+{
+	upc_two("upcquit");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2 quit");
+	CL_UpscaleTick();
+	CL_UpscaleShutdown(UPSCALE_END_VID_RESTART);
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: stopped by vid_restart after 1 of 2;");
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_REQUIRE(cmd_text.cursize >= 5);
+	T_EQ_MEM(cmd_text.data + cmd_text.cursize - 5, "quit\n", 5);
+	SZ_Clear(&cmd_text);
+
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	T_CONSOLE_HAS("upscale_textures: stopped by quit after 0 of 2;");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a start the command refuses, with quit: the engine quits at once */
+TEST(upscale_cmd_refused_quits)
+{
+	upc_game("upcrefq");
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+
+	/* without quit, the refusal queues nothing */
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	T_CONSOLE_HAS("upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* refused while a run is under way, with quit: quit is queued, and
+   running it (CL_Shutdown) ends the run under way as stopped by quit */
+TEST(upscale_cmd_refused_under_way_quits)
+{
+	upc_two("upcbusyq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	upc_cmd("upscale_textures 2 quit");
+	T_CONSOLE_HAS("upscale_textures: a run is under way (1 of 2); upscale_cancel ends it\n");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	T_EQ_INT(cmd_text.cursize, 5);
+	T_EQ_MEM(cmd_text.data, "quit\n", 5);
+	SZ_Clear(&cmd_text);
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
+	T_CONSOLE_HAS("upscale_textures: stopped by quit after 1 of 2;");
+	T_EQ_INT(cmd_text.cursize, 0);
+	upc_done();
+}
+
+/* a line the command cannot read prints the usage and does not quit */
+TEST(upscale_cmd_usage_no_quit)
+{
+	upc_game("upcusageq");
+	SZ_Clear(&cmd_text);
+	upc_cmd("upscale_textures 3 quit");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	upc_cmd("upscale_textures 2 quit force");
+	T_CONSOLE_HAS(UPSCALE_USAGE);
+	T_EQ_INT(cmd_text.cursize, 0);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	upc_done();
+}
+
+/* ---- the menu's view of a run (TASK331 slice B) ---- */
+
+/* five sources, a to e, one file a frame */
+static void
+upc_five(const char *dir)
+{
+	byte wal[sizeof(miptex_t) + 4] = {0};
+	miptex_t mt;
+	const char *c;
+
+	upc_game(dir);
+	memset(&mt, 0, sizeof(mt));
+	mt.width = LittleLong(2);
+	mt.height = LittleLong(2);
+	mt.offsets[0] = LittleLong((int)sizeof(mt));
+	memcpy(wal, &mt, sizeof(mt));
+
+	for (c = "bcde"; *c; c++)
+	{
+		t_write_file(va("data/baseq2/textures/fix257/sub/%c.wal", *c), wal,
+			sizeof(wal));
+	}
+
+	upscale_step_ms = 0;
+}
+
+/* cancelled after two frames of five: two kept, no temporary file, and
+   the same command again writes the other three and skips the two */
+TEST(upscale_cmd_cancel_five_resume)
+{
+	upc_five("upcfive");
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_CANCELLED);
+	T_EQ_INT(upscale_run.n.written, 2);
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+	T_EQ_INT(upc_kind("textures/fix257/sub/a.png"), 'f');
+	T_EQ_INT(upc_kind("textures/fix257/sub/b.png"), 'f');
+	T_EQ_INT(upc_kind("textures/fix257/sub/c.png"), '-');
+	T_EQ_INT(upc_tmp_left(), 0);
+
+	upc_cmd("upscale_textures 2");
+	upc_steps();
+	T_EQ_INT(upscale_run.how, UPSCALE_END_DONE);
+	T_EQ_INT(upscale_run.n.written, 3);
+	T_EQ_INT(upscale_run.n.skipped, 2);
+	T_EQ_INT(upc_kind("textures/fix257/sub/e.png"), 'f');
+	T_EQ_INT(upc_tmp_left(), 0);
+	upc_done();
+}
+
+/* the menu's page reads what the last line came to: a refusal, or the
+   run's end text once it ended */
+TEST(upscale_cmd_last_text)
+{
+	char text[MAX_OSPATH + 1024];
+	int t0;
+
+	upc_game("upclast");
+	unlink(va("%s/data/baseq2/pics/colormap.pcx", t_tmpdir()));
+	t0 = CL_UpscaleLast(NULL, 0);
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 1);
+	T_EQ_STR(text, "upscale_textures: no 8-bit palette in pics/colormap.pcx\n");
+	upc_done();
+
+	upc_two("upclast2");
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 2);
+	T_EQ_STR(text, "");
+	CL_UpscaleTick();
+	CL_UpscaleCancel_f();
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 2);
+	T_CHECK(strstr(text, "upscale_textures: cancelled after 1 of 2;") == text);
+	T_CHECK(strstr(text, "upscale_textures: 1 written, 0 skipped") != NULL);
+	T_CHECK(strstr(text, "\n" UPSCALE_SAY_SHOW) != NULL);
+
+	/* a second line during a run: its refusal is what it came to */
+	upc_cmd("upscale_textures 2");
+	upc_cmd("upscale_textures 2");
+	T_EQ_INT(CL_UpscaleLast(text, sizeof(text)), t0 + 4);
+	T_EQ_STR(text, "upscale_textures: a run is under way (0 of 2); upscale_cancel ends it\n");
+	upc_done();
+}
+
+/* a write directory over 1000 bytes: the git-tree refusal keeps its end */
+TEST(upscale_cmd_long_gamedir_refusal_whole)
+{
+	const char *end = "is inside a git work tree, or its real path is unknown\n";
+	char text[MAX_OSPATH + 1024];
+	size_t len;
+	int i;
+
+	upc_game("upclonggame");
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upclonggame", t_tmpdir());
+
+	/* twelve directories of 99 letters each, none of them made */
+	for (i = 0; i < 12; i++)
+	{
+		Q_strlcat(fs_gamedir, "/", sizeof(fs_gamedir));
+		len = strlen(fs_gamedir);
+		memset(fs_gamedir + len, 'a' + i, 99);
+		fs_gamedir[len + 99] = '\0';
+	}
+
+	T_CHECK(strlen(FS_Gamedir()) > 1000);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleLast(text, sizeof(text));
+	len = strlen(text);
+	T_CHECK(len > strlen(end));
+	T_CHECK(strstr(text, "upscale_textures: refusing to write: ") == text);
+	T_CHECK(strstr(text, FS_Gamedir()) != NULL);
+	T_EQ_STR(text + len - strlen(end), end);
+	upc_done();
+}
+
+/* a later step fails: the directories the run made go, others stay */
+TEST(upscale_cmd_failure_leaves_no_dirs)
+{
+	upc_game("upcundo");
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	upc_encode_fails = 1;
+	upc_run();
+	T_EQ_INT(upc_kind("textures"), 'd');
+	T_EQ_INT(upc_kind("textures/fix257"), '-');
+	upc_done();
+}
+
+/* two files that cannot be written: the page keeps the end text and the
+   first one's reason line, as the console got it; the second is counted */
+TEST(upscale_cmd_last_first_failure)
+{
+	char text[MAX_OSPATH + 1024], first[MAX_OSPATH + 128];
+	char second[MAX_OSPATH + 128], dir[MAX_OSPATH];
+
+	upc_two("upcfirst");
+	snprintf(dir, sizeof(dir), "%s/textures/fix257/sub", FS_Gamedir());
+	T_EQ_INT(mkdir(va("%s/textures", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(va("%s/textures/fix257", FS_Gamedir()), 0755), 0);
+	T_EQ_INT(mkdir(dir, 0555), 0);
+
+	/* a user no mode bit stops (root): nothing to show */
+	if (access(dir, W_OK) != 0)
+	{
+		snprintf(first, sizeof(first), "upscale_textures: %s/" UPC_OUT ": "
+			UPSCALE_SAY_WRITE "\n", FS_Gamedir());
+		snprintf(second, sizeof(second), "upscale_textures: %s/" UPC_OUT2
+			": " UPSCALE_SAY_WRITE "\n", FS_Gamedir());
+		upc_run();
+		T_CONSOLE_HAS(first);
+		T_CONSOLE_HAS(second);
+		CL_UpscaleLast(text, sizeof(text));
+		T_CHECK(strstr(text, "upscale_textures: 0 written, 0 skipped, 0 refused, 2 failed, ") == text);
+		T_CHECK(strstr(text, first) != NULL);
+		T_CHECK(strstr(text, second) == NULL);
+	}
+
+	T_EQ_INT(chmod(dir, 0755), 0);
+	upc_done();
+}
+
+#if TARGET_OS_OSX
+/* metalfx unsupported (its stub): the fallback line is kept with the end text */
+TEST(upscale_cmd_last_fallback)
+{
+	const char *line = "upscale_textures: metalfx is unsupported here (stub); using scale2x\n";
+	char text[MAX_OSPATH + 1024];
+
+	upc_game("upcfallback");
+	upc_cmd("upscale_textures 2 metalfx");
+	upc_steps();
+	T_CONSOLE_HAS(line);
+	CL_UpscaleLast(text, sizeof(text));
+	T_CHECK(strstr(text, "upscale_textures: 1 written, 0 skipped, 0 refused, 0 failed, ") == text);
+	T_CHECK(strstr(text, line) != NULL);
+	upc_done();
+}
+#endif
+#endif
+
+/* the confirm page's facts: the sources a run would write, about what
+   they need (their sizes times factor squared) and the free space */
+TEST(upscale_cmd_plan)
+{
+	const unsigned long long src = sizeof(miptex_t) + 4;
+	upscale_plan_t plan;
+
+	upc_two("upcplan");
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * src * 4);
+	T_EQ_INT(plan.freeknown, 1);
+	T_CHECK(plan.freebytes > 0);
+
+	/* a.png is there: without force it is not counted, with force it is */
+	t_write_file("upcplan/" UPC_OUT, "png!", 4);
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.files, 1);
+	T_EQ_INT(plan.bytes, src * 4);
+	CL_UpscalePlan(4, 1, &plan);
+	T_EQ_INT(plan.files, 2);
+	T_EQ_INT(plan.bytes, 2 * src * 16);
+
+	/* nothing was written, and no run was started */
+	T_EQ_INT(upc_kind(UPC_OUT2), '-');
+	T_CHECK(upscale_run.state != UPSCALE_RUN_RUNNING);
+
+	/* a game directory statvfs cannot find: free space not known */
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcplan-none", t_tmpdir());
+	CL_UpscalePlan(2, 0, &plan);
+	T_EQ_INT(plan.freeknown, 0);
+	T_EQ_INT(plan.files, 2);
+	upc_done();
+}
+
+/* ENAMETOOLONG: no source name is long enough for it (MAX_QPATH), and the
+   entry step's lstat would stop it first, so the directory step alone */
+TEST(upscale_cmd_long_name_fails)
+{
+	char path[MAX_OSPATH], longname[301];
+	upscale_job_t job;
+
+	upc_game("upclong");
+	memset(&job, 0, sizeof(job));
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1] = '\0';
+	snprintf(path, sizeof(path), "%s/textures/%s/a.png", FS_Gamedir(), longname);
+	T_EQ_INT(CL_UpscaleStepMakeDirs(&job, path), 0);
+	T_EQ_INT(upc_kind("textures"), '-');
+	upc_done();
+}
+
+/* as FS_CreatePath refused it: a ".." in the write directory itself,
+   which FS_CreatePathChecked does not look at */
+TEST(upscale_cmd_dotdot_refused)
+{
+	upc_game("upcdots");
+	snprintf(fs_gamedir, MAX_OSPATH, "%s/upcdots/../upcdots", t_tmpdir());
+	T_EQ_INT(upc_kind(".keep"), 'f');
+	T_EQ_INT(upc_makedirs(), 0);
+	T_EQ_INT(upc_kind("textures"), '-');
+	upc_done();
+}
+
+/* ---- a server's download at a directory's name ---- */
+
+/* the client asks for name and the server sends it whole */
+static void
+upc_download(char *name)
+{
+	static byte netbuf[MAX_MSGLEN], svbuf[64];
+
+	memset(&cls, 0, sizeof(cls));
+	SZ_Init(&cls.netchan.message, netbuf, sizeof(netbuf));
+	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
+	Cvar_Set("cl_nodownload_list", "");
+	T_EQ_INT(CL_CheckOrDownloadFile(name), false);
+
+	SZ_Init(&net_message, svbuf, sizeof(svbuf));
+	MSG_WriteShort(&net_message, 7);
+	MSG_WriteByte(&net_message, 100);
+	SZ_Write(&net_message, "planted", 7);
+	MSG_BeginReading(&net_message);
+	CL_ParseDownload();
+	memset(&cls, 0, sizeof(cls));
+}
+
+static int
+upc_git_outside(void *ctx, const char *dir)
+{
+	(void)ctx;
+	(void)dir;
+
+	return UPSCALE_GIT_OUTSIDE;
+}
+
+TEST(upscale_cmd_download_at_dir_survived)
+{
+	char tex[] = "textures/fix257", mod[] = "models/fix257";
+	static const char entry[] = "models/fix257/md5/a.png";
+	byte pak[12 + 4 + 64] = "PACK";
+	md5import_count_t n;
+	char pakpath[MAX_OSPATH], why[256];
+
+	upc_game("upcdl");
+
+	/* the filter lets both names through, and the files land there */
+	upc_download(tex);
+	upc_download(mod);
+	T_EQ_INT(upc_kind("textures/fix257"), 'f');
+	T_EQ_INT(upc_kind("models/fix257"), 'f');
+
+	/* both commands go on past them */
+	upc_run();
+#ifdef __APPLE__
+	T_CONSOLE_HAS(UPC_OUT ": " UPSCALE_SAY_UNKNOWN);
+#endif
+	T_EQ_INT(upc_makedirs(), 0);
+
+	pak[4] = 16;
+	pak[8] = 64;
+	memcpy(pak + 12, "png!", 4);
+	memcpy(pak + 16, entry, sizeof(entry));
+	pak[16 + 56] = 12;
+	pak[16 + 60] = 4;
+	t_write_file("upcdl_pak0.pak", pak, sizeof(pak));
+	snprintf(pakpath, sizeof(pakpath), "%s/upcdl_pak0.pak", t_tmpdir());
+	T_EQ_INT(CL_MD5ImportPak(pakpath, FS_Gamedir(), upc_git_outside, NULL,
+		&n, why, sizeof(why)), 1);
+	T_EQ_INT(n.failed, 1);
+	T_EQ_INT(n.copied, 0);
+
+	T_EQ_INT(upc_kind("textures/fix257"), 'f');
+	T_EQ_INT(upc_kind("models/fix257"), 'f');
+	upc_done();
+}

@@ -86,7 +86,8 @@ typedef struct
 	int stat;                 /* OPT_STAT_MEAN or a percentile */
 	int rounds;               /* the most timed trials */
 	float seconds;            /* the most seconds, the probe included */
-	float probe_seconds;      /* the probe's duration */
+	float probe_seconds;      /* the seconds before the first trial: the probe's play and the
+	                             player's settings' (TASK338) */
 	int have_hints;           /* the probe gave metal_rt_cost (ref_metal, rm_main.c) */
 	float hint_ms[4];         /* shadows, sun, ao, water: mean GPU ms per frame */
 } optinput_t;
@@ -182,6 +183,8 @@ void Optimize_Frame(void);
 void Optimize_Tick(void);
 void Optimize_DemoEnd(void);
 int Optimize_Running(void);
+/* TASK332: a run is on and the menu started it (Optimize_FromMenu): only its screen goes over the main menu */
+int Optimize_MenuRunning(void);
 /* the name of the preset a finished run published as its result (B), copied to name; 0 and "" when no run has finished since the last began */
 int Optimize_Result(char *name, size_t len);
 const char *Optimize_DemoError(const char *demo);
@@ -191,5 +194,7 @@ void Optimize_TickAt(long long us);
 void Optimize_SetHooks(void (*play)(const char *demo), int (*exists)(const char *demo));
 /* the tests: the clock the run's start and Optimize_Frame and Optimize_Tick read (NULL: Sys_Microseconds) */
 void Optimize_SetClock(long long (*now)(void));
+/* the tests: what says how the demo that just ended ended, DEMOEND_* (NULL: SV_DemoEnd) */
+void Optimize_SetDemoEnd(int (*end)(void));
 
 #endif
