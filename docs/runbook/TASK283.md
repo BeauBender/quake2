@@ -203,3 +203,18 @@ on the head):
   accepted`;
 - head: `check-qfopen-sites: ok (25 write sites, each in the baseline with
   its validator, 22 self-cases refused)`.
+
+## Merge of main, 2026-12-18
+
+`origin/main` at `b3f6e56c2` was merged into the branch (no rebase, so the
+commit ids above still hold). The merge had no conflicts.
+
+No write site was added, removed or renamed: the check still finds the same
+25 sites, each with its baseline line, and the baseline is unchanged. Main
+changed five of the existing sites, each only in how the directory is made:
+`Con_Dump_f`, `CL_ParseDownload`, `RTP_SaveRows`, `SV_ServerRecord_f` and
+the `CopyFile` path of `SV_CopySaveGame` now call `FS_CreatePathTry` and
+stop when it fails, where they called the fatal `FS_CreatePath`. Each
+site's validator is still the call before the open, as listed above. Main's
+new source lines hold none of the shapes the scan cannot see (the name and
+`(` on different lines, `= fopen`, a Foundation file write).
