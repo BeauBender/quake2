@@ -39,6 +39,11 @@ Game data is not in this repository and is required to run anything; see
 [Build and run](#build-and-run) and
 [doc/020_installation.md](doc/020_installation.md).
 
+Gameplay, the network protocol, savegames and the game module are unchanged
+in every mode. The look is unchanged in the default setup: the stock
+renderers, and the Metal renderer with its default presentation, Stock.
+Every other look and effect below is optional.
+
 ## What this fork adds
 
 Everything in this section is merged on `main`. Each item says how to turn
@@ -63,23 +68,28 @@ it on and where it is documented; cvars are described in
   `r_rt_available` says whether it has one): ray-traced shadows for dynamic
   lights (`r_rt_shadows 1`), a sun (`r_rt_sun 1`), ambient occlusion
   (`r_rt_ao 1`) and water reflections (`r_rt_water 1`). All are off by
-  default. The video menu's Ray tracing screen sets them, with a temporal
+  default. They need a device that traces rays. The video menu's Ray
+  tracing screen sets them, with a temporal
   accumulation and a bilateral denoiser (`r_rt_temporal`,
   `r_rt_denoiser 1`). The design is in
   [docs/plans/metal-raytracing-design.md](docs/plans/metal-raytracing-design.md).
 * **Presentations.** `r_presentation` (video menu, "presentation") selects
-  the look of the whole picture: `0` Stock, `1` Enhanced (the ray-traced
-  effects above on), `2` Retro (a 16-bit 3dfx Voodoo-class look, needs no
-  ray tracing) and `3` Ray traced (RT-primary), which replaces the
-  lightmap with direct light from the map's lights, sky light, the sun and
-  one bounce of indirect light, one ray each, on a device that traces
-  rays. See [docs/plans/presentation-modes.md](docs/plans/presentation-modes.md).
+  the look of the whole picture: `0` Stock, the default, `1` Enhanced (the
+  stock lighting with the four ray-traced effects above on), `2` Retro (a
+  16-bit 3dfx Voodoo-class look, needs no ray tracing) and `3` Ray traced
+  (RT-primary), which replaces the lightmap with direct light from the
+  map's lights, sky light, the sun and one bounce of indirect light, one
+  ray each. Enhanced and Ray traced need ray tracing. Retro and Ray traced
+  are greyed in the video menu, "awaiting review", until the owner accepts
+  the look; the console still sets them. See `r_presentation` in
+  [doc/040_cvarlist.md](doc/040_cvarlist.md).
 * **MetalFX upscaling and denoising.** `r_metalfx 1` is the spatial
   scaler, `2` the temporal scaler and `3` the temporal denoised scaler;
   `r_metalfx_scale` sets the size the 3D view is drawn at.
   `r_rt_denoiser 2` runs the denoised scaler on the ray-traced effects.
   `r_metalfx_modes` says what the GPU has. The choices are in the video
-  menu, greyed with a reason where they do not apply. Decisions
+  menu, greyed with a reason where they do not apply
+  ([doc/040_cvarlist.md](doc/040_cvarlist.md)). Decisions
   [0011](docs/decisions/0011-metalfx-framework.md) and
   [0012](docs/decisions/0012-metalfx-in-the-client.md).
 * **VideoToolbox and MetalFX texture upscaling, macOS.**
@@ -93,13 +103,17 @@ it on and where it is documented; cvars are described in
   target and shows it with extended dynamic range, tone mapped to a peak
   set by `r_hdr_peak` and held to the display's headroom;
   `metal_hdr_info` prints the layer's state. It is in the video menu, and
-  the MetalFX scalers run on its 16-bit colour. Plan:
-  [docs/plans/hdr-output.md](docs/plans/hdr-output.md). Run on a Mac; see
+  the MetalFX scalers run on its 16-bit colour. Off by default; see
+  [doc/040_cvarlist.md](doc/040_cvarlist.md). Run on a Mac; see
   In progress for the iPhone.
+* **A tuning harness.** `rt_preset` saves and loads presets of the
+  ray-tracing settings and `rt_ab` toggles between a preset and your own
+  settings ([doc/050_commands.md](doc/050_commands.md)).
 * **A settings optimizer.** `optimize run` plays a benchmark demo and
-  keeps the ray-tracing and MetalFX settings that best meet a frame-rate
-  target (`optimize_target`); `optimize undo` reverts it. See
-  [docs/plans/settings-optimizer.md](docs/plans/settings-optimizer.md).
+  suggests the ray-tracing and MetalFX settings that best meet a target
+  you set (`optimize_target`); `optimize undo` reverts it. It is never a
+  gate ([doc/050_commands.md](doc/050_commands.md),
+  [decision 0014](docs/decisions/0014-no-performance-gating.md)).
 * **iPhone and iPad.** `make ios` builds an app for the simulator and
   `make ios IOS_SDK=iphoneos` an unsigned device build that
   `scripts/ios-device.sh` signs with your own developer identity and
@@ -154,8 +168,13 @@ Removed, to shrink what has to be trusted
 * CMake and the Windows build scripts; GNU Make is the only build
 * SDL2 support; SDL3 is the only SDL
 
-Fixed: unchecked sizes and indices in the download path and in the asset
-loaders.
+Hardened: the download path and the asset loaders. See the architecture
+review [docs/reviews/2026-11-17-fork-window.md](docs/reviews/2026-11-17-fork-window.md),
+the per-card results in [docs/runbook/INDEX.md](docs/runbook/INDEX.md) and
+the trust-boundary plan
+[docs/plans/trust-boundary.md](docs/plans/trust-boundary.md). The unit suite
+also runs under AddressSanitizer and UndefinedBehaviorSanitizer
+(`tests/check-unit-sanitizers.sh`), in the gate and in CI.
 
 ## In progress
 
@@ -167,23 +186,20 @@ decision. None of this is described as working.
   [#553](https://github.com/BeauBender/quake2/issues/553).
 * The iPhone Duo in portrait: reference frames ([#484](https://github.com/BeauBender/quake2/issues/484)), a portrait touch
   layout ([#800](https://github.com/BeauBender/quake2/issues/800)), the app turning to portrait ([#795](https://github.com/BeauBender/quake2/issues/795)).
-* iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)) and a
-  hardware keyboard on the iPad ([#963](https://github.com/BeauBender/quake2/issues/963)).
+* iPhone and iPad input: touch targets on every form factor ([#962](https://github.com/BeauBender/quake2/issues/962)).
 * RT-primary: reviewing the final look ([#540](https://github.com/BeauBender/quake2/issues/540)); the Retro presentation:
-  reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)) and bringing it under its cost plan ([#609](https://github.com/BeauBender/quake2/issues/609)).
+  reference frames ([#533](https://github.com/BeauBender/quake2/issues/533)).
 * The ray-tracing cost tables on the Mac ([#835](https://github.com/BeauBender/quake2/issues/835)), the denoiser's follow-ups
-  ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-ups ([#697](https://github.com/BeauBender/quake2/issues/697), [#718](https://github.com/BeauBender/quake2/issues/718)).
+  ([#905](https://github.com/BeauBender/quake2/issues/905), [#914](https://github.com/BeauBender/quake2/issues/914)) and the settings optimizer's follow-up ([#697](https://github.com/BeauBender/quake2/issues/697)).
 * Render-stage ray queries on a GPU of Apple family 9 or later, as
   `r_rt_stage 1`, a development setting off by default ([#856](https://github.com/BeauBender/quake2/issues/856)).
-* MD5 models: the last of the card, pin scenarios and a video ([#944](https://github.com/BeauBender/quake2/issues/944)).
 
 ## Planned
 
 Open backlog cards. Nothing here exists yet.
 
-* Apple TV: the target card is still open ([#30](https://github.com/BeauBender/quake2/issues/30)); a real Apple TV is not
-  verified. Apple Vision Pro: the target card is open ([#477](https://github.com/BeauBender/quake2/issues/477)); a run on a
-  headset and the immersive modes are not done.
+* Apple TV and Apple Vision Pro: a real Apple TV is not verified, and a run
+  on a headset and the immersive modes are not done.
 * iPhone and iPad: touch, a controller and a run on a device ([#490](https://github.com/BeauBender/quake2/issues/490)); ray
   tracing on an iPhone, checked effect by effect ([#959](https://github.com/BeauBender/quake2/issues/959)).
 * Ray-tracing cost on modest hardware: an M1 Mac and an iPhone ([#249](https://github.com/BeauBender/quake2/issues/249),
@@ -234,10 +250,46 @@ On iPhone and iPad the app holds no game data either: you copy your
 `baseq2/` files into the app's folder in the Files app (see "Game data on
 iPhone and iPad" in [doc/020_installation.md](doc/020_installation.md)).
 
-The client needs SDL3. The dedicated server and the game module
-need only the system toolchain. Only Apple platforms are built and tested by
-this fork; other platforms are unmaintained (see
+### Other Apple builds
+
+```sh
+make ref_metal                       # the Metal renderer; then run with +set vid_renderer metal
+make ios                             # iOS simulator app, static, ref_metal
+make ios IOS_SDK=iphoneos            # iPhone and iPad device
+make ios IOS_SDK=appletvsimulator    # Apple TV simulator
+make ios IOS_SDK=xrsimulator         # Apple Vision Pro simulator
+```
+
+`scripts/ios-sim.sh` runs the simulator app and `scripts/ios-device.sh`
+signs, installs and launches the device app. The steps are in
+[doc/020_installation.md](doc/020_installation.md): "Compiling one
+executable with the modules linked in (MacOS)", "iPhone and iPad
+(simulator)", "Apple TV (simulator)", "Apple Vision Pro (simulator)" and
+"Running on an iPhone or iPad".
+
+### Platforms and what CI checks
+
+The targets are macOS, iOS, iPadOS, tvOS and visionOS. Linux, the BSDs and
+Windows are unmaintained (see
 [docs/decisions/0008-apple-platforms-only.md](docs/decisions/0008-apple-platforms-only.md)).
+
+On macOS the client builds SDL3 from its own source in `third_party/SDL3`, so
+nothing is installed. The dedicated server and the game module need only the
+Xcode toolchain.
+
+CI builds and tests on macOS only. It builds the default targets, links the
+static modules executable (`tests/check-static-modules.sh --full`), runs the
+unit tests, the coverage check and the invariants in `tests/ci-checks.txt`.
+Those include `check-ios.sh`, which compiles the iOS simulator objects and,
+when the iPhone SDK is present, the device objects; `check-tvos.sh` and
+`check-visionos.sh`, which compile simulator objects only; and
+`check-unit-sanitizers.sh`. CodeQL compiles `ref_metal` without its shaders,
+and Cppcheck analyses the source on a Linux runner.
+
+Built only locally, never in CI: the linked app bundles (`tests/check-ios.sh
+--full` builds the iOS simulator bundle with `make ios` and, with the iPhone
+SDK, the device bundle with `make ios IOS_SDK=iphoneos`), the Metal shaders,
+runs in a simulator or on a device, and any run with game data.
 
 ## Documentation
 
