@@ -1907,7 +1907,7 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 
 					t_setup(safe, scales[k], swap);
 					Touch_SetMode(&T, mode);
-					n = Touch_Drawables(&T, 0, d, TOUCH_MAX_DRAW);
+					n = Touch_Drawables(&T, d, TOUCH_MAX_DRAW);
 					T_CHECK(n >= NGAMEZ);
 
 					for (i = 0; i < n; i++)
