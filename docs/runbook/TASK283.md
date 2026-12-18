@@ -69,7 +69,7 @@ Two things for a person to judge, neither baselined as a defect:
 ## The check
 
 `tests/check-qfopen-sites.sh` runs the site scan, the two-way comparison and
-the validator rule, then self-cases (seventeen since rework round 1, twenty-two since round 2) on a scratch copy of the files the
+the validator rule, then self-cases (seventeen since rework round 1, twenty-two since round 2, twenty-four since round 3) on a scratch copy of the files the
 baseline names, each refused for its own reason: an unlisted new site, a stale
 baseline line, a mode changed from `rb` to `wb` at an unlisted site, a mode
 changed at a listed one, the validator call deleted, its result ignored, moved
@@ -218,3 +218,64 @@ stop when it fails, where they called the fatal `FS_CreatePath`. Each
 site's validator is still the call before the open, as listed above. Main's
 new source lines hold none of the shapes the scan cannot see (the name and
 `(` on different lines, `= fopen`, a Foundation file write).
+
+## Rework round 3 (2026-12-18)
+
+The correctness and security passes on `7a395eb` each raised one important
+finding, the same one: a guard that is switched off still counted.
+
+**I1, a `/*` opened after code.** `strip()` dropped the rest of a line from
+an unclosed `/*` but did not open the block, so the lines up to `*/` were
+scanned as code, against the header's "comment lines do not count". It now
+sets `unclosed`, and the scan marks the following lines as comment up to the
+`*/` (also when the line is only comments, `/* a */ /* b`). Self-case:
+`Con_Dump_f` with `name[0] = 0; /* disabled:` before the guard and `*/`
+after its closing `}`, refused with "without FS_SafeRelativeName".
+
+**I1, a guard inside `#if`.** Chosen: refused, not only documented. The scan
+counts the `#if`, `#ifdef` and `#ifndef` regions each line is in (`#endif`
+closes one), and a guard whose `if` line, or the `return` that ends it, sits
+in any region does not count, since it may not be compiled. This fails
+closed: a guard inside `#if 1` is refused too. Self-case: the reviewers'
+`CL_Record_f` with its whole guard in `#if 0` / `#endif`, refused with
+"without FS_SafeRelativeName". No guarded site in the tree is in a region;
+the check still finds 25 sites.
+
+**N1.** The header says which files are scanned: `.c`, `.m` and `.h` under
+`src/`; `.mm`, `.cc` and `.cpp` are not (`src` holds none today).
+
+**N3.** The baseline's blank-line filter is `grep -v '^[[:space:]]*$'`; in
+a BRE `[ \t]` was a space, a backslash and a `t`.
+
+**N4.** The header says Objective-C methods are not seen as functions, so
+their sites count as `(file scope)`, which fails closed.
+
+**Security N2, `CL_ParseDownload`.** The word stays `engine-path`, the only
+unchecked word that fits: `CL_DownloadFilter` is a checked word and its
+guard is not in `CL_ParseDownload`. The header's `engine-path` now also
+covers a name every setter checked in another function, and names this one:
+`cls.downloadtempname` is set only after `CL_DownloadFilter`, in
+`CL_CheckOrDownloadFile` and `CL_Download_f`.
+
+Known limits of the guard rule, after this round (also in the script
+header):
+
+- a function name defined twice in one file, for example under
+  `#ifdef _WIN32` / `#else`: the scan sees one function, so a guard in one
+  definition counts for an open in the other. Not fixed; it is an acceptance
+  item of TASK294 (#1010);
+- the shapes of round 2's N1 other than `#ifdef` (a braced conditional
+  return at the guard block's own indentation, a guard nested in one branch
+  of another `if`) and a `goto` over the guard, also on TASK294.
+
+Revert proofs, on a copy of the tree with one rule reverted at a time:
+
+- `if (e == 0) { unclosed = 1; break }` back to `if (e == 0) break`:
+  `self-case 'guard in a block comment opened after code' was accepted`;
+- the `ppd` tests removed from the guard and its return:
+  `self-case 'guard inside #if 0' was accepted`;
+- head: `check-qfopen-sites: ok (25 write sites, each in the baseline with
+  its validator, 24 self-cases refused)`.
+
+`docs/runbook/INDEX.md` still says 22 self-cases; it is outside this round's
+files.
