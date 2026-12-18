@@ -1902,7 +1902,7 @@ mut "$MAP" 'mutants check-bench.sh tests/check-bench.sh' ''
 refused own-file-dropped static "no \"mutants check-bench.sh tests/check-bench.sh\" line"
 mut "$MAP" 'mutants check-bench.sh scripts/bench/core/*' ''
 refused mutated-file-dropped static "the mutants of check-bench.sh change or read scripts/bench/core/"
-mut "$MAP" 'mutants check-require-guards.sh tests/check-ref-metal.sh' ''
+mut "$MAP" 'mutants check-require-guards.sh tests/check-*.sh' ''
 refused case-check-dropped static "the mutants of check-require-guards.sh change or read tests/check-ref-metal.sh"
 # TASK271: a file the check's own --mutant-inputs list names, edited by a
 # mutant or only read by one, that no glob covers is refused
@@ -1914,9 +1914,10 @@ refused read-test-sh-dropped static "the mutants of check-require-guards.sh chan
 # sources in the lock mutants, read and not edited
 mut "$MAP" 'mutants check-bench.sh scripts/lib/grant*' 'mutants check-bench.sh scripts/lib/grant.c'
 refused grant-sh-read static "the mutants of check-bench.sh change or read scripts/lib/grant.sh"
-# a file added to the list is refused: a mutant that edits a check no glob names
-mut tests/check-require-guards.sh 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh"' 'MUTANT_TREES="check-bench.sh check-evidence.sh check-autorelease-pool.sh check-metal-shim.sh check-ref-metal.sh check-doc-links.sh"'
-refused list-grew static "the mutants of check-require-guards.sh change or read tests/check-doc-links.sh"
+# a file added to the list is refused: a file the mutants read that no glob
+# names (every tests/check-*.sh is under one, so the file is the Makefile)
+mut tests/check-require-guards.sh "		printf '%s\\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh" "		printf '%s\\n' .github/workflows/macos.yml scripts/test.sh tests/check-require-guards.sh Makefile"
+refused list-grew static "the mutants of check-require-guards.sh change or read Makefile"
 # a "mutants" glob wider than every glob that runs its check, or under
 # another check's "harness" glob only (review round 1, N2)
 mut "$MAP" 'mutants check-bench.sh scripts/bench/adapters/*' 'mutants check-bench.sh scripts/*'
