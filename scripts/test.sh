@@ -282,8 +282,8 @@ gate_first="check-metalfx-report.sh check-bench.sh check-ref-metal.sh check-gate
 # The harness checks a change cannot affect are left out (TASK227), as a
 # pull request's CI leaves them out (TASK211, docs/runbook/TASK211.md). The
 # changed paths are the commits since the merge base of HEAD and
-# refs/remotes/origin/main, and the staged, unstaged and untracked files,
-# each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
+# refs/remotes/origin/main, and the staged and unstaged files, and the
+# untracked files beside such a change (FIX337), each read NUL-delimited; scripts/ci-select.sh chooses the harness checks
 # from them with tests/ci-map.txt. Only a harness check is ever left out,
 # and one that is chosen runs whole. Every check runs, with one line that
 # says why, on GATE_ALL=1, with no selector or an empty or unreadable map,
