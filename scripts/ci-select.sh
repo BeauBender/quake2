@@ -295,6 +295,16 @@ mutes() {
 	count=$_o
 }
 
+# One doubt, for the local gate and for CI (FIX337): a map that gives the
+# harness group no candidate is a map that chooses no harness check for every
+# path, which is no answer: fail, and the caller runs every check
+if [ "$group" = harness ]; then
+	nh=0
+	for ((j = 0; j < ${#cand[@]}; j++)); do
+		[ "${cgrp[j]}" = harness ] && nh=$((nh + 1))
+	done
+	[ "$nh" -gt 0 ] || die "the map names no harness check among the candidates (fail closed)"
+fi
 every=1
 sel=" "
 msel=" "
