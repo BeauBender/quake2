@@ -24,8 +24,11 @@
 #  7. the iOS first start (TASK342): Key_DefaultPadBinds, compiled only
 #     under TARGET_OS_IPHONE and so reached by no unit test, takes
 #     PadMap_TouchKeys's list and hands it to Key_PadDefaultsWrite with
-#     PADDEF_FIRST_START (keybind.c, unit-tested), and has no loop of its
-#     own and no PadMap_Default call.
+#     PADDEF_FIRST_START (keybind.c, unit-tested) in exactly one call, whatever
+#     the names of the pointer and the count and whatever lies between the two
+#     statements, takes have_config from FS_LoadFile of config.cfg, does not
+#     return after done = true;, and has no loop of its own and no
+#     PadMap_Default call.
 #
 # It then copies the file, reverts each site in the copy, and requires the
 # rules to refuse every copy; the number of mutants is printed.
@@ -171,8 +174,25 @@ check() { # file: prints a line per broken rule, returns 1 if any
 	fi
 
 	b=$(body "$f" Key_DefaultPadBinds)
-	if ! printf '%s' "$b" | grep -qE 'nkeys ?= ?PadMap_TouchKeys ?\( ?& ?keys ?\) ?; ?Key_PadDefaultsWrite ?\( ?keys ?, ?nkeys ?, ?PADDEF_FIRST_START ?, ?have_config ?\) ?;'; then
-		echo "check-keyboard-sites: Key_DefaultPadBinds does not write PadMap_TouchKeys's list with Key_PadDefaultsWrite and PADDEF_FIRST_START"
+	id='[A-Za-z_][A-Za-z0-9_]*'
+	# the names are read from the body, not fixed: the list pointer and
+	# its count are whatever PadMap_TouchKeys's statement names
+	names=$(printf '%s' "$b" | sed -nE "s/.*[;{}] ?($id) ?= ?PadMap_TouchKeys ?\\( ?& ?($id) ?\\) ?;.*/\\1 \\2/p")
+	nk=${names%% *}
+	kp=${names##* }
+	ncalls=$(printf '%s' "$b" | grep -oE 'Key_PadDefaultsWrite ?\(' | wc -l | tr -d ' ')
+	if [ -z "$names" ] || [ "$ncalls" != 1 ] ||
+		! printf '%s' "$b" | grep -qE "[;{}] ?Key_PadDefaultsWrite ?\\( ?$kp ?, ?$nk ?, ?PADDEF_FIRST_START ?, ?have_config ?\\) ?;"; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not write PadMap_TouchKeys's list with one unconditional Key_PadDefaultsWrite and PADDEF_FIRST_START"
+		bad=1
+	fi
+	if ! printf '%s' "$b" | grep -qE '[;{}] ?have_config ?= ?FS_LoadFile ?\( ?"config.cfg" ?,'; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not take have_config from FS_LoadFile of config.cfg"
+		bad=1
+	fi
+	if ! printf '%s' "$b" | grep -qE '[;{}] ?done ?= ?true ?;' ||
+		printf '%s' "$b" | sed -E 's/.*[;{}] ?done ?= ?true ?;//' | grep -qE '(^|[^A-Za-z0-9_])return([^A-Za-z0-9_]|$)'; then
+		echo "check-keyboard-sites: Key_DefaultPadBinds does not set done and run on, or returns after done = true;"
 		bad=1
 	fi
 	if printf '%s' "$b" | grep -qE '(^|[^A-Za-z0-9_])(for|while|do|goto)([^A-Za-z0-9_]|$)|PadMap_Default ?\('; then
@@ -249,10 +269,25 @@ mutant autobind-no-fill '/^Key_PadAutoBind(/,/^}/s/Key_PadDefaultsFill(physical)
 mutant pending-no-check '/^Key_PadAutoBindPending(/,/^}/s/ || Cbuf_ExecutingServerText()//'
 mutant first-start-autobind-rule '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START/PADDEF_AUTOBIND/'
 mutant first-start-null-keys '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys,/Key_PadDefaultsWrite(NULL,/'
+mutant first-start-second-call '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/&\
+\tKey_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);/'
+mutant first-start-done-return '/^Key_DefaultPadBinds(/,/^}/s/done = true;/done = true; return;/'
+mutant first-start-have-config-const '/^Key_DefaultPadBinds(/,/^}/s/have_config = FS_LoadFile("config.cfg", NULL) >= 0;/have_config = 1;/'
+mutant first-start-dead-count '/^Key_DefaultPadBinds(/,/^}/s/nkeys = PadMap_TouchKeys/if (0) nkeys = PadMap_TouchKeys/'
+mutant first-start-dead-call '/^Key_DefaultPadBinds(/,/^}/s/Key_PadDefaultsWrite(keys/if (0) Key_PadDefaultsWrite(keys/'
 mutant first-start-own-loop '/^Key_DefaultPadBinds(/,/^}/s/PADDEF_FIRST_START, have_config);/PADDEF_FIRST_START, have_config); for (i = 0; PadMap_Default(i, \&k, \&cmd); i++) { Key_SetBinding(k, cmd); }/'
 
 # equivalent forms must pass
 accept bounds-unparenthesised "s/$bounds/if (b < 0 || b >= K_LAST)/"
+accept first-start-split-call '/^Key_DefaultPadBinds(/,/^}/{
+s/nkeys = PadMap_TouchKeys(&keys);/nkeys = PadMap_TouchKeys(\&keys);\
+\t\/* the list is written next *\/\
+\tdone = true;/
+s/Key_PadDefaultsWrite(keys, nkeys, PADDEF_FIRST_START, have_config);/Key_PadDefaultsWrite(keys,\
+\t\tnkeys,\
+\t\tPADDEF_FIRST_START,\
+\t\thave_config);/
+}'
 fi
 
 if [ "$fail" != 0 ]; then
