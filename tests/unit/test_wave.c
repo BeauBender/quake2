@@ -868,7 +868,7 @@ TEST(wave_vorbis_length_wraps_int)
 	/* the header saturates a long stream to 0xfffffffe */
 	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 1, &i));
 	T_CHECK(!S_VorbisWavinfo(0xfffffffeu, 44100, 2, &i));
-	/* 2^31 frames of one channel is INT_MIN shorts' worth of bytes */
+	/* 2^31-1 frames of two channels is 2^32-2 shorts, 2^33-4 bytes */
 	T_CHECK(!S_VorbisWavinfo(0x7fffffffu, 44100, 2, &i));
 }
 
