@@ -154,6 +154,8 @@ scan()
 			printf "SITE\t%s\t%s\t%s\t%s\n", file, (fn[s] == "" ? "(file scope)" : fn[s]), mode, kinds
 		}
 		function isret(s) { return s ~ /^return([ \t;(]|$)/ }
+		# ret(r): line r is a return outside every #if region
+		function ret(r) { return ppd[r] == 0 && isret(trim(code[r])) }
 		# guarded(i): the if-condition that starts on line i is followed by a
 		# return of its own: either the single next statement, or a statement
 		# of its { } block at one level deeper than the if, the line before it
@@ -164,20 +166,20 @@ scan()
 			if (d != 0 || trim(code[e]) !~ /\)$/) return 0
 			for (j = e + 1; j <= NR && (cm[j] || trim(code[j]) == ""); j++) ;
 			if (j > NR || fn[j] != fn[i]) return 0
-			if (isret(trim(code[j]))) return 1
+			if (ret(j)) return 1
 			if (trim(code[j]) != "{") return 0
 			ind = indent(raw[i]); ok = 0; prev = "{"
 			for (r = j + 1; r <= NR && fn[r] == fn[i]; r++) {
 				if (cm[r] || trim(code[r]) == "") continue
 				if (trim(code[r]) == "}" && indent(raw[r]) == ind) return ok
-				if (indent(raw[r]) == ind "\t" && isret(trim(code[r])) && prev ~ /[;{}]$/) ok = 1
+				if (indent(raw[r]) == ind "\t" && ret(r) && prev ~ /[;{}]$/) ok = 1
 				prev = trim(code[r])
 			}
 			return 0
 		}
 		{ raw[NR] = $0 }
 		END {
-			inblock = 0; cur = ""
+			inblock = 0; cur = ""; pp = 0
 			for (i = 1; i <= NR; i++) {
 				t = trim(raw[i]); cm[i] = 0
 				if (inblock) { cm[i] = 1; if (index(t, "*/")) inblock = 0 }
@@ -198,10 +200,15 @@ scan()
 					name = raw[i]; sub(/\(.*/, "", name); sub(/.*[ \t\*]/, "", name); cur = name
 				}
 				fn[i] = cur
+				# ppd[i]: how many #if, #ifdef or #ifndef regions line i is in
+				if (!cm[i] && t ~ /^#[ \t]*if/) pp++
+				ppd[i] = pp
+				if (!cm[i] && t ~ /^#[ \t]*endif/ && pp > 0) pp--
 				if (raw[i] ~ /^}/) cur = ""
 			}
 			for (i = 1; i <= NR; i++) {
-				if (cm[i] || fn[i] == "") continue
+				# a guard in an #if region may not be compiled: it does not count
+				if (cm[i] || fn[i] == "" || ppd[i] > 0) continue
 				# each guard is anchored: after the validator call comes the end
 				# of the condition or ||, so "if (!X(n) && 0)" does not count
 				t = trim(code[i]); k = ""
@@ -435,7 +442,13 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t}$/ { print "\t*/"; seen = 2 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
 	runcase "guard in a block comment opened after code" "without FS_SafeRelativeName"
 
-	selfmsg=", 23 self-cases refused"
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { print "#if 0"; seen = 1 }
+		{ print }
+		seen == 1 && /^\t}$/ { print "#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
+	runcase "guard inside #if 0" "without FS_SafeRelativeName"
+
+	selfmsg=", 24 self-cases refused"
 else
 	selfmsg=""
 fi
