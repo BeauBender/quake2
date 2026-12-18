@@ -68,6 +68,7 @@ check-sanitizer-options.sh
 check-savegame-tables.sh
 check-scenario-parsers.sh
 check-script-imports.sh
+check-sdl-dynapi.sh
 check-static-modules.sh
 check-stop-invariants.sh
 check-supervise.sh
