@@ -36,7 +36,6 @@
 /* SDL includes */
 #include <SDL3/SDL.h>
 
-
 /* Local includes */
 #include "../../client/header/client.h"
 #include "../../client/sound/header/local.h"
