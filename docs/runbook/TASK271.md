@@ -149,5 +149,12 @@ The correctness pass at `35aa610` found three Important items and a note.
   out", so the mutants run.
 - In `tests/check-ci-map.sh`, `case-check-dropped` now drops the new glob. A
   check added to `MUTANT_TREES` is under that glob now, so `list-grew` adds the
-  `Makefile` to the list instead; both are refused.
+  `Makefile` to the list instead, through the line of the accounting's loop.
+  Both are refused. `self-test-reader-dropped` drops
+  `harness check-require-guards.sh tests/*`. The new `mutants` glob would
+  still run the check, so the static rule now refuses it: that glob is left
+  under no `harness` glob. A new check added to the lists
+  (`base-add-fast`, `base-add-fast2`, `base-add-harness`) is a file the
+  accounting reads, so those cases now expect `check-require-guards`' mutants
+  to run.
 - N1: "The lists" above matches the mode's output.
