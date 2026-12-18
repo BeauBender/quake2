@@ -47,7 +47,10 @@ Each runs every row at the scales 0.5, 1 and 2, mirrored and not, in the game an
   drawn pixel plus the inset in pixels, over the density), and its centre and four corners (a twentieth
   of a point inside, since a rectangle owns its top and left edge only) are given to `Touch_Down`, the
   hit test the engine calls; the zone the finger gets must be that control's own. It does not use the
-  mapping's formula, only the window's geometry.
+  mapping's formula, only the window's geometry. It covers the buttons and, in the game, the idle
+  sticks' rings (`TD_RING`): a ring is mapped back to the stick zone it lies in (TZ_MOVE or TZ_LOOK)
+  and its centre must hit that zone, since buttons are tested before sticks. The ring is tested at its
+  centre only (a hint, not a button).
 
 ## Proof
 
@@ -62,7 +65,7 @@ the size test; the placement and draw-over-hit tests pass on every row. Buttons 
 
 Green, on afb2c2c0: `touch_` gives 47 tests, 0 failed. The change in `Touch_MakeLayout`
 (`src/client/input/touch.c`): the button and the top strip's button are each at least 44 points before
-the scale applies (`TOUCH_MIN_TARGET`); at scale 1 on a window with a short side of 400 points or
+the scale applies (`TOUCH_MIN_TARGET`); at scale 1 on a window with a short side of 440 points or
 more (every iPad) nothing moves. No existing layout pin changed.
 
 Mutants (each applied to `touch.c` alone, then reverted):
@@ -73,10 +76,32 @@ Mutants (each applied to `touch.c` alone, then reverted):
 - `b *= scale` replaced by `b = b * scale - 1.0f`, a button one point too small: only the size test
   fails (`iPhone SE (3rd generation), game: zone 2 is 43.00 x 43.00 points, below 44`).
 
-## Portrait
+## Landscape only, and the cap
 
-Not touched (TASK240, #800). The table is landscape only; the portrait windows of FIX210 and TASK240
-are where a button may still be below 44 points, and this card does not measure them.
+Review round 1 (6e8cd98) found two things; both are fixed.
+
+- The floor applies only to a landscape safe rectangle (`safe.w >= safe.h`); a portrait one lays out
+  exactly as on main. `touch_portrait_is_laid_out_without_the_44_point_floor` takes FIX210's
+  "iPhone Duo portrait" window (466x678, safe 382x644) at scales 1, 1.5 and 2 and requires the zones to
+  equal the unfloored formula (b = 0.11 u scale, top = 0.1 u scale, and the pitch, strip, look zone and
+  d-pad from them). Red without the orientation condition: that test fails (the FIRE, JUMP, strip,
+  look and d-pad checks); green with it.
+- The floored, scaled sizes are capped so the layout fits the rectangle: the strip's top is at most a
+  quarter of the height and 2.5 top at most the width (menu and console buttons); then b is at most
+  (h - top) / 3.1 (the right column and the d-pad span 2 p + b) and at most w / 4.1 (the d-pad and OK
+  span 4.1 b). `touch_small_landscape_rectangles_keep_every_button_inside_and_apart` takes 667x250,
+  380x354, 360x320 and 712x354 at scales 1, 1.5 and 2 and asserts every button zone of the game set and
+  of the menu set is inside the safe rectangle and no two of a set overlap. Red on 6e8cd98 (no cap):
+  12 failures, e.g. `667x250, scale 2.0, mode 0: zone 6 is not in the safe rectangle` and `380x354,
+  scale 2.0, mode 0: zones 6 and 8 overlap`; green with the cap. The cap never bites on a real device
+  at scale 1: `touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size` requires the fire and
+  menu zones of every table row to equal the floored formula, and the size test still passes.
+
+Portrait: not touched (TASK240, #800). The table is landscape only; the portrait windows of FIX210 and
+TASK240 are where a button may still be below 44 points, and this card does not change them.
+
+The ring mutant: `AddStick` placing the look ring half a zone to the right at rest fails the
+draw-over-hit test (`drawn control (null) is no zone`, on every row).
 
 ## Not run
 
