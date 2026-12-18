@@ -115,6 +115,12 @@ TEST(download_dir_happy_path)
 	T_CHECK(f262_exists(f262_path("f262h/a/b/x.pcx")));
 	T_CHECK(!f262_exists(f262_path("f262h/a/b/x.tmp")));
 	T_CHECK(!strstr(t_console(), "Failed"));
+
+	/* the upscale tests count the images in the write directory */
+	Sys_Remove(f262_path("f262h/a/b/x.pcx"));
+	rmdir(f262_path("f262h/a/b"));
+	rmdir(f262_path("f262h/a"));
+	rmdir(f262_path("f262h"));
 }
 
 /* A file where a directory goes: refused, saying so, and nothing made. */
@@ -434,6 +440,15 @@ out:
 	T_CHECK(begun);
 	cls.state = ca_disconnected;
 	rmdir(path);
+
+	/* what arrived goes again: the upscale tests count the images in
+	   the write directory */
+	for (j = 0; j < asked; j++)
+	{
+		Sys_Remove(f262_path(names[j]));
+	}
+
+	rmdir(f262_path("env"));
 
 	/* textures/ goes again, for download_dir_linked_textures */
 	Com_sprintf(path, sizeof(path), "textures/%s.wal", texture);
