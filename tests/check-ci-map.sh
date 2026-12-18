@@ -350,7 +350,9 @@ mut_under() {
 # (mutfiles, at least one) is matched by a "mutants <check>" or a "full"
 # glob of the map under <root>
 mutfiles_reached() {
-	local r=$1 n=$2 f rf=0
+	local r=$1 n=$2 f rf=0 rw=
+	# the two checks that list their own inputs name the files they read too
+	case $n in check-bench.sh | check-require-guards.sh) rw=' or read' ;; esac
 	f=$(mutfiles "$r" "$n")
 	[ -n "$f" ] || { echo "no file the mutants of $n change was found in tests/$n"; return 1; }
 	while IFS= read -r f; do
@@ -359,7 +361,7 @@ mutfiles_reached() {
 			missing:*) echo "tests/$n mutates ${f#missing:}, which is not a file"; rf=1; continue ;;
 		esac
 		mut_reached "$r/$MAP" "$n" "$f" ||
-			{ echo "the mutants of $n change or read $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
+			{ echo "the mutants of $n change${rw} $f, which no \"mutants $n\" or \"full\" glob of $MAP matches"; rf=1; }
 	done <<< "$f"
 	return $rf
 }
