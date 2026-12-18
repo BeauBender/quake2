@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 ALLOW='
 src/backends/unix/system.c Sys_Mkdir 3 start-up: the home, data and config directories, before any player input
 src/common/filesystem.c FS_CreatePath 1 FS_AddDirToSearchPath: the search path is built whole or not at all (a half built one cannot be handed back)
-src/common/filesystem.c Sys_Mkdir 5 the Windows branch of FS_MakeDirs, the walker of the three creators, and the game and scrnshot directories of the search path build
+src/common/filesystem.c Sys_Mkdir 5 the Windows branch of FS_MakeDirs, the walker of the three creators, and the game and scrnshot directories of the search path build at start-up (after it, FS_BuildGameSpecificSearchPath makes them with FS_CreatePathTry and reports a failure, FIX266)
 src/server/sv_save.c Sys_Mkdir 2 save/current, written into a line earlier (its fopen succeeded), so the directory exists
 '
 

@@ -103,6 +103,10 @@ fsLink_t *fs_links = NULL;
 fsSearchPath_t *fs_searchPaths = NULL;
 fsSearchPath_t *fs_baseSearchPaths = NULL;
 
+/* FS_InitFilesystem has returned: from now on a game directory that
+   cannot be made is a message, no longer the end of the engine (FIX266) */
+static qboolean fs_started = false;
+
 /* Pack formats / suffixes. */
 fsPackTypes_t fs_packtypes[] = {
 	{"pak", PAK}
@@ -2151,13 +2155,36 @@ FS_BuildGameSpecificSearchPath(const char *dir)
 		}
 	}
 
-	// Create the game directory.
-	Sys_Mkdir(fs_gamedir);
+	// Create the game directory and, since the render dll
+	// doesn't link the filesystem stuff, its screenshot directory.
+	if (!fs_started)
+	{
+		/* start-up (+set game x): a failure ends the engine, as it
+		   always did */
+		Sys_Mkdir(fs_gamedir);
 
-	// We need to create the screenshot directory since the
-	// render dll doesn't link the filesystem stuff.
-	Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
-	Sys_Mkdir(path);
+		Com_sprintf(path, sizeof(path), "%s/scrnshot", fs_gamedir);
+		Sys_Mkdir(path);
+	}
+	else
+	{
+		/* After start-up the name comes from the game cvar, which
+		   server text and the serverdata packet set, and the write
+		   root may hold a file of that name (the executable, a
+		   renderer library, the console history) or not be
+		   writable (FIX266). A failure is reported and the switch
+		   goes on: the game stays in force and fs_gamedir stays
+		   <root>/<game>, where nothing can be written, so each
+		   writer there reports its own failure. What the other
+		   search paths hold for the game is read as usual. */
+		Com_sprintf(path, sizeof(path), "%s/scrnshot/", fs_gamedir);
+
+		if (!FS_CreatePathTry(path))
+		{
+			Com_Printf("Couldn't make the game directory %s: a file of that name is there or it cannot be written.\n",
+				fs_gamedir);
+		}
+	}
 
 	// the gamedir has changed, so read in the corresponding configs
 	Qcommon_ExecConfigs(false);
@@ -2340,6 +2367,8 @@ FS_InitFilesystem(void)
 
 	// Debug output
 	Com_Printf("Using '%s' for writing.\n", fs_gamedir);
+
+	fs_started = true;
 }
 
 
@@ -2350,4 +2379,5 @@ FS_ShutdownFilesystem(void)
 	fs_rawPath = FS_FreeRawPaths(fs_rawPath, NULL);
 
 	fs_baseSearchPaths = NULL;
+	fs_started = false;
 }
