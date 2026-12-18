@@ -312,13 +312,59 @@ rm_rt_instance_bytes(long n)
 size_t
 rm_rt_avert_bytes(long num_xyz)
 {
-	return ((num_xyz < 0) || (num_xyz > RM_MD2_MAX_VERTS)) ? 0 : (size_t)num_xyz * RM_RT_AVERT_BYTES;
+	return ((num_xyz < 0) || (num_xyz > RM_ALIAS_MAX_VERTS)) ? 0 : (size_t)num_xyz * RM_RT_AVERT_BYTES;
 }
 
 size_t
 rm_rt_aindex_bytes(long num_tris)
 {
-	return ((num_tris < 0) || (num_tris > RM_RT_MD2_MAX_TRIS)) ? 0 : (size_t)num_tris * 3 * sizeof(unsigned short);
+	return ((num_tris < 0) || (num_tris > RM_ALIAS_MAX_INDICES / 3)) ? 0 : (size_t)num_tris * 3 * sizeof(unsigned short);
+}
+
+long
+rm_rt_room(rm_rt_room_t *r, unsigned long frame, long nv, long ntris)
+{
+	mtl_ring_t ring;
+	long at;
+
+	if (r->frame != frame)
+	{
+		memset(r, 0, sizeof(*r));
+		r->frame = frame;
+	}
+
+	if ((rm_rt_avert_bytes(nv) == 0) || (rm_rt_aindex_bytes(ntris) == 0) || (ntris > RM_RT_SKIN_TRIS - r->tris))
+	{
+		return -1;
+	}
+
+	ring.size = RM_RT_SKIN_BYTES;
+	ring.used = r->used;
+	at = mtl_ring_alloc(&ring, rm_rt_avert_bytes(nv));
+
+	if (at >= 0)
+	{
+		r->used = ring.used;
+		r->tris += ntris;
+	}
+
+	return at;
+}
+
+void
+rm_rt_box_grow(const float (*v)[4], long n, float *mins, float *maxs)
+{
+	long i;
+	int k;
+
+	for (i = 0; i < n; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			mins[k] = fminf(mins[k], v[i][k]);
+			maxs[k] = fmaxf(maxs[k], v[i][k]);
+		}
+	}
 }
 
 static int
