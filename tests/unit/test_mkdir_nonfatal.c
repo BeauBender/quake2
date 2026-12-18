@@ -63,6 +63,14 @@ make_file(const char *path)
 }
 
 static int
+is_file(const char *path)
+{
+	struct stat st;
+
+	return (stat(path, &st) == 0) && S_ISREG(st.st_mode);
+}
+
+static int
 is_dir(const char *path)
 {
 	struct stat st;
@@ -487,4 +495,95 @@ TEST(mkdir_record_directory_held_by_a_file)
 	};
 
 	clientcmd_case(cmd, "demos", "t301.dm2", want, sizeof(want));
+}
+
+/* ---- the game directory after start-up (FIX266) ---- */
+
+/* The suite's own binary, a regular file in the binary's directory. The
+   suite runs as with -portable, so that directory is the write root and
+   a game of this name is <bindir>/yq2test, which cannot be made. */
+#define T_BINARY_NAME "yq2test"
+
+static void
+gamedir_child(void *arg)
+{
+	(void)arg;
+	FS_BuildGameSpecificSearchPath(T_BINARY_NAME);
+	printf("gamedir: went on, writing to %s, gamedir cvar %s\n",
+		FS_Gamedir(), Cvar_VariableString("gamedir"));
+}
+
+/* A server sets game to the name of a file in the write root: the
+   switch is reported and the engine goes on. The game stays in force,
+   and FS_Gamedir() is still <root>/<game>, where nothing can be written:
+   each writer there reports its own failure. */
+TEST(mkdir_gamedir_held_by_a_file_after_startup)
+{
+	char out[4096];
+	char bin[MAX_OSPATH];
+	char want[MAX_OSPATH + 64];
+	int status;
+
+	Com_sprintf(bin, sizeof(bin), "%s%s", Sys_GetBinaryDir(), T_BINARY_NAME);
+	T_REQUIRE(is_file(bin));
+
+	status = t_expect_exit(gamedir_child, NULL, out, sizeof(out));
+	survived(status, out, "Couldn't make the game directory ");
+	Com_sprintf(want, sizeof(want), "writing to %s, gamedir cvar %s\n",
+		bin, T_BINARY_NAME);
+
+	if (!strstr(out, want))
+	{
+		t_fail(__FILE__, __LINE__, "child lacks \"%s\"; it said:\n%s", want, out);
+	}
+
+	T_CHECK(is_file(bin));
+}
+
+static void
+startup_child(void *arg)
+{
+	(void)arg;
+	FS_ShutdownFilesystem();
+	Cvar_FullSet("game", T_BINARY_NAME, CVAR_LATCH | CVAR_SERVERINFO);
+	FS_InitFilesystem();
+	printf("startup: went on\n");
+}
+
+/* At start-up (+set game x) the same name still ends the engine. */
+TEST(mkdir_gamedir_held_by_a_file_at_startup_fatal)
+{
+	char out[4096];
+	int status;
+
+	status = t_expect_exit(startup_child, NULL, out, sizeof(out));
+	T_CHECK(status != 0);
+	T_CHECK(strstr(out, "Couldn't create dir") != NULL);
+	T_CHECK(strstr(out, "startup: went on") == NULL);
+}
+
+/* The engine's files of a fixed name in that root (the console history,
+   a renderer library) with a directory in their place, as a game of that
+   name would leave it: Q_fopen opens it for neither reading nor writing,
+   Sys_IsFile (VID_HasRenderer) says no and dlopen fails with a message. */
+TEST(mkdir_fixed_name_held_by_a_directory)
+{
+	char path[MAX_OSPATH];
+	void *handle = NULL;
+
+	t_write_file("f266/console_history.txt/x", "", 0);
+	t_write_file("f266/ref_soft.dylib/x", "", 0);
+
+	Com_sprintf(path, sizeof(path), "%s/f266/console_history.txt", t_tmpdir());
+	T_REQUIRE(is_dir(path));
+	T_CHECK(Q_fopen(path, "r") == NULL);
+	T_CHECK(Q_fopen(path, "w") == NULL);
+
+	Com_sprintf(path, sizeof(path), "%s/f266/ref_soft.dylib", t_tmpdir());
+	T_REQUIRE(is_dir(path));
+	T_CHECK(!Sys_IsFile(path));
+	t_console_reset();
+	T_CHECK(Sys_LoadLibrary(path, "GetRefAPI", &handle) == NULL);
+	T_CHECK(handle == NULL);
+	T_CONSOLE_HAS("Sys_LoadLibrary failed");
 }

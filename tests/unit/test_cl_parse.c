@@ -24,6 +24,8 @@
  */
 
 #include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "test.h"
 #include "../../src/client/header/client.h"
@@ -466,6 +468,88 @@ TEST(cl_gamedir_plain_accepted)
 	T_EQ_STR(fs_gamedirvar->string, "ctf");
 	T_EQ_STR(cl.gamedir, "ctf");
 	Cvar_Set("game", old);
+}
+
+/*
+ * FIX266: a server whose mod has a '.' in its name, not installed here.
+ * The serverdata packet switches to it, its directory is made beside
+ * baseq2, and a missing map is asked for and downloaded into it, as on
+ * main before the card. The directory, the map and the scrnshot made
+ * here are removed again: the suite leaves no file it wrote in the
+ * binary's directory.
+ */
+void CL_ParseDownload(void);
+
+static byte f266_out[1024];
+static byte f266_in[64];
+
+TEST(cl_gamedir_dotted_mod_connects_and_downloads)
+{
+	extern cvar_t *fs_gamedirvar;
+	char old[MAX_QPATH];
+	char dir[MAX_OSPATH];
+	char path[MAX_OSPATH];
+	struct stat st;
+	void *buf;
+	int len;
+
+	reset_client();
+	SZ_Init(&cls.netchan.message, f266_out, sizeof(f266_out));
+	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
+	Cvar_Set("cl_nodownload_list", "");
+	Q_strlcpy(old, fs_gamedirvar->string, sizeof(old));
+
+	build_serverdata_game("f266.mod");
+	t_console_reset();
+	CL_ParseServerMessage();
+	T_EQ_STR(fs_gamedirvar->string, "f266.mod");
+	T_EQ_STR(cl.gamedir, "f266.mod");
+	T_CHECK(strstr(t_console(), "Couldn't make") == NULL);
+
+	Q_strlcpy(dir, FS_Gamedir(), sizeof(dir));
+	T_CHECK(strlen(dir) > 9 && !strcmp(dir + strlen(dir) - 9, "/f266.mod"));
+	T_CHECK(stat(dir, &st) == 0 && S_ISDIR(st.st_mode));
+
+	/* the client asks for the missing map, as on connect */
+	T_EQ_INT(FS_LoadFile("maps/f266.bsp", NULL), -1);
+	T_CHECK(!CL_CheckOrDownloadFile("maps/f266.bsp"));
+	T_EQ_STR(cls.downloadname, "maps/f266.bsp");
+	MSG_BeginReading(&cls.netchan.message);
+	T_EQ_INT(MSG_ReadByte(&cls.netchan.message), clc_stringcmd);
+	T_EQ_STR(MSG_ReadString(&cls.netchan.message), "download maps/f266.bsp");
+
+	/* the server sends it in one chunk. The precache that a connected
+	   client goes on with afterwards (CL_RequestNextDownload loads the
+	   map's collision model) is not followed here: it would leave the
+	   collision state changed for later tests. */
+	cls.state = ca_disconnected;
+	SZ_Init(&net_message, f266_in, sizeof(f266_in));
+	MSG_WriteShort(&net_message, 4);
+	MSG_WriteByte(&net_message, 100);
+	SZ_Write(&net_message, "IBSP", 4);
+	MSG_BeginReading(&net_message);
+	CL_ParseDownload();
+	T_CHECK(cls.download == NULL);
+
+	len = FS_LoadFile("maps/f266.bsp", &buf);
+	T_EQ_INT(len, 4);
+
+	if (len == 4)
+	{
+		T_EQ_MEM(buf, "IBSP", 4);
+		FS_FreeFile(buf);
+	}
+
+	snprintf(path, sizeof(path), "%s/maps/f266.bsp", dir);
+	T_CHECK(stat(path, &st) == 0 && S_ISREG(st.st_mode));
+
+	Cvar_Set("game", old);
+	unlink(path);
+	snprintf(path, sizeof(path), "%s/maps", dir);
+	rmdir(path);
+	snprintf(path, sizeof(path), "%s/scrnshot", dir);
+	rmdir(path);
+	T_EQ_INT(rmdir(dir), 0);
 }
 
 TEST(cl_playernum_minus_two_refused)
