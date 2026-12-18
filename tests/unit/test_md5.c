@@ -1520,11 +1520,14 @@ t_fz_check_pair(const md5_model_t *m, const md5_anim_t *a)
 	}
 }
 
-/* 100,000 mutants of each of the four texts, one to six edits each, from a
+/* 100,000 mutants of each of the four texts (and 100,000 of the scale text), one to six edits each, from a
  * fixed seed. A mutant mesh is paired with the plain animation of its
  * family, a mutant animation with the plain mesh, and the two mutants
  * with each other. */
 #define T_FZ_ITERS 100000
+
+static int t_fz_accepted_scales;
+static void t_fz_scale_family(void);
 
 TEST(md5_mutations)
 {
@@ -1579,8 +1582,12 @@ TEST(md5_mutations)
 	T_CHECK(t_fz_accepted_meshes > 0);
 	T_CHECK(t_fz_accepted_anims > 0);
 	T_CHECK(t_fz_paired > 0);
-	printf("md5_mutations: %d meshes and %d anims parsed, %d pairs checked\n",
-			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_paired);
+	/* The md5scale, from the same stream, after the others. */
+	t_fz_scale_family();
+	T_CHECK(t_fz_accepted_scales > 0);
+	printf("md5_mutations: %d meshes, %d anims and %d scales parsed, %d pairs checked\n",
+			t_fz_accepted_meshes, t_fz_accepted_anims, t_fz_accepted_scales,
+			t_fz_paired);
 }
 
 /* The parsers md5_mutations feeds mutants to. md5_mutation_covers_header
@@ -1590,7 +1597,8 @@ TEST(md5_mutations)
 static const char *t_fz_parsers[] =
 {
 	"MD5_ParseMesh",
-	"MD5_ParseAnim"
+	"MD5_ParseAnim",
+	"MD5_ParseScale"
 };
 
 /* The names of the MD5_Parse* functions md5.h declares, found in the file
@@ -1706,6 +1714,53 @@ t_parse_scale_n(const char *text, size_t len, md5_scale_t *s, md5_error_t *err)
 	MD5_FreeAnim(&a);
 	free(buf);
 	return st;
+}
+
+/* T_FZ_ITERS mutants of t_scale_text for t_anim_text, one to six edits each:
+ * a refusal leaves the result zeroed with a NUL-terminated reason, an
+ * accepted scale has the animation's shape and every value from 0 to
+ * MD5_MAX_SCALE. */
+static void
+t_fz_scale_family(void)
+{
+	size_t sl = strlen(t_scale_text);
+	md5_anim_t a;
+	md5_error_t err;
+	int it;
+
+	T_REQUIRE(t_parse_anim(t_anim_text, &a, &err) == MD5_OK);
+	for (it = 0; it < T_FZ_ITERS; it++)
+	{
+		size_t ml;
+		char *mb = t_fz_mutate(t_scale_text, sl, 1 + (int)t_fz_below(6), &ml);
+		md5_scale_t s;
+		md5_status_t st;
+		int i, n;
+
+		memset(&s, 0x5a, sizeof(s));
+		memset(&err, 0x5a, sizeof(err));
+		st = MD5_ParseScale(mb, ml, &a, &s, &err);
+		if (st != MD5_OK)
+		{
+			T_CHECK(t_all_zero(&s, sizeof(s)));
+			T_CHECK(memchr(err.reason, '\0', sizeof(err.reason)) != NULL);
+		}
+		else
+		{
+			t_fz_accepted_scales++;
+			T_CHECK(s.num_frames == a.num_frames);
+			T_CHECK(s.num_joints == a.num_joints);
+			n = s.num_frames * s.num_joints;
+			for (i = 0; i < n; i++)
+			{
+				T_CHECK(isfinite(s.scale[i]) && s.scale[i] >= 0.0f
+						&& s.scale[i] <= MD5_MAX_SCALE);
+			}
+			MD5_FreeScale(&s);
+		}
+		free(mb);
+	}
+	MD5_FreeAnim(&a);
 }
 
 /* t_scale_text, edited from -> to, refused with the code and a reason that contains the word, the result empty. */
