@@ -36,6 +36,7 @@
 #include <stddef.h>
 
 #include "../common/mtl_ring.h"
+#include "../common/rm_safe_area.h"
 
 /* ---- capabilities ----------------------------------------------------------- */
 
@@ -232,23 +233,7 @@ typedef struct
  */
 unsigned rm_frame_remake(const rm_frame_held_t *held, int w, int h, int dw, int dh);
 
-/*
- * The rows and the column of a present blit (rm_present_region): the
- * columns start at 0 in the frame; in the drawable at dst_x, the safe
- * rectangle's left edge (0 without an inset).
- */
-typedef struct
-{
-	int src_y, dst_y;   /* the first row read from the frame, written in the drawable */
-	int dst_x;
-	int w, h;
-} rm_present_t;
-
-/* The pixels of the drawable outside its safe rectangle (iOS: the corners, the sensor housing, the home indicator), per side. */
-typedef struct
-{
-	int left, top, right, bottom;
-} rm_inset_t;
+/* rm_present_t and rm_inset_t, with the rule that fills them: common/rm_safe_area.h (FIX293, shared with the touch overlay) */
 
 /*
  * The blit of a tw by th frame to a dw by dh drawable, at gl1's place: GL
@@ -1144,6 +1129,18 @@ typedef struct
 int rm_alias_region(mtl_ring_t *ring, long nv, long ni, rm_region_t *r);
 
 /*
+ * Room of the ring for a draw to come (FIX357). rm_ring_hold takes n bytes,
+ * rounded up to MTL_RING_ALIGN, off the end of ring, so no other allocation
+ * finds them, and adds them to *held: 1; or 0, with nothing changed, when n
+ * is 0 or less than n and keep are left after the next region's start.
+ * rm_ring_release gives n back, at most what is held, just before the draw
+ * takes them by rm_alias_region. n is the sum of the draw's regions, each
+ * rounded up the same way.
+ */
+int rm_ring_hold(mtl_ring_t *ring, size_t *held, size_t n, size_t keep);
+void rm_ring_release(mtl_ring_t *ring, size_t *held, size_t n);
+
+/*
  * The n regions of a file that a loader copies into its hunk at their own
  * offsets, region i bytes[i] long at ofs[i]: 1 when every one starts at
  * header or later (an empty one too) and no two share a byte (an empty one
@@ -1548,6 +1545,12 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  */
 #define RMB_RING_BYTES (8u << 20)
 
+/*
+ * What the MD5 models (FIX357) leave of it for the rest of the frame: the
+ * world's indices, the MD2s, the effects and the 2D drawing.
+ */
+#define RMB_RING_KEEP (2u << 20)
+
 /* The device and the queue, and the capabilities. 0 with err filled on failure. */
 int rmb_open(rmb_caps_t *caps, char *err, size_t errlen);
 
@@ -1566,6 +1569,16 @@ int rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen);
  * in the ledger (RM_OBJ_STATE) and released at detach or when set back to 0.
  */
 void rmb_colorspace_set(int mode);
+
+/*
+ * metal_hud (TASK334): Apple's Metal performance HUD on the layer
+ * (CAMetalLayer.developerHUDProperties, mode "default") or off (mode
+ * "disabled"). Kept across a detach and applied at the next attach; with a
+ * layer attached it applies now. A layer it never turned on is left as
+ * found, so the HUD of MTL_HUD_ENABLED=1 stays; one it turned on is turned
+ * off at detach.
+ */
+void rmb_hud_set(int on);
 
 /*
  * r_hdr (TASK196, HD2): the float16 path on (1) or off, applied to the
@@ -1718,12 +1731,13 @@ int rmb_pass_2d(void);
 /*
  * TASK184 (PM2): the Retro post-process over the rectangle (x, y, w, h)
  * of the frame's colour target, in pixels from its top left: the open
- * pass ends, the rectangle is copied, and one pass writes it back
- * quantized to RGB565 with the 4 x 4 dither, box-filtered when filter is
- * set, through the gamma curve (r_retro_gamma's 0 to 2;
- * common/mtl_retro_math.h). The rectangle is clipped to the target. 0,
- * the frame untouched, outside a frame, for an empty rectangle or when
- * the pipeline did not build.
+ * pass ends and the rectangle is written back quantized to RGB565 with
+ * the 4 x 4 dither, box-filtered when filter is set, through the gamma
+ * curve (r_retro_gamma's 0 to 2; common/mtl_retro_math.h), with no copy
+ * of it (TASK201): in place through framebuffer fetch with the filter
+ * off, else in two passes through a scratch target. The rectangle is
+ * clipped to the target. 0, the frame untouched, outside a frame, for an
+ * empty rectangle or when a pipeline did not build.
  */
 int rmb_retro_pass(int x, int y, int w, int h, int filter, int curve);
 
@@ -1845,6 +1859,9 @@ int rm_colorspace_mode(float cvar);
  */
 int rm_hdr_mode(float cvar);
 
+/* metal_hud (TASK334): 1 when the cvar is exactly 1; 0 for every other value, a value that is not finite included */
+int rm_hud_mode(float cvar);
+
 /* the float16 path is taken: r_hdr's mode on, and not under Retro, a 16-bit SDR look (the plan's H5) */
 int rm_hdr_active(int mode, int retro);
 
@@ -1887,6 +1904,14 @@ int rm_hdr_report(int active, float cvar, float now, float potential, char *buf,
 
 /* metal_hdr_info's second line: the peak in force, r_hdr_peak and the headroom now; as rm_hdr_report */
 int rm_hdr_peak_line(float cvar, float now, char *buf, size_t len);
+
+/*
+ * FIX259: the display's potential headroom as r_hdr_headroom holds it: the reading when it is finite and
+ * not below 0 (1.0 is "no extended range", above 1.0 is what the menu turns HDR on for), else -1 for no
+ * reading. _text is that value as the cvar's string; 1 when it fits, 0, with buf empty, when it does not.
+ */
+float rm_hdr_headroom_value(float potential);
+int rm_hdr_headroom_text(float potential, char *buf, size_t len);
 
 /* a float16 (IEEE 754 binary16) from its bits, the subnormals, infinities and NaN included */
 float rm_hdr_half(unsigned short h);
@@ -2211,5 +2236,17 @@ typedef struct
  */
 int rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsigned long ni,
 		const rmb_alias_draw_t *d, const float *mvp, const rm_viewport_t *vp);
+
+/*
+ * n bytes of the open frame's ring held for a later rmb_draw_alias, with
+ * RMB_RING_KEEP left beside them (rm_ring_hold): 0 when there is no such
+ * room or no open frame. rmb_ring_release gives them back, the most that is
+ * held, just before that draw. A new frame holds nothing. rmb_ring_open
+ * tells the two zeros apart: 0 in no frame and in a skipped one, which
+ * draws nothing, so there a refusal says nothing of the ring's room.
+ */
+int rmb_ring_open(void);
+int rmb_ring_hold(size_t n);
+void rmb_ring_release(size_t n);
 
 #endif /* RM_RMB_H */

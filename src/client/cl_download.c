@@ -749,12 +749,10 @@ CL_ParseDownload(void)
 	{
 		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
-		if (name[0])
-		{
-			FS_CreatePath(name);
-		}
-
-		cls.download = name[0] ? Q_fopen(name, "wb") : NULL;
+		/* a directory that cannot be made fails the download, as an
+		   open that cannot be done does */
+		cls.download = (name[0] && FS_CreatePathTry(name)) ?
+			Q_fopen(name, "wb") : NULL;
 
 		if (!cls.download)
 		{

@@ -23,7 +23,7 @@ measurement in the first sub-card (RT1); the engine limits are from the tree.
 | `SURF_TRANS33/66` | triangles with `alpha` material; any-hit shader passes through them for shadow rays (33/66 attenuation), treats them as opaque for reflection rays | once |
 | Lightstyle-animated faces (`styles[MAXLIGHTMAPS=4]`, `lightstyles[256]`) | geometry unchanged; animation is lighting only (section 2) | never |
 | Inline brush models (`MAX_MAP_MODELS 1024`, doors, platforms) | one PAS per inline model, instanced with its entity transform | PAS once; instance transform per frame |
-| Alias models (`gl1_mesh.c` `R_DrawAliasFrameLerp`: `oldframe`/`frame` verts, `backlerp`) | one PAS per model per visible entity, vertices lerped on the GPU into a per-instance vertex buffer, then **refit** (not rebuilt) | refit per frame per visible alias entity, ≤ `MAX_ENTITIES` 128 |
+| Alias models (`gl1_mesh.c` `R_DrawAliasFrameLerp`: `oldframe`/`frame` verts, `backlerp`) | one PAS per model per visible entity, vertices lerped on the GPU into a per-instance vertex buffer, then **refit** (not rebuilt); a model drawn from its MD5 (`r_md5 1`) has its own structure over the positions the raster draws, skinned on the CPU (TASK270, below) | refit per frame per visible alias entity, ≤ `MAX_ENTITIES` 128 |
 | Sprites, beams, `MAX_PARTICLES` 4096 particles | excluded from the acceleration structures; they neither cast nor receive RT effects (particles keep their stock additive look) | – |
 | View weapon (`cl_gun`) | excluded from the scene (it would shadow the whole screen); receives AO and shadows as a normal alias instance only if `r_rt_gunshadow 1` | – |
 
@@ -35,7 +35,8 @@ synthetic scene of section 8, and 0.28 to 0.42 ms (median) for 15 to 83
 instances in `ref_metal` on real maps (below).
 
 Memory budget: an alias model is at most 4096 triangles (MD2
-`MAX_TRIANGLES`); `MAX_MAP_FACES` is 65536. Measured by RT1 (TASK53,
+`MAX_TRIANGLES`; an MD5 at most 16384, and all the MD5s of a frame
+together 524,288, what 128 MD2s at their cap hold); `MAX_MAP_FACES` is 65536. Measured by RT1 (TASK53,
 below) on `base1` and the two maps the stock demos play (the owner's data
 has `demo1.dm2`, which plays `base2`, and `demo2.dm2`, which plays
 `waste2`; there is no `demo3.dm2`): 19k to 22k world triangles, a world
@@ -68,6 +69,18 @@ their boundaries. Nothing reads the structures. Building is on with
 `r_rt_*` cvar at its default, or on a device without `supportsRaytracing`,
 nothing is built or allocated (`rm_rt_wanted`), and the teardown line
 counts the ray-tracing objects as `rt` (`rt 0/0` then).
+
+As built for the MD5 models (TASK270 slice 2; `rm_md5.c`, `rm_md5cache.c`,
+`rm_rtscene.c`, `rmb_rt.m`): an instance whose model the raster draws from
+its MD5 takes the MD5's positions in place of the compute lerp. One
+function lerps the cached skinned frames for both, so the pixel and the
+structure hold the same bytes, and a pixel's ray cannot start inside a
+hull of another shape. The positions go to a shared buffer of 4 MB for
+each frame in flight, made at the first such instance, from which the
+structure is built once and refit after, like an MD2's. The MD5 and its
+MD2 have each their own key in the pool. An instance with no room (the
+skinning, the 4 MB or the triangles of the frame) is the MD2 in the scene
+and in the raster alike.
 
 | Measured (TASK53, Apple M6, 640 x 480) | `base1` | `base2` (`demo1.dm2`) | `waste2` (`demo2.dm2`) |
 |---|---|---|---|
@@ -1794,7 +1807,7 @@ they were taken are in `docs/runbook/TASK54.md`.
 | Check at startup (`MTLDevice`) | Enables |
 |---|---|
 | `supportsFamily(.apple6)` and `supportsRaytracing` | compute RT passes (TASK24); M1 is apple7 |
-| `supportsFamily(.apple9)` and `supportsRaytracingFromRender` | render-stage intersection: shadows and AO move into the lighting-resolve fragment shader, no separate dispatches or history reprojection for shadows (TASK25); M3 and later. Under option A the resolve runs at the internal size; under option E it runs at the output size, so the queries go to a fragment pass at each effect's size instead (section 2, RT9) |
+| `supportsFamily(.apple9)` and `supportsRaytracingFromRender` | render-stage intersection: shadows and AO move into the lighting-resolve fragment shader, no separate dispatches or history reprojection for shadows (TASK25); M3 and later. Under option A the resolve runs at the internal size; under option E it runs at the output size, so the queries go to a fragment pass at each effect's size instead (section 2, RT9). The water reflections go to a fragment pass after the resolve at every scale, since a hit takes its colour from the resolved picture (TASK25, `docs/runbook/TASK25.md`); the sun's go to a fragment pass before the resolve at every scale, which draws the class and the light the resolve reads (the same runbook) |
 | neither | the effect cvars (the `r_rt_*` cvars that switch an effect on, such as `r_rt_shadows`) are forced to 0 and reported as unavailable in `vid_restart` output; `r_rt_scale`, once RT11 adds it, reads 1 (section 2); the rasterizer path is byte-identical to RT off |
 
 The VM's paravirtual GPU reports no ray-tracing support: TASK24 builds

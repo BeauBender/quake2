@@ -932,6 +932,117 @@ test_view_mode(void)
 	CHECK(strstr(buf, "the scaler runs as temporal denoised") != NULL);
 }
 
+/*
+ * FIX370: the line "runs without a ray-traced effect as" over the reads of
+ * RM_FX_Read, docs/runbook/FIX370.md's table. A read takes r_metalfx,
+ * whether r_metalfx was written, another effect wanted, r_rt_sun, ray
+ * tracing and the map: none, one under 2 % sky, one with enough.
+ */
+#define NO_MAP 0
+#define LOW_SKY 1
+#define SKY 2
+
+typedef struct
+{
+	int rt;         /* fx_rt: the effect as last read, -1 before the first */
+	int mode;       /* fx_mode */
+	int owed;       /* fx_owed */
+} fx_reader_t;
+
+/* 1 when the read prints the line, which then names mode 3 */
+static int
+fx_read_says(fx_reader_t *r, float metalfx, int written, int other, int sun, int device_rt, int map)
+{
+	const int rt = device_rt && (other || (sun && (map == SKY)));
+	const int waits = device_rt && sun && (map == NO_MAP);
+	int due;
+
+	if (written || (rt != r->rt))
+	{
+		const int got = rm_fx_supported(rm_fx_mode_of(metalfx), RM_FX_HAS_ALL);
+
+		r->rt = rt;
+		r->mode = rm_fx_view_mode(metalfx, RM_FX_HAS_ALL, rt);
+		r->owed = rm_fx_line_owed(got, r->mode);
+	}
+
+	due = rm_fx_line_due(&r->owed, waits);
+	CHECK((due == RM_FX_OFF) || (due == RM_FX_DENOISED));
+	CHECK((due == RM_FX_OFF) || (r->mode == RM_FX_TEMPORAL));
+	return due != RM_FX_OFF;
+}
+
+static void
+test_effect_line(void)
+{
+	const fx_reader_t start = { -1, RM_FX_OFF, RM_FX_OFF };
+	fx_reader_t r;
+
+	/* a start without a map, the sun alone: nothing is said while only the map can tell; then a map with sky */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, SKY));
+	CHECK(r.mode == RM_FX_DENOISED);
+
+	/* a change to a map under 2 %: the line, once; the next such map says nothing new; back to sky: mode 3 */
+	CHECK(fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+	CHECK(r.mode == RM_FX_TEMPORAL);
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, SKY));
+	CHECK(r.mode == RM_FX_DENOISED);
+
+	/* the first map is under 2 %, and a vid_restart on it: the line once the map is there, once */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+	CHECK(r.mode == RM_FX_TEMPORAL);
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+
+	/* no effect switched on, or a device without ray tracing: at the start, and not again with the map */
+	r = start;
+	CHECK(fx_read_says(&r, 3, 1, 0, 0, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 0, 1, LOW_SKY));
+	r = start;
+	CHECK(fx_read_says(&r, 3, 1, 0, 1, 0, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 0, SKY));
+
+	/* another effect beside the sun: no line, on any map */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 1, 1, 1, NO_MAP));
+	CHECK(r.mode == RM_FX_DENOISED);
+	CHECK(!fx_read_says(&r, 3, 0, 1, 1, 1, LOW_SKY));
+
+	/* without a map: the sun turned off while the line waits is an answer; turned on again, nothing new */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(fx_read_says(&r, 3, 0, 0, 0, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, SKY));
+
+	/* without a map: r_metalfx to 2, then 3: the line is owed again, and a map under 2 % gets it, once */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 2, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+	CHECK(r.mode == RM_FX_TEMPORAL);
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, LOW_SKY));
+
+	/* without a map: r_metalfx written to 2 while the line waits drops it */
+	r = start;
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 2, 1, 0, 1, 1, NO_MAP));
+	CHECK(!fx_read_says(&r, 2, 0, 0, 1, 1, LOW_SKY));
+
+	/* on a map: r_metalfx written to 3, and the sun turned off and on, as before */
+	CHECK(fx_read_says(&r, 3, 1, 0, 1, 1, LOW_SKY));
+	CHECK(!fx_read_says(&r, 3, 1, 0, 1, 1, SKY));
+	CHECK(fx_read_says(&r, 3, 0, 0, 0, 1, SKY));
+	CHECK(!fx_read_says(&r, 3, 0, 0, 1, 1, SKY));
+	CHECK(r.mode == RM_FX_DENOISED);
+}
+
 int
 main(void)
 {
@@ -957,6 +1068,7 @@ main(void)
 	test_format();
 	test_denoiser();
 	test_view_mode();
+	test_effect_line();
 
 	printf("rm_fx_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
