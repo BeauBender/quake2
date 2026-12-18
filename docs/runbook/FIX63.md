@@ -120,3 +120,17 @@ its mips after it in one block). Status, then the first sanitizer line:
 | 100, 471, 1 and 100, 462, 2 (controls) | 0 | 0 |
 | `INT_MAX`, 100, 1 and 2.5 | 134, `signed integer overflow` | 0 |
 | `INT_MIN`, 100, 1 and 2.5 | 134, `negation of -2147483648` | 0 |
+
+Pins: `scripts/pins.sh record soft <scenario>` with `PINS_BASEDIR` the owner's game data, `BENCH_LOCK=0`,
+`PINS_SEED=1`, a scratch `PINS_STORE`, once with `origin/main`'s `sw_draw.c` in the merged tree (id
+`...-d827447424-...`) and once with the fix; then `compare soft <scenario> --ref soft --threshold 0
+--bad-threshold 0`:
+
+| Scenario | Result |
+|---|---|
+| `world`, `hud2d`, `hud2d-scale8`, `hud2d-sharp`, `models`, `particles`, `skywater` | `frames=23 failed=0 worst=0 worst_bad=0` each |
+| `cinematic` (`PINS_DEMO=idlog.cin PINS_EVERY=7`) | `frames=12 failed=0 worst=0 worst_bad=0` |
+
+`retro` and `retro-filter` are not re-run: they need `ref_metal` since FIX362 and no longer record on
+`soft`. The fractional-scale and integer-limit cases are the harness's, as before; the pin scenarios
+draw text at the default scale only.
