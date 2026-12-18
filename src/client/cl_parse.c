@@ -1311,6 +1311,7 @@ CL_ParseStartSoundPacket(void)
 	float attenuation;
 	int flags;
 	float ofs;
+	qboolean refused = false;
 
 	flags = MSG_ReadByte(&net_message);
 	sound_num = MSG_ReadByte(&net_message);
@@ -1355,11 +1356,13 @@ CL_ParseStartSoundPacket(void)
 		channel = MSG_ReadShort(&net_message);
 		ent = channel >> 3;
 
+		/* the rest of the packet is still read, so the next
+		   command starts in step */
 		if (ent < 0)
 		{
 			Com_Printf("%s: incorrect channel %d\n",
 					__func__, channel);
-			return;
+			refused = true;
 		}
 
 		channel &= 7;
@@ -1383,7 +1386,12 @@ CL_ParseStartSoundPacket(void)
 		pos = NULL;
 	}
 
-	if (sound_num >= MAX_SOUNDS)
+	if (refused)
+	{
+		return;
+	}
+
+	if ((sound_num < 0) || (sound_num >= MAX_SOUNDS))
 	{
 		Com_Printf("%s: incorrect sound id %d > MAX_SOUNDS\n",
 			__func__, sound_num);

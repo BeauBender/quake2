@@ -749,3 +749,41 @@ TEST(cl_sound_large_entity_keeps_stream)
 	T_CHECK(strstr(start_sound_then_print(MAX_EDICTS), "after the sound") != NULL);
 	T_CHECK(strstr(start_sound_then_print(4095), "after the sound") != NULL);
 }
+
+/* A truncated svc_sound (the message ends where the sound number would
+   be) is a dropped connection, not a read of cl.sound_precache[-1]
+   (FIX283). An earlier check already catches it; this pins it. */
+TEST(cl_sound_truncated_packet_dropped)
+{
+	reset_client();
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, 0);
+	MSG_BeginReading(&net_message);
+
+	T_EXPECT_DROP(CL_ParseServerMessage());
+	T_CONSOLE_HAS("unexpected message end");
+}
+
+/* A refused entity still consumes the packet's position (SND_POS): the
+   svc_layout that follows is read as the next command (FIX283). */
+TEST(cl_sound_refused_entity_reads_whole_packet)
+{
+	reset_client();
+	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
+	MSG_WriteByte(&net_message, svc_sound);
+	MSG_WriteByte(&net_message, SND_ENT | SND_POS);
+	MSG_WriteByte(&net_message, 1);
+	MSG_WriteShort(&net_message, -8);
+	MSG_WriteShort(&net_message, 100);
+	MSG_WriteShort(&net_message, 200);
+	MSG_WriteShort(&net_message, 300);
+	MSG_WriteByte(&net_message, svc_layout);
+	MSG_WriteString(&net_message, "after");
+	MSG_BeginReading(&net_message);
+
+	t_console_reset();
+	CL_ParseServerMessage();
+	T_CONSOLE_HAS("incorrect channel");
+	T_CHECK(strcmp(cl.layout, "after") == 0);
+}
