@@ -607,6 +607,38 @@ TEST(upscale_cmd_server_line_refused)
 	upc_done();
 }
 
+/* upscale_cancel is player-only too (FIX409): a server's or a demo's line
+   leaves a run the player started under way */
+TEST(upscale_cmd_cancel_server_line_refused)
+{
+	upc_two("upccsrv");
+	if (Cmd_Exists("upscale_cancel"))
+	{
+		Cmd_RemoveCommand("upscale_cancel");
+	}
+
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
+	upc_cmd("upscale_textures 2");
+	CL_UpscaleTick();
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+	SZ_Clear(&cmd_text);
+	t_console_reset();
+	Cbuf_AddServerText("upscale_cancel\n");
+	Cbuf_Execute();
+	T_CONSOLE_HAS(UPSCALE_CANCEL_SERVER_REFUSAL);
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_RUNNING);
+
+	/* the player's own line still cancels */
+	t_console_reset();
+	Cmd_ExecuteString("upscale_cancel");
+	T_EQ_INT(upscale_run.state, UPSCALE_RUN_ENDED);
+	T_CONSOLE_HAS("upscale_textures: cancelled after 1 of 2;");
+	Cmd_RemoveCommand("upscale_cancel");
+	SZ_Clear(&cmd_text);
+	upc_done();
+}
+
 /* ---- the menu's view of a run (TASK331 slice B) ---- */
 
 /* five sources, a to e, one file a frame */

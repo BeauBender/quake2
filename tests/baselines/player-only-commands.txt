@@ -12,6 +12,7 @@
 #                            reader, or another call in one of these, fails:
 #                            a refusal belongs in the registry.
 command import_md5
+command upscale_cancel
 command upscale_textures
 subcommand in_probe script
 cvar nextdemo

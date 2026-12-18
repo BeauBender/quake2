@@ -654,7 +654,8 @@ CL_InitLocal(void)
 	/* player-only: a server's or a demo's line is refused (TASK284) */
 	Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
 		UPSCALE_SERVER_REFUSAL);
-	Cmd_AddCommand("upscale_cancel", CL_UpscaleCancel_f);
+	Cmd_AddPlayerCommand("upscale_cancel", CL_UpscaleCancel_f,
+		UPSCALE_CANCEL_SERVER_REFUSAL);
 	Cmd_AddPlayerCommand("import_md5", CL_MD5Import_f, MD5IMPORT_SERVER_REFUSAL);
 
 	Cmd_AddCommand("changing", CL_Changing_f);

@@ -254,7 +254,8 @@ original clients (Vanilla Quake II) commands are still in place.
   written, and the command without `force` goes on from there. After a
   run with `force`, the files it did not reach keep their earlier
   copies; `upscale_textures <factor> [backend] force` writes them all
-  again.
+  again. A server's or a demo's line that names it is refused before
+  the command reads it: it prints the refusal and the run goes on.
 
 * **upscale_textures <2|4> [scale2x|metalfx|vt] [force] [quit]**: Writes PNG
   versions, twice or four times the size, of the world textures, the
