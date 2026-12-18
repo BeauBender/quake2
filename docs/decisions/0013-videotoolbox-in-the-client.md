@@ -29,6 +29,8 @@ owner's call.
    scale2x with one line. The weak link is what allows a build with a
    lower deployment target to start on a macOS before 26; the Makefile
    sets none, so a default build's minimum is the build host's macOS.
+   (2026-12-12: since FIX356 `make macos-app` sets one, `MACOS_MIN`, 14.0
+   by default, so the app bundle is such a build.)
 3. **Who starts the model's download.** Only a press of the menu item
    (Options, "upscale textures", "VideoToolbox ML") starts it, after a
    line that says the operating system will download the model. A key

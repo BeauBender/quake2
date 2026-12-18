@@ -44,6 +44,8 @@ struct rm_rt_lerp_u
 	uint pad;
 };
 
+static_assert(sizeof(rm_rt_lerp_u) == 64, "rmb_rt_lerp_u's 64 bytes");
+
 kernel void
 rm_rt_alias_lerp(device const uchar4 *frames [[buffer(0)]], constant rm_rt_lerp_u &u [[buffer(1)]],
 		device float4 *out [[buffer(2)]], uint i [[thread_position_in_grid]])

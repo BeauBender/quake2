@@ -17,11 +17,19 @@
  * The settings optimizer's command (TASK203; docs/plans/settings-optimizer.md,
  * section 5): optimize run|cancel|report|undo and the optimize_* cvars. A
  * run plays the benchmark (timedemo 1 on optimize_demo) once as the
- * probe and once per trial, each with its candidate published as the B
- * side (rtpreset.c), and hands each trial's frame times to the search
- * (optsearch.c). At the end it saves the result as a preset and makes it
- * the B side. It never writes a tuning cvar: the player's settings (A)
- * stay as they are, and accepting is the player's own rt_preset load.
+ * probe, once with the player's own settings (side A put on B with no
+ * candidate, TASK338: the result screen's "before") and once per trial,
+ * each with its candidate published as the B side (rtpreset.c), and hands
+ * each trial's frame times to the search (optsearch.c). At the end it
+ * saves the result as a preset and makes it the B side. It never writes
+ * a tuning cvar: the player's settings (A) stay as they are, and
+ * accepting is the player's own rt_preset load.
+ *
+ * A run the menu started ends on the result screen (TASK332): the end,
+ * a failure or a refusal is recorded (Opt_End) and the screen is shown on
+ * the next client frame, Optimize_TickAt, since the disconnect that ends
+ * the benchmark closes every menu. Optimize_Choose is the screen's keep,
+ * flip and go back; only keep writes a setting.
  *
  * optimize_demo and optimize_rank are untrusted (a server may set client
  * cvars): the demo name is checked as a download path is and goes to the
@@ -36,7 +44,7 @@
 #include <TargetConditionals.h>
 #endif
 
-#include "../../common/header/common.h"
+#include "../header/client.h"
 #include "header/vidrules.h"
 #include "header/optsearch.h"
 
@@ -71,6 +79,7 @@ static cvar_t *optimize_rank, *optimize_target, *optimize_stat, *optimize_rounds
 static void (*opt_play)(const char *demo);
 static int (*opt_exists)(const char *demo);
 static long long (*opt_clock)(void);
+static int (*opt_demoend)(void);
 
 static optsearch_t opt_s;
 static optinput_t opt_in;
@@ -88,11 +97,32 @@ static long long opt_run_start;
 static long long opt_frames[OPT_FRAMES];
 static int opt_nframes;
 static int opt_probe_frames;
-static float opt_pres_warm;      /* metal_presented after the warm-up, and when */
-static long long opt_t_warm;
+static int opt_played;           /* cl_serverdata_count at the play: a frame that still has it is the old game's */
+static int opt_serverdata;       /* cl_serverdata_count of the frames counted */
+static float opt_pres[OPT_FRAMES];   /* metal_presented at each counted frame */
 static float opt_pres_last;      /* metal_presented when last read: it only goes back when the renderer restarts */
 static rtpreset_state_t opt_saved;   /* the B side and A/B state before the run */
 static int opt_have_saved;
+/* TASK332: what the result screen shows */
+static void (*opt_show)(void);
+static int opt_menu_next;        /* Optimize_FromMenu: the next optimize run is the menu's */
+static int opt_menu_run;         /* the run on is the menu's */
+static int opt_show_due;         /* the menu's run ended: the screen opens on the next tick */
+static int opt_outcome;          /* VIDOPTRES_*, of the last run */
+static char opt_why[160];        /* why it failed */
+static char opt_failsave[VIDPRESET_MAXNAME + 1];   /* a failed run: the preset its closest result was saved as */
+static float opt_start_ms, opt_result_ms;
+/* TASK338: the play of the player's settings, after the probe and before the first trial (optimize_state 1) */
+static int opt_yours;            /* it is playing */
+static int opt_have_yours;       /* opt_yours_m is its measure, this run */
+static optmeasure_t opt_yours_m;
+static float opt_target_ms;      /* the last run's target and statistic: a refused run's inputs do not replace them */
+static int opt_stat;
+static int opt_onb;              /* the result was put on B and not taken off by a choice */
+static int opt_kept;
+static int opt_rows;
+static char opt_rowa[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* the preset rows before the run (A) */
+static char opt_rowb[RTPRESET_MAXROWS][RTPRESET_MAXVALUE];   /* and in the result */
 
 static void
 Opt_SetState(int state)
@@ -166,6 +196,12 @@ Optimize_SetClock(long long (*now)(void))
 	opt_clock = now;
 }
 
+void
+Optimize_SetDemoEnd(int (*end)(void))
+{
+	opt_demoend = end;
+}
+
 static long long
 Opt_Now(void)
 {
@@ -182,6 +218,12 @@ int
 Optimize_Running(void)
 {
 	return opt_state != OPT_STATE_NONE;
+}
+
+int
+Optimize_MenuRunning(void)
+{
+	return Optimize_Running() && opt_menu_run;
 }
 
 int
@@ -242,13 +284,36 @@ Opt_Save(const char *name, const optcand_t *c)
 	return RTPreset_SaveSet(name, names, vp, n);
 }
 
+/* the player's settings' line, as a trial's */
+static const char *
+Opt_YoursLine(void)
+{
+	return va("your settings: stat %.1f ms, mean %.1f ms, p95 %.1f ms, presented %.1f fps: %s",
+		(double)opt_yours_m.stat_ms, (double)opt_yours_m.mean_ms, (double)opt_yours_m.p95_ms,
+		(double)opt_yours_m.presented_fps, (opt_yours_m.stat_ms <= opt_target_ms) ? "meets" : "misses");
+}
+
 static void
 Opt_PrintReport(void)
 {
+	if (opt_have_yours)
+	{
+		Com_Printf("%s\n", Opt_YoursLine());
+	}
 	for (int i = 0; i < OptSearch_NumLines(&opt_s); i++)
 	{
 		Com_Printf("%s\n", OptSearch_Line(&opt_s, i));
 	}
+}
+
+/* how the run ended, for the screen; the menu's run shows it on the next tick */
+static void
+Opt_End(int outcome, const char *why)
+{
+	opt_outcome = outcome;
+	Q_strlcpy(opt_why, why ? why : "", sizeof(opt_why));
+	opt_show_due = opt_menu_run;
+	opt_menu_run = 0;
 }
 
 /* the run is over: timedemo back, the state 0 */
@@ -257,6 +322,7 @@ Opt_Stop(void)
 {
 	Cvar_Set("timedemo", opt_timedemo);
 	opt_pending = 0;
+	opt_yours = 0;
 	Opt_SetState(OPT_STATE_NONE);
 }
 
@@ -295,13 +361,34 @@ Opt_Fail(const char *reason)
 		OptSearch_Stop(&opt_s, why);
 		Opt_PrintReport();
 		opt_have_report = 1;
-		if (strcmp(why, "cancelled"))
+		if (strcmp(why, "cancelled") && Opt_SaveResult())
 		{
-			Opt_SaveResult();
+			Q_strlcpy(opt_failsave, opt_name, sizeof(opt_failsave));
 		}
 	}
 	Com_Printf("optimize: the B side is as it was: %s\n", RTPreset_Side());
 	Opt_Stop();
+	Opt_End(strcmp(why, "cancelled") ? VIDOPTRES_FAILED : VIDOPTRES_CANCELLED, why);
+}
+
+/* the rows of A, as RTPreset_PublishSet reads them, and of the result on B, just published: at the run's end and
+   at each OPEN, so the list compares with the settings as they are when it is shown */
+static void
+Opt_KeepRows(void)
+{
+	rtpreset_state_t st;
+
+	RTPreset_GetState(&st);
+	opt_rows = 0;
+	for (int i = 0; i < VidRules_PresetNum() && i < RTPRESET_MAXROWS; i++)
+	{
+		const char *def;
+		const char *v = Cvar_VariableString(VidRules_PresetCvar(i, &def));
+
+		Q_strlcpy(opt_rowa[i], (v[0] && RTPreset_ValueOk(v)) ? v : def, sizeof(opt_rowa[i]));
+		Q_strlcpy(opt_rowb[i], st.bvals[i], sizeof(opt_rowb[i]));
+		opt_rows++;
+	}
 }
 
 static void
@@ -317,12 +404,18 @@ Opt_Finish(void)
 	{
 		Q_strlcpy(opt_result, opt_name, sizeof(opt_result));
 		Com_Printf("optimize: B is preset %s; rt_ab flips; rt_preset load %s keeps it\n", opt_name, opt_name);
+		opt_onb = 1;
+		Opt_KeepRows();
+		opt_start_ms = opt_have_yours ? opt_yours_m.stat_ms : 0;
+		opt_result_ms = opt_s.meas[r - opt_s.trial].stat_ms;
+		Opt_Stop();
+		Opt_End(met ? VIDOPTRES_MET : VIDOPTRES_NOTMET, NULL);
+		return;
 	}
-	else
-	{
-		RTPreset_SetState(&opt_saved);
-	}
+	RTPreset_SetState(&opt_saved);
 	Opt_Stop();
+	Opt_End(VIDOPTRES_FAILED, r ? "the result could not be saved as a preset (the console says why)" :
+		"no trial was measured");
 }
 
 static void Opt_PlayQueued(void);
@@ -337,9 +430,6 @@ Opt_Begin(int state, const optcand_t *c, int now)
 		Opt_Fail("the candidate could not be published");
 		return;
 	}
-	opt_nframes = 0;
-	opt_pres_warm = 0;
-	opt_t_warm = 0;
 	Opt_SetState(state);
 	opt_pending = 1;
 	if (now)
@@ -365,9 +455,12 @@ Opt_PlayQueued(void)
 		Opt_Fail(va("the demo demos/%s is missing", opt_demo));
 		return;
 	}
+	opt_nframes = 0;
+	opt_played = cl_serverdata_count;
 	/* a disconnect inside this call is the game the benchmark ends (SV_InitGame's CL_Drop). An
-	   ERR_DROP here jumps out of the call; the next Optimize_TickAt clears the flag then. */
+	   ERR_DROP here jumps out of the call with the flag set; the next Optimize_TickAt fails the run then. */
 	opt_in_play = 1;
+	SV_DemoEndReset();
 	(opt_play ? opt_play : Opt_EnginePlay)(opt_demo);
 	opt_in_play = 0;
 }
@@ -406,16 +499,31 @@ Optimize_TickAt(long long us)
 {
 	if (!Optimize_Running())
 	{
+		if (opt_show_due)
+		{
+			opt_show_due = 0;
+			if (opt_show)
+			{
+				opt_show();
+			}
+		}
 		return;
 	}
-	opt_in_play = 0;   /* CL_Frame never runs inside the play call */
+	/* CL_Frame never runs inside the play call: a flag still set is an error that jumped out of it
+	   (SV_Map's ERR_DROP), and no demo is coming */
+	if (opt_in_play)
+	{
+		opt_in_play = 0;
+		Opt_Fail("an error inside the play (the console has it), so no demo started");
+		return;
+	}
 	Opt_Check(us);
 }
 
 void
 Optimize_Tick(void)
 {
-	if (Optimize_Running())
+	if (Optimize_Running() || opt_show_due)
 	{
 		Optimize_TickAt(Opt_Now());
 	}
@@ -428,14 +536,24 @@ Optimize_FrameAt(long long us)
 	{
 		return;
 	}
+	/* cl_serverdata_count, the serverdata messages parsed, and not cl.servercount, which a demo takes
+	   from its file and which the attract loop's demo may share. It is read here and at the play
+	   (Opt_PlayQueued) and nowhere else. A frame that has the count of the play is of the game the run
+	   began in (the loading plaque draws one inside the play). */
+	if (cl_serverdata_count == opt_played)
+	{
+		return;
+	}
+	/* a demo with several serverdata messages is timed on its last segment */
+	if (cl_serverdata_count != opt_serverdata)
+	{
+		opt_serverdata = cl_serverdata_count;
+		opt_nframes = 0;
+	}
 	if (opt_nframes < OPT_FRAMES)
 	{
+		opt_pres[opt_nframes] = Cvar_VariableValue("metal_presented");
 		opt_frames[opt_nframes++] = us;
-	}
-	if (!opt_t_warm && us - opt_frames[0] > (long long)(opt_warmup * 1000000.0f))
-	{
-		opt_t_warm = us;
-		opt_pres_warm = Cvar_VariableValue("metal_presented");
 	}
 }
 
@@ -462,12 +580,68 @@ Opt_ReadHints(void)
 		{
 			if (!isfinite(h[i]) || h[i] < 0 || h[i] > 1000)
 			{
+				Com_Printf("optimize: the probe gave no cost hints\n");
 				return;
 			}
 			opt_in.hint_ms[i] = h[i];
 		}
 		opt_in.have_hints = 1;
+		Com_Printf("optimize: the probe's cost hints: %s\n", Cvar_VariableString("metal_rt_cost"));
 	}
+	else
+	{
+		Com_Printf("optimize: the probe gave no cost hints\n");
+	}
+}
+
+/* a timed play's measure, a trial's or the player's settings' (TASK338), from the frames counted: 0 when it
+   failed the run */
+static int
+Opt_Measure(optmeasure_t *m)
+{
+	float warm;
+	const long long t_end = opt_frames[opt_nframes - 1];
+
+	/* a timedemo of the same demo draws about the probe's count; well short of it is a disconnect */
+	if ((long long)opt_nframes * 10 < (long long)opt_probe_frames * 9)
+	{
+		Opt_Fail("a disconnect came before the demo's end");
+		return 0;
+	}
+	/* a fast configuration can finish the demo inside the warm-up (a real run drew 689 frames in 0.1 s
+	   against 2 s): the warm-up leaves out at most the first half of the play */
+	{
+		const float half = 0.5f * (float)(t_end - opt_frames[0]) / 1000000.0f;
+
+		warm = (opt_warmup < half) ? opt_warmup : half;
+	}
+	if (!OptSearch_Stats(opt_frames, opt_nframes, warm, opt_in.stat, m))
+	{
+		Opt_Fail("no frame was left after the warm-up");
+		return 0;
+	}
+	/* the present rate covers the frame times OptSearch_Stats kept: from the frame before the first one
+	   past the same warm-up to the last */
+	m->presented_fps = 0;
+	{
+		const long long skip = (long long)(warm * 1000000.0f);
+		int j = 1;
+
+		while (j < opt_nframes && opt_frames[j] - opt_frames[0] <= skip)
+		{
+			j++;
+		}
+		if (j < opt_nframes && opt_frames[opt_nframes - 1] > opt_frames[j - 1])
+		{
+			const float pres = opt_pres[opt_nframes - 1] - opt_pres[j - 1];
+
+			if (pres > 0)
+			{
+				m->presented_fps = pres / ((float)(opt_frames[opt_nframes - 1] - opt_frames[j - 1]) / 1000000.0f);
+			}
+		}
+	}
+	return 1;
 }
 
 void
@@ -477,16 +651,13 @@ Optimize_DemoEnd(void)
 	optcand_t next;
 	const long long t_end = opt_nframes ? opt_frames[opt_nframes - 1] : 0;
 
-	if (!Optimize_Running() || opt_pending)
+	/* inside the play call it is the game the benchmark ended */
+	if (!Optimize_Running() || opt_pending || opt_in_play)
 	{
 		return;
 	}
 	if (!opt_nframes)
 	{
-		if (opt_in_play)
-		{
-			return;   /* the game the benchmark ended, inside the play call */
-		}
 		/* the play ended with no frame drawn: its map is not installed, or it is not a demo the client can play */
 		Opt_Fail("the demo ended with no frame drawn (its map may be missing, or it is not a playable demo)");
 		return;
@@ -497,43 +668,54 @@ Optimize_DemoEnd(void)
 		return;
 	}
 
+	/* only a demo that reached its end marker is a probe or a trial (SV_DemoCompleted sets it, SV_DemoEnd
+	   tells); a disconnect or the demo's own text leaves none, and a file that ended early says so */
+	{
+		const int end = (opt_demoend ? opt_demoend : SV_DemoEnd)();
+
+		if (end == DEMOEND_CUT)
+		{
+			Opt_Fail("the demo file ended before its end marker");
+			return;
+		}
+		if (end != DEMOEND_MARKER)
+		{
+			Opt_Fail("a disconnect came before the demo's end");
+			return;
+		}
+	}
+
 	if (opt_state == OPT_STATE_PROBE)
 	{
+		const optcand_t none = { { 0 } };
+
 		opt_probe_frames = opt_nframes;
 		Opt_ReadHints();
 		opt_in.probe_seconds = (float)(t_end - opt_frames[0]) / 1000000.0f;
+		/* the player's settings next: side A on B, as no candidate publishes it (TASK338) */
+		opt_yours = 1;
+		Opt_Begin(OPT_STATE_TRIAL, &none, 0);
+		return;
+	}
+
+	if (!Opt_Measure(&m))
+	{
+		return;
+	}
+	if (opt_yours)
+	{
+		/* no trial: the search counts its time with the probe's, before the first trial */
+		opt_yours = 0;
+		opt_yours_m = m;
+		opt_have_yours = 1;
+		Com_Printf("optimize: %s\n", Opt_YoursLine());
+		opt_in.probe_seconds += m.seconds;
 		OptSearch_Init(&opt_s, &opt_in);
-		if (!OptSearch_Next(&opt_s, &next))
-		{
-			Opt_Finish();
-			return;
-		}
-		Opt_Begin(OPT_STATE_TRIAL, &next, 0);
-		return;
 	}
-
-	/* a timedemo of the same demo draws about the probe's count; well short of it is a disconnect */
-	if ((long long)opt_nframes * 10 < (long long)opt_probe_frames * 9)
+	else
 	{
-		Opt_Fail("a disconnect came before the demo's end");
-		return;
+		OptSearch_Record(&opt_s, &m);
 	}
-	if (!OptSearch_Stats(opt_frames, opt_nframes, opt_warmup, opt_in.stat, &m))
-	{
-		Opt_Fail("no frame was left after the warm-up");
-		return;
-	}
-	m.presented_fps = 0;
-	if (opt_t_warm && t_end > opt_t_warm)
-	{
-		const float pres = Cvar_VariableValue("metal_presented") - opt_pres_warm;
-
-		if (pres > 0)
-		{
-			m.presented_fps = pres / ((float)(t_end - opt_t_warm) / 1000000.0f);
-		}
-	}
-	OptSearch_Record(&opt_s, &m);
 	if (!OptSearch_Next(&opt_s, &next))
 	{
 		Opt_Finish();
@@ -542,10 +724,11 @@ Optimize_DemoEnd(void)
 	Opt_Begin(OPT_STATE_TRIAL, &next, 0);
 }
 
-/* the player's inputs; 0, with the reason, when one does not parse */
-static int
+/* the player's inputs; NULL, else the reason when one does not parse */
+static const char *
 Opt_Inputs(void)
 {
+	static char why[200];
 	char err[160];
 	const char *headroom = Cvar_VariableString("r_hdr_headroom");
 	vidrule_t hdr;
@@ -553,23 +736,21 @@ Opt_Inputs(void)
 	memset(&opt_in, 0, sizeof(opt_in));
 	if (!OptSearch_ParseRank(optimize_rank->string, opt_in.rank, &opt_in.nrank, err, sizeof(err)))
 	{
-		Com_Printf("optimize run: refused: optimize_rank: %s\n", err);
-		return 0;
+		snprintf(why, sizeof(why), "optimize_rank: %s", err);
+		return why;
 	}
 	if (!OptSearch_ParseTarget(optimize_target->string, &opt_in.target_ms))
 	{
-		Com_Printf("optimize run: refused: optimize_target is a frame rate (60) or a frame time (12ms)\n");
-		return 0;
+		return "optimize_target is a frame rate (60) or a frame time (12ms)";
 	}
 	if (!OptSearch_ParseStat(optimize_stat->string, &opt_in.stat))
 	{
-		Com_Printf("optimize run: refused: optimize_stat is mean or p50 to p99\n");
-		return 0;
+		return "optimize_stat is mean or p50 to p99";
 	}
 	opt_in.rt_available = Cvar_VariableValue("r_rt_available") != 0;
 	opt_in.metalfx_modes = (int)Cvar_VariableValue("r_metalfx_modes");
 	opt_in.presentation = (int)Cvar_VariableValue("r_presentation");
-	opt_in.player_metalfx = Cvar_VariableValue("r_metalfx");
+	opt_in.player_metalfx = OptSearch_PlayerScaler(Cvar_VariableValue("r_metalfx"));
 	opt_in.player_scale = Cvar_VariableValue("r_metalfx_scale");
 	hdr = VidRules_Hdr(VIDHDR_ITEM_ON, "metal", OPT_HDRPLAT, headroom[0] ? (float)atof(headroom) : -1.0f,
 		(float)opt_in.presentation, Cvar_VariableValue("r_hdr"));
@@ -577,60 +758,89 @@ Opt_Inputs(void)
 	/* atof takes "nan" and "inf", which Q_clamp passes on */
 	if (!isfinite(optimize_rounds->value) || !isfinite(optimize_seconds->value) || !isfinite(optimize_warmup->value))
 	{
-		Com_Printf("optimize run: refused: optimize_rounds, optimize_seconds and optimize_warmup are numbers\n");
-		return 0;
+		return "optimize_rounds, optimize_seconds and optimize_warmup are numbers";
 	}
 	opt_in.rounds = (int)Q_clamp(optimize_rounds->value, 1, OPT_MAXROUNDS);
 	opt_in.seconds = (float)Q_clamp(optimize_seconds->value, 10, 3600);
 	opt_warmup = (float)Q_clamp(optimize_warmup->value, 0, 30);
-	return 1;
+	return NULL;
+}
+
+/* a run refused before it started; the menu's shows the reason on its screen */
+static void
+Opt_Refuse(int menu, const char *reason)
+{
+	char why[200];
+
+	/* the reason may be va()'s buffer */
+	Q_strlcpy(why, reason, sizeof(why));
+	Com_Printf("optimize run: refused: %s\n", why);
+	if (menu)
+	{
+		opt_menu_run = 1;
+		Opt_End(VIDOPTRES_FAILED, why);
+	}
 }
 
 static void
 Opt_Run(const char *name)
 {
+	const int menu = opt_menu_next;
 	const char *why;
 	optcand_t first;
 
+	opt_menu_next = 0;
 	if (Optimize_Running())
 	{
 		Com_Printf("optimize run: refused: a run is on (optimize cancel stops it)\n");
 		return;
 	}
+	opt_failsave[0] = '\0';
 	if (VidRules_Renderer(Cvar_VariableString("vid_renderer")) != VIDREF_METAL)
 	{
-		Com_Printf("optimize run: refused: the optimizer turns the Metal renderer's settings\n");
+		Opt_Refuse(menu, "the optimizer turns the Metal renderer's settings");
 		return;
 	}
 	if ((why = VidRules_PresetNameError(name)))
 	{
-		Com_Printf("optimize run: refused: %s\n", why);
+		Opt_Refuse(menu, why);
 		return;
 	}
 	if (!Q_stricmp(name, OPT_BEFORE))
 	{
-		Com_Printf("optimize run: refused: " OPT_BEFORE " is the copy optimize undo puts back\n");
+		Opt_Refuse(menu, OPT_BEFORE " is the copy optimize undo puts back");
 		return;
 	}
 	if ((why = Optimize_DemoError(optimize_demo->string)))
 	{
-		Com_Printf("optimize run: refused: optimize_demo: %s\n", why);
+		Opt_Refuse(menu, va("optimize_demo: %s", why));
 		return;
 	}
 	if (!Opt_Exists(optimize_demo->string))
 	{
-		Com_Printf("optimize run: refused: the demo demos/%s is missing\n", optimize_demo->string);
+		Opt_Refuse(menu, va("the demo demos/%s is missing", optimize_demo->string));
 		return;
 	}
-	if (!Opt_Inputs())
+	if ((why = Opt_Inputs()))
 	{
+		Opt_Refuse(menu, why);
 		return;
 	}
 
 	Q_strlcpy(opt_demo, optimize_demo->string, sizeof(opt_demo));
 	Q_strlcpy(opt_name, name, sizeof(opt_name));
 	opt_result[0] = '\0';
-	Com_Printf("optimize: the benchmark plays demos/%s and ends the current game\n", opt_demo);
+	opt_menu_run = menu;
+	opt_show_due = 0;
+	opt_outcome = VIDOPTRES_RUNNING;
+	opt_why[0] = '\0';
+	opt_onb = opt_kept = opt_rows = 0;
+	opt_start_ms = opt_result_ms = 0;
+	opt_yours = opt_have_yours = 0;
+	opt_target_ms = opt_in.target_ms;
+	opt_stat = opt_in.stat;
+	Com_Printf("optimize: the benchmark plays demos/%s and ends the current game; after the probe, one more play, "
+		"as long as one trial, times your settings\n", opt_demo);
 
 	RTPreset_GetState(&opt_saved);
 	opt_have_saved = 1;
@@ -725,10 +935,135 @@ Optimize_Init(void)
 	opt_pending = 0;
 	opt_have_saved = 0;
 	opt_result[0] = '\0';
+	opt_menu_next = opt_menu_run = opt_show_due = 0;
+	opt_outcome = VIDOPTRES_NONE;
+	opt_why[0] = '\0';
+	opt_failsave[0] = '\0';
+	opt_onb = opt_kept = opt_rows = 0;
 
 	if (!added)
 	{
 		Cmd_AddCommand("optimize", Optimize_f);
 		added = true;
 	}
+}
+
+void
+Optimize_FromMenu(void)
+{
+	opt_menu_next = 1;
+}
+
+void
+Optimize_SetShow(void (*show)(void))
+{
+	opt_show = show;
+}
+
+/* writes the rows candidate c sets (RTPreset_LoadSet) */
+static int
+Opt_Keep(const optcand_t *c)
+{
+	const char *names[OPT_NCV];
+	const char *vp[OPT_NCV];
+	char vals[OPT_NCV][16];
+	const int n = Opt_Set(c, names, vals);
+
+	for (int i = 0; i < n; i++)
+	{
+		vp[i] = vals[i];
+	}
+	return RTPreset_LoadSet(opt_result, names, vp, n);
+}
+
+/* the result is on B as the run or OPEN put it there */
+static int
+Opt_OnB(void)
+{
+	rtpreset_state_t st;
+
+	RTPreset_GetState(&st);
+	return opt_onb && opt_result[0] && !strcmp(st.bname, opt_result);
+}
+
+int
+Optimize_View(vidoptres_in_t *in, const char *before[RTPRESET_MAXROWS], const char *after[RTPRESET_MAXROWS])
+{
+	rtpreset_state_t st;
+
+	memset(in, 0, sizeof(*in));
+	in->outcome = Optimize_Running() ? VIDOPTRES_RUNNING : opt_outcome;
+	in->target_ms = opt_target_ms;
+	in->stat = opt_stat;
+	in->start_ms = opt_start_ms;
+	in->result_ms = opt_result_ms;
+	in->kept = opt_kept;
+	in->yours = Optimize_Running() && opt_yours;
+	in->trial = (opt_state == OPT_STATE_TRIAL && !opt_yours) ? opt_s.ntrials + 1 : 0;
+	in->rounds = opt_in.rounds;
+	in->why = opt_why[0] ? opt_why : NULL;
+	in->saved = opt_failsave[0] ? opt_failsave : NULL;   /* set only by a failure, cleared at each run */
+	RTPreset_GetState(&st);
+	in->side = st.side && Opt_OnB();
+	if (in->outcome != VIDOPTRES_MET && in->outcome != VIDOPTRES_NOTMET)
+	{
+		return 0;
+	}
+	for (int i = 0; i < opt_rows; i++)
+	{
+		before[i] = opt_rowa[i];
+		after[i] = opt_rowb[i];
+	}
+	in->nchanges = VidRules_OptimizeChanges(before, after, opt_rows, NULL, 0);
+	return opt_rows;
+}
+
+int
+Optimize_Choose(int choice)
+{
+	const optcand_t *r;
+	int met;
+
+	if (Optimize_Running() || !opt_result[0] || (opt_outcome != VIDOPTRES_MET && opt_outcome != VIDOPTRES_NOTMET))
+	{
+		return 0;
+	}
+	if (choice == OPTCHOICE_OPEN)
+	{
+		/* not over a keep: A holds the result then */
+		if (opt_kept || Opt_OnB() || !(r = OptSearch_Result(&opt_s, &met)) || !Opt_Publish(opt_result, r))
+		{
+			return 0;
+		}
+		opt_onb = 1;
+		Opt_KeepRows();   /* the player may have changed a setting since the run */
+		return 1;
+	}
+	if (!Opt_OnB())
+	{
+		return 0;
+	}
+	switch (choice)
+	{
+		case OPTCHOICE_FLIP:
+			RTPreset_AB();
+			return 1;
+		case OPTCHOICE_KEEP:
+			/* the player's choice: the result's own rows, as B shows them, written (rt_preset load of the
+			   result, but every other row left as it is now, which may differ from the file), then B as
+			   before the run */
+			if (!(r = OptSearch_Result(&opt_s, &met)) || !Opt_Keep(r))
+			{
+				return 0;
+			}
+			opt_kept = 1;
+			break;
+		case OPTCHOICE_BACK:
+			break;
+		default:
+			return 0;
+	}
+	RTPreset_SetState(&opt_saved);
+	opt_onb = 0;
+	return 1;
 }

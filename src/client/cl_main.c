@@ -28,6 +28,7 @@
 #include <errno.h>
 #include "header/client.h"
 #include "header/upscale.h"
+#include "header/md5import.h"
 #include "input/header/input.h"
 #include "menu/header/optsearch.h"
 
@@ -246,7 +247,13 @@ CL_Record_f(void)
 	Com_sprintf(name, sizeof(name), "%s/demos/%s.dm2", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf("recording to %s.\n", name);
-	FS_CreatePath(name);
+
+	if (!FS_CreatePathTry(name))
+	{
+		Com_Printf("ERROR: couldn't make the directory.\n");
+		return;
+	}
+
 	cls.demofile = Q_fopen(name, "wb");
 
 	if (!cls.demofile)
@@ -583,6 +590,8 @@ CL_InitLocal(void)
 	cl_noskins = Cvar_Get("cl_noskins", "0", 0);
 	cl_predict = Cvar_Get("cl_predict", "1", 0);
 	cl_showfps = Cvar_Get("cl_showfps", "0", CVAR_ARCHIVE);
+	/* TASK334: Apple's Metal performance HUD, which ref_metal reads; kept under any renderer */
+	Cvar_Get("metal_hud", "0", CVAR_ARCHIVE);
 	cl_showspeed = Cvar_Get("cl_showspeed", "0", CVAR_ARCHIVE);
 	cl_laseralpha = Cvar_Get("cl_laseralpha", "0.3", 0);
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", CVAR_ARCHIVE);
@@ -643,6 +652,8 @@ CL_InitLocal(void)
 	Cmd_AddCommand("userinfo", CL_Userinfo_f);
 	Cmd_AddCommand("snd_restart", CL_Snd_Restart_f);
 	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+	Cmd_AddCommand("upscale_cancel", CL_UpscaleCancel_f);
+	Cmd_AddCommand("import_md5", CL_MD5Import_f);
 
 	Cmd_AddCommand("changing", CL_Changing_f);
 	Cmd_AddCommand("disconnect", CL_Disconnect_f);
@@ -1051,6 +1062,9 @@ CL_Frame(int packetdelta, int renderdelta, int timedelta, qboolean packetframe, 
 			CL_PrepRefresh();
 		}
 
+		/* an upscale_textures run's files of this frame (TASK331) */
+		CL_UpscaleTick();
+
 		/* update the screen */
 		if (host_speeds->value)
 		{
@@ -1160,6 +1174,9 @@ CL_Shutdown(void)
 	}
 
 	isdown = true;
+
+	/* before the renderer and its device go */
+	CL_UpscaleShutdown(UPSCALE_END_QUIT);
 
 	CL_WriteConfiguration();
 
