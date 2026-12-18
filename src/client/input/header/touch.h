@@ -268,7 +268,4 @@ typedef enum
 touch_tap_result_t Touch_CommandTap(touch_tap_t *t, int supported, int command, int hardware,
 		int down, int bound, uint64_t ms);
 
-/* The default gamepad bindings of iOS: entry i, or 0 past the end. */
-int Touch_DefaultBind(int i, const char **key, const char **cmd);
-
 #endif
