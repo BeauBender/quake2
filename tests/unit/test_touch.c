@@ -1918,17 +1918,25 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 						int z, own = -1, c;
 						const float e = 0.05f;
 
-						if (d[i].kind != TD_BUTTON)
+						if (d[i].kind != TD_BUTTON && d[i].kind != TD_RING)
 						{
 							continue;
 						}
 
-						/* the zone this control stands for: the one with its rectangle */
+						/* the zone this control stands for: the one with its rectangle; a ring, the stick zone it lies in */
 						for (z = 0; z < TZ_ALL; z++)
 						{
 							const touch_rect_t r = T.layout.zone[z];
 
-							if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
+							if (d[i].kind == TD_RING)
+							{
+								if ((z == TZ_MOVE || z == TZ_LOOK) && !mode && t_inside(d[i].r, r))
+								{
+									own = z;
+									break;
+								}
+							}
+							else if (r.x == d[i].r.x && r.y == d[i].r.y && r.w == d[i].r.w && r.h == d[i].r.h
 								&& (mode ? z >= TZ_CONSOLE : z < TZ_COUNT))
 							{
 								own = z;
@@ -1956,7 +1964,8 @@ TEST(touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners)
 						px[3] = x0 + e; py[3] = y1 - e;
 						px[4] = x1 - e; py[4] = y1 - e;
 
-						for (c = 0; c < 5; c++)
+						/* a ring is a hint, not a button: its centre is what a finger lands on */
+						for (c = 0; c < (d[i].kind == TD_RING ? 1 : 5); c++)
 						{
 							const int got = f_hit(px[c], py[c]);
 
