@@ -468,3 +468,44 @@ TEST(download_dir_texture_stage_no_endless_retry)
 {
 	f262_stages("f262t", "f262t/wall", "textures/f262t/wall.tmp");
 }
+
+/* A download refused while in a game (a player's "download", or one a
+   server sends unasked) leaves the sky and texture stages of the next
+   map as they are: that map still asks for its sky. */
+TEST(download_dir_refusal_in_game_next_map)
+{
+	unsigned checksum = 0;
+	const char *req;
+
+	t_write_file("data/baseq2/f262m", "x", 1);
+	f262_base();
+	memset(&cl, 0, sizeof(cl));
+	allow_download = Cvar_Get("allow_download", "1", 0);
+	allow_download_maps = Cvar_Get("allow_download_maps", "1", 0);
+	Cvar_Set("allow_download", "1");
+	Cvar_Set("allow_download_maps", "1");
+	Q_strlcpy(cl.configstrings[CS_MODELS + 1], f262_write_map("f262m/wall", &checksum),
+		sizeof(cl.configstrings[0]));
+	Com_sprintf(cl.configstrings[CS_MAPCHECKSUM], sizeof(cl.configstrings[0]),
+		"%i", (int)checksum);
+	Q_strlcpy(cl.configstrings[CS_SKY], "f262m", sizeof(cl.configstrings[0]));
+
+	/* f262m is a file: the directory cannot be made, the download is
+	   refused */
+	f262_reset("f262m/a/x.pcx", "f262m/a/x.tmp");
+	cls.state = ca_active;
+	precache_check = F262_TEXTURE_CNT + 999;
+	f262_send(3, 100, "abc");
+	CL_ParseDownload();
+
+	/* the next map */
+	f262_reset("", "");
+	cls.state = ca_connected;
+	precache_check = CS_MODELS;
+	CL_RequestNextDownload();
+	req = f262_request();
+	T_CHECK(!strncmp(req, "download env/f262m", 18));
+
+	cls.state = ca_disconnected;
+	Sys_Remove(f262_path("f262m"));
+}
