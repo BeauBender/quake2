@@ -554,7 +554,7 @@ CL_Precache_f(void)
 		return;
 	}
 
-	precache_check = CS_MODELS;
+	CL_StartPrecache();
 
 	precache_spawncount = (int)strtol(Cmd_Argv(1), (char **)NULL, 10);
 	precache_model = 0;

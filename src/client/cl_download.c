@@ -52,6 +52,15 @@ static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT + 13)
 
+/* A precache starts at the models, and no skip left by the map before
+   carries into its sky and texture stages */
+void
+CL_StartPrecache(void)
+{
+	precache_check = CS_MODELS;
+	dont_restart_texture_stage = false;
+}
+
 void
 CL_RequestNextDownload(void)
 {
@@ -778,8 +787,10 @@ CL_ParseDownload(void)
 			}
 
 			/* the sky and texture stages already went past this file:
-			   go on from there, or they would ask for it again */
-			if (precache_check > ENV_CNT)
+			   go on from there, or they would ask for it again; a
+			   download outside those stages leaves them alone */
+			if ((cls.state == ca_connected) && (precache_check > ENV_CNT) &&
+				(precache_check <= TEXTURE_CNT + 1))
 			{
 				dont_restart_texture_stage = true;
 			}
