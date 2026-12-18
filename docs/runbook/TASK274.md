@@ -23,16 +23,22 @@ One test, `md5_mutations`, in `tests/unit/test_md5.c` (tests only; `md5.c` and
   `MD5_CheckPair` matches (also each against the unmutated partner) give
   finite joints and finite skinned positions and normals in every frame
   (`isfinite` on each value).
-- **Reach.** The run asserts that it accepted meshes, animations and pairs, so
-  it cannot pass by refusing everything. At 100,000 iterations of each of the
-  two families it parses 19,736 meshes and 19,736 animations and checks
-  19,122 pairs. (The mesh and animation counts are equal because each
-  accepted mutant also parses its unmutated partner.)
+- **Reach.** The run asserts that it accepted mutant meshes, mutant
+  animations, mutant scales and pairs, each counted apart from the unmutated
+  partner parses, so it cannot pass by refusing every mutant of one kind. At
+  100,000 iterations of each of the two families it accepts 10,896 mutant
+  meshes, 8,840 mutant animations and 4,467 mutant scales, and checks 19,122
+  pairs (19,736 meshes and 19,736 animations parsed in all, partners
+  included).
 
 ## Budget
 
 100,000 iterations per family (200,000 mutant meshes and 200,000 mutant
-animations): 0.18 s in the normal build, 1.9 s with `ASAN=1 UBSAN=1`.
+animations) and 100,000 mutant scales: about 0.3 s in the normal build and
+2.4 to 3 s with `ASAN=1 UBSAN=1` (the run of `md5_mutations` alone, measured
+at the final commit on a host with a load average near 10; 2.43 s and 2.57 s
+on a quieter one). The card's "a second or two" is read as the normal
+`make test`; the sanitizer run is one test of a suite that takes minutes.
 
 ## Properties shown
 
@@ -43,7 +49,7 @@ animations): 0.18 s in the normal build, 1.9 s with `ASAN=1 UBSAN=1`.
   binary) stopped with:
 
   `ERROR: AddressSanitizer: heap-buffer-overflow ... READ of size 1 ... #0 in MD5_Next md5.c:162 #1 MD5_ExpectEof md5.c:357 #2 MD5_ReadAnimation md5.c:1147 #3 MD5_ParseAnim ... #4 t_fz_check_anim test_md5.c:1485 #5 md5_mutations`
-- **Suites.** `make test` and `make ASAN=1 UBSAN=1 test`: 626 tests, 0 failed.
+- **Suites.** `make test` and `make ASAN=1 UBSAN=1 test TEST_ARGS=md5`: see the report of the final commit (the full suite has 849 tests, the md5 subset 92).
 - **Findings.** The fuzz case found no defect in `md5.c`.
 
 ## Round after main
@@ -68,3 +74,28 @@ call, so criterion 2 no longer held.
   zeroed with a NUL-terminated reason. An accepted scale has the animation's
   frame and joint counts and every value finite from 0 to `MD5_MAX_SCALE`.
   The run asserts it accepted some (4,467 of 100,000).
+
+## Review round 1
+
+- **Correctness I1.** The reach counters also counted the unmutated partner
+  parses, so refusing every mutant mesh left the case green. Mutant meshes and
+  mutant animations are now counted apart (`t_fz_mutant_meshes`,
+  `t_fz_mutant_anims`) and each must be above 0. With the reviewer's mutant
+  (the mutant mesh parsed with length 0) the case now fails with
+  `check failed: t_fz_mutant_meshes > 0` and prints `0 mutant meshes`.
+- **Correctness I2, security N1.** The tripwire matched only a name after a
+  space or `*` and straight before `(`. It now counts every `MD5_Parse*`
+  identifier not preceded by an identifier character, each once, wherever it
+  stands. The reviewer's three header mutants (a tab before the name; the name
+  and `(` on separate lines; a space before `(`) each fail it.
+- **Correctness N1, spec N3.** The table `t_fz_parsers` now holds a call count
+  per parser, bumped by the function that calls it; a name listed and never
+  called fails `md5_mutations`.
+- **Correctness N2, security N2.** An unreadable header has its own message:
+  `cannot read src/client/refresh/files/md5.h; run from the source root`.
+- **Correctness N3, spec N4.** The stray blank line in `md5_scale_full` is
+  gone.
+- **Correctness N4, spec N1.** Budget, Suites and the INDEX line are
+  refreshed.
+- **Spec N2, N5.** Not in this lane: the gate record is the parent's, and the
+  card's touch-set format is the orchestrator's.
