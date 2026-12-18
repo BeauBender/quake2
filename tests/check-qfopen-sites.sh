@@ -16,7 +16,9 @@
 # not .c, .m or .h (.mm, .cc and .cpp are not scanned; src holds none today).
 # A line is a comment only when it starts with /*, //, */ or "*" then a space
 # or the end of the line, or lies between a /* left open on an earlier line
-# (after code too) and its */; code after a leading /* */ is scanned.
+# (after code too) and its */. Code after a leading /* */ is scanned, and so
+# is code after the */ that closes a block; a /* left open there runs on to
+# its own */.
 # Objective-C methods are not seen as functions: their sites count as
 # "(file scope)", which fails closed (no checked validator can be listed for
 # them). The baseline line is:
@@ -197,7 +199,16 @@ scan()
 			inblock = 0; cur = ""; pp = 0
 			for (i = 1; i <= NR; i++) {
 				t = trim(raw[i]); cm[i] = 0
-				if (inblock) { cm[i] = 1; if (index(t, "*/")) inblock = 0 }
+				if (inblock) {
+					cm[i] = 1
+					if (index(t, "*/")) {
+						# the code after the */ is scanned; a /* left open
+						# there runs on to its own */
+						inblock = 0; tail[i] = substr(t, index(t, "*/") + 2)
+						if (trim(strip(tail[i])) != "") cm[i] = 0
+						else if (unclosed) inblock = 1
+					}
+				}
 				else if (t ~ /^\/\//) { cm[i] = 1 }
 				else if (t ~ /^\/\*/) {
 					# a leading /* */ with code after it on the line: scan the code
@@ -205,7 +216,7 @@ scan()
 					else if (trim(strip(t)) == "") { cm[i] = 1; if (unclosed) inblock = 1 }
 				}
 				else if (t ~ /^\*\// || t ~ /^\*([ \t]|$)/) { cm[i] = 1 }
-				code[i] = cm[i] ? "" : strip(raw[i])
+				code[i] = cm[i] ? "" : strip((i in tail) ? tail[i] : raw[i])
 				if (!cm[i] && unclosed) inblock = 1
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
@@ -463,7 +474,23 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 		seen == 1 && /^\t}$/ { print "#endif"; seen = 2 }' "${scratch:?}/src/client/cl_main.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_main.c"
 	runcase "guard inside #if 0" "without FS_SafeRelativeName"
 
-	selfmsg=", 24 self-cases refused"
+	# rework round 4: the code after the */ that closes a block is scanned,
+	# and a /* left open there runs on to its own */
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *f; /* open\n\t   the file */ f = fopen(x, "w");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "code after the */ of a block opened after code" "unlisted write site.*NewWriter"
+
+	mkcopy
+	printf '\nvoid\nNewWriter(const char *x)\n{\n\tFILE *f;\n\t/* open it\n\t */ f = Q_fopen(x, "w");\n\tfclose(f);\n}\n' >> "${scratch:?}/src/client/cl_main.c"
+	runcase "code after the */ of a block opened on its own line" "unlisted write site.*NewWriter"
+
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { print "\t/* note"; print "\t*/ /* disabled:"; seen = 1 }
+		{ print }
+		seen == 1 && /^\t}$/ { print "\t*/"; seen = 2 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
+	runcase "guard in a block comment reopened after a */" "without FS_SafeRelativeName"
+
+	selfmsg=", 27 self-cases refused"
 else
 	selfmsg=""
 fi
