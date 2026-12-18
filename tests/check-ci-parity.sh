@@ -268,6 +268,32 @@ skips() {
 				return 0
 			return EX[e] ~ /\$\{?[A-Z][A-Z0-9_]*/
 		}
+		# chainenv <event>: the line of a test that reads the environment
+		# before <event> on its && or || chain, the chain read through a { }
+		# group in it (FIX392); 0 when there is none
+		function chainenv(e, p, d) {
+			while (e > 1 && (EO[e] == "&&" || EO[e] == "||")) {
+				p = e - 1
+				if (ET[p] == "c") {
+					if (isenv(p))
+						return EL[p]
+					e = p
+				} else if (ET[p] == "}") {
+					d = 0
+					for (; p >= 1; p--) {
+						if (ET[p] == "}")
+							d++
+						else if (ET[p] == "{" && !--d)
+							break
+					}
+					if (p < 1)
+						return 0
+					e = p
+				} else
+					return 0
+			}
+			return 0
+		}
 		# envkey <event>: the line of a test that reads the environment and
 		# keys the exit at <event> (FIX307), on any level that holds it: one
 		# before it on its && or || chain, before a { } group that holds it
@@ -276,10 +302,9 @@ skips() {
 		# holds it, or in the condition of a while or until loop whose body
 		# holds it; the walk goes outward to the top level and stops at a
 		# function body; 0 when there is none
-		function envkey(x, e, d) {
-			for (e = x; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
-				if (isenv(e - 1))
-					return EL[e - 1]
+		function envkey(x, e, d, g) {
+			if (g = chainenv(x))
+				return g
 			d = 0
 			for (e = x - 1; e >= 1; e--) {
 				if (ET[e] == "}" || (ET[e] == "k" && (EX[e] == "fi" || EX[e] == "done" || EX[e] == "esac"))) {
@@ -294,9 +319,8 @@ skips() {
 					if (ET[e] == "{") {
 						if (EO[e] == ")")
 							return 0
-						for (; e > 1 && (EO[e] == "&&" || EO[e] == "||") && ET[e - 1] == "c"; e--)
-							if (isenv(e - 1))
-								return EL[e - 1]
+						if (g = chainenv(e))
+							return g
 					} else if (EX[e] == "do")
 						for (e--; e >= 1 && !(ET[e] == "k" && (EX[e] == "while" || EX[e] == "until")) && !(ET[e] == "c" && word(EX[e]) == "for"); e--)
 							if (isenv(e))
@@ -1073,8 +1097,9 @@ if [ "$fail" = 0 ]; then
 	# exit 00, a chain or group continued on the next line, a quoted status,
 	# and a key the file assigns (FAILS=0, a prefix, a here-document line:
 	# a capital variable is a key wherever it is assigned); not inside a
-	# function, nor with an allow entry
-	# first (FAILS=0) or with an allow-list entry it passes
+	# function, nor with an allow entry; FIX392: and a chain that runs through
+	# a { } group before the exit (a test, a group, then the exit) is read
+	# through the group
 	check envthen 'if [ "${CHECK_Y_ELSEWHERE:-}" = 1 ]; then' '	echo "check-y: ok (left to another check)"' '	exit 0' 'fi'
 	refused envthen "tests/check-y.sh:2:" "keyed on the environment"
 	check envelse 'if [ -z "${CHECK_Y_ELSEWHERE:-}" ]; then' '	:' 'else' '	exit 0' 'fi'
@@ -1083,6 +1108,10 @@ if [ "$fail" = 0 ]; then
 	refused envchain "tests/check-y.sh:2:" "keyed on the environment"
 	check envgroup '[ -z "$CHECK_Y_ELSEWHERE" ] || { echo "check-y: ok"; exit 0; }'
 	refused envgroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaingroup '[ -n "${CHECK_Y_ELSEWHERE:-}" ] && { true; } && exit 0' 'echo "check-y: ok"'
+	refused envchaingroup "tests/check-y.sh:2:" "keyed on the environment"
+	check envchaingroupor '[ -z "${CHECK_Y_ELSEWHERE:-}" ] || { echo x; } || exit 0' 'echo "check-y: ok"'
+	refused envchaingroupor "tests/check-y.sh:2:" "keyed on the environment"
 	check envfn 'y() {' '	[ -z "$CHECK_Y_ELSEWHERE" ] || exit 0' '}'
 	passes envfn
 	check envreq 'if [ "${CHECK_Y_REQUIRE:-0}" != 1 ]; then' '	exit 0' 'fi'

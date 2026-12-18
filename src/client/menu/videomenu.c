@@ -365,23 +365,53 @@ DenoiserValue(void)
 	return Cvar_VariableString("r_rt_denoiser")[0] ? Cvar_VariableValue("r_rt_denoiser") : 1.0f;
 }
 
+/*
+ * TASK266: whether one of the four effect switches is wanted as the renderer reads them (rm_rtfx_wanted: RM_Effect's
+ * A/B side and presentation, rm_rt_wanted), ab being r_rt_ab; *over as VidRules_EffectsWanted's; *abwhy (when not
+ * NULL) VidRules_EffectsOffByAB's reason
+ */
+static int
+EffectsWanted(int available, float pres, const char *ab, int *over, const char **abwhy)
+{
+	float sw[VIDTUNE_ACCUM_ROWS];
+
+	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
+	{
+		sw[k] = Cvar_VariableValue(VidRules_RTControl(k)->cvar);
+	}
+	if (abwhy)
+	{
+		*abwhy = VidRules_EffectsOffByAB(s_built_renderer, available, pres, ab, sw);
+	}
+	return VidRules_EffectsWanted(s_built_renderer, available, pres, ab, sw, over);
+}
+
+/* TASK266: whether a development view is asked as the renderer's rm_rtfx_show_asked counts it (its effect wanted) */
+static int
+ViewAsked(int available, float pres, const char *ab)
+{
+	for (int v = 0; v < VIDRT_NUM_VIEWS; v++)
+	{
+		if (VidRules_ViewAsked(v, s_built_renderer, available, pres, ab, Cvar_VariableValue(VidRules_ViewSwitch(v)),
+				Cvar_VariableValue(VidRules_ViewCvar(v))))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int
 MetalFXDecided(const char **why)
 {
 	const int available = (Cvar_VariableValue("r_rt_available") != 0);
 	const float pres = Cvar_VariableValue("r_presentation");
-	int wanted = 0;
+	const char *ab = Cvar_VariableString("r_rt_ab");
 
-	/* TASK260: an effect is wanted when one of the four asks for the traced structures, as rm_rt_wanted */
-	for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
-	{
-		wanted = wanted || VidRules_RTWanted(k, s_built_renderer, available, pres,
-				Cvar_VariableValue(VidRules_RTControl(k)->cvar));
-	}
-
+	/* TASK260, TASK266: the denoised scaler while an effect is wanted and no development view is asked */
 	return VidRules_MetalFXDecidedDn(s_built_renderer, available, pres, MetalModeMask(),
-			Cvar_VariableValue("r_metalfx_scale"), DebugViewChosen(), DenoiserValue(), wanted,
-			why);
+			Cvar_VariableValue("r_metalfx_scale"), ViewAsked(available, pres, ab), DenoiserValue(),
+			EffectsWanted(available, pres, ab, NULL, NULL), why);
 }
 
 /* Greys an item with its reason, or enables it with its note. */
@@ -1030,6 +1060,7 @@ TuneMenu_Rules(void)
 		int on = e ? VidRules_RTEffective(c->effect, s_built_renderer, available, pres,
 				Cvar_VariableValue(e->cvar)) : 1;
 		int over = e && !on && VidRules_RTOverridden(c->effect, s_built_renderer, available, pres);
+		const char *abwhy = NULL;
 		vidrule_t rule;
 
 		/*
@@ -1039,17 +1070,8 @@ TuneMenu_Rules(void)
 		 */
 		if (c->effect == VIDTUNE_EFFECT_ACCUM)
 		{
-			on = over = 0;
-			for (int k = 0; k < VIDTUNE_ACCUM_ROWS; k++)
-			{
-				const vidrt_control_t *s = VidRules_RTControl(k);
-				const int mode = VidRules_RTOverridden(k, s_built_renderer, available, pres);
-				const int sk = VidRules_RTEffective(k, s_built_renderer, available, pres, Cvar_VariableValue(s->cvar));
-
-				on = on || sk;
-				over = over || (!sk && mode);
-			}
-			over = over && !on;
+			/* TASK266: the effects as the renderer reads them, the A/B side and the finite test included */
+			on = EffectsWanted(available, pres, Cvar_VariableString("r_rt_ab"), &over, &abwhy);
 		}
 
 		if (VidRules_HdrItem(c->cvar) >= 0)
@@ -1073,6 +1095,7 @@ TuneMenu_Rules(void)
 		/* TASK188: a row of an effect the mode reads off (Ray traced's sun and AO) is the mode's too */
 		rule = (VidRules_TuneOverridden(i, s_built_renderer, pres) || over) ?
 			(vidrule_t){ 0, "set by the presentation" } :
+			abwhy ? (vidrule_t){ 0, abwhy } : /* TASK266: the B side alone reads the effects off, as AO's lists say */
 			VidRules_TuneItem(i, s_built_renderer, available, on);
 		/*
 		 * TASK260: the accumulation is RT7's, which only the bilateral denoiser runs; the denoiser's other
@@ -2701,12 +2724,17 @@ VID_MenuInit(void)
 	}
 
 	/* The ray-traced AO's trace size and rays (TASK157): greyed on other
-	   renderers and while r_rt_ao is off, read without creating them. */
+	   renderers and while r_rt_ao is off, read without creating them.
+	   FIX270: off as the renderer runs it (VidRules_AOOn: the A/B side and
+	   the presentation over the user's value), with the overlay's reason. */
 	{
 		static const char *ao_scale_names[] = { "full", "1/2", "1/3", NULL };
 		static const char *ao_rays_names[] = { "1", "2", NULL };
 		static const char *ao_na_names[] = { "n/a", NULL };
-		const int ao_on = (Cvar_VariableValue("r_rt_ao") != 0);
+		const char *ao_why = NULL;
+		const int ao_on = VidRules_AOOn(s_built_renderer, Cvar_VariableValue("r_rt_available") != 0,
+				Cvar_VariableValue("r_presentation"), Cvar_VariableString("r_rt_ab"),
+				Cvar_VariableValue("r_rt_ao"), &ao_why);
 
 		s_ao_scale_list.generic.type = MTYPE_SPINCONTROL;
 		s_ao_scale_list.generic.name = "AO trace size";
@@ -2724,6 +2752,13 @@ VID_MenuInit(void)
 
 		SetRule(&s_ao_scale_list.generic, VIDITEM_AO_SCALE, ao_on);
 		SetRule(&s_ao_rays_list.generic, VIDITEM_AO_RAYS, ao_on);
+
+		/* an overlay that reads AO off says so, on Metal (elsewhere the renderer's own line stands) */
+		if (!ao_on && ao_why && (VidRules_Renderer(s_built_renderer) == VIDREF_METAL))
+		{
+			s_ao_scale_list.generic.statusbar = ao_why;
+			s_ao_rays_list.generic.statusbar = ao_why;
+		}
 
 		if (s_ao_scale_list.generic.flags & QMF_GRAYED)
 		{
