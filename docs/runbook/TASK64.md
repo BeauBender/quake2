@@ -31,8 +31,9 @@ Traced in the vendored source before the fix:
 
 ## The change
 
-- `src/backends/unix/main.c`: `unsetenv("SDL3_DYNAMIC_API")` as the first statement of
-  `main`. The dedicated server builds this file too and has no SDL; the call is harmless.
+- `src/backends/unix/main.c`: `unsetenv("SDL3_DYNAMIC_API")` directly after the two `setvbuf`
+  lines at the top of `main`, before any call that can reach SDL. The dedicated server builds
+  this file too and has no SDL; the call is harmless.
 - `docs/DEPENDENCIES.md`: the SDL3 "Note" row.
 
 ## The check
