@@ -30,6 +30,8 @@
 #include "../../src/client/sound/header/local.h"
 #include "stub_client.h"
 
+extern qboolean s_active;
+
 static byte msgbuf[65536];
 
 /* The message a server sends for one frame carrying the entities 1..count,
@@ -769,7 +771,21 @@ TEST(cl_sound_truncated_packet_dropped)
    svc_layout that follows is read as the next command (FIX283). */
 TEST(cl_sound_refused_entity_reads_whole_packet)
 {
+	/* A started sound system and a precached sound, so that without
+	   the refusal S_StartSound reaches S_LoadSound, which says it
+	   could not load the file under developer. */
+	static sfx_t fake_sfx;
+	sndstarted_t saved_started = sound_started;
+	qboolean saved_active = s_active;
+	float saved_developer = developer->value;
+
 	reset_client();
+	memset(&fake_sfx, 0, sizeof(fake_sfx));
+	strcpy(fake_sfx.name, "fix283refused.wav");
+	cl.sound_precache[1] = &fake_sfx;
+	sound_started = SS_SDL;
+	s_active = true;
+	developer->value = 1;
 	SZ_Init(&net_message, msgbuf, sizeof(msgbuf));
 	MSG_WriteByte(&net_message, svc_sound);
 	MSG_WriteByte(&net_message, SND_ENT | SND_POS);
@@ -784,6 +800,10 @@ TEST(cl_sound_refused_entity_reads_whole_packet)
 
 	t_console_reset();
 	CL_ParseServerMessage();
+	sound_started = saved_started;
+	s_active = saved_active;
+	developer->value = saved_developer;
 	T_CONSOLE_HAS("incorrect channel");
+	T_CHECK(strstr(t_console(), "fix283refused") == NULL);
 	T_CHECK(strcmp(cl.layout, "after") == 0);
 }

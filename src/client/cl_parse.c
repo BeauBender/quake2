@@ -1391,7 +1391,7 @@ CL_ParseStartSoundPacket(void)
 		return;
 	}
 
-	if ((sound_num < 0) || (sound_num >= MAX_SOUNDS))
+	if (sound_num >= MAX_SOUNDS)
 	{
 		Com_Printf("%s: incorrect sound id %d > MAX_SOUNDS\n",
 			__func__, sound_num);
