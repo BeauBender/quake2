@@ -88,10 +88,17 @@ Review round 1 (6e8cd98) found two things; both are fixed.
   look and d-pad checks); green with it.
 - The floored, scaled sizes are capped so the layout fits the rectangle: the strip's top is at most a
   quarter of the height and 2.5 top at most the width (menu and console buttons); then b is at most
-  (h - top) / 3.1 (the right column and the d-pad span 2 p + b) and at most w / 4.1 (the d-pad and OK
-  span 4.1 b). `touch_small_landscape_rectangles_keep_every_button_inside_and_apart` takes 667x250,
-  380x354, 360x320 and 712x354 at scales 1, 1.5 and 2 and asserts every button zone of the game set and
-  of the menu set is inside the safe rectangle and no two of a set overlap. Red on 6e8cd98 (no cap):
+  (h - top) / 3.1 (the right column and the d-pad span 2 p + b) and, in landscape only, at most w / 6.2.
+  The look zone is 0.5 w - 2 p = 0.5 w - 2.1 b wide; it stays at least one button wide (0.5 w - 2.1 b >= b,
+  that is b <= w / 6.2), as main never gives it none. The cap is landscape only because in portrait at
+  scale 2 b = 0.22 w exceeds w / 6.2 (0.161 w), so it would change a portrait layout. At scale 1 it does
+  not bite above 6.2 * 44 = 273 points of width, and the smallest table row is 667 wide.
+  `touch_small_landscape_rectangles_keep_every_button_inside_and_apart` takes 667x250, 380x354, 360x320,
+  712x354, 180x180 and 365x365 at scales 1, 1.5 and 2 and asserts every button zone of the game set and
+  of the menu set is inside the safe rectangle and no two of a set overlap, and (game mode) that the move
+  zone is wider than 0. and the look zone at least a button wide. Red on 18a7bdb (cap w / 4.1): look
+  zone 0.00 wide at 180x180 (every scale) and 365x365 at scale 2, 17.42 against a button of 77.42 at
+  360x320 scale 2; green with w / 6.2. Red on 6e8cd98 (no cap):
   12 failures, e.g. `667x250, scale 2.0, mode 0: zone 6 is not in the safe rectangle` and `380x354,
   scale 2.0, mode 0: zones 6 and 8 overlap`; green with the cap. The cap never bites on a real device
   at scale 1: `touch_the_cap_does_not_bite_on_a_real_device_at_the_default_size` requires the fire and
@@ -100,8 +107,10 @@ Review round 1 (6e8cd98) found two things; both are fixed.
 Portrait: not touched (TASK240, #800). The table is landscape only; the portrait windows of FIX210 and
 TASK240 are where a button may still be below 44 points, and this card does not change them.
 
-The ring mutant: `AddStick` placing the look ring half a zone to the right at rest fails the
-draw-over-hit test (`drawn control (null) is no zone`, on every row).
+The ring mutant: `touch_every_form_factor_each_drawn_button_is_hit_at_its_centre_and_corners` maps ring
+0 to TZ_MOVE and ring 1 to TZ_LOOK (the order `Touch_Drawables` emits them) and requires each ring
+inside its own zone. `AddStick` drawing the look ring inside the move zone fails that test itself
+(`iPhone SE (3rd generation): drawn control (null) is no zone`, on every row; 69 failures in all).
 
 ## Not run
 
