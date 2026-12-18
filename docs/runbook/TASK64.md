@@ -80,3 +80,4 @@ pass.
   run (no `release/` or `build/` exists); the plain run prints `check-sdl-dynapi: OK`; a scratch
   copy of the tree with the `unsetenv` line deleted prints `check-sdl-dynapi: FAIL: SDL called
   SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named`.
+- Wall time: the one engine run is bounded by a perl alarm of 60 seconds, written in `tests/baselines/wallclock-selftests.txt` as one `alarm` use.
