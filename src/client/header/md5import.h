@@ -63,7 +63,7 @@ typedef enum
  *
  * COPY when, besides, it begins with "models/", the directory it is
  * in is named "md5" ("models/<...>/md5/<file>"), it ends in .md5mesh,
- * .md5anim, .png, .tga, .pcx or .jpg (case ignored), it passes
+ * .md5anim, .md5scale, .png, .tga, .pcx or .jpg (case ignored), it passes
  * CL_UpscaleNameOk (letters, digits, '_', '-', '+', '.', '/', no empty
  * component and none that begins with '.'). A name of that shape that
  * fails CL_UpscaleNameOk is REFUSE. A name is at most
@@ -126,10 +126,9 @@ typedef int (*md5import_git_t)(void *ctx, const char *path);
  * (git(ctx, dir) on the deepest directory of that path that is there,
  * refused unless outside a work tree, so a refused file leaves no
  * directory behind), then the missing directories made one at a time
- * with mkdir; something other than a directory where one goes (a
- * file, a link to nothing), or a mkdir that fails, fails that entry
- * alone and the run goes on (FS_CreatePath is not used: its Sys_Mkdir
- * quits the engine on a failure). Then
+ * below gamedir (FS_CreatePathChecked); something other than a
+ * directory where one goes (a file, a link), or one that cannot be
+ * made, fails that entry alone and the run goes on. Then
  * what is there: nothing, or a regular file
  * with other bytes, is (re)written through a temporary file in the same
  * directory renamed into place (CL_UpscaleWriteFile), so a partial copy
@@ -146,7 +145,12 @@ int CL_MD5ImportPak(const char *pakpath, const char *gamedir,
 void CL_MD5ImportSummary(const md5import_count_t *n, const char *gamedir,
 		char *out, size_t outsize);
 
-/* the import_md5 console command */
+/* import_md5's refusal, printed by the command for the states
+   CL_UpscaleAllowed refuses and by the player-only registry for a line
+   a server or a demo sent (Cmd_AddPlayerCommand, TASK284) */
+#define MD5IMPORT_SERVER_REFUSAL "import_md5: refused from a server's or a demo's text, while a demo plays or while connected to a remote server\n"
+
+/* the import_md5 console command, registered player-only */
 void CL_MD5Import_f(void);
 
 #endif /* CL_HEADER_MD5IMPORT_H */

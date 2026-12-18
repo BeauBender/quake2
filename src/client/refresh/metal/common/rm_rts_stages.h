@@ -51,6 +51,8 @@ struct rm_rts_lo
 	uint pad[3];
 };
 
+static_assert(sizeof(rm_rts_lo) == 16, "rmb_rts_lo_t's 16 bytes");
+
 /*
  * A fragment's pixel: the fragment position is the pixel centre, so its
  * truncation is the pixel a kernel's thread_position_in_grid names.

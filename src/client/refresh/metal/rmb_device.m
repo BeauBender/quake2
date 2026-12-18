@@ -40,6 +40,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include <CoreGraphics/CGColorSpace.h>
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+#import <UIKit/UIKit.h>
+#endif
 
 #include <os/lock.h>
 #include <stdatomic.h>
@@ -71,6 +74,8 @@ rmb_stats_t rmb_counts;
 static int rmb_cs_mode;
 static CGColorSpaceRef rmb_cs;
 static CGColorSpaceRef rmb_cs_own;   /* the layer's own colour space, kept while ours is on it (may be NULL) */
+/* metal_hud (TASK334): the HUD asked for, and whether this layer's properties are ours */
+static int rmb_hud_want, rmb_hud_layer;
 /*
  * r_hdr (TASK196, HD2): the float16 path asked for, whether the layer is
  * set for it (RGBA16Float, extended linear sRGB, EDR), and that colour
@@ -852,6 +857,26 @@ rmb_cs_apply(void)
 	}
 }
 
+/* Puts the HUD asked for on the layer: on, or off once it was turned on here (TASK334). */
+static void
+rmb_hud_apply(void)
+{
+	if (!rmb_layer || (!rmb_hud_want && !rmb_hud_layer))
+	{
+		return;
+	}
+
+	rmb_layer.developerHUDProperties = @{ @"mode" : rmb_hud_want ? @"default" : @"disabled" };
+	rmb_hud_layer = rmb_hud_want;
+}
+
+void
+rmb_hud_set(int on)
+{
+	rmb_hud_want = on ? 1 : 0;
+	rmb_hud_apply();
+}
+
 void
 rmb_colorspace_set(int mode)
 {
@@ -980,16 +1005,34 @@ rmb_hdr_on(void)
 }
 
 /*
- * The display's headroom now and its potential (the plan's section 2.4):
- * below 0, unavailable, until HD1 reads them (NSScreen on macOS, UIScreen
- * on iOS and iPadOS). The peak in force is then 1.0 (mtl_hdr_peak), and
- * r_hdr 1 is shown at SDR white.
+ * The display's headroom now and its potential (the plan's section 2.4),
+ * below 0 for none. iOS and iPadOS (FIX259): UIScreen's currentEDRHeadroom
+ * and potentialEDRHeadroom (iOS 16), of the screen of the window the layer
+ * is shown in (the layer's view, its window scene's screen: never
+ * UIScreen.main, tests/check-ios-screen.sh), -1 while the layer has no view,
+ * window or scene yet. On macOS (NSScreen) and elsewhere there is no reader
+ * yet and the headroom is unavailable. With none, the peak in force is 1.0
+ * (mtl_hdr_peak) and r_hdr 1 is shown at SDR white.
  */
 void
 rmb_hdr_headroom(float *now, float *potential)
 {
 	*now = -1.0f;
 	*potential = -1.0f;
+#if TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_VISION
+	if (@available(iOS 16.0, *))
+	{
+		id delegate = rmb_layer ? rmb_layer.delegate : nil;
+		UIView *view = [delegate isKindOfClass:[UIView class]] ? (UIView *)delegate : nil;
+		UIScreen *screen = view.window.windowScene.screen;
+
+		if (screen)
+		{
+			*now = (float)screen.currentEDRHeadroom;
+			*potential = (float)screen.potentialEDRHeadroom;
+		}
+	}
+#endif
 }
 
 /* metal_hdr_info's line: the layer's state as it is now, and the headroom (rmb_hdr_headroom) */
@@ -1071,6 +1114,7 @@ rmb_attach(void *metal_layer, int vsync, char *err, size_t errlen)
 		rmb_layer.opaque = rmb_sync ? YES : NO;
 		rmb_cs_apply();
 		rmb_hdr_apply();   /* r_hdr (TASK196) */
+		rmb_hud_apply();   /* metal_hud (TASK334) */
 	}
 
 	return 1;
@@ -1138,6 +1182,15 @@ rmb_detach(void)
 		if (rmb_cs)
 		{
 			rmb_cs_release();   /* the view's layer is left as found */
+		}
+		if (rmb_hud_layer)
+		{
+			const int want = rmb_hud_want;
+
+			/* the HUD this layer got here is turned off (TASK334); asked for again at the next attach */
+			rmb_hud_want = 0;
+			rmb_hud_apply();
+			rmb_hud_want = want;
 		}
 		rmb_layer = nil;        /* the SDL Metal view owns it */
 	}

@@ -185,6 +185,7 @@ typedef struct
 } client_state_t;
 
 extern	client_state_t	cl;
+extern int cl_serverdata_count;   /* svc_serverdata messages parsed: each is a new game for the settings optimizer and the loading plaque */
 
 /* The draw and clip model of a model index the server sent (an entity's
    modelindex*, the gun's gunindex). Today the byte they are read as keeps
@@ -239,8 +240,11 @@ typedef struct
 								/* or changing rendering dlls */
 
 	/* if time gets > 30 seconds ahead, break it */
-	int			disable_servercount; /* when we receive a frame and cl.servercount */
-									 /* > cls.disable_servercount, clear disable_screen */
+	int			disable_serverdata; /* cl_serverdata_count at the plaque: the first frame after another */
+									/* serverdata clears disable_screen. Not cl.servercount, which the */
+									/* attract loop's demo repeats when it is played again */
+	qboolean	disable_initial; /* the plaque of the initial game start (the menu's StartGame */
+								 /* sets cl.servercount to -1), which CL_Drop leaves up */
 
 	/* connection information */
 	char		servername[256]; /* name of server from original connect */
@@ -518,7 +522,7 @@ typedef enum
 } gamepad_labels_t;
 
 char *Key_KeynumToString (int keynum);
-char *Key_KeynumToString_Joy (int key);
+const char *Key_KeynumToString_Joy (int key);
 
 int CL_MaxClients(void);
 void CL_WriteDemoMessage (void);
@@ -559,8 +563,11 @@ void CL_TrapParticles (entity_t *ent);
 void M_Init (void);
 void M_Free (void);
 void M_Keydown (int key);
+void M_PointerPos (qboolean known, float x, float y);
 qboolean M_TextFieldActive (void);
 void M_Draw (void);
+/* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
+qboolean M_UpscalePageShown (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_AddToServerList (netadr_t adr, char *info);

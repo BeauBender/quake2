@@ -32,6 +32,8 @@
  */
 
 #include "header/client.h"
+#include "input/header/padmap.h"
+#include "input/header/touch.h"
 
 char *keybindings[K_LAST];
 /* the player's own last binding of each key: what config.cfg saves */
@@ -219,4 +221,93 @@ Key_FreeBindings(void)
 
 		keybindserver[i] = false;
 	}
+}
+
+/*
+ * TASK342: the one writer of the controller's default bindings. Each key
+ * of keys (nkeys of them), or with keys NULL each row of the default
+ * mapping in its order, gets its default command (PadMap_DefaultFor) as
+ * the player's binding where rule consents:
+ *
+ * PADDEF_FIRST_START, the iOS first start (Key_DefaultPadBinds):
+ *   Touch_WantBind(have_config, the key is bound in effect), so a start
+ *   with a config.cfg binds nothing and a bound key is never replaced;
+ * PADDEF_AUTOBIND, the autobind (Key_PadDefaultsFill): the player left
+ *   the key unbound and the server does not own it now; have_config is
+ *   not read.
+ *
+ * Who calls it keeps its own trigger: when it runs, and what else it does.
+ */
+void
+Key_PadDefaultsWrite(const int *keys, int nkeys, paddef_rule_t rule, qboolean have_config)
+{
+	const char *cmd;
+	char buf[64];
+	int i, k;
+
+	for (i = 0; keys ? i < nkeys : PadMap_Default(i, &k, &cmd); i++)
+	{
+		qboolean want;
+
+		if (keys)
+		{
+			k = keys[i];
+
+			if (k < 0 || k >= K_LAST || !(cmd = PadMap_DefaultFor(k)))
+			{
+				continue;
+			}
+		}
+
+		if (rule == PADDEF_FIRST_START)
+		{
+			want = Touch_WantBind(have_config, keybindings[k] && keybindings[k][0]);
+		}
+		else
+		{
+			want = (!keybindplayer[k] || !keybindplayer[k][0]) && !keybindserver[k];
+		}
+
+		if (want)
+		{
+			Q_strlcpy(buf, cmd, sizeof(buf));
+			Key_SetBinding(k, buf);
+		}
+	}
+}
+
+/*
+ * TASK333, FIX383: the controller's default mapping, for a physical
+ * controller opened while joy_autobind is on; Key_PadAutoBind
+ * (cl_keyboard.c) calls it and defers it while server text runs. The
+ * judge and the fill read the player's own bindings, what config.cfg
+ * saves, never the ones in effect, which a server's unbindall or bind
+ * changed without the player: when no controller button is bound by
+ * the player (each unbound or holding its own default,
+ * PadMap_Untouched), the default fills each key the player left
+ * unbound and the server does not own now, as the player's binding.
+ * Either way joy_autobind turns off: it happens once, and a key the
+ * player unbinds later stays unbound. Under server text it does
+ * nothing.
+ */
+void
+Key_PadDefaultsFill(qboolean physical)
+{
+	cvar_t *autobind = Cvar_Get("joy_autobind", "1", CVAR_ARCHIVE);
+
+	if (Cbuf_ExecutingServerText() || !physical || !autobind->value)
+	{
+		return;
+	}
+
+	Cvar_Set("joy_autobind", "0");
+
+	if (!PadMap_Untouched(keybindplayer))
+	{
+		return;
+	}
+
+	Key_PadDefaultsWrite(NULL, 0, PADDEF_AUTOBIND, false);
+
+	Com_Printf("The controller has the default mapping (joy_autobind).\n");
 }

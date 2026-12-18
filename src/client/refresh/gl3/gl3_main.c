@@ -535,7 +535,7 @@ GL3_SetMode(void)
 static void
 GL3_ResetClearColor(void)
 {
-		glClearColor(1, 0, 0.5, 0.5);
+	glClearColor(1, 0, 0.5, 0.5);
 }
 
 static qboolean
