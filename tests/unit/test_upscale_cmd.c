@@ -698,6 +698,26 @@ TEST(upscale_cmd_menu_token)
 	upc_done();
 }
 
+/* a server's line queued ahead of the menu's neither takes nor clears the mark */
+TEST(upscale_cmd_menu_server_line)
+{
+	char text[MAX_OSPATH + 1024];
+
+	upc_two("upcsrv");
+	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+	CL_UpscaleFromMenu();
+	Cbuf_AddServerText("upscale_textures 2\n");	/* CL_ReadPackets */
+	Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
+	Cbuf_Execute();
+	T_CHECK(CL_UpscaleRunning());
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+	upc_steps();
+	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+	T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
+	Cmd_RemoveCommand("upscale_textures");
+	upc_done();
+}
+
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */
 TEST(upscale_cmd_long_gamedir_refusal_whole)
 {
