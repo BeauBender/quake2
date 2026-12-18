@@ -2112,3 +2112,173 @@ TEST(md2_glcmd_no_end)
 	m_header()->num_glcmds = M_NGL - 1;
 	m_refused("command stream has no end in its 10 ints");
 }
+
+/*
+ * FIX412: a region that starts inside the header, or over another region.
+ * The big model has 32 skins (2048 bytes) after the header and room for the
+ * rest; its header says 200 skins, which the loader clamps in its hunk.
+ */
+enum
+{
+	B_SIZE = 16384,
+	B_OFS_ST = sizeof(dmdl_t) + MAX_MD2SKINS * MAX_SKINNAME,
+	B_OFS_TRIS = B_OFS_ST + 12 * sizeof(dstvert_t),
+	B_OFS_FRAMES = B_OFS_TRIS + sizeof(dtriangle_t),
+	B_OFS_GL = B_OFS_FRAMES + M_FRAMESIZE
+};
+
+static int b_store[B_SIZE / sizeof(int)];
+
+static dmdl_t *
+b_header(void)
+{
+	return (dmdl_t *)b_store;
+}
+
+static void
+b_default(void)
+{
+	dmdl_t *h = b_header();
+	dtriangle_t *tri = (dtriangle_t *)((byte *)b_store + B_OFS_TRIS);
+	int *gl = (int *)((byte *)b_store + B_OFS_GL);
+	int i;
+
+	memset(b_store, 0, sizeof(b_store));
+	h->ident = IDALIASHEADER;
+	h->version = ALIAS_VERSION;
+	h->skinwidth = 8;
+	h->skinheight = 8;
+	h->framesize = M_FRAMESIZE;
+	h->num_skins = MAX_MD2SKINS;
+	h->num_xyz = 3;
+	h->num_st = 12;
+	h->num_tris = 1;
+	h->num_glcmds = M_NGL;
+	h->num_frames = 1;
+	h->ofs_skins = sizeof(dmdl_t);
+	h->ofs_st = B_OFS_ST;
+	h->ofs_tris = B_OFS_TRIS;
+	h->ofs_frames = B_OFS_FRAMES;
+	h->ofs_glcmds = B_OFS_GL;
+	h->ofs_end = B_OFS_GL + M_NGL * sizeof(int);
+
+	for (i = 0; i < 3; i++)
+	{
+		tri->index_xyz[i] = i;
+		tri->index_st[i] = i;
+		gl[1 + 3 * i + 2] = i;
+	}
+
+	gl[0] = 3;
+}
+
+/* how often the loader asks for a skin */
+static int b_skin_calls;
+
+static struct image_s *
+b_find_image(const char *name, imagetype_t type)
+{
+	(void)type;
+	(void)name;
+	b_skin_calls++;
+	return (struct image_s *)t_image_bytes;
+}
+
+static void *
+b_load(void)
+{
+	vec3_t mins, maxs;
+	struct image_s *skins[256];
+	modtype_t type;
+
+	t_console_reset();
+	b_skin_calls = 0;
+	return Mod_LoadMD2("models/t/tris.md2", b_store, B_SIZE, mins, maxs,
+		skins, b_find_image, &type);
+}
+
+static void
+b_refused(const char *why)
+{
+	void *model = b_load();
+
+	if (model)
+	{
+		t_fail(__FILE__, __LINE__, "loaded (find_image called %d times), expected \"%s\"",
+			b_skin_calls, why);
+		Hunk_End();
+		Hunk_Free(model);
+		return;
+	}
+
+	if (!strstr(t_console(), "models/t/tris.md2") || !strstr(t_console(), why))
+	{
+		t_fail(__FILE__, __LINE__, "message: %s", t_console());
+	}
+
+	T_CHECK(b_skin_calls == 0);
+	T_CHECK(mod_loadhunk == NULL);
+}
+
+TEST(md2_regions_stock_shape)
+{
+	void *model;
+
+	b_default();
+	model = b_load();
+	T_REQUIRE(model != NULL);
+	T_CHECK(b_skin_calls == MAX_MD2SKINS);
+	Hunk_End();
+	Hunk_Free(model);
+}
+
+/* the st copy over the header puts the file's num_skins (200) back at byte 20 */
+TEST(md2_st_over_header_num_skins)
+{
+	b_default();
+	b_header()->num_skins = 200;
+	b_header()->ofs_st = 0;
+	b_refused("overlaps the header or another region");
+}
+
+TEST(md2_skins_in_header)
+{
+	b_default();
+	b_header()->ofs_skins = 4;
+	b_refused("overlaps the header or another region");
+}
+
+TEST(md2_tris_in_header)
+{
+	b_default();
+	b_header()->ofs_tris = sizeof(dmdl_t) - 2;
+	b_refused("overlaps the header or another region");
+}
+
+TEST(md2_frames_over_tris)
+{
+	b_default();
+	b_header()->ofs_frames = B_OFS_TRIS + 4;
+	b_refused("overlaps the header or another region");
+}
+
+TEST(md2_glcmds_over_frames)
+{
+	b_default();
+	b_header()->ofs_glcmds = B_OFS_FRAMES;
+	b_refused("overlaps the header or another region");
+}
+
+/* the clamped skin count is what is copied: 200 skins' names would reach the st region */
+TEST(md2_skins_clamped_do_not_overlap)
+{
+	void *model;
+
+	b_default();
+	b_header()->num_skins = 200;
+	model = b_load();
+	T_REQUIRE(model != NULL);
+	T_CHECK(b_skin_calls == MAX_MD2SKINS);
+	Hunk_End();
+	Hunk_Free(model);
+}
