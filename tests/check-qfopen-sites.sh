@@ -58,8 +58,10 @@ scan()
 		awk -v file="$_f" '
 		function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 		function indent(s) { match(s, /^[ \t]*/); return substr(s, 1, RLENGTH) }
-		# strip(s): s without its // and /* */ comments; quoted text is kept
+		# strip(s): s without its // and /* */ comments; quoted text is kept.
+		# A /* left open sets unclosed, so the lines up to its */ are comment
 		function strip(s,   i, c, q, out, e) {
+			unclosed = 0
 			if (index(s, "/") == 0) return s
 			out = ""; q = ""
 			for (i = 1; i <= length(s); i++) {
@@ -74,7 +76,7 @@ scan()
 				if (c == "/" && substr(s, i + 1, 1) == "/") break
 				if (c == "/" && substr(s, i + 1, 1) == "*") {
 					e = index(substr(s, i + 2), "*/")
-					if (e == 0) break
+					if (e == 0) { unclosed = 1; break }
 					i = i + 2 + e; out = out " "; continue
 				}
 				out = out c
@@ -183,10 +185,11 @@ scan()
 				else if (t ~ /^\/\*/) {
 					# a leading /* */ with code after it on the line: scan the code
 					if (!index(t, "*/")) { cm[i] = 1; inblock = 1 }
-					else if (trim(strip(t)) == "") cm[i] = 1
+					else if (trim(strip(t)) == "") { cm[i] = 1; if (unclosed) inblock = 1 }
 				}
 				else if (t ~ /^\*\// || t ~ /^\*([ \t]|$)/) { cm[i] = 1 }
 				code[i] = cm[i] ? "" : strip(raw[i])
+				if (!cm[i] && unclosed) inblock = 1
 				if (!cm[i] && raw[i] ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) {
 					name = raw[i]; sub(/[ \t]*\(.*/, "", name)
 					if (name != "if" && name != "while" && name != "for" && name != "switch" && name != "return") cur = name
@@ -425,7 +428,14 @@ if [ -z "${QFOPEN_NO_SELFTEST:-}" ] && [ "$fail" -eq 0 ]; then
 	sed 's/if (!RTP_NameOk(cmd, name) ||/if (!RTP_NameOk(cmd, name) \&\& 0 ||/' "${scratch:?}/src/client/menu/rtpreset.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/menu/rtpreset.c"
 	runcase "validator anded with 0" "without RTP_NameOk"
 
-	selfmsg=", 22 self-cases refused"
+	# rework round 3: a /* opened after code runs on to its */
+	mkcopy
+	awk 'index($0, "if (!FS_SafeRelativeName(Cmd_Argv(1)))") { print "\tname[0] = 0; /* disabled:"; seen = 1 }
+		{ print }
+		seen == 1 && /^\t}$/ { print "\t*/"; seen = 2 }' "${scratch:?}/src/client/cl_console.c" > "${scratch:?}/x.c" && mv "${scratch:?}/x.c" "${scratch:?}/src/client/cl_console.c"
+	runcase "guard in a block comment opened after code" "without FS_SafeRelativeName"
+
+	selfmsg=", 23 self-cases refused"
 else
 	selfmsg=""
 fi
