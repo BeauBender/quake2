@@ -2064,10 +2064,10 @@ is.
   hidden by device class: the row is the same on every device, and so is
   this cvar's default. Shipped defaults may differ by device class (the
   owner's answer to decision 0014's question, 2026-11-24), as
-  `r_metalfx_scale`'s does; the settings optimizer's starting point comes
-  from a table by device class (TASK205), which is empty until the
-  measurements of #539 and #249 exist. The settings optimizer does not
-  search it.
+  `r_metalfx_scale`'s does; a table of device-class starting candidates for
+  the settings optimizer exists (TASK205) but is empty, and the optimizer
+  does not read it until #1361. The settings optimizer does not search
+  this cvar.
 
 * **r_rt_temporal_reference**: A development setting of the Metal
   renderer, the image-quality program's converged reference (TASK110

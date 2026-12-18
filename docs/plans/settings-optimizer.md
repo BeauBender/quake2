@@ -700,11 +700,10 @@ The question decides TASK205, and only TASK205:
   device class, built from the measured costs (#539, RT-primary on an
   apple7 Mac and an iPhone; #249, ray-query and MetalFX costs on apple7,
   if they are kept and run), read only when a run starts. The search then
-  times the table's entry first where one exists, and runs as now where
-  none does. As built, an entry adds one trial, which counts toward
-  neither `optimize_rounds` nor `optimize_seconds`, and never saves one; its
-  result is never worse at any cap. Saving rounds needs a search seeded
-  from the entry and designed against the measured rows, a later card. The owner also picks which of the card's two
+  starts from the table's entry where one exists, which saves rounds, and
+  as now where none does. As built (TASK205, #697) the table exists and is
+  read by nothing: the seeded search moved to #1361, which waits for
+  measured rows. The owner also picks which of the card's two
   readings applies. Under the first, the answer covers the shipped cvar
   defaults, so TASK205 may also set defaults by device class. Under the
   second, it covers only the optimizer's first candidate, and every
@@ -732,14 +731,11 @@ Every stage keeps the non-goals of section 1. Each passes `scripts/test.sh`.
 TASK204 uses TASK203's command and cvars only through their interface.
 TASK205 does nothing until the owner answers.
 
-TASK205's mechanism (#697) is the part of reading (a) of section 9 (shipped defaults may differ by device
+TASK205's data half (#697) is the part of reading (a) of section 9 (shipped defaults may differ by device
 class) that covers the optimizer's first candidate; per-class shipped defaults come with the measured
 rows (#539, #249). The table of starting candidates exists in `src/client/menu/optsearch.c`
-(`opt_start_table`, read through `OptSearch_StartTable` and `OptSearch_StartFor`) and is empty until
-the measured costs of #539 and #249 land. No shipped default changes and nothing is greyed or hidden
-by device class. To add a row, put `{ "<class>", { [OPT_RT] = p, [OPT_RESOLUTION] = q, ... } }` in
-the table, each position held to that ladder when a run starts (an untried priority stays at 0), with
-the measured source of the row in the commit and TASK205.md; a class with no row starts as section
-4.1 says. When a run starts, `OptSearch_SetStart` sets `optinput_t.start` and `have_start` from the entry
-of the class `rt<r_rt_available>-fx<r_metalfx_modes>`, the capabilities the run already reads. See
-[TASK205.md](../runbook/TASK205.md).
+(`opt_start_table`, read through `OptSearch_StartTable` and `OptSearch_StartFor`, the class named by
+`OptSearch_StartClass`, `rt<r_rt_available>-fx<r_metalfx_modes>`) and is empty. Nothing reads it at run
+time until #1361 seeds the search from it, so no shipped default changes, no run changes and nothing is greyed
+or hidden by device class. To add a row, put `{ "<class>", { [OPT_RT] = p, [OPT_RESOLUTION] = q, ... } }` in
+the table with its measured source in the commit and TASK205.md. See [TASK205.md](../runbook/TASK205.md).
