@@ -96,7 +96,7 @@ Review round 1 (6e8cd98) found two things; both are fixed.
   `touch_small_landscape_rectangles_keep_every_button_inside_and_apart` takes 667x250, 380x354, 360x320,
   712x354, 180x180 and 365x365 at scales 1, 1.5 and 2 and asserts every button zone of the game set and
   of the menu set is inside the safe rectangle and no two of a set overlap, and (game mode) that the move
-  zone is wider than 0. and the look zone at least a button wide. Red on 18a7bdb (cap w / 4.1): look
+  zone is wider than 0 and the look zone at least a button wide. Red on 18a7bdb (the earlier cap): look
   zone 0.00 wide at 180x180 (every scale) and 365x365 at scale 2, 17.42 against a button of 77.42 at
   360x320 scale 2; green with w / 6.2. Red on 6e8cd98 (no cap):
   12 failures, e.g. `667x250, scale 2.0, mode 0: zone 6 is not in the safe rectangle` and `380x354,
