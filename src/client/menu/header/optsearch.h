@@ -167,6 +167,14 @@ int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmea
  */
 const optstart_t *OptSearch_StartTable(int *n);
 const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
+/*
+ * When a run starts: the device class is the capabilities the renderer
+ * publishes and the run has already read into *in, "rt<r_rt_available>-
+ * fx<r_metalfx_modes>" ("rt1-fx15"); its entry in the table, if any, is
+ * copied to in->start with have_start set, else have_start is 0 and the run
+ * starts as before.
+ */
+void OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n);
 
 void OptSearch_Init(optsearch_t *s, const optinput_t *in);
 /* 1: *c is the next candidate to time; 0: the search has ended */

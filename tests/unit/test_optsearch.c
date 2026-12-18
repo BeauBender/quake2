@@ -574,6 +574,47 @@ TEST(optsearch_start_greys_nothing)
 	T_EQ_INT(c.pos[OPT_RT], 0);   /* no rt ladder: the entry's rt position has nothing to point at */
 }
 
+/* the run-start path (optimize.c's Opt_Inputs): the class's entry is taken; with none, the run is as before */
+TEST(optsearch_run_start_takes_entry)
+{
+	static const optstart_t caps[] = {
+		{ "rt0-fx15", { [OPT_RT] = 1 } },
+		{ "rt1-fx15", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
+	};
+	static optsearch_t a, b;
+	optinput_t in, plain;
+	optcand_t ca[16], cb[16];
+	int na, nb, n = -1;
+
+	DefaultInput(&in);   /* rt_available 1, metalfx_modes 15 */
+	OptSearch_SetStart(&in, caps, 2);
+	T_EQ_INT(in.have_start, 1);
+	T_EQ_INT(in.start[OPT_RT], 2);
+	T_EQ_INT(in.start[OPT_RESOLUTION], 1);
+	na = Play(&a, &in, trace, 10, ca, 16);
+	T_CHECK(na > 0);
+	T_EQ_INT(ca[0].pos[OPT_RT], 2);
+	T_EQ_INT(ca[0].pos[OPT_RESOLUTION], 1);
+
+	/* no entry for the class, no table, and the shipped table: the run is today's */
+	DefaultInput(&plain);
+	na = Play(&a, &plain, trace, 10, ca, 16);
+	DefaultInput(&in);
+	in.metalfx_modes = 1;
+	OptSearch_SetStart(&in, caps, 2);
+	T_EQ_INT(in.have_start, 0);
+	DefaultInput(&in);
+	in.have_start = 1;   /* a stale value is cleared */
+	OptSearch_SetStart(&in, NULL, 0);
+	T_EQ_INT(in.have_start, 0);
+	DefaultInput(&in);
+	OptSearch_SetStart(&in, OptSearch_StartTable(&n), n);
+	T_EQ_INT(in.have_start, 0);
+	nb = Play(&b, &in, trace, 10, cb, 16);
+	T_EQ_INT(na, nb);
+	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+}
+
 TEST(optsearch_parse_inputs)
 {
 	int rank[OPT_NPRI], n = 0, stat = 0;

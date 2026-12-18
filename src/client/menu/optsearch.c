@@ -426,6 +426,14 @@ OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
 }
 
 void
+OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n)
+{
+	(void)table;
+	(void)n;
+	in->have_start = 0;
+}
+
+void
 OptSearch_Init(optsearch_t *s, const optinput_t *in)
 {
 	const int scalers = in->metalfx_modes & (2 | 4 | 8);
