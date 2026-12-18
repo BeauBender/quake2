@@ -747,17 +747,43 @@ CL_ParseDownload(void)
 	/* open the file if not opened yet */
 	if (!cls.download)
 	{
+		size_t there = 0;
+		qboolean made;
+
 		CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
 		/* a directory that cannot be made fails the download, as an
-		   open that cannot be done does */
-		cls.download = (name[0] && FS_CreatePathTry(name)) ?
-			Q_fopen(name, "wb") : NULL;
+		   open that cannot be done does; either leaves no directory
+		   made for it */
+		made = name[0] && FS_CreatePathTryKept(name, &there);
+		cls.download = made ? Q_fopen(name, "wb") : NULL;
 
 		if (!cls.download)
 		{
 			net_message.readcount += size;
-			Com_Printf("Failed to open %s\n", cls.downloadtempname);
+
+			if (made)
+			{
+				FS_RemoveCreatedPath(name, there);
+				Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			}
+			else if (name[0])
+			{
+				Com_Printf("Could not make the directory for %s, download refused.\n",
+						cls.downloadtempname);
+			}
+			else
+			{
+				Com_Printf("Failed to open %s\n", cls.downloadtempname);
+			}
+
+			/* the sky and texture stages already went past this file:
+			   go on from there, or they would ask for it again */
+			if (precache_check > ENV_CNT)
+			{
+				dont_restart_texture_stage = true;
+			}
+
 			CL_RequestNextDownload();
 			return;
 		}

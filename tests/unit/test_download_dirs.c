@@ -44,9 +44,27 @@ extern cvar_t *allow_download_maps;
 static byte f262net[MAX_MSGLEN];
 static byte f262sv[64];
 
+/* the write directory is <tmp>/data/baseq2: a test before may have left
+   a mod active, whose directory is under build/ */
+static void
+f262_base(void)
+{
+	char base[MAX_OSPATH];
+
+	Com_sprintf(base, sizeof(base), "%s/data/baseq2", t_tmpdir());
+
+	if (strcmp(FS_Gamedir(), base) != 0)
+	{
+		FS_BuildGameSpecificSearchPath("");
+	}
+
+	T_REQUIRE(strcmp(FS_Gamedir(), base) == 0);
+}
+
 static void
 f262_reset(const char *name, const char *tmpname)
 {
+	f262_base();
 	memset(&cls, 0, sizeof(cls));
 	SZ_Init(&cls.netchan.message, f262net, sizeof(f262net));
 	cl_nodownload_list = Cvar_Get("cl_nodownload_list", "", 0);
@@ -72,6 +90,7 @@ f262_path(const char *rel)
 {
 	static char path[MAX_OSPATH];
 
+	f262_base();
 	Com_sprintf(path, sizeof(path), "%s/%s", FS_Gamedir(), rel);
 	return path;
 }
@@ -363,6 +382,7 @@ f262_stages(const char *sky, const char *texture, const char *blocked)
 	int i, j;
 	qboolean begun = false;
 
+	f262_base();
 	memset(&cl, 0, sizeof(cl));
 	allow_download = Cvar_Get("allow_download", "1", 0);
 	allow_download_maps = Cvar_Get("allow_download_maps", "1", 0);
