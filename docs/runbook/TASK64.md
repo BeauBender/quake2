@@ -64,3 +64,19 @@ pass.
 - Proof, listing: `find release | sort` before and after a check run is identical (no
   `qconsole.log`, `console_history.txt` or `scrnshot` added).
 - N4 stays as it was: the marker and the `refresher initialization` line are the judge.
+
+## Round after main
+
+- I1 (correctness): the check ran `make client` in the shared checkout and copied `release/quake2`,
+  while the gate runs checks in parallel. It now builds in its own `mktemp -d` tree, as
+  `tests/check-unit-sanitizers.sh` does (copy of `Makefile` and `src`, `third_party/sdl3.make`, a
+  symlink to `third_party/SDL3`) and uses `<tree>/release/quake2`. It writes nothing outside the
+  scratch directory.
+- N2 (correctness): `config.mk` is not copied, and `DEBUG= STATIC_MODULES=` are on the make line, so
+  neither an untracked `config.mk` nor those variables in the environment change the build.
+- I2 and N1 (spec, correctness): the INDEX line says Windows is not covered, and the check's header
+  names `src/backends/unix/main.c`.
+- Proof: `git status --porcelain --ignored` and `ls -d release build` are the same before and after a
+  run (no `release/` or `build/` exists); the plain run prints `check-sdl-dynapi: OK`; a scratch
+  copy of the tree with the `unsetenv` line deleted prints `check-sdl-dynapi: FAIL: SDL called
+  SDL_DYNAPI_entry of the library SDL3_DYNAMIC_API named`.
