@@ -2583,9 +2583,15 @@ t_lock_bridge() {
 		*"rm -rf"*) bad "bridge-pre: lock status shows the removal of <state>/lock beside a hand record: $(printf '%s' "$_s" | tr '\n' '|')" ;;
 		esac
 		rm -f "${E:?}/state/lock/untold.999999"
-		# with no recorded command left (that command gone too): untold=none
-		# and the removal
+		# with no recorded command left (that command gone too), the dead
+		# holder and its record, proven gone, hold nothing (FIX336): lock
+		# status shows the lock free, the next lock run reclaiming it; a
+		# record beside it that names no command keeps it: untold=none and
+		# the removal
 		rm -f "${E:?}/state/lock/bench-sv.0.forged"
+		_s=$(B lock status 2>&1) || :
+		[ "$(printf '%s\n' "$_s" | sed -n 1p)" = lock=free ] || bad "bridge-pre: a dead holder whose record is proven gone is not shown free: $(printf '%s' "$_s" | tr '\n' '|')"
+		: > "${E:?}/state/lock/untold.1"
 		_s=$(B lock status 2>&1) || :
 		case $(printf '%s\n' "$_s" | sed -n 1p) in
 		"bridge=held label=preh "*" alive=no records="[1-9]*" untold=none rm -rf '${E:?}/state/lock'") ;;
