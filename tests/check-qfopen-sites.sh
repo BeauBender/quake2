@@ -1,6 +1,7 @@
 #!/bin/sh
-# Invariant (TASK283, AR-03 and AR-04): every site in src/ that opens a file
-# for writing is a line of tests/baselines/qfopen-write.txt, with the
+# Invariant (TASK283, AR-03 and AR-04): every site in a .c, .m or .h file
+# under src/ that opens a file for writing is a line of
+# tests/baselines/qfopen-write.txt, with the
 # validator its path relies on. A site is a call of Q_fopen, fopen, freopen,
 # fdopen or SDL_IOFromFile whose second argument is not the literal "r" or
 # "rb" (the call is read up to its closing parenthesis, over several lines if
@@ -10,10 +11,15 @@
 # counted. What the scan sees is a write-mode call of one of those names with
 # the name and its opening parenthesis on one line. Known limits, not seen:
 # the name and "(" on different lines; a function pointer assigned "= fopen"
-# and called through; and open() with its flags in a macro (a #define line
-# is skipped and open is not a listed name). A line is a comment only when
-# it starts with /*, //, */ or "*" then a space or the end of the line; code
-# after a leading /* */ is scanned. The baseline line is:
+# and called through; open() with its flags in a macro (a #define line
+# is skipped and open is not a listed name); and any file under src/ that is
+# not .c, .m or .h (.mm, .cc and .cpp are not scanned; src holds none today).
+# A line is a comment only when it starts with /*, //, */ or "*" then a space
+# or the end of the line, or lies between a /* left open on an earlier line
+# (after code too) and its */; code after a leading /* */ is scanned.
+# Objective-C methods are not seen as functions: their sites count as
+# "(file scope)", which fails closed (no checked validator can be listed for
+# them). The baseline line is:
 #
 #   file<TAB>function<TAB>mode<TAB>validator
 #
@@ -25,7 +31,11 @@
 #                        opened path or one whole argument (not a literal and
 #                        not FS_Gamedir()) of the line that builds it
 #   fixed-name           a literal or fixed file name the engine chose
-#   engine-path          a path the engine built itself (savegame, pin frame)
+#   engine-path          a path the engine built itself (savegame, pin frame),
+#                        or a name every setter checked in another function
+#                        (CL_ParseDownload: the temp name is set only after
+#                        CL_DownloadFilter, in CL_CheckOrDownloadFile and
+#                        CL_Download_f)
 #   wrapper              Q_fopen itself, passing its caller's path and mode on;
 #                        every caller is its own site. The call-name list is
 #                        fixed, so a function baselined as wrapper that is not
@@ -36,8 +46,13 @@
 # The first four are checked: the guard must be an `if (` line in the same
 # function, before the open, whose own body returns (the single statement
 # after the condition, or a statement of its { } block); comment lines do
-# not count (CLAUDE.md: FS_CreatePath refuses "..", Q_fopen does not). The
-# last three cannot be checked by text and are what a person writes down.
+# not count, and neither does a guard whose if line or return sits in an
+# #if, #ifdef or #ifndef region, which may not be compiled (CLAUDE.md:
+# FS_CreatePath refuses "..", Q_fopen does not). Known limit, not seen: a
+# function name defined twice in one file (under #ifdef _WIN32 / #else, say)
+# is one function to the scan, so a guard in one definition counts for an
+# open in the other; TASK294 (#1010) carries it. The last three validators
+# cannot be checked by text and are what a person writes down.
 # The site list is compared with the baseline in both directions: a site
 # without a line and a line without a site both fail. Needs no compiler, no
 # SDL and no game data.
@@ -273,7 +288,7 @@ files=$(cd "$root" && find src -type f \( -name '*.c' -o -name '*.m' -o -name '*
 (cd "$root" && scan $files) > "${tmp:?}/sites.txt"
 # the validator column of the baseline is checked below; the key is the first three
 awk -F '\t' '{ print $2 "\t" $3 "\t" $4 }' "${tmp:?}/sites.txt" | LC_ALL=C sort > "${tmp:?}/site-keys.txt"
-grep -v '^#' "$baseline" | grep -v '^[ \t]*$' > "${tmp:?}/base.txt" || true
+grep -v '^#' "$baseline" | grep -v '^[[:space:]]*$' > "${tmp:?}/base.txt" || true
 awk -F '\t' '{ print $1 "\t" $2 "\t" $3 }' "${tmp:?}/base.txt" | LC_ALL=C sort > "${tmp:?}/base-keys.txt"
 
 LC_ALL=C comm -23 "${tmp:?}/site-keys.txt" "${tmp:?}/base-keys.txt" | while IFS= read -r l; do
