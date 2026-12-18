@@ -390,36 +390,21 @@ BuildRT(optsearch_t *s)
 
 /*
  * TASK205: the starting candidates by device class. No measured row exists
- * yet (#539 and #249 are open), so the table is empty and every run starts
- * as section 4.1 says. A row is { "<class>", { [OPT_RT] = p, ... } }: the
- * position on each ladder the first candidate takes, with its source in
- * docs/plans/settings-optimizer.md. The class is OptSearch_SetStart's
- * "rt<r_rt_available>-fx<r_metalfx_modes>". It is read only when a run starts.
+ * yet (#539 and #249 are open), so the table is empty. A row is
+ * { "<class>", { [OPT_RT] = p, ... } }: the position on each ladder the first
+ * candidate would take, with its source in docs/plans/settings-optimizer.md.
+ * The class is OptSearch_StartClass's. Nothing reads the table at run time
+ * until #1361.
  */
 static const optstart_t opt_start_table[] = {
 	/* the rows go above this */
 	{ NULL, { 0 } }   /* ends the rows and keeps the array non-empty; never matched */
 };
 
-static const optstart_t *opt_start_test;   /* the tests' table, OptSearch_SetStartTable */
-static int opt_start_test_n;
-
-void
-OptSearch_SetStartTable(const optstart_t *table, int n)
-{
-	opt_start_test = table;
-	opt_start_test_n = table ? n : 0;
-}
-
 const optstart_t *
 OptSearch_StartTable(int *n)
 {
-	if (opt_start_test)
-	{
-		*n = opt_start_test_n;
-		return opt_start_test;
-	}
-	/* the rows up to the NULL one (review N2) */
+	/* the rows up to the NULL one */
 	for (*n = 0; *n < (int)(sizeof(opt_start_table) / sizeof(opt_start_table[0])) &&
 		opt_start_table[*n].device_class; (*n)++)
 	{
@@ -445,19 +430,9 @@ OptSearch_StartFor(const char *device_class, const optstart_t *table, int n)
 }
 
 void
-OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n)
+OptSearch_StartClass(const optinput_t *in, char *out, size_t size)
 {
-	char cls[32];
-	const optstart_t *e;
-
-	snprintf(cls, sizeof(cls), "rt%d-fx%d", in->rt_available ? 1 : 0, in->metalfx_modes);
-	e = OptSearch_StartFor(cls, table, n);
-	memset(in->start, 0, sizeof(in->start));
-	in->have_start = e != NULL;
-	if (e)
-	{
-		memcpy(in->start, e->pos, sizeof(in->start));
-	}
+	snprintf(out, size, "rt%d-fx%d", in->rt_available ? 1 : 0, in->metalfx_modes);
 }
 
 void
@@ -588,22 +563,6 @@ OptSearch_Init(optsearch_t *s, const optinput_t *in)
 	{
 		Step(s, OPT_DENOISE, OPT_CV_METALFX, 3);
 		Step(s, OPT_DENOISE, OPT_CV_METALFX, (in->metalfx_modes & 4) ? 2.0f : (in->metalfx_modes & 2) ? 1.0f : 0.0f);
-	}
-
-	/* TASK205: a device class's entry is held to each ladder; a priority with no ladder stays at 0, and no ladder is added or dropped */
-	for (int p = 0; p < OPT_NPRI; p++)
-	{
-		int v = s->in.have_start ? s->in.start[p] : 0;
-
-		if (v < 0 || !s->nsteps[p])
-		{
-			v = 0;
-		}
-		else if (v > s->nsteps[p] - 1)
-		{
-			v = s->nsteps[p] - 1;
-		}
-		s->in.start[p] = v;
 	}
 }
 
@@ -745,7 +704,7 @@ Consider(optsearch_t *s, int i)
 typedef struct
 {
 	optcand_t next;
-	int seen[OPT_MAXTRIALS];
+	int seen[OPT_MAXROUNDS];
 	const char *cap;
 } optreplay_t;
 
@@ -759,7 +718,6 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 	char desc[OPT_LINELEN];
 	optcand_t c;
 	float elapsed = s->in.probe_seconds;
-	const int entry = OptSearch_HasEntry(s);   /* TASK205: trial 1 is the entry's, which counts toward no cap */
 	int forced;
 
 	Build(s, pos, &c, &forced);
@@ -785,7 +743,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 		return i;
 	}
 
-	for (int i = entry; i < s->ntrials; i++)
+	for (int i = 0; i < s->ntrials; i++)
 	{
 		elapsed += s->meas[i].seconds;
 	}
@@ -793,7 +751,7 @@ Measure(optsearch_t *s, optreplay_t *r, const int pos[OPT_NPRI])
 	{
 		return OPT_CAPPED;   /* the run stopped: the next trial is never timed */
 	}
-	if (s->ntrials - entry >= s->in.rounds)
+	if (s->ntrials >= s->in.rounds)
 	{
 		r->cap = "round cap";
 		return OPT_CAPPED;
@@ -986,10 +944,9 @@ End(optsearch_t *s, const optreplay_t *r)
 static int
 Search(optsearch_t *s, optreplay_t *r)
 {
-	int pos[OPT_NPRI];
+	int pos[OPT_NPRI] = { 0 };
 	int settled = -1, t;
 
-	memcpy(pos, s->in.start, sizeof(pos));   /* all 0, or the device class's entry, held to each ladder by Init */
 	s->nlines = 0;
 	s->best = -1;
 	s->met = 0;
@@ -999,23 +956,10 @@ Search(optsearch_t *s, optreplay_t *r)
 #define OPT_MEASURE(T) do { if (((T) = Measure(s, r, pos)) == OPT_NEED) { return 1; } \
 		if ((T) == OPT_CAPPED) { End(s, r); return 0; } } while (0)
 
-	/* TASK205: a device class's entry is timed first, then the search runs from the top of every ladder as it does
-	   with none. The entry's trial counts toward neither optimize_rounds nor optimize_seconds, so the search after it
-	   makes every trial it makes with none, and the result, the best trial, is never worse at any cap. An entry adds
-	   one trial and never saves one (review round 2, I1) */
-	for (int p = 0; p < OPT_NPRI; p++)
-	{
-		if (pos[p])
-		{
-			OPT_MEASURE(t);
-			memset(pos, 0, sizeof(pos));
-			break;
-		}
-	}
 	OPT_MEASURE(t);
 	if (Pass(s, t))
 	{
-		Line(s, "trial %d meets the target: nothing is given up", t + 1);
+		Line(s, "trial 1 meets the target: nothing is given up");
 		End(s, r);
 		return 0;
 	}
@@ -1101,26 +1045,12 @@ OptSearch_Next(optsearch_t *s, optcand_t *c)
 	return 0;
 }
 
-/* TASK205: whether the search times a start entry first, as trial 1; held to the ladders by OptSearch_Init */
-int
-OptSearch_HasEntry(const optsearch_t *s)
-{
-	for (int p = 0; p < OPT_NPRI; p++)
-	{
-		if (s->in.start[p])
-		{
-			return 1;
-		}
-	}
-	return 0;
-}
-
 void
 OptSearch_Record(optsearch_t *s, const optmeasure_t *m)
 {
 	optreplay_t r;
 
-	if (s->ntrials >= OPT_MAXTRIALS)
+	if (s->ntrials >= OPT_MAXROUNDS)
 	{
 		return;
 	}

@@ -67,7 +67,6 @@ typedef enum
 #define OPT_PRES_RTPRIMARY 3
 
 #define OPT_MAXROUNDS 64      /* optimize_rounds is held to 1 .. this */
-#define OPT_MAXTRIALS (OPT_MAXROUNDS + 1)   /* TASK205: a start entry's trial is one more, counted by no cap */
 #define OPT_MAXSTEPS 12       /* positions on one ladder */
 #define OPT_MAXLINES 128
 #define OPT_LINELEN 320
@@ -91,16 +90,7 @@ typedef struct
 	                             player's settings' (TASK338) */
 	int have_hints;           /* the probe gave metal_rt_cost (ref_metal, rm_main.c) */
 	float hint_ms[4];         /* shadows, sun, ao, water: mean GPU ms per frame */
-	int have_start;           /* TASK205: a device class's entry gave the first candidate (OptSearch_StartFor) */
-	int start[OPT_NPRI];      /* its position on each ranked ladder, held to the ladder; an untried priority stays at 0 */
 } optinput_t;
-
-/* TASK205: the first candidate for one device class, as a position on each priority's ladder */
-typedef struct
-{
-	const char *device_class;
-	int pos[OPT_NPRI];
-} optstart_t;
 
 /* one candidate: each ranked priority's position, and the cvars it sets after the coupling */
 typedef struct
@@ -128,8 +118,8 @@ typedef struct
 	int stepset[OPT_NPRI][OPT_NCV];
 	char stepname[OPT_NPRI][OPT_MAXSTEPS][48];
 	char why[OPT_NPRI][96];   /* why a priority is not tried, or has no step */
-	optcand_t trial[OPT_MAXTRIALS];
-	optmeasure_t meas[OPT_MAXTRIALS];
+	optcand_t trial[OPT_MAXROUNDS];
+	optmeasure_t meas[OPT_MAXROUNDS];
 	int ntrials;
 	/* the last replay */
 	int done;
@@ -161,25 +151,23 @@ float OptSearch_PlayerScaler(float cvar_value);
 int OptSearch_Stats(const long long *t_us, int n, float warmup, int stat, optmeasure_t *out);
 
 /*
- * The starting-candidate table (TASK205, plan section 9). The shipped table
- * has no row until measured costs exist (#539, #249). StartFor is the entry
- * of a device class in a table (the tests pass their own), NULL for no class,
- * no table or no entry; OptSearch_SetStart copies it to optinput_t when a run starts.
+ * The starting-candidate table (TASK205, plan section 9): the first candidate
+ * for a device class, as a position on each priority's ladder. The shipped
+ * table has no row until measured costs exist (#539, #249), and nothing reads
+ * it at run time until #1361 seeds the search from it. StartFor is the entry
+ * of a class in a table (the tests pass their own), NULL for no class, no
+ * table or no entry.
  */
+typedef struct
+{
+	const char *device_class;
+	int pos[OPT_NPRI];
+} optstart_t;
+
 const optstart_t *OptSearch_StartTable(int *n);
-/* the tests: OptSearch_StartTable gives this table instead of the shipped one (NULL: the shipped one) */
-void OptSearch_SetStartTable(const optstart_t *table, int n);
 const optstart_t *OptSearch_StartFor(const char *device_class, const optstart_t *table, int n);
-/*
- * When a run starts: the device class is the capabilities the renderer
- * publishes and the run has already read into *in, "rt<r_rt_available>-
- * fx<r_metalfx_modes>" ("rt1-fx15"); its entry in the table, if any, is
- * copied to in->start with have_start set, else have_start is 0 and the run
- * starts as before.
- */
-void OptSearch_SetStart(optinput_t *in, const optstart_t *table, int n);
-/* after Init: 1 when trial 1 is a start entry's, which counts toward neither cap (rounds, seconds) */
-int OptSearch_HasEntry(const optsearch_t *s);
+/* the device class of the capabilities the run has read into *in: "rt<r_rt_available>-fx<r_metalfx_modes>", "rt1-fx15" */
+void OptSearch_StartClass(const optinput_t *in, char *out, size_t size);
 
 void OptSearch_Init(optsearch_t *s, const optinput_t *in);
 /* 1: *c is the next candidate to time; 0: the search has ended */

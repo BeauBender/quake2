@@ -463,60 +463,29 @@ TEST(optsearch_coupled_lookup)
 	}
 }
 
-/* TASK205: starting candidates by device class; a test-only table, no shipped row */
+/* TASK205: starting candidates by device class; a test-only table, no shipped row, read by no run until #1361 */
 static const optstart_t test_table[] = {
 	{ "apple7", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
 	{ "apple9", { [OPT_RT] = 1 } },
 };
 
-/* trial 1 with the entry of cls in the table (NULL cls: no class) */
-static void
-FirstWith(optsearch_t *s, const char *cls, const optstart_t *tab, int n, optcand_t *first)
+TEST(optsearch_start_lookup_by_class)
 {
-	optinput_t in;
-	const optstart_t *e;
+	const optstart_t *e = OptSearch_StartFor("apple7", test_table, 2);
 
-	DefaultInput(&in);
-	e = OptSearch_StartFor(cls, tab, n);
-	if (e)
-	{
-		memcpy(in.start, e->pos, sizeof(in.start));
-		in.have_start = 1;
-	}
-	OptSearch_Init(s, &in);
-	T_EQ_INT(OptSearch_Next(s, first), 1);
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 2);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 1);
+	e = OptSearch_StartFor("apple9", test_table, 2);
+	T_CHECK(e != NULL);
+	T_EQ_INT(e->pos[OPT_RT], 1);
+	T_EQ_INT(e->pos[OPT_RESOLUTION], 0);
 }
 
-TEST(optsearch_start_from_table_entry)
+TEST(optsearch_start_no_entry)
 {
-	static optsearch_t s;
-	static const optstart_t big[] = { { "x", { [OPT_RT] = 99, [OPT_PRESENTATION] = 5 } } };
-	optcand_t c, base;
+	int n = -1;
 
-	FirstWith(&s, "apple7", test_table, 2, &c);
-	T_EQ_INT(c.pos[OPT_RT], 2);
-	T_EQ_INT(c.pos[OPT_RESOLUTION], 1);
-	T_EQ_INT(c.pos[OPT_HDR], 0);
-	FirstWith(&s, "apple9", test_table, 2, &c);
-	T_EQ_INT(c.pos[OPT_RT], 1);
-	T_EQ_INT(c.pos[OPT_RESOLUTION], 0);
-	/* an entry beyond a ladder is held to its cheapest step; an untried priority stays at 0 */
-	FirstWith(&s, "x", big, 1, &c);
-	T_EQ_INT(c.pos[OPT_RT], s.nsteps[OPT_RT] - 1);
-	T_EQ_INT(c.pos[OPT_PRESENTATION], 0);
-	FirstWith(&s, NULL, test_table, 2, &base);
-	T_EQ_INT(base.pos[OPT_RT], 0);
-}
-
-TEST(optsearch_no_entry_starts_as_today)
-{
-	static optsearch_t a, b;
-	optinput_t in;
-	optcand_t ca[16], cb[16], c;
-	int na, nb, n = -1;
-
-	DefaultInput(&in);
-	na = Play(&a, &in, trace, 10, ca, 16);
 	/* an unknown class, an empty table, no class and the shipped table (no rows) give no entry */
 	T_CHECK(OptSearch_StartFor("apple1", test_table, 2) == NULL);
 	T_CHECK(OptSearch_StartFor("apple7", NULL, 0) == NULL);
@@ -524,14 +493,30 @@ TEST(optsearch_no_entry_starts_as_today)
 	(void)OptSearch_StartTable(&n);
 	T_EQ_INT(n, 0);
 	T_CHECK(OptSearch_StartFor("apple7", OptSearch_StartTable(&n), n) == NULL);
-	FirstWith(&b, "apple1", test_table, 2, &c);
-	T_EQ_MEM(&ca[0], &c, sizeof(c));
-	nb = Play(&b, &in, trace, 10, cb, 16);
-	T_EQ_INT(na, nb);
-	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
 }
 
 TEST(optsearch_start_deterministic)
+{
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == OptSearch_StartFor("apple7", test_table, 2));
+	T_CHECK(OptSearch_StartFor("apple7", test_table, 2) == &test_table[0]);
+}
+
+TEST(optsearch_start_class_key)
+{
+	optinput_t in;
+	char cls[32];
+
+	DefaultInput(&in);   /* rt_available 1, metalfx_modes 15 */
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt1-fx15");
+	in.rt_available = 0;
+	in.metalfx_modes = 1;
+	OptSearch_StartClass(&in, cls, sizeof(cls));
+	T_EQ_STR(cls, "rt0-fx1");
+}
+
+/* the shipped table has no effect on a run: nothing reads it, so a run is the same whatever it holds */
+TEST(optsearch_no_entry_starts_as_today)
 {
 	static optsearch_t a, b;
 	optinput_t in;
@@ -539,215 +524,11 @@ TEST(optsearch_start_deterministic)
 	int na, nb;
 
 	DefaultInput(&in);
-	memcpy(in.start, test_table[0].pos, sizeof(in.start));
-	in.have_start = 1;
 	na = Play(&a, &in, trace, 10, ca, 16);
 	nb = Play(&b, &in, trace, 10, cb, 16);
 	T_EQ_INT(na, nb);
 	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
-	T_EQ_INT(ca[0].pos[OPT_RT], 2);
-	for (int i = 0; i < OptSearch_NumLines(&a); i++)
-	{
-		T_EQ_STR(OptSearch_Line(&a, i), OptSearch_Line(&b, i));
-	}
-}
-
-/* a whole run on a deterministic cost: dn_ms once denoise has given up a step, else ms; its result in *res */
-static int
-CostRun(optsearch_t *s, const optinput_t *in, float ms, float dn_ms, optcand_t *res)
-{
-	optcand_t c;
-	int n = 0, met = 0;
-
-	OptSearch_Init(s, in);
-	while (n < OPT_MAXROUNDS && OptSearch_Next(s, &c))
-	{
-		const optmeasure_t m = Meas(c.pos[OPT_DENOISE] ? dn_ms : ms);
-
-		OptSearch_Record(s, &m);
-		n++;
-	}
-	*res = *OptSearch_Result(s, &met);
-	return met;
-}
-
-/* review I1: a start entry never gives a worse result than no entry, and the report says what the result gives up */
-static void
-StartNoWorse(float ms, float dn_ms)
-{
-	static optsearch_t a, b;
-	optinput_t in;
-	optcand_t ra, rb;
-	int meta, metb;
-
-	DefaultInput(&in);
-	meta = CostRun(&a, &in, ms, dn_ms, &ra);
-	memcpy(in.start, test_table[0].pos, sizeof(in.start));
-	in.have_start = 1;
-	metb = CostRun(&b, &in, ms, dn_ms, &rb);
-	T_EQ_INT(metb, meta);
-	T_EQ_INT(rb.pos[OPT_RT], 0);
-	T_EQ_INT(rb.pos[OPT_RESOLUTION], 0);
-	T_EQ_MEM(rb.pos, ra.pos, sizeof(ra.pos));
-	for (int p = 0; p < OPT_NPRI && Has(&b, "nothing is given up"); p++)
-	{
-		T_EQ_INT(rb.pos[p], 0);
-	}
-	if (rb.pos[OPT_RT] == 0)
-	{
-		T_CHECK(!Has(&b, "rt gave up"));
-	}
-	if (rb.pos[OPT_RESOLUTION] == 0)
-	{
-		T_CHECK(!Has(&b, "resolution gave up"));
-	}
-}
-
-TEST(optsearch_start_when_everything_meets)
-{
-	StartNoWorse(5.0f, 5.0f);
-}
-
-TEST(optsearch_start_bought_back_above_settled)
-{
-	StartNoWorse(20.0f, 10.0f);
-}
-
-/* review round 2, I1: under a round or time cap a start entry never ends worse than no entry. The cost is 8 ms plus
-   w[p] for each step a priority keeps above its cheapest, over a grid of w; the entry is test_table's apple7. Worse is
-   the entry run missing where the run with none meets, or both meeting and the run with none keeping more of a
-   higher-ranked priority */
-static float capw[OPT_NPRI];
-
-static int
-CapRun(optsearch_t *s, const optinput_t *in, optcand_t *res)
-{
-	optcand_t c;
-	int n = 0, met = 0;
-
-	OptSearch_Init(s, in);
-	while (n <= OPT_MAXROUNDS && OptSearch_Next(s, &c))
-	{
-		float ms = 8.0f;
-		optmeasure_t m;
-
-		for (int p = 0; p < OPT_NPRI; p++)
-		{
-			if (s->nsteps[p] > 1)
-			{
-				ms += capw[p] * (float)(s->nsteps[p] - 1 - c.pos[p]) / (float)(s->nsteps[p] - 1);
-			}
-		}
-		m = Meas(ms);
-		OptSearch_Record(s, &m);
-		n++;
-	}
-	*res = *OptSearch_Result(s, &met);
-	return met;
-}
-
-TEST(optsearch_start_no_worse_under_a_cap)
-{
-	static optsearch_t a, b;
-	static const float ws[] = { 0.0f, 5.0f, 14.0f };
-	static const int caps[][2] = { { 1, 300 }, { 2, 300 }, { 10, 300 }, { 64, 40 } };   /* rounds, seconds */
-	int worse = 0;
-
-	for (int k = 0; k < (int)(sizeof(caps) / sizeof(caps[0])); k++)
-	{
-		for (int g = 0; g < 3 * 3 * 3 * 3 * 3; g++)
-		{
-			optinput_t in;
-			optcand_t ra, rb;
-			int ma, mb, d = 0;
-
-			capw[OPT_RT] = ws[g % 3];
-			capw[OPT_RESOLUTION] = ws[g / 3 % 3];
-			capw[OPT_HDR] = ws[g / 9 % 3];
-			capw[OPT_UPSCALE] = ws[g / 27 % 3];
-			capw[OPT_DENOISE] = ws[g / 81 % 3];
-			DefaultInput(&in);
-			in.rounds = caps[k][0];
-			in.seconds = (float)caps[k][1];
-			ma = CapRun(&a, &in, &ra);
-			memcpy(in.start, test_table[0].pos, sizeof(in.start));
-			in.have_start = 1;
-			mb = CapRun(&b, &in, &rb);
-			for (int i = 0; i < in.nrank && !d; i++)
-			{
-				d = ra.pos[in.rank[i]] - rb.pos[in.rank[i]];
-			}
-			if (mb < ma || (ma && mb && d < 0))
-			{
-				worse++;
-			}
-		}
-	}
-	T_EQ_INT(worse, 0);
-}
-
-/* nothing is greyed by device class: a start changes no ladder and no reason */
-TEST(optsearch_start_greys_nothing)
-{
-	static optsearch_t a, b;
-	optinput_t in;
-	optcand_t c;
-
-	DefaultInput(&in);
-	in.rt_available = 0;
-	OptSearch_Init(&a, &in);
-	memcpy(in.start, test_table[0].pos, sizeof(in.start));
-	in.have_start = 1;
-	OptSearch_Init(&b, &in);
-	T_EQ_INT(OptSearch_Next(&b, &c), 1);
-	for (int p = 0; p < OPT_NPRI; p++)
-	{
-		T_EQ_INT(a.nsteps[p], b.nsteps[p]);
-		T_EQ_STR(a.why[p], b.why[p]);
-	}
-	T_EQ_INT(c.pos[OPT_RT], 0);   /* no rt ladder: the entry's rt position has nothing to point at */
-}
-
-/* OptSearch_SetStart, which a run calls when it starts (test_optimize.c's optimize_run_start_takes_the_class_entry
-   holds that call): the class's entry is taken; with none, the run is as before */
-TEST(optsearch_run_start_takes_entry)
-{
-	static const optstart_t caps[] = {
-		{ "rt0-fx15", { [OPT_RT] = 1 } },
-		{ "rt1-fx15", { [OPT_RT] = 2, [OPT_RESOLUTION] = 1 } },
-	};
-	static optsearch_t a, b;
-	optinput_t in, plain;
-	optcand_t ca[16], cb[16];
-	int na, nb, n = -1;
-
-	DefaultInput(&in);   /* rt_available 1, metalfx_modes 15 */
-	OptSearch_SetStart(&in, caps, 2);
-	T_EQ_INT(in.have_start, 1);
-	T_EQ_INT(in.start[OPT_RT], 2);
-	T_EQ_INT(in.start[OPT_RESOLUTION], 1);
-	na = Play(&a, &in, trace, 10, ca, 16);
-	T_CHECK(na > 0);
-	T_EQ_INT(ca[0].pos[OPT_RT], 2);
-	T_EQ_INT(ca[0].pos[OPT_RESOLUTION], 1);
-
-	/* no entry for the class, no table, and the shipped table: the run is today's */
-	DefaultInput(&plain);
-	na = Play(&a, &plain, trace, 10, ca, 16);
-	DefaultInput(&in);
-	in.metalfx_modes = 1;
-	OptSearch_SetStart(&in, caps, 2);
-	T_EQ_INT(in.have_start, 0);
-	DefaultInput(&in);
-	in.have_start = 1;   /* a stale value is cleared */
-	OptSearch_SetStart(&in, NULL, 0);
-	T_EQ_INT(in.have_start, 0);
-	DefaultInput(&in);
-	OptSearch_SetStart(&in, OptSearch_StartTable(&n), n);
-	T_EQ_INT(in.have_start, 0);
-	nb = Play(&b, &in, trace, 10, cb, 16);
-	T_EQ_INT(na, nb);
-	T_EQ_MEM(ca, cb, sizeof(ca[0]) * (size_t)na);
+	T_EQ_INT(ca[0].pos[OPT_RT], 0);
 }
 
 TEST(optsearch_parse_inputs)
