@@ -730,24 +730,49 @@ TEST(upscale_cmd_menu_token)
 	upc_done();
 }
 
-/* a server's line queued ahead of the menu's neither takes nor clears the mark */
+/* a server's line queued ahead of the menu's neither takes nor clears the
+   mark. Two ways in: through the player-only registry (TASK284), which
+   refuses it before the command runs, and through a plain registration of
+   the same function, where the command's own server guard holds (the
+   server line there is a usage error, so it ends at once and would show as
+   the menu's end under the old logic) */
 TEST(upscale_cmd_menu_server_line)
 {
 	char text[MAX_OSPATH + 1024];
+	int i;
 
-	upc_two("upcsrv");
-	Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
-	CL_UpscaleFromMenu();
-	Cbuf_AddServerText("upscale_textures 2\n");	/* CL_ReadPackets */
-	Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
-	Cbuf_Execute();
-	T_CHECK(CL_UpscaleRunning());
-	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
-	upc_steps();
-	T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
-	T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
-	Cmd_RemoveCommand("upscale_textures");
-	upc_done();
+	for (i = 0; i < 2; i++)
+	{
+		upc_two(i ? "upcsrv2" : "upcsrv");
+
+		if (Cmd_Exists("upscale_textures"))
+		{
+			Cmd_RemoveCommand("upscale_textures");
+		}
+
+		if (i)
+		{
+			Cmd_AddCommand("upscale_textures", CL_UpscaleTextures_f);
+		}
+		else
+		{
+			Cmd_AddPlayerCommand("upscale_textures", CL_UpscaleTextures_f,
+				UPSCALE_SERVER_REFUSAL);
+		}
+
+		CL_UpscaleFromMenu();
+		/* plain: a line the command itself refuses, so no run starts */
+		Cbuf_AddServerText(i ? "upscale_textures 9\n" : "upscale_textures 2\n");	/* CL_ReadPackets */
+		Cbuf_AddText("upscale_textures 2\n");		/* the menu's Start */
+		Cbuf_Execute();
+		T_CHECK(CL_UpscaleRunning());
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 0);
+		upc_steps();
+		T_EQ_INT(CL_UpscaleMenuLast(text, sizeof(text)), 1);
+		T_CHECK(strstr(text, "upscale_textures: 2 written") == text);
+		Cmd_RemoveCommand("upscale_textures");
+		upc_done();
+	}
 }
 
 /* a write directory over 1000 bytes: the git-tree refusal keeps its end */
